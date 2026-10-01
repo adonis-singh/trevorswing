@@ -44,19 +44,6 @@ Vec3 Dir(const Mat4& m, const Vec3& v, Order ox, Order oy, Order oz) {
   return {float(Comp(m, 0, v, ox)), float(Comp(m, 1, v, oy)), float(Comp(m, 2, v, oz))};
 }
 
-// (x, z) scaled by the larger of |a| and |b| (0 first), then normalized; unchanged when both are 0.
-struct XZn {
-  sf x, z;
-};
-XZn FlatNormal(sf x, sf z) {
-  const sf m = fmax_sse(fmax_sse(fabs_bits(z), sf(0.0f)), fabs_bits(x));
-  if (!(m > sf(0.0f))) return {x, z};
-  const sf s = sf(1.0f) / m;
-  const sf a = s * z, b = s * x;
-  const sf r = sf(1.0f) / sqrt_ss(a * a + b * b);
-  return {r * b, r * a};
-}
-
 bool Nonzero(float v) { return sf(v) < sf(0.0f) || sf(v) > sf(0.0f); }
 
 }  // namespace
@@ -86,33 +73,8 @@ void IdleToLocal(WallRunIdleLocal& d) {
   d.l_vel_dir = Dir(q, d.vel_dir, kYX, kYX, kXY);
 }
 
-float IdleHover(const Vec3& point, const Vec3& normal, float k, WallRunIdleLocalCalls& c) {
-  float rv;
-  const sf r = c.HeroConfigB0(&rv) ? sf(rv) : sf(0.5f);
-  sf lim = 0.0f;
-  if (!(sf(0.0001f) >= sf(normal.y))) lim = sf(k) / sf(crt_tanf(AngleBetween({0.0f, 1.0f, 0.0f}, normal)));
-  const WallRunProbe* W = c.ProbeComponent();
-  const XZn n = FlatNormal(normal.x, normal.z);
-  const sf ax = -n.x, az = -n.z;
-  sf s = 0.0f;
-  if (W) {
-    const sf big = F(0x7149f2ca);
-    sf m = big;
-    if (W->f11fd) {
-      const Vec3& p = W->slot[1];
-      m = fmin_sse((sf(p.z) - sf(point.z)) * az + (sf(p.x) - sf(point.x)) * ax, big);
-    }
-    if (W->f11fe) {
-      const Vec3& p = W->slot[2];
-      m = fmin_sse((sf(p.z) - sf(point.z)) * az + (sf(p.x) - sf(point.x)) * ax, m);
-    }
-    if (m < big || m > big) s = fmax_sse(m, sf(0.0f));
-  }
-  return float(r - fmin_sse(fmin_sse(s, lim), r * sf(0.75f)));
-}
-
 Vec3 IdlePull(const WallRunIdleLocal& d, float dt, WallRunIdleLocalCalls& c) {
-  const sf h = IdleHover(d.point, d.normal, 0.65f, c);
+  const sf h = Hover(d.point, d.normal, 0.65f, c);
   const Mat4* A = c.ActorMatrix();
   const Vec3 P = {(A ? *A : kIdentity).r[3].x, (A ? *A : kIdentity).r[3].y, (A ? *A : kIdentity).r[3].z};
   const XZn n = FlatNormal(d.normal.x, d.normal.z);

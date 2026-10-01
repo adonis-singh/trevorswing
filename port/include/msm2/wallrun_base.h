@@ -1,12 +1,56 @@
 // MSM2 HeroStateWallRunBaseLocal functions shared by the wall run drivers (WallRunMove, WallRunJumpLocal, ...):
-// the base input vf20 0x1414470 and the base OnEnter 0x1414180. L is a driver with the base fields at the base
-// offsets; C has the engine calls named as in WallRunWorld.
+// the base input vf20 0x1414470, the base OnEnter 0x1414180 and the hover 0x1413e00. L is a driver with the base
+// fields at the base offsets; C has the engine calls named as in WallRunWorld.
 #pragma once
 #include <cstdint>
 
 #include "msm2/math.h"
+#include "msm2/wallrun_layout.h"
 
 namespace msm2::wallrun {
+
+// (x, z) scaled by the larger of |a| and |b| (0 first), then normalized; unchanged when both are 0.
+struct XZn {
+  sf x, z;
+};
+inline XZn FlatNormal(sf x, sf z) {
+  const sf m = fmax_sse(fmax_sse(fabs_bits(z), sf(0.0f)), fabs_bits(x));
+  if (!(m > sf(0.0f))) return {x, z};
+  const sf s = sf(1.0f) / m;
+  const sf a = s * z, b = s * x;
+  const sf r = sf(1.0f) / sqrt_ss(a * a + b * b);
+  return {r * b, r * a};
+}
+
+// 0x1413e00(actor, &point, &normal, k): r - min(edge, k / tan(angle(up, normal)), 0.75 r), r the hero config's
+// +0xb0 (0.5 without), edge the nearest of the probe's slots 1 and 2 along the flattened normal (0 when neither
+// is valid; the slope limit 0 when normal.y <= 1e-4). Wall run Idle passes k = 0.65, wall crawl to wall run 0.75.
+// C has bool HeroConfigB0(float*) and const WallRunProbe* ProbeComponent().
+template <class C>
+float Hover(const Vec3& point, const Vec3& normal, float k, C& c) {
+  float rv;
+  const sf r = c.HeroConfigB0(&rv) ? sf(rv) : sf(0.5f);
+  sf lim = 0.0f;
+  if (!(sf(0.0001f) >= sf(normal.y))) lim = sf(k) / sf(crt_tanf(AngleBetween({0.0f, 1.0f, 0.0f}, normal)));
+  const WallRunProbe* W = c.ProbeComponent();
+  const XZn n = FlatNormal(normal.x, normal.z);
+  const sf ax = -n.x, az = -n.z;
+  sf s = 0.0f;
+  if (W) {
+    const sf big = __builtin_bit_cast(float, 0x7149f2cau);
+    sf m = big;
+    if (W->f11fd) {
+      const Vec3& p = W->slot[1];
+      m = fmin_sse((sf(p.z) - sf(point.z)) * az + (sf(p.x) - sf(point.x)) * ax, big);
+    }
+    if (W->f11fe) {
+      const Vec3& p = W->slot[2];
+      m = fmin_sse((sf(p.z) - sf(point.z)) * az + (sf(p.x) - sf(point.x)) * ax, m);
+    }
+    if (m < big || m > big) s = fmax_sse(m, sf(0.0f));
+  }
+  return float(r - fmin_sse(fmin_sse(s, lim), r * sf(0.75f)));
+}
 
 // 0x1414470.
 template <class L, class C>

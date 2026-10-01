@@ -185,10 +185,6 @@ WallRunIdleRequest NewIdleRequest(uint32_t typeId);
 void IdleFrame(WallRunIdleLocal& d, WallRunIdleLocalCalls& c);
 // 0x1418cf0: the world values back into the wall frame.
 void IdleToLocal(WallRunIdleLocal& d);
-// 0x1413e00(actor, &point, &normal, k) with k = 0.65: r - min(edge, k / tan(angle(up, normal)), 0.75 r), r the
-// hero config's +0xb0 (0.5 without), edge the nearest of the probe's slots 1 and 2 along the flattened normal
-// (0 when neither is valid; the slope limit 0 when normal.y <= 1e-4).
-float IdleHover(const Vec3& point, const Vec3& normal, float k, WallRunIdleLocalCalls& c);
 // 0x14189e0(this, &out, dt): the displacement toward the wall point plus the flattened normal times the hover
 // distance, at most 2 dt long.
 Vec3 IdlePull(const WallRunIdleLocal& d, float dt, WallRunIdleLocalCalls& c);

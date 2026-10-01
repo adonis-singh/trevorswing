@@ -25,6 +25,7 @@
 #include <span>
 #include <vector>
 
+#include "msm2/wallrun_base.h"
 #include "msm2/wallrun_idle.h"
 #include "oracle.h"
 
@@ -857,7 +858,7 @@ int main(int argc, char** argv) {
       const float kf = r.chance(70) ? 0.65f : maybe(r, r.uni(0, 2));
       clear_logs();
       const float ha = o_hover(c.actor, &d.point, &d.normal, kf);
-      const float hb = IdleHover(d.point, d.normal, kf, port);
+      const float hb = Hover(d.point, d.normal, kf, port);
       k.eq_bytes(bytes(hb), bytes(ha), "0x1413e00", i);
     }
 
@@ -865,7 +866,7 @@ int main(int argc, char** argv) {
     {
       const float dt = r.chance(5) ? ext(r) : r.uni(0, 0.1f);
       if (r.chance(5) && c.has_actor_m) {
-        const sf h = IdleHover(d.point, d.normal, 0.65f, port);
+        const sf h = Hover(d.point, d.normal, 0.65f, port);
         const float nx = d.normal.x, nz = d.normal.z;
         const sf m = fmax_sse(fmax_sse(fabs_bits(sf(nz)), sf(0.0f)), fabs_bits(sf(nx)));
         sf fx = nx, fz = nz;
