@@ -779,3 +779,12 @@ hook fc_piv_e5f0 f7e5f0
   pre  regs
   pre  ret rsp 8
   post p @rcx+0xdfc 0x5c
+# Override cameras: 0x1060630 (FollowModifierTargetFacing in override slot r8d, cm+0x220 + 4*slot) and 0x1060ae0
+# (slot 0); while one is live, 0x105e120 (follow_active) is false. Callers (stack) to find who creates them in
+# the traversal states.
+hook cm_ovr_tf 1060630
+  pre  regs
+  pre  stk rsp 0x200
+hook cm_ovr 1060ae0
+  pre  regs
+  pre  stk rsp 0x200
