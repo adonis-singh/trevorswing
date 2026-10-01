@@ -64,7 +64,8 @@ layout(std140, set = 0, binding = 0) uniform Globals {
     // gSSAOParams0 (x ssao_inten / 4, z, w ssdo.screen_space_width_min/max); gSSAOParams5 (x SSDO resolution scale,
     // y ssdo.obscurance_normalizer_exterior, z, w ssdo.obscurance_radius_min/max); ssdoResultSize
     // cs_gSSAOResultTextureSize; ssdoProj (x gProj[0].x, y gProj[1].y, z bindless slot of blue_noise_64); ssdoParams
-    // (x the upscale's gSSAOParams0.x, ssdo.upscale_dither_radius; y screen texels per SSDO texel); viewInverse
+    // (x the upscale's gSSAOParams0.x, ssdo.upscale_dither_radius; y screen texels per SSDO texel; z gSSAOParams4.y,
+    // ssdo.temporal_blend_taa_on); viewInverse
     // gViewInverse rows (right, up, back)
     vec4 ssdoProjParams, gSSAOParams0, gSSAOParams5, ssdoResultSize, ssdoProj, ssdoParams;
     vec4 viewInverse[3];

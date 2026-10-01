@@ -2,9 +2,9 @@
 // SSDO_Compute (fn_33b970), run by fn_346e30 for SSAO technique 12. Needs globals.glsl.
 layout(set = 1, binding = 0) uniform texture2D textures[];
 
-// gTemporalFrameNumber & 15 (DO) and gSSAOParams4.x (frame counter 0x142e9722c & 15, downscale and upscale): the
-// noise phase of the frame
-const uint kFrame = 0u;
+// frame: gTemporalFrameNumber & 15 (DO) and gSSAOParams4.x (frame counter 0x142e9722c & 15, downscale and upscale),
+// the noise phase; history: the SSDO history the upscale reads (it writes the other)
+layout(push_constant) uniform SsdoPush { uint frame, history; } S;
 const float kGolden = 1.618034;
 
 // g_BlueNoise (blue_noise_64, fn_c01120) at p & 63

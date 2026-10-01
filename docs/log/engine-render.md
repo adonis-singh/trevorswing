@@ -31,3 +31,4 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
 - Oracle 2 cameras x 12 conditions vs oracle_lod2: ssim 0.7224 -> 0.7283, mae 0.0826 -> 0.0825; ssim better in 18/24, all 0800-1930 better, all 2300 worse (-0.003..-0.011). Ratio image (data/scratch/engine-render/ssdo/ratio_street1300.png): darkening at window recesses and edges, p1 0.70, p10 0.93.
 - Not reproduced: temporal pass 10/11 (history 0.8) and the frame noise phase; AO.y specular occlusion; sampler modes inferred.
 - Full oracle running: data/scratch/engine-render/oracle_ssdo_full.
+- 23:3x temporal SSDO: ssdo_upscale.comp is now CS_UnpackUpscaleTemporal (12257, pass 10); 32 frames of downscale + DO + upscale per render, frame phase f & 15, two alternating histories. 24 shots: ssim 0.7283 (first frame only) -> 0.7322, better in 24/24; vs oracle_lod2 (no SSAO) 0.7224, better in 20 (the 2300 mazebank shots still -0.003..-0.010). Run data/scratch/engine-render/oracle_ssdo_t.

@@ -1,11 +1,12 @@
 #version 460
 #extension GL_EXT_samplerless_texture_functions : require
 #extension GL_EXT_nonuniform_qualifier : require
-// SSDO result at full resolution, ported from GTA V Enhanced CS_UnpackUpscale (fxdb 12254; SSDO_Compute pass 9 of
-// fn_34f620 "SSDO Unpack and Upscale"): of 4 packed texels at blue-noise offsets of up to gSSAOParams0.x / 2
-// (ssdo.upscale_dither_radius) SSDO texels, the one whose depth and normal are closest to the pixel's; 0 on the sky.
-// GTA uses this pass on the first frame; afterwards CS_UnpackUpscaleTemporal (pass 10, 12257) blends it with the
-// reprojected history.
+// SSDO result at full resolution with the history, ported from GTA V Enhanced CS_UnpackUpscaleTemporal (fxdb 12257;
+// SSDO_Compute pass 10 of fn_34f620 "SSDO Unpack and Upscale"): of 4 packed texels at blue-noise offsets of up to
+// gSSAOParams0.x / 2 (ssdo.upscale_dither_radius) SSDO texels, the one whose depth and normal are closest to the
+// pixel's; where that one is within 0.002, blended with the history clamped to the taps' mean +- 1.5 sigma (weight
+// gSSAOParams4.y, faded out in the screen corners) and written to the next history. 0 on the sky. The views are
+// static, so the history reprojection is the identity and the clamp width (1.5 - the motion) is 1.5.
 #include "globals.glsl"
 #include "ssdo.glsl"
 
@@ -13,7 +14,9 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 2, binding = 1) uniform texture2D gbuf1;
 layout(set = 2, binding = 4) uniform texture2D depthTex;
 layout(set = 2, binding = 10) uniform utexture2D ssdoPacked;
+layout(set = 2, binding = 15) uniform texture2D history[2];
 layout(set = 2, binding = 14, rgba8) uniform writeonly image2D outAo;
+layout(set = 2, binding = 16, rgba8) uniform writeonly image2D outHistory[2];
 
 const vec2 kSide[4] = vec2[](vec2(-1.0, 1.0), vec2(1.0, 1.0), vec2(1.0, -1.0), vec2(-1.0, -1.0));
 
@@ -25,20 +28,36 @@ void main() {
     float d = texelFetch(depthTex, ivec2(id), 0).x;
     float ao = 0.0;
     if (d != 0.0) {
+        vec2 uv = G.screenSize.zw * (vec2(id) + 0.5);
         vec2 size = G.gSSAOParams5.x * G.screenSize.xy;
-        vec2 p = size * (G.screenSize.zw * (vec2(id) + 0.5));
+        vec2 p = size * uv;
         float n1 = blueNoise(id), n2 = blueNoise(id.yx);
         vec3 n = texelFetch(gbuf1, ivec2(id), 0).xyz * 2.0 - 1.0;
-        float best = 0.0, bestCost = 0.0;
+        float a[4], dz[4], cost[4];
         for (uint i = 0u; i < 4u; i++) {
-            float gi = float(kFrame + i) * kGolden;
+            float gi = float(S.frame + i) * kGolden;
             vec2 r = vec2(max(G.ssdoParams.x * fract(n1 + gi), 1.0), max(G.ssdoParams.x * fract(n2 + gi), 1.0)) * 0.5;
             vec2 q = clamp(p + kSide[i] * r, vec2(0.0), size - 1.0);
             uvec2 t = texelFetch(ssdoPacked, ivec2(uvec2(ivec2(q))), 0).xy;
-            float cost = (1.0 - clamp(dot(unpackNormal(t.y), n), 0.0, 1.0)) * 0.001 + abs(unpackHalf2x16(t.x >> 16u).x - d);
-            if (i == 0u || cost < bestCost) best = float(t.x & 255u) * 0.003921569, bestCost = cost;
+            a[i] = float(t.x & 255u) * 0.003921569;
+            dz[i] = abs(unpackHalf2x16(t.x >> 16u).x - d);
+            cost[i] = (1.0 - clamp(dot(unpackNormal(t.y), n), 0.0, 1.0)) * 0.001 + dz[i];
         }
-        ao = best;
+        float m = min(min(cost[0], cost[1]), min(cost[2], cost[3]));
+        ao = cost[0] <= m ? a[0] : cost[1] <= m ? a[1] : cost[2] <= m ? a[2] : a[3];
+        if (m < 0.002) {
+            float sum = ao, sum2 = ao * ao;
+            for (uint i = 0u; i < 4u; i++) {
+                float v = dz[i] > 0.002 ? ao : a[i];
+                sum += v, sum2 += v * v;
+            }
+            float mean = sum * 0.2, sigma = 1.5 * sqrt(abs(sum2 * 0.2 - mean * mean));
+            float h = clamp(texelFetch(history[S.history], ivec2(id), 0).x, mean - sigma, mean + sigma);
+            vec2 ndc = abs(vec2(uv.x, 1.0 - uv.y) * 2.0 - 1.0);
+            float w = (1.0 - clamp((min(ndc.x, ndc.y) - 0.95) * 19.999996, 0.0, 1.0)) * G.ssdoParams.z;
+            ao += w * ((h < 0.003921569 ? 0.0 : h) - ao);
+            imageStore(outHistory[S.history ^ 1u], ivec2(id), vec4(ao));
+        }
     }
     imageStore(outAo, ivec2(id), vec4(ao));
 }

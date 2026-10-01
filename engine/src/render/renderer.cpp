@@ -166,6 +166,8 @@ constexpr uint32_t kFxCloudNoise = 0, kFxDistantLight = 1, kFxWaterNoise = 2, kF
                    kFxCorona = 7, kFxStarfield = 8, kFxBlueNoise = 9;
 constexpr uint32_t kPerlinRes = 512;  // PERLIN_NOISE_MAP (fn_b745e0)
 constexpr uint32_t kSsdoDivisor = 4;  // SSDO targets: screen / table 0x1424a6658[0x142fa61e0] (fn_339fe0), index 0 in the dump
+// SSDO frames run per render, so the history (weight 0.8) holds 0.8^32 = 8e-4 of the first one
+constexpr uint32_t kSsdoFrames = 32;
 
 // engine/shaders/globals.glsl
 struct Globals {
@@ -513,19 +515,20 @@ struct Renderer::Impl {
         lci.pBindings = fb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &frameLayout));
         // G-buffer 0-3, depth, HDR, shadow atlas, perlin map, bloom chain; SSDO linear depth, packed result and AO
-        // sampled (9-11) and as storage images (12-14)
-        VkDescriptorSetLayoutBinding tb[15];
-        for (uint32_t i = 0; i < 15; i++)
-            tb[i] = {i, i >= 12 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, i == 8 ? kBloomTargets : 1, all, nullptr};
+        // sampled (9-11) and as storage images (12-14); the two SSDO histories sampled (15) and as storage (16)
+        VkDescriptorSetLayoutBinding tb[17];
+        for (uint32_t i = 0; i < 17; i++)
+            tb[i] = {i, (i >= 12 && i <= 14) || i == 16 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                     i == 8 ? kBloomTargets : i >= 15 ? 2u : 1u, all, nullptr};
         // the bloom chain is indexed by a push constant; partially bound so only the image a pass reads must be in
         // the shader-read layout
-        VkDescriptorBindingFlags tflags[15] = {};
+        VkDescriptorBindingFlags tflags[17] = {};
         tflags[8] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
         VkDescriptorSetLayoutBindingFlagsCreateInfo tfi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
-        tfi.bindingCount = 15;
+        tfi.bindingCount = 17;
         tfi.pBindingFlags = tflags;
         lci.pNext = &tfi;
-        lci.bindingCount = 15;
+        lci.bindingCount = 17;
         lci.pBindings = tb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &targetLayout));
         lci.pNext = nullptr;
@@ -533,8 +536,8 @@ struct Renderer::Impl {
         VkDescriptorPoolSize sizes[5] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 8},
                                          {VK_DESCRIPTOR_TYPE_SAMPLER, 3},
-                                         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 11 + kBloomTargets},
-                                         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3}};
+                                         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 13 + kBloomTargets},
+                                         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 5}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         dpi.maxSets = 2;
         dpi.poolSizeCount = 5;
@@ -570,9 +573,10 @@ struct Renderer::Impl {
         VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         pli.setLayoutCount = 3;
         pli.pSetLayouts = all3;
-        VkPushConstantRange pcr[2] = {{VK_SHADER_STAGE_VERTEX_BIT, 0, 4},  // shadow cascade index
-                                      {VK_SHADER_STAGE_FRAGMENT_BIT, 16, sizeof(BloomPush)}};
-        pli.pushConstantRangeCount = 2;
+        VkPushConstantRange pcr[3] = {{VK_SHADER_STAGE_VERTEX_BIT, 0, 4},  // shadow cascade index
+                                      {VK_SHADER_STAGE_FRAGMENT_BIT, 16, sizeof(BloomPush)},
+                                      {VK_SHADER_STAGE_COMPUTE_BIT, 0, 8}};  // SSDO frame and history
+        pli.pushConstantRangeCount = 3;
         pli.pPushConstantRanges = pcr;
         VK(vkCreatePipelineLayout(ctx.dev, &pli, nullptr, &layout));
     }
@@ -954,7 +958,8 @@ struct Renderer::Impl {
         float w = static_cast<float>(W / kSupersample / kSsdoDivisor), h = static_cast<float>(H / kSupersample / kSsdoDivisor);
         g.ssdoResultSize = {w, h, 1.0f / w, 1.0f / h};
         g.ssdoProj = {1.0f / th, 1.0f / tv, static_cast<float>(streamer.fxTexture(kFxBlueNoise)), 0.0f};
-        g.ssdoParams = {timecycle.visual("ssdo.upscale_dither_radius"), static_cast<float>(kSsdoDivisor * kSupersample), 0.0f, 0.0f};
+        g.ssdoParams = {timecycle.visual("ssdo.upscale_dither_radius"), static_cast<float>(kSsdoDivisor * kSupersample),
+                        timecycle.visual("ssdo.temporal_blend_taa_on"), 0.0f};
         g.viewInverse = {Vec4f{g.camRight[0] / th, g.camRight[1] / th, g.camRight[2] / th, 0.0f},
                          Vec4f{g.camUp[0] / tv, g.camUp[1] / tv, g.camUp[2] / tv, 0.0f},
                          Vec4f{-g.camForward[0], -g.camForward[1], -g.camForward[2], 0.0f}};
@@ -1317,22 +1322,28 @@ struct Renderer::Impl {
         // the general layout for both uses
         const VkImageUsageFlags su = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         uint32_t sw = cam.width / kSsdoDivisor, sh = cam.height / kSsdoDivisor;
-        Target ssdoDepth, ssdoPacked, ao;
+        Target ssdoDepth, ssdoPacked, ao, ssdoHistory[2];
         ssdoDepth.img = ctx.image(VK_FORMAT_R32_SFLOAT, sw, sh, 1, su, VK_IMAGE_ASPECT_COLOR_BIT);
         ssdoPacked.img = ctx.image(VK_FORMAT_R32G32_UINT, sw, sh, 1, su | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         ao.img = ctx.image(VK_FORMAT_R8G8B8A8_UNORM, W, H, 1, su, VK_IMAGE_ASPECT_COLOR_BIT);
-        VkDescriptorImageInfo si3[3] = {{VK_NULL_HANDLE, ssdoDepth.img.view, VK_IMAGE_LAYOUT_GENERAL},
-                                        {VK_NULL_HANDLE, ssdoPacked.img.view, VK_IMAGE_LAYOUT_GENERAL},
-                                        {VK_NULL_HANDLE, ao.img.view, VK_IMAGE_LAYOUT_GENERAL}};
-        VkWriteDescriptorSet wt[8];
+        for (Target& t : ssdoHistory) t.img = ctx.image(VK_FORMAT_R8G8B8A8_UNORM, W, H, 1, su | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        VkDescriptorImageInfo si[5] = {{VK_NULL_HANDLE, ssdoDepth.img.view, VK_IMAGE_LAYOUT_GENERAL},
+                                       {VK_NULL_HANDLE, ssdoPacked.img.view, VK_IMAGE_LAYOUT_GENERAL},
+                                       {VK_NULL_HANDLE, ao.img.view, VK_IMAGE_LAYOUT_GENERAL},
+                                       {VK_NULL_HANDLE, ssdoHistory[0].img.view, VK_IMAGE_LAYOUT_GENERAL},
+                                       {VK_NULL_HANDLE, ssdoHistory[1].img.view, VK_IMAGE_LAYOUT_GENERAL}};
+        VkWriteDescriptorSet wt[10];
         for (auto& w : wt) w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, targetSet, 0, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE};
         wt[0].dstBinding = 0, wt[0].descriptorCount = 8, wt[0].pImageInfo = ti;
         wt[1].dstBinding = 8, wt[1].descriptorCount = kBloomTargets, wt[1].pImageInfo = bi;
-        for (uint32_t i = 0; i < 3; i++) {
-            wt[2 + i].dstBinding = 9 + i, wt[2 + i].pImageInfo = &si3[i];
-            wt[5 + i].dstBinding = 12 + i, wt[5 + i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, wt[5 + i].pImageInfo = &si3[i];
+        // sampled 9-11 and 15 (the histories), storage 12-14 and 16
+        for (uint32_t i = 0; i < 4; i++) {
+            uint32_t binding = i == 3 ? 15 : 9 + i, count = i == 3 ? 2 : 1;
+            wt[2 + i].dstBinding = binding, wt[2 + i].descriptorCount = count, wt[2 + i].pImageInfo = &si[i];
+            wt[6 + i] = wt[2 + i];
+            wt[6 + i].dstBinding = binding + (i == 3 ? 1 : 3), wt[6 + i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         }
-        vkUpdateDescriptorSets(ctx.dev, 8, wt, 0, nullptr);
+        vkUpdateDescriptorSets(ctx.dev, 10, wt, 0, nullptr);
 
         vk::Buffer readback = ctx.buffer(VkDeviceSize(W) * H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
@@ -1457,7 +1468,8 @@ struct Renderer::Impl {
 
         for (auto& t : gbuf) layoutTo(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG | COMPUTE, SAMPLED);
 
-        // SSDO (fn_346e30): input downscale, directional obscurance, unpack and upscale into the AO target
+        // SSDO (fn_346e30): per frame the input downscale, directional obscurance, and the temporal upscale into the AO
+        // target; kSsdoFrames frames of the static view, so the AO is GTA's steady state
         const auto STORAGE_W = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
         auto computeDone = [&](VkPipelineStageFlags2 dst) {
             VkMemoryBarrier2 b{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
@@ -1470,20 +1482,25 @@ struct Renderer::Impl {
             d.pMemoryBarriers = &b;
             vkCmdPipelineBarrier2(cb, &d);
         };
-        for (Target* t : {&ssdoDepth, &ssdoPacked, &ao})
+        for (Target* t : {&ssdoDepth, &ssdoPacked, &ao, &ssdoHistory[0], &ssdoHistory[1]})
             layoutTo(cb, *t, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_NONE, 0, COMPUTE | VK_PIPELINE_STAGE_2_CLEAR_BIT, STORAGE_W | VK_ACCESS_2_TRANSFER_WRITE_BIT);
         // sky texels are not written by the DO pass; the upscale rejects them by their depth
         VkClearColorValue zeroColor{};
         VkImageSubresourceRange whole{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        vkCmdClearColorImage(cb, ssdoPacked.img.img, VK_IMAGE_LAYOUT_GENERAL, &zeroColor, 1, &whole);
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pSsdoDownscale);
-        vkCmdDispatch(cb, (sw + 7) / 8, (sh + 7) / 8, 1);
-        computeDone(COMPUTE);
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pSsdo);
-        vkCmdDispatch(cb, (sw + 7) / 8, (sh + 7) / 8, 1);
-        computeDone(COMPUTE);
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pSsdoUpscale);
-        vkCmdDispatch(cb, (W + 7) / 8, (H + 7) / 8, 1);
+        for (Target* t : {&ssdoPacked, &ssdoHistory[0], &ssdoHistory[1]}) vkCmdClearColorImage(cb, t->img.img, VK_IMAGE_LAYOUT_GENERAL, &zeroColor, 1, &whole);
+        for (uint32_t f = 0; f < kSsdoFrames; f++) {
+            uint32_t push[2] = {f & 15, f & 1};
+            vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), push);
+            computeDone(COMPUTE);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pSsdoDownscale);
+            vkCmdDispatch(cb, (sw + 7) / 8, (sh + 7) / 8, 1);
+            computeDone(COMPUTE);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pSsdo);
+            vkCmdDispatch(cb, (sw + 7) / 8, (sh + 7) / 8, 1);
+            computeDone(COMPUTE);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pSsdoUpscale);
+            vkCmdDispatch(cb, (W + 7) / 8, (H + 7) / 8, 1);
+        }
         computeDone(FRAG);
 
         // sun, local lights, sky, fog and cloud hats into the HDR target
@@ -1610,7 +1627,7 @@ struct Renderer::Impl {
         const float* ex = static_cast<const float*>(exposureBuf.mapped);
 
         for (auto& t : gbuf) ctx.destroy(t.img);
-        for (Target* t : {&depth, &hdr, &ldr, &ssdoDepth, &ssdoPacked, &ao}) ctx.destroy(t->img);
+        for (Target* t : {&depth, &hdr, &ldr, &ssdoDepth, &ssdoPacked, &ao, &ssdoHistory[0], &ssdoHistory[1]}) ctx.destroy(t->img);
         for (auto& t : bloom) ctx.destroy(t.img);
         ctx.destroy(readback);
         ctx.destroy(drawBuf);

@@ -14,7 +14,7 @@ layout(set = 2, binding = 12, r32f) uniform writeonly image2D outDepth;
 void main() {
     uvec2 id = gl_GlobalInvocationID.xy;
     if (any(greaterThanEqual(id, uvec2(imageSize(outDepth))))) return;
-    float n = fract(blueNoise(id) + float(kFrame) * kGolden);
+    float n = fract(blueNoise(id) + float(S.frame) * kGolden);
     float block = G.ssdoParams.y;
     uvec2 p = uvec2(uint(n * block), uint(fract(n + kGolden) * block)) + id * uint(block);
     imageStore(outDepth, ivec2(id), vec4(linearDepth(texelFetch(depthTex, ivec2(p), 0).x)));

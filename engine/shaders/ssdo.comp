@@ -46,7 +46,7 @@ void main() {
     vec4 nTex = texelFetch(gbuf1, ivec2(floor((uv + off) * G.screenSize.xy)), 0);
     vec3 n = nTex.xyz * 2.0 - 1.0;
     float D = linearDepth(d);
-    float phase = fract(blueNoise(id) + float(kFrame & 15u) * kGolden);
+    float phase = fract(blueNoise(id) + float(S.frame) * kGolden);
     vec3 nv = vec3(dot(G.viewInverse[0].xyz, n), -dot(G.viewInverse[1].xyz, n), -dot(G.viewInverse[2].xyz, n));
     float angle = phase * 6.2831855 + 0.45;
     float s = sin(angle), c = cos(angle);
