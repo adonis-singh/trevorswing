@@ -31,19 +31,23 @@ HOOKS = ("veh_ai", "veh_population", "ped_population")
 
 def fetch_snapshot(name, rounds=40):
     rec = REPO / "data/recordings/gta" / name
-    snap, miss = rec / "snap.bin", rec / "missing.txt"
+    snap = rec / "snap.bin"
     base = int(ctl.send("base").split()[1], 16)
     snap.write_bytes(b"")
     have = set()
     for r in range(rounds):
         want = set()
-        for hook in HOOKS:
-            p = subprocess.run([str(REPLAY), str(rec), str(DUMP), hook, "--calls", "400", "--missing", str(miss)],
-                               capture_output=True, text=True, errors="replace", timeout=1800)
+        # the hooks' replays run in parallel (3.6 GB each), so a round takes about as long as one replay
+        runs = {hook: subprocess.Popen([str(REPLAY), str(rec), str(DUMP), hook, "--calls", "400", "--missing",
+                                        str(rec / f"missing_{hook}.txt")],
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
+                for hook in HOOKS}
+        for hook, p in runs.items():
+            out, err = p.communicate(timeout=1800)
             if p.returncode not in (0, 1):
-                sys.exit(f"snapshot round {r} {hook}: replay failed ({p.returncode}): {p.stderr.strip()[-2000:]}")
-            print(f"snapshot round {r} {hook}: {next(l for l in p.stdout.splitlines() if ' calls, ' in l)}", flush=True)
-            want |= {int(x, 16) for x in miss.read_text().split()}
+                sys.exit(f"snapshot round {r} {hook}: replay failed ({p.returncode}): {err.strip()[-2000:]}")
+            print(f"snapshot round {r} {hook}: {next(l for l in out.splitlines() if ' calls, ' in l)}", flush=True)
+            want |= {int(x, 16) for x in (rec / f"missing_{hook}.txt").read_text().split()}
         want -= have
         if not want:
             break
