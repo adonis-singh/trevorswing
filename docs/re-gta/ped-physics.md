@@ -49,6 +49,32 @@ The original must start with all 16 recorded xmm registers. With only xmm0..3 lo
 saved by a prologue (0x190595c `movaps [rsp+0x130], xmm15`), restored, saved again and finally read as the w lane
 of the force vector at [rsp+0x50] in 0x1b623b0, which only writes 12 bytes of it, so collider +0x20c held 0.25.
 
+## What ProcessPhysics reads (inputs of an engine-built ped)
+
+`tse_ped_dump_trace <rec> <dump> --snap <s> --access <out>` runs the original with the call's heap and .data pages
+protected and logs the first access of every address (read or write, instruction, value before), plus the pages
+of the first call. `engine/tools/access_summary.py <out>` groups the addresses by object and
+`engine/tools/access_paths.py <out> [--spec]` finds pointer paths from the ped to the rest (and prints spec dumps
+for them, now in `pp_process`). On walk_stop + turns, read before written:
+
+| object | inputs | varying across calls (distinct values) |
+|---|---|---|
+| ped | 134 offsets | +0x90 position, +0x304/+0x320..+0x328/+0x340/+0x360..+0x378/+0x3a0/+0x3a8 velocity state, +0x560 heading, +0x588 current MBR, +0x5b0, +0x15bc, +0x1634; flags (2..7 values) at +0x30, +0x60/+0x70, +0x5e0, +0x1020, +0x1090..+0x1098, +0x128c, +0x1448..+0x14ba, +0x163c |
+| `[ped+0x50]` | 8 | +0x0..+0x8, +0x50, +0x60 |
+| collider | 13 | +0x80..+0x88 velocity, +0x20 |
+| instance `[ped+0x30]` | 10 | matrix +0x20..+0x58 |
+| archetype, bound | 6, 16 | none |
+| motion task `[ped+0x1898]` | 5 | +0x110, +0x2ac |
+| .data | 34 addresses in 13 ranges (`pp_process` g* dumps) | |
+| other heap | ~70 values in 28 objects | not known yet (they are snapshot values in the tracer; the next recording dumps them) |
+
+The other heap objects by path: `[ped+0xff8]` and `[[ped+0xff8]]`; `[ped+0x10a0]` with `+0x380`, `+0x388` and
+`[[+0x388]+0x20]+0x20`; `[ped+0x10c0]` and `[[ped+0x10c0]+0x60]`; `[ped+0x1290]` (matrices +0x1f0..+0x3f0) and
+`[[ped+0x1290]+0x20]` (+0x310..+0x3b0); `[ped+0x1298]` (+0xc is the in-water type); the `[ped+0x1430]` chain
+(+0x10, +0x68, +0x78 and their children; 0x1b610b0 compares it with `[ped+0x30]`); `[[ped+0x50]+0x40]` with its
++0x50/+0x58 objects (+0x314); `[[[ped+0x48]+8]+0x3b8]+0x3f8` (+0x2d0). Six addresses are not reachable from the
+ped within four hops (instructions 0x1b6bc9e/0x1b6bcaa, 0x1b69e59/0x1b69e5f, 0x1b686fe, 0x1c4c117).
+
 ## Between ProcessPhysics and the integration job
 
 From the recordings (pp_process post collider against the first pj_vel pre after it, same slice): only the force
