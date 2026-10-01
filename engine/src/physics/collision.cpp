@@ -9,7 +9,7 @@ namespace tse {
 
 namespace {
 
-constexpr uint32_t kLodHd = 0, kLodOrphanHd = 5, kEntNoEmbeddedCollision = 4;
+constexpr uint32_t kLodHd = 0, kLodOrphanHd = 5, kEntNoEmbeddedCollision = 4, kPriOptionalLow = 3;
 // phMaterial flags (CodeWalker EBoundMaterialFlags).
 constexpr uint32_t kPolySeeThrough = 4, kPolyShootThrough = 8;
 
@@ -232,8 +232,9 @@ Probe losProbe(int f, int options) {
 CollisionWorld::CollisionWorld(const Cache& c, const WorldView& w, const std::unordered_set<std::string>& groups) : c_(c) {
     auto bounds = c.collision.get<fmt::Bound>("bounds");
     trees_.resize(bounds.size());
-    auto add = [&](uint32_t b, int32_t entity, const Mat34& m) {
-        buildBound(b);
+    untyped_.assign(bounds.size(), ~0u);
+    auto add = [&](uint32_t b, int32_t entity, const Mat34& m, uint32_t untypedType) {
+        buildBound(b, untypedType);
         uint32_t root = trees_[b].node;
         if (root == fmt::kNone) return;
         Instance in{b, entity, m, rigidInverse(m), {INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
@@ -249,7 +250,7 @@ CollisionWorld::CollisionWorld(const Cache& c, const WorldView& w, const std::un
         const fmt::Bound& bd = bounds[b];
         if (bd.kind != fmt::BoundStatic) continue;
         if ((bd.flags & fmt::BoundMapGroup) && !groups.count(lower(c.collision.str(bd.group)))) continue;
-        add(b, -1, Mat34::identity());
+        add(b, -1, Mat34::identity(), typeflag::UntypedMa);
     }
     for (uint32_t i = 0; i < w.entities.size(); i++) {
         const fmt::Entity& e = w.entities[i];
@@ -257,7 +258,10 @@ CollisionWorld::CollisionWorld(const Cache& c, const WorldView& w, const std::un
         // Only HD and orphan-HD entities carry collision; CEntityDef flag 4 disables the embedded bound.
         if (!(e.flags2 & fmt::EntInRegion) || !w.loaded(e) || a.collision == fmt::kNone) continue;
         if ((e.lodLevel != kLodHd && e.lodLevel != kLodOrphanHd) || (e.flags & kEntNoEmbeddedCollision)) continue;
-        add(a.collision, static_cast<int32_t>(i), entityMatrix(e, false));
+        // Dynamic props of priority PRI_OPTIONAL_LOW get no object in GTA at the reference settings (rays3: 10 of 11
+        // absent; static ones of that priority 22 of 22 present).
+        if ((a.flags & typeflag::kArchDynamic) && e.priority == kPriOptionalLow) continue;
+        add(a.collision, static_cast<int32_t>(i), entityMatrix(e, false), typeflag::untypedProp(a.flags));
     }
     std::vector<float> boxes(inst_.size() * 6);
     for (size_t i = 0; i < inst_.size(); i++)
@@ -267,8 +271,12 @@ CollisionWorld::CollisionWorld(const Cache& c, const WorldView& w, const std::un
     if (!inst_.empty()) buildNodes(top_, topOrder_, boxes, 0, static_cast<uint32_t>(inst_.size()));
 }
 
-void CollisionWorld::buildBound(uint32_t bi) {
-    if (trees_[bi].node != fmt::kNone) return;
+void CollisionWorld::buildBound(uint32_t bi, uint32_t untypedType) {
+    if (untyped_[bi] != ~0u) {
+        if (untyped_[bi] != untypedType) fatal("collision: bound shared by archetypes of different untyped types");
+        return;
+    }
+    untyped_[bi] = untypedType;
     auto bounds = c_.collision.get<fmt::Bound>("bounds");
     auto parts = c_.collision.get<fmt::BoundPart>("parts");
     auto polys = c_.collision.get<fmt::BoundPoly>("polys");
@@ -280,8 +288,7 @@ void CollisionWorld::buildBound(uint32_t bi) {
         const float* x = part.xform;
         bool typed = part.typeFlags || part.includeFlags;
         if (!typed && bd.kind == fmt::BoundStatic && !(bd.flags & fmt::BoundMa)) fatal("collision: untyped static bound outside ma@");
-        uint32_t untyped = bd.kind == fmt::BoundStatic ? typeflag::UntypedMa : typeflag::UntypedProp;
-        uint32_t tf = typed ? part.typeFlags : untyped, inc = typed ? part.includeFlags : typeflag::UntypedInclude;
+        uint32_t tf = typed ? part.typeFlags : untypedType, inc = typed ? part.includeFlags : typeflag::UntypedInclude;
         auto emit = [&](uint32_t type, V a, V b, V cc, V d, float r, uint32_t poly, uint32_t mat) {
             Prim p{};
             put(p.a, a), put(p.b, b), put(p.c, cc), put(p.d, d);

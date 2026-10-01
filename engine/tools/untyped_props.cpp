@@ -1,5 +1,6 @@
 // Loaded in-region HD entities whose collision bound has untyped parts (no composite type or include flags).
-// Output one line per entity: `dynamic name x y z` (dynamic = archetype flag 0x20000).
+// Output one line per entity: `dynamic name x y z archetypeFlags entityFlags lodDist priority ymap` (dynamic =
+// archetype flag 0x20000).
 // Usage: tse_untyped_props <cache> <ipl_active.txt>
 #include <cstdio>
 
@@ -21,6 +22,8 @@ int main(int argc, char** argv) {
         const fmt::Bound& b = bounds[a.collision];
         bool untyped = false;
         for (uint32_t p = b.partStart; p < b.partStart + b.partCount; p++) untyped |= !parts[p].typeFlags && !parts[p].includeFlags;
-        if (untyped) std::printf("%d %s %.3f %.3f %.3f\n", a.flags & 0x20000 ? 1 : 0, c.world.str(a.name), e.pos[0], e.pos[1], e.pos[2]);
+        if (untyped)
+            std::printf("%d %s %.3f %.3f %.3f %08x %08x %.1f %u %s\n", a.flags & 0x20000 ? 1 : 0, c.world.str(a.name), e.pos[0],
+                        e.pos[1], e.pos[2], a.flags, e.flags, e.lodDist, e.priority, c.world.str(w.ymaps[e.ymap].name));
     }
 }

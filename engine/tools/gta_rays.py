@@ -124,7 +124,7 @@ def gen3(out):
     rng = random.Random(20261003)
     lines = subprocess.run([str(BIN.parent / "tse_untyped_props"), str(CACHE), str(IPL)], capture_output=True, text=True,
                            check=True).stdout.splitlines()
-    props = [(int(d), n, float(x), float(y), float(z)) for d, n, x, y, z in (line.split() for line in lines)]
+    props = [(int(d), n, float(x), float(y), float(z)) for d, n, x, y, z, *_ in (line.split() for line in lines)]
     cells = {}
     for p in props:
         cells.setdefault((math.floor(p[2] / 90), math.floor(p[3] / 90)), []).append(p)

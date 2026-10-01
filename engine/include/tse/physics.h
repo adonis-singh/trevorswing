@@ -17,9 +17,17 @@ constexpr uint32_t Unknown = 1u << 0, MapWeapon = 1u << 1, MapDynamic = 1u << 2,
                    MapStairs = 1u << 30, MapDeepSurface = 1u << 31;
 constexpr uint32_t TestScript = 1u << 24;
 // Type and include flags given to parts whose bound carries none. Static ones are all ma@ ybns (bounds store layer 2):
-// GTA's LOS probes pass through them (they hit the road 5 mm below), so no type. Archetype bounds collide as objects
-// (GTA instantiates those props as objects: map probes miss them, object probes hit them).
-constexpr uint32_t UntypedMa = 0, UntypedProp = Object, UntypedInclude = ~0u;
+// GTA's LOS probes pass through them (they hit the road 5 mm below), so no type. Archetype bounds by the archetype
+// (rays3, 154 props): dynamic ones (flag 0x20000) are objects (object probes hit them, map probes miss them); the
+// others GTA places as buildings, foliage when the archetype has flag 0x10000 (ferns, bushes, grass: only foliage
+// probes hit them), map otherwise (vents, litter: only map probes).
+constexpr uint32_t UntypedMa = 0, UntypedDynamicProp = Object, UntypedFoliageProp = Foliage, UntypedMapProp = Unknown,
+                   UntypedInclude = ~0u;
+constexpr uint32_t kArchDynamic = 0x20000, kArchFoliage = 0x10000;
+inline uint32_t untypedProp(uint32_t archetypeFlags) {
+    if (archetypeFlags & kArchDynamic) return UntypedDynamicProp;
+    return archetypeFlags & kArchFoliage ? UntypedFoliageProp : UntypedMapProp;
+}
 }  // namespace typeflag
 
 // A query collides with a primitive when (prim type & typeMask) and (prim include & probeType), minus the materials
@@ -81,7 +89,7 @@ private:
     struct BoundTree {
         uint32_t node = fmt::kNone;  // root in nodes_, kNone when the bound has no primitive
     };
-    void buildBound(uint32_t bound);
+    void buildBound(uint32_t bound, uint32_t untypedType);
     uint32_t buildNodes(std::vector<Node>& nodes, std::vector<uint32_t>& order, const std::vector<float>& boxes, uint32_t start,
                         uint32_t count);
     bool segmentBound(const Instance& in, Vec3 a, Vec3 b, const Probe& probe, float& tBest, CollisionHit& hit) const;
@@ -90,6 +98,7 @@ private:
     std::vector<Prim> prims_;
     std::vector<Node> nodes_;       // per-bound trees
     std::vector<BoundTree> trees_;  // per bound in collision.tsc
+    std::vector<uint32_t> untyped_;  // per bound: the type its untyped parts were built with (~0u: not built)
     std::vector<Instance> inst_;
     std::vector<Node> top_;         // over inst_
     std::vector<uint32_t> topOrder_;
