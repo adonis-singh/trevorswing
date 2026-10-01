@@ -73,6 +73,16 @@ position 0x378800) the line runs from the hero toward it in XZ and the flat dire
 without one along +0x630c (nothing while all three are zero or NaN). Limits from the config: lateral +0xbc + 1,
 dy +-(+0xc8 + 1), along 0..(+0xc0 + 1), or the target distance + 1 while +0xc0 is negative or NaN.
 
+Fit (0x10a59f0, `FitRequest` / `FitResult` in msm2/freerun.h; callers 0x10a4ca0, 0x109d730, 0x109ddd0,
+0x109ec40): returns 2 for pair-flagged scores, outside dyMin..dyMax, beyond alongMax (+2 for a perched hero on
+FlagB paths), without Flag4/Flag5 unless kind 4 is allowed, or against the Ahead bytes; 1 when along < 0.05 or
+below alongNear with dy < 0.42. The facing is the candidate side, or minus the flat direction on Skip paths; it
+passes with |facing . dir| >= facingMin and flatDir . dir >= sideMin. The lateral reach is
+lerp(reachNear, reachFar, LinearStep(flatDist, 0, reachDist)) scaled from reachOblique to 1 as |facing . dir|
+goes 0.92..0.98, +0.15 on Short paths. The force argument skips the range and facing/reach rejections. FlagD
+paths use the score point (t = 0) unless keepPoint, rejected behind the origin. The result carries the entity
+id (0x34d2e50), the markup bytes +0x12e..+0x131 (0x29bd7b0 on the score's markup handle) and the measures.
+
 The decompile prints `comiss a, b; ja skip` and `jae skip` as `if (a <= b)` and `if (a < b)`, which inverts the
 NaN case: the original lets NaN through these tests. The candidate lateral and dy tests, the 0.3 m test and all
 four pair tests are of this kind; the oracles feed NaN, infinity and -0 to catch it.

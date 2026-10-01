@@ -94,12 +94,68 @@ struct FreeRunTargeting {
   uint8_t _5b30[0x6308 - 0x5b30];
   uint32_t directedTarget;                // +0x6308 entity handle of the directed search (0 = directedDir)
   Vec3 directedDir;                       // +0x630c its flat direction (written toward the target)
-  uint8_t _6318[0x6328 - 0x6318];
+  uint8_t _6318[0x6324 - 0x6318];
+  uint8_t perched;                        // +0x6324 the search checks the perch instead of fitting
+  uint8_t _6325[3];
 };
 #pragma pack(pop)
 static_assert(offsetof(FreeRunTargeting, frame) == 0x54 && offsetof(FreeRunTargeting, pointOverride) == 0x118);
 static_assert(offsetof(FreeRunTargeting, cand) == 0x2328 && offsetof(FreeRunTargeting, cand2Count) == 0x5b2c);
-static_assert(offsetof(FreeRunTargeting, directedDir) == 0x630c && sizeof(FreeRunTargeting) == 0x6328);
+static_assert(offsetof(FreeRunTargeting, directedDir) == 0x630c && offsetof(FreeRunTargeting, perched) == 0x6324 &&
+              sizeof(FreeRunTargeting) == 0x6328);
+
+// The fit request of 0x10a59f0 (0x60 bytes, built on the stack by 0x10a4ca0, 0x109d730, 0x109ddd0, 0x109ec40).
+struct FitRequest {
+  Vec3 origin;          // +0x00
+  Vec3 dir;             // +0x0c
+  uint8_t _18[0x18];    // read by the callers only
+  float alongNear;      // +0x30 along below this with dy below 0.42: too close
+  float alongMax;       // +0x34 (+2 for a perched hero on FlagB paths)
+  float dyMin;          // +0x38
+  float dyMax;          // +0x3c
+  float facingMin;      // +0x40 |facing . dir| at least this
+  float sideMin;        // +0x44 flat direction . dir at least this
+  float reachNear;      // +0x48 lateral reach at flat distance 0
+  float reachFar;       // +0x4c lateral reach at flat distance reachDist
+  float reachDist;      // +0x50
+  float reachOblique;   // +0x54 reach scale with |side . dir| up to 0.92 (1 from 0.98)
+  uint8_t allowAhead;   // +0x58 score Ahead paths may fit
+  uint8_t onlyAhead;    // +0x59
+  uint8_t allowKind4;   // +0x5a kind 4 paths without Flag4/Flag5 may fit
+  uint8_t needBoth;     // +0x5b facing and reach (else facing, or reach with the path ahead in XZ)
+  uint8_t keepPoint;    // +0x5c FlagD paths keep the candidate point
+  uint8_t _5d[3];
+};
+static_assert(sizeof(FitRequest) == 0x60 && offsetof(FitRequest, allowAhead) == 0x58);
+
+// The fit result (0x7c bytes; the search keeps the first 0x50 at +0x5c24).
+struct FitResult {
+  uint32_t entity;      // +0x00 0x34d2e50 of the candidate's handle
+  Vec3 facing;          // +0x04 the candidate side, or minus the flat direction on Skip paths
+  Vec3 point;           // +0x10 the candidate point, or the score point on FlagD paths
+  uint8_t _1c[0xc];
+  float t;              // +0x28 the curve parameter (0 with the score point)
+  uint8_t _2c[0xc];
+  uint32_t index;       // +0x38 the candidate's index
+  uint8_t reversed;     // +0x3c the entry flag, inverted when the facing points along dir
+  uint8_t kind4;        // +0x3d
+  uint8_t twoSided;     // +0x3e score TwoSided
+  uint8_t flagB;        // +0x3f score FlagB
+  uint8_t _40[4];
+  uint8_t markup[4];    // +0x44 markup +0x12e == 0, +0x12f, +0x130, +0x131 (0 without the component)
+  uint8_t _48[8];
+  Vec3 flatOffset;      // +0x50 (dx, 0, dz) from the origin
+  Vec3 flatDir;         // +0x5c its XZ direction
+  float facingDot;      // +0x68 -|facing . dir|
+  float sideDot;        // +0x6c flatDir . dir
+  float lateral;        // +0x70 the offset along Norm(dir.z, 0, -dir.x)
+  float flatDist;       // +0x74
+  uint8_t ahead;        // +0x78 score Ahead
+  uint8_t _79[3];
+};
+static_assert(sizeof(FitResult) == 0x7c && offsetof(FitResult, markup) == 0x44 && offsetof(FitResult, ahead) == 0x78);
+
+enum FitStatus : uint32_t { kFit = 0, kFitTooClose = 1, kFitRejected = 2 };
 
 // The engine reads of the inputs phase.
 struct InputWorld {
@@ -146,6 +202,18 @@ struct DirectedWorld : ledge::SegLookup {
 // directed target (stored in directedDir), or along directedDir without a target (none while it is zero or
 // NaN).
 void DirectedCandidates(FreeRunTargeting& h, const FreeRunConfig& cfg, DirectedWorld& w);
+
+struct FitWorld {
+  virtual uint32_t entityId(uint64_t handle) = 0;  // *0x34d2e50(&handle)
+  // 0x29bd7b0 on the score's markup handle: the component's bytes +0x12e..+0x131. False when it resolves to
+  // nothing.
+  virtual bool markupBytes(uint32_t handle, uint8_t out[4]) = 0;
+};
+
+// 0x10a59f0: whether candidate c (score s, list index) can be mounted from rq.origin heading rq.dir; out is
+// written only on kFit. force skips the range, Ahead and facing/reach rejections.
+FitStatus Fit(const FreeRunTargeting& h, const FitRequest& rq, const SegCandidate& c, const CandidateScore& s,
+              uint32_t index, FitResult* out, bool force, FitWorld& w);
 
 // The engine reads of 0x10a3a50.
 struct ScoreWorld : ledge::RefLookup {

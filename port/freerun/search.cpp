@@ -86,6 +86,88 @@ void DirectedCandidates(FreeRunTargeting& h, const FreeRunConfig& cfg, DirectedW
   h.cand2Count = Candidates(h, h.cand2, kCandidateCap, q, w);
 }
 
+FitStatus Fit(const FreeRunTargeting& h, const FitRequest& rq, const SegCandidate& c, const CandidateScore& s,
+              uint32_t index, FitResult* out, bool force, FitWorld& w) {
+  const uint32_t fl = s.flags;
+  if (fl & kScorePairMask) return kFitRejected;
+  const sf dx = sf(c.e.point.x) - rq.origin.x, dy = sf(c.e.point.y) - rq.origin.y, dz = sf(c.e.point.z) - rq.origin.z;
+  // The comiss branches decide each NaN case: jb rejects it, ja / jae let it through.
+  if (!force) {
+    if (!(dy >= sf(rq.dyMin)) || dy > sf(rq.dyMax)) return kFitRejected;
+    const sf extra = h.perched && (fl & kScoreFlagB) ? 2.0f : 0.0f;
+    const sf along = (dy * rq.dir.y + dx * rq.dir.x) + dz * rq.dir.z;
+    if (along > extra + rq.alongMax) return kFitRejected;
+    if (!(along >= sf(0.05f))) return kFitTooClose;
+    if (!(along >= sf(rq.alongNear)) && !(dy >= sf(0.42f))) return kFitTooClose;
+  }
+  const bool kind4 = s.kind == 4;
+  if (!(fl & (kScoreFlag4 | kScoreFlag5)) && (!rq.allowKind4 || !kind4)) return kFitRejected;
+  if (!force) {
+    if (!rq.allowAhead && (fl & kScoreAhead)) return kFitRejected;
+    if (rq.onlyAhead && !(fl & kScoreAhead)) return kFitRejected;
+  }
+  const sf adx = fabs_bits(dx), adz = fabs_bits(dz);
+  const sf m = fmax_sse(fmax_sse(adz, sf(0.0f)), adx);
+  sf nx = dx, nz = dz;
+  if (m > sf(0.0f)) {
+    const sf k0 = sf(1.0f) / m;
+    const sf z = dz * k0, x = dx * k0;
+    const sf k = sf(1.0f) / sqrt_ss(z * z + x * x);
+    nz = k * z, nx = k * x;
+  }
+  const Vec3 facing = (fl & kScoreSkip) ? Vec3{float(-nx), -0.0f, float(-nz)} : c.e.side;
+  const sf m2 = fmax_sse(adz, adx);
+  const sf z2 = dz * (sf(1.0f) / m2), x2 = dx * (sf(1.0f) / m2);
+  const sf flatDist = sf(0.0f) < m2 ? sqrt_ss(z2 * z2 + x2 * x2) * m2 : sf(0.0f);
+  const sf sideDot = nz * rq.dir.z + nx * rq.dir.x;
+  const sf fdot = (sf(facing.x) * rq.dir.x + sf(facing.y) * rq.dir.y) + sf(rq.dir.z) * facing.z;
+  bool ahead = fdot > sf(0.0f);
+  const sf fe = ahead ? -fdot : fdot;
+  if (!ahead && (fl & kScoreSkip)) ahead = nz * c.e.side.z + nx * c.e.side.x > sf(0.0f);
+  const bool facingOk = -fe >= sf(rq.facingMin) && sideDot >= sf(rq.sideMin);
+  const sf wgt = fmin_sse(fmax_sse((fabs_bits(fe) - sf(0.92f)) * sf(0x1.0aaaaap+4f), sf(0.0f)), sf(1.0f));
+  const Vec3 across = Norm({rq.dir.z, 0.0f, -rq.dir.x});
+  const sf lateral = (dx * across.x + dy * across.y) + dz * across.z;
+  const sf reach = (sf(Ramp(float(flatDist), 0.0f, rq.reachDist)) * (sf(rq.reachFar) - rq.reachNear) + rq.reachNear) *
+                       ((sf(1.0f) - rq.reachOblique) * wgt + rq.reachOblique) +
+                   ((fl & kScoreShort) ? sf(0.15f) : sf(0.0f));
+  const bool reached = reach > fabs_bits(lateral);
+  const bool pass = rq.needBoth ? facingOk && reached : facingOk || (reached && sideDot > sf(0.0f));
+  if (!pass && !force) return kFitRejected;
+  Vec3 point = c.e.point;
+  float t = c.e.t;
+  if (!rq.keepPoint && (fl & kScoreFlagD)) {
+    point = s.point, t = 0.0f;
+    const sf d = ((sf(point.x) - rq.origin.x) * rq.dir.x + (sf(point.y) - rq.origin.y) * rq.dir.y) +
+                 (sf(point.z) - rq.origin.z) * rq.dir.z;
+    if (!(d >= sf(0.0f))) return kFitRejected;
+  }
+  uint8_t mk[4];
+  const bool hasMarkup = w.markupBytes(s.markup, mk);
+  out->entity = w.entityId(c.e.handle);
+  out->facing = facing;
+  out->point = point;
+  out->t = t;
+  out->index = index;
+  out->reversed = ahead ? c.e.flag == 0 : c.e.flag;
+  out->kind4 = kind4;
+  out->twoSided = fl >> 5 & 1;
+  out->flagB = fl >> 2 & 1;
+  if (hasMarkup) {
+    out->markup[0] = mk[0] == 0, out->markup[1] = mk[1], out->markup[2] = mk[2], out->markup[3] = mk[3];
+  } else {
+    std::memset(out->markup, 0, sizeof out->markup);
+  }
+  out->flatOffset = {float(dx), 0.0f, float(dz)};
+  out->flatDir = {float(nx), 0.0f, float(nz)};
+  out->facingDot = float(fe);
+  out->sideDot = float(sideDot);
+  out->lateral = float(lateral);
+  out->flatDist = float(flatDist);
+  out->ahead = fl & kScoreAhead;
+  return kFit;
+}
+
 namespace {
 
 Vec3 FacingSide(const SegCandidate& c) {

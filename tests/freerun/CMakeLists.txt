@@ -6,3 +6,5 @@ target_include_directories(freerun_candidates_oracle PRIVATE ${PROJECT_SOURCE_DI
 difftest(freerun_score_oracle score_oracle.cpp)
 target_link_libraries(freerun_score_oracle PRIVATE swingoracle)
 target_include_directories(freerun_score_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/ledge)
+difftest(freerun_fit_oracle fit_oracle.cpp)
+target_link_libraries(freerun_fit_oracle PRIVATE swingoracle)
