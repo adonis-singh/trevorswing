@@ -443,7 +443,7 @@ sibling issues 0x114b750 / 0x114b8f0 / 0x11520c0 (other threads) own `+0x15038` 
 (at most one, count `+0x14394`; 0x14582a0 zeroes the count and the output Type first), clears the flag;
 returns the record when the count is non-zero.
 
-### 3.4 Near-ledge gather 0x11429c0 (RE only, not ported)
+### 3.4 Near-ledge gather 0x11429c0 (ported, exe oracle)
 
 Called by the issue 0x11512e0 (0x1151664) right after its first sweep, before 0x114a550, the slot and type-3
 sweeps and the perch gather 0x1142750. Clears the slot flags `+0x14693` / `+0x148f3`; returns when `+0x252`
@@ -476,6 +476,20 @@ AimMode, ...). Type 0xc: 0x114a550 sweeps, HTM vf216 0x112db90 (wall crawl Fire/
 the issue, HTM vf217/218 0x112e020/0x112e110 via 0x11486e0; vf218 is the air states' "beam / perch enter"
 (JumpLocal_CheckTransitions order 10, `Tm6d0` in port/state/air_exit.cpp, false on the GTA host). None of the
 target states (BeamIdle and the perches) is hosted, so the gather has no consumer on the GTA host yet.
+
+Type-3 sweeps and selection: the issue sets `+0x14388` = 0 and, when `+0x133b0` > 0, `+0x15034` = 1 and per
+record SweepCount = 0, IssueOverTest 0x1457670(rec, FanOrigin(-1) 0x1457040, 1, flags 0) and IssueSandTest
+0x14578a0 on the target. 0x1457670: A = (h + T.y) above the target, min(|T - o|xz / 2, 2) short of it toward o
+(straight back along x when the squared XZ distance is below 1e-15); sweeps StepToward(o, A, flags) -> A and A ->
+the point above the target, radius 0.4 (.data 0x99e83a4). The selection 0x11486e0 runs CollectSwept 0x14582a0
+over the type-3 list into `+0x13b30` (at most one, count `+0x14388`) when `+0x15034`, clears it, and returns the
+record when the count is non-zero.
+
+Port: `port/zip/near_ledge.cpp` (`msm2/zip_near_ledge.h`: GatherNearLedges, BuildPerch, BuildCrawlPerch,
+FillSlot, IssueNearPerchSweeps, SelectNearPerch), IssueOverTest in `port/launch/issue.cpp`. Exe oracle
+`zip_near_ledge_oracle` (gather with all three builders, IssueOverTest, selection): 1,000,000 random cases each,
+0 mismatches (842,536 type-3 and 179,033 type-0xc records, 224,990 slot fills, 127,745 tilted heroes); 22
+mutations caught.
 
 ## 4. Config
 

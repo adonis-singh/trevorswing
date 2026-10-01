@@ -304,6 +304,8 @@ sf LenXZ_VS(sf x, sf z) {
 
 Vec3 Pos(const Mat4& m) { return {m.r[3].x, m.r[3].y, m.r[3].z}; }
 
+}  // namespace
+
 ledge::Entry LoadEntry(const launch::PerchRecord& r) {
   ledge::Entry e;
   std::memcpy(&e, reinterpret_cast<const uint8_t*>(&r) + offsetof(launch::PerchRecord, LedgeData), sizeof e);
@@ -312,8 +314,6 @@ ledge::Entry LoadEntry(const launch::PerchRecord& r) {
 void StoreEntry(launch::PerchRecord& r, const ledge::Entry& e) {
   std::memcpy(reinterpret_cast<uint8_t*>(&r) + offsetof(launch::PerchRecord, LedgeData), &e, sizeof e);
 }
-
-}  // namespace
 
 Vec4 Bounds(const ledge::CurveXform* x) {
   if (!x) return {0.0f, FloatFromBits(0xc9800000u), 0.0f, 0.0f};

@@ -1,6 +1,6 @@
 # abilities: perch landing chain (MSM2 side)
 
-## State (10-01 23:50)
+## State (10-02 00:30)
 
 Ported in `port/state/beam.cpp` / `port/include/msm2/state_beam.h`, RE notes in `docs/re/abilities/perch.md`:
 - BeamIdleLocal CheckTransitions 0x120a530 with JumpDir 0x1203da0: `state_beam_idle`, dev/abilities-perch1 + perch3
@@ -18,5 +18,11 @@ Dev takes of swing_hang / low_swings from the midtown save do not reliably reach
 low_swings reaches BeamMove at frame 4229 and PerchEnter at 4595 near its pad's end, the 23:17 take never did. Test
 set sessions with a PerchEnter: air_tricks, low_swings, peter_zip_wings, swing_dive, swing_hang (one each).
 
-Next: the BeamIdle processor (OnEnter 0x1208350, vfb8 0x1208ab0),
-then the HANDOFF to swing-host (Tm6d0 in air_exit.cpp -> TransitionPerch; the host needs the type-3 gather 0x11429c0).
+- Near-ledge gather 0x11429c0 (type 3 0x1150860, type 0xc 0x11504f0, slots 0x114ff00), IssueOverTest 0x1457670
+  and the type-3 selection 0x11486e0: `port/zip/near_ledge.cpp`, exe oracle `zip_near_ledge_oracle` 1,000,000
+  cases each, 0 mismatches. 22 mutations caught (thresholds, kind filters, standing skip, slot keep test, crawl
+  cap, tilt offset, 1e-15 straight-back case, issued flag). docs/re/webzip.md 3.4.
+
+Next: HANDOFF to swing-host: HostZip::target runs GatherNearLedges (hunter list 5, NearLedgeWorld::Handle) before
+GatherPerches, clears NearLedges and the slots with the pool, runs IssueNearPerchSweeps; Tm6d0 in air_exit.cpp ->
+TransitionPerch with SelectNearPerch. Then the BeamIdle processor (OnEnter 0x1208350, vfb8 0x1208ab0).

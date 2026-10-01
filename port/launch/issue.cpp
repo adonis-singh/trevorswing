@@ -184,6 +184,23 @@ void IssueSandTest(PerchRecord& r, const Vec3& p, IssueQueries& q) {
   r.SweepCount++;
 }
 
+void IssueOverTest(PerchRecord& r, const Vec3& o, float h, uint32_t flags, IssueQueries& q) {
+  const Vec3 T = r.Target;
+  const sf top = sf(h) + T.y;
+  const sf dx = sf(T.x) - o.x, dz = sf(T.z) - o.z;
+  const sf m = fmax_sse(fmax_sse(fabs_bits(dz), sf(0.0f)), fabs_bits(dx));
+  const sf s = sf(1.0f) / m;
+  const sf zs = dz * s, xs = dx * s;
+  const sf len = sf(0.0f) < m ? sqrt_ss(zs * zs + xs * xs) * m : sf(0.0f);
+  const sf back = fmin_sse(len * sf(0.5f), sf(2.0f));
+  const sf q2 = dz * dz + dx * dx;
+  const sf k = back / sqrt_ss(q2);
+  const bool tiny = q2 < sf(1e-15f);
+  const Vec3 A{float(sf(T.x) - (tiny ? back : k * dx)), float(top), float(sf(T.z) - (tiny ? sf(0.0f) : k * dz))};
+  r.Sweeps[r.SweepCount++] = q.Sweep(StepToward(o, A, flags), A, kRadius);
+  r.Sweeps[r.SweepCount++] = q.Sweep(A, {T.x, float(top), T.z}, kRadius);
+}
+
 void IssueSweeps(PerchTargeting& t, const TargetingView& v, const Vec3& O, uint32_t frame, IssueQueries& q) {
   const sf one = 1.0f, zero = 0.0f;
   t.IssueFrame = frame;

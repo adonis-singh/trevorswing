@@ -53,6 +53,10 @@ bool LedgeAt(ledge::Entry& out, const ledge::Entry& src, const launch::LedgePath
 bool LedgeAtRef(ledge::Entry& out, const ledge::Entry& src, const Vec3& P, const Vec3& d, uint32_t mode,
                 PathQueries& q);
 
+// A record's +0x58 .. +0x9c holds the LedgeRef of its ledge point.
+ledge::Entry LoadEntry(const launch::PerchRecord& r);
+void StoreEntry(launch::PerchRecord& r, const ledge::Entry& e);
+
 // ---- targeting frame context ---------------------------------------------------------------------------
 // HeroTraversalTargeting +0x40 .. +0x268 as the context fill 0x11414b0 leaves it (offsets below are targeting
 // offsets).
@@ -79,7 +83,7 @@ struct PerchCtx {
   Vec3 side;          // +0x1b4 perpendiculars of the stick directions
   Vec3 side2;         // +0x1c0
   Vec3 side3;         // +0x1cc
-  uint8_t pad1d8[4];
+  float stickMag;     // +0x1d8 stick magnitude
   Vec3 attach;        // +0x1dc swing attach point
   uint8_t pad1e8[0xc];
   float swingY;       // +0x1f4 SwingDriver +0x580 floor height
@@ -92,13 +96,20 @@ struct PerchCtx {
   uint8_t alt;          // +0x242 [cache+0x250] +0x76f bit 5: the type-2 builder runs
   uint8_t pad243[0xd];
   uint8_t noPerch;      // +0x250 no builder runs
-  uint8_t pad251[0x17];
+  uint8_t pad251;
+  uint8_t noNear;       // +0x252 lock 0x21: the near-ledge gather 0x11429c0 does not run
+  uint8_t pad253[9];
+  uint32_t skipId;      // +0x25c entity the near-ledge gather skips (packed handle)
+  float skipTime;       // +0x260
+  uint8_t pad264[4];
 };
 static_assert(sizeof(PerchCtx) == 0x228 && offsetof(PerchCtx, hero) == 0x54 - 0x40 &&
               offsetof(PerchCtx, eye) == 0x128 - 0x40 && offsetof(PerchCtx, speed) == 0x178 - 0x40 &&
               offsetof(PerchCtx, side) == 0x1b4 - 0x40 && offsetof(PerchCtx, attach) == 0x1dc - 0x40 &&
               offsetof(PerchCtx, swingY) == 0x1f4 - 0x40 && offsetof(PerchCtx, hasZipComp) == 0x23e - 0x40 &&
-              offsetof(PerchCtx, alt) == 0x242 - 0x40 && offsetof(PerchCtx, noPerch) == 0x250 - 0x40);
+              offsetof(PerchCtx, alt) == 0x242 - 0x40 && offsetof(PerchCtx, noPerch) == 0x250 - 0x40 &&
+              offsetof(PerchCtx, stickMag) == 0x1d8 - 0x40 && offsetof(PerchCtx, noNear) == 0x252 - 0x40 &&
+              offsetof(PerchCtx, skipId) == 0x25c - 0x40);
 
 // Targeting +0x9b10 .. +0x1338c: the frame's records and the two ranked pointer lists.
 struct PerchPool {

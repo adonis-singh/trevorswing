@@ -73,6 +73,9 @@ void IssueSweepTest(PerchRecord& r, const Vec3& a, const Vec3& b, float radius, 
 void IssueDirectTest(PerchRecord& r, const Vec3& p, float radius, IssueQueries& q);
 // 0x14578a0 IssueSandTest: ray 0.35 down onto p, flag 8.
 void IssueSandTest(PerchRecord& r, const Vec3& p, IssueQueries& q);
+// 0x1457670 IssueOverTest: A = h above the target, min(|d|xz / 2, 2) short of it toward the origin o; sweeps
+// StepToward(o, A, flags) -> A and A -> h above the target, radius 0.4.
+void IssueOverTest(PerchRecord& r, const Vec3& o, float h, uint32_t flags, IssueQueries& q);
 
 // 0x10c0f70: sweeps for the first min(Count, 8) ranked records in acquire range; IssueFrame = frame.
 void IssueSweeps(PerchTargeting& t, const TargetingView& v, const Vec3& origin, uint32_t frame, IssueQueries& q);
