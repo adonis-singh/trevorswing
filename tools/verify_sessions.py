@@ -97,6 +97,8 @@ def main():
             per.append((t["name"], cmd, cwd))
         else:
             once.append((t["name"], cmd, cwd))
+    setup = {t["name"] for t in info["tests"] if any(p["name"] == "FIXTURES_SETUP" for p in t.get("properties", []))}
+    once.sort(key=lambda o: o[0] not in setup)
     rec_dir = Path(per[0][1][1]) if per else None
     res = {n: {} for n, _, _ in per + once}
     if a.resume:
