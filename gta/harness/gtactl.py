@@ -61,7 +61,7 @@ def wait_event(prefix: str, since: int, timeout: float) -> str:
     while time.time() < deadline:
         lines, pos = out_lines(pos)
         for line in lines:
-            if line.startswith("0 evt fatal"):
+            if line.startswith(("0 evt fatal", "0 evt init_error")):
                 raise GtaError(f"waiting for {prefix!r}: plugin {line[6:]}")
             if line.startswith(f"0 evt {prefix}"):
                 return line[6:]

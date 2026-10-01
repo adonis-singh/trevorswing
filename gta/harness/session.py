@@ -85,7 +85,6 @@ def main() -> None:
     rc = 1
     try:
         info["boot_s"] = round(boot.boot(a.location, str(sdir / "boot.png")), 1)
-        ctl_start = gtactl.out_size()
         ts = time.time()
         for script, *args in runs:
             script = Path(script).resolve()
@@ -102,13 +101,11 @@ def main() -> None:
                 break
         info["script_s"] = round(time.time() - ts, 1)
         boot.sh("shot", str(sdir / "final.png"))
-        with open(gtactl.CTL / "out.txt", "rb") as f:
-            f.seek(ctl_start)
-            (sdir / "ctl_out.txt").write_bytes(f.read())
         for csv in gtactl.CTL.glob("*.csv"):
             if csv.stat().st_mtime >= ts:
                 shutil.copy2(csv, sdir / csv.name)
     finally:
+        shutil.copy2(gtactl.CTL / "out.txt", sdir / "ctl_out.txt")
         subprocess.run([str(HARNESS / "gta.sh"), "stop"], check=False)
         for src in (ROOT / "data/gta/run/console.log", GTA / "ScriptHookV.log", GTA / "TrevorSwing.error.txt"):
             if src.exists():
