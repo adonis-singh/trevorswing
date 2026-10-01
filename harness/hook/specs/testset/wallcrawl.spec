@@ -46,6 +46,7 @@ hook wc_move_a 13ee5e0
   pre  regs
   pre  drv    rcx 0x2a8
   post drv    @rcx 0x2a8
+  post objm   [@rcx+0x118]+0x80 8
 hook wc_move_m 13eb1f0
   pre  regs
   pre  drv    rcx 0x2a8
@@ -53,6 +54,13 @@ hook wc_move_m 13eb1f0
   pre  xform  [[rcx+0x10]] 64
   pre  o118   [[rcx+0x118]] 8
   pre  mode   img+0xb25ad30 4
+  pre  clock  img+0xc10e6a0 8
+  pre  trkp   [rcx+0x128]+0x250 8
+  pre  animf  [rcx+0x120]+0xa0 16
+  pre  tm7c0  [rcx+0x110]+0x7c0 4
+  pre  alt    img+0x99e8375 1
+  pre  o118p  rcx+0x118 8
+  pre  objm   [rcx+0x118]+0x80 8
   post drv    @rcx 0x2a8
 hook wc_move_28 13ec700
   pre  regs
@@ -108,3 +116,82 @@ hook wc_f310a0 f310a0
 hook wc_rng 307ec20
   callers 13ec37d-13ec382
   post regs
+hook wc_up 13dc6a0
+  callers 13da000-13f4000
+  post out    @rcx 12
+hook wc_stickat 144e4f0
+  callers 13da000-13f4000
+  pre  regs
+  pre  up     [rsp+0x30] 12
+  post out    @rcx 12
+# The +0x118 object (vtable 0x5429498): vf+0xb0 hold, vf+0x80 transform, vf+0x120 matrix; 0x1061090 target.
+hook wc_objhold 1059910
+  callers 13da000-13f4000
+  pre  regs
+  post regs
+hook wc_objx 1059030
+  callers 13da000-13f4000
+  post m      @rdx 64
+hook wc_objpos 1059a40
+  callers 13da000-13f4000
+  post m      rax 64
+hook wc_objtarget 1061090
+  callers 13da000-13f4000
+  pre  regs
+  pre  p      r8 12
+hook wc_setfacing 10bb390
+  callers 13da000-13f4000
+  pre  regs
+  pre  v      rdx 12
+hook wc_animlayer 28cc1a0
+  callers 13da000-13f4000
+  pre  regs
+  post regs
+hook wc_param 28d8c00
+  callers 13da000-13f4000
+  pre  regs
+  pre  v      rdx 4
+  post v      @rdx 4
+hook wc_root 28cbdd0
+  callers 13da000-13f4000
+  pre  regs
+  pre  t1     rsp+0x28 4
+  post out    @r8 0x20
+hook wc_facemode 10bac40
+  callers 13da000-13f4000
+  post regs
+hook wc_tmbit 1138aa0
+  callers 13da000-13f4000
+  post regs
+hook wc_rootmotion 425ee0
+  callers 13da000-13f4000
+  post buf    @rdx 0x20
+hook wc_trkquery f31e30
+  callers 13da000-13f4000
+  pre  regs
+  pre  disp   rdx 12
+  pre  dir    r8 12
+  pre  stk    rsp 0x50
+  pre  v2f8   [rsp+0x48] 12
+  post regs
+  post dir    @r8 12
+  post tgt    [@rsp+0x28] 12
+  post off    [@rsp+0x30] 12
+# Speed config (driver vf30).
+hook wc_cfg 13ed0b0
+  callers 13da000-13f4000
+  post cfg    rax 0x48
+hook wrx_pos 29ba760
+  callers 13da000-13f4000
+hook wrx_msgidx 3093b20
+  callers 13da000-13f4000
+hook wrx_msgset 3505730
+  callers 13da000-13f4000
+hook wrx_send 3678bf0
+  callers 13da000-13f4000
+hook wrx_camxf 2985240
+  callers 13da000-13f4000
+hook wrx_anim_d2480 28d2480
+  callers 13da000-13f4000
+hook wrx_anim_inst 28b6720
+  callers 13da000-13f4000
