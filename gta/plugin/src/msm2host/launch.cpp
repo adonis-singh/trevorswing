@@ -1,5 +1,6 @@
 #include "launch.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -635,10 +636,21 @@ struct HostLaunch::Impl {
             *time = e->time;
             return true;
         }
-        // Payload 0x20defa0: +0x138 is left to the reflected defaults (vf +0x50) and +0x164 lies in the +0x158
-        // sub-object; neither is decoded.
+        // StartWebLineEvent (ctor 0x20defa0, defaults vf10 0x20f51e0): +0x138 HandType, enum 0x1d9b2bb0 whose
+        // value is the index of its name hash (table 0x9c7b250), 0 by default; +0x164 is the asset id inside
+        // RopeConfig (+0x158 asset ref, zeroed by default). The graph data keeps only the crc32 of a RopeConfig path.
         L::ZipEventPayload ZipPayload() override {
-            throw std::logic_error("HostLaunch: zip event 0xc2b52c3b payload not decoded");
+            static constexpr uint32_t kHandType = 0xe20806ea, kRopeConfig = 0x5ee054a4;
+            static constexpr uint32_t kHandNames[] = {0x5a5b5a9f, 0xcd169386, 0xeb643a7d, 0x3a04c160,
+                                                      0x1dc10b11, 0x86c1a209, 0xe7ce3672, 0x7cce9f6a};
+            if (last->Field(kRopeConfig)) throw std::logic_error("HostLaunch: StartWebLineEvent RopeConfig asset id is not in the graph data");
+            L::ZipEventPayload r{};
+            if (const uint32_t* h = last->Field(kHandType)) {
+                const auto it = std::find(std::begin(kHandNames), std::end(kHandNames), *h);
+                if (it == std::end(kHandNames)) throw std::logic_error("HostLaunch: StartWebLineEvent HandType not in enum 0x1d9b2bb0");
+                r.Mode = uint8_t(it - std::begin(kHandNames));
+            }
+            return r;
         }
         // Payload 0x23cb450 zeroes +0x138..+0x14f; no 0x9716c2cb event in the hero's data sets a member.
         uint32_t PlantPayload() override {
