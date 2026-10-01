@@ -82,14 +82,15 @@ through the job 0xf79a40, which jumps to 0xf79a50.
   - It calls SwitchEngineOn 0xe0b060(vehicle, 0, 1, 0), then writes the vehicle controls: +0x9dc steer,
     +0x9e4 throttle, +0x9e8 brake, +0x9ec handbrake (+0x9f0 = game time when it goes on).
 - Vehicle +0xb60 is the velocity. Its w lane (+0xb6c) is sqrt(x² + y²), written with it.
-- Port: `engine/src/traffic/goto_point.cpp`. Oracle: `tse_drive_oracle`, which calls the three exe functions on
-  random fake objects with unmodeled bytes randomised.
+- The AI step 0xdd2140 did not reach these three in traffic_3 or traffic_4, so they are not in its translation
+  yet. The hand port that matched the exe on random fake objects (3M cases) is removed; git history has it.
 
-### Route search: CPathNodeRouteSearchHelper (vtable 0x26a9550, 0x160 bytes), wander ported
+### Route search: CPathNodeRouteSearchHelper (vtable 0x26a9550, 0x160 bytes)
 
 The cruise task's node list (+0x108) is this helper. Construct 0x1619eb0, start 0x161b5b0(h, start, target, dir,
-vel, flags, preferred list), run 0x16150f0 (up to 30 FSM steps, UpdateFSM 0x1619fd0 acts on event 1 only).
-Layout and port: `engine/include/tse/route_search.h`, `engine/src/traffic/route_search.cpp`.
+vel, flags, preferred list), run 0x16150f0 (up to 30 FSM steps, UpdateFSM 0x1619fd0 acts on event 1 only). They
+run inside the AI step's translation (`engine/src/traffic/lifted/dd2140.inc`). The hand port of the wander and
+its oracle (1M searches, 0 mismatches) are removed; the notes below are what the port found.
 
 - Node list (+0x74 preferred, +0xe8 result): 14 entries {u32 node, s16 link (absolute index in the node's region
   link array), s8 lane, pad}, +0x70 s16 target index, +0x72 dirty byte (set on every write).
@@ -119,10 +120,7 @@ Layout and port: `engine/include/tse/route_search.h`, `engine/src/traffic/route_
   [[0x435f240]] (+0x10 count, +0x38 used bitset, +8 slot pointers, +0x20 stride): any vehicle slower than 0.25
   (+0xb6c) whose box (vf 0x1c8/0x1d0 +-0.5 m, matrix +0x60) the segment touches (separating axis test).
 - Inputs besides the graph: CRT rand(), MWC 0x286ad30, player ped [[0x434a958]+8]+0x90, the static bias point
-  0x47b4150 (thread-safe static), timer 0x2e97268. All are explicit in `RouteWorld`.
-- Oracle: `tse_route_oracle <paths.tsc> <dump> [n]` calls the exe's construct/start/run, TurnClass, NextNode and
-  StoppedVehicleOnLink with the same inputs (rand import bound to a shared LCG, camera and viewport stubs, a fake
-  vehicle pool) and compares the whole helper, RNG states, junction list and viewport calls.
+  0x47b4150 (thread-safe static), timer 0x2e97268.
 
 ### Ambient behaviour pick (0x164b9d0, CTaskCarDriveWander)
 

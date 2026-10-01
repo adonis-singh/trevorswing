@@ -1,7 +1,9 @@
 # GTA V path nodes (CPathFind) — GTA5_Enhanced
 
-RVAs are from `data/gta-re/GTA5_Enhanced.dump.exe` (base 0x140000000). Port: `engine/src/traffic/paths.cpp`,
-`engine/include/tse/paths.h`. Oracle: `engine/tests/paths_oracle.cpp`.
+RVAs are from `data/gta-re/GTA5_Enhanced.dump.exe` (base 0x140000000). Regions from paths.tsc:
+`engine/src/traffic/paths.cpp`, `engine/include/tse/paths.h`, checked against a running game by `tse_paths_live`.
+The queries below (closest node, FindNodePairToMatchVehicle) run inside the AI step's translation
+(`engine/src/traffic/lifted/dd2140.inc`); their hand ports and oracle (5M and 2M queries, 0 mismatches) are removed.
 
 ## Global state
 

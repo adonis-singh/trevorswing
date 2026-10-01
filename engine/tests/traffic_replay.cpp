@@ -199,7 +199,7 @@ MSABI void stub_job() {
   siglongjmp(g_call_jmp, 1);
 }
 
-// Host services of both sides (as in tse_cruise_oracle): pool allocation 0x1392b0(pool, size) from an arena both
+// Host services of both sides: pool allocation 0x1392b0(pool, size) from an arena both
 // sides start at the same address, pool free 0x139650(pool, p) a no-op, regd references 0x33e90 / 0x8ba40 /
 // 0x33580 plain pointers. The pools' free lists and the regd node chains change every frame, so the snapshot's
 // copies (later than the call) are not the call's.
@@ -222,13 +222,13 @@ MSABI uint64_t exe_ref_copy(uint64_t d, uint64_t s) {
   return d;
 }
 MSABI void exe_ref_unregister(uint64_t, uint64_t) {}
-// rand (import slot 0x512292c): ucrtbase's LCG on one seed that both sides use (tse::traffic::crtRand), 1 at the
-// start of every call as on a fresh thread; the game thread's seed is not in the recording.
-uint32_t g_rand_seed;
+// rand (import slot 0x512292c): ucrtbase's LCG on the seed the translation uses too (tse::traffic::gRandSeed), 1 at
+// the start of every call as on a fresh thread; the game thread's seed is not in the recording.
 constexpr uint64_t kRandSlot = 0x512292c;
 MSABI uint64_t exe_rand() {
-  g_rand_seed = g_rand_seed * 214013u + 2531011u;
-  return g_rand_seed >> 16 & 0x7fff;
+  uint32_t& s = tse::traffic::gRandSeed;
+  s = s * 214013u + 2531011u;
+  return s >> 16 & 0x7fff;
 }
 
 void patch_jump(uint64_t rva, const void* to) {
@@ -382,7 +382,6 @@ int main(int argc, char** argv) {
   patch_jump(0x33580, (const void*)&exe_ref_unregister);
   g_arena = g_arena_top = (uint64_t)mmap(nullptr, kArenaSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   tse::traffic::gAlloc = &arena_alloc;
-  tse::traffic::gRouteWorld.crtRand = &g_rand_seed;
   const uint64_t rand_fn = (uint64_t)&exe_rand;
   std::memcpy((void*)g_exe.va(kRandSlot), &rand_fn, 8);
   auto [iat, iat_bound] = bound_iat(argv[2]);
@@ -445,7 +444,7 @@ int main(int argc, char** argv) {
       thread_setup();
       std::memset((void*)g_arena, 0xcd, g_arena_top - g_arena);
       g_arena_top = g_arena;
-      g_rand_seed = 1;
+      tse::traffic::gRandSeed = 1;
       for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
       auto heap = place_pre(c);
       std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());

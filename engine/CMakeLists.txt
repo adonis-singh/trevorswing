@@ -70,34 +70,13 @@ add_executable(tse_vehphys_replay tests/vehicle_physics_replay.cpp ${CMAKE_CURRE
 target_link_libraries(tse_vehphys_replay tsrec tse_vehicle)
 
 # Traffic and population: GTA's path nodes (paths.tsc) and the AI over them.
-add_library(tse_traffic STATIC src/traffic/paths.cpp src/traffic/goto_point.cpp src/traffic/route_search.cpp
-            src/traffic/lifted.cpp)
+add_library(tse_traffic STATIC src/traffic/paths.cpp src/traffic/lifted.cpp)
 target_link_libraries(tse_traffic PUBLIC tse_core msm2port)
 target_compile_options(tse_traffic PRIVATE -msse4.1)
-# Driving controls vs GTA5_Enhanced's code (mapped dump, CRT bound to the gta5 prefix's ucrtbase.dll).
-add_executable(tse_drive_oracle tests/drive_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
-target_link_libraries(tse_drive_oracle tse_traffic)
-add_test(NAME drive_oracle COMMAND tse_drive_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
-# Path queries vs GTA5_Enhanced's code (mapped runtime dump): data/engine/cache/paths.tsc, data/gta-re dump.
-add_executable(tse_paths_oracle tests/paths_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
-target_link_libraries(tse_paths_oracle tse_traffic)
-add_test(NAME paths_oracle COMMAND tse_paths_oracle ${CMAKE_SOURCE_DIR}/data/engine/cache/paths.tsc
-         ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 # paths.tsc vs the regions a running game holds (gta_paths_probe.py dump).
 add_executable(tse_paths_live tests/paths_live.cpp)
 target_link_libraries(tse_paths_live tse_traffic)
-
-add_executable(tse_route_oracle tests/route_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
-target_link_libraries(tse_route_oracle tse_traffic)
-add_test(NAME route_oracle COMMAND tse_route_oracle ${CMAKE_SOURCE_DIR}/data/engine/cache/paths.tsc
-         ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
-# Translated cruise-task functions (src/traffic/lifted.cpp) vs the exe's on the same GTA-layout objects.
-add_executable(tse_cruise_oracle tests/cruise_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
-target_link_libraries(tse_cruise_oracle tse_traffic)
-add_test(NAME cruise_oracle COMMAND tse_cruise_oracle ${CMAKE_SOURCE_DIR}/data/engine/cache/paths.tsc
-         ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
-add_executable(tse_cruise_replay tests/cruise_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
-target_link_libraries(tse_cruise_replay tse_traffic tsrec)
+# GTA's AI and population code on recorded calls; the translation vs the original (--lifted).
 add_executable(tse_traffic_replay tests/traffic_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_traffic_replay tse_traffic tsrec)
 
