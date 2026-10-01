@@ -12,6 +12,7 @@
 // leaves to the AmbientHost go to one fake for both sides (ambient_fake_host.h).
 //   tse_ambient_entity_oracle <GTA5_Enhanced.dump.exe> <export dir, data/engine/audio/rel> [cases]
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -59,8 +60,10 @@ uint64_t copyOnLookup(uint32_t hash, uint32_t type) {
 }
 
 // The globals the translation keeps in gAmbient hold pointers to each other (the entity's lists, its curve
-// instances), and Init builds them with the exe's addresses: before the translation runs, every aligned word of the
-// arena and of gAmbient that points into one of the exe's regions is moved to gAmbient's copy, and back after.
+// instances), and Init builds them with the exe's addresses: before the translation runs, the aligned words of the
+// arena and of gAmbient that point into one of the exe's regions are moved to gAmbient's copy, and back after. In
+// the arena Init allocated only the words that were pointers after Init: a float next to a set flag byte (the shore
+// lines' +0x38/+0x3c) also reads as an address in the exe's .data.
 struct Relocation {
     uint64_t exe, engine, size;
 };
@@ -87,17 +90,25 @@ uint64_t toExe(uint64_t v) {
         if (v >= r.engine && v < r.engine + r.size) return v - r.engine + r.exe;
     return v;
 }
-void relocate(uint8_t* p, size_t n, uint64_t (*to)(uint64_t)) {
-    for (size_t k = 0; k + 8 <= n; k += 8) {
-        uint64_t v;
-        std::memcpy(&v, p + k, 8);
-        uint64_t w = to(v);
-        if (w != v) std::memcpy(p + k, &w, 8);
-    }
+size_t g_initUsed = 0;
+std::vector<size_t> g_initPointers;
+void relocateWord(uint8_t* p, uint64_t (*to)(uint64_t)) {
+    uint64_t v;
+    std::memcpy(&v, p, 8);
+    v = to(v);
+    std::memcpy(p, &v, 8);
+}
+void relocate(uint8_t* p, size_t from, size_t n, uint64_t (*to)(uint64_t)) {
+    for (size_t k = from; k + 8 <= n; k += 8) relocateWord(p + k, to);
 }
 void relocateAll(uint8_t* regions, uint64_t (*to)(uint64_t)) {
-    relocate(g_arena, g_host.used, to);
-    relocate(regions, regionBytes(), to);
+    if (to == toEngine) {
+        for (size_t k : g_initPointers) relocateWord(g_arena + k, to);
+        relocate(g_arena, g_initUsed, g_host.used, to);
+    } else {
+        relocate(g_arena, 0, g_host.used, to);
+    }
+    relocate(regions, 0, regionBytes(), to);
 }
 
 // pool allocations 0x15a7c0(pool, size), made by Init only (shore-line tree nodes)
@@ -195,6 +206,11 @@ int main(int argc, char** argv) {
     std::memset(reinterpret_cast<void*>(at(0x43528c0)), 0, 0x60);
     uint64_t pedAudio = arenaAlloc(0x400, 16);  // the player's audio entity 0x3f85340
     put<uint64_t>(at(0x3f85340), pedAudio);
+    // the object 0x3d73c30 the polygon shore lines query at a position (0x1c60100: lists with u16 counts at
+    // +0x20..+0x130, vectors from +0x160): random vectors, empty lists
+    uint64_t field = arenaAlloc(0x600, 16);
+    for (uint32_t o = 0x160; o < 0x600; o += 4) put<float>(field + o, uni(-1, 1));
+    put<uint64_t>(at(0x3d73c30), field);
 
     // the entity and its statics up to the zones-enabled flag 0x49e6188, built by the static setup 0x1e09d50 (bank
     // map, walla curve and banks) and Init 0x1df1e30
@@ -217,6 +233,10 @@ int main(int argc, char** argv) {
     };
     collect(entity + 0x4668);
     if (shores.empty()) fatal("ambient entity oracle: Init built no shore lines");
+    // the lake, ocean and river shore lines' updates store a vector at +0x10 whose w lane +0x1c is uninitialised stack
+    std::vector<size_t> stackW;
+    for (uint64_t s : shores)
+        if (get<uint64_t>(s) != at(0x27152c0)) stackW.push_back(s + 0x1c - uint64_t(g_arena));
     uint32_t rules = 0, banked = 0;
     for (auto& [key, a] : g_copies)
         if ((key >> 32) == 0x26) rules++, banked += get<uint32_t>(a + 0x2c) < 0xffff;
@@ -233,6 +253,10 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> initRegions(regionBytes()), savedRegions(regionBytes()), exeRegions(regionBytes()),
         engineRegions(regionBytes());
     regionsOut(ex, initRegions.data());
+    g_initUsed = g_host.used & ~size_t(7);
+    for (size_t k = 0; k < g_initUsed; k += 8)
+        if (toEngine(get<uint64_t>(uint64_t(g_arena) + k)) != get<uint64_t>(uint64_t(g_arena) + k))
+            g_initPointers.push_back(k);
     Snapshot init, saved, exeOut;
     save(init);
 
@@ -260,11 +284,22 @@ int main(int argc, char** argv) {
         put<int32_t>(at(0x4712880), int32_t(rng() % 24));
         put<int32_t>(at(0x4712884), int32_t(rng() % 60));
         put<uint64_t>(at(0x3fa337c), rng());
+        put<uint8_t>(at(0x3f508d5), coin(30));
+        float heading = uni(-3.14159f, 3.14159f);
         uint32_t nframes = 1 + uint32_t(rng() % 30);
         for (uint32_t f = 0; f < nframes; f++) {
             timeMs += 16 + uint32_t(rng() % 50);
             x += uni(-5, 5), y += uni(-5, 5);
-            put<float>(at(0x3fa07c0), x), put<float>(at(0x3fa07c4), y), put<float>(at(0x3fa07c8), z);
+            heading += uni(-0.1f, 0.1f);
+            // the viewport's two matrices (rows +0/+0x10/+0x20, position +0x30) at 0x3fa0750 and 0x3fa0790
+            for (uint64_t m : {at(0x3fa0750), at(0x3fa0790)}) {
+                float c = std::cos(heading), s = std::sin(heading);
+                put<float>(m, c), put<float>(m + 4, s), put<float>(m + 8, 0);
+                put<float>(m + 0x10, -s), put<float>(m + 0x14, c), put<float>(m + 0x18, 0);
+                put<float>(m + 0x20, 0), put<float>(m + 0x24, 0), put<float>(m + 0x28, 1);
+                put<float>(m + 0x30, x), put<float>(m + 0x34, y), put<float>(m + 0x38, z);
+            }
+            put<float>(at(0x3f508b0), z - uni(-2, 40));
             put<float>(ped + 0x90, x + uni(-3, 3)), put<float>(ped + 0x94, y + uni(-3, 3));
             put<float>(ped + 0x98, z);
             put<float>(speed, coin(70) ? uni(0, 30) : 0.0f);
@@ -291,6 +326,7 @@ int main(int argc, char** argv) {
             relocateAll(engineRegions.data(), toExe);
             frames++;
             activeFrames += get<uint16_t>(entity + 0x4558) != 0;
+            for (size_t k : stackW) std::memcpy(g_arena + k, exeOut.arena.data() + k, 4);
             bool same = std::memcmp(&g_host, &exeOut.host, sizeof g_host) == 0 &&
                         std::memcmp(g_arena, exeOut.arena.data(), exeOut.arena.size()) == 0 &&
                         g_copies == exeOut.copies && engineRegions == exeRegions;
