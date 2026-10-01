@@ -245,17 +245,47 @@ static bool from_callers(const Hook* h, uint64_t ret) {
     return false;
 }
 
+static std::vector<ValueSet*> g_sets;  // spec load only (g_hooks_cs)
+
+static ValueSet* value_set(const std::string& name) {
+    for (auto* s : g_sets)
+        if (s->name == name) return s;
+    auto* s = new ValueSet{};
+    s->name = name;
+    g_sets.push_back(s);
+    return s;
+}
+
+static bool in_set(const ValueSet* s, uint64_t x) {
+    for (auto& v : s->v)
+        if ((uint64_t)v == x) return true;
+    return false;
+}
+
 static bool when_holds(const Hook* h, const Ctx& c) {
-    if (h->when.empty()) return true;
+    if (h->when.empty() && h->when_in.empty()) return true;
     for (auto& [ea, eb] : h->when) {
         uint64_t a, b;
         if (eval_expr(*ea, c, c, &a) && eval_expr(*eb, c, c, &b) && a == b) return true;
     }
+    for (auto& [ea, s] : h->when_in) {
+        uint64_t a;
+        if (eval_expr(*ea, c, c, &a) && a && in_set(s, a)) return true;
+    }
     return false;
+}
+
+static void keep_values(const Hook* h, const Ctx& c) {
+    for (auto& [s, e] : h->keep) {
+        uint64_t a;
+        if (!eval_expr(*e, c, c, &a) || !a || in_set(s, a)) continue;
+        s->v[(uint32_t)(InterlockedIncrement(&s->next) - 1) % 64] = (LONG64)a;
+    }
 }
 
 extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
     if (!from_callers(h, *(uint64_t*)c->gpr[4]) || !when_holds(h, *c)) return h->trampoline;
+    keep_values(h, *c);
     uint64_t seq = (uint64_t)InterlockedIncrement64(&h->calls);
     if (h->frame) {
         uint8_t dt[64];
@@ -322,6 +352,10 @@ static void* make_thunk(Hook* h) {
 //   graph_sample <n>                record the graph dumps only in calls whose seq is a multiple of n
 //   callers <lo>-<hi> ...           count and record only calls whose return address RVA is in one of the ranges
 //   when <expr> == <expr>           count and record only calls where both expressions evaluate at entry and are equal
+//   when <expr> in <set>            ... or where the expression evaluates to a value kept in <set> (several 'when'
+//                                   lines: any one holds)
+//   keep <set> <expr>               each call passing the filters adds the expression's value at entry to <set>
+//                                   (the last 64 distinct values, shared by name across hooks and specs)
 //   graph <label> <expr> <size> <depth> <max_pages>
 //                                   pre dump of the 4 KB pages of [expr, expr+size) and of every page reachable from
 //                                   them through 8-byte values that point into readable heap or the image's
@@ -420,9 +454,24 @@ int load_spec(const std::string& path) {
             if (h->frame) fatal("%s:%d: when on a frame hook", path.c_str(), lineno);
             std::string rest;
             std::getline(ls, rest);
-            auto eq = rest.find("==");
-            if (eq == std::string::npos) fatal("%s:%d: expected when <expr> == <expr>", path.c_str(), lineno);
-            h->when.push_back({parse_expr(rest.substr(0, eq)), parse_expr(rest.substr(eq + 2))});
+            if (auto eq = rest.find("=="); eq != std::string::npos) {
+                h->when.push_back({parse_expr(rest.substr(0, eq)), parse_expr(rest.substr(eq + 2))});
+            } else if (auto in = rest.find(" in "); in != std::string::npos) {
+                std::istringstream name(rest.substr(in + 4));
+                std::string set;
+                name >> set;
+                h->when_in.push_back({parse_expr(rest.substr(0, in)), value_set(set)});
+            } else {
+                fatal("%s:%d: expected when <expr> == <expr> or when <expr> in <set>", path.c_str(), lineno);
+            }
+        } else if (w == "keep") {
+            if (fresh.empty()) fatal("%s:%d: keep before any hook", path.c_str(), lineno);
+            std::string set, rest;
+            ls >> set;
+            std::getline(ls, rest);
+            if (set.empty() || rest.find_first_not_of(' ') == std::string::npos)
+                fatal("%s:%d: expected keep <set> <expr>", path.c_str(), lineno);
+            fresh.back()->keep.push_back({value_set(set), parse_expr(rest)});
         } else if (w == "graph") {
             if (fresh.empty()) fatal("%s:%d: graph before any hook", path.c_str(), lineno);
             std::vector<std::string> tok;

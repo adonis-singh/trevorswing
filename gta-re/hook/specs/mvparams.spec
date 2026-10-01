@@ -8,11 +8,11 @@
 # setter 0x15d7850): cs_h = bucket array, u16 bucket count at [helper+0x10]+0x1e0; cs<i> / cs<i>n = first and
 # second node {u32 variable, u32 clip set, next} of bucket i (11 buckets seen live).
 hook mv_float 162d380
-  callers 1906000-1920000 19d0000-19e4000 1ba9e80-1bad180
   when [rcx-0x120] == [[img+0x434a958]+8]
   when [rcx-0x150] == [[img+0x434a958]+8]
   when [rcx-0x118] == [[img+0x434a958]+8]
   when [rcx-0x98] == [[img+0x434a958]+8]
+  when rcx in helpers
   pre regs
   pre ret rsp 8
   pre id rdx 4
@@ -44,11 +44,11 @@ hook mv_float 162d380
   max_calls_per_frame 64
 # SetFlag(helper, dl value, &id)
 hook mv_flag 162d430
-  callers 1906000-1920000 19d0000-19e4000 1ba9e80-1bad180
   when [rcx-0x120] == [[img+0x434a958]+8]
   when [rcx-0x150] == [[img+0x434a958]+8]
   when [rcx-0x118] == [[img+0x434a958]+8]
   when [rcx-0x98] == [[img+0x434a958]+8]
+  when rcx in helpers
   pre regs
   pre ret rsp 8
   pre id r8 4
@@ -113,11 +113,11 @@ hook mv_insert 1631220
   max_calls_per_frame 16
 # SendTrigger(helper, &id)
 hook mv_trig 1615400
-  callers 1906000-1920000 19d0000-19e4000 1ba9e80-1bad180
   when [rcx-0x120] == [[img+0x434a958]+8]
   when [rcx-0x150] == [[img+0x434a958]+8]
   when [rcx-0x118] == [[img+0x434a958]+8]
   when [rcx-0x98] == [[img+0x434a958]+8]
+  when rcx in helpers
   pre regs
   pre ret rsp 8
   pre id rdx 4
@@ -147,6 +147,7 @@ hook mv_getfloat 16157e0
 hook mv_clip 162d2c0
   when [rcx-0x120] == [[img+0x434a958]+8]
   when [rcx-0x98] == [[img+0x434a958]+8]
+  when rcx in helpers
   pre regs
   pre ret rsp 8
   pre id r8 4
@@ -192,11 +193,11 @@ hook mv_aim_release 162d110
   max_calls_per_frame 16
 # (helper, &id, &id2)
 hook mv_pair 16154b0
-  callers 1906000-1920000 19d0000-19e4000 1ba9e80-1bad180
   when [rcx-0x120] == [[img+0x434a958]+8]
   when [rcx-0x150] == [[img+0x434a958]+8]
   when [rcx-0x118] == [[img+0x434a958]+8]
   when [rcx-0x98] == [[img+0x434a958]+8]
+  when rcx in helpers
   pre regs
   pre ret rsp 8
   pre id rdx 4
@@ -218,9 +219,11 @@ hook mv_tasknet 1171d60
 
 # A task's move network helper creates the player ped's network player (helper +0x10) of a network definition
 # (id = joaat of the .mrf name): 0x162d250(helper, ped, &id), and 0x162d150(helper, ped, ...) with generictask
-# (id at .data 0x44c2374), which then sets it as the ped's task network.
+# (id at .data 0x44c2374), which then sets it as the ped's task network. The helpers go into the set `helpers`:
+# the parameter hooks record every call on them, whichever task drives them.
 hook mv_create 162d250
   when rdx == [[img+0x434a958]+8]
+  keep helpers rcx
   pre regs
   pre ret rsp 8
   pre id r8 4
@@ -228,6 +231,7 @@ hook mv_create 162d250
   max_calls_per_frame 16
 hook mv_create_generic 162d150
   when rdx == [[img+0x434a958]+8]
+  keep helpers rcx
   pre regs
   pre ret rsp 8
   pre id img+0x44c2374 4

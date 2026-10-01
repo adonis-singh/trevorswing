@@ -45,6 +45,10 @@ one hook per address. Plus:
     when <expr> == <expr>            only calls where both expressions evaluate at entry and are equal are counted
                                      and recorded (e.g. `when rcx == [[img+0x434a958]+8]`: the player ped); with
                                      several when lines, calls where any of them holds
+    when <expr> in <set>             ... or where the expression is a value kept in <set>
+    keep <set> <expr>                each call that passes the filters adds the expression's value at entry to
+                                     <set> (the last 64 distinct values; one set per name across all specs), e.g.
+                                     the player's move helpers in mvparams.spec mv_create
 
 
     watch <label> <expr> <size>      <size> bytes at <expr>, read at every frame tick without any code hook

@@ -49,6 +49,17 @@ struct Hook {
     std::vector<std::pair<uint64_t, uint64_t>> callers;  // spec 'callers': return address RVA ranges [lo, hi), empty = all
     // spec 'when a == b' lines: only calls where, for one of them, both evaluate at entry and are equal
     std::vector<std::pair<std::vector<Term>*, std::vector<Term>*>> when;
+    // spec 'when a in <set>' lines: also calls where a evaluates at entry to a value of the set
+    std::vector<std::pair<std::vector<Term>*, struct ValueSet*>> when_in;
+    // spec 'keep <set> <expr>': each call that passes the filters adds the value at entry to the set
+    std::vector<std::pair<struct ValueSet*, std::vector<Term>*>> keep;
+};
+
+// A named set of the last 64 distinct values kept by hooks ('keep'), read by other hooks' 'when a in <set>'.
+struct ValueSet {
+    std::string name;
+    volatile LONG64 v[64];
+    volatile LONG next;
 };
 
 void hooks_init();  // called once from DLL init, before the control channel starts
