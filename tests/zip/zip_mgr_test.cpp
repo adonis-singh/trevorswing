@@ -34,7 +34,8 @@ int main(int argc, char** argv) {
   uint64_t nupd = 0, nreset = 0, nstate = 0, nisa = 0, nlock = 0, nlock4 = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, chk);
-    auto rec = ts::Recording::load(dir);
+    auto rec = ts::Recording::load(dir, {"zip_lockout", "zip_lockout4", "zip_mgr_isa", "zip_mgr_state",
+                                         "zip_mgr_update"});
     if (!rec.hook_by_name("zip_mgr_update")) continue;
     auto bytes = [](const WebZipManager& m) { return std::span<const uint8_t>((const uint8_t*)&m, sizeof m); };
     for (auto& c : rec.calls("zip_mgr_update")) {

@@ -128,7 +128,11 @@ int main(int argc, char** argv) {
   uint64_t n = 0, njump = 0, nswim = 0, nsling = 0, nreq = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, chk);
-    auto rec = ts::Recording::load(dir);
+    auto rec = ts::Recording::load(dir, {"TM_TransitionSwingJump", "fn_112ede0", "fn_f2fcd0", "hero_request_transition",
+                                         "zip_airtime", "zip_cfg_340", "zip_cfg_390", "zip_cfg_3e0", "zip_cfg_430",
+                                         "zip_check", "zip_exitvel", "zip_launchvel", "zip_lc_entity", "zip_lc_handle",
+                                         "zip_lockout", "zip_lockout4", "zip_momentum", "zip_setup", "zip_sling_check",
+                                         "zip_slingcfg", "zip_trk_329f0"});
     if (!rec.hook_by_name("zip_momentum") || !rec.hook_by_name("zip_sling_check")) continue;
     auto setups = rec.calls("zip_setup");
     std::map<std::string, std::vector<ts::Call>> world;

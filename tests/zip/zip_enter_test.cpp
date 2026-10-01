@@ -12,7 +12,7 @@ int main(int argc, char** argv) {
   uint64_t n = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, enter);
-    auto rec = ts::Recording::load(dir);
+    auto rec = ts::Recording::load(dir, {"zip_p_enter"});
     if (!rec.hook_by_name("zip_p_enter")) continue;
     for (auto& c : rec.calls("zip_p_enter")) {
       WebZipProc p = zt::load<WebZipProc>(c.pre_dump("proc"));

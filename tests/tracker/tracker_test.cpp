@@ -73,7 +73,8 @@ int main(int argc, char** argv) {
   ts::Checker fm{"tracker_fall_mode"}, rb{"tracker_release"}, mo{"tracker_momentum"};
   uint64_t nfm = 0, nchange = 0, ngated = 0, nrb = 0, nevent = 0, nfall = 0, nreward = 0, nrewardfall = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
-    auto rec = ts::Recording::load(dir);
+    auto rec = ts::Recording::load(dir, {"GetHeroSwingConfig", "anim_setvari", "trk_bonus", "trk_momentum",
+                                         "zip_airtime", "zip_momentum", "zip_trk_329f0"});
     const ts::HookDef* h = rec.hook_by_name("trk_bonus");
     if (!h) {
       std::printf("%s: skipped, recorded without tracker.spec\n", dir.c_str());

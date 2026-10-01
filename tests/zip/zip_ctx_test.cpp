@@ -15,7 +15,8 @@ int main(int argc, char** argv) {
   uint64_t n = 0, n246 = 0, n243 = 0, n235 = 0, n1503f = 0, nSwing = 0, nJump = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, chk);
-    auto rec = ts::Recording::load(dir);
+    auto rec = ts::Recording::load(dir, {"fn_1138620", "fn_f2fcd0", "zip_ctx", "zip_ctx_387d0", "zip_ctx_389b0",
+                                         "zip_ctx_btn", "zip_ctx_comp", "zip_ctx_comp2"});
     if (!rec.hook_by_name("zip_ctx")) continue;
     auto buttons = rec.calls("zip_ctx_btn"), q387 = rec.calls("zip_ctx_387d0"), q389 = rec.calls("zip_ctx_389b0");
     auto q620 = rec.calls("fn_1138620"), comps = rec.calls("zip_ctx_comp"), comps2 = rec.calls("zip_ctx_comp2");

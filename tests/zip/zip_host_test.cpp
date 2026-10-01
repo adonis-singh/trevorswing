@@ -284,7 +284,17 @@ int main(int argc, char** argv) {
   Unmodelled um;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, q, st, zp, tg);
-    auto rec = ts::Recording::load(dir);
+    auto rec = ts::Recording::load(dir, {"SSM_RequestState", "TM_TransitionSwingJump", "cam_matrix", "ctx_floor",
+                                         "ctx_fov", "ctx_lock", "fn_1138620", "fn_f2fcd0", "hero_request_transition",
+                                         "stick_world_dir", "swing_volume", "zip_aim", "zip_cam_mode", "zip_check",
+                                         "zip_cone", "zip_cq_id", "zip_cq_ray", "zip_cq_result", "zip_cq_sweep",
+                                         "zip_crest", "zip_crest_held", "zip_crest_perch", "zip_crest_pl", "zip_ctx",
+                                         "zip_ctx_387d0", "zip_ctx_389b0", "zip_ctx_btn", "zip_ctx_comp", "zip_d_enter",
+                                         "zip_effects", "zip_exitvel", "zip_fallback", "zip_fan", "zip_lc_entity",
+                                         "zip_lc_handle", "zip_mgr_isa", "zip_mgr_state", "zip_mgr_update",
+                                         "zip_motion", "zip_probes", "zip_setup", "zip_sling_check", "zip_sling_enter",
+                                         "zip_target_query", "zip_td_point", "zip_tm_down", "zip_tm_press",
+                                         "zip_tm_webzip", "zip_volh"});
     if (!rec.hook_by_name("zip_mgr_isa") || !rec.hook_by_name("zip_cq_id") || !rec.hook_by_name("zip_ctx")) {
       std::printf("%s: skipped, recorded without the zip_mgr_isa/zip_cq_id/zip_ctx hooks\n", dir.c_str());
       continue;

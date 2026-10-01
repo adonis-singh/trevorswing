@@ -20,7 +20,7 @@ int main(int argc, char** argv) {
   uint64_t nSlow = 0, nSteep = 0, nIdle = 0, nIdleVel = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, chk);
-    auto rec = ts::Recording::load(dir);
+    auto rec = ts::Recording::load(dir, {"ctx_cfg", "ctx_floor", "ctx_fov", "ctx_lock", "zip_ctx"});
     if (!rec.hook_by_name("zip_ctx") || !rec.hook_by_name("ctx_fov")) continue;
     auto fovs = rec.calls("ctx_fov"), cfgs = rec.calls("ctx_cfg"), locks = rec.calls("ctx_lock");
     auto floors = rec.calls("ctx_floor");

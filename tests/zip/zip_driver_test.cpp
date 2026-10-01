@@ -60,7 +60,8 @@ int main(int argc, char** argv) {
   uint64_t n = 0, nc = 0, nexit = 0, nclosed = 0, ne = 0, nmod = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, enter, check, effects);
-    auto rec = ts::Recording::load(dir);
+    auto rec = ts::Recording::load(dir, {"cam_matrix", "zip_cam_mod1", "zip_cam_mod2", "zip_cam_mode", "zip_check",
+                                         "zip_d_enter", "zip_effects", "zip_exitvel", "zip_setup"});
     if (!rec.hook_by_name("zip_d_enter")) continue;
     for (auto& c : rec.calls("zip_d_enter")) {
       WebZipDrv d = zt::load<WebZipDrv>(c.pre_dump("drv"));
