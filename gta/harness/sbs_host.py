@@ -215,7 +215,7 @@ def decode(video: Path, wanted: list[int]):
 
 
 def msm2_side(sdir: Path, scratch: Path) -> tuple[dict, dict]:
-    """script frame -> video frame, and script frame -> (state, speed) from the recording."""
+    """script frame -> video frame, and script frame -> (state, speed, camera distance) from the recording."""
     vmap = {}
     for r in csv.DictReader(open(sdir / "video_map.csv")):
         if r["script_frame"]:
@@ -232,7 +232,7 @@ def msm2_side(sdir: Path, scratch: Path) -> tuple[dict, dict]:
             continue
         v = [float(r[k]) for k in ("vx", "vy", "vz")]
         # camera distance: no recorded MSM2 eye position yet (cam_final +0x1c0 equals the hero pivot)
-        track[int(r["frame"]) - s0] = (r["state"] or "-", math.sqrt(sum(x * x for x in v)), float(r["py"]), None)
+        track[int(r["frame"]) - s0] = (r["state"] or "-", math.sqrt(sum(x * x for x in v)), None)
     return vmap, track
 
 
@@ -267,7 +267,7 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, di
         # the host's feet are kPedOrigin (1 m) below the ped origin; MSM2's pitch_pivot sits ~0.02 m above the feet
         pivot = [float(r["x"]), float(r["y"]), float(r["z"]) - 0.98]
         cam = math.dist([float(r[k]) for k in ("cam_x", "cam_y", "cam_z")], pivot)
-        track[s] = (r["host"], math.sqrt(sum(x * x for x in v)), float(r["z"]), cam, anim)
+        track[s] = (r["host"], math.sqrt(sum(x * x for x in v)), cam, anim)
     return vmap, track, latency_us / 1000
 
 
@@ -311,8 +311,8 @@ def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Pat
         img.paste(Image.fromarray(mcur[1]).resize((PW, PH)), (0, 0))
         img.paste(Image.fromarray(gcur[1]).resize((PW, PH)), (PW, 0))
         d = ImageDraw.Draw(img)
-        mstate, mspeed, _, mcam = mt.get(s, ("-", 0.0, 0.0, None))
-        gstate, gspeed, _, gcam, ganim = gt[s]
+        mstate, mspeed, mcam = mt.get(s, ("-", 0.0, None))
+        gstate, gspeed, gcam, ganim = gt[s]
         for x, title, st, sp, cd, extra in ((0, f"MSM2 (real game), {hero}", mstate, mspeed, mcam, ""),
                                              (PW, "Host build: Trevor in GTA V", gstate, gspeed, gcam, ganim)):
             d.rectangle([x + 10, 10, x + 560, 112 if extra else 84], fill=(0, 0, 0))
@@ -344,7 +344,7 @@ def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Pat
 
     info = {"out": str(out), "frames": len(ss), "script_frames": [ss[0], ss[-1]], "gta_latency_ms": round(latency_ms, 1),
             "events": {"msm2": events(mt), "host": events(gt)},
-            "camera_m": {k: [[t, round(tr[t][3], 2)] for t in ss[::30] if t in tr and tr[t][3] is not None]
+            "camera_m": {k: [[t, round(tr[t][2], 2)] for t in ss[::30] if t in tr and tr[t][2] is not None]
                          for k, tr in (("msm2", mt), ("host", gt))}}
     (gdir / f"sbs_{name}_render.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info))
