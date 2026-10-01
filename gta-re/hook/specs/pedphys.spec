@@ -87,3 +87,14 @@ hook pp_post 1b42d00
   pre ped rcx 0x1a00
   post ped @rcx 0x1a00
   max_calls_per_frame 4
+# camera headings that CalcDesiredVelocity 0x18eff30 reads (camera manager [img+0x2e97778] +0x3c0), xmm0 at return
+hook pp_camheading 15f120
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  post regs
+  max_calls_per_frame 8
+hook pp_camheading2 15f480
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  post regs
+  max_calls_per_frame 8
