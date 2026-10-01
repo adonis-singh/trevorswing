@@ -356,6 +356,24 @@ hook fc_cd10 f7cd10
   pre  ctrl rcx 0xed0
   post regs
   post ctrl @rcx 0xed0
+# Mode selection inputs. ms_a after the macro / tracker / state queries: r14 = 0xf31060, r15 = 0xf30ee0, dil =
+# 0x119e2a0(state, 8), rsp+0x34.. the query bytes, rsp+0xa0 / +0xb8 the ground drag flags, HeroMacroState bits.
+# ms_b after the manager queries (bpl aim, r13b / r14b / r15, rsp+0x3d.. +0x40). ms_bd / ms_be: blend table of
+# the mode change 0xf7da10 (data, then each entry).
+hook ms_a f7cefc
+  pre  regs
+  pre  s rsp+0x30 0x18
+  pre  a0 rsp+0xa0 0x20
+  pre  mac r12+0x4c 4
+hook ms_b f7d102
+  pre  regs
+  pre  s rsp+0x30 0x18
+hook ms_bd f7da57
+  pre  regs
+  pre  d rax 0x58
+hook ms_be f7db1a
+  pre  regs
+  pre  e rax 0x28
 hook fc_d710 f7d710
   pre  regs
   pre  ctrl rcx 0xed0
