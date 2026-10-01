@@ -352,7 +352,10 @@ void ScaledLedgeUpdate(ScaledLedgeProc& p, float dt, ScaledLedgeFrameWorld& w) {
   if ((flags & 2) || !(flags & 1)) return;
   float scale;
   std::memcpy(&scale, p.base + 0x18, 4);
-  const float d = float(sf(dt) * scale);
+  ScaledLedgeStep(p, float(sf(dt) * scale), w);
+}
+
+void ScaledLedgeStep(ScaledLedgeProc& p, float d, ScaledLedgeFrameWorld& w) {
   w.Advance(d);
   ScaledLedgeGrab(p, w);
   const float t = w.TimeInPhase();

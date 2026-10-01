@@ -193,6 +193,8 @@ void ScaledLedgeOnEnter(ScaledLedgeProc& p, const ScaledLedgeClass& c, const Sca
 // Batch 0x121c300 for one processor (dt the batch's, scaled by +0x18): Advance, grab, the phase by time in
 // phase (late after tEnd, early before tGrab unless noEarly, mid while 0 < tMid, else hold), tail, LedgeTick.
 void ScaledLedgeUpdate(ScaledLedgeProc& p, float dt, ScaledLedgeFrameWorld& w);
+// 0x121d320: that batch's body without the flags test and the scale (SprintMount's update calls it).
+void ScaledLedgeStep(ScaledLedgeProc& p, float dt, ScaledLedgeFrameWorld& w);
 void ScaledLedgeGrab(ScaledLedgeProc& p, ScaledLedgeFrameWorld& w);              // 0x121d400
 void ScaledLedgeEarly(ScaledLedgeProc& p, float dt, ScaledLedgeFrameWorld& w);   // 0x121d890
 void ScaledLedgeHold(ScaledLedgeProc& p, float dt, ScaledLedgeFrameWorld& w);    // 0x121dcb0
