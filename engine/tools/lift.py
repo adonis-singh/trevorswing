@@ -188,7 +188,7 @@ def function_insns(im, md, rva, sites=(), executed=None):
                         and im.section_of(i.address + i.size + op.mem.disp - BASE) == ".idata"):
                     tails.add(a)
                     break
-                if i.mnemonic == "jmp" and op.type == x86.X86_OP_MEM and a in sites:
+                if i.mnemonic == "jmp" and op.type in (x86.X86_OP_MEM, x86.X86_OP_REG) and a in sites:
                     tails.add(a)
                     break
                 if op.type != x86.X86_OP_IMM and executed is not None and a not in executed:
@@ -404,6 +404,11 @@ class Lifter:
                 raise SystemExit(f"{m} by register at 0x{rva:x}")
             E(f"{self.xreg(d)} = _mm_castsi128_ps({shifts[m]}(_mm_castps_si128({self.xreg(d)}), {s.imm}));")
             return
+        if m == "palignr":
+            d, s, k = ops
+            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_alignr_epi8(_mm_castps_si128({self.xreg(d)}), "
+              f"_mm_castps_si128({self.xsrc128(i, s)}), {k.imm}));")
+            return
         if m in ("pshuflw", "pshufhw"):
             d, s, k = ops
             fn = "_mm_shufflelo_epi16" if m == "pshuflw" else "_mm_shufflehi_epi16"
@@ -415,6 +420,11 @@ class Lifter:
               f"static_cast<int>({self.iread(i, s)} & 0xffffull), {k.imm & 7}));")
             return
         if m.startswith("prefetch"):
+            return
+        if m == "pinsrb":
+            d, s, k = ops
+            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_insert_epi8(_mm_castps_si128({self.xreg(d)}), "
+              f"static_cast<int>({self.iread(i, s)} & 0xffull), {k.imm & 15}));")
             return
         if m == "pinsrd":
             d, s, k = ops
@@ -727,6 +737,12 @@ class Lifter:
                 E(f"  if (zf) {{ {self.iwrite(i, d, b)} }} else {{ {acc} }}")
             E("}")
             return
+        if m == "xchg":
+            # implicitly locked with a memory operand; the translations run on one thread
+            d, s = ops
+            E(f"{{ uint64_t a = {self.iread(i, d)}, b = {self.iread(i, s)}; {self.iwrite(i, d, 'b')} "
+              f"{self.iwrite(i, s, 'a')} }}")
+            return
         if m in ("inc", "dec", "neg", "not"):
             (d,) = ops
             bits = d.size * 8
@@ -847,8 +863,9 @@ class Lifter:
                 if st.startswith("@"):
                     cases = " ".join(f"case {t:#x}: {self.callee(t, rva, tail=True)}"
                                      for t in (int(a, 16) for a in st[1:].split(",")))
-                    E(f"switch (liftCode(rd<uint64_t>({self.addr(i, ops[0])}))) {{ {cases} "
-                      f"default: liftBadTarget({rva:#x}, liftCode(rd<uint64_t>({self.addr(i, ops[0])}))); }}")
+                    target = (f"rd<uint64_t>({self.addr(i, ops[0])})" if ops[0].type == x86.X86_OP_MEM
+                              else self.iread(i, ops[0]))
+                    E(f"switch (liftCode({target})) {{ {cases} default: liftBadTarget({rva:#x}, liftCode({target})); }}")
                 else:
                     E(st + " goto Lret;")
                 return
