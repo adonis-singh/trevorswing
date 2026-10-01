@@ -18,9 +18,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "gta/harness"))
 sys.path.insert(0, str(REPO / "gta-re"))
+import session  # noqa: E402  (gta-re's; before ctl, which puts gta/harness and its session.py first on the path)
 import ctl  # noqa: E402
 import gtactl  # noqa: E402
-import session  # noqa: E402
 
 OWNER = "engine-traffic"
 BUILD = REPO / "data/scratch/engine-traffic/build2"
