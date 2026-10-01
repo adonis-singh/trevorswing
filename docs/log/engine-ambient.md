@@ -56,3 +56,15 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   velocity from a hook on 0xeb6ea0 (callers 0x12caed0, 0x12cb8e0) and the search area from 0x12caed0's record
   (5e683f3). A command ran twice at once and two mutation runs mixed mutants into wanted.cpp; the oracle caught
   both (1,364 and 118 mismatches) and the file was restored and re-verified.
+- 22:10 Simulator step 0x1080ae0 translated whole (5621c2ef, engine/src/physics/simulator, 409 functions,
+  165k lines), replacing the standalone solver 0x1f164c0 (deleted). lift.py: double-precision SSE, pmaddwd, bsr,
+  bswap, movzx in jump tables, open indirect tail jumps (01bcab24; simd_test 2341 ops, 0 mismatches), and
+  `--qsort CMP`: the qsort import becomes liftQsort (Wine msvcrt quick_sort/small_sort in runtime.h) comparing
+  with the translated comparator (0x10a7db0 for 0x10714e0; it never returns 0, so the algorithm decides the
+  order). Cuts: locks 0x1388f0/0x138920/0x138150/0x1381b0 as no-ops (paired, one thread), the enqueue and
+  thread-static paths as traps, the QueryPerformanceCounter import reads 0 (the replay binds the original's slot
+  the same). Serial path: six job count/inline flag pairs at 0x4ef09b8..0x4ef09f4. tse_simulator_replay
+  (renamed from tse_solver_replay) holds the step at entry (ragdoll.spec sim_step) and Update's next call
+  0x1ec8f30 from 0x1080ea7 (sim_after_step, `callers 1080eac-1080ead`); smoke-tested on a fake recording. The
+  ragdoll session (engine/tools/gta_ragdoll_session.py) captures data/recordings/gta/rag_step when the gta5 lock
+  is free. Open: the vtable sites (inst vf +0xf8, broadphase [[level]+0x180] vf +0xb0, bound vfs) from --trace.
