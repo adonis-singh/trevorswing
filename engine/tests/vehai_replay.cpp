@@ -1,0 +1,397 @@
+// GTA's per-vehicle AI step 0xe12fa0 (traffic_ai.spec veh_ai: intelligence update 0xf68200 through vf 0x38, the
+// deferred-work drain 0xf7a350, 0xeb8a00) run on recorded state, as tse_vehphys_replay does for ProcessPhysics: each
+// call's memory is the snapshot the session fetched after the recording (snap.bin), the call's pre dumps over it,
+// and the image's writable sections restored to the dump's values before every call. The deferred queues' worker
+// counts (+0x4968 of 0x443beb8, 0x4440828, 0x4437478, 0x4445198) are 0, so every queued callback runs on the
+// calling thread in queue order; the job functions 0x141e70 / 0x141f70 are then never reached (a call that
+// reaches one stops and is counted as a fault at rva 0). Outputs (post dumps) are compared with the recording;
+// words only the recording changed or only the replay wrote are counted apart (the game ran the callbacks on
+// workers, and other threads write the vehicle).
+// --missing out: heap pages no dump or snapshot page covers and image .data pages no dump or snapshot page covers,
+// as live addresses, for gta_traffic_session.py's snapshot fetch.
+// --trace out: every call is single-stepped; the image instructions (RVAs, lift.py --executed) and indirect-call
+// targets of the calls that ran to the end are written to out and out.icalls.
+//   tse_vehai_replay <recording dir> <GTA5_Enhanced.dump.exe> [--calls N] [--missing out] [--trace out]
+#include <setjmp.h>
+#include <signal.h>
+#include <ucontext.h>
+
+#include <set>
+
+#include "gta_dump.h"
+
+namespace {
+
+using namespace gd;
+
+constexpr uint64_t kStep = 0xe12fa0, kJobCreate = 0x141e70, kJobEnqueue = 0x141f70;
+constexpr uint64_t kQueues[] = {0x443beb8, 0x4440828, 0x4437478, 0x4445198};
+constexpr uint64_t kQueueWorkers = 0x4968;
+
+struct SnapPage {
+  uint64_t addr;
+  std::vector<uint8_t> data;
+};
+
+std::vector<SnapPage> load_snap(const std::string& path) {
+  std::vector<SnapPage> v;
+  FILE* f = std::fopen(path.c_str(), "rb");
+  if (!f) return v;
+  uint64_t hdr[2];
+  while (std::fread(hdr, 8, 2, f) == 2) {
+    SnapPage p{hdr[0], std::vector<uint8_t>(0x1000)};
+    if (std::fread(p.data.data(), 1, 0x1000, f) != 0x1000) std::exit(2);
+    if (!hdr[1]) v.push_back(std::move(p));
+  }
+  std::fclose(f);
+  return v;
+}
+
+struct Writable {
+  uint64_t lo, hi;
+  std::vector<uint8_t> pristine;
+};
+std::vector<Writable> g_writable;
+bool in_writable(uint64_t a) {
+  for (auto& w : g_writable)
+    if (a >= w.lo && a < w.hi) return true;
+  return false;
+}
+
+std::vector<std::pair<uint64_t, uint64_t>> g_extra;
+std::set<uint64_t> g_missing_call, g_data_call;  // heap pages (live = mapped address), .data pages (mapped address)
+sigjmp_buf g_call_jmp;
+bool g_in_call = false;
+uint64_t g_fault_rip = 0, g_fault_addr = 0;
+void on_segv(int, siginfo_t* si, void* ctx) {
+  uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
+  uint64_t a = (uint64_t)si->si_addr, page = a & ~0xfffull;
+  if (si->si_code == SEGV_ACCERR && in_writable(a)) {
+    mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
+    g_data_call.insert(page);
+    return;
+  }
+  if (si->si_code == SEGV_MAPERR && a >= 0x10000 && a < 0x800000000000ull && g_extra.size() < 65536 &&
+      mmap((void*)page, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) ==
+          (void*)page) {
+    g_extra.push_back({page, page + 0x1000});
+    g_missing_call.insert(page);
+    return;
+  }
+  if (g_in_call) {
+    g_fault_rip = rip;
+    g_fault_addr = a;
+    siglongjmp(g_call_jmp, 1);
+  }
+  char buf[160];
+  int n = std::snprintf(buf, sizeof buf, "SIGSEGV at %p, rip %#lx (rva %#lx)\n", si->si_addr, (unsigned long)rip,
+                        (unsigned long)(rip - g_exe.base));
+  (void)!write(2, buf, n);
+  _exit(2);
+}
+
+std::vector<uint64_t> g_steps;                          // image RVAs single-stepped in this call
+std::set<std::pair<uint64_t, uint64_t>> g_icalls_call;  // (site RVA, target address) in this call
+uint64_t g_prev = 0;
+
+bool indirect_call(uint64_t at) {
+  const uint8_t* p = (const uint8_t*)at;
+  if ((p[0] & 0xf0) == 0x40) p++;
+  return p[0] == 0xff && ((p[1] >> 3) & 7) == 2;
+}
+
+void on_trap(int, siginfo_t*, void* ctx) {
+  uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
+  bool in = rip >= g_exe.base && rip < g_exe.base + g_exe.size;
+  if (in) g_steps.push_back(rip - g_exe.base);
+  if (g_prev && indirect_call(g_prev)) g_icalls_call.insert({g_prev - g_exe.base, rip});
+  g_prev = in ? rip : 0;
+}
+
+struct Args {
+  uint64_t rcx, rdx, r8, r9;
+  uint64_t fn, trace;
+};
+
+// ms_abi call with the recorded argument registers; with a->trace, EFLAGS.TF is set across the call.
+__attribute__((noinline)) void invoke(Args* a) {
+  asm volatile(
+      "push %%rbx\n"
+      "mov %0, %%rbx\n"
+      "mov 0x00(%%rbx), %%rcx\n"
+      "mov 0x08(%%rbx), %%rdx\n"
+      "mov 0x10(%%rbx), %%r8\n"
+      "mov 0x18(%%rbx), %%r9\n"
+      "mov %%rsp, %%r12\n"
+      "and $-16, %%rsp\n"
+      "sub $0x40, %%rsp\n"
+      "cmpq $0, 0x28(%%rbx)\n"
+      "je 1f\n"
+      "pushfq\n"
+      "orq $0x100, (%%rsp)\n"
+      "popfq\n"
+      "1:\n"
+      "call *0x20(%%rbx)\n"
+      "pushfq\n"
+      "andq $-0x101, (%%rsp)\n"
+      "popfq\n"
+      "mov %%r12, %%rsp\n"
+      "pop %%rbx\n"
+      :
+      : "r"(a)
+      : "rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", "xmm0", "xmm1",
+        "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
+        "xmm15", "memory", "cc");
+}
+
+// A job function reached although the worker counts are 0: the call stops and is counted as a fault at rva 0.
+MSABI void stub_job() {
+  g_fault_rip = g_exe.base;
+  g_fault_addr = 0;
+  siglongjmp(g_call_jmp, 1);
+}
+
+void patch_jump(uint64_t rva, const void* to) {
+  uint8_t* p = (uint8_t*)(g_exe.base + rva);
+  mprotect((void*)((uint64_t)p & ~0xfffull), 0x2000, PROT_READ | PROT_WRITE | PROT_EXEC);
+  p[0] = 0x48;
+  p[1] = 0xb8;
+  std::memcpy(p + 2, &to, 8);
+  p[10] = 0xff;
+  p[11] = 0xe0;
+}
+
+// Heap pages of the snapshot and of the dumps, mapped once per call: snapshot bytes first, the dumps over them.
+struct Memory {
+  std::vector<std::pair<uint64_t, uint64_t>> runs;
+  void map(const std::vector<SnapPage>& snap, const std::vector<const ts::Dump*>& dumps) {
+    std::set<uint64_t> pages;
+    for (auto& s : snap)
+      if (!in_live(s.addr)) pages.insert(s.addr);
+    for (auto* d : dumps)
+      for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000) pages.insert(p);
+    for (auto it = pages.begin(); it != pages.end();) {
+      uint64_t lo = *it, hi = lo + 0x1000;
+      for (++it; it != pages.end() && *it == hi; ++it) hi += 0x1000;
+      void* m = mmap((void*)lo, hi - lo, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+      if (m != (void*)lo) {
+        std::fprintf(stderr, "cannot map recorded heap %#lx-%#lx\n", (unsigned long)lo, (unsigned long)hi);
+        std::exit(2);
+      }
+      std::memset(m, 0xcd, hi - lo);
+      runs.push_back({lo, hi});
+    }
+    for (auto& s : snap)
+      if (!in_live(s.addr)) {
+        std::memcpy((void*)s.addr, s.data.data(), 0x1000);
+        rebase((uint8_t*)s.addr, 0x1000, s.addr);
+      }
+    for (auto* d : dumps) {
+      std::memcpy((void*)d->addr, d->data.data(), d->data.size());
+      rebase((uint8_t*)d->addr, d->data.size(), d->addr);
+    }
+  }
+  void unmap() {
+    for (auto [lo, hi] : runs) munmap((void*)lo, hi - lo);
+    runs.clear();
+  }
+};
+
+// Writable sections (.data/.bss) from the exe's section table.
+std::vector<Writable> writable_sections(const std::string& exe) {
+  FILE* f = std::fopen(exe.c_str(), "rb");
+  std::vector<uint8_t> h(0x1000);
+  if (!f || std::fread(h.data(), 1, h.size(), f) != h.size()) std::exit(2);
+  std::fclose(f);
+  uint32_t lfanew, rva, vsize, flags;
+  uint16_t nsec, opt;
+  std::memcpy(&lfanew, &h[0x3c], 4);
+  std::memcpy(&nsec, &h[lfanew + 6], 2);
+  std::memcpy(&opt, &h[lfanew + 20], 2);
+  std::vector<Writable> v;
+  for (uint16_t i = 0; i < nsec; i++) {
+    const uint8_t* sh = &h[lfanew + 24 + opt + 40 * i];
+    std::memcpy(&vsize, sh + 8, 4);
+    std::memcpy(&rva, sh + 12, 4);
+    std::memcpy(&flags, sh + 36, 4);
+    if (flags & 0x80000000u) v.push_back({g_exe.base + rva, g_exe.base + rva + vsize, {}});
+  }
+  return v;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 3) {
+    std::fprintf(stderr, "usage: %s <recording dir> <GTA5_Enhanced.dump.exe> [--calls N] [--missing out] [--trace out]\n",
+                 argv[0]);
+    return 2;
+  }
+  setvbuf(stdout, nullptr, _IOLBF, 0);
+  size_t max_calls = SIZE_MAX;
+  const char* missing_out = nullptr;
+  const char* trace_out = nullptr;
+  for (int i = 3; i + 1 < argc; i += 2) {
+    if (!std::strcmp(argv[i], "--calls")) max_calls = std::strtoull(argv[i + 1], nullptr, 0);
+    else if (!std::strcmp(argv[i], "--missing")) missing_out = argv[i + 1];
+    else if (!std::strcmp(argv[i], "--trace")) trace_out = argv[i + 1];
+    else {
+      std::fprintf(stderr, "unknown option %s\n", argv[i]);
+      return 2;
+    }
+  }
+  auto rec = ts::Recording::load(argv[1]);
+  load_images(argv[2]);
+  g_live = rec.image_base;
+  auto snap = load_snap(std::string(argv[1]) + "/snap.bin");
+  patch_jump(kJobCreate, (const void*)&stub_job);
+  patch_jump(kJobEnqueue, (const void*)&stub_job);
+
+  g_writable = writable_sections(argv[2]);
+  auto& writable = g_writable;
+  std::set<uint64_t> snap_data;  // .data pages the snapshot holds (mapped addresses)
+  for (auto& w : writable) w.pristine.assign((const uint8_t*)w.lo, (const uint8_t*)w.hi);
+  for (auto& s : snap)
+    if (in_live(s.addr)) {
+      uint8_t* dst = (uint8_t*)(g_exe.base + (s.addr - g_live));
+      for (auto& w : writable)
+        if ((uint64_t)dst >= w.lo && (uint64_t)dst < w.hi) {
+          std::memcpy(dst, s.data.data(), 0x1000);
+          rebase(dst, 0x1000, s.addr);
+          std::memcpy(w.pristine.data() + ((uint64_t)dst - w.lo), dst, 0x1000);
+          snap_data.insert((uint64_t)dst);
+        }
+    }
+
+  static char altstack[1 << 16];
+  stack_t ss = {altstack, 0, sizeof altstack};
+  sigaltstack(&ss, nullptr);
+  struct sigaction sa = {};
+  sa.sa_sigaction = on_segv;
+  sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
+  sigaction(SIGSEGV, &sa, nullptr);
+  sigaction(SIGBUS, &sa, nullptr);
+  struct sigaction st = {};
+  st.sa_sigaction = on_trap;
+  st.sa_flags = SA_SIGINFO | SA_ONSTACK;
+  sigaction(SIGTRAP, &st, nullptr);
+  thread_setup();
+  std::set<uint64_t> executed;
+  std::set<std::pair<uint64_t, uint64_t>> icalls;
+
+  ts::Checker vs_rec{"veh_ai original vs recording"};
+  std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, one_sided;
+  std::map<uint64_t, uint64_t> missing_pages;
+  std::set<uint64_t> missing_data;
+  uint64_t calls_missing = 0, complete = 0;
+  std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
+  auto calls = rec.calls("veh_ai");
+  size_t n = 0;
+  for (auto& c : calls) {
+    if (n++ == max_calls) break;
+    for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
+    auto heap = place_pre(c);
+    for (uint64_t q : kQueues) std::memset((void*)(g_exe.base + q + kQueueWorkers), 0, 4);
+    Memory m;
+    m.map(snap, heap);
+    g_missing_call.clear();
+    g_data_call.clear();
+    std::set<uint64_t> covered = snap_data;
+    for (auto* d : memory_dumps(*c.pre))
+      if (in_live(d->addr))
+        for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000)
+          covered.insert(p - g_live + g_exe.base);
+    for (uint64_t q : kQueues) covered.insert((g_exe.base + q + kQueueWorkers) & ~0xfffull);
+    for (auto& w : writable)
+      for (uint64_t p = w.lo & ~0xfffull; p < w.hi; p += 0x1000)
+        if (!covered.count(p)) mprotect((void*)p, 0x1000, PROT_NONE);
+    auto& r = c.pre_regs();
+    g_in_call = true;
+    bool faulted = sigsetjmp(g_call_jmp, 1) != 0;
+    g_steps.clear();
+    g_icalls_call.clear();
+    g_prev = 0;
+    Args a = {r.rcx, r.rdx, r.r8, r.r9, g_exe.va(kStep), trace_out != nullptr};
+    if (!faulted) invoke(&a);
+    g_in_call = false;
+    for (auto& w : writable) mprotect((void*)(w.lo & ~0xfffull), w.hi - (w.lo & ~0xfffull), PROT_READ | PROT_WRITE);
+    for (uint64_t p : g_missing_call) missing_pages[p]++;
+    for (uint64_t p : g_data_call) missing_data.insert(p - g_exe.base + g_live);
+    calls_missing += !g_missing_call.empty();
+    if (faulted) {
+      faults[{g_fault_rip - g_exe.base, g_fault_addr}]++;
+      for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
+      g_extra.clear();
+      m.unmap();
+      thread_setup();
+      continue;
+    }
+    complete++;
+    executed.insert(g_steps.begin(), g_steps.end());
+    icalls.insert(g_icalls_call.begin(), g_icalls_call.end());
+    for (auto* post : memory_dumps(*c.post)) {
+      std::string label = label_of(c, post->id);
+      std::vector<uint8_t> got((const uint8_t*)post->addr, (const uint8_t*)post->addr + post->data.size());
+      std::vector<uint8_t> want = post->data;
+      rebase(want.data(), want.size(), post->addr);
+      const ts::Dump* pre = nullptr;
+      for (auto* d : memory_dumps(*c.pre))
+        if (d->addr == post->addr && d->data.size() == want.size()) pre = d;
+      std::vector<uint8_t> in = pre ? pre->data : std::vector<uint8_t>(want.size());
+      rebase(in.data(), in.size(), post->addr);
+      for (size_t o = 0; pre && o + 4 <= want.size(); o += 4) {
+        bool call_wrote = std::memcmp(&got[o], &in[o], 4) != 0, rec_changed = std::memcmp(&want[o], &in[o], 4) != 0;
+        if (std::memcmp(&want[o], &got[o], 4) == 0 || call_wrote == rec_changed) continue;
+        one_sided[label][(uint32_t)o]++;
+        std::memcpy(&want[o], &got[o], 4);
+      }
+      if (!pre) std::printf("    frame %lu %s: no pre dump\n", (unsigned long)c.frame, label.c_str());
+      if (!vs_rec.eq_bytes({got.data(), got.size()}, want, label.c_str(), c.frame))
+        for (size_t o = 0; o + 4 <= want.size(); o += 4)
+          if (std::memcmp(&want[o], &got[o], 4) && bad_words[label][(uint32_t)o]++ < 2)
+            std::printf("    frame %lu %s +%#zx: recorded input %08x, recorded output %08x, replay %08x\n",
+                        (unsigned long)c.frame, label.c_str(), o, *(uint32_t*)&in[o], *(uint32_t*)&want[o],
+                        *(uint32_t*)&got[o]);
+    }
+    for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
+    g_extra.clear();
+    m.unmap();
+  }
+  std::printf("%zu calls, %lu ran to the end, %lu touched %zu unrecorded heap pages, %zu .data pages not covered, "
+              "%zu snapshot pages\n",
+              std::min(n, calls.size()), (unsigned long)complete, (unsigned long)calls_missing, missing_pages.size(),
+              missing_data.size(), snap.size());
+  if (missing_out) {
+    FILE* f = std::fopen(missing_out, "w");
+    for (auto& [p, k] : missing_pages) std::fprintf(f, "%lx\n", (unsigned long)p);
+    for (uint64_t p : missing_data) std::fprintf(f, "%lx\n", (unsigned long)p);
+    std::fclose(f);
+  }
+  if (trace_out) {
+    FILE* f = std::fopen(trace_out, "w");
+    for (uint64_t r : executed) std::fprintf(f, "%lx\n", (unsigned long)r);
+    std::fclose(f);
+    f = std::fopen((std::string(trace_out) + ".icalls").c_str(), "w");
+    for (auto [site, t] : icalls) {
+      bool img = t >= g_exe.base && t < g_exe.base + g_exe.size;
+      std::fprintf(f, "%lx %s%lx\n", (unsigned long)site, img ? "rva " : "", (unsigned long)(img ? t - g_exe.base : t));
+    }
+    std::fclose(f);
+    std::printf("trace: %zu distinct instructions, %zu indirect-call targets -> %s\n", executed.size(), icalls.size(),
+                trace_out);
+  }
+  for (auto& [key, k] : faults)
+    std::printf("  fault at rva %#lx address %#lx in %lu calls\n", (unsigned long)key.first, (unsigned long)key.second,
+                (unsigned long)k);
+  for (auto& [l, ws] : bad_words) {
+    std::printf("  original vs recording %s words:", l.c_str());
+    for (auto& [o, k] : ws) std::printf(" +%#x:%lu", o, (unsigned long)k);
+    std::printf("\n");
+  }
+  for (auto& [l, ws] : one_sided) {
+    std::printf("  changed on one side only (workers / other threads), %s words:", l.c_str());
+    for (auto& [o, k] : ws) std::printf(" +%#x:%lu", o, (unsigned long)k);
+    std::printf("\n");
+  }
+  return vs_rec.report();
+}

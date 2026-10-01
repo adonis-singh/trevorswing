@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """engine-traffic's GTA recording session (gta-re/session.py start/reset/stop under the gta5 lock owner engine-traffic):
-loads frame.spec and traffic.spec, teleports Trevor to Legion Square with the wanted level held at 0, waits for the
-ambient population, records SECONDS of traffic with the pad neutral as data/recordings/gta/<name>, runs engine-ambient's
-read-only engine/tools/weather_peek.py, stops the game.
+loads frame.spec, traffic.spec and traffic_ai.spec, teleports Trevor to Legion Square with the wanted level held at 0,
+waits for the ambient population, records SECONDS of traffic with the pad neutral as data/recordings/gta/<name>, then
+fetches the heap snapshot the veh_ai calls need (tse_vehai_replay --missing, the pages read with the recorder's peek,
+appended to <name>/snap.bin, repeated until nothing new is missing) and stops the game.
 
   python3 engine/tools/traffic/gta_traffic_session.py <name> [seconds (90)]
 """
 import os
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -19,15 +21,48 @@ import gtactl  # noqa: E402
 import session  # noqa: E402
 
 OWNER = "engine-traffic"
+BUILD = REPO / "data/scratch/engine-traffic/build2"
+REPLAY = BUILD / "engine/tse_vehai_replay"
+DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
+
+
+def fetch_snapshot(name, rounds=40):
+    rec = REPO / "data/recordings/gta" / name
+    snap, miss = rec / "snap.bin", rec / "missing.txt"
+    base = int(ctl.send("base").split()[1], 16)
+    snap.write_bytes(b"")
+    have = set()
+    for r in range(rounds):
+        p = subprocess.run([str(REPLAY), str(rec), str(DUMP), "--missing", str(miss)], capture_output=True, text=True,
+                           errors="replace", timeout=1800)
+        if p.returncode not in (0, 1):
+            sys.exit(f"snapshot round {r}: replay failed ({p.returncode}): {p.stderr.strip()[-2000:]}")
+        print(f"snapshot round {r}: {next(l for l in p.stdout.splitlines() if ' calls, ' in l)}", flush=True)
+        want = {int(x, 16) for x in miss.read_text().split()} - have
+        if not want:
+            break
+        with snap.open("ab") as f:
+            for page in sorted(want):
+                d = page - base
+                try:
+                    data = bytes.fromhex(ctl.send("peek", f"img+{d:#x}" if d >= 0 else f"img-{-d:#x}", "4096").split()[2])
+                    f.write(struct.pack("<QQ", page, 0) + data)
+                except RuntimeError as e:
+                    if "unreadable" not in str(e):
+                        raise
+                    f.write(struct.pack("<QQ", page, 1) + bytes(4096))
+        have |= want
+        print(f"snapshot round {r}: fetched {len(want)} pages, {len(have)} in the snapshot", flush=True)
 
 
 def main(name, seconds):
     session.OWNER = OWNER
     session.ENV = dict(os.environ, GTA_OWNER=OWNER)
     try:
+        subprocess.run(["ninja", "-C", str(BUILD), "tse_vehai_replay"], check=True)
         subprocess.run([str(REPO / "gta/plugin/tools/build.sh")], check=True)
         session.start(False)
-        for s in ("frame", "traffic"):
+        for s in ("frame", "traffic", "traffic_ai"):
             print(s, ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec")), flush=True)
         print("maxwanted 0 ->", gtactl.send("maxwanted 0"), flush=True)
         session.reset()
@@ -38,7 +73,7 @@ def main(name, seconds):
         ctl.send("wait_frames", str(30 * seconds), timeout=30 + 4 * seconds)
         print("rec_stop", ctl.send("rec_stop", timeout=300), flush=True)
         print("stats", ctl.send("stats"), flush=True)
-        subprocess.run([sys.executable, str(REPO / "engine/tools/weather_peek.py")], check=True)
+        fetch_snapshot(name)
     finally:
         session.stop()
 
