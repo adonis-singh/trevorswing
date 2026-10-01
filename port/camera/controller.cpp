@@ -518,21 +518,7 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
     std::abort();
   }
 
-  const FollowModeSelect& s = g.sel;
-  c.cfg = s.cfg;
-  c.h_28 = s.h_28;
-  c.mode = s.mode;
-  c.z_scale = s.z_scale;
-  c.height_add = s.height_add;
-  c.eb0 = s.eb0;
-  c.pos_on = s.pos_on;
-  c.eb9 = s.eb9;
-  c.ebb = s.ebb;
-  c.ebd = s.ebd;
-  c.blend_gain = s.blend_gain;
-  c.blend_damp = s.blend_damp;
-  c.blend_speed = s.blend_speed;
-  if (s.changed) {
+  if (FollowController_ModeSelect(c, dt, g.hold, g.sel)) {
     c.blend_w = c.inited ? zero : one;
     CamBlock& b = c.mode_blocks[0];
     b = g.b170;

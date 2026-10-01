@@ -468,17 +468,6 @@ void Mode3_LateUpdate(FollowController& c, float dt, const Mat4& view, const Per
 void FollowController_LateUpdate(FollowController& c, float dt, const FollowLateGame& g, float& lens_fov,
                                  FollowCameraMover& mv);
 
-// Result of the mode selection 0xf7cd10 (not ported: hero state and camera queries): return value and the
-// controller fields it writes.
-struct FollowModeSelect {
-  bool changed = false;
-  uint64_t cfg = 0;
-  uint32_t h_28 = 0;
-  int32_t mode = 0;
-  float z_scale = 0, height_add = 0, eb0 = 0;
-  uint8_t pos_on = 0, eb9 = 0, ebb = 0, ebd = 0;
-  float blend_gain = 0, blend_damp = 0, blend_speed = 0;
-};
 // Mode change blend table: HeroConfigManager [+0x48]+0xb00, defaults at +0x38, entries (0x1dc7930) at the
 // relative array +0x48 (count +0x50).
 struct ModeBlend {
@@ -578,7 +567,8 @@ struct FollowControllerGame {
   float time_scale = 0;    // img+0x9f97430
   bool loading = false;  // GameLoadSystem vf17, read when snap is false
   Vec3 pos;              // 0x29ba760 position, read while pos_on
-  FollowModeSelect sel;
+  bool hold = false;     // r9b: HeroCameraManager::Update passes cm+0x1270 > 0, the other callers 0
+  ModeSelectGame sel;
   CamBlock b170;         // mode change: block 0x170 from the config (+0x30, +0x34, +0x38, +0xd0, 0x2ffe460 x3)
   bool dc8_live = false; // mode change: h_db8[4] resolves
   FollowOverrideSelect ovr;
@@ -603,8 +593,8 @@ struct FollowControllerOut {
   bool m3_volume = false;    // mode 3: up volume request 0xf7cac0 at g.m3.volume_pos
   bool release_dd8 = false;  // 0xf80600: 0x105c380(cm, 0, 0) when cm+0x220 == h_dd8, else 0x29bd730
 };
-// 0xf7ee30 FollowController::Update(c, snap) up to the output: timers, mode change (block 0x170, blend
-// restart), override change, the camera modules, PivotVec and Blend, then the tail 0xf80600. The host calls
+// 0xf7ee30 FollowController::Update(c, snap, hold) up to the output: timers, mode selection 0xf7cd10 and mode
+// change (block 0x170, blend restart), override change, the camera modules, PivotVec and Blend, then the tail 0xf80600. The host calls
 // FollowController_Output after it (the game calls 0xf7be60 between Blend and the tail, which does not read
 // what the tail writes). dt = clock_dt / time_scale, 0 unless time_scale > 0. Modules: SwingCam (mode 8),
 // modes 1 (0xf72ea0), 2 (0xf7a640), 3 (0xf7b800) and 6 / 7 (0xf71640) are ported, every other module only on its

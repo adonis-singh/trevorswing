@@ -558,6 +558,78 @@ struct PivotInputs {
 // FollowController::Update 0xf7ee30 inputs of one fc_update call: mode / override selection results
 // (fc_cd10 / fc_d710 after the call), fc_load / fc_pos / fc_b170 / fc_dc8 / cam_q1ac, SwingCam inputs, the
 // pivot inputs (fc_f790_in) and the blend queries.
+// Mode selection 0xf7cd10 inputs from the mid-function hooks inside an fc_cd10 call (ms_a: macro bits, tracker,
+// state and drag queries; ms_b: aim / transition / weapon / config manager queries and the config holder; ms_vol:
+// camera volume config; ms_wpn: weapon vf 0x428) and the session's blend table (the first ms_bd and its ms_be
+// entries; the mode change reads it).
+struct ModeSelInputs {
+  const ts::Recording& rec;
+  bool present = rec.hook_by_name("ms_a") != nullptr;
+  std::vector<ts::Call> a = calls_if(rec, "ms_a"), b = calls_if(rec, "ms_b"), vol = calls_if(rec, "ms_vol"),
+                        wpn = calls_if(rec, "ms_wpn");
+  Nested n_a = nested(rec, a), n_b = nested(rec, b), n_vol = nested(rec, vol), n_wpn = nested(rec, wpn);
+  ModeBlendTable table{};
+  const ModeBlendTable* blend = nullptr;
+  std::vector<uint8_t> holder;
+
+  explicit ModeSelInputs(const ts::Recording& r) : rec(r) {
+    auto bd = calls_if(rec, "ms_bd"), be = calls_if(rec, "ms_be");
+    if (bd.empty()) return;
+    const ts::Call& d = bd.front();
+    auto dump = d.pre_dump("d");
+    table.gain = ts::at<float>(dump, 0x38);
+    table.damp = ts::at<float>(dump, 0x3c);
+    table.speed = ts::at<float>(dump, 0x40);
+    const uint32_t n = ts::at<uint32_t>(dump, 0x50);
+    const size_t from = pre_index(rec, d);
+    for (auto& e : be)
+      if (table.e.size() < n && pre_index(rec, e) > from) table.e.push_back(load<ModeBlend>(e.pre_dump("e")));
+    if (table.e.size() != n) {
+      std::fprintf(stderr, "blend table: %zu of %u entries recorded\n", table.e.size(), n);
+      std::abort();
+    }
+    blend = &table;
+  }
+
+  const ts::Call* inner(const Nested& n, const ts::Call& outer) const {
+    for (auto& [i, k] : n.all_inside(rec, outer))
+      if (k->pre->tid == outer.pre->tid) return k;
+    return nullptr;
+  }
+  // Without ms_wpn (sessions before it) the weapon test is false: it would have picked mode 0x14.
+  void build(const ts::Call& cd10, ModeSelectGame& g) {
+    g = ModeSelectGame{};
+    const ts::Call* ka = inner(n_a, cd10);
+    const ts::Call* kb = inner(n_b, cd10);
+    const ts::Regs& ra = ka->pre_regs();
+    auto sa = ka->pre_dump("s");
+    auto a0 = ka->pre_dump("a0");
+    g.macro = ts::at<uint32_t>(ka->pre_dump("mac"), 0);
+    g.indoor = sa[5] != 0;
+    g.trk_3ec = (ra.r15 & 0xff) != 0;
+    g.trk_3f0 = (ra.r14 & 0xff) != 0;
+    g.state_8 = (ra.rdi & 0xff) != 0;
+    g.trk_770 = sa[0xf];
+    g.drag = a0[0] ? 1 : a0[0x18] ? 2 : 0;
+    const ts::Regs& rb = kb->pre_regs();
+    auto sb = kb->pre_dump("s");
+    g.aim = (rb.rbp & 0xff) != 0;
+    g.transition = (rb.r14 & 0xff) != 0;
+    g.weapon_a = (rb.r13 & 0xff) != 0;
+    g.cfg_554 = sb[0xd] != 0;
+    g.weapon_b = sb[0xe] != 0;
+    g.weapon = rb.r15 != 0;
+    g.anim = ts::at<uint32_t>(sb, 0x10);
+    auto h = kb->pre_dump("h");
+    holder.assign(h.begin(), h.end());
+    g.holder = reinterpret_cast<const uint64_t*>(holder.data());
+    g.default_cfg = rec.image_base + 0xb1f6c40;
+    g.blend = blend;
+    if (const ts::Call* k = inner(n_vol, cd10)) g.volume = k->pre_regs().rax != 0;
+    if (const ts::Call* k = inner(n_wpn, cd10)) g.weapon_aim = (k->pre_regs().rax & 0xff) != 0;
+  }
+};
+
 struct CtrlInputs {
   const ts::Recording& rec;
   std::vector<ts::Call> q1 = calls_if(rec, "cam_q1a8"), q2 = calls_if(rec, "cam_q1ac");
@@ -577,13 +649,16 @@ struct CtrlInputs {
   Hook aim_sel{rec, "aim_sel"};
   bool mf_present = rec.hook_by_name("aim_sel") != nullptr;
   SwingInputs sin{rec};
+  ModeSelInputs ms{rec};
   FollowControllerGame g;
   CamBlockConfig m1_cfg, m2_cfg_a, m2_cfg_b, m6_cfg, mf_cfg;
-  bool present = false;  // sessions recorded before the update input hooks (or the fc_load clock dump) lack it
+  // Sessions recorded before the update input hooks (the fc_load clock dump) or the mode selection hooks lack it.
+  bool present = false;
 
   explicit CtrlInputs(const ts::Recording& r) : rec(r) {
     if (auto* h = rec.hook_by_name("fc_load"))
       for (auto& l : h->dumps) present |= l.label == "clock";
+    present = present && ms.present;
   }
 
   std::array<bool, 2> blend_queries(const ts::Call& c, bool skip) const {
@@ -599,11 +674,10 @@ struct CtrlInputs {
     g.time_scale = ts::at<float>(ld->pre_dump("scale"), 0);
     g.loading = (ld->pre_regs().rax & 0xff) != 0;
     if (const ts::Call* p = pos.in(rec, c)) g.pos = load<Vec3>(p->pre_dump("p"));
+    g.hold = (c.pre_regs().r9 & 0xff) != 0;
     const ts::Call* k = cd.in(rec, c);
-    auto cdp = load<FollowController>(k->post_dump("ctrl"));
-    g.sel = {(k->post_regs().rax & 0xff) != 0, cdp.cfg, cdp.h_28, cdp.mode, cdp.z_scale, cdp.height_add, cdp.eb0,
-             cdp.pos_on, cdp.eb9, cdp.ebb, cdp.ebd, cdp.blend_gain, cdp.blend_damp, cdp.blend_speed};
-    if (g.sel.changed) {
+    ms.build(*k, g.sel);
+    if ((k->post_regs().rax & 0xff) != 0) {
       g.b170 = load<CamBlock>(b170.in(rec, c)->pre_dump("b"));
       g.dc8_live = dc8.in(rec, c)->pre_regs().rax != 0;
     }
@@ -617,7 +691,7 @@ struct CtrlInputs {
         break;
       }
     bool idle = g.q1ac && !g.loading;
-    int32_t mode = g.sel.mode;
+    const int32_t mode = load<FollowController>(k->post_dump("ctrl")).mode;
     if (ctrl.need_handles) return "need_handles";
     if (mode == 0xf && !mf_present) return "mode 0xf without aim_sel";
     if (!idle && mode != 8 && mode != 1 && mode != 2 && mode != 3 && mode != 6 && mode != 7 && mode != 0xf &&
