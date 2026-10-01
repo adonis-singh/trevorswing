@@ -2,8 +2,9 @@
 """Side-by-side video: an MSM2 test set session (left, the real game) and the same pad script played by Trevor in
 the host build (right, GTA V with the plugin), frame-synced on the pad script (GOAL.md "Feel").
 
-  session.py --owner O --name sbs_<cfg> sbs_host.py run sbs/<cfg>.json     GTA side, needs the gta5 lock
-  sbs_host.py render <gta session dir> [--from S] [--to S] [--out FILE]    composite -> <session>/sbs_<cfg>.mp4
+  session.py --owner O --name sbs sbs_host.py run sbs/<cfg>.json [:: sbs_host.py run sbs/<cfg2>.json ...]
+                                                                           GTA side, needs the gta5 lock
+  sbs_host.py render <gta session dir> <cfg> [--from S] [--to S] [--out FILE]    composite -> <session>/sbs_<cfg>.mp4
 
 Config (sbs/<cfg>.json): `msm2` session dir (recorded with video), `pad` (the session's pad script), `spot` (GTA
 x, y, roof z, heading: the direction Trevor should leave the roof in, from sbs_spot.py; edge_back), `clock`,
@@ -15,8 +16,9 @@ he must already face it). The script's opening rows up to the first left-stick o
 played once with the camera behind him to measure GTA's camera yaw change; the camera then starts at the relative
 heading after which that turn leaves the first stick row's direction on the spot heading. Then the
 whole script plays through the plugin's `padscript` command (msm2host/padscript.h: one row per frame, MSM2's A is
-also GTA's jump while GTA drives the ped, RT is the mode switch) while the plugin logs sbs.csv and capture.py
-records GTA's gamescope. sbs.json: config, padscript_start (GTA frame of script frame 0), clock pairs.
+also GTA's jump while GTA drives the ped, RT is the mode switch) while the plugin logs sbs_<cfg>.csv and capture.py
+records GTA's gamescope (sbs_<cfg>.mkv). sbs_<cfg>.json: config, padscript_start (GTA frame of script frame 0), clock
+pairs. Several configs can run in one session (session.py `::`); each waits until the previous traversal has ended.
 
 render: MSM2 frames come from the session's video_map.csv (video frame -> script frame). GTA frames: the plugin
 row of script frame s is frame padscript_start + s; its qpc_us (Wine QueryPerformanceCounter = CLOCK_MONOTONIC_RAW)
@@ -69,7 +71,9 @@ def run(cfg_path: Path) -> None:
     first = next(i for i, r in enumerate(rows) if r[0] != "-" or int(r[3]) or int(r[4]))
     lx, ly = int(rows[first][3]), int(rows[first][4])
     stick_deg = math.degrees(math.atan2(lx, ly))  # right of the camera's forward
-    write_pad(rows[:first], sdir / "turn.pad")
+    name = cfg_path.stem
+    turn_pad = sdir / f"turn_{name}.pad"
+    write_pad(rows[:first], turn_pad)
 
     def frames(n: int) -> None:
         start = int(parse(send("ping"))["frame"])
@@ -100,6 +104,12 @@ def run(cfg_path: Path) -> None:
               f"{max(profile[:drop]):.2f})", flush=True)
         return {"profile": profile, "drop_m": drop * 0.1, "start": start}
 
+    for _ in range(60):
+        if parse(send("swing"))["active"] == "0":
+            break
+        frames(10)
+    else:
+        raise RuntimeError("traversal still active 600 frames after the previous run")
     probe = edge()
 
     def place(cam_rel: float) -> float:
@@ -130,7 +140,7 @@ def run(cfg_path: Path) -> None:
         send(c)
     place(0)
     y0 = cam_yaw()
-    send(f"padscript {sdir / 'turn.pad'}", 60)
+    send(f"padscript {turn_pad}", 60)
     turn = (cam_yaw() - y0 + 540) % 360 - 180
     cam_rel = (stick_deg - turn + 540) % 360 - 180
     print(f"camera turn over {first} rows: {turn:.2f} deg, stick {stick_deg:.2f} deg right, camera relative heading "
@@ -138,11 +148,11 @@ def run(cfg_path: Path) -> None:
     cam_err = place(cam_rel)
 
     gs = subprocess.run([str(ROOT / "gta/harness/gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
-    cap = subprocess.Popen([sys.executable, str(ROOT / "harness/capture.py"), gs, str(sdir / "sbs.mkv"),
-                            str(sdir / "sbs_frames.csv")], stdout=subprocess.PIPE, text=True)
+    cap = subprocess.Popen([sys.executable, str(ROOT / "harness/capture.py"), gs, str(sdir / f"sbs_{name}.mkv"),
+                            str(sdir / f"sbs_{name}_frames.csv")], stdout=subprocess.PIPE, text=True)
     assert cap.stdout.readline().strip() == "capturing"
     clocks = [(time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW))]
-    send("log sbs")
+    send(f"log sbs_{name}")
     frames(30)
     pos = gtactl.out_size()
     done = parse(send(f"padscript {ROOT / cfg['pad']}", len(rows) / 30 + 60))
@@ -156,7 +166,7 @@ def run(cfg_path: Path) -> None:
             "camera_relative_heading": cam_rel, "camera_yaw_error": cam_err, "padscript_start": {k: int(v) for k, v in start.items()},
             "padscript_done": {k: int(v) for k, v in done.items()}, "clocks_mono_raw_ns": clocks,
             "final_state": parse(send("state")), "host": parse(send("swing"))}
-    (sdir / "sbs.json").write_text(json.dumps(meta, indent=1))
+    (sdir / f"sbs_{name}.json").write_text(json.dumps(meta, indent=1))
     print(json.dumps(meta, indent=1))
 
 
@@ -201,18 +211,18 @@ def msm2_side(sdir: Path, scratch: Path) -> tuple[dict, dict]:
     return vmap, track
 
 
-def gta_side(sdir: Path, meta: dict, turn_row: int) -> tuple[dict, dict, float]:
-    rows = {int(r["frame"]): r for r in csv.DictReader(open(sdir / "sbs.csv"))}
+def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, dict, float]:
+    rows = {int(r["frame"]): r for r in csv.DictReader(open(sdir / f"sbs_{name}.csv"))}
     f0 = meta["padscript_start"]["frame"]
     (m0, r0), (m1, r1) = meta["clocks_mono_raw_ns"][0], meta["clocks_mono_raw_ns"][-1]
     raw_of = lambda m: r0 + (m - m0) * (r1 - r0) / (m1 - m0)
-    vf = [(int(r["video_frame"]), raw_of(int(r["mono_ns"])) / 1000) for r in csv.DictReader(open(sdir / "sbs_frames.csv"))]
+    vf = [(int(r["video_frame"]), raw_of(int(r["mono_ns"])) / 1000) for r in csv.DictReader(open(sdir / f"sbs_{name}_frames.csv"))]
     vt = np.array([t for _, t in vf])
     # latency: first video frame after the turn row's frame whose difference to its predecessor jumps
     q_turn = int(rows[f0 + turn_row]["qpc_us"])
     i0 = int(np.searchsorted(vt, q_turn - 100_000))
     idx = list(range(i0, i0 + 40))
-    frames = dict(decode(sdir / "sbs.mkv", idx))
+    frames = dict(decode(sdir / f"sbs_{name}.mkv", idx))
     diffs = [float(np.abs(frames[i].astype(np.int16) - frames[i - 1].astype(np.int16)).mean()) for i in idx[1:]]
     base = float(np.median(diffs[:5]))
     onset = next(idx[1 + k] for k, d in enumerate(diffs) if vt[idx[1 + k]] > q_turn and d > max(4 * base, base + 2))
@@ -238,23 +248,22 @@ def font(size: int):
     return ImageFont.load_default()
 
 
-def render(gdir: Path, s_from: int | None, s_to: int | None, out: Path | None) -> None:
-    meta = json.loads((gdir / "sbs.json").read_text())
-    name = Path(meta["config"]).stem
+def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Path | None) -> None:
+    meta = json.loads((gdir / f"sbs_{name}.json").read_text())
     msdir = ROOT / meta["msm2"]
     scratch = ROOT / "data/scratch/sidebyside"
     scratch.mkdir(parents=True, exist_ok=True)
     rows = pad_rows(ROOT / meta["pad"])
     turn_row = next(i for i, r in enumerate(rows) if int(r[5]) or int(r[6]))
     mv, mt = msm2_side(msdir, scratch)
-    gv, gt, latency_ms = gta_side(gdir, meta, turn_row)
+    gv, gt, latency_ms = gta_side(gdir, name, meta, turn_row)
     s_from = meta["window"][0] if s_from is None else s_from
     s_to = meta["window"][1] if s_to is None else s_to
     ss = [s for s in range(s_from, s_to) if s in mv and s in gv]
     if not ss:
         raise RuntimeError("no script frames with both videos")
     mframes = decode(msdir / "video.mp4", sorted(set(mv[s] for s in ss)))
-    gframes = decode(gdir / "sbs.mkv", sorted(set(gv[s] for s in ss)))
+    gframes = decode(gdir / f"sbs_{name}.mkv", sorted(set(gv[s] for s in ss)))
     mcur, gcur = next(mframes), next(gframes)
     out = out or gdir / f"sbs_{name}.mp4"
     enc = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
@@ -315,6 +324,7 @@ def main() -> None:
     r.add_argument("config")
     v = sub.add_parser("render")
     v.add_argument("session")
+    v.add_argument("config", help="config name (sbs/<config>.json)")
     v.add_argument("--from", dest="s_from", type=int)
     v.add_argument("--to", dest="s_to", type=int)
     v.add_argument("--out", type=Path)
@@ -322,7 +332,7 @@ def main() -> None:
     if a.cmd == "run":
         run(Path(a.config).resolve())
     else:
-        render(Path(a.session).resolve(), a.s_from, a.s_to, a.out)
+        render(Path(a.session).resolve(), a.config, a.s_from, a.s_to, a.out)
 
 
 if __name__ == "__main__":
