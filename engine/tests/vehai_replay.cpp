@@ -342,6 +342,7 @@ int main(int argc, char** argv) {
     // The call's starting memory: .data restored, the pre dumps, the bound IAT, empty serial queues, the heap of
     // the snapshot and dumps; .data pages nothing covers are inaccessible (a read is a missing page).
     auto prepare = [&] {
+      thread_setup();
       for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
       auto heap = place_pre(c);
       std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
