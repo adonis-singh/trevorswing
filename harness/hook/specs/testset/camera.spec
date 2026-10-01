@@ -788,3 +788,14 @@ hook cm_ovr_tf 1060630
 hook cm_ovr 1060ae0
   pre  regs
   pre  stk rsp 0x200
+# The other override slot writers: 0x105fce0 (aim contexts, e.g. SwingCam's "Aim Context Wall Run"), 0x1060330,
+# 0x10604f0.
+hook cm_ovr_ctx 105fce0
+  pre  regs
+  pre  stk rsp 0x200
+hook cm_ovr_330 1060330
+  pre  regs
+  pre  stk rsp 0x200
+hook cm_ovr_4f0 10604f0
+  pre  regs
+  pre  stk rsp 0x200
