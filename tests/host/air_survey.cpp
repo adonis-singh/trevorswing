@@ -101,15 +101,18 @@ void walk(const st::Node* n, Stats& out, Deltas& dl) {
 
 }  // namespace
 
+// air_survey <recordings> <testset> [hook]: default hook JumpLocal_vf41; any hook whose pre dump "drv" is a
+// HeroStateJumpLocal-family driver works (HeroStateJumpLocal_Motion, _Update, _OnEnter, FallLocal_BatchA, ...).
 int main(int argc, char** argv) {
-  if (argc != 3) return 2;
+  if (argc != 3 && argc != 4) return 2;
+  const std::string hook = argc == 4 ? argv[3] : "JumpLocal_vf41";
   std::map<std::string, Stats> per;
   std::map<std::string, Deltas> deltas;
   std::map<std::string, int> count;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     st::Tree tree(rec);
-    for (const st::Node* c : tree.calls("JumpLocal_vf41")) {
+    for (const st::Node* c : tree.calls(hook)) {
       auto drv = c->pre_dump("drv");
       uint32_t vt = (uint32_t)(st::load<uint64_t>(drv) - rec.image_base);
       auto it = kClasses.find(vt);
@@ -120,7 +123,7 @@ int main(int argc, char** argv) {
     }
   }
   for (auto& [cls, stats] : per) {
-    std::printf("== %s: %d vf41 calls\n", cls.c_str(), count[cls]);
+    std::printf("== %s: %d %s calls\n", cls.c_str(), count[cls], hook.c_str());
     for (auto& [fn, d] : deltas[cls])
       std::printf("  in/out %-22s %6d calls, %6d changed, max component change %g\n", fn.c_str(), d.n, d.changed, d.maxd);
     for (auto& [fn, sigs] : stats) {

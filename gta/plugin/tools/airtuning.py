@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Airborne-state snapshot for the GTA host (msm2host/air.cpp), taken from an MSM2 recording (state-machine.spec
+dumps). Per hosted jump type the host starts each state from the driver and transition data MSM2 had at that
+state's first OnEnter, and answers the config calls with what MSM2 returned in that state.
+
+  airtuning.py <out> <session>...   each part from the first listed session that has it
+
+File (little endian): "TSAIR001", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
+HeroStateJumpLocal_OnEnter) and Fall (type 0xb, HeroStateFallLocal_OnEnter) in that order:
+  driver pre-state 0x3c0, transition data 0xb0,
+  driver +0x268..+0x2e4 (0x7c) and +0x35c (u32) after the state's first Motion (vf39 entity config),
+  vf20 config 0x70, vf21 config 0x28, 0xf3c540 config 0x60 at the first vf41 and processor 0x4e8 (0x119f3f0) at
+  the first Motion,
+then globals 0x99c181c (stick min, f32) and 0x99c1824 (stick dead zone, f32), 0x99e81d0 (ceiling margin, f32),
+HeroTraversalConfig +0x1fe0 (f32) and +0x1f78 (0x10, dive config), 0xf3c610 config +0x10 of the first
+TransitionFall (f32), and the MoverStandard 0x690 at the first SwingJump vf41.
+"""
+import struct
+import sys
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "harness"))
+import recording  # noqa: E402
+from tuning import records  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[3]
+# (type, OnEnter hook, driver vtable RVA)
+KINDS = [(0x11, "HeroStateJumpLocal_OnEnter", 0x5462ca8), (0, "HeroStateJumpLocal_OnEnter", 0x5446e00),
+         (0xb, "HeroStateFallLocal_OnEnter", 0x5454e08)]
+VF41_CFG = {"JumpLocal_vf20": ("post cfg", 0x70), "JumpLocal_vf21": ("post cfg", 0x28),
+            "fn_f3c540": ("post cfg", 0x60), "fd_proc": ("post proc", 0x4e8)}
+
+
+def scan(src, entry, cfgblock, vf41, first41, glob):
+    hooks, labels = {}, {}
+    stacks = {}  # tid -> [(name, seq, pre dumps)]
+    have = set(entry)
+    with open(src / "rec.bin", "rb") as f:
+        (base,) = struct.unpack_from("<Q", f.read(16), 8)
+    for typ, p in records(src):
+        if typ == recording.HOOKDEF:
+            hid, _, _ = struct.unpack_from("<IQB", p, 0)
+            name, q = recording._str(p, 13)
+            (nd,) = struct.unpack_from("<H", p, q)
+            q += 2
+            for _ in range(nd):
+                did, phase, _, _ = struct.unpack_from("<HBBI", p, q)
+                label, q = recording._str(p, q + 8)
+                _, q = recording._str(p, q)
+                labels[did] = ("post " if phase else "pre ") + label
+            hooks[hid] = name
+            continue
+        if typ != recording.CALL:
+            continue
+        hid, phase, _, _, tid, seq = struct.unpack_from("<IBBHIQ", p, 0)
+        name = hooks[hid]
+        (nd,) = struct.unpack_from("<H", p, 36)
+        q, d = 38, {}
+        for _ in range(nd):
+            did, ok, _, ln2, addr = struct.unpack_from("<HBBIQ", p, q)
+            q += 16
+            if ok:
+                d[labels[did]] = bytes(p[q:q + ln2])
+            q += ln2
+        st = stacks.setdefault(tid, [])
+        if phase == 0:
+            st.append((name, seq, d))
+            parent = st[-2][0] if len(st) > 1 else None
+            if name in ("HeroStateJumpLocal_OnEnter", "HeroStateFallLocal_OnEnter") and parent != "HeroStateFallLocal_OnEnter":
+                t = d["pre data"][0x91]
+                vt = struct.unpack_from("<Q", d["pre drv"], 0)[0] - base
+                if (t, name, vt) in KINDS and t not in entry:
+                    entry[t] = (d["pre drv"][:0x3c0], d["pre data"][:0xb0])
+                    print(f"  type {t:#x} entry from {src}")
+            if name == "JumpLocal_vf41":
+                t = struct.unpack_from("<I", d["pre drv"], 0x354)[0]
+                if t == 0x11 and "mover" not in glob:
+                    glob["mover"] = d["pre mover"][:0x690]
+                    glob["gk"] = d["pre gk"]
+                    glob["g81d0"] = d["pre g81d0"]
+            continue
+        while st and st[-1][1] != seq:
+            st.pop()  # a call whose post was not recorded
+        if not st:
+            continue
+        _, _, pre = st.pop()
+        enclosing41 = next((s for s in reversed(st) if s[0] in ("JumpLocal_vf41", "HeroStateJumpLocal_Motion")), None)
+        if name == "HeroStateJumpLocal_Motion":
+            t = struct.unpack_from("<I", pre["pre drv"], 0x354)[0]
+            post = d["post drv"]
+            if t in entry and t not in have and t not in cfgblock and post[0x360] == 1:
+                cfgblock[t] = post[0x268:0x2e4] + post[0x35c:0x360]
+        elif name in VF41_CFG and enclosing41 is not None:
+            t = struct.unpack_from("<I", enclosing41[2]["pre drv"], 0x354)[0]
+            if t in have:
+                continue
+            label, size = VF41_CFG[name]
+            v = d[label][:size]
+            vf41.setdefault(t, {}).setdefault(name, Counter())[v] += 1
+            first41.setdefault(t, {}).setdefault(name, v)
+        elif name == "GetHeroTraversalConfig":
+            if "post c1fe0" in d:
+                glob.setdefault("c1fe0", d["post c1fe0"])
+            if "post cfg" in d:
+                glob.setdefault("dive", d["post cfg"][:0x10])
+        elif name == "fn_f3c610" and st and st[-1][0] == "TM_TransitionFall":
+            glob.setdefault("f3c610", d["post cfg"][0x10:0x14])
+
+
+def main():
+    out = Path(sys.argv[1])
+    entry, cfgblock, vf41, first41, glob = {}, {}, {}, {}, {}
+    for session in sys.argv[2:]:
+        s = Path(session)
+        scan(s if s.is_absolute() else ROOT / "data/recordings" / s, entry, cfgblock, vf41, first41, glob)
+    missing = [f"{part} {t:#x}" for t, _, _ in KINDS for part, have in
+               (("entry", entry), ("vf39 config", cfgblock), ("vf41 configs", first41)) if t not in have]
+    need = ["mover", "gk", "g81d0", "c1fe0", "dive", "f3c610"]
+    missing += [k for k in need if k not in glob]
+    if missing:
+        sys.exit(f"not in these sessions: {missing}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(out, "wb") as f:
+        f.write(b"TSAIR001")
+        for t, _, _ in KINDS:
+            drv, data = entry[t]
+            f.write(drv + data + cfgblock[t])
+            for name in VF41_CFG:
+                f.write(first41[t][name])
+        gk = glob["gk"]
+        f.write(gk[0:4] + gk[8:12] + glob["g81d0"] + glob["c1fe0"] + glob["dive"] + glob["f3c610"] + glob["mover"])
+    print(f"{out}:")
+    for t, _, _ in KINDS:
+        spread = ", ".join(f"{n} {len(c)} distinct in {sum(c.values())}" for n, c in vf41[t].items())
+        print(f"  type {t:#x}: {spread}")
+
+
+if __name__ == "__main__":
+    main()
