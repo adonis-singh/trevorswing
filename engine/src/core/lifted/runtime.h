@@ -9,14 +9,30 @@
 #include <cstdint>
 #include <cstring>
 
+// G(rva): address of GTA .data/.bss/.idata at rva (operands without a --global): in replay tests the game's own
+// address (image base of the recording + rva, found in the recorded dumps), in the engine its copy of that state.
 #ifdef TSE_LIFT_REPLAY
 uint64_t liftMap(uint64_t a, size_t n);
 void liftHostRange(const void* p, size_t n);
 inline uint64_t P(uint64_t a, size_t n = 4) { return liftMap(a, n); }
+extern uint64_t liftImageBase;
+inline uint64_t G(uint64_t rva) { return liftImageBase + rva; }
 #else
 inline uint64_t P(uint64_t a, size_t = 4) { return a; }
 inline void liftHostRange(const void*, size_t) {}
+uint64_t G(uint64_t rva);
 #endif
+
+// Wine builtin ucrtbase math (GE-Proton 11-3), the CRT the reference game runs with: port/math and port/camera.
+float crtSinf(float x);
+float crtCosf(float x);
+float crtTanf(float x);
+float crtAtanf(float x);
+float crtAcosf(float x);
+float crtAsinf(float x);
+float crtExpf(float x);
+float crtAtan2f(float y, float x);
+float crtPowf(float x, float y);
 
 template <class T>
 T rd(uint64_t a) {
