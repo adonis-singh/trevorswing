@@ -796,6 +796,103 @@ void WingsRewards(WingsuitGlideLocal& d, float dtf, WingsFrameEnv& env) {
 }
 
 
+namespace {
+constexpr uint32_t kColl = 0x140;
+
+// Horizontal distance from the actor position (D7b4) to a hit, MaxZX scaled.
+sf ProbeDistXZ(const WingsuitGlideLocal& d, const Vec3& hit) {
+  const sf zero = 0.0f, one = 1.0f;
+  const sf dx = sf(hit.x) - d.s(0x7b4), dz = sf(hit.z) - d.s(0x7bc);
+  const sf m = fmax_sse(fabs_bits(dz), fabs_bits(dx));
+  const sf inv = one / m;
+  const sf zs = inv * dz, xs = inv * dx;
+  const sf l = sqrt_ss(zs * zs + xs * xs) * m;
+  return zero < m ? l : zero;
+}
+}  // namespace
+
+void WingsIssueLookAhead(WingsuitGlideLocal& d, WingsProbeEnv& env) {
+  const sf zero = 0.0f, one = 1.0f;
+  sf hx = d.s(0x530), hz = d.s(0x538);
+  {
+    const sf m = fmax_sse(fabs_bits(hx), fmax_sse(fabs_bits(hz), zero));
+    if (m > zero) {
+      const sf inv = one / m;
+      const sf zs = inv * hz, xs = inv * hx;
+      const sf r = one / sqrt_ss(xs * xs + zs * zs);
+      hz = zs * r;
+      hx = xs * r;
+    }
+  }
+  const Vec3 fwd = d.v(0x548);
+  const sf nx = -hx;
+  Vec3 side{float(hz), 0.0f, float(nx)};
+  {
+    const sf m = fmax_sse(fabs_bits(hz), fmax_sse(fabs_bits(nx), zero));
+    if (m > zero) {
+      const sf inv = one / m;
+      const sf a = nx * inv, b = hz * inv;
+      const sf r = one / sqrt_ss(b * b + a * a);
+      side = {float(b * r), 0.0f, float(a * r)};
+    }
+  }
+  const Vec3 up{0.0f, 1.0f, 0.0f};
+  Vec3 row = Rotate(Rotate(fwd, AxisAngle(up, F(0x3e8efa35))), AxisAngle(side, F(0xbe32b8c2)));
+  const Vec3 p = env.ActorPosition();
+  const Vec3 o{p.x, float(one + sf(p.y)), p.z};
+  d.setv(kColl + 0x3b8, o);
+  const Quat stepYaw = AxisAngle(up, F(0xbdbea2f2)), stepPitch = AxisAngle(side, F(0x3e32b8c2));
+  for (int i = 0; i < 3; i++) {
+    Vec3 dir = row;
+    for (int j = 0; j < 7; j++) {
+      const int k = i * 7 + j;
+      const sf R = d.s(kColl + 0x3c4);
+      const Vec3 end{float(sf(dir.x) * R + sf(o.x)), float(sf(dir.y) * R + sf(o.y)), float(sf(dir.z) * R + sf(o.z))};
+      d.set(kColl + 0x80 + k * 4, float(R));
+      d.setv(kColl + 0xd4 + k * 12, end);
+      d.setv(kColl + 0x1d0 + k * 12, Vec3{0.0f, 0.0f, 0.0f});
+      d.set<uint32_t>(kColl + k * 4, env.IssueSweep(o, end, j == 3 ? F(0x3f266666) : F(0x3e4ccccd)));
+      dir = Rotate(dir, stepYaw);
+    }
+    row = Rotate(row, stepPitch);
+  }
+  d.setv(kColl + 0x3ac, side);
+  for (int k = 1; k <= 4; k++) {
+    const sf f = float(k);
+    const sf off = f + f;
+    const Vec3 q{float(off * sf(fwd.x) + sf(o.x)), float(off * sf(fwd.y) + sf(o.y)), float(off * sf(fwd.z) + sf(o.z))};
+    const sf R = d.s(kColl + 0x3c4);
+    const sf sx = R * d.s(kColl + 0x3ac), sy = R * d.s(kColl + 0x3b0), sz = R * d.s(kColl + 0x3b4);
+    const Vec3 right{float(sf(q.x) + sx), float(sy + sf(q.y)), float(sz + sf(q.z))};
+    const Vec3 left{float(sf(q.x) - sx), float(sf(q.y) - sy), float(sf(q.z) - sz)};
+    d.set<uint32_t>(kColl + 0x54 + (k - 1) * 4, env.IssueSweep(q, right, F(0x3e4ccccd)));
+    d.set<uint32_t>(kColl + 0x64 + (k - 1) * 4, env.IssueSweep(q, left, F(0x3e4ccccd)));
+  }
+}
+
+void WingsCollide(WingsuitGlideLocal& d, WingsFrameEnv& env) {
+  Vec3 hit, n;
+  for (int k = 0; k < 21; k++)
+    if (env.ProbeResult(k, d.get<uint32_t>(kColl + k * 4), &hit, &n)) {
+      d.set(kColl + 0x80 + k * 4, float(ProbeDistXZ(d, hit)));
+      d.setv(kColl + 0xd4 + k * 12, hit);
+      d.setv(kColl + 0x1d0 + k * 12, n);
+    }
+  for (int k = 0; k < 4; k++)
+    for (int s = 0; s < 2; s++) {
+      const uint32_t dist = kColl + 0x2cc + s * 0x10 + k * 4, pos = kColl + 0x2ec + s * 0x30 + k * 12,
+                     nrm = kColl + 0x34c + s * 0x30 + k * 12;
+      d.set(dist, d.f(kColl + 0x3c4));
+      d.setv(pos, Vec3{0.0f, 0.0f, 0.0f});
+      d.setv(nrm, Vec3{0.0f, 0.0f, 0.0f});
+      if (env.ProbeResult(21 + s * 4 + k, d.get<uint32_t>(kColl + 0x54 + s * 0x10 + k * 4), &hit, &n)) {
+        d.set(dist, float(ProbeDistXZ(d, hit)));
+        d.setv(pos, hit);
+        d.setv(nrm, n);
+      }
+    }
+}
+
 // 0x3676910 on this+0x700: state, previous state, flags, start time.
 void StateClockSet(WingsuitGlideLocal& d, uint8_t state, WingsFrameEnv& env) {
   const float now = env.StateClockNow();
@@ -1257,7 +1354,6 @@ void CameraHeading(WingsuitGlideLocal& d, sf dt, WingsFrameEnv& env) {
 
 void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const WingsuitSetupConfig& s, float aero,
                  float dtf, WingsFrameEnv& env) {
-  using S = WingsFrameEnv::Step;
   const sf one = 1.0f, zero = 0.0f, dt = dtf, eps = F(0x38d1b717);
   WingsAeroDragScale(d, s, aero, env);
   if ((d.u8(0x830) & 0x40) && sf(env.TimeInState()) > sf(F(0x3e4ccccd))) {
@@ -1283,7 +1379,7 @@ void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const Wings
   }
   d.setf(0x584, high);
 
-  env.Run(S::Collider, d, float(dt));
+  WingsCollide(d, env);
   WingsInput(d, s, float(dt), env);
   WingsUpdraftPush(d, float(dt), env);
   Vec3 n;

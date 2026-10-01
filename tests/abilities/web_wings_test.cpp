@@ -350,22 +350,47 @@ struct FrameEnv final : WingsFrameEnv {
     same_vec("move_facing", facing, k.pre_dump("facing"));
   }
 
-  void Run(Step step, WingsuitGlideLocal& d, float) override {
-    const char* name = "ww_coll";
-    while (cursor < up.kids.size() && up.kids[cursor]->name() != name) cursor++;
-    if (cursor == up.kids.size()) {
-      std::fprintf(stderr, "frame %llu: no recorded %s\n", (unsigned long long)up.frame, name);
+  bool ProbeResult(int slot, uint32_t handle, Vec3* hit, Vec3* normal) override {
+    const st::Node& k = frame_next("ww_getres");
+    if (st::load<uint32_t>(k.pre_dump("h")) != handle) {
+      std::fprintf(stderr, "frame %llu: probe %d handle %08x, recorded %08x\n", (unsigned long long)up.frame, slot,
+                   handle, st::load<uint32_t>(k.pre_dump("h")));
       std::abort();
     }
-    const st::Node& k = *up.kids[cursor++];
-    const uint32_t base = step == Step::Collider ? 0x140 : 0;
-    const char* dump = step == Step::Collider ? "coll" : "this";
-    auto in = k.pre_dump(dump), out = k.post_dump(dump);
-    WingsuitGlideLocal at = d;
-    std::memcpy(at.b + base, in.data(), sizeof d.b - base < in.size() ? sizeof d.b - base : in.size());
-    std::string label = std::string("frame_in_") + name;
-    compare(chk, label.c_str(), d, {at.b, sizeof at.b}, k.frame);
-    std::memcpy(d.b + base, out.data(), sizeof d.b - base < out.size() ? sizeof d.b - base : out.size());
+    if (k.post_regs().rax == 0) return false;
+    // The collider writes the result's hit position and second vector into the probe slots.
+    auto c = step("ww_coll").post_dump("coll");
+    const uint32_t s = slot < 21 ? 0 : (slot - 21) / 4, i = slot < 21 ? slot : (slot - 21) % 4;
+    const uint32_t pos = slot < 21 ? 0xd4 + i * 12 : 0x2ec + s * 0x30 + i * 12;
+    const uint32_t nrm = slot < 21 ? 0x1d0 + i * 12 : 0x34c + s * 0x30 + i * 12;
+    *hit = st::load<Vec3>(c, pos);
+    *normal = st::load<Vec3>(c, nrm);
+    return true;
+  }
+
+};
+
+struct ProbeEnv final : WingsProbeEnv {
+  const st::Node& call;
+  ts::Checker& chk;
+  size_t next = 0;
+  ProbeEnv(const st::Node& c, ts::Checker& k) : call(c), chk(k) {}
+  Vec3 ActorPosition() override { return st::load<Vec3>(call.pre_dump("xform"), 0x30); }
+  uint32_t IssueSweep(const Vec3& from, const Vec3& to, float radius) override {
+    size_t seen = 0;
+    for (auto* k : call.kids)
+      if (k->name() == "ww_sweep" && seen++ == next) {
+        next++;
+        auto eq = [&](const char* what, const void* got, std::span<const uint8_t> rec, size_t n) {
+          chk.eq_bytes({static_cast<const uint8_t*>(got), n}, rec.subspan(0, n), what, call.frame);
+        };
+        eq("sweep_from", &from, k->pre_dump("from"), 12);
+        eq("sweep_to", &to, k->pre_dump("to"), 12);
+        eq("sweep_radius", &radius, k->pre_dump("rad"), 4);
+        return st::load<uint32_t>(k->post_dump("h"));
+      }
+    std::fprintf(stderr, "frame %llu: no recorded sweep %zu\n", (unsigned long long)call.frame, next);
+    std::abort();
   }
 };
 
@@ -417,9 +442,12 @@ int main(int argc, char** argv) {
                         "ww_slipsample", "ww_move",   "ww_event",  "ww_animreq", "ww_dodge",   "ww_dodgestart",
                         "ww_button",  "ww_range",     "ww_stclock", "ww_graphq", "ww_graph2",  "ww_graph3",
                         "ww_tm1139290", "ww_travcfg", "ww_reward1",
-                        "ww_reward2", "ww_swingcfg", "ww_fallmom", "ww_mom2", "ww_windsrc", "ww_graphset", "ww_1438780"});
+                        "ww_reward2", "ww_swingcfg", "ww_fallmom", "ww_mom2", "ww_windsrc", "ww_graphset", "ww_1438780",
+                        "ww_issue", "ww_sweep", "ww_getres"});
     const bool calls = rec.hook_by_name("ww_axis") != nullptr;
+    const bool probes = rec.hook_by_name("ww_getres") != nullptr;
     if (!calls) std::printf("%s: no step callee hooks in spec, whole frames and engine-facing steps skipped\n", dir.c_str());
+    if (!probes) std::printf("%s: no probe hooks in spec, whole frames, collider and probe issue skipped\n", dir.c_str());
     ts::Checker chk{"abilities_web_wings " + st::session_name(dir)};
     std::map<std::string, int> count, changed;
     g_owned.clear();
@@ -436,7 +464,7 @@ int main(int argc, char** argv) {
           if (c->name() == "ww_updraft" && in_volume(*c, st::load<WingsuitGlideLocal>(c->pre_dump("this")))) vol = true;
         if (vol) {
           frames_vol++;
-        } else if (calls) {
+        } else if (calls && probes) {
           auto d = st::load<WingsuitGlideLocal>(up->pre_dump("this"));
           const auto pre = d;
           auto want = up->post_dump("this");
@@ -449,6 +477,21 @@ int main(int argc, char** argv) {
         }
       }
       for (auto* c : up->kids) {
+        if (probes && c->name() == "ww_coll") {
+          auto d = st::load<WingsuitGlideLocal>(up->pre_dump("this"));
+          auto in = c->pre_dump("coll"), out = c->post_dump("coll");
+          const size_t n = in.size();
+          std::memcpy(d.b + 0x140, in.data(), n);
+          auto want = d;
+          std::memcpy(want.b + 0x140, out.data(), n);
+          FrameEnv env(*up, rec.image_base, st::load<WingsuitGlideLocal>(up->pre_dump("this")), up->post_dump("this"),
+                       chk);
+          env.start_at(*c);
+          WingsCollide(d, env);
+          compare(chk, "ww_coll", d, {want.b, sizeof want.b}, c->frame);
+          count["ww_coll"]++;
+          continue;
+        }
         if (calls && (c->name() == "ww_input" || c->name() == "ww_updpush" || c->name() == "ww_view" ||
                       c->name() == "ww_slip" || c->name() == "ww_wind" || c->name() == "ww_intens" ||
                       c->name() == "ww_swexit" || c->name() == "ww_1440a10" || c->name() == "ww_pose" ||
@@ -506,6 +549,22 @@ int main(int argc, char** argv) {
         }
       }
     }
+    int issues = 0;
+    if (probes)
+      for (auto* c : tree.calls("ww_issue")) {
+        WingsuitGlideLocal d{};
+        auto in = c->pre_dump("coll"), drv = c->pre_dump("drv");
+        std::memcpy(d.b + 0x140, in.data(), in.size());
+        std::memcpy(d.b + 0x518, drv.data(), drv.size());
+        auto want = d;
+        auto out = c->post_dump("coll");
+        std::memcpy(want.b + 0x140, out.data(), out.size());
+        ProbeEnv env(*c, chk);
+        WingsIssueLookAhead(d, env);
+        compare(chk, "ww_issue", d, {want.b, sizeof want.b}, c->frame);
+        issues++;
+      }
+    std::printf("%s: %d probe issues\n", st::session_name(dir).c_str(), issues);
     std::printf("%s: %d frames replayed whole (%d with updraft volumes skipped)\n", st::session_name(dir).c_str(),
                 frames, frames_vol);
     std::printf("%s: %d updates, %d config reloads", st::session_name(dir).c_str(), updates, cfgs);

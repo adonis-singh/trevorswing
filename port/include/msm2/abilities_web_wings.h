@@ -92,8 +92,19 @@ void WingsDiveMomentum(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, floa
 // eased yaw/pitch offsets 0x5b0/0x5b4 and the displacement offset 0x5a4..0x5ac.
 void WingsLook(WingsuitGlideLocal& d, float dt, WingsEnv& env);
 
-// What the frame update reaches outside the driver, and the steps that are not ported yet.
+// Look-ahead probe issue 0x146ca60 (glide batch job, outside the state update).
+struct WingsProbeEnv {
+  virtual Vec3 ActorPosition() = 0;  // entity transform +0x30
+  // Coll_IssueSweep 0x2c00900(world 0x9f57530, &handle, filter, from, to, radius, 2, ...): async sphere sweep.
+  virtual uint32_t IssueSweep(const Vec3& from, const Vec3& to, float radius) = 0;
+};
+void WingsIssueLookAhead(WingsuitGlideLocal& d, WingsProbeEnv& env);
+
+// What the frame update reaches outside the driver.
 struct WingsFrameEnv : WingsEnv {
+  // Collider 0x146d050: Coll_GetResult(&handle) of a sweep from the last issue; hit position and the second
+  // result vector (0x2bf1960). slot: 0..20 fan (row*7 + column), 21..24 right, 25..28 left side probes.
+  virtual bool ProbeResult(int slot, uint32_t handle, Vec3* hit, Vec3* normal) = 0;
   // Camera leveling (0x105fce0, 0x1061950) and deploy shake 0x143dec0(this, 1), once 0.2 s after entry.
   virtual void DeployLeveling() = 0;
   virtual void CameraEffectTimerDone(float dt) = 0;  // 0x143f3b0 when +0x81c runs out
@@ -174,10 +185,6 @@ struct WingsFrameEnv : WingsEnv {
   // Wind 0x143c3a0: active wind source of the environment manager (0x1148a40 non-null with +0x5d set).
   virtual bool WindActive() = 0;
 
-  enum class Step {
-    Collider,     // 0x146d3b0(this+0x140, dt)
-  };
-  virtual void Run(Step step, WingsuitGlideLocal& d, float dt) = 0;
 };
 
 void WingsInput(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float dt, WingsFrameEnv& env);  // 0x1440cd0
@@ -190,6 +197,7 @@ void WingsViewBasis(WingsuitGlideLocal& d, WingsFrameEnv& env);
 void WingsMove(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);
 void WingsSwingExit(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);  // 0x1441160
 void WingsRewards(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);    // 0x1440a10
+void WingsCollide(WingsuitGlideLocal& d, WingsFrameEnv& env);  // 0x146d3b0 -> 0x146d050 (collider at +0x140)
 void WingsAnim(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const WingsuitSetupConfig& S, float dt,
                WingsFrameEnv& env);  // 0x143e620
 void WingsPose(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);       // 0x143ed00

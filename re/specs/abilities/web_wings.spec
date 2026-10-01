@@ -303,3 +303,22 @@ hook ww_windsrc 1148a40
 hook ww_graphset 28cebc0
   callers 143ed00-143f275
   pre  regs
+
+# Look-ahead probes. Issue: WingsuitCollider::IssueLookAheadTests 0x146ca60 (collider = driver+0x140), run by
+# the glide batch job 0x1438200 outside the state update; read: collider update 0x146d050 (ww_coll).
+hook ww_issue 146ca60
+  pre  regs
+  pre  coll   rcx 0x3c8
+  pre  drv    [rcx+0x78]+0x518 0x40
+  pre  xform  [[[rcx+0x78]+0x10]] 0x40
+  post coll   @rcx 0x3c8
+hook ww_sweep 2c00900
+  callers 146ca60-146d045
+  pre  from   r9 12
+  pre  to     [rsp+0x28] 12
+  pre  rad    rsp+0x30 4
+  post h      rax 4
+hook ww_getres 2beea10
+  callers 146d050-146d3af
+  pre  h      rcx 4
+  post regs
