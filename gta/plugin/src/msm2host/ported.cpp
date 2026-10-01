@@ -178,7 +178,8 @@ public:
           airTun_(std::move(at)),
           anim_(anim),
           air_(*airTun_, tun_->heroGravity, *reinterpret_cast<const st::FallMomentumConfig*>(tun_->cfg + 0xf40)),
-          zip_(zipPath, rng_),
+          zip_(zipPath, rng_, tracker(), trackerHost_,
+               *reinterpret_cast<const msm2::tracker::MomentumConfig*>(tun_->cfg + 0xc00)),
           wings_(wingsPath) {
         jumpEnv_.o = this;
         zipHost_.o = this;
@@ -298,6 +299,7 @@ private:
     st::SwingLocal& s() { return *reinterpret_cast<st::SwingLocal*>(drv_); }
     an::SwingAnimProc& p() { return *reinterpret_cast<an::SwingAnimProc*>(proc_); }
     msm2::TraversalTracker& trk() { return *reinterpret_cast<msm2::TraversalTracker*>(tun_->trk); }
+    msm2::tracker::Tracker& tracker() { return *reinterpret_cast<msm2::tracker::Tracker*>(tun_->trk); }
     const msm2::HeroSwingConfig& cfg() { return *reinterpret_cast<const msm2::HeroSwingConfig*>(tun_->cfg); }
     const st::HeroSwingConfig& scfg() { return *reinterpret_cast<const st::HeroSwingConfig*>(tun_->cfg); }
     msm2::MoverStandard& mover() { return *reinterpret_cast<msm2::MoverStandard*>(mover_); }
@@ -655,6 +657,13 @@ private:
         bool SwingJump(const Vec3& vel, const st::SwingJumpData& td, uint32_t flags) override {
             return st::TransitionSwingJump(o->tm(), vel, td, kJumpLaunch, flags, kUp, o->jumpEnv_);
         }
+    };
+
+    struct TrackerHostImpl final : msm2::tracker::TrackerHost {
+        void FallModeTag(uint32_t) override {}  // STAND-IN: the host's swing anim graph has no fall-mode tag
+        void ReleaseEvent() override {}         // event 0x1f: nothing in the host listens
+        // Miles' two components of class 0xb6b7910, (+8, +0xc) = (0.5, 0.5) each (dev/tracker-1).
+        float BonusSum(uint32_t) override { return 1.0f; }
     };
 
     // MSM2's registered zip points: none in LS until a generator places them.
@@ -1239,6 +1248,7 @@ private:
     int actions_ = 0;
     st::SwingJumpRequest jumpStore_{};
     const st::SwingJumpRequest* jumpReq_ = nullptr;
+    TrackerHostImpl trackerHost_;
     HostZip zip_;
     ZipHostImpl zipHost_;
     NoZipPoints zipPoints_;

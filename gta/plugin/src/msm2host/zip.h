@@ -20,6 +20,7 @@
 #include <string>
 
 #include "msm2/state.h"
+#include "msm2/tracker.h"
 #include "msm2/zip.h"
 #include "msm2/zip_target.h"
 #include "msm2/zip_td.h"
@@ -48,7 +49,6 @@ struct ZipFrame {
     float tmA8c;                      // HTM +0xa8c seconds since the last ground jump
     Vec3 cacheD24;                    // [[HTM+0x658]+0xf0]+0xd24 (read with HTM +0x7d0 bit 2)
     uint8_t tracker76f;               // HeroTraversalTracker +0x76f
-    uint32_t trackerState;            // HeroTraversalTracker +0x130 (0xf2fcd0; 0..4 in free roam)
     uint8_t trackerWall[0x18];        // HeroTraversalTracker +0x104..+0x11b, the wall plane (read with macro 0x4)
     Vec3 moverPlane;                  // MoverStandard vf+0x88, the crawled surface normal (read with macro 0x4000)
     bool aimAssist;                   // 0xf310d0(tracker, 0): tracker +0x770 & 0x18 or +0x314 above 1e-4
@@ -97,7 +97,10 @@ class HostZip {
 public:
     // rng: the engine RNG state (.data 0xc149df8, xorshift128 0x307ec20) the zip draws from; MSM2 shares it with
     // every system that draws a random number, so the host passes the state its other ports draw from.
-    HostZip(const std::string& tuningPath, uint32_t (&rng)[4]);
+    // trk: the hero's HeroTraversalTracker ([cache+0x250]), shared with the host's other states; momentum:
+    // HeroSwingConfig +0xc00..+0xcc3.
+    HostZip(const std::string& tuningPath, uint32_t (&rng)[4], msm2::tracker::Tracker& trk,
+            msm2::tracker::TrackerHost& trackerHost, const msm2::tracker::MomentumConfig& momentum);
     ~HostZip();
     // Mode entry: fresh targeting and re-zip manager (ctor 0x1161d80). The driver and processor start from the
     // snapshot images; MSM2 constructs both on every zip entry, so only the fields neither the constructors nor

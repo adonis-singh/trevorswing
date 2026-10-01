@@ -132,6 +132,9 @@ struct HostZip::Impl final : z::FanWorld,
     z::TargetingFlags fl{};
     z::WebZipManager mgr{};
     uint32_t* rng;  // the host's engine RNG state (.data 0xc149df8)
+    msm2::tracker::Tracker* trk;
+    msm2::tracker::TrackerHost* trackerHost;
+    const msm2::tracker::MomentumConfig* momentum;
     z::WebZipProc p{};
     z::WebZipDrv d{};
     double enter = 0;
@@ -224,15 +227,17 @@ struct HostZip::Impl final : z::FanWorld,
         std::memcpy(&full, tun->slingshot + 0x68, sizeof full);
         return z::LaunchVelocity(zero, full, 1.0f, *e.dir);
     }
-    uint32_t TrackerJumpState() override { return f->trackerState; }
-    void TrackerF329f0() override {}                     // STAND-IN: tracker not ported
-    void MomentumReward(const Vec3&, Vec3&) override {}  // STAND-IN: 0xf37ca0, tracker not ported
+    uint32_t TrackerJumpState() override { return (uint32_t)msm2::tracker::JumpState(*trk); }
+    void TrackerF329f0() override { msm2::tracker::SetFallMode(*trk, *trackerHost, 0, 0, false); }
+    void MomentumReward(const Vec3& vin, Vec3& vel) override {
+        msm2::tracker::MomentumReward(*trk, *trackerHost, *momentum, vin, vel);
+    }
     void SetZipLockout(float lockout) override { z::ManagerSetLockout(mgr, lockout, true); }
     void ZipLockoutF1162120() override { z::ManagerReZip4(mgr); }
     bool SwingJump(const Vec3& vel, const st::SwingJumpData& td, uint32_t flags) override {
         return host->SwingJump(vel, td, flags);
     }
-    void ReleaseBlend(float, float) override {}  // STAND-IN: tracker not ported
+    void ReleaseBlend(float a, float b) override { msm2::tracker::SetReleaseBlend(*trk, *trackerHost, a, b); }
 
     // ---- StateClass (0x1162000)
     uint32_t base = 0;
@@ -258,14 +263,19 @@ struct HostZip::Impl final : z::FanWorld,
         in.mover_plane = fr.moverPlane;
         in.comp_b24b850 = fr.swingState;
         in.comp_b247140 = fr.jumpState;
-        in.tracker_state = fr.trackerState;
+        in.tracker_state = (uint32_t)msm2::tracker::JumpState(*trk);
         return in;
     }
 };
 
-HostZip::HostZip(const std::string& tuningPath, uint32_t (&rng)[4]) : m_(std::make_unique<Impl>()) {
+HostZip::HostZip(const std::string& tuningPath, uint32_t (&rng)[4], msm2::tracker::Tracker& trk,
+                 msm2::tracker::TrackerHost& trackerHost, const msm2::tracker::MomentumConfig& momentum)
+    : m_(std::make_unique<Impl>()) {
     m_->tun = loadZipTuning(tuningPath);
     m_->rng = rng;
+    m_->trk = &trk;
+    m_->trackerHost = &trackerHost;
+    m_->momentum = &momentum;
     m_->reset();
 }
 

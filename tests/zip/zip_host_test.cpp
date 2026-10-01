@@ -209,7 +209,16 @@ int main(int argc, char** argv) {
     }
     auto fallbacks = rec.calls("zip_fallback");
     uint32_t rng[4] = {};
-    msm2host::HostZip z(tuning, rng);
+    // The tracker effects of the zip (fall mode, momentum reward, release blend) are checked by tests/tracker; here
+    // the tracker only answers JumpState with the recorded +0x130.
+    msm2::tracker::Tracker trk{};
+    struct : msm2::tracker::TrackerHost {
+      void FallModeTag(uint32_t) override {}
+      void ReleaseEvent() override {}
+      float BonusSum(uint32_t) override { return 0.0f; }
+    } trk_host;
+    const msm2::tracker::MomentumConfig momentum{};
+    msm2host::HostZip z(tuning, rng, trk, trk_host, momentum);
     auto seed = [&](const ts::Call& fb) {
       if (std::memcmp(rng, fb.pre_dump("rng").data(), sizeof rng)) um.rng_moved++;
       std::memcpy(rng, fb.pre_dump("rng").data(), sizeof rng);
@@ -329,7 +338,7 @@ int main(int argc, char** argv) {
           host.jump = zt::inner(rec, jumps, c);
           // The first call is the exit anim id's; a second one inside TM_TransitionSwingJump reads the state after
           // the tracker update 0xf329f0.
-          if (auto ss = zt::inner_all(rec, states, c); !ss.empty()) f.trackerState = (uint32_t)ss[0]->post_regs().rax;
+          if (auto ss = zt::inner_all(rec, states, c); !ss.empty()) trk.fallMode = (int32_t)ss[0]->post_regs().rax;
           if (const ts::Call* ev = zt::inner(rec, exitvels, c))
             f.moverVel = MoverVelocity(zt::mover_kin(ev->pre_dump("mover")), true);
           const bool got = z.check(f, host);
@@ -416,8 +425,8 @@ int main(int argc, char** argv) {
           if (f.jumpState) {
             auto s = in_range(rec, states, c, 0x114234a, 0x11423be);
             if (s.empty()) fail("no tracker state call in the context", c.frame);
-            f.trackerState = (uint32_t)s[0]->post_regs().rax;
-            um.tracker += f.trackerState != 0;
+            trk.fallMode = (int32_t)s[0]->post_regs().rax;
+            um.tracker += trk.fallMode != 0;
           }
           const ts::Call* aim = next_after(rec, aims, c);
           const ts::Call* fan = next_after(rec, fans, c);
