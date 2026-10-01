@@ -290,6 +290,7 @@ int main(int argc, char** argv) {
     patchJump(exe.va(0x1392b0), (const void*)&exe_poolAlloc);
     patchJump(exe.va(0xfddad0), (const void*)&exe_deleteTask);
     traffic::gAlloc = taskAlloc, traffic::gDeleteTask = taskDelete;
+    traffic::gAllocAligned = [](uint64_t) -> uint64_t { fatal("cruise oracle: the translation allocated"); };
     traffic::gNavmeshLoaded = fakeNavmeshLoaded;
     traffic::gProbeStart = fakeProbeStart, traffic::gProbePoll = fakeProbePoll, traffic::gProbeCancel = fakeProbeCancel;
     alignas(16) static uint8_t playerInfo[0x100], pool[0x40], poolBits[8];

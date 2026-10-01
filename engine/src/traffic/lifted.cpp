@@ -24,13 +24,50 @@ alignas(16) uint8_t gd4426e10[kPathFindImageSize], gd43e18e0[0x80 * 0x890], gd43
     gd47ac740[0x10], gd435f760[0x10], gd512292c[0x10], gd29250c0[0x10], gd42f3950[0x10],
     gd42e40a0[0x10], gd43de120[0x10], gd435f240[0x10], gd4449d10[0x70], gd47125b0[0x2e0], gd4437470[0x10],
     gd47169e0[0x20], gd472daa0[0x10], gd28d2d60[0x10], gd434a950[0x10], gd43ddb00[0x10], gd43ddf10[0x10];
+const ImageGlobal kImageGlobals[] = {
+    {0x4426e10, gd4426e10, sizeof gd4426e10},
+    {0x43e18e0, gd43e18e0, sizeof gd43e18e0},
+    {0x43dfe90, gd43dfe90, sizeof gd43dfe90},
+    {0x43e10b0, gd43e10b0, sizeof gd43e10b0},
+    {0x2a7dd30, gd2a7dd30, sizeof gd2a7dd30},
+    {0x481dc00, gd481dc00, sizeof gd481dc00},
+    {0x2e97260, gd2e97260, sizeof gd2e97260},
+    {0x47b4130, gd47b4130, sizeof gd47b4130},
+    {0x44c14e0, gd44c14e0, sizeof gd44c14e0},
+    {0x29cb210, gd29cb210, sizeof gd29cb210},
+    {0x2e1db70, gd2e1db70, sizeof gd2e1db70},
+    {0x3e31ac0, gd3e31ac0, sizeof gd3e31ac0},
+    {0x4a18170, gd4a18170, sizeof gd4a18170},
+    {0x44357c0, gd44357c0, sizeof gd44357c0},
+    {0x44c1fc0, gd44c1fc0, sizeof gd44c1fc0},
+    {0x47a0690, gd47a0690, sizeof gd47a0690},
+    {0x471d3d0, gd471d3d0, sizeof gd471d3d0},
+    {0x47ac740, gd47ac740, sizeof gd47ac740},
+    {0x435f760, gd435f760, sizeof gd435f760},
+    {0x512292c, gd512292c, sizeof gd512292c},
+    {0x29250c0, gd29250c0, sizeof gd29250c0},
+    {0x42f3950, gd42f3950, sizeof gd42f3950},
+    {0x42e40a0, gd42e40a0, sizeof gd42e40a0},
+    {0x43de120, gd43de120, sizeof gd43de120},
+    {0x435f240, gd435f240, sizeof gd435f240},
+    {0x4449d10, gd4449d10, sizeof gd4449d10},
+    {0x47125b0, gd47125b0, sizeof gd47125b0},
+    {0x4437470, gd4437470, sizeof gd4437470},
+    {0x47169e0, gd47169e0, sizeof gd47169e0},
+    {0x472daa0, gd472daa0, sizeof gd472daa0},
+    {0x28d2d60, gd28d2d60, sizeof gd28d2d60},
+    {0x434a950, gd434a950, sizeof gd434a950},
+    {0x43ddb00, gd43ddb00, sizeof gd43ddb00},
+    {0x43ddf10, gd43ddf10, sizeof gd43ddf10},
+};
+const size_t kImageGlobalCount = sizeof kImageGlobals / sizeof *kImageGlobals;
 const paths::PathFind* gPathFind = nullptr;
 paths::RouteWorld gRouteWorld;
 ProbeStartFn gProbeStart = nullptr;
 ProbePollFn gProbePoll = nullptr;
 ProbeCancelFn gProbeCancel = nullptr;
 NavmeshLoadedFn gNavmeshLoaded = nullptr;
-AllocFn gAlloc = nullptr;
+AllocFn gAlloc = nullptr, gAllocAligned = nullptr;
 DeleteTaskFn gDeleteTask = nullptr;
 CameraFrameFn gCameraFrame = nullptr;
 SphereVisibleFn gSphereVisible = nullptr;
@@ -60,12 +97,6 @@ float crtSinf(float x) { return msm2::crt_sinf(x); }
 float crtAtan2f(float y, float x) { return msm2::crt_atan2f(y, x); }
 
 namespace {
-
-uint64_t allocAligned(uint64_t size) {
-    void* p = std::aligned_alloc(16, (size + 15) & ~uint64_t(15));
-    std::memset(p, 0, size);
-    return reinterpret_cast<uint64_t>(p);
-}
 
 #include "lifted/1621d30.inc"
 

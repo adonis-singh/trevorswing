@@ -107,6 +107,14 @@ extern uint8_t gd4426e10[kPathFindImageSize], gd43e18e0[0x80 * 0x890], gd43dfe90
     gd47ac740[0x10], gd435f760[0x10], gd512292c[0x10], gd29250c0[0x10], gd42f3950[0x10],
     gd42e40a0[0x10], gd43de120[0x10], gd435f240[0x10], gd4449d10[0x70], gd47125b0[0x2e0], gd4437470[0x10],
     gd47169e0[0x20], gd472daa0[0x10], gd28d2d60[0x10], gd434a950[0x10], gd43ddb00[0x10], gd43ddf10[0x10];
+// The image ranges above by RVA (gd<rva> holds GTA's bytes at <rva>), e.g. to load them from a game's memory.
+struct ImageGlobal {
+    uint32_t rva;
+    uint8_t* data;
+    size_t size;
+};
+extern const ImageGlobal kImageGlobals[];
+extern const size_t kImageGlobalCount;
 // The path graph and the route search's world (RouteWorld.timeMs is taken from the game timer before every run).
 extern const paths::PathFind* gPathFind;
 extern paths::RouteWorld gRouteWorld;
@@ -125,12 +133,16 @@ extern ProbeCancelFn gProbeCancel;
 using NavmeshLoadedFn = uint64_t (*)(uint64_t pos, uint64_t b);
 extern NavmeshLoadedFn gNavmeshLoaded;
 
-// Task pool 0x1392b0 (size, 16-byte aligned) and the deleting destructor (vf 0x30) of a subtask replaced by
-// SetSubTask 0xcd45e0. Set by the program.
+// Task pool 0x1392b0 (size, 16-byte aligned), the aligned heap allocation 0x15a7c0 (route search object) and the
+// deleting destructor (vf 0x30) of a subtask replaced by SetSubTask 0xcd45e0. Set by the program.
 using AllocFn = uint64_t (*)(uint64_t size);
 using DeleteTaskFn = void (*)(uint64_t task);
-extern AllocFn gAlloc;
+extern AllocFn gAlloc, gAllocAligned;
 extern DeleteTaskFn gDeleteTask;
+
+// Thread-local block of the fake TEB (gs:[0x58][tls index]); +0x634 is the thread's static-init epoch, which must
+// not be below the guards of the statics the program provides.
+extern uint8_t gTlsBlock[0x1000];
 
 // Camera frame 0xd6ba20(frame, 0) and the viewport sphere test 0x160e10(pos, radius) of the route search wander.
 // Set by the program.

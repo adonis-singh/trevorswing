@@ -75,7 +75,7 @@ common=(
   --call 'd6ba20=gCameraFrame(g[1],g[2]);'
   --call '160e10=g[0]=gSphereVisible(g[1],lane0(x[1]));'
   # operator new (key in rcx, size in rdx); task pool [0x47ac748] (size rdx, alignment r8)
-  --call '15a7c0=g[0]=allocAligned(g[2]);'
+  --call '15a7c0=g[0]=gAllocAligned(g[2]);'
   --call '1392b0=g[0]=gAlloc(g[2]);'
   # regd references are plain pointers: set (0x33e90), copy u16 + pointer (0x8ba40), unregister (0x33580)
   --call '33e90=wr<uint64_t>(g[1],g[2]);'

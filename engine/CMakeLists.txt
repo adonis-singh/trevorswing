@@ -14,7 +14,7 @@ file(MAKE_DIRECTORY ${TSE_SHADER_DIR})
 set(TSE_SHADER_INCS)
 file(GLOB TSE_SHADER_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl)
 foreach(s gbuffer.vert gbuffer.frag fullscreen.vert lighting.frag sky.frag fog.frag tonemap.frag exposure.comp shadow.vert shadow.frag
-    shadow_resolve.frag light.vert light.frag distant_lights.vert distant_lights.frag sky.vert perlin.frag)
+    shadow_resolve.frag light.vert light.frag distant_lights.vert distant_lights.frag sky.vert perlin.frag bloom.frag)
   add_custom_command(
     OUTPUT ${TSE_SHADER_DIR}/${s}.inc
     COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num -I ${CMAKE_CURRENT_SOURCE_DIR}/shaders -o ${TSE_SHADER_DIR}/${s}.inc ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${s}
@@ -92,6 +92,8 @@ add_executable(tse_cruise_oracle tests/cruise_oracle.cpp ${CMAKE_CURRENT_SOURCE_
 target_link_libraries(tse_cruise_oracle tse_traffic)
 add_test(NAME cruise_oracle COMMAND tse_cruise_oracle ${CMAKE_SOURCE_DIR}/data/engine/cache/paths.tsc
          ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+add_executable(tse_cruise_replay tests/cruise_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_cruise_replay tse_traffic tsrec)
 
 # Game clock, weather, wanted level (src/ambient) vs the exe's code.
 add_library(tse_ambient STATIC src/ambient/clock.cpp)
