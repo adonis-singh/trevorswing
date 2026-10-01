@@ -11,9 +11,10 @@
 // neither covers, as live addresses, for fetch_snapshot.py.
 // --trace out: every call is single-stepped; the image instructions (RVAs, lift.py --executed) and indirect-call
 // targets of the calls that ran to the end are written to out and out.icalls.
-// --touched out: heap pages the calls that ran to the end accessed: page, calls, first instruction RVA, source
-// (snapshot or the pre dump label).
-//   tse_vehphys_replay <recording dir> <GTA5_Enhanced.dump.exe> [--hook NAME --rva RVA] [--calls N] [--missing out]
+// --touched out: heap and .data pages the calls that ran to the end accessed: page (live address), calls, first
+// instruction RVA, source (snapshot, snapshot-data, or the pre dump label). Pages from the snapshot are later than the
+// call; the ones that change while driving belong in per-call dumps.
+//   tse_vehphys_replay <recording dir> <GTA5_Enhanced.dump.exe> [--hook NAME --rva RVA] [--skip K] [--calls N] [--missing out]
 //                      [--trace out]
 //                      [--touched out]
 //                      [--concurrent label:+off,...] [--port]
@@ -314,7 +315,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   setvbuf(stdout, nullptr, _IOLBF, 0);
-  size_t max_calls = SIZE_MAX;
+  size_t max_calls = SIZE_MAX, skip = 0;
   const char* missing_out = nullptr;
   std::string hook = "veh_physics";
   std::set<std::pair<std::string, uint32_t>> concurrent_words;
@@ -342,6 +343,7 @@ int main(int argc, char** argv) {
         at = comma + 1;
       }
     } else if (!std::strcmp(argv[i], "--rva")) rva = std::strtoull(argv[i + 1], nullptr, 16);
+    else if (!std::strcmp(argv[i], "--skip")) skip = std::strtoull(argv[i + 1], nullptr, 0);
     else if (!std::strcmp(argv[i], "--calls")) max_calls = std::strtoull(argv[i + 1], nullptr, 0);
     else if (!std::strcmp(argv[i], "--missing")) missing_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--trace")) trace_out = argv[i + 1];
@@ -419,8 +421,9 @@ int main(int argc, char** argv) {
   uint64_t calls_missing = 0, jobs = 0;
   std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
   auto calls = rec.calls(hook);
-  size_t n = 0;
+  size_t n = 0, seen = 0;
   for (auto& c : calls) {
+    if (seen++ < skip) continue;
     if (n == max_calls) break;
     n++;
     for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
@@ -433,7 +436,7 @@ int main(int argc, char** argv) {
     g_jobs.clear();
     g_missing_call.clear();
     g_data_call.clear();
-    std::set<uint64_t> covered = snap_data;
+    std::set<uint64_t> covered = g_touch ? std::set<uint64_t>{} : snap_data;
     for (auto* d : memory_dumps(*c.pre))
       if (in_live(d->addr))
         for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000)
@@ -461,7 +464,10 @@ int main(int argc, char** argv) {
     for (auto [lo, hi] : m.runs) mprotect((void*)lo, hi - lo, PROT_READ | PROT_WRITE);
     for (auto& w : writable) mprotect((void*)(w.lo & ~0xfffull), w.hi - (w.lo & ~0xfffull), PROT_READ | PROT_WRITE);
     for (uint64_t p : g_missing_call) missing_pages[p]++;
-    for (uint64_t p : g_data_call) missing_data.insert(p - g_exe.base + g_live);
+    std::vector<uint64_t> snap_data_call;
+    for (uint64_t p : g_data_call)
+      if (snap_data.count(p)) snap_data_call.push_back(p - g_exe.base + g_live);
+      else missing_data.insert(p - g_exe.base + g_live);
     calls_missing += !g_missing_call.empty();
     if (faulted) {
       faults[{g_fault_rip >> 63 ? g_fault_rip : g_fault_rip - g_exe.base, g_fault_addr}]++;
@@ -473,6 +479,10 @@ int main(int argc, char** argv) {
     }
     jobs += g_jobs.size();
     executed.insert(g_steps.begin(), g_steps.end());
+    for (uint64_t p : snap_data_call) {
+      auto& t = touched[p];
+      if (!t.calls++) t.source = "snapshot-data";
+    }
     for (auto [page, rip] : g_touched_call) {
       auto& t = touched[page];
       if (!t.calls++) {
