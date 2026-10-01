@@ -136,7 +136,11 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
             print(f"{time.time() - t0:6.1f}s landing page STORY selected -> Enter", flush=True)
             sh("key", "Return")
             entered = True
-    gtactl.wait_event("started", since, 300)
+    try:
+        gtactl.wait_event("started", since, 300)
+    except TimeoutError:
+        sh("shot", shot_path)
+        raise TimeoutError(f"plugin did not start within 300 s after STORY; screenshot {shot_path}")
     print(f"{time.time() - t0:6.1f}s plugin started", flush=True)
     st = wait_state(lambda s: s["control"] == "1" and s["switching"] == "0", 300, "player control")
     print(f"{time.time() - t0:6.1f}s in free roam as {st['char']} at {st['pos']}", flush=True)
