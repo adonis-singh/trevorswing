@@ -6,10 +6,13 @@
 - Test set: `data/recordings/testset/` = 19 sessions recorded 02:52-05:13 with the 02:52 specs (42.38 GB,
   65,578 frames; log data/scratch/harness/testset-0513.log). 18 are in tests/testset.txt (7ca3abb):
   point_launch failed its check (Swing 2 < 3; the replay drifted into web-zips and wall runs).
-- Next re-record started 05:2x (tmux `harness-rec`, log data/scratch/harness/testset.log): 21 sessions
-  (+ web_wings and one more) with input.spec, volumes' lp_ref/lp_refoff, camera-port's camera.spec. Swaps
-  at the end (~08:00). Then: post sizes/problems, run input_stick + input_pad, tell testset-verify.
-  If point_launch fails again, look at the replay drift (pad timing vs frame rate under the bigger union).
+- Next re-record: running since 06:5x (tmux `harness-rec`, log data/scratch/harness/testset.log), 21
+  sessions, HEAD specs of 06:5x. Earlier tries: 05:2x stopped at 5 hooks on 0x3257000 (DLL limit now 8,
+  9e8a3ba); 05:35 killed by earlyoom at 05:56 under parallel test load (1f39cce: a killed run now resumes
+  if the committed specs are unchanged, so just start it again). Then: post sizes/problems, run
+  input_stick + input_pad, tell testset-verify. point_launch needs 1 swing now (36db3fb).
+- Hooks sharing an address write posts in pre order, not nested (README); tests/state/tree.h needs
+  volumes' patch .agent/volumes/tree_shared_rva.patch (state-port's file).
 - Works: hook DLL (installed) with `callers` (real return address through tail jumps) + up to 4 hooks per
   address, recorder starts at a frame boundary; `msm2.py record [--video]`; lock ownership + queue;
   `record_testset.py`; video capture + map; `sidebyside.py`; `ctest_table.py`.
