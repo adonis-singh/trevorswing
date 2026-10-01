@@ -183,6 +183,20 @@ mismatches; 51.6% of the translated lines executed (1,000 cases; 0x1df37d0 itsel
 (0x1df6220, 0x1e02200: ped pool, model info 0x471d3d8, speech contexts), stream slots, interior zones, zone
 construction on rebuild.
 
+The static setup 0x1e09d50 (9 functions) and Init 0x1df1e30 (79 functions) are translated too
+(lifted/1e09d50.inc, lifted/1df1e30.inc, entry tse::audio::entitySetup) with the setup's own cuts: pool New
+0x15a7c0 and Delete 0x15a930, the wave slot by name 0xa59da0 (AmbientHost poolNew, poolDelete, waveSlotByName), and
+the indirect calls the exe's setup reaches, traced with the trap flag (sound tree visitors 0x1e35f70/0x1e360a0,
+shore line vf 8 0x1e0cd70/0x1e10640). The oracle runs the exe's setup twice and then the translation's from the
+same state; the arena, the copies, the host call log and the image's 5 writable sections (41,279,528 bytes) must
+be equal: 26,616 host calls, equal. Two kinds of byte are excluded. First, those the exe computed from uninitialised
+stack: struct padding and fields left unset, such as 0xcccc70's +0x3c tail copied to entity +0x46fc, the mode-1
+union in the 0x320-byte elements at +0x4520 and the 0x30-byte sub-objects' padding. They are the bytes that differ
+between the two exe runs, made with stack fills 0x00 and 0xff (the exe's host calls go through a trampoline that
+fills below the caller afterwards, as the translation's host calls leave its stack untouched). Second, the
+vtable pointers that point at lift.py's copy of .rdata (0x27152c0) instead of the image. Freed arena blocks are
+cleared.
+
 Replay tse_ambient_replay (engine/tests/ambient_replay.cpp) on GTA recordings of gta-re/hook/specs/audio.spec,
 which engine/tools/ambient/audio_spec.py generates from the .inc: one hook per host cut, limited to the
 translation's call sites (return addresses from the per-instruction comments; a cut reached by a tail jump uses
