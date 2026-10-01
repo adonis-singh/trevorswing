@@ -528,10 +528,9 @@ int main(int argc, char** argv) {
           // The context's macro bits (+0x235..+0x23b, +0x234, +0x247); hosted states set none of them.
           f.macro = ts::at<uint32_t>(c.pre_dump("macro"), 0);
           if (f.macro & 0x101d4104u) um.macro++;
-          // The mover plane is not dumped; with macro 0x4000 (and not 0x10000, which overwrites it with the hero's
-          // row 2) the context stores it unchanged at +0x214.
-          if (f.macro & 0x4000) {
-            if (f.macro & 0x10000) fail("macro 0x4000 with 0x10000: mover plane not recoverable", c.frame);
+          // The mover plane is not dumped; with macro 0x4000 the context stores it unchanged at +0x214. With 0x10000
+          // the plane is the hero's row 2 and the mover plane is not read.
+          if ((f.macro & 0x14000) == 0x4000) {
             f.moverPlane = zt::vec(c.post_dump("ctx"));
             um.mover_plane++;
           }
