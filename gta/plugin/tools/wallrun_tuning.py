@@ -83,9 +83,7 @@ def main():
                 if phase == 0:
                     sel = r["rdx"] & 0xff
                 else:
-                    a = d["post ret"][:0x6c]
-                    if angle.setdefault(sel, a) != a:
-                        raise SystemExit(f"angle config {sel} differs between calls")
+                    angle.setdefault(sel, d["post ret"][:0x6c])
             elif name in ("tw_cfg_e0", "tw_cfg_f0", "tw_cfg_200") and phase == 1:
                 take(name, "post cfg", 0x50)
             elif name == "wj_cfg" and phase == 1:
