@@ -310,6 +310,45 @@ The enter request's first 0x24 bytes (with +0x21, which goes to state_e9 / drive
 0x141a320 (stack bytes); the host copies dev7's. The processor's clip 0x3292ba7a has ranges 0x4ca735f3 = 0.5348
 and 0x85074850 = 0.9667, so neither clip length is read.
 
+## HeroStateWallRunToLedge (static RE, in progress)
+
+Driver HeroStateWallRunToLedgeLocal (vtable 0x546d898; vf19 = base wall frame 0x14142d0, vf22 = re-entry 0x1414610,
+no batches of its own), processor HeroStateWallRunToLedge (vtable 0x546d7c8; vf20 = base 0x1413920). The hero moves
+by the clip's root motion; no ToLedge function computes a displacement. Test set: 6 entries from the wall run
+(air_tricks, low_swings, swing_hang, zip_wall), exits to WallRunAnimEntry 3 and JumpOverLedge 3.
+
+- 0x1431c60(proc, &out) ledge frame: out = actor matrix (identity 0x14a019980 without one); entity
+  0x28a8970(&proc +0x188); without it, out stays. LedgePath component (ClassInfo 0xb1f8b70) and [entity] with kind
+  +0x5f == 4; without both, out = [entity] (identity when null). Else P = 0x310f440(x+0x80, t = proc +0x18c)
+  through x's rows (x row0 * p.x + row1 * p.y + row2 * p.z + row3, sums ((r0 x + r1 y) + (r2 z + r3))), T =
+  0x310f410(x+0x80, t) rotated by x, negated when proc +0x190; T's XZ normalized (y = 0, max-abs scaling then
+  1/sqrt((0 + x^2) + z^2)), dir = (z, 0, -x) normalized the same way, out = BasisFromDirectionPos 0x311dad0(P,
+  dir, up (0, 1, 0)).
+- Processor OnEnter 0x1431470(proc, q): base 0x1413870; proc +0x188 = 0x34d2e50(&q +0x48), +0x18c = q +0x50 (t),
+  +0x190 = q +0x54 (flag); AnimGraph_Request 0x28c7080(graph [cache+0x50], &h, q +0x44, 0, -1, 0); 0xf331d0(actor,
+  &q +0x38, &(0, 1, 0), null); mover [cache+0xf8] +0x154 |= 1; clip = registry 0xba9da60 of Handle_Get(graph
+  +0x70); land = EntityConfig_Range(actor, clip, 0xafea2dde), 0.15 when < 0 -> +0x194; L = 0x1431c60, Linv =
+  Mat4_Inverse 0x3118560(L); R = 0x28da300(clip, &R, actor transform when [actor] +0x5f == 0 else null, land,
+  bone 0xbc899af4, 0x2af4760()); +0x198..+0x1d7 = Mat4_Mul 0x31151c0 chain of InverseRigid(R), L and Linv;
+  0x28cbdd0(graph, clip, &m, 0, land) root motion over [0, land]; rate = m.trans.y (+0x18) / (R.row3.y -
+  actor y), clamped to [0.8, 1.5], 0x28ce590(graph, rate, 0).
+- Processor OnExit 0x1431710: base 0x14138d0, mover +0x154 &= ~1.
+- Driver OnEnter 0x14325b0(d, q): base 0x1414180; +0x20c = 0x34d2e50(&q +0x48), +0x228 = q +0x50, +0x22c = q
+  +0x54, +0x230 = 1e30 (0x7149f2ca), +0x1ec = 0, u16 +0x23d = 0x100; +0x210..+0x218 = camera vf+0x120 +0x30..+0x38,
+  +0x21c..+0x224 = that point minus +0x174.. in the wall frame (rows +0x184 / +0x194 / +0x1a4); 0x14155f0(d, q
+  +0x38 normal in the wall frame) (HeroMoverManager feet 0x350d190 / 0x350d2f0 / 0x350d030 with the normal times
+  0x1414020); event callback 0x1432ec0 registered (0x29b9ef0, type .data 0xba5b4d0, flags 0x10101).
+- Event 0x1432ec0 -> 0x1432ed0(d, value +0x138): camera hint only (0x1061090, HeroCameraManager +0x13c..+0x148 =
+  -0.3 * ..., +0x210..+0x224 refreshed); the target lerps by min(value / max(min(+0x230, AnimLength) + 0.07 -
+  AnimTime, 0), 1) when that is above 0.001.
+- Driver CheckTransitions 0x1432800: L of the processor; while the graph's [+0xa0] bit 0 is set, [+0xa8] bit 0
+  clear and AnimTime < +0x230: false. Then in order: TransitionAnimToVaultable (HTM +0x618)(actor position,
+  -L row 2, &+0x140, up); with +0x1ec, HeroStateWallRunAnimEntry (0xb25d0a0) request (ctor 0x140ee00, 0x14140a0
+  point +0x1f4, normal +0x200, handle +0x1f0, +0x44 = 0x2b2ad57); else TransitionJumpOverLedge (HTM +0x600)(15,
+  handle, t, flag of +0x20c/+0x228/+0x22c, or +0x234/+0x238/+0x23c when +0x23d, anim 0xb0dc9441); else Fall (HTM
+  +0xb0)(zero, 1, 0).
+- Driver OnExit 0x1432a30: base 0x1414280; HeroCameraManager +0x13c..+0x147 = 0; tail 0x14156a0(d, 4.0).
+
 ## Wall probe object W = cache+0x290
 
 Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`
