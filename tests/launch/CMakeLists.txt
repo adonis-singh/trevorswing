@@ -16,6 +16,7 @@ difftest(launch_proc proc_test.cpp)
 difftest(launch_penter penter_test.cpp)
 difftest(launch_warp warp_test.cpp)
 difftest(launch_driver driver_test.cpp)
+difftest(launch_gate gate_test.cpp)
 
 # Oracle: original sweep issue, target change update, targeting setup and markup candidates vs
 # port/launch/issue.cpp on random states (needs the game files).
