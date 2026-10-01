@@ -13,6 +13,7 @@
 #include <map>
 
 #include "msm2/wallrun.h"
+#include "msm2/wallrun_entry.h"
 #include "recording.h"
 
 using namespace msm2;
@@ -409,6 +410,140 @@ struct ReplayWorld final : WallRunWorld {
   uint32_t sel_seen[2] = {};
 };
 
+// Hooks TransitionWallRun 0x1127070 reaches.
+const char* const kEntryHooks[] = {
+    "tw_cfg_e0",   "tw_cfg_f0",   "tw_cfg_200",  "tw_f31010",   "tw_attach",     "tw_hvel",
+    "tw_hdir",     "tw_xf",       "tw_rec",      "wrx_markup",  "wr_lane",       "tw_validate",
+    "wrx_ovr_650", "wrx_ovr_600", "wrx_idle_set", "tw_crawl_up", "tw_move_up",   "tw_consume",
+    "SSM_RequestState",
+};
+
+// WallRunEntryCalls answered from the calls the game made inside one TransitionWallRun call.
+struct EntryReplay final : WallRunEntryCalls {
+  ts::Checker& k;
+  const ts::Call& tw;
+  uint64_t img, tm;
+  std::map<std::string, std::deque<const ts::Call*>> q;
+  WallRunEngageConfig cfg[3];
+  alignas(16) Mat4 xf{};
+  bool stamped = false;
+
+  EntryReplay(ts::Checker& k, const ts::Call& tw, uint64_t img) : k(k), tw(tw), img(img), tm(tw.pre_regs().rcx) {}
+  const ts::Call& take(const char* hook) {
+    std::deque<const ts::Call*>& d = q[hook];
+    if (d.empty()) {
+      std::fprintf(stderr, "frame %llu: the port calls %s more often than the game\n", (unsigned long long)tw.frame,
+                   hook);
+      __builtin_trap();
+    }
+    const ts::Call* c = d.front();
+    d.pop_front();
+    return *c;
+  }
+  void eq(const void* got, std::span<const uint8_t> want, size_t n, const char* what) {
+    k.eq_bytes(span_of(got, n), want.first(n), what, tw.frame);
+  }
+  void eq64(uint64_t got, uint64_t want, const char* what) {
+    k.eq_bytes(span_of(&got, 8), span_of(&want, 8), what, tw.frame);
+  }
+
+  const WallRunEngageConfig& Config(int which) override {
+    static const char* const kCfg[3] = {"tw_cfg_e0", "tw_cfg_f0", "tw_cfg_200"};
+    std::memcpy(&cfg[which], take(kCfg[which]).post_dump("cfg").data(), sizeof cfg[which]);
+    return cfg[which];
+  }
+  bool ActorF31010() override { return uint8_t(take("tw_f31010").post_regs().rax); }
+  bool AttachTest(const Vec3& dir, const Vec3& vel, bool b17, Vec3* p, Vec3* n, uint32_t* h) override {
+    const ts::Call& c = take("tw_attach");
+    eq(&dir, c.pre_dump("dir"), 12, "entry attach dir");
+    eq(&vel, c.pre_dump("vel"), 12, "entry attach vel");
+    const float range = 3.0f;
+    eq(&range, c.pre_dump("stk").subspan(0x38), 4, "entry attach range");
+    const uint8_t b = b17;
+    eq(&b, c.pre_dump("stk").subspan(0x40), 1, "entry attach b17");
+    if (!uint8_t(c.post_regs().rax)) return false;
+    *p = post_at<Vec3>(c, "p"), *n = post_at<Vec3>(c, "n"), *h = post_at<uint32_t>(c, "h");
+    return true;
+  }
+  Vec3 MoverVelocity() override {
+    if (q["tw_hvel"].empty()) __builtin_trap();
+    return pre_at<Vec3>(*q["tw_hvel"].front(), "v");
+  }
+  void HunterVelocity(const Vec3& v) override { eq(&v, take("tw_hvel").pre_dump("v"), 12, "entry hunter velocity"); }
+  void HunterDir(const Vec3& d) override { eq(&d, take("tw_hdir").pre_dump("d"), 12, "entry hunter dir"); }
+  const Mat4& ActorTransform() override {
+    std::memcpy(&xf, take("tw_xf").post_dump("m").data(), 0x30);
+    return xf;
+  }
+  float MoverF6e0() override { return pre_at<float>(tw, "m6e0"); }
+  bool Record(int i, Vec3* p) override {
+    const ts::Call& c = take("tw_rec");
+    k.eq_u32(uint32_t(i), uint32_t(c.pre_regs().rdx), "entry record index", tw.frame);
+    *p = post_at<Vec3>(c, "rec");
+    return post_at<uint8_t>(c, "rec", 0x92) != 0;
+  }
+  bool LaneMarkup() override {
+    if (!pre_at<uint64_t>(tw, "cmarkup")) return false;
+    const ts::Call& c = take("wrx_markup");
+    eq64(img + 0xb262da0, c.pre_regs().rdx, "entry markup class");
+    return c.post_regs().rax;
+  }
+  Vec3 Lane(const Vec3& n, float angle, uint8_t) override {
+    const ts::Call& c = take("wr_lane");
+    eq(&n, c.pre_dump("in"), 12, "entry lane normal");
+    const float a = c.pre_regs().xmm_f(3);
+    k.eq_bytes(span_of(&angle, 4), span_of(&a, 4), "entry lane angle", tw.frame);
+    return post_at<Vec3>(c, "out");
+  }
+  bool ValidateForSwing(const Vec3& p, const Vec3& n, const Vec3& v) override {
+    const ts::Call& c = take("tw_validate");
+    eq(&p, c.pre_dump("p"), 12, "entry validate point");
+    eq(&n, c.pre_dump("n"), 12, "entry validate normal");
+    eq(&v, c.pre_dump("v"), 12, "entry validate velocity");
+    return uint8_t(c.post_regs().rax);
+  }
+  void StampA40() override { stamped = true; }
+  bool VolumeAllows() override {
+    const ts::Call& c = take("wrx_ovr_650");
+    eq64(tm + 0x710, c.pre_regs().rcx, "entry volume position");
+    if (!c.post_regs().rax) return false;
+    return uint8_t(take("wrx_ovr_600").post_regs().rax);
+  }
+  void request_common(const Vec3& p, const Vec3& n, uint32_t h, const Vec3& up, const char* up_hook) {
+    const ts::Call& s = take("wrx_idle_set");
+    eq(&p, s.pre_dump("p"), 12, "entry request point");
+    eq(&n, s.pre_dump("n"), 12, "entry request normal");
+    k.eq_u32(h, uint32_t(s.pre_regs().r9), "entry request handle", tw.frame);
+    eq(&up, take(up_hook).pre_dump("u"), 12, "entry request up");
+  }
+  bool RequestCrawlToWallRun(const Vec3& p, const Vec3& n, uint32_t h, const Vec3& up) override {
+    request_common(p, n, h, up, "tw_crawl_up");
+    const ts::Call& r = take("SSM_RequestState");
+    eq64(img + 0xb25cda0, r.pre_regs().rdx, "entry crawl request class");
+    return uint8_t(r.post_regs().rax);
+  }
+  bool RequestWallRun(const WallRunEntryRequest& q) override {
+    request_common(q.point, q.normal, q.handle, q.up, "tw_move_up");
+    const ts::Call& r = take("SSM_RequestState");
+    eq64(img + 0xb25edc0, r.pre_regs().rdx, "entry wall run request class");
+    std::span<const uint8_t> d = r.pre_dump("data");
+    eq(&q.anim, d.subspan(0x5c), 4, "entry request anim");
+    eq(&q.min_speed, d.subspan(0x64), 4, "entry request min speed");
+    const uint8_t b[] = {q.no_b4, q.b5, d[0x6a], q.b11, q.crawl, q.swing};
+    eq(b, d.subspan(0x68), 6, "entry request flags 0x68");
+    eq(&q.wingsuit, d.subspan(0x70), 1, "entry request wingsuit");
+    return uint8_t(r.post_regs().rax);
+  }
+  uint8_t RequesterE38() override { return pre_at<uint8_t>(tw, "e38"); }
+  void ConsumeJump() override {
+    const ts::Regs& r = take("tw_consume").pre_regs();
+    k.eq_u32(0xd69724b0, uint32_t(r.rdx), "entry consume button", tw.frame);
+    k.eq_u32(0, uint32_t(r.r9), "entry consume r9", tw.frame);
+    const float t = r.xmm_f(2), zero = 0.0f;
+    k.eq_bytes(span_of(&t, 4), span_of(&zero, 4), "entry consume time", tw.frame);
+  }
+};
+
 // Calls of `hook` inside `outer`, from a cursor into the hook's call list (both lists are in call order).
 std::deque<const ts::Call*> within(const std::vector<ts::Call>& calls, size_t& cur, const ts::Call& outer) {
   while (cur < calls.size() && calls[cur].pre < outer.pre) cur++;
@@ -556,8 +691,45 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     }
     batches++;
   }
-  std::printf("%s: %zu Motion frames, %zu OnEnter calls, %zu batches, %llu checks\n", dir.c_str(), frames, enters,
-              batches, (unsigned long long)(k.checked - before));
+  std::map<std::string, size_t> tcur;
+  size_t entries = 0, entered = 0;
+  const bool entry_hooks = rec.hook_by_name("tw_attach");
+  if (entry_hooks)
+    for (const char* h : kEntryHooks) calls[h] = rec.calls(h);
+  else
+    std::printf("%s: no TransitionWallRun replay hooks\n", dir.c_str());
+  for (const ts::Call& t : entry_hooks ? rec.calls("TM_TransitionWallRun") : std::vector<ts::Call>{}) {
+    EntryReplay x(k, t, rec.image_base);
+    for (const char* h : kEntryHooks) x.q[h] = within(calls[h], tcur[h], t);
+    std::span<const uint8_t> f = t.pre_dump("tmf"), g = t.pre_dump("g181c");
+    auto at = [&](size_t off, void* out, size_t n) { std::memcpy(out, f.data() + off, n); };
+    WallRunEntryInput in;
+    at(0xc0, &in.f7c0, 4), at(0xd4, &in.f7d4, 4), at(0x84, &in.dir, 12), at(0xa8, &in.vel, 12);
+    at(0x00, &in.wall_dir, 12), at(0x10, &in.pos, 12), at(0x40, &in.cam_x, 4), at(0x48, &in.cam_z, 4);
+    at(0xe0, &in.lane_angle, 4), at(0xff, &in.f7ff, 1), at(0x102, &in.f802, 1), at(0x404, &in.up_override, 12);
+    at(0x410, &in.min_speed, 4);
+    std::memcpy(&in.g181c, g.data(), 4), std::memcpy(&in.g1820, g.data() + 4, 4);
+    const ts::Regs& r = t.pre_regs();
+    const ts::Dump* ovr_d = r.r8 ? dump_if(t, 0, "ovr") : nullptr;
+    if (r.r8 && !ovr_d) __builtin_trap();
+    Vec3 ovr;
+    if (ovr_d) std::memcpy(&ovr, ovr_d->data.data(), 12);
+    const bool got = TransitionWallRun(in, uint32_t(r.rdx), ovr_d ? &ovr : nullptr, uint32_t(r.r9),
+                                       pre_at<float>(t, "stk", 0x28), x);
+    k.eq_u32(got, uint8_t(t.post_regs().rax), "entry result", t.frame);
+    uint32_t a40;
+    std::memcpy(&a40, x.stamped ? t.pre_dump("g708").data() : f.data() + 0x340, 4);
+    x.eq(&a40, t.post_dump("a40"), 4, "entry 0xa40 stamp");
+    for (auto& [h, left] : x.q) {
+      uint64_t n = left.size();
+      k.eq_bytes(span_of(&n, 8), span_of("\0\0\0\0\0\0\0\0", 8), ("calls the port did not make: " + h).c_str(),
+                 t.frame);
+    }
+    entries++, entered += got;
+  }
+  std::printf("%s: %zu Motion frames, %zu OnEnter calls, %zu batches, %zu TransitionWallRun calls (%zu enter), "
+              "%llu checks\n",
+              dir.c_str(), frames, enters, batches, entries, entered, (unsigned long long)(k.checked - before));
   return k.checked - before;
 }
 
