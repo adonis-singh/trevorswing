@@ -114,4 +114,5 @@ def main():
                   f"range {x['min']:g}..{x['max']:g} map {mp}")
 
 
-main()
+if __name__ == "__main__":
+    main()
