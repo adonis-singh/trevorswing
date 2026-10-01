@@ -6,7 +6,10 @@
 // host's own; the hero state the input does not own (TmInputHost: camera rows, up, macro flags, lock mask, gate,
 // wingsuit test, ability busy, mover mode) comes from the recording. Pressed, Down, Consume, Block and forced presses
 // made outside 0x113d250 run on the host cache in recording order (results compared). Compared: the TM after every
-// update and, with the button cache hooks, the cache after every slot update. Reads data/gta/tuning/buttons.tbc.
+// update and, with the button cache hooks, the cache after every slot update. The cache's last pressed slot and its
+// time (+0x27dc, +0x27e0), which only the slot update writes and no input code reads, start from the first recorded
+// update's pre-state: until the first press MSM2 holds slot -1 and an unset time there. Reads
+// data/gta/tuning/buttons.tbc.
 #include <algorithm>
 #include <map>
 #include <vector>
@@ -139,6 +142,8 @@ int main(int argc, char** argv) {
       const std::string& name = c->name();
       const auto& R = c->pre_regs();
       if (name == (buttons ? "bc_update" : "ti_update") && c->frame != lastFrame) {
+        if (buttons && lastFrame == ~0ull)
+          std::memcpy(h.cache().b + 0x27dc, c->pre_dump("cache").data() + 0x27dc, 12);
         lastFrame = c->frame;
         auto p = pads.find(c->frame);
         if (p == pads.end()) {

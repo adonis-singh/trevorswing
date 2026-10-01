@@ -86,6 +86,7 @@ public:
     msm2::Vec3 stickWorld(const msm2::stick::Args& a, float* mag, float* ang, TmInputHost& host);
 
     const msm2::input::ButtonCache& cache() const { return cache_; }
+    msm2::input::ButtonCache& cache() { return cache_; }
     double now() const { return now_; }
     // 0x3603cd0(.data 0xb6c9270, &id): the game setting from the snapshot; throws for one the snapshot lacks.
     uint8_t setting(uint32_t id) const;
