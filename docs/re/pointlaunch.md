@@ -642,28 +642,59 @@ Requested by HTM vf130 0x111de10, vf131 0x111e330 (and vf132 0x111ea60 from it),
 0x111b670 tries in its prelude (`+0x418`, `+0x410`), and by 0x13bb560 (HeroStateForceReturnLocal vf12) and
 0x13bf030.
 
-vf130 0x111de10 `(HTM, flags)`, zip onto a floor or ceiling spot:
+vf130 0x111de10 `(HTM, flags)`, zip onto a floor or ceiling spot (ported: TransitionZipToFloor in
+port/launch/wall_request.cpp; oracle launch_wall_request_oracle):
 1. 0 when HTM `+0x7c0` bit 28 or `+0x7c4` bit 10.
-2. entry = `0x11488b0(HTM+0x658 -> +0x258, 0)` (traversal targeting); 0 when none, or when `0x11490c0` of
-   the same list is non-null with kind (`[rax]`) 0x10.
-3. c = entry `+0xe0` (cosine of the surface normal with up). floor = c > T with T = 0.71 (0x532b098) when
-   entry `+0x125` == 0, else 0.9 (0x53059a8) with flags bit 11, else 0.85 (0x530cc58); ceiling = c < -0.8
-   (0x5335e90). Neither: HTM `+0xa5c` = 0, return 0.
-4. Unless the hero component `[HTM+0x658]+0x128` passes 0x1049190 for 6, 8, 0xe or 0x13: HTM `+0xa5c` =
-   0x28 (ceiling), 0x29 (floor) or 0x27.
+2. entry = `0x11488b0(HTM+0x658 -> +0x258, 0)` (traversal targeting; a PerchRecord); then `0x11490c0` of the
+   same targeting; 0 when no entry, or when the second is non-null with kind (`[rax]`) 0x10.
+3. c = entry `+0xe0` (normal.y). floor = c > T with T = 0.71 (0x532b098) when entry `+0x125` == 0, else 0.9
+   (0x53059a8) with flags bit 11, else 0.85 (0x530cc58); ceiling = c < -0.8 (0x5335e90). Not floor and entry
+   `+0x125` == 0 (the test reads the `+0x125` byte still in al, not the ceiling flag): HTM `+0xa5c` = 0,
+   return 0. So with `+0x125` set every slope goes on.
+4. Unless the hero component `[HTM+0x658]+0x128` is non-null and passes 0x1049190 for 6, 8, 0xe or 0x13:
+   HTM `+0xa5c` = 0x28 (ceiling), 0x29 (floor) or 0x27.
 5. 0 on flags bit 20; unless flags bit 0, 0 when the chord gate 0x1139300(HTM, 0) is false.
-6. wall = ceiling, or floor and (0x14541d0(entry+0xc4) or entry `+0x126` == 0); w = floor and that
-   condition (selects the anim). Not wall: go to 8.
+6. w = floor and (0x14541d0(entry+0xc4) or entry `+0x126` == 0), with 0x14541d0 = 0x14544d0(pos, 0x14509d0)
+   non-null. A floor without w goes to 8; everything else (w, ceiling, other slopes) to 7.
 7. ZipToWall transition data (init 0x13b25a0; entity `0x13a0d40(entry+0x9c)`, local target
-   `0x13a0dc0(entry+0xc4)`, local normal `0x13b2c00(entry+0xdc)`; td+0x80 = 0, td+0x82 / +0x83 bit fields
-   from flags bits 0/1/6/11/12/13 and HTM `+0x7d0` bits 11/19/20; anims 0x13a08d0 / 0x13a0740 on HTM+0x6e0;
-   td+0x70 = 0x3255674c on ceiling; td+0x74 = 0xff52b934 if w, else 0x45f0577d on ceiling, else 0xba600e21);
-   request 0xb2564b0 (state machine `HTM+0x50` vf+0x50); taken -> 1.
-8. HeroStateZipToGround (ClassInfo 0xb2559b0, registrar 0x15fd00, 0x548 bytes, vf9 0x13990c0): its
-   transition data at rsp+0x50 (init 0x1399340) with the same entity and target, td+0x88 = 0x8720d319
-   (0xa3d840c8 when hero `+0x78` 0x1069260 == 0x3634a525), td+0x82..+0x84 bit fields, td+0x80 = 2 when td+0x82
-   bit 5 or 6 and the angle 0x4c15d0(0x38a3d0(target - HTM `+0x710`)) exceeds 35 degrees (x 57.2958 at
-   0x530c2a0, 35 at 0x53086f4); request 0xb2559b0, result returned. Not ported.
+   `0x13a0dc0(entry+0xc4)`, local normal `0x13b2c00(entry+0xdc)`, no reference or line); td+0x80 = 0;
+   td+0x82 = bits << 1 | (old & 0x81) with bits (high to low) flags 12, flags 11, flags 1, `+0x7d0` bit 11,
+   (`+0x7d0` bit 19 or flags bit 6), `+0x7d0` bit 20; td+0x83 bit 0 = flags bit 13; anims 0x13a08d0(r8 0, r9 1)
+   / 0x13a0740(r8 1) on HTM+0x6e0; td+0x70 = 0x3255674c on ceiling; td+0x74 = 0xff52b934 if w, else
+   0x45f0577d on ceiling, else 0xba600e21; request 0xb2564b0 (state machine `HTM+0x50` vf+0x50); taken -> 1,
+   refused -> 8.
+8. HeroStateZipToGround (ClassInfo 0xb2559b0, registrar 0x15fd00, 0x548 bytes, vf9 0x13990c0, not ported):
+   alt = `[cache+0x78]` non-null and 0x1069260 of it == 0x3634a525; button cache 0x1056b90(0xd69724b0) unless
+   state machine `+0xe38`; transition data (0x8c, init 0x1399340 = 0x139e3a0, type word .data 0xb255a2c, size
+   0x8c, `+0x88` = 0) with the same entity and target; td+0x82 as in 7 but with `+0x7d0` bit 19 alone; td+0x83
+   bit 0 = flags bit 13; td+0x84 bits 6-7 = alt ? 01 : 10; anims as in 7; then td+0x80 = 0, td+0x88 =
+   alt ? 0xa3d840c8 : 0x8720d319, td+0x80 = 2 when td+0x82 & 0x60 and 0x4c15d0(0x38a3d0(target - HTM `+0x710`))
+   x 57.2958 (0x530c2a0) > 35 (0x53086f4); request 0xb2559b0, its result returned.
+
+vf131 0x111e330 `(HTM, flags)`, zip onto the targeting's wall target (ported: TransitionZipToWall):
+1. 0 when HTM `+0x7c0` bit 28 or `+0x7c4` bit 10.
+2. e = 0x11490d0(targeting): after the update 0x114f3c0, targeting +0x143a0 when +0x143e0 and +0x143e2 are set
+   and the handle e+8 resolves; else 0. Fields: +8 entity handle, +0x28 normal, +0x34 point, +0x43 pressed
+   input, +0x44 no input needed, +0x45 reuse.
+3. Unless e+0x44: 0 unless 0x1048c30(hero, 0x13) (byte `[hero + 0x13*0x34 + 0xbab8]` bit 1).
+4. action = 0x381260(0xac3d400, 0xc); down = action and Input_ActionDown(HTM+0x60, action, 1); press =
+   e+0x43 ? HeroButtonCache_Pressed(HTM+0x60, 0x775e96e1, 0.2) : the chord gate 0x1139300(HTM, 0). 0 unless
+   press, down or e+0x44.
+5. The entity's component 0xae9ec10 (Actor_FindComponent on ent+0x80 when the word ent+0x88 > 0, else
+   0x29bea20(ent+0x58)), when both exist: with comp+0x68, ref = Normalize(f - (f.n) n) for f = row 2 of the
+   entity matrix `[ent]` (identity 0xa019980 without), unless |f.n| >= 0.95 (0x5325090); line = the handle of
+   entity 0x28a8970(comp+0x4c) when it resolves, else lineAlways = comp+0x69; comp vf+0x48 == 0xae9ed10 and
+   0xbbbf10(comp) -> [lp] with byte +0x5f == 4: closest point 0x29e7250 / 0x429df0 on the LedgePath curve and
+   HTM vf+0x420 (vf132 0x111ea60, not ported).
+6. id = 0x34d2e50(e+8); the zip targeting's 0x11486d0 (targeting+0x2fc) == id: 0x1142550 clears it.
+7. ZipToWall transition data (init 0x13b25a0): entity 0x13a0d40(id), local target 0x13a0dc0(e+0x34), local
+   normal 0x13b2c00(e+0x28), local ref 0x13b2bc0(ref); td+0x80 = 0; td+0x82 as in vf130 step 7 but with
+   `+0x7d0` bit 19 alone; td+0x83 bit 0 = flags bit 13; anims as in vf130; ceiling (-0.7 (0x530cc70) >
+   e.normal.y): td+0x70 = 0x3255674c, td+0x74 = 0x45f0577d, else td+0x74 = 0xba600e21; td+0xa8 = line,
+   td+0xb0 = lineAlways; td+0x85 bit 0 |= (zip target == id) or e+0x45, bit 1 |= (zip target == id); td+0x80 =
+   2 when td+0x82 & 0x60 and EngineAtan2(d.y, LenXZ(d)) x -57.2958 (0x531efd8) > 35 for d = Normalize(e.point -
+   HTM `+0x710`).
+8. Request 0xb2564b0; refused -> 0; taken: HeroButtonCache_Consume(HTM+0x60, action or 0x775e96e1, 0.0), 1.
 
 Transition data (0xb4, init 0x13b25a0 = point launch init 0x139e3a0 then): `+0x00` type word (.data
 0xb256530), `+0x04` size 0xb4, `+0x88` wall normal in the target entity's space (0x3535910: world direction

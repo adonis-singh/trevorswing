@@ -174,9 +174,13 @@ alignas(16) uint8_t g_entObj[0x100], g_comp[0x100], g_lpObj[0x80], g_ledgeEnt[0x
 void* g_tmVt[0x90];
 void* g_smVt[0x10];
 void* g_compVt[0x10];
-struct {
-  void** vt;
-} g_sm;
+alignas(16) uint8_t g_sm[0xe40];
+template <class T>
+T at_tm(size_t o) {
+  T v;
+  std::memcpy(&v, g_tm + o, sizeof v);
+  return v;
+}
 struct Obj {
   uint32_t id;
 } g_tgtObj, g_lineObj;
@@ -186,7 +190,8 @@ void* g_lpPtr;
 bool g_hasEntry, g_ability, g_down, g_pressed, g_gate, g_entRes, g_hasComp, g_hasWorld, g_lineRes, g_curveCls,
     g_hasLpp, g_tgtRes, g_ledgeRes, g_hasLedge, g_reqOk;
 uint32_t g_action, g_zipId;
-uint8_t g_tdExe[sizeof(ZipToWallTD)];
+uint8_t g_tdExe[sizeof(ZipToWallTD)], g_gtdExe[sizeof(ZipToGroundTD)];
+bool g_groundOk;
 
 Vec3 offsetOf(const EntHandle& h) {
   return {float(h.w[0] & 0xff) - 128.0f, float(h.w[1] & 0xff) * 0.5f, float((h.w[0] >> 8) & 0xff) - 7.25f};
@@ -281,9 +286,42 @@ MSABI void* o_ledgeComp(void*, void* cls) {
   return g_hasLedge ? g_ledge : nullptr;
 }
 MSABI uint8_t o_request(void* sm, void* cls, const uint8_t* td) {
-  elog(0x50, cls == (void*)RVA(0xb2564b0), sm == &g_sm);
-  std::memcpy(g_tdExe, td, sizeof g_tdExe);
-  return g_reqOk;
+  if (sm != g_sm) std::abort();
+  if (cls == (void*)RVA(0xb2564b0)) {
+    elog(0x50, 1, 1);
+    std::memcpy(g_tdExe, td, sizeof g_tdExe);
+    return g_reqOk;
+  }
+  if (cls != (void*)RVA(0xb2559b0)) std::abort();
+  elog(0x50, 2, 1);
+  std::memcpy(g_gtdExe, td, sizeof g_gtdExe);
+  return g_groundOk;
+}
+// vf130 world.
+alignas(16) PerchRecord g_rec;
+uint32_t g_otherType;
+bool g_hasRec, g_hasOther, g_heroNull, g_region, g_hasChar;
+uint8_t g_heroState[0x20];
+uint32_t g_char;
+MSABI void* o_floorTarget(void* t, uint8_t a) {
+  elog(0x11488b0, t == g_targeting, a);
+  return g_hasRec ? &g_rec : nullptr;
+}
+MSABI void* o_floorOther(void* t) {
+  elog(0x11490c0, t == g_targeting);
+  return g_hasOther ? &g_otherType : nullptr;
+}
+MSABI uint8_t o_heroState(void* hero, uint32_t n) {
+  elog(0x1049190, n, hero == g_hero);
+  return g_heroState[n];
+}
+MSABI uint8_t o_region(const Vec3* p) {
+  elog(0x14541d0, vbits(*p), bits(p->z));
+  return g_region;
+}
+MSABI uint32_t o_character(void* c) {
+  elog(0x1069260, c == g_hero + 8);
+  return g_char;
 }
 MSABI void o_consume(void* bc, uint32_t hash, float f, uint64_t r9, uint8_t s20) {
   elog(0x1056b90, hash, bits(f) | uint64_t(bc == g_bc) << 32 | uint64_t(r9 | s20) << 33);
@@ -309,7 +347,10 @@ struct PortQ final : WallTmQueries {
   NO(bool CustomPickA(EntHandle*, const Vec3&, const Vec3&)) NO(bool CustomModeB(EntHandle*, const Vec3&))
   NO(bool CustomModeB2()) NO(bool CustomEntityDist(const EntHandle&, const Vec3&, float*))
   NO(bool Request(uint32_t, const PointLaunchTD&)) NO(bool RequestLedge(uint32_t, const PerchRecord&))
-  NO(void ClearTarget()) NO(void SetTarget(uint32_t)) NO(void SetTargetOwner()) NO(void Sound(uint32_t))
+  NO(void ClearTarget()) NO(void SetTarget(uint32_t)) NO(void SetTargetOwner())
+  void Sound(uint32_t hash) override {
+    if (!g_sm[0xe38]) elog(0x1056b90, hash, bits(0.0f) | 1ull << 32);
+  }
   // WallTmQueries
   const WallTargetEntry* WallTarget() override {
     elog(0x11490d0, 1);
@@ -361,6 +402,39 @@ struct PortQ final : WallTmQueries {
     return g_reqOk;
   }
   void Consume(uint32_t hash) override { elog(0x1056b90, hash, bits(0.0f) | 1ull << 32); }
+  const PerchRecord* FloorTarget() override {
+    elog(0x11488b0, 1, 0);
+    return g_hasRec ? &g_rec : nullptr;
+  }
+  bool FloorBlocked() override {
+    elog(0x11490c0, 1);
+    return g_hasOther && g_otherType == 0x10;
+  }
+  bool HeroInState() override {
+    if (g_heroNull) return false;
+    for (uint32_t n : {6u, 8u, 0xeu, 0x13u}) {
+      elog(0x1049190, n, 1);
+      if (g_heroState[n]) return true;
+    }
+    return false;
+  }
+  void SetZipSurface(uint32_t kind) override { surface = kind; }
+  bool FloorRegion(const Vec3& p) override {
+    elog(0x14541d0, vbits(p), bits(p.z));
+    return g_region;
+  }
+  uint32_t Character() override {
+    if (!g_hasChar) return 0;
+    elog(0x1069260, 1);
+    return g_char;
+  }
+  bool RequestGround(const ZipToGroundTD& t) override {
+    elog(0x50, 2, 1);
+    gtd = t;
+    return g_groundOk;
+  }
+  ZipToGroundTD gtd{};
+  uint32_t surface = 0xdeadbeef;
 
  private:
   Vec3 tmp;
@@ -410,13 +484,57 @@ void random_world(Rng& r, uint32_t& flags) {
   g_reqOk = r.chance(80);
 }
 
-bool same_td(const uint8_t* got, const uint8_t* want) {
-  for (size_t o = 0; o < sizeof(ZipToWallTD); o++) {
+void random_floor(Rng& r) {
+  for (size_t o = 0; o < sizeof g_rec; o++) ((uint8_t*)&g_rec)[o] = (uint8_t)r.next();
+  static const float edges[] = {0.71f, 0.85f, 0.9f, -0.8f};
+  g_rec.Normal = r.unit();
+  g_rec.Normal.y = r.chance(15) ? edges[r.next() % 4] : r.chance(10) ? r.f(2.0f) : r.uni(-1.0f, 1.0f);
+  const Vec3 hp = {at_tm<float>(0x710), at_tm<float>(0x714), at_tm<float>(0x718)}, d = r.v(40.0f);
+  g_rec.Target = r.chance(5) ? hp : Vec3{hp.x + d.x, hp.y + d.y, hp.z + d.z};
+  g_rec.F125 = r.chance(50) ? 0 : r.chance(80) ? 1 : (uint8_t)r.next();
+  g_rec.F126 = r.chance(50) ? 0 : r.chance(80) ? 1 : (uint8_t)r.next();
+  g_hasRec = r.chance(95), g_hasOther = r.chance(50);
+  g_otherType = r.chance(30) ? 0x10 : (uint32_t)r.next();
+  g_heroNull = r.chance(15);
+  put(g_cache, 0x128, g_heroNull ? nullptr : (void*)g_hero);
+  for (uint32_t n : {6u, 8u, 0xeu, 0x13u}) g_heroState[n] = r.chance(15);
+  g_region = r.chance(50), g_hasChar = r.chance(80);
+  g_char = r.chance(50) ? 0x3634a525 : (uint32_t)r.next();
+  put(g_cache, 0x78, g_hasChar ? (void*)(g_hero + 8) : nullptr);
+  g_sm[0xe38] = r.chance(30);
+  g_groundOk = r.chance(70);
+  put(g_tm, 0xa5c, 0xdeadbeefu);
+}
+
+bool same_td(const uint8_t* got, const uint8_t* want, size_t n = sizeof(ZipToWallTD)) {
+  for (size_t o = 0; o < n; o++) {
     if ((o >= 5 && o < 0x24) || o == 0x86 || o == 0x87 || o >= 0xb1) continue;
     const uint8_t m = o == 0x85 ? 3 : 0xff;
     if ((got[o] & m) != (want[o] & m)) return false;
   }
   return true;
+}
+
+void dump(uint64_t i, bool got, bool want, const std::vector<Ev>& exeLog, const uint8_t* td, const uint8_t* tdExe,
+          size_t n) {
+  std::printf("case %llu: port %d exe %d, %zu | %zu events\n", (unsigned long long)i, got, want, g_log.size(),
+              exeLog.size());
+  for (size_t k = 0; k < std::max(g_log.size(), exeLog.size()); k++) {
+    auto show = [](const std::vector<Ev>& l, size_t k) {
+      if (k < l.size())
+        std::printf(" %8llx %16llx %16llx", (unsigned long long)l[k].op, (unsigned long long)l[k].a,
+                    (unsigned long long)l[k].b);
+      else
+        std::printf(" %42s", "-");
+    };
+    show(g_log, k);
+    std::printf("  |");
+    show(exeLog, k);
+    std::printf("\n");
+  }
+  if (td)
+    for (size_t o = 0; o < n; o++)
+      if (td[o] != tdExe[o]) std::printf("  td +0x%02zx: got %02x want %02x\n", o, td[o], tdExe[o]);
 }
 
 }  // namespace
@@ -462,9 +580,9 @@ int main(int argc, char** argv) {
   g_compVt[0x48 / 8] = (void*)&o_compClass;
   g_tmVt[0x420 / 8] = (void*)&o_vf132;
   g_smVt[0x50 / 8] = (void*)&o_request;
-  g_sm.vt = g_smVt;
+  put(g_sm, 0, (void*)g_smVt);
   put(g_tm, 0, (void*)g_tmVt);
-  put(g_tm, 0x50, (void*)&g_sm);
+  put(g_tm, 0x50, (void*)g_sm);
   put(g_tm, 0x60, (void*)g_bc);
   put(g_tm, 0x658, (void*)g_cache);
   put(g_cache, 0x258, (void*)g_targeting);
@@ -501,32 +619,65 @@ int main(int argc, char** argv) {
       nRef += q.td.Ref.x != 0.0f || q.td.Ref.y != 0.0f || q.td.Ref.z != 0.0f;
     }
     if (ok) continue;
-    if (bad++ < 8) {
-      std::printf("case %llu: port %d exe %d, %zu | %zu events\n", (unsigned long long)i, got, want, g_log.size(),
-                  exeLog.size());
-      for (size_t k = 0; k < std::max(g_log.size(), exeLog.size()); k++) {
-        auto show = [](const std::vector<Ev>& l, size_t k) {
-          if (k < l.size())
-            std::printf(" %8llx %16llx %16llx", (unsigned long long)l[k].op, (unsigned long long)l[k].a,
-                        (unsigned long long)l[k].b);
-          else
-            std::printf(" %42s", "-");
-        };
-        show(g_log, k);
-        std::printf("  |");
-        show(exeLog, k);
-        std::printf("\n");
-      }
-      if (req)
-        for (size_t o = 0; o < sizeof(ZipToWallTD); o++)
-          if (((const uint8_t*)&q.td)[o] != g_tdExe[o])
-            std::printf("  td +0x%02zx: got %02x want %02x\n", o, ((const uint8_t*)&q.td)[o], g_tdExe[o]);
-    }
+    if (bad++ < 8) dump(i, got, want, exeLog, req ? (const uint8_t*)&q.td : nullptr, g_tdExe, sizeof(ZipToWallTD));
   }
   std::printf("wall_request_oracle vf131 0x111e330: %llu cases (%llu requests, %llu accepted, %llu ceiling, "
               "%llu steep, %llu with a reference; %llu curve targets skipped), %llu mismatches -> %s\n",
               (unsigned long long)N, (unsigned long long)nReq, (unsigned long long)nOk, (unsigned long long)nCeil,
               (unsigned long long)nSteep, (unsigned long long)nRef, (unsigned long long)nCurve,
               (unsigned long long)bad, bad ? "FAIL" : "PASS");
-  return bad ? 1 : 0;
+  uint64_t fails = bad;
+
+  patch_call(0x111de69, (void*)&o_floorTarget);
+  patch_call(0x111de74, (void*)&o_floorOther);
+  for (uint64_t s : {0x111df59, 0x111df6a, 0x111df7b, 0x111df8c}) patch_call(s, (void*)&o_heroState);
+  patch_call(0x111dfd1, (void*)&o_gate);
+  patch_call(0x111dfed, (void*)&o_region);
+  patch_call(0x111e16f, (void*)&o_character);
+  patch_call(0x111e19f, (void*)&o_consume);
+  auto fn130 = (Fn)RVA(0x111de10);
+  bad = 0;
+  uint64_t nWall = 0, nW = 0, nWallCeil = 0, nGround = 0, nGroundAfter = 0, nGroundSteep = 0, nSurface = 0;
+  for (uint64_t i = 0; i < N; i++) {
+    uint32_t flags;
+    random_world(r, flags);
+    random_floor(r);
+    g_log.clear();
+    std::memset(g_tdExe, 0, sizeof g_tdExe);
+    std::memset(g_gtdExe, 0, sizeof g_gtdExe);
+    const bool want = fn130(g_tm, flags);
+    const std::vector<Ev> exeLog = g_log;
+    const uint32_t wantSurface = at_tm<uint32_t>(0xa5c);
+    g_log.clear();
+    TmFields tm;
+    std::memcpy(&tm, g_tm + 0x6e0, sizeof tm);
+    PortQ q;
+    const bool got = TransitionZipToFloor(tm, flags, q);
+    const bool wall = std::find(exeLog.begin(), exeLog.end(), Ev{0x50, 1, 1}) != exeLog.end();
+    const bool ground = std::find(exeLog.begin(), exeLog.end(), Ev{0x50, 2, 1}) != exeLog.end();
+    bool ok = got == want && g_log == exeLog && q.surface == wantSurface;
+    nSurface += wantSurface != 0xdeadbeef;
+    if (wall) {
+      ok = ok && same_td((const uint8_t*)&q.td, g_tdExe);
+      nWall++, nW += q.td.Base.Anim74 == 0xff52b934, nWallCeil += q.td.Base.Anim74 == 0x45f0577d;
+    }
+    if (ground) {
+      ok = ok && same_td((const uint8_t*)&q.gtd, g_gtdExe, sizeof(ZipToGroundTD));
+      nGround++, nGroundAfter += wall, nGroundSteep += q.gtd.Base.F80 == 2;
+    }
+    if (ok) continue;
+    if (bad++ < 8) {
+      std::printf("surface port %08x exe %08x\n", q.surface, wantSurface);
+      dump(i, got, want, exeLog, wall ? (const uint8_t*)&q.td : nullptr, g_tdExe, sizeof(ZipToWallTD));
+      if (ground) dump(i, got, want, exeLog, (const uint8_t*)&q.gtd, g_gtdExe, sizeof(ZipToGroundTD));
+    }
+  }
+  std::printf("wall_request_oracle vf130 0x111de10: %llu cases (%llu surface writes; %llu ZipToWall requests: %llu "
+              "floor 0xff52b934, %llu ceiling; %llu ZipToGround requests: %llu after a refused ZipToWall, %llu steep), "
+              "%llu mismatches -> %s\n",
+              (unsigned long long)N, (unsigned long long)nSurface, (unsigned long long)nWall, (unsigned long long)nW,
+              (unsigned long long)nWallCeil, (unsigned long long)nGround, (unsigned long long)nGroundAfter,
+              (unsigned long long)nGroundSteep, (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  fails += bad;
+  return fails ? 1 : 0;
 }

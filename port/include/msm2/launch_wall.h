@@ -145,6 +145,12 @@ struct WallEntity {
   // target to vf132 (TM vf+0x420, not ported).
   bool Curve;
 };
+// HeroStateZipToGround transition data (init 0x1399340: TdInit, size 0x8c, +0x88 = 0).
+struct ZipToGroundTD {
+  PointLaunchTD Base;
+  uint32_t Anim88;  // +0x88 0xa3d840c8 for Character 0x3634a525, else 0x8720d319
+};
+static_assert(sizeof(ZipToGroundTD) == 0x8c);
 // Queries of vf131 beyond TmQueries (Trigger = 0x1056720(TM+0x60, 0x775e96e1, 0.2), Gate = 0x1139300(TM, 0),
 // ToLocal = 0x3535fd0, ToWorld for TdAnims / TdAnim70), in call order.
 struct WallTmQueries : TmQueries {
@@ -162,6 +168,16 @@ struct WallTmQueries : TmQueries {
   // State machine [TM+0x50] vf+0x50(0xb2564b0, &td); the class word td +0 (runtime 0xb25652c) is the engine's.
   virtual bool RequestWall(const ZipToWallTD& td) = 0;
   virtual void Consume(uint32_t hash) = 0;  // HeroButtonCache_Consume 0x1056b90(TM+0x60, hash, 0.0, 0, 0)
+  // vf130 (also Gate, Sound, EntityOf, ToLocal, DirToLocal, Ledge, RequestWall):
+  virtual const PerchRecord* FloorTarget() = 0;  // 0x11488b0([cache+0x258], 0)
+  virtual bool FloorBlocked() = 0;               // 0x11490c0([cache+0x258]) non-null with type 0x10
+  virtual bool HeroInState() = 0;  // [cache+0x128] non-null and 0x1049190 true for 6, 8, 0xe or 0x13
+  virtual void SetZipSurface(uint32_t kind) = 0;  // TM +0xa5c
+  virtual bool FloorRegion(const Vec3& pos) = 0;  // 0x14541d0: 0x14544d0(pos, 0x14509d0) non-null
+  virtual uint32_t Character() = 0;               // 0x1069260([cache+0x78]), 0 without the component
+  // State machine [TM+0x50] vf+0x50(0xb2559b0, &td) (HeroStateZipToGround, not ported); class word td +0 (runtime
+  // 0xb255a2c) is the engine's.
+  virtual bool RequestGround(const ZipToGroundTD& td) = 0;
 };
 // 0x13b25a0: TdInit, size 0xb4, Normal / Ref / handles / LineAlways zero (the class word is the engine's).
 ZipToWallTD WallTdInit();
@@ -169,5 +185,13 @@ ZipToWallTD WallTdInit();
 // or the binding 0xc held); ceiling (normal.y < -0.7) anims 0x3255674c / 0x45f0577d, else +0x74 = 0xba600e21;
 // td +0x80 = 2 when flags bit 11 or 12 is set and the target is more than 35 degrees below the hero.
 bool TransitionZipToWall(const TmFields& tm, uint32_t flags, WallTmQueries& q);
+
+ZipToGroundTD GroundTdInit();
+// vf130 0x111de10(TM, flags): zip onto the floor target of the traversal targeting. floor = normal.y > 0.71
+// (> 0.85, or 0.9 with flags bit 11, when +0x125); ceiling = normal.y < -0.8. Without floor and +0x125 sets the
+// zip surface 0 and returns false; otherwise the surface 0x28 / 0x29 / 0x27 unless HeroInState. On the chord (or
+// flags bit 0, not bit 20): ZipToWall (anim +0x74 0xff52b934 on a floor in a region or without +0x126), and
+// ZipToGround for the other floors or when the ZipToWall request is refused.
+bool TransitionZipToFloor(const TmFields& tm, uint32_t flags, WallTmQueries& q);
 
 }  // namespace msm2::launch

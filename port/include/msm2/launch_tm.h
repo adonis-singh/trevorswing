@@ -58,7 +58,9 @@ struct PerchRecord {  // 0x130
   float BuildScore;  // +0x11c score at build time
   uint8_t pad120[3];
   uint8_t Selected;  // +0x123 in acquire range at build; in targeting+0x68 (targeting+0x18b): a target is set
-  uint8_t pad124[3];
+  uint8_t pad124;
+  uint8_t F125;    // +0x125 HTM vf130: floor threshold 0.85 / 0.9 instead of 0.71, and other slopes zip to the wall
+  uint8_t F126;    // +0x126 HTM vf130: a floor outside the 0x14541d0 regions zips to the ground
   uint8_t NoAnim;  // +0x127, set when a sweep hit another entity
   uint8_t Valid;   // +0x128
   uint8_t pad129[7];

@@ -88,4 +88,76 @@ bool TransitionZipToWall(const TmFields& tm, uint32_t flags, WallTmQueries& q) {
   return true;
 }
 
+ZipToGroundTD GroundTdInit() {
+  ZipToGroundTD td{};
+  td.Base = TdInit();
+  td.Base.Size = 0x8c;
+  return td;
+}
+
+bool TransitionZipToFloor(const TmFields& tm, uint32_t flags, WallTmQueries& q) {
+  if (Bit(tm.F7c0, 28) || Bit(tm.F7c4, 10)) return false;
+  const PerchRecord* e = q.FloorTarget();
+  const bool blocked = q.FloorBlocked();
+  if (!e || blocked) return false;
+  const float c = e->Normal.y;
+  const bool floor = c > (e->F125 ? (Bit(flags, 11) ? 0.9f : 0.85f) : 0.71f);
+  const bool ceiling = c < -0.8f;
+  if (!floor && !e->F125) {
+    q.SetZipSurface(0);
+    return false;
+  }
+  if (!q.HeroInState()) q.SetZipSurface(ceiling ? 0x28 : floor ? 0x29 : 0x27);
+  if (Bit(flags, 20)) return false;
+  if (!(flags & 1) && !q.Gate()) return false;
+  const bool w = floor && (q.FloorRegion(e->Target) || !e->F126);
+
+  if (!floor || w) {
+    ZipToWallTD td = WallTdInit();
+    PointLaunchTD& b = td.Base;
+    b.Entity = q.EntityOf(e->Id);
+    b.Local = q.ToLocal(b.Entity, e->Target);
+    td.Normal = q.DirToLocal(b.Entity, e->Normal);
+    uint8_t bits = Bit(flags, 12);
+    bits = uint8_t(bits << 1) | Bit(flags, 11);
+    bits = uint8_t(bits << 1) | Bit(flags, 1);
+    bits = uint8_t(bits << 1) | Bit(tm.F7d0, 11);
+    bits = uint8_t(bits << 1) | (Bit(tm.F7d0, 19) | Bit(flags, 6));
+    bits = uint8_t(bits << 1) | Bit(tm.F7d0, 20);
+    b.F80 = 0;
+    b.F82 = uint8_t(bits << 1) | (b.F82 & 0x81);
+    b.F83 = (b.F83 & 0xfe) | Bit(flags, 13);
+    TdAnims(b, tm.Hero, false, true, q);
+    TdAnim70(b, tm.Hero, true, q.Ledge(b.Entity), q);
+    if (ceiling) b.Anim70 = 0x3255674c;
+    b.Anim74 = w ? 0xff52b934 : ceiling ? 0x45f0577d : 0xba600e21;
+    if (q.RequestWall(td)) return true;
+  }
+
+  const bool alt = q.Character() == 0x3634a525;
+  q.Sound(0xd69724b0);
+  ZipToGroundTD td = GroundTdInit();
+  PointLaunchTD& b = td.Base;
+  b.Entity = q.EntityOf(e->Id);
+  b.Local = q.ToLocal(b.Entity, e->Target);
+  uint8_t bits = Bit(flags, 12);
+  bits = uint8_t(bits << 1) | Bit(flags, 11);
+  bits = uint8_t(bits << 1) | Bit(flags, 1);
+  bits = uint8_t(bits << 1) | Bit(tm.F7d0, 11);
+  bits = uint8_t(bits << 1) | Bit(tm.F7d0, 19);
+  bits = uint8_t(bits << 1) | Bit(tm.F7d0, 20);
+  b.F82 = uint8_t(bits << 1) | (b.F82 & 0x81);
+  b.F83 = (b.F83 & 0xfe) | Bit(flags, 13);
+  b.F84 = (b.F84 & 0x3f) | (alt ? 0x40 : 0x80);
+  TdAnims(b, tm.Hero, false, true, q);
+  TdAnim70(b, tm.Hero, true, q.Ledge(b.Entity), q);
+  b.F80 = 0;
+  td.Anim88 = alt ? 0xa3d840c8 : 0x8720d319;
+  if (b.F82 & 0x60) {
+    const Vec3 d = Norm({e->Target.x - tm.Hero[3][0], e->Target.y - tm.Hero[3][1], e->Target.z - tm.Hero[3][2]});
+    if (NegElev(d) * FloatFromBits(0x42652ee0) > 35.0f) b.F80 = 2;
+  }
+  return q.RequestGround(td);
+}
+
 }  // namespace msm2::launch
