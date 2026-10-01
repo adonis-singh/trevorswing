@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """engine-world's GTA recording session with the TrevorSwingRE hook DLL (gta-re/session.py's start/reset/stop under
 the gta5 lock owner engine-world): loads frame, loco, phys, mover, clipeval and pedphys specs, records the locomotion
-pads of gta-re/pads/testset as data/recordings/gta/ew_<pad> with the wanted level held at 0, puts write watchpoints
-on the ped's ground contact, fetches the page snapshot, puts write watchpoints on the ped physics inputs (WATCH, into
+pads of gta-re/pads/testset as data/recordings/gta/ew_<pad> with the wanted level held at 0, fetches the page
+snapshot, puts write watchpoints on the ped's ground contact and on the ped physics inputs (WATCH, into
 data/engine/re/pedwatch.txt), stops the game.
 
   python3 engine/tools/gta_ew_session.py [pad ...] [rayset.json ...]
@@ -134,12 +134,16 @@ def last_iterator(name):
 
 
 def contact_watch(ms="1500"):
-    """Write watchpoints on the ped's ground contact while it stands: the current manifold (iterator +0x10, a pool
-    object; the iterator's lists are rebuilt each step) of the last pp_impacts call in 60 recorded idle frames (its
-    contact count +0xfc) and its first contact (normal +0x50), to find the simulator code that makes them; lines
-    'manifold+0xfc' and 'contact0+0x50' in data/engine/re/pedwatch.txt."""
+    """Write watchpoints on the ped's ground contact while it walks (a standing ped gets no pp_impacts calls): the
+    current manifold (iterator +0x10, a pool object; the iterator's lists are rebuilt each step) of the last
+    pp_impacts call in 60 recorded frames (its contact count +0xfc) and its first contact (normal +0x50), to find the
+    simulator code that makes them; lines 'manifold+0xfc' and 'contact0+0x50' in data/engine/re/pedwatch.txt."""
     session.reset()
+    pad = REPO / "data/scratch/engine-world/contact.pad"
+    pad.write_text("600 - 0 0 0 32767 0 0\n60 - 0 0 0 0 0 0\n")
     ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
+    ctl.send("script", str(pad))
+    ctl.send("wait_frames", "60")
     ctl.send("rec_start", "ew_contact")
     ctl.send("wait_frames", "60")
     ctl.send("rec_stop")
@@ -163,6 +167,7 @@ def contact_watch(ms="1500"):
         with out.open("a") as f:
             f.write(f"{label} manifold={m:#x} insts={pair[0]:#x},{pair[1]:#x} ped_inst={inst:#x} {reply}\n")
         print(label, reply, flush=True)
+    ctl.send("wait_script", timeout=120)
 
 
 def watch(ms="1500"):
@@ -223,9 +228,9 @@ def main():
             ctl.send("script", str(PADS / f"{n}.pad"))
             ctl.send("wait_script", timeout=600)
             print(n, ctl.send("rec_stop"), flush=True)
-        contact_watch()
         if pads:
             fetch_snapshot(pads)
+        contact_watch()
         for r in rays:
             out = REPO / "data/engine/rays" / f"{r.stem}_session"
             out.mkdir(parents=True, exist_ok=True)
