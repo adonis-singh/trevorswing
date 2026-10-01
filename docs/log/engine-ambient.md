@@ -108,3 +108,24 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   304 mismatches, all the player record's velocity w lane (a denormal 0x00000b33, the game 0): the replay did not
   run under GTA's MXCSR 0x9f80 (flush-to-zero). Now it does, and so does tse_game: 653 updates, 7,836 checks, 0
   mismatches (ad02cdf5).
+
+## 10-02 01:10
+
+- Audio RNG seeding located: the audio engine init 0xa87c40 (tail-called from 0xa87810) sets 0x3fa337c to
+  timeGetTime() (1 if 0), 0x3fa3380 to rol(t,16)^t and clears 0x3fa3384. Found by filtering all 706 writes to the
+  state and carry words for those without the 0x5cdcfaa7 multiply. entityStartState now does the same with the game
+  timer; tse_ambient_entity_oracle 200 cases, 3,053 updates, 0 mismatches; tse_game swing_street ambient.csv equal
+  over two runs (03311735).
+- Weather audio entity order located: 0x9611b0 calls the entity controller update 0xa839b0 at 0x961c03 (vf 0x50 on
+  every entity in its list, time [0x3f58538] = game timer stored at 0x961224) before the ambient entity update at
+  0x962163. The ambient entity's vf 0x50 is the base request pass 0x1da3170. Its fields stayed zero in all oracle
+  frames (3046cceb).
+- Audio clock 0x3fa02a0: timer 0 of six 12-byte {ms, rate 1.0, 0} timers, no rip-relative, displacement or nearby
+  references; gta_wanted_session.py audio_clock puts a write watchpoint on it (queued after the ragdoll session).
+- The unset variables: 0xd38cc888 is 0x2e4210()'s result and 0x8be286cd the +0x58f8 float of 0x3f4afe0
+  (0x1db6430), both set in 0x9611b0; 0x34596512 is only compared (0xa88090).
+- lift.py --export/--extern (252cd114): LiftCpu in runtime.h; exports are extern "C" lift_<rva>(LiftCpu&) wrappers,
+  externs are called with the usual return-address push and not followed; --executed repeats as a union. The
+  simulator tree exports 0x1077ec0/0x10768f0/0x10767e0 with engine-vehicle's exec files (271 functions);
+  rag_step translation 0 of 6,350 words. A scratch importer (0x1080800 with --extern 1077ec0) compiles to an
+  undefined lift_1077ec0, which simulator.cpp.o defines.
