@@ -1,8 +1,8 @@
 // Hero animation graph runtime (port/animgraph) against recorded graph calls (spec:
 // harness/hook/specs/testset/anim.spec). Every recorded call on the hero's graph that changes it (requests,
-// variables, rates, Restart, instance flags, actor tags) is replayed into the port in call order, the port's graph
-// advances by the frame dt at the start of every frame, and recorded layer queries (LayerTime, LayerDuration,
-// LayerPhase, NearEnd) must return the recorded value bit-exactly.
+// variables, rates, Restart, instance flags, tag pins, actor tags) is replayed into the port in call order, the
+// port's graph advances by the frame dt where the game's does (anim_advance), and recorded layer queries
+// (LayerTime, LayerDuration, LayerPhase, NearEnd) must return the recorded value bit-exactly.
 //
 // Requests are recorded only from some callers (the swing processor, the fall and air states), so another
 // state's request can change a layer unseen. The verified scope is therefore the swing processor's own queries
@@ -10,8 +10,12 @@
 // all other queries on layers with a seen request are reported as "other".
 // Queries on an instance whose duration depends on something not ported (phase sync to the previous animation,
 // a random choice, a nested class) are counted apart ("approx").
-// Root deltas (RootDelta 0x28cbdd0, anim_root) of hero classes are compared with Graph::RootMotion on a
-// probe of the dumped instance's class and tags, within tolerances.
+// Root deltas (RootDelta 0x28cbdd0, anim_root) of hero classes are compared with Graph::RootMotion on the
+// dumped instance (class, tags, node blob), within tolerances.
+// Anim events: the port's LayerEvents of each advance against the handler calls of the next frame. The trick
+// processor's (at_evon/at_evoff/at_evfall, in its at_check frames) are keyed by type, generation frame (event
+// +0x28), class (+0x38) and time (+0x40); the tracker's fme_event dumps only the payload and is compared by count
+// per frame.
 // Data: data/anim/graph/<hero>.tsag from anim/graph_data.py, hero from the session's session.json.
 #include <algorithm>
 #include <cmath>
@@ -19,10 +23,12 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <regex>
 #include <set>
 #include <string>
+#include <tuple>
 
 #include "msm2/animgraph.h"
 #include "recording.h"
@@ -35,29 +41,10 @@ namespace {
 constexpr uint64_t kApiLo = 0x1328000, kApiHi = 0x1330000;    // spec callers of the swing drivers
 constexpr uint64_t kSwingLo = 0x1329f00, kSwingHi = 0x132f400;  // HeroStateSwing processor code
 
-// Actor tags are not recorded (the fall mode comes from the traversal tracker). Before each request the test
-// keeps the current fall mode if every clip group of the class resolves with it, else takes the first of these
-// that does. Classes with a group whose clips differ in duration depend on the unrecorded tag or on a random
-// variant, and their queries are counted as approx.
-constexpr uint32_t kFallMode = 0xcf48f8a7, kIndex = 0x6db5aa73, kIndexOne = 0x0434dc07;
-constexpr uint32_t kFallModes[] = {0xc2b934e1 /* AirPose */, 0x46a67755 /* FastFall */, 0x0e53ce1d /* Skydive */,
-                                   0x2236b6d6 /* Fall */, 0xcc0ac10d /* ReverseFall */,
-                                   0xc09e8794 /* ReverseSkydive */};
-
-bool GroupsResolve(const Graph& g, const Data& d, const ClassDef& c) {
-  for (uint32_t i = 0, off = 0; i < c.nodes(); ++i) {
-    static const uint8_t kSize[] = {0, 104, 56, 56, 0, 60, 80, 56, 76, 52, 44, 44, 68};
-    uint8_t t = c.blob[off + 4];
-    if (t == 1) {
-      uint32_t key;
-      std::memcpy(&key, c.blob.data() + off + 0x2c, 4);
-      auto it = d.clips.find(key);
-      if (it != d.clips.end() && it->second.kind == ClipDef::Group && !g.Match(it->second, {})) return false;
-    }
-    off += kSize[t];
-  }
-  return true;
-}
+// Actor tags before the session's first recorded write (the tracker's fall mode 0xf32ac4, the jump states'
+// index) are not known: the replay starts from AirPose and index one. Classes with a group whose clips differ
+// in duration may depend on them or on a random variant, and their queries are counted as approx.
+constexpr uint32_t kFallMode = 0xcf48f8a7, kAirPose = 0xc2b934e1, kIndex = 0x6db5aa73, kIndexOne = 0x0434dc07;
 
 bool GroupDurationsDiffer(const Data& d, const ClassDef& c) {
   for (uint32_t i = 0, off = 0; i < c.nodes(); ++i) {
@@ -77,14 +64,6 @@ bool GroupDurationsDiffer(const Data& d, const ClassDef& c) {
     off += kSize[t];
   }
   return false;
-}
-
-void FitFallMode(Graph& g, const Data& d, const ClassDef& c) {
-  if (GroupsResolve(g, d, c)) return;
-  for (uint32_t m : kFallModes) {
-    g.SetTag(kFallMode, m);
-    if (GroupsResolve(g, d, c)) return;
-  }
 }
 
 std::string SessionHero(const std::string& dir) {
@@ -147,6 +126,8 @@ struct Count {
 struct Stats {
   Count swing, swingApprox, other, otherApprox;
   Count event, eventApprox;  // 0x3257000 first-event times
+  Count trick;               // trick handler events, each recorded or port event once
+  Count fallMode;            // fall mode events, counted per generation frame
   Count root;                // 0x28cbdd0 root deltas of the hero's motion warp, within kRootTolT / kRootTolQ
   uint64_t unknown = 0, requests = 0, missingClass = 0, eventUnknown = 0, rootUnknown = 0;
   float rootMaxT = 0, rootMaxQ = 0;
@@ -191,9 +172,13 @@ Instance RecordedInstance(const std::shared_ptr<const Data>& data, std::span<con
   return in;
 }
 
-// Anim event handlers with their payload type (abilities_air_tricks.spec, fall_mode_event.spec).
-const std::map<std::string, uint32_t> kHandlers = {
-    {"at_evon", 0x2c38e1a9}, {"at_evoff", 0x52cc806a}, {"at_evfall", 0xf5731f11}, {"fme_event", 0xd7b720c7}};
+// The trick processor's anim event handlers with their payload type (abilities_air_tricks.spec); it receives
+// events only in the frames it runs its check (at_check). The tracker's fall mode event handler (fme_event,
+// fall_mode_event.spec) receives them in every frame.
+const std::map<std::string, uint32_t> kTrickHandlers = {
+    {"at_evon", 0x2c38e1a9}, {"at_evoff", 0x52cc806a}, {"at_evfall", 0xf5731f11}};
+constexpr uint32_t kFallModeEvent = 0xd7b720c7;
+using EventKey = std::tuple<uint32_t, uint64_t, uint32_t, uint32_t>;  // type, generation frame, class, time bits
 
 // 0x3257000 callers that query a new instance (SwingProc_InitAnim and 0x1329a90); other callers query the
 // instance their state requested.
@@ -205,10 +190,6 @@ int main(int, char** argv) {
   ts::set_game_mxcsr();
   std::vector<std::string> dirs;
   for (auto& d : ts::testset(argv[1], argv[2])) dirs.push_back(d);
-  std::filesystem::path dev = std::filesystem::path(argv[1]) / "dev";
-  if (std::filesystem::exists(dev))
-    for (auto& e : std::filesystem::directory_iterator(dev))
-      if (e.path().filename().string().rfind("anim", 0) == 0) dirs.push_back(e.path().string());
   std::filesystem::path graphDir = std::filesystem::path(argv[1]) / ".." / "anim" / "graph";
   std::map<std::string, std::shared_ptr<const Data>> data;
   std::map<std::string, RootTracks> roots;
@@ -222,9 +203,9 @@ int main(int, char** argv) {
                                              "anim_nearend", "at_anim",     "at_animvar"};
   const std::set<std::string> kUsed = {"anim_request", "anim_setvar",  "anim_setvari", "anim_varwrite",
                                        "anim_setrate", "anim_restart", "anim_iflag",   "anim_iflag2",  "anim_ltime",
-                                       "anim_ldur",    "anim_lphase",  "anim_nearend", "fn_28f3b50",
+                                       "anim_ldur",    "anim_lphase",  "anim_nearend",
                                        "fn_3257000",   "anim_root",    "at_anim",      "at_evon",
-                                       "at_evoff",     "at_evfall",    "fme_event",    "anim_advance", "at_animvar"};
+                                       "at_evoff",     "at_evfall",    "fme_event",    "anim_advance", "at_animvar",  "at_check"};
   Stats total;
   for (auto& dir : dirs) {
     if (!std::filesystem::exists(dir + "/rec.bin")) continue;
@@ -252,16 +233,17 @@ int main(int, char** argv) {
     uint64_t graph = std::max_element(graphs.begin(), graphs.end(), [](auto& a, auto& b) { return a.second < b.second; })->first;
 
     Graph g(data[hero], [](int) { return 0; });
-    g.SetTag(kFallMode, kFallModes[0]);
+    g.SetTag(kFallMode, kAirPose);
     g.SetTag(kIndex, kIndexOne);
     std::map<int, bool> bySwing;  // layer -> its last seen request came from the swing processor
     uint64_t frame = 0, swingFrame = 0;  // swingFrame: last frame with a swing processor call
     uint32_t newHandle = 0;  // the request made earlier in this frame (target of the next instance flags)
     std::map<uint64_t, std::pair<const ts::CallRecord*, uint64_t>> pending;  // seq -> (pre record, return rva)
-    // Anim events per payload type and frame: recorded handler calls, and the port's Crossed over the instances
-    // of every layer after the frame's Advance (all of them, and those with weight above 0.5).
-    const bool handlers = rec.hook_by_name("at_evon") || rec.hook_by_name("fme_event");
-    std::map<uint32_t, std::map<uint64_t, int>> recEv, portAll, portHalf;
+    // Anim events (with the anim_advance marker only): the port's LayerEvents of every layer after each advance,
+    // against the handler calls of the next frame.
+    std::multiset<EventKey> recTrick, portTrick;
+    std::map<uint64_t, int> recFme, portFme;  // generation frame -> count
+    std::set<uint64_t> trickFrames;            // frames the trick processor checks (receives events)
     auto advance = [&](uint64_t f) {
       auto it = dt.find(f);
       if (it == dt.end()) {
@@ -269,15 +251,12 @@ int main(int, char** argv) {
         std::exit(1);
       }
       g.Advance(it->second);
-      if (handlers)
-        for (int l = 0; l < 16; ++l)
-          for (const Instance* in : g.Layer(l))
-            for (const Graph::Event& e : g.Crossed(*in))
-              for (auto& [h, type] : kHandlers)
-                if (e.ev->type == type) {
-                  ++portAll[type][f];
-                  if (in->weight > 0.5f) ++portHalf[type][f];
-                }
+      for (int l = 0; l < 16; ++l)
+        for (const Graph::Event& e : g.LayerEvents(l)) {
+          if (e.ev->type == kFallModeEvent) ++portFme[f];
+          for (auto& [h, type] : kTrickHandlers)
+            if (e.ev->type == type) portTrick.insert({type, f, e.in->cls->hash(), bits(e.time)});
+        }
     };
     // With the anim_advance marker the graph advances where the game's does (0x28d4560 on the hero graph), after
     // the frame's state OnEnter calls; older recordings advance at the start of each frame.
@@ -301,8 +280,21 @@ int main(int, char** argv) {
         }
         continue;
       }
-      if (auto hd = kHandlers.find(name); hd != kHandlers.end()) {
-        if (r.phase == 0) ++recEv[hd->second][r.frame];
+      if (name == "at_check") {
+        if (r.phase == 0) trickFrames.insert(r.frame);
+        continue;
+      }
+      if (name == "fme_event") {
+        if (r.phase == 0) ++recFme[r.frame - 1];
+        continue;
+      }
+      if (auto hd = kTrickHandlers.find(name); hd != kTrickHandlers.end()) {
+        if (r.phase == 0) {
+          std::span<const uint8_t> ev(dump(rec, r, "ev")->data);
+          const uint32_t cls = ts::at<uint32_t>(ev, 0x38);
+          if (cls != 0)  // class 0, time -1: the processor's direct calls
+            recTrick.insert({hd->second, ts::at<uint32_t>(ev, 0x28), cls, ts::at<uint32_t>(ev, 0x40)});
+        }
         continue;
       }
       if (name == "anim_root") {
@@ -378,7 +370,6 @@ int main(int, char** argv) {
             continue;
           }
           bySwing[int(it->second.layer())] = a >= kSwingLo && a < kSwingHi;
-          FitFallMode(g, d, it->second);
           newHandle = g.Request(anim, blend);
         } else if (name == "anim_setvar") {
           g.SetVar(uint32_t(R->rdx), R->xmm_f(2));
@@ -402,8 +393,6 @@ int main(int, char** argv) {
         } else if (name == "anim_iflag2") {  // the callers' Handle_Get(graph+0x70, &h, 0): layer 0's newest
           bool have = newHandle ? g.HandleInstance(newHandle) : g.LayerInstance(0);
           if (have) g.PinTag(uint32_t(R->rdx), uint8_t(R->r8) != 0);
-        } else if (name == "fn_28f3b50") {
-          g.SetTag(uint32_t(R->rdx), uint32_t(R->r8));
         } else if (name == "fn_3257000") {
           if (dump(rec, r, "ent") && dump(rec, r, "ret")) pending[r.seq] = {&r, a};
         } else {
@@ -484,33 +473,44 @@ int main(int, char** argv) {
                        fbits(want), cur ? cur->cls->hash() : 0, cur ? cur->updates : 0, cur ? cur->duration : 0.0f);
       }
     }
-    if (handlers)
-      for (auto& [h, type] : kHandlers) {
-        auto total = [](const std::map<uint64_t, int>& m) {
-          uint64_t n = 0;
-          for (auto& [f, k] : m) n += uint64_t(k);
-          return n;
-        };
-        auto matched = [&](const std::map<uint64_t, int>& port, uint64_t lag) {
-          uint64_t n = 0;
-          for (auto& [f, k] : recEv[type])
-            if (auto it = port.find(f - lag); it != port.end()) n += uint64_t(std::min(k, it->second));
-          return n;
-        };
-        std::printf("%s %s: recorded %llu; port all instances %llu (same frame %llu, frame before %llu), weight > 0.5 "
-                    "%llu (same frame %llu, frame before %llu)\n",
-                    dir.c_str(), h.c_str(), (unsigned long long)total(recEv[type]),
-                    (unsigned long long)total(portAll[type]), (unsigned long long)matched(portAll[type], 0),
-                    (unsigned long long)matched(portAll[type], 1), (unsigned long long)total(portHalf[type]),
-                    (unsigned long long)matched(portHalf[type], 0), (unsigned long long)matched(portHalf[type], 1));
+    if (marked && rec.hook_by_name("at_evon") && rec.hook_by_name("at_check")) {
+      std::multiset<EventKey> port;
+      for (const EventKey& k : portTrick)
+        if (trickFrames.count(std::get<1>(k) + 1)) port.insert(k);
+      std::vector<EventKey> recOnly, portOnly;
+      std::set_difference(recTrick.begin(), recTrick.end(), port.begin(), port.end(), std::back_inserter(recOnly));
+      std::set_difference(port.begin(), port.end(), recTrick.begin(), recTrick.end(), std::back_inserter(portOnly));
+      s.trick.checked += recTrick.size() + portOnly.size();
+      s.trick.failed += recOnly.size() + portOnly.size();
+      for (auto* v : {&recOnly, &portOnly})
+        for (size_t i = 0; i < v->size() && i < 4; ++i) {
+          auto [type, f, cls, t] = (*v)[i];
+          std::fprintf(stderr, "  %s event %08x generated frame %llu class %08x time %g: %s only\n", dir.c_str(), type,
+                       (unsigned long long)f, cls, fbits(t), v == &recOnly ? "recorded" : "port");
+        }
+    }
+    if (marked && rec.hook_by_name("fme_event")) {
+      std::set<uint64_t> frames;
+      for (auto& [f, n] : recFme) frames.insert(f);
+      for (auto& [f, n] : portFme) frames.insert(f);
+      for (uint64_t f : frames) {
+        const int a = recFme[f], b = portFme[f];
+        s.fallMode.checked += uint64_t(std::max(a, b));
+        s.fallMode.failed += uint64_t(std::abs(a - b));
+        if (a != b && printed++ < 8)
+          std::fprintf(stderr, "  %s fall mode events generated frame %llu: port %d, recorded %d\n", dir.c_str(),
+                       (unsigned long long)f, b, a);
       }
+    }
     std::printf("%s (%s): swing %s (approx %s), other %s (approx %s), %llu on unknown layers, %llu requests "
-                "(%llu classes not in the data); events %s (approx %s, %llu on unknown instances); root deltas %s "
-                "(max |dt| %g m, |dq| %g; %llu without instance and blob dumps)\n",
+                "(%llu classes not in the data); events %s (approx %s, %llu on unknown instances); delivered trick "
+                "events %s, fall mode events %s; root deltas %s (max |dt| %g m, |dq| %g; %llu without instance and "
+                "blob dumps)\n",
                 dir.c_str(), hero.c_str(), s.swing.str().c_str(), s.swingApprox.str().c_str(), s.other.str().c_str(),
                 s.otherApprox.str().c_str(), (unsigned long long)s.unknown, (unsigned long long)s.requests,
                 (unsigned long long)s.missingClass, s.event.str().c_str(), s.eventApprox.str().c_str(),
-                (unsigned long long)s.eventUnknown, s.root.str().c_str(), s.rootMaxT, s.rootMaxQ,
+                (unsigned long long)s.eventUnknown, s.trick.str().c_str(), s.fallMode.str().c_str(),
+                s.root.str().c_str(), s.rootMaxT, s.rootMaxQ,
                 (unsigned long long)s.rootUnknown);
     total.root.add(s.root);
     total.rootUnknown += s.rootUnknown;
@@ -522,6 +522,8 @@ int main(int, char** argv) {
     total.event.add(s.event);
     total.eventApprox.add(s.eventApprox);
     total.eventUnknown += s.eventUnknown;
+    total.trick.add(s.trick);
+    total.fallMode.add(s.fallMode);
   }
   std::printf("animgraph: swing processor queries %s match (%llu failed); approx %s; other callers %s, approx %s\n",
               total.swing.str().c_str(), (unsigned long long)total.swing.failed, total.swingApprox.str().c_str(),
@@ -529,8 +531,11 @@ int main(int, char** argv) {
   std::printf("animgraph: event times %s match (%llu failed); approx %s; %llu on unknown instances\n",
               total.event.str().c_str(), (unsigned long long)total.event.failed, total.eventApprox.str().c_str(),
               (unsigned long long)total.eventUnknown);
+  std::printf("animgraph: delivered trick events %s match (%llu failed); fall mode events %s (%llu failed)\n",
+              total.trick.str().c_str(), (unsigned long long)total.trick.failed, total.fallMode.str().c_str(),
+              (unsigned long long)total.fallMode.failed);
   std::printf("animgraph: root deltas of hero classes %s within tolerance (max |dt| %g m, |dq| %g); %llu "
               "without instance and blob dumps\n",
               total.root.str().c_str(), total.rootMaxT, total.rootMaxQ, (unsigned long long)total.rootUnknown);
-  return total.swing.failed || total.event.failed || total.root.failed ? 1 : 0;
+  return total.swing.failed || total.event.failed || total.trick.failed || total.fallMode.failed || total.root.failed ? 1 : 0;
 }

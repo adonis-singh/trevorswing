@@ -77,6 +77,7 @@ struct Data {
 // Instance flag bits (+0x04).
 enum : uint32_t {
   kLoop = 0x4,
+  kAllEvents = 0x100,  // its layer crossfade keeps both sides' events (0x28d4f3b, AnimCmd_EmitBlend +4 bit 3)
   kNoSync = 0x200,
   kActive = 0x80000,
   kBlendIn = 0x100000,
@@ -165,6 +166,7 @@ class Graph final : public anim::AnimGraph {
   struct Event {
     const ClipEvent* ev;
     float time;
+    const Instance* in;  // the instance it belongs to
   };
   std::optional<Event> FirstEvent(const Instance& in, uint32_t type) const;
   // The clip events the instance's last clock crossed, the per-frame window of the graph evaluation (0x28cde10 ->
@@ -172,8 +174,15 @@ class Graph final : public anim::AnimGraph {
   // the phase (+0x3f4), the clip command's times (0x28dddf0: 0x28dbc60, laps for loops, phase x duration for
   // node flag 0x10; nodes with a bound clip phase emit none), events at clip fractions lo <= f < hi as u16
   // (wrapping when the start passes the end), blends kept as in NodeEvents. A looping clip's previous lap (+0x3fe)
-  // is taken as the current one (+0x3fc). Which crossfading instances deliver their events is the caller's rule.
+  // is taken as the current one (+0x3fc).
   std::vector<Event> Crossed(const Instance& in) const;
+  // The events of a layer's last advance that the graph evaluation delivers (0x28d4b80): its instances' Crossed
+  // events in slot order, each instance after the first blended onto the ones before it (AnimCmd_EmitBlend
+  // 0x291f940, mode 1, channel 0x7f; side a the earlier ones at 1 - w, side c the instance at its weight w).
+  // 0x293cc30 keeps an event of side a when 1 - w > 0.498039, of side c when w > 0.501961, at any weight when
+  // its kind has bit 1 (channel 0x7f only), and both sides when the instance has kAllEvents. The blends across
+  // layers (entries weighted by the layer, 0x28d4ce2) are not ported.
+  std::vector<Event> LayerEvents(int layer) const;
   // The instance's root velocity in hero space per second (the graph's +0x54c is the layers' sum): its clip nodes'
   // root slopes (slope(clip key, phase) = d root / d phase of that clip, at the instance phase) combined with the
   // blend factors NodeEvents keeps events by, x negated under mirror nodes, times rate / duration. Not the

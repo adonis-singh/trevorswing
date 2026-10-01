@@ -530,7 +530,7 @@ bool Graph::NodeEvents(const Instance& in, uint32_t off, bool frame, float end, 
         float x = r - start;
         x -= std::floor(invSeg * x) * seg;
         float len = (in.flags & kLoop) ? seg : MaxSS(seg - start, 1e-5f);
-        out.push_back(Event{&e, (x / len + 0.0f) * in.duration});
+        out.push_back(Event{&e, (x / len + 0.0f) * in.duration, &in});
       }
       return true;
     }
@@ -570,6 +570,26 @@ std::vector<Graph::Event> Graph::Crossed(const Instance& in) const {
   std::vector<Event> out;
   NodeEvents(in, in.cls->root(), true, 0.0f, out);
   return out;
+}
+
+std::vector<Graph::Event> Graph::LayerEvents(int layer) const {
+  std::vector<Event> acc;
+  bool first = true;
+  for (const Instance* in : Layer(layer)) {
+    std::vector<Event> own = Crossed(*in);
+    if (!first) {
+      const float w = in->weight;
+      const bool all = in->flags & kAllEvents;
+      auto keep = [&](std::vector<Event>& v, float f, float threshold) {
+        std::erase_if(v, [&](const Event& e) { return !(f > threshold || (e.ev->kind & 2) || all); });
+      };
+      keep(acc, 1.0f - w, Bits(0x3efefeffu));
+      keep(own, w, Bits(0x3f008080u));
+    }
+    acc.insert(acc.end(), own.begin(), own.end());
+    first = false;
+  }
+  return acc;
 }
 
 // ---- root velocity ----------------------------------------------------------------------------------------
