@@ -46,6 +46,16 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   wall launch (pr_rate +0x480, frame qpc): intro 0.417 / 0.373 s, approach 0.600 / 0.616, approach2 0.167 /
   0.171; MSM2's target was 6.4 m up the wall, so its fly (0.284 s) is not comparable. 30 and 60 frames of rx
   find no target at this wall.
+  (f) Camera shake (10-02 01:30): ported in `port/camerashake/shake.cpp` (oracle counts in PENDING) and
+  hosted as `msm2host::HostShakes` (ec93400b), run by Ported::cameraFrame on the rendered camera after the
+  camera tree; the hero still reads the unshaken matrix. Needs `data/gta/tuning/camerashake.tcs`
+  (`python3 gta/plugin/tools/camera_shakes.py`, from the typed .config.json files; makePorted throws without
+  it). HostLaunch spawns PointLaunch_Flight (0x832e6c2508e29f03, flag 1) with the 0x13abba0 fade and
+  pointlaunch_basejump (HeroPointLaunchConfig +0xd4) on exit. Offline tse_game against main's build, same
+  pads: ground_launch.pad (170 -835 31 200) camera differs on 169 frames from 64 (flight) through the
+  landing, max 0.25 deg; cr_45_1.pad only after launch_jump (32 frames, max 0.85 deg): UpdateMotion's
+  flight-shake condition never holds on this wall launch (which term is not traced; OnEnter clears +0x3a8
+  bit 4 when +0x3a9 bit 5 is set). Hero path identical in both. Other spawners (dive ShakeFallDiveFlight, zip) can call HostShakes::spawn/stop.
 - Earlier (10-01 12:10, launch-port). HeroStateZipToWall ported in 141284e: `port/launch/wall.cpp`,
   `msm2/launch_wall.h` (processor vf10/11/27/31/32/34/40, frame 0x13b2630, BasisFromUpRef 0x311dec0, driver
   vf10-13), plus WarpToFrame 0x13a32d0 and LateRoot 0x13a3a90 in proc.cpp. `launch_wall_oracle`: 12 parts, 0
