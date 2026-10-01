@@ -3,7 +3,7 @@
 // (msm2/state_mount.h). Both derive from HeroStateScaledAnimToLedge (msm2/state_scaled_ledge.h) and play up to
 // four clips: an optional lead-in (+0x2e0), an optional turn (+0x2e4), the mount clip (+0x120, the ScaledAnimToLedge
 // motion) and an exit clip (+0x2e8) picked near the end of the mount clip from the transition that follows.
-// RE notes: docs/re/abilities/free-run.md ("The states").
+// RE notes: docs/re/abilities/sprint-mount.md.
 #pragma once
 #include <cstddef>
 #include <cstdint>

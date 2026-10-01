@@ -1,6 +1,6 @@
 // HeroStateSprintMount / HeroStateSprintMountToVault processor: OnEnter 0x1318650 (ToVault 0x131da30), chooser
 // vf26 0x13198c0 and its turn helper 0x131a320, update 0x131a550, OnExit 0x1319690
-// (docs/re/abilities/free-run.md, "The states").
+// (docs/re/abilities/sprint-mount.md).
 #include "msm2/state_sprint_mount.h"
 
 #include "../math/sse.h"
