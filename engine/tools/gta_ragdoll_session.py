@@ -2,8 +2,9 @@
 """engine-ambient's GTA probe of the RAGE side of the player's ragdoll (docs/re-gta/ragdoll.md): under the gta5 lock,
 boots GTA with the TrevorSwingRE hook, loads the frame and ragdoll specs and records rag_probe: Trevor (invincible)
 at Legion Square, SET_PED_TO_RAGDOLL for 20 s. While he is ragdolled it sets one hardware write watchpoint at a time
-on the articulated body (link velocities, link 0, joint 0, the ragdoll inst's matrix) and writes the writers with
-their callers to data/recordings/gta/rag_probe/watch.txt. Then it stops the game.
+on the articulated body (link velocities, link 0, joint 0 and the joints' muscle fields, the ragdoll inst's
+matrix) and writes the writers with their callers to data/recordings/gta/rag_probe/watch.txt. Then it stops the
+game.
 
   python3 engine/tools/gta_ragdoll_session.py
 
@@ -34,6 +35,9 @@ WATCHES = [
     ("body +0x8", f"{BODY}+0x8"),
     ("link0 +0x30", f"[{BODY}+0x10]+0x30"),
     ("joint0 +0x20", f"[{BODY}+0xc8]+0x20"),
+    ("joint0 muscle target, three axes +0x430", f"[{BODY}+0xc8]+0x430"),
+    ("joint0 muscle target, one axis +0x204", f"[{BODY}+0xc8]+0x204"),
+    ("joint1 muscle strength, three axes +0x410", f"[{BODY}+0xd0]+0x410"),
     ("ragdoll inst matrix position", f"{INST}+0x50"),
     ("active inst ped +0x30", f"{PED}+0x30"),
 ]
