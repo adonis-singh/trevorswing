@@ -183,6 +183,49 @@ hook zip_fan 114c900
   post tgt    @rcx+0x40 0x2c0
   post fb     @rcx+0x14a30 0x130
   post flags  @rcx+0x15020 0x24
+# Targeting context snapshot 0x11414b0(targeting, dt): its flags +0x234..+0x248, plane +0x214, +0x1503f, and the
+# values they are read from (cache = [rcx+0x48]: +0xa8 HeroMacroState, +0xf8 MoverStandard, +0xb8 HTM, +0x250
+# tracker, +0x128 component, +0x68 buttons). Its queries: zip_ctx_btn (buttons 0xcd07a28, 0x514d1888), the HTM
+# queries 0x11387d0 / 0x11389b0 / 0x1138620, the component finds 0x29bd860 / 0x29bea20 and fn_f2fcd0.
+hook zip_ctx 11414b0
+  pre  ctx    rcx+0x214 0x38
+  pre  macro  [[rcx+0x48]+0xa8]+0x4c 4
+  pre  m716   [[rcx+0x48]+0xf8]+0x716 1
+  pre  htm    [rcx+0x48]+0xb8 8
+  pre  trk104 [[rcx+0x48]+0x250]+0x104 0x18
+  pre  t76f   [[rcx+0x48]+0x250]+0x76f 1
+  pre  t770   [[rcx+0x48]+0x250]+0x770 1
+  pre  t314   [[rcx+0x48]+0x250]+0x314 8
+  pre  c128   [rcx+0x48]+0x128 8
+  pre  c128v  [[rcx+0x48]+0x128]+0x68 4
+  post ctx    @rcx+0x214 0x38
+  post hero   @rcx+0x54 0x40
+  post f3f    @rcx+0x1503f 1
+hook zip_ctx_btn 1056910
+  callers 1141fce-11421f2
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook zip_ctx_387d0 11387d0
+  callers 11419f0-1141a13
+  post regs
+hook zip_ctx_389b0 11389b0
+  callers 11419f0-1141a13
+  post regs
+hook fn_1138620 1138620
+  callers 1142408-1142416
+  pre  regs
+  post regs
+hook zip_ctx_comp 29bd860
+  callers 1142206-1142402
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook zip_ctx_comp2 29bea20
+  callers 1142206-1142402
+  pre  ret    rsp 8
+  pre  regs
+  post regs
 # Web-zip aim direction (targeting, Vec3* out); reads the camera through cam_matrix.
 hook zip_aim 1148b20
   pre  regs
@@ -259,7 +302,7 @@ hook fn_112ede0 112ede0
   pre  regs
   post regs
 hook fn_f2fcd0 f2fcd0
-  callers 1394750-1394ae3 1395990-13959e8 1380170-1380400
+  callers 1394750-1394ae3 1395990-13959e8 1380170-1380400 114234a-11423be
   pre  ret    rsp 8
   pre  regs
   post regs

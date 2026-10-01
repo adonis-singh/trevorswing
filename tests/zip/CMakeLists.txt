@@ -6,6 +6,7 @@ difftest(zip_target zip_target_test.cpp)
 difftest(zip_probes zip_probes_test.cpp)
 difftest(zip_check zip_check_test.cpp)
 difftest(zip_td zip_td_test.cpp)
+difftest(zip_ctx zip_ctx_test.cpp)
 
 # Oracle: original machine code of pure-math web-zip functions vs the port (needs the game files).
 add_executable(zip_oracle zip_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)

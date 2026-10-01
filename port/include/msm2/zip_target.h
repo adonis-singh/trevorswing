@@ -147,4 +147,28 @@ Vec3 StickCone(const Vec3& dir, const Mat4& cam, float lim);
 // targeting +0x1503f (branch 0x1457950: the stick direction clamped to 10 or 45 degrees around the camera).
 Vec3 Aim(const TargetingCtx& t, const Mat4& cam, const Mat4& hero, const StickQuery& stick, bool f1503f);
 
+// Inputs of the flag section of the context snapshot 0x11414b0 (cache = targeting +0x48, HeroPointerCache).
+struct ContextInputs {
+  uint32_t macro;          // HeroMacroState ([cache+0xa8]) +0x4c; vf+0x60(mask) = (macro & mask) != 0
+  uint8_t mover_716;       // MoverStandard ([cache+0xf8]) +0x716
+  bool htm;                // HeroTransitionManager [cache+0xb8] present
+  bool htm_387d0, htm_389b0, htm_38620;  // 0x11387d0 / 0x11389b0 / 0x1138620 on it
+  bool rt_down;            // 0x1056910([cache+0x68], 0xcd07a28, 1)
+  bool lt_down;            // 0x1056910([cache+0x68], 0x514d1888, 1)
+  uint8_t tracker_76f;     // HeroTraversalTracker ([cache+0x250]) +0x76f
+  bool aim_assist;         // 0xf310d0(tracker, 0)
+  bool cam_68;             // [cache+0x128] non-null and its +0x68 != 0
+  uint8_t tracker_104[0x18];  // tracker +0x104..+0x11b (wall plane, with macro 0x4)
+  Vec3 mover_plane;        // MoverStandard vf+0x88 (with macro 0x4000)
+  bool comp_b24b850, comp_b247140, comp_b242f10;  // hero actor components (0x29bd860 / 0x29bea20)
+  uint32_t tracker_state;  // 0xf2fcd0(tracker), read with comp_b247140
+};
+// 0x11414b0 before its aim call: +0x23c/+0x23d/+0x248, +0x245, +0x242, +0x1503f, +0x243, the macro flags
+// (+0x235 4, +0x237 0x4000, +0x238 0x10000, +0x239 0x40000, +0x23b 0x80000, +0x23a 0x100000, +0x234 0x10000000,
+// +0x247 0x100), +0x236 and the plane +0x214 (tracker +0x104.. with +0x235, the mover's with +0x237, hero row 2
+// with +0x238), +0x246. The aim (0x1148b20) then sees +0x23e..+0x244 of the previous frame.
+void ContextFlagsPreAim(TargetingCtx& t, TargetingFlags& fl, const ContextInputs& in);
+// After the aim: +0x23e, +0x23f, +0x240 (+0x23f and tracker state 2 or 4), +0x241, +0x244.
+void ContextFlagsPostAim(TargetingCtx& t, const ContextInputs& in);
+
 }  // namespace msm2::zip
