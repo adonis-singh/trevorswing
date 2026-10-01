@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """engine-traffic's GTA recording session (gta-re/session.py start/reset/stop under the gta5 lock owner engine-traffic):
 loads frame.spec and traffic.spec, teleports Trevor to Legion Square with the wanted level held at 0, waits for the
-ambient population, records SECONDS of traffic with the pad neutral as data/recordings/gta/<name>, stops the game.
+ambient population, records SECONDS of traffic with the pad neutral as data/recordings/gta/<name>, runs engine-ambient's
+read-only engine/tools/weather_peek.py, stops the game.
 
   python3 engine/tools/traffic/gta_traffic_session.py <name> [seconds (90)]
 """
@@ -37,6 +38,7 @@ def main(name, seconds):
         ctl.send("wait_frames", str(30 * seconds), timeout=30 + 4 * seconds)
         print("rec_stop", ctl.send("rec_stop", timeout=300), flush=True)
         print("stats", ctl.send("stats"), flush=True)
+        subprocess.run([sys.executable, str(REPO / "engine/tools/weather_peek.py")], check=True)
     finally:
         session.stop()
 
