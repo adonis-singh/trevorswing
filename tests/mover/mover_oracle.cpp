@@ -1,13 +1,12 @@
-// Oracle test of port/mover: runs the original MoveProcessorGroundStandard probe issue vf10 0x3529830 and collect
-// vf11 0x352a330 (with vf16 0x3528cf0 and vf17 0x3528f10 through the processor's vtable) and the MoverStandard
-// movement mode vf18 0x350ec00, ground state vf26 0x350ff60 (vf18 through the mover's vtable) and publish 0x3513d10 from
-// Spider-Man2.exe (mapped at 0x140000000), with 0x352b260, RotateAxisAngle 0x3129160, AngleBetween 0x31272c0,
-// Normalize 0x38a3d0, MoveTowards 0x3113c10, the record clear 0x350a890 and ucrtbase cosf/powf real and every engine
-// call patched to a recorder answering from the step's answers; the port answers from the same answers. Each case
-// runs a random sequence of issues, collects, modes, ground states and publishes on one processor and mover. Compared after
-// every step:
-// the ordered logs of the calls with effects, with their arguments, the processor, the mover, the collision results
-// the steps wrote, the material component and the mode.
+// Oracle test of port/mover: runs the original MoveProcessorGroundStandard probe issue vf10 0x3529830, aim vf13
+// 0x35296e0 and collect vf11 0x352a330 (vf10, vf16 0x3528cf0 and vf17 0x3528f10 through the processor's vtable), and
+// the MoverStandard movement mode vf18 0x350ec00, ground state vf26 0x350ff60 (vf18 through the mover's vtable), move
+// end vf23 0x350f490 and publish 0x3513d10 from Spider-Man2.exe (mapped at 0x140000000), with 0x352b260,
+// RotateAxisAngle 0x3129160, AngleBetween 0x31272c0, Normalize 0x38a3d0, MoveTowards 0x3113c10, the record clear
+// 0x350a890 and ucrtbase cosf/powf real and every engine call patched to a recorder answering from the step's
+// answers; the port answers from the same answers. Each case runs a random sequence of these steps on one processor
+// and mover. Compared after every step: the ordered logs of the calls with effects, with their arguments, the
+// processor, the mover, the collision results the steps wrote, the material component and the mode.
 #include <asm/prctl.h>
 #include <immintrin.h>
 #include <sys/mman.h>
@@ -461,7 +460,8 @@ void install() {
     void* fn;
   };
   const P patches[] = {
-      // issue 0x3529830 and 0x352b260
+      // aim vf13 0x35296e0, issue 0x3529830 and 0x352b260
+      {0x35296e9, (void*)&o_mover},
       {0x3529851, (void*)&o_xform}, {0x352b284, (void*)&o_xform}, {0x3529859, (void*)&o_mover},
       {0x3529a31, (void*)&o_flag}, {0x3529d75, (void*)&o_reqfilter}, {0x3529d7d, (void*)&o_reqreset},
       {0x3529d89, (void*)&o_owner}, {0x3529d94, (void*)&o_reqowner}, {0x3529d9f, (void*)&o_reqactor},
@@ -498,6 +498,7 @@ void install() {
       {0x3513d57, (void*)&o_actorpos}, {0x35140d6, (void*)&o_velcomp}, {0x35140e8, (void*)&o_vel},
   };
   for (const P& p : patches) patch_call(p.site, p.fn);
+  g_vtbl[10] = (void*)RVA(0x3529830);
   g_vtbl[12] = (void*)&o_vf12;
   g_vtbl[14] = (void*)&o_vf14;
   g_vtbl[16] = (void*)RVA(0x3528cf0);
@@ -682,6 +683,7 @@ void make_state(Rng& r) {
     if (r.chance(bit == 0x20000u ? 50 : 20)) flags |= bit;
   if (r.chance(50)) flags &= ~7u;
   wr(g_mover, 0x154, flags);
+  g_mover[0x150] = r.chance(20) ? 0 : uint8_t(r.next());
   Vec3 bmin{0, 0, 0};
   if (r.chance(60)) {
     bmin = r.v(2.0f);
@@ -884,7 +886,7 @@ int main(int argc, char** argv) {
   for (uint32_t& t : g_table) t = 0;
   Rng r(seed);
   for (uint32_t& t : g_table) t = uint32_t(r.next());
-  long modes[3] = {}, publishes = 0, snapped = 0, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0;
+  long modes[3] = {}, publishes = 0, snapped = 0, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, aims = 0, ends = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0;
   mover::GroundProc ps;
   mover::MoverStandard pm;
   FakeResult pres[10];
@@ -903,8 +905,8 @@ int main(int argc, char** argv) {
       PortWorld pw(g_a, &pm, pres, &pcomp, ps.req);
       g_olog.calls.clear();
       const int pick = int(r.next() % 100);
-      const bool collect = pick < 35, mode = pick >= 60 && pick < 72, state = pick >= 72 && pick < 90,
-                 publish = pick >= 90;
+      const bool collect = pick < 35, aim = pick >= 55 && pick < 58, end = pick >= 58 && pick < 60, mode = pick >= 60 && pick < 72,
+                 state = pick >= 72 && pick < 90, publish = pick >= 90;
       const bool as = r.chance(60);
       int omode = 0, pmode = 0;
       if (collect) {
@@ -923,6 +925,14 @@ int main(int argc, char** argv) {
         ++states;
         rollbacks += !std::memcmp((const uint8_t*)&pm + 0x158, pm.saved, 0x38);
         eased += pm.ground.sweepValid && pm.mode != 2;
+      } else if (end) {
+        ((MSABI void (*)(void*))RVA(0x350f490))(g_mover);
+        mover::EndMove(pm);
+        ++ends;
+      } else if (aim) {
+        ((MSABI void (*)(void*))RVA(0x35296e0))(g_P);
+        mover::GroundAim(ps, pw);
+        ++aims;
       } else if (mode) {
         omode = ((MSABI int (*)(void*))RVA(0x350ec00))(g_mover);
         pmode = mover::MovementMode(pm, pw);
@@ -944,7 +954,7 @@ int main(int argc, char** argv) {
         continue;
       ++bad;
       std::fprintf(stderr, "case %ld step %d (%s, async %d): calls %zu/%zu, comp %08x/%08x, mode %d/%d\n", i, k,
-                   collect ? "collect" : publish ? "publish" : state ? "state" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
+                   collect ? "collect" : aim ? "aim" : end ? "end move" : publish ? "publish" : state ? "state" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
                    rd<uint32_t>(g_comp, 0x24c), pcomp, omode, pmode);
       dump_diff("proc", g_P, (const uint8_t*)&ps, sizeof ps);
       dump_diff("mover", g_mover, (const uint8_t*)&pm, sizeof pm);
@@ -954,10 +964,10 @@ int main(int argc, char** argv) {
       std::memcpy(&pm, g_mover, sizeof pm);
     }
   }
-  std::printf("mover_oracle: %ld cases, %ld issues, %ld collects (%ld found ground, %ld sweep normals replaced, "
+  std::printf("mover_oracle: %ld cases, %ld issues, %ld aims, %ld collects (%ld found ground, %ld sweep normals replaced, "
               "%ld move target snaps, %ld platform finds), modes %ld standing %ld unstandable %ld airborne, "
-              "%ld ground states (%ld rollbacks, %ld eased), %ld publishes (%ld snapped), %ld mismatches\n",
-              n, issues, collects, found, normals, snaps, paths, modes[0], modes[1], modes[2], states, rollbacks, eased,
-              publishes, snapped, bad);
+              "%ld ground states (%ld rollbacks, %ld eased), %ld move ends, %ld publishes (%ld snapped), %ld mismatches\n",
+              n, issues, aims, collects, found, normals, snaps, paths, modes[0], modes[1], modes[2], states, rollbacks, eased,
+              ends, publishes, snapped, bad);
   return bad ? 1 : 0;
 }

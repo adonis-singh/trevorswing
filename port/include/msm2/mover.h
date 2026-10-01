@@ -272,6 +272,9 @@ struct MoverWorld {
 
 // vf10 0x3529830(proc, async).
 void GroundIssue(GroundProc& p, bool async, MoverWorld& w);
+// vf13 0x35296e0: with a move queued (mover +0x150), the probe base becomes the target less the ground offset and
+// the up part of the lift, and the probes are issued (vf10, async).
+void GroundAim(GroundProc& p, MoverWorld& w);
 // vf11 0x352a330 with vf16 0x3528cf0 (record fill) and vf17 0x3528f10 (ground point adjust).
 void GroundCollect(GroundProc& p, MoverWorld& w);
 
@@ -279,6 +282,8 @@ void GroundCollect(GroundProc& p, MoverWorld& w);
 int MovementMode(MoverStandard& m, MoverWorld& w);
 // MoverStandard vf26 0x350ff60: mode, contact time, height above the ground and the eased target.
 void GroundState(MoverStandard& m, MoverWorld& w);
+// MoverStandard vf23 0x350f490: vyLimit = 0 unless off the ground (contact time < 0) without +0x77c bits 0x30.
+void EndMove(MoverStandard& m);
 // 0x3513d10: the frame record the states, hunters and camera read.
 void Publish(MoverStandard& m, MoverWorld& w);
 

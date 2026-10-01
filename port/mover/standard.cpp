@@ -233,6 +233,10 @@ void GroundState(MoverStandard& m, MoverWorld& w) {
   SmoothMoved(m);
 }
 
+void EndMove(MoverStandard& m) {
+  if (!(0.0f > m.contactTime) || (m.flags2 & 0x30)) m.vyLimit = 0.0f;
+}
+
 void Publish(MoverStandard& m, MoverWorld& w) {
   const Vec3 A = w.ActorPosition();
   const Vec3& up = m.up;

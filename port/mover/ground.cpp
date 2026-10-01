@@ -132,6 +132,22 @@ void GroundIssue(GroundProc& p, bool async, MoverWorld& w) {
   p.useAlt = 0;
 }
 
+void GroundAim(GroundProc& p, MoverWorld& w) {
+  MoverStandard* mp = w.Mover();
+  if (!mp || !mp->active) return;
+  const MoverStandard& m = *mp;
+  p.result[0] = p.result[1] = 0;
+  const Vec3& up = m.up;
+  const Vec3& l = m.groundLift;
+  const sf q = (sf(up.x) * up.x + sf(up.y) * up.y) + sf(up.z) * up.z;
+  const sf t = ((sf(up.y) * l.y + sf(up.x) * l.x) + sf(up.z) * l.z) / q;
+  const sf s = sf(kTiny) < fabs_bits(q) ? t : sf(0.0f);
+  const Vec3& o = m.groundOffset;
+  p.base = {float((sf(m.target.x) - o.x) - sf(up.x) * s), float((sf(m.target.y) - o.y) - sf(up.y) * s),
+            float((sf(m.target.z) - o.z) - sf(up.z) * s)};
+  GroundIssue(p, true, w);
+}
+
 namespace {
 
 const float kOne = 1.0f;
