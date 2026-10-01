@@ -9,14 +9,24 @@
 //     0xfa9000 / 0xfa90f0 / 0xfa54e0 stubbed)
 //   0xf55ff0 the three contours (defaults 0xfa29b0 real, 0x29ba130 stubbed)
 // The stubbed LedgeRef calls are one deterministic fake (the ref's point on the piecewise linear path at t)
-// that both sides call. Needs the game files. Usage: wallrun_contour_oracle <recordings dir> <test set> [cases]
+// that both sides call. A second pass runs the same functions on the LS LedgePaths
+// (<recordings dir>/../gta/ledgepaths/gta_ledgepaths.tslp) with the hero on a wall below a roof edge: the exe
+// reads the LS curves, the port runs on the host's ContourWorld (gta/plugin/src/msm2host/contour.cpp), and the
+// stubbed LedgeRef, walker and entity id calls of both sides go to that host world. Needs the game files.
+// Usage: wallrun_contour_oracle <recordings dir> <test set> [cases]
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
+#include <memory>
 #include <span>
+#include <string>
 #include <vector>
 
+#include "contour.h"
+#include "ledgeworld.h"
 #include "msm2/launch_gather.h"
 #include "msm2/wallprobe_contour.h"
 #include "oracle.h"
@@ -81,6 +91,19 @@ struct Ctx {
   uint32_t nextReq = 0;
   const uint8_t* base = nullptr;
 } c;
+
+// LS pass: the host world both sides call, and the exe's entity per path (+0 the curve transform, +0x58 the
+// component list).
+msm2host::HostContourWorld* g_host = nullptr;
+struct LsObj {
+  alignas(16) uint8_t b[0x60];
+};
+std::vector<LsObj> g_objs;
+void* ls_obj(uint64_t handle) { return g_objs[handle - 1].b; }
+uint64_t ls_handle(uint64_t p) {
+  const uint64_t b = uint64_t(g_objs.data());
+  return p >= b && p < b + g_objs.size() * sizeof(LsObj) ? (p - b) / sizeof(LsObj) + 1 : p;
+}
 
 void put_bytes(int who, const void* p, size_t n) {
   auto* b = static_cast<const uint8_t*>(p);
@@ -159,10 +182,20 @@ void log_hit(int who, const LedgeHit& h) { put_bytes(who, &h, 0x25); }
 
 // ---- exe stubs ----
 MSABI void* s_resolve(const uint64_t* h) {
+  if (g_host) {
+    const uint64_t e = g_host->resolve(*h);
+    return e ? ls_obj(e) : nullptr;
+  }
   FakeEnt* f = by_handle(*h);
   return f ? f->obj : nullptr;
 }
 MSABI void* s_comp(uint8_t* list, const uint8_t* cls) {
+  if (g_host) {
+    const uint64_t e = ls_handle(uint64_t(list - 0x58));
+    if (cls == c.base + 0xb1f8b70) return const_cast<uint8_t*>(g_host->ledgePath(e));
+    if (cls == c.base + 0xb215af0 && !g_host->guide(e)) return nullptr;
+    std::abort();
+  }
   FakeEnt* f = by_obj(uint64_t(list - 0x58));
   if (!f) std::abort();
   if (cls == c.base + 0xb1f8b70) return f->hasLp ? f->lp : nullptr;
@@ -187,17 +220,28 @@ MSABI bool s_segseg(Vec3* oa, Vec3* ob, float* sa, float* sb, const Vec3* a0, co
 }
 MSABI ledge::Entry* s_assign(ledge::Entry* d, const ledge::Entry* s) {
   call(1, kAssign), log_entry(1, *s);
-  std::memcpy(d, s, sizeof *d);
+  if (g_host) g_host->assign(*d, *s);
+  else std::memcpy(d, s, sizeof *d);
   return d;
 }
-MSABI void s_refresh(ledge::Entry* e) { call(1, kRefresh), log_entry(1, *e), fake_refresh(*e); }
-MSABI void s_from_hit(ledge::Entry* e, const LedgeHit* h) { call(1, kFromHit), log_hit(1, *h), fake_from_hit(*e, *h); }
+MSABI void s_refresh(ledge::Entry* e) {
+  call(1, kRefresh), log_entry(1, *e);
+  if (g_host) g_host->refresh(*e);
+  else fake_refresh(*e);
+}
+MSABI void s_from_hit(ledge::Entry* e, const LedgeHit* h) {
+  LedgeHit t = *h;
+  if (g_host) t.entity = ls_handle(t.entity);
+  call(1, kFromHit), log_hit(1, t);
+  if (g_host) g_host->from_hit(*e, t);
+  else fake_from_hit(*e, t);
+}
 MSABI bool walk_exe(int dir, ledge::Entry* e, const uint64_t* one, float dist, uint8_t b, float* walked, uint64_t z,
                     float pi, uint64_t z2, uint64_t z3) {
   (void)z2, (void)z3;
   if (*one != 1 || b != 1 || z || pi != 3.14159274f) std::abort();
   call(1, kWalk), val(1, dir), log_entry(1, *e), val(1, dist), val(1, *walked);
-  return fake_walk(*e, dir, dist, walked);
+  return g_host ? g_host->walk(*e, dir, dist, walked) : fake_walk(*e, dir, dist, walked);
 }
 MSABI bool s_walk0(ledge::Entry* e, const uint64_t* one, float dist, uint8_t b, float* walked, uint64_t z, float pi,
                    uint64_t z2, uint64_t z3) {
@@ -210,11 +254,12 @@ MSABI bool s_walk1(ledge::Entry* e, const uint64_t* one, float dist, uint8_t b, 
 MSABI void s_walk_on(ledge::Entry* e, const uint64_t* one, float dist, uint8_t b, uint64_t z, float pi) {
   if (*one != 1 || b != 1 || z || pi != 3.14159274f) std::abort();
   call(1, kWalkOn), log_entry(1, *e), val(1, dist);
-  fake_walk_on(*e, dist);
+  if (g_host) g_host->walk_on(*e, dist);
+  else fake_walk_on(*e, dist);
 }
 MSABI uint32_t* s_entity_id(const uint64_t* h, uint32_t* out) {
   call(1, kEntityId), val(1, *h);
-  *out = fake_entity_id(*h);
+  *out = g_host ? g_host->entity_id(*h) : fake_entity_id(*h);
   return out;
 }
 MSABI uint8_t* s_params_init(uint8_t* p, uint32_t preset) {
@@ -278,6 +323,38 @@ struct PortContour final : ContourWorld {
   }
   float mover_height() override { return get<float>(c.mover, 0x70); }
   float wall_top_dy() override { return get<float>(c.base, 0x99c1904); }
+};
+
+// LS pass: the host world, with the calls the exe stubs log.
+struct PortHost final : ContourWorld {
+  const ledge::Entry* list(int l, int* n) override { return g_host->list(l, n); }
+  bool hasHunter() override { return g_host->hasHunter(); }
+  uint64_t resolve(uint64_t h) override { return g_host->resolve(h); }
+  const ledge::CurveXform* xform(uint64_t e) override { return g_host->xform(e); }
+  const uint8_t* ledgePath(uint64_t e) override { return g_host->ledgePath(e); }
+  bool guide(uint64_t e) override { return g_host->guide(e); }
+  void assign(ledge::Entry& d, const ledge::Entry& s) override {
+    call(0, kAssign), log_entry(0, s);
+    g_host->assign(d, s);
+  }
+  void refresh(ledge::Entry& e) override { call(0, kRefresh), log_entry(0, e), g_host->refresh(e); }
+  void from_hit(ledge::Entry& e, const LedgeHit& h) override {
+    call(0, kFromHit), log_hit(0, h), g_host->from_hit(e, h);
+  }
+  bool walk(ledge::Entry& e, int dir, float dist, float* walked) override {
+    call(0, kWalk), val(0, dir), log_entry(0, e), val(0, dist), val(0, *walked);
+    return g_host->walk(e, dir, dist, walked);
+  }
+  void walk_on(ledge::Entry& e, float dist) override {
+    call(0, kWalkOn), log_entry(0, e), val(0, dist);
+    g_host->walk_on(e, dist);
+  }
+  uint32_t entity_id(uint64_t h) override {
+    call(0, kEntityId), val(0, h);
+    return g_host->entity_id(h);
+  }
+  float mover_height() override { return g_host->mover_height(); }
+  float wall_top_dy() override { return g_host->wall_top_dy(); }
 };
 
 struct PortWorld final : World {
@@ -438,6 +515,224 @@ void set_actor(Rng& r, const Vec3& A) {
 
 void clear_logs() {
   c.log[0].clear(), c.log[1].clear();
+}
+
+struct Exe {
+  MSABI bool (*query)(void*, int, const LedgeQuery*, LedgeHit*, const uint64_t*, uint32_t);
+  MSABI bool (*next)(const void*, SegmentStep*, ledge::Entry*, const Vec3*);
+  MSABI void (*issue)(void*, ContourSearch*, const ledge::Entry*, const uint8_t*, uint8_t);
+  MSABI void (*search)(void*, Contour*, int, LedgeQuery*, uint8_t, uint8_t);
+  MSABI void (*contours)(void*);
+};
+
+struct LsScene {
+  Vec3 A, face;  // hero position, wall normal (out of the wall)
+  ledge::Entry edge;
+};
+
+// The hero on a wall below a roof edge point, its hunter's lists for that position, copied into the exe's
+// hunter (buffer 0).
+LsScene ls_scene(Rng& r, ledge::Hunter& h, tslp::LedgeWorld& w, const std::vector<uint32_t>& edges) {
+  LsScene s;
+  s.edge = {};
+  ledge::SetRef(s.edge, edges[r.next() % edges.size()] + 1, r.uni(0.0f, 1.0f), 0, nullptr, w);
+  const float k = r.chance(50) ? 1.0f : -1.0f;
+  s.face = {s.edge.side.x * k, 0.0f, s.edge.side.z * k};
+  const float d = r.uni(0.2f, 1.0f), along = r.uni(-1.0f, 1.0f), below = r.uni(-0.5f, 7.0f);
+  s.A = {s.edge.point.x + s.face.x * d + s.edge.tangent.x * along, s.edge.point.y - below,
+         s.edge.point.z + s.face.z * d + s.edge.tangent.z * along};
+  ledge::HunterFrame(h, s.A, {-s.face.x, 0.0f, -s.face.z}, w, w);
+  std::memset(c.hunter + kCountOff, 0, 18 * 4);
+  put(c.hunter, kBufOff, int32_t(0));
+  for (int l = 0; l < ledge::kLists; l++) {
+    put(c.hunter, kCountOff + l * 4, h.count[l]);
+    std::memcpy(c.hunter + kEntryOff + size_t(l) * 256 * 0x44, h.lists[l], size_t(h.count[l]) * sizeof(ledge::Entry));
+  }
+  return s;
+}
+
+void run_ls(ts::Checker& k, const Exe& x, int n, const std::string& path, float& wallTop) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f) {
+    std::fprintf(stderr, "cannot open %s\n", path.c_str());
+    std::exit(2);
+  }
+  const std::vector<char> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  tslp::LedgeWorld w(file.data());
+  msm2host::HostContourWorld host(w, 0.86f);
+  static ledge::Hunter hunter;
+  ledge::InitHunter(hunter, {}, {3.0f, 1.0f, 0.1f, 12.0f});
+  host.setHunter(&hunter);
+  const tslp::View& v = w.view();
+  g_objs.assign(v.header->path_count, LsObj{});
+  std::vector<uint32_t> edges;
+  for (uint32_t i = 0; i < v.header->path_count; i++) {
+    const ledge::CurveXform* xp = &w.xform(i);
+    std::memcpy(g_objs[i].b, &xp, 8);
+    if (v.paths[i].perch_type == 3) edges.push_back(i);
+  }
+  g_host = &host;
+  k.eq_bytes(bytes(host.wall_top_dy()), bytes(wallTop), "0x99c1904", 0);
+  put(c.mover, 0x70, host.mover_height()), put(c.mover, 0x78, 0.4f);
+  PortHost ph;
+  PortWorld pw;
+  Rng r(11);
+  int n_hit = 0, n_next = 0, n_undef = 0, n_pending = 0, n_contour[3] = {}, n_list[3] = {};
+  for (int i = 0; i < n; ++i) {
+    const LsScene s = ls_scene(r, hunter, w, edges);
+    const Vec3 A = s.A, face = s.face;
+    c.hasActorM = true;
+    c.actorM.r[3] = {A.x, A.y, A.z, 1};
+    const uint64_t m = uint64_t(&c.actorM);
+    std::memcpy(c.actor, &m, 8);
+    put(c.cache, 0x270, uint64_t(c.hunter));
+    host.setHunter(&hunter);
+    for (int j = 0; j < 3; j++) n_list[j] += hunter.count[1 + 3 * j] > 0;
+
+    // 0xf9ede0.
+    {
+      LedgeQuery qa = random_query(r, {A.x, A.y + r.uni(-0.5f, 2.0f), A.z}, face);
+      const int list = r.chance(80) ? int(1 + 3 * (r.next() % 3)) : int(r.next() % 9);
+      int cnt;
+      const ledge::Entry* es = host.list(list, &cnt);
+      if (cnt && r.chance(15)) {
+        const ledge::Entry& e = es[r.next() % cnt];
+        qa.basis.r[3] = {e.point.x, e.point.y, e.point.z, 1};
+        if (r.chance(50)) qa.fwd0 = qa.fwd1 = 0.0f;
+        if (r.chance(50)) qa.maxBehind = 0.0f;
+        if (r.chance(50)) qa.align0 = qa.align1 = 0.0f;
+      }
+      LedgeQuery qb = qa;
+      qa.skipEntity = qb.skipEntity = 0;
+      if (cnt && r.chance(10)) {
+        const uint64_t h = es[r.next() % cnt].handle;
+        qa.skipEntity = uint64_t(ls_obj(h)), qb.skipEntity = h;
+      }
+      uint64_t ska[4], skb[4];
+      const uint32_t nskip = uint32_t(r.next() % 5);
+      for (int j = 0; j < 4; j++) {
+        skb[j] = cnt && r.chance(70) ? es[r.next() % cnt].handle : 1 + r.next() % g_objs.size();
+        ska[j] = uint64_t(ls_obj(skb[j]));
+      }
+      LedgeHit ha, hb;
+      for (auto& b : reinterpret_cast<uint8_t(&)[sizeof ha]>(ha)) b = uint8_t(r.next());
+      hb = ha;
+      clear_logs();
+      c.ssUndef = false;
+      const bool ra = x.query(c.hunter, list, &qa, &ha, ska, nskip);
+      const bool rb = query(qb, list, ph, skb, nskip, &hb);
+      ha.entity = ls_handle(ha.entity);
+      if (c.ssUndef) {
+        n_undef++;
+      } else {
+        k.eq_u32(rb, ra, "LS 0xf9ede0 result", i);
+        k.eq_bytes(bytes(hb), bytes(ha), "LS 0xf9ede0 hit", i);
+        k.eq_bytes(c.log[0], c.log[1], "LS 0xf9ede0 calls", i);
+      }
+      n_hit += ra;
+    }
+    // 0xfa18c0.
+    {
+      int cnt;
+      const ledge::Entry* es = host.list(4, &cnt);
+      const uint64_t h = cnt && r.chance(50) ? es[r.next() % cnt].handle : s.edge.handle;
+      const ledge::CurveXform& xf = *host.xform(h);
+      const uint32_t nn = xf.curve.npts, segs = (xf.curve.flags & 1) ? nn : nn - 1;
+      SegmentStep sa{};
+      sa.base = uint32_t(r.next() % segs);
+      sa.back = uint32_t(r.next() % 3), sa.ahead = uint32_t(r.next() % 3);
+      sa.seg = uint32_t(r.next());
+      SegmentStep sb = sa;
+      ledge::Entry ea{};
+      ledge::SetRef(ea, h, r.uni(0, 1), uint8_t(r.chance(50)), nullptr, w);
+      ledge::Entry eb = ea;
+      const Vec3 P = {A.x + r.uni(-3, 3), A.y + r.uni(-1, 4), A.z + r.uni(-3, 3)};
+      clear_logs();
+      const bool ra = x.next(ls_obj(h), &sa, &ea, &P);
+      const bool rb = next_segment(xf, sb, eb, P, ph);
+      k.eq_u32(rb, ra, "LS 0xfa18c0 result", i);
+      k.eq_bytes(bytes(sb), bytes(sa), "LS 0xfa18c0 step", i);
+      k.eq_bytes(bytes(eb), bytes(ea), "LS 0xfa18c0 entry", i);
+      k.eq_bytes(c.log[0], c.log[1], "LS 0xfa18c0 calls", i);
+      n_next += ra;
+    }
+    // 0xf52650.
+    {
+      alignas(16) static WallContourProbe pa, pb;
+      make_probe(r, pa, A, face);
+      pb = pa;
+      const ledge::Entry e = s.edge;
+      const uint8_t* lp = host.ledgePath(e.handle);
+      const int ci = int(r.next() % 3);
+      clear_logs();
+      c.nextReq = 100;
+      x.issue(&pa, &pa.contour[ci].search, &e, lp, uint8_t(r.next()));
+      c.nextReq = 100;
+      issue_ledge_test(pb, pw, ph, pb.contour[ci].search, e, lp);
+      k.eq_bytes(bytes(pb), bytes(pa), "LS 0xf52650 probe", i);
+      k.eq_bytes(c.log[0], c.log[1], "LS 0xf52650 calls", i);
+    }
+    // 0xf50320.
+    {
+      alignas(16) static WallContourProbe pa, pb;
+      make_probe(r, pa, A, face);
+      pb = pa;
+      LedgeQuery qa = random_query(r, A, face), qb;
+      qa.skipEntity = 0;
+      if (r.chance(50)) {
+        qa.maxAhead = r.uni(0.1f, 3.0f), qa.maxBehind = r.uni(0.5f, 3.0f), qa.maxLateral = r.uni(0.2f, 1.0f);
+        qa.minDy = 0.0f, qa.maxDy = r.uni(2.0f, 24.0f), qa.include = r.chance(50), qa.exclude = 0;
+      }
+      qb = qa;
+      const int list = r.chance(80) ? int(1 + 3 * (r.next() % 3)) : int(r.next() % 9);
+      const bool multi = r.chance(50);
+      const int ci = int(r.next() % 3);
+      pa.contour[ci].search.pending = pb.contour[ci].search.pending = 0;
+      clear_logs();
+      c.nextReq = 100;
+      c.ssUndef = false;
+      x.search(&pa, &pa.contour[ci], list, &qa, multi, uint8_t(r.next()));
+      c.nextReq = 100;
+      search_contour(pb, pw, ph, pb.contour[ci], list, qb, multi);
+      if (c.ssUndef) {
+        n_undef++;
+      } else {
+        k.eq_bytes(bytes(pb), bytes(pa), "LS 0xf50320 probe", i);
+        k.eq_bytes(bytes(qb), bytes(qa), "LS 0xf50320 query", i);
+        k.eq_bytes(c.log[0], c.log[1], "LS 0xf50320 calls", i);
+      }
+      n_pending += pa.contour[ci].search.pending;
+    }
+    // 0xf55ff0.
+    {
+      alignas(16) static WallContourProbe pa, pb;
+      make_probe(r, pa, A, face);
+      for (Contour& kk : pa.contour) kk.search.pending = 0;
+      pb = pa;
+      const bool has = !r.chance(3);
+      put(c.cache, 0x270, has ? uint64_t(c.hunter) : 0);
+      host.setHunter(has ? &hunter : nullptr);
+      clear_logs();
+      c.nextReq = 100;
+      c.ssUndef = false;
+      x.contours(&pa);
+      c.nextReq = 100;
+      issue_contours(pb, pw, ph);
+      if (c.ssUndef) {
+        n_undef++;
+      } else {
+        k.eq_bytes(bytes(pb), bytes(pa), "LS 0xf55ff0 probe", i);
+        k.eq_bytes(c.log[0], c.log[1], "LS 0xf55ff0 calls", i);
+      }
+      for (int j = 0; j < 3; j++) n_contour[j] += pa.contour[j].search.pending;
+    }
+  }
+  g_host = nullptr;
+  std::fprintf(stderr,
+               "LS (%zu roof edges of %u paths): lists 1 / 4 / 7 non-empty %d / %d / %d; 0xf9ede0: %d hits; "
+               "0xfa18c0: %d steps; 0xf50320: %d pending; 0xf55ff0: pending %d / %d / %d; %d skipped\n",
+               edges.size(), v.header->path_count, n_list[0], n_list[1], n_list[2], n_hit, n_next, n_pending,
+               n_contour[0], n_contour[1], n_contour[2], n_undef);
 }
 
 }  // namespace
@@ -646,5 +941,9 @@ int main(int argc, char** argv) {
                n_hit, n_skip, n_next, n_undef);
   std::fprintf(stderr, "0xf50320: %d pending; 0xf55ff0: pending %d / %d / %d, %d retries, %d with calls\n", n_pending,
                n_contour[0], n_contour[1], n_contour[2], n_retry, n_issue);
+  float& wallTopSlot = o.exe.ref<float>(0x99c1904);
+  wallTopSlot = wallTop;
+  run_ls(k, {o_query, o_next, o_issue, o_search, o_contours}, n / 5,
+         std::string(argv[1]) + "/../gta/ledgepaths/gta_ledgepaths.tslp", wallTopSlot);
   return k.report();
 }
