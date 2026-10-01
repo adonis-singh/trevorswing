@@ -2,30 +2,52 @@
 
 ## Handoff
 
-- Swarm agent `zip-port` (was workstream `port-zip`): MSM2 web-zip port and the GTA host web zip. Owns
-  `port/zip/`, `port/include/msm2/zip*.h`, `tests/zip/`, `harness/hook/specs/testset/zip.spec`,
-  `harness/pads/testset/zip_*`, `harness/testset/zip_*.json`, `docs/re/webzip.md`, this log, and
-  `gta/plugin/src/msm2host/zip.{h,cpp}`, `gta/plugin/tools/zip_tuning.py`. swing-host owns `ported.cpp` /
-  `air.cpp`, where HostZip gets wired in (contract on the board 10-01 03:35 and in the zip.h comments).
-- Lock: none held. Recording: `data/scratch/port-zip/record_when_free.sh <session> <pad> <hero>` (waits for
-  the lock; run it with the shell in the background). Pads: `harness/pads/testset/zip_wall.pad`, `zip_fan.pad`.
+- Swarm agent `zip-port` (was workstream `port-zip`): MSM2 web-zip port, the HeroTraversalTracker functions the
+  zip calls, and the GTA host web zip. Owns `port/zip/`, `port/include/msm2/zip*.h`, `tests/zip/`,
+  `harness/hook/specs/testset/zip.spec`, `harness/pads/testset/zip_*`, `harness/testset/zip_*.json`,
+  `docs/re/webzip.md`, this log, `gta/plugin/src/msm2host/zip.{h,cpp}`, `gta/plugin/tools/zip_tuning.py`, and
+  `port/include/msm2/tracker.h`, `port/tracker/{fall_mode,momentum}.cpp`, `tests/tracker/tracker_test.cpp`,
+  `harness/hook/specs/testset/tracker.spec`. swing-host owns `ported.cpp` / `air.cpp` (HostZip is wired there;
+  a1d7674 added the tracker arguments with the file free).
+- Lock: none held. Recording: `data/scratch/port-zip/record_when_free.sh <session> <pad> <hero> [<spec> ...]`
+  (waits for the lock; start it as a background shell job, nohup does not survive). Pads:
+  `harness/pads/testset/zip_wall.pad`, `zip_fan.pad`, `web_zip.pad`.
 - Build privately: `data/scratch/port-zip/mybuild.sh <targets>` (other agents' modified files replaced by
-  HEAD, except engine/ and tests/camhost/ whose CMake lists untracked files); binaries in
-  `data/scratch/port-zip/build/tests/zip/`. Before committing shared files: `tools/headcheck.sh`.
+  HEAD); binaries in `data/scratch/port-zip/build/tests/`. Check `grep -iE "error|FAILED"` on its output.
+  Before posting a commit: `tools/headcheck.sh`.
 - Tests: zip_enter, zip_driver, zip_check, zip_exit, zip_motion, zip_probes, zip_target, zip_td, zip_oracle,
-  zip_mgr (HeroWebZipManager), zip_ctx (context flags 0x11414b0), zip_host (HostZip chained over a session).
-- zip_host: `zip_host data/recordings <list>`; tuning `data/gta/tuning/zip.tzt` from
-  `gta/plugin/tools/zip_tuning.py data/gta/tuning/zip.tzt port-zip-13 port-zip-11`. Passes on port-zip-13
-  and on the re-recorded testset.new sessions done at 03:45 (abilities_ground, corners_turns, fall_rt100,
-  fall_rt130). The 01:36 test set lacks the manager hooks (sessions print skipped).
+  zip_mgr, zip_ctx, zip_host (HostZip chained over a session), tracker (tests/tracker). Session lists in
+  `data/scratch/port-zip/`: tsnew.txt (7 testset.new), ts13.txt, trk1.txt (dev/tracker-1).
+- dev/tracker-1 (web_zip pad, Miles, 04:20) is the only session with tracker.spec and the first with both the
+  manager hooks and the context head/tail dumps: zip_host and tracker pass on it with 0 mismatches.
+- zip_host tuning `data/gta/tuning/zip.tzt` (TSZIP003) from
+  `gta/plugin/tools/zip_tuning.py data/gta/tuning/zip.tzt port-zip-13 port-zip-11`.
 - Host inputs still taken from the recording (the GTA host must produce them): macro bits of unhosted states,
-  tracker state 0xf2fcd0, wall plane, mover plane, mover mode 1, slingshot aim, registered zip points (cone).
+  wall plane, mover plane, mover mode 1, slingshot aim, registered zip points (cone), ability locks.
 - Not ported: the zip-point list ranking (0x11512e0/0x114df80/0x1457670/0x14582a0, never used in free roam),
   zip point curve 0x310f440, the perch-entity lookup of the fan (0 occurrences), the vf+0xb0 entity dispatch
   0x13954d0, the animation side of the processor (anim_time, attach events +0x12e/+0x1b8..+0x1ba).
-- Next: zip_tm_down/zip_tm_press hooks (button gate of TM_TransitionWebZip) are in zip.spec since e321cfe and
-  need the next re-record; until then zip_host derives the press from the call reaching the query. Run all
-  zip tests on the promoted 02:52 set.
+- Next: tracker.spec and the zip_tm_down/zip_tm_press hooks wait for the next re-record; then run all zip
+  tests and tracker on the full set. Uncovered tracker branches: the +0x76c fall-mode lock, FallMomentum's
+  long branch (+0xc04/+0xc0c).
+
+## 2026-10-01 04:50 — Tracker port, context head/tail in HostZip, final camera
+
+- HostZip runs perch-issue's ContextHead/ContextTail (c4a156f). New ZipFrame inputs: `cameraFinal`, `fovRad`;
+  config words +0x22c/+0x230 (3.0, 40.0) in zip.tzt (TSZIP003).
+- The context camera +0x94 is HeroCameraManager vf17 0x1059220 with flag 1: 0x2985240 takes the camera
+  system's final camera (list +0x78 of .data 0x9efee10, with shake and roll) when set; vf16 takes the base list
+  and the override handles. It is not the previous frame's vf16 matrix (3167 of 3258 frames differ on
+  dev/tracker-1). Renamed to `cameraFinal` (cbd84fe); the host passes its camera.
+- Tracker port (0af53b0, a6a74b2): SetFallMode 0xf329f0, JumpState 0xf2fcd0, SetReleaseBlend 0xf33110,
+  FallMomentum 0xf2d8d0 with 0xf2fe00/0xf30000, momentum reward 0xf37ca0. `tracker::Tracker` overlays the
+  0x780 tracker bytes. tracker.spec extends existing hook names (merge) plus `trk_bonus` 0x15969b0.
+  dev/tracker-1: tracker_fall_mode 691, tracker_release 216, tracker_momentum 1320 checks, 0 mismatches.
+- The zip's 0xf33110 calls pass (ratio/2, ratio) (7241b70); zip_ct 1283 / 0 on testset.new.
+- zip_host on dev/tracker-1: query 298,380 / start 1,527 / zip 3,437 / target 38,792 (head/tail on all 3,258
+  frames; 241 frames with an ability lock held masked), 0 mismatches. Driver +0x317 is never written (masked).
+- HostZip uses the ported tracker (a1d7674): ported.cpp passes `tun_->trk`, `tun_->cfg + 0xc00` and a
+  TrackerHost (FallModeTag stand-in, BonusSum 1.0).
 
 ## 2026-10-01 03:35 — HostZip, constructors, host inputs
 
