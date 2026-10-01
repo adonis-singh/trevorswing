@@ -237,18 +237,22 @@ game's rules name 12 of them:
 | 0x8ce50515 | 71 | player speed, \|position - previous 0x3f585a0\| / time step [0x2e97274], 0x9611b0; Init keeps its pointer at entity +0x4720 |
 | 0x98ace024 | 33 | the entity, 0x1df5974 |
 | 0x622cc27c | 19 | the entity, 0x1df5989 |
-| 0x93c9a4a0 | 9 | (xmm12 - [0x481c338]) * [0x47125b4], 0xa32ad0 |
-| 0xcd89bafa | 6 | weather wind speed [0x47125cc] (CWeather +0x1af4) / [0x266c198], 0xa32380 |
+| 0x93c9a4a0 | 9 | (1 - [0x481c338]) * rain (CWeather +0x1adc), weather audio 0xa32ad0 |
+| 0xcd89bafa | 6 | wind speed (CWeather +0x1af4) / 12, weather audio 0xa32380 |
 | 0x85e73305 | 4 | listener z 0x3fa07c8 (x 0xe67cf42f, y 0xa3c06eb7) |
 | 0xd38cc888 | 4 | 0x2e4210: float table 0x2fa8b5c indexed through 0x2fa6d90 / 0x2fa8b7e / TLS +0x590 |
-| 0x2930166a | 3 | [0x247b2e4] - [0x471258c] (CWeather interp +0x1ab4) |
+| 0x2930166a | 3 | the 0x93c9a4a0 value smoothed by 0xa85280 (weather audio +0x588), 0xa32ad0; 0xb6749cc4 next to it is CWeather +0x1b00 |
 | 0x8be286cd | 3 | 0x1db6430(0x3f4afe0, 0, &out) |
 | 0x7ee44d8b | 2 | player z (x 0xa39016e6, y 0x91297215; 0xd3cc30, ped +0x90) |
 | 0x34596512 | 1 | special case at 0xa88263 |
 | 0xa72e8703 | 56 | not a variable: a built-in sound parameter (0x1fac280) |
 
 0x9611b0 is the game thread's audio update; it sets the player, speed and listener variables and calls the entity
-update at 0x962163. AmbientAudio sets those and the wind one in that order. A missing variable makes its condition
+update at 0x962163. AmbientAudio sets those in that order. The weather audio entity 0x3f58fe0 (vtable 0x2618380:
+constructor 0xa31d00 from the audio init 0xa51980, Init vf 0x38 0x958ee0 from 0x958800, update vf 0x50 0xa31ea0:
+0xa31f00, wind 0xa32380, rain 0xa32ad0, 0xa33ae0, 0xa33dc0) sets the weather ones; the ambient entity also reads it
+(0xa37860 at 0x1df5112). The engine runs its translation (lifted/a31d00, 958ee0, a31ea0) before the ambient entity;
+what calls vf 0x50 in GTA, and so the order, is not located. A missing variable makes its condition
 pass. Categories: manager 0x3f9fee0 (lookup 0xa821c0), +0x84 count - 1, +0x88 a sorted array of {pointer, hash},
 16 bytes each; the result goes only into CreateSound's init parameters. A sound's fields the entity reads: +0x28
 reference, +0x62 bucket, +0x80 settings index, +0x89 flags (bit 4 prepared).
