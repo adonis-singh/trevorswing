@@ -120,3 +120,43 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   (no traversal row above "ported" until the side-by-side video exists). `PENDING.md` rewritten to match.
 - Work moved to a swarm of `cursor-agent` processes (17 running at 01:45). Lead added `tools/headcheck.sh`
   (clean worktree build of HEAD: all 68 test executables, engine, mingw plugin): PASS at 30ba592.
+
+## 2026-10-01 02:35 — Core exact on the 18-session test set; ported swing runs in GTA (lead, from board evidence)
+
+- testset-verify run 1 (all 65 ctest tests at 8f200c1, 18 sessions, `docs/log/testset-verify.md`,
+  `tools/verify_run.sh`, `tools/verify_table.py`): 45 tests 0 mismatches with checks on the test set.
+  Owner reruns on the same 18 sessions, 0 mismatches each:
+  - swing (swing-port): swing_physics 5,153,252 checks; swing_motion 5,221,811; swing_motion_oracle
+    5,392,673; swing_physics_oracle 5,153,252; swing_motion_shadow 10,762,544; swing_motion_variants
+    83,445,413; swing_shadow 1,495,159,989.
+  - state (state-port): 14 of 15 state_* tests (e.g. state_swing_exit 422,993, state_air_exit 1,749,977,
+    state_air_motion 2,288,845). state_fall_proc had 4 mismatches (graph +0x74 bit 2 set by anim var
+    setters); fixed in cafcd6d, 0 mismatches on dev/port-state-dev5; it needs the next re-record.
+  - zip (zip-port): all zip tests, e.g. zip_fan 3,894,253, zip_fallback 1,430,719, zip_aim 185,079.
+  - launch (launch-port): 6/6 launch tests (select 649k–5.36M per session; velocity/motion/flight/enter
+    only in the 4 sessions with launches).
+  - attach: attach_rec 12.75M and attach_oracle 261M checks on 18/18; attach_host 7,879,045 checks.
+  - math_rec: 19,675,226 checks.
+  - abilities: swing_corner 114,402, charge_jump 308,975, dive 44,566, slingshot after a test fix.
+  - anim: anim_swing 102,788 and anim_zip on the test set alone.
+- Open on the test set:
+  - camera_position/camera_frame: 1 frame in zip_wall, a blend start missing.
+  - smoke_dt: peter_zip_wings recorded calls before its first FRAME record; recorder fixed in ce071b7.
+  - anim_vars has no test-set evidence (callers filter).
+  - 61 hooks are never called in any session (posted per owner on the board; owners are justifying or
+    adding pads).
+- Status stays "ported" for traversal rows until the GOAL "Feel" side-by-side exists.
+- Step 4: swing-host's 42c732a runs the ported swing in the GTA plugin in place of the stand-in. It uses
+  the ported state machine, UpdateMotion, anim driver update and attach-port's HostHunter. Tuning comes
+  from testset/high_swings. airtest ALL PASS; offline run over LS collision: jump -> 4 ported swings.
+  In GTA, sbs_high_swings-20261001-021639: 15 entries/exits, one 68-frame ported swing. Still stand-ins:
+  the camera, air motion (swing-host claim), floor queries (attach-port DropoffHunter, ported and oracle
+  exact).
+- New ports, dev or oracle exact: StickWorldDirection 0x144e060 (msm2-harness); DropoffHunter
+  (attach-port, 15.2M oracle checks); LedgePath curves, loader and hunter list filler (volumes);
+  web wings frame update and sub-steps (abilities, 11,644 checks); HeroWebZipManager and the zip context
+  flags (zip-port).
+- Phase 2: tse_game runs the msm2host traversal unchanged over EngineWorld (.tsvol + engine BVH
+  collision): data/engine/game/run1/swing_street_engine.mp4.
+- HEAD build check (tools/headcheck_loop.sh) caught a break at ede1eea (engine main.cpp, attach
+  host_hunter.cpp); fixed at 426c735, 15 min later.
