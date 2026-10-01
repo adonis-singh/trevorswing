@@ -2,8 +2,8 @@
 
 ## Handoff
 
-State (10-01 04:15): perch targeting ported and host-verified; now porting the ZipToPointLaunch driver side
-(claimed from launch-port at 04:03).
+State (10-01 04:55): perch targeting ported and host-verified; the ZipToPointLaunch driver side (claimed from
+launch-port at 04:03) is ported and tested.
 - Perch port: `port/launch/issue.cpp`, `port/include/msm2/launch_issue.h`: 0x10c0f70 IssueSweeps and helpers
   (0x1457040, 0x1458040, 0x10bf850, 0x10c1e40, 0xf97c90, 0x1457130/0x1457440/0x1457590/0x14578a0), 0x10c5520
   UpdateTargetChange, ResolveFrame (0x10be6c0), 0x10c5a60 SetupTargeting, 0x10c00d0 MarkupCandidates,
@@ -21,16 +21,25 @@ State (10-01 04:15): perch targeting ported and host-verified; now porting the Z
   default list +0x510; entry with +8 == mode, else the last mode-0 entry. 1,844 of 1,844 recorded calls match.
 - 0x11414b0 numeric part (zip-port's file): ContextHead/ContextTail in port/zip/webzip_context.cpp,
   tests/zip/zip_ctxnum_test.cpp. c1c0 false, floor -1e30 / id 0, lock true. XZ->3D blend weight 0 always.
-- Driver side (in progress): `port/launch/driver.cpp`, `port/include/msm2/launch_driver.h`: CheckExits
-  (CheckTransitions 0x13a5ae0 up to the launch jump block) and PathBlocked 0x13aa810 behind ExitQueries.
-  Test `launch_driver` (tests/launch/driver_test.cpp) replays pl_check with the callee hooks of
-  harness/hook/specs/testset/launch_driver.spec (uncommitted until dev/perch-issue-3 shows every hook
-  installs; data/tmp/rec_issue3.sh, log data/scratch/perch-issue/rec3.log). Driver RE notes below.
+- Driver side, all ported (`port/launch/driver.cpp`, `port/include/msm2/launch_driver.h`, the driver struct is
+  launch-port's `ZipToPointLaunchLocal` in launch.h): CheckExits (CheckTransitions 0x13a5ae0 up to the launch
+  jump block), PathBlocked 0x13aa810, BatchB 0x13a8b30 (dodge sphere, Update 0x13aa320, PathClear 0x13a9b50,
+  AimOffset 0x13a8810, camera request), ExitProbe 0x13ab030, UpdateSounds 0x13aae70, UpdateFade 0x13abba0,
+  OnExit 0x13a6ba0 behind ExitFx. Engine work goes through ExitQueries/BatchQueries/ProbeQueries/DriverFx/ExitFx.
+- `launch_driver` (tests/launch/driver_test.cpp) on dev/perch-issue-3 (list data/scratch/perch-issue/dev3.txt):
+  165,293 checks, 0 mismatches (141 checks, updates, batch B, sound updates; 88 fades; 23 exit probes).
+  `launch_driver_oracle` (tests/launch/driver_oracle.cpp, needs the game exe): AimOffset 2M, PathClear,
+  ExitProbe, OnExit 200k each, 0 mismatches. The OnExit oracle logs every patched engine call on both sides.
+  launch_driver.spec is in testset/ (b4abf76) for the next re-record.
+- Commits: 45f5860 exits, b4abf76 batch B/Update/spec, f2d76b4 path clear + oracle, 72116ed + f9a1fb4 exit
+  probe, 51e4078 sounds/fade, d90788e OnExit.
+- Git trap: `git commit -- <path>` commits the working tree file. For files with others' uncommitted edits
+  (launch.h, PENDING.md) hash-object a patched HEAD copy, `git update-index --cacheinfo`, plain `git commit`.
 - Build: when msm2port does not build because of someone else's file, build the test object with ninja and
   link it by hand against build/port/libmsm2port.a and build/tests/libtsrec.a (data/tmp/pi/).
 
-Next: launch_driver on dev/perch-issue-3, commit launch_driver.spec; then port Update 0x13aa320, PathClear
-0x13a9b50, ExitProbe 0x13ab030, the batch B dodge sphere, 0x13abba0, 0x13aae70, OnExit 0x13a6ba0.
+Next: wire CheckExits/BatchB/ExitProbe/UpdateSounds/UpdateFade/OnExit into HostLaunch with launch-port; re-run
+launch_driver on the re-recorded test set.
 
 ## Notes
 
