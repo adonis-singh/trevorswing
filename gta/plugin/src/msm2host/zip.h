@@ -178,6 +178,8 @@ public:
     virtual msm2::zip::EffectsWorld::Reaim reaim(const Vec3& dir, bool toEntity, bool f305) = 0;
     virtual uint32_t followMode() = 0;  // cm +0x788
     virtual void exit(bool tweak) = 0;  // vf21: ZipCamera::exit
+    // vf21's cm vf+0xc0 0x1059ff0(&local, asset, "Web Zip Exit", stopPrev 0, flag 1): HostShakes::spawn.
+    virtual void shake(uint64_t asset) = 0;
 };
 
 // MSM2's registered zip points: 0x146c570 returns the closest point of the list at .data 0xb262fa0 within `deg`

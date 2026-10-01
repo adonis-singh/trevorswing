@@ -1182,6 +1182,7 @@ private:
         }
         uint32_t followMode() override { return o->camera_.controller().mode; }
         void exit(bool tweak) override { cam().exit(tweak); }
+        void shake(uint64_t asset) override { o->shakes_.spawn(asset, true); }
     };
 
     void lockAdd(uint32_t index) { msm2::abilitylock::Add(lock_, index, 2, 0.0f, now_); }

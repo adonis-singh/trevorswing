@@ -352,8 +352,8 @@ struct HostZip::Impl final : z::FanWorld,
     void ReleaseBlend(float a, float b) override { msm2::tracker::SetReleaseBlend(*trk, *trackerHost, a, b); }
 
     // ---- ExitWorld (0x1394af0, 0x1380400). vf21's forced mode clear and Z override go to the ZipCameraHost as one
-    // exit(tweak) after the exit. STAND-IN: no base state flags (+0x138) on the host; the camera shake, the sling's
-    // SwingCam 0xf73920 and the exit event 0x2a3eea0 not hosted. The host turns on neither cache component.
+    // exit(tweak) after the exit. STAND-IN: no base state flags (+0x138) on the host; the sling's SwingCam 0xf73920
+    // and the exit event 0x2a3eea0 not hosted. The host turns on neither cache component.
     void BaseExit() override {}
     bool CameraPresent() override { return true; }
     void ClearForcedMode() override { exitTweak = false; }
@@ -361,7 +361,7 @@ struct HostZip::Impl final : z::FanWorld,
     bool HtmF7ffBit2() override { return f->htm389b0; }
     uint32_t FollowMode() override { return cam->followMode(); }
     void SwingCamZOverride() override { exitTweak = true; }
-    void ExitShake() override {}
+    void ExitShake() override { cam->shake(0x8b5c2011e9ed6036); }  // CameraConfig.ShakeWebZipTrigger
     bool Component88Off() override { throw std::logic_error("web zip +0x311 component on the host"); }
     bool Component1b0Off() override { throw std::logic_error("web zip +0x30c component on the host"); }
     void ExitEvent() override {}

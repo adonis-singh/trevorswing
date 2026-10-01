@@ -193,6 +193,7 @@ struct Run {
     msm2::zip::EffectsWorld::Reaim reaim(const msm2::Vec3&, bool, bool) override { __builtin_trap(); }
     uint32_t followMode() override { __builtin_trap(); }
     void exit(bool) override {}
+    void shake(uint64_t) override { __builtin_trap(); }
   } camera;
   msm2host::HostZip zip;
   msm2host::ZipLedgeWorld ledges;

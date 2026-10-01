@@ -184,7 +184,10 @@ degrees the stick is held to the zip direction. AutoLaunchSling OnExit 0x1380400
 with `+0x309` 0x105c380(cm, 0, 0); then, when 0x105e270(cm, 0) and not 0x11389b0(HTM) (HTM +0x7ff bit 2), and
 `full` or (`+0x312` and none of `+0x2fc, +0x2fd, +0x301, +0x309, +0x30a` and cm+0x788 == 8): SwingCam Z override
 0xf745f0(cm+0xc98, {1.6, 1.33, -1, -20, 1.5, -8, -25, 8}), and with `[cache+0x80]` the camera shake cm vf 0xc0(&tmp,
-0x107dad0(c)+0x26c, "Web Zip Exit", 0, 1).
+0x107dad0(c)+0x26c, "Web Zip Exit", 0, 1). 0x107dad0 is SharedHeroConfig.CameraConfig (+0xe28), so the asset is
+ShakeWebZipTrigger (+0x260, id at ref+0xc) = camerashake_webzip_trigger.config, 0x8B5C2011E9ED6036; the handle
+goes to a local and is never stopped. This is the zip's only shake: "Web Zip Exit" has one reference, and the
+other vf+0xc0 calls in 0x1380000..0x13a0000 are the web tunnel yank (ShakeWebRushFlight) or the states' own vtables.
 
 **CheckTransitions 0x1394750**:
 1. if none of `+0x307, +0x306, +0x308`: `[+0x110] vf+0x700(0x7855324c)` true -> return true.

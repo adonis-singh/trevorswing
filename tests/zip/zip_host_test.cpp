@@ -230,6 +230,7 @@ struct RecCamera final : msm2host::ZipCameraHost {
   }
   uint32_t followMode() override { fail("vf21's follow mode is not recorded", frame); }
   void exit(bool) override { exits++; }
+  void shake(uint64_t) override { fail("vf21's exit shake is not recorded", frame); }
 };
 
 // HTM vf129 (zip_crest) and the AutoLaunchSling CheckTransitions' ledge crest (zip_sling_check): answers from
