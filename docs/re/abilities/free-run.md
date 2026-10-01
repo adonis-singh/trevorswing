@@ -187,15 +187,43 @@ The decompile prints `comiss a, b; ja skip` and `jae skip` as `if (a <= b)` and 
 NaN case: the original lets NaN through these tests. The candidate lateral and dy tests, the 0.3 m test and all
 four pair tests are of this kind; the oracles feed NaN, infinity and -0 to catch it.
 
-Results (0x109ff00): the two sweep result passes 0x109f2f0; sweep results +0x6130..+0x613c (flag +0x61d0, clears
-+0x6121); 0x109fbc0; the +0x5d14 block (+0x5c74..+0x5c80, +0x5c90; a hit less than 0.35 above +0x5c38 clears
-+0x5c65; +0x5c67 = 0xf0c150(7, 5, actor)); 0x109f510 (flag +0x62f4; probes +0x6270 + 4i, distances +0x62b0, flags
-+0x6239..+0x6243, hit +0x6248); 0x10a44f0 (flag +0x6322: the result +0x5b40 against +0x60f0 by angle from +0xec,
-2 degrees, and distance); 0x10a4320 (flag +0x61f4: height window -0.25..3.1 above +0x88, clears +0x61f5).
+The results phase 0x109c640 (ResultsPhase, port/freerun/results.cpp) checks compFlags, sets indoor (+0x6323 =
+0x14543b0(actor), which also picks the config block in 0x10a06c0), resets runCount (+0x631c) when +0x6320 is set
+and +0x6321 clear or counts one when both are set, clears both, clears perchFlagB and perchHandle and, while
+perched, fills them from the actor's LedgeRef component (0xb215be0): its handle +0x7c resolved, that entity's
+LedgePath component flag 0xb and link id. Then Results 0x109ff00. Its debug draw (.data 0xb220980) is left out.
 
-Queries, each first running 0x109ff00: 0x10a0730 the result +0x5b30 when +0x5b71, else null; 0x10a0920(c, any,
-perch) the first target with +0x41 set and (any or +0x42 clear), null with perch when that target has +0x5f
-clear, +0x64 set and +0x61f5 set; 0x10a1260(c, any) the same over the next list.
+Results 0x109ff00 reads each validation's results once: every block starts by clearing its issued flag, so the
+getters can call it again. Collision results come from Coll_GetResult 0x2beea10 by handle, positions from
+CollResult_HitPosition 0x2bf1a40(result, 0).
+- Chains (0x109f2f0, both lists, its origin argument unused): with issued, a hit on sweep 0 while sweep 2 or 3 also
+  hit clears the target. Otherwise the flat distance from the target to sweep 1's hit (10 without one) must be at
+  least config +0x1c, or the target kind4; a kept target gets +0x1c..+0x27 zeroed.
+- The volume target +0x60e0 (issued +0x61d0, sweeps +0x6130): blocked when sweep 0 or 1 and sweep 2 or 3 hit. Its
+  writer 0x109e3f0 (from the volume list +0x60d0) has no caller in the exe, so in play it is never clear.
+- Step-up (0x109fbc0): blocked the same way. While clear, the forward ray's flat hit distance (1e30 without) sets
+  land[3] when over 7; land[0..2] start at 1. Each land sweep up to that distance: a miss clears land[3]; a drop
+  below the target over 0.33 clears land[0] nearer than 1.6 m and land[1] nearer than 3.1 m, over 0.75 clears
+  land[2] nearer than 2.1 m; over 1.5, or under 0.5 from the fourth sweep on, clears land[3].
+- Run launch (+0x5d14): blocked the same way; a drop hit under 0.35 below fit.point clears it; then
+  fit.nearDropoff = 0xf0c150(actor, 7, 5).
+- Melee vault (0x109f510): blocked when also one of the two entity sweeps hit. While clear, markup[0..2] = 1, 0, 0,
+  land[0..2] = 1, land[3] = whether meleeVaultEntity names an entity. Land sweeps up to the ray distance: a hit
+  under 1 + config +0xd4 below the target and config +0xd8..+0xdc away (flat) sets land[3] and meleeVaultLanding
+  (+0x6248); drops over 0.7 and 0.75 clear land[0..2] as for the step-up. Without land[3] the target loses clear.
+- After the sweeps phase (0x10a44f0, swept): a clear volume target is weighed against a clear step-up target, then
+  against the first clear listed target until one side loses. The one whose flat direction from the hero is nearer
+  stickDir by 2 degrees or more wins, else the nearer in 3D; the loser's clear is cleared. 0x10a44f0 calls
+  0x109ff00 again after each decision; by then every issued flag is clear, so those calls read nothing.
+- Dismount (0x10a4320): dismount = 0, dismountClear = 1, cleared by a sweep hit or by any ray that missed or hit
+  outside -0.25..3.1 below the hero (NaN fails).
+The debug draws of 0x109fbc0 and 0x109f510 (.data 0xb220983, 0xb220988) are left out.
+
+Getters, each first running 0x109ff00 (no caller references 0x10a5310, an unbatched copy of the results phase):
+0x10a0920(c, withFlag42, checkDismount) the first listed target with clear and (withFlag42 or flag42 clear), null
+with checkDismount when that target has markup[3] clear, dismount set and dismountClear; 0x10a1260(c, withFlag42)
+the same over the step-up list; 0x10a0730 stepUp while clear; 0x10a11c0 fit while clear. TransitionFreeRun's
+search 0x1114e70 (TM +0x348) uses 0x10a0920 and 0x10a11c0, the mount 0x1113130 uses 0x10a0730 and 0x10a1260.
 
 ## TransitionFreeRun 0x1112f90 (HTM +0x308)
 

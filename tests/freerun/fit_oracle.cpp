@@ -158,9 +158,9 @@ struct World final : MeleeVaultWorld {
 
 // The bytes of a kept target that the fit leaves unwritten.
 void mask_unwritten(FitTarget& t) {
-  std::memset(t._1c, 0, sizeof t._1c), std::memset(t._34, 0, sizeof t._34), std::memset(t._48, 0, sizeof t._48);
+  std::memset(t._1c, 0, sizeof t._1c), std::memset(t._34, 0, sizeof t._34), std::memset(t.land, 0, sizeof t.land);
   t.dismount = 0, std::memset(t._4d, 0, sizeof t._4d);
-  t.prio = t.blockAlong = 0.0f, t.flag42 = t._43 = 0;
+  t.prio = t.blockAlong = 0.0f, t.flag42 = t.nearDropoff = 0;
 }
 
 }  // namespace

@@ -461,15 +461,23 @@ void SelectStepUp(FreeRunTargeting& h, const FreeRunConfig& cfg, FitWorld& fw, V
   IssueStepUpValidation(h, vw);
 }
 
-namespace {
-
-// The flat length of (x, z) scaled by m, the larger magnitude; 0 unless m > 0.
 sf FlatLen(sf x, sf z, sf m) {
   const sf k = sf(1.0f) / m;
   const sf zk = k * z, xk = k * x;
   const sf l = sqrt_ss(zk * zk + xk * xk);
   return sf(0.0f) < m ? l * m : sf(0.0f);
 }
+
+Vec3 FlatDir(sf dx, sf dz) {
+  const sf m = fmax_sse(fmax_sse(fabs_bits(dz), sf(0.0f)), fabs_bits(dx));
+  if (!(m > sf(0.0f))) return {float(dx), 0.0f, float(dz)};
+  const sf k = sf(1.0f) / m;
+  const sf z = k * dz, x = k * dx;
+  const sf inv = sf(1.0f) / sqrt_ss(z * z + x * x);
+  return {float(inv * x), 0.0f, float(inv * z)};
+}
+
+namespace {
 
 // (dir.z, -dir.x) normalised in XZ, unchanged when both are zero or the larger is NaN.
 void Across(const Vec3& dir, sf* ax, sf* az) {
@@ -482,16 +490,6 @@ void Across(const Vec3& dir, sf* ax, sf* az) {
     const sf inv = sf(1.0f) / sqrt_ss(a * a + b * b);
     *ax = inv * b, *az = inv * a;
   }
-}
-
-// The flat direction (dx, 0, dz) normalised by the larger magnitude first; unchanged unless that is positive.
-Vec3 FlatDir(sf dx, sf dz) {
-  const sf m = fmax_sse(fmax_sse(fabs_bits(dz), sf(0.0f)), fabs_bits(dx));
-  if (!(m > sf(0.0f))) return {float(dx), 0.0f, float(dz)};
-  const sf k = sf(1.0f) / m;
-  const sf z = k * dz, x = k * dx;
-  const sf inv = sf(1.0f) / sqrt_ss(z * z + x * x);
-  return {float(inv * x), 0.0f, float(inv * z)};
 }
 
 sf Clamp01(sf x) { return fmin_sse(fmax_sse(x, sf(0.0f)), sf(1.0f)); }

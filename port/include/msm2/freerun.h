@@ -74,7 +74,7 @@ struct FitTarget {
   uint32_t entity;      // +0x00 0x34d2e50 of the candidate's handle
   Vec3 facing;          // +0x04 the candidate side, or minus the flat direction on Skip paths
   Vec3 point;           // +0x10 the candidate point, or the score point on FlagD paths
-  uint8_t _1c[0xc];
+  uint8_t _1c[0xc];     // zeroed by ChainResults when the target stays clear
   float t;              // +0x28 the curve parameter (0 with the score point)
   float prio;           // +0x2c the target list's priority (InsertTarget)
   float blockAlong;     // +0x30 along of the ledge that blocks it in ClearOfLedgesBeyond, else 1e30
@@ -87,9 +87,14 @@ struct FitTarget {
   uint8_t found;        // +0x40 set by the search with a kept target (the fit leaves it)
   uint8_t clear;        // +0x41 set with it; the results phase clears it when a launch sweep hits low
   uint8_t flag42;       // +0x42 cleared by ClearOfLedgesBeyond
-  uint8_t _43;
-  uint8_t markup[4];    // +0x44 markup +0x12e == 0, +0x12f, +0x130, +0x131 (0 without the component)
-  uint8_t _48[4];
+  uint8_t nearDropoff;  // +0x43 the run-launch results: 0xf0c150(actor, 7, 5)
+  // +0x44 markup +0x12e == 0, +0x12f, +0x130, +0x131 (0 without the component); the melee vault results set the
+  // first three to 1, 0, 0.
+  uint8_t markup[4];
+  // +0x48 the landing results (step-up, melee vault), cleared by a land sweep's drop over 0.33 (melee vault 0.7)
+  // nearer than 1.6 m, over the same nearer than 3.1 m, over 0.75 nearer than 2.1 m; the fourth: step-up, ground
+  // within 1.5 m below at every step (0.5 from the fourth on); melee vault, a landing in config +0xd4..+0xdc.
+  uint8_t land[4];
   uint8_t dismount;     // +0x4c set by the search on the first target when the dismount tests go out
   uint8_t _4d[3];
 };
@@ -119,7 +124,8 @@ struct ChainValidation {
 };
 static_assert(sizeof(ChainValidation) == 0x24);
 
-// HeroTraversalConfig free-run block (0x10a06c0: config +0x30, or +0x158 while basemiles is set).
+// HeroTraversalConfig free-run block (0x10a06c0: the override volume's config ([cache+0x2f8] component 0xb1f7c20
+// +0x48) or HeroTraversalConfig, at +0x30, or +0x158 while indoor).
 struct FreeRunConfig {
   uint8_t _00[8];
   float stepUpDy;         // +0x08 step-up fits (0x109ec40): dy from 0.42 up to this
@@ -127,7 +133,7 @@ struct FreeRunConfig {
   float searchAlong;      // +0x10 search box: along the stick up to this + 1; the target list's alongMax
   float targetDyMin;      // +0x14 the target list's dyMin
   float searchDy;         // +0x18 and +-(this + 1) vertically; the target list's dyMax
-  uint8_t _1c[4];
+  float chainClearance;   // +0x1c the chain results keep a target whose past-sweep hit is this far (flat) or more
   float launchAlong;      // +0x20 the run-launch fit's alongMax (0x10a4ca0)
   float launchAlongOverride;  // +0x24 the same while the point override is set
   uint8_t _28[0x18];
@@ -155,7 +161,10 @@ struct FreeRunConfig {
   float directedDy;       // +0xc8 +-(this + 1); the melee vault fit's dyMax
   float meleeVaultRadius;  // +0xcc the melee vault target within this of the entity (when positive)
   float meleeVaultAlong;  // +0xd0 its alongMax along directedDir
-  uint8_t _d4[0x14];
+  float meleeVaultLandDrop;  // +0xd4 the melee vault landing: under 1 + this below the target
+  float meleeVaultLandNear;  // +0xd8 and this far (flat) from it
+  float meleeVaultLandFar;   // +0xdc up to under this
+  uint8_t _e0[8];
   float rankFull;         // +0xe8 target ranking (0x10a12e0) by flat distance: scale 1 from here
   float rankNear;         // +0xec rankNearScale here, 0 at half of it
   float rankNearScale;    // +0xf0
@@ -218,7 +227,15 @@ struct FreeRunTargeting {
   ChainValidation stepTargetChains[4];    // +0x602c and of the step-up target's list
   Vec3 stepTargetOrigin;                  // +0x60bc the step-up target's point
   uint32_t stepTargetCount;               // +0x60c8
-  uint8_t _60cc[0x61d4 - 0x60cc];
+  uint8_t _60cc[0x60e0 - 0x60cc];
+  // +0x60e0 picked from the volume list +0x60d0 (count +0x60d8) by 0x109e3f0, which nothing in the exe calls; with
+  // volumeIssued the results phase reads volumeSweeps (they block it like the step-up's) and weighs it against the
+  // step-up target and the first clear listed target.
+  FitTarget volumeTarget;
+  uint32_t volumeSweeps[4];               // +0x6130
+  uint8_t _6140[0x61d0 - 0x6140];
+  uint8_t volumeIssued;                   // +0x61d0
+  uint8_t _61d1[3];
   uint32_t dismountSweep;                 // +0x61d4 IssueDismountClearableTests 0x10a1a90: along the stick
   uint32_t dismountRays[6];               // +0x61d8 down, a metre apart along it
   float dismountAlong;                    // +0x61f0 the furthest target along the stick (-1 without the tests)
@@ -226,7 +243,7 @@ struct FreeRunTargeting {
   uint8_t dismountClear;                  // +0x61f5 set by the results
   uint8_t _61f6[2];
   FitTarget meleeVault;                   // +0x61f8 the melee vault target (0x109ddd0)
-  uint8_t _6248[0xc];
+  Vec3 meleeVaultLanding;                 // +0x6248 the results phase's landing point (0 without)
   uint32_t meleeVaultSweeps[4];           // +0x6254 IssueMeleeVaultValidation 0x10a1ed0: hero to target, two ways
   uint32_t meleeVaultEntitySweeps[2];     // +0x6264 target to above the kept entity, then down to it
   uint32_t meleeVaultRay;                 // +0x626c forward from the target
@@ -241,9 +258,10 @@ struct FreeRunTargeting {
   Vec3 directedDir;                       // +0x630c its flat direction (written toward the target)
   uint32_t meleeVaultFrame;               // +0x6318 frame counter 0xc10e6f4 at the last melee vault validation
   uint32_t runCount;                      // +0x631c free runs so far
-  uint8_t _6320[2];
+  uint8_t countPending;                   // +0x6320 the results phase then resets runCount, or counts one with countKeep
+  uint8_t countKeep;                      // +0x6321
   uint8_t swept;                          // +0x6322 set by the sweeps phase
-  uint8_t _6323;
+  uint8_t indoor;                         // +0x6323 0x14543b0(actor), by the results phase
   uint8_t perched;                        // +0x6324 the search checks the perch instead of fitting
   uint8_t perchFlagB;                     // +0x6325 the perch path's flag 0xb
   uint8_t _6326[2];
@@ -256,9 +274,16 @@ static_assert(offsetof(FreeRunTargeting, meleeVault) == 0x61f8 && offsetof(FreeR
               offsetof(FreeRunTargeting, meleeVaultIssued) == 0x62f4 && offsetof(FreeRunTargeting, meleeVaultFrame) == 0x6318);
 static_assert(offsetof(FreeRunTargeting, targets) == 0x5d18 && offsetof(FreeRunTargeting, targetCount) == 0x5ee8 &&
               offsetof(FreeRunTargeting, stepTargetCount) == 0x60c8 && offsetof(FreeRunTargeting, dismountSweep) == 0x61d4 &&
-              offsetof(FreeRunTargeting, dismount) == 0x61f4);
+              offsetof(FreeRunTargeting, dismount) == 0x61f4 && offsetof(FreeRunTargeting, volumeTarget) == 0x60e0 &&
+              offsetof(FreeRunTargeting, volumeSweeps) == 0x6130 && offsetof(FreeRunTargeting, volumeIssued) == 0x61d0 &&
+              offsetof(FreeRunTargeting, meleeVaultLanding) == 0x6248);
 static_assert(offsetof(FreeRunTargeting, directedDir) == 0x630c && offsetof(FreeRunTargeting, perched) == 0x6324 &&
               sizeof(FreeRunTargeting) == 0x6328);
+
+// The flat length of (x, z) scaled by m, the larger magnitude; 0 unless m > 0.
+sf FlatLen(sf x, sf z, sf m);
+// The flat direction (dx, 0, dz) normalised by the larger magnitude first; unchanged unless that is positive.
+Vec3 FlatDir(sf dx, sf dz);
 
 enum FitStatus : uint32_t { kFit = 0, kFitTooClose = 1, kFitRejected = 2 };
 
@@ -472,6 +497,44 @@ void PostProcessChainTarget(const FreeRunTargeting& h, const FitTarget* list, Ch
 // 0x109c570 for one component: with compFlags bit 0 set and bit 1 clear, PostProcessChainTarget for the targets
 // from the hero and, while stepUp.clear, for those from the step-up target; then swept.
 void SweepsPhase(FreeRunTargeting& h, ChainWorld& w);
+
+// The engine reads of the results phase.
+struct ResultWorld : virtual EntityWorld {
+  virtual uint64_t result(uint32_t handle) = 0;          // Coll_GetResult 0x2beea10(&handle): 0 without a hit
+  virtual Vec3 hitPosition(uint64_t result) = 0;         // *CollResult_HitPosition 0x2bf1a40(result, 0)
+  virtual const FreeRunConfig& config(bool indoor) = 0;  // 0x10a06c0
+  virtual bool nearDropoff() = 0;                        // 0xf0c150(actor, 7, 5)
+  virtual bool indoor() = 0;                             // 0x14543b0(actor)
+  // The actor's LedgeRef component (0xb215be0): the entity of its handle +0x7c (EntityHandle_Resolve) and that
+  // entity's LedgePath component (0xb1f8b70): *flagB = 0xf9b220(component, 0xb), *id = the entity's link id.
+  // False, with neither written, when one is missing.
+  virtual bool perchPath(uint8_t* flagB, uint32_t* id) = 0;
+};
+
+// 0x109ff00: reads the results of the validations that went out (each block clears its issued flag, so a second
+// call reads nothing). A chain whose direct sweep hit while the lifted path also hit, or whose past-the-target
+// sweep hit under chainClearance (flat) of a non-kind-4 target, clears the target's clear. Hero-to-target sweeps
+// that hit on both ways clear the volume, step-up, run-launch and melee vault targets (the melee vault's also
+// needs one entity sweep hit); a run-launch drop hit under 0.35 below the point clears it too, and
+// fit.nearDropoff is set. The step-up and melee vault land sweeps up to the forward ray's flat hit distance set
+// their land flags (FitTarget +0x48); a melee vault without a landing loses clear. After the sweeps phase, a
+// clear volume target is weighed against the step-up target and then the first clear listed targets until one
+// side loses: the one nearer the stick by 2 degrees or more wins, else the nearer. The dismount results set
+// dismountClear unless the sweep hit or a ray missed or hit outside -0.25..3.1 below the hero.
+void Results(FreeRunTargeting& h, ResultWorld& w);
+
+// 0x109c640 for one component: with compFlags bit 0 set and bit 1 clear, indoor, the free-run count (with
+// countPending: reset, or one more with countKeep), the perch path's flag 0xb and handle while perched, then
+// Results.
+void ResultsPhase(FreeRunTargeting& h, ResultWorld& w);
+
+// The getters, each after Results. 0x10a0920: the first listed target that is clear and, unless withFlag42, has
+// flag42 clear; none with checkDismount when that target has the dismount tests (no markup[3]) and dismountClear.
+FitTarget* FirstTarget(FreeRunTargeting& h, bool withFlag42, bool checkDismount, ResultWorld& w);
+// 0x10a1260: the same over the step-up target's list.
+FitTarget* FirstStepTarget(FreeRunTargeting& h, bool withFlag42, ResultWorld& w);
+FitTarget* StepUpTarget(FreeRunTargeting& h, ResultWorld& w);     // 0x10a0730: stepUp while clear
+FitTarget* RunLaunchTarget(FreeRunTargeting& h, ResultWorld& w);  // 0x10a11c0: fit while clear
 
 }  // namespace msm2::freerun
 

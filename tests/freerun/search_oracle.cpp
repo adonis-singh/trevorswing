@@ -248,10 +248,10 @@ void random_config(Rng& r) {
 }
 
 void mask_unwritten(FitTarget& t) {
-  std::memset(t._1c, 0, sizeof t._1c), std::memset(t._34, 0, sizeof t._34), std::memset(t._48, 0, sizeof t._48);
+  std::memset(t._1c, 0, sizeof t._1c), std::memset(t._34, 0, sizeof t._34), std::memset(t.land, 0, sizeof t.land);
   std::memset(t._4d, 0, sizeof t._4d);
   t.prio = t.blockAlong = 0.0f;
-  t.flag42 = t._43 = t.dismount = 0;
+  t.flag42 = t.nearDropoff = t.dismount = 0;
 }
 
 }  // namespace

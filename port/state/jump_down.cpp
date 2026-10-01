@@ -236,7 +236,7 @@ bool TransitionFreeRunLaunch(TransitionManager& tm, bool b, bool reach, const Ve
   float d = 1.0f;
   if (t) {
     if (env.Mount(b, false)) return true;
-    if (!((tm.f7c4 >> 8) & 1) && t->_43) {
+    if (!((tm.f7c4 >> 8) & 1) && t->nearDropoff) {
       const Vec3 pt = env.DropoffHighest();
       const float along = ((pt.y - tm.pos.y) * tm.up.y + (pt.x - tm.pos.x) * tm.up.x) + (pt.z - tm.pos.z) * tm.up.z;
       if (env.GroundJump(DiveOff(tm, !(along >= -20.0f) && !(20.0f >= w.dropoffReach)))) return true;
