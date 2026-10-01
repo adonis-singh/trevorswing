@@ -110,6 +110,20 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   `sh data/tmp/lh/build.sh` (links data/scratch/hc-launch/build's msm2port, a private HEAD worktree build)
   and run data/tmp/lh/launch_host with it: 1294/1294 launch jumps, deterministic. The CTest passes once
   anim-blend's peter.tsag carries the 5 types. Next: GTA wiring after HostPerch is in ported.cpp.
+- 09:00 state. Wired into the ported host (06f3564, headcheck PASS): ported.cpp runs HostPerch every frame after
+  the move (view = zip targeting +0x14), the prompt slot 0xe from the perch target (STAND-IN), the swing slot
+  PointLaunch(id) and the air slot (jump types 0x11/0x2c, AirHooks::pointLaunch) into HostLaunch start -> enter
+  -> Move::LaunchPull (check/motion, batchB) -> Jump 0x2c (Move::LaunchAir) or Fall. LaunchHost answers the
+  chord gate 0x1139300 (port/launch/gate.cpp) and the tracker launch 0xf32450 (port/launch/tracker_launch.cpp).
+  tse_game needs `--anim-graph data/anim/graph`. StartWebLineEvent payload decoded (7840649). Offline check:
+  `data/scratch/hc-launch/build/engine/tse_game data/engine/cache data/engine/ipl_active.txt
+  data/gta/volumes/gta_swing_volumes_v1.tsvol data/tmp/lp_tg/launch_swing.pad data/tmp/lp_tg/launch_swing
+  170 -835 80 200 --tuning data/gta/tuning/high_swings.tst --anim-graph data/anim/graph --frames-every 0`:
+  swing f72, point_launch f110, launch_jump f159 at 50.9 m/s, landing f259. launch_gate on dev/launch-21:
+  41,350 checks, 0 mismatches. tests/launch/tracker_launch_test.cpp (launch_tracker) needs trk_bonus from
+  tracker.spec: dev/launch-22 (`zsh data/tmp/rec_launch22.sh`, log data/tmp/l22.txt, list data/tmp/l22.list =
+  `dev/launch-22`) adds it; without it, 0xf32450's momentum is off by the perk bonus (k = 1 recorded, 5/8 with 0).
+  Not run in GTA yet; the crest point launch (zip CheckTransitions 0x601) is not wired.
 - Then: the sub-motions reached (13a3e40, 13a4630, 13a4310, 13a2330, 139e660), vf34 0x139c7c0 and vf32
   0x139c090 as code, batch A 0x139e0e0; HostLaunch. perch-issue owns the driver side (board 04:00).
 - Earlier next steps: run `launch_post`, `launch_segment`, `launch_gather` on dev/launch-13; then the test set re-record
