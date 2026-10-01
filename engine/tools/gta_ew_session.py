@@ -52,6 +52,45 @@ def collider_watch():
     (REPO / "data/engine/re/colliderwatch.txt").write_text(text + "\n")
 
 
+SNAP = REPO / "data/recordings/gta/ew_snapshot.bin"
+TRACER = REPO / "build/ew/engine/tse_ped_dump_trace"
+DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
+
+
+def fetch_snapshot(names, rounds=40):
+    """Pages ProcessPhysics needs beyond the recordings: run the recorded pp_process calls on the original code
+    (tse_ped_dump_trace), read every page it reports missing from the live game with peek, repeat until nothing new
+    is missing. Heap addresses are this game process's, so this runs in the session that recorded them."""
+    base = int(ctl.send("base").split()[1], 16)
+    have = set()
+    if SNAP.exists():
+        SNAP.unlink()
+    miss = REPO / "data/scratch/engine-world/miss.txt"
+    miss.parent.mkdir(parents=True, exist_ok=True)
+    for r in range(rounds):
+        want = set()
+        for n in names:
+            out = subprocess.run([str(TRACER), str(REPO / f"data/recordings/gta/ew_{n}"), str(DUMP), "--snap", str(SNAP),
+                                  "--missing", str(miss)], capture_output=True, text=True).stdout
+            print(f"round {r} {n}: {out.splitlines()[0] if out else 'no output'}", flush=True)
+            want |= {int(x, 16) for x in miss.read_text().split()}
+        want -= have
+        if not want:
+            break
+        with SNAP.open("ab") as f:
+            for p in sorted(want):
+                d = p - base
+                try:
+                    data = bytes.fromhex(ctl.send("peek", f"img+{d:#x}" if d >= 0 else f"img-{-d:#x}", "4096").split()[2])
+                    f.write(struct.pack("<QQ", p, 0) + data)
+                except RuntimeError as e:
+                    if "unreadable" not in str(e):
+                        raise
+                    f.write(struct.pack("<QQ", p, 1) + bytes(4096))
+        have |= want
+        print(f"round {r}: fetched {len(want)} pages, {len(have)} in the snapshot", flush=True)
+
+
 def main():
     pads = sys.argv[1:] or ["walk_stop", "run_stop", "sprint_stop", "turns", "terrain"]
     session.OWNER = OWNER
@@ -72,6 +111,7 @@ def main():
             ctl.send("script", str(PADS / f"{n}.pad"))
             ctl.send("wait_script", timeout=600)
             print(n, ctl.send("rec_stop"), flush=True)
+        fetch_snapshot(pads)
         collider_watch()
     finally:
         session.stop()

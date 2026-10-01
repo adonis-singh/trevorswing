@@ -108,3 +108,5 @@ add_executable(tse_ped_replay tests/ped_replay.cpp tests/lift_replay.cpp src/phy
 target_compile_definitions(tse_ped_replay PRIVATE TSE_LIFT_REPLAY
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_link_libraries(tse_ped_replay tsrec tse_winemath)
+add_executable(tse_ped_dump_trace tests/ped_dump_trace.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_ped_dump_trace tsrec)

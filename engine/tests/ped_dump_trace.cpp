@@ -1,0 +1,330 @@
+// Which code GTA's ped ProcessPhysics 0x1b67620 executes for the player, and which memory it needs: every recorded
+// pp_process call is run on the original code in the mapped dump (gta_dump.h). Memory per call: the pages of the
+// snapshot (pages read from the live game after the recording, --snap), then the call's pre dumps and the pre
+// dumps of every hook call recorded inside it (outer ones last, so they win); other heap pages are mapped zeroed
+// and .data pages hold the dump's values, both listed as missing (--missing, live addresses, for the next snapshot
+// round). The camera-mode query 0x1b5f3d0 and the control getter 0x1b806f0 return the values recorded inside the
+// call, in order (0 / a zeroed block when the recording has none left). A fault outside that memory ends the call
+// and is counted by RVA.
+//   tse_ped_dump_trace <recording dir> <GTA5_Enhanced.dump.exe> [--snap file] [--missing out] [--trace out]
+//                      [--calls N]
+// --snap file: records {u64 live address, u64 1 if unreadable in the game, 4096 bytes}.
+// --trace out: single-steps the calls and writes one executed RVA per line; prints the indirect call targets.
+#include <algorithm>
+#include <csetjmp>
+#include <csignal>
+#include <set>
+#include <ucontext.h>
+
+#include "gta_dump.h"
+
+namespace {
+
+using namespace gd;
+
+constexpr uint64_t kModeQuery = 0x1b5f3d0, kControl = 0x1b806f0;
+constexpr uint64_t kDataLo = 0x286a000, kDataHi = 0x4fac000;
+std::vector<uint64_t> g_modeAnswers, g_controlAnswers;
+size_t g_modeNext = 0, g_controlNext = 0;
+alignas(16) uint8_t g_zeroControl[0x10000];
+
+std::vector<std::pair<uint64_t, uint64_t>> g_extra;
+std::set<uint64_t> g_missing;  // live addresses
+uint8_t* g_trace = nullptr;
+std::map<uint64_t, std::set<uint64_t>> g_icalls;
+uint64_t g_prev = 0;
+uint64_t g_ring[64];
+uint32_t g_ringAt = 0;
+sigjmp_buf g_callJmp;
+uint64_t g_faultRip = 0, g_faultAddr = 0;
+
+bool in_image(uint64_t a) { return a >= g_exe.base && a < g_exe.base + g_exe.size; }
+
+void on_segv(int, siginfo_t* si, void* ctx) {
+    auto* uc = (ucontext_t*)ctx;
+    uint64_t rip = uc->uc_mcontext.gregs[REG_RIP];
+    uint64_t a = (uint64_t)si->si_addr;
+    uint64_t page = a & ~0xfffull;
+    if (a >= g_exe.base + kDataLo && a < g_exe.base + kDataHi) {
+        mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
+        g_missing.insert(page - g_exe.base + g_live);
+        return;
+    }
+    bool heap = a >= 0x10000 && a < 0x800000000000ull && !in_image(a);
+    if (si->si_code == SEGV_MAPERR && heap &&
+        mmap((void*)page, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) ==
+            (void*)page) {
+        g_missing.insert(page);
+        g_extra.push_back({page, page + 0x1000});
+        return;
+    }
+    g_faultRip = rip;
+    g_faultAddr = a;
+    siglongjmp(g_callJmp, 1);
+}
+
+bool indirect_call(uint64_t at) {
+    const uint8_t* p = (const uint8_t*)at;
+    if ((p[0] & 0xf0) == 0x40) p++;
+    return p[0] == 0xff && ((p[1] >> 3) & 7) == 2;
+}
+
+// Single steps, and the int3 written at the two stubbed entries (rip is one past it): return the next answer.
+void on_trap(int, siginfo_t*, void* ctx) {
+    auto& gr = ((ucontext_t*)ctx)->uc_mcontext.gregs;
+    uint64_t rip = gr[REG_RIP];
+    for (auto [entry, answers, next] : {std::tuple{kModeQuery, &g_modeAnswers, &g_modeNext},
+                                        std::tuple{kControl, &g_controlAnswers, &g_controlNext}})
+        if (rip == g_exe.base + entry + 1) {
+            uint64_t v = *next < answers->size() ? (*answers)[(*next)++]
+                                                 : (entry == kControl ? (uint64_t)g_zeroControl : 0);
+            gr[REG_RAX] = (long long)v;
+            uint64_t sp = gr[REG_RSP];
+            gr[REG_RIP] = (long long)*(uint64_t*)sp;
+            gr[REG_RSP] = (long long)(sp + 8);
+            if (g_trace) g_trace[entry >> 3] |= 1 << (entry & 7);
+            g_prev = 0;
+            return;
+        }
+    bool in = in_image(rip);
+    if (in) {
+        uint64_t r = rip - g_exe.base;
+        if (g_trace) g_trace[r >> 3] |= 1 << (r & 7);
+        g_ring[g_ringAt++ % 64] = r;
+    }
+    if (g_prev && indirect_call(g_prev)) g_icalls[g_prev - g_exe.base].insert(rip);
+    g_prev = in ? rip : 0;
+}
+
+struct Args {
+    uint64_t rcx, rdx, r8, r9;
+    uint8_t xmm[4][16];
+    uint64_t fn, trace, ret;
+};
+
+__attribute__((noinline)) void invoke(Args* a) {
+    asm volatile(
+        "push %%rbx\n"
+        "mov %0, %%rbx\n"
+        "movdqu 0x20(%%rbx), %%xmm0\n"
+        "movdqu 0x30(%%rbx), %%xmm1\n"
+        "movdqu 0x40(%%rbx), %%xmm2\n"
+        "movdqu 0x50(%%rbx), %%xmm3\n"
+        "mov 0x00(%%rbx), %%rcx\n"
+        "mov 0x08(%%rbx), %%rdx\n"
+        "mov 0x10(%%rbx), %%r8\n"
+        "mov 0x18(%%rbx), %%r9\n"
+        "mov %%rsp, %%r12\n"
+        "and $-16, %%rsp\n"
+        "sub $0x40, %%rsp\n"
+        "cmpq $0, 0x68(%%rbx)\n"
+        "je 1f\n"
+        "pushfq\n"
+        "orq $0x100, (%%rsp)\n"
+        "popfq\n"
+        "1:\n"
+        "call *0x60(%%rbx)\n"
+        "pushfq\n"
+        "andq $-0x101, (%%rsp)\n"
+        "popfq\n"
+        "mov %%r12, %%rsp\n"
+        "mov %%rax, 0x70(%%rbx)\n"
+        "pop %%rbx\n"
+        :
+        : "r"(a)
+        : "rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", "xmm0", "xmm1",
+          "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
+          "xmm15", "memory", "cc");
+}
+
+struct SnapPage {
+    uint64_t addr, unreadable;
+    uint8_t data[0x1000];
+};
+
+std::vector<SnapPage> loadSnap(const char* path) {
+    std::vector<SnapPage> v;
+    FILE* f = std::fopen(path, "rb");
+    if (!f) return v;
+    SnapPage p;
+    while (std::fread(&p, sizeof p, 1, f) == 1) v.push_back(p);
+    std::fclose(f);
+    return v;
+}
+
+// Heap pages of one call: snapshot pages, then the dumps (bytes neither covers are 0).
+struct Memory {
+    std::vector<std::pair<uint64_t, uint64_t>> runs;
+    void map(const std::vector<SnapPage>& snap, const std::vector<const ts::Dump*>& dumps) {
+        std::set<uint64_t> pages;
+        for (auto& s : snap)
+            if (!in_live(s.addr)) pages.insert(s.addr);
+        for (auto* d : dumps)
+            for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000) pages.insert(p);
+        for (auto it = pages.begin(); it != pages.end();) {
+            uint64_t lo = *it, hi = lo + 0x1000;
+            for (++it; it != pages.end() && *it == hi; ++it) hi += 0x1000;
+            void* m =
+                mmap((void*)lo, hi - lo, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+            if (m != (void*)lo) {
+                std::fprintf(stderr, "cannot map recorded heap %#lx-%#lx\n", (unsigned long)lo, (unsigned long)hi);
+                std::abort();
+            }
+            runs.push_back({lo, hi});
+        }
+        for (auto& s : snap) {
+            if (s.unreadable) continue;
+            uint8_t* dst = in_live(s.addr) ? (uint8_t*)(g_exe.base + (s.addr - g_live)) : (uint8_t*)s.addr;
+            std::memcpy(dst, s.data, 0x1000);
+            rebase(dst, 0x1000, s.addr);
+        }
+        for (auto* d : dumps) {
+            uint8_t* dst = in_live(d->addr) ? (uint8_t*)(g_exe.base + (d->addr - g_live)) : (uint8_t*)d->addr;
+            std::memcpy(dst, d->data.data(), d->data.size());
+            rebase(dst, d->data.size(), d->addr);
+        }
+    }
+    void unmap() {
+        for (auto [lo, hi] : runs) munmap((void*)lo, hi - lo);
+        runs.clear();
+    }
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 3) {
+        std::fprintf(stderr,
+                     "usage: %s <recording dir> <GTA5_Enhanced.dump.exe> [--snap file] [--missing out] [--trace out] "
+                     "[--calls N]\n",
+                     argv[0]);
+        return 2;
+    }
+    setvbuf(stdout, nullptr, _IOLBF, 0);
+    size_t maxCalls = SIZE_MAX;
+    const char *snapPath = nullptr, *missingOut = nullptr, *traceOut = nullptr;
+    for (int i = 3; i + 1 < argc; i += 2) {
+        if (!std::strcmp(argv[i], "--calls")) maxCalls = std::strtoull(argv[i + 1], nullptr, 0);
+        else if (!std::strcmp(argv[i], "--snap")) snapPath = argv[i + 1];
+        else if (!std::strcmp(argv[i], "--missing")) missingOut = argv[i + 1];
+        else if (!std::strcmp(argv[i], "--trace")) traceOut = argv[i + 1];
+        else {
+            std::fprintf(stderr, "unknown option %s\n", argv[i]);
+            return 2;
+        }
+    }
+    auto rec = ts::Recording::load(argv[1]);
+    load_images(argv[2]);
+    g_live = rec.image_base;
+    std::vector<SnapPage> snap = snapPath ? loadSnap(snapPath) : std::vector<SnapPage>{};
+    std::set<uint64_t> snapData;  // .data pages the snapshot holds (mapped addresses)
+    for (auto& s : snap)
+        if (in_live(s.addr)) snapData.insert(s.addr - g_live + g_exe.base);
+
+    static char altstack[1 << 16];
+    stack_t ss = {altstack, 0, sizeof altstack};
+    sigaltstack(&ss, nullptr);
+    struct sigaction sa = {};
+    sa.sa_sigaction = on_segv;
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
+    sigaction(SIGSEGV, &sa, nullptr);
+    sigaction(SIGBUS, &sa, nullptr);
+    struct sigaction st = {};
+    st.sa_sigaction = on_trap;
+    st.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sigaction(SIGTRAP, &st, nullptr);
+    if (traceOut) g_trace = (uint8_t*)calloc(g_exe.size / 8 + 1, 1);
+    for (uint64_t e : {kModeQuery, kControl}) {
+        uint8_t* p = (uint8_t*)(g_exe.base + e);
+        mprotect((void*)((uint64_t)p & ~0xfffull), 0x2000, PROT_READ | PROT_WRITE | PROT_EXEC);
+        *p = 0xcc;
+    }
+    thread_setup();
+
+    auto idx = [&](const ts::CallRecord* r) { return static_cast<size_t>(r - rec.records.data()); };
+    std::vector<ts::Call> nested;
+    for (auto& [id, h] : rec.hooks)
+        if (h.name != "pp_process" && h.name != "frame")
+            for (auto& c : rec.calls(h.name))
+                if (c.pre) nested.push_back(c);
+    std::sort(nested.begin(), nested.end(), [&](auto& a, auto& b) { return idx(a.pre) < idx(b.pre); });
+
+    auto calls = rec.calls("pp_process");
+    std::map<std::string, uint64_t> reached;
+    std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
+    std::map<uint64_t, std::vector<uint64_t>> faultRing;
+    size_t n = 0, ran = 0;
+    for (auto& c : calls) {
+        if (n++ == maxCalls) break;
+        std::vector<const ts::Dump*> dumps;
+        g_modeAnswers.clear();
+        g_controlAnswers.clear();
+        g_modeNext = g_controlNext = 0;
+        std::set<std::string> inside;
+        for (auto& d : nested) {
+            if (d.pre->tid != c.pre->tid || idx(d.pre) < idx(c.pre) || idx(d.pre) > idx(c.post)) continue;
+            inside.insert(d.hook->name);
+            if (d.hook->name == "pp_q1b5f3d0" && d.post) g_modeAnswers.push_back(d.post_regs().rax & 0xff);
+            if (d.hook->name == "pp_q1b806f0" && d.post) g_controlAnswers.push_back(d.post_regs().rax);
+            for (auto* x : memory_dumps(*d.pre)) dumps.push_back(x);
+        }
+        for (auto& s : inside) reached[s]++;
+        for (auto* x : memory_dumps(*c.pre)) dumps.push_back(x);
+        Memory m;
+        m.map(snap, dumps);
+        mprotect((void*)(g_exe.base + kDataLo), kDataHi - kDataLo, PROT_NONE);
+        for (uint64_t p : snapData) mprotect((void*)p, 0x1000, PROT_READ | PROT_WRITE);
+        auto& r = c.pre_regs();
+        Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.base + 0x1b67620, traceOut != nullptr, 0};
+        for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
+        std::memset(g_zeroControl, 0, sizeof g_zeroControl);
+        g_prev = 0;
+        if (sigsetjmp(g_callJmp, 1) == 0) {
+            invoke(&a);
+            ran++;
+        } else {
+            uint64_t rva = g_faultRip - g_exe.base;
+            if (faults[{rva, g_faultAddr}]++ == 0)
+                for (uint32_t k = 0; k < 64; ++k) faultRing[rva].push_back(g_ring[(g_ringAt + k) % 64]);
+        }
+        mprotect((void*)(g_exe.base + kDataLo), kDataHi - kDataLo, PROT_READ | PROT_WRITE | PROT_EXEC);
+        for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
+        g_extra.clear();
+        m.unmap();
+    }
+    size_t total = std::min(n, calls.size());
+    std::printf("%zu calls, %zu returned, %zu snapshot pages, %zu missing pages\n", total, ran, snap.size(),
+                g_missing.size());
+    for (auto& [name, k] : reached) std::printf("hook %s inside %lu calls\n", name.c_str(), (unsigned long)k);
+    for (auto& [key, k] : faults)
+        std::printf("fault at rva %#lx address %#lx in %lu calls\n", (unsigned long)key.first,
+                    (unsigned long)key.second, (unsigned long)k);
+    if (missingOut) {
+        FILE* f = std::fopen(missingOut, "w");
+        for (uint64_t p : g_missing) std::fprintf(f, "%lx\n", (unsigned long)p);
+        std::fclose(f);
+    }
+    if (traceOut) {
+        FILE* f = std::fopen(traceOut, "w");
+        uint64_t count = 0;
+        for (uint64_t r = 0; r < g_exe.size; r++)
+            if (g_trace[r >> 3] & (1 << (r & 7))) {
+                std::fprintf(f, "%lx\n", (unsigned long)r);
+                count++;
+            }
+        std::fclose(f);
+        std::printf("trace: %lu distinct instructions -> %s\n", (unsigned long)count, traceOut);
+        for (auto& [rva, ring] : faultRing) {
+            std::printf("last instructions before the fault at %#lx:", (unsigned long)rva);
+            for (uint64_t x : ring) std::printf(" %lx", (unsigned long)x);
+            std::printf("\n");
+        }
+        for (auto& [site, ts] : g_icalls)
+            for (uint64_t t : ts) {
+                bool img = in_image(t);
+                std::printf("icall %#lx -> %s%#lx\n", (unsigned long)site, img ? "rva " : "",
+                            (unsigned long)(img ? t - g_exe.base : t));
+            }
+    }
+    return 0;
+}
