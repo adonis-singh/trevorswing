@@ -173,8 +173,9 @@ struct RecCrest final : msm2host::CrestHost {
   uint64_t frame = 0;
   std::vector<ts::Call> helds, perches, points, pls, reqs, hrts, ents, hdls;
   std::vector<uint8_t> record;
-  uint64_t& perch_points;
-  RecCrest(const ts::Recording& r, ts::Checker& c, uint64_t& n) : rec(r), chk(c), perch_points(n) {}
+  uint64_t &perch_points, &perch_records;
+  RecCrest(const ts::Recording& r, ts::Checker& c, uint64_t& n, uint64_t& nr)
+      : rec(r), chk(c), perch_points(n), perch_records(nr) {}
   const ts::Call& in(const std::vector<ts::Call>& v, const char* what) {
     const ts::Call* x = zt::inner(rec, v, *call);
     if (!x) fail(what, frame);
@@ -184,6 +185,7 @@ struct RecCrest final : msm2host::CrestHost {
   const uint8_t* PerchTarget() override {
     const ts::Call& x = in(perches, "no perch target call inside vf129");
     if (!x.post_regs().rax) return nullptr;
+    perch_records++;
     auto d = x.post_dump("rec");
     record.assign(d.begin(), d.end());
     return record.data();
@@ -257,7 +259,8 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Checker q{"zip_host_query"}, st{"zip_host_start"}, zp{"zip_host_zip"}, tg{"zip_host_target"};
   const std::string tuning = std::string(argv[1]) + "/../gta/tuning/zip.tzt";
-  uint64_t nframes = 0, nstart = 0, nzip = 0, nexit = 0, nmotion = 0, ncrest = 0, nsling = 0, nsling_td = 0, rc_points = 0;
+  uint64_t nframes = 0, nstart = 0, nzip = 0, nexit = 0, nmotion = 0, ncrest = 0, nsling = 0, nsling_td = 0, rc_points = 0,
+           rc_records = 0;
   Unmodelled um;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, q, st, zp, tg);
@@ -303,7 +306,7 @@ int main(int argc, char** argv) {
     if (input_hooks) tm_downs = rec.calls("zip_tm_down"), tm_presses = rec.calls("zip_tm_press");
     for (auto& c : ids)
       if (ts::at<uint32_t>(c.post_dump("id"), 0)) um.entity++;
-    RecCrest rc(rec, st, rc_points);
+    RecCrest rc(rec, st, rc_points, rc_records);
     rc.reqs = reqs;
     rc.hrts = rec.calls("hero_request_transition");
     rc.ents = rec.calls("zip_lc_entity");
@@ -650,8 +653,10 @@ int main(int argc, char** argv) {
   std::printf("targeting frames %llu, starts %llu, zip checks %llu (exits %llu), motion frames %llu\n",
               (unsigned long long)nframes, (unsigned long long)nstart, (unsigned long long)nzip,
               (unsigned long long)nexit, (unsigned long long)nmotion);
-  std::printf("vf129 calls %llu (slings %llu, perch zip points %llu); slings started from the recorded td %llu\n",
-              (unsigned long long)ncrest, (unsigned long long)nsling, (unsigned long long)rc_points,
+  std::printf("vf129 calls %llu (perch records %llu, slings %llu, perch zip points %llu); slings started from the "
+              "recorded td %llu\n",
+              (unsigned long long)ncrest, (unsigned long long)rc_records, (unsigned long long)nsling,
+              (unsigned long long)rc_points,
               (unsigned long long)nsling_td);
   std::printf("recorded, not produced by the GTA host yet: context macro bits %llu, aim assist %llu, tracker state "
               "%llu, mover mode 1 %llu, slingshot aim %llu, mover plane %llu, mover wall contact %llu, zip points %llu "
