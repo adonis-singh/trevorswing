@@ -52,7 +52,16 @@ Functions:
   of each relation at +0x144; its own index is +0x14c (engine/include/tse/relationship.h). Then 0x4716038 (a
   counter of 0xd68330) and +0xe4 are cleared. Oracle with fake groups: 82,134 relation changes in 995,532 calls,
   0 mismatches; 9 of 9 mutations caught (data/scratch/engine-ambient/mutate_relations.py).
-- 0x12c9d40, 0x12ca870, 0x12cab80 and 0x12caed0: per-frame parts (not ported). 0x12ca870 is the
+- 0x12caed0 (ported, wantedEvasion): at level 0 clears +0x9c and sets +0x4cc = -1. Otherwise +0x4cc counts down
+  by the timestep (or becomes -1 at once when the search area's +0x62..+0x72 is set); when it runs out while
+  hidden (+0xa3 bit 4), +0x8c = timer - +0x90 and +0x90 = 0. With 0x28e2804 set, hidden and not bit 2, the time
+  since +0x8c (capped at one hour) above HiddenEvasionTimes[level] ([0x4716fc8] through 0x12ce510, which in
+  story mode only reads the table) sets the level to 0 now (0x12cca70, reason 0). +0x98 is stamped while the
+  player is unseen for 5 s, drives a vehicle at 5 m/s or more (velocity virtual +0x388, 0xeb6ea0 for vehicles),
+  or on foot has a move blend ratio (+0x588) above 1; +0x9c counts the time up to 5 s after that, else is 0.
+  Clears +0xa3 bits 2 and 3. Oracle: 1,303 hidden evasions and 6,991 decay resets in 1,003,174 calls, 0
+  mismatches; mutate_evasion.py 20/20.
+- 0x12c9d40, 0x12ca870 and 0x12cab80: per-frame parts (not ported). 0x12ca870 is the
   witness manager at +0x410: three slots (+0x410 + 0x30 i, active byte at +0x20) through 0x12d3140, then
   0x12d3430, 0x12d3670, 0x12d37f0, which reach the witness records through the owner (+0x4a0) +0xd0.
 - 0x12ca8e0 (ported, wantedWitnesses): for each witness record with a crime, either through the witness

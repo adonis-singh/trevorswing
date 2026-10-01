@@ -51,3 +51,8 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
 - 10:00 0x12c9c50 ported (wantedRelations, tse/relationship.h for 0x10ae470/0x10ae4b0): oracle runs the original
   with fake groups per side, 995,532 calls, 0 mismatches, 82,134 relation changes; mutate_relations.py 9/9.
   wanted.spec dumps the four groups and 0x4716038 around Update for the replay.
+- 10:10 0x12caed0 ported (wantedEvasion): oracle 1,003,174 calls, 0 mismatches, 1,303 hidden evasions, 6,991
+  decay resets; mutate_evasion.py 20/20 after a seenMs + 5000 boundary case. The replay now takes the vehicle
+  velocity from a hook on 0xeb6ea0 (callers 0x12caed0, 0x12cb8e0) and the search area from 0x12caed0's record
+  (5e683f3). A command ran twice at once and two mutation runs mixed mutants into wanted.cpp; the oracle caught
+  both (1,364 and 118 mismatches) and the file was restored and re-verified.
