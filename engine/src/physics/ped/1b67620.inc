@@ -84,6 +84,7 @@ alignas(16) static const uint8_t k2632c40[16] = {0x00, 0x00, 0x00, 0x00, 0x00, 0
 alignas(16) static const uint8_t k2632cd0[16] = {0x00, 0x00, 0x10, 0x41, 0x00, 0x00, 0x10, 0x41, 0x00, 0x00, 0x10, 0x41, 0x00, 0x00, 0x10, 0x41};
 alignas(16) static const uint8_t k263316c[16] = {0xf0, 0x23, 0x74, 0xc9, 0x00, 0x00, 0xb4, 0x43, 0x00, 0x00, 0xb4, 0x43, 0x00, 0x00, 0x00, 0x00};
 alignas(16) static const uint8_t k263a540[16] = {0x0a, 0xd7, 0x23, 0x3b, 0xaf, 0x47, 0xe1, 0x3c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+alignas(16) static const uint8_t k2645ea0[16] = {0x00, 0x00, 0x16, 0x43, 0x00, 0x00, 0x16, 0x43, 0x00, 0x00, 0x16, 0x43, 0x00, 0x00, 0x16, 0x43};
 alignas(16) static const uint8_t k2657a90[16] = {0xfe, 0xff, 0xfe, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 alignas(16) static const uint8_t k2657aa0[16] = {0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 alignas(16) static const uint8_t k2657af0[16] = {0xa6, 0x9b, 0x44, 0x3b, 0xa6, 0x9b, 0x44, 0x3b, 0xa6, 0x9b, 0x44, 0x3b, 0xa6, 0x9b, 0x44, 0x3b};
@@ -94,6 +95,8 @@ alignas(16) static const uint8_t k26d7750[16] = {0xdb, 0x0f, 0xc9, 0x3f, 0x00, 0
 alignas(16) static const uint8_t k26d7770[16] = {0x8a, 0x8e, 0x24, 0x3f, 0x00, 0x00, 0x00, 0x00, 0xcd, 0xcc, 0x4c, 0x3f, 0x8a, 0x8e, 0x24, 0x3f};
 alignas(16) static const uint8_t k2702dc0[16] = {0x01, 0x00, 0x00, 0x00, 0xcd, 0xcc, 0x4c, 0x3d, 0x33, 0x33, 0x73, 0xbf, 0x00, 0x00, 0x00, 0x00};
 alignas(16) static const uint8_t k2702f60[16] = {0xe5, 0xf2, 0x7f, 0x3f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+alignas(16) static const uint8_t k2703190[16] = {0x00, 0x00, 0x20, 0xc0, 0x00, 0x00, 0x20, 0xc0, 0x00, 0x00, 0x20, 0xc0, 0x00, 0x00, 0x20, 0xc0};
+alignas(16) static const uint8_t k27031a0[16] = {0x25, 0x49, 0x92, 0x3e, 0x25, 0x49, 0x92, 0x3e, 0x25, 0x49, 0x92, 0x3e, 0x25, 0x49, 0x92, 0x3e};
 alignas(16) static const uint8_t k27031b0[16] = {0xdb, 0x0f, 0xc9, 0x41, 0xcd, 0xcc, 0x4c, 0x3c, 0x00, 0x00, 0x20, 0x41, 0x00, 0x00, 0xa0, 0x40};
 alignas(16) static const uint8_t k27031f0[16] = {0x00, 0x24, 0x74, 0xc9, 0x00, 0x24, 0x74, 0xc9, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 alignas(16) static const uint8_t k2703210[16] = {0xbd, 0x37, 0x86, 0xb5, 0xbd, 0x37, 0x86, 0xb5, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
@@ -385,13 +388,15 @@ static void f1b67620(Cpu& c) {
     liftUnreached(0x1b6772b);
 L1b67730:
     // 1b67730: lea eax, [r15 - 1]
-    liftUnreached(0x1b67730);
+    g[0] = ((g[15] + 0xffffffffffffffffull)) & 0xffffffffull;
     // 1b67734: cmp eax, edi
-    liftUnreached(0x1b67734);
+    { uint64_t a = (g[0] & 0xffffffffull), b = (g[7] & 0xffffffffull), r = (a - b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 31) & 1;
+    }
     // 1b67736: sete r14b
-    liftUnreached(0x1b67736);
+    g[14] = (g[14] & ~0xffull) | (((zf) ? 1ull : 0ull) & 0xffull);
     // 1b6773a: movaps xmm6, xmm7
-    liftUnreached(0x1b6773a);
+    x[6] = x[7];
 L1b6773d:
     // 1b6773d: mov rax, qword ptr [rsi + 0x30]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[6] + 0x30ull)));
@@ -623,13 +628,18 @@ L1b678d5:
     // 1b678d7: jle 0x141b678f5
     if (zf || sf != of) goto L1b678f5;
     // 1b678d9: mov eax, 0x600
-    liftUnreached(0x1b678d9);
+    g[0] = (static_cast<uint64_t>(0x600ull)) & 0xffffffffull;
     // 1b678de: and eax, dword ptr [rsi + 0x5e0]
-    liftUnreached(0x1b678de);
+    { uint64_t a = (g[0] & 0xffffffffull), b = static_cast<uint64_t>(rd<uint32_t>((g[6] + 0x5e0ull))), r = (a & b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = of = false;
+      g[0] = (r) & 0xffffffffull;
+    }
     // 1b678e4: cmp eax, 0x200
-    liftUnreached(0x1b678e4);
+    { uint64_t a = (g[0] & 0xffffffffull), b = (static_cast<uint64_t>(static_cast<int64_t>(512)) & 0xffffffffull), r = (a - b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 31) & 1;
+    }
     // 1b678e9: jne 0x141b678f5
-    liftUnreached(0x1b678e9);
+    if (!zf) goto L1b678f5;
     // 1b678eb: mov dword ptr [rsi + 0x5b8], 0
     liftUnreached(0x1b678eb);
 L1b678f5:
@@ -3824,29 +3834,37 @@ L1b68877:
     liftUnreached(0x1b6887f);
 L1b68884:
     // 1b68884: mov byte ptr [rsp + 0x28], 1
-    liftUnreached(0x1b68884);
+    wr<uint8_t>((g[4] + 0x28ull), static_cast<uint8_t>(static_cast<uint64_t>(0x1ull)));
     // 1b68889: mov byte ptr [rsp + 0x20], 1
-    liftUnreached(0x1b68889);
+    wr<uint8_t>((g[4] + 0x20ull), static_cast<uint8_t>(static_cast<uint64_t>(0x1ull)));
     // 1b6888e: mov rcx, rsi
-    liftUnreached(0x1b6888e);
+    g[1] = (g[6] & ~0ull);
     // 1b68891: xor edx, edx
-    liftUnreached(0x1b68891);
+    { uint64_t a = (g[2] & 0xffffffffull), b = (g[2] & 0xffffffffull), r = (a ^ b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = of = false;
+      g[2] = (r) & 0xffffffffull;
+    }
     // 1b68893: mov r8b, 1
-    liftUnreached(0x1b68893);
+    g[8] = (g[8] & ~0xffull) | ((static_cast<uint64_t>(0x1ull)) & 0xffull);
     // 1b68896: xor r9d, r9d
-    liftUnreached(0x1b68896);
+    { uint64_t a = (g[9] & 0xffffffffull), b = (g[9] & 0xffffffffull), r = (a ^ b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = of = false;
+      g[9] = (r) & 0xffffffffull;
+    }
     // 1b68899: call 0x141b5f3d0
-    liftUnreached(0x1b68899);
+    g[4] -= 8; f1b5f3d0(c); g[4] += 8;
     // 1b6889e: movss xmm0, dword ptr [r12]
-    liftUnreached(0x1b6889e);
+    x[0] = simd::load_ss(reinterpret_cast<const float*>(P((g[12]))));
     // 1b688a4: movss dword ptr [rsp + 0xb0], xmm0
-    liftUnreached(0x1b688a4);
+    simd::store_ss(reinterpret_cast<float*>(P((g[4] + 0xb0ull))), x[0]);
     // 1b688ad: xorps xmm8, xmm8
-    liftUnreached(0x1b688ad);
+    x[8] = simd::setzero_ps();
     // 1b688b1: test al, al
-    liftUnreached(0x1b688b1);
+    { uint64_t a = (g[0] & 0xffull), b = (g[0] & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
+      cf = of = false;
+    }
     // 1b688b3: je 0x141b68adc
-    liftUnreached(0x1b688b3);
+    if (zf) goto L1b68adc;
     // 1b688b9: mov eax, dword ptr [rsi + 0x144c]
     liftUnreached(0x1b688b9);
     // 1b688bf: and eax, 2
@@ -11703,19 +11721,21 @@ L1b618b9:
     if (zf) goto L1b6192d;
 L1b61916:
     // 1b61916: shufps xmm14, xmm14, 0xaa
-    liftUnreached(0x1b61916);
+    x[14] = simd::shuffle_ps<170>(x[14], x[14]);
     // 1b6191b: xorps xmm0, xmm0
-    liftUnreached(0x1b6191b);
+    x[0] = simd::setzero_ps();
     // 1b6191e: movaps xmm1, xmm14
-    liftUnreached(0x1b6191e);
+    x[1] = x[14];
     // 1b61922: cmpnltps xmm1, xmm0
-    liftUnreached(0x1b61922);
+    x[1] = simd::cmpnlt_ps(x[1], x[0]);
     // 1b61926: movmskps eax, xmm1
-    liftUnreached(0x1b61926);
+    g[0] = (static_cast<uint64_t>(simd::movemask_ps(x[1]))) & 0xffffffffull;
     // 1b61929: test eax, eax
-    liftUnreached(0x1b61929);
+    { uint64_t a = (g[0] & 0xffffffffull), b = (g[0] & 0xffffffffull), r = (a & b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = of = false;
+    }
     // 1b6192b: je 0x141b61936
-    liftUnreached(0x1b6192b);
+    if (zf) goto L1b61936;
 L1b6192d:
     // 1b6192d: movaps xmm0, xmmword ptr [rip + 0xa87a9c]
     x[0] = ld128(reinterpret_cast<uint64_t>(k25e93d0));
@@ -11723,21 +11743,21 @@ L1b6192d:
     goto L1b61965;
 L1b61936:
     // 1b61936: andps xmm14, xmmword ptr [rip + 0x919b82]
-    liftUnreached(0x1b61936);
+    x[14] = simd::and_ps(x[14], ld128(reinterpret_cast<uint64_t>(k247b4c0)));
     // 1b6193e: addps xmm14, xmmword ptr [rip + 0xba184a]
-    liftUnreached(0x1b6193e);
+    x[14] = simd::add_ps(x[14], ld128(reinterpret_cast<uint64_t>(k2703190)));
     // 1b61946: mulps xmm14, xmmword ptr [rip + 0xba1852]
-    liftUnreached(0x1b61946);
+    x[14] = simd::mul_ps(x[14], ld128(reinterpret_cast<uint64_t>(k27031a0)));
     // 1b6194e: maxps xmm14, xmm0
-    liftUnreached(0x1b6194e);
+    x[14] = simd::max_ps(x[14], x[0]);
     // 1b61952: minps xmm14, xmm2
-    liftUnreached(0x1b61952);
+    x[14] = simd::min_ps(x[14], x[2]);
     // 1b61956: addps xmm14, xmm2
-    liftUnreached(0x1b61956);
+    x[14] = simd::add_ps(x[14], x[2]);
     // 1b6195a: mulps xmm7, xmm14
-    liftUnreached(0x1b6195a);
+    x[7] = simd::mul_ps(x[7], x[14]);
     // 1b6195e: movaps xmm0, xmmword ptr [rip + 0xae453b]
-    liftUnreached(0x1b6195e);
+    x[0] = ld128(reinterpret_cast<uint64_t>(k2645ea0));
 L1b61965:
     // 1b61965: xorps xmm1, xmm1
     x[1] = simd::setzero_ps();
@@ -16606,7 +16626,7 @@ L18f048c:
     // 18f0493: jne 0x1418f04d0
     if (!zf) goto L18f04d0;
     // 18f0495: jmp 0x1418f04c3
-    liftUnreached(0x18f0495);
+    goto L18f04c3;
 L18f0497:
     // 18f0497: test byte ptr [rdi + 0x14a2], 2
     { uint64_t a = static_cast<uint64_t>(rd<uint8_t>((g[7] + 0x14a2ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(2)) & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
@@ -16642,9 +16662,11 @@ L18f04ad:
     liftUnreached(0x18f04c1);
 L18f04c3:
     // 18f04c3: test byte ptr [rdi + 0x14c1], 4
-    liftUnreached(0x18f04c3);
+    { uint64_t a = static_cast<uint64_t>(rd<uint8_t>((g[7] + 0x14c1ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(4)) & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
+      cf = of = false;
+    }
     // 18f04ca: je 0x1418f063c
-    liftUnreached(0x18f04ca);
+    if (zf) goto L18f063c;
 L18f04d0:
     // 18f04d0: test byte ptr [rdi + 0x1474], 0x10
     { uint64_t a = static_cast<uint64_t>(rd<uint8_t>((g[7] + 0x1474ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(16)) & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
@@ -44269,9 +44291,11 @@ L1ec60ba:
     goto L1ec6107;
 L1ec6100:
     // 1ec6100: cmp byte ptr [r14 + 0x71], 0
-    liftUnreached(0x1ec6100);
+    { uint64_t a = static_cast<uint64_t>(rd<uint8_t>((g[14] + 0x71ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(0)) & 0xffull), r = (a - b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 7) & 1;
+    }
     // 1ec6105: je 0x141ec6150
-    liftUnreached(0x1ec6105);
+    if (zf) goto L1ec6150;
 L1ec6107:
     // 1ec6107: and rdx, 0xfffffffffffffff0
     { uint64_t a = (g[2] & ~0ull), b = (static_cast<uint64_t>(static_cast<int64_t>(-16)) & ~0ull), r = (a & b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
@@ -44627,6 +44651,7 @@ uint8_t liftedProcessPhysics(const void* a_rcx, float a_xmm1, uint64_t a_r8, uin
     liftHostRange(k2632cd0, sizeof k2632cd0);
     liftHostRange(k263316c, sizeof k263316c);
     liftHostRange(k263a540, sizeof k263a540);
+    liftHostRange(k2645ea0, sizeof k2645ea0);
     liftHostRange(k2657a90, sizeof k2657a90);
     liftHostRange(k2657aa0, sizeof k2657aa0);
     liftHostRange(k2657af0, sizeof k2657af0);
@@ -44637,6 +44662,8 @@ uint8_t liftedProcessPhysics(const void* a_rcx, float a_xmm1, uint64_t a_r8, uin
     liftHostRange(k26d7770, sizeof k26d7770);
     liftHostRange(k2702dc0, sizeof k2702dc0);
     liftHostRange(k2702f60, sizeof k2702f60);
+    liftHostRange(k2703190, sizeof k2703190);
+    liftHostRange(k27031a0, sizeof k27031a0);
     liftHostRange(k27031b0, sizeof k27031b0);
     liftHostRange(k27031f0, sizeof k27031f0);
     liftHostRange(k2703210, sizeof k2703210);
