@@ -2,7 +2,7 @@
 """Mechanical translation of one GTA5_Enhanced function (x86-64, SSE subset) into C++ with SSE intrinsics.
 
   python3 engine/tools/lift.py <rva> <c++ name> <signature> [--call RVA=STMT ...] [--icall SLOT_RVA=STMT ...]
-      [--global RVA=EXPR ...] [--site CALL_INSN_RVA=STMT|@RVA,... ...] [--follow] [--check] [--open-sites] [--gs EXPR]
+      [--global RVA=EXPR ...] [--site CALL_OR_JMP_INSN_RVA=STMT|@RVA,... ...] [--follow] [--check] [--open-sites] [--gs EXPR]
       [--stack BYTES] [--probe FUNC_RVA ...] [--executed FILE] > out.inc
 
 Every instruction reachable from the entry through jumps (so chunks the obfuscation scattered and chained with jmp,
@@ -34,6 +34,7 @@ register file (differential debugging against a single-stepped original; not for
 import os
 import re
 import shlex
+import struct
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "gta-re"))
@@ -91,7 +92,40 @@ def is_entry(im, rva):
     return i is not None and int(im.pdata[i, 0]) == rva
 
 
-def function_insns(im, md, rva):
+def jump_table(im, seen, jmp):
+    """MSVC's switch 'cmp I32, N; ja D; lea T, [rip+tb]; movsxd R, dword ptr [T + I*4]; add R, T; jmp R' (the
+    already decoded instructions before jmp R). Returns (movsxd rva, index register, [(case, target rva)], [add, jmp]):
+    the movsxd becomes a switch on the index, add and jmp are not emitted."""
+    a = jmp.address - BASE
+
+    def before(x):
+        for k in seen.values():
+            if k.address + k.size == x.address:
+                return k
+        raise SystemExit(f"jump table at 0x{a:x}: no instruction before 0x{x.address - BASE:x}")
+
+    add = before(jmp)
+    mov = before(add)
+    lea = before(mov)
+    ja = before(lea)
+    cmp = before(ja)
+    r = jmp.operands[0].reg
+    if not (add.mnemonic == "add" and mov.mnemonic == "movsxd" and lea.mnemonic == "lea"):
+        raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
+    mm = mov.operands[1].mem
+    if not (add.operands[0].reg == r and mov.operands[0].reg == r and lea.operands[1].mem.base == x86.X86_REG_RIP
+            and mm.base == lea.operands[0].reg and add.operands[1].reg == mm.base and mm.scale == 4 and not mm.disp
+            and ja.mnemonic == "ja" and cmp.mnemonic == "cmp" and cmp.operands[1].type == x86.X86_OP_IMM):
+        raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
+    tb = lea.address + lea.size + lea.operands[1].mem.disp - BASE
+    cases = []
+    for k in range(cmp.operands[1].imm + 1):
+        e = struct.unpack("<i", im.bytes(tb + 4 * k, 4))[0]
+        cases.append((k, tb + e))
+    return mov.address - BASE, mm.index, cases, [add, jmp]
+
+
+def function_insns(im, md, rva, sites=(), executed=None):
     """The function's instructions in address order: everything reachable from rva through jumps, so chunks that
     the obfuscation scattered and chained with jmp belong to the function. Returns (insns, pseudo, tails):
     pseudo maps the first instruction of a disguised transfer to ("ret",) for the fake return
@@ -145,6 +179,19 @@ def function_insns(im, md, rva):
                         and im.section_of(i.address + i.size + op.mem.disp - BASE) == ".idata"):
                     tails.add(a)
                     break
+                if i.mnemonic == "jmp" and op.type == x86.X86_OP_MEM and a in sites:
+                    tails.add(a)
+                    break
+                if op.type != x86.X86_OP_IMM and executed is not None and a not in executed:
+                    break  # emitted as liftUnreached
+                if op.type == x86.X86_OP_REG and i.mnemonic == "jmp":
+                    jt = jump_table(im, seen, i)
+                    pseudo[jt[0]] = ("switch",) + jt[1:]
+                    for k in jt[3]:
+                        seen[k.address - BASE] = k
+                        skip.add(k.address - BASE)
+                    todo.extend(t for _, t in jt[2])
+                    break
                 if op.type != x86.X86_OP_IMM:
                     raise SystemExit(f"indirect jump at 0x{a:x}")
                 t = op.imm - BASE
@@ -167,7 +214,7 @@ def function_insns(im, md, rva):
 class Lifter:
     def __init__(self, prog, rva):
         self.prog, self.im, self.md = prog, prog.im, prog.md
-        self.insns, self.pseudo, self.skip, self.tails = function_insns(self.im, self.md, rva)
+        self.insns, self.pseudo, self.skip, self.tails = function_insns(self.im, self.md, rva, prog.sites, prog.executed)
         self.calls, self.icalls, self.globals, self.sites = prog.calls, prog.icalls, prog.globals, prog.sites
         self.out = []
         self.probe = rva in prog.probes
@@ -258,8 +305,10 @@ class Lifter:
             if a in self.pseudo:
                 if self.pseudo[a][0] == "jmp":
                     targets.add(self.pseudo[a][1])
+                if self.pseudo[a][0] == "switch":
+                    targets |= {t for _, t in self.pseudo[a][2]}
                 continue
-            if i.group(capstone.CS_GRP_JUMP):
+            if i.group(capstone.CS_GRP_JUMP) and i.operands[0].type == x86.X86_OP_IMM:
                 targets.add(i.operands[0].imm - BASE)
         if targets - inside or targets & self.skip:
             raise SystemExit(f"jump targets outside the decoded code: {sorted(targets - inside | targets & self.skip)}")
@@ -277,6 +326,12 @@ class Lifter:
                 self.emit(f"liftProbe({a:#x}, g, reinterpret_cast<const uint8_t*>(x));")
             if a in self.pseudo:
                 p = self.pseudo[a]
+                if p[0] == "switch":
+                    r = GPR[self.reg(i.operands[0].reg)][0]
+                    x = f"g[{GPR[self.reg(p[1])][0]}]"
+                    cases = " ".join(f"case {k}: g[{r}] = G({t:#x}ull); goto L{t:x};" for k, t in p[2])
+                    self.emit(f"switch ({x}) {{ {cases} default: liftBadTarget({a:#x}, {x}); }}")
+                    continue
                 self.emit("goto Lret;" if p[0] == "ret" else f"goto L{p[1]:x};")
                 continue
             self.one(i)
@@ -347,6 +402,12 @@ class Lifter:
             d, s, k = ops
             E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_insert_epi32(_mm_castps_si128({self.xreg(d)}), "
               f"static_cast<int>({self.iread(i, s)} & 0xffffffffull), {k.imm & 3}));")
+            return
+        if m in ("pextrb", "pextrw", "pextrd"):
+            d, s, k = ops
+            fn, n = {"pextrb": ("_mm_extract_epi8", 15), "pextrw": ("_mm_extract_epi16", 7),
+                     "pextrd": ("_mm_extract_epi32", 3)}[m]
+            E(self.iwrite(i, d, f"static_cast<uint64_t>(static_cast<uint32_t>({fn}(_mm_castps_si128({self.xreg(s)}), {k.imm & n})))"))
             return
         if m == "ptest":
             d, s = ops
@@ -586,6 +647,21 @@ class Lifter:
                 E("  " + self.iwrite(i, d, "r"))
             E("}")
             return
+        if m in ("adc", "sbb"):
+            d, s = ops
+            bits = d.size * 8
+            a, b = self.iread(i, d), self.iread(i, s)
+            if s.type == x86.X86_OP_IMM:
+                b = f"(static_cast<uint64_t>(static_cast<int64_t>({s.imm})) & {MASK[bits]})"
+            if m == "adc":
+                E(f"{{ uint64_t a = {a}, b = {b}, c = cf, r = (a + b + c) & {MASK[bits]}; {self.flags_logic('r', bits)}")
+                E(f"  cf = c ? r <= a : r < a; of = ((~(a ^ b) & (a ^ r)) >> {bits - 1}) & 1;")
+            else:
+                E(f"{{ uint64_t a = {a}, b = {b}, c = cf, r = (a - b - c) & {MASK[bits]}; {self.flags_logic('r', bits)}")
+                E(f"  cf = c ? a <= b : a < b; of = (((a ^ b) & (a ^ r)) >> {bits - 1}) & 1;")
+            E("  " + self.iwrite(i, d, "r"))
+            E("}")
+            return
         if m in ("xadd", "cmpxchg"):
             # lock prefix: the translations run on one thread, so the plain read-modify-write is the same
             d, s = ops
@@ -665,6 +741,15 @@ class Lifter:
         if m in ("div", "idiv"):
             (s,) = ops
             bits = s.size * 8
+            if m == "div" and bits == 16:
+                E(f"{{ uint32_t n = static_cast<uint32_t>((g[2] & 0xffffull) << 16 | (g[0] & 0xffffull)), dv = "
+                  f"static_cast<uint32_t>({self.iread(i, s)}); g[0] = (g[0] & ~0xffffull) | ((n / dv) & 0xffffull);"
+                  f" g[2] = (g[2] & ~0xffffull) | (n % dv); }}")
+                return
+            if m == "div" and bits == 64:
+                E(f"{{ unsigned __int128 n = static_cast<unsigned __int128>(g[2]) << 64 | g[0]; uint64_t dv = "
+                  f"{self.iread(i, s)}; g[0] = static_cast<uint64_t>(n / dv); g[2] = static_cast<uint64_t>(n % dv); }}")
+                return
             if bits != 32:
                 raise SystemExit(f"{m} {bits} at 0x{rva:x}")
             if m == "div":
@@ -698,6 +783,16 @@ class Lifter:
             E(f"{{ uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; {self.iwrite(i, d, 'v')} }}")
             return
         if m == "jmp":
+            if rva in self.sites:
+                st = self.sites[rva]
+                if st.startswith("@"):
+                    cases = " ".join(f"case {t:#x}: {self.callee(t, rva, tail=True)}"
+                                     for t in (int(a, 16) for a in st[1:].split(",")))
+                    E(f"switch (liftCode(rd<uint64_t>({self.addr(i, ops[0])}))) {{ {cases} "
+                      f"default: liftBadTarget({rva:#x}, liftCode(rd<uint64_t>({self.addr(i, ops[0])}))); }}")
+                else:
+                    E(st + " goto Lret;")
+                return
             if rva in self.tails and ops[0].type == x86.X86_OP_MEM:
                 E(self.icall(i.address + i.size + ops[0].mem.disp - BASE, rva) + " goto Lret;")
                 return
