@@ -252,7 +252,17 @@ Motion warp (engine code, proc `+0x248`; also used by ~40 other states, e.g. ped
   0x3127b50(RotateVector(d.q, (0,0,1)), (0,0,1)) (turn angle); else `+0x5c..+0x6b = 0`.
 - Update 0x32d21a0(W, out pos, out ?, in, ..., t, s): 0x32d16f0 (sample, 0x274-byte state) false: out =
   in. Else 0x32d22b0 (translation warp, scale s * state `+0x270`) and 0x32d1e80 (rotation warp).
-  Not decoded yet: 0x32d16f0 (320 lines), 0x32d22b0 (419), 0x32d1e80 (135), 0x32d0f90, 0x32d1120.
+- Sample 0x32d16f0(W, S, t) (S = 0x274-byte state, zeroed): false without the hero (0x28a8970(W)) or the
+  clip instance (W `+8`). S `+0` = M, S `+0x40` = InverseRigid(M), M = W `+0xc..+0x4b` when W `+0x9d`, else
+  the hero world matrix with rows 0..2 divided by the hero scale (`[m]+0x70/+0x74/+0x78`, 1/s or 0 when
+  s <= 0; identity without a matrix). now = inst `+0x3f4` * inst `+0x400` (S `+0x26c`), S `+0x270` = inst
+  `+0x404`; S `+0x170` = fmax(fmin(t - now, W.Window[1] - now), 0), S `+0x1ec` = same with Window[3], S
+  `+0x268` = fmax(t - now, 0). S `+0x80..+0xf7` = hero component `+0x538..+0x5af` (root pose; `+0x94..+0x9c`
+  times the hero scale). q0 = identity; now > 0: d = 0x28cbdd0(comp, inst, 0, now), q0 = 0xf4c690(S+0x84,
+  conj(d.q) / ((y^2 + x^2) + (w^2 + z^2))). Then 0x32d0f90({comp, inst, hero}, out, t0, t1, &q0) for
+  S `+0x1f0` (now, max(now, t)), S `+0xf8` (a, max(fmin(Window[1], max(now, t)), a)) with a = max(Window[0],
+  now), S `+0x174` (b, max(fmin(max(now, t), Window[3]), b)) with b = max(Window[2], now). Returns true.
+  Not decoded yet: 0x32d22b0 (419), 0x32d1e80 (135), 0x32d0f90 (62), 0x32d1120.
 
 vf33 0x139c5c0 (play rate, SetRate 0x28ce590(g, rate, 0) at the end; default rate 1):
 - inst = layer 0 instance (Handle_Get(g+0x70), EntityRegistry_Lookup); dur = LayerDuration(g, 0);
