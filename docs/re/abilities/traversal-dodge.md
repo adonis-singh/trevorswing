@@ -75,11 +75,56 @@ with r.xy also passed by value on the stack; if `+0x25c < 0` and the pre-call `r
 | vf39 | 0x1388130 | returns 9 (dodge type) |
 | vf30 | 0x1388140 | tail 0x28ce590([cache+0x50], 1.0, 0) |
 
-## What testing it needs
+## Port and tests
 
-- The air state tests (state_air_motion, state_fall_update, state_air_exit) take the driver from the
-  JumpLocal vf41 hook, whose `drv` dump (0x4f8) already covers +0x3a0..+0x3d0. The Jump hooks under vf41
-  (vf49, vf56, vf60) are filtered to return addresses inside 0x12eb300-0x12ec605; for the dodge they are
-  called from 0x13885d0/0x1388670/0x13888e0, so the spec needs those ranges, plus hooks on 0xf4a6a0 and
-  0x145a970 from the dodge overrides.
-- Recordings with more than one dodge: web_wings has one entry.
+Ported: `AirMotionDodge` in port/state/air_motion.cpp (vf41 prologue, vf46, vf49, vf56, vf60; vf50 is not
+reached from vf41). Jump's vf47 0x1221550 is `jmp [vtable+0x170]`, so the dodge's vf46 also answers inside
+vf56. state_air_motion runs dodge frames in sessions that have both the vf41 `crest` dump of air_crest.spec
+(it covers +0x3a0..+0x3d0; state-machine.spec's `drv` is 0x3c0) and the hooks below; other sessions count
+them as skipped. state_air_exit and state_fall_update count dodge frames as skipped (vf26 0x13889a0 and
+vf29 0x1388970 are not ported).
+
+Hooks the recording needs (dodge.spec, names used by tests/state/air_motion_test.cpp):
+
+```
+hook DodgeLocal_vf46 1388960
+  callers 12eb300-12ec605 12ee9f0-12eea5c 12ed990-12ee4d3
+  pre  regs
+  post regs
+hook DodgeLocal_vf49 13885d0
+  callers 12eb300-12ec605
+  pre  regs
+  pre  drv    rcx 0x3d0
+  post drv    @rcx 0x3d0
+  post out    @rdx 12
+hook DodgeLocal_vf56 1388670
+  callers 12eb300-12ec605
+  pre  regs
+  pre  drv    rcx 0x3d0
+  post drv    @rcx 0x3d0
+  post out    @rdx 12
+hook DodgeLocal_vf60 13888e0
+  callers 12ed990-12ee4d3
+  pre  regs
+  pre  drv    rcx 0x3d0
+  pre  fin    rdx 12
+  post drv    @rcx 0x3d0
+  post fin    @rdx 12
+hook JumpLocal_vf49 12ed340
+  callers 13885d0-1388669
+hook JumpLocal_vf56 12ed990
+  callers 1388670-13888df
+hook JumpLocal_vf60 12eea60
+  callers 13888e0-1388958
+hook dodge_push f4a6a0
+  callers 1388670-13888df
+  pre  regs
+  pre  p      rdx 12
+hook dodge_floorclamp 145a970
+  callers 13888e0-1388958
+  pre  regs
+  pre  r      r8 12
+  post out    @rcx 12
+```
+
+Recordings: web_wings (testset) enters the dodge once; a dev session with several dodges is still needed.

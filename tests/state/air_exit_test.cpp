@@ -26,6 +26,13 @@ constexpr uint32_t kDismountVt = 0x5455e50;
 // (0x12eac10: 4), +0x200/+0x210/+0x218/+0x220 (true); Fall overrides +0xe0, +0x100, +0x110, +0x128;
 // JumpDismount (0x3a8 bytes) overrides +0x130 (0x12e0470: 12) and +0x200 (0x12e03e0, hooked).
 const std::set<uint32_t> kDriverVts = {0x5446e00, kFallVt, 0x5457808, 0x5462ca8, 0x546db90, kDismountVt, 0x5457d18};
+// HeroStateJumpLocal children whose overrides of the air slots are not ported (data/re/vtables.tsv): counted, not run.
+const std::map<uint32_t, const char*> kUnported = {
+    {0x5447038, "AirFire"},      {0x5448ba0, "JumpMelee"},   {0x5449158, "MeleeAir"},
+    {0x5452900, "AirDodge"},     {0x5452cf8, "AirHitReact"}, {0x5456460, "JumpDodge"},
+    {0x5456888, "JumpDodgeOver"}, {0x545a4f8, "StrafeFall"}, {0x545a9d8, "StrafeJump"},
+    {0x54627d8, "SwingIntroJump"},
+    {0x5463180, "TraversalDodge"}, {0x54531e0, "AirTrick2"}};
 // Their processors share vf28 0x12dce10.
 const std::set<uint32_t> kProcVts = {0x5446ac8, 0x5454c48, 0x5457660, 0x5462b00, 0x546d9e0, 0x5455ca8, 0x5457b70};
 
@@ -405,6 +412,7 @@ int main(int argc, char** argv) {
     // HeroStateFallLocal wrapper: 0x113af90(tm), then a tail call of 0x12e8950.
     std::set<const st::Node*> viaFall;
     std::map<std::string, int> exits, callees;
+    std::map<std::string, int> skipped;
     for (const st::Node* f : tree.calls("HeroStateFallLocal_CheckTransitions")) {
       bool got = f->kids.size() >= 1 && f->kids[0]->name() == "fn_113af90";
       chk.eq_u32(got, 1, "fall: first call 0x113af90", f->frame);
@@ -421,6 +429,10 @@ int main(int argc, char** argv) {
       viaFall.insert(j);
     }
     for (const st::Node* c : tree.calls("HeroStateJumpLocal_CheckTransitions")) {
+      if (auto u = kUnported.find(st::load<uint64_t>(c->pre_dump("drv")) - rec.image_base); u != kUnported.end()) {
+        skipped[u->second]++;
+        continue;
+      }
       Driver drv;
       std::memcpy(&drv, c->pre_dump("drv").data(), sizeof drv);
       TransitionManager tm = st::load<TransitionManager>(c->pre_dump("tm"));
@@ -441,6 +453,7 @@ int main(int argc, char** argv) {
     }
     std::printf("%s: %zu calls (%zu via HeroStateFallLocal)\n", st::session_name(dir).c_str(),
                 tree.calls("HeroStateJumpLocal_CheckTransitions").size(), viaFall.size());
+    for (auto& [n, k] : skipped) std::printf("  skipped %-26s %d (not ported)\n", n.c_str(), k);
     for (auto& [n, k] : exits) std::printf("  exit %-28s %d\n", n.c_str(), k);
     for (auto& [n, k] : callees) std::printf("  callee %-26s %d\n", n.c_str(), k);
     all.add(chk, st::session_name(dir));

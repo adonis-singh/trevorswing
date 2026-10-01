@@ -24,6 +24,13 @@ constexpr uint32_t kDismountVt = 0x5455e50;
 // HeroStateJumpLocal children; all share +0x138 vf39, +0x148 vf41, +0x150 vf42 and have +0x168 0x12ed170
 // except Fall (0x12d3750 dive input).
 const std::set<uint32_t> kDriverVts = {0x5446e00, kFallVt, 0x5457808, 0x5462ca8, 0x546db90, kDismountVt, 0x5457d18};
+// HeroStateJumpLocal children whose overrides of the air slots are not ported (data/re/vtables.tsv): counted, not run.
+const std::map<uint32_t, const char*> kUnported = {
+    {0x5447038, "AirFire"},      {0x5448ba0, "JumpMelee"},   {0x5449158, "MeleeAir"},
+    {0x5452900, "AirDodge"},     {0x5452cf8, "AirHitReact"}, {0x5456460, "JumpDodge"},
+    {0x5456888, "JumpDodgeOver"}, {0x545a4f8, "StrafeFall"}, {0x545a9d8, "StrafeJump"},
+    {0x54627d8, "SwingIntroJump"},
+    {0x5463180, "TraversalDodge"}, {0x54531e0, "AirTrick2"}};
 constexpr uint32_t kFallProcVt = 0x5454c48;
 const std::set<std::string> kModeled = {
     "FallLocal_BatchA", "HeroStateJumpLocal_Motion", "HeroStateJumpLocal_Update", "JumpLocal_vf41", "JumpLocal_vf42",
@@ -459,9 +466,11 @@ struct FrameEnv final : Base, FallFrameEnv {
 
 struct Counts {
   std::map<std::string, int> callees;
+  std::map<std::string, int> unported;
   int calls = 0, skipped = 0;
   void print(const char* what) const {
     std::printf("  %s: %d calls (%d not run by the batch)\n", what, calls, skipped);
+    for (auto& [n, k] : unported) std::printf("    skipped %-24s %d (not ported)\n", n.c_str(), k);
     for (auto& [n, k] : callees) std::printf("    callee %-26s %d\n", n.c_str(), k);
   }
 };
@@ -495,6 +504,10 @@ int main(int argc, char** argv) {
     for (const st::Node* c : tree.calls("HeroStateJumpLocal_Motion")) {
       AirDriver d;
       std::memcpy(&d, c->pre_dump("drv").data(), sizeof d);
+      if (auto u = kUnported.find(d.vtable - rec.image_base); u != kUnported.end()) {
+        nm.unported[u->second]++;
+        continue;
+      }
       float airTime = st::load<float>(c->pre_dump("glead"));
       MotionEnv env(*c, cm, d, rec, airTime);
       TransitionManager tm{};
@@ -520,6 +533,10 @@ int main(int argc, char** argv) {
     for (const st::Node* c : tree.calls("HeroStateJumpLocal_Update")) {
       AirDriver d;
       std::memcpy(&d, c->pre_dump("drv").data(), sizeof d);
+      if (auto u = kUnported.find(d.vtable - rec.image_base); u != kUnported.end()) {
+        nu.unported[u->second]++;
+        continue;
+      }
       UpdateEnv env(*c, cu, d, rec);
       nu.calls++;
       vts[(uint32_t)(d.vtable - rec.image_base)]++;

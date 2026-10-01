@@ -27,10 +27,20 @@ const std::map<uint32_t, std::pair<const char*, size_t>> kClasses = {
     {0x5446e00, {"Jump", 0x3a0}},     {kFallVt, {"Fall", 0x3c0}},
     {0x5462ca8, {"SwingJump", 0x3a0}}, {0x5455e50, {"JumpDismount", 0x3a8}},
     {0x5457808, {"JumpOverLedge", 0x3a0}}, {0x546db90, {"WallRunTopCrest", 0x3a0}},
-    {0x5457d18, {"JumpWallGrasp", 0x3a0}}};
+    {0x5457d18, {"JumpWallGrasp", 0x3a0}}, {0x5463180, {"TraversalDodge", 0x3d0}},
+    {0x54531e0, {"AirTrick2", 0x3a0}}};
 // JumpOverLedge and WallRunTopCrest (sizes 0x498, 0x4f8) override vf56 and vf57 (0x12f3ab0, 0x12f4030). Their
 // driver tail +0x3a0.. is the vf41 'crest' dump of air_crest.spec; sessions without it skip these classes.
 const std::map<uint32_t, size_t> kCrest = {{0x5457808, 0x498}, {0x546db90, 0x4f8}};
+// HeroStateJumpLocal children whose overrides of the air slots are not ported (data/re/vtables.tsv): counted, not run.
+const std::map<uint32_t, const char*> kUnported = {
+    {0x5447038, "AirFire"},      {0x5448ba0, "JumpMelee"},   {0x5449158, "MeleeAir"},
+    {0x5452900, "AirDodge"},     {0x5452cf8, "AirHitReact"}, {0x5456460, "JumpDodge"},
+    {0x5456888, "JumpDodgeOver"}, {0x545a4f8, "StrafeFall"}, {0x545a9d8, "StrafeJump"},
+    {0x54627d8, "SwingIntroJump"}};
+// HeroStateTraversalDodgeLocal: its tail +0x3a0..+0x3d0 is also in the 'crest' dump; its overrides are hooked by
+// dodge.spec (docs/re/abilities/traversal-dodge.md); sessions without either skip it.
+constexpr uint32_t kDodgeVt = 0x5463180;
 
 const std::map<uint32_t, const char*> kFns = {
     {0x12ed340, "JumpLocal_vf49"}, {0x12d36b0, "FallLocal_vf49"}, {0x12eb0e0, "JumpLocal_vf40"},
@@ -39,9 +49,11 @@ const std::map<uint32_t, const char*> kFns = {
     {0x12d3330, "FallLocal_vf56"}, {0x12d3550, "FallLocal_vf70"}, {0x12ee4e0, "JumpLocal_vf57"},
     {0x12ee9f0, "JumpLocal_vf58"}, {0x12ed250, "JumpLocal_vf48"}, {0x12eea60, "JumpLocal_vf60"},
     {0x12d34a0, "FallLocal_vf60"}, {0x12eee70, "JumpLocal_vf61"}, {0x12ef300, "JumpLocal_vf62"},
-    {0x12efda0, "fn_12efda0"}, {0x12f3ab0, "OverLedgeLocal_vf56"}, {0x12f4030, "OverLedgeLocal_vf57"}};
+    {0x12efda0, "fn_12efda0"}, {0x12f3ab0, "OverLedgeLocal_vf56"}, {0x12f4030, "OverLedgeLocal_vf57"},
+    {0x1388960, "DodgeLocal_vf46"}, {0x13885d0, "DodgeLocal_vf49"}, {0x1388670, "DodgeLocal_vf56"},
+    {0x13888e0, "DodgeLocal_vf60"}};
 // Hooks with only registers recorded (no driver dump).
-const std::set<uint32_t> kNoDrv = {0x12ed210, 0x12ed4c0, 0x12ee9f0, 0x12efda0};
+const std::set<uint32_t> kNoDrv = {0x12ed210, 0x12ed4c0, 0x12ee9f0, 0x12efda0, 0x1388960};
 // Hooks with a driver dump at entry only (dev/air-crest-1 predates the post dump of the vf57 override).
 const std::set<uint32_t> kPreDrv = {0x12f4030};
 
@@ -56,7 +68,7 @@ std::set<std::string> Keep() {
                              "fn_1136980", "fn_f30e80", "fn_f2fce0", "fn_f31080", "fn_f31e30", "fn_f3c540",
                              "fn_f2f5e0", "fn_1161fd0", "fn_1138620", "fn_29e1050", "Input_AnalogAbove",
                              "fd_proc", "GetHeroTraversalConfig", "anim_instance", "fd_msgset", "fd_3678bf0",
-                             "crest_actorpos"};
+                             "crest_actorpos", "dodge_push", "dodge_floorclamp"};
   for (auto& [rva, n] : kFns) k.insert(n);
   return k;
 }
@@ -66,7 +78,7 @@ struct Frame {
   size_t cur;
 };
 
-struct RecordedEnv final : AirMotionEnv, AirCrestCalls {
+struct RecordedEnv final : AirMotionEnv, AirCrestCalls, AirDodgeCalls {
   ts::Checker& chk;
   AirMotionDriver& drv;
   std::map<std::string, int>& calls;
@@ -163,13 +175,13 @@ struct RecordedEnv final : AirMotionEnv, AirCrestCalls {
     const uint8_t* o = (const uint8_t*)out;
     switch (rva) {
       case 0x12ed340: case 0x12d36b0: case 0x12ed990: case 0x12d3330: case 0x12ee4e0: case 0x12f3ab0:
-      case 0x12f4030:
+      case 0x12f4030: case 0x13885d0: case 0x1388670:
         bytes(k, o, k->post_dump("out"), "result");
         break;
       case 0x12d3550:
         bytes(k, o, k->post_dump("res"), "result");
         break;
-      case 0x12eea60: case 0x12d34a0:
+      case 0x12eea60: case 0x12d34a0: case 0x13888e0:
         bytes(k, o, k->post_dump("fin"), "result");
         break;
       case 0x12eee70: case 0x12ef300:
@@ -185,7 +197,7 @@ struct RecordedEnv final : AirMotionEnv, AirCrestCalls {
         bytes(k, o + 8, k->post_dump("c"), "c");
         bytes(k, o + 12, k->post_dump("d"), "d");
         break;
-      case 0x12ed210: case 0x12ee9f0: case 0x12efda0:
+      case 0x12ed210: case 0x12ee9f0: case 0x12efda0: case 0x1388960:
         chk.eq_u32(o[0], al(k), (k->name() + " result").c_str(), frame);
         break;
       case 0x12ed4c0:
@@ -483,6 +495,22 @@ struct RecordedEnv final : AirMotionEnv, AirCrestCalls {
   void CameraHintClear() override {
     std::memset(cam14c, 0, 13);
   }
+  void CameraVelHint(const Vec3& v) override {
+    std::memcpy(cam14c, &v, 12);
+    cam14c[12] = 1;
+  }
+  void Push(const Vec3& p) override {
+    auto k = take("dodge_push");
+    if (k) bytes(k, &p, k->pre_dump("p"), "p");
+  }
+  Vec3 FloorClamp(const Vec3& r) override {
+    auto k = take("dodge_floorclamp");
+    if (!k) return Vec3{};
+    arg(k, k->pre_regs().rdx, actorAddr, "actor");
+    arg(k, k->pre_regs().r9 & 0xff, 1, "r9b");
+    bytes(k, &r, k->pre_dump("r"), "r");
+    return st::load<Vec3>(k->post_dump("out"));
+  }
 };
 
 }  // namespace
@@ -498,12 +526,17 @@ int main(int argc, char** argv) {
     st::Tree tree(rec, keep);
     std::map<std::string, int> perClass, skipped, calls;
     int rootBranch = 0;
+    bool dodgeHooks = std::any_of(rec.hooks.begin(), rec.hooks.end(), [](auto& h) { return h.second.name == "DodgeLocal_vf56"; });
     for (const st::Node* c : tree.calls("JumpLocal_vf41")) {
       alignas(16) uint8_t buf[0x4f8]{};
       auto pre = c->pre_dump("drv");
       std::memcpy(buf, pre.data(), pre.size());
       AirMotionDriver& drv = *reinterpret_cast<AirMotionDriver*>(buf);
       uint32_t vt = (uint32_t)(drv.vtable - rec.image_base);
+      if (auto u = kUnported.find(vt); u != kUnported.end()) {
+        skipped[u->second]++;
+        continue;
+      }
       auto cls = kClasses.find(vt);
       if (cls == kClasses.end()) {
         std::fprintf(stderr, "driver vtable %#x not a known HeroStateJumpLocal child at frame %llu\n", vt,
@@ -511,14 +544,16 @@ int main(int argc, char** argv) {
         std::abort();
       }
       auto crest = kCrest.find(vt);
+      bool dodge = vt == kDodgeVt;
+      bool tail = crest != kCrest.end() || dodge;
       bool hasCrest = std::any_of(c->hook->dumps.begin(), c->hook->dumps.end(),
                                   [](auto& d) { return d.phase == 0 && d.label == "crest"; });
-      if (crest != kCrest.end() && !hasCrest) {
+      if ((tail && !hasCrest) || (dodge && !dodgeHooks)) {
         skipped[cls->second.first]++;
         continue;
       }
       size_t size = crest != kCrest.end() ? crest->second : cls->second.second;
-      if (crest != kCrest.end()) {
+      if (tail) {
         auto t = c->pre_dump("crest");
         std::memcpy(buf + 0x3a0, t.data(), t.size());
       }
@@ -536,10 +571,14 @@ int main(int argc, char** argv) {
       RecordedEnv env(*c, chk, drv, size, calls);
       bool root = !(0.0f > drv.f274);
       rootBranch += root;
-      if (crest != kCrest.end()) {
+      if (tail) {
         auto cam = c->pre_dump("cam14c");
         std::memcpy(env.cam14c, cam.data(), 16);
+      }
+      if (crest != kCrest.end()) {
         AirMotionOverLedge(drv, dt, xf, g, env, env);
+      } else if (dodge) {
+        AirMotionDodge(drv, dt, xf, g, env, env);
       } else {
         AirMotion(drv, vt == kFallVt, dt, xf, g, env);
       }
@@ -548,7 +587,7 @@ int main(int argc, char** argv) {
         env.fail("recording has further calls from vf41: " + c->kids[env.st[0].cur]->name());
         continue;
       }
-      if (crest != kCrest.end()) {
+      if (tail) {
         alignas(16) uint8_t want[0x4f8];
         std::memcpy(want, c->post_dump("drv").data(), 0x3a0);
         std::memcpy(want + 0x3a0, c->post_dump("crest").data(), 0x158);
@@ -566,7 +605,7 @@ int main(int argc, char** argv) {
     std::printf("%s: %zu vf41 calls (%d root-motion branch)\n", st::session_name(dir).c_str(),
                 tree.calls("JumpLocal_vf41").size(), rootBranch);
     for (auto& [n, k] : perClass) std::printf("  class %-24s %d\n", n.c_str(), k);
-    for (auto& [n, k] : skipped) std::printf("  skipped %-22s %d (no crest dump)\n", n.c_str(), k);
+    for (auto& [n, k] : skipped) std::printf("  skipped %-22s %d (not ported, or no crest dump / dodge hooks)\n", n.c_str(), k);
     for (auto& [n, k] : calls) std::printf("  call %-25s %d\n", n.c_str(), k);
     all.add(chk, st::session_name(dir));
   }

@@ -18,6 +18,8 @@ struct Ctx {
   AirMotionEnv& env;
   OverLedgeTail* ol;    // HeroStateJumpOverLedgeLocal / WallRunTopCrestLocal: vf56/vf57 overrides
   AirCrestCalls* crest;
+  DodgeTail* dodge;     // HeroStateTraversalDodgeLocal: vf46/vf49/vf56/vf60 overrides
+  AirDodgeCalls* dc;
 };
 
 template <class R, class Fn>
@@ -52,8 +54,9 @@ bool AnyAbove(const Vec3& v, sf e) {
   return fabs_bits(sf(v.x)) > e || fabs_bits(sf(v.y)) > e || fabs_bits(sf(v.z)) > e;
 }
 
-// vf46 0x12ed210: air control.
+// vf46 0x12ed210: air control. The dodge's vf46 0x1388960 returns false.
 bool Vf46(Ctx& c) {
+  if (c.dodge) return Traced<bool>(c, 0x1388960, [] { return false; });
   return Traced<bool>(c, 0x12ed210, [&] {
     const AirCfg& k = c.env.Cfg();
     return sf(c.g.airTime) >= sf(k.controlTime) && sf(0.0f) >= sf(c.d.f284);
@@ -86,6 +89,13 @@ Vec3 Vf49Base(Ctx& c) {
   });
 }
 Vec3 Vf49(Ctx& c) {
+  if (c.dodge) {
+    return Traced<Vec3>(c, 0x13885d0, [&] {
+      Vec3 r = Vf49Base(c);
+      const Vec3& v = c.dodge->vel;
+      return V(sf(r.x) - v.x, sf(r.y) - v.y, sf(r.z) - v.z);
+    });
+  }
   if (!c.fall) return Vf49Base(c);
   return Traced<Vec3>(c, 0x12d36b0, [&] {
     Vec3 t = Vf49Base(c);
@@ -337,6 +347,15 @@ Vec3 Vf60Base(Ctx& c, Vec3 fin, float dt) {
 
 // HeroStateFallLocal vf60 0x12d34a0: vertical override.
 Vec3 Vf60(Ctx& c, Vec3 fin, float dt) {
+  if (c.dodge) {
+    return Traced<Vec3>(c, 0x13888e0, [&] {
+      Vec3 r = Vf60Base(c, fin, dt);
+      sf y0 = r.y;
+      r = c.dc->FloorClamp(r);
+      if (sf(0.0f) > sf(c.d.vy) && !(y0 >= sf(0.0f)) && ZeroOrNan(r.y)) c.d.vy = float(F(0xb8d1b717));
+      return r;
+    });
+  }
   if (!c.fall) return Vf60Base(c, fin, dt);
   return Traced<Vec3>(c, 0x12d34a0, [&] {
     AirMotionDriver& d = c.d;
@@ -456,8 +475,37 @@ Vec3 Vf70(Ctx& c, Vec3 res, float dt) {
   });
 }
 
+// HeroStateTraversalDodgeLocal vf56 0x1388670: the base plus the dodge velocity, whose speed moves toward its
+// target (a second target and rate once the first is reached).
+Vec3 Vf56Dodge(Ctx& c, const Vec3& dir, float mag, const Vec3& disp, float spd, float cp, float dt) {
+  return Traced<Vec3>(c, 0x1388670, [&] {
+    DodgeTail& t = *c.dodge;
+    Vec3 r = Vf56Base(c, dir, mag, disp, spd, cp, dt);
+    sf inv = sf(1.0f) / dt;
+    sf vx = inv * r.x, vz = inv * r.z, vy = inv * r.y;
+    c.dc->CameraVelHint(V(vx, vy, vz));
+    sf dot = (vx * t.dir.x + vy * t.dir.y) + vz * t.dir.z;
+    if (dot > sf(25.0f)) {
+      t.target = float(fmin_sse(sf(t.target), sf(1.0f)));
+      t.speed = float(fmin_sse(sf(t.speed), sf(1.0f)));
+      t.target2 = 0.0f;
+    }
+    float s = MoveTowards(t.speed, t.target, t.rate, dt);
+    t.speed = s;
+    if (t.twoStage && !(sf(s) < sf(t.target)) && !(sf(s) > sf(t.target))) {
+      t.target = t.target2;
+      t.rate = t.rate2;
+    }
+    t.vel = V(sf(s) * t.dir.x, sf(s) * t.dir.y, sf(s) * t.dir.z);
+    sf h = 0.5f;
+    c.dc->Push(V(h * t.vel.x + vx, h * t.vel.y + vy, h * t.vel.z + vz));
+    return V(sf(dt) * t.vel.x + r.x, sf(dt) * t.vel.y + r.y, sf(dt) * t.vel.z + r.z);
+  });
+}
+
 // HeroStateFallLocal vf56 0x12d3330.
 Vec3 Vf56(Ctx& c, const Vec3& dir, float mag, const Vec3& disp, float spd, float cp, float dt) {
+  if (c.dodge) return Vf56Dodge(c, dir, mag, disp, spd, cp, dt);
   if (!c.fall) return Vf56Base(c, dir, mag, disp, spd, cp, dt);
   return Traced<Vec3>(c, 0x12d3330, [&] {
     Vec3 r = Vf56Base(c, dir, mag, disp, spd, cp, dt);
@@ -819,13 +867,25 @@ Vec3 OverLedgeVf56(AirMotionDriver& d, OverLedgeTail& o, const Vec3& dir, const 
 }
 
 void AirMotion(AirMotionDriver& d, bool fall, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env) {
-  Ctx c{d, fall, xf, g, env, nullptr, nullptr};
+  Ctx c{d, fall, xf, g, env, nullptr, nullptr, nullptr, nullptr};
   Motion(c, dt);
 }
 
 void AirMotionOverLedge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env,
                         AirCrestCalls& crest) {
-  Ctx c{d, false, xf, g, env, reinterpret_cast<OverLedgeTail*>(reinterpret_cast<uint8_t*>(&d) + 0x3a0), &crest};
+  Ctx c{d, false, xf, g, env, reinterpret_cast<OverLedgeTail*>(reinterpret_cast<uint8_t*>(&d) + 0x3a0), &crest,
+        nullptr, nullptr};
+  Motion(c, dt);
+}
+
+void AirMotionDodge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env,
+                    AirDodgeCalls& dodge) {
+  DodgeTail& t = *reinterpret_cast<DodgeTail*>(reinterpret_cast<uint8_t*>(&d) + 0x3a0);
+  if (!t.moved) {
+    d.facing = d.stickDir;
+    t.moved = 1;
+  }
+  Ctx c{d, false, xf, g, env, nullptr, nullptr, &t, &dodge};
   Motion(c, dt);
 }
 

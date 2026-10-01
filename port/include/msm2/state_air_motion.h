@@ -356,4 +356,33 @@ Vec3 OverLedgeVf56(AirMotionDriver& d, OverLedgeTail& o, const Vec3& dir, const 
 void AirMotionOverLedge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env,
                         AirCrestCalls& crest);
 
+// HeroStateTraversalDodgeLocal (vtable 0x5463180, 0x3d0 bytes) after its HeroStateJumpLocal record (+0x3a0). Set by
+// OnEnter 0x1388420 from the request +0xa4..+0xc0 (docs/re/abilities/traversal-dodge.md).
+struct DodgeTail {
+  Vec3 dir;          // +0x3a0
+  float speed;       // +0x3ac
+  float target;      // +0x3b0
+  float target2;     // +0x3b4 next target once +0x3b0 is reached (with +0x3cd)
+  float rate;        // +0x3b8
+  float rate2;       // +0x3bc
+  Vec3 vel;          // +0x3c0 speed * dir
+  uint8_t moved;     // +0x3cc vf41 has set the facing from +0x150
+  uint8_t twoStage;  // +0x3cd
+  uint8_t pad3ce[2];
+};
+static_assert(sizeof(DodgeTail) == 0x3d0 - 0x3a0 && offsetof(DodgeTail, speed) == 0xc &&
+              offsetof(DodgeTail, vel) == 0x20 && offsetof(DodgeTail, moved) == 0x2c);
+
+// What the dodge overrides vf56 0x1388670 and vf60 0x13888e0 obtain beyond AirMotionEnv.
+struct AirDodgeCalls {
+  virtual void CameraVelHint(const Vec3& v) = 0;  // [cache+0x108]: +0x14c = v, +0x158 = 1
+  virtual void Push(const Vec3& p) = 0;           // 0xf4a6a0([cache+0x280], &p)
+  virtual Vec3 FloorClamp(const Vec3& r) = 0;     // *0x145a970(&out, actor, &r, 1)
+};
+
+// vf41 0x1388630 of a HeroStateTraversalDodgeLocal: `d` is the start of a 0x3d0-byte driver, its DodgeTail at
+// +0x3a0. Overrides: vf46 0x1388960 (no air control), vf49 0x13885d0, vf56 0x1388670, vf60 0x13888e0.
+void AirMotionDodge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env,
+                    AirDodgeCalls& dodge);
+
 }  // namespace msm2::state
