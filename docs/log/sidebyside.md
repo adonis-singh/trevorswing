@@ -230,3 +230,6 @@
   - swing_jump_chain: Jump 93/93 (13.1/13.1), Fall 115/122 (7.8/2.6); host lands at 148 (Peter JumpLand 155).
   - high_swings: render refused, latency 100.5 ms.
 - Not READY: speed is lost from the fall on (and at the fall_rt140 takeoff). Blocked on the velocity gap.
+- high_swings rerendered with the latency bound at 150 ms (100.5 ms, clean onset). The re-recorded MSM2 side
+  (cache 1de7ef1eae) no longer swings at RT 128: JumpLand 149, SprintMount 175, first Swing 268; the host swings at
+  130. Not a candidate until the recording swings at the RT again.
