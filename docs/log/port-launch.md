@@ -29,6 +29,17 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   (vol_ziptowallmarkup.actor) is tile_g09_gameplay.zone (MSM2 x -646..-505, z -2038..-1906); the other 18 are
   mission overlays. A test-set session would need a save in g09 and the markup spot (zone actor placements are
   not decoded, assets/ATTACH_DATA.md). dev/ztw-1..-4 had none and are deleted.
+  (e) Point launch from the wall crawl on the host (a4017f3f, e4309bc1, 10-02 00:05). HostWallCrawl's
+  TmWebZip calls WallCrawlHost::webZip(0x802) -> Ported::webZipLaunch (shared with the ground check);
+  CrawlNext::PointLaunch -> launchEnter(). launchMotion builds the hero matrix from the hold's up axis (the
+  wall normal after a crawl) instead of throwing. HostLaunch::enter seeds processor +0x384 PlantedHero with the
+  hero matrix: pe_enter pre dumps in testset.1001-1957 point_launch (5, one off a wall, F82 0x30) and
+  high_swings (1) have rows 1 and 3 equal to [[rcx+0x10]]; the tuning dump's stale value had moved the hero
+  132 m. Offline (data/scratch/launch-port/crawl_launch pads, a scratch try/return around camera mode 2):
+  wall_crawl@135 -> point_launch@148, intro 25 frames, approach 36, approach2 10, then CheckExits takes TmFall:
+  the path sweep hits the wall because the frozen camera picked a target behind it (dot with the wall normal
+  -37). Needs camera-port's mode 2 to choose a target in front of the wall; MSM2's sbs point_launch does
+  WallCrawlIdle 266 -> ZipToPointLaunch 335 -> Jump 399.
 - Earlier (10-01 12:10, launch-port). HeroStateZipToWall ported in 141284e: `port/launch/wall.cpp`,
   `msm2/launch_wall.h` (processor vf10/11/27/31/32/34/40, frame 0x13b2630, BasisFromUpRef 0x311dec0, driver
   vf10-13), plus WarpToFrame 0x13a32d0 and LateRoot 0x13a3a90 in proc.cpp. `launch_wall_oracle`: 12 parts, 0
