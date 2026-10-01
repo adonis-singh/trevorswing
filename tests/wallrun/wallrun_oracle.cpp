@@ -1269,6 +1269,35 @@ int main(int argc, char** argv) {
     }
     for (int j = 0; j < 9; ++j) w.msg_has[j] = !r.chance(5), w.msg_idx[j] = uint8_t(r.next());
     float dt = r.chance(10) ? 0.0f : r.chance(3) ? 1e-41f : r.uni(0, 0.05f);
+    // Exact boundaries and partial NaNs the ranges above do not reach.
+    switch (r.next() % 40) {
+      case 0: {
+        float fc = 4.0f;
+        std::memcpy(w.side_rec + 0xc, &fc, 4);
+        break;
+      }
+      case 1:
+        w.has_matrix = true, w.has_vol = true, w.vol_up_ok = true;
+        w.matrix.r[1] = {1e-9f, 0.0f, 0.0f, 0.0f};
+        mp = (uint64_t)&w.matrix;
+        std::memcpy(w.actor, &mp, 8);
+        break;
+      case 2: a.clear_smooth = r.chance(50) ? INFINITY : 2e30f; break;
+      case 3: a.f300 = 1, a.f2fc = 0.0001f, dt = 0.0f; break;
+      case 4:
+        // vel = (NaN, 0, 0) with a short time in state.
+        a.to_world.r[0] = {std::nanf(""), 0.0f, 0.0f, 0.0f};
+        a.l_vel = {1.0f, 0.0f, 0.0f};
+        w.tis = r.uni(0, 0.1f);
+        break;
+      case 5:
+        // disp = (0, NaN, z), no motion.
+        a.to_world.r[1] = {0.0f, std::nanf(""), 0.0f, 0.0f};
+        a.to_world.r[2] = {0.0f, 0.0f, 1.0f, 0.0f};
+        a.l_disp = {0.0f, 1.0f, 0.1f};
+        a.speed = 0.0f, a.side_active = 0, a.pull_valid = 0, dt = 0.0f;
+        break;
+    }
     b = a;
     std::memset(w.cam_mgr, 0, sizeof w.cam_mgr);
     w.cam_mgr[0][0xe64] = w.cam_mgr[1][0xe64] = 1;
