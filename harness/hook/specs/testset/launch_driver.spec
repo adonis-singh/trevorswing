@@ -19,6 +19,8 @@ hook pld_sphere 2c00680
 hook pld_update 13aa320
   pre  regs
   pre  drv    rcx 0x3b0
+  # HeroStateZipToWallLocal (0x410 bytes) +0x3b4: the vector its aim offset 0x13b39b0 reads.
+  pre  wall   rcx+0x3b4 12
   pre  xform  [[rcx+0x10]] 64
   post drv    @rcx 0x3b0
 hook pld_flying 13a0090

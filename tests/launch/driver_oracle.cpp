@@ -1,6 +1,7 @@
 // Oracle test of port/launch/driver.cpp: runs the original point launch driver path clear test 0x13a9b50 (with
-// its real vf+0xd0 0x13a8810, AimSample 0x10bf850, EngineAtan2 and SlerpDir), the exit probe 0x13ab030 and the
-// aim offset 0x13a8810, and OnExit 0x13a6ba0 from
+// its real vf+0xd0 0x13a8810, or HeroStateZipToWallLocal's 0x13b39b0 in half the cases, AimSample 0x10bf850,
+// EngineAtan2 and SlerpDir), the exit probe 0x13ab030, the aim offsets 0x13a8810 and 0x13b39b0, and OnExit
+// 0x13a6ba0 from
 // Spider-Man2.exe (mapped at 0x140000000, CRT imports bound to Wine's ucrtbase.dll) and the port on the same
 // random states, and compares the sweeps and the driver. Patched: the processor resolve and its vf+0xb0, the
 // target entity lookup, the LedgePath closest point and tangent, collision results, the request setup and the
@@ -510,6 +511,31 @@ int main(int argc, char** argv) {
                 (unsigned long long)(N * 10), (unsigned long long)bad, bad ? "FAIL" : "PASS");
   }
 
+  using WallOff = MSABI Vec3* (*)(void*, Vec3*);
+  auto wallOff = (WallOff)RVA(0x13b39b0);
+  {
+    Rng r(11);
+    uint64_t bad = 0;
+    alignas(16) static uint8_t raw[0x410];
+    for (uint64_t i = 0; i < N * 10; i++) {
+      for (auto& b : raw) b = (uint8_t)r.next();
+      ZipToPointLaunchLocal d;
+      std::memcpy(&d, raw, sizeof d);
+      for (int k = 0; k < 3; k++) {
+        Vec3 u = r.chance(10) ? r.v(5.0f) : r.unit();
+        d.TargetWorld.r[k] = {u.x, u.y, u.z, 0.0f};
+      }
+      std::memcpy(raw, &d, sizeof d);
+      const Vec3 wall = r.chance(10) ? r.v(1000.0f) : r.unit();
+      std::memcpy(raw + 0x3b4, &wall, sizeof wall);
+      Vec3 want, got = WallAimOffset(d, wall);
+      wallOff(raw, &want);
+      fails += report_first(bad, "WallAimOffset", i, &got, &want, 12);
+    }
+    std::printf("driver_oracle WallAimOffset 0x13b39b0: %llu cases, %llu mismatches -> %s\n",
+                (unsigned long long)(N * 10), (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  }
+
   patch_call(0x13a9bbb, (void*)&o_resolve);
   patch_call(0x13a9d14, (void*)&o_entity);
   patch_call(0x13a9d70, (void*)&o_closest);
@@ -522,8 +548,8 @@ int main(int argc, char** argv) {
   auto path = (Path)RVA(0x13a9b50);
   {
     Rng r(2);
-    uint64_t bad = 0, nSweep = 0, nSide = 0, nAbove = 0;
-    alignas(16) static uint8_t raw[0x3b0];
+    uint64_t bad = 0, nSweep = 0, nSide = 0, nAbove = 0, nWall = 0;
+    alignas(16) static uint8_t raw[0x410];
     for (uint64_t i = 0; i < N; i++) {
       ZipToPointLaunchLocal d;
       for (auto& b : d.base) b = (uint8_t)r.next();
@@ -556,15 +582,27 @@ int main(int argc, char** argv) {
       g_w.t = r.uni(0.0f, 1.0f);
       g_w.tangent = r.chance(5) ? Vec3{0.0f, 1.0f, 0.0f} : r.unit();
       g_w.sweep = {};
+      const bool onWall = r.chance(50);
+      Vec3 wall{};
+      if (onWall) {
+        for (int k = 0; k < 3; k++) {
+          Vec3 u = r.unit();
+          d.TargetWorld.r[k] = {u.x, u.y, u.z, 0.0f};
+        }
+        wall = r.unit();
+      }
+      g_drvVt[0xd0 / 8] = (void*)RVA(onWall ? 0x13b39b0 : 0x13a8810);
 
       std::memcpy(raw, &d, sizeof d);
+      std::memcpy(raw + 0x3b4, &wall, sizeof wall);
       void* vt = g_drvVt;
       std::memcpy(raw, &vt, 8);
       path(raw, &p, (uint32_t)(i % 3));
 
       ZipToPointLaunchLocal got = d;
       PortWorld q;
-      PathClear(got, p, int(i % 3), q);
+      PathClear(got, p, int(i % 3), q, onWall ? &wall : nullptr);
+      nWall += onWall && g_w.sweep.issued;
       std::memcpy(raw, &d, 8);
 
       const bool side = g_w.hasEnt && g_w.hasPath && (g_w.path.f5c >> 24) == 4 && (d.Flags3a6 & 4);
@@ -585,9 +623,10 @@ int main(int argc, char** argv) {
       fails += f;
     }
     std::printf("driver_oracle PathClear 0x13a9b50: %llu cases (%llu sweeps, %llu with the path side, %llu toward "
-                "a higher target), %llu mismatches -> %s\n",
+                "a higher target, %llu with ZipToWall's aim offset), %llu mismatches -> %s\n",
                 (unsigned long long)N, (unsigned long long)nSweep, (unsigned long long)nSide,
-                (unsigned long long)nAbove, (unsigned long long)fails, fails ? "FAIL" : "PASS");
+                (unsigned long long)nAbove, (unsigned long long)nWall, (unsigned long long)fails,
+                fails ? "FAIL" : "PASS");
   }
 
   patch_call(0x13ab072, (void*)&o_resolve);

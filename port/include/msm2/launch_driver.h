@@ -84,13 +84,19 @@ struct BatchQueries {
 // side s by the signed max(0.2 - |s.d| - |s.dir|, 0); (0, 0.8, 0) when |d|xz <= 0.001.
 Vec3 AimOffset(const Vec3& d, const Vec3& s);
 
+// HeroStateZipToWallLocal's vf+0xd0 0x13b39b0: half its wall vector (+0x3b4, transition data +0x88, target
+// entity space) through the target world matrix +0x1dc.
+Vec3 WallAimOffset(const ZipToPointLaunchLocal& d, const Vec3& wall);
+
 // 0x13a9b50: sweep test i (radius 0.05) from near p toward the processor target minus +0x334 along its row 2,
 // bent by the aim sample and the path side; nothing when p is within 3 m. Handle -> +0x1c8 + 4i.
-void PathClear(ZipToPointLaunchLocal& d, const Vec3& p, int i, BatchQueries& q);
+// wall: the HeroStateZipToWallLocal driver's +0x3b4 vector (its vf+0xd0 is WallAimOffset), null for
+// HeroStateZipToPointLaunchLocal.
+void PathClear(ZipToPointLaunchLocal& d, const Vec3& p, int i, BatchQueries& q, const Vec3* wall);
 
 // 0x13aa320 (dt already scaled): path handles reset, then up to three path clear tests stepping from the hero
 // toward the processor target by min(|mover velocity| * dt, distance * 0.49975), stopping within 3 m.
-void Update(ZipToPointLaunchLocal& d, float dt, BatchQueries& q);
+void Update(ZipToPointLaunchLocal& d, float dt, BatchQueries& q, const Vec3* wall);
 
 // 0x13a8b30, one driver: when the state is active (+0x25 bit 0 set, bit 1 clear) the dodge clear sphere at the
 // hero + (0, 1, 0), Update(dt * +0x18), the entity matrices and, unless +0x3a7 bit 4, the camera request

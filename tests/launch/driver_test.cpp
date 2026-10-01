@@ -3,7 +3,10 @@
 // (pl_check) is replayed from its driver dump; the processor, TM, collision result and component calls come from
 // the hooks recorded inside it (launch_driver.spec) and their arguments are checked. Compared: the return value
 // and the whole driver at return when an exit decides; the flag bytes the exits write when the launch block runs
-// (tests/launch/velocity_test.cpp covers the block).
+// (tests/launch/velocity_test.cpp covers the block). Update also runs on HeroStateZipToWallLocal drivers, whose
+// path clear aim offset reads the driver's +0x3b4 vector (pld_update `wall` dump); sessions recorded without
+// that dump replay only the ZipToWallLocal Updates that issue no path sweep.
+#include <cmath>
 #include <cstdio>
 
 #include "issue_replay.h"
@@ -335,12 +338,33 @@ int main(int argc, char** argv) {
       q.target = inside(target, c), q.vel = inside(vel, c), q.ent = inside(ent, c);
       q.lpclose = inside(lpclose, c), q.lptan = inside(lptan, c), q.sweep = inside(sweep, c);
     };
-    int nPaths = 0, nLedge = 0, nCamera = 0;
+    int nPaths = 0, nLedge = 0, nCamera = 0, nWall = 0, nWallUnreplayable = 0;
+    bool wallDump = false;
+    for (auto& dd : rec.hook_by_name("pld_update")->dumps) wallDump |= dd.phase == 0 && dd.label == "wall";
     for (auto& c : updates) {
       auto d = load<ZipToPointLaunchLocal>(c.pre_dump("drv"));
       BatchReplay q;
       replay(c, q);
-      Update(d, c.pre_regs().xmm_f(1), q);
+      // HeroStateZipToWallLocal (vtable 0x54650f0) runs Update with its own aim offset over its +0x3b4 vector.
+      const uint64_t vt = ts::at<uint64_t>(c.pre_dump("drv"), 0) - base;
+      Vec3 wallVec;
+      const Vec3* wall = nullptr;
+      if (vt == 0x54650f0) {
+        nWall++;
+        if (!wallDump) {
+          if (!q.sweep.empty()) {
+            nWallUnreplayable++;
+            continue;
+          }
+          wallVec = {NAN, NAN, NAN};
+        } else {
+          wallVec = vec(c.pre_dump("wall"));
+        }
+        wall = &wallVec;
+      } else if (vt != 0x5464838) {
+        fail(c.frame, "Update on an unknown driver class");
+      }
+      Update(d, c.pre_regs().xmm_f(1), q, wall);
       compare_words(chk, &d, q.post, sizeof d, "driver after Update", c.frame);
       if (q.left()) fail(c.frame, (std::string("recorded calls left after Update: ") + q.left()).c_str());
       nPaths += q.nPaths, nLedge += q.nLedge;
@@ -355,8 +379,10 @@ int main(int argc, char** argv) {
       if (q.left()) fail(c.frame, (std::string("recorded calls left after batch B: ") + q.left()).c_str());
       nCamera += q.nCamera;
     }
-    std::printf("%s: %zu Update (%d path clear sweeps, %d with the LedgePath side), %zu batch B (%d camera "
-                "requests)\n", dir.c_str(), updates.size(), nPaths, nLedge, batches.size(), nCamera);
+    std::printf("%s: %zu Update (%d path clear sweeps, %d with the LedgePath side; %d on HeroStateZipToWallLocal, "
+                "%d of them with path sweeps not replayable: the session has no pld_update wall dump), %zu batch B "
+                "(%d camera requests)\n", dir.c_str(), updates.size(), nPaths, nLedge, nWall, nWallUnreplayable,
+                batches.size(), nCamera);
     auto probes = rec.calls("pld_exitprobe"), hitpos = rec.calls("sel_hitpos");
     int nHits = 0;
     for (auto& c : probes) {

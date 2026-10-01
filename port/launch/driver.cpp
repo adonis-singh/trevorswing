@@ -130,7 +130,15 @@ Vec3 AimOffset(const Vec3& d, const Vec3& s) {
   return {(a * sel + ox).v, (sy * sel + F(0x3f4ccccd)).v, (sz * sel + oz).v};
 }
 
-void PathClear(ZipToPointLaunchLocal& d, const Vec3& p, int i, BatchQueries& q) {
+Vec3 WallAimOffset(const ZipToPointLaunchLocal& d, const Vec3& wall) {
+  const Mat4& R = d.TargetWorld;
+  const sf a = wall.x, b = wall.y, c = wall.z, h = 0.5f;
+  return {(((b * R.r[1].x + a * R.r[0].x) + c * R.r[2].x) * h).v,
+          (((a * R.r[0].y + b * R.r[1].y) + c * R.r[2].y) * h).v,
+          (((a * R.r[0].z + b * R.r[1].z) + c * R.r[2].z) * h).v};
+}
+
+void PathClear(ZipToPointLaunchLocal& d, const Vec3& p, int i, BatchQueries& q, const Vec3* wall) {
   const sf zero = 0.0f, one = 1.0f;
   const Mat4 T = q.ProcTarget();
   const sf k = d.F334;
@@ -151,7 +159,7 @@ void PathClear(ZipToPointLaunchLocal& d, const Vec3& p, int i, BatchQueries& q) 
     NormXZ(a, b);
     side = {a.v, 0.0f, b.v};
   }
-  const Vec3 off = AimOffset(dv, side);
+  const Vec3 off = wall ? WallAimOffset(d, *wall) : AimOffset(dv, side);
   const Vec3 aim{tgt.x + off.x, tgt.y + off.y, tgt.z + off.z};
   Vec3 from{p.x, ((lift + p.y) + F(0x3f19999a)).v, p.z};
   const float h = Len2(dv);
@@ -176,7 +184,7 @@ void PathClear(ZipToPointLaunchLocal& d, const Vec3& p, int i, BatchQueries& q) 
   d.PathHandle[i] = q.Sweep(from, to, F(0x3d4ccccd));
 }
 
-void Update(ZipToPointLaunchLocal& d, float dt, BatchQueries& q) {
+void Update(ZipToPointLaunchLocal& d, float dt, BatchQueries& q, const Vec3* wall) {
   for (auto& h : d.PathHandle) h = 0xffff;
   if (q.ProcFlying() || q.Window0() || int8_t(d.Flags3a7) < 0) return;
   const Vec3 tp = Pos(q.ProcTarget()), hp = Pos(q.Hero());
@@ -187,7 +195,7 @@ void Update(ZipToPointLaunchLocal& d, float dt, BatchQueries& q) {
   const Vec3 s = SetLen(to, step);
   Vec3 p = hp;
   for (int i = 0; i < 3; i++) {
-    PathClear(d, p, i, q);
+    PathClear(d, p, i, q, wall);
     p = {p.x + s.x, p.y + s.y, p.z + s.z};
     if (Len({p.x - tp.x, p.y - tp.y, p.z - tp.z}) < 3.0f) break;
   }
@@ -201,7 +209,7 @@ void BatchB(ZipToPointLaunchLocal& d, float dt, BatchQueries& q) {
   const float dts = dt * scale;
   const Vec3 hp = Pos(q.Hero());
   d.DodgeHandle = q.DodgeSphere({hp.x, hp.y + 1.0f, hp.z}, F(0x3f733333));
-  Update(d, dts, q);
+  Update(d, dts, q, nullptr);
   q.EntityMatrices(d);
   if (d.Flags3a7 & 0x10) return;
   const float range = fmax_sse(Dist(Pos(q.Hero()), Pos(q.ProcTarget())) + 12.0f, 16.0f);
