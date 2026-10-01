@@ -114,6 +114,11 @@ static std::string handle(const std::string& line) {
         if (!(ls >> expr >> size)) return "err usage: peek <expr without spaces> <size>";
         return peek(expr, (uint32_t)strtoul(size.c_str(), nullptr, 0));
     }
+    if (cmd == "peek_pages") {
+        std::string in, out, depth, max;
+        if (!(ls >> in >> out >> depth >> max)) return "err usage: peek_pages <in> <out> <depth> <max pages>";
+        return peek_pages(in, out, atoi(depth.c_str()), (uint32_t)strtoul(max.c_str(), nullptr, 0));
+    }
     if (cmd == "watchw" || cmd == "watchrw") {
         std::string expr, len, ms;
         if (!(ls >> expr >> len >> ms)) return "err usage: watchw|watchrw <expr> <len 1|2|4|8> <ms>";

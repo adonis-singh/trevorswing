@@ -117,6 +117,9 @@ std::string dump_image(const std::string& path);  // writes the mapped image, re
 std::string init_natives(uint64_t rva, const std::string& in, const std::string& out);
 std::string crc_range(uint64_t rva, uint64_t size);
 std::string peek(const std::string& expr, uint32_t size);
+// Pages listed in `in` ("w <page>" to read, "h <page>" already read) to `out`, {u64 page, u64 unreadable, 4096
+// bytes} each, then `depth` levels of the heap pages they point to; at most max_pages records.
+std::string peek_pages(const std::string& in, const std::string& out, int depth, uint32_t max_pages);
 // DR0 data breakpoint on all threads for ms; returns the trapping instruction addresses with counts.
 std::string watch_writes(const std::string& expr, uint32_t len, uint32_t ms, bool reads);
 

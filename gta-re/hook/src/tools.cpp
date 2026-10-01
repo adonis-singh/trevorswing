@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <fstream>
+#include <set>
 
 #include "common.h"
 
@@ -201,6 +202,55 @@ std::string crc_range(uint64_t rva, uint64_t size) {
     for (uint64_t i = 0; i < size; i++) h = (h ^ ((const uint8_t*)a)[i]) * 0x100000001b3ull;
     char buf[64];
     snprintf(buf, sizeof buf, "ok %016llx", (unsigned long long)h);
+    return buf;
+}
+
+static bool page_readable(uint64_t page) {
+    MEMORY_BASIC_INFORMATION mbi;
+    return VirtualQuery((void*)page, &mbi, sizeof mbi) && mbi.State == MEM_COMMIT &&
+           !(mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) && mbi.Protect != 0;
+}
+
+std::string peek_pages(const std::string& in, const std::string& out, int depth, uint32_t max_pages) {
+    std::ifstream f(in);
+    if (!f) return "err cannot read " + in;
+    std::set<uint64_t> seen;
+    std::vector<uint64_t> level;
+    std::string kind, hex;
+    while (f >> kind >> hex) {
+        uint64_t p = strtoull(hex.c_str(), nullptr, 16) & ~0xfffull;
+        if (kind == "h") seen.insert(p);
+        else if (kind == "w") level.push_back(p);
+        else return "err bad line " + kind + " " + hex + " in " + in;
+    }
+    FILE* o = fopen(out.c_str(), "wb");
+    if (!o) return "err cannot write " + out;
+    uint64_t pages = 0, unreadable = 0;
+    for (int d = 0; !level.empty(); d++) {
+        std::vector<uint64_t> next;
+        for (uint64_t p : level) {
+            if (!seen.insert(p).second || pages == max_pages) continue;
+            const bool ok = page_readable(p);
+            const uint64_t head[2] = {p, ok ? 0ull : 1ull};
+            static const uint8_t zero[4096] = {};
+            fwrite(head, 8, 2, o);
+            fwrite(ok ? (const void*)p : zero, 1, 4096, o);
+            pages++;
+            if (!ok) {
+                unreadable++;
+                continue;
+            }
+            if (d == depth) continue;
+            for (const uint64_t* v = (const uint64_t*)p; v < (const uint64_t*)(p + 4096); v++)
+                if (*v % 8 == 0 && *v >= 0x10000 && *v < 0x800000000000ull &&
+                    !(*v >= g_image_base && *v < g_image_base + g_image_size) && !seen.count(*v & ~0xfffull))
+                    next.push_back(*v & ~0xfffull);
+        }
+        level.swap(next);
+    }
+    fclose(o);
+    char buf[64];
+    snprintf(buf, sizeof buf, "ok %llu %llu", (unsigned long long)pages, (unsigned long long)unreadable);
     return buf;
 }
 

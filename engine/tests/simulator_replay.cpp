@@ -33,7 +33,7 @@ int main(int argc, char** argv) {
                      {0x4ef09dc, 0x4ef09e0}, {0x4ef09e4, 0x4ef09e8}, {0x4ef09f0, 0x4ef09f4}},
                     [](const ts::Regs& r) {
                         *(uint64_t*)(gd::g_exe.base + kQpcSlot) = (uint64_t)&qpcZero;
-                        useTls(reinterpret_cast<uint64_t>(gd::g_tls_block));
+                        useTls(held::g_tlsBlock);
                         std::printf("step: simulator %#lx dt %g last slice %u\n", (unsigned long)r.rcx, dtOf(r),
                                     (uint32_t)r.r8);
                     },

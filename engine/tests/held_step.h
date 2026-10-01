@@ -1,8 +1,9 @@
 // Replay of one translated GTA call against the original code on a held call. The session (engine/tools/
 // gta_held_step.py) holds the game's thread at the call's entry, reads every page the original code needs into
-// pre.bin (rounds of --missing), then holds a later call and reads the same pages again into post.bin. Here both runs
-// start from pre.bin in the mapped dump (gta_dump.h) with the given job count / inline flag pairs forced to the
-// serial path: the original code, then the translation. Reported: the words where the translation's memory differs
+// pre.bin (rounds of --missing), then holds the call at its return and reads the same pages again into post.bin. Here
+// both runs start from pre.bin in the mapped dump (gta_dump.h) with the given job count / inline flag pairs forced to
+// the serial path: the original code, then the translation. Their TLS slots point at the held thread's TLS block (the
+// hook's 8-byte pre dump tls_block, `[teb+0x58]+8*w[img+0x2e97518]`), whose pages are read like the heap's. Reported: the words where the translation's memory differs
 // from the original's, and the words the original wrote that differ from post.bin.
 //   <test> <dir> [--missing out] [--trace out]
 // <dir>: the recording (its last call of the hook is the held one), pre.bin and post.bin ({u64 live page, u64 1 if
@@ -61,6 +62,7 @@ inline std::set<std::pair<uint64_t, uint64_t>> g_icalls;
 inline uint64_t g_prev = 0;
 inline sigjmp_buf g_callJmp;
 inline uint64_t g_faultRip = 0, g_faultAddr = 0, g_liftSite = 0, g_liftTarget = 0;
+inline uint64_t g_tlsBlock = 0;  // the held thread's TLS block, a live address
 
 inline void on_segv(int, siginfo_t* si, void* ctx) {
     auto* uc = (ucontext_t*)ctx;
@@ -250,6 +252,12 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         return 2;
     }
     const ts::Regs r = calls.back().pre_regs();
+    const auto tls = calls.back().pre_dump("tls_block");
+    if (tls.size() != 8) {
+        std::fprintf(stderr, "%s: the %s call has no 8-byte tls_block dump\n", dir.c_str(), call.hook);
+        return 2;
+    }
+    std::memcpy(&g_tlsBlock, tls.data(), 8);
     g_serial = call.serial;
     load_images(TSE_GTA_DUMP);
     g_live = rec.image_base;
@@ -272,6 +280,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     sa.sa_sigaction = on_trap;
     sigaction(SIGTRAP, &sa, nullptr);
     thread_setup();
+    for (uint64_t& s : g_tls_slots) s = g_tlsBlock;
     call.setup(r);
     std::printf("%s: %zu pages\n", call.hook, pre.size());
 
