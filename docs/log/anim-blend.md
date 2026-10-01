@@ -164,3 +164,29 @@ the weighted sum of the corners' grid values). The swing driver also requests gr
 _2RH, _LH) on another layer; they have no baked clip and the plugin never plays them. sidebyside 08:12 cycle (HEAD
 with 5fa5a3c): high_swings 129 swing rows, 127 three-way blends; swing_jump_chain 83, all blended; corners_turns
 459, 411 blended.
+
+## Swing joints (04e0b7be, 1be80e93)
+
+SwingVars (port/anim/swing_anim.cpp) reads three joints. JointA is the chest 0x23d65072, and only `.r[3].y` is
+used. JointB and phase-1 JointAnim are 0xe3a5e47f, and only the position is used. 0xe3a5e47f is a model locator
+on the aimTarget joint (224, a root joint) with an identity offset. It comes from model section 731cbc2e (sorted
+hash -> index) and 9f614fab (64-byte records, parent at +0x8, 3x4 offset at +0x10). 'sync' 0xbc899af4 is root
+joint 228. `anim/bake_joints.py` writes `<hero>_joints.tsj` (TSJOINT1: per clip, these joints' model-space
+positions per frame by FK over the skeleton, with bind locals for joints the clip does not animate; additive clips
+skipped). Graph::JointPosition evaluates an instance the way the pose does (ClipTime, bound-phase nodes,
+lerp/additive BiBlends, 1-D blends, selects, mirror).
+
+Timing, measured in recordings. JointAnim is layer 0's current instance at its current phase (lag 0, error 0.000
+m). JointA and JointB are the entity's posed matrices: the layer-0 pose before the latest graph advance, one frame
+behind. animgraph test on req2: chest y mean 0.014 m, JointB 0.010 m, JointAnim 0.000 m. Over 22 sessions, before
+the one-frame rule: chest y 9776 reads, mean 0.044 m (stand-in 1.533 m); locator 12435 reads, mean 0.661 m
+(stand-in 9.411 m). The rest is the additive layers (twist, bend, wiggle, lean) the joint evaluation leaves out.
+
+## Class bake for every ported request (348766be)
+
+`anim/bake_classes.py` bakes CLASSES, the trick classes, and every layer-0 class whose crc32 is a hex constant in
+port/ or gta/plugin/src/msm2host/ (269 more; 540 classes, 1879 clips). GTA plays the newest layer-0 instance's
+class, and an unbaked class is a plugin fatal (demo12 on Wall_Run_Jump_Spin 0b978139). This needed every hero clip
+exported (assets/extract_anims.py, category 'other') and three evaluator changes: graph.cpp's 1-D blend range rule
+(0x28dc4e0; the old breakpoint model disagreed on 89 of 462 type-5 nodes), lerp BiBlends, and type-7 random select
+(first child). Channel-less loop clips get the wrap frame, as their root-motion records do.
