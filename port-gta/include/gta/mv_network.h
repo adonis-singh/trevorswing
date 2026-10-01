@@ -134,10 +134,12 @@ struct PoseOp {
   bool looped = false;
 };
 
-// A clip's MoveEvent tag: the network outputs bool `id` in an update whose phase interval meets [start, end].
+// A clip's MoveEvent tag or heel (`foot`): the network outputs bool `id` in an update whose phase interval meets
+// [start, end].
 struct ClipEvent {
   float start, end;
   uint32_t id;
+  bool foot = false;
 };
 // A Foot tag with Heel=true: the keys of tag synchronizers with flags LeftFootHeel|RightFootHeel.
 struct SyncTag {

@@ -624,7 +624,8 @@ struct Eval {
         bool wrap = !(p1 > p0);
         for (auto& e : cd.events) {
           bool hit = wrap ? (e.end >= p0 || e.start <= p1) : (e.end >= p0 && e.start <= p1);
-          if (hit) I.outBools_[e.id] = true;
+          // A state being left still reports heels, not MoveEvents.
+          if (hit && (e.foot || !leaving)) I.outBools_[e.id] = true;
         }
         return;
       }

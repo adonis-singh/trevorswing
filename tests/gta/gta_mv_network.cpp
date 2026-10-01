@@ -94,7 +94,7 @@ Clips loadClips(const std::string& path) {
       cd.events.push_back({s, e, uint32_t(std::stoul(v.substr(1), nullptr, 16))});
     } else if (name == kFoot && attrs.count(kHeel) && attrs[kHeel] == "1") {
       bool right = attrs.at(kRight) == "1";
-      cd.events.push_back({s, e, right ? kRightHeel : kLeftHeel});
+      cd.events.push_back({s, e, right ? kRightHeel : kLeftHeel, true});
       cd.sync_tags.push_back({s, int(cd.tag_phases.size()) - 1, right});
     }
   }
