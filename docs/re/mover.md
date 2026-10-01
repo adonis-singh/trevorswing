@@ -128,3 +128,16 @@ Copies the working state into the frame record the states, the hunters and the c
   +0x458 rec +0x98; while standing also +0x3d0 normal and +0x3dc point. The +0x250 record to +0x388/+0x394/+0x404/
   +0x414/+0x424, the +0x27c record to +0x3a0/+0x3ac/+0x408/+0x418/+0x428, +0x158 block to +0x3e8..+0x41c/+0x42c.
 - +0x304 = velocity of the +0x740 component (0x3534250) or 0; +0x454 = frame id .data 0xc10e6f4.
+
+## Movement mode: vf18 0x350ec00
+
+- +0x154 bit 24 set: 2. Bit 2 set: 0. No +0x24d: the stored +0x716. No ground (+0x24c): 2.
+- h = (target +0x2ac - ground point +0x1b4) . reference up +0x60c. v = the +0x2bc velocity (/ +0x450 when > 0)
+  projected on +0x2ec; vu = |v| when v . up +0x104 > 0, else 0. s = (+0x600 . up) * +0x718. When +0x5e0 changed,
+  +0x6ec = +0x5e0 and +0x6f0 = cos of it (0x506fc9b).
+- Ground candidate when: contact time +0x6dc >= 0 and not (+0x77c bit 13 with s + vu >= 0.005), and
+  +0x5dc <= h' <= +0x5d4 where h' = h - (the +0x3b8 move . +0x60c) when that is below -0.05, else h; or when
+  +0x6dc < 0 / the bit-13 case, h <= 1e-4 or h <= +0x5d8, and not (bit 13 with s + vu > 0.005).
+- Candidate: request with filter +0xb0, the +0x760 processor's vf14 (+0x70)(req); 1 (unstandable) when the request's
+  material mask misses +0x244, or +0x77c bit 22, or the ground normal . +0x60c < +0x6f0 (too steep), or +0x717 ==
+  material +0x238 (and not -1); else 0. Not a candidate: 2.
