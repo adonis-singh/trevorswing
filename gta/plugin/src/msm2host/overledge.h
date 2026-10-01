@@ -31,6 +31,9 @@ struct OverLedgeTuning {
 };
 std::unique_ptr<OverLedgeTuning> loadOverLedgeTuning(const std::string& path);
 
+// LedgeRef_Build(handle, t, flag) on an LS LedgePath handle.
+msm2::state::LedgeRef BuildLedgeRef(msm2::ledge::RefLookup& ledges, uint64_t handle, float t, bool flag);
+
 // The hero-side answers of the two request transitions: the jump button (HeroButtonCache [tm+0x60]) and the
 // traversal tracker [[tm+0x658]+0x250].
 class OverLedgeHero {

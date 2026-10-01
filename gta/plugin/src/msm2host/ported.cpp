@@ -237,7 +237,7 @@ public:
            const std::string& wingsPath, const std::string& cameraPath, const std::string& inputPath,
            const std::string& perchPath, const std::string& launchPath, const std::string& ledgePath,
            const std::string& trickPath, const std::string& wallRunPath, const std::string& crawlPath,
-           const std::string& kickPath, SwingAnim& anim)
+           const std::string& kickPath, const std::string& overLedgePath, SwingAnim& anim)
         : inputPath_(inputPath),
           wallRunPath_(wallRunPath),
           crawlPath_(crawlPath),
@@ -255,7 +255,9 @@ public:
           ledges_(loadLedgeWorld(ledgePath, ledgeFile_)),
           perch_(perchPath, *ledges_),
           launch_(launchPath, *ledges_, perch_, anim, Perks()),
-          kick_(kickPath) {
+          kick_(kickPath),
+          overLedgeTun_(loadOverLedgeTuning(overLedgePath)),
+          overLedge_(*overLedgeTun_) {
         jumpEnv_.o = this;
         launchHost_.o = this;
         zipHost_.o = this;
@@ -266,6 +268,7 @@ public:
         frameHost_.o = this;
         wallRunHost_.o = this;
         crawlHost_.o = this;
+        overLedgeHero_.o = this;
         std::memcpy(drv_, tun_->drv, sizeof drv_);
         std::memcpy(proc_, tun_->proc, sizeof proc_);
         std::memcpy(counters_, tun_->counters, sizeof counters_);
@@ -1395,6 +1398,13 @@ private:
                 airMotion();
                 return;
             }
+            case WallNext::OverLedge:
+                move_ = Move::Jump;
+                zip_.stateChanged(overLedge_.kind() == HostOverLedge::Kind::TopCrest ? ZipState::TopCrest
+                                                                                      : ZipState::JumpOverLedge);
+                air_.enterOverLedge(overLedge_, airFrame(), *ledges_, camera_, camMgr_);
+                airMotion();
+                return;
             case WallNext::None: break;
         }
         throw std::runtime_error("wall run left for a state the host does not run");
@@ -1455,10 +1465,38 @@ private:
             o->wallNext_ = WallNext::Fall;
             return true;
         }
-        // STAND-IN: HeroStateJumpOverLedge and HeroStateWallRunTopCrest are not entered from the wall run yet
-        // (HostOverLedge + AirDriver::enterOverLedge); ToLedge then takes its Fall exit.
-        bool jumpOverLedge(float, uint32_t, float, bool, uint32_t) override { return false; }
-        bool topCrest(uint32_t, float, bool, float) override { return false; }
+        bool jumpOverLedge(float speed, uint32_t handle, float t, bool flag, uint32_t anim) override {
+            if (!o->overLedge_.jumpOverLedge(st::TmGet<float>(o->tm(), 0x714), speed, handle, t, flag, anim,
+                                             *o->ledges_, o->overLedgeHero_))
+                return false;
+            o->wallNext_ = WallNext::OverLedge;
+            return true;
+        }
+        bool topCrest(uint32_t handle, float t, bool flag, float speed) override {
+            if (!o->overLedge_.topCrest(st::TmGet<float>(o->tm(), 0x714), BuildLedgeRef(*o->ledges_, handle, t, flag),
+                                        speed, true, o->overLedgeHero_))
+                return false;
+            o->wallNext_ = WallNext::OverLedge;
+            return true;
+        }
+    };
+
+    // The over-ledge requests' hero answers: HeroButtonCache and the traversal tracker.
+    struct OverLedgeHeroImpl final : OverLedgeHero {
+        Ported* o = nullptr;
+        uint8_t* trk() { return o->tun_->trk; }
+        bool jumpPressed() override { return o->input_->pressed(kActJump, 0.25f); }
+        void consumeJump() override { o->input_->consume(kActJump, 0.0f, 0, false); }
+        bool heroE38() override { return false; }  // SyncStateMachine +0xe38: the host has no synced state machine
+        float trackerMomentum() override { return msm2::fmax_sse(o->trkF(0x338), o->trkF(0x334)); }
+        void releaseBlend(float a, float b) override {
+            msm2::tracker::SetReleaseBlend(o->tracker(), o->trackerHost_, a, b);
+        }
+        void setF3d0(float x) override { msm2::tracker::SetF3d0(trk(), o->timersHost_, x); }
+        void setF3d4(float x) override { msm2::tracker::SetF3d4(trk(), o->timersHost_, x); }
+        void setF3d8(float x) override { msm2::tracker::SetF3d8(trk(), o->timersHost_, x); }
+        void jumpBlend(float a, float b) override { msm2::tracker::SetJumpBlend(trk(), o->timersHost_, a, b); }
+        float heroGravity() override { return o->tun_->heroGravity; }
     };
 
     // ---- wall crawl (HostWallCrawl: the air entry 0x112bed0 from the jump checks, Enter, Idle, Move, ToJump, ToFall)
@@ -1834,6 +1872,7 @@ private:
         if (air_.diving()) return "airdive";
         if (air_.tricking()) return "air_trick";
         if (air_.windup()) return "melee_air";
+        if (air_.overLedge()) return "over_ledge";
         switch (move_) {
             case Move::Jump: return "jump";
             case Move::Fall: return "fall";
@@ -2274,9 +2313,12 @@ private:
     std::unique_ptr<HostWallRun> wallRun_;  // built at the first mode entry, which passes the world
     WallRunHostImpl wallRunHost_;
     bool wallRunReq_ = false;                // the swing's CheckTransitions requested the wall run
-    enum class WallNext { None, Jump, Fall };  // the exit the wall run's CheckTransitions took
+    enum class WallNext { None, Jump, Fall, OverLedge };  // the exit the wall run's CheckTransitions took
     WallNext wallNext_ = WallNext::None;
     st::FallData wallJump_{};  // the wall jump's HeroStateJump request
+    std::unique_ptr<OverLedgeTuning> overLedgeTun_;
+    HostOverLedge overLedge_;  // ToLedge's JumpOverLedge and the wall jump's TopCrest requests
+    OverLedgeHeroImpl overLedgeHero_;
     std::unique_ptr<HostWallCrawl> crawl_;  // built at the first mode entry, after wallRun_ (it shares its hunter)
     CrawlHostImpl crawlHost_;
     HostWallCrawl::State crawlState_ = HostWallCrawl::State::None;  // the crawl state the zip manager last saw
@@ -2296,7 +2338,8 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
                                     dir + "camera.tct", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
                                     dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
-                                    dir + "wallrun.twr", dir + "wallcrawl.twc", dir + "swing_kick.tssk", anim);
+                                    dir + "wallrun.twr", dir + "wallcrawl.twc", dir + "swing_kick.tssk",
+                                    dir + "overledge.tsol", anim);
 }
 
 }  // namespace msm2host

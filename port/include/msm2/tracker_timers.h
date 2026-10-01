@@ -25,6 +25,8 @@ void Timers(uint8_t* trk, TimersHost& h, bool cacheA0, float dt);
 
 // HTT_SetF3d0 0xf332d0(trk, x): +0x3d0 = max(x, 0) and lock 0x1c taken once (+0x76e bit 7).
 void SetF3d0(uint8_t* trk, TimersHost& h, float x);
+// 0xf32840(trk, x): +0x3d4 = max(x, 0) and lock 0xe taken once (+0x76f bit 2).
+void SetF3d4(uint8_t* trk, TimersHost& h, float x);
 // HTT_SetF3d8 0xf32890(trk, x): +0x3d8 = max(x, 0) and lock 0x2b taken once (+0x76f bit 3).
 void SetF3d8(uint8_t* trk, TimersHost& h, float x);
 // HTT_SetJumpBlend 0xf33280(trk, a, b): +0x3e0 = a, +0x3e4 = b; with a > 0 lock 0x16 taken once (+0x76f bit 0).

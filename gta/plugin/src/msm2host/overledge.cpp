@@ -103,16 +103,19 @@ bool HostOverLedge::jumpOverLedge(float heroY, float speed, uint32_t handle, flo
     return true;
 }
 
-st::LedgeRef OverLedgeEnter::BuildLedgeRef(const uint8_t (&handle)[8], float t, bool flag) {
-    const uint64_t h = Handle(handle);
+st::LedgeRef BuildLedgeRef(msm2::ledge::RefLookup& ledges, uint64_t handle, float t, bool flag) {
     Vec3 joint;
-    if (!ledges_.resolve(h, &joint)) throw std::runtime_error("over ledge on a handle that is no LS LedgePath");
+    if (!ledges.resolve(handle, &joint)) throw std::runtime_error("over ledge on a handle that is no LS LedgePath");
     msm2::ledge::Entry e{};
-    msm2::ledge::SetRef(e, h, t, flag, nullptr, ledges_);
+    msm2::ledge::SetRef(e, handle, t, flag, nullptr, ledges);
     static_assert(sizeof e == sizeof(st::LedgeRef));
     st::LedgeRef r;
     std::memcpy(&r, &e, sizeof r);
     return r;
+}
+
+st::LedgeRef OverLedgeEnter::BuildLedgeRef(const uint8_t (&handle)[8], float t, bool flag) {
+    return msm2host::BuildLedgeRef(ledges_, Handle(handle), t, flag);
 }
 
 uint32_t OverLedgeEnter::ResolveHandle(const uint8_t (&handle)[8]) { return static_cast<uint32_t>(Handle(handle)); }

@@ -76,6 +76,13 @@ void SetF3d0(uint8_t* trk, TimersHost& h, float x) {
   trk[0x76e] |= 0x80;
 }
 
+void SetF3d4(uint8_t* trk, TimersHost& h, float x) {
+  S(trk, 0x3d4, fmax_sse(x, 0.0f));
+  if (trk[0x76f] & 4) return;
+  h.LockAdd(0xe);
+  trk[0x76f] |= 4;
+}
+
 void SetF3d8(uint8_t* trk, TimersHost& h, float x) {
   S(trk, 0x3d8, fmax_sse(x, 0.0f));
   if (trk[0x76f] & 8) return;
