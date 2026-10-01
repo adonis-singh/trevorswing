@@ -31,7 +31,7 @@
   tests and tracker on the full set. Uncovered tracker branches: the +0x76c fall-mode lock, FallMomentum's
   long branch (+0xc04/+0xc0c).
 
-## 2026-10-01 04:50 — Tracker port, context head/tail in HostZip, final camera
+## 2026-10-01 04:35 — Tracker port, context head/tail in HostZip, final camera
 
 - HostZip runs perch-issue's ContextHead/ContextTail (c4a156f). New ZipFrame inputs: `cameraFinal`, `fovRad`;
   config words +0x22c/+0x230 (3.0, 40.0) in zip.tzt (TSZIP003).
