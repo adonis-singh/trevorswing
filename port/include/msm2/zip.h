@@ -267,9 +267,23 @@ void EntryEffects(WebZipDrv& d, EffectsWorld& w);
 
 // Driver OnExit vf13 0x1394af0(driver, next, data). The two cache components are the ones OnEnter turned on
 // (0x34717c0(c, 1, 0) with td +0xa8 bit 0 sets +0x311; 0xf2a600 with bit 1 sets +0x30c).
-struct ExitWorld {
+// vf21 0x1395370(driver, next, full): the zip camera's exit on the HeroCameraManager cm = [cache+0x108].
+struct CameraExitWorld {
+  virtual bool CameraPresent() = 0;      // cm != null
+  virtual void ClearForcedMode() = 0;    // cm +0x80 = 1, +0x84 = 2, 0xf7bfc0(cm+0x3a8, 1)
+  virtual void ReleaseTarget() = 0;      // 0x105c380(cm, 0, 0)
+  virtual bool CameraActive() = 0;       // 0x105e270(cm, 0)
+  virtual bool HtmF7ffBit2() = 0;        // 0x11389b0([driver+0x110]): HTM +0x7ff bit 2
+  virtual uint32_t FollowMode() = 0;     // cm +0x788
+  virtual void SwingCamZOverride() = 0;  // 0xf745f0(cm+0xc98, {1.6, 1.33, -1, -20, 1.5, -8, -25, 8})
+  virtual void ExitShake() = 0;          // [cache+0x80]: cm vf 0xc0("Web Zip Exit", 0x107dad0(c) +0x26c, 0, 1)
+};
+// The Z override and shake run with `full`, or after a zip without +0x2fc/+0x2fd/+0x301/+0x309/+0x30a that left
+// +0x312 set while the follow camera is in mode 8.
+void ZipCameraExit(const WebZipDrv& d, bool full, CameraExitWorld& w);
+
+struct ExitWorld : CameraExitWorld {
   virtual void BaseExit() = 0;            // HeroStateBaseLocal_OnExit 0x119f330(driver, next)
-  virtual void CameraExit() = 0;          // vf21 0x1395370(driver, next, 0)
   virtual bool Component88Off() = 0;      // [cache+0x88]: 0x34717c0(c, 0, 0); false without the component
   virtual bool Component1b0Off() = 0;     // [cache+0x1b0]: 0xf2a4f0(c); false without the component
   virtual void ExitEvent() = 0;           // 0x2a3eea0(0xbb51c20, 0x568f249b, *0x29ba730(driver), 0, ...)

@@ -85,7 +85,29 @@ struct Exits : zip::ExitWorld {
     log += s;
   }
   static MSABI void Base(const void* d, const void* n) { put("B%llu ", d == drv && n == next); }
-  static MSABI void Camera(const void* d, const void* n, uint64_t r8) { put("C%llu,%llu ", d == drv && n == next, r8 & 0xff); }
+  static inline uint8_t* cam;
+  static inline const uint8_t *htm, *cfg;
+  static inline const void* c80;
+  static inline bool active;
+  static MSABI void ClearMode(const uint8_t* f, uint64_t slot) {
+    uint32_t m80, m84;
+    std::memcpy(&m80, cam + 0x80, 4), std::memcpy(&m84, cam + 0x84, 4);
+    put("F%llu,%llu,%llu,%llu ", f == cam + 0x3a8, slot & 0xff, m80, m84);
+  }
+  static MSABI void Release(const void* c, uint64_t dl, uint64_t r8) { put("R%llu,%llu,%llu ", c == cam, dl & 0xff, r8 & 0xff); }
+  static MSABI bool Active(const void* c, uint64_t dl) {
+    put("A%llu,%llu ", c == cam, dl & 0xff);
+    return active;
+  }
+  static MSABI void ZOverride(const void* s, const uint32_t* p) {
+    put("Z%llu,%llx,%llx,%llx ", s == cam + 0xc98, p[0] | (uint64_t)p[1] << 32, p[2] | (uint64_t)p[3] << 32,
+        p[4] | (uint64_t)p[5] << 32);
+    put("%llx ", p[6] | (uint64_t)p[7] << 32);
+  }
+  static MSABI const uint8_t* Config(const void* c) { return c == c80 ? cfg : nullptr; }
+  static MSABI void Shake(const void* c, void*, uint64_t r8, const char* name, uint64_t a5, uint64_t a6) {
+    put("K%llu,%llx,%llu,%llu ", c == cam, r8, std::strcmp(name, "Web Zip Exit") == 0, (a5 & 0xff) | (a6 & 0xff) << 8);
+  }
   static MSABI void Off88(const void* c, uint64_t dl, uint64_t r8) { put("8%llu,%llu,%llu ", c == c88, dl & 0xff, r8 & 0xff); }
   static MSABI void Off1b0(const void* c) { put("1%llu ", c == c1b0); }
   static MSABI const uint32_t* Id(const void* d, void*) { return d == drv ? &id : nullptr; }
@@ -97,7 +119,29 @@ struct Exits : zip::ExitWorld {
         __builtin_bit_cast(uint32_t, dir->z) | (uint64_t)__builtin_bit_cast(uint32_t, lim) << 32, flag & 0xff);
   }
   void BaseExit() override { put("B%llu ", 1); }
-  void CameraExit() override { put("C%llu,%llu ", 1, 0); }
+  bool CameraPresent() override { return cam; }
+  void ClearForcedMode() override { put("F%llu,%llu,%llu,%llu ", 1, 1, 1, 2); }
+  void ReleaseTarget() override { put("R%llu,%llu,%llu ", 1, 0, 0); }
+  bool CameraActive() override {
+    put("A%llu,%llu ", 1, 0);
+    return active;
+  }
+  bool HtmF7ffBit2() override { return htm[0x7ff] >> 2 & 1; }
+  uint32_t FollowMode() override {
+    uint32_t m;
+    std::memcpy(&m, cam + 0x788, 4);
+    return m;
+  }
+  void SwingCamZOverride() override {
+    put("Z%llu,%llx,%llx,%llx ", 1, 0x3faa3d713fcccccdull, 0xc1a00000bf800000ull, 0xc10000003fc00000ull);
+    put("%llx ", 0x41000000c1c80000ull);
+  }
+  void ExitShake() override {
+    if (!c80) return;
+    uint64_t r8;
+    std::memcpy(&r8, cfg + 0x26c, 8);
+    put("K%llu,%llx,%llu,%llu ", 1, r8, 1, 0x100);
+  }
   bool Component88Off() override {
     if (!c88) return false;
     put("8%llu,%llu,%llu ", 1, 0, 0);
@@ -113,7 +157,6 @@ struct Exits : zip::ExitWorld {
     put("S%llu,%llx,%llx,%llx", 1, __builtin_bit_cast(uint32_t, dir.x) | (uint64_t)__builtin_bit_cast(uint32_t, dir.y) << 32,
         __builtin_bit_cast(uint32_t, dir.z) | (uint64_t)0x3f800000u << 32, 0);
   }
-  static inline const uint8_t* cam;
   static MSABI void SwingCam(const void* s) { put(" W%llu", s == cam + 0xc98); }
   void SwingCamExit() override {
     if (cam) put(" W%llu", 1);
@@ -333,27 +376,50 @@ int main() {
   redirect(exe, 0x2a3eea0, (uint64_t)&Exits::Event);
   redirect(exe, 0x145f1f0, (uint64_t)&Exits::Clamp);
   redirect(exe, 0xf73920, (uint64_t)&Exits::SwingCam);
+  redirect(exe, 0xf7bfc0, (uint64_t)&Exits::ClearMode);
+  redirect(exe, 0x105c380, (uint64_t)&Exits::Release);
+  redirect(exe, 0x105e270, (uint64_t)&Exits::Active);
+  redirect(exe, 0xf745f0, (uint64_t)&Exits::ZOverride);
+  redirect(exe, 0x107dad0, (uint64_t)&Exits::Config);
   using OnExit = MSABI void (*)(zip::WebZipDrv*, const void*, const void*);
+  using CamExit = MSABI void (*)(zip::WebZipDrv*, const void*, uint64_t);
   const OnExit on_exit = (OnExit)exe.va(0x1394af0), sling_exit = (OnExit)exe.va(0x1380400);
-  alignas(16) static uint8_t camera[0x1000];
+  const CamExit cam_exit = (CamExit)exe.va(0x1395370);
+  alignas(16) static uint8_t camera[0x1000], htm[0x800], cfg[0x280];
+  Exits::htm = htm, Exits::cfg = cfg;
   Exits::events = (const void*)exe.va(0xbb51c20);
-  uint64_t vt[0x20] = {};
-  vt[0xa8 / 8] = (uint64_t)&Exits::Camera;
-  alignas(16) uint8_t cache[0x200] = {}, actor[0x10] = {}, comp[2][0x10] = {}, next[0x10] = {};
+  uint64_t vt[0x20] = {}, cvt[0x20] = {};
+  vt[0xa8 / 8] = (uint64_t)cam_exit;
+  cvt[0xc0 / 8] = (uint64_t)&Exits::Shake;
+  const uint64_t pcvt = (uint64_t)cvt;
+  std::memcpy(camera, &pcvt, 8);
+  alignas(16) uint8_t cache[0x200] = {}, actor[0x10] = {}, comp[2][0x10] = {}, comp80[0x10] = {}, next[0x10] = {};
   const uint64_t NE = 200000;
-  uint64_t nclamp = 0, nevent = 0, nsling = 0;
+  uint64_t nclamp = 0, nevent = 0, nsling = 0, ntweak = 0, nshake = 0;
   bad = 0;
   for (uint64_t i = 0; i < NE; i++) {
     zip::WebZipDrv d;
     auto* db = (uint8_t*)&d;
     for (size_t k = 0; k < sizeof d; k++) db[k] = (uint8_t)g.r();
-    const uint64_t pvt = (uint64_t)vt, pa = (uint64_t)actor, pc = (uint64_t)cache;
+    const uint64_t pvt = (uint64_t)vt, pa = (uint64_t)actor, pc = (uint64_t)cache, ph = (uint64_t)htm;
     std::memcpy(db, &pvt, 8);
     std::memcpy(db + 0x10, &pa, 8);
+    std::memcpy(db + 0x110, &ph, 8);
     std::memcpy(db + 0x128, &pc, 8);
     const uint8_t pick[4] = {0, 1, 0x80, (uint8_t)g.r()};
     d.f311 = pick[g.r() % 4], d.f30c = pick[g.r() % 4], d.exited = pick[g.r() % 4], d.f310 = pick[g.r() % 4];
+    // vf21's tweak needs +0x312 and five clear flags: mostly 0.
+    for (uint8_t* f : {&d.f2fc, &d.f2fd, &d.f301, &d.f309, &d.f30a}) *f = g.r() % 8 < 6 ? 0 : pick[g.r() % 4];
+    d.f312 = pick[g.r() % 4];
     d.dir = g.v();
+    Exits::active = g.r() & 1;
+    htm[0x7ff] = (uint8_t)g.r();
+    const uint32_t mode = g.r() & 1 ? 8 : (uint32_t)g.r() % 12;
+    std::memcpy(camera + 0x788, &mode, 4);
+    std::memset(camera + 0x80, 0, 8);
+    for (int k = 0; k < 8; k++) cfg[0x26c + k] = (uint8_t)g.r();
+    Exits::c80 = g.r() & 1 ? comp80 : nullptr;
+    std::memcpy(cache + 0x80, &Exits::c80, 8);
     Exits::c88 = g.r() & 1 ? comp[0] : nullptr;
     Exits::c1b0 = g.r() & 1 ? comp[1] : nullptr;
     std::memcpy(cache + 0x88, &Exits::c88, 8);
@@ -362,27 +428,35 @@ int main() {
     std::memcpy(cache + 0x108, &Exits::cam, 8);
     Exits::drv = &d, Exits::next = next, Exits::actor = actor;
     zip::WebZipDrv q = d;
-    const bool sl = i % 2;
+    const uint64_t way = i % 4;  // OnExit, sling OnExit, vf21 alone with full 0 / 1
     Exits::log.clear();
-    (sl ? sling_exit : on_exit)(&d, next, nullptr);
+    if (way < 2)
+      (way ? sling_exit : on_exit)(&d, next, nullptr);
+    else
+      cam_exit(&d, next, way - 2);
     const std::string want = Exits::log;
     Exits w;
+    std::memset(camera + 0x80, 0, 8);
     Exits::log.clear();
-    if (sl)
+    if (way == 0)
+      zip::DriverExit(q, w);
+    else if (way == 1)
       zip::SlingExit(q, w);
     else
-      zip::DriverExit(q, w);
-    nsling += sl && Exits::cam;
+      zip::ZipCameraExit(q, way == 3, w);
+    nsling += way == 1 && Exits::cam;
     nclamp += want.find('S') != std::string::npos;
     nevent += want.find('E') != std::string::npos;
+    ntweak += want.find('Z') != std::string::npos;
+    nshake += want.find('K') != std::string::npos;
     if ((Exits::log != want || std::memcmp(&d, &q, sizeof d) != 0) && bad++ < 10)
       std::printf("DriverExit %llu: got '%s' want '%s'%s\n", (unsigned long long)i, Exits::log.c_str(), want.c_str(),
                   std::memcmp(&d, &q, sizeof d) ? " (driver differs)" : "");
   }
-  std::printf("zip_oracle_exit: %llu checks (%llu exit events, %llu stick clamps, %llu sling SwingCam exits), %llu "
-              "mismatches -> %s\n",
+  std::printf("zip_oracle_exit: %llu checks (%llu exit events, %llu stick clamps, %llu sling SwingCam exits, %llu "
+              "camera Z overrides, %llu shakes), %llu mismatches -> %s\n",
               (unsigned long long)NE, (unsigned long long)nevent, (unsigned long long)nclamp, (unsigned long long)nsling,
-              (unsigned long long)bad, bad ? "FAIL" : "PASS");
+              (unsigned long long)ntweak, (unsigned long long)nshake, (unsigned long long)bad, bad ? "FAIL" : "PASS");
   fails += bad;
   return fails ? 1 : 0;
 }

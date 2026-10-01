@@ -256,9 +256,19 @@ void EntryEffects(WebZipDrv& d, EffectsWorld& w) {
   if (r.called) d.u28c = r.handle;
 }
 
+void ZipCameraExit(const WebZipDrv& d, bool full, CameraExitWorld& w) {
+  if (!w.CameraPresent()) return;
+  w.ClearForcedMode();
+  if (d.f309) w.ReleaseTarget();
+  if (!w.CameraActive() || w.HtmF7ffBit2()) return;
+  if (!full && !(d.f312 && !d.f2fc && !d.f2fd && !d.f301 && !d.f309 && !d.f30a && w.FollowMode() == 8)) return;
+  w.SwingCamZOverride();
+  w.ExitShake();
+}
+
 void DriverExit(WebZipDrv& d, ExitWorld& w) {
   w.BaseExit();
-  w.CameraExit();
+  ZipCameraExit(d, false, w);
   if (d.f311 && w.Component88Off()) d.f311 = 0;
   if (d.f30c && w.Component1b0Off()) d.f30c = 0;
   if (!d.exited) return;

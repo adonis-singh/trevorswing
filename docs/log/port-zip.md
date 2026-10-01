@@ -74,6 +74,14 @@
   the range the non-zero stores belong to other classes (SandmanFocusTrackingManager vf0 0x7d3890's
   `mov word [rbx+0xa7c], 1`; the config copy 0x46d2c0).
 
+## 2026-10-01 17:30 — Zip camera exit vf21 0x1395370
+
+- Ported as `ZipCameraExit` over a `CameraExitWorld` (webzip.md 2.2), which `ExitWorld` now extends. zip_oracle_exit
+  runs the real vf21 (in the driver vtable and called alone with full 0 / 1) with its six camera callees stubbed
+  and HTM +0x7ff, cm+0x788 and [cache+0x80] random: 200k cases, 8,923 Z overrides, 4,523 shakes, 0 mismatches.
+  Mutations caught: no mode-8 test (2,277), no +0x301 test (657), HTM bit ignored (9,036), no target release
+  (18,540). zip_host unchanged on the 13:06 set (CameraActive false stops vf21 before the tweak).
+
 ## 2026-10-01 17:00 — Offline crests at HEAD ff433806
 
 - With the TSWR0004 loader and the wall-run camera (59dc080f) in HEAD: 248 runs, 2 aborts (both 'wall run: Motion
