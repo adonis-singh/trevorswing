@@ -1,12 +1,12 @@
 // GTA's vehicle wheel/body integrator job 0xf27cf0 and its call tree, translated instruction by instruction
 // (f27cf0.inc, regenerate with engine/tools/vehicle/lift_integrator.sh). The statements in the translation call
 // the functions below for virtual calls and crt.h for CRT imports.
-#include <immintrin.h>
 
 #include <climits>
 #include <cstdint>
 #include <cstring>
 
+#include "tse/simd.h"
 #include "tse/vehicle.h"
 
 #include "../core/lifted/runtime.h"

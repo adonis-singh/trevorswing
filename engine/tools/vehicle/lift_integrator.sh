@@ -12,7 +12,7 @@ args=(
              f1fcfe f1fd4a f20585 f205ba f213f8 f2142a f23182 f232ba f23512 f2355a f235d5 f2360a f23699 f236da f2372a \
              e759ee e75a2a e75a8e e75aca f2a5b1 f2a768; do
       echo "--site $s=g[0]=static_cast<uint32_t>(subHandlingType(g[1]));"; done)
-  --site 'f239b5=x[0]=_mm_set_ss(archetypeSlot70(g[1]));'
+  --site 'f239b5=x[0]=simd::set_ss(archetypeSlot70(g[1]));'
   # collider type != 0 (articulated) variants of the velocity/force setters: not used by cars
   --call '1cadef0=__builtin_trap();' --call '1cadf30=__builtin_trap();' --call '1cae5b0=__builtin_trap();'
   --call '1caebb0=__builtin_trap();'
@@ -20,12 +20,12 @@ args=(
   --call '241a5bc=__builtin_trap();' --call '241a624=__builtin_trap();'
   --call '2479f10=std::memcpy(reinterpret_cast<void*>(P(g[1],g[8])),reinterpret_cast<const void*>(P(g[2],g[8])),g[8]);g[0]=g[1];'
   # CRT (Wine ucrtbase)
-  --icall '51226fc=x[0]=_mm_set_ss(crtSqrtf(lane0(x[0])));'
-  --icall '512265c=x[0]=_mm_set_ss(crtCosf(lane0(x[0])));'
-  --icall '51226e4=x[0]=_mm_set_ss(crtSinf(lane0(x[0])));'
-  --icall '512261c=x[0]=_mm_set_ss(crtAcosf(lane0(x[0])));'
-  --icall '5122644=x[0]=_mm_set_ss(crtAtan2f(lane0(x[0]),lane0(x[1])));'
-  --icall '51226d4=x[0]=_mm_set_ss(crtPowf(lane0(x[0]),lane0(x[1])));'
+  --icall '51226fc=x[0]=simd::set_ss(crtSqrtf(lane0(x[0])));'
+  --icall '512265c=x[0]=simd::set_ss(crtCosf(lane0(x[0])));'
+  --icall '51226e4=x[0]=simd::set_ss(crtSinf(lane0(x[0])));'
+  --icall '512261c=x[0]=simd::set_ss(crtAcosf(lane0(x[0])));'
+  --icall '5122644=x[0]=simd::set_ss(crtAtan2f(lane0(x[0]),lane0(x[1])));'
+  --icall '51226d4=x[0]=simd::set_ss(crtPowf(lane0(x[0]),lane0(x[1])));'
   --icall '512292c=g[0]=static_cast<uint32_t>(crtRand());'
   $(D 28cae00 28cae00 0) $(D 28cae28 28cae00 0x28)
   $(D 2e9726c 2e97260 0xc) $(D 2e97518 2e97500 0x18)
