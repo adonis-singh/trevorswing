@@ -250,6 +250,29 @@ in more than 3% of calls are the same in all five recordings:
 | ped (at the write-back) | +0x1090 bit 0x80000, set between ProcessPhysics and the write-back | 97..99% | simulator |
 | ped instance `[ped+0x30]` (at the write-back) | +0x20..+0x58 (matrix) | 4..24% | job runs outside a recorded `pj_job` (not run by the loop) or the simulator |
 
+Writers from `gta_ew_session.py watch` (15:32 session, `data/engine/re/pedwatch.txt`; a hardware watchpoint
+reports the instruction after the store), all on the game thread:
+
+| Word | Writer (store) | Function, caller chain |
+|---|---|---|
+| ped +0x320..+0x32c | 0x1b492fe | CPed vf +0x210 0x1b49250(ped, frame time): the mover delta (below) |
+| ped +0x1092 bit 2 | 0x1b649d3 set; 0x1b49310 cleared | 0x1b649c0 under vf +0x1e8 0x1b654f0; vf +0x210 |
+| ped +0x1091..+0x1093, other bits | 0x1b65bb9, 0x1b60468, 0x1b605ff | vf +0x1e8 0x1b654f0 (0x1b65b90); 0x1b60130 (from 0x103d5e2); ProcessPhysics itself |
+| ped +0x5b0 | 0x1b64c20, 0x19104bf | 0x1b64bf0 under vf +0x1e8; motion task 0x1910230 |
+| ped +0x564 | 0x1b4f298 chunk | task code, from 0x18c2173 |
+| ped +0x588 (current MBR) | 0xd69330 | 0xd692d0, from the motion task 0x1908c95 |
+| ped +0xdc (+0xde) | 0x310e52 | 0x3109e0, from 0x312553 (the visibility scan) |
+| ped +0x1134 | 0xd944d0 | 0xd93be0, from the main loop 0x15c279 |
+
+The frame function around 0xc50d40 runs, for every entity, 0xc7f370 (fn_fed690(4), table .data 0x4454470): the
+animation update 0x15c6d30 on `[[ped+0x50]+0x40]` with the frame time .data 0x2e97274, then a tail call of vf
++0x210. Later 0xc50e4d -> 0xc7f5d0 calls vf +0x1e8 0x1b654f0 (sets +0x1092 bit 2 and +0x5b0). The physics step
+reaches ProcessPhysics through 0x1049898 -> 0x1047feb -> 0xc7f824. vf +0x210 is how animation moves the ped: it
+adds the mover object's `[ped+0x50]` +0x0..+0x8 (the extracted root motion, allocated 0x70 bytes when missing) to
+ped +0x320..+0x328, or with +0x1092 bit 2 stores it and +0xc to +0x32c and clears the bit, then calls 0x1b49430,
+0x1b49ae0 and 0xc15d50. ProcessPhysics turns +0x320 into the desired velocity. `pedphys.spec` hook `pp_mover`
+records it (from 56add769).
+
 The ground update's argument is not an input: 0x1049b30 copies the ped matrix +0x60..+0x9f to its stack just
 before the call (0x104aa0e) and passes that (+0x30 = position); +0x40/+0x44 are stale stack bytes a 16-byte load
 reads. The ped's position, velocity, heading and the collider carry over exactly between the four functions.
