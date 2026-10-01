@@ -1,0 +1,92 @@
+// The hero's input on the host, all port code: the pad as MSM2's input table holds it (msm2::input: move and
+// camera sticks, triggers, the Input_Axis history), the HeroButtonCache (msm2::input::ButtonCache: slot update
+// 0x10573b0, Pressed, Down, Consume, Block) and the HTM input update 0x113d250 (msm2::state::TmUpdateInput) with
+// StickWorldDirection 0x144e060 (msm2::stick). Bindings, slots and settings come from a snapshot of an MSM2 recording
+// (tools/buttons_tuning.py, data/gta/tuning/buttons.tbc).
+//
+// The input state 0x29df650 of a slot, measured on dev/port-abilities-buttons2 (docs/re/abilities/buttons.md): the
+// slot's button ids (MSB-first bits of +0x08) are 1 Up, 2 Down, 3 Left, 4 Right (3 and 4 not pressed in the
+// recording), 5 A, 6 B, 7 X, 8 Y, 9 LB, 10 RB, 11 LT, 12 RT (raw above 30), 13 LS, 14 RS; a slot with two ids is a
+// chord, held while both are. Byte 1 = held, byte 0 = held and not held the frame before. Slots without a binding
+// (+0x30 null) read 0.
+//
+// Not MSM2 here: the stick tracker 0xf31190 is identity (it left dir/mag/f7e0 unchanged in all 8,910 recorded
+// calls); 0xf27cc0 on [cache+0x1a8] is not run; no scripted stick (component 0xb1f41a0) and no input lock
+// (timer 0, limit 0.8 as recorded).
+// MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
+#pragma once
+#include <cstdint>
+#include <map>
+#include <string>
+
+#include "msm2/buttons.h"
+#include "msm2/input.h"
+#include "msm2/state.h"
+#include "msm2/stick.h"
+
+namespace msm2host {
+
+// XINPUT_GAMEPAD.
+struct RawPad {
+    uint16_t buttons;
+    uint8_t lt, rt;
+    int16_t lx, ly, rx, ry;
+};
+
+// Hero state 0x113d250 reads that the input does not own.
+class TmInputHost {
+public:
+    virtual ~TmInputHost() = default;
+    virtual msm2::Mat3 camera() = 0;              // 0x144d370: camera rows 0..2
+    virtual msm2::Vec3 up() = 0;                  // [cache+0xf8] +0x2f8
+    virtual uint32_t macroFlags() = 0;            // HeroMacroState [cache+0xa8] +0x4c
+    virtual bool macroF82() = 0;                  // HeroMacroState +0x82 != 0
+    virtual void lockMask(uint32_t out[4]) = 0;   // 0x33cf900([cache+0x60], out, 4)
+    virtual void releaseLock() = 0;               // [cache+0x60] vf 0x50(0x3e, 2, 0.4)
+    virtual bool localF134Clear() = 0;            // HeroLocal [cache+0xa0] present and +0x134 == 0
+    virtual bool cacheF1c0() = 0;                 // [cache+0x1c0] != 0
+    virtual bool gate() = 0;                      // 0x1139300(tm, 0)
+    virtual bool wingsuitInputTest() = 0;         // 0x1138ee0(tm, 0)
+    virtual bool abilityBusy(uint32_t kind) = 0;  // 0x1048c50([cache+0x128], kind, 0x1e, 0x25)
+    virtual int32_t moverMode() = 0;              // 0x10bac40([cache+0xf0])
+    virtual bool inAirTrick() = 0;                // [tm+0x50] state is HeroStateAirTrick
+};
+
+class HostTmInput {
+public:
+    explicit HostTmInput(const std::string& snapshotPath);
+
+    // Once per frame before the states: the pad into the axis history, then the slot update 0x10573b0.
+    // now = f64 0xc10e6f8, inputDt = f64 0xc10e700. The snapshot's slots were last pressed at time 0, so now must
+    // start above the longest press window the host asks for (MSM2's clock is past 60 s at the first gameplay frame).
+    void frame(const RawPad& pad, double now, double inputDt);
+    // 0x113d250 on the hero's TM after frame().
+    void update(msm2::state::TransitionManager& tm, const msm2::state::FrameClock& clk, TmInputHost& host);
+
+    // Input_Axis 0x348aad0 for the move and camera stick actions.
+    float axis(uint32_t action, float window) const;
+    // HeroButtonCache_Pressed 0x1056720, Input_ActionDown 0x1056910, Consume 0x1056b90, Block 0x1057040.
+    bool pressed(uint32_t action, float window, bool evenConsumed = false, bool sinceDown = false) const;
+    bool down(uint32_t action, bool downOnly) const;
+    void consume(uint32_t action, float window, uint32_t skipAction, bool shared);
+    void block(uint32_t action, bool on);
+    // StickWorldDirection 0x144e060 for the hero.
+    msm2::Vec3 stickWorld(const msm2::stick::Args& a, float* mag, float* ang, TmInputHost& host);
+
+    const msm2::input::ButtonCache& cache() const { return cache_; }
+    double now() const { return now_; }
+
+private:
+    msm2::input::ButtonCache cache_;
+    bool g50cf8_ = false, radial_ = false;
+    std::map<uint32_t, uint8_t> settings_;
+    RawPad pad_{}, prevPad_{};
+    bool started_ = false;
+    double now_ = 0.0;
+    msm2::input::Track moveX_, moveY_, camX_, camY_;
+    friend struct TmEnv;
+    friend struct CacheEnv;
+    friend struct StickSource;
+};
+
+}  // namespace msm2host
