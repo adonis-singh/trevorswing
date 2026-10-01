@@ -23,4 +23,16 @@ inline bool Nonzero(const Vec3& v) { return fmax_sse(fmax_sse(Abs(v.z), Abs(v.y)
 inline Mat3 Wall(const MoveLocal& d) { return {{V(d.b.wall.r[0]), V(d.b.wall.r[1]), V(d.b.wall.r[2])}}; }
 inline bool Eq0(float x) { return !std::islessgreater(x, 0.0f); }
 
+inline const Mat3 kI3 = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+inline Mat3 M3(const Mat4& m) { return {{V(m.r[0]), V(m.r[1]), V(m.r[2])}}; }
+// Rotation rows (w = 0) and translation row (pos, 1).
+inline Mat4 Rows(const Mat3& b, const Vec3& pos) {
+  Mat4 m;
+  for (int i = 0; i < 3; ++i) m.r[i] = {b.r[i].x, b.r[i].y, b.r[i].z, 0.0f};
+  m.r[3] = {pos.x, pos.y, pos.z, 1.0f};
+  return m;
+}
+// 0x311dec0 (out, pos, dir, up): BasisFromDirY(dir, up) rows (w = 0), translation row (pos, 1).
+inline Mat4 BasisYPos(const Vec3& pos, const Vec3& d, const Vec3& u) { return Rows(BasisFromDirY(d, u), pos); }
+
 }  // namespace msm2::wallcrawl::util

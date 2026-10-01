@@ -10,19 +10,6 @@ using namespace util;
 
 namespace {
 
-const Mat3 kI3 = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
-
-Mat3 M3(const Mat4& m) { return {{V(m.r[0]), V(m.r[1]), V(m.r[2])}}; }
-
-// 0x311dec0 (out, pos, dir, up): BasisFromDirY(dir, up) rows (w = 0), translation row (pos, 1).
-Mat4 BasisYPos(const Vec3& pos, const Vec3& d, const Vec3& u) {
-  Mat3 b = BasisFromDirY(d, u);
-  Mat4 m;
-  for (int i = 0; i < 3; ++i) m.r[i] = {b.r[i].x, b.r[i].y, b.r[i].z, 0.0f};
-  m.r[3] = {pos.x, pos.y, pos.z, 1.0f};
-  return m;
-}
-
 // a - r*(r.a) with the dot in the given order, then Norm (inline at 0x13e1943, 0x13e19d9).
 Vec3 OffAxis(const Vec3& a, const Vec3& r, float k) {
   return Norm({float(sf(a.x) - sf(r.x) * k), float(sf(a.y) - sf(r.y) * k), float(sf(a.z) - sf(r.z) * k)});

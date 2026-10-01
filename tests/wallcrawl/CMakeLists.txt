@@ -34,3 +34,10 @@ add_test(NAME wallcrawl_surface_oracle COMMAND wallcrawl_surface_oracle)
 add_executable(wallcrawl_tojump_oracle tojump_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(wallcrawl_tojump_oracle PRIVATE msm2port)
 add_test(NAME wallcrawl_tojump_oracle COMMAND wallcrawl_tojump_oracle)
+
+# Oracle: the original HeroStateWallCrawlToFall (OnEnter 0x13fe370, motion 0x13ff8c0, refresh 0x13fe890, vf16,
+# OnExit 0x13fe630) and HeroStateWallCrawlToFallLocal (OnEnter, CheckTransitions, OnExit) vs
+# port/wallcrawl/tofall.cpp on random step sequences (needs the game files).
+add_executable(wallcrawl_tofall_oracle tofall_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(wallcrawl_tofall_oracle PRIVATE msm2port)
+add_test(NAME wallcrawl_tofall_oracle COMMAND wallcrawl_tofall_oracle)
