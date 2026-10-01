@@ -104,6 +104,7 @@ struct Node {
   uint32_t tag_flags = 0;
   Influence infl0 = Influence::None, infl1 = Influence::None;
   bool merge_blend = false, zero_destination = false;
+  uint8_t immutable = 0;  // pair: bit i = the synchronizer does not move child i's clips
   // Clip
   Asset clip;
   Value phase, rate, delta, looped;
@@ -138,9 +139,18 @@ struct ClipEvent {
   float start, end;
   uint32_t id;
 };
+// A Foot tag with Heel=true: the keys of tag synchronizers with flags LeftFootHeel|RightFootHeel.
+struct SyncTag {
+  float phase;  // start
+  int index;    // in the clip's tag list
+  bool right;
+};
 struct ClipData {
   float duration;  // seconds
   std::vector<ClipEvent> events;
+  bool tag_list = false;          // the clip has a tag list
+  std::vector<float> tag_phases;  // start phase of every tag, in tag list order
+  std::vector<SyncTag> sync_tags; // in tag list order
 };
 // `clip` in the clip set bound to variable `var` of the network.
 using ClipLookup = std::function<const ClipData&(uint32_t var, uint32_t clip)>;
@@ -172,6 +182,7 @@ class Instance {
   std::unordered_map<uint32_t, float> outFloats_;
   std::unordered_map<uint32_t, bool> outBools_;
   std::unique_ptr<Inst> root_;
+  uint64_t serial_ = 0;  // last clip instance serial
 
   friend struct Eval;
 };

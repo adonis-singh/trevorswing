@@ -1,6 +1,8 @@
 #include "gta/mv_network.h"
 
 #include <algorithm>
+#include <cfloat>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -177,6 +179,7 @@ Network Network::load(const std::string& path) {
       p.infl0 = influence(t[6]);
       p.infl1 = influence(t[7]);
       p.merge_blend = t[8] == "1";
+      p.immutable = uint8_t(std::stoi(t[9]));
     } else if (k == "blendn") {
       Node& p = node(t[1]);
       p.filter = asset(t[2]);
@@ -260,6 +263,40 @@ int Network::find(uint32_t name) const {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Tag synchronizer (rage crmt tag synchronizer 0x22cf520/0x22cfc30): a blend node or transition with Tag sync keeps
+// the clips below it in step by their heel tags. It runs once per update after its children (message 0x10004):
+// collect the clips with their weights (slot 6), then 0x22d0490: when the target set changed, rebuild each clip's
+// map between its phase and a shared tag position (0x22d0510), then move every clip to the weighted average tag
+// position (0x22d1e10).
+
+struct SyncTarget {
+  Instance::Inst* clip;
+  uint64_t serial;       // of the clip instance
+  float weight = 0;      // +0x30
+  bool isNew;            // +0x36: joined after the first synchronize; follows, does not lead
+  bool fresh = true;     // +0x38: not synchronized yet
+  bool setStart;         // +0x39: a move also restarts the clip's tag range
+  bool immutable;        // +0x3a: never moved
+  bool seen = true;
+  std::vector<std::pair<float, float>> map;  // (phase, tag position)
+  float min = 0, max = 1;                     // tag position range
+};
+
+struct Synchronizer {
+  enum Kind : uint8_t { Merge, AddSubtract, Blend, BlendN } kind;  // collect variant
+  bool split;              // +0x65 (transitions): child 1 joins as new and restarts its tag range
+  bool periodic;           // +0x5c: periodic candidates for non-looped clips
+  uint32_t mask;           // bit i: child i is immutable
+  bool firstSync = true;   // +0x2d
+  bool synced = false;     // +0x64
+  std::vector<SyncTarget> targets;  // newest first
+  struct SigItem {
+    uint32_t clip;
+    bool looped;
+    bool operator==(const SigItem&) const = default;
+  };
+  std::vector<SigItem> sig;  // empty: never synchronized (0x22d0490 compares a hash with 0)
+};
 
 struct Instance::Inst {
   int node;
@@ -272,16 +309,22 @@ struct Instance::Inst {
   Asset filter, clip;
   bool looped = false;
   float rate = 1, delta = 0;
-  // Clip
+  // Clip (player 0x1c687a0)
+  uint64_t serial = 0;
   float time = 0, duration = 0;
+  float advance = 0;   // +0x38: seconds moved this update
+  float tagStart = 0;  // +0x34: tags are reported from here to `time`
   bool phaseSet = false;
   float phase = 0;
+  std::unique_ptr<Synchronizer> sync;  // Blend, AddSubtract, Merge, BlendN with Tag sync
   // state machines: layers[0] oldest; layer i > 0 blends in over its transition; the last is the active state
   struct Layer {
     std::unique_ptr<Inst> state;
     float time = 0;  // time in state
     float t = 0, duration = 0;
+    float tPrev = 0;  // t before this update's advance
     Modifier modifier = Modifier::Linear;
+    std::unique_ptr<Synchronizer> sync;  // transition with Tag sync
   };
   std::vector<Layer> layers;
   std::unique_ptr<Inst> fallback;
@@ -330,6 +373,10 @@ struct Eval {
         in->kids.push_back(make(n.child1, state, inlined));
         in->weight = lit(n.weight, 0);
         in->filter = n.filter;
+        in->sync = makeSync(n.type == NodeType::Blend         ? Synchronizer::Blend
+                            : n.type == NodeType::AddSubtract ? Synchronizer::AddSubtract
+                                                              : Synchronizer::Merge,
+                            n.sync, n.tag_flags, n.immutable, false);
         break;
       case NodeType::BlendN:
         for (auto& c : n.children) {
@@ -337,6 +384,7 @@ struct Eval {
           in->childWeights.push_back(lit(c.weight, 0));
         }
         in->filter = n.filter;
+        in->sync = makeSync(Synchronizer::BlendN, n.sync, n.tag_flags, 0, false);
         break;
       case NodeType::Filter:
         in->kids.push_back(make(n.child, state, inlined));
@@ -347,6 +395,7 @@ struct Eval {
         in->weight = lit(n.weight, 1);
         break;
       case NodeType::Clip:
+        in->serial = ++I.serial_;
         in->clip = n.clip;
         in->rate = lit(n.rate, 1);
         in->delta = lit(n.delta, 0);
@@ -372,6 +421,7 @@ struct Eval {
         if (it != I.floats_.end()) l.duration = it->second;
       }
       l.modifier = tr->modifier;
+      l.sync = makeSync(Synchronizer::Blend, tr->sync, tr->tag_flags, 0, true);
     } else {
       sm.layers.clear();
     }
@@ -499,17 +549,20 @@ struct Eval {
         }
         for (size_t i = 1; i < in.layers.size(); i++) {
           auto& l = in.layers[i];
+          l.tPrev = l.t;
           l.t = l.duration > 0 ? std::min(1.f, l.t + dt / l.duration) : 1.f;
         }
         for (size_t i = 0; i < in.layers.size(); i++) {
           float lw = w * (i > 0 ? curve(in.layers[i].modifier, in.layers[i].t) : 1.f);
           for (size_t j = i + 1; j < in.layers.size(); j++) lw *= 1 - curve(in.layers[j].modifier, in.layers[j].t);
           update(*in.layers[i].state, dt, lw);
+          if (in.layers[i].sync) transitionSync(in, i);
         }
         for (size_t i = in.layers.size(); i-- > 1;)
           if (in.layers[i].t >= 1) {
             in.layers.erase(in.layers.begin(), in.layers.begin() + i);
             in.layers[0].t = 0;
+            in.layers[0].sync.reset();
             break;
           }
         return;
@@ -517,22 +570,43 @@ struct Eval {
       case NodeType::Clip: {
         if (in.clip.kind != Asset::Literal) return;
         const ClipData& cd = I.clips_(in.clip.dict, in.clip.name);
-        in.duration = cd.duration;
-        if (in.phaseSet) in.time = in.phase * in.duration, in.phaseSet = false;
-        float p0 = in.time / in.duration;
-        float t = in.time + dt * in.rate;
+        const float D = cd.duration;
+        in.duration = D;
+        if (in.phaseSet) in.time = in.phase * D, in.tagStart = in.time, in.phaseSet = false;
+        float adv = in.rate * dt;
+        float t = in.time + adv;
         bool wrapped = false;
-        if (in.looped) {
-          if (t >= in.duration) event(in, 0), t = std::fmod(t, in.duration), wrapped = true;
-        } else if (t >= in.duration && in.time < in.duration) {
-          event(in, 1);
-          t = in.duration;
+        if (D > t) {
+          in.advance = adv;
+        } else {
+          float over = t - D;
+          float m = adv < over ? adv : over;
+          if (in.looped) {
+            if (!(D >= m)) m = std::fmod(m, D);
+            t = 0.f + m;
+            in.advance = adv;
+            wrapped = true;
+            event(in, 0);
+          } else {
+            if (in.time < D) event(in, 1);
+            t = D;
+            float a = adv - m;
+            in.advance = a > 0 ? a : 0.f;
+          }
         }
-        in.time = std::min(t, in.duration);
-        float p1 = in.time / in.duration;
+        in.time = t;
+        const float inv = 1.f / D;
+        auto phase = [&](float s) {
+          float x = s * inv;
+          return x < 0 ? 0.f : 1.f < x ? 1.f : x;
+        };
+        float p0 = phase(in.tagStart), p1 = phase(in.time);
+        in.tagStart = in.time;
         if (w < kTagWeight) return;
+        if (!(p1 > p0) && !(in.looped && wrapped)) return;
+        bool wrap = !(p1 > p0);
         for (auto& e : cd.events) {
-          bool hit = wrapped ? (e.end >= p0 || e.start <= p1) : (e.end >= p0 && e.start <= p1);
+          bool hit = wrap ? (e.end >= p0 || e.start <= p1) : (e.end >= p0 && e.start <= p1);
           if (hit) I.outBools_[e.id] = true;
         }
         return;
@@ -540,16 +614,24 @@ struct Eval {
       case NodeType::Blend:
         update(*in.kids[0], dt, w * (1 - in.weight));
         update(*in.kids[1], dt, w * in.weight);
+        if (in.sync) pairSync(in);
         return;
       case NodeType::AddSubtract:
         update(*in.kids[0], dt, w);
         update(*in.kids[1], dt, w * in.weight);
+        if (in.sync) pairSync(in);
+        return;
+      case NodeType::Merge:
+        update(*in.kids[0], dt, w);
+        update(*in.kids[1], dt, w);
+        if (in.sync) pairSync(in);
         return;
       case NodeType::BlendN: {
         float sum = 0;
         for (float c : in.childWeights) sum += std::max(c, 0.f);
         for (size_t i = 0; i < in.kids.size(); i++)
           update(*in.kids[i], dt, sum > 0 ? w * std::max(in.childWeights[i], 0.f) / sum : 0.f);
+        if (in.sync) pairSync(in);
         return;
       }
       default:
@@ -583,6 +665,619 @@ struct Eval {
       case Modifier::SlowOut: return 1 - (1 - t) * (1 - t);
     }
     return t;
+  }
+
+  // ---- tag synchronizer
+
+  static std::unique_ptr<Synchronizer> makeSync(Synchronizer::Kind k, Sync sync, uint32_t tagFlags, uint32_t mask,
+                                                bool transition) {
+    if (sync != Sync::Tag) return nullptr;
+    if (tagFlags != 0x60) fail("tag sync flags other than LeftFootHeel|RightFootHeel");
+    auto s = std::make_unique<Synchronizer>();
+    s->kind = k;
+    s->split = transition;
+    s->periodic = transition;
+    s->mask = mask;
+    return s;
+  }
+
+  struct CollectFlags {
+    bool isNew, contributes, immutable, setStart;
+  };
+
+  static float influence(Influence o, float w) { return o == Influence::One ? 1.f : o == Influence::Zero ? 0.f : w; }
+
+  // crmt node child weight (vtable +0x90): Blend 0x22e5b70, AddSubtract 0x22e5bf0, Merge 0x22e6260, N 0x22e5da0.
+  float childWeight(const Instance::Inst& in, size_t i) const {
+    const Node& n = net.nodes[in.node];
+    Influence o = i == 0 ? n.infl0 : n.infl1;
+    switch (n.type) {
+      case NodeType::Blend: return influence(o, i == 0 ? 1.f - in.weight : in.weight);
+      case NodeType::AddSubtract: return influence(o, i == 0 ? 1.f : std::fabs(in.weight));
+      case NodeType::Merge: return o == Influence::Zero ? 0.f : 1.f;
+      case NodeType::BlendN: return i == 0 && n.zero_destination ? 1.f : in.childWeights[i];
+      default: return 1.f;
+    }
+  }
+
+  // Weight walk 0x1fd0610: depth first, left to right, weight multiplied down by each node's child weight.
+  void collect(Synchronizer& s, Instance::Inst& in, float w, CollectFlags f) {
+    const Node& n = net.nodes[in.node];
+    switch (n.type) {
+      case NodeType::Clip:
+        addTarget(s, in, f.contributes ? w : 0.f, f);
+        return;
+      case NodeType::Tail:
+        collect(s, *in.tail, w, f);
+        return;
+      case NodeType::StateMachine:
+      case NodeType::InlinedStateMachine: {
+        size_t L = in.layers.size();
+        for (size_t i = 0; i < L; i++) {
+          float lw = w;
+          for (size_t j = L - 1; j > i; j--) lw = (1.f - curve(in.layers[j].modifier, in.layers[j].t)) * lw;
+          if (i > 0) lw = curve(in.layers[i].modifier, in.layers[i].t) * lw;
+          collect(s, *in.layers[i].state, lw, f);
+        }
+        return;
+      }
+      default:
+        for (size_t i = 0; i < in.kids.size(); i++) collect(s, *in.kids[i], childWeight(in, i) * w, f);
+        return;
+    }
+  }
+
+  // Slot 4 0x22cfd50: an existing target adds the weight, a new one goes to the head of the list.
+  static void addTarget(Synchronizer& s, Instance::Inst& clip, float w, CollectFlags f) {
+    for (auto& t : s.targets)
+      if (t.serial == clip.serial) {
+        t.weight = w + t.weight;
+        t.seen = true;
+        return;
+      }
+    SyncTarget t;
+    t.clip = &clip;
+    t.serial = clip.serial;
+    t.weight = w;
+    t.isNew = f.isNew;
+    t.setStart = f.setStart;
+    t.immutable = f.immutable;
+    s.targets.insert(s.targets.begin(), std::move(t));
+  }
+
+  void beginCollect(Synchronizer& s) {
+    for (auto& t : s.targets) t.weight = 0, t.seen = false;
+  }
+  void endCollect(Synchronizer& s) {
+    std::erase_if(s.targets, [](const SyncTarget& t) { return !t.seen; });
+    synchronize(s);
+    s.synced = true;
+  }
+
+  // Collect variants 0x1fc4030 (Merge), 0x1fc3cb0 (AddSubtract), 0x1fc3f20 (Blend), 0x1fc4120 (BlendN).
+  void pairSync(Instance::Inst& in) {
+    Synchronizer& s = *in.sync;
+    beginCollect(s);
+    for (size_t i = 0; i < in.kids.size(); i++) {
+      CollectFlags f{s.synced, true, bool(s.mask >> i & 1), false};
+      if (i == 1 && s.kind == Synchronizer::AddSubtract) f.contributes = false;
+      collect(s, *in.kids[i], childWeight(in, i), f);
+    }
+    endCollect(s);
+  }
+
+  // Transition blend k: child 0 is the blend of layers 0..k-1, child 1 the state of layer k (0x1fc3a10 sets split).
+  void transitionSync(Instance::Inst& sm, size_t k) {
+    Synchronizer& s = *sm.layers[k].sync;
+    float ck = curve(sm.layers[k].modifier, sm.layers[k].tPrev);
+    beginCollect(s);
+    for (size_t i = 0; i < k; i++) {
+      float lw = 1.f - ck;
+      for (size_t j = k - 1; j > i; j--) lw = (1.f - curve(sm.layers[j].modifier, sm.layers[j].t)) * lw;
+      if (i > 0) lw = curve(sm.layers[i].modifier, sm.layers[i].t) * lw;
+      collect(s, *sm.layers[i].state, lw, {s.synced, true, false, false});
+    }
+    collect(s, *sm.layers[k].state, ck, {s.synced || s.split, true, false, s.split});
+    endCollect(s);
+  }
+
+  static bool skip(const SyncTarget& t) { return t.clip->clip.kind != Asset::Literal; }
+  const ClipData& clipData(const Instance::Inst& c) const { return I.clips_(c.clip.dict, c.clip.name); }
+
+  // 0x22d0490
+  void synchronize(Synchronizer& s) {
+    std::vector<Synchronizer::SigItem> sig;
+    for (auto& t : s.targets)
+      if (!skip(t)) sig.push_back({t.clip->clip.name, t.clip->looped});
+    bool firstEver = s.sig.empty();
+    if (sig != s.sig) {
+      rebuild(s);
+      s.sig = std::move(sig);
+    }
+    perFrame(s, firstEver);
+    s.firstSync = false;
+  }
+
+  struct Record {
+    SyncTarget* t;
+    const ClipData* cd;
+    std::vector<const SyncTag*> tags;  // at most 32
+    bool looped;
+  };
+  struct Cand {  // the first `len` tags of a record's clip
+    const Record* rec;
+    int len;
+    bool flag;  // periodic
+  };
+  struct Entry {  // a record tag `b` aligned with candidate tag `a` in candidate cycle `k`; a == null: no match
+    const SyncTag* a;
+    const SyncTag* b;
+    int k;
+  };
+  struct Points {
+    std::pair<float, float> p[8];
+    int n = 0;
+    void push(float ph, float pos) {
+      if (n <= 7) p[n++] = {ph, pos};
+    }
+  };
+
+  // 0x22d2750: candidates ordered by length; a periodic one goes after a non-periodic one of the same length.
+  static bool insert(std::vector<Cand>& cs, Cand c) {
+    size_t at = cs.size();
+    for (size_t i = 0; i < cs.size(); i++) {
+      const Cand& o = cs[i];
+      int pre = 0;
+      if (c.len > 0) {
+        int m = std::max(o.len, 0);
+        while (pre < m && pre < c.len && o.rec->tags[pre]->right == c.rec->tags[pre]->right) pre++;
+      }
+      if (pre == c.len && o.len == c.len && o.flag == c.flag) return false;
+      if (o.len > c.len || (o.len == c.len && !c.flag && o.flag)) {
+        at = i;
+        break;
+      }
+    }
+    cs.insert(cs.begin() + at, c);
+    return true;
+  }
+
+  // 0x22d28d0
+  static std::vector<Cand> candidates(const Synchronizer& s, const std::vector<Record>& recs) {
+    std::vector<Cand> cs;
+    for (auto& r : recs) {
+      int n = int(r.tags.size());
+      if (n <= 0) continue;
+      insert(cs, {&r, n, r.looped});
+      if (n > 1 && (s.periodic || r.looped))
+        for (int p = 1; p <= n / 2; p++) {
+          if (n % p) continue;
+          bool rep = true;
+          for (int q = p; q < n && rep; q++) rep = r.tags[q]->right == r.tags[q % p]->right;
+          if (rep && insert(cs, {&r, p, true})) break;
+        }
+    }
+    return cs;
+  }
+
+  // 0x22d2a90: walk the record's tags against the candidate's from the given start phases.
+  static int align(const Cand& c, const Record& r, float candStart, float recStart, std::vector<Entry>& out) {
+    const int L = c.len;
+    int ci = 0;
+    if (candStart > 0 && L != 0) {
+      ci = L;
+      for (int i = 0; i < L; i++)
+        if (!(candStart > c.rec->tags[i]->phase)) {
+          ci = i;
+          break;
+        }
+    }
+    std::vector<const SyncTag*> list;
+    if (recStart > 0) {
+      const auto& ph = r.cd->tag_phases;
+      int s0 = 0;
+      for (size_t i = 0; i < ph.size(); i++)
+        if (ph[i] >= recStart) {
+          s0 = int(i);
+          break;
+        }
+      for (auto& g : r.cd->sync_tags)
+        if (g.index >= s0 && list.size() < 32) list.push_back(&g);
+      for (auto& g : r.cd->sync_tags)
+        if (g.index < s0 && list.size() < 32) list.push_back(&g);
+    } else {
+      list = r.tags;
+    }
+    const int n = int(list.size());
+    out.assign(n, Entry{nullptr, nullptr, 0});
+    int mism = 0, k = 0, r13 = 0;
+    if (ci < L && n != 0) {
+      for (r13 = 1;; r13++) {
+        const SyncTag* a = c.rec->tags[ci];
+        const SyncTag* b = list[r13 - 1];
+        if (a->right == b->right) out[r13 - 1] = {a, b, k}, ci++;
+        else out[r13 - 1] = {nullptr, nullptr, k}, mism++;
+        if (r13 >= n) break;
+        if (c.flag && ci == L) ci = 0, k++;
+        if (ci >= L) break;
+      }
+    }
+    int total = mism;
+    if (n > r13) {
+      for (int i = r13; i < n; i++) out[i] = {nullptr, nullptr, k};
+      total = mism + (n - r13);
+    }
+    if (ci >= L) return -total;
+    return -(std::max(n, r13) + mism + (L - ci - 1) - r13 + 1);
+  }
+
+  // 0x22d2dc0
+  static int score(const Cand& c, const Record& r, std::vector<Entry>& out) {
+    float cs = 0, rs = 0;
+    const int L = c.len, n = int(r.tags.size());
+    if ((r.looped || c.flag) && L > 0 && n > 0) {
+      int i = 0, j = 0;
+      for (;;) {
+        if (r.tags[i]->right == c.rec->tags[j]->right) {
+          if (r.looped) rs = r.tags[i]->phase;
+          else if (c.flag) cs = c.rec->tags[j]->phase;
+          break;
+        }
+        if (L <= j + !r.looped || n <= i + r.looped) break;
+        i += r.looped;
+        j += !r.looped;
+      }
+    }
+    return align(c, r, cs, rs, out);
+  }
+
+  // 0x22d2ec0: tag positions of phases 0 (start) and 1 (end) of a non-looped clip whose aligned entries start at
+  // `f`; with `periodic`, by walking the candidate's cycle backwards and forwards (points in back/fwd).
+  static bool extrapolate(const std::vector<Entry>& E, int f, bool periodic, float& start, float& end, Points& back,
+                          Points& fwd) {
+    const int n = int(E.size());
+    if (n < 2) return false;
+    auto at = [&](int x) -> const Entry& {
+      int i = x % n;
+      if (i < 0) fail("negative extrapolation index");
+      return E[i];
+    };
+    const Entry& F = at(f);
+    int lastOff = -1;
+    for (int o = 1; o < n; o++)
+      if (at(f + o).a) lastOff = o;
+    if (lastOff < 0) return false;
+    const Entry& last = at(f + lastOff);
+    float span = std::fabs((float(last.k) + last.a->phase) - F.a->phase);
+    if (!(span > 0.001f)) return false;
+    float x1 = F.b->phase;
+    if (!(last.b->phase - x1 > 0.001f)) return false;
+    if (periodic && 1e-6f + span >= 1.f && lastOff > 0) {
+      int fwdOff = -1, backOff = -1;
+      for (int o = 1; o <= lastOff; o++)
+        if (at(f + o).a == F.a && at(f + o).k == F.k + 1) {
+          fwdOff = o;
+          break;
+        }
+      for (int o = lastOff - 1; o >= 0; o--)
+        if (at(f + o).a == last.a && at(f + o).k == last.k - 1) {
+          backOff = o;
+          break;
+        }
+      if (fwdOff >= 0 && backOff >= 0) {
+        int iterB = 20, cyc = 0, cur = f;
+        float ph = x1;
+        for (;;) {
+          bool wrap = cur == f;  // RAGE compares an offset with f
+          int r10 = wrap ? fwdOff : cur;
+          cyc += wrap ? -1 : 0;
+          int b = r10 - 1;
+          while (!at(f + b).a) b--;
+          const Entry& pe = at(f + b);
+          const Entry& ce = at(r10 + f);
+          float d = ce.b->phase - pe.b->phase;
+          if (d < 0) d += 1.f;
+          ph -= d;
+          if (0 > ph) {
+            float old = d + ph;
+            float t = ph == old ? 1.f : (0 - ph) / (old - ph);
+            float pc = (float(ce.k) + ce.a->phase) + float(cyc);
+            float pp = (float(pe.k) + pe.a->phase) + float(cyc);
+            start = (pc - pp) * t + pp;
+            break;
+          }
+          back.push(ph, float(pe.k + cyc) + pe.a->phase);
+          if (iterB > 1) {
+            iterB--;
+            cur = b;
+          } else {
+            iterB = 0;
+            break;
+          }
+        }
+        float ph3 = last.b->phase;
+        int cyc2 = 0, iterF = 20, cur2 = lastOff;
+        for (;;) {
+          bool wrap = cur2 == lastOff;
+          int r12 = wrap ? backOff : cur2;
+          cyc2 += wrap;
+          int nx = r12 + 1;
+          while (!at(f + nx).a) nx++;
+          const Entry& ne = at(f + nx);
+          const Entry& ce = at(r12 + f);
+          float d = ne.b->phase - ce.b->phase;
+          if (d < 0) d += 1.f;
+          ph3 += d;
+          if (ph3 > 1.f) {
+            float old = ph3 - d;
+            float t = old == ph3 ? 1.f : (1.f - old) / (ph3 - old);
+            float pn = (float(ne.k) + ne.a->phase) + float(cyc2);
+            float pc = (float(ce.k) + ce.a->phase) + float(cyc2);
+            end = (pn - pc) * t + pc;
+            if (iterB > 0 && iterF > 0) return true;
+            break;
+          }
+          fwd.push(ph, float(ne.k + cyc2) + ne.a->phase);  // RAGE stores the backward walk's phase here
+          if (iterF > 1) {
+            iterF--;
+            cur2 = nx;
+          } else {
+            break;
+          }
+        }
+        back.n = fwd.n = 0;
+      }
+    }
+    float fp = F.b->phase, lp = last.b->phase;
+    float t0 = 1.f, t1 = 1.f;
+    if (fp != lp) t0 = (0 - fp) / (lp - fp), t1 = (1.f - fp) / (lp - fp);
+    float A0 = F.a->phase;
+    start = ((span + A0) - A0) * t0 + A0;
+    end = ((span + A0) - A0) * t1 + A0;
+    return true;
+  }
+
+  // 0x22d0510: pick the candidate that aligns best with all clips, then build each clip's phase -> tag map.
+  void rebuild(Synchronizer& s) {
+    std::vector<Record> recs;
+    for (auto& t : s.targets) {
+      if (skip(t)) continue;
+      const ClipData& cd = clipData(*t.clip);
+      if (!cd.tag_list) continue;
+      Record r{&t, &cd, {}, t.clip->looped};
+      for (auto& g : cd.sync_tags)
+        if (r.tags.size() < 32) r.tags.push_back(&g);
+      recs.push_back(std::move(r));
+    }
+    std::vector<Cand> cands = candidates(s, recs);
+    if (cands.empty()) {
+      for (auto& t : s.targets) t.map.clear(), t.min = 0, t.max = 1;
+      return;
+    }
+    if (recs.empty()) return;
+    std::vector<std::vector<Entry>> best(recs.size()), cur(recs.size());
+    int bestScore = INT_MIN;
+    const Cand* bc = nullptr;
+    for (auto& c : cands) {
+      int sc = 0;
+      for (size_t r = 0; r < recs.size(); r++) sc += score(c, recs[r], cur[r]);
+      if (sc > bestScore) bestScore = sc, bc = &c, std::swap(best, cur);
+    }
+    for (size_t r = 0; r < recs.size(); r++) {
+      SyncTarget& T = *recs[r].t;
+      T.map.clear();
+      T.min = 0, T.max = 1;
+      const int n = int(recs[r].tags.size());
+      if (n <= 0) continue;
+      const auto& E = best[r];
+      if (int(E.size()) != n) fail("aligned list size");
+      int valid = 0, minIdx = 0, maxk = 0;
+      float minB = FLT_MAX, maxB = -FLT_MAX, minKA = FLT_MAX, maxKA = -FLT_MAX;
+      for (int i = 0; i < n; i++) {
+        const Entry& e = E[i];
+        if (!e.a) continue;
+        valid++;
+        float b = e.b->phase;
+        if (minB > b) minIdx = i;
+        minB = b < minB ? b : minB;
+        if (maxk <= e.k) maxk = e.k;
+        float ka = float(e.k) + e.a->phase;
+        maxB = b > maxB ? b : maxB;
+        minKA = ka < minKA ? ka : minKA;
+        maxKA = ka > maxKA ? ka : maxKA;
+      }
+      if (valid <= 0) continue;
+      const bool looped = recs[r].looped;
+      const bool periodicFlag = looped && bc->flag;
+      float mn = 0, mx = float(maxk + 1);
+      int shift = 0;
+      bool succ = false;
+      Points back, fwd;
+      if (!looped) {
+        float start = 0, end = 0;
+        succ = extrapolate(E, minIdx, bc->flag, start, end, back, fwd);
+        if (succ) {
+          if (!bc->flag) {
+            start = start > mn ? start : mn;
+            end = end < mx ? end : mx;
+          }
+          float lo, hi;
+          if (minB > 0) {
+            shift = 0 <= start ? 0 : int(-std::floor(start));
+            lo = start;
+          } else {
+            lo = minKA;
+          }
+          hi = maxB < 1 ? end : maxKA;
+          mn = lo + float(shift);
+          mx = hi + float(shift);
+        }
+        if (minB > 0) {
+          if (succ) T.map.push_back({0.f, mn});
+          for (int i = back.n; i-- > 0;) T.map.push_back({back.p[i].first, back.p[i].second + float(shift)});
+        }
+      }
+      T.min = mn, T.max = mx;
+      for (int j = 0; j < n; j++) {
+        const Entry& e = E[(j + minIdx) % n];
+        if (e.a) T.map.push_back({e.b->phase, float(e.k + shift) + e.a->phase});
+      }
+      if (looped) {
+        T.map.push_back(T.map[0]);
+      } else if (maxB < 1 && (succ || periodicFlag)) {
+        for (int i = 0; i < fwd.n; i++) T.map.push_back({fwd.p[i].first, fwd.p[i].second + float(shift)});
+        T.map.push_back({1.f, mx});
+      }
+    }
+  }
+
+  static float lerpWrap(float p0, float p1, float t, float mx) {
+    if (p0 > p1) {
+      float r = ((p1 + mx) - p0) * t + p0;
+      return r > mx ? r - mx : r;
+    }
+    return (p1 - p0) * t + p0;
+  }
+
+  // 0x22d0060: clip phase -> tag position; -1 outside the map.
+  static float phaseToTag(const SyncTarget& T, float x) {
+    const auto& m = T.map;
+    if (m.size() < 2) return -1;
+    for (size_t i = 0; i + 1 < m.size(); i++) {
+      float a = m[i].first, b = m[i + 1].first, t;
+      if (a > b) {
+        if (x <= 1 && x >= a) {
+          float b1 = b + 1.f;
+          t = a == b1 ? 1.f : (x - a) / (b1 - a);
+        } else if (x >= 0 && x <= b) {
+          float a1 = a + -1.f;
+          t = a1 == b ? 1.f : (x - a1) / (b - a1);
+        } else {
+          continue;
+        }
+      } else {
+        if (!(x >= a && b >= x)) continue;
+        t = a == b ? 1.f : (x - a) / (b - a);
+      }
+      return lerpWrap(m[i].second, m[i + 1].second, t, T.max);
+    }
+    return -1;
+  }
+
+  // 0x22d0200: tag position -> clip phase; -1 outside the map.
+  static float tagToPhase(const SyncTarget& T, float y) {
+    const auto& m = T.map;
+    if (m.size() < 2) return -1;
+    const float mx = T.max;
+    auto wrapPhase = [](float q0, float q1, float t) {
+      float r = ((q1 + 1.f) - q0) * t + q0;
+      return 1.f < r ? -1.f + r : r;
+    };
+    for (size_t i = 0; i + 1 < m.size(); i++) {
+      float a = m[i].second, b = m[i + 1].second;
+      float q0 = m[i].first, q1 = m[i + 1].first;
+      if (a > b) {
+        if (y >= a && mx >= y) {
+          float b1 = b + mx;
+          float t = a == b1 ? 1.f : (y - a) / (b1 - a);
+          if (q0 > q1) return wrapPhase(q0, q1, t);
+          float r = (q1 - q0) * t + q0;
+          return r < 1.f ? r : 1.f;
+        }
+        if (y >= 0 && b >= y) {
+          float a1 = a - mx;
+          float t = a1 == b ? 1.f : (y - a1) / (b - a1);
+          if (q0 > q1) return wrapPhase(q0, q1, t);
+          float r = (q1 - q0) * t + q0;
+          return r > 0.f ? r : 0.f;
+        }
+        continue;
+      }
+      if (!(y >= a && b >= y)) continue;
+      float t = a == b ? 1.f : (y - a) / (b - a);
+      if (q0 > q1) return wrapPhase(q0, q1, t);
+      return (q1 - q0) * t + q0;
+    }
+    return -1;
+  }
+
+  // 0x22cf020: move the clip to phase P; its advance becomes the phase step it made this update.
+  static void apply(SyncTarget& T, float P) {
+    if (T.immutable) return;
+    Instance::Inst& c = *T.clip;
+    const float D = c.duration;
+    const bool first = T.isNew || T.fresh;
+    float d;
+    if (first) {
+      d = c.advance / D;
+      if (!c.looped) d = P < d ? P : d;
+    } else {
+      d = P - (c.time - c.advance) / D;
+      if (c.looped) {
+        if (-0.5f >= d) d += 1.f;
+        else if (d >= 0.5f) d += -1.f;
+      }
+    }
+    float t = P * D;
+    c.time = t < 0 ? 0.f : D < t ? D : t;  // SetTime 0x1c692b0
+    if (first && T.setStart) c.tagStart = c.time;
+    c.advance = d * D;
+  }
+
+  // 0x22d1e10: weighted average tag position of the leading clips; every other clip moves there.
+  void perFrame(Synchronizer& s, bool firstEver) {
+    const size_t N = s.targets.size();
+    std::vector<float> frac(N, -1.f), whole(N, 0.f), wt(N, 0.f);
+    int count = 0;
+    for (size_t i = 0; i < N; i++) {
+      SyncTarget& T = s.targets[i];
+      if (skip(T)) continue;
+      float D = T.clip->duration;
+      float x = phaseToTag(T, D > 0 ? T.clip->time / D : 0.f);
+      wt[i] = T.weight;
+      if (T.isNew) continue;
+      if (x >= 1) whole[i] = std::floor(x), frac[i] = x - whole[i];
+      else if (x >= 0) frac[i] = x;
+      if (wt[i] > 0) count++;
+    }
+    std::vector<size_t> order(N);
+    for (size_t i = 0; i < N; i++) order[i] = i;
+    if (count > 0)
+      for (size_t b = 0; b < size_t(count); b++) {
+        if (b + 1 >= N) break;
+        bool swapped = false;
+        for (size_t a = N - 1; a > b; a--) {
+          const SyncTarget& ta = s.targets[order[a]];
+          if (wt[order[a]] > wt[order[a - 1]] && !ta.isNew && !skip(ta)) std::swap(order[a], order[a - 1]), swapped = true;
+        }
+        if (!swapped) break;
+      }
+    float sum = 0, total = 0;
+    for (size_t i : order) {
+      if (!(frac[i] >= 0)) continue;
+      const SyncTarget& T = s.targets[i];
+      bool looped = T.clip->looped;
+      if (total > 0) {
+        float avg = sum / total;
+        if (avg - frac[i] > 0.5f && (looped || whole[i] > T.min)) frac[i] += 1.f, whole[i] = -1.f + whole[i];
+        else if (frac[i] - avg > 0.5f && (looped || (T.max + -1.f) > whole[i])) frac[i] += -1.f, whole[i] = 1.f + whole[i];
+      }
+      if (wt[i] > 0 && !T.isNew && (total == 0 || !firstEver)) sum += frac[i] * wt[i], total += wt[i];
+    }
+    if (total > 0) {
+      const float avg = sum / total;
+      for (size_t i = 0; i < N; i++) {
+        SyncTarget& T = s.targets[i];
+        if (!(frac[i] >= 0) && !(T.isNew && !skip(T))) continue;
+        bool looped = T.clip->looped;
+        float pos = whole[i] + avg;
+        if (T.fresh && !looped && (wt[i] == 0 || !s.firstSync) && T.min > pos && T.max > pos + 1.f) pos = pos + 1.f;
+        float y = pos > T.max ? (looped ? pos - T.max : T.max) : T.min > pos ? (looped ? pos + T.max : T.min) : pos;
+        float ph = tagToPhase(T, y);
+        if (ph >= 0) apply(T, ph);
+      }
+    }
+    for (auto& T : s.targets) T.isNew = false, T.fresh = false;
   }
 
   void pose(const Instance::Inst& in, std::vector<PoseOp>& out) const {

@@ -21,6 +21,8 @@ namespace {
 constexpr uint32_t kMoveEvent = 0x7ea9dfc4;  // joaat("MoveEvent"): tag name and its hash attribute
 constexpr uint32_t kFoot = 0xb82e430b, kHeel = 0x2bc03824, kRight = 0xb8ccc339;
 constexpr uint32_t kLeftHeel = 0x1c2b5199, kRightHeel = 0xd97c4c50;
+// Clip property that sets a tag synchronizer's zero weight (0x22d0510); the port assumes no clip has it.
+constexpr uint32_t kSynchronizerProp = 0x210160ac;
 
 struct Clips {
   std::vector<std::pair<uint32_t, std::map<uint32_t, gta::mv::ClipData>>> dicts;  // clip set search order
@@ -33,7 +35,8 @@ struct Clips {
   }
 };
 
-// mrftool clipinfo output: `clip <dict> <clip> <duration> <name>`, `tag <dict> <clip> <tag> <start> <end> <attrs>`.
+// mrftool clipinfo output: `clip <dict> <clip> <duration> <name>`, `tag <dict> <clip> <tag> <start> <end> <attrs>`
+// (in tag list order), `prop <dict> <clip> <property> <attrs>`.
 Clips loadClips(const std::string& path) {
   std::ifstream f(path);
   if (!f) {
@@ -50,22 +53,31 @@ Clips loadClips(const std::string& path) {
       float dur;
       ss >> dur;
       if (c.dicts.empty() || c.dicts.back().first != dh) c.dicts.push_back({dh, {}});
-      c.dicts.back().second[ch] = {dur, {}};
+      c.dicts.back().second[ch].duration = dur;
       continue;
     }
     std::string tag;
+    ss >> tag;
+    auto& cd = c.dicts.back().second.at(ch);
+    uint32_t name = std::stoul(tag, nullptr, 16);
+    if (k == "prop") {
+      if (name == kSynchronizerProp) std::abort();
+      continue;
+    }
     float s, e;
-    ss >> tag >> s >> e;
+    ss >> s >> e;
     std::map<uint32_t, std::string> attrs;
     for (std::string a; ss >> a;) attrs[std::stoul(a.substr(0, 8), nullptr, 16)] = a.substr(9);
-    auto& events = c.dicts.back().second.at(ch).events;
-    uint32_t name = std::stoul(tag, nullptr, 16);
+    cd.tag_list = true;
+    cd.tag_phases.push_back(s);
     if (name == kMoveEvent) {
       const std::string& v = attrs.at(kMoveEvent);
       if (v[0] != '#') std::abort();
-      events.push_back({s, e, uint32_t(std::stoul(v.substr(1), nullptr, 16))});
+      cd.events.push_back({s, e, uint32_t(std::stoul(v.substr(1), nullptr, 16))});
     } else if (name == kFoot && attrs.count(kHeel) && attrs[kHeel] == "1") {
-      events.push_back({s, e, attrs.at(kRight) == "1" ? kRightHeel : kLeftHeel});
+      bool right = attrs.at(kRight) == "1";
+      cd.events.push_back({s, e, right ? kRightHeel : kLeftHeel});
+      cd.sync_tags.push_back({s, int(cd.tag_phases.size()) - 1, right});
     }
   }
   return c;

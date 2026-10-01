@@ -16,7 +16,8 @@ Values: a float literal, `$<hash>` for a parameter, `-` for none. Assets (clip, 
   cond <type> ...                      belongs to the last trans: flag|trigger <bit> <invert>,
                                        gt|ge|lt|le <param> <value>, inside|outside <param> <min> <max>,
                                        timegt|timelt <value>, event|boolexists|booleq <param> <0|1>
-  pair <gid> <weight> <filter> <sync> <tagflags> <infl0> <infl1> <mergeblend>   Blend/AddSubtract/Merge
+  pair <gid> <weight> <filter> <sync> <tagflags> <infl0> <infl1> <mergeblend> <immutable>   Blend/AddSubtract/Merge;
+                                       immutable: bit i = child i is not moved by the synchronizer (flags >> 7 & 3)
   blendn <gid> <filter> <sync> <tagflags> <zerodest>
   filter <gid> <filter>
   clip <gid> <container type> <container> <clip> <phase> <rate> <delta> <looped> <flag10>
@@ -201,9 +202,10 @@ class Export:
         if t in ("Blend", "AddSubtract", "Merge"):
             w = fval(e, "Weight") if t != "Merge" else "-"
             mb = e.find("MergeBlend")
+            assert e.find("UnkFlag6").attrib["value"] == "False"
             o.append(f"pair {g} {w} {asset(e, 'FrameFilter')} {e.findtext('SynchronizerType')} {self.tagflags(e)} "
                      f"{e.findtext('Child0InfluenceOverride')} {e.findtext('Child1InfluenceOverride')} "
-                     f"{int(mb is not None and mb.attrib['value'] == 'True')}")
+                     f"{int(mb is not None and mb.attrib['value'] == 'True')} {ival(e, 'UnkFlag7')}")
         elif t == "BlendN":
             o.append(f"blendn {g} {asset(e, 'FrameFilter')} {e.findtext('SynchronizerType')} {self.tagflags(e)} "
                      f"{int(e.find('ZeroDestination').attrib['value'] == 'True')}")
