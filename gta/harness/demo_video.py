@@ -70,7 +70,7 @@ def until_grounded(seg: str, cmd: str) -> dict:
     t = time.time()
     while time.time() - t < 20:
         s = parse(send("swing"))
-        if seqs[seg][-1] != s["state"]:
+        if not seqs[seg] or seqs[seg][-1] != s["state"]:
             seqs[seg].append(s["state"])
         if s["active"] == "0":
             break
