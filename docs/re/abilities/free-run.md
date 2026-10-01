@@ -5,7 +5,8 @@ the result of the hero's `Hero::HeroFreeRunTargeting` component and calls the mo
 The mount requests `HeroStateSprintMountToVault` or `HeroStateSprintMount`. TransitionLedgeGrab (+0x2b0,
 0x1110150) also calls the mount, with target data it builds itself.
 
-Port: `port/state/mount.cpp` (msm2/state_mount.h), oracle `state_mount_oracle`. The hunter is not ported yet.
+Port: `port/state/mount.cpp` (msm2/state_mount.h), oracle `state_mount_oracle`; the hunter in `port/freerun/`
+(msm2/freerun.h), recorded replay `freerun_replay` (below).
 
 ## HeroFreeRunTargeting
 
@@ -194,8 +195,8 @@ perched, fills them from the actor's LedgeRef component (0xb215be0): its handle 
 LedgePath component flag 0xb and link id. Then Results 0x109ff00. Its debug draw (.data 0xb220980) is left out.
 
 Results 0x109ff00 reads each validation's results once: every block starts by clearing its issued flag, so the
-getters can call it again. Collision results come from Coll_GetResult 0x2beea10 by handle, positions from
-CollResult_HitPosition 0x2bf1a40(result, 0).
+getters can call it again. Collision results come from Coll_GetResult 0x2beea10(&handle), which sets the handle to
+0xffff on every path (0x2bf3110), positions from CollResult_HitPosition 0x2bf1a40(result, 0).
 - Chains (0x109f2f0, both lists, its origin argument unused): with issued, a hit on sweep 0 while sweep 2 or 3 also
   hit clears the target. Otherwise the flat distance from the target to sweep 1's hit (10 without one) must be at
   least config +0x1c, or the target kind4; a kept target gets +0x1c..+0x27 zeroed.
@@ -224,6 +225,14 @@ Getters, each first running 0x109ff00 (no caller references 0x10a5310, an unbatc
 with checkDismount when that target has markup[3] clear, dismount set and dismountClear; 0x10a1260(c, withFlag42)
 the same over the step-up list; 0x10a0730 stepUp while clear; 0x10a11c0 fit while clear. TransitionFreeRun's
 search 0x1114e70 (TM +0x348) uses 0x10a0920 and 0x10a11c0, the mount 0x1113130 uses 0x10a0730 and 0x10a1260.
+
+Recorded replay (`harness/hook/specs/testset/free_run.spec`, `tests/freerun/free_run_test.cpp`): each of the four
+batch phases runs from its recorded 0x6328-byte state, with every engine read served in recorded order (bound
+LedgePath curves with their arc samples, component lookups, entity resolves, collision issues with their query
+names and results) and the whole state compared after. The step-up loop's dropped resolve (0x109edc0) is left out
+of the spec. The fit and step-up targets and the listed targets are copies of a stack FitTarget whose unwritten
+bytes (+0x1c..+0x27, +0x34, +0x43, +0x48..+0x4f, and for fit and step-up also +0x2c, +0x30, +0x42) hold old stack
+contents; the test masks those.
 
 ## TransitionFreeRun 0x1112f90 (HTM +0x308)
 
