@@ -78,9 +78,9 @@ config) or ChainTricks Up/Left/Right/Down name (TrickModeData +0x3c/+0x7c/+0x9c/
 
 | RVA | role |
 |---|---|
-| 0x12c3ba0 | OnEnter: JumpLocal OnEnter, velocity = data +0x5c * 0x12dee60(data), `+0x363` = 1, `+0x3bd` = data +0xa0, `+0x3a0` entity id, tracker `+0x76e` \|= 0x10 |
-| 0x12c3cf0 | CheckTransitions: vf 0x118, gate 0x12c2ae0, JumpLocal CheckTransitions 0x12e8950, then `+0x3b8` vs 0.05, WebZip +0x3e0, power jump +0x130, venom dash +0x128, SwingCorner +0x3c8, PointLaunch +0x400 (0x100010), landing check (`[+0x128]+0xf8` +0x6e0 vs 4.0 / 0.25), `+0x3bc`, vf 0xe8 |
-| 0x12c4040 | vf29: landing / wall perch (+0x190), Fall (+0xb0) with processor `+0x4d8`, `+0x4a8` == 3 |
+| 0x12c3ba0 | OnEnter (ported): JumpLocal OnEnter 0x12e82d0, then `+0x15c` = data +0x5c * data +0x34 (0x12dee60), `+0x363` = 1, `+0x3bd` = data +0xa0, `+0x3a0` = first dword of the entity of `[cache+0x50]+0x70`, `[cache+0x250]+0x76e` \|= 0x10, CameraTargetBlender (component 0xc1fe940 of the camera manager's actor `+0x1a8`) lead blend 0x3333f10(3.0, 2.0), and camera manager `+0xcd8` = 1 (0xf744b0 on `+0xc98`) when data +0xa0 |
+| 0x12c3cf0 | CheckTransitions (ported): vf35 first. Chainable (0x12c2ae0): JumpLocal CheckTransitions 0x12e8950, then if `+0x3b8` > 0.05 (or NaN), `+0x3bc` = 0 and vf29. Otherwise WebZip +0x3e0 (flags 0x10 for type 0x11), +0x130, +0x128, SwingCorner +0x3c8 (0, 0), PointLaunch +0x400 (0x100010, 0); then with a mover: stay while mover +0x6e0 >= 4 and processor vf28 >= 0.25; else JumpLocal CheckTransitions, `+0x3bc` = (h < 0x35139b0(mover)) && `+0x3b8` < 0.0001, vf29 |
+| 0x12c4040 | vf29 (ported): Fall request from DefaultFallRequest: anim = landing ? (`+0x3a8` or 0xaeed5231) : processor `+0x4d8`; +0x08 = landing ? (`+0x3ac` or 0x1fc77309) : 0; minStartY `+0x300`, +0x58 type, +0x60 `+0x254`, +0x74 `+0x180`, jumpGravity = hero gravity, flag bits from `+0x364`, `+0x373`, `+0x3bd`, processor `+0x4a8` == 3 (fall flag 2). Landing: flags99 \|= 8 and the direction = the land normal ([cache+0xf0] vf 0xb0 (3.0, 1)) scaled by 1/max component and normalised, else the actor forward / scale, else (0, 0, 1). TM +0xb0 TransitionFall(driver vf190 velocity, force 1); on success the landed event (landing only) and 0x12efcd0(d, 0.1). The constructor 0x1134e30 leaves request bytes 0x55..0x57, 0x9a..0x9f and bits 4..7 of 0x99 unwritten |
 | 0x12c3ee0 | OnExit: tracker `+0x76e` &= ~0x10, 0x1136170 |
 
 | Class | ClassInfo | vtable | notes |
