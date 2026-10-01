@@ -613,6 +613,44 @@ Derived only (a host never writes them): the whole transition data except `vel`,
 the rest of the 0x3c0 bytes; camera manager +0x80/+0x84 (3, 2), +0x1258/+0x1263; HeroWeaponManager +0x744
 or `[cache+0xd8]` +0x878/+0x880; globals 0xb247100..0xb24710c (zeroed for type 0xb with +0x358 == 0x3e).
 
+## Jump and Fall driver OnExit
+
+Port `port/state/air_onexit.cpp` (`JumpDriverOnExit`, `FallDriverOnExit`, env `AirOnExitEnv` in
+`msm2/state_air_onexit.h`), test `state_air_onexit`. `next` is the next state's ClassInfo (null: none).
+`find(C)` = Actor_FindComponent 0x29bd860 / 0x29bea20 on the actor; `off(x)` = 0x29ba570(x, 0) (component
+SetActive false).
+
+HeroStateJumpLocal::OnExit 0x12e8050 (also the OnExit of 4 other Jump children):
+1. HeroStateBaseLocal::OnExit 0x119f330 (driver +0x138 bits 0/1 clear `[cache+0xd0]+0x744` bits 0/16).
+2. `[cache+0xd8]+0x870 = 0`.
+3. next and not IsA(next, HeroStateJumpLocal 0xb247140): `off(find(MoveInputLock 0xb1f41a0))`.
+4. +0x378: 0x1164280(find(TrickRewardManager 0xb224850)), 0x1156bc0([cache+0x1b8]) (event 0x364192c6 when
+   its +0x80 == 4).
+5. anim graph `[cache+0x50]+0x48 |= 2`.
+6. next and not IsA(next, Jump): HeroCameraManager `[cache+0x108]+0x1302 = 1`.
+7. `off(find(HeroStuckFallTracker 0xb1f2ed0))`.
+8. Tracker 0xf33050(trk, 0): if +0x770 bit 1, +0x3fc = (float) game time; clear the bit.
+9. 0x350c8e0([cache+0xf0] HeroMoverManager, 0.0f); `off` of handle +0x30c (0x29bd7b0).
+10. +0x37b: 0x3533ce0(find(MovingSurfaceRider 0xc22cdf0), 0); +0x37b = 0 only when the component exists.
+11. next: +0x37a and next == HeroStateWebZipLocal 0xb2551c0: 0x113a610(TM, 0) = TM +0xae0 = 3, +0xae4 = 0,
+    return. Otherwise, next not IsA HeroStateWingsuitGlideLocal 0xb2600d0: 0x1162e40(find(HeroWingsuitManager
+    0xb224720), 0).
+
+HeroStateFallLocal::OnExit 0x12d2f60: the Jump OnExit, then
+1. +0x3b9 (pitch limits sent) and next: +0x3a8 (dive): 0xf81150(find(HeroTraversalCameraShaker 0xb1f6f00),
+   next == HeroStateSwingLocal) sets its +0x7c = 0. Camera manager set: CameraPitchLimits_Init block with
+   +0x20 = 0.6, +0x24 = 1.9, +0x28 = 0, byte +0x33 = 1 -> 0x10616d0(cam, block, 1). +0x3b9 = 0.
+2. Not HeroAbilityLock vf14 0x33cf2b0(0x50) and `[cache+0x168]+0x1d30` != 0: HeroDodgeManager_Continue.
+3. +0x3b7 and MoverStandard +0x2bc block byte +0x1a3: event 0x90f87a42 (actor handle) with +0x138 = block
+   +0x164 and transform BasisFromDirPos(block +0xc0, block +0xb4, actor matrix row 2).
+4. +0x3a0 (dive time) > 0.0001, next and tracker: 0xf2d500(trk, t): k = clamp((t - S+0x1038) / (S+0x103c -
+   S+0x1038), 0, 1) (S = HeroSwingConfig; a step 0 / 0.5 / 1 when the range is under 0.0001); trk+0x398 +=
+   clamp(min(S+0x1028, k * S+0x1044) - trk+0x398, 0, 1); trk+0x39c = max(trk+0x39c, S+0x1040).
+5. 0x29bd730(+0x3bc): `off` of the AirCombatMotion handle, which is zeroed.
+
+For a GTA host the tracker writes (steps 8 and Fall 4) carry into the next swing; the rest acts on MSM2
+components (input lock, camera, anim graph, dodge) that the host either lacks or drives itself.
+
 ## Swing entry velocity: InitVelocity 0x13371b0
 
 Port `port/state/swing_init_vel.cpp` (`SwingInitVelocity`), test `state_init_vel`; `state_swing_enter` calls

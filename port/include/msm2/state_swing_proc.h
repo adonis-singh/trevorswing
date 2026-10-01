@@ -26,7 +26,9 @@ struct TraversalTrackerExit {
   float f3d8;          // +0x3d8 0xf32890: max(driver +0x610, 0)
   uint8_t pad3dc[4];
   float f3e0, f3e4;    // +0x3e0 0xf33280(a, b)
-  uint8_t pad3e8[0x738 - 0x3e8];
+  uint8_t pad3e8[0x3fc - 0x3e8];
+  float f3fc;          // +0x3fc 0xf33050: game time when +0x770 bit 1 was cleared
+  uint8_t pad400[0x738 - 0x400];
   float f738;          // +0x738 0xf32190: raised by 0.35 (to 1) after a high enough swing
   uint8_t pad73c[0x76e - 0x73c];
   uint8_t f76e, f76f, f770;  // +0x76e event-sent bits
@@ -34,7 +36,8 @@ struct TraversalTrackerExit {
 };
 static_assert(sizeof(TraversalTrackerExit) == 0x780 && offsetof(TraversalTrackerExit, momentumT) == 0x348 &&
               offsetof(TraversalTrackerExit, f398) == 0x398 && offsetof(TraversalTrackerExit, blendMin) == 0x3c8 &&
-              offsetof(TraversalTrackerExit, f3e0) == 0x3e0 && offsetof(TraversalTrackerExit, f738) == 0x738 &&
+              offsetof(TraversalTrackerExit, f3e0) == 0x3e0 && offsetof(TraversalTrackerExit, f3fc) == 0x3fc &&
+              offsetof(TraversalTrackerExit, f738) == 0x738 &&
               offsetof(TraversalTrackerExit, f76e) == 0x76e);
 
 // HeroSwingConfig fields read by 0xf2d780.

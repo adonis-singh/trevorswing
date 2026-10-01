@@ -164,10 +164,45 @@ hook HeroStateJumpLocal_OnExit 12e8050
   pre  regs
   pre  drv    rcx 0x3c0
   post drv    @rcx 0x3c0
+  pre  cache  [rcx+0x128] 0x260
+  pre  clock  img+0xc10e6e0 8
+  pre  trk    [[rcx+0x128]+0x250] 0x780
+  post trk    [[@rcx+0x128]+0x250] 0x780
+  pre  cd0    [[rcx+0x128]+0xd0]+0x744 4
+  post cd0    [[@rcx+0x128]+0xd0]+0x744 4
+  pre  d8     [[rcx+0x128]+0xd8]+0x870 4
+  post d8     [[@rcx+0x128]+0xd8]+0x870 4
+  pre  g48    [[rcx+0x128]+0x50]+0x48 4
+  post g48    [[@rcx+0x128]+0x50]+0x48 4
+  pre  cam    [[rcx+0x128]+0x108]+0x1302 1
+  post cam    [[@rcx+0x128]+0x108]+0x1302 1
+  pre  tm     [rcx+0x110]+0xae0 8
+  post tm     [@rcx+0x110]+0xae0 8
 hook HeroStateFallLocal_OnExit 12d2f60
   pre  regs
   pre  drv    rcx 0x3c0
   post drv    @rcx 0x3c0
+  pre  cache  [rcx+0x128] 0x260
+  pre  clock  img+0xc10e6e0 8
+  pre  trk    [[rcx+0x128]+0x250] 0x780
+  post trk    [[@rcx+0x128]+0x250] 0x780
+  pre  cd0    [[rcx+0x128]+0xd0]+0x744 4
+  post cd0    [[@rcx+0x128]+0xd0]+0x744 4
+  pre  d8     [[rcx+0x128]+0xd8]+0x870 4
+  post d8     [[@rcx+0x128]+0xd8]+0x870 4
+  pre  g48    [[rcx+0x128]+0x50]+0x48 4
+  post g48    [[@rcx+0x128]+0x50]+0x48 4
+  pre  cam    [[rcx+0x128]+0x108]+0x1302 1
+  post cam    [[@rcx+0x128]+0x108]+0x1302 1
+  pre  tm     [rcx+0x110]+0xae0 8
+  post tm     [@rcx+0x110]+0xae0 8
+  pre  dodge  [[rcx+0x128]+0x168]+0x1d30 4
+  pre  ms     [[rcx+0x128]+0xf8]+0x2bc 0x1a4
+  pre  xform  [[rcx+0x10]] 0x40
+  pre  actor  [rcx+0x10] 0x10
+  pre  swflag img+0xb220200 1
+  pre  swc0   [[[[[[rcx+0x128]+0x250]+0x48]+0x80]+0x48]+0x5f8]+0x1028 0x34
+  pre  swc1   [[[[[[rcx+0x128]+0x250]+0x48]+0x80]+0x48]+0x618]+0x1028 0x34
 # Direct callees of the functions above.
 hook fn_1138d30 1138d30
   pre  regs
@@ -1935,3 +1970,77 @@ hook macro_set f1b350
   callers 12dfad0-12dfb12
   pre  ret    rsp 8
   pre  regs
+# HeroStateJumpLocal::OnExit 0x12e8050 and HeroStateFallLocal::OnExit 0x12d2f60: direct callees.
+hook fn_29ba530 29ba530
+  callers 12e8050-12e82c8 12d2f60-12d3260
+  pre ret rsp 8
+  pre regs
+  post regs
+hook pb_comp 29bd860
+  callers 12e8050-12e82c8 12d2f60-12d3260
+  pre ret rsp 8
+  post regs
+hook pb_comp2 29bea20
+  callers 12e8050-12e82c8 12d2f60-12d3260
+  pre ret rsp 8
+  post regs
+hook fn_29ba570 29ba570
+  callers 12e8050-12e82c8 12d2f60-12d3260
+  pre ret rsp 8
+  pre regs
+  post regs
+hook fn_29bd7b0 29bd7b0
+  callers 12e8050-12e82c8
+  pre regs
+  pre h rcx 4
+  post regs
+  pre ret rsp 8
+hook fn_3533ce0 3533ce0
+  callers 12e8050-12e82c8
+  pre regs
+  pre ret rsp 8
+hook fn_1164280 1164280
+  callers 12e8050-12e82c8
+  pre ret rsp 8
+  pre regs
+hook fn_1156bc0 1156bc0
+  callers 12e8050-12e82c8
+  pre ret rsp 8
+  pre regs
+hook fn_350c8e0 350c8e0
+  callers 12e8050-12e82c8
+  pre ret rsp 8
+  pre regs
+hook fn_1162e40 1162e40
+  callers 12e8050-12e82c8
+  pre ret rsp 8
+  pre regs
+hook fd_campitch 10616d0
+  callers 12d2f60-12d3260
+  pre ret rsp 8
+  pre regs
+  pre blk rdx 0x38
+hook fd_abilitylock 33cf2b0
+  callers 12d2f60-12d3260
+  pre ret rsp 8
+  pre regs
+  post regs
+hook fd_1089220 1089220
+  callers 12d2f60-12d3260
+  pre regs
+  post regs
+  pre ret rsp 8
+hook fn_2a3eea0 2a3eea0
+  callers 12d2f60-12d3260
+  pre regs
+  pre stk rsp+0x20 0x48
+  pre ret rsp 8
+  post regs
+hook fn_2ffd240 2ffd240
+  callers 12d2f60-12d3260
+  pre regs
+  pre m rdx 0x40
+hook fn_2ffddb0 2ffddb0
+  callers 12d2f60-12d3260
+  pre regs
+  pre v rdx 12

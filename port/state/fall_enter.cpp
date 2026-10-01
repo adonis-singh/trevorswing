@@ -217,13 +217,14 @@ void FallOnEnter(FallDriver& s, const FallData& d, FallEnterEnv& env) {
   s.dive = 0;
   s.diveType = 0;
   s.f3b0 = F(0x7149f2ca);
-  s.f3a0 = 0;
+  s.diveTime = 0.0f;
+  s.f3a4 = 0;
   s.f2e1 = 0;
   s.f3b4 = 1;
   s.f3b5 = 0;
   s.f3b7 = 0;
   s.f3b8 = 0;
-  s.f3b9 = 0;
+  s.pitchSet = 0;
   s.f3aa = 0;
   if (AirCombatMotionBytes* c = env.AirCombatMotion()) {
     s.f3bc = c->f1c;

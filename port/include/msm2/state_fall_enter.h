@@ -167,7 +167,7 @@ struct FallDriver {
   float startY;         // +0x300 max(hero y, data +0x70)
   float f304;           // +0x304 0
   float hspeed;         // +0x308 data +0x5c
-  uint8_t pad30c[4];
+  uint32_t h30c;        // +0x30c handle; OnExit: 0x29ba570(resolved, 0)
   uint8_t anim310[0x28];  // +0x310 anim block (0xfaa0a0)
   Vec3 anim338;         // +0x338 0
   uint8_t animRef[8];   // +0x344 data +0x24
@@ -195,7 +195,7 @@ struct FallDriver {
   uint8_t pad373[0x378 - 0x373];
   uint8_t f378;         // +0x378 data +0x9a bit 1
   uint8_t f379;         // +0x379 flags bit 11
-  uint8_t pad37a;
+  uint8_t f37a;         // +0x37a OnExit: TransitionManager +0xae0 = 3 when the next state is WebZip
   uint8_t f37b;         // +0x37b data +0x9a bit 2
   uint8_t pad37c[4];
   float f380;           // +0x380 data +0x5c
@@ -205,7 +205,8 @@ struct FallDriver {
   float f398;           // +0x398 global 0xb247134 for dive / air trick types
   uint8_t pad39c[4];
   // HeroStateFallLocal only.
-  uint64_t f3a0;        // +0x3a0 0
+  float diveTime;       // +0x3a0 0; OnExit: tracker dive update 0xf2d500 when > 0.0001
+  uint32_t f3a4;        // +0x3a4 0
   uint8_t dive;         // +0x3a8 1 after the first dive entry
   uint8_t diveType;     // +0x3a9 1 for type 0xc
   uint8_t f3aa;         // +0x3aa 0
@@ -214,7 +215,9 @@ struct FallDriver {
   float f3b0;           // +0x3b0 1e30
   uint8_t f3b4, f3b5;   // +0x3b4 1, 0
   uint8_t f3b6;         // +0x3b6 data +0xaa
-  uint8_t f3b7, f3b8, f3b9;  // 0
+  uint8_t f3b7;         // +0x3b7 0; OnExit: landing event on the mover surface
+  uint8_t f3b8;         // +0x3b8 0
+  uint8_t pitchSet;     // +0x3b9 0; OnExit: camera pitch limits
   uint8_t f3ba;         // +0x3ba data +0xab
   uint8_t f3bb;         // +0x3bb data +0xac
   uint32_t f3bc;        // +0x3bc AirCombatMotion component +0x1c
@@ -230,17 +233,17 @@ static_assert(offsetof(FallDriver, f1c) == 0x1c && offsetof(FallDriver, stateFla
               offsetof(FallDriver, f27c) == 0x27c && offsetof(FallDriver, f284) == 0x284 &&
               offsetof(FallDriver, aimAssist) == 0x291 && offsetof(FallDriver, f2e1) == 0x2e1 &&
               offsetof(FallDriver, f2f0) == 0x2f0 && offsetof(FallDriver, f2f8) == 0x2f8 &&
-              offsetof(FallDriver, startY) == 0x300 && offsetof(FallDriver, hspeed) == 0x308 &&
+              offsetof(FallDriver, startY) == 0x300 && offsetof(FallDriver, hspeed) == 0x308 && offsetof(FallDriver, h30c) == 0x30c &&
               offsetof(FallDriver, anim310) == 0x310 && offsetof(FallDriver, anim338) == 0x338 &&
               offsetof(FallDriver, animRef) == 0x344 && offsetof(FallDriver, anim350) == 0x350 &&
               offsetof(FallDriver, type) == 0x354 && offsetof(FallDriver, f363) == 0x363 &&
               offsetof(FallDriver, f368) == 0x368 && offsetof(FallDriver, f36a) == 0x36a &&
               offsetof(FallDriver, swingHeld) == 0x36d && offsetof(FallDriver, f372) == 0x372 &&
-              offsetof(FallDriver, f378) == 0x378 && offsetof(FallDriver, f37b) == 0x37b &&
+              offsetof(FallDriver, f378) == 0x378 && offsetof(FallDriver, f37a) == 0x37a && offsetof(FallDriver, f37b) == 0x37b &&
               offsetof(FallDriver, f380) == 0x380 && offsetof(FallDriver, f388) == 0x388 &&
-              offsetof(FallDriver, f398) == 0x398 && offsetof(FallDriver, f3a0) == 0x3a0 &&
+              offsetof(FallDriver, f398) == 0x398 && offsetof(FallDriver, diveTime) == 0x3a0 &&
               offsetof(FallDriver, dive) == 0x3a8 && offsetof(FallDriver, f3ac) == 0x3ac &&
-              offsetof(FallDriver, f3b0) == 0x3b0 && offsetof(FallDriver, f3b6) == 0x3b6 &&
+              offsetof(FallDriver, f3b0) == 0x3b0 && offsetof(FallDriver, f3b6) == 0x3b6 && offsetof(FallDriver, pitchSet) == 0x3b9 &&
               offsetof(FallDriver, f3ba) == 0x3ba && offsetof(FallDriver, f3bc) == 0x3bc && sizeof(FallDriver) == 0x3c0);
 
 // Objects outside the driver that the OnEnters write directly.
