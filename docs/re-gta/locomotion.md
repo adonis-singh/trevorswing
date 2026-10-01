@@ -273,7 +273,7 @@ move-network helper at task+0x130. Each call appends to a double-buffered parame
 | 0x162d430 | `SetFlag(helper, dl, &id)` | flag bit |
 | 0x1615400 | `SendTrigger(helper, &id)` | trigger (one-shot request) |
 | 0x16156b0 | `GetFlag(helper, &id)` | reads output flags (0x19063f0) |
-| 0x16154b0 | `(helper, &id, &id2)` | two-id call |
+| 0x16154b0 | `ForceStateChange(helper, &state, &stateMachine)` | enter a state directly (jump landing, leaving aim) |
 
 The ids are joaat hashes stored in .data 0x47d4xxx–0x47d8xxx by the static initializer 0x19f5d90 (1,019 ids,
 `data/gta-re/mv_ids.txt`). Names come from joaat over word combinations (`gta-re/mrf_names.txt`). For example:
@@ -293,7 +293,8 @@ Both directions are `0.5 − 0.5·clamp(angle/π, −1, 1)`. 0x190c530 also sets
 
 **The network** is `x64c.rpf/anim/networkdefs.rpf/onfoothuman.mrf`: 1,956 nodes, the only .mrf containing all five
 ids above. Tools:
-- `gta-re/mrftool` (CodeWalker MrfFile): `list`, `grep` by id hash, `dump` to XML and DOT, `clipnames`;
+- `gta-re/mrftool` (CodeWalker MrfFile; build with `CODEWALKER_DIR=~/Games/tools/CodeWalker`): `list`, `grep` by
+  id hash, `dump` to XML and DOT, `clipnames`, `clipinfo`, `findclip` (every .ycd holding given clip hashes);
 - `gta-re/mrf_summary.py`: an outline with names. Output in `data/gta-re/mrf/onfoothuman.txt`.
 
 The root state machine `locomotion` has these states: `start`, `moving`, `idle`, `stop`, `idleturn`,
@@ -376,8 +377,23 @@ checks against GTA's outputs:
   the phase went forward or a looped clip wrapped this update, and only when the clip's pose weight is at least
   0.01. The update then sets the tag start to the time. A synchronizer move made after the update therefore falls
   into the next update's tag range.
-- BlendN normalises its child weights. The transition curves are guesses: SlowInSlowOut = 3t² − 2t³, SlowIn = t²,
-  SlowOut = 1 − (1 − t)².
+- BlendN normalises its child weights. Transition modifier 0 (CodeWalker's "SlowInSlowOut", 835 of 838
+  transitions) is linear: GTA's synchronizer weights of a 0.4 s walk start go 0.999 → 0.002 in equal steps over 24
+  frames. The other curves are guesses: SlowIn = t², SlowOut = 1 − (1 − t)².
+- Timing (synchronizer calls, `mvsync.spec`): the network update that consumes the parameters sent in frame f runs
+  in frame f+1 and advances by the dt of FRAME record f+2 (a FRAME record's dt is read at the pad poll, before that
+  frame's timer step).
+- The state a transition is leaving gets no parameter inputs: its clip rate stays at the value it had while the
+  rate parameter keeps changing.
+- A layer entered by a transition with a duration and no synchronizer reports no tags on its first update (walk
+  start from idle); a Tag-synced transition's new layer does (run to walk).
+- ForceStateChange (0x16154b0, recorded as `mv_pair`) sets the named state machine's state at the next update,
+  without a blend. The motion task uses it on state machine b65cba9d for idle after a jump landing and for walking
+  after a jump or when aim is released.
+- Clip set variables: Default e4df46d5 = move_p_m_two, then move_m@generic; GenericMovement 7bbe09ee =
+  move_m@generic; fa599a03 and d90143da = the equipped weapon's set (weapons@pistol@ idle 1.667 s and walk 1.1 s
+  in sync_strafe_armed; d90143da holds aim_2_idle_left/right). Read off the clip names and durations of GTA's
+  synchronizer targets (`gta-re/mvsync_rec.py`, clip names from `gta-re/mvsync_clips.py`).
 - **Tag synchronisation** (ported; 23 Merge, 40 BlendN and 82 transitions use Tag sync, all with
   LeftFootHeel|RightFootHeel). The keys are `Foot` tags with `Heel`, told apart by `Right`. A synchronizer runs
   after its node's children, in the update's post-order (message 0x10004):

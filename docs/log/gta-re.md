@@ -52,17 +52,22 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 - **Move network evaluator** (`port-gta/src/mv_network.cpp`, test `tests/gta/gta_mv_network`, data
   `data/gta-re/mrf/onfoothuman.mvn` from `gta-re/mrf_export.py` and `clipinfo_trevor.txt` from
   `mrftool clipinfo`). State machines, transitions, conditions, parameters, operations, events, clip tags, and
-  the rage tag synchronizer (collect/rebuild/per-frame/apply, `docs/re-gta/locomotion.md`) are ported. The test set
-  gives 2188/76781 mismatching network outputs (8c3efbc; 3343 before the synchronizer). Nearly all are heel and
-  MoveEvent tags one frame early or late, so some clip phase still differs. `MV_DEBUG=1` prints every
-  synchronizer's targets per update (ugly temporary dump in perFrame, remove when done).
-  - Per-clip ground truth: `gta-re/hook/specs/mvsync.spec` hooks 0x22d1e10 and dumps up to 10 targets (weight,
-    flags, map, clip time/delta) before and after the move; `gta-re/mvsync_rec.py <session>` prints them. Its
-    `when` line needs the player's motion tree pointer: find it with
-    `gta-re/ptrpath.py '[[[img+0x434a958]+8]+0x50]+0x40' 3 0x200 <tree values>` (fwAnimDirector of the player),
-    tree values from an unfiltered recording of `[[[rcx+0x20]+0x10]+0x30]`.
-  - Unknowns: crmt clip node +0x104 (assumed 0), whether a transition's own blend weight uses t before the advance
-    (assumed) while inner layers use t after it, and the MoVE Phase parameter resetting the tag start (assumed).
+  the rage tag synchronizer (collect/rebuild/per-frame/apply, `docs/re-gta/locomotion.md`) and ForceStateChange are
+  ported. 73af275: 734/76557 mismatching outputs on the ts_* set, 1251/67161 on the sync_* set
+  (`data/gta-re/testset_sync.txt`); terrain 286 and jump 147 are the largest. `MV_DEBUG=1` prints every
+  synchronizer's targets and every transition entered per update (`gta-re/mvsync_cmp.py` parses it).
+  - Per-clip ground truth: `gta-re/hook/specs/mvsync.spec` hooks 0x22d1e10 for every ped and dumps up to 10
+    targets (weight, flags, map, clip time/delta) before and after the move. `record_testset.py --sync` records
+    `sync_<name>` (own game run: a hook address loads once per run, a second load is fatal), then run
+    `gta-re/mvsync_clips.py sync_<name>` live in the same run for the clip names. `gta-re/mvsync_rec.py` keeps the
+    player's syncs (all clips Trevor's or pistol by name and duration, called on consecutive frames; generic clips
+    of a nearby male ped can still pass, e.g. sync_run_stop 1249). `gta-re/mvsync_cmp.py <session>` compares
+    phases with the evaluator.
+  - Phase drift left: run_stop, sprint_stop and jump drift by 1e-4..1e-2 inside Tag-synced transitions (the
+    transition synchronizer's average lands ~8e-5 off GTA's at sync_run_stop 1281; the targets past the 10th are
+    not dumped).
+  - Unknowns: crmt clip node +0x104 (assumed 0), the MoVE Phase parameter resetting the tag start (assumed), and
+    what the weapon clip set variables hold for weapons other than the pistol.
 - boot.py failed twice (10-01 03:23, 03:31) with 'gameplay camera not rendering' while the game was fine; after
   `session.py reset` the session works. Reported to the gta workstream.
 - **Speech.** `docs/re-gta/speech.md`: fall scream trigger and line choice, landing grunt and interrupt, get-up and
@@ -81,8 +86,8 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 - **Lock.** Held by gta-re only while a session runs; `session.py stop` releases it. The `gta` workstream grabs it
   quickly after release, so poll `gtalock.py status` before starting.
 - **Next.**
-  - Record walk_stop with frame + mvparams + mvsync (filter found in-session), compare per clip with
-    `MV_DEBUG=1 gta_mv_network ... trace`, fix the evaluator until gta_mv_network passes.
+  - gta_mv_network: terrain (286, both directions, a third are 1-3 frame shifts) and jump (147); then the
+    transition synchronizer drift (dump more than 10 targets in mvsync.spec to see the full weight list).
   - Port 0x15c7340 (mover extraction) against `mover.spec` recordings; the recorded frame buffer is not dumped yet
     (add a dump of the two DOF values at buffer+offset).
   - `record_testset.py` sends `<pad>.gtactl` lines to the gta plugin after the reset (used for the pistol in
