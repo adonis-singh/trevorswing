@@ -832,8 +832,13 @@ mismatches):
   1, the spring gate 0x2983a60 is always true (no snaps). The roll setter runs only when SwingCam_Update gets
   past its early return (`SwingCamUpdateOut::roll_set`); the pitch setter runs on every Output.
 - Unknown writer: in 2268 of set8's 4883 frames the transform the roll apply reads differs from frame B's output
-  by a small rotation (up to ~0.1 degree, with roll) and no hooked call runs in between; most likely a camera
-  shake. Not ported; camera_host syncs to the recorded transform there and reports the count.
+  by a small rotation (up to ~0.1 degree, with roll) and no hooked call runs in between; camera_host syncs to
+  the recorded transform there and reports the count. Most likely the camera system's shake:
+  Hero::HeroTraversalCameraShaker (type 0x10a880, class 0xb1f6f00) has a batch 0xf80ee0 at descriptor +0x18
+  that runs 0xf812e0 per live component. By mode (+0x50: 1 by a config range, 2 0xf81c00, 3 0xf81fb0, 4 from a
+  component's +0x164, 5 by speed |(+0x60, +0x68)| or +0x6c above 40) it writes two scales at +0x270 / +0x274 of
+  a shake instance (handle +0x5c), which 0xf80f50 creates through [[+0x48]+0x108] vf 0xc0 from the shake asset
+  at config +0x174. The shake itself is played by that camera-system object. Not ported.
 - HostCamera hosts both (9f41fb6), initial state from the tuning (CameraTuning roll_fx / pitch_fx). camera_host
   on set8: host_fx 57,957 checks (springs, quaternions, transform after every apply and remove), 0 mismatches;
   the fields the port does not write (+0x0..+0x47: header, actor, game counters at +0x28 / +0x30) are not
