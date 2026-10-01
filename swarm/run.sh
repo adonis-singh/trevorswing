@@ -23,7 +23,8 @@ while true; do
   if [ -f "$D/first_prompt" ]; then prompt=$(cat "$D/first_prompt"); rm -f "$D/first_prompt"; touch "$D/started"; fi
   log="$D/logs/run-$(date +%Y%m%d-%H%M%S).jsonl"
   echo "$(date -Is) $NAME run $run chat $(cat "$D/chat_id")" >> "$D/supervisor.log"
-  if cursor-agent -p --force --trust --model "$MODEL" --resume "$(cat "$D/chat_id")" --output-format stream-json "$prompt" > "$log" 2>&1; then
+  if systemd-run --user --quiet --scope --slice=swarm.slice --unit="swarm-$NAME-$run-$$" \
+       cursor-agent -p --force --trust --model "$MODEL" --resume "$(cat "$D/chat_id")" --output-format stream-json "$prompt" > "$log" 2>&1; then
     fails=0
   else
     fails=$((fails + 1)); echo "$(date -Is) $NAME run $run exited with error ($fails in a row)" >> "$D/supervisor.log"
