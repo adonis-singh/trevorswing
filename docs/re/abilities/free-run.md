@@ -83,6 +83,8 @@ goes 0.92..0.98, +0.15 on Short paths. The force argument skips the range and fa
 paths use the score point (t = 0) unless keepPoint, rejected behind the origin. The result carries the entity
 id (0x34d2e50), the markup bytes +0x12e..+0x131 (0x29bd7b0 on the score's markup handle) and the measures.
 
+IssueRunLaunchValidation (0x10a2590): with +0x5c65 (fit.clear), five sphere sweeps on query preset 3 without the actor: 1 m above the hero to the midpoint (at the higher of the two ends) to 1 m above the fit point (0.2, +0x5c74/+0x5c78), the same through the point above the hero (+0x5c7c/+0x5c80), and 0.66 m beyond the point down 10 m (0.05, +0x5c90); +0x5d14 says whether they went out.
+
 The decompile prints `comiss a, b; ja skip` and `jae skip` as `if (a <= b)` and `if (a < b)`, which inverts the
 NaN case: the original lets NaN through these tests. The candidate lateral and dy tests, the 0.3 m test and all
 four pair tests are of this kind; the oracles feed NaN, infinity and -0 to catch it.

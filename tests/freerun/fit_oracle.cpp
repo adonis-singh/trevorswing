@@ -1,7 +1,8 @@
-// Oracle test of the HeroFreeRunTargeting fit Fit (port/freerun/search.cpp) against the original 0x10a59f0 in
-// Spider-Man2.exe: random requests, candidates and scores (with NaN, infinity and -0 in some fields). The
-// component lookup 0x29bd7b0 and the entity id 0x34d2e50 are stubbed and log their arguments; Normalize
-// 0x38a3d0 and LinearStep 0x424bc0 run for real.
+// Oracle test of the HeroFreeRunTargeting fit Fit and IssueRunLaunchValidation (port/freerun/search.cpp)
+// against the originals 0x10a59f0 and 0x10a2590 in Spider-Man2.exe: random requests, candidates, scores and fit
+// points (with NaN, infinity and -0 in some fields). The component lookup 0x29bd7b0, the entity id 0x34d2e50,
+// Coll_IssueSweep 0x2c00900 and the query filter calls are stubbed and log their arguments; Normalize 0x38a3d0
+// and LinearStep 0x424bc0 run for real.
 // Needs the game files. Usage: freerun_fit_oracle <recordings> <test set> [cases]
 #include <cmath>
 #include <cstdio>
@@ -63,7 +64,32 @@ MSABI uint32_t* s_entity_id(const uint64_t* h, uint32_t* out) {
   return out;
 }
 
-struct World final : FitWorld {
+uint8_t g_actor[0x100], g_actorColl[0x10];
+uint32_t g_nextSweep;
+int g_filterErrors;
+const void* g_sweepWorld;
+
+MSABI void s_query_init(uint8_t* q, int preset) {
+  std::memset(q, 0xff, 0x18);
+  g_filterErrors += preset != 3;
+}
+MSABI void* s_coll_object(const void* actor) { return actor == g_actor ? g_actorColl : nullptr; }
+MSABI void s_query_exclude_coll(uint8_t*, const void* obj) { g_filterErrors += obj != g_actorColl; }
+MSABI void s_query_exclude_actor(uint8_t*, const void* actor) { g_filterErrors += actor != g_actor; }
+MSABI void s_query_free(uint8_t*) {}
+MSABI uint32_t* s_sweep(const void* world, uint32_t* out, const uint8_t* q, const Vec3* from, const Vec3* to,
+                        float radius, uint8_t type, const char*) {
+  g_filterErrors += world != g_sweepWorld || type != 2 || (q[0x14] & 1);
+  val(1, *from), val(1, *to), val(1, radius);
+  *out = ++g_nextSweep;
+  return out;
+}
+
+struct World final : FitWorld, LaunchSweepWorld {
+  uint32_t issueSweep(const Vec3& from, const Vec3& to, float radius) override {
+    val(0, from), val(0, to), val(0, radius);
+    return ++g_nextSweep;
+  }
   uint32_t entityId(uint64_t handle) override {
     val(0, handle);
     return entity_id(handle);
@@ -149,6 +175,40 @@ int main(int argc, char** argv) {
                "result", i);
     k.eq_bytes(g_log[0], g_log[1], "lookups", i);
   }
-  std::fprintf(stderr, "%d cases: %d fit, %d too close, %d rejected\n", n, counts[0], counts[1], counts[2]);
+  std::fprintf(stderr, "Fit: %d cases: %d fit, %d too close, %d rejected\n", n, counts[0], counts[1], counts[2]);
+
+  o.exe.patch_jump(0x2bcdee0, (const void*)&s_query_init);
+  o.exe.patch_jump(0x2be4170, (const void*)&s_coll_object);
+  o.exe.patch_jump(0x2bd6cd0, (const void*)&s_query_exclude_coll);
+  o.exe.patch_jump(0x2bd6bc0, (const void*)&s_query_exclude_actor);
+  o.exe.patch_jump(0x2bd6b90, (const void*)&s_query_free);
+  o.exe.patch_jump(0x2c00900, (const void*)&s_sweep);
+  g_sweepWorld = o.exe.ref<const void*>(0x9f57530);
+  auto o_launch = o.fn<MSABI void (*)(FreeRunTargeting*)>(0x10a2590);
+  static FreeRunTargeting oh, ph;
+  int issued = 0;
+  for (int i = 0; i < n; ++i) {
+    oh.actor = reinterpret_cast<uint64_t>(g_actor);
+    oh.frame.r[3] = {odd(r, r.uni(-500, 500)), odd(r, r.uni(0, 200)), odd(r, r.uni(-500, 500)), 1.0f};
+    const float a = r.uni(-3.2f, 3.2f), d = r.chance(3) ? 0.0f : r.uni(0, 8);
+    oh.fit.point = {odd(r, oh.frame.r[3].x + d * std::sin(a)), odd(r, oh.frame.r[3].y + r.uni(-3, 5)),
+                    odd(r, oh.frame.r[3].z + d * std::cos(a))};
+    oh.fit.clear = r.chance(25) ? 0 : r.chance(90) ? 1 : uint8_t(r.next());
+    oh.launchIssued = uint8_t(r.next());
+    for (uint32_t& v : oh.launchSweeps) v = uint32_t(r.next());
+    oh.launchDropSweep = uint32_t(r.next());
+    std::memcpy(&ph, &oh, sizeof oh);
+    g_log[0].clear(), g_log[1].clear();
+    const uint32_t base = g_nextSweep;
+    o_launch(&oh);
+    g_nextSweep = base;
+    IssueRunLaunchValidation(ph, world);
+    issued += ph.launchIssued;
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&ph), sizeof ph}, {reinterpret_cast<const uint8_t*>(&oh), sizeof oh},
+               "launch state", i);
+    k.eq_bytes(g_log[0], g_log[1], "launch sweeps", i);
+  }
+  k.eq_u32(uint32_t(g_filterErrors), 0, "launch filter errors", 0);
+  std::fprintf(stderr, "IssueRunLaunchValidation: %d cases, %d issued\n", n, issued);
   return k.report();
 }

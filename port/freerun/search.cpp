@@ -144,19 +144,20 @@ FitStatus Fit(const FreeRunTargeting& h, const FitRequest& rq, const SegCandidat
   }
   uint8_t mk[4];
   const bool hasMarkup = w.markupBytes(s.markup, mk);
-  out->entity = w.entityId(c.e.handle);
-  out->facing = facing;
-  out->point = point;
-  out->t = t;
-  out->index = index;
-  out->reversed = ahead ? c.e.flag == 0 : c.e.flag;
-  out->kind4 = kind4;
-  out->twoSided = fl >> 5 & 1;
-  out->flagB = fl >> 2 & 1;
+  out->target.entity = w.entityId(c.e.handle);
+  out->target.facing = facing;
+  out->target.point = point;
+  out->target.t = t;
+  out->target.index = index;
+  out->target.reversed = ahead ? c.e.flag == 0 : c.e.flag;
+  out->target.kind4 = kind4;
+  out->target.twoSided = fl >> 5 & 1;
+  out->target.flagB = fl >> 2 & 1;
   if (hasMarkup) {
-    out->markup[0] = mk[0] == 0, out->markup[1] = mk[1], out->markup[2] = mk[2], out->markup[3] = mk[3];
+    out->target.markup[0] = mk[0] == 0, out->target.markup[1] = mk[1], out->target.markup[2] = mk[2],
+    out->target.markup[3] = mk[3];
   } else {
-    std::memset(out->markup, 0, sizeof out->markup);
+    std::memset(out->target.markup, 0, sizeof out->target.markup);
   }
   out->flatOffset = {float(dx), 0.0f, float(dz)};
   out->flatDir = {float(nx), 0.0f, float(nz)};
@@ -166,6 +167,34 @@ FitStatus Fit(const FreeRunTargeting& h, const FitRequest& rq, const SegCandidat
   out->flatDist = float(flatDist);
   out->ahead = fl & kScoreAhead;
   return kFit;
+}
+
+void IssueRunLaunchValidation(FreeRunTargeting& h, LaunchSweepWorld& w) {
+  if (!h.fit.clear) {
+    h.launchIssued = 0;
+    return;
+  }
+  const sf hx = h.frame.r[3].x, hz = h.frame.r[3].z, px = h.fit.point.x, pz = h.fit.point.z;
+  const Vec3 from{float(hx), float(sf(1.0f) + h.frame.r[3].y), float(hz)};
+  const Vec3 to{float(px), float(sf(1.0f) + h.fit.point.y), float(pz)};
+  sf dx = px - hx, dz = pz - hz;
+  const Vec3 mid{float(dx * sf(0.5f) + hx), fmax_sse(to.y, from.y), float(dz * sf(0.5f) + hz)};
+  const sf m = fmax_sse(fabs_bits(dx), fmax_sse(fabs_bits(dz), sf(0.0f)));
+  if (m > sf(0.0f)) {
+    const sf k0 = sf(1.0f) / m;
+    const sf z = k0 * dz, x = k0 * dx;
+    const sf k = sf(1.0f) / sqrt_ss(x * x + z * z);
+    dz = z * k, dx = x * k;
+  }
+  const Vec3 beyond{float(dx * sf(0.66f) + px), to.y, float(dz * sf(0.66f) + pz)};
+  const Vec3 below{beyond.x, float(sf(to.y) - sf(10.0f)), beyond.z};
+  h.launchSweeps[0] = w.issueSweep(from, mid, 0.2f);
+  h.launchSweeps[1] = w.issueSweep(mid, to, 0.2f);
+  const Vec3 over{from.x, fmax_sse(from.y, to.y), from.z};
+  h.launchSweeps[2] = w.issueSweep(from, over, 0.2f);
+  h.launchSweeps[3] = w.issueSweep(over, to, 0.2f);
+  h.launchDropSweep = w.issueSweep(beyond, below, 0.05f);
+  h.launchIssued = 1;
 }
 
 namespace {

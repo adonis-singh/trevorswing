@@ -45,6 +45,65 @@ enum : uint32_t {
 };
 
 #pragma pack(push, 1)
+// The fit request of 0x10a59f0 (0x60 bytes, built on the stack by 0x10a4ca0, 0x109d730, 0x109ddd0, 0x109ec40).
+struct FitRequest {
+  Vec3 origin;          // +0x00
+  Vec3 dir;             // +0x0c
+  uint8_t _18[0x18];    // read by the callers only
+  float alongNear;      // +0x30 along below this with dy below 0.42: too close
+  float alongMax;       // +0x34 (+2 for a perched hero on FlagB paths)
+  float dyMin;          // +0x38
+  float dyMax;          // +0x3c
+  float facingMin;      // +0x40 |facing . dir| at least this
+  float sideMin;        // +0x44 flat direction . dir at least this
+  float reachNear;      // +0x48 lateral reach at flat distance 0
+  float reachFar;       // +0x4c lateral reach at flat distance reachDist
+  float reachDist;      // +0x50
+  float reachOblique;   // +0x54 reach scale with |side . dir| up to 0.92 (1 from 0.98)
+  uint8_t allowAhead;   // +0x58 score Ahead paths may fit
+  uint8_t onlyAhead;    // +0x59
+  uint8_t allowKind4;   // +0x5a kind 4 paths without Flag4/Flag5 may fit
+  uint8_t needBoth;     // +0x5b facing and reach (else facing, or reach with the path ahead in XZ)
+  uint8_t keepPoint;    // +0x5c FlagD paths keep the candidate point
+  uint8_t _5d[3];
+};
+static_assert(sizeof(FitRequest) == 0x60 && offsetof(FitRequest, allowAhead) == 0x58);
+
+// The fitted target: the first 0x50 bytes of a fit result, which the search keeps at +0x5c24.
+struct FitTarget {
+  uint32_t entity;      // +0x00 0x34d2e50 of the candidate's handle
+  Vec3 facing;          // +0x04 the candidate side, or minus the flat direction on Skip paths
+  Vec3 point;           // +0x10 the candidate point, or the score point on FlagD paths
+  uint8_t _1c[0xc];
+  float t;              // +0x28 the curve parameter (0 with the score point)
+  uint8_t _2c[0xc];
+  uint32_t index;       // +0x38 the candidate's index
+  uint8_t reversed;     // +0x3c the entry flag, inverted when the facing points along dir
+  uint8_t kind4;        // +0x3d
+  uint8_t twoSided;     // +0x3e score TwoSided
+  uint8_t flagB;        // +0x3f score FlagB
+  uint8_t found;        // +0x40 set by the search with a kept target (the fit leaves it)
+  uint8_t clear;        // +0x41 set with it; the results phase clears it when a launch sweep hits low
+  uint8_t _42[2];
+  uint8_t markup[4];    // +0x44 markup +0x12e == 0, +0x12f, +0x130, +0x131 (0 without the component)
+  uint8_t _48[8];
+};
+static_assert(sizeof(FitTarget) == 0x50 && offsetof(FitTarget, markup) == 0x44);
+
+// The fit result (0x7c bytes).
+struct FitResult {
+  FitTarget target;
+  Vec3 flatOffset;      // +0x50 (dx, 0, dz) from the origin
+  Vec3 flatDir;         // +0x5c its XZ direction
+  float facingDot;      // +0x68 -|facing . dir|
+  float sideDot;        // +0x6c flatDir . dir
+  float lateral;        // +0x70 the offset along Norm(dir.z, 0, -dir.x)
+  float flatDist;       // +0x74
+  uint8_t ahead;        // +0x78 score Ahead
+  uint8_t _79[3];
+};
+static_assert(sizeof(FitResult) == 0x7c && offsetof(FitResult, ahead) == 0x78);
+
 // HeroTraversalConfig free-run block (0x10a06c0: config +0x30, or +0x158 while basemiles is set).
 struct FreeRunConfig {
   uint8_t _00[0x10];
@@ -91,7 +150,14 @@ struct FreeRunTargeting {
   SegCandidate cand2[kCandidateCap];      // +0x3f2c
   CandidateScore score2[kCandidateCap];   // +0x552c
   uint32_t cand2Count;                    // +0x5b2c
-  uint8_t _5b30[0x6308 - 0x5b30];
+  uint8_t _5b30[0x5c24 - 0x5b30];
+  FitTarget fit;                          // +0x5c24 the kept fit (0x10a4ca0)
+  uint32_t launchSweeps[4];               // +0x5c74 IssueRunLaunchValidation 0x10a2590: hero to target, two ways
+  uint8_t _5c84[0x5c90 - 0x5c84];
+  uint32_t launchDropSweep;               // +0x5c90 down from beyond the target
+  uint8_t _5c94[0x5d14 - 0x5c94];
+  uint8_t launchIssued;                   // +0x5d14
+  uint8_t _5d15[0x6308 - 0x5d15];
   uint32_t directedTarget;                // +0x6308 entity handle of the directed search (0 = directedDir)
   Vec3 directedDir;                       // +0x630c its flat direction (written toward the target)
   uint8_t _6318[0x6324 - 0x6318];
@@ -101,59 +167,9 @@ struct FreeRunTargeting {
 #pragma pack(pop)
 static_assert(offsetof(FreeRunTargeting, frame) == 0x54 && offsetof(FreeRunTargeting, pointOverride) == 0x118);
 static_assert(offsetof(FreeRunTargeting, cand) == 0x2328 && offsetof(FreeRunTargeting, cand2Count) == 0x5b2c);
+static_assert(offsetof(FreeRunTargeting, fit) == 0x5c24 && offsetof(FreeRunTargeting, launchIssued) == 0x5d14);
 static_assert(offsetof(FreeRunTargeting, directedDir) == 0x630c && offsetof(FreeRunTargeting, perched) == 0x6324 &&
               sizeof(FreeRunTargeting) == 0x6328);
-
-// The fit request of 0x10a59f0 (0x60 bytes, built on the stack by 0x10a4ca0, 0x109d730, 0x109ddd0, 0x109ec40).
-struct FitRequest {
-  Vec3 origin;          // +0x00
-  Vec3 dir;             // +0x0c
-  uint8_t _18[0x18];    // read by the callers only
-  float alongNear;      // +0x30 along below this with dy below 0.42: too close
-  float alongMax;       // +0x34 (+2 for a perched hero on FlagB paths)
-  float dyMin;          // +0x38
-  float dyMax;          // +0x3c
-  float facingMin;      // +0x40 |facing . dir| at least this
-  float sideMin;        // +0x44 flat direction . dir at least this
-  float reachNear;      // +0x48 lateral reach at flat distance 0
-  float reachFar;       // +0x4c lateral reach at flat distance reachDist
-  float reachDist;      // +0x50
-  float reachOblique;   // +0x54 reach scale with |side . dir| up to 0.92 (1 from 0.98)
-  uint8_t allowAhead;   // +0x58 score Ahead paths may fit
-  uint8_t onlyAhead;    // +0x59
-  uint8_t allowKind4;   // +0x5a kind 4 paths without Flag4/Flag5 may fit
-  uint8_t needBoth;     // +0x5b facing and reach (else facing, or reach with the path ahead in XZ)
-  uint8_t keepPoint;    // +0x5c FlagD paths keep the candidate point
-  uint8_t _5d[3];
-};
-static_assert(sizeof(FitRequest) == 0x60 && offsetof(FitRequest, allowAhead) == 0x58);
-
-// The fit result (0x7c bytes; the search keeps the first 0x50 at +0x5c24).
-struct FitResult {
-  uint32_t entity;      // +0x00 0x34d2e50 of the candidate's handle
-  Vec3 facing;          // +0x04 the candidate side, or minus the flat direction on Skip paths
-  Vec3 point;           // +0x10 the candidate point, or the score point on FlagD paths
-  uint8_t _1c[0xc];
-  float t;              // +0x28 the curve parameter (0 with the score point)
-  uint8_t _2c[0xc];
-  uint32_t index;       // +0x38 the candidate's index
-  uint8_t reversed;     // +0x3c the entry flag, inverted when the facing points along dir
-  uint8_t kind4;        // +0x3d
-  uint8_t twoSided;     // +0x3e score TwoSided
-  uint8_t flagB;        // +0x3f score FlagB
-  uint8_t _40[4];
-  uint8_t markup[4];    // +0x44 markup +0x12e == 0, +0x12f, +0x130, +0x131 (0 without the component)
-  uint8_t _48[8];
-  Vec3 flatOffset;      // +0x50 (dx, 0, dz) from the origin
-  Vec3 flatDir;         // +0x5c its XZ direction
-  float facingDot;      // +0x68 -|facing . dir|
-  float sideDot;        // +0x6c flatDir . dir
-  float lateral;        // +0x70 the offset along Norm(dir.z, 0, -dir.x)
-  float flatDist;       // +0x74
-  uint8_t ahead;        // +0x78 score Ahead
-  uint8_t _79[3];
-};
-static_assert(sizeof(FitResult) == 0x7c && offsetof(FitResult, markup) == 0x44 && offsetof(FitResult, ahead) == 0x78);
 
 enum FitStatus : uint32_t { kFit = 0, kFitTooClose = 1, kFitRejected = 2 };
 
@@ -214,6 +230,17 @@ struct FitWorld {
 // written only on kFit. force skips the range, Ahead and facing/reach rejections.
 FitStatus Fit(const FreeRunTargeting& h, const FitRequest& rq, const SegCandidate& c, const CandidateScore& s,
               uint32_t index, FitResult* out, bool force, FitWorld& w);
+
+struct LaunchSweepWorld {
+  // Query 0x2bcdee0(3) leaving out the actor's collision object (0x2be4170, 0x2bd6cd0) and the actor (0x2bd6bc0),
+  // +0x14 bit 0 cleared; Coll_IssueSweep([0x9f57530], .., radius, 2, "IssueRunLaunchValidation"): the handle.
+  virtual uint32_t issueSweep(const Vec3& from, const Vec3& to, float radius) = 0;
+};
+
+// 0x10a2590 IssueRunLaunchValidation: with fit.clear, sphere sweeps from 1 m above the hero to 1 m above the fit
+// point through the midpoint and through the point above the hero (both at the higher end), and a 10 m drop
+// 0.66 m beyond the point; launchIssued says whether they went out.
+void IssueRunLaunchValidation(FreeRunTargeting& h, LaunchSweepWorld& w);
 
 // The engine reads of 0x10a3a50.
 struct ScoreWorld : ledge::RefLookup {
