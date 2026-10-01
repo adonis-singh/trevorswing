@@ -398,8 +398,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     void Consume() override { f->input->consume(kJump, 0.0f, 0, false); }
     void ClearB48() override { f->tm->fb48 = 0; }
 
-    // WallRunJumpCalls. The probe issues no contour searches (not ported), so the ledge contour stays invalid
-    // and neither request is reached.
+    // WallRunJumpCalls. The ledge contour is valid only with a LedgePathHunter (WallRunFrame::ledgeHunter);
+    // the two requests are not hosted yet.
     float JumpWindow() override { return h->trackerF128(); }
     bool Pressed(float window) override { return f->input->pressed(kJump, window, false, true); }
     const msm2::wallprobe::ContourResult& LedgeContour() override {
