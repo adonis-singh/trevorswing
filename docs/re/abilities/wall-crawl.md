@@ -68,9 +68,39 @@ patched to a recorder. 1,000,000 random cases, 6.45M engine calls (stick steer 4
 three modes, forced facing 187k, random nudges 3.8k, tracker steers 300k, reversed 102k), whole driver + ordered call
 log compared: 0 mismatches. 13 of 15 mutations caught; the two missed only change exact-zero dot products.
 
+## Move batch 0x13ee5e0 (ported, `wallcrawl::Frame`)
+
+- vf28 0x13ec700 `Clip`: clip hash/phase of the playing crawl clip (first entity of layers 0/0x17, param
+  0xf8d44865), +0x1f8/+0x200 (1e30 without one); AimEnd 0x13ee820 aims the +0x118 object at the clip's root motion
+  end (0x28cbdd0 twice, inverse quaternion) and sets its mode (+0x80 3 with target 0x1061090, or 1).
+- vf29 0x13ec820 `Displace`: speed mode +0x1e8 (0x17 slow / 0x18 fast / 0x19 boost) from the stick magnitude and
+  the type-7 config (vf30 0x13ed0b0, block from +0x20), switching after 0.1 s; displacement +0x204 from the mover
+  velocity (+0x2d4/+0x3c4 over +0x44c), length limited, approached at 10/15 per s; direction +0x210 by facing
+  request, anim force (SlerpDir by speed ratio) or the tracker query 0xf31e30 (MoveTowardsV 0.25).
+- Message fields as listed above, then SendMessage 0x3678bf0. The send runs crawl message handlers that read
+  fields again (more 0x3093b20 calls from the crawl range after the send).
+
+## Phase B 0x13dca40 (ported, `port/wallcrawl/base.h`, shared by all crawl Locals)
+
+1. 0x29ba030(driver, .data 0xb259fe0, 3, dt).
+2. vf23 0x13dc3f0: wall matrix = entity 0x28a8970(driver+0x140) -> 0x3967b0, or the identity .data 0xa019980;
+   +0x144 = it, +0x184 = Mat4_Inverse(it). vf24 is empty for Move.
+3. When TimeSinceMessage > 0.1 or TimeInState == 0 (NaN counts): message with 0x5b5233fd look +0x1c4 (12) and
+   0x71e819a6 stickMag +0x1d0 (4), send 0x3678e20.
+4. Look target [cache+0x2c8] (+0x1e1 = 1, +0x1d4 = dir): Norm(look), or the actor transform's row 2 when every
+   |look| <= 0.01.
+5. vf20 0x13dc060 camera fade: min distance from the camera (HeroCameraManager [cache+0x108] vf+0x80) to 7 bones
+   (0x2b15dc0 times the actor transform). Visible and min < 1: save [actor]+0x9c * 2^-14 into +0x1d8, write 0
+   (notify 0x2cf6400(actor, -1)), +0x1dc = 1. Hidden and min > 1.1: restore trunc(+0x1d8 * 16384) clamped to
+   int16, +0x1dc = 0.
+
+Evidence: the oracle runs 0x13ee5e0 then 0x13dca40 per case: 1,000,000 cases, 33.0M engine calls, 0 mismatches;
+phase B on 900k (517k messages, 308k fade writes, 271k identity walls); 18/19 phase B mutations caught (the miss
+is equivalent). `wallcrawl_move_replay` on dev/wallcrawl-3: 13 batches, 775 checks, 0 mismatches. While crawling,
+the camera component's vf+0x80 is 0x1059030, not 0x2985240.
+
 ## Not ported yet
 
-Move batch A wrapper 0x13ee5e0 (vf28 0x13ec700, vf29 0x13ec820, message), phase B 0x13dca40, Move OnEnter/
-CheckTransitions/OnExit, base motion 0x13dbf30 (Idle/Perch/Corner), the other states, TransitionWallCrawlEnter,
+Move OnEnter/CheckTransitions/OnExit, base motion 0x13dbf30 (Idle/Perch/Corner), the other states, TransitionWallCrawlEnter,
 WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundWallCrawl, and 0x144e4f0 (StickAt: StickDirection of
 CameraBasis(cam, up, realign) at SnapAngle(ang, 1.05, 4, 0)) for the host.
