@@ -389,7 +389,15 @@ checks against GTA's outputs:
   start from idle); a Tag-synced transition's new layer does (run to walk).
 - ForceStateChange (0x16154b0, recorded as `mv_pair`) sets the named state machine's state at the next update,
   without a blend. The motion task uses it on state machine b65cba9d for idle after a jump landing and for walking
-  after a jump or when aim is released.
+  after a jump or when aim is released. The state machine update 0x1fccd60 adds dt, runs the current state's
+  transitions (0x1fccf00, which starts at most one through 0x1fcda90) and reads the forced state (parameter type
+  16 under the machine's id) only when no transition started, the current state's flag (state table +0x56, bit 0)
+  is set and the forced state is not the current one; then 0x1fccba0 builds it and 0x22de760 swaps it in.
+  Transition synchronizers are only made in 0x1fcda90, for durations > 0, always with split set.
+- sync_strafe_armed 5361 (aim release): GTA has a third, new synchronizer whose first 10 targets are the whole of
+  df719c6c's Merge d4b70207 subtree, all new and set-start with weight 0, i.e. the destination of a Tag-synced
+  transition into df719c6c at its first update; the evaluator is in 71c21326 there and takes the forced change,
+  which has no transition into df719c6c. The source side is past the 10 dumped targets.
 - Clip set variables: Default e4df46d5 = move_p_m_two, then move_m@generic; GenericMovement 7bbe09ee =
   move_m@generic; fa599a03 and d90143da = the equipped weapon's set (weapons@pistol@ idle 1.667 s and walk 1.1 s
   in sync_strafe_armed; d90143da holds aim_2_idle_left/right). Read off the durations and heel phases of GTA's
