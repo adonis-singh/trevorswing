@@ -2,6 +2,42 @@
 
 ## Handoff
 
+- **State (2026-10-01 04:20, swarm agent engine-world):** owner of engine collision, the traversal host in the
+  engine (`tse_game`), the player ped (import, skinning, outfit) and rage clip evaluation. The renderer went to
+  engine-render (board 03:44); the notes below from 09-30 about it are history.
+- **Rage clip evaluation, exact (`tse_clip_oracle <clips.tsc> <GTA5_Enhanced.dump.exe>`):** channel evaluator
+  0x1d280a0 (`evalClipOps`, hand port), mover sampler 0x1d379e0 (`moverAt`, hand port), mover delta 0x1d36810
+  (`moverDelta`) and mover extraction 0x15c7340 (`extractMover`), the last two machine-translated by
+  `engine/tools/lift.py` into `engine/src/core/lifted/*.inc` (regenerate with the command on line 2 of each file).
+  ClipSet keeps every animation in rage's in-memory crAnimation layout (`ClipSet::rage`) for these functions.
+- **Next:** clip time mapping and the motion-tree compose (frame write 0x1d354f0 stores the mover delta raw; the
+  frame the extractor reads holds the rotation packed, x/y/z / sqrt(2)); blend of the network's clips. Inputs
+  wait for gta-re: `gta-re/hook/specs/clipeval.spec` in the ts_* re-record and `engine/tools/gta_framewatch.py`
+  (writers of the player's mover DOFs). rays2 + outfit session (`engine/tools/gta_rays.py`, `gta_outfit.py`)
+  waits for a boot that works.
+- **Engine-only build:** `cmake --build build/engine-world` (configured from the top level).
+
+## 2026-10-01 — rage clip evaluation, lifter
+
+- `engine/importer/Clips.cs` writes raw crAnimation sequences (32-byte header + data) and the 6-byte channel ops
+  per track (`clips.tsc`: clips, anims 48 B, tracks, seqs, trackops, ops, seqdata); `--clips <gta> <out> <dict|ycd>...`.
+- 0x1d280a0 evaluates one track: quantised channels interpolate the integers, then scale (CodeWalker decodes first);
+  cached quaternions rebuild the missing component with rsqrtps + one Newton step (`_mm_rsqrt_ps`, CPU-specific).
+- 0x1d379e0: time -> (sequence, frame, alpha) as in `frameAt`; root motion refs path when byte 0x11 bit 0.
+- 0x1d36810 (time, delta, start, end): mover change over [time - delta, time] looping in [start, end], using
+  fmodf, whole-cycle loops and quaternion composition; start == end divides by zero and loops 2^31 times in GTA too.
+- 0x15c7340: velocity = translation DOF * (rcpps(dt) + Newton step), yaw rate from the packed rotation DOF with an
+  atan2 polynomial; caches DOF offsets per frame layout signature.
+- `engine/tools/lift.py <rva> <name> <signature> [--call RVA=STMT] [--icall SLOT=STMT] [--global RVA=EXPR]`:
+  one instruction per statement over a register file and private stack; .rdata operands copied, .data operands
+  must be mapped; aborts on unknown instructions. Branch coverage is checked by counting label hits (temporary
+  instrumentation), mutations by editing one generated statement.
+- Evidence: Trevor set 20,252,610 / 23,855 / 73,400 / 200,000 checks; sweep of 2,006 dictionaries
+  2,617,550,045 / 1,620,905 / 4,987,400; all 0 mismatches. Mutations: decode-then-lerp 909,618, addps->subps in
+  the cycle loop 2,853, atan2 polynomial 75,597 mismatches.
+
+## Before the swarm (2026-09-30)
+
 - **State (2026-09-30 22:40):** Phase 2 part 2 (renderer) in progress. Deferred renderer ported from GTA's shader
   bytecode: G-buffer (generic and tree programs), cascaded sun shadows, directional light + ambient, fog, sky
   dome (gradient, sun glow, dome fog; no clouds), exposure, tonemap. Timecycle -> constants is a verified float32 port of the game code
