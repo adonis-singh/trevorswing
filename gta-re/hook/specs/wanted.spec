@@ -25,7 +25,6 @@ hook wanted_update 12c8eb0
   pre sp_radius [img+0x4716fa8] 0x18
   pre points_cap img+0x28e27fc 4
   pre speeding_speed img+0x47d930c 4
-  pre search_pool img+0x471b0b8 0x190
   pre crime_info [img+0x4716660] 0xc00
   pre crime_mode img+0x4713334 4
   pre max_level img+0x28e1198 4
@@ -210,6 +209,7 @@ hook wanted_d3ff30 d3ff30
 hook wanted_area_add 12c98a0
   post regs
   post index @r9 4
+  post search_pool img+0x471b0b8 0x190
   callers 12c8eb0-12c9850
 hook wanted_stats_ready 20e9610
   post regs

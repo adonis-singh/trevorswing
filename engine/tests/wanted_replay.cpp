@@ -119,7 +119,7 @@ struct Stats {
 struct RecordedHost : WantedHost {
     std::vector<const Entry*> nested;
     size_t cursor = 0;
-    const uint64_t* pool = nullptr;
+    uint64_t pool[0x32];
     WantedWitness* local = nullptr;
     WantedWitness* gameWitnesses = nullptr;
     std::string error;
@@ -214,6 +214,7 @@ struct RecordedHost : WantedHost {
         const Entry* e = next("wanted_area_add");
         if (!e) return false;
         index = at<uint32_t>(need(e->call, 1, "index"), 0);
+        std::memcpy(pool, need(e->call, 1, "search_pool").data(), sizeof pool);
         return e->call.post_regs().rax != 0;
     }
     uint64_t searchAreaPool(uint32_t index) override { return pool[index]; }
@@ -259,7 +260,6 @@ struct Inputs {
     WantedFrame f{};
     WantedTuning t{};
     WantedCrimeInfo crimeInfo[0xc00 / sizeof(WantedCrimeInfo)];
-    uint64_t pool[0x32];
     WantedWitness witnesses[kWitnesses];
     bool witnessesRead = false;
     RelationshipGroup groups[4];  // the player's, then the police groups
@@ -383,7 +383,6 @@ void replay(const Replay& rp, const Entry& e, Stats& st) {
 
     RecordedHost h;
     h.nested = rp.inside(e);
-    h.pool = in.pool;
     h.local = in.witnesses;
     h.gameWitnesses = w.witnesses;
     w.witnesses = in.witnesses;
@@ -403,7 +402,6 @@ void replay(const Replay& rp, const Entry& e, Stats& st) {
         f.useRadius = at<uint8_t>(need(c, 0, "use_radius"), 0);
         f.decayGate = at<uint8_t>(need(c, 0, "decay_gate"), 0);
         std::memcpy(in.t.spRadius, need(c, 0, "sp_radius").data(), sizeof in.t.spRadius);
-        std::memcpy(in.pool, need(c, 0, "search_pool").data(), sizeof in.pool);
         auto ptrs = need(c, 0, "group_ptrs");  // 0x4473770
         for (int g = 0; g < 4; g++) {
             RelationshipGroup* p = nullptr;
