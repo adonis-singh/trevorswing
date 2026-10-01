@@ -1,14 +1,16 @@
 // Oracle test of port/abilities/swing_kick.cpp: runs the original HeroStateMeleeTweakSync begin vf27 0x1257030
 // (with the windup setup 0x1258e10), phase 0 motion 0x125b7c0 (with its approach point 0x125a920), phase 1 motion
 // 0x125b330, phase 2-4 motion 0x125bb60, target update 0x1259840, warp setup 0x1258660, frame alignment 0x1259d80
-// and kick frame 0x1257bf0 from Spider-Man2.exe (mapped at 0x140000000) with the integrator 0x125aa10, the
+// kick frame 0x1257bf0 and the per-frame step vf30 0x1257310 (with the warp ends 0x12593b0 and 0x1259180) from
+// Spider-Man2.exe (mapped at 0x140000000) with the integrator 0x125aa10, the
 // collision avoidance 0x125a3a0, the warp position 0x32d2100 with its translation 0x32d22b0, SetFrame 0x32d1dc0,
 // MoveTowardsVec, BasisFromDirection(Pos) real, and every engine call (anim time, rate, tag and root samples, phase
 // clock, root motion and locators, hero position, the warp sample 0x32d16f0, sweep results and issues, the
 // trajectory probe, the mover target and velocity, the target object query, the anim turn 0x28c8f30, component
 // lookups, vertical offset, ceiling cushion, target space, warp init, move bands, damage delivery, phase set, melee
-// base start, hunter aim) patched to a recorder that answers from the case; the port answers from the same case.
-// Compared: displacement, direction, flag, the whole 0x5c8-byte state and the ordered call logs with arguments.
+// base start, hunter aim, melee component end and velocity, state exit, vertical release, anim clip requests) patched to a recorder that answers from the case; the port answers from the same case.
+// Compared: displacement, direction, flag, the whole 0x5c8-byte state, the ordered call logs with arguments, the rate
+// window byte, the root frame, the root component's state words and the mover's flags and vertical speed limit.
 // Needs the game files.
 #include <asm/prctl.h>
 #include <immintrin.h>
@@ -119,7 +121,8 @@ void thread_setup() {
 
 struct Rng {
   uint64_t s;
-  explicit Rng(uint64_t seed) : s(seed * 0x9e3779b97f4a7c15ull + 0x632be59bd9b4e019ull) {}
+  // The seed goes through the finalizer: seeds that differ by a multiple of the increment would share one stream.
+  explicit Rng(uint64_t seed) : s(seed) { s = next(); }
   uint64_t next() {
     uint64_t z = (s += 0x9e3779b97f4a7c15ull);
     z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
@@ -150,7 +153,7 @@ struct Rng {
 };
 
 struct Case {
-  int fn;  // 0 Phase1, 1 UpdateTarget, 2 Phase0, 3 Phase2, 4 WarpSetup, 5 AlignFrame, 6 Begin
+  int fn;  // 0 Phase1, 1 UpdateTarget, 2 Phase0, 3 Phase2, 4 WarpSetup, 5 AlignFrame, 6 Begin, 7 Step
   uint32_t animTag;
   float damp;
   alignas(16) uint8_t state[sizeof(TweakSync)];
@@ -174,16 +177,22 @@ struct Case {
   bool hit[4];
   Vec3 hitPos[4];
   uint32_t newHandle[4];
+  Vec3 meleeVel;
+  uint32_t rootBa4, rootBa8, rootBbc, moverFlags;
+  uint8_t rootC8c;
+  float moverVy;
 };
 Case g_case;
 
 enum {
   kElapsed, kRate, kRoot, kAnimTime, kSample, kSweepHit, kIssue, kAnimRoot, kLocator, kTraj, kTurn, kCushion,
-  kInitWarp, kDamage, kSetPhase, kKickLoc, kSpace, kBaseBegin, kHuntTarget, kHuntPoint
+  kInitWarp, kDamage, kSetPhase, kKickLoc, kSpace, kBaseBegin, kHuntTarget, kHuntPoint, kMeleeEnd, kMeleeFlag,
+  kStateExit, kMeleeVel, kVRelease, kAnimReq
 };
 const char* kNames[] = {"Elapsed", "Rate",       "Root",   "AnimTime", "Sample",   "SweepHit", "Issue",   "AnimRoot",
                         "Locator", "Trajectory", "Turn",   "Cushion",  "InitWarp", "Damage",   "SetPhase",
-                        "KickLoc", "Space",   "BaseBegin", "HuntTarget", "HuntPoint"};
+                        "KickLoc", "Space",   "BaseBegin", "HuntTarget", "HuntPoint", "MeleeEnd", "MeleeFlag",
+                        "StateExit", "MeleeVel", "VRelease", "AnimReq"};
 
 struct Call {
   int kind;
@@ -231,6 +240,9 @@ alignas(16) uint8_t g_entity[0x80];
 alignas(16) void* g_actor[0x20];  // [0] entity, +0x88 component count
 uint8_t g_anim[0x10];
 alignas(16) uint8_t g_rootComp[0x1000];
+alignas(16) uint8_t g_melee[0x10], g_graph[0x10];
+void* g_meleeVt[32];
+void* g_thisVt[48];
 alignas(16) uint8_t g_hunter[0x10], g_tsc[0x10], g_tsEntry[0x10], g_animEnt[0x10], g_move[0x100], g_moveA[0x300], g_asset[0x100], g_dmg[0x10];
 void* g_moverVt[32];
 void* g_assetVt[16];
@@ -414,6 +426,46 @@ MSABI Vec3* o_cushion(void* c, Vec3* out, float dt, const Vec3* disp) {
   *out = g_case.cushionOut;
   return out;
 }
+MSABI void o_meleeend1(void* m) {
+  if (m != g_melee) std::abort();
+  g_olog.add(kMeleeEnd);
+}
+MSABI void o_meleeend2(void* m) {
+  if (m != g_melee) std::abort();
+}
+MSABI void o_meleeflag(void* m) {
+  if (m != g_melee) std::abort();
+  g_olog.add(kMeleeFlag);
+}
+MSABI void o_stateexit(void* t) {
+  if (t != g_this) std::abort();
+  g_olog.add(kStateExit);
+}
+MSABI Vec3* o_meleevel(void* m, Vec3* out, float t, uint8_t flag) {
+  if (m != g_melee || flag != 1) std::abort();
+  g_olog.add(kMeleeVel, W(fb(t)));
+  *out = g_case.meleeVel;
+  return out;
+}
+MSABI void o_vrelease(void* c, uint32_t handle, uint64_t a3) {
+  if (c != g_vert || handle != *(const uint32_t*)(g_this + 0x1c) || a3) std::abort();
+  g_olog.add(kVRelease);
+}
+MSABI void o_animreq(void* g, uint32_t hash) {
+  if (g != g_graph) std::abort();
+  g_olog.add(kAnimReq, W(hash));
+}
+MSABI void o_clipset(void* rc, uint32_t a, uint32_t hash, uint64_t a4) {
+  if (rc != g_rootComp || a != 0x3b8958d4 || (hash != 0x17ea5606 && hash != 0x28320e0e) || a4) std::abort();
+}
+MSABI void o_anchorblend(void* rc, uint32_t a, uint32_t b, const uint8_t* pkt) {
+  if (rc != g_rootComp || a != 1 || b != 2 || *(const float*)(pkt + 0x30) != 0.2f || *(const float*)(pkt + 0x38) != 0.2f)
+    std::abort();
+}
+MSABI void o_rootclip(void* rc) {
+  if (rc != g_rootComp) std::abort();
+}
+MSABI void o_ddl(void*) {}
 std::vector<uint32_t> turn_words(const TurnRequest& q) {
   return W(q.dir, fb(q.f0c), fb(q.f10), fb(q.time), uint32_t(q.ahead | q.f19 << 8 | q.f1a << 16));
 }
@@ -538,6 +590,26 @@ void install() {
   patch_call(0x125a724, (void*)&o_handle);
   patch_call(0x125a85b, (void*)&o_issue);
   patch_call(0x125a875, (void*)&o_builder);
+  // vf30 0x1257310 with the warp ends 0x12593b0 and 0x1259180
+  for (uint64_t s : {0x125739eull, 0x12593e0ull, 0x12591d8ull}) patch_call(s, (void*)&o_meleeend1);
+  for (uint64_t s : {0x12573a6ull, 0x12593e8ull, 0x12591e0ull}) patch_call(s, (void*)&o_meleeend2);
+  for (uint64_t s : {0x1257425ull, 0x1259417ull, 0x125920full}) patch_call(s, (void*)&o_meleeflag);
+  patch_call(0x12573c8, (void*)&o_vrelease);
+  for (uint64_t s : {0x12573d4ull, 0x12574e5ull, 0x125753eull, 0x12594d2ull, 0x12592c1ull, 0x1259355ull})
+    patch_call(s, (void*)&o_rootcomp);
+  for (uint64_t s : {0x1257433ull, 0x1257559ull, 0x1259506ull, 0x1259370ull}) patch_call(s, (void*)&o_setphase);
+  for (uint64_t s : {0x1257446ull, 0x1257463ull, 0x1259453ull, 0x1259461ull, 0x125922cull, 0x125923eull})
+    patch_call(s, (void*)&o_animtime);
+  patch_call(0x125947a, (void*)&o_animroot);
+  patch_call(0x1259256, (void*)&o_animroot);
+  patch_call(0x125750a, (void*)&o_animreq);
+  patch_call(0x12592b5, (void*)&o_animreq);
+  patch_call(0x1257520, (void*)&o_clipset);
+  patch_call(0x12592da, (void*)&o_clipset);
+  patch_call(0x125933e, (void*)&o_anchorblend);
+  patch_call(0x125754b, (void*)&o_rootclip);
+  patch_call(0x1259362, (void*)&o_rootclip);
+  for (uint64_t s : {0x12592ebull, 0x1259307ull, 0x1259380ull, 0x125938aull}) patch_call(s, (void*)&o_ddl);
 }
 
 void setup_original(const Case& c) {
@@ -550,9 +622,39 @@ void setup_original(const Case& c) {
 struct PortEngine : Engine {
   const Case& c;
   Log log;
-  uint8_t win158;
+  uint8_t win158, rootC8c;
   Mat4 rootFrame;
-  explicit PortEngine(const Case& cs) : c(cs), win158(cs.win158) { std::memset(&rootFrame, 0xab, sizeof rootFrame); }
+  uint32_t rootBa4, rootBa8, rootBbc, moverFlags;
+  float moverVy;
+  explicit PortEngine(const Case& cs)
+      : c(cs), win158(cs.win158), rootC8c(cs.rootC8c), rootBa4(cs.rootBa4), rootBa8(cs.rootBa8), rootBbc(cs.rootBbc),
+        moverFlags(cs.moverFlags), moverVy(cs.moverVy) {
+    std::memset(&rootFrame, 0xab, sizeof rootFrame);
+  }
+  void MeleeEnd() override { log.add(kMeleeEnd); }
+  void MeleeFlagEnd() override { log.add(kMeleeFlag); }
+  void StateExit() override { log.add(kStateExit); }
+  Vec3 MeleeVelocity(float t) override {
+    log.add(kMeleeVel, W(fb(t)));
+    return c.meleeVel;
+  }
+  void ClearMoverFlags(uint32_t keep) override { moverFlags &= keep; }
+  void SetMoverVyLimit(float vy) override { moverVy = vy; }
+  void ResetRootState(bool clearBbc) override {
+    if (clearBbc) rootBbc = 0;
+    if (rootBa4 == 3) rootBa4 = 0;
+    if (rootBa8 == 5) rootBa8 = 0;
+  }
+  void VerticalRelease() override { log.add(kVRelease); }
+  void AirClip() override {
+    log.add(kAnimReq, W(0x17ea5606u));
+    rootC8c |= 2;
+  }
+  void LandClip() override {
+    rootBbc = 0;
+    log.add(kAnimReq, W(0x28320e0eu));
+    rootC8c |= 2;
+  }
   void BaseBegin() override { log.add(kBaseBegin); }
   uint32_t AnimTag(uint32_t) override { return c.animTag; }
   float WindupDamp() override { return c.damp; }
@@ -725,7 +827,7 @@ void make_case(Rng& r, Case& c) {
   c.mover.move = r.v(0.5f);
   c.mover.dt = r.chance(85) ? r.uni(0.005f, 0.05f) : r.f(0.1f);
   c.mover.normal = r.chance(50) ? Vec3{0, 1, 0} : r.dir();
-  c.fn = int(r.next() % 7);
+  c.fn = int(r.next() % 8);
   c.animTag = r.chance(50) ? 0xbe49abbeu : uint32_t(r.next());
   c.damp = r.chance(80) ? 0.2f : r.f(1.0f);
   s.hunter = r.chance(70) ? 1 : int32_t(r.next() % 3);
@@ -800,6 +902,16 @@ void make_case(Rng& r, Case& c) {
                                : r.v(30.0f);
     c.newHandle[i] = uint32_t(r.next());
   }
+  c.meleeVel = r.v(20.0f);
+  if (r.chance(3)) c.meleeVel.y = r.chance(50) ? INFINITY : -INFINITY;
+  c.rootBa4 = r.chance(50) ? 3u : uint32_t(r.next() % 6);
+  c.rootBa8 = r.chance(50) ? 5u : uint32_t(r.next() % 6);
+  c.rootBbc = uint32_t(r.next());
+  c.rootC8c = uint8_t(r.next());
+  c.moverFlags = uint32_t(r.next());
+  c.moverVy = r.f(10.0f);
+  void* tvt = g_thisVt;
+  std::memcpy(c.state, &tvt, 8);
 }
 
 void dump_log(const char* who, const Log& l) {
@@ -845,6 +957,14 @@ int main(int argc, char** argv) {
   void* mover = g_mover;
   std::memcpy(g_cache + 0x50, &anim, 8);
   std::memcpy(g_cache + 0xf8, &mover, 8);
+  g_meleeVt[22] = (void*)&o_meleevel;
+  vt = g_meleeVt;
+  std::memcpy(g_melee, &vt, 8);
+  p = g_melee;
+  std::memcpy(g_cache + 0xf0, &p, 8);
+  p = g_graph;
+  std::memcpy(g_cache + 0x1f0, &p, 8);
+  g_thisVt[36] = (void*)&o_stateexit;
   Rng r(seed);
   if (argc > 3 && std::string(argv[3]) == "translate") {
     long nanOnly[2] = {}, value[2] = {}, total[2] = {};
@@ -874,7 +994,8 @@ int main(int argc, char** argv) {
   }
   long bad = 0, warped = 0, faded = 0, avoided = 0, issued = 0, viaTranslate = 0, phase1 = 0, probes = 0;
   long targets[3] = {}, phase0[2] = {}, phase0Target = 0, avoided0 = 0, phase2 = 0, stopShort = 0, held = 0,
-       cushions = 0, setups = 0, rated = 0, damaged = 0, aligned[2] = {}, begins[2] = {};
+       cushions = 0, setups = 0, rated = 0, damaged = 0, aligned[2] = {}, begins[2] = {}, steps[5] = {}, ends[3] = {},
+       clips = 0;
   for (long i = 0; i < n && bad < 10; ++i) {
     make_case(r, g_case);
     const Case& c = g_case;
@@ -892,6 +1013,12 @@ int main(int argc, char** argv) {
     std::memset(g_rootComp + 0xc08, 0xab, sizeof(Mat4));
     std::memcpy((void*)RVA(0x99e8044), &c.damp, 4);
     std::memcpy(g_mover + 0x1b4, &c.moverPos, 12);
+    std::memcpy(g_rootComp + 0xba4, &c.rootBa4, 4);
+    std::memcpy(g_rootComp + 0xba8, &c.rootBa8, 4);
+    std::memcpy(g_rootComp + 0xbbc, &c.rootBbc, 4);
+    g_rootComp[0xc8c] = c.rootC8c;
+    std::memcpy(g_mover + 0x77c, &c.moverFlags, 4);
+    std::memcpy(g_mover + 0x718, &c.moverVy, 4);
     setup_original(c);
     Vec3 od{}, odir{}, pd{}, pdir{};
     uint8_t oflag = 0;
@@ -914,6 +1041,13 @@ int main(int argc, char** argv) {
       setups++;
       for (auto& k : g_olog.calls) rated += k.kind == kRate;
       damaged += (s0.flags & 0x20) != 0;
+    } else if (c.fn == 7) {
+      ((Phase1Fn)RVA(0x1257310))(g_this, &od, &odir, &oflag, c.dt);
+      Step(ps, &pd, &pdir, &pflag, c.dt, pe);
+      const int8_t ph = int8_t(s0.phase);
+      if (ph >= 0 && ph <= 4) steps[ph]++;
+      if (ph == 1 && (s0.flags & 4)) ends[s0.f56c == 2 ? 0 : s0.f56c == 4 ? 1 : 2]++;
+      for (auto& k : g_olog.calls) clips += k.kind == kAnimReq;
     } else if (c.fn == 6) {
       ((TargetFn)RVA(0x1257030))(g_this);
       Begin(ps, pe);
@@ -949,15 +1083,20 @@ int main(int argc, char** argv) {
     if (g_olog.calls != pe.log.calls) why += " calls";
     if (g_rateWin[0x158] != pe.win158) why += " ratewindow";
     if (std::memcmp(g_rootComp + 0xc08, &pe.rootFrame, sizeof(Mat4))) why += " rootframe";
+    if (std::memcmp(g_rootComp + 0xba4, &pe.rootBa4, 4) || std::memcmp(g_rootComp + 0xba8, &pe.rootBa8, 4) ||
+        std::memcmp(g_rootComp + 0xbbc, &pe.rootBbc, 4) || g_rootComp[0xc8c] != pe.rootC8c)
+      why += " rootstate";
+    if (std::memcmp(g_mover + 0x77c, &pe.moverFlags, 4) || std::memcmp(g_mover + 0x718, &pe.moverVy, 4))
+      why += " mover";
     if (!why.empty()) {
       bool sampled = false;
       for (auto& k : g_olog.calls) sampled |= k.kind == kSample;
       if (sampled && c.sampleOk) {
-        const auto& w = *(const launch::MotionWarp*)(g_this + 0x45c);
+        const TweakSync& s1 = *(const TweakSync*)g_this;
         const float dtc = float(sf(c.sample.Rate) * sf(c.dt));
         Vec3 o{};
-        ((TranslateFn)RVA(0x32d22b0))(&w, &o, &s0.target, &c.sample, s0.endTime, dtc);
-        const Vec3 p = launch::WarpTranslate(w, c.sample, s0.target, dtc);
+        ((TranslateFn)RVA(0x32d22b0))(&s1.warp, &o, &s1.target, &c.sample, s1.endTime, dtc);
+        const Vec3 p = launch::WarpTranslate(s1.warp, c.sample, s1.target, dtc);
         if (std::memcmp(&o, &p, 12)) {
           viaTranslate++;
           continue;
@@ -981,10 +1120,11 @@ int main(int argc, char** argv) {
               "%ld issued sweeps); target update: mode 0 %ld, mode 1 %ld (%ld probes), mode 2 %ld; phase 0: root pose %ld, "
               "approach %ld, %ld toward a target object, %ld with avoidance; phases 2-4: %ld (%ld stop short of a target "
               "object, %ld rate window holds, %ld ceiling cushions); warp setup: %ld (%ld with band rates, %ld deliver "
-              "damage); frame: %ld rebuilt, %ld flipped; begin: %ld warp, %ld windup; %ld mismatches, %ld more where launch::WarpTranslate alone "
-              "differs from 0x32d22b0\n",
+              "damage); frame: %ld rebuilt, %ld flipped; begin: %ld warp, %ld windup; step: phases 0-4 %ld %ld %ld %ld %ld "
+              "(warp ends: %ld land, %ld air, %ld melee; %ld clip requests); %ld mismatches, %ld more where "
+              "launch::WarpTranslate alone differs from 0x32d22b0\n",
               n, phase1, warped, faded, avoided, issued, targets[0], targets[1], probes, targets[2], phase0[0], phase0[1],
               phase0Target, avoided0, phase2, stopShort, held, cushions, setups, rated, damaged, aligned[0], aligned[1], begins[0], begins[1],
-              bad, viaTranslate);
+              steps[0], steps[1], steps[2], steps[3], steps[4], ends[0], ends[1], ends[2], clips, bad, viaTranslate);
   return bad ? 1 : 0;
 }

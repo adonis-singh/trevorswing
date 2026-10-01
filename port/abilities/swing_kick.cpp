@@ -503,4 +503,98 @@ void Phase1(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e
   if (s.flags & 0x40) *disp = CollisionAvoidance(s, dt, *disp, e);
 }
 
+namespace {
+
+void MeleeEnd(TweakSync& s, Engine& e) {
+  e.MeleeEnd();
+  if (s.flags & 1) {
+    s.flags &= 0xfe;
+    e.MeleeFlagEnd();
+  }
+}
+
+float VyLimit(sf lim, float vy) { return float(fmin_sse(fmax_sse(-lim, sf(vy)), lim)); }
+
+}  // namespace
+
+void EndWarp(TweakSync& s, Engine& e) {
+  MeleeEnd(s, e);
+  e.StateExit();
+  e.ClearMoverFlags(0xffffff5f);
+  s.f454 &= 0xdf;
+  s.flags &= 0xbf;
+  const sf t1 = e.AnimTime();
+  const sf t0 = e.AnimTime();
+  const Vec3 r = e.AnimRootDelta(float(t0 - sf(FloatFromBits(0x3d872b02))), float(t1));
+  const sf lim = fabs_bits(sf(r.y) * sf(FloatFromBits(0x41726c9b)));
+  e.SetMoverVyLimit(VyLimit(lim, e.MeleeVelocity(FloatFromBits(0x3d872b02)).y));
+  e.ResetRootState(true);
+  e.SetPhase(s, 2);
+}
+
+void EndWarpAir(TweakSync& s, Engine& e) {
+  if (!(sf(0.0f) > sf(e.Mover().f6dc))) {
+    s.f56c = 2;
+    EndWarp(s, e);
+    return;
+  }
+  MeleeEnd(s, e);
+  e.StateExit();
+  s.flags &= 0xbf;
+  const sf t1 = sf(e.AnimTime()) + sf(FloatFromBits(0x3d072b02));
+  const sf t0 = e.AnimTime();
+  const Vec3 r = e.AnimRootDelta(float(t0), float(t1));
+  const sf lim = fabs_bits(sf(r.y) * sf(FloatFromBits(0x41f26c9b)));
+  e.SetMoverVyLimit(VyLimit(lim, e.MoverVelocity().y));
+  e.AirClip();
+  e.SetPhase(s, 4);
+}
+
+void Step(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e) {
+  // vcomiss + jb: an unordered time does not advance the phase.
+  if (int8_t(s.phase) == 0) {
+    if (sf(e.AnimTime()) >= sf(s.startTime)) WarpSetup(s, e);
+  } else if (int8_t(s.phase) == 1) {
+    if (s.flags & 4) {
+      if (s.f56c == 2) {
+        EndWarp(s, e);
+      } else if (s.f56c == 4) {
+        EndWarpAir(s, e);
+      } else {
+        e.MeleeEnd();
+        if (s.object == 0) e.VerticalRelease();
+        e.ResetRootState(false);
+        if (s.flags & 1) {
+          s.flags &= 0xfe;
+          e.MeleeFlagEnd();
+        }
+        e.SetPhase(s, 3);
+      }
+    }
+    if (!(s.flags & 4) && sf(e.AnimTime()) >= sf(s.endTime)) s.flags |= 4;
+  }
+  switch (int8_t(s.phase)) {
+    case 0:
+      UpdateTarget(s, e);
+      Phase0(s, disp, dir, flag, dt, e);
+      break;
+    case 1:
+      UpdateTarget(s, e);
+      Phase1(s, disp, dir, flag, dt, e);
+      break;
+    case 4:
+      if (!(sf(0.0f) > sf(e.Mover().f6dc))) {
+        e.ClearMoverFlags(0xfff7ff5f);
+        s.f454 &= 0xdf;
+        e.LandClip();
+        e.SetPhase(s, 2);
+      }
+      [[fallthrough]];
+    case 2:
+    case 3:
+      Phase2(s, disp, dir, flag, dt, e);
+      break;
+  }
+}
+
 }  // namespace msm2::swingkick

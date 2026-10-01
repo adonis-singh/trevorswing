@@ -19,7 +19,8 @@ struct TweakSync {
   Vec3 probePos;        // +0x3d4 trajectory probe (state at +0x188) hit position
   uint8_t pad3e0[0x42c - 0x3e0];
   uint8_t probeHit;     // +0x42c
-  uint8_t pad42d[0x455 - 0x42d];
+  uint8_t pad42d[0x454 - 0x42d];
+  uint8_t f454;         // +0x454 bit 5 cleared when the warp ends
   uint8_t f455;         // +0x455 bit 7: AlignFrame runs once (flags bit 1)
   uint8_t pad456[0x45c - 0x456];
   launch::MotionWarp warp;  // +0x45c phase 1 motion warp toward target
@@ -62,7 +63,7 @@ struct TweakSync {
 };
 static_assert(offsetof(TweakSync, locator) == 0x554 &&
               offsetof(TweakSync, object) == 0x13c && offsetof(TweakSync, move) == 0x140 &&
-              offsetof(TweakSync, f455) == 0x455 && offsetof(TweakSync, offset) == 0x53c && offsetof(TweakSync, approach) == 0x548 &&
+              offsetof(TweakSync, f454) == 0x454 && offsetof(TweakSync, f455) == 0x455 && offsetof(TweakSync, offset) == 0x53c && offsetof(TweakSync, approach) == 0x548 &&
               offsetof(TweakSync, heading) == 0x144 && offsetof(TweakSync, probePos) == 0x3d4 &&
               offsetof(TweakSync, probeHit) == 0x42c && offsetof(TweakSync, warp) == 0x45c &&
               offsetof(TweakSync, sweeps) == 0x4fc &&
@@ -158,6 +159,21 @@ struct Engine {
   // 0xf3d860(hunter, &point, -1, -1).
   virtual void HuntTarget(uint32_t handle) = 0;
   virtual void HuntPoint(const Vec3& p) = 0;
+  // vf30 transitions. The melee component is [cache+0xf0], the root component 0x29bd7b0(+0x458).
+  virtual void MeleeEnd() = 0;                          // 0x10ba7e0, 0x10ba8e0 on the melee component
+  virtual void MeleeFlagEnd() = 0;                      // 0x10ba890(melee component) when it exists
+  virtual void StateExit() = 0;                         // this->vf36 (vtable +0x120)
+  virtual Vec3 MeleeVelocity(float t) = 0;              // melee component vf22(out, t, 1)
+  virtual void ClearMoverFlags(uint32_t keep) = 0;      // MoverStandard +0x77c &= keep
+  virtual void SetMoverVyLimit(float vy) = 0;           // MoverStandard +0x718
+  // Root component: +0xbbc = 0 (clearBbc), +0xba4 == 3 -> 0, +0xba8 == 5 -> 0.
+  virtual void ResetRootState(bool clearBbc) = 0;
+  virtual void VerticalRelease() = 0;                   // 0x1053560([cache+0x228], [this+0x1c], 0)
+  // Anim graph request 0xfbb0a0([cache+0x1f0], hash), 0x369ce70(root, 0x3b8958d4, hash, 0), root +0xc8c |= 2,
+  // then 0xaf80f0 on 0x29bd7b0([cache+0x178]+0x60). Air (0x17ea5606) adds the 0.2 s anchor blend 0x369d610;
+  // land (0x28320e0e) clears root +0xbbc first.
+  virtual void AirClip() = 0;
+  virtual void LandClip() = 0;
 };
 
 // 0x32d2100: the warp's position for p at clip time t (p when the sample fails).
@@ -219,5 +235,18 @@ void WindupSetup(TweakSync& s, Engine& e);
 // the root's remaining XZ distance times scale, y + the root's remaining height), WarpSetup when startTime <= 0
 // else WindupSetup, and with hunter == 1 the hunter aims at the target object or at start.
 void Begin(TweakSync& s, Engine& e);
+
+// 0x12593b0, the warp end with f56c == 2: melee end, state exit, mover flags and flags bit 6 cleared, the mover's
+// vertical speed limited to |root vertical speed over the last 0.066 s|, root state reset, phase 2.
+void EndWarp(TweakSync& s, Engine& e);
+// 0x1259180, the warp end with f56c == 4: in the air (mover f6dc < 0) the vertical speed limit from the next
+// 0.033 s of root motion, the air clip and phase 4; otherwise f56c = 2 and EndWarp.
+void EndWarpAir(TweakSync& s, Engine& e);
+
+// vf30 0x1257310, per frame: phase 0 runs WarpSetup once AnimTime reaches startTime; phase 1 sets flags bit 2 once
+// AnimTime reaches endTime and on the next frame ends the warp (EndWarp, EndWarpAir, or the plain melee end into
+// phase 3); then the phase's motion (0/1 with UpdateTarget, 2-4 Phase2; phase 4 on the ground first plays the
+// land clip and returns to phase 2).
+void Step(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e);
 
 }  // namespace msm2::swingkick
