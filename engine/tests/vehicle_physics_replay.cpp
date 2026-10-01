@@ -424,6 +424,10 @@ int main(int argc, char** argv) {
 
   ts::Checker vs_rec{(hook + " original vs recording").c_str()};
   ts::Checker vs_port{(hook + " translation vs original").c_str()};
+  if (port && g_touch) {
+    std::fprintf(stderr, "--port and --touched exclude each other (--touched protects the heap runs)\n");
+    return 2;
+  }
   if (port && !kPorts.count(rva)) {
     std::fprintf(stderr, "no translation of %#lx\n", (unsigned long)rva);
     return 2;

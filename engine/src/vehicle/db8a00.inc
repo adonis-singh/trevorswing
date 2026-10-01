@@ -28,13 +28,16 @@ alignas(16) static const uint8_t k247b6a0[16] = {0xcd, 0xcc, 0xcc, 0x3e, 0x9a, 0
 alignas(16) static const uint8_t k247b6a4[16] = {0x9a, 0x99, 0x19, 0x3e, 0x00, 0x00, 0x48, 0x44, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 alignas(16) static const uint8_t k247b6c0[16] = {0x66, 0x66, 0x66, 0x3f, 0x00, 0x00, 0xc8, 0xc2, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 alignas(16) static const uint8_t k247ee30[16] = {0x00, 0x00, 0x40, 0x3f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+alignas(16) static const uint8_t k247ee6c[16] = {0xdb, 0x0f, 0x49, 0x40, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 alignas(16) static const uint8_t k247ef30[16] = {0x00, 0x00, 0x80, 0x3e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x3f};
 alignas(16) static const uint8_t k247f110[16] = {0xcd, 0xcc, 0x4c, 0x3f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 alignas(16) static const uint8_t k247f1d4[16] = {0xcd, 0xcc, 0x4c, 0x3e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3f};
+alignas(16) static const uint8_t k2489ee0[16] = {0xdb, 0x0f, 0xc9, 0x40, 0xd9, 0x0f, 0xc9, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 alignas(16) static const uint8_t k248a008[16] = {0x00, 0x00, 0x00, 0xc0, 0xca, 0xf2, 0x49, 0x71, 0x33, 0x33, 0xf3, 0x3f, 0x33, 0x33, 0xf3, 0x3f};
 alignas(16) static const uint8_t k248a024[16] = {0x66, 0x66, 0x66, 0xbf, 0x6f, 0x12, 0x03, 0x3b, 0xac, 0xc5, 0x27, 0x37, 0x77, 0xcc, 0x2b, 0x32};
 alignas(16) static const uint8_t k248a034[16] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xfe, 0xff, 0xff, 0xff};
 alignas(16) static const uint8_t k248a054[16] = {0x00, 0x00, 0x70, 0xc1, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff};
+alignas(16) static const uint8_t k2498070[16] = {0xdb, 0x0f, 0xc9, 0xc0, 0xa2, 0xbd, 0x04, 0x40, 0x35, 0xfa, 0x8e, 0xbc, 0x00, 0x00, 0x00, 0x43};
 alignas(16) static const uint8_t k2498078[16] = {0x35, 0xfa, 0x8e, 0xbc, 0x00, 0x00, 0x00, 0x43, 0x00, 0x00, 0x00, 0xc3, 0xf0, 0xb5, 0x11, 0x49};
 alignas(16) static const uint8_t k24980f0[16] = {0x00, 0xfe, 0xff, 0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 alignas(16) static const uint8_t k2498148[16] = {0x00, 0x00, 0xa0, 0xc0, 0x00, 0x00, 0x20, 0x40, 0x00, 0x00, 0x40, 0xbf, 0x00, 0x00, 0xa0, 0xc1};
@@ -9990,13 +9993,15 @@ Ldd8f2b:
     if (!pf) goto Ldd925d;
 Ldd8f4e:
     // dd8f4e: movss xmm1, dword ptr [rsi + 0x1d0]
-    liftUnreached(0xdd8f4e);
+    x[1] = _mm_load_ss(reinterpret_cast<const float*>(P((g[6] + 0x1d0ull))));
     // dd8f56: mulss xmm1, xmm3
-    liftUnreached(0xdd8f56);
+    x[1] = _mm_mul_ss(x[1], x[3]);
     // dd8f5a: test byte ptr [rsi + 0x200], 2
-    liftUnreached(0xdd8f5a);
+    { uint64_t a = static_cast<uint64_t>(rd<uint8_t>((g[6] + 0x200ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(2)) & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
+      cf = of = false;
+    }
     // dd8f61: jne 0x140dd904a
-    liftUnreached(0xdd8f61);
+    if (!zf) goto Ldd904a;
     // dd8f67: mov dword ptr [rsi + 0x68], 0
     liftUnreached(0xdd8f67);
     // dd8f6e: xorps xmm2, xmm2
@@ -10112,34 +10117,34 @@ Ldd9027:
     liftUnreached(0xdd9048);
 Ldd904a:
     // dd904a: mov rax, qword ptr [rsi + 0x120]
-    liftUnreached(0xdd904a);
+    g[0] = static_cast<uint64_t>(rd<uint64_t>((g[6] + 0x120ull)));
     // dd9051: movss xmm2, dword ptr [rax + 0x88]
-    liftUnreached(0xdd9051);
+    x[2] = _mm_load_ss(reinterpret_cast<const float*>(P((g[0] + 0x88ull))));
     // dd9059: mulss xmm2, dword ptr [rsi + 0x13c]
-    liftUnreached(0xdd9059);
+    x[2] = _mm_mul_ss(x[2], _mm_load_ss(reinterpret_cast<const float*>(P((g[6] + 0x13cull)))));
     // dd9061: mulss xmm2, xmm3
-    liftUnreached(0xdd9061);
+    x[2] = _mm_mul_ss(x[2], x[3]);
     // dd9065: addss xmm1, xmm2
-    liftUnreached(0xdd9065);
+    x[1] = _mm_add_ss(x[1], x[2]);
     // dd9069: movss xmm2, dword ptr [rip + 0x16a1f93]
-    liftUnreached(0xdd9069);
+    x[2] = _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k247b004))));
 Ldd9071:
     // dd9071: mulss xmm2, xmm1
-    liftUnreached(0xdd9071);
+    x[2] = _mm_mul_ss(x[2], x[1]);
     // dd9075: mulss xmm2, xmm6
-    liftUnreached(0xdd9075);
+    x[2] = _mm_mul_ss(x[2], x[6]);
     // dd9079: movaps xmm3, xmmword ptr [rip + 0x16a2350]
-    liftUnreached(0xdd9079);
+    x[3] = ld128(reinterpret_cast<uint64_t>(k247b3d0));
     // dd9080: xorps xmm3, xmm0
-    liftUnreached(0xdd9080);
+    x[3] = _mm_xor_ps(x[3], x[0]);
     // dd9083: maxss xmm3, xmm0
-    liftUnreached(0xdd9083);
+    x[3] = _mm_max_ss(x[3], x[0]);
     // dd9087: xorps xmm1, xmm1
-    liftUnreached(0xdd9087);
+    x[1] = _mm_setzero_ps();
     // dd908a: ucomiss xmm2, xmm3
-    liftUnreached(0xdd908a);
+    { float a = lane0(x[2]), b = lane0(x[3]); bool un = a != a || b != b; zf = un || a == b; pf = un; cf = un || a < b; of = sf = false; }
     // dd908d: ja 0x140dd91e8
-    liftUnreached(0xdd908d);
+    if (!cf && !zf) goto Ldd91e8;
     // dd9093: xorps xmm1, xmm1
     liftUnreached(0xdd9093);
     // dd9096: ucomiss xmm0, xmm1
@@ -10282,56 +10287,58 @@ Ldd91e5:
     liftUnreached(0xdd91e5);
 Ldd91e8:
     // dd91e8: movss dword ptr [rsi + 0x170], xmm1
-    liftUnreached(0xdd91e8);
+    _mm_store_ss(reinterpret_cast<float*>(P((g[6] + 0x170ull))), x[1]);
     // dd91f0: cmp byte ptr [rsi + 0x211], 0
-    liftUnreached(0xdd91f0);
+    { uint64_t a = static_cast<uint64_t>(rd<uint8_t>((g[6] + 0x211ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(0)) & 0xffull), r = (a - b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 7) & 1;
+    }
     // dd91f7: je 0x140dd925d
-    liftUnreached(0xdd91f7);
+    if (zf) goto Ldd925d;
     // dd91f9: mulss xmm1, xmm6
-    liftUnreached(0xdd91f9);
+    x[1] = _mm_mul_ss(x[1], x[6]);
     // dd91fd: addss xmm1, dword ptr [rsi + 0x16c]
-    liftUnreached(0xdd91fd);
+    x[1] = _mm_add_ss(x[1], _mm_load_ss(reinterpret_cast<const float*>(P((g[6] + 0x16cull)))));
     // dd9205: movss xmm0, dword ptr [rip + 0x16bee63]
-    liftUnreached(0xdd9205);
+    x[0] = _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2498070))));
     // dd920d: addss xmm0, xmm1
-    liftUnreached(0xdd920d);
+    x[0] = _mm_add_ss(x[0], x[1]);
     // dd9211: movss xmm2, dword ptr [rip + 0x16b0cc7]
-    liftUnreached(0xdd9211);
+    x[2] = _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2489ee0))));
     // dd9219: addss xmm2, xmm1
-    liftUnreached(0xdd9219);
+    x[2] = _mm_add_ss(x[2], x[1]);
     // dd921d: movss xmm3, dword ptr [rip + 0x16a5c47]
-    liftUnreached(0xdd921d);
+    x[3] = _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k247ee6c))));
     // dd9225: movaps xmm4, xmm1
-    liftUnreached(0xdd9225);
+    x[4] = x[1];
     // dd9228: addss xmm4, xmm3
-    liftUnreached(0xdd9228);
+    x[4] = _mm_add_ss(x[4], x[3]);
     // dd922c: xorps xmm5, xmm5
-    liftUnreached(0xdd922c);
+    x[5] = _mm_setzero_ps();
     // dd922f: xorps xmm7, xmm7
-    liftUnreached(0xdd922f);
+    x[7] = _mm_setzero_ps();
     // dd9232: cmpless xmm7, xmm4
-    liftUnreached(0xdd9232);
+    x[7] = _mm_cmple_ss(x[7], x[4]);
     // dd9237: movaps xmm4, xmm7
-    liftUnreached(0xdd9237);
+    x[4] = x[7];
     // dd923a: andps xmm4, xmm1
-    liftUnreached(0xdd923a);
+    x[4] = _mm_and_ps(x[4], x[1]);
     // dd923d: andnps xmm7, xmm2
-    liftUnreached(0xdd923d);
+    x[7] = _mm_andnot_ps(x[7], x[2]);
     // dd9240: orps xmm7, xmm4
-    liftUnreached(0xdd9240);
+    x[7] = _mm_or_ps(x[7], x[4]);
     // dd9243: subss xmm3, xmm1
-    liftUnreached(0xdd9243);
+    x[3] = _mm_sub_ss(x[3], x[1]);
     // dd9247: cmpless xmm5, xmm3
-    liftUnreached(0xdd9247);
+    x[5] = _mm_cmple_ss(x[5], x[3]);
     // dd924c: andps xmm7, xmm5
-    liftUnreached(0xdd924c);
+    x[7] = _mm_and_ps(x[7], x[5]);
     // dd924f: andnps xmm5, xmm0
-    liftUnreached(0xdd924f);
+    x[5] = _mm_andnot_ps(x[5], x[0]);
 Ldd9252:
     // dd9252: orps xmm5, xmm7
-    liftUnreached(0xdd9252);
+    x[5] = _mm_or_ps(x[5], x[7]);
     // dd9255: movss dword ptr [rsi + 0x16c], xmm5
-    liftUnreached(0xdd9255);
+    _mm_store_ss(reinterpret_cast<float*>(P((g[6] + 0x16cull))), x[5]);
 Ldd925d:
     // dd925d: mov eax, dword ptr [rsi + 0x200]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>((g[6] + 0x200ull)))) & 0xffffffffull;
@@ -36779,13 +36786,16 @@ void liftedProcessPhysics(const void* a_rcx, float a_xmm1, uint64_t a_r8, uint64
     liftHostRange(k247b6a4, sizeof k247b6a4);
     liftHostRange(k247b6c0, sizeof k247b6c0);
     liftHostRange(k247ee30, sizeof k247ee30);
+    liftHostRange(k247ee6c, sizeof k247ee6c);
     liftHostRange(k247ef30, sizeof k247ef30);
     liftHostRange(k247f110, sizeof k247f110);
     liftHostRange(k247f1d4, sizeof k247f1d4);
+    liftHostRange(k2489ee0, sizeof k2489ee0);
     liftHostRange(k248a008, sizeof k248a008);
     liftHostRange(k248a024, sizeof k248a024);
     liftHostRange(k248a034, sizeof k248a034);
     liftHostRange(k248a054, sizeof k248a054);
+    liftHostRange(k2498070, sizeof k2498070);
     liftHostRange(k2498078, sizeof k2498078);
     liftHostRange(k24980f0, sizeof k24980f0);
     liftHostRange(k2498148, sizeof k2498148);
