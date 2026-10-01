@@ -4,9 +4,10 @@
 
 - Swarm member `msm2-harness` since 2026-10-01 01:41 (see swarm/board.md).
 - Test set: `data/recordings/testset` is a symlink to `testset.<MMDD-HHMM>` (1c01a41; 3 newest kept).
-  Now testset.1001-1727 = 23 sessions (+ peter_swing_jump_chain, peter_fall_rt170) with the committed specs of
-  11457fb (127.4 GB, 76,303 frames, tests/testset.txt c8aabd3); 1306 and 0954 are the previous ones. Game frame
-  rate in the sets is 34-55 frames/s under the full hook union (swing_jump_chain 17 during a second game's menus).
+  Now testset.1001-1957 = 23 sessions with the committed specs of 45b0896 (44 files, 1,878 hooks; 134.8 GB,
+  76,653 frames), recorded on msm2b in 87 min; 1727 and 1306 are the previous ones. Game rate 24-51 frames/s
+  (median 37) under the full hook union with other games running. No set since 09:54 has a ZipToWall.
+  Next set: + volumes' swing_kick.json (8bc9b49).
 - Memory: the recorder mmaps rec.bin and loads only states.HOOKS for checks (7bcd72b). Anything over
   ~2 GB goes through tools/heavy.sh (lead's rule 10:16; the swarm slice has 36 GB incl. the games).
 - Running a test set: `tmux new-session -d -s harness-rec fish -c 'for i in (seq 5); python3 -u
@@ -28,7 +29,7 @@
   `record_testset.py`; video capture + map; `sidebyside.py`; `ctest_table.py`.
 - Ports: StickWorldDirection 0x144e060 (docs/re/stick.md) and pad -> Input_Axis (docs/re/input.md,
   msm2::input: XInputStick, ShapeStick, SourceValue, MoveStick + Track for hosts). Tests input_stick_oracle,
-  input_stick (17:27 set 2,436,730 / 0), input_pad (4,480,828 / 0). Dev sessions: dev/harness-stick1/2,
+  input_stick (19:57 set 2,447,631 / 0), input_pad (4,497,734 / 0). Dev sessions: dev/harness-stick1/2,
   dev/harness-input2.
 - Build: the shared tree may not configure; I build in the git worktree data/wt-harness (detached HEAD + my
   files copied in), build dir data/build-harness-wt (clang).
