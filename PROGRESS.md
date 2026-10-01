@@ -277,8 +277,8 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
 - PENDING: 12 traversal rows set to 'verified' now read 'ported (tests verified; Feel pending)' (173eca42).
   The user's acceptance procedure (AGENTS.md 'Feel acceptance', 16:15): READY FOR ACCEPTANCE post, user
   verdict on the board.
-- Parachute pack: GTA's skydive task ran under the host clips; the host removes GADGET_PARACHUTE in
-  traversal mode (gta-host ce62fc76, GTA check queued).
+- Parachute pack: GTA's skydive task ran under the host clips; the host hides the pack by restoring ped
+  component 8 in traversal mode (gta-host 826c3632, verified in GTA packcheck-20261001-194047).
 
 ## 2026-10-01 19:50 (lead) Stand-ins on the swing path closed, Peter fall recording
 
