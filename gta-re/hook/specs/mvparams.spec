@@ -90,6 +90,32 @@ hook mv_net 1630ef0
   pre net8 [rdx+8] 0x40
   pre net10 [rdx+0x10] 0x40
   max_calls_per_frame 16
+# Upper body aim pitch subnetwork (upperbodyaimpitch.mrf, definition 0x6bec8ca2). The motion task allocates an aim
+# helper at task+0x2b8 ({.., +0x10 network player, +0x20 pitch, +0x24 clip set}) and inserts it with 0x1639720(aimh,
+# helper, ped, xmm3 blend duration) from 0x190d827: on the onfoothuman buffer, trigger c69950e0 inline, SubNetwork
+# e7d67809 via 0x1630990, float [img+0x47b42a8] = xmm3 inline; clip set variable [img+0x47a06a0] = +0x24 in the new
+# player. Each frame 0x1639d30 (call 0x190e2d4) jumps to 0x1639c40: pitch +0x20 smoothed, sent as float
+# [img+0x47b42ac] to the aim player. Released by 0x162d110(aimh) from 0x190b807, 0x190c736, 0x190d274.
+hook mv_aim_insert 1639720
+  callers 190d82c-190d82d
+  when r8 == [[img+0x434a958]+8]
+  pre regs
+  pre ret rsp 8
+  pre aimh rcx 0x28
+  pre np rdx+0x10 8
+  post aimh @rcx 0x28
+  max_calls_per_frame 4
+hook mv_aim_pitch 1639c40
+  callers 190e2d9-190e2da
+  when rdx == [[img+0x434a958]+8]
+  pre aimh rcx 0x28
+  post aimh @rcx 0x28
+  max_calls_per_frame 4
+hook mv_aim_release 162d110
+  callers 190b80c-190b80d 190c73b-190c73c 190d279-190d27a
+  pre ret rsp 8
+  pre aimh rcx 0x28
+  max_calls_per_frame 16
 # (helper, &id, &id2)
 hook mv_pair 16154b0
   callers 1906000-1910000
