@@ -1,9 +1,9 @@
 // Plays the retargeted MSM2 clips (trevorswing@* dictionaries, installed by anim/pack.py) on the player. While the
-// traversal swings, and after its release until the landing clip, the ported hero graph decides: its newest layer-0
-// instance (the swing's classes, then the release class SwingAnim::jumpEnter requests) plays as a blend of its
-// class's baked grid clips (trevorswing@class, anim/bake_classes.py) weighted by the graph's variables, crossfading
-// in over the instance's blend time from the graph's blend rule, held at the instance's phase every frame. The
-// zip's exit jump / zip / launch / land clips are one-shots started on state changes, blended in over 0.25 s,
+// traversal swings or is in a Jump / Fall state until the landing clip, the ported hero graph decides: its newest
+// layer-0 instance (the swing's classes; the class every Jump / Fall entry requests, SwingAnim::airEnter) plays as a
+// blend of its class's baked grid clips (trevorswing@class, anim/bake_classes.py) weighted by the graph's
+// variables, crossfading in over the instance's blend time from the graph's blend rule, held at the instance's
+// phase every frame. Zip / launch pull / land clips are one-shots started on state changes, blended in over 0.25 s,
 // running on time (the ported states that request them do not drive the graph yet). The traversal moves the ped;
 // the clips have no mover tracks. No GTA natives here: the clips go to a ClipSink (GTA: anim_gta.h; engine:
 // engine/src/game).
@@ -39,8 +39,8 @@ public:
     explicit AnimDriver(ClipSink& sink) : sink_(sink) {}
     // Requests the dictionaries; true once all are resident.
     bool load();
-    // While swinging and after its release, plays swing.current(); other states keep GTA-side one-shots and never
-    // read the graph clips.
+    // While swinging and in the Jump / Fall states, plays swing.current(); other states keep GTA-side one-shots and
+    // never read the graph clips.
     void update(const AnimState& a, const GraphSwingAnim& swing);
     // Grounded handback: land_tocrouch, then GTA locomotion takes over when it ends.
     void land();

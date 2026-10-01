@@ -165,16 +165,6 @@ float GraphSwingAnim::range(uint64_t entity, uint32_t key) {
     return e ? e->time : -1.0f;
 }
 
-void GraphSwingAnim::jumpEnter(const msm2::state::SwingJumpRequest& r) {
-    if (graph_.LayerInstance(0))
-        for (uint32_t h : {0x9cd7d442u, 0xe205dc76u, 0xe2320803u, 0xf8d44865u}) graph_.SetInstanceFlag(h);
-    graph_.SetVarInt(0xe205dc76, (r.flags >> 3) & 1);
-    graph_.SetVarInt(0xe2320803, (r.flags >> 4) & 1);  // SwingRelease_Mirror
-    const ag::Instance* cur = graph_.Current(0);
-    if (cur && cur->cls->hash() == r.anim) return;
-    graph_.Request(r.anim, cur ? 1.0f : 0.0f);
-}
-
 void GraphSwingAnim::airEnter(const msm2::state::FallData& d, uint32_t trackerState) {
     // 0x28db0d0 on layer 0's current instance: these variables stop binding into it. STAND-IN: the 0x28daca0 calls
     // (0xe2e03384, 0x6db5aa73) and the 0x28ce990 tag from the tracker's variable table are not hosted.

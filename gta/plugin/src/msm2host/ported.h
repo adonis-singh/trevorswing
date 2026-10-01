@@ -26,7 +26,6 @@
 
 namespace msm2::state {
 struct FallData;
-struct SwingJumpRequest;
 }
 
 namespace msm2host {
@@ -61,8 +60,6 @@ public:
     // entry: the request's flag variables, then its class (FallVf40 0x12d1d10: d.anim, else Fall_Cycle or Dive by
     // the tracker's jump state) on layer 0 unless layer 0 plays it.
     virtual void airEnter(const msm2::state::FallData& d, uint32_t trackerState) = 0;
-    // The release-only predecessor of airEnter, until AirDriver::onEnter calls airEnter.
-    virtual void jumpEnter(const msm2::state::SwingJumpRequest& r) = 0;
     // Whole-clip root translation of clip `key`: its root track's last sample minus its first, hero space. Throws on
     // a clip with no root track.
     virtual msm2::Vec3 clipRoot(uint32_t key) const = 0;

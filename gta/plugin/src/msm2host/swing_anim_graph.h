@@ -49,7 +49,6 @@ public:
     void initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in, const InitAnimHero& hero) override;
     void tag(uint32_t key, uint32_t value) override { graph_.SetTag(key, value); }
     msm2::animgraph::Graph& heroGraph() override { return graph_; }
-    void jumpEnter(const msm2::state::SwingJumpRequest& r) override;
     void airEnter(const msm2::state::FallData& d, uint32_t trackerState) override;
     msm2::Vec3 clipRoot(uint32_t key) const override;
 
