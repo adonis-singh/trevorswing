@@ -1,7 +1,6 @@
 #include "tse/renderer.h"
 
 #include <algorithm>
-#include <cfloat>
 #include <cmath>
 #include <cstring>
 #include <unordered_set>
@@ -1089,16 +1088,7 @@ struct Renderer::Impl {
             Mat34 em = entityMatrix(e, true);
             Vec3 c = em.apply({a.bsCentre[0], a.bsCentre[1], a.bsCentre[2]});
             float rad = a.bsRadius * std::max(e.scaleXY, e.scaleZ);
-            bool inView = inFrustum(g, c, rad);
-            if (inView) {
-                Vec3 mn{FLT_MAX, FLT_MAX, FLT_MAX}, mx{-FLT_MAX, -FLT_MAX, -FLT_MAX};
-                for (int i = 0; i < 8; i++) {
-                    Vec3 p = em.apply({i & 1 ? a.bbMax[0] : a.bbMin[0], i & 2 ? a.bbMax[1] : a.bbMin[1], i & 4 ? a.bbMax[2] : a.bbMin[2]});
-                    mn = {std::min(mn.x, p.x), std::min(mn.y, p.y), std::min(mn.z, p.z)};
-                    mx = {std::max(mx.x, p.x), std::max(mx.y, p.y), std::max(mx.z, p.z)};
-                }
-                inView = occlusion.aabb(mn, mx, Occlusion::kEntityBias);
-            }
+            bool inView = inFrustum(g, c, rad) && occlusion.entity(e, a);
             bool inCascade[kCascades];
             bool anyCascade = false;
             for (int i = 0; i < kCascades; i++) anyCascade |= inCascade[i] = cs.touches(i, c, rad);

@@ -32,7 +32,8 @@ public:
     // fn_2c15c0, bias 0): false when the box's silhouette is off one screen edge or no buffer sample inside it is
     // farther than the box's nearest point less bias.
     bool aabb(Vec3 mn, Vec3 mx, float bias) const;
-    static constexpr float kEntityBias = 0;  // context 0x143ed9b00 +0x2aac
+    // fn_946680 in the main view: the box around the entity's transformed archetype bounds
+    bool entity(const fmt::Entity& e, const fmt::Archetype& a) const;
     struct ClipVert {
         float x, y, z, w;
     };

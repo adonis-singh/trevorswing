@@ -54,6 +54,7 @@ constexpr uint8_t kEdgeSets[6][10] = {{0, 1, 2, 0, 1, 2, 0, 1, 2, 0}, {0, 1, 2, 
 constexpr float kCellsX = Occlusion::kW / 2, kCellsY = Occlusion::kH / 2;
 // fn_1f037f0's screen rect (context +0xc0) and nearest tested depth (+0xf0)
 constexpr float kBoxRect[4] = {0, 0, kCellsX, kCellsY}, kBoxDepthMin = 0;
+constexpr float kEntityBias = 0;  // fn_946680's depth bias, context +0x2aac
 
 Vec3 sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 Vec3 add(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
@@ -373,6 +374,17 @@ bool Occlusion::aabb(Vec3 mn, Vec3 mx, float bias) const {
                         if (in && cell(x, y, l) < limit) return true;
                     }
     return false;
+}
+
+bool Occlusion::entity(const fmt::Entity& e, const fmt::Archetype& a) const {
+    Mat34 m = entityMatrix(e, true);
+    Vec3 mn{FLT_MAX, FLT_MAX, FLT_MAX}, mx{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+    for (int i = 0; i < 8; i++) {
+        Vec3 p = m.apply({i & 1 ? a.bbMax[0] : a.bbMin[0], i & 2 ? a.bbMax[1] : a.bbMin[1], i & 4 ? a.bbMax[2] : a.bbMin[2]});
+        mn = {std::min(mn.x, p.x), std::min(mn.y, p.y), std::min(mn.z, p.z)};
+        mx = {std::max(mx.x, p.x), std::max(mx.y, p.y), std::max(mx.z, p.z)};
+    }
+    return aabb(mn, mx, kEntityBias);
 }
 
 bool Occlusion::light(uint8_t type, Vec3 pos, Vec3 dir, float radius, float cosOuter, float extent) const {
