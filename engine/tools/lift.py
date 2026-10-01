@@ -885,12 +885,11 @@ class Lifter:
             if rva in self.sites:
                 st = self.sites[rva]
                 if st.startswith("@"):
-                    if op.type != x86.X86_OP_MEM:
-                        raise SystemExit(f"--site @ at 0x{rva:x} needs a call through memory")
                     cases = " ".join(f"case {t:#x}: {self.callee(t, rva)} break;"
                                      for t in (int(a, 16) for a in st[1:].split(",")))
-                    E(f"switch (liftCode(rd<uint64_t>({self.addr(i, op)}))) {{ {cases} "
-                      f"default: liftBadTarget({rva:#x}, liftCode(rd<uint64_t>({self.addr(i, op)}))); }}")
+                    target = (f"rd<uint64_t>({self.addr(i, op)})" if op.type == x86.X86_OP_MEM
+                              else self.iread(i, op))
+                    E(f"switch (liftCode({target})) {{ {cases} default: liftBadTarget({rva:#x}, liftCode({target})); }}")
                 else:
                     E(st)
                 return

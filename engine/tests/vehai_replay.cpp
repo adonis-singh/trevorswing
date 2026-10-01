@@ -12,8 +12,9 @@
 // is stopped and counted as a fault at address ~0 (loops over stale snapshot data).
 // --missing out: heap pages no dump or snapshot page covers and image .data pages no dump or snapshot page covers,
 // as live addresses, for gta_traffic_session.py's snapshot fetch.
-// --trace out: every call is single-stepped; the image instructions (RVAs, lift.py --executed) and indirect-call
-// targets of the calls that ran to the end are written to out and out.icalls.
+// --trace out: every call is single-stepped; the image instructions (RVAs, lift.py --executed) and the targets of
+// indirect calls and jumps (site RVA, target) of the calls whose step ran to the end are written to out and
+// out.icalls (engine/tools/traffic/icall_sites.py turns them into lift.py --site arguments).
 //   tse_vehai_replay <recording dir> <GTA5_Enhanced.dump.exe> [--calls N] [--missing out] [--trace out]
 #include <setjmp.h>
 #include <signal.h>
@@ -98,10 +99,11 @@ std::vector<uint64_t> g_steps;                          // image RVAs single-ste
 std::set<std::pair<uint64_t, uint64_t>> g_icalls_call;  // (site RVA, target address) in this call
 uint64_t g_prev = 0;
 
+// Indirect call (ff /2) or jump (ff /4: jump tables and virtual tail calls).
 bool indirect_call(uint64_t at) {
   const uint8_t* p = (const uint8_t*)at;
   if ((p[0] & 0xf0) == 0x40) p++;
-  return p[0] == 0xff && ((p[1] >> 3) & 7) == 2;
+  return p[0] == 0xff && (((p[1] >> 3) & 7) == 2 || ((p[1] >> 3) & 7) == 4);
 }
 
 void on_alarm(int, siginfo_t*, void* ctx) {

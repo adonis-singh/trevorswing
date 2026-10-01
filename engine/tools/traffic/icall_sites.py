@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""lift.py --site arguments from a traced call's indirect calls and jumps (tse_vehai_replay --trace out ->
+out.icalls, lines "SITE rva TARGET" or "SITE ADDRESS" for targets outside the image). One argument per site,
+dispatching on the observed targets: --site SITE=@T1,T2,... Jumps whose targets are all inside the site's own
+function are jump tables (lift.py decodes those itself) and are left out. Targets outside the image (the replay's
+stubs, ucrtbase) are printed to stderr; the caller decides what those sites become.
+
+  python3 engine/tools/traffic/icall_sites.py <out.icalls>
+"""
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "gta-re"))
+from gta5 import img  # noqa: E402
+
+
+def kind(im, site):
+    b = im.bytes(site, 3)
+    p = 1 if b[0] & 0xF0 == 0x40 else 0
+    if b[p] != 0xFF:
+        raise SystemExit(f"site {site:#x}: not an ff call/jmp")
+    return {2: "call", 4: "jmp"}[(b[p + 1] >> 3) & 7]
+
+
+def main(path):
+    im = img()
+    targets, outside = defaultdict(set), defaultdict(set)
+    for line in Path(path).read_text().split("\n"):
+        if not line:
+            continue
+        f = line.split()
+        site = int(f[0], 16)
+        if f[1] == "rva":
+            targets[site].add(int(f[2], 16))
+        else:
+            outside[site].add(int(f[1], 16))
+    for site in sorted(set(targets) | set(outside)):
+        if outside[site]:
+            print(f"site {site:#x} ({kind(im, site)}): targets outside the image "
+                  + ",".join(f"{t:#x}" for t in sorted(outside[site])), file=sys.stderr)
+            continue
+        ts = targets[site]
+        if kind(im, site) == "jmp" and all(im.func_of(t) == im.func_of(site) for t in ts):
+            continue
+        print(f"--site {site:x}=@" + ",".join(f"{t:x}" for t in sorted(ts)))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])
