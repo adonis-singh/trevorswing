@@ -17,6 +17,7 @@ hook HeroStateSwingLocal_CheckTransitions 1330070
   pre  lead   img+0xb24710c 4
   pre  pslot  [[rcx+0x10]+0x80]+0x3740 0x40
   pre  proc   [[[rcx+0x10]+0x80]+0x3748] 0x2f0
+  pre  ab     [rcx+0x3b8] 0x28
   post regs
   post drv    @rcx 0x730
 hook Swing_ComputeRelease 1338830
@@ -186,6 +187,10 @@ hook fn_1339930 1339930
   pre  regs
   post regs
   post drv    @rcx 0x730
+# AutoRelease's volume height query (also zip.spec): rcx = driver +0x3c8.
+hook zip_volh 1007ff0
+  pre  regs
+  post regs
 hook fn_f30f70 f30f70
   pre  regs
   post regs

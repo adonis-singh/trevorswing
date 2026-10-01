@@ -48,9 +48,9 @@ bool SwingCheckTransitions(SwingLocal& s, const TransitionManager& tm, SwingExit
   int arc;
   if (env.ColliderLine() && !forced && F(0x3dcccccd) > s.attachSpeed) {  // 0.1
     lineBroken = true;
-    arc = env.AutoRelease();
+    arc = SwingAutoRelease(s, env);
   } else {
-    arc = env.AutoRelease();
+    arc = SwingAutoRelease(s, env);
     lineBroken = false;
   }
   bool jumpRelease = forced || arc == 1;  // r12b

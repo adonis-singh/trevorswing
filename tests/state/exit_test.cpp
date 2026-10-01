@@ -25,6 +25,7 @@ struct RecordedEnv final : SwingExitEnv {
   uint32_t rng[4];
   float trigger, lead;
   uint8_t proc[0x2f0];
+  alignas(16) uint8_t ab[0x28];
   std::unique_ptr<st::ReleaseInputs> rel;
 
   RecordedEnv(const st::Node& c, ts::Checker& chk, SwingLocal& s, const ts::Recording& rec)
@@ -45,6 +46,8 @@ struct RecordedEnv final : SwingExitEnv {
     }
     auto pd = c.pre_dump("proc");
     std::memcpy(proc, pd.data(), sizeof proc);
+    auto abd = c.pre_dump("ab");
+    std::memcpy(ab, abd.data(), sizeof ab);
     clk = st::load<ActorClock>(c.pre_dump("actor"), 0x90);
     gtime = st::load<double>(c.pre_dump("clock"));
     mover = st::load<MoverStandard>(c.pre_dump("mover"));
@@ -109,12 +112,14 @@ struct RecordedEnv final : SwingExitEnv {
     collider(k);
     return al(k);
   }
-  int AutoRelease() override {
-    auto k = take("fn_1339930");
-    if (!k) return 0;
-    auto d = k->post_dump("drv");
-    std::memcpy(&s, d.data(), sizeof s);
-    return (int)(k->post_regs().rax & 0xff);
+  const msm2::SwingAutoBreakParams& AutoBreak() override {
+    return *reinterpret_cast<const msm2::SwingAutoBreakParams*>(ab);
+  }
+  float VolumeHeight() override {
+    auto k = take("zip_volh");
+    if (!k) return 0.0f;
+    arg(k, k->pre_regs().rcx, s.f3c8, "rcx");
+    return k->post_regs().xmm_f(0);
   }
   bool WallHit(uint8_t hit[0x40]) override {
     auto k = take("fn_1466b70");
@@ -266,9 +271,9 @@ static const std::set<std::string> kHooks = {
       "TM_TransitionJump", "TM_TransitionSwingCorner", "TM_TransitionSwingJump", "TM_TransitionWallRun",
       "fn_11074a0", "fn_110aa60", "fn_110af30", "fn_110c510", "fn_110c8a0", "fn_110dd50", "fn_111b2c0",
       "fn_111d9d0", "fn_111f540", "fn_111f910", "fn_111fcb0", "fn_1120100", "fn_1120960", "fn_11210b0",
-      "fn_1121400", "fn_112c7e0", "fn_112ede0", "fn_1130c50", "fn_1138d30", "fn_1339930", "fn_1466b70",
+      "fn_1121400", "fn_112c7e0", "fn_112ede0", "fn_1130c50", "fn_1138d30", "fn_1466b70",
       "fn_1468470", "fn_1596290", "fn_f2f010", "fn_f2fcf0", "fn_f30f70", "fn_f37b80",
-      "hero_request_transition", "tm_pointlaunch", "zip_tm_webzip"};
+      "hero_request_transition", "tm_pointlaunch", "zip_tm_webzip", "zip_volh"};
 
 int main(int argc, char** argv) {
   if (argc != 3) return 2;

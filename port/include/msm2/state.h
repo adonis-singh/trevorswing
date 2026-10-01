@@ -8,6 +8,10 @@
 
 #include "msm2/math.h"
 
+namespace msm2 {
+struct SwingAutoBreakParams;  // msm2/swing_layout.h
+}
+
 namespace msm2::state {
 
 // ---- engine objects ---------------------------------------------------------------------------------
@@ -131,10 +135,11 @@ struct SwingLocal {
   uint8_t driverF100;  // +0x100 StateDriverBase::OnEnter: TransitionData +0x21
   uint8_t pad101[0x108 - 0x101];
   float messageTime; // +0x108 StateDriver: game time of the last update message (-1 = none)
-  uint8_t pad10c[0x3c0 - 0x10c];
+  uint8_t pad10c[0x3b8 - 0x10c];
+  uint64_t autobreak;    // +0x3b8 SwingAutoBreakParams* (trk+0x548)
   float floorClearance;  // +0x3c0
   uint8_t pad3c4[0x3c8 - 0x3c4];
-  uint64_t f3c8;     // +0x3c8
+  uint64_t f3c8;     // +0x3c8 volume containing the hero (0x1007ee0), 0 = none
   float apexCap;     // +0x3d0 world height the release apex may not exceed (1e30 = none)
   uint8_t pad3d4[0x404 - 0x3d4];
   Vec3 f404;         // +0x404 Swing_ArcAngles second input
@@ -439,7 +444,8 @@ struct SwingExitEnv {
   virtual bool AssistMode() = 0;               // 0x1138d30: game setting 0x59 == 1
   virtual bool HandleAlive(uint32_t h) = 0;    // 0x28a8970(&h) != null
   virtual bool ColliderLine() = 0;             // 0x1468470(SwingCollider driver+0x140)
-  virtual int AutoRelease() = 0;               // 0x1339930(driver): 0 none, 1 jump release, 2 release
+  virtual const msm2::SwingAutoBreakParams& AutoBreak() = 0;  // [driver+0x3b8]
+  virtual float VolumeHeight() = 0;            // 0x1007ff0(driver+0x3c8): height limit of the hero's volume
   virtual bool WallHit(uint8_t hit[0x40]) = 0;  // 0x1466b70(SwingCollider, hit)
   virtual uint64_t DashTarget() = 0;           // 0x28a8970(0x1048510(cache+0x128 obj, &tmp, 0x16, 0)) or 0
   virtual bool DashButton() = 0;               // 0x1056910(cache+0x68, 0x775e96e1, 1)
@@ -492,6 +498,11 @@ struct SwingExitEnv {
 
 // 0x1330070. Returns true when a transition was taken.
 bool SwingCheckTransitions(SwingLocal& s, const TransitionManager& tm, SwingExitEnv& env);
+
+// 0x1339930, called by CheckTransitions every frame: 0 keep swinging, 1 jump release (speed above
+// ToJumpSpeed), 2 release. Sets apexCap (1e30, or the volume height - 2.5 when it runs ComputeRelease to
+// test the release apex on an upswing).
+int SwingAutoRelease(SwingLocal& s, SwingExitEnv& env);
 
 // ---- HeroTransitionManager::TransitionSwing 0x1119d70 -----------------------------------------------
 

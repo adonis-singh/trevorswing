@@ -640,7 +640,8 @@ private:
     bool AssistMode() override { return false; }
     bool HandleAlive(uint32_t) override { return true; }
     bool ColliderLine() override { return msm2::attach::collider_line_broken(d().collider, dt_, cq_); }
-    int AutoRelease() override { return 0; }  // STAND-IN: 0x1339930 not ported yet (no automatic release)
+    const msm2::SwingAutoBreakParams& AutoBreak() override { return trk().autobreak; }
+    float VolumeHeight() override { throw std::runtime_error("volume height without a volume object"); }
     bool WallHit(uint8_t hit[0x40]) override {
         Vec3 n;
         bool h = msm2::attach::collider_wall_hit(d().collider, cq_, &n);
