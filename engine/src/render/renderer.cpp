@@ -260,7 +260,7 @@ struct Renderer::Impl {
     VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE,
                pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE,
                pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE, pPerlin = VK_NULL_HANDLE, pBloom = VK_NULL_HANDLE,
-               pBloomAdd = VK_NULL_HANDLE, pHat = VK_NULL_HANDLE, pSkyDisc = VK_NULL_HANDLE;
+               pBloomAdd = VK_NULL_HANDLE, pHat = VK_NULL_HANDLE, pSkyDisc = VK_NULL_HANDLE, pGbufferTwoSided = VK_NULL_HANDLE;
     vk::Image shadowAtlas, perlinMap;
     vk::Buffer globalsBuf, exposureBuf, skyBuf, hatMeshBuf;
     uint32_t skyIndexCount = 0;
@@ -339,7 +339,7 @@ struct Renderer::Impl {
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
         for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pPerlin,
-                             pBloom, pBloomAdd, pHat, pSkyDisc})
+                             pBloom, pBloomAdd, pHat, pSkyDisc, pGbufferTwoSided})
             vkDestroyPipeline(ctx.dev, p, nullptr);
         ctx.destroy(shadowAtlas);
         ctx.destroy(perlinMap);
@@ -533,6 +533,7 @@ struct Renderer::Impl {
         std::vector<VkFormat> colors;
         std::vector<VkPipelineColorBlendAttachmentState> blend;
         bool shadowDepth = false;  // standard depth (0 at the sun end), slope-scaled bias
+        bool cullBack = false;
     };
 
     VkPipeline graphics(const PipeDesc& d) {
@@ -561,7 +562,8 @@ struct Renderer::Impl {
         vp.viewportCount = vp.scissorCount = 1;
         VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
         rs.polygonMode = VK_POLYGON_MODE_FILL;
-        rs.cullMode = VK_CULL_MODE_NONE;
+        rs.cullMode = d.cullBack ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
+        rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
         rs.lineWidth = 1.0f;
         if (d.depthBias) {
             rs.depthBiasEnable = VK_TRUE;
@@ -621,8 +623,16 @@ struct Renderer::Impl {
         over.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
         VkPipelineColorBlendAttachmentState none{};
         std::vector<VkFormat> gb(kGbufFormats, kGbufFormats + 4);
-        pGbuffer = graphics({kGbufferVert, kGbufferFrag, sizeof(kGbufferVert), sizeof(kGbufferFrag), true, true, true, false, gb, {opaque, opaque, opaque, opaque}});
-        pDecal = graphics({kGbufferVert, kGbufferFrag, sizeof(kGbufferVert), sizeof(kGbufferFrag), true, true, false, true, gb, {over, over, over, none}});
+        // Rasterizer states of the fxdb effect records: none for the map effects (the default culls back faces), cull
+        // none among the trees effects' records; trees are drawn two-sided (which record their deferred passes select
+        // is not decoded)
+        PipeDesc gd{kGbufferVert, kGbufferFrag, sizeof(kGbufferVert), sizeof(kGbufferFrag), true, true, true, false, gb, {opaque, opaque, opaque, opaque}};
+        pGbufferTwoSided = graphics(gd);
+        gd.cullBack = true;
+        pGbuffer = graphics(gd);
+        PipeDesc dd{kGbufferVert, kGbufferFrag, sizeof(kGbufferVert), sizeof(kGbufferFrag), true, true, false, true, gb, {over, over, over, none}};
+        dd.cullBack = true;
+        pDecal = graphics(dd);
         pLighting = graphics({kFullscreenVert, kLightingFrag, sizeof(kFullscreenVert), sizeof(kLightingFrag), false, false, false, false, {kHdr}, {opaque}});
         pSky = graphics({kSkyVert, kSkyFrag, sizeof(kSkyVert), sizeof(kSkyFrag), false, false, false, false, {kHdr}, {opaque}});
         // sky + 0x65c: colour src x dest alpha + dst, alpha src
@@ -1012,7 +1022,7 @@ struct Renderer::Impl {
 
         // draw list: LOD walk, frustum cull, stream in what the frame uses
         std::vector<DrawData> draws;
-        std::vector<VkDrawIndexedIndirectCommand> opaque, decal;
+        std::vector<VkDrawIndexedIndirectCommand> opaque, twoSided, decal;
         std::vector<std::pair<float, VkDrawIndexedIndirectCommand>> alpha;  // drawn back to front after the decals
         std::vector<VkDrawIndexedIndirectCommand> shadow[kCascades];
         auto visible = world.visibleEntities(cam.eye);
@@ -1075,7 +1085,7 @@ struct Renderer::Impl {
                     VkDrawIndexedIndirectCommand cmd{geo.indexCount, 1, places[k].firstIndex, places[k].vertexOffset, static_cast<uint32_t>(draws.size())};
                     if (drawView) {
                         if (mat.cls == MatClass::Alpha) alpha.push_back({dist, cmd});
-                        else (mat.cls == MatClass::Decal ? decal : opaque).push_back(cmd);
+                        else (mat.cls == MatClass::Decal ? decal : (mat.flags & DF::Tree) ? twoSided : opaque).push_back(cmd);
                         tris += geo.indexCount / 3;
                     }
                     if (drawShadow)
@@ -1124,6 +1134,7 @@ struct Renderer::Impl {
         std::memcpy(drawBuf.mapped, draws.data(), draws.size() * sizeof(DrawData));
         const size_t cmdSize = sizeof(VkDrawIndexedIndirectCommand);
         std::vector<VkDrawIndexedIndirectCommand> allCmds = opaque;
+        allCmds.insert(allCmds.end(), twoSided.begin(), twoSided.end());
         allCmds.insert(allCmds.end(), decal.begin(), decal.end());
         size_t shadowFirst[kCascades];
         for (int i = 0; i < kCascades; i++) {
@@ -1281,8 +1292,11 @@ struct Renderer::Impl {
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pGbuffer);
         if (!opaque.empty()) vkCmdDrawIndexedIndirect(cb, cmdBuf.buf, 0, static_cast<uint32_t>(opaque.size()), cmdSize);
         drawDyn(dynOpaque);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pGbufferTwoSided);
+        if (!twoSided.empty()) vkCmdDrawIndexedIndirect(cb, cmdBuf.buf, opaque.size() * cmdSize, static_cast<uint32_t>(twoSided.size()), cmdSize);
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pDecal);
-        if (!decal.empty()) vkCmdDrawIndexedIndirect(cb, cmdBuf.buf, opaque.size() * cmdSize, static_cast<uint32_t>(decal.size()), cmdSize);
+        if (!decal.empty())
+            vkCmdDrawIndexedIndirect(cb, cmdBuf.buf, (opaque.size() + twoSided.size()) * cmdSize, static_cast<uint32_t>(decal.size()), cmdSize);
         drawDyn(dynDecal);
         vkCmdEndRendering(cb);
 
