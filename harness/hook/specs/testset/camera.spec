@@ -240,6 +240,34 @@ hook cam_cut 105bf70
   pre  regs
   pre  ret rsp 8
   pre  dir r8 12
+# CameraTargetBlender (0x130) update 0x33343f0(blender, out, target, r9b) from the batch 0x3333460; +0x48 is the
+# pivot target 0x3333780 returns. am = the owner actor's matrix, tgt = the CameraTarget's vtable pointer. The
+# mid-function hooks take the engine reads right after each call: State_Dt (xmm0), target vf 0x50 position,
+# vf 0x58 matrix, vf 0x60 vector; in the tracking step 0x3334c70 vf 0x98 offset, vf 0x58 matrix, vf 0x60 vector,
+# vf 0x68 velocity.
+hook ctb_update 33343f0
+  pre  regs
+  pre  b rcx 0x130
+  pre  am [[rcx+0x10]] 0x40
+  pre  tgt r8 8
+  post b @rcx 0x130
+  post out @rdx 12
+hook ctb_dt 3334421
+  pre  regs
+hook ctb_p 333457d
+  pre  p rsp+0x30 12
+hook ctb_m 3334598
+  pre  m rsp+0x60 0x30
+hook ctb_v 33346c3
+  pre  v rax 12
+hook ctb_o 3334ce6
+  pre  o rsp+0x100 12
+hook ctb_m2 3334d30
+  pre  m rsp+0x110 0x40
+hook ctb_v2 3334d6b
+  pre  v rax 12
+hook ctb_vel 3335651
+  pre  v rsp+0xf0 12
 # 0x1062ef0 after the getters: al wingsuit flag, cl swing state, esi mode, rbx / r12 / r13 / r14 / r15 the comp /
 # airborne / mode 2 / wingsuit / swing assets, gnd the ground asset (0x107d9e0), comp [[cm+0x78]+0x120]+0x68, refs
 # the asset references +0x140..+0x260 of [[cm+0x78]+0x80]+0x48.
