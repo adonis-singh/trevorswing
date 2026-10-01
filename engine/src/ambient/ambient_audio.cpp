@@ -12,9 +12,6 @@
 #include "msm2/math.h"
 #include "tse/gta_image.h"
 
-extern "C" float msm2cam_wine_acosf(float x);
-extern "C" float msm2cam_wine_atan2f(float y, float x);
-
 namespace tse::audio {
 
 #include "../core/lifted/runtime.h"
@@ -69,8 +66,8 @@ void liftBadTarget(uint64_t site, uint64_t target) {
 
 float crtSinf(float x) { return msm2::crt_sinf(x); }
 float crtCosf(float x) { return msm2::crt_cosf(x); }
-float crtAcosf(float x) { return msm2cam_wine_acosf(x); }
-float crtAtan2f(float y, float x) { return msm2cam_wine_atan2f(y, x); }
+float crtAcosf(float x) { return msm2::crt_acosf(x); }
+float crtAtan2f(float y, float x) { return msm2::crt_atan2f(y, x); }
 float crtPowf(float x, float y) { return msm2::crt_powf(x, y); }
 
 // Windows TEB for gs operands: +0x58 TLS array, every slot the same block; +0x638 thread statics initialised,
