@@ -282,3 +282,6 @@ dev/wallprobe-5 (spec e7dddcd): `wallhunter_rec` 468,290 checks 0 mismatches (2,
 1,589 attach tests), `wallprobe_rec` 68,897 checks 0 mismatches. testset.new (union spec 07:06) cannot replay
 either test (no contour collect results, no wh_shape hooks); asked msm2-harness / testset-verify for a re-record
 with wallprobe.spec >= e7dddcd. The contour searches went to swing-port (claimed 09:22).
+SwingPointHunter and DropoffHunter on testset.new (18 sessions): attach_rec 11,840,458 checks, attach_oracle
+250,195,803, attach_point_oracle 2,840,835, dropoff_rec 5,601,232, dropoff_oracle 22,427,286; every stage 0
+mismatches.
