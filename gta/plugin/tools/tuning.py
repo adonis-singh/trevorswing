@@ -9,7 +9,8 @@ File (little endian): "TSTUNE01", HeroTraversalTracker 0x780 (first swing_physic
 (NaN without the perk), f32 game setting 0x5b (driver +0x474), then u32 count + 0x20-byte SwingJumpRedirectZone
 records for the slow and fast zones, u32 count + 0x18-byte SwingJumpWindow records (HeroSwingConfig +0xba8), then
 the pre-state of the first swing entry: HeroStateSwingLocal 0x730, its transition data 0x84, HeroStateSwing processor
-0x2f0, globals 0xb24b632 (2) and 0xb24b63c (0x2c), anim var table [[0x9e9ba70]+0x20]+0x88 (0x100), tracker +0x730 f32.
+0x2f0, globals 0xb24b632 (2) and 0xb24b63c (0x2c), anim var table [[0x9e9ba70]+0x20]+0x88 (0x100), tracker +0x730 f32,
+hero graph bytes +0xa0..+0xaf (16) and globals 0x99e81d8..0x99e81e7 (16) at the first swing animation update.
 """
 import math
 import mmap
@@ -22,11 +23,13 @@ import recording  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 HOOKS = {"swing_physics", "Swing_ComputeRelease", "fn_1f945f0", "fn_1596290", "HeroStateSwingLocal_OnEnter",
-         "HeroStateSwing_OnEnter"}
+         "HeroStateSwing_OnEnter", "anim_swing_update", "anim_swing_vars"}
 # First recorded swing entry: pre-state images the host starts from (label -> size kept).
 ENTRY = {"HeroStateSwingLocal_OnEnter": {"pre drv": 0x730, "pre data": 0x84},
          "HeroStateSwing_OnEnter": {"pre proc": 0x2f0, "pre g632": 2, "pre gcnt": 0x2c, "pre vtbl": 0x100,
-                                    "pre trk730": 4}}
+                                    "pre trk730": 4},
+         "anim_swing_update": {"pre hca0": 16},
+         "anim_swing_vars": {"pre g81d8": 16}}
 
 
 def records(path):
