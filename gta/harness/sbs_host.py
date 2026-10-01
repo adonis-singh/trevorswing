@@ -132,12 +132,11 @@ def run(cfg_path: Path) -> None:
             raise RuntimeError(f"no ground {d:.2f} m ahead of the spot")
         return {"x": x, "y": y, "z": float(r["pos"].split(",")[2]), "heading": sp["heading"]}
 
-    def idle() -> None:
-        for _ in range(60):
-            if parse(send("swing"))["active"] == "0":
-                return
-            frames(10)
-        raise RuntimeError("traversal still active after 600 frames")
+    def idle() -> None:  # a config can end in a state that lasts without input (wall crawl)
+        send("swing_exit")
+        frames(10)
+        if parse(send("swing"))["active"] != "0":
+            raise RuntimeError("traversal still active after swing_exit")
 
     idle()
     s = ahead(0)
