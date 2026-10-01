@@ -25,10 +25,10 @@ bool Landed(const WallRunJumpLocal& d, WallRunJumpLocalCalls& c) {
   const WallRunJumpRemote& r = c.RemoteComponent();
   const sf nx = d.grav_dir.x, ny = d.grav_dir.y, nz = d.grav_dir.z;
   const sf mx = -nx, my = -ny, mz = -nz;
-  const sf plane = ((my * sf(r.land_point.y)) + (mx * sf(r.land_point.x))) + mz * sf(r.land_point.z);
+  const sf plane = ((my * sf(r.pred.land.y)) + (mx * sf(r.pred.land.x))) + mz * sf(r.pred.land.z);
   const Vec3 P = c.Position();
   if (!(((sf(d.vel.y) * ny) + (sf(d.vel.x) * nx)) + sf(d.vel.z) * nz > sf(0.0f))) return false;
-  if (sf(0.03f) > sf(r.land_time)) return true;
+  if (sf(0.03f) > sf(r.pred.timeToLand)) return true;
   const sf e = (((my * sf(P.y)) + (mx * sf(P.x))) + mz * sf(P.z)) - plane;
   return !(e >= sf(0.2f));
 }
@@ -105,9 +105,9 @@ Vec3 JumpMotion(WallRunJumpLocal& d, float dt_, WallRunJumpLocalCalls& c) {
               float(((oz + vz) * sf(0.5f)) * dt)};
   if (((vy * ny) + (vx * nx)) + vz * nz > sf(0.0f)) {
     const WallRunJumpRemote& r = c.Remote();
-    if (r.landed) {
+    if (r.pred.hit) {
       const sf mx = -nx, my = -ny, mz = -nz;
-      const sf plane = ((my * sf(r.land_point.y)) + (mx * sf(r.land_point.x))) + mz * sf(r.land_point.z);
+      const sf plane = ((my * sf(r.pred.land.y)) + (mx * sf(r.pred.land.x))) + mz * sf(r.pred.land.z);
       const Vec3 P = c.Position();
       const sf dist = (((my * sf(P.y)) + (mx * sf(P.x))) + mz * sf(P.z)) - plane;
       const sf px = out.x, py = out.y, pz = out.z;

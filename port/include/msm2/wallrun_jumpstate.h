@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "msm2/landing_predictor.h"
 #include "msm2/math.h"
 #include "msm2/wallrun_layout.h"
 #include "msm2/wallrun_reentry.h"
@@ -48,14 +49,45 @@ struct WallRunJumpLocal {  // 0x218 bytes
   float fall_time;  // +0x214 batch 0x141b790: time with 0x3673dc0(this, 0) true, else 0
 };
 
-struct WallRunJumpRemote {  // 0x480 bytes
-  uint8_t pad_0[0x3d4];
-  Vec3 land_point;  // +0x3d4 landing prediction 0x1455380 (+0x188) +0x24c
-  uint8_t pad_3e0[0x44];
-  float land_time;  // +0x424 prediction +0x29c, 1000 without a landing
-  uint8_t pad_428[0x4];
-  uint8_t landed;  // +0x42c prediction +0x2a4: the trajectory hits
-  uint8_t pad_42d[0x53];
+// The processor; its base is HeroStateWallRunBase (OnEnter 0x1413870, OnExit 0x14138d0, vf20 0x1413920).
+struct WallRunJumpRemote {  // 0x480 bytes, ctor 0x141a370
+  uint8_t pad_0[0x10];
+  uint64_t actor;  // +0x10
+  float time_scale;  // +0x18 the batches pass dt * time_scale
+  uint8_t pad_1c[0x9];
+  uint8_t batch_flags;  // +0x25 the batches skip the processor unless bit 0 is set and bit 1 clear
+  uint8_t pad_26[0xc2];
+  uint8_t state_flags;  // +0xe8 State::OnEnter 0x3673ab0 sets bit 2
+  uint8_t state_e9;  // +0xe9 State::OnEnter: request +0x21
+  uint8_t pad_ea[0x6];
+  uint64_t cache;  // +0xf0 HeroPointerCache
+  uint8_t pad_f8[0x8];
+  uint32_t wall_handle;  // +0x100 base OnEnter: the request's wall entity
+  Mat4 to_world;  // +0x104 wall frame -> world (0x1413920)
+  Mat4 to_local;  // +0x144 its inverse
+  uint8_t pad_184[0x4];
+  predict::TrajectoryResult pred;  // +0x188 landing prediction (phase A 0x141a8b0)
+  uint32_t anim;  // +0x430 request +0x44; 0 when the clip is not found
+  Vec3 grav_dir;  // +0x434 world gravity direction
+  Vec3 l_grav_dir;  // +0x440 gravity direction in the wall frame (minus the request normal)
+  Vec3 vel;  // +0x44c world velocity (receiver: disp / dt)
+  Vec3 l_vel;  // +0x458 velocity in the wall frame (request +0x4c)
+  float fall_speed;  // +0x464 receiver: speed against grav_dir minus dt * grav / 2
+  float grav;  // +0x468 request +0x58, then the message's 0x5bf7469f
+  float clip_land;  // +0x46c clip range 0x4ca735f3 (0.15; half the clip length when not >= 0)
+  float clip_end;  // +0x470 clip range 0x85074850 (-1)
+  uint32_t fx_a;  // +0x474 landing effect handles
+  uint32_t fx_b;  // +0x478
+  uint8_t ev_land;  // +0x47c event 0xc2b52c3b value (0xff none): 1 starts fx_a, 2 fx_b, others both
+  uint8_t ev_stop;  // +0x47d event 0x430d2232 value (0xff none): stops both
+  uint8_t pad_47e[0x2];
+};
+
+// The action message of the batch 0x141b790 (StateDriver_SendMessageA to the processor's vf15).
+struct WallRunJumpMessage {
+  Vec3 disp;  // 0xcb86ef8f
+  Vec3 forward;  // 0xb37847ee
+  float grav;  // 0x5bf7469f
 };
 
 #pragma pack(push, 1)
@@ -107,6 +139,44 @@ struct WallRunJumpLocalCalls : WallRunReentryCalls {
   virtual void SendJumpAction(const Vec3& disp, const Vec3& forward, float grav) = 0;
 };
 
+// The engine side of the processor.
+struct WallRunJumpRemoteCalls {
+  virtual uint32_t ResolveHandle(uint64_t ref) = 0;  // 0x34d2e50(&ref, &out)
+  virtual bool WallTransform(uint32_t handle, Mat4* m, Vec3* scale) = 0;  // as WallRunJumpLocalCalls
+  // 0x119f190(this, &out, handle): with the wall entity's record (0x35357e0) and a mover [cache+0xf8],
+  // 0x3534390(0x35139d0(), handle, 1, 0).
+  virtual void MoverWallAttach(uint32_t handle) = 0;
+  virtual void MoverFlagsSet() = 0;  // 0x119e1c0(actor): MoverStandard (0xc22b320) +0x77c |= 0xa0
+  virtual void MoverFlagsClear() = 0;  // MoverStandard +0x77c &= ~0xa0
+  virtual void MoverWallDetach() = 0;  // 0x119e140(this, 1)
+  virtual void ExitA8() = 0;  // [cache+0xa8] ? vf+0x58(o, 4)
+  virtual void WallInfo(const Vec3& normal, const Vec3& vel_dir) = 0;  // 0xf331d0(actor, &normal, &vel_dir, null)
+  // Animation graph [cache+0x50]: 0x28ce180(g, &h, anim, 1), EntityRegistry_Lookup(0x14ba9da60, h), released by
+  // 0x28cc150(g, h) after the ranges are read. 0: no clip.
+  virtual uint64_t ClipLookup(uint32_t anim) = 0;
+  virtual float ClipRange(uint64_t clip, uint32_t hash) = 0;  // EntityConfig_Range 0x3257000(actor, clip, hash)
+  virtual float ClipLength(uint64_t clip) = 0;  // clip +0x400
+  virtual void AnimRequest(uint32_t anim) = 0;  // AnimGraph_Request(g, &h, anim, 0, -1.0f, 0)
+  virtual float AnimTime() = 0;  // 0x28cc750(g, 0)
+  virtual float AnimRate() = 0;  // 0x28cc700(g, 0)
+  virtual float AnimLength() = 0;  // 0x28cc330(g, 0)
+  virtual void SetAnimRate(float rate) = 0;  // 0x28ce590(g, rate, 0)
+  // Two 0x29b9ef0(this, &desc) registrations of the event callback 0x141a560 (JumpEvent) for the event types
+  // [0x14ba461d0] and [0x14ba461e8].
+  virtual void RegisterEvents() = 0;
+  virtual void Move(const Vec3& disp, const Vec3& forward) = 0;  // MoverStandard_Move([cache+0xf8], .., 0, 0)
+  virtual float Dt() = 0;  // State_Dt 0x29ba820(this)
+  virtual float LandOffset() = 0;  // 0x107dd60(actor component 0xb220220) +0xb0
+  virtual Vec3 ActorPosition() = 0;  // [actor] +0x30; (-1048576, -1048576, -1048576) without a transform
+  virtual void Predict(predict::TrajectoryResult& r, const predict::PredictArgs& a) = 0;  // 0x1455380(actor, ..)
+  // Effect manager [cache+0x2e8]: 0xab25e0(fx, h, 0, 0) stop, 0xaac7a0(fx, h, 3, variant, 0, 0, 0) start,
+  // 0xab5290(fx, h, entity, &p, 0) place.
+  virtual bool HasEffects() = 0;
+  virtual void StopEffect(uint32_t* h) = 0;
+  virtual void StartEffect(uint32_t* h, uint8_t variant) = 0;
+  virtual void PlaceEffect(uint32_t h, uint32_t entity, const Vec3& p) = 0;
+};
+
 // 0x141ba30(this, &out, dt): one step of the arc; returns the displacement. Past the apex (velocity along
 // grav_dir) gravity becomes grav_down; when the remote predicts a landing, the displacement along grav_dir stops
 // at the landing plane. Also calls 0x107dd60([cache+0x80]) and drops the result.
@@ -128,6 +198,22 @@ void JumpUpdate(WallRunJumpLocal& d, float dt, WallRunJumpLocalCalls& c);
 // One driver of the batch 0x141b990: vf19 (0x1415710 with dt * time_scale, which vf19 ignores) under the same
 // flags.
 void JumpRefresh(WallRunJumpLocal& d, WallRunJumpLocalCalls& c);
+
+// 0x1419aa0 (vf11): the base OnEnter (State::OnEnter, the wall handle, vf20, MoverWallAttach, MoverFlagsSet),
+// the arc from the request, the clip's ranges, vf20 again, the anim, the predictor reset, the events.
+void JumpProcEnter(WallRunJumpRemote& p, const WallRunJumpEnterRequest& q, WallRunJumpRemoteCalls& c);
+// 0x1419f10 (vf13): the base OnExit 0x14138d0 (its vf18 is empty here) and the effects stopped.
+void JumpProcExit(WallRunJumpRemote& p, WallRunJumpRemoteCalls& c);
+// 0x1419ce0 (vf15): moves the mover by the message's displacement; vel = disp / dt.
+void JumpProcReceive(WallRunJumpRemote& p, const WallRunJumpMessage& m, WallRunJumpRemoteCalls& c);
+// 0x1419f70 (vf20, the batch 0x141a2b0): the wall frame 0x1413920, grav_dir and vel from the wall frame values,
+// WallInfo(-grav_dir, vel along the wall).
+void JumpProcFrame(WallRunJumpRemote& p, WallRunJumpRemoteCalls& c);
+// 0x141a8b0 (the batch 0x141a240; its dt * time_scale goes unused): the landing prediction from the actor, the
+// anim rate 0x141a6e0, the landing effects.
+void JumpProcPredict(WallRunJumpRemote& p, WallRunJumpRemoteCalls& c);
+// 0x141a560: the event callback.
+void JumpEvent(WallRunJumpRemote& p, uint32_t type, uint8_t value);
 
 static_assert(offsetof(WallRunJumpLocal, actor) == 0x10);
 static_assert(offsetof(WallRunJumpLocal, time_scale) == 0x18);
@@ -157,9 +243,30 @@ static_assert(sizeof(WallRunJumpLocal) == 0x218);
 static_assert(offsetof(WallRunJumpEnterRequest, wall_ref) == 0x24);
 static_assert(offsetof(WallRunJumpEnterRequest, vel) == 0x4c);
 static_assert(sizeof(WallRunJumpEnterRequest) == 0x60);
-static_assert(offsetof(WallRunJumpRemote, land_point) == 0x3d4);
-static_assert(offsetof(WallRunJumpRemote, land_time) == 0x424);
-static_assert(offsetof(WallRunJumpRemote, landed) == 0x42c);
+static_assert(offsetof(WallRunJumpRemote, actor) == 0x10);
+static_assert(offsetof(WallRunJumpRemote, time_scale) == 0x18);
+static_assert(offsetof(WallRunJumpRemote, batch_flags) == 0x25);
+static_assert(offsetof(WallRunJumpRemote, state_flags) == 0xe8);
+static_assert(offsetof(WallRunJumpRemote, cache) == 0xf0);
+static_assert(offsetof(WallRunJumpRemote, wall_handle) == 0x100);
+static_assert(offsetof(WallRunJumpRemote, to_world) == 0x104);
+static_assert(offsetof(WallRunJumpRemote, to_local) == 0x144);
+static_assert(offsetof(WallRunJumpRemote, pred) == 0x188);
+static_assert(offsetof(WallRunJumpRemote, pred.land) == 0x3d4);
+static_assert(offsetof(WallRunJumpRemote, pred.timeToLand) == 0x424);
+static_assert(offsetof(WallRunJumpRemote, pred.hit) == 0x42c);
+static_assert(offsetof(WallRunJumpRemote, anim) == 0x430);
+static_assert(offsetof(WallRunJumpRemote, grav_dir) == 0x434);
+static_assert(offsetof(WallRunJumpRemote, l_grav_dir) == 0x440);
+static_assert(offsetof(WallRunJumpRemote, vel) == 0x44c);
+static_assert(offsetof(WallRunJumpRemote, l_vel) == 0x458);
+static_assert(offsetof(WallRunJumpRemote, fall_speed) == 0x464);
+static_assert(offsetof(WallRunJumpRemote, grav) == 0x468);
+static_assert(offsetof(WallRunJumpRemote, clip_land) == 0x46c);
+static_assert(offsetof(WallRunJumpRemote, clip_end) == 0x470);
+static_assert(offsetof(WallRunJumpRemote, fx_a) == 0x474);
+static_assert(offsetof(WallRunJumpRemote, ev_land) == 0x47c);
+static_assert(offsetof(WallRunJumpRemote, ev_stop) == 0x47d);
 static_assert(sizeof(WallRunJumpRemote) == 0x480);
 
 }  // namespace msm2::wallrun

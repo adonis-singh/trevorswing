@@ -13,12 +13,22 @@
 //   0x141b790 batch over several drivers (motion and memset 0x3133b60 real; 0x3093b20, 0x3505730, 0x3678bf0
 //     stubbed)
 //   0x141b990 batch (0x1415710 and vf19 real)
+// The processor HeroStateWallRunJump (port/wallrun/jumpproc.cpp), its whole 0x480 bytes compared:
+//   0x1419aa0 OnEnter (base 0x1413870, State::OnEnter, vf20, Mat4_Inverse and the predictor reset 0x1456130
+//     real; 0x34d2e50, 0x119f190, 0x119e1c0, the clip and anim graph calls, 0x29b9ef0 stubbed)
+//   0x1419f10 OnExit (base 0x14138d0 and its empty vf18 real; [cache+0xa8] vf+0x58, 0x119e140, 0x119e210 and
+//     the effect stop 0xab25e0 stubbed)
+//   0x1419ce0 receiver (message gets 0x35051c0, MoverStandard_Move, State_Dt stubbed)
+//   0x1419f70 vf20 (0x1413920 real; 0xf331d0 stubbed)
+//   0x141a8b0 phase A with 0x141a6e0 (0x1455380, the anim graph and effect calls stubbed)
+//   0x141a560 event callback
 // Needs the game files. Usage: wallrun_jumpstate_oracle <recordings dir> <test set file> [cases]
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "msm2/wallrun_jumpstate.h"
@@ -101,7 +111,8 @@ Boundary find_boundary() {
 enum Call : uint32_t {
   kRemote, kConfig, kPosition, kEntity, kRemoteComp, kPhase, kFall, kMoverVel, kTimeScale, kRequest,
   kTis, kStick, kLock, kUnlock, kResolve, kProbeSet, kC2d8Enter, kC2d8Exit, kCamF74, kCam105, kDesc, kBaseExit,
-  kParam, kSend
+  kParam, kSend, kAttach, kFlagsSet, kFlagsClear, kDetach, kA8, kWallInfo, kClip, kRange, kAnimReq, kEvents, kMove,
+  kDt, kPredict, kAnimTime, kAnimRate, kAnimLen, kSetRate, kFxStop, kFxStart, kFxPlace
 };
 
 struct Ctx {
@@ -138,6 +149,16 @@ struct Ctx {
   bool has_input = false, has_entry = false, held = false, has_probe = false, has_2d8 = false, has_ability = false;
   bool msg_has[3] = {};
   uint8_t msg_idx[3] = {};
+  // Processor.
+  alignas(16) uint8_t graph[0x80] = {}, clip[0x410] = {}, a8[0x10] = {}, fx[0x10] = {}, event[0x140] = {};
+  const void* proc_vt[0x20] = {};
+  const void* a8_vt[0x20] = {};
+  const void* event_vt[0x20] = {};
+  alignas(16) predict::TrajectoryResult pred_out{};
+  WallRunJumpMessage msg{};
+  uint32_t clip_h = 0, cur_h = 0, fx_next = 0, ev_type = 0;
+  float range[2] = {}, dt = 0, anim_t = 0, anim_rate = 0, anim_len = 0;
+  bool has_clip = false, has_a8 = false, has_fx = false;
 } c;
 
 void put_bytes(int who, const void* p, size_t n) {
@@ -179,6 +200,79 @@ uint64_t desc_of(const char* name) {
 void log_param(int who, uint32_t idx, const void* p, uint32_t size) {
   call(who, kParam), val(who, idx), val(who, size), put_bytes(who, p, size);
 }
+
+uint32_t field(const void* p) { return uint32_t(static_cast<const uint8_t*>(p) - static_cast<const uint8_t*>(c.self)); }
+
+struct ProcPort final : WallRunJumpRemoteCalls {
+  uint32_t ResolveHandle(uint64_t ref) override {
+    call(0, kResolve), val(0, ref);
+    return c.handle;
+  }
+  bool WallTransform(uint32_t handle, Mat4* m, Vec3* s) override {
+    call(0, kEntity), val(0, handle);
+    if (!c.entity || !c.has_xform) return false;
+    std::memcpy(m, c.xform, sizeof *m);
+    std::memcpy(s, c.xform + 0x1c, sizeof *s);
+    return true;
+  }
+  void MoverWallAttach(uint32_t handle) override { call(0, kAttach), val(0, handle); }
+  void MoverFlagsSet() override { call(0, kFlagsSet); }
+  void MoverFlagsClear() override { call(0, kFlagsClear); }
+  void MoverWallDetach() override { call(0, kDetach), val(0, uint8_t(1)); }
+  void ExitA8() override {
+    if (c.has_a8) call(0, kA8), val(0, 4u);
+  }
+  void WallInfo(const Vec3& normal, const Vec3& vel_dir) override { call(0, kWallInfo), val(0, normal), val(0, vel_dir); }
+  uint64_t ClipLookup(uint32_t anim) override {
+    call(0, kClip), val(0, anim), val(0, uint8_t(1));
+    return c.has_clip ? uint64_t(c.clip) : 0;
+  }
+  float ClipRange(uint64_t clip, uint32_t hash) override {
+    need(clip == uint64_t(c.clip));
+    call(0, kRange), val(0, hash);
+    return c.range[hash != 0x4ca735f3];
+  }
+  float ClipLength(uint64_t clip) override { return get<float>(reinterpret_cast<const uint8_t*>(clip) + 0x400); }
+  void AnimRequest(uint32_t anim) override { call(0, kAnimReq), val(0, anim), val(0, 0u), val(0, -1.0f), val(0, uint64_t(0)); }
+  float AnimTime() override {
+    call(0, kAnimTime);
+    return c.anim_t;
+  }
+  float AnimRate() override {
+    call(0, kAnimRate);
+    return c.anim_rate;
+  }
+  float AnimLength() override {
+    call(0, kAnimLen);
+    return c.anim_len;
+  }
+  void SetAnimRate(float rate) override { call(0, kSetRate), val(0, rate); }
+  void RegisterEvents() override {
+    for (uint32_t t : {0xba461d0u, 0xba461e8u})
+      call(0, kEvents), val(0, uint64_t(0x141a560)), val(0, get<uint64_t>(c.base + t));
+  }
+  void Move(const Vec3& disp, const Vec3& forward) override { call(0, kMove), val(0, disp), val(0, forward); }
+  float Dt() override {
+    call(0, kDt);
+    return c.dt;
+  }
+  float LandOffset() override { return get<float>(c.cfg + 0xb0); }
+  Vec3 ActorPosition() override { return {c.actor_m.r[3].x, c.actor_m.r[3].y, c.actor_m.r[3].z}; }
+  void Predict(predict::TrajectoryResult& r, const predict::PredictArgs& a) override {
+    call(0, kPredict), val(0, a.pos), val(0, a.vel), val(0, a.accel), val(0, a.maxTime), val(0, a.radius);
+    val(0, *a.up), val(0, a.offset), val(0, a.flags);
+    r = c.pred_out;
+  }
+  bool HasEffects() override { return c.has_fx; }
+  void StopEffect(uint32_t* h) override { call(0, kFxStop), val(0, field(h)), val(0, *h); }
+  void StartEffect(uint32_t* h, uint8_t variant) override {
+    call(0, kFxStart), val(0, field(h)), val(0, *h), val(0, variant);
+    *h = c.fx_next++;
+  }
+  void PlaceEffect(uint32_t h, uint32_t entity, const Vec3& p) override {
+    call(0, kFxPlace), val(0, h), val(0, entity), val(0, p);
+  }
+};
 
 struct Port final : WallRunJumpLocalCalls {
   const WallRunJumpRemote& Remote() override {
@@ -305,6 +399,7 @@ MSABI void* s_entity(const uint32_t* h) {
 }
 MSABI const void* s_comp(const uint8_t* at, const uint8_t* cls) {
   need(at == c.actor + (get<uint16_t>(c.actor + 0x88) ? 0x80 : 0x58));
+  if (cls == c.base + 0xb220220) return c.cfg;
   need(cls == c.base + 0xb25e260);
   call(1, kRemoteComp);
   return &c.remote_c;
@@ -416,6 +511,125 @@ MSABI void s_send(const void* self, void*) {
   call(1, kSend);
 }
 
+// Processor stubs.
+MSABI uint32_t* s_wall_attach(const void* self, uint32_t* out, uint32_t handle) {
+  need(self == c.self);
+  call(1, kAttach), val(1, handle);
+  *out = 0;
+  return out;
+}
+MSABI void s_flags_set(const void* actor) {
+  need(actor == c.actor);
+  call(1, kFlagsSet);
+}
+MSABI void s_flags_clear(const void* actor) {
+  need(actor == c.actor);
+  call(1, kFlagsClear);
+}
+MSABI void s_detach(const void* self, uint8_t flag) {
+  need(self == c.self);
+  call(1, kDetach), val(1, flag);
+}
+MSABI void s_a8(const void* o, uint32_t v) {
+  need(o == c.a8);
+  call(1, kA8), val(1, v);
+}
+MSABI void s_wall_info(const void* actor, const Vec3* n, const Vec3* v, const void* z) {
+  need(actor == c.actor && z == nullptr);
+  call(1, kWallInfo), val(1, *n), val(1, *v);
+}
+MSABI uint32_t* s_clip_handle(const void* g, uint32_t* h, uint32_t anim, uint8_t flag) {
+  need(g == c.graph);
+  call(1, kClip), val(1, anim), val(1, flag);
+  *h = c.clip_h;
+  return h;
+}
+MSABI uint32_t* s_handle_get(const uint8_t* p, uint32_t* h, uint32_t z) {
+  need(p == c.graph + 0x70 && z == 0);
+  *h = c.cur_h;
+  return h;
+}
+MSABI const void* s_registry(const uint8_t* reg, uint32_t h) {
+  need(reg == c.base + 0xba9da60);
+  return h == c.clip_h && c.has_clip ? c.clip : nullptr;
+}
+MSABI void s_clip_release(const void* g, uint32_t h) { need(g == c.graph && h == c.clip_h); }
+MSABI float s_range(const void* actor, const void* clip, uint32_t hash) {
+  need(actor == c.actor && clip == c.clip);
+  call(1, kRange), val(1, hash);
+  return c.range[hash != 0x4ca735f3];
+}
+MSABI void s_anim_req(const void* g, void*, uint32_t anim, uint32_t z, float f, uint64_t z2) {
+  need(g == c.graph);
+  call(1, kAnimReq), val(1, anim), val(1, z), val(1, f), val(1, z2);
+}
+MSABI float s_anim_time(const void* g, uint32_t z) {
+  need(g == c.graph && z == 0);
+  call(1, kAnimTime);
+  return c.anim_t;
+}
+MSABI float s_anim_rate(const void* g, uint32_t z) {
+  need(g == c.graph && z == 0);
+  call(1, kAnimRate);
+  return c.anim_rate;
+}
+MSABI float s_anim_len(const void* g, uint32_t z) {
+  need(g == c.graph && z == 0);
+  call(1, kAnimLen);
+  return c.anim_len;
+}
+MSABI void s_set_rate(const void* g, float rate, uint32_t z) {
+  need(g == c.graph && z == 0);
+  call(1, kSetRate), val(1, rate);
+}
+MSABI void s_events(const void* self, const uint8_t* desc) {
+  need(self == c.self);
+  call(1, kEvents), val(1, get<uint64_t>(desc) - uint64_t(c.base)), val(1, get<uint64_t>(desc + 0x18));
+}
+MSABI void s_move(const void* m, const Vec3* disp, const Vec3* fwd, uint32_t a, uint8_t b) {
+  need(m == c.mover && a == 0 && b == 0);
+  call(1, kMove), val(1, *disp), val(1, *fwd);
+}
+MSABI float s_dt(const void* self) {
+  need(self == c.self);
+  call(1, kDt);
+  return c.dt;
+}
+MSABI bool s_predict(const void* actor, uint8_t* r, const Vec3* pos, const Vec3* vel, float accel, float max_time,
+                     float radius, const Vec3* up, float offset, uint32_t flags) {
+  need(actor == c.actor && r == static_cast<const uint8_t*>(c.self) + 0x188);
+  call(1, kPredict), val(1, *pos), val(1, *vel), val(1, accel), val(1, max_time), val(1, radius), val(1, *up);
+  val(1, offset), val(1, flags);
+  std::memcpy(r, &c.pred_out, sizeof c.pred_out);
+  return c.pred_out.hit;
+}
+MSABI void s_fx_stop(const void* fx, uint32_t* h, uint32_t a, uint32_t b) {
+  need(fx == c.fx && a == 0 && b == 0);
+  call(1, kFxStop), val(1, field(h)), val(1, *h);
+}
+MSABI void s_fx_start(const void* fx, uint32_t* h, uint32_t kind, uint8_t variant, uint32_t a, uint32_t b,
+                      uint32_t d) {
+  need(fx == c.fx && kind == 3 && a == 0 && b == 0 && d == 0);
+  call(1, kFxStart), val(1, field(h)), val(1, *h), val(1, variant);
+  *h = c.fx_next++;
+}
+MSABI void s_fx_place(const void* fx, uint32_t h, uint32_t entity, const Vec3* p, uint8_t z) {
+  need(fx == c.fx && z == 0);
+  call(1, kFxPlace), val(1, h), val(1, entity), val(1, *p);
+}
+MSABI const uint8_t* s_msg_get(const uint64_t* msg, uint32_t idx, void* dst, uint32_t size) {
+  need(*msg == uint64_t(c.desc) && idx < 3);
+  const void* src[3] = {&c.msg.disp, &c.msg.forward, &c.msg.grav};
+  need(size == (idx == 2 ? 4u : 12u));
+  std::memcpy(dst, src[idx], size);
+  return nullptr;
+}
+MSABI void* s_memset(void* p, int v, size_t n) { return std::memset(p, v, n); }
+MSABI uint32_t s_event_type(const void* e) {
+  need(e == c.event);
+  return c.ev_type;
+}
+
 WallRunReentryOptions random_options(Rng& r) {
   WallRunReentryOptions o;
   o.anim = r.chance(50) ? 0 : uint32_t(r.next());
@@ -463,15 +677,15 @@ void random_world(Rng& r, WallRunJumpLocal& d, WallRunReentryTm& tm, const Bound
   c.remote_c = {};
   const Vec3 n = d.grav_dir;
   const float back = r.chance(10) ? 0.2f : r.uni(-0.5f, 1.0f);
-  c.remote_c.land_point = ext3(r, {c.pos.x + n.x * back, c.pos.y + n.y * back, c.pos.z + n.z * back});
-  c.remote_c.land_time = r.chance(10) ? 0.03f : maybe(r, r.uni(0, 0.1f));
+  c.remote_c.pred.land = ext3(r, {c.pos.x + n.x * back, c.pos.y + n.y * back, c.pos.z + n.z * back});
+  c.remote_c.pred.timeToLand = r.chance(10) ? 0.03f : maybe(r, r.uni(0, 0.1f));
   d.fall_time = r.chance(10) ? 0.12f : maybe(r, r.uni(0, 0.3f));
   // Landed on a valid wall at the 1e-15 thresholds of 0x141b0d0: the wall normal's squared length, or the
   // mover velocity along the wall's.
   if (const int kind = r.chance(6) ? 1 + int(r.next() % 2) : 0) {
     d.grav_dir = unit(r);
     d.vel = d.grav_dir;
-    c.remote_c.land_time = 0.0f;
+    c.remote_c.pred.timeToLand = 0.0f;
     W.valid = 1;
     if (kind == 1) {
       W.normal = {bnd.u, bnd.w, 0};
@@ -522,6 +736,29 @@ int main(int argc, char** argv) {
       {0x3093b20, (const void*)&s_msg_idx},
       {0x3505730, (const void*)&s_msg_set},
       {0x3678bf0, (const void*)&s_send},
+      {0x119f190, (const void*)&s_wall_attach},
+      {0x119e1c0, (const void*)&s_flags_set},
+      {0x119e210, (const void*)&s_flags_clear},
+      {0x119e140, (const void*)&s_detach},
+      {0xf331d0, (const void*)&s_wall_info},
+      {0x28ce180, (const void*)&s_clip_handle},
+      {0x28d2480, (const void*)&s_handle_get},
+      {0x28b6720, (const void*)&s_registry},
+      {0x28cc150, (const void*)&s_clip_release},
+      {0x3257000, (const void*)&s_range},
+      {0x28c7080, (const void*)&s_anim_req},
+      {0x28cc750, (const void*)&s_anim_time},
+      {0x28cc700, (const void*)&s_anim_rate},
+      {0x28cc330, (const void*)&s_anim_len},
+      {0x28ce590, (const void*)&s_set_rate},
+      {0x29b9ef0, (const void*)&s_events},
+      {0x35145b0, (const void*)&s_move},
+      {0x29ba820, (const void*)&s_dt},
+      {0x1455380, (const void*)&s_predict},
+      {0xab25e0, (const void*)&s_fx_stop},
+      {0xaac7a0, (const void*)&s_fx_start},
+      {0xab5290, (const void*)&s_fx_place},
+      {0x35051c0, (const void*)&s_msg_get},
   };
   c.base = reinterpret_cast<const uint8_t*>(o.exe.base);
   c.tm_vt[0xb0 / 8] = (const void*)&s_fall;
@@ -529,6 +766,16 @@ int main(int argc, char** argv) {
   c.drv_vt[0x98 / 8] = c.base + 0x141b5f0;
   c.drv_vt[0xa0 / 8] = c.base + 0x1414470;
   c.drv_vt[0xb0 / 8] = c.base + 0x1414610;
+  c.proc_vt[0x90 / 8] = c.base + 0xc10650;
+  c.proc_vt[0xa0 / 8] = c.base + 0x1419f70;
+  c.a8_vt[0x58 / 8] = (const void*)&s_a8;
+  c.event_vt[0x8 / 8] = (const void*)&s_event_type;
+  {
+    const uint64_t a8_vt = uint64_t(c.a8_vt), ev_vt = uint64_t(c.event_vt), graph_p = uint64_t(c.graph);
+    std::memcpy(c.a8, &a8_vt, 8);
+    std::memcpy(c.event, &ev_vt, 8);
+    std::memcpy(c.cache + 0x50, &graph_p, 8);
+  }
   c.ability_vt[0x50 / 8] = (const void*)&s_lock;
   c.ability_vt[0x58 / 8] = (const void*)&s_unlock;
   const uint64_t ability_vt = uint64_t(c.ability_vt), a0_p = uint64_t(c.a0), cam_p = uint64_t(c.cam[1]);
@@ -541,6 +788,7 @@ int main(int argc, char** argv) {
   std::memcpy(c.mover, &mover_vt, 8);
   std::memcpy(c.cache + 0xf8, &mover_p, 8);
   for (auto [rva, fn] : patches) o.exe.patch_jump(rva, fn);
+  o.exe.set_import("vcruntime140.dll!memset", (const void*)&s_memset);
   // The identity 0x14a019980 is filled at game start.
   const Mat4 ident = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
   std::memcpy(&o.exe.ref<float>(0xa019980), &ident, sizeof ident);
@@ -554,12 +802,18 @@ int main(int argc, char** argv) {
   auto o_exit = o.fn<MSABI void (*)(void*, uint64_t)>(0x141b5a0);
   auto o_batch = o.fn<MSABI void (*)(void* const*, int, float)>(0x141b790);
   auto o_batch_b = o.fn<MSABI void (*)(void* const*, int, float)>(0x141b990);
+  auto o_p_enter = o.fn<MSABI void (*)(void*, const void*)>(0x1419aa0);
+  auto o_p_exit = o.fn<MSABI void (*)(void*, uint64_t)>(0x1419f10);
+  auto o_p_recv = o.fn<MSABI void (*)(void*, const uint64_t*)>(0x1419ce0);
+  auto o_p_frame = o.fn<MSABI void (*)(void*)>(0x1419f70);
+  auto o_p_predict = o.fn<MSABI void (*)(void*, float)>(0x141a8b0);
+  auto o_p_event = o.fn<MSABI void (*)(void*, const void*)>(0x141a560);
   auto o_reenter =
       o.fn<MSABI bool (*)(void*, const Vec3*, const Vec3*, uint32_t, const Vec3*, const WallRunReentryOptions*)>(
           0x1414610);
 
   const Boundary bnd = find_boundary();
-  int n_sent = 0, n_held = 0, n_refresh = 0;
+  int n_sent = 0, n_held = 0, n_refresh = 0, n_clip = 0, n_rise = 0, n_fx = 0;
   int n_landing = 0, n_clamped = 0, n_switch = 0, n_ct = 0, n_ct_req = 0, n_ct_fall = 0, n_re = 0, n_re_req = 0;
   auto has_call = [](Call k) {
     for (size_t j = 0; j + 4 <= c.log[1].size(); ++j)
@@ -584,13 +838,13 @@ int main(int argc, char** argv) {
     d.fall_time = r.uni(0, 1);
 
     c.remote = {};
-    c.remote.landed = uint8_t(r.chance(70) ? 1 + r.next() % 255 : 0);
+    c.remote.pred.hit = uint8_t(r.chance(70) ? 1 + r.next() % 255 : 0);
     c.pos = ext3(r, {r.uni(-200, 200), r.uni(-20, 100), r.uni(-200, 200)});
     // The landing plane near the actor along the gravity direction, so the clamp happens.
     const float back = r.chance(10) ? 0.0f : r.uni(-0.5f, 1.0f);
-    c.remote.land_point = ext3(r, {c.pos.x + n_w.x * back + r.uni(-3, 3), c.pos.y + n_w.y * back,
+    c.remote.pred.land = ext3(r, {c.pos.x + n_w.x * back + r.uni(-3, 3), c.pos.y + n_w.y * back,
                                    c.pos.z + n_w.z * back + r.uni(-3, 3)});
-    c.remote.land_time = r.uni(0, 2);
+    c.remote.pred.timeToLand = r.uni(0, 2);
     float dt = r.chance(3) ? ext(r) : r.uni(0, 0.1f);
     if (const int kind = r.chance(8) ? 1 + int(r.next() % 2) : 0) {
       const Vec3 n = kind == 1 ? Vec3{bnd.u, bnd.w, 0} : kN;
@@ -598,9 +852,9 @@ int main(int argc, char** argv) {
       d.vel = kind == 1 ? Vec3{1, 0, 0} : Vec3{bnd.x, 0, 0};
       d.grav = d.grav_down = 0;
       dt = 1;
-      c.remote.landed = 1;
+      c.remote.pred.hit = 1;
       c.pos = {r.uni(-2, 2), r.uni(-2, 2), r.uni(-2, 2)};
-      c.remote.land_point = kind == 1 ? c.pos - Vec3{1000, 0, 0} : c.pos - n;
+      c.remote.pred.land = kind == 1 ? c.pos - Vec3{1000, 0, 0} : c.pos - n;
     }
     c.self = &d;
 
@@ -807,7 +1061,157 @@ int main(int argc, char** argv) {
       k.eq_bytes(c.log[0], c.log[1], "0x141b990 calls", i);
       n_refresh += has_call(kEntity);
     }
+
+    // The processor: random bytes with the engine pointers.
+    alignas(16) WallRunJumpRemote P;
+    for (auto& b : reinterpret_cast<uint8_t(&)[sizeof P]>(P)) b = uint8_t(r.next());
+    {
+      const uint64_t vt = uint64_t(c.proc_vt);
+      std::memcpy(reinterpret_cast<uint8_t*>(&P), &vt, 8);
+    }
+    P.actor = uint64_t(c.actor);
+    P.cache = uint64_t(c.cache);
+    P.to_world = rot(r);
+    P.to_local = r.chance(80) ? Inverse(P.to_world) : rot(r);
+    P.grav_dir = ext3(r, unit(r));
+    P.l_grav_dir = ext3(r, unit(r));
+    P.vel = ext3(r, unit(r) * r.uni(0, 30));
+    P.l_vel = ext3(r, unit(r) * r.uni(0, 30));
+    if (r.chance(5)) P.vel = P.grav_dir * r.uni(-5, 5);
+    P.grav = r.chance(5) ? r.uni(0, 0.0002f) : maybe(r, r.uni(0, 60));
+    P.clip_land = maybe(r, r.uni(0, 1));
+    P.clip_end = r.chance(30) ? -1.0f : maybe(r, r.uni(0, 2));
+    P.anim = r.chance(10) ? 0 : uint32_t(r.next());
+    P.ev_land = r.chance(50) ? 0xff : uint8_t(r.chance(70) ? r.next() % 3 : r.next());
+    P.ev_stop = r.chance(70) ? 0xff : uint8_t(r.next());
+    // NaNs with independent payloads in several components, so operand order shows.
+    auto storm = [&](Vec3& v) {
+      for (int j = 0; j < 3; ++j)
+        if (r.chance(30)) (&v.x)[j] = nan(r);
+    };
+    if (r.chance(8)) {
+      storm(P.vel), storm(P.grav_dir), storm(P.l_vel), storm(P.l_grav_dir);
+      if (r.chance(50)) P.grav = nan(r);
+    }
+    auto random_proc_engine = [&] {
+      random_engine();
+      c.has_clip = r.chance(80);
+      c.clip_h = uint32_t(r.next()), c.cur_h = uint32_t(r.next());
+      const float len = maybe(r, r.uni(0, 2));
+      std::memcpy(c.clip + 0x400, &len, 4);
+      c.range[0] = r.chance(30) ? -1.0f : maybe(r, r.uni(0, 1));
+      c.range[1] = r.chance(30) ? -1.0f : maybe(r, r.uni(0, 2));
+      c.has_a8 = r.chance(80), c.has_fx = r.chance(80);
+      const uint64_t a8p = c.has_a8 ? uint64_t(c.a8) : 0, fxp = c.has_fx ? uint64_t(c.fx) : 0;
+      std::memcpy(c.cache + 0xa8, &a8p, 8);
+      std::memcpy(c.cache + 0x2e8, &fxp, 8);
+      c.fx_next = uint32_t(r.next());
+      c.dt = r.chance(5) ? nan(r) : r.chance(5) ? ext(r) : r.uni(0.001f, 0.05f);
+      if (r.chance(5))
+        for (int j = 0; j < 12; ++j)
+          if (r.chance(20)) c.xform[j] = nan(r);
+      c.anim_t = maybe(r, r.uni(0, 2)), c.anim_rate = maybe(r, r.uni(0, 3)), c.anim_len = maybe(r, r.uni(0, 2));
+      c.has_actor_m = true;
+      c.actor_m = rot(r);
+      const uint64_t mp = uint64_t(&c.actor_m);
+      std::memcpy(c.actor, &mp, 8);
+      for (auto& b : reinterpret_cast<uint8_t(&)[sizeof c.pred_out]>(c.pred_out)) b = uint8_t(r.next());
+      c.pred_out.land = ext3(r, {r.uni(-50, 50), r.uni(-50, 50), r.uni(-50, 50)});
+      static const float kLand[] = {0.05f, 0.0001f, 1000.0f, 0.0f};
+      c.pred_out.timeToLand = r.chance(20) ? kLand[r.next() % 4] : maybe(r, r.uni(0, 1));
+      if (r.chance(5)) c.anim_rate = 0.05f;
+      const float off = maybe(r, r.uni(0, 1));
+      std::memcpy(c.cfg + 0xb0, &off, 4);
+    };
+    auto run_proc = [&](const char* name, auto&& orig, auto&& port) {
+      WallRunJumpRemote a = P, b = P;
+      for (int who = 0; who < 2; ++who) c.log[who].clear();
+      const uint32_t fx0 = c.fx_next;
+      c.self = &a;
+      orig(a);
+      c.fx_next = fx0;
+      c.self = &b;
+      port(b);
+      std::string n = name;
+      k.eq_bytes(bytes(b), bytes(a), (n + " processor").c_str(), i);
+      k.eq_bytes(c.log[0], c.log[1], (n + " calls").c_str(), i);
+      return a;
+    };
+    static ProcPort pport;
+
+    // 0x1419aa0.
+    {
+      random_proc_engine();
+      alignas(8) WallRunJumpEnterRequest q;
+      for (auto& b : reinterpret_cast<uint8_t(&)[sizeof q]>(q)) b = uint8_t(r.next());
+      q.normal = ext3(r, unit(r));
+      q.vel = ext3(r, unit(r) * r.uni(0, 20));
+      q.grav = r.chance(50) ? 20.0f : maybe(r, r.uni(0, 60));
+      if (r.chance(10)) q.anim = 0;
+      run_proc("0x1419aa0", [&](WallRunJumpRemote& a) { o_p_enter(&a, &q); },
+               [&](WallRunJumpRemote& b) { JumpProcEnter(b, q, pport); });
+      n_clip += c.has_clip;
+      restore_cache();
+    }
+    // 0x1419f10.
+    {
+      random_proc_engine();
+      const uint64_t next = r.next();
+      run_proc("0x1419f10", [&](WallRunJumpRemote& a) { o_p_exit(&a, next); },
+               [&](WallRunJumpRemote& b) { JumpProcExit(b, pport); });
+      restore_cache();
+    }
+    // 0x1419ce0.
+    {
+      random_proc_engine();
+      c.msg.disp = ext3(r, unit(r) * r.uni(0, 1));
+      c.msg.forward = ext3(r, unit(r));
+      c.msg.grav = maybe(r, r.uni(0, 60));
+      for (int j = 0; j < 3; ++j) c.msg_has[j] = true, c.msg_idx[j] = uint8_t(j);
+      const uint64_t msg[2] = {uint64_t(c.desc), 0};
+      run_proc("0x1419ce0", [&](WallRunJumpRemote& a) { o_p_recv(&a, msg); },
+               [&](WallRunJumpRemote& b) { JumpProcReceive(b, c.msg, pport); });
+    }
+    // 0x1419f70.
+    {
+      random_proc_engine();
+      run_proc("0x1419f70", [&](WallRunJumpRemote& a) { o_p_frame(&a); },
+               [&](WallRunJumpRemote& b) { JumpProcFrame(b, pport); });
+      restore_cache();
+    }
+    // 0x141a8b0.
+    {
+      random_proc_engine();
+      c.has_fx = true;
+      const uint64_t fxp = uint64_t(c.fx);
+      std::memcpy(c.cache + 0x2e8, &fxp, 8);
+      const float dt = r.uni(0, 0.05f);
+      // The exact thresholds of 0x141a6e0: rising speed 0.0001 and time to the apex 0.25 (speed 5 at gravity
+      // 20); falling with 0.01 s left in the clip.
+      switch (r.next() % 10) {
+        case 0: P.grav_dir = {0, -1, 0}, P.vel = {0, 0.0001f, 0}; break;
+        case 1: P.grav_dir = {0, -1, 0}, P.vel = {0, 5, 0}, P.grav = 20; break;
+        case 2: P.grav_dir = {0, -1, 0}, P.vel = {0, 0, 0}, P.clip_end = 0.01f, c.anim_t = 0; break;
+      }
+      const WallRunJumpRemote a = run_proc("0x141a8b0", [&](WallRunJumpRemote& a) { o_p_predict(&a, dt); },
+                                           [&](WallRunJumpRemote& b) { JumpProcPredict(b, pport); });
+      n_rise += -(P.vel.y * P.grav_dir.y + P.vel.x * P.grav_dir.x + P.vel.z * P.grav_dir.z) > 0;
+      n_fx += P.ev_land != 0xff || P.ev_stop != 0xff;
+      (void)a;
+      restore_cache();
+    }
+    // 0x141a560.
+    {
+      static const uint32_t kTypes[] = {0xc2b52c3b, 0x430d2232, 0};
+      c.ev_type = r.chance(10) ? uint32_t(r.next()) : kTypes[r.next() % 3];
+      const uint8_t v = uint8_t(r.next());
+      c.event[0x138] = v;
+      run_proc("0x141a560", [&](WallRunJumpRemote& a) { o_p_event(&a, c.event); },
+               [&](WallRunJumpRemote& b) { JumpEvent(b, c.ev_type, v); });
+    }
   }
+  std::fprintf(stderr, "processor: 0x1419aa0 %d clips found; 0x141a8b0 %d rising, %d with effects\n", n_clip, n_rise,
+               n_fx);
   std::fprintf(stderr, "0x141afb0: %d held; 0x141b790: %d iterations with a send; 0x141b990: %d with a frame\n",
                n_held, n_sent, n_refresh);
   std::fprintf(stderr, "0x141ba30: %d gravity switches, %d landing checks, %d clamped\n", n_switch, n_landing,
