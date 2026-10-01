@@ -372,6 +372,7 @@ public:
         else if (move_ == Move::WallCrawl) crawlFrame();
         else if (move_ == Move::SwingKick) kickFrame();
         else airFrame(dt);
+        if (move_ != Move::WallCrawl) crawl_->hunterFrame(crawlFrameIn());
         wallRun_->probeFrame(wallRunFrameIn());
         // MSM2 runs the HTM batch update 0x113cf10 and the tracker frame update 0xf348e0 after the hero state's motion.
         const bool jumpState = !grounded_ && (move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
@@ -1592,6 +1593,7 @@ private:
             case HostWallCrawl::State::Move: return ZipState::WallCrawlMove;
             case HostWallCrawl::State::ToJump: return ZipState::WallCrawlToJump;
             case HostWallCrawl::State::ToFall: return ZipState::WallCrawlToFall;
+            case HostWallCrawl::State::ToStand: return ZipState::WallCrawlToStand;
             case HostWallCrawl::State::None: break;
         }
         throw std::logic_error("wall crawl state");
