@@ -300,14 +300,27 @@ public:
         tmInput();
         moverFrame();
         trackerFrame();
+        promptFrame();
         groundJumpReq_ = false;
-        groundJumpCheck();
+        groundLaunchReq_ = groundLaunchCheck();
+        if (!groundLaunchReq_) groundJumpCheck();
         batchFrame(false);
+        const PerchFrame pf = perchFrameIn(xf_);
+        perch_.update(pf, *world_);
+        zipTarget(xf_);
+        perch_.issue(pf, *world_);
         moverDt_ = dt;
-        return groundJumpReq_;
+        return groundJumpReq_ || groundLaunchReq_;
     }
 
     void enter(const Seed& s, World& world) override {
+        if (groundLaunchReq_) {
+            groundLaunchReq_ = false;
+            placeCamera(s.camera);
+            launchStateEnter();
+            launchEntry_ = true;
+            return;
+        }
         if (groundJumpReq_) {
             groundJumpReq_ = false;
             placeCamera(s.camera);
@@ -1226,19 +1239,25 @@ private:
     }
 
     void launchEnter() {
+        launchStateEnter();
+        launchMotion();
+    }
+
+    // The OnEnters; the entry frame's update (motion, no CheckTransitions) follows.
+    void launchStateEnter() {
         launchIn_ = launchFrameIn();
         launch_.enter(launchIn_, launchHost_);
         air_.stateChanged(now_);
         move_ = Move::LaunchPull;
         afterZip_ = false;
         zip_.stateChanged(ZipState::PointLaunch);
-        launchMotion();
     }
 
     void launchFrame() {
         launchIn_ = launchFrameIn();
         launchNext_ = LaunchNext::None;
-        if (!launch_.check(launchIn_, launchHost_)) {
+        if (launchEntry_ || !launch_.check(launchIn_, launchHost_)) {
+            launchEntry_ = false;
             launchMotion();
             return;
         }
@@ -2218,6 +2237,21 @@ private:
         void JumpEvent() override { o->input_->consume(kActJump, 0.0f, 0, false); }
     };
 
+    // ---- ground point launch: HeroStateIdle vf20 0x1363bf0 (and Run) -> TM_TransitionWebZip 0x111b670 (flags, 0)
+    // -> TM_TransitionPointLaunch +0x400 (flags, 0) every frame, before the ground jump in vf20. 0x111b670's zip
+    // input gate only sets a zip target flag; it decides nothing until the web-zip branch after +0x400.
+
+    bool groundLaunchCheck() {
+        // STAND-IN for MSM2's choice of ground state, as in groundJumpCheck: Run (0x102) with the stick out of the
+        // dead zone, else Idle (2).
+        const uint32_t flags = tm().f7d4 > airTun_->stickMin ? 0x102 : 0x2;
+        if (tm().f7d0 >> 24 & 1) return false;  // HTM +0x7d3 bit 0
+        // STAND-IN: the transitions 0x111b670 tries before +0x400 are not run: +0x450 tunnels (none in LS), +0x458
+        // ZipToGround, +0x3d8 web zip, +0x430 VehicleAttach, +0x440 SyncedAnim, +0x3f8 vf127 (needs prompt slot 8,
+        // which the host never fills).
+        return launchStart(flags, 0);
+    }
+
     // ---- ground jump: HeroStateRun vf45 0x1305920 and HeroStateIdle vf20 0x1363bf0 -> TransitionGroundJump 0x110f620
 
     void groundJumpCheck() {
@@ -2447,6 +2481,8 @@ private:
     GroundEnvImpl groundEnv_;
     st::FallData groundJump_{};   // TransitionGroundJump's HeroStateJump request
     bool groundJumpReq_ = false;  // ground() requested it this frame
+    bool groundLaunchReq_ = false;  // ground() started a point launch this frame
+    bool launchEntry_ = false;      // the launch was entered from the ground this frame: step() runs its motion only
     Vec3 runMomentum_{};          // Run +0x24c
     bool afterZip_ = false;  // in the swing jump a zip ended with (macro 0x2020)
     HostWings wings_;
