@@ -54,8 +54,15 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   `mrftool clipinfo`). State machines, transitions, conditions, parameters, operations, events, clip tags, and
   the rage tag synchronizer (collect/rebuild/per-frame/apply, `docs/re-gta/locomotion.md`) and ForceStateChange are
   ported. The test feeds the network player's clip set variable bindings per frame (mvparams.spec mv_float dumps,
-  3730531). On the 09:33-09:40 recordings: ts 909/76,429 (terrain 538, jump 145, run_stop 62, sprint_stop 53,
-  turns 56), sync (`tests/gta/syncset.txt`) 714/55,928.
+  3730531). On the 09:33-09:40 recordings: ts 924/76,429 (terrain 538, jump 160, run_stop 62, sprint_stop 53,
+  turns 56), sync (`tests/gta/syncset.txt`) 714/55,928. 3eb68a2 follows 0x1fccd60's order: transitions first, a
+  forced state only when none started and it differs from the current one (jump 145 -> 160: ts_jump 633 forces
+  df719c6c while we are already in it, so GTA's state before differs from ours).
+  - GTA's state per frame: mvsync.spec hook `mv_state` (0x1fccba0, callers forced 0x1fcceba / transition
+    0x1fcdaca: sm, its def, current and new state def, transition) and mvparams.spec mv_float dumps the network
+    player (`npo`, 0x240 bytes). `gta-re/mvstate_rec.py <session> [first last]` finds the player's tree as the one
+    sm+0x48 the npo holds (exits if not exactly one) and prints forced/transition, sm id, cur -> new. Not yet run:
+    needs the sync_* re-record.
   sync_run_stop/sync_jump/sync_sprint_stop carry clip set 8d428ca5 = move_m@drunk@moderatedrunk (a second game
   boot starts Trevor drunk; outside the loaded dictionaries, the test aborts on them). `session.py reset` now
   removes weapons and calls RESET_PED_MOVEMENT_CLIPSET (e26fa28, not yet seen working in a recording);
@@ -105,8 +112,11 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 - **Lock.** Held by gta-re only while a session runs; `session.py stop` releases it. The `gta` workstream grabs it
   quickly after release, so poll `gtalock.py status` before starting.
 - **Next.**
-  - gta_mv_network: re-record sync_* with the 20-target mvsync.spec (and check the drunk reset), then the
-    terrain transition-sync drift. Jump: after the second landing (ts_jump
+  - gta_mv_network: re-record sync_* with the 20-target mvsync.spec and mv_state
+    (`data/scratch/gta-re/rerecord_sync.sh`, moves the old sync_* to old/ only after a good boot; 10-01 10:51 it
+    failed at boot: the plugin reads TSROOT01, anim-blend's bake_root.py now writes TSROOT02). Then check the drunk
+    reset, run mvstate_rec.py (strafe_armed before 5360: GTA has a third sync into df719c6c from 71c21326, which
+    has no trigger-1 transition; jump 471-633), the terrain transition-sync drift and turns 7553 target order. Jump: after the second landing (ts_jump
     626, ForceStateChange to df719c6c with phase input 2350eda7=0.1307) GTA fires a right heel at 627, ours
     fires a footstep at 629 and the heel at 634; read the clean sync_jump to see which clip GTA plays. Armed drift (with flag 7 set from the
     start, sync_terrain matches to 5748, then a walk->run set-start sync differs) only matters in strafe_armed
