@@ -28,6 +28,20 @@ Read `GOAL.md` first, then `docs/ENVIRONMENT.md`, `PROGRESS.md` and `PENDING.md`
 - If you are stuck on something only the user can do, write it to `BLOCKED.md` and keep working on
   anything else.
 
+## Keep the tree clean (from the user, 2026-10-01 11:35)
+
+- Only useful things stay. When you replace a stand-in, delete the stand-in in the same commit. When a
+  test, script, doc, note or data set stops being used, delete it; git has the history. Before you add
+  something, ask whether an existing thing already does it, and whether it will still be needed next week.
+- Clean means: one way to do each thing, no dead branches, no commented-out code, no "old"/"v2"/"_new"
+  twins, names that say what the thing is, and a one-line comment where the address or layout came from.
+- Anyone may delete or merge anything unused, after a board post naming it and no objection for 30 min.
+  Audit your own area at every handoff and whenever you finish a PENDING row.
+- Portability: the engine will be built for macOS (ARM) and the web later. Every x86 intrinsic
+  (`_mm_*`, `_mm256_*`, `_mm_setcsr`, `rcpps`/`rsqrtps` emulation) goes through one header,
+  `engine/include/tse/simd.h`, never directly in ported or lifted code. `lift.py` emits calls to it.
+  Nothing else in the engine may assume x86, Linux or Vulkan outside `engine/src/render/vk*`.
+
 ## Hard rules
 
 - This repo is private. Never add a git remote and never push anywhere.
@@ -43,4 +57,4 @@ Read `GOAL.md` first, then `docs/ENVIRONMENT.md`, `PROGRESS.md` and `PENDING.md`
   the Steam client or its accounts, or anything outside `~/Projects/trevorswing`, `~/Games`, and the
   Wine/Proton prefixes you create.
 - Installing tools with `sudo pacman` is allowed. Nothing else with sudo.
-- Time limit: 7 days from the start time recorded in `PROGRESS.md`.
+- Time limit: 28 days from the start time recorded in `PROGRESS.md` (`.agent/deadline`).
