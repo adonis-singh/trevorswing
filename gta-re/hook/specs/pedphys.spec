@@ -196,3 +196,24 @@ hook pc_d661d0 d661d0
   when rcx == [[[img+0x434a958]+8]+0x10a0]
   pre regs
   max_calls_per_frame 8
+# collider integration job 0x1077ec0(job): mode +0x88, work counter [+0x90], count +0x98, u16 index list +0xa0,
+# collider array +0xa8, dt +0xb0; per collider (mode 1) velocity update 0x10768f0, position += velocity * dt,
+# orientation 0x1075d30, matrix 0x1076ce0
+hook pj_job 1077ec0
+  pre regs
+  pre job rcx 0x110
+  max_calls_per_frame 64
+hook pj_vel 10768f0
+  when rcx == [[[[img+0x434a958]+8]+0x50]+0x50]
+  pre regs
+  pre col rcx 0x320
+  pre dtv rdx 0x10
+  post col @rcx 0x320
+  max_calls_per_frame 8
+hook pj_mat 1076ce0
+  when rcx == [[[[img+0x434a958]+8]+0x50]+0x50]
+  pre regs
+  pre col rcx 0x320
+  pre inst [rcx+0x18] 0x60
+  post col @rcx 0x320
+  max_calls_per_frame 8
