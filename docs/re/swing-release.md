@@ -23,7 +23,25 @@ from the pseudo-code below. Corrections found while porting:
 2. `0x1338830 ComputeRelease(this, bool autoRelease /*arc==1*/, bool lineBroken, bool requested
    /*arc==2*/, Vec3* outVel /*this+0x628*/, float* outGravity /*this+0x624*/, u32* outId)`.
 3. `0x1338120 ChooseReleaseAnim(this, autoRelease, lineBroken, Vec3* vel, float gravity)` returns an
-   animation hash and triggers release audio events; it does not change motion.
+   animation hash and triggers release audio events; it does not change motion. Ported in
+   `port/state/swing_release_anim.cpp` (lineBroken is never read). `angle = NegElev(+0x5bc) * -57.2958`,
+   `rise = vel.y > 0.001 ? vel.y / gravity : 0`; config `L0, L1, H0` = HeroSwingConfig +0x128, +0x12c, +0x130.
+   Events are 0x2a3eea0(0x14bb51c20, hash, actor handle, ...) followed by writes of event +0x138, +0x13c;
+   "default" is 0x13311d0(this, 0, 0) with both 0.
+
+   | angle | auto: id, event hash, +0x138, +0x13c | manual: id, event |
+   |---|---|---|
+   | `!(angle >= L0)` | 0x34910153, default | `!(|mover+0x440| >= 8)` ? 0xcfb6e26f : 0x97909e70, default |
+   | `!(angle >= L1)` | 0x34910153, 0x3f77347e, 1, 0 | 0x97909e70, default |
+   | `angle > H0` | 0x70128191, 0xbfd0639a, 1, 2 | 0xd2d6f17c, 0xe386aee5, 0, 2 |
+   | otherwise, `rise > 1 && !+0x61f` | 0xaa6e378f, 0xe5b5a000, 1, 1 | 0x4dc416b4, 0xa8c72762, 0, 1 |
+   | otherwise | 0x6b092d6d, 0xe5b5a000, 1, 1 | 0x6466fa89, 0xa8c72762, 0, 1 |
+
+   Every event gets `+0x08 |= 0x600`, `+0x18 |= 0x600`. With facing mode `+0x6a4 == 4` and processor
+   `0.7 < +0x2dc < 0.85`: id = processor `+0x2e1` ? 0xad6c7fb4 : 0x047df88e. Override: when the entity
+   entry 0x28b6720(0x14ba9da60, handle of [cache+0x50]+0x70) exists and its first dword equals `+0x708`,
+   automatic releases return `+0x704` if nonzero, manual ones use `+0x700` if nonzero. Test set: 112
+   releases, all branches except the manual fast-rise id and the facing-mode-4 ids; 17 with the override.
 4. If swing mode `+0x6a4` is 2 or 3 the velocity's first component is overwritten with -0.0f
    (0x80000000), +0x62c = -0.1, +0x630 = -0.0, anim id 0xaa782917, and gravity comes from
    `0xf2fcf0(actor)` (fixed release used by those modes).
