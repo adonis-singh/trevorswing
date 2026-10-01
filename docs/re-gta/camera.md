@@ -41,9 +41,30 @@ structs whose hash is the joaat of a known class name):
 - Slots camFollowPedCamera overrides (largest): vf75 0x20d7a0 (2.9 KB), vf60 0x1d1630 (2.7 KB), vf29 0x211ec0
   (2.2 KB), vf58 0x215290 (1.3 KB), vf55 0x1cdbe0 (1.3 KB), vf31 0x212dd0 (1.3 KB), vf43 0x214020 (1.2 KB).
 
+## Per-frame update
+
+From write watchpoints on the director's frame and the follow camera during `gta-re/pads/camera_probe.pad`
+(session cam_probe, Trevor on foot at Legion Square; every write on the game's main thread):
+
+- 0x2716d0, the camera manager, loops over the director list and calls 0x1b01c0(director, frame out) for each
+  (at 0x2719a2), then blends the frames it returned by the directors' weights (+0x2d8 / +0x2e0).
+- 0x1b01c0 is camBaseDirector's update: copies the frame passed in to +0x100 (0x15e6e0(dst, src) copies a frame),
+  then vf11 (0x58), vf12 (0x60), vf13 (0x68), copies its frame +0x1e0 to the out frame unless +0x2e7 or
+  +0x2e0 == 3, then vf14 (0x70).
+- vf11 0x1b3b20 (camGameplayDirector) updates the active camera: from 0x1b47e4 into 0x166d82 -> 0x20fef1, which
+  writes the follow-ped camera's +0x60 (at 0x1c6319) and +0x400 (0x1c62df); 0x166de7 then copies a frame into the
+  camera's frame +0x100.
+- vf12 0x1bc780 builds the director's frame +0x1e0: 0x1bc7c2 copies the camera's frame (position +0x220 at
+  0x15e6ff, fov +0x250 at 0x15e73e, the matrix rows +0x200 / +0x210 through 0x318ea / 0x31908), then
+  0x1bc80b -> 0x1aea32 -> 0x225791 adjusts the fov (0x2261e7).
+- Frame layout: +0x00 matrix rows, +0x40 position, +0x70 fov.
+- The follow-ped camera's +0x60 and +0x400 hold positions before its frame (+0x60 the pivot, +0x400 the
+  collision-tested position, to be confirmed by the held-call replay).
+
+`gta-re/hook/specs/camera.spec` cam_director holds 0x1b01c0 for the gameplay director only; the replay
+(tse_camera_replay) runs it on the held call.
+
 ## Not located yet
 
-The per-frame update chain (camera manager -> gameplay director -> follow-ped camera update -> frame), the
-director's blend into its frame, the camera's collision, the control helper's look input. The probe
-`gta-re/hook/specs/camera.spec` + `gta-re/pads/camera_probe.pad` (write watchpoints on the director's frame) names
-the writers.
+The camera's collision, the control helper's look input, which of vf11's 52 callees run on foot (the held call's
+trace).

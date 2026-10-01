@@ -7,9 +7,10 @@ watch cam_director [img+0x2e97778] 0x800
 watch cam_follow [[img+0x2e97778]+0x3c0] 0x1000
 watch cam_dominant [img+0x2e9e728] 0x600
 watch cam_cinematic [img+0x2e97760] 0x400
-# 0x1b3b20(director): camGameplayDirector vf11 (vtable 0x249da70; camBaseDirector's slot is a pure-virtual stub),
-# the director's update. The stack's first qword is the return address into its caller.
-hook cam_update 1b3b20
+# 0x1b01c0(director, frame out) from the camera manager 0x2716d0's loop over the directors [img+0x2e977d0]:
+# camBaseDirector's update (vf11 0x1b3b20 the cameras' update, vf12 0x1bc780 the director's frame, vf13, the frame
+# +0x1e0 copied out, vf14), here only the gameplay director's.
+hook cam_director 1b01c0
+  callers 2719a7-2719a8
+  when rcx == [img+0x2e97778]
   pre regs
-  pre stack rsp 0x40
-  max_calls_per_frame 4

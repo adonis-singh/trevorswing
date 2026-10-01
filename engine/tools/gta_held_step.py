@@ -1,8 +1,8 @@
 """Held-call capture for the held_step.h replays (engine/tests/held_step.h), inside a GTA session with the
 TrevorSwingRE hook and the hooks' spec loaded: holds the game's thread at the entry of `hook` and reads the pages the
 original code needs on it (pre.bin, rounds of `<replay> <rec> --missing`, each with the heap pages the new pages
-point to), then holds `after_hook` and reads the same pages again (post.bin). <rec> also gets the recording of the
-held call."""
+point to), then holds `after_hook` (None: the held call at its return) and reads the same pages again (post.bin).
+<rec> also gets the recording of the held call."""
 import struct
 import subprocess
 import sys
@@ -59,7 +59,10 @@ def capture(rec, hook, after_hook, replay):
     else:
         raise RuntimeError(f"{hook} still needs pages after {ROUNDS} rounds")
     ctl.send("rec_start", rec.name + "_post")
-    print("held", after_hook, ctl.send("hold", after_hook), flush=True)
+    if after_hook is None:
+        print("held", hook, "at its return", ctl.send("hold_return"), flush=True)
+    else:
+        print("held", after_hook, ctl.send("hold", after_hook), flush=True)
     peek_pages(have, base, post)
     ctl.send("release")
     ctl.send("rec_stop")
