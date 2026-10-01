@@ -4,45 +4,25 @@
 
 - Claim (board 10-01 01:40): GOAL "Feel" side-by-side video, real MSM2 (left) vs Trevor in the host build (right),
   same pad script, frame-synced.
-- Works: plugin command `padscript <linux path>` (`gta/plugin/src/msm2host/padscript.{h,cpp}`, dispatch in
-  `main.cpp`, commit e1ec0bf): one MSM2 `.pad` row per GTA frame through the existing pad injection; MSM2's A also
-  presses GTA's INPUT_JUMP while GTA drives the ped; event `padscript_start frame=` names the GTA frame on which
-  row 0 is read. `gta/harness/sbs_spot.py`: LS rooftops matching the Peter opening (collision heightmap).
-  `gta/harness/sbs_host.py run|render`: GTA session + composite. Config `gta/harness/sbs/high_swings.json`.
-  `padfile.{h,cpp}`: native-free .pad parser (shared with tse_game).
-- Tested: sessions sbs_high_swings-20261001-015909 (rendered, sync checked), -021109, -021639 (bad boot),
-  -031027 (PortedTraversal, opening ends on a parapet), -032007 (ray-measured start: opening matches to the
-  first swing; `sbs_high_swings.mp4` 0-419, `sbs_high_swings_full.mp4` 0-3421).
-- Also tested: sbs_corners_turns-20261001-034027 (`sbs_corners_turns.mp4` 0-599), sbs_swing_jump_chain-20261001-034537
-  (`sbs_swing_jump_chain.mp4` 0-559, wall-free MSM2 reference, Miles).
-- Batch: `session.py --owner sidebyside --name sbs sbs_host.py run sbs/swing_jump_chain.json :: sbs_host.py run
-  sbs/high_swings.json :: sbs_host.py run sbs/corners_turns.json`, then `sbs_host.py render <dir> <cfg>` per config.
-  Outputs are per config (`sbs_<cfg>.{json,csv,mkv}`); sbs_<cfg>.json records the plugin core hash/build time.
-  All four runs so far used the core built 02:19 (traversal msm2swing+standin_air).
-- Batch on the ported-air build (core bde666775b29, 04:37): sbs-20261001-045233. On later builds GTA crashed twice
-  in ported air states (sbs-20261001-053236 swing_jump_chain f3369 Jump landing; sbs-20261001-055126 corners_turns
-  f158 Fall), posted for swing-host; high_swings of 055126 rendered (new test set recording).
-- Test set swapped 05:14 (recordings from 03:47): MSM2 timelines changed (high_swings Fall 115, Swing 131, WallRun
-  206); the export cache is keyed by the recording's session.json hash. Crashed runs now still render (capture
-  frame times line-buffered, run copies the plugin log and writes meta with `crash`).
-- Watcher: `data/scratch/sidebyside/watch.sh` (one cycle per run; restart it after each CYCLE_DONE): waits for a commit
-  to msm2host/{ported,air,zip,camera,host}.cpp, 15 min debounce, runs the 3 configs in one memory-gated session, renders.
-- Watcher without the commit wait: `NOW=1 bash data/scratch/sidebyside/watch.sh`.
-- GTA plugin faults in Motion (core+0xa18d6, addr -1; sbs-20261001-103532 and likely the 05:3x/06:0x crashes) were
-  aligned AVX stack stores under mingw; fixed by the lead in 108ef68. Symbolize a fault stack against the session's
-  DLL copy with `x86_64-w64-mingw32-nm -C` (nearest symbol below ImageBase + offset).
-- Render panels: state, speed, camera distance to the hero pivot (host: cam_* columns to feet + 0.02 m; MSM2:
-  `sbs_host.py msm2cam`, mover_frame_b eye on the FollowCameraMover to fc_pivot_m, cached per recording in
-  data/scratch/sidebyside, run through tools/heavy.sh), host graph class/X/Lean.
-- Test set re-recorded 08:12: high_swings MSM2 Jump 93, Fall 120, Swing 130, WallRunMove 209, TopCrest 298.
-- Spots: `sbs_spot.py sbs/<cfg>.json` places the recording's hero path on the GTA heightmap and prints the config
-  `spot` (6cc766e); all three configs use its best spot. The host is Peter-only, so every config uses a Peter
-  recording (swing_jump_chain: dev/peter_swing_jump_chain until the test set has it). render takes the MSM2
-  reference from the current config.
-- Next: the first GTA cycle on the matched spots waits for camera-port's wall-run camera (camera_world.cpp:157
-  unhosted); then compare events and post the gaps. Switch swing_jump_chain to testset/peter_swing_jump_chain once
-  the 14:01 test set publishes. The lead owns `sbs/fall_rt170.json`.
-- Lock: gta5 only through `session.py --owner sidebyside`.
+- Plugin: `padscript <linux path>` (`gta/plugin/src/msm2host/padscript.{h,cpp}`, e1ec0bf) plays one MSM2 `.pad` row
+  per GTA frame; A also presses GTA's INPUT_JUMP while GTA drives the ped; event `padscript_start frame=` is the GTA
+  frame of row 0.
+- `gta/harness/sbs_spot.py sbs/<cfg>.json`: matches the recording's hero path on the GTA heightmap, prints `spot`.
+- `gta/harness/sbs_host.py run` (in session.py): camera calibration from the opening turn rows, then the rows before
+  the first RT played once to measure GTA's on-foot travel; Trevor starts (MSM2 travel - GTA travel) along the
+  heading so both heroes are level at the hand-over (9d05bd6d). `render`: frames synced on the script frame, GTA
+  display latency from the camera turn's phase-correlation shift (79-82 ms); panels state, speed, camera distance
+  (MSM2 via `sbs_host.py msm2cam`), host graph class/X/Lean. `engine` is the other agent's tse_game side.
+- Configs (mine): `sbs/{high_swings,corners_turns,swing_jump_chain}.json`, all Peter (the host is Peter-only). The
+  lead owns `sbs/fall_rt170.json`, launch-port `sbs/point_launch.json`.
+- Cycle: `NOW=1 setsid nohup bash data/scratch/sidebyside/watch.sh > data/scratch/sidebyside/cycle.log 2>&1 < /dev/null & disown`
+  (without NOW=1 it first waits for a msm2host commit + 15 min). Always detached: an interrupted shell kills the
+  session's process tree (18:41). It waits for the gta5 lock and 16 GB free, runs the 3 configs in one session
+  (the session stops at the first failure), renders each.
+- Plugin faults: symbolize against the session's DLL copy with `x86_64-w64-mingw32-nm -C` (ImageBase + offset).
+- Next: the 9d05bd6d cycle; compare the timelines; post gaps. Wall-run jumps die until anim-blend bakes the
+  WallRun_* jump classes (f9aa9ac0, 7a76da3b, 0b978139). Switch swing_jump_chain to testset/peter_swing_jump_chain
+  when the test set has it.
 
 ## 2026-10-01 01:40 — Pipeline
 
@@ -191,3 +171,14 @@
   onto a lower roof (155), sprints, jumps at 291, swings at 321: the RT at 128 attaches for nobody there.
 - 6cc766e: sbs_spot.py path matcher; new spots high_swings (-337.5, -809.5), corners_turns (-327.5, -615.5),
   swing_jump_chain (76.5, -599.5). sbs-20261001-135123 died at the camera's wall-run check (script 169).
+
+## 2026-10-01 19:00 — Hand-over alignment (sbs-20261001-180244 invalid, -184537)
+
+- 180244: my run() bug (matcher edge_back 4.0 > ray drop 3.3, negative index); Trevor started inside the building.
+  Fixed in e6518089.
+- 184537 high_swings (start fixed, latency 82.1 ms): MSM2 Jump 94, Fall 121, Swing 130, WallRunMove 201, TopCrest
+  298; host jump 128, swing 165, wall_run 206, death at 245 on unbaked class f9aa9ac0. GTA's standing jump covered
+  2.81 m by RT row 128 and landed back on the roof; Peter was 4.07 m out, 1.34 m up, in Fall.
+- 9d05bd6d: run() measures GTA's travel to the first RT row and starts Trevor the difference further, replacing
+  edge_back (removed from sbs_spot.py and my configs). Latency from the strongest-peak screen region.
+- 18:41 cycle killed with my shell; stopped my gamescope (pid 29168) and released the lock. Cycles run detached now.
