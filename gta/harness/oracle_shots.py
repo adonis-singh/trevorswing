@@ -10,9 +10,12 @@ Output: data/gta/oracle_shots/<camera>/<HHMM>_<WEATHER>.png (1920x1080, gamescop
 data/gta/oracle_shots/oracle_shots.json with, per camera, the cameras.txt parameters, the rotation set and the
 rendered camera read back from the game (GET_FINAL_RENDERED_CAM_*), and per shot the clock and weather read back.
 
-Order: weather, then camera, then time, so no dry-weather shot follows rain (GTA keeps the ground wet after rain
+Order: weather, then time, then camera, so no dry-weather shot follows rain (GTA keeps the ground wet after rain
 while the clock is paused; the 2026-09-30 capture, camera-outer, had wet EXTRASUNNY shots from the second camera on).
 Each weather is held --soak seconds before its first shot. GET_RAIN_LEVEL is read back per shot.
+The camera cut comes after the clock set: with PAUSE_CLOCK on, the light direction (render timecycle frame +0x6f0,
+used for the directional light and the CSM shadows) is re-taken only at a camera cut, so a clock change after the
+cut leaves the shot lit by the previous clock (data/engine/oracle/sun_peek.json, the 2026-10-01 04:41 capture).
 
 Usage: oracle_shots.py [--cameras NAME,...] [--times 0800,1300,...] [--weathers EXTRASUNNY,...] [--out DIR] [--soak S]
 """
@@ -83,7 +86,7 @@ def main() -> None:
     send("god 1")
     print("freeze", send("freeze 1"))
     record = {"session": os.environ.get("TS_SESSION_DIR", ""), "cameras_file": str(CAMERAS.relative_to(ROOT)),
-              "settle_frames": SETTLE_FRAMES, "soak_seconds": args.soak, "order": "weather, camera, time",
+              "settle_frames": SETTLE_FRAMES, "soak_seconds": args.soak, "order": "weather, time, camera (cut after the clock set)",
               "rotation_convention": "GTA cam rot order 2 (pitch, roll, yaw) degrees; "
               "forward = (-sin yaw cos pitch, cos yaw cos pitch, sin pitch); fov is vertical, degrees",
               "cameras": []}
@@ -91,24 +94,24 @@ def main() -> None:
     for w in weathers:
         wr = send(f"weather {w}")
         time.sleep(args.soak)
-        for cam in cams:
-            e, t = cam["eye"], cam["target"]
-            t0 = time.time()
-            r = gtactl.send(f"oracle_cam look {e[0]} {e[1]} {e[2]} {t[0]} {t[1]} {t[2]} {cam['vfov']}", 60)
-            rc = parse(r)
-            print(f"{w} {cam['name']}: {r} ({time.time() - t0:.1f}s)", flush=True)
-            rendered = {"coord": [float(v) for v in rc["coord"].split(",")], "rot": [float(v) for v in rc["rot"].split(",")],
-                        "fov": float(rc["fov"]), "near": float(rc["near"]), "far": float(rc["far"])}
-            if cam["name"] not in entries:
-                entries[cam["name"]] = dict(cam, rotation_set=look_rotation(e, t), rendered=rendered,
-                                            load_scene={"loaded": rc["loaded"] == "1", "frames": int(rc["frames"])}, shots=[])
-                record["cameras"].append(entries[cam["name"]])
-            entry = entries[cam["name"]]
-            drift = max(abs(a - b) for k in ("coord", "rot") for a, b in zip(rendered[k], entry["rendered"][k]))
-            assert drift < 1e-3 and rendered["fov"] == entry["rendered"]["fov"], (rendered, entry["rendered"])
-            (out / cam["name"]).mkdir(exist_ok=True)
-            for hhmm in times:
-                clock = parse(send(f"time {int(hhmm[:2])} {int(hhmm[2:])} 0 freeze"))["clock"]
+        for hhmm in times:
+            clock = parse(send(f"time {int(hhmm[:2])} {int(hhmm[2:])} 0 freeze"))["clock"]
+            for cam in cams:
+                e, t = cam["eye"], cam["target"]
+                t0 = time.time()
+                r = gtactl.send(f"oracle_cam look {e[0]} {e[1]} {e[2]} {t[0]} {t[1]} {t[2]} {cam['vfov']}", 60)
+                rc = parse(r)
+                print(f"{w} {hhmm} {cam['name']}: {r} ({time.time() - t0:.1f}s)", flush=True)
+                rendered = {"coord": [float(v) for v in rc["coord"].split(",")], "rot": [float(v) for v in rc["rot"].split(",")],
+                            "fov": float(rc["fov"]), "near": float(rc["near"]), "far": float(rc["far"])}
+                if cam["name"] not in entries:
+                    entries[cam["name"]] = dict(cam, rotation_set=look_rotation(e, t), rendered=rendered,
+                                                load_scene={"loaded": rc["loaded"] == "1", "frames": int(rc["frames"])}, shots=[])
+                    record["cameras"].append(entries[cam["name"]])
+                entry = entries[cam["name"]]
+                drift = max(abs(a - b) for k in ("coord", "rot") for a, b in zip(rendered[k], entry["rendered"][k]))
+                assert drift < 1e-3 and rendered["fov"] == entry["rendered"]["fov"], (rendered, entry["rendered"])
+                (out / cam["name"]).mkdir(exist_ok=True)
                 frames(SETTLE_FRAMES)
                 path = out / cam["name"] / f"{hhmm}_{w}.png"
                 subprocess.run([str(ROOT / "gta/harness/gta.sh"), "shot", str(path)], check=True)
