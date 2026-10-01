@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """engine-world's GTA recording session with the TrevorSwingRE hook DLL (gta-re/session.py's start/reset/stop under
 the gta5 lock owner engine-world): loads frame, loco, phys, mover, clipeval and pedphys specs, records the locomotion
-pads of gta-re/pads/testset as data/recordings/gta/ew_<pad>, runs collider_watch, stops the game.
+pads of gta-re/pads/testset as data/recordings/gta/ew_<pad>, fetches the page snapshot, runs collider_watch and the
+LOS ray set 2 (data/engine/rays/rays2_session/rays_gta.tsv), stops the game.
 
   python3 engine/tools/gta_ew_session.py [pad ...]     (default: walk_stop run_stop sprint_stop turns terrain)
 """
@@ -122,6 +123,11 @@ def main():
             print(n, ctl.send("rec_stop"), flush=True)
         fetch_snapshot([n for n in pads if n in ("walk_stop", "turns", "terrain")])
         collider_watch()
+        rays = REPO / "data/engine/rays/rays2_session"
+        rays.mkdir(parents=True, exist_ok=True)
+        subprocess.run([sys.executable, str(REPO / "engine/tools/gta_rays.py"), "run",
+                        str(REPO / "data/engine/rays/rayset2.json")], check=True, cwd=REPO / "gta/harness",
+                       env=dict(os.environ, TS_SESSION_DIR=str(rays), GTA_OWNER=OWNER))
     finally:
         session.stop()
 
