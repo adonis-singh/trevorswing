@@ -795,6 +795,44 @@ void WingsRewards(WingsuitGlideLocal& d, float dtf, WingsFrameEnv& env) {
   if (b > eps) env.GlideMeter(float(-(b * dt)));
 }
 
+void WingsIntensity(WingsuitGlideLocal& d, float dtf, WingsFrameEnv& env) {
+  const sf one = 1.0f, zero = 0.0f, dt = dtf, eps = F(0x38d1b717);
+  const Vec3 v = d.v(0x518);
+  const sf ax = fabs_bits(v.x), ay = fabs_bits(v.y), az = fabs_bits(v.z);
+  const sf m = fmax_sse(ax, fmax_sse(az, ay));
+  const sf inv = one / m;
+  const sf xs = inv * sf(v.x), ys = inv * sf(v.y), zs = inv * sf(v.z);
+  const sf speed = zero < m ? sqrt_ss((xs * xs + ys * ys) + zs * zs) * m : zero;
+  const sf pitch = NegElev(v);
+  const sf r = Sat((speed - sf(20.0f)) * sf(F(0x3d4ccccd)));
+  const sf p = Sat(pitch * sf(F(0x3ff47645)) - one);
+  const sf target = p * r;
+  d.set(0x74c, MoveTowards(float(d.s(0x74c)), float(target), target < d.s(0x74c) ? 0.5f : 2.0f, dtf));
+  auto timer = [&](uint32_t off, sf level, uint32_t start, uint32_t stop) {
+    const bool was = d.s(off) > eps;
+    if (level > eps) {
+      d.set(off, float(fmax_sse(d.s(off), zero) + dt));
+      if (!was) env.PostEvent(start);
+    } else {
+      d.set(off, -1.0f);
+      if (was) env.PostEvent(stop);
+    }
+  };
+  timer(0x748, d.s(0x74c), 0x49e7c15e, 0xed583225);
+  const sf a = Sat((fabs_bits(d.s(0x560)) - sf(25.0f)) * sf(F(0x3d23d70a)));
+  const sf rate = a >= d.s(0x75c) ? (one - a) * sf(0.5f) + a : one;
+  d.set(0x75c, MoveTowards(float(d.s(0x75c)), float(a), float(rate * sf(3.0f)), dtf));
+  const sf s = Sat((d.s(0x75c) - sf(F(0x3eb33333))) * sf(F(0x3fc4ec4f))) * sf(F(0x3dcccccd));
+  d.set(0x754, eps > d.s(0x758) ? float(p * d.s(0x74c)) : d.s(0x754));
+  d.set(0x758, float(Sat((d.s(0x570) - sf(15.0f)) * sf(F(0x3d888889))) * d.s(0x754)));
+  const sf sw = fmin_sse(d.s(0x758) + s, one);
+  d.set(0x760, MoveTowards(float(d.s(0x760)), float(sw), sw < d.s(0x760) ? F(0x3ecccccd) : 1.5f, dtf));
+  timer(0x750, d.s(0x760), 0x62229d5b, 0x9c5ea59f);
+  const sf q = Sat((speed - sf(25.0f)) * sf(F(0x3d23d70a)));
+  env.IntensityParams(float(sqrt_ss(d.s(0x760)) * d.s(0x760)), float(d.s(0x74c)), float(q * sf(F(0x3e199998)) + sf(F(0x3f59999a))),
+                      float(sf(crt_powf(float(q), F(0x3f99999a))) * sf(F(0x3f333333)) + sf(F(0x3e99999a))));
+}
+
 void WingsWind(WingsuitGlideLocal& d, WingsFrameEnv& env) {
   d.set<uint64_t>(0x6ac, 0);
   if (env.WindActive()) __builtin_trap();
@@ -987,7 +1025,7 @@ void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const Wings
   if (d.get<uint32_t>(0x818) == 0) d.set<uint32_t>(0x818, env.CreateGlideShake());
   env.GlideShake(d.get<uint32_t>(0x818),
                  float(Sat((sf(env.TimeInState()) - sf(F(0x3e99999a))) * sf(F(0x3fb6db6e)))));
-  env.Run(S::Intensity, d, float(dt));
+  WingsIntensity(d, float(dt), env);
   WingsDiveMomentum(d, s, float(dt));
   const sf half = 0.5f, mone = -1.0f;
   const sf a = fmin_sse(fmax_sse(((d.s(0x724) - half) + d.s(0x724)) - half, mone), one);

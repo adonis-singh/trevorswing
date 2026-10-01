@@ -213,7 +213,8 @@ struct FrameEnv final : WingsFrameEnv {
                  up.frame);
   }
   const WingsSwingMomentumConfig& SwingMomentumConfig() override {
-    smc = st::load<WingsSwingMomentumConfig>(next("ww_swexit", "ww_swingcfg").post_dump("sc"));
+    auto sc = next("ww_swexit", "ww_swingcfg").post_dump("sc");
+    std::memcpy(smc.b, sc.data(), 0x54);
     return smc;
   }
   void FallMomentum(float a, float b, float c) override {
@@ -245,9 +246,34 @@ struct FrameEnv final : WingsFrameEnv {
   }
   bool ViewVolume() override { return next("ww_view", "ww_viewvol").post_regs().rax != 0; }
   bool PushVolume() override { return next("ww_updpush", "ww_pushvol").post_regs().rax != 0; }
-  void PostEvent(uint32_t hash) override {
-    if (uint32_t(next("ww_updpush", "ww_event").pre_regs().rdx) != hash) std::abort();
+  // Recorded events of the frame in call order; a direct step replay starts at the step's first event.
+  size_t event = 0;
+  void start_events_at(const st::Node& c) {
+    event = 0;
+    for (auto* k : up.kids) {
+      if (k == &c) return;
+      for (auto* g : k->kids) event += g->name() == "ww_event";
+    }
   }
+  const st::Node& next_event() {
+    size_t seen = 0;
+    for (auto* k : up.kids)
+      for (auto* g : k->kids)
+        if (g->name() == "ww_event" && seen++ == event) {
+          event++;
+          return *g;
+        }
+    std::fprintf(stderr, "frame %llu: no recorded event %zu\n", (unsigned long long)up.frame, event);
+    std::abort();
+  }
+  void PostEvent(uint32_t hash) override {
+    const uint32_t rec = uint32_t(next_event().pre_regs().rdx);
+    if (rec != hash) {
+      std::fprintf(stderr, "frame %llu: event %08x, recorded %08x\n", (unsigned long long)up.frame, hash, rec);
+      std::abort();
+    }
+  }
+  void IntensityParams(float, float, float, float) override {}
   Vec3 Slipstream(const Vec3& v) override {
     const st::Node& k = next("ww_slip", "ww_slipsample");
     same_vec("slipstream_in", v, k.pre_dump("v"));
@@ -266,8 +292,7 @@ struct FrameEnv final : WingsFrameEnv {
   void Run(Step step, WingsuitGlideLocal& d, float) override {
     const char* name = step == Step::Collider      ? "ww_coll"
                        : step == Step::Pose        ? "ww_pose"
-                       : step == Step::Anim        ? "ww_anim"
-                                                   : "ww_intens";
+                                                   : "ww_anim";
     while (cursor < up.kids.size() && up.kids[cursor]->name() != name) cursor++;
     if (cursor == up.kids.size()) {
       std::fprintf(stderr, "frame %llu: no recorded %s\n", (unsigned long long)up.frame, name);
@@ -366,16 +391,21 @@ int main(int argc, char** argv) {
       }
       for (auto* c : up->kids) {
         if (calls && (c->name() == "ww_input" || c->name() == "ww_updpush" || c->name() == "ww_view" ||
-                      c->name() == "ww_slip" || c->name() == "ww_wind")) {
+                      c->name() == "ww_slip" || c->name() == "ww_wind" || c->name() == "ww_intens" ||
+                      c->name() == "ww_swexit" || c->name() == "ww_1440a10")) {
           auto d = st::load<WingsuitGlideLocal>(c->pre_dump("this"));
           const auto pre = d;
           const auto upPre = st::load<WingsuitGlideLocal>(up->pre_dump("this"));
           FrameEnv env(*up, rec.image_base, upPre, up->post_dump("this"), chk);
+          env.start_events_at(*c);
           const float dt = c->pre_regs().xmm_f(1);
           if (c->name() == "ww_input") WingsInput(d, f.S, dt, env);
           else if (c->name() == "ww_updpush") WingsUpdraftPush(d, dt, env);
           else if (c->name() == "ww_view") WingsViewBasis(d, env);
           else if (c->name() == "ww_wind") WingsWind(d, env);
+          else if (c->name() == "ww_intens") WingsIntensity(d, dt, env);
+          else if (c->name() == "ww_swexit") WingsSwingExit(d, dt, env);
+          else if (c->name() == "ww_1440a10") WingsRewards(d, dt, env);
           else WingsMove(d, dt, env);
           compare(chk, c->name().c_str(), d, c->post_dump("this"), c->frame);
           count[c->name()]++;

@@ -141,6 +141,9 @@ struct WingsFrameEnv : WingsEnv {
   virtual const WingsRewardConfig& RewardConfig() = 0;  // GetHeroTraversalConfig 0x107e070 +0x1fc0
   virtual void GlideReward(float amount) = 0;  // 0x10f1ed0([cache+0x188], amount, 10, "Wingsuit Glide") if present
   virtual void GlideMeter(float amount) = 0;   // 0x10ece70([cache+0x180], amount, 10, "Wingsuit Glide") if present
+  // Intensity 0x1440430: global render params WingsuitSwoopIntensity (swoop), WingsuitDiveIntensity (dive) and
+  // WingsuitSpeedLine_AlphaScale (alpha), _SpawnScale and _SpeedScale (lines).
+  virtual void IntensityParams(float swoop, float dive, float alpha, float lines) = 0;
   // Wind 0x143c3a0: active wind source of the environment manager (0x1148a40 non-null with +0x5d set).
   virtual bool WindActive() = 0;
 
@@ -148,7 +151,6 @@ struct WingsFrameEnv : WingsEnv {
     Collider,     // 0x146d3b0(this+0x140, dt)
     Pose,         // 0x143ed00
     Anim,         // 0x143e620
-    Intensity     // 0x1440430
   };
   virtual void Run(Step step, WingsuitGlideLocal& d, float dt) = 0;
 };
@@ -163,6 +165,7 @@ void WingsViewBasis(WingsuitGlideLocal& d, WingsFrameEnv& env);
 void WingsMove(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);
 void WingsSwingExit(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);  // 0x1441160
 void WingsRewards(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);    // 0x1440a10
+void WingsIntensity(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);  // 0x1440430
 // 0x143c3a0 without wind (none in Los Santos; an active wind source traps).
 void WingsWind(WingsuitGlideLocal& d, WingsFrameEnv& env);
 

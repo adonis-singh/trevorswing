@@ -264,7 +264,7 @@ hook ww_tm1139290 1139290
 hook ww_travcfg 107e070
   callers 1440a10-1440c02
   post regs
-  post wr     @rax+0x1fc0 0x20
+  post wr     rax+0x1fc0 0x20
 hook ww_reward1 10f1ed0
   callers 1440a10-1440c02
   pre  regs
@@ -276,7 +276,7 @@ hook ww_reward2 10ece70
 hook ww_swingcfg 107dd00
   callers 1441160-14414ef
   post regs
-  post sc     @rax+0xed8 0x54
+  post sc     rax+0xed8 0x54
 hook ww_fallmom f2d8d0
   callers 1441160-14414ef
   pre  regs
@@ -288,4 +288,4 @@ hook ww_mom2 f2d830
 hook ww_windsrc 1148a40
   callers 143c3a0-143c957
   post regs
-  post w      @rax+0x5c 4
+  post w      rax+0x5c 4
