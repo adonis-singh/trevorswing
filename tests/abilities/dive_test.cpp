@@ -153,6 +153,10 @@ struct AirDiveCheckReplay final : AirDiveCheckEnv {
 const std::set<std::string> kFallKids = {"in_pressed", "in_held", "in_holdtime"};
 const std::set<std::string> kTmKids = {"fn_1138d30", "dv_volume", "dv_ready258", "SSM_RequestState"};
 const std::set<std::string> kCheckKids = {"anim_ltime", "fn_f2fcf0", "TM_TransitionFall"};
+const std::set<std::string> kHooks = {"dv_fall",     "dv_tm_airdive", "dv_airdive_check", "dv_airdive_enter",
+                                      "dv_trkblock", "in_pressed",    "in_held",          "in_holdtime",
+                                      "fn_1138d30",  "dv_volume",     "dv_ready258",      "SSM_RequestState",
+                                      "anim_ltime",  "fn_f2fcf0",     "TM_TransitionFall"};
 
 }  // namespace
 
@@ -166,7 +170,7 @@ int main(int argc, char** argv) {
       std::printf("%s: no dive hooks in spec, skipped\n", dir.c_str());
       continue;
     }
-    st::Tree tree(rec);
+    st::Tree tree(rec, kHooks);
     ts::Checker chk{"abilities_dive " + st::session_name(dir)};
     const bool probe = rec.hook_by_name("in_pressed") != nullptr;
     int nFall = 0, nDiveFrames = 0, nAuto = 0, nTm = 0, nTmOk = 0, nEnter = 0, nCheck = 0, nExit = 0;

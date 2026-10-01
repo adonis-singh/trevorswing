@@ -304,6 +304,13 @@ const std::set<std::string> kCheckKids = {"at_vf35",  "at_gate",  "at_jcheck", "
 const std::set<std::string> kDirKids = {"at_trickon", "at_stickmag", "at_stick", "at_cam", "at_jstate"};
 const std::set<std::string> kClipKids = {"at_comp", "at_anim", "at_ent", "at_range", "at_done", "at_animok",
                                          "at_override", "at_animvar", "at_reward"};
+const std::set<std::string> kHooks = {
+    "at_anim",  "at_animok", "at_animvar", "at_cam",    "at_chain", "at_check",   "at_comp",     "at_ctrick",
+    "at_denter", "at_denterj", "at_dexit", "at_dexitj", "at_dir",   "at_done",    "at_ent",      "at_fall",
+    "at_gate",  "at_gnd",    "at_grav",    "at_input",  "at_jcheck", "at_jstate", "at_lead",     "at_override",
+    "at_penter", "at_phase", "at_pvf28",   "at_range",  "at_req",   "at_reward",  "at_stick",    "at_stickmag",
+    "at_tm",    "at_tm128",  "at_tm130",   "at_tm3c8",  "at_tm400", "at_trickon", "at_vf29",     "at_vf29e",
+    "at_vf29n", "at_vf29p",  "at_vf35",    "at_webzip", "at_xcfg",  "at_xlead",   "at_xset"};
 
 // Callees of a 0x12c3350 call with its 0x12c30d0 calls replaced by their own callees.
 std::vector<const st::Node*> flat_kids(const st::Node& c) {
@@ -342,7 +349,7 @@ int main(int argc, char** argv) {
       std::printf("%s: no air trick hooks in spec, skipped\n", dir.c_str());
       continue;
     }
-    st::Tree tree(rec);
+    st::Tree tree(rec, kHooks);
     ts::Checker chk{"abilities_air_tricks " + st::session_name(dir)};
     int nTm = 0, nTmOk = 0, nEnter = 0, nDir = 0, nClips = 0, nChain = 0, nCheck = 0, nExit = 0, nLeave = 0, nLand = 0, nDEnter = 0, nDExit = 0;
 

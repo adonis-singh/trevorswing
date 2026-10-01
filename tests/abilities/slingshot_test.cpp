@@ -199,6 +199,11 @@ struct CheckEnv final : SlingshotCheckEnv {
 
 const std::set<std::string> kChargeKids = {"in_down", "perk_mod"};
 const std::set<std::string> kCheckKids = {"sl_ready", "sl_tm_beamidle", "cj_tm_idle", "sl_launch"};
+const std::set<std::string> kHooks = {"sl_charge",      "sl_check",          "sl_ready",       "sl_tm_beamidle",
+                                      "sl_launch",      "cj_tm_idle",        "in_down",        "perk_mod",
+                                      "zip_slingcfg",   "zip_launchvel",     "zip_trk_329f0",  "zip_momentum",
+                                      "zip_lockout",    "zip_airtime",       "trk_aero_momentum", "trk_momentum_reward",
+                                      "TM_TransitionSwingJump"};
 
 }  // namespace
 
@@ -212,7 +217,7 @@ int main(int argc, char** argv) {
       std::printf("%s: no slingshot hooks in spec, skipped\n", dir.c_str());
       continue;
     }
-    st::Tree tree(rec);
+    st::Tree tree(rec, kHooks);
     ts::Checker chk{"abilities_slingshot " + st::session_name(dir)};
     int nCharge = 0, nPerk = 0, nCheck = 0, nLaunch = 0, nLaunched = 0;
     const bool probe = ab::hook_covers(dir, "in_down", 0x13129f0, 0x1312bdf);

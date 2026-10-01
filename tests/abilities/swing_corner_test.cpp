@@ -221,6 +221,12 @@ bool has_dump(const ts::Recording& rec, const char* hook, const char* label) {
 
 const std::set<std::string> kEntryKids = {"in_down", "in_held", "sc_target", "sc_cast", "sc_hitpos",
                                           "SSM_RequestState"};
+const std::set<std::string> kHooks = {
+    "sc_update",      "sc_enter",           "sc_check",          "sc_target",          "sc_cast",
+    "sc_hitpos",      "sc_arc_issue",       "sc_arc_poll",       "sc_path_start",      "sc_path_results",
+    "sc_path_radius", "sc_roll_held",       "in_down",           "in_held",            "mover_set",
+    "fn_f2fcf0",      "trk_aero_momentum",  "trk_momentum",      "hero_request_transition", "SSM_RequestState",
+    "TM_TransitionJump", "TM_TransitionSwing", "TM_TransitionSwingCorner", "TM_TransitionWallRun"};
 
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
@@ -232,7 +238,7 @@ int main(int argc, char** argv) {
       std::printf("%s: no swing corner hooks in spec, skipped\n", dir.c_str());
       continue;
     }
-    st::Tree tree(rec);
+    st::Tree tree(rec, kHooks);
     ts::Checker chk{"abilities_swing_corner " + st::session_name(dir)};
     int nUpd = 0, nPhase[3] = {}, nEnter = 0, nCheck = 0, nExit = 0, nFloor = 0;
 

@@ -58,6 +58,8 @@ struct Env final : ChargeJumpEnv {
 };
 
 const std::set<std::string> kKids = {"cj_alt", "cj_state", "perk_mod", "cj_probe"};
+const std::set<std::string> kHooks = {"cj_charge", "cj_alt",    "cj_state",  "perk_mod",
+                                      "cj_probe",  "cj_ready",  "cj_launch", "cj_dbgbind"};
 
 }  // namespace
 
@@ -71,7 +73,7 @@ int main(int argc, char** argv) {
       std::printf("%s: no charge jump hooks in spec, skipped\n", dir.c_str());
       continue;
     }
-    st::Tree tree(rec);
+    st::Tree tree(rec, kHooks);
     ts::Checker chk{"abilities_charge_jump " + st::session_name(dir)};
     int nUpd = 0, nCharging = 0, nFull = 0, nEvents = 0, nPerk = 0, nReady = 0, nReadyTrue = 0;
 
