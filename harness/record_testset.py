@@ -19,7 +19,8 @@ Session file:
   {"save": <data/saves dir>, "pad": <pad script>, "hero": "miles"|"peter", "stall": "<period>:<ms>,...",
    "expect_states": {<hero state class>: <minimum times entered>}, "covers": <text>}
 The run fails if a hook cannot be installed (the DLL exits the game; the error shows the hook log's FATAL
-line). A session whose hero enters a state fewer times than expected, or ends up swimming, is kept in the
+line). A session whose hero enters a state fewer times than expected, or ends up swimming, is recorded again
+(up to TRIES times in all); if every try fails, the last one is kept in the
 set directory but left out of tests/testset.txt and listed under problems.sessions_failed (the pads are not
 deterministic; one bad session should not throw away the others). Hooks never called
 in any session and dumps unreadable in every call are listed under "problems" in summary.json and printed.
@@ -76,7 +77,23 @@ def committed_specs_changed():
     return not summary.exists() or json.loads(summary.read_text())["spec_blobs"] != dict(spec_sources())
 
 
-def record_one(name, session_dir, union, sources):
+TRIES = 3
+
+
+def record_session(name, union, sources):
+    """A session failing its state check is recorded again, up to TRIES times (the replays drift: the same pad
+    can end in the water)."""
+    session_dir = f"testset.new/{name}"
+    attempt = 1
+    while True:
+        meta = record_one(name, session_dir, union, sources, attempt)
+        if not meta["check_failed"] or meta["try"] >= TRIES:
+            return meta
+        attempt = meta["try"] + 1
+        shutil.rmtree(REC / session_dir)
+
+
+def record_one(name, session_dir, union, sources, attempt=1):
     """Record and check one session. A session.json with a check result is a session finished earlier in this
     run; one without is a finished recording whose check did not run."""
     cfg = json.loads((SESSIONS / f"{name}.json").read_text())
@@ -84,7 +101,8 @@ def record_one(name, session_dir, union, sources):
     if done.exists():
         meta = json.loads(done.read_text())
         if "check_failed" in meta:
-            print(f"{name}: recorded earlier in this run, {meta['check_failed'] or 'ok'}")
+            meta.setdefault("try", 1)
+            print(f"{name}: recorded earlier in this run (try {meta['try']}), {meta['check_failed'] or 'ok'}")
             return meta
     else:
         shutil.rmtree(REC / session_dir, ignore_errors=True)
@@ -102,6 +120,7 @@ def record_one(name, session_dir, union, sources):
     meta["specs"] = [p for p, _ in sources]
     meta["spec_blobs"] = dict(sources)
     meta["covers"] = cfg["covers"]
+    meta.setdefault("try", attempt)
     meta["hero_states"] = dict(counts.most_common())
     (REC / session_dir / "session.json").write_text(json.dumps(meta, indent=2) + "\n")
     short = {s: counts[s] for s, n in cfg["expect_states"].items() if counts[s] < n}
@@ -209,7 +228,7 @@ def record_set(sources):
         write_union(union, sources)
         blobs.write_text(json.dumps(dict(sources), indent=2) + "\n")
     t0 = time.time()
-    metas = {name: record_one(name, f"testset.new/{name}", union, sources) for name in names}
+    metas = {name: record_session(name, union, sources) for name in names}
     hooks, problems = check_set(metas)
     problems["sessions_failed"] = {n: m["check_failed"] for n, m in metas.items() if m["check_failed"]}
     passed = [n for n in names if not metas[n]["check_failed"]]
