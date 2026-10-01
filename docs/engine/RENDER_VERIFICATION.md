@@ -102,6 +102,7 @@ spirv-cross; see `engine/tools/shaders/`). File and container numbers refer to `
 | Entity lights | PS_pointCM_exterior (09968), PS_spotCM_exterior (09889), PS_capsule_standard (10004); light list fn_3ffa50 / fn_3fa7b0 | light.vert / light.frag, lights.cpp | drawable and fragment lights of the drawn entities: attenuation, cone, capsule segment, culling plane, specular |
 | LOD lights | PS_{point,spot,capsule}CM_instanced; fn_404210 | light.vert / light.frag, lights.cpp | CLODLight + CDistantLODLight of the loaded lodlights ymaps, category distances 250 / 750 / 2500 m with the camera-height scale, time and distance fades, diffuse only |
 | LOD light sprites | VS_DistantLights3d (00049), PS_DistantLights (00187); fn_406700, fn_b405d0 | distant_lights.vert / distant_lights.frag, lights.cpp | medium and large LOD lights as camera-facing distant_light sprites beyond 180 / 1250 m, hour fades 20:00-06:00, minimum size, fog, distance boost, waternoise twinkle |
+| Cloud hats | VS 03071 / 03075 / 03068, PS 09828 / 09820 / 09824 / 09841 / 09814 (clouds_fast, anim, animsoft, soft, altitude); fn_b28320 / fn_b28e90 (draw), fn_b14c10 / fn_b2cd00 (settings) | cloudhat.vert / cloudhat.frag, renderer.cpp hatDraws, src/core/cloudhats.cpp | clouds.xml frags and layers (v_clouds.rpf drawables) drawn after the fog, alpha over, depth-tested in the shader (infinite variants on sky pixels only, soft variants faded by scene depth); world matrix from mRotation, the frag angle, mScale and mCamPositionScaler; settings from cloudkeyframes.xml by weather and time (tse_hat_settings: 6 peeked shots, worst difference 3.8e-6); which frags are active, their angle and uv scroll and the layer alphas are game state (`render_views --hats` from gta_lights_peek.py hat_state) |
 
 ### Timecycle to constants (verified)
 
@@ -133,6 +134,7 @@ combines the shadow resolve with GB2.a (multiply).
 | Tree wind and micro-movement | static trees |
 | Cloud positions | the cloud scroll (speedConstants from the game's sky timer) and noisePhase (wind-driven) are game state: without `render_views --sky` (values from `gta_lights_peek.py` sky_state) they are 0, so the clouds have GTA's shapes and colours but not GTA's positions |
 | Sun and moon discs, moon, stars, sky plane | not drawn |
+| Cloud hat selection and animation | which frags are active (random per weather change), their rotation angle, uv scroll and layer fade alphas are game state: without `render_views --hats` no cloud hats are drawn |
 | Terrain layer blending (terrain_cb_*), normal_diffspec* | drawn with the generic G-buffer path using their first layer / diffuse |
 | Water surface | not drawn |
 | Reflections (paraboloid reflection map, water reflection) | black reflection term |
