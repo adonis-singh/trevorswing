@@ -5,3 +5,5 @@ difftest(wallrun_replay wallrun_replay.cpp)
 # Oracle: the original helpers from Spider-Man2.exe against the port on random inputs (needs the game files).
 difftest(wallrun_oracle wallrun_oracle.cpp)
 target_link_libraries(wallrun_oracle PRIVATE swingoracle)
+difftest(wallrun_entry_oracle wallrun_entry_oracle.cpp)
+target_link_libraries(wallrun_entry_oracle PRIVATE swingoracle)

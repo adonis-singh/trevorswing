@@ -155,6 +155,40 @@ as 0x1426cc0; its dt * +0x18 argument is unused). After TimeInState > 0.005: sin
 double, 1e6 when +0x108 is -1); when since > [0x99e8388] (0.1), the refresh message [this+0xf0]: 0x3678d40 sets
 0xe3c752bb = since (0.05 when since > 100), 0x7786b7be = f21c, 0x3678e20 sends it and sets +0x108 = now.
 
+## TransitionWallRun 0x1127070(tm, flags, dir, anim, min_speed) (ported, port/wallrun/entry.cpp)
+
+HTM slot +0x5c8. Interface: msm2/wallrun_entry.h (WallRunEntryInput = the HTM fields, WallRunEntryCalls = the
+engine calls). Flag bits: 0 skips the angle gates and the 0xa40 stamp, 1 forces the up direction (0,1,0), 3 (or
+bit 7, or 0xf31010(actor)) requires up.y >= 0.95, 8 swing (config 0x107e1f0, ValidateWallRunPositionForSwing
+0x113e080 when the wall faces the motion, th > 0.9), 9 from a crawl (HeroStateWallCrawlToWallRun 0xb25cda0,
+record test, no reject), 10 no angle reject, 12 anim 0xe01a3c5e at 0.45, 13 never, 14 keeps the jump button,
+15 wingsuit (config 0x107e200, direction projected off the actor forward when it points back, mover +0x6e0 >=
+0.35), 16 requires the actor side axis within 60 degrees of the wall plane, 17 passed to the attach test, 18
+skips the gates. Returns 0 at once on tm +0x7c0 bit 22, and from a crawl while +0x7d4 < [0x99c1820] (0.02).
+
+1. AttachTest 0xf60490(hunter, &P, &N, &handle, dir, vel, 3.0, b17) with dir = override or tm +0x784, vel =
+   override or tm +0x7a8. v = mover vf+0x80(1), stored by 0xf5f170; hdir = (x, 0, z) normalize of v (tm +0x784
+   when all zero or NaN), hspeed its horizontal length. The direction (override, hdir while +0x7d4 < 0.05 and
+   not bit 0, else +0x784) is stored by 0xf5f140.
+2. Angles: a1 = angle(dir, -N), a2 = angle(dir, tw) (tw = horizontal way to P, +0x700 under 1 mm), ahn =
+   acosf(|dot(-N, hdir)|), dist = |dot(N, P - pos)|. Reject when a1 > c30 or a2 > c34, unless the head-on case
+   (velocity into the wall > c44, dot(tw, hdir) > cos(c48), dist < c4c) under bit 8. From a crawl: no reject,
+   but any of the 8 records 0xf58b20([cache+0x298], i) with byte +0x226 within 0.5 m horizontally and 0..2 m
+   above pos blocks.
+3. Distance gate (not bit 18): ramps r1 (ahn over c38..c3c), pw = powf((1 - Sat((hspeed - 1)/2))*r1 + 1 - r1,
+   c40), r2 (hspeed over c50..c54); the limit is the bilinear mix of the 4 pairs c60..c7c (r2 within a pair, pw
+   between pairs) and then over the camera's dot with -N.
+4. Entry up direction U: blends (SlerpDir) of the velocity along the wall plane with its horizontal part, up
+   and the camera angle (35..65 degrees), then toward up by nh/dn/hlen ramps; side-on entries (a1 > 45) lean
+   it to the wall side axis (-N.z, 0, N.x) or its negative by the side of dir, hdir and the camera. Lane
+   0x1423c00(out, actor, &N, +0x7e0, +0x7ff bit 2, 1) replaces it while +0x7d4 >= [0x99c181c] (0.04) with a
+   lane markup [cache+0x2f8] or from a crawl; then bit 1, then +0xb04 when +0xb10 is not <= 0.
+5. Unless bit 0: tm +0xa40 = u32 [0xc10e708]. Volume 0x145e650(tm+0x710) / 0x145e600 must allow the run unless
+   +0x802 bit 7, bit 0 or bit 18. Request: crawl 0x140bef0 / 0x14140a0 / 0x140cf70 (the result is returned);
+   else 0x14204d0, 0x14140a0, 0x14206e0, fields +0x5c anim, +0x64 max(+0xb10, min_speed) (at least 1 for the
+   wingsuit while +0x7d4 < 0.04), +0x68 !bit 4, +0x69 bit 5, +0x6b bit 11, +0x6c bit 9, +0x6d bit 8, +0x70 bit
+   15; on success HeroButtonCache_Consume([tm+0x60], 0xd69724b0, 0, 0, 0) unless bit 14 or [tm+0x50]+0xe38.
+
 ## Wall probe object W = cache+0x290
 
 Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`
