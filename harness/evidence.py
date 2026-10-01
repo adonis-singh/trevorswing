@@ -32,7 +32,7 @@ def evidence(sdir):
     cfg = json.loads((REPO / "harness/testset" / f"{sdir.name}.json").read_text())
     shots = sorted((int(p.stem.split("_f")[1]), p) for p in (sdir / "shots").glob("*.jpg"))
     start = meta["script_start_frame"]
-    entries = states.hero_states(recording.load(sdir))
+    entries = states.hero_states(recording.load(sdir, states.HOOKS))
     tiles = []
     for want in cfg["expect_states"]:
         n = 0

@@ -12,6 +12,7 @@ from pathlib import Path
 import recording as R
 
 VTABLES = Path(__file__).resolve().parent.parent / "data/re/vtables.tsv"
+HOOKS = {"hero_update", "state_enter"}  # recording.load(path, HOOKS) is enough for hero_states
 
 
 def class_names():
@@ -47,7 +48,7 @@ def hero_states(rec):
 
 
 def main():
-    rec = R.load(sys.argv[1])
+    rec = R.load(sys.argv[1], HOOKS)
     states = hero_states(rec)
     if "--count" in sys.argv:
         for cls, n in Counter(s for _, s in states).most_common():

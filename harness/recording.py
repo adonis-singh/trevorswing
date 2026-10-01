@@ -5,6 +5,7 @@
   recording.py frames  data/recordings/<session>     one line per frame: index, qpc delta ms, dt, pad
   recording.py calls   data/recordings/<session> [hook]   one line per call record
 """
+import mmap
 import struct
 import sys
 from dataclasses import dataclass, field
@@ -92,10 +93,16 @@ def _str(b, o):
     return b[o + 2:o + 2 + n].decode(), o + 2 + n
 
 
+def _map(path):
+    """rec.bin memory-mapped read-only: its pages are file cache the kernel can drop, not process memory."""
+    path = Path(path)
+    with open(path / "rec.bin" if path.is_dir() else path, "rb") as f:
+        return mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+
+
 def load(path, hooks=None):
     """hooks: optional set of hook names; CALL records of other hooks are skipped."""
-    path = Path(path)
-    b = (path / "rec.bin" if path.is_dir() else path).read_bytes()
+    b = _map(path)
     assert b[:8] == b"TSREC001", b[:8]
     rec = Recording(*struct.unpack_from("<QQQ", b, 8))
     o = 32
@@ -145,8 +152,7 @@ def load(path, hooks=None):
 def scan(path):
     """Per-hook totals without keeping dump data: {"frames": [(index, qpc)], "qpc_freq", "hooks": {name:
     {"rva", "records_pre", "records_post", "bytes", "unreadable": {"<phase> <label>": n}}}}."""
-    path = Path(path)
-    b = (path / "rec.bin" if path.is_dir() else path).read_bytes()
+    b = _map(path)
     assert b[:8] == b"TSREC001", b[:8]
     _, freq, _ = struct.unpack_from("<QQQ", b, 8)
     hooks, dumps, frames, o = {}, {}, [], 32
