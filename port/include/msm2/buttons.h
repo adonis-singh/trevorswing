@@ -54,6 +54,11 @@ bool ButtonPressed(const ButtonCache& c, uint32_t hash, float window, bool evenC
 // least minHold. Without inputHeld a pending or cancelled press is not held.
 bool ButtonHeld(const ButtonCache& c, uint32_t hash, float minHold, float maxAge, bool evenConsumed, bool inputHeld,
                 double now);
+// 0x10569d0(cache, hash, window, maxHold, evenConsumed, anyPress): a tap. Unless evenConsumed, not consumed since it
+// went down; unless anyPress, its press not pending or cancelled; up again after a hold of at most maxHold, released
+// within the window.
+bool ButtonTapped(const ButtonCache& c, uint32_t hash, float window, float maxHold, bool evenConsumed, bool anyPress,
+                  double now);
 // 0x1056290(cache, hash): now - the slot's +0x40, 0 for an unbound or blocked action.
 float ButtonHoldTime(const ButtonCache& c, uint32_t hash, double now);
 // Input_ActionDown 0x1056910(cache, hash, downOnly).

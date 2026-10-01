@@ -7,6 +7,9 @@ difftest(abilities_jump_dive jump_dive_test.cpp)
 difftest(abilities_web_wings web_wings_test.cpp)
 difftest(abilities_tm_input tm_input_test.cpp)
 difftest(abilities_buttons buttons_test.cpp)
+# Oracle: the original ButtonTapped 0x10569d0 vs port/input/buttons.cpp on random caches (needs the game files).
+difftest(abilities_buttons_oracle buttons_oracle.cpp)
+target_link_libraries(abilities_buttons_oracle PRIVATE swingoracle)
 
 # GTA host web wings (gta/plugin/src/msm2host/wings.cpp) on Linux, chained over each recorded session.
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)

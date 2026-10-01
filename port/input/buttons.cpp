@@ -152,6 +152,18 @@ bool ButtonHeld(const ButtonCache& c, uint32_t hash, float minHold, float maxAge
   return !(minHold > c.get<float>(s + kHold));
 }
 
+bool ButtonTapped(const ButtonCache& c, uint32_t hash, float window, float maxHold, bool evenConsumed, bool anyPress,
+                  double now) {
+  const int i = lookup(c, hash);
+  if (i < 0) return false;
+  const uint32_t s = slot(uint32_t(i));
+  if (!evenConsumed && c.get<double>(s + kSupp) >= c.get<double>(s + kDown)) return false;
+  if (!anyPress && 0.0 > c.get<double>(s + kPress)) return false;
+  if (c.get<uint32_t>(s + kFlags) & 2) return false;
+  if (!(maxHold >= c.get<float>(s + kHold))) return false;
+  return !(now - static_cast<double>(window) > c.get<double>(s + kRel));
+}
+
 float ButtonHoldTime(const ButtonCache& c, uint32_t hash, double now) {
   const int i = lookup(c, hash);
   if (i < 0) return 0.0f;

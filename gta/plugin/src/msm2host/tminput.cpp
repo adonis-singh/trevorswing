@@ -267,6 +267,10 @@ bool HostTmInput::pressed(uint32_t action, float window, bool evenConsumed, bool
 
 bool HostTmInput::down(uint32_t action, bool downOnly) const { return in::ButtonDown(cache_, action, downOnly); }
 
+bool HostTmInput::tapped(uint32_t action, float window, float maxHold) const {
+    return in::ButtonTapped(cache_, action, window, maxHold, false, false, now_);
+}
+
 void HostTmInput::consume(uint32_t action, float window, uint32_t skipAction, bool shared) {
     CacheEnv env(*this);
     in::ButtonConsume(cache_, action, window, skipAction, shared, g50cf8_, now_, env);

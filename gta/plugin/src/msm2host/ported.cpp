@@ -304,13 +304,16 @@ public:
         groundJumpReq_ = false;
         groundLaunchReq_ = groundLaunchCheck();
         if (!groundLaunchReq_) groundJumpCheck();
+        // MSM2 enters the requested state and runs it in the same frame: enter() and step() finish this one.
+        groundEntry_ = groundJumpReq_ || groundLaunchReq_;
+        if (groundEntry_) return true;
         batchFrame(false);
         const PerchFrame pf = perchFrameIn(xf_);
         perch_.update(pf, *world_);
         zipTarget(xf_);
         perch_.issue(pf, *world_);
         moverDt_ = dt;
-        return groundJumpReq_ || groundLaunchReq_;
+        return false;
     }
 
     void enter(const Seed& s, World& world) override {
@@ -379,30 +382,37 @@ public:
         world_ = &world;
         cq_.world = &world;
         wallRun_->probeWorld().world = &world;
-        dt_ = dt;
-        now_ += dt;
-        ++frame_;
-        prevPos_ = pos_;
-        pos_ = obs.pos - kUp * kPedOrigin;
+        // After a ground() that requested this state, the frame's clock, input, mover, tracker and prompt ran there.
+        const bool entry = groundEntry_;
+        groundEntry_ = false;
+        if (!entry) {
+            dt_ = dt;
+            now_ += dt;
+            ++frame_;
+            prevPos_ = pos_;
+            pos_ = obs.pos - kUp * kPedOrigin;
+            inputNow_ += dt;
+            input_->frame(rawPad(pad), inputNow_, dt);
+        }
         pad_ = pad;
         meleeHold_ = !(pad.buttons & Pad::X) ? -1.0f : meleeHold_ < 0 ? 0.0f : meleeHold_ + dt;
         kickStart_ = false;
-        inputNow_ += dt;
-        input_->frame(rawPad(pad), inputNow_, dt);
         grounded_ = false;
         disp_ = {};
         anim_.frameStart(dt);
         zip_.frameStart(dt);
 
         cameraRemoveEffects();
-        setActorPos(pos_);
-        tmInput();
-        moverFrame();
-        trackerFrame();
+        if (!entry) {
+            setActorPos(pos_);
+            tmInput();
+            moverFrame();
+            trackerFrame();
+        }
         dropoff_.collect(xf_);
         hunterFrame(dt);
         wallHunterFrame();
-        promptFrame();
+        if (!entry) promptFrame();
 
         const bool wasSwing = move_ == Move::Swing;
         if (move_ == Move::Swing) swingFrame(dt);
@@ -2304,7 +2314,7 @@ private:
         int32_t DebugChargeAction() override { return 0; }
         bool ActionDown(uint32_t action) override { return o->input_->down(action, true); }
         bool ChargeReady() override { unhosted("0xf30f00 charge ready"); }
-        bool JumpPressedAlt() override { unhosted("0x10569d0"); }
+        bool JumpPressedAlt() override { return o->input_->tapped(kActJump, 0.2f, 0.2f); }
         // STAND-IN: the target 0x1087f70 checks ([HeroPointerCache+0x168]) is not hosted; no recorded ground jump
         // has its type 0x3d.
         bool TargetInRange() override { return false; }
@@ -2483,6 +2493,7 @@ private:
     bool groundJumpReq_ = false;  // ground() requested it this frame
     bool groundLaunchReq_ = false;  // ground() started a point launch this frame
     bool launchEntry_ = false;      // the launch was entered from the ground this frame: step() runs its motion only
+    bool groundEntry_ = false;      // ground() requested a state this frame and ran the frame's start
     Vec3 runMomentum_{};          // Run +0x24c
     bool afterZip_ = false;  // in the swing jump a zip ended with (macro 0x2020)
     HostWings wings_;

@@ -70,6 +70,8 @@ public:
     // HeroButtonCache_Pressed 0x1056720, Input_ActionDown 0x1056910, Consume 0x1056b90, Block 0x1057040.
     bool pressed(uint32_t action, float window, bool evenConsumed = false, bool sinceDown = false) const;
     bool down(uint32_t action, bool downOnly) const;
+    // 0x10569d0(cache, action, window, maxHold, 0, 0).
+    bool tapped(uint32_t action, float window, float maxHold) const;
     void consume(uint32_t action, float window, uint32_t skipAction, bool shared);
     void block(uint32_t action, bool on);
     // 0x29de7d0 on the action's binding: the sum of its sources' current values (stick axes: Input_Axis with window
