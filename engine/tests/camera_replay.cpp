@@ -8,8 +8,6 @@
 
 namespace {
 
-typedef MSABI void (*DirectorUpdate)(uint64_t, uint64_t);
-
 // [img+0x3e0c630]: an object of another module; 0x701cb0 asks its vf2 (which forwards to vf2 of the object at +8,
 // in a third module) and returns true when it is, else what the input flags 0x12f3b0 reads give. In the replay vf2
 // returns 0x701cb0's result on the held thread (camera.spec cam_input_query in <dir>_input, recorded just before
@@ -67,7 +65,7 @@ int main(int argc, char** argv) {
                                       (unsigned long)r.rcx, (unsigned long)r.rdx, (unsigned long)g_externalVf2,
                                       g_answer);
                       },
-                      [](const ts::Regs& r) { ((DirectorUpdate)(gd::g_exe.base + 0x1b01c0))(r.rcx, r.rdx); },
+                      0x1b01c0,
                       {},
                       [] {
                           if (!g_externalVf2) return;
