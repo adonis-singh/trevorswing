@@ -25,8 +25,8 @@ Every shot must therefore be cut to its camera after its clock is set. The 2026-
 (oracle2-20261001-044147) set the clock after the cut, so its shots are lit by the light direction of the clock at
 the cut; its tier results understate the renderer at day (engine against the fresh-session 1300 repeat set:
 lum_bias within +-0.024 on all 11 cameras, against up to +0.189 on that capture). The current capture,
-oracle3-20261001-233931 (`data/gta/oracle_shots`, cut after the clock set, per-shot sky and cloud hat peek; the
-04:41 set is kept as `data/gta/oracle_shots_0441` until no one uses it), against the engine at cd6d78e8: 132 shots
+oracle3-20261001-233931 (`data/gta/oracle_shots`, cut after the clock set, per-shot sky and cloud hat peek), against
+the engine at cd6d78e8: 132 shots
 ssim 0.7692, mae 0.0420 (0.7344 / 0.0796 on the 04:41 set), tier 1 28/132, tier 2 72/132 (5 and 36 on the 04:41
 set); tier 1 fails on grad_corr in 104 shots.
 
