@@ -101,14 +101,6 @@ void checkProc(ts::Checker& chk, const ZipToPointLaunch& p, std::span<const uint
     chk.eq_u32(reinterpret_cast<const uint8_t*>(&p)[o], want[o], what, frame);
 }
 
-// The calls of a shared hook made from return address `site`.
-std::vector<ts::Call> atSite(const std::vector<ts::Call>& calls, uint64_t site, uint64_t base) {
-  std::vector<ts::Call> r;
-  for (auto& c : calls)
-    if (ts::at<uint64_t>(c.pre_dump("ret"), 0) - base == site) r.push_back(c);
-  return r;
-}
-
 // StartFlying's component lookups (pb_comp / pb_comp2 at 0x13a135a / 0x13a1365) inside `outer`.
 std::vector<const ts::Call*> kindCalls(const std::vector<ts::Call>& comp, const std::vector<ts::Call>& comp2,
                                        const ts::Call& outer, uint64_t base) {

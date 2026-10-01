@@ -175,8 +175,8 @@ int main(int argc, char** argv) {
         nMotion++;
       }
       auto intros = rec.calls("pr_intro"), ghash = rec.calls("pr_ghash"), wclip = rec.calls("pr_wclip");
-      auto wrange = atSite(rec.calls("fn_3257000"), 0x139e7d1, rec.image_base);
-      auto fdone = atSite(rec.calls("fn_2a3eea0"), 0x139ca3e, rec.image_base);
+      auto wrange = rec.calls("pr_wrange");
+      auto fdone = rec.calls("pr_fdone");
       for (auto& c : rec.calls("pr_change")) {
         ZipToPointLaunch p = load(c.pre_dump("proc"), c.frame);
         const ZipToPointLaunch want = load(c.post_dump("proc"), c.frame);

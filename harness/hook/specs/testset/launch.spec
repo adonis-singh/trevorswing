@@ -607,11 +607,12 @@ hook pr_ghash 28cc260
 hook pr_wclip 139e770
   pre  regs
   post regs
-hook fn_2a3eea0 2a3eea0
-  callers 139ca3e-139ca3f 139a3d9-139a3da 139a5ed-139a5ee
-  pre  ret    rsp 8
+hook pr_wrange 3257000
+  callers 139e7d1-139e7d2
+  post regs
+hook pr_fdone 2a3eea0
+  callers 139ca3e-139ca3f
   pre  regs
-  pre  stk    rsp+0x20 0x48
 hook pr_lroot 28ccad0
   callers 13a3ecc-13a3ecd
   post pose  @rdx 0x14
@@ -762,7 +763,7 @@ hook anim_instance 28b6720
   post inst   rax 0x20
   post dur    rax+0x400 4
 hook fn_3257000 3257000
-  callers 139eff4-139eff5 139f08b-139f08c 139f134-139f135 139f162-139f163 139f193-139f194 139f1ad-139f1ae 139f2bd-139f2be 139f2dc-139f2dd 139bab0-139bab1 139e7d1-139e7d2
+  callers 139eff4-139eff5 139f08b-139f08c 139f134-139f135 139f162-139f163 139f193-139f194 139f1ad-139f1ae 139f2bd-139f2be 139f2dc-139f2dd 139bab0-139bab1
   pre  ret    rsp 8
   pre  regs
   pre  ent    rdx 0x404

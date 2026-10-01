@@ -61,8 +61,7 @@ struct EnterReplay final : Replay, EnterEngine {
     apos.v = insideAt(h.apos, c, {0x139bf77}, b), movers.v = inside(h.mover, c), handle.v = inside(h.handle, c);
     cinst.v = insideAt(h.cinst, c, {0x139ef07, 0x139ef5e, 0x139efca, 0x139f055, 0x139f0f2, 0x139f283}, b);
     inst.v = insideAt(h.inst, c, {0x139ef17, 0x139ef6e, 0x139efda, 0x139f065, 0x139f102, 0x139f293}, b);
-    for (auto* r : inside(h.range, c))
-      if (site(*r, b) != 0x139e7d1) range.v.push_back(r);
+    range.v = inside(h.range, c);
     event.v = inside(h.event, c), pay1.v = inside(h.pay1, c), pay2.v = inside(h.pay2, c), croot.v = inside(h.croot, c);
     gbool.v = inside(h.gbool, c), gvar.v = inside(h.gvar, c), loc.v = inside(h.loc, c);
     f98190.v = inside(h.f98190, c), f981d0.v = inside(h.f981d0, c), comp.v = compCalls(h.comp, h.comp2, c, b);
@@ -261,8 +260,8 @@ int main(int argc, char** argv) {
     h.attach = rec.calls("pr_attach"), h.height = rec.calls("pr_height"), h.hash = rec.calls("pr_hash");
     h.warp = rec.calls("pr_warp"), h.ltime = rec.calls("pr_ltime"), h.ghash = rec.calls("pr_ghash");
     h.intro = rec.calls("pr_intro"), h.wclip = rec.calls("pe_wclip");
-    h.wrange = atSite(h.range, 0x139e7d1, rec.image_base);
-    h.fdone = atSite(rec.calls("fn_2a3eea0"), 0x139ca3e, rec.image_base);
+    h.wrange = rec.calls("pr_wrange");
+    h.fdone = rec.calls("pr_fdone");
 
     size_t unchecked = 0;
     auto run = [&](const char* name, auto&& f) {
