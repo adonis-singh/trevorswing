@@ -7,7 +7,10 @@
 // neither covers, as live addresses, for fetch_snapshot.py.
 // --trace out: every call is single-stepped; the image instructions (RVAs, lift.py --executed) and indirect-call
 // targets of the calls that ran to the end are written to out and out.icalls.
+// --touched out: heap pages the calls that ran to the end accessed: page, calls, first instruction RVA, source
+// (snapshot or the pre dump label).
 //   tse_vehphys_replay <recording dir> <GTA5_Enhanced.dump.exe> [--calls N] [--missing out] [--trace out]
+//                      [--touched out]
 #include <setjmp.h>
 #include <signal.h>
 #include <ucontext.h>
@@ -57,6 +60,9 @@ bool in_writable(uint64_t a) {
 
 std::vector<std::pair<uint64_t, uint64_t>> g_extra;
 std::set<uint64_t> g_missing_call, g_data_call;  // heap pages (live = mapped address), .data pages (mapped address)
+bool g_touch = false;
+std::vector<std::pair<uint64_t, uint64_t>>* g_runs = nullptr;  // the current call's mapped heap
+std::map<uint64_t, uint64_t> g_touched_call;                    // page -> first rip RVA
 sigjmp_buf g_call_jmp;
 bool g_in_call = false;
 uint64_t g_fault_rip = 0, g_fault_addr = 0;
@@ -68,6 +74,13 @@ void on_segv(int, siginfo_t* si, void* ctx) {
     g_data_call.insert(page);
     return;
   }
+  if (si->si_code == SEGV_ACCERR && g_touch && g_runs)
+    for (auto [lo, hi] : *g_runs)
+      if (a >= lo && a < hi) {
+        mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
+        g_touched_call.emplace(page, rip - g_exe.base);
+        return;
+      }
   if (si->si_code == SEGV_MAPERR && a >= 0x10000 && a < 0x800000000000ull && g_extra.size() < 65536 &&
       mmap((void*)page, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) ==
           (void*)page) {
@@ -188,6 +201,8 @@ struct Memory {
       std::memcpy((void*)d->addr, d->data.data(), d->data.size());
       rebase((uint8_t*)d->addr, d->data.size(), d->addr);
     }
+    if (g_touch)
+      for (auto [lo, hi] : runs) mprotect((void*)lo, hi - lo, PROT_NONE);
   }
   void unmap() {
     for (auto [lo, hi] : runs) munmap((void*)lo, hi - lo);
@@ -228,10 +243,12 @@ int main(int argc, char** argv) {
   size_t max_calls = SIZE_MAX;
   const char* missing_out = nullptr;
   const char* trace_out = nullptr;
+  const char* touched_out = nullptr;
   for (int i = 3; i + 1 < argc; i += 2) {
     if (!std::strcmp(argv[i], "--calls")) max_calls = std::strtoull(argv[i + 1], nullptr, 0);
     else if (!std::strcmp(argv[i], "--missing")) missing_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--trace")) trace_out = argv[i + 1];
+    else if (!std::strcmp(argv[i], "--touched")) touched_out = argv[i + 1];
     else {
       std::fprintf(stderr, "unknown option %s\n", argv[i]);
       return 2;
@@ -272,6 +289,12 @@ int main(int argc, char** argv) {
   st.sa_flags = SA_SIGINFO | SA_ONSTACK;
   sigaction(SIGTRAP, &st, nullptr);
   thread_setup();
+  g_touch = touched_out != nullptr;
+  struct Touched {
+    uint64_t calls = 0, rip = 0;
+    std::string source;
+  };
+  std::map<uint64_t, Touched> touched;
   std::set<uint64_t> executed;
   std::set<std::pair<uint64_t, uint64_t>> icalls;
 
@@ -289,6 +312,8 @@ int main(int argc, char** argv) {
     auto heap = place_pre(c);
     Memory m;
     m.map(snap, heap);
+    g_runs = &m.runs;
+    g_touched_call.clear();
     g_jobs.clear();
     g_missing_call.clear();
     g_data_call.clear();
@@ -310,6 +335,8 @@ int main(int argc, char** argv) {
     std::memcpy(a.xmm1, r.xmm[1], 16);
     if (!faulted) invoke(&a);
     g_in_call = false;
+    g_runs = nullptr;
+    for (auto [lo, hi] : m.runs) mprotect((void*)lo, hi - lo, PROT_READ | PROT_WRITE);
     for (auto& w : writable) mprotect((void*)(w.lo & ~0xfffull), w.hi - (w.lo & ~0xfffull), PROT_READ | PROT_WRITE);
     for (uint64_t p : g_missing_call) missing_pages[p]++;
     for (uint64_t p : g_data_call) missing_data.insert(p - g_exe.base + g_live);
@@ -324,6 +351,15 @@ int main(int argc, char** argv) {
     }
     jobs += g_jobs.size();
     executed.insert(g_steps.begin(), g_steps.end());
+    for (auto [page, rip] : g_touched_call) {
+      auto& t = touched[page];
+      if (!t.calls++) {
+        t.rip = rip;
+        t.source = "snapshot";
+        for (auto* d : heap)
+          if (page < d->addr + d->data.size() && d->addr < page + 0x1000) t.source = label_of(c, d->id);
+      }
+    }
     icalls.insert(g_icalls_call.begin(), g_icalls_call.end());
     for (auto* post : memory_dumps(*c.post)) {
       std::string label = label_of(c, post->id);
@@ -362,6 +398,14 @@ int main(int argc, char** argv) {
     for (auto& [p, k] : missing_pages) std::fprintf(f, "%lx\n", (unsigned long)p);
     for (uint64_t p : missing_data) std::fprintf(f, "%lx\n", (unsigned long)p);
     std::fclose(f);
+  }
+  if (touched_out) {
+    FILE* f = std::fopen(touched_out, "w");
+    for (auto& [page, t] : touched)
+      std::fprintf(f, "%lx %lu %lx %s\n", (unsigned long)page, (unsigned long)t.calls, (unsigned long)t.rip,
+                   t.source.c_str());
+    std::fclose(f);
+    std::printf("touched: %zu heap pages -> %s\n", touched.size(), touched_out);
   }
   if (trace_out) {
     FILE* f = std::fopen(trace_out, "w");
