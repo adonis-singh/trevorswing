@@ -273,7 +273,7 @@ struct HostWings::Impl::FrameEnv final : ab::WingsFrameEnv {
     bool GraphNearEnd(float window) override { return o.host->graphNearEnd(window); }
     void SetGraphSpeed(float) override {}  // STAND-IN: anim graph
     bool AnimRateLocked() override { return o.tun->rateLocked != 0; }
-    float StateClockNow() override { return static_cast<float>(f().now); }
+    float StateClockNow() override { return static_cast<float>(f().gameTime); }
     bool TmCanDodge() override {  // 0x1139290(tm, 0)
         return st::TmGet<uint8_t>(*o.tm, 0xae6) || st::TmGet<uint8_t>(*o.tm, 0xae5) || o.host->down(0xcd07a28);
     }
@@ -329,7 +329,7 @@ struct HostWings::Impl::CheckEnv final : ab::WingsCheckEnv {
     bool TmF7c4Bit30() override { return (st::TmGet<uint32_t>(*o.tm, 0x7c4) >> 30) & 1; }
     bool AssistMode() override { return false; }  // game setting 0x5a = 0
     float StateClockSince() override {
-        return std::fmax(static_cast<float>(o.f->now) - o.d.f(0x704), 0.0f);
+        return msm2::fmax_sse(static_cast<float>(o.f->gameTime) - o.d.f(0x704), 0.0f);
     }
     float HeroGravity() override { return o.f->heroGravity; }
     float MoverF6dc() override { return moverF(o.f->mover, 0x6dc); }
@@ -399,8 +399,9 @@ struct HostWings::Impl::TransitionEnv final : ab::WingsTransitionEnv {
 
 struct HostWings::Impl::ProbeEnv final : ab::WingsProbeEnv {
     Impl& o;
-    explicit ProbeEnv(Impl& o) : o(o) {}
-    Vec3 ActorPosition() override { return row(o.f->xf, 3); }
+    const Mat4& xf;
+    ProbeEnv(Impl& o, const Mat4& xf) : o(o), xf(xf) {}
+    Vec3 ActorPosition() override { return row(xf, 3); }
     uint32_t IssueSweep(const Vec3& from, const Vec3& to, float radius) override { return o.q.issue(from, to, radius); }
 };
 
@@ -440,17 +441,21 @@ bool HostWings::check(const WingsFrame& f, WingsHost& host) {
     return true;
 }
 
-HostWings::Motion HostWings::update(const WingsFrame& f, WingsHost& host, World& w) {
+HostWings::Motion HostWings::update(const WingsFrame& f, WingsHost& host) {
     Impl& o = *m_;
     o.f = &f;
     o.host = &host;
-    o.q.world = &w;
     o.motion = {};
     Impl::FrameEnv fe(o);
-    ab::WingsUpdate(o.d, o.tun->H, o.tun->S, f.aero, f.dt, fe);
-    Impl::ProbeEnv pe(o);
-    ab::WingsIssueLookAhead(o.d, pe);
+    ab::WingsUpdate(o.d, o.tun->H, o.tun->S, f.aero, static_cast<float>(f.dt), fe);
     return o.motion;
+}
+
+void HostWings::issue(const Mat4& xf, World& w) {
+    Impl& o = *m_;
+    o.q.world = &w;
+    Impl::ProbeEnv pe(o, xf);
+    ab::WingsIssueLookAhead(o.d, pe);
 }
 
 const ab::WingsuitGlideLocal& HostWings::driver() const { return m_->d; }

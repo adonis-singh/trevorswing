@@ -4,8 +4,8 @@
 // (CheckTransitions 0x14378d0 with the landing 0x143d9d0; config reload 0x143f7d0 and Update 0x143fbe0, which reads
 // last frame's look-ahead sweeps in the collider 0x146d3b0; then the sweep issue 0x146ca60 for the next frame) and
 // OnExit 0x1437f10. Measured frame order (dev/port-abilities-wings6):
-//   air/swing frame: CheckTransitions -> HTM +0x468 -> start() (OnEnter) ... the glide's first update next frame
-//   glide frame:     check() (true: left through a WingsHost exit) or update()
+//   air/swing frame: CheckTransitions -> HTM +0x468 -> start() (OnEnter) -> update() -> move -> issue()
+//   glide frame:     check() (true: OnExit ran, the new state takes the frame) -> update() -> move -> issue()
 // Sweeps resolve at issue time over World::sweep (MSM2 reads them a frame later).
 // Configs, perk data, clip data and the driver image come from a snapshot of MSM2 recordings (tools/wings_tuning.py).
 //
@@ -29,8 +29,9 @@ struct WingsTuning;
 
 // What the glide reads from the hero, the camera and the mover this frame.
 struct WingsFrame {
-    double now;            // host clock, seconds (state clock 0x3676910 and the actor clock)
-    float dt;
+    double now;            // actor time 0x28a5340, seconds (TimeInState 0x3673d70)
+    double gameTime;       // g_now 0xc10e6e0 (StateValue clock 0x3676910, as float)
+    double dt;             // frame dt 0xc10e700 (the update gets it as float)
     Mat4 xf;               // actor transform, origin at the feet
     Mat4 camera;           // HeroCameraManager vf16 matrix
     const uint8_t* mover;  // MoverStandard image: +0x16c contact normal, +0x1a8 contact, +0x278 ground valid,
@@ -102,9 +103,11 @@ public:
     // Glide frame: CheckTransitions 0x14378d0. true: the glide ended (OnExit ran); start the state the WingsHost
     // exit call accepted.
     bool check(const WingsFrame& f, WingsHost& host);
-    // Glide frame when check() stayed: config reload, Update (collider read of last frame's sweeps), then the sweep
-    // issue for the next frame.
-    Motion update(const WingsFrame& f, WingsHost& host, World& w);
+    // Glide frame when check() stayed, and the frame start() succeeded: config reload, Update (collider read of
+    // last frame's sweeps).
+    Motion update(const WingsFrame& f, WingsHost& host);
+    // After the host applied the motion: the look-ahead sweeps 0x146ca60 from the moved actor transform.
+    void issue(const Mat4& xf, World& w);
 
     const msm2::abilities::WingsuitGlideLocal& driver() const;
 
