@@ -114,7 +114,18 @@ ToStand state (3bcbda4): shared HeroStateWallCrawlToStand (OnEnter 0x1402360, se
   tests/wallcrawl/tostand_oracle.cpp 1M cases (seed 7), 0 mismatches, ~7 s. mutate_tostand.py 74/88, misses
   equivalent. The request carries the ledge point at +0x2c (entity space); who fills it is for the host wiring.
 
-Next: Perch, Corner, ToZip, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
+Shared Base and Move (7983487): HeroStateWallCrawlBase (activation 0x13da0d0, OnEnter 0x13da200, OnExit
+  0x13da330, crawl leave 0x13da720, IK on/off 0x13db050/0x13daa60) and HeroStateWallCrawlMove (activation
+  0x13e8cd0, OnEnter 0x13e8d60, OnExit 0x13e9110, message 0x13e8ff0, clips 0x13e9d90, rate and lean 0x13e9760,
+  batch 0x13e92b0) in port/wallcrawl/shared.cpp (SharedWorld). These drive the crawl clip requests, the speed
+  and lean graph variables, IK chains, z bias and the exit velocity. Oracle tests/wallcrawl/shared_oracle.cpp
+  1M cases (seed 5), 7.43M steps, 0 mismatches, 11 s. mutate_shared.py 64/90; misses are equivalent: constant
+  z-bias inputs, commuted ops whose NaN payload is clamped away, the rate spring (the original stores 1e30 and
+  then r into +0x1b4, so it always springs r to r with zero velocity), side-sign reassociation (only reachable
+  when the angle is already 0).
+
+Next: shared Idle (aim 0x13e7210/0x1459690, motion vf28 0x13e74d0), Perch, Corner, ToZip,
+WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
 launch-port wires it into HostLaunch and asks me to review.
 
 ## Notes
