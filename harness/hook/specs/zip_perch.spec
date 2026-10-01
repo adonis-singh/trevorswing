@@ -70,20 +70,20 @@ hook tp_accept fa1470
   post regs
   post e      @rcx 0x44
 # 0xfa1530 from 0xfa1470 (all of 0xfa1470's callers; the test pairs it with tp_accept): out rcx, src rdx,
-# LedgePath component r8, path transform r9 with its curve (32 points, 256 samples).
+# LedgePath component r8, path transform r9 with its curve (85 points and samples; midtown has up to 81).
 hook tp_ledgeat fa1530
   callers fa1514-fa1515
-  max_calls_per_frame 32
+  max_calls_per_frame 80
   pre  regs
   pre  comp   r8 0x90
   pre  R      r9 0xc0
-  pre  pts    [r9+0x80] 0x180
-  pre  up     [r9+0x88] 0x180
+  pre  pts    [r9+0x80] 0x400
+  pre  up     [r9+0x88] 0x400
   pre  spl    [r9+0x90] 0x30
-  pre  coef   [[r9+0x90]] 0x600
-  pre  sup    [[r9+0x90]+8] 0x180
-  pre  seg    [[r9+0x90]+0x10] 0x100
-  pre  smp    [r9+0xa0] 0x400
+  pre  coef   [[r9+0x90]] 0x1000
+  pre  sup    [[r9+0x90]+8] 0x400
+  pre  seg    [[r9+0x90]+0x10] 0x2a8
+  pre  smp    [r9+0xa0] 0x154
   post regs
   post e      @rcx 0x44
 hook tp_ref faa060
