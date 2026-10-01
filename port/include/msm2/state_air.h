@@ -256,4 +256,16 @@ bool AirCheckTransitions(JumpLocal& d, TransitionManager& tm, const FrameClock& 
 // 0x12d3260 HeroStateFallLocal::CheckTransitions: 0x113af90(tm), then 0x12e8950.
 bool FallCheckTransitions(JumpLocal& d, TransitionManager& tm, const FrameClock& clk, const AirGlobals& g, AirExitEnv& env);
 
+// HeroStateTraversalDodgeLocal's overrides of the AirExitEnv slots +0xd0 and +0xe8.
+struct DodgeExitCalls {
+  virtual bool AnimDone() = 0;      // 0x3673dc0(this, 0)
+  virtual float JumpGravity() = 0;  // 0xf2fcf0(actor)
+  virtual bool JumpVf26() = 0;      // JumpLocal vf26 0x12e9dc0
+  virtual bool JumpVf29() = 0;      // JumpLocal vf29 0x12ea620
+};
+// vf26 0x13889a0.
+bool DodgeVf26(DodgeExitCalls& c);
+// vf29 0x1388970: +0x250 = jump gravity, +0x373 = 1, then JumpLocal vf29.
+bool DodgeVf29(JumpLocal& d, DodgeExitCalls& c);
+
 }  // namespace msm2::state

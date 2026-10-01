@@ -81,8 +81,8 @@ Ported: `AirMotionDodge` in port/state/air_motion.cpp (vf41 prologue, vf46, vf49
 reached from vf41). Jump's vf47 0x1221550 is `jmp [vtable+0x170]`, so the dodge's vf46 also answers inside
 vf56. state_air_motion runs dodge frames in sessions that have both the vf41 `crest` dump of air_crest.spec
 (it covers +0x3a0..+0x3d0; state-machine.spec's `drv` is 0x3c0) and the hooks below; other sessions count
-them as skipped. state_air_exit and state_fall_update count dodge frames as skipped (vf26 0x13889a0 and
-vf29 0x1388970 are not ported).
+them as skipped. vf26 0x13889a0 and vf29 0x1388970 are ported (DodgeVf26/DodgeVf29, port/state/air_exit.cpp); state_air_exit
+runs dodge frames (dev/air_dodge 57,893 checks, 0 mismatches). state_fall_update still counts them as skipped.
 
 Hooks the recording needs (dodge.spec, names used by tests/state/air_motion_test.cpp):
 

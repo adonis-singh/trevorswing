@@ -21,20 +21,24 @@ uint32_t U(float f) { return __builtin_bit_cast(uint32_t, f); }
 
 constexpr uint32_t kFallVt = 0x5454e08;
 constexpr uint32_t kDismountVt = 0x5455e50;
+// HeroStateTraversalDodgeLocal (0x3d0 bytes): overrides +0xd0 (vf26) and +0xe8 (vf29) among the slots run here.
+constexpr uint32_t kDodgeVt = 0x5463180;
 // HeroStateJumpLocal children seen in the air: Jump, Fall, JumpOverLedge, SwingJump, WallRunTopCrest,
 // JumpDismount, JumpWallGrasp (0x3a0 bytes, overrides only OnEnter). All share the stub slots +0xc8 (0x1221520: false), +0xf8 (0x1221540: no-op), +0x130
 // (0x12eac10: 4), +0x200/+0x210/+0x218/+0x220 (true); Fall overrides +0xe0, +0x100, +0x110, +0x128;
 // JumpDismount (0x3a8 bytes) overrides +0x130 (0x12e0470: 12) and +0x200 (0x12e03e0, hooked).
-const std::set<uint32_t> kDriverVts = {0x5446e00, kFallVt, 0x5457808, 0x5462ca8, 0x546db90, kDismountVt, 0x5457d18};
+const std::set<uint32_t> kDriverVts = {0x5446e00, kFallVt,     0x5457808, 0x5462ca8,
+                                       0x546db90, kDismountVt, 0x5457d18, kDodgeVt};
 // HeroStateJumpLocal children whose overrides of the air slots are not ported (data/re/vtables.tsv): counted, not run.
 const std::map<uint32_t, const char*> kUnported = {
     {0x5447038, "AirFire"},      {0x5448ba0, "JumpMelee"},   {0x5449158, "MeleeAir"},
     {0x5452900, "AirDodge"},     {0x5452cf8, "AirHitReact"}, {0x5456460, "JumpDodge"},
     {0x5456888, "JumpDodgeOver"}, {0x545a4f8, "StrafeFall"}, {0x545a9d8, "StrafeJump"},
     {0x54627d8, "SwingIntroJump"},
-    {0x5463180, "TraversalDodge"}, {0x54531e0, "AirTrick2"}};
-// Their processors share vf28 0x12dce10.
-const std::set<uint32_t> kProcVts = {0x5446ac8, 0x5454c48, 0x5457660, 0x5462b00, 0x546d9e0, 0x5455ca8, 0x5457b70};
+    {0x54531e0, "AirTrick2"}};
+// Their processors share vf28 0x12dce10 (TraversalDodge's 0x5462fd0 too).
+const std::set<uint32_t> kProcVts = {0x5446ac8, 0x5454c48, 0x5457660, 0x5462b00, 0x546d9e0,
+                                     0x5455ca8, 0x5457b70, 0x5462fd0};
 
 struct Driver {
   JumpLocal d;
@@ -42,12 +46,12 @@ struct Driver {
 };
 static_assert(sizeof(Driver) == 0x3c0);
 
-struct RecordedEnv final : AirExitEnv {
+struct RecordedEnv final : AirExitEnv, DodgeExitCalls {
   const st::Node& c;
   ts::Checker& chk;
   Driver& drv;
   uint64_t img, drvAddr, actorAddr, tmAddr;
-  bool fall, dismount;
+  bool fall, dismount, dodge;
   size_t size;  // driver class size
   size_t cur = 0;
   bool desync = false;
@@ -76,7 +80,9 @@ struct RecordedEnv final : AirExitEnv {
     }
     fall = vt == kFallVt;
     dismount = vt == kDismountVt;
-    size = fall ? 0x3c0 : dismount ? 0x3a8 : 0x3a0;
+    dodge = vt == kDodgeVt;
+    // The recorded driver dumps end at +0x3c0; vf26/vf29 do not touch the dodge fields after it.
+    size = fall || dodge ? 0x3c0 : dismount ? 0x3a8 : 0x3a0;
     clk = st::load<ActorClock>(c.pre_dump("actor"), 0x90);
     gtime = st::load<double>(c.pre_dump("clock"));
     xf = st::load<Mat4>(c.pre_dump("xform"));
@@ -226,10 +232,20 @@ struct RecordedEnv final : AirExitEnv {
   void FallDistanceStat(float) override {}
 
   bool Vf25() override { return false; }
-  bool Vf26() override { return vfb(26); }
+  bool Vf26() override { return dodge ? DodgeVf26(*this) : vfb(26); }
   bool Vf27() override { return vfb(27); }
   bool Landing() override { return vfb(28, true); }
-  bool Vf29() override { return vfb(29); }
+  bool Vf29() override { return dodge ? DodgeVf29(drv.d, *this) : vfb(29); }
+  // 0x3673dc0 is not hooked under 0x13889a0: it returned true exactly when JumpLocal vf26 follows.
+  bool AnimDone() override { return !desync && cur < c.kids.size() && c.kids[cur]->name() == "JumpLocal_vf26"; }
+  float JumpGravity() override {
+    auto k = take("fn_f2fcf0");
+    if (!k) return 0.0f;
+    arg(k, k->pre_regs().rcx, actorAddr, "actor");
+    return k->post_regs().xmm_f(0);
+  }
+  bool JumpVf26() override { return vfb(26); }
+  bool JumpVf29() override { return vfb(29); }
   void Vf31(SwingRequest&) override {}
   bool Vf32(bool a) override {
     auto k = vf(32, true);
@@ -399,7 +415,7 @@ static const std::set<std::string> kHooks = {
     "fn_1108b50", "fn_110aa60", "fn_110af30", "fn_110c510", "fn_110c8a0", "fn_110dd50", "fn_1110150",
     "fn_1112f90", "fn_111d9d0", "fn_111f910", "fn_1120960", "fn_1120f70", "fn_11210b0", "fn_1121400",
     "fn_112bed0", "fn_112d0b0", "fn_112e110", "fn_1130c50", "fn_1138d30", "fn_113af90", "fn_113df90",
-    "fn_f31670", "fn_f3c5c0", "stick_world_dir", "tm_pointlaunch"};
+    "fn_f2fcf0", "fn_f31670", "fn_f3c5c0", "stick_world_dir", "tm_pointlaunch"};
 
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
