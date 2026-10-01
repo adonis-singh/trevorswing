@@ -1,10 +1,11 @@
 // Point launch driver side: CheckTransitions 0x13a5ae0 exits, path block flags 0x13aa810, batch B 0x13a8b30
 // with Update 0x13aa320, path clear 0x13a9b50 and vf+0xd0 0x13a8810, exit probe 0x13ab030, sounds 0x13aae70,
-// fade 0x13abba0.
+// fade 0x13abba0, OnExit 0x13a6ba0.
 #include "msm2/launch_driver.h"
 
 #include "msm2/launch_issue.h"
 
+#include <cmath>
 #include <cstring>
 
 namespace msm2::launch {
@@ -246,7 +247,7 @@ void ExitProbe(ZipToPointLaunchLocal& d, ProbeQueries& q) {
 }
 
 void UpdateSounds(ZipToPointLaunchLocal& d, DriverFx& fx) {
-  if (!(d.F3a4 & 1) && d.PressTimer != F(0x7149f2ca)) {
+  if (!(d.F3a4 & 1) && std::islessgreater(d.PressTimer, F(0x7149f2ca))) {
     fx.Sound(0x44b4f26f);
     d.F3a4 |= 1;
   }
@@ -264,6 +265,62 @@ void UpdateFade(ZipToPointLaunchLocal& d, float dt, DriverFx& fx) {
   const float t = dt + __builtin_bit_cast(float, d.F37c[1]);
   d.F37c[1] = __builtin_bit_cast(uint32_t, t);
   fx.Fade(d.F37c[0], Sat(t * F(0x3fe8ba2e)) * 0.75f + 0.25f);
+}
+
+void OnExit(ZipToPointLaunchLocal& d, uint64_t next, ExitFx& fx) {
+  fx.BaseExit();
+  fx.EndCameraBehaviour();
+  if (fx.CameraManager()) {
+    fx.ResetCameraManager(d.F37c[0]);
+    if (fx.CameraMode() == 8 && (d.Flags3a5 & 1)) fx.TrackerPerch();
+    fx.CameraF7bfc0();
+    if (d.Flags3a8 & 4) fx.CameraF7e040();
+    if (d.Flags3a5 & 4) fx.CameraSet80();
+    if ((d.Flags3a7 & 1) && next && next != 0x140000000ull + 0xb253ca0) {
+      if (fx.CameraTarget(0) == d.F1bc) {
+        fx.ReleaseCameraTarget(0);
+      } else if (fx.CameraTarget(1) == d.F1bc) {
+        fx.ReleaseCameraTarget(1);
+      } else {
+        fx.DestroyEntity(d.F1bc);
+        d.F1bc = 0;
+      }
+      d.Flags3a7 &= 0xfe;
+    }
+  }
+  if (d.Flags3a7 & 4) fx.HeroF144c5b0();
+  fx.Obj60();
+  fx.ObjA0();
+  fx.ResetTracker();
+  if (d.Flags3a7 & 0x20) fx.Sound(0x2649effe);
+  if (d.Flags3a5 & 1) {
+    fx.Sound(0x1a4205b4);
+    return;
+  }
+  if (!(d.Flags3a5 & 2)) return;
+  fx.TrackerLaunch(d.Stick, d.Power);
+  fx.Obj248F98(fmin_sse(d.RiseTime * F(0x3ecccccd), 0.25f));
+  if (std::islessgreater(d.PressTimer, F(0x7149f2ca))) fx.ConsumeJump();
+  if (fx.LaunchSound(d.BoostFx)) fx.Focus(0.25f);
+  if ((d.Flags3aa & 2)) {
+    if (const uint8_t* cfg = fx.TraversalConfig()) {
+      auto at = [cfg](int off) { return *reinterpret_cast<const float*>(cfg + off); };
+      const float t = Ramp(d.Power, at(0x1f58), at(0x1f5c));
+      const float a = (at(0x1f64) - at(0x1f60)) * t + at(0x1f60);
+      if (a > F(0x38d1b717)) fx.RumbleA(a);
+      fx.RumbleB(-((at(0x1f6c) - at(0x1f68)) * t + at(0x1f68)));
+    }
+  }
+  if (d.BoostFx == 0) return;
+  if (const uint8_t* cfg = fx.PointLaunchConfig()) {
+    uint64_t shake, alt;
+    std::memcpy(&shake, cfg + 0xd4, 8);
+    if (d.BoostFx == 2) {
+      std::memcpy(&alt, cfg + 0xec, 8);
+      if (int32_t(alt >> 32) < 0) shake = alt;
+    }
+    fx.CameraShake(shake);
+  }
 }
 
 }  // namespace msm2::launch

@@ -131,4 +131,48 @@ void UpdateSounds(ZipToPointLaunchLocal& d, DriverFx& fx);
 // 0x13abba0 (global byte 0x99e8328 is 1): +0x380 += dt; Fade(+0x37c, 0.25 + 0.75 * Sat(+0x380 * 1.81818)).
 void UpdateFade(ZipToPointLaunchLocal& d, float dt, DriverFx& fx);
 
+// Engine side of OnExit 0x13a6ba0, in call order. "When present" methods do nothing when their cache object
+// ([driver+0x128]+off) is null. Sounds are 0x2a3eea0(0xbb51c20, hash, owner handle, ...); 0x2649effe passes
+// the owner in r9 and 1 as the fifth argument, the others 0 and the sixth argument 1.
+struct ExitFx {
+  virtual void BaseExit() = 0;                     // 0x119f330(driver, next)
+  virtual void EndCameraBehaviour() = 0;           // [cache+0x300] vf+0x58(7, -1.0) when present
+  virtual bool CameraManager() = 0;                // [cache+0x108] HeroCameraManager present
+  // cm +0x1261 = 1; 0xf73880, 0xf73920 (cm+0xc98); 0xf714b0, 0xf71630 (cm+0x868); +0x830 = 0 (8 bytes),
+  // +0x838 = 0; 0x1062330(cm, fx, 0.25); +0xd0 &= 0x5f.
+  virtual void ResetCameraManager(uint32_t fx) = 0;
+  virtual uint32_t CameraMode() = 0;               // cm +0x790
+  virtual void TrackerPerch() = 0;                 // [cache+0x250] when present: 0xf329e0(0.1), 0xf32d20(0.66)
+  virtual void CameraF7bfc0() = 0;                 // 0xf7bfc0(cm+0x3a8, 1)
+  virtual void CameraF7e040() = 0;                 // 0xf7e040(cm+0x3a8)
+  virtual void CameraSet80() = 0;                  // cm +0x80 = 1, +0x84 = 2
+  virtual uint32_t CameraTarget(int i) = 0;        // cm +0x220 (0), +0x238 (1)
+  virtual void ReleaseCameraTarget(int i) = 0;     // 0x105c380 (0), 0x105c260 (1) (cm, 0, 1)
+  virtual void DestroyEntity(uint32_t h) = 0;      // 0x29bd730(&h), which zeroes h
+  virtual void HeroF144c5b0() = 0;                 // 0x144c5b0([driver+0x10])
+  virtual void Obj60() = 0;                        // [cache+0x60] vf+0x58(0x26, 2) when present
+  virtual void ObjA0() = 0;                        // 0xf017b0([cache+0xa0]) when present
+  virtual void ResetTracker() = 0;                 // [cache+0x250] when present: 0xf32fd0(0), +0x76e &= 0xef
+  virtual void Sound(uint32_t hash) = 0;
+  // [cache+0x250] when present: SetReleaseBlend(1, 1), SetJumpBlend(-1, 1), SetF3d0(1), SetF3d8(1),
+  // 0xf32450(stick, power).
+  virtual void TrackerLaunch(float stick, float power) = 0;
+  virtual void Obj248F98(float v) = 0;             // 0x10bfb90([cache+0x248], v) when present
+  virtual void ConsumeJump() = 0;                  // 0x1056b90([cache+0x68], 0xd69724b0, 0, 0.0, 0) when present
+  // Sound 0x66e6ec03 with +0x138 = boostFx and the 0x200 bits. When the target entity (0x28a8970(&+0x1d4))
+  // resolves: +0x140 = 0x28a5390(ent), +0x148 = its id ((+8 & 0x7ff) << 20 | (+0xc & 0xfffff)), bits 0x400 and
+  // 0x800; returns whether its LedgePath component (0xb1f8b70) exists and 0xf9b220(comp, 0x11) is true.
+  virtual bool LaunchSound(uint32_t boostFx) = 0;
+  virtual void Focus(float v) = 0;                 // 0x3533d80([cache+0x100], v) when present
+  virtual const uint8_t* TraversalConfig() = 0;    // 0x107e070([cache+0x80]); null unless [cache+0x188] too
+  virtual void RumbleA(float v) = 0;               // 0x10f1ed0([cache+0x188], v, 0xa, "Zip Launch Exit")
+  virtual void RumbleB(float v) = 0;               // 0x10ece70([cache+0x180], v, 0x1a, ...) when present
+  virtual const uint8_t* PointLaunchConfig() = 0;  // 0x107dec0([cache+0x80]); null unless [cache+0x108] too
+  virtual void CameraShake(uint64_t shake) = 0;    // cm vf+0xc0(&owner, shake, 0, 0, "Point Launch Jump")
+};
+
+// 0x13a6ba0. next is the address of the next state's descriptor (0 for none); the camera target release runs
+// only when it is not 0xb253ca0.
+void OnExit(ZipToPointLaunchLocal& d, uint64_t next, ExitFx& fx);
+
 }  // namespace msm2::launch
