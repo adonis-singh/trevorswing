@@ -30,13 +30,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HARNESS = ROOT / "gta/harness"
-GTA = Path.home() / "Games/GTAV"
 OWNER = "engine-render"
 ENV = dict(os.environ, GTA_OWNER=OWNER)
 sys.path.insert(0, str(HARNESS))
 sys.path.insert(0, str(ROOT / "gta-re"))
 import ctl  # noqa: E402
 import gtactl  # noqa: E402
+import gtalock  # noqa: E402
 
 CAMERAS = ROOT / "engine/tools/cameras.txt"
 DEFAULT_SHOTS = "persp_street_level:2300:EXTRASUNNY,gta_raycast_overview:2300:EXTRASUNNY,persp_mazebank_close:2300:EXTRASUNNY," \
@@ -321,7 +321,7 @@ def main():
     finally:
         subprocess.run([str(HARNESS / "gta.sh"), "stop"], env=ENV)
         for f in ("TrevorSwingRE.asi", "TrevorSwingRE.ini"):
-            (GTA / f).unlink(missing_ok=True)
+            (gtalock.GAME / f).unlink(missing_ok=True)
         subprocess.run([sys.executable, str(HARNESS / "gtalock.py"), "unlock"], env=ENV)
 
 
