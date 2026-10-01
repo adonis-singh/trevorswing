@@ -1,6 +1,6 @@
 // GTA host web wings (gta/plugin/src/msm2host/wings.{h,cpp}), built for Linux and chained over each recorded
 // session: one HostWings runs every glide of the session in recording order, start() at each recorded
-// TransitionWingsuitGlide 0x1120960 (the TM from the recording), then per glide frame check() (with OnExit),
+// TransitionWingsuitGlide 0x1120960 (the TM from the recording) and enter(), then per glide frame check() (with OnExit),
 // update() and issue(), on its own driver from the tuning snapshot (tools/wings_tuning.py). Its configs, perk
 // data, clip data, settings, ability table, volumes, slipstream and TM writes are the host's own; the WingsHost
 // side (input, anim graph phase/pending, air state, dropoff hunter, swing tracker, exit states) and the live TM
@@ -296,6 +296,7 @@ int main(int argc, char** argv) {
                      "start tm", c.frame);
         starts++;
         if (r && en) {
+          host.enter(f, rh);
           compare_masked(chk, "enter", host.driver(), en->post_dump("this"), en->frame);
           entered++;
           gliding = true;

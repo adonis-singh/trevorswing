@@ -4,7 +4,8 @@
 // (CheckTransitions 0x14378d0 with the landing 0x143d9d0; config reload 0x143f7d0 and Update 0x143fbe0, which reads
 // last frame's look-ahead sweeps in the collider 0x146d3b0; then the sweep issue 0x146ca60 for the next frame) and
 // OnExit 0x1437f10. Measured frame order (dev/port-abilities-wings6):
-//   air/swing frame: CheckTransitions -> HTM +0x468 -> start() (OnEnter) -> update() -> move -> issue()
+//   air/swing frame: CheckTransitions -> HTM +0x468 start() -> old state's OnExit -> enter() -> update() -> move
+//                    -> issue()
 //   glide frame:     check() (true: OnExit ran, the new state takes the frame) -> update() -> move -> issue()
 // Sweeps resolve at issue time over World::sweep (MSM2 reads them a frame later).
 // Configs, perk data, clip data and the driver image come from a snapshot of MSM2 recordings (tools/wings_tuning.py).
@@ -96,10 +97,12 @@ public:
     // Mode entry: the driver from the snapshot image (MSM2's driver is a persistent component).
     void reset();
     // HTM vf +0x468 TransitionWingsuitGlide(flags, 0, arg, anim) where the air CheckTransitions (air_exit.cpp:
-    // WingsuitGlide) and the swing CheckTransitions (swing_exit.cpp) call it. true: the glide started (OnEnter ran);
-    // the host leaves its state for the glide (no OnExit of the old state happens in this call).
+    // WingsuitGlide) and the swing CheckTransitions (swing_exit.cpp) call it. true: the glide was requested; the
+    // host runs the old state's OnExit, then enter().
     bool start(msm2::state::TransitionManager& tm, uint32_t flags, const float* arg, uint32_t anim, const WingsFrame& f,
                WingsHost& host);
+    // OnEnter 0x14370c0 with the request start() made (same frame).
+    void enter(const WingsFrame& f, WingsHost& host);
     // Glide frame: CheckTransitions 0x14378d0. true: the glide ended (OnExit ran); start the state the WingsHost
     // exit call accepted.
     bool check(const WingsFrame& f, WingsHost& host);

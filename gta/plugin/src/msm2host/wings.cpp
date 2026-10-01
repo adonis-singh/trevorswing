@@ -420,12 +420,17 @@ bool HostWings::start(st::TransitionManager& tm, uint32_t flags, const float* ar
     o.f = &f;
     o.host = &host;
     Impl::TransitionEnv te(o);
-    if (!ab::WingsTransition(tm, flags, nullptr, arg, anim, te)) return false;
+    return ab::WingsTransition(tm, flags, nullptr, arg, anim, te);
+}
+
+void HostWings::enter(const WingsFrame& f, WingsHost& host) {
+    Impl& o = *m_;
+    o.f = &f;
+    o.host = &host;
     o.d.set(0xe0, f.now);  // State base OnEnter: enter time (actor clock)
     Impl::FrameEnv fe(o);
     Impl::EnterEnv ee(o);
     ab::WingsEnter(o.d, o.request, o.tun->S, f.aero, fe, ee);
-    return true;
 }
 
 bool HostWings::check(const WingsFrame& f, WingsHost& host) {
