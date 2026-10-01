@@ -14,6 +14,14 @@
 - Host camera: camera-port owns it (claim 02:52; my 02:45 claim withdrawn at 03:36). My survey and probe in
   `tests/camhost/` are handed to camera-port.
 - Fixed state-port's missing CMake line (4474ba9) when HEAD had not linked for 24 min.
+- Memory rule (user, 06:40): one heavy test at a time. `tools/heavy.sh <cmd>` = machine-wide flock
+  `data/locks/heavy.lock` + MemAvailable >= 16 GB; testset-verify's runner uses it.
+- headcheck takes `data/locks/headcheck.lock` and configures with `CMAKE_CXX_SCAN_FOR_MODULES=OFF` (68a4a33):
+  ninja 1.13.2 asserted in dyndep scanning and gave false FAILs at 06:57.
+- GTA crashes in ported air (05:35, 06:00): ASan/UBSan tse_game from HEAD (`data/scratch/lead/asan`, its own
+  worktree) is clean on corners_turns and 6 roof-edge falls, and 64 KB of stack is enough; asked gta-host for a
+  crash handler that logs the RVA.
+- Spawned engine-ambient (07:22) for Phase 2 row 6 into state-port's slot.
 
 ## 2026-10-01 01:55
 
