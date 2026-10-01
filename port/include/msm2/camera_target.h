@@ -81,4 +81,29 @@ void CameraTargetBlender_Apply(CameraTargetBlender& b, const CameraTargetTrackDa
 // 0x33343f0: returns pos.
 Vec3 CameraTargetBlender_Update(CameraTargetBlender& b, const CameraTargetGame& g);
 
+// Setters called by hero code. snap also sets the current value (otherwise it eases toward the target).
+// 0x3333e10: up gain / damp targets (Swing UpdateMotion 0x133b2b0, 0x133ae60).
+void CameraTargetBlender_SetUp(CameraTargetBlender& b, float gain, float damp, bool snap);
+// 0x3333e30: up targets back to the config values.
+void CameraTargetBlender_ResetUp(CameraTargetBlender& b, bool snap);
+// 0x3333d50: forward targets back to the config values.
+void CameraTargetBlender_ResetForward(CameraTargetBlender& b, bool snap);
+// 0x3333e60: forward and left gain / damp overrides (1e30 = none).
+void CameraTargetBlender_SetOverrides(CameraTargetBlender& b, float gain, float damp);
+// 0x3333e90: left gain / damp override.
+void CameraTargetBlender_SetLeftOverride(CameraTargetBlender& b, float gain, float damp);
+// 0x3333f10: lead from its current value to max(to, 0) over `time` seconds (at once below 0.001); 0x3333eb0 is
+// this with to = 12.
+void CameraTargetBlender_Lead(CameraTargetBlender& b, float to, float time);
+// 0x3333f70: the next tracking step zeroes an axis velocity whose sign matches its lag.
+void CameraTargetBlender_ResetOnCross(CameraTargetBlender& b);
+// 0x3333fc0.
+void CameraTargetBlender_SetPos(CameraTargetBlender& b, const Vec3& p);
+// 0x3333fd0: per-axis signed springs (the tracking step's signed path).
+void CameraTargetBlender_SetSignedAxes(CameraTargetBlender& b, bool on);
+// 0x3333fe0: full catch-up, held for `hold` seconds, then fading out over `time`.
+void CameraTargetBlender_Catchup(CameraTargetBlender& b, float hold, float time);
+// 0x3334000: the next update puts the position on the target; with vel, the axis velocities from that jump.
+void CameraTargetBlender_Snap(CameraTargetBlender& b, bool vel);
+
 }  // namespace msm2::camera

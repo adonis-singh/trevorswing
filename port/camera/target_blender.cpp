@@ -351,4 +351,69 @@ Vec3 CameraTargetBlender_Update(CameraTargetBlender& b, const CameraTargetGame& 
   return b.pos;
 }
 
+void CameraTargetBlender_SetUp(CameraTargetBlender& b, float gain, float damp, bool snap) {
+  b.up_gain_tgt = gain;
+  b.up_damp_tgt = damp;
+  if (snap) {
+    b.up_gain = gain;
+    b.up_damp = damp;
+  }
+}
+
+void CameraTargetBlender_ResetUp(CameraTargetBlender& b, bool snap) {
+  CameraTargetBlender_SetUp(b, b.up_gain_cfg, b.up_damp_cfg, snap);
+}
+
+void CameraTargetBlender_ResetForward(CameraTargetBlender& b, bool snap) {
+  b.fwd_gain_tgt = b.fwd_gain_cfg;
+  b.fwd_damp_tgt = b.fwd_damp_cfg;
+  if (snap) {
+    b.fwd_gain = b.fwd_gain_cfg;
+    b.fwd_damp = b.fwd_damp_cfg;
+  }
+}
+
+void CameraTargetBlender_SetOverrides(CameraTargetBlender& b, float gain, float damp) {
+  b.ovr_fwd_gain = gain;
+  b.ovr_fwd_damp = damp;
+  b.ovr_left_gain = gain;
+  b.ovr_left_damp = damp;
+}
+
+void CameraTargetBlender_SetLeftOverride(CameraTargetBlender& b, float gain, float damp) {
+  b.ovr_left_gain = gain;
+  b.ovr_left_damp = damp;
+}
+
+void CameraTargetBlender_Lead(CameraTargetBlender& b, float to, float time) {
+  const float one = F(0x3f800000);
+  b.lead_to = mx(to, 0.0f);
+  b.lead_from = b.lead;
+  if (!(time >= F(0x3a83126f))) {
+    b.lead = to;
+    b.lead_t = one;
+    b.lead_rate = one;
+  } else {
+    b.lead_t = 0.0f;
+    b.lead_rate = one / time;
+  }
+}
+
+void CameraTargetBlender_ResetOnCross(CameraTargetBlender& b) { b.reset_on_cross = 1; }
+
+void CameraTargetBlender_SetPos(CameraTargetBlender& b, const Vec3& p) { b.pos = p; }
+
+void CameraTargetBlender_SetSignedAxes(CameraTargetBlender& b, bool on) { b.signed_axes = on; }
+
+void CameraTargetBlender_Catchup(CameraTargetBlender& b, float hold, float time) {
+  b.catchup_hold = hold;
+  b.catchup_time = time;
+  b.catchup = F(0x3f800000);
+}
+
+void CameraTargetBlender_Snap(CameraTargetBlender& b, bool vel) {
+  b.snap = 1;
+  b.snap_vel = vel;
+}
+
 }  // namespace msm2::camera

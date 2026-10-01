@@ -268,6 +268,40 @@ hook ctb_v2 3334d6b
   pre  v rax 12
 hook ctb_vel 3335651
   pre  v rsp+0xf0 12
+# CameraTargetBlender setters called by hero code (rcx = blender; arguments in xmm1 / xmm2 / dl / r9b): up targets
+# 0x3333e10 and their reset 0x3333e30, forward reset 0x3333d50, overrides 0x3333e60 / 0x3333e90, lead 0x3333eb0 /
+# 0x3333f10, reset on cross 0x3333f70, position 0x3333fc0 (p), signed axes 0x3333fd0, catch-up 0x3333fe0, snap
+# 0x3334000.
+hook ctb_s_e10 3333e10
+  pre  regs
+hook ctb_s_e30 3333e30
+  pre  regs
+hook ctb_s_d50 3333d50
+  pre  regs
+hook ctb_s_e60 3333e60
+  pre  regs
+hook ctb_s_e90 3333e90
+  pre  regs
+hook ctb_s_eb0 3333eb0
+  pre  regs
+hook ctb_s_f10 3333f10
+  pre  regs
+hook ctb_s_f70 3333f70
+  pre  regs
+hook ctb_s_fc0 3333fc0
+  pre  regs
+  pre  p rdx 12
+hook ctb_s_fd0 3333fd0
+  pre  regs
+hook ctb_s_fe0 3333fe0
+  pre  regs
+hook ctb_s_000 3334000
+  pre  regs
+# FollowCameraMover config swap 0x3346f60(mover, cfg; null = the mover's own +0x140), called by the mover config
+# choice 0x1062c30 (reset 0x105f0e0, 0x10665a0).
+hook mv_cfgswap 3346f60
+  pre  regs
+  pre  ret rsp 8
 # 0x1062ef0 after the getters: al wingsuit flag, cl swing state, esi mode, rbx / r12 / r13 / r14 / r15 the comp /
 # airborne / mode 2 / wingsuit / swing assets, gnd the ground asset (0x107d9e0), comp [[cm+0x78]+0x120]+0x68, refs
 # the asset references +0x140..+0x260 of [[cm+0x78]+0x80]+0x48.

@@ -302,6 +302,10 @@ int main(int argc, char** argv) {
     std::vector<ts::Call> ctb_cam;
     for (auto& c : ctb)
       if (c.pre_regs().rcx == cam_blender) ctb_cam.push_back(c);
+    for (const char* h : {"ctb_s_e10", "ctb_s_e30", "ctb_s_d50", "ctb_s_e60", "ctb_s_e90", "ctb_s_eb0", "ctb_s_f10",
+                          "ctb_s_f70", "ctb_s_fc0", "ctb_s_fd0", "ctb_s_fe0", "ctb_s_000"})
+      for (auto& c : camtest::calls_if(rec, h))
+        if (c.pre_regs().rcx == cam_blender) ctb_cam.push_back(c);
     for (auto* v : {&upd, &fa, &fb, &turn, &ctb_cam})
       for (auto& c : *v) seq.push_back({camtest::pre_index(rec, c), &c});
     for (auto* v : {&inow, &fen})
@@ -362,6 +366,25 @@ int main(int argc, char** argv) {
           host.followerInputNow(t);
         else
           host.followerEnable((r.rdx & 0xff) != 0, (r.r8 & 0xff) != 0, uint32_t(r.r9), t);
+        continue;
+      }
+      if (hn.starts_with("ctb_s_")) {
+        const ts::Regs& r = c.pre_regs();
+        CameraTargetBlender& b = host.blender();
+        const float x1 = r.xmm_f(1), x2 = r.xmm_f(2);
+        const bool dl = (r.rdx & 0xff) != 0;
+        if (hn == "ctb_s_e10") CameraTargetBlender_SetUp(b, x1, x2, (r.r9 & 0xff) != 0);
+        else if (hn == "ctb_s_e30") CameraTargetBlender_ResetUp(b, dl);
+        else if (hn == "ctb_s_d50") CameraTargetBlender_ResetForward(b, dl);
+        else if (hn == "ctb_s_e60") CameraTargetBlender_SetOverrides(b, x1, x2);
+        else if (hn == "ctb_s_e90") CameraTargetBlender_SetLeftOverride(b, x1, x2);
+        else if (hn == "ctb_s_eb0") CameraTargetBlender_Lead(b, 12.0f, x1);
+        else if (hn == "ctb_s_f10") CameraTargetBlender_Lead(b, x1, x2);
+        else if (hn == "ctb_s_f70") CameraTargetBlender_ResetOnCross(b);
+        else if (hn == "ctb_s_fc0") CameraTargetBlender_SetPos(b, camtest::load<Vec3>(c.pre_dump("p")));
+        else if (hn == "ctb_s_fd0") CameraTargetBlender_SetSignedAxes(b, dl);
+        else if (hn == "ctb_s_fe0") CameraTargetBlender_Catchup(b, x1, x2);
+        else CameraTargetBlender_Snap(b, dl);
         continue;
       }
       if (hn == "ctb_update") {
