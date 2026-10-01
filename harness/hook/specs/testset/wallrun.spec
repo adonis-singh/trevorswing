@@ -577,6 +577,7 @@ hook TM_TransitionWallRun 1127070
   pre  tmf    rcx+0x700 0x420
   pre  ovr    r8 12
   pre  g181c  img+0x99c181c 8
+  pre  g708   img+0xc10e708 4
   pre  e38    [rcx+0x50]+0xe38 1
   pre  m6e0   [[rcx+0x658]+0xf8]+0x6e0 4
   pre  cmarkup [rcx+0x658]+0x2f8 8
