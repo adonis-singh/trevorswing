@@ -316,3 +316,16 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   recordings kept retaking; render priority is enforced in gtalock.py since 9964cf6c.
 - Process changes from the user's review: worktrees + merge queue (design in docs/EFFICIENCY.md, volumes),
   one test set per day, RESULT posts <= 400 characters.
+
+## 2026-10-01 23:10 (lead) Worktree cutover; games ahead of tests on the CPU; traversal dodge
+
+- 23:00 cutover (volumes ee13bc47, 1bce9bab, 5c3ed7e1): every agent works in `data/worktrees/<name>`; main
+  moves only through `tools/merge.sh` + `merge_loop` (headcheck on the merged tree, build published to
+  `data/build-head/<sha>`). First merges 22:50-23:08: volumes, lead, zip-port, gta-host, swing-port.
+- MSM2 recorded at 10.9 fps under load and the 21:00 test set failed sessions (msm2-harness 22:51).
+  swarm.slice now has CPUWeight 20 (lead) and CPUQuota 2000% (watcher); the games run outside it.
+  `tools/heavy.sh` runs 4 jobs at once instead of 1 (370b735a; 14 jobs were queued behind one lock).
+- Traversal dodge air motion ported (lead 4e51a549), not yet run on a recording (no set since 17:27 has one).
+  The three air state tests had aborted on the 19:57 set at AirTrick2/MeleeAir drivers; they now count
+  unported JumpLocal children and pass: state_air_motion 2,638,118, state_air_exit 1,885,846,
+  state_fall_update 825,779 checks, 23 sessions, 0 mismatches.
