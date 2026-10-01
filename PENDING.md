@@ -102,7 +102,7 @@ Test set: 18 sessions, 15 Miles (midtown save) and 3 Peter (`corners_turns`, `hi
 | Pole swing | not needed | unused in MSM2: no requester in code (the only HTM caller of the pole-type LedgePath query, 0x113ed30, requests FlyToPerch/BeamIdle) and 0 entries in 63 recordings (`docs/re/abilities/pole-swing.md`) |
 | Swing kick | located (partial) | combat system |
 | Wind tunnels / slipstreams | located | no authored data in GTA |
-| Skill-tree upgrades | located | constants only |
+| Skill-tree upgrades | ported | host perk set `gta/plugin/src/msm2host/perks.{h,cpp}`: 17 traversal perks with MSM2 prius data, selectable by spec (`save` / `all` / `none` + names, `-Name`). `perks` test: test set 18 sessions 5,328 checks 0 mismatches (hero component tables = `save` preset); dev tracker-1 + wings1 + wings7 69,712 checks 0 mismatches (momentum boost data and component count, wings perk data). Reward perks the save lacks (SwingJumpBoost, fast charges, exit speed, drag, trick charge) built from configs + reflection only. Env owners switch their perk answers to `Perks()` (table in `docs/re/abilities/skill-tree.md`); the spec setting (env var / control command) is gta-host's |
 
 ### Step 8: demo
 

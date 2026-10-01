@@ -56,6 +56,51 @@ clip names only), `hero_aimmode_miles`.
 | – | – | TraversalChargeBoostPerk | selects the "Boosted" charge data; 0x1135770 / 0x1396590 |
 | – | – | ChargeJumpPerk | registered, no consumer found |
 
+## Host perk set (selectable)
+
+`gta/plugin/src/msm2host/perks.{h,cpp}`: `PerkSet::parse(spec)` with spec = optional preset (`save`, `all`,
+`none`) then perk names, `-Name` removing one (e.g. `save,SwingJumpBoost,-WingsuitLift`); unknown names throw.
+`Perks()` is the host's selection (`save` until `SelectPerks`). Each perk's data is its prius object in MSM2 layout
+(8-byte header, reflected fields at their `data/re/reflect.tsv` offsets, config values), which is what MSM2's data
+getters return.
+
+The recording save owns `SlingshotLaunch, SwingLoop, CornerTether, SwingMomentumBoost ×2, WingsuitDiveBoost,
+WingsuitLift, WingsuitSteering, PointLaunchBoost, TraversalChargeBoost, AerialEscapades` (the `save` preset) and
+none of the reward perks (SlingshotFastCharge, SwingJumpBoost, WingsuitDrag, ChargeJumpFastCharge,
+PointLaunchExitSpeed, TrickCharge). Evidence, `perks` test (`tests/perks/perks_test.cpp`):
+
+- every hero component table in the 18 test-set sessions (`ctab` of HeroStateFall_OnEnter, `comps` of
+  zip_launchvel; one entry per class) holds exactly the `save` classes;
+- SwingMomentumBoost: 26,420 `trk_bonus` reads on dev/tracker-1 all return (0.5, 0.5) (the class defaults; both
+  configs are empty), and each frame's +8 / +0xc sums read a multiple of 2 components;
+- WingsuitDiveBoost / Steering data (`ww_perkdata` / `ww_perkdata2`) on dev wings1 and wings7: 9,908 reads equal
+  the built prius bytes (DiveTime 1.5 / 3 / 4, 0.85, BoostTime 5, Accel 30, Cap 60, AeroScale 0.8; scales 1.05);
+- no `perk_mod` (fast charge) or `pl_speedperk` (exit speed) data read in any session, and `fn_1596290`
+  (SwingJumpBoost) never returned data.
+
+Not recorded (the save lacks them), so built from the configs and reflection only: SwingJumpBoost (+8
+SpeedBoostScale 1.33, +0xc MomentumBoostScale 1.25), PointLaunchExitSpeed (Base 0.5, Input 4, Cap 5), and the two
+fast-charge `PerkSimpleModifier`s (type +0x20, value +0x24 at prius +8: slingshot ChargeSpeedModifier 1.5,
+charge jump ChargeTimeModifier 0.667; the config's ChargeJump ChargeSpeedModifier is not a reflected member). Their
+type is not in the configs; it is taken as kMultiply (2), since configs name kSet / kAdd when they use them and no
+config names kMultiply. For the slingshot (base 1.0) the type makes no difference.
+
+| Env call (port header) | Perk | PerkSet answer | Host answer before the perk set |
+|---|---|---|---|
+| `WingsEnv::HasPerk(ci)` (abilities_web_wings.h) | Wingsuit DiveBoost / Drag / Lift / Steering | `hasClass(ci)` | snapshot `owned[]` (= save) |
+| `WingsEnv::PerkData(ci)` | DiveBoost, Steering | `wingsData(ci)` | snapshot bytes (= save) |
+| `SwingReleaseWorld::jumpBoostPerk` (state.h) | SwingJumpBoost | `swingJumpSpeed()` | tuning snapshot (null) |
+| `SwingOnExitEnv::MomentumPerk` (state_swing_proc.h) | SwingJumpBoost | `swingJumpMomentum()` | tuning snapshot (1) |
+| `TrackerHost/UpdateHost::BonusSum(off)` (tracker.h) | SwingMomentumBoost ×2 | `momentumBonusSum(off)` | 1.0 |
+| `AirCheckEnv::DivePerk` (state.h) | SwingLoop | `has(Perk::SwingLoop)` | false (MSM2: true) |
+| zip launch 0x1396590 setup (zip.cpp) | TraversalChargeBoost | `has(Perk::TraversalChargeBoost)` | standard setup (MSM2: boosted) |
+| `SlingshotEnv::FastChargePerk / ChargeBoostPerk` | SlingshotFastCharge / TraversalChargeBoost | `slingshotFastCharge()` / `has` | not hosted |
+| slingshot unlock (TransitionSlingshot 0x111bd60) | SlingshotLaunch | `has` | not hosted |
+| `SwingCornerEnv::Perk` | CornerTether | `has(Perk::CornerTether)` | not hosted |
+| `ChargeJumpEnv::FastChargePerk / BoostPerk` | ChargeJumpFastCharge / TraversalChargeBoost | `chargeJumpFastCharge()` / `has` | not hosted |
+| launch `SpeedPerk / BoostPerk` (launch.h) | PointLaunchExitSpeed / PointLaunchBoost | `exitSpeed()` / `has` | not hosted |
+| trick cooldowns 0x1163800, AerialEscapades 0x10ece70 | TrickCharge, AerialEscapades | `has` | not ported |
+
 ## For the port
 
 Treat every perk as unlocked (fully upgraded hero) unless the demo wants progression. Then the port needs
