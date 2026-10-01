@@ -5,6 +5,23 @@
 
 namespace msm2::zip {
 
+namespace {
+
+Vec3 Flat(XZ d) { return {float(d.x), 0.0f, float(d.z)}; }
+
+// (z, 0, -x) of d normalized, with m = vmaxss(|z|, vmaxss(|-x|, 0)) (0x1141f36).
+Vec3 SideZFirst(const Vec3& d) {
+  const float a = -d.x, z = d.z;
+  const float m = fmax_sse(fabs_bits(z), fmax_sse(fabs_bits(a), 0.0f));
+  if (!(m > 0.0f)) return {z, 0.0f, a};
+  const sf k = sf(1.0f) / m;
+  const sf zs = k * z, as = sf(a) * k;
+  const sf k2 = sf(1.0f) / sqrt_ss(as * as + zs * zs);
+  return {float(k2 * zs), 0.0f, float(k2 * as)};
+}
+
+}  // namespace
+
 void ContextFlagsPreAim(TargetingCtx& t, TargetingFlags& fl, const ContextInputs& in) {
   t.f23c = in.mover_716 == 0;
   t.f23d = in.htm && in.htm_387d0;
@@ -41,6 +58,46 @@ void ContextFlagsPostAim(TargetingCtx& t, const ContextInputs& in) {
   t.f240 = in.comp_b247140 && (in.tracker_state == 2 || in.tracker_state == 4);
   t.f241 = in.comp_b242f10;
   t.f244 = in.htm && in.htm_38620;
+  if (in.comp_b24b850) {
+    t.swing_attach = in.swing_attach;
+    t.swing_floor = in.swing_floor;
+    t.swing_tan = in.swing_tan;
+  } else {
+    t.swing_attach = {0.0f, 0.0f, 0.0f};
+    t.swing_tan = {0.0f, 0.0f, 1.0f};
+    t.swing_floor = FloatFromBits(0xf149f2ca);
+  }
+  if (in.comp_b247140) {
+    t.gravity = in.jump_gravity;
+    t.gravity_target = in.jump_gravity_target;
+  } else {
+    t.gravity = t.gravity_target = 1.0f;
+  }
+}
+
+void ContextMotion(TargetingCtx& t, const ContextNumericInputs& in) {
+  const Vec3 heroFwd{t.hero.r[2].x, t.hero.r[2].y, t.hero.r[2].z};
+  t.vel = in.vel;
+  t.speed = Len(t.vel);
+  t.speed_xz = float(LenXZ_MaxZX(t.vel.x, t.vel.z));
+  t.vel_dir = t.speed >= 0.001f ? Norm(t.vel) : heroFwd;
+  const Vec3 n = t.vel_dir;
+  t.vel_dir_xz = sf(n.x) * n.x + sf(n.z) * n.z >= sf(0.01f) ? Flat(NormXZ_MaxZ0X(n.x, n.z)) : heroFwd;
+  t.vel_side = Flat(NormXZ_MaxZ0X(t.vel_dir_xz.z, -t.vel_dir_xz.x));
+  t.elev_deg = float(sf(NegElev(t.vel_dir)) * FloatFromBits(0x42652ee0));
+
+  t.stick_dir = t.stick2 = t.stick3 = in.stick_dir;
+  t.stick_mag = in.stick_mag;
+  if (0.05f > in.stick_mag) {
+    if (float(LenXZ_MaxZX(t.vel.x, t.vel.z)) > 0.05f)
+      t.stick_dir = Flat(NormXZ_MaxZ0X(t.vel.x, t.vel.z));
+    else
+      t.stick_dir = {in.hero.r[2].x, in.hero.r[2].y, in.hero.r[2].z};
+    t.stick2 = Flat(NormXZ_MaxZ0X(t.cam.r[2].x, t.cam.r[2].z));
+    t.stick3 = Flat(NormXZ_MaxZ0X(t.hero.r[2].x, t.hero.r[2].z));
+  }
+  t.side = Flat(NormXZ_MaxZ0X(t.stick_dir.z, -t.stick_dir.x));
+  t.side2 = t.side3 = SideZFirst(t.stick2);
 }
 
 void ContextHead(TargetingCtx& t, const ContextNumericInputs& in) {

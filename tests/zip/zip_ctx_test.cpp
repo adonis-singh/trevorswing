@@ -1,6 +1,7 @@
 // Targeting context snapshot 0x11414b0, flag section: ContextFlagsPreAim / ContextFlagsPostAim from the recorded
 // inputs (macro state, mover +0x716, tracker fields, the button, HTM, component and tracker-state queries it makes)
-// against the recorded +0x214..+0x249 and +0x1503f.
+// against the recorded +0x214..+0x249 and +0x1503f, and the component values +0x1dc..+0x1ff (with a component their
+// inputs are the recorded values, so only the defaults without one are a check).
 #include "msm2/zip_target.h"
 #include "zip_common.h"
 
@@ -11,7 +12,7 @@ int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
   ts::Checker chk{"zip_ctx"};
-  uint64_t n = 0, n246 = 0, n243 = 0, n235 = 0, n1503f = 0;
+  uint64_t n = 0, n246 = 0, n243 = 0, n235 = 0, n1503f = 0, nSwing = 0, nJump = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, chk);
     auto rec = ts::Recording::load(dir);
@@ -68,6 +69,16 @@ int main(int argc, char** argv) {
         if (st.empty()) __builtin_trap();
         in.tracker_state = (uint32_t)st[0]->post_regs().rax;
       }
+      auto head = c.post_dump("head");
+      if (in.comp_b24b850) {
+        in.swing_attach = ts::at<Vec3>(head, 0x1dc - 0x54);
+        in.swing_tan = ts::at<Vec3>(head, 0x1e8 - 0x54);
+        in.swing_floor = ts::at<float>(head, 0x1f4 - 0x54);
+      }
+      if (in.comp_b247140) {
+        in.jump_gravity = ts::at<float>(head, 0x1f8 - 0x54);
+        in.jump_gravity_target = ts::at<float>(head, 0x1fc - 0x54);
+      }
 
       TargetingCtx t{};
       TargetingFlags fl{};
@@ -81,12 +92,16 @@ int main(int argc, char** argv) {
       chk.eq_bytes({raw + (0x234 - 0x40), 0x16}, want.subspan(0x234 - 0x214, 0x16), "flags", c.frame);
       if (!t.f237) chk.eq_bytes({raw + (0x214 - 0x40), 0x18}, want.subspan(0, 0x18), "plane", c.frame);
       chk.eq_u32(fl.f1503f, c.post_dump("f3f")[0], "+0x1503f", c.frame);
+      chk.eq_bytes({raw + (0x1dc - 0x40), 0x24}, head.subspan(0x1dc - 0x54, 0x24), "+0x1dc component values",
+                   c.frame);
       n++;
+      nSwing += in.comp_b24b850, nJump += in.comp_b247140;
       n246 += t.f246, n243 += t.f243, n235 += t.f235, n1503f += fl.f1503f;
     }
   }
-  std::printf("context snapshots: %llu (%llu with +0x246, %llu +0x243, %llu +0x235, %llu +0x1503f)\n",
+  std::printf("context snapshots: %llu (%llu with +0x246, %llu +0x243, %llu +0x235, %llu +0x1503f; %llu with the "
+              "swing component, %llu the jump component)\n",
               (unsigned long long)n, (unsigned long long)n246, (unsigned long long)n243, (unsigned long long)n235,
-              (unsigned long long)n1503f);
+              (unsigned long long)n1503f, (unsigned long long)nSwing, (unsigned long long)nJump);
   return chk.report();
 }

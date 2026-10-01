@@ -82,9 +82,9 @@ struct PerchCtx {
   uint8_t pad1d8[4];
   Vec3 attach;        // +0x1dc swing attach point
   uint8_t pad1e8[0xc];
-  float swingY;       // +0x1f4 swing component +0x580
-  float gravUp;       // +0x1f8 component 0xb247140 +0x24c (1 without it)
-  float gravDown;     // +0x1fc component 0xb247140 +0x250 (1 without it)
+  float swingY;       // +0x1f4 SwingDriver +0x580 floor height
+  float gravUp;       // +0x1f8 jump driver 0xb247140 +0x24c gravity (1 without it)
+  float gravDown;     // +0x1fc jump driver +0x250 gravity target (1 without it)
   uint8_t pad200[0x3e];
   uint8_t hasZipComp;   // +0x23e component 0xb24b850
   uint8_t hasGravComp;  // +0x23f component 0xb247140

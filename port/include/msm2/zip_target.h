@@ -20,15 +20,19 @@ struct TargetingCtx {
   Vec3 vel;               // +0x148
   Vec3 vel_dir;           // +0x154
   Vec3 vel_dir_xz;        // +0x160
-  Vec3 u16c;              // +0x16c
+  Vec3 vel_side;          // +0x16c
   float speed, speed_xz;  // +0x178, +0x17c
   float elev_deg;         // +0x180
   Vec3 stick_dir;         // +0x184
-  Vec3 u190, u19c;        // +0x190, +0x19c
+  Vec3 stick2, stick3;    // +0x190, +0x19c
   Vec3 aim;               // +0x1a8
-  uint8_t u1b4[0x1d8 - 0x1b4];
+  Vec3 side, side2, side3;  // +0x1b4, +0x1c0, +0x1cc
   float stick_mag;        // +0x1d8
-  uint8_t u1dc[0x214 - 0x1dc];
+  Vec3 swing_attach;      // +0x1dc swing attach point A (world)
+  Vec3 swing_tan;         // +0x1e8 swing arc tangent
+  float swing_floor;      // +0x1f4 swing floor height
+  float gravity, gravity_target;  // +0x1f8, +0x1fc jump driver gravity
+  uint8_t u200[0x214 - 0x200];
   Vec3 plane_n;           // +0x214 (wall normal when f235, 0x11414b0)
   uint8_t u220[0x234 - 0x220];
   uint8_t f234, f235, f236, f237, f238, f239, f23a, f23b, f23c, f23d, f23e, f23f;
@@ -42,7 +46,8 @@ struct TargetingCtx {
 static_assert(offsetof(TargetingCtx, hero) == 0x54 - 0x40 && offsetof(TargetingCtx, cam) == 0x94 - 0x40 &&
               offsetof(TargetingCtx, cam_fwd_xz) == 0x138 - 0x40 && offsetof(TargetingCtx, vel) == 0x148 - 0x40 &&
               offsetof(TargetingCtx, stick_dir) == 0x184 - 0x40 && offsetof(TargetingCtx, aim) == 0x1a8 - 0x40 &&
-              offsetof(TargetingCtx, stick_mag) == 0x1d8 - 0x40 && offsetof(TargetingCtx, plane_n) == 0x214 - 0x40 &&
+              offsetof(TargetingCtx, side) == 0x1b4 - 0x40 && offsetof(TargetingCtx, stick_mag) == 0x1d8 - 0x40 &&
+              offsetof(TargetingCtx, swing_floor) == 0x1f4 - 0x40 && offsetof(TargetingCtx, plane_n) == 0x214 - 0x40 &&
               offsetof(TargetingCtx, f234) == 0x234 - 0x40 && offsetof(TargetingCtx, f246) == 0x246 - 0x40 &&
               offsetof(TargetingCtx, fan) == 0x264 - 0x40 && offsetof(TargetingCtx, probe_ray) == 0x2f4 - 0x40 &&
               sizeof(TargetingCtx) == 0x300 - 0x40);
@@ -167,13 +172,20 @@ struct ContextInputs {
   Vec3 mover_plane;        // MoverStandard vf+0x88 (with macro 0x4000)
   bool comp_b24b850, comp_b247140, comp_b242f10;  // hero actor components (0x29bd860 / 0x29bea20)
   uint32_t tracker_state;  // 0xf2fcd0(tracker), read with comp_b247140
+  // With comp_b24b850 (the SwingDriver): Swing_WorldAttachA 0x1339490, floor height +0x580, arc tangent +0x5bc.
+  Vec3 swing_attach;
+  float swing_floor;
+  Vec3 swing_tan;
+  float jump_gravity, jump_gravity_target;  // with comp_b247140 (the jump driver): +0x24c, +0x250
 };
 // 0x11414b0 before its aim call: +0x23c/+0x23d/+0x248, +0x245, +0x242, +0x1503f, +0x243, the macro flags
 // (+0x235 4, +0x237 0x4000, +0x238 0x10000, +0x239 0x40000, +0x23b 0x80000, +0x23a 0x100000, +0x234 0x10000000,
 // +0x247 0x100), +0x236 and the plane +0x214 (tracker +0x104.. with +0x235, the mover's with +0x237, hero row 2
 // with +0x238), +0x246. The aim (0x1148b20) then sees +0x23e..+0x244 of the previous frame.
 void ContextFlagsPreAim(TargetingCtx& t, TargetingFlags& fl, const ContextInputs& in);
-// After the aim: +0x23e, +0x23f, +0x240 (+0x23f and tracker state 2 or 4), +0x241, +0x244.
+// After the aim: +0x23e, +0x23f, +0x240 (+0x23f and tracker state 2 or 4), +0x241, +0x244, and the component
+// values: swing attach +0x1dc, tangent +0x1e8, floor +0x1f4 (without the swing driver 0, (0, 0, 1), -1e30); jump
+// gravity +0x1f8 and +0x1fc (without the jump driver 1, 1).
 void ContextFlagsPostAim(TargetingCtx& t, const ContextInputs& in);
 
 // Inputs of the numeric head and the tail of the context snapshot 0x11414b0.
@@ -189,6 +201,11 @@ struct ContextNumericInputs {
   float floor;            // 0x145ec70: max of actor y + component +0x4c over active components of class 0xb2622b0
                           // with +0x5d set; -1e30 when none
   uint32_t floor_id;      // id of that actor, 0 when none
+  Vec3 vel;               // MoverStandard ([cache+0xf8]) vf+0x80 (r8 0: with platform motion)
+  // StickWorldDirection 0x144e060 with the context's arguments (1, 0.02, 0, 0, 0x4453c00, 0x73420c96, 0, 1, 0;
+  // the aim query differs in the third, 0.16): direction and magnitude.
+  Vec3 stick_dir;
+  float stick_mag;
 };
 // 0x11414b0 up to its velocity section: hero +0x54, camera +0x94, flat camera forward +0x138, FOV +0x144 (degrees),
 // transposed camera basis +0xd4, camera copy +0xf8 whose position row +0x128 becomes the targeting origin: the
@@ -196,6 +213,12 @@ struct ContextNumericInputs {
 // the hero along the camera side row) taken to the point of the 100 m camera ray nearest the hero, from the
 // nearest in XZ to the nearest in 3D by Sat(NegElevation(forward) * 1.63702 - 1.28571).
 void ContextHead(TargetingCtx& t, const ContextNumericInputs& in);
+// 0x11414b0's velocity section, after ContextHead: +0x148 velocity, +0x178 speed, +0x17c XZ speed, +0x154 its
+// Normalize (hero row 2 below 0.001), +0x160 its XZ direction (hero row 2 when x^2 + z^2 < 0.01), +0x16c the side
+// (z, 0, -x) of that, +0x180 NegElevation(+0x154) in degrees; the stick +0x184/+0x1d8, copied to +0x190 and +0x19c,
+// and with magnitude below 0.05 the stick from the XZ velocity (above 0.05, else hero transform row 2), +0x190 the
+// flat camera forward and +0x19c the flat hero forward; the sides +0x1b4 of +0x184, +0x1c0 and +0x1cc both of +0x190.
+void ContextMotion(TargetingCtx& t, const ContextNumericInputs& in);
 // 0x11414b0 after its flag section: +0x22c, +0x230, the gather locks +0x250 (lock 0x1c and +0x254 < 0.0001),
 // +0x251 (lock 0x20, cleared with [cache+0x1c0]), +0x252 (lock 0x21), +0x200/+0x204, and the timer +0x260 (counts
 // down by dt; at dt or below it becomes -1 and clears +0x25c).

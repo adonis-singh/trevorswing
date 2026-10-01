@@ -293,7 +293,7 @@ Not resolved: how 0x11512e0/0x114df80 rank the zip point list against HeroWebZip
 recorded query (dev sessions 3-5, test set) the returned entry is the fallback `+0x14a30` or null, never the
 list `+0x13410`.
 
-### 3.1 Context flag inputs (0x11414b0, high, port `ContextFlagsPreAim/PostAim`, tests `zip_ctx`, `zip_host`)
+### 3.1 Context inputs (0x11414b0, high, port `ContextFlagsPreAim/PostAim`, `ContextMotion`, tests `zip_ctx`, `zip_ctxnum`, `zip_host`)
 
 - `+0x23c = MoverStandard +0x716 == 0`. +0x716 is the low byte of MoverStandard vf18 0x350ec00, stored by
   0x350ff60: 0 standing, 1 touching ground that is not standable (surface flags, normal below the limit;
@@ -306,6 +306,22 @@ list `+0x13410`.
 - `+0x214` plane: the tracker wall plane (+0x235), the mover plane MoverStandard vf+0x88 (+0x237, wall crawl)
   or hero row 2 (+0x238); not cleared when the state ends.
 - Tracker state 0xf2fcd0 = tracker `+0x130` (0..4), read with component 0xb247140.
+- Component values after the aim: with the SwingDriver (0xb24b850) `+0x1dc` = Swing_WorldAttachA 0x1339490,
+  `+0x1f4` = its `+0x580` floor height, `+0x1e8` = its `+0x5bc` arc tangent; without it 0, -1e30 (0xf149f2ca),
+  (0, 0, 1). With the jump driver (0xb247140) `+0x1f8` / `+0x1fc` = its `+0x24c` / `+0x250` gravity; without
+  it 1, 1.
+
+**Velocity and stick section** (port `ContextMotion`, tests `zip_ctxnum`, `zip_host`), after the camera head:
+`+0x148` = MoverStandard vf+0x80 (r8 0); `+0x178` speed (Len, max(max(|z|,|y|),|x|)); `+0x17c` XZ speed
+(max(|z|,|x|)); `+0x154` = Normalize 0x38a3d0 of it when speed >= 0.001, else hero row 2 `+0x74`; `+0x160` its
+XZ normalize when x^2 + z^2 >= 0.01, else hero row 2; `+0x16c` = (z, 0, -x) of `+0x160` normalized; `+0x180` =
+NegElevation 0x4c15d0(`+0x154`) * 57.29578. StickWorldDirection 0x144e060 (actor, &`+0x1d8`, args 1, 0.02, 0,
+0, 0x4453c00, 0x73420c96, 0, 1, 0; the aim's call passes 0.16 for the third) writes `+0x184` and is copied to
+`+0x190` and `+0x19c`. Below magnitude 0.05: `+0x184` = XZ velocity direction when its length is above 0.05,
+else row 2 of the hero transform `[[targeting+0x10]]`; `+0x190` = flat camera forward (`+0xb4`, `+0xbc`);
+`+0x19c` = flat hero forward (`+0x74`, `+0x7c`). Sides (z, 0, -x) normalized: `+0x1b4` of `+0x184`; `+0x1c0`
+and `+0x1cc` both of `+0x190` (0x1141fa4 reloads `+0x198`, so `+0x19c` has no side of its own), with the
+max taken as max(|z|, max(|-x|, 0)).
 
 The fan clears the entry (`+0x123`) every frame; the next frame's first fallback (inside the TD query or the
 targeting update) sets it again. Engine RNG (.data 0xc149df8, xorshift 0x307ec20) is shared with every
