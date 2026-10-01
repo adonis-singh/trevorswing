@@ -33,3 +33,9 @@ the demo scripts and the GTA reference recordings for the exit video.
   data/gta-re/gta5b for gta5b) holding hook.log and ctl/. gta-re/hook/Makefile install, gta-re/ctl.py and
   gta-re/session.py follow GTA_INSTANCE. Test: `GTA_INSTANCE=gta5b gta-re/session.py start --menu`, ctl.py ping and
   frame answered, hook.log in data/gta-re/gta5b, stop removed the .asi from ~/Games/GTAVb.
+- tse_game writes <out>/bones.csv on rendered frames: b<i>_x/y/z world positions by skeleton index, the plugin's
+  bones columns without rotations. peds.tsc's Trevor has 282 bones, as GET_ENTITY_BONE_COUNT in GTA. Check: street.pad
+  1,204 frames every 120 -> 11 rows; standing frame vs demo14's first GTA frame, per-bone distance to bone 0 differs
+  by median 0.004 m (a different bone order would not). The sbs_host compare (bone_pose_diff_m in the engine
+  render json, copies of sbs_<name>_bones/_world.csv) is data/scratch/gta-host/sbs_bones.patch, for sidebyside to
+  apply with its uncommitted sbs_host.py work.

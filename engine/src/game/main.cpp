@@ -9,9 +9,9 @@
 // tuning from gta/plugin/tools/tuning.py); in the air a fresh RT press does; grounded or cancelled hands it back. Writes <out_dir>/frames.csv and, every N
 // frames, <out_dir>/frames/NNNNN.png rendered from the active camera, with the player ped (<cache>/peds.tsc) at the
 // ped origin, turned to its heading, posed by the GTA host's clips (msm2host::AnimDriver, <cache>/clips.tsc) over its
-// rest pose. --cond sets the clock and weather as the harness's `time` and `weather` commands do in GTA; the ported
-// clock, weather and wind (tse::ambient::Ambient, tse::wind) then run every frame, on the player as GTA's code reads
-// it (tse::GtaPlayer). --audio (an audiotool export, data/engine/audio/rel) runs GTA's ambient audio entity
+// rest pose, and <out_dir>/bones.csv with its bones' world positions on those frames. --cond sets the clock and
+// weather as the harness's `time` and `weather` commands do in GTA; the ported clock, weather and wind
+// (tse::ambient::Ambient, tse::wind) then run every frame, on the player as GTA's code reads it (tse::GtaPlayer). --audio (an audiotool export, data/engine/audio/rel) runs GTA's ambient audio entity
 // (tse::audio::AmbientAudio) on the camera after them and writes the sounds it starts and drops to <out_dir>/ambient.csv.
 #include <algorithm>
 #include <cmath>
@@ -136,12 +136,20 @@ int main(int argc, char** argv) {
     std::unique_ptr<PedModel> pedModel;
     std::vector<BoneLocal> pose;
     std::vector<SkinnedMesh> meshes;
+    FILE* bonesCsv = nullptr;
+    std::filesystem::create_directories(outDir);
     if (every > 0) {
         renderer = std::make_unique<Renderer>(cache, groups);
         pedModel = std::make_unique<PedModel>(cache, std::string(argv[1]) + "/peds.tsc");
         std::filesystem::create_directories(outDir + "/frames");
+        // The world position of every bone by skeleton index on the rendered frames, the columns of the GTA plugin's
+        // <name>_bones.csv without the rotations (gta/README.md).
+        bonesCsv = std::fopen((outDir + "/bones.csv").c_str(), "w");
+        if (!bonesCsv) fatal("cannot write " + outDir);
+        std::fprintf(bonesCsv, "frame");
+        for (size_t i = 0; i < pedModel->bones().size(); i++) std::fprintf(bonesCsv, ",b%zu_x,b%zu_y,b%zu_z", i, i, i);
+        std::fprintf(bonesCsv, "\n");
     }
-    std::filesystem::create_directories(outDir);
     FILE* csv = std::fopen((outDir + "/frames.csv").c_str(), "w");
     if (!csv) fatal("cannot write " + outDir);
     std::fprintf(csv, "frame,host,state,x,y,z,vx,vy,vz,heading,grounded,line,ax,ay,az,cx,cy,cz,fx,fy,fz,fov,rt,lx,ly,buttons\n");
@@ -231,12 +239,17 @@ int main(int argc, char** argv) {
             Mat34 toWorld{{ch, -sh, 0, ped.pos.x, sh, ch, 0, ped.pos.y, 0, 0, 1, ped.pos.z}};
             pose = pedModel->restPose();
             clipSink.player.pose(*pedModel, pose);
-            pedModel->skin(pedModel->boneWorld(pose, toWorld), meshes);
+            std::vector<Mat34> bones = pedModel->boneWorld(pose, toWorld);
+            std::fprintf(bonesCsv, "%zu", f);
+            for (const Mat34& b : bones) std::fprintf(bonesCsv, ",%.4f,%.4f,%.4f", b.m[3], b.m[7], b.m[11]);
+            std::fprintf(bonesCsv, "\n");
+            pedModel->skin(bones, meshes);
             renderer->render(c, cond, outDir + name, meshes);
         }
     }
     std::fclose(csv);
     if (audioCsv) std::fclose(audioCsv);
+    if (bonesCsv) std::fclose(bonesCsv);
     std::printf("%zu frames -> %s, clock %02d:%02d:%02d, weather %s\n", pads.size(), outDir.c_str(), cond.hour, cond.minute,
                 cond.second, cond.weather.c_str());
     return 0;
