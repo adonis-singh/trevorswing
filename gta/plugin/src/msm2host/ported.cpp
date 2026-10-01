@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "air.h"
+#include "camera_shake.h"
 #include "camera_world.h"
 #include "coords.h"
 #include "dropoff.h"
@@ -237,7 +238,7 @@ public:
            const std::string& wingsPath, const std::string& cameraPath, const std::string& inputPath,
            const std::string& perchPath, const std::string& launchPath, const std::string& ledgePath,
            const std::string& trickPath, const std::string& wallRunPath, const std::string& crawlPath,
-           const std::string& kickPath, const std::string& overLedgePath, SwingAnim& anim)
+           const std::string& kickPath, const std::string& overLedgePath, const std::string& shakePath, SwingAnim& anim)
         : inputPath_(inputPath),
           wallRunPath_(wallRunPath),
           crawlPath_(crawlPath),
@@ -254,7 +255,8 @@ public:
           camera_(GtaCameraWorld::start(*camTun_)),
           ledges_(loadLedgeWorld(ledgePath, ledgeFile_)),
           perch_(perchPath, *ledges_),
-          launch_(launchPath, *ledges_, perch_, anim, Perks()),
+          shakes_(shakePath, rng_),
+          launch_(launchPath, *ledges_, perch_, shakes_, anim, Perks()),
           kick_(kickPath),
           overLedgeTun_(loadOverLedgeTuning(overLedgePath)),
           overLedge_(*overLedgeTun_) {
@@ -374,6 +376,7 @@ public:
         glideStart_ = false;
         glideNext_ = GlideNext::None;
         perch_.reset();
+        shakes_.reset();
         launch_.reset();
         launchReq_ = false;
         launchNext_ = LaunchNext::None;
@@ -578,7 +581,10 @@ private:
         camera_.applyRoll(dt, true);
         camera_.applyPitch(dt, true);
         camFx_ = true;
-        cam_ = camRendered_ = camera_.matrix();
+        cam_ = camera_.matrix();
+        // The shakes rotate the viewport camera only; the hero reads the camera actor's matrix.
+        shakes_.update(dt, frame_, cam_, camera_.lensFov());
+        camRendered_ = cam_;
         fov_ = camera_.lensFov() * 57.2957795f;
     }
 
@@ -2595,6 +2601,7 @@ private:
     HostLedgeCrest ledgeCrest_;
     bool crestReq_ = false;   // vf129 or the sling requested HeroStateLedgeCrest (td in crestHost_)
     st::FallData crestJump_{};  // the ledge crest's HeroStateJump request
+    HostShakes shakes_;
     HostLaunch launch_;
     HostSwingKick kick_;
     float meleeHold_ = -1;  // seconds X (melee) has been held since the frame it was pressed, -1 when up
@@ -2639,7 +2646,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
                                     dir + "camera.tct", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
                                     dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
                                     dir + "wallrun.tswr5", dir + "wallcrawl.twc", dir + "swing_kick.tssk",
-                                    dir + "overledge.tsol", anim);
+                                    dir + "overledge.tsol", dir + "camerashake.tcs", anim);
 }
 
 }  // namespace msm2host

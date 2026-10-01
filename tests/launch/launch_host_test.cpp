@@ -9,10 +9,12 @@
 // facing; the mover velocity is the last displacement over dt), HostPerch::update() + issue(), batchB(). The jump is
 // pressed from the launch start: the first press sets processor +0x509, which keeps the window from ending
 // before CanLaunch; without a press the window ends on the ledge perch exit, which this host does not take.
+// HostShakes (camerashake.tcs, gta/plugin/tools/camera_shakes.py) runs after each frame on a camera behind the hero.
 // Checked: no host query throws; every started launch reaches the launch jump within 6 s, with a finite
-// velocity, the hero within 1.5 m of the target point; two runs give the same driver and processor bytes.
-// Printed: scenarios, launches started, jumps, the largest hero-to-target distance at the jump.
-// Usage: launch_host <file.tslp> <perch.tpt> <launch.tpl> <data/anim/graph>
+// velocity, the hero within 1.5 m of the target point; two runs give the same driver, processor and shaken camera
+// bytes. Printed: scenarios, launches started, jumps, the largest hero-to-target distance at the jump, the frames
+// the flight shake rotated the camera.
+// Usage: launch_host <file.tslp> <perch.tpt> <launch.tpl> <data/anim/graph> <camerashake.tcs>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -21,6 +23,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "camera_shake.h"
 #include "launch.h"
 #include "ledgeworld.h"
 #include "msm2/animgraph.h"
@@ -132,17 +135,19 @@ struct Host final : msm2host::LaunchHost {
 };
 
 struct Stats {
-  uint64_t scenarios = 0, started = 0, jumps = 0, locked = 0;
+  uint64_t scenarios = 0, started = 0, jumps = 0, locked = 0, shaken = 0;
   float worst = 0.0f;
 };
 
-Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir,
+Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, const char* shakeTcs,
           tslp::LedgeWorld& world, std::vector<uint8_t>& out) {
   const tslp::View& v = world.view();
   msm2host::HostPerch perch(perchTpt, world);
   msm2host::GraphSwingAnim anim(graphDir);
   const msm2host::PerkSet perks = msm2host::PerkSet::parse("none");
-  msm2host::HostLaunch launch(launchTpl, world, perch, anim, perks);
+  uint32_t rng[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};
+  msm2host::HostShakes shakes(shakeTcs, rng);
+  msm2host::HostLaunch launch(launchTpl, world, perch, shakes, anim, perks);
   ClearWorld cw;
   Stats st;
   uint32_t frame = 1000;
@@ -160,6 +165,7 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir,
       Vec3 hero = add(add(p, mul(n, 14.0f * side)), {0.0f, -8.0f, 0.0f});
       Vec3 fwd = mul(n, -side);
       perch.reset();
+      shakes.reset();
       launch.reset();
       st.scenarios++;
       Host h;
@@ -206,6 +212,12 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir,
         perch.update(pf, cw);
         perch.issue(pf, cw);
         if (launch.active()) launch.batchB(lf, cw);
+        const Mat4 camera = heroMatrix(cam, fwd);
+        Mat4 shaken = camera;
+        shakes.update(dt, frame, shaken, 1.0f);
+        st.shaken += std::memcmp(&shaken, &camera, sizeof camera) != 0;
+        const auto* cb = reinterpret_cast<const uint8_t*>(&shaken);
+        out.insert(out.end(), cb, cb + sizeof shaken);
       }
       const auto* db = reinterpret_cast<const uint8_t*>(&launch.driver());
       const auto* pb = reinterpret_cast<const uint8_t*>(&launch.processor());
@@ -242,21 +254,22 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir,
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 5) return 2;
+  if (argc != 6) return 2;
   ts::set_game_mxcsr();
   std::ifstream f(argv[1], std::ios::binary);
   const std::vector<char> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   tslp::LedgeWorld world(file.data());
   std::vector<uint8_t> a, b;
-  const Stats st = run(argv[2], argv[3], argv[4], world, a);
-  run(argv[2], argv[3], argv[4], world, b);
+  const Stats st = run(argv[2], argv[3], argv[4], argv[5], world, a);
+  run(argv[2], argv[3], argv[4], argv[5], world, b);
   if (a != b) {
     std::fprintf(stderr, "two runs differ\n");
     std::abort();
   }
   std::printf("launch_host: %llu scenarios, %llu launches started, %llu jumps (%llu took ability lock 0x25 and "
-              "released it), hero at most %.3f m from the target at the jump, state bytes equal over two runs\n",
+              "released it), hero at most %.3f m from the target at the jump, %llu frames shaken, state bytes equal "
+              "over two runs\n",
               (unsigned long long)st.scenarios, (unsigned long long)st.started, (unsigned long long)st.jumps,
-              (unsigned long long)st.locked, st.worst);
+              (unsigned long long)st.locked, st.worst, (unsigned long long)st.shaken);
   return 0;
 }

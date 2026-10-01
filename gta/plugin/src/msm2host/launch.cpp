@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "camera_shake.h"
 #include "ledgeworld.h"
 #include "msm2/anim_facing.h"
 #include "msm2/animgraph.h"
@@ -119,6 +120,7 @@ struct HostLaunch::Impl {
     SwingAnim& anim;
     tslp::LedgeWorld& ledges;
     HostPerch& perch;
+    HostShakes& shakes;
     msm2::animgraph::Graph& graph;
     const PerkSet& perks;
     std::vector<L::LedgePathComponent> comps;  // per path (entity handle - 1)
@@ -146,8 +148,9 @@ struct HostLaunch::Impl {
     std::unordered_map<uint32_t, Line> lines;
     uint32_t nextHandle = 1;
 
-    Impl(std::unique_ptr<LaunchTuning> tuning, tslp::LedgeWorld& lw, HostPerch& pc, SwingAnim& a, const PerkSet& pk)
-        : tun(std::move(tuning)), anim(a), ledges(lw), perch(pc), graph(a.heroGraph()), perks(pk) {
+    Impl(std::unique_ptr<LaunchTuning> tuning, tslp::LedgeWorld& lw, HostPerch& pc, HostShakes& sh, SwingAnim& a,
+         const PerkSet& pk)
+        : tun(std::move(tuning)), anim(a), ledges(lw), perch(pc), shakes(sh), graph(a.heroGraph()), perks(pk) {
         for (uint32_t type : kLaunchEventTypes) {
             bool any = false;
             for (const auto& [key, c] : graph.data().clips)
@@ -423,8 +426,8 @@ struct HostLaunch::Impl {
         const uint8_t* TraversalConfig() override { return nullptr; }  // no [cache+0x188] rumble on the host
         void RumbleA(float) override {}
         void RumbleB(float) override {}
-        const uint8_t* PointLaunchConfig() override { return nullptr; }  // camera shake needs the camera manager
-        void CameraShake(uint64_t) override {}
+        const uint8_t* PointLaunchConfig() override { return reinterpret_cast<const uint8_t*>(&m.tun->cfg); }
+        void CameraShake(uint64_t shake) override { m.shakes.spawn(shake, false); }
     };
 
     // ---- driver batch B, exit probe, sounds, fade ------------------------------------------------------
@@ -464,9 +467,13 @@ struct HostLaunch::Impl {
         bool ProcFlying() override { return L::IntroGroup(m.p); }
         void Sound(uint32_t) override {}  // STAND-IN: no sounds
         void SoundParam(uint32_t, uint32_t) override {}
-        void Fade(uint32_t, float) override {}            // STAND-IN: no fade object
-        uint32_t FlightShake() override { return 1; }     // STAND-IN: no HeroCameraManager
-        void ReleaseShake(uint32_t) override {}
+        // The fade object is the flight shake: amplitude +0x270 and time rate +0x274.
+        void Fade(uint32_t handle, float v) override {
+            if (msm2::camerashake::Instance* s = m.shakes.resolve(handle)) s->Amplitude = s->TimeRate = v;
+        }
+        // HeroCameraConfig ShakePointLaunchFlight (configs/camerashake/camerashake_PointLaunch_Flight.config).
+        uint32_t FlightShake() override { return m.shakes.spawn(0x832e6c2508e29f03, true); }
+        void ReleaseShake(uint32_t id) override { m.shakes.stop(id, 0.25f); }  // 0x1062330(cm, id, 0.25)
         Vec3 MoverVelocity() override { return m.f->moverVel; }
         float TimeInState() override { return m.timeInState(); }
     };
@@ -755,9 +762,9 @@ struct HostLaunch::Impl {
     }
 };
 
-HostLaunch::HostLaunch(const std::string& tuningPath, tslp::LedgeWorld& ledges, HostPerch& perch, SwingAnim& anim,
-                       const PerkSet& perks)
-    : m_(std::make_unique<Impl>(loadLaunchTuning(tuningPath), ledges, perch, anim, perks)) {
+HostLaunch::HostLaunch(const std::string& tuningPath, tslp::LedgeWorld& ledges, HostPerch& perch, HostShakes& shakes,
+                       SwingAnim& anim, const PerkSet& perks)
+    : m_(std::make_unique<Impl>(loadLaunchTuning(tuningPath), ledges, perch, shakes, anim, perks)) {
     reset();
 }
 

@@ -17,9 +17,9 @@
 // +0x538/+0x5b0/+0x628 from SwingAnim::rootMotion (clip root tracks, not the engine's codec), so the processor times and moves the clips the
 // host plays. Facing requests 0x28c8f30 run msm2::anim::RequestFacing on the host graph's layer 0.
 //
-// Not MSM2 here (each marked STAND-IN in launch.cpp): the depth of field request and the flight shake (no
-// HeroCameraManager on the host), the fade object, sounds, the hero signals and messages, the hint 0x144c390,
-// the intro probe, the plant entity (td +0x48), the graph +0x48 root hold. The payloads of
+// The flight shake, its fade and the exit shake run on HostShakes (msm2host/camera_shake.h).
+// Not MSM2 here (each marked STAND-IN in launch.cpp): the depth of field request, sounds, the hero signals and
+// messages, the hint 0x144c390, the intro probe, the plant entity (td +0x48), the graph +0x48 root hold. The payloads of
 // the zip and planted clip events are not decoded and throw. LS targets are static LedgePaths: no CustomPointLaunch, BendableLine, bone
 // locators or moving target (TargetVelocity false, intercept 0); the paths that need them throw. The exits to
 // states the host does not run (PointLaunchTunnel, ScaledAnimToLedge) decline.
@@ -40,6 +40,7 @@ class LedgeWorld;
 namespace msm2host {
 
 class HostPerch;
+class HostShakes;
 class PerkSet;
 class SwingAnim;
 
@@ -100,8 +101,8 @@ class HostLaunch {
 public:
     // anim: the hero graph (SwingAnim::heroGraph, whose data must carry the launch's event payload types) and its
     // clips' root tracks (SwingAnim::clipRoot).
-    HostLaunch(const std::string& tuningPath, tslp::LedgeWorld& ledges, HostPerch& perch, SwingAnim& anim,
-               const PerkSet& perks);
+    HostLaunch(const std::string& tuningPath, tslp::LedgeWorld& ledges, HostPerch& perch, HostShakes& shakes,
+               SwingAnim& anim, const PerkSet& perks);
     ~HostLaunch();
     // Mode entry: no launch active, no collision queries pending.
     void reset();
