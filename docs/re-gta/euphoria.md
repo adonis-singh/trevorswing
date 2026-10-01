@@ -62,6 +62,22 @@ Static RE so far (2026-10-01); the runtime probe is `gta-re/hook/specs/euphoria.
 - Not located yet: the path from GTA's message objects to a behaviour's parameter update (vf6). The probe records
   the stacks of catchFall's vf6 and of the activation for it.
 
+## Runtime (`nm_fall_25.5m`, euphoria.spec)
+
+A 25.5 m drop ragdolls; the 12.5 m drop (`nm_fall_12.5m`) lands on its feet and starts no agent.
+
+- The pre-step and the step run every frame, also with no agent: once or twice per frame (the physics substeps).
+- Frame 1143: GTA's NM task code (0x1718ed0, called from the task tree via 0x171d580) calls the ragdoll switch
+  0x1b44430. The switch goes through 0x107d180, 0x107f8a0, 0x1b435e0 and 0x1041030 into the activation 0x2114060.
+  The behaviours smartFall, headLook, pedalLegs and armsWindmillAdaptive start in that frame.
+- The agent steps from 1143 to 1204 (91 character steps).
+- 1145: catchFall, spineTwist and headLook start. 1166: rollDownStairs and bodyRollUp start.
+- smartFall drives its sub-behaviours itself, without messages: 0x220e7f0 (reached from 0x22096a0 inside the
+  scheduler) writes catchFall's parameters (+0x40, +0x44, +0x48, +0x58) and calls its vf6 through the block
+  (`[[beh+0x28]+0x68]`, slot 12).
+- 0x218be70 (seen on the stacks) only appends a trace entry `{id, ...}` to `[[beh+0x38]+0x2640]`.
+- GTA's start message for smartFall is not captured yet: nm_behaviour_on needs a stack dump.
+
 ## Snapshot
 
 One frame's update replays from: the character (0x2880 B) and what it points to (parts, effectors, limbs), the

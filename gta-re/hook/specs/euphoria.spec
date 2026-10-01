@@ -19,6 +19,7 @@ hook nm_incoming 2112cc0
 hook nm_behaviour_on 213f9e0
   pre regs
   pre behaviour rcx 0x40
+  pre stack rsp 0x800
   max_calls_per_frame 64
 # catchFall vf6: its parameters from a message; the stack gives the path from GTA's NM tasks (0x1711d80-0x175a7d0).
 hook nm_params_catchfall 214aef0
