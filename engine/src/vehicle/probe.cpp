@@ -8,7 +8,7 @@
 #include "tse/vehicle.h"
 
 #include "../core/lifted/runtime.h"
-#include "teb.h"
+#include "../core/lifted/teb.h"
 
 namespace tse::veh {
 namespace {

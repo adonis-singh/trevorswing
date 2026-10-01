@@ -25,7 +25,7 @@
 #include "capture_loop.h"
 #include "tse/simd.h"
 #include "../src/core/lifted/runtime.h"
-#include "../src/vehicle/teb.h"
+#include "../src/core/lifted/teb.h"
 #include "tse/vehicle.h"
 
 namespace {
@@ -159,7 +159,7 @@ int main(int argc, char** argv) {
     };
     if (stk) std::memcpy((void*)(rsp - (r.rsp - stk->addr)), stk->data.data(), stk->data.size());
     uint64_t tls_block = tls && cap.map(tls->addr) ? cap.map(tls->addr) : cap.root("tls");
-    for (auto& s : tse::veh::gTebStore.slots) s = tls_block;
+    useTls(tls_block);
     float x1;
     std::memcpy(&x1, r.xmm[1], 4);
     int code = sigsetjmp(g_jmp, 1);

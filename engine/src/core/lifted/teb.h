@@ -1,0 +1,15 @@
+// TEB of the thread the lift.py translations run on (their gs operands, lift.py --gs gTeb): +0x58 the TLS slot array,
+// every slot pointing at one TLS block in the exe's .tls layout (useTls: the captured or recorded block of GTA's
+// thread). Global: a file that includes runtime.h inside a namespace includes this header at file scope first.
+#pragma once
+#include <cstdint>
+#include <cstring>
+
+alignas(16) inline uint8_t gTeb[0x60];
+alignas(16) inline uint64_t gTlsSlots[1024];
+
+inline void useTls(uint64_t block) {
+    uint64_t slots = reinterpret_cast<uint64_t>(gTlsSlots);
+    std::memcpy(gTeb + 0x58, &slots, 8);
+    for (uint64_t& s : gTlsSlots) s = block;
+}

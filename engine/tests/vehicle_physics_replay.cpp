@@ -39,7 +39,7 @@
 #include "msm2/math.h"
 #include "tse/vehicle.h"
 #include "../src/core/lifted/runtime.h"
-#include "../src/vehicle/teb.h"
+#include "../src/core/lifted/teb.h"
 
 namespace {
 
@@ -117,7 +117,7 @@ void point_tls(const ts::Call& c) {
   for (auto* d : memory_dumps(*c.pre))
     if (label_of(c, d->id) == "tls") block = d->addr;
   for (auto& slot : g_tls_slots) slot = block;
-  for (auto& slot : tse::veh::gTebStore.slots) slot = block;
+  useTls(block);
 }
 
 // Wine ucrtbase's rand seed in its per-thread data (msvcrt.h struct __thread_data: tid, handle, errno, doserrno,
