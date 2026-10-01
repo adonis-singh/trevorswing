@@ -153,3 +153,13 @@ SwingAnim: ported.cpp ProcInit calls initAnim, the swing anim update drives the 
 (`anim.{h,cpp}`, no natives) plays the newest layer-0 instance as its baked class clip (trevorswing@class)
 through a ClipSink (`anim_gta.{h,cpp}` for GTA). Offline (private tse_game copy, swing_street.pad): 816 frames,
 classes intro_2lh -> intro_flop_2lh -> web_swing_2rh_a -> kick_2rh_a -> intro_lh with the graph's blend times.
+
+Evidence tools. The plugin CSV has anim_blend / anim_weights (5fa5a3c): the three baked clips of the grid triangle
+holding the graph's (X, Lean) and their barycentric weights, '-' outside the swing. `anim/blend_overlay.py <session>`
+burns them into a demo_video.py demo.mp4 (demo_blend.mp4). `anim/graph_trace.py` gives (class, X, Lean) per frame
+for both games: MSM2 from a recording (latest layer-0 swing Request on the hero graph, its grid variables from the
+recorded SetVariable calls; names from peter_classes.tsv, `anim/class_names.py`), GTA from a CSV row (X and Lean as
+the weighted sum of the corners' grid values). The swing driver also requests grip classes (Web_Swing_Grip_RH,
+_2RH, _LH) on another layer; they have no baked clip and the plugin never plays them. sidebyside 08:12 cycle (HEAD
+with 5fa5a3c): high_swings 129 swing rows, 127 three-way blends; swing_jump_chain 83, all blended; corners_turns
+459, 411 blended.
