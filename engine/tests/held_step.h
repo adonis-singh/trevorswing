@@ -8,7 +8,7 @@
 // <dir>: the recording (its last call of the hook is the held one), pre.bin and post.bin ({u64 live page, u64 1 if
 // unreadable in the game, 4096 bytes} each). --missing out: only the original run; the pages it needed outside
 // pre.bin (live addresses) to out. --trace out (with --missing): single-steps it, executed RVAs to out, indirect call
-// targets ("site target", RVAs) to out.icalls.
+// targets in the image to out.icalls ("SITE rva TARGET", for engine/tools/traffic/icall_sites.py).
 // One test per binary: it defines the lift.py runtime hooks (G, liftCode, liftBadTarget, liftUnreached).
 #pragma once
 #include <csetjmp>
@@ -298,7 +298,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
                 if (g_trace[a >> 3] & (1 << (a & 7))) std::fprintf(f, "%lx\n", (unsigned long)a), k++;
             std::fclose(f);
             f = std::fopen((std::string(traceOut) + ".icalls").c_str(), "w");
-            for (auto [site, t] : g_icalls) std::fprintf(f, "%lx %lx\n", (unsigned long)site, (unsigned long)t);
+            for (auto [site, t] : g_icalls) std::fprintf(f, "%lx rva %lx\n", (unsigned long)site, (unsigned long)t);
             std::fclose(f);
             std::printf("trace: %zu instructions, %zu indirect call targets\n", k, g_icalls.size());
         }
