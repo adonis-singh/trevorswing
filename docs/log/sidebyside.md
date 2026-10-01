@@ -13,17 +13,23 @@
   heading so both heroes are level at the hand-over (9d05bd6d). `render`: frames synced on the script frame, GTA
   display latency from the camera turn's phase-correlation shift (79-82 ms); panels state, speed, camera distance
   (MSM2 via `sbs_host.py msm2cam`), host graph class/X/Lean. `engine` is the other agent's tse_game side.
-- Configs (mine): `sbs/{high_swings,corners_turns,swing_jump_chain}.json`, all Peter (the host is Peter-only). The
-  lead owns `sbs/fall_rt170.json`, launch-port `sbs/point_launch.json`.
+- Configs (mine): `sbs/{peter_fall_rt140,high_swings,corners_turns,swing_jump_chain}.json`, all Peter (the host is
+  Peter-only); peter_fall_rt140 handed over by the lead 20:50. launch-port owns `sbs/point_launch.json`. Since the
+  user's 20:20 guidance I own all renders and READY FOR ACCEPTANCE candidates, with gta5 priority.
+- Takeoff seed (lead ruling 21:37): all openings start with Peter's perch jump (BeamIdle, type 0x1c), which the host
+  does not have. Config key `seed_takeoff` sends `enter_jump <row> <hex>` (Peter's recorded Jump OnEnter request,
+  dir turned onto the GTA heading); the plugin command is swing-host's (proposed 22:52). READY posts using it must
+  say the shown segment starts at the takeoff with MSM2's recorded request.
+- MSM2 caches (data/scratch/sidebyside, keyed by session.json hash): export, `_cam.csv` + `_takeoff.txt` (one
+  `sbs_host.py msm2rec` load). Build them before a GTA cycle: `python3 data/scratch/sidebyside/prep.py <cfgs>`
+  (detached); otherwise run() waits for the heavy lock while holding gta5.
 - Cycle: `NOW=1 setsid nohup bash data/scratch/sidebyside/watch.sh > data/scratch/sidebyside/cycle.log 2>&1 < /dev/null & disown`
-  (without NOW=1 it first waits for a msm2host commit + 15 min). Always detached: an interrupted shell kills the
-  session's process tree (18:41). It waits for the gta5 lock and 16 GB free, runs the 3 configs in one session
-  (the session stops at the first failure), renders each.
+  (without NOW=1 it first waits for a msm2host commit + 15 min). It refreshes `gtalock.py want sidebyside` while
+  waiting, runs the configs in one session (stops at the first failure), renders each. Always detached; no
+  AwaitShell over 5 min. The run plays the pad only to the window end.
 - Plugin faults: symbolize against the session's DLL copy with `x86_64-w64-mingw32-nm -C` (ImageBase + offset).
-- Next: rerun when swing-host's ground jump gets its horizontal velocity; compare the timelines; post gaps. Wall-run
-  jumps die until anim-blend bakes the WallRun_* jump classes (f9aa9ac0, 7a76da3b, 0b978139); runs past the crawl
-  die on camera mode 2 (camera-port). Switch swing_jump_chain to testset/peter_swing_jump_chain
-  when the test set has it.
+- Next: set seed_takeoff in the configs when enter_jump lands; cycle; READY candidate peter_fall_rt140 first.
+  Open host gaps (swing-host): TopCrest exit 47 m/s up; wall run clip (anim-blend); camera mode 2 (camera-port).
 
 ## 2026-10-01 01:40 — Pipeline
 
