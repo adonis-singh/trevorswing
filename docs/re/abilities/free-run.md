@@ -1,0 +1,105 @@
+# Free run: rooftop mounts (HeroFreeRunTargeting, TransitionFreeRun, the mount)
+
+At the end of a swing or in a fall, the air checks call TransitionFreeRun (HTM +0x308, 0x1112f90), which takes
+the result of the hero's `Hero::HeroFreeRunTargeting` component and calls the mount (HTM +0x300, 0x1113130).
+The mount requests `HeroStateSprintMountToVault` or `HeroStateSprintMount`. TransitionLedgeGrab (+0x2b0,
+0x1110150) also calls the mount, with target data it builds itself.
+
+Port: `port/state/mount.cpp` (msm2/state_mount.h), oracle `state_mount_oracle`. The hunter is not ported yet.
+
+## HeroFreeRunTargeting
+
+`Hero::HeroFreeRunTargeting`, vtable 0x542aea0 (10 vfuncs), 0x6328 bytes, at hero cache +0x240. The system
+registration 0x11db80 sets four batch callbacks:
+
+| Phase | Function | Work |
+|---|---|---|
+| inputs | 0x109c800 | 0x109d230, then up to 0x80 LedgePath entries (0x44 bytes each) from 0xfa1840([+0x48]+0x270, 8, &count) into +0x124 |
+| search | 0x109c4f0 | 0x10a4ca0(c, dt * [c+0x18]) |
+| sweeps | 0x109c570 | 0x10a3150 for the target list (+0x5d18, +0x5e58, count +0x5ee8, origin +0x84), and with +0x5b71 for the next list (+0x5eec, +0x602c, count +0x60c8, origin +0x5b40); then +0x6322 = 1 |
+| results | 0x109c640 | +0x6323 = 0x14543b0(actor); counters +0x6320 / +0x6321 / +0x631c; with +0x6324 the perch entity's LedgePath flag 0xb into +0x6325 and its handle into +0x50; 0x109ff00; with global 0xb220980 0x10a06c0 and, with +0x6121, 0x28a8970(+0x60e0) |
+
+Inputs (0x109d230): +0x54..+0x93 the actor matrix (`[c+0x10]`, identity .data 0xa019980 when null); +0xec the
+stick direction in world space (StickWorldDirection, from +0x110 magnitude 0.01 on, else the actor forward
++0x74); with +0x118..+0x120 nonzero, that point replaces the position +0x84; +0x94..+0xd0 the camera basis
+([cache+0x108] vf+0x78) with +0xd4 its flattened forward and +0xe0 the perpendicular; +0xf8 the mover velocity
+([cache+0xf8] vf+0x80) and +0x104 its XZ direction (from 0.1 m/s, else +0xd4); +0x114 = [cache+0xb8]+0x7c4 bit 8.
+
+Config (0x10a06c0): HeroTraversalConfig 0x107da50([cache+0x80]), or the FreeRunConfigOverrideVolume
+(0xb1f7c20) the hero is in ([cache+0x2f8], 0x33ddbe0); the free-run block is +0x30, or +0x158 while
++0x6323 is set (`hero_freerunconfig` / `hero_freerunconfig_basemiles`).
+
+Search (0x10a4ca0): ledge query 0xfa2970 / 0xfa3250 from +0x84 along +0xec; candidates 0x10a00d0 into +0x2328
+(0x58 each, count +0x3f28, at most 0x40), 0x10a3a50 scores into +0x3928, 0x10a0380, a second list +0x3f2c /
++0x5b2c scored into +0x552c; without +0x6324 the candidates in order through 0x10a59f0 until one fits (copied to
++0x5c24..+0x5c74, +0x5c64 = 0x101), then 0x10a2590; then 0x109ec40, the target list 0x109d730 (+0x5d18, 4 entries
+of 0x50, count +0x5ee8), 0x109ddd0; with +0x6324 a perch check on the first target (+0x5d28.. within 2.5 m along
++0xec and 0.37 m above +0x88 for all targets) sets +0x5d64, +0x61f4, +0x61f0 and calls 0x10a1a90; with +0x5b71
+the next list from the result point +0x5b40 (0x109d730 into +0x5eec, count +0x60c8).
+
+Results (0x109ff00): the two sweep result passes 0x109f2f0; sweep results +0x6130..+0x613c (flag +0x61d0, clears
++0x6121); 0x109fbc0; the +0x5d14 block (+0x5c74..+0x5c80, +0x5c90; a hit less than 0.35 above +0x5c38 clears
++0x5c65; +0x5c67 = 0xf0c150(7, 5, actor)); 0x109f510 (flag +0x62f4; probes +0x6270 + 4i, distances +0x62b0, flags
++0x6239..+0x6243, hit +0x6248); 0x10a44f0 (flag +0x6322: the result +0x5b40 against +0x60f0 by angle from +0xec,
+2 degrees, and distance); 0x10a4320 (flag +0x61f4: height window -0.25..3.1 above +0x88, clears +0x61f5).
+
+Queries, each first running 0x109ff00: 0x10a0730 the result +0x5b30 when +0x5b71, else null; 0x10a0920(c, any,
+perch) the first target with +0x41 set and (any or +0x42 clear), null with perch when that target has +0x5f
+clear, +0x64 set and +0x61f5 set; 0x10a1260(c, any) the same over the next list.
+
+## TransitionFreeRun 0x1112f90 (HTM +0x308)
+
+`(tm, a, dir, maxAngle, b, apex)`. Fails when .data 0x99c181c (0.04) > TM +0x7d4, without the hunter, or without
+a result. alt = apex and the result point more than 0.42 above the TM position +0x710. With dir, the angle
+(AngleBetween 0x31272c0) between dir and the XZ direction to the result (NormXZ_MaxZ0X) must not exceed
+maxAngle. Then the mount with (result, a, b, alt). The air checks call it as (0, &forward, 0.785398, 1, apex)
+(docs/re/swing-state-machine.md).
+
+## The mount 0x1113130 (HTM +0x300)
+
+`(tm, &target, a, b, alt)`; the target is 0x50 bytes (`MountTarget`: +0 entity handle, +4 normal, +0x10 point,
++0x28 ledge t, +0x38 id, +0x3c side flag, +0x44 ready, +0x45 needs the button, +0x46 button or alt, +0x48 no
+vault, +0x49 / +0x4a copied to the request, +0x4b vault allowed). In order:
+
+1. low = [cache+0x78] && 0x1069280 in {0, 1}. TM +0x7c0 bit 18 or +0x7c4 bit 4 fail. pressed =
+   HeroButtonCache_Pressed(0xd69724b0, 0.3). Without +0x44, TM +0x802 bit 6 or alt: fail. +0x45: fail
+   unpressed, else consume (unless SSM +0xe38). +0x46: consume when pressed, else fail without bit 6 or alt.
+2. dir = the XZ direction to the point (m = vmaxss(vmaxss(|z|, 0), |x|), components (s*x)*k); offset =
+   dir * 0.15. Unpressed and without bit 6, a point more than 2.25 above fails.
+3. The markup component (ClassInfo 0xb1f0c00) of the target entity (0x28a8970, then Actor_FindComponent or
+   0x29bea20 by entity +0x88). With its +0x132, dropped when the (side-flagged) normal faces along dir.
+   [cache+0x1c0] without a markup and without b fails.
+4. sprint = the anim tag 0x83646ce7 on [[tm+0x48]+0x50] (0x29e1050 / 0x29decf0); with option 0x59
+   (0x3603cd0) instead bit 6 and (float)(now .data 0xc10e6e0 - TM +0xa0) >= 0.4.
+5. With a markup: anim = +0x110 (not sprinting) else +0x108; with an anim, 0x28cd810 must accept it and the
+   offset is 0; with +0xe8 == 0 dir = -normal. Without a markup but with [cache+0x1c0] and b: anim 0x49a6a98c.
+   TM +0x7c4 bit 8 without a markup fails.
+6. The next target: 0x10a1260(0) when the hunter result has the target's id, else 0x10a0920(0, 1); used when
+   its id differs.
+7. With a markup shape (+0x135, [[c+0x10]] kind 4): dir = Normalize((p.z, 0, -p.x)) of 0x429df0(shape, t),
+   flipped to face dir.
+8. The SprintMount request (0x131a140; ScaledAnimToLedge data 0x121c460 grown to 0x8c): handle, t, flag
+   (0x12189f0), dir and offset in the ledge frame (0x121d180 / 0x121d260), +0x54 anim, +0x5c config +0x28,
+   +0x60 0, +0x66 1, +0x67 1, +0x6c the next target's point, +0x84 markup, +0x85 anim set, +0x86 a, +0x87 /
+   +0x88 target +0x49 / +0x4a, +0x89 b, +0x8a anim set and markup +0x139.
+9. Vault when the markup has +0x136, or without a markup when not b, no next target, the point less than 1.1
+   above (NaN passes), +0x4b set and +0x48 clear. The vault request (0x131dbb0, 0xa0) copies the SprintMount
+   request and adds anims +0x8c / +0x90 (0xd79d4d07 / 0x7e4b5374 when low and not sprinting, else 0xb687045a /
+   0x1f511a29; a markup's +0x108 / +0x10c, or +0x110 / +0x114 when set and not sprinting), +0x94 = 0x22 + a
+   random variant (Xorshift128 * 0x3e9 >> 32, modulo the count), the counts from the anim graph lists
+   0xb687045a (sprint) and 0x51afbda8 (0x32574a0, leading nonzero bytes) cached once in TM +0xb14 / +0xb18;
+   with a markup +0x8b = its +0x138 (not sprinting), +0x9c bit 0 and +0x98 = 1 with [cache+0x1c0] (else -1).
+   RequestTransition(0xb24a4e0) and, if refused, the SprintMount request (0xb24a1f0).
+
+TransitionLedgeGrab builds the target in place and writes only +0, +4, +0x10, +0x28, +0x3c and +0x44..+0x46, so
+the mount reads stack bytes at +0x38 and +0x48..+0x4b on that path.
+
+## The states
+
+HeroStateSprintMount (ClassInfo 0xb24a1f0, vtable 0x5459d58, Local driver 0x5459ed8) and
+HeroStateSprintMountToVault (0xb24a4e0, vtable 0x545a100, Local 0x545a200) derive from ScaledAnimToLedge.
+SprintMount overrides processor vf5 0x131a090, OnEnter vf11 0x1318650, OnExit vf13 0x1319690, vf23 0x131a080,
+vf25 0x131a060, vf26 0x13198c0; its driver vf5 0x131cba0, OnEnter 0x131b150, CheckTransitions 0x131b6a0, OnExit
+0x131b5c0, vf19 0x131c500, vf21 0x131cb90. ToVault overrides processor vf5 / vf11 / vf26 (0x131db00 / 0x131da30 /
+0x131daf0) and driver vf5 / OnEnter / CheckTransitions (0x131dfe0 / 0x131dce0 / 0x131dd40). In the 13:06 test set
+the processor OnEnter hook sees SprintMount 40 times and ToVault once (point_launch).
