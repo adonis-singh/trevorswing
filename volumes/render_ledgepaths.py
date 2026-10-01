@@ -1,7 +1,8 @@
 """Evidence render: an MSM2 tile with its baked LedgePaths next to a GTA area with the generated LS ledge paths, same
 camera offset, both ray-cast from decoded / extracted collision. Colours: roof-edge perches (MSM2 PerchType 3,
 GTA roof_edge) red, point perches (PerchType 4, pole_perch and roof_perch) cyan, street-light perches (PerchType 1, light_perch)
-purple, other MSM2 kinds as in the legend.
+purple, parkour ledges (InteractType 2, prop_ledge) gold, railings (PerchType 2, railing) orange, other MSM2 kinds as in
+the legend. The GTA side uses the collision with props from 0.3 m tall (data/gta/collision_props).
 
 Usage: python volumes/render_ledgepaths.py <msm2 tile> <gta cx> <gta cy> <out.png> [eye dx dy dz]
   (eye offset in metres from the area centre at street + 30 m, GTA axes: x east, y north, z up)
@@ -25,7 +26,8 @@ from measure_ledgepaths import LP, category  # noqa: E402
 
 MSM2_COLORS = {"beam3": "red", "perch4": "cyan", "beam2": "orange", "ledge": "gold", "ledge_noparkour": "lime",
                "line4": "tab:blue", "launch": "magenta", "perch1": "tab:purple", "other": "k"}
-GTA_COLORS = {"roof_edge": "red", "pole_perch": "cyan", "light_perch": "tab:purple", "roof_perch": "cyan"}
+GTA_COLORS = {"roof_edge": "red", "pole_perch": "cyan", "light_perch": "tab:purple", "roof_perch": "cyan",
+              "prop_ledge": "gold", "railing": "orange"}
 MSM2_NAMES = {"beam3": "PerchType 3 roof edge / beam", "perch4": "PerchType 4 point perch", "beam2": "PerchType 2 railing",
               "ledge": "InteractType 2 parkour ledge", "ledge_noparkour": "InteractType 3 ledge", "line4": "InteractType 4 trim",
               "launch": "CustomPointLaunch perch", "perch1": "PerchType 1", "other": "other"}
@@ -77,7 +79,7 @@ def msm2_panel(ax, tile, eye_off):
 
 
 def gta_panel(ax, cx, cy, eye_off, half=64.0):
-    col = gc.load()
+    col = gc.load(gc.REPO / "data" / "gta" / "collision_props")
     V, T, _ = col.subset(col.default_mask())
     c = V[T].mean(1)
     m = (np.abs(c[:, 0] - cx) < half + 120) & (np.abs(c[:, 1] - cy) < half + 120)

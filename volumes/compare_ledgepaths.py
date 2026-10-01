@@ -2,11 +2,13 @@
 
 MSM2: data/gta/msm2_conventions/midtown_ledgepaths{.npz,_tiles.json} (msm2/measure_ledgepaths.py). LS: the paths of
 data/gta/ledgepaths/gta_ledgepaths.npz measured with the same per-path probes (support, drop on both sides at 1 m,
-sky, height above the tile street) on the GTA collision in MSM2 axes, and the same per-tile roof-edge coverage on
+sky, height above the tile street) on the GTA collision with props from 0.3 m tall (data/gta/collision_props) in MSM2
+axes, and the same per-tile roof-edge coverage on
 the GTA 1 m heightmap (edge cell: a 4-neighbour >= 6 m lower and >= 6 m above the tile street; covered when a path
 point lies within 1.5 m in XZ and 2 m in height). GTA tiles are the compare_stats.py 128 m grid; "urban" tiles have
 more than 20% of their area over 6 m above the street. Kinds compared: MSM2 PerchType 3 roof edges / beams vs LS
-roof_edge, MSM2 PerchType 4 point perches vs LS pole_perch + roof_perch (point_perch), MSM2 PerchType 1 street-light perches vs LS light_perch.
+roof_edge, MSM2 PerchType 4 point perches vs LS pole_perch + roof_perch (point_perch), MSM2 PerchType 1 street-light perches vs LS light_perch,
+MSM2 PerchType 0 / InteractType 2 parkour ledges vs LS prop_ledge, MSM2 PerchType 2 railings vs LS railing.
 
 Writes volumes/compare_ledgepaths.md and data/gta/ledgepaths/compare_ledgepaths.json.
 Usage: python volumes/compare_ledgepaths.py
@@ -30,7 +32,8 @@ TILE = 128.0
 URBAN = 0.2
 EDGE_DROP = 6.0
 LS = gc.REPO / "data" / "gta" / "ledgepaths"
-PAIRS = (("beam3", "roof_edge"), ("perch4", "point_perch"), ("perch1", "light_perch"))
+PAIRS = (("beam3", "roof_edge"), ("perch4", "point_perch"), ("perch1", "light_perch"), ("ledge", "prop_ledge"),
+         ("beam2", "railing"))
 
 
 def q(a, ps=(10, 25, 50, 75, 90)):
@@ -58,6 +61,7 @@ def msm2_side():
         res[k] = path_block(z["length"][idx][s], z["npts"][idx][s], z["looping"][idx][s], m["support"][s], m["drop_a"][s],
                             m["drop_b"][s], m["sky"][s], m["y_street"][s])
         res[k]["per_tile"] = q([t["paths"][k] for t in tj.values()])
+        res[k]["per_100_edge_cells"] = q([100 * t["paths"][k] / t["edge_cells"] for t in tj.values() if t["edge_cells"]])
         res[k]["length_per_tile_m"] = q([t["length"][k] for t in tj.values()])
         res[k]["edge_cover"] = q([t["edge_cover"][k] for t in tj.values()])
     res["edge_cells_per_tile"] = q([t["edge_cells"] for t in tj.values()])
@@ -73,7 +77,7 @@ def gta_side():
     lab = np.where(np.isin(lab, ["pole_perch", "roof_perch"]), "point_perch", lab)
     P = g["points_msm2"].astype(np.float64)
     st, npts, loop = g["start"], g["npts"], g["looping"]
-    col = gc.load()
+    col = gc.load(LS.parent / "collision_props")
     V, T, _ = col.subset(col.default_mask())
     R3 = runtime.GTA_TO_MSM2[:, :3].astype(np.float64)
     sc = tr.scene_of(V.astype(np.float64) @ R3.T, T)
@@ -116,7 +120,7 @@ def gta_side():
             inside = (gx >= tx) & (gx < tx + TILE) & (gy >= ty) & (gy < ty + TILE)
             near = (gx >= tx - 10) & (gx < tx + TILE + 10) & (gy >= ty - 10) & (gy < ty + TILE + 10)
             row = {"street": street, "edge_cells": int(edge.sum()), "in": inside}
-            for k in ("roof_edge", "point_perch", "light_perch"):
+            for _, k in PAIRS:
                 sel = np.nonzero(near & (lab == k))[0]
                 if len(sel) and len(E):
                     pts = np.concatenate([_densify(P[st[i]:st[i] + npts[i]], loop[i]) for i in sel])
@@ -140,6 +144,7 @@ def gta_side():
         s = (lab == k) & urban_in
         res[k] = path_block(g["length"][s], npts[s], loop[s], sup[s] - 0.3, da[s], db[s], sky[s], ystreet[s])
         res[k]["per_tile"] = q([t[f"n_{k}"] for t in tiles])
+        res[k]["per_100_edge_cells"] = q([100 * t[f"n_{k}"] / t["edge_cells"] for t in tiles if t["edge_cells"]])
         res[k]["length_per_tile_m"] = q([t[f"len_{k}"] for t in tiles])
         res[k]["edge_cover"] = q([t[f"cover_{k}"] for t in tiles])
     res["edge_cells_per_tile"] = q([t["edge_cells"] for t in tiles])
@@ -157,7 +162,8 @@ def md(ms, gt):
     for mk, gk in PAIRS:
         a, b = ms[mk], gt[gk]
         rows.append((f"**{mk} (MSM2) vs {gk} (LS)**", "", ""))
-        for key, label in (("per_tile", "paths per tile"), ("length_per_tile_m", "path length per tile (m)"),
+        for key, label in (("per_tile", "paths per tile"), ("per_100_edge_cells", "paths per 100 roof-edge cells"),
+                           ("length_per_tile_m", "path length per tile (m)"),
                            ("edge_cover", "roof-edge cells covered"), ("length_m", "path length (m)"), ("npts", "points per path"),
                            ("support_m", "support below path (m)"), ("drop_large_side_m", "drop 1 m out, larger side (m)"),
                            ("drop_small_side_m", "drop 1 m out, smaller side (m)"), ("height_above_street_m", "height above tile street (m)")):

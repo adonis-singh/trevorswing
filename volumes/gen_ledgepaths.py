@@ -23,6 +23,18 @@ Kinds (label: MSM2 header values, copied from the dominant baked combination of 
               (1 and 2 m out along +-x, +-y) lies ROOF_CLEAR above the top and the surface 2 m out on both sides
               along x or along y lies ROOF_CLEAR below it (a free-standing top, not a step against a wall).
               Blobs within PERCH_DEDUP of a pole perch are skipped.
+  prop_ledge  PerchType 0, InteractType 2, flags 0x19, flags2 0x40 (MSM2's dominant parkour-ledge header): a 4-point loop
+              around the top of every placed prop (collision with props from 0.3 m tall, data/gta/collision_props) whose
+              collision footprint is LEDGE_SIDE, whose top under the footprint centre is within PROP_TOP of its highest
+              vertex, LEDGE_RISE above the surface PROP_OUT outside its four sides (median), flat (the top at the
+              centres of the four footprint quarters within LEDGE_FLAT) and with PROP_HEAD free above. The loop is the
+              outline of the collision vertices within LEDGE_BAND of the top height, EDGE_SAMPLE inside, at that
+              height. Picks bins, dumpsters, aircon units, roof vents, news stands, electrical boxes and solid plants
+              (MSM2: bushes, HVAC units, mailboxes, lounge chairs).
+  railing     PerchType 2, InteractType 1, flags 0x40000ed, flags2 0x00: a 2-point line along the long axis on the top
+              of every placed prop at most RAIL_THICK thick and RAIL_LEN (and RAIL_ASPECT times its thickness) long,
+              RAIL_RISE above the surface beside it, with the same top and head-room tests. Picks chain-link and
+              security fences. Roof railings that are part of GTA building models are not separate props and get none.
 Roof corners get no record of their own: in MSM2 they are vertices of the roof-edge paths (docs/re/abilities/
 swing-corner.md: corner swings need no markup); the stats report how many candidate corners are path vertices.
 All curves are linear (curve type 2), identity rotation, translation = first point, up = +Y.
@@ -52,10 +64,12 @@ import json
 import re
 import struct
 import sys
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
 
+import gta_collision as gc
 import lpformat as lf
 import runtime
 import tiers as tr
@@ -67,11 +81,14 @@ from msm2lib.core import crc64_path  # noqa: E402
 
 F = REPO / "data" / "gta" / "features"
 OUT = REPO / "data" / "gta" / "ledgepaths"
-LABELS = ["roof_edge", "pole_perch", "light_perch", "roof_perch"]
+PROPS = REPO / "data" / "gta" / "collision_props"
+LABELS = ["roof_edge", "pole_perch", "light_perch", "roof_perch", "prop_ledge", "railing"]
 KIND = {"roof_edge": dict(flags=0xED, flags2=0x00, perch=3, material=0),
         "pole_perch": dict(flags=0x410004C, flags2=0x40, perch=4, material=0),
         "light_perch": dict(flags=0x140048, flags2=0x40, perch=1, material=0),
-        "roof_perch": dict(flags=0x410004C, flags2=0x40, perch=4, material=0)}
+        "roof_perch": dict(flags=0x410004C, flags2=0x40, perch=4, material=0),
+        "prop_ledge": dict(flags=0x19, flags2=0x40, perch=0, material=0),
+        "railing": dict(flags=0x40000ED, flags2=0x00, perch=2, material=0)}
 LIGHT_RX = re.compile(r"streetlight|traffic|oldlight|_light_", re.I)
 LIGHT_LEN = 0.44     # MSM2 PerchType-1 path length (all 0.44 m)
 EDGE_SAMPLE = 0.1    # m: MSM2's first sample past the edge lies 0.1 m outside the path (midtown_ledge_inset.json p50)
@@ -92,6 +109,18 @@ ROOF_BLOCK = 128.0   # m, street = p10 of the grid per block
 PERCH_DEDUP = 1.5    # m (XY) to a pole perch
 ROOF_RING = (1.0, 2.0)    # m, check rays around a rooftop object top
 ROOF_CLEAR = 0.5     # m: nothing higher on the ring, and both sides 2 m out along x or y this far below
+LEDGE_RISE = (0.4, 2.0)   # m, prop top above the surface PROP_OUT outside its sides (MSM2 parkour ledges: drop 0.95 / 0.72 m p50)
+LEDGE_SIDE = (0.3, 8.0)   # m, shorter / longer side of the prop's collision footprint
+LEDGE_FLAT = 0.3          # m: the top at the centres of the footprint's four quarters is this close to the centre's
+LEDGE_BAND = 0.15         # m: collision vertices this close to the top height outline the top (loop EDGE_SAMPLE inside)
+RAIL_RISE = (0.6, 3.5)    # m
+RAIL_THICK = 0.35         # m, at most this thick
+RAIL_LEN = 1.5            # m, at least this long and RAIL_ASPECT times its thickness
+RAIL_ASPECT = 5.0
+PROP_OUT = 0.3            # m outside the footprint for the surface around a prop
+PROP_HEAD = 2.0           # m of free space above a prop top
+PROP_TOP = 0.3            # m: the top under the footprint centre is within this of the prop's highest collision
+                          # vertex (foliage included), so trunks under canopies and lamp bases are not tops
 JOIN = 3.0           # max distance from a run end to the corner point (candidates.py uses the same limit)
 CORNER_ON_PATH = 1.5
 MAGIC = b"TSLP\0\0\0\1"
@@ -298,7 +327,77 @@ def roof_objects(col, sc):
     return T[clear]
 
 
-def build(c, col, sc):
+def qrot(q, v):
+    """Rotate rows of v by the unit quaternion q (x, y, z, w)."""
+    u, w = np.asarray(q[:3], np.float64), float(q[3])
+    return 2 * (v @ u)[:, None] * u + (w * w - u @ u) * v + 2 * w * np.cross(u, v)
+
+
+def prop_paths(colp, scp):
+    """prop_ledge loops and railing lines on the placed props of the small-prop collision (see the kinds above)."""
+    ok = colp.record_mask()
+    cand = []
+    for r in colp.records:
+        if r["kind"] != "entity" or not ok[r["id"]]:
+            continue
+        q = r["rotation_xyzw"]
+        V = colp.vertices[r["vert_start"]:r["vert_start"] + r["vert_count"]].astype(np.float64)
+        L = qrot([-q[0], -q[1], -q[2], q[3]], V - r["position"])
+        lo, hi = L[:, :2].min(0), L[:, :2].max(0)
+        ext = hi - lo
+        thin, long = ext.min(), ext.max()
+        rail = thin <= RAIL_THICK and long >= RAIL_LEN and long >= RAIL_ASPECT * thin
+        ledge = thin >= LEDGE_SIDE[0] and long <= LEDGE_SIDE[1]
+        if not (rail or ledge):
+            continue
+        ax = qrot(q, np.eye(3)[:2])[:, :2]
+        ax /= np.linalg.norm(ax, axis=1, keepdims=True)
+        cxy = np.asarray(r["position"][:2]) + ((lo + hi) / 2) @ ax
+        cand.append((rail, cxy, ax, ext, V[:, 2].min(), V[:, 2].max(), r["name"],
+                     None if rail else (np.asarray(r["position"][:2]), L[:, :2], V[:, 2])))
+    n = len(cand)
+    cxy = np.array([x[1] for x in cand])
+    ax = np.array([x[2] for x in cand])
+    ext = np.array([x[3] for x in cand])
+    zlo, zhi = np.array([x[4] for x in cand]), np.array([x[5] for x in cand])
+    t, _ = tr.cast(scp, np.c_[cxy, zhi + 0.5], np.array([0.0, 0.0, -1.0]))
+    hz = zhi + 0.5 - t
+    side = np.concatenate([cxy + s * ax[:, i] * (ext[:, i:i + 1] / 2 + PROP_OUT) for i in (0, 1) for s in (1, -1)])
+    t, _ = tr.cast(scp, np.c_[side, np.tile(hz + 0.05, 4)], np.array([0.0, 0.0, -1.0]))
+    rise = np.nanmedian(np.where(np.isfinite(t), t - 0.05, np.nan).reshape(4, n), 0)
+    t, _ = tr.cast(scp, np.c_[cxy, hz + 0.05], np.array([0.0, 0.0, 1.0]))
+    keep = np.isfinite(hz) & (hz >= zhi - PROP_TOP) & (t >= PROP_HEAD)
+    quarter = np.concatenate([cxy + sx * ax[:, 0] * ext[:, :1] / 4 + sy * ax[:, 1] * ext[:, 1:] / 4
+                              for sx in (1, -1) for sy in (1, -1)])
+    t, _ = tr.cast(scp, np.c_[quarter, np.tile(zhi + 0.5, 4)], np.array([0.0, 0.0, -1.0]))
+    flat = (np.abs(np.tile(zhi + 0.5, 4) - t - np.tile(hz, 4)) <= LEDGE_FLAT).reshape(4, n).all(0)
+    out, names = [], {"railing": Counter(), "prop_ledge": Counter()}
+    for i, (rail, *_rest, name, top) in enumerate(cand):
+        if not keep[i]:
+            continue
+        if rail and RAIL_RISE[0] <= rise[i] <= RAIL_RISE[1]:
+            k = int(np.argmax(ext[i]))
+            d = ax[i, k] * ext[i, k] / 2
+            P = np.array([[*(cxy[i] - d), hz[i]], [*(cxy[i] + d), hz[i]]])
+            out.append(("railing", P, False))
+        elif not rail and flat[i] and LEDGE_RISE[0] <= rise[i] <= LEDGE_RISE[1]:
+            pxy, Lxy, Vz = top
+            T = Lxy[np.abs(Vz - hz[i]) <= LEDGE_BAND]
+            if len(T) < 3:
+                continue
+            lo, hi = T.min(0) + EDGE_SAMPLE, T.max(0) - EDGE_SAMPLE
+            if (hi - lo).min() < LEDGE_SIDE[0] - 2 * EDGE_SAMPLE:
+                continue
+            corners = np.array([[lo[0], lo[1]], [hi[0], lo[1]], [hi[0], hi[1]], [lo[0], hi[1]]])
+            P = np.c_[pxy + corners @ ax[i], np.full(4, hz[i])]
+            out.append(("prop_ledge", P, True))
+        else:
+            continue
+        names[out[-1][0]][name] += 1
+    return out, {"candidates": n, "kept": len(out), "top_archetypes": {k: v.most_common(20) for k, v in names.items()}}
+
+
+def build(c, col, sc, colp, scp):
     paths = []
     snap = snap_segments(c, sc)
     for P, loop, seg in roof_chains(c, snap, sc):
@@ -317,6 +416,9 @@ def build(c, col, sc):
     for top in roof[d > PERCH_DEDUP]:
         P = np.array([top + [-PERCH_LEN / 2, 0, DY], top + [PERCH_LEN / 2, 0, DY]])
         paths.append({"label": "roof_perch", "gta": P, "looping": False, "drop": float("nan")})
+    props, snap_info["props"] = prop_paths(colp, scp)
+    for label, P, loop in props:
+        paths.append({"label": label, "gta": P, "looping": loop, "drop": float("nan")})
     for i, p in enumerate(paths):
         p["msm2"] = to_msm2(p["gta"])
         p["actor_id"] = crc64_path(f"trevorswing/ls/ledgepath/{p['label']}/{i}")
@@ -409,7 +511,8 @@ def main():
     c = dict(np.load(F / "candidates.npz"))
     OUT.mkdir(parents=True, exist_ok=True)
     col, _, sc = tr.load_inputs()
-    paths, snap_info = build(c, col, sc)
+    colp = gc.load(PROPS)
+    paths, snap_info = build(c, col, sc, colp, tr.default_scene(colp))
     recs = records(paths)
     dat1 = lf.dat1(recs)
     (OUT / "gta_ledgepaths.dat1").write_bytes(dat1)

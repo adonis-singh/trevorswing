@@ -179,6 +179,8 @@ dominant combination for each kind:
 | `light_perch` | PerchType 1, flags 0x140048, flags2 0x40, link 0 | Street-light and signal props: a 0.44 m 2-point path on the prop top |
 | `pole_perch` | PerchType 4, flags 0x410004c, flags2 0x40 | Other candidate poles (vertical collision primitives, flag and CCTV poles): a 0.2 m path on the top |
 | `roof_perch` | as `pole_perch` | Free-standing rooftop objects (HVAC units, chimneys, roof access boxes): blobs 1 to 6 m above the grey opening (7 m window) of a 0.5 m height grid, at most 36 m², with nothing higher within 2 m and a drop on both sides along x or y; a 0.2 m path at the centre of the top |
+| `prop_ledge` | PerchType 0 / InteractType 2, flags 0x19, flags2 0x40 | Placed props from the collision with props from 0.3 m tall (`data/gta/collision_props`): footprint 0.3 to 8 m, a flat top (centre and the four quarter centres within 0.3 m) that is the prop's highest point, 0.4 to 2 m above the ground beside it, 2 m free above; a 4-point loop 0.1 m inside the outline of the top vertices. Bins, dumpsters, aircon units, roof vents, news stands, electrical boxes, solid plants |
+| `railing` | PerchType 2 / InteractType 1, flags 0x40000ed, flags2 0 | Placed props at most 0.35 m thick, at least 1.5 m (and 5 times their thickness) long, top 0.6 to 3.5 m above the ground beside them: a 2-point line along the top. Chain-link and security fences |
 
 How `roof_edge` paths are built:
 
@@ -189,8 +191,10 @@ How `roof_edge` paths are built:
   the edge, at the height of the surface under it. The result is simplified to 0.1 m.
 - Samples without an edge under them cut the path.
 
-All paths are linear, with identity rotation, translation = first point and up = +Y. CustomPointLaunch perches,
-railings and parkour ledges are not generated, because the candidates have no fire escapes, railings or small props.
+All paths are linear, with identity rotation, translation = first point and up = +Y. Not generated: CustomPointLaunch
+perches (their block holds a per-entry actor reference and an exit direction not decoded yet, and LS has only 225
+fire-escape props), InteractType 3 awnings, InteractType 4 first-floor trims, and railings that are part of building
+models (GTA roof railings are not separate props).
 
 Comparison on the same metrics (`volumes/compare_ledgepaths.md`; LS = 144 urban 128 m tiles):
 
@@ -206,6 +210,11 @@ Comparison on the same metrics (`volumes/compare_ledgepaths.md`; LS = 144 urban 
 | street-light perches per tile p50 | 8 | 10 |
 | point perches per tile p50 | 78 (mostly rooftop HVAC, umbrellas) | 36 (poles and rooftop objects) |
 | point perches: drop 1 m out, smaller side p50 / open sky | 1.66 m / 0.86 | 1.04 m / 0.87 |
+| point perches per 100 roof-edge cells p25 / p50 / p75 | 4.2 / 5.5 / 7.1 | 4.7 / 7.1 / 9.8 |
+| parkour ledges per tile p50 / per 100 roof-edge cells p50 | 369 / 26.0 | 38.5 / 7.3 |
+| parkour ledges: path length p50 / support p50 / drop 1 m out p50 (larger / smaller side) | 2.16 / 0.00 / 0.95 / 0.72 m | 2.04 / 0.00 / 1.16 / 0.80 m |
+| railings per tile p25 / p50 / p75 | 16 / 35 / 83 | 0 / 1 / 5 |
+| railings: path length p50 / drop smaller side p50 / height above street p50 | 3.98 / 1.00 / 33 m | 4.05 / 2.18 / 8.6 m |
 
 - LS downtown has 2.5 times fewer roof-edge cells per tile than Midtown, and roof-edge coverage matches (0.53 vs
   0.55).
@@ -213,8 +222,13 @@ Comparison on the same metrics (`volumes/compare_ledgepaths.md`; LS = 144 urban 
 - Roof-edge support matches since the path height is taken from the surface under the path (it was the surface
   0.3 m inside, which on thin parapets is the roof behind them) and samples are 2 m apart (4 m let straight
   segments leave curved edges): p75 0.49 -> 0.01 m.
-- LS point perches are about half as dense: LS downtown roofs carry fewer small objects than Midtown's, and the
-  height grid does not resolve objects under about 0.7 m across.
+- LS point perches are about half as dense per tile but denser per roof-edge cell (7.1 against 5.5 per 100), so
+  the per-tile gap comes from LS having fewer and lower buildings, not from missed rooftop objects.
+- Parkour ledges sit like MSM2's (on the surface, about 1 m above the ground beside them, same length) but are
+  about a tenth as many: Midtown places many more separate props per tile, and GTA builds much of its street
+  furniture into building models, which the prop rule does not see.
+- LS railings are street fences (2 m and taller, at street level); MSM2's are mostly roof and walkway railings
+  about 1 m high. GTA roof railings are part of the building models.
 
 Runtime file `.tslp` and its C++ view: `volumes/gen_ledgepaths.py` docstring, `volumes/runtime/tslp.h`, checked
 by `volumes/runtime/tslp_check.cpp`.

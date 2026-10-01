@@ -7,6 +7,29 @@ Owner: GTA collision / attach-volume workstream. Code in `volumes/` (see `volume
 
 Updated 2026-10-01 03:15 (swarm agent `volumes`). No locks held.
 
+## 2026-10-01 10:55 LS parkour ledges and railings from placed props; perch density per roof-edge cell
+- Point perches: per 100 roof-edge cells LS has 7.1 (p50) against MSM2's 5.5, so the per-tile gap (36 vs 78) is
+  building density, not missed rooftop objects (`compare_ledgepaths.md`, new row).
+- The main extraction keeps props only from 3 m tall, so small props were never in the collision. A second run of
+  the extractor with 0.3 m (`data/gta/collision_props`, 42,305 records, 22 s; `run.sh` and README) gives their
+  collision without changing the shared data.
+- `gen_ledgepaths.py`: `prop_ledge` (MSM2 parkour-ledge header, PerchType 0 / InteractType 2, flags 0x19) loops
+  around flat prop tops 0.4 to 2 m above the ground, and `railing` (PerchType 2, flags 0x40000ed) lines along thin
+  long props; rules in the docstring and `MSM2_LEDGEPATHS.md` section 6. First pass had loops on the base
+  footprint (support p50 1.04 m; tops are narrower than bases), trees and lamps (trunk tops under foliage) and
+  cones and hydrants (no flat top); fixed by the top outline 0.1 m inside, the highest-vertex test and the
+  quarter-centre flatness test. Result: 9,667 prop ledges (support p50 0.00 m, drops 1.16 / 0.80 m, length 2.04 m;
+  MSM2 0.00, 0.95 / 0.72, 2.16) and 1,198 railings (chain-link and security fences); 23,843 paths in all.
+- `compare_ledgepaths.py` probes the LS side on `collision_props` (MSM2's side includes its props); existing kinds'
+  numbers unchanged. New pairs ledge / prop_ledge, beam2 / railing.
+- Checks with the new `.tslp`: `tslp_check` ok (DAT1 matches, 20,000 grid queries match brute force); `ledge_world`
+  and `perch_host` pass; `launch_snap_oracle` 4 x 20,000 cases, `launch_host` 1,294 launches, `wallrun_contour_oracle`
+  1,679,807 checks, 0 mismatches.
+- Render `data/gta/renders/ledgepaths_l24_props.png` (MSM2 tile_l24 beside LS (-144, -1008), gold prop ledges,
+  orange railings).
+- Open: CustomPointLaunch spots (decode the block's actor reference and exit direction first), awnings, first-floor
+  trims, roof railings inside building models.
+
 Session 3: LedgePaths at runtime, ported with difftests (`docs/re/ledgepaths.md`, 2026-10-01 entry below).
 - Works: `port/ledge/` (`msm2/ledge.h`): loader curve init, curve queries, LedgePathHunter constructor config,
   Update (list 3 range, spheres), filler (bounds, accept, side, entry), `HunterFrame`, LedgeRef refresh

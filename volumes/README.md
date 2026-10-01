@@ -4,7 +4,8 @@ Generates, from GTA V Enhanced game files on disk, the static collision of downt
 first set of format-neutral attach-candidate features (ledge/roof edges, vertical corners, pole tops,
 building-tier boxes), and generated swing volumes in MSM2's `SwingVolumes` record layout
 (`assets/ATTACH_DATA.md`) calibrated on MSM2's own Manhattan volumes (`MSM2_CONVENTIONS.md`), plus a runtime
-file for the GTA plugin; and Los Santos ledge paths (roof edges, street-light and pole perches) in MSM2's baked
+file for the GTA plugin; and Los Santos ledge paths (roof edges, street-light, pole and rooftop perches, parkour
+ledges on props, fence railings) in MSM2's baked
 `LedgePaths` record format, decoded and measured in `MSM2_LEDGEPATHS.md`, plus their runtime file (`.tslp`). All outputs contain game-derived data and go to `data/gta/` (gitignored). No game
 process is run.
 
@@ -20,6 +21,7 @@ volumes/run.sh     # extract -> renders + landmark report -> features -> feature
 | Step | Command | Output |
 |---|---|---|
 | Extract | `dotnet volumes/cwextract/bin/Release/net10.0/cwextract.dll ~/Games/GTAV data/gta/collision -1100 700 -1500 100 3.0` | `data/gta/collision/{collision.npz,index.json,no_collision_archetypes.txt,init_errors.txt}` |
+| Extract with small props (prop ledges, railings, ledge-path probes) | the same with `data/gta/collision_props` and `0.3` (22 s) | `data/gta/collision_props/` (same files, 42,305 records) |
 | Renders, heightmap, landmarks | `volumes/.venv/bin/python volumes/render.py` | `data/gta/renders/*.png`, `data/gta/renders/landmarks.json`, `data/gta/collision/heightmap_1m.npz` |
 | Features | `volumes/.venv/bin/python volumes/features.py` | `data/gta/features/{edges.npz,corners.npz,poles.json,boxes.json,summary.json}` |
 | Feature renders | `volumes/.venv/bin/python volumes/render_features.py` | `data/gta/renders/features_*.png` |
@@ -288,7 +290,8 @@ not confirmed in code.
 
 ### `data/gta/ledgepaths/` (LS ledge paths, MSM2 LedgePaths records)
 
-Written by `gen_ledgepaths.py` from `candidates.npz`; rules and MSM2 numbers in `MSM2_LEDGEPATHS.md` section 6.
+Written by `gen_ledgepaths.py` from `candidates.npz` and the placed props in `data/gta/collision_props`; rules and
+MSM2 numbers in `MSM2_LEDGEPATHS.md` section 6.
 
 - `gta_ledgepaths.dat1`: an MSM2 LedgePaths asset body (DAT1 type `0xD8CC8FD1`, sections count `0x752C4A43` and
   entries `0x5804E6D5`), records in MSM2 space, encoded by `lpformat.py` (linear curves). It decodes with the same
