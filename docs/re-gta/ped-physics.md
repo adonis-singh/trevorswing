@@ -15,6 +15,7 @@ recording spec `gta-re/hook/specs/pedphys.spec` (player ped only: `rcx == [[img+
 | 0x1b610b0 | velocity to collider, called at 0x1b67a78 / 0x1b67e23 | translated, replay waits for recording |
 | 0x1b42d00 | CPed vf +0x370, post-simulation write-back (heading +0x560, SetMatrix 0xc435e0) | hooked (pp_post), not read |
 | 0x1049a80 | simulator step (the ped's capsule and ground contact) | not read |
+| 0x1077ec0 | collider integration job (simulator worker; per collider velocity update 0x10768f0, position, orientation 0x1075d30, matrix 0x1076ce0) | translated, replay waits for recording |
 
 Vtables seen on the player: CPed 0x2703400 (vf +0x380 0x1b82730, +0x388 0x1b826c0 GetVelocity, +0x390 0xc421e0
 CEntity::SetVelocity, +0x398 0x1b82740), motion task 0x26da100 (+0x260 0x12280 returns 1, +0x320 0x1907a50,
@@ -93,3 +94,33 @@ state 2 (active), so the activation branch is untested.
   - Mutations caught: the +0x1e0 force accumulate (936 / 1,307 calls) and the ped +0x15a8 lane (936 / 1,307).
   - Mutations not caught, because those branches are not taken: the gravity multiply at 0x1b61609 and
     0x1077bf0's store.
+
+## Collider integration job 0x1077ec0 (job)
+
+Job fields: mode +0x88, work counter pointer +0x90 (lock xadd), count +0x98, u16 index list +0xa0, collider array
++0xa8, dt +0xb0, vector +0xb8..+0xc8, flag +0xd0, output pointer +0xe0. In mode 1, for each collider taken off the
+work list:
+
+- 0x10768f0 turns the force and torque accumulators (+0x1e0, +0x200) into velocity +0x80 / angular velocity +0x90
+  and clears them;
+- position +0x70 += velocity * dt;
+- angular velocity clamped to +0xe8;
+- 0x1075d30 integrates the orientation, 0x1076ce0 builds the matrix into the instance (`[collider+0x18]` +0x20..
+  +0x50);
+- +0x265 |= 4.
+
+Translation: `engine/src/physics/ped/1077ec0.inc` (80 functions, the articulated-body path included), host call
+`tse::pedphys::colliderJob`. Replay: for every `pj_vel` call on the player's collider, the recorded job
+(`pj_job`, same thread, enclosing record range) is rerun with its work list replaced by that one collider, from
+the collider and instance `pj_vel` saw; expected is the collider `pj_mat` left, with +0x265 |= 4.
+
+## Which code runs: tse_ped_dump_trace
+
+`tse_ped_dump_trace <recording> <dump> [--snap f] [--missing f] [--trace f]` runs every recorded `pp_process` call
+on the original code in the mapped dump (`engine/tests/gta_dump.h`). The memory is the snapshot pages, then the
+pre dumps of the call and of every hook call recorded inside it. 0x1b5f3d0 and 0x1b806f0 are int3 stubs that
+return the recorded answers. Pages nothing covers are listed as missing, and `gta_ew_session.py fetch_snapshot`
+reads them from the live game (peek) and reruns until none are missing. The snapshot is
+`data/recordings/gta/ew_snapshot.bin` and is only valid with the recordings of the same session. Without a
+snapshot (the 04:38 walk_stop), 309 of 1,122 calls return. The others fault reading the ped bound
+(`[[[ped+0x30]+0x10]+0x20]` +0x70) at 0x1b69625/0x1b69629, in the task tree 0xd661f2, at 0x1b676b8 and at 0x1b6c0b7.
