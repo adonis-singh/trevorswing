@@ -1,8 +1,10 @@
 // Oracle test of port/launch/driver.cpp: runs the original point launch driver path clear test 0x13a9b50 (with
-// its real vf+0xd0 0x13a8810, AimSample 0x10bf850, EngineAtan2 and SlerpDir) and the aim offset 0x13a8810 from
+// its real vf+0xd0 0x13a8810, AimSample 0x10bf850, EngineAtan2 and SlerpDir), the exit probe 0x13ab030 and the
+// aim offset 0x13a8810 from
 // Spider-Man2.exe (mapped at 0x140000000, CRT imports bound to Wine's ucrtbase.dll) and the port on the same
-// random states, and compares the sweep and the driver. Patched: the processor resolve and its vf+0xb0, the
-// target entity lookup, the LedgePath closest point and tangent, the collision request setup and the sweep;
+// random states, and compares the sweeps and the driver. Patched: the processor resolve and its vf+0xb0, the
+// target entity lookup, the LedgePath closest point and tangent, collision results, the request setup and the
+// sweeps;
 // they read one fake world that the port's BatchQueries also reads. Needs the game files.
 #include <asm/prctl.h>
 #include <immintrin.h>
@@ -14,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "../math/pe.h"
 #include "msm2/launch_driver.h"
@@ -208,6 +211,48 @@ MSABI uint32_t* o_sweep(void*, uint32_t* out, void*, const Vec3* from, const Vec
   return out;
 }
 
+// Exit probe results: per handle value a hit position or none.
+struct ProbeWorld {
+  uint32_t handles[9];
+  bool hit[9];
+  Vec3 pos[9];
+  std::vector<SweepRec> sweeps;
+  int find(uint32_t h) const {
+    for (int k = 0; k < 9; k++)
+      if (handles[k] == h) return k;
+    return -1;
+  }
+} g_p;
+
+MSABI const Vec3* o_result(uint32_t* h) {
+  int k = g_p.find(*h);
+  *h = 0xffff;
+  return k >= 0 && g_p.hit[k] ? &g_p.pos[k] : nullptr;
+}
+MSABI const Vec3* o_hitpos(const Vec3* r, uint32_t) { return r; }
+MSABI uint32_t* o_probesweep(void*, uint32_t* out, void*, const Vec3* from, const Vec3* to, float radius, uint8_t,
+                             const char*) {
+  g_p.sweeps.push_back({true, *from, *to, radius, ++g_w.nextHandle});
+  *out = g_w.nextHandle;
+  return out;
+}
+
+struct PortProbe final : ProbeQueries {
+  std::vector<SweepRec> sweeps;
+  uint32_t next;
+  Mat4 ProcTarget() override { return g_w.target; }
+  bool HitPos(uint32_t h, Vec3* pos) override {
+    int k = g_p.find(h);
+    if (k < 0 || !g_p.hit[k]) return false;
+    *pos = g_p.pos[k];
+    return true;
+  }
+  uint32_t Sweep(const Vec3& from, const Vec3& to, float radius) override {
+    sweeps.push_back({true, from, to, radius, ++next});
+    return next;
+  }
+};
+
 struct PortWorld final : BatchQueries {
   SweepRec sweep{};
   Vec3 closestP{};
@@ -342,6 +387,84 @@ int main(int argc, char** argv) {
                 "a higher target), %llu mismatches -> %s\n",
                 (unsigned long long)N, (unsigned long long)nSweep, (unsigned long long)nSide,
                 (unsigned long long)nAbove, (unsigned long long)fails, fails ? "FAIL" : "PASS");
+  }
+
+  patch_call(0x13ab072, (void*)&o_resolve);
+  for (uint64_t site : {0x13ab118, 0x13ab172}) patch_call(site, (void*)&o_result);
+  for (uint64_t site : {0x13ab127, 0x13ab185}) patch_call(site, (void*)&o_hitpos);
+  for (uint64_t site : {0x13ab22c, 0x13ab23d, 0x13ab24a, 0x13ab3bf}) patch_call(site, (void*)&stub_void);
+  for (uint64_t site : {0x13ab2d1, 0x13ab396}) patch_call(site, (void*)&o_probesweep);
+  using Probe = MSABI void (*)(void*);
+  auto probe = (Probe)RVA(0x13ab030);
+  {
+    Rng r(3);
+    uint64_t bad = 0, nPending = 0, nWall = 0, nLedge = 0;
+    alignas(16) static uint8_t raw[0x3b0];
+    for (uint64_t i = 0; i < N; i++) {
+      ZipToPointLaunchLocal d;
+      std::memset(&d, 0, sizeof d);
+      for (auto& b : d.base) b = (uint8_t)r.next();
+      d.F1b0 = r.chance(80);
+      const bool exact = r.chance(20);
+      Vec3 p = r.v(200.0f);
+      if (exact) p.y = float(int(r.next() % 64));
+      Mat4 T{};
+      T.r[3] = {p.x, p.y, p.z, 1.0f};
+      g_w.target = T;
+      Vec3 e = r.unit();
+      d.ExitDir = r.chance(70) ? Vec3{e.x, 0.0f, e.z} : e;
+      const float ceiling = exact ? float(2 + int(r.next() % 8)) : r.chance(30) ? r.uni(0.0f, 12.0f) : 25.0f;
+      const int wallTop = int(r.next() % 10);
+      for (int k = 0; k < 9; k++) {
+        g_p.handles[k] = (uint32_t)r.next() | 1;
+        if (k == 0) {
+          g_p.hit[k] = ceiling < 21.0f && r.chance(90);
+          g_p.pos[k] = {p.x + r.uni(-0.3f, 0.3f), p.y + ceiling, p.z + r.uni(-0.3f, 0.3f)};
+          if (exact) g_p.hit[k] = true;
+        } else {
+          g_p.hit[k] = r.chance(5) ? !(k - 1 < wallTop) : k - 1 < wallTop;
+          float dd = r.uni(0.0f, 16.0f);
+          g_p.pos[k] = {p.x + d.ExitDir.x * dd + r.f(0.5f), p.y + 2.0f + float(k - 1), p.z + d.ExitDir.z * dd};
+        }
+      }
+      d.UpHandle = g_p.handles[0];
+      for (int k = 0; k < 8; k++) {
+        d.ProbeHandle[k] = g_p.handles[k + 1];
+        d.ProbeHeight[k] = r.chance(90) ? float(k) + 2.0f : r.uni(0.0f, 12.0f);
+      }
+      for (auto& x : d.PathDist) x = r.f(10.0f);
+      d.WallDist = r.f(10.0f), d.LedgeHeight = r.f(10.0f), d.F1ac = r.f(10.0f);
+      g_p.sweeps.clear();
+      const uint32_t first = g_w.nextHandle;
+
+      std::memcpy(raw, &d, sizeof d);
+      probe(raw);
+      ZipToPointLaunchLocal got = d;
+      PortProbe q;
+      q.next = first;
+      ExitProbe(got, q);
+
+      nPending += d.F1b0;
+      auto* want = reinterpret_cast<ZipToPointLaunchLocal*>(raw);
+      nWall += d.F1b0 && want->WallDist < 1e29f;
+      nLedge += d.F1b0 && want->LedgeHeight > 0.0f && want->LedgeHeight < 1e29f;
+      uint64_t f = 0;
+      if (q.sweeps.size() != g_p.sweeps.size()) {
+        if (bad < 8) std::printf("ExitProbe case %llu: %zu sweeps want %zu\n", (unsigned long long)i, q.sweeps.size(),
+                                 g_p.sweeps.size());
+        f = 1;
+      } else {
+        for (size_t k = 0; k < q.sweeps.size(); k++)
+          f |= report_first(bad, "ExitProbe sweep", i, &q.sweeps[k].from, &g_p.sweeps[k].from, 28);
+      }
+      f |= report_first(bad, "ExitProbe driver", i, &got, raw, sizeof got);
+      bad += f && !bad;
+      fails += f;
+    }
+    std::printf("driver_oracle ExitProbe 0x13ab030: %llu cases (%llu reading results, %llu with a wall, %llu with "
+                "a ledge), %llu mismatches -> %s\n",
+                (unsigned long long)N, (unsigned long long)nPending, (unsigned long long)nWall,
+                (unsigned long long)nLedge, (unsigned long long)bad, bad ? "FAIL" : "PASS");
   }
   return fails ? 1 : 0;
 }

@@ -1,5 +1,5 @@
 // Point launch driver side: CheckTransitions 0x13a5ae0 exits, path block flags 0x13aa810, batch B 0x13a8b30
-// with Update 0x13aa320, path clear 0x13a9b50 and vf+0xd0 0x13a8810.
+// with Update 0x13aa320, path clear 0x13a9b50 and vf+0xd0 0x13a8810, exit probe 0x13ab030.
 #include "msm2/launch_driver.h"
 
 #include "msm2/launch_issue.h"
@@ -206,6 +206,42 @@ void BatchB(ZipToPointLaunchLocal& d, float dt, BatchQueries& q) {
   const bool start = !(d.Flags3a7 & 8);
   q.Camera(start, range);
   if (start) d.Flags3a7 |= 8;
+}
+
+void ExitProbe(ZipToPointLaunchLocal& d, ProbeQueries& q) {
+  const Vec3 P = Pos(q.ProcTarget());
+  const float big = F(0x7149f2ca);
+  d.LedgeHeight = big;
+  d.F1ac = big;
+  for (auto& x : d.PathDist) x = big;
+  d.WallDist = big;
+  if (d.F1b0) {
+    Vec3 hit;
+    if (q.HitPos(d.UpHandle, &hit)) d.F1ac = hit.y - P.y;
+    d.UpHandle = 0xffff;
+    for (int i = 0; i < 8; i++) {
+      if (!(d.F1ac >= d.ProbeHeight[i])) break;
+      const bool got = q.HitPos(d.ProbeHandle[i], &hit);
+      d.ProbeHandle[i] = 0xffff;
+      if (!got) {
+        if (d.LedgeHeight == 0.0f) d.LedgeHeight = d.ProbeHeight[i];
+        break;
+      }
+      const float dist = Len2({hit.x - P.x, 0.0f, hit.z - P.z});
+      d.PathDist[i] = dist;
+      d.WallDist = fmin_sse(d.WallDist, dist);
+      d.LedgeHeight = 0.0f;
+    }
+  }
+  d.UpHandle = q.Sweep({P.x, 1.0f + P.y, P.z}, {P.x, P.y + 21.0f, P.z}, F(0x3e99999a));
+  for (int i = 0; i < 8; i++) {
+    const float h = float(i) + 2.0f;
+    const Vec3 from{P.x, h + P.y, P.z};
+    const Vec3 to{16.0f * d.ExitDir.x + P.x, 16.0f * d.ExitDir.y + from.y, 16.0f * d.ExitDir.z + P.z};
+    d.ProbeHandle[i] = q.Sweep(from, to, 0.25f);
+    d.ProbeHeight[i] = h;
+  }
+  d.F1b0 = 1;
 }
 
 }  // namespace msm2::launch

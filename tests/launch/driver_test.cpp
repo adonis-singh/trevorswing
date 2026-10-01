@@ -204,6 +204,36 @@ struct BatchReplay final : BatchQueries {
   void Camera(bool, float) override { nCamera++; }
 };
 
+// Exit probe callees inside one recorded call: pl_target, sel_result with sel_hitpos, pi_sweep.
+struct ProbeReplay final : ProbeQueries {
+  ts::Checker* chk;
+  uint64_t frame;
+  std::deque<const ts::Call*> target, result, hitpos, sweep;
+  int nHits = 0;
+
+  Mat4 ProcTarget() override {
+    auto p = pop(target, frame, "no processor target call")->pre_dump("proc");
+    Mat4 m;
+    std::memcpy(&m, p.data() + 0x1f4, sizeof m);
+    return m;
+  }
+  bool HitPos(uint32_t h, Vec3* pos) override {
+    auto c = pop(result, frame, "no exit probe result call");
+    chk->eq_u32(h, ts::at<uint32_t>(c->pre_dump("h"), 0), "exit probe handle", frame);
+    if (!c->post_regs().rax) return false;
+    *pos = vec(pop(hitpos, frame, "no hit position call")->post_dump("pos"));
+    nHits++;
+    return true;
+  }
+  uint32_t Sweep(const Vec3& from, const Vec3& to, float radius) override {
+    auto c = pop(sweep, frame, "no exit probe sweep");
+    eq_vec(*chk, from, vec(c->pre_dump("from")), "exit probe sweep from", frame);
+    eq_vec(*chk, to, vec(c->pre_dump("to")), "exit probe sweep to", frame);
+    chk->eq_f32(radius, ts::at<float>(c->pre_dump("rad"), 0), "exit probe sweep radius", frame);
+    return ts::at<uint32_t>(c->post_dump("h"), 0);
+  }
+};
+
 Mat4 hero_of(const ts::Call& c) {
   Mat4 m{{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f}}};
   if (dump_ok(c, 0, "xform")) m = load<Mat4>(c.pre_dump("xform"));
@@ -311,6 +341,21 @@ int main(int argc, char** argv) {
     }
     std::printf("%s: %zu Update (%d path clear sweeps, %d with the LedgePath side), %zu batch B (%d camera "
                 "requests)\n", dir.c_str(), updates.size(), nPaths, nLedge, batches.size(), nCamera);
+    auto probes = rec.calls("pld_exitprobe"), hitpos = rec.calls("sel_hitpos");
+    int nHits = 0;
+    for (auto& c : probes) {
+      auto d = load<ZipToPointLaunchLocal>(c.pre_dump("drv"));
+      ProbeReplay q;
+      q.chk = &chk, q.frame = c.frame;
+      q.target = inside(target, c), q.result = inside(result, c), q.hitpos = inside(hitpos, c);
+      q.sweep = inside(sweep, c);
+      ExitProbe(d, q);
+      compare_words(chk, &d, c.post_dump("drv"), sizeof d, "driver after the exit probe", c.frame);
+      if (!q.target.empty() || !q.result.empty() || !q.hitpos.empty() || !q.sweep.empty())
+        fail(c.frame, "recorded calls left after the exit probe");
+      nHits += q.nHits;
+    }
+    std::printf("%s: %zu exit probes (%d hits read)\n", dir.c_str(), probes.size(), nHits);
     if (checks.empty()) continue;
     total += chk.checked;
     rc |= chk.report();

@@ -97,4 +97,21 @@ void Update(ZipToPointLaunchLocal& d, float dt, BatchQueries& q);
 // (global byte 0x99e8328 is 1). +0x3a7 bit 3 marks the camera started.
 void BatchB(ZipToPointLaunchLocal& d, float dt, BatchQueries& q);
 
+// World calls of the exit probe 0x13ab030.
+struct ProbeQueries {
+  virtual Mat4 ProcTarget() = 0;  // processor vf+0xb0 (target transform +0x1f4)
+  // Coll_GetResult(&h) (sets h to 0xffff; the port does that), then CollResult_HitPosition(result, 0) when
+  // there is a result.
+  virtual bool HitPos(uint32_t h, Vec3* pos) = 0;
+  // 0x2c00900 (request type 3 excluding the hero, flags 2, "UpdateExitProbe").
+  virtual uint32_t Sweep(const Vec3& from, const Vec3& to, float radius) = 0;
+};
+
+// 0x13ab030 (from UpdateMotion), origin P = processor target position: resets PathDist, WallDist, LedgeHeight
+// and +0x1ac to 1e30; with probes pending (+0x1b0) reads the up sweep (+0x1ac = hit height above P) and the
+// forward sweeps up to that height (PathDist[i] = XZ distance to the hit, WallDist their minimum, LedgeHeight
+// = height of the first miss after a hit); then issues the up sweep (P + 1 to P + 21, radius 0.3) and 8
+// forward sweeps (from P + (0, 2 + i, 0) along 16 * ExitDir, radius 0.25), +0x1b0 = 1.
+void ExitProbe(ZipToPointLaunchLocal& d, ProbeQueries& q);
+
 }  // namespace msm2::launch
