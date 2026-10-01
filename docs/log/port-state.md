@@ -316,3 +316,17 @@ and dive1). The dive1 OnEnter mismatches of the 00:40 entry are that bit: 0x28c7
 - Coverage (data/state/an_cov3.py): one OnExit with the loop completed in mode 1 (swing_dive), so
   ReleaseMomentum's loop branch is checked. Still never reached: the volume branch of AutoRelease (0x1007ff0
   never called, +0x3c8 always 0), the momentum perk, release ids 0x4dc416b4 / 0xad6c7fb4 / 0x047df88e.
+
+## 2026-10-01 07:20 — Jump/Fall driver OnExit (port-state-aoe1)
+
+- Ported HeroStateJumpLocal::OnExit 0x12e8050 and HeroStateFallLocal::OnExit 0x12d2f60 (6fa8f91):
+  `port/state/air_onexit.cpp`, `msm2/state_air_onexit.h`. FallDriver gained names for +0x30c, +0x37a, +0x3a0
+  (float dive time), +0x3b9; TraversalTrackerExit gained +0x3fc.
+- state-machine.spec: OnExit dumps (cache, clock, tracker pre/post, written fields pre/post, dodge, mover
+  +0x2bc block, actor, swing config) and callee hooks limited to the two OnExits.
+- `dev/port-state-aoe1` (swing_dive pad, 5300 frames): state_air_onexit 47 Jump + 15 Fall exits, 1580 checks,
+  0 mismatches; the other 15 state tests 0 mismatches. Mutations (dive formula, pitch constant) caught.
+- Driver +0x34 changed during one Jump OnExit (0x18070 -> 0x17c23); per-instance and constant otherwise, so it
+  is the engine's component-list slot, moved by 0x29ba570; the test takes it from the recording.
+- Coverage (data/state/an_aoe.py): dive tracker update 2, pitch limits 2, camera shaker 2, rider exit 2;
+  not reached: +0x378, +0x37a with WebZip next, +0x3b7, null next.
