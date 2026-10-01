@@ -424,6 +424,8 @@ void patch_sites() {
       {0x1098170, (void*)&s_24d0},       {0x10981e0, (void*)&s_24d1},      {0xf5fd80, (void*)&stub_zero},
       {0xf63450, (void*)&stub_void},     {0xf5e050, (void*)&stub_void},    {0x2cf5d60, (void*)&stub_zero},
       {0x2bf1720, (void*)&s_entity_record},
+      // Constructor 0xf5d640 and vf0 0xf5d140: component base init and the cache lookup (no cache).
+      {0x2d695d0, (void*)&stub_void},    {0xf230a0, (void*)&stub_zero},
   };
   const uint64_t native[] = {0x2bf1a40, 0x2bf1960, 0x2bf18b0, 0x2bf1880, 0x2bf1920, 0x2bf1b90, 0x2bce250,
                              0x506fc05, 0x506fc95 /* sinf */, 0x3129880, 0x42a120,  0x424bc0,  0x38a3d0,  0x31297d0,
@@ -1196,6 +1198,35 @@ int test_frame() {
   return k.report();
 }
 
+// Constructor 0xf5d640 and activation vf0 0xf5d140 on random bytes; compared past the component header (the
+// activation also writes the cache pointer +0x48, which the port leaves to the host).
+int test_lifecycle() {
+  ts::Checker k{"hunter init"};
+  Rng r(31);
+  auto a = std::make_unique<WallHunter>(), b = std::make_unique<WallHunter>();
+  auto fill = [&] {
+    uint8_t* p = reinterpret_cast<uint8_t*>(a.get());
+    for (size_t o = 0; o < sizeof *a; o++) p[o] = uint8_t(r.next());
+    const uint64_t actor = (uint64_t)g_fakes->actor;
+    std::memcpy(a->_component + 0x10, &actor, 8);
+    *b = *a;
+  };
+  for (uint64_t i = 0; i < 2000; i++) {
+    fill();
+    ((Fn)RVA(0xf5d640))(a.get());
+    init_hunter(*b);
+    k.eq_bytes(span_of(b->_component + 0x48, sizeof *b - 0x48), span_of(a->_component + 0x48, sizeof *a - 0x48),
+               "constructor 0xf5d640", i);
+    fill();
+    ((Fn)RVA(0xf5d140))(a.get());
+    activate_hunter(*b);
+    k.eq_bytes(span_of(b->_component + 0x50, sizeof *b - 0x50), span_of(a->_component + 0x50, sizeof *a - 0x50),
+               "activation 0xf5d140", i);
+  }
+  std::printf("hunter init: 2000 constructor and 2000 activation cases\n");
+  return k.report();
+}
+
 int test_crawl() {
   ts::Checker k{"crawl attach"};
   Rng r(29);
@@ -1264,5 +1295,6 @@ int main(int, char**) {
   rc |= test_hunter();
   rc |= test_frame();
   rc |= test_crawl();
+  rc |= test_lifecycle();
   return rc;
 }

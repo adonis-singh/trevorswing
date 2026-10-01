@@ -114,6 +114,13 @@ struct HunterPose {
   Mat4 crawl;     // its 0x13e21d0 (+0x1fc times +0x17c): the crawl fan goes from row 3 + row 1 along -row 1
 };
 
+// Constructor 0xf5d640 past the component base: every request handle (fans, fan 7, side, shape rays and casts,
+// clear test) kNoProbe with its entity 0; platform, exclude, shape, nearCylinder 0.
+void init_hunter(WallHunter& h);
+// vf0 0xf5d140 past the cache link (+0x48 = [cache], [cache+0x288] = h): clears the requests, flags and overrides;
+// dirOverride and dir2 become (0, 0, 1). The exclude handle comes from vf7 0xf5d2c0 (actor of component 0xbe27550).
+void activate_hunter(WallHunter& h);
+
 // 0xf5d900 without its shape test pose (0xf5fd80): platform, frame, anim, wanted, velocities, tracker vectors,
 // mode flags (0xf61050), fan 7 range and switch, sideOn.
 void update_inputs(WallHunter& h, const HunterInput& in);

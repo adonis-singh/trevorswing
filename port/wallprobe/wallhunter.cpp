@@ -1,12 +1,22 @@
 #include "msm2/wallhunter.h"
 
 #include <bit>
+#include <cstring>
 
 #include "../math/sse.h"
 
 namespace msm2::wallprobe {
 
 namespace {
+// The shape test region is raw bytes in WallHunter: 10 rays laid out as FanRay at +0x1ff0, 5 cast handles at +0x2338.
+constexpr size_t kShapeRays = 0x1ff0, kShapeCasts = 0x2338;
+
+void put32(WallHunter& h, size_t off, uint32_t v) { std::memcpy(reinterpret_cast<uint8_t*>(&h) + off, &v, 4); }
+
+void no_request(FanRay& r) {
+  r.handle = kNoProbe;
+  r.entity = 0;
+}
 const sf kAngleScale = msm2::detail::F(0x3ef47645);  // 1.5 / pi
 const sf kDeg = msm2::detail::F(0x3c8efa35);
 
@@ -408,6 +418,54 @@ bool attach_test(WallHunter& h, World& w, AttachHit& out, const Vec3& dir, const
   if (!r) return false;
   out.normal = chosen->normal;
   return true;
+}
+
+void init_hunter(WallHunter& h) {
+  for (Fan& f : h.fan) {
+    for (FanRay& r : f.ray) no_request(r);
+    f.entity = 0;
+  }
+  for (FanRay& r : h.fan7.ray) no_request(r);
+  h.fan7.entity = 0;
+  no_request(h.side);
+  for (FanRay& r : h.sideA) no_request(r);
+  for (FanRay& r : h.sideB) no_request(r);
+  for (size_t i = 0; i < 10; i++) {
+    put32(h, kShapeRays + i * sizeof(FanRay) + offsetof(FanRay, handle), kNoProbe);
+    put32(h, kShapeRays + i * sizeof(FanRay) + offsetof(FanRay, entity), 0);
+  }
+  for (size_t i = 0; i < 5; i++) put32(h, kShapeCasts + i * 4, kNoProbe);
+  h.clearHandle[0] = h.clearHandle[1] = kNoProbe;
+  h.platform = h.exclude = h.shape = 0;
+  h.nearCylinder = 0;
+  std::memset(h._23e8, 0, sizeof h._23e8);
+}
+
+void activate_hunter(WallHunter& h) {
+  h.fansPending = 0;
+  h.sidePending = h.sideDone = 0;
+  h.fan7Pending = h.fan7Done = 0;
+  h.sideOn = h.x24d0 = h.x24d1 = 0;
+  h.shapeOn = 0;
+  h.fallReact = h.fan7Standing = 0;
+  std::memset(h.fan, 0, sizeof h.fan);
+  std::memset(&h.fan7, 0, sizeof h.fan7);
+  std::memset(&h.side, 0, sizeof h.side);
+  std::memset(h.sideA, 0, sizeof h.sideA);
+  std::memset(h.sideB, 0, sizeof h.sideB);
+  std::memset(reinterpret_cast<uint8_t*>(&h) + kShapeRays, 0, offsetof(WallHunter, clearHandle) - kShapeRays);
+  h.clearHandle[0] = h.clearHandle[1] = 0;
+  h.clearPending = h.clear = 0;
+  h.useOverride = 0;
+  h.useDir = h.crawl = 0;
+  for (Fan& f : h.fan) f.sweepsOnly = 1;
+  h.dir2Angle = h.dir2Scale = h.dirAngle = 0.0f;
+  h.shape = 0;
+  h.shapeRadius = 0.0f;
+  h.dirOverride = {0.0f, 0.0f, 1.0f};
+  h.dir2 = {0.0f, 0.0f, 1.0f};
+  h.wantedOverride = {0.0f, 0.0f, 0.0f};
+  h.nearCylinder = 0;
 }
 
 bool crawl_attach_test(const WallHunter& h, World& w, Vec3& point, uint32_t& entity, const Vec3& origin,
