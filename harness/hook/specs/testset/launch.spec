@@ -586,6 +586,10 @@ hook pr_motion 139c090
   pre  proc  rcx 0x540
   pre  hero  [[rcx+0x10]] 64
   post proc  @rcx 0x540
+hook pr_tip 3673d20
+  callers 139c3a3-139c3a4
+  pre  regs
+  post regs
 hook pr_tscale 139e660
   callers 139c0e7-139c0e8
   pre  regs
