@@ -53,6 +53,15 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   launch_warp on it. Next sub-motions: 0x13a3e40 (align to the target transform from the graph's root pose
   +0x5b0..+0x624, LayerTime window, Mat3 slerp; clean listing data/tmp/p_13a3e40c.txt), 0x13a2330, 0x13a4310,
   then vf32 0x139c090 / vf34 0x139c7c0 / batch A 0x139e0e0 as code.
+- 05:25 state. Ported in proc.cpp (commits acb58c3..921c8c0): Align 0x13a3e40, IntroFly 0x13a2330,
+  FollowRoot 0x13a4310, vf32 0x139c090 (PhaseMotion, including the fly-phase warp curve; 0x13a3a90,
+  0x13a29a0, 0x13a2eb0 abort, 0 calls so far), vf34 0x139c7c0 (PhaseChange), batch A body (BatchStep, not
+  differentially tested by itself). The facing request 0x28c8f30 rewrites its forward (RequestFacing).
+  launch_proc checks each sub-motion and vf32 / vf34 from pr_align, pr_ifly, pr_froot, pr_motion,
+  pr_change and their inner hooks. dev/launch-17: warp init 830 checks 0 mismatches, flight 0; dev/launch-18:
+  launch_warp 1,439 updates + 5 inits 951,981 checks 0 mismatches, launch_flight 0; launch_proc on l18 lacks
+  the later hooks. dev/launch-19 (`zsh data/tmp/rec_launch19.sh`, l19.txt) has all hooks: run launch_proc,
+  launch_warp, launch_flight on it and fix mismatches. Then HostLaunch.
 - Then: the sub-motions reached (13a3e40, 13a4630, 13a4310, 13a2330, 139e660), vf34 0x139c7c0 and vf32
   0x139c090 as code, batch A 0x139e0e0; HostLaunch. perch-issue owns the driver side (board 04:00).
 - Earlier next steps: run `launch_post`, `launch_segment`, `launch_gather` on dev/launch-13; then the test set re-record

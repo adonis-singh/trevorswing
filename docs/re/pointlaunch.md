@@ -234,6 +234,35 @@ else 0x13a3e40 (basis from the hero-to-target XZ). `+0x4a0`: `+0x2e8` == 0 ? Fli
 motion over `+0x248` (0x32d1dc0, 0x32d21a0 with the layer time and duration) and Move : 0x13a2eb0(dt).
 Other phases: FlightUpdate.
 
+vf32 as ported (port/launch/proc.cpp PhaseMotion, launch_proc): vf+0xb0 0x1398fd0 copies `+0x1f4` (Target);
+vf+0xc0 0x139b230 = Mat4_Mul(PlantedWorld `+0x3c4`, `+0x304`, the plant snapshot's copy of `+0x104`). The
+intro Align basis is BasisFromDir(XZ of that matrix's row 1, (0,1,0)); the `+0x4b8` Align basis uses the
+hero-to-target XZ direction. Fly phase with `+0x2e8` != 0: TimeInPhase 0x3673d20(p, 0); `> +0x4a8` (1e30 at
+entry): 0x13a3a90(dt, 0); `< +0x4ac` (-1 at entry): 0x13a29a0; `0 < +0x4b0` (-1) or substate 2: 0x13a2eb0;
+else the warp curve: SetFrame(BasisFromDirPos(hero pos, target row 2, hero row 1)), Update(&pos (0), &dir
+(target row 2), target pos, target row 2, t = `+0x4a8`, dt), Move(pos - hero pos, dir, 0). The LayerTime and
+LayerDuration calls before it (0x139c474, 0x139c47e) are unused. 0x139e660 (when `+0x460` reaches 0): with
+`+0x500`, hero component 0xc22b210 setters 0x350c8e0 / 0x350cab0 / 0x350c7e0 / 0x350cbb0 with 3.0.
+Sub-motions:
+- Facing request 0x28c8f30(g, &fwd, &req) turns the hero immediately and rewrites `fwd`; Hold 0x13a4630 builds
+  its mover basis from the rewritten fwd (dev/launch-17 frames 5969/5970), FollowRoot passes it to the Move.
+- Align 0x13a3e40(p, dt, T, basis, a, b): t = LayerTime(0); layer root rotation lq = 0x28ccad0(g) `+4`; graph
+  pose (`g+0x5b4` quat pq, `+0x5c4` pos v); T3 = T rows 0-2; C = Inverse(QuatToMat(lq) * T3) * basis (0x8a2460
+  products, Inverse 0x3b4cd0(out, in)); f = |b-a| > 1e-4 ? Sat((t-a)/(b-a)) : t >= a ? (a < t ? 1 : 0.5) : 0;
+  F = (QuatToMat(pq) * T3) * MatSlerp(I, C, f); position = v through T; mover +0x104 = F row 1, 0x3509be0,
+  0x3514690(mover, position - hero pos, F).
+- IntroFly 0x13a2330(p, dt): probes `+0x456` / `+0x45a` (0x2beead0, Coll_GetResult) hit: `+0x404..+0x40c` and
+  `+0x41c`, `+0x420` = 0. `+0x438 = 1`. XZ speed h = robust |v.xz| + dt * `+0x41c` (>= 0); vy = v.y + dt *
+  `+0x420`, clamped to <= 0 unless v.y >= 1e-4; new v = (h along v.xz, 0 + vy); disp = average * dt; facing =
+  hero-to-target XZ (target row 2 with `+0x510`), hero forward while TimeInState < 0.1; Move(disp, facing, 0).
+- FollowRoot 0x13a4310(p, dt, flag): vel = graph root velocity `g+0x54c` in hero axes; with `+0x512` in phase
+  `+0x4b8`: -|v| * target row 2. facing = hero-to-target XZ, request {facing, flag}; MoverStandard_Move
+  0x35145b0(mover, &vel, &facing, request result, 0).
+vf34 0x139c7c0 details: 0x139e770(p, clip) = 0x28ce180(g, &h, clip, 0), instance 0x28b6720(h): `+0x4dc` =
+max(EntityConfig_Range(hero, inst, 0x3bff28c9), 0), vf+0xf8 (empty in the base vtable 0x5464540; the
+derived HeroStateZipToVent 0x546ae58 overrides vf+0xb0, +0xf8, vf32, vf33, vf34); 0x28cc150(g, h). The state's
+OnEnter (vf11 0x1399e70) calls 0x139ed80, which ends in a tail call of vf33 (SetRate returns to 0x139a28c).
+
 Motion warp (engine code, proc `+0x248`; also used by ~40 other states, e.g. pedestrians, 0x11dfcb0,
 0x121dcb0, 0x12f8d00). The flight follows the clip's root motion, warped onto the target:
 - Root motion of a clip instance: 0x28cbdd0(comp, inst, out, t0, t1) (leaf, no .pdata): out `+0x10 = 1`,
