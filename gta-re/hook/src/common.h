@@ -11,6 +11,7 @@ void log(const char* fmt, ...);
 extern uintptr_t g_image_base;
 extern uint64_t g_image_size;
 extern std::string g_repo;  // Windows path of the repo, e.g. Z:\home\...\trevorswing
+extern std::string g_dir;   // Windows path of this instance's directory: hook.log and ctl\ (gta/harness/gtalock.py RE)
 
 // ---- hooks.cpp
 struct Ctx {

@@ -143,10 +143,10 @@ static std::string handle(const std::string& line) {
 // File channel (GTA closes the process's Winsock sockets after startup, so a TCP server does not survive):
 // requests are appended to data\gta-re\ctl\in.txt as "<id> <command>\n", replies appended to out.txt as
 // "<id> <reply>\n". Both files are truncated when the DLL loads.
-static std::string g_dir;
+static std::string g_ctl;
 
 static DWORD WINAPI server(LPVOID) {
-    std::string in = g_dir + "\\in.txt", out = g_dir + "\\out.txt";
+    std::string in = g_ctl + "\\in.txt", out = g_ctl + "\\out.txt";
     long pos = 0;
     std::string buf;
     for (;;) {
@@ -179,13 +179,13 @@ static DWORD WINAPI server(LPVOID) {
 }
 
 void ctl_start() {
-    g_dir = g_repo + "\\data\\gta-re\\ctl";
-    CreateDirectoryA(g_dir.c_str(), nullptr);
+    g_ctl = g_dir + "\\ctl";
+    CreateDirectoryA(g_ctl.c_str(), nullptr);
     for (const char* name : {"\\in.txt", "\\out.txt"}) {
-        FILE* f = fopen((g_dir + name).c_str(), "wb");
-        if (!f) fatal("cannot create %s%s", g_dir.c_str(), name);
+        FILE* f = fopen((g_ctl + name).c_str(), "wb");
+        if (!f) fatal("cannot create %s%s", g_ctl.c_str(), name);
         fclose(f);
     }
-    log("control channel %s (in.txt/out.txt)", g_dir.c_str());
+    log("control channel %s (in.txt/out.txt)", g_ctl.c_str());
     CreateThread(nullptr, 0, server, nullptr, 0, nullptr);
 }

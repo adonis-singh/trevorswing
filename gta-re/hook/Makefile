@@ -5,8 +5,11 @@ CFLAGS = -O2 -I$(MH)/include -Isrc
 CXXFLAGS = $(CFLAGS) -std=c++20 -Wall -Wno-unused-function
 LDFLAGS = -shared -static -static-libgcc -static-libstdc++ -s
 OUT = ../../build/gta-re
-GTA = $(HOME)/Games/GTAV
-REPO_WIN = Z:$(subst /,\,$(abspath ../..))
+# The GTA_INSTANCE's game folder and TrevorSwingRE directory (gta/harness/gtalock.py).
+PATHS := $(shell python3 ../../gta/harness/gtalock.py paths)
+GTA = $(patsubst GTA_GAME='%',%,$(filter GTA_GAME=%,$(PATHS)))
+RE_DIR = $(patsubst GTA_RE='%',%,$(filter GTA_RE=%,$(PATHS)))
+win = Z:$(subst /,\,$(1))
 
 SRCS = src/main.cpp src/hooks.cpp src/recorder.cpp src/pad.cpp src/ctl.cpp src/tools.cpp
 MHSRCS = $(MH)/src/buffer.c $(MH)/src/hook.c $(MH)/src/trampoline.c $(MH)/src/hde/hde64.c
@@ -29,8 +32,9 @@ $(OUT)/mh/%.o: $(MH)/src/%.c
 
 # The Enhanced ASI loader loads every *.asi in the game folder; the .ini sits next to the .asi.
 install: $(OUT)/TrevorSwingRE.asi
+	mkdir -p $(RE_DIR)
 	cp $(OUT)/TrevorSwingRE.asi $(GTA)/TrevorSwingRE.asi
-	printf 'repo=%s\r\n' '$(REPO_WIN)' > $(GTA)/TrevorSwingRE.ini
+	printf 'repo=%s\r\ndir=%s\r\n' '$(call win,$(abspath ../..))' '$(call win,$(RE_DIR))' > $(GTA)/TrevorSwingRE.ini
 
 clean:
 	rm -rf $(OUT)

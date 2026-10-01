@@ -1,0 +1,35 @@
+# gta-host log
+
+GTA side: the in-game harness (gta/harness), the plugin's control channel and per-frame log (gta/plugin/src/main.cpp),
+the demo scripts and the GTA reference recordings for the exit video.
+
+## 2026-10-01
+
+- Second GTA instance gta5b (254cb758, user 22:05, docs/EFFICIENCY.md item 2). `GTA_INSTANCE=gta5b` (default gta5)
+  selects everything through `gtalock.py`: game dir ~/Games/GTAVb, prefix ~/Games/prefixes/gta5b, tmux session,
+  lock data/locks/gta5b (+ .want), control dir data/gta/gta5b/ctl, run state data/gta/gta5b/run. gta.sh reads them
+  with `gtalock.py paths`; run-gta5.sh takes GTA_GAME/GTA_PREFIX. Both copies are btrfs reflinks
+  (`cp -a --reflink=always`, 0.05 s, no extra space until written), so .asi installs and the RageOpenV pack
+  (anim/pack.py uses gtalock.GAME) stay per instance. gtalock's prefix test is exact or "/"-suffixed, and tmux
+  targets use "=name", since "gta5" is a prefix of "gta5b". build.sh takes data/locks/plugin_build (flock) and
+  renames the DLLs into place.
+  - First boot demo14-20261001-221442: free roam as Trevor in 132 s while engine-vehicle's gta5 ran. GPU memory
+    20.5 -> 27.2 GB of 32.6 GB with both games, two MSM2s and the renders; RAM 29 GB available before the boot.
+  - Read-only users of ~/Games/GTAV (dumps, volumes/run.sh, tse_game --gta) need no change; the copies are equal.
+    gta-re/session.py and engine/tools/vehicle/session.py install their .asi into ~/Games/GTAV and so run on gta5
+    only (they take the gta5 lock), which is consistent.
+- Oracle recorder (85a061c0): `log <name>` writes <name>.csv (+ clock_h/m/s, weather_from/to/mix),
+  <name>_bones.csv (all GET_ENTITY_BONE_COUNT bones: world position + rotation) and <name>_world.csv (vehicles and
+  peds within 80 m). demo14: 282 bones x 2,266 frames, 0 ragged rows, 32 MB; world 119,344 rows (86,024 peds,
+  33,320 vehicles).
+- demo14 segments: street, air_zip and launch pass. Truck fails: the host entered in swing_release at
+  swing_drop offset y = -3.3 + 0.2 x 12.18 = -0.86 and exited grounded on its first frame with an impulse on the
+  truck at the start point (ctl_out 885833291-885833293).
+  - truckprobe-20261001-222737 (parked flatbed, swing_drop 0 oy oz): from oz 4 the host exits grounded on its first
+    frame at all 10 offsets oy -5..+3; from oz 6 at oy -3.3 and -0.8 it falls (state fall) and lands on the bed,
+    ped local z 1.40. So demo13's "over the cab" diagnosis (3b22a2c3) was wrong: the host grounds 2.6 m above the
+    bed. Handed to swing-host; demo_video drops from 6 m.
+- TrevorSwingRE per instance: TrevorSwingRE.ini gets dir=<instance dir> (gtalock RE: data/gta-re for gta5,
+  data/gta-re/gta5b for gta5b) holding hook.log and ctl/. gta-re/hook/Makefile install, gta-re/ctl.py and
+  gta-re/session.py follow GTA_INSTANCE. Test: `GTA_INSTANCE=gta5b gta-re/session.py start --menu`, ctl.py ping and
+  frame answered, hook.log in data/gta-re/gta5b, stop removed the .asi from ~/Games/GTAVb.

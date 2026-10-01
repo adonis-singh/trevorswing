@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Client for TrevorSwingRE.asi's control channel (data/gta-re/ctl/in.txt -> out.txt). Commands:
+"""Client for TrevorSwingRE.asi's control channel (in.txt -> out.txt in ctl/ of the GTA_INSTANCE's TrevorSwingRE
+directory, gta/harness/gtalock.py RE; data/gta-re/ctl for gta5). Commands:
 gta-re/hook/src/ctl.cpp and gta-re/hook/README.md.
 
   gta-re/ctl.py ping | frame | stats | polls | base | rec_stop | wait_script
@@ -13,7 +14,10 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-CTL = REPO / "data/gta-re/ctl"
+sys.path.insert(0, str(REPO / "gta/harness"))
+import gtalock  # noqa: E402
+
+CTL = gtalock.RE / "ctl"
 PATH_ARGS = {"dump": [1], "load": [1], "script": [1], "natives": [2, 3]}
 
 

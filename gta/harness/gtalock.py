@@ -4,7 +4,7 @@
 GTA_INSTANCE picks the instance (default gta5): gta5 for side-by-side renders (sidebyside first), gta5b for
 recordings (AGENTS.md 'Working faster'). They run at the same time, each with its own game directory (gta5b's is a
 btrfs reflink copy of ~/Games/GTAV, so .asi installs do not leak between them), Wine prefix, tmux session, lock,
-control directory and run state.
+control directory, run state and TrevorSwingRE directory.
 
   gtalock.py lock OWNER    take the lock (removes it first if stale: owner file > 45 min old, no game running)
   gtalock.py want OWNER    priority claim (renders, AGENTS.md 'Working faster'): until OWNER takes the lock,
@@ -12,7 +12,7 @@ control directory and run state.
   gtalock.py unlock        release it (the game must be stopped)
   gtalock.py status        print the holder, or "free"
   gtalock.py require       exit 1 unless GTA_OWNER holds the lock (used by gta.sh start and boot.py)
-  gtalock.py paths         the instance's paths as shell assignments (gta.sh)
+  gtalock.py paths         the instance's paths as shell assignments (gta.sh, gta-re/hook/Makefile)
 
 Starting GTA (gta.sh start, boot.py, session.py) requires `gtalock.py lock <workstream>` first and
 GTA_OWNER=<workstream> in the environment.
@@ -24,14 +24,17 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-INSTANCES = {"gta5": {"game": "GTAV", "ctl": "data/gta/ctl", "run": "data/gta/run"},
-             "gta5b": {"game": "GTAVb", "ctl": "data/gta/gta5b/ctl", "run": "data/gta/gta5b/run"}}
+# re: TrevorSwingRE.asi's directory (hook.log, ctl/), the .ini's dir= key (gta-re/hook/Makefile install).
+INSTANCES = {"gta5": {"game": "GTAV", "ctl": "data/gta/ctl", "run": "data/gta/run", "re": "data/gta-re"},
+             "gta5b": {"game": "GTAVb", "ctl": "data/gta/gta5b/ctl", "run": "data/gta/gta5b/run",
+                       "re": "data/gta-re/gta5b"}}
 INSTANCE = os.environ.get("GTA_INSTANCE", "gta5")
 assert INSTANCE in INSTANCES, f"GTA_INSTANCE={INSTANCE} is not one of {list(INSTANCES)}"
 GAME = Path.home() / "Games" / INSTANCES[INSTANCE]["game"]
 PREFIX = Path.home() / "Games" / "prefixes" / INSTANCE
 CTL = ROOT / INSTANCES[INSTANCE]["ctl"]
 RUN = ROOT / INSTANCES[INSTANCE]["run"]
+RE = ROOT / INSTANCES[INSTANCE]["re"]
 LOCK = ROOT / "data" / "locks" / INSTANCE
 WANT = ROOT / "data" / "locks" / f"{INSTANCE}.want"
 STALE_S = 45 * 60
@@ -138,7 +141,7 @@ def main() -> None:
             print(e, file=sys.stderr)
             sys.exit(1)
     elif cmd == ["paths"]:
-        print(f"GTA_INSTANCE={INSTANCE} GTA_GAME='{GAME}' GTA_PREFIX='{PREFIX}' GTA_CTL='{CTL}' GTA_RUN='{RUN}'")
+        print(f"GTA_INSTANCE={INSTANCE} GTA_GAME='{GAME}' GTA_PREFIX='{PREFIX}' GTA_CTL='{CTL}' GTA_RUN='{RUN}' GTA_RE='{RE}'")
     else:
         print(__doc__, file=sys.stderr)
         sys.exit(2)

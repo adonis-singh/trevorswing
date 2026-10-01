@@ -5,9 +5,9 @@ Hook DLL for `GTA5_Enhanced.exe` 1.0.1158.13, same design and recording format a
 MinHook (vendored in `harness/hook/third_party/minhook`, used read-only).
 
     make -C gta-re/hook                 # build/gta-re/TrevorSwingRE.asi
-    gta-re/session.py start [--menu]    # gta5 lock, install .asi + .ini into ~/Games/GTAV, boot (or landing page only)
+    gta-re/session.py start [--menu]    # lock, install .asi + .ini into the game folder, boot (or landing page only)
     gta-re/session.py reset             # teleport Trevor back to Legion Square (gta plugin's tp)
-    gta-re/ctl.py <command ...>         # control channel (files in data/gta-re/ctl)
+    gta-re/ctl.py <command ...>         # control channel (files in <dir>/ctl)
     gta-re/session.py stop              # stop GTA, remove the .asi and .ini, release the lock
 
 ## Loading
@@ -16,15 +16,17 @@ The Enhanced ASI loader (Alexander Blade's `xinput1_4.dll` proxy in the game fol
 loads every `*.asi` in the game folder at startup. `session.py` copies `TrevorSwingRE.asi` and `TrevorSwingRE.ini`
 there only for gta-re sessions and removes them afterwards, so other workstreams' games never load it.
 
-`TrevorSwingRE.ini` (written by `make install`): `repo=<Windows path of the repo>`.
-Log: `data/gta-re/hook.log`. Any error (bad spec line, hook failure) calls `fatal`, which logs and ends the game.
+GTA_INSTANCE (`gta/harness/gtalock.py`, default gta5) picks the game folder and `<dir>`: data/gta-re for gta5,
+data/gta-re/gta5b for gta5b. `TrevorSwingRE.ini` (written by `make install`): `repo=<Windows path of the repo>`,
+`dir=<Windows path of <dir>>`.
+Log: `<dir>/hook.log`. Any error (bad spec line, hook failure) calls `fatal`, which logs and ends the game.
 
 At load the DLL only hooks `XInputGetState` in `C:\windows\system32\xinput1_4.dll` and starts the control thread.
 Pad injection is on from the start (GTA stops polling a pad index that was not connected at startup); every poll of
 pad 0 is one frame tick (once per game frame in free roam, from RVA 0x6d9844 on the game update thread).
 
 Control channel: GTA closes the process's Winsock sockets after startup, so control goes through files.
-`gta-re/ctl.py` appends `<id> <command>` lines to `data/gta-re/ctl/in.txt`; the DLL polls it every 5 ms and appends
+`gta-re/ctl.py` appends `<id> <command>` lines to `<dir>/ctl/in.txt`; the DLL polls it every 5 ms and appends
 `<id> <reply>` to `out.txt`. Both files are truncated when the DLL loads. `CTL_TIMEOUT` (s) sets the client timeout;
 quote bracket expressions in zsh. Hooks in the game's code are installed later with `load <spec>`: the exe's code
 sections are encrypted on disk and decrypted at startup (`docs/re-gta/protection.md`).

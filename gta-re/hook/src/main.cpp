@@ -1,5 +1,6 @@
 // TrevorSwingRE.asi: GTA V Enhanced oracle recorder, loaded by the Enhanced ASI loader (xinput1_4.dll proxy).
-// Config: TrevorSwingRE.ini next to the .asi, 'key=value' lines: repo (Windows path of the repo).
+// Config: TrevorSwingRE.ini next to the .asi, 'key=value' lines: repo (Windows path of the repo) and dir (Windows
+// path of the game instance's directory for hook.log and ctl\, which exists).
 // At load it only hooks XInputGetState (pass-through until 'pad on') and starts the control server; code hooks
 // are installed later with 'load <spec>' because GTA5_Enhanced.exe's code is still encrypted at load time.
 #include <cstdarg>
@@ -13,6 +14,7 @@
 uintptr_t g_image_base;
 uint64_t g_image_size;
 std::string g_repo;
+std::string g_dir;
 static FILE* g_log;
 static CRITICAL_SECTION g_log_cs;
 
@@ -61,11 +63,9 @@ static std::map<std::string, std::string> read_ini(HMODULE self) {
 static void init(HMODULE self) {
     auto ini = read_ini(self);
     g_repo = ini.at("repo");
-    std::string dir = g_repo + "\\data\\gta-re";
-    CreateDirectoryA((g_repo + "\\data").c_str(), nullptr);
-    CreateDirectoryA(dir.c_str(), nullptr);
+    g_dir = ini.at("dir");
     InitializeCriticalSection(&g_log_cs);
-    g_log = fopen((dir + "\\hook.log").c_str(), "w");
+    g_log = fopen((g_dir + "\\hook.log").c_str(), "w");
     if (!g_log) TerminateProcess(GetCurrentProcess(), 4);
     g_image_base = (uintptr_t)GetModuleHandleA(nullptr);
     auto* nt = (IMAGE_NT_HEADERS64*)(g_image_base + ((IMAGE_DOS_HEADER*)g_image_base)->e_lfanew);

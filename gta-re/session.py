@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """GTA session for the gta-re workstream through gta/harness (lock: gta/harness/gtalock.py).
 
-  gta-re/session.py start [--menu]   take the gta5 lock, install TrevorSwingRE.asi(+.ini) into the game folder,
+  gta-re/session.py start [--menu]   take the lock, install TrevorSwingRE.asi(+.ini) into the game folder,
                                      boot with gta/harness/boot.py (Trevor downtown) or, with --menu, only
                                      gta.sh start (landing page; enough for dumps)
   gta-re/session.py reset            teleport Trevor back to the boot spot (Legion Square) and snap the camera behind him
   gta-re/session.py stop             gta/harness/gta.sh stop, remove TrevorSwingRE.asi, release the lock
 
-The .asi is only in the game folder during gta-re sessions, so other workstreams' games never load it.
+The .asi is only in the game folder during gta-re sessions, so other workstreams' games never load it. GTA_INSTANCE
+(gta/harness/gtalock.py) picks the game: gta5 (default) or gta5b.
 """
 import os
 import subprocess
@@ -18,10 +19,11 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 OWNER = "gta-re"
 HARNESS = REPO / "gta/harness"
-GTA = Path.home() / "Games/GTAV"
 ENV = dict(os.environ, GTA_OWNER=OWNER)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ctl  # noqa: E402
+
+GTA = ctl.gtalock.GAME
 
 
 def start(menu):
