@@ -25,7 +25,7 @@ target_include_directories(wallrun_contour_oracle PRIVATE ${TS_HOST} ${PROJECT_S
 
 # GTA host wall run (gta/plugin/src/msm2host/wallrun.cpp) on Linux over a box world.
 add_executable(wallrun_host wallrun_host.cpp ${TS_HOST}/wallrun.cpp ${TS_HOST}/wallprobe.cpp ${TS_HOST}/tminput.cpp
-               ${TS_HOST}/contour.cpp)
+               ${TS_HOST}/contour.cpp ${TS_HOST}/predict.cpp)
 target_link_libraries(wallrun_host PRIVATE msm2port tsrec)
 target_include_directories(wallrun_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 add_test(NAME wallrun_box_ledge COMMAND ${PROJECT_SOURCE_DIR}/volumes/.venv/bin/python

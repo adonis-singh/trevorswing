@@ -2,10 +2,16 @@
 // (port/wallrun): the entry TransitionWallRun 0x1127070 over HostWallHunter, OnEnter 0x14211e0, CheckTransitions
 // 0x1422150 with the wall jump TransitionJump 0x1111680, Motion 0x1428000 with its message's receiver 0x141fd10,
 // the batch 0x1423230 and OnExit 0x1422f60, over the HostWallProbe of the hero, whose ledge contour searches run
-// over the LS LedgePaths (HostContourWorld) and the hero's LedgePathHunter. Measured frame order
-// (dev/wallrun-dev5):
+// over the LS LedgePaths (HostContourWorld) and the hero's LedgePathHunter. The wall run's jump up the wall
+// (TransitionWallRunJump 0x1129240) runs HeroStateWallRunJump here too (msm2/wallrun_jumpstate.h): driver OnEnter
+// 0x141afb0 and processor OnEnter 0x1419aa0, CheckTransitions 0x141b0d0 (back into the wall run through 0x1414610,
+// or Fall), the batches and both OnExits. Measured frame order (dev/wallrun-dev5, dev/wallrun-dev7):
 //   entry frame:  previous state's CheckTransitions -> start() [TransitionWallRun, OnEnter] -> motion() -> batch()
 //   wall run:     check() (true: left, OnExit ran) or motion() -> batch()
+//   jump entry:   check() [wall run CheckTransitions, OnExit, jump OnEnters] -> motion() -> batch() of the jump
+//   jump:         check() [0x141b0d0] -> motion() [batch 0x141b790: motion 0x141ba30, receiver 0x1419ce0] ->
+//                 batch() [processor 0x141a8b0, vf20 0x1419f70, driver vf19 0x141b5f0, vf20]
+//   landing:      check() [0x141b0d0, jump OnExits, wall run OnEnter] -> motion() -> batch() of the wall run
 // The hunter and the probe run every frame (hunterFrame() before the states, probeFrame() after them); their
 // queries resolve at issue time over World::sweep and are read on a later frame, as in MSM2. The driver, its
 // OnEnter request, the receiver state, the mover, the configs and the clips come from a snapshot of MSM2
@@ -17,11 +23,13 @@
 // MSM2 here (each marked STAND-IN in wallrun.cpp): the steering assistant pull (its +0x364 is 0), the anim graph
 // (the clip player times the snapshot's clips, the receiver's animation part 0x1420730 only switches clips), the
 // facing request 0x28c8f30 (declined), ValidateWallRunPositionForSwing 0x113e080 (true), the HeroMoverManager
-// velocity (zero), the camera, sounds and the ability lock bookkeeping beyond WallRunHost::lock. The exits to
-// states the host does not run (wall run jump, leap, top mount, ledge, vault, corner sling and hook, lane jumps,
-// wall crawl, launch, vent, tunnel, swim, run, idle) decline.
+// velocity (zero), the camera, sounds and the ability lock bookkeeping beyond WallRunHost::lock; in the jump the
+// MSM2 mover attach and flags, the anim events and landing effects (none fire) and the jump clip's time (it
+// advances at the rate the processor sets). The exits to states the host does not run (top crest, leap, top mount,
+// ledge, vault, corner sling and hook, lane jumps, wall crawl, launch, vent, tunnel, swim, run, idle) decline.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -35,7 +43,9 @@
 #include "msm2/wallrun.h"
 #include "msm2/wallrun_entry.h"
 #include "msm2/wallrun_jump.h"
+#include "msm2/wallrun_jumpstate.h"
 #include "msm2/wallrun_wrjump.h"
+#include "predict.h"
 #include "tminput.h"
 #include "wallprobe.h"
 
@@ -63,6 +73,11 @@ struct WallRunTuning {
     float refreshPeriod;
     uint32_t jumpTypeId;
     std::map<uint32_t, msm2::wallrun::AnimClipInfo> clips;
+    alignas(16) msm2::wallrun::WallRunJumpLocal jumpDrv;
+    msm2::wallrun::WallRunJumpEnterRequest jumpReq;
+    alignas(16) msm2::wallrun::WallRunJumpRemote jumpProc;
+    msm2::WallRunEnterRequest reentryReq;
+    std::map<uint32_t, std::array<float, 2>> jumpClips;  // by anim: ranges 0x4ca735f3, 0x85074850
 };
 std::unique_ptr<WallRunTuning> loadWallRunTuning(const std::string& path);
 
@@ -86,8 +101,8 @@ class WallRunHost {
 public:
     virtual ~WallRunHost() = default;
     virtual bool trackerF3e4() = 0;  // 0xf31010: HeroTraversalTracker +0x3e4 > 0
-    // 0xf331d0: tracker +0x104 = normal, +0x110 = velDir, +0x11c = dir.
-    virtual void trackerWallInfo(const Vec3& normal, const Vec3& velDir, const Vec3& dir) = 0;
+    // 0xf331d0: tracker +0x104 = normal, +0x110 = velDir, +0x11c = *dir (unchanged when dir is null).
+    virtual void trackerWallInfo(const Vec3& normal, const Vec3& velDir, const Vec3* dir) = 0;
     // OnEnter: tracker +0x104 = normal, +0x110 = velDir; returns tracker +0x3bc.
     virtual float trackerEnterWallInfo(const Vec3& normal, const Vec3& velDir) = 0;
     virtual float trackerF128() = 0;              // tracker +0x128
@@ -99,6 +114,9 @@ public:
     virtual float heroGravity() = 0;              // 0xf2fcf0(actor)
     // HeroStateJump requested by TransitionJump with jump data `d` (type 0x14); true when the host took it.
     virtual bool jump(const msm2::state::FallData& d) = 0;
+    // HeroStateFall requested by the wall run jump's CheckTransitions: HTM +0xb0 TransitionFall 0x1103dc0(tm,
+    // &zero3, 1, 0); true when the host took it.
+    virtual bool fall() = 0;
 };
 
 class HostWallRun {
@@ -113,22 +131,27 @@ public:
     // HTM +0x5c8 TransitionWallRun(flags, dir, anim, minSpeed) from another state's CheckTransitions. true: the
     // wall run state was requested and OnEnter ran (then motion() and batch() this frame).
     bool start(uint32_t flags, const Vec3* dir, uint32_t anim, float minSpeed, const WallRunFrame& f, WallRunHost& h);
-    // CheckTransitions 0x1422150. true: a transition was taken through `h` and OnExit 0x1422f60 ran.
+    // CheckTransitions of the current state (wall run 0x1422150, jump 0x141b0d0). true: a transition out was taken
+    // through `h` and the OnExits ran. The wall run's jump and the jump's landing back on the wall switch states
+    // here and return false.
     bool check(const WallRunFrame& f, WallRunHost& h);
     struct Motion {
         Vec3 disp;    // hero displacement this frame (MoverStandard_Move from the receiver)
         Vec3 facing;  // hero forward
     };
-    // Motion 0x1428000 and the receiver 0x141fd10 of its message.
+    // Wall run: Motion 0x1428000 and the receiver 0x141fd10 of its message. Jump: the batch 0x141b790.
     Motion motion(const WallRunFrame& f, WallRunHost& h);
-    // Batch 0x1423230.
+    // Wall run: batch 0x1423230. Jump: the processor's prediction and vf20, the driver's vf19, vf20.
     void batch(const WallRunFrame& f, WallRunHost& h);
-    // HostWallProbe frame with the wall run's basis (inactive outside the wall run), then its contour searches
-    // (phase 5) over f.ledgeHunter, every frame after the states.
+    // HostWallProbe frame with the current state's basis (wall run: vel_dir, normal, disp; jump: 0x141a4a0 up,
+    // -grav_dir; inactive outside both), then its contour searches (phase 5) over f.ledgeHunter, every frame after
+    // the states.
     void probeFrame(const WallRunFrame& f);
 
-    bool active() const;
+    bool active() const;   // in the wall run or its jump
+    bool jumping() const;  // in HeroStateWallRunJump
     const msm2::WallRunMove& driver() const;
+    const msm2::wallrun::WallRunJumpLocal& jumpDriver() const;
     const HostWallHunter& hunter() const;
     HostWallHunter& hunter();
     WallProbeWorld& probeWorld();

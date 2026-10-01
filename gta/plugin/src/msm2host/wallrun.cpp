@@ -58,7 +58,7 @@ std::unique_ptr<WallRunTuning> loadWallRunTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSWR0002", 8) != 0) throw std::runtime_error("bad wall run tuning magic " + path);
+    if (std::memcmp(magic, "TSWR0003", 8) != 0) throw std::runtime_error("bad wall run tuning magic " + path);
     auto t = std::make_unique<WallRunTuning>();
     take(&t->drv, sizeof t->drv);
     take(&t->req, sizeof t->req);
@@ -94,6 +94,14 @@ std::unique_ptr<WallRunTuning> loadWallRunTuning(const std::string& path) {
         take(c.events, sizeof c.events);
         take(c.range, sizeof c.range);
     }
+    take(&t->jumpDrv, sizeof t->jumpDrv);
+    take(&t->jumpReq, sizeof t->jumpReq);
+    take(&t->jumpProc, sizeof t->jumpProc);
+    take(&t->reentryReq, sizeof t->reentryReq);
+    for (uint32_t n = u32(); n--;) {
+        const uint32_t anim = u32();
+        take(t->jumpClips[anim].data(), 8);
+    }
     if (o != b.size()) throw std::runtime_error("trailing bytes in wall run tuning file " + path);
     // STAND-IN: no steering assistant targets on the host; +0x364 0 makes 0xf656a0 report none.
     t->assistant.f364 = 0.0f;
@@ -106,28 +114,40 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
                                  wr::WallRunRemoteCalls,
                                  wr::WallRunEntryCalls,
                                  wr::WallJumpCalls,
-                                 wr::WallRunJumpCalls {
+                                 wr::WallRunJumpCalls,
+                                 wr::WallRunJumpLocalCalls,
+                                 wr::WallRunJumpRemoteCalls {
     std::unique_ptr<WallRunTuning> t;
     WallProbeWorld pw;
     HostWallHunter hunter;
     HostWallProbe probe;
     HostContourWorld contour;
+    HostPredict predictor;
     alignas(16) WallRunMove d{};
     alignas(16) msm2::WallRunRemote remote{};
     msm2::WallRunMover mover{};
+    // The mover image the predictor reads: MoverStandard up to +0x460 (platform clamp off).
+    uint8_t predMover[0x470] = {};
     alignas(16) msm2::WallRunProbe wprobe{};
+    alignas(16) wr::WallRunJumpLocal jd{};
+    alignas(16) wr::WallRunJumpRemote jp{};
     bool on = false;
+    bool jumping = false;
     double enterTime = 0;
-    // Clip player (STAND-IN for the anim graph): the clip last started and when.
+    // Clip player (STAND-IN for the anim graph): the clip last started, when, and its time at the last rate change.
     uint32_t clipHash = 0;
     float clipLength = 1.0f;
     double clipStart = 0;
+    float clipT0 = 0.0f;
+    float clipRate = 1.0f;
     // This call's frame and host.
     const WallRunFrame* f = nullptr;
     WallRunHost* h = nullptr;
-    // The entry's request, the receiver's move.
+    // The entry's or re-entry's request, the jump's request, the receiver's move.
     bool requested = false;
     msm2::WallRunEnterRequest req{};
+    bool jumpRequested = false;
+    wr::WallRunJumpEnterRequest jreq{};
     Motion moved{};
     bool hasMove = false;
 
@@ -147,7 +167,10 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         clipHash = hash;
         clipLength = length;
         clipStart = f->now;
+        clipT0 = 0.0f;
+        clipRate = 1.0f;
     }
+    float clipElapsed() const { return clipT0 + static_cast<float>(f->now - clipStart) * clipRate; }
     void syncProbe() { std::memcpy(&wprobe, &probe.state(), sizeof(msm2::wallprobe::WallContourProbe)); }
 
     // WallRunWorld
@@ -166,7 +189,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     }
     bool CurrentClip(wr::AnimClip* c) override {
         if (!clipHash) return false;
-        const float e = static_cast<float>(f->now - clipStart);
+        const float e = clipElapsed();
         c->hash = clipHash;
         c->length = clipLength;
         c->phase = clipHash == kLoopClip ? std::fmod(e, clipLength) / clipLength : std::fmin(e / clipLength, 1.0f);
@@ -186,7 +209,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     uint8_t HeroA0() override { return 1; }
     uint8_t HeroA8() override { return 0; }
     float AnimTime() override {
-        const float e = static_cast<float>(f->now - clipStart);
+        const float e = clipElapsed();
         return clipHash == kLoopClip ? std::fmod(e, clipLength) : std::fmin(e, clipLength);
     }
     // STAND-IN: the facing request is declined (the slerp toward the target runs instead).
@@ -221,7 +244,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     float VolumeStickFloor() override { unreachable("override volume"); }
     Mat4 CameraMatrix() override { return f->camera; }
     wr::CacheMarkup BackOffMarkup() override { return {false, 0}; }
-    void WallInfo(const Vec3& n, const Vec3& v, const Vec3& dir) override { h->trackerWallInfo(n, v, dir); }
+    void WallInfo(const Vec3& n, const Vec3& v, const Vec3& dir) override { h->trackerWallInfo(n, v, &dir); }
     double GameDt() override { return f->dt; }
     bool ReadSideRecord(wr::SideRecord*) override { return false; }
     Vec3 SideAxis() override { unreachable("side-step record"); }
@@ -398,8 +421,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     void Consume() override { f->input->consume(kJump, 0.0f, 0, false); }
     void ClearB48() override { f->tm->fb48 = 0; }
 
-    // WallRunJumpCalls. The ledge contour is valid only with a LedgePathHunter (WallRunFrame::ledgeHunter);
-    // the two requests are not hosted yet.
+    // WallRunJumpCalls. The ledge contour is valid only with a LedgePathHunter (WallRunFrame::ledgeHunter).
     float JumpWindow() override { return h->trackerF128(); }
     bool Pressed(float window) override { return f->input->pressed(kJump, window, false, true); }
     const msm2::wallprobe::ContourResult& LedgeContour() override {
@@ -408,9 +430,117 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         return probe.state().contour[1].result;
     }
     void StampA44() override { tmSet<uint32_t>(*f->tm, 0xa44, f->frame); }
-    bool TopCrest(const msm2::wallprobe::ContourResult&, float) override { unreachable("wall run top crest"); }
-    uint32_t WallEntityKey() override { unreachable("wall run jump entity"); }
-    bool RequestJump(const wr::WallRunJumpRequest&) override { unreachable("HeroStateWallRunJump"); }
+    bool TopCrest(const msm2::wallprobe::ContourResult&, float) override { return false; }
+    uint32_t WallEntityKey() override { return 0; }  // the host's walls are not entities
+    // The constructor 0x141a320's bytes are the recorded request's; 0x14140a0 / 0x141a690 store entity space,
+    // which is world space for the host's walls.
+    bool RequestJump(const wr::WallRunJumpRequest& q) override {
+        jreq = t->jumpReq;
+        jreq.wall_ref = q.handle;
+        jreq.point = q.point;
+        jreq.normal = q.normal;
+        jreq.vel = q.vel;
+        jreq.anim = q.anim;
+        jreq.grav = q.f58;
+        jreq.grav_down = q.f58;
+        jumpRequested = true;
+        return true;
+    }
+
+    // WallRunJumpLocalCalls
+    const wr::WallRunJumpRemote& Remote() override { return jp; }
+    const wr::WallRunJumpRemote& RemoteComponent() override { return jp; }
+    float TimeScale() override { return 1.0f; }
+    bool InPhase() override { return false; }  // STAND-IN: 0x3673dc0(this, 0), false on every recorded call
+    bool Fall() override { return h->fall(); }
+    void CameraJumpEnter() override {}
+    uint64_t MessageDesc(const char*) override { return 0; }
+    void CameraJumpExit() override {}
+    void SendJumpAction(const Vec3& disp, const Vec3& forward, float grav) override {
+        wr::JumpProcReceive(jp, {disp, forward, grav}, *this);
+    }
+    // The constructor 0x14204d0's bytes are the recorded re-entry's.
+    bool RequestWallRun(const wr::WallRunReentry& q) override {
+        req = t->reentryReq;
+        req.wall_ref = q.handle;
+        req.point = q.point;
+        req.normal = q.normal;
+        req.vel_dir = q.vel_dir;
+        req.speed = q.speed;
+        req.min_speed = q.min_speed;
+        req.anim_override = q.anim_override;
+        req.timer238 = q.timer238;
+        req.anim_start = q.anim_start;
+        req.anim_keep_clip = q.anim_keep_clip;
+        reinterpret_cast<uint8_t*>(&req)[0x6a] = q.f6a;
+        reinterpret_cast<uint8_t*>(&req)[0x6c] = q.f6c;
+        req.f2f2 = q.f2f2;
+        req.flatten = q.flatten;
+        requested = true;
+        return true;
+    }
+
+    // WallRunJumpRemoteCalls
+    void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach or flags on the host
+    void MoverFlagsSet() override {}
+    void MoverFlagsClear() override {}
+    void MoverWallDetach() override {}
+    void ExitA8() override {}
+    void WallInfo(const Vec3& n, const Vec3& v) override { h->trackerWallInfo(n, v, nullptr); }
+    uint64_t ClipLookup(uint32_t anim) override {
+        if (!t->jumpClips.count(anim)) throw std::runtime_error("wall run jump clip " + std::to_string(anim) + " not in the snapshot");
+        return anim;
+    }
+    float ClipRange(uint64_t clip, uint32_t hash) override {
+        const std::array<float, 2>& r = t->jumpClips.at(static_cast<uint32_t>(clip));
+        if (hash == 0x4ca735f3) return r[0];
+        if (hash == 0x85074850) return r[1];
+        unreachable("jump clip range");
+    }
+    float ClipLength(uint64_t) override { unreachable("jump clip length (its land range is set)"); }
+    // STAND-IN: the jump clip's length is not in the snapshot; its end range is set, so AnimLength is not read.
+    void AnimRequest(uint32_t anim) override { startClip(anim, INFINITY); }
+    float AnimRate() override { return clipRate; }
+    float AnimLength() override { unreachable("jump clip length (its end range is set)"); }
+    void SetAnimRate(float rate) override {
+        clipT0 = clipElapsed();
+        clipStart = f->now;
+        clipRate = rate;
+    }
+    void RegisterEvents() override {}  // STAND-IN: no anim graph events, so JumpEvent never runs
+    void Move(const Vec3& disp, const Vec3& forward) override { MoverMove(disp, forward); }
+    float Dt() override { return f->dt; }
+    float LandOffset() override {
+        float v;
+        std::memcpy(&v, reinterpret_cast<const uint8_t*>(&t->run) + 0xb0, 4);
+        return v;
+    }
+    Vec3 ActorPosition() override { return row(f->hero, 3); }
+    void Predict(msm2::predict::TrajectoryResult& r, const msm2::predict::PredictArgs& a) override {
+        std::memcpy(predMover, &mover, sizeof mover);
+        predictor.predict(*pw.world, predMover, a);
+        r = predictor.result();
+    }
+    bool HasEffects() override { return false; }
+    void StopEffect(uint32_t*) override { unreachable("landing effect"); }
+    void StartEffect(uint32_t*, uint8_t) override { unreachable("landing effect"); }
+    void PlaceEffect(uint32_t, uint32_t, const Vec3&) override { unreachable("landing effect"); }
+
+    void enterJump() {
+        jumping = true;
+        enterTime = f->now;
+        syncProbe();
+        jd = t->jumpDrv;
+        jp = t->jumpProc;
+        wr::JumpOnEnter(jd, jreq, *this);
+        wr::JumpProcEnter(jp, jreq, *this);
+        predictor.reset(true);
+    }
+    void exitJump() {
+        wr::JumpOnExit(*this);
+        wr::JumpProcExit(jp, *this);
+        jumping = false;
+    }
 };
 
 HostWallRun::HostWallRun(const std::string& tuningPath, World& world, tslp::LedgeWorld& ledges)
@@ -425,6 +555,7 @@ void HostWallRun::reset() {
     m.remote = m.t->remote;
     m.mover = m.t->mover;
     m.on = false;
+    m.jumping = false;
     m.clipHash = 0;
     m.hunter.reset();
     m.probe.reset();
@@ -472,8 +603,27 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
     if (!m.on) throw std::logic_error("wall run: check outside the wall run");
     m.bind(f, h);
     m.syncProbe();
+    if (m.jumping) {
+        m.requested = false;
+        const wr::WallRunReentryTm rt{tmGet<Vec3>(*f.tm, 0xb04), tmGet<float>(*f.tm, 0xb10)};
+        if (!wr::JumpCheckTransitions(m.jd, m.wprobe, rt, m)) return false;
+        m.exitJump();
+        if (!m.requested) {
+            m.on = false;
+            return true;
+        }
+        m.enterTime = f.now;
+        m.syncProbe();
+        wr::OnEnter(m.d, m.req, m);
+        return false;
+    }
+    m.jumpRequested = false;
     if (!wr::CheckTransitions(m.d, m.wprobe, m, m)) return false;
     wr::OnExit(m.d, true, m);
+    if (m.jumpRequested) {
+        m.enterJump();
+        return false;
+    }
     m.on = false;
     return true;
 }
@@ -484,7 +634,10 @@ HostWallRun::Motion HostWallRun::motion(const WallRunFrame& f, WallRunHost& h) {
     m.bind(f, h);
     m.syncProbe();
     m.hasMove = false;
-    wr::Motion(m.d, m.wprobe, m.mover, m.Configs(m.d.cfg_sel0, m.d.cfg_sel1), f.dt, m);
+    if (m.jumping)
+        wr::JumpUpdate(m.jd, f.dt, m);
+    else
+        wr::Motion(m.d, m.wprobe, m.mover, m.Configs(m.d.cfg_sel0, m.d.cfg_sel1), f.dt, m);
     if (!m.hasMove) throw std::logic_error("wall run: Motion sent no displacement");
     return m.moved;
 }
@@ -492,7 +645,14 @@ HostWallRun::Motion HostWallRun::motion(const WallRunFrame& f, WallRunHost& h) {
 void HostWallRun::batch(const WallRunFrame& f, WallRunHost& h) {
     Impl& m = *m_;
     m.bind(f, h);
-    wr::Batch(m.d, m);
+    if (!m.jumping) {
+        wr::Batch(m.d, m);
+        return;
+    }
+    wr::JumpProcPredict(m.jp, m);
+    wr::JumpProcFrame(m.jp, m);
+    wr::JumpRefresh(m.jd, m);
+    wr::JumpProcFrame(m.jp, m);
 }
 
 void HostWallRun::probeFrame(const WallRunFrame& f) {
@@ -500,16 +660,23 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
     m.pw.actor = row(f.hero, 3);
     msm2::wallprobe::WallBasis b{};
     b.active = m.on;
-    b.up = m.on ? m.d.vel_dir : Vec3{0.0f, 1.0f, 0.0f};
-    b.rawNormal = m.d.normal;
-    b.offset = m.on ? m.d.disp : Vec3{0.0f, 0.0f, 0.0f};
+    if (m.jumping) {
+        b.up = wr::JumpProbeUp(m.jp);
+        b.rawNormal = -m.jp.grav_dir;
+    } else {
+        b.up = m.on ? m.d.vel_dir : Vec3{0.0f, 1.0f, 0.0f};
+        b.rawNormal = m.d.normal;
+        b.offset = m.on ? m.d.disp : Vec3{0.0f, 0.0f, 0.0f};
+    }
     m.probe.frame(b, f.dt, m.pw);
     m.contour.setHunter(f.ledgeHunter);
     m.probe.contours(m.pw, m.contour);
 }
 
 bool HostWallRun::active() const { return m_->on; }
+bool HostWallRun::jumping() const { return m_->jumping; }
 const WallRunMove& HostWallRun::driver() const { return m_->d; }
+const wr::WallRunJumpLocal& HostWallRun::jumpDriver() const { return m_->jd; }
 const HostWallHunter& HostWallRun::hunter() const { return m_->hunter; }
 HostWallHunter& HostWallRun::hunter() { return m_->hunter; }
 WallProbeWorld& HostWallRun::probeWorld() { return m_->pw; }

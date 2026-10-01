@@ -5,8 +5,12 @@
 // (MSM2 takes no wall jump running up with the stick into the wall or idle) and checks the wall jump (HeroStateJump
 // request of jump type 0x14, away from the face). The face's top edge is a roof edge LedgePath
 // (tests/wallrun/gen_box_ledge.py) and a LedgePathHunter (as HostPerch's) runs every frame: the first run checks
-// that the wall probe's ledge contour (contour 1, what the wall run jump reads) finds it near the top.
-// Usage: wallrun_host [tuning .twr] [buttons .tbc] [box ledge .tslp]
+// that the wall probe's ledge contour (contour 1, what the wall run jump reads) finds it near the top. A third run
+// keeps the stick into the face and taps A low on it, with the roof edge far above: HeroStateWallRunJump hops up
+// the face and lands back in the wall run.
+// Usage: wallrun_host <tuning .twr> <buttons .tbc> <box ledge .tslp>
+#include <stdexcept>
+#include <string>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -104,15 +108,19 @@ struct InputHost final : TmInputHost {
 
 struct Host final : WallRunHost {
   Vec3 info104{}, info110{}, info11c{};
-  int locks = 0, jumpBlends = 0, jumpExits = 0, jumps = 0;
+  int locks = 0, jumpBlends = 0, jumpExits = 0, jumps = 0, falls = 0;
+  float wallTime = 0.0f;  // tracker +0x128: time in the wall run (the wall run jump's press window)
   st::FallData jumpData{};
   bool trackerF3e4() override { return false; }
-  void trackerWallInfo(const Vec3& n, const Vec3& v, const Vec3& d) override { info104 = n, info110 = v, info11c = d; }
+  void trackerWallInfo(const Vec3& n, const Vec3& v, const Vec3* d) override {
+    info104 = n, info110 = v;
+    if (d) info11c = *d;
+  }
   float trackerEnterWallInfo(const Vec3& n, const Vec3& v) override {
     info104 = n, info110 = v;
     return 0.0f;
   }
-  float trackerF128() override { return 0.0f; }
+  float trackerF128() override { return wallTime; }
   void trackerJumpBlend(float) override { jumpBlends++; }
   void trackerJumpExit() override { jumpExits++; }
   void lock(bool on) override { locks += on ? 1 : -1; }
@@ -120,6 +128,10 @@ struct Host final : WallRunHost {
   bool jump(const st::FallData& d) override {
     jumps++;
     jumpData = d;
+    return true;
+  }
+  bool fall() override {
+    falls++;
     return true;
   }
 };
@@ -135,12 +147,17 @@ struct Run {
   int ledgeFrame = -1, ledgeFrames = 0;  // wall run frames with contour 1's result ok
   float ledgeHeroY = 0;
   Vec3 ledgePos{};
+  // HeroStateWallRunJump: first and last frame, hero height at its start and end, frames more than 1.5 m off.
+  int jumpFrame = -1, jumpEnd = -1, jumpFar = 0;
+  float jumpY0 = 0, jumpY1 = 0;
+  bool reentered = false;  // the jump ended back in the wall run
 };
 
-// One flight at the face; pressJumpAfter > 0 presses A that many frames into the wall run. inputNow is the input
-// clock, which keeps running across flights (the button cache keeps its times).
-Run fly(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, int pressJumpAfter, tslp::LedgeWorld& lw,
-        msm2::ledge::Hunter& lh) {
+// One flight at the face; pressJumpAfter > 0 presses A that many frames into the wall run, with the stick pulled
+// back from 5 frames before when `back`. inputNow is the input clock, which keeps running across flights (the
+// button cache keeps its times).
+Run fly(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, int pressJumpAfter, bool backStick,
+        tslp::LedgeWorld& lw, msm2::ledge::Hunter& lh) {
   InputHost ih;
   st::TransitionManager tm{};
   wr.reset();
@@ -151,7 +168,8 @@ Run fly(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, int pres
   for (int i = 0; i < 600; i++) {
     now += dt, inputNow += dt;
     const bool pressA = pressJumpAfter > 0 && r.startFrame >= 0 && i == r.startFrame + pressJumpAfter;
-    const bool back = pressJumpAfter > 0 && r.startFrame >= 0 && i >= r.startFrame + pressJumpAfter - 5;
+    const bool back = backStick && r.startFrame >= 0 && i >= r.startFrame + pressJumpAfter - 5;
+    h.wallTime = r.startFrame >= 0 ? float(i - r.startFrame) * dt : 0.0f;
     input.frame(RawPad{uint16_t(pressA ? 0x1000 : 0), 0, 255, 0, int16_t(back ? -32767 : 32767), 0, 0}, inputNow, dt);
     const Mat4 hero = heroMatrix(pos, fwd);
     std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x6e0, &hero, sizeof hero);
@@ -177,6 +195,7 @@ Run fly(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, int pres
 
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), kCamera, &tm, &input, &ih, &lh};
     bool moving = false;
+    const bool wasJumping = wr.jumping();
     if (!wr.active()) {
       if (r.exitFrame < 0 && wr.start(0x100, nullptr, 0, 0.0f, f, h)) {
         r.startFrame = i;
@@ -188,6 +207,9 @@ Run fly(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, int pres
     } else {
       moving = true;
     }
+    if (wr.jumping() && !wasJumping && r.jumpFrame < 0) r.jumpFrame = i, r.jumpY0 = pos.y;
+    if (wasJumping && !wr.jumping()) r.jumpEnd = i, r.jumpY1 = pos.y, r.reentered = wr.active();
+    if (wr.jumping()) r.jumpFar += pos.z < -1.5f || pos.z > 0.0f;
     if (moving) {
       const HostWallRun::Motion m = wr.motion(f, h);
       wr.batch(f, h);
@@ -239,7 +261,7 @@ int main(int argc, char** argv) {
 
   Host h;
   double inputNow = input.startTime();
-  const Run a = fly(wr, input, inputNow, h, 0, ledges, lh);
+  const Run a = fly(wr, input, inputNow, h, 0, false, ledges, lh);
   std::printf("run: started frame %d at y %.2f, %d wall frames, top y %.2f, z %.2f..%.2f, %d frames > 1.5 m off, "
               "exit frame %d, locks %d, jump blends %d, jumps %d\n",
               a.startFrame, a.startY, a.wallFrames, a.topY, a.minZ, a.maxZ, a.farFrames, a.exitFrame, h.locks,
@@ -256,7 +278,7 @@ int main(int argc, char** argv) {
   k.eq_u32(std::fabs(a.ledgePos.y - 30.0f) < 0.5f && std::fabs(a.ledgePos.z - 0.1f) < 0.5f, 1, "contour 1 on the edge", 0);
 
   Host j;
-  const Run b = fly(wr, input, inputNow, j, 15, ledges, lh);
+  const Run b = fly(wr, input, inputNow, j, 15, true, ledges, lh);
   std::printf("jump: started frame %d, exit frame %d, jumps %d, type %u, dir (%.2f, %.2f, %.2f)\n", b.startFrame,
               b.exitFrame, j.jumps, uint32_t(j.jumpData.type), j.jumpData.dir.x,
               j.jumpData.dir.y, j.jumpData.dir.z);
@@ -265,5 +287,18 @@ int main(int argc, char** argv) {
   k.eq_u32(j.jumps, 1, "wall jump requested", 0);
   k.eq_u32(j.jumpData.type, 0x14, "wall jump type 0x14", 0);
   k.eq_u32(j.jumpData.dir.z < 0.0f, 1, "wall jump away from the face", 0);
+
+  Host u;
+  const Run c = fly(wr, input, inputNow, u, 9, false, ledges, lh);
+  std::printf("wall run jump: started frame %d, jump frames %d..%d, y %.2f -> %.2f, %d frames off the face, back in the "
+              "wall run %d, exit frame %d, top y %.2f, falls %d, jumps %d, locks %d\n",
+              c.startFrame, c.jumpFrame, c.jumpEnd, c.jumpY0, c.jumpY1, c.jumpFar, int(c.reentered), c.exitFrame,
+              c.topY, u.falls, u.jumps, u.locks);
+  k.eq_u32(c.jumpFrame >= 0, 1, "A low on the face enters HeroStateWallRunJump", 0);
+  k.eq_u32(c.jumpEnd > c.jumpFrame && c.reentered, 1, "the jump lands back in the wall run", 0);
+  k.eq_u32(c.jumpY1 > c.jumpY0 + 3.0f, 1, "the jump goes up the face", 0);
+  k.eq_u32(c.jumpFar, 0, "the jump stays at the face", 0);
+  k.eq_u32(u.falls, 0, "no fall", 0);
+  k.eq_u32(u.locks, 0, "ability lock released (wall run jump)", 0);
   return k.report();
 }
