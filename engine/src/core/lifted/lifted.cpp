@@ -1,8 +1,6 @@
 // GTA5_Enhanced functions translated instruction by instruction by engine/tools/lift.py (the .inc files; regenerate
 // with the command on their second line). Each runs on a register file and a private stack, so it computes exactly
 // what the machine code computes; calls inside go to the engine's ports of the callees.
-#include <immintrin.h>
-
 #include <cmath>
 #include <cstdint>
 #include <cstring>

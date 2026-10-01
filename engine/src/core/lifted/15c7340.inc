@@ -2,7 +2,7 @@
 // python3 engine/tools/lift.py 15c7340 liftedMoverExtract 'rcx:ptr,xmm1:f32,r8:ptr->void' --call '376f0=g[0] = rd<uint32_t>(g[1]);' --global '4829760=&g_frameIndex'
 namespace f15c7340 {
 struct Cpu {
-    __m128 x[16];
+    simd::f32x4 x[16];
     uint64_t g[16];
 };
 alignas(16) static const uint8_t k247b3d0[16] = {0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x80};
@@ -29,7 +29,7 @@ alignas(16) static const uint8_t k2699860[16] = {0x00, 0x00, 0x00, 0x00, 0x00, 0
 alignas(16) static const uint8_t k2699870[16] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xdb, 0x0f, 0x49, 0xc0, 0x00, 0x00, 0x00, 0x00};
 static void f15c7340(Cpu& c);
 static void f15c7340(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // 15c7340: push r14
@@ -90,20 +90,20 @@ static void f15c7340(Cpu& c) {
     // 15c73a8: movaps xmm0, xmmword ptr [rip + 0xeb4021]
     x[0] = ld128(reinterpret_cast<uint64_t>(k247b3d0));
     // 15c73af: xorps xmm0, xmm6
-    x[0] = _mm_xor_ps(x[0], x[6]);
+    x[0] = simd::xor_ps(x[0], x[6]);
     // 15c73b2: maxss xmm0, xmm6
-    x[0] = _mm_max_ss(x[0], x[6]);
+    x[0] = simd::max_ss(x[0], x[6]);
     // 15c73b6: movss xmm1, dword ptr [rip + 0xeb4162]
-    x[1] = _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k247b520))));
+    x[1] = simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k247b520))));
     // 15c73be: ucomiss xmm1, xmm0
-    { float a = lane0(x[1]), b = lane0(x[0]); bool un = a != a || b != b; zf = un || a == b; pf = un; cf = un || a < b; of = sf = false; }
+    { simd::Flags f = simd::comi_ss(x[1], x[0]); zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }
     // 15c73c1: jbe 0x1415c73d5
     if (cf || zf) goto L15c73d5;
 L15c73c3:
     // 15c73c3: mov dword ptr [rsi + 0x60], 0
     wr<uint32_t>((g[6] + 0x60ull), static_cast<uint32_t>(static_cast<uint64_t>(0x0ull)));
     // 15c73ca: xorps xmm0, xmm0
-    x[0] = _mm_setzero_ps();
+    x[0] = simd::setzero_ps();
     // 15c73cd: movaps xmmword ptr [rsi], xmm0
     st128((g[6]), x[0]);
     // 15c73d0: jmp 0x1415c7633
@@ -112,21 +112,21 @@ L15c73d5:
     // 15c73d5: mov rax, qword ptr [rax + 0x48]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[0] + 0x48ull)));
     // 15c73d9: shufps xmm6, xmm6, 0
-    x[6] = _mm_shuffle_ps(x[6], x[6], 0);
+    x[6] = simd::shuffle_ps<0>(x[6], x[6]);
     // 15c73dd: rcpps xmm0, xmm6
-    x[0] = _mm_rcp_ps(x[6]);
+    x[0] = simd::rcp_ps(x[6]);
     // 15c73e0: mulps xmm6, xmm0
-    x[6] = _mm_mul_ps(x[6], x[0]);
+    x[6] = simd::mul_ps(x[6], x[0]);
     // 15c73e3: movaps xmm10, xmmword ptr [rip + 0xeb40a5]
     x[10] = ld128(reinterpret_cast<uint64_t>(k247b490));
     // 15c73eb: movaps xmm9, xmm10
     x[9] = x[10];
     // 15c73ef: subps xmm9, xmm6
-    x[9] = _mm_sub_ps(x[9], x[6]);
+    x[9] = simd::sub_ps(x[9], x[6]);
     // 15c73f3: mulps xmm9, xmm0
-    x[9] = _mm_mul_ps(x[9], x[0]);
+    x[9] = simd::mul_ps(x[9], x[0]);
     // 15c73f7: addps xmm9, xmm0
-    x[9] = _mm_add_ps(x[9], x[0]);
+    x[9] = simd::add_ps(x[9], x[0]);
     // 15c73fb: mov ecx, dword ptr [rdi + 0x38]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>((g[7] + 0x38ull)))) & 0xffffffffull;
     // 15c73fe: cmp ecx, dword ptr [rax + 0x1c]
@@ -145,13 +145,13 @@ L15c740b:
     // 15c7411: movdqa xmm0, xmmword ptr [rdx + rcx]
     x[0] = ld128((g[2] + g[1] * 1));
     // 15c7416: pcmpeqd xmm1, xmm1
-    x[1] = _mm_castsi128_ps(_mm_cmpeq_epi32(_mm_castps_si128(x[1]), _mm_castps_si128(x[1])));
+    x[1] = simd::castsi128_ps(simd::cmpeq_epi32(simd::castps_si128(x[1]), simd::castps_si128(x[1])));
     // 15c741a: pcmpeqd xmm1, xmm0
-    x[1] = _mm_castsi128_ps(_mm_cmpeq_epi32(_mm_castps_si128(x[1]), _mm_castps_si128(x[0])));
+    x[1] = simd::castsi128_ps(simd::cmpeq_epi32(simd::castps_si128(x[1]), simd::castps_si128(x[0])));
     // 15c741e: pandn xmm1, xmm0
-    x[1] = _mm_castsi128_ps(_mm_andnot_si128(_mm_castps_si128(x[1]), _mm_castps_si128(x[0])));
+    x[1] = simd::castsi128_ps(simd::andnot_si128(simd::castps_si128(x[1]), simd::castps_si128(x[0])));
     // 15c7422: mulps xmm1, xmm9
-    x[1] = _mm_mul_ps(x[1], x[9]);
+    x[1] = simd::mul_ps(x[1], x[9]);
     // 15c7426: movaps xmmword ptr [rsi], xmm1
     st128((g[6]), x[1]);
     // 15c7429: mov ecx, dword ptr [rdi + 0x44]
@@ -172,233 +172,233 @@ L15c7439:
     // 15c743f: movdqa xmm1, xmmword ptr [rax + rcx]
     x[1] = ld128((g[0] + g[1] * 1));
     // 15c7444: pcmpeqd xmm0, xmm0
-    x[0] = _mm_castsi128_ps(_mm_cmpeq_epi32(_mm_castps_si128(x[0]), _mm_castps_si128(x[0])));
+    x[0] = simd::castsi128_ps(simd::cmpeq_epi32(simd::castps_si128(x[0]), simd::castps_si128(x[0])));
     // 15c7448: pcmpeqd xmm0, xmm1
-    x[0] = _mm_castsi128_ps(_mm_cmpeq_epi32(_mm_castps_si128(x[0]), _mm_castps_si128(x[1])));
+    x[0] = simd::castsi128_ps(simd::cmpeq_epi32(simd::castps_si128(x[0]), simd::castps_si128(x[1])));
     // 15c744c: mulps xmm1, xmmword ptr [rip + 0x10a83fd]
-    x[1] = _mm_mul_ps(x[1], ld128(reinterpret_cast<uint64_t>(k266f850)));
+    x[1] = simd::mul_ps(x[1], ld128(reinterpret_cast<uint64_t>(k266f850)));
     // 15c7453: blendvps xmm1, xmmword ptr [rip + 0x10a83e4], xmm0
-    x[1] = _mm_blendv_ps(x[1], ld128(reinterpret_cast<uint64_t>(k266f840)), x[0]);
+    x[1] = simd::blendv_ps(x[1], ld128(reinterpret_cast<uint64_t>(k266f840)), x[0]);
     // 15c745c: movaps xmm0, xmm1
     x[0] = x[1];
     // 15c745f: mulps xmm0, xmm1
-    x[0] = _mm_mul_ps(x[0], x[1]);
+    x[0] = simd::mul_ps(x[0], x[1]);
     // 15c7462: movaps xmm2, xmm1
     x[2] = x[1];
     // 15c7465: shufps xmm2, xmm1, 0x5a
-    x[2] = _mm_shuffle_ps(x[2], x[1], 90);
+    x[2] = simd::shuffle_ps<90>(x[2], x[1]);
     // 15c7469: movaps xmm3, xmm1
     x[3] = x[1];
     // 15c746c: shufps xmm3, xmm1, 1
-    x[3] = _mm_shuffle_ps(x[3], x[1], 1);
+    x[3] = simd::shuffle_ps<1>(x[3], x[1]);
     // 15c7470: mulps xmm3, xmm2
-    x[3] = _mm_mul_ps(x[3], x[2]);
+    x[3] = simd::mul_ps(x[3], x[2]);
     // 15c7473: xorps xmm3, xmmword ptr [rip + 0xec2bf6]
-    x[3] = _mm_xor_ps(x[3], ld128(reinterpret_cast<uint64_t>(k248a070)));
+    x[3] = simd::xor_ps(x[3], ld128(reinterpret_cast<uint64_t>(k248a070)));
     // 15c747a: movaps xmm7, xmm1
     x[7] = x[1];
     // 15c747d: shufps xmm7, xmm1, 0xff
-    x[7] = _mm_shuffle_ps(x[7], x[1], 255);
+    x[7] = simd::shuffle_ps<255>(x[7], x[1]);
     // 15c7481: movaps xmm2, xmm1
     x[2] = x[1];
     // 15c7484: mulps xmm2, xmm7
-    x[2] = _mm_mul_ps(x[2], x[7]);
+    x[2] = simd::mul_ps(x[2], x[7]);
     // 15c7487: addps xmm2, xmm3
-    x[2] = _mm_add_ps(x[2], x[3]);
+    x[2] = simd::add_ps(x[2], x[3]);
     // 15c748a: movaps xmm3, xmm0
     x[3] = x[0];
     // 15c748d: shufps xmm3, xmm0, 0x55
-    x[3] = _mm_shuffle_ps(x[3], x[0], 85);
+    x[3] = simd::shuffle_ps<85>(x[3], x[0]);
     // 15c7491: addps xmm3, xmm0
-    x[3] = _mm_add_ps(x[3], x[0]);
+    x[3] = simd::add_ps(x[3], x[0]);
     // 15c7494: movaps xmm0, xmm10
     x[0] = x[10];
     // 15c7498: subps xmm0, xmm3
-    x[0] = _mm_sub_ps(x[0], x[3]);
+    x[0] = simd::sub_ps(x[0], x[3]);
     // 15c749b: movaps xmm3, xmm2
     x[3] = x[2];
     // 15c749e: mulps xmm3, xmm2
-    x[3] = _mm_mul_ps(x[3], x[2]);
+    x[3] = simd::mul_ps(x[3], x[2]);
     // 15c74a1: movaps xmm5, xmm10
     x[5] = x[10];
     // 15c74a5: subps xmm5, xmm3
-    x[5] = _mm_sub_ps(x[5], x[3]);
+    x[5] = simd::sub_ps(x[5], x[3]);
     // 15c74a8: xorps xmm8, xmm8
-    x[8] = _mm_setzero_ps();
+    x[8] = simd::setzero_ps();
     // 15c74ac: xorps xmm3, xmm3
-    x[3] = _mm_setzero_ps();
+    x[3] = simd::setzero_ps();
     // 15c74af: maxps xmm3, xmm5
-    x[3] = _mm_max_ps(x[3], x[5]);
+    x[3] = simd::max_ps(x[3], x[5]);
     // 15c74b2: sqrtps xmm13, xmm3
-    x[13] = _mm_sqrt_ps(x[3]);
+    x[13] = simd::sqrt_ps(x[3]);
     // 15c74b6: blendps xmm13, xmm0, 0xd
-    x[13] = _mm_blend_ps(x[13], x[0], 13);
+    x[13] = simd::blend_ps<13>(x[13], x[0]);
     // 15c74bd: movaps xmm5, xmmword ptr [rip + 0xeb3ffc]
     x[5] = ld128(reinterpret_cast<uint64_t>(k247b4c0));
     // 15c74c4: movaps xmm0, xmm2
     x[0] = x[2];
     // 15c74c7: andps xmm0, xmm5
-    x[0] = _mm_and_ps(x[0], x[5]);
+    x[0] = simd::and_ps(x[0], x[5]);
     // 15c74ca: movaps xmm12, xmmword ptr [rip + 0x1022b3e]
     x[12] = ld128(reinterpret_cast<uint64_t>(k25ea010));
     // 15c74d2: cmpltps xmm12, xmm0
-    x[12] = _mm_cmplt_ps(x[12], x[0]);
+    x[12] = simd::cmplt_ps(x[12], x[0]);
     // 15c74d7: insertps xmm0, xmm12, 0x4e
-    x[0] = _mm_insert_ps(x[0], x[12], 78);
+    x[0] = simd::insert_ps<78>(x[0], x[12]);
     // 15c74de: shufps xmm12, xmm12, 0x55
-    x[12] = _mm_shuffle_ps(x[12], x[12], 85);
+    x[12] = simd::shuffle_ps<85>(x[12], x[12]);
     // 15c74e3: andnps xmm12, xmmword ptr [rip + 0xeb4225]
-    x[12] = _mm_andnot_ps(x[12], ld128(reinterpret_cast<uint64_t>(k247b710)));
+    x[12] = simd::andnot_ps(x[12], ld128(reinterpret_cast<uint64_t>(k247b710)));
     // 15c74eb: blendvps xmm13, xmm7, xmm0
-    x[13] = _mm_blendv_ps(x[13], x[7], x[0]);
+    x[13] = simd::blendv_ps(x[13], x[7], x[0]);
     // 15c74f1: shufps xmm1, xmm1, 0
-    x[1] = _mm_shuffle_ps(x[1], x[1], 0);
+    x[1] = simd::shuffle_ps<0>(x[1], x[1]);
     // 15c74f5: blendvps xmm2, xmm1, xmm0
-    x[2] = _mm_blendv_ps(x[2], x[1], x[0]);
+    x[2] = simd::blendv_ps(x[2], x[1], x[0]);
     // 15c74fa: rcpps xmm0, xmm13
-    x[0] = _mm_rcp_ps(x[13]);
+    x[0] = simd::rcp_ps(x[13]);
     // 15c74fe: movaps xmm7, xmm0
     x[7] = x[0];
     // 15c7501: mulps xmm7, xmm13
-    x[7] = _mm_mul_ps(x[7], x[13]);
+    x[7] = simd::mul_ps(x[7], x[13]);
     // 15c7505: movaps xmm1, xmm10
     x[1] = x[10];
     // 15c7509: subps xmm1, xmm7
-    x[1] = _mm_sub_ps(x[1], x[7]);
+    x[1] = simd::sub_ps(x[1], x[7]);
     // 15c750c: mulps xmm1, xmm0
-    x[1] = _mm_mul_ps(x[1], x[0]);
+    x[1] = simd::mul_ps(x[1], x[0]);
     // 15c750f: addps xmm1, xmm0
-    x[1] = _mm_add_ps(x[1], x[0]);
+    x[1] = simd::add_ps(x[1], x[0]);
     // 15c7512: mulps xmm1, xmm2
-    x[1] = _mm_mul_ps(x[1], x[2]);
+    x[1] = simd::mul_ps(x[1], x[2]);
     // 15c7515: movaps xmm11, xmmword ptr [rip + 0xeb3eb3]
     x[11] = ld128(reinterpret_cast<uint64_t>(k247b3d0));
     // 15c751d: movaps xmm7, xmm1
     x[7] = x[1];
     // 15c7520: andps xmm7, xmm11
-    x[7] = _mm_and_ps(x[7], x[11]);
+    x[7] = simd::and_ps(x[7], x[11]);
     // 15c7524: andps xmm5, xmm1
-    x[5] = _mm_and_ps(x[5], x[1]);
+    x[5] = simd::and_ps(x[5], x[1]);
     // 15c7527: rcpps xmm0, xmm1
-    x[0] = _mm_rcp_ps(x[1]);
+    x[0] = simd::rcp_ps(x[1]);
     // 15c752a: movaps xmm4, xmm0
     x[4] = x[0];
     // 15c752d: mulps xmm4, xmm1
-    x[4] = _mm_mul_ps(x[4], x[1]);
+    x[4] = simd::mul_ps(x[4], x[1]);
     // 15c7530: movaps xmm6, xmm10
     x[6] = x[10];
     // 15c7534: subps xmm6, xmm4
-    x[6] = _mm_sub_ps(x[6], x[4]);
+    x[6] = simd::sub_ps(x[6], x[4]);
     // 15c7537: mulps xmm6, xmm0
-    x[6] = _mm_mul_ps(x[6], x[0]);
+    x[6] = simd::mul_ps(x[6], x[0]);
     // 15c753a: addps xmm6, xmm0
-    x[6] = _mm_add_ps(x[6], x[0]);
+    x[6] = simd::add_ps(x[6], x[0]);
     // 15c753d: xorps xmm6, xmm11
-    x[6] = _mm_xor_ps(x[6], x[11]);
+    x[6] = simd::xor_ps(x[6], x[11]);
     // 15c7541: cmpltps xmm10, xmm5
-    x[10] = _mm_cmplt_ps(x[10], x[5]);
+    x[10] = simd::cmplt_ps(x[10], x[5]);
     // 15c7546: orps xmm7, xmmword ptr [rip + 0x10d22d3]
-    x[7] = _mm_or_ps(x[7], ld128(reinterpret_cast<uint64_t>(k2699820)));
+    x[7] = simd::or_ps(x[7], ld128(reinterpret_cast<uint64_t>(k2699820)));
     // 15c754d: andps xmm7, xmm10
-    x[7] = _mm_and_ps(x[7], x[10]);
+    x[7] = simd::and_ps(x[7], x[10]);
     // 15c7551: movaps xmm0, xmm10
     x[0] = x[10];
     // 15c7555: blendvps xmm1, xmm6, xmm0
-    x[1] = _mm_blendv_ps(x[1], x[6], x[0]);
+    x[1] = simd::blendv_ps(x[1], x[6], x[0]);
     // 15c755a: movaps xmm0, xmm1
     x[0] = x[1];
     // 15c755d: mulps xmm0, xmm1
-    x[0] = _mm_mul_ps(x[0], x[1]);
+    x[0] = simd::mul_ps(x[0], x[1]);
     // 15c7560: movaps xmm4, xmmword ptr [rip + 0xed1739]
     x[4] = ld128(reinterpret_cast<uint64_t>(k2498ca0));
     // 15c7567: mulps xmm4, xmm0
-    x[4] = _mm_mul_ps(x[4], x[0]);
+    x[4] = simd::mul_ps(x[4], x[0]);
     // 15c756a: addps xmm4, xmmword ptr [rip + 0xed173f]
-    x[4] = _mm_add_ps(x[4], ld128(reinterpret_cast<uint64_t>(k2498cb0)));
+    x[4] = simd::add_ps(x[4], ld128(reinterpret_cast<uint64_t>(k2498cb0)));
     // 15c7571: addps xmm7, xmm1
-    x[7] = _mm_add_ps(x[7], x[1]);
+    x[7] = simd::add_ps(x[7], x[1]);
     // 15c7574: mulps xmm4, xmm0
-    x[4] = _mm_mul_ps(x[4], x[0]);
+    x[4] = simd::mul_ps(x[4], x[0]);
     // 15c7577: addps xmm4, xmmword ptr [rip + 0xed1742]
-    x[4] = _mm_add_ps(x[4], ld128(reinterpret_cast<uint64_t>(k2498cc0)));
+    x[4] = simd::add_ps(x[4], ld128(reinterpret_cast<uint64_t>(k2498cc0)));
     // 15c757e: movaps xmm5, xmm0
     x[5] = x[0];
     // 15c7581: mulps xmm4, xmm0
-    x[4] = _mm_mul_ps(x[4], x[0]);
+    x[4] = simd::mul_ps(x[4], x[0]);
     // 15c7584: addps xmm4, xmmword ptr [rip + 0x10d22a5]
-    x[4] = _mm_add_ps(x[4], ld128(reinterpret_cast<uint64_t>(k2699830)));
+    x[4] = simd::add_ps(x[4], ld128(reinterpret_cast<uint64_t>(k2699830)));
     // 15c758b: movaps xmm6, xmmword ptr [rip + 0xed175e]
     x[6] = ld128(reinterpret_cast<uint64_t>(k2498cf0));
     // 15c7592: mulps xmm6, xmm0
-    x[6] = _mm_mul_ps(x[6], x[0]);
+    x[6] = simd::mul_ps(x[6], x[0]);
     // 15c7595: addps xmm6, xmmword ptr [rip + 0x10d22b4]
-    x[6] = _mm_add_ps(x[6], ld128(reinterpret_cast<uint64_t>(k2699850)));
+    x[6] = simd::add_ps(x[6], ld128(reinterpret_cast<uint64_t>(k2699850)));
     // 15c759c: mulps xmm4, xmm0
-    x[4] = _mm_mul_ps(x[4], x[0]);
+    x[4] = simd::mul_ps(x[4], x[0]);
     // 15c759f: mulps xmm6, xmm0
-    x[6] = _mm_mul_ps(x[6], x[0]);
+    x[6] = simd::mul_ps(x[6], x[0]);
     // 15c75a2: movaps xmm3, xmm0
     x[3] = x[0];
     // 15c75a5: mulps xmm3, xmm1
-    x[3] = _mm_mul_ps(x[3], x[1]);
+    x[3] = simd::mul_ps(x[3], x[1]);
     // 15c75a8: mulps xmm5, xmm0
-    x[5] = _mm_mul_ps(x[5], x[0]);
+    x[5] = simd::mul_ps(x[5], x[0]);
     // 15c75ab: mulps xmm5, xmm5
-    x[5] = _mm_mul_ps(x[5], x[5]);
+    x[5] = simd::mul_ps(x[5], x[5]);
     // 15c75ae: addps xmm4, xmmword ptr [rip + 0x10d228b]
-    x[4] = _mm_add_ps(x[4], ld128(reinterpret_cast<uint64_t>(k2699840)));
+    x[4] = simd::add_ps(x[4], ld128(reinterpret_cast<uint64_t>(k2699840)));
     // 15c75b5: mulps xmm5, xmm1
-    x[5] = _mm_mul_ps(x[5], x[1]);
+    x[5] = simd::mul_ps(x[5], x[1]);
     // 15c75b8: mulps xmm4, xmm5
-    x[4] = _mm_mul_ps(x[4], x[5]);
+    x[4] = simd::mul_ps(x[4], x[5]);
     // 15c75bb: addps xmm6, xmmword ptr [rip + 0x10d229e]
-    x[6] = _mm_add_ps(x[6], ld128(reinterpret_cast<uint64_t>(k2699860)));
+    x[6] = simd::add_ps(x[6], ld128(reinterpret_cast<uint64_t>(k2699860)));
     // 15c75c2: xorps xmm1, xmm1
-    x[1] = _mm_setzero_ps();
+    x[1] = simd::setzero_ps();
     // 15c75c5: cmpltps xmm1, xmm2
-    x[1] = _mm_cmplt_ps(x[1], x[2]);
+    x[1] = simd::cmplt_ps(x[1], x[2]);
     // 15c75c9: cmpltps xmm2, xmm8
-    x[2] = _mm_cmplt_ps(x[2], x[8]);
+    x[2] = simd::cmplt_ps(x[2], x[8]);
     // 15c75ce: movaps xmm5, xmmword ptr [rip + 0x105ad3b]
     x[5] = ld128(reinterpret_cast<uint64_t>(k2622310));
     // 15c75d5: movaps xmm0, xmm2
     x[0] = x[2];
     // 15c75d8: blendvps xmm5, xmmword ptr [rip + 0x10d228f], xmm0
-    x[5] = _mm_blendv_ps(x[5], ld128(reinterpret_cast<uint64_t>(k2699870)), x[0]);
+    x[5] = simd::blendv_ps(x[5], ld128(reinterpret_cast<uint64_t>(k2699870)), x[0]);
     // 15c75e1: mulps xmm6, xmm3
-    x[6] = _mm_mul_ps(x[6], x[3]);
+    x[6] = simd::mul_ps(x[6], x[3]);
     // 15c75e4: addps xmm6, xmm7
-    x[6] = _mm_add_ps(x[6], x[7]);
+    x[6] = simd::add_ps(x[6], x[7]);
     // 15c75e7: movaps xmm0, xmm13
     x[0] = x[13];
     // 15c75eb: cmpltps xmm0, xmm8
-    x[0] = _mm_cmplt_ps(x[0], x[8]);
+    x[0] = simd::cmplt_ps(x[0], x[8]);
     // 15c75f0: movaps xmm2, xmmword ptr [rip + 0x10a8279]
     x[2] = ld128(reinterpret_cast<uint64_t>(k266f870));
     // 15c75f7: blendvps xmm2, xmm5, xmm0
-    x[2] = _mm_blendv_ps(x[2], x[5], x[0]);
+    x[2] = simd::blendv_ps(x[2], x[5], x[0]);
     // 15c75fc: addps xmm6, xmm4
-    x[6] = _mm_add_ps(x[6], x[4]);
+    x[6] = simd::add_ps(x[6], x[4]);
     // 15c75ff: addps xmm2, xmm6
-    x[2] = _mm_add_ps(x[2], x[6]);
+    x[2] = simd::add_ps(x[2], x[6]);
     // 15c7602: cmpeqps xmm13, xmm8
-    x[13] = _mm_cmpeq_ps(x[13], x[8]);
+    x[13] = simd::cmpeq_ps(x[13], x[8]);
     // 15c7607: movaps xmm3, xmmword ptr [rip + 0x10b47b2]
     x[3] = ld128(reinterpret_cast<uint64_t>(k267bdc0));
     // 15c760e: movaps xmm0, xmm1
     x[0] = x[1];
     // 15c7611: blendvps xmm3, xmmword ptr [rip + 0x10d2206], xmm0
-    x[3] = _mm_blendv_ps(x[3], ld128(reinterpret_cast<uint64_t>(k2699820)), x[0]);
+    x[3] = simd::blendv_ps(x[3], ld128(reinterpret_cast<uint64_t>(k2699820)), x[0]);
     // 15c761a: movaps xmm0, xmm13
     x[0] = x[13];
     // 15c761e: blendvps xmm2, xmm3, xmm0
-    x[2] = _mm_blendv_ps(x[2], x[3], x[0]);
+    x[2] = simd::blendv_ps(x[2], x[3], x[0]);
     // 15c7623: mulps xmm2, xmm12
-    x[2] = _mm_mul_ps(x[2], x[12]);
+    x[2] = simd::mul_ps(x[2], x[12]);
     // 15c7627: mulps xmm9, xmm2
-    x[9] = _mm_mul_ps(x[9], x[2]);
+    x[9] = simd::mul_ps(x[9], x[2]);
     // 15c762b: extractps dword ptr [rsi + 0x60], xmm9, 2
-    wr<uint32_t>((g[6] + 0x60ull), static_cast<uint32_t>(static_cast<uint32_t>(_mm_extract_ps(x[9], 2))));
+    wr<uint32_t>((g[6] + 0x60ull), static_cast<uint32_t>(static_cast<uint32_t>(simd::extract_ps<2>(x[9]))));
 L15c7633:
     // 15c7633: movaps xmm6, xmmword ptr [rsp + 0x20]
     x[6] = ld128((g[4] + 0x20ull));
@@ -696,7 +696,7 @@ Lret:
 }
 void liftedMoverExtract(const void* a_rcx, float a_xmm1, const void* a_r8) {
     Cpu c{};
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     alignas(16) uint8_t stack[0x2000];
     liftHostRange(stack, sizeof stack);
@@ -725,7 +725,7 @@ void liftedMoverExtract(const void* a_rcx, float a_xmm1, const void* a_r8) {
     liftHostRange(&g_frameIndex, sizeof *(&g_frameIndex));
     g[4] = reinterpret_cast<uint64_t>(stack) + 0x1000 + 8;  // entry rsp: return address slot
     g[1] = reinterpret_cast<uint64_t>(a_rcx);
-    x[1] = _mm_set_ss(a_xmm1);
+    x[1] = simd::set_ss(a_xmm1);
     g[8] = reinterpret_cast<uint64_t>(a_r8);
     f15c7340(c);
     (void)x;
