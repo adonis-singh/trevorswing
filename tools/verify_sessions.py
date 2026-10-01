@@ -136,6 +136,9 @@ def main():
                      for n, cmd, cwd in per if name not in res[n]}
             for f, (n, sn) in batch.items():
                 res[n][sn] = f.result()
+            for f, (n, sn) in futs.items():
+                if f.done():
+                    res[n][sn] = f.result()
             (out / "results.json").write_text(json.dumps(res, indent=1))
             print(f"{time.strftime('%H:%M:%S')} {name} done ({time.time() - t0:.0f} s)", flush=True)
         for f, (n, sn) in futs.items():
