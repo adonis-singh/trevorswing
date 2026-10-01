@@ -18,6 +18,32 @@ using ledge::SegCandidate;
 constexpr uint32_t kListCap = 128;      // ledge paths copied from LedgePathHunter list 8
 constexpr uint32_t kCandidateCap = 64;  // per candidate list
 
+// Per candidate (0x18), from 0x10a3a50.
+struct CandidateScore {
+  uint32_t markup;  // +0x00 markup component (ClassInfo 0xb1f0c00) +0x1c, 0 without
+  Vec3 point;       // +0x04 path point 0 (world) with path flag 0xd
+  uint32_t flags;   // +0x10 kScore*
+  uint8_t kind;     // +0x14 LedgePath component +0x87
+  uint8_t _15[3];
+};
+static_assert(sizeof(CandidateScore) == 0x18);
+enum : uint32_t {
+  kScoreAhead = 0x1,         // the hero is on the side's positive side (paths without bit 2)
+  kScoreKind = 0x2,          // kind != 0
+  kScoreFlagB = 0x4,         // path flag 0xb
+  kScoreFlag4 = 0x8,         // path flag 4
+  kScoreFlag5 = 0x10,        // path flag 5
+  kScoreTwoSided = 0x20,     // path flag 2 or kind 4: the side flips to face the hero
+  kScoreOpposed = 0x40,      // another candidate within 0.5 m (XZ) faces the opposite way
+  kScoreMarkup133 = 0x100,   // markup component +0x133
+  kScoreNoMarkup = 0x200,    // no markup component, flag114 set
+  kScoreSkip = 0x400,        // path flags 2 and 4, 0xd or 6, kind 4, or a two-point path under 0.3 m
+  kScoreShort = 0x800,       // kind 4 or a two-point path under 0.3 m
+  kScoreFlagD = 0x1000,      // path flag 0xd (point = path point 0)
+  kScoreFlagE = 0x2000,      // path flag 0xe
+  kScorePairMask = 0x3c0,    // candidates with any of these are not paired for kScoreOpposed
+};
+
 #pragma pack(push, 1)
 struct FreeRunTargeting {
   uint8_t _component0[0x10];
@@ -41,10 +67,10 @@ struct FreeRunTargeting {
   Entry paths[kListCap];    // +0x124 LedgePathHunter list 8
   uint32_t pathCount;       // +0x2324
   SegCandidate cand[kCandidateCap];       // +0x2328
-  uint8_t score[kCandidateCap][0x18];     // +0x3928
+  CandidateScore score[kCandidateCap];    // +0x3928
   uint32_t candCount;                     // +0x3f28
   SegCandidate cand2[kCandidateCap];      // +0x3f2c
-  uint8_t score2[kCandidateCap][0x18];    // +0x552c
+  CandidateScore score2[kCandidateCap];   // +0x552c
   uint32_t cand2Count;                    // +0x5b2c
   uint8_t _5b30[0x6328 - 0x5b30];
 };
@@ -87,5 +113,21 @@ void InputsPhase(FreeRunTargeting& h, InputWorld& w);
 // skipped. Returns the count, at most max.
 uint32_t Candidates(const FreeRunTargeting& h, SegCandidate* out, uint32_t max, ledge::SegQuery& q,
                     ledge::SegLookup& world);
+
+// The engine reads of 0x10a3a50.
+struct ScoreWorld : ledge::RefLookup {
+  // The markup component (ClassInfo 0xb1f0c00) of the entity the handle resolves to: +0x1c and +0x133. False
+  // without one.
+  virtual bool markup(uint64_t handle, uint32_t* f1c, bool* f133) = 0;
+  // 0x29bd7b0 on a LedgePath component handle: its +0x78 flags (0xf9b220 tests bits) and +0x87 kind.
+  virtual void pathComponent(uint32_t handle, uint64_t* flags78, uint8_t* kind) = 0;
+  // [entity] of the handle when its type byte is 4, else null.
+  virtual const ledge::CurveXform* transform(uint64_t handle) = 0;
+};
+
+// 0x10a3a50 on scores zeroed by the caller: flags and markup per candidate, then kScoreOpposed pairs. With
+// kScoreTwoSided and the hero on the side's positive side, the candidate's entry flag is normalized to 0 / 1
+// and the entry refreshed (0xfaa060).
+void Score(const FreeRunTargeting& h, CandidateScore* score, SegCandidate* cand, uint32_t n, ScoreWorld& w);
 
 }  // namespace msm2::freerun

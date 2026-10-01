@@ -51,7 +51,7 @@ struct alignas(16) FakeComp {
   uint8_t _00[0x10];
   const FakeEntity* owner;  // +0x10
   uint8_t _18[4];
-  uint32_t flags1c;         // +0x1c
+  uint32_t compHandle;         // +0x1c
   uint8_t _20[0x58];
   uint32_t flags78;         // +0x78
   uint8_t _7c[0x84];
@@ -103,7 +103,7 @@ struct World final : ledge::SegLookup {
     *out = {};
     out->comp = g_hasComp[k];
     if (out->comp) {
-      out->flags1c = g_comp[k].flags1c, out->flags78 = g_comp[k].flags78;
+      out->compHandle = g_comp[k].compHandle, out->flags78 = g_comp[k].flags78;
       out->owner = g_comp[k].owner->xform;
     }
     const CurveXform* x = g_ent[k].xform;
@@ -160,10 +160,13 @@ int main(int argc, char** argv) {
         g_ownerX[e] = *g_ent[e].xform;
         g_ownerX[e].scale = {r.uni(-3, 3), r.uni(-3, 3), r.uni(-3, 3)};
         g_ownerX[e].radius *= r.uni(0, 2);
+        const float yaw = r.uni(-3.2f, 3.2f), cs = std::cos(yaw), sn = std::sin(yaw);
+        g_ownerX[e].m.r[0] = {cs, 0.0f, -sn, 0.0f};
+        g_ownerX[e].m.r[2] = {sn, 0.0f, cs, 0.0f};
         g_ownerEnt[e].xform = &g_ownerX[e];
         g_comp[e].owner = &g_ownerEnt[e];
       }
-      g_comp[e].flags1c = uint32_t(r.next());
+      g_comp[e].compHandle = uint32_t(r.next());
       g_comp[e].flags78 = r.chance(85) ? 0u : uint32_t(r.next());
     }
     const CurveXform& near = *g_ent[r.next() % kEnts].xform;

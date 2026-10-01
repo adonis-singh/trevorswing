@@ -2,6 +2,7 @@
 #include <cstring>
 
 #include "msm2/freerun.h"
+#include "msm2/launch_gather.h"
 #include "msm2/qsort.h"
 
 namespace msm2::freerun {
@@ -42,6 +43,83 @@ uint32_t Candidates(const FreeRunTargeting& h, SegCandidate* out, uint32_t max, 
   }
   if (n > 1) Qsort(out, n, sizeof(SegCandidate), ByAlong);
   return n;
+}
+
+namespace {
+
+Vec3 FacingSide(const SegCandidate& c) {
+  return c.e.flag ? Vec3{-c.e.side.x, -c.e.side.y, -c.e.side.z} : c.e.side;
+}
+
+}  // namespace
+
+void Score(const FreeRunTargeting& h, CandidateScore* score, SegCandidate* cand, uint32_t n, ScoreWorld& w) {
+  for (uint32_t i = 0; i < n; ++i) {
+    uint32_t f1c;
+    bool f133;
+    if (w.markup(cand[i].e.handle, &f1c, &f133)) {
+      if (f133) score[i].flags |= kScoreMarkup133;
+      score[i].markup = f1c;
+    } else {
+      if (h.flag114) score[i].flags |= kScoreNoMarkup;
+      score[i].markup = 0;
+    }
+  }
+  for (uint32_t i = 0; i < n; ++i) {
+    SegCandidate& c = cand[i];
+    CandidateScore& s = score[i];
+    const ledge::CurveXform* x = w.transform(c.e.handle);
+    uint64_t pf;
+    w.pathComponent(c.compHandle, &pf, &s.kind);
+    const auto flag = [pf](int bit) { return (pf >> bit & 1) != 0; };
+    bool twoSided = flag(2);
+    if (flag(4)) s.flags |= kScoreFlag4;
+    if (flag(5)) s.flags |= kScoreFlag5;
+    if (flag(0xb)) s.flags |= kScoreFlagB;
+    if (flag(0xe)) s.flags |= kScoreFlagE;
+    if (s.kind != 0) s.flags |= kScoreKind;
+    if (s.kind == 4) {
+      s.flags |= kScoreSkip | kScoreShort;
+      twoSided = true;
+    }
+    const sf dx = sf(c.e.point.x) - h.frame.r[3].x, dy = sf(c.e.point.y) - h.frame.r[3].y,
+             dz = sf(c.e.point.z) - h.frame.r[3].z;
+    const Vec3& sd = c.e.side;
+    if (!twoSided) {
+      if (sf(0.0f) < (dy * sd.y + dx * sd.x) + sf(sd.z) * dz) s.flags |= kScoreAhead;
+    } else {
+      s.flags |= kScoreTwoSided;
+      if (sf(0.0f) < (dx * sd.x + dy * sd.y) + dz * sd.z) {
+        c.e.flag = c.e.flag != 0;
+        ledge::UpdateRef(c.e, w);
+      }
+    }
+    if ((flag(2) && flag(4)) || flag(0xd) || flag(6)) {
+      s.flags |= kScoreSkip;
+    } else if (x->curve.npts == 2) {
+      const Vec3 a = launch::ControlPointWorld(*x, 0), b = launch::ControlPointWorld(*x, 1);
+      const sf ex = sf(a.x) - b.x, ey = sf(a.y) - b.y, ez = sf(a.z) - b.z;
+      if ((ey * ey + ex * ex) + ez * ez < sf(0.09f)) s.flags |= kScoreSkip | kScoreShort;
+    }
+    if (flag(0xd)) {
+      s.flags |= kScoreFlagD;
+      s.point = launch::ControlPointWorld(*x, 0);
+    }
+    for (uint32_t j = i + 1; j < n; ++j) {
+      if ((s.flags | score[j].flags) & kScorePairMask) continue;
+      const Vec3 ti = FacingSide(c), tj = FacingSide(cand[j]);
+      if (!((sf(ti.x) * tj.x + sf(ti.y) * tj.y) + sf(ti.z) * tj.z <= sf(-0.9f))) continue;
+      const sf px = sf(c.e.point.x) - cand[j].e.point.x, py = sf(c.e.point.y) - cand[j].e.point.y,
+               pz = sf(c.e.point.z) - cand[j].e.point.z;
+      if (!(pz * pz + px * px < sf(0.25f))) continue;
+      const sf a = fabs_bits((px * tj.x + py * tj.y) + pz * tj.z);
+      const sf b = fabs_bits((px * ti.x + py * ti.y) + pz * ti.z);
+      if (fmin_sse(b, a) < sf(0.25f) && fabs_bits(py) < sf(0.2f)) {
+        s.flags |= kScoreOpposed;
+        score[j].flags |= kScoreOpposed;
+      }
+    }
+  }
 }
 
 }  // namespace msm2::freerun

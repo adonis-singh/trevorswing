@@ -111,7 +111,7 @@ uint32_t Collect(const SegQuery& q, SegCandidate* out, uint32_t max, float g9a88
     UpdateRef(c.e, world);
     c.dist = float(Len_MaxYZX({float(dx), float(dy), float(dz)}));
     c.lateral = float(lat), c.dy = float(dy), c.along = float(along);
-    c.flags1c = q.path.flags1c;
+    c.compHandle = q.path.compHandle;
   }
   return n;
 }

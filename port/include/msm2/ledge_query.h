@@ -14,7 +14,7 @@ namespace msm2::ledge {
 struct SegPath {
   const Entry* entry = nullptr;   // +0x00
   bool comp = false;              // +0x08 component found
-  uint32_t flags1c = 0;           // component +0x1c (copied to the candidates)
+  uint32_t compHandle = 0;        // component +0x1c, its own handle (copied to the candidates)
   uint32_t flags78 = 0;           // component +0x78 (bit 12: skipped)
   const CurveXform* owner = nullptr;  // [[component+0x10]]: the bounds (null: none)
   const CurveXform* x = nullptr;  // +0x10
@@ -40,7 +40,7 @@ struct SegQuery {
 // A collected point (0x58).
 struct SegCandidate {
   Entry e;            // the list entry with the point's curve parameter, refreshed (0xfaa060)
-  uint32_t flags1c;   // +0x44
+  uint32_t compHandle;  // +0x44 the LedgePath component (0x29bd7b0)
   float lateral;      // +0x48 along perp
   float dy;           // +0x4c
   float along;        // +0x50 along flatDir

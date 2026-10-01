@@ -79,7 +79,7 @@ struct World final : SegLookup {
     if (!g_resolves) return false;
     out->comp = g_hasComp;
     if (g_hasComp) {
-      std::memcpy(&out->flags1c, g_comp + 0x1c, 4);
+      std::memcpy(&out->compHandle, g_comp + 0x1c, 4);
       std::memcpy(&out->flags78, g_comp + 0x78, 4);
     }
     const CurveXform* x;

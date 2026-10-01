@@ -55,6 +55,19 @@ almost all near-parallel lines; the oracle skips those lines (3% of its cases, a
 the path has one segment, keeps |lateral| <= limit, dy and along within their limits (NaN fails), and writes
 the entry with t = 0x3108c00 at the point's arc length, refreshed through 0xfaa060.
 
+Candidates (0x10a00d0, port/freerun/search.cpp): per listed path, bind (0xfa33f0), skip without a LedgePath
+component or with its +0x78 bit 12, test the bounding sphere of [[component+0x10]] (centre +0x40 through the
+matrix, radius +0x4c times the largest |scale| +0x70; centre (0, -1048576, 0) without a transform) against
+along min, lateral and |dy min| with 0.1 m margins, then 0xfa2a90 into the rest of the output; at most 0x40;
+sorted by along with the engine qsort 0x3080580 (BSD qsort 0x307f6a0, port/math/qsort.cpp), comparator
+0x10a30f0. Candidate +0x44 is the LedgePath component's own handle (component +0x1c).
+
+Scores (0x10a3a50, 0x18 each, `CandidateScore` in msm2/freerun.h): the markup component (ClassInfo 0xb1f0c00)
+of each candidate's entity (+0x1c, +0x133); the LedgePath component's path flags (0xf9b220 = bit of +0x78) and
+kind +0x87; the side test from the hero position; two-point paths under 0.3 m (0x310dc40 points 0 and 1
+through the matrix as 0x795640 sums them: the decompile drops the parentheses of `(a + b) + (c + d)`); pairs
+of candidates within 0.5 m (XZ), 0.2 m (Y), facing within 25 degrees of opposite (dot <= -0.9) get 0x40.
+
 Results (0x109ff00): the two sweep result passes 0x109f2f0; sweep results +0x6130..+0x613c (flag +0x61d0, clears
 +0x6121); 0x109fbc0; the +0x5d14 block (+0x5c74..+0x5c80, +0x5c90; a hit less than 0.35 above +0x5c38 clears
 +0x5c65; +0x5c67 = 0xf0c150(7, 5, actor)); 0x109f510 (flag +0x62f4; probes +0x6270 + 4i, distances +0x62b0, flags
