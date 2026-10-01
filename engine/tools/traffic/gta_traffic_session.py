@@ -2,8 +2,10 @@
 """engine-traffic's GTA recording session (gta-re/session.py start/reset/stop under the gta5 lock owner engine-traffic):
 loads frame.spec, traffic_ai.spec and population.spec, teleports Trevor to Legion Square with the wanted level held at 0,
 waits for the ambient population, records SECONDS of traffic with the pad neutral as data/recordings/gta/<name>, then
-fetches the heap snapshot the calls of HOOKS need (tse_traffic_replay --missing on each, the pages read with the
-recorder's peek, appended to <name>/snap.bin, repeated until nothing new is missing) and stops the game.
+holds the main thread in the last recorded vehicle population call (the hook's hold), so the pools and the objects in
+them stay fixed while it fetches the heap snapshot the calls of HOOKS need (tse_traffic_replay --missing on each, the
+pages read with the recorder's peek, appended to <name>/snap.bin, repeated until nothing new is missing), and stops
+the game. For the memory the main thread writes, the snapshot is then the starting memory of that last call.
 
   python3 engine/tools/traffic/gta_traffic_session.py <name> [seconds (90)]
 """
@@ -75,9 +77,11 @@ def main(name, seconds):
         ctl.send("wait_frames", "600", timeout=120)
         print("rec_start", ctl.send("rec_start", name), flush=True)
         ctl.send("wait_frames", str(30 * seconds), timeout=30 + 4 * seconds)
+        print("hold", ctl.send("hold", "veh_population", timeout=60), flush=True)
         print("rec_stop", ctl.send("rec_stop", timeout=300), flush=True)
         print("stats", ctl.send("stats"), flush=True)
         fetch_snapshot(name)
+        ctl.send("release")
     finally:
         session.stop()
 

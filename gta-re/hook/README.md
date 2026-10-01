@@ -78,3 +78,5 @@ plus:
 | `peek <expr> <size>` | `ok <address> <hex>`; expression syntax as in specs, without spaces |
 | `watchw <expr> <len> <ms>` / `watchrw ...` | hardware data watchpoint (DR0, len 1/2/4/8) on every thread for `<ms>`; reply `ok addr=<a> threads=<n> hits=<rip>:<count>:t<tid>:<8 bytes after>:<caller1<caller2<caller3<caller4>,...` (RIP is the instruction after the access; callers unwound from the exception context) |
 | `polls` | `XInputGetState` calls per pad index, the polling thread, and the game call sites (return addresses in the image) |
+| `hold <hook>` | `ok <seq>` once the hook's next recorded call waits in its entry, after its pre dumps; its thread stays there until `release`, so the memory that thread writes is fixed while `peek` fetches pages (e.g. hold the main thread in a per-frame hook, `rec_stop`, fetch the snapshot, `release`) |
+| `release` | `ok`; the held call continues |

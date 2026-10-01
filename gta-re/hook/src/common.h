@@ -54,6 +54,10 @@ struct Hook {
 void hooks_init();  // called once from DLL init, before the control channel starts
 int load_spec(const std::string& path);  // installs hooks; returns number of new hooks
 std::vector<Hook*> hooks_snapshot();
+// The next recorded call of the hook waits in its entry, after its pre dumps, until hook_release; hook_hold returns
+// "ok <seq>" once that call waits.
+std::string hook_hold(const std::string& name);
+void hook_release();
 std::vector<Term>* parse_expr(const std::string& text);
 bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uint64_t* out);
 bool readable(uint64_t addr, uint64_t size);

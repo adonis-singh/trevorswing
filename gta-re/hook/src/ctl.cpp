@@ -19,6 +19,9 @@
 //   base                                  -> ok <image base> <image size>
 //   watchw|watchrw <expr> <len> <ms>      -> ok addr= threads= hits=rva <rip>:<count>:t<tid>:<value>,...
 //                                            (DR0 write / read-write breakpoint on all threads for <ms>)
+//   hold <hook>                           -> ok <seq>        (blocks until the hook's next recorded call waits in its
+//                                            entry, after its pre dumps; that thread stays there until release)
+//   release                               -> ok              (the held call continues)
 //   stats                                 -> pad status and per-hook call counts
 //   calls                                 -> ok <hook>=<calls since install> ...
 #include <sstream>
@@ -118,6 +121,15 @@ static std::string handle(const std::string& line) {
         char buf[64];
         snprintf(buf, sizeof buf, "ok %llx %llx", (unsigned long long)g_image_base, (unsigned long long)g_image_size);
         return buf;
+    }
+    if (cmd == "hold") {
+        std::string name;
+        if (!(ls >> name)) return "err usage: hold <hook>";
+        return hook_hold(name);
+    }
+    if (cmd == "release") {
+        hook_release();
+        return "ok";
     }
     if (cmd == "stats") {
         std::string r = pad_status();

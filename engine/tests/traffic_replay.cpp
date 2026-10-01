@@ -239,6 +239,9 @@ MSABI uint64_t exe_ref_copy(uint64_t d, uint64_t s) {
   return d;
 }
 MSABI void exe_ref_unregister(uint64_t, uint64_t) {}
+// 0x701cb0 asks vf +0x10 of the object at .data 0x3e0c630, which lives in another module of the game process (its
+// vtable is outside the image); false, as in engine-vehicle's recordings (docs/re-gta/vehicles.md).
+MSABI uint64_t exe_external_query() { return 0; }
 // rand (import slot 0x512292c): ucrtbase's LCG on the seed the translation uses too (tse::traffic::gRandSeed), set at
 // the start of every call to the game thread's seed (the crt dump: Wine's __thread_data, random_seed at +0x1c).
 constexpr uint64_t kRandSlot = 0x512292c;
@@ -397,6 +400,7 @@ int main(int argc, char** argv) {
   patch_jump(0x33e90, (const void*)&exe_ref_set);
   patch_jump(0x8ba40, (const void*)&exe_ref_copy);
   patch_jump(0x33580, (const void*)&exe_ref_unregister);
+  patch_jump(0x701cb0, (const void*)&exe_external_query);
   g_arena = g_arena_top = (uint64_t)mmap(nullptr, kArenaSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   tse::traffic::gAlloc = &arena_alloc;
   const uint64_t rand_fn = (uint64_t)&exe_rand;

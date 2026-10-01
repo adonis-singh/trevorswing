@@ -196,6 +196,8 @@ static bool has_post(const Hook* h) {
 }
 
 static Hook* g_watch;  // pseudo-hook 'frame' (rva 0): its pre dumps are the 'watch' lines, read at every frame tick
+static Hook* volatile g_hold;      // hook whose next recorded call waits in ts_on_pre (hook_hold)
+static volatile LONG64 g_held_seq;  // seq of the waiting call, 0 when none
 
 void on_frame_tick(const uint8_t* dt, uint32_t dt_len) {
     uint64_t f = (uint64_t)InterlockedIncrement64(&g_frame);
@@ -270,6 +272,11 @@ extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
     }
     if (!rec_active() || (h->sample && seq % h->sample) || !take_slot(h)) return h->trampoline;
     rec_call(*h, 0, seq, *c, *c);
+    if (g_hold == h) {
+        g_held_seq = seq;
+        while (g_hold == h) Sleep(1);
+        g_held_seq = 0;
+    }
     if (has_post(h)) {
         Shadow* s = shadow();
         if (s->n == 256) fatal("shadow stack overflow in hook %s", h->name.c_str());
@@ -489,4 +496,19 @@ std::vector<Hook*> hooks_snapshot() {
     auto v = g_hooks;
     LeaveCriticalSection(&g_hooks_cs);
     return v;
+}
+
+std::string hook_hold(const std::string& name) {
+    for (Hook* h : hooks_snapshot())
+        if (h->name == name) {
+            g_hold = h;
+            while (!g_held_seq) Sleep(1);
+            return "ok " + std::to_string((long long)g_held_seq);
+        }
+    return "err no hook " + name;
+}
+
+void hook_release() {
+    g_hold = nullptr;
+    while (g_held_seq) Sleep(1);
 }
