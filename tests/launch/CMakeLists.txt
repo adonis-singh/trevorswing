@@ -52,4 +52,5 @@ target_include_directories(launch_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/
 add_test(NAME launch_host COMMAND launch_host ${PROJECT_SOURCE_DIR}/data/gta/ledgepaths/gta_ledgepaths.tslp
                                               ${PROJECT_SOURCE_DIR}/data/gta/tuning/perch.tpt
                                               ${PROJECT_SOURCE_DIR}/data/gta/tuning/launch.tpl
-                                              ${PROJECT_SOURCE_DIR}/data/anim/graph/peter.tsag)
+                                              ${PROJECT_SOURCE_DIR}/data/anim/graph/peter.tsag
+                                              ${PROJECT_SOURCE_DIR}/data/anim/graph/peter_root.tsr)

@@ -1,16 +1,18 @@
 // GTA host point launch (gta/plugin/src/msm2host/launch.{h,cpp}) on Linux: HostPerch picks the target over the LS
 // LedgePaths (data/gta/ledgepaths/gta_ledgepaths.tslp, perch.tpt), HostLaunch runs the transition, both OnEnters
-// and the launch frames with the snapshot data/gta/tuning/launch.tpl (gta/plugin/tools/launch_tuning.py) and the
-// hero graph data/anim/graph/peter.tsag. No collision (every sweep is clear).
+// and the launch frames with the snapshot data/gta/tuning/launch.tpl (gta/plugin/tools/launch_tuning.py), the
+// hero graph data/anim/graph/peter.tsag and its root tracks peter_root.tsr. No collision (every sweep is clear).
 //
 // Scenarios as perch_host: every 7th roof-edge path (perch type 3), both sides of its middle point, the hero
 // 14 m out and 8 m below facing it. Frames at 30 Hz in MSM2 order: graph Advance, check() (or start() on the
 // first frame after the target resolves), motion() (the hero moves by its displacement and turns to its
-// facing; the mover velocity is the last displacement over dt), HostPerch::frame(), batchB(). The jump is pressed once the processor reaches the window phase.
+// facing; the mover velocity is the last displacement over dt), HostPerch::frame(), batchB(). The jump is
+// pressed from the launch start: the first press sets processor +0x509, which keeps the window from ending
+// before CanLaunch; without a press the window ends on the ledge perch exit, which this host does not take.
 // Checked: no host query throws; every started launch reaches the launch jump within 6 s, with a finite
 // velocity, the hero within 1.5 m of the target point; two runs give the same driver and processor bytes.
 // Printed: scenarios, launches started, jumps, the largest hero-to-target distance at the jump.
-// Usage: launch_host <file.tslp> <perch.tpt> <launch.tpl> <peter.tsag>
+// Usage: launch_host <file.tslp> <perch.tpt> <launch.tpl> <peter.tsag> <peter_root.tsr>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -127,13 +129,13 @@ struct Stats {
   float worst = 0.0f;
 };
 
-Stats run(const char* perchTpt, const char* launchTpl, const char* tsag, tslp::LedgeWorld& world,
-          std::vector<uint8_t>& out) {
+Stats run(const char* perchTpt, const char* launchTpl, const char* tsag, const char* roots,
+          tslp::LedgeWorld& world, std::vector<uint8_t>& out) {
   const tslp::View& v = world.view();
   msm2host::HostPerch perch(perchTpt, world);
   msm2::animgraph::Graph graph(msm2::animgraph::Data::Load(tsag), [](int) { return 0; });
   const msm2host::PerkSet perks = msm2host::PerkSet::parse("none");
-  msm2host::HostLaunch launch(launchTpl, world, perch, graph, perks);
+  msm2host::HostLaunch launch(launchTpl, roots, world, perch, graph, perks);
   ClearWorld cw;
   Stats st;
   uint32_t frame = 1000;
@@ -174,7 +176,7 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* tsag, tslp::L
         lf.tm = &tm;
         lf.input = input;
         if (launch.active()) {
-          h.press = WindowPhase(launch.processor());
+          h.press = true;
           if (launch.check(lf, h)) break;
         } else if (f >= 4) {
           const auto r = launch.start(0, 0, lf, h);
@@ -226,14 +228,14 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* tsag, tslp::L
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 5) return 2;
+  if (argc != 6) return 2;
   ts::set_game_mxcsr();
   std::ifstream f(argv[1], std::ios::binary);
   const std::vector<char> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   tslp::LedgeWorld world(file.data());
   std::vector<uint8_t> a, b;
-  const Stats st = run(argv[2], argv[3], argv[4], world, a);
-  run(argv[2], argv[3], argv[4], world, b);
+  const Stats st = run(argv[2], argv[3], argv[4], argv[5], world, a);
+  run(argv[2], argv[3], argv[4], argv[5], world, b);
   if (a != b) {
     std::fprintf(stderr, "two runs differ\n");
     std::abort();

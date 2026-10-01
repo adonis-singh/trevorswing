@@ -11,14 +11,16 @@
 // batchB() = batch B 0x13a8b30 (dodge clear sphere, path clear tests, entity matrices, camera request); MSM2
 // runs it between the perch setup and the perch issue, both of which resolve at issue time here, so it runs
 // after HostPerch::frame(). Collision queries resolve at issue time over World::sweep and are read on a later
-// frame, as in MSM2. Configs, the driver and processor images and the clip table come from a snapshot of MSM2
-// recordings (gta/plugin/tools/launch_tuning.py).
+// frame, as in MSM2. Configs and the driver and processor images come from a snapshot of MSM2 recordings
+// (gta/plugin/tools/launch_tuning.py). Clip instances, durations, ranges and events come from the host's hero
+// graph (Graph::Probe, Graph::FirstEvent), the whole-clip root translations from its clips' root tracks
+// (anim/bake_root.py), so the processor times the clips the host plays.
 //
 // Not MSM2 here (each marked STAND-IN in launch.cpp): the camera behaviour and the flight shake (no
 // HeroCameraManager on the host), the fade object, sounds, the hero signals and messages, the hint 0x144c390,
-// the intro probe, the plant entity (td +0x48), the graph root pose and velocity (anim-blend's
-// SwingAnim::rootVelocity when it lands) and the clips' root motion (linear over the whole-clip translation of
-// the snapshot's clip table). LS targets are static LedgePaths: no CustomPointLaunch, BendableLine, bone
+// the intro probe, the plant entity (td +0x48), the graph root pose and velocity (GraphSwingAnim::rootVelocity
+// is not wired in yet) and the fly clip's root motion (linear over its whole-clip translation). The payloads of
+// the zip and planted clip events are not decoded and throw. LS targets are static LedgePaths: no CustomPointLaunch, BendableLine, bone
 // locators or moving target (TargetVelocity false, intercept 0); the paths that need them throw. The exits to
 // states the host does not run (PointLaunchTunnel, ScaledAnimToLedge) decline.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
@@ -95,8 +97,10 @@ public:
 
 class HostLaunch {
 public:
-    HostLaunch(const std::string& tuningPath, tslp::LedgeWorld& ledges, HostPerch& perch,
-               msm2::animgraph::Graph& graph, const PerkSet& perks);
+    // rootPath: the hero's root tracks (data/anim/graph/peter_root.tsr). The graph's data must carry the
+    // launch's event payload types.
+    HostLaunch(const std::string& tuningPath, const std::string& rootPath, tslp::LedgeWorld& ledges,
+               HostPerch& perch, msm2::animgraph::Graph& graph, const PerkSet& perks);
     ~HostLaunch();
     // Mode entry: no launch active, no collision queries pending.
     void reset();

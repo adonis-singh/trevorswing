@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <map>
 #include <stdexcept>
 #include <unordered_map>
@@ -23,25 +24,13 @@ namespace msm2host {
 
 namespace L = msm2::launch;
 namespace lg = msm2::ledge;
+namespace ag = msm2::animgraph;
 using msm2::Mat3;
 using msm2::Quat;
 
 namespace {
 
 // ---- tuning snapshot (tools/launch_tuning.py) --------------------------------------------------------------
-
-struct ClipData {
-    bool live;
-    float dur;
-    std::map<uint32_t, float> ranges;
-    std::map<uint32_t, std::pair<bool, float>> events;
-    bool hasZip;
-    L::ZipEventPayload zip;
-    bool hasPlant;
-    uint32_t plant;
-    bool hasRoot;
-    Vec3 root;
-};
 
 struct ExitSet {
     bool present;
@@ -56,7 +45,6 @@ struct LaunchTuning {
     ExitSet sets[3];  // 0x107c920 default, 0x107ddf0 (+0x3a5 bit 3), 0x107d6a0 (+0x3a9 bit 0)
     alignas(16) uint8_t driver[sizeof(L::ZipToPointLaunchLocal)];
     alignas(16) uint8_t proc[sizeof(L::ZipToPointLaunch)];
-    std::unordered_map<uint32_t, ClipData> clips;
 };
 
 std::unique_ptr<LaunchTuning> loadLaunchTuning(const std::string& path) {
@@ -72,24 +60,14 @@ std::unique_ptr<LaunchTuning> loadLaunchTuning(const std::string& path) {
         std::memcpy(dst, b.data() + o, n);
         o += n;
     };
-    auto u8 = [&] {
-        uint8_t v;
-        take(&v, 1);
-        return v;
-    };
     auto u32 = [&] {
         uint32_t v;
         take(&v, 4);
         return v;
     };
-    auto f32 = [&] {
-        float v;
-        take(&v, 4);
-        return v;
-    };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSPL0001", 8) != 0) throw std::runtime_error("bad launch tuning magic " + path);
+    if (std::memcmp(magic, "TSPL0002", 8) != 0) throw std::runtime_error("bad launch tuning magic " + path);
     auto t = std::make_unique<LaunchTuning>();
     take(&t->cfg, sizeof t->cfg);
     t->obstacle = u32();
@@ -100,28 +78,6 @@ std::unique_ptr<LaunchTuning> loadLaunchTuning(const std::string& path) {
     }
     take(t->driver, sizeof t->driver);
     take(t->proc, sizeof t->proc);
-    for (uint32_t n = u32(); n > 0; n--) {
-        const uint32_t hash = u32();
-        ClipData& c = t->clips[hash];
-        c.live = u8() != 0;
-        c.dur = f32();
-        for (uint32_t k = u32(); k > 0; k--) {
-            const uint32_t tag = u32();
-            c.ranges[tag] = f32();
-        }
-        for (uint32_t k = u32(); k > 0; k--) {
-            const uint32_t tag = u32();
-            const bool found = u8() != 0;
-            c.events[tag] = {found, f32()};
-        }
-        c.hasZip = u8() != 0;
-        c.zip.Mode = u8();
-        take(c.zip.Data, 8);
-        c.hasPlant = u8() != 0;
-        c.plant = u32();
-        c.hasRoot = u8() != 0;
-        c.root = {f32(), f32(), f32()};
-    }
     if (o != b.size()) throw std::runtime_error("trailing bytes in launch tuning file " + path);
     return t;
 }
@@ -130,11 +86,30 @@ std::unique_ptr<LaunchTuning> loadLaunchTuning(const std::string& path) {
     throw std::logic_error(std::string("HostLaunch: LS has no ") + what);
 }
 
-[[noreturn]] void missing(const char* what, uint32_t clip, uint32_t key) {
-    char buf[160];
-    std::snprintf(buf, sizeof buf, "HostLaunch: snapshot has no %s for clip %#x (key %#x)", what, clip, key);
-    throw std::runtime_error(buf);
+// Root translation tracks per clip lookup key (anim/bake_root.py "TSROOT01"): hero space, one sample per frame.
+using RootTracks = std::unordered_map<uint32_t, std::vector<Vec3>>;
+
+RootTracks loadRootTracks(const std::string& path) {
+    std::ifstream r(path, std::ios::binary);
+    char magic[8];
+    uint32_t n = 0;
+    if (!r.read(magic, 8) || std::memcmp(magic, "TSROOT01", 8) != 0 || !r.read(reinterpret_cast<char*>(&n), 4))
+        throw std::runtime_error("bad root track file " + path);
+    RootTracks t;
+    for (uint32_t i = 0; i < n; ++i) {
+        uint32_t head[2];
+        r.read(reinterpret_cast<char*>(head), 8);
+        std::vector<Vec3>& v = t[head[0]];
+        v.resize(head[1]);
+        r.read(reinterpret_cast<char*>(v.data()), std::streamsize(v.size() * sizeof(Vec3)));
+    }
+    if (!r) throw std::runtime_error("short root track file " + path);
+    return t;
 }
+
+// Payload types of the clip ranges and events the processor queries; the hero graph data must carry them.
+constexpr uint32_t kLaunchEventTypes[] = {0x3bff28c9, 0x54638a5f, 0x430d2232, 0xafea2dde,
+                                          0x4ca735f3, 0x3425fd39, 0xc2b52c3b, 0x9716c2cb};
 
 Mat4 toMat4(const float (&m)[4][4]) {
     Mat4 r;
@@ -158,6 +133,7 @@ constexpr float k1e30 = 1e30f;
 
 struct HostLaunch::Impl {
     std::unique_ptr<LaunchTuning> tun;
+    const RootTracks roots;
     tslp::LedgeWorld& ledges;
     HostPerch& perch;
     msm2::animgraph::Graph& graph;
@@ -175,7 +151,6 @@ struct HostLaunch::Impl {
     float stepDt = 0.0f;     // dt of the processor step in progress (MoverMove integrates its velocity)
     Motion out{};            // processor motion of this frame
     uint32_t lastReq = 0;    // anim of the processor's last graph Request
-    const ClipData* lastEvent = nullptr;  // clip of the last ClipEvent
 
     // Collision queries: handle (never 0 or 0xffff) -> result, kept until read or two frames old.
     struct Line {
@@ -187,9 +162,20 @@ struct HostLaunch::Impl {
     std::unordered_map<uint32_t, Line> lines;
     uint32_t nextHandle = 1;
 
-    Impl(std::unique_ptr<LaunchTuning> tuning, tslp::LedgeWorld& lw, HostPerch& pc, msm2::animgraph::Graph& g,
+    Impl(std::unique_ptr<LaunchTuning> tuning, RootTracks rt, tslp::LedgeWorld& lw, HostPerch& pc, ag::Graph& g,
          const PerkSet& pk)
-        : tun(std::move(tuning)), ledges(lw), perch(pc), graph(g), perks(pk) {
+        : tun(std::move(tuning)), roots(std::move(rt)), ledges(lw), perch(pc), graph(g), perks(pk) {
+        for (uint32_t type : kLaunchEventTypes) {
+            bool any = false;
+            for (const auto& [key, c] : graph.data().clips)
+                for (const ag::ClipEvent& e : c.events) any |= e.type == type;
+            if (!any) {
+                char m[128];
+                std::snprintf(m, sizeof m, "HostLaunch: hero graph data has no events of payload type %#x "
+                              "(anim/graph_data.py EVENT_TYPES)", type);
+                throw std::runtime_error(m);
+            }
+        }
         const tslp::View& v = ledges.view();
         comps.resize(v.header->path_count);
         for (uint32_t i = 0; i < v.header->path_count; i++) {
@@ -217,10 +203,22 @@ struct HostLaunch::Impl {
     Vec3 heroPos() const { return pos(f->hero); }
     float timeInState() const { return float(f->now - enterTime); }
 
-    const ClipData& clip(uint32_t hash) const {
-        auto it = tun->clips.find(hash);
-        if (it == tun->clips.end()) missing("instance", hash, 0);
-        return it->second;
+    // 0x28cbd40 out +0x14: the instance's whole-clip root translation, its clip nodes' root tracks (end - start)
+    // blended as Graph::RootVelocity blends them.
+    Vec3 clipRoot(const ag::Instance& in) const {
+        auto whole = [this](uint32_t key, float) {
+            auto it = roots.find(key);
+            if (it == roots.end()) {
+                char m[96];
+                std::snprintf(m, sizeof m, "HostLaunch: clip %08x has no root track (anim/bake_root.py)", key);
+                throw std::runtime_error(m);
+            }
+            const std::vector<Vec3>& t = it->second;
+            return Vec3{t.back().x - t[0].x, t.back().y - t[0].y, t.back().z - t[0].z};
+        };
+        const Vec3 v = graph.RootVelocity(in, whole);
+        const float k = in.duration / in.rate;
+        return {v.x * k, v.y * k, v.z * k};
     }
 
     uint32_t issue(bool hit, const RayHit& h, const Vec3& a, const Vec3& b) {
@@ -496,12 +494,15 @@ struct HostLaunch::Impl {
             }();
             return pose;
         }
-        // STAND-IN: root motion linear in time over the fly clip's whole-clip translation, no rotation.
+        // STAND-IN: root motion linear in time over the playing fly instance's whole-clip translation, no
+        // rotation.
         L::RootDelta Root(float t0, float t1) override {
-            const ClipData& c = m.clip(m.p.PhaseFly);
-            if (!c.hasRoot) missing("root translation", m.p.PhaseFly, 0);
-            const float k = (t1 - t0) / c.dur;
-            return {{0.0f, 0.0f, 0.0f, 1.0f}, {c.root.x * k, c.root.y * k, c.root.z * k}};
+            const ag::Instance* in = m.graph.Current(0);
+            if (!in || in->cls->hash() != m.p.PhaseFly)
+                throw std::logic_error("HostLaunch: root delta while layer 0 does not play the fly class");
+            const Vec3 r = m.clipRoot(*in);
+            const float k = (t1 - t0) / in->duration;
+            return {{0.0f, 0.0f, 0.0f, 1.0f}, {r.x * k, r.y * k, r.z * k}};
         }
     };
 
@@ -592,11 +593,9 @@ struct HostLaunch::Impl {
         // variable as 0 (it aborts on a set int variable until Graph has an int getter).
         uint32_t GraphHash(uint32_t var) override { return __builtin_bit_cast(uint32_t, m.graph.Var(var)); }
         bool WindowClipRange(uint32_t clipHash, float* range) override {
-            const ClipData& c = m.clip(clipHash);
-            if (!c.live) return false;
-            auto it = c.ranges.find(0x3bff28c9);
-            if (it == c.ranges.end()) missing("window range", clipHash, 0x3bff28c9);
-            *range = it->second;
+            if (clipHash == 0) return false;
+            const auto e = m.graph.FirstEvent(m.graph.Probe(clipHash), 0x3bff28c9);
+            *range = e ? e->time : -1.0f;
             return true;
         }
         void FlightDoneMessage(uint32_t) override {}  // STAND-IN: no listener
@@ -643,38 +642,40 @@ struct HostLaunch::Impl {
         void ClearTracker8() override {}
         void PathNotify(const L::Entity*) override {}  // no BendableLine component on LS LedgePaths
         void HeroCompA0() override {}
+        // 0x28ce180 + 0x28b6720: a fresh instance of the class bound to the graph's variables (Graph::Probe,
+        // which lives until the next Advance). Handle 0 requests nothing.
+        std::unordered_map<uint32_t, const ag::Instance*> probes;
+        const ag::Instance& inst(const L::ClipInst& c) const { return *probes.at(c.Handle); }
         L::ClipInst Clip(uint32_t hash) override {
-            const ClipData& c = m.clip(hash);
-            return {hash, c.live, c.live ? hash : 0, c.live ? c.dur : 0.0f};
+            if (hash == 0) return {0, false, 0, 0.0f};
+            const ag::Instance& in = m.graph.Probe(hash);
+            probes[in.handle] = &in;
+            return {in.handle, true, hash, in.duration};
         }
+        // 0x3257000 = 0x28d7820: the first event of the payload type, its time; -1 without one.
         float ClipRange(const L::ClipInst& c, uint32_t tag) override {
-            const ClipData& cd = m.clip(c.Handle);
-            auto it = cd.ranges.find(tag);
-            if (it == cd.ranges.end()) missing("range", c.Handle, tag);
-            return it->second;
+            const auto e = m.graph.FirstEvent(inst(c), tag);
+            return e ? e->time : -1.0f;
         }
+        const ag::ClipEvent* last = nullptr;  // event of the last ClipEvent
         bool ClipEvent(const L::ClipInst& c, uint32_t tag, float* time) override {
-            const ClipData& cd = m.clip(c.Handle);
-            auto it = cd.events.find(tag);
-            if (it == cd.events.end()) missing("event", c.Handle, tag);
-            m.lastEvent = &cd;
-            if (!it->second.first) return false;
-            *time = it->second.second;
+            const auto e = m.graph.FirstEvent(inst(c), tag);
+            if (!e) return false;
+            last = e->ev;
+            *time = e->time;
             return true;
         }
+        // Payload 0x20defa0: +0x138 is left to the reflected defaults (vf +0x50) and +0x164 lies in the +0x158
+        // sub-object; neither is decoded.
         L::ZipEventPayload ZipPayload() override {
-            if (!m.lastEvent->hasZip) throw std::runtime_error("HostLaunch: snapshot has no zip event payload");
-            return m.lastEvent->zip;
+            throw std::logic_error("HostLaunch: zip event 0xc2b52c3b payload not decoded");
         }
+        // Payload 0x23cb450 zeroes +0x138..+0x14f; no 0x9716c2cb event in the hero's data sets a member.
         uint32_t PlantPayload() override {
-            if (!m.lastEvent->hasPlant) throw std::runtime_error("HostLaunch: snapshot has no planted payload");
-            return m.lastEvent->plant;
+            if (!last->fields.empty()) throw std::logic_error("HostLaunch: planted event 0x9716c2cb with members");
+            return 0;
         }
-        Vec3 ClipRoot(const L::ClipInst& c) override {
-            const ClipData& cd = m.clip(c.Handle);
-            if (!cd.hasRoot) missing("root translation", c.Handle, 0);
-            return cd.root;
-        }
+        Vec3 ClipRoot(const L::ClipInst& c) override { return m.clipRoot(inst(c)); }
         void GraphBool(uint32_t hash, bool v) override { m.graph.SetVarInt(hash, v); }  // 0x28ceaf0 bool variable
     };
 
@@ -707,9 +708,10 @@ struct HostLaunch::Impl {
     }
 };
 
-HostLaunch::HostLaunch(const std::string& tuningPath, tslp::LedgeWorld& ledges, HostPerch& perch,
-                       msm2::animgraph::Graph& graph, const PerkSet& perks)
-    : m_(std::make_unique<Impl>(loadLaunchTuning(tuningPath), ledges, perch, graph, perks)) {
+HostLaunch::HostLaunch(const std::string& tuningPath, const std::string& rootPath, tslp::LedgeWorld& ledges,
+                       HostPerch& perch, msm2::animgraph::Graph& graph, const PerkSet& perks)
+    : m_(std::make_unique<Impl>(loadLaunchTuning(tuningPath), loadRootTracks(rootPath), ledges, perch, graph,
+                                perks)) {
     reset();
 }
 
@@ -736,7 +738,7 @@ HostLaunch::Start HostLaunch::start(uint32_t flags, uint32_t arg3, const LaunchF
     std::memcpy(&m.d, m.tun->driver, sizeof m.d);
     std::memcpy(&m.p, m.tun->proc, sizeof m.p);
     m.enterTime = f.now;
-    m.lastEvent = nullptr;
+    m.penterQ.probes.clear();
     L::OnEnter(m.d, m.td, *f.tm, m.enterQ);
     L::ProcOnEnter(m.p, m.td, m.graphQ, m.procQ, m.penterQ);
     m.live = true;
