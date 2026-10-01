@@ -206,7 +206,11 @@ struct ReplayWorld final : WallRunWorld {
   }
   float StateDt() override { return take("wrx_statedt").post_regs().xmm_f(0); }
   Vec3 RootMotion() override { return post_at<Vec3>(take("wrx_hc_538"), "rm"); }
-  float TimeInPhase() override { return take("wrx_tip").post_regs().xmm_f(0); }
+  float TimeInPhase() override {
+    const ts::Call& c = take("wrx_tip");
+    for (auto& [h, d] : q) std::erase_if(d, [&](const ts::Call* x) { return inside(*x, c); });
+    return c.post_regs().xmm_f(0);
+  }
   const WallRunAngleConfig& angle(uint8_t sel) {
     const ts::Call& c = take("wr_cfg_d060");
     k.eq_u32(sel, uint8_t(c.pre_regs().rdx), "angle config selector", motion.frame);
@@ -414,6 +418,163 @@ struct ReplayWorld final : WallRunWorld {
     take("wrx_refresh_send");
   }
   uint32_t sel_seen[2] = {};
+};
+
+// Hooks only CheckTransitions 0x1422150 reaches.
+const char* const kCtHooks[] = {
+    "wrx_tm_swim",   "wrx_tm_wrjump", "wrx_tm_leap",    "wrx_tm_launch", "wrx_tm_vent",    "wrx_tm_jump",
+    "wrx_tm_vault",  "wrx_tm_sling",  "wrx_tm_run",     "wrx_tm_idle",   "wrx_tm_7a0",     "wrx_tm_top",
+    "wrx_tm_toledge", "wrx_tm_animwr", "wrx_tm_fall",   "wrx_tm_tunnel", "wrx_tm_yank",    "wrx_tm_wrmove",
+    "wrx_lanejump",  "wrx_lanedodge", "wrx_ledgechk",   "wrx_jbutton",   "wrx_jconsume",   "wrx_idle_set",
+    "wrx_idle_dir",  "wrx_1148a40",   "wrx_collect",    "wrx_movervel",  "wrx_assist_9b0", "SSM_RequestState",
+    "hero_request_transition",
+};
+
+// WallRunExits answered from the calls the game made inside one CheckTransitions call. Each slot's result is the
+// recorded one; its pointer arguments are checked as driver fields. The calls the game made inside a slot are
+// dropped with it.
+struct CtExits final : WallRunExits {
+  ReplayWorld& w;
+  ts::Checker& k;
+  const ts::Call& ct;
+  WallRunProbe& probe;
+  uint64_t drv;
+
+  CtExits(ReplayWorld& w, const ts::Call& ct, WallRunProbe& probe)
+      : w(w), k(w.k), ct(ct), probe(probe), drv(ct.pre_regs().rcx) {}
+  const ts::Call& slot(const char* hook) {
+    const ts::Call& c = w.take(hook);
+    for (auto& [h, d] : w.q) std::erase_if(d, [&](const ts::Call* x) { return inside(*x, c); });
+    return c;
+  }
+  void field(uint64_t got, uint32_t off, const char* what) { w.eq64(got, drv + off, what); }
+  [[noreturn]] void unseen(const char* what) {
+    std::fprintf(stderr, "frame %llu: %s is not in the recordings\n", (unsigned long long)ct.frame, what);
+    __builtin_trap();
+  }
+  bool result(const ts::Call& c) { return uint8_t(c.post_regs().rax); }
+
+  bool TrySwim() override { return result(slot("wrx_tm_swim")); }
+  bool TryWallRunJump(const Vec3&, const Vec3&, float speed) override {
+    const ts::Call& c = slot("wrx_tm_wrjump");
+    field(c.pre_regs().rdx, 0x35c, "wall run jump normal");
+    field(c.pre_regs().r8, 0x24c, "wall run jump vel_dir");
+    const float s = c.pre_regs().xmm_f(3);
+    k.eq_bytes(span_of(&speed, 4), span_of(&s, 4), "wall run jump speed", ct.frame);
+    return result(c);
+  }
+  bool TryWallRunLeap() override { return result(slot("wrx_tm_leap")); }
+  bool TryPointLaunch() override { return result(slot("wrx_tm_launch")); }
+  bool TryVent(const Vec3& dir) override {
+    const ts::Call& c = slot("wrx_tm_vent");
+    w.eq(&dir, c.pre_dump("v"), 12, "vent direction");
+    return result(c);
+  }
+  bool TryJump(const Vec3&, const Vec3&, bool a, bool b) override {
+    const ts::Call& c = slot("wrx_tm_jump");
+    field(c.pre_regs().rdx, 0x24c, "jump vel_dir");
+    field(c.pre_regs().r8, 0x35c, "jump normal");
+    k.eq_u32(a, uint8_t(c.pre_regs().r9), "jump force", ct.frame);
+    k.eq_u32(b, pre_at<uint8_t>(c, "stk"), "jump keep", ct.frame);
+    return result(c);
+  }
+  bool TryAnimToVaultable(const Vec3&, const Vec3&, const uint32_t&, const Vec3&) override {
+    const ts::Call& c = slot("wrx_tm_vault");
+    field(c.pre_regs().rdx, 0x32c, "vault point");
+    field(c.pre_regs().r8, 0x35c, "vault normal");
+    field(c.pre_regs().r9, 0x140, "vault handle");
+    field(pre_at<uint64_t>(c, "stk"), 0x24c, "vault vel_dir");
+    return result(c);
+  }
+  bool TryCornerSling(const Vec3&, const Vec3& dir, Vec3&) override {
+    const ts::Call& c = slot("wrx_tm_sling");
+    field(c.pre_regs().rdx, 0x24c, "sling vel_dir");
+    w.eq(&dir, c.pre_dump("v"), 12, "sling direction");
+    field(c.pre_regs().r9, 0x3bc, "sling w3bc");
+    return result(c);
+  }
+  bool TryRun() override { unseen("TryRun"); }
+  bool TryIdle() override { unseen("TryIdle"); }
+  bool Try7a0(const Vec3& v) override {
+    const ts::Call& c = slot("wrx_tm_7a0");
+    w.eq(&v, c.pre_dump("v"), 12, "7a0 vector");
+    return result(c);
+  }
+  bool TryTopMount(const Vec3&, const Vec3&, float speed, bool low) override {
+    const ts::Call& c = slot("wrx_tm_top");
+    field(c.pre_regs().rdx, 0x35c, "top mount normal");
+    field(c.pre_regs().r8, 0x24c, "top mount vel_dir");
+    const float s = c.pre_regs().xmm_f(3);
+    k.eq_bytes(span_of(&speed, 4), span_of(&s, 4), "top mount speed", ct.frame);
+    k.eq_u32(low, pre_at<uint8_t>(c, "stk"), "top mount low", ct.frame);
+    return result(c);
+  }
+  bool TryToLedge(const Vec3&, const Vec3&) override {
+    const ts::Call& c = slot("wrx_tm_toledge");
+    field(c.pre_regs().rdx, 0x35c, "to ledge normal");
+    field(c.pre_regs().r8, 0x24c, "to ledge vel_dir");
+    return result(c);
+  }
+  bool TryAnimToWallRun(const Vec3&, const Vec3&, uint32_t handle, float speed, float time) override {
+    const ts::Call& c = slot("wrx_tm_animwr");
+    field(c.pre_regs().rdx, 0x35c, "anim to wall run normal");
+    field(c.pre_regs().r8, 0x24c, "anim to wall run vel_dir");
+    k.eq_u32(handle, uint32_t(c.pre_regs().r9), "anim to wall run handle", ct.frame);
+    w.eq(&speed, c.pre_dump("stk"), 4, "anim to wall run speed");
+    w.eq(&time, c.pre_dump("stk").subspan(8), 4, "anim to wall run time");
+    return result(c);
+  }
+  bool TryFallReact(const Vec3&, const Vec3&) override {
+    const ts::Call& c = slot("wrx_tm_fall");
+    field(c.pre_regs().rdx, 0x32c, "fall react point");
+    field(c.pre_regs().r8, 0x35c, "fall react normal");
+    return result(c);
+  }
+  bool TryTunnel() override { return result(slot("wrx_tm_tunnel")); }
+  bool TryYankCollectible() override { return result(slot("wrx_tm_yank")); }
+  bool TryWallRunMove(const Vec3&, const Vec3&, float run_dist) override {
+    const ts::Call& c = slot("wrx_tm_wrmove");
+    field(c.pre_regs().rdx, 0x35c, "wall run move normal");
+    field(c.pre_regs().r8, 0x24c, "wall run move vel_dir");
+    const float s = c.pre_regs().xmm_f(3);
+    k.eq_bytes(span_of(&run_dist, 4), span_of(&s, 4), "wall run move distance", ct.frame);
+    return result(c);
+  }
+  uint32_t Tm7c0() override { return pre_at<uint32_t>(ct, "tm7c0"); }
+  uint32_t Tm7d0() override { return pre_at<uint32_t>(ct, "tm7c0", 0x10); }
+  bool JumpButton() override { return result(slot("wrx_jbutton")); }
+  void JumpButtonConsume() override { unseen("JumpButtonConsume"); }
+  void ProbeCollect() override {
+    const ts::Call& c = slot("wrx_collect");
+    std::memcpy(reinterpret_cast<uint8_t*>(&probe) + 0x11b0, c.post_dump("w").data(), 0x94);
+  }
+  void MoverVelocityWithPlatform() override {
+    const ts::Call& c = slot("wrx_movervel");
+    k.eq_u32(0, uint8_t(c.pre_regs().r8), "mover velocity flag", ct.frame);
+  }
+  float MoverF6e0() override { return pre_at<float>(ct, "m6e0"); }
+  bool LaneJump() override { return result(slot("wrx_lanejump")); }
+  bool LaneJumpDodge() override { return result(slot("wrx_lanedodge")); }
+  bool LedgeCheck() override { return result(slot("wrx_ledgechk")); }
+  bool RequestCornerHook(const WallRunCornerHookRequest& q) override {
+    const ts::Call& c = slot("hero_request_transition");
+    w.eq64(w.img + 0xb25d9a0, c.pre_regs().rdx, "corner hook request class");
+    std::span<const uint8_t> d = c.pre_dump("data");
+    w.eq(&q.point, d.subspan(0x24), 12, "corner hook point");
+    w.eq(&q.dir, d.subspan(0x30), 12, "corner hook dir");
+    w.eq(&q.vel_dir, d.subspan(0x3c), 12, "corner hook vel_dir");
+    w.eq(&q.cam_dir, d.subspan(0x48), 12, "corner hook camera dir");
+    w.eq(&q.f54, d.subspan(0x54), 4, "corner hook f54");
+    return result(c);
+  }
+  bool RequestIdle(uint32_t, const Vec3&, const Vec3&, const Vec3&) override { unseen("RequestIdle"); }
+  // 0x1148a40 runs only when the targeting component has its portal byte set.
+  bool PortalTarget(Vec3*, Vec3*) override {
+    w.take_comp(0xb223dd0);
+    if (!w.q["wrx_1148a40"].empty()) unseen("PortalTarget");
+    return false;
+  }
+  bool RequestPortal(const Vec3&, const Vec3&) override { unseen("RequestPortal"); }
 };
 
 // Hooks TransitionWallRun 0x1127070 reaches.
@@ -779,6 +940,29 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     }
     batches++;
   }
+  std::map<std::string, size_t> ccur;
+  size_t cts = 0, ct_exits = 0;
+  for (const char* h : kCtHooks) calls[h] = rec.calls(h);
+  for (const ts::Call& c : rec.calls("wr_ct")) {
+    ReplayWorld w(k, c, rec.image_base);
+    for (const char* h : kHooks) w.q[h] = within(calls[h], ccur[h], c);
+    for (const char* h : kCtHooks) w.q[h] = within(calls[h], ccur[h], c);
+    alignas(16) static WallRunProbe probe;
+    std::memset(&probe, 0, sizeof probe);
+    std::memcpy(reinterpret_cast<uint8_t*>(&probe) + 0x11b0, c.pre_dump("wprobe").data(), 0x94);
+    alignas(16) WallRunMove d;
+    std::memcpy(&d, c.pre_dump("this").data(), sizeof d);
+    CtExits x(w, c, probe);
+    const bool got = CheckTransitions(d, probe, x, w);
+    k.eq_u32(got, uint8_t(c.post_regs().rax), "check transitions result", c.frame);
+    k.eq_bytes(span_of(&d, sizeof d), c.post_dump("this"), "check transitions driver", c.frame);
+    for (auto& [h, left] : w.q) {
+      uint64_t n = left.size();
+      k.eq_bytes(span_of(&n, 8), span_of("\0\0\0\0\0\0\0\0", 8), ("calls the port did not make: " + h).c_str(),
+                 c.frame);
+    }
+    cts++, ct_exits += got;
+  }
   std::map<std::string, size_t> tcur;
   size_t entries = 0, entered = 0;
   const bool entry_hooks = rec.hook_by_name("tw_attach");
@@ -842,9 +1026,9 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     }
     jumps++, jumped += got;
   }
-  std::printf("%s: %zu Motion frames, %zu OnEnter calls, %zu batches, %zu TransitionWallRun calls (%zu enter), "
-              "%zu TransitionJump calls (%zu jump), %llu checks\n",
-              dir.c_str(), frames, enters, batches, entries, entered, jumps, jumped,
+  std::printf("%s: %zu Motion frames, %zu OnEnter calls, %zu batches, %zu CheckTransitions calls (%zu exit), "
+              "%zu TransitionWallRun calls (%zu enter), %zu TransitionJump calls (%zu jump), %llu checks\n",
+              dir.c_str(), frames, enters, batches, cts, ct_exits, entries, entered, jumps, jumped,
               (unsigned long long)(k.checked - before));
   return k.checked - before;
 }
