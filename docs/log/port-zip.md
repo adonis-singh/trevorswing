@@ -74,6 +74,17 @@
   the range the non-zero stores belong to other classes (SandmanFocusTrackingManager vf0 0x7d3890's
   `mov word [rbx+0xa7c], 1`; the config copy 0x46d2c0).
 
+## 2026-10-01 18:30 — 17:27 test set (23 sessions)
+
+- All zip, perch, ledge crest and tracker tests 0 mismatches (numbers in PENDING). zip_perch's first test-set run:
+  gather 12,576,899 / issue 360,024 / select 44,008 checks; 1,115 of 75,037 gathers exceed the spec's dump sizes.
+- zip_fallback had 5 'rng' mismatches (abilities_ground 8703/8734, swing_jump_chain 5704/6281/7095) with entry and
+  flags equal: the game's post state is the port's advanced by 1-6 Xorshift steps; at 5704 the port draws 0 and
+  the fallback can draw at most 4, so another thread drew from the shared RNG during the call. The test counts
+  those (game post = port post + k steps, 0 < k < 64) instead of comparing; one extra port draw still fails (390).
+- The tests now load only the hooks they read: RssAnon on swing_hang 3.3 GB -> 8-269 MB, outputs byte-equal. All but
+  tracker (anim_setvari, 3.4 GB) run without heavy.sh.
+
 ## 2026-10-01 17:30 — Zip camera exit vf21 0x1395370
 
 - Ported as `ZipCameraExit` over a `CameraExitWorld` (webzip.md 2.2), which `ExitWorld` now extends. zip_oracle_exit
