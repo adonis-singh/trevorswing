@@ -9,6 +9,7 @@ using CodeWalker.GameFiles;
 //   mrftool dump <gta_dir> <name> <out_dir>         <name>.mrf raw, CodeWalker XML, tree and state DOT graphs
 //   mrftool clipnames <gta_dir> <path substring>    clip short names and dictionary names of every .ycd under the path
 //   mrftool clipinfo <gta_dir> <dict>...            joaat-keyed clip durations, tags and properties of the named clip dictionaries
+//   mrftool findclip <gta_dir> <hex clip hash>...   every .ycd holding a clip whose short name has one of the hashes
 static class Program
 {
     static RpfManager Rpfs(string gta)
@@ -98,6 +99,19 @@ static class Program
                         foreach (var p in c.Clip.Properties?.AllProperties ?? Array.Empty<ClipProperty>())
                             Console.WriteLine($"prop {dh:x8} {ch:x8} {(uint)p.NameHash:x8} {Attrs(p)}");
                     }
+                }
+                return 0;
+            }
+            case "findclip":
+            {
+                var want = args.Skip(2).Select(a => Convert.ToUInt32(a, 16)).ToHashSet();
+                foreach (var e in m.AllRpfs.SelectMany(r => r.AllEntries ?? new()).OfType<RpfFileEntry>()
+                             .Where(x => x.NameLower.EndsWith(".ycd")))
+                {
+                    var y = m.GetFile<YcdFile>(e);
+                    foreach (var c in y?.ClipMapEntries ?? Array.Empty<ClipMapEntry>())
+                        if (c.Clip?.ShortName != null && want.Contains(JenkHash.GenHash(c.Clip.ShortName.ToLowerInvariant())))
+                            Console.WriteLine($"{JenkHash.GenHash(c.Clip.ShortName.ToLowerInvariant()):x8} {Path.GetFileNameWithoutExtension(e.Name)} {c.Clip.ShortName} {e.Path}");
                 }
                 return 0;
             }

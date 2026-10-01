@@ -163,6 +163,8 @@ class Instance {
   void setFloat(uint32_t id, float v);
   void setFlag(uint32_t id, bool v);
   void trigger(uint32_t id);
+  // ForceStateChange 0x16154b0: state machine `sm` enters `state` at the next update, without a transition.
+  void forceState(uint32_t sm, uint32_t state);
   void update(float dt);
   // Outputs of the last update (GetFlag 0x16156b0 / GetFloat 0x16157e0).
   bool getFlag(uint32_t id) const;
@@ -179,6 +181,7 @@ class Instance {
   std::unordered_map<uint32_t, float> floats_;
   std::unordered_map<uint32_t, bool> bools_;
   uint32_t flags_ = 0, triggers_ = 0;
+  std::unordered_map<uint32_t, uint32_t> forced_;  // state machine name -> state name
   std::unordered_map<uint32_t, float> outFloats_;
   std::unordered_map<uint32_t, bool> outBools_, prevOutBools_;  // this update's / the previous update's
   std::unique_ptr<Inst> root_;

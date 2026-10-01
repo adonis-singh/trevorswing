@@ -1,9 +1,10 @@
 // MoVE network evaluator (port-gta/src/mv_network.cpp) on onfoothuman.mrf against GTA's own network: every
-// parameter the player's motion task sends in a frame (mv_float / mv_flag / mv_trig, gta-re/hook/specs/mvparams.spec)
+// parameter the player's motion task sends in a frame (mv_float / mv_flag / mv_trig / mv_pair = ForceStateChange,
+// gta-re/hook/specs/mvparams.spec)
 // goes into one evaluator update with the frame's time step; the network outputs the motion task reads in the next
 // frame (mv_getflag 0x16156b0, mv_getfloat 0x16157e0) must equal the evaluator's outputs.
 // Data (gitignored): data/gta-re/mrf/onfoothuman.mvn (gta-re/mrf_export.py), data/gta-re/mrf/clipinfo_trevor.txt
-// (mrftool clipinfo <gta> move_p_m_two move_m@generic).
+// (mrftool clipinfo <gta> move_p_m_two move_m@generic weapons@pistol@).
 //   gta_mv_network <recordings dir> <testset>              compare
 //   gta_mv_network <recordings dir> trace <session> [a b [float ids]]  per frame: inputs, active states, outputs
 #include <algorithm>
@@ -28,12 +29,14 @@ constexpr uint32_t kSynchronizerProp = 0x210160ac;
 // Default and GenericMovement are joaat names; which dictionary each variable resolves to is read off GTA's tag
 // synchronizer targets (gta-re/mvsync_rec.py).
 constexpr uint32_t kTrevorDict = 0xcaa4074f, kGenericDict = 0x07e333c8;  // move_p_m_two, move_m@generic
+constexpr uint32_t kPistolDict = 0xfcc8a599;                               // weapons@pistol@
 const std::map<uint32_t, std::vector<uint32_t>> kClipSetVars = {
     {0xe4df46d5, {kTrevorDict, kGenericDict}},  // Default
     {0x7bbe09ee, {kGenericDict}},               // GenericMovement
-    // Unconfirmed: only ts_strafe_armed uses it (idle 71c21326), and Trevor's or the generic idle give the same
-    // mismatch count; armed it may hold a weapon clip set that clipinfo_trevor.txt lacks.
-    {0xfa599a03, {kTrevorDict, kGenericDict}},
+    // The equipped weapon's clip sets; the test set's only weapon is the pistol. fa599a03: GTA's targets in
+    // sync_strafe_armed are weapons@pistol@ idle (1.667 s) and walk (1.1 s); d90143da: aim_2_idle_left/right.
+    {0xfa599a03, {kPistolDict}},
+    {0xd90143da, {kPistolDict}},
 };
 
 struct Clips {
@@ -101,10 +104,11 @@ Clips loadClips(const std::string& path) {
 struct In {
   size_t index;  // record index (call order across hooks)
   uint64_t frame;
-  int kind;  // 0 float, 1 flag, 2 trigger, 3 getflag, 4 getfloat
+  int kind;  // 0 float, 1 flag, 2 trigger, 3 getflag, 4 getfloat, 5 force state (id state, id2 state machine)
   uint32_t id;
   float f;
   bool b;
+  uint32_t id2 = 0;
 };
 
 std::vector<In> inputs(const ts::Recording& rec) {
@@ -114,6 +118,8 @@ std::vector<In> inputs(const ts::Recording& rec) {
   for (auto& c : rec.calls("mv_float")) v.push_back({ix(c), c.frame, 0, id(c), c.pre_regs().xmm_f(2), false});
   for (auto& c : rec.calls("mv_flag")) v.push_back({ix(c), c.frame, 1, id(c), 0, (c.pre_regs().rdx & 0xff) != 0});
   for (auto& c : rec.calls("mv_trig")) v.push_back({ix(c), c.frame, 2, id(c), 0, false});
+  for (auto& c : rec.calls("mv_pair"))
+    v.push_back({ix(c), c.frame, 5, id(c), 0, false, ts::at<uint32_t>(c.pre_dump("id2"), 0)});
   if (rec.hook_by_name("mv_getflag"))
     for (auto& c : rec.calls("mv_getflag")) v.push_back({ix(c), c.frame, 3, id(c), 0, (c.post_regs().rax & 0xff) != 0});
   if (rec.hook_by_name("mv_getfloat"))
@@ -160,6 +166,7 @@ int main(int argc, char** argv) {
           std::snprintf(buf, sizeof buf, " %c%08x", x.b ? '+' : '-', x.id);
         }
         else if (x.kind == 2) mv.trigger(x.id), std::snprintf(buf, sizeof buf, " !%08x", x.id);
+        else if (x.kind == 5) mv.forceState(x.id2, x.id), std::snprintf(buf, sizeof buf, " =%08x/%08x", x.id2, x.id);
         else if (x.kind == 3) std::snprintf(buf, sizeof buf, " get:%08x=%d(%d)", x.id, x.b, mv.getFlag(x.id));
         else std::snprintf(buf, sizeof buf, " getf:%08x=%.3g(%.3g)", x.id, x.f, mv.getFloat(x.id));
         if ((x.kind == 0 || x.kind == 4) && !std::count(shown.begin(), shown.end(), x.id)) continue;
@@ -190,6 +197,7 @@ int main(int argc, char** argv) {
           case 0: mv.setFloat(x.id, x.f); break;
           case 1: mv.setFlag(x.id, x.b); break;
           case 2: mv.trigger(x.id); break;
+          case 5: mv.forceState(x.id2, x.id); break;
           case 3:
           case 4: {
             if (updated + 1 != f) break;

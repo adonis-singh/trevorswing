@@ -541,15 +541,22 @@ struct Eval {
         if (in.fallback) update(*in.fallback, dt, w);
         auto& cur = in.layers.back();
         cur.time += dt;
-        for (auto& tr : net.nodes[cur.state->node].transitions) {
-          bool all = true;
-          for (auto& c : tr.conds) all = all && cond(c, cur.time);
-          if (!all) continue;
-          if (std::find(n.states.begin(), n.states.end(), tr.to) == n.states.end())
-            fail("transition to a state outside its machine");
+        if (auto f = I.forced_.find(n.name); f != I.forced_.end()) {
+          auto s = std::find_if(n.states.begin(), n.states.end(), [&](int g) { return net.nodes[g].name == f->second; });
+          if (s == n.states.end()) fail("forced state outside its machine");
           if (uint32_t x = net.nodes[cur.state->node].exit) I.outBools_[x] = true;
-          enter(in, tr.to, &tr);
-          break;
+          enter(in, *s, nullptr);
+        } else {
+          for (auto& tr : net.nodes[cur.state->node].transitions) {
+            bool all = true;
+            for (auto& c : tr.conds) all = all && cond(c, cur.time);
+            if (!all) continue;
+            if (std::find(n.states.begin(), n.states.end(), tr.to) == n.states.end())
+              fail("transition to a state outside its machine");
+            if (uint32_t x = net.nodes[cur.state->node].exit) I.outBools_[x] = true;
+            enter(in, tr.to, &tr);
+            break;
+          }
         }
         for (size_t i = 1; i < in.layers.size(); i++) {
           auto& l = in.layers[i];
@@ -1400,6 +1407,8 @@ void Instance::trigger(uint32_t id) {
   if (auto it = net_.trigger_bit.find(id); it != net_.trigger_bit.end()) triggers_ |= 1u << it->second;
 }
 
+void Instance::forceState(uint32_t sm, uint32_t state) { forced_[sm] = state; }
+
 void Instance::update(float dt) {
   outFloats_.clear();
   prevOutBools_ = std::move(outBools_);
@@ -1407,6 +1416,7 @@ void Instance::update(float dt) {
   Eval e{*this, net_};
   e.update(*root_, dt, 1.f);
   triggers_ = 0;
+  forced_.clear();
   floats_.clear();
   bools_.clear();
 }
