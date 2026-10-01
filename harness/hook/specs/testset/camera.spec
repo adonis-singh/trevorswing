@@ -191,7 +191,16 @@ hook mover_upd_b 33454b0
 hook fc_update f7ee30
   pre  regs
   pre  ctrl rcx 0xed0
+  pre  time img+0xc10e6e0 8
   post ctrl @rcx 0xed0
+# HeroCameraManager camera settings apply 0x105def0(cm, settings /*rdx*/, may be 0): +8 id, +0x30 / +0x34
+# mover pitch limits (deg), +0x38 CameraTargetBlender part (0x3333540), +0x78 Follower part (0x9ab960; +0x80
+# Follower on). Callers: selection 0x1062ef0 (cm+0x398) and the override slots 0x1061440 (cm+0x2c0..0x2d0).
+hook cam_settings 105def0
+  pre  regs
+  pre  s rdx 0x100
+hook cam_slot 1061440
+  pre  regs
 hook fc_blend f7e8c0
   pre  regs
   pre  ctrl rcx 0xed0
