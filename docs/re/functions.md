@@ -296,6 +296,10 @@ Main entry points only; each ability file has the full list. All names are in `r
 | 0x12eab40 | HeroStateAirLocal_vf36 | calls TM_TransitionWebZip with the air flags and the jump type | high |
 | 0xf3c840 | JumpTypeZipWindow | web-zip press window per jump type | high |
 | 0xf2fcd0 | Tracker_JumpState | tracker +0x130 | high |
+| 0xf329f0 | Tracker_SetFallMode | only writer of +0x130; anim tag 0xcf48f8a7 per mode | high |
+| 0xf37ca0 | Tracker_MomentumReward | turn penalties on +0x338/+0x33c or FallMomentum | high |
+| 0xf2fe00 | Tracker_BonusCap8 | FallMomentum cap, component bonus +8 | high |
+| 0xf30000 | Tracker_BonusCapC | FallMomentum cap, component bonus +0xc | high |
 | 0x13805e0 | HeroStateWebZipLocal_Ctor | probe handles 0xffff, +0x28c = 0, every zip entry | high |
 | 0x1392b30 | HeroStateWebZip_Ctor | processor: vtable, +0x108/+0x110 = 0 | high |
 | 0x350ec00 | MoverStandard_MovementMode | vf18: 0 standing, 1 unstandable contact, 2 airborne (+0x716) | medium |

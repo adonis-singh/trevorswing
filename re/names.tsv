@@ -435,3 +435,7 @@ f2fcd0	Tracker_JumpState	uint(tracker): tracker +0x130 (0..4)
 350ec00	MoverStandard_MovementMode	vf18: 0 standing, 1 unstandable contact, 2 airborne (stored at +0x716 by 0x350ff60)
 11414b0	Targeting_Context	context snapshot +0x40..+0x264 and flags +0x234..+0x248
 1056910	Input_ActionDown	bool(input, action, 1)
+f329f0	Tracker_SetFallMode	void(trk, int mode, int arg, bool flip): +0x130/+0x134/+0x138, +0x3e8 = 0.1, anim tag 0xcf48f8a7 on a change; locked by +0x76c bit 0x40 except mode 3
+f37ca0	Tracker_MomentumReward	void(trk, Vec3* vin, Vec3* vel): turn penalties on +0x338/+0x33c, else FallMomentum when +0x340 < 1e-4
+f2fe00	Tracker_BonusCap8	float(trk): lerp(cfg+0xc00, cfg+0xc08, Sat(sum +8 of components 0xb6b7910))
+f30000	Tracker_BonusCapC	float(trk): lerp(cfg+0xc04, cfg+0xc0c, Sat(sum +0xc of components 0xb6b7910))
