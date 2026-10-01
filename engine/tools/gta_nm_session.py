@@ -57,7 +57,7 @@ def main(replay):
             raise RuntimeError("no active NM character within 600 frames of the drop")
         ctl.send("wait_frames", "10")
         print("active characters:", active_count(), DROP_REC, ctl.send("rec_stop"), flush=True)
-        gta_held_step.capture(STEP, "nm_step", "nm_after_step", replay)
+        gta_held_step.capture(STEP, "nm_step", replay)
         print("state:", gtactl.send("state")[:160], flush=True)
     finally:
         session.stop()

@@ -1,6 +1,6 @@
 // The Euphoria step 0x2116fd0 (tse::euphoria::nmStep, src/euphoria) against GTA on a held step (held_step.h):
-// engine/tools/gta_nm_session.py holds the step's entry (euphoria.spec nm_step) while an agent is active, and the
-// physics update's next call 0x1831730 (nm_after_step).
+// engine/tools/gta_nm_session.py holds the step's entry (euphoria.spec nm_step) while an agent is active, then its
+// return.
 //   tse_nm_step_replay <dir> [--missing out] [--trace out]
 #include "held_step.h"
 #include "../src/euphoria/nm.h"

@@ -45,12 +45,6 @@ hook nm_prestep 2116e00
 hook nm_step 2116fd0
   pre regs
   max_calls_per_frame 8
-# 0x1831730 from 0x104aadb, the physics update's next call after the step (0x2116fc0 at 0x104aad2); held there, memory
-# is the step's result (engine/tools/gta_nm_session.py).
-hook nm_after_step 1831730
-  callers 104aae0-104aae1
-  pre regs
-  max_calls_per_frame 8
 hook nm_char_step 21275c0
   pre regs
   max_calls_per_frame 16
