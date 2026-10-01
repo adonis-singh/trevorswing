@@ -250,8 +250,11 @@ Motion warp (engine code, proc `+0x248`; also used by ~40 other states, e.g. ped
   0x29bd7b0(W+4) present: whole-clip root delta 0x28cbdd0(comp, inst, &d, 0, inst `+0x400`), translation
   scaled per axis by the hero's `[hero]+0x70` (default 0x837c650), `+0x5c..+0x64` = it, `+0x68` =
   0x3127b50(RotateVector(d.q, (0,0,1)), (0,0,1)) (turn angle); else `+0x5c..+0x6b = 0`.
-- Update 0x32d21a0(W, out pos, out ?, in, ..., t, s): 0x32d16f0 (sample, 0x274-byte state) false: out =
-  in. Else 0x32d22b0 (translation warp, scale s * state `+0x270`) and 0x32d1e80 (rotation warp).
+- SetFrame 0x32d1dc0(W, M): W `+0xc` = M, W `+0x9d` = 1. The point launch sites (0x139c4b5 in vf32
+  0x139c090, 0x13a2e03 in 0x13a2d40) call it with a BasisFromDirectionPos frame right before the update.
+- Update 0x32d21a0(W, out pos, out facing, in pos, in facing (stack +0x28), t (+0x30), dt (+0x38)):
+  0x32d16f0(W, S, t) false: outputs = inputs. Else dtc = S `+0x270` * dt, pos = 0x32d22b0(W, p, S, dtc),
+  facing = 0x32d1e80(W, facing, S, dtc). Ported: port/launch/warp.cpp WarpUpdate.
 - Sample 0x32d16f0(W, S, t) (S = 0x274-byte state, zeroed): false without the hero (0x28a8970(W)) or the
   clip instance (W `+8`). S `+0` = M, S `+0x40` = InverseRigid(M), M = W `+0xc..+0x4b` when W `+0x9d`, else
   the hero world matrix with rows 0..2 divided by the hero scale (`[m]+0x70/+0x74/+0x78`, 1/s or 0 when
@@ -266,10 +269,10 @@ Motion warp (engine code, proc `+0x248`; also used by ~40 other states, e.g. ped
   quaternion, `+0x14..+0x1c` translation); out (0x7c bytes) `+0` = 0, `+4` = d.q, `+0x14` = Rotate(d.t *
   hero scale, q0), quaternion slots `+0x24`, `+0x40`, `+0x5c` identity (w at `+0x30`, `+0x4c`, `+0x68`), rest 0.
   So every root motion input of the warp is RootDelta(inst, t0, t1) = 0x28cbdd0.
-- Translation warp 0x32d22b0(W, out, p, S, ..., t = arg5): structure (operand order still to be checked
-  instruction by instruction before porting): L = p * S.Inv (S `+0x40`). W `+0x9f`: heading turn, q =
-  QuatFromTo(XZ dir of the root pose translation S `+0x94` (or of S `+0x10c` when that is all zero), XZ dir
-  of L) ((0,0,1) when the XZ length is 0), M' = QuatToMat4(q) * S.M, L = p * InverseRigid(M'). e = L - (S
+- Translation warp 0x32d22b0(W, out, p, S, unused, dtc) (read instruction by instruction; t below is dtc):
+  L = p * S.Inv (S `+0x40`). W `+0x9f`: heading turn, q = QuatFromTo(XZ dir of the window translation S
+  `+0x10c` (of the root pose translation S `+0x94` when that is all zero), XZ dir of L) ((0,0,1) when the XZ
+  length is 0), M' = QuatToMat4(q) * S.M, L = p * InverseRigid(M'). e = L - (S
   `+0x94..+0x9c` + S `+0x204..+0x20c`). k = 0 per axis unless !(S.now < Window[0]) and now - t <
   Window[1]: k_i = 0x32d1120(W, pose_i, pose_i + win_i, S `+0x170`, t, W `+0x6c+4i`, W `+0x5c+4i`) (win =
   S `+0x10c..+0x114`). d_i = k_i * e_i, clamped to +-|pose_i| * W `+0x88+4i` when that is >= 0 and to +-t *
@@ -279,8 +282,22 @@ Motion warp (engine code, proc `+0x248`; also used by ~40 other states, e.g. ped
 - Axis factor 0x32d1120(W, a, b, rem, t, lim = W `+0x6c+4i`, c = W `+0x5c+4i`) (leaf, no .pdata): when
   !(lim < |c|) (the clip barely moves on this axis): rem > 0 ? fmin(t / rem, 1) : (W `+0x9c` ? 1 : 0); else
   |b| > 0 ? fmin(|a / b|, 1) : (W `+0x9c` ? 1 : 0). In 0x32d22b0, a = pose_i and b = pose_i + win_i.
-  Not decoded yet: 0x32d1e80 (rotation, 135 lines). re/lift_msm2.py runs engine-world's lift.py on the MSM2
-  image (only for functions with a .pdata entry).
+- Turn warp 0x32d1e80(W, out, facing, S, unused, dtc): fwd = S.M row 2; cur = 0x3127b50(facing, fwd); end =
+  0x3127b50(Rotate(fwd, 0xf4c690(S `+0x84`, S `+0x1f4`)), fwd); d = end - cur wrapped to [-pi, pi) with
+  floor(d * 0x3e22f983 + 0.5) * 0x40c90fdb. pose, win = angles of QuatToAxisAngle(S `+0x84`), (S `+0x178`).
+  k = 0 unless !(now < Window[2]) and now - dtc < Window[3]: k = 0x32d1120(W, pose, pose + win, S `+0x1ec`,
+  dtc, W `+0x78`, W `+0x68`). r = k * d clamped to +-|pose| * W `+0x98` (when >= 0) and +-dtc * W `+0x94`
+  (when >= 0). out = XZ direction (scaled by the larger of |x|, |z| first, y = 0) of 0x3129560(Rotate(fwd,
+  S `+0x84`), r).
+- Helpers: 0x3127b50(a, b) = Acos(clamp((a.y*b.y + b.x*a.x) + b.z*a.z)) * (0 <= b.x*a.z - a.x*b.z ? 1 : -1);
+  0xf4c690(a, out, b) quaternion product a*b; 0x3129560(out, v, ang) rotation about +Y with SinCos:
+  (v.x*c + v.z*s, v.y, v.z*c - v.x*s).
+- Init 0x32d1340 pairing, exactly: when Window[0] and [1] are absent (-1, unordered compare) and [2] or [3]
+  is present, [1] = [3] and [0] takes [2]; when [2] and [3] are absent and [0] or [1] is present, [3] = [1]
+  and [2] = [0]. Then -1 (ordered) becomes 0 for [0], [2] and the duration for [1], [3]. W `+0xc..+0x4b`
+  is not touched. All of the warp is ported in port/launch/warp.cpp (tests/launch/warp_test.cpp).
+  re/lift_msm2.py runs engine-world's lift.py on the MSM2 image (only for functions with a .pdata entry;
+  its instruction subset does not cover 0x32d0f90).
 
 vf33 0x139c5c0 (play rate, SetRate 0x28ce590(g, rate, 0) at the end; default rate 1):
 - inst = layer 0 instance (Handle_Get(g+0x70), EntityRegistry_Lookup); dur = LayerDuration(g, 0);
