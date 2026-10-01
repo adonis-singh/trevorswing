@@ -1,0 +1,22 @@
+{
+  "msm2": "data/recordings/testset/corners_turns",
+  "pad": "harness/pads/testset/corners_turns.pad",
+  "hero": "peter",
+  "spot": {
+    "x": 74.5,
+    "y": -829.5,
+    "z": 88.5,
+    "heading": 191.2,
+    "edge_back": 0.2
+  },
+  "spot_source": "same roof as sbs/high_swings.json (corners_turns opens like high_swings from save peter_tower: camera turn, A + stick forward at row 90, RT at 128)",
+  "clock": [
+    14,
+    0
+  ],
+  "weather": "EXTRASUNNY",
+  "window": [
+    0,
+    600
+  ]
+}
