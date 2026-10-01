@@ -124,3 +124,11 @@ hook task_update cd5240
   pre stack rsp 0x200
   pre tree rcx 0x80
   max_calls_per_frame 1
+
+# Vehicle factory create 0xed0680 (vtable slot 0x2642628; calls the per-type create 0xed0c40): the stack shows which
+# code creates ambient vehicles (the vehicle population).
+hook veh_create ed0680
+  pre regs
+  pre stack rsp 0x400
+  post regs
+  max_calls_per_frame 2
