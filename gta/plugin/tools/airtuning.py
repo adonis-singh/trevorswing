@@ -10,7 +10,7 @@ HeroStateJumpLocal_OnEnter), Fall (type 0xb, HeroStateFallLocal_OnEnter) and the
 type 0x12) in that order:
   driver pre-state 0x3c0, transition data 0xb0,
   driver +0x268..+0x2e4 (0x7c) and +0x35c (u32) after the state's first Motion (vf39 entity config),
-  vf20 config 0x70, vf21 config 0x28, 0xf3c540 config 0x60 at the first vf41 (Fall: with driver +0x358 == 0x3e)
+  vf20 config 0x70, vf21 config 0x28, 0xf3c540 config 0x60 at the first vf41 (Fall: driver +0x358 0x3e or 0xb)
   and processor 0x4e8 (0x119f3f0) at the first Motion,
 then globals 0x99c181c (stick min, f32) and 0x99c1824 (stick dead zone, f32), 0x99e81d0 (ceiling margin, f32),
 HeroTraversalConfig +0x1fe0 (f32) and +0x1f78 (0x10, dive config), 0xf3c610 config +0x10 of the first
@@ -35,9 +35,9 @@ FALL_SPEED = ["StandardFallGravity", "StandardFallTerminalVelocity", "StandardFa
 # (type, OnEnter hook, driver vtable RVA)
 KINDS = [(0x11, "HeroStateJumpLocal_OnEnter", 0x5462ca8), (0, "HeroStateJumpLocal_OnEnter", 0x5446e00),
          (0xb, "HeroStateFallLocal_OnEnter", 0x5454e08), (0x12, "HeroStateJumpLocal_OnEnter", 0x5462ca8)]
-# Fall (0xb) runs with the config of jump type driver +0x358 except for +0x358 == 0x3e (TransitionFall's default
-# request, the only Fall the host enters), which selects the Fall config itself (vf20 0x12e99e0, vf21 0x12e9a80).
-FALL_OWN_CONFIG = 0x3e
+# Fall (0xb) runs with the config of jump type driver +0x358 (vf20 0x12e99e0, vf21 0x12e9a80); +0x358 == 0x3e
+# (TransitionFall's default request) and +0x358 == 0xb (the swing-fail dive's fall) both select the Fall config.
+FALL_OWN_CONFIG = (0x3e, 0xb)
 VF41_CFG = {"JumpLocal_vf20": ("post cfg", 0x70), "JumpLocal_vf21": ("post cfg", 0x28),
             "fn_f3c540": ("post cfg", 0x60), "fd_proc": ("post proc", 0x4e8)}
 
@@ -103,7 +103,7 @@ def scan(src, entry, cfgblock, vf41, first41, glob):
                 cfgblock[t] = post[0x268:0x2e4] + post[0x35c:0x360]
         elif name in VF41_CFG and enclosing41 is not None:
             t, sub = struct.unpack_from("<II", enclosing41[2]["pre drv"], 0x354)
-            if t in have or (t == 0xb and sub != FALL_OWN_CONFIG):
+            if t in have or (t == 0xb and sub not in FALL_OWN_CONFIG):
                 continue
             label, size = VF41_CFG[name]
             v = d[label][:size]
