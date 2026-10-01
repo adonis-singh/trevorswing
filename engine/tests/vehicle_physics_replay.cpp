@@ -210,12 +210,29 @@ struct Memory {
   }
 };
 
-// Writable sections (.data/.bss) from the exe's section table.
-std::vector<Writable> writable_sections(const std::string& exe) {
+std::vector<uint8_t> pe_header(const std::string& exe) {
   FILE* f = std::fopen(exe.c_str(), "rb");
   std::vector<uint8_t> h(0x1000);
   if (!f || std::fread(h.data(), 1, h.size(), f) != h.size()) std::exit(2);
   std::fclose(f);
+  return h;
+}
+
+// The import address table (data directory 12) as bound by load_images; the live game's values (dumps, snapshot
+// pages of .data) point into the game process's DLLs.
+std::pair<uint64_t, std::vector<uint8_t>> bound_iat(const std::string& exe) {
+  auto h = pe_header(exe);
+  uint32_t lfanew, rva, size;
+  std::memcpy(&lfanew, &h[0x3c], 4);
+  std::memcpy(&rva, &h[lfanew + 24 + 0x70 + 12 * 8], 4);
+  std::memcpy(&size, &h[lfanew + 24 + 0x70 + 12 * 8 + 4], 4);
+  const uint8_t* p = (const uint8_t*)(g_exe.base + rva);
+  return {g_exe.base + rva, std::vector<uint8_t>(p, p + size)};
+}
+
+// Writable sections (.data/.bss) from the exe's section table.
+std::vector<Writable> writable_sections(const std::string& exe) {
+  auto h = pe_header(exe);
   uint32_t lfanew, rva, vsize, flags;
   uint16_t nsec, opt;
   std::memcpy(&lfanew, &h[0x3c], 4);
@@ -259,6 +276,7 @@ int main(int argc, char** argv) {
   g_live = rec.image_base;
   auto snap = load_snap(std::string(argv[1]) + "/snap.bin");
   patch_jump(kEnqueue, (const void*)&stub_enqueue);
+  auto [iat, iat_bound] = bound_iat(argv[2]);
 
   g_writable = writable_sections(argv[2]);
   auto& writable = g_writable;
@@ -271,7 +289,7 @@ int main(int argc, char** argv) {
         if ((uint64_t)dst >= w.lo && (uint64_t)dst < w.hi) {
           std::memcpy(dst, s.data.data(), 0x1000);
           rebase(dst, 0x1000, s.addr);
-          std::memcpy(w.pristine.data() + ((uint64_t)dst - w.lo), dst, 0x1000);
+          std::memcpy(w.pristine.data() + ((uint64_t)dst - w.lo), dst, std::min<uint64_t>(0x1000, w.hi - (uint64_t)dst));
           snap_data.insert((uint64_t)dst);
         }
     }
@@ -310,6 +328,7 @@ int main(int argc, char** argv) {
     if (n++ == max_calls) break;
     for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
     auto heap = place_pre(c);
+    std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
     Memory m;
     m.map(snap, heap);
     g_runs = &m.runs;
