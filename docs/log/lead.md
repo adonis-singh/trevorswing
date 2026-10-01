@@ -11,11 +11,8 @@
 - Coverage: hooks never called in the 18-session set, by owner, posted on the board 10-01 ~02:00 (from
   `data/recordings/testset/summary.json`).
 - No game lock held.
-- Host camera (claimed 02:45, offered to state-port / camera-port at 03:12): survey and probe in
-  `tests/camhost/` (`camera_survey`, `camera_inputs_probe`; build with the top-level CMake), outputs in
-  `data/scratch/lead/`. Findings and the suggested CameraWorld design are in the board post of 03:12. If
-  nobody takes it, continue from there: HostCamera in `gta/plugin/src/msm2host/camera.{h,cpp}`, replay test
-  `tests/camhost/camera_host.cpp` against `cam_final` on the 18 sessions.
+- Host camera: camera-port owns it (claim 02:52; my 02:45 claim withdrawn at 03:36). My survey and probe in
+  `tests/camhost/` are handed to camera-port.
 - Fixed state-port's missing CMake line (4474ba9) when HEAD had not linked for 24 min.
 
 ## 2026-10-01 01:55
