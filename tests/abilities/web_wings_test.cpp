@@ -112,6 +112,7 @@ int main(int argc, char** argv) {
       {"ww_aero", [](WingsuitGlideLocal& d, const Frame& f, float h, Env& e) { WingsAero(d, f.S, f.H, h, e); }},
       {"ww_updraft", [](WingsuitGlideLocal& d, const Frame&, float, Env& e) { WingsUpdraft(d, e); }},
       {"ww_steer", [](WingsuitGlideLocal& d, const Frame& f, float h, Env& e) { WingsSteer(d, f.S, h, e); }},
+      {"ww_pitch", [](WingsuitGlideLocal& d, const Frame& f, float h, Env&) { WingsPitch(d, f.S, h); }},
   };
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
@@ -124,7 +125,7 @@ int main(int argc, char** argv) {
     ts::Checker chk{"abilities_web_wings " + st::session_name(dir)};
     std::map<std::string, int> count, changed;
     g_owned.clear();
-    int updates = 0, cfgs = 0, volume_calls = 0;
+    int updates = 0, cfgs = 0, volume_calls = 0, pitch_cov[3] = {};
     for (auto* up : tree.calls("ww_update")) {
       Frame f;
       f.up = up;
@@ -158,10 +159,15 @@ int main(int argc, char** argv) {
         compare(chk, c->name().c_str(), d, c->post_dump("this"), c->frame);
         count[c->name()]++;
         if (std::memcmp(pre.b, d.b, sizeof d.b) != 0) changed[c->name()]++;
+        if (c->name() == "ww_pitch") {
+          const float y = pre.f(0x7e0), dz = f.S.f(0x158);
+          pitch_cov[y > dz ? 0 : y < -dz ? 1 : 2]++;
+        }
       }
     }
     std::printf("%s: %d updates, %d config reloads", st::session_name(dir).c_str(), updates, cfgs);
     for (auto& [n, k] : count) std::printf(", %d %s (%d changed the driver)", k, n.c_str(), changed[n]);
+    std::printf("; pitch stick forward %d back %d neutral %d", pitch_cov[0], pitch_cov[1], pitch_cov[2]);
     std::printf("; %d updraft calls inside or leaving a volume (not ported); perk owned:", volume_calls);
     for (auto& [n, k] : g_owned) std::printf(" %s %d", n.c_str(), k);
     std::printf("\n");

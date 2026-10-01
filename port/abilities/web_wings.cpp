@@ -375,4 +375,99 @@ void WingsSteer(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float hf, W
   d.setv(0x548, Norm(d.v(0x530)));
 }
 
+namespace {
+
+// Stick remap shared by the dive and rise branches of 0x143a9e0 (StickMidInput, StickMidRemap).
+sf PitchStick(sf ap, sf midIn, sf remap) {
+  if (ap >= midIn) return RampS(ap, midIn, sf(F(0x3f7ae148))) * (sf(1.0f) - remap) + remap;
+  return RampS(ap, sf(0.0f), midIn) * remap;
+}
+
+}  // namespace
+
+void WingsPitch(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float hf) {
+  const sf one = 1.0f, zero = 0.0f, h = hf;
+  const sf stick = d.s(0x7e0);
+  const sf t = RampS(fabs_bits(stick), s.s(0x158), one);
+  const sf p = zero <= stick ? t : -t;
+  const sf elev = sf(NegElev(d.v(0x548))) * sf(F(0x42652ee0));
+  d.setf(0x574, p);
+  d.setf(0x590, p >= sf(F(0xb8d1b717)) ? zero : h + d.s(0x590));
+  if ((!(elev >= zero) && !(p >= zero)) || (elev > sf(85.0f) && p > zero)) {
+    d.set<uint64_t>(0x56c, 0);
+    return;
+  }
+
+  const Vec3 v = d.v(0x530);
+  const sf A = (sf(v.y) * d.s(0x63c) + sf(v.x) * d.s(0x630)) + sf(v.z) * d.s(0x648);
+  const sf B = (sf(v.x) * d.s(0x634) + sf(v.y) * d.s(0x640)) + sf(v.z) * d.s(0x64c);
+  const sf C = (sf(v.x) * d.s(0x638) + sf(v.y) * d.s(0x644)) + sf(v.z) * d.s(0x650);
+  const sf m = fmax_sse(fabs_bits(C), fabs_bits(A));
+  const sf r = one / m, cs = C * r, as = A * r;
+  const sf horiz = zero < m ? sqrt_ss(cs * cs + as * as) * m : zero;
+  const sf pitch = sf(Atan2(float(B), float(horiz))) * sf(F(0xc2652ee0));
+
+  const sf ap = fabs_bits(p), a35 = F(0x3eb33333);
+  sf step, lo, hi;
+  if (p > zero) {
+    const sf k = one - RampS(pitch, d.s(0x65c), d.s(0x660));
+    hi = s.s(0x19c);
+    const sf b = crt_powf(float(RampS(elev, s.s(0x198), hi)), s.f(0x1a0));
+    const sf spd = b * (s.s(0x1a8) - s.s(0x1a4)) + s.s(0x1a4);
+    const sf sm = PitchStick(ap, s.s(0x1b4), s.s(0x1b8));
+    const sf tgt = sm * spd * k;
+    const sf acc = s.s(0x1ac), a = acc * a35;
+    const sf nv = MoveTowards(d.f(0x56c), float(tgt), float((acc - a) * sm + a), float(h));
+    const sf mv = fmin_sse(nv, tgt);
+    d.setf(0x56c, mv);
+    d.setf(0x570, 0.0f);
+    step = mv * h;
+    lo = zero;
+  } else {
+    const sf lim = p >= zero ? one : RampS(pitch, -d.s(0x660), -d.s(0x65c));
+    const sf hgt = (d.u8(0x830) & 0x20) ? d.s(0x7b8) - d.s(0x800) : sf(2000.0f);
+    const sf g = Sat((hgt - sf(5.0f)) * sf(F(0x3dcccccd)));
+    const sf low = (one - g) * sf(0.25f) + one;
+    lo = s.s(0x168);
+    const sf b = crt_powf(float(one - RampS(elev, lo, s.s(0x16c))), s.f(0x170));
+    const sf sMax = low * s.s(0x178), aMax = low * s.s(0x180);
+    const sf spd = (s.s(0x174) - sMax) * b + sMax;
+    const sf acc = (s.s(0x17c) - aMax) * b + aMax;
+    const sf sm = PitchStick(ap, s.s(0x184), s.s(0x188));
+    const sf tgt = sm * spd * lim;
+    const sf a = acc * a35;
+    const sf nv = MoveTowards(d.f(0x570), float(tgt), float((acc - a) * sm + a), float(h));
+    const sf mv = fmin_sse(nv, tgt);
+    d.setf(0x56c, 0.0f);
+    d.setf(0x570, mv);
+    step = -mv * h;
+    hi = 85.0f;
+  }
+
+  const sf ne = step + elev;
+  if (!(ne >= lo) && zero > d.s(0x574)) {
+    step = elev >= lo ? elev - lo : zero;
+  } else if (ne > hi) {
+    step = elev > hi ? zero : hi - elev;
+  }
+  if (step > zero)
+    step = fmin_sse(fmax_sse(d.s(0x660) - pitch, zero), step);
+  else if (!(step >= zero))
+    step = fmax_sse(fmin_sse(-d.s(0x660) - pitch, zero), step);
+
+  const Vec3 axis = fabs_bits(d.s(0x54c)) > sf(F(0x3f7eb852)) ? d.v(0x784)
+                                                               : Vec3{d.f(0x550), 0.0f, float(-d.s(0x548))};
+  const Vec3 rv = Rotate(v, AxisAngle(axis, float(step * sf(F(0x3c8efa35)))));
+  const sf L = Len(v);
+  const sf e = L * sf(0.5f) * L;
+  const sf dy = sf(rv.y) * h - h * sf(v.y);
+  const sf e2 = e - fabs_bits(d.s(0x578)) * dy;
+  const sf spd = sqrt_ss(fmax_sse(e2 + e2, zero));
+  const sf q = (sf(rv.x) * sf(rv.x) + sf(rv.y) * sf(rv.y)) + sf(rv.z) * sf(rv.z);
+  const sf k = spd / sqrt_ss(q);
+  const bool tiny = q < sf(F(0x26901d7d));
+  d.setv(0x530, {float(tiny ? spd : sf(rv.x) * k), float(tiny ? zero : k * sf(rv.y)), float(tiny ? zero : sf(rv.z) * k)});
+  d.setv(0x548, Norm(d.v(0x530)));
+}
+
 }  // namespace msm2::abilities

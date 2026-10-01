@@ -74,5 +74,8 @@ void WingsUpdraft(WingsuitGlideLocal& d, WingsEnv& env);
 // stick (+0x7f0), alignment with the camera (or, in an updraft, with the sub-step start velocity); rotates
 // the velocity about +Y.
 void WingsSteer(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float h, WingsEnv& env);
+// 0x143a9e0: pitch input +0x574 from stick y (+0x7e0), dive rate +0x56c / rise rate +0x570, rotation of the
+// velocity about its side axis within the pitch limits, speed kept from the energy balance with gravity +0x578.
+void WingsPitch(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float h);
 
 }  // namespace msm2::abilities
