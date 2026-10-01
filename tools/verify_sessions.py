@@ -101,6 +101,7 @@ def main():
     ap.add_argument("-j", type=int, default=1, help="parallel tests; each still waits for tools/heavy.sh's lock")
     ap.add_argument("-R", help="only tests whose name matches this regex")
     ap.add_argument("--resume", action="store_true", help="keep the runs already in <out>/results.json")
+    ap.add_argument("--anon-from", help="results.json of an earlier run (same loader): its anon_mb peaks count as measured")
     a = ap.parse_args()
     build, out = Path(a.build).resolve(), Path(a.out).resolve()
     sessions = [l.strip() for l in Path(a.testset).read_text().splitlines() if l.strip() and not l.startswith("#")]
@@ -132,12 +133,14 @@ def main():
         res[n] = {"(build)": {"rc": None, "status": "FAIL", "checks": 0, "mismatches": 0, "sec": 0,
                               "first": ["not built"]}}
 
+    prior = json.loads(Path(a.anon_from).read_text()) if a.anon_from else {}
     size_mb = {s.split("/")[-1]: (rec_dir / s / "rec.bin").stat().st_size / 2**20 for s in sessions} if per else {}
 
     def light(n, name):
         # The record index grows with the session, so the peak per MB of rec.bin, from runs that got as far as
         # checking, predicts the peak on this session. Fixed costs make it an overestimate on larger sessions.
-        seen = [v["anon_mb"] / size_mb[k] for k, v in res[n].items() if "anon_mb" in v and v["checks"]]
+        runs = list(res[n].items()) + list(prior.get(n, {}).items())
+        seen = [v["anon_mb"] / size_mb[k] for k, v in runs if "anon_mb" in v and v["checks"] and k in size_mb]
         return bool(seen) and max(seen) * size_mb[name] < LIGHT_MB
 
     t0 = time.time()
