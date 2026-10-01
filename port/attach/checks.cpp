@@ -45,8 +45,8 @@ bool within_reach(Hunter& h, const Candidate& c) {
   const float a5 = (F(kCos65) - F(kCos15)) * sT + F(kCos15);
   const float align = fmax_sse(uz * h.stick.z + ux * h.stick.x, uz * I.z + I.x * ux);
   const float nvx = fneg_bits(V.x);
-  const bool sideIdeal = nvx * I.z + V.z * I.x > 0.0f;
-  const bool sidePoint = V.z * ux + nvx * uz > 0.0f;
+  const bool sideIdeal = sf(nvx) * I.z + sf(V.z) * I.x > sf(0.0f);
+  const bool sidePoint = sf(V.z) * ux + sf(nvx) * uz > sf(0.0f);
   const float a3 = (F(kCos55) - F(kCos5)) * sT + F(kCos5);
   const float b = (a3 - a5) * sH + a5;
   const float thr = ((sideIdeal == sidePoint ? sel - lo : b - lo) * sT) + lo;

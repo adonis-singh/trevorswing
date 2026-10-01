@@ -45,7 +45,7 @@ float facing_side(const Hunter& h, const Candidate& c) {
   const Vec3& I = h.ideal;
   const Vec3& V = h.velDirH;
   if ((V.y * I.y + V.x * I.x) + I.z * V.z > F(0x3f7d70a4)) return 0.0f;
-  const Vec3 P = V.z * I.x - I.z * V.x > 0.0f ? neg(h.velPerpH) : h.velPerpH;
+  const Vec3 P = sf(V.z) * I.x - sf(I.z) * V.x > sf(0.0f) ? neg(h.velPerpH) : h.velPerpH;
   float minA = 1.0f, maxA = -1.0f;
   int count = 0;
   for (int i = 0; i < 3; i++) {
@@ -57,8 +57,8 @@ float facing_side(const Hunter& h, const Candidate& c) {
     const float lo = fmin_sse(b, a);
     maxA = fmax_sse(fmax_sse(a, maxA), b);
     if (lo > 0.0f) {
-      const float s1 = 0.0f <= n[0] * V.z - V.x * n[2] ? 1.0f : -1.0f;
-      const float s2 = 0.0f <= n[0] * P.z - n[2] * P.x ? 1.0f : -1.0f;
+      const float s1 = sf(0.0f) <= sf(n[0]) * V.z - sf(V.x) * n[2] ? 1.0f : -1.0f;
+      const float s2 = sf(0.0f) <= sf(n[0]) * P.z - sf(n[2]) * P.x ? 1.0f : -1.0f;
       if (s1 != s2) maxA = 1.0f;
       count++;
     } else if (lo > F(0xbe4ccccd)) {
@@ -186,8 +186,8 @@ float score(Hunter& h, Candidate& c, bool ceiling) {
   const float A3 = (35.0f - sh * 25.0f) * W + 60.0f;
   const float hiScale = 1.25f - W * F(0x3ecccccc);
   float T1 = !(aIO >= A2) ? 1.0f - ramp_nan0(aIO, A1, A2) * 0.5f : 0.5f - Ramp(aIO, A2, A3) * 0.5f;
-  const bool sideStick = V.z * S.x - V.x * S.z > 0.0f;
-  const bool sidePoint = V.z * dirH.x - V.x * dirH.z > 0.0f;
+  const bool sideStick = sf(V.z) * S.x - sf(V.x) * S.z > sf(0.0f);
+  const bool sidePoint = sf(V.z) * dirH.x - sf(V.x) * dirH.z > sf(0.0f);
   if (sideStick != sidePoint) {
     const float a = Sat(aSV * F(0x401f6e86) - F(0x3f0590b2));
     const float b = Sat(aSO * F(0x400d0928) - F(0x3e1d89d9));
