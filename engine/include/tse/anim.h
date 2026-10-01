@@ -26,6 +26,16 @@ struct AnimFrame {
     float alpha;
 };
 
+// The functions below take a crAnimation in GTA's in-memory layout (ClipSet::rage): +0x10/+0x11 flag bytes,
+// +0x14 u16 frames, +0x16 u16 frames per sequence, +0x18 duration, +0x40 sequence pointer array, +0x48 u16 count.
+AnimFrame frameAt(const uint8_t* anim, float t);
+// Mover at animation time t, 0x1d379e0 (root motion refs path, flag 0x11 bit 0): out = rotation quaternion xyzw
+// (identity when absent), translation xyz_ (zero when absent). False when the sequence has no refs.
+bool moverAt(const uint8_t* anim, float t, float out[8]);
+// Mover change from time - delta to time, looping in [start, end], 0x1d36810 (machine translation,
+// src/core/lifted): out = rotation, translation as moverAt. False when a mover sample fails.
+bool moverDelta(const uint8_t* anim, float time, float delta, float start, float end, float out[8]);
+
 class ClipSet {
 public:
     explicit ClipSet(const std::string& path);
@@ -38,15 +48,15 @@ public:
 
     std::span<const fmt::ClipAnim> anims() const { return anims_; }
     std::span<const fmt::Clip> clips() const { return clips_; }
-    AnimFrame frameAt(const fmt::ClipAnim& a, float t) const;
     const uint8_t* seqData(const fmt::ClipAnim& a, uint32_t seq) const { return seqData_ + seqs_[a.seqStart + seq].offset; }
     // Ops of track `track` (index into the animation's tracks) in sequence `seq`.
     std::span<const fmt::ClipOp> ops(const fmt::ClipAnim& a, uint32_t seq, uint32_t track) const;
-    // Mover at animation time t from the sequence's root motion refs (0x1d379e0, flags 0x100 path): rotation
-    // quaternion xyzw (identity when absent) and translation (zero when absent). False when the sequence has no refs.
-    bool mover(const fmt::ClipAnim& a, float t, float rot[4], float trans[4]) const;
+    const uint8_t* rage(uint32_t anim) const { return rage_[anim].b; }
 
 private:
+    struct alignas(16) RageAnim {
+        uint8_t b[0x50];
+    };
     CacheFile file_;
     std::span<const fmt::Clip> clips_;
     std::span<const fmt::ClipAnim> anims_;
@@ -55,6 +65,8 @@ private:
     std::span<const fmt::ClipTrackOps> trackOps_;
     std::span<const fmt::ClipOp> ops_;
     const uint8_t* seqData_;
+    std::vector<RageAnim> rage_;
+    std::vector<const uint8_t*> seqPtrs_;
 };
 
 // a = a + (b - a) * w per bone (translations lerp, rotations normalised lerp along the shorter arc).

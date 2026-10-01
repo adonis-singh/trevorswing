@@ -147,6 +147,20 @@ ClipSet::ClipSet(const std::string& path) : file_(path) {
     trackOps_ = file_.get<fmt::ClipTrackOps>("trackops");
     ops_ = file_.get<fmt::ClipOp>("ops");
     seqData_ = file_.bytes("seqdata").data();
+    seqPtrs_.resize(seqs_.size());
+    for (size_t s = 0; s < seqs_.size(); s++) seqPtrs_[s] = seqData_ + seqs_[s].offset;
+    rage_.resize(anims_.size());
+    for (size_t i = 0; i < anims_.size(); i++) {
+        const fmt::ClipAnim& a = anims_[i];
+        uint8_t* b = rage_[i].b;
+        std::memset(b, 0, sizeof rage_[i].b);
+        b[0x10] = static_cast<uint8_t>(a.flags), b[0x11] = static_cast<uint8_t>(a.flags >> 8);
+        uint16_t frames = static_cast<uint16_t>(a.frames), limit = static_cast<uint16_t>(a.frameLimit),
+                 count = static_cast<uint16_t>(a.seqCount);
+        const uint8_t* const* arr = seqPtrs_.data() + a.seqStart;
+        std::memcpy(b + 0x14, &frames, 2), std::memcpy(b + 0x16, &limit, 2), std::memcpy(b + 0x18, &a.duration, 4);
+        std::memcpy(b + 0x40, &arr, 8), std::memcpy(b + 0x48, &count, 2);
+    }
 }
 
 std::span<const fmt::ClipOp> ClipSet::ops(const fmt::ClipAnim& a, uint32_t seq, uint32_t track) const {
@@ -154,30 +168,33 @@ std::span<const fmt::ClipOp> ClipSet::ops(const fmt::ClipAnim& a, uint32_t seq, 
     return ops_.subspan(t.opStart, t.opCount);
 }
 
-AnimFrame ClipSet::frameAt(const fmt::ClipAnim& a, float t) const {
-    float pos = static_cast<float>(static_cast<int32_t>(a.frames - 1)) * t / a.duration;
-    float limit = static_cast<float>(static_cast<int32_t>(a.frameLimit));
+static const uint8_t* animSeq(const uint8_t* anim, uint32_t s) { return rd<const uint8_t* const*>(anim + 0x40)[s]; }
+
+AnimFrame frameAt(const uint8_t* anim, float t) {
+    uint32_t frames = rd<uint16_t>(anim + 0x14), frameLimit = rd<uint16_t>(anim + 0x16), seqCount = rd<uint16_t>(anim + 0x48);
+    float pos = static_cast<float>(static_cast<int32_t>(frames - 1)) * t / rd<float>(anim + 0x18);
+    float limit = static_cast<float>(static_cast<int32_t>(frameLimit));
     uint32_t s = static_cast<uint32_t>(static_cast<int64_t>(pos / limit));
-    s = std::min(s, a.seqCount - 1);
-    float local = pos - static_cast<float>(static_cast<int64_t>(static_cast<uint64_t>(a.frameLimit * s)));
+    s = std::min(s, seqCount - 1);
+    float local = pos - static_cast<float>(static_cast<int64_t>(static_cast<uint64_t>(frameLimit * s)));
     local = local < 0 ? 0.0f : (limit < local ? limit : local);
-    uint32_t seqFrames = rd<uint16_t>(seqData(a, s) + 0x16);
+    uint32_t seqFrames = rd<uint16_t>(animSeq(anim, s) + 0x16);
     uint32_t f = std::min(static_cast<uint32_t>(static_cast<int64_t>(local)), seqFrames - 2);
     float alpha = local - static_cast<float>(static_cast<int64_t>(f));
     alpha = alpha < 0 ? 0.0f : (1.0f < alpha ? 1.0f : alpha);
     return {s, f, alpha};
 }
 
-bool ClipSet::mover(const fmt::ClipAnim& a, float t, float rot[4], float trans[4]) const {
-    if (!(a.flags & 0x100)) fatal("mover: animation without root motion refs (0x1d379e0 generic path not ported)");
-    AnimFrame af = frameAt(a, t);
-    const uint8_t* seq = seqData(a, af.seq);
+bool moverAt(const uint8_t* anim, float t, float out[8]) {
+    if (!(anim[0x11] & 1)) fatal("moverAt: animation without root motion refs (0x1d379e0 generic path not ported)");
+    AnimFrame af = frameAt(anim, t);
+    const uint8_t* seq = animSeq(anim, af.seq);
     alignas(16) float q[4] = {0, 0, 0, 1}, p[4] = {0, 0, 0, 0};
     uint8_t counts = seq[0x1f];
     const auto* refs = reinterpret_cast<const fmt::ClipOp*>(seq + rd<uint32_t>(seq + 0x10));
     evalClipOps(seq, refs, counts >> 4, af.frame, af.alpha, p);
     evalClipOps(seq, refs + (counts >> 4), counts & 0xf, af.frame, af.alpha, q);
-    std::memcpy(rot, q, sizeof q), std::memcpy(trans, p, sizeof p);
+    std::memcpy(out, q, sizeof q), std::memcpy(out + 4, p, sizeof p);
     return (counts & 0xf) != 0 || counts >= 0x10;
 }
 
@@ -193,7 +210,7 @@ void ClipSet::sample(uint32_t clip, float t, const PedModel& ped, std::vector<Bo
         const fmt::ClipAnim& a = anims_[ai];
         float len = a.end - a.start;
         float u = t >= c.duration ? len : std::fmod(t * a.rate, len);
-        AnimFrame af = frameAt(a, a.start + u);
+        AnimFrame af = frameAt(rage(ai), a.start + u);
         const uint8_t* seq = seqData(a, af.seq);
         for (uint32_t ti = 0; ti < a.trackCount; ti++) {
             const fmt::ClipTrack& tr = tracks_[a.trackStart + ti];
