@@ -22,7 +22,7 @@ class AirHooks {
 public:
     virtual ~AirHooks() = default;
     virtual bool hunterPoint() = 0;         // SwingPointHunter has an attach point this frame
-    virtual void startSwing() = 0;          // HeroStateSwing requested with that point
+    virtual void startSwing(const msm2::state::SwingStartData& d) = 0;  // HeroStateSwing requested with that point
     virtual bool grounded() = 0;            // HeroStateJumpLocal vf26: landing detected
     virtual float groundHeight() = 0;       // MoverStandard +0x440: height of the hero above the ground
 };
@@ -52,6 +52,8 @@ public:
     Result check(const AirFrame& f, AirHooks& hooks);
 
     uint32_t type() const { return d_.type; }
+    // The hero's HeroTransitionManager, shared with the swing state.
+    msm2::state::TransitionManager& tm() { return tm_; }
     bool fall() const { return fall_; }
 
 private:

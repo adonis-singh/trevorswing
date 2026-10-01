@@ -96,6 +96,8 @@ public:
     virtual void gather(Vec3 center, float radius, std::vector<Volume>& out) = 0;
     // Nearest hit of the segment a->b against map collision (GTA shape test, ped ignored) and vehicle boxes.
     virtual bool ray(Vec3 a, Vec3 b, RayHit& hit) = 0;
+    // Nearest hit of a sphere of `radius` swept from a to b (map collision, ped ignored, and vehicle boxes).
+    virtual bool sweep(Vec3 a, Vec3 b, float radius, RayHit& hit) = 0;
     // World transform of a vehicle volume's entity this frame (static volumes do not move).
     virtual Mat4 entityTransform(int entity) = 0;
     // Volumes whose bounding sphere (center, radius) touches the sphere (c, r), static ones in file order, then

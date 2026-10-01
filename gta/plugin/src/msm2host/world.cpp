@@ -34,13 +34,13 @@ constexpr int kRayFlags = 1 | 2 | 16;
 constexpr int kRayOptions = 7;
 
 // Segment a->b against an oriented box record; returns the entry parameter t in [0,1] and the face normal.
-bool segmentBox(const tsvol::Record& r, Vec3 a, Vec3 b, float& tOut, Vec3& nOut) {
+bool segmentBox(const tsvol::Record& r, Vec3 a, Vec3 b, float grow, float& tOut, Vec3& nOut) {
     Vec3 c{r.center[0], r.center[1], r.center[2]};
     float t0 = 0, t1 = 1;
     Vec3 n{};
     for (int i = 0; i < 3; ++i) {
         Vec3 ax{r.transform[i][0], r.transform[i][1], r.transform[i][2]};
-        float o = dot(a - c, ax), d = dot(b - a, ax), h = r.half_extents[i];
+        float o = dot(a - c, ax), d = dot(b - a, ax), h = r.half_extents[i] + grow;
         if (std::fabs(d) < 1e-9f) {
             if (o < -h || o > h) return false;
             continue;
@@ -205,7 +205,11 @@ size_t GtaWorld::spheresBrute(Vec3 c, float r) const {
     return n;
 }
 
-bool GtaWorld::ray(Vec3 a, Vec3 b, RayHit& hit) {
+bool GtaWorld::ray(Vec3 a, Vec3 b, RayHit& hit) { return probe(a, b, 0, hit); }
+
+bool GtaWorld::sweep(Vec3 a, Vec3 b, float radius, RayHit& hit) { return probe(a, b, radius, hit); }
+
+bool GtaWorld::probe(Vec3 a, Vec3 b, float grow, RayHit& hit) {
     HostMxcsr host;
     GVec ga = toGta(a), gb = toGta(b);
     int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(ga.x, ga.y, ga.z, gb.x, gb.y, gb.z, kRayFlags,
@@ -227,7 +231,7 @@ bool GtaWorld::ray(Vec3 a, Vec3 b, RayHit& hit) {
     for (size_t i = 0; i < vehRecs_.size(); ++i) {
         float t;
         Vec3 n;
-        if (segmentBox(vehRecs_[i], a, b, t, n) && t < best) {
+        if (segmentBox(vehRecs_[i], a, b, grow, t, n) && t < best) {
             best = t;
             hit.pos = a + (b - a) * t;
             hit.normal = n;

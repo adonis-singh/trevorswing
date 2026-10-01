@@ -21,6 +21,8 @@ public:
 
     void gather(Vec3 center, float radius, std::vector<Volume>& out) override;
     bool ray(Vec3 a, Vec3 b, RayHit& hit) override;
+    // GTA's synchronous probe is a line: the map part ignores the radius; vehicle boxes are grown by it.
+    bool sweep(Vec3 a, Vec3 b, float radius, RayHit& hit) override;
     Mat4 entityTransform(int entity) override;
     void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out) override;
 
@@ -37,6 +39,8 @@ public:
     const std::string& path() const { return path_; }
 
 private:
+    bool probe(Vec3 a, Vec3 b, float grow, RayHit& hit);
+
     std::string path_;
     std::vector<char> file_;
     const tsvol::Header* hdr_ = nullptr;

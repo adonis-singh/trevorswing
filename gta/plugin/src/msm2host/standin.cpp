@@ -153,7 +153,7 @@ public:
 private:
     // ---- AirHooks (queried by the ported TransitionSwing and CheckTransitions)
     bool hunterPoint() override { return pick(); }
-    void startSwing() override {
+    void startSwing(const msm2::state::SwingStartData&) override {
         line_ = true;
         anchorEntity_ = pick_.entity;
         anchorLocal_ = pick_.local;

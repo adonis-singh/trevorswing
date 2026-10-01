@@ -119,8 +119,8 @@ public:
     uint8_t TrackerFcb0() override { return 0; }
     uint8_t TrackerFcc0() override { return 0; }
     bool TrackerF310d0() override { return false; }
-    bool RequestSwing(uint32_t, const SwingStartData&) override {
-        h_.startSwing();
+    bool RequestSwing(uint32_t, const SwingStartData& d) override {
+        h_.startSwing(d);
         result = AirDriver::Result::Swing;
         return true;
     }
