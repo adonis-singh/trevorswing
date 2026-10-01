@@ -9,6 +9,8 @@ hook mv_float 162d380
   pre regs
   pre ret rsp 8
   pre id rdx 4
+  # the network player, to find its network (mvsync.spec mv_state sm +0x48)
+  pre npo [rcx+0x10] 0x240
   pre cs_h [rcx+0x10]+0x1e0 0x10
   pre cs0 [[[rcx+0x10]+0x1e0]+0x0] 0x10
   pre cs0n [[[[rcx+0x10]+0x1e0]+0x0]+8] 0x10

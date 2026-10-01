@@ -391,8 +391,9 @@ checks against GTA's outputs:
   without a blend. The motion task uses it on state machine b65cba9d for idle after a jump landing and for walking
   after a jump or when aim is released. The state machine update 0x1fccd60 adds dt, runs the current state's
   transitions (0x1fccf00, which starts at most one through 0x1fcda90) and reads the forced state (parameter type
-  16 under the machine's id) only when no transition started, the current state's flag (state table +0x56, bit 0)
-  is set and the forced state is not the current one; then 0x1fccba0 builds it and 0x22de760 swaps it in.
+  16 under the machine's id, in the network's current parameter buffer: node +0x48 holds two 0x60-byte buffers
+  picked by +0x10, each with a non-empty flag at +0x56 and an id filter at +0x58) only when no transition started
+  and the forced state is not the current one; then 0x1fccba0 builds it and 0x22de760 swaps it in.
   Transition synchronizers are only made in 0x1fcda90, for durations > 0, always with split set.
 - sync_strafe_armed 5361 (aim release): GTA has a third, new synchronizer whose first 10 targets are the whole of
   df719c6c's Merge d4b70207 subtree, all new and set-start with weight 0, i.e. the destination of a Tag-synced
