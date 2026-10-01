@@ -35,7 +35,7 @@ Player text: hold Melee while swinging to kick an enemy at the end of the swing.
   WAMGraphInstanceManager's component handles, +0x1c, at picker +0x54 / +0x58), `HeroStateMeleeTweakSync`
   vf13 0x1256430 (OnExit: hunter reset 0xf3d7a0) and vf27 0x1257030, `HeroStateMeleeIronWhiplash` vf13 0x124de60,
   `Hero::HeroLocal` vf0 0xf00800, and helpers 0x124e490..0x125b22d of the melee states.
-- `HeroStateMeleeTweakSync` vf27 0x1257030 (per frame) sets the warp target +0x50c from mode +0x574 (0: the target
+- `HeroStateMeleeTweakSync` vf27 0x1257030 (the kick start, once) sets the warp target +0x50c from mode +0x574 (0: the target
   object's position; 1/2: the hero position plus the heading at +0x144 scaled by +0x5b8, height from the anim root),
   runs the warp 0x1258660 (when +0x57c <= 0) or 0x1258e10, and with +0x570 == 1 points the hunter at the enemy
   (0xf3d8f0 with the target handle +0x13c, or 0xf3d860 with the point +0x524). TweakSync is a general
@@ -79,6 +79,27 @@ anchor searches (0xf3de10) while enemies were near.
   +0x5a4 at +0x58c per second, vertical +0x584 += +0x590·dt, trapezoid displacement).
 - Per-frame hooks for all of these are in `swing_kick.spec` (tws_update, tws_motion*, tws_integrate, warp_*,
   tws_anim_*), for the second recording.
+
+## Port (`port/abilities/swing_kick.cpp`, 10-01)
+
+All of the state's motion is ported and checked against the exe by `swingkick_motion_oracle` (the originals run
+in-process with every engine call patched to a recorder; 5 x 1M random cases, 0 mismatches, 599340d):
+
+- `Begin` = vf27 0x1257030: melee base start, warp target by mode (0: root locator; 1/2: hero + SetLen(heading,
+  remaining root XZ travel) * scale, y + remaining root height), `WarpSetup` when startTime <= 0, else
+  `WindupSetup` 0x1258e10 (frame alignment, approach point 0x125a920, mover velocity with the anim-tag damping and
+  move bit 11 target speed; phase 0), then the hunter aim (0xf3d8f0 at the target object or 0xf3d860 at start).
+- `Step` = vf30 0x1257310: phase 0 runs `WarpSetup` once anim time >= startTime; phase 1 sets flags bit 2 once anim
+  time >= endTime, and on the next frame ends the warp: `EndWarp` 0x12593b0 (f56c 2: melee end, state vf36, mover
+  flags, mover vertical speed limited by the last 0.066 s of root height, root state reset, phase 2), `EndWarpAir`
+  0x1259180 (f56c 4: in the air the limit from the next 0.033 s, anim request 0x17ea5606 with a 0.2 s anchor blend,
+  phase 4; on the ground f56c = 2 and `EndWarp`), or the plain melee end into phase 3. Then the phase's motion:
+  `Phase0` 0x125b7c0 / `Phase1` 0x125b330 after `UpdateTarget` 0x1259840, `Phase2` 0x125bb60 for phases 2-4; phase 4
+  on the ground first plays the land clip 0x28320e0e and returns to phase 2.
+- `WarpSetup` 0x1258660 with `AlignFrame` 0x1259d80 and `KickFrame` 0x1257bf0 (target object, TargetSpaceChecker
+  free direction, locator), `Integrate` 0x125aa10, `CollisionAvoidance` 0x125a3a0, `WarpPos` 0x32d2100.
+- Every engine read and write is a virtual of `swingkick::Engine` (`msm2/abilities_swing_kick.h`); a host
+  implements those. Not ported: OnExit vf13 0x1256430 (hunter reset 0xf3d7a0).
 
 ## What Los Santos must provide
 
