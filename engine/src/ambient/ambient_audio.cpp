@@ -13,6 +13,7 @@
 #include "tse/gta_image.h"
 
 extern "C" float msm2cam_wine_acosf(float x);
+extern "C" float msm2cam_wine_atan2f(float y, float x);
 
 namespace tse::audio {
 
@@ -24,16 +25,28 @@ AmbientHost* gAmbientHost = nullptr;
 const AmbientRegion kAmbientRegions[] = {
     {0x3f3de00, offsetof(AmbientGlobals, audio), sizeof gAmbient.audio},
     {0x49dee80, offsetof(AmbientGlobals, entity), sizeof gAmbient.entity},
-    {0x2944000, offsetof(AmbientGlobals, occlusion), sizeof gAmbient.occlusion},
+    {0x289c000, offsetof(AmbientGlobals, audioConfig), sizeof gAmbient.audioConfig},
+    {0x28ba980, offsetof(AmbientGlobals, interiorZones), sizeof gAmbient.interiorZones},
+    {0x2943f00, offsetof(AmbientGlobals, occlusion), sizeof gAmbient.occlusion},
     {0x289dc90, offsetof(AmbientGlobals, recorder), sizeof gAmbient.recorder},
+    {0x29c8800, offsetof(AmbientGlobals, locale), sizeof gAmbient.locale},
     {0x29cb210, offsetof(AmbientGlobals, network), sizeof gAmbient.network},
-    {0x2e97260, offsetof(AmbientGlobals, timers), sizeof gAmbient.timers},
+    {0x2e97200, offsetof(AmbientGlobals, timers), sizeof gAmbient.timers},
+    {0x2fa6d80, offsetof(AmbientGlobals, camera), sizeof gAmbient.camera},
+    {0x3d73c20, offsetof(AmbientGlobals, water), sizeof gAmbient.water},
     {0x3e31ac0, offsetof(AmbientGlobals, replay), sizeof gAmbient.replay},
+    {0x41518b0, offsetof(AmbientGlobals, hashSpaces), sizeof gAmbient.hashSpaces},
     {0x42eab70, offsetof(AmbientGlobals, interior), sizeof gAmbient.interior},
     {0x434a950, offsetof(AmbientGlobals, player), sizeof gAmbient.player},
-    {0x481dc00, offsetof(AmbientGlobals, consts), sizeof gAmbient.consts},
+    {0x43528c0, offsetof(AmbientGlobals, phone), sizeof gAmbient.phone},
+    {0x444af80, offsetof(AmbientGlobals, pools), sizeof gAmbient.pools},
+    {0x4710a00, offsetof(AmbientGlobals, population), sizeof gAmbient.population},
+    {0x471d3d0, offsetof(AmbientGlobals, conversation), sizeof gAmbient.conversation},
+    {0x481c300, offsetof(AmbientGlobals, consts), sizeof gAmbient.consts},
+    {0x499e080, offsetof(AmbientGlobals, weather), sizeof gAmbient.weather},
     {0x4f1c8f0, offsetof(AmbientGlobals, settings), sizeof gAmbient.settings},
-    {0x51226d0, offsetof(AmbientGlobals, imports), sizeof gAmbient.imports},
+    {0x4f2eb00, offsetof(AmbientGlobals, soundQueue), sizeof gAmbient.soundQueue},
+    {0x5122650, offsetof(AmbientGlobals, imports), sizeof gAmbient.imports},
 };
 const size_t kAmbientRegionCount = sizeof kAmbientRegions / sizeof *kAmbientRegions;
 
@@ -55,7 +68,9 @@ void liftBadTarget(uint64_t site, uint64_t target) {
 }
 
 float crtSinf(float x) { return msm2::crt_sinf(x); }
+float crtCosf(float x) { return msm2::crt_cosf(x); }
 float crtAcosf(float x) { return msm2cam_wine_acosf(x); }
+float crtAtan2f(float y, float x) { return msm2cam_wine_atan2f(y, x); }
 float crtPowf(float x, float y) { return msm2::crt_powf(x, y); }
 
 // Windows TEB for gs operands: +0x58 TLS array, every slot the same block; +0x638 thread statics initialised,
@@ -101,16 +116,59 @@ void hostSceneStop(uint64_t scene) { gAmbientHost->sceneStop(scene); }
 void hostZoneListAdd(uint64_t position, uint64_t zone) { gAmbientHost->zoneListAdd(position, zone); }
 void hostZoneListRemove(uint64_t zone) { gAmbientHost->zoneListRemove(zone); }
 float hostGroundHeight(float x, float y) { return gAmbientHost->groundHeight(x, y); }
+uint64_t hostWaterHeight(uint64_t position, uint64_t height) { return gAmbientHost->waterHeight(position, height); }
+void hostSoundSetVariable(uint64_t sound, uint64_t hash, float value) {
+    gAmbientHost->soundSetVariable(sound, uint32_t(hash), value);
+}
+void hostCreateSoundRef(uint64_t metadataRef, uint64_t ref, uint64_t init) {
+    gAmbientHost->createSoundRef(uint32_t(metadataRef), ref, init);
+}
+uint64_t hostCreateSoundDeferred(uint64_t metadataRef, uint64_t init) {
+    return gAmbientHost->createSoundDeferred(uint32_t(metadataRef), init);
+}
+uint64_t hostSoundPrepare(uint64_t sound, uint64_t slot) { return gAmbientHost->soundPrepare(sound, slot); }
+bool hostSoundHasStream(uint32_t metadataRef) { return gAmbientHost->soundHasStream(metadataRef); }
+uint64_t hostStreamSlotAllocate(uint64_t params) { return gAmbientHost->streamSlotAllocate(params); }
+void hostSlotLoad(uint64_t slot, uint64_t bank, uint64_t wave) {
+    gAmbientHost->slotLoad(slot, uint32_t(bank), uint32_t(wave));
+}
+uint64_t hostSlotLoadState(uint64_t slot, uint64_t bank, uint64_t wave) {
+    return gAmbientHost->slotLoadState(slot, uint32_t(bank), uint32_t(wave));
+}
+void hostEnvironmentGroupUpdate(uint64_t group, uint64_t frame, uint64_t entity) {
+    gAmbientHost->environmentGroupUpdate(group, frame, entity);
+}
+void hostSceneSetVariable(uint64_t scene, uint64_t hash, float value) {
+    gAmbientHost->sceneSetVariable(scene, uint32_t(hash), value);
+}
+uint64_t hostBankRequest(uint64_t bank) { return gAmbientHost->bankRequest(uint32_t(bank)); }
+uint64_t hostBankRequestLoaded(uint64_t bank) { return gAmbientHost->bankRequestLoaded(uint32_t(bank)); }
+void hostBankRequestRelease(uint64_t bank) { gAmbientHost->bankRequestRelease(uint32_t(bank)); }
+uint64_t hostBankLoadsBusy() { return gAmbientHost->bankLoadsBusy(); }
+uint64_t hostBankLoad(uint64_t bank, uint64_t slotType) {
+    return gAmbientHost->bankLoad(uint32_t(bank), uint32_t(slotType));
+}
+uint32_t hostSpeechVariations(uint64_t voice, uint64_t context) {
+    return gAmbientHost->speechVariations(uint32_t(voice), uint32_t(context));
+}
+uint64_t hostSpeechRequest(uint64_t spec, uint64_t context) {
+    return gAmbientHost->speechRequest(spec, uint32_t(context));
+}
+void hostSpeechStop(uint64_t spec) { gAmbientHost->speechStop(spec); }
 uint64_t hostAlloc(uint64_t size, uint64_t align) { return gAmbientHost->alloc(size, align); }
 void hostFree(uint64_t p) { gAmbientHost->free(p); }
 
 namespace {
 #include "lifted/1df8970.inc"
+#include "lifted/1df37d0.inc"
 }  // namespace
 
 void zoneUpdate(uint64_t zone, uint32_t timeMs, uint64_t listener, bool rain, float maxDistance, uint32_t minute) {
     f1df8970::liftedZoneUpdate(reinterpret_cast<const void*>(zone), timeMs, reinterpret_cast<const void*>(listener),
                                rain, maxDistance, minute);
+}
+void entityUpdate(uint64_t entity, uint32_t timeMs) {
+    f1df37d0::liftedEntityUpdate(reinterpret_cast<const void*>(entity), timeMs);
 }
 
 }  // namespace tse::audio
