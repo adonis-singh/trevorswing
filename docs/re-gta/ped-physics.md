@@ -14,6 +14,7 @@ recording spec `gta-re/hook/specs/pedphys.spec` (player ped only: `rcx == [[img+
 | 0x18eff30 | CTaskMotionPed CalcDesiredVelocity, task vf +0x248 | translated, replay waits for answers |
 | 0x1b610b0 | velocity to collider, called at 0x1b67a78 / 0x1b67e23 | translated, replay waits for recording |
 | 0x1b42d00 | CPed vf +0x370, post-simulation write-back (heading +0x560, SetMatrix 0xc435e0) | translated (16 functions), equal to the exe |
+| 0x1b50640 | CPed vf +0x378, ground update after the write-back (ped +0x15bc ground height, +0x340 ground state) | translated (`1b50640.inc`, `pedphys::groundUpdate`), 4,845 of 4,845 calls equal to the exe on the five 08:29 recordings |
 | 0x10773a0 | archetype damping as a force: velocity minus +0x1c0 in the body frame, archetype +0x80/+0x90/+0xa0 (constant, linear, squared), added to +0x1e0 | in the job translation |
 | 0x1077ec0 | collider integration job (simulator worker; per collider velocity update 0x10768f0, position, orientation 0x1075d30, matrix 0x1076ce0) | translated, replay waits for recording |
 
@@ -191,6 +192,17 @@ Translation: `engine/src/physics/ped/1077ec0.inc` (80 functions, the articulated
 `tse::pedphys::colliderJob`. Replay: for every `pj_vel` call on the player's collider, the recorded job
 (`pj_job`, same thread, enclosing record range) is rerun with its work list replaced by that one collider, from
 the collider and instance `pj_vel` saw; expected is the collider `pj_mat` left, with +0x265 |= 4.
+
+## The whole step on persistent memory: --loop
+
+`tse_ped_dump_trace <rec> <dump> --snap <s> --loop <out>` maps every page any pre dump of the recording covers once
+and runs the player's step in recorded order on that memory: ProcessPhysics, the integration job for the player's
+collider (as in the job replay, from the memory as it is), the write-back and the ground update, all four as
+translations. Before each call it compares memory with the call's pre dumps per 4-byte word and then applies the
+dumps. A word that differs was written between the calls by code outside the four functions, so it is an input
+the engine's host has to produce. `<out>` lists those words (hook, dump label, offset, calls differing, calls
+compared, first previous-step and recorded values). Calls that reach untranslated code stop and leave the
+memory as the translation left it, so the list is only clean when the translations cover the recording.
 
 ## Which code runs: tse_ped_dump_trace
 
