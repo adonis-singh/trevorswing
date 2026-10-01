@@ -23,8 +23,7 @@ T at(const uint8_t* p, size_t off) {
 }
 
 [[noreturn]] void unhosted(const char* what) {
-    std::fprintf(stderr, "GtaCameraWorld: %s is not hosted\n", what);
-    std::abort();
+    throw std::runtime_error(std::string("GtaCameraWorld: ") + what + " is not hosted");
 }
 
 }  // namespace
@@ -62,8 +61,9 @@ HostCamera GtaCameraWorld::start(const CameraTuning& t) {
 const cam::CamBlockConfig& GtaCameraWorld::config(uint64_t addr) const {
     for (uint32_t i = 0; i < t_.n_configs; i++)
         if ((t_.config_addr[i] == CameraTuning::kDefaultConfig ? defaultCfg_ : t_.config_addr[i]) == addr) return t_.configs[i];
-    std::fprintf(stderr, "GtaCameraWorld: camera config %llx is not in the tuning\n", (unsigned long long)addr);
-    std::abort();
+    char msg[96];
+    std::snprintf(msg, sizeof msg, "GtaCameraWorld: camera config %llx is not in the tuning", (unsigned long long)addr);
+    throw std::runtime_error(msg);
 }
 
 const cam::CameraCurve* GtaCameraWorld::curve(const uint8_t* ref) const {

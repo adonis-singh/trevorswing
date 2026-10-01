@@ -1,7 +1,7 @@
 // The CameraWorld of the GTA host: HostCamera's engine reads answered from the hero values the host's ported states
 // hold (CameraHero, each frame), a snapshot of MSM2's camera data (CameraTuning, written by tests/camhost
 // camera_tuning from recordings) and the host's sphere sweeps. Only the traversal the host runs is answered: wall
-// run, wall crawl, perch, beams, aiming, wingsuit glide and camera volumes have no answers and abort where the port
+// run, wall crawl, perch, beams, aiming, wingsuit glide and camera volumes have no answers and throw where the port
 // would read them. tests/camhost camera_host checks every answer against the recorded game.
 #pragma once
 #include <cstdint>
@@ -9,6 +9,7 @@
 
 #include "camera.h"
 #include "msm2/swing_layout.h"
+#include "traversal.h"
 
 namespace msm2host {
 
@@ -107,6 +108,20 @@ struct CameraTuning {
     cam::CollisionLineCfg line;
     uint32_t pad5;
     uint64_t camobj;
+};
+
+// The camera's sphere sweeps over the host world: its nearest hit, as solid geometry (the host's shape tests report
+// no soft geometry).
+class WorldSweeps final : public cam::CollisionSweeps {
+public:
+    World* world = nullptr;
+    bool sweep(const msm2::Vec3& from, const msm2::Vec3& to, float radius, std::vector<cam::CollisionHit>& hits) override {
+        hits.clear();
+        RayHit h;
+        if (!world->sweep(from, to, radius, h)) return false;
+        hits.push_back({h.pos, 0});
+        return true;
+    }
 };
 
 CameraTuning loadCameraTuning(const std::string& path);

@@ -2,6 +2,7 @@
 
 #include <bit>
 #include <cstdlib>
+#include <stdexcept>
 
 namespace msm2host {
 
@@ -31,7 +32,7 @@ void HostCamera::enter(CameraWorld& w) {
 void HostCamera::cut(CameraWorld& w) { controllerUpdate(true, w); }
 
 void HostCamera::reset(CameraWorld& w) {
-    if (!mv_.reset_done) std::abort();
+    if (!mv_.reset_done) throw std::runtime_error("HostCamera::reset: mover reset vf 0xf0 (mover +0x3d0 clear) is not ported");
     const cam::FollowCameraUserConfig* now = slot();
     apply(now ? *now : *settings_, w);
     stickSelect(w);

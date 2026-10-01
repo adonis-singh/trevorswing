@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "air.h"
+#include "camera_world.h"
 #include "coords.h"
 #include "dropoff.h"
 #include "hunter.h"
@@ -206,13 +207,16 @@ class Ported final : public Traversal,
                      private st::SwingProcExitEnv {
 public:
     Ported(std::unique_ptr<Tuning> t, std::unique_ptr<AirTuning> at, const std::string& zipPath,
-           const std::string& wingsPath, SwingAnim& anim)
+           const std::string& wingsPath, const std::string& cameraPath, SwingAnim& anim)
         : tun_(std::move(t)),
           airTun_(std::move(at)),
           anim_(anim),
           air_(*airTun_, tun_->heroGravity, *reinterpret_cast<const st::FallMomentumConfig*>(tun_->cfg + 0xf40)),
           zip_(zipPath, rng_, tracker(), trackerHost_, momentumCfg()),
-          wings_(wingsPath) {
+          wings_(wingsPath),
+          camTun_(std::make_unique<CameraTuning>(loadCameraTuning(cameraPath))),
+          camWorld_(*camTun_, 0x140000000, camSweeps_),
+          camera_(GtaCameraWorld::start(*camTun_)) {
         jumpEnv_.o = this;
         zipHost_.o = this;
         trackerUpdateHost_.o = this;
@@ -237,12 +241,11 @@ public:
         pos_ = prevPos_ = s.pos - kUp * kPedOrigin;
         vel_ = s.vel;
         forward_ = s.forward;
-        camYaw_ = std::atan2(row(s.camera, 2).x, row(s.camera, 2).z);
         buttons_ = 0;
         lastJump_ = consumedJump_ = -1e9;
         cam_ = s.camera;
-        fov_ = s.cameraFov;
         setActor(pos_, forward_);
+        placeCamera(s.camera);
         moverReset();
         moverDt_ = 0.0f;
         hunter_.reset();
@@ -294,8 +297,6 @@ public:
         anim_.frameStart(dt);
         zip_.frameStart(dt);
 
-        camYaw_ += pad.rx * 2.0f * dt;
-        cam_ = followCamera(pos_);
         stickInput();
         setActorPos(pos_);
         tmInput();
@@ -304,6 +305,7 @@ public:
         dropoff_.collect(xf_);
         hunterFrame(dt);
 
+        const bool wasSwing = move_ == Move::Swing;
         if (move_ == Move::Swing) swingFrame(dt);
         else if (move_ == Move::Zip) zipFrame();
         else if (move_ == Move::Glide) glideFrame(dt);
@@ -316,6 +318,7 @@ public:
         dropoff_.issue({moved, false, move_ == Move::Swing, vel_}, *world_);
         if (move_ == Move::Glide) wings_.issue(moved, *world_);
         zipTarget(moved);
+        cameraFrame(dt, moved, wasSwing);
 
         Output o{};
         o.grounded = grounded_;
@@ -326,7 +329,7 @@ public:
         o.line = move_ == Move::Swing;
         if (o.line) o.lineAnchor = attachWorld(p().handLocal);
         o.camera = cam_;
-        o.cameraFov = fov_ = 55.0f + std::fmin(length(o.vel), 40.0f) * 0.3f;
+        o.cameraFov = verticalFov(fov_);
         o.state = stateName();
         float arc = move_ == Move::Swing ? d().arc : 0.0f;
         o.anim = {move_, std::fmin(1.0f, std::fmax(0.0f, arc / 180.0f)), p().hand == 1, false, landSoon()};
@@ -356,22 +359,72 @@ private:
 
     // ---- frame inputs
 
-    // STAND-IN camera: yaw from the right stick, pitched 0.3 down, following the hero.
-    Mat4 followCamera(Vec3 pos) const {
-        Vec3 f = normalized(Vec3{std::sin(camYaw_), -0.3f, std::cos(camYaw_)});
-        Vec3 x = normalized(cross(kUp, f));
-        Vec3 y = cross(f, x);
-        Mat4 m{};
-        m.r[0] = {x.x, x.y, x.z, 0};
-        m.r[1] = {y.x, y.y, y.z, 0};
-        m.r[2] = {f.x, f.y, f.z, 0};
-        m.r[3] = {pos.x - f.x * 7.0f, pos.y + 1.5f - f.y * 7.0f, pos.z - f.z * 7.0f, 1};
-        return m;
+    // MSM2's lens FOV is horizontal at 16:9 (the test set records 55 to 112.5 degrees); GTA's camera FOV is vertical.
+    static float verticalFov(float deg) {
+        return 2.0f * std::atan(std::tan(deg * 0.5f * 0.0174532925f) * (9.0f / 16.0f)) * 57.2957795f;
+    }
+
+    // STAND-IN for MSM2's camera placement at a mode entry (not ported): the camera tuning's starting state turned
+    // to GTA's camera direction, with its target blender on the hero and at rest; the first update snaps.
+    void placeCamera(const Mat4& gta) {
+        camera_ = GtaCameraWorld::start(*camTun_);
+        const Vec3 f = xyz(gta.r[2]);
+        msm2::camera::FollowCameraMover& mv = camera_.mover();
+        mv.yaw = std::atan2(f.x, f.z);
+        mv.pitch = -std::atan2(f.y, std::sqrt(f.x * f.x + f.z * f.z));
+        msm2::camera::CameraTargetBlender& b = camera_.blender();
+        b.pos = pos_;
+        b.delta = b.to_target = Vec3{};
+        b.up_vel = b.left_vel = b.fwd_vel = 0.0f;
+        camera_.targetMatrix() = xf_;
+        camera_.matrixState() = gta;
+        fov_ = camera_.lensFov() * 57.2957795f;
+        camSnap_ = true;
+    }
+
+    // HeroCameraManager after the hero update (MSM2 space): CameraEnter at a swing entry (MSM2 runs it inside the
+    // hero update, before HeroTransitionManager vf12 copies the new state's class, so its settings choice sees the
+    // state the hero left), then Update, the camera's target blender and mover frames A and B.
+    void cameraFrame(float dt, const Mat4& moved, bool wasSwing) {
+        auto raw = [](float v) { return static_cast<int16_t>(std::lround(std::fmax(-1.0f, std::fmin(v, 1.0f)) * 32767.0f)); };
+        CameraHero h;
+        h.time = now_;
+        h.dt = dt;
+        h.stateDt = dt;
+        h.frame = frame_;
+        h.xform = h.actor = moved;
+        h.vel = vel_;
+        h.macro = macro();
+        h.tracker = tun_->trk;
+        h.swingState = move_ == Move::Swing;
+        h.jumpState = move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
+                      move_ == Move::SwingJump || move_ == Move::LaunchAir;
+        h.landing = h.jumpState && grounded();  // STAND-IN: the host's landing test for the fall processor's flag
+        h.fallDive = move_ == Move::Fall && air_.image()[0x3a8] != 0;
+        h.swing = h.swingState ? &d() : nullptr;
+        h.move[0] = disp_;  // STAND-IN: movement component +0x3c4 and +0x304 are not hosted (zero)
+        msm2::input::CameraStick(raw(pad_.rx), raw(pad_.ry), camTun_->stick_snap != 0, &h.stickX, &h.stickY);
+        camSweeps_.world = world_;
+        if (h.swingState && !wasSwing) {
+            h.settingsSwing = false;
+            camWorld_.frame(h, camera_);
+            camera_.enter(camWorld_);
+        }
+        h.settingsSwing = h.swingState;
+        camWorld_.frame(h, camera_);
+        camera_.update(camSnap_, camWorld_);
+        camSnap_ = false;
+        camera_.targetUpdate(camWorld_);
+        camera_.frameA(camWorld_);
+        camera_.frameB(dt, true, camWorld_);
+        cam_ = camera_.matrix();
+        fov_ = camera_.lensFov() * 57.2957795f;
     }
 
     // STAND-IN for StickWorldDirection 0x144e060 (being ported): camera-relative left stick, dead zone 0.08.
     void stickInput() {
-        Vec3 camF{std::sin(camYaw_), 0, std::cos(camYaw_)};
+        const float camYaw = std::atan2(cam_.r[2].x, cam_.r[2].z);
+        Vec3 camF{std::sin(camYaw), 0, std::cos(camYaw)};
         Vec3 camR = cross(kUp, camF);
         Vec3 st = camR * pad_.lx + camF * pad_.ly;
         float mag = std::fmin(length(st), 1.0f);
@@ -999,7 +1052,7 @@ private:
     float GroundHeight(const Vec3&) override { return -1e30f; }
     Vec3 PlatformVelocity(const Vec3&, const Vec3&) override { throw std::runtime_error("no moving platforms"); }
     Vec3 PlatformDisplacement(const Vec3&, const Vec3&) override { throw std::runtime_error("no moving platforms"); }
-    float CameraTurn() override { return 0.0f; }  // STAND-IN camera has no HeroCameraManager turn
+    float CameraTurn() override { return camera_.turn(); }
     void Impact(float, float) override {}
     Mat4 CameraMatrix() override { return cam_; }
     Vec3 StickWorldDirection(float* mag, float* angle) override {
@@ -1348,7 +1401,7 @@ private:
     Vec3 pos_{}, prevPos_{}, vel_{}, forward_{0, 0, 1}, disp_{};
     float moverDt_ = 0.0f;  // dt of the step that moved the hero to pos_
     Vec3 stickDir_{}, camForward_{0, 0, 1};
-    float stickMag_ = 0, stickAngle_ = 0, camYaw_ = 0, groundAbove_ = 100.0f;
+    float stickMag_ = 0, stickAngle_ = 0, groundAbove_ = 100.0f;
     bool grounded_ = false, steep_ = false, landReq_ = false;
     msm2::SwingAction action_{};
     int actions_ = 0;
@@ -1361,7 +1414,7 @@ private:
     HostZip zip_;
     ZipHostImpl zipHost_;
     NoZipPoints zipPoints_;
-    float fov_ = 55.0f;
+    float fov_ = 0.0f;  // MSM2 lens FOV, degrees
     double consumedJump_ = -1e9, groundJump_ = -1e30;
     bool afterZip_ = false;  // in the swing jump a zip ended with (macro 0x2020)
     HostWings wings_;
@@ -1376,6 +1429,11 @@ private:
     bool groundValid_ = false;
     Button btnY_, btnB_;
     msm2::input::Track axisX_, axisY_;
+    std::unique_ptr<CameraTuning> camTun_;
+    WorldSweeps camSweeps_;
+    GtaCameraWorld camWorld_;
+    HostCamera camera_;
+    bool camSnap_ = true;
 };
 
 }  // namespace
@@ -1385,7 +1443,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
     std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair";
     std::string dir = tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1);
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
-                                    anim);
+                                    dir + "camera.tct", anim);
 }
 
 }  // namespace msm2host
