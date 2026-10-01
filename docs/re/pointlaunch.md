@@ -234,6 +234,21 @@ else 0x13a3e40 (basis from the hero-to-target XZ). `+0x4a0`: `+0x2e8` == 0 ? Fli
 motion over `+0x248` (0x32d1dc0, 0x32d21a0 with the layer time and duration) and Move : 0x13a2eb0(dt).
 Other phases: FlightUpdate.
 
+vf35 0x139caf0 (phase) sets the clip blend variables (SetVar 0x28cebc0 on g = `[+0xf0]+0x50`):
+1. T = vf+0xb0, H = hero world matrix (rows r0..r2, pos); d = T.pos - (H.x, H.y + 1.25, H.z);
+   `l_i = (r_i.y*dy + r_i.x*dx) + r_i.z*dz` for i = 0, 1, 2.
+2. yaw = Sat(Atan2(l0, l2) * 0x3e22f983 + 0.5) (constant 1/2π); horiz = robust |(l0, l2)| with
+   `m = max(|l2|, |l0|)`, `s = l2'^2 + l0'^2`, 0 at m <= 0; pitch = Sat(Atan2(l1, horiz) * 0xbea2f983 + 0.5) (-1/π).
+   `+0x508` set: yaw = 1 - yaw.
+3. `+0x510` set: yaw < 0.25: k = Sat(yaw*4), yaw = ((1 - k) + 1) * 0.25, pitch *= k; yaw > 0.75:
+   L = LinearStep(yaw, 0.75, 1), yaw = 0.75 - L*0.25, pitch *= 1 - L.
+4. SetVar 0x9de5bef1 = pitch, 0xb9381d66 = yaw.
+5. late = phase is `+0x494`, `+0x4b8` or `+0x48c`. When late, or (current `+0x480` == fly `+0x4a0`,
+   `+0x2e8 == 0` and Distance(H.pos, T.pos) > 4): e = (H.x, H.y + 1.25, H.z) - T.pos, r = Sat(Len(e) /
+   (`+0x434 + +0x424`)) (Len: `m = max(max(|z|, |y|), |x|)`, `(y'^2 + x'^2) + z'^2`); SetVar 0x9d1aea3d =
+   pitch < 0.5 ? powf(Sat(pitch + pitch), 1.25) * 0.5 : (powf(Sat(((pitch - 0.5) + pitch) - 0.5), 0.8) + 1)
+   * 0.5; late: SetVar 0x8f07d7bd = r.
+
 0x13a1af0 (intro -> next clip): next = `+0x494` from `+0x494` or a nonzero `+0x48c`
 (then `again` = 1); from the intro next = `+0x48c` when nonzero, else `+0x494`. Request(next, -1), with
 `+0x505` and !`+0x506` SetInstanceFlag 0xb9381d66; phase = next; `again`: return. Otherwise (leaving the
