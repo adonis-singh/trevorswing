@@ -1,2 +1,5 @@
 difftest(freerun_inputs_oracle inputs_oracle.cpp)
 target_link_libraries(freerun_inputs_oracle PRIVATE swingoracle)
+difftest(freerun_candidates_oracle candidates_oracle.cpp)
+target_link_libraries(freerun_candidates_oracle PRIVATE swingoracle)
+target_include_directories(freerun_candidates_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/ledge)

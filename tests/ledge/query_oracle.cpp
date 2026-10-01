@@ -11,7 +11,7 @@
 #include <memory>
 #include <vector>
 
-#include "common.h"
+#include "curves.h"
 #include "msm2/launch_gather.h"
 #include "msm2/ledge_query.h"
 #include "oracle.h"
@@ -106,36 +106,15 @@ int main(int argc, char** argv) {
   ts::Checker k{"ledge_query_oracle"};
   Rng r(1);
 
-  std::vector<std::unique_ptr<CurveObject>> curves, shortSeg;
-  for (auto& dir : ts::testset(argv[1], argv[2])) {
-    const auto rec = ts::Recording::load(dir, {"lp_curve"});
-    for (auto& c : rec.calls("lp_curve")) {
-      auto src = c.pre_dump("src");
-      auto Rw = c.post_dump("R");
-      CurveXform want;
-      std::memcpy(&want, Rw.data(), sizeof(want));
-      if ((ts::at<uint32_t>(src, 0x7c) & 0x7fffffff) > src.size() || ts::at<uint16_t>(src, 0x9c) > 32 ||
-          ts::at<uint16_t>(src, 0x9c) < 2 || want.curve.nsamples > 256)
-        continue;
-      auto obj = std::make_unique<CurveObject>();
-      obj->x.f5c = want.f5c;
-      InitFromBaked(*obj, src.data(), want.f6c);
-      if (obj->x.curve.npts == 2 && !(obj->x.curve.flags & 1)) {
-        // The same path with its one segment shorter than 1 mm.
-        auto deg = std::make_unique<CurveObject>();
-        deg->x.f5c = want.f5c;
-        InitFromBaked(*deg, src.data(), want.f6c);
-        Vec3* pts = const_cast<Vec3*>(deg->x.curve.pts);
-        pts[1] = {pts[0].x + 1e-4f, pts[0].y, pts[0].z};
-        shortSeg.push_back(std::move(deg));
-      }
-      curves.push_back(std::move(obj));
-    }
-    if (!curves.empty()) break;
-  }
-  if (curves.empty()) {
-    std::fprintf(stderr, "no lp_curve records\n");
-    return 2;
+  const auto curves = load_curves(argv[1], argv[2]);
+  std::vector<std::unique_ptr<CurveObject>> shortSeg;
+  for (auto& c : curves) {
+    if (c.obj->x.curve.npts != 2 || (c.obj->x.curve.flags & 1)) continue;
+    // The same path with its one segment shorter than 1 mm.
+    auto deg = build(c);
+    Vec3* pts = const_cast<Vec3*>(deg->x.curve.pts);
+    pts[1] = {pts[0].x + 1e-4f, pts[0].y, pts[0].z};
+    shortSeg.push_back(std::move(deg));
   }
 
   o.exe.patch_jump(0xfaa060, (const void*)&s_refresh);
@@ -156,7 +135,7 @@ int main(int argc, char** argv) {
   World world;
   for (int i = 0; i < n; ++i) {
     const CurveXform& x = !shortSeg.empty() && r.chance(3) ? shortSeg[r.next() % shortSeg.size()]->x
-                                                           : curves[r.next() % curves.size()]->x;
+                                                           : curves[r.next() % curves.size()].obj->x;
     const Vec3 c{float(sf(x.center.x) * x.m.r[0].x + sf(x.center.y) * x.m.r[1].x + sf(x.center.z) * x.m.r[2].x +
                        x.m.r[3].x),
                  float(sf(x.center.x) * x.m.r[0].y + sf(x.center.y) * x.m.r[1].y + sf(x.center.z) * x.m.r[2].y +

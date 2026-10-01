@@ -72,10 +72,20 @@ struct InputWorld {
 // The StickWorldDirection arguments of 0x109d230.
 constexpr stick::Args kStickArgs{true, 0.02f, 0.0f, nullptr, stick::kMoveX, stick::kMoveY, false, true, 0};
 
+// The flat blend of the segment query (.data 0x99c9a88 / 0x99c9a8c).
+constexpr float kFlatBlend0 = 0.85f, kFlatBlend1 = 0.98f;
+
 // 0x109d230: frame, camera basis, stick direction, velocity.
 void Inputs(FreeRunTargeting& h, InputWorld& w);
 // 0x109c800 for one component: with compFlags bit 0 set and bit 1 clear, Inputs and the first kListCap
 // entries of list 8.
 void InputsPhase(FreeRunTargeting& h, InputWorld& w);
+
+// 0x10a00d0: binds each path of the list to q and, when its owner's bounding sphere reaches the query box
+// (0.1 m margin; no owner transform: the centre (0, -1048576, 0)), collects its segments; sorted by along
+// (0x3080580, comparator 0x10a30f0). Paths without a LedgePath component or with component +0x78 bit 12 are
+// skipped. Returns the count, at most max.
+uint32_t Candidates(const FreeRunTargeting& h, SegCandidate* out, uint32_t max, ledge::SegQuery& q,
+                    ledge::SegLookup& world);
 
 }  // namespace msm2::freerun
