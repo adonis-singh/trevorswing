@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keeps the lead agent working until DONE or STOP exists in the repo, or the 7-day deadline passes.
+# Keeps the lead agent working until DONE or STOP exists in the repo.
 # Each run resumes the same chat; after 3 failed runs in a row it starts a fresh chat, which picks up
 # from GOAL.md, PROGRESS.md and PENDING.md.
 set -u
@@ -7,8 +7,6 @@ cd "$HOME/Projects/trevorswing"
 mkdir -p .agent/logs
 
 MODEL=claude-opus-5-5-high
-[ -f .agent/deadline ] || echo $(( $(date +%s) + 28*24*3600 )) > .agent/deadline
-DEADLINE=$(cat .agent/deadline)
 
 new_chat() { cursor-agent create-chat | tail -1 > .agent/chat_id; }
 [ -s .agent/chat_id ] || new_chat
@@ -20,7 +18,6 @@ run=0; fails=0
 while true; do
   [ -f DONE ] && { echo "DONE found"; break; }
   [ -f STOP ] && { echo "STOP found"; break; }
-  [ "$(date +%s)" -ge "$DEADLINE" ] && { echo "deadline reached"; break; }
   run=$((run + 1))
   prompt=$NEXT; [ "$run" -eq 1 ] && [ ! -f PROGRESS.md ] && prompt=$FIRST
   log=".agent/logs/run-$(date +%Y%m%d-%H%M%S).jsonl"

@@ -57,4 +57,3 @@ Read `GOAL.md` first, then `docs/ENVIRONMENT.md`, `PROGRESS.md` and `PENDING.md`
   the Steam client or its accounts, or anything outside `~/Projects/trevorswing`, `~/Games`, and the
   Wine/Proton prefixes you create.
 - Installing tools with `sudo pacman` is allowed. Nothing else with sudo.
-- Time limit: 28 days from the start time recorded in `PROGRESS.md` (`.agent/deadline`).

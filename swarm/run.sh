@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # Keeps one swarm agent alive: swarm/run.sh <name>. Resumes its chat if the process dies; fresh chat after
-# 3 failures in a row. Stops on DONE/STOP in the repo root or at the shared deadline.
+# 3 failures in a row. Stops on DONE/STOP in the repo root.
 set -u
 NAME=$1
 cd "$HOME/Projects/trevorswing"
 D=".agent/swarm/$NAME"; mkdir -p "$D/logs"
 MODEL=claude-opus-5-5-high
-DEADLINE=$(cat .agent/deadline)
 
 new_chat() { cursor-agent create-chat | tail -1 > "$D/chat_id"; }
 [ -s "$D/chat_id" ] || new_chat
@@ -17,7 +16,6 @@ NEXT="You are swarm agent '$NAME'. Re-read swarm/board.md (new posts since your 
 run=0; fails=0
 while true; do
   [ -f DONE ] && exit 0; [ -f STOP ] && exit 0; [ -f "$D/STOP" ] && exit 0
-  [ "$(date +%s)" -ge "$DEADLINE" ] && exit 0
   run=$((run + 1))
   prompt=$NEXT; [ "$run" -eq 1 ] && [ ! -f "$D/started" ] && { prompt=$FIRST; touch "$D/started"; }
   if [ -f "$D/first_prompt" ]; then prompt=$(cat "$D/first_prompt"); rm -f "$D/first_prompt"; touch "$D/started"; fi

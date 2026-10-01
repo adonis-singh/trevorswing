@@ -1,8 +1,6 @@
 # Progress
 
-Start time: **2026-09-30 15:33:47 +02:00** (from `.agent/deadline` minus 7 days).
-Deadline: originally 2026-10-07 15:33:47 +02:00; extended by the user to **2026-10-28 18:15 +01:00**
-(`.agent/deadline`, GOAL revision 2026-09-30 19:20: standalone engine, two phases).
+Start time: **2026-09-30 15:33:47 +02:00**. No deadline: the work is done when GOAL.md's exit criteria are met.
 
 Entries are dated and list evidence: test names and pass counts, recording sessions, files changed, screenshots.
 
