@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "msm2/launch.h"
 #include "msm2/math.h"
 
 namespace msm2::state {
@@ -81,9 +82,7 @@ struct ScaledLedgeProc {
   uint8_t sampleStart;   // +0x1ec
   uint8_t pad1ed[3];
   Vec3 awayDir;          // +0x1f0 cached xz direction from the actor to the ledge point
-  uint8_t warp[0x9e];    // +0x1fc clip warper (0x32d1340)
-  uint8_t f29a;          // +0x29a
-  uint8_t f29b;
+  launch::MotionWarp warp;  // +0x1fc
   uint8_t ledgeTarget;   // +0x29c request +0x60 != 0
   uint8_t activate;      // +0x29d request +0x63 != 0
   uint8_t pathFlag9;     // +0x29e 0xf9b220(path component, 9)
@@ -111,7 +110,7 @@ struct ScaledLedgeProc {
 };
 static_assert(sizeof(ScaledLedgeProc) == 0x2d8 && offsetof(ScaledLedgeProc, sweep) == 0x118 &&
               offsetof(ScaledLedgeProc, grab) == 0x138 && offsetof(ScaledLedgeProc, bone) == 0x160 &&
-              offsetof(ScaledLedgeProc, awayDir) == 0x1f0 && offsetof(ScaledLedgeProc, f29a) == 0x29a &&
+              offsetof(ScaledLedgeProc, awayDir) == 0x1f0 && offsetof(ScaledLedgeProc, warp) == 0x1fc &&
               offsetof(ScaledLedgeProc, tGrab) == 0x2a4 && offsetof(ScaledLedgeProc, scaleRate) == 0x2d4);
 
 // The clip is the one 0x28ce180(graph, &h, anim, 0) returns for the processor's anim, looked up with
@@ -145,9 +144,57 @@ struct ScaledLedgeWorld {
   virtual void Callbacks() = 0;
 };
 
+// The mover is [cache+0xf8], the graph [cache+0x50], the effects system [cache+0x2e8].
+struct ScaledLedgeFrameWorld : ScaledLedgeWorld {
+  virtual void Advance(float dt) = 0;     // 0x29ba030(p, 0xb238de0, dt, 0)
+  virtual float TimeInPhase() = 0;        // State_TimeInPhase(p, 0)
+  virtual void LedgeTick(const Vec3& point) = 0;  // when [cache+0x240]: 0x10a4a60([cache+0x240], &point)
+  // Grab sweeps. Ready: 0x2beead0(&p+0x118). Hit: Coll_GetResult(&handle) != null; HitPosition(result, 0).
+  virtual bool SweepReady() = 0;
+  virtual bool SweepHit(uint32_t handle) = 0;
+  virtual Vec3 SweepHitPosition(uint32_t handle) = 0;
+  // Query 0x2bcdee0(13) on the actor (0x2be4170, 0x2bd6cd0, 0x2bd6bc0, flag +0x14 bit 0 cleared), then
+  // Coll_IssueSweep([0x9f57530], &radius, &query, &from, &to, 0.05, 2, "UpdateGrabOffset"); returns the handle.
+  virtual uint32_t Sweep(float radius, const Vec3& from, const Vec3& to) = 0;
+  virtual Mat4 MoverMatrix() = 0;         // 0x35133c0(mover, &out)
+  virtual void Move(const Vec3& step, const Vec3& dir) = 0;  // MoverStandard_Move(mover, &step, &dir, 0, 0)
+  virtual Vec3 RootStep() = 0;            // 0x425ee0(graph, &out): out +0x14, this frame's root translation
+  virtual Vec3 RootRemaining() = 0;       // 0x28ccbe0(graph, &out, 1): out +0x14
+  virtual launch::RootDelta Root(float t0, float t1) = 0;  // 0x28cbd60(graph, &out, t0, t1): out +4
+  virtual float LayerTime() = 0;          // 0x28cc750(graph, 0)
+  virtual bool LayerDone() = 0;           // !(graph +0xa0 & 1) || (graph +0xa8 & 1)
+  // Instance of Handle_Get(graph+0x70) (0x28b6720): phase +0x3f4, previous phase +0x3f0, duration +0x400.
+  virtual void ClipPhase(float* phase, float* prev, float* duration) = 0;
+  // 0x32d21a0 (launch::WarpUpdate on the hero's warp engine).
+  virtual void WarpUpdate(launch::MotionWarp& wp, Vec3* pos, Vec3* dir, const Vec3& inPos, const Vec3& inDir,
+                          float t, float dt) = 0;
+  // 0xaac7a0(fx, h, 3, first, object of id (resolved only when id's high dword is negative), 0, 0).
+  virtual void FxSpawn(uint32_t* h, bool first, uint64_t id) = 0;
+  virtual void FxMove(uint32_t h, const Vec3& point) = 0;  // 0xab51d0(fx, h, &point)
+  virtual void FxStop(uint32_t* h) = 0;   // 0xab25e0(fx, h, 0, 0)
+  virtual void FxClear(uint32_t* h) = 0;  // 0x10ebec0(fx, h)
+  virtual bool HasFx() = 0;               // [cache+0x2e8] != null
+  virtual void LedgePathOnExit() = 0;     // 0x12183f0
+  virtual void MoverExit() = 0;           // when present: mover +0x154 &= ~1, +0x77c &= 0xffffff5f
+  virtual void Deactivate() = 0;          // when [cache+0xa8]: its vf+0x58(0x80000)
+  // When [cache+0x240]: 0x109d720([cache+0x240]); then event 0x2a3eea0(0xbb51c20, 0x4e13b3de, [0x29ba730()], ...).
+  virtual void ExitEvents() = 0;
+};
+
 Mat4 ScaledLedgeTargetBasis(ScaledLedgeProc& p, ScaledLedgeWorld& w);  // 0x121cd20
 Mat4 ScaledLedgeTargetWorld(ScaledLedgeProc& p, ScaledLedgeWorld& w);  // 0x121cc80
 void ScaledLedgeClipSetup(ScaledLedgeProc& p, ScaledLedgeWorld& w);    // 0x121c520
 void ScaledLedgeOnEnter(ScaledLedgeProc& p, const ScaledLedgeData& d, ScaledLedgeWorld& w);  // 0x121bc90
+
+// Batch 0x121c300 for one processor (dt the batch's, scaled by +0x18): Advance, grab, the phase by time in
+// phase (late after tEnd, early before tGrab unless noEarly, mid while 0 < tMid, else hold), tail, LedgeTick.
+void ScaledLedgeUpdate(ScaledLedgeProc& p, float dt, ScaledLedgeFrameWorld& w);
+void ScaledLedgeGrab(ScaledLedgeProc& p, ScaledLedgeFrameWorld& w);              // 0x121d400
+void ScaledLedgeEarly(ScaledLedgeProc& p, float dt, ScaledLedgeFrameWorld& w);   // 0x121d890
+void ScaledLedgeHold(ScaledLedgeProc& p, float dt, ScaledLedgeFrameWorld& w);    // 0x121dcb0
+void ScaledLedgeMid(ScaledLedgeProc& p, float dt, ScaledLedgeFrameWorld& w);     // 0x121e530
+void ScaledLedgeLate(ScaledLedgeProc& p, float dt, ScaledLedgeFrameWorld& w);    // 0x121def0
+void ScaledLedgeTail(ScaledLedgeProc& p, ScaledLedgeFrameWorld& w);              // 0x121e9b0
+void ScaledLedgeOnExit(ScaledLedgeProc& p, ScaledLedgeFrameWorld& w);            // 0x121c130
 
 }  // namespace msm2::state

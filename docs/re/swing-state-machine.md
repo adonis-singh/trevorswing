@@ -1126,6 +1126,38 @@ the length is below 0.05, else `(dx, 0, dz)` normalized. World target: `Mul(+0x1
 
 Oracle: `state_scaled_ledge_enter_oracle` (the four functions; 200k cases).
 
+### Processor frame: batch 0x121c300, phases, tail, OnExit 0x121c130
+
+Batch `(states, n, dt)`: per state with flags +0x25 bit 1 clear and bit 0 set, `d = dt * [p+0x18]`,
+0x29ba030(p, 0xb238de0, 0, d), grab 0x121d400, then by `t = TimeInPhase`: late 0x121def0 when `t > +0x2ac`, else
+early 0x121d890 when `!(t >= +0x2a4)` and not +0x2d5, else mid 0x121e530 when `t >= +0x2a4` and `!(0 >= +0x2a8)`,
+else hold 0x121dcb0. Then tail 0x121e9b0 and 0x10a4a60([cache+0x240], ledge point) when present. `T` below is the
+world target (`Mul(+0x1a0, basis)`, translation `(t + +0x1e0) + +0x138`), `M` the mover matrix 0x35133c0, and
+every phase but late ends with hspeed +0x2d0 = `LenXZ_MaxZX(step) / dt`.
+
+- Grab (dt unused): nothing once +0x144. With sweeps ready (0x2beead0): when sweep 0 has no result and sweep 1
+  has one, project its hit position minus `B.r3` onto `B.r2` (`s = dot/q` when `1e-15 < |q|`, else 0) into
+  +0x138, zeroed when the projection points forward; +0x144 = 1. Else issue two capsule sweeps (0x2c00900,
+  radius 0.05, or 0.5 with +0x145) from 0.5 up above `r3 - k*r2` (k 0.5, or 0.75 with +0x145) down to `radius`
+  below it, and from there to `r3 + 0.1*r2` lowered by `radius`; handles into +0x118 / +0x11c.
+- Early: move toward `T` with the root step's xz length (`LenXZ_MaxXZ`), y offset by the accumulated root
+  y +0x2b4; zero distance (`q < 1e-15`) moves by `(L, 0, 0)`. Facing: `M.r2` below distance 0.5, else the xz
+  direction to the target (`NormXZ_MaxZ0X`).
+- Hold: warp frame (+0x1fc) = `Basis(M.r3, T.r2, M.r1)` with HasFrame; 0x32d21a0(warp, pos, dir, T.r3, T.r2,
+  +0x2ac, dt); step `pos - M.r3`, facing `dir`.
+- Mid: progress fraction `root step xz / remaining xz` (0x28ccbe0; 1 below 0.001) toward `T`; y accumulates the
+  root y until layer time reaches +0x2a8, then decays by `|min(step y, 0)| / |min(remaining y, 0)|`, floored at 0.
+- Late: root delta 0x28cbd60(+0x2ac, now) through `T`'s rotation; with +0x2d7 and hspeed > 0 its xz length
+  becomes `hspeed * (now - +0x2ac)`; facing `Rotate(T.r2, q)`. When the layer is done the xz step is scaled by
+  `dt / ((phase - previous) * duration)` of the clip instance; +0x2a1 zeroes the y step.
+- Tail: after +0x2b8 spawn effects (types 0, 1, 3 the first, types 2, 3 the second) and move them to the ledge
+  point; after +0x2bc stop them (or clear slot 0 when empty) and set both times to 1e30.
+- OnExit: 0x12183f0, mover bits (+0x154 bit 0, +0x77c bits 5 and 7), stop the effects when slot 0 is live and
+  the effect system exists, `[cache+0xa8]` vf+0x58(0x80000) with +0x29d, 0x109d720 tick, event 0x4e13b3de.
+
+Oracle: `state_scaled_ledge_frame_oracle` (the eight functions; 100k cases, 2.4M checks; exact-boundary
+generators for distance 0, distance 0.5 and squared distance 1e-15).
+
 ## HeroStateFall processor
 
 Ports `port/state/fall_proc.cpp` (batches and virtuals) and `port/state/fall_proc_enter.cpp` (`FallActivate`,
