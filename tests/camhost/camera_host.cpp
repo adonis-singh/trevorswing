@@ -520,10 +520,10 @@ int main(int argc, char** argv) {
     camtest::SweepReplay sweeps;
     camtest::SweepReplay::Hooks sweep_hooks(rec);
     sweeps.chk = &chk[9];
-    camtest::Hook sw_drv{rec, "swingcam_swing"}, cq_line{rec, "cq_line"}, pv_comp{rec, "pv_comp"};
+    camtest::Hook sw_drv{rec, "swingcam_swing"}, cq_line{rec, "cq_line"}, pv_comp{rec, "pv_comp"}, sw_glide{rec, "swx_glide"};
     msm2host::GtaCameraWorld gw(*tun, rec.image_base, sweeps);
     msm2host::CameraHero hero{};
-    std::vector<uint8_t> trk(0x800);
+    std::vector<uint8_t> trk(0x800), glide(0x838);
     SwingDriver drv{};
     bool hosted = false, last_swing = false;
     uint64_t n_hosted = 0, n_off = 0;
@@ -563,6 +563,19 @@ int main(int argc, char** argv) {
         hero.move[1] = camtest::load<Vec3>(k->pre_dump("a"));
         hero.move[2] = camtest::load<Vec3>(k->pre_dump("b"));
       }
+      // The glide component as SwingCam reads it: swx_glide in the X offset (wingsuit, not swinging) and, in the
+      // glide state, +0x5e8 (the module's copy after the update).
+      hero.glideState = g.swing.wsglide;
+      hero.glide = nullptr;
+      const ts::Call* gl = sw_glide.in(rec, c);
+      if (gl) {
+        std::memcpy(&glide[0x530], gl->pre_dump("v").data(), 12);
+        std::memcpy(&glide[0x560], gl->pre_dump("t").data(), 4);
+        glide[0x770] = ts::at<uint8_t>(gl->pre_dump("s"), 0);
+        std::memcpy(&glide[0x774], gl->pre_dump("s").data() + 4, 4);
+      }
+      if (hero.glideState) std::memcpy(&glide[0x5e8], &g.swing.ws_29c, 4);
+      if (gl || hero.glideState) hero.glide = glide.data();
       hero.swing = nullptr;
       if (const ts::Call* k = sw_drv.in(rec, c)) {
         drv = camtest::load<SwingDriver>(k->pre_dump("swing"));
@@ -744,8 +757,9 @@ int main(int argc, char** argv) {
           // GtaCameraWorld has no module inputs for modes 2, 6 / 7 and 0xf; the camera can hold such a mode into
           // hosted macro states (abilities_ground: mode 6 after a beam, macro 0x20).
           auto world_mode = [](int32_t mode) { return mode != 2 && mode != 6 && mode != 7 && mode != 0xf; };
-          hosted = (m == 0 || m == 0x20 || m == 0x40 || m == 0x1000 || m == 0x2000 || m == 0x2020) &&
-                   world_mode(host.controller().mode) && world_mode(want.mode) && !in_ovr_off(c.frame) &&
+          // The GTA world has no updrafts (0x1442db0 is true only with one).
+          hosted = (m == 0 || m == 0x20 || m == 0x40 || m == 0x1000 || m == 0x2000 || m == 0x2020 || m == 0x10000000) &&
+                   !ci.g.swing.ws_flag && world_mode(host.controller().mode) && world_mode(want.mode) && !in_ovr_off(c.frame) &&
                    !combat_frames.count(c.frame) && !other_target_frames.count(c.frame);
           (hosted ? n_hosted : n_off)++;
           if (hosted) {

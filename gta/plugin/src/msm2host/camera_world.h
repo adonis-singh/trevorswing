@@ -1,8 +1,7 @@
 // The CameraWorld of the GTA host: HostCamera's engine reads answered from the hero values the host's ported states
 // hold (CameraHero, each frame), a snapshot of MSM2's camera data (CameraTuning, written by tests/camhost
 // camera_tuning from recordings) and the host's sphere sweeps. Only the traversal the host runs is answered: wall
-// run, wall crawl, perch, beams, aiming, wingsuit glide and camera volumes have no answers and throw where the port
-// would read them. tests/camhost camera_host checks every answer against the recorded game.
+// run, wall crawl, perch, beams, aiming and camera volumes have no answers and throw where the port would read them. tests/camhost camera_host checks every answer against the recorded game.
 #pragma once
 #include <cstdint>
 #include <string>
@@ -44,6 +43,10 @@ struct CameraHero {
     bool jumpState = false;   // state 0x3674340 derives from HeroStateJump (jump, fall, swing jump, zip jump)
     bool fallDive = false;    // current state is HeroStateFallLocal with +0x3a8 set
     const msm2::SwingDriver* swing = nullptr;  // the HeroStateSwingLocal component while the hero has it
+    bool glideState = false;  // current state is HeroStateWingsuitGlideLocal
+    // The HeroStateWingsuitGlideLocal component (0xb2600d0, 0x838 bytes) while the hero has it: SwingCam reads +0x530
+    // velocity, +0x560 turn, +0x770 state, +0x774 and, in the glide state, +0x5e8 and the updraft 0x1442db0.
+    const uint8_t* glide = nullptr;
     // Hero movement component (type 0xc22b320) +0x2d4 (frame displacement), +0x3c4, +0x304: read by the pivot blend
     // (pivot mode 1 following the hero).
     msm2::Vec3 move[3]{};

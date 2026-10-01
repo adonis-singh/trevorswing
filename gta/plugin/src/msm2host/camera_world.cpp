@@ -50,8 +50,8 @@ GtaCameraWorld::GtaCameraWorld(const CameraTuning& t, uint64_t image, cam::Colli
     blend_.speed = t.blend_speed;
     blend_.e.assign(t.blends, t.blends + t.n_blends);
     for (uint32_t i = 0; i < t.n_curves; i++) curves_[i] = {t.curve_pts[i], t.curve_n[i]};
-    for (int role : {0, 3, 4})
-        if (!t.asset_has[role]) throw std::runtime_error("camera tuning: no image of the ground / swing / airborne settings");
+    for (int role : {0, 3, 4, 5})
+        if (!t.asset_has[role]) throw std::runtime_error("camera tuning: no image of the ground / swing / airborne / wingsuit settings");
     for (int role : {0, 5})
         if (!t.stick_has[role]) throw std::runtime_error("camera tuning: no image of the base / swing stick config");
 }
@@ -117,6 +117,16 @@ void GtaCameraWorld::controller(const cam::FollowController& c, bool, cam::Follo
         w.swing_angle_raw = arc.arc;
         x.has_swing = true;
         x.swing_turn_rate = d->facing_in;
+    }
+    w.wsglide = h.glideState;
+    if (const uint8_t* gl = h.glide) {
+        x.has_glide = true;
+        x.glide_vel = at<msm2::Vec3>(gl, 0x530);
+        x.glide_turn = at<float>(gl, 0x560);
+        x.glide_state = gl[0x770];
+        x.glide_774 = at<float>(gl, 0x774);
+        // 0x1442db0 needs the updraft handle +0x5d0 to resolve; the GTA world has no updrafts, so ws_flag is false.
+        if (h.glideState) w.ws_29c = at<float>(gl, 0x5e8);
     }
     x.clock = h.time;
     x.clock_6f8 = h.time + t_.clock_6f8;
@@ -216,7 +226,7 @@ void GtaCameraWorld::settings(cam::CameraSettingsSet& set, cam::CameraSettingsSt
     const cam::FollowCameraUserConfig* a[CameraTuning::kAssets];
     for (int i = 0; i < CameraTuning::kAssets; i++) a[i] = t_.asset_addr[i] ? &t_.assets[i] : nullptr;
     set = {a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]};
-    if ((h_.macro >> 28) & 1) unhosted("wingsuit camera settings");
+    st.wingsuit = (h_.macro >> 28) & 1;
     st.swing_state = h_.settingsSwing;
 }
 

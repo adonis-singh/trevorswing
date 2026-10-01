@@ -789,10 +789,11 @@ Remaining external writes (camera_host on the 01:36 set) cover:
 
 `msm2host::GtaCameraWorld` is the `CameraWorld` for GTA: it answers every engine read of the host camera from a
 `CameraHero` (what the camera reads of the hero each frame, in MSM2 space), the tuning file
-`data/gta/tuning/camera.tct` (made by `tests/camhost/camera_tuning` from recordings: settings assets, stick
-configs, curves, block configs, blend table) and GTA sphere sweeps (`CollisionSweeps`). camera_host runs every
-session twice: the recorded world, then the GTA world on the calls of the hosted states (macro 0, 0x20, 0x40,
-0x1000, 0x2000, 0x2020), with `CameraHero` built from recorded hero values only.
+`data/gta/tuning/camera.tct` (made by `tests/camhost/camera_tuning` from dev/camera-set7, dev/camera-set8 and
+testset/web_wings, which has the wingsuit settings asset: settings assets, stick configs, curves, block configs,
+blend table) and GTA sphere sweeps (`CollisionSweeps`). camera_host runs every session twice: the recorded
+world, then the GTA world on the calls of the hosted states (macro 0, 0x20, 0x40, 0x1000, 0x2000, 0x2020, and
+the glide 0x10000000 without an updraft), with `CameraHero` built from recorded hero values only.
 
 What the hero values are in MSM2:
 - Camera target matrix (`CameraHero::xform`): HeroCameraManager vf 0x120 0x1059a40 returns the matrix of the
@@ -814,6 +815,12 @@ What the hero values are in MSM2:
   positions. In the hosted states of the 20-session set +0x304 is always 0 and +0x3c4 is 0 except in the Jump
   out of HeroStateWallCrawlToJump (low_swings, 15 frames: +0x3c4 = (0, -0.003, 0)); zeroing them there gives
   15 gta_ctrl mismatches, elsewhere none.
+- Glide (`CameraHero::glideState`, `glide`): the HeroStateWingsuitGlideLocal object (0xb2600d0), read only in
+  wingsuit mode (macro bit 28) while not swinging: the X offset and roll read +0x530 / +0x560 / +0x770 / +0x774
+  (hook swx_glide); SwingCam copies +0x5e8 and 0x1442db0 into the module in the glide state. 0x1442db0 is
+  (+0x5f0 > 1e-4) && the updraft handle +0x5d0 resolves && its +0x94: false in GTA, which has no updrafts. The
+  settings choice takes the wingsuit asset (+0x1e0). camera_host GTA pass on the 20-session set: 1,888 glide
+  updates hosted (web_wings 1,236, peter_zip_wings 652), all checkers 0 mismatches.
 - Landing flag (`CameraHero::landing`): procFlags bit 3 of the hero's state, which the ported fall processor
   sets (`FallUpdate`, port/state/fall_proc.cpp) for the states the air driver runs.
 - Time scale (`CameraHero::timeScale`): img+0x9f97430, MSM2's slow motion at ability starts (FollowController

@@ -1,6 +1,7 @@
 // Writes the GTA host camera snapshot (msm2host::CameraTuning, gta/plugin/src/msm2host/camera_world.h) from
 // recordings: each part from the first listed session that has it.
-//   camera_tuning <out> <recordings dir> <session>...   e.g. data/gta/tuning/camera.tct data/recordings dev/camera-set7
+//   camera_tuning <out> <recordings dir> <session>...
+//   data/gta/tuning/camera.tct: camera_tuning data/gta/tuning/camera.tct data/recordings dev/camera-set7 dev/camera-set8 testset/web_wings
 #include <cstdio>
 #include <cstring>
 #include <map>
