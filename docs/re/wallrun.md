@@ -459,8 +459,8 @@ distance, `+0x34` valid. Scalars: 0xf50990 = `W+0x19c8`, 0xf50b70 = constant 0.3
   0x1427500 and 0x1427620 not called.
 - `dev/wallrun-dev6` (wallrun.spec with the receiver hooks wr_recv, wr_ranim, wrx_c590, wrx_volfaces, wr_move;
   same pad): 3,960 frames, 538 Motion frames, 14 OnEnter calls, 11 entries, 391 TransitionJump calls (4 jumps).
-  The reference for wallrun_replay and the host snapshot data/gta/tuning/wallrun.twr.
+  The reference for wallrun_replay and the host snapshot data/gta/tuning/wallrun.tswr5.
 - `dev/wallrun-dev7` (wallrun.spec at f34868c with the wrj_* jump hooks): one HeroStateWallRunJump (26 frames, 123
   TransitionWallRunJump calls with the ledge ok, 3 top crest tries). The reference for wallrun_jump_replay and the
-  jump part of wallrun.twr (TSWR0003, wallrun_tuning.py dev/wallrun-dev6 dev/wallrun-dev7; dev5's configs differ
-  from dev6's only in heap pointers, which the tool's equality check rejects).
+  jump part of the host snapshot (wallrun_tuning.py dev/wallrun-dev6 dev/wallrun-dev7; dev5's configs differ from
+  dev6's only in heap pointers, which the tool's equality check rejects).
