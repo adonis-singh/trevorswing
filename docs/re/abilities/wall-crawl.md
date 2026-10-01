@@ -492,9 +492,48 @@ HeroStateWallCrawlMove (0x1e0, vtable 0x5469078, ClassInfo 0xb25ac30), the crawl
 
 Oracle `wallcrawl_shared_oracle` (real vtable 0x5469078, every engine call recorded, NaN and threshold cases).
 
+## Shared Idle (ported, `IdleShared*` in `port/wallcrawl/shared.cpp`)
+
+HeroStateWallCrawlIdle (0x1f8, vtable 0x544e090, ClassInfo 0xb25aa00). Its request (data 0xb25aa7c, defaults
+0x13e7b70) carries a world pose +0x54, a clip +0x94, a rate +0x98 (-1) and flags +0x9c (bit 0 snap, bit 1
+blend 0, bit 2 position constraint). vf23 and vf27/vf28 are shared with three other crawl states.
+
+- Activation 0x13e69e0: base activation; aim limits pi/2, pi, head limits [0x99c191c] 0.5236 and [0x99c1918]
+  1.1345; idle clip 0x71907ee3, pending clip 0, pending end 1000, start pose identity, +0x1f4 = -1.
+- OnEnter 0x13e6ab0:
+  - Rate: the request's when >= 0. Otherwise picked from the first instance of AnimControllerComponent layers 0
+    and 0x17. For clip 0x428afc8e its parameters 0xf8d44865 (|v| <= 1) and 0xa1eeb2b6 (within 0.1 of 0.5) must
+    fit. Then from instance +0x3d0 (x >= 0, z < 0.5): 0.5 when z <= -0.5, else 0.75 if y <= z else 0.25.
+    Otherwise 0. It goes to graph variable 0xa8ee1a0a.
+  - The pending clip is requested unless layer 0 already plays it, falling back to the idle clip when the
+    request does not resolve; with no pending clip the idle clip is requested.
+  - Then the tags, probe on, snap frames = 3 with flag 0, start = Mul(pose, Inverse(wall matrix)), IK on.
+  - WallCrawlCustomIKTargets 0x1020210(0) unless a request was made; 0x10201b0 when |+0x50| > 1e-4.
+  - Flag 2: MoverConstraintPosition component at the actor position (0x28a42c0), handle +0x1a0, mover 0x3509a50.
+  - HeroTraversalTracker +0x1bd = 0 (0xf327c0).
+- OnExit 0x13e70a0: mover constraint 0, release +0x1a0, probe off. 0x1020210(0) unless the next state is Idle.
+  IK off unless the next state is Move, Idle or ProwlerMinigameWallCrawl. Then base exit.
+- vf15 = vf23 0x13e7210 (no 0x3674ba0):
+  - Yaw 0x3cb31d7d, then pitch 0x3ecc7218; it stops at the first missing field.
+  - Ramp(yaw, +-pi) -> 0xb9381d66, Ramp(pitch, +-pi/2) -> 0x9de5bef1.
+  - 0x1459690 gives the head's share: the aim clamped to the head limits, minus Atan2(x, z) and NegElev of
+    bone 0x78d9813a's position (0 without the bone, or within 0.01). Ramp of those -> 0x18f48f09 (yaw) and
+    0x2be47be1 (pitch).
+- Batch A 0x13e7a50 (dt * state +0x18):
+  - vf27 0x13e73f0: when the pending clip plays and (phase * length > 1000, or graph +0xa0 bit 0 clear, or
+    +0xa8 bit 0 set), request the idle clip (blend -1), clear pending, 0x1020210(1).
+  - vf28 0x13e74d0, while snap frames are left: pose Mul(start, wall matrix) to 0x3513310, mover up = its row 1,
+    HMM 0x10bb390(row 2, 1), MoverStandard_Move(0, row 2).
+  - Otherwise: facing = mover +0x680, or the actor's row 2 made perpendicular to the mover up when |up.y| > 0.99.
+    Displacement = graph root motion +0x54c through the actor's rows divided by its scale (+0x70..+0x78). With a
+    pending clip, the 0xf31e30 sweep result is pulled in by MoveTowardsVec(0.25). vf29 0x13e7a20 =
+    MoverStandard_Move(disp, facing, 1, 0).
+- Batch B 0x13e7b00: vf20 refresh, vf21 empty.
+
+Oracle `wallcrawl_shared_oracle <n> <seed> idle` (real vtable 0x544e090).
+
 ## Not ported yet
 
-The shared Idle (0x544e090: aim graph variables through 0x1459690, idle mover motion vf28 0x13e74d0), the other
-states (Perch, Corner, ToZip, ToWallRun), WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent), the hunter's crawl
+The other states (Perch, Corner, ToZip, ToWallRun), WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent), the hunter's crawl
 surface 0xf5fd80, and 0x144e4f0 (StickAt: StickDirection of CameraBasis(cam, up, realign) at SnapAngle(ang, 1.05,
 4, 0)) for the host.

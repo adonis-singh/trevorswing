@@ -163,9 +163,11 @@ struct Rng {
 
 // Classes the exits ask about (ClassInfo_IsA on the next state).
 const uint64_t kClasses[] = {0xb259ed0, 0xb25a3d0, 0xb240ea0, 0xb233750, 0xb234a10, 0xb24e350,
-                             0xb251990, 0xb232ec0, 0xb23f190, 0xb25ac30, 0xb25aa00};
+                             0xb251990, 0xb232ec0, 0xb23f190, 0xb25ac30, 0xb25aa00, 0xb234810};
 constexpr int kNumClasses = sizeof kClasses / sizeof kClasses[0];
-const uint32_t kMsgHashes[5] = {0x8011f4c8, 0xaed29f20, 0xa8ee1a0a, 0xbcb74ebf, 0xc6d5613e};
+// Move's five frame fields, then Idle's aim yaw and pitch.
+const uint32_t kMsgHashes[7] = {0x8011f4c8, 0xaed29f20, 0xa8ee1a0a, 0xbcb74ebf, 0xc6d5613e, 0x3cb31d7d, 0x3ecc7218};
+constexpr uint32_t kBoneHash = 0x78d9813a;
 
 // Answers to the engine calls of one step.
 struct Ans {
@@ -182,12 +184,27 @@ struct Ans {
   bool layer0, layer0f4;
   uint32_t layer0Anim, layer0Var;
   bool altIdle, hasAnim, probe, tune, reqInst;
-  bool msgHas[5];
-  uint32_t msgVal[5];
+  bool msgHas[7];
+  uint32_t msgVal[7];
   uint32_t graphVarU;
   int32_t speedIndex;
   Vec3 vel, fwd;
   float dt, len;
+  // Idle
+  bool ctrl[2];  // AnimControllerComponent layers 0 and 0x17 have an instance
+  uint32_t canim[2];
+  Vec3 cf[2];  // instance +0x3d0
+  bool paramHas[2];
+  float paramVal[2];
+  bool constraintOk;
+  uint32_t constraintH;
+  bool x5f, hasBone;
+  Vec3 bone;
+  float aphase, alen;
+  bool a0, a8;
+  Vec3 up, root, scale, v2f8;
+  bool trk;
+  Vec3 target, offset, pos, pos2;
 };
 
 uint32_t handle_copy(uint32_t h) { return h * 2654435761u + 0x1001u; }
@@ -197,7 +214,9 @@ uint32_t handle_copy(uint32_t h) { return h * 2654435761u + 0x1001u; }
   X(Platform) X(AddComp) X(IsA) X(Clear4000) X(Prev) X(LiftFeet) X(Vel2) X(Vel3) X(Event) X(MoverUp) X(Cam)     \
   X(MoverReset) X(IkOn) X(IkOff) X(IkMgr) X(CustomOff) X(CustomSnap) X(Cfg) X(F5c8) X(L0Var) X(HasAnim)        \
   X(ProbeOn) X(ProbeOff) X(TuneCheck) X(Untune1) X(Untune2) X(MsgBase) X(MsgFind) X(MsgGet) X(VarU) X(SpeedIdx) \
-  X(Restart) X(Reset) X(VarInt) X(VarHash) X(Var) X(Request) X(Vel) X(Dt) X(Rate) X(Len)
+  X(Restart) X(Reset) X(VarInt) X(VarHash) X(Var) X(Request) X(Vel) X(Dt) X(Rate) X(Len) X(Ctrl) X(CParam)      \
+  X(MConstraint) X(Release) X(CikHold) X(TravClear) X(HasBone) X(Bone) X(MPose) X(HmmFacing) X(MoverMove)      \
+  X(Tracker) X(ActorPos)
 #define ENUM(n) k##n,
 #define NAME(n) #n,
 enum { KINDS(ENUM) };
@@ -237,12 +256,14 @@ Log g_olog;
 
 // ---- original-side objects ----------------------------------------------------------------------------------
 
-alignas(16) uint8_t g_S[0x1e0];
-alignas(16) uint8_t g_data[0x60];
+alignas(16) uint8_t g_S[0x200];
+alignas(16) uint8_t g_data[0xa0];
 alignas(16) uint8_t g_actor[0x100];
 alignas(16) uint8_t g_xobj[0xa0];
 alignas(16) uint8_t g_cache[0x400];
-alignas(16) uint8_t g_graph[0x100];
+alignas(16) uint8_t g_graph[0x600];
+alignas(16) uint8_t g_ctrl[0x100], g_cinst[2][0x400], g_ainst[0x410], g_constraint[0x20];
+int g_posCalls;
 alignas(16) uint8_t g_mover[0x800];
 alignas(16) uint8_t g_hmm[0x1000];
 alignas(16) uint8_t g_b8[0x800];
@@ -259,7 +280,7 @@ void* g_flagVt[0x10];
 void* g_macroVt[0x10];
 void* g_camVt[0x10];
 void* g_moverVt[0x20];
-uint8_t g_msgIdx[5];
+uint8_t g_msgIdx[7];
 
 void set_ptr(uint8_t* base, size_t off, const void* v) { std::memcpy(base + off, &v, 8); }
 
@@ -284,6 +305,7 @@ MSABI void* o_findcomp(uint8_t* list, uint8_t* cls) {
     case 0xb1f4ab0: return g_a.probe ? g_probe : nullptr;
     case 0xb21da10: return g_a.cik ? g_cik : nullptr;
     case 0xc1e2470: return g_a.ikm ? g_ikm : nullptr;
+    case 0xba9e3a0: return g_ctrl;
   }
   std::fprintf(stderr, "findcomp %llx\n", (unsigned long long)c);
   std::abort();
@@ -348,7 +370,14 @@ MSABI void o_platform(void* p, uint32_t h, uint64_t a, uint64_t b) {
 }
 MSABI void* o_addcomp(void* actor, uint8_t* cls, uint64_t a) {
   if (actor != g_actor) std::abort();
-  g_olog.add(kAddComp, W(b32((uint64_t)cls - g_exe.base), b8(a)));
+  uint32_t c = b32((uint64_t)cls - g_exe.base);
+  if (c == 0xc22b020) {
+    g_olog.add(kAddComp, W(c, *(const Vec3*)a));
+    if (!g_a.constraintOk) return nullptr;
+    std::memcpy(g_constraint + 0x1c, &g_a.constraintH, 4);
+    return g_constraint;
+  }
+  g_olog.add(kAddComp, W(c, b8(a)));
   return nullptr;
 }
 MSABI bool o_isa(void* next, uint8_t* cls) {
@@ -443,7 +472,78 @@ MSABI void* o_entreg(void* tab, uint32_t h) {
   if (tab != (void*)RVA(0xba9da60)) std::abort();
   if (h == 0x1a1a) return g_a.layer0 ? g_inst : nullptr;
   if (h == 0xc1c1) return g_a.reqInst ? g_inst2 : nullptr;
+  if (h == 0x2a00) return g_a.ctrl[0] ? g_cinst[0] : nullptr;
+  if (h == 0x2a17) return g_a.ctrl[1] ? g_cinst[1] : nullptr;
   std::abort();
+}
+MSABI uint32_t* o_ctrlhandle(uint8_t* c, uint32_t* out, uint64_t layer) {
+  if (c != g_ctrl + 0x70) std::abort();
+  g_olog.add(kCtrl, W(b32(layer)));
+  *out = 0x2a00 + b32(layer);
+  return out;
+}
+MSABI void o_cparam(uint8_t* inst, float* v, uint32_t h) {
+  int i = inst == g_cinst[0] ? 0 : inst == g_cinst[1] ? 1 : -1;
+  if (i < 0) std::abort();
+  g_olog.add(kCParam, W(uint32_t(i), h, fb(*v)));
+  int k = h == 0xf8d44865 ? 0 : h == 0xa1eeb2b6 ? 1 : -1;
+  if (k < 0) std::abort();
+  if (g_a.paramHas[k]) *v = g_a.paramVal[k];
+}
+MSABI void o_mconstraint(void* m, uint32_t h) {
+  if (m != g_mover) std::abort();
+  g_olog.add(kMConstraint, W(h));
+}
+MSABI void o_release(uint32_t* h) {
+  if (h != (uint32_t*)(g_S + 0x1a0)) std::abort();
+  g_olog.add(kRelease, W(*h));
+  *h = 0;
+}
+MSABI void o_cikhold(void* c, uint64_t on) {
+  if (c != g_cik) std::abort();
+  g_olog.add(kCikHold, W(b8(on)));
+}
+MSABI void o_travclear(void* actor) {
+  if (actor != g_actor) std::abort();
+  g_olog.add(kTravClear);
+}
+MSABI bool o_hasbone(void* x, uint32_t h) {
+  if (x != g_xobj) std::abort();
+  g_olog.add(kHasBone, W(h));
+  return g_a.hasBone;
+}
+MSABI Mat4* o_bone(void* x, Mat4* out, uint32_t h) {
+  if (x != g_xobj) std::abort();
+  g_olog.add(kBone, W(h));
+  *out = Mat4{{{0.5f, 0, 0, 0}, {0, 0.5f, 0, 0}, {0, 0, 0.5f, 0}, {g_a.bone.x, g_a.bone.y, g_a.bone.z, 1}}};
+  return out;
+}
+MSABI void o_mpose(void* m, const Mat4* M, float f) {
+  if (m != g_mover) std::abort();
+  g_olog.add(kMPose, W(*M, fb(f)));
+}
+MSABI void o_hmmfacing(void* h, const Vec3* f, uint64_t a) {
+  if (h != g_hmm) std::abort();
+  g_olog.add(kHmmFacing, W(*f, b8(a)));
+}
+MSABI void o_movermove(void* m, const Vec3* v, const Vec3* f, uint64_t faced, uint64_t s20) {
+  if (m != g_mover) std::abort();
+  g_olog.add(kMoverMove, W(*v, *f, b8(faced), b8(s20)));
+}
+MSABI bool o_tracker(void* actor, Vec3* disp, Vec3* dir, uint64_t r9, Vec3* target, Vec3* offset, uint64_t s30,
+                     float s38, const Vec3* v2f8) {
+  if (actor != g_actor) std::abort();
+  g_olog.add(kTracker, W(*disp, *dir, b32(r9), b8(s30), fb(s38), *v2f8));
+  *target = g_a.target;
+  *offset = g_a.offset;
+  return g_a.trk;
+}
+Vec3 g_posOut;
+MSABI const Vec3* o_actorpos(void* s) {
+  if (s != g_S) std::abort();
+  g_olog.add(kActorPos);
+  g_posOut = g_posCalls++ ? g_a.pos2 : g_a.pos;
+  return &g_posOut;
 }
 MSABI uint32_t* o_l0var(uint8_t* g, uint32_t* out, uint32_t h, uint64_t a) {
   if (g != g_graph + 0x70) std::abort();
@@ -454,7 +554,7 @@ MSABI uint32_t* o_l0var(uint8_t* g, uint32_t* out, uint32_t h, uint64_t a) {
 MSABI void* o_hasanim(void* g, uint32_t anim) {
   if (g != g_graph) std::abort();
   g_olog.add(kHasAnim, W(anim));
-  return g_a.hasAnim ? g_inst : nullptr;
+  return g_a.hasAnim ? g_ainst : nullptr;
 }
 MSABI void o_probeon(void* c) { g_olog.add(kProbeOn, W(obj_id(c))); }
 MSABI void o_probeoff(void* c) {
@@ -481,12 +581,12 @@ MSABI void o_msgbase(void* s, void* m, uint64_t a) {
 MSABI uint8_t* o_msgfind(uint8_t* d, uint32_t h) {
   if (d != g_msgDesc + 0x10) std::abort();
   g_olog.add(kMsgFind, W(h));
-  for (int i = 0; i < 5; i++)
+  for (int i = 0; i < 7; i++)
     if (kMsgHashes[i] == h) return g_a.msgHas[i] ? &g_msgIdx[i] : nullptr;
   std::abort();
 }
 MSABI bool o_msgget(void* m, uint32_t idx, void* dst, uint32_t size) {
-  if (m != g_msg || idx >= 5 || size != 4) std::abort();
+  if (m != g_msg || idx >= 7 || size != 4) std::abort();
   g_olog.add(kMsgGet, W(idx, size));
   std::memcpy(dst, &g_a.msgVal[idx], 4);
   return true;
@@ -601,6 +701,31 @@ void install() {
       {0x13e9f16, (void*)&o_restart},    {0x13e9914, (void*)&o_dt},         {0x13e998e, (void*)&o_rate},
       {0x13e99a3, (void*)&o_var},        {0x13e9a1f, (void*)&o_len},        {0x13e9a6d, (void*)&o_rate},
       {0x13e9c6b, (void*)&o_dt},         {0x13e9d8b, (void*)&o_var},
+      // Idle OnEnter
+      {0x13e6b1b, (void*)&o_handleget},  {0x13e6b2d, (void*)&o_entreg},     {0x13e6b72, (void*)&o_findcomp},
+      {0x13e6b7d, (void*)&o_findcomp},   {0x13e6bae, (void*)&o_ctrlhandle}, {0x13e6bc0, (void*)&o_entreg},
+      {0x13e6c1e, (void*)&o_cparam},     {0x13e6c33, (void*)&o_cparam},     {0x13e6cf9, (void*)&o_rate},
+      {0x13e6d59, (void*)&o_var},        {0x13e6d8c, (void*)&o_handleget},  {0x13e6d9e, (void*)&o_entreg},
+      {0x13e6dd9, (void*)&o_request},    {0x13e6deb, (void*)&o_entreg},     {0x13e6e17, (void*)&o_request},
+      {0x13e6ea2, (void*)&o_findcomp},   {0x13e6ead, (void*)&o_findcomp},   {0x13e6eb5, (void*)&o_probeon},
+      {0x13e6f49, (void*)&o_findcomp},   {0x13e6f54, (void*)&o_findcomp},   {0x13e6f6b, (void*)&o_cikhold},
+      {0x13e6f8b, (void*)&o_customsnap}, {0x13e7011, (void*)&o_addcomp},    {0x13e7037, (void*)&o_mconstraint},
+      {0x13e703f, (void*)&o_travclear},
+      // Idle OnExit
+      {0x13e70d0, (void*)&o_mconstraint}, {0x13e70dc, (void*)&o_release},   {0x13e70fa, (void*)&o_findcomp},
+      {0x13e7105, (void*)&o_findcomp},   {0x13e7112, (void*)&o_probeoff},   {0x13e712b, (void*)&o_isa},
+      {0x13e714b, (void*)&o_isa},        {0x13e716b, (void*)&o_isa},        {0x13e719a, (void*)&o_findcomp},
+      {0x13e71a5, (void*)&o_findcomp},   {0x13e71b4, (void*)&o_cikhold},
+      // Idle vf23, 0x1459690
+      {0x13e7229, (void*)&o_msgfind},    {0x13e7252, (void*)&o_msgget},     {0x13e726b, (void*)&o_msgfind},
+      {0x13e7291, (void*)&o_msgget},     {0x13e72ff, (void*)&o_var},        {0x13e7310, (void*)&o_var},
+      {0x13e73b8, (void*)&o_var},        {0x13e73c9, (void*)&o_var},        {0x1459788, (void*)&o_hasbone},
+      {0x14597a3, (void*)&o_bone},
+      // Idle vf27, vf28, vf29
+      {0x13e7419, (void*)&o_hasanim},    {0x13e747c, (void*)&o_request},    {0x13e74a4, (void*)&o_findcomp},
+      {0x13e74af, (void*)&o_findcomp},   {0x13e74be, (void*)&o_cikhold},    {0x13e7549, (void*)&o_mpose},
+      {0x13e7574, (void*)&o_hmmfacing},  {0x13e759f, (void*)&o_movermove},  {0x13e7928, (void*)&o_tracker},
+      {0x13e7938, (void*)&o_actorpos},   {0x13e7997, (void*)&o_actorpos},   {0x13e7a37, (void*)&o_movermove},
   };
   for (const P& p : patches) patch_call(p.site, p.fn);
 
@@ -614,11 +739,14 @@ void install() {
   set_ptr(g_mover, 0, g_moverVt);
   set_ptr(g_cache, 0x50, g_graph);
   set_ptr(g_cache, 0x80, g_cfg);
+  set_ptr(g_cache, 0xf0, g_hmm);
+  // The default position of 0x13e6ab0 is a guarded static; seeded as its initializer would.
+  for (int i = 0; i < 3; i++) *(uint32_t*)RVA(0xac3cc60 + 4 * i) = 0xc9800000u;
   set_ptr(g_hpc, 0xb8, g_hpcB8);
   set_ptr(g_hpcB8, 0x50, g_hpcB8 + 0x40);
   set_ptr(g_local, 0x10, g_actor);
   set_ptr(g_msg, 0, g_msgDesc);
-  for (int i = 0; i < 5; i++) g_msgIdx[i] = uint8_t(i);
+  for (int i = 0; i < 7; i++) g_msgIdx[i] = uint8_t(i);
   set_ptr(g_stab, 0x20, &g_svals[1]);
   set_ptr((uint8_t*)RVA(0x9e9ba70), 0, g_stab);
   ((MSABI void (*)())RVA(0x294f60))();
@@ -650,6 +778,20 @@ void apply(const Ans& a) {
   *(uint8_t*)RVA(0x99e8375) = a.altIdle;
   *(uint8_t*)RVA(0x99e6ed4) = a.ikGlobal;
   std::memcpy(g_mover + 0x680, &a.fwd, 12);
+  std::memcpy(g_mover + 0x60c, &a.up, 12);
+  std::memcpy(g_mover + 0x2f8, &a.v2f8, 12);
+  std::memcpy(g_graph + 0x54c, &a.root, 12);
+  g_graph[0xa0] = uint8_t(a.a0 ? 0x31 : 0x30);
+  g_graph[0xa8] = uint8_t(a.a8 ? 0x05 : 0x04);
+  std::memcpy(g_xobj + 0x70, &a.scale, 12);
+  g_xobj[0x5f] = a.x5f;
+  for (int i = 0; i < 2; i++) {
+    std::memcpy(g_cinst[i], &a.canim[i], 4);
+    std::memcpy(g_cinst[i] + 0x3d0, &a.cf[i], 12);
+  }
+  std::memcpy(g_ainst + 0x3f4, &a.aphase, 4);
+  std::memcpy(g_ainst + 0x400, &a.alen, 4);
+  g_posCalls = 0;
   g_olog = Log{};
 }
 
@@ -657,7 +799,7 @@ void apply(const Ans& a) {
 
 struct Fields {
   uint16_t zbias;
-  uint32_t m624, m6f8[5], f38, t240, t6c;
+  uint32_t m624, m6f8[5], f38, t240, t6c, m60c[3];
   bool operator==(const Fields&) const = default;
 };
 
@@ -669,6 +811,7 @@ Fields read_fields() {
   std::memcpy(&f.f38, g_hmm + 0xf38, 4);
   std::memcpy(&f.t240, g_tag2d8 + 0x240, 4);
   std::memcpy(&f.t6c, g_tag98 + 0x6c, 4);
+  std::memcpy(f.m60c, g_mover + 0x60c, 12);
   return f;
 }
 
@@ -826,14 +969,14 @@ struct PortWorld : SharedWorld {
     log.add(kUntune2);
   }
   void MessageBase() override { log.add(kMsgBase, W(1u)); }
-  void MessageField(uint32_t h, void* dst, uint32_t size) override {
+  bool MessageField(uint32_t h, void* dst, uint32_t size) override {
     log.add(kMsgFind, W(h));
-    for (uint32_t i = 0; i < 5; i++)
+    for (uint32_t i = 0; i < 7; i++)
       if (kMsgHashes[i] == h) {
-        if (!a.msgHas[i]) return;
+        if (!a.msgHas[i]) return false;
         log.add(kMsgGet, W(i, size));
         std::memcpy(dst, &a.msgVal[i], 4);
-        return;
+        return true;
       }
     std::abort();
   }
@@ -873,6 +1016,86 @@ struct PortWorld : SharedWorld {
     log.add(kLen);
     return a.len;
   }
+  bool ControllerClip(uint32_t* anim, Vec3* f3d0) override {
+    for (int i = 0; i < 2; i++) {
+      log.add(kCtrl, W(i ? 0x17u : 0u));
+      if (a.ctrl[i]) {
+        ctrlInst = i;
+        *anim = a.canim[i];
+        *f3d0 = a.cf[i];
+        return true;
+      }
+    }
+    return false;
+  }
+  void ControllerParam(uint32_t h, float* v) override {
+    log.add(kCParam, W(uint32_t(ctrlInst), h, fb(*v)));
+    int k = h == 0xf8d44865 ? 0 : 1;
+    if (a.paramHas[k]) *v = a.paramVal[k];
+  }
+  bool GraphRequest(uint32_t anim, float blend) override {
+    log.add(kRequest, W(anim, 0u, fb(blend), 0u, 0u));
+    return a.reqInst;
+  }
+  bool AddConstraint(uint32_t* h) override {
+    Vec3 pos = a.actorX ? Vec3{a.A.r[3].x, a.A.r[3].y, a.A.r[3].z} : Vec3{FloatFromBits(0xc9800000), FloatFromBits(0xc9800000), FloatFromBits(0xc9800000)};
+    log.add(kAddComp, W(0xc22b020u, pos));
+    if (!a.constraintOk) return false;
+    *h = a.constraintH;
+    return true;
+  }
+  void MoverConstraint(uint32_t h) override {
+    if (a.mover) log.add(kMConstraint, W(h));
+  }
+  void ReleaseHandle(uint32_t* h) override {
+    log.add(kRelease, W(*h));
+    *h = 0;
+  }
+  void CustomIkHold(bool on) override {
+    if (a.cik) log.add(kCikHold, W(uint32_t(on)));
+  }
+  void TraversalTrackerClear() override { log.add(kTravClear); }
+  bool AimBone(Vec3* p) override {
+    if (!a.actorX || a.x5f) return false;
+    log.add(kHasBone, W(kBoneHash));
+    if (!a.hasBone) return false;
+    log.add(kBone, W(kBoneHash));
+    *p = a.bone;
+    return true;
+  }
+  bool GraphAnimTime(uint32_t anim, float* phase, float* len) override {
+    log.add(kHasAnim, W(anim));
+    if (!a.hasAnim) return false;
+    *phase = a.aphase;
+    *len = a.alen;
+    return true;
+  }
+  bool GraphA0Bit() override { return a.a0; }
+  bool GraphA8Bit() override { return a.a8; }
+  void MoverPose(const Mat4& m) override { log.add(kMPose, W(m, fb(0.0f))); }
+  Vec3 MoverUp() override { return a.up; }
+  void SetMoverUp(const Vec3& v) override { std::memcpy(f.m60c, &v, 12); }
+  void HmmFacing(const Vec3& v) override { log.add(kHmmFacing, W(v, 1u)); }
+  void MoverMove(const Vec3& v, const Vec3& fw) override { log.add(kMoverMove, W(v, fw, 1u, 0u)); }
+  Vec3 GraphRoot() override { return a.root; }
+  bool ActorScaled(Mat4* m, Vec3* sc) override {
+    if (!a.actorX) return false;
+    *m = a.A;
+    *sc = a.scale;
+    return true;
+  }
+  Vec3 Mover2f8() override { return a.v2f8; }
+  bool TrackerQuery(Vec3* disp, Vec3* dir, Vec3* target, Vec3* offset, const Vec3& v2f8) override {
+    log.add(kTracker, W(*disp, *dir, 0u, 1u, 0x3e99999au, v2f8));
+    *target = a.target;
+    *offset = a.offset;
+    return a.trk;
+  }
+  Vec3 ActorPosition() override {
+    log.add(kActorPos);
+    return posCalls++ ? a.pos2 : a.pos;
+  }
+  int ctrlInst = 0, posCalls = 0;
 };
 
 // ---- cases --------------------------------------------------------------------------------------------------
@@ -955,6 +1178,62 @@ void make_ans(Rng& r, Ans& a, int step, const MoveShared& s) {
   a.len = time_f(r, 3.0f);
 }
 
+// One of the values, sometimes one ulp off, else uniform in [lo, hi] (or r.f).
+float edge(Rng& r, std::initializer_list<float> v, float lo, float hi) {
+  if (r.chance(35)) {
+    float x = v.begin()[r.next() % v.size()];
+    return r.chance(40) ? std::nextafter(x, r.chance(50) ? -1e9f : 1e9f) : x;
+  }
+  return r.chance(5) ? r.f(hi) : r.uni(lo, hi);
+}
+
+void make_idle(Rng& r, Ans& a, int step, bool idle) {
+  if (idle && step == 5) a.mover = true;  // vf28 reads the mover unconditionally
+  for (int i = 0; i < 2; i++) {
+    a.ctrl[i] = r.chance(i ? 50 : 60);
+    a.canim[i] = r.chance(60) ? 0x428afc8e : kClips[r.next() % 7];
+    a.cf[i] = {edge(r, {0.0f, -0.0f}, -0.3f, 1.0f), edge(r, {-0.5f, 0.5f}, -1.0f, 1.0f),
+               edge(r, {-0.5f, 0.5f}, -1.0f, 1.0f)};
+    if (r.chance(15)) a.cf[i].y = a.cf[i].z;
+    a.paramHas[i] = r.chance(70);
+  }
+  a.paramVal[0] = r.chance(4) ? r.nan() : edge(r, {1.0f, -1.0f}, -1.5f, 1.5f);
+  a.paramVal[1] = r.chance(4) ? r.nan() : edge(r, {0.5f, 0.4f, 0.6f, 0.39999998f}, 0.3f, 0.7f);
+  for (int i = 0; i < 2; i++)
+    if (r.chance(3)) (r.chance(50) ? a.cf[i].y : a.cf[i].z) = r.nan();
+  a.constraintOk = r.chance(80);
+  a.constraintH = uint32_t(r.next());
+  a.x5f = idle && step != 0 && step != 4 && r.chance(10);  // the z bias (activation, exit) needs +0x5f == 0
+  a.hasBone = r.chance(85);
+  a.bone = r.chance(20) ? Vec3{edge(r, {0.01f, -0.01f}, -0.012f, 0.012f), edge(r, {0.01f}, -0.012f, 0.012f),
+                               edge(r, {0.01f, -0.01f}, -0.012f, 0.012f)}
+                        : r.v(2.0f);
+  a.aphase = time_f(r, 1.0f);
+  a.alen = r.chance(15) ? edge(r, {2000.0f}, 1500.0f, 2500.0f) : time_f(r, 3.0f);
+  if (r.chance(5)) a.aphase = 0.5f, a.alen = 2000.0f;
+  a.a0 = r.chance(80), a.a8 = r.chance(20);
+  a.up = r.v(1.0f);
+  if (r.chance(50)) a.up.y = (r.chance(50) ? 1.0f : -1.0f) * edge(r, {FloatFromBits(0x3f7d70a4)}, 0.98f, 1.0f);
+  a.root = r.v(0.2f);
+  a.scale = r.chance(10) ? r.v(1.0f) : Vec3{r.uni(0.5f, 2.0f), r.uni(0.5f, 2.0f), r.uni(0.5f, 2.0f)};
+  a.v2f8 = r.v(1.0f);
+  a.trk = r.chance(60);
+  a.target = r.v(5.0f);
+  a.offset = r.v(1.0f);
+  a.pos = r.v(50.0f);
+  a.pos2 = r.chance(70) ? a.pos : r.v(50.0f);
+  a.msgHas[5] = r.chance(85), a.msgHas[6] = r.chance(85);
+  a.msgVal[5] = fb(edge(r, {FloatFromBits(0x40490fdb), -FloatFromBits(0x40490fdb), FloatFromBits(0x3f91361e), -FloatFromBits(0x3f91361e)}, -4.0f, 4.0f));
+  a.msgVal[6] = fb(edge(r, {FloatFromBits(0x3fc90fdb), -FloatFromBits(0x3fc90fdb), FloatFromBits(0x3f060a92), -FloatFromBits(0x3f060a92)}, -2.0f, 2.0f));
+  if (r.chance(3)) a.msgVal[5 + r.next() % 2] = fb(r.nan());
+  if (r.chance(3)) (r.chance(50) ? a.bone.y : a.bone.z) = r.nan();
+  if (r.chance(3)) (r.chance(50) ? a.up.x : a.up.z) = r.nan();
+  if (r.chance(4)) {  // actor row 2 along the mover up: the projected facing is exactly zero
+    a.up = {0, r.chance(50) ? 1.0f : -1.0f, 0};
+    a.A.r[2] = {0, r.chance(50) ? r.uni(-1.0f, 1.0f) : 1.0f, 0, 0};
+  }
+}
+
 void dump_log(const char* who, const Log& l) {
   std::fprintf(stderr, "  %s:\n", who);
   for (const Call& c : l.calls) {
@@ -976,20 +1255,25 @@ using Fn2 = MSABI void (*)(void*, void*);
 using Fn3 = MSABI void (*)(void*, void*, void*);
 using FnBatch = MSABI void (*)(void**, int, float);
 
-const char* kSteps[] = {"activate", "enter", "message", "batch", "exit"};
+const char* kSteps[] = {"activate", "enter", "message", "batch", "exit", "batchA"};
 
 }  // namespace
 
+// wallcrawl_shared_oracle <cases> <seed> [idle]: HeroStateWallCrawlMove, or HeroStateWallCrawlIdle with "idle".
 int main(int argc, char** argv) {
   long n = argc > 1 ? std::atol(argv[1]) : 200000;
   uint64_t seed = argc > 2 ? std::strtoull(argv[2], nullptr, 0) : 1;
+  const bool idle = argc > 3 && std::string(argv[3]) == "idle";
   load_images();
   thread_setup();
   install();
   Rng r(seed);
-  long bad = 0, steps = 0, leaves = 0, requests = 0, rates = 0, leans = 0;
-  long stepCount[5] = {};
+  long bad = 0, steps = 0, leaves = 0, requests = 0, rates = 0, leans = 0, moves = 0, snaps = 0, aims = 0;
+  long stepCount[6] = {};
   MoveShared ps;
+  IdleShared pi;
+  uint8_t* port = idle ? (uint8_t*)&pi : (uint8_t*)&ps;
+  const size_t size = idle ? sizeof pi : sizeof ps;
   for (long i = 0; i < n && bad < 10; ++i) {
     for (size_t k = 0; k < sizeof g_S; k++) g_S[k] = uint8_t(r.next());
     for (size_t k = 0x600; k < 0x720; k += 4) *(uint32_t*)(g_mover + k) = uint32_t(r.next());
@@ -998,8 +1282,7 @@ int main(int argc, char** argv) {
     *(uint32_t*)(g_tag2d8 + 0x240) = uint32_t(r.next());
     *(uint32_t*)(g_tag98 + 0x6c) = uint32_t(r.next());
     *(uint16_t*)(g_xobj + 0x9c) = r.chance(50) ? 0 : uint16_t(r.next());
-    g_xobj[0x5f] = 0;
-    void* vt = (void*)RVA(0x5469078);
+    void* vt = (void*)RVA(idle ? 0x544e090 : 0x5469078);
     std::memcpy(g_S, &vt, 8);
     set_ptr(g_S, 0x10, g_actor);
     set_ptr(g_S, 0xf0, g_cache);
@@ -1007,7 +1290,7 @@ int main(int argc, char** argv) {
     float scale = r.uni(0.5f, 2.0f);
     std::memcpy(g_S + 0x18, &scale, 4);
     *(uint16_t*)(g_actor + 0x88) = r.chance(50) ? 0 : uint16_t(1 + r.next() % 4);
-    std::memcpy(&ps, g_S, sizeof ps);
+    std::memcpy(port, g_S, size);
     Fields fl = read_fields();
     for (size_t k = 0; k < sizeof g_data; k++) g_data[k] = uint8_t(r.next());
     uint32_t entity, d24;
@@ -1021,43 +1304,93 @@ int main(int argc, char** argv) {
     if (r.chance(30)) g_data[0x30] = 0;
     entity = *(uint32_t*)(g_data + 0x24);
     bool next = r.chance(85);
+    IdleRequest req;
+    if (idle) {
+      req.f50 = f50;
+      req.pose = r.chance(20) ? Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}} : r.xform(50.0f);
+      req.clip = r.chance(30) ? 0u : kClips[r.next() % 7];
+      req.rate = r.chance(40) ? -1.0f : r.chance(10) ? r.nan() : r.chance(10) ? (r.chance(50) ? 0.0f : -0.0f)
+                                                                              : r.uni(0.0f, 2.0f);
+      req.flags = uint8_t(r.next());
+      std::memcpy(g_data + 0x54, &req.pose, 0x40);
+      std::memcpy(g_data + 0x94, &req.clip, 4);
+      std::memcpy(g_data + 0x98, &req.rate, 4);
+      g_data[0x9c] = req.flags;
+    }
 
     std::vector<int> plan = {0, 1};
     int frames = int(r.next() % 6);
     for (int f = 0; f < frames; f++) {
       if (r.chance(85)) plan.push_back(2);
-      plan.push_back(3);
+      if (idle) {
+        plan.push_back(5);
+        if (r.chance(70)) plan.push_back(3);
+      } else {
+        plan.push_back(3);
+      }
     }
     if (r.chance(80)) plan.push_back(4);
 
     for (int st : plan) {
       Ans& a = g_a;
       make_ans(r, a, st, ps);
+      make_idle(r, a, st, idle);
       apply(a);
+      std::memcpy(fl.m60c, &a.up, 12);
       PortWorld pw(a, fl);
       void* arr[2] = {g_S, g_S};
       SharedExit x{next, d24, g_data[0x30]};
-      switch (st) {
-        case 0:
-          ((Fn1)RVA(0x13e8cd0))(g_S);
-          MoveSharedActivate(ps, pw);
-          break;
-        case 1:
-          ((Fn2)RVA(0x13e8d60))(g_S, g_data);
-          MoveSharedOnEnter(ps, entity, flags, f50, pw);
-          break;
-        case 2:
-          ((Fn2)RVA(0x13e8ff0))(g_S, g_msg);
-          MoveSharedMessage(ps, pw);
-          break;
-        case 3:
-          ((FnBatch)RVA(0x13e92b0))(arr, 1, 0.016f);
-          MoveSharedBatch(ps, pw);
-          break;
-        default:
-          ((Fn3)RVA(0x13e9110))(g_S, next ? g_data + 0x40 : nullptr, g_data);
-          MoveSharedOnExit(ps, x, pw);
-          break;
+      if (idle) {
+        switch (st) {
+          case 0:
+            ((Fn1)RVA(0x13e69e0))(g_S);
+            IdleSharedActivate(pi, pw);
+            break;
+          case 1:
+            ((Fn2)RVA(0x13e6ab0))(g_S, g_data);
+            IdleSharedOnEnter(pi, entity, req, pw);
+            break;
+          case 2:
+            ((Fn2)RVA(0x13e7200))(g_S, g_msg);
+            IdleSharedMessage(pi, pw);
+            break;
+          case 3:
+            ((FnBatch)RVA(0x13e7b00))(arr, 1, a.dt);
+            SharedRefresh(pi.b, pw);
+            break;
+          case 5:
+            ((FnBatch)RVA(0x13e7a50))(arr, 1, a.dt);
+            IdleSharedPending(pi, pw);
+            IdleSharedMotion(pi, float(sf(a.dt) * scale), pw);
+            break;
+          default:
+            ((Fn3)RVA(0x13e70a0))(g_S, next ? g_data + 0x40 : nullptr, g_data);
+            IdleSharedOnExit(pi, x, pw);
+            break;
+        }
+      } else {
+        switch (st) {
+          case 0:
+            ((Fn1)RVA(0x13e8cd0))(g_S);
+            MoveSharedActivate(ps, pw);
+            break;
+          case 1:
+            ((Fn2)RVA(0x13e8d60))(g_S, g_data);
+            MoveSharedOnEnter(ps, entity, flags, f50, pw);
+            break;
+          case 2:
+            ((Fn2)RVA(0x13e8ff0))(g_S, g_msg);
+            MoveSharedMessage(ps, pw);
+            break;
+          case 3:
+            ((FnBatch)RVA(0x13e92b0))(arr, 1, 0.016f);
+            MoveSharedBatch(ps, pw);
+            break;
+          default:
+            ((Fn3)RVA(0x13e9110))(g_S, next ? g_data + 0x40 : nullptr, g_data);
+            MoveSharedOnExit(ps, x, pw);
+            break;
+        }
       }
       steps++;
       stepCount[st]++;
@@ -1066,17 +1399,20 @@ int main(int argc, char** argv) {
         requests += c.kind == kRequest;
         rates += c.kind == kRate;
         leans += c.kind == kVar && c.w[0] == 0xf8d44865u;
+        moves += c.kind == kMoverMove;
+        snaps += c.kind == kMPose;
+        aims += c.kind == kBone;
       }
       fl = pw.f;
       Fields of = read_fields();
       std::string why;
       if (g_olog.calls != pw.log.calls) why += " calls";
-      if (std::memcmp(g_S + 0x100, (uint8_t*)&ps + 0x100, sizeof g_S - 0x100)) why += " state";
+      if (std::memcmp(g_S + 0x100, port + 0x100, size - 0x100)) why += " state";
       if (!(of == fl)) why += " fields";
       if (!why.empty()) {
         bad++;
         std::fprintf(stderr, "case %ld step %s:%s\n", i, kSteps[st], why.c_str());
-        diff_bytes("state", g_S, (uint8_t*)&ps, 0x100, sizeof g_S);
+        diff_bytes("state", g_S, port, 0x100, size);
         diff_bytes("fields", (uint8_t*)&of, (uint8_t*)&fl, 0, sizeof of);
         if (why.find("calls") != std::string::npos) {
           dump_log("orig", g_olog);
@@ -1086,10 +1422,17 @@ int main(int argc, char** argv) {
       }
     }
   }
-  std::printf("wallcrawl_shared_oracle: %ld cases, %ld steps (activate %ld, enter %ld, message %ld, batch %ld, "
-              "exit %ld), %ld crawl exits with velocity, %ld clip requests, %ld rate sets, %ld lean sets, "
-              "%ld mismatches\n",
-              n, steps, stepCount[0], stepCount[1], stepCount[2], stepCount[3], stepCount[4], leaves, requests,
-              rates, leans, bad);
+  if (idle)
+    std::printf("wallcrawl_shared_oracle idle: %ld cases, %ld steps (activate %ld, enter %ld, message %ld, "
+                "batch A %ld, batch B %ld, exit %ld), %ld clip requests, %ld mover moves (%ld snaps), %ld aim "
+                "bones, %ld mismatches\n",
+                n, steps, stepCount[0], stepCount[1], stepCount[2], stepCount[5], stepCount[3], stepCount[4],
+                requests, moves, snaps, aims, bad);
+  else
+    std::printf("wallcrawl_shared_oracle: %ld cases, %ld steps (activate %ld, enter %ld, message %ld, batch %ld, "
+                "exit %ld), %ld crawl exits with velocity, %ld clip requests, %ld rate sets, %ld lean sets, "
+                "%ld mismatches\n",
+                n, steps, stepCount[0], stepCount[1], stepCount[2], stepCount[3], stepCount[4], leaves, requests,
+                rates, leans, bad);
   return bad ? 1 : 0;
 }

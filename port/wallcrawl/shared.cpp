@@ -1,6 +1,7 @@
 // HeroStateWallCrawlBase (0x13da0d0 / 0x13da200 / 0x13da480 / 0x13da330, helpers 0x13dae60, 0x13dc9e0,
 // 0x13da720, 0x13db050, 0x13daa60) and HeroStateWallCrawlMove (0x13e8cd0 / 0x13e8d60 / 0x13e9110 / 0x13e8ff0 /
-// 0x13e92b0, 0x13e9d90, 0x13e9760, vf27 0x13e9200).
+// 0x13e92b0, 0x13e9d90, 0x13e9760, vf27 0x13e9200) and HeroStateWallCrawlIdle (0x13e69e0 / 0x13e6ab0 /
+// 0x13e70a0 / 0x13e7210 / 0x13e73f0 / 0x13e74d0, 0x1459690).
 #include "msm2/wallcrawl_shared.h"
 
 #include <climits>
@@ -16,7 +17,7 @@ namespace {
 constexpr uint64_t kCrawlBase = 0xb259ed0, kCrawlEnter = 0xb25a3d0, kYankEnviroCrawl = 0xb240ea0,
                    kInteractWallCrawl = 0xb233750, kProximityPickup = 0xb234a10, kPlayScriptedAnim = 0xb24e350,
                    kObserve = 0xb251990, kChargeDrain = 0xb232ec0, kWebLineFire = 0xb23f190,
-                   kCrawlMove = 0xb25ac30, kCrawlIdle = 0xb25aa00;
+                   kCrawlMove = 0xb25ac30, kCrawlIdle = 0xb25aa00, kProwlerWallCrawl = 0xb234810;
 
 const Mat4 kI4 = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 
@@ -261,6 +262,180 @@ void MoveSharedRate(MoveShared& s, SharedWorld& w) {
   sf c = Cos(float(sf(k) * F(0x40490fdb)));
   sf wgt = fmin_sse(fmax_sse((sf(1.0f) - c) * F(0x3f000000), sf(F(0x38d1b717))), sf(F(0x3f7ff972)));
   w.GraphVar(0xf8d44865, float(sf(0.0f) <= s.lean ? wgt : -wgt));
+}
+
+void IdleSharedActivate(IdleShared& s, SharedWorld& w) {
+  SharedActivate(s.b, w);
+  s.pitchLim = F(0x3fc90fdb);
+  s.yawLim = F(0x40490fdb);
+  s.headPitchLim = F(0x3f060a92);
+  s.headYawLim = F(0x3f91361e);
+  s.pitch = s.yaw = 0.0f;
+  s.f1f4 = -1.0f;
+  s.idleClip = 0x71907ee3;
+  s.pendingClip = 0;
+  s.pendingEnd = 1000.0f;
+  s.snapFrames = 0;
+  s.start = kI4;
+  s.constraint = 0;
+}
+
+void IdleSharedOnEnter(IdleShared& s, uint32_t entity, const IdleRequest& r, SharedWorld& w) {
+  SharedOnEnter(s.b, entity, w);
+  float rate = r.rate;
+  if (!(rate >= 0.0f)) {
+    rate = 0.0f;
+    uint32_t anim;
+    Vec3 f;
+    if (w.ControllerClip(&anim, &f)) {
+      float v1 = 0.0f, v2 = 0.5f;
+      if (anim == 0x428afc8e) {
+        w.ControllerParam(0xf8d44865, &v1);
+        w.ControllerParam(0xa1eeb2b6, &v2);
+      }
+      if (!(Abs(v1) > 1.0f) && !(Abs(float(sf(0.5f) - v2)) > F(0x3dcccccd)) && !(0.0f > f.x) && !(f.z >= 0.5f))
+        rate = !(f.z > -0.5f) ? 0.5f : f.y <= f.z ? 0.75f : 0.25f;
+    }
+  }
+  s.pendingClip = r.clip;
+  float blend = (r.flags & 2) ? 0.0f : 1.0f;
+  w.GraphVar(0xa8ee1a0a, rate);
+  bool requested = false;
+  if (s.pendingClip == 0) {
+    w.GraphRequest(s.idleClip, blend);
+  } else {
+    uint32_t anim;
+    bool f4;
+    if (!w.Layer0(&anim, &f4) || anim != s.pendingClip) {
+      requested = true;
+      if (!w.GraphRequest(s.pendingClip, blend)) w.GraphRequest(s.idleClip, blend);
+    }
+  }
+  w.CrawlTags();
+  w.SurfaceProbe(true);
+  s.snapFrames = (r.flags & 1) ? 3 : 0;
+  s.start = Mul(r.pose, Inverse(s.b.ent));
+  IkOn(w);
+  if (!requested) w.CustomIkHold(false);
+  if (Abs(r.f50) > F(0x38d1b717)) w.CustomIkSnap();
+  uint32_t h;
+  if ((r.flags & 4) && w.AddConstraint(&h)) {
+    s.constraint = h;
+    w.MoverConstraint(h);
+  }
+  w.TraversalTrackerClear();
+}
+
+void IdleSharedOnExit(IdleShared& s, const SharedExit& x, SharedWorld& w) {
+  w.MoverConstraint(0);
+  w.ReleaseHandle(&s.constraint);
+  w.SurfaceProbe(false);
+  bool toMove = x.next && w.NextIsA(kCrawlMove);
+  bool toIdle = x.next && w.NextIsA(kCrawlIdle);
+  bool toProwler = x.next && w.NextIsA(kProwlerWallCrawl);
+  if (!toIdle) w.CustomIkHold(false);
+  if (!toMove && !toIdle && !toProwler) IkOff(w);
+  SharedOnExit(x, w);
+}
+
+void AimSplit(float yaw, float pitch, float yawLim, float pitchLim, float* oYaw, float* oPitch, SharedWorld& w) {
+  *oYaw = 0.0f;
+  *oPitch = 0.0f;
+  float lo1 = yawLim < yaw ? 0.0f : -yawLim;
+  float m1 = fmin_sse(yaw, yawLim);
+  float hi1 = m1 < lo1 ? 0.0f : yawLim;
+  float lo2 = pitchLim < pitch ? 0.0f : -pitchLim;
+  float c1 = fmax_sse(m1, lo1);
+  float m2 = fmin_sse(pitch, pitchLim);
+  float hi2 = m2 < lo2 ? 0.0f : pitchLim;
+  float c2 = fmax_sse(m2, lo2);
+  Vec3 p;
+  if (!w.AimBone(&p)) return;
+  const float k = F(0x3c23d70a);
+  if (!(Abs(p.x) > k) && !(Abs(p.y) > k) && !(Abs(p.z) > k)) return;
+  float a = Atan2(p.x, p.z);
+  float e = NegElev(p);
+  *oYaw = fmin_sse(fmax_sse(float(sf(c1) - a), lo1), hi1);
+  *oPitch = fmin_sse(fmax_sse(float(sf(c2) - e), lo2), hi2);
+}
+
+void IdleSharedMessage(IdleShared& s, SharedWorld& w) {
+  if (!w.MessageField(0x3cb31d7d, &s.yaw, 4)) return;
+  if (!w.MessageField(0x3ecc7218, &s.pitch, 4)) return;
+  float pw = Ramp(s.pitch, -s.pitchLim, s.pitchLim);
+  float yw = Ramp(s.yaw, -s.yawLim, s.yawLim);
+  w.GraphVar(0xb9381d66, yw);
+  w.GraphVar(0x9de5bef1, pw);
+  float oYaw, oPitch;
+  AimSplit(s.yaw, s.pitch, s.headYawLim, s.headPitchLim, &oYaw, &oPitch, w);
+  float a = Ramp(oPitch, -s.headPitchLim, s.headPitchLim);
+  float b = Ramp(oYaw, -s.headYawLim, s.headYawLim);
+  w.GraphVar(0x18f48f09, b);
+  w.GraphVar(0x2be47be1, a);
+}
+
+void IdleSharedPending(IdleShared& s, SharedWorld& w) {
+  if (s.pendingClip == 0) return;
+  float phase, len;
+  if (!w.GraphAnimTime(s.pendingClip, &phase, &len)) return;
+  if (!(sf(len) * phase > s.pendingEnd) && w.GraphA0Bit() && !w.GraphA8Bit()) return;
+  w.GraphRequest(s.idleClip, -1.0f);
+  s.pendingClip = 0;
+  w.CustomIkHold(true);
+}
+
+void IdleSharedMotion(IdleShared& s, float dt, SharedWorld& w) {
+  if (s.snapFrames > 0) {
+    Mat4 M = Mul(s.start, s.b.ent);
+    w.MoverPose(M);
+    w.SetMoverUp(V(M.r[1]));
+    s.snapFrames--;
+    w.HmmFacing(V(M.r[2]));
+    w.MoverMove({0, 0, 0}, V(M.r[2]));
+    return;
+  }
+  Vec3 up = w.MoverUp();
+  Vec3 f = w.MoverFwd();
+  if (Abs(up.y) > F(0x3f7d70a4)) {
+    Vec4 r2 = w.ActorTransform().r[2];
+    sf d = (sf(up.y) * r2.y + sf(r2.x) * up.x) + sf(up.z) * r2.z;
+    sf px = sf(r2.x) - d * up.x, pz = sf(r2.z) - sf(up.z) * d, py = sf(r2.y) - d * up.y;
+    sf m = fmax_sse(fmax_sse(Abs(float(pz)), Abs(float(py))), Abs(float(px)));
+    if (m > sf(0.0f)) {
+      sf inv = sf(1.0f) / m;
+      sf a = inv * py, c = inv * pz, b = inv * px;
+      sf il = sf(1.0f) / sqrt_ss((a * a + b * b) + c * c);
+      f = {float(il * b), float(il * a), float(il * c)};
+    } else {
+      f = {float(px), float(py), float(pz)};
+    }
+  }
+  Vec3 R = w.GraphRoot();
+  Mat4 A;
+  Vec3 sc;
+  Vec3 r0{1, 0, 0}, r1{0, 1, 0}, r2{0, 0, 1};
+  if (w.ActorScaled(&A, &sc)) {
+    sf i2 = sc.z > 0.0f ? sf(1.0f) / sc.z : sf(0.0f);
+    sf i1 = sc.y > 0.0f ? sf(1.0f) / sc.y : sf(0.0f);
+    sf i0 = sc.x > 0.0f ? sf(1.0f) / sc.x : sf(0.0f);
+    r0 = {float(i0 * A.r[0].x), float(i0 * A.r[0].y), float(i0 * A.r[0].z)};
+    r1 = {float(i1 * A.r[1].x), float(i1 * A.r[1].y), float(i1 * A.r[1].z)};
+    r2 = {float(i2 * A.r[2].x), float(i2 * A.r[2].y), float(i2 * A.r[2].z)};
+  }
+  Vec3 D{float((sf(r1.x) * R.y + sf(R.x) * r0.x) + sf(r2.x) * R.z),
+         float((sf(r1.y) * R.y + sf(r0.y) * R.x) + sf(r2.y) * R.z),
+         float((sf(r1.z) * R.y + sf(r0.z) * R.x) + sf(r2.z) * R.z)};
+  if (s.pendingClip != 0) {
+    Vec3 disp = D, dir = f, target{0, 0, 0}, offset{0, 0, 0};
+    if (w.TrackerQuery(&disp, &dir, &target, &offset, w.Mover2f8())) {
+      const Vec3 p = w.ActorPosition();
+      const Vec3 a{float(sf(offset.x) + p.x), float(sf(offset.y) + p.y), float(sf(offset.z) + p.z)};
+      const Vec3 t = MoveTowardsV(a, target, F(0x3e800000), dt);
+      const Vec3 p2 = w.ActorPosition();
+      D = {float(sf(t.x) - p2.x), float(sf(t.y) - p2.y), float(sf(t.z) - p2.z)};
+    }
+  }
+  w.MoverMove(D, f);
 }
 
 }  // namespace msm2::wallcrawl

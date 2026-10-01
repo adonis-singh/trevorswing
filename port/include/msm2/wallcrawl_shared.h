@@ -46,6 +46,34 @@ static_assert(sizeof(MoveShared) == 0x1e0 && offsetof(MoveShared, fwd) == 0x188 
               offsetof(MoveShared, clipPhase) == 0x1a8 && offsetof(MoveShared, leanK) == 0x1c4 &&
               offsetof(MoveShared, moverTuned) == 0x1dc);
 
+struct IdleShared {
+  CrawlShared b;
+  float pitchLim;        // +0x188 pi/2: aim pitch ramp (graph variable 0x9de5bef1)
+  float yawLim;          // +0x18c pi: aim yaw ramp (graph variable 0xb9381d66)
+  float headPitchLim;    // +0x190 .data 0x99c191c (0.5236)
+  float headYawLim;      // +0x194 .data 0x99c1918 (1.1345)
+  float pitch;           // +0x198 message 0x3ecc7218
+  float yaw;             // +0x19c message 0x3cb31d7d
+  uint32_t constraint;   // +0x1a0 MoverConstraintPosition component handle (request flag 4)
+  uint32_t idleClip;     // +0x1a4 0x71907ee3
+  uint32_t pendingClip;  // +0x1a8 request +0x94: played first, then idleClip
+  float pendingEnd;      // +0x1ac 1000: the pending clip ends when its phase * length passes this
+  Mat4 start;            // +0x1b0 request pose in wall-entity space
+  int32_t snapFrames;    // +0x1f0 frames left that place the mover on start (3 with request flag 1)
+  float f1f4;            // +0x1f4 -1
+};
+static_assert(sizeof(IdleShared) == 0x1f8 && offsetof(IdleShared, constraint) == 0x1a0 &&
+              offsetof(IdleShared, start) == 0x1b0 && offsetof(IdleShared, snapFrames) == 0x1f0);
+
+// HeroStateWallCrawlIdle request (data class 0xb25aa7c; defaults 0x13e7b70: clip 0, rate -1, flags 0, pose I).
+struct IdleRequest {
+  float f50;      // +0x50 WallCrawlCustomIKTargets 0x10201b0 when |f50| > 1e-4
+  Mat4 pose;      // +0x54 world pose
+  uint32_t clip;  // +0x94
+  float rate;     // +0x98 graph variable 0xa8ee1a0a; not >= 0: picked from the playing controller clip
+  uint8_t flags;  // +0x9c bit 0 snap to pose, bit 1 blend 0, bit 2 position constraint
+};
+
 // Wall crawl block of the traversal config: the actor's override (0x1452f60) or GetHeroTraversalConfig + 0x90.
 struct CrawlConfig {
   float f08, f0c, f10;  // Mover_SetF5c8(mover, f08, f0c, f10 deg -> rad)
@@ -121,7 +149,8 @@ struct SharedWorld {
   virtual void TuneMover() = 0;
   virtual void UntuneMover() = 0;                         // when the mover: 0x3514cb0(mover), 0x3514c90(mover)
   virtual void MessageBase() = 0;                         // 0x3674ba0(state, msg, 1)
-  virtual void MessageField(uint32_t hash, void* dst, uint32_t size) = 0;  // 0x3093b20, 0x35051c0 when found
+  // 0x3093b20(msg+0x10, hash), when found 0x35051c0(msg, type, dst, size); false when not found or not read.
+  virtual bool MessageField(uint32_t hash, void* dst, uint32_t size) = 0;
   virtual uint32_t GraphVarU(uint32_t hash) = 0;          // 0x28cc260(graph, hash)
   virtual int32_t SpeedIndex(uint32_t v) = 0;             // 0x30bcfd0([0x9e9ba70], v)
   virtual uint32_t SpeedValue(int32_t i) = 0;             // [[0x9e9ba70]+0x20][i]
@@ -137,6 +166,35 @@ struct SharedWorld {
   virtual float Dt() = 0;                         // State_Dt 0x29ba820
   virtual void AnimRate(float r) = 0;             // 0x28ce590(graph, r, 0)
   virtual float LayerLength() = 0;                // 0x28cc530(graph)
+  // ---- HeroStateWallCrawlIdle
+  // AnimControllerComponent (assumed present): first instance of its layers 0 and 0x17; [inst], inst +0x3d0.
+  virtual bool ControllerClip(uint32_t* anim, Vec3* f3d0) = 0;
+  virtual void ControllerParam(uint32_t hash, float* v) = 0;  // 0x28d8c00(that instance, v, hash): v kept if absent
+  // AnimGraph_Request 0x28c7080(graph, &h, anim, 0, blend, 0); true when 0x28b6720(0xba9da60, h) resolves.
+  virtual bool GraphRequest(uint32_t anim, float blend) = 0;
+  // 0x28a42c0(actor, MoverConstraintPosition, &pos), pos = [actor] ? [actor] +0x30 : .data 0xac3cc60
+  // (-1048576 x3); false when it returns null, else *h = component +0x1c.
+  virtual bool AddConstraint(uint32_t* h) = 0;
+  virtual void MoverConstraint(uint32_t h) = 0;   // when the mover: 0x3509a50(mover, h)
+  virtual void ReleaseHandle(uint32_t* h) = 0;    // 0x29bd730(h), which zeroes it
+  virtual void CustomIkHold(bool on) = 0;         // when WallCrawlCustomIKTargets: 0x1020210(it, on)
+  virtual void TraversalTrackerClear() = 0;       // 0xf327c0(actor): HeroTraversalTracker +0x1bd = 0 when present
+  // [actor] with +0x5f == 0 and bone 0x78d9813a (0x2b16f20): row 3 of 0x2b15dc0([actor], buf, 0x78d9813a).
+  virtual bool AimBone(Vec3* p) = 0;
+  virtual bool GraphAnimTime(uint32_t anim, float* phase, float* len) = 0;  // 0x28cc1a0(graph, anim): +0x3f4, +0x400
+  virtual bool GraphA0Bit() = 0;                  // graph +0xa0 bit 0
+  virtual bool GraphA8Bit() = 0;                  // graph +0xa8 bit 0
+  virtual void MoverPose(const Mat4& m) = 0;      // 0x3513310(mover, &m, 0.0)
+  virtual Vec3 MoverUp() = 0;                     // mover +0x60c
+  virtual void SetMoverUp(const Vec3& v) = 0;     // mover +0x60c = v
+  virtual void HmmFacing(const Vec3& f) = 0;      // 0x10bb390([cache+0xf0], &f, 1)
+  virtual void MoverMove(const Vec3& v, const Vec3& f) = 0;  // MoverStandard_Move 0x35145b0(mover, &v, &f, 1, 0)
+  virtual Vec3 GraphRoot() = 0;                   // graph +0x54c
+  virtual bool ActorScaled(Mat4* m, Vec3* scale) = 0;  // [actor] matrix and its +0x70/+0x74/+0x78; false without
+  virtual Vec3 Mover2f8() = 0;                    // mover +0x2f8
+  // 0xf31e30(actor, disp, dir, 0, target, offset, 1, 0.3, &v2f8).
+  virtual bool TrackerQuery(Vec3* disp, Vec3* dir, Vec3* target, Vec3* offset, const Vec3& v2f8) = 0;
+  virtual Vec3 ActorPosition() = 0;               // Driver_ActorPosition 0x29ba760(state)
 };
 
 // HeroStateWallCrawlBase (vf24, vf25, vf26 are 1 for Base, Move and Idle).
@@ -155,5 +213,17 @@ void MoveSharedMessage(MoveShared& s, SharedWorld& w);                          
 void MoveSharedBatch(MoveShared& s, SharedWorld& w);                                         // 0x13e92b0
 void MoveSharedClips(MoveShared& s, SharedWorld& w);                                         // 0x13e9d90
 void MoveSharedRate(MoveShared& s, SharedWorld& w);                                          // 0x13e9760
+
+// HeroStateWallCrawlIdle (vtable 0x544e090). Batch A (0x13e7a50) = Pending then Motion with dt * state +0x18;
+// batch B (0x13e7b00) = SharedRefresh.
+void IdleSharedActivate(IdleShared& s, SharedWorld& w);                                       // vf10 0x13e69e0
+void IdleSharedOnEnter(IdleShared& s, uint32_t entity, const IdleRequest& r, SharedWorld& w);  // vf11 0x13e6ab0
+void IdleSharedOnExit(IdleShared& s, const SharedExit& x, SharedWorld& w);                    // vf13 0x13e70a0
+void IdleSharedMessage(IdleShared& s, SharedWorld& w);                                        // vf15 -> vf23 0x13e7210
+void IdleSharedPending(IdleShared& s, SharedWorld& w);                                        // vf27 0x13e73f0
+void IdleSharedMotion(IdleShared& s, float dt, SharedWorld& w);                               // vf28 0x13e74d0
+// 0x1459690(actor, yaw, pitch, yawLim, pitchLim, &oYaw, &oPitch): the part of the aim left for the head after
+// the body bone 0x78d9813a; both 0 without the bone or when the bone is within 0.01 of the origin.
+void AimSplit(float yaw, float pitch, float yawLim, float pitchLim, float* oYaw, float* oPitch, SharedWorld& w);
 
 }  // namespace msm2::wallcrawl
