@@ -1,9 +1,11 @@
 // Oracle test of port/wallcrawl/transitions.cpp: runs the original HeroTransitionManager wall crawl transitions
-// Idle 0x1123360, Move 0x1123510, ToJump 0x1125ff0, ToFall 0x1126250 and ToStand 0x11266f0 from
-// Spider-Man2.exe (mapped at 0x140000000) with the request constructors, the fills 0x13db530 / 0x13e22e0, the
+// Idle 0x1123360, Move 0x1123510, ToJump 0x1125ff0, ToFall 0x1126250, ToStand 0x11266f0 and FromWallRun 0x1123280
+// from Spider-Man2.exe (mapped at 0x140000000) with the request constructors, the fills 0x13db530 / 0x13e22e0 /
+// 0x13db7c0, the
 // inverse, basis, cosine and direction-test leaves real and every engine call (components, perch velocity,
 // entity lookups and handles, platform up, camera, stick, camera steer, tracker, buttons, volumes, gravity, swing
-// jump, current state, perch normal, corner records, entity space, RequestTransition) patched to a recorder that
+// jump, current state, perch normal, corner records, entity space, shaft lanes, RequestTransition) patched to a
+// recorder that
 // answers from the case; the port answers from the same case. Compared: the return value, the ordered call logs
 // with their arguments and the request fields. Needs the game files.
 // Usage: wallcrawl_transitions_oracle [cases] [seed]
@@ -156,7 +158,7 @@ struct Rng {
 // ---- the case -----------------------------------------------------------------------------------------------
 
 struct Case {
-  int mode;  // 0 Idle, 1 Move, 2 ToJump, 3 ToFall, 4 ToStand
+  int mode;  // 0 Idle, 1 Move, 2 ToJump, 3 ToFall, 4 ToStand, 5 FromWallRun
   TransInput in;
   // arguments
   float rate;
@@ -194,6 +196,11 @@ struct Case {
   CornerRecord rec[3];
   Vec3 cornerUp;
   float cornerDeg;
+  // from the wall run
+  Vec3 wrPoint, wrNormal, wrDir;
+  uint32_t wrEntity;
+  bool lane, hres;
+  uint8_t laneFlag;
   bool reqRet;
 };
 Case g_case;
@@ -221,13 +228,14 @@ std::vector<uint32_t> W(const T& v, const R&... r) {
 enum {
   kComp, kPerchVel, kHandle, kLookup, kLookup2, kHasXform, kEntMatrix, kResolve, kPlatformUp, kCamXf, kStick,
   kCamSteer, kTrkReady, kTrkSteer, kActorMatrix, kPressed, kConsume, kNoVol, kGravity, kSwingJump, kHasState,
-  kIsA, kPerchNormal, kEntPoint, kEntDir, kHandle3c, kCorner, kRequest
+  kIsA, kPerchNormal, kEntPoint, kEntDir, kHandle3c, kCorner, kRequest, kNoVolAt, kShaft, kHRes
 };
 const char* kNames[] = {"Comp",      "PerchVel",  "Handle",    "Lookup",      "Lookup2",   "HasXform",
                         "EntMatrix", "Resolve",   "PlatformUp", "CamXf",      "Stick",     "CamSteer",
                         "TrkReady",  "TrkSteer",  "ActorMatrix", "Pressed",   "Consume",   "NoVol",
                         "Gravity",   "SwingJump", "HasState",  "IsA",         "PerchNormal", "EntPoint",
-                        "EntDir",    "Handle3c",  "Corner",    "Request"};
+                        "EntDir",    "Handle3c",  "Corner",    "Request",   "NoVolAt",   "Shaft",
+                        "HRes"};
 
 struct Log {
   std::vector<Call> calls;
@@ -403,6 +411,25 @@ MSABI bool o_novol(const Vec3* p, const Vec3* n) {
   g_olog.add(kNoVol, W(*p, *n));
   return g_case.noVol;
 }
+MSABI bool o_novolat(const Vec3* p, const Vec3* n) {
+  if (n) std::abort();
+  g_olog.add(kNoVolAt, W(*p));
+  return g_case.noVol;
+}
+alignas(16) uint8_t g_lane[0x20];
+MSABI void* o_shaft(const Vec3* pos) {
+  if (pos != (const Vec3*)(g_tm + 0x710)) std::abort();
+  g_olog.add(kShaft, W(*pos));
+  return g_case.lane ? g_lane : nullptr;
+}
+MSABI uint8_t o_shaftflag(void* lane) {
+  if (lane != g_lane) std::abort();
+  return g_case.laneFlag;
+}
+MSABI void* o_hres(const uint32_t* h) {
+  g_olog.add(kHRes, W(*h));
+  return g_case.hres ? g_ent : nullptr;
+}
 MSABI float o_gravity(void* actor) {
   if (actor != &g_actor) std::abort();
   g_olog.add(kGravity);
@@ -532,6 +559,12 @@ void install() {
   for (uint64_t s : {0x11267c9, 0x112688c, 0x112694e, 0x1126a32}) patch_call(s, (void*)&o_corner);
   patch_call(0x1126c17, (void*)&o_standlookup);
   patch_call(0x1126c41, (void*)&o_standfill);
+  // FromWallRun 0x1123280 and the direction fill 0x13db7c0
+  patch_call(0x11232b5, (void*)&o_novolat);
+  patch_call(0x11232c5, (void*)&o_shaft);
+  patch_call(0x11232d2, (void*)&o_shaftflag);
+  patch_call(0x13db7d7, (void*)&o_hres);
+  patch_call(0x13db808, (void*)&o_matrix);
 
   g_tmvt[0x3c0 / 8] = (void*)&o_swingjump;
   g_smvt[0x50 / 8] = (void*)&o_request;
@@ -566,6 +599,7 @@ struct PortCalls : TransCalls {
   uint32_t entity = 0;
   Vec3 point{};
   CrawlEnterRequest enter{};
+  FromWallRunData fromWallRun{};
 
   bool ActorXform(Mat4* m, Vec3* s) override {
     if (!c.hasXform) return false;
@@ -728,6 +762,25 @@ struct PortCalls : TransCalls {
     enter = q;
     return req(0xb25a3d0);
   }
+  bool NoCrawlVolumeAt(const Vec3& p) override {
+    log.add(kNoVolAt, W(p));
+    return c.noVol;
+  }
+  bool ShaftLane(const Vec3& pos) override {
+    log.add(kShaft, W(pos));
+    return c.lane && c.laneFlag;
+  }
+  bool HandleMatrix(uint32_t h, Mat4* m) override {
+    log.add(kHRes, W(h));
+    if (!c.hres) return false;
+    log.add(kEntMatrix);
+    *m = c.W;
+    return true;
+  }
+  bool RequestFromWallRun(const FromWallRunData& q) override {
+    fromWallRun = q;
+    return req(0xb25c8a0);
+  }
 };
 
 // ---- cases --------------------------------------------------------------------------------------------------
@@ -757,7 +810,7 @@ Mat4 rand_rot(Rng& r, float tscale) {
 
 void make_case(Rng& r, Case& c) {
   c = Case{};
-  c.mode = int(r.next() % 5);
+  c.mode = int(r.next() % 6);
   TransInput& in = c.in;
   in.now = 1000.0 + double(r.uni(0.0f, 100.0f));
   in.fac8 = r.chance(70) ? in.now - double(r.uni(0.0f, 0.5f)) : in.now + double(r.uni(0.0f, 0.5f));
@@ -771,6 +824,7 @@ void make_case(Rng& r, Case& c) {
   if (r.chance(3)) in.f7d8 = 0.04f;
   in.f7e0 = r.f(3.2f);
   in.f7c0 = r.chance(20) ? 0x20u | uint32_t(r.next()) : uint32_t(r.next()) & ~0x20u;
+  if (c.mode == 5) in.f7c0 = r.chance(15) ? in.f7c0 | 1u << 30 : in.f7c0 & ~(1u << 30);
   in.f7d0 = uint32_t(r.next()) & ~0x54000u;
   if (r.chance(25)) in.f7d0 |= 1u << 18;
   if (r.chance(25)) in.f7d0 |= r.chance(50) ? 0x10000u : r.chance(50) ? 0x40000u : 0x50000u;
@@ -887,6 +941,14 @@ void make_case(Rng& r, Case& c) {
   c.cornerUp = r.chance(60) ? Vec3{0, 1, 0} : r.dir();
   c.cornerDeg = r.chance(70) ? r.uni(10.0f, 80.0f) : r.f(90.0f);
   if (r.chance(3)) c.cornerDeg = c.rec[r.next() % 3].angle / 0.0174533f;
+  c.wrPoint = r.v(100.0f);
+  c.wrNormal = r.dir();
+  c.wrDir = r.dir();
+  c.wrEntity = c.entPresent && r.chance(80) ? c.entId : mkid(r);
+  c.lane = r.chance(30);
+  c.laneFlag = r.chance(50) ? uint8_t(r.next()) : 0;
+  c.hres = r.chance(60);
+  if (c.mode == 5) c.noVol = r.chance(10);
   c.reqRet = r.chance(80);
 }
 
@@ -938,6 +1000,7 @@ using MoveFn = MSABI bool (*)(void*, uint64_t, void*);
 using JumpFn = MSABI bool (*)(void*, uint64_t, uint64_t);
 using FallFn = MSABI bool (*)(void*, uint64_t, uint64_t, uint64_t);
 using StandFn = MSABI bool (*)(void*, const Vec3*);
+using FromWallRunFn = MSABI bool (*)(void*, const Vec3*, const Vec3*, uint32_t, const Vec3*);
 
 void dump_log(const char* who, const Log& l) {
   std::fprintf(stderr, "  %s:\n", who);
@@ -994,6 +1057,15 @@ void port_request_bytes(const PortCalls& pc, uint8_t* b) {
       put_vec(b, 0x68, q.perchVel);
       break;
     }
+    case 0xb25c8a0: {
+      const FromWallRunData& q = pc.fromWallRun;
+      if (q.entity) u32(0x24, q.entity), u32(0x28, 0);
+      put_vec(b, 0x2c, q.normal);
+      put_vec(b, 0x38, q.point);
+      put_vec(b, 0x44, q.dir);
+      u32(0x50, 0);
+      break;
+    }
   }
 }
 
@@ -1006,7 +1078,7 @@ int main(int argc, char** argv) {
   thread_setup();
   install();
   Rng r(seed);
-  long bad = 0, mode[5] = {}, taken[5] = {}, reqs[5] = {};
+  long bad = 0, mode[6] = {}, taken[6] = {}, reqs[6] = {};
   for (long i = 0; i < n && bad < 10; ++i) {
     make_case(r, g_case);
     const Case& c = g_case;
@@ -1032,9 +1104,13 @@ int main(int argc, char** argv) {
         o = ((FallFn)RVA(0x1126250))(g_tm, c.force, c.noGate, c.any);
         p = TransitionToFall(c.in, c.force, c.noGate, c.any, pc);
         break;
-      default:
+      case 4:
         o = ((StandFn)RVA(0x11266f0))(g_tm, &c.standDir);
         p = TransitionToStand(c.in, c.standDir, pc);
+        break;
+      default:
+        o = ((FromWallRunFn)RVA(0x1123280))(g_tm, &c.wrPoint, &c.wrNormal, c.wrEntity, &c.wrDir);
+        p = TransitionFromWallRun(c.in, c.wrPoint, c.wrNormal, c.wrEntity, c.wrDir, pc);
         break;
     }
     mode[c.mode]++;
@@ -1067,8 +1143,9 @@ int main(int argc, char** argv) {
     }
   }
   std::printf("wallcrawl_transitions_oracle: %ld cases (idle %ld/%ld/%ld, move %ld/%ld/%ld, tojump %ld/%ld/%ld, "
-              "tofall %ld/%ld/%ld, tostand %ld/%ld/%ld as cases/true/requests), %ld mismatches\n",
+              "tofall %ld/%ld/%ld, tostand %ld/%ld/%ld, fromwallrun %ld/%ld/%ld as cases/true/requests), %ld "
+              "mismatches\n",
               n, mode[0], taken[0], reqs[0], mode[1], taken[1], reqs[1], mode[2], taken[2], reqs[2], mode[3],
-              taken[3], reqs[3], mode[4], taken[4], reqs[4], bad);
+              taken[3], reqs[3], mode[4], taken[4], reqs[4], mode[5], taken[5], reqs[5], bad);
   return bad ? 1 : 0;
 }

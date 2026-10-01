@@ -1,5 +1,5 @@
 // Wall crawl HTM transitions: Idle 0x1123360, Move 0x1123510, ToJump 0x1125ff0, ToFall 0x1126250, ToStand
-// 0x11266f0.
+// 0x11266f0, from the wall run 0x1123280.
 #include "msm2/wallcrawl_transitions.h"
 
 #include "util.h"
@@ -38,6 +38,28 @@ void PerchF50(float* f50, bool xy, TransCalls& c) {
   *f50 = xy ? D(float(x), v.x, float(y), v.y, float(z), v.z) : D(float(y), v.y, float(x), v.x, float(z), v.z);
 }
 
+// D(d.x, r0, d.y, r1, d.z, r2) over the rows of m's 3x3.
+Vec3 Rot(const Vec3& d, const Mat4& m) {
+  const Vec3 r0 = V(m.r[0]), r1 = V(m.r[1]), r2 = V(m.r[2]);
+  return {D(d.x, r0.x, d.y, r1.x, d.z, r2.x), D(d.x, r0.y, d.y, r1.y, d.z, r2.y), D(d.x, r0.z, d.y, r1.z, d.z, r2.z)};
+}
+
+// 0x13db530(&q, &pos, &dir, entity): position and direction in the entity's space.
+void Fill(CrawlRequest& b, const Vec3& pos, const Vec3& dir, uint32_t ent, TransCalls& c) {
+  Mat4 W;
+  if (!c.EntityMatrix(ent, &W)) {
+    b.point = pos;
+    b.dir = dir;
+    return;
+  }
+  const Mat4 I = InverseAffine(W);
+  const Vec3 r0 = V(I.r[0]), r1 = V(I.r[1]), r2 = V(I.r[2]);
+  const float dx = float(sf(pos.x) - W.r[3].x), dz = float(sf(pos.z) - W.r[3].z), dy = float(sf(pos.y) - W.r[3].y);
+  b.point = {D(dy, r1.x, dx, r0.x, dz, r2.x), D(dy, r1.y, dx, r0.y, dz, r2.y), D(dy, r1.z, dx, r0.z, dz, r2.z)};
+  b.dir = Rot(dir, I);
+  b.entity = c.ResolveHandle(ent);
+}
+
 }  // namespace
 
 bool Opposed(const Vec3& a, const Vec3& b) {
@@ -73,23 +95,7 @@ bool TransitionMove(const TransInput& in, bool force, TransCalls& c) {
   MoveRequest q{};
   q.flags = force ? 0x10 : 0;
 
-  // 0x13db530(&q, &pos, &dir, entity): position and direction in the entity's space.
-  const uint32_t ent = c.CrawlEntity();
-  Mat4 W;
-  if (c.EntityMatrix(ent, &W)) {
-    const Mat4 I = InverseAffine(W);
-    const Vec3 r0 = V(I.r[0]), r1 = V(I.r[1]), r2 = V(I.r[2]);
-    const float dx = float(sf(in.pos.x) - W.r[3].x), dz = float(sf(in.pos.z) - W.r[3].z),
-                dy = float(sf(in.pos.y) - W.r[3].y);
-    q.b.point = {D(dy, r1.x, dx, r0.x, dz, r2.x), D(dy, r1.y, dx, r0.y, dz, r2.y), D(dy, r1.z, dx, r0.z, dz, r2.z)};
-    const Vec3& d = in.f6f0;
-    q.b.dir = {D(d.x, r0.x, d.y, r1.x, d.z, r2.x), D(d.x, r0.y, d.y, r1.y, d.z, r2.y),
-               D(d.x, r0.z, d.y, r1.z, d.z, r2.z)};
-    q.b.entity = c.ResolveHandle(ent);
-  } else {
-    q.b.point = in.pos;
-    q.b.dir = in.f6f0;
-  }
+  Fill(q.b, in.pos, in.f6f0, c.CrawlEntity(), c);
 
   float t50;
   if (!c.Tracker(&t50) || F(0x3e4ccccd) > t50) {
@@ -253,6 +259,19 @@ bool TransitionToStand(const TransInput& in, const Vec3& dir, TransCalls& c) {
   if (AngleBetween(d, p) > F(0x3f490fdb)) return false;
   const Vec3 pt = c.EntityPoint(r.entity, r.point);
   return c.RequestToStand(c.EntityHandle(r.entity), pt);
+}
+
+bool TransitionFromWallRun(const TransInput& in, const Vec3& point, const Vec3& normal, uint32_t entity,
+                           const Vec3& dir, TransCalls& c) {
+  if ((in.f7c0 >> 30) & 1) return false;
+  if (c.NoCrawlVolumeAt(point)) return false;
+  if (c.ShaftLane(in.pos)) return false;
+  CrawlRequest b{};
+  Fill(b, point, normal, entity, c);
+  FromWallRunData q{b.entity, b.dir, b.point, dir};
+  Mat4 W;
+  if (c.HandleMatrix(b.entity, &W)) q.dir = Rot(dir, InverseAffine(W));
+  return c.RequestFromWallRun(q);
 }
 
 }  // namespace msm2::wallcrawl

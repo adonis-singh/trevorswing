@@ -605,9 +605,11 @@ Facts the host needed, beyond the states above:
 The other states (Perch, Corner, ToZip, ToWallRun), WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent;
 a STAND-IN on the host).
 
-Exits the host still declines, by TM slot (vtable 0x542ebe0): +0x260 0x110c8a0 requests HeroStateWallCrawlPerch
-(0xb25b030; clips Crawl_ToLedgePerch_090 / _180), the exit at a roof edge: Idle's EdgeTurn holds the crawl below an
-edge it cannot turn over (Idle CheckTransitions returns false before Tm538), so without Perch the crawl stops there.
+Exits the host still declines, by TM slot (vtable 0x542ebe0): +0x4c8 0x1121ef0 dispatches on the interaction
+prompt (HeroPointerCache +0x1a0, 0x10f79f0): type 0x10 goes to +0x518 0x1123160, which requests
+HeroStateWallCrawlPerch (0xb25b030, shared vtable 0x54693f0: OnEnter 0x13ef880, OnExit 0x13efbc0), the stealth perch
+on a prompt entity (TM::WarpToWallPerch 0x113fe60 is the warp entry). Idle's EdgeTurn holds the crawl below a roof
+edge it cannot turn over (Idle CheckTransitions returns false before Tm538), so the host crawl stops there.
 +0x560 0x1124820 requests HeroStateWallCrawlCorner (0xb25a1d0). ToStand (Crawl_To_Floor) is the other end: its
 records must have +0x225 set, an edge found by the ray on the hero's up side, which is a concave corner (the floor
 below a wall), never a roof edge. Crawl exits in the test set and dev sessions (harness/states.py): ToJump 82,

@@ -467,6 +467,13 @@ struct TransW final : wc::TransCalls {
         return m.request(State::ToStand, e);
     }
     bool RequestEnter(const wc::CrawlEnterRequest&) override { unreachable("a crawl entry from the crawl"); }
+    bool NoCrawlVolumeAt(const Vec3&) override { return false; }
+    bool ShaftLane(const Vec3&) override { return false; }  // no WallRunShaftLane volumes in Los Santos
+    bool HandleMatrix(uint32_t h, Mat4*) override {
+        noEntity(h);
+        return false;
+    }
+    bool RequestFromWallRun(const wc::FromWallRunData&) override { unreachable("the wall run to crawl handover is not wired in the host"); }
 };
 
 // The air entry 0x112bed0.

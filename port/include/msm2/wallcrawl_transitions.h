@@ -1,7 +1,7 @@
 // MSM2 HeroTransitionManager transitions between the wall crawl states: TransitionWallCrawlIdle 0x1123360 (HTM
 // slot +0x530), TransitionWallCrawlMove 0x1123510 (+0x538), ToJump 0x1125ff0 (+0x598), ToFall 0x1126250
-// (+0x5a0) and ToStand 0x11266f0 (+0x5a8). Each builds its state's request and asks the state machine for it.
-// RE notes: docs/re/abilities/wall-crawl.md.
+// (+0x5a0), ToStand 0x11266f0 (+0x5a8) and the wall run's way in, 0x1123280 (+0x520). Each builds its state's
+// request and asks the state machine for it. RE notes: docs/re/abilities/wall-crawl.md.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -9,6 +9,7 @@
 #include "msm2/math.h"
 #include "msm2/wallcorner.h"
 #include "msm2/wallcrawl_entry.h"
+#include "msm2/wallcrawl_fromwallrun.h"
 #include "msm2/wallcrawl_shared.h"
 
 namespace msm2::wallcrawl {
@@ -96,6 +97,13 @@ struct TransCalls {
   virtual Vec3 EntityPoint(uint32_t h, const Vec3& p) = 0;  // 0x35361d0
   virtual Vec3 EntityDir(uint32_t h, const Vec3& d) = 0;    // 0x3535ac0
 
+  // From the wall run.
+  virtual bool NoCrawlVolumeAt(const Vec3& p) = 0;  // 0x146ad80(&p, null): every volume, no normal filter
+  // A WallRunShaftLane volume (0x145e650(&pos)) whose config byte +0x1a is set (0x145e600).
+  virtual bool ShaftLane(const Vec3& pos) = 0;
+  // EntityHandle_Resolve 0x34d2d20(&h), then 0x3967b0: false without the entity.
+  virtual bool HandleMatrix(uint32_t h, Mat4* m) = 0;
+
   // ToStand. Hunter = [cache+0x298] (WallCornerHunter, no null test).
   virtual const CornerRecord& Corner(uint32_t id) = 0;  // 0xf58b20(hunter, id)
   virtual Vec3 CornerUp() = 0;                          // hunter +0x2344 (latched by 0xf58b20)
@@ -108,6 +116,7 @@ struct TransCalls {
   virtual bool RequestToFall(uint32_t entity) = 0;             // 0xb25bea0 (request 0x13fe990, +0x24)
   virtual bool RequestToStand(uint32_t entity, const Vec3& point) = 0;  // 0xb25c2a0 (0x14028c0, +0x24, +0x2c)
   virtual bool RequestEnter(const CrawlEnterRequest& q) = 0;   // 0xb25a3d0
+  virtual bool RequestFromWallRun(const FromWallRunData& q) = 0;  // 0xb25c8a0 (request 0x14066b0)
 };
 
 // 0x144eaf0(a, b): a . b < 0 and |a . b| >= 0.85.
@@ -126,5 +135,8 @@ bool TransitionToJump(const TransInput& in, bool force, bool jump, TransCalls& c
 bool TransitionToFall(const TransInput& in, bool force, bool noGate, bool any, TransCalls& c);
 // 0x11266f0(tm, &dir): dir, or TM +0x700 when no component of dir is above 1e-4.
 bool TransitionToStand(const TransInput& in, const Vec3& dir, TransCalls& c);
+// 0x1123280(tm, &point, &normal, entity, &dir): false with TM +0x7c0 bit 30, in a no-crawl volume or a shaft lane.
+bool TransitionFromWallRun(const TransInput& in, const Vec3& point, const Vec3& normal, uint32_t entity,
+                           const Vec3& dir, TransCalls& c);
 
 }  // namespace msm2::wallcrawl
