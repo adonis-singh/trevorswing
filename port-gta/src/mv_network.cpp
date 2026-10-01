@@ -1286,8 +1286,9 @@ struct Eval {
       std::fprintf(stderr, "sync %p first=%d total=%g avg=%g\n", (void*)&s, firstEver, total, total > 0 ? sum / total : 0);
       for (size_t i = 0; i < N; i++) {
         auto& T = s.targets[i];
-        std::fprintf(stderr, "  %08x ph=%.5f adv=%.4f w=%.3f new=%d fresh=%d imm=%d frac=%g whole=%g min=%g max=%g map", T.clip->clip.name,
-                     T.clip->time / T.clip->duration, T.clip->advance, wt[i], T.isNew, T.fresh, T.immutable, frac[i], whole[i], T.min, T.max);
+        std::fprintf(stderr, "  %08x ph=%.5f adv=%.4f w=%.3f new=%d fresh=%d imm=%d frac=%g whole=%g min=%g max=%g node=%d dur=%.4f map",
+                     T.clip->clip.name, T.clip->time / T.clip->duration, T.clip->advance, wt[i], T.isNew, T.fresh, T.immutable,
+                     frac[i], whole[i], T.min, T.max, T.clip->node, T.clip->duration);
         for (auto& [a, b] : T.map) std::fprintf(stderr, " %.3f:%.3f", a, b);
         std::fprintf(stderr, "\n");
       }

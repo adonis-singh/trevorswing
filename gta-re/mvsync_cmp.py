@@ -47,8 +47,9 @@ def gta(session):
         if m:
             f = int(m[1])
             continue
-        m = re.match(r"  ([0-9a-f]{8}) (\S+)\s+ph (\S+)->", l)
-        if m:
+        # Immutable targets were moved by an earlier synchronizer of the frame; they repeat its result.
+        m = re.match(r"  ([0-9a-f]{8}) (\S+)\s+ph (\S+)->\S+ d \S+ w=\S+ (\S*)->", l)
+        if m and "I" not in m[4]:
             by[f].append((m[1], m[2], float(m[3])))
     return by
 
