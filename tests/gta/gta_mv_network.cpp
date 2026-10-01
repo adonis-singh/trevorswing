@@ -187,6 +187,9 @@ std::vector<In> inputs(const ts::Recording& rec) {
   };
   for (auto& c : rec.calls("mv_float"))
     if (!pmCaller(c)) nps[c.pre_regs().rcx][ix(c)] = npo(c);
+  // The insert's request is the helper; it holds the new network player from then on (gate_jump 4652: the forced
+  // state sent after the insert, before the frame's first SetFloat, starts the new network).
+  for (auto& c : rec.calls("mv_insert")) nps[c.pre_regs().rcx][ix(c)] = ts::at<uint64_t>(c.pre_dump("req"), 0x10);
   auto np = [&](const ts::Call& c, uint64_t helper) {
     auto h = nps.find(helper);
     if (h == nps.end()) {
