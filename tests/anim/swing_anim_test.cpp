@@ -5,7 +5,6 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <map>
 #include <set>
 #include <string>
@@ -39,16 +38,6 @@ bool has_phase(const ts::HookDef& h, int phase) {
 
 // Whether the session's spec gives `hook <name>` a `callers` filter. The filter sees a tail call from a hooked
 // driver as coming from the hook's exit stub, so such calls are not recorded.
-bool caller_filtered(const std::string& dir, const std::string& name) {
-  std::ifstream f(dir + "/spec.spec");
-  std::string w, hook;
-  while (f >> w) {
-    if (w == "hook") f >> hook;
-    else if (w == "callers" && hook == name) return true;
-  }
-  return false;
-}
-
 const ts::Dump* dump(const ts::Recording& rec, const ts::CallRecord* r, const char* label) {
   if (!r) return nullptr;
   const ts::HookDef& h = rec.hooks.at(r->hook);
@@ -143,7 +132,7 @@ struct Replay final : AnimGraph, SwingAnimEngine {
   std::string err;
   uint64_t lastInst = 0;
   bool chestHooked;
-  bool bendLost = false;   // 0x132d7d0's tail-called SetVariable is not in caller-filtered sessions
+  bool bendLost = false;
 
   Replay(const ts::Recording& r, std::vector<Ev> e) : rec(r), ev(std::move(e)) {
     chestHooked = rec.hook_by_name("anim_chestoff") != nullptr;
@@ -371,8 +360,15 @@ int main(int, char** argv) {
       std::printf("%s: API hooks without return addresses, skipped\n", dir.c_str());
       continue;
     }
-    bool bendLost = caller_filtered(dir, "anim_setvar");
-    std::printf("%s\n", dir.c_str());
+    // Recorders before faffed4 (10-01 02:22) filtered tail-jumped calls by the hook's return stub, which drops
+    // 0x132d7d0's tail-called SetVariable of Bend.
+    bool bendLost = true;
+    for (const ts::CallRecord& r : rec.records)
+      if (r.phase == 0 && rec.hooks.at(r.hook).name == "anim_setvar" && uint32_t(regs(rec, &r).rdx) == kVarBend) {
+        bendLost = false;
+        break;
+      }
+    std::printf("%s%s\n", dir.c_str(), bendLost ? " (no Bend SetVariable records)" : "");
 
     auto updates = rec.calls("anim_swing_update");
     std::vector<std::vector<const ts::CallRecord*>> drivers_in(updates.size());
