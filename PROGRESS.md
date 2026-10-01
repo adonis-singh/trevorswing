@@ -355,3 +355,16 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   6.82 -> 7.00 m/s on both; moved equals commanded in every segment. Next split: the Fall's vertical speed
   from row 117 (vz -14.8 vs -18.7 at 135), so the swing starts 3.8 m high; the hosted HeroStateFall
   processor (swing-host) fixes that once its four animgraph calls land.
+
+## 2026-10-02 02:00 (lead) Traversal dodge ported; side-by-side time base
+
+- Every HeroStateTraversalDodge override is ported (main 4c8be5d1..012291b0): the driver's air motion, vf26,
+  vf29, vf50, OnEnter and OnExit, the processor's OnEnter, OnExit, vf37, vf39 and vf30, the HeroWebZipManager
+  dodge count 0x11620e0, and the HeroState direction tag 0x119ed90 / 0x119e950 that twelve processors use.
+  Recorded: state_air_exit and state_fall_update run the dodge on dev/air_dodge (57,893 and 26,510 checks,
+  0 mismatches), the 19:57 set unchanged. Exe oracles: state_dodge_oracle 1M cases, 14M checks;
+  state_direction_oracle 1M cases, 9M checks; 0 mismatches; 37 of 39 mutations fail (one equivalent, one
+  one-ulp limit). Not ported: the entry, HTM vf33 0x1106930. Not hosted.
+- Correction to the 00:35 entry: the Fall's vertical-speed gap at peter_fall_rt140 is the time base, not
+  the Fall. MSM2 ran ~26 ms per pad row and GTA 16.7 ms (sidebyside 01:30); per second the two match. The
+  side-by-side host will step each row with MSM2's recorded dt.
