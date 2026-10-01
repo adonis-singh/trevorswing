@@ -128,6 +128,7 @@ static std::string handle(const std::string& line) {
         if (!(ls >> name)) return "err usage: hold <hook>";
         return hook_hold(name);
     }
+    if (cmd == "hold_return") return hook_hold_return();
     if (cmd == "release") {
         hook_release();
         return "ok";

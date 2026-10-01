@@ -173,6 +173,7 @@ struct Pending {
     uint64_t ret;
     uint64_t seq;
     bool record;  // the pre call was recorded: record the post call too
+    bool held;    // the call was held at its entry (hook_hold): hook_hold_return can hold it at its return
     Ctx entry;
 };
 struct Shadow {
@@ -199,6 +200,9 @@ static bool has_post(const Hook* h) {
 static Hook* g_watch;  // pseudo-hook 'frame' (rva 0): its pre dumps are the 'watch' lines, read at every frame tick
 static Hook* volatile g_hold;      // hook whose next recorded call waits in ts_on_pre (hook_hold)
 static volatile LONG64 g_held_seq;  // seq of the waiting call, 0 when none
+static Hook* volatile g_hold_ret;          // hook_hold_return: the held call of this hook waits at its return
+static volatile LONG64 g_hold_ret_seq;     // ... the call with this seq
+static volatile LONG64 g_held_ret_seq;     // seq of the call waiting at its return, 0 when none
 
 void on_frame_tick(const uint8_t* dt, uint32_t dt_len) {
     uint64_t f = (uint64_t)InterlockedIncrement64(&g_frame);
@@ -312,21 +316,24 @@ extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
         on_frame_tick(dt, dt_len);
     }
     const bool record = rec_active() && !(h->sample && seq % h->sample) && take_slot(h);
+    bool held = false;
     if (record) {
         rec_call(*h, 0, seq, *c, *c);
         if (g_hold == h) {
+            held = true;
             g_held_seq = seq;
             while (g_hold == h) Sleep(1);
             g_held_seq = 0;
         }
     }
-    if ((record && has_post(h)) || !h->keep_post.empty()) {
+    if ((record && has_post(h)) || !h->keep_post.empty() || held) {
         Shadow* s = shadow();
         if (s->n == 256) fatal("shadow stack overflow in hook %s", h->name.c_str());
         Pending& p = s->e[s->n++];
         p.hook = h;
         p.seq = seq;
         p.record = record && has_post(h);
+        p.held = held;
         p.entry = *c;
         uint64_t* ret = (uint64_t*)c->gpr[4];
         p.ret = *ret;
@@ -341,6 +348,11 @@ extern "C" uint64_t ts_on_post(Ctx* c) {
     Pending& p = s->e[--s->n];
     keep_values(p.hook->keep_post, *c, p.entry);
     if (p.record && rec_active()) rec_call(*p.hook, 1, p.seq, *c, p.entry);
+    if (p.held && g_hold_ret == p.hook && g_hold_ret_seq == (LONG64)p.seq) {
+        g_held_ret_seq = (LONG64)p.seq;
+        while (g_hold_ret == p.hook) Sleep(1);
+        g_held_ret_seq = 0;
+    }
     return p.ret;
 }
 
@@ -577,7 +589,19 @@ std::string hook_hold(const std::string& name) {
     return "err no hook " + name;
 }
 
+std::string hook_hold_return() {
+    Hook* h = g_hold;
+    const LONG64 seq = g_held_seq;
+    if (!h || !seq) return "err no call held at its entry";
+    g_hold_ret_seq = seq;
+    g_hold_ret = h;
+    g_hold = nullptr;
+    while (!g_held_ret_seq) Sleep(1);
+    return "ok " + std::to_string((long long)seq);
+}
+
 void hook_release() {
     g_hold = nullptr;
-    while (g_held_seq) Sleep(1);
+    g_hold_ret = nullptr;
+    while (g_held_seq || g_held_ret_seq) Sleep(1);
 }
