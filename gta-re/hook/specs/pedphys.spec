@@ -1,3 +1,5 @@
+# Physics level (phLevelNew) = [img+0x44696b8], object array +0x50, 0x30 bytes per object, +0x20 = instance | state
+# (state 0 active, 1 inactive); lvl_inst / lvl_1430 = the entries of the ped's instances [ped+0x30] / [ped+0x1430].
 # Player on-foot ped physics, per timeslice (owner engine-world; docs/re-gta/locomotion.md steps 3-5, port in
 # engine/src/physics). Player ped = [[img+0x434a958]+8]; motion task methods get the task in rcx, ped = task+0x10.
 # CPed::ProcessPhysics pre-step 0x1b62070(rcx ped, xmm1 dt, r8b desired velocity, r9b desired angular velocity):
@@ -118,6 +120,8 @@ hook pp_apply 1b610b0
 hook pp_process 1b67620
   when rcx == [[img+0x434a958]+8]
   pre regs
+  pre lvl_inst [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x30]+0x18] 0x30
+  pre lvl_1430 [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x1430]+0x18] 0x30
   pre ped rcx 0x1a00
   pre ped_50 [rcx+0x50] 0x100
   pre collider [[rcx+0x50]+0x50] 0x400
@@ -175,6 +179,8 @@ hook pp_process 1b67620
 hook pp_post 1b42d00
   when rcx == [[img+0x434a958]+8]
   pre regs
+  pre lvl_inst [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x30]+0x18] 0x30
+  pre lvl_1430 [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x1430]+0x18] 0x30
   pre ped rcx 0x1a00
   pre ped_50 [rcx+0x50] 0x100
   pre ped_inst [rcx+0x30] 0x200
@@ -186,6 +192,8 @@ hook pp_post 1b42d00
 hook pp_ground 1b50640
   when rcx == [[img+0x434a958]+8]
   pre regs
+  pre lvl_inst [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x30]+0x18] 0x30
+  pre lvl_1430 [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x1430]+0x18] 0x30
   pre ped rcx 0x1a00
   pre ped_50 [rcx+0x50] 0x100
   pre ped_inst [rcx+0x30] 0x200

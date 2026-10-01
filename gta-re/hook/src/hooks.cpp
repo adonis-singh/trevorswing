@@ -8,10 +8,11 @@
 #include "common.h"
 
 struct Term {
-    enum Op : uint8_t { Reg, Img, Add, Deref } op;
+    enum Op : uint8_t { Reg, Img, Add, Deref, Index } op;
     uint8_t reg;
     bool entry;  // '@reg': register value at function entry (for post dumps)
     int64_t imm;
+    std::vector<Term>* sub;  // Index: adds imm * (u16 at sub)
 };
 
 extern "C" void ts_entry();
@@ -30,7 +31,8 @@ static uint16_t g_next_dump = 1;
 static const char* kRegs[16] = {"rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
                                 "r8",  "r9",  "r10", "r11", "r12", "r13", "r14", "r15"};
 
-// ---- address expressions:  expr := atom (('+'|'-') number)* ;  atom := reg | @reg | img | '[' expr ']'
+// ---- address expressions:  expr := atom (('+'|'-') number ('*w[' expr ']')?)* ;  atom := reg | @reg | img | '[' expr ']'
+//      number*w[e]: number times the u16 at address e (an array index read at run time)
 struct Parser {
     const char* s;
     std::string src;
@@ -71,6 +73,17 @@ struct Parser {
             int64_t v = strtoll(s, &end, 0);
             if (end == s) fail("expected number");
             s = end;
+            if (*s == '*') {
+                if (s[1] != 'w' || s[2] != '[') fail("expected w[ after *");
+                s += 3;
+                auto* sub = new std::vector<Term>;
+                expr(*sub);
+                ws();
+                if (*s != ']') fail("missing ]");
+                s++;
+                out.push_back({Term::Index, 0, false, sign * v, sub});
+                continue;
+            }
             out.push_back({Term::Add, 0, false, sign * v});
         }
     }
@@ -117,6 +130,12 @@ bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uin
                 if (!readable(v, 8)) return false;
                 v = *(const uint64_t*)v;
                 break;
+            case Term::Index: {
+                uint64_t a;
+                if (!eval_expr(*t.sub, cur, entry, &a) || !readable(a, 2)) return false;
+                v += (uint64_t)(t.imm * *(const uint16_t*)a);
+                break;
+            }
         }
     }
     *out = v;

@@ -2,7 +2,7 @@
 """engine-world's GTA recording session with the TrevorSwingRE hook DLL (gta-re/session.py's start/reset/stop under
 the gta5 lock owner engine-world): loads frame, loco, phys, mover, clipeval and pedphys specs, records the locomotion
 pads of gta-re/pads/testset as data/recordings/gta/ew_<pad> with the wanted level held at 0, fetches the page
-snapshot, watches which code writes the walking player's collider forces, stops the game.
+snapshot, stops the game.
 
   python3 engine/tools/gta_ew_session.py [pad ...]     (default: walk_stop run_stop sprint_stop turns terrain)
 """
@@ -69,23 +69,6 @@ def fetch_snapshot(names, rounds=40):
         print(f"round {r}: fetched {len(want)} pages, {len(have)} in the snapshot", flush=True)
 
 
-COLLIDER = "[[[[img+0x434a958]+8]+0x50]+0x50]"
-
-
-def watch_forces():
-    """Which code writes the player collider's force accumulator (+0x1e0..+0x1e8) and velocity (+0x80) while Trevor
-    walks: ProcessPhysics leaves +950.6 N z, the integration job sees 0 (gravity) and an x/y force nothing hooked
-    adds."""
-    session.reset()
-    print("  wanted 0 ->", gtactl.send("wanted 0"), flush=True)
-    ctl.send("live", "0", "0", "0", "0", "32767", "0", "0")
-    ctl.send("wait_frames", "120")
-    for off in (0x1e8, 0x1e0, 0x1e4, 0x80):
-        print(f"watchw collider+{off:#x}:", ctl.send("watchw", f"{COLLIDER}+{off:#x}", "4", "1500", timeout=60),
-              flush=True)
-    ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
-
-
 def main():
     pads = sys.argv[1:] or ["walk_stop", "run_stop", "sprint_stop", "turns", "terrain"]
     session.OWNER = OWNER
@@ -112,7 +95,6 @@ def main():
             ctl.send("wait_script", timeout=600)
             print(n, ctl.send("rec_stop"), flush=True)
         fetch_snapshot([n for n in pads if n in ("walk_stop", "turns", "terrain")])
-        watch_forces()
     finally:
         session.stop()
 

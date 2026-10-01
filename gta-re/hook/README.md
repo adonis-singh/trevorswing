@@ -35,6 +35,8 @@ The MSM2 format (`harness/hook/README.md`), RVAs relative to the runtime base of
 `callers <lo>-<hi> ...` (only calls whose return address RVA is in one of the ranges are counted and recorded), but
 one hook per address. Plus:
 
+    <n>*w[<expr>] in an expression   adds n times the u16 at <expr> (an array index read at run time), e.g.
+                                     `[[img+0x44696b8]+0x50]+0x30*w[[rcx+0x30]+0x18]`: the ped's physics level entry
     when <expr> == <expr>            only calls where both expressions evaluate at entry and are equal are counted
                                      and recorded (e.g. `when rcx == [[img+0x434a958]+8]`: the player ped)
 
