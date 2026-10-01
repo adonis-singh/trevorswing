@@ -440,9 +440,24 @@ checks against GTA's outputs:
 - The motion task replaces the whole network player on jump landings (sync_jump 487, 649, 856) and on aiming
   (sync_strafe_armed 5362); seen as a new network player address in the mv_float dumps. The new tree starts in
   the forced state, with the phase parameter 2350eda7 (0.79003 at jump 649). The parent network pedmotion.mrf
-  (initial state: InlinedSM whose fallback SM has 3 SubNetwork states, Tag-synced 0.5–1 s SlowOut transitions)
   crossfades the old network into the new one with a tag synchronizer (GTA sync d5e0988 at jump 649; also the
-  third synchronizer at sync_strafe_armed 5361 below). Not ported.
+  third synchronizer at sync_strafe_armed 5361 below).
+- pedmotion.mrf is played by CTaskMotionPed (functions 0x1910000-0x1920000, helper task+0x160, ped task+0x10;
+  `mvparams.spec` records its setters and `mv_subnet`). On foot it is in root 1997df3c state 2be3daad, inlined
+  machine 88b50914 (its Tail reads the fallback machine b0fdf753), state f5a638b9, whose root is a SubNetwork
+  reading parameter e40b89c2; the sibling states 2e74c622 and 74a0bcb7 play 1ff191e0 and 00b6177a. Transitions
+  among the three: trigger 21 (3def0221, re-entry, 0.25 s, duration parameter bf7be3d9) and the others, each in a
+  Tag-synced version and a 0.25 s unsynced one taken when 8ff7e5a7 < 0.5. Every on-foot frame it sends Speed and
+  8ff7e5a7 = |ped velocity| (0x1915094, 0x19150ef). When the on-foot task makes a new network player (the reset in
+  ts_* recordings, jump landings at ts_jump 486 and 647), CTaskMotionPed forces 1997df3c to 2be3daad and b0fdf753
+  to f5a638b9 (0x1912a89, 0x1913191), sends trigger f5a638b9 (0x191354e) and calls 0x16311f0(child player, helper,
+  &d850b358, &e40b89c2, blend 0): it stores the request in the child and, as d850b358 is set, 0x1615560 records
+  the on-foot state's entry parameter d850b358 as the state to wait for (np+0x218); the insert runs later from
+  0x1631220: 0x15d7d70(child, blend), then SetSubNetwork 0x1630990 in the same frame. gate_turns 1719: trigger
+  2e74c622 (0x1914d3f) and a new on-foot task's network inserted into 1ff191e0. A new CTaskMotionPed replaces the
+  old one at ts_jump 855. Another motion task of the ped in the same function range (gate_stick_sweep 3159, helper
+  0x551ad90) inserts networks that no on-foot task drives. Not located: what makes the old network fade out
+  linearly at jump 649 when pedmotion stays in f5a638b9 (0x15d7d70 jumps into obfuscated code).
 - ForceStateChange (0x16154b0, recorded as `mv_pair`) sets the named state machine's state at the next update,
   without a blend. The motion task uses it on state machine b65cba9d for idle after a jump landing and for walking
   after a jump or when aim is released. The state machine update 0x1fccd60 adds dt, runs the current state's
