@@ -116,7 +116,9 @@ struct SwingCamUpdateGame {
   float ws_29c = 0;      // wingsuit glide state +0x5e8
   Mat4 actor_mat, cam_mat;  // h_actor transform (identity without it), HeroCameraManager vf 0x80
   bool h120 = false;        // handle m.h_120 resolves
-  float cam_q = 0;          // HeroCameraManager 0x105d280
+  // HeroCameraManager 0x105d280 (FollowModifierFollower_SinceInput); cam_q_dive: the same after the dive-start
+  // reset 0x1061950 (input_time 0), read instead when the dive starts this frame.
+  float cam_q = 0, cam_q_dive = 0;
 };
 
 // HeroCameraManager calls made by SwingCam::Update, for the host to apply.
@@ -523,6 +525,31 @@ struct FollowControllerOut {
 // inactive path; a mode whose module is another one aborts, as do mode 0xf (clock dt), need_handles and an
 // inactive mode 0x19 module with m19_on.
 void FollowController_Update(FollowController& c, bool snap, const FollowControllerGame& g, FollowControllerOut& out);
+
+// FollowModifierFollower methods behind the HeroCameraManager wrappers. owner: SwingCam passes the id at
+// 0x14b1f6c24 (0x67f193d0 in the recordings).
+// 0x9abda0 (0x10611f0): pitch_override = pitch, override_owner = owner.
+void FollowModifierFollower_SetPitch(FollowModFollower& f, float pitch, uint32_t owner);
+// 0x9abdb0 (0x1061260): speed / accel / decel overrides, when owner is 0 or override_owner.
+void FollowModifierFollower_SetResponse(FollowModFollower& f, float speed, float accel, float decel, uint32_t owner);
+// 0x9abac0 (0x105c440): the four overrides = 1e30 and override_owner = 0, when owner is 0 or override_owner.
+void FollowModifierFollower_ClearOverride(FollowModFollower& f, uint32_t owner);
+// 0x9abc80 (0x105f7f0): input_time = game time 0x14c10e6e0 (as float).
+void FollowModifierFollower_SetInputTime(FollowModFollower& f, double time);
+// 0x9abde0 (0x1061950): input_time = 0.
+void FollowModifierFollower_ClearInputTime(FollowModFollower& f);
+// 0x9abca0 (0x1060cd0): roll_src, roll_gain.
+void FollowModifierFollower_SetRoll(FollowModFollower& f, float src, float gain);
+// 0x9abcc0 (0x1060870(cm, on, reset, kind) on both cameras): reset zeroes tf yaw_acc / pitch_acc and sets
+// input_time; then disable reason `kind` (0-3) is cleared (on, while disabled) or set (off, while enabled), and
+// enabled = no reason left.
+void FollowModifierFollower_Enable(FollowModFollower& f, uint32_t kind, bool on, bool reset, double time);
+// 0x9abb60 (0x105d280): max(max(time - input_time, 0) - post_input_delay, 0). 0x9abb90 is the same compared
+// below 1e-4.
+float FollowModifierFollower_SinceInput(const FollowModFollower& f, double time);
+// !0x9abb90: SinceInput >= 1e-4. 0x105e120 (SwingCamWorld::follow_active) is this, or true without a Follower,
+// when cm+0x1a8 is the active camera and no override camera is live.
+bool FollowModifierFollower_Idle(const FollowModFollower& f, double time);
 
 // 0xf7b8b0: camera block from config a toward config b (b = a when null) by clamp(t, 0, 1), per float
 // (b - a) * t + a.

@@ -362,6 +362,7 @@ FOLLOWMODFOLLOWER = (0x510, [
     (0x46c, "f32", "speed_override", "1e30 = none"),
     (0x470, "f32", "accel_override", ""),
     (0x474, "f32", "decel_override", ""),
+    (0x478, "u32", "override_owner", "id of the caller that set the overrides (0x9abda0); 0 = none"),
     (0x47c, "f32", "default_pitch", "deg"),
     (0x480, "f32", "post_input_delay", ""),
     (0x484, "f32", "post_input_ramp", ""),
@@ -388,7 +389,11 @@ FOLLOWMODFOLLOWER = (0x510, [
     (0x4fc, "f32", "block_until", ""),
     (0x500, "f32", "resume_time", ""),
     (0x504, "u8", "use_ctx_up", "up vector from ctx basis row 1 instead of the camera object"),
-    (0x505, "u8", "enabled", ""),
+    (0x505, "u8", "enabled", "no disable reason set (0x9abcc0)"),
+    (0x506, "u8", "off0", "disable reasons of 0x9abcc0: kind 0, 2, 3 flags and kind 1 counter"),
+    (0x507, "u8", "off2", ""),
+    (0x508, "u8", "off3", ""),
+    (0x509, "u8", "off1", ""),
 ])
 # Camera2::FollowModifierTargetSettle (vf 0x50 0x9b0430).
 FOLLOWMODSETTLE = (0x2e0, [

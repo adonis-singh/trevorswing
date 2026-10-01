@@ -488,7 +488,7 @@ struct SwingInputs {
     g.actor_mat = want.actor_mat;
     g.cam_mat = want.cam_mat;
     g.h120 = h120.in(rec, top)->pre_regs().rax != 0;
-    if (act) g.cam_q = camq.in(rec, top)->pre_regs().xmm_f(0);
+    if (act) g.cam_q = g.cam_q_dive = camq.in(rec, top)->pre_regs().xmm_f(0);
     return State::Ok;
   }
 };

@@ -940,8 +940,9 @@ void SwingCam_Update(SwingCam& m, float dt, bool active, bool snap, const HeroSw
   }
   if (active) {
     out.dive_start = !m.dive_prev && m.dive;
+    float cam_q = out.dive_start ? g.cam_q_dive : g.cam_q;
     float p;
-    if (!(g.cam_q >= F(0x38d1b717))) {
+    if (!(cam_q >= F(0x38d1b717))) {
       p = m.pitch_target;
       m.pitch = p;
       m.pitch_vel = zero;
@@ -968,7 +969,7 @@ void SwingCam_Update(SwingCam& m, float dt, bool active, bool snap, const HeroSw
       m.resp0 = F(0xc0e00000);
       m.resp1 = F(0xc1f00000);
     } else {
-      float u = fmin_sse(fmax_sse(fmin_sse(g.cam_q, m.active_time) * F(0x3f000000), zero), one);
+      float u = fmin_sse(fmax_sse(fmin_sse(cam_q, m.active_time) * F(0x3f000000), zero), one);
       m.resp0 = F(0xbe99999a) - u * F(0x40b66666);
       m.resp1 = u * F(0x41200000) - F(0x428c0000);
       r2 = u * F(0x42aa0000) + F(0x40a00000);

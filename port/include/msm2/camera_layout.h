@@ -690,7 +690,7 @@ struct FollowModFollower {  // 0x510 bytes
   float speed_override;  // +0x46c 1e30 = none
   float accel_override;  // +0x470
   float decel_override;  // +0x474
-  uint8_t pad_478[0x4];
+  uint32_t override_owner;  // +0x478 id of the caller that set the overrides (0x9abda0); 0 = none
   float default_pitch;  // +0x47c deg
   float post_input_delay;  // +0x480
   float post_input_ramp;  // +0x484
@@ -718,8 +718,12 @@ struct FollowModFollower {  // 0x510 bytes
   float block_until;  // +0x4fc
   float resume_time;  // +0x500
   uint8_t use_ctx_up;  // +0x504 up vector from ctx basis row 1 instead of the camera object
-  uint8_t enabled;  // +0x505
-  uint8_t pad_506[0xa];
+  uint8_t enabled;  // +0x505 no disable reason set (0x9abcc0)
+  uint8_t off0;  // +0x506 disable reasons of 0x9abcc0: kind 0, 2, 3 flags and kind 1 counter
+  uint8_t off2;  // +0x507
+  uint8_t off3;  // +0x508
+  uint8_t off1;  // +0x509
+  uint8_t pad_50a[0x6];
 };
 static_assert(sizeof(FollowModFollower) == 0x510);
 static_assert(offsetof(FollowModFollower, tf) == 0x0);
@@ -736,6 +740,7 @@ static_assert(offsetof(FollowModFollower, pitch_override) == 0x468);
 static_assert(offsetof(FollowModFollower, speed_override) == 0x46c);
 static_assert(offsetof(FollowModFollower, accel_override) == 0x470);
 static_assert(offsetof(FollowModFollower, decel_override) == 0x474);
+static_assert(offsetof(FollowModFollower, override_owner) == 0x478);
 static_assert(offsetof(FollowModFollower, default_pitch) == 0x47c);
 static_assert(offsetof(FollowModFollower, post_input_delay) == 0x480);
 static_assert(offsetof(FollowModFollower, post_input_ramp) == 0x484);
@@ -763,6 +768,10 @@ static_assert(offsetof(FollowModFollower, block_until) == 0x4fc);
 static_assert(offsetof(FollowModFollower, resume_time) == 0x500);
 static_assert(offsetof(FollowModFollower, use_ctx_up) == 0x504);
 static_assert(offsetof(FollowModFollower, enabled) == 0x505);
+static_assert(offsetof(FollowModFollower, off0) == 0x506);
+static_assert(offsetof(FollowModFollower, off2) == 0x507);
+static_assert(offsetof(FollowModFollower, off3) == 0x508);
+static_assert(offsetof(FollowModFollower, off1) == 0x509);
 
 struct FollowModSettle {  // 0x2e0 bytes
   FollowModTF tf;  // +0x0

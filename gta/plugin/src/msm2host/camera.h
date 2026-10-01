@@ -1,10 +1,11 @@
 // The ported MSM2 follow camera (port/camera) on the host: HeroCameraManager's FollowController (+0x3a8), the
-// FollowCameraMover of the camera actor, its camera matrix, lens FOV and collision component, run in MSM2's
-// order. Each frame: update() (FollowController::Update 0xf7ee30 + Output 0xf7be60, from
+// FollowCameraMover of the camera actor, its camera matrix, lens FOV, collision component and Follower modifier,
+// run in MSM2's order. Each frame: update() (FollowController::Update 0xf7ee30 + Output 0xf7be60, from
 // HeroCameraManager::Update), after the hero update; then frameA() (mover vf 0x68 0x9999c0) and frameB() (vf 0x70
 // 0x999a50). CameraEnter 0x105ea30 (swing OnEnter) runs one more update() inside the hero update.
-// Engine reads come from a CameraWorld; the hero states write controller and mover fields through controller()
-// and mover(). Everything is MSM2 space; call inside GameMxcsr. Contract: docs/re/swing-camera.md "Host camera".
+// Engine reads come from a CameraWorld; the hero states call the HeroCameraManager API methods below and write
+// controller and mover fields through controller() and mover(). Everything is MSM2 space; call inside
+// GameMxcsr. Contract: docs/re/swing-camera.md "Host camera".
 #pragma once
 #include "msm2/camera.h"
 
@@ -12,23 +13,47 @@ namespace msm2host {
 
 namespace cam = msm2::camera;
 
+// The camera actor's FollowModifierFollower component, with the engine reads of its next update.
+class HostFollower final : public cam::FollowModifier {
+public:
+    cam::FollowModFollower m{};
+    cam::FollowerGame g{};
+    cam::TargetFacingGame tg{};
+    bool Update(cam::FollowModCtx& ctx, bool last) override;
+    float FadeTime() const override { return m.tf.fade_time; }
+};
+
 // Engine reads of each camera call. The host camera points the late update (g.pos.hero) at its controller and
 // the collision (g.pos.coll) at its component when the world sets them non-null.
 class CameraWorld {
 public:
     virtual ~CameraWorld() = default;
-    // FollowController::Update inputs, and the camera object vf 0x120 matrix read by the Output pivot.
+    // Game time 0x14c10e6e0 of the frame.
+    virtual double time() = 0;
+    // FollowController::Update inputs, and the camera object vf 0x120 matrix read by the Output pivot. The host
+    // camera fills g.swing.cam_q / cam_q_dive from its Follower and ANDs g.swing_world.follow_active (set by the
+    // world: cm+0x1a8 is the active camera and no override camera cm+0x220.. is live) with the Follower's test.
     virtual void controller(const cam::FollowController& c, bool snap, cam::FollowControllerGame& g,
                             msm2::Mat4& pivotCam) = 0;
     // Engine calls requested by the update; may set the handles the engine creates (swingcam.h_120).
     virtual void controllerDone(cam::FollowController& c, const cam::FollowControllerOut& out) = 0;
     virtual void frameA(const cam::FollowCameraMover& mv, cam::MoverFrameAGame& g) = 0;
-    // The modifier list of g.step belongs to the world (camera object components).
+    // g.step.mod_list: the camera object's modifiers in priority order, with follower() in its place; the world
+    // sets follower()->g / tg.
     virtual void frameB(const cam::FollowCameraMover& mv, cam::MoverFrameBGame& g) = 0;
+};
+
+// Targets SwingCam (0x9be2c0, CameraRollEffect +0x4c..) and Output (0x9bd8a0, CameraPitchEffect +0x4c..) send
+// to the camera effects: value, gain, damp, speed (-1 = keep).
+struct CameraEffectTarget {
+    float v[4];
 };
 
 class HostCamera {
 public:
+    // SwingCam's override owner id (global 0x14b1f6c24, set at startup; this is its recorded value).
+    static constexpr uint32_t kSwingCamOwner = 0x67f193d0;
+
     HostCamera(const cam::FollowController& c, const cam::FollowCameraMover& mv, const msm2::Mat4& matrix,
                float lensFov, const cam::CameraCollision& coll);
 
@@ -42,6 +67,19 @@ public:
     float lensFov() const { return lens_; }
     // HeroCameraManager vf20 (+0xa0), read by Swing_Steering 0x1331c40.
     float turn() const { return cam::HeroCameraManager_vf20(mv_); }
+    const CameraEffectTarget& roll() const { return roll_; }
+    const CameraEffectTarget& pitch() const { return pitch_; }
+
+    // The camera actor gets a (new) Follower component / loses it.
+    void setFollower(const cam::FollowModFollower& f);
+    void removeFollower() { hasFollower_ = false; }
+    HostFollower* follower() { return hasFollower_ ? &follower_ : nullptr; }
+
+    // HeroCameraManager API (each does nothing without a Follower).
+    void followerRoll(float src, float gain);                          // 0x1060cd0
+    void followerEnable(bool on, bool reset, uint32_t kind, double time);  // 0x1060870
+    void followerInputNow(double time);                                // 0x105f7f0
+    void followerInputClear();                                         // 0x1061950
 
     cam::FollowController& controller() { return ctrl_; }
     cam::FollowCameraMover& mover() { return mv_; }
@@ -57,6 +95,9 @@ private:
     msm2::Mat4 matrix_;
     float lens_;
     cam::CameraCollision coll_;
+    HostFollower follower_;
+    bool hasFollower_ = false;
+    CameraEffectTarget roll_{}, pitch_{};
 };
 
 }  // namespace msm2host
