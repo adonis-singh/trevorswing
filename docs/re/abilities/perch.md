@@ -123,8 +123,21 @@ hero toward the hands when flags bits 5 and 3 are set and bit 7 clear). With ref
 platform turn), 0 mismatches against the exe with 0x3535670 / 0x35357e0 / 0x119e880 stubbed; 16 of 17 mutations
 caught (the survivor drops the max with 0 in the XZ normalize, which only matters for NaN).
 
+## RefreshSides 0x1203c30 (ported, `BeamRefreshSides`)
+
+Local +0x1b0 / +0x1b4 = +0x1c4 / +0x1c8 of the object 0x29bd7b0(Local +0x148) resolves. +0x1b8 / +0x1bc = the
+ledge available from the perch ref up to 5 m along / against its tangent: 0xfa9740 / 0xfa9610 are AvailableLength
+(0xfa9000 / 0xfa90f0 with the ref's tangent, negated for 0xfa9610, as the walk direction; looping paths give the
+whole 5 m), walk flags 0x80, dynamic, turns up to 100 degrees (0x3fdf66f3). +0x1c4 = 0 < tangent . the actor
+block's forward (+0x16c).
+
+`state_beam_oracle` RefreshSides section: the exe's 0x1203c30 with 0xfa9740 / 0xfa9610 running natively and the
+walk 0xfa91e0 patched to the port's WalkLength over the same world (a random path, two connected paths past each
+end): 1,000,000 cases (309,974 with a side under 5 m, 96,933 walking onto a next ledge, 145,579 loops), 0
+mismatches; 10 of 10 mutations caught.
+
 ## Not ported
 
-RefreshSides 0x1203c30 (ledge walks 0xfa9740 / 0xfa9610 -> 0xfa91e0), NextBeam, the rest of the BeamIdle
+NextBeam, the rest of the BeamIdle
 processor (OnEnter 0x1208350, the hand-pose ray in 0x1209580, vfb8 0x1208ab0: animation graph and IK), BeamMove,
 BeamIdleChargeJump vf12.

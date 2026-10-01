@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "../zip/perch_curve.h"
 #include "msm2/state_beam.h"
 #include "oracle.h"
 
@@ -198,10 +199,60 @@ struct Beam {
 void* g_platVt[0x20];
 void* g_plat[1] = {g_platVt};
 
+bool g_entLive = true;
 MSABI const void* s_resolve(const uint64_t* h) {
   if (*h != g_beamRef.handle) std::abort();
   g_b.resolveCalls++;
-  return g_ent;
+  return g_entLive ? g_ent : nullptr;
+}
+
+// RefreshSides: the LedgePath on the perched entity (path 0, g_ent +0 its transform) and paths 1, 3 just past its
+// end and 2, 4 just past its start (found by the dynamic next-ledge search, which picks by the walk direction); the exe's walk 0xfa91e0 runs the port's WalkLength
+// over the same world.
+struct SidesWorld final : launch::SnapWorld {
+  static constexpr int kPaths = 5;
+  perchtest::TestCurve curve[kPaths];
+  launch::LedgeWalkComp comp[kPaths];
+  bool hasNext[kPaths];
+  int path(uint64_t h) const {
+    for (int i = 0; i < kPaths; i++)
+      if (h == g_beamRef.handle + i && (i ? hasNext[i] : g_entLive)) return i;
+    return -1;
+  }
+  const ledge::CurveXform* resolve(uint64_t h, Vec3* j) override {
+    *j = {0.0f, 0.0f, 0.0f};
+    const int i = path(h);
+    return i < 0 ? nullptr : &curve[i].o.x;
+  }
+  launch::LedgeWalkComp* Component(uint64_t h) override {
+    const int i = path(h);
+    return i < 0 ? nullptr : &comp[i];
+  }
+  int Candidates(const ledge::Sphere&, const ledge::CurveXform** out, int) override {
+    int n = 0;
+    for (int i = 0; i < kPaths; i++)
+      if (i == 0 || hasNext[i]) out[n++] = &curve[i].o.x;
+    return n;
+  }
+  uint64_t Entity(const ledge::CurveXform& x) override {
+    for (int i = 0; i < kPaths; i++)
+      if (&x == &curve[i].o.x) return g_beamRef.handle + i;
+    std::abort();
+  }
+} g_sides;
+int32_t g_walk;
+alignas(16) uint8_t g_loc[0x1d8];
+alignas(16) uint8_t g_cfgObj[0x200];
+int g_walkCalls;
+
+MSABI const void* s_cfgObj(const uint32_t* h) {
+  if (h != reinterpret_cast<const uint32_t*>(g_loc + 0x148)) std::abort();
+  return g_cfgObj;
+}
+MSABI bool s_walk(const ledge::Entry* ref, int dir, const uint64_t* q, float d, uint8_t dynamic, float* avail,
+                  const Vec3* dirOverride, float maxAngle, float* first) {
+  g_walkCalls++;
+  return launch::WalkLength(*ref, dir, *q, d, dynamic, avail, dirOverride, maxAngle, first, g_sides);
 }
 MSABI Vec3* s_shift(Vec3* out, const void* ent, const Vec3* p) {
   if (ent != g_ent || !same(p, &g_beamRef.point, 12)) std::abort();
@@ -288,6 +339,11 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x119e880, (const void*)&s_move);
   g_platVt[0x70 / 8] = (void*)&s_turn;
   const auto beamMotion = o.fn<MSABI void (*)(void*, float)>(0x12099b0);
+  o.exe.patch_jump(0x29bd7b0, (const void*)&s_cfgObj);
+  o.exe.patch_jump(0xfa91e0, (const void*)&s_walk);
+  const auto refreshSides = o.fn<MSABI void (*)(void*)>(0x1203c30);
+  g_sides.walk = &g_walk;
+  perchtest::Rng cg;
   g_moverVt[0x80 / 8] = (void*)&s_moverVel;
   const auto onEnter = o.fn<MSABI void (*)(void*, const void*)>(0x134ca10);
   const Mat3 identity{{{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}}};
@@ -305,6 +361,7 @@ int main(int argc, char** argv) {
   const uint64_t beamRef = (uint64_t)&g_beamRef;
   Rng r(1);
   long beamFailed = 0, beamHeld = 0, beamDrops = 0, beamTurns = 0;
+  long sidesFailed = 0, sidesShort = 0, sidesLoops = 0, sidesDead = 0, sidesCrossed = 0;
   long targetFailed = 0, updateFailed = 0, opposed = 0, at = 0;
   long modes[3] = {}, rated = 0, enterFailed = 0, entered = 0, snapped = 0;
   for (long n = 0; n < cases; n++) {
@@ -476,7 +533,85 @@ int main(int argc, char** argv) {
                      env.disp.z, g_b.facing.x, g_b.facing.y, g_b.facing.z, env.facing.x, env.facing.y, env.facing.z,
                      same(g_beam, &bp, sizeof bp) ? "same" : "differs");
     }
+
+    // RefreshSides: a random LedgePath (open or looping), the perch point anywhere on it, the actor block facing
+    // any way; sometimes the handle resolves to nothing.
+    {
+      perchtest::TestCurve& c0 = g_sides.curve[0];
+      if (r.chance(40))
+        c0.line(Vec3{r.uni(-50, 50), r.uni(0, 30), r.uni(-50, 50)},
+                Vec3{r.uni(-50, 50), r.uni(0, 30), r.uni(-50, 50)} * (r.chance(50) ? 0.05f : 1.0f));
+      else
+        c0.make(cg);
+      g_beamRef = {};
+      g_beamRef.handle = r.next() & ~7ull;
+      g_entLive = !r.chance(3);
+      for (int i = 0; i < SidesWorld::kPaths; i++) {
+        std::memset(&g_sides.comp[i], 0, sizeof g_sides.comp[i]);
+        g_sides.comp[i].Visit = int32_t(r.next() % 4);
+        g_sides.comp[i].Flags = (r.chance(70) ? 0x80u : 0u) | (r.chance(50) ? 4u : 0u) | (r.next() & 0x271u);
+      }
+      g_sides.hasNext[0] = false;
+      for (int i = 1; i < SidesWorld::kPaths; i++) {
+        g_sides.hasNext[i] = !(c0.o.x.curve.flags & 1) && r.chance(60);
+        if (!g_sides.hasNext[i]) continue;
+        const float te = i % 2 ? 1.0f : 0.0f, tn = i % 2 ? 0.98f : 0.02f;
+        const Vec3 end = ledge::PointWorld(c0.o.x, te);
+        const Vec3 out = Norm(end - ledge::PointWorld(c0.o.x, tn));
+        const Vec3 a = end + out * r.uni(0.02f, 0.6f) + Vec3{r.uni(-0.1f, 0.1f), r.uni(-0.1f, 0.1f), r.uni(-0.1f, 0.1f)};
+        const Vec3 d = Norm(out + unit(r) * r.uni(0.0f, 1.2f));
+        const float len = r.uni(0.5f, 6.0f);
+        if (r.chance(50))
+          g_sides.curve[i].line(a, a + d * len);
+        else
+          g_sides.curve[i].line(a + d * len, a);
+      }
+      for (auto& c : g_sides.curve) c.o.x.f5c = 4u << 24;
+      g_walk = int32_t(r.next() % 4);
+      const ledge::CurveXform* xp = &c0.o.x;
+      std::memcpy(g_ent, &xp, 8);
+      if (g_entLive)
+        ledge::SetRef(g_beamRef, g_beamRef.handle, r.chance(5) ? float(r.next() % 2) : r.uni(0, 1), 0, nullptr,
+                      g_sides);
+      for (uint8_t& b : g_loc) b = uint8_t(r.next());
+      std::memcpy(g_loc + 0x140, &beamRef, 8);
+      const Vec3 fwd = unit(r);
+      std::memcpy(g_loc + 0x16c, &fwd, 12);
+      for (uint8_t& b : g_cfgObj) b = uint8_t(r.next());
+      BeamIdleLocal L;
+      std::memcpy(&L, g_loc, sizeof L);
+      float cfg[2];
+      std::memcpy(cfg, g_cfgObj + 0x1c4, 8);
+      int32_t visit0[SidesWorld::kPaths], visitExe[SidesWorld::kPaths];
+      for (int i = 0; i < SidesWorld::kPaths; i++) visit0[i] = g_sides.comp[i].Visit;
+      const int32_t walk0 = g_walk;
+      g_walkCalls = 0;
+      refreshSides(g_loc);
+      for (int i = 0; i < SidesWorld::kPaths; i++) visitExe[i] = g_sides.comp[i].Visit, g_sides.comp[i].Visit = visit0[i];
+      const int32_t walkExe = g_walk;
+      const int walkCalls = g_walkCalls;
+      g_walk = walk0;
+      BeamRefreshSides(L, g_beamRef, cfg[0], cfg[1], g_sides);
+      bool marks = walkExe == g_walk;
+      for (int i = 0; i < SidesWorld::kPaths; i++) marks = marks && visitExe[i] == g_sides.comp[i].Visit;
+      const bool ok = same(g_loc, &L, sizeof L) && marks;
+      const bool loop = c0.o.x.curve.flags & 1;
+      sidesDead += !g_entLive;
+      sidesLoops += g_entLive && loop;
+      sidesShort += g_entLive && !loop && (L.ahead < 5.0f || L.behind < 5.0f);
+      bool crossed = false;
+      for (int i = 1; i < SidesWorld::kPaths; i++) crossed = crossed || g_sides.comp[i].Visit != visit0[i];
+      sidesCrossed += g_entLive && crossed;
+      if (!ok && sidesFailed++ < 10)
+        std::fprintf(stderr, "case %ld RefreshSides: ahead exe %a port %a, behind exe %a port %a, along %d/%d, "
+                     "walks %d, marks %s\n", n, *reinterpret_cast<float*>(g_loc + 0x1b8), L.ahead,
+                     *reinterpret_cast<float*>(g_loc + 0x1bc), L.behind, g_loc[0x1c4], L.along, walkCalls,
+                     marks ? "same" : "differ");
+      g_entLive = true;
+    }
   }
+  std::printf("beam refresh sides: %ld cases (%ld with a side under 5 m, %ld onto a next ledge, %ld loops, %ld dead handles), %ld "
+              "mismatches\n", cases, sidesShort, sidesCrossed, sidesLoops, sidesDead, sidesFailed);
   std::printf("beam idle motion: %ld cases (%ld held, %ld dropping, %ld platform turns), %ld mismatches\n", cases,
               beamHeld, beamDrops, beamTurns, beamFailed);
   std::printf("perch enter target: %ld cases (%ld with the processor up down, %ld at target), %ld mismatches\n", cases,
@@ -486,5 +621,5 @@ int main(int argc, char** argv) {
   std::printf("perch enter update: %ld cases (%ld clip-driven, %ld ballistic, %ld move toward; %ld rate resets), "
               "%ld mismatches\n",
               cases, modes[0], modes[1], modes[2], rated, updateFailed);
-  return targetFailed || enterFailed || updateFailed || beamFailed;
+  return targetFailed || enterFailed || updateFailed || beamFailed || sidesFailed;
 }

@@ -24,6 +24,8 @@ set sessions with a PerchEnter: air_tricks, low_swings, peter_zip_wings, swing_d
   cap, tilt offset, 1e-15 straight-back case, issued flag). docs/re/webzip.md 3.4.
 - BeamIdle motion 0x12099b0 (`BeamIdleMotion`): `state_beam_oracle` 1,000,000 cases, 0 mismatches, 16/17
   mutations (survivor NaN-only). perch.md "BeamIdle motion".
+- RefreshSides 0x1203c30 (`BeamRefreshSides`): `state_beam_oracle` 1,000,000 cases, 0 mismatches, 10/10
+  mutations (the walk runs the port WalkLength on both sides; neighbours at both ends make the direction count).
 
 Next: HANDOFF to swing-host: HostZip::target runs GatherNearLedges (hunter list 5, NearLedgeWorld::Handle) before
 GatherPerches, clears NearLedges and the slots with the pool, runs IssueNearPerchSweeps; Tm6d0 in air_exit.cpp ->

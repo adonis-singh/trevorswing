@@ -8,6 +8,18 @@
 
 namespace msm2::state {
 
+void BeamRefreshSides(BeamIdleLocal& L, const ledge::Entry& ref, float cfg1c4, float cfg1c8, launch::SnapWorld& w) {
+  L.f1b0 = cfg1c4;
+  L.f1b4 = cfg1c8;
+  const float maxAngle = FloatFromBits(0x3fdf66f3);
+  const Vec3 T = ref.tangent, back{-T.x, -T.y, -T.z};
+  launch::AvailableLength(ref, 0, 0x80, 5.0f, true, &L.ahead, &T, maxAngle, nullptr, false, w);
+  launch::AvailableLength(ref, 1, 0x80, 5.0f, true, &L.behind, &back, maxAngle, nullptr, false, w);
+  float fwd[3];
+  std::memcpy(fwd, L.actorBlock + 0x20, sizeof fwd);
+  L.along = sf(0.0f) < (sf(T.y) * fwd[1] + sf(T.x) * fwd[0]) + sf(T.z) * fwd[2];
+}
+
 bool BeamJumpDir(const BeamIdleLocal& L, const ledge::Entry& ref, Vec3* out) {
   if (0.05f > L.stickMag) return false;
   const float zero = 0.0f;

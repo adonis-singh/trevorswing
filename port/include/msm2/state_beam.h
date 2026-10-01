@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "msm2/launch.h"
+#include "msm2/launch_snap.h"
 #include "msm2/ledge.h"
 #include "msm2/math.h"
 #include "msm2/state.h"
@@ -64,15 +65,21 @@ struct BeamIdleLocal {
   uint8_t actorBlock[0x40];  // +0x14c copy of the 0x40 bytes at the actor's [+0] (0xa019980 when null)
   Vec3 stickDir;        // +0x18c world stick direction
   float stickMag;       // +0x198
-  uint8_t f19c[0x24];
+  uint8_t f19c[0x14];
+  float f1b0, f1b4;     // +0x1b0 copies of +0x1c4 / +0x1c8 of the object 0x29bd7b0(+0x148) resolves
+  float ahead;          // +0x1b8 ledge available along the perch tangent (up to 5 m)
+  float behind;         // +0x1bc ledge available against it
   float f1c0;           // +0x1c0
-  uint8_t f1c4[4];
+  uint8_t along;        // +0x1c4 the tangent points the way the actor block faces
+  uint8_t f1c5[3];
   float walkoffTime;    // +0x1c8 seconds of side input (BeamWalkConfig +0x164)
   uint8_t f1cc[9];
   uint8_t jumped;       // +0x1d5 set when TransitionGroundJump takes
   uint8_t f1d6[2];
 };
-static_assert(offsetof(BeamIdleLocal, stickDir) == 0x18c && offsetof(BeamIdleLocal, f1c0) == 0x1c0 &&
+static_assert(offsetof(BeamIdleLocal, stickDir) == 0x18c && offsetof(BeamIdleLocal, f1b0) == 0x1b0 &&
+              offsetof(BeamIdleLocal, ahead) == 0x1b8 && offsetof(BeamIdleLocal, f1c0) == 0x1c0 &&
+              offsetof(BeamIdleLocal, along) == 0x1c4 &&
               offsetof(BeamIdleLocal, walkoffTime) == 0x1c8 && offsetof(BeamIdleLocal, jumped) == 0x1d5 &&
               sizeof(BeamIdleLocal) == 0x1d8);
 
@@ -142,6 +149,10 @@ struct BeamIdleCheckEnv {
   virtual bool LocalVfa0() = 0;        // this vf+0xa0 (0x120b040)
 };
 
+// 0x1203c30 RefreshSides(local): f1b0 / f1b4 = cfg; ahead / behind = the ledge available from ref up to 5 m along
+// / against its tangent (0xfa9740 / 0xfa9610: AvailableLength with walk flags 0x80, dynamic, turns up to 100
+// degrees, the tangent as direction); along = the tangent . the actor block's forward (+0x16c) > 0.
+void BeamRefreshSides(BeamIdleLocal& L, const ledge::Entry& ref, float cfg1c4, float cfg1c8, launch::SnapWorld& w);
 // 0x1203da0: with the stick held (magnitude >= 0.05; NaN too), the beam tangent flattened and turned toward the
 // stick, slerped toward the stick by Sat(angle / 10 deg - 1) and normalized. True while that weight is below 0.99
 // (the stick within 19.9 deg of the beam).
