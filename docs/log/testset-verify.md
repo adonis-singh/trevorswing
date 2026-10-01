@@ -7,22 +7,28 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 ## Handoff
 
 - Tools: `tools/verify_run.sh [commit] [N jobs] [test regex]` builds the commit in a detached worktree
-  (`data/scratch/testset-verify/src`, `data/` symlinked), snapshots the repo's working `tests/testset.txt`, and runs
-  `tools/verify_sessions.py`: every test once per session against a recordings root holding only that session
-  (data/ mirrored by symlinks, no `dev/`), sessions in the outer loop so each recording is read once. Output in
-  `data/scratch/testset-verify/<short>/` (`table.txt`, `results.json`, per-run logs in `runs/<session>/<test>.log`).
-  `-R regex` on verify_sessions.py reruns a subset. Run 1 and 2 used ctest plus a log parser (removed since).
-- Runs 1 to 3 done (below). Next: run 4 at HEAD right after msm2-harness swaps in the next re-record (adds
-  input.spec, lp_ref, the current wallprobe.spec), then a run after every re-record. Tests that do not compile
-  show as "not built" (FAIL) rather than stopping the run. Per-session tests are those whose 2nd and 3rd ctest
-  arguments are `data/recordings` and `tests/testset.txt` (extra arguments are passed through); everything
-  else (oracles, `gta_*` on `tests/gta/testset.txt`) runs once.
+  (`data/scratch/testset-verify/<short>/src`, `data/` and `volumes/.venv` symlinked), snapshots the repo's working
+  `tests/testset.txt`, and runs `tools/verify_sessions.py`: every test once per session against a recordings root
+  holding only that session (data/ mirrored by symlinks, no `dev/`; `testset/<s>` resolved at start, so a run keeps
+  its set when `data/recordings/testset` moves), sessions in the outer loop so each recording is read once. Output in
+  `data/scratch/testset-verify/<short>/` (`table.txt`, `results.json` written after each session, per-run logs in
+  `runs/<session>/<test>.log`). `-R regex` reruns a subset, `--resume` keeps the runs already in results.json.
+  Remove a finished run's worktree with `git worktree remove --force <out>/src`.
+- A run after every new test set, at HEAD. Tests that do not compile show as "not built" (FAIL) rather than
+  stopping the run. Per-session tests are those whose 2nd and 3rd ctest arguments are `data/recordings` and
+  `tests/testset.txt` (extra arguments are passed through); everything else (oracles, `gta_*` on
+  `tests/gta/testset.txt`) runs once, last, through `tools/heavy.sh`.
 - Verdicts in `table.txt`: per session FAIL (signal or mismatches), EMPTY (nonzero exit, no checks), PART
-  (nonzero exit, checks, 0 mismatches), PASS. Per test: VERIFIED (no FAIL session, checks in at least one),
-  ZERO (no checks), ONCE (run-once test with checks and no failure), FAIL.
-- No game lock used. Every test runs through `tools/heavy.sh` (the machine-wide memory lock, user rule 06:40),
-  one at a time by default: at -j 6, several tests holding 7-8 GB each left 1 GB free, earlyoom killed the
-  test-set recorder (05:56) and gamescope crashed (06:39-06:44). A signal shows as rc 128 + signal.
+  (nonzero exit, checks, 0 mismatches: one checker of the test has nothing in that session), PASS. Per test:
+  VERIFIED (no FAIL session, checks in at least one), ZERO (no checks), ONCE (run-once test with checks and no
+  failure), FAIL.
+- Memory: each per-session test runs in a systemd scope capped at 2 GB, 3 at a time, without a lock. If the cap
+  kills it, it reruns through `tools/heavy.sh` (the machine-wide memory lock, user rule 06:40) and goes there
+  directly on every later session. Since 991f96c8 (exact-size record and dump arrays in the loader) no test on the
+  17:27 set needed the lock. A signal shows as rc 128 + signal.
+- Game-side races seen so far (another thread writes what the hooked call reads, during the call): the engine RNG
+  0xc149df8 (zip_fallback, state_swing_exit) and the hero bound radius/scale read by the perch post filter
+  (launch_post). Tests count these only when the spec dumps the value at exit too; see runs 6 to 8.
 
 ## Verdicts
 
@@ -246,7 +252,7 @@ Run 4 (90fe24b, 09:54 set) stopped after session 1: every test ran through `tool
 because each test held 1.2x the session in anonymous memory (peak RssAnon on web_zip, 3.85 GB: smoke_dt 4762 MB,
 state_air_motion 4778, camera_frame 4775). Recording::load mapped rec.bin but copied every dump into a vector.
 4b061ba makes `Dump::data` a span into the mapping, owned by `Recording::map`. Unmodified vs patched build of the
-same commit, every per-session test except `_oracle`, one at a time (`data/scratch/testset-verify/{base,span}/`):
+same commit, every per-session test except `_oracle`, one at a time:
 399/399 runs on fall_rt130, fall_rt170, fall_rt100 have byte-identical output and exit codes. Peak RssAnon
 median/max per test: 867/7737 -> 194/1782 MB (fall_rt130), 1217/7737 -> 292/1808 (fall_rt170), 1003/7737 ->
 234/1791 (fall_rt100); swing_walls (2.7 GB) 133 tests median 771, max 1808 MB.
@@ -255,3 +261,28 @@ median/max per test: 867/7737 -> 194/1782 MB (fall_rt130), 1217/7737 -> 292/1808
 through heavy.sh, and runs tests whose every measured run stayed under 2 GB without the lock, 3 at a time.
 Run 5 (2e4c4d6, 13:06 set, 21 sessions): priority pass (swing, state, air, zip, camera, attach, abilities,
 tracker) then the rest with `--resume`; logs `data/scratch/testset-verify/run5{a,b}.log`.
+
+## 2026-10-01 21:25 — Runs 6 and 7 (17:27 set), run 8 (19:57 set)
+
+Run 6 (23ffa2f, 17:27 set) stopped at 17 of 23 sessions: from air_tricks (7.6 GB) on almost every test went over
+the 2 GB cap, about 480 runs queued on heavy.lock. 991f96c8 (Recording::load counts records and dumps first, then
+allocates both arrays at their exact size; `CallRecord::dumps` is a span) took the loader's peak on high_swings
+from 1,637 to 1,151 MB; 360/360 logs and exit codes identical with and without it on fall_rt150n + swing_walls.
+
+Run 7 (586bfd3c, 17:27 set) stopped after 18 of 23 sessions (the rest are in run 8): 2,629 PASS, 407 EMPTY,
+22 PART, 20 FAIL runs, none needed heavy.lock. Failures and causes, as posted on the board (19:31-21:22):
+- launch_issue point_launch: the launch driver's pi_aim calls (caller 0x13aa066) share the hook with the issue's
+  and use their own c; fixed in the test (ea866fc1), 10,816,931 checks, 0 mismatches.
+- launch_post sphere radius (web_zip, hitches, web_wings): another thread rewrites the hero bound radius and
+  scale during 0x10c1fe0; the game's sphere tests within one call see two values. Needs a post dump of the bound.
+- state_swing_exit high_swings frame 6501: releaseAlt is one draw of the engine RNG; the game's bit fits a draw
+  after another thread's burst (the zip_fallback race). Needs a post rng dump on the CheckTransitions hook.
+- abilities_wings_host peter_zip_wings: the glide enters an MSM2 updraft (+0x5cc..+0x5d4 handles); the test does
+  not leave such glides.
+- wallrun_replay (traps on 4 sessions, probe mismatches on swing_jump_chain): fixed by swing-port's uncommitted
+  test change (19:56), checked on both sets.
+- Owners' open items: anim_initanim (swing_jump_chain, peter_fall_rt170), camera_host swing_jump_chain from frame
+  7473, swing_motion_variants SwingCollider stuckTime, HeroStateTraversalDodgeLocal on web_wings (3 state tests
+  and animgraph abort).
+
+Run 8 (3b22a2c3, 19:57 set, all 23 sessions) started 21:16.
