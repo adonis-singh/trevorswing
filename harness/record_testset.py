@@ -84,11 +84,21 @@ TRIES = 3
 
 def record_session(name, union, sources):
     """A session failing its state check is recorded again, up to TRIES times (the replays drift: the same pad
-    can end in the water)."""
+    can end in the water). So is a recording that fails (the game dies, a boot timeout, a video frame
+    count mismatch), except on a hook DLL FATAL, which would fail every time."""
     session_dir = f"testset.new/{name}"
     attempt = 1
     while True:
-        meta = record_one(name, session_dir, union, sources, attempt)
+        try:
+            meta = record_one(name, session_dir, union, sources, attempt)
+        except msm2.HookFatal:
+            raise
+        except Exception as e:
+            if attempt >= TRIES:
+                raise
+            print(f"{name}: try {attempt} failed: {e!r}", flush=True)
+            attempt += 1
+            continue
         if not meta["check_failed"] or meta["try"] >= TRIES:
             return meta
         attempt = meta["try"] + 1

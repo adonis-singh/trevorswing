@@ -440,6 +440,10 @@ def hook_fatal():
     return [l for l in HOOK_LOG.read_text(errors="replace").splitlines() if "FATAL" in l]
 
 
+class HookFatal(RuntimeError):
+    """The game exited because the hook DLL hit a FATAL error (e.g. a hook that cannot be installed)."""
+
+
 def hook_calls(c):
     """{hook name: calls since install} from the hook's `calls` command."""
     return {k: int(v) for k, v in (kv.split("=") for kv in c.cmd("calls").split()[1:])}
@@ -455,7 +459,7 @@ def record(session, save, pad, specs=(), stall=None, hero=None, video=False, sho
     except Exception as e:
         fatal = hook_fatal()
         if fatal:
-            raise RuntimeError(f"recording {session} failed, hook log: {fatal}") from e
+            raise HookFatal(f"recording {session} failed, hook log: {fatal}") from e
         raise
 
 
@@ -542,13 +546,16 @@ def _record_run(c, out, session, save, pad, specs, stall, hero, cap, syncs, shot
         "uncalled_hooks": uncalled, "hooks": hooks,
     }
     if cap:
+        def packets(f):
+            return int(sh("ffprobe", "-v", "error", "-count_packets", "-select_streams", "v", "-show_entries",
+                          "stream=nb_read_packets", "-of", "csv=p=0", str(f)))
+        mkv_packets = packets(out / "video.mkv")
         subprocess.run(["ffmpeg", "-v", "error", "-i", str(out / "video.mkv"), "-c", "copy", str(out / "video.mp4")],
                        check=True)
-        (out / "video.mkv").unlink()
         nv = len(V.video_frames(out))
-        packets = int(sh("ffprobe", "-v", "error", "-count_packets", "-select_streams", "v", "-show_entries",
-                         "stream=nb_read_packets", "-of", "csv=p=0", str(out / "video.mp4")))
-        assert packets == nv, f"video.mp4 has {packets} frames, {nv} timestamps"
+        mp4_packets = packets(out / "video.mp4")
+        assert mp4_packets == nv, f"video.mp4 has {mp4_packets} frames (video.mkv {mkv_packets}), {nv} timestamps"
+        (out / "video.mkv").unlink()
         span = (V.video_frames(out)[-1][1] - V.video_frames(out)[0][1]) / 1e9
         meta["video"] = {"clock_sync": syncs, "frames": nv, "fps": round((nv - 1) / span, 2),
                          "bytes": (out / "video.mp4").stat().st_size}
