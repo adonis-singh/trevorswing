@@ -9,6 +9,7 @@ and weather, screenshot. Prints the boot-to-free-roam time.
 Usage: boot.py [--location legion] [--shot data/screenshots/gta/boot.png]
 """
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -108,6 +109,23 @@ def switch_to_trevor() -> None:
     run("keyup", "alt")
 
 
+def wear_save_outfit() -> None:
+    """The save's underwear outfit (GOAL "Outfit"; read in para2-20261001-175728), which the engine imports too. The
+    character switch sometimes dresses Trevor in cargo trousers instead (legs 18/10 in outfit-20261001-204317)."""
+    outfit = json.loads((ROOT / "data/engine/outfit_save.json").read_text())
+    p = gtactl.send("native PLAYER_PED_ID i")
+    for c in outfit["components"]:
+        gtactl.send(f"native SET_PED_COMPONENT_VARIATION v i:{p} i:{c['component']} i:{c['drawable']} "
+                    f"i:{c['texture']} i:{c['palette']}")
+    for pr in outfit["props"]:
+        if pr["index"] < 0:
+            gtactl.send(f"native CLEAR_PED_PROP v i:{p} i:{pr['anchor']} i:0")
+        else:
+            gtactl.send(f"native SET_PED_PROP_INDEX v i:{p} i:{pr['anchor']} i:{pr['index']} i:{pr['texture']} b:1 i:0")
+    legs = gtactl.send(f"native GET_PED_DRAWABLE_VARIATION i i:{p} i:4")
+    assert int(legs) == outfit["components"][4]["drawable"], legs
+
+
 def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots/gta/boot_freeroam.png")) -> float:
     """Start GTA and bring Trevor to `location` in free roam; returns the boot time in seconds."""
     gtalock.require()
@@ -153,6 +171,7 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
                         "switch to Trevor")
         print(f"{time.time() - t0:6.1f}s switched to Trevor at {st['pos']}", flush=True)
 
+    wear_save_outfit()
     x, y, z, h = LOCATIONS[location]
     print(gtactl.send(f"tp {x} {y} {z} {h}", 60), flush=True)
     # The save uses first-person on foot; SET_FOLLOW_PED_CAM_VIEW_MODE(1) = third person, medium distance.
