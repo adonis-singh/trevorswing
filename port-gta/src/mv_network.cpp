@@ -192,8 +192,10 @@ Network Network::load(const std::string& path) {
     } else if (k == "clip") {
       Node& p = node(t[1]);
       p.clip = asset(t[3]);
-      if ((t[2] == "None") != (p.clip.kind == Asset::Param) || (t[2] != "None" && t[2] != "VariableClipSet"))
+      if ((t[2] == "None") != (p.clip.kind == Asset::Param) ||
+          (t[2] != "None" && t[2] != "VariableClipSet" && t[2] != "ClipSet"))
         fail("clip container " + t[2]);
+      p.clip_set = t[2] == "ClipSet";
       p.phase = value(t[4]);
       p.rate = value(t[5]);
       p.delta = value(t[6]);
@@ -609,6 +611,7 @@ struct Eval {
       }
       case NodeType::Clip: {
         if (in.clip.kind != Asset::Literal) return;
+        if (n.clip_set) fail("clip from a named clip set");
         in.data = &I.clips_(in.clip.dict, in.clip.name);
         const ClipData& cd = *in.data;
         const float D = cd.duration;

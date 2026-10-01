@@ -1,9 +1,10 @@
-// MoVE network evaluator (port-gta/src/mv_network.cpp) on onfoothuman.mrf against GTA's own network: every
-// parameter the player's motion task sends in a frame (mv_float / mv_flag / mv_trig / mv_pair = ForceStateChange,
-// gta-re/hook/specs/mvparams.spec), and the network player's clip set variable bindings (dumped in mv_float),
-// goes into one evaluator update with the frame's time step; the network outputs the motion task reads in the next
-// frame (mv_getflag 0x16156b0, mv_getfloat 0x16157e0) must equal the evaluator's outputs.
-// Data (gitignored): data/gta-re/mrf/onfoothuman.mvn (gta-re/mrf_export.py), data/gta-re/mrf/clipinfo_trevor.txt
+// MoVE network evaluator (port-gta/src/mv_network.cpp) on onfoothuman.mrf, played by its parent pedmotion.mrf,
+// against GTA's own networks: every parameter the player's motion tasks send in a frame (mv_float / mv_flag / mv_bool
+// / mv_trig / mv_pair = ForceStateChange / mv_subnet, gta-re/hook/specs/mvparams.spec), and each network player's
+// clip set variable bindings (dumped in mv_float), goes into one pedmotion update with the frame's time step; the
+// onfoothuman outputs the motion task reads in the next frame (mv_getflag 0x16156b0, mv_getfloat 0x16157e0) must
+// equal the evaluator's outputs.
+// Data (gitignored): data/gta-re/mrf/{pedmotion,onfoothuman}.mvn (gta-re/mrf_export.py), data/gta-re/mrf/clipinfo_trevor.txt
 // (mrftool clipinfo <gta> move_p_m_two move_m@generic weapons@pistol@ move_action@generic@core
 // move_action@p_m_two@unarmed@core).
 //   gta_mv_network <recordings dir> <testset>              compare
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <fstream>
 #include <map>
+#include <set>
 #include <sstream>
 
 #include "gta/mv_network.h"
@@ -51,10 +53,12 @@ const std::map<uint32_t, uint32_t> kWeaponBindings = {{0xfa599a03, kPistolDict},
 constexpr uint32_t kAimNetwork = 0xe7d67809, kAimTrigger = 0xc69950e0;
 constexpr uint32_t kAimDefault = 0xe4df46d5, kAimPitch = 0x3f4bb8cc;
 
+// pedmotion.mrf, onfoothuman's parent (CTaskMotionPed, mvparams.spec): |ped velocity|, sent every on-foot frame.
+constexpr uint32_t kPmSpeed = 0x8ff7e5a7;
+
 struct Clips {
   std::map<uint32_t, std::map<uint32_t, gta::mv::ClipData>> dicts;
-  std::map<uint32_t, uint32_t> bound;  // onfoothuman's clip set variable -> clip set
-  const gta::mv::ClipData& get(uint32_t var, uint32_t clip) const { return get(bound, var, clip); }
+  // `bound`: a network player's clip set variable -> clip set
   const gta::mv::ClipData& get(const std::map<uint32_t, uint32_t>& bound, uint32_t var, uint32_t clip) const {
     auto b = bound.find(var);
     if (b == bound.end()) {
@@ -125,12 +129,14 @@ struct In {
   uint64_t frame;
   // 0 float, 1 flag, 2 trigger, 3 getflag, 4 getfloat, 5 force state (id state, id2 state machine),
   // 6 clip set binding (id variable, id2 clip set), 7 aim insert (id clip set), 8 aim pitch (f),
-  // 9 new network player (the motion task created a fresh network; first in its frame)
+  // 9 new onfoothuman network player `np`, 10 pedmotion SubNetwork parameter `id` = network player `np`
   int kind;
   uint32_t id;
   float f;
   bool b;
   uint32_t id2 = 0;
+  bool pm = false;  // kinds 0, 1, 2, 5: sent to pedmotion
+  uint64_t np = 0;  // the onfoothuman network player an input goes to (kinds 0-7 when not pm)
 };
 
 // The network player's clip set variable bindings in an mv_float call (11-bucket map, chains of at most 2 nodes
@@ -165,88 +171,152 @@ std::vector<In> inputs(const ts::Recording& rec) {
   std::vector<In> v;
   auto id = [](const ts::Call& c) { return ts::at<uint32_t>(c.pre_dump("id"), 0); };
   auto ix = [&](const ts::Call& c) { return size_t(c.pre - rec.records.data()); };
-  // CTaskMotionPed (functions 0x1910000-0x1920000) sends to pedmotion.mrf, onfoothuman's parent network
-  auto pedmotion = [&](const ts::Call& c) {
+  // CTaskMotionPed (functions 0x1910000-0x1920000) sends to pedmotion.mrf, onfoothuman's parent network. The player's
+  // is the helper that sends kPmSpeed last: the recorded reset (record_testset.py) starts a new CTaskMotionPed, whose
+  // fresh network the inputs start with. Other motion tasks of the ped (gate_stick_sweep 3159: helper 0x551ad90
+  // inserts networks the on-foot task never drives) are not the player's pedmotion.
+  auto pmCaller = [&](const ts::Call& c) {
     const uint64_t r = ts::at<uint64_t>(c.pre_dump("ret"), 0) - rec.image_base;
     return r >= 0x1910000 && r < 0x1920000;
   };
-  std::map<uint32_t, uint32_t> bound;
-  uint64_t player = 0;  // the network player's clip set map (cs_h dump address)
-  for (auto& c : rec.calls("mv_float")) {
-    if (pedmotion(c)) continue;
+  uint64_t pmHelper = 0;
+  for (auto& c : rec.calls("mv_float"))
+    if (pmCaller(c) && id(c) == kPmSpeed) pmHelper = c.pre_regs().rcx;
+  auto pedmotion = [&](const ts::Call& c) { return pmCaller(c) && c.pre_regs().rcx == pmHelper; };
+  auto other = [&](const ts::Call& c) { return pmCaller(c) && c.pre_regs().rcx != pmHelper; };
+  // An onfoothuman call goes to its helper's network player: the one of the helper's last SetFloat before the call,
+  // or of its first (a new motion task reads its network before it first sends to it). gate_turns 1719: the old task
+  // still reads its network in the frame the new task's network replaces it.
+  std::map<uint64_t, std::map<size_t, uint64_t>> nps;  // helper -> record index -> network player (npo address)
+  auto npo = [](const ts::Call& c) {
     for (auto& def : c.hook->dumps)
       for (auto& x : c.pre->dumps)
-        if (x.id == def.id && def.phase == 0 && def.label == "cs_h") {
-          if (player != 0 && x.addr != player) v.push_back({ix(c), c.frame, 9, 0, 0, false});
-          player = x.addr;
-        }
-    if (auto b = bindings(c); !b.empty() && b != bound) {
-      bound = b;
-      for (auto [var, set] : b) v.push_back({ix(c), c.frame, 6, var, 0, false, set});
+        if (x.id == def.id && def.phase == 0 && def.label == "npo") return x.addr;
+    std::abort();
+  };
+  for (auto& c : rec.calls("mv_float"))
+    if (!pmCaller(c)) nps[c.pre_regs().rcx][ix(c)] = npo(c);
+  auto np = [&](const ts::Call& c, uint64_t helper) {
+    auto h = nps.find(helper);
+    if (h == nps.end()) {
+      std::fprintf(stderr, "frame %llu: helper %llx sends no SetFloat\n", (unsigned long long)c.frame,
+                   (unsigned long long)helper);
+      std::abort();
     }
-    v.push_back({ix(c), c.frame, 0, id(c), c.pre_regs().xmm_f(2), false});
+    auto it = h->second.upper_bound(ix(c));
+    return it == h->second.begin() ? it->second : std::prev(it)->second;
+  };
+  auto ofh = [&](const ts::Call& c) { return np(c, c.pre_regs().rcx); };
+  std::map<uint64_t, std::map<uint32_t, uint32_t>> bound;
+  for (auto& c : rec.calls("mv_float")) {
+    if (other(c)) continue;
+    if (pedmotion(c)) {
+      v.push_back({ix(c), c.frame, 0, id(c), c.pre_regs().xmm_f(2), false, 0, true});
+      continue;
+    }
+    const uint64_t n = ofh(c);
+    if (auto b = bindings(c); !b.empty() && b != bound[n]) {
+      bound[n] = b;
+      for (auto [var, set] : b) v.push_back({ix(c), c.frame, 6, var, 0, false, set, false, n});
+    }
+    v.push_back({ix(c), c.frame, 0, id(c), c.pre_regs().xmm_f(2), false, 0, false, n});
   }
   for (auto& c : rec.calls("mv_flag"))
-    if (!pedmotion(c)) v.push_back({ix(c), c.frame, 1, id(c), 0, (c.pre_regs().rdx & 0xff) != 0});
+    if (!other(c))
+      v.push_back({ix(c), c.frame, 1, id(c), 0, (c.pre_regs().rdx & 0xff) != 0, 0, pedmotion(c), pedmotion(c) ? 0 : ofh(c)});
+  for (auto& c : rec.calls("mv_bool"))
+    if (pedmotion(c)) v.push_back({ix(c), c.frame, 1, id(c), 0, (c.pre_regs().r8 & 0xff) != 0, 0, true});
   for (auto& c : rec.calls("mv_trig"))
-    if (!pedmotion(c)) v.push_back({ix(c), c.frame, 2, id(c), 0, false});
+    if (!other(c)) v.push_back({ix(c), c.frame, 2, id(c), 0, false, 0, pedmotion(c), pedmotion(c) ? 0 : ofh(c)});
   for (auto& c : rec.calls("mv_pair"))
-    if (!pedmotion(c)) v.push_back({ix(c), c.frame, 5, id(c), 0, false, ts::at<uint32_t>(c.pre_dump("id2"), 0)});
-  if (rec.hook_by_name("mv_getflag"))
-    for (auto& c : rec.calls("mv_getflag")) v.push_back({ix(c), c.frame, 3, id(c), 0, (c.post_regs().rax & 0xff) != 0});
-  if (rec.hook_by_name("mv_getfloat"))
-    for (auto& c : rec.calls("mv_getfloat")) v.push_back({ix(c), c.frame, 4, id(c), c.post_regs().xmm_f(0), false});
-  if (rec.hook_by_name("mv_aim_insert")) {
-    for (auto& c : rec.calls("mv_aim_insert"))
-      v.push_back({ix(c), c.frame, 7, ts::at<uint32_t>(c.post_dump("aimh"), 0x24), 0, false});
-    for (auto& c : rec.calls("mv_aim_pitch"))
-      v.push_back({ix(c), c.frame, 8, kAimPitch, ts::at<float>(c.post_dump("aimh"), 0x20), false});
+    if (!other(c))
+      v.push_back({ix(c), c.frame, 5, id(c), 0, false, ts::at<uint32_t>(c.pre_dump("id2"), 0), pedmotion(c),
+                   pedmotion(c) ? 0 : ofh(c)});
+  for (auto& c : rec.calls("mv_subnet")) {
+    if (c.pre_regs().rcx != pmHelper) continue;
+    const uint64_t n = c.pre_regs().rdx;
+    if (auto b = bindings(c); !b.empty() && b != bound[n]) {
+      bound[n] = b;
+      for (auto [var, set] : b) v.push_back({ix(c), c.frame, 6, var, 0, false, set, false, n});
+    }
+    v.push_back({ix(c), c.frame, 10, ts::at<uint32_t>(c.pre_dump("id"), 0), 0, false, 0, true, n});
   }
-  std::sort(v.begin(), v.end(), [](const In& a, const In& b) {
-    return std::tuple(a.frame, a.kind != 9, a.index) < std::tuple(b.frame, b.kind != 9, b.index);
-  });
+  for (auto& c : rec.calls("mv_getflag"))
+    v.push_back({ix(c), c.frame, 3, id(c), 0, (c.post_regs().rax & 0xff) != 0, 0, false, ofh(c)});
+  for (auto& c : rec.calls("mv_getfloat"))
+    v.push_back({ix(c), c.frame, 4, id(c), c.post_regs().xmm_f(0), false, 0, false, ofh(c)});
+  for (auto& c : rec.calls("mv_aim_insert"))
+    v.push_back({ix(c), c.frame, 7, ts::at<uint32_t>(c.post_dump("aimh"), 0x24), 0, false, 0, false,
+                 np(c, c.pre_regs().rdx)});
+  for (auto& c : rec.calls("mv_aim_pitch"))
+    v.push_back({ix(c), c.frame, 8, kAimPitch, ts::at<float>(c.post_dump("aimh"), 0x20), false});
+  std::stable_sort(v.begin(), v.end(),
+                   [](const In& a, const In& b) { return std::tuple(a.frame, a.index) < std::tuple(b.frame, b.index); });
+  auto start = std::find_if(v.begin(), v.end(), [](const In& x) { return x.pm; });
+  if (start == v.end()) {
+    std::fprintf(stderr, "%s: no pedmotion input\n", rec.path.c_str());
+    std::abort();
+  }
+  v.erase(v.begin(), start);
   std::erase_if(v, [&](const In& x) { return x.frame + 1 >= rec.frames.back().index; });
-  return v;
+  // A network player is created (kind 9) before its first input or insert.
+  std::vector<In> out;
+  std::set<uint64_t> seen;
+  for (auto& x : v) {
+    if ((!x.pm || x.kind == 10) && x.kind != 8 && seen.insert(x.np).second)
+      out.push_back({x.index, x.frame, 9, 0, 0, false, 0, false, x.np});
+    out.push_back(x);
+  }
+  return out;
 }
 
 // FRAME f's dt is read at the pad poll, before the frame's timer step, and the network update that consumes the
 // parameters sent in frame f runs in frame f+1 (tag synchronizer calls, mvsync.spec): it moves by FRAME f+2's dt.
 float frameDt(const ts::Recording& rec, uint64_t f) { return ts::at<float>(rec.frame(f + 2).dt, 0); }
 
-// One session's network and the aim sub-networks inserted into it (declared first: `mv` reads them until it goes).
+// One session's networks: pedmotion, the onfoothuman network players it plays (by address, all kept: a crossfade
+// still updates the old one) with their clip set bindings, and the aim sub-networks inserted into them. Declared in
+// dependency order: each instance reads the members above it.
 struct Player {
-  Clips& clips;
-  const gta::mv::Network& aimNet;
+  const Clips& clips;
   const gta::mv::Network& net;
+  const gta::mv::Network& aimNet;
+  std::map<uint64_t, std::map<uint32_t, uint32_t>> bound;
   std::vector<std::unique_ptr<gta::mv::Instance>> aims;
-  std::unique_ptr<gta::mv::Instance> mv;
+  std::map<uint64_t, std::unique_ptr<gta::mv::Instance>> ofh;
+  std::unique_ptr<gta::mv::Instance> pm;
 
-  Player(const gta::mv::Network& net, const gta::mv::Network& aimNet, Clips& c)
-      : clips(c), aimNet(aimNet), net(net) {
-    clips.bound = kWeaponBindings;
-    create();
+  Player(const gta::mv::Network& pmNet, const gta::mv::Network& net, const gta::mv::Network& aimNet, const Clips& c)
+      : clips(c), net(net), aimNet(aimNet) {
+    pm = std::make_unique<gta::mv::Instance>(pmNet, [](uint32_t var, uint32_t clip) -> const gta::mv::ClipData& {
+      std::fprintf(stderr, "pedmotion clip %08x (variable %08x)\n", clip, var);
+      std::abort();
+    });
   }
-  void create() {
-    mv = std::make_unique<gta::mv::Instance>(
-        net, [&c = clips](uint32_t var, uint32_t clip) -> const gta::mv::ClipData& { return c.get(var, clip); });
-  }
+  gta::mv::Instance& of(uint64_t np) const { return *ofh.at(np); }
+  gta::mv::Instance& to(const In& x) const { return x.pm ? *pm : of(x.np); }
 
   // Every input kind but the reads (3, 4).
   void apply(const In& x) {
-    auto& mv = *this->mv;
     switch (x.kind) {
-      case 9: create(); return;
-      case 0: mv.setFloat(x.id, x.f); return;
-      case 1: mv.setFlag(x.id, x.b); return;
-      case 2: mv.trigger(x.id); return;
-      case 5: mv.forceState(x.id2, x.id); return;
-      case 6: clips.bound[x.id] = x.id2; return;
+      case 9: {
+        auto& b = bound[x.np] = kWeaponBindings;
+        ofh[x.np] = std::make_unique<gta::mv::Instance>(
+            net, [&c = clips, &b](uint32_t var, uint32_t clip) -> const gta::mv::ClipData& { return c.get(b, var, clip); });
+        return;
+      }
+      case 10: pm->setNetwork(x.id, &of(x.np)); return;
+      case 0: to(x).setFloat(x.id, x.f); return;
+      case 1: to(x).setFlag(x.id, x.b); return;
+      case 2: to(x).trigger(x.id); return;
+      case 5: to(x).forceState(x.id2, x.id); return;
+      case 6: bound.at(x.np)[x.id] = x.id2; return;
       case 7: {
         auto lookup = [&c = clips, b = std::map<uint32_t, uint32_t>{{kAimDefault, x.id}}](
                           uint32_t var, uint32_t clip) -> const gta::mv::ClipData& { return c.get(b, var, clip); };
         aims.push_back(std::make_unique<gta::mv::Instance>(aimNet, lookup));
-        mv.trigger(kAimTrigger);
-        mv.setNetwork(kAimNetwork, aims.back().get());
+        of(x.np).trigger(kAimTrigger);
+        of(x.np).setNetwork(kAimNetwork, aims.back().get());
         return;
       }
       case 8:
@@ -265,6 +335,7 @@ struct Player {
 int main(int argc, char** argv) {
   if (argc < 3) return 2;
   std::string data = std::string(argv[1]) + "/..";
+  auto pmNet = gta::mv::Network::load(data + "/gta-re/mrf/pedmotion.mvn");
   auto net = gta::mv::Network::load(data + "/gta-re/mrf/onfoothuman.mvn");
   auto aimNet = gta::mv::Network::load(data + "/gta-re/mrf/upperbodyaimpitch.mvn");
   auto clips = loadClips(data + "/gta-re/mrf/clipinfo_trevor.txt");
@@ -274,8 +345,7 @@ int main(int argc, char** argv) {
     uint64_t a = argc > 5 ? std::stoull(argv[4]) : 0, b = argc > 5 ? std::stoull(argv[5]) : ~0ull;
     std::vector<uint32_t> shown;  // float parameters to print
     for (int i = 6; i < argc; i++) shown.push_back(std::stoul(argv[i], nullptr, 16));
-    Player p(net, aimNet, clips);
-    auto& mv = p.mv;
+    Player p(pmNet, net, aimNet, clips);
     auto in = inputs(rec);
     std::vector<uint32_t> prev;
     std::map<uint32_t, bool> flags;
@@ -297,13 +367,16 @@ int main(int argc, char** argv) {
         else if (x.kind == 5) std::snprintf(buf, sizeof buf, " =%08x/%08x", x.id2, x.id);
         else if (x.kind == 6) std::snprintf(buf, sizeof buf, " %08x:%08x", x.id, x.id2);
         else if (x.kind == 7) std::snprintf(buf, sizeof buf, " aim:%08x", x.id);
-        else if (x.kind == 3) std::snprintf(buf, sizeof buf, " get:%08x=%d(%d)", x.id, x.b, mv->getFlag(x.id));
-        else std::snprintf(buf, sizeof buf, " getf:%08x=%.3g(%.3g)", x.id, x.f, mv->getFloat(x.id));
+        else if (x.kind == 9) std::snprintf(buf, sizeof buf, " new:%llx", (unsigned long long)x.np);
+        else if (x.kind == 10) std::snprintf(buf, sizeof buf, " net:%08x=%llx", x.id, (unsigned long long)x.np);
+        else if (x.kind == 3) std::snprintf(buf, sizeof buf, " get:%08x=%d(%d)", x.id, x.b, p.of(x.np).getFlag(x.id));
+        else std::snprintf(buf, sizeof buf, " getf:%08x=%.3g(%.3g)", x.id, x.f, p.of(x.np).getFloat(x.id));
         if ((x.kind == 0 || x.kind == 4 || x.kind == 8) && !std::count(shown.begin(), shown.end(), x.id)) continue;
+        if (x.pm && x.kind != 10) line += " pm";
         line += buf;
       }
-      mv->update(frameDt(rec, f));
-      auto states = mv->activeStates();
+      p.pm->update(frameDt(rec, f));
+      auto states = p.pm->activeStates();
       if (f < a || f > b || (states == prev && line.empty())) continue;
       prev = states;
       std::printf("%llu%s\n  states:", (unsigned long long)f, line.c_str());
@@ -315,8 +388,7 @@ int main(int argc, char** argv) {
 
   gtatest::Coverage cov;
   int rc = gtatest::run("mv_network", "mv_getflag", argc, argv, [&](const ts::Recording& rec, ts::Checker& chk) {
-    Player p(net, aimNet, clips);
-    auto& mv = p.mv;
+    Player p(pmNet, net, aimNet, clips);
     auto in = inputs(rec);
     uint64_t updated = ~0ull;
     std::map<std::pair<uint32_t, float>, int> tally;  // mismatches by (id, GTA's value)
@@ -329,21 +401,21 @@ int main(int argc, char** argv) {
           case 3:
           case 4: {
             if (updated + 1 != f) break;
-            bool ok = x.kind == 3 ? chk.eq_u32(mv->getFlag(x.id), x.b, "GetFlag", f)
-                                  : chk.eq_u32(gtatest::bits(mv->getFloat(x.id)), gtatest::bits(x.f), "GetFloat", f);
+            bool ok = x.kind == 3 ? chk.eq_u32(p.of(x.np).getFlag(x.id), x.b, "GetFlag", f)
+                                  : chk.eq_u32(gtatest::bits(p.of(x.np).getFloat(x.id)), gtatest::bits(x.f), "GetFloat", f);
             cov.add((x.kind == 3 ? "flag_" : "float_") + std::string(x.b || (x.kind == 4 && x.f != -1) ? "set" : "absent"));
             if (!ok) tally[{x.id, x.kind == 3 ? float(x.b) : x.f}]++;
             if (!ok && chk.failed <= 30) {
               std::printf("    id %08x want %g got %g; states", x.id, x.kind == 3 ? double(x.b) : x.f,
-                          x.kind == 3 ? double(mv->getFlag(x.id)) : mv->getFloat(x.id));
-              for (uint32_t s : mv->activeStates()) std::printf(" %08x", s);
+                          x.kind == 3 ? double(p.of(x.np).getFlag(x.id)) : p.of(x.np).getFloat(x.id));
+              for (uint32_t s : p.pm->activeStates()) std::printf(" %08x", s);
               std::printf("\n");
             }
             break;
           }
         }
       }
-      mv->update(frameDt(rec, f));
+      p.pm->update(frameDt(rec, f));
       updated = f;
     }
     for (auto& [k, n] : tally) std::printf("  mismatches id %08x want %g: %d\n", k.first, k.second, n);

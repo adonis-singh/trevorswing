@@ -107,6 +107,7 @@ struct Node {
   uint8_t immutable = 0;  // pair: bit i = the synchronizer does not move child i's clips
   // Clip
   Asset clip;
+  bool clip_set = false;  // clip.dict is a named clip set, not a clip set variable (not ported: fatal when played)
   Value phase, rate, delta, looped;
   int flag10 = 0;
   // Expression, SubNetwork
