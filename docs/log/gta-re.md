@@ -25,8 +25,8 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   - `gta/mv_params.h`: `MovingParams` (0x190afe0 move-network floats) and `ClipRate` (0x190ca90).
 
   Tests `tests/gta/gta_io_norm`, `gta_mbr_set`, `gta_stick_mbr`, `gta_cur_mbr` and `gta_mv_params` run on
-  `tests/gta/testset.txt` (9 sessions `ts_*`, re-recorded 10-01 03:33-03:36 with every spec incl. `mvparams.spec`
-  and `mvcalc.spec`). All pass bit for bit: 173,520, 277,694, 26,293, 47,663 and 75,731 checks.
+  `tests/gta/testset.txt` (9 sessions `ts_*`, re-recorded 10-01 09:33-09:36 with every spec incl. `mvparams.spec`
+  and `mvcalc.spec`). All pass bit for bit: 173,549, 277,348, 26,328, 47,663 and 75,446 checks.
   Coverage gaps:
   - `gta_mbr_set` covers vector mode; `keep_y` and the clamps are uncovered.
   - `gta_stick_mbr` does not cover the pi+0x1060 hold, auto-move, keyboard or vector MBR.
@@ -54,12 +54,12 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   `mrftool clipinfo`). State machines, transitions, conditions, parameters, operations, events, clip tags, and
   the rage tag synchronizer (collect/rebuild/per-frame/apply, `docs/re-gta/locomotion.md`) and ForceStateChange are
   ported. The test feeds the network player's clip set variable bindings per frame (mvparams.spec mv_float dumps,
-  3730531). On the 07:26 recordings: ts 1081/72527, sync without run_stop/jump 854/61559. Terrain (621/625),
-  turns and walk_stop ran after strafe_armed with the pistol still out: network flag 7 (a4c5bc51, armed walk SM
-  98719edf) was set before the recording, and flags are only sent on change. sync_run_stop/sync_jump carry the
-  fresh boot's wanted level (bindings 8d428ca5, outside the loaded dictionaries; the test aborts on them).
-  5cf243c makes `session.py reset` remove weapons and the wanted level; `data/scratch/gta-re/rerecord.sh` (waiter,
-  log next to it) re-records both sets with it. `MV_DEBUG=1` prints every
+  3730531). On the 09:33-09:40 recordings: ts 909/76,429 (terrain 538, jump 145, run_stop 62, sprint_stop 53,
+  turns 56), sync (`tests/gta/syncset.txt`) 714/55,928.
+  sync_run_stop/sync_jump/sync_sprint_stop carry clip set 8d428ca5 = move_m@drunk@moderatedrunk (a second game
+  boot starts Trevor drunk; outside the loaded dictionaries, the test aborts on them). `session.py reset` now
+  removes weapons and calls RESET_PED_MOVEMENT_CLIPSET (e26fa28, not yet seen working in a recording);
+  `data/scratch/gta-re/rerecord.sh` (waiter, log next to it) re-records both sets. `MV_DEBUG=1` prints every
   synchronizer's targets and every transition entered per update (`gta-re/mvsync_cmp.py` parses it).
   - Per-clip ground truth: `gta-re/hook/specs/mvsync.spec` hooks 0x22d1e10 for every ped and dumps up to 20
     targets (weight, flags, map, clip time/delta) before and after the move. `record_testset.py --sync` records
@@ -69,20 +69,24 @@ base 0x140000000. Addresses are RVAs unless marked VA.
     sync_run_stop 1249). `gta-re/mvsync_cmp.py <session>` compares
     phases with the evaluator.
   - Phase drift left: run_stop, sprint_stop and jump drift by 1e-4..1e-2 inside Tag-synced transitions (the
-    transition synchronizer's average lands ~8e-5 off GTA's at sync_run_stop 1281; the targets past the 10th are
-    not dumped).
+    transition synchronizer's average lands ~8e-5 off GTA's at sync_run_stop 1281). sync_terrain from 5812: a
+    ~1e-4 drift in the walk->run transition; our outer start->moving sync still holds wstart_l_0 (~0.646 of
+    0.978), GTA's dump stopped at 10 targets so its membership is unknown. 2d79b2d dumps 20; needs a sync_*
+    re-record.
   - Unknowns: crmt clip node +0x104 (assumed 0), the MoVE Phase parameter resetting the tag start (assumed), and
     what the weapon clip set variables hold for weapons other than the pistol.
   - Armed (strafe_armed 5243 ts / 5303 sync, aim release -> moving): GTA's syncs hold three aim clips from a
     subnetwork the motion task inserts into onfoothuman's SubNetwork e7d67809: upperbodyaimpitch.mrf
     (definition 0x6bec8ca2, patchday2ng copy; `data/gta-re/mrf/upperbodyaimpitch.mvn`), inserted by 0x1639720
     from 0x190d827 with trigger 10 and the blend float written inline (the setter hooks never see them), fed a
-    smoothed pitch each frame (0x1639c40). The evaluator plays nothing for SubNetwork nodes. 207bfb9 records
-    insert/pitch/release (mvparams.spec mv_aim_*), 6d119ce SetClip/SetNetwork; implement after the re-record.
+    smoothed pitch each frame (0x1639c40). 207bfb9 records insert/pitch/release (mvparams.spec mv_aim_*).
+    e88d868 plays it: `Instance::setNetwork`, SubNetwork nodes update/collect/pose the sub-instance, clip
+    instances keep the ClipData their own network resolved. In ts_strafe_armed it plays 5344-5357 and the counts
+    do not change (16, the same with the aim inputs dropped): the mismatches are parent-network heel tags (5346:
+    clip 2de2d094 wraps while GTA reports no heel). sync_strafe_armed has no mv_aim_* records.
     Its flags (a46e4a78, id@47d5550, 6378b0cb) and duration params (13deef5e, 54c2a14a) have no recorded source.
-  - gta_stick_mbr 24658/3 (ts_strafe_armed 5243): GTA read the stick from the second CControl 0x3da71f8 (stick 0).
-    790b422 records the control 0x1b806f0 returns; the test change that uses it (uncommitted in
-    tests/gta/gta_stick_mbr.cpp) goes in with the re-record.
+  - gta_stick_mbr: the stick is read from the CControl 0x1b806f0 returns (ctl0 0x3d7ec30 or the second one
+    0x3da71f8, stick 0), recorded by stickmbr.spec sm_1b806f0 (790b422, fc5bb3c).
 - boot.py failed twice (10-01 03:23, 03:31) with 'gameplay camera not rendering' while the game was fine; after
   `session.py reset` the session works. Reported to the gta workstream.
 - **Speech.** `docs/re-gta/speech.md`: fall scream trigger and line choice, landing grunt and interrupt, get-up and
@@ -101,7 +105,8 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 - **Lock.** Held by gta-re only while a session runs; `session.py stop` releases it. The `gta` workstream grabs it
   quickly after release, so poll `gtalock.py status` before starting.
 - **Next.**
-  - gta_mv_network: after the re-record (waiter above), rerun both sets. Jump: after the second landing (ts_jump
+  - gta_mv_network: re-record sync_* with the 20-target mvsync.spec (and check the drunk reset), then the
+    terrain transition-sync drift. Jump: after the second landing (ts_jump
     626, ForceStateChange to df719c6c with phase input 2350eda7=0.1307) GTA fires a right heel at 627, ours
     fires a footstep at 629 and the heel at 634; read the clean sync_jump to see which clip GTA plays. Armed drift (with flag 7 set from the
     start, sync_terrain matches to 5748, then a walk->run set-start sync differs) only matters in strafe_armed
