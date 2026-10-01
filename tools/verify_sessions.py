@@ -118,6 +118,7 @@ def main():
                                  out / "runs" / name / f"{n}.log", cwd): (n, name) for n, cmd, cwd in per}
             for f, (n, sn) in batch.items():
                 res[n][sn] = f.result()
+            (out / "results.json").write_text(json.dumps(res, indent=1))
             print(f"{time.strftime('%H:%M:%S')} {name} done ({time.time() - t0:.0f} s)", flush=True)
         for f, (n, sn) in futs.items():
             res[n][sn] = f.result()
