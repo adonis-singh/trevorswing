@@ -241,9 +241,12 @@ static bool from_callers(const Hook* h, uint64_t ret) {
 }
 
 static bool when_holds(const Hook* h, const Ctx& c) {
-    if (!h->when_a) return true;
-    uint64_t a, b;
-    return eval_expr(*h->when_a, c, c, &a) && eval_expr(*h->when_b, c, c, &b) && a == b;
+    if (h->when.empty()) return true;
+    for (auto& [ea, eb] : h->when) {
+        uint64_t a, b;
+        if (eval_expr(*ea, c, c, &a) && eval_expr(*eb, c, c, &b) && a == b) return true;
+    }
+    return false;
 }
 
 extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
@@ -404,13 +407,12 @@ int load_spec(const std::string& path) {
         } else if (w == "when") {
             if (fresh.empty()) fatal("%s:%d: when before any hook", path.c_str(), lineno);
             Hook* h = fresh.back();
-            if (h->frame || h->when_a) fatal("%s:%d: when on a frame hook or twice", path.c_str(), lineno);
+            if (h->frame) fatal("%s:%d: when on a frame hook", path.c_str(), lineno);
             std::string rest;
             std::getline(ls, rest);
             auto eq = rest.find("==");
             if (eq == std::string::npos) fatal("%s:%d: expected when <expr> == <expr>", path.c_str(), lineno);
-            h->when_a = parse_expr(rest.substr(0, eq));
-            h->when_b = parse_expr(rest.substr(eq + 2));
+            h->when.push_back({parse_expr(rest.substr(0, eq)), parse_expr(rest.substr(eq + 2))});
         } else if (w == "graph") {
             if (fresh.empty()) fatal("%s:%d: graph before any hook", path.c_str(), lineno);
             std::vector<std::string> tok;

@@ -1,11 +1,13 @@
 # Move-network parameters the player's on-foot motion task (functions 0x1906000-0x1910000, helper = task+0x130,
-# ped = task+0x10) sends to onfoothuman.mrf (docs/re-gta/locomotion.md, Move network). id = the joaat hash.
+# ped = task+0x10) sends to onfoothuman.mrf, and CTaskMotionPed (functions 0x1910000-0x1920000, helper = task+0x160,
+# ped = task+0x10) to pedmotion.mrf, its parent network (docs/re-gta/locomotion.md, Move network). id = the joaat hash.
 # SetFloat(helper, &id, xmm2 value). Also the network player's clip set variable bindings (getter 0x15c95c0,
 # setter 0x15d7850): cs_h = bucket array, u16 bucket count at [helper+0x10]+0x1e0; cs<i> / cs<i>n = first and
 # second node {u32 variable, u32 clip set, next} of bucket i (11 buckets seen live).
 hook mv_float 162d380
-  callers 1906000-1910000
+  callers 1906000-1920000
   when [rcx-0x120] == [[img+0x434a958]+8]
+  when [rcx-0x150] == [[img+0x434a958]+8]
   pre regs
   pre ret rsp 8
   pre id rdx 4
@@ -37,16 +39,35 @@ hook mv_float 162d380
   max_calls_per_frame 64
 # SetFlag(helper, dl value, &id)
 hook mv_flag 162d430
-  callers 1906000-1910000
+  callers 1906000-1920000
   when [rcx-0x120] == [[img+0x434a958]+8]
+  when [rcx-0x150] == [[img+0x434a958]+8]
   pre regs
   pre ret rsp 8
   pre id r8 4
   max_calls_per_frame 64
+# SetBool(helper, &id, r8b value): pedmotion only
+hook mv_bool 1630be0
+  callers 1910000-1920000
+  when [rcx-0x150] == [[img+0x434a958]+8]
+  pre regs
+  pre ret rsp 8
+  pre id rdx 4
+  max_calls_per_frame 16
+# SetSubNetwork(helper, rdx child network player, &id) (type 0xd): onfoothuman into pedmotion. CTaskMotionPed's
+# 0x1913500 / 0x1914480 call 0x16311f0, which only stores {parent helper, id, blend} in the child; the insert follows.
+hook mv_subnet 1630990
+  when [rcx-0x150] == [[img+0x434a958]+8]
+  pre regs
+  pre ret rsp 8
+  pre id r8 4
+  pre np rcx+0x10 8
+  max_calls_per_frame 16
 # SendTrigger(helper, &id)
 hook mv_trig 1615400
-  callers 1906000-1910000
+  callers 1906000-1920000
   when [rcx-0x120] == [[img+0x434a958]+8]
+  when [rcx-0x150] == [[img+0x434a958]+8]
   pre regs
   pre ret rsp 8
   pre id rdx 4
@@ -120,8 +141,9 @@ hook mv_aim_release 162d110
   max_calls_per_frame 16
 # (helper, &id, &id2)
 hook mv_pair 16154b0
-  callers 1906000-1910000
+  callers 1906000-1920000
   when [rcx-0x120] == [[img+0x434a958]+8]
+  when [rcx-0x150] == [[img+0x434a958]+8]
   pre regs
   pre ret rsp 8
   pre id rdx 4

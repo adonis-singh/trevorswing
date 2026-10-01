@@ -47,8 +47,8 @@ struct Hook {
     uint32_t graph_sample;   // spec 'graph_sample <n>': graph dumps only in calls whose seq is a multiple of n
     volatile LONG64 window;  // (frame << 16) | calls recorded in that frame
     std::vector<std::pair<uint64_t, uint64_t>> callers;  // spec 'callers': return address RVA ranges [lo, hi), empty = all
-    std::vector<Term>* when_a = nullptr;  // spec 'when a == b': only calls where both evaluate at entry and are equal
-    std::vector<Term>* when_b = nullptr;
+    // spec 'when a == b' lines: only calls where, for one of them, both evaluate at entry and are equal
+    std::vector<std::pair<std::vector<Term>*, std::vector<Term>*>> when;
 };
 
 void hooks_init();  // called once from DLL init, before the control channel starts

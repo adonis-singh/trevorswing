@@ -41,7 +41,8 @@ one hook per address. Plus:
     crt in an expression             the calling thread's ucrtbase thread data (Wine's struct __thread_data, rand
                                      seed at +0x1c), e.g. `pre crt crt 0x40`
     when <expr> == <expr>            only calls where both expressions evaluate at entry and are equal are counted
-                                     and recorded (e.g. `when rcx == [[img+0x434a958]+8]`: the player ped)
+                                     and recorded (e.g. `when rcx == [[img+0x434a958]+8]`: the player ped); with
+                                     several when lines, calls where any of them holds
 
 
     watch <label> <expr> <size>      <size> bytes at <expr>, read at every frame tick without any code hook

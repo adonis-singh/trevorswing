@@ -165,9 +165,15 @@ std::vector<In> inputs(const ts::Recording& rec) {
   std::vector<In> v;
   auto id = [](const ts::Call& c) { return ts::at<uint32_t>(c.pre_dump("id"), 0); };
   auto ix = [&](const ts::Call& c) { return size_t(c.pre - rec.records.data()); };
+  // CTaskMotionPed (functions 0x1910000-0x1920000) sends to pedmotion.mrf, onfoothuman's parent network
+  auto pedmotion = [&](const ts::Call& c) {
+    const uint64_t r = ts::at<uint64_t>(c.pre_dump("ret"), 0) - rec.image_base;
+    return r >= 0x1910000 && r < 0x1920000;
+  };
   std::map<uint32_t, uint32_t> bound;
   uint64_t player = 0;  // the network player's clip set map (cs_h dump address)
   for (auto& c : rec.calls("mv_float")) {
+    if (pedmotion(c)) continue;
     for (auto& def : c.hook->dumps)
       for (auto& x : c.pre->dumps)
         if (x.id == def.id && def.phase == 0 && def.label == "cs_h") {
@@ -180,10 +186,12 @@ std::vector<In> inputs(const ts::Recording& rec) {
     }
     v.push_back({ix(c), c.frame, 0, id(c), c.pre_regs().xmm_f(2), false});
   }
-  for (auto& c : rec.calls("mv_flag")) v.push_back({ix(c), c.frame, 1, id(c), 0, (c.pre_regs().rdx & 0xff) != 0});
-  for (auto& c : rec.calls("mv_trig")) v.push_back({ix(c), c.frame, 2, id(c), 0, false});
+  for (auto& c : rec.calls("mv_flag"))
+    if (!pedmotion(c)) v.push_back({ix(c), c.frame, 1, id(c), 0, (c.pre_regs().rdx & 0xff) != 0});
+  for (auto& c : rec.calls("mv_trig"))
+    if (!pedmotion(c)) v.push_back({ix(c), c.frame, 2, id(c), 0, false});
   for (auto& c : rec.calls("mv_pair"))
-    v.push_back({ix(c), c.frame, 5, id(c), 0, false, ts::at<uint32_t>(c.pre_dump("id2"), 0)});
+    if (!pedmotion(c)) v.push_back({ix(c), c.frame, 5, id(c), 0, false, ts::at<uint32_t>(c.pre_dump("id2"), 0)});
   if (rec.hook_by_name("mv_getflag"))
     for (auto& c : rec.calls("mv_getflag")) v.push_back({ix(c), c.frame, 3, id(c), 0, (c.post_regs().rax & 0xff) != 0});
   if (rec.hook_by_name("mv_getfloat"))

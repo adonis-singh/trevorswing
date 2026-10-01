@@ -6,7 +6,7 @@
 mv_state records every state build of every motion tree: the forced change (0x1fccd60) and transition starts
 (0x1fcda90). A tree's machines share node +0x48 (the network's parameter buffers); the player's trees are those whose
 +0x48 value one of the player's network players (mv_float npo) holds: the motion task makes a new one on landing or
-aiming, numbered by address. Prints per frame: tree, forced or transition (duration), machine id, current state id
+aiming, numbered by address; pedmotion's network player (CTaskMotionPed's SetFloat calls) is one of them. Prints per frame: tree, forced or transition (duration), machine id, current state id
 -> new state id.
 """
 import struct
