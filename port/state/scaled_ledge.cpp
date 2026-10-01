@@ -602,7 +602,7 @@ bool ScaledLedgeJumpOverLedge(ScaledLedgeDriver& d, uint32_t overLedgeType, Scal
 }
 
 bool ScaledLedgeJumpCheckTransitions(ScaledLedgeDriver& d, uint32_t overLedgeType, ScaledLedgeDriverWorld& w) {
-  return w.InStateFor(F(0x3c23d70a)) && ScaledLedgeJumpOverLedge(d, overLedgeType, w);
+  return w.AnimNearEnd(F(0x3c23d70a)) && ScaledLedgeJumpOverLedge(d, overLedgeType, w);
 }
 
 }  // namespace msm2::state

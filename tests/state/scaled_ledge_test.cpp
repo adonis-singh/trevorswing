@@ -676,10 +676,10 @@ struct DrvCalls final : ScaledLedgeDriverWorld {
     s.equ(k->pre_regs().r9, 0, "fall arg 3");
     return Stream::al(k);
   }
-  bool InStateFor(float t) override {
+  bool AnimNearEnd(float t) override {
     const st::Node* k = kid("instate");
     if (!k) return false;
-    s.eqf(t, k->pre_regs().xmm_f(1), "in state time");
+    s.eqf(t, k->pre_regs().xmm_f(1), "near end time");
     return Stream::al(k);
   }
   std::array<uint8_t, 8> entityObject(const char* handleFn) {

@@ -307,7 +307,7 @@ struct ScaledLedgeDriverWorld {
   virtual bool RequestLedgeVault(const Vec3& vault) = 0;
   virtual bool Fall() = 0;                          // TM +0xb0(&(0, 0, 0), 1, null)
 
-  virtual bool InStateFor(float t) = 0;                 // 0x3673e50(driver, t, 0)
+  virtual bool AnimNearEnd(float t) = 0;  // 0x3673e50(driver, t, 0): layer 0's clip within t of its end
   virtual std::array<uint8_t, 8> EntityPathHandle() = 0;  // 0x34d2b10(&h, 0x28a8970(&driver+0x148))
   virtual std::array<uint8_t, 8> EntityHandle() = 0;      // EntityHandle_FromEntity(0x28a8970(&driver+0x148))
 };

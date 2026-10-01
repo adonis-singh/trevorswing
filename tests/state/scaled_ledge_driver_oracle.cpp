@@ -54,7 +54,7 @@ enum Call : uint32_t {
   kResolve, kAdjust, kFlag, kBaseEnter, kEntityId, kCamApply, kCallback, kAdvance, kRefTick, kPathTick, kBaseB,
   kEventTime, kReady, kHit, kHitPos, kClip, kClipRoot, kClipDone, kSweep, kDuration, kCamBlend0, kCamRate, kBaseExit,
   kCamExit, kSoundFind, kSoundStop, kSprint, kPos, kIndoor, kRequest, kWallRun, kMount, kJumpDown, kFall, kLedgeJump,
-  kFromEntity, kRel, kJB, kF3d0, kF3d8, kInState, kEntObj, kPathHandle
+  kFromEntity, kRel, kJB, kF3d0, kF3d8, kNearEnd, kEntObj, kPathHandle
 };
 enum Kind : uint32_t { kOverLedge, kBeamIdle, kLedgeVault, kScaledLedge };
 
@@ -77,7 +77,7 @@ struct Ctx {
   LedgeRef* ledgeD = nullptr;
   bool resolve = false, hasComp = false, ready = false, hit[2] = {}, hasInst = false, hasCam = false, found = false;
   bool hasInput = false, hasBinding = false, sprint = false, indoor = false, ok[4] = {}, wallRun = false;
-  bool mount = false, jumpDown = false, fall = false, inState = false, hasEntObj = false;
+  bool mount = false, jumpDown = false, fall = false, nearEnd = false, hasEntObj = false;
   uint32_t pathFlags = 0, entityId = 0, clipH = 0, sweepH[2] = {}, sjAnim = 0;
   int nSweep[2] = {};
   int who = 1;  // the side whose log the stubs write: the port world runs some originals too
@@ -335,10 +335,10 @@ MSABI void s_f3d8(void* t, float a) {
   need(t == c.tracker);
   call(1, kF3d8), val(1, a);
 }
-MSABI bool s_instate(void* d, float t, int k) {
+MSABI bool s_near_end(void* d, float t, int k) {
   need(d == c.dE && k == 0);
-  call(1, kInState), val(1, t);
-  return c.inState;
+  call(1, kNearEnd), val(1, t);
+  return c.nearEnd;
 }
 MSABI void* s_entobj(const uint32_t* id) {
   need(id == &c.dE->entity);
@@ -576,9 +576,9 @@ struct Port final : ScaledLedgeDriverWorld {
     call(0, kFall), val(0, Vec3{0, 0, 0}), val(0, uint8_t(1)), val(0, uint8_t(0));
     return c.fall;
   }
-  bool InStateFor(float t) override {
-    call(0, kInState), val(0, t);
-    return c.inState;
+  bool AnimNearEnd(float t) override {
+    call(0, kNearEnd), val(0, t);
+    return c.nearEnd;
   }
   std::array<uint8_t, 8> EntityPathHandle() override {
     call(0, kEntObj), val(0, c.dP->entity);
@@ -652,7 +652,7 @@ int main(int argc, char** argv) {
       {0x119fac0, (const void*)&s_request},   {0xf3ba60, (const void*)&s_ledgejump},
       {0x34d2ea0, (const void*)&s_fromentity}, {0xf33110, (const void*)&s_rel},
       {0xf33280, (const void*)&s_jb},         {0xf332d0, (const void*)&s_f3d0},
-      {0xf32890, (const void*)&s_f3d8},       {0x3673e50, (const void*)&s_instate},
+      {0xf32890, (const void*)&s_f3d8},       {0x3673e50, (const void*)&s_near_end},
       {0x28a8970, (const void*)&s_entobj},    {0x34d2b10, (const void*)&s_pathhandle},
   };
   for (const auto& s : stubs) o.exe.patch_jump(s.rva, s.fn);
@@ -759,7 +759,7 @@ int main(int argc, char** argv) {
     p = c.hasInput ? c.input : nullptr, std::memcpy(c.inputHolder + 0x50, &p, 8);
     for (bool& b : c.ok) b = r.chance(70);
     c.wallRun = r.chance(50), c.mount = r.chance(50), c.jumpDown = r.chance(50), c.fall = r.chance(50);
-    c.inState = r.chance(70), c.hasEntObj = r.chance(80);
+    c.nearEnd = r.chance(70), c.hasEntObj = r.chance(80);
     c.sjAnim = uint32_t(r.next()), c.sjF14 = pick(r, 0, 10), c.sjG = pick(r, 5, 40), c.sjJG = pick(r, 5, 40);
     rand_fill(r, c.h24, 8), rand_fill(r, c.h9c, 8);
     rand_fill(r, cam0, sizeof cam0);
@@ -875,7 +875,7 @@ int main(int argc, char** argv) {
         n_check[s0.beam ? 0 : s0.pathFlag9 ? 1 : !(dyS > 1.5f) ? 2 : dyA > 0.2f ? 3 : 4]++;
         if (!s0.beam && !s0.pathFlag9 && (dyA == 0.2f || dyS == 1.5f)) n_check[5]++;
       }
-      if (step == 11 && c.inState) n_jump++;
+      if (step == 11 && c.nearEnd) n_jump++;
       if (step == 8 && !s0.camBlendDone) n_blend++;
       if (step == 6 && c.ready) n_read++;
     }
