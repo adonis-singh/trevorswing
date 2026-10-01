@@ -235,8 +235,14 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   ToWallRun 45, Perch 8, ToFall 3, Corner 2, ToStand 0 (data/scratch/perch-issue/crawl_exits.txt).
 - The host crawl cannot turn around: TransitionMove re-enters Move with flags 1/2 (Crawl_180_Left) and Move's
   forced facing comes from the graph facing request 0x28c8f30, declined on the host. Move itself keeps its
-  directions when they are more than 138.6 degrees apart. Descent test kept in
-  data/scratch/perch-issue/host_test_descent.patch until 0x28c8f30 is ported.
+  directions when they are more than 138.6 degrees apart.
+- 0x28c8f30 ported (4efe5e57): port/anim/facing.cpp, msm2/anim_facing.h, exe oracle tests/facing 1,000,000 cases
+  0 mismatches (the math leaves real; graph calls stubbed; cases where 0x28cbf10 leaves its output unwritten compare
+  only what does not read it). The decompile of 0x28cbf10 hides that a NaN f14 also takes the clip length (jbe).
+  Mutations: dropping the f18 flip, the f1a conjugate and regrouping the length sum all fail.
+- Host crawl RequestFacing through the port (17c3d3c6): FacingW over the layer 0 instance, SwingAnim root motion,
+  frameRoot (now the whole +0x538 record) and the hero pose; +0x48 hold clear (STAND-IN). wallcrawl_host 16/16:
+  the descent turns around at y 6.98 and leaves through ToStand at frame 145, standing on the floor.
 
 ## Notes
 
