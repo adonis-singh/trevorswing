@@ -2,7 +2,7 @@
 # A system is verified only when its test passes on every session listed here.
 # Written by harness/record_testset.py; sessions are defined in harness/testset/*.json.
 testset/abilities_ground
-testset/corners_turns
+testset/air_tricks
 testset/fall_rt100
 testset/fall_rt130
 testset/fall_rt150n
@@ -12,10 +12,12 @@ testset/high_swings
 testset/hitches
 testset/low_swings
 testset/peter_zip_wings
+testset/point_launch
 testset/swing_dive
 testset/swing_hang
 testset/swing_jump_chain
 testset/swing_walls
+testset/web_wings
 testset/web_zip
 testset/zip_fan
 testset/zip_wall
