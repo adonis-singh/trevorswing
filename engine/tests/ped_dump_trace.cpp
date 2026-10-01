@@ -92,6 +92,15 @@ void on_segv(int, siginfo_t* si, void* ctx) {
     siglongjmp(g_callJmp, 1);
 }
 
+// A call running longer than kCallSeconds ends as a fault at the instruction it was on, address kHangAddr.
+constexpr unsigned kCallSeconds = 2;
+constexpr uint64_t kHangAddr = 0xdead;
+void on_alarm(int, siginfo_t*, void* ctx) {
+    g_faultRip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
+    g_faultAddr = kHangAddr;
+    siglongjmp(g_callJmp, 1);
+}
+
 bool indirect_call(uint64_t at) {
     const uint8_t* p = (const uint8_t*)at;
     if ((p[0] & 0xf0) == 0x40) p++;
@@ -417,7 +426,7 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
         for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
         std::memcpy(a.xmmHi, r.xmm[4], sizeof a.xmmHi);
         bool ok = sigsetjmp(g_callJmp, 1) == 0;
-        if (ok) invoke(&a);
+        if (ok) alarm(kCallSeconds), invoke(&a), alarm(0);
         auto want = ok ? capture(m.runs, snapData) : decltype(capture(m.runs, snapData)){};
         tearDown();
         if (!ok) {
@@ -754,6 +763,10 @@ int main(int argc, char** argv) {
     st.sa_sigaction = on_trap;
     st.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigaction(SIGTRAP, &st, nullptr);
+    struct sigaction sal = {};
+    sal.sa_sigaction = on_alarm;
+    sal.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sigaction(SIGALRM, &sal, nullptr);
     if (traceOut) g_trace = (uint8_t*)calloc(g_exe.size / 8 + 1, 1);
     for (uint64_t e : {kModeQuery, kControl}) {
         uint8_t* p = (uint8_t*)(g_exe.base + e);
@@ -825,7 +838,9 @@ int main(int argc, char** argv) {
             g_accessOn = true;
         }
         if (sigsetjmp(g_callJmp, 1) == 0) {
+            if (!traceOut) alarm(kCallSeconds);
             invoke(&a);
+            alarm(0);
             if (accessFile) {
                 g_accessOn = false;
                 for (uint64_t p : g_accessPages) mprotect((void*)p, 0x1000, PROT_READ | PROT_WRITE);
