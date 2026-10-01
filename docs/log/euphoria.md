@@ -79,3 +79,10 @@ board 22:14).
   maps every register argument through held::mapped; nm_post needs a recapture.
 - The session now holds nm_activate with the teleport as the capture's trigger, then pre-step, step (frame 10) and
   post (frame 11).
+- Boundary with RAGE (00:50): the Euphoria tree (766 functions) and the simulator tree 0x1080ae0 (269) share 43
+  functions, mostly the articulated body. Euphoria code (0x2112000-0x2230000) calls about 75 RAGE functions
+  directly: the articulated body 0x1ca0a20-0x1cbb6e0 (0x1cb08f0 from 47 sites, 0x1ca2eb0 from 24), the
+  phSimulator helpers 0x107f360-0x10847a0 (0x1080fc0 from the pre-step), the level and shape tests 0x105dcc0-0x10971b0
+  (0x1068330 from 11), archetype bounds 0x1c44f50-0x1c46690, and the base activation 0xffdd20 / 0xff0dc0. Each tree
+  is checked against the original by itself, so the overlap is duplicated code, not a mismatch. A split needs
+  calls between trees (lift.py: a function the other tree exports instead of a body).
