@@ -270,6 +270,11 @@ f3c5c0	HeroState_MinAirTime	float (cache, jump type): 0.2, or config +0x1098 for
 1397510	WebZipLocal_VertProbes	8 vertical sweeps, ceiling +0x170/+0x174
 1396d00	WebZipLocal_FanProbes	17-sweep steering fan
 1380170	AutoLaunchSling_CheckTransitions	AutoLaunchSling driver CheckTransitions
+111d9d0	HTM_TransitionLedgeCrestOrSling	HTM vf129 +0x408 (bool dl): ledge crest, AutoLaunchSling or point launch from the perch record; webzip.md 1.2
+1380040	AutoLaunchSlingTD_Init	td type 0x07cc7d15, size 0xb4, +0xac 20, +0xb0 0 (after 0x1392790)
+13934b0	ZipTarget_SetPerch	zt+0x2c = rec+0x5c, zt+0x24 = 0, flags |= 0x2000
+137fee0	AutoLaunchSlingProc_Init	processor vf10: 0x13904e0 then +0x1b6 = 1
+13904e0	WebZipProc_Init	processor vf10: base init, +0x1b6/+0x1b7/+0x1be/+0x184 = 0
 1392790	WebZipTD_Init	HeroStateWebZip transition data ctor (0xac bytes)
 13932f0	ZipTarget_Init	td' (0x64 bytes) ctor
 1393610	WebZipTD_CopyTarget	copies td' to td+0x23

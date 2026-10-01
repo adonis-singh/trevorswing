@@ -308,6 +308,11 @@ Main entry points only; each ability file has the full list. All names are in `r
 | 0x1394c10 | WebZipLocal_EntryEffects | driver vf19: camera zip mode, +0x2e0, camera modifier handle +0x28c | high |
 | 0x1396590 | WebZipLocal_LaunchVelocity | slingshot / +0x30d launch solver from HeroSlingshotConfig | high |
 | 0x1380170 | AutoLaunchSling_CheckTransitions | CheckTransitions with the sling exit velocity | high |
+| 0x111d9d0 | HTM_TransitionLedgeCrestOrSling | HTM vf129 +0x408 (bool dl): ledge crest, AutoLaunchSling or point launch from the perch record (webzip.md 1.2) | high |
+| 0x1380040 | AutoLaunchSlingTD_Init | td type 0x07cc7d15, size 0xb4, +0xac 20, +0xb0 0 | high |
+| 0x13934b0 | ZipTarget_SetPerch | zt+0x2c = rec+0x5c, zt+0x24 = 0, flags \|= 0x2000 | high |
+| 0x137fee0 | AutoLaunchSlingProc_Init | processor vf10: 0x13904e0 then +0x1b6 = 1 | high |
+| 0x13904e0 | WebZipProc_Init | processor vf10: base init, +0x1b6/+0x1b7/+0x1be/+0x184 = 0 | high |
 
 ## Animation graph engine (`anim.md`)
 
