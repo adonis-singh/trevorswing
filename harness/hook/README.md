@@ -28,6 +28,9 @@ One directive per line, `#` starts a comment. Specs can be loaded at attach (`TS
 removed, and a name can only be hooked once per process. Up to 8 hooks with different names can share
 an RVA: the first one installs the detour, the others are chained behind it and keep their own dumps,
 call counters, `max_calls_per_frame` and `callers` (at most one of them may be a `frame` hook).
+For one call, the hooks sharing its address write their pre records in load order and then, at the return,
+their post records in the same order (not nested): readers that pair posts with pres last-in-first-out
+must treat the hooks of one address as one group.
 
     frame_source xinput              frames tick on XInputGetState(0) polls (once per frame)
     frame_dt <expr> <size>           bytes read at each xinput tick, stored in FRAME records (size <= 64)
