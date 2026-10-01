@@ -190,8 +190,8 @@ int main(int argc, char** argv) {
       auto clk = chain.pre_dump("clock");
       return msm2host::TrickFrame{st::load<double>(clk, 0), st::load<double>(clk, 8), st::load<double>(clk, 0x18), js};
     };
-    // The host's trick fields against a recorded processor, config addresses in the recording's terms; the
-    // constructor leaves +0x4bc..+0x4bf, +0x4e3..+0x4e7 unwritten.
+    // The host's trick fields against a recorded processor, config addresses in the recording's terms; Activate
+    // 0x12c23f0 leaves +0x49f (the phase StateValue's pad byte), +0x4bc..+0x4bf and +0x4e3..+0x4e7 unwritten.
     auto compare = [&](std::span<const uint8_t> want, const char* what, uint64_t frame) {
       AirTrickProcessor p;
       std::memcpy(&p, img, sizeof p);
@@ -201,6 +201,7 @@ int main(int argc, char** argv) {
       std::memcpy(got, &p, sizeof got);
       std::memcpy(exp, want.data(), sizeof exp);
       for (uint8_t* b : {got, exp}) {
+        b[0x49f] = 0;
         std::memset(b + 0x4bc, 0, 4);
         std::memset(b + 0x4e3, 0, 5);
       }
