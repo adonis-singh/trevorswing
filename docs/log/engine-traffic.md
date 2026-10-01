@@ -3,21 +3,21 @@
 Scope: PENDING Phase 2, row 4 (traffic half) and row 5. That covers path nodes, vehicle population, traffic
 driving AI and ambient peds.
 
-## Handoff (16:20)
+## Handoff (18:55)
 
-State: 3078b471. The AI step 0xdd2140 and the drain 0xf7a350 are translated along the union of the traffic_3 and
+State: 4460caec. The AI step 0xdd2140 and the drain 0xf7a350 are translated along the union of the traffic_3 and
 traffic_4 traces (data/scratch/engine-traffic/ai_trace and ai_trace.icalls, the default T of lift_ai.sh): 287
 functions, the cruise FSM and route search inside. `tse_traffic_replay REC DUMP veh_ai --lifted`: traffic_3
-2,099/0, traffic_4 2,069/0. tse_traffic is paths.cpp (loader) + lifted.cpp. The replay runs one of three hooks
-(veh_ai, veh_population, ped_population). Peak RSS is 2.4-3.5 GB, so I run it directly through
-data/scratch/engine-traffic/run_capped.sh (kills at 7 GB) and not through heavy.sh. On traffic_4 the vehicle
-population 0xf03890 returns at once: the flag 0x3d7a591 and the population state at 0x43df640 are on .data pages
-the snapshot lacks (0x3d7a000, 0x43df000); the session now fetches pages for all three hooks. c2f4c0bb adds to
-traffic_ai.spec per-call dumps of the objects traffic_4's faulting calls read only from the end-of-session
-snapshot, and a `crt` dump (ucrtbase thread data, rand seed at +0x1c) to all three hooks, so that the replay can
-start rand from the game's seed instead of 1. wait_gta.sh traffic_5 waits for the gta5 lock (log wait_gta5.log).
-Next, on traffic_5: `veh_population --twice --trace`, `ped_population --twice --trace`, then lift the population
-entries (extend lift_ai.sh) and `--lifted`; re-run veh_ai `--lifted`; seed rand from the crt dump. The driving
+2,099/0, traffic_4 2,069/0, traffic_5 1,985/0. Since bfaf3fce rand starts from the recorded thread seed (the `crt`
+dump), so only traffic_5 and later replay. tse_traffic is paths.cpp (loader) + lifted.cpp. The replay runs one of
+three hooks (veh_ai, veh_population, ped_population), run directly through data/scratch/engine-traffic/run_capped.sh
+(kills at 7 GB; peak 3.6 GB). The population replays don't complete yet: traffic_5's fetch stopped early (a SIGFPE
+in the replay, now a call fault), and traffic_6's snapshot is inconsistent because the game ran on during the
+13 fetch rounds. The hook's new `hold <hook>` / `release` (4460caec) keep the main thread in the last recorded
+veh_population call while gta_traffic_session.py fetches. 0x701cb0 (an object of another module) is a host service
+returning 0. wait_gta.sh traffic_7 waits for the gta5 lock (log wait_gta7.log). Next, on traffic_7:
+`veh_population --twice --trace`, `ped_population --twice --trace`, then lift the population entries (extend
+lift_ai.sh, '->void' both; add `--call '701cb0=g[0]=0;'`) and `--lifted`; re-run veh_ai `--lifted`. The driving
 controls 0xfabbd0/0xfac350/0xf79a40 were not reached in any recording.
 
 ## 2026-10-01 04:20 — Closest vehicle node, bit-exact
@@ -191,3 +191,17 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   maps as zeros (missing from the snapshot), which the --missing rounds on traffic_5 fetch.
 - traffic_4 veh_ai against the recording: 9,172 checks, 1,557 mismatches, all in calls that read heap the
   snapshot holds from the end of the session. The per-call dumps of c2f4c0bb cover the objects behind them.
+
+## 2026-10-01 18:50 — traffic_5 and traffic_6: snapshot consistency
+
+- traffic_5 (16:33): the fetch stopped after 3 rounds. The original exe divided by zero (0x15a95e) on stale data and
+  the replay died on SIGFPE; SIGFPE and SIGILL in a call are call faults now (address ~signal). veh_ai --lifted
+  1,985/0 on its 651 pages.
+- traffic_6 (18:00): 13 rounds, 67,727 pages fetched (most of them the ~65k pages one stale veh_ai call walks; they
+  are unreadable in the game and stored as zero). veh_population: every call called vf +0x10 of [0x3e0c630], an
+  object of another module (vtable 0x6ffff694e700 below the image at 0x6ffff6ca0000); stubbed as false like
+  engine-vehicle's replay, it then stops at 0xd881a7 on pages no call reached during the session. ped_population:
+  every call faults at 0xd7251f, vf +0x188 of a pool entry whose page holds another object (vtable 0x6fff0000001b):
+  the pool flags and the slots were fetched minutes apart while the game ran. Hence the hook's hold.
+- ped_population's pool walk 0xd6c270 (pool r13: +0x8 storage, +0x10 flags, +0x1c stride) calls the model-hash map
+  lookup 0xfe9a20 (buckets [0x444aff0], count [0x444aff8], key [archetype+0x18], value at entry+4).
