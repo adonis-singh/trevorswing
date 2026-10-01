@@ -54,3 +54,16 @@ inline __m128 ld128(uint64_t a) { return _mm_loadu_ps(reinterpret_cast<const flo
 inline void st128(uint64_t a, __m128 v) { _mm_storeu_ps(reinterpret_cast<float*>(P(a, 16)), v); }
 inline float lane0(__m128 v) { return _mm_cvtss_f32(v); }
 inline bool parity8(uint8_t v) { return !__builtin_parity(v); }
+
+// CRT memory functions on GTA addresses, byte by byte through P() (memmove semantics for overlaps).
+inline uint64_t liftMemmove(uint64_t d, uint64_t s, uint64_t n) {
+    if (d < s)
+        for (uint64_t k = 0; k < n; ++k) wr<uint8_t>(d + k, rd<uint8_t>(s + k));
+    else
+        for (uint64_t k = n; k-- > 0;) wr<uint8_t>(d + k, rd<uint8_t>(s + k));
+    return d;
+}
+inline uint64_t liftMemset(uint64_t d, uint64_t c, uint64_t n) {
+    for (uint64_t k = 0; k < n; ++k) wr<uint8_t>(d + k, static_cast<uint8_t>(c));
+    return d;
+}

@@ -60,6 +60,8 @@ CRT = {n: f"x[0] = _mm_set_ss(crt{n[0].upper()}{n[1:]}(lane0(x[0])));"
 CRT.update({n: f"x[0] = _mm_set_ss(crt{n[0].upper()}{n[1:]}(lane0(x[0]), lane0(x[1])));" for n in ("atan2f", "powf")})
 CRT["fmodf"] = "x[0] = _mm_set_ss(std::fmod(lane0(x[0]), lane0(x[1])));"
 CRT["sqrtf"] = "x[0] = _mm_sqrt_ss(x[0]);"
+CRT["memmove"] = CRT["memcpy"] = "g[0] = liftMemmove(g[1], g[2], g[8]);"
+CRT["memset"] = "g[0] = liftMemset(g[1], g[2], g[8]);"
 
 _imports = None
 
@@ -274,7 +276,7 @@ class Lifter:
         if m in ("int3", "ud2"):
             E("std::abort();")
             return
-        if m in ("movaps", "movups", "movdqa", "movdqu"):
+        if m in ("movaps", "movups", "movdqa", "movdqu", "movapd", "movupd"):
             d, s = ops
             if d.type == x86.X86_OP_REG:
                 E(f"{self.xreg(d)} = {self.xsrc128(i, s)};")
@@ -305,11 +307,48 @@ class Lifter:
             d, s = ops
             E(f"{self.xreg(d)} = _mm_cmpneq_ss({self.xreg(d)}, {self.xsrc32(i, s)});")
             return
-        if m == "pslld":
+        shifts = {"pslld": "_mm_slli_epi32", "psrld": "_mm_srli_epi32", "psrad": "_mm_srai_epi32",
+                  "psllq": "_mm_slli_epi64", "psrlq": "_mm_srli_epi64", "psllw": "_mm_slli_epi16",
+                  "psrlw": "_mm_srli_epi16"}
+        if m in shifts:
             d, s = ops
             if s.type != x86.X86_OP_IMM:
-                raise SystemExit(f"pslld by register at 0x{rva:x}")
-            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_slli_epi32(_mm_castps_si128({self.xreg(d)}), {s.imm}));")
+                raise SystemExit(f"{m} by register at 0x{rva:x}")
+            E(f"{self.xreg(d)} = _mm_castsi128_ps({shifts[m]}(_mm_castps_si128({self.xreg(d)}), {s.imm}));")
+            return
+        if m in ("pshuflw", "pshufhw"):
+            d, s, k = ops
+            fn = "_mm_shufflelo_epi16" if m == "pshuflw" else "_mm_shufflehi_epi16"
+            E(f"{self.xreg(d)} = _mm_castsi128_ps({fn}(_mm_castps_si128({self.xsrc128(i, s)}), {k.imm}));")
+            return
+        if m == "pinsrw":
+            d, s, k = ops
+            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_insert_epi16(_mm_castps_si128({self.xreg(d)}), "
+              f"static_cast<int>({self.iread(i, s)} & 0xffffull), {k.imm & 7}));")
+            return
+        if m.startswith("prefetch"):
+            return
+        if m == "pinsrd":
+            d, s, k = ops
+            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_insert_epi32(_mm_castps_si128({self.xreg(d)}), "
+              f"static_cast<int>({self.iread(i, s)} & 0xffffffffull), {k.imm & 3}));")
+            return
+        if m == "ptest":
+            d, s = ops
+            a, b = f"_mm_castps_si128({self.xreg(d)})", f"_mm_castps_si128({self.xsrc128(i, s)})"
+            E(f"zf = _mm_testz_si128({a}, {b}); cf = _mm_testc_si128({a}, {b}); sf = of = pf = false;")
+            return
+        if m == "mul" and len(ops) == 1:
+            (s,) = ops
+            bits = s.size * 8
+            if bits == 64:
+                E(f"{{ unsigned __int128 p = static_cast<unsigned __int128>(g[0]) * {self.iread(i, s)}; "
+                  "g[0] = static_cast<uint64_t>(p); g[2] = static_cast<uint64_t>(p >> 64); cf = of = g[2] != 0; }")
+            elif bits == 32:
+                E(f"{{ uint64_t p = (g[0] & 0xffffffffull) * {self.iread(i, s)}; "
+                  "g[0] = p & 0xffffffffull; g[2] = p >> 32; cf = of = g[2] != 0; }")
+            else:
+                raise SystemExit(f"mul {bits} at 0x{rva:x}")
             return
         if m == "pmovsxdq":
             d, s = ops
@@ -350,10 +389,18 @@ class Lifter:
             else:
                 E(f"{self.xreg(d)} = {scalar[m]}({self.xreg(d)}, {self.xsrc32(i, s)});")
             return
-        if m in ("pcmpeqd", "pandn", "pand", "por", "paddd", "psubd"):
+        pint = {"pcmpeqd": "_mm_cmpeq_epi32", "pandn": "_mm_andnot_si128", "pand": "_mm_and_si128",
+                "por": "_mm_or_si128", "paddd": "_mm_add_epi32", "psubd": "_mm_sub_epi32",
+                "pcmpgtd": "_mm_cmpgt_epi32", "punpckldq": "_mm_unpacklo_epi32", "punpckhdq": "_mm_unpackhi_epi32",
+                "punpcklqdq": "_mm_unpacklo_epi64", "punpckhqdq": "_mm_unpackhi_epi64", "paddw": "_mm_add_epi16",
+                "psubw": "_mm_sub_epi16", "paddq": "_mm_add_epi64", "psubq": "_mm_sub_epi64",
+                "pcmpeqw": "_mm_cmpeq_epi16", "pcmpgtw": "_mm_cmpgt_epi16", "pmulld": "_mm_mullo_epi32",
+                "pminsd": "_mm_min_epi32", "pmaxsd": "_mm_max_epi32", "pminud": "_mm_min_epu32",
+                "pmaxud": "_mm_max_epu32", "pminsw": "_mm_min_epi16", "pmaxsw": "_mm_max_epi16",
+                "pminuw": "_mm_min_epu16", "pmaxuw": "_mm_max_epu16"}
+        if m in pint:
             d, s_ = ops
-            fn = {"pcmpeqd": "_mm_cmpeq_epi32", "pandn": "_mm_andnot_si128", "pand": "_mm_and_si128",
-                  "por": "_mm_or_si128", "paddd": "_mm_add_epi32", "psubd": "_mm_sub_epi32"}[m]
+            fn = pint[m]
             E(f"{self.xreg(d)} = _mm_castsi128_ps({fn}(_mm_castps_si128({self.xreg(d)}), _mm_castps_si128({self.xsrc128(i, s_)})));")
             return
         if m == "blendvps":
@@ -521,6 +568,25 @@ class Lifter:
                 E("  cf = of = false;")
             if m not in ("cmp", "test"):
                 E("  " + self.iwrite(i, d, "r"))
+            E("}")
+            return
+        if m in ("xadd", "cmpxchg"):
+            # lock prefix: the translations run on one thread, so the plain read-modify-write is the same
+            d, s = ops
+            bits = d.size * 8
+            a, b = self.iread(i, d), self.iread(i, s)
+            if m == "xadd":
+                E(f"{{ uint64_t a = {a}, b = {b}, r = (a + b) & {MASK[bits]}; {self.flags_logic('r', bits)}")
+                E(f"  cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> {bits - 1}) & 1;")
+                E("  " + self.iwrite(i, d, "r"))
+                E("  " + self.iwrite(i, s, "a"))
+            else:
+                acc = {64: "g[0] = b;", 32: "g[0] = b & 0xffffffffull;"}.get(
+                    bits, f"g[0] = (g[0] & ~{MASK[bits]}) | (b & {MASK[bits]});")
+                E(f"{{ uint64_t a = (g[0] & {MASK[bits]}), b = {a}, r = (a - b) & {MASK[bits]}; "
+                  f"{self.flags_logic('r', bits)}")
+                E(f"  cf = a < b; of = (((a ^ b) & (a ^ r)) >> {bits - 1}) & 1;")
+                E(f"  if (zf) {{ {self.iwrite(i, d, b)} }} else {{ {acc} }}")
             E("}")
             return
         if m in ("inc", "dec", "neg", "not"):
