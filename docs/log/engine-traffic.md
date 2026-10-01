@@ -26,8 +26,14 @@ driving AI and ambient peds.
     the gta5 lock. It dumps the live region table and records GET_CLOSEST_VEHICLE_NODE and
     GET_NTH_CLOSEST_VEHICLE_NODE_ID_WITH_HEADING results.
   - Not ported: the zone filter (0x12d5070) and the z <= -200 ground path.
-- **Next:** nth-closest (0xf5b3a0), vehicle population, the traffic driving AI that outputs vehicle controls,
-  then ambient peds.
+- **Driving controls (2026-10-01 04:40):** the GoToPointAutomobile batch step and its control functions are
+  ported in `engine/src/traffic/goto_point.cpp`. `tse_drive_oracle <dump> [cases]` ran 3,000,000 cases with 0
+  mismatches on all five checks, and 6 of 6 mutations were caught. The task chain is in
+  `docs/re-gta/traffic.md`.
+- **Next:**
+  - GoToPointWithAvoidance (0x1cc, batch 0x443bec0 via 0xf78a20).
+  - The cruise task's route: node list 0x161b5b0, follow-route helper, target coords and speed 0xf8b570.
+  - Then vehicle population and ambient peds.
 
 ## 2026-10-01 04:20 — Closest vehicle node, bit-exact
 
