@@ -80,5 +80,9 @@ void collect_probes(DropoffHunter& d, const float m[4][4], const ProbeService& p
 Vec3 highest_point(const DropoffHunter& d, const Vec3& hero, float maxDist, float minDistSq);
 // 0xf0b700 (via 0xf0baa0): nearest floor point to `a` among the probes short of aheadDist - 2.
 bool nearest_point(const DropoffHunter& d, const Vec3& a, Vec3* out);
+// 0xf0bdd0 (0xf0bf60 on the actor's hunter): the drop-off ahead of `pos` (actor matrix row 3, x and z): false
+// unless dropStart is short of aheadDist in xz, dropHeight exceeds minHeight and ref is within maxDist in xz; then
+// *dist = that xz distance to ref, *height = dropHeight.
+bool drop_edge(const DropoffHunter& d, const Vec3& pos, float maxDist, float minHeight, float* dist, float* height);
 
 }  // namespace msm2::dropoff

@@ -35,6 +35,15 @@ Vec3 flat_dir(float x0, float z0) {
 
 float pick(float over, float def) { return over != F(k1e30) ? over : def; }
 
+// The xz length of 0xf0bdd0: m = vmaxss(|dz|, |dx|), then sqrt((dz/m)^2 + (dx/m)^2) * m, 0 unless m > 0.
+float flat_len(float dx, float dz) {
+  const sf m = fmax_sse(fabs_bits(dz), fabs_bits(dx));
+  const sf r = sf(1.0f) / m;
+  const sf z = sf(dz) * r, x = sf(dx) * r;
+  const sf l = sf(sqrt_ss(float(z * z + x * x))) * m;
+  return float(sf(0.0f) < m ? l : sf(0.0f));
+}
+
 }  // namespace
 
 void init_dropoff(DropoffHunter& d) {
@@ -191,6 +200,15 @@ bool nearest_point(const DropoffHunter& d, const Vec3& a, Vec3* out) {
     best = d2;
   }
   return found;
+}
+
+bool drop_edge(const DropoffHunter& d, const Vec3& pos, float maxDist, float minHeight, float* dist, float* height) {
+  if (flat_len(d.dropStart.x - pos.x, d.dropStart.z - pos.z) >= d.aheadDist) return false;
+  const float e = flat_len(d.ref.x - pos.x, d.ref.z - pos.z);
+  if (minHeight >= d.dropHeight || e > maxDist) return false;
+  *dist = e;
+  *height = d.dropHeight;
+  return true;
 }
 
 }  // namespace msm2::dropoff

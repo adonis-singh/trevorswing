@@ -297,6 +297,7 @@ void patch_calls() {
 using Fn = MSABI void (*)(void*);
 using High = MSABI Vec3* (*)(void*, Vec3*, float, float);
 using Near = MSABI bool (*)(void*, const Vec3*, Vec3*, bool);
+using Edge = MSABI bool (*)(void*, float*, float*, float, float);
 
 // ---- Random states ------------------------------------------------------------------------------------
 
@@ -386,13 +387,14 @@ void compare_ops(ts::Checker& k, const std::vector<Op>& a, const std::vector<Op>
 struct Stats {
   uint64_t issues = 0, suspended = 0, velDir = 0, requestDir = 0, overrideDir = 0, sweeps = 0, rays = 0,
            collects = 0, notReady = 0, drops = 0, dropsNoFloor = 0, highs = 0, highFound = 0, nears = 0,
-           nearFound = 0, activates = 0;
+           nearFound = 0, activates = 0, edges = 0, edgeFound = 0;
 };
 
 struct Runner {
   Fn o_issue = (Fn)RVA(0xf0af60), o_collect = (Fn)RVA(0xf0c700), o_activate = (Fn)RVA(0xf0a980);
   High o_high = (High)RVA(0xf0bb50);
   Near o_near = (Near)RVA(0xf0b700);
+  Edge o_edge = (Edge)RVA(0xf0bdd0);
   std::unique_ptr<DropoffHunter> a = std::make_unique<DropoffHunter>(), b = std::make_unique<DropoffHunter>();
   TestProbes pa, pb;
   HostValues ha, hb;
@@ -487,17 +489,34 @@ struct Runner {
     st.nears++;
     st.nearFound += fa;
   }
+
+  // 0xf0bdd0 reads the actor matrix through comp +0x10.
+  void edge(ts::Checker& k, const DropoffHunter& in, const Vec3& hero, float maxDist, float minHeight, uint64_t i) {
+    *a = in;
+    wire(*a);
+    float m[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {hero.x, hero.y, hero.z, 1}};
+    g_fakes->matrix = &m[0][0];
+    float da = 11.0f, ha = 12.0f, db = 11.0f, hb = 12.0f;
+    const bool ea = o_edge(a.get(), &da, &ha, maxDist, minHeight);
+    const bool eb = drop_edge(in, hero, maxDist, minHeight, &db, &hb);
+    k.eq_u32(eb, ea, "drop edge found", i);
+    k.eq_bytes(span_of(&db, 4), span_of(&da, 4), "drop edge distance", i);
+    k.eq_bytes(span_of(&hb, 4), span_of(&ha, 4), "drop edge height", i);
+    st.edges++;
+    st.edgeFound += ea;
+  }
 };
 
 void print_stats(const std::string& s, const Stats& t) {
   std::printf("%s coverage: %llu activations, %llu issues (%llu suspended, %llu velocity dir, %llu requested dir, %llu override dir; "
               "%llu sweeps, %llu rays), %llu collects (%llu forward sweep not ready, %llu drop-offs, %llu without floor), "
-              "%llu highest-point queries (%llu found), %llu nearest-point queries (%llu found)\n",
+              "%llu highest-point queries (%llu found), %llu nearest-point queries (%llu found), %llu drop-edge queries (%llu found)\n",
               s.c_str(), (unsigned long long)t.activates, (unsigned long long)t.issues, (unsigned long long)t.suspended, (unsigned long long)t.velDir,
               (unsigned long long)t.requestDir, (unsigned long long)t.overrideDir, (unsigned long long)t.sweeps,
               (unsigned long long)t.rays, (unsigned long long)t.collects, (unsigned long long)t.notReady,
               (unsigned long long)t.drops, (unsigned long long)t.dropsNoFloor, (unsigned long long)t.highs,
-              (unsigned long long)t.highFound, (unsigned long long)t.nears, (unsigned long long)t.nearFound);
+              (unsigned long long)t.highFound, (unsigned long long)t.nears, (unsigned long long)t.nearFound,
+              (unsigned long long)t.edges, (unsigned long long)t.edgeFound);
 }
 
 int test_random(Runner& run) {
@@ -529,6 +548,16 @@ int test_random(Runner& run) {
     const float maxDist = r.chance(50) ? (r.chance(50) ? 16.0f : 8.0f) : r.uni(0.0f, 30.0f);
     const float minSq = r.chance(60) ? 0.0f : r.uni(0.0f, 100.0f);
     run.queries(k, q, hero, a, maxDist, minSq, i);
+    // Drop-offs near the hero, as the sprint mount asks (2, 0.5), and arbitrary limits.
+    DropoffHunter e = q;
+    if (r.chance(70)) {
+      e.dropStart = {hero.x + rfloat(r, -6, 6), rfloat(r, -5, 5), hero.z + rfloat(r, -6, 6)};
+      e.ref = {hero.x + rfloat(r, -3, 3), rfloat(r, -5, 5), hero.z + rfloat(r, -3, 3)};
+      e.aheadDist = r.chance(20) ? 100.0f : rfloat(r, 0, 8);
+      e.dropHeight = r.chance(20) ? -1.0f : r.chance(10) ? 1000000.0f : rfloat(r, -1, 4);
+    }
+    const bool game = r.chance(50);
+    run.edge(k, e, hero, game ? 2.0f : rfloat(r, 0, 5), game ? 0.5f : rfloat(r, -1, 2), i);
   }
   print_stats("random", run.st);
   return k.report();
@@ -568,6 +597,7 @@ int test_recorded(Runner& run, const ts::Recording& rec, const std::string& s) {
                   center, false, c.frame);
       const Vec3 hero = {hv.m[3][0], hv.m[3][1], hv.m[3][2]};
       run.queries(k, *d, hero, hero, i % 2 ? 16.0f : 8.0f, 0.0f, c.frame);
+      run.edge(k, *d, hero, 2.0f, 0.5f, c.frame);
       i++;
     }
   }
