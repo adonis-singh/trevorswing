@@ -8,6 +8,8 @@
 // queues' counts are 0 before the call and their worker counts (+0x4968 of 0x443beb8, 0x4440828, 0x4437478,
 // 0x4445198) are 0, so every queued callback runs on the calling thread in queue order; the job functions
 // 0x141e70 / 0x141f70 are then never reached (a call that reaches one stops and is counted as a fault at rva 0).
+// The bound import table is restored after each call's dumps. A call still running after 5 s (120 s with --trace)
+// is stopped and counted as a fault at address ~0 (loops over stale snapshot data).
 // --missing out: heap pages no dump or snapshot page covers and image .data pages no dump or snapshot page covers,
 // as live addresses, for gta_traffic_session.py's snapshot fetch.
 // --trace out: every call is single-stepped; the image instructions (RVAs, lift.py --executed) and indirect-call
@@ -15,6 +17,7 @@
 //   tse_vehai_replay <recording dir> <GTA5_Enhanced.dump.exe> [--calls N] [--missing out] [--trace out]
 #include <setjmp.h>
 #include <signal.h>
+#include <sys/time.h>
 #include <ucontext.h>
 
 #include <set>
@@ -99,6 +102,13 @@ bool indirect_call(uint64_t at) {
   const uint8_t* p = (const uint8_t*)at;
   if ((p[0] & 0xf0) == 0x40) p++;
   return p[0] == 0xff && ((p[1] >> 3) & 7) == 2;
+}
+
+void on_alarm(int, siginfo_t*, void* ctx) {
+  if (!g_in_call) return;
+  g_fault_rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
+  g_fault_addr = ~0ull;
+  siglongjmp(g_call_jmp, 1);
 }
 
 void on_trap(int, siginfo_t*, void* ctx) {
@@ -199,12 +209,29 @@ struct Memory {
   }
 };
 
-// Writable sections (.data/.bss) from the exe's section table.
-std::vector<Writable> writable_sections(const std::string& exe) {
+std::vector<uint8_t> pe_header(const std::string& exe) {
   FILE* f = std::fopen(exe.c_str(), "rb");
   std::vector<uint8_t> h(0x1000);
   if (!f || std::fread(h.data(), 1, h.size(), f) != h.size()) std::exit(2);
   std::fclose(f);
+  return h;
+}
+
+// The import address table (data directory 12) as bound by load_images; the live game's values (dumps, snapshot
+// pages of .data) point into the game process's DLLs.
+std::pair<uint64_t, std::vector<uint8_t>> bound_iat(const std::string& exe) {
+  auto h = pe_header(exe);
+  uint32_t lfanew, rva, size;
+  std::memcpy(&lfanew, &h[0x3c], 4);
+  std::memcpy(&rva, &h[lfanew + 24 + 0x70 + 12 * 8], 4);
+  std::memcpy(&size, &h[lfanew + 24 + 0x70 + 12 * 8 + 4], 4);
+  const uint8_t* p = (const uint8_t*)(g_exe.base + rva);
+  return {g_exe.base + rva, std::vector<uint8_t>(p, p + size)};
+}
+
+// Writable sections (.data/.bss) from the exe's section table.
+std::vector<Writable> writable_sections(const std::string& exe) {
+  auto h = pe_header(exe);
   uint32_t lfanew, rva, vsize, flags;
   uint16_t nsec, opt;
   std::memcpy(&lfanew, &h[0x3c], 4);
@@ -248,6 +275,7 @@ int main(int argc, char** argv) {
   auto snap = load_snap(std::string(argv[1]) + "/snap.bin");
   patch_jump(kJobCreate, (const void*)&stub_job);
   patch_jump(kJobEnqueue, (const void*)&stub_job);
+  auto [iat, iat_bound] = bound_iat(argv[2]);
 
   g_writable = writable_sections(argv[2]);
   auto& writable = g_writable;
@@ -260,7 +288,7 @@ int main(int argc, char** argv) {
         if ((uint64_t)dst >= w.lo && (uint64_t)dst < w.hi) {
           std::memcpy(dst, s.data.data(), 0x1000);
           rebase(dst, 0x1000, s.addr);
-          std::memcpy(w.pristine.data() + ((uint64_t)dst - w.lo), dst, 0x1000);
+          std::memcpy(w.pristine.data() + ((uint64_t)dst - w.lo), dst, std::min<uint64_t>(0x1000, w.hi - (uint64_t)dst));
           snap_data.insert((uint64_t)dst);
         }
     }
@@ -277,6 +305,11 @@ int main(int argc, char** argv) {
   st.sa_sigaction = on_trap;
   st.sa_flags = SA_SIGINFO | SA_ONSTACK;
   sigaction(SIGTRAP, &st, nullptr);
+  struct sigaction sal = {};
+  sal.sa_sigaction = on_alarm;
+  sal.sa_flags = SA_SIGINFO | SA_ONSTACK;
+  sigaction(SIGALRM, &sal, nullptr);
+  const itimerval watchdog = {{0, 0}, {trace_out ? 120 : 5, 0}}, off = {};
   thread_setup();
   std::set<uint64_t> executed;
   std::set<std::pair<uint64_t, uint64_t>> icalls;
@@ -293,6 +326,7 @@ int main(int argc, char** argv) {
     if (n++ == max_calls) break;
     for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
     auto heap = place_pre(c);
+    std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
     for (uint64_t q : kQueues) {
       std::memset((void*)(g_exe.base + q + kQueueCount), 0, 4);
       std::memset((void*)(g_exe.base + q + kQueueWorkers), 0, 4);
@@ -323,6 +357,7 @@ int main(int argc, char** argv) {
     g_in_call = true;
     bool faulted = sigsetjmp(g_call_jmp, 1) != 0;
     if (!faulted) {
+      setitimer(ITIMER_REAL, &watchdog, nullptr);
       Args a = {r.rcx, r.rdx, r.r8, r.r9, g_exe.va(kStep), trace_out != nullptr, r.xmm_u(2)};
       invoke(&a);
       for (size_t i = 0; i < posts.size(); i++)
@@ -331,6 +366,7 @@ int main(int argc, char** argv) {
       Args d = {0, 0, 0, 0, g_exe.va(kDrain), trace_out != nullptr, 0};
       invoke(&d);
     }
+    setitimer(ITIMER_REAL, &off, nullptr);
     g_in_call = false;
     for (auto& w : writable) mprotect((void*)(w.lo & ~0xfffull), w.hi - (w.lo & ~0xfffull), PROT_READ | PROT_WRITE);
     for (uint64_t p : g_missing_call) missing_pages[p]++;
