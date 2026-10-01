@@ -1,6 +1,5 @@
-"""Model-space positions of the joints the swing reads (port/anim/swing_anim.cpp SwingVars), per frame of every clip
-in a hero's animsets, for the graph pose (msm2::animgraph::Graph::JointPosition, hosted by
-gta/plugin/src/msm2host/swing_anim_graph.cpp).
+"""Model-space positions of the joints the hosted states read from the graph pose, per frame of every clip in a
+hero's animsets (msm2::animgraph::Graph::JointPosition, hosted by gta/plugin/src/msm2host/swing_anim_graph.cpp).
 
 Usage: data/venv/bin/python anim/bake_joints.py <peter|miles>
 
@@ -9,6 +8,7 @@ Joints, by the hash the game queries:
   0xe3a5e47f: JointB 0x2b15fe0 / JointAnim 0x28da620, a model locator (fn_2afcb10: sorted (hash, index) table in
              section 731cbc2e, 64-byte records in section 9f614fab, u32 parent joint at +0x8, 3x4 offset at +0x10);
              on Peter it is the aimTarget joint with an identity offset.
+  0xbc899af4 sync: 0x28da300 (a clip's joint at a time), the hero origin in the wall crawl Corner setup.
 Positions are forward kinematics of the clip's local tracks over the skeleton (bind locals where a clip has no
 track), row-vector, y up, z forward. Additive clips are not baked (the graph pose takes the base of additive blends).
 
@@ -32,6 +32,7 @@ from msm2lib.model import Skeleton, quat_to_mat  # noqa: E402
 
 CHEST = 0x23D65072
 AIM_LOCATOR = 0xE3A5E47F
+SYNC = 0xBC899AF4
 S_LOCATOR_INDEX = 0x731CBC2E
 S_LOCATORS = 0x9F614FAB
 
@@ -78,7 +79,8 @@ def main():
     d = dag()
     model = extract_by_name(HEROES[hero][1])
     sk = Skeleton(model)
-    joints = [(CHEST, sk.hashes.index(CHEST)), (AIM_LOCATOR, locator_joint(model, AIM_LOCATOR))]
+    joints = [(CHEST, sk.hashes.index(CHEST)), (AIM_LOCATOR, locator_joint(model, AIM_LOCATOR)),
+              (SYNC, sk.hashes.index(SYNC))]
     print("joints:", [(f"{h:#010x}", sk.names[j]) for h, j in joints])
     out = {}
     for animset in STACKS[hero]:
@@ -91,11 +93,12 @@ def main():
                 continue
             out[key] = np.stack([positions(sk, c, j) for _, j in joints])
     path = os.path.join(REPO, f"data/anim/graph/{hero}_joints.tsj")
-    with open(path, "wb") as f:
+    with open(path + ".tmp", "wb") as f:  # renamed into place: running hosts and tests read the file
         f.write(b"TSJOINT1" + struct.pack(f"<I{len(joints)}I", len(joints), *[h for h, _ in joints]))
         f.write(struct.pack("<I", len(out)))
         for key, p in sorted(out.items()):
             f.write(struct.pack("<II", key, p.shape[1]) + p.astype("<f4").tobytes())
+    os.replace(path + ".tmp", path)
     print(f"{path}: {len(out)} clips")
 
 
