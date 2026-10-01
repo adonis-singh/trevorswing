@@ -31,10 +31,9 @@ DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
 
 
 def fetch_snapshot(names, rounds=40):
-    """Pages ProcessPhysics, the write-back and 0x1b50640 need beyond the recordings: run the recorded pp_process, pp_post and pp_ground
-    calls on the original code
-    (tse_ped_dump_trace), read every page it reports missing from the live game with peek, repeat until nothing new
-    is missing. Heap addresses are this game process's, so this runs in the session that recorded them."""
+    """Pages ProcessPhysics, the write-back and 0x1b50640 need beyond the recordings: run the recorded pp_process,
+    pp_post and pp_ground calls on the original code (tse_ped_dump_trace), read every page it reports missing from
+    the live game with peek, repeat until nothing new is missing. Heap addresses are this game process's, so this runs in the session that recorded them."""
     base = int(ctl.send("base").split()[1], 16)
     have = set()
     if SNAP.exists():
