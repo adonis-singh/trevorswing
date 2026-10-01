@@ -67,3 +67,49 @@ Result on the test set plus dev anim2/anim3 sessions (2026-10-01, hero from sess
 
 To make the kicks exact, record the actor's fall-mode tag (0x28f3b50 on all callers, or the tag set at
 graph +0x50 at each request).
+
+## Clip events (TSAG0002)
+
+Animclip section 0xdbf17de9 = {u16 groupCount, u16 eventCount, u32 tableOff}; section 0x6962f7de = groupCount x
+{hash, -1}, the payload objects, and at 8*groupCount + tableOff eventCount x 16 B {u32 hash, u32 group, u16 kind,
+u16 time, u32 pl}. The payload object is at section start + pl*4: {u32 0, u32 type}, then (when it has fields) a
+serialized object (msm2lib.config layout, marker 0x03150044). Some pl are out of range; those events are skipped.
+Float members can be serialized as integers (SwingTroughEvent MaxRiseAngle 180 -> 180.0f in the recorded
+processor +0x238); `anim/graph_data.py` converts the known float members (FLOAT_FIELDS). TSAG0002 keeps the events
+of the 9 payload types InitAnim queries.
+
+Event time (0x293e8c0, bit-exact on the recorded answers): scale = D*F(0x37800080)/k; events with time >=
+trunc(((1/D)*end)*65535 + 0.5) are dropped; t = u*scale, folded into a segment of length D/segments, minus the
+start, normalised by the loop or remaining length and times the instance duration.
+
+Query 0x28d7820 -> 0x28db610 (instance at time 0, window end = duration - 1e-4) -> node dispatch 0x28d75c0.
+Blends merge child events (0x293a7b0, append 0x293cc30): factors fa = (op 2 or 3) ? 1 : 1-w, fc = op 3 ? 1 : w,
+thresholds 0x3efefeff / 0x3f008080; mode 2 drops B, mode 3 drops A, mode 5 keeps both unconditionally.
+
+Instance tags: each instance has its own tag set at instance +0x4e0 ({u16 flags, u16 count, +0xc sorted {key,
+value}}), which picks clip-group variants (e.g. FastFall kick clips have Kick/Flop events, ReverseFall ones do
+not). anim.spec dumps it (`itags`) on fn_3257000 and anim_ia_wing.
+
+## SwingProc_InitAnim 0x132b040 (port/anim/swing_initanim.cpp)
+
+Chooses the swing's classes and timings from the SwingAnimList (`anim/swing_anim_list.py` ->
+data/anim/graph/swinganims.tsal) with the game's xorshift128 (0xc149df8) and the selection globals 0xb24b668.
+Engine queries go through `SwingInitAnimEnv`; `msm2/animgraph_initanim.h` GraphInitAnimEnv answers the graph
+ones (a new instance per Instance(cls) as 0x28ce180 does, FirstEvent times, payload fields), the host the hero
+ones (chase, indoors, input axis 0x4453c00, character).
+
+Tests (tests/anim/initanim_test.cpp):
+- anim_initanim: every recorded call with the recorded engine answers, whole processor + selection state + RNG.
+  dev/anim-blend-ia1 55/55. The test set (testset.new, 10-01 04:35) has no InitAnim input dumps.
+- anim_initanim_table: host table vs the recorded list, 2585/2585.
+- anim_initanim_graph: the same calls with GraphInitAnimEnv (hero answers recorded): exact calls 2/2; calls
+  probing tag-dependent classes without recorded itags are counted as approx (9, all differ in the rise times
+  +0x21c..+0x22c).
+
+## GTA plugin
+
+`msm2host/swing_anim_graph.{h,cpp}` GraphSwingAnim (peter.tsag, peter_clips.tsv, swinganims.tsal) is the plugin's
+SwingAnim: ported.cpp ProcInit calls initAnim, the swing anim update drives the graph, and AnimDriver
+(`anim.{h,cpp}`, no natives) plays the newest layer-0 instance as its baked class clip (trevorswing@class)
+through a ClipSink (`anim_gta.{h,cpp}` for GTA). Offline (private tse_game copy, swing_street.pad): 816 frames,
+classes intro_2lh -> intro_flop_2lh -> web_swing_2rh_a -> kick_2rh_a -> intro_lh with the graph's blend times.
