@@ -2,7 +2,7 @@
 //   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --tuning <.tst>
 //            --anim-graph <data/anim/graph> [--frames-every N] [--cond 1300_EXTRASUNNY]
 // --gta is the player's GTA V Enhanced directory: its exe's data sections are mapped at boot (tse::mapGtaImage) for
-// the translated GTA systems.
+// the translated GTA systems, whose timers there (tse::timer) advance once per frame.
 // Replays a harness pad script (harness/pads/*.pad: frames buttons lt rt lx ly rx ry) at 60 Hz. The player ped starts
 // at the GTA position (ped origin); a fresh RT press hands it to the ported traversal (msm2host::makePorted, tuning
 // from gta/plugin/tools/tuning.py) as the GTA plugin's host does
@@ -25,6 +25,7 @@
 #include "swing_anim_graph.h"
 #include "tse/ambient.h"
 #include "tse/gta_image.h"
+#include "tse/gta_timer.h"
 #include "tse/renderer.h"
 
 using namespace tse;
@@ -47,6 +48,13 @@ mh::Mat4 followCamera(const StandInPed& p) {
     c.r[0] = {x.x, x.y, x.z, 0}, c.r[1] = {u.x, u.y, u.z, 0}, c.r[2] = {fz.x, fz.y, fz.z, 0}, c.r[3] = {eye.x, eye.y, eye.z, 1};
     return c;
 }
+
+// GTA's performance counter at 10 MHz, on the loop's 60 Hz frames
+constexpr uint64_t kCounterHz = 10000000;
+struct FrameCounter final : timer::TimerHost {
+    uint64_t frame = 0;
+    uint64_t counter() override { return frame * kCounterHz / 60; }
+};
 
 }  // namespace
 
@@ -71,6 +79,8 @@ int main(int argc, char** argv) {
     if (tuning.empty()) fatal("--tuning is required");
     if (animGraph.empty()) fatal("--anim-graph is required");
     mapGtaImage(gtaDir);
+    timer::timerInit(kCounterHz);
+    FrameCounter frameCounter;
     Cache cache(argv[1]);
     ambient::Ambient ambient(cache.timecycle, ambient::kPeekedSettings, {}, cond);
     auto groups = readIplGroups(argv[2]);
@@ -104,6 +114,8 @@ int main(int argc, char** argv) {
     mh::Output o{};
     for (size_t f = 0; f < pads.size(); f++) {
         const mh::Pad& pad = pads[f];
+        frameCounter.frame = f + 1;
+        timer::timerUpdate(frameCounter);
         mh::Mat4 cam = followCamera(ped);
         float fov = 50.0f;
         if (!active) {
@@ -135,7 +147,7 @@ int main(int argc, char** argv) {
             }
         }
         Vec3 ce = g(mh::row(cam, 3)), cf = g(mh::row(cam, 2));
-        ambient.step(dt, ce.z, ped.pos.z);
+        ambient.step(ce.z, ped.pos.z);
         ambient.fill(cond);
         Vec3 a = g(o.lineAnchor);
         std::fprintf(csv, "%zu,%s,%s,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.2f,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.1f,%.3f,%.3f,%.3f,0x%04x\n", f,

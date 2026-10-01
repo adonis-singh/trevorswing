@@ -1,6 +1,7 @@
 #include "tse/ambient.h"
 
 #include "tse/cache.h"
+#include "tse/gta_image.h"
 
 namespace tse::ambient {
 
@@ -15,6 +16,11 @@ int daysSince2000(const Clock& c) {
     return d;
 }
 
+template <class T>
+T image(uint64_t rva) {
+    return *reinterpret_cast<const T*>(gtaAddr(rva));
+}
+
 }  // namespace
 
 Ambient::Ambient(const CacheFile& timecycle, const WeatherSettings& s, const WeatherRng& seed, const Conditions& start)
@@ -25,16 +31,15 @@ Ambient::Ambient(const CacheFile& timecycle, const WeatherSettings& s, const Wea
     if (type == names.size()) fatal("weather.xml has no weather type " + start.weather);
     weatherSetOverride(weather, globals, type);
     weatherSetNowPersist(weather, globals, type);
-    clockSetTime(clock, start.hour, start.minute, start.second, timerMs);
+    clockSetTime(clock, start.hour, start.minute, start.second, image<uint32_t>(0x2e97268));
 }
 
-void Ambient::step(float dt, float cameraZ, float playerZ) {
-    realMs += static_cast<double>(dt) * 1000.0;
-    timerMs = static_cast<uint32_t>(realMs);
-    uint32_t frameMs = static_cast<uint32_t>(dt * 1000.0f);
-    clockUpdate(clock, {timerMs, false, 0});
-    WeatherFrame f{frameMs, dt, timerMs, playerZ, clock.hour, clock.minute, settings.skipRain, settings.dryRate,
-                   settings.temperature, cameraZ, settings.windScale, settings.cloudTransitionSec};
+void Ambient::step(float cameraZ, float playerZ) {
+    const uint32_t timerMs = image<uint32_t>(0x2e97268);
+    clockUpdate(clock, {timerMs, image<uint32_t>(0x2e97414) != 0, image<int32_t>(0x3e31acc)});
+    WeatherFrame f{image<uint32_t>(0x2e97278), image<float>(0x2e97274), timerMs, playerZ, clock.hour, clock.minute,
+                   settings.skipRain, settings.dryRate, settings.temperature, cameraZ, settings.windScale,
+                   settings.cloudTransitionSec};
     weatherUpdate(weather, globals, rng, f);
 }
 
@@ -44,7 +49,7 @@ void Ambient::fill(Conditions& c) const {
     c.nextWeather = weather.next == weather.prev ? std::string() : names[weather.next];
     c.weatherBlend = weather.next == weather.prev ? 0.0f : weather.interp;
     c.daysSince2000 = daysSince2000(clock);
-    c.timerMs = timerMs;
+    c.timerMs = image<uint32_t>(0x2e97268);
 }
 
 }  // namespace tse::ambient

@@ -23,9 +23,10 @@ public:
     // Starts as the harness's `time h m` and `weather X` commands leave GTA: SET_CLOCK_TIME, then
     // SET_OVERRIDE_WEATHER and SET_WEATHER_TYPE_NOW_PERSIST of start.weather, on the dump's date.
     Ambient(const CacheFile& timecycle, const WeatherSettings& settings, const WeatherRng& seed, const Conditions& start);
-    // One game frame of dt seconds. GTA's timer follows real time; its weather advances by trunc(timestep * 1000) ms
-    // (0x2e97278, written at 0x7c418f). cameraZ and playerZ as the weather reads them.
-    void step(float dt, float cameraZ, float playerZ);
+    // One game frame, after this frame's tse::timer::timerUpdate: the clock and weather read GTA's timers in the
+    // mapped image (game timer 0x2e97268, time step 0x2e97274, frame ms 0x2e97278, pause flags 0x2e97414..17).
+    // cameraZ and playerZ as the weather reads them.
+    void step(float cameraZ, float playerZ);
     void fill(Conditions& c) const;
 
     Clock clock;
@@ -34,8 +35,6 @@ public:
     WeatherRng rng;
     std::vector<std::string> names;  // weather type names, weather.xml order
     WeatherSettings settings;
-    uint32_t timerMs = 0;
-    double realMs = 0;
 };
 
 }  // namespace tse::ambient
