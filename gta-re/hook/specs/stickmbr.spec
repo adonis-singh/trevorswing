@@ -31,6 +31,10 @@ hook stick_mbr 18c1b90
   pre g_15f0d0_8eb [img+0x2e97778]+0x8eb 1
   post task @rcx 0x100
   max_calls_per_frame 2
+# 0x1b806f0(ped) -> rax: the CControl the stick is read from (ctl0 or ctl1 above), at the start of 0x18c1b90
+hook sm_1b806f0 1b806f0
+  callers 18c1be5-18c1be6
+  post regs
 # 0x1b5f3d0(ped, 0, 0, 0, 1, 1) -> al, for the player from 0x18c1b90 (ret 0x18c1c97) and from the current MBR update
 # 0x19087f0 (ret 0x19088bb, curmbr.spec)
 hook sm_1b5f3d0 1b5f3d0
