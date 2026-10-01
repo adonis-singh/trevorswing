@@ -4,7 +4,9 @@ the gta5 lock owner engine-world): loads frame, loco, phys, mover, clipeval and 
 pads of gta-re/pads/testset as data/recordings/gta/ew_<pad> with the wanted level held at 0, fetches the page
 snapshot, stops the game.
 
-  python3 engine/tools/gta_ew_session.py [pad ...]     (default: walk_stop run_stop sprint_stop turns terrain)
+  python3 engine/tools/gta_ew_session.py [pad ...] [rayset.json ...]
+      pads default to walk_stop run_stop sprint_stop turns terrain; each rayset is fired after the snapshot
+      (gta_rays.py run) into data/engine/rays/<rayset>_session/rays_gta.tsv
 """
 import os
 import struct
@@ -18,6 +20,7 @@ sys.path.insert(0, str(REPO / "gta/harness"))
 sys.path.insert(0, str(REPO / "gta-re"))
 import ctl  # noqa: E402
 import gtactl  # noqa: E402
+import gta_rays  # noqa: E402
 import session  # noqa: E402
 
 OWNER = "engine-world"
@@ -70,7 +73,9 @@ def fetch_snapshot(names, rounds=40):
 
 
 def main():
-    pads = sys.argv[1:] or ["walk_stop", "run_stop", "sprint_stop", "turns", "terrain"]
+    args = sys.argv[1:]
+    rays = [Path(a) for a in args if a.endswith(".json")]
+    pads = [a for a in args if not a.endswith(".json")] or ["walk_stop", "run_stop", "sprint_stop", "turns", "terrain"]
     session.OWNER = OWNER
     session.ENV = dict(os.environ, GTA_OWNER=OWNER)
     try:
@@ -95,6 +100,11 @@ def main():
             ctl.send("wait_script", timeout=600)
             print(n, ctl.send("rec_stop"), flush=True)
         fetch_snapshot([n for n in pads if n in ("walk_stop", "turns", "terrain")])
+        for r in rays:
+            out = REPO / "data/engine/rays" / f"{r.stem}_session"
+            out.mkdir(parents=True, exist_ok=True)
+            os.environ["TS_SESSION_DIR"] = str(out)
+            gta_rays.run(str(r))
     finally:
         session.stop()
 
