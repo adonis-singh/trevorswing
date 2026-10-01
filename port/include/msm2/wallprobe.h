@@ -144,8 +144,9 @@ static_assert(offsetof(WallContourProbe, fanA) == 0x1244 && offsetof(WallContour
 static_assert(offsetof(WallContourProbe, range) == 0x1974 && offsetof(WallContourProbe, contour) == 0x1a18);
 static_assert(offsetof(WallContourProbe, clearance) == 0x1c84 && sizeof(WallContourProbe) == 0x1ca8);
 
-// Collision filter of a request. MSM2 builds it with 0x2bcdee0(params, preset), ORs `addMask` into the preset's
-// mask (+6; 0xffff counts as 0), sets the hit limit with 0x2bce250 (+4, default 1) and always excludes the hero.
+// Collision filter of a request. MSM2 builds it with 0x2bcdee0(params, preset), ORs a nonzero `addMask` into the
+// preset's mask (+6; 0xffff counts as 0), sets the hit limit with 0x2bce250 (+4, default 1) and always excludes
+// the hero.
 struct Filter {
   uint8_t preset;
   uint16_t addMask;
@@ -163,6 +164,11 @@ struct World {
   // CollResult_HitEntityId 0x2bf17e0 for a handle with a nonzero generation byte: the entity's +0x68, or 0 when
   // the entity is gone or has flag 0x1000 at +0x5c.
   virtual uint32_t entity(uint32_t handle) = 0;
+  // 0x2beead0: the request behind h exists (index not 0xffff, generation nonzero, found), finished or not.
+  virtual bool live(uint32_t h) = 0;
+  // 0x2c00950: sweep answered in the same call; the hits or null.
+  virtual HitList* sweepNow(const Vec3& from, const Vec3& to, float radius, const Filter& f) = 0;
+  virtual float moverRadius() = 0;  // MoverStandard [cache+0xf8] +0x78
   virtual ~World() = default;
 };
 
@@ -172,6 +178,8 @@ void issue_taps(WallContourProbe& p, World& w);    // 0xf53160 IssueProbeTapTest
 void collect_taps(WallContourProbe& p, World& w);  // 0xf55ae0
 void issue_ground(WallContourProbe& p, World& w);  // 0xf51430 IssueGroundTest
 void collect_ground(WallContourProbe& p, World& w);  // 0xf53b60
+// 0xf56700 UpdatePillSpaceTest: clearance in front of the hero (+0x1c84..+0x1c9c), five sweeps at +0x1c70.
+void update_clearance(WallContourProbe& p, World& w, float dt);
 void sort_hits(HitList& r);                   // 0x2bf1b90
 
 }  // namespace msm2::wallprobe

@@ -10,6 +10,7 @@ namespace msm2::wallprobe {
 using msm2::detail::V3s;
 using msm2::detail::S;
 using msm2::detail::V3;
+using msm2::detail::F;
 
 namespace {
 
@@ -340,6 +341,91 @@ void collect_ground(WallContourProbe& p, World& w) {
     if (nonzero(n.x) || nonzero(n.y) || nonzero(n.z)) p.wallNormal = SlerpDir(p.wallNormal, n, 0.33f);
   p.valid1 = R[1] ? uint8_t((p.wallFlags[1] >> 7) & 1) : 0;
   p.valid2 = R[2] ? uint8_t((p.wallFlags[2] >> 7) & 1) : 0;
+}
+
+void update_clearance(WallContourProbe& p, World& w, float dt) {
+  if (!p.clearFirst && !p.clearPending) return;
+  p.clearPending = 0;
+  p.height = cfg(w, 0xb4);
+  p.heightBase = cfg(w, 0xb0);
+  p.radius = w.moverRadius();
+  const sf k = p.wallTimeOn ? fmin_sse(fmax_sse((sf(p.wallTime) - sf(0.1f)) * sf(F(0x409fffff)), sf(0.0f)), sf(1.0f))
+                            : sf(1.0f);
+  const Vec3 a = w.actorPosition();
+  const sf az = sf(a.z) - p.offset.z, ay = sf(a.y) - p.offset.y, ax = sf(a.x) - p.offset.x;
+  const sf hk = k * sf(0.95f), hk2 = k * sf(F(0x3f0ccccc)) + sf(0.75f);
+  const sf H = (sf(p.height) - p.heightBase) + sf(0.05f);
+  const float rad = float(sf(p.radius) * sf(0.5f));
+  const sf nx = p.normal.x, ny = p.normal.y, nz = p.normal.z;
+  sf sz = -nx, sx = nz;
+  const sf m = fmax_sse(fabs_bits(nz), fmax_sse(fabs_bits(sz), sf(0.0f)));
+  if (m > sf(0.0f)) {
+    const sf inv = sf(1.0f) / m;
+    const sf z = inv * sz, x = inv * nz;
+    const sf r = sf(1.0f) / sqrt_ss(x * x + z * z);
+    sz = r * z, sx = r * x;
+  }
+  const sf ozr = sz * rad, oxr = sx * rad;
+  const sf d = sf(rad) + H;
+  const sf yd = ny * d, zc = nz * d + az, xc = nx * d + ax;
+  // Pill sweeps on either side of the hero, 4 m out along the wall normal.
+  const Vec3 A = {float(oxr + xc), float(((ay + hk) + yd) - sf(0.25f)), float(ozr + zc)};
+  const Vec3 B = {float(xc - oxr), float(yd + (ay + hk2)), float(zc - ozr)};
+  const sf four = 4.0f;
+  const sf fz = nz * four, fy = four * ny, fx = four * nx;
+  const Vec3 A2 = {float(fx + A.x), float(fy + A.y), float(fz + A.z)};
+  const Vec3 B2 = {float(fx + B.x), float(fy + B.y), float(fz + B.z)};
+  const Filter f = {3, 0, 1};
+  HitList* r[4] = {};
+  if (p.clearFirst) {
+    r[0] = w.sweepNow(A, A2, rad, f);
+    r[1] = w.sweepNow(B, B2, rad, f);
+  } else {
+    for (int i = 0; i < 4; i++) r[i] = w.result(p.clearHandle[1 + i]);
+  }
+  sf clear = four;
+  for (HitList* h : r) {
+    if (!h) continue;
+    const Vec3& q = h->hits[0].pos;
+    const sf c = ((sf(q.x) - ax) * p.normal.x + (sf(q.y) - ay) * p.normal.y) + (sf(q.z) - az) * p.normal.z;
+    clear = fmin_sse(c, clear);
+  }
+  sf lift = 0.25f;
+  if (w.live(p.clearHandle[0])) {
+    if (HitList* h = w.result(p.clearHandle[0])) {
+      const Vec3& q = h->hits[0].pos;
+      const sf u = ((sf(q.x) - ax) * p.up.x + (sf(q.y) - ay) * p.up.y) + (sf(q.z) - az) * p.up.z;
+      lift = fmin_sse(fmax_sse((u - p.radius) - sf(0.05f), sf(0.0f)), sf(0.75f));
+    } else {
+      lift = 0.75f;
+    }
+  }
+  // Up sweep from in front of the hero; its hit lifts the pill sweeps of the next frame.
+  const sf d2 = sf(0.25f) + H;
+  const sf yb = ay + d2 * p.normal.y;
+  const Vec3 C = {float(d2 * p.normal.x + ax), float(yb + sf(1.0f)), float(az + d2 * p.normal.z)};
+  const Vec3 E = {float(four * p.up.x + C.x), float((four * p.up.y + yb) + sf(1.0f)), float(four * p.up.z + C.z)};
+  p.clearHandle[0] = w.sweep(C, E, 0.25f, f);
+  p.clearHandle[1] = w.sweep(A, A2, rad, f);
+  p.clearHandle[2] = w.sweep(B, B2, rad, f);
+  p.clearPending = 1;
+  const sf lz = lift * p.up.z, ly = lift * p.up.y, lx = lift * p.up.x;
+  auto lifted = [&](const Vec3& v) { return Vec3{float(lx + v.x), float(ly + v.y), float(lz + v.z)}; };
+  p.clearHandle[3] = w.sweep(lifted(A), lifted(A2), rad, f);
+  p.clearHandle[4] = w.sweep(lifted(B), lifted(B2), rad, f);
+  const sf r0 = p.radius;
+  const sf hr = (sf(p.height) - p.heightBase) + r0;
+  const sf target = fmin_sse(fmax_sse(hr, sf(0.0f)), fmax_sse((clear - r0) - sf(0.05f), sf(0.0f)));
+  p.clearRaw = float(clear);
+  p.clearTarget = float(target);
+  if (!p.clearFirst && !(sf(p.clearance) > target)) {
+    p.clearTimer = float(sf(dt) + p.clearTimer);
+    if (sf(p.clearTimer) > sf(0.1f)) p.clearance = MoveTowards(p.clearance, float(target), 3.0f, dt);
+  } else {
+    p.clearance = float(target);
+    p.clearTimer = 0.0f;
+  }
+  p.clearFirst = 0;
 }
 
 }  // namespace msm2::wallprobe
