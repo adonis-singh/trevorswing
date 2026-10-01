@@ -17,7 +17,7 @@
 //   tse_vehphys_replay <recording dir> <GTA5_Enhanced.dump.exe> [--hook NAME --rva RVA] [--skip K] [--calls N] [--missing out]
 //                      [--trace out]
 //                      [--touched out]
-//                      [--concurrent label:+off,...] [--port] [--loop out [--lifted]]
+//                      [--concurrent label:+off,...] [--port] [--loop out [--lifted] [--watch "hook label +off"]]
 // --port: after the original, the call's memory is set up again and the translation (tse::veh) runs on it; every
 // mapped heap page and the writable sections must then equal what the original left.
 // Arguments: rcx, rdx, r8, r9 and xmm0-3 as recorded. A call still running after 0.3 s (120 s with --trace) is stopped
@@ -337,29 +337,46 @@ std::vector<Writable> writable_sections(const std::string& exe) {
 }
 
 // --loop out: the vehicle's physics step on persistent memory, in recorded order: ProcessPhysics, the integrator job,
-// probe prepare and consume, the collider integration of the vehicle's collider (0x1077ec0 on a one-collider copy of
-// the job the recorded veh_vel ran in), the wheel contacts and the post-simulation calls 0xe0ad80 / 0xdf1920. Memory
-// is the snapshot and every heap dump, with the first ProcessPhysics call's graph as the start state. Before each
-// call its pre dumps are compared word by word with memory (graph and stack dumps are not), then applied; a word that
+// probe prepare and consume, the collider integration of the vehicle's collider (0x1077ec0 modes 0 and 1 on a
+// one-collider copy of the job the recorded veh_vel ran in, compared with the job's post dumps after it), the wheel
+// contacts, the simulator's matrix copy 0x10767e0 and the post-simulation calls 0xe0ad80 / 0xdf1920. Memory is the
+// snapshot and every heap dump, with the first ProcessPhysics call's graph as the start state. Before each call its
+// pre dumps are compared word by word with memory (graph and stack dumps are not), then applied; a word that
 // differs was written outside these functions between the calls: an input the engine's host must produce. With
 // --lifted the translations run where there is one. out lists per word: hook label +offset, calls differing, calls
-// compared, the first difference (frame, memory, recorded).
+// compared, the first difference (frame, memory, recorded). Dumps on the calling thread's stack (within 64 KB of
+// rsp) are not compared. --watch "hook label +off" prints, for every event whose dumps cover that word, memory
+// before and after the call and the recorded pre and post values.
 int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_t iat,
-            const std::vector<uint8_t>& iat_bound, const char* out, bool lifted) {
+            const std::vector<uint8_t>& iat_bound, const char* out, bool lifted, const char* watch) {
   auto idx = [&](const ts::CallRecord* r) { return (size_t)(r - rec.records.data()); };
   static const std::map<std::string, uint64_t> kHooks = {
       {"veh_physics", 0xdb8a00}, {"veh_integrate", 0xf27cf0}, {"veh_probe_prep", 0xddd050}, {"veh_probe", 0xddd700},
-      {"veh_contact", 0xea58a0}, {"veh_vel", 0x1077ec0},      {"veh_post", 0xe0ad80},        {"veh_post2", 0xdf1920}};
+      {"veh_contact", 0xea58a0}, {"veh_vel", 0x1077ec0},      {"veh_post", 0xe0ad80},        {"veh_post2", 0xdf1920},
+      {"veh_lastmat", 0x10767e0}};
   std::vector<ts::Call> events, jobs = rec.calls("veh_coljob");
   for (auto& [h, rva_] : kHooks)
     for (auto& c : rec.calls(h))
       if (c.pre && c.post) events.push_back(c);
   std::sort(events.begin(), events.end(), [&](auto& a, auto& b) { return idx(a.pre) < idx(b.pre); });
+  // the vehicle's graph (ProcessPhysics) is state, the start state only; other hooks' graphs (the contact's
+  // collision bounds) are world inputs, applied like dumps
   auto is_graph = [](const ts::Call& c, const ts::Dump* d) {
+    for (auto& dd : c.hook->dumps)
+      if (dd.id == d->id) return dd.kind == 2 && c.hook->name == "veh_physics";
+    return false;
+  };
+  auto any_graph = [](const ts::Call& c, const ts::Dump* d) {
     for (auto& dd : c.hook->dumps)
       if (dd.id == d->id) return dd.kind == 2;
     return false;
   };
+  // events made inside another event on the same thread (0xdf1920 from ProcessPhysics) run as part of it
+  std::map<size_t, std::string> nested_in;
+  for (auto& c : events)
+    for (auto& p : events)
+      if (&p != &c && p.pre->tid == c.pre->tid && idx(p.pre) < idx(c.pre) && idx(c.post) < idx(p.post))
+        nested_in[idx(c.pre)] = p.hook->name;
   // the enclosing collider job of each veh_vel call
   std::map<size_t, const ts::Call*> job_of;
   for (auto& c : events)
@@ -411,6 +428,30 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
       }
     }
   };
+  uint64_t watch_addr = 0;
+  if (watch) {
+    char wh[64], wl[64];
+    unsigned long wo;
+    if (std::sscanf(watch, "%63s %63s +%lx", wh, wl, &wo) != 3) {
+      std::fprintf(stderr, "--watch: \"hook label +off\"\n");
+      std::exit(2);
+    }
+    for (auto& c : events)
+      for (auto* d : memory_dumps(*c.pre))
+        if (!watch_addr && c.hook->name == wh && label_of(c, d->id) == wl) watch_addr = d->addr + wo;
+    if (!watch_addr) {
+      std::fprintf(stderr, "--watch: no dump %s of %s\n", wl, wh);
+      std::exit(2);
+    }
+  }
+  auto recorded_at = [&](const ts::CallRecord& r, uint32_t& v) {
+    for (auto& d : r.dumps)
+      if (d.ok && d.kind == 0 && watch_addr >= d.addr && watch_addr + 4 <= d.addr + d.data.size()) {
+        std::memcpy(&v, d.data.data() + (watch_addr - d.addr), 4);
+        return true;
+      }
+    return false;
+  };
   alignas(16) static uint8_t job_copy[0x110];
   static uint32_t counter;
   static uint16_t index;
@@ -422,6 +463,10 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
     const std::string& h = c.hook->name;
     auto& r = c.pre_regs();
     const ts::Call* job = nullptr;
+    if (auto it = nested_in.find(idx(c.pre)); it != nested_in.end()) {
+      stops[h + " inside " + it->second]++;
+      continue;
+    }
     if (h == "veh_vel") {
       auto it = job_of.find(idx(c.pre));
       if (it == job_of.end()) {
@@ -431,9 +476,12 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
       job = it->second;
       for (auto* d : memory_dumps(*job->pre)) apply(d);
     }
+    uint32_t watch_before = 0;
+    if (watch_addr) std::memcpy(&watch_before, dst(watch_addr), 4);
     for (auto* d : memory_dumps(*c.pre)) {
-      std::string label = label_of(c, d->id);
-      if (!is_graph(c, d) && label != "stk") compare(c, d);
+      if (job) break;  // taken inside the job, which runs from its start
+      bool on_stack = d->addr + 0x10000 > r.rsp && d->addr < r.rsp + 0x10000;
+      if (!any_graph(c, d) && !on_stack) compare(c, d);
       if (!is_graph(c, d)) apply(d);
     }
     std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
@@ -478,6 +526,17 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
                     (unsigned long)g_fault_addr);
     if (unreached || faulted) stops[k]++;
     else ran[h + (port ? " (translation)" : " (original)")]++;
+    if (job && !unreached && !faulted)
+      for (auto* d : memory_dumps(*job->post)) compare(*job, d);
+    uint32_t v, after;
+    char pre_s[16] = "-", post_s[16] = "-";
+    if (watch_addr && recorded_at(*c.pre, v)) std::snprintf(pre_s, sizeof pre_s, "%08x", v);
+    if (watch_addr && recorded_at(*c.post, v)) std::snprintf(post_s, sizeof post_s, "%08x", v);
+    if (pre_s[0] != '-' || post_s[0] != '-') {
+      std::memcpy(&after, dst(watch_addr), 4);
+      std::printf("watch %-15s frame %lu tid %u: memory %08x -> %08x, recorded %s -> %s\n", h.c_str(),
+                  (unsigned long)c.frame, (unsigned)c.pre->tid, watch_before, after, pre_s, post_s);
+    }
   }
   for (auto& [h, n] : ran) std::printf("ran %s: %lu calls\n", h.c_str(), (unsigned long)n);
   for (auto& [h, n] : stops) std::printf("stopped %s: %lu calls\n", h.c_str(), (unsigned long)n);
@@ -514,6 +573,7 @@ int main(int argc, char** argv) {
   const char* trace_out = nullptr;
   const char* touched_out = nullptr;
   const char* loop_out = nullptr;
+  const char* watch = nullptr;
   bool port = false, lifted = false;
   for (int i = 3; i < argc; i += 2) {
     if (i + 1 == argc && std::strcmp(argv[i], "--port") && std::strcmp(argv[i], "--lifted")) {
@@ -541,6 +601,7 @@ int main(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--trace")) trace_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--touched")) touched_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--loop")) loop_out = argv[i + 1];
+    else if (!std::strcmp(argv[i], "--watch")) watch = argv[i + 1];
     else if (!std::strcmp(argv[i], "--lifted")) {
       lifted = true;
       i--;
@@ -614,7 +675,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   for (auto& slot : tse::veh::gTebStore.slots) slot = (uint64_t)g_tls_block;  // the original's thread-locals
-  if (loop_out) return runLoop(rec, snap, iat, iat_bound, loop_out, lifted);
+  if (loop_out) return runLoop(rec, snap, iat, iat_bound, loop_out, lifted, watch);
   std::map<uint64_t, uint64_t> port_unreached;
   size_t calls_faulted = 0;
   uint64_t port_calls = 0;

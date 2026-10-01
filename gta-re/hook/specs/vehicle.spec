@@ -279,6 +279,16 @@ hook veh_coljob 1077ec0
   post col [[[[[img+0x434a958]+8]+0xd10]+0x50]+0x50] 0x400
   post inst [[[[[[img+0x434a958]+8]+0xd10]+0x50]+0x50]+0x18] 0x60
   max_calls_per_frame 128
+# the simulator's copy of the instance matrix into the collider (+0x140 current, +0x180 last), per active collider
+# from 0x1080ae0 in phSimulator::Update 0x1049a80, after the wheel contacts
+hook veh_lastmat 10767e0
+  when rcx == [[[[[img+0x434a958]+8]+0xd10]+0x50]+0x50]
+  pre regs
+  pre col rcx 0x400
+  pre inst [rcx+0x18] 0x60
+  pre arch [[rcx+0x18]+0x10] 0x100
+  post col @rcx 0x400
+  max_calls_per_frame 8
 hook veh_vel 10768f0
   when rcx == [[[[[img+0x434a958]+8]+0xd10]+0x50]+0x50]
   pre regs
