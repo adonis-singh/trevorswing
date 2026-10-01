@@ -15,10 +15,14 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   d8afd390 accept the value at exit when the spec dumps it (`post hero [[@rcx+0x10]] 0x80` on pf_post, `post
   comp [@rdx+0x58] 0x90` on pb_build/pa_build, handed to msm2-harness 22:00); until then they stay mismatches.
   launch_wall EMPTY: no ZipToWall in the set.
-  (b) GTA: launch6-20261001-180624 (demo_launch.py air) has two point launches with launch jumps and a
-  grounded hand-back. Ground point launch (08fccc1a): `demo_launch.py ground` (3ec23d70) is queued as session
-  launch7 (`data/tmp/gta_lp7.sh`: ground, air, then `sbs_host.py run sbs/point_launch.json`). Offline with
-  swing-host's ebba9a72: data/tmp/lp_tg/ground_launch.pad at heading 200 gives point_launch@40 -> launch_jump@132.
+  (b) GTA: launch6-20261001-180624 and launch8-20261001-225142 (demo_launch.py air): two point launches with
+  launch jumps and a grounded hand-back. Ground point launch (08fccc1a): `demo_launch.py ground` gives gta jump
+  gta in launch7/launch9, because host.cpp:153 skips ground() while IS_PLAYER_FREE_AIMING and GTA's LT aims on
+  foot (proposed to gta-host 23:25: disable INPUT_AIM 25 in traversal mode, drop !aiming). Offline the launch
+  takes with GTA's recorded camera (pitch -3 and -8.8), so the camera is not it. Offline with swing-host's
+  ebba9a72: data/tmp/lp_tg/ground_launch.pad at heading 200 gives point_launch@40 -> launch_jump@132.
+  Side-by-side: launch9-20261001-225649 recorded sbs_point_launch.mkv; `sbs_host.py render <session>
+  point_launch` fails on sidebyside's latency range check (103.9 ms), reported.
   (c) HostLaunch root records and facing come from SwingAnim::rootMotion / anim::RequestFacing (5d029b88,
   ca692ed8). Left: the graph +0x48 root hold, the intro probe (never reached in a recording).
   (d) ZipToWall is MSM2-only. From the asset DAG, the only open-world zone placing ZipToWallMarkup
