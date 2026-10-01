@@ -413,8 +413,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     std::printf("%s: %zu pages\n", call.hook, pre.size());
 
     ts::Regs entry = r;
-    for (uint64_t* q = &entry.rax; q <= &entry.r15; ++q)
-        if (in_live(*q)) *q = *q - g_live + g_exe.base;
+    for (uint64_t* q = &entry.rax; q <= &entry.r15; ++q) *q = (uint64_t)mapped(*q);
     g_entryRsp = r.rsp;
     // Each run starts from pre.bin with the stack below the entry rsp filled from seed.
     auto run = [&](uint64_t seed, const std::function<void()>& body) {
