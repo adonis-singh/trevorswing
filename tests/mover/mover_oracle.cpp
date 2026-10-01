@@ -1,10 +1,10 @@
 // Oracle test of port/mover: runs the original MoveProcessorGroundStandard probe issue vf10 0x3529830 and collect
 // vf11 0x352a330 (with vf16 0x3528cf0 and vf17 0x3528f10 through the processor's vtable) and the MoverStandard
-// movement mode vf18 0x350ec00 and ground state vf26 0x350ff60 (vf18 through the mover's vtable) from
+// movement mode vf18 0x350ec00, ground state vf26 0x350ff60 (vf18 through the mover's vtable) and publish 0x3513d10 from
 // Spider-Man2.exe (mapped at 0x140000000), with 0x352b260, RotateAxisAngle 0x3129160, AngleBetween 0x31272c0,
 // Normalize 0x38a3d0, MoveTowards 0x3113c10, the record clear 0x350a890 and ucrtbase cosf/powf real and every engine
 // call patched to a recorder answering from the step's answers; the port answers from the same answers. Each case
-// runs a random sequence of issues, collects, modes and ground states on one processor and mover. Compared after
+// runs a random sequence of issues, collects, modes, ground states and publishes on one processor and mover. Compared after
 // every step:
 // the ordered logs of the calls with effects, with their arguments, the processor, the mover, the collision results
 // the steps wrote, the material component and the mode.
@@ -232,6 +232,9 @@ struct Ans {
   bool groundProc;  // mover +0x760 resolves to the processor
   uint16_t mask;
   float dt;
+  Vec3 actorPos, vel;
+  bool velComp;
+  uint32_t frameId;
 };
 
 Ans g_a;
@@ -252,6 +255,7 @@ uint8_t g_owner;  // 0x3522d10 result
 void* g_vtbl[18];
 void* g_mvtbl[27];  // MoverStandard vtable: vf18 the exe's
 alignas(16) uint8_t g_msg[0x140];
+alignas(16) uint8_t g_velcomp[0x10];
 const uint32_t kHandle = 0x5a5a1234;
 const uint32_t kMsgUnset = 0xdeadbeef;
 
@@ -433,6 +437,19 @@ MSABI void* o_post(void* sys, uint32_t hash, uint32_t h, uint32_t* hp, uint32_t 
   wr(g_msg, 0x138, kMsgUnset);
   return g_msg;
 }
+MSABI const Vec3* o_actorpos(void* a) {
+  if (a != g_actor) std::abort();
+  return &g_a.actorPos;
+}
+MSABI void* o_velcomp(void* h) {
+  if (h != g_mover + 0x740) std::abort();
+  return g_a.velComp ? g_velcomp : nullptr;
+}
+MSABI Vec3* o_vel(void* c, Vec3* out) {
+  if (c != g_velcomp) std::abort();
+  *out = g_a.vel;
+  return out;
+}
 MSABI void o_msgxform(void* p, const Mat4* xf, uint64_t one) {
   g_olog.add(kMsgXform, W(uint32_t(p == g_msg + 0x48), *xf, uint32_t(one & 0xff), rd<uint32_t>(g_msg, 0x138),
                           rd<uint64_t>(g_msg, 8), rd<uint64_t>(g_msg, 0x18)));
@@ -477,6 +494,8 @@ void install() {
       {0x350ffb8, (void*)&o_dt}, {0x3510306, (void*)&o_handle}, {0x351038f, (void*)&o_handle},
       {0x351035a, (void*)&o_post}, {0x35103e3, (void*)&o_post}, {0x35103f3, (void*)&o_xform},
       {0x3510402, (void*)&o_msgxform},
+      // publish 0x3513d10
+      {0x3513d57, (void*)&o_actorpos}, {0x35140d6, (void*)&o_velcomp}, {0x35140e8, (void*)&o_vel},
   };
   for (const P& p : patches) patch_call(p.site, p.fn);
   g_vtbl[12] = (void*)&o_vf12;
@@ -623,6 +642,9 @@ struct PortWorld final : mover::MoverWorld {
   }
   void LeftGround() override { message(0xcba7688f, kMsgUnset, 0); }
   void Landed(uint32_t material) override { message(0x16df9b41, material, 0x200); }
+  Vec3 ActorPosition() override { return a.actorPos; }
+  Vec3 Velocity() override { return a.velComp ? a.vel : Vec3{0, 0, 0}; }
+  uint32_t FrameId() override { return a.frameId; }
 };
 
 uint8_t flagByte(Rng& r) { return r.chance(60) ? 0 : r.chance(90) ? 1 : uint8_t(r.next()); }
@@ -737,6 +759,12 @@ void make_state(Rng& r) {
   g_mover[0x714] = uint8_t(r.next() % 2);
   g_mover[0x715] = uint8_t(r.next() % 2);
   g_mover[0x745] = flagByte(r);
+  // publish inputs
+  for (size_t rec : {0x250u, 0x27cu})
+    wr(g_mover, rec + 0x08, r.chance(70) ? Vec3{tgt.x + r.f(3.0f), tgt.y + r.f(3.0f), tgt.z + r.f(3.0f)} : r.v(50.0f));
+  g_mover[0x278] = flagByte(r);
+  g_mover[0x2a8] = flagByte(r);
+  if (r.chance(50)) wr(g_mover, 0x140, Vec3{r.f(0.01f), r.f(0.01f), r.f(0.01f)});
   if (r.chance(15)) {  // rollback preconditions: was standing, flags 0x40000 without 0x7, no 0xc0
     g_mover[0x716] = 0;
     wr(g_mover, 0x154, (rd<uint32_t>(g_mover, 0x154) & ~0x40007u) | 0x40000u);
@@ -807,10 +835,20 @@ void make_ans(Rng& r, Ans& a) {
   a.groundProc = r.chance(80);
   a.mask = r.chance(20) ? 0 : uint16_t(r.next());
   a.dt = r.chance(85) ? r.uni(0.008f, 0.05f) : r.f(0.1f);
+  const Vec3 mp = rd<Vec3>(g_mover, 0x110), snap = rd<Vec3>(g_mover, 0x140);
+  switch (r.next() % 3) {
+    case 0: a.actorPos = {mp.x + snap.x + r.f(0.003f), mp.y + snap.y + r.f(0.003f), mp.z + snap.z + r.f(0.003f)}; break;
+    case 1: a.actorPos = {mp.x + r.f(1.0f), mp.y + r.f(1.0f), mp.z + r.f(1.0f)}; break;
+    default: a.actorPos = r.v(50.0f); break;
+  }
+  a.velComp = r.chance(70);
+  a.vel = r.v(20.0f);
+  a.frameId = uint32_t(r.next());
 }
 
 void apply(const Ans& a) {
   *(uint8_t*)RVA(0xc10e6f0) = a.paused;
+  wr((uint8_t*)RVA(0xc10e6f4), 0, a.frameId);
   wr(g_actor, 0, a.body ? (void*)g_body : nullptr);
   wr(g_body, 0x10, a.row1);
   wr(g_body, 0x74, a.scale);
@@ -846,7 +884,7 @@ int main(int argc, char** argv) {
   for (uint32_t& t : g_table) t = 0;
   Rng r(seed);
   for (uint32_t& t : g_table) t = uint32_t(r.next());
-  long modes[3] = {}, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0;
+  long modes[3] = {}, publishes = 0, snapped = 0, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0;
   mover::GroundProc ps;
   mover::MoverStandard pm;
   FakeResult pres[10];
@@ -865,13 +903,20 @@ int main(int argc, char** argv) {
       PortWorld pw(g_a, &pm, pres, &pcomp, ps.req);
       g_olog.calls.clear();
       const int pick = int(r.next() % 100);
-      const bool collect = pick < 40, mode = pick >= 65 && pick < 80, state = pick >= 80;
+      const bool collect = pick < 35, mode = pick >= 60 && pick < 72, state = pick >= 72 && pick < 90,
+                 publish = pick >= 90;
       const bool as = r.chance(60);
       int omode = 0, pmode = 0;
       if (collect) {
         ((MSABI void (*)(void*))RVA(0x352a330))(g_P);
         mover::GroundCollect(ps, pw);
         ++collects;
+      } else if (publish) {
+        const uint32_t f0 = pm.flags;
+        ((MSABI void (*)(void*))RVA(0x3513d10))(g_mover);
+        mover::Publish(pm, pw);
+        ++publishes;
+        snapped += (f0 & 0x20000000) && !std::memcmp(&pm.actorDelta, &pm.snapDelta, 12);
       } else if (state) {
         ((MSABI void (*)(void*))RVA(0x350ff60))(g_mover);
         mover::GroundState(pm, pw);
@@ -899,7 +944,7 @@ int main(int argc, char** argv) {
         continue;
       ++bad;
       std::fprintf(stderr, "case %ld step %d (%s, async %d): calls %zu/%zu, comp %08x/%08x, mode %d/%d\n", i, k,
-                   collect ? "collect" : state ? "state" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
+                   collect ? "collect" : publish ? "publish" : state ? "state" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
                    rd<uint32_t>(g_comp, 0x24c), pcomp, omode, pmode);
       dump_diff("proc", g_P, (const uint8_t*)&ps, sizeof ps);
       dump_diff("mover", g_mover, (const uint8_t*)&pm, sizeof pm);
@@ -911,8 +956,8 @@ int main(int argc, char** argv) {
   }
   std::printf("mover_oracle: %ld cases, %ld issues, %ld collects (%ld found ground, %ld sweep normals replaced, "
               "%ld move target snaps, %ld platform finds), modes %ld standing %ld unstandable %ld airborne, "
-              "%ld ground states (%ld rollbacks, %ld eased), %ld mismatches\n",
+              "%ld ground states (%ld rollbacks, %ld eased), %ld publishes (%ld snapped), %ld mismatches\n",
               n, issues, collects, found, normals, snaps, paths, modes[0], modes[1], modes[2], states, rollbacks, eased,
-              bad);
+              publishes, snapped, bad);
   return bad ? 1 : 0;
 }

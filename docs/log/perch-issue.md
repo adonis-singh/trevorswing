@@ -379,6 +379,10 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   states (1,817 rollbacks, 51,727 eased targets), 0 mismatches, also at seed 0x9876543210; 11/14 mutations caught,
   the 3 survivors reorder operands. The snapshot is 0x164 bytes (+0x158..+0x2bc), not 0x1e4. The oracles' Rng
   starts at seed * golden and steps by golden, so seed 7 is seed 1 shifted by six draws; use distant seeds.
+- Publish (0x3513d10) ported: the frame record +0x2c8..+0x462 in MoverStandard (SurfaceRecord for +0x250 and +0x27c,
+  whose valid bytes sit at different distances). mover_oracle adds it as a fifth step: 1M cases, 250k publishes
+  (16,955 with the snap delta), 0 mismatches at seeds 1 and 0x9876543210; 7/8 mutations caught (the survivor swaps
+  the first two terms of a sum, which is exact).
 
 ## Notes
 

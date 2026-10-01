@@ -233,4 +233,86 @@ void GroundState(MoverStandard& m, MoverWorld& w) {
   SmoothMoved(m);
 }
 
+void Publish(MoverStandard& m, MoverWorld& w) {
+  const Vec3 A = w.ActorPosition();
+  const Vec3& up = m.up;
+  const Vec3& t = m.target;
+  const Vec3& p = m.position;
+  const GroundRecord& g = m.ground;
+  const sf hGround =
+      ((sf(A.y) - g.point.y) * up.y + (sf(A.x) - g.point.x) * up.x) + (sf(A.z) - g.point.z) * up.z;
+  const sf q = (sf(up.x) * up.x + sf(up.y) * up.y) + sf(up.z) * up.z;
+  const Vec3& c = m.recordC.point;
+  const sf num = ((sf(c.y) - t.y) * up.y + (sf(c.x) - t.x) * up.x) + (sf(c.z) - t.z) * up.z;
+  const sf s = sf(FloatFromBits(0x26901d7d)) < fabs_bits(q) ? num / q : kZero;  // 1e-15
+  const sf px = s * up.x, py = s * up.y, pz = s * up.z;
+  const sf mm = fmax_sse(fmax_sse(fabs_bits(pz), fabs_bits(py)), fabs_bits(px));
+  const sf k = kOne / mm;
+  const sf ax = px * k, ay = py * k, az = pz * k;
+  const sf len = sqrt_ss((ay * ay + ax * ax) + az * az) * mm;
+  const sf hC = kZero < mm ? len : kZero;
+  m.frameMove = {float(sf(t.x) - p.x), float(sf(t.y) - p.y), float(sf(t.z) - p.z)};
+  const sf hB = sf(A.y) - m.recordB.point.y;
+  m.actorDelta = {float(sf(A.x) - p.x), float(sf(A.y) - p.y), float(sf(A.z) - p.z)};
+  if (m.flags & 0x20000000) {
+    const Vec3& d = m.snapDelta;
+    const sf qx = sf(p.x) + d.x, qy = sf(d.y) + p.y, qz = sf(d.z) + p.z;
+    const sf lim(FloatFromBits(0x3b03126f));  // 0.002
+    if (!(fabs_bits(qx - A.x) > lim) && !(fabs_bits(qy - A.y) > lim) && !(fabs_bits(qz - A.z) > lim))
+      m.actorDelta = d;
+    m.flags &= ~0x20000000u;
+  }
+  m.publishedUp = up;
+  m.pubSurfaceNormal = m.surfaceNormal;
+  m.pubVyLimit = m.vyLimit;
+  const float kNone = FloatFromBits(0x4b18967f);  // 9999999
+  m.heightGround = g.found ? float(hGround) : kNone;
+  m.heightB = m.validB ? float(hB) : kNone;
+  m.heightC = m.validC ? float(hC) : kNone;
+  m.pub178 = m.contact178;
+  m.pubMode = m.mode;
+  m.velocity = w.Velocity();
+  if (m.mode == 0) {
+    m.standNormal = g.normal;
+    m.standPoint = g.point;
+  }
+  m.pubHasSides = g.hasSides;
+  for (int i = 0; i < 8; i++) m.pubSides[i] = g.sides[i];
+  m.pubFound = g.found;
+  m.pubSteep = 0;
+  m.pubNormal = g.normal;
+  m.pubPoint = g.point;
+  m.pubEntity[0] = g.entity;
+  m.pubValue[0] = g.value;
+  m.pubMaterial[0] = g.material;
+  m.pubPart = g.part;
+  m.pubFlags = g.flags;
+  const SurfaceRecord* records[2] = {&m.recordB, &m.recordC};
+  Vec3* normals[2] = {&m.pubNormalB, &m.pubNormalC};
+  Vec3* points[2] = {&m.pubPointB, &m.pubPointC};
+  for (int i = 0; i < 2; i++) {
+    *normals[i] = records[i]->normal;
+    *points[i] = records[i]->point;
+    m.pubEntity[1 + i] = records[i]->entity;
+    m.pubValue[1 + i] = records[i]->value;
+    m.pubMaterial[1 + i] = records[i]->material;
+  }
+  m.pubEntity[3] = m.contactEntity;
+  m.pubValue[3] = m.contactValue;
+  m.pubMaterial[3] = m.contactMaterial;
+  m.pubMoveTime = m.moveTime;
+  m.pubValidB = m.validB;
+  m.pubValidC = m.validC;
+  m.pub1a8 = m.f1a8;
+  m.pub160 = m.contact160;
+  m.pub16c = m.contact16c;
+  if (g.found) {
+    const Vec3& n = g.normal;
+    const Vec3& ru = m.refUp;
+    const sf steep = (sf(n.y) * ru.y + sf(n.x) * ru.x) + sf(n.z) * ru.z;
+    m.pubSteep = !(steep >= sf(m.slopeCos));
+  }
+  m.frameId = w.FrameId();
+}
+
 }  // namespace msm2::mover

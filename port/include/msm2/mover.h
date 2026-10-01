@@ -56,6 +56,16 @@ struct GroundRecord {
 #pragma pack(pop)
 static_assert(sizeof(GroundRecord) == 0xa4);
 
+// MoverStandard +0x250 and +0x27c: two more surfaces with the ground record's leading fields.
+struct SurfaceRecord {
+  uint32_t value;       // +0x00
+  uint32_t entity;      // +0x04
+  Vec3 point;           // +0x08
+  Vec3 normal;          // +0x14
+  uint32_t material;    // +0x20
+};
+static_assert(sizeof(SurfaceRecord) == 0x24);
+
 // MoverStandard (0x780 bytes, vtable 0x83cb718), the fields the ground processor uses.
 struct MoverStandard {
   uint8_t pad0[0x8c];
@@ -74,30 +84,77 @@ struct MoverStandard {
   Vec3 fixedGround;     // +0x11c ground point with flag 4
   Vec3 groundOffset;    // +0x128 added to the ground point (vf17)
   Vec3 groundLift;      // +0x134 its up part is added to the ground point (vf17)
-  uint8_t pad140[0xc];
+  Vec3 snapDelta;       // +0x140 published as the actor delta with flag 0x20000000 when within 0.002 of it
   float settleCap;      // +0x14c
   uint8_t active;       // +0x150
   uint8_t pad151[3];
   // +0x154: 4 fixed ground, 0x8000 no ray, 0x10000 long probe, 0x20000 side rays, 0x80000 snap on steep hits,
-  // 0x200000 offset added to the hit, 0x8000000 proc material, 0x10000000 path lookup.
+  // 0x200000 offset added to the hit, 0x8000000 proc material, 0x10000000 path lookup, 0x20000000 snap delta.
   uint32_t flags;
-  uint8_t pad158[0x38];
+  uint32_t contactValue;    // +0x158
+  uint32_t contactEntity;   // +0x15c
+  Vec3 contact160;          // +0x160
+  Vec3 contact16c;          // +0x16c
+  Vec3 contact178;          // +0x178
+  uint8_t pad184[8];
+  uint32_t contactMaterial;  // +0x18c
   Vec3 boxMin;          // +0x190
   Vec3 boxMax;          // +0x19c
   uint8_t f1a8;
   uint8_t pad1a9[3];
   GroundRecord ground;  // +0x1ac
-  uint8_t pad250[0x5c];
+  SurfaceRecord recordB;  // +0x250
+  uint8_t pad274[4];
+  uint8_t validB;       // +0x278
+  uint8_t pad279[3];
+  SurfaceRecord recordC;  // +0x27c
+  uint8_t pad2a0[8];
+  uint8_t validC;       // +0x2a8
+  uint8_t pad2a9[3];
   Vec3 target;          // +0x2ac move target
   uint8_t pad2b8[4];
-  Vec3 move;            // +0x2bc published move, over moveTime
-  uint8_t pad2c8[0x24];
+  Vec3 move;            // +0x2bc move over moveTime
+  // Frame record, written by publish 0x3513d10 except targetDelta and moveTime.
+  Vec3 frameMove;       // +0x2c8 target - position
+  Vec3 actorDelta;      // +0x2d4 actor position - position
+  uint8_t pad2e0[0xc];
   Vec3 publishedUp;     // +0x2ec
-  uint8_t pad2f8[0xc0];
+  Vec3 pubSurfaceNormal;  // +0x2f8
+  Vec3 velocity;        // +0x304
+  Vec3 pubSides[8];     // +0x310
+  Vec3 pubNormal;       // +0x370
+  Vec3 pubPoint;        // +0x37c
+  Vec3 pubNormalB;      // +0x388
+  Vec3 pubPointB;       // +0x394
+  Vec3 pubNormalC;      // +0x3a0
+  Vec3 pubPointC;       // +0x3ac
   Vec3 targetDelta;     // +0x3b8 target - (ground offset + lift + fixed ground), apply move
-  uint8_t pad3c4[0x8c];
+  Vec3 pub178;          // +0x3c4
+  Vec3 standNormal;     // +0x3d0 ground normal and point of the last standing frame
+  Vec3 standPoint;      // +0x3dc
+  Vec3 pub160;          // +0x3e8
+  Vec3 pub16c;          // +0x3f4
+  uint32_t pubEntity[4];    // +0x400 ground, recordB, recordC, contact
+  uint32_t pubValue[4];     // +0x410
+  uint32_t pubMaterial[4];  // +0x420
+  uint64_t pubPart;     // +0x430
+  uint8_t pad438[4];
+  float pubVyLimit;     // +0x43c
+  float heightGround;   // +0x440 actor above the ground point along up, 9999999 without ground
+  float heightB;        // +0x444 actor y above recordB's point, 9999999 without it
+  float heightC;        // +0x448 |recordC's point - target| along up, 9999999 without it
+  float pubMoveTime;    // +0x44c
   float moveTime;       // +0x450
-  uint8_t pad454[0x10];
+  uint32_t frameId;     // +0x454
+  uint32_t pubFlags;    // +0x458
+  int8_t pubMode;       // +0x45c
+  uint8_t pub1a8;       // +0x45d
+  uint8_t pubHasSides;  // +0x45e
+  uint8_t pubFound;     // +0x45f
+  uint8_t pubValidB;    // +0x460
+  uint8_t pubValidC;    // +0x461
+  uint8_t pubSteep;     // +0x462 ground normal . refUp below slopeCos
+  uint8_t pad463;
   uint8_t saved[0x164];  // +0x464 copy of +0x158..+0x2bc from the previous frame
   uint8_t pad5c8[0xc];
   float stepA;          // +0x5d4 highest ground counted as standing
@@ -144,7 +201,10 @@ static_assert(sizeof(MoverStandard) == 0x780 && offsetof(MoverStandard, ground) 
               offsetof(MoverStandard, maxSlope) == 0x5e0 && offsetof(MoverStandard, contactTime) == 0x6dc &&
               offsetof(MoverStandard, mode) == 0x716 && offsetof(MoverStandard, flags2) == 0x77c &&
               offsetof(MoverStandard, saved) == 0x464 && offsetof(MoverStandard, smoothTarget) == 0x6a0 &&
-              offsetof(MoverStandard, f745) == 0x745 && offsetof(MoverStandard, settleCap) == 0x14c);
+              offsetof(MoverStandard, f745) == 0x745 && offsetof(MoverStandard, settleCap) == 0x14c &&
+              offsetof(MoverStandard, contactMaterial) == 0x18c && offsetof(MoverStandard, recordC) == 0x27c &&
+              offsetof(MoverStandard, pubSides) == 0x310 && offsetof(MoverStandard, pubPart) == 0x430 &&
+              offsetof(MoverStandard, pubSteep) == 0x462);
 
 struct MoverWorld {
   virtual Mat4 ActorXform() = 0;         // 0x3967b0(proc +0x10)
@@ -205,6 +265,9 @@ struct MoverWorld {
   // 0x16df9b41, which also gets the ground material at +0x138 and 0x200 in +0x8 and +0x18.
   virtual void LeftGround() = 0;
   virtual void Landed(uint32_t material) = 0;
+  virtual Vec3 ActorPosition() = 0;  // 0x378800(mover +0x10)
+  virtual Vec3 Velocity() = 0;       // 0x3534250 of the +0x740 component (0x29bd7b0); zero without one
+  virtual uint32_t FrameId() = 0;    // .data 0xc10e6f4
 };
 
 // vf10 0x3529830(proc, async).
@@ -216,5 +279,7 @@ void GroundCollect(GroundProc& p, MoverWorld& w);
 int MovementMode(MoverStandard& m, MoverWorld& w);
 // MoverStandard vf26 0x350ff60: mode, contact time, height above the ground and the eased target.
 void GroundState(MoverStandard& m, MoverWorld& w);
+// 0x3513d10: the frame record the states, hunters and camera read.
+void Publish(MoverStandard& m, MoverWorld& w);
 
 }  // namespace msm2::mover

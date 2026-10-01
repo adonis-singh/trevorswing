@@ -1,6 +1,6 @@
 # Hero mover: MoverStandard and its ground processors
 
-Owner: perch-issue. Ground probe, movement mode and ground state ported (port/mover). On the host, `ported.cpp` moverFrame() (ground height +0x1b8, contact time +0x6dc,
+Owner: perch-issue. Ground probe, movement mode, ground state and publish ported (port/mover). On the host, `ported.cpp` moverFrame() (ground height +0x1b8, contact time +0x6dc,
 height above ground +0x440/+0x448, +0x6e0 from one ray) and HostWallCrawl's crawlMove (displacement, RotToward to
 the surface normal, feet on a ray hit) stand in for it.
 
@@ -150,6 +150,9 @@ Copies the working state into the frame record the states, the hunters and the c
   +0x458 rec +0x98; while standing also +0x3d0 normal and +0x3dc point. The +0x250 record to +0x388/+0x394/+0x404/
   +0x414/+0x424, the +0x27c record to +0x3a0/+0x3ac/+0x408/+0x418/+0x428, +0x158 block to +0x3e8..+0x41c/+0x42c.
 - +0x304 = velocity of the +0x740 component (0x3534250) or 0; +0x454 = frame id .data 0xc10e6f4.
+- The +0x250 record has its valid byte at +0x278, the +0x27c record at +0x2a8 (8 bytes after its material).
+
+Ported: port/mover/standard.cpp Publish; tests/mover/mover_oracle.cpp.
 
 ## Movement mode: vf18 0x350ec00
 
