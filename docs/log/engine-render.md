@@ -24,3 +24,10 @@ Waiting:
   occlusion buffer's depth units and the SSAO technique; the recapture replaces the stale-sun 04:41 capture.
 
 Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tree wind.
+
+## 10-01 23:0x SSDO port (e191f5ed)
+- Chain for the dump state: 12271 DownscaleInputRandom (pass 25) -> 12251 6samples_dualRadii_2SSRO (DO pass 3, quarter res) -> 12254 UnpackUpscale (pass 9). Shaders engine/shaders/ssdo*.{comp,glsl}; constants renderer.cpp ssdoConstants.
+- blue_noise_64 is update.rpf graphics.ytd, a 64x64x32 R16_UNORM array, 1 mip; layer 0 imported (fxtextures index 9). Layer 0 is a permutation of 4096 values, neighbour correlation -0.20.
+- Oracle 2 cameras x 12 conditions vs oracle_lod2: ssim 0.7224 -> 0.7283, mae 0.0826 -> 0.0825; ssim better in 18/24, all 0800-1930 better, all 2300 worse (-0.003..-0.011). Ratio image (data/scratch/engine-render/ssdo/ratio_street1300.png): darkening at window recesses and edges, p1 0.70, p10 0.93.
+- Not reproduced: temporal pass 10/11 (history 0.8) and the frame noise phase; AO.y specular occlusion; sampler modes inferred.
+- Full oracle running: data/scratch/engine-render/oracle_ssdo_full.
