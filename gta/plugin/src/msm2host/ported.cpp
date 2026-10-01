@@ -297,8 +297,8 @@ public:
         camYaw_ += pad.rx * 2.0f * dt;
         cam_ = followCamera(pos_);
         stickInput();
-        tmInput();
         setActorPos(pos_);
+        tmInput();
         moverFrame();
         trackerFrame();
         dropoff_.collect(xf_);
@@ -382,10 +382,12 @@ private:
     }
 
     // STAND-IN for the HTM input update 0x113d250 (not ported): the fields the glide start and the glide read.
-    // +0x740 camera direction, +0x760 StickWorldDirection, +0x79c the stick when its magnitude (+0x7d4) is at
-    // least 0.02 else +0x740, +0x7a8 hero velocity, +0x7c0..+0x7cf the ability lock mask 0x33cf900.
+    // +0x6e0 hero matrix (rows right, up, forward +0x700, position +0x710), +0x740 camera direction, +0x760
+    // StickWorldDirection, +0x79c the stick when its magnitude (+0x7d4) is at least 0.02 else +0x740, +0x7a8
+    // hero velocity, +0x7c0..+0x7cf the ability lock mask 0x33cf900.
     void tmInput() {
         st::TransitionManager& t = tm();
+        st::TmSet<Mat4>(t, 0x6e0, xf_);
         st::TmSet<Vec3>(t, 0x740, camForward_);
         st::TmSet<Vec3>(t, 0x760, stickDir_);
         t.swingDirScale = stickMag_ >= 0.02f ? stickDir_ : camForward_;
