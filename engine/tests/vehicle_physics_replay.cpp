@@ -91,6 +91,24 @@ uint64_t call_stack(const ts::Call& c) {
   return (uint64_t)g_stack + sizeof g_stack - 0x1000 + 8;
 }
 
+// The fifth argument the call trampoline stores at [rsp+0x28]: the 'arg5' pre dump, else the slot as placed (the
+// recorded caller's value on a recorded stack, which the store must keep).
+uint64_t call_arg5(const ts::Call& c, uint64_t rsp) {
+  for (auto* d : memory_dumps(*c.pre))
+    if (label_of(c, d->id) == "arg5") return *(const uint64_t*)d->data.data();
+  return *(const uint64_t*)(rsp + 0x28);
+}
+
+// The thread-locals both the original and the translation see: the call's recorded TLS block ('tls' pre dump,
+// vehicle.spec from veh-drive-13), else g_tls_block.
+void point_tls(const ts::Call& c) {
+  uint64_t block = (uint64_t)g_tls_block;
+  for (auto* d : memory_dumps(*c.pre))
+    if (label_of(c, d->id) == "tls") block = d->addr;
+  for (auto& slot : g_tls_slots) slot = block;
+  for (auto& slot : tse::veh::gTebStore.slots) slot = block;
+}
+
 // Wine ucrtbase's rand seed in its per-thread data (msvcrt.h struct __thread_data: tid, handle, errno, doserrno,
 // unk1, random_seed), which the original's TlsGetValue gets as g_thread_data. A call's 'crt' dump (recorder term crt,
 // the game thread's thread data) sets it before the call; its post dump is compared with it.
@@ -490,11 +508,11 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
     std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
     for (auto* d : memory_dumps(*c.pre))
       if (label_of(c, d->id) == "crt") std::memcpy(&wine_rand_seed(), d->data.data() + 0x1c, 4);
+    point_tls(job ? *job : c);
     uint64_t rva = kHooks.at(h), rsp = call_stack(c);
     Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.va(rva), 0, 0, rsp};
     for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
-    for (auto* d : memory_dumps(*c.pre))
-      if (label_of(c, d->id) == "arg5") std::memcpy(&a.arg5, d->data.data(), 8);
+    a.arg5 = call_arg5(c, a.rsp);
     if (h == "veh_vel") {
       counter = 0, index = 0, array = r.rcx, out_flag = 0;
       auto jb = job->pre_dump("job");
@@ -677,7 +695,6 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "no translation of %#lx\n", (unsigned long)rva);
     return 2;
   }
-  for (auto& slot : tse::veh::gTebStore.slots) slot = (uint64_t)g_tls_block;  // the original's thread-locals
   if (loop_out) return runLoop(rec, snap, iat, iat_bound, loop_out, lifted, watch);
   std::map<uint64_t, uint64_t> port_unreached;
   size_t calls_faulted = 0;
@@ -705,6 +722,7 @@ int main(int argc, char** argv) {
     for (auto* d : memory_dumps(*c.pre))
       if (label_of(c, d->id) == "crt") std::memcpy(&wine_rand_seed(), d->data.data() + 0x1c, 4);
     uint32_t seed_before = wine_rand_seed();
+    point_tls(c);
     std::vector<uint8_t> tls_before(g_tls_block, g_tls_block + sizeof g_tls_block);
     g_data_call.clear();
     std::set<uint64_t> covered = g_touch ? std::set<uint64_t>{} : snap_data;
@@ -723,8 +741,7 @@ int main(int argc, char** argv) {
     g_prev = 0;
     Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.va(rva), trace_out != nullptr, 0, call_stack(c)};
     for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
-    for (auto* d : memory_dumps(*c.pre))
-      if (label_of(c, d->id) == "arg5") std::memcpy(&a.arg5, d->data.data(), 8);
+    a.arg5 = call_arg5(c, a.rsp);
     if (!faulted) {
       setitimer(ITIMER_REAL, &watchdog, nullptr);
       invoke(&a);
@@ -832,14 +849,18 @@ int main(int argc, char** argv) {
       if (unreached) port_unreached[g_port_unreached]++;
       if (port_faulted) port_unreached[~0ull]++;
       bool same = !unreached && !port_faulted;
-      for (auto& [lo, bytes] : after)
-        if (same && std::memcmp((const void*)lo, bytes.data(), bytes.size())) {
-          size_t o = 0;
-          while (((const uint8_t*)lo)[o] == bytes[o]) o++;
+      uint64_t entry_rsp = call_stack(c);
+      for (auto& [lo, bytes] : after) {
+        if (!same || !std::memcmp((const void*)lo, bytes.data(), bytes.size())) continue;
+        for (size_t o = 0; o < bytes.size(); o++) {
+          bool dead = lo + o < entry_rsp + 8 && lo + o >= entry_rsp - 0x4000;  // return address and the stack below it
+          if (dead || ((const uint8_t*)lo)[o] == bytes[o]) continue;
           std::printf("    frame %lu translation differs at %#lx (%#zx into %#lx)\n", (unsigned long)c.frame,
                       (unsigned long)(lo + o), o, (unsigned long)lo);
           same = false;
+          break;
         }
+      }
       vs_port.eq_u32(same, 1, "memory", c.frame);
       if (!unreached && !port_faulted) {
         vs_port.eq_u32(g_port_jobs == g_jobs, 1, "jobs", c.frame);

@@ -2,11 +2,19 @@
 # 0xf27cf0 = wheel/body integrator job, run on physics worker threads; job (rcx, built at vehicle+0x14c0 by 0xddbbd0):
 # +0 collider, +8 CVehicle, +0x10 output (vehicle+0x14b0, 16 bytes; counter at +0xb0), +0x18 slice dt.
 # Player's vehicle only. Wheels: CVehicle +0xc30 array, +0xc38 count; wheel +0x120 handling, +0x128 vehicle.
+# tls: the hooked thread's TLS block (slot w[img+0x2e97518] of gs:[0x58]; the exe's .tls template is 0x15ce8 bytes);
+# the vehicle code reads +0x590, +0x634, +0x638 and +0x15cd0.
 # stk: the thread's stack 0x4000 below the entry rsp and 0x30 above it; the code reads stack slots it never writes
 # (0xea58a0's [rsp+0xec]), and the replays run the original and the translation on it.
 hook veh_integrate f27cf0
   when [rcx+8] == [[[img+0x434a958]+8]+0xd10]
   pre regs
+  pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
+  pre tls_13090 [[teb+0x58]+8*w[img+0x2e97518]]+0x13090 0x20
+  pre tls_15cc0 [[teb+0x58]+8*w[img+0x2e97518]]+0x15cc0 0x28
+  post tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
+  post tls_13090 [[teb+0x58]+8*w[img+0x2e97518]]+0x13090 0x20
+  post tls_15cc0 [[teb+0x58]+8*w[img+0x2e97518]]+0x15cc0 0x28
   pre crt crt 0x40
   post crt crt 0x40
   pre job rcx 0x20
@@ -51,6 +59,12 @@ hook veh_integrate f27cf0
 hook veh_physics db8a00
   when rcx == [[[img+0x434a958]+8]+0xd10]
   pre regs
+  pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
+  pre tls_13090 [[teb+0x58]+8*w[img+0x2e97518]]+0x13090 0x20
+  pre tls_15cc0 [[teb+0x58]+8*w[img+0x2e97518]]+0x15cc0 0x28
+  post tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
+  post tls_13090 [[teb+0x58]+8*w[img+0x2e97518]]+0x13090 0x20
+  post tls_15cc0 [[teb+0x58]+8*w[img+0x2e97518]]+0x15cc0 0x28
   pre stk rsp-0x4000 0x4030
   pre crt crt 0x40
   post crt crt 0x40
@@ -255,6 +269,12 @@ hook veh_post e0ad80
 hook veh_post2 df1920
   when rcx == [[[img+0x434a958]+8]+0xd10]
   pre regs
+  pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
+  pre tls_13090 [[teb+0x58]+8*w[img+0x2e97518]]+0x13090 0x20
+  pre tls_15cc0 [[teb+0x58]+8*w[img+0x2e97518]]+0x15cc0 0x28
+  post tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
+  post tls_13090 [[teb+0x58]+8*w[img+0x2e97518]]+0x13090 0x20
+  post tls_15cc0 [[teb+0x58]+8*w[img+0x2e97518]]+0x15cc0 0x28
   pre lvl_inst [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x30]+0x18] 0x30
   pre veh rcx 0x2000
   pre veh_50 [rcx+0x50] 0x100
@@ -267,6 +287,12 @@ hook veh_post2 df1920
   max_calls_per_frame 4
 hook veh_coljob 1077ec0
   pre regs
+  pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
+  pre tls_13090 [[teb+0x58]+8*w[img+0x2e97518]]+0x13090 0x20
+  pre tls_15cc0 [[teb+0x58]+8*w[img+0x2e97518]]+0x15cc0 0x28
+  post tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
+  post tls_13090 [[teb+0x58]+8*w[img+0x2e97518]]+0x13090 0x20
+  post tls_15cc0 [[teb+0x58]+8*w[img+0x2e97518]]+0x15cc0 0x28
   pre job rcx 0x110
   pre g28d51c0 img+0x28d51c0 0x10
   pre g2943500 img+0x2943500 0x10
