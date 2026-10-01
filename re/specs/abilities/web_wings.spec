@@ -16,7 +16,8 @@ hook ww_update 143fbe0
   pre  pdrag  [[rcx+0x10]+0x80]+0x1ff0 0x100
   pre  plift  [[rcx+0x10]+0x80]+0x21f0 0x100
   pre  psteer [[rcx+0x10]+0x80]+0x22f0 0x100
-  pre  mover  [[rcx+0x128]+0xf8] 0x6e0
+  pre  mover  [[rcx+0x128]+0xf8] 0x720
+  pre  g50cf8 img+0xbb50cf8 4
   pre  aero   [[rcx+0x128]+0x250]+0x398 4
   post this   @rcx 0x838
   post H      [@rcx+0x508] 0x160
@@ -36,6 +37,8 @@ hook ww_coll 146d3b0
 hook ww_input 1440cd0
   pre  regs
   pre  this   rcx 0x838
+  pre  tm     [rcx+0x110]+0x760 0xa4
+  pre  xform  [[rcx+0x10]] 0x40
   post this   @rcx 0x838
 hook ww_updpush 1442b80
   pre  regs
@@ -164,3 +167,95 @@ hook ww_check 14378d0
 hook ww_exit 1437f10
   pre  this   rcx 0x838
   post this   @rcx 0x838
+
+# Input step 0x1440cd0 callees.
+hook ww_axis 348aad0
+  callers 1440cd0-1441148
+  pre  regs
+  post regs
+hook ww_floor f0baa0
+  callers 1440cd0-1441148
+  pre  regs
+  post regs
+  post hit    @rdx 12
+hook ww_rolllock 33cf2b0
+  callers 1440cd0-1441148
+  post regs
+hook ww_rollin 12d4a10
+  callers 1440cd0-1441148
+  post regs
+hook ww_invy 162d580
+  callers 1440cd0-1441148
+  post regs
+hook ww_invx 162d5c0
+  callers 1440cd0-1441148
+  post regs
+hook ww_phase 3673d20
+  callers 1440cd0-1441148 143e620-143ecf8
+  post regs
+
+# Placed volumes looked up by view basis (0x102a250), updraft push (0x102c150); slipstream sampling 0x102c870.
+hook ww_viewvol 102a250
+  callers 1442590-1442920
+  post regs
+hook ww_pushvol 102c150
+  callers 1442b80-1442da6
+  post regs
+hook ww_slipsample 102c870
+  callers 14414f0-1441a2d
+  pre  regs
+  pre  pos    rdx 12
+  pre  v      r8 12
+  post out    @rcx 12
+# Move message 0x119f930(driver, &displacement, &facing).
+hook ww_move 119f930
+  callers 14414f0-1441a2d
+  pre  disp   rdx 12
+  pre  facing r8 12
+# Events (0x2a3eea0) posted by the wings steps.
+hook ww_event 2a3eea0
+  callers 1442b80-1442da6 143d240-143d29f 1440430-1440a03 1438320-14383a1 14383b0-1438431 143e020-143e36d
+  pre  regs
+
+# Animation step 0x143e620: anim request helper 0x143d2a0 and engine callees.
+hook ww_animreq 143d2a0
+  pre  regs
+  pre  this   rcx 0x838
+  post regs
+  post this   @rcx 0x838
+hook ww_dodge 1089220
+  callers 143e620-143ecf8
+  pre  regs
+  post regs
+hook ww_dodgestart 1088d40
+  callers 143e020-143e36d
+  pre  regs
+  post regs
+hook ww_button 1056720
+  callers 143e020-143e36d
+  pre  regs
+  post regs
+hook ww_range 3257000
+  callers 143e620-143ecf8 143e550-143e619
+  pre  regs
+  post regs
+hook ww_stclock 3676910
+  callers 143e620-143ecf8 143e500-143e54b
+  pre  regs
+  post regs
+hook ww_graphq 28cc750
+  callers 143e620-143ecf8 143ed00-143f275
+  pre  regs
+  post regs
+hook ww_graph2 28cb900
+  callers 143e620-143ecf8
+  pre  regs
+  post regs
+hook ww_graph3 28ce590
+  callers 143e620-143ecf8 143e020-143e36d
+  pre  regs
+  post regs
+hook ww_tm1139290 1139290
+  callers 143e020-143e36d
+  pre  regs
+  post regs
