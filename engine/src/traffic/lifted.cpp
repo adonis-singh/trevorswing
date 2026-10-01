@@ -4,6 +4,7 @@
 // functions below for allocation, the host functions (navmesh, camera, viewport) and CRT imports.
 #include <immintrin.h>
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>

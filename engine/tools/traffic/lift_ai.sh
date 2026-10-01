@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerates engine/src/traffic/lifted/dd2140.inc and f7a350.inc, translated by engine/tools/lift.py along the
-# instructions tse_vehai_replay --trace saw execute ($T, default data/scratch/engine-traffic/t2/trace) and the
+# instructions tse_vehai_replay --trace saw execute ($T, default data/scratch/engine-traffic/t3/trace) and the
 # indirect call targets it saw ($T.icalls, through icall_sites.py):
 #   0xdd2140 vehicle AI update(vehicle, dl full update, xmm2 dt), from the vehicle ProcessControl 0xdbbf90.
 #   0xf7a350 deferred-work drain of the four AI queues (serial, worker counts 0), from the world control pass.
@@ -9,14 +9,20 @@
 # one thread.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-T=${T:-data/scratch/engine-traffic/t2/trace}
+T=${T:-data/scratch/engine-traffic/t3/trace}
 LOCKS=(--icall '5121374=(void)0;' --icall '51215ac=(void)0;')
+# host services (tse_vehai_replay binds the exe's functions to the same): pool allocation 0x1392b0(pool, size) and
+# free 0x139650(pool, p); regd references as plain pointers: set 0x33e90, copy u16 + pointer 0x8ba40, unregister 0x33580
+HOST=(--call '1392b0=g[0]=gAlloc(g[2]);' --call '139650=(void)0;'
+  --call '33e90=wr<uint64_t>(g[1],g[2]);'
+  --call '8ba40=wr<uint16_t>(g[1],rd<uint16_t>(g[2]));wr<uint64_t>(g[1]+8,rd<uint64_t>(g[2]+8));g[0]=g[1];'
+  --call '33580=(void)0;')
 SITES=($(python3 engine/tools/traffic/icall_sites.py "$T.icalls"))
 lift() {  # rva name signature [lift.py args]
   local rva=$1 name=$2 sig=$3
   shift 3
   python3 engine/tools/lift.py "$rva" "$name" "$sig" --follow --open-sites --gs gTeb --stack 0x10000 \
-    --executed "$T" "${LOCKS[@]}" "${SITES[@]}" "$@" > engine/src/traffic/lifted/$rva.inc
+    --executed "$T" "${LOCKS[@]}" "${HOST[@]}" "${SITES[@]}" "$@" > engine/src/traffic/lifted/$rva.inc
 }
 lift dd2140 liftedVehicleAI 'rcx:ptr,rdx:u64,xmm2:f32->void'
 lift f7a350 liftedDeferredDrain '->void'

@@ -19,8 +19,10 @@
 // writable state (heap runs and image sections) must be equal after both.
 // --lifted: the same for the translation (tse::traffic::VehicleAIStep and DeferredDrain, engine/tools/traffic/
 // lift_ai.sh) from the same memory: its whole writable state must equal the original's.
+// --touched out: per call (index in the recording, faulted or not), the heap pages it accessed that only the
+// snapshot holds (later than the call): "call page first-instruction-RVA faulted" lines, for snap_paths.py.
 //   tse_vehai_replay <recording dir> <GTA5_Enhanced.dump.exe> [--calls N] [--missing out] [--trace out] [--twice]
-//                    [--lifted]
+//                    [--lifted] [--touched out]
 #include <setjmp.h>
 #include <signal.h>
 #include <sys/time.h>
@@ -71,6 +73,8 @@ bool in_writable(uint64_t a) {
 
 std::vector<std::pair<uint64_t, uint64_t>> g_extra;
 std::set<uint64_t> g_missing_call, g_data_call;  // heap pages (live = mapped address), .data pages (mapped address)
+std::set<uint64_t> g_snap_only;                  // --touched: heap pages only the snapshot holds, protected
+std::map<uint64_t, uint64_t> g_touched_call;     // such page -> RVA of the first image instruction to access it
 sigjmp_buf g_call_jmp;
 bool g_in_call = false;
 uint64_t g_fault_rip = 0, g_fault_addr = 0;
@@ -80,6 +84,11 @@ void on_segv(int, siginfo_t* si, void* ctx) {
   if (si->si_code == SEGV_ACCERR && in_writable(a)) {
     mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
     g_data_call.insert(page);
+    return;
+  }
+  if (si->si_code == SEGV_ACCERR && g_snap_only.erase(page)) {
+    mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
+    if (rip >= g_exe.base && rip < g_exe.base + g_exe.size) g_touched_call.emplace(page, rip - g_exe.base);
     return;
   }
   if (si->si_code == SEGV_MAPERR && a >= 0x10000 && a < 0x800000000000ull && g_extra.size() < 65536 &&
@@ -170,6 +179,30 @@ MSABI void stub_job() {
   g_fault_addr = 0;
   siglongjmp(g_call_jmp, 1);
 }
+
+// Host services of both sides (as in tse_cruise_oracle): pool allocation 0x1392b0(pool, size) from an arena both
+// sides start at the same address, pool free 0x139650(pool, p) a no-op, regd references 0x33e90 / 0x8ba40 /
+// 0x33580 plain pointers. The pools' free lists and the regd node chains change every frame, so the snapshot's
+// copies (later than the call) are not the call's.
+constexpr uint64_t kArenaSize = 16 << 20;
+uint64_t g_arena = 0, g_arena_top = 0;
+uint64_t arena_alloc(uint64_t size) {
+  uint64_t p = g_arena_top;
+  g_arena_top += (size + 15) & ~15ull;
+  if (g_arena_top > g_arena + kArenaSize) {
+    std::fprintf(stderr, "arena full\n");
+    std::abort();
+  }
+  return p;
+}
+MSABI uint64_t exe_pool_alloc(uint64_t, uint64_t size) { return arena_alloc(size); }
+MSABI void exe_pool_free(uint64_t, uint64_t) {}
+MSABI void exe_ref_set(uint64_t slot, uint64_t e) { std::memcpy((void*)slot, &e, 8); }
+MSABI uint64_t exe_ref_copy(uint64_t d, uint64_t s) {
+  std::memcpy((void*)d, (const void*)s, 2), std::memcpy((void*)(d + 8), (const void*)(s + 8), 8);
+  return d;
+}
+MSABI void exe_ref_unregister(uint64_t, uint64_t) {}
 
 void patch_jump(uint64_t rva, const void* to) {
   uint8_t* p = (uint8_t*)(g_exe.base + rva);
@@ -268,6 +301,7 @@ int main(int argc, char** argv) {
   size_t max_calls = SIZE_MAX;
   const char* missing_out = nullptr;
   const char* trace_out = nullptr;
+  const char* touched_out = nullptr;
   bool twice = false, lifted = false;
   for (int i = 3; i < argc; i += 2) {
     if (!std::strcmp(argv[i], "--twice") || !std::strcmp(argv[i], "--lifted")) {
@@ -282,12 +316,14 @@ int main(int argc, char** argv) {
     if (!std::strcmp(argv[i], "--calls")) max_calls = std::strtoull(argv[i + 1], nullptr, 0);
     else if (!std::strcmp(argv[i], "--missing")) missing_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--trace")) trace_out = argv[i + 1];
+    else if (!std::strcmp(argv[i], "--touched")) touched_out = argv[i + 1];
     else {
       std::fprintf(stderr, "unknown option %s\n", argv[i]);
       return 2;
     }
   }
   auto rec = ts::Recording::load(argv[1]);
+  FILE* touched_file = touched_out ? std::fopen(touched_out, "w") : nullptr;
   load_images(argv[2]);
   if (lifted && g_exe.base != kPreferred) {
     std::fprintf(stderr, "the dump is mapped at %#lx; the translation reads GTA globals at 0x140000000\n",
@@ -298,6 +334,13 @@ int main(int argc, char** argv) {
   auto snap = load_snap(std::string(argv[1]) + "/snap.bin");
   patch_jump(kJobCreate, (const void*)&stub_job);
   patch_jump(kJobEnqueue, (const void*)&stub_job);
+  patch_jump(0x1392b0, (const void*)&exe_pool_alloc);
+  patch_jump(0x139650, (const void*)&exe_pool_free);
+  patch_jump(0x33e90, (const void*)&exe_ref_set);
+  patch_jump(0x8ba40, (const void*)&exe_ref_copy);
+  patch_jump(0x33580, (const void*)&exe_ref_unregister);
+  g_arena = g_arena_top = (uint64_t)mmap(nullptr, kArenaSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  tse::traffic::gAlloc = &arena_alloc;
   auto [iat, iat_bound] = bound_iat(argv[2]);
 
   g_writable = writable_sections(argv[2]);
@@ -354,6 +397,8 @@ int main(int argc, char** argv) {
     // the snapshot and dumps; .data pages nothing covers are inaccessible (a read is a missing page).
     auto prepare = [&] {
       thread_setup();
+      std::memset((void*)g_arena, 0xcd, g_arena_top - g_arena);
+      g_arena_top = g_arena;
       for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
       auto heap = place_pre(c);
       std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
@@ -380,6 +425,20 @@ int main(int argc, char** argv) {
           if (!covered.count(p)) mprotect((void*)p, 0x1000, PROT_NONE);
     };
     prepare();
+    // --touched: the heap pages no dump of this call overlaps start inaccessible; the first access records the page.
+    g_touched_call.clear();
+    if (touched_out) {
+      std::set<uint64_t> dumped;
+      for (auto* d : memory_dumps(*c.pre))
+        if (!in_live(d->addr))
+          for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000) dumped.insert(p);
+      for (auto [lo, hi] : m.runs)
+        for (uint64_t p = lo; p < hi; p += 0x1000)
+          if (!dumped.count(p)) {
+            g_snap_only.insert(p);
+            mprotect((void*)p, 0x1000, PROT_NONE);
+          }
+    }
     auto& r = c.pre_regs();
     by_rdx[r.rdx]++;
     auto posts = memory_dumps(*c.post);
@@ -403,6 +462,10 @@ int main(int argc, char** argv) {
     setitimer(ITIMER_REAL, &off, nullptr);
     g_in_call = false;
     for (auto& w : writable) mprotect((void*)(w.lo & ~0xfffull), w.hi - (w.lo & ~0xfffull), PROT_READ | PROT_WRITE);
+    for (uint64_t p : g_snap_only) mprotect((void*)p, 0x1000, PROT_READ | PROT_WRITE);
+    g_snap_only.clear();
+    for (auto [page, rip] : g_touched_call)
+      std::fprintf(touched_file, "%zu %lx %lx %d\n", n - 1, (unsigned long)page, (unsigned long)rip, (int)faulted);
     for (uint64_t p : g_missing_call) missing_pages[p]++;
     for (uint64_t p : g_data_call) missing_data.insert(p - g_exe.base + g_live);
     calls_missing += !g_missing_call.empty();
@@ -452,6 +515,8 @@ int main(int argc, char** argv) {
       std::vector<std::pair<uint64_t, std::vector<uint8_t>>> first;
       for (auto [lo, hi] : m.runs) first.push_back({lo, {(const uint8_t*)lo, (const uint8_t*)hi}});
       for (auto& w : writable) first.push_back({w.lo, {(const uint8_t*)w.lo, (const uint8_t*)w.hi}});
+      first.push_back({g_arena, {(const uint8_t*)g_arena, (const uint8_t*)g_arena_top}});
+      const uint64_t first_top = g_arena_top;
       for (bool translation : {false, true}) {
         if (!(translation ? lifted : twice)) continue;
         m.unmap();
@@ -483,7 +548,11 @@ int main(int argc, char** argv) {
                       translation ? "translation" : "twice", (unsigned long)g_fault_rip, (unsigned long)g_fault_addr);
           thread_setup();
         }
-        uint64_t diff = 0;
+        uint64_t diff = g_arena_top != first_top;
+        if (diff)
+          std::printf("    frame %lu %s: arena %#lx bytes, original %#lx\n", (unsigned long)c.frame,
+                      translation ? "translation" : "twice", (unsigned long)(g_arena_top - g_arena),
+                      (unsigned long)(first_top - g_arena));
         for (auto& [lo, bytes] : first)
           for (size_t o = 0; !faulted2 && o < bytes.size(); o++)
             if (((const uint8_t*)lo)[o] != bytes[o] && diff++ < 4)
@@ -537,6 +606,7 @@ int main(int argc, char** argv) {
     for (auto& [o, k] : ws) std::printf(" +%#x:%lu", o, (unsigned long)k);
     std::printf("\n");
   }
+  if (touched_file) std::fclose(touched_file);
   int rc = vs_rec.report();
   if (twice) rc |= vs_self.report();
   if (lifted) rc |= vs_lifted.report();
