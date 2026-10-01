@@ -147,24 +147,9 @@ struct Stats {
   uint64_t unknown = 0, requests = 0, missingClass = 0, eventUnknown = 0;
 };
 
-// A clip group with more than one entry: which clips play depends on the actor tags.
-bool TagDependent(const Data& d, const ClassDef& c) {
-  static const uint8_t kSize[] = {0, 104, 56, 56, 0, 60, 80, 56, 76, 52, 44, 44, 68};
-  for (uint32_t i = 0, off = 0; i < c.nodes(); ++i) {
-    uint8_t t = c.blob[off + 4];
-    if (t == 1) {
-      uint32_t key;
-      std::memcpy(&key, c.blob.data() + off + 0x2c, 4);
-      auto it = d.clips.find(key);
-      if (it != d.clips.end() && it->second.kind == ClipDef::Group && it->second.group.size() > 1) return true;
-    }
-    off += kSize[t];
-  }
-  return false;
-}
-
-// The graph's tags replaced by an instance's tag set (instance +0x4e0: u16 flags, u16 count, at +0xc count x
-// {u32 key, u32 value}).
+// The graph's tags replaced by an instance's tag set (instance +0x58: u16 flags, u16 count, at +0xc count x
+// {u32 key, u32 value} sorted by key).
+constexpr size_t kInstanceTags = 0x58;
 void ApplyTags(Graph& g, std::span<const uint8_t> set) {
   uint16_t n = ts::at<uint16_t>(set, 2);
   std::map<uint32_t, uint32_t> want;
@@ -315,23 +300,15 @@ int main(int, char** argv) {
         uint32_t cls = ts::at<uint32_t>(ent, 0), iflags = ts::at<uint32_t>(ent, 4);
         uint32_t recDur = ts::at<uint32_t>(ent, 0x400), type = uint32_t(P->r8);
         auto it = d.classes.find(cls);
-        const ts::Dump* itags = dump(rec, pre, "itags");
         const Instance* in = nullptr;
-        bool tagsKnown = true;
         if (it == d.classes.end() || (iflags & 0x10000000)) {
           // not in the data, or the instance takes the 0x3256d20 path
         } else if (ProbeCaller(caller)) {
-          if (itags) {
-            auto saved = g.Tags();
-            ApplyTags(g, itags->data);
-            in = &g.Probe(cls);
-            for (auto& [k, v] : g.Tags()) g.SetTag(k, 0);
-            for (auto& [k, v] : saved) g.SetTag(k, v);
-          } else {
-            FitFallMode(g, d, it->second);
-            in = &g.Probe(cls);
-            tagsKnown = !TagDependent(d, it->second);
-          }
+          auto saved = g.Tags();
+          ApplyTags(g, ent.subspan(kInstanceTags));
+          in = &g.Probe(cls);
+          for (auto& [k, v] : g.Tags()) g.SetTag(k, 0);
+          for (auto& [k, v] : saved) g.SetTag(k, v);
         } else if (const Instance* cur = g.Current(int(it->second.layer())); cur && cur->cls->hash() == cls) {
           in = cur;
         }
@@ -341,7 +318,7 @@ int main(int, char** argv) {
         }
         auto ev = g.FirstEvent(*in, type);
         uint32_t got = ev ? bits(ev->time) : bits(-1.0f), want = R->xmm_u(0);
-        bool approx = !tagsKnown || in->syncSkipped || in->picked || in->subClass || bits(in->duration) != recDur;
+        bool approx = in->syncSkipped || in->picked || in->subClass || bits(in->duration) != recDur;
         Count& c = approx ? s.eventApprox : s.event;
         ++c.checked;
         if (got != want) {

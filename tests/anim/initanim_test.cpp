@@ -12,8 +12,10 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <optional>
+#include <regex>
 #include <set>
 #include <string>
 #include <vector>
@@ -27,7 +29,18 @@ using namespace msm2::anim;
 
 namespace {
 
-constexpr uint32_t kPeter = 0x42e14ae8;
+std::string SessionHero(const std::string& dir) {
+  std::ifstream f(dir + "/session.json");
+  std::string json((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  std::smatch m;
+  if (!std::regex_search(json, m, std::regex("\"hero\": \"(\\w+)\""))) {
+    std::fprintf(stderr, "%s: session.json has no hero\n", dir.c_str());
+    std::abort();
+  }
+  return m[1];
+}
+// Instance tag set: instance +0x58 {u16 flags, u16 count, at +0xc count x {u32 key, u32 value} sorted by key}.
+constexpr size_t kInstanceTags = 0x58;
 
 const std::set<std::string> kKeep = {"fn_132b040",   "anim_ia_chase", "anim_ia_indoor", "anim_ia_axis",
                                      "anim_ia_char", "anim_ia_inst",  "anim_instance",  "fn_3257000",
@@ -147,13 +160,30 @@ bool TagDependent(const animgraph::Data& d, const animgraph::ClassDef& c) {
   return false;
 }
 
-// The host's env: graph instances, events and payloads from the hero's .tsag; the hero answers recorded. Each
-// probe runs under the instance tags recorded for the first query on that class (itags); without them a probe
-// of a tag-dependent class, and any random pick, makes the call approximate.
+// The host's env: graph instances, events and payloads from the hero's .tsag; the hero answers recorded. New
+// instances copy the actor's tags, so every probe of a call runs under the first instance tag set recorded in it
+// (fn_3257000 ent, anim_ia_wing itags; dev/anim-blend-ia2: one set per call in all 19 calls). Without one, a probe
+// of a tag-dependent class makes the call approximate, as does any random pick.
 struct GraphEnv final : animgraph::GraphInitAnimEnv {
   const st::Node& n;
+  bool tagged = false;
   bool approx = false;
-  GraphEnv(animgraph::Graph& g, const st::Node& n) : GraphInitAnimEnv(g), n(n) {}
+  std::string why;  // classes and reasons that made the call approximate
+  GraphEnv(animgraph::Graph& g, const st::Node& n) : GraphInitAnimEnv(g), n(n) {
+    std::optional<std::span<const uint8_t>> tags;
+    for (const st::Node* k : n.kids) {
+      if (k->name() == "fn_3257000") tags = k->dump(0, "ent")->subspan(kInstanceTags);
+      if (k->name() == "anim_ia_wing")
+        for (auto& def : k->hook->dumps)
+          if (def.phase == 0 && def.label == "itags" && def.expr == "rdx+0x58") tags = k->dump(0, "itags");
+      if (tags) break;
+    }
+    if (!tags) return;
+    uint16_t count = st::load<uint16_t>(*tags, 2);
+    for (uint16_t i = 0; i < count; ++i)
+      g.SetTag(st::load<uint32_t>(*tags, 0xc + 8u * i), st::load<uint32_t>(*tags, 0x10 + 8u * i));
+    tagged = true;
+  }
 
   const st::Node* first(const char* name) const {
     for (const st::Node* k : n.kids)
@@ -166,35 +196,22 @@ struct GraphEnv final : animgraph::GraphInitAnimEnv {
   float InputAxis() override { return first("anim_ia_axis")->post_regs().xmm_f(0); }
   uint32_t Character() override { return uint32_t(first("anim_ia_char")->post_regs().rax); }
   bool Instance(uint32_t cls, float* duration) override {
-    std::optional<std::span<const uint8_t>> tags;
-    for (const st::Node* k : n.kids) {
-      if (k->name() != "fn_3257000" && k->name() != "anim_ia_wing") continue;
-      auto c = k->dump(0, k->name() == "fn_3257000" ? "ent" : "icls");
-      if (c && st::load<uint32_t>(*c) == cls) {
-        for (auto& def : k->hook->dumps)
-          if (def.phase == 0 && def.label == "itags") tags = k->dump(0, "itags");
-        break;
-      }
-    }
-    auto saved = g_.Tags();
-    if (tags) {
-      std::map<uint32_t, uint32_t> want;
-      uint16_t count = st::load<uint16_t>(*tags, 2);
-      for (uint16_t i = 0; i < count; ++i)
-        want[st::load<uint32_t>(*tags, 0xc + 8u * i)] = st::load<uint32_t>(*tags, 0x10 + 8u * i);
-      for (auto& [k, v] : saved)
-        if (!want.count(k)) g_.SetTag(k, 0);
-      for (auto& [k, v] : want) g_.SetTag(k, v);
-    } else if (auto it = g_.data().classes.find(cls); it != g_.data().classes.end()) {
-      approx |= TagDependent(g_.data(), it->second);
-    }
+    char b[48];
+    auto mark = [&](const char* r) {
+      std::snprintf(b, sizeof b, " %08x %s", cls, r);
+      why += b;
+      approx = true;
+    };
+    if (auto it = g_.data().classes.find(cls); !tagged && it != g_.data().classes.end() &&
+                                               TagDependent(g_.data(), it->second))
+      mark("untagged");
     bool ok = GraphInitAnimEnv::Instance(cls, duration);
     if (ok) {
       const animgraph::Instance& in = *made_.at(cls);
-      approx |= in.picked || in.syncSkipped || in.subClass;
+      if (in.picked) mark("picked");
+      if (in.syncSkipped) mark("sync");
+      if (in.subClass) mark("subclass");
     }
-    for (auto& [k, v] : g_.Tags()) g_.SetTag(k, 0);
-    for (auto& [k, v] : saved) g_.SetTag(k, v);
     return ok;
   }
 };
@@ -281,6 +298,7 @@ int main(int, char** argv) {
       std::printf("anim_initanim %s: no InitAnim input dumps, skipped\n", st::session_name(dir).c_str());
       continue;
     }
+    const auto& heroData = SessionHero(dir) == "peter" ? peterData : milesData;
     st::Tree tree(rec, kKeep);
     ts::Checker ck{"anim_initanim"}, tck{"anim_initanim_table"};
     ts::Checker gck{"anim_initanim_graph"}, gck_approx{"anim_initanim_graph_approx"};
@@ -316,17 +334,15 @@ int main(int, char** argv) {
       {
         SwingAnimProc gp = p;
         SwingAnimSelectState gg = g;
-        const bool peter = c->kids.end() != std::find_if(c->kids.begin(), c->kids.end(), [](const st::Node* k) {
-          return k->name() == "anim_ia_char" && uint32_t(k->post_regs().rax) == kPeter;
-        });
-        animgraph::Graph graph(peter ? peterData : milesData, [](int) { return 0; });
+        animgraph::Graph graph(heroData, [](int) { return 0; });
         GraphEnv genv(graph, *c);
         SwingInitAnim(gp, in, gg, genv);
         ts::Checker& gc = genv.approx ? gck_approx : gck;
         bool gok = gc.eq_bytes({reinterpret_cast<const uint8_t*>(&gp), sizeof gp},
                                {reinterpret_cast<const uint8_t*>(&want), sizeof want}, "processor", c->frame);
         if (!gok && gshown++ < 6) {
-          std::printf("  graph env%s, frame %llu:\n", genv.approx ? " (approx)" : "", (unsigned long long)c->frame);
+          std::printf("  graph env%s, frame %llu:%s\n", genv.approx ? " (approx)" : "", (unsigned long long)c->frame,
+                      genv.why.c_str());
           diff(gp, want, c->frame);
         }
       }

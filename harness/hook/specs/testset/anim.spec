@@ -313,21 +313,20 @@ hook anim_ia_inst 28ce180
   callers 132b040-132c017 1329a90-1329d6c
   pre  regs
   post out    @rdx 4
-# EntityConfig_Range(actor, instance, hash r8d) -> xmm0; ent = instance (class +0, duration +0x400). Merged with
-# state-machine.spec's fn_3257000 (0x3257000 already has 4 hook names).
+# EntityConfig_Range(actor, instance, hash r8d) -> xmm0; ent = instance (class +0, tag set +0x58, duration
+# +0x400). Merged with state-machine.spec's fn_3257000 (0x3257000 already has 4 hook names).
 hook fn_3257000 3257000
   callers 132b040-132c017 1329a90-1329d6c
   pre  ret    rsp 8
   pre  regs
   pre  ent    rdx 0x404
-  pre  itags  rdx+0x4e0 0x10c
   post regs
 # EntityConfig_FindWingsuit(actor, instance, hash r8d) -> rax {payload | 1, f32 time}
 hook anim_ia_wing 3256dd0
   callers 1329a90-1329d6c
   pre  regs
   pre  icls   rdx 4
-  pre  itags  rdx+0x4e0 0x10c
+  pre  itags  rdx+0x58 0x10c
   post regs
   post ev     rax 16
   post pl     [rax]+7 0x40

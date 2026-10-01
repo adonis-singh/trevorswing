@@ -86,9 +86,18 @@ Query 0x28d7820 -> 0x28db610 (instance at time 0, window end = duration - 1e-4) 
 Blends merge child events (0x293a7b0, append 0x293cc30): factors fa = (op 2 or 3) ? 1 : 1-w, fc = op 3 ? 1 : w,
 thresholds 0x3efefeff / 0x3f008080; mode 2 drops B, mode 3 drops A, mode 5 keeps both unconditionally.
 
-Instance tags: each instance has its own tag set at instance +0x4e0 ({u16 flags, u16 count, +0xc sorted {key,
-value}}), which picks clip-group variants (e.g. FastFall kick clips have Kick/Flop events, ReverseFall ones do
-not). anim.spec dumps it (`itags`) on fn_3257000 and anim_ia_wing.
+Instance tags: each instance has its own tag set at instance +0x58 ({u16 flags, u16 count, 8 bytes, at +0xc count
+sorted {u32 key, u32 value}}), which picks clip-group variants (e.g. FastFall kick clips have Kick/Flop events,
+ReverseFall ones do not). New instances copy the actor's tags: in dev/anim-blend-ia2 all probes of each of the 19
+InitAnim calls carry the same set. fn_3257000 `ent` (0x404 bytes) contains it; anim.spec dumps it (`itags`) on
+anim_ia_wing. (Recordings before 10-01 06:00 dumped `itags` at +0x4e0, which is not the tag set.)
+
+Graph test with the new-instance probes run under their recorded tag set (2026-10-01, test set + dev sessions):
+swing processor queries 33292/33292 exact (corners_turns, high_swings, peter_zip_wings are Peter), event times
+120/120, approx 9230/10509.
+
+Hero of a session: `msm2.py record --hero` only labels session.json; the save picks the hero (midtown is Miles,
+peter_tower Peter). dev/anim-blend-ia2 was recorded on midtown and is Miles (relabelled).
 
 ## SwingProc_InitAnim 0x132b040 (port/anim/swing_initanim.cpp)
 
@@ -102,9 +111,10 @@ Tests (tests/anim/initanim_test.cpp):
 - anim_initanim: every recorded call with the recorded engine answers, whole processor + selection state + RNG.
   dev/anim-blend-ia1 55/55. The test set (testset.new, 10-01 04:35) has no InitAnim input dumps.
 - anim_initanim_table: host table vs the recorded list, 2585/2585.
-- anim_initanim_graph: the same calls with GraphInitAnimEnv (hero answers recorded): exact calls 2/2; calls
-  probing tag-dependent classes without recorded itags are counted as approx (9, all differ in the rise times
-  +0x21c..+0x22c).
+- anim_initanim_graph: the same calls with GraphInitAnimEnv (hero answers recorded, every probe under the call's
+  recorded instance tag set): ia1 6/6 exact, ia2 15/15 exact. Calls with a random variant pick are approx (the
+  game's pick RNG is not the InitAnim xorshift): ia1 4/5, ia2 1/4, all differing at +0x234 (0.28333 vs 0.28282).
+- ia2 (Miles, swing_jump_chain, 19 calls): anim_initanim 95/95, table 4465/4465.
 
 ## GTA plugin
 
