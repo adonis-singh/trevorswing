@@ -52,6 +52,7 @@ const char* const kHooks[] = {
     "wrx_tis",       "wrx_tip",       "wrx_statedt",   "wrx_pos",        "wrx_clock",     "wrx_eclock",
     "wrx_anim_req",  "wrx_play",      "wrx_events",    "fn_3257000",     "wrx_volanim",   "wrx_fwd",
     "wrx_inentry",   "wrx_analog",    "wrx_stick",     "wrx_inquery",    "wrx_lanecam",   "wrx_wallinfo",
+    "wr_recv",       "wr_ranim",      "wrx_c590",      "wrx_volfaces",   "wr_move",
     "wrx_msgidx",    "wrx_msgset",    "wrx_send",      "wrx_camxf",      "wrx_ovr_650",   "wrx_ovr_600",
     "wrx_ovr_9b0",   "wrx_volang",    "wrx_ovr_0e0",   "wrx_markup",     "wrx_lane",      "wrx_sidestep",
     "wrx_sidestep2", "wrx_comp",      "wrx_contacts",  "wrx_assist_980", "wrx_assist_d30", "wrx_assist_df0",
@@ -326,7 +327,41 @@ struct ReplayWorld final : WallRunWorld {
     param(0xc6d5613e, &m.f1f0, 4);
     if (m.turned) param(0xb37847ee, &m.facing, 12);
     take("wrx_send");
+    const ts::Call& rv = take("wr_recv");
+    std::erase_if(q["wrx_msgidx"], [&](const ts::Call* x) { return inside(*x, rv); });
+    alignas(16) WallRunRemote r;
+    std::memcpy(&r, rv.pre_dump("this").data(), sizeof r);
+    Remote c{*this};
+    Receive(r, m, c);
+    k.eq_bytes(span_of(&r, sizeof r), rv.post_dump("this"), "receiver state", motion.frame);
   }
+
+  // The receiver's engine calls.
+  struct Remote final : WallRunRemoteCalls {
+    ReplayWorld& w;
+    explicit Remote(ReplayWorld& w) : w(w) {}
+    // The write to the component's +0x48 follows the lookup, so only the lookup is checked.
+    void SetF21c(uint8_t) override {
+      const ts::Regs& r = w.take("wrx_c590").pre_regs();
+      w.k.eq_u32(0xc21b590, uint32_t(r.rdx - w.img), "receiver component class", w.motion.frame);
+      w.k.eq_u32(0, uint32_t(r.r8), "receiver component argument", w.motion.frame);
+    }
+    void Anim(WallRunRemote& r) override {
+      const ts::Call& c = w.take("wr_ranim");
+      w.k.eq_bytes(span_of(&r, sizeof r), c.pre_dump("this"), "receiver state before 0x1420730", w.motion.frame);
+      std::memcpy(&r, c.post_dump("this").data(), sizeof r);
+      for (auto& [h, d] : w.q) std::erase_if(d, [&](const ts::Call* x) { return inside(*x, c); });
+    }
+    bool HasVolume() override { return w.HasVolume(); }
+    bool VolumeFacesWall() override { return uint8_t(w.take("wrx_volfaces").post_regs().rax); }
+    void MoverMove(const Vec3& disp, const Vec3& facing) override {
+      const ts::Call& c = w.take("wr_move");
+      w.k.eq_bytes(span_of(&disp, 12), c.pre_dump("disp"), "move displacement", w.motion.frame);
+      w.k.eq_bytes(span_of(&facing, 12), c.pre_dump("facing"), "move facing", w.motion.frame);
+      w.k.eq_u32(1, uint8_t(c.pre_regs().r9), "move flag", w.motion.frame);
+      std::memcpy(&w.mover, c.post_dump("mover").data(), sizeof w.mover);
+    }
+  };
 
   uint64_t cache_ptr(uint32_t off) { return pre_at<uint64_t>(motion, "cptrs", off - 0xf0); }
   bool CacheActionHeld(uint32_t hash) override {
