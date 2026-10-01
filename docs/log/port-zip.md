@@ -27,14 +27,29 @@
   modes at entry (ZipFrame camD4/camMode), vf129's swing held query, perch record and point launch (CrestHost).
 - vf129 0x111d9d0 (ledge crest / AutoLaunchSling / point launch): port `CrestTransition`, host `HostZip::crest`
   (returns the transition taken) with a `CrestHost`; `enterSling` starts the sling from a td. zip_host replays
-  vf129 on sessions with the zip_crest hooks (none yet: dev/crest-1, dev/crest-2 queued) and otherwise starts the
+  vf129 on sessions with the zip_crest hooks (dev/crest-1; the ~10:30 test set) and otherwise starts the
   sling from the td its OnEnter received (5 slings on the test set, 0 mismatches).
 - Not ported: the zip-point list ranking (0x11512e0/0x114df80/0x1457670/0x14582a0, never used in free roam),
   zip point curve 0x310f440, the perch-entity lookup of the fan (0 occurrences), the vf+0xb0 entity dispatch
   0x13954d0, the animation side of the processor (anim_time, attach events +0x12e/+0x1b8..+0x1ba).
-- Next: run zip_host on dev/crest-1/2 when recorded (vf129 path); ask for zip.spec's zip_crest hooks and
-  tracker.spec in the next re-record. Uncovered tracker branches: the +0x76c fall-mode lock, FallMomentum's
-  long branch (+0xc04/+0xc0c).
+- HeroStateLedgeCrest (webzip.md 1.3): port `port/zip/ledge_crest.cpp` / `msm2/zip_ledge_crest.h`, host
+  `HostLedgeCrest` (zip.h). zip_oracle runs the original 0xf3ba10, 0x1216e50 and 0x12171e0 with 0xfa5300,
+  MoverStandard_Move and 0x28ce590 redirected to stubs. Replay test `zip_lcrest` reads the zip.spec lc_* hooks
+  (fe8a02f, in the ~10:30 test-set union; dev/crest-1 predates them). dev/crest-2 was cancelled (the test set
+  covers it). Private headcheck: `data/scratch/port-zip/headcheck.sh` (own worktree; the shared one races with
+  a headcheck loop).
+- Next: run every zip test, zip_lcrest, zip_host and tracker on the ~10:30 test set (through tools/heavy.sh);
+  the tracker test needs the set's tracker.spec. Uncovered tracker branches: the +0x76c fall-mode lock,
+  FallMomentum's long branch (+0xc04/+0xc0c).
+
+## 2026-10-01 07:30 — HeroStateLedgeCrest
+
+- Decoded processor (OnEnter, end point 0x1216d30, arc solve 0xf3ba10, TimeToEnd 0x1216e50, motion 0x12171e0) and
+  driver (OnEnter, CheckTransitions with the HeroStateJump data, OnExit release blend). The clip only sets the
+  clip rate; the motion does not read it.
+- Oracle vs exe, 4M generated cases each, 0 mismatches: JumpArcSolve, TimeToEnd, motion (1.5M clip-rate resets).
+  The first runs differed only in NaN payloads where clang commuted multiplies; the arithmetic is in `sf` now.
+  Mutations of 12dt, 0.98 and the two 1e-4 guards fail the motion oracle (658k, 232k, 60, 44 mismatches).
 
 ## 2026-10-01 06:10 — vf129 and the AutoLaunchSling in HostZip
 
