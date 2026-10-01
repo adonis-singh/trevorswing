@@ -58,7 +58,7 @@ void eq_proc(ts::Checker& chk, const WebZipProc& got, std::span<const uint8_t> w
 
 struct Unmodelled {
   uint64_t rng_moved = 0, rejected = 0, entity = 0, macro = 0, mover_plane = 0, htm = 0, aim_assist = 0, cam68 = 0, m716 = 0, comp = 0, tracker = 0, mover2a8 = 0, volume = 0, state_class = 0, zip_points = 0, zip_comp = 0,
-           mgr_args = 0;
+           mgr_args = 0, cam_lag = 0, lock = 0, floor = 0, numeric = 0;
 };
 
 struct RecWorld final : msm2host::World {
@@ -228,6 +228,9 @@ int main(int argc, char** argv) {
     auto isas = rec.calls("zip_mgr_isa"), exitvels = rec.calls("zip_exitvel"), ids = rec.calls("zip_cq_id");
     auto reqs = rec.calls("SSM_RequestState"), queries = rec.calls("zip_target_query");
     const bool input_hooks = rec.hook_by_name("zip_tm_press") != nullptr;
+    const bool numeric = rec.hook_by_name("ctx_fov") != nullptr;  // context head/tail dumps and their inputs
+    std::vector<ts::Call> fovs, locks, floors;
+    if (numeric) fovs = rec.calls("ctx_fov"), locks = rec.calls("ctx_lock"), floors = rec.calls("ctx_floor");
     std::vector<ts::Call> tm_downs, tm_presses;
     if (input_hooks) tm_downs = rec.calls("zip_tm_down"), tm_presses = rec.calls("zip_tm_press");
     for (auto& c : ids)
@@ -246,6 +249,7 @@ int main(int argc, char** argv) {
 
     msm2host::ZipFrame f{};
     Mat4 hero{};  // last hero matrix the targeting saw
+    uint64_t cam_frame = ~0ull;  // frame of the last aim camera in f.camera
     bool zipping = false;
     float tis = 0;
     for (auto& [kind, cp] : ev) {
@@ -418,7 +422,30 @@ int main(int argc, char** argv) {
           const ts::Call* aim = next_after(rec, aims, c);
           const ts::Call* fan = next_after(rec, fans, c);
           if (!aim || !fan) break;  // the session ends inside this frame
-          if (const ts::Call* cm = zt::inner(rec, cams, *aim)) f.camera = zt::load<Mat4>(cm->post_dump("m"));
+          f.cameraLast = f.camera;
+          bool lag = cam_frame + 1 == c.frame;
+          bool lock_held = false, floor_actor = false;
+          if (numeric) {
+            const ts::Call* fov = zt::inner(rec, fovs, c);
+            const ts::Call* fl = zt::inner(rec, floors, c);
+            if (!fov || !fl) fail("context without its FOV or height query", c.frame);
+            f.fovRad = fov->post_regs().xmm_f(0);
+            f.dt = c.pre_regs().xmm_f(1);
+            for (auto* x : zt::inner_all(rec, locks, c)) lock_held |= (x->post_regs().rax & 0xff) != 0;
+            floor_actor = ts::at<uint32_t>(fl->post_dump("fid"), 0) != 0;
+            um.lock += lock_held;
+            um.floor += floor_actor;
+            Mat4 rec_cam;
+            std::memcpy(&rec_cam, c.post_dump("head").data() + (0x94 - 0x54), sizeof rec_cam);
+            if (ts::at<uint64_t>(c.pre_dump("cam"), 0) == 0) fail("context without a camera", c.frame);
+            lag = lag && std::memcmp(&rec_cam, &f.cameraLast, sizeof rec_cam) == 0;
+            if (!lag) f.cameraLast = rec_cam;
+          }
+          um.cam_lag += !lag;
+          if (const ts::Call* cm = zt::inner(rec, cams, *aim)) {
+            f.camera = zt::load<Mat4>(cm->post_dump("m"));
+            cam_frame = c.frame;
+          }
           f.stick = {};
           if (const ts::Call* s = zt::inner(rec, sticks, *aim))
             f.stick = {zt::vec(s->post_dump("dir")), ts::at<float>(s->post_dump("mag"), 0),
@@ -445,6 +472,17 @@ int main(int argc, char** argv) {
           auto want = c.post_dump("ctx");
           tg.eq_bytes({raw + (0x234 - 0x40), 0x16}, want.subspan(0x234 - 0x214, 0x16), "context flags", c.frame);
           if (!t.f237) tg.eq_bytes({raw + (0x214 - 0x40), 0x18}, want.subspan(0, 0x18), "plane", c.frame);
+          tg.eq_bytes({raw + (0x22c - 0x40), 8}, want.subspan(0x22c - 0x214, 8), "+0x22c config", c.frame);
+          if (numeric) {
+            um.numeric++;
+            // Without the previous camera the head's camera-derived words are not the host's.
+            if (lag) tg.eq_bytes({raw + (0x54 - 0x40), 0x148 - 0x54}, c.post_dump("head").subspan(0, 0x148 - 0x54),
+                                 "head", c.frame);
+            auto tail = c.post_dump("tail");
+            if (!floor_actor) tg.eq_bytes({raw + (0x200 - 0x40), 8}, tail.subspan(0, 8), "+0x200 height", c.frame);
+            if (!lock_held) tg.eq_bytes({raw + (0x250 - 0x40), 3}, tail.subspan(0x50, 3), "+0x250 locks", c.frame);
+            tg.eq_bytes({raw + (0x25c - 0x40), 8}, tail.subspan(0x5c, 8), "+0x25c timer", c.frame);
+          }
           zt::eq_vec(tg, t.aim, zt::vec(aim->post_dump("aim")), "aim", c.frame);
           ZipEntry we = zt::load<ZipEntry>(fan->post_dump("fb"));
           if (we.type == 0x12 || zt::load<TargetingFlags>(fan->post_dump("flags")).zip_comp) um.zip_comp++;
@@ -470,6 +508,10 @@ int main(int argc, char** argv) {
               (unsigned long long)um.macro, (unsigned long long)um.aim_assist, (unsigned long long)um.tracker,
               (unsigned long long)um.m716, (unsigned long long)um.cam68, (unsigned long long)um.mover_plane,
               (unsigned long long)um.zip_points);
+  std::printf("context head/tail checked on %llu frames; camera not the previous frame's aim camera %llu, ability "
+              "lock held %llu, height actor %llu\n",
+              (unsigned long long)um.numeric, (unsigned long long)um.cam_lag, (unsigned long long)um.lock,
+              (unsigned long long)um.floor);
   std::printf("engine RNG moved by other systems before %llu fallbacks\n", (unsigned long long)um.rng_moved);
   std::printf("unmodelled inputs: rejected hits %llu, hit entity ids %llu, htm %llu, "
               "AirTrick2 %llu, mover +0x2a8 %llu, "

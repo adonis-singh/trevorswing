@@ -27,6 +27,7 @@ struct ZipTuning {
     uint32_t m744;
     uint32_t camD4, camMode;
     uint32_t tdType;
+    uint32_t cfg9d8, cfg9dc;  // context config words 0x107df10 +0x9d8/+0x9dc
 };
 
 namespace {
@@ -46,7 +47,7 @@ std::unique_ptr<ZipTuning> loadZipTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSZIP002", 8) != 0) throw std::runtime_error("bad zip tuning magic " + path);
+    if (std::memcmp(magic, "TSZIP003", 8) != 0) throw std::runtime_error("bad zip tuning magic " + path);
     auto t = std::make_unique<ZipTuning>();
     take(&t->air, sizeof t->air);
     take(&t->ground, sizeof t->ground);
@@ -64,6 +65,8 @@ std::unique_ptr<ZipTuning> loadZipTuning(const std::string& path) {
     take(&t->camD4, 4);
     take(&t->camMode, 4);
     take(&t->tdType, 4);
+    take(&t->cfg9d8, 4);
+    take(&t->cfg9dc, 4);
     if (o != b.size()) throw std::runtime_error("trailing bytes in zip tuning file " + path);
     return t;
 }
@@ -291,11 +294,21 @@ void HostZip::target(const ZipFrame& f, World& w, ZipPoints& points) {
     m.points = &points;
     m.f = &f;
     z::FallbackTarget(m.ctx, m.entry, m.fl, m, m.rng);
+    z::ContextNumericInputs num{};
+    num.hero = f.hero;
+    num.cam = f.cameraLast;
+    num.fov_rad = f.fovRad;
+    num.dt = f.dt;
+    num.cfg_9d8 = m.tun->cfg9d8;
+    num.cfg_9dc = m.tun->cfg9dc;
+    num.lock = true;  // the HeroAbilityLock exists and holds no lock
+    num.floor = -1e30f;  // no actor with component class 0xb2622b0
+    z::ContextHead(m.ctx, num);
     const z::ContextInputs in = m.contextInputs(f);
-    m.ctx.hero = f.hero;
     z::ContextFlagsPreAim(m.ctx, m.fl, in);
     m.ctx.aim = z::Aim(m.ctx, f.camera, f.hero, f.stick, m.fl.f1503f != 0);
     z::ContextFlagsPostAim(m.ctx, in);
+    z::ContextTail(m.ctx, num);
     z::Fan(m.ctx, m.entry, m.fl, z::FanOrigin(m.ctx, -1.0f), m);
 }
 
@@ -359,5 +372,6 @@ const z::TargetingCtx& HostZip::targeting() const { return m_->ctx; }
 const z::WebZipDrv& HostZip::driver() const { return m_->d; }
 const z::WebZipProc& HostZip::processor() const { return m_->p; }
 const z::ZipEntry* HostZip::entry() const { return m_->entry.valid ? &m_->entry : nullptr; }
+uint32_t HostZip::speedStacks() const { return m_->mgr.c50 + m_->mgr.c4c + m_->mgr.c48; }
 
 }  // namespace msm2host

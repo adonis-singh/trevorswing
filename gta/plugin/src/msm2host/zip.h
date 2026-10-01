@@ -36,6 +36,8 @@ struct ZipFrame {
     Mat4 hero;                        // hero world matrix (feet origin)
     Vec3 moverVel;                    // MoverStandard velocity without platform motion (HTM +0x7b4 too)
     Mat4 camera;                      // gameplay camera (HeroCameraManager vf16)
+    Mat4 cameraLast;                  // HeroCameraManager vf17 0x1059220: the camera one frame behind vf16
+    float fovRad;                     // 0x29851a0: camera FOV in radians, at most 2.44346
     msm2::zip::StickQuery stick;      // StickWorldDirection 0x144e060 with the aim query's arguments
     bool rtDown, ltDown;              // 0x1056910: swing trigger 0xcd07a28, aim 0x514d1888
     uint32_t tm7c0;                   // HTM +0x7c0 flag bits
@@ -127,6 +129,8 @@ public:
     const msm2::zip::WebZipProc& processor() const;
     // The current target entry (targeting +0x14a30) when valid, else null.
     const msm2::zip::ZipEntry* entry() const;
+    // 0x1161fd0: the re-zip count (manager +0x50 + +0x4c + +0x48), read by the air states' motion.
+    uint32_t speedStacks() const;
 
 private:
     struct Impl;
