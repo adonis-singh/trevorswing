@@ -21,10 +21,14 @@
 // writable state (heap runs and image sections) must be equal after both.
 // --lifted: the same for the hook's translation (veh_ai: tse::traffic::VehicleAIStep, engine/tools/traffic/
 // lift_ai.sh) and DeferredDrain from the same memory: its whole writable state must equal the original's.
+// --paths paths.tsc (with --lifted): the translation runs on the engine's path regions (tse::paths::PathFind, the
+// player's ynds): each CPathFind map region slot (0x4426e10 +0x1640, 1024) on a covered page whose region and nodes are mapped
+// points at the engine's region, its nodes' route-search distances (+0x18) copied from the game's; after the run the
+// slots are restored and the distances copied back before the comparison.
 // --touched out: per call (index in the recording, faulted or not), the heap pages it accessed that only the
 // snapshot holds (later than the call): "call page first-instruction-RVA faulted" lines, for snap_paths.py.
 //   tse_traffic_replay <recording dir> <GTA5_Enhanced.dump.exe> <hook> [--calls N] [--missing out] [--trace out]
-//                      [--twice] [--lifted] [--touched out]
+//                      [--twice] [--lifted] [--paths paths.tsc] [--touched out]
 #include <setjmp.h>
 #include <signal.h>
 #include <sys/time.h>
@@ -33,6 +37,7 @@
 #include <set>
 
 #include "gta_dump.h"
+#include "tse/paths.h"
 #include "tse/traffic.h"
 
 namespace {
@@ -54,6 +59,7 @@ struct Entry {
 constexpr Entry kEntries[] = {
     {"veh_ai", 0xdd2140, lifted_veh_ai}, {"veh_population", 0xf03890, nullptr}, {"ped_population", 0xd6a9d0, nullptr}};
 
+constexpr uint64_t kPathRegions = 0x4426e10 + 0x1640;  // CPathFind's region slots (tse/paths.h)
 constexpr uint64_t kDrain = 0xf7a350, kJobCreate = 0x141e70, kJobEnqueue = 0x141f70;
 constexpr uint64_t kQueues[] = {0x443beb8, 0x4440828, 0x4437478, 0x4445198};
 constexpr uint64_t kQueueCount = 0x3008, kQueueWorkers = 0x4968;
@@ -343,7 +349,7 @@ int main(int argc, char** argv) {
   if (argc < 4) {
     std::fprintf(stderr,
                  "usage: %s <recording dir> <GTA5_Enhanced.dump.exe> <hook> [--calls N] [--missing out] [--trace out] "
-                 "[--twice] [--lifted] [--touched out]\n",
+                 "[--twice] [--lifted] [--paths paths.tsc] [--touched out]\n",
                  argv[0]);
     return 2;
   }
@@ -359,6 +365,7 @@ int main(int argc, char** argv) {
   const char* missing_out = nullptr;
   const char* trace_out = nullptr;
   const char* touched_out = nullptr;
+  const char* paths_tsc = nullptr;
   bool twice = false, lifted = false;
   for (int i = 4; i < argc; i += 2) {
     if (!std::strcmp(argv[i], "--twice") || !std::strcmp(argv[i], "--lifted")) {
@@ -374,6 +381,7 @@ int main(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--missing")) missing_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--trace")) trace_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--touched")) touched_out = argv[i + 1];
+    else if (!std::strcmp(argv[i], "--paths")) paths_tsc = argv[i + 1];
     else {
       std::fprintf(stderr, "unknown option %s\n", argv[i]);
       return 2;
@@ -391,6 +399,13 @@ int main(int argc, char** argv) {
                  (unsigned long)g_exe.base);
     return 2;
   }
+  if (paths_tsc && !lifted) {
+    std::fprintf(stderr, "--paths needs --lifted\n");
+    return 2;
+  }
+  std::unique_ptr<tse::paths::PathFind> paths;
+  if (paths_tsc) paths = std::make_unique<tse::paths::PathFind>(paths_tsc);
+  uint64_t paths_swapped = 0, paths_runs = 0;
   g_live = rec.image_base;
   auto snap = load_snap(std::string(argv[1]) + "/snap.bin");
   patch_jump(kJobCreate, (const void*)&stub_job);
@@ -464,6 +479,7 @@ int main(int argc, char** argv) {
     if (n == max_calls) break;
     n++;
     Memory m;
+    std::set<uint64_t> covered;
     // The call's starting memory: a fresh TEB and TLS block, .data restored, the pre dumps, the bound IAT, empty serial queues, the heap of
     // the snapshot and dumps; .data pages nothing covers are inaccessible (a read is a missing page).
     auto prepare = [&] {
@@ -483,7 +499,7 @@ int main(int argc, char** argv) {
       g_data_call.clear();
       // A .data page is covered by the snapshot or by a dump spanning all of it; the rest of a partly dumped page
       // holds the dump exe's values (other process, other keys), so reading it is a missing page.
-      std::set<uint64_t> covered = snap_data;
+      covered = snap_data;
       for (auto* d : memory_dumps(*c.pre))
         if (in_live(d->addr))
           for (uint64_t p = (d->addr + 0xfff) & ~0xfffull; p + 0x1000 <= d->addr + d->data.size(); p += 0x1000)
@@ -497,6 +513,41 @@ int main(int argc, char** argv) {
           if (!covered.count(p)) mprotect((void*)p, 0x1000, PROT_NONE);
     };
     prepare();
+    std::vector<std::pair<uint64_t*, const tse::paths::Region*>> swapped;  // (slot, the game's region)
+    auto mapped = [&](uint64_t lo, uint64_t hi) {
+      for (auto [a, b] : m.runs)
+        if (lo >= a && hi <= b) return true;
+      return false;
+    };
+    auto paths_in = [&] {
+      auto* slots = (uint64_t*)(g_exe.base + kPathRegions);
+      for (uint32_t i = 0; i < 1024; i++) {  // the map half; the island slots hold unreadable values in story mode
+        if (!covered.count((uint64_t)&slots[i] & ~0xfffull) || !slots[i]) continue;
+        const auto* game = (const tse::paths::Region*)slots[i];
+        if (!mapped(slots[i], slots[i] + sizeof(tse::paths::Region)) ||
+            !mapped((uint64_t)game->nodes, (uint64_t)game->nodes + game->nodeCount * 0x28ull))
+          continue;
+        const tse::paths::Region* own = paths->regions[i];
+        if (!own || own->nodeCount != game->nodeCount) {
+          std::fprintf(stderr, "paths.tsc slot %u: %u nodes, the game's region %u\n", i, own ? own->nodeCount : 0,
+                       game->nodeCount);
+          std::exit(2);
+        }
+        for (uint32_t k = 0; k < own->nodeCount; k++) std::memcpy(own->nodes + k * 0x28 + 0x18, game->nodes + k * 0x28 + 0x18, 2);
+        swapped.push_back({&slots[i], game});
+        slots[i] = (uint64_t)own;
+      }
+      paths_swapped += swapped.size();
+      paths_runs++;
+    };
+    auto paths_out = [&] {
+      for (auto [slot, game] : swapped) {
+        const auto* own = (const tse::paths::Region*)*slot;
+        for (uint32_t k = 0; k < own->nodeCount; k++) std::memcpy(game->nodes + k * 0x28 + 0x18, own->nodes + k * 0x28 + 0x18, 2);
+        *slot = (uint64_t)game;
+      }
+      swapped.clear();
+    };
     // --touched: the heap pages no dump of this call overlaps start inaccessible; the first access records the page.
     g_touched_call.clear();
     if (touched_out) {
@@ -599,6 +650,7 @@ int main(int argc, char** argv) {
           setitimer(ITIMER_REAL, &watchdog, nullptr);
           if (translation) {
             std::memcpy(tse::traffic::gTeb, g_teb, sizeof tse::traffic::gTeb);
+            if (paths) paths_in();
             entry->lifted(r.rcx, r.rdx, r.xmm_u(2));
             tse::traffic::DeferredDrain();
           } else {
@@ -612,6 +664,7 @@ int main(int argc, char** argv) {
         g_in_call = false;
         for (auto& w : writable)
           mprotect((void*)(w.lo & ~0xfffull), w.hi - (w.lo & ~0xfffull), PROT_READ | PROT_WRITE);
+        paths_out();
         if (faulted2) {
           std::printf("    frame %lu %s: fault at %#lx address %#lx\n", (unsigned long)c.frame,
                       translation ? "translation" : "twice", (unsigned long)g_fault_rip, (unsigned long)g_fault_addr);
@@ -678,6 +731,9 @@ int main(int argc, char** argv) {
   if (touched_file) std::fclose(touched_file);
   int rc = vs_rec.checked ? vs_rec.report() : 0;  // the population hooks record no outputs
   if (twice) rc |= vs_self.report();
+  if (paths)
+    std::printf("--paths: %lu translation runs, %.1f region slots on the engine's regions per run\n",
+                (unsigned long)paths_runs, paths_runs ? (double)paths_swapped / paths_runs : 0.0);
   if (lifted) rc |= vs_lifted.report();
   return rc;
 }
