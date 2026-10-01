@@ -31,10 +31,11 @@
 - GTA plugin faults in Motion (core+0xa18d6, addr -1; sbs-20261001-103532 and likely the 05:3x/06:0x crashes) were
   aligned AVX stack stores under mingw; fixed by the lead in 108ef68. Symbolize a fault stack against the session's
   DLL copy with `x86_64-w64-mingw32-nm -C` (nearest symbol below ImageBase + offset).
-- Render panels: state, speed, camera distance (host: cam_* columns to feet + 0.02 m; MSM2 '-' until camera-port
-  names the eye dump, cam_final +0x1c0 equals fc_pivot_m in the test-set recordings), host graph class/X/Lean.
+- Render panels: state, speed, camera distance to the hero pivot (host: cam_* columns to feet + 0.02 m; MSM2:
+  `sbs_host.py msm2cam`, mover_frame_b eye on the FollowCameraMover to fc_pivot_m, cached per recording in
+  data/scratch/sidebyside, run through tools/heavy.sh), host graph class/X/Lean.
 - Test set re-recorded 08:12: high_swings MSM2 Jump 93, Fall 120, Swing 130, WallRunMove 209, TopCrest 298.
-- Next: compare each cycle's events with MSM2 and post the gaps; MSM2 camera line once the eye dump is known; MSM2
+- Next: compare each cycle's events with MSM2 and post the gaps; MSM2
   graph label once graph_trace.msm2 takes the hero (Miles KeyError 2122139531). The lead owns `sbs/fall_rt170.json`.
 - Lock: gta5 only through `session.py --owner sidebyside`.
 
@@ -173,3 +174,8 @@
   swing_jump 303. swing_jump_chain (Miles) first attach 186 (MSM2 130), release 255 (MSM2 SwingJump 291), lands in
   the street 283. corners_turns Swing 130/130, release 219 (MSM2 WallRunMove 187), SwingJump 395/390.
 - Host camera 4.84 m standing, 3.5-4.5 m in swings, 1.59 m at high_swings 306 by the facade.
+
+## 2026-10-01 12:50 — MSM2 camera distance (1e4e7bd)
+
+- Eye from mover_frame_b (camera-port 11:37). sbs-20261001-120916 re-rendered: MSM2 4.43 m standing, ~5.1 m in
+  swings; host 3.5-4.5 m in swings, ~1.6-1.9 m after high_swings' swing_jump by the facade.
