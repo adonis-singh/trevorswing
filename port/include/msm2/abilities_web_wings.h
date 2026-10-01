@@ -242,4 +242,22 @@ struct WingsEnterEnv {
 void WingsEnter(WingsuitGlideLocal& d, const WingsEnterData& a, const WingsuitSetupConfig& s, float aero,
                 WingsFrameEnv& frame, WingsEnterEnv& env);
 
+struct WingsExitEnv {
+  // 0x1436800: HeroStateBaseLocal_OnExit 0x119f330, then [[actor]+0x60]->vf11(1, 2).
+  virtual void BaseExit() = 0;
+  // Traversal component [actor+0x108] when present: 0x1062330(comp, shake, fade), comp +0x14c..+0x158 = 0,
+  // 0xf73920(comp+0xc98).
+  virtual void StopGlideShake(uint32_t shake, float fade) = 0;
+  // 0x113a500([actor+0xb8]) when present; then 0x113a610([driver+0x110], 1) when the next state (rdx) is
+  // 0xb2604c0.
+  virtual void ExitNotify() = 0;
+  // Swing component [actor+0x250] when present: +0x771 = (x & ~8) | 0x10; 0xf33500(carry); then
+  // 0xf33090(0.5, 1.25) when flag20 (+0x831 bit 5), else 0xf330b0.
+  virtual void SwingHandoff(float carry, bool flag20) = 0;
+  virtual void ConsumeButton(uint32_t action) = 0;  // HeroButtonCache_Consume 0x1056b90([driver+0x110]+0x60, ...)
+};
+
+// 0x1437f10 HeroStateWingsuitGlideLocal::OnExit.
+void WingsExit(WingsuitGlideLocal& d, WingsFrameEnv& frame, WingsExitEnv& env);
+
 }  // namespace msm2::abilities

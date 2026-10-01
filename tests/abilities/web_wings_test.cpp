@@ -453,6 +453,25 @@ struct EnterEnv final : WingsEnterEnv {
   }
 };
 
+struct ExitEnv final : WingsExitEnv {
+  const st::Node& c;
+  FrameEnv& fe;
+  ExitEnv(const st::Node& c, FrameEnv& fe) : c(c), fe(fe) {}
+  void BaseExit() override {}
+  void StopGlideShake(uint32_t shake, float fade) override {
+    const st::Node& k = fe.frame_next("cmapi_1062330");
+    if (uint32_t(k.pre_regs().rdx) != shake) std::abort();
+    fe.same_f("shake_fade", fade, k.pre_regs().xmm_f(2));
+  }
+  void ExitNotify() override {}
+  void SwingHandoff(float carry, bool) override {
+    fe.same_f("swing_carry", carry, fe.frame_next("ww_swhand").pre_regs().xmm_f(1));
+  }
+  void ConsumeButton(uint32_t action) override {
+    if (uint32_t(fe.frame_next("fd_1056b90").pre_regs().rdx) != action) std::abort();
+  }
+};
+
 // Updraft calls with a live volume handle, a volume found by the lookup, or a nonzero updraft state.
 bool in_volume(const st::Node& c, const WingsuitGlideLocal& pre) {
   if (pre.get<uint32_t>(0x5d0) >> 20 || pre.get<uint32_t>(0x5d8) != 0) return true;
@@ -504,7 +523,7 @@ int main(int argc, char** argv) {
                         "ww_reward2", "ww_swingcfg", "ww_fallmom", "ww_mom2", "ww_windsrc", "ww_graphset", "ww_1438780",
                         "ww_issue", "ww_sweep", "ww_getres", "ww_enter", "GetGameSetting", "fn_f2fcd0",
                         "anim_instance", "anim_restart", "anim_iflag2", "anim_getvar", "ww_swcarry", "ww_shake",
-                        "ww_fastfx"});
+                        "ww_fastfx", "ww_exit", "cmapi_1062330", "fd_1056b90", "ww_swhand"});
     const bool calls = rec.hook_by_name("ww_axis") != nullptr;
     const bool probes = rec.hook_by_name("ww_getres") != nullptr;
     if (!calls) std::printf("%s: no step callee hooks in spec, whole frames and engine-facing steps skipped\n", dir.c_str());
@@ -627,6 +646,19 @@ int main(int argc, char** argv) {
         enters++;
       }
     std::printf("%s: %d enters\n", st::session_name(dir).c_str(), enters);
+    int exits = 0;
+    if (rec.hook_by_name("ww_swhand"))
+      for (auto* c : tree.calls("ww_exit")) {
+        auto d = st::load<WingsuitGlideLocal>(c->pre_dump("this"));
+        const auto pre = d;
+        auto want = c->post_dump("this");
+        FrameEnv fe(*c, rec.image_base, pre, want, chk);
+        ExitEnv ee(*c, fe);
+        WingsExit(d, fe, ee);
+        compare(chk, "ww_exit", d, want, c->frame);
+        exits++;
+      }
+    std::printf("%s: %d exits\n", st::session_name(dir).c_str(), exits);
     int issues = 0;
     if (probes)
       for (auto* c : tree.calls("ww_issue")) {

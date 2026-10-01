@@ -177,6 +177,7 @@ hook ww_check 14378d0
   pre  this   rcx 0x838
   post regs
 hook ww_exit 1437f10
+  pre  regs
   pre  this   rcx 0x838
   post this   @rcx 0x838
 
@@ -237,7 +238,7 @@ hook ww_animreq 143d2a0
   post this   @rcx 0x838
   post res    rax+0x3f4 0x10
 hook ww_dodge 1089220
-  callers 143e620-143ecf8
+  callers 143e620-143ecf8 1437f10-14380fd
   pre  regs
   post regs
 hook ww_dodgestart 1088d40
@@ -271,7 +272,7 @@ hook ww_graph2 28cb900
   pre  regs
   post regs
 hook ww_graph3 28ce590
-  callers 143e620-143ecf8 143e020-143e36d
+  callers 143e620-143ecf8 143e020-143e36d 1437f10-14380fd
   pre  regs
   post regs
 hook ww_tm1139290 1139290
@@ -372,4 +373,18 @@ hook ww_shake 143dec0
   pre  regs
 hook ww_fastfx 33341a0
   callers 14370c0-14378c1
+  pre  regs
+
+# OnExit 0x1437f10 callees.
+hook cmapi_1062330 1062330
+  pre  regs
+  post regs
+  max_calls_per_frame 4
+  callers 1437f10-14380fd
+hook fd_1056b90 1056b90
+  callers 1437f10-14380fd
+  pre  regs
+  post regs
+hook ww_swhand f33500
+  callers 1437f10-14380fd
   pre  regs

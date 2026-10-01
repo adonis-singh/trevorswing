@@ -1358,21 +1358,27 @@ void CameraHeading(WingsuitGlideLocal& d, sf dt, WingsFrameEnv& env) {
 
 }  // namespace
 
+namespace {
+// 0x143f3b0
+void CameraEffectTimer(WingsuitGlideLocal& d, float dtf, WingsFrameEnv& env) {
+  const sf zero = 0.0f, dt = dtf;
+  if (!(d.s(0x81c) >= zero)) return;
+  d.setf(0x81c, fmax_sse(d.s(0x81c) - dt, zero));
+  if (d.s(0x81c) >= sf(F(0x38d1b717))) return;
+  env.CameraEffectTimerDone(dtf);
+  d.setf(0x81c, -1.0f);
+}
+}  // namespace
+
 void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const WingsuitSetupConfig& s, float aero,
                  float dtf, WingsFrameEnv& env) {
-  const sf one = 1.0f, zero = 0.0f, dt = dtf, eps = F(0x38d1b717);
+  const sf one = 1.0f, zero = 0.0f, dt = dtf;
   WingsAeroDragScale(d, s, aero, env);
   if ((d.u8(0x830) & 0x40) && sf(env.TimeInState()) > sf(F(0x3e4ccccd))) {
     env.DeployLeveling();
     d.b[0x830] &= 0xbf;
   }
-  if (d.s(0x81c) >= zero) {
-    d.setf(0x81c, fmax_sse(d.s(0x81c) - dt, zero));
-    if (!(d.s(0x81c) >= eps)) {
-      env.CameraEffectTimerDone(float(dt));
-      d.setf(0x81c, -1.0f);
-    }
-  }
+  CameraEffectTimer(d, dtf, env);
 
   const sf t = RampS(fmax_sse(sf(env.TimeInState()) - d.s(0x598), zero), zero, s.s(0x40));
   sf g = (s.s(0x3c) - s.s(0x38)) * t + s.s(0x38);
@@ -1528,6 +1534,25 @@ void WingsEnter(WingsuitGlideLocal& d, const WingsEnterData& a, const WingsuitSe
     d.setf(0x81c, F(0x3eb33333));
   }
   env.EnterNotify(d.u8(0x830) & 0x40);
+}
+
+void WingsExit(WingsuitGlideLocal& d, WingsFrameEnv& frame, WingsExitEnv& env) {
+  const sf eps = F(0x38d1b717);
+  env.BaseExit();
+  env.StopGlideShake(d.get<uint32_t>(0x818), 0.5f);
+  CameraEffectTimer(d, 100.0f, frame);
+  env.ExitNotify();
+  if (d.u8(0x700) == 2) {
+    frame.DodgeContinue();
+    frame.SetGraphSpeed(F(0x3c23d70a));
+  }
+  env.SwingHandoff(d.f(0x828), d.u8(0x831) & 0x20);
+  if (!(d.u8(0x831) & 0x10)) env.ConsumeButton(0x5f911068);
+  if (!(eps >= d.s(0x750))) frame.PostEvent(0x9c5ea59f);
+  if (!(eps >= d.s(0x748))) frame.PostEvent(0xed583225);
+  // 0x1441a30(driver, 0, 1): updraft phase change, nothing while the phase +0x5d8 is 0 (no updraft volumes).
+  if (d.get<uint32_t>(0x5d8) != 0) __builtin_trap();
+  if (d.u8(0x831) & 0x40) frame.PostEvent(0xfe23525a);
 }
 
 }  // namespace msm2::abilities
