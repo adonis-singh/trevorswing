@@ -13,7 +13,8 @@
 - Tested: sessions sbs_high_swings-20261001-015909 (rendered, sync checked), -021109, -021639 (bad boot),
   -031027 (PortedTraversal, opening ends on a parapet), -032007 (ray-measured start: opening matches to the
   first swing; `sbs_high_swings.mp4` 0-419, `sbs_high_swings_full.mp4` 0-3421).
-- Next: `sbs/corners_turns.json` run queued (after engine-world's rays2 session); re-render when wall run, anim-blend
+- Also tested: sbs_corners_turns-20261001-034027 (`sbs_corners_turns.mp4` 0-599).
+- Next: re-render when wall run, anim-blend
   (graph-driven clips) and the ported host camera land in the plugin. Open question to swing-host: host fall 128 ->
   swing 142 vs MSM2 Fall -> Swing 2 frames after RT (hunter lag is 1 frame, so not the hunter reset). Add `sbs/fall_rt170.json` if gta-host wants
   it (Miles, rooftop drop, lead review 01:47).
@@ -76,3 +77,10 @@
 - Events (render json): MSM2 Jump 93, Fall 120, Swing 130, WallRunMove 209, TopCrest 298, WallGrasp 338; host fall
   128, swing 142, swing_jump 299, gta 388. Speeds track through the first swing (182: 25.5 vs 21.9 m/s).
 - One boot attempt before it failed boot.py's camera check (switch at 292, 191); the retry loop now retries on that.
+
+## 2026-10-01 03:45 — corners_turns (sbs_corners_turns-20261001-034027)
+
+- Same roof and start. Events: MSM2 Swing 131, WallRunMove 209, WebZip 296, SwingJump 311; host swing 142,
+  swing_release 211, swing 248, swing_jump 279, swing 310, gta 340 (lower roof). Frame 203: 27.4 vs 14.8 m/s.
+- GTA display latency 30.5 ms in this boot vs 79-82 ms before; the onset step is clean in both (diff 0.3 -> 6.7),
+  so it is a per-boot property, measured per run.
