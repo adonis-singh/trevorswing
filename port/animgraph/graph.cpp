@@ -485,10 +485,11 @@ bool Graph::NodeEvents(const Instance& in, uint32_t off, float end, std::vector<
     case 1: {
       const ClipDef* c = in.clipOf[off / 4];
       if (!c) return false;
+      // Event times are divided by the clip node's speed and the window end is in clip time (end * speed).
       const float kInv65535 = Bits(0x37800080u);
-      float d = c->duration;
-      float scale = d * kInv65535;
-      auto hi = uint16_t(int32_t(((1.0f / d) * end) * 65535.0f + 0.5f));
+      float d = c->duration, speed = At<float>(b, off + kSpeed);
+      float scale = (d * kInv65535) / speed;
+      auto hi = uint16_t(int32_t(((1.0f / d) * (end * speed)) * 65535.0f + 0.5f));
       float seg = d / float(c->segments);
       float invSeg = 1.0f / seg;
       float start = (in.flags & kLoop) ? 0.0f : At<float>(b, off + 0x60);
