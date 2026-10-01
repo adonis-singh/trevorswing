@@ -5,6 +5,8 @@
   msm2.py start            launch (harness/run-msm2.sh) in tmux `<instance>`
   msm2.py info             print our gamescope PID, Wayland socket and Xwayland display
   msm2.py shot FILE        screenshot of our gamescope
+  msm2.py fps [SECS]       game frames per second over SECS (default 20) from the hook's frame counter; only on
+                           your own game (the control server serves one client at a time)
   msm2.py key KEY...       xdotool key presses (e.g. Return, Escape, Down)
   msm2.py hold KEY SECS    hold a key down for SECS seconds
   msm2.py press BTN...     tap pad buttons through the hook (A, B, BACK, UP, ...; 'wait:<s>' sleeps)
@@ -587,6 +589,16 @@ def stop():
     print(f"stopped gamescope {gs}")
 
 
+def fps(secs=20.0):
+    sys.path.insert(0, str(REPO / "harness"))
+    from ctl import Ctl
+    c = Ctl()
+    f0, t0 = int(c.cmd("frame")), time.monotonic()
+    time.sleep(secs)
+    f1, t1 = int(c.cmd("frame")), time.monotonic()
+    return (f1 - f0) / (t1 - t0)
+
+
 def game_started():
     """True if the current lock holder has started a game that is not stopped yet."""
     return (LOCK / "gamescope").exists()
@@ -600,6 +612,8 @@ def main():
         print(info())
     elif cmd == "shot":
         print(shot(args[0]))
+    elif cmd == "fps":
+        print(f"{INSTANCE}: {fps(*map(float, args)):.2f} game frames/s")
     elif cmd == "key":
         key(*args)
     elif cmd == "hold":
