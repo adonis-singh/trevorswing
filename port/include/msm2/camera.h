@@ -30,6 +30,9 @@ struct SwingCamWorld {
   uint8_t glide_state = 0; // +0x770 (0x143cbc0)
   // HeroCameraManager 0x105e120: the follow camera is the active camera (no override camera).
   bool follow_active = true;
+  // cm+0x1a8 has a Follower: a BaseOffset 0x105f7f0 (aim.wallrun_release) earlier in the update makes 0x105e120
+  // false.
+  bool follower = false;
   // Pitch clamp 0xf739a0 against camera pitch-limit volumes, replayed: null when no volume applies.
   struct PitchClamp {
     float out, w, pitch;  // result pitch, m+0x2e4, m+0x2e8

@@ -190,6 +190,7 @@ hook mover_upd_b 33454b0
 # 0x9bd8a0). 13-float camera blocks at ctrl+0x38/+0x6c/+0xa0/+0xd4/+0x108/+0x170...
 hook fc_update f7ee30
   pre  regs
+  pre  ret rsp 8
   pre  ctrl rcx 0xed0
   pre  time img+0xc10e6e0 8
   post ctrl @rcx 0xed0
@@ -201,6 +202,44 @@ hook cam_settings 105def0
   pre  s rdx 0x100
 hook cam_slot 1061440
   pre  regs
+  pre  ret rsp 8
+# HeroCameraManager API calls the host camera implements (docs/re/swing-camera.md 5a), with the return address:
+# input time now / clear, Follower enable, pitch and response overrides, override clear, pitch limits set /
+# clear, camera reset.
+hook cam_api_inputnow 105f7f0
+  pre  regs
+  pre  ret rsp 8
+hook cam_api_inputclear 1061950
+  pre  regs
+  pre  ret rsp 8
+hook cam_api_enable 1060870
+  pre  regs
+  pre  ret rsp 8
+hook cam_api_pitch 10611f0
+  pre  regs
+  pre  ret rsp 8
+hook cam_api_resp 1061260
+  pre  regs
+  pre  ret rsp 8
+hook cam_api_clear 105c440
+  pre  regs
+  pre  ret rsp 8
+hook cam_api_pitchlim 10614d0
+  pre  regs
+  pre  ret rsp 8
+hook cam_api_pitchlimclr 105c530
+  pre  regs
+  pre  ret rsp 8
+hook cam_api_reset 105f0e0
+  pre  regs
+  pre  ret rsp 8
+# Camera cut 0x105bf70(cm, blend time xmm1, dir r8 (12 bytes), r9b): when the camera system's active camera is
+# this one, FollowController::Update(snap, dt 0.01) and a camera-system blend; otherwise dir into a component
+# +0x234 and the reset 0x105f0e0. Called by hero states on zip transitions.
+hook cam_cut 105bf70
+  pre  regs
+  pre  ret rsp 8
+  pre  dir r8 12
 # 0x1062ef0 after the getters: al wingsuit flag, cl swing state, esi mode, rbx / r12 / r13 / r14 / r15 the comp /
 # airborne / mode 2 / wingsuit / swing assets, gnd the ground asset (0x107d9e0), comp [[cm+0x78]+0x120]+0x68, refs
 # the asset references +0x140..+0x260 of [[cm+0x78]+0x80]+0x48.

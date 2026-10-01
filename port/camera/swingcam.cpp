@@ -908,6 +908,13 @@ void SwingCam_Update(SwingCam& m, float dt, bool active, bool snap, const HeroSw
   m.cam_mat = g.cam_mat;
 
   SwingCam_BaseOffset(m, cfg, dt, w, out.aim);
+  // The 0x105f7f0 of a wall run release sets the Follower's input time before 0x105e120 and 0x105d280 read it.
+  SwingCamWorld wr = w;
+  float cam_q_now = g.cam_q;
+  if (out.aim.wallrun_release) {
+    if (w.follower) wr.follow_active = false;
+    cam_q_now = zero;
+  }
   blk.v[1] = cfg.StandardPivotHeight;
   blk.v[2] = zero;
   blk.v[3] = zero;
@@ -917,11 +924,11 @@ void SwingCam_Update(SwingCam& m, float dt, bool active, bool snap, const HeroSw
     blk.v[6 + 3 * k] = m.base.z;
   }
   SwingCam_Fov(m, dt, active, cfg);
-  SwingCam_XOffset(m, dt, active, cfg, w);
+  SwingCam_XOffset(m, dt, active, cfg, wr);
   SwingCam_YOffset(m, dt, active, cfg);
   SwingCam_ZOffset(m, dt, active, cfg);
-  SwingCam_Pitch(m, dt, active, cfg, snap, w);
-  SwingCam_Roll(m, dt, active, cfg, w);
+  SwingCam_Pitch(m, dt, active, cfg, snap, wr);
+  SwingCam_Roll(m, dt, active, cfg, wr);
 
   float fo = m.was_active ? m.fov_out : m.fov;
   m.fov_out = fo;
@@ -932,7 +939,7 @@ void SwingCam_Update(SwingCam& m, float dt, bool active, bool snap, const HeroSw
     blk.v[5 + 3 * k] = m.y + blk.v[5 + 3 * k];
     blk.v[6 + 3 * k] = nz + blk.v[6 + 3 * k];
   }
-  SwingCam_Blend(m, blk, cfg, dt, w);
+  SwingCam_Blend(m, blk, cfg, dt, wr);
 
   if (g.h120) {
     m.pitch = m.pitch_target;
@@ -940,7 +947,7 @@ void SwingCam_Update(SwingCam& m, float dt, bool active, bool snap, const HeroSw
   }
   if (active) {
     out.dive_start = !m.dive_prev && m.dive;
-    float cam_q = out.dive_start ? g.cam_q_dive : g.cam_q;
+    float cam_q = out.dive_start ? g.cam_q_dive : cam_q_now;
     float p;
     if (!(cam_q >= F(0x38d1b717))) {
       p = m.pitch_target;

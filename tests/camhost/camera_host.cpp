@@ -133,7 +133,7 @@ struct RecordedWorld final : msm2host::CameraWorld {
   // The next Follower component of the recording, as its first update finds it.
   FollowModFollower newFollower() override {
     for (auto& k : mod_fol.calls) {
-      if (camtest::pre_index(rec, k) < call_idx || k.pre_regs().rcx == follower_key) continue;
+      if (camtest::pre_index(rec, k) < call_idx) continue;
       follower_key = k.pre_regs().rcx;
       follower_new++;
       return camtest::load<FollowModFollower>(k.pre_dump("mod"));
@@ -242,14 +242,28 @@ int main(int argc, char** argv) {
         camq{rec, "swingcam_camq"}, cu{rec, "cam_update"}, ent{rec, "fn_105ea30"}, cs{rec, "cam_settings"};
     std::vector<ts::Checker> chk;
     for (auto* n : names) chk.push_back(ts::Checker{n});
-    camtest::Enclosing in_cu = camtest::enclosing(rec, cu.calls), in_ent = camtest::enclosing(rec, ent.calls);
+    camtest::Enclosing in_cu = camtest::enclosing(rec, cu.calls), in_ent = camtest::enclosing(rec, ent.calls),
+                      in_cut = camtest::enclosing(rec, camtest::calls_if(rec, "cam_cut"));
 
     std::vector<std::pair<size_t, const ts::Call*>> seq;
     auto upd = rec.calls("fc_update"), fa = rec.calls("mover_frame_a"), fb = rec.calls("mover_frame_b"),
          turn = rec.calls("swing_camturn");
+    // HeroCameraManager API calls (cam_api_*, or the census hooks cmapi_* of dev sessions) made outside
+    // FollowController::Update.
+    camtest::Enclosing in_upd = camtest::enclosing(rec, upd);
+    auto api = [&](const char* a, const char* b) {
+      auto v = camtest::calls_if(rec, a);
+      return v.empty() ? camtest::calls_if(rec, b) : v;
+    };
+    auto inow = api("cam_api_inputnow", "cmapi_105f7f0"), fen = api("cam_api_enable", "cmapi_1060870");
     for (auto* v : {&upd, &fa, &fb, &turn})
       for (auto& c : *v) seq.push_back({camtest::pre_index(rec, c), &c});
+    for (auto* v : {&inow, &fen})
+      for (auto& c : *v)
+        if (!in_upd.of(rec, c)) seq.push_back({camtest::pre_index(rec, c), &c});
     std::sort(seq.begin(), seq.end());
+    std::vector<size_t> upd_idx;
+    for (auto& c : upd) upd_idx.push_back(camtest::pre_index(rec, c));
 
     // Starting state: the first recorded pre-states.
     HostCamera host(ctrl_of(upd.front(), false), camtest::load<FollowCameraMover>(fa.front().pre_dump("mv")),
@@ -290,13 +304,27 @@ int main(int argc, char** argv) {
         host.followerRoll(c.pre_regs().xmm_f(1), c.pre_regs().xmm_f(2));
         continue;
       }
+      if (hn == "cam_api_inputnow" || hn == "cmapi_105f7f0" || hn == "cam_api_enable" || hn == "cmapi_1060870") {
+        // Game time of the frame, from the next FollowController update.
+        auto nx = std::upper_bound(upd_idx.begin(), upd_idx.end(), idx);
+        if (nx == upd_idx.end()) continue;
+        w.call = &upd[nx - upd_idx.begin()];
+        double t = w.time();
+        const ts::Regs& r = c.pre_regs();
+        if (hn == "cam_api_inputnow" || hn == "cmapi_105f7f0")
+          host.followerInputNow(t);
+        else
+          host.followerEnable((r.rdx & 0xff) != 0, (r.r8 & 0xff) != 0, uint32_t(r.r9), t);
+        continue;
+      }
       if (hn == "fc_update") {
         sync(host.controller(), ctrl_of(c, false), w.w_ctrl);
         FollowController want = ctrl_of(c, true);
         const ts::Call* en = in_ent.of(rec, c);
-        const ts::Call* outer = en ? en : in_cu.of(rec, c);
+        const ts::Call* cut = en ? nullptr : in_cut.of(rec, c);
+        const ts::Call* outer = en ? en : cut ? cut : in_cu.of(rec, c);
         if (!outer) {
-          unported["fc_update outside HeroCameraManager::Update and CameraEnter"]++;
+          unported["fc_update outside HeroCameraManager::Update, CameraEnter and the camera cut"]++;
           restarts++;
           host.controller() = want;
           continue;
@@ -308,21 +336,6 @@ int main(int argc, char** argv) {
           host.controller() = want;
           continue;
         }
-        // The Follower reads of SwingCam against the recorded results.
-        const ts::Call& sc = w.swingcam.need(rec, c);
-        if (msm2host::HostFollower* f = host.follower(); f && (sc.pre_regs().r8 & 0xff)) {
-          double t = w.time();
-          // 0x105e120 is false without reading the Follower when cm+0x1a8 is not the active camera or an override
-          // camera is live, so a recorded false says nothing about an idle Follower.
-          if (const ts::Call* fa2 = follow.in(rec, sc_pitch.need(rec, sc))) {
-            bool idle = FollowModifierFollower_Idle(f->m, t), got = (fa2->post_regs().rax & 0xff) != 0;
-            if (got || !idle) camtest::eq_words(chk[11], uint32_t(idle), uint32_t(got), "follow_active", c.frame);
-          }
-          FollowModFollower d = f->m;
-          if (SwingCam p = camtest::load<SwingCam>(sc.post_dump("m")); !p.dive_prev && p.dive)
-            FollowModifierFollower_ClearInputTime(d);
-          camtest::eq_words(chk[10], FollowModifierFollower_SinceInput(d, t), camq.need(rec, sc).pre_regs().xmm_f(0), "cam_q", c.frame);
-        }
         const ts::Call& fs = fov.need(rec, w.outh.need(rec, c));
         sync_lens(lens_of(fs.pre_dump("lens")));
         w.call_idx = idx;
@@ -330,8 +343,21 @@ int main(int argc, char** argv) {
         w.applied.clear();
         if (en)
           host.enter(w);
+        else if (cut)
+          host.cut(w);
         else
           host.update((c.pre_regs().r8 & 0xff) != 0, w);
+        // The Follower reads of SwingCam against the recorded results. The recorded 0x105e120 result is also the
+        // world part the host ANDs with its Follower test.
+        const ts::Call& sc = w.swingcam.need(rec, c);
+        if (host.follower() && (sc.pre_regs().r8 & 0xff)) {
+          const HostCamera::FollowerReads& fr = host.followerReads();
+          if (const ts::Call* fa2 = follow.in(rec, sc_pitch.need(rec, sc)))
+            camtest::eq_words(chk[11], uint32_t(fr.follow_active), uint32_t(fa2->post_regs().rax & 0xff), "follow_active", c.frame);
+          SwingCam p = camtest::load<SwingCam>(sc.post_dump("m"));
+          camtest::eq_words(chk[10], !p.dive_prev && p.dive ? fr.cam_q_dive : fr.cam_q, camq.need(rec, sc).pre_regs().xmm_f(0),
+                            "cam_q", c.frame);
+        }
         if (w.sel_call) {
           std::vector<uint64_t> rec_applied;
           for (auto& [i, k] : cs.n.all_inside(rec, *outer)) rec_applied.push_back(k->pre_regs().rdx);

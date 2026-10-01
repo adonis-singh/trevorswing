@@ -24,6 +24,8 @@ void HostCamera::enter(CameraWorld& w) {
     select(w);
 }
 
+void HostCamera::cut(CameraWorld& w) { controllerUpdate(true, w); }
+
 const cam::FollowCameraUserConfig* HostCamera::slot() const {
     for (int i = 2; i >= 0; i--)
         if (slots_[i]) return slots_[i];
@@ -58,14 +60,22 @@ void HostCamera::apply(const cam::FollowCameraUserConfig& s, CameraWorld& w) {
         hasFollower_ = false;
     }
     const float d2r = std::bit_cast<float>(0x3c8efa35u);
-    mv_.pitch_min = s.PitchMin * d2r;
-    mv_.pitch_max = s.PitchMax * d2r;
+    mv_.pitch_min = (pitchMin_ != kNoLimit ? pitchMin_ : s.PitchMin) * d2r;
+    mv_.pitch_max = (pitchMax_ != kNoLimit ? pitchMax_ : s.PitchMax) * d2r;
+}
+
+void HostCamera::pitchLimits(float min, float max, CameraWorld& w) {
+    pitchMin_ = min;
+    pitchMax_ = max;
+    const cam::FollowCameraUserConfig* now = slot();
+    apply(now ? *now : *settings_, w);
 }
 
 void HostCamera::controllerUpdate(bool snap, CameraWorld& w) {
     cam::FollowControllerGame g{};
     w.controller(ctrl_, snap, g);
     double t = w.time();
+    g.swing_world.follower = hasFollower_;
     if (hasFollower_) {
         g.swing_world.follow_active = g.swing_world.follow_active && cam::FollowModifierFollower_Idle(follower_.m, t);
         g.swing.cam_q = cam::FollowModifierFollower_SinceInput(follower_.m, t);
@@ -73,11 +83,13 @@ void HostCamera::controllerUpdate(bool snap, CameraWorld& w) {
         cam::FollowModifierFollower_ClearInputTime(dive);
         g.swing.cam_q_dive = cam::FollowModifierFollower_SinceInput(dive, t);
     }
+    reads_ = {g.swing.cam_q, g.swing.cam_q_dive, g.swing_world.follow_active};
     cam::FollowControllerOut out;
     cam::FollowController_Update(ctrl_, snap, g, out);
     const cam::SwingCamUpdateOut& s = out.swing;
     if (hasFollower_) {
         cam::FollowModFollower& f = follower_.m;
+        if (s.aim.wallrun_release) cam::FollowModifierFollower_SetInputTime(f, t);
         if (s.dive_start) cam::FollowModifierFollower_ClearInputTime(f);
         if (s.pitch_set) {
             cam::FollowModifierFollower_SetPitch(f, s.pitch, kSwingCamOwner);
@@ -89,6 +101,8 @@ void HostCamera::controllerUpdate(bool snap, CameraWorld& w) {
             cam::FollowModifierFollower_SetInputTime(f, t);
         }
     }
+    if (s.aim.wallrun_release && !s.dive_start) reads_.cam_q = 0.0f;
+    if (s.aim.wallrun_release && hasFollower_) reads_.follow_active = false;
     roll_ = {{s.roll[0], s.roll[1], s.roll[2], s.roll[3]}};
     w.controllerDone(ctrl_, out);
     float v3 = cam::FollowController_Output(ctrl_, w.pivotCamera(), lens_, mv_);

@@ -70,6 +70,9 @@ public:
     void update(bool snap, CameraWorld& w);
     // CameraEnter 0x105ea30: FollowController::Update without snap, then the settings choice.
     void enter(CameraWorld& w);
+    // Camera cut 0x105bf70 while the camera system's active camera is this one: FollowController::Update with snap
+    // (the world supplies dt 0.01). The camera-system blend it starts is not part of the host camera.
+    void cut(CameraWorld& w);
     void frameA(CameraWorld& w);
     void frameB(float dt, bool collide, CameraWorld& w);
 
@@ -81,6 +84,12 @@ public:
     float turn() const { return cam::HeroCameraManager_vf20(mv_); }
     const CameraEffectTarget& roll() const { return roll_; }
     const CameraEffectTarget& pitch() const { return pitch_; }
+    // Follower reads of the last FollowController update (SwingCam: 0x105d280, 0x105e120), as SwingCam made them.
+    struct FollowerReads {
+        float cam_q, cam_q_dive;
+        bool follow_active;
+    };
+    const FollowerReads& followerReads() const { return reads_; }
 
     // The camera actor gets a (new) Follower component / loses it.
     void setFollower(const cam::FollowModFollower& f);
@@ -96,6 +105,10 @@ public:
     // 0x105c520 with null. Slot 1 is the camera config volumes' (0x1066f40).
     void settingsSlot(int slot, const cam::FollowCameraUserConfig* s, CameraWorld& w);
     const cam::FollowCameraUserConfig* settings() const { return settings_; }
+    // Mover pitch limit overrides in degrees (cm+0x12d4 / +0x12d8; kNoLimit = the asset's), then the current asset
+    // applied again: 0x10614d0, and 0x105c530 with kNoLimit.
+    static constexpr float kNoLimit = 1e30f;
+    void pitchLimits(float min, float max, CameraWorld& w);
 
     cam::FollowController& controller() { return ctrl_; }
     cam::FollowCameraMover& mover() { return mv_; }
@@ -118,8 +131,10 @@ private:
     HostFollower follower_;
     bool hasFollower_ = false;
     CameraEffectTarget roll_{}, pitch_{};
+    FollowerReads reads_{};
     const cam::FollowCameraUserConfig* settings_;
     const cam::FollowCameraUserConfig* slots_[3] = {};
+    float pitchMin_ = kNoLimit, pitchMax_ = kNoLimit;
 };
 
 }  // namespace msm2host
