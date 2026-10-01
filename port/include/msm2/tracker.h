@@ -16,7 +16,12 @@ struct Tracker {
   uint8_t fallFlip;      // +0x138
   uint8_t flip139;       // +0x139 inverts the next flip, cleared by SetFallMode
   uint8_t flip13a;       // +0x13a
-  uint8_t pad_13b[0x1fd];
+  uint8_t pad_13b;
+  int32_t pendingMode;   // +0x13c HeroSetFallModeEvent held for 0xf32640 (-1 none)
+  int32_t pendingArg;    // +0x140
+  uint8_t pendingFlip;   // +0x144
+  uint8_t pending;       // +0x145 2 when an event is held
+  uint8_t pad_146[0x1f2];
   float momentum;        // +0x338
   float momentumMin;     // +0x33c
   float momentumWait;    // +0x340 the reward's FallMomentum runs while < 1e-4
@@ -38,7 +43,17 @@ struct Tracker {
 static_assert(sizeof(Tracker) == 0x780 && offsetof(Tracker, fallMode) == 0x130 && offsetof(Tracker, momentum) == 0x338 &&
               offsetof(Tracker, blend3bc) == 0x3bc && offsetof(Tracker, blendMin) == 0x3c8 &&
               offsetof(Tracker, fall3e8) == 0x3e8 && offsetof(Tracker, flags76c) == 0x76c &&
-              offsetof(Tracker, flags770) == 0x770);
+              offsetof(Tracker, flags770) == 0x770 && offsetof(Tracker, pendingMode) == 0x13c &&
+              offsetof(Tracker, pending) == 0x145);
+
+// HeroSetFallModeEvent (vtable 0x23df0c0) fields read by its tracker handler.
+struct SetFallModeEvent {
+  bool suppressed;       // 0x32582c0(ev): the event's entity (+0x38 set, handle +0x3c) is missing or disabled
+  int32_t mode;          // +0x138
+  int32_t arg;           // +0x13c
+  uint8_t flip;          // +0x140
+  uint8_t deferred;      // +0x141 hold it for 0xf32640 instead of applying it
+};
 
 // HeroSwingConfig (0x107dd00) +0xc00..+0xcc3.
 struct MomentumConfig {
@@ -83,6 +98,10 @@ inline uint8_t FallArg(const Tracker& t) { return static_cast<uint8_t>(t.fallArg
 inline uint8_t FallFlip(const Tracker& t) { return t.fallFlip; }
 // 0xf329f0(trk, mode, arg, flip).
 void SetFallMode(Tracker& t, TrackerHost& h, int32_t mode, int32_t arg, bool flip);
+// 0xf30d10(trk, ev), the tracker's HeroSetFallModeEvent handler (subscribed in the constructor 0xf2c980).
+void OnSetFallModeEvent(Tracker& t, TrackerHost& h, const SetFallModeEvent& ev);
+// 0xf32640(trk): applies a held event (swing processor 0x132d160 / 0x132daf0).
+void ApplyPendingFallMode(Tracker& t, TrackerHost& h);
 // 0xf33110(trk, a, b).
 void SetReleaseBlend(Tracker& t, TrackerHost& h, float a, float b);
 // 0xf2d8d0(trk, rate, limit, min).

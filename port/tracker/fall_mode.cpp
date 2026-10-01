@@ -28,6 +28,25 @@ void SetFallMode(Tracker& t, TrackerHost& h, int32_t mode, int32_t arg, bool fli
   t.fallFlip = (t.flags76c & 0x80) && g;
 }
 
+void OnSetFallModeEvent(Tracker& t, TrackerHost& h, const SetFallModeEvent& ev) {
+  if (ev.suppressed) return;
+  if (ev.deferred) {
+    t.pendingMode = ev.mode;
+    t.pendingArg = ev.arg;
+    t.pendingFlip = ev.flip;
+    t.pending = 2;
+    return;
+  }
+  SetFallMode(t, h, ev.mode, ev.arg, ev.flip != 0);
+}
+
+void ApplyPendingFallMode(Tracker& t, TrackerHost& h) {
+  if (t.pending == 0 || t.pendingMode == -1) return;
+  SetFallMode(t, h, t.pendingMode, t.pendingArg, t.pendingFlip != 0);
+  t.pendingMode = -1;
+  t.pending = 0;
+}
+
 void SetReleaseBlend(Tracker& t, TrackerHost& h, float a, float b) {
   t.flags770 &= 0xfe;
   t.blendMax = fmax_sse(a, b);
