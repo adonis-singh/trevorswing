@@ -29,6 +29,7 @@ frame, hero state (MSM2 state_enter; host: traversal state or "gta"), speed; str
 """
 import argparse
 import csv
+import hashlib
 import json
 import math
 import os
@@ -162,7 +163,10 @@ def run(cfg_path: Path) -> None:
     clocks.append((time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)))
     cap.send_signal(signal.SIGINT)
     cap.wait(30)
-    meta = {"config": str(cfg_path), **cfg, "edge": probe, "turn_rows": first, "camera_turn_deg": turn, "stick_deg": stick_deg,
+    core = ROOT / "gta/plugin/build/TrevorSwingCore.dll"
+    plugin = {"core_sha1": hashlib.sha1(core.read_bytes()).hexdigest()[:12],
+              "core_built": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(core.stat().st_mtime))}
+    meta = {"config": str(cfg_path), **cfg, "plugin": plugin, "edge": probe, "turn_rows": first, "camera_turn_deg": turn, "stick_deg": stick_deg,
             "camera_relative_heading": cam_rel, "camera_yaw_error": cam_err, "padscript_start": {k: int(v) for k, v in start.items()},
             "padscript_done": {k: int(v) for k, v in done.items()}, "clocks_mono_raw_ns": clocks,
             "final_state": parse(send("state")), "host": parse(send("swing"))}
