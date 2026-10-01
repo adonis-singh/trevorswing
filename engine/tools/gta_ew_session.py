@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """engine-world's GTA recording session with the TrevorSwingRE hook DLL (gta-re/session.py's start/reset/stop under
 the gta5 lock owner engine-world): loads frame, loco, phys, mover, clipeval and pedphys specs, records the locomotion
-pads of gta-re/pads/testset as data/recordings/gta/ew_<pad>, fetches the page snapshot, runs collider_watch and the
-LOS ray set 2 (data/engine/rays/rays2_session/rays_gta.tsv), stops the game.
+pads of gta-re/pads/testset as data/recordings/gta/ew_<pad> with the wanted level held at 0, fetches the page
+snapshot, stops the game.
 
   python3 engine/tools/gta_ew_session.py [pad ...]     (default: walk_stop run_stop sprint_stop turns terrain)
 """
@@ -17,40 +17,12 @@ sys.path.insert(0, str(REPO / "gta-re"))
 sys.path.insert(0, str(REPO / "gta/harness"))
 sys.path.insert(0, str(REPO / "engine/tools"))
 import ctl  # noqa: E402
-import gta_framewatch  # noqa: E402
 import gtactl  # noqa: E402
 import session  # noqa: E402
 
 OWNER = "engine-world"
 SPECS = ["frame", "loco", "phys", "mover", "clipeval", "pedphys"]
 PADS = REPO / "gta-re/pads/testset"
-
-
-def collider_watch():
-    """Writers of the walking player's physics state: write watchpoints (1.5 s each, all threads) on the collider
-    [[player+0x50]+0x50] position +0x70 / velocity +0x80 and the entity matrix position ped +0x90, while walk_stop
-    runs. Output: data/engine/re/colliderwatch.txt."""
-    session.reset()
-    setup = PADS / "walk_stop.gtactl"
-    if setup.exists():
-        for line in setup.read_text().splitlines():
-            gtactl.send(line)
-    ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
-    ctl.send("wait_frames", "30")
-    ped = gta_framewatch.peek("[img+0x434a958]+8", 8)
-    col = gta_framewatch.peek("[[[img+0x434a958]+8]+0x50]+0x50", 8)
-    ped, col = struct.unpack("<Q", ped)[0], struct.unpack("<Q", col)[0]
-    gta_framewatch.BASE = int(ctl.send("base").split()[1], 16)
-    ctl.send("script", str(PADS / "walk_stop.pad"))
-    ctl.send("wait_frames", "60")
-    lines = [f"player {ped:#x} collider {col:#x}"]
-    for name, addr in (("collider+0x70", col + 0x70), ("collider+0x80", col + 0x80), ("ped+0x90", ped + 0x90)):
-        reply = ctl.send("watchw", gta_framewatch.at(addr), "4", "1500", timeout=60)
-        lines.append(f"{name} {addr:#x}: {reply}")
-    ctl.send("wait_script", timeout=600)
-    text = "\n".join(lines)
-    print(text, flush=True)
-    (REPO / "data/engine/re/colliderwatch.txt").write_text(text + "\n")
 
 
 SNAP = REPO / "data/recordings/gta/ew_snapshot.bin"
@@ -75,7 +47,7 @@ def fetch_snapshot(names, rounds=40):
             for hook in ("pp_process", "pp_post"):
                 p = subprocess.run([str(TRACER), str(REPO / f"data/recordings/gta/ew_{n}"), str(DUMP), "--hook", hook,
                                     "--snap", str(SNAP), "--missing", str(miss)],
-                                   capture_output=True, text=True, errors="replace")
+                                   capture_output=True, text=True, errors="replace", timeout=300)
                 if p.returncode != 0:
                     print(f"round {r} {n} {hook}: tracer failed ({p.returncode}): {p.stderr.strip()}", flush=True)
                     return
@@ -109,8 +81,10 @@ def main():
         session.start(False)
         for s in SPECS:
             print(s, ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec")), flush=True)
+        print("maxwanted 0 ->", gtactl.send("maxwanted 0"), flush=True)
         for n in pads:
             session.reset()
+            print("  wanted 0 ->", gtactl.send("wanted 0"), flush=True)
             setup = PADS / f"{n}.gtactl"
             if setup.exists():
                 for line in setup.read_text().splitlines():
@@ -122,12 +96,6 @@ def main():
             ctl.send("wait_script", timeout=600)
             print(n, ctl.send("rec_stop"), flush=True)
         fetch_snapshot([n for n in pads if n in ("walk_stop", "turns", "terrain")])
-        collider_watch()
-        rays = REPO / "data/engine/rays/rays2_session"
-        rays.mkdir(parents=True, exist_ok=True)
-        subprocess.run([sys.executable, str(REPO / "engine/tools/gta_rays.py"), "run",
-                        str(REPO / "data/engine/rays/rayset2.json")], check=True, cwd=REPO / "gta/harness",
-                       env=dict(os.environ, TS_SESSION_DIR=str(rays), GTA_OWNER=OWNER))
     finally:
         session.stop()
 

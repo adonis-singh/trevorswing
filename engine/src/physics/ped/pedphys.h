@@ -9,6 +9,10 @@
 
 namespace tse::pedphys {
 
+// MXCSR of GTA's threads (flush-to-zero on, denormals-are-zero off; plugin portcheck read 0x9FBF with
+// sticky flags). Everything below must run under it: tiny angular velocities give denormal products.
+constexpr unsigned kGtaMxcsr = 0x9f80;
+
 // CPed::ProcessPhysics pre-step 0x1b62070: ped matrix from heading +0x560 / pitch +0x56c, motion task desired
 // angular velocity -> ped +0x310 (with a moving platform: + ped +0x4f0, heading integrated), desired velocity ->
 // ped +0x300. Skipped when g_3e31acc == 2 or g_3e31b2e != 0.
@@ -23,6 +27,11 @@ void desiredVelocity(uint64_t task, uint64_t out, uint64_t matrix, float dt);
 // CTaskMotionPed CalcDesiredAngularVelocity 0x18f2590 (task vf +0x2c0): out = desired angular velocity (z = yaw
 // rate) from the mover's angular velocity [ped +0x50] +0x60, the ped's heading/pitch targets and the stick.
 void desiredAngularVelocity(uint64_t task, uint64_t out, uint64_t matrix, float dt);
+// Motion-tree root task (type 0x108, vtable 0x26da780; the primary motion task while climbing or reacting)
+// CalcDesiredVelocity 0x1910bc0 (vf +0x248): by its state +0x36, CTaskMotionPed's 0x18eff30 on itself, the mover
+// velocity through the matrix (state 9), or the ped's animated velocity (CPed vf +0x388, 0x1b826c0); w = 0.
+void rootDesiredVelocity(uint64_t task, uint64_t out, uint64_t matrix, float dt);
+constexpr uint64_t kRootMotionTaskVtable = 0x26da780;  // image RVA
 
 // 0x1b610b0(ped, dt, collider), after the pre-step: the ped's velocity -> collider through CEntity::SetVelocity
 // (CPed vf +0x390, 0xc421e0), plus the gravity term from the archetype at [[ped +0x30] +0x10]. Not ported (abort):
@@ -33,7 +42,7 @@ void applyVelocity(uint64_t ped, float dt, uint64_t collider);
 // Called by the translations (addresses are GTA-layout object addresses as the machine code sees them).
 uint64_t motionTask(uint64_t ped);                                        // 0x1b38e00(ped, 1): ped +0x1898
 void angVel(uint64_t task, uint64_t out, uint64_t matrix, float dt);      // task vf +0x2c0, 0x18f2590
-void desVel(uint64_t task, uint64_t out, uint64_t matrix, float dt);      // task vf +0x248, 0x18eff30
+void desVel(uint64_t task, uint64_t out, uint64_t matrix, float dt);      // task vf +0x248, 0x18eff30 / 0x1910bc0
 uint64_t platformVf398(uint64_t platform);                                // moving platform vf +0x398
 __m128 cameraHeading(uint64_t ped);  // 0x15f120: heading of the camera that follows the ped (xmm0)
 __m128 cameraPitch(uint64_t ped);    // 0x15f480: pitch of that camera (asin of its forward z)

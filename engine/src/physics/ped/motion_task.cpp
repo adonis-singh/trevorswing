@@ -31,6 +31,7 @@ void setUpTeb() {
 
 #include "18eff30.inc"
 #include "18f2590.inc"
+#include "1910bc0.inc"
 
 }  // namespace
 
@@ -49,6 +50,12 @@ void desiredAngularVelocity(uint64_t task, uint64_t out, uint64_t matrix, float 
     tebOnce();
     f18f2590::liftedAngVel(reinterpret_cast<const void*>(task), reinterpret_cast<const void*>(out),
                            reinterpret_cast<const void*>(matrix), dt);
+}
+
+void rootDesiredVelocity(uint64_t task, uint64_t out, uint64_t matrix, float dt) {
+    tebOnce();
+    f1910bc0::liftedRootDesVel(reinterpret_cast<const void*>(task), reinterpret_cast<const void*>(out),
+                               reinterpret_cast<const void*>(matrix), dt);
 }
 
 }  // namespace tse::pedphys

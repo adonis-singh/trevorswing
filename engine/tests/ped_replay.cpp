@@ -18,6 +18,8 @@
 #include "../src/physics/ped/pedphys.h"
 #include "lift_replay.h"
 
+uint64_t liftImageBase = 0;
+
 namespace {
 
 struct Answer {
@@ -28,6 +30,7 @@ struct Answer {
 Answer g_ang, g_des;
 ts::Checker g_check{"ped_prestep"};
 uint64_t g_frame = 0;
+uint64_t g_rootDesVel = 0;
 
 void answer(Answer& a, const char* what, uint64_t out, uint64_t matrix) {
     if (!a.call) {
@@ -59,7 +62,16 @@ uint64_t motionTask(uint64_t ped) {
 }
 
 void angVel(uint64_t, uint64_t out, uint64_t matrix, float) { answer(g_ang, "angvel", out, matrix); }
-void desVel(uint64_t, uint64_t out, uint64_t matrix, float) { answer(g_des, "desvel", out, matrix); }
+void desVel(uint64_t task, uint64_t out, uint64_t matrix, float dt) {
+    uint64_t vtable;
+    std::memcpy(&vtable, replay::region(task, 8), 8);
+    if (vtable - liftImageBase == kRootMotionTaskVtable) {
+        g_rootDesVel++;
+        rootDesiredVelocity(task, out, matrix, dt);
+        return;
+    }
+    answer(g_des, "desvel", out, matrix);
+}
 
 uint64_t platformVf398(uint64_t) {
     std::fprintf(stderr, "ped on a moving platform: vf +0x398 not ported\n");
@@ -109,8 +121,6 @@ __m128 xmm0Of(const ts::Call* c) {
 
 }  // namespace
 
-uint64_t liftImageBase = 0;
-
 namespace tse::pedphys {
 
 const ts::Call* recorded(Queue& q) {
@@ -140,6 +150,7 @@ uint64_t playerControl(uint64_t) {
 
 int main(int argc, char** argv) {
     using namespace tse;
+    _mm_setcsr(pedphys::kGtaMxcsr);
     std::map<uint32_t, uint64_t> diffOffsets;
     uint64_t concurrent380 = 0;
     uint64_t calls = 0, skipped = 0;
@@ -157,7 +168,7 @@ int main(int argc, char** argv) {
     std::map<uint64_t, uint64_t> applyMisses;
     std::map<std::string, std::map<uint32_t, uint64_t>> applyDiffs;
     ts::Checker jobCheck{"collider_job"};
-    uint64_t jobRuns = 0, jobOutside = 0, jobNoMatrix = 0, jobOracleMissing = 0, jobRenorm = 0;
+    uint64_t jobRuns = 0, jobOutside = 0, jobNoMatrix = 0, jobOracleMissing = 0, jobRenorm = 0, jobConcurrent = 0;
     std::map<uint32_t, uint64_t> jobOracleDiffs;
     if (const char* o = std::getenv("TSE_JOB_ORACLE")) {
         std::ifstream in(o, std::ios::binary);
@@ -183,6 +194,8 @@ int main(int argc, char** argv) {
                 }
             return hit;
         };
+        liftImageBase = rec.image_base;
+        tse::replay::setImage(rec.image_base);
         for (const ts::Call& c : pre) {
             g_frame = c.frame;
             replay::clearMemory();
@@ -224,8 +237,6 @@ int main(int argc, char** argv) {
                             (unsigned long long)g_frame, (unsigned long long)addr, (unsigned long long)n);
         }
 
-        liftImageBase = rec.image_base;
-        tse::replay::setImage(rec.image_base);
         g_probe = !rec.hook_by_name("pp_q1b5f3d0");
         std::map<std::string, std::vector<ts::Call>> answers;
         for (const char* h : {"pp_camheading", "pp_camheading2", "pp_q1b5f3d0", "pp_q1b806f0"})
@@ -392,6 +403,13 @@ int main(int argc, char** argv) {
             want[0x264]++;
             want[0x265] |= 4;
             const uint8_t* got = replay::region(col, 0x320);
+            // +0x2b0..+0x30c (a world matrix and a vector) is written by another thread during the job: no store of the
+            // mode 1 path addresses it, and where it differs the game's value is already in pj_mat's pre dump.
+            auto velPre = v.pre_dump("col");
+            if (std::memcmp(velPre.data() + 0x2b0, want.data() + 0x2b0, 0x60) != 0) {
+                jobConcurrent++;
+                std::memcpy(want.data() + 0x2b0, velPre.data() + 0x2b0, 0x60);
+            }
             jobCheck.checked++;
             bool same = true;
             for (uint32_t w = 0; w < 0x320; w += 4)
@@ -415,6 +433,7 @@ int main(int argc, char** argv) {
     }
     std::printf("pre-steps %llu (%llu without velocity calls)\n", (unsigned long long)calls, (unsigned long long)skipped);
     for (auto& [o, n] : diffOffsets) std::printf("  ped +0x%x differs after the pre-step in %llu calls\n", o, (unsigned long long)n);
+    std::printf("  root motion task (0x1910bc0) desired velocity in %llu pre-steps\n", (unsigned long long)g_rootDesVel);
     std::printf("  ped +0x380 changed by another thread during %llu pre-steps (not compared)\n",
                 (unsigned long long)concurrent380);
     int rc = g_check.report();
@@ -453,6 +472,8 @@ int main(int argc, char** argv) {
                 (unsigned long long)jobRuns, (unsigned long long)jobOutside, (unsigned long long)jobNoMatrix,
                 (unsigned long long)jobRenorm);
     for (auto& [m, n] : jobModes) std::printf("  job mode %u: %llu\n", m, (unsigned long long)n);
+    std::printf("  collider +0x2b0..+0x30c written by another thread during %llu runs (expected unchanged by the job)\n",
+                (unsigned long long)jobConcurrent);
     for (auto& [o, n] : jobDiffs) std::printf("  collider +0x%x differs in %llu runs\n", o, (unsigned long long)n);
     for (auto& [addr, n] : jobMisses) {
         uint64_t rel = addr - liftImageBase;

@@ -10,6 +10,9 @@ hook pp_prestep 1b62070
   pre skip img+0x3e31b2e 1
   pre ped_matrix [rcx+0x180] 0x40
   pre motion_task [rcx+0x1898] 0x400
+  pre ped_50 [rcx+0x50] 0x80
+  pre ped_50_48 [[rcx+0x50]+0x48] 0x80
+  pre ped_50_50 [[rcx+0x50]+0x50] 0x100
   post ped @rcx 0x1a00
   max_calls_per_frame 4
 # CTaskMotionPed CalcDesiredAngularVelocity 0x18f2590(rcx task, rdx out, r8 matrix, xmm3 dt)
@@ -224,6 +227,7 @@ hook pj_vel 10768f0
   pre inst [rcx+0x18] 0x60
   pre arch [[rcx+0x18]+0x10] 0x100
   pre sleep [rcx+0x20] 0x80
+  pre bound [[[rcx+0x18]+0x10]+0x20] 0x100
   post col @rcx 0x320
   max_calls_per_frame 8
 hook pj_mat 1076ce0
