@@ -187,7 +187,8 @@ void FollowCameraMover_Integrate(FollowCameraMover& mv, float dt, bool gyro_sett
 // to the camera transform (0x2cf64f0).
 Mat3 FollowCameraMover_Rotation(const FollowCameraMover& mv);
 
-// 0x8a2460: row-vector product a*b, out[i][j] = (a[i].x*b[0][j] + a[i].y*b[1][j]) + a[i].z*b[2][j].
+// 0x8a2460: row-vector product a*b, out[i][j] = (a[i].x*b[0][j] + a[i].y*b[1][j]) + a[i].z*b[2][j], with the
+// original's operand orders (row 1 adds its first two terms the other way round; NaN payloads follow them).
 Mat3 MulMat3(const Mat3& a, const Mat3& b);
 
 // A FollowModifier component of the camera object (Camera2::FollowModifier*), run by 0x999ae0 in ascending

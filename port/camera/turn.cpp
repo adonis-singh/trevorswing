@@ -145,12 +145,14 @@ void FollowCameraMover_TurnVel(FollowCameraMover& mv, float tx, float ty, float 
 }
 
 Mat3 MulMat3(const Mat3& a, const Mat3& b) {
+  const Vec3 &b0 = b.r[0], &b1 = b.r[1], &b2 = b.r[2];
   Mat3 o;
   for (int i = 0; i < 3; i++) {
-    const Vec3& r = a.r[i];
-    o.r[i].x = (r.x * b.r[0].x + r.y * b.r[1].x) + r.z * b.r[2].x;
-    o.r[i].y = (r.x * b.r[0].y + r.y * b.r[1].y) + r.z * b.r[2].y;
-    o.r[i].z = (r.x * b.r[0].z + r.y * b.r[1].z) + r.z * b.r[2].z;
+    sf x = a.r[i].x, y = a.r[i].y, z = a.r[i].z;
+    o.r[i].x = i == 1 ? float((sf(b1.x) * y + sf(b0.x) * x) + z * b2.x) : float((sf(b0.x) * x + sf(b1.x) * y) + z * b2.x);
+    o.r[i].y = float((sf(b0.y) * x + sf(b1.y) * y) + sf(b2.y) * z);
+    o.r[i].z = i == 1 ? float((sf(b1.z) * y + x * b0.z) + z * b2.z)
+                      : float((sf(b0.z) * x + sf(b1.z) * y) + (i == 0 ? sf(b2.z) * z : z * b2.z));
   }
   return o;
 }

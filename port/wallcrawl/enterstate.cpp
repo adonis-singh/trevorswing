@@ -14,20 +14,6 @@ const Mat3 kI3 = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
 
 Mat3 M3(const Mat4& m) { return {{V(m.r[0]), V(m.r[1]), V(m.r[2])}}; }
 
-Mat3 MulMat3S(const Mat3& A, const Mat3& B) {
-  const Vec3 &b0 = B.r[0], &b1 = B.r[1], &b2 = B.r[2];
-  Mat3 o;
-  for (int i = 0; i < 3; i++) {
-    sf x = A.r[i].x, y = A.r[i].y, z = A.r[i].z;
-    o.r[i].x = i == 1 ? float((sf(b1.x) * y + sf(b0.x) * x) + z * b2.x) : float((sf(b0.x) * x + sf(b1.x) * y) + z * b2.x);
-    o.r[i].y = float((sf(b0.y) * x + sf(b1.y) * y) + sf(b2.y) * z);
-    o.r[i].z = i == 1 ? float((sf(b1.z) * y + x * b0.z) + z * b2.z)
-                      : float((sf(b0.z) * x + sf(b1.z) * y) + (i == 0 ? sf(b2.z) * z : z * b2.z));
-  }
-  return o;
-}
-#define MulMat3 MulMat3S
-
 // 0x311dec0 (out, pos, dir, up): BasisFromDirY(dir, up) rows (w = 0), translation row (pos, 1).
 Mat4 BasisYPos(const Vec3& pos, const Vec3& d, const Vec3& u) {
   Mat3 b = BasisFromDirY(d, u);
