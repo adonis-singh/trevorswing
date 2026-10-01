@@ -540,7 +540,7 @@ Order (bit names are `flags` bits unless prefixed):
    entity, +0x2c target in entity space (0x3535fd0), +0x58 record +0x94, flag bytes +0x82/+0x83/+0x84 from
    flags and TM+0x7d0 bits, +0x48 second handle, 0x13a08d0 anims, 0x13a0740, +0x64 = arg3 or +0x60, the
    near/close anim overrides (dist3 < 20 / < 10, distXZ < 5 / < 3, |dy| < 2), CustomPointLaunch overrides.
-11. LedgePath +0x87 == 9: +0x58 = 1, +0x80 = 1, request 0xb258c80; else request PointLaunch 0xb255bb0 and
+11. LedgePath +0x87 == 9: +0x58 = 1, +0x80 = 1, request HeroStateZipToWallCrack 0xb258c80; else request PointLaunch 0xb255bb0 and
    reset the targeting (0x10c4590: ForcedId `+0xfb0` = id) when same target. Sound 0x775e96e1 (button) / 0xcd07a28 unless the
    state machine +0xe38. Return 1.
 

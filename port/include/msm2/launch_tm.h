@@ -132,7 +132,7 @@ struct TmQueries {
   virtual void Sound(uint32_t hash) = 0;  // 0x1056b90 unless state machine +0xe38
 };
 
-enum : uint32_t { kClassPointLaunch = 0xb255bb0, kClassPointLaunchKind9 = 0xb258c80 };
+enum : uint32_t { kClassPointLaunch = 0xb255bb0, kClassZipToWallCrack = 0xb258c80 };
 
 enum class TmPath : uint8_t { None, Perch, Normal, Hang, ScaledLedge, LedgeNear, LedgeFar };
 

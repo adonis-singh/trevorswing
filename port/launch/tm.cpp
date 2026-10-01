@@ -347,7 +347,7 @@ TmOut TransitionPointLaunch(TmFields& tm, uint32_t flags, uint32_t arg3, const T
   if (ledge->Kind == 9) {
     td.F58 = 1.0f;
     td.F80 = 1;
-    if (!request(td, kClassPointLaunchKind9)) return out;
+    if (!request(td, kClassZipToWallCrack)) return out;
   } else {
     if (!request(td, kClassPointLaunch)) return out;
     if (sameTarget) q.SetTarget(0);

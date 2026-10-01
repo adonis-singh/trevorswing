@@ -267,7 +267,7 @@ struct HostLaunch::Impl {
         bool CustomModeB2() override { unreachable("CustomPointLaunch"); }
         bool CustomEntityDist(const L::EntHandle&, const Vec3&, float*) override { unreachable("CustomPointLaunch"); }
         bool Request(uint32_t cls, const L::PointLaunchTD& t) override {
-            if (cls != L::kClassPointLaunch) return false;  // HeroStatePointLaunchTunnel is not hosted
+            if (cls != L::kClassPointLaunch) return false;  // HeroStateZipToWallCrack (LedgePath kind 9) is not hosted
             m.td = t;
             requested = true;
             return true;
