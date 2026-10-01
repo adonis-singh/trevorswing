@@ -125,6 +125,7 @@ int main(int argc, char** argv) {
   ts::Checker chk{"zip_ct"};
   uint64_t n = 0, njump = 0, nswim = 0, nsling = 0, nreq = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
+    zt::SessionLines lines(dir, chk);
     auto rec = ts::Recording::load(dir);
     if (!rec.hook_by_name("zip_momentum") || !rec.hook_by_name("zip_sling_check")) continue;
     auto setups = rec.calls("zip_setup");

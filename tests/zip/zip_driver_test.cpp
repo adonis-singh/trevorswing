@@ -47,6 +47,7 @@ int main(int argc, char** argv) {
   ts::Checker enter{"zip_d_enter"}, check{"zip_check"}, effects{"zip_effects"};
   uint64_t n = 0, nc = 0, nexit = 0, nclosed = 0, ne = 0, nmod = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
+    zt::SessionLines lines(dir, enter, check, effects);
     auto rec = ts::Recording::load(dir);
     if (!rec.hook_by_name("zip_d_enter")) continue;
     for (auto& c : rec.calls("zip_d_enter")) {

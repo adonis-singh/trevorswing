@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <tuple>
+#include <vector>
 
 #include "msm2/zip.h"
 #include "recording.h"
@@ -102,5 +105,20 @@ inline bool has_component(std::span<const uint8_t> comps, uint16_t n, uint64_t c
 inline uint64_t ret_rva(const ts::Recording& rec, const ts::Call& c) {
   return ts::at<uint64_t>(c.pre_dump("ret"), 0) - rec.image_base;
 }
+
+// Prints "<test> <session>: N checks, M mismatches" for each checker, counting the checks made while it lives.
+struct SessionLines {
+  std::string session;
+  std::vector<std::tuple<const ts::Checker*, uint64_t, uint64_t>> cs;
+  template <class... C>
+  explicit SessionLines(const std::string& dir, const C&... c) : session(dir.substr(dir.find_last_of('/') + 1)) {
+    (cs.emplace_back(&c, c.checked, c.failed), ...);
+  }
+  ~SessionLines() {
+    for (auto& [c, n, f] : cs)
+      std::printf("%s %s: %llu checks, %llu mismatches\n", c->name.c_str(), session.c_str(),
+                  (unsigned long long)(c->checked - n), (unsigned long long)(c->failed - f));
+  }
+};
 
 }  // namespace zt

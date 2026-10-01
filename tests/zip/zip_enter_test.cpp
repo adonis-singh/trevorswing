@@ -11,6 +11,7 @@ int main(int argc, char** argv) {
   ts::Checker enter{"zip_p_enter"};
   uint64_t n = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
+    zt::SessionLines lines(dir, enter);
     auto rec = ts::Recording::load(dir);
     if (!rec.hook_by_name("zip_p_enter")) continue;
     for (auto& c : rec.calls("zip_p_enter")) {

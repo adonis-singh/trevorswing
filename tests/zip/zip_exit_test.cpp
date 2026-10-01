@@ -43,6 +43,7 @@ int main(int argc, char** argv) {
   uint64_t n = 0, nl = 0, nperk = 0;
   const char* getters[] = {"zip_cfg_340", "zip_cfg_390", "zip_cfg_3e0", "zip_cfg_430"};
   for (auto& dir : ts::testset(argv[1], argv[2])) {
+    zt::SessionLines lines(dir, chk, launch);
     auto rec = ts::Recording::load(dir);
     if (!rec.hook_by_name("zip_exitvel")) continue;
     if (rec.hook_by_name("zip_launchvel")) check_launch(rec, launch, nl, nperk);

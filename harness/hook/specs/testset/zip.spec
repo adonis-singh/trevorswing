@@ -334,10 +334,30 @@ hook zip_lockout 1162150
   callers 1394750-1394ae3 1395990-13959e8 1380170-1380400
   pre  ret    rsp 8
   pre  regs
+  pre  mgr    rcx+0x48 0x1c
+  post mgr    @rcx+0x48 0x1c
 hook zip_lockout4 1162120
   callers 1394750-1394ae3 1395990-13959e8 1380170-1380400
   pre  ret    rsp 8
   pre  regs
+  pre  mgr    rcx+0x48 0x1c
+  post mgr    @rcx+0x48 0x1c
+# HeroWebZipManager ([cache+0x260], re-zip counters +0x48..+0x63): per-frame update 0x1161e50(managers**, count, dt)
+# (+0x18 time scale, +0x25 flags) and the state change 0x1162000(mgr, new state ClassInfo) from HTM 0x11396f0, with
+# its ClassInfo_IsA calls (HeroStateJump, HeroStateWebZip).
+hook zip_mgr_update 1161e50
+  pre  regs
+  pre  mgr    [rcx]+0x18 0x4c
+  post mgr    [@rcx]+0x18 0x4c
+hook zip_mgr_state 1162000
+  pre  regs
+  pre  mgr    rcx+0x48 0x1c
+  post mgr    @rcx+0x48 0x1c
+hook zip_mgr_isa 29ba530
+  callers 1162063-116207e
+  pre  ret    rsp 8
+  pre  regs
+  post regs
 # HeroState_RequestTransition (state, ClassInfo rdx, td r8), shared with state-machine.spec: here the requests of
 # vf+0xb8 0x1395940 (HeroStateForceReturnWebDodge) and AutoLaunchSling CheckTransitions (HeroStateLedgeCrest), and
 # the target entity lookup for the latter: 0x34d2d20(&+0x290) -> entity, 0x34d2ea0(&out, entity) -> handle.

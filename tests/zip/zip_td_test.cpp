@@ -64,6 +64,7 @@ int main(int argc, char** argv) {
   ts::Checker chk{"zip_td"};
   uint64_t n = 0, nreq = 0, nattach = 0, nrand = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
+    zt::SessionLines lines(dir, chk);
     auto rec = ts::Recording::load(dir);
     if (!rec.hook_by_name("zip_td_left")) continue;
     auto queries = rec.calls("zip_target_query"), reqs = rec.calls("SSM_RequestState");

@@ -86,6 +86,7 @@ int main(int argc, char** argv) {
   ts::Checker chk{"zip_probes"};
   uint64_t n = 0, nfan = 0, nsteer = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
+    zt::SessionLines lines(dir, chk);
     auto rec = ts::Recording::load(dir);
     if (!rec.hook_by_name("swing_volume")) continue;
     auto results = rec.calls("zip_cq_result");

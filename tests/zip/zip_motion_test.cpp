@@ -25,6 +25,7 @@ int main(int argc, char** argv) {
   ts::Checker setup{"zip_setup"}, dur{"zip_duration"}, motion{"zip_motion"};
   uint64_t n_setup = 0, n_motion = 0, n_rootmotion = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
+    zt::SessionLines lines(dir, setup, dur, motion);
     auto rec = ts::Recording::load(dir);
     if (!rec.hook_by_name("zip_setup")) continue;
     auto fall = rec.calls("zip_falldata");

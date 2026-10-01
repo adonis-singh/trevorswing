@@ -13,6 +13,7 @@ int main(int argc, char** argv) {
   ts::Checker chk{"zip_ctx"};
   uint64_t n = 0, n246 = 0, n243 = 0, n235 = 0, n1503f = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
+    zt::SessionLines lines(dir, chk);
     auto rec = ts::Recording::load(dir);
     if (!rec.hook_by_name("zip_ctx")) continue;
     auto buttons = rec.calls("zip_ctx_btn"), q387 = rec.calls("zip_ctx_387d0"), q389 = rec.calls("zip_ctx_389b0");

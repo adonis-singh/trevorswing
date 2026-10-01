@@ -172,6 +172,7 @@ int main(int argc, char** argv) {
   ts::Checker aim{"zip_aim"}, fan{"zip_fan"}, fb{"zip_fallback"};
   uint64_t na = 0, n246 = 0, n1503f = 0, nfan = 0, nfan246 = 0, nperch = 0, nf = 0, nvalid = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
+    zt::SessionLines lines(dir, aim, fan, fb);
     auto rec = ts::Recording::load(dir);
     if (rec.hook_by_name("cam_matrix")) check_aim(rec, aim, na, n246, n1503f);
     if (rec.hook_by_name("zip_cq_id")) {
