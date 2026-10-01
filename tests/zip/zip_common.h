@@ -2,6 +2,7 @@
 #pragma once
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <tuple>
@@ -105,6 +106,36 @@ inline bool has_component(std::span<const uint8_t> comps, uint16_t n, uint64_t c
 inline uint64_t ret_rva(const ts::Recording& rec, const ts::Call& c) {
   return ts::at<uint64_t>(c.pre_dump("ret"), 0) - rec.image_base;
 }
+
+// The platform of the batch callbacks from the recorded calls inside them (zip.spec zip_plat_yaw / zip_plat_pt),
+// answered in order; the transformed points' inputs are compared.
+struct RecPlatform final : msm2::zip::ZipPlatform {
+  ts::Checker& chk;
+  std::vector<const ts::Call*> yaws, pts;
+  size_t iy = 0, ip = 0;
+  uint64_t frame = 0;
+  explicit RecPlatform(ts::Checker& c) : chk(c) {}
+  msm2::Quat PlatformYaw() override {
+    if (iy >= yaws.size()) {
+      std::fprintf(stderr, "frame %llu: platform yaw the game did not read\n", (unsigned long long)frame);
+      std::exit(1);
+    }
+    return load<msm2::Quat>(yaws[iy++]->post_dump("q"));
+  }
+  msm2::Vec3 PlatformPoint(const msm2::Vec3& p) override {
+    if (ip >= pts.size()) {
+      std::fprintf(stderr, "frame %llu: platform point the game did not transform\n", (unsigned long long)frame);
+      std::exit(1);
+    }
+    const ts::Call* c = pts[ip++];
+    eq_vec(chk, p, vec(c->pre_dump("p")), "platform point in", frame);
+    return vec(c->post_dump("out"));
+  }
+  void done() {
+    chk.eq_u32((uint32_t)iy, (uint32_t)yaws.size(), "platform yaw reads", frame);
+    chk.eq_u32((uint32_t)ip, (uint32_t)pts.size(), "platform point transforms", frame);
+  }
+};
 
 // Prints "<test> <session>: N checks, M mismatches" for each checker, counting the checks made while it lives.
 struct SessionLines {

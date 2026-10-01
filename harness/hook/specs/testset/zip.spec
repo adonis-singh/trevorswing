@@ -31,6 +31,24 @@ hook zip_motion 1391b30
   pre  gtol   img+0x99e7a98 4
   post proc   @rcx 0x1c0
   post disp   @rdx 12
+# Per-frame batch callbacks (states* rcx, count edx): processor HeroStateWebZip_BatchB and driver
+# HeroStateWebZipLocal_BatchB move the zip with the mover's platform, through its yaw 0x3534300 and
+# Platform_TransformPoint 0x3533c10.
+hook zip_pbatch 1392610
+  pre  regs
+  pre  proc   [rcx] 0x1c0
+  post proc   [@rcx] 0x1c0
+hook zip_dbatch 1395ad0
+  pre  regs
+  pre  drv    [rcx] 0x318
+  post drv    [@rcx] 0x318
+hook zip_plat_yaw 3534300
+  callers 1392610-1392790 1395ad0-1395ca0
+  post q      @rdx 16
+hook zip_plat_pt 3533c10
+  callers 1392610-1392790 1395ad0-1395ca0
+  pre  p      r8 12
+  post out    @rdx 12
 # vf26 facing(this, Vec3* out)
 hook zip_facing 1391ee0
   pre  regs

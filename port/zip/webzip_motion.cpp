@@ -143,4 +143,12 @@ Vec3 MoverVelocity(const MoverKinematics& m, bool exclude_platform) {
   return {x * inv, y * inv, z * inv};
 }
 
+void ProcPlatformMoved(WebZipProc& p, ZipPlatform& w) {
+  const Quat q = w.PlatformYaw();
+  p.target = w.PlatformPoint(p.target);
+  p.dir = Rotate(p.dir, q);
+  p.vin = Rotate(p.vin, q);
+  p.vel = Rotate(p.vel, q);
+}
+
 }  // namespace msm2::zip

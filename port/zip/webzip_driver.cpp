@@ -24,6 +24,15 @@ void DriverConstruct(WebZipDrv& d) {
   d.u28c = 0;
 }
 
+void DriverPlatformMoved(WebZipDrv& d, ZipPlatform& w) {
+  const Quat q = w.PlatformYaw();
+  d.target = w.PlatformPoint(d.target);
+  d.td_67 = Rotate(d.td_67, q);
+  d.dir = Rotate(d.dir, q);
+  d.dir0 = Rotate(d.dir0, q);
+  d.vin = Rotate(d.vin, q);
+}
+
 void DriverEnter(WebZipDrv& d, const uint8_t* td, const Vec3& hero_pos, const Vec3& mover_vel, uint8_t mover_744) {
   const uint8_t* t = td + 0x23;
   uint32_t f = rd<uint32_t>(t, 0x60);

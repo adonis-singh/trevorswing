@@ -137,6 +137,15 @@ void SetupMotion(WebZipProc& p, const HeroSlingData& s, const Vec3& hero_pos);
 // root displacement, local space) and hero_xform (rows 0..2 used) are only read when +0x1bd.
 Vec3 Motion(WebZipProc& p, float dt, const GroundClamp* ground, const Vec3& root_motion, const Mat4& hero_xform);
 
+// The mover's platform (0x35139d0(mover)) in the per-frame batch callbacks.
+struct ZipPlatform {
+  virtual Quat PlatformYaw() = 0;                 // 0x3534300
+  virtual Vec3 PlatformPoint(const Vec3& p) = 0;  // 0x3533c10 Platform_TransformPoint
+};
+// HeroStateWebZip_BatchB 0x1392610, per processor with +0x25 bit 0 set and bit 1 clear (every frame of the
+// zip, before CheckTransitions): the target moves with the platform, dir, vin and vel turn with its yaw.
+void ProcPlatformMoved(WebZipProc& p, ZipPlatform& w);
+
 // MoverStandard vf16 0x350f0e0 GetVelocity: (pos - prev [- platform]) * (dt > 0 ? 1/dt : 0).
 struct MoverKinematics {
   Vec3 pos;       // +0x2d4
@@ -243,6 +252,10 @@ void DriverConstruct(WebZipDrv& d);
 // hero position, the mover velocity (MoverStandard vf16 with platform excluded) and MoverStandard +0x744.
 // Leaves base, vert_h, fan_dir and the fields written by the driver vf +0x98 untouched.
 void DriverEnter(WebZipDrv& d, const uint8_t* td, const Vec3& hero_pos, const Vec3& mover_vel, uint8_t mover_744);
+
+// HeroStateWebZipLocal_BatchB 0x1395ad0 after its base-state calls 0x29ba030 / 0x119fae0 (same as 0x13973d0 and
+// 0x13977e0): the target moves with the platform, td_67, dir, dir0 and vin turn with its yaw.
+void DriverPlatformMoved(WebZipDrv& d, ZipPlatform& w);
 
 // Driver vf19 0x1394c10 (entry effects on HeroCameraManager), the driver state it writes.
 struct EffectsWorld {
