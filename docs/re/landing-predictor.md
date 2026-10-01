@@ -62,4 +62,14 @@ and if 0x28a5b60 allows it a sweep from `mid[i]` 1000 m down (world y, radius `s
   0x46bbf0, memset), comparing the 0x2a8 block, the return value and the full callee log; 111k hits, 2.2k on
   segment 15, 18k steep rays, 36k clamp times. Reset 0x1456130: 20,000 / 0. Fourteen single changes to the port
   (constants, comparison tolerances, operation order, the release count) are each caught.
-- Replay on recordings: pending (dev/landing-1).
+- Replay (`predict_landing`, d69236b): dev/landing-1 (air tricks pad, Miles), 2,026 batch A calls, 422,795 checks, 0
+  mismatches (1,595 landings, 102,033 results read, 24,595 with hits, 544 steep-hit rays, 97,248 casts). Not reached in
+  this recording (oracle only): the apex cap, the mover +0x380 case, walkable normals in (0.65, 0.7).
+- Recorded engine answers: hit flags 0x43f and 0x6bf only; 0x28a5b60 returned 1 on all 36,752 calls.
+
+## Host
+
+`gta/plugin/src/msm2host/predict.{h,cpp}`: `HostPredict` runs each cast on `World::ray`/`sweep` when issued and
+returns it through an MSM2-layout handle on the next call (t = dist / length, flags 0x43f, key 0, permission
+always 1, clamp fields from the host's mover image). `tests/predict/host_predict_test.cpp` checks falls onto an
+analytic floor against the ballistic time.
