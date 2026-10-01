@@ -50,7 +50,8 @@ void StickReverseWindow(const Tm& t, float dt) {
 }
 
 constexpr uint32_t kSwing = 0xcd07a28, kAim = 0x514d1888, kJump = 0xd69724b0, kWingsuit = 0xa8f5e0e4;
-constexpr uint32_t kTrickMode = 0x83646ce7, kMelee = 0xf73d4998, kMeleeContext = 0x2221b6d3, kRoll = 0x5f911068;
+constexpr uint32_t kSprint = 0x83646ce7, kWallRun = 0x74465ea1, kTrickMode = 0xf73d4998, kMelee = 0x2221b6d3;
+constexpr uint32_t kRoll = 0x5f911068;
 
 }  // namespace
 
@@ -123,8 +124,8 @@ void TmUpdateInput(TransitionManager& tm, const FrameClock& clk, double time, Tm
   t.set(e + 0x10, time);
 
   t.set<uint8_t>(0x802, (t.u8(0x802) & 0xdf) | (env.Down(kSwing, false) << 5));
-  t.set<uint8_t>(0x802, (t.u8(0x802) & 0x7f) | (env.Down(0x74465ea1, false) << 7));
-  t.set<uint8_t>(0x802, (t.u8(0x802) & 0xbf) | (env.Down(kTrickMode, false) << 6));
+  t.set<uint8_t>(0x802, (t.u8(0x802) & 0x7f) | (env.Down(kWallRun, false) << 7));
+  t.set<uint8_t>(0x802, (t.u8(0x802) & 0xbf) | (env.Down(kSprint, false) << 6));
   t.set<uint8_t>(0x803, (t.u8(0x803) & 0xfe) | env.Down(kAim, false));
   t.set<uint8_t>(0x803, (t.u8(0x803) & 0xfd) | (env.Down(kJump, false) << 1));
 
@@ -142,7 +143,8 @@ void TmUpdateInput(TransitionManager& tm, const FrameClock& clk, double time, Tm
     t.set<uint32_t>(0xae0, 0);
   }
 
-  // Trick mode toggle (game setting 0x59): +0x803 bit 2, mirrored into +0x802 bits 5..7.
+  // Sprint toggle (game setting 0x59): +0x803 bit 2 flips on each kSprint press (+0xa0 = time it turned on),
+  // mirrored into +0x802 bits 5..7.
   if (env.GameSetting(0x59) != 1) {
     t.set<uint8_t>(0x803, t.u8(0x803) & 0xfb);
     t.set<uint64_t>(0xa0, 0);
@@ -152,7 +154,7 @@ void TmUpdateInput(TransitionManager& tm, const FrameClock& clk, double time, Tm
     const bool gate = env.Gate();
     if (!gate && !held) {
       const uint8_t old = t.u8(0x803);
-      const bool p = env.Pressed(kTrickMode, 0.0f, true);
+      const bool p = env.Pressed(kSprint, 0.0f, true);
       const uint8_t c = t.u8(0x803);
       uint8_t a = p ? static_cast<uint8_t>(~(c >> 2)) : static_cast<uint8_t>(c >> 2);
       a = static_cast<uint8_t>(a << 2);
@@ -223,28 +225,28 @@ void TmUpdateInput(TransitionManager& tm, const FrameClock& clk, double time, Tm
     t.set<uint8_t>(0x84, (c & 0xfe) | !(1e-4f >= t.f(0x7d4)));
   }
 
-  // Melee input context while +0x802 bit 3 is set.
+  // kTrickMode replaces kMelee (same button) while +0x802 bit 3 (airborne) is set.
   bool on = (t.u8(0x802) & 8) && !((t.get<uint32_t>(0x7d0) >> 14) & 1) && !env.MacroF82();
   if (on && env.CacheF1c0()) on = false;
   if (on) {
     if (!t.u8(0xb01)) {
-      env.SetContext(kMelee, false);
-      env.SetContext(kMeleeContext, true);
+      env.Block(kTrickMode, false);
+      env.Block(kMelee, true);
       t.set<uint8_t>(0xb01, 1);
     }
   } else if (t.u8(0xb01)) {
-    env.SetContext(kMeleeContext, false);
-    env.SetContext(kMelee, true);
+    env.Block(kMelee, false);
+    env.Block(kTrickMode, true);
     t.set<uint8_t>(0xb01, 0);
   }
 
-  const bool pressed = env.Pressed(kMelee, 0.2f, false);
-  const bool down = env.Down(kMelee, true);
+  const bool pressed = env.Pressed(kTrickMode, 0.2f, false);
+  const bool down = env.Down(kTrickMode, true);
   uint8_t b02;
   if (env.GameSetting(0x5e)) {
     if (pressed) {
       t.set<uint8_t>(0xb00, t.u8(0xb00) == 0);
-      env.Consume(kMelee);
+      env.Consume(kTrickMode);
     }
     if (t.u8(0xb00)) {
       t.set(0xaf8, dt + t.f(0xaf8));

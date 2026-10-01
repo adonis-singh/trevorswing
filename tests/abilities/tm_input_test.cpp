@@ -121,7 +121,7 @@ struct Env final : TmInputEnv {
   int32_t MoverMode() override { return (int32_t)take("ti_mode")->post_regs().rax; }
   void F27cc0() override { take("ti_f27cc0"); }
   bool CacheF1c0() override { return st::load<uint64_t>(c.pre_dump("cache"), 0x1c0) != 0; }
-  void SetContext(uint32_t hash, bool on) override {
+  void Block(uint32_t hash, bool on) override {
     auto* n = take("ti_enable");
     k.u32(n, hash, (uint32_t)n->pre_regs().rdx, "hash");
     k.u32(n, on, n->pre_regs().r8 & 0xff, "on");

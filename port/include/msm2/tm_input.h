@@ -1,6 +1,6 @@
 // HeroTransitionManager input update 0x113d250 (runs every frame before the states): stick fields, the
-// ability lock mask, held-button bits +0x802/+0x803 and their timers, the trick mode toggle, the stick history
-// ring and the melee-mode input context. Notes: docs/re/abilities/web-wings.md (HTM input update).
+// ability lock mask, held-button bits +0x802/+0x803 and their timers, the sprint toggle, the stick history ring
+// and the air trick input (+0xaf8..+0xb02). Notes: docs/re/abilities/web-wings.md (HTM input update).
 #pragma once
 #include <cstdint>
 
@@ -38,7 +38,7 @@ class TmInputEnv {
   virtual int32_t MoverMode() = 0;          // 0x10bac40([cache+0xf0])
   virtual void F27cc0() = 0;                // 0xf27cc0([cache+0x1a8])
   virtual bool CacheF1c0() = 0;             // [cache+0x1c0] != 0
-  virtual void SetContext(uint32_t hash, bool on) = 0;  // 0x1057040(input, hash, on)
+  virtual void Block(uint32_t hash, bool on) = 0;  // 0x1057040(input, hash, on): action blocked while on
   virtual bool InAirTrick() = 0;            // 0x36743d0([tm+0x50], 0) == ClassInfo 0xb242f10
   virtual bool RollHoldAlways() = 0;        // .data 0x99e7a04
 };
