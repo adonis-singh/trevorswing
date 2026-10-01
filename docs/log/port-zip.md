@@ -23,7 +23,7 @@
 - zip_host tuning `data/gta/tuning/zip.tzt` (TSZIP004: no camera values, they are ZipFrame inputs now) from
   `gta/plugin/tools/zip_tuning.py data/gta/tuning/zip.tzt port-zip-13 port-zip-11`.
 - Host inputs still taken from the recording (the GTA host must produce them): macro bits of unhosted states,
-  wall plane, mover plane, mover mode 1, slingshot aim, registered zip points (cone), ability locks, the camera
+  the AirTrick2 driver flag (HostAirTrick), wall plane, mover plane, mover mode 1, slingshot aim, registered zip points (cone), ability locks, the camera
   modes at entry (ZipFrame camD4/camMode), vf129's swing held query, perch record and point launch (CrestHost).
 - vf129 0x111d9d0 (ledge crest / AutoLaunchSling / point launch): port `CrestTransition`, host `HostZip::crest`
   (returns the transition taken) with a `CrestHost`; `enterSling` starts the sling from a td. zip_host replays
@@ -43,10 +43,24 @@
   (the exe's gather 0x1142750 with both builders and the issue 0x1149db0; 0xfa1470/0xfaa060 and the world calls
   redirected to the port's LedgeAtRef/UpdateRef on one fake world). Replay `zip_perch` on dev sessions recorded
   with `harness/hook/specs/zip_perch.spec` (dev/zperch-1 swing_dive Miles, dev/zperch-2 point_launch Peter).
-- Next: a dev session with the current zip_perch.spec (whole hunter list), then wire the perch pipeline into
-  HostZip so CrestHost's perch record comes from it (HostPerch's LedgeWorld + hunter list 2); run every zip test,
-  zip_lcrest, zip_host and tracker on the ~10:30 test set (through tools/heavy.sh). Uncovered tracker branches:
+- HostZip::target runs the perch gather + issue over HostPerch's hunter list 2 (`ZipLedgeWorld` over the LS
+  LedgePaths); ported.cpp calls perch_.update, zipTarget, perch_.issue in that order (19bda9f).
+- Next: the entity perch gather 0x11429c0 (reads the skipped entity), a CrestHost in ported.cpp so vf129 gets
+  HostZip::perchTarget; a dev session with the current zip_perch.spec (whole hunter list); run every zip test,
+  zip_lcrest, zip_host and tracker on the next test set (through tools/heavy.sh). Uncovered tracker branches:
   the +0x76c fall-mode lock, FallMomentum's long branch (+0xc04/+0xc0c).
+
+## 2026-10-01 10:30 — Context inputs from the host, skipped entity, perch wiring
+
+- 3cf9c6b: context velocity/stick section and component values of 0x11414b0 (zip_ctxnum 528,381 checks,
+  zip_ctx 269,434, 0 mismatches).
+- 19bda9f: skipped entity 0x114f520 (+0x25c/+0x260, set only by the beam exit 0x1204a40, 1.25 s); the HTM
+  queries 0x11387d0/0x11389b0/0x1138620 and the AirTrick2 driver (+0x241) as ZipFrame inputs; zip points
+  attached to an entity (td+0x33/+0x47 handle) are entity-local in the game, world points on the host.
+  HostPerch split into update/issue (launch-port agreed); ported.cpp produces the new inputs.
+- zip_host: air_tricks query 276,761 / start 5,373 / zip 2,708 / target 67,403; web_wings 282,983 / 4,006 /
+  2,628 / 41,957; peter_zip_wings target 54,116 (1 beam-exit skip), 0 mismatches. These were the two sessions
+  that failed on the 09:54 set. perch_host and launch_host unchanged (1294 scenarios each).
 
 ## 2026-10-01 08:50 — Perch candidates
 
