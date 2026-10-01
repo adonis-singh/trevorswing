@@ -20,13 +20,13 @@ hook wp_issue f56370
 # Engine answers inside the probe (callers: return addresses of the probe's own call sites, without the
 # contour searches 0xf52650 and the contour collect 0xf55640).
 hook pi_ray 2c006d0
-  callers f516b0-f52361 f533ea-f53507 f62d70-f63342
+  callers f516b0-f52361 f533ea-f53507 f62d70-f63342 f6290d-f62a73
   pre  ret    rsp 8
   pre  from   r9 12
   pre  to     [rsp+0x28] 12
   post h      rax 4
 hook pi_sweep 2c00900
-  callers f51678-f523c7 f564f2-f56eb4 f62d58-f62e15
+  callers f51678-f523c7 f564f2-f56eb4 f62d58-f62e15 f61de5-f61e23
   pre  ret    rsp 8
   pre  from   r9 12
   pre  to     [rsp+0x28] 12
@@ -42,7 +42,7 @@ hook wp_capsule 2c007d0
   post h      rax 4
 # 0x2c00950(mgr, params, from, to, radius): answered in the call; HitList* in rax.
 hook wp_now 2c00950
-  callers f56a31-f56a59
+  callers f56a31-f56a59 f60b31-f60b32
   pre  from   r8 12
   pre  to     r9 12
   pre  rad    rsp+0x28 4
@@ -50,21 +50,21 @@ hook wp_now 2c00950
   post hl     rax 0x10
   post hits   [rax] 0x100
 hook sel_result 2beea10
-  callers f4fe13-f4ff72 f53ba2-f54cb9 f55bde-f56c10 f63b15-f63b16
+  callers f4fe13-f4ff72 f53ba2-f54cb9 f55bde-f56c10 f63b15-f63b16 f639d4-f63a12 f63e5a-f63e5b
   pre  h      rcx 4
   post regs
   post hl     rax 0x10
   post hits   [rax] 0x100
 hook dh_ready 2beead0
-  callers f56bfe-f56bff f63b05-f63b06
+  callers f56bfe-f56bff f63b05-f63b06 f63e49-f63e4a
   pre  h    rcx 4
   post regs
 hook zip_cq_id 2bf17e0
-  callers f53fd8-f553be f63be7-f63be8
+  callers f53fd8-f553be f63be7-f63be8 f63ee8-f63ee9 f60b99-f60b9a
   pre  ret    rsp 8
   post id     @rdx 4
 hook wrx_pos 29ba760
-  callers f50108-f5680c
+  callers f50108-f5680c f60573-f60574
   post regs
   post pos    rax 12
 hook wr_cfg_dd60 107dd60
@@ -76,3 +76,44 @@ hook wp_lane 1423c00
   callers f51b8b-f51b8c
   pre  n      r8 12
   post out    @rcx 12
+
+# WallHunter (cache+0x288, 0x2550 bytes; docs/re/wall-probe.md WallHunter). H = rcx; state dumps skip the
+# header (+0x48..+0x2550).
+# Batch A body 0xf64410(H, dt): collects + input update 0xf5d900. Inputs read from memory: actor transform,
+# [cache+0x108] (anim component present), mover +0x2a0..+0x760, tracker +0x104..+0x11c and +0x76f.
+hook wh_a f64410
+  pre  st     rcx+0x48 0x2508
+  pre  xf     [[rcx+0x10]] 0x40
+  pre  anim   [rcx+0x48]+0x108 8
+  pre  mv     [[rcx+0x48]+0xf8]+0x2a0 0x4c0
+  pre  trk    [[rcx+0x48]+0x250]+0x104 0x18
+  pre  trk76f [[rcx+0x48]+0x250]+0x76f 1
+  post st     @rcx+0x48 0x2508
+# Batch B 0xf5d3c0(list, n): issues; the first instance's state.
+hook wh_b f5d3c0
+  pre  regs
+  pre  lst    rcx 0x10
+  pre  st     [rcx]+0x48 0x2508
+  post st     [@rcx]+0x48 0x2508
+# Attach test (outer hook also in wallrun.spec): the component around it.
+hook tw_attach f60490
+  pre  st     rcx+0x48 0x2508
+  post st     @rcx+0x48 0x2508
+# Engine answers inside WallHunter.
+hook wrx_stick 144e060
+  callers f5dad3-f5dad4
+hook anim_q28cc260 28cc260
+  callers f62033-f62034
+hook wrx_comp_860 29bd860
+  callers f610e6-f61187 f61b6a-f61b6b
+hook wrx_comp_a20 29bea20
+  callers f610f1-f61192 f61b75-f61b76
+# 0x13e21d0(component, out): HeroStateWallCrawlEnter frame.
+hook wh_crawlxf 13e21d0
+  callers f61b86-f61b87
+  post out    @rdx 0x40
+# 0x3525f20(actor, out, &p): fan origin through the platform.
+hook wh_plat 3525f20
+  callers f5d4e5-f5d4e6 f62206-f62207
+  pre  p      r8 12
+  post out    @rdx 12
