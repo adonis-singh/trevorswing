@@ -3,23 +3,22 @@
 ## Handoff
 
 - Swarm member `msm2-harness` since 2026-10-01 01:41 (see swarm/board.md).
-- Test set: `data/recordings/testset/` = 18 sessions recorded 00:50-01:36 (union of the specs committed at
-  00:50: 631 hooks, 218 with `callers`), 0 failed checks, 61692 frames, 31.5 GB; `tests/testset.txt` lists all
-  18. `summary.json` has per-session sizes, per-hook totals and problems.
-- Re-record loop STOPPED (01:42) so testset-verify can run ctest on a fixed set. Restart on request:
-  `tmux new-session -d -s harness-rec -c ~/Projects/trevorswing "python3 -u harness/record_testset.py --loop > data/scratch/harness/testset.log 2>&1"`
-  (or one run: `python3 harness/record_testset.py`). ~50 min per run, swap at the end.
-- Works: hook DLL (installed) with `callers` + up to 4 hooks per address; `msm2.py record [--video]`; lock
-  ownership + queue (test set sessions second in line); `record_testset.py`; video capture + map;
-  `sidebyside.py` (`--seed`, `--export`); `ctest_table.py`.
-- Fall handover: fall_rt100/130/170 in the set; only fall_rt170 goes Fall -> Swing (short swing, then a wall).
-  fall_rt150n (stick neutral, Fall -> Swing 24 frames after RT) is committed and joins the next re-record.
-- StickWorldDirection 0x144e060 ported (port/input/stick.cpp, docs/re/stick.md), tests input_stick_oracle and
-  input_stick; harness/hook/specs/testset/stick.spec joins the next re-record.
-- DLL installed 02:25: recorder starts at a frame boundary; `callers` uses the real return address for calls
-  reached by tail jumps from hooked functions. Verify with dev/harness-stick2 (stick + anim specs), then
-  re-record the test set (due: stick.spec, abilities in_down callers, recorder fix).
-- Lock: none held.
+- Test set: `data/recordings/testset/` = 18 sessions recorded 00:50-01:36 (31.5 GB). A full re-record started
+  02:52 (tmux `harness-rec`, single run, log data/scratch/harness/testset.log) with the union of the 02:52
+  specs (incl. stick.spec, dropoff.spec, state-machine 4da1c80) and 19 sessions (+ fall_rt150n); it swaps
+  into `testset/` and rewrites tests/testset.txt at the end (about 05:15; ~3.1 GB per long session).
+  Then: post sizes/problems, run input_stick + input_pad, tell testset-verify.
+- Next re-record (after testset-verify's run on the 02:52 set): input.spec, volumes' lp_ref/lp_refoff,
+  abilities' web_wings session + spec are already committed and join automatically.
+- Works: hook DLL (installed) with `callers` (real return address through tail jumps) + up to 4 hooks per
+  address, recorder starts at a frame boundary; `msm2.py record [--video]`; lock ownership + queue;
+  `record_testset.py`; video capture + map; `sidebyside.py`; `ctest_table.py`.
+- Ports: StickWorldDirection 0x144e060 (docs/re/stick.md) and pad -> Input_Axis (docs/re/input.md,
+  msm2::input: XInputStick, ShapeStick, SourceValue, MoveStick + Track for hosts). Tests input_stick_oracle,
+  input_stick, input_pad. Dev sessions: dev/harness-stick1/2, dev/harness-input2.
+- Build: the shared tree may not configure; I build in the git worktree data/wt-harness (detached HEAD + my
+  files copied in), build dir data/build-harness-wt (clang).
+- Lock: none held (the re-record takes it per session).
 
 ## 2026-09-30 15:45 — Headless boot to free roam, save file
 
@@ -370,3 +369,16 @@ Dev recordings (frame + state + swing specs, video), same rooftop drop as fall_r
 - Fixes: recorder.cpp starts recording at the first FRAME after `rec_start` (testset-verify's smoke_dt
   report); msm2.py info() catches ProcessLookupError (swing-port); hooks.cpp `callers` resolves `ts_exit`
   return addresses through the shadow stack (PENDING open item from anim).
+
+## 2026-10-01 03:30 — Pad -> Input_Axis port
+
+What the game does between XInput and Input_Axis, found from the GamepadXInput vtable (RTTI) and the axis
+ids 602/603 (scan for `mov edx, 0x25a` near `call [reg+0xe0]` found 0x2a28e90):
+0x3221970 radial dead zone 7849 with per-axis rescale (can exceed the unit circle); 0x2a28e90 negates x;
+0x2a263f0/0x2a25780 square clamp at 0.99 + LinearStep remap with constant settings (0, 1, 0); Input_Axis
+picks the largest-|v| source and averages its history over the window (value ring 60, dt ring 300, entry 0
+= last frame's value weighted by this frame's dt). Details in docs/re/input.md.
+
+Evidence: input_stick_oracle XInputStick/ShapeStick 2M inputs each 0 mismatches; dev/harness-input2
+(data/scratch/harness/input.pad) input_pad 40,728 checks 0 mismatches incl. 14,472 host-model reads.
+dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
