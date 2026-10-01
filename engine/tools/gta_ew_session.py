@@ -28,8 +28,8 @@ def main():
     pads = sys.argv[1:] or ["walk_stop", "run_stop", "sprint_stop", "turns", "terrain"]
     session.OWNER = OWNER
     session.ENV = dict(os.environ, GTA_OWNER=OWNER)
-    session.start(False)
     try:
+        session.start(False)
         for s in SPECS:
             print(s, ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec")), flush=True)
         for n in pads:
