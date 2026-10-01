@@ -38,7 +38,8 @@ inline MSABI void* vc_memset(void* d, int c, size_t n) { return std::memset(d, c
 
 inline void load_images(const std::string& exe) {
   std::string home = getenv("HOME");
-  g_ucrt = pe::map(home + "/Games/prefixes/gta5/pfx/drive_c/windows/system32/ucrtbase.dll");
+  // ucrtbase away from its preferred 0x180000000, which the game's Wine heap can occupy
+  g_ucrt = pe::map(home + "/Games/prefixes/gta5/pfx/drive_c/windows/system32/ucrtbase.dll", 0x5e0000000000);
   pe::bind_imports(g_ucrt, [](const std::string&, const std::string& n) -> uint64_t {
     if (n == "GetLastError" || n == "__wine_dbg_get_channel_flags" || n == "IsBadStringPtrA") return (uint64_t)&stub_zero;
     if (n == "SetLastError") return (uint64_t)&stub_void;

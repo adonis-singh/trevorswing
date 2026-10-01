@@ -16,8 +16,9 @@ struct Image {
   uint64_t export_va(const std::string& name) const;  // aborts if missing
 };
 
-// Maps sections at the preferred ImageBase (MAP_FIXED_NOREPLACE, RWX). Aborts on failure.
-Image map(const std::string& path);
+// Maps sections at base (MAP_FIXED_NOREPLACE, RWX; 0 = the preferred ImageBase), applying the base relocations
+// when it differs. Aborts on failure.
+Image map(const std::string& path, uint64_t base = 0);
 
 // Fills the import address table. resolve(dll_lowercase, name) returns a VA or 0; unresolved imports get
 // a stub that prints the import name and aborts when called.

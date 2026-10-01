@@ -29,7 +29,7 @@ uint64_t Image::export_va(const std::string& name) const {
   return it->second;
 }
 
-Image map(const std::string& path) {
+Image map(const std::string& path, uint64_t base) {
   std::ifstream f(path, std::ios::binary);
   if (!f) die("cannot open " + path);
   std::vector<uint8_t> raw((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
@@ -42,12 +42,13 @@ Image map(const std::string& path) {
   if (rd<uint16_t>(oh) != 0x20b) die(path + ": not PE32+");
   Image img;
   img.path = path;
-  img.base = rd<uint64_t>(oh + 24);
+  uint64_t preferred = rd<uint64_t>(oh + 24);
+  img.base = base ? base : preferred;
   img.size = rd<uint32_t>(oh + 56);
   uint32_t hdrsz = rd<uint32_t>(oh + 60);
   void* m = mmap((void*)img.base, img.size, PROT_READ | PROT_WRITE | PROT_EXEC,
                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-  if (m != (void*)img.base) die(path + ": cannot map at preferred base");
+  if (m != (void*)img.base) die(path + ": cannot map at its base");
   uint8_t* mem = (uint8_t*)m;
   std::memcpy(mem, p, hdrsz);
   const uint8_t* sh = oh + optsz;
@@ -56,6 +57,21 @@ Image map(const std::string& path) {
              rptr = rd<uint32_t>(sh + 20);
     uint32_t n = std::min(vsz ? vsz : rsz, rsz);
     if (n) std::memcpy(mem + va, p + rptr, n);
+  }
+  // base relocations (IMAGE_REL_BASED_DIR64 blocks of data directory 5)
+  uint32_t rrva = rd<uint32_t>(oh + 152), rsz = rd<uint32_t>(oh + 156);
+  for (uint32_t o = 0; img.base != preferred && o < rsz;) {
+    uint32_t page = rd<uint32_t>(mem + rrva + o), bsz = rd<uint32_t>(mem + rrva + o + 4);
+    for (uint32_t k = 8; k < bsz; k += 2) {
+      uint16_t e = rd<uint16_t>(mem + rrva + o + k);
+      if (e >> 12 == 10) {
+        uint64_t v = rd<uint64_t>(mem + page + (e & 0xfff)) - preferred + img.base;
+        std::memcpy(mem + page + (e & 0xfff), &v, 8);
+      } else if (e >> 12) {
+        die(path + ": unsupported relocation type");
+      }
+    }
+    o += bsz;
   }
   // exports
   uint32_t erva = rd<uint32_t>(oh + 112), esz = rd<uint32_t>(oh + 116);
