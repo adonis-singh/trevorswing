@@ -314,8 +314,11 @@ Inside `moving`:
   idle, idle_intro, walk, run, sprint; the turn and start/stop clips come from the clip set's fallbacks).
 
 Operator programs: `PushParameter p; Remap[min,max]{ranges}; Finish` writes node parameter (index, id, extra = child).
-Remap is piecewise linear in the clamped input t: for the first range with t ≤ Percent, output = Min + Length·t.
-This is read from the data and not yet checked against the exe.
+Remap is piecewise linear in the input normalized to [Min, Max] (t): for the first range with t ≤ Percent, output =
+Min + Length·t, with t absolute rather than relative to the range. Evidence from the data: under this reading all
+239 remaps of onfoothuman keep weights in [0, 1], and each node's weights sum to 1 at every t. With t relative to
+the range, 206 of the 239 leave [0, 1]. The interpreter code in the exe has not been found (no MoVE strings
+survive, and the operator switch was not identified).
 
 **Per-frame parameters (recorded, `mvparams.spec`; `gta-re/mv_rec.py <session> sites|frames`).**
 - 0x190ca90 runs every frame. It sends:
