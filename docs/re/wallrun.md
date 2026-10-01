@@ -248,7 +248,9 @@ not force; and, when vel_dir.y > 0.5 and not force, when stick(+0x760) . normal 
   is clear, or 0x7a76da3b when vel_dir.y > 0.85.
 - Platform carry 0xf3b8b0: hd = v.xz normalized, hs = |v.xz|; with a platform velocity p, hs = max(p . hd + hs,
   hs / 4) and +0x40 = p - (p . hd) hd (the two dot products sum in different orders, which shows in NaN
-  payloads). The data also gets direction 0x29bea20(v, up), vy, hspeed, gravity and the animation.
+  payloads); p comes from the actor's platform (0x29bd860 component, 0x29bea20, entity 0x28a8970, velocity
+  0x35357e0). The data also gets the direction JumpData_SetDirection 0x12ded50(v, up), vy, hspeed, gravity and
+  the animation.
 - SSM vf+0x50(0xb245e90, &data); on success Consume(0xd69724b0) unless ssm+0xe38, then tm+0xb48 = 0.
 
 TransitionWallRunJump 0x1129240 (HeroStateWallRunJump 0xb25e260 or HTM +0x608) is not ported: the host does not

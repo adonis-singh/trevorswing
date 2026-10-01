@@ -650,3 +650,42 @@ hook SSM_RequestState 3676d30
   pre  regs
   pre  data   r8 0x100
   post regs
+# TransitionJump 0x1111680 (HTM vf88, every caller) and its engine calls, for wallrun_replay.
+hook TM_TransitionJump 1111680
+  pre  regs
+  pre  stk    rsp 0x30
+  pre  vd     rdx 12
+  pre  nrm    r8 12
+  pre  tmf    rcx+0x700 0x100
+  post regs
+  post e38    [@rcx+0x50]+0xe38 1
+  post b48    @rcx+0xb48 8
+hook wj_pressed 1056720
+  pre  regs
+  post regs
+  callers 1111680-1111fd9
+hook wj_cfg 107d020
+  post regs
+  post cfg    rax 0x110
+  callers 1111680-1111fd9
+hook wj_movervel 350f0e0
+  pre  regs
+  post v      @rdx 12
+  callers 1111680-1111fd9
+hook wj_grav f2fcf0
+  post regs
+  callers 1111680-1111fd9
+hook wj_tis 3673d70
+  post regs
+  callers 1111680-1111fd9
+hook wj_plat f3b8b0
+  pre  regs
+  pre  hd     rdx 12
+  pre  hs     r8 4
+  post regs
+  post hs     @r8 4
+  post carry  @r9 12
+  callers 1111680-1111fd9
+hook wj_consume 1056b90
+  pre  regs
+  callers 1111680-1111fd9
