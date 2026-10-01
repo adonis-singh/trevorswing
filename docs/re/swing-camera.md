@@ -668,8 +668,8 @@ Follower; 0x1060870 acts on cm+0x1ac too):
 SwingCam's calls, in order: the sub-updates (Pitch reads 0x105e120), 0x1061950 at dive start, 0x105d280,
 then 0x10611f0 + 0x1061260 (pitch and response, owner = global 0x14b1f6c24) or 0x105c440 + 0x105f7f0 on
 deactivation, then 0x9be2c0 (roll target into CameraRollEffect 0xae76390 +0x4c..+0x5c). Output's 0x9bd8a0
-sends out.v[3] to CameraPitchEffect 0xae76290. The two effects change the rendered matrix (section 5b; ported
-in port/camera/effects.cpp, not yet tested or hosted).
+sends out.v[3] to CameraPitchEffect 0xae76290. The two effects change the rendered matrix (section 5b;
+port/camera/effects.cpp, hosted in HostCamera: applyRoll / applyPitch / removeRoll / removePitch).
 
 Camera settings. `FollowCameraUserConfig` assets (0x100 bytes, `camera_config.h`): PitchMin / PitchMax
 (deg), TargetTrackingData (CameraTargetTrackData 0x40), VelocityFollowData (VelocityFollowerData 0x88).
@@ -814,7 +814,8 @@ at a time, 17 times, during swings; the known callers (weapon aim blender 0xf7da
 0x8bcd80, AimContextTargetedDash 0xf79200, animated combat cam 0x103b620 / 0x103bb90, web tunnel 0x138eba0)
 do not explain these. Hooks cm_ovr_tf / cm_ovr (stack dumps) are in camera.spec for the next recording.
 
-Camera effects (ported in port/camera/effects.cpp, untested):
+Camera effects (port/camera/effects.cpp; camera_effects on dev/camera-set8: roll 14376, pitch 14649 checks, 0
+mismatches):
 - CameraRollEffect (0x88 bytes, vtable 0x5383508): springs roll +0x48 and roll2 +0x60 (`EffectSpring` {value,
   target, vel, gain, damp, speed}), quaternion +0x78, time scale +0x18, flags +0x25 (bit 0 live, bit 1
   disabled). Apply batch 0x9bdfb0 (components, count, dt): each spring steps with dt * time scale (0x9be210:
@@ -826,7 +827,17 @@ Camera effects (ported in port/camera/effects.cpp, untested):
   (Output's 0x9bd8a0 sends speed -1, so always); angle = (1 - clamp(|M.r2.y|, 0, 1)) * value * deg2rad about
   M.row0. Remove 0x9bd370.
 - Type descriptors 0x8fc30 (roll) and 0x8fad0 (pitch): +0 = remove batch, +0x10 = apply batch, run in different
-  update phases. Hooks fx_* in camera.spec record them; their order against the camera passes is still open.
+  update phases. Recorded frame order (set8): fx_roll_rm, fx_pitch_rm, hero update, HeroCameraManager::Update,
+  target blender, mover frames A and B, fx_roll, fx_pitch, final camera. dt = the clock dt as float, time scale
+  1, the spring gate 0x2983a60 is always true (no snaps). The roll setter runs only when SwingCam_Update gets
+  past its early return (`SwingCamUpdateOut::roll_set`); the pitch setter runs on every Output.
+- Unknown writer: in 2268 of set8's 4883 frames the transform the roll apply reads differs from frame B's output
+  by a small rotation (up to ~0.1 degree, with roll) and no hooked call runs in between; most likely a camera
+  shake. Not ported; camera_host syncs to the recorded transform there and reports the count.
+- HostCamera hosts both (9f41fb6), initial state from the tuning (CameraTuning roll_fx / pitch_fx). camera_host
+  on set8: host_fx 57,957 checks (springs, quaternions, transform after every apply and remove), 0 mismatches;
+  the fields the port does not write (+0x0..+0x47: header, actor, game counters at +0x28 / +0x30) are not
+  compared.
 
 camera_host on camera-set7 (b681c2f): the recorded-world pass has 0 mismatches on all 14 checkers. The GTA pass
 (20713 calls hosted) matches out_fov, frame A, camq, apply, target and stick. It differs in the controller

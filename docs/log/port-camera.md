@@ -2,6 +2,14 @@
 
 ## Handoff
 
+Update 2026-10-01 07:55 (camera-port). Camera roll / pitch effects are hosted (9f41fb6): HostCamera owns
+CameraRollEffect + CameraPitchEffect (from the tuning; data/gta/tuning/camera.tct regenerated from set7 + set8,
+18032 bytes), sets their targets in its update as MSM2 does, and has applyRoll / applyPitch (after frameB) and
+removeRoll / removePitch (start of the next frame, before the hero update). camera_host set8: host_fx 57,957
+checks 0 mismatches, every other host checker 0 on set7 and set8. Not wired in ported.cpp yet (board 07:50: the
+steps for whoever holds ported.cpp). Open: an unhooked writer (camera shake?) rotates the transform between frame
+B and the roll apply in 2268 set8 frames (docs/re/swing-camera.md 5b).
+
 Update 2026-10-01 07:50 (camera-port). Override cameras (docs/re/swing-camera.md 5c): port/camera/override.cpp
 (8bf9ad0) has `FollowModifierTargetSettle_Create` (0x105fa00 + inits), the FollowController forced mode
 0xf7df50 / 0xf7bfc0, SwingCam 0xf745f0 / 0xf745e0 and `WebZip_CameraReaim` (WebZip vf19's re-aim). HostCamera
