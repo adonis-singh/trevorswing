@@ -155,6 +155,31 @@ launch-port wires it into HostLaunch and asks me to review.
 
 Next: HostWallCrawl (gta/plugin/src/msm2host/wallcrawl.{h,cpp}).
 
+### 10-01 HostWallCrawl (de8c34d, headcheck PASS)
+
+- gta/plugin/src/msm2host/wallcrawl.{h,cpp}: the air entry, Enter, Idle, Move, ToJump and ToFall states and the
+  TM transitions between them, over World, HostWallHunter (crawlSurface added to wallprobe.h with attach-port's
+  OK), the hero graph and HostTmInput. STAND-INs listed in wallcrawl.h. LeaveCrawl 0x13da720 is now public in
+  wallcrawl_shared.h (Enter's ActorReset).
+- Tuning: gta/plugin/tools/wallcrawl_tuning.py -> data/gta/tuning/wallcrawl.twc (TSWC0003 needs dev/wallcrawl-6,
+  recording queued; dev/wallcrawl-5 has the TSWC0002 dump without table[-1]).
+- Test wallcrawl_host (box world, hero graph): 10 checks, 0 mismatches on a scratch TSWC0003 (speedBefore 0).
+  Entry at frame 18, Enter 5 frames, Move climbs 4.0 m/s to the 30 m top, ToFall over the edge (no ToStand);
+  A in Move: ToJump, host jump vel (0, -1, -0.5).
+- Found:
+  - Speed enum [0x9e9ba70]: 574 entries (count +0xc, array +0x20, 0x30bcfd0 a linear search). 0x16..0x19 =
+    0x93ecf2a, 0x588b006a, 0xfee3bf73, 0x25270fc4 (the four graph speed tag values).
+  - dev/wallcrawl-5: driver Move OnEnter 0x13e9ff0 returns before shared OnEnter 0x13e8d60 starts, and no send
+    happens inside the driver OnEnter. The shared OnEnter's clips call (speed mode -1) writes table[-1] whenever
+    the tag holds an enum value; the fall's OnEnter writes the same tag.
+  - Driver +0x118 is the HeroCameraManager; Move OnEnter always uses it.
+  - Mover +0x6dc behaves as a signed contact time (walk-offs record -0.0833; landing needs > 0.01); the crawl's
+    ToFall fires below -0.07.
+  - Peter's graph data has no 0x7eff416 events (Miles 1): Crawl ToJump length is 1e30 for Peter.
+- Board: wiring lines for swing-host (AirHooks::wallCrawl, Tm658, ported.cpp), +0x54c note for launch-port.
+
+Next: dev/wallcrawl-6 -> TSWC0003 snapshot and the ctest; then WallCornerHunter/ToStand.
+
 ## Notes
 
 - 0x10c5520 is not a reset. Batch update per targeting: Resolve 0x10c4190, 0x10c5520(T, dt) (target id

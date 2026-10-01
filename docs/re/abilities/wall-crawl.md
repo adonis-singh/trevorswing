@@ -575,8 +575,32 @@ inverse, basis, cosine and direction tests real, every engine call recorded; 1M 
 data/scratch/perch-issue/mutate_transitions.py 82/113 (the misses are sum/product reorders visible only in NaN
 payloads, branches the result does not depend on, and 1-ulp threshold edges).
 
+## GTA host (`gta/plugin/src/msm2host/wallcrawl.{h,cpp}`, HostWallCrawl)
+
+Facts the host needed, beyond the states above:
+- State order on a transition (dev/wallcrawl-5): the driver's Move OnEnter 0x13e9ff0 returns before the shared
+  Move OnEnter 0x13e8d60 starts, and it sends nothing inside (its 'HeroStateWallCrawlMoveAction' message is
+  delivered after the driver's first motion, 0x13eb1f0). So the shared OnEnter runs the clips function 0x13e9d90
+  with speed mode -1.
+- Speed enum [0x9e9ba70]: i32 count +0xc (574 in v1.131), u32 array +0x20; 0x30bcfd0 is a linear search returning
+  -1. Entries 0x16..0x19 = 0x93ecf2a, 0x588b006a, 0xfee3bf73, 0x25270fc4, the four values of graph tag
+  0xe2e03384 in the class data; the crawl uses 0x17 slow, 0x18 fast, 0x19 boost. With speed mode -1 and the tag
+  holding an enum value (the fall's OnEnter writes the same tag from its anim variable), the clips function
+  writes table[-1], the word before the array (dumped by wallcrawl.spec wc_move_m spdtbl from -4).
+- Graph calls: 0x28ce990 is the graph's SetTag and 0x28cc260 its tag read (GraphVarInt / GraphVarU on the speed
+  tag); 0x28ceaf0 is SetVarInt; 0x28daca0(inst, hash, 1) pins a tag's current value on one instance (list at
+  +0x370, at most 8), which the graph port does not have; 0x28db0d0 is the layer instance flag set.
+- 0x425ee0 copies the graph's +0x538 RootMotion record (valid, quat +4, translation +0x14).
+- Driver +0x118 is the HeroCameraManager (activation 0x119f2a0); Move's OnEnter always calls into it.
+- Mover +0x6dc reads as a signed contact time (seconds on the ground, negative seconds off it; the run walk-offs
+  record -0.0833 and landing needs > 0.01); ToFall 0x1126250 fires below -0.07.
+- 0x348a940(dev, kMoveX, kMoveY, window, &mag, &ang): x, y = the two axes; ang = Atan2(x, y); mag =
+  min(sqrt(max(y*y + x*x, 0)), 1).
+- NextKeepsCrawl 0x13db430 (shared states) tests the shared classes (CrawlBase 0xb259ed0, Enter 0xb25a3d0, ...);
+  NextIsCrawl 0x13dc880 (drivers) tests the Local classes (BaseLocal 0xb259fe0, EnterLocal 0xb25a4e0, ...).
+- Peter's clips carry no 0x7eff416 event (Miles' carry 1), so Crawl ToJump's length is 1e30 for Peter.
+
 ## Not ported yet
 
-The other states (Perch, Corner, ToZip, ToWallRun), WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent), the hunter's crawl
-surface 0xf5fd80, and 0x144e4f0 (StickAt: StickDirection of CameraBasis(cam, up, realign) at SnapAngle(ang, 1.05,
-4, 0)) for the host.
+The other states (Perch, Corner, ToZip, ToWallRun), WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent;
+a STAND-IN on the host), WallCornerHunter (ToStand on the host).
