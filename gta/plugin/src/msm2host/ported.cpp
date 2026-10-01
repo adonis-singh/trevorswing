@@ -28,6 +28,7 @@
 #include "swing/common.h"
 #include "swing/contact.h"
 #include "swing/motion.h"
+#include "tminput.h"
 #include "wings.h"
 #include "zip.h"
 
@@ -43,6 +44,8 @@ using msm2::Vec4;
 constexpr Vec3 kUp{0, 1, 0};
 constexpr float kPedOrigin = 1.0f;  // GTA ped origin above the feet; MSM2's hero origin is at the feet
 constexpr float kLandClip = 14.0f / 30.0f;
+// Input actions (HeroButtonCache hashes).
+constexpr uint32_t kActSwing = 0x0cd07a28, kActJump = 0xd69724b0, kActDash = 0x775e96e1;
 
 Vec3 xyz(const Vec4& v) { return {v.x, v.y, v.z}; }
 
@@ -198,6 +201,7 @@ private:
 class Ported final : public Traversal,
                      private AirHooks,
                      private WingsHost,
+                     private TmInputHost,
                      private msm2::SwingMotionWorld,
                      private st::SwingEnterEnv,
                      private st::SwingExitEnv,
@@ -207,8 +211,9 @@ class Ported final : public Traversal,
                      private st::SwingProcExitEnv {
 public:
     Ported(std::unique_ptr<Tuning> t, std::unique_ptr<AirTuning> at, const std::string& zipPath,
-           const std::string& wingsPath, const std::string& cameraPath, SwingAnim& anim)
-        : tun_(std::move(t)),
+           const std::string& wingsPath, const std::string& cameraPath, const std::string& inputPath, SwingAnim& anim)
+        : inputPath_(inputPath),
+          tun_(std::move(t)),
           airTun_(std::move(at)),
           anim_(anim),
           air_(*airTun_, tun_->heroGravity, *reinterpret_cast<const st::FallMomentumConfig*>(tun_->cfg + 0xf40)),
@@ -241,8 +246,8 @@ public:
         pos_ = prevPos_ = s.pos - kUp * kPedOrigin;
         vel_ = s.vel;
         forward_ = s.forward;
-        buttons_ = 0;
-        lastJump_ = consumedJump_ = -1e9;
+        input_ = std::make_unique<HostTmInput>(inputPath_);
+        inputNow_ = input_->startTime();
         cam_ = s.camera;
         setActor(pos_, forward_);
         placeCamera(s.camera);
@@ -256,7 +261,6 @@ public:
         wings_.reset();
         glideStart_ = false;
         glideNext_ = GlideNext::None;
-        btnY_ = btnB_ = {};
         RayHit h;
         if (world.ray(s.pos, s.pos - kUp * 1.3f, h)) {
             groundJump_ = now_;
@@ -285,19 +289,14 @@ public:
         ++frame_;
         prevPos_ = pos_;
         pos_ = obs.pos - kUp * kPedOrigin;
-        uint32_t pressed = pad.buttons & ~buttons_;
-        buttons_ = pad.buttons;
-        if (pressed & Pad::A) lastJump_ = now_;
-        if (pressed & Pad::Y) btnY_.press = now_;
-        if (pressed & Pad::B) btnB_.press = now_;
         pad_ = pad;
-        moveStickFrame(dt);
+        inputNow_ += dt;
+        input_->frame(rawPad(pad), inputNow_, dt);
         grounded_ = false;
         disp_ = {};
         anim_.frameStart(dt);
         zip_.frameStart(dt);
 
-        stickInput();
         setActorPos(pos_);
         tmInput();
         moverFrame();
@@ -394,7 +393,8 @@ private:
         h.frame = frame_;
         h.xform = h.actor = moved;
         h.vel = vel_;
-        h.macro = macro();
+        // STAND-IN: GtaCameraWorld has no wingsuit camera settings; the glide gives the camera the air flags.
+        h.macro = move_ == Move::Glide ? 0x20 : macro();
         h.tracker = tun_->trk;
         h.swingState = move_ == Move::Swing;
         h.jumpState = move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
@@ -421,44 +421,56 @@ private:
         fov_ = camera_.lensFov() * 57.2957795f;
     }
 
-    // STAND-IN for StickWorldDirection 0x144e060 (being ported): camera-relative left stick, dead zone 0.08.
-    void stickInput() {
-        const float camYaw = std::atan2(cam_.r[2].x, cam_.r[2].z);
-        Vec3 camF{std::sin(camYaw), 0, std::cos(camYaw)};
-        Vec3 camR = cross(kUp, camF);
-        Vec3 st = camR * pad_.lx + camF * pad_.ly;
-        float mag = std::fmin(length(st), 1.0f);
-        stickMag_ = mag < 0.08f ? 0.0f : mag;
-        stickDir_ = stickMag_ > 0 ? normalized(st) : Vec3{};
-        stickAngle_ = std::atan2(pad_.lx, pad_.ly);
-        camForward_ = camF;
+    // GTA's control values back to XInput's ranges.
+    static RawPad rawPad(const Pad& p) {
+        auto stick = [](float v) { return static_cast<int16_t>(std::lround(std::fmax(-1.0f, std::fmin(v, 1.0f)) * 32767.0f)); };
+        auto trigger = [](float v) { return static_cast<uint8_t>(std::lround(std::fmax(0.0f, std::fmin(v, 1.0f)) * 255.0f)); };
+        return {static_cast<uint16_t>(p.buttons), trigger(p.lt), trigger(p.rt),
+                stick(p.lx),                      stick(p.ly),   stick(p.rx),
+                stick(p.ry)};
     }
 
-    // STAND-IN for the HTM input update 0x113d250 (not ported): the fields the glide start and the glide read.
-    // +0x6e0 hero matrix (rows right, up, forward +0x700, position +0x710), +0x740 camera direction, +0x760
-    // StickWorldDirection, +0x79c the stick when its magnitude (+0x7d4) is at least 0.02 else +0x740, +0x7a8
-    // hero velocity, +0x7c0..+0x7cf the ability lock mask 0x33cf900.
+    // The HTM input update 0x113d250 (HostTmInput) writes the stick fields +0x760, +0x79c, +0x7d4, +0x7d8, +0x7e0,
+    // the lock mask +0x7c0..+0x7cf and the macro flags +0x7d0. STAND-IN for the writers of the fields it reads:
+    // +0x6e0 hero matrix (rows right, up, forward +0x700, position +0x710), +0x740 horizontal camera forward, +0x7a8
+    // hero velocity.
     void tmInput() {
         st::TransitionManager& t = tm();
+        const float camYaw = std::atan2(cam_.r[2].x, cam_.r[2].z);
+        camForward_ = {std::sin(camYaw), 0, std::cos(camYaw)};
         st::TmSet<Mat4>(t, 0x6e0, xf_);
         st::TmSet<Vec3>(t, 0x740, camForward_);
-        st::TmSet<Vec3>(t, 0x760, stickDir_);
-        t.swingDirScale = stickMag_ >= 0.02f ? stickDir_ : camForward_;
         t.heroVel = vel_;
-        t.f7d4 = stickMag_;
-        uint32_t mask[4];
-        msm2::abilitylock::Mask(lock_, mask, 4, now_);
-        std::memcpy(&t.f7c0, mask, sizeof mask);
+        st::FrameClock clk{};
+        clk.now = now_;
+        clk.frameDt = dt_;
+        clk.inputDt = dt_;
+        clk.frameValue = static_cast<float>(now_);
+        input_->update(t, clk, *this);
+        stickDir_ = st::TmGet<Vec3>(t, 0x760);
+        stickMag_ = t.f7d4;
+        stickAngle_ = st::TmGet<float>(t, 0x7e0);
     }
 
-    // The move stick as Input_Axis 0x348aad0 averages it (msm2::input, docs/re/input.md).
-    void moveStickFrame(float dt) {
-        auto raw = [](float v) { return static_cast<int16_t>(std::lround(std::fmax(-1.0f, std::fmin(v, 1.0f)) * 32767.0f)); };
-        float x, y;
-        msm2::input::MoveStick(raw(pad_.lx), raw(pad_.ly), &x, &y);
-        axisX_.frame(x, dt);
-        axisY_.frame(y, dt);
+    // TmInputHost
+    msm2::Mat3 camera() override { return {xyz(cam_.r[0]), xyz(cam_.r[1]), xyz(cam_.r[2])}; }
+    Vec3 up() override { return kUp; }
+    uint32_t macroFlags() override { return macro(); }
+    bool macroF82() override { return false; }  // 0 in every recording
+    void lockMask(uint32_t out[4]) override { msm2::abilitylock::Mask(lock_, out, 4, now_); }
+    void addLock(uint32_t index, uint32_t set, float time) override {
+        msm2::abilitylock::Add(lock_, index, set, time, now_);
     }
+    bool localF134Clear() override { return false; }  // HeroLocal +0x134 was 1 in every recording
+    bool cacheF1c0() override { return false; }      // null in every recording
+    bool gate() override { throw std::runtime_error("0x1139300 asked with game setting 0x59 = 1"); }
+    bool wingsuitInputTest() override {
+        const WingsFrame f = wingsFrame();
+        return wings_.inputTest(tm(), f, *this);
+    }
+    bool abilityBusy(uint32_t) override { return false; }  // no ability manager in the host
+    int32_t moverMode() override { return 1; }             // 1 in every recording
+    bool inAirTrick() override { return false; }           // the host has no air tricks
 
     void setActor(Vec3 pos, Vec3 fwd) {
         Vec3 z = normalized(Vec3{fwd.x, 0, fwd.z});
@@ -558,10 +570,11 @@ private:
     // ---- airborne (states Jump / Fall / SwingJump: ported OnEnter, CheckTransitions, Motion and Update)
 
     AirFrame airFrame() {
+        float angle;
         return {now_,     dt_,       xf_,
                 vel_,     cam_,      camForward_,
-                stickDir_, stickMag_, std::fmin(std::hypot(pad_.lx, pad_.ly), 1.0f),
-                pad_.rt,  (pad_.buttons & Pad::A) != 0, mover_, trkF(0x154),
+                stickDir_, stickMag_, input_->stickPolar(&angle),
+                input_->value(kActSwing), input_->down(kActJump, true), mover_, trkF(0x154),
                 &tracker(), &trackerHost_, &momentumCfg(),
                 zip_.speedStacks(), false, &lock_};
     }
@@ -706,11 +719,12 @@ private:
     // ---- web zip (HostZip: TM_TransitionWebZip, HeroStateWebZip, the targeting at the end of every frame)
 
     // HeroMacroState +0x4c as the hosted states set it (port-zip-13): air 0x20, swing 0x1000, zip 0x2000, the swing
-    // jump after a zip 0x2020.
+    // jump after a zip 0x2020, glide 0x10000000 (dev/port-abilities-wings7).
     uint32_t macro() const {
         switch (move_) {
             case Move::Swing: return 0x1000;
             case Move::Zip: return 0x2000;
+            case Move::Glide: return 0x10000000;
             default: return afterZip_ ? 0x2020 : 0x20;
         }
     }
@@ -725,8 +739,8 @@ private:
         f.cameraFinal = cam_;
         f.fovRad = std::fmin(fov_ * 0.0174532925f, 2.44346f);
         f.stick = {stickDir_, stickMag_, stickAngle_};
-        f.rtDown = pad_.rt > 0.12f;
-        f.ltDown = pad_.lt > 0.12f;
+        f.rtDown = input_->down(kActSwing, true);
+        f.ltDown = input_->down(msm2::zip::kActAim, true);
         f.tm7c0 = static_cast<uint32_t>(tm().f7c0);
         f.tm7d0 = tm().f7d0;
         f.tmA8c = static_cast<float>(now_ - groundJump_);  // HTM +0xa8c: TransitionGroundJump zeroes it, 0x113cf10 adds dt
@@ -775,20 +789,9 @@ private:
 
     struct ZipHostImpl final : ZipHost {
         Ported* o = nullptr;
-        bool Down(uint32_t action) override {
-            if (action == msm2::zip::kActAim) return o->pad_.lt > 0.12f;
-            if (action == msm2::zip::kActZipBlock) return false;  // STAND-IN: binding of 0x20198eae unknown
-            throw std::runtime_error("zip input query for action " + std::to_string(action));
-        }
-        // The zip and the jump action are both the A press; consuming the jump action leaves the zip press.
-        bool Pressed(uint32_t action, float window) override {
-            if (action != msm2::zip::kActZip) throw std::runtime_error("zip press query for action " + std::to_string(action));
-            return o->now_ - o->lastJump_ <= window;
-        }
-        void Consume(uint32_t action) override {
-            if (action != 0xd69724b0) throw std::runtime_error("zip consumed action " + std::to_string(action));
-            o->consumedJump_ = o->lastJump_;
-        }
+        bool Down(uint32_t action) override { return o->input_->down(action, true); }
+        bool Pressed(uint32_t action, float window) override { return o->input_->pressed(action, window); }
+        void Consume(uint32_t action) override { o->input_->consume(action, 0.0f, 0, false); }
         bool SwingJump(const Vec3& vel, const st::SwingJumpData& td, uint32_t flags) override {
             return st::TransitionSwingJump(o->tm(), vel, td, kJumpLaunch, flags, kUp, o->jumpEnv_);
         }
@@ -910,35 +913,11 @@ private:
         setActor(pos_, forward_);
     }
 
-    // HeroButtonCache press state of one button: last press time and the press a Consume used.
-    struct Button {
-        double press = -1e9, used = -1e9;
-    };
-    Button& button(uint32_t action) {
-        if (action == 0xa8f5e0e4) return btnY_;  // kWingsuit
-        if (action == 0x5f911068) return btnB_;  // kRoll
-        throw std::runtime_error("glide button query for action " + std::to_string(action));
-    }
-
     // WingsHost
-    float axis(uint32_t action, float window) override {
-        if (action == 0x4453c00) return axisX_.read(window);
-        if (action == 0x73420c96) return axisY_.read(window);
-        throw std::runtime_error("glide axis query for action " + std::to_string(action));
-    }
-    bool pressed(uint32_t action, float buffer) override {
-        const Button& b = button(action);
-        return b.press != b.used && now_ - b.press <= buffer;
-    }
-    bool down(uint32_t action) override {
-        if (action == 0xcd07a28) return pad_.rt > 0.12f;                     // kSwing
-        if (action == 0xa8f5e0e4) return (pad_.buttons & Pad::Y) != 0;       // kWingsuit
-        throw std::runtime_error("glide button held query for action " + std::to_string(action));
-    }
-    void consume(uint32_t action) override {
-        Button& b = button(action);
-        b.used = b.press;
-    }
+    float axis(uint32_t action, float window) override { return input_->axis(action, window); }
+    bool pressed(uint32_t action, float buffer) override { return input_->pressed(action, buffer); }
+    bool down(uint32_t action, bool downOnly) override { return input_->down(action, downOnly); }
+    void consume(uint32_t action) override { input_->consume(action, 0.0f, 0, false); }
     bool divePressed() override { return (pad_.buttons & Pad::LS) != 0; }  // kFallDive held
     bool floorPoint(const Vec3& from, Vec3* hit) override { return dropoff_.nearest(from, hit); }
     bool dropoffNear(float a, float b) override {
@@ -1056,9 +1035,8 @@ private:
     void Impact(float, float) override {}
     Mat4 CameraMatrix() override { return cam_; }
     Vec3 StickWorldDirection(float* mag, float* angle) override {
-        *mag = stickMag_;
-        *angle = stickAngle_;
-        return stickDir_;
+        const msm2::stick::Args a{true, 0.08f, 0.1f, nullptr, msm2::stick::kMoveX, msm2::stick::kMoveY, false, true, 0};
+        return input_->stickWorld(a, mag, angle, *this);
     }
     Vec3 StickTurn(const Vec3& stick, const Mat4& cam, float maxAngle) override {
         return msm2::zip::StickCone(stick, cam, maxAngle);
@@ -1161,10 +1139,7 @@ private:
     const st::SwingDragItem& DragItem() override {
         return *reinterpret_cast<const st::SwingDragItem*>(tun_->trk + 0x708);
     }
-    float StickPolar(float* angle) override {
-        *angle = stickAngle_;
-        return std::fmin(std::hypot(pad_.lx, pad_.ly), 1.0f);
-    }
+    float StickPolar(float* angle) override { return input_->stickPolar(angle); }
     void MacroState() override {}
     uint32_t TmF7d0() override { return tm().f7d0; }
     void CacheD0Flag() override {}
@@ -1178,7 +1153,7 @@ private:
     // ---- SwingExitEnv (CheckTransitions 0x1330070)
 
     bool SwingTrigger(float* value) override {
-        *value = pad_.rt;
+        *value = input_->value(kActSwing);
         return true;
     }
     bool AssistMode() override { return false; }
@@ -1194,7 +1169,7 @@ private:
         return h;
     }
     uint64_t DashTarget() override { return 0; }
-    bool DashButton() override { return false; }
+    bool DashButton() override { return input_->down(kActDash, true); }
     bool LandingEnabled() override { return false; }
     float LandingLead() override { return 0; }
     void LandingPredict(float, float) override {}
@@ -1266,7 +1241,7 @@ private:
 
     // ---- SwingUpdateEnv (Update 0x133bf70)
 
-    bool JumpEvent() override { return lastJump_ != consumedJump_ && now_ - lastJump_ <= 0.05; }
+    bool JumpEvent() override { return input_->pressed(kActJump, 0.05f); }
     float ArcAngle(const Vec3& worldA, const Vec3& f404, const Vec3& arcDir) override {
         return msm2::Swing_ArcAngles(worldA, f404, arcDir, false).arc;
     }
@@ -1288,7 +1263,7 @@ private:
             return true;
         }
         bool HeroE38() override { return false; }
-        void JumpEvent() override { o->consumedJump_ = o->lastJump_; }
+        void JumpEvent() override { o->input_->consume(kActJump, 0.0f, 0, false); }
     };
 
     // ---- SwingProcEnterEnv (processor OnEnter 0x1328600)
@@ -1310,7 +1285,7 @@ private:
     void ProcInit() override {
         // STAND-IN: no chase or interiors in the host.
         InitAnimHero h{static_cast<uint32_t>(msm2::tracker::JumpState(tracker())), tun_->trk[0x700],
-                       axisX_.read(0.01f), false, false};
+                       input_->axis(msm2::stick::kMoveX, 0.01f), false, false};
         anim_.initAnim(p(), animIn(), h);
     }
     void ActorF35206b0() override {}
@@ -1370,6 +1345,9 @@ private:
     void AnimRelease(uint32_t) override {}
     void MacroClear(uint32_t) override {}
 
+    std::string inputPath_;
+    std::unique_ptr<HostTmInput> input_;
+    double inputNow_ = 0.0;  // MSM2's input clock 0xc10e6f8, from the snapshot's
     std::unique_ptr<Tuning> tun_;
     std::unique_ptr<AirTuning> airTun_;
     SwingAnim& anim_;
@@ -1394,8 +1372,7 @@ private:
     AirDriver air_;
     Move move_ = Move::Fall;
     Pad pad_{};
-    uint32_t buttons_ = 0;
-    double now_ = 0, lastJump_ = -1e9;
+    double now_ = 0;
     uint32_t frame_ = 0;
     float dt_ = 1.0f / 30.0f;
     Vec3 pos_{}, prevPos_{}, vel_{}, forward_{0, 0, 1}, disp_{};
@@ -1415,7 +1392,7 @@ private:
     ZipHostImpl zipHost_;
     NoZipPoints zipPoints_;
     float fov_ = 0.0f;  // MSM2 lens FOV, degrees
-    double consumedJump_ = -1e9, groundJump_ = -1e30;
+    double groundJump_ = -1e30;
     bool afterZip_ = false;  // in the swing jump a zip ended with (macro 0x2020)
     HostWings wings_;
     // The state the glide's CheckTransitions requested, entered after its OnExit.
@@ -1427,8 +1404,6 @@ private:
     Vec3 glideFallVel_{};
     alignas(16) uint8_t glideMover_[0x780] = {};
     bool groundValid_ = false;
-    Button btnY_, btnB_;
-    msm2::input::Track axisX_, axisY_;
     std::unique_ptr<CameraTuning> camTun_;
     WorldSweeps camSweeps_;
     GtaCameraWorld camWorld_;
@@ -1443,7 +1418,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
     std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair";
     std::string dir = tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1);
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
-                                    dir + "camera.tct", anim);
+                                    dir + "camera.tct", dir + "buttons.tbc", anim);
 }
 
 }  // namespace msm2host

@@ -55,7 +55,7 @@ public:
     // HeroButtonCache: Input_Axis 0x348aad0, Pressed 0x1056720, ActionDown 0x1056910, Consume 0x1056b90.
     virtual float axis(uint32_t action, float deadzone) = 0;
     virtual bool pressed(uint32_t action, float buffer) = 0;
-    virtual bool down(uint32_t action) = 0;
+    virtual bool down(uint32_t action, bool downOnly) = 0;
     virtual void consume(uint32_t action) = 0;
     virtual bool divePressed() = 0;  // 0x12d4a10(actor): kFallDive
     // Dropoff_NearestPointForActor 0xf0baa0(&from, hit, 1, actor); 0xf0c150(a, b, actor) on the same hunter
@@ -109,6 +109,9 @@ public:
     // host runs the old state's OnExit, then enter().
     bool start(msm2::state::TransitionManager& tm, uint32_t flags, const float* arg, uint32_t anim, const WingsFrame& f,
                WingsHost& host);
+    // 0x1138ee0(tm, 0), the button/height/air-time test of start(): the HTM input update 0x113d250 asks it while
+    // +0xb1d is set.
+    bool inputTest(const msm2::state::TransitionManager& tm, const WingsFrame& f, WingsHost& host);
     // OnEnter 0x14370c0 with the request start() made (same frame).
     void enter(const WingsFrame& f, WingsHost& host);
     // Glide frame: CheckTransitions 0x14378d0. true: the glide ended (OnExit ran); start the state the WingsHost

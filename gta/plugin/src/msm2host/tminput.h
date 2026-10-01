@@ -72,6 +72,11 @@ public:
     bool down(uint32_t action, bool downOnly) const;
     void consume(uint32_t action, float window, uint32_t skipAction, bool shared);
     void block(uint32_t action, bool on);
+    // 0x29de7d0 on the action's binding: the sum of its sources' current values (stick axes: Input_Axis with window
+    // 0; triggers: msm2::input::Trigger). Bindings with a button source throw.
+    float value(uint32_t action) const;
+    // 0x348a6b0(device, kMoveX, kMoveY, &mag, angle): returns mag = min(|(x, y)|, 1), *angle = Atan2(x, y).
+    float stickPolar(float* angle) const;
     // StickWorldDirection 0x144e060 for the hero.
     msm2::Vec3 stickWorld(const msm2::stick::Args& a, float* mag, float* ang, TmInputHost& host);
 

@@ -288,7 +288,7 @@ struct HostWings::Impl::FrameEnv final : ab::WingsFrameEnv {
     bool AnimRateLocked() override { return o.tun->rateLocked != 0; }
     float StateClockNow() override { return static_cast<float>(f().gameTime); }
     bool TmCanDodge() override {  // 0x1139290(tm, 0)
-        return st::TmGet<uint8_t>(*o.tm, 0xae6) || st::TmGet<uint8_t>(*o.tm, 0xae5) || o.host->down(0xcd07a28);
+        return st::TmGet<uint8_t>(*o.tm, 0xae6) || st::TmGet<uint8_t>(*o.tm, 0xae5) || o.host->down(0xcd07a28, false);
     }
     bool ButtonPressed(uint32_t action, float buffer) override { return o.host->pressed(action, buffer); }
     bool DodgeManagerFree() override { return true; }  // no HeroDodgeManager in the host
@@ -392,7 +392,7 @@ struct HostWings::Impl::TransitionEnv final : ab::WingsTransitionEnv {
     int InputMode() override { return 0; }
     bool ButtonTap(uint32_t, float) override { unhosted("input mode 1"); }
     bool ButtonPressed(uint32_t action, float window) override { return o.host->pressed(action, window); }
-    bool ButtonHeld(uint32_t action) override { return o.host->down(action); }
+    bool ButtonHeld(uint32_t action) override { return o.host->down(action, true); }
     void ConsumeButton(uint32_t action) override { o.host->consume(action); }
     int AirState() override { return o.host->airState(); }
     float AirStateTime() override { return o.host->airStateTime(); }
@@ -435,6 +435,14 @@ bool HostWings::start(st::TransitionManager& tm, uint32_t flags, const float* ar
     o.host = &host;
     Impl::TransitionEnv te(o);
     return ab::WingsTransition(tm, flags, nullptr, arg, anim, te);
+}
+
+bool HostWings::inputTest(const st::TransitionManager& tm, const WingsFrame& f, WingsHost& host) {
+    Impl& o = *m_;
+    o.f = &f;
+    o.host = &host;
+    Impl::TransitionEnv te(o);
+    return ab::WingsInputTest(tm, false, te);
 }
 
 void HostWings::enter(const WingsFrame& f, WingsHost& host) {

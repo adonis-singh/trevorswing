@@ -98,7 +98,7 @@ add_library(tse_traversal STATIC src/traversal/engine_world.cpp ${TSE_MSM2HOST}/
                                  ${TSE_MSM2HOST}/ported.cpp ${TSE_MSM2HOST}/swing_anim_standin.cpp
                                  ${TSE_MSM2HOST}/hunter.cpp ${TSE_MSM2HOST}/dropoff.cpp ${TSE_MSM2HOST}/attach_world.cpp ${TSE_MSM2HOST}/padfile.cpp
                                  ${TSE_MSM2HOST}/zip.cpp ${TSE_MSM2HOST}/wings.cpp ${TSE_MSM2HOST}/perks.cpp
-                                 ${TSE_MSM2HOST}/camera.cpp ${TSE_MSM2HOST}/camera_world.cpp)
+                                 ${TSE_MSM2HOST}/camera.cpp ${TSE_MSM2HOST}/camera_world.cpp ${TSE_MSM2HOST}/tminput.cpp)
 target_include_directories(tse_traversal PUBLIC src/traversal ${TSE_MSM2HOST} ${CMAKE_CURRENT_SOURCE_DIR}/../volumes/runtime
                                                 ${CMAKE_CURRENT_SOURCE_DIR}/../port)
 target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)

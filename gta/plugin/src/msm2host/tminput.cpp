@@ -195,6 +195,36 @@ float HostTmInput::axis(uint32_t action, float window) const {
     throw std::runtime_error("Input_Axis for action " + std::to_string(action));
 }
 
+float HostTmInput::value(uint32_t action) const {
+    if (action == stick::kMoveX || action == stick::kMoveY || action == kCamX || action == kCamY) return axis(action, 0.0f);
+    const uint32_t n = cache_.get<uint32_t>(0x27e8);
+    for (uint32_t i = 0; i < n; i++) {
+        const uint32_t s = 0x9d8 + i * 0x78;
+        if (cache_.get<uint32_t>(s + 0x20) != action || !cache_.get<uint64_t>(s + 0x30)) continue;
+        float sum = 0.0f;
+        for (int w = 0; w < 3; w++) {
+            const uint64_t m = cache_.get<uint64_t>(s + 8 + w * 8);
+            for (int b = 0; b < 64; b++) {
+                if (!(m >> (63 - b) & 1)) continue;
+                const int id = w * 64 + b;
+                if (id != 11 && id != 12)
+                    throw std::runtime_error("analog value of button id " + std::to_string(id) + " is not ported");
+                float v;
+                in::Trigger(id == 11 ? pad_.lt : pad_.rt, &v);
+                sum += v;
+            }
+        }
+        return sum;
+    }
+    throw std::runtime_error("no bound slot for action " + std::to_string(action));
+}
+
+float HostTmInput::stickPolar(float* angle) const {
+    const float x = value(stick::kMoveX), y = value(stick::kMoveY);
+    *angle = Atan2(x, y);
+    return magnitude(x, y);
+}
+
 bool HostTmInput::pressed(uint32_t action, float window, bool evenConsumed, bool sinceDown) const {
     return in::ButtonPressed(cache_, action, window, evenConsumed, sinceDown, now_);
 }

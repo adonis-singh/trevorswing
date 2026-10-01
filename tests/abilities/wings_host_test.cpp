@@ -130,9 +130,12 @@ struct RecHost final : msm2host::WingsHost {
     return te ? te->ButtonPressed(action, buffer) : fe->ButtonPressed(action, buffer);
   }
   // 0x1139290's ActionDown: the recorded 0x1139290 result (the host evaluated ae6/ae5 first).
-  bool down(uint32_t action) override {
-    if (te) return te->ButtonHeld(action);
-    if (action != 0xcd07a28) std::abort();
+  bool down(uint32_t action, bool downOnly) override {
+    if (te) {
+      if (!downOnly) std::abort();
+      return te->ButtonHeld(action);
+    }
+    if (action != 0xcd07a28 || downOnly) std::abort();
     return FrameEnv::ret_bool(fe->frame_next("ww_tm1139290"));
   }
   // The variant the recorded 0x143d2a0 got from the anim graph.
