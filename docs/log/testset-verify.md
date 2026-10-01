@@ -122,3 +122,16 @@ Failures and gaps, with owner:
 - zip_* (zip-port): the tests iterate only the test set (`ts::testset`) but print only totals. Not a failure; a
   per-session line (`<test> <session>: N checks, M mismatches`) would let the table show coverage.
 - launch_velocity/motion/flight/enter (launch-port): checks in 4 of 18 sessions, the sessions with launches.
+
+## 2026-10-01 02:20 — Anim tests on the test set alone; recorder start cause
+
+- The anim binaries from run 1, run with a recordings root that holds only `testset/` (symlink in
+  `data/scratch/testset-verify/tsonly/`, so their `dev/anim*` scan finds nothing): `anim_swing` 9 checkers,
+  102,788 checks, 0 mismatches (11,401 calls per driver, 11,580 for vars); `anim_zip` `anim_zip_vars` 296 and
+  `anim_dive_pitch` 687 checks, 0 mismatches. Logs `data/scratch/testset-verify/tsonly_anim_*.log`.
+- `anim_vars`: 0 checks on the test set. `vars_test.cpp` skips any session whose spec has a `callers` filter on
+  `anim_setvar` or `anim_varwrite`; the test-set `anim.spec` has one, so the test runs only on
+  `dev/anim2-swing_jump_chain`.
+- `smoke_dt` cause: `harness/hook/src/recorder.cpp` `rec_start()` sets `g_active` in the middle of a frame, and
+  `rec_call()` records calls with the current `g_frame` before `on_frame_tick()` writes the first FRAME record.
+  Proposed to msm2-harness: activate in `rec_frame()` right before the first FRAME record.
