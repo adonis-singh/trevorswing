@@ -144,6 +144,15 @@ more than 4 m further than the chosen fan when travelling along `dir`, unless fo
 immediate 0.25 m sweep from 0.2 m behind to 5 m along the chosen fan. Getters used by TransitionWallRun:
 0xf5f140 (useDir, dirOverride), 0xf5f170 (dir2).
 
+## Wall crawl tests 0xf60c40, 0xf64b70 (`crawl_attach_test`, `validate_crawl_point`)
+
+ImmediateWallCrawlAttachTest 0xf60c40(H, &point, &entity, &origin, &dir, range): one immediate 0.25 m sweep
+(preset 3 with 0x200 added, hero and +0x23d8 excluded) from origin - 0.2 dir to origin + range dir. True when the
+first hit has flag 0x200; then `point` = its position and `entity` = 0x2bf1720's record packed as
+(u16 rec+8 & 0x7ff) << 20 | (u32 rec+0xc & 0xfffff) (`World::entityKey`), else the outputs are untouched.
+ValidatePointForWallCrawl 0xf64b70(H, &pos, &off): b = pos + off; immediate 0.2 m sweeps (preset 1) from b,
+b + 0.47 up, b - 0.47 up, each to its start - (off + off); false at the first without a 0x200 first hit.
+
 ## Not ported
 
 - Shape test: physics shape +0x23dc (created in 0xf64410 from [cache+0x80] config 0x107c610(6)), its issue
@@ -161,6 +170,13 @@ frame, platform map, 0x2c8 getters; shape test and 0xf5e050 stubbed out) on rand
 wall frames, -0 and NaN components, speeds at 2 m/s +- 2e-6): 80,000 cases, 7,965,510 checks, 0 mismatches.
 Mutations: 41 on the attach test all caught; 56 on the per-frame code, 47 caught, 9 equivalent (NaN orderings
 that the speed blend or a NaN coordinate hides, -0 in an offset that cannot be -0, a bool rewrite).
+Wall crawl part: the exe's 0xf60c40 and 0xf64b70 (0x2bf1720 stubbed with fake entity records) on random
+origins, directions (NaN components), ranges (-1, 0, NaN) and offsets (0, -0, NaN y), coherent and random hit
+worlds: 80,000 cases (23,066 attachments, 17,702 valid points), 922,640 checks, 0 mismatches; 21/21 mutations
+caught.
+
+Recorded: `wallhunter_rec` replays wh_a (batch A), wh_b (batch B, single instance), tw_attach, wh_crawl and
+wh_valid from `testset/wallprobe.spec` with every engine call answered from the recording (`rec_world.h`).
 
 ## Test
 
