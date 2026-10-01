@@ -279,3 +279,20 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   verdict on the board.
 - Parachute pack: GTA's skydive task ran under the host clips; the host removes GADGET_PARACHUTE in
   traversal mode (gta-host ce62fc76, GTA check queued).
+
+## 2026-10-01 19:50 (lead) Stand-ins on the swing path closed, Peter fall recording
+
+- Feel readiness audit (lead 16:26): the swing joints come from the graph pose and GraphSwingAnim no longer
+  uses the stand-in engine (anim-blend 04e0b7be); air states answer AnimDuration/AnimTime/AnimRot from the
+  hero graph (3c81c3ef, air_host 21 sessions 67,032 checks 0 mismatches); the GTA camera hosts the wall-run
+  sub-state (camera-port 59dc080f); bake_classes.py bakes every class the ported code requests (348766be,
+  540 classes), which ends the 'no baked clip' fatals at wall-run jumps (sbs_pfall-20261001-175533,
+  demo12).
+- Peter fall into swing: harness/pads/testset/peter_fall_rt170.pad (1c6181e4), the high_swings opening off
+  the roof edge with RT at script 140. dev/peter_fall_rt170: Jump 93, Fall 114, Swing 141 (27 frames of free
+  fall), SwingJump 312, JumpLand 477; the 18:30 test set recorded the same pad. The Miles pad on Peter's
+  roof had landed him on lower roofs before RT.
+- Ground entry ruling (17:45): the host follows MSM2, so RT alone on flat ground stays GTA and A starts the
+  ported ground jump (swing-host e18e6361).
+- GTA side-by-side placement now matches the MSM2 hero's travel (sidebyside 9d05bd6d); fall configs need it
+  matched at the takeoff row (asked 19:50).
