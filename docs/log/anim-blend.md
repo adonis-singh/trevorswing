@@ -279,3 +279,21 @@ The same translations built with -DTSE_SIMD_PORTABLE gave 0, so compose.cpp bind
 inside tse::compose::lifted before including runtime.h (LiftCpu and the helpers are then that namespace's own;
 no shared definition differs). 7 handlers x 20,000 cases, 0 mismatches; replacing the first add_ps by sub_ps in
 each new .inc fails blend 1983, add 1985, addFill 1875 of 2000.
+
+## Compose sample command 0x22d4580 (10-02 02:10)
+
+Record: +0 destination frame, +8 a sequence (32-byte header + data, as clips.tsc holds it), +0x10 track map: u16
+destination offset per track at map[word >> 2] (the sequence's track words; 0x1d26050 writes each decoded vec4 to
+frame + map entry), the map starting at entry u32 +0x48 (0: invalidate +0x70 bytes first), +0x18 f32 frame time.
+Mover: +0x28 u8, 0x22d3db0(seq, time, delta +0x20, start +0x38, end +0x40) over the loop, results to the frame at
+u16 +0x30 (translation) / +0x32 (rotation), 0xffff none; invalid lanes when the delta fails.
+Tree: 0x22d4580, 0xaa8330, 0x1d26050 (track kernel), 0x22d3db0/0x22d3a30 (mover delta), with 0x1d280a0 bound to
+tse::evalClipOps (lift.py --call; the hand port tse_clip_oracle verifies on every clip). fmodf import 0x512268c
+patched in the oracle as clip_oracle does. lift.py gained bsf (as bsr).
+A sequence with +8 set is unpacked in place on its first sample (memmove + 0xaa8330, then +8 = 0); none of the
+2,668 clips.tsc sequences has it, so that path does not run on engine data and is not tested.
+compose_oracle sample: random sequences (3/4 from animations with root motion refs, mover on), random 16-aligned map
+entries, frame times at the ends/whole frames/outside, mover loops >= 1 frame (or start = end), steps up to 3 loops:
+20,000 cases, 0 mismatches. Instruction coverage (--probe build): 0x1d26050 1896/1946, 0x22d3db0 455/455, 0x22d3a30
+214/216. mul_ps -> add_ps at the first/middle/last site: 0x1d26050 117/4957/133 of 5000, 0x22d3db0 5/10/32.
+Unbounded mover inputs (tiny loops, huge steps) make both sides loop for minutes; GTA's records do not.
