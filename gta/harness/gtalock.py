@@ -2,6 +2,8 @@
 """GTA V game lock (data/locks/gta5), shared by every workstream that runs GTA (gta, anim, gta-re).
 
   gtalock.py lock OWNER    take the lock (removes it first if stale: owner file > 45 min old, no game running)
+  gtalock.py want OWNER    priority claim (renders, AGENTS.md 'Working faster'): until OWNER takes the lock,
+                           nobody else can; the claim lapses 30 min after the last `want`
   gtalock.py unlock        release it (the game must be stopped)
   gtalock.py status        print the holder, or "free"
   gtalock.py require       exit 1 unless GTA_OWNER holds the lock (used by gta.sh start and boot.py)
@@ -17,7 +19,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = ROOT / "data" / "locks" / "gta5"
+WANT = ROOT / "data" / "locks" / "gta5.want"
 STALE_S = 45 * 60
+WANT_S = 30 * 60
 
 
 GTA_PREFIX = f"WINEPREFIX={Path.home() / 'Games' / 'prefixes' / 'gta5'}".encode()
@@ -41,8 +45,28 @@ def holder() -> tuple[str, float]:
     return owner, time.time() - (LOCK / "owner").stat().st_mtime
 
 
+def wanted_by() -> str | None:
+    """Owner of a live priority claim, or None."""
+    try:
+        if time.time() - WANT.stat().st_mtime < WANT_S:
+            return WANT.read_text().strip()
+    except FileNotFoundError:
+        pass
+    return None
+
+
+def want(owner: str) -> None:
+    WANT.parent.mkdir(parents=True, exist_ok=True)
+    WANT.write_text(owner + "\n")
+    print(f"gta5 priority claim by {owner}")
+
+
 def try_lock(owner: str) -> bool:
     LOCK.parent.mkdir(parents=True, exist_ok=True)
+    first = wanted_by()
+    if first is not None and first != owner:
+        print(f"gta5 lock reserved for {first} (priority claim)")
+        return False
     try:
         LOCK.mkdir()
     except FileExistsError:
@@ -55,6 +79,8 @@ def try_lock(owner: str) -> bool:
         LOCK.mkdir()
     now = time.time()
     (LOCK / "owner").write_text(f"{owner}\n{now:.0f} {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))}\n")
+    if first == owner:
+        WANT.unlink()
     print(f"gta5 lock taken by {owner}")
     return True
 
@@ -82,6 +108,8 @@ def main() -> None:
     cmd = sys.argv[1:2]
     if cmd == ["lock"]:
         sys.exit(0 if try_lock(sys.argv[2]) else 1)
+    elif cmd == ["want"]:
+        want(sys.argv[2])
     elif cmd == ["unlock"]:
         unlock()
     elif cmd == ["status"]:
