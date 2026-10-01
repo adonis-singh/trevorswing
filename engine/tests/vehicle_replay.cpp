@@ -245,9 +245,23 @@ int main(int argc, char** argv) {
   std::map<std::string, uint64_t> bad_rec;
   std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, port_words, concurrent;  // label -> offset -> calls
   auto calls = rec.calls("veh_integrate");
-  auto outputs = [&](const ts::Call& c) {
+  // The call's 'crt' dump (recorder term crt: the game thread's ucrtbase thread data) seeds rand: Wine ucrtbase's
+  // seed (+0x1c of the thread data the original's TlsGetValue gets, g_thread_data) and the port's gRandSeed. Its post
+  // dump is compared with the seed the run left.
+  uint32_t* wine_seed = (uint32_t*)(g_thread_data + 0x1c);
+  auto seed = [&](const ts::Call& c) {
+    for (auto* d : memory_dumps(*c.pre))
+      if (label_of(c, d->id) == "crt") {
+        std::memcpy(wine_seed, d->data.data() + 0x1c, 4);
+        tse::veh::gRandSeed = *wine_seed;
+      }
+  };
+  auto outputs = [&](const ts::Call& c, uint32_t seed_after) {
     std::vector<std::vector<uint8_t>> v;
-    for (auto* d : memory_dumps(*c.post)) v.emplace_back((const uint8_t*)d->addr, (const uint8_t*)d->addr + d->data.size());
+    for (auto* d : memory_dumps(*c.post)) {
+      v.emplace_back((const uint8_t*)d->addr, (const uint8_t*)d->addr + d->data.size());
+      if (label_of(c, d->id) == "crt") std::memcpy(&v.back()[0x1c], &seed_after, 4);
+    }
     return v;
   };
   long probe_call = getenv("TSE_PROBE_CALL") ? atol(getenv("TSE_PROBE_CALL")) : -1;
@@ -281,26 +295,29 @@ int main(int argc, char** argv) {
     h.map(heap);
     uint64_t m0 = g_missing;
     std::memset(g_stack, 0, sizeof g_stack);
+    seed(c);
     call_on_stack(g_exe.va(0xf27cf0), c.pre_regs().rcx);
     calls_missing += g_missing != m0;
-    auto want = outputs(c);
+    auto want = outputs(c, *wine_seed);
     unmap_extra();
     h.unmap();
     h.map(heap);
     place_pre(c);
     std::memset(g_stack, 0xff, sizeof g_stack);
+    seed(c);
     if (probe_call >= 0)
       call_traced(g_exe.va(0xf27cf0), c.pre_regs().rcx);
     else
       call_on_stack(g_exe.va(0xf27cf0), c.pre_regs().rcx);
-    auto again = outputs(c);
+    auto again = outputs(c, *wine_seed);
     unmap_extra();
     h.unmap();
     for (size_t i = 0; i < want.size(); i++)
       vs_self.eq_bytes({again[i].data(), again[i].size()}, want[i], label_of(c, memory_dumps(*c.post)[i]->id).c_str(), c.frame);
     h.map(heap);
+    seed(c);
     tse::veh::integrateJob(c.pre_regs().rcx);
-    auto got = outputs(c);
+    auto got = outputs(c, tse::veh::gRandSeed);
     unmap_extra();
     h.unmap();
     auto posts = memory_dumps(*c.post);

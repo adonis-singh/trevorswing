@@ -78,7 +78,8 @@ const std::map<uint64_t, Port> kPorts = {
 };
 
 // Wine ucrtbase's rand seed in its per-thread data (msvcrt.h struct __thread_data: tid, handle, errno, doserrno,
-// unk1, random_seed), which the original's TlsGetValue gets as g_thread_data.
+// unk1, random_seed), which the original's TlsGetValue gets as g_thread_data. A call's 'crt' dump (recorder term crt,
+// the game thread's thread data) sets it before the call; its post dump is compared with it.
 uint32_t& wine_rand_seed() { return *(uint32_t*)(g_thread_data + 28); }
 
 constexpr uint64_t kEnqueue = 0x141f70, kExternalQuery = 0x701cb0;
@@ -456,6 +457,8 @@ int main(int argc, char** argv) {
     g_touched_call.clear();
     g_jobs.clear();
     g_missing_call.clear();
+    for (auto* d : memory_dumps(*c.pre))
+      if (label_of(c, d->id) == "crt") std::memcpy(&wine_rand_seed(), d->data.data() + 0x1c, 4);
     uint32_t seed_before = wine_rand_seed();
     std::vector<uint8_t> tls_before(g_tls_block, g_tls_block + sizeof g_tls_block);
     g_data_call.clear();
@@ -523,6 +526,7 @@ int main(int argc, char** argv) {
     for (auto* post : memory_dumps(*c.post)) {
       std::string label = label_of(c, post->id);
       std::vector<uint8_t> got((const uint8_t*)post->addr, (const uint8_t*)post->addr + post->data.size());
+      if (label == "crt") std::memcpy(&got[0x1c], &wine_rand_seed(), 4);
       std::vector<uint8_t> want = post->data;
       rebase(want.data(), want.size(), post->addr);
       const ts::Dump* pre = nullptr;

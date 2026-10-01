@@ -5,6 +5,8 @@
 hook veh_integrate f27cf0
   when [rcx+8] == [[[img+0x434a958]+8]+0xd10]
   pre regs
+  pre crt crt 0x40
+  post crt crt 0x40
   pre job rcx 0x20
   pre veh [rcx+8] 0x1600
   pre veh_d0 [[rcx+8]+0xd0] 0x80
@@ -47,6 +49,8 @@ hook veh_integrate f27cf0
 hook veh_physics db8a00
   when rcx == [[[img+0x434a958]+8]+0xd10]
   pre regs
+  pre crt crt 0x40
+  post crt crt 0x40
   graph reach rcx 0x2000 3 1500
   pre veh rcx 0x2000
   pre inst [rcx+0x30] 0x100
