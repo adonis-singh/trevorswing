@@ -114,7 +114,11 @@ Driver fields used by the flight code (floats unless noted):
 
 Order of one frame (`dt` = frame time):
 
-1. 0x143f7d0: reloads `H` (0x107dd80) and `S` (0x107e260) from the hero context, then the aero drag
+1. 0x143f7d0: reloads `H` (0x107dd80) and `S` (0x107e260) from the hero context. 0x107e260 returns the
+   override at `[ctx+0x48]+0xf90` if set, else the setup of a wingsuit volume containing the hero (0x14533d0:
+   actors with component 0xb260fd0, shape kind +0x5f == 2, containment test 0x2df8f30), else the default
+   `[ctx+0x48]+0xf70`. testset/web_wings enters such a volume at frame 6852 (S+0xf8 ground lift 1.1 -> 4,
+   +0x100 4 -> 10, and 20 more fields). Then the aero drag
    scale 0x5c8 from an aero value `x` (passed in xmm1): `x ≤ AeroValueMid`: `lerp(1, DragScaleMid,
    Ramp(x, AeroValueMin, AeroValueMid))`, else `lerp(DragScaleMid, DragScaleMax, Ramp(x, AeroValueMid,
    AeroValueMax))`. With perk 0xb6b9ef0 it is multiplied by `lerp(1, perk+0x24, k)`, where `k` comes from
@@ -122,8 +126,10 @@ Order of one frame (`dt` = frame time):
 2. After 0.2 s in state, if flag 0x830 bit 6: deploy camera shake (0x143dec0), clear the bit.
 3. 0x143f3b0 (service lookup into `+0x81c`).
 4. Gravity: `g = lerp(S.GravityInit, S.GravityFull, Ramp(TimeInState − 0x598, 0, S.GravityFullTime))`;
-   in stall mode (0x700 == 3 and 0x7f8 < 0x778) `g = S.GravityStall`; when 0x14c9f50 is true, `g −= 20·a`
-   with `a = Sat((y − 400)·0.01)` stored at 0x584.
+   in stall mode (0x700 == 3 and 0x7f8 < 0x778) `g = S.GravityStall`; when 0x34c9f50(0x34c8e20()) is true, `g −= 20·a`
+   with `a = Sat((y − 400)·0.01)` stored at 0x584. 0x34c9f50 is true when the current entry of the table
+   `[sys+0x10]+0x68` (0x38-byte entries, index `[0x345d160()+0x6278]`) has kind (+0xc) 4 or 5; it returned 1 on
+   every recorded glide frame (wings7, testset/web_wings, testset/peter_zip_wings), so the GTA host answers true.
 5. Pre-steps: collider update 0x146d3b0 (`this+0x140`, line-test results), input 0x1440cd0 (stick
    blend-in, barrel-roll trigger), updraft push setup 0x1442b80, impact response 0x143a340 (velocity
    against `H.ImpactResponseData` after collider hits), view basis 0x1442590.
