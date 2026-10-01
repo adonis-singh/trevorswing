@@ -23,7 +23,6 @@ if [ ! -d "$WT" ]; then
   ln -s "$REPO/.agent" "$WT/.agent"
   ln -s "$REPO/volumes/.venv" "$WT/volumes/.venv"
   ln -s "$REPO/swarm/board.md" "$WT/swarm/board.md"
-  ln -s "$REPO/swarm/.board.lock" "$WT/swarm/.board.lock"
   "$REPO/tools/configure.sh" "$WT" > /dev/null
 fi
 echo "$WT"
