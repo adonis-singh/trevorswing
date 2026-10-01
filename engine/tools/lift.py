@@ -557,7 +557,8 @@ class Lifter:
                 "pmaxsw": "simd::max_epi16",
                 "pminuw": "simd::min_epu16", "pmaxuw": "simd::max_epu16", "pcmpeqq": "simd::cmpeq_epi64",
                 "packssdw": "simd::packs_epi32", "packsswb": "simd::packs_epi16", "packuswb": "simd::packus_epi16",
-                "packusdw": "simd::packus_epi32", "pcmpeqb": "simd::cmpeq_epi8", "pcmpgtb": "simd::cmpgt_epi8"}
+                "packusdw": "simd::packus_epi32", "pcmpeqb": "simd::cmpeq_epi8", "pcmpgtb": "simd::cmpgt_epi8",
+                "pshufb": "simd::shuffle_epi8"}
         if m in pint:
             d, s_ = ops
             fn = pint[m]

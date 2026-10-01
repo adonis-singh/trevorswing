@@ -1061,6 +1061,7 @@ ac639ce0d0d94c35 shuffle_epi32<92>
 367109c56181b725 shuffle_epi32<98>
 e2f81484fb2d835d shuffle_epi32<99>
 f236d916d7fa8ba5 shuffle_epi32<9>
+40fd1dac05d2a97d shuffle_epi8
 38180ebebfccba85 shuffle_ps<0>
 3c7ab96c95251fad shuffle_ps<100>
 b3372363a2474ded shuffle_ps<101>

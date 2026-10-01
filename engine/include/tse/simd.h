@@ -450,6 +450,14 @@ inline i32x4 blendv_epi8(i32x4 a, i32x4 b, i32x4 m) {
   for (int i = 0; i < 16; ++i) setlane<uint8_t>(r, i, lane<uint8_t>(lane<uint8_t>(m, i) >> 7 ? b : a, i));
   return r;
 }
+inline i32x4 shuffle_epi8(i32x4 a, i32x4 m) {
+  i32x4 r;
+  for (int i = 0; i < 16; ++i) {
+    uint8_t k = lane<uint8_t>(m, i);
+    setlane<uint8_t>(r, i, k >> 7 ? 0 : lane<uint8_t>(a, k & 15));
+  }
+  return r;
+}
 template <int imm>
 inline f32x4 insert_ps(f32x4 a, f32x4 b) {
   f32x4 r = a;
@@ -804,6 +812,7 @@ TSE_SIMD_I2(f32x4, blend_ps, f32x4, f32x4)
 TSE_SIMD_I2(i32x4, blend_epi16, i32x4, i32x4)
 TSE_SIMD_3(f32x4, blendv_ps, f32x4, f32x4, f32x4)
 TSE_SIMD_3(i32x4, blendv_epi8, i32x4, i32x4, i32x4)
+TSE_SIMD_2(i32x4, shuffle_epi8, i32x4, i32x4)
 TSE_SIMD_I2(f32x4, insert_ps, f32x4, f32x4)
 TSE_SIMD_I1(int, extract_ps, f32x4)
 TSE_SIMD_I2(i32x4, insert_epi8, i32x4, int)

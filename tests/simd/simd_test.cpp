@@ -375,6 +375,7 @@ void ops(const std::vector<In>& ins, const std::vector<In>& few) {
   OPI(0, 255, I, blend_epi16, I, I);
   OP(F, blendv_ps, F, F, F);
   OP(I, blendv_epi8, I, I, I);
+  OP(I, shuffle_epi8, I, I);
   OPI(0, 255, F, insert_ps, F, F);
   OPI(0, 3, int, extract_ps, F);
   OPI(0, 15, I, insert_epi8, I, int);
