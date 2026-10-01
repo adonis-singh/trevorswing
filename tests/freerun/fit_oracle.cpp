@@ -95,8 +95,9 @@ MSABI float s_acosf(float x) { return std::fabs(x) > 1.0f ? NAN : g_acosf(x); }
 int validation_of(const uint8_t* q, const char* name) {
   const Validation v = std::strstr(name, "IssueStepUpValidation")             ? Validation::StepUp
                        : std::strstr(name, "IssueMeleeVaultTargetValidation") ? Validation::MeleeVault
+                       : std::strstr(name, "IssueDismountClearableTests")     ? Validation::DismountClearable
                                                                                : Validation::RunLaunch;
-  g_filterErrors += !std::strstr(name, "Validation") || (q[0x17] == kStepUpMark) != (v == Validation::StepUp);
+  g_filterErrors += !std::strstr(name, "Issue") || (q[0x17] == kStepUpMark) != (v == Validation::StepUp);
   return int(v);
 }
 // Entities for the ids 0x28a8970 resolves (none for multiples of 3), with their position (0x378800) at +0x10.
@@ -152,12 +153,13 @@ struct World final : MeleeVaultWorld {
     return reinterpret_cast<uint64_t>(entity_of(id));
   }
   Vec3 position(uint64_t e) override { return entity_pos(reinterpret_cast<uint8_t*>(e)); }
-  uint32_t frame() override { return *g_frame; }
+  uint32_t frameCounter() override { return *g_frame; }
 };
 
 // The bytes of a kept target that the fit leaves unwritten.
 void mask_unwritten(FitTarget& t) {
   std::memset(t._1c, 0, sizeof t._1c), std::memset(t._34, 0, sizeof t._34), std::memset(t._48, 0, sizeof t._48);
+  t.dismount = 0, std::memset(t._4d, 0, sizeof t._4d);
   t.prio = t.blockAlong = 0.0f, t.flag42 = t._43 = 0;
 }
 
@@ -330,6 +332,25 @@ int main(int argc, char** argv) {
     k.eq_bytes(g_log[0], g_log[1], "melee vault issue sweeps", i);
   }
   std::fprintf(stderr, "IssueMeleeVaultValidation: %d cases, %d issued\n", n, issued);
+
+  auto o_dismount = o.fn<MSABI void (*)(FreeRunTargeting*, const Vec3*)>(0x10a1a90);
+  for (int i = 0; i < n; ++i) {
+    oh.targets[0].point = {odd(r, r.uni(-500, 500)), odd(r, r.uni(0, 200)), odd(r, r.uni(-500, 500))};
+    const float yaw = r.uni(-3.2f, 3.2f);
+    const Vec3 dir{odd(r, std::sin(yaw)), r.chance(80) ? 0.0f : odd(r, r.uni(-0.3f, 0.3f)), odd(r, std::cos(yaw))};
+    for (size_t b = offsetof(FreeRunTargeting, dismountSweep); b < offsetof(FreeRunTargeting, dismountAlong); ++b)
+      reinterpret_cast<uint8_t*>(&oh)[b] = uint8_t(r.next());
+    std::memcpy(&ph, &oh, sizeof oh);
+    g_log[0].clear(), g_log[1].clear();
+    const uint32_t base = g_nextSweep;
+    o_dismount(&oh, &dir);
+    g_nextSweep = base;
+    IssueDismountClearableTests(ph, dir, world);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&ph), sizeof ph}, {reinterpret_cast<const uint8_t*>(&oh), sizeof oh},
+               "dismount state", i);
+    k.eq_bytes(g_log[0], g_log[1], "dismount sweeps", i);
+  }
+  std::fprintf(stderr, "IssueDismountClearableTests: %d cases\n", n);
 
   // SelectStepUp over generated candidate lists: ascending along the stick, some a step beyond the one before.
   auto o_stepup = o.fn<MSABI void (*)(FreeRunTargeting*, const FreeRunConfig*)>(0x109ec40);

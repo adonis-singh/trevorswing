@@ -381,7 +381,7 @@ int main(int argc, char** argv) {
     for (FitTarget* l : {olist, plist})
       for (int j = 0; j < 4; ++j)
         std::memset(l[j]._1c, 0, sizeof l[j]._1c), std::memset(l[j]._34, 0, 4), l[j]._43 = 0,
-            std::memset(l[j]._48, 0, sizeof l[j]._48);
+            std::memset(l[j]._48, 0, sizeof l[j]._48), l[j].dismount = 0, std::memset(l[j]._4d, 0, 3);
     k.eq_u32(pcount, ocount, "list count", i);
     k.eq_bytes({reinterpret_cast<const uint8_t*>(plist), sizeof plist},
                {reinterpret_cast<const uint8_t*>(olist), sizeof olist}, "list", i);

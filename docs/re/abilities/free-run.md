@@ -149,6 +149,10 @@ two 0.2 sweeps go from the target to 1.2 m above the entity (at least the target
 10 m ray and up to 16 drop sweeps (+0x6270, distances +0x62b0, count +0x62f0) along Normalize(dx, 0, dz),
 including its y. The loop's EntityHandle_Resolve result is unused and is not ported.
 
+IssueDismountClearableTests (0x10a1a90, by its query name; preset 3 with the actor filters, no mask) starts 1 m
+above the first target (+0x5d28). It sends a 0.4 sweep 10 m along the stick (+0x61d4), then six 8 m rays straight
+down (flag 0, +0x61d8..+0x61ec) from 1, 2, .. 6 m along it, each step added to the previous ray's ends.
+
 The decompile prints `comiss a, b; ja skip` and `jae skip` as `if (a <= b)` and `if (a < b)`, which inverts the
 NaN case: the original lets NaN through these tests. The candidate lateral and dy tests, the 0.3 m test and all
 four pair tests are of this kind; the oracles feed NaN, infinity and -0 to catch it.

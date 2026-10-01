@@ -274,7 +274,7 @@ void IssueStepUpValidation(FreeRunTargeting& h, ValidationWorld& w) {
 }
 
 void IssueMeleeVaultValidation(FreeRunTargeting& h, MeleeVaultWorld& w) {
-  h.meleeVaultFrame = w.frame();
+  h.meleeVaultFrame = w.frameCounter();
   if (!h.meleeVault.clear) {
     h.meleeVaultIssued = 0;
     return;
@@ -308,6 +308,25 @@ void IssueMeleeVaultValidation(FreeRunTargeting& h, MeleeVaultWorld& w) {
     ++h.meleeVaultLandCount;
   }
   h.meleeVaultIssued = 1;
+}
+
+void IssueDismountClearableTests(FreeRunTargeting& h, const Vec3& dir, ValidationWorld& w) {
+  const Validation v = Validation::DismountClearable;
+  const Vec3& p = h.targets[0].point;
+  const Vec3 start{p.x, float(sf(p.y) + sf(1.0f)), p.z};
+  const sf dx = dir.x, dy = dir.y, dz = dir.z;
+  h.dismountSweep = w.issueSweep(
+      v, start, {float(sf(10.0f) * dx + start.x), float(sf(10.0f) * dy + start.y), float(sf(10.0f) * dz + start.z)},
+      0.4f);
+  Vec3 top{float(sf(start.x) + dx), float(sf(start.y) + dy), float(dz + start.z)};
+  Vec3 bottom{top.x, float((sf(start.y) - sf(8.0f)) + dy), top.z};
+  for (uint32_t i = 0; i < 6; ++i) {
+    if (i) {
+      top = {float(dx + top.x), float(dy + top.y), float(dz + top.z)};
+      bottom = {float(dx + bottom.x), float(dy + bottom.y), float(dz + bottom.z)};
+    }
+    h.dismountRays[i] = w.issueRay(v, top, bottom);
+  }
 }
 
 void SelectMeleeVault(FreeRunTargeting& h, const FreeRunConfig& cfg, MeleeVaultWorld& w) {

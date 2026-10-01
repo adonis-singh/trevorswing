@@ -89,7 +89,9 @@ struct FitTarget {
   uint8_t flag42;       // +0x42 cleared by ClearOfLedgesBeyond
   uint8_t _43;
   uint8_t markup[4];    // +0x44 markup +0x12e == 0, +0x12f, +0x130, +0x131 (0 without the component)
-  uint8_t _48[8];
+  uint8_t _48[4];
+  uint8_t dismount;     // +0x4c set by the search on the first target when the dismount tests go out
+  uint8_t _4d[3];
 };
 static_assert(sizeof(FitTarget) == 0x50 && offsetof(FitTarget, markup) == 0x44);
 
@@ -195,7 +197,21 @@ struct FreeRunTargeting {
   uint32_t launchDropSweep;               // +0x5c90 down from beyond the target
   uint8_t _5c94[0x5d14 - 0x5c94];
   uint8_t launchIssued;                   // +0x5d14
-  uint8_t _5d15[0x61f8 - 0x5d15];
+  uint8_t _5d15[3];
+  FitTarget targets[4];                   // +0x5d18 the target list (0x109d730 from the hero along the stick)
+  uint8_t _5e58[0x90];
+  uint32_t targetCount;                   // +0x5ee8
+  FitTarget stepTargets[4];               // +0x5eec the target list from the step-up target, while it is clear
+  uint8_t _602c[0x90];
+  Vec3 stepTargetOrigin;                  // +0x60bc the step-up target's point
+  uint32_t stepTargetCount;               // +0x60c8
+  uint8_t _60cc[0x61d4 - 0x60cc];
+  uint32_t dismountSweep;                 // +0x61d4 IssueDismountClearableTests 0x10a1a90: along the stick
+  uint32_t dismountRays[6];               // +0x61d8 down, a metre apart along it
+  float dismountAlong;                    // +0x61f0 the furthest target along the stick (-1 without the tests)
+  uint8_t dismount;                       // +0x61f4 the tests went out
+  uint8_t dismountClear;                  // +0x61f5 set by the results
+  uint8_t _61f6[2];
   FitTarget meleeVault;                   // +0x61f8 the melee vault target (0x109ddd0)
   uint8_t _6248[0xc];
   uint32_t meleeVaultSweeps[4];           // +0x6254 IssueMeleeVaultValidation 0x10a1ed0: hero to target, two ways
@@ -223,6 +239,9 @@ static_assert(offsetof(FreeRunTargeting, cand) == 0x2328 && offsetof(FreeRunTarg
 static_assert(offsetof(FreeRunTargeting, stepUpLandCount) == 0x5c1c && offsetof(FreeRunTargeting, fit) == 0x5c24 && offsetof(FreeRunTargeting, launchIssued) == 0x5d14);
 static_assert(offsetof(FreeRunTargeting, meleeVault) == 0x61f8 && offsetof(FreeRunTargeting, meleeVaultSweeps) == 0x6254 &&
               offsetof(FreeRunTargeting, meleeVaultIssued) == 0x62f4 && offsetof(FreeRunTargeting, meleeVaultFrame) == 0x6318);
+static_assert(offsetof(FreeRunTargeting, targets) == 0x5d18 && offsetof(FreeRunTargeting, targetCount) == 0x5ee8 &&
+              offsetof(FreeRunTargeting, stepTargetCount) == 0x60c8 && offsetof(FreeRunTargeting, dismountSweep) == 0x61d4 &&
+              offsetof(FreeRunTargeting, dismount) == 0x61f4);
 static_assert(offsetof(FreeRunTargeting, directedDir) == 0x630c && offsetof(FreeRunTargeting, perched) == 0x6324 &&
               sizeof(FreeRunTargeting) == 0x6328);
 
@@ -295,7 +314,7 @@ struct EntityWorld {
 // The collision queries of the validations: preset 3 (0x2bcdee0) leaving out the actor's collision object
 // (0x2be4170, 0x2bd6cd0) and the actor (0x2bd6bc0), +0x14 bit 0 cleared; the step-up's also gets 0x2bce000(5, 1)
 // (+0xc |= 0x20, a mask of 1 cleared first).
-enum class Validation { RunLaunch, StepUp, MeleeVault };
+enum class Validation { RunLaunch, StepUp, MeleeVault, DismountClearable };
 struct ValidationWorld {
   // Coll_IssueSweep([0x9f57530], .., radius, 2, name of the validation): the handle.
   virtual uint32_t issueSweep(Validation v, const Vec3& from, const Vec3& to, float radius) = 0;
@@ -317,7 +336,7 @@ void IssueStepUpValidation(FreeRunTargeting& h, ValidationWorld& w);
 // validation's sweeps, ray and drop sweeps toward the melee vault target, plus 0.2 sweeps from 1 m above it to
 // 1.2 m above the meleeVaultEntity's position (at least as high) and down to that point.
 struct MeleeVaultWorld : FitWorld, ValidationWorld, EntityWorld {
-  virtual uint32_t frame() = 0;  // [0xc10e6f4]
+  virtual uint32_t frameCounter() = 0;  // [0xc10e6f4]
 };
 void IssueMeleeVaultValidation(FreeRunTargeting& h, MeleeVaultWorld& w);
 
@@ -328,6 +347,10 @@ void IssueMeleeVaultValidation(FreeRunTargeting& h, MeleeVaultWorld& w);
 // becomes meleeVault, found and clear; then meleeVaultEntity / meleeVaultDir record the request, the request is
 // cleared and IssueMeleeVaultValidation runs.
 void SelectMeleeVault(FreeRunTargeting& h, const FreeRunConfig& cfg, MeleeVaultWorld& w);
+
+// 0x10a1a90 IssueDismountClearableTests: from 1 m above the first target, a 0.4 sweep 10 m along dir, and 8 m rays
+// down from 1..6 m along it.
+void IssueDismountClearableTests(FreeRunTargeting& h, const Vec3& dir, ValidationWorld& w);
 
 // 0x109ec40: the step-up target. The fit with the best flat direction . stick (by 0.005; a later one that is
 // enough higher for how much further it is also wins) over the first list with dy 0.42..stepUpDy, then, unless
