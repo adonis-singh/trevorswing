@@ -11,6 +11,7 @@ hook pc_tm6d0 112e110
   post regs
 hook pc_gather 11486e0
   callers 112e110-112e53f 112e020-112e10a
+  pre  regs
   post regs
   post rec    rax 0xc0
 hook pc_tm6d8 112e540
@@ -39,6 +40,7 @@ hook pc_pel_enter 134e190
   pre  data   rdx 0x100
   post loc    @rcx 0x1e0
 hook pc_pel_check 134e2e0
+  pre  regs
   pre  loc    rcx 0x1e0
   pre  ref    [rcx+0x140] 0x44
   post regs
@@ -79,9 +81,12 @@ hook pc_bil_enter 120a330
   pre  ref    [rcx+0x140] 0x44
   post loc    @rcx 0x1d8
 hook pc_bil_check 120a530
+  pre  regs
   pre  loc    rcx 0x1d8
   pre  ref    [rcx+0x140] 0x44
   pre  amat   [[rcx+0x10]] 0x40
+  pre  actor  [rcx+0x10] 0xb0
+  pre  m744   [[rcx+0x128]+0xf8]+0x744 1
   pre  clock  img+0xc10e6e0 0x30
   post regs
   post loc    @rcx 0x1d8
@@ -127,9 +132,12 @@ hook pc_bml_enter 120cf90
   pre  ref    [rcx+0x140] 0x44
   post loc    @rcx 0x2b0
 hook pc_bml_check 120d250
+  pre  regs
   pre  loc    rcx 0x2b0
   pre  ref    [rcx+0x140] 0x44
   pre  amat   [[rcx+0x10]] 0x40
+  pre  actor  [rcx+0x10] 0xb0
+  pre  m744   [[rcx+0x128]+0xf8]+0x744 1
   pre  clock  img+0xc10e6e0 0x30
   post regs
   post loc    @rcx 0x2b0
@@ -176,6 +184,43 @@ hook pc_9210 1219210
   callers 120a530-120afc4 120d250-120d91a 134e2e0-134e564
   pre  regs
   post regs
+# ---- CheckTransitions callees: lookups (processor getter, BeamWalkConfig, entity resolve, components, owners,
+# curve length)
+hook pc_proc 119f3f0
+  callers 120a530-120afc4 120d250-120d91a
+  pre  regs
+  post regs
+  post proc   rax 0x1b8
+hook pc_travcfg 107e070
+  callers 120a530-120afc4 120d250-120d91a
+  post cfg    rax+0x150 0x28
+hook pc_resolve 34d2d20
+  callers 120a530-120afc4 120d250-120d91a
+  pre  regs
+  pre  h      rcx 8
+  post regs
+hook pc_comp 29bd860
+  callers 120a530-120afc4 120d250-120d91a
+  pre  regs
+  post regs
+  post comp   rax 0x80
+hook pc_comp2 29bea20
+  callers 120a530-120afc4 120d250-120d91a
+  pre  regs
+  post regs
+  post comp   rax 0x80
+hook pc_owner 35357e0
+  callers 120a530-120afc4 120d250-120d91a
+  pre  regs
+  post regs
+hook pc_entity 28a8970
+  callers 120a530-120afc4 120d250-120d91a
+  pre  regs
+  post regs
+hook pc_curvelen 310ec80
+  callers 120a530-120afc4 120d250-120d91a
+  pre  regs
+  post regs
 # ---- CheckTransitions callees: hero queries
 hook pc_e000 115e000
   callers 120a530-120afc4 120d250-120d91a
@@ -183,15 +228,19 @@ hook pc_e000 115e000
   post regs
 hook pc_c720 115c720
   callers 120a530-120afc4 120d250-120d91a
+  pre  regs
   post regs
 hook pc_c690 115c690
   callers 120a530-120afc4 120d250-120d91a
+  pre  regs
   post regs
 hook pc_dd50 115dd50
   callers 120a530-120afc4 120d250-120d91a
+  pre  regs
   post regs
 hook pc_b0d0 113b0d0
   callers 120a530-120afc4 120d250-120d91a
+  pre  regs
   post regs
 hook pc_b9a0 113b9a0
   callers 120a530-120afc4 120d250-120d91a
@@ -199,12 +248,15 @@ hook pc_b9a0 113b9a0
   post regs
 hook pc_f7e0 f2f7e0
   callers 120a530-120afc4 120d250-120d91a
+  pre  regs
   post regs
 hook pc_9050 1209050
   callers 120a530-120afc4
+  pre  regs
   post regs
 hook pc_1750 f11750
   callers 120a530-120afc4 120d250-120d91a
+  pre  regs
   post regs
 hook pc_16a0 f116a0
   callers 120a530-120afc4 120d250-120d91a
@@ -239,9 +291,11 @@ hook pc_tm170 1108b50
   post regs
 hook pc_tm1c0 110aa60
   callers 120a530-120afc4 120d250-120d91a
+  pre  regs
   post regs
 hook pc_tm1f8 110af30
   callers 120a530-120afc4 120d250-120d91a
+  pre  regs
   post regs
 hook pc_tm260 110c8a0
   callers 120a530-120afc4 120d250-120d91a
@@ -255,7 +309,7 @@ hook pc_tm2a8 110f620
   callers 120a530-120afc4 120d250-120d91a
   pre  regs
   pre  dir    r9 12
-  pre  stk    rsp 0x30
+  pre  stk    rsp 0x38
   pre  jd     [rsp+0x28] 0x58
   post regs
 hook pc_tm318 1113e10
@@ -280,6 +334,7 @@ hook pc_tm528 1123350
   post regs
 hook pc_tm650 112baf0
   callers 120a530-120afc4 120d250-120d91a
+  pre  regs
   post regs
 hook pc_tm688 112d0b0
   callers 120a530-120afc4 120d250-120d91a
@@ -287,4 +342,5 @@ hook pc_tm688 112d0b0
   post regs
 hook pc_tm728 112fb30
   callers 120a530-120afc4 120d250-120d91a
+  pre  regs
   post regs

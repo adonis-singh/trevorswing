@@ -28,6 +28,7 @@ difftest(state_air_crest_camera_oracle air_crest_camera_oracle.cpp)
 target_link_libraries(state_air_crest_camera_oracle PRIVATE swingoracle)
 difftest(state_ledge_grab ledge_grab_test.cpp)
 difftest(state_scaled_ledge scaled_ledge_test.cpp)
+difftest(state_beam_idle beam_idle_test.cpp)
 # GTA host ScaledAnimToLedge (gta/plugin/src/msm2host/scaledledge.cpp): recorded clip reads against the hero graph,
 # then runs on the LS LedgePaths.
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)

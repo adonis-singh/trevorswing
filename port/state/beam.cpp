@@ -1,0 +1,102 @@
+// HeroStateBeamIdleLocal::CheckTransitions 0x120a530 and its beam helpers.
+#include <cmath>
+
+#include "msm2/state_beam.h"
+
+namespace msm2::state {
+
+bool BeamJumpDir(const BeamIdleLocal& L, const ledge::Entry& ref, Vec3* out) {
+  if (0.05f > L.stickMag) return false;
+  const float zero = 0.0f;
+  float x = ref.tangent.x, y = 0.0f, z = ref.tangent.z;
+  const float m = fmax_sse(fmax_sse(std::fabs(zero), std::fabs(z)), std::fabs(x));
+  if (m > 0.0f) {
+    const float s = 1.0f / m;
+    y = s * zero, z = s * z, x = s * x;
+    const float k = 1.0f / std::sqrt((y * y + x * x) + z * z);
+    x = k * x, y = k * y, z = k * z;
+  }
+  const Vec3& S = L.stickDir;
+  const float d = (y * S.y + x * S.x) + z * S.z;
+  const Vec3 F = d >= 0.0f ? Vec3{x, y, z} : Vec3{-x, -y, -z};
+  const float w = fmin_sse(fmax_sse(crt_acosf(std::fabs(d)) * 5.72957754f - 1.0f, 0.0f), 1.0f);
+  *out = Norm(SlerpDir(F, S, w));
+  return w < 0.99f;
+}
+
+bool BeamIdleCheckTransitions(BeamIdleLocal& L, const ledge::Entry& ref, BeamIdleCheckEnv& env) {
+  bool ready = env.Ready();
+  env.Inputs(L.actorBlock, &L.stickDir, &L.stickMag);
+  env.RefreshSides();
+  if (!ready) return false;
+  if (env.HasCombat() && !env.CombatMode12() && !(double(env.TimeInState()) >= 0.35)) return false;
+  if (env.Tm113b0d0() || env.Tm688()) return true;
+  if (env.Q115dd50()) return false;
+  if (env.Tm1c0() || env.Tm1f8() || env.Tm4c0() || env.Tm170(0.2f) || env.Tm260() || env.Tm278()) return true;
+
+  const uint8_t f7e0 = env.ActorF2f7e0();
+  const BeamIdleProc& P = env.Processor();
+  const uint32_t charge = P.flags & 8;
+  const bool animDone = env.Proc1209050();
+  const int32_t mode = P.mode;
+  uint32_t f3e0 = (charge | 1) << 3;
+  if (f7e0 == 1) f3e0 |= 0x80;
+  if (mode == 8 || mode == 7) f3e0 |= 0x10000;
+  if (env.Tm3e0(f3e0)) return true;
+
+  const bool along = mode >= 0 && mode <= 9 && ((0x212u >> mode) & 1);
+  ledge::Entry next{};
+  const bool hasNext = env.NextBeam(&next, 0.6f, along);
+  const bool alongEnd = along && !hasNext;
+  Vec3 dir;
+  const bool hasDir = !alongEnd && env.JumpDir(&dir);
+  const uint8_t type = charge ? 0x1c : 3;
+  uint32_t flags = 0x104 | (charge ? 0 : 2);
+  if (env.PlatformChanged()) flags |= 0x800;
+  SwingJumpData jd;
+  float scale;
+  if (env.PathJumpScale(ref.t, &scale)) jd.f28 = __builtin_bit_cast(uint32_t, Sat(scale));
+  if (env.GroundJump(type, flags, hasDir ? &dir : nullptr, jd, 0.2f)) {
+    L.jumped = 1;
+    return true;
+  }
+  if (env.Jump(0.2f) || env.Tm728() || env.Tm113b9a0((P.flags >> 3) & 1) || env.Tm650()) return true;
+  if ((env.Processor().flags & 8) && env.PerchTarget() && env.Pressed(0x10e38fe, 0.2f) && env.Tm528()) return true;
+  if (env.Q1219210()) return true;
+
+  if (!(mode - 7u <= 1) && !alongEnd && !(1.0f >= L.f1c0) && env.DropEligible() && env.Fall()) {
+    env.LockActions();
+    return true;
+  }
+  const BeamWalkConfig cfg = env.Config();
+  bool f93 = false, side = false;
+  float walkoff = 0.0f;
+  if (!alongEnd) {
+    f93 = env.F93d70();
+    if (!(0.05f >= L.stickMag) && !f93) {
+      if (env.HasActorPerch() && env.SideInput(L.stickDir, cfg.sideWalkoffInputAngle)) side = true;
+      if (hasNext && env.Move(cfg.inputMotionAngle, (charge | 4) >> 1, &next, 0)) return true;
+      if (side) walkoff = float(env.Dt()) + L.walkoffTime;
+    } else if (env.OtherResolves() && env.Move(cfg.inputMotionAngle, (charge | 0x20) >> 1, &P.other, 0x3311fa8)) {
+      return true;
+    }
+    L.walkoffTime = walkoff;
+    if (walkoff > cfg.sideWalkoffInputTime && !env.NoSideExit() &&
+        env.Walkoff(L.stickDir, 0x17 + !(0.9f >= L.stickMag)))
+      return true;
+    if (!side && env.Q12045f0()) return true;
+  }
+  if (!side) {
+    if (!alongEnd && env.Move(cfg.inputMotionAngle, f93 ? (charge >> 1) | 2 : charge >> 1, nullptr, 0)) return true;
+      const bool noSideExit = env.NoSideExit();
+      if (!(0.05f >= L.stickMag) && !noSideExit) {
+      const float d = (ref.side.y * L.stickDir.y + ref.side.x * L.stickDir.x) + ref.side.z * L.stickDir.z;
+      const float deg = crt_acosf(std::fabs(d)) * 57.2957764f;
+      const bool taken = deg >= cfg.sideWalkoffInputAngle ? env.Q1204be0() : env.Tm340() || env.Tm318();
+      if (taken) return true;
+    }
+  }
+  return animDone && env.LocalVfa0();
+}
+
+}  // namespace msm2::state
