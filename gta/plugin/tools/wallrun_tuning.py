@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Wall run snapshot for the GTA host (HostWallRun, msm2host/wallrun.h), taken from MSM2 recordings made with
+harness/hook/specs/testset/wallrun.spec. Each item is the first one found over the sessions in the order given.
+
+  wallrun_tuning.py <out> <session> [<session> ...]      e.g. data/gta/tuning/wallrun.twr dev/wallrun-dev4
+
+File (little endian): "TSWR0001", HeroStateWallRunMoveLocal 0x478 and its OnEnter request 0x78 before the first
+OnEnter 0x14211e0, MoverStandard 0x460 at the first Motion 0x1428000, wall run config 0x100 (0x107dd60), u32 n +
+n x (u8 sel0, u8 sel1, 2 pad, speed pair 0x107c6f0 0x90, speed pair 0x107ce90 0x90) by selector, u32 n + n x (u8
+sel, 3 pad, angle config 0x107d060 0x6c) by selector, the engage configs 0x107e1e0 / 0x107e1f0 / 0x107e200 from
++0x30 (0x50 each), the wall jump config 0x107d020 0x110, the steering assistant component 0xb1f4dc0 0x374, the
+batch refresh period f32 .data 0x99e8388, the jump data type id u32 .data 0xb245f0c, then u32 n + n x clip (u32
+hash, f32 length +0x400, u32 event count, f32 events[4], f32 ranges[4] 0x54638a5f / 0x3889fb34 / 0x39f3330f /
+0x4e54fa8f) for each clip the wall run requested (0x28ce180 -> 0x28b6720, 0x3256bd0, 0x3257000).
+"""
+import struct
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "harness"))
+import recording  # noqa: E402
+
+ASSIST = 0xb1f4dc0
+HOOKS = {"wr_onenter", "wr_motion", "wr_cfg_dd60", "wr_cfg_c6f0", "wr_cfg_ce90", "wr_cfg_d060", "tw_cfg_e0",
+         "tw_cfg_f0", "tw_cfg_200", "wj_cfg", "wrx_comp_a20", "wrx_comp_860", "wr_batch", "TM_WallJump",
+         "wrx_anim_req", "wrx_anim_inst", "wrx_events", "fn_3257000"}
+
+
+def calls(path):
+    rec = recording.load(path, HOOKS)
+    names = {h.id: h.name for h in rec.hooks.values()}
+    labels = {(h.id, d.id): (d.phase, d.label) for h in rec.hooks.values() for d in h.dumps}
+    for c in rec.calls:
+        d = {}
+        for x in c.dumps:
+            if x.ok:
+                phase, label = labels[(c.hook, x.id)]
+                d[("post " if phase else "pre ") + label] = x.data
+        yield rec.image_base, names[c.hook], c.phase, d
+
+
+def main():
+    out = Path(sys.argv[1])
+    found, speed, angle, clips = {}, {}, {}, {}
+    pending = None  # clip request in progress: [hash, length, count, events, ranges]
+    for s in sys.argv[2:]:
+        src = Path(s) if Path(s).is_absolute() else ROOT / "data/recordings" / s
+        sel = None
+        for img, name, phase, d in calls(src):
+            def take(key, label, size):
+                if key not in found and label in d:
+                    found[key] = d[label][:size]
+            rk = "post regs" if phase else "pre regs"
+            r = recording.regs(d[rk]) if rk in d else None
+            if name == "wr_onenter" and phase == 0:
+                take("drv", "pre this", 0x478)
+                take("req", "pre req", 0x78)
+            elif name == "wr_motion" and phase == 0:
+                take("mover", "pre mover", 0x460)
+            elif name == "wr_cfg_dd60" and phase == 1:
+                take("run", "post ret", 0x100)
+            elif name == "wr_cfg_c6f0":
+                if phase == 0:
+                    sel = (r["rdx"] & 0xff, r["r8"] & 0xff)
+                elif sel not in speed:
+                    speed[sel] = [d["post ret"][:0x90], None]
+            elif name == "wr_cfg_ce90":
+                if phase == 0:
+                    sel = (r["rdx"] & 0xff, r["r8"] & 0xff)
+                elif speed.get(sel) and speed[sel][1] is None:
+                    speed[sel][1] = d["post ret"][:0x90]
+            elif name == "wr_cfg_d060":
+                if phase == 0:
+                    sel = r["rdx"] & 0xff
+                else:
+                    a = d["post ret"][:0x6c]
+                    if angle.setdefault(sel, a) != a:
+                        raise SystemExit(f"angle config {sel} differs between calls")
+            elif name in ("tw_cfg_e0", "tw_cfg_f0", "tw_cfg_200") and phase == 1:
+                take(name, "post cfg", 0x50)
+            elif name == "wj_cfg" and phase == 1:
+                take("jump", "post cfg", 0x110)
+            elif name in ("wrx_comp_a20", "wrx_comp_860"):
+                if phase == 0:
+                    sel = r["rdx"] - img
+                elif sel == ASSIST and r["rax"]:
+                    take("assist", "post comp", 0x374)
+            elif name == "wr_batch" and phase == 0:
+                take("period", "pre period", 4)
+            elif name == "TM_WallJump" and phase == 0:
+                take("tid", "pre tid", 4)
+            elif name == "wrx_anim_req" and phase == 0:
+                pending = [r["r8"] & 0xffffffff, None, 0, b"", []]
+            elif pending and name == "wrx_anim_inst" and phase == 1 and pending[1] is None:
+                if "post clip" not in d:
+                    pending = None
+                else:
+                    pending[1] = struct.unpack_from("<f", d["post clip"], 0x400)[0]
+            elif pending and pending[1] is not None and name == "wrx_events" and phase == 1:
+                pending[2] = r["rax"] & 0xffffffff
+                pending[3] = d["post ev"][:16]
+            elif pending and pending[1] is not None and name == "fn_3257000" and phase == 1:
+                pending[4].append(r["xmm"][0][:4])
+                if len(pending[4]) == 4:
+                    clips.setdefault(pending[0], pending)
+                    pending = None
+    need = ["drv", "req", "mover", "run", "tw_cfg_e0", "tw_cfg_f0", "tw_cfg_200", "jump", "assist", "period", "tid"]
+    missing = [k for k in need if k not in found]
+    if missing or not speed or not angle or not clips:
+        raise SystemExit(f"not in the sessions: {missing} speed {len(speed)} angle {len(angle)} clips {len(clips)}")
+    b = bytearray(b"TSWR0001")
+    for k in ["drv", "req", "mover", "run"]:
+        b += found[k]
+    b += struct.pack("<I", len(speed))
+    for (s0, s1), (a, c) in sorted(speed.items()):
+        b += struct.pack("<BBxx", s0, s1) + a + c
+    b += struct.pack("<I", len(angle))
+    for s, a in sorted(angle.items()):
+        b += struct.pack("<Bxxx", s) + a
+    for k in ["tw_cfg_e0", "tw_cfg_f0", "tw_cfg_200", "jump", "assist", "period", "tid"]:
+        b += found[k]
+    b += struct.pack("<I", len(clips))
+    for h, (_, length, n, ev, ranges) in sorted(clips.items()):
+        b += struct.pack("<IfI", h, length, n) + ev.ljust(16, b"\0") + b"".join(ranges)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(bytes(b))
+    print(f"{out}: {len(b)} bytes, speed selectors {sorted(speed)}, angle selectors {sorted(angle)}, "
+          f"{len(clips)} clips {[hex(h) for h in sorted(clips)]}")
+
+
+if __name__ == "__main__":
+    main()

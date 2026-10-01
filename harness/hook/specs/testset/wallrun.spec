@@ -215,7 +215,7 @@ hook wrx_sidestep2 28a8970
   post regs
   post ent    [rax] 16
   post xf     [[rax]] 0x7c
-  callers 1413000-142c000
+  callers 1413000-142c000 3676890-36768fc 3676910-367698b
 hook wrx_comp_a20 29bea20 
   pre  regs
   post regs
@@ -304,10 +304,10 @@ hook wrx_pos 29ba760
   callers 1413000-142c000
 hook wrx_clock 34588b0
   post regs
-  callers 1413000-142c000
+  callers 1413000-142c000 3676890-36768fc 3676910-367698b
 hook wrx_eclock 28a5340
   post regs
-  callers 1413000-142c000
+  callers 1413000-142c000 3676890-36768fc 3676910-367698b
 # 0x28ce180(hchar, &handle, hash, ...): clip request by hash; 0x28cc150 plays it.
 hook wrx_anim_req 28ce180
   pre  regs
@@ -343,6 +343,7 @@ hook wrx_analog 29df9b0
   callers 1413000-142c000
 # StickWorldDirection(out, actor, &mag, &angle, ...): mag and angle are in/out.
 hook wrx_stick 144e060
+  pre  regs
   pre  mag    r8 4
   pre  ang    r9 4
   post out    @rcx 12

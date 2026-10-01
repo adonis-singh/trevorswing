@@ -85,7 +85,9 @@ struct ReplayWorld final : WallRunWorld {
 
   ReplayWorld(ts::Checker& k, const ts::Call& outer, uint64_t img)
       : k(k), motion(outer), img(img), drv(outer.pre_regs().rcx) {
-    const ts::Dump* x = dump_if(outer, 0, "xform");
+    const bool defined = std::any_of(outer.hook->dumps.begin(), outer.hook->dumps.end(),
+                                     [](const ts::DumpDef& d) { return d.phase == 0 && d.label == "xform"; });
+    const ts::Dump* x = defined ? dump_if(outer, 0, "xform") : nullptr;
     has_xform = x;
     if (x) std::memcpy(&xform, x->data.data(), sizeof xform);
   }
@@ -160,7 +162,8 @@ struct ReplayWorld final : WallRunWorld {
   }
   bool RequestClip(uint32_t hash, AnimClipInfo* c) override {
     k.eq_u32(hash, uint32_t(take("wrx_anim_req").pre_regs().r8), "clip request hash", motion.frame);
-    const ts::Dump* clip = dump_if(take("wrx_anim_inst"), 1, "clip");
+    const ts::Call& inst = take("wrx_anim_inst");
+    const ts::Dump* clip = dump_if(inst, 1, "clip");
     if (!clip) return false;
     c->length = ts::at<float>(clip->data, 0x400);
     const ts::Call& e = take("wrx_events");
@@ -173,7 +176,9 @@ struct ReplayWorld final : WallRunWorld {
       k.eq_u32(kRange[i], uint32_t(r.pre_regs().r8), "clip range hash", motion.frame);
       c->range[i] = r.post_regs().xmm_f(0);
     }
-    k.eq_u32(hash, uint32_t(take("wrx_play").pre_regs().rdx), "clip play hash", motion.frame);
+    // 0x28cc150 plays the instance handle 0x28ce180 returned, which the lookup got as well.
+    k.eq_u32(uint32_t(inst.pre_regs().rdx), uint32_t(take("wrx_play").pre_regs().rdx), "clip play handle",
+             motion.frame);
     return true;
   }
   bool HasVolume() override {
@@ -242,7 +247,7 @@ struct ReplayWorld final : WallRunWorld {
     const ts::Call& c = take("wrx_stick");
     eq(mag, c.pre_dump("mag"), 4, "stick mag in");
     *mag = post_at<float>(c, "mag");
-    eq64(angle ? 1 : 0, c.pre_regs().r9 ? 1 : 0, "stick angle pointer");
+    eq64(angle ? 1 : 0, dump_if(c, 0, "ang") ? 1 : 0, "stick angle pointer");
     if (angle) {
       eq(angle, c.pre_dump("ang"), 4, "stick angle in");
       *angle = post_at<float>(c, "ang");
@@ -499,6 +504,7 @@ struct EntryReplay final : WallRunEntryCalls {
   }
   Vec3 Lane(const Vec3& n, float angle, uint8_t) override {
     const ts::Call& c = take("wr_lane");
+    for (auto& [h, d] : q) std::erase_if(d, [&](const ts::Call* x) { return inside(*x, c); });
     eq(&n, c.pre_dump("in"), 12, "entry lane normal");
     const float a = c.pre_regs().xmm_f(3);
     k.eq_bytes(span_of(&angle, 4), span_of(&a, 4), "entry lane angle", tw.frame);
