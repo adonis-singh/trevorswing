@@ -41,7 +41,23 @@ point at the same object. Its layout, from 0x1ca0aa0, 0x1ca0b10, 0x1b44430 and 0
 | +0x178 | link velocities, 0x20 per link: angular +0, linear +0x10 |
 | +0x188 | a second 0x20-per-link array (zeroed with +0x178 by 0x1cada60; accumulated impulses) |
 
-The point velocity of link i at its offset r is `linear + angular x r` (0x1ca0aa0). The code for the body, its
+The point velocity of link i at its offset r is `linear + angular x r` (0x1ca0aa0).
+
+Joints: three classes, constructors 0x1cb0240 / 0x1cb5380 / 0x1cb7ad0 (vtables 0x270b960 / 0x270b9b0 /
+0x270ba00, which differ only in slot 9); the code switches on the kind byte of the joint type instead. The body is
+built by 0x100d510 (from 0x1001290, from 0xffee00 / 0x100fcf0), which allocates and constructs the joints.
+
+| joint offset | contents |
+|---|---|
+| +0x10 | the joint type: +0x15 kind (0 one axis, 1 three axes, else prismatic), +0x16 parent link, +0x17 child link, +0x20..+0x4c orientation rows, +0xa0 / +0xa4 / +0xa8 limits (two lean angles and the twist for kind 1, set by 0x1cb1f90; min / max angle for kind 0, wrapped to 2 pi by 0x1cb73b0; min / max for prismatic, 0x1cb9510) |
+| +0x20 / +0x30 | the child link's angular / linear velocity (0x1ca0b10) |
+| +0xe0..+0x13c | the articulated inertia blocks (0x1ca5850) |
+| +0x180..+0x1bc | the joint axes in the parent link (0x1cb0900) |
+| +0x1e8, +0x1f0, +0x1f4 / +0x1f8 | kind 0 and prismatic: the current angle or offset, the violated side (-1 lower), the soft-limit margins |
+| +0x290..+0x2e4 | kind 1: the joint frames (0x1cb0900) |
+| +0x2c0..+0x2c8, +0x2ea, +0x2eb | kind 1: soft-limit deltas and flags (0x1cb1f90) |
+
+The code for the body, its
 joints and the colliders sits at 0x1c9f000..0x1cd2000, together with other RAGE physics (272 functions; 131 are
 called from outside the range).
 
@@ -72,9 +88,19 @@ The simulator `[0x44696c0]` (constructor 0x10786f0, vtable 0x2658410) has Update
 (+0x265 bit 7), writes each link's point velocity to collider +0x350 and its angular velocity to +0x360, then
 zeroes the body's +0x178 and +0x188 arrays.
 
+## The collider job's articulated path
+
+The collider job 0x1077ec0 (translated whole in `engine/src/physics/ped/1077ec0.inc`) branches on collider +0x10
+(0 rigid, 1 or 2 articulated) in each of its modes (job +0x88). For articulated colliders it runs the inertia
+pass 0x1ca5850(body), the joint-limit pass 0x1ca4040(body, collider +0x2d0, ...), and 0x1caca10, 0x1cac310,
+0x1cac080, 0x1cac050, 0x1cac680, 0x1cade90, 0x1cac8f0 and 0x1caf7d0 for the velocities and positions.
+0x1ca4040 checks every joint against its limits (0x1cb6bb0 kind 0, 0x1cb0cd0 kind 1, 0x1cb8470 prismatic;
+violations above 0.4 rad are counted at body +0x1ac) and writes the violated limits to the arrays the solver
+reads.
+
 ## Not located yet
 
-The joint limits and the muscle drive (where NM's targets become joint torques), the articulated body's own
-solve inside 0x1f17f00, and which of these the collider job's articulated path (`1077ec0.inc`, functions
-0x1ca4040, 0x1caca10, 0x1cac8f0, 0x1caf7d0, ...) already covers. The probe's watchpoints name the writers of the
-link velocities, link 0, joint 0 and the inst matrix during a ragdoll.
+The muscle drive (where NM's targets become joint torques), the articulated body's part of the contact solver
+0x1f17f00, and whether the articulated path of `1077ec0.inc` has ever run on an articulated collider (the ped
+replays only have the capsule). The probe's watchpoints name the writers of the link velocities, link 0, joint 0
+and the inst matrix during a ragdoll, and its per-frame joint dumps show which joint fields NM changes.
