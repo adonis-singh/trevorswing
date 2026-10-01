@@ -60,13 +60,11 @@ Trick_Back_To_Back_ReSwing_Intro Trick_Back_To_Back_ReSwing_Kick Web_Swing_FastF
 Web_Swing_FastFall_Kick_LH Web_Swing_Intro_From_FastFall_2LH_A Web_Swing_Kick_RH_Splits Web_Swing_FastFall_Loop_1LH
 Web_Swing_Kick_LH_Splits Web_Swing_Kick_2RH_Cross Web_Swing_Kick_LH_Inverted_B Web_Swing_Kick_LH_Spin_B
 Web_Swing_Kick_2RH_Pull Web_Swing_Kick_RH_Spin_B""".split()
-# The air trick clips (port/abilities/air_tricks.cpp): every animation name of hero_trickconfig_peter.
-CLASSES += """Trick_Mode_to_Fwd Trick_Mode_to_Back Trick_Mode_to_Left Trick_Mode_to_Right Trick_Fwd Trick_Back
-Trick_Left Trick_Right Fastfall_Trick_Mode Fastfall_Trick_Mode_to_Fwd Fastfall_Trick_Mode_to_Back
-Fastfall_Trick_Mode_to_Left Fastfall_Trick_Mode_to_Right Fastfall_Trick_Fwd_Loop Fastfall_Trick_Back_Loop
-Fastfall_Trick_Left_Loop Fastfall_Trick_Right_Loop""".split() + [
-    f"Trick_{a}_to_{b}{loop}" for a in ("Fwd", "Back", "Left", "Right") for b in ("Fwd", "Back", "Left", "Right")
-    for loop in ("", "_Loop")]
+# Then every class of the stack named Trick_* or Fastfall_Trick_* that has nodes and no clip node with a key missing
+# from the clip lookup (Trick_Fail_*, Trick_Mode, Trick_Mode_to_Air play no clip in the engine): the air trick clips
+# (port/abilities/air_tricks.cpp: hero_trickconfig_peter's names and AirTrickTransitionOverride's combinations such
+# as Trick_Right_Left_to_Down) and the trick reswings.
+TRICK_PREFIXES = ("Trick_", "Fastfall_Trick_")
 
 
 class ClassGraph(Graph):
@@ -126,9 +124,16 @@ def main():
     rt = retarget.Retargeter()
     stack = [Blobs(a) for a in STACKS["peter"]]
     inv = {v: k for bl in reversed(stack) for k, v in bl.set.names.items()}
+    def animset(name):  # the first animset of the hero's stack with the class
+        return next(bl for bl in stack if name in bl.by_name)
+
+    tricks = [n for n in sorted({n for bl in stack for n in bl.by_name if n.startswith(TRICK_PREFIXES)})
+              if n not in CLASSES and animset(n).blob(n)[0][5]
+              and all(node["clip"] for node in ClassGraph(animset(n), n, rt.src, ACTOR_TAGS).nodes.values()
+                      if node["type"] == 1)]
     sources, rows = [], []
-    for name in CLASSES:
-        bl = next(bl for bl in stack if name in bl.by_name)  # the first animset of the hero's stack with the class
+    for name in CLASSES + tricks:
+        bl = animset(name)
         b, _ = bl.blob(name)
         assert b[12] == 0, f"{name}: layer {b[12]}"
         g = ClassGraph(bl, name, rt.src, ACTOR_TAGS)
