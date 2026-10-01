@@ -38,11 +38,16 @@ inline std::vector<std::vector<const ts::Call*>> children(const std::vector<ts::
       std::fprintf(stderr, "%s has no post record (spec without post dumps)\n", o.hook->name.c_str());
       std::exit(1);
     }
+  // Calls come in seq order; threads interleave, so scan in record order.
   for (auto* l : lists) {
+    std::vector<const ts::Call*> v;
+    for (auto& x : *l) v.push_back(&x);
+    std::sort(v.begin(), v.end(), [](auto* a, auto* b) { return a->pre < b->pre; });
     size_t j = 0;
     for (size_t i = 0; i < outer.size(); i++) {
-      while (j < l->size() && (*l)[j].pre < outer[i].pre) j++;
-      while (j < l->size() && inside((*l)[j], outer[i])) out[i].push_back(&(*l)[j++]);
+      while (j < v.size() && v[j]->pre < outer[i].pre) j++;
+      for (size_t m = j; m < v.size() && v[m]->pre < outer[i].post; m++)
+        if (inside(*v[m], outer[i])) out[i].push_back(v[m]);
     }
   }
   for (auto& v : out) std::sort(v.begin(), v.end(), [](auto* a, auto* b) { return a->pre < b->pre; });
