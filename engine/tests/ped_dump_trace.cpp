@@ -12,6 +12,7 @@
 // --trace out: single-steps the calls and writes one executed RVA per line; prints the indirect call targets.
 // --lifted: runs each call on the original code and on the translation (pedphys::processPhysics, with --hook pp_post
 // pedphys::postPhysics), compares.
+// --loop out: the whole physics step on persistent memory (runLoop): which inputs other GTA code writes.
 #include <algorithm>
 #include <csetjmp>
 #include <dlfcn.h>
@@ -507,6 +508,147 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
     return same == total - origFault ? 0 : 1;
 }
 
+// --loop out: the player's physics step on persistent memory, in recorded order: ProcessPhysics (translation), the
+// integration job for the player's collider (translation, on a one-collider copy of the job pj_vel ran in), the
+// write-back (translation) and the ground update 0x1b50640 (original). Before each call, memory is compared with
+// the call's pre dumps (4-byte words), then the dumps are applied. A word that differs was written outside these
+// four functions between the calls: an input the engine's host must produce. Writes per word: hook label +offset
+// calls differing, calls compared, first (previous-step value, recorded value).
+int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const char* out) {
+    auto idx = [&](const ts::CallRecord* r) { return static_cast<size_t>(r - rec.records.data()); };
+    std::vector<ts::Call> events, nested, jobs = rec.calls("pj_job");
+    for (const char* h : {"pp_process", "pj_vel", "pp_post", "pp_ground"})
+        for (auto& c : rec.calls(h))
+            if (c.pre && c.post) events.push_back(c);
+    for (const char* h : {"pp_prestep", "pp_angvel", "pp_desvel", "pp_apply", "pp_q1b5f3d0", "pp_q1b806f0"})
+        for (auto& c : rec.calls(h))
+            if (c.pre) nested.push_back(c);
+    auto byIdx = [&](auto& a, auto& b) { return idx(a.pre) < idx(b.pre); };
+    std::sort(events.begin(), events.end(), byIdx);
+    std::sort(nested.begin(), nested.end(), byIdx);
+    std::vector<const ts::Dump*> all;
+    for (auto* v : {&events, &nested, &jobs})
+        for (auto& c : *v)
+            for (auto* d : memory_dumps(*c.pre)) all.push_back(d);
+    Memory m;
+    m.map(snap, all);
+    auto dst = [](uint64_t live) { return in_live(live) ? (uint8_t*)(g_exe.base + (live - g_live)) : (uint8_t*)live; };
+    auto apply = [&](const ts::Dump* d) {
+        std::memcpy(dst(d->addr), d->data.data(), d->data.size());
+        rebase(dst(d->addr), d->data.size(), d->addr);
+    };
+    struct Word {
+        uint64_t differ = 0, compared = 0;
+        uint32_t got = 0, want = 0;
+        uint64_t frame = 0;
+    };
+    std::map<std::string, Word> words;
+    std::map<std::string, uint64_t> stops, ran;
+    auto compare = [&](const ts::Call& c, const ts::Dump* d) {
+        std::vector<uint8_t> want = d->data;
+        rebase(want.data(), want.size(), d->addr);
+        const uint8_t* got = dst(d->addr);
+        for (uint32_t o = 0; o + 4 <= want.size(); o += 4) {
+            char k[96];
+            std::snprintf(k, sizeof k, "%s %s +0x%x", c.hook->name.c_str(), label_of(c, d->id).c_str(), o);
+            Word& w = words[k];
+            w.compared++;
+            if (std::memcmp(got + o, want.data() + o, 4) != 0 && w.differ++ == 0) {
+                std::memcpy(&w.got, got + o, 4), std::memcpy(&w.want, want.data() + o, 4);
+                w.frame = c.frame;
+            }
+        }
+    };
+    alignas(16) static uint8_t jobCopy[0x110];
+    static uint32_t counter;
+    static uint16_t index;
+    static uint64_t array;
+    static uint8_t outFlag;
+    for (auto& c : events) {
+        const std::string& h = c.hook->name;
+        auto& r = c.pre_regs();
+        const ts::Call* job = nullptr;
+        if (h == "pj_vel") {
+            for (const ts::Call& j : jobs)
+                if (j.pre->tid == c.pre->tid && idx(j.pre) < idx(c.pre) && idx(c.post) < idx(j.post)) job = &j;
+            if (!job) {
+                stops["pj_vel outside a recorded job"]++;
+                continue;
+            }
+            for (auto* d : memory_dumps(*job->pre))
+                if (in_live(d->addr)) compare(*job, d), apply(d);
+        } else {
+            for (auto* d : memory_dumps(*c.pre)) compare(c, d);
+        }
+        std::vector<uint64_t> modes, controls;
+        if (h == "pp_process")
+            for (auto& d : nested) {
+                if (d.pre->tid != c.pre->tid || idx(d.pre) < idx(c.pre) || idx(d.pre) > idx(c.post)) continue;
+                if (d.hook->name == "pp_q1b5f3d0" && d.post) modes.push_back(d.post_regs().rax & 0xff);
+                if (d.hook->name == "pp_q1b806f0" && d.post) controls.push_back(d.post_regs().rax);
+                for (auto* x : memory_dumps(*d.pre)) apply(x);
+            }
+        if (h != "pj_vel")
+            for (auto* d : memory_dumps(*c.pre)) apply(d);
+        g_modeAnswers = modes, g_controlAnswers = controls;
+        g_modeNext = g_controlNext = 0;
+        std::memset(g_zeroControl, 0, sizeof g_zeroControl);
+        tse::pedphys::g_3e31acc = *(uint32_t*)(g_exe.base + 0x3e31acc);
+        tse::pedphys::g_3e31b2e = *(uint8_t*)(g_exe.base + 0x3e31b2e);
+        float dt;
+        std::memcpy(&dt, r.xmm[1], 4);
+        int code = sigsetjmp(g_callJmp, 1);
+        if (code == 0) {
+            if (h == "pp_process") tse::pedphys::processPhysics(r.rcx, dt, r.r8, r.r9);
+            else if (h == "pp_post") tse::pedphys::postPhysics(r.rcx, r.rdx, r.r8);
+            else if (h == "pp_ground") {
+                Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.base + c.hook->rva, 0, 0};
+                for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
+                std::memcpy(a.xmmHi, r.xmm[4], sizeof a.xmmHi);
+                invoke(&a);
+            } else {
+                counter = 0, index = 0, array = r.rcx, outFlag = 0;
+                auto jb = job->pre_dump("job");
+                std::memcpy(jobCopy, jb.data(), sizeof jobCopy);
+                auto put = [](size_t o, uint64_t val, size_t n) { std::memcpy(jobCopy + o, &val, n); };
+                put(0x90, (uint64_t)&counter, 8), put(0x98, 1, 4), put(0xa0, (uint64_t)&index, 8);
+                put(0xa8, (uint64_t)&array, 8), put(0xe0, (uint64_t)&outFlag, 8);
+                tse::pedphys::colliderJob((uint64_t)jobCopy);
+            }
+            ran[h]++;
+        } else {
+            char k[160];
+            Dl_info dl{};
+            if (code == 1 && !in_image(g_faultRip)) dladdr((void*)g_faultRip, &dl);
+            if (code == 1 && in_image(g_faultRip))
+                std::snprintf(k, sizeof k, "%s fault at rva %#lx address %#lx", h.c_str(),
+                              (unsigned long)(g_faultRip - g_exe.base), (unsigned long)g_faultAddr);
+            else if (code == 1)
+                std::snprintf(k, sizeof k, "%s fault at %s+%#lx address %#lx", h.c_str(), dl.dli_fname ? dl.dli_fname : "?",
+                              (unsigned long)(g_faultRip - (uint64_t)dl.dli_fbase), (unsigned long)g_faultAddr);
+            else if (code == 2) std::snprintf(k, sizeof k, "%s unreached %#lx", h.c_str(), (unsigned long)g_liftSite);
+            else std::snprintf(k, sizeof k, "%s bad target %#lx at %#lx", h.c_str(), (unsigned long)g_liftTarget,
+                               (unsigned long)g_liftSite);
+            stops[k]++;
+        }
+        for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
+        g_extra.clear();
+    }
+    FILE* f = std::fopen(out, "w");
+    uint64_t differ = 0;
+    for (auto& [k, w] : words) {
+        if (!w.differ) continue;
+        differ++;
+        std::fprintf(f, "%s %lu %lu %08x %08x %lu\n", k.c_str(), (unsigned long)w.differ, (unsigned long)w.compared,
+                     w.got, w.want, (unsigned long)w.frame);
+    }
+    std::fclose(f);
+    for (auto& [k, v] : ran) std::printf("ran %s: %lu\n", k.c_str(), (unsigned long)v);
+    for (auto& [k, v] : stops) std::printf("stopped: %s: %lu\n", k.c_str(), (unsigned long)v);
+    std::printf("%zu words compared, %lu differ at least once -> %s\n", words.size(), (unsigned long)differ, out);
+    return 0;
+}
+
 }  // namespace
 
 // Host side of the translations in this process: the dump's code and memory are mapped natively, so translated
@@ -566,7 +708,8 @@ int main(int argc, char** argv) {
     }
     setvbuf(stdout, nullptr, _IOLBF, 0);
     size_t maxCalls = SIZE_MAX;
-    const char *snapPath = nullptr, *missingOut = nullptr, *traceOut = nullptr, *jobOut = nullptr, *accessOut = nullptr;
+    const char *snapPath = nullptr, *missingOut = nullptr, *traceOut = nullptr, *jobOut = nullptr, *accessOut = nullptr,
+               *loopOut = nullptr;
     std::string hookName = "pp_process";
     bool lifted = false;
     for (int i = 3; i < argc; i += 2) {
@@ -586,6 +729,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--job")) jobOut = argv[i + 1];
         else if (!std::strcmp(argv[i], "--hook")) hookName = argv[i + 1];
         else if (!std::strcmp(argv[i], "--access")) accessOut = argv[i + 1];
+        else if (!std::strcmp(argv[i], "--loop")) loopOut = argv[i + 1];
         else {
             std::fprintf(stderr, "unknown option %s\n", argv[i]);
             return 2;
@@ -633,6 +777,7 @@ int main(int argc, char** argv) {
     std::sort(nested.begin(), nested.end(), [&](auto& a, auto& b) { return idx(a.pre) < idx(b.pre); });
 
     if (jobOut) return runJobs(rec, jobOut);
+    if (loopOut) return runLoop(rec, snap, loopOut);
     auto calls = rec.calls(hookName);
     if (lifted) return runLifted(rec, calls, nested, snap, snapData, maxCalls);
     uint64_t entry = calls.empty() ? 0 : calls[0].hook->rva;
