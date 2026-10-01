@@ -21,7 +21,7 @@ struct HunterFrame {
     float stickMag;              // its magnitude; below 0.05 the hunter uses the flat camera forward
     float camTurnActive, camTurnRate;  // FollowCameraMover stick_x / turn_vx; the rate counts when active > 0.01
     Vec3 moverVel;
-    bool floorA;                 // mover floor candidates
+    bool floorA;                 // MoverStandard +0x24c: its ground probe found ground at +0x1b8 (floorAY)
     float floorAY;
     bool floorB;
     float floorBY;
