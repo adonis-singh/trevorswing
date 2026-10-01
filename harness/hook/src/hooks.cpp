@@ -1,4 +1,5 @@
 // Config-driven function hooks. See harness/hook/README.md for the spec format.
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -6,6 +7,9 @@
 
 #include "MinHook.h"
 #include "common.h"
+extern "C" {
+#include "../third_party/minhook/src/trampoline.h"
+}
 
 struct Term {
     enum Op : uint8_t { Reg, Img, Add, Deref } op;
@@ -188,14 +192,52 @@ void xinput_frame_tick() {
     on_frame_tick(dt, dt_len);
 }
 
+// MinHook's instruction boundaries of one trampoline (offsets in the original code and in the trampoline;
+// the last entry is the jump back). A call that a hook at a call site relocated into the trampoline returns
+// into trampoline memory.
+struct TrampMap {
+    uint64_t tramp, target;
+    uint32_t n;
+    uint8_t old_ip[8], new_ip[8];
+};
+static std::vector<TrampMap>* volatile g_tramps = new std::vector<TrampMap>();  // sorted by tramp; replaced whole
+
+// The trampoline layout does not depend on its address, so MinHook's own builder run on a scratch buffer
+// gives the boundaries of the trampoline MH_CreateHook made.
+static TrampMap tramp_map(void* target, void* tramp) {
+    alignas(16) static uint8_t scratch[64];
+    TRAMPOLINE ct{};
+    ct.pTarget = target;
+    ct.pDetour = scratch;
+    ct.pTrampoline = scratch;
+    if (!CreateTrampolineFunction(&ct)) fatal("trampoline layout of %p", target);
+    TrampMap m{(uint64_t)tramp, (uint64_t)target, ct.nIP, {}, {}};
+    memcpy(m.old_ip, ct.oldIPs, sizeof m.old_ip);
+    memcpy(m.new_ip, ct.newIPs, sizeof m.new_ip);
+    return m;
+}
+
+// A return address inside a trampoline becomes the original instruction after the relocated call.
+static uint64_t untrampoline(uint64_t ret) {
+    const std::vector<TrampMap>& v = *g_tramps;
+    auto it = std::upper_bound(v.begin(), v.end(), ret, [](uint64_t r, const TrampMap& m) { return r < m.tramp; });
+    if (it == v.begin()) return ret;
+    const TrampMap& m = *--it;
+    uint64_t off = ret - m.tramp;
+    if (off > m.new_ip[m.n - 1]) return ret;
+    uint32_t i = 0;
+    while (m.new_ip[i] < off) i++;
+    return m.target + m.old_ip[i];
+}
+
 // A function reached by a tail jump from a hooked function with post dumps returns to ts_exit; its real
 // return address is the one saved by that function's pending entry (or further down for chained tail jumps),
 // so filtering does not depend on which other functions are hooked.
 static uint64_t real_ret(uint64_t ret) {
-    if (ret != (uint64_t)&ts_exit) return ret;
+    if (ret != (uint64_t)&ts_exit) return untrampoline(ret);
     Shadow* s = shadow();
     for (int i = s->n - 1; i >= 0; i--)
-        if (s->e[i].ret != (uint64_t)&ts_exit) return s->e[i].ret;
+        if (s->e[i].ret != (uint64_t)&ts_exit) return untrampoline(s->e[i].ret);
     fatal("return address ts_exit without a pending hooked call");
 }
 
@@ -400,6 +442,11 @@ int load_spec(const std::string& path) {
         g_hooks.push_back(h);
         rec_hookdef(*h);
     }
+    auto* tramps = new std::vector<TrampMap>(*g_tramps);
+    for (Hook* h : detoured) tramps->push_back(tramp_map(h->target, h->trampoline));
+    std::sort(tramps->begin(), tramps->end(), [](const TrampMap& a, const TrampMap& b) { return a.tramp < b.tramp; });
+    MemoryBarrier();
+    g_tramps = tramps;
     for (Hook* h : detoured)
         if (MH_EnableHook(h->target) != MH_OK) fatal("MH_EnableHook failed for %s", h->name.c_str());
     for (Hook* h : fresh)

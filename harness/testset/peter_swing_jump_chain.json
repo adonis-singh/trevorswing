@@ -1,0 +1,10 @@
+{
+  "save": "peter_tower",
+  "pad": "harness/pads/testset/swing_jump_chain.pad",
+  "hero": "peter",
+  "expect_states": {
+    "HeroStateSwing": 12,
+    "HeroStateSwingJump": 12
+  },
+  "covers": "Peter: swing_jump_chain's pad (chains of short swings with release + swing jump + reswing), for Peter-only host comparisons."
+}
