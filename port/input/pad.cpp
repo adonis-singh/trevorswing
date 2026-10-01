@@ -126,6 +126,42 @@ float SourceValue(const History& h, const DtRing& dt, float window, double frame
 
 float SelectAxis(float acc, float v) { return fabs_bits(acc) < fabs_bits(v) ? v : acc; }
 
+bool HeldAbove(const History& h, const DtRing& dt, const float p[3]) {
+  const int32_t count = ring_count(h);
+  const float thr = fabs_bits(p[0]);
+  const float start = p[2];
+  const float end = (p[1] == 0.0f ? 10.0f : p[1]) + start;
+  int32_t index = -1;
+  float time = 0.0f, step = 0.0f, value = h.value;
+  auto next = [&] {
+    if (index >= count) return false;
+    ++index;
+    if (index >= count) return false;
+    time = time + step;
+    step = dt.dts[(dt.head + dt.size * 2 - index) % dt.size];
+    value = ring_value(h, index);
+    return true;
+  };
+  // 0x29e02e0: up to the start, else one entry while before the end.
+  auto advance = [&] {
+    if (!(time >= start)) {
+      do next();
+      while (!(time >= start) && index < count);
+      return;
+    }
+    if (time >= end) return;
+    next();
+  };
+  if (start > 0.0f) advance();
+  if (time >= end || index >= count) return false;
+  bool all = fabs_bits(value) > thr;
+  for (;;) {
+    advance();
+    if (time >= end || index >= count) return all;
+    all = fabs_bits(value) > thr && all;
+  }
+}
+
 void MoveStick(int16_t lx, int16_t ly, float* x, float* y) {
   float sx, sy;
   XInputStick(Stick::Left, lx, ly, true, true, 7849, &sx, &sy);
@@ -161,6 +197,11 @@ void Track::frame(float value, double dt) {
 float Track::read(float window) const {
   History h{value_, prev_, &ring_};
   return SourceValue(h, dt_, window, frameDt_);
+}
+
+bool Track::heldAbove(const float p[3]) const {
+  History h{value_, prev_, &ring_};
+  return HeldAbove(h, dt_, p);
 }
 
 }  // namespace msm2::input

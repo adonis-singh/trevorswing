@@ -47,6 +47,11 @@ struct DtRing {
 float SourceValue(const History& h, const DtRing& dt, float window, double frameDt);
 // Input_Axis keeps the value with the largest magnitude over its sources, starting from 0.
 float SelectAxis(float acc, float v);
+// One source in 0x29decf0(ctx, binding, p), which is true when any bound source passes: with the history cursor
+// of 0x29e1c30 / 0x29e02e0 started at time p[2], the value at that point and every older one until the summed
+// dt reaches (p[1], 10 when 0) + p[2] (or the ring runs out) exceeds |p[0]| in magnitude. False when the walk
+// starts past the end.
+bool HeldAbove(const History& h, const DtRing& dt, const float p[3]);
 
 // The move stick as the game's input table holds it (sides 0 and 2): XInputStick with the device
 // settings every recording shows (dead zone and rescale on, radius 7849), x negated, then ShapeStick.
@@ -71,6 +76,7 @@ class Track {
   Track& operator=(const Track&) = delete;
   void frame(float value, double dt);  // once per frame, before that frame's reads
   float read(float window) const;      // the source's value in Input_Axis
+  bool heldAbove(const float p[3]) const;  // the source in 0x29decf0
   int32_t frames() const { return ring_.count; }
 
  private:
