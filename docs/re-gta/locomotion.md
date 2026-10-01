@@ -374,8 +374,19 @@ checks against GTA's outputs:
   a non-looped clip reaching its end raises event 1. These set the State's event parameters, and state entry/exit
   set the entry/exit parameters.
 - Clip tags (MoveEvent, heels) are reported for the phase range from the tag start (+0x34) to the new time, only if
-  the phase went forward or a looped clip wrapped this update, and only when the clip's pose weight is at least
-  0.01. The update then sets the tag start to the time. A synchronizer move made after the update therefore falls
+  the phase went forward or a looped clip wrapped this update. The tag messages (0xf000b, 0xf000d) are handled
+  by 0x1fc6e40, which branches on the tag type: 7ea9dfc4 (MoveEvent) and 511e56c2 go through the weight gate
+  0x1fc8080 with threshold 0.01 (or the tag's float attribute 368d9c33; no Trevor clip has one) and mode 0, then
+  output the tag's 7ea9dfc4 hash attribute as a bool. a31d8f23 and b80c6ae8 tags are gated only when they carry
+  368d9c33 (mode 1). Foot tags (b82e430b) are NOT gated: Heel (2bc03824, bool) set gives the heel output picked by
+  Right (b8ccc339) from the table at .rdata 0x2722dd4. The gate walks from the clip up the crmt parents ([+0x20])
+  multiplying only at type 5 (Blend: 1 − w for child 0, w for child 1, read at +0x60; skipped when the node has a
+  filter at +0x50) and type 13 (the child record weight at +0x40 + 16·index); types 30/31/32 end the walk
+  depending on the mode; every other type passes the weight through. The port still gates every tag at pose
+  weight 0.01: with heels ungated it reports heels of clips weighing 1e-5..8e-4 that GTA does not (e.g.
+  sync_terrain 5807, 5843), so GTA must skip updating such clips (crmt pruning, not located), while it does report
+  walk_turn_l3's heel and MoveEvent at weight 0.0015 (sync_terrain 5830). Neither a product threshold nor a
+  per-node threshold on the blend weights fits better than the 0.01 gate. The update then sets the tag start to the time. A synchronizer move made after the update therefore falls
   into the next update's tag range. The range test is the tag iterator 0x1c68f90 (range p0 at iterator +0x20, p1
   at +0x24; tag start/end at record +0x40/+0x44): a tag is hit when its start or end is in [p0, p1) or it spans
   p0 or p1; a wrapping tag (start > end) gets +1 on its end, and on the range when needed; p1 == 1 with p0 == 0
