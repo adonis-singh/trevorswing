@@ -7,6 +7,7 @@
 #include <span>
 #include <vector>
 
+#include "coronas.h"
 #include "tse/cache.h"
 #include "tse/lighting.h"
 #include "tse/world.h"
@@ -23,6 +24,8 @@ static_assert(sizeof(DeferredLight) == 256);
 struct LightList {
     std::vector<DeferredLight> lights;  // entity lights, then LOD lights
     uint32_t entity = 0, lod[3] = {};   // lod: point, spot, capsule
+    std::vector<CoronaRecord> coronas;  // entity light coronas (fn_400100), then LOD light coronas (fn_2c15c0)
+    uint32_t entityCoronas = 0;
 };
 
 // The view frustum's four side planes, inside where n . p + d >= 0.
@@ -56,9 +59,9 @@ public:
     // Entity lights: at most kMaxLights, the nearest by distance beyond their bounding radius (fn_3fa7b0). fn_3ef140
     // does not frustum-test entity lights (their light entities come from the visibility scan, not ported); they are
     // tested here with fn_3ef990's bounds as fn_3ef140 tests other lights (a sphere for points). LOD lights of the loaded lodlights
-    // ymaps: fn_404210's instances (diffuse only), at most kMaxLodLights per type.
+    // ymaps: fn_404210's instances (diffuse only), at most kMaxLodLights per type. Coronas of both (lodCoronas).
     LightList build(const WorldView& world, std::span<const uint32_t> entities, Vec3 eye, const Conditions& cond, const LightTc& tc,
-                    const Frustum& frustum) const;
+                    const Frustum& frustum, const CoronaSettings& cs) const;
     static constexpr size_t kMaxLights = 1024;
     static constexpr uint32_t kMaxLodLights[3] = {0x200, 0x1800, 0x180};
 
@@ -69,6 +72,10 @@ public:
 private:
     void lodLights(const WorldView& world, Vec3 eye, const Conditions& cond, const LightTc& tc, const Frustum& frustum,
                    LightList& out) const;
+    // fn_2c15c0 (the LOD light job fn_2c1360): coronas of the loaded LOD lights in the frustum within their category's
+    // corona range. Not ported: the three hash lists the job skips (LOD lights whose entity light is streamed in).
+    void lodCoronas(const WorldView& world, Vec3 eye, const Conditions& cond, const Frustum& frustum, const CoronaSettings& cs,
+                    LightList& out) const;
     std::span<const fmt::Light> lights_;
     std::vector<uint32_t> start_;  // per drawable, CSR into lights_
     // fn_c87140 with the min flag: the minimum of the 3 x 3 min-height cells around each of the four cells nearest to

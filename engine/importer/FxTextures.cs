@@ -4,7 +4,8 @@ using CodeWalker.GameFiles;
 // Textures the renderer binds by name rather than through a material: cloudnoise (gCSMCloudTexture, the cloud shadow
 // map fn_426470 looks up for cascadeshadows), distant_light (LOD light sprite, fn_b405d0) and waternoise (the sprite
 // twinkle noise, fn_354500 -> 0x142fa95c0) from graphics.ytd; basePerlinNoise3Channel, NOISE16_p and dither (the
-// sky_system noiseTexture, highDetailNoiseTex, ditherTex and moonTex, looked up in the skydome dictionary by fn_b745e0).
+// sky_system noiseTexture, highDetailNoiseTex, ditherTex and moonTex, looked up in the skydome dictionary by fn_b745e0);
+// corona (CCoronas +0xcc08, hash 0xbe35467d, fn_b3af10).
 // Same layout as textures.tsc ("textures" fmt::Texture, "texdata"), in the order of Names.
 sealed class FxTextureImport
 {
@@ -13,6 +14,7 @@ sealed class FxTextureImport
     public static readonly (string ytd, string name)[] Names = {
         (Graphics, "cloudnoise"), (Graphics, "distant_light"), (Graphics, "waternoise"),
         (Skydome, "basePerlinNoise3Channel"), (Skydome, "NOISE16_p"), (Skydome, "dither"), (Skydome, "moon-new"),
+        (Graphics, "corona"),
     };
     readonly string path;
     public FxTextureImport(string path) { this.path = path; }

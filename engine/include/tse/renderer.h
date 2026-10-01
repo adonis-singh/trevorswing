@@ -26,6 +26,7 @@ struct RenderStats {
     uint32_t drawableEvictions, textureEvictions;  // cumulative
     uint32_t lights, lodLights;  // entity and LOD lights drawn (lights.h)
     uint32_t lightSprites;       // LOD light sprites drawn
+    uint32_t entityCoronas, lodCoronas, coronas;  // corona records registered, and drawn after the main view's culling
 };
 
 class Renderer {

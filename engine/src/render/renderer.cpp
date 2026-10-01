@@ -76,6 +76,12 @@ static const uint32_t kDistantLightsVert[] = {
 static const uint32_t kDistantLightsFrag[] = {
 #include "distant_lights.frag.inc"
 };
+static const uint32_t kCoronaVert[] = {
+#include "corona.vert.inc"
+};
+static const uint32_t kCoronaFrag[] = {
+#include "corona.frag.inc"
+};
 static const uint32_t kCloudhatVert[] = {
 #include "cloudhat.vert.inc"
 };
@@ -138,7 +144,8 @@ constexpr uint32_t AlphaTest = 1, Decal = 2, Tint0 = 4, Tint1 = 8, Cpv = 16, Spe
 }
 constexpr uint32_t kNoTex = 0xFFFFFFFFu;
 // fxtextures.tsc order (engine/importer/FxTextures.cs)
-constexpr uint32_t kFxCloudNoise = 0, kFxDistantLight = 1, kFxWaterNoise = 2, kFxPerlinBase = 3, kFxNoise16 = 4, kFxDither = 5, kFxMoon = 6;
+constexpr uint32_t kFxCloudNoise = 0, kFxDistantLight = 1, kFxWaterNoise = 2, kFxPerlinBase = 3, kFxNoise16 = 4, kFxDither = 5, kFxMoon = 6,
+                   kFxCorona = 7;
 constexpr uint32_t kPerlinRes = 512;  // PERLIN_NOISE_MAP (fn_b745e0)
 
 // engine/shaders/globals.glsl
@@ -174,6 +181,7 @@ struct Globals {
     Vec4f effectsConstants, speedConstants, lunarCycle, noiseParams0, noiseParams1;
     Vec4f skyVariant, skyTextures;
     Vec4f sunDisc;
+    Vec4f coronaParams, coronaBase;
 };
 
 // Opaque also covers alpha-clipped materials. ShadowProxy materials are drawn only into the shadow maps.
@@ -259,7 +267,7 @@ struct Renderer::Impl {
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE,
                pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE,
-               pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE, pPerlin = VK_NULL_HANDLE, pBloom = VK_NULL_HANDLE,
+               pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE, pCorona = VK_NULL_HANDLE, pPerlin = VK_NULL_HANDLE, pBloom = VK_NULL_HANDLE,
                pBloomAdd = VK_NULL_HANDLE, pHat = VK_NULL_HANDLE, pSkyDisc = VK_NULL_HANDLE, pGbufferTwoSided = VK_NULL_HANDLE;
     vk::Image shadowAtlas, perlinMap;
     vk::Buffer globalsBuf, exposureBuf, skyBuf, hatMeshBuf;
@@ -338,7 +346,7 @@ struct Renderer::Impl {
 
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
-        for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pPerlin,
+        for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pCorona, pPerlin,
                              pBloom, pBloomAdd, pHat, pSkyDisc, pGbufferTwoSided})
             vkDestroyPipeline(ctx.dev, p, nullptr);
         ctx.destroy(shadowAtlas);
@@ -451,7 +459,7 @@ struct Renderer::Impl {
         VK(vkCreateSampler(ctx.dev, &csi, nullptr, &clampSampler));
 
         const VkShaderStageFlags all = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
-        VkDescriptorSetLayoutBinding fb[11] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
+        VkDescriptorSetLayoutBinding fb[12] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
                                               {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
                                               {2, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},
                                               {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
@@ -461,9 +469,10 @@ struct Renderer::Impl {
                                               {7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // sky dome
                                               {8, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},         // bilinear clamp
                                               {9, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // cloud hat meshes
-                                              {10, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr}};  // cloud hat draws
+                                              {10, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // cloud hat draws
+                                              {11, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr}};  // coronas
         VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        lci.bindingCount = 11;
+        lci.bindingCount = 12;
         lci.pBindings = fb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &frameLayout));
         VkDescriptorSetLayoutBinding tb[9];  // G-buffer 0-3, depth, HDR, shadow atlas, perlin map, bloom chain
@@ -481,7 +490,7 @@ struct Renderer::Impl {
         lci.pNext = nullptr;
 
         VkDescriptorPoolSize sizes[4] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 7},
+                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 8},
                                          {VK_DESCRIPTOR_TYPE_SAMPLER, 3},
                                          {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 8 + kBloomTargets}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -663,6 +672,8 @@ struct Renderer::Impl {
         pLight = graphics({kLightVert, kLightFrag, sizeof(kLightVert), sizeof(kLightFrag), false, false, false, false, {kHdr}, {add}});
         pDistantLights = graphics({kDistantLightsVert, kDistantLightsFrag, sizeof(kDistantLightsVert), sizeof(kDistantLightsFrag), false, false,
                                    false, false, {kHdr}, {add}});
+        // fn_b22640: additive (ONE, ONE), no depth test (occlusion is sampled in the vertex program), no culling
+        pCorona = graphics({kCoronaVert, kCoronaFrag, sizeof(kCoronaVert), sizeof(kCoronaFrag), false, false, false, false, {kHdr}, {add}});
         // the clouds techniques' blend state is not decoded; alpha over, as the pixel programs output unpremultiplied colour
         pHat = graphics({kCloudhatVert, kCloudhatFrag, sizeof(kCloudhatVert), sizeof(kCloudhatFrag), false, false, false, false, {kHdr}, {over}});
         pTonemap = graphics({kFullscreenVert, kTonemapFrag, sizeof(kFullscreenVert), sizeof(kTonemapFrag), false, false, false, false, {kLdr}, {opaque}});
@@ -1016,6 +1027,11 @@ struct Renderer::Impl {
         cloudShadows(g, tf, c);
         distantLightConstants(g, tf, cam.eye.z);
         skyConstants(g, L, tf);
+        // fn_b22640's im_cbuffer; the occlusion radius limit is in units of the 1 / width of GTA's (not supersampled) target
+        CoronaSettings coronaSettings = CoronaSettings::load(timecycle, tf);
+        g.coronaParams = {coronaSettings.occlusionSizeScale, coronaSettings.occlusionSizeMax * 2.0f / static_cast<float>(cam.width),
+                          std::clamp(coronaSettings.screenEdgeMinDistForFade, 0.0f, 1.0f), static_cast<float>(streamer.fxTexture(kFxCorona))};
+        g.coronaBase = {coronaSettings.baseValue[0], coronaSettings.baseValue[1], coronaSettings.baseValue[2], 0.0f};
         Cascades cs = fitCascades(g, L.gDirectionalLight);
         std::memcpy(globalsBuf.mapped, &g, sizeof(g));
         StreamStats before = streamer.stats();
@@ -1032,8 +1048,11 @@ struct Renderer::Impl {
             return a.kind == 1 && !((a.timeFlags >> c.hour) & 1u);
         });
         LightList lightList = sceneLights.build(world, visible, cam.eye, c, {tf.kf[lightFalloffVar], tf.kf[lodlightRangeVar]},
-                                                frustumPlanes(g));
+                                                frustumPlanes(g), coronaSettings);
         const std::vector<DeferredLight>& lights = lightList.lights;
+        std::vector<CoronaQuad> coronas =
+            coronaQuads(lightList.coronas, coronaSettings, cam.eye, {g.camForward[0], g.camForward[1], g.camForward[2]},
+                        std::sqrt(g.camRight[0] * g.camRight[0] + g.camRight[1] * g.camRight[1] + g.camRight[2] * g.camRight[2]), cam.width);
         std::vector<DistantSprite> sprites = sceneLights.distantSprites(world, cam.eye, c, distantHours);
         std::vector<HatDraw> hats;
         std::vector<uint32_t> hatCounts;
@@ -1159,15 +1178,19 @@ struct Renderer::Impl {
         vk::Buffer hatBuf = ctx.buffer(std::max<size_t>(sizeof(HatDraw), hats.size() * sizeof(HatDraw)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         std::memcpy(hatBuf.mapped, hats.data(), hats.size() * sizeof(HatDraw));
+        vk::Buffer coronaBuf = ctx.buffer(std::max<size_t>(sizeof(CoronaQuad), coronas.size() * sizeof(CoronaQuad)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        std::memcpy(coronaBuf.mapped, coronas.data(), coronas.size() * sizeof(CoronaQuad));
         VkDescriptorBufferInfo dbi{drawBuf.buf, 0, VK_WHOLE_SIZE}, lbi{lightBuf.buf, 0, VK_WHOLE_SIZE}, sbi{spriteBuf.buf, 0, VK_WHOLE_SIZE},
-            hbi{hatBuf.buf, 0, VK_WHOLE_SIZE};
-        VkWriteDescriptorSet wd[4]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
-                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+            hbi{hatBuf.buf, 0, VK_WHOLE_SIZE}, cbi{coronaBuf.buf, 0, VK_WHOLE_SIZE};
+        VkWriteDescriptorSet wd[5]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
         wd[0].dstSet = frameSet, wd[0].dstBinding = 1, wd[0].descriptorCount = 1, wd[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[0].pBufferInfo = &dbi;
         wd[1].dstSet = frameSet, wd[1].dstBinding = 5, wd[1].descriptorCount = 1, wd[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[1].pBufferInfo = &lbi;
         wd[2].dstSet = frameSet, wd[2].dstBinding = 6, wd[2].descriptorCount = 1, wd[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[2].pBufferInfo = &sbi;
         wd[3].dstSet = frameSet, wd[3].dstBinding = 10, wd[3].descriptorCount = 1, wd[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[3].pBufferInfo = &hbi;
-        vkUpdateDescriptorSets(ctx.dev, 4, wd, 0, nullptr);
+        wd[4].dstSet = frameSet, wd[4].dstBinding = 11, wd[4].descriptorCount = 1, wd[4].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[4].pBufferInfo = &cbi;
+        vkUpdateDescriptorSets(ctx.dev, 5, wd, 0, nullptr);
 
         // targets
         const VkImageUsageFlags rt = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -1341,6 +1364,10 @@ struct Renderer::Impl {
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pDistantLights);
             vkCmdDraw(cb, 6, static_cast<uint32_t>(sprites.size()), 0, 0);
         }
+        if (!coronas.empty()) {
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pCorona);
+            vkCmdDraw(cb, 6, static_cast<uint32_t>(coronas.size()), 0, 0);
+        }
         vkCmdEndRendering(cb);
 
         // exposure from the scene luminance, then the composite
@@ -1440,6 +1467,7 @@ struct Renderer::Impl {
         ctx.destroy(lightBuf);
         ctx.destroy(spriteBuf);
         ctx.destroy(hatBuf);
+        ctx.destroy(coronaBuf);
         ctx.destroy(cmdBuf);
         ctx.destroy(dynVB);
         ctx.destroy(dynIB);
@@ -1456,7 +1484,10 @@ struct Renderer::Impl {
                 after.textureEvictions,
                 lightList.entity,
                 lightList.lod[0] + lightList.lod[1] + lightList.lod[2],
-                static_cast<uint32_t>(sprites.size())};
+                static_cast<uint32_t>(sprites.size()),
+                lightList.entityCoronas,
+                static_cast<uint32_t>(lightList.coronas.size()) - lightList.entityCoronas,
+                static_cast<uint32_t>(coronas.size())};
     }
 };
 

@@ -19,6 +19,14 @@ constexpr float kCutoff[4] = {1000.0f, 1001.0f, 1002.0f, 1003.0f};
 constexpr float kFadeRange = 10.0f;  // 0x1425e9fe0
 // LOD light distance scale of fn_404210: max(1, 0.5 x [0x143d39ec0] + 0x1008); +0x1008 read 1.0 at every oracle camera
 constexpr float kLodDistScale = 1.0f;
+constexpr float kLodSmallRange = 250.0f;  // lodlight.small.range (0x1428886d8)
+
+// Corona fade-out of small LOD lights and of the coronas of interior entity lights (fn_2c15c0, fn_400100): 0 within
+// range - 250, 1 at range (d2: squared distance, range: the small category's scaled range).
+float lodSmallFade(float d2, float range) {
+    constexpr float r2 = kLodSmallRange * kLodSmallRange;
+    return std::clamp((d2 - (range * range - r2)) / r2, 0.0f, 1.0f);
+}
 
 Vec3 sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 float dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -168,8 +176,10 @@ SceneLights::SceneLights(const Cache& c)
 }
 
 LightList SceneLights::build(const WorldView& world, std::span<const uint32_t> entities, Vec3 eye, const Conditions& cond,
-                             const LightTc& tc, const Frustum& frustum) const {
+                             const LightTc& tc, const Frustum& frustum, const CoronaSettings& cs) const {
     std::vector<std::pair<float, DeferredLight>> list;
+    LightList out;
+    float lodSmall = kLodDistScale * kLodSmallRange * lodRangeScale(eye);
     for (uint32_t ei : entities) {
         const auto& e = world.entities[ei];
         const auto& a = world.archetypes[e.archetype];
@@ -221,15 +231,41 @@ LightList SceneLights::build(const WorldView& world, std::span<const uint32_t> e
                 plane = {n.x, n.y, n.z, -dot(sub(pos, scale(n, off)), n)};
             }
 
-            // fn_3ef140: drop empty lights, distance fades (fn_3f4600), fade-out of the intensity (fn_3fa6b0), cull
-            if (radius <= 0.001f) continue;
-            if (intensity < 0.001f && !(flags & LF::KeepDim)) continue;
             float dist = std::sqrt(dot(sub(pos, eye), sub(pos, eye)));
             const uint8_t fadeBytes[4] = {at.lightFadeDistance, at.shadowFadeDistance, at.specularFadeDistance, at.volumetricFadeDistance};
             float fades[4];
             for (int i = 0; i < 4; i++) fades[i] = std::clamp(((fadeBytes[i] > 0 ? fadeBytes[i] : kCutoff[i]) - dist) / kFadeRange, 0.0f, 1.0f);
+            bool ownFade = (flags & LF::Exterior) || at.lightFadeDistance != 0;
+            float fade0 = std::min(fades[0], 1.0f);  // fn_3fa6b0: entity alpha 255
+
+            // fn_400100, after fn_3ef140 faded the source's intensity in place
+            float srcIntensity = ownFade ? intensity * fade0 : intensity;
+            if (at.coronaSize > 0.0f && srcIntensity > 0.0f && at.coronaIntensity > 0.0f && out.coronas.size() < kMaxCoronas) {
+                float reach = type == kCapsule ? radius + radius + extent : radius;
+                uint8_t big = (at.flags & 0x400000) ? 2 : (at.flags & 0x10000000) ? 1 : (srcIntensity >= 1.0f && reach >= 10.0f);
+                uint32_t cf = (type == kSpot ? 2u | (big ? 0x20u : 0u) : 0u) | ((at.flags >> 14) & 8) | ((at.flags >> 16) & 1);
+                float ci = srcIntensity * cs.spriteBrightness, sizeF = at.coronaSize;
+                if (ownFade) ci *= fade0;
+                else {
+                    if (big == 0) ci *= 1.0f - lodSmallFade(dot(sub(pos, eye), sub(pos, eye)), lodSmall);
+                    sizeF = (at.coronaSize - cs.lodCoronaSize) * std::clamp((fade0 - 0.75f) * 4.0f, 0.0f, 1.0f) + cs.lodCoronaSize;
+                }
+                ci *= at.coronaIntensity;
+                float size = 2.5f * cs.spriteSize * sizeF;
+                uint32_t argb = 0xff000000u | uint32_t(at.colour[0]) << 16 | uint32_t(at.colour[1]) << 8 | at.colour[2];
+                if (size != 0.0f && ci > 0.0f) {
+                    auto deg = [](float a) { return static_cast<uint32_t>(static_cast<int>(a < 0.0f ? 0.0f : std::min(a, 90.0f))); };
+                    Vec3 n = normOrZero(dir);
+                    out.coronas.push_back({{pos.x, pos.y, pos.z}, cf | deg(at.coneInnerAngle) << 24 | (deg(at.coneOuterAngle) & 0xff) << 16,
+                                           {n.x, n.y, n.z, 1.0f}, size, argb, ci, cs.zBiasFromFinalSizeMultiplier * size});
+                }
+            }
+
+            // fn_3ef140: drop empty lights, distance fades (fn_3f4600), fade-out of the intensity (fn_3fa6b0), cull
+            if (radius <= 0.001f) continue;
+            if (intensity < 0.001f && !(flags & LF::KeepDim)) continue;
             if (fades[0] == 0.0f) continue;
-            if ((flags & LF::Exterior) || at.lightFadeDistance != 0) intensity *= std::min(fades[0], 1.0f);  // entity alpha 255
+            if (ownFade) intensity *= fade0;
             float bound = radius + (type == kCapsule ? extent * 0.5f : 0.0f);
             bound = bound * (type == kPoint ? 0.058f : 0.029f) * (type == kSpot ? 2.0f : 1.0f) + bound;
             if (type == kPoint) {
@@ -272,11 +308,12 @@ LightList SceneLights::build(const WorldView& world, std::span<const uint32_t> e
         std::nth_element(list.begin(), list.begin() + kMaxLights, list.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
         list.resize(kMaxLights);
     }
-    LightList out;
     out.lights.reserve(list.size());
     for (auto& [d, l] : list) out.lights.push_back(l);
     out.entity = static_cast<uint32_t>(out.lights.size());
     lodLights(world, eye, cond, tc, frustum, out);
+    out.entityCoronas = static_cast<uint32_t>(out.coronas.size());
+    lodCoronas(world, eye, cond, frustum, cs, out);
     return out;
 }
 
@@ -397,6 +434,43 @@ void SceneLights::lodLights(const WorldView& world, Vec3 eye, const Conditions& 
         dl.boxMin = {std::min(a0.x, a1.x) - radius, std::min(a0.y, a1.y) - radius, std::min(a0.z, a1.z) - radius, 0.0f};
         dl.boxMax = {std::max(a0.x, a1.x) + radius, std::max(a0.y, a1.y) + radius, std::max(a0.z, a1.z) + radius, 0.0f};
         out.lights.push_back(dl);
+    }
+}
+
+void SceneLights::lodCoronas(const WorldView& world, Vec3 eye, const Conditions& cond, const Frustum& frustum, const CoronaSettings& cs,
+                             LightList& out) const {
+    constexpr float kIntensityMult = 1.0f;  // 0x142888700 (no settings key)
+    float lodSmall = kLodDistScale * kLodSmallRange * lodRangeScale(eye);
+    float size = 2.5f * cs.spriteSize * cs.lodCoronaSize;
+    float zb = size * cs.zBiasFromFinalSizeMultiplier;
+    zb = zb < cs.zBiasMin ? cs.zBiasMin : std::min(zb, cs.zBiasMax);
+    if (!(size > 0.0f)) return;
+    uint32_t n = 0;
+    for (const fmt::LodLight& l : lod_) {
+        if (n == kMaxCoronas) break;
+        if (!world.ymapLoaded[l.ymap]) continue;
+        Vec3 pos{l.pos[0], l.pos[1], l.pos[2]};
+        float d2 = dot(sub(pos, eye), sub(pos, eye)), range = kLodDistScale * cs.lodCoronaRange[l.category];
+        if (d2 > range * range || !frustum.sphere(pos, l.falloff)) continue;
+        float ci = static_cast<float>(l.rgbi >> 24) * 0.1882353f * timeFade(l.timeAndStateFlags & 0xffffff, cond);
+        if (l.category == 0) ci *= 1.0f - lodSmallFade(d2, lodSmall);
+        if (!(ci > 0.0f)) continue;
+        ci = ci * cs.spriteBrightness * static_cast<float>(l.coronaIntensity) * 0.1254902f * kIntensityMult;
+        uint32_t flags = 0x1c5;  // as the job writes it: no rotation, no size ramp-up
+        CoronaRecord r{{pos.x, pos.y, pos.z}, flags | 0x5au << 16, {0, 0, 0, 1}, size, l.rgbi | 0xff000000u, ci, zb};
+        if (((l.timeAndStateFlags >> 26) & 0x1f) == kSpot) {
+            Vec3 dir{l.dir[0], l.dir[1], l.dir[2]};
+            float dist = std::sqrt(d2);
+            Vec3 toCam = scale(sub(eye, pos), 1.0f / dist);
+            float t = std::clamp((dist - cs.dirFadeoffStart) / cs.dirFadeoffDist, 0.0f, 1.0f);
+            Vec3 v{toCam.x + (dir.x - toCam.x) * t, toCam.y + (dir.y - toCam.y) * t, toCam.z + (dir.z - toCam.z) * t};
+            if (!(dot(v, dir) * ci > 0.0f)) continue;
+            uint32_t outer = static_cast<uint32_t>(static_cast<int>(std::min(static_cast<float>(l.coneOuter) * 0.7058824f, 90.0f)));
+            r.flags = flags | 2 | (l.category != 0 ? 0x20u : 0u) | outer << 16;
+            r.dir[0] = dir.x, r.dir[1] = dir.y, r.dir[2] = dir.z;
+        }
+        out.coronas.push_back(r);
+        n++;
     }
 }
 
