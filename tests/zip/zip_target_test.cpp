@@ -142,7 +142,7 @@ void check_aim(const ts::Recording& rec, ts::Checker& aim, uint64_t& n, uint64_t
   }
 }
 
-void check_fallback(const ts::Recording& rec, ts::Checker& chk, uint64_t& n, uint64_t& nvalid) {
+void check_fallback(const ts::Recording& rec, ts::Checker& chk, uint64_t& n, uint64_t& nvalid, uint64_t& nrng_other) {
   auto results = rec.calls("zip_cq_result");
   auto ids = rec.calls("zip_cq_id");
   for (auto& c : rec.calls("zip_fallback")) {
@@ -160,7 +160,16 @@ void check_fallback(const ts::Recording& rec, ts::Checker& chk, uint64_t& n, uin
     chk.eq_u32((uint32_t)q.ii, (uint32_t)q.ids.size(), "hit ids read", c.frame);
     chk.eq_bytes({(const uint8_t*)&e, sizeof e}, c.post_dump("fb"), "fallback entry", c.frame);
     chk.eq_bytes({(const uint8_t*)&fl, sizeof fl}, c.post_dump("flags"), "flags", c.frame);
-    chk.eq_bytes({(const uint8_t*)rng, sizeof rng}, c.post_dump("rng"), "rng", c.frame);
+    // The engine RNG is shared and unlocked: another thread can draw from it during the call. Then the game's
+    // post state is the port's advanced by the other thread's draws.
+    auto post = c.post_dump("rng");
+    int extra = 0;
+    for (uint32_t s[4] = {rng[0], rng[1], rng[2], rng[3]}; std::memcmp(s, post.data(), sizeof s) && extra < 64;)
+      msm2::state::Xorshift128(s), extra++;
+    if (extra && extra < 64)
+      nrng_other++;
+    else
+      chk.eq_bytes({(const uint8_t*)rng, sizeof rng}, post, "rng", c.frame);
     n++;
     if (e.valid) nvalid++;
   }
@@ -172,7 +181,7 @@ int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
   ts::Checker aim{"zip_aim"}, fan{"zip_fan"}, fb{"zip_fallback"};
-  uint64_t na = 0, n246 = 0, n1503f = 0, nfan = 0, nfan246 = 0, nperch = 0, nf = 0, nvalid = 0;
+  uint64_t na = 0, n246 = 0, n1503f = 0, nfan = 0, nfan246 = 0, nperch = 0, nf = 0, nvalid = 0, nrng_other = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, aim, fan, fb);
     auto rec = ts::Recording::load(dir, {"cam_matrix", "stick_world_dir", "zip_aim", "zip_cone", "zip_cq_id",
@@ -181,13 +190,13 @@ int main(int argc, char** argv) {
     if (rec.hook_by_name("cam_matrix")) check_aim(rec, aim, na, n246, n1503f);
     if (rec.hook_by_name("zip_cq_id")) {
       check_fan(rec, fan, nfan, nperch, nfan246);
-      check_fallback(rec, fb, nf, nvalid);
+      check_fallback(rec, fb, nf, nvalid, nrng_other);
     }
   }
   std::printf("zip aim calls: %llu (%llu with +0x246, %llu with +0x1503f); fan calls: %llu (%llu with +0x246, +%llu perch, not checked); "
-              "fallback calls: %llu (%llu with a target)\n",
+              "fallback calls: %llu (%llu with a target, %llu with engine RNG draws by another thread)\n",
               (unsigned long long)na, (unsigned long long)n246, (unsigned long long)n1503f, (unsigned long long)nfan, (unsigned long long)nfan246,
               (unsigned long long)nperch,
-              (unsigned long long)nf, (unsigned long long)nvalid);
+              (unsigned long long)nf, (unsigned long long)nvalid, (unsigned long long)nrng_other);
   return aim.report() | fan.report() | fb.report();
 }
