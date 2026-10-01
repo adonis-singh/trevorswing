@@ -10,9 +10,13 @@ namespace gta {
 // the crossfade.
 void setMotionTaskNetwork(mv::Instance& ped, mv::Instance* net, float duration, uint32_t flags);
 
-// 0x1172cc0: `net` (null clears the slot) plays in ped.mrf's task slot over the motion tasks, blended over
-// `duration`; flags bit 0 merges it over the whole body (else blends it by weight 4ec37db1), bit 1 tag-syncs the
-// blend. The slot's frame filter (21e7299e) only shapes the pose and is not sent.
+// 0x1171d60: `net` (null clears the slot) plays in ped.mrf's task slot b9fcbe75 over the motion tasks, blended over
+// `duration`; flags bit 0 picks the merged state (else the blended one), bit 1 tag-syncs the blend, bits 2-4 set
+// flags 75e32e59 / 7c41cb1d / 69eff817. The filter (0c0a4a24) only shapes the pose and is not sent.
 void setTaskNetwork(mv::Instance& ped, mv::Instance* net, float duration, uint32_t flags);
+
+// 0x1172cc0: the same for the secondary slot c9b4499c over the task slot, blended by weight 4ec37db1; its filter
+// (21e7299e) is not sent either.
+void setSecondaryTaskNetwork(mv::Instance& ped, mv::Instance* net, float duration, uint32_t flags);
 
 }  // namespace gta

@@ -1,10 +1,12 @@
-// MoVE network evaluator (port-gta/src/mv_network.cpp) on onfoothuman.mrf, played by its parent pedmotion.mrf,
-// against GTA's own networks: every parameter the player's motion tasks send in a frame (mv_float / mv_flag / mv_bool
-// / mv_trig / mv_pair = ForceStateChange / mv_subnet, gta-re/hook/specs/mvparams.spec), and each network player's
-// clip set variable bindings (dumped in mv_float), goes into one pedmotion update with the frame's time step; the
-// onfoothuman outputs the motion task reads in the next frame (mv_getflag 0x16156b0, mv_getfloat 0x16157e0) must
-// equal the evaluator's outputs.
-// Data (gitignored): data/gta-re/mrf/{pedmotion,onfoothuman}.mvn (gta-re/mrf_export.py), data/gta-re/mrf/clipinfo_trevor.txt
+// MoVE network evaluator (port-gta/src/mv_network.cpp) on the player's ped.mrf, which plays pedmotion.mrf (and
+// through it onfoothuman.mrf) as its motion network and CTaskJump's taskjump.mrf in its task slot (port-gta
+// move_ped.cpp), against GTA's own networks: every parameter the player's motion tasks and CTaskJump send in a frame
+// (mv_float / mv_flag / mv_bool / mv_trig / mv_pair = ForceStateChange / mv_subnet / mv_motionnet / mv_tasknet /
+// mv_secondarynet, gta-re/hook/specs/mvparams.spec), and each network player's clip set variable bindings (dumped
+// in mv_float), goes into one ped update with the frame's time step; the onfoothuman outputs the motion task reads
+// in the next frame (mv_getflag 0x16156b0, mv_getfloat 0x16157e0) must equal the evaluator's outputs.
+// Data (gitignored): data/gta-re/mrf/{ped,pedmotion,onfoothuman,taskjump,upperbodyaimpitch}.mvn (gta-re/mrf_export.py),
+// data/gta-re/mrf/clipinfo_trevor.txt
 // (mrftool clipinfo <gta> move_p_m_two move_m@generic weapons@pistol@ move_action@generic@core
 // move_action@p_m_two@unarmed@core move_m@drunk@moderatedrunk move_m@drunk@slightlydrunk move_strafe@generic
 // weapons@pistol@pistol weapons@holster_1h move_jump), data/gta-re/mrf/clipsets.txt (mrftool clipsets <gta>).
@@ -16,6 +18,7 @@
 #include <set>
 #include <sstream>
 
+#include "gta/move_ped.h"
 #include "gta/mv_network.h"
 #include "gta_common.h"
 
@@ -126,16 +129,19 @@ struct In {
   uint64_t frame;
   // 0 float, 1 flag, 2 trigger, 3 getflag, 4 getfloat, 5 force state (id state, id2 state machine),
   // 6 clip set binding (id variable, id2 clip set), 7 aim insert (id clip set), 8 aim pitch (f),
-  // 9 new onfoothuman network player `np`, 10 pedmotion SubNetwork parameter `id` = network player `np`,
-  // 11 new pedmotion for CTaskMotionPed helper `pmh`, replacing the previous
+  // 9 new network player `np` (onfoothuman, or taskjump when `task`), 10 pedmotion SubNetwork parameter `id` =
+  // network player `np`, 11 new pedmotion for CTaskMotionPed helper `pmh`, 12 the ped's motion network = `pmh`'s
+  // pedmotion (f duration, id flags), 13 the ped's task network = `np` or none (f duration, id flags), 14 the ped's
+  // secondary task network cleared (f duration, id flags)
   int kind;
   uint32_t id;
   float f;
   bool b;
   uint32_t id2 = 0;
-  bool pm = false;   // sent to pedmotion (kinds 0, 1, 2, 5, 10, 11)
-  uint64_t np = 0;   // the onfoothuman network player an input goes to (kinds 0-7 when not pm, 9, 10)
-  uint64_t pmh = 0;  // pedmotion inputs: the CTaskMotionPed helper
+  bool pm = false;    // sent to pedmotion (kinds 0, 1, 2, 5, 10, 11, 12)
+  uint64_t np = 0;    // the network player an input goes to (kinds 0-7 when not pm, 9, 10, 13)
+  uint64_t pmh = 0;   // pedmotion inputs: the CTaskMotionPed helper
+  bool task = false;  // kind 9: a CTaskJump network player
 };
 
 // The network player's clip set variable bindings in an mv_float call (11-bucket map, chains of at most 2 nodes
@@ -173,9 +179,9 @@ std::vector<In> inputs(const ts::Recording& rec) {
   // CTaskMotionPed (functions 0x1910000-0x1920000) sends to pedmotion.mrf, onfoothuman's parent network.
   auto caller = [&](const ts::Call& c) { return ts::at<uint64_t>(c.pre_dump("ret"), 0) - rec.image_base; };
   auto pmCaller = [&](const ts::Call& c) { return caller(c) >= 0x1910000 && caller(c) < 0x1920000; };
-  // The on-foot motion task (0x1906000-0x1910000) sends to onfoothuman; the same hooks record CTaskJump's calls
-  // (0x19c0000-0x1a00000) to taskjump.mrf.
+  // The on-foot motion task (0x1906000-0x1910000) sends to onfoothuman, CTaskJump (0x19d0000-0x19e4000) to taskjump.
   auto ofhCaller = [&](const ts::Call& c) { return caller(c) >= 0x1906000 && caller(c) < 0x1910000; };
+  auto jumpCaller = [&](const ts::Call& c) { return caller(c) >= 0x19d0000 && caller(c) < 0x19e4000; };
   // An onfoothuman call goes to its helper's network player: the one of the helper's last SetFloat before the call,
   // or of its first (a new motion task reads its network before it first sends to it). gate_turns 1719: the old task
   // still reads its network in the frame the new task's network replaces it.
@@ -186,8 +192,17 @@ std::vector<In> inputs(const ts::Recording& rec) {
         if (x.id == def.id && def.phase == 0 && def.label == "npo") return x.addr;
     std::abort();
   };
-  for (auto& c : rec.calls("mv_float"))
-    if (ofhCaller(c)) nps[c.pre_regs().rcx][ix(c)] = npo(c);
+  std::set<uint64_t> taskNps, ofhNps;
+  for (auto& c : rec.calls("mv_float")) {
+    if (ofhCaller(c) || jumpCaller(c)) nps[c.pre_regs().rcx][ix(c)] = npo(c);
+    (jumpCaller(c) ? taskNps : ofhNps).insert(npo(c));
+  }
+  for (uint64_t n : taskNps)
+    if (ofhNps.count(n)) {
+      std::fprintf(stderr, "%s: network player %llx is both onfoothuman and taskjump\n", rec.path.c_str(),
+                   (unsigned long long)n);
+      std::abort();
+    }
   // The insert's request is the helper; it holds the new network player from then on (gate_jump 4652: the forced
   // state sent after the insert, before the frame's first SetFloat, starts the new network).
   for (auto& c : rec.calls("mv_insert")) nps[c.pre_regs().rcx][ix(c)] = ts::at<uint64_t>(c.pre_dump("req"), 0x10);
@@ -211,7 +226,7 @@ std::vector<In> inputs(const ts::Recording& rec) {
   for (auto& c : rec.calls("mv_subnet"))
     if (driven.count(c.pre_regs().rdx)) pmHelpers.insert(c.pre_regs().rcx);
   auto pedmotion = [&](const ts::Call& c) { return pmCaller(c) && pmHelpers.count(c.pre_regs().rcx); };
-  auto other = [&](const ts::Call& c) { return !pedmotion(c) && !ofhCaller(c); };
+  auto other = [&](const ts::Call& c) { return !pedmotion(c) && !ofhCaller(c) && !jumpCaller(c); };
   auto pmh = [&](const ts::Call& c) { return pedmotion(c) ? c.pre_regs().rcx : 0; };
   std::map<uint64_t, std::map<uint32_t, uint32_t>> bound;
   for (auto& c : rec.calls("mv_float")) {
@@ -248,6 +263,54 @@ std::vector<In> inputs(const ts::Recording& rec) {
     }
     v.push_back({ix(c), c.frame, 10, ts::at<uint32_t>(c.pre_dump("id"), 0), 0, false, 0, true, n, c.pre_regs().rcx});
   }
+  // The player's CMovePed is the one a player's pedmotion is set in, in a frame that pedmotion gets inputs; every
+  // ped's calls are recorded and network players' addresses are reused across peds (gate_jump 153 and 413).
+  std::map<uint64_t, std::map<uint64_t, uint64_t>> pmOfNp;  // network player -> frame -> CTaskMotionPed helper
+  for (auto& c : rec.calls("mv_float"))
+    if (pedmotion(c)) pmOfNp[npo(c)][c.frame] = c.pre_regs().rcx;
+  auto pmAt = [&](uint64_t n, uint64_t frame) -> uint64_t {
+    auto it = pmOfNp.find(n);
+    if (it == pmOfNp.end()) return 0;
+    auto f = it->second.find(frame);
+    return f == it->second.end() ? 0 : f->second;
+  };
+  std::set<uint64_t> moves;
+  for (auto& c : rec.calls("mv_motionnet"))
+    if (pmAt(c.pre_regs().rdx, c.frame)) moves.insert(c.pre_regs().rcx);
+  if (moves.size() != 1) {
+    std::fprintf(stderr, "%s: %zu player CMovePeds\n", rec.path.c_str(), moves.size());
+    std::abort();
+  }
+  const uint64_t move = *moves.begin();
+  for (auto& c : rec.calls("mv_motionnet"))
+    if (c.pre_regs().rcx == move) {
+      const uint64_t h = c.pre_regs().rdx ? pmAt(c.pre_regs().rdx, c.frame) : 0;
+      if (c.pre_regs().rdx && !h) {
+        std::fprintf(stderr, "frame %llu: motion network player %llx is not a pedmotion\n",
+                     (unsigned long long)c.frame, (unsigned long long)c.pre_regs().rdx);
+        std::abort();
+      }
+      v.push_back({ix(c), c.frame, 12, uint32_t(c.pre_regs().r9), c.pre_regs().xmm_f(2), false, 0, h != 0, 0, h});
+    }
+  for (auto& c : rec.calls("mv_tasknet"))
+    if (c.pre_regs().rcx == move) {
+      const uint64_t n = c.pre_regs().rdx;
+      if (n && !taskNps.count(n)) {
+        std::fprintf(stderr, "frame %llu: task network player %llx is not CTaskJump's\n", (unsigned long long)c.frame,
+                     (unsigned long long)n);
+        std::abort();
+      }
+      v.push_back({ix(c), c.frame, 13, uint32_t(c.pre_regs().r9), c.pre_regs().xmm_f(2), false, 0, false, n});
+    }
+  for (auto& c : rec.calls("mv_secondarynet"))
+    if (c.pre_regs().rcx == move) {
+      if (c.pre_regs().rdx) {
+        std::fprintf(stderr, "frame %llu: secondary task network player %llx\n", (unsigned long long)c.frame,
+                     (unsigned long long)c.pre_regs().rdx);
+        std::abort();
+      }
+      v.push_back({ix(c), c.frame, 14, uint32_t(c.pre_regs().r9), c.pre_regs().xmm_f(2), false});
+    }
   for (auto& c : rec.calls("mv_getflag"))
     v.push_back({ix(c), c.frame, 3, id(c), 0, (c.post_regs().rax & 0xff) != 0, 0, false, ofh(c)});
   for (auto& c : rec.calls("mv_getfloat"))
@@ -268,13 +331,15 @@ std::vector<In> inputs(const ts::Recording& rec) {
   }
   v.erase(v.begin(), std::find_if(v.begin(), v.end(), [&](const In& x) { return x.pm && x.frame == insert->frame; }));
   std::erase_if(v, [&](const In& x) { return x.frame + 1 >= rec.frames.back().index; });
-  // A network player is created (kind 9 onfoothuman, 11 pedmotion) before its first input or insert.
+  // A network player is created (kind 9 onfoothuman, 11 pedmotion) before its first input or insert; a motion network
+  // set is a new pedmotion, whose CTaskMotionPed may reuse an earlier one's address (gate_jump 875).
   std::vector<In> out;
   std::set<uint64_t> seen, seenPm;
   for (auto& x : v) {
+    if (x.kind == 12) seenPm.erase(x.pmh);
     if (x.pm && seenPm.insert(x.pmh).second) out.push_back({x.index, x.frame, 11, 0, 0, false, 0, true, 0, x.pmh});
-    if ((!x.pm || x.kind == 10) && x.kind != 8 && seen.insert(x.np).second)
-      out.push_back({x.index, x.frame, 9, 0, 0, false, 0, false, x.np});
+    if ((!x.pm || x.kind == 10) && x.kind != 8 && x.np && seen.insert(x.np).second)
+      out.push_back({x.index, x.frame, 9, 0, 0, false, 0, false, x.np, 0, taskNps.count(x.np) > 0});
     out.push_back(x);
   }
   return out;
@@ -284,22 +349,31 @@ std::vector<In> inputs(const ts::Recording& rec) {
 // parameters sent in frame f runs in frame f+1 (tag synchronizer calls, mvsync.spec): it moves by FRAME f+2's dt.
 float frameDt(const ts::Recording& rec, uint64_t f) { return ts::at<float>(rec.frame(f + 2).dt, 0); }
 
-// One session's networks: pedmotion, the onfoothuman network players it plays (by address, all kept: a crossfade
-// still updates the old one) with their clip set bindings, and the aim sub-networks inserted into them. Declared in
-// dependency order: each instance reads the members above it.
+gta::mv::ClipLookup noClips(const char* net) {
+  return [net](uint32_t var, uint32_t clip) -> const gta::mv::ClipData* {
+    std::fprintf(stderr, "%s clip %08x (variable %08x)\n", net, clip, var);
+    std::abort();
+  };
+}
+
+struct Networks {
+  gta::mv::Network ped, pm, ofh, task, aim;
+};
+
+// One session's networks: the ped's ped.mrf, the pedmotion networks set in it, the onfoothuman and taskjump network
+// players (by address, all kept: a crossfade still updates the old one) with their clip set bindings, and the aim
+// sub-networks inserted into them. Declared in dependency order: each instance reads the members above it.
 struct Player {
   const Clips& clips;
-  const gta::mv::Network& net;
-  const gta::mv::Network& aimNet;
-  const gta::mv::Network& pmNet;
+  const Networks& nets;
   std::map<uint64_t, std::map<uint32_t, uint32_t>> bound;
   std::vector<std::unique_ptr<gta::mv::Instance>> aims;
   std::map<uint64_t, std::unique_ptr<gta::mv::Instance>> ofh;
-  std::map<uint64_t, std::unique_ptr<gta::mv::Instance>> pms;  // by CTaskMotionPed helper
-  gta::mv::Instance* pm = nullptr;                              // the current CTaskMotionPed's, the one updated
+  std::vector<std::unique_ptr<gta::mv::Instance>> pmsAll;  // a replaced pedmotion still plays in a leaving state
+  std::map<uint64_t, gta::mv::Instance*> pms;              // by CTaskMotionPed helper
+  gta::mv::Instance ped;
 
-  Player(const gta::mv::Network& pmNet, const gta::mv::Network& net, const gta::mv::Network& aimNet, const Clips& c)
-      : clips(c), net(net), aimNet(aimNet), pmNet(pmNet) {}
+  Player(const Networks& n, const Clips& c) : clips(c), nets(n), ped(n.ped, noClips("ped")) {}
   gta::mv::Instance& of(uint64_t np) const { return *ofh.at(np); }
   gta::mv::Instance& to(const In& x) const { return x.pm ? *pms.at(x.pmh) : of(x.np); }
 
@@ -309,16 +383,16 @@ struct Player {
       case 9: {
         auto& b = bound[x.np] = kWeaponBindings;
         ofh[x.np] = std::make_unique<gta::mv::Instance>(
-            net, [&c = clips, &b](uint32_t var, uint32_t clip) -> const gta::mv::ClipData* { return c.get(b, var, clip); });
+            x.task ? nets.task : nets.ofh,
+            [&c = clips, &b](uint32_t var, uint32_t clip) -> const gta::mv::ClipData* { return c.get(b, var, clip); });
         return;
       }
       case 11:
-        pm = (pms[x.pmh] = std::make_unique<gta::mv::Instance>(
-                  pmNet, [](uint32_t var, uint32_t clip) -> const gta::mv::ClipData* {
-                    std::fprintf(stderr, "pedmotion clip %08x (variable %08x)\n", clip, var);
-                    std::abort();
-                  })).get();
+        pms[x.pmh] = pmsAll.emplace_back(std::make_unique<gta::mv::Instance>(nets.pm, noClips("pedmotion"))).get();
         return;
+      case 12: gta::setMotionTaskNetwork(ped, x.pmh ? pms.at(x.pmh) : nullptr, x.f, x.id); return;
+      case 13: gta::setTaskNetwork(ped, x.np ? &of(x.np) : nullptr, x.f, x.id); return;
+      case 14: gta::setSecondaryTaskNetwork(ped, nullptr, x.f, x.id); return;
       case 10: to(x).setNetwork(x.id, &of(x.np)); return;
       case 0: to(x).setFloat(x.id, x.f); return;
       case 1: to(x).setFlag(x.id, x.b); return;
@@ -328,7 +402,7 @@ struct Player {
       case 7: {
         auto lookup = [&c = clips, b = std::map<uint32_t, uint32_t>{{kAimDefault, x.id}}](
                           uint32_t var, uint32_t clip) -> const gta::mv::ClipData* { return c.get(b, var, clip); };
-        aims.push_back(std::make_unique<gta::mv::Instance>(aimNet, lookup));
+        aims.push_back(std::make_unique<gta::mv::Instance>(nets.aim, lookup));
         of(x.np).trigger(kAimTrigger);
         of(x.np).setNetwork(kAimNetwork, aims.back().get());
         return;
@@ -349,9 +423,8 @@ struct Player {
 int main(int argc, char** argv) {
   if (argc < 3) return 2;
   std::string data = std::string(argv[1]) + "/..";
-  auto pmNet = gta::mv::Network::load(data + "/gta-re/mrf/pedmotion.mvn");
-  auto net = gta::mv::Network::load(data + "/gta-re/mrf/onfoothuman.mvn");
-  auto aimNet = gta::mv::Network::load(data + "/gta-re/mrf/upperbodyaimpitch.mvn");
+  auto load = [&](const char* n) { return gta::mv::Network::load(data + "/gta-re/mrf/" + n + ".mvn"); };
+  const Networks nets{load("ped"), load("pedmotion"), load("onfoothuman"), load("taskjump"), load("upperbodyaimpitch")};
   auto clips = loadClips(data + "/gta-re/mrf/clipinfo_trevor.txt", data + "/gta-re/mrf/clipsets.txt");
 
   if (std::string(argv[2]) == "trace") {
@@ -359,7 +432,7 @@ int main(int argc, char** argv) {
     uint64_t a = argc > 5 ? std::stoull(argv[4]) : 0, b = argc > 5 ? std::stoull(argv[5]) : ~0ull;
     std::vector<uint32_t> shown;  // float parameters to print
     for (int i = 6; i < argc; i++) shown.push_back(std::stoul(argv[i], nullptr, 16));
-    Player p(pmNet, net, aimNet, clips);
+    Player p(nets, clips);
     auto in = inputs(rec);
     std::vector<uint32_t> prev;
     std::map<uint32_t, bool> flags;
@@ -384,14 +457,17 @@ int main(int argc, char** argv) {
         else if (x.kind == 9) std::snprintf(buf, sizeof buf, " new:%llx", (unsigned long long)x.np);
         else if (x.kind == 10) std::snprintf(buf, sizeof buf, " net:%08x=%llx", x.id, (unsigned long long)x.np);
         else if (x.kind == 11) std::snprintf(buf, sizeof buf, " newpm:%llx", (unsigned long long)x.pmh);
+        else if (x.kind == 12) std::snprintf(buf, sizeof buf, " motion:%llx/%.3g/%x", (unsigned long long)x.pmh, x.f, x.id);
+        else if (x.kind == 13) std::snprintf(buf, sizeof buf, " task:%llx/%.3g/%x", (unsigned long long)x.np, x.f, x.id);
+        else if (x.kind == 14) std::snprintf(buf, sizeof buf, " secondary:-/%.3g/%x", x.f, x.id);
         else if (x.kind == 3) std::snprintf(buf, sizeof buf, " get:%08x=%d(%d)", x.id, x.b, p.of(x.np).getFlag(x.id));
         else std::snprintf(buf, sizeof buf, " getf:%08x=%.3g(%.3g)", x.id, x.f, p.of(x.np).getFloat(x.id));
         if ((x.kind == 0 || x.kind == 4 || x.kind == 8) && !std::count(shown.begin(), shown.end(), x.id)) continue;
         if (x.pm && x.kind != 10) line += " pm";
         line += buf;
       }
-      p.pm->update(frameDt(rec, f));
-      auto states = p.pm->activeStates();
+      p.ped.update(frameDt(rec, f));
+      auto states = p.ped.activeStates();
       if (f < a || f > b || (states == prev && line.empty())) continue;
       prev = states;
       std::printf("%llu%s\n  states:", (unsigned long long)f, line.c_str());
@@ -403,7 +479,7 @@ int main(int argc, char** argv) {
 
   gtatest::Coverage cov;
   int rc = gtatest::run("mv_network", "mv_getflag", argc, argv, [&](const ts::Recording& rec, ts::Checker& chk) {
-    Player p(pmNet, net, aimNet, clips);
+    Player p(nets, clips);
     auto in = inputs(rec);
     uint64_t updated = ~0ull;
     std::map<std::pair<uint32_t, float>, int> tally;  // mismatches by (id, GTA's value)
@@ -423,14 +499,14 @@ int main(int argc, char** argv) {
             if (!ok && chk.failed <= 30) {
               std::printf("    id %08x want %g got %g; states", x.id, x.kind == 3 ? double(x.b) : x.f,
                           x.kind == 3 ? double(p.of(x.np).getFlag(x.id)) : p.of(x.np).getFloat(x.id));
-              for (uint32_t s : p.pm->activeStates()) std::printf(" %08x", s);
+              for (uint32_t s : p.ped.activeStates()) std::printf(" %08x", s);
               std::printf("\n");
             }
             break;
           }
         }
       }
-      p.pm->update(frameDt(rec, f));
+      p.ped.update(frameDt(rec, f));
       updated = f;
     }
     for (auto& [k, n] : tally) std::printf("  mismatches id %08x want %g: %d\n", k.first, k.second, n);

@@ -698,7 +698,11 @@ struct Eval {
       case NodeType::SubNetwork:
         if (auto it = I.networks_.find(n.subnet_param); !leaving && it != I.networks_.end()) in.sub = it->second;
         if (in.sub) {
-          if (in.sub->steppedIn_ == g_update) fail("sub-network updated twice in one update");
+          if (in.sub->steppedIn_ == g_update) {
+            char m[64];
+            std::snprintf(m, sizeof m, "sub-network %08x updated twice in one update", n.subnet_param);
+            fail(m);
+          }
           in.sub->steppedIn_ = g_update;
           in.sub->step(dt, w);
         }

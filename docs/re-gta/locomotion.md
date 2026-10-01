@@ -443,15 +443,19 @@ checks against GTA's outputs:
   gate_jump's mv_state, land state d4d6e7a9 entered at 4613 playing move_jump/jump_land_r, 1.1 s, heels 0.193,
   0.498, 0.780). It fades out linearly over ~0.35 s (weight down by dt/0.35 per frame) and the new onfoothuman's
   clips are tag-synced to the land clip (GTA synchronizer d5cf308 at gate_jump 4652, d5e0988 at sync_jump 649).
-  The slot is in the ped's root network ped.mrf (CMovePed, `move_ped.cpp`): inlined state machine c9b4499c (its
-  trigger) holds state 9e051da9 (no task, Tail to the motion side), e3321578 (Blend b312fb67 of Tail and SubNetwork
-  d6b53085 by weight 4ec37db1, filter 21e7299e) and c37595a1 (Merge 4a94ea51 of d6b53085 over Tail, Tag-synced on
-  the heels, child 1 immutable); transitions take duration parameter bccc20b8 and are Tag-synced when ba9ad64c is
-  set. 0x1172cc0(move, network player, duration, flags, &filter id) sends them: ba9ad64c = flags bit 1, bccc20b8 =
-  duration, trigger c9b4499c, 21e7299e, 4ec37db1 = 1, then for a null player de513dcb, else c37595a1 = flags bit 0,
-  dcd89684 = not bit 0 and d6b53085 = the player's network ([np+0x1f8]); move+0x488 keeps the player. 0x11738a0
-  (move, helper, duration, flags) clears the slot with it when the helper's player is move+0x488; CTaskJump clears
-  at 0x19dc53c / 0x19e0e74 with [img+0x47d8f6c]. The motion side is ped.mrf's state machine 48aba729, two states
+  The slot is in the ped's root network ped.mrf (CMovePed, `move_ped.cpp`): inlined state machine b9fcbe75 (its
+  trigger) over the motion side holds state 5ccc204d (no task, Tail), e3cd118e (AddSubtract of a Blend of Tail and
+  SubNetwork af53ded1, entered on flag 3c8d4f86) and 2a6f6cbf (the same shape, entered on fcfb175a); transitions
+  take duration parameter 1cd2c3fb and are Tag-synced when 5dda6169 is set. 0x1171d60(move, network player,
+  duration, flags, &filter id) sends 5dda6169 / 75e32e59 / 7c41cb1d / 69eff817 = flags bits 1-4, 1cd2c3fb =
+  duration, filter 0c0a4a24 (unless the id is [img+0x47a06a4]), trigger b9fcbe75, then for a null player 6e217726,
+  else 3c8d4f86 = not bit 0, fcfb175a = bit 0 and af53ded1 = the player's network ([np+0x1f8]); move+0x480 keeps
+  the player. CTaskJump sets it at 0x19dd634 and clears it through 0x1172c40 (calls it with null when the helper's
+  player is move+0x480). A second slot above it, inlined state machine c9b4499c (states 9e051da9 no task, e3321578
+  Blend b312fb67 of Tail and SubNetwork d6b53085 by weight 4ec37db1 with filter 21e7299e, c37595a1 Merge 4a94ea51),
+  is set the same way by 0x1172cc0 (ba9ad64c = bit 1, bccc20b8 = duration, 4ec37db1 = 1, de513dcb / dcd89684 /
+  c37595a1, move+0x488); the scripted animation task uses it, CTaskJump does not (0 calls in gate_jump with the
+  traversal host disarmed). The motion side is ped.mrf's state machine 48aba729, two states
   each playing SubNetwork motiontasks; 0x11707d0(move, network player, duration, flags) sends 0ef37865 = flags bit
   0 (Tag sync), 03ff540d = duration, trigger MOTION (cf5665ac) and motiontasks = [np+0x1f8]; CTaskMotionPed calls
   it at 0x191270b. In the frame of every insert GTA

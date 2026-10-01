@@ -1,16 +1,14 @@
 # Move-network parameters the player's on-foot motion task (functions 0x1906000-0x1910000, helper = task+0x130,
 # ped = task+0x10) sends to onfoothuman.mrf, CTaskMotionPed (functions 0x1910000-0x1920000, helper = task+0x160,
 # ped = task+0x10) to pedmotion.mrf, its parent network (docs/re-gta/locomotion.md, Move network), and CTaskJump
-# (functions in 0x19c0000-0x1a00000, helper = task+0x220 at the clears 0x19dc53c / 0x19e0e74, a helper at +0x128 of
-# another base sends trigger a05eca5b at 0x19df6d0) to taskjump.mrf. id = the joaat hash.
+# (functions 0x19d0000-0x19e4000, helper = task+0x128, ped = task+0x10) to taskjump.mrf. id = the joaat hash.
 # SetFloat(helper, &id, xmm2 value). Also the network player's clip set variable bindings (getter 0x15c95c0,
 # setter 0x15d7850): cs_h = bucket array, u16 bucket count at [helper+0x10]+0x1e0; cs<i> / cs<i>n = first and
 # second node {u32 variable, u32 clip set, next} of bucket i (11 buckets seen live).
 hook mv_float 162d380
-  callers 1906000-1920000 19c0000-1a00000
+  callers 1906000-1920000 19d0000-19e4000
   when [rcx-0x120] == [[img+0x434a958]+8]
   when [rcx-0x150] == [[img+0x434a958]+8]
-  when [rcx-0x210] == [[img+0x434a958]+8]
   when [rcx-0x118] == [[img+0x434a958]+8]
   pre regs
   pre ret rsp 8
@@ -43,10 +41,9 @@ hook mv_float 162d380
   max_calls_per_frame 64
 # SetFlag(helper, dl value, &id)
 hook mv_flag 162d430
-  callers 1906000-1920000 19c0000-1a00000
+  callers 1906000-1920000 19d0000-19e4000
   when [rcx-0x120] == [[img+0x434a958]+8]
   when [rcx-0x150] == [[img+0x434a958]+8]
-  when [rcx-0x210] == [[img+0x434a958]+8]
   when [rcx-0x118] == [[img+0x434a958]+8]
   pre regs
   pre ret rsp 8
@@ -112,10 +109,9 @@ hook mv_insert 1631220
   max_calls_per_frame 16
 # SendTrigger(helper, &id)
 hook mv_trig 1615400
-  callers 1906000-1920000 19c0000-1a00000
+  callers 1906000-1920000 19d0000-19e4000
   when [rcx-0x120] == [[img+0x434a958]+8]
   when [rcx-0x150] == [[img+0x434a958]+8]
-  when [rcx-0x210] == [[img+0x434a958]+8]
   when [rcx-0x118] == [[img+0x434a958]+8]
   pre regs
   pre ret rsp 8
@@ -145,7 +141,6 @@ hook mv_getfloat 16157e0
 # network player, to tell the onfoothuman helper from other tasks' helpers at the same offset.
 hook mv_clip 162d2c0
   when [rcx-0x120] == [[img+0x434a958]+8]
-  when [rcx-0x210] == [[img+0x434a958]+8]
   pre regs
   pre ret rsp 8
   pre id r8 4
@@ -191,29 +186,29 @@ hook mv_aim_release 162d110
   max_calls_per_frame 16
 # (helper, &id, &id2)
 hook mv_pair 16154b0
-  callers 1906000-1920000 19c0000-1a00000
+  callers 1906000-1920000 19d0000-19e4000
   when [rcx-0x120] == [[img+0x434a958]+8]
   when [rcx-0x150] == [[img+0x434a958]+8]
-  when [rcx-0x210] == [[img+0x434a958]+8]
   when [rcx-0x118] == [[img+0x434a958]+8]
   pre regs
   pre ret rsp 8
   pre id rdx 4
   pre id2 r8 4
   max_calls_per_frame 16
-# The ped's task network (ped.mrf SubNetwork D6B53085 under Blend B312FB67, weight parameter 4EC37DB1): 0x1172cc0(rcx
-# move, rdx network player or 0, xmm2 blend duration, r9d flags, [rsp+0x28] &id). 0x11738a0(move, rdx helper, xmm2,
-# r9d) clears it (calls 0x1172cc0 with 0) when the helper's player is the current one (move+0x488); CTaskJump clears
-# with [img+0x47d8f6c] at 0x19dc53c and 0x19e0e74. The land clip fades out linearly over 0.35 s (gate_jump 4652).
-hook mv_tasknet 1172cc0
+# The ped's networks in ped.mrf (CMovePed, port-gta move_ped.cpp): rcx move, rdx network player or 0, xmm2 blend
+# duration, r9d flags. 0x11707d0 sets the motion network (SubNetwork motiontasks; CTaskMotionPed at 0x191270b),
+# 0x1171d60 the task network (slot b9fcbe75, SubNetwork af53ded1; CTaskJump at 0x19dd634, cleared through 0x1172c40)
+# and 0x1172cc0 the secondary task network (slot c9b4499c, SubNetwork d6b53085; [rsp+0x28] &filter id; the scripted
+# animation task). Every ped's calls are recorded.
+hook mv_motionnet 11707d0
   pre regs
   pre ret rsp 8
-  pre id [rsp+0x28] 4
-  pre cur rcx+0x488 8
   max_calls_per_frame 16
-hook mv_taskclear 11738a0
+hook mv_tasknet 1171d60
   pre regs
   pre ret rsp 8
-  pre np rdx+0x10 8
-  pre cur rcx+0x488 8
+  max_calls_per_frame 16
+hook mv_secondarynet 1172cc0
+  pre regs
+  pre ret rsp 8
   max_calls_per_frame 16
