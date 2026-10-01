@@ -116,6 +116,8 @@ Vec3 ClosestPolylineWorld(const CurveXform& x, const Vec3& p, float* t, float* d
 Vec3 ClosestSplineWorld(const CurveXform& x, const Vec3& p, float* t, float* dist, int32_t iters);
 Vec3 ClosestToSegmentWorld(const CurveXform& x, const Vec3& a, const Vec3& b, float* t, float* dist,
                            int32_t iters);
+// 0x394bc0: Eval(x.curve, t) through x.m.
+Vec3 PointWorld(const CurveXform& x, float t);
 
 // ---- LedgePathHunter -------------------------------------------------------------------------------
 constexpr int kLists = 9;
@@ -178,6 +180,12 @@ bool BoundsCheck(const CurveXform* xf, const Vec3& P, const ListLimits& l);
 // Closest point, tangent and the along / perpendicular / vertical-band tests for one candidate whose entity
 // has a LedgePath component. true: *e is the list entry (e->f00 untouched).
 bool Accept(const CurveXform& cand, const Vec3& P, const ListLimits& l, uint64_t handle, Entry* e);
+// LedgeRef refresh 0xfa9d80 (all LedgeRef copies 0xfa51b0..0xfaa0a0 call it): recomputes point, tangent and
+// side of `e` at e.t on the curve of `x`, the entity `e.handle` resolves to. point = PointWorld + extra +
+// jointOffset; tangent is world, normalized, negated when e.flag. jointOffset is 0xf9bf20 on the entity's
+// LedgePath component: its animated joint position minus component +0x68 when component +0x86 bit 1 is set
+// and the joint resolves, else 0 (also 0 without a LedgePath component).
+void RefreshEntry(Entry& e, const CurveXform& x, const Vec3& jointOffset);
 
 // The candidate's entity as the filler sees it: 0x28a8970 resolves the handle at R +0x68, the LedgePath
 // component lookup 0x29becd0 (ClassInfo 0xb1f8b70), and the entity handle 0x34d2b10.

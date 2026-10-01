@@ -1,4 +1,5 @@
-// LedgePathHunter list filler 0xfa1bb0 (per list: candidate filter and entry), side vector 0xfa5e20.
+// LedgePathHunter list filler 0xfa1bb0 (per list: candidate filter and entry), side vector 0xfa5e20, LedgeRef
+// refresh 0xfa9d80.
 #include "msm2/ledge.h"
 
 namespace msm2::ledge {
@@ -89,6 +90,20 @@ bool Accept(const CurveXform& x, const Vec3& P, const ListLimits& l, uint64_t ha
   e->t = t;
   e->flag = 0;
   return true;
+}
+
+void RefreshEntry(Entry& e, const CurveXform& x, const Vec3& jointOffset) {
+  const Vec3 p = PointWorld(x, e.t);
+  e.point = {float((sf(p.x) + e.extra.x) + jointOffset.x), float((sf(p.y) + e.extra.y) + jointOffset.y),
+             float((sf(p.z) + e.extra.z) + jointOffset.z)};
+  const Vec3 tl = Tangent(x.curve, e.t);
+  const Mat4& m = x.m;
+  Vec3 T = Norm({float((sf(tl.y) * m.r[1].x + sf(tl.x) * m.r[0].x) + sf(tl.z) * m.r[2].x),
+                 float((sf(tl.y) * m.r[1].y + sf(tl.x) * m.r[0].y) + sf(tl.z) * m.r[2].y),
+                 float((sf(tl.y) * m.r[1].z + sf(tl.x) * m.r[0].z) + sf(tl.z) * m.r[2].z)});
+  if (e.flag) T = {float(-sf(T.x)), float(-sf(T.y)), float(-sf(T.z))};
+  e.tangent = T;
+  e.side = Side(T);
 }
 
 int FillList(const ListLimits& l, const Vec3& P, const CurveXform* const* cands, int n, EntityLookup& world,

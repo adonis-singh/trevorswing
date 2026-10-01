@@ -290,5 +290,6 @@ Vec3 ClosestToSegmentWorld(const CurveXform& x, const Vec3& a, const Vec3& b, fl
   const Mat4 inv = InverseAffine(x.m);
   return Xform(x.m, ClosestToSegment(x.curve, Xform(inv, a), Xform(inv, b), t, dist, iters));
 }
+Vec3 PointWorld(const CurveXform& x, float t) { return Xform(x.m, Eval(x.curve, t)); }
 
 }  // namespace msm2::ledge
