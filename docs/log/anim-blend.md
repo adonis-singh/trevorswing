@@ -96,6 +96,18 @@ Graph test with the new-instance probes run under their recorded tag set (2026-1
 swing processor queries 33292/33292 exact (corners_turns, high_swings, peter_zip_wings are Peter), event times
 120/120, approx 9230/10509.
 
+Random picks (not ported; the port's Pick callback returns 0 and such instances count as approx). Both use the
+xorshift128 0x307ebd0 at the pointer instance +0x3b8:
+- random select node 0x28dd0a0: with a weight table (+0x2e != 0xffff) r = (u32 rand) >> 16 walked down the u16
+  weights; else k = (rand * n) >> 32; k = min(k, n - 1).
+- clip node lookup 0x28dbef0 -> 0x28f87c0 -> group lookup 0x28f70b0 (tags at instance +0x58 when flag bit 25 or
+  byte +0x36c, else the graph's set [instance +0x50]; 0xfe3ea8d6 matches any value): entry by RandInt 0x28f80b0
+  (rng, lo, hi inclusive, (rand * (hi - lo + 1)) >> 32 + lo) when several match; variant by 0x28f7e80 ->
+  0x28f7d90: entry byte +8 bit 0 = uniform, else u8 weights after the variant keys (sum u16 +0xe); with a last
+  pick (+0xb != 0xff) it draws from the other n - 1 variants. The last pick is written back into the animset's
+  entry (+0xb), so it is state shared by every instance.
+Exact picks need the RNG state at instance creation and the entries' last picks recorded.
+
 Hero of a session: `msm2.py record --hero` only labels session.json; the save picks the hero (midtown is Miles,
 peter_tower Peter). dev/anim-blend-ia2 was recorded on midtown and is Miles (relabelled).
 
