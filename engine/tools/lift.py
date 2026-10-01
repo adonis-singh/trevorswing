@@ -2,7 +2,7 @@
 """Mechanical translation of one GTA5_Enhanced function (x86-64, SSE subset) into C++ with SSE intrinsics.
 
   python3 engine/tools/lift.py <rva> <c++ name> <signature> [--call RVA=STMT ...] [--icall SLOT_RVA=STMT ...]
-      [--global RVA=EXPR ...] [--site CALL_INSN_RVA=STMT|@RVA ...] [--follow] [--check] [--gs EXPR] [--stack BYTES] > out.inc
+      [--global RVA=EXPR ...] [--site CALL_INSN_RVA=STMT|@RVA,... ...] [--follow] [--check] [--gs EXPR] [--stack BYTES] > out.inc
 
 Every instruction reachable from the entry through jumps (so chunks the obfuscation scattered and chained with jmp,
 and its fake return / fake jump patterns, see function_insns) becomes one statement over a register file
@@ -12,8 +12,9 @@ become copies of the image's constant data; other rip operands (game state) addr
 (engine/src/core/lifted/runtime.h). Direct calls (and tail jumps to another .pdata entry) become their --call
 statement, or with --follow the lifted callee on the shared register file; calls through import slots become their
 --icall statement or the Wine ucrtbase function (CRT); --site maps any call instruction (virtual calls) to a
-statement or, as @RVA, to the lifted function at RVA. Anything else (unmapped indirect calls, jump tables,
-unsupported instructions) aborts; --check lists every function of the tree that does not translate.
+statement or, as @RVA,RVA,..., to whichever of those lifted functions its target is at run time (liftCode of the
+loaded code pointer; any other target is fatal). Anything else (unmapped indirect calls, jump tables, unsupported
+instructions) aborts; --check lists every function of the tree that does not translate.
 
 --gs EXPR: gs-relative operands (TEB fields, e.g. the TLS array at gs:[0x58]) address EXPR + displacement.
 --stack: size of the translation's private stack (default 0x2000; entry rsp 0x1000 below its top, the top 0x1000
@@ -258,6 +259,9 @@ class Lifter:
         E = self.emit
         rva = i.address - BASE
         if m in ("nop",) or m.startswith("nop"):
+            return
+        if m in ("int3", "ud2"):
+            E("std::abort();")
             return
         if m in ("movaps", "movups", "movdqa", "movdqu"):
             d, s = ops
@@ -601,7 +605,15 @@ class Lifter:
             op = ops[0]
             if rva in self.sites:
                 st = self.sites[rva]
-                E(self.callee(int(st[1:], 16), rva) if st.startswith("@") else st)
+                if st.startswith("@"):
+                    if op.type != x86.X86_OP_MEM:
+                        raise SystemExit(f"--site @ at 0x{rva:x} needs a call through memory")
+                    cases = " ".join(f"case {t:#x}: {self.callee(t, rva)} break;"
+                                     for t in (int(a, 16) for a in st[1:].split(",")))
+                    E(f"switch (liftCode(rd<uint64_t>({self.addr(i, op)}))) {{ {cases} "
+                      f"default: liftBadTarget({rva:#x}, liftCode(rd<uint64_t>({self.addr(i, op)}))); }}")
+                else:
+                    E(st)
                 return
             if op.type == x86.X86_OP_IMM:
                 E(self.callee(op.imm - BASE, rva))

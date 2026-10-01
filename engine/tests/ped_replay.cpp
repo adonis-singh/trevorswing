@@ -190,6 +190,7 @@ int main(int argc, char** argv) {
         }
 
         liftImageBase = rec.image_base;
+        tse::replay::setImage(rec.image_base);
         g_probe = !rec.hook_by_name("pp_q1b5f3d0");
         std::map<std::string, std::vector<ts::Call>> answers;
         for (const char* h : {"pp_camheading", "pp_camheading2", "pp_q1b5f3d0", "pp_q1b806f0"})

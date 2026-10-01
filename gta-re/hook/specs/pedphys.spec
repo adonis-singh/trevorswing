@@ -84,8 +84,15 @@ hook pp_apply 1b610b0
   pre regs
   pre ped rcx 0x1a00
   pre collider r8 0x400
+  pre motion_task [rcx+0x1898] 0x400
+  pre ped_inst [rcx+0x30] 0x200
+  pre ped_archetype [[rcx+0x30]+0x10] 0x100
+  pre ped_1298 [rcx+0x1298] 0x100
+  pre ped_ef0_130 [rcx+0xef0+0x130] 0x40
+  pre g4816b50 img+0x4816b50 0x40
   post ped @rcx 0x1a00
   post collider @r8 0x400
+  post motion_task [@rcx+0x1898] 0x400
   max_calls_per_frame 4
 # post-simulation write-back CPed vf +0x370 0x1b42d00 (heading +0x560, SetMatrix 0xc435e0)
 hook pp_post 1b42d00

@@ -11,17 +11,21 @@
 
 // G(rva): address of GTA .data/.bss/.idata at rva (operands without a --global): in replay tests the game's own
 // address (image base of the recording + rva, found in the recorded dumps), in the engine its copy of that state.
+// liftCode(p): RVA of a GTA code pointer read from game memory (vtable slots), for virtual call dispatch.
 #ifdef TSE_LIFT_REPLAY
 uint64_t liftMap(uint64_t a, size_t n);
 void liftHostRange(const void* p, size_t n);
 inline uint64_t P(uint64_t a, size_t n = 4) { return liftMap(a, n); }
 extern uint64_t liftImageBase;
 inline uint64_t G(uint64_t rva) { return liftImageBase + rva; }
+inline uint64_t liftCode(uint64_t p) { return p - liftImageBase; }
 #else
 inline uint64_t P(uint64_t a, size_t = 4) { return a; }
 inline void liftHostRange(const void*, size_t) {}
 uint64_t G(uint64_t rva);
+uint64_t liftCode(uint64_t p);
 #endif
+[[noreturn]] void liftBadTarget(uint64_t site, uint64_t target);
 
 // Wine builtin ucrtbase math (GE-Proton 11-3), the CRT the reference game runs with: port/math and port/camera.
 float crtSinf(float x);

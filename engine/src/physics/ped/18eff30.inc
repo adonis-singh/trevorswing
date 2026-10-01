@@ -1082,7 +1082,7 @@ L18f0688:
     // 18f068b: mov rcx, rdi
     g[1] = (g[7] & ~0ull);
     // 18f068e: call qword ptr [rax + 0x388]
-    g[4] -= 8; f1b826c0(c); g[4] += 8;
+    switch (liftCode(rd<uint64_t>((g[0] + 0x388ull)))) { case 0x1b826c0: g[4] -= 8; f1b826c0(c); g[4] += 8; break; default: liftBadTarget(0x18f068e, liftCode(rd<uint64_t>((g[0] + 0x388ull)))); }
     // 18f0694: xorps xmm7, xmm7
     x[7] = _mm_setzero_ps();
     // 18f0697: blendps xmm7, xmmword ptr [rax], 7

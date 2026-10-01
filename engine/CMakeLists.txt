@@ -93,6 +93,7 @@ target_link_libraries(tse_game tse_traversal tse_render)
 # the translations' memory mapped to the recorded dumps (TSE_LIFT_REPLAY).
 add_executable(tse_ped_replay tests/ped_replay.cpp tests/lift_replay.cpp src/physics/ped/prestep.cpp
                               src/physics/ped/motion_task.cpp src/core/lifted/crt.cpp)
-target_compile_definitions(tse_ped_replay PRIVATE TSE_LIFT_REPLAY)
+target_compile_definitions(tse_ped_replay PRIVATE TSE_LIFT_REPLAY
+                           TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_ped_replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../port/include)
 target_link_libraries(tse_ped_replay tsrec msm2port)

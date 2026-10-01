@@ -12,6 +12,9 @@
 
 namespace tse::replay {
 
+// The read-only sections of data/gta-re/GTA5_Enhanced.dump.exe (code, vtables, constants) at the recording's
+// image base; reads there are served after the recorded regions and are not misses.
+void setImage(uint64_t imageBase);
 void clearMemory();                                        // drops regions (not host ranges) and misses
 void addRegion(uint64_t gtaAddr, std::span<const uint8_t> bytes);
 void addDumps(const ts::CallRecord& rec);                  // every readable memory dump of the record
