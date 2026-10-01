@@ -103,7 +103,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
                                  wr::WallRunExitCalls,
                                  wr::WallRunRemoteCalls,
                                  wr::WallRunEntryCalls,
-                                 wr::WallJumpCalls {
+                                 wr::WallJumpCalls,
+                                 wr::WallRunJumpCalls {
     std::unique_ptr<WallRunTuning> t;
     WallProbeWorld pw;
     HostWallHunter hunter;
@@ -264,7 +265,12 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
 
     // WallRunExits: the states the host runs are the wall jump's HeroStateJump; the others decline.
     bool TrySwim() override { return false; }
-    bool TryWallRunJump(const Vec3&, const Vec3&, float) override { return false; }
+    bool TryWallRunJump(const Vec3& normal, const Vec3& velDir, float speed) override {
+        const msm2::state::TransitionManager& m = tm();
+        const wr::WallRunJumpTm j{tmGet<uint8_t>(m, 0x7c3), m.f7ff,  tmGet<Vec3>(m, 0x76c), m.f7d4, tmGet<Vec3>(m, 0x710),
+                                  tmGet<uint8_t>(m, 0xb1e)};
+        return wr::TransitionWallRunJump(j, normal, velDir, speed, *this);
+    }
     bool TryWallRunLeap() override { return false; }
     bool TryPointLaunch() override { return false; }
     bool TryVent(const Vec3&) override { return false; }
@@ -394,6 +400,20 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     bool InputHeld() override { return false; }
     void Consume() override { f->input->consume(kJump, 0.0f, 0, false); }
     void ClearB48() override { f->tm->fb48 = 0; }
+
+    // WallRunJumpCalls. The probe issues no contour searches (not ported), so the ledge contour stays invalid
+    // and neither request is reached.
+    float JumpWindow() override { return h->trackerF128(); }
+    bool Pressed(float window) override { return f->input->pressed(kJump, window, false, true); }
+    const msm2::wallprobe::ContourResult& LedgeContour() override {
+        probe.collect(pw);
+        syncProbe();
+        return probe.state().contour[1].result;
+    }
+    void StampA44() override { tmSet<uint32_t>(*f->tm, 0xa44, f->frame); }
+    bool TopCrest(const msm2::wallprobe::ContourResult&, float) override { unreachable("wall run top crest"); }
+    uint32_t WallEntityKey() override { unreachable("wall run jump entity"); }
+    bool RequestJump(const wr::WallRunJumpRequest&) override { unreachable("HeroStateWallRunJump"); }
 };
 
 HostWallRun::HostWallRun(const std::string& tuningPath, World& world) : m_(std::make_unique<Impl>(tuningPath, world)) {

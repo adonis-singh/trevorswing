@@ -33,6 +33,7 @@
 #include "msm2/wallrun.h"
 #include "msm2/wallrun_entry.h"
 #include "msm2/wallrun_jump.h"
+#include "msm2/wallrun_wrjump.h"
 #include "tminput.h"
 #include "wallprobe.h"
 
