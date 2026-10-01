@@ -309,6 +309,9 @@ struct Instance::Inst {
   // node parameters (from literals, inputs and operations)
   float weight = 0;
   std::vector<float> childWeights;
+  // The weights the tag gate reads: the node's weights as of its previous update, 0 before its first.
+  float gateWeight = 0;
+  std::vector<float> gateWeights;
   Asset filter, clip;
   bool looped = false;
   float rate = 1, delta = 0;
@@ -319,7 +322,6 @@ struct Instance::Inst {
   float time = 0, duration = 0;
   float advance = 0;   // +0x38: seconds moved this update
   float tagStart = 0;  // +0x34: tags are reported from here to `time`
-  bool updated = false;
   bool phaseSet = false;
   float phase = 0;
   std::unique_ptr<Synchronizer> sync;  // Blend, AddSubtract, Merge, BlendN with Tag sync
@@ -392,6 +394,7 @@ struct Eval {
         for (auto& c : n.children) {
           in->kids.push_back(make(c.node, state, inlined));
           in->childWeights.push_back(lit(c.weight, 0));
+          in->gateWeights.push_back(0);
         }
         in->filter = n.filter;
         in->sync = makeSync(Synchronizer::BlendN, n.sync, n.tag_flags, 0, false);
@@ -544,9 +547,11 @@ struct Eval {
   }
 
   // `w`: the weight of this node for tag reporting, the product of blend and transition weights up to the nearest
-  // enclosing state machine. A state machine gives each of its layers 1, whatever its own weight; an inlined machine
-  // passes its weight through (heels in ts_run_stop, sync_sprint_stop and sync_terrain 5830). Clip tags below
-  // kTagWeight are not reported (0x1fc8080).
+  // enclosing state machine. A state machine restarts it at 1, whatever its own weight; an inlined machine passes
+  // its weight through (heels in ts_run_stop, sync_sprint_stop and sync_terrain 5830). Blend and BlendN weights are
+  // the previous update's (gateWeight/gateWeights; a MoveEvent at sync_terrain 6482 and sync_turns 7453, and a new
+  // walk state's walk_down at phase 0 in ts_stick_sweep 3597, ts_terrain 6524, sync_terrain 6498, are silent in
+  // GTA). Clip tags below kTagWeight are not reported (0x1fc8080).
   static constexpr float kTagWeight = 0.01f;
 
   void update(Instance::Inst& in, float dt, float w) {
@@ -593,10 +598,11 @@ struct Eval {
           // A layer reports no tags on its first update, down to the state machines below it (sync_terrain 5842:
           // a92d8deb's new layer is silent; 5863: a5d0de6f's new layer reports from its inner machines).
           const bool silent = i > 0 && in.layers[i].duration > 0 && in.layers[i].tPrev == 0;
-          const float lw = silent ? 0.f : w * (i > 0 ? curve(in.layers[i].modifier, in.layers[i].t) : 1.f);
+          const float base = n.type == NodeType::StateMachine ? 1.f : w;
+          const float lw = silent ? 0.f : base * (i > 0 ? curve(in.layers[i].modifier, in.layers[i].t) : 1.f);
           const bool was = leaving;
           leaving = was || i + 1 < in.layers.size();
-          update(*in.layers[i].state, dt, n.type == NodeType::StateMachine && !silent ? 1.f : lw);
+          update(*in.layers[i].state, dt, lw);
           leaving = was;
           if (in.layers[i].sync) transitionSync(in, i);
         }
@@ -647,16 +653,9 @@ struct Eval {
         };
         float p0 = phase(in.tagStart), p1 = phase(in.time);
         in.tagStart = in.time;
-        const bool first = !in.updated;
-        in.updated = true;
         // A state being left reports no tags (each heel from a leaving layer alone in the sync set is absent in GTA:
         // sync_stick_sweep 3808, sync_terrain 6163/6525/6633, sync_sprint_stop 2115, sync_jump 739).
         if (leaving || w < kTagWeight) return;
-        // A clip that does not loop and is under a tag synchronizer in its state reports no tags on its first update
-        // (walktorun_right's phase-0 heel at sync_terrain 5812 and the stop_walk_* BlendN clips are silent; run_turn_r2,
-        // which loops, reports at 5863; wstop_quick_l_0 and rstop_r, the root of their states, report at
-        // sync_stick_sweep 3652 and sync_jump 883). Measured; the exe's cause is not located.
-        if (first && !in.looped && tagSynced(in.node)) return;
         if (!(p1 > p0) && !(in.looped && wrapped)) return;
         bool wrap = !(p1 > p0);
         for (auto& e : cd.events) {
@@ -666,8 +665,9 @@ struct Eval {
         return;
       }
       case NodeType::Blend:
-        update(*in.kids[0], dt, w * (1 - in.weight));
-        update(*in.kids[1], dt, w * in.weight);
+        update(*in.kids[0], dt, w * (1 - in.gateWeight));
+        update(*in.kids[1], dt, w * in.gateWeight);
+        in.gateWeight = in.weight;
         if (in.sync) pairSync(in);
         return;
       case NodeType::AddSubtract:
@@ -682,9 +682,10 @@ struct Eval {
         return;
       case NodeType::BlendN: {
         float sum = 0;
-        for (float c : in.childWeights) sum += std::max(c, 0.f);
+        for (float c : in.gateWeights) sum += std::max(c, 0.f);
         for (size_t i = 0; i < in.kids.size(); i++)
-          update(*in.kids[i], dt, sum > 0 ? w * std::max(in.childWeights[i], 0.f) / sum : 0.f);
+          update(*in.kids[i], dt, sum > 0 ? w * std::max(in.gateWeights[i], 0.f) / sum : 0.f);
+        in.gateWeights = in.childWeights;
         if (in.sync) pairSync(in);
         return;
       }
@@ -700,15 +701,6 @@ struct Eval {
         for (auto& k : in.kids) update(*k, dt, w);
         return;
     }
-  }
-
-  bool tagSynced(int node) const {
-    const int owner = net.nodes[node].owner;
-    for (int p = net.nodes[node].parent; p != owner; p = net.nodes[p].parent) {
-      if (p < 0) fail("clip outside its owning state");
-      if (net.nodes[p].sync == Sync::Tag) return true;
-    }
-    return false;
   }
 
   // Event `ev` of clip instance `in`: its state's event bindings write the parameter.

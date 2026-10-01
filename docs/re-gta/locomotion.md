@@ -393,11 +393,15 @@ checks against GTA's outputs:
   these are MoVE's own crmt nodes, registered with their factories in 0x1fd0ea0 (30: 0x1fc0690/0x1fce440, 31:
   0x1fcc7b0, whose Update 0x1fce410 picks one of two children, 32: 0x1fc0b50, 33: 0x1fcb7f0). So a tag's gate weight
   is the product of blend weights below the nearest type 30/31 node, not the pose weight. Measured on the test sets:
-  the weight restarts at 1 below each StateMachine (for its layers with nonzero weight) and passes through
-  InlinedStateMachines, which fits type 31 being the state machine node. This reports walk_turn_l3's heel at pose
-  weight 0.0015 (sync_terrain 5830), as GTA does. Restarting at inlined machines changes nothing on top and alone
-  does not help. The filter and BlendN rules change nothing on the recorded sessions. `mvgate.spec` records the
-  chain to confirm it. The update then sets the tag start to the time. A synchronizer move made after the update therefore falls
+  the weight restarts at 1 below each StateMachine and passes through InlinedStateMachines, which fits type 31
+  being the state machine node. This reports walk_turn_l3's heel at pose weight 0.0015 (sync_terrain 5830), as GTA
+  does. The gate_* recordings (13:55, `mvgate.spec`, `gta-re/mvgate_rec.py`) show the walk: a transition is a type 5
+  below the type 31 node (run: `13(0,1,0) 5(w=0.0666) 31` gives 0.0666; `5(w=0.0029) 31` reports nothing), and a
+  clip's chain never passes two BlendNs above its state machine, so the transition weight of the newest layer
+  counts and the machine's own weight does not. The Blend and BlendN weights the gate reads are those of the
+  node's previous update, and 0 before its first: with current weights the evaluator reported MoveEvent 70abe2b4
+  where GTA does not, at run_down's 0.021 (previous 0.003) at sync_terrain 6482 and sync_turns 7453, and from a
+  new walk state's walk_down at phase 0 (ts_stick_sweep 3597, ts_terrain 6524, sync_terrain 6498). The update then sets the tag start to the time. A synchronizer move made after the update therefore falls
   into the next update's tag range. The range test is the tag iterator 0x1c68f90 (range p0 at iterator +0x20, p1
   at +0x24; tag start/end at record +0x40/+0x44): a tag is hit when its start or end is in [p0, p1) or it spans
   p0 or p1; a wrapping tag (start > end) gets +1 on its end, and on the range when needed; p1 == 1 with p0 == 0
@@ -415,16 +419,10 @@ checks against GTA's outputs:
     next state machine below it: that machine gives each of its own layers tag weight 1 whatever its own weight
     (sync_terrain 5842: the new layer of a92d8deb is silent; 5863: the new layer a5d0de6f of df719c6c reports
     run_turn_r2's phase-0 heel from the state machines inside it).
-  - A clip that does not loop and has a Tag synchronizer node (Merge, BlendN) above it in its own state reports no
-    tags on its first update. Silent: walktorun_right in 404a4f59 (sync_terrain 5812, 5942), the stop_walk_left /
-    stop_walk_right and start_walk_* BlendN clips, the Merge-synced clips of e1844fb5 / 3b38cc14 / d8a6e5be.
-    Reported: looping run_turn_r2 in a5d0de6f and f4d7ce02 (5863, 5911), and the non-looping clips that are their
-    state's root node with no synchronizer: wstop_quick_l_0 (sync_stick_sweep 3652), wstop_quick_r_0 (sync_walk_stop
-    8852), rstop_r (sync_jump 883, sync_terrain 6725), rstop_l (sync_sprint_stop 2228, sync_turns 7909). Neither the
-    clip player 0x1c687a0 (tag start and time both 0 for a new player; set-time 0x1c692b0 / set-phase 0x1c69180 set
-    the tag start to the time) nor the observer, which MoVE's clip init 0x1fc61b0 attaches at creation (vtable
-    0x2723790, message handler 0x1fc6e40), tells them apart. `mvgate.spec` hook `mv_taghit` (the clip node's tag
-    delegate 0x22e1390) records whether the tag is hit at all.
+  - A clip below a new Blend or BlendN is silent on its first update, because the gate reads that node's weights
+    from before its first update (0). This covers walktorun_right in 404a4f59 (sync_terrain 5812, 5942), the
+    stop_walk_* and start_walk_* BlendN clips and the Merge-synced clips of e1844fb5 / 3b38cc14 / d8a6e5be, which a
+    separate "non-looping clip under a tag synchronizer" rule used to cover; removing that rule changes no count.
 - Doubled layers: in a transition synchronizer, a layer whose state's root node is an inlined state machine counts
   twice: walk a9696a25 (root InlinedStateMachine 8b9141b9) as the old side, 2(1 − w), at sync_terrain 5812-5826,
   sync_sprint_stop 1995 and sync_turns 7555, and as the new side, 2w, at sync_terrain 5934 (f4d7ce02->a9696a25);
