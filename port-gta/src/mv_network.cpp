@@ -1246,6 +1246,7 @@ struct Eval {
   void perFrame(Synchronizer& s, bool firstEver) {
     const size_t N = s.targets.size();
     std::vector<float> frac(N, -1.f), whole(N, 0.f), wt(N, 0.f);
+    std::vector<bool> has(N, false);  // a tag position; the wrap below can make frac negative
     int count = 0;
     for (size_t i = 0; i < N; i++) {
       SyncTarget& T = s.targets[i];
@@ -1256,6 +1257,7 @@ struct Eval {
       if (T.isNew) continue;
       if (x >= 1) whole[i] = std::floor(x), frac[i] = x - whole[i];
       else if (x >= 0) frac[i] = x;
+      has[i] = x >= 0;
       if (wt[i] > 0) count++;
     }
     std::vector<size_t> order(N);
@@ -1272,7 +1274,7 @@ struct Eval {
       }
     float sum = 0, total = 0;
     for (size_t i : order) {
-      if (!(frac[i] >= 0)) continue;
+      if (!has[i]) continue;
       const SyncTarget& T = s.targets[i];
       bool looped = T.clip->looped;
       if (total > 0) {
@@ -1297,7 +1299,7 @@ struct Eval {
       const float avg = sum / total;
       for (size_t i = 0; i < N; i++) {
         SyncTarget& T = s.targets[i];
-        if (!(frac[i] >= 0) && !(T.isNew && !skip(T))) continue;
+        if (!has[i] && !(T.isNew && !skip(T))) continue;
         bool looped = T.clip->looped;
         float pos = whole[i] + avg;
         if (T.fresh && !looped && (wt[i] == 0 || !s.firstSync) && T.min > pos && T.max > pos + 1.f) pos = pos + 1.f;
