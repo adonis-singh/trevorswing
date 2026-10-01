@@ -209,3 +209,27 @@ hook at_fall 1103dc0
 hook at_vf29e 12efcd0
   callers 12c4040-12c43cf
   pre  regs
+
+# Trick clip anim events, handlers the processor's Activate 0x12c23f0 subscribes: AirTrickTransitionOnEvent 0x12c3060,
+# AirTrickTransitionOffEvent 0x12c3020 (phase age 0x3676890 > 0.1 unless 0x32582c0 suppresses the event),
+# AirTrickSetToFallDriverEvent 0x12c2ff0 (leaf; event may be null). Event: +0x144 fall anim, +0x148 flag.
+hook at_evon 12c3060
+  pre  regs
+  pre  this   rcx 0x4e8
+  pre  ev     rdx 0x150
+  pre  clock  img+0xc10e6e0 0x30
+  post this   @rcx 0x4e8
+hook at_evoff 12c3020
+  pre  regs
+  pre  this   rcx 0x4e8
+  pre  ev     rdx 0x150
+  pre  clock  img+0xc10e6e0 0x30
+  post this   @rcx 0x4e8
+hook at_evfall 12c2ff0
+  pre  regs
+  pre  this   rcx 0x4e8
+  pre  ev     rdx 0x150
+  post this   @rcx 0x4e8
+hook at_evsupp 32582c0
+  callers 12c3020-12c30ce
+  post regs

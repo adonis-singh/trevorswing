@@ -14,3 +14,8 @@ add_executable(airdive_host airdive_host.cpp ${MSM2HOST}/air.cpp ${MSM2HOST}/per
 target_include_directories(airdive_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(airdive_host PRIVATE msm2port tsrec)
 add_test(NAME airdive_host COMMAND airdive_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair)
+
+add_executable(airtrick_host airtrick_host.cpp ${MSM2HOST}/airtrick.cpp)
+target_include_directories(airtrick_host PRIVATE ${MSM2HOST})
+target_link_libraries(airtrick_host PRIVATE msm2port tsrec)
+add_test(NAME airtrick_host COMMAND airtrick_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/gta/tuning/air_tricks.tstrick)
