@@ -3,6 +3,16 @@
 Scope: PENDING Phase 2, row 4 (traffic half) and row 5. That covers path nodes, vehicle population, traffic
 driving AI and ambient peds.
 
+## Handoff (15:10)
+
+traffic_4 is recorded (data/recordings/gta/traffic_4, 3.2 GB, 401 veh_ai calls at sample 131, 365 complete after
+nine snapshot refinement rounds). The simd re-lift of my four .inc files is done but not committed. The .inc files
+regenerate byte-identically with HEAD lift.py (3e53da7f), and the four oracles give 0 mismatches. The commit waits
+for `--lifted` on traffic_3 (data/scratch/engine-traffic/heavy_t4.sh, through heavy.sh). The same job then runs
+traffic_4 `--touched` and `--trace` into data/scratch/engine-traffic/t4/. ped_population 0xd6a9d0 runs from the
+update-list runner 0x15c260 (three levels deep), under 0x12d6f0 and 0x156fe0, once per frame (3,457 calls in 3,463
+frames). veh_population got no stack dumps; check its spec. The steps after the 13:05 handoff below still apply.
+
 ## Handoff (13:05)
 
 State: 80dac09. The AI step 0xdd2140 and the drain 0xf7a350 are translated along traffic_3's trace
