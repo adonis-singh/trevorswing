@@ -421,6 +421,16 @@ def sky(tc, kf):
     }
 
 
+def bloom_params(k):  # fn_2e06b0 copies the frame's thresh/width/intensity to block +0xa4/+0xa8/+0xac; fn_2c8530
+    t, w = k("postfx_bright_pass_thresh"), k("postfx_bright_pass_thresh_width")
+    x, z = t, f32(1.0)
+    if w > 0:
+        h = f32(w * f32(0.5))
+        x = max(f32(0.0), f32(t - h))
+        z = f32(f32(1.0) / f32(max(f32(0.0), f32(h + t)) - x))
+    return v4(x, k("postfx_intensity_bloom"), z, 0.0)
+
+
 def tonemap(tc, kf, exposure):  # fn_2e06b0 (0x2e0...: filmic block), fn_2c5b60 (Filmic*/Tonemap* upload)
     k = lambda n: kf[tc.index[n]]  # noqa: E731
 
@@ -444,6 +454,7 @@ def tonemap(tc, kf, exposure):  # fn_2e06b0 (0x2e0...: filmic block), fn_2c5b60 
         "BrightTonemapParams0": v4(*cb[:4]), "BrightTonemapParams1": v4(*cb[4:], 0.0),
         "DarkTonemapParams0": v4(*cd[:4]),
         "DarkTonemapParams1.xyz": v4(*cd[4:]),
+        "BloomParams": bloom_params(k),
     }
     if exposure is not None:
         t = clamp01(f32(f32(f32(exposure) - eb) / delta))

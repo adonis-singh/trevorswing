@@ -448,6 +448,14 @@ LightingConstants lightingConstants(const Timecycle& tc, const TimecycleFrame& f
     L.ColorCorrectHighLum = rgb("postfx_correct_col", 1.0f, k("postfx_correct_cutoff"));
     L.ColorShiftLowLum = rgb("postfx_shift_col", 1.0f, k("postfx_shift_cutoff"));
     L.DesaturateGamma = {k("postfx_desaturation"), 1.0f / 2.2f, 0.0f, 0.0f};
+    // fn_2c8530: (x, z) maps the bright pass threshold +- width / 2 to 0..1; y is the composite's bloom intensity
+    float thresh = k("postfx_bright_pass_thresh"), width = k("postfx_bright_pass_thresh_width");
+    L.BloomParams = {thresh, k("postfx_intensity_bloom"), 1.0f, 0.0f};
+    if (width > 0.0f) {
+        float h = width * 0.5f;
+        L.BloomParams[0] = std::max(0.0f, thresh - h);
+        L.BloomParams[2] = 1.0f / (std::max(0.0f, h + thresh) - L.BloomParams[0]);
+    }
     return L;
 }
 

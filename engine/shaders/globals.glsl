@@ -25,6 +25,7 @@ layout(std140, set = 0, binding = 0) uniform Globals {
     vec4 TonemapParams, BrightTonemapParams0, BrightTonemapParams1, DarkTonemapParams0, DarkTonemapParams1;
     vec4 VignettingParams, VignettingColor, ColorCorrectHighLum, ColorShiftLowLum;
     vec4 DesaturateGamma;       // x Desaturate, y Gamma
+    vec4 BloomParams;
     vec4 ExposureParams0, ExposureParams1, ExposureParams2, ExposureParams3;
     // cascaded sun shadows: world -> cascade clip (x, y in -1..1 with y down as in the atlas, z 0 at the sun end)
     mat4 shadowMat[4];

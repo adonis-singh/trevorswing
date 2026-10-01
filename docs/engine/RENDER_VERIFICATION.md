@@ -50,7 +50,7 @@ the HUD, so no rectangle is excluded by default.
 ## Tolerances
 
 The engine cannot match GTA bit for bit: GTA's frame has temporal antialiasing with jitter and history,
-depth of field, bloom, SSAO, dithering and animated clouds, and the scene contains things the engine does not draw
+depth of field, SSAO, dithering and animated clouds, and the scene contains things the engine does not draw
 (see the lists below). Tolerances are therefore statistical, per shot, in two tiers.
 
 **Noise floor.** A shot captured twice by the game differs by TAA jitter, dithering and cloud motion. The floor
@@ -144,6 +144,7 @@ combines the shadow resolve with GB2.a (multiply).
 | Lit windows of LOD buildings at night | darker far towers than GTA |
 | Transparent objects (alpha bucket) | blended into the G-buffer instead of forward lit |
 | Wetness (rain), puddles, rain particles | dry surfaces |
-| Bloom, depth of field, lens effects, dithering, TAA | none; the engine renders at 2x supersampling |
+| Depth of field, lens effects, light rays, dithering, TAA | none; the engine renders at 2x supersampling |
+| Bloom: the composite's blend state and the bright-pass source | inferred (additive; full-resolution HDR at 1 / screen texel offsets; docs/engine/LIGHTING_CONSTANTS.md section 9) |
 | Interiors (MLOs), peds, vehicles, particles, grass | not imported (oracle shots have no ambient peds or vehicles) |
 | Parallax, detail maps, tessellation | flat surfaces |

@@ -42,6 +42,9 @@ static const uint32_t kFogFrag[] = {
 static const uint32_t kTonemapFrag[] = {
 #include "tonemap.frag.inc"
 };
+static const uint32_t kBloomFrag[] = {
+#include "bloom.frag.inc"
+};
 static const uint32_t kExposureComp[] = {
 #include "exposure.comp.inc"
 };
@@ -128,6 +131,7 @@ struct Globals {
     Vec4f TonemapParams, BrightTonemapParams0, BrightTonemapParams1, DarkTonemapParams0, DarkTonemapParams1;
     Vec4f VignettingParams, VignettingColor, ColorCorrectHighLum, ColorShiftLowLum;
     Vec4f DesaturateGamma;
+    Vec4f BloomParams;
     Vec4f ExposureParams0, ExposureParams1, ExposureParams2, ExposureParams3;
     float shadowMat[4][16];
     float shadowParams[4];
@@ -181,6 +185,17 @@ struct Target {
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
 };
 
+// engine/shaders/bloom.frag push constants (offset 16)
+struct BloomPush {
+    float texel[2], weight, pad;
+    uint32_t src, mode, pad2[2];
+};
+
+// Bloom chain targets, by output resolution (fn_2c9530): the bloom buffer and level 0 at 1/2, levels 1..3 at 1/4,
+// 1/8, 1/16; each level has a blur temporary of the same size.
+constexpr uint32_t kBloomTargets = 9;
+enum BloomTarget : uint32_t { kBloomBuffer, kBloomL0, kBloomT0, kBloomL1, kBloomT1, kBloomL2, kBloomT2, kBloomL3, kBloomT3 };
+
 }  // namespace
 
 struct Renderer::Impl {
@@ -209,14 +224,15 @@ struct Renderer::Impl {
 
     vk::Context ctx;
     Streamer streamer;
-    VkSampler sampler = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE;
+    VkSampler sampler = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE, clampSampler = VK_NULL_HANDLE;
     VkDescriptorSetLayout frameLayout = VK_NULL_HANDLE, targetLayout = VK_NULL_HANDLE;
     VkDescriptorPool descPool = VK_NULL_HANDLE;
     VkDescriptorSet frameSet = VK_NULL_HANDLE, targetSet = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE,
                pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE,
-               pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE, pPerlin = VK_NULL_HANDLE;
+               pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE, pPerlin = VK_NULL_HANDLE, pBloom = VK_NULL_HANDLE,
+               pBloomAdd = VK_NULL_HANDLE;
     vk::Image shadowAtlas, perlinMap;
     vk::Buffer globalsBuf, exposureBuf, skyBuf;
     uint32_t skyIndexCount = 0;
@@ -272,12 +288,14 @@ struct Renderer::Impl {
 
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
-        for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pPerlin})
+        for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pPerlin,
+                             pBloom, pBloomAdd})
             vkDestroyPipeline(ctx.dev, p, nullptr);
         ctx.destroy(shadowAtlas);
         ctx.destroy(perlinMap);
         ctx.destroy(skyBuf);
         vkDestroySampler(ctx.dev, shadowSampler, nullptr);
+        vkDestroySampler(ctx.dev, clampSampler, nullptr);
         vkDestroyPipelineLayout(ctx.dev, layout, nullptr);
         vkDestroyDescriptorPool(ctx.dev, descPool, nullptr);
         vkDestroyDescriptorSetLayout(ctx.dev, frameLayout, nullptr);
@@ -376,30 +394,43 @@ struct Renderer::Impl {
         ssi.compareEnable = VK_TRUE;
         ssi.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;  // lit when the receiver is not farther from the sun than the map
         VK(vkCreateSampler(ctx.dev, &ssi, nullptr, &shadowSampler));
+        VkSamplerCreateInfo csi{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        csi.magFilter = csi.minFilter = VK_FILTER_LINEAR;
+        csi.addressModeU = csi.addressModeV = csi.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        VK(vkCreateSampler(ctx.dev, &csi, nullptr, &clampSampler));
 
         const VkShaderStageFlags all = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
-        VkDescriptorSetLayoutBinding fb[8] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
+        VkDescriptorSetLayoutBinding fb[9] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
                                               {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
                                               {2, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},
                                               {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
                                               {4, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},
                                               {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // scene lights
                                               {6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // LOD light sprites
-                                              {7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr}}; // sky dome
+                                              {7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // sky dome
+                                              {8, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr}};        // bilinear clamp
         VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        lci.bindingCount = 8;
+        lci.bindingCount = 9;
         lci.pBindings = fb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &frameLayout));
-        VkDescriptorSetLayoutBinding tb[8];  // G-buffer 0-3, depth, HDR, shadow atlas, perlin map
-        for (uint32_t i = 0; i < 8; i++) tb[i] = {i, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, all, nullptr};
-        lci.bindingCount = 8;
+        VkDescriptorSetLayoutBinding tb[9];  // G-buffer 0-3, depth, HDR, shadow atlas, perlin map, bloom chain
+        for (uint32_t i = 0; i < 9; i++) tb[i] = {i, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, i == 8 ? kBloomTargets : 1, all, nullptr};
+        // the bloom chain is indexed by a push constant; partially bound so only the image a pass reads must be in
+        // the shader-read layout
+        VkDescriptorBindingFlags tflags[9] = {0, 0, 0, 0, 0, 0, 0, 0, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT};
+        VkDescriptorSetLayoutBindingFlagsCreateInfo tfi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
+        tfi.bindingCount = 9;
+        tfi.pBindingFlags = tflags;
+        lci.pNext = &tfi;
+        lci.bindingCount = 9;
         lci.pBindings = tb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &targetLayout));
+        lci.pNext = nullptr;
 
         VkDescriptorPoolSize sizes[4] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5},
-                                         {VK_DESCRIPTOR_TYPE_SAMPLER, 2},
-                                         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 8}};
+                                         {VK_DESCRIPTOR_TYPE_SAMPLER, 3},
+                                         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 8 + kBloomTargets}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         dpi.maxSets = 2;
         dpi.poolSizeCount = 4;
@@ -416,23 +447,26 @@ struct Renderer::Impl {
         targetSet = sets[1];
 
         VkDescriptorBufferInfo gi{globalsBuf.buf, 0, VK_WHOLE_SIZE}, ei{exposureBuf.buf, 0, VK_WHOLE_SIZE}, ki{skyBuf.buf, 0, VK_WHOLE_SIZE};
-        VkDescriptorImageInfo si{sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}, ssi2{shadowSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
-        VkWriteDescriptorSet w[5]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
-                                  {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+        VkDescriptorImageInfo si{sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}, ssi2{shadowSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
+            csi2{clampSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+        VkWriteDescriptorSet w[6]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                  {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
         w[0].dstSet = frameSet, w[0].dstBinding = 0, w[0].descriptorCount = 1, w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, w[0].pBufferInfo = &gi;
         w[1].dstSet = frameSet, w[1].dstBinding = 2, w[1].descriptorCount = 1, w[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[1].pImageInfo = &si;
         w[2].dstSet = frameSet, w[2].dstBinding = 3, w[2].descriptorCount = 1, w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[2].pBufferInfo = &ei;
         w[3].dstSet = frameSet, w[3].dstBinding = 4, w[3].descriptorCount = 1, w[3].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[3].pImageInfo = &ssi2;
         w[4].dstSet = frameSet, w[4].dstBinding = 7, w[4].descriptorCount = 1, w[4].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[4].pBufferInfo = &ki;
-        vkUpdateDescriptorSets(ctx.dev, 5, w, 0, nullptr);
+        w[5].dstSet = frameSet, w[5].dstBinding = 8, w[5].descriptorCount = 1, w[5].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[5].pImageInfo = &csi2;
+        vkUpdateDescriptorSets(ctx.dev, 6, w, 0, nullptr);
 
         VkDescriptorSetLayout all3[3] = {frameLayout, streamer.textureSetLayout(), targetLayout};
         VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         pli.setLayoutCount = 3;
         pli.pSetLayouts = all3;
-        VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT, 0, 4};  // shadow cascade index
-        pli.pushConstantRangeCount = 1;
-        pli.pPushConstantRanges = &pcr;
+        VkPushConstantRange pcr[2] = {{VK_SHADER_STAGE_VERTEX_BIT, 0, 4},  // shadow cascade index
+                                      {VK_SHADER_STAGE_FRAGMENT_BIT, 16, sizeof(BloomPush)}};
+        pli.pushConstantRangeCount = 2;
+        pli.pPushConstantRanges = pcr;
         VK(vkCreatePipelineLayout(ctx.dev, &pli, nullptr, &layout));
     }
 
@@ -553,6 +587,9 @@ struct Renderer::Impl {
         pDistantLights = graphics({kDistantLightsVert, kDistantLightsFrag, sizeof(kDistantLightsVert), sizeof(kDistantLightsFrag), false, false,
                                    false, false, {kHdr}, {add}});
         pTonemap = graphics({kFullscreenVert, kTonemapFrag, sizeof(kFullscreenVert), sizeof(kTonemapFrag), false, false, false, false, {kLdr}, {opaque}});
+        pBloom = graphics({kFullscreenVert, kBloomFrag, sizeof(kFullscreenVert), sizeof(kBloomFrag), false, false, false, false, {kHdr}, {opaque}});
+        // PS_BloomComposite's blend state is not decoded; additive, since an overwrite would discard every level but the smallest
+        pBloomAdd = graphics({kFullscreenVert, kBloomFrag, sizeof(kFullscreenVert), sizeof(kBloomFrag), false, false, false, false, {kHdr}, {add}});
 
         VkShaderModule cs = ctx.shader(kExposureComp, sizeof(kExposureComp));
         VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
@@ -618,6 +655,7 @@ struct Renderer::Impl {
         g.DarkTonemapParams0 = L.DarkTonemapParams0, g.DarkTonemapParams1 = L.DarkTonemapParams1;
         g.VignettingParams = L.VignettingParams, g.VignettingColor = L.VignettingColor;
         g.ColorCorrectHighLum = L.ColorCorrectHighLum, g.ColorShiftLowLum = L.ColorShiftLowLum, g.DesaturateGamma = L.DesaturateGamma;
+        g.BloomParams = L.BloomParams;
         g.ExposureParams0 = L.ExposureParams0, g.ExposureParams1 = L.ExposureParams1, g.ExposureParams2 = L.ExposureParams2, g.ExposureParams3 = L.ExposureParams3;
         g.azimuthEastColor = L.azimuthEastColor, g.azimuthWestColor = L.azimuthWestColor, g.azimuthTransitionColor = L.azimuthTransitionColor;
         g.zenithColor = L.zenithColor, g.zenithTransitionColor = L.zenithTransitionColor, g.zenithConstants = L.zenithConstants;
@@ -955,9 +993,20 @@ struct Renderer::Impl {
         ti[5] = {VK_NULL_HANDLE, hdr.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         ti[6] = {VK_NULL_HANDLE, shadowAtlas.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         ti[7] = {VK_NULL_HANDLE, perlinMap.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet wt{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        wt.dstSet = targetSet, wt.dstBinding = 0, wt.descriptorCount = 8, wt.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, wt.pImageInfo = ti;
-        vkUpdateDescriptorSets(ctx.dev, 1, &wt, 0, nullptr);
+        Target bloom[kBloomTargets];
+        VkExtent2D bloomSize[kBloomTargets];
+        VkDescriptorImageInfo bi[kBloomTargets];
+        for (uint32_t i = 0; i < kBloomTargets; i++) {
+            uint32_t shift = i < kBloomL1 ? 1 : (i + 1) / 2;
+            bloomSize[i] = {static_cast<uint32_t>(cam.width) >> shift, static_cast<uint32_t>(cam.height) >> shift};
+            bloom[i].img = ctx.image(kHdr, bloomSize[i].width, bloomSize[i].height, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
+            bi[i] = {VK_NULL_HANDLE, bloom[i].img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        }
+        VkWriteDescriptorSet wt[2]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+        wt[0].dstSet = targetSet, wt[0].dstBinding = 0, wt[0].descriptorCount = 8, wt[0].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, wt[0].pImageInfo = ti;
+        wt[1].dstSet = targetSet, wt[1].dstBinding = 8, wt[1].descriptorCount = kBloomTargets, wt[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+        wt[1].pImageInfo = bi;
+        vkUpdateDescriptorSets(ctx.dev, 2, wt, 0, nullptr);
 
         vk::Buffer readback = ctx.buffer(VkDeviceSize(W) * H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
@@ -1106,6 +1155,48 @@ struct Renderer::Impl {
         di.memoryBarrierCount = 1;
         di.pMemoryBarriers = &mb;
         vkCmdPipelineBarrier2(cb, &di);
+
+        // bloom: bright pass, four blurred levels, summed back up (fn_2e99f0, fn_2d5d70)
+        auto bloomPass = [&](uint32_t dst, uint32_t src, uint32_t mode, float weight) {
+            Target& t = bloom[dst];
+            layoutTo(cb, t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, FRAG | COLOR_OUT, COLOR_W, COLOR_OUT, COLOR_W);
+            VkRenderingAttachmentInfo ba = attach(t, mode == 4 ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+            VkRenderingInfo bri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+            bri.renderArea = {{0, 0}, bloomSize[dst]};
+            bri.layerCount = 1;
+            bri.colorAttachmentCount = 1;
+            bri.pColorAttachments = &ba;
+            VkViewport bvp{0, 0, static_cast<float>(bloomSize[dst].width), static_cast<float>(bloomSize[dst].height), 0, 1};
+            vkCmdSetViewport(cb, 0, 1, &bvp);
+            vkCmdSetScissor(cb, 0, 1, &bri.renderArea);
+            vkCmdBeginRendering(cb, &bri);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, mode == 4 ? pBloomAdd : pBloom);
+            BloomPush bp{{1.0f / cam.width, 1.0f / cam.height}, weight, 0.0f, src, mode, {0, 0}};
+            vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 16, sizeof(bp), &bp);
+            vkCmdDraw(cb, 3, 1, 0, 0);
+            vkCmdEndRendering(cb);
+            layoutTo(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
+        };
+        auto blur = [&](uint32_t level, uint32_t n) {
+            for (uint32_t i = 0; i < n; i++) bloomPass(level + 1, level, 2, 0.0f), bloomPass(level, level + 1, 3, 0.0f);
+        };
+        bloomPass(kBloomBuffer, 0, 0, 0.0f);
+        bloomPass(kBloomL0, kBloomBuffer, 1, 0.0f);
+        blur(kBloomL0, 1);
+        bloomPass(kBloomL1, kBloomL0, 1, 0.0f);
+        blur(kBloomL1, 1);
+        bloomPass(kBloomL2, kBloomL1, 1, 0.0f);
+        blur(kBloomL2, 2);
+        bloomPass(kBloomL3, kBloomL2, 1, 0.0f);
+        blur(kBloomL3, 2);
+        bloomPass(kBloomL2, kBloomL3, 4, timecycle.visual("bloom.blurblendmult.large"));
+        bloomPass(kBloomL1, kBloomL2, 4, timecycle.visual("bloom.blurblendmult.med"));
+        bloomPass(kBloomL0, kBloomL1, 4, timecycle.visual("bloom.blurblendmult.small"));
+        blur(kBloomL0, 1);
+        bloomPass(kBloomBuffer, kBloomL0, 4, timecycle.visual("bloom.blurblendmult.small"));
+        vkCmdSetViewport(cb, 0, 1, &vpt);
+        vkCmdSetScissor(cb, 0, 1, &sc);
+
         layoutTo(cb, ldr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, COLOR_OUT, COLOR_W);
         VkRenderingAttachmentInfo la = attach(ldr, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
         ri.pColorAttachments = &la;
@@ -1142,6 +1233,7 @@ struct Renderer::Impl {
 
         for (auto& t : gbuf) ctx.destroy(t.img);
         for (Target* t : {&depth, &hdr, &ldr}) ctx.destroy(t->img);
+        for (auto& t : bloom) ctx.destroy(t.img);
         ctx.destroy(readback);
         ctx.destroy(drawBuf);
         ctx.destroy(lightBuf);

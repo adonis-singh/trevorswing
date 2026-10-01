@@ -75,6 +75,7 @@ int main(int argc, char** argv) {
         std::printf(",\"BrightTonemapParams1\":"), arr(L.BrightTonemapParams1, 4);
         std::printf(",\"DarkTonemapParams0\":"), arr(L.DarkTonemapParams0, 4);
         std::printf(",\"DarkTonemapParams1.xyz\":"), arr(L.DarkTonemapParams1, 3);
+        std::printf(",\"BloomParams\":"), arr(L.BloomParams, 4);
         std::printf("},\"sky_system_locals\":{\"azimuthEastColor\":"), arr(L.azimuthEastColor, 3);
         std::printf(",\"azimuthWestColor\":"), arr(L.azimuthWestColor, 3);
         std::printf(",\"azimuthTransitionColor\":"), arr(L.azimuthTransitionColor, 3);

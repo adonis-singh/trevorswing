@@ -1,18 +1,22 @@
 #version 460
 #extension GL_EXT_samplerless_texture_functions : require
 // Final composite, ported from GTA V Enhanced PS_Composite (fxdb 09453, with VS_PassthroughComposite 02784):
-// HDR * globalScalars3.w, vignette, exposure, filmic curve blended between the bright and dark parameter sets by
-// clamp(TonemapParams.x * ev + TonemapParams.y), desaturation, low/high luminance colour shift, gamma.
-// Not reproduced: depth of field, bloom, light rays, lens artefacts, dithering.
+// HDR * globalScalars3.w plus bloom * 0.25 * BloomParams.y / exposure (VS TEXCOORD.w), vignette, exposure, filmic
+// curve blended between the bright and dark parameter sets by clamp(TonemapParams.x * ev + TonemapParams.y),
+// desaturation, low/high luminance colour shift, gamma.
+// Not reproduced: depth of field, light rays, lens artefacts, dithering.
 #include "globals.glsl"
 
+layout(set = 0, binding = 8) uniform sampler clampSampler;
 layout(set = 2, binding = 5) uniform texture2D hdrTex;
+layout(set = 2, binding = 8) uniform texture2D bloomTex[9];
 
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 outColor;
 
 void main() {
-    vec3 c = G.globalScalars3.w * texelFetch(hdrTex, ivec2(gl_FragCoord.xy), 0).rgb;
+    vec3 bloom = texture(sampler2D(bloomTex[0], clampSampler), uv).rgb / E.exposure.x;
+    vec3 c = G.globalScalars3.w * texelFetch(hdrTex, ivec2(gl_FragCoord.xy), 0).rgb + bloom * 0.25 * G.BloomParams.y;
     vec2 q = uv - 0.5;
     float vig = clamp(clamp(exp2(log2(1.0 - dot(q, q)) * G.VignettingParams.y) + G.VignettingParams.x, 0.0, 1.0) * G.VignettingParams.z, 0.0, 1.0);
     float t = clamp(G.TonemapParams.x * E.exposure.y + G.TonemapParams.y, 0.0, 1.0);

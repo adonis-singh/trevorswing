@@ -278,27 +278,44 @@ built from adaptation state fields of the same block (ExposureParams0 = (blk+0x9
 ExposureParams1 = (blk+0xb0, +0xb4, +0xbc, frame time 0x2e97274), fn_2c86f0 lines 44..66); their
 computation is **not traced**.
 
-### Bloom (located, not ported)
+### Bloom (engine/shaders/bloom.frag, ported)
 
-Postfx technique index = fxdb program number - 9443 (one pass each): 0x4e PS_CalcBloom0 09521, 0x4f
-PS_CalcBloom1 09522 (copy), 0x50 PS_CalcBloom_SeeThrough 09523, 0x56 PS_DownSampleBloom 09529, 0x60/0x61
-PS_GaussBlur9x9_H/V 09539/09540, 0x62 PS_BloomComposite 09541 (`BloomParams.w * tex`), 0x63 its SeeThrough
-variant; PS_Composite (09453) adds `bloom * 0.25 * BloomParams.y` (blend towards it when y < 0).
-- Visualsettings (fn_305fc0): `bloom.pbrintensity` 0x2ed00d0, `bloom.threshold.expsoure.diff.min/max`
-  0x2ed00d4/d8, `bloom.threshold.min` 0x2ed00dc, `bloom.threshold.power` 0x2ed00e0, `bloom.blurblendmult.large /
-  med / small` 0x2884d90/94/98 (0.5, 2.0, 1.0). The airy bloom struct at 0x2ecff50 (fn_307380: enable,
-  downsampledInput, `bloom.airy.weight%d` x 8, colours) is disabled (enable 0 in visualsettings and the dump). Its
-  colour keys are looked up as `bloom.airy.color%d.*` while visualsettings.dat spells them `colour`, so they never
-  load.
-- fn_2d5d70, the legacy path that runs with airy disabled: four levels, each a 0x56 downsample of the previous
-  level and N x (0x60, 0x61) blur passes (fn_2d4940; N = 1, 1, 2, 2) into the targets 0x2ed2f40/48/58/68. Then
-  three 0x62 composites from the smaller level into the next larger one, with BloomParams.w = large, med, small, a
-  final blur of level 0, and a 0x62 composite into the destination. The 0x62 blend state is not decoded; additive
-  is assumed.
-- fn_2e06b0 copies postfx frame values into the block (+0xa4..+0xb8) and, while the adapted exposure is falling,
-  lowers the bloom threshold between the exposure diff min and max (both 0 in visualsettings, so it is inactive).
-  The writer of BloomParams.xyz and the bloom source chain before fn_2d5d70 (CalcBloom0 input and resolution) are
-  not traced.
+Postfx technique index = fxdb program number - 9443 for the low indices (one pass each): 0x4e PS_CalcBloom0 09521,
+0x4f PS_CalcBloom1 09522 (copy), 0x50 PS_CalcBloom_SeeThrough 09523, 0x56 PS_DownSampleBloom 09529 (one bilinear
+tap), 0x60/0x61 PS_GaussBlur9x9_H/V 09539/09540 (5 linear taps at offsets 0, 1.3846, 3.2308 BloomTexelSize, weights
+0.2270, 0.3162, 0.0703), 0x62 PS_BloomComposite 09541 (`BloomParams.w * tex`), 0x63 its SeeThrough variant. Index 0x7f
+(the copy into the bloom buffer below) would map to a bilateral blur under this rule, so the rule does not hold that
+high; 0x7f is taken to be a copy.
+
+- **BloomParams** (fn_2c8530, from block +0xa4/+0xa8/+0xac): with `t` = postfx_bright_pass_thresh, `w` =
+  postfx_bright_pass_thresh_width: `x = max(0, t - w/2)`, `z = 1 / (max(0, t + w/2) - x)` when `w > 0`, else `x = t,
+  z = 1`; `y` = postfx_intensity_bloom (`-bloom.pbrintensity` when the airy bloom is on and pbrintensity > 0); `w = 0`.
+  fn_2e06b0 fills block +0xa4..+0xb8 from the frame at 0x14481bce0 (= var index x 4): +0xa4 thresh (0x144), +0xa8
+  width (0x140), +0xac intensity (0x148), +0xb0/+0xb4 postfx_exposure_min/max (0x138/0x13c), +0xb8 postfx_exposure
+  (0x134). While the adapted exposure is falling it lowers the threshold between `bloom.threshold.expsoure.diff.min`
+  and `max` (both 0 in visualsettings, so inactive). tc_constants.py and tse_tc_dump print BloomParams; tc_check
+  compares it.
+- **Targets** (fn_2c9530), for a W x H screen: bloom buffer 0x2ed3008 and level 0 0x2ed2f40 at W/2 x H/2, levels 1..3
+  (0x2ed2f48/58/68, "Bloom Buffer Quarter/Eighth/Sixteenth 0") at 1/4, 1/8, 1/16, each with a blur temporary ("... 1",
+  0x2ed2eb0, f50, f60, f70).
+- **Bright pass** (fn_2e99f0): 0x4e from the scene HDR into level 0, then 0x7f into the bloom buffer. PS_CalcBloom0
+  takes a 3x3 box of the HDR at TexelSize, `m = clamp((max(1e-9, mean(exposure * c * Filmic0.w)) - x) * z)`
+  (exposure from the 1x1 exposure texture's x, Filmic0.w = 1/W of the blended filmic set) and writes `m * max(c, 0)`
+  (0 for NaN/inf).
+- **Chain** (fn_2d5d70, the path with airy disabled): four levels, each a 0x56 downsample of the previous level and N x
+  (0x60, 0x61) blur passes (fn_2d4940; N = 1, 1, 2, 2). Then three 0x62 composites from the smaller level into the
+  next larger one with BloomParams = (0, 0, 0, `bloom.blurblendmult.large / med / small` = 0.5, 2.0, 1.0;
+  0x2884d90/94/98, written by fn_305fc0), a final blur of level 0, and a 0x62 composite (w still `small`) into the
+  bloom buffer.
+- **Composite** (PS_Composite 09453 with VS_PassthroughComposite 02784): `hdr * globalScalars3.w + bloom * 0.25 *
+  BloomParams.y / exposure` (VS TEXCOORD.w = 1/exposure), before the vignette and the exposure multiply; when y < 0 it
+  blends towards `globalScalars3.w * bloom` by |y| instead (airy only).
+- The airy bloom struct at 0x2ecff50 (fn_307380: enable, downsampledInput, `bloom.airy.weight%d` x 8, colours) is
+  disabled (enable 0 in visualsettings and the dump). Its colour keys are looked up as `bloom.airy.color%d.*` while
+  visualsettings.dat spells them `colour`, so they never load.
+- Inferred, not traced: the 0x62 blend state (additive; an overwrite would discard every level but the smallest), the
+  CalcBloom0 source (a stack slot in fn_2ebd10, taken to be the full-resolution HDR target) and TexelSize there (1 /
+  screen). The engine sizes the chain from the output resolution, not the 2x supersampled targets, and uses RGBA16F.
 
 ## 10. Sky (sky_system_locals, main pass)
 
