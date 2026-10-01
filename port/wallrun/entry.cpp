@@ -49,8 +49,8 @@ bool TransitionWallRun(const WallRunEntryInput& in, uint32_t flags, const Vec3* 
   Vec3 P = {}, N = {};
   uint32_t handle = 0;
   if (!c.AttachTest(ovr ? *ovr : in.dir, ovr ? *ovr : in.vel, flags >> 17 & 1, &P, &N, &handle)) return false;
-  const Vec3 v = c.MoverVelocity();
-  c.HunterVelocity(v);
+  Vec3 v = c.MoverVelocity();
+  c.HunterDir2(&v);
   const sf vx = v.x, vy = v.y, vz = v.z;
 
   Vec3 hdir;
@@ -75,7 +75,7 @@ bool TransitionWallRun(const WallRunEntryInput& in, uint32_t flags, const Vec3* 
   }
 
   Vec3 dir = ovr ? *ovr : sf(F(0x3d4ccccd)) > sf(in.f7d4) && !(flags & 1) ? hdir : in.dir;
-  c.HunterDir(dir);
+  c.HunterDir(&dir);
   if (wingsuit) {
     const Vec4& f = c.ActorTransform().r[2];
     const sf d = (sf(dir.y) * f.y + sf(dir.x) * f.x) + sf(dir.z) * f.z;

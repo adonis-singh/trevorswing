@@ -57,6 +57,8 @@ struct EnCtx {
   bool f31010 = false, attach = false, validate = false, vol = false, vol_ok = false, markup = false;
   bool request = false;
   Vec3 P{}, N{}, v{}, lane{};
+  bool use_dir = false;
+  Vec3 dir_ovr{}, dir2{};
   uint32_t handle = 0;
   float f6e0 = 0;
   alignas(16) Mat4 xf{};
@@ -124,8 +126,14 @@ struct EnPort final : WallRunEntryCalls {
     en_call(0, kMoverVel), en_val(0, uint8_t(1));
     return en.v;
   }
-  void HunterVelocity(const Vec3& v) override { en_call(0, kHunterVel), en_vec(0, v); }
-  void HunterDir(const Vec3& d) override { en_call(0, kHunterDir), en_vec(0, d); }
+  void HunterDir2(Vec3* v) override {
+    en_call(0, kHunterVel), en_vec(0, *v);
+    if (en.use_dir) *v = en.dir2;
+  }
+  void HunterDir(Vec3* d) override {
+    en_call(0, kHunterDir), en_vec(0, *d);
+    if (en.use_dir) *d = en.dir_ovr;
+  }
   const Mat4& ActorTransform() override { return en_call(0, kXf), en.xf; }
   float MoverF6e0() override { return en.f6e0; }
   bool Record(int i, Vec3* p) override {
@@ -197,8 +205,16 @@ MSABI Vec3* s_mover_vel(void* m, Vec3* out, uint8_t flag) {
   *out = en.v;
   return out;
 }
-MSABI void s_hvel(void* hunter, const Vec3* v) { need(hunter == en.hunter), en_call(1, kHunterVel), en_vec(1, *v); }
-MSABI void s_hdir(void* hunter, const Vec3* d) { need(hunter == en.hunter), en_call(1, kHunterDir), en_vec(1, *d); }
+MSABI bool s_hvel(void* hunter, Vec3* v) {
+  need(hunter == en.hunter), en_call(1, kHunterVel), en_vec(1, *v);
+  if (en.use_dir) *v = en.dir2;
+  return en.use_dir;
+}
+MSABI bool s_hdir(void* hunter, Vec3* d) {
+  need(hunter == en.hunter), en_call(1, kHunterDir), en_vec(1, *d);
+  if (en.use_dir) *d = en.dir_ovr;
+  return en.use_dir;
+}
 MSABI const Mat4* s_xf(void* a, void*) { return need(a == en.actor), en_call(1, kXf), &en.xf; }
 MSABI const void* s_rec(void* mgr, uint32_t i) {
   need(mgr == en.recmgr && i < 8);
@@ -332,6 +348,9 @@ int main(int argc, char** argv) {
     in.dir = r.chance(5) ? Vec3{0, 0, 0} : into();
     in.vel = into() * r.uni(0, 20);
     in.wall_dir = unit(r);
+    en.use_dir = r.chance(25);
+    en.dir_ovr = r.chance(90) ? into() : Vec3{r.any(1), r.any(1), r.any(1)};
+    en.dir2 = into() * (r.chance(50) ? r.uni(0, 25) : near(6.0f, 12));
     switch (r.next() % 10) {
       case 0: en.v = {0, r.chance(50) ? 0.0f : r.uni(-10, 10), 0}; break;
       case 2: en.v = into() * r.uni(0, 25), (&en.v.x)[r.chance(50) ? 0 : 2] = std::nanf(""); break;

@@ -612,10 +612,12 @@ hook tw_attach f60490
 hook tw_hvel f5f170
   pre  regs
   pre  v      rdx 12
+  post v      @rdx 12
   callers 1127070-1128633
 hook tw_hdir f5f140
   pre  regs
   pre  d      rdx 12
+  post d      @rdx 12
   callers 1127070-1128633
 hook tw_xf 3967b0
   post regs

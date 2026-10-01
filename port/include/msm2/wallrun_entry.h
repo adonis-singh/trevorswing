@@ -66,8 +66,10 @@ struct WallRunEntryCalls {
   virtual bool AttachTest(const Vec3& dir, const Vec3& vel, bool b17, Vec3* point, Vec3* normal,
                           uint32_t* handle) = 0;
   virtual Vec3 MoverVelocity() = 0;                  // mover vf+0x80(m, &v, 1)
-  virtual void HunterVelocity(const Vec3& v) = 0;    // 0xf5f170(hunter, &v)
-  virtual void HunterDir(const Vec3& d) = 0;         // 0xf5f140(hunter, &d)
+  // Getters 0xf5f170(hunter, &v) / 0xf5f140(hunter, &d): with the hunter's useDir, *v = dir2 / *d = dirOverride,
+  // else unchanged. The result is ignored.
+  virtual void HunterDir2(Vec3* v) = 0;
+  virtual void HunterDir(Vec3* d) = 0;
   virtual const Mat4& ActorTransform() = 0;          // 0x3967b0(actor, buf), once per use
   virtual float MoverF6e0() = 0;                     // mover f32 +0x6e0
   // 0xf58b20([cache+0x298], i): record of 0x228 bytes; byte +0x226 set, point at +0x194.

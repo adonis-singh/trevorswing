@@ -469,8 +469,16 @@ struct EntryReplay final : WallRunEntryCalls {
     if (q["tw_hvel"].empty()) __builtin_trap();
     return pre_at<Vec3>(*q["tw_hvel"].front(), "v");
   }
-  void HunterVelocity(const Vec3& v) override { eq(&v, take("tw_hvel").pre_dump("v"), 12, "entry hunter velocity"); }
-  void HunterDir(const Vec3& d) override { eq(&d, take("tw_hdir").pre_dump("d"), 12, "entry hunter dir"); }
+  void HunterDir2(Vec3* v) override {
+    const auto& c = take("tw_hvel");
+    eq(v, c.pre_dump("v"), 12, "entry hunter dir2 in");
+    std::memcpy(v, c.post_dump("v").data(), 12);
+  }
+  void HunterDir(Vec3* d) override {
+    const auto& c = take("tw_hdir");
+    eq(d, c.pre_dump("d"), 12, "entry hunter dir in");
+    std::memcpy(d, c.post_dump("d").data(), 12);
+  }
   const Mat4& ActorTransform() override {
     std::memcpy(&xf, take("tw_xf").post_dump("m").data(), 0x30);
     return xf;
