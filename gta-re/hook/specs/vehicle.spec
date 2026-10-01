@@ -8,6 +8,7 @@ hook veh_integrate f27cf0
   pre job rcx 0x20
   pre veh [rcx+8] 0x1600
   pre veh_d0 [[rcx+8]+0xd0] 0x80
+  pre minfo [[rcx+8]+0x20] 0x100
   pre inst [[rcx+8]+0x30] 0x100
   pre arch [[[rcx+8]+0x30]+0x10] 0x100
   pre col [rcx] 0x400
@@ -41,11 +42,12 @@ hook veh_integrate f27cf0
   max_calls_per_frame 8
 
 # 0xdb8a00 = CAutomobile::ProcessPhysics(vehicle rcx, dt xmm1, canPostpone r8b, timeslice r9d), per physics slice
-# before the simulator update (forces, steering, transmission, suspension inputs). First round: the vehicle's own
-# objects; tse_dump_replay lists the further pages and .data it reads.
+# before the simulator update (forces, steering, transmission, suspension inputs). The graph dump holds the pages
+# reachable from the vehicle (driver ped, tasks, collider, handling, ...); tse_dump_replay lists what is still missing.
 hook veh_physics db8a00
   when rcx == [[[img+0x434a958]+8]+0xd10]
   pre regs
+  graph reach rcx 0x2000 3 400
   pre veh rcx 0x2000
   pre inst [rcx+0x30] 0x100
   pre arch [[rcx+0x30]+0x10] 0x100
@@ -64,4 +66,4 @@ hook veh_physics db8a00
   post w1 [[@rcx+0xc30]+8] 0x300
   post w2 [[@rcx+0xc30]+0x10] 0x300
   post w3 [[@rcx+0xc30]+0x18] 0x300
-  max_calls_per_frame 8
+  max_calls_per_frame 1

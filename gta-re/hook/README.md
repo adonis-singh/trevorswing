@@ -41,6 +41,12 @@ one hook per address. Plus:
 
     watch <label> <expr> <size>      <size> bytes at <expr>, read at every frame tick without any code hook
 
+    graph <label> <expr> <size> <depth> <max_pages>
+                                     pre dump of the 4 KB pages of [expr, expr+size) and of every page reachable
+                                     from them through 8-byte values pointing into readable heap or the image's
+                                     writable sections (that page and the next), breadth first, at most <depth>
+                                     hops and <max_pages> pages; one kind-0 dump entry per page under <label>
+
 All `watch` lines form one pseudo-hook named `frame` (RVA 0, frame flag set). Each frame tick writes the FRAME
 record, then one CALL record of `frame` with the watch dumps (phase pre), then the PAD record. In the C++ reader:
 `rec.calls("frame")[i].pre_dump("<label>")`. Watches cannot be added while recording.

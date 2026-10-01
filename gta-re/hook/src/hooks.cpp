@@ -266,6 +266,11 @@ static void* make_thunk(Hook* h) {
 //   max_calls_per_frame <n>         record only the first n calls of the hook in each frame
 //   callers <lo>-<hi> ...           count and record only calls whose return address RVA is in one of the ranges
 //   when <expr> == <expr>           count and record only calls where both expressions evaluate at entry and are equal
+//   graph <label> <expr> <size> <depth> <max_pages>
+//                                   pre dump of the 4 KB pages of [expr, expr+size) and of every page reachable from
+//                                   them through 8-byte values that point into readable heap or the image's
+//                                   writable sections (that page and the next), breadth first, at most <depth>
+//                                   pointer hops and <max_pages> pages; each page is one dump entry under <label>
 void hooks_init() {
     InitializeCriticalSection(&g_hooks_cs);
     g_tls = TlsAlloc();
@@ -357,6 +362,23 @@ int load_spec(const std::string& path) {
             if (eq == std::string::npos) fatal("%s:%d: expected when <expr> == <expr>", path.c_str(), lineno);
             h->when_a = parse_expr(rest.substr(0, eq));
             h->when_b = parse_expr(rest.substr(eq + 2));
+        } else if (w == "graph") {
+            if (fresh.empty()) fatal("%s:%d: graph before any hook", path.c_str(), lineno);
+            std::vector<std::string> tok;
+            for (std::string t; ls >> t;) tok.push_back(t);
+            if (tok.size() < 5) fatal("%s:%d: expected graph <label> <expr> <size> <depth> <max_pages>", path.c_str(), lineno);
+            Dump d{};
+            d.id = g_next_dump++;
+            d.kind = 2;
+            d.label = tok[0];
+            size_t n = tok.size();
+            d.size = (uint32_t)strtoul(tok[n - 3].c_str(), nullptr, 0);
+            d.depth = (uint32_t)strtoul(tok[n - 2].c_str(), nullptr, 0);
+            d.max_pages = (uint32_t)strtoul(tok[n - 1].c_str(), nullptr, 0);
+            for (size_t i = 1; i + 3 < n; i++) d.expr_text += (i > 1 ? " " : "") + tok[i];
+            d.expr = parse_expr(d.expr_text);
+            if (!d.size || !d.max_pages || d.max_pages > 60000) fatal("%s:%d: bad graph size or max_pages", path.c_str(), lineno);
+            fresh.back()->dumps.push_back(d);
         } else if (w == "pre" || w == "post" || w == "dt") {
             if (fresh.empty()) fatal("%s:%d: dump before any hook", path.c_str(), lineno);
             Hook* h = fresh.back();

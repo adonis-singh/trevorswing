@@ -25,8 +25,9 @@ struct Term;  // parsed address expression
 struct Dump {
     uint16_t id;
     uint8_t phase;  // 0 pre, 1 post
-    uint8_t kind;   // 0 memory range, 1 full register context
+    uint8_t kind;   // 0 memory range, 1 full register context, 2 pointer graph (pre only, written as kind 0 pages)
     uint32_t size;
+    uint32_t depth, max_pages;  // kind 2
     std::string label, expr_text;
     std::vector<Term>* expr;
 };

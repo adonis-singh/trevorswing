@@ -1,6 +1,7 @@
 // Binary recorder. Format: harness/RECORDING_FORMAT.md
 #include <cstdio>
 #include <cstring>
+#include <unordered_set>
 
 #include "common.h"
 
@@ -124,6 +125,55 @@ void rec_frame(uint64_t frame, const uint8_t* dt, uint32_t dt_len) {
     LeaveCriticalSection(&g_cs);
 }
 
+// Writable sections of the image (.data/.bss): pointers into them are followed by graph dumps.
+static std::vector<std::pair<uint64_t, uint64_t>> writable_image() {
+    std::vector<std::pair<uint64_t, uint64_t>> v;
+    auto* dos = (const IMAGE_DOS_HEADER*)g_image_base;
+    auto* nt = (const IMAGE_NT_HEADERS64*)(g_image_base + dos->e_lfanew);
+    auto* sec = IMAGE_FIRST_SECTION(nt);
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++)
+        if (sec[i].Characteristics & IMAGE_SCN_MEM_WRITE)
+            v.push_back({g_image_base + sec[i].VirtualAddress, g_image_base + sec[i].VirtualAddress + sec[i].Misc.VirtualSize});
+    return v;
+}
+
+// Pages of a graph dump, breadth first from the root range.
+static std::vector<uint64_t> graph_pages(uint64_t root, const Dump& d) {
+    static const auto writable = writable_image();
+    auto followed = [&](uint64_t p) {
+        if (p >= g_image_base && p < g_image_base + g_image_size) {
+            for (auto [lo, hi] : writable)
+                if (p >= lo && p < hi) return true;
+            return false;
+        }
+        return p >= 0x10000 && p < 0x7fffffff0000ull;
+    };
+    std::vector<uint64_t> order;
+    std::unordered_set<uint64_t> seen;
+    std::vector<uint64_t> level;
+    auto add = [&](uint64_t page, std::vector<uint64_t>& to) {
+        if (order.size() >= d.max_pages || seen.count(page) || !readable(page, 0x1000)) return;
+        seen.insert(page);
+        order.push_back(page);
+        to.push_back(page);
+    };
+    for (uint64_t p = root & ~0xfffull; p < root + d.size; p += 0x1000) add(p, level);
+    for (uint32_t hop = 0; hop < d.depth && !level.empty(); hop++) {
+        std::vector<uint64_t> next;
+        for (uint64_t page : level) {
+            const uint64_t* q = (const uint64_t*)page;
+            for (int k = 0; k < 512; k++) {
+                uint64_t v = q[k];
+                if (!followed(v)) continue;
+                add(v & ~0xfffull, next);
+                add((v & ~0xfffull) + 0x1000, next);
+            }
+        }
+        level.swap(next);
+    }
+    return order;
+}
+
 void rec_call(const Hook& h, uint8_t phase, uint64_t seq, const Ctx& cur, const Ctx& entry) {
     EnterCriticalSection(&g_cs);
     if (g_active) {
@@ -137,12 +187,34 @@ void rec_call(const Hook& h, uint8_t phase, uint64_t seq, const Ctx& cur, const 
         put((uint64_t)g_frame);
         put(qpc());
         auto wanted = [&](size_t i) { return h.dumps[i].phase == phase && (int)i != h.dt_dump; };
-        uint16_t n = 0;
-        for (size_t i = 0; i < h.dumps.size(); i++) n += wanted(i);
-        put(n);
+        std::vector<std::vector<uint64_t>> graphs(h.dumps.size());
+        uint32_t n = 0;
+        for (size_t i = 0; i < h.dumps.size(); i++) {
+            if (!wanted(i)) continue;
+            if (h.dumps[i].kind != 2) {
+                n++;
+                continue;
+            }
+            uint64_t a = 0;
+            if (eval_expr(*h.dumps[i].expr, cur, entry, &a)) graphs[i] = graph_pages(a, h.dumps[i]);
+            n += (uint32_t)graphs[i].size();
+        }
+        if (n > 0xffff) fatal("hook %s: %u dumps in one call", h.name.c_str(), n);
+        put((uint16_t)n);
         for (size_t i = 0; i < h.dumps.size(); i++) {
             if (!wanted(i)) continue;
             const Dump& d = h.dumps[i];
+            if (d.kind == 2) {
+                for (uint64_t page : graphs[i]) {
+                    put(d.id);
+                    put((uint8_t)1);
+                    put((uint8_t)0);
+                    put((uint32_t)0x1000);
+                    put(page);
+                    put_bytes((const void*)page, 0x1000);
+                }
+                continue;
+            }
             put(d.id);
             if (d.kind == 1) {
                 put((uint8_t)1);
