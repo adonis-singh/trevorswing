@@ -47,7 +47,38 @@ Player text: hold Melee while swinging to kick an enemy at the end of the swing.
   range and 90° at min range, IgnoreAngleRange 2.
 - So the swing kick is a melee attack that the WAM combat graph picks against an enemy (tag `kSwingKick`), and it
   plays in `HeroStateMeleeTweakSync` using an anchor from the hunter. It is not a branch of the swing state
-  machine. It needs an enemy target, and no recording so far has one (no session has `sk_issue` calls).
+  machine. It needs an enemy target.
+
+## Recording dev/swingkick-1 (10-01)
+
+peter_tower save, a Hunter Patrol crime, driven live (`.agent/volumes/live.py`), specs `swing_kick.spec` +
+`state-machine.spec`, 4439 frames. Jump (melee held in the air) → `sk_tm_melee` 0x1108c30 returns 1 →
+HeroStateMeleeTweakSync + Local OnEnter → OnExit ~100 frames later → Fall/Jump.
+
+| frame | +0x570 | +0x574 | target +0x13c | frames to OnExit |
+|---|---|---|---|---|
+| 14375 | 1 | 0 (target object) | 0x308d15 | 107 |
+| 15664 | 1 | 2 (hero + heading) | 0 | 102 |
+| 15987 | 1 | 2 | 0 | 50 |
+
+The first is a kick on an enemy; the other two came after the fight with no enemy. The hunter issued 288
+anchor searches (0xf3de10) while enemies were near.
+
+## Motion (static, 10-01)
+
+- vf30 0x1257310 is the motion step. Phase byte +0x560: 0 windup (0x125b7c0, until anim time >= +0x57c, then
+  warp setup 0x1258660), 1 warp (0x125b330, until anim time >= +0x578), 2/3/4 recovery (0x125bb60). Each writes
+  the frame displacement to rdx.
+- Warp setup 0x1258660: distance from the hero to the target +0x50c picks a row of a 0x40-byte table (distance
+  range +0x28/+0x2c, rate range +0x30/+0x34, cap +0x38); samples the clip root motion over [+0x57c, +0x578]
+  (0x28cbd60) and sets the playback rates +0x5a8/+0x5ac so the root motion covers the distance; the anim rate
+  setter is 0x28ce590.
+- Phase 1 displacement: the motion warp at +0x45c (init 0x32d1340, basis 0x32d1dc0, position 0x32d2100 =
+  context 0x32d16f0 + solve 0x32d22b0) moves the hero toward +0x50c by the end time +0x578; with +0x5c4 bit 3 a
+  height clamp toward +0x528; plus the integrator 0x125aa10 (horizontal velocity +0x580/+0x588 MoveTowards
+  +0x5a4 at +0x58c per second, vertical +0x584 += +0x590·dt, trapezoid displacement).
+- Per-frame hooks for all of these are in `swing_kick.spec` (tws_update, tws_motion*, tws_integrate, warp_*,
+  tws_anim_*), for the second recording.
 
 ## What Los Santos must provide
 
@@ -56,5 +87,6 @@ would detect the ped along the swing arc, play the kick clip and apply a ragdoll
 
 ## Port size
 
-Not estimated: the WAM graph and melee states are the combat system (hundreds of KB). A GTA-only kick
-(target sweep + clip + impulse) is small and does not need the MSM2 combat code.
+The kick motion is about 1,500 decompiled lines (vf27, vf30 and its three phases, the warp setup, the motion
+warp, the integrator) plus the hunter and the melee clip's root motion. The WAM graph pick is not needed: the
+host triggers the kick itself (in the air, ped within SwingKickMeleeRange, melee held).
