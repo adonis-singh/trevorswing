@@ -190,6 +190,10 @@ public:
     void enterSwingJump(const msm2::state::SwingJumpRequest& r, const AirFrame& f);
     // STAND-IN for TransitionGroundJump: the recorded ground jump's data with the ped's horizontal velocity.
     void enterJump(const AirFrame& f);
+    // The recorded jump data of jump type `type`, for callers that build their own HeroStateJump request.
+    msm2::state::FallData jumpTemplate(uint32_t type) const;
+    // HeroStateJump OnEnter with jump data `d` of jump type `type`.
+    void enterJumpData(uint32_t type, const msm2::state::FallData& d, const AirFrame& f);
     // TransitionFall 0x1103dc0 with velocity f.vel and request `req` (null: the default request), forced, then
     // HeroStateFallLocal OnEnter.
     void enterFall(const AirFrame& f, const msm2::state::FallRequest* req);

@@ -504,6 +504,17 @@ void AirDriver::enterJump(const AirFrame& f) {
     onEnter(d, f);
 }
 
+FallData AirDriver::jumpTemplate(uint32_t type) const {
+    FallData d;
+    std::memcpy(&d, t_.kind(type).data, sizeof d);
+    return d;
+}
+
+void AirDriver::enterJumpData(uint32_t type, const FallData& d, const AirFrame& f) {
+    begin(type, false, f);
+    onEnter(d, f);
+}
+
 void AirDriver::enterFall(const AirFrame& f, const FallRequest* req) {
     FallStartEnv env(t_, heroGravity_);
     FallData tmpl;
