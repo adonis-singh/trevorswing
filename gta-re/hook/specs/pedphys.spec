@@ -207,7 +207,8 @@ hook pj_job 1077ec0
   pre g481dd60 img+0x481dd60 0x10
   pre g481fac0 img+0x481fac0 0x20
   pre g4f06e50 img+0x4f06e50 0x10
-  max_calls_per_frame 64
+  post regs
+  max_calls_per_frame 128
 hook pj_vel 10768f0
   when rcx == [[[[img+0x434a958]+8]+0x50]+0x50]
   pre regs
