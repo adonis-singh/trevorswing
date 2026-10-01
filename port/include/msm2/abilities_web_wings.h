@@ -42,7 +42,12 @@ using WingsuitGlideLocal = Bytes<0x838>;  // driver; H = [+0x508], S = [+0x510]
 static_assert(sizeof(WingsuitGlideLocal) == 0x838);
 using HeroWingsuitConfig = Bytes<0x160>;  // H
 using WingsuitSetupConfig = Bytes<0x2a0>;  // S
-using WingsPerkData = Bytes<0x40>;         // 0x15a13e0(perk component): ramp +0x8/+0xc/+0x10/+0x14, values +0x18..
+using WingsPerkData = Bytes<0x40>;
+// HeroSwingConfig +0xed8..+0xf2c (fall momentum after the glide, read by 0x1441160); offsets below are relative
+// to +0xed8.
+using WingsSwingMomentumConfig = Bytes<0x54>;
+// HeroTraversalConfig ActionRewardData.WingsuitData +0x1fc0..+0x1fdf (read by 0x1440a10).
+using WingsRewardConfig = Bytes<0x20>;         // 0x15a13e0(perk component): ramp +0x8/+0xc/+0x10/+0x14, values +0x18..
 
 struct WingsEnv {
   // Actor_FindComponent on the perk's ClassInfo (image offset) is non-null.
@@ -128,13 +133,21 @@ struct WingsFrameEnv : WingsEnv {
   // 0x119f930: HeroStateWingsuitGlideAction message, displacement 0xcb86ef8f and facing 0xb37847ee.
   virtual void Move(const Vec3& disp, const Vec3& facing) = 0;
 
+  // Swing exit 0x1441160.
+  virtual const WingsSwingMomentumConfig& SwingMomentumConfig() = 0;  // GetHeroSwingConfig 0x107dd00 +0xed8
+  virtual void FallMomentum(float a, float b, float c) = 0;  // HeroTraversalTracker_FallMomentum 0xf2d8d0
+  virtual void FallMomentumBoost(float a, float b, float c) = 0;  // 0xf2d830(tracker, ...)
+  // 0x1440a10.
+  virtual const WingsRewardConfig& RewardConfig() = 0;  // GetHeroTraversalConfig 0x107e070 +0x1fc0
+  virtual void GlideReward(float amount) = 0;  // 0x10f1ed0([cache+0x188], amount, 10, "Wingsuit Glide") if present
+  virtual void GlideMeter(float amount) = 0;   // 0x10ece70([cache+0x180], amount, 10, "Wingsuit Glide") if present
+  // Wind 0x143c3a0: active wind source of the environment manager (0x1148a40 non-null with +0x5d set).
+  virtual bool WindActive() = 0;
+
   enum class Step {
     Collider,     // 0x146d3b0(this+0x140, dt)
     Pose,         // 0x143ed00
     Anim,         // 0x143e620
-    Wind,         // 0x143c3a0
-    SwingExit,    // 0x1441160
-    Post1440a10,  // 0x1440a10
     Intensity     // 0x1440430
   };
   virtual void Run(Step step, WingsuitGlideLocal& d, float dt) = 0;
@@ -148,6 +161,10 @@ void WingsViewBasis(WingsuitGlideLocal& d, WingsFrameEnv& env);
 // 0x14414f0: entry blend of the velocity, displacement (velocity, strafe, offsets 0x764/0x6f4/0x5a4), mover
 // velocity blend while 0x558 < 1, then the move message.
 void WingsMove(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);
+void WingsSwingExit(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);  // 0x1441160
+void WingsRewards(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);    // 0x1440a10
+// 0x143c3a0 without wind (none in Los Santos; an active wind source traps).
+void WingsWind(WingsuitGlideLocal& d, WingsFrameEnv& env);
 
 // 0x143fbe0 WingsuitGlideLocal::Update after the config reload (the caller passes H and S); aero as in
 // WingsAeroDragScale.

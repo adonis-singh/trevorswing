@@ -762,6 +762,44 @@ void WingsViewBasis(WingsuitGlideLocal& d, WingsFrameEnv& env) {
   d.setf(0x674, 1.0f);
 }
 
+void WingsSwingExit(WingsuitGlideLocal& d, float dtf, WingsFrameEnv& env) {
+  const WingsSwingMomentumConfig& c = env.SwingMomentumConfig();
+  auto C = [&](uint32_t off) { return c.s(off - 0xed8); };
+  const sf one = 1.0f, dt = dtf;
+  const sf L = Len(d.v(0x530));
+  const sf pd = sf(NegElev(d.v(0x548))) * sf(F(0x42652ee0));
+  const sf r1 = RampS(pd, C(0xed8), C(0xedc));
+  const sf r2 = RampS(L, C(0xee0), C(0xee4));
+  const sf k = r2 * r1;
+  const sf base = k * C(0xee8);
+  const sf b = (C(0xef0) - C(0xeec)) * k + C(0xeec);
+  const sf r3 = RampS(L, C(0xf00), C(0xf04));
+  const sf r4 = RampS(d.s(0x5a0), C(0xef8), C(0xefc));
+  const sf a = (((one - r3) * r4) * C(0xf08) + base) * dt;
+  const sf r5 = RampS(d.s(0x5f0), C(0xf0c), C(0xf10));
+  const sf m3 = (C(0xf1c) - C(0xef4)) * r5 + C(0xef4);
+  const sf m2 = (C(0xf18) - b) * r5 + b;
+  const sf m1 = (dt * C(0xf14) - a) * r5 + a;
+  env.FallMomentum(float(m1), float(m2), float(m3));
+  if (r5 > sf(F(0x38d1b717))) env.FallMomentumBoost(float(r5 * C(0xf20) * dt), float(r5 * C(0xf24)), float(r5 * C(0xf28)));
+}
+
+void WingsRewards(WingsuitGlideLocal& d, float dtf, WingsFrameEnv& env) {
+  const WingsRewardConfig& w = env.RewardConfig();
+  const sf dt = dtf, eps = F(0x38d1b717);
+  const sf t = RampS(sf(env.TimeInState()), w.s(0x0), w.s(0x4));
+  const sf p = RampS(sf(NegElev(d.v(0x548))) * sf(F(0x42652ee0)), w.s(0x8), w.s(0xc));
+  const sf a = ((w.s(0x14) - w.s(0x10)) * p + w.s(0x10)) * t;
+  const sf b = ((w.s(0x1c) - w.s(0x18)) * p + w.s(0x18)) * t;
+  if (a > eps) env.GlideReward(float(a * dt));
+  if (b > eps) env.GlideMeter(float(-(b * dt)));
+}
+
+void WingsWind(WingsuitGlideLocal& d, WingsFrameEnv& env) {
+  d.set<uint64_t>(0x6ac, 0);
+  if (env.WindActive()) __builtin_trap();
+}
+
 void WingsMove(WingsuitGlideLocal& d, float dtf, WingsFrameEnv& env) {
   const sf one = 1.0f, zero = 0.0f, half = 0.5f, dt = dtf;
   d.setv(0x518, env.Slipstream(d.v(0x518)));
@@ -942,10 +980,10 @@ void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const Wings
   env.Run(S::Pose, d, float(dt));
   WingsStrafe(d, s, float(dt));
   env.Run(S::Anim, d, float(dt));
-  env.Run(S::Wind, d, float(dt));
+  WingsWind(d, env);
   WingsMove(d, float(dt), env);
-  env.Run(S::SwingExit, d, float(dt));
-  env.Run(S::Post1440a10, d, float(dt));
+  WingsSwingExit(d, float(dt), env);
+  WingsRewards(d, float(dt), env);
   if (d.get<uint32_t>(0x818) == 0) d.set<uint32_t>(0x818, env.CreateGlideShake());
   env.GlideShake(d.get<uint32_t>(0x818),
                  float(Sat((sf(env.TimeInState()) - sf(F(0x3e99999a))) * sf(F(0x3fb6db6e)))));

@@ -206,6 +206,43 @@ struct FrameEnv final : WingsFrameEnv {
     return k && ret_bool(*k);
   }
   bool DivePressed() override { return ret_bool(next("ww_input", "ww_rollin")); }
+  WingsSwingMomentumConfig smc{};
+  WingsRewardConfig rwc{};
+  void same_f(const char* what, float got, float rec) {
+    chk.eq_bytes({reinterpret_cast<const uint8_t*>(&got), 4}, {reinterpret_cast<const uint8_t*>(&rec), 4}, what,
+                 up.frame);
+  }
+  const WingsSwingMomentumConfig& SwingMomentumConfig() override {
+    smc = st::load<WingsSwingMomentumConfig>(next("ww_swexit", "ww_swingcfg").post_dump("sc"));
+    return smc;
+  }
+  void FallMomentum(float a, float b, float c) override {
+    const st::Node& k = next("ww_swexit", "ww_fallmom");
+    same_f("fall_momentum_a", a, k.pre_regs().xmm_f(1));
+    same_f("fall_momentum_b", b, k.pre_regs().xmm_f(2));
+    same_f("fall_momentum_c", c, k.pre_regs().xmm_f(3));
+  }
+  void FallMomentumBoost(float a, float b, float c) override {
+    const st::Node& k = next("ww_swexit", "ww_mom2");
+    same_f("fall_boost_a", a, k.pre_regs().xmm_f(1));
+    same_f("fall_boost_b", b, k.pre_regs().xmm_f(2));
+    same_f("fall_boost_c", c, k.pre_regs().xmm_f(3));
+  }
+  const WingsRewardConfig& RewardConfig() override {
+    rwc = st::load<WingsRewardConfig>(next("ww_1440a10", "ww_travcfg").post_dump("wr"));
+    return rwc;
+  }
+  // The call is skipped in the game when the component is missing; a recorded call must match.
+  void GlideReward(float amount) override {
+    if (auto* k = next_opt("ww_1440a10", "ww_reward1")) same_f("glide_reward", amount, k->pre_regs().xmm_f(1));
+  }
+  void GlideMeter(float amount) override {
+    if (auto* k = next_opt("ww_1440a10", "ww_reward2")) same_f("glide_meter", amount, k->pre_regs().xmm_f(1));
+  }
+  bool WindActive() override {
+    const st::Node& k = next("ww_wind", "ww_windsrc");
+    return k.post_regs().rax != 0 && st::load<uint8_t>(k.post_dump("w"), 1) != 0;
+  }
   bool ViewVolume() override { return next("ww_view", "ww_viewvol").post_regs().rax != 0; }
   bool PushVolume() override { return next("ww_updpush", "ww_pushvol").post_regs().rax != 0; }
   void PostEvent(uint32_t hash) override {
@@ -230,9 +267,6 @@ struct FrameEnv final : WingsFrameEnv {
     const char* name = step == Step::Collider      ? "ww_coll"
                        : step == Step::Pose        ? "ww_pose"
                        : step == Step::Anim        ? "ww_anim"
-                       : step == Step::Wind        ? "ww_wind"
-                       : step == Step::SwingExit   ? "ww_swexit"
-                       : step == Step::Post1440a10 ? "ww_1440a10"
                                                    : "ww_intens";
     while (cursor < up.kids.size() && up.kids[cursor]->name() != name) cursor++;
     if (cursor == up.kids.size()) {
@@ -298,7 +332,8 @@ int main(int argc, char** argv) {
                         "ww_rollin",  "ww_invy",      "ww_invx",   "ww_phase",   "ww_viewvol", "ww_pushvol",
                         "ww_slipsample", "ww_move",   "ww_event",  "ww_animreq", "ww_dodge",   "ww_dodgestart",
                         "ww_button",  "ww_range",     "ww_stclock", "ww_graphq", "ww_graph2",  "ww_graph3",
-                        "ww_tm1139290"});
+                        "ww_tm1139290", "ww_travcfg", "ww_reward1",
+                        "ww_reward2", "ww_swingcfg", "ww_fallmom", "ww_mom2", "ww_windsrc"});
     const bool calls = rec.hook_by_name("ww_axis") != nullptr;
     if (!calls) std::printf("%s: no step callee hooks in spec, whole frames and engine-facing steps skipped\n", dir.c_str());
     ts::Checker chk{"abilities_web_wings " + st::session_name(dir)};
@@ -331,7 +366,7 @@ int main(int argc, char** argv) {
       }
       for (auto* c : up->kids) {
         if (calls && (c->name() == "ww_input" || c->name() == "ww_updpush" || c->name() == "ww_view" ||
-                      c->name() == "ww_slip")) {
+                      c->name() == "ww_slip" || c->name() == "ww_wind")) {
           auto d = st::load<WingsuitGlideLocal>(c->pre_dump("this"));
           const auto pre = d;
           const auto upPre = st::load<WingsuitGlideLocal>(up->pre_dump("this"));
@@ -340,6 +375,7 @@ int main(int argc, char** argv) {
           if (c->name() == "ww_input") WingsInput(d, f.S, dt, env);
           else if (c->name() == "ww_updpush") WingsUpdraftPush(d, dt, env);
           else if (c->name() == "ww_view") WingsViewBasis(d, env);
+          else if (c->name() == "ww_wind") WingsWind(d, env);
           else WingsMove(d, dt, env);
           compare(chk, c->name().c_str(), d, c->post_dump("this"), c->frame);
           count[c->name()]++;

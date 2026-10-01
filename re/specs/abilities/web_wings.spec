@@ -283,3 +283,9 @@ hook ww_fallmom f2d8d0
 hook ww_mom2 f2d830
   callers 1441160-14414ef
   pre  regs
+
+# Wind 0x143c3a0: wind source from the environment manager (0x1148a40); active when non-null with +0x5d set.
+hook ww_windsrc 1148a40
+  callers 143c3a0-143c957
+  post regs
+  post w      @rax+0x5c 4
