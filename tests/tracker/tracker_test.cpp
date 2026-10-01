@@ -4,6 +4,7 @@
 // tag hash SetFallMode sets on a mode change is checked against the recorded 0x28ce990 call. HeroSwingConfig
 // +0xc00..+0xcc3 comes from the call's own 0x107dd00 return.
 #include <optional>
+#include <set>
 
 #include "../zip/zip_common.h"
 #include "msm2/tracker.h"
@@ -18,6 +19,8 @@ namespace {
   std::fprintf(stderr, "%s (frame %llu)\n", what, (unsigned long long)frame);
   std::abort();
 }
+
+std::set<std::pair<uint32_t, float>> g_sums;  // (offset, sum) per helper run
 
 struct RecHost final : TrackerHost {
   std::vector<uint32_t> tags;
@@ -37,6 +40,7 @@ struct RecHost final : TrackerHost {
     for (size_t k = i; k < i + n; k++)
       if (v[k]) sum = sum + *v[k];
     i += n;
+    g_sums.insert({off, float(sum)});
     return float(sum);
   }
 };
@@ -172,5 +176,8 @@ int main(int argc, char** argv) {
               (unsigned long long)nfm, (unsigned long long)nchange, (unsigned long long)ngated,
               (unsigned long long)nrb, (unsigned long long)nevent, (unsigned long long)nfall,
               (unsigned long long)nreward, (unsigned long long)nrewardfall);
+  std::printf("component bonus sums per helper run:");
+  for (auto& [off, sum] : g_sums) std::printf(" +0x%x %g", off, sum);
+  std::printf("\n");
   return fm.report() | rb.report() | mo.report();
 }
