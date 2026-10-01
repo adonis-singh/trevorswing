@@ -76,7 +76,9 @@ struct FitTarget {
   Vec3 point;           // +0x10 the candidate point, or the score point on FlagD paths
   uint8_t _1c[0xc];
   float t;              // +0x28 the curve parameter (0 with the score point)
-  uint8_t _2c[0xc];
+  uint8_t _2c[4];
+  float blockAlong;     // +0x30 along of the ledge that blocks it in ClearOfLedgesBeyond, else 1e30
+  uint8_t _34[4];
   uint32_t index;       // +0x38 the candidate's index
   uint8_t reversed;     // +0x3c the entry flag, inverted when the facing points along dir
   uint8_t kind4;        // +0x3d
@@ -84,7 +86,8 @@ struct FitTarget {
   uint8_t flagB;        // +0x3f score FlagB
   uint8_t found;        // +0x40 set by the search with a kept target (the fit leaves it)
   uint8_t clear;        // +0x41 set with it; the results phase clears it when a launch sweep hits low
-  uint8_t _42[2];
+  uint8_t flag42;       // +0x42 cleared by ClearOfLedgesBeyond
+  uint8_t _43;
   uint8_t markup[4];    // +0x44 markup +0x12e == 0, +0x12f, +0x130, +0x131 (0 without the component)
   uint8_t _48[8];
 };
@@ -271,6 +274,18 @@ void IssueStepUpValidation(FreeRunTargeting& h, ValidationWorld& w);
 // enough higher for how much further it is also wins) over the first list with dy 0.42..stepUpDy, then, unless
 // flag114, fits a little beyond and above it; then IssueStepUpValidation (tail call).
 void SelectStepUp(FreeRunTargeting& h, const FreeRunConfig& cfg, FitWorld& fw, ValidationWorld& vw);
+
+// 0x10a5640: whether no earlier ledge blocks the target. It looks at candidates before t.index without Pair or
+// FlagE scores, 3.1 or more along rq.dir and within 0.5 across the hero-target line (none while the run fit is
+// clear at t.index). The first one without kScoreAhead passes; an Ahead one within 1.5 m in height of the hero
+// and of the hero-target line blocks unless it is more than 20 degrees lower than the target as seen from the
+// hero and over 0.5 m below it. A block sets t.blockAlong to its along and clears t.clear.
+bool ClearOfLedgesBeyond(const FreeRunTargeting& h, const FitRequest& rq, FitTarget& t);
+// 0x10a6070: false when an earlier candidate without a Pair score, 0.1 or more along rq.dir, within 0.15 across
+// the hero-target line and 0.25 or more above the target is over 0.6 above the hero, or above the target by more
+// than 0.25 + 1.75 LinearStep(beyond, 1, 6) (+ |dy| / along * beyond when under 0.05 above the hero), beyond being
+// the target's distance past it along rq.dir.
+bool ClearOfLedgesAbove(const FreeRunTargeting& h, const FitRequest& rq, const FitTarget& t);
 
 // The engine reads of 0x10a3a50.
 struct ScoreWorld : ledge::RefLookup {

@@ -1,9 +1,10 @@
-// Oracle test of the HeroFreeRunTargeting fit Fit, IssueRunLaunchValidation, IssueStepUpValidation and
-// SelectStepUp (port/freerun/search.cpp) against the originals 0x10a59f0, 0x10a2590, 0x10a2b10 and 0x109ec40 in
-// Spider-Man2.exe: random requests, candidate lists, scores and targets (with NaN, infinity and -0 in some
-// fields). The component lookup 0x29bd7b0, the entity ids 0x34d2e50 / 0x34d2d20, Coll_IssueSweep 0x2c00900,
-// Coll_IssueRay 0x2c006d0 and the query filter calls are stubbed and log their arguments; Normalize 0x38a3d0,
-// LinearStep 0x424bc0 and acosf run for real. Bytes of a kept target that the fit never writes come from the
+// Oracle test of the HeroFreeRunTargeting fit Fit, IssueRunLaunchValidation, IssueStepUpValidation, SelectStepUp,
+// ClearOfLedgesBeyond and ClearOfLedgesAbove (port/freerun/search.cpp) against the originals 0x10a59f0, 0x10a2590,
+// 0x10a2b10, 0x109ec40, 0x10a5640 and 0x10a6070 in Spider-Man2.exe: random requests, candidate lists, scores and
+// targets (with NaN, infinity and -0 in some fields). The component lookup 0x29bd7b0, the entity ids 0x34d2e50 /
+// 0x34d2d20, Coll_IssueSweep 0x2c00900, Coll_IssueRay 0x2c006d0 and the query filter calls are stubbed and log
+// their arguments; Normalize 0x38a3d0, LinearStep 0x424bc0, Atan2 0x3126910, the closest point 0x30d4560 and
+// acosf run for real. Bytes of a kept target that the fit never writes come from the
 // original's stack and are not compared.
 // Needs the game files. Usage: freerun_fit_oracle <recordings> <test set> [cases]
 #include <cmath>
@@ -129,8 +130,9 @@ struct World final : FitWorld, ValidationWorld {
 
 // The bytes of a kept target that the fit leaves unwritten.
 void mask_unwritten(FitTarget& t) {
-  std::memset(t._1c, 0, sizeof t._1c), std::memset(t._2c, 0, sizeof t._2c);
-  std::memset(t._42, 0, sizeof t._42), std::memset(t._48, 0, sizeof t._48);
+  std::memset(t._1c, 0, sizeof t._1c), std::memset(t._2c, 0, sizeof t._2c), std::memset(t._34, 0, sizeof t._34);
+  std::memset(t._48, 0, sizeof t._48);
+  t.blockAlong = 0.0f, t.flag42 = t._43 = 0;
 }
 
 }  // namespace
@@ -335,6 +337,49 @@ int main(int argc, char** argv) {
   }
   std::fprintf(stderr, "SelectStepUp: %d cases, %d kept (%d past the first candidate, %d not clear)\n", n, kept, beyond,
                unclear);
+
+  // ClearOfLedgesBeyond / ClearOfLedgesAbove: earlier candidates near the hero-target line, some above or below it.
+  auto o_beyond = o.fn<MSABI uint8_t (*)(const FreeRunTargeting*, const FitRequest*, FitTarget*)>(0x10a5640);
+  auto o_above = o.fn<MSABI uint8_t (*)(const FreeRunTargeting*, const FitRequest*, const FitTarget*)>(0x10a6070);
+  int beyondPass = 0, abovePass = 0;
+  for (int i = 0; i < n; ++i) {
+    FitRequest rq{};
+    rq.origin = {odd(r, r.uni(-500, 500)), odd(r, r.uni(0, 200)), odd(r, r.uni(-500, 500))};
+    const float yaw = r.uni(-3.2f, 3.2f);
+    rq.dir = {odd(r, std::sin(yaw)), r.chance(80) ? 0.0f : odd(r, r.uni(-0.3f, 0.3f)), odd(r, std::cos(yaw))};
+    if (r.chance(1)) rq.dir.x = rq.dir.z = 0.0f;
+    const Vec3 fwd{std::sin(yaw), 0.0f, std::cos(yaw)}, side{std::cos(yaw), 0.0f, -std::sin(yaw)};
+    const auto at = [&](float a, float l, float y) {
+      return Vec3{rq.origin.x + a * fwd.x + l * side.x, rq.origin.y + y, rq.origin.z + a * fwd.z + l * side.z};
+    };
+    FitTarget t;
+    for (size_t b = 0; b < sizeof t; ++b) reinterpret_cast<uint8_t*>(&t)[b] = uint8_t(r.next());
+    const float ta = r.uni(0.3f, 10), tl = r.uni(-1, 1), ty = r.uni(-1.5f, 4);
+    t.point = at(ta, tl, ty);
+    t.point = {odd(r, t.point.x), odd(r, t.point.y), odd(r, t.point.z)};
+    t.index = r.chance(5) ? 0 : 1 + uint32_t(r.next() % 24);
+    h.fit.clear = r.chance(70) ? 0 : uint8_t(1 + r.next() % 255);
+    h.fit.index = r.chance(50) ? t.index : uint32_t(r.next() % 32);
+    for (uint32_t j = 0; j < t.index; ++j) {
+      const float f = r.uni(-0.2f, 1.3f), a = r.chance(50) ? ta * f : r.uni(-1, 12);
+      const float l = r.chance(70) ? tl * f + r.uni(-0.7f, 0.7f) : r.uni(-3, 3);
+      const float y = r.chance(50) ? ty + r.uni(-0.6f, 3.0f) : r.chance(50) ? ty * f + r.uni(-2, 2) : r.uni(-3, 4);
+      const Vec3 q = at(a, l, y);
+      h.cand[j].e.point = {odd(r, q.x), odd(r, q.y), odd(r, q.z)};
+      h.score[j].flags = (r.chance(50) ? kScoreAhead : 0) | (r.chance(15) ? 1u << (6 + r.next() % 4) : 0) |
+                         (r.chance(10) ? kScoreFlagE : 0) | (r.chance(30) ? uint32_t(r.next()) & 0x1c36 : 0);
+    }
+    FitTarget ot = t, pt = t;
+    const bool ob = o_beyond(&h, &rq, &ot) != 0, pb = ClearOfLedgesBeyond(h, rq, pt);
+    k.eq_u32(pb, ob, "beyond", i);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&pt), sizeof pt}, {reinterpret_cast<const uint8_t*>(&ot), sizeof ot},
+               "beyond target", i);
+    const bool oa = o_above(&h, &rq, &t) != 0, pa = ClearOfLedgesAbove(h, rq, t);
+    k.eq_u32(pa, oa, "above", i);
+    beyondPass += ob, abovePass += oa;
+  }
+  std::fprintf(stderr, "ClearOfLedgesBeyond: %d cases, %d clear; ClearOfLedgesAbove: %d clear\n", n, beyondPass,
+               abovePass);
   k.eq_u32(uint32_t(g_filterErrors), 0, "query filter errors", 0);
   return k.report();
 }

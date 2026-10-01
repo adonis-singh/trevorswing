@@ -3,6 +3,7 @@
 
 #include "msm2/freerun.h"
 #include "msm2/launch_gather.h"
+#include "msm2/ledge.h"
 #include "msm2/qsort.h"
 
 namespace msm2::freerun {
@@ -331,6 +332,88 @@ void SelectStepUp(FreeRunTargeting& h, const FreeRunConfig& cfg, FitWorld& fw, V
     }
   }
   IssueStepUpValidation(h, vw);
+}
+
+namespace {
+
+// The flat length of (x, z) scaled by m, the larger magnitude; 0 unless m > 0.
+sf FlatLen(sf x, sf z, sf m) {
+  const sf k = sf(1.0f) / m;
+  const sf zk = k * z, xk = k * x;
+  const sf l = sqrt_ss(zk * zk + xk * xk);
+  return sf(0.0f) < m ? l * m : sf(0.0f);
+}
+
+// (dir.z, -dir.x) normalised in XZ, unchanged when both are zero or the larger is NaN.
+void Across(const Vec3& dir, sf* ax, sf* az) {
+  const sf nx = -sf(dir.x), dz = dir.z;
+  *ax = dz, *az = nx;
+  const sf m = fmax_sse(fmax_sse(fabs_bits(nx), sf(0.0f)), fabs_bits(dz));
+  if (m > sf(0.0f)) {
+    const sf k = sf(1.0f) / m;
+    const sf a = k * nx, b = k * dz;
+    const sf inv = sf(1.0f) / sqrt_ss(a * a + b * b);
+    *ax = inv * b, *az = inv * a;
+  }
+}
+
+}  // namespace
+
+bool ClearOfLedgesBeyond(const FreeRunTargeting& h, const FitRequest& rq, FitTarget& t) {
+  t.flag42 = 0;
+  t.blockAlong = 1e30f;
+  const Vec3 o = rq.origin, p = t.point;
+  const sf ex = sf(p.x) - o.x, ez = sf(p.z) - o.z;
+  const sf flat = FlatLen(ex, ez, fmax_sse(fabs_bits(ez), fabs_bits(ex)));
+  const sf pitch0 = sf(Atan2(float(sf(p.y) - o.y), float(flat))) * sf(-57.2958f);
+  sf ax, az;
+  Across(rq.dir, &ax, &az);
+  const sf base = ez * az + ex * ax;
+  for (uint32_t j = 0; j < t.index; ++j) {
+    const uint32_t flags = h.score[j].flags;
+    if (flags & (kScorePairMask | kScoreFlagE)) continue;
+    const Vec3 q = h.cand[j].e.point;
+    const sf dx = sf(q.x) - o.x, dy = sf(q.y) - o.y, dz = sf(q.z) - o.z;
+    const sf along = (dy * rq.dir.y + dx * rq.dir.x) + dz * rq.dir.z;
+    if (!(along >= sf(3.1f))) continue;
+    if (fabs_bits((ax * dx + dz * az) - base) > sf(0.5f)) continue;
+    if (h.fit.clear && h.fit.index == t.index) continue;
+    if (!(flags & kScoreAhead)) return true;
+    float sc;
+    const Vec3 c = ledge::ClosestOnSegment(o, p, q, nullptr, &sc);
+    if (fmax_sse(fabs_bits(sf(c.y) - q.y), fabs_bits(dy)) > sf(1.5f)) continue;
+    const sf qflat = FlatLen(dx, dz, fmax_sse(fabs_bits(dx), fabs_bits(dz)));
+    const sf pitch = sf(Atan2(float(dy), float(qflat))) * sf(-57.2958f);
+    if (!(pitch - pitch0 > sf(20.0f)) || dy >= sf(-0.5f)) {
+      t.blockAlong = float(along);
+      t.clear = 0;
+      return false;
+    }
+  }
+  return true;
+}
+
+bool ClearOfLedgesAbove(const FreeRunTargeting& h, const FitRequest& rq, const FitTarget& t) {
+  const Vec3 o = rq.origin, p = t.point;
+  sf ax, az;
+  Across(rq.dir, &ax, &az);
+  for (uint32_t j = 0; j < t.index; ++j) {
+    if (h.score[j].flags & kScorePairMask) continue;
+    const Vec3 q = h.cand[j].e.point;
+    const sf qdy = sf(q.y) - o.y, rise = sf(q.y) - p.y;
+    const sf bx = sf(p.x) - q.x, bz = sf(p.z) - q.z;
+    const sf beyond = ((sf(p.y) - q.y) * rq.dir.y + bx * rq.dir.x) + bz * rq.dir.z;
+    const sf along = ((sf(q.x) - o.x) * rq.dir.x + qdy * rq.dir.y) + (sf(q.z) - o.z) * rq.dir.z;
+    if (!(along >= sf(0.1f)) || !(rise >= sf(0.25f))) continue;
+    const sf across = ((sf(p.x) - o.x) * ax + (sf(p.z) - o.z) * az) - (bx * ax + bz * az);
+    if (fabs_bits(across) > sf(0.15f)) continue;
+    if (qdy > sf(0.6f)) return false;
+    sf extra = 0.0f;
+    if (!(qdy >= sf(0.05f))) extra = fabs_bits(qdy) / along * beyond;
+    const sf k = fmin_sse(fmax_sse((beyond - sf(1.0f)) * sf(0.2f), sf(0.0f)), sf(1.0f));
+    if (rise > (k * sf(1.75f) + sf(0.25f)) + extra) return false;
+  }
+  return true;
 }
 
 namespace {

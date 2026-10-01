@@ -98,6 +98,14 @@ to 0.45 when closer) and through the point above the hero at the higher end (+0x
 (+0x5b98); and up to 16 0.2 drop sweeps of 10 m every 0.5 m to 2.1 m then every 1 m to 6.1 m (+0x5b9c, distances
 +0x5bdc, count +0x5c1c); +0x5c20 says whether they went out.
 
+The target list 0x109d730 keeps a fit only when two scans of the candidates before it pass. ClearOfLedgesBeyond
+(0x10a5640) fails on a ledge 3.1 m or more along the stick, within 0.5 m of the hero-target line, with the Ahead
+score and within 1.5 m in height of the hero and of that line, unless it is over 20 degrees lower than the target
+seen from the hero and 0.5 m below the hero; the first such ledge without Ahead passes. A failure writes the
+ledge's along to target +0x30 and clears +0x41. ClearOfLedgesAbove (0x10a6070) fails on a ledge 0.1 m or more
+ahead, within 0.15 m of the line and 0.25 m or more above the target, when it is over 0.6 m above the hero or
+higher above the target than 0.25 + 1.75 LinearStep(distance past it, 1, 6).
+
 The decompile prints `comiss a, b; ja skip` and `jae skip` as `if (a <= b)` and `if (a < b)`, which inverts the
 NaN case: the original lets NaN through these tests. The candidate lateral and dy tests, the 0.3 m test and all
 four pair tests are of this kind; the oracles feed NaN, infinity and -0 to catch it.
