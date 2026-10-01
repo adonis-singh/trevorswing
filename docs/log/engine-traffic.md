@@ -5,26 +5,34 @@ driving AI and ambient peds.
 
 ## Handoff
 
-- **State (2026-10-01 06:32):** paths, node queries, node pair, driving controls and the route search wander
+- **State (2026-10-01 07:12):** paths, node queries, node pair, driving controls and the route search wander
   are ported and bit-exact against the mapped exe. Since 06:30 the cruise task is translated with
   `engine/tools/lift.py` (as engine-world and engine-vehicle do) instead of ported by hand: GTA-layout objects,
-  every GTA global named by RVA (`gdXXXXXXX` arrays in `engine/src/traffic/lifted.cpp`), virtual calls bound to
-  functions there, the route search calls bound to my port. RE: `docs/re-gta/paths.md`, `docs/re-gta/traffic.md`.
+  every GTA global named by RVA (`gdXXXXXXX` arrays in `engine/src/traffic/lifted.cpp`), virtual calls dispatched
+  on the slot's GTA function (`--site X=@RVA,...`), the route search calls bound to my port. RE:
+  `docs/re-gta/paths.md`, `docs/re-gta/traffic.md`.
   - Build dir: `data/scratch/engine-traffic/build2` (repo-root CMake; the old `build` dir has no msm2port).
     Paths cache: `data/engine/cache/paths.tsc`.
   - Route search (b5e9352): `tse_route_oracle ... 1000000` = 1M searches, 0 mismatches on all 8 checks.
-  - Cruise task (4dfbb21, 96d5bda): `tse_cruise_oracle data/engine/cache/paths.tsc
-    data/gta-re/GTA5_Enhanced.dump.exe 20000`: follow-route build 0x1621d30 20,000/0, state 0 OnEnter 0xf87830 +
-    OnUpdate 0xf87c30 20,000/0 (exe with its own route search vs translation on the port; states after: 2
-    cruising 14,584, 5: 2,956, 10: 2,460), arena + globals + rand/MWC/viewport/probe log equal. Mutations caught
-    in all three translations. Regenerate with `engine/tools/traffic/lift.sh`.
+  - Cruise task (4dfbb21, 96d5bda, c1017a4, 9579055): `tse_cruise_oracle data/engine/cache/paths.tsc
+    data/gta-re/GTA5_Enhanced.dump.exe 20000`: follow-route build 0x1621d30 20,000/0; state 0 OnEnter 0xf87830 +
+    OnUpdate 0xf87c30 20,000/0 (states after: 2 cruising 14,589, 5: 2,952, 10: 2,459); state 2 OnEnter 0xf87fb0
+    on the tasks state 0 left in state 2, 29,178 checks / 0 (drivers in 10,221, speed zones in 2,903); arena +
+    globals + rand/MWC/viewport/probe-and-delete log equal. Changed statements are caught in every translation.
+    Regenerate with `engine/tools/traffic/lift.sh`; `lift.sh check RVA` lists what in a tree does not translate.
   - Host functions the program sets: `gProbeStart/Poll/Cancel` (navmesh path server line test, three-point-turn
-    check 0xf8a7c0) and `gNavmeshLoaded` (0x11320b0). The engine has no navmesh yet.
+    check 0xf8a7c0), `gNavmeshLoaded` (0x11320b0), `gAlloc` (task pool 0x1392b0), `gDeleteTask` (deleting
+    destructor of a subtask replaced by SetSubTask). The ped personality table pointer `gd471d3d0+8` must be set
+    by the program (pedpersonality.meta, 0xb8 per entry; driving ability min/max at +0x7a/+0x7b).
+  - Objects hold GTA vtable addresses (0x14xxxxxxx; `gtaVtable(rva)` in lifted.cpp). The oracle has the dump
+    mapped there. **The engine program still has to map the vtables it uses at their GTA addresses** (cruise
+    0x2648950, 0x264ae10, 0x264b0c0, 0x264cb20, 0x262d9a0, 0x26a8dc0, automobile 0x263bf70/0x263e0f0/0x263ee40).
   - Not ported (fatal when reached): state 4 route to target (0x161ae70), flags 0x200080 next node (0x161faf0),
     flags 0x20 keep-ahead in state 0, f5e2d0 lane pass, vehicle gadgets (driving flag 0x100000).
-- **Next:** cruise state 2: OnEnter 0xf87fb0 (creates subtask 0x1cc, allocator), OnUpdate 0xf881d0 (target speed
-  0xf8b570, follow-route progress 0x1626e40/0x1626fa0/0x1627080), then the 0x1cc avoidance task and 0x1cb goto
-  (lift instead of the hand port), lane change 0xf86ae0; then vehicle population and ambient peds.
+- **Next:** cruise state 2 OnUpdate 0xf881d0 (114 functions; `lift.sh check f881d0` lists 21 open items: lane
+  change 0xf86ae0, rand in the route code, jump tables 0xeb7e40/0xeb7f10/0xf7acc0, critical sections in
+  0x1168c30), then the 0x1cc / 0x1cb subtasks (lift, replacing the hand port), the vtable mapping, vehicle
+  population and ambient peds.
 
 ### Older state (2026-10-01 04:20)
 
@@ -93,3 +101,20 @@ driving AI and ambient peds.
   degrees, +0xc speed). The three-point-turn check 0xf8a7c0 calls the navmesh path server (0x112ebf0 request,
   0x112ff40 status, 0x1130d60/0x1131040 results, 0x1131cc0 cancel) through 0x16195e0/0x1619530/0x1618860, and
   0x11320b0 before it. Callers leave the w lane of probe positions uninitialised.
+
+## 2026-10-01 07:12 — Cruise state 2 OnEnter, translated
+
+- 0xf87fb0 translates whole (39 functions): target speed 0xf8b570 (driver ability 0xf40fc0, script road speed
+  zones at 0x44357c0 with the count at 0x4437340, follow-route look-ahead 0x1627c40 / 0x1624750 / 0x16258f0,
+  vehicle velocity vf 0x388 = 0xeb6ea0), the 0x1cc constructor 0xf7cb90 (vtable 0x264ae10 over base 0x264cb20 over
+  CTask 0x262d9a0, a member object with vtable 0x26a8dc0 from 0x15fb1f0), SetSubTask 0xcd45e0.
+- 0x16258f0 reads a function-local static (vec 0.2 at 0x47b4180) behind MSVC's thread-safe init guard 0x47b4190,
+  which compares against the thread's epoch in the TLS block (gs:[0x58][tls index 0x2e97518] + 0x634). The
+  translation gets a fake TEB `gTeb` whose TLS slots all point to one zeroed block: guard 0 and epoch 0 read as
+  "initialised", and InitGlobals writes the 0.2 values. The init header/footer 0x241a5bc/0x241a624 are traps.
+- lift.py gained adc/sbb and pextrb/pextrw/pextrd (1f7790a).
+- Oracle: the scene now has the subtasks' real types (0x1cc, 0x1cb), subtask state and speed, a driver ped in 70%
+  (intelligence, model, personality table in the arena), 15% near-stationary vehicles (speed < 0.3, the
+  stationary branch at 0xf8b831), a pending subtask at +0x28 in 20% (deleted through the log), script speed zones
+  around the vehicle in 20%. Changed statements caught: f8b708 25 cases of 1470, f8b831 391, f41029 1, the
+  removed delete 293 (2000-case runs).
