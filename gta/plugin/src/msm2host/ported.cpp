@@ -309,6 +309,11 @@ public:
         else if (move_ == Move::Zip) zipFrame();
         else if (move_ == Move::Glide) glideFrame(dt);
         else airFrame(dt);
+        // MSM2 runs the HTM batch update 0x113cf10 and the tracker timers 0xf35280 after the hero state's motion.
+        const bool jumpState = !grounded_ && (move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
+                                              move_ == Move::SwingJump || move_ == Move::LaunchAir);
+        air_.tmUpdate(dt, now_, moverMode716(), jumpState);
+        msm2::tracker::Timers(tun_->trk, timersHost_, true, dt_);
         vel_ = disp_ * (1.0f / dt);
         moverDt_ = dt;
         // MSM2 issues the floor probes on a job after the hero update, from the matrix the next collect reads.
@@ -491,8 +496,9 @@ private:
 
     // MoverStandard as the swing and air states and the tracker read it at the start of a frame: position, previous
     // position and the dt of the step between them (velocity = their difference / dt), no platform, no contact or
-    // ceiling, the ground under the hero (+0x1b8, probe +0x6dc), the height above it (+0x440, +0x448) and the last
-    // facing (+0x680).
+    // ceiling, the ground under the hero (+0x1b8, probe +0x6dc), the height above it (+0x440, +0x448; +0x6e0 capped
+    // at 50, MSM2's probe length: at most 50.09 at the test set's TransitionAirDive calls) and the last facing (+0x680).
+    // +0x278 (with ground y +0x25c) is 0 at every recorded TransitionAirDive call.
     void moverFrame() {
         mover().prev_pos = mover().pos;
         mover().pos = pos_;
@@ -507,6 +513,9 @@ private:
         std::memcpy(mover_ + 0x6dc, &probe, 4);
         std::memcpy(mover_ + 0x440, &above, 4);
         std::memcpy(mover_ + 0x448, &above, 4);
+        const float probed = std::fmin(above, 50.0f);
+        std::memcpy(mover_ + 0x6e0, &probed, 4);
+        mover_[0x278] = 0;
         mover_[0x45d] = 0;
         mover_[0x460] = 0;
         std::memcpy(mover_ + 0x680, &forward_, 12);
@@ -515,8 +524,7 @@ private:
     }
     Vec3 moverVel(bool excludePlatform) { return st::MoverVelocity(smover(), excludePlatform); }
 
-    // HeroTraversalTracker update 0xf2f120, run after the mover with the mover's dt. STAND-IN movement mode
-    // (mover +0x716) as for the glide: 0 within 0.3 m of the ground, else 2. The HTM fields are tmInput's.
+    // HeroTraversalTracker update 0xf2f120, run after the mover with the mover's dt. The HTM fields are tmInput's.
     void trackerFrame() {
         msm2::tracker::UpdateIn in{};
         in.dt = moverDt_;
@@ -532,7 +540,7 @@ private:
         in.trackerSetup = {};
         in.moverVel = moverVel(false);
         in.moverVelNoPlatform = moverVel(true);
-        in.mover716 = groundValid_ && groundAbove_ < 0.3f ? 0 : 2;
+        in.mover716 = moverMode716();
         in.moverHeight = groundAbove_;
         const st::TransitionManager& t = tm();
         const uint8_t* tb = reinterpret_cast<const uint8_t*>(&t);
@@ -545,9 +553,10 @@ private:
         in.tm802b5 = (tb[0x802] >> 5) & 1;
         in.tmAe0 = st::TmGet<uint32_t>(t, 0xae0) != 0;
         msm2::tracker::Update(tun_->trk, trackerUpdateHost_, in);
-        // Of the tracker frame update 0xf348e0 only its timers 0xf35280 are hosted.
-        msm2::tracker::Timers(tun_->trk, timersHost_, true, dt_);
     }
+
+    // STAND-IN movement mode (mover +0x716) as for the glide: 0 within 0.3 m of the ground, else 2.
+    uint8_t moverMode716() const { return groundValid_ && groundAbove_ < 0.3f ? 0 : 2; }
 
     void hunterFrame(float dt) {
         HunterFrame f{};
@@ -580,7 +589,12 @@ private:
     }
 
     void airFrame(float dt) {
+        const bool diving = air_.diving();
         AirDriver::Result r = air_.check(airFrame(), *this);
+        if (diving && !air_.diving()) {
+            move_ = Move::Fall;
+            zip_.stateChanged(ZipState::Fall);
+        }
         if (r == AirDriver::Result::Land) {
             grounded_ = true;
             return;
@@ -751,8 +765,11 @@ private:
         f.jumpState = move_ != Move::Swing && move_ != Move::Zip;
         f.groundActive = mover_[0x460] != 0;
         std::memcpy(&f.groundHeight, mover_ + 0x398, 4);
-        // STAND-IN until the tracker port (zip-port): tracker state 0xf2fcd0 and +0x76f are 0, no wall plane.
-        // HTM +0x801, +0xa7c (zip kind) and +0xae0 stay 0: the host does not model their state-change writers.
+        f.tracker76f = tun_->trk[0x76f];
+        // HeroCameraManager +0xd4 and its mode: 3 at every recorded web-zip entry.
+        f.camD4 = f.camMode = 3;
+        // STAND-IN: no tracker wall plane. HTM +0x801, +0xa7c (zip kind) and +0xae0 stay 0: the host does not model
+        // their state-change writers.
         return f;
     }
 
@@ -802,7 +819,7 @@ private:
 
     struct TrackerHostImpl final : msm2::tracker::TrackerHost {
         Ported* o = nullptr;
-        void FallModeTag(uint32_t) override {}  // STAND-IN: the host's swing anim graph has no fall-mode tag
+        void FallModeTag(uint32_t hash) override { o->anim_.tag(0xcf48f8a7, hash); }
         void ReleaseEvent() override { o->lockAdd(0x1f); }
         float BonusSum(uint32_t off) override { return Perks().momentumBonusSum(off); }
     };
@@ -855,7 +872,7 @@ private:
         f.moverVel = moverVel(true);
         f.aero = trkF(0x398);
         f.tracker3f8 = trkF(0x3f8);
-        f.trackerState = 0;  // STAND-IN until the tracker port (zip-port): 0xf2fcd0
+        f.trackerState = static_cast<uint32_t>(msm2::tracker::JumpState(tracker()));
         f.heroGravity = tun_->heroGravity;
         return f;
     }
@@ -1013,6 +1030,7 @@ private:
     }
 
     const char* stateName() const {
+        if (air_.diving()) return "airdive";
         switch (move_) {
             case Move::Jump: return "jump";
             case Move::Fall: return "fall";
@@ -1256,7 +1274,7 @@ private:
 
     struct JumpEnv final : st::SwingJumpEnv {
         Ported* o = nullptr;
-        uint8_t TrackerFcd0() override { return 0; }  // 0xf2fcd0: tracker not ported
+        uint8_t TrackerFcd0() override { return static_cast<uint8_t>(msm2::tracker::JumpState(o->tracker())); }
         void TrackerF32fc0() override {}
         bool RequestSwingJump(const st::SwingJumpRequest& r) override {
             o->jumpStore_ = r;
