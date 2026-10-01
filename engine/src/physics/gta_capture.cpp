@@ -8,7 +8,8 @@
 //   root:       char name[16], u32 block, u32 0, u64 offset
 #include "tse/gta_capture.h"
 
-#include <cstdlib>
+#include <sys/mman.h>
+
 #include <cstring>
 #include <fstream>
 
@@ -38,13 +39,15 @@ GtaCapture::GtaCapture(const std::string& path) {
              nRoots = rd<uint32_t>(in, path);
     for (uint32_t i = 0; i < nBlocks; i++) {
         uint64_t live = rd<uint64_t>(in, path), size = rd<uint64_t>(in, path);
-        auto* mem = static_cast<uint8_t*>(std::aligned_alloc(0x1000, size));
-        if (!mem || !in.read(reinterpret_cast<char*>(mem), size)) fatal(path + ": truncated block");
-        blocks_.push_back({live, size, {mem, std::free}});
+        void* mem = mmap(reinterpret_cast<void*>(live), size, PROT_READ | PROT_WRITE,
+                         MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        if (mem != reinterpret_cast<void*>(live)) fatal(path + ": block address " + std::to_string(live) + " is taken");
+        blocks_.push_back({live, size});
+        if (!in.read(static_cast<char*>(mem), size)) fatal(path + ": truncated block");
     }
     auto blockAddr = [&](uint32_t b, uint64_t off) {
         if (b >= blocks_.size() || off >= blocks_[b].size) fatal(path + ": target outside the blocks");
-        return reinterpret_cast<uint64_t>(blocks_[b].mem.get()) + off;
+        return blocks_[b].live + off;
     };
     for (uint32_t i = 0; i < nRelocs; i++) {
         uint32_t b = rd<uint32_t>(in, path), off = rd<uint32_t>(in, path), kind = rd<uint32_t>(in, path),
@@ -76,6 +79,10 @@ GtaCapture::GtaCapture(const std::string& path) {
     }
 }
 
+GtaCapture::~GtaCapture() {
+    for (const Block& b : blocks_) munmap(reinterpret_cast<void*>(b.live), b.size);
+}
+
 uint64_t GtaCapture::root(const std::string& name) const {
     auto it = roots_.find(name);
     if (it == roots_.end()) fatal("ped capture has no root " + name);
@@ -85,22 +92,20 @@ uint64_t GtaCapture::root(const std::string& name) const {
 uint64_t GtaCapture::map(uint64_t live) const {
     if (live >= liveImage_ && live < liveImage_ + 0x6000000) return gtaAddr(live - liveImage_);
     for (const Block& b : blocks_)
-        if (live >= b.live && live < b.live + b.size) return reinterpret_cast<uint64_t>(b.mem.get()) + (live - b.live);
+        if (live >= b.live && live < b.live + b.size) return live;
     return 0;
 }
 
 uint64_t GtaCapture::live(uint64_t host) const {
     if (host >= kGtaImageBase && host < kGtaImageBase + 0x6000000) return liveImage_ + (host - kGtaImageBase);
-    for (const Block& b : blocks_) {
-        uint64_t m = reinterpret_cast<uint64_t>(b.mem.get());
-        if (host >= m && host < m + b.size) return b.live + (host - m);
-    }
+    for (const Block& b : blocks_)
+        if (host >= b.live && host < b.live + b.size) return host;
     return 0;
 }
 
 std::vector<std::pair<uint64_t, uint64_t>> GtaCapture::blockRanges() const {
     std::vector<std::pair<uint64_t, uint64_t>> v;
-    for (const Block& b : blocks_) v.push_back({reinterpret_cast<uint64_t>(b.mem.get()), reinterpret_cast<uint64_t>(b.mem.get()) + b.size});
+    for (const Block& b : blocks_) v.push_back({b.live, b.live + b.size});
     return v;
 }
 
