@@ -14,6 +14,7 @@
 
 #include "msm2/wallrun.h"
 #include "msm2/wallrun_entry.h"
+#include "msm2/wallrun_jump.h"
 #include "recording.h"
 
 using namespace msm2;
@@ -552,6 +553,79 @@ struct EntryReplay final : WallRunEntryCalls {
   }
 };
 
+// Hooks TransitionJump 0x1111680 reaches.
+const char* const kJumpHooks[] = {
+    "wj_pressed", "wj_cfg", "wj_movervel", "wj_grav", "wj_tis", "wj_plat", "SSM_RequestState", "wj_consume",
+};
+
+// WallJumpCalls answered from the calls the game made inside one TransitionJump call.
+struct JumpReplay final : WallJumpCalls {
+  ts::Checker& k;
+  const ts::Call& tj;
+  uint64_t img;
+  std::map<std::string, std::deque<const ts::Call*>> q;
+  WallJumpConfig cfg;
+  bool cleared = false;
+
+  JumpReplay(ts::Checker& k, const ts::Call& tj, uint64_t img) : k(k), tj(tj), img(img) {}
+  const ts::Call& take(const char* hook) {
+    std::deque<const ts::Call*>& d = q[hook];
+    if (d.empty()) {
+      std::fprintf(stderr, "frame %llu: the port calls %s more often than the game\n", (unsigned long long)tj.frame,
+                   hook);
+      __builtin_trap();
+    }
+    const ts::Call* c = d.front();
+    d.pop_front();
+    return *c;
+  }
+
+  bool Pressed() override {
+    const ts::Call& c = take("wj_pressed");
+    k.eq_u32(0xd69724b0, uint32_t(c.pre_regs().rdx), "jump pressed button", tj.frame);
+    return uint8_t(c.post_regs().rax);
+  }
+  const WallJumpConfig& Config() override {
+    std::memcpy(&cfg, take("wj_cfg").post_dump("cfg").data(), sizeof cfg);
+    return cfg;
+  }
+  Vec3 MoverVelocity() override {
+    const ts::Call& c = take("wj_movervel");
+    k.eq_u32(1, uint8_t(c.pre_regs().r8), "jump mover velocity flag", tj.frame);
+    return post_at<Vec3>(c, "v");
+  }
+  float HeroGravity() override { return take("wj_grav").post_regs().xmm_f(0); }
+  float TimeInState() override { return take("wj_tis").post_regs().xmm_f(0); }
+  // A platform with velocity 0 gives the same outputs as none; the test set has no moving wall run platforms.
+  bool PlatformVelocity(Vec3*) override {
+    const ts::Call& c = take("wj_plat");
+    const bool moved = std::memcmp(c.pre_dump("hs").data(), c.post_dump("hs").data(), 4) ||
+                       std::memcmp(c.post_dump("carry").data(), "\0\0\0\0\0\0\0\0\0\0\0\0", 12);
+    if (moved) {
+      std::fprintf(stderr, "frame %llu: jump off a moving platform\n", (unsigned long long)tj.frame);
+      __builtin_trap();
+    }
+    return false;
+  }
+  bool RequestJump(const state::FallData& d) override {
+    const ts::Call& r = take("SSM_RequestState");
+    const uint64_t cls = img + 0xb245e90;
+    k.eq_bytes(span_of(&cls, 8), span_of(&r.pre_regs().rdx, 8), "jump request class", tj.frame);
+    alignas(16) uint8_t want[0x9c];
+    std::memcpy(want, r.pre_dump("data").data(), sizeof want);
+    std::memset(want + 0x1d, 0, 4);
+    want[0x23] = 0, want[0x93] = 0, want[0x9a] &= 3, want[0x9b] = 0;
+    k.eq_bytes(span_of(&d, sizeof want), span_of(want, sizeof want), "jump request data", tj.frame);
+    return uint8_t(r.post_regs().rax);
+  }
+  bool InputHeld() override { return post_at<uint8_t>(tj, "e38"); }
+  void Consume() override {
+    const ts::Regs& r = take("wj_consume").pre_regs();
+    k.eq_u32(0xd69724b0, uint32_t(r.rdx), "jump consume button", tj.frame);
+  }
+  void ClearB48() override { cleared = true; }
+};
+
 // Calls of `hook` inside `outer`, from a cursor into the hook's call list (both lists are in call order).
 std::deque<const ts::Call*> within(const std::vector<ts::Call>& calls, size_t& cur, const ts::Call& outer) {
   while (cur < calls.size() && calls[cur].pre < outer.pre) cur++;
@@ -735,9 +809,37 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     }
     entries++, entered += got;
   }
+  std::map<std::string, size_t> jcur;
+  size_t jumps = 0, jumped = 0;
+  const bool jump_hooks = rec.hook_by_name("TM_TransitionJump");
+  if (jump_hooks)
+    for (const char* h : kJumpHooks) calls[h] = rec.calls(h);
+  else
+    std::printf("%s: no TransitionJump replay hooks\n", dir.c_str());
+  for (const ts::Call& t : jump_hooks ? rec.calls("TM_TransitionJump") : std::vector<ts::Call>{}) {
+    JumpReplay x(k, t, rec.image_base);
+    for (const char* h : kJumpHooks) x.q[h] = within(calls[h], jcur[h], t);
+    std::span<const uint8_t> f = t.pre_dump("tmf");
+    auto at = [&](size_t off, void* out, size_t n) { std::memcpy(out, f.data() + off, n); };
+    WallJumpTm tm;
+    at(0x00, &tm.f700, 12), at(0x40, &tm.cam, 12), at(0x60, &tm.stick, 12), at(0x9c, &tm.stick79c, 12);
+    at(0xc0, &tm.f7c0, 4), at(0xd0, &tm.f7d0, 4), at(0xd4, &tm.f7d4, 4), at(0xff, &tm.f7ff, 1);
+    const ts::Regs& r = t.pre_regs();
+    const bool got = TransitionJump(tm, pre_at<Vec3>(t, "vd"), pre_at<Vec3>(t, "nrm"), uint8_t(r.r9),
+                                    pre_at<uint8_t>(t, "stk", 0x28), pre_at<uint32_t>(t, "tid"), x);
+    k.eq_u32(got, uint8_t(t.post_regs().rax), "jump result", t.frame);
+    if (x.cleared) k.eq_bytes(span_of("\0\0\0\0\0\0\0\0", 8), t.post_dump("b48"), "jump tm+0xb48", t.frame);
+    for (auto& [h, left] : x.q) {
+      uint64_t n = left.size();
+      k.eq_bytes(span_of(&n, 8), span_of("\0\0\0\0\0\0\0\0", 8), ("calls the port did not make: " + h).c_str(),
+                 t.frame);
+    }
+    jumps++, jumped += got;
+  }
   std::printf("%s: %zu Motion frames, %zu OnEnter calls, %zu batches, %zu TransitionWallRun calls (%zu enter), "
-              "%llu checks\n",
-              dir.c_str(), frames, enters, batches, entries, entered, (unsigned long long)(k.checked - before));
+              "%zu TransitionJump calls (%zu jump), %llu checks\n",
+              dir.c_str(), frames, enters, batches, entries, entered, jumps, jumped,
+              (unsigned long long)(k.checked - before));
   return k.checked - before;
 }
 
