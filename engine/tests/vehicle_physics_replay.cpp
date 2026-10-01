@@ -78,6 +78,7 @@ const std::map<uint64_t, Port> kPorts = {
     {0xea58a0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::wheelContact(rsp, r.rcx, r.rdx, r.r8, r.r9); }},
     {0xe0ad80, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::writeBackMatrix(rsp, r.rcx, r.rdx, r.r8, r.r9); }},
     {0xdf1920, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::automobileVf378(rsp, r.rcx, r.rdx, r.r8, r.r9); }},
+    {0x10768f0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::colliderVelocity(rsp, r.rcx, r.rdx); }},
 };
 
 // The stack both the original and the translation run on: the call's recorded stack ('stk' pre dump, below and

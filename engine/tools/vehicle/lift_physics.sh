@@ -7,6 +7,7 @@
 #     the player's CControl).
 #   0xea58a0 wheel contact(wheel, contact, results, matrix) from the simulator's collision step (0xdc2340).
 #   0xe0ad80 / 0xdf1920 CAutomobile vf +0x370 / +0x378 after the simulator update.
+#   0x10768f0 collider velocity update(collider, dt vector) from the collider job 0x1077ec0.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 T=data/scratch/engine-vehicle
@@ -25,3 +26,4 @@ lift db8a00 liftedProcessPhysics 'rcx:ptr,xmm1:f32,r8:u64,r9:u64->void' \
 lift ea58a0 liftedWheelContact 'rcx:ptr,rdx:ptr,r8:ptr,r9:ptr->void'
 lift e0ad80 liftedWriteBackMatrix 'rcx:ptr,rdx:ptr,r8:u64,r9:u64->void'
 lift df1920 liftedVf378 'rcx:ptr,rdx:ptr,r8:u64,r9:u64->void'
+lift 10768f0 liftedColliderVelocity 'rcx:ptr,rdx:ptr->void'

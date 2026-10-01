@@ -84,5 +84,8 @@ void wheelContact(uint64_t rsp, uint64_t wheel, uint64_t contact, uint64_t resul
 // resets wheel state (+0x200 flags, +0x68, +0x170, +0x1ac).
 void writeBackMatrix(uint64_t rsp, uint64_t vehicle, uint64_t matrix, uint64_t r8, uint64_t r9);
 void automobileVf378(uint64_t rsp, uint64_t vehicle, uint64_t rdx, uint64_t r8, uint64_t r9);
+// The collider job 0x1077ec0's velocity update 0x10768f0(collider, dt vector): the accumulated force and torque
+// (collider +0x1e0/+0x1f0) into the velocities, then zeroed.
+void colliderVelocity(uint64_t rsp, uint64_t collider, uint64_t dt);
 
 }  // namespace tse::veh

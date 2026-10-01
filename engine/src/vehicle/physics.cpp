@@ -44,6 +44,7 @@ uint64_t bsearchHash(uint64_t key, uint64_t base, uint64_t n, uint64_t width) {
 #include "ea58a0.inc"
 #include "e0ad80.inc"
 #include "df1920.inc"
+#include "10768f0.inc"
 
 }  // namespace
 
@@ -61,6 +62,10 @@ void wheelContact(uint64_t rsp, uint64_t wheel, uint64_t contact, uint64_t resul
 void writeBackMatrix(uint64_t rsp, uint64_t vehicle, uint64_t matrix, uint64_t r8, uint64_t r9) {
     fe0ad80::liftedWriteBackMatrix(rsp, reinterpret_cast<const void*>(vehicle), reinterpret_cast<const void*>(matrix),
                                    r8, r9);
+}
+
+void colliderVelocity(uint64_t rsp, uint64_t collider, uint64_t dt) {
+    f10768f0::liftedColliderVelocity(rsp, reinterpret_cast<const void*>(collider), reinterpret_cast<const void*>(dt));
 }
 
 void automobileVf378(uint64_t rsp, uint64_t vehicle, uint64_t rdx, uint64_t r8, uint64_t r9) {
