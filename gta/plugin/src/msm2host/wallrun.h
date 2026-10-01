@@ -208,6 +208,7 @@ public:
     HostWallHunter& hunter();
     WallProbeWorld& probeWorld();
     const HostWallProbe& probe() const;
+    const WallRunTuning& tuning() const;
 
 private:
     struct Impl;

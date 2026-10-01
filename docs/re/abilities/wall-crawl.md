@@ -682,9 +682,11 @@ Facts the host needed, beyond the states above:
 ## Not ported yet
 
 The other states (Perch, Corner, ToZip), MoveProcessorGroundStandard (parent; a STAND-IN on the host).
-WallRunToWallCrawl and WallCrawlToWallRun are ported and verified by oracle but not wired into the GTA host (the
-wall run side calls TransitionWallCrawl 0x1427930; the host's TransCalls::RequestFromWallRun is unreachable; the
-crawl side's TransitionWallRun 0x1127070 is not hosted).
+WallRunToWallCrawl is ported and verified by oracle but not wired into the GTA host (the wall run side calls
+TransitionWallCrawl 0x1427930; the host's TransCalls::RequestFromWallRun is unreachable). WallCrawlToWallRun is
+hosted: Move's TransitionWallRun 0x1127070 (HostWallRun::requestFromCrawl through WallCrawlHost), both halves in
+HostWallCrawl State::ToWallRun, the re-entry into HostWallRun, the probe basis of phase 3 (HostWallCrawl::wallBasis);
+its TM +0x7a0, +0x5f0, +0x5f8 and +0x630 exits decline.
 
 Exits the host still declines, by TM slot (vtable 0x542ebe0): +0x4c8 0x1121ef0 dispatches on the interaction
 prompt (HeroPointerCache +0x1a0, 0x10f79f0): type 0x10 goes to +0x518 0x1123160, which requests

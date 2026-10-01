@@ -7,7 +7,9 @@
 // (EdgeTurn holds it; the edge exit is Perch, TM +0x260, not hosted). A second climb taps A and must leave through
 // ToJump into the host's jump, away from the face. A third climbs a little, then pulls the stick down; the crawl must
 // turn around (Crawl_180 with the graph's facing request 0x28c8f30) and leave at the floor through ToStand into the
-// host's ground state, standing.
+// host's ground state, standing. A fourth climbs, then the host's wall run side takes Move's TransitionWallRun; the
+// crawl must run WallCrawlToWallRun (the hero turned upright on the face, the probe's basis from its states) and
+// re-enter the wall run upward through the host.
 // Usage: wallcrawl_host <tuning .twc> <buttons .tbc> <graph dir>   (WC_DEBUG=1 prints the crawl state per frame)
 #include <cmath>
 #include <cstdio>
@@ -104,8 +106,14 @@ struct InputHost final : TmInputHost {
 };
 
 struct Host final : WallCrawlHost {
-  int locks = 0, jumps = 0, falls = 0, swingJumps = 0, grounds = 0;
+  int locks = 0, jumps = 0, falls = 0, swingJumps = 0, grounds = 0, wallRuns = 0, reentries = 0, probeWalls = 0,
+      wallInfos = 0;
   Vec3 jumpUp{}, jumpVel{};
+  bool grantWallRun = false;  // the wall run side takes TransitionWallRun from the crawl
+  Vec3 heroPos{};
+  msm2::wallrun::WallRunReentry reentry{};
+  msm2::WallRunProbe probe{};
+  msm2::WallRunConfig config{};
   float heroGravity() override { return -20.0f; }
   void lock(bool on) override { locks += on ? 1 : -1; }
   bool jump(const Vec3& up, const Vec3& vel) override {
@@ -113,7 +121,7 @@ struct Host final : WallCrawlHost {
     jumpUp = up, jumpVel = vel;
     return true;
   }
-  bool fall(const Vec3&, const st::FallRequest&) override {
+  bool fall(const Vec3&, const st::FallRequest*) override {
     falls++;
     return true;
   }
@@ -125,6 +133,34 @@ struct Host final : WallCrawlHost {
     grounds++;
     return true;
   }
+  // The face's wall point level with the hero, normal -z, running up.
+  bool wallRunFromCrawl(const Vec3&, msm2::wallcorner::Hunter&, msm2::wallcrawl::ToWallRunRequest* q) override {
+    if (!grantWallRun) return false;
+    wallRuns++;
+    q->wall_ref = 0;
+    q->point = {heroPos.x, heroPos.y, 0.0f};
+    q->normal = {0, 0, -1};
+    q->up = {0, 1, 0};
+    return true;
+  }
+  bool reenterWallRun(const msm2::wallrun::WallRunReentry& q) override {
+    reentries++;
+    reentry = q;
+    return true;
+  }
+  const msm2::WallRunProbe& wallRunProbe() override {
+    probe.valid = 1;
+    probe.point = {heroPos.x, heroPos.y + 1.0f, 0.0f};
+    probe.normal = {0, 0, -1};
+    probe.clearance = 0.3f;
+    return probe;
+  }
+  void probeWall(const Vec3&, const Vec3&, bool) override { probeWalls++; }
+  const msm2::WallRunConfig& wallRunConfig() override {
+    config.fb0 = 0.5f;
+    return config;
+  }
+  void trackerWallInfo(const Vec3&, const Vec3&) override { wallInfos++; }
 };
 
 Mat4 heroMatrix(const Vec3& p, const Vec3& fwd) {
@@ -133,23 +169,23 @@ Mat4 heroMatrix(const Vec3& p, const Vec3& fwd) {
 }
 
 const char* name(HostWallCrawl::State s) {
-  static const char* n[] = {"None", "Enter", "Idle", "Move", "ToJump", "ToFall", "ToStand"};
+  static const char* n[] = {"None", "Enter", "Idle", "Move", "ToJump", "ToFall", "ToStand", "ToWallRun"};
   return n[int(s)];
 }
 
 struct Run {
   int entryFrame = -1, moveFrame = -1, exitFrame = -1, crawlFrames = 0, farFrames = 0, hunterOn = 0, edgeFrames = 0,
-      edgeOff = 0, standFrames = 0;
+      edgeOff = 0, standFrames = 0, towFrames = 0, towOff = 0, basisOff = 0;
   float entryY = 0, topY = -1e30f, maxZ = -1e30f, minZ = 1e30f, minUpDot = 1e30f, bendLo = 1.0f, bendHi = 0.0f,
         bendY = 0.0f;
   Mat4 exitPose{};
   HostWallCrawl::State exitState = HostWallCrawl::State::None;
 };
 
-// One jump at the face; pressJumpAfter > 0 taps A and downAfter > 0 pulls the stick down that many frames after
-// Move starts. inputNow is the input clock, which keeps running across runs (the button cache keeps its times).
+// One jump at the face; pressJumpAfter > 0 taps A, downAfter > 0 pulls the stick down and wallRunAfter > 0 lets the
+// host's wall run side take Move's TransitionWallRun that many frames after Move starts. inputNow is the input clock, which keeps running across runs (the button cache keeps its times).
 Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInput& input, double& inputNow,
-        SwingAnim& anim, Host& h, int pressJumpAfter, int downAfter) {
+        SwingAnim& anim, Host& h, int pressJumpAfter, int downAfter, int wallRunAfter) {
   InputHost ih;
   st::TransitionManager tm{};
   wc.reset();
@@ -198,6 +234,8 @@ Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInp
     hin.shapeConfig = kCrawlShapeRadius;
     pw.actor = pos;
     hunter.frame(hin, {}, pw);
+    h.heroPos = pos;
+    h.grantWallRun = wallRunAfter > 0 && r.moveFrame >= 0 && i >= r.moveFrame + wallRunAfter;
     WallCrawlFrame f{now, dt, uint32_t(i), hero, vel, kCamera, &tm, &input, &ih};
     bool crawling = false;
     if (!wc.active()) {
@@ -208,6 +246,11 @@ Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInp
       }
     } else if (wc.frame(f, h)) {
       crawling = true;
+      msm2::wallprobe::WallBasis b{};
+      if (wc.wallBasis(f, h, &b)) {
+        r.towFrames++;
+        r.basisOff += !b.active || !b.timed || std::fabs(b.up.y - 1.0f) > 1e-4f || std::fabs(b.rawNormal.z + 1.0f) > 1e-4f;
+      }
     } else {
       r.exitFrame = i;
       r.exitPose = wc.pose();
@@ -246,6 +289,8 @@ Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInp
         r.farFrames += pos.z < -1.0f || pos.z > 0.01f;
         r.minUpDot = std::fmin(r.minUpDot, -hero.r[1].z);
       }
+      // The turn's root motion ends 0.08 m into the face: nothing here collides the hero capsule with it.
+      if (wc.state() == HostWallCrawl::State::ToWallRun) r.towOff += pos.z < -1.5f || pos.z > 0.1f;
     } else if (r.exitFrame >= 0) {
       break;
     } else {
@@ -281,7 +326,7 @@ int main(int argc, char** argv) {
   double inputNow = input.startTime();
 
   Host h;
-  const Run a = run(wc, hunter, pw, input, inputNow, anim, h, 0, 0);
+  const Run a = run(wc, hunter, pw, input, inputNow, anim, h, 0, 0, 0);
   std::printf("climb: entry frame %d at y %.2f, Move from frame %d, %d crawl frames, top y %.2f, z %.3f..%.3f, %d "
               "frames off the face, min up . -z %.3f, exit frame %d (%s), locks %d, jumps %d, falls %d, grounds %d; "
               "corner hunter on %d frames, roof edge records %d (%d off the edge, %d with room to stand); bend %.3f..%.3f "
@@ -303,7 +348,7 @@ int main(int argc, char** argv) {
   k.eq_u32(a.bendHi > 0.6f && a.bendY > 29.0f && a.bendLo >= 0.5f, 1, "surface probe bends forward at the roof edge", 0);
 
   Host j;
-  const Run b = run(wc, hunter, pw, input, inputNow, anim, j, 10, 0);
+  const Run b = run(wc, hunter, pw, input, inputNow, anim, j, 10, 0, 0);
   std::printf("jump: Move from frame %d, exit frame %d (%s), jumps %d, up (%.2f, %.2f, %.2f), vel (%.2f, %.2f, %.2f), "
               "locks %d\n",
               b.moveFrame, b.exitFrame, name(b.exitState), j.jumps, j.jumpUp.x, j.jumpUp.y, j.jumpUp.z, j.jumpVel.x,
@@ -315,7 +360,7 @@ int main(int argc, char** argv) {
 
 
   Host d;
-  const Run c = run(wc, hunter, pw, input, inputNow, anim, d, 0, 30);
+  const Run c = run(wc, hunter, pw, input, inputNow, anim, d, 0, 30, 0);
   std::printf("down: Move from frame %d, top y %.2f, exit frame %d (%s), grounds %d, falls %d, exit pos (%.3f %.3f "
               "%.3f) up (%.2f %.2f %.2f), bend %.3f..%.3f\n",
               c.moveFrame, c.topY, c.exitFrame, name(c.exitState), d.grounds, d.falls, c.exitPose.r[3].x,
@@ -324,5 +369,27 @@ int main(int argc, char** argv) {
   k.eq_u32(c.exitState == HostWallCrawl::State::ToStand && d.grounds == 1 && d.falls == 0, 1,
            "down to the floor: ToStand, then the ground state", 0);
   k.eq_u32(std::fabs(c.exitPose.r[3].y) < 0.05f && c.exitPose.r[1].y > 0.95f, 1, "standing on the floor", 0);
+
+  Host w;
+  const Run e = run(wc, hunter, pw, input, inputNow, anim, w, 0, 0, 20);
+  const msm2::wallrun::WallRunReentry& q = w.reentry;
+  std::printf("wall run: Move from frame %d, exit frame %d (%s), %d ToWallRun frames (%d off the face, %d basis off), "
+              "wall runs %d, re-entries %d, falls %d, locks %d, probe walls %d, wall infos %d, exit pos (%.3f %.3f "
+              "%.3f) up (%.2f %.2f %.2f) fwd (%.2f %.2f %.2f); re-entry point (%.2f %.2f %.2f) normal (%.2f %.2f "
+              "%.2f) vel_dir (%.2f %.2f %.2f)\n",
+              e.moveFrame, e.exitFrame, name(e.exitState), e.towFrames, e.towOff, e.basisOff, w.wallRuns, w.reentries,
+              w.falls, w.locks, w.probeWalls, w.wallInfos, e.exitPose.r[3].x, e.exitPose.r[3].y, e.exitPose.r[3].z,
+              e.exitPose.r[1].x, e.exitPose.r[1].y, e.exitPose.r[1].z, e.exitPose.r[2].x, e.exitPose.r[2].y,
+              e.exitPose.r[2].z, q.point.x, q.point.y, q.point.z, q.normal.x, q.normal.y, q.normal.z, q.vel_dir.x,
+              q.vel_dir.y, q.vel_dir.z);
+  k.eq_u32(w.wallRuns == 1 && e.exitState == HostWallCrawl::State::ToWallRun, 1, "Move leaves through ToWallRun", 0);
+  k.eq_u32(e.towFrames > 3 && e.towFrames < 60, 1, "the turn runs for its clip's blend", 0);
+  k.eq_u32(e.towOff, 0, "hero within 0.1 m of the face while turning", 0);
+  k.eq_u32(e.basisOff, 0, "probe basis: up (0, 1, 0), raw normal -z, timed", 0);
+  k.eq_u32(w.reentries == 1 && w.falls == 0, 1, "re-enters the wall run", 0);
+  k.eq_u32(std::fabs(q.normal.z + 1.0f) < 1e-4f && std::fabs(q.vel_dir.y - 1.0f) < 1e-4f, 1,
+           "re-entry on the face, running up", 0);
+  k.eq_u32(e.exitPose.r[1].y > 0.9f, 1, "hero upright after the turn", 0);
+  k.eq_u32(w.locks, 0, "ability lock released", 0);
   return k.report();
 }

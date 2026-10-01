@@ -376,6 +376,8 @@ public:
         else if (move_ == Move::SwingKick) kickFrame();
         else airFrame(dt);
         if (move_ != Move::WallCrawl) crawl_->hunterFrame(crawlFrameIn());
+        msm2::wallprobe::WallBasis crawlBasis;
+        if (crawl_->wallBasis(crawlFrameIn(), crawlHost_, &crawlBasis)) wallRun_->probeBasis(crawlBasis);
         wallRun_->probeFrame(wallRunFrameIn());
         // MSM2 runs the HTM batch update 0x113cf10 and the tracker frame update 0xf348e0 after the hero state's motion.
         const bool jumpState = !grounded_ && (move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
@@ -1535,7 +1537,7 @@ private:
             case CrawlNext::Fall: {
                 AirFrame af = airFrame();
                 af.vel = crawlFallVel_;
-                air_.enterFall(af, &crawlFall_);
+                air_.enterFall(af, crawlFallReq_);
                 move_ = Move::Fall;
                 zip_.stateChanged(ZipState::Fall);
                 airMotion();
@@ -1551,6 +1553,14 @@ private:
                 grounded_ = true;
                 move_ = Move::Fall;
                 return;
+            case CrawlNext::WallRun: {
+                move_ = Move::WallRun;
+                zip_.stateChanged(ZipState::WallRun);
+                const WallRunFrame f = wallRunFrameIn();
+                wallRun_->reenter(crawlReentry_, f, wallRunHost_);
+                wallRunMotion(f);
+                return;
+            }
             case CrawlNext::None: break;
         }
         throw std::runtime_error("wall crawl left for a state the host does not run");
@@ -1636,6 +1646,7 @@ private:
             case HostWallCrawl::State::ToJump: return ZipState::WallCrawlToJump;
             case HostWallCrawl::State::ToFall: return ZipState::WallCrawlToFall;
             case HostWallCrawl::State::ToStand: return ZipState::WallCrawlToStand;
+            case HostWallCrawl::State::ToWallRun: return ZipState::WallCrawlToWallRun;
             case HostWallCrawl::State::None: break;
         }
         throw std::logic_error("wall crawl state");
@@ -1667,9 +1678,9 @@ private:
         }
         bool InputHeld() override { return false; }
         void Consume() override { o->input_->consume(kActJump, 0.0f, 0, false); }
-        bool fall(const Vec3& vel, const st::FallRequest& r) override {
+        bool fall(const Vec3& vel, const st::FallRequest* r) override {
             o->crawlFallVel_ = vel;
-            o->crawlFall_ = r;
+            o->crawlFallReq_ = r ? &(o->crawlFall_ = *r) : nullptr;
             o->crawlNext_ = CrawlNext::Fall;
             return true;
         }
@@ -1685,6 +1696,29 @@ private:
         bool ground() override {
             o->crawlNext_ = CrawlNext::Ground;
             return true;
+        }
+        bool wallRunFromCrawl(const Vec3& dir, msm2::wallcorner::Hunter& corner,
+                              msm2::wallcrawl::ToWallRunRequest* q) override {
+            HostWallRun::CrawlToWallRun r;
+            if (!o->wallRun_->requestFromCrawl(dir, corner, o->wallRunFrameIn(), o->wallRunHost_, &r)) return false;
+            q->wall_ref = r.handle;
+            q->point = r.point;
+            q->normal = r.normal;
+            q->up = r.up;
+            return true;
+        }
+        bool reenterWallRun(const msm2::wallrun::WallRunReentry& q) override {
+            o->crawlReentry_ = q;
+            o->crawlNext_ = CrawlNext::WallRun;
+            return true;
+        }
+        const msm2::WallRunProbe& wallRunProbe() override { return o->wallRun_->wallRunProbe(); }
+        void probeWall(const Vec3& normal, const Vec3& disp, bool timed) override {
+            o->wallRun_->probeWall(normal, disp, timed);
+        }
+        const msm2::WallRunConfig& wallRunConfig() override { return o->wallRun_->tuning().run; }
+        void trackerWallInfo(const Vec3& normal, const Vec3& dir) override {
+            o->wallRunHost_.trackerWallInfo(normal, dir, nullptr);
         }
     };
 
@@ -2322,10 +2356,12 @@ private:
     std::unique_ptr<HostWallCrawl> crawl_;  // built at the first mode entry, after wallRun_ (it shares its hunter)
     CrawlHostImpl crawlHost_;
     HostWallCrawl::State crawlState_ = HostWallCrawl::State::None;  // the crawl state the zip manager last saw
-    enum class CrawlNext { None, Jump, Fall, SwingJump, Ground };  // the exit the crawl took
+    enum class CrawlNext { None, Jump, Fall, SwingJump, Ground, WallRun };  // the exit the crawl took
     CrawlNext crawlNext_ = CrawlNext::None;
     st::FallData crawlJump_{};  // the crawl jump's HeroStateJump request
     st::FallRequest crawlFall_{};
+    const st::FallRequest* crawlFallReq_ = nullptr;  // &crawlFall_, or null for ToWallRun's fall
+    msm2::wallrun::WallRunReentry crawlReentry_{};
     Vec3 crawlFallVel_{};
 };
 

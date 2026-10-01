@@ -45,6 +45,7 @@ public:
     // 0xf58ba0.
     float maxAngleDeg() const { return h_->maxAngleDeg; }
     const msm2::wallcorner::Hunter& state() const { return *h_; }
+    msm2::wallcorner::Hunter& hunter() { return *h_; }
 
 private:
     std::unique_ptr<msm2::wallcorner::Hunter> h_;

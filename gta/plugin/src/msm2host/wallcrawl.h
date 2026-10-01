@@ -1,7 +1,8 @@
 // MSM2 wall crawl on the host, all port code (port/wallcrawl): the air entry 0x112bed0 (HTM +0x658, air
 // CheckTransitions step 19) over the hero's HostWallHunter, HeroStateWallCrawlEnter (shared 0x13e0cd0.. and driver
 // 0x13e2960..), Idle and Move (drivers 0x13e7e60.. / 0x13e9fc0.. and their shared halves 0x13e69e0.. /
-// 0x13e8cd0..), ToJump, ToFall and ToStand (0x1400760.. / 0x13fe370.. / 0x1402360..), the HTM transitions between
+// 0x13e8cd0..), ToJump, ToFall and ToStand (0x1400760.. / 0x13fe370.. / 0x1402360..), WallCrawlToWallRun (shared
+// 0x140b630.., driver 0x140dc10..; the wall run side through WallCrawlHost), the HTM transitions between
 // them (0x1123360, 0x1123510, 0x1125ff0, 0x1126250, 0x11266f0), MoveProcessorGroundWallCrawl's surface probes
 // (0x152db90 / 0x152e1b0), the hero's WallCornerHunter (HostWallCorner) over World::ray and its
 // WallCrawlSurfaceProbe (0xf5bdf0, the bend over an edge into graph variable 0xa1eeb2b6). RE notes:
@@ -24,12 +25,14 @@
 // 0x28d8c00 (absent), the camera, IK, sounds, LOD and z bias calls (no-ops), WallCrawlTracker (+0x50 0, +0x58 kept),
 // the body processor's +0x160 (0), mover +0x6dc (a signed contact time from a ray along up: seconds on the surface,
 // negative seconds off it; -1 at the air entry) and the HeroCameraManager (driver +0x118: the host camera's matrix;
-// mode and target requests dropped), the graph's +0x48 root hold flag of the facing request 0x28c8f30 (clear) and
-// the Enter state's capsule shape. Recorded answers: TrackerReady 0xf310a0 false, TrackerQuery 0xf31e30 false,
+// mode and target requests dropped), the graph's +0x48 root hold flag of the facing request 0x28c8f30 (clear),
+// the Enter state's capsule shape and ToWallRun's HeroState_Move (the hero moves by the displacement and takes the
+// facing at once, without capsule collision). Recorded answers: TrackerReady 0xf310a0 false, TrackerQuery 0xf31e30 false,
 // TrackerSteer 0xf31670 unchanged (dev/wallcrawl-4), camera hold 0x1059910 0 (47/47 calls). GTA walls have no entity
 // transform (entity space is world space) and no crawl cylinders. The transitions to states the host does not run
 // decline: perch (TM +0x260, the roof edge exit: the crawl stops in Idle below an edge it cannot turn over), corner
-// (+0x560), web zip, wall run, ground jump and the rest of Move's and Idle's TM slots.
+// (+0x560), web zip, ground jump and the rest of Move's and Idle's TM slots, and ToWallRun's TM +0x7a0, top mount
+// (+0x5f0), to ledge (+0x5f8) and anim to wall run (+0x630).
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
@@ -42,6 +45,7 @@
 #include "msm2/wallcrawl_entry.h"
 #include "msm2/wallcrawl_shared.h"
 #include "msm2/wallcrawl_tostand.h"
+#include "msm2/wallcrawl_towallrun.h"
 #include "tminput.h"
 #include "wallcorner.h"
 #include "wallprobe.h"
@@ -86,19 +90,34 @@ public:
     // ToJump's end: TM vf+0x2d0(&up) with the jump-off velocity the state last handed the hero mover. true when
     // the host took it.
     virtual bool jump(const Vec3& up, const Vec3& vel) = 0;
-    // ToFall's end: TM vf+0xb0 TransitionFall(&vel, 1, &r).
-    virtual bool fall(const Vec3& vel, const msm2::state::FallRequest& r) = 0;
+    // ToFall's end: TM vf+0xb0 TransitionFall(&vel, 1, r); ToWallRun's passes no request (r null).
+    virtual bool fall(const Vec3& vel, const msm2::state::FallRequest* r) = 0;
     // TransitionToFall's swing jump: TM vf+0x3c0(&(-0, -1, -0), jd, 0xff, 0), jd = SwingJumpData 0xf3b840 with
     // +0 0xaa782917 and +0x18 / +0x1c = gravity.
     virtual bool swingJump(float gravity) = 0;
     // Move's TM +0x68 and Idle's TM +0x70 when the hero stands upright on the floor: the ground idle / move
     // states (HeroStateIdle, HeroStateMove).
     virtual bool ground() = 0;
+    // The wall run side (HostWallRun) of crawl to wall run.
+    // Move's TM +0x5c8 TransitionWallRun(0x200, &dir, 0, 0.0) (0x1127070 from a crawl; it reads the corner hunter's
+    // records 0xf58b20): true when it requested HeroStateWallCrawlToWallRun, with the request's wall ref, point,
+    // normal and up written into *q (the rest as the ctor 0x140bef0 left it).
+    virtual bool wallRunFromCrawl(const Vec3& dir, msm2::wallcorner::Hunter& corner,
+                                  msm2::wallcrawl::ToWallRunRequest* q) = 0;
+    // ToWallRun's end: the HeroStateWallRunMove request vf22 0x1414610 built. true when the host took it.
+    virtual bool reenterWallRun(const msm2::wallrun::WallRunReentry& q) = 0;
+    // The hero's WallContourProbe ([cache+0x290], component 0xb1f48c0) and 0xf55f30(W, &point, &normal, &disp, timed).
+    virtual const msm2::WallRunProbe& wallRunProbe() = 0;
+    virtual void probeWall(const Vec3& normal, const Vec3& disp, bool timed) = 0;
+    // The hero config 0x107dd60 (component 0xb220220): the wall run tuning's WallRunConfig.
+    virtual const msm2::WallRunConfig& wallRunConfig() = 0;
+    // 0xf331d0(actor, &normal, &dir, null): the traversal tracker's wall.
+    virtual void trackerWallInfo(const Vec3& normal, const Vec3& dir) = 0;
 };
 
 class HostWallCrawl {
 public:
-    enum class State { None, Enter, Idle, Move, ToJump, ToFall, ToStand };
+    enum class State { None, Enter, Idle, Move, ToJump, ToFall, ToStand, ToWallRun };
 
     // hunter and probeWorld are the hero's (HostWallRun's): the crawl never resets or frames the hunter.
     HostWallCrawl(const std::string& tuningPath, World& world, SwingAnim& anim, HostWallHunter& hunter,
@@ -118,6 +137,11 @@ public:
     // The hero's WallCornerHunter: ToStand, the edge turn and the surface collect read it, and so does
     // TransitionWallRun (0x1127070: record +0x226 and +0x194).
     const HostWallCorner& corner() const;
+    // The wall probe's basis while the crawl runs ToWallRun, phase 3 (0xf56fe0, set_wall): vf19 0x140deb0 of the
+    // driver, up and rawNormal from it, then vf20 0x140bd80 of the shared state, offset 0x140c060 and timed; active
+    // (assumed: the driver reads the probe's point from 1e-4 s on). Call between the states and the probe's frame.
+    // false, and b untouched, in the other states.
+    bool wallBasis(const WallCrawlFrame& f, WallCrawlHost& h, msm2::wallprobe::WallBasis* b);
 
     bool active() const;
     State state() const;

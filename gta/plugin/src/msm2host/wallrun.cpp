@@ -963,5 +963,6 @@ const HostWallHunter& HostWallRun::hunter() const { return m_->hunter; }
 HostWallHunter& HostWallRun::hunter() { return m_->hunter; }
 WallProbeWorld& HostWallRun::probeWorld() { return m_->pw; }
 const HostWallProbe& HostWallRun::probe() const { return m_->probe; }
+const WallRunTuning& HostWallRun::tuning() const { return *m_->t; }
 
 }  // namespace msm2host

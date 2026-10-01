@@ -274,6 +274,17 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   survivor (push-out dot order) is unobservable.
 - Hover 0x1413e00 is a World call (the oracle patches it); swing-port's IdleHover is tied to its Idle calls.
 - Next: host wiring (TransitionWallRun 0x1127070 from HostWallCrawl; TM +0x520 into HostWallCrawl).
+- 9b390d3d: the hover is swing-port's wallrun::Hover template (calls HeroConfigB0, ProbeComponent); the oracle runs
+  the real 0x1413e00 (0x107dd60 stubbed, the actor's component lookup answers 0xb220220 and 0xb1f48c0 too).
+- Hosted: HostWallCrawl State::ToWallRun. WallCrawlHost gained wallRunFromCrawl (with the corner Hunter&, which
+  0x1127070 reads), reenterWallRun, wallRunProbe, probeWall, wallRunConfig, trackerWallInfo; fall takes a
+  FallRequest* (ToWallRun's TM +0xb0 passes null, and TransitionFall's null differs from the default request in
+  gravity). ToWallRun's states live as long as the hero (OnEnter's vf20 reads the last use's local vectors).
+  TimeInPhase 0x3673d20 is the graph's layer 0 time (launch.h), not the time in the state.
+- wallcrawl_host run 4: 16 frames of Crawl_ToWallRun_R; the root motion ends 0.08 m inside the face (no capsule
+  collision in the Linux test; fb0 0.5 is wallrun.twr's).
+- Open: graph +0x54c is read as this frame's translation by the crawl host and as velocity per second by
+  animgraph.h / HostLaunch; asked on the board.
 
 ## Notes
 
