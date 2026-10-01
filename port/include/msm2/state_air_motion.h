@@ -332,7 +332,7 @@ static_assert(sizeof(OverLedgeTail) == 0x498 - 0x3a0 && offsetof(OverLedgeTail, 
               offsetof(OverLedgeTail, margin) == 0x484 - 0x3a0 && offsetof(OverLedgeTail, above) == 0x490 - 0x3a0);
 
 // What the OverLedge/TopCrest overrides vf56 0x12f3ab0 and vf57 0x12f4030 obtain beyond AirMotionEnv.
-struct AirCrestEnv : AirMotionEnv {
+struct AirCrestCalls {
   virtual Vec3 ActorPosition() = 0;   // Driver_ActorPosition 0x29ba760(drv)
   virtual void CameraHintClear() = 0;  // [cache+0x108] when set: +0x14c = 0 (8 bytes), +0x154 = 0, +0x158 = 0
 };
@@ -343,7 +343,7 @@ struct OverLedgeVf56Calls {
   virtual const AirMotionProc& Proc() = 0;    // 0x119f3f0(drv)
   virtual const AirCfg& Cfg() = 0;            // driver vf20 0x12e99e0
   virtual Vec3 ActorPosition() = 0;           // Driver_ActorPosition 0x29ba760(drv)
-  virtual void CameraHintClear() = 0;         // as AirCrestEnv
+  virtual void CameraHintClear() = 0;         // as AirCrestCalls
   virtual Vec3 Base(const Vec3& dir, float spd, float cp) = 0;  // vf56 0x12ed990(drv, &out, &dir, mag, disp, spd, cp, dt)
 };
 // HeroStateJumpOverLedgeLocal vf56 0x12f3ab0(drv, &out, &dir, mag, disp, spd, cp, dt) on the driver `d` and its tail
@@ -353,6 +353,7 @@ Vec3 OverLedgeVf56(AirMotionDriver& d, OverLedgeTail& o, const Vec3& dir, const 
 
 // vf41 0x12eb300 of a HeroStateJumpOverLedgeLocal or HeroStateWallRunTopCrestLocal: `d` is the start of a
 // driver of at least 0x498 bytes, its OverLedgeTail at +0x3a0.
-void AirMotionOverLedge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirCrestEnv& env);
+void AirMotionOverLedge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env,
+                        AirCrestCalls& crest);
 
 }  // namespace msm2::state

@@ -4,7 +4,9 @@
 // OverLedge part:
 //   HTM +0x608 TransitionWallRunTopCrest 0x1129d30:  topCrest()
 //   HTM +0x600 TransitionJumpOverLedge 0x1129910:    jumpOverLedge()
-//   OnEnter 0x12f35c0 / 0x1434000 after JumpOnEnter:  the calls of enterCalls() for OverLedgeOnEnter / TopCrestOnEnter
+//   OnEnter 0x12f35c0 / 0x1434000 after JumpOnEnter:  OverLedgeEnter, the calls of OverLedgeEnterTail (TopCrest: then
+//                                                     TopCrestEnterTail)
+//   Motion vf41 with the vf56 / vf57 overrides:       OverLedgeMotionCalls for AirMotionOverLedge
 //   CheckTransitions 0x12f3970:                       check() over the caller's AirCheckTransitions
 //   OnExit 0x12f39d0:                                 exit() over the caller's JumpOnExit
 // Ledge handles are the LS LedgePath entities (ZipLedgeWorld: path index + 1, high dword 0), resolved through `ledges`. camMgr is the
@@ -67,8 +69,21 @@ private:
     msm2::state::EntityTransform plat_{};
 };
 
-// HeroCameraManager +0x14c..+0x158 = 0 (OnExit's CameraHintClear).
+// HeroCameraManager +0x14c..+0x158 = 0 (CameraHintClear of OnExit and of vf56).
 void OverLedgeCameraHintClear(uint8_t* camMgr);
+
+// The OverLedge motion's calls beyond AirMotionEnv. position: Driver_ActorPosition 0x29ba760 (the hero transform's
+// row 3).
+class OverLedgeMotionCalls final : public msm2::state::AirCrestCalls {
+public:
+    OverLedgeMotionCalls(const msm2::Vec3& position, uint8_t* camMgr) : position_(position), camMgr_(camMgr) {}
+    msm2::Vec3 ActorPosition() override { return position_; }
+    void CameraHintClear() override { OverLedgeCameraHintClear(camMgr_); }
+
+private:
+    msm2::Vec3 position_;
+    uint8_t* camMgr_;
+};
 
 class HostOverLedge {
 public:

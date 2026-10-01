@@ -183,15 +183,11 @@ struct OverLedgeEnterCalls {
 // The debug name (+0x38, 'HeroStateZipJumpStartLocal') is left 0; 0x105fa00 does not keep it.
 camera::CameraSettleDesc OverLedgeCameraSettle(const Mat4& camera);
 
-// HeroStateJumpOverLedgeLocal OnEnter 0x12f35c0 after its JumpOnEnter 0x12e82d0: s is the jump driver, t its tail
-// at +0x3a0.
+// HeroStateJumpOverLedgeLocal OnEnter 0x12f35c0 after its JumpOnEnter 0x12e82d0 (which reads only the jump data base,
+// +0x00..+0x9c, so the OverLedgeData can be passed as FallData): s is the jump driver, t its tail at +0x3a0.
 void OverLedgeEnterTail(const FallDriver& s, OverLedgeTail& t, const OverLedgeData& d, OverLedgeEnterCalls& c);
-void OverLedgeOnEnter(FallDriver& s, OverLedgeTail& t, const OverLedgeData& d, JumpEnterEnv& env,
-                      OverLedgeEnterCalls& c);
-// HeroStateWallRunTopCrestLocal OnEnter 0x1434000: OverLedgeOnEnter, then TopCrestEnterTail.
+// HeroStateWallRunTopCrestLocal OnEnter 0x1434000: the same (JumpOnEnter, OverLedgeEnterTail), then this.
 void TopCrestEnterTail(OverLedgeTail& t, TopCrestTail& tc);
-void TopCrestOnEnter(FallDriver& s, OverLedgeTail& t, TopCrestTail& tc, const OverLedgeData& d, JumpEnterEnv& env,
-                     OverLedgeEnterCalls& c);
 
 // Engine calls of CheckTransitions 0x12f3970.
 struct OverLedgeCheckCalls {

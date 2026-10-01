@@ -17,7 +17,7 @@ struct Ctx {
   AirMotionGlobals& g;
   AirMotionEnv& env;
   OverLedgeTail* ol;    // HeroStateJumpOverLedgeLocal / WallRunTopCrestLocal: vf56/vf57 overrides
-  AirCrestEnv* crest;
+  AirCrestCalls* crest;
 };
 
 template <class R, class Fn>
@@ -823,8 +823,9 @@ void AirMotion(AirMotionDriver& d, bool fall, float dt, const Mat4& xf, AirMotio
   Motion(c, dt);
 }
 
-void AirMotionOverLedge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirCrestEnv& env) {
-  Ctx c{d, false, xf, g, env, reinterpret_cast<OverLedgeTail*>(reinterpret_cast<uint8_t*>(&d) + 0x3a0), &env};
+void AirMotionOverLedge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env,
+                        AirCrestCalls& crest) {
+  Ctx c{d, false, xf, g, env, reinterpret_cast<OverLedgeTail*>(reinterpret_cast<uint8_t*>(&d) + 0x3a0), &crest};
   Motion(c, dt);
 }
 

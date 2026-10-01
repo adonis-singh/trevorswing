@@ -66,7 +66,7 @@ struct Frame {
   size_t cur;
 };
 
-struct RecordedEnv final : AirCrestEnv {
+struct RecordedEnv final : AirMotionEnv, AirCrestCalls {
   ts::Checker& chk;
   AirMotionDriver& drv;
   std::map<std::string, int>& calls;
@@ -539,7 +539,7 @@ int main(int argc, char** argv) {
       if (crest != kCrest.end()) {
         auto cam = c->pre_dump("cam14c");
         std::memcpy(env.cam14c, cam.data(), 16);
-        AirMotionOverLedge(drv, dt, xf, g, env);
+        AirMotionOverLedge(drv, dt, xf, g, env, env);
       } else {
         AirMotion(drv, vt == kFallVt, dt, xf, g, env);
       }
