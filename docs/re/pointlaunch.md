@@ -276,7 +276,11 @@ Motion warp (engine code, proc `+0x248`; also used by ~40 other states, e.g. ped
   W `+0x7c+4i` when that is >= 0. r = pose + d; W `+0x9e`: r_i keeps the sign of pose_i (max with 0 /
   min with 0). L_i >= 0: x_i = fmin(fmax(L_i, L_i - whole_i), r_i), else fmax(fmin(L_i, L_i - whole_i),
   r_i). out = x * M' (rows; translation added last).
-  Not decoded yet: 0x32d1e80 (rotation, 135), 0x32d1120 (axis factor).
+- Axis factor 0x32d1120(W, a, b, rem, t, lim = W `+0x6c+4i`, c = W `+0x5c+4i`) (leaf, no .pdata): when
+  !(lim < |c|) (the clip barely moves on this axis): rem > 0 ? fmin(t / rem, 1) : (W `+0x9c` ? 1 : 0); else
+  |b| > 0 ? fmin(|a / b|, 1) : (W `+0x9c` ? 1 : 0). In 0x32d22b0, a = pose_i and b = pose_i + win_i.
+  Not decoded yet: 0x32d1e80 (rotation, 135 lines). re/lift_msm2.py runs engine-world's lift.py on the MSM2
+  image (only for functions with a .pdata entry).
 
 vf33 0x139c5c0 (play rate, SetRate 0x28ce590(g, rate, 0) at the end; default rate 1):
 - inst = layer 0 instance (Handle_Get(g+0x70), EntityRegistry_Lookup); dur = LayerDuration(g, 0);
