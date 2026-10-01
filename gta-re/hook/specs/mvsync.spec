@@ -123,3 +123,28 @@ hook mv_state 1fccba0
   pre new rdx 8
   pre tr r14 0x10
   max_calls_per_frame 256
+# SubNetwork node update 0x1fc0e90 (node r13, +0x50 the network player it plays). A new network player whose active
+# parameter buffer (+0x18 + 0x60*[np+0x10]) has flag 0x40000000 at +0x58 fades in linearly over its float parameter
+# d22b4a1e: blend node init 0x22df990(rcx, xmm1 start weight 0, xmm2 rate = 1/duration); with flag 0x800000 it
+# also joins the synchronizer in its parameter 7dd50177 (0x22ce120(rcx sync, rdx network root), ret 0x1fc1334).
+hook mv_fade 22df990
+  callers 1fc138f-1fc1390 1fc1428-1fc1429
+  pre regs
+  pre ret rsp 8
+  pre node r13 0x60
+  max_calls_per_frame 16
+hook mv_fadesync 22ce120
+  callers 1fc1334-1fc1335
+  pre regs
+  pre ret rsp 8
+  pre node r13 0x60
+  max_calls_per_frame 16
+# 0x15d7d70(child network player rcx, blend xmm1) from the insert 0x1631220: the child's two parameter buffers
+# before and after.
+hook mv_childblend 15d7d70
+  callers 1631236-1631237
+  pre regs
+  pre ret rsp 8
+  pre bufs rcx+0x18 0xc0
+  post bufs @rcx+0x18 0xc0
+  max_calls_per_frame 16
