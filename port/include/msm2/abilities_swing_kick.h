@@ -22,7 +22,9 @@ struct TweakSync {
   uint8_t pad42d[0x454 - 0x42d];
   uint8_t f454;         // +0x454 bit 5 cleared when the warp ends
   uint8_t f455;         // +0x455 bit 7: AlignFrame runs once (flags bit 1)
-  uint8_t pad456[0x45c - 0x456];
+  uint8_t pad456[0x458 - 0x456];
+  uint32_t rootComp;    // +0x458 root component handle (0x29bd7b0), released on exit
+
   launch::MotionWarp warp;  // +0x45c phase 1 motion warp toward target
   uint32_t sweeps[4];   // +0x4fc collision avoidance sweeps issued last frame
   Vec3 target;          // +0x50c warp target (vf27: the enemy's position, or hero + heading * +0x5b8)
@@ -56,14 +58,16 @@ struct TweakSync {
   float rateTime;       // +0x5b0
   float dist;           // +0x5b4 distance to the target at the warp setup
   float scale;          // +0x5b8 heading distance in modes 1/2
-  uint8_t pad5bc[8];
+  uint8_t pad5bc[4];
+  uint32_t exitId;      // +0x5c0 passed to [cache+0xa8] vf11 on exit
   uint8_t flags;        // +0x5c4
   uint8_t flags2;       // +0x5c5
   uint8_t pad5c6[2];
 };
 static_assert(offsetof(TweakSync, locator) == 0x554 &&
               offsetof(TweakSync, object) == 0x13c && offsetof(TweakSync, move) == 0x140 &&
-              offsetof(TweakSync, f454) == 0x454 && offsetof(TweakSync, f455) == 0x455 && offsetof(TweakSync, offset) == 0x53c && offsetof(TweakSync, approach) == 0x548 &&
+              offsetof(TweakSync, f454) == 0x454 && offsetof(TweakSync, f455) == 0x455 &&
+              offsetof(TweakSync, rootComp) == 0x458 && offsetof(TweakSync, exitId) == 0x5c0 && offsetof(TweakSync, offset) == 0x53c && offsetof(TweakSync, approach) == 0x548 &&
               offsetof(TweakSync, heading) == 0x144 && offsetof(TweakSync, probePos) == 0x3d4 &&
               offsetof(TweakSync, probeHit) == 0x42c && offsetof(TweakSync, warp) == 0x45c &&
               offsetof(TweakSync, sweeps) == 0x4fc &&
@@ -174,6 +178,17 @@ struct Engine {
   // land (0x28320e0e) clears root +0xbbc first.
   virtual void AirClip() = 0;
   virtual void LandClip() = 0;
+  // vf13 exit.
+  virtual void BaseExit() = 0;                          // HeroStateMeleeBase::vf13 0x12474f0
+  virtual void ExitAnim() = 0;                          // anim [cache+0x50]: rate 1 (0x28ce590), 0x28cb150(anim, 0)
+  virtual void ReleaseCushion() = 0;                    // 0xafa4a0: CeilingCushioner 0x29ba570(c, 0)
+  virtual void ExitChannel(uint32_t a, uint32_t b) = 0; // 0xab2650([cache+0x2e8], a, b)
+  virtual void AttackEnd() = 0;                         // 0x10b6c30([cache+0x178]): channel 4 off, +0x140 bit 5
+  virtual void HuntReset() = 0;                         // MeleeSwingPointHunter 0xf3d7a0
+  virtual void ExitNotify(uint32_t id) = 0;             // [cache+0xa8] vf11(id)
+  virtual void ClearTargetingFlag() = 0;                // [cache+0x258] +0x1503e = 0
+  virtual void VerticalReset() = 0;                     // 0x10537b0([cache+0x228])
+  virtual void ReleaseRootComp(uint32_t handle) = 0;    // 0x29bd730(&handle): releases it, the handle becomes 0
 };
 
 // 0x32d2100: the warp's position for p at clip time t (p when the sample fails).
@@ -248,5 +263,9 @@ void EndWarpAir(TweakSync& s, Engine& e);
 // phase 3); then the phase's motion (0/1 with UpdateTarget, 2-4 Phase2; phase 4 on the ground first plays the
 // land clip and returns to phase 2).
 void Step(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e);
+
+// vf13 0x1256430, leaving the state: the engine-side releases in order, flags bit 0 with the melee flag end, and
+// the root component handle cleared.
+void Exit(TweakSync& s, Engine& e);
 
 }  // namespace msm2::swingkick

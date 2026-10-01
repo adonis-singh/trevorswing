@@ -2,15 +2,16 @@
 // (with the windup setup 0x1258e10), phase 0 motion 0x125b7c0 (with its approach point 0x125a920), phase 1 motion
 // 0x125b330, phase 2-4 motion 0x125bb60, target update 0x1259840, warp setup 0x1258660, frame alignment 0x1259d80
 // kick frame 0x1257bf0 and the per-frame step vf30 0x1257310 (with the warp ends 0x12593b0 and 0x1259180) from
-// Spider-Man2.exe (mapped at 0x140000000) with the integrator 0x125aa10, the
+// Spider-Man2.exe, and the exit vf13 0x1256430, (mapped at 0x140000000) with the integrator 0x125aa10, the
 // collision avoidance 0x125a3a0, the warp position 0x32d2100 with its translation 0x32d22b0, SetFrame 0x32d1dc0,
 // MoveTowardsVec, BasisFromDirection(Pos) real, and every engine call (anim time, rate, tag and root samples, phase
 // clock, root motion and locators, hero position, the warp sample 0x32d16f0, sweep results and issues, the
 // trajectory probe, the mover target and velocity, the target object query, the anim turn 0x28c8f30, component
 // lookups, vertical offset, ceiling cushion, target space, warp init, move bands, damage delivery, phase set, melee
-// base start, hunter aim, melee component end and velocity, state exit, vertical release, anim clip requests) patched to a recorder that answers from the case; the port answers from the same case.
+// base start, hunter aim, melee component end and velocity, state exit, vertical release, anim clip requests, the exit's releases) patched to a recorder that answers from the case; the port answers from the same case.
 // Compared: displacement, direction, flag, the whole 0x5c8-byte state, the ordered call logs with arguments, the rate
-// window byte, the root frame, the root component's state words and the mover's flags and vertical speed limit.
+// window byte, the root frame, the root component's state words, the mover's flags and vertical speed limit and the
+// targeting byte +0x1503e.
 // Needs the game files.
 #include <asm/prctl.h>
 #include <immintrin.h>
@@ -153,7 +154,7 @@ struct Rng {
 };
 
 struct Case {
-  int fn;  // 0 Phase1, 1 UpdateTarget, 2 Phase0, 3 Phase2, 4 WarpSetup, 5 AlignFrame, 6 Begin, 7 Step
+  int fn;  // 0 Phase1, 1 UpdateTarget, 2 Phase0, 3 Phase2, 4 WarpSetup, 5 AlignFrame, 6 Begin, 7 Step, 8 Exit
   uint32_t animTag;
   float damp;
   alignas(16) uint8_t state[sizeof(TweakSync)];
@@ -181,18 +182,21 @@ struct Case {
   uint32_t rootBa4, rootBa8, rootBbc, moverFlags;
   uint8_t rootC8c;
   float moverVy;
+  uint8_t targFlag;
 };
 Case g_case;
 
 enum {
   kElapsed, kRate, kRoot, kAnimTime, kSample, kSweepHit, kIssue, kAnimRoot, kLocator, kTraj, kTurn, kCushion,
   kInitWarp, kDamage, kSetPhase, kKickLoc, kSpace, kBaseBegin, kHuntTarget, kHuntPoint, kMeleeEnd, kMeleeFlag,
-  kStateExit, kMeleeVel, kVRelease, kAnimReq
+  kStateExit, kMeleeVel, kVRelease, kAnimReq, kBaseExit, kAnimReset, kCushRel, kChannel, kAttackEnd, kHuntReset,
+  kNotify, kVReset, kRootRel
 };
 const char* kNames[] = {"Elapsed", "Rate",       "Root",   "AnimTime", "Sample",   "SweepHit", "Issue",   "AnimRoot",
                         "Locator", "Trajectory", "Turn",   "Cushion",  "InitWarp", "Damage",   "SetPhase",
                         "KickLoc", "Space",   "BaseBegin", "HuntTarget", "HuntPoint", "MeleeEnd", "MeleeFlag",
-                        "StateExit", "MeleeVel", "VRelease", "AnimReq"};
+                        "StateExit", "MeleeVel", "VRelease", "AnimReq", "BaseExit", "AnimReset", "CushRel",
+                        "Channel", "AttackEnd", "HuntReset", "Notify", "VReset", "RootRel"};
 
 struct Call {
   int kind;
@@ -240,7 +244,9 @@ alignas(16) uint8_t g_entity[0x80];
 alignas(16) void* g_actor[0x20];  // [0] entity, +0x88 component count
 uint8_t g_anim[0x10];
 alignas(16) uint8_t g_rootComp[0x1000];
-alignas(16) uint8_t g_melee[0x10], g_graph[0x10];
+alignas(16) uint8_t g_melee[0x10], g_graph[0x10], g_chan[0x10], g_notify[0x10];
+alignas(16) uint8_t g_targeting[0x15040];
+void* g_notifyVt[16];
 void* g_meleeVt[32];
 void* g_thisVt[48];
 alignas(16) uint8_t g_hunter[0x10], g_tsc[0x10], g_tsEntry[0x10], g_animEnt[0x10], g_move[0x100], g_moveA[0x300], g_asset[0x100], g_dmg[0x10];
@@ -466,6 +472,44 @@ MSABI void o_rootclip(void* rc) {
   if (rc != g_rootComp) std::abort();
 }
 MSABI void o_ddl(void*) {}
+MSABI void o_baseexit(void* t) {
+  if (t != g_this) std::abort();
+  g_olog.add(kBaseExit);
+}
+MSABI void o_animreset(void* a, uint32_t v) {
+  if (a != g_anim || v) std::abort();
+  g_olog.add(kAnimReset);
+}
+MSABI void o_cushrel(void* actor) {
+  if (actor != g_actor) std::abort();
+  g_olog.add(kCushRel);
+}
+MSABI void o_channel(void* c, uint32_t a, uint32_t b) {
+  if (c != g_chan) std::abort();
+  g_olog.add(kChannel, W(a, b));
+}
+MSABI void o_attackend(void* c) {
+  if (c != g_dmg) std::abort();
+  g_olog.add(kAttackEnd);
+}
+MSABI void o_huntreset(void* h) {
+  if (h != g_hunter) std::abort();
+  g_olog.add(kHuntReset);
+}
+MSABI void o_notify(void* n, uint32_t id) {
+  if (n != g_notify) std::abort();
+  g_olog.add(kNotify, W(id));
+}
+MSABI void o_vreset(void* c) {
+  if (c != g_vert) std::abort();
+  g_olog.add(kVReset);
+}
+MSABI bool o_rootrel(uint32_t* h) {
+  if ((uint8_t*)h != g_this + 0x458) std::abort();
+  g_olog.add(kRootRel, W(*h));
+  *h = 0;
+  return true;
+}
 std::vector<uint32_t> turn_words(const TurnRequest& q) {
   return W(q.dir, fb(q.f0c), fb(q.f10), fb(q.time), uint32_t(q.ahead | q.f19 << 8 | q.f1a << 16));
 }
@@ -610,6 +654,21 @@ void install() {
   patch_call(0x125754b, (void*)&o_rootclip);
   patch_call(0x1259362, (void*)&o_rootclip);
   for (uint64_t s : {0x12592ebull, 0x1259307ull, 0x1259380ull, 0x125938aull}) patch_call(s, (void*)&o_ddl);
+  // vf13 0x1256430 exit
+  patch_call(0x125643d, (void*)&o_baseexit);
+  patch_call(0x1256460, (void*)&o_setrate);
+  patch_call(0x125646a, (void*)&o_animreset);
+  patch_call(0x1256485, (void*)&o_meleeend1);
+  patch_call(0x125648d, (void*)&o_meleeend2);
+  patch_call(0x1256496, (void*)&o_cushrel);
+  patch_call(0x12564c1, (void*)&o_meleeflag);
+  patch_call(0x12564e3, (void*)&o_channel);
+  patch_call(0x12564f4, (void*)&o_channel);
+  patch_call(0x125650c, (void*)&o_attackend);
+  patch_call(0x125652a, (void*)&o_findcomp);
+  patch_call(0x1256542, (void*)&o_huntreset);
+  patch_call(0x1256593, (void*)&o_vreset);
+  patch_jmp(0x12565a9, (void*)&o_rootrel);
 }
 
 void setup_original(const Case& c) {
@@ -628,7 +687,7 @@ struct PortEngine : Engine {
   float moverVy;
   explicit PortEngine(const Case& cs)
       : c(cs), win158(cs.win158), rootC8c(cs.rootC8c), rootBa4(cs.rootBa4), rootBa8(cs.rootBa8), rootBbc(cs.rootBbc),
-        moverFlags(cs.moverFlags), moverVy(cs.moverVy) {
+        moverFlags(cs.moverFlags), moverVy(cs.moverVy), targFlag(cs.targFlag) {
     std::memset(&rootFrame, 0xab, sizeof rootFrame);
   }
   void MeleeEnd() override { log.add(kMeleeEnd); }
@@ -655,6 +714,20 @@ struct PortEngine : Engine {
     log.add(kAnimReq, W(0x28320e0eu));
     rootC8c |= 2;
   }
+  uint8_t targFlag;
+  void BaseExit() override { log.add(kBaseExit); }
+  void ExitAnim() override {
+    log.add(kRate, W(fb(1.0f)));
+    log.add(kAnimReset);
+  }
+  void ReleaseCushion() override { log.add(kCushRel); }
+  void ExitChannel(uint32_t a, uint32_t b) override { log.add(kChannel, W(a, b)); }
+  void AttackEnd() override { log.add(kAttackEnd); }
+  void HuntReset() override { log.add(kHuntReset); }
+  void ExitNotify(uint32_t id) override { log.add(kNotify, W(id)); }
+  void ClearTargetingFlag() override { targFlag = 0; }
+  void VerticalReset() override { log.add(kVReset); }
+  void ReleaseRootComp(uint32_t h) override { log.add(kRootRel, W(h)); }
   void BaseBegin() override { log.add(kBaseBegin); }
   uint32_t AnimTag(uint32_t) override { return c.animTag; }
   float WindupDamp() override { return c.damp; }
@@ -827,7 +900,7 @@ void make_case(Rng& r, Case& c) {
   c.mover.move = r.v(0.5f);
   c.mover.dt = r.chance(85) ? r.uni(0.005f, 0.05f) : r.f(0.1f);
   c.mover.normal = r.chance(50) ? Vec3{0, 1, 0} : r.dir();
-  c.fn = int(r.next() % 8);
+  c.fn = int(r.next() % 9);
   c.animTag = r.chance(50) ? 0xbe49abbeu : uint32_t(r.next());
   c.damp = r.chance(80) ? 0.2f : r.f(1.0f);
   s.hunter = r.chance(70) ? 1 : int32_t(r.next() % 3);
@@ -910,6 +983,7 @@ void make_case(Rng& r, Case& c) {
   c.rootC8c = uint8_t(r.next());
   c.moverFlags = uint32_t(r.next());
   c.moverVy = r.f(10.0f);
+  c.targFlag = uint8_t(r.next() | 1);
   void* tvt = g_thisVt;
   std::memcpy(c.state, &tvt, 8);
 }
@@ -965,6 +1039,15 @@ int main(int argc, char** argv) {
   p = g_graph;
   std::memcpy(g_cache + 0x1f0, &p, 8);
   g_thisVt[36] = (void*)&o_stateexit;
+  p = g_chan;
+  std::memcpy(g_cache + 0x2e8, &p, 8);
+  g_notifyVt[11] = (void*)&o_notify;
+  vt = g_notifyVt;
+  std::memcpy(g_notify, &vt, 8);
+  p = g_notify;
+  std::memcpy(g_cache + 0xa8, &p, 8);
+  p = g_targeting;
+  std::memcpy(g_cache + 0x258, &p, 8);
   Rng r(seed);
   if (argc > 3 && std::string(argv[3]) == "translate") {
     long nanOnly[2] = {}, value[2] = {}, total[2] = {};
@@ -995,7 +1078,7 @@ int main(int argc, char** argv) {
   long bad = 0, warped = 0, faded = 0, avoided = 0, issued = 0, viaTranslate = 0, phase1 = 0, probes = 0;
   long targets[3] = {}, phase0[2] = {}, phase0Target = 0, avoided0 = 0, phase2 = 0, stopShort = 0, held = 0,
        cushions = 0, setups = 0, rated = 0, damaged = 0, aligned[2] = {}, begins[2] = {}, steps[5] = {}, ends[3] = {},
-       clips = 0;
+       clips = 0, exits = 0;
   for (long i = 0; i < n && bad < 10; ++i) {
     make_case(r, g_case);
     const Case& c = g_case;
@@ -1019,6 +1102,7 @@ int main(int argc, char** argv) {
     g_rootComp[0xc8c] = c.rootC8c;
     std::memcpy(g_mover + 0x77c, &c.moverFlags, 4);
     std::memcpy(g_mover + 0x718, &c.moverVy, 4);
+    g_targeting[0x1503e] = c.targFlag;
     setup_original(c);
     Vec3 od{}, odir{}, pd{}, pdir{};
     uint8_t oflag = 0;
@@ -1048,6 +1132,10 @@ int main(int argc, char** argv) {
       if (ph >= 0 && ph <= 4) steps[ph]++;
       if (ph == 1 && (s0.flags & 4)) ends[s0.f56c == 2 ? 0 : s0.f56c == 4 ? 1 : 2]++;
       for (auto& k : g_olog.calls) clips += k.kind == kAnimReq;
+    } else if (c.fn == 8) {
+      ((TargetFn)RVA(0x1256430))(g_this);
+      Exit(ps, pe);
+      exits++;
     } else if (c.fn == 6) {
       ((TargetFn)RVA(0x1257030))(g_this);
       Begin(ps, pe);
@@ -1088,6 +1176,7 @@ int main(int argc, char** argv) {
       why += " rootstate";
     if (std::memcmp(g_mover + 0x77c, &pe.moverFlags, 4) || std::memcmp(g_mover + 0x718, &pe.moverVy, 4))
       why += " mover";
+    if (g_targeting[0x1503e] != pe.targFlag) why += " targeting";
     if (!why.empty()) {
       bool sampled = false;
       for (auto& k : g_olog.calls) sampled |= k.kind == kSample;
@@ -1121,10 +1210,10 @@ int main(int argc, char** argv) {
               "approach %ld, %ld toward a target object, %ld with avoidance; phases 2-4: %ld (%ld stop short of a target "
               "object, %ld rate window holds, %ld ceiling cushions); warp setup: %ld (%ld with band rates, %ld deliver "
               "damage); frame: %ld rebuilt, %ld flipped; begin: %ld warp, %ld windup; step: phases 0-4 %ld %ld %ld %ld %ld "
-              "(warp ends: %ld land, %ld air, %ld melee; %ld clip requests); %ld mismatches, %ld more where "
+              "(warp ends: %ld land, %ld air, %ld melee; %ld clip requests); exit: %ld; %ld mismatches, %ld more where "
               "launch::WarpTranslate alone differs from 0x32d22b0\n",
               n, phase1, warped, faded, avoided, issued, targets[0], targets[1], probes, targets[2], phase0[0], phase0[1],
               phase0Target, avoided0, phase2, stopShort, held, cushions, setups, rated, damaged, aligned[0], aligned[1], begins[0], begins[1],
-              steps[0], steps[1], steps[2], steps[3], steps[4], ends[0], ends[1], ends[2], clips, bad, viaTranslate);
+              steps[0], steps[1], steps[2], steps[3], steps[4], ends[0], ends[1], ends[2], clips, exits, bad, viaTranslate);
   return bad ? 1 : 0;
 }

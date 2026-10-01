@@ -597,4 +597,24 @@ void Step(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e) 
   }
 }
 
+void Exit(TweakSync& s, Engine& e) {
+  e.BaseExit();
+  e.ExitAnim();
+  e.MeleeEnd();
+  e.ReleaseCushion();
+  if (s.flags & 1) {
+    s.flags &= 0xfe;
+    e.MeleeFlagEnd();
+  }
+  e.ExitChannel(7, 0);
+  e.ExitChannel(7, 1);
+  e.AttackEnd();
+  e.HuntReset();
+  e.ExitNotify(s.exitId);
+  e.ClearTargetingFlag();
+  e.VerticalReset();
+  e.ReleaseRootComp(s.rootComp);
+  s.rootComp = 0;
+}
+
 }  // namespace msm2::swingkick
