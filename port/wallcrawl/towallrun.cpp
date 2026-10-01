@@ -79,8 +79,9 @@ void ToWorld(ToWallRunShared& s, ToWallRunCalls& c) {
   c.WallInfo(s.normal, s.up);
 }
 
-// 0x140c060: the actor's offset from the wall point along the flat normal, less half the normal times `side`.
-Vec3 Offset(const ToWallRunShared& s, ToWallRunCalls& c) {
+}  // namespace
+
+Vec3 ToWallRunOffset(const ToWallRunShared& s, ToWallRunCalls& c) {
   const sf fx = s.flat.x, fy = s.flat.y, fz = s.flat.z, k = s.side;
   const Vec3 P = c.ActorPosition();
   const sf n2 = (fx * fx + fy * fy) + fz * fz;
@@ -89,6 +90,8 @@ Vec3 Offset(const ToWallRunShared& s, ToWallRunCalls& c) {
   const sf h = 0.5f;
   return {float(fx * t - (h * fx) * k), float(fy * t - (h * fy) * k), float(fz * t - (h * fz) * k)};
 }
+
+namespace {
 
 // 0x140cfc0: the probe's wall normal; when the step moves into the wall past 0.01, the hero is put back out by
 // the step's part along the offset (at most the offset) and the step loses it; the feet from the probe's
@@ -102,7 +105,7 @@ void ProbeStep(ToWallRunShared& s, Vec3& disp, ToWallRunCalls& c) {
     s.flat = {float(x), 0.0f, float(z)};
   }
   const sf clearance = W.clearance;
-  Vec3 o = Offset(s, c);
+  Vec3 o = ToWallRunOffset(s, c);
   const sf lo = Len(o);
   if (lo > sf(F(0x3c23d70a)) && !(((sf(o.x) * sf(disp.x) + sf(o.y) * sf(disp.y)) + sf(o.z) * sf(disp.z)) >= sf(0.0f))) {
     const Vec3 n = Norm(o);
@@ -121,7 +124,7 @@ void ProbeStep(ToWallRunShared& s, Vec3& disp, ToWallRunCalls& c) {
     const Vec3 to = {float(cx + sf(P.x)), float(cy + sf(P.y)), float(cz + sf(P.z))};
     disp = {float(sf(disp.x) - cx), float(sf(disp.y) - cy), float(sf(disp.z) - cz)};
     c.SetActorPosition(to);
-    o = Offset(s, c);
+    o = ToWallRunOffset(s, c);
   }
   if (!(s.lift < kUnset || s.lift > kUnset)) {
     Mat4 A;
@@ -237,19 +240,18 @@ void ToLocal(ToWallRunLocal& d) {
   }
 }
 
-// vf20 0x140bd80.
-void Vf20(ToWallRunShared& s, ToWallRunCalls& c) {
+}  // namespace
+
+void ToWallRunVf20(ToWallRunShared& s, ToWallRunCalls& c) {
   BaseFrame(s, c);
   ToWorld(s, c);
 }
 
-// vf19 0x140deb0.
-void LocalVf19(ToWallRunLocal& d, ToWallRunCalls& c) {
+void ToWallRunLocalVf19(ToWallRunLocal& d, ToWallRunCalls& c) {
   BaseFrame(d, c);
   ToWorld(d);
 }
 
-}  // namespace
 
 uint32_t ToWallRunClip(const ToWallRunShared& s, ToWallRunCalls& c) {
   Mat4 A;
@@ -301,7 +303,7 @@ void ToWallRunOnEnter(ToWallRunShared& s, const ToWallRunRequest& q, ToWallRunCa
   s.state_flags |= 4;
   s.state_e9 = q.f21;
   s.wall_handle = c.ResolveHandle(q.wall_ref);
-  Vf20(s, c);
+  ToWallRunVf20(s, c);
   c.MoverWallAttach(s.wall_handle);
   c.MoverFlagsSet();
 
@@ -345,7 +347,7 @@ void ToWallRunOnEnter(ToWallRunShared& s, const ToWallRunRequest& q, ToWallRunCa
   const sf yaw = Yaw(s.up, s.normal);
   c.GraphVar(0x4c4ff823, float(Sat((yaw - sf(F(0xc2b40000))) * sf(F(0x3bb60b61)))));
   c.HmmCrawlExit();
-  if (c.Probe()) c.ProbeSetWallTimed(s.point, s.normal, Offset(s, c));
+  if (c.Probe()) c.ProbeSetWallTimed(s.point, s.normal, ToWallRunOffset(s, c));
   s.feet = s.l_feet = {0.0f, 0.0f, 0.0f};
   s.lift = kUnset;
   c.AbilityLock();
@@ -378,11 +380,11 @@ void ToWallRunFrame(ToWallRunShared& s, ToWallRunCalls& c) {
 
 void ToWallRunFrameB(ToWallRunShared& s, ToWallRunCalls& c) {
   if (!Runs(s.batch_flags)) return;
-  Vf20(s, c);
+  ToWallRunVf20(s, c);
 }
 
 void ToWallRunLocalOnEnter(ToWallRunLocal& d, const ToWallRunRequest& q, ToWallRunCalls& c) {
-  wallrun::BaseOnEnter(d, q.f21, q.wall_ref, q.point, q.normal, c, [&] { LocalVf19(d, c); });
+  wallrun::BaseOnEnter(d, q.f21, q.wall_ref, q.point, q.normal, c, [&] { ToWallRunLocalVf19(d, c); });
   d.l_up = q.up;
   d.l_normal = q.normal;
   d.l_point = q.point;
@@ -429,7 +431,7 @@ void ToWallRunLocalFrame(ToWallRunLocal& d, ToWallRunCalls& c) {
 
 void ToWallRunLocalFrameB(ToWallRunLocal& d, ToWallRunCalls& c) {
   if (!Runs(d.batch_flags)) return;
-  LocalVf19(d, c);
+  ToWallRunLocalVf19(d, c);
 }
 
 }  // namespace msm2::wallcrawl

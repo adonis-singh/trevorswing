@@ -170,6 +170,16 @@ void ToWallRunFrame(ToWallRunShared& s, ToWallRunCalls& c);
 // One state of batch B 0x140be80: vf20 0x140bd80, the base wall frame 0x1413920 and the world vectors 0x140cae0.
 void ToWallRunFrameB(ToWallRunShared& s, ToWallRunCalls& c);
 
+// vf20 0x140bd80: the base wall frame 0x1413920, then the world vectors 0x140cae0 (with WallInfo). Also run by the
+// wall probe's phase 3 (0xf56fe0) before it reads the offset.
+void ToWallRunVf20(ToWallRunShared& s, ToWallRunCalls& c);
+// 0x140c060: the actor's offset from the wall point along the flat normal, less half the normal times `side` (the
+// probe's offset in phase 3).
+Vec3 ToWallRunOffset(const ToWallRunShared& s, ToWallRunCalls& c);
+
+// vf19 0x140deb0: the base wall frame 0x14142d0, then the world vectors 0x140e2c0. Also run by the wall probe's
+// phase 3 (0xf56fe0) before it reads up (+0x1d8) and the normal (+0x1f0).
+void ToWallRunLocalVf19(ToWallRunLocal& d, ToWallRunCalls& c);
 // vf11 0x140dc10: the base OnEnter, the request vectors, the camera.
 void ToWallRunLocalOnEnter(ToWallRunLocal& d, const ToWallRunRequest& q, ToWallRunCalls& c);
 // vf12 0x140dca0: TM +0x7a0, +0x5f0, +0x5f8, +0x630 once the window opens; the wall run again (vf22) and Fall
