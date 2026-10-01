@@ -6,24 +6,25 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 
 ## Handoff
 
-- Current (10-01 19:50, launch-port). (a) GTA works: launch6-20261001-180624 (demo_launch.py, pulsed chord,
-  `gamecam`) has two point launches with launch jumps and a grounded hand-back (PENDING row 53). Waiter pattern:
-  `data/tmp/gta_lp6.sh` (lock, gta/plugin/tools/build.sh, session, SESSION_DONE on every path). Offline reference:
-  data/tmp/lp_tg/launch_pulse (point_launch 88, launch_jump 143); tse_game needs `--gta ~/Games/GTAV`.
-  (b) HostLaunch root records and facing come from SwingAnim::rootMotion / anim::RequestFacing (5d029b88,
+- Current (10-01 22:05, launch-port). (a) Test set testset.1001-1957 (my build of ~20:40, verify_sessions
+  -R launch_, data/scratch/hc-launch/ts1957): 17 of the 20 recorded tests 0 mismatches on 19+ sessions.
+  launch_issue point_launch 30 'aim sample': fixed by testset-verify's ea866fc1 (driver pi_aim calls).
+  launch_post 'sphere radius' (point_launch 2; web_zip, hitches, web_wings on the 17:27 set) and launch_build
+  zip_fan frame 5228 candidate +0xb0 (component 0x205d1c90 flags 0x040000ed at entry, 0x040000ef copied; the
+  next frame's entry has ef) are races with another thread on the hero bound / LedgePath +0x78. 466f5cea and
+  d8afd390 accept the value at exit when the spec dumps it (`post hero [[@rcx+0x10]] 0x80` on pf_post, `post
+  comp [@rdx+0x58] 0x90` on pb_build/pa_build, handed to msm2-harness 22:00); until then they stay mismatches.
+  launch_wall EMPTY: no ZipToWall in the set.
+  (b) GTA: launch6-20261001-180624 (demo_launch.py air) has two point launches with launch jumps and a
+  grounded hand-back. Ground point launch (08fccc1a): `demo_launch.py ground` (3ec23d70) is queued as session
+  launch7 (`data/tmp/gta_lp7.sh`: ground, air, then `sbs_host.py run sbs/point_launch.json`). Offline with
+  swing-host's ebba9a72: data/tmp/lp_tg/ground_launch.pad at heading 200 gives point_launch@40 -> launch_jump@132.
+  (c) HostLaunch root records and facing come from SwingAnim::rootMotion / anim::RequestFacing (5d029b88,
   ca692ed8). Left: the graph +0x48 root hold, the intro probe (never reached in a recording).
-  (c) Ground point launch (08fccc1a, in swing-host's Ported::ground()): TM_TransitionPointLaunch with Idle's
-  flags 2 (Run 0x102) before the ground jump, perch targeting every ground frame. Offline
-  data/tmp/lp_tg/ground_launch.pad launches on the first LT+RT frame. The GTA check waits for swing-host's
-  JumpPressedAlt 0x10569d0 (throws on the first standing frame at e18e6361).
-  (d) Side-by-side: gta/harness/sbs/point_launch.json (d384cf1d), roof spot from sbs_spot.py. The first run
-  (launch6) is invalid: sbs_host.edge() indexes its profile at drop - edge_back < 0 (GTA drop 6.0 m, edge_back
-  7.0), reported to sidebyside. MSM2's first launch (script frame 336) follows a run off the roof with RT held,
-  which the host now does through swing-host's free-run chain.
-  (e) ZipToWall: the target exists only near a ZipToWallMarkup (0x1146e20, pointlaunch.md 6b).
-  launch_wall.spec is committed (71175836) for the 18:30 test set, which records the point_launch session's
-  ZipToWall with its markup; run `launch_wall` on it when the set is in. GTA has no markups, so ZipToWall is
-  not hosted.
+  (d) ZipToWall is MSM2-only. From the asset DAG, the only open-world zone placing ZipToWallMarkup
+  (vol_ziptowallmarkup.actor) is tile_g09_gameplay.zone (MSM2 x -646..-505, z -2038..-1906); the other 18 are
+  mission overlays. A test-set session would need a save in g09 and the markup spot (zone actor placements are
+  not decoded, assets/ATTACH_DATA.md). dev/ztw-1..-4 had none and are deleted.
 - Earlier (10-01 12:10, launch-port). HeroStateZipToWall ported in 141284e: `port/launch/wall.cpp`,
   `msm2/launch_wall.h` (processor vf10/11/27/31/32/34/40, frame 0x13b2630, BasisFromUpRef 0x311dec0, driver
   vf10-13), plus WarpToFrame 0x13a32d0 and LateRoot 0x13a3a90 in proc.cpp. `launch_wall_oracle`: 12 parts, 0
