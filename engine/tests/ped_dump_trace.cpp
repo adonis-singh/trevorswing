@@ -92,8 +92,9 @@ void on_segv(int, siginfo_t* si, void* ctx) {
     siglongjmp(g_callJmp, 1);
 }
 
-// A call running longer than kCallSeconds ends as a fault at the instruction it was on, address kHangAddr.
-constexpr unsigned kCallSeconds = 2;
+// A call running longer than kCallSeconds (kTraceCallSeconds single-stepped) ends as a fault at the instruction it
+// was on, address kHangAddr.
+constexpr unsigned kCallSeconds = 2, kTraceCallSeconds = 30;
 constexpr uint64_t kHangAddr = 0xdead;
 void on_alarm(int, siginfo_t*, void* ctx) {
     g_faultRip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
@@ -838,7 +839,7 @@ int main(int argc, char** argv) {
             g_accessOn = true;
         }
         if (sigsetjmp(g_callJmp, 1) == 0) {
-            if (!traceOut) alarm(kCallSeconds);
+            alarm(traceOut ? kTraceCallSeconds : kCallSeconds);
             invoke(&a);
             alarm(0);
             if (accessFile) {
