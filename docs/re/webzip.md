@@ -27,7 +27,8 @@ memory. Host: `gta/plugin/src/msm2host/zip.{h,cpp}` (HostZip), test `zip_host`.
 **TM_TransitionWebZip 0x111b670 prelude** (high, port `ZipInputGate` + HostZip::start, test `zip_host`):
 return 0 when HTM `+0x7d3` bit 0. Press window: 0.2 with edx bit 5, else 0xf3c840(r8d) (0.2 for the listed
 jump types, 0 for 0x3d, -1 otherwise; negative -> 0.35). Input: zip action 0x8eed688b pressed within the
-window (0x1056720) unless 0x20198eae is down (0x1056910), or edx bit 0; and aim 0x514d1888 not down. Then the
+window (0x1056720) unless kAbilityMode 0x20198eae (LB held) is down (0x1056910), or edx bit 0; and kAimMode
+0x514d1888 not down. Then the
 other transitions in order: vf +0x450, +0x458, +0x3d8, (ZipTarget init) +0x430, +0x440, +0x3f8, +0x400,
 +0x418, 0x1139300, +0x428, +0x410, +0x3e8; HTM `+0x7c0` bit 28 returns 0; then the web-zip branch below.
 Callers (edx, r8d): air driver vf36 0x12eab40 `(type == 0x11 ? 0x10 : 0) | (HTM+0xae0 ? 0x8000 : 0)`, jump
