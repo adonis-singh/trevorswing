@@ -251,12 +251,11 @@ int main(int, char** argv) {
         std::exit(1);
       }
       g.Advance(it->second);
-      for (int l = 0; l < 16; ++l)
-        for (const Graph::Event& e : g.LayerEvents(l)) {
-          if (e.ev->type == kFallModeEvent) ++portFme[f];
-          for (auto& [h, type] : kTrickHandlers)
-            if (e.ev->type == type) portTrick.insert({type, f, e.in->cls->hash(), bits(e.time)});
-        }
+      for (const Graph::Event& e : g.Events()) {
+        if (e.ev->type == kFallModeEvent) ++portFme[f];
+        for (auto& [h, type] : kTrickHandlers)
+          if (e.ev->type == type) portTrick.insert({type, f, e.in->cls->hash(), bits(e.time)});
+      }
     };
     // With the anim_advance marker the graph advances where the game's does (0x28d4560 on the hero graph), after
     // the frame's state OnEnter calls; older recordings advance at the start of each frame.

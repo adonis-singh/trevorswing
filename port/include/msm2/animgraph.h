@@ -183,6 +183,8 @@ class Graph final : public anim::AnimGraph {
   // its kind has bit 1 (channel 0x7f only), and both sides when the instance has kAllEvents. The blends across
   // layers (entries weighted by the layer, 0x28d4ce2) are not ported.
   std::vector<Event> LayerEvents(int layer) const;
+  // Every layer's LayerEvents, in layer order.
+  std::vector<Event> Events() const;
   // The instance's root velocity in hero space per second (the graph's +0x54c is the layers' sum): its clip nodes'
   // root slopes (slope(clip key, phase) = d root / d phase of that clip, at the instance phase) combined with the
   // blend factors NodeEvents keeps events by, x negated under mirror nodes, times rate / duration. Not the

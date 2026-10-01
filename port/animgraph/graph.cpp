@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <set>
 
 #include "msm2/animgraph.h"
 
@@ -590,6 +591,17 @@ std::vector<Graph::Event> Graph::LayerEvents(int layer) const {
     first = false;
   }
   return acc;
+}
+
+std::vector<Graph::Event> Graph::Events() const {
+  std::set<int> order;
+  for (const auto& entry : layers_) order.insert(entry.first);
+  std::vector<Event> out;
+  for (int l : order) {
+    std::vector<Event> e = LayerEvents(l);
+    out.insert(out.end(), e.begin(), e.end());
+  }
+  return out;
 }
 
 // ---- root velocity ----------------------------------------------------------------------------------------

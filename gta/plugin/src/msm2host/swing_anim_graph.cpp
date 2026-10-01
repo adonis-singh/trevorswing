@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <random>
 #include <sstream>
 #include <stdexcept>
@@ -30,6 +31,43 @@ ag::Pick picker() {
 }
 
 }  // namespace
+
+namespace {
+
+constexpr uint32_t kToAirAnim = 0x68382ce5, kToFallDriver = 0xe8dd8fb3, kFreezeOnFall = 0xba04e39f;
+constexpr uint32_t kFallModeField = 0x912eee90, kFallIndex = 0xe37c8501, kMirrored = 0x697ea0e8,
+                   kDeferred = 0x596555ea;
+// FallMode's values (0xaa49cc8): kAirPose kSkydive kFastFall kFall kReverseFall kReverseSkydive.
+constexpr uint32_t kFallModeValues[] = {0x140d130f, 0xd8e7e9f3, 0x01c20c0d, 0x8a74fdaa, 0x28b1bb3e, 0x6fd027c1};
+constexpr uint32_t kIndexTwo = 0x6f92d090;
+
+uint32_t field(const ag::ClipEvent& e, uint32_t name) {
+    const uint32_t* v = e.Field(name);
+    return v ? *v : 0;
+}
+
+}  // namespace
+
+msm2::abilities::TrickEvent TrickEventOf(const ag::ClipEvent& e) {
+    return {false, field(e, kToAirAnim) | field(e, kToFallDriver), uint8_t(field(e, kFreezeOnFall) != 0)};
+}
+
+msm2::tracker::SetFallModeEvent FallModeEventOf(const ag::ClipEvent& e) {
+    msm2::tracker::SetFallModeEvent out{false, 0, 0, uint8_t(field(e, kMirrored) != 0),
+                                        uint8_t(field(e, kDeferred) != 0)};
+    if (const uint32_t* m = e.Field(kFallModeField)) {
+        const uint32_t* end = std::end(kFallModeValues);
+        const uint32_t* it = std::find(std::begin(kFallModeValues), end, *m);
+        if (it == end) throw std::runtime_error("swing anim: fall mode event with an unknown FallMode");
+        out.mode = int32_t(it - std::begin(kFallModeValues));
+    }
+    if (const uint32_t* i = e.Field(kFallIndex)) {
+        if (*i != kIndexOne && *i != kIndexTwo)
+            throw std::runtime_error("swing anim: fall mode event with an unknown FallIndex");
+        out.arg = *i == kIndexTwo;
+    }
+    return out;
+}
 
 GraphSwingAnim::GraphSwingAnim(const std::string& dir)
     : graph_(loadData(dir), picker()),

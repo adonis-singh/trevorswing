@@ -18,6 +18,7 @@
 #pragma once
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "msm2/anim.h"
 #include "msm2/animgraph.h"
@@ -47,6 +48,9 @@ public:
     virtual msm2::anim::SwingAnimEngine& engine() = 0;
     // 0x28db140: advances every graph layer clock by dt at the start of the frame, before the hero states run.
     virtual void frameStart(float dt) = 0;
+    // The clip events of frameStart's advance (Graph::Events), for this frame's handlers (the game delivers an
+    // advance's events at the start of the next frame). Valid until the next frameStart.
+    virtual const std::vector<msm2::animgraph::Graph::Event>& events() const = 0;
     // 0x132b040 at processor OnEnter: the swing's classes and timings from the SwingAnimList.
     virtual void initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in, const InitAnimHero& hero) = 0;
     // 0x28f3b50: the hero's animation tag `key` (e.g. the fall mode 0xcf48f8a7 from the tracker) set to `value`.

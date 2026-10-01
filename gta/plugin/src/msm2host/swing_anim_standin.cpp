@@ -83,6 +83,9 @@ public:
     an::AnimGraph& graph() override { return graph_; }
     an::SwingAnimEngine& engine() override { return engine_; }
     void frameStart(float dt) override { graph_.advance(dt); }
+    const std::vector<msm2::animgraph::Graph::Event>& events() const override {
+        throw std::logic_error("swing anim stand-in has no clip events");
+    }
     // The processor's animation fields keep their snapshot values.
     void initAnim(an::SwingAnimProc&, const an::SwingAnimIn&, const InitAnimHero&) override {}
     void tag(uint32_t, uint32_t) override {}

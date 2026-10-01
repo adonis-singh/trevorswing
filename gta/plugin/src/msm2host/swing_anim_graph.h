@@ -10,6 +10,7 @@
 #include "msm2/anim_initanim.h"
 #include "airtrick.h"
 #include "msm2/animgraph.h"
+#include "msm2/tracker.h"
 #include "ported.h"
 
 namespace msm2host {
@@ -24,6 +25,15 @@ struct ClipPlay {
     uint32_t handle;       // graph instance handle; a new handle on top is a new request
 };
 
+// Clip event payloads (anim/graph_data.py fields) as the handlers' event objects. events() is read before the next
+// advance, so the source instance exists and no event is suppressed (0x32582c0).
+// AirTrickTransitionOnEvent 0x2c38e1a9 / AirTrickSetToFallDriverEvent 0xf5731f11: ToAirAnim / ToFallDriver (+0x144,
+// the string's hash) and FreezeTrickDriverOnFall (+0x148); AirTrickTransitionOffEvent has no fields.
+msm2::abilities::TrickEvent TrickEventOf(const msm2::animgraph::ClipEvent& e);
+// HeroSetFallModeEvent 0xd7b720c7: FallMode (+0x138, enum table 0xaa49cc8), FallIndex (+0x13c: kIndexOne 0,
+// kIndexTwo 1), Mirrored (+0x140), Deferred (+0x141). Throws on a value outside the enums.
+msm2::tracker::SetFallModeEvent FallModeEventOf(const msm2::animgraph::ClipEvent& e);
+
 class GraphSwingAnim final : public SwingAnim, public TrickAnim {
 public:
     // dir: data/anim/graph (peter.tsag from anim/graph_data.py, peter_clips.tsv from anim/bake_classes.py,
@@ -31,7 +41,11 @@ public:
     explicit GraphSwingAnim(const std::string& dir);
     msm2::anim::AnimGraph& graph() override { return graph_; }
     msm2::anim::SwingAnimEngine& engine() override { return engineStandIn_->engine(); }
-    void frameStart(float dt) override { graph_.Advance(dt); }
+    void frameStart(float dt) override {
+        graph_.Advance(dt);
+        events_ = graph_.Events();
+    }
+    const std::vector<msm2::animgraph::Graph::Event>& events() const override { return events_; }
     void initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in, const InitAnimHero& hero) override;
     void tag(uint32_t key, uint32_t value) override { graph_.SetTag(key, value); }
     msm2::animgraph::Graph& heroGraph() override { return graph_; }
@@ -76,6 +90,7 @@ private:
     void corners(const Baked& b, ClipPlay& out) const;
 
     msm2::animgraph::Graph graph_;
+    std::vector<msm2::animgraph::Graph::Event> events_;
     std::unordered_map<uint32_t, Baked> baked_;
     msm2::animgraph::RootTracks roots_;  // peter_root.tsr
     std::vector<msm2::anim::SwingAnimEntry> list_;
