@@ -1,5 +1,6 @@
-// HeroStateWallRunTopCrest entry: TransitionWallRunTopCrest 0x1129d30 (docs/re/swing-state-machine.md, "Jump over
-// ledge and wall run top crest").
+// HeroStateWallRunTopCrest entry and exit: TransitionWallRunTopCrest 0x1129d30, the OnEnters 0x12f35c0 / 0x1434000,
+// CheckTransitions 0x12f3970 and OnExit 0x12f39d0 (docs/re/swing-state-machine.md, "Jump over ledge and wall run top
+// crest").
 #include "msm2/state_air_crest.h"
 
 #include <cstring>
@@ -26,6 +27,47 @@ Vec3 PlaneDirUp(const Vec3& d) {
   const Vec3 p{float(sf(d.x) - dot * ux), float(sf(d.y) - dot * uy), float(sf(d.z) - dot * uz)};
   const float e = F(0x3c23d70a);
   return fabs_bits(p.x) > e || fabs_bits(p.y) > e || fabs_bits(p.z) > e ? Norm(p) : p;
+}
+
+// 0x12f4610: f424, inward, ledge and normal in platform space (row vector times platInv; points relative to the
+// platform translation). The term order differs per component.
+void PlatformLocal(OverLedgeTail& t) {
+  const Vec4* I = t.platInv.r;
+  const Vec4& P = t.plat.r[3];
+  {
+    const sf dx = sf(t.f424.x) - P.x, dy = sf(t.f424.y) - P.y, dz = sf(t.f424.z) - P.z;
+    t.f430 = {float((dy * I[1].x + sf(I[0].x) * dx) + dz * I[2].x), float((dy * I[1].y + dx * I[0].y) + dz * I[2].y),
+              float((dy * I[1].z + dx * I[0].z) + dz * I[2].z)};
+  }
+  {
+    const sf nx = t.inward.x, ny = t.inward.y, nz = t.inward.z;
+    t.f448 = {float((nx * I[0].x + ny * I[1].x) + nz * I[2].x), float((nx * I[0].y + ny * I[1].y) + nz * I[2].y),
+              float((nx * I[0].z + ny * I[1].z) + nz * I[2].z)};
+  }
+  {
+    const sf dx = sf(t.ledge.x) - P.x, dy = sf(t.ledge.y) - P.y, dz = sf(t.ledge.z) - P.z;
+    t.f460 = {float((dx * I[0].x + dy * I[1].x) + dz * I[2].x), float((dx * I[0].y + dy * I[1].y) + dz * I[2].y),
+              float((dx * I[0].z + dy * I[1].z) + dz * I[2].z)};
+  }
+  {
+    const sf nx = t.normal.x, ny = t.normal.y, nz = t.normal.z;
+    t.f478 = {float((ny * I[1].x + nx * I[0].x) + nz * I[2].x), float((ny * I[1].y + nx * I[0].y) + nz * I[2].y),
+              float((nx * I[0].z + ny * I[1].z) + nz * I[2].z)};
+  }
+}
+
+// The entity transform with the scale divided out of rows 0..2 (1 / scale when > 0, else 0); identity without one.
+Mat4 PlatformMatrix(const EntityTransform* e) {
+  if (!e) return {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+  const sf one = 1.0f;
+  const sf iz = e->scale.z > 0.0f ? one / e->scale.z : sf(0.0f);
+  const sf iy = e->scale.y > 0.0f ? one / e->scale.y : sf(0.0f);
+  const sf ix = e->scale.x > 0.0f ? one / e->scale.x : sf(0.0f);
+  const Vec4* r = e->m.r;
+  return {{{float(ix * r[0].x), float(ix * r[0].y), float(ix * r[0].z), r[0].w},
+           {float(iy * r[1].x), float(iy * r[1].y), float(iy * r[1].z), r[1].w},
+           {float(iz * r[2].x), float(iz * r[2].y), float(iz * r[2].z), r[2].w},
+           r[3]}};
 }
 
 }  // namespace
@@ -100,6 +142,66 @@ bool TransitionWallRunTopCrest(float heroY, const LedgeRef& ref, float speed, bo
   c.JumpBlend(0.15f, 0.15f);
   if (!c.HeroE38()) c.ConsumeJump();
   return true;
+}
+
+void OverLedgeEnterTail(const FallDriver& s, OverLedgeTail& t, const OverLedgeData& d, OverLedgeEnterCalls& c) {
+  const LedgeRef r = c.BuildLedgeRef(d.handle, d.t, d.flag != 0);
+  const sf two = 2.0f;
+  t.f424 = {float(sf(r.point.x) - two * r.normal.x), float(sf(r.point.y) - two * r.normal.y),
+            float(sf(r.point.z) - two * r.normal.z)};
+  t.inward = -r.normal;
+  t.ledge = r.point;
+  t.above = 0;
+  t.normal = r.normal;
+  t.height = d.height;
+  t.kind = d.anim == 0xbbf6fd08 ? 2 : 1;
+  t.launch = d.launch != 0;
+  t.platform = c.ResolveHandle(d.handle);
+  t.plat = PlatformMatrix(c.PlatformTransform(t.platform));
+  t.platInv = Inverse(t.plat);
+  PlatformLocal(t);
+  c.CameraHold();
+  if (d.faa) c.CameraTopCrest();
+  if (!t.camHint) {
+    const sf v = s.hspeed;
+    c.CameraHintSet({float(v * t.inward.x), float(v * t.inward.y), float(v * t.inward.z)});
+    t.camHint = 1;
+  }
+}
+
+void OverLedgeOnEnter(FallDriver& s, OverLedgeTail& t, const OverLedgeData& d, OverLedgeEnterEnv& env) {
+  FallData base;
+  static_assert(sizeof base == sizeof d);
+  std::memcpy(&base, &d, sizeof base);  // JumpOnEnter reads the jump data base (+0x00..+0x9c) only
+  JumpOnEnter(s, base, env);
+  OverLedgeEnterTail(s, t, d, env);
+}
+
+void TopCrestEnterTail(OverLedgeTail& t, TopCrestTail& tc) {
+  t.margin = F(0x3f19999a);
+  std::memset(tc.f498, 0, sizeof tc.f498);
+  tc.f4f4 = 0;
+}
+
+void TopCrestOnEnter(FallDriver& s, OverLedgeTail& t, TopCrestTail& tc, const OverLedgeData& d,
+                     OverLedgeEnterEnv& env) {
+  OverLedgeOnEnter(s, t, d, env);
+  TopCrestEnterTail(t, tc);
+}
+
+bool OverLedgeCheckTransitions(float vy, const OverLedgeTail& t, OverLedgeCheckCalls& c) {
+  if (c.Pickup()) return true;
+  if (!t.above && !(0.0f >= vy)) return false;
+  return c.JumpChecks();
+}
+
+void OverLedgeOnExit(OverLedgeTail& t, OverLedgeExitCalls& c) {
+  c.JumpOnExit();
+  c.LedgeEvent(t.kind);
+  if (t.camHint) {
+    c.CameraHintClear();
+    t.camHint = 0;
+  }
 }
 
 }  // namespace msm2::state

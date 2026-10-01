@@ -990,6 +990,65 @@ dir` unless `!((dir.x*f.x + dir.y*f.y) + dir.z*f.z >= -0.7)`, then `fwd`. `k = S
 0x12efda0: false if `d+0x375` or `!0x1138620(tm)`; true if `-1 >= d+0x2a4`; else `(E ? E+0x400*E+0x3f4 :
 -1e30) - 0.2 >= d+0x2a4`.
 
+## Jump over ledge and wall run top crest
+
+Port: `port/state/air_crest.cpp`, header `port/include/msm2/state_air_crest.h` (entry and exit) and
+`port/state/air_motion.cpp` `OverLedgeVf56` / `AirMotionOverLedge` (vf56, vf57). Tests: the exe oracles
+`state_air_crest_transition_oracle`, `state_air_crest_enter_oracle`, `state_air_crest_exit_oracle` and
+`state_air_crest_oracle` (vf56), and the replays `state_air_crest` (OnEnter tails, CheckTransitions, OnExit) and
+`state_air_motion` (vf41 with the overrides) on sessions recorded with `harness/hook/specs/testset/air_crest.spec`.
+
+HeroStateJumpOverLedgeLocal (vtable 0x5457808, 0x498 bytes) is the jump driver (0x3a0) plus a tail
+(`OverLedgeTail` in `state_air_motion.h`): +0x3a0 platform handle, +0x3a4 platform matrix, +0x3e4 its inverse,
++0x424 `ledge - 2*normal`, +0x43c inward (`-normal`), +0x454 ledge point, +0x46c normal, and +0x430, +0x448, +0x460,
++0x478 the same four in platform space; +0x484 margin, +0x488 height, +0x48c kind, +0x490 above the ledge,
++0x491 launch, +0x492 camera hint set. HeroStateWallRunTopCrestLocal (0x546db90, 0x4f8 bytes) adds +0x498..+0x4f8
+and overrides only vf1, vf2, vf5, vf9, the OnEnter vf11 0x1434000 and vf69 0x1434040. Both share vf10,
+CheckTransitions vf12 0x12f3970, OnExit vf13 0x12f39d0, vf56 0x12f3ab0 and vf57 0x12f4030.
+
+### TransitionWallRunTopCrest 0x1129d30 (HTM +0x608)
+
+`(tm, &ref, speed, force)`, `ref` a LedgeRef_Build 0xfa5300 output (+0x04 point, +0x10 normal, +0x34 handle,
++0x3c t, +0x40 flag). Called with force 1 by TransitionWallRunJump 0x1129240 when the ledge is near.
+
+- `HeroButtonCache_Pressed([tm+0x60], jump 0xd69724b0, 0.25, 0, 0)` is always called; without it and without
+  force, false.
+- `cfg = 0x107dd60([cache+0x80]) + 0xf0`. `rise = max(ref.point.y - tm+0x714, 0)`; `hs = max(speed + 3, 20)`.
+- With rows (`cfg+0x10`; 24-byte rows from `0x1fd18d0(cfg, i)`, key +0x08): `m = 0xf2f7b0(tracker)`, the
+  bracketing rows `lo`/`hi` (the loop stops at the first row with `!(m >= key)`), `k = Ramp(m, lo.key, hi.key)`
+  (the inlined ramp: `|hi - lo| > 1e-4 ? Sat((m - lo)/(hi - lo)) : m >= lo ? (lo < m ? 1 : 0.5) : 0`), each of
+  +0x0c/+0x10/+0x14 lerped by `k`: `hs = max(min(max(target - speed, 0), maxGain) + speed, minSpeed)`.
+- `k = Ramp(hs, cfg+0x18, cfg+0x1c)`; `T = lerp(cfg+0x28, cfg+0x2c, k)`; `step = (cfg+0x24 - cfg+0x20)*k`;
+  `up = ((2*rise) + cfg+0x20) + ((cfg+0x20 + step) + step)`; `vy = up*(1/T)`.
+- Jump data 0x12f3430 (0xb0 bytes: JumpData_Ctor 0x12dec80, type id 0xb24762c, +0x9c handle, +0xa9 = 1):
+  dir `-normal` through JumpData_SetDirection(up (0, 1, 0)), +0x5c `hs`, type 7, +0x60 `(1/T)*vy`, +0x58 `vy`,
+  +0x2c 0xbbf6fd08, +0x64 `cfg+0x34`, the ledge handle/t/flag into +0x9c/+0xa4/+0xa8 (0x12f3530) and
+  +0x24/+0x68/+0x96 (0x12df2f0), +0x78 `cfg+0x38`, +0xac `cfg+0x30`, +0xa9 = 0, +0xaa = 1.
+- `[tm+0x50] vf+0x50(0xb25f8c0, &data)`; false if refused. Then with `b = T*1.25`: HTT_SetReleaseBlend(b, b),
+  0xf332d0(b), 0xf32840(b), 0xf32890(b), HTT_SetJumpBlend(0.15, 0.15), and unless `[[tm+0x50]+0xe38]`,
+  HeroButtonCache_Consume(jump, 0, 0, 0). True.
+
+### OnEnter 0x12f35c0 and 0x1434000
+
+JumpOnEnter 0x12e82d0 (reads only the 0x9c jump data base), then `ref = LedgeRef_Build(data+0x9c, data+0xa4,
+data+0xa8 != 0, 0)`: +0x424 `point - 2*normal`, +0x43c `-normal` (sign flip), +0x454 point, +0x490 = 0, +0x46c
+normal, +0x488 `data+0xac`, +0x48c `data+0x2c == 0xbbf6fd08 ? 2 : 1`, +0x491 `data+0xa9 != 0`. +0x3a0 =
+`*0x34d2e50(&handle)`; the platform matrix +0x3a4 is the entity transform `[0x28a8970(&d+0x3a0)]` with rows 0..2
+multiplied by `1/scale` (+0x70..+0x78; 0 unless `scale > 0`), or the identity 0xa019980 (filled by a static
+initializer; the image holds only its first float) without one; +0x3e4 = Mat4_Inverse 0x3118560 of it.
+0x12f4610 writes the platform-space copies (row vector times the inverse, points minus the platform
+translation). `0x1061090(cam, 0, &copy of cam+0x1f0, 0x18)`; with `data+0xaa`, the camera request 0x12f4be0
+(not ported; camera). Without +0x492: `cam+0x14c = d+0x308 * inward`, `cam+0x158 = 1`, +0x492 = 1.
+
+The TopCrest OnEnter 0x1434000 runs that, then +0x484 = 0.6 and zeroes +0x498..+0x4c0 and +0x4f4.
+
+### CheckTransitions 0x12f3970 and OnExit 0x12f39d0
+
+CheckTransitions: true if `[d+0x110] vf+0x758(1)` (0x1130c50); false if `!d+0x490 && !(0 >= vy)`; else the
+airborne CheckTransitions 0x12e8950. OnExit: JumpLocal_OnExit 0x12e8050, then the event `0x2a3eea0(0xbb51c20,
+0x42fcd843, actor handle 0x29ba730, ...)` with +0x138 = +0x48c and +0x08, +0x18 `|= 0x200`; with +0x492 set,
+the camera hint +0x14c..+0x158 is cleared (when the camera exists) and +0x492 = 0.
+
 ## HeroStateFall processor
 
 Ports `port/state/fall_proc.cpp` (batches and virtuals) and `port/state/fall_proc_enter.cpp` (`FallActivate`,

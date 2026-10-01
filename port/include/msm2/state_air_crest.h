@@ -1,10 +1,13 @@
 // MSM2 HeroStateWallRunTopCrest (HeroStateJumpOverLedge with its own OnEnter): TransitionWallRunTopCrest
-// 0x1129d30 (HeroTransitionManager slot +0x608). The air motion overrides vf56 / vf57 are in state_air_motion.h.
+// 0x1129d30 (HeroTransitionManager slot +0x608), the OnEnters 0x12f35c0 / 0x1434000, CheckTransitions 0x12f3970
+// and OnExit 0x12f39d0 (shared by both classes). The air motion overrides vf56 / vf57 are in state_air_motion.h.
 // RE notes: docs/re/swing-state-machine.md, "Jump over ledge and wall run top crest".
 #pragma once
 #include <cstdint>
 
 #include "msm2/math.h"
+#include "msm2/state_air_motion.h"
+#include "msm2/state_fall_enter.h"
 
 namespace msm2::state {
 
@@ -110,5 +113,62 @@ struct TopCrestCalls {
 // 0x1129d30(tm, &ref, speed, force); heroY = tm +0x714, typeId = u32 global 0xb24762c.
 bool TransitionWallRunTopCrest(float heroY, const LedgeRef& ref, float speed, bool force, uint32_t typeId,
                                TopCrestCalls& c);
+
+// The platform entity's transform object ([0x28a8970(&handle)]).
+struct EntityTransform {
+  Mat4 m;              // +0x00 rows 0..2 scaled by `scale`, row 3 the translation
+  uint8_t pad40[0x30];
+  Vec3 scale;          // +0x70
+};
+static_assert(sizeof(EntityTransform) == 0x7c);
+
+// HeroStateWallRunTopCrestLocal fields after the OverLedge tail (+0x498..+0x4f8).
+struct TopCrestTail {
+  uint8_t f498[0x28];  // +0x498 zeroed by the OnEnter
+  uint8_t pad4c0[0x34];
+  uint8_t f4f4;        // +0x4f4 zeroed by the OnEnter
+  uint8_t pad4f5[3];
+};
+static_assert(sizeof(TopCrestTail) == 0x60);
+
+// Engine calls of the OverLedge OnEnter after JumpOnEnter, in call order. cam = [[driver+0x128]+0x108].
+struct OverLedgeEnterCalls {
+  // LedgeRef_Build 0xfa5300(&out, handle, t, flag, 0).
+  virtual LedgeRef BuildLedgeRef(const uint8_t (&handle)[8], float t, bool flag) = 0;
+  virtual uint32_t ResolveHandle(const uint8_t (&handle)[8]) = 0;  // *0x34d2e50(&handle, &tmp)
+  // [0x28a8970(&platform)]; null when the entity or its transform is missing.
+  virtual const EntityTransform* PlatformTransform(uint32_t platform) = 0;
+  virtual void CameraHold() = 0;      // 0x1061090(cam, 0, &copy of cam +0x1f0, 0x18)
+  virtual void CameraTopCrest() = 0;  // 0x12f4be0(driver): camera request 0x105fce0 from the camera transform
+  virtual void CameraHintSet(const Vec3& v) = 0;  // cam +0x14c = v, +0x158 = 1
+};
+struct OverLedgeEnterEnv : JumpEnterEnv, OverLedgeEnterCalls {};
+
+// HeroStateJumpOverLedgeLocal OnEnter 0x12f35c0 after its JumpOnEnter 0x12e82d0: s is the jump driver, t its tail
+// at +0x3a0.
+void OverLedgeEnterTail(const FallDriver& s, OverLedgeTail& t, const OverLedgeData& d, OverLedgeEnterCalls& c);
+void OverLedgeOnEnter(FallDriver& s, OverLedgeTail& t, const OverLedgeData& d, OverLedgeEnterEnv& env);
+// HeroStateWallRunTopCrestLocal OnEnter 0x1434000: OverLedgeOnEnter, then TopCrestEnterTail.
+void TopCrestEnterTail(OverLedgeTail& t, TopCrestTail& tc);
+void TopCrestOnEnter(FallDriver& s, OverLedgeTail& t, TopCrestTail& tc, const OverLedgeData& d,
+                     OverLedgeEnterEnv& env);
+
+// Engine calls of CheckTransitions 0x12f3970.
+struct OverLedgeCheckCalls {
+  virtual bool Pickup() = 0;      // [driver+0x110] (HeroTransitionManager) vf+0x758 0x1130c50(tm, 1)
+  virtual bool JumpChecks() = 0;  // 0x12e8950 HeroStateJumpLocal::CheckTransitions (state::AirCheckTransitions)
+};
+// 0x12f3970(driver): vy = driver +0x25c.
+bool OverLedgeCheckTransitions(float vy, const OverLedgeTail& t, OverLedgeCheckCalls& c);
+
+// Engine calls of OnExit 0x12f39d0, in call order.
+struct OverLedgeExitCalls {
+  virtual void JumpOnExit() = 0;  // 0x12e8050(driver, next) (state_air_onexit.h)
+  // 0x2a3eea0(0xbb51c20, 0x42fcd843, *0x29ba730(driver, &tmp), 0, 0, 0, 0, 0, 1, 0.0, 0.0, 0, 0); the returned
+  // event gets +0x138 = kind, +0x08 and +0x18 |= 0x200.
+  virtual void LedgeEvent(uint32_t kind) = 0;
+  virtual void CameraHintClear() = 0;  // with a camera: +0x14c..+0x158 = 0
+};
+void OverLedgeOnExit(OverLedgeTail& t, OverLedgeExitCalls& c);
 
 }  // namespace msm2::state

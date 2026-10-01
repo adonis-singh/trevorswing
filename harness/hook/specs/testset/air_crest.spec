@@ -75,6 +75,7 @@ hook crest_handle 34d2e50
 hook crest_platform 28a8970
   callers 12f35c0-12f3966
   post regs
+  post xf     [rax] 0x7c
 hook crest_cam1061090 1061090
   callers 12f35c0-12f3966
   pre  regs
