@@ -211,7 +211,7 @@ struct ReplayWorld final : MoveWorld {
   bool ActorQuery(uint32_t) override { std::abort(); }
   bool Tm1138880() override { std::abort(); }
   void PostEvent(uint32_t) override { std::abort(); }
-  bool TmIdle() override { std::abort(); }
+  bool Tm68(bool, uint32_t) override { std::abort(); }
   bool TmJump() override { std::abort(); }
   bool Tm250() override { std::abort(); }
   bool Tm260() override { std::abort(); }
@@ -223,7 +223,7 @@ struct ReplayWorld final : MoveWorld {
   bool Tm530(bool) override { std::abort(); }
   bool Tm538() override { std::abort(); }
   bool Tm560(const Vec3&) override { std::abort(); }
-  bool Tm570() override { std::abort(); }
+  bool Tm570(float) override { std::abort(); }
   bool Tm598() override { std::abort(); }
   bool Tm5a0(bool, bool) override { std::abort(); }
   bool Tm5a8(const Vec3&) override { std::abort(); }
@@ -231,7 +231,7 @@ struct ReplayWorld final : MoveWorld {
   bool Tm6c0() override { std::abort(); }
   bool Tm728() override { std::abort(); }
   bool Tm7a0(const Vec3&) override { std::abort(); }
-  bool Tm113bab0() override { std::abort(); }
+  bool Tm113bab0(uint32_t) override { std::abort(); }
   bool TargetTransition() override { std::abort(); }
   bool EdgeRecord(Vec3*, Vec3*, bool*) override { std::abort(); }
 
@@ -254,6 +254,16 @@ struct ReplayWorld final : MoveWorld {
   void CameraExit() override { std::abort(); }
   void ResetLook() override { std::abort(); }
   void TrackerRelease() override { std::abort(); }
+  void DriverActivate() override { std::abort(); }
+  void ActivateFlags(bool) override { std::abort(); }
+  void GraphHold(bool) override { std::abort(); }
+  void GraphUpdate() override { std::abort(); }
+  void AimUpdate() override { std::abort(); }
+  float AimYaw() override { std::abort(); }
+  float AimPitch() override { std::abort(); }
+  int32_t ActionBusy() override { std::abort(); }
+  bool Tm70() override { std::abort(); }
+  bool Tm660() override { std::abort(); }
 };
 
 std::deque<const ts::Call*> within(const std::vector<ts::Call>& calls, size_t& cur, const ts::Call& outer) {

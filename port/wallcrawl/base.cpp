@@ -21,6 +21,17 @@ void UpdateWall(BaseLocal& d, BaseWorld& w) {
   d.base = Inverse(m);
 }
 
+void BaseActivate(BaseLocal& d, bool zip, BaseWorld& w) {
+  w.DriverActivate();
+  d.stickMag = d.stickAng = 0.0f;
+  d.look = w.Facing();
+  d.entity = 0;
+  d.wall = d.base = kIdentity;
+  d.savedFade = 0.0f;
+  d.hidden = 0;
+  w.ActivateFlags(zip);
+}
+
 void CameraFade(BaseLocal& d, const Mat4& xform, BaseWorld& w) {
   static constexpr uint32_t kBones[7] = {0xb11bab9, 0x23d65072, 0x37519912, 0x5cdc16fb,
                                          0xc5acb805, 0x5b19cd33, 0x22e68930};

@@ -169,8 +169,45 @@ OnExit(driver, next, data): next is the next state's ClassInfo (null when none).
 Evidence: oracle stage after OnEnter (all cases; next null, Corner, EnterPortal, crawl base, Observe or scripted
 anim with random IsA answers): 1M cases, 0 mismatches; mutate_exit.py 13/13.
 
+## Activation vf10 (ported, `wallcrawl::BaseActivate`, `port/wallcrawl/base.cpp`)
+
+The state machine calls vf10 right before OnEnter on every entry. Base 0x13dbb10 (all crawl states):
+HeroStateBaseLocal activation 0x119f2a0 (driver pointers: +0x128 cache 0xf230a0(actor), +0x110 = [cache+0xb8] TM,
++0x118 = [cache+0x108] HeroCameraManager, +0x120 = [cache+0x50] anim graph, +0x130 = [cache+0xa0]), stickMag =
+stickAng = 0, look = facing 0x10bace0, entity 0, wall and base identity, savedFade 0, hidden 0; [cache+0xd0] when
+non-null: +0x744 |= 0x5014, then 0x115cb90(it, 3) when vf22 (TM +0x7ff bit 6, for Move and Idle) else +0x744 |= 1;
+message types +0xf0/+0xf8. Move vf10 0x13e9fc0 adds its message type 'HeroStateWallCrawlMoveAction'.
+So the Move port's "+0x118 object" (ObjXform, ObjHold, ObjSetup, ObjMode, ObjTarget) is the camera manager, the
+same object as ViewXform; CameraXform is the camera component 0xb21fd70.
+
+## Idle (ported, `port/wallcrawl/idle.cpp`, `IdleCheckTransitions` in `check.cpp`)
+
+IdleLocal is BaseLocal + retry byte +0x1e8.
+- vf10 0x13e7e60: base activation, message type 'HeroStateWallCrawlIdleAction', graph [cache+0x50] +0x48 &= ~2,
+  retry = !byte .data 0xb69b7b5 (0x34c9f30(.data 0xb26b150)).
+- vf11 0x13e7eb0: base OnEnter, then vf19 (base motion 0x13dbf30) with dt 0. Batch A 0x13e88e0 = vf19(dt * +0x18).
+- vf13 0x13e7ee0: base OnExit, then graph +0x48 |= 2 (when [cache+0x50] is non-null).
+- Batch B 0x13e8960 (drivers with +0x25 bit 0 set and bit 1 clear): 0xf68eb0(aim [cache+0x118], 0); message
+  0x3cb31d7d = aim vf11 (+0x17c yaw), 0x3ecc7218 = aim vf10 (+0x180 pitch), SendMessage 0x3678bf0; graph +0x48 |= 2,
+  0x28ce350(graph, 1), &= ~2; vf20 CameraFade. No phase B (no state callback, wall update or look message).
+- vf12 CheckTransitions 0x13e7f10: locked (TM +0x7c0 bit 30 and +0x7c8 bit 9) clears zip (+0x7ff bit 6) and
+  zipReady (+0x7ff bit 7); b5 = +0x7ff bit 5. retry and the gate byte: TM +0x660(1) or retry = 0. Platform up.
+  Action state 0x3674340([driver+0x48]) +0x1f0 > 0: false. Ceiling and mover blocks as Move. zip: +0x3e0 when
+  zipReady, +0x450. Else Upright: +0x70(1, 0, 0, 0, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0, 0, 0, 0) and
+  +0x68(1, 0, 0, 0, -1, 0, 1.0, ..); not upright and locked and !b5: +0x5a0(1, 0, 0). Upright or mover up .
+  platform up >= 0.7: GroundJump +0x2a8, Jump +0xe0; else unless b5 +0x7a0, +0x598, +0x5a0(0, 0, 0). +0x260,
+  +0x3e0. Then +0x4c8, +0x728, 0x113bab0(TM, 0, entity), +0x280, +0x250, +0x570(TimeInState, 0, 1). EdgeTurn on
+  B = BasisFromDirY(moverUp, inline Norm(ref x moverUp)) (ref as Move's vf26) with stickAng, limit 30 degrees and
+  flip = camera manager row 2 . platform up > 0 and row 2 . B.r1 < -0.5: true gives false. Else +0x538(0, 0).
+  EdgeTurn's struct is (cache, actor, Mat3, stickAng +0x34, limit degrees +0x38, flip +0x3c); Move passes 25.
+Evidence: the oracle runs the five originals after Move OnExit on the same driver memory with an Idle vtable
+(driver compared after the activation too; a second gate byte for CheckTransitions): 1M cases, 0 mismatches
+(472k taken, 249k retries, 314k edge records, 900k batch B); mutate_idle.py 32/39. The misses: zipReady under
+lock (unused), the basis ref/normalize variants (B.r0/r2 only reach the result on the camera path, where the 0.95
+branch cannot be taken, and BasisFromDirY renormalizes), and two flip boundaries (NaN, exact zero dot).
+
 ## Not ported yet
 
-The Idle state's batches and CheckTransitions 0x13e7f10, the other states, TransitionWallCrawlEnter,
+The other states, TransitionWallCrawlEnter,
 WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundWallCrawl, and 0x144e4f0 (StickAt: StickDirection of
 CameraBasis(cam, up, realign) at SnapAngle(ang, 1.05, 4, 0)) for the host.

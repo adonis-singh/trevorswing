@@ -230,7 +230,7 @@ struct Case {
   Vec3 facing;
   float polarMag, polarAng;
   // transitions
-  uint8_t tmAns[48];  // answer of the k-th transition call
+  uint8_t tmAns[96];  // answer of the k-th transition call
   bool nearEnd, query, tm1138880;
   bool contactComp, contactsNull;
   int32_t nContacts;
@@ -255,6 +255,13 @@ struct Case {
   uint8_t nextIsA;  // bit k: IsA of the k-th class base OnExit asks for
   int32_t data24;
   bool trkExit;
+  // Idle
+  uint8_t idleRetry;
+  int32_t actBusy;
+  bool flagsObj;
+  uint32_t f744, graph48;
+  float aimYaw, aimPitch;
+  bool idleGate2;  // gate byte at CheckTransitions (the activation reads env.idleGate)
 };
 
 Case g_case;
@@ -278,7 +285,8 @@ enum {
   kStateCb, kWallEnt, kTsm, kTis, kSendB, kLook, kView, kBone, kSetFade, kFacingGet, kStickPolar,
   kTm, kNearEnd, kActorQuery, kTm1138880, kPost, kContacts, kTarget, kEdge,
   kDrvEnter, kEnterHandle, kAnimHandle, kLookup, kRange, kActivate, kL0Handle, kActionApply, kObjSetup,
-  kStateExit, kIsA, kCamExit, kLookMode, kTrkRelease
+  kStateExit, kIsA, kCamExit, kLookMode, kTrkRelease,
+  kDrvActivate, kFlags115, kGraphUpdate, kAimUpdate, kAimYaw, kAimPitch
 };
 const char* kNames[] = {"PlatformUp", "Stick", "StickAt", "ObjHold", "ObjXform", "AnimTime", "RequestFacing",
                         "TrackerReady", "TrackerSteer", "CameraXform", "Random", "SetFacing", "AnimLayer",
@@ -289,7 +297,8 @@ const char* kNames[] = {"PlatformUp", "Stick", "StickAt", "ObjHold", "ObjXform",
                         "Tm", "AnimNearEnd", "ActorQuery", "Tm1138880", "PostEvent", "Contacts",
                         "TargetTransition", "EdgeRecord", "DriverOnEnter", "EnterHandle", "AnimHandle", "Entity",
                         "EntityRange", "AnimActivate", "Layer0Handle", "ActionApply", "ObjSetup",
-                        "StateOnExit", "NextIsA", "CameraExit", "LookMode", "TrackerRelease"};
+                        "StateOnExit", "NextIsA", "CameraExit", "LookMode", "TrackerRelease",
+                        "DriverActivate", "Flags115cb90", "GraphUpdate", "AimUpdate", "AimYaw", "AimPitch"};
 
 struct Log {
   std::vector<Call> calls;
@@ -353,6 +362,10 @@ alignas(16) uint8_t g_enterarg[0x60];
 alignas(16) uint8_t g_ents[3][0x410];
 alignas(16) uint8_t g_actionstate[0x200];
 bool g_inEnter, g_inExit;
+alignas(16) uint8_t g_flagobj[0x800];
+FakeObj g_aim;
+void* g_aimvt[0x40];
+void* g_idlevt[0x40];
 alignas(16) uint8_t g_exitdata[0x40];
 bool g_camExit1;
 const uint32_t kExitClasses[7] = {0xb259fe0, 0xb25a4e0, 0xb240fb0, 0xb233850, 0xb234b10, 0xb24e450, 0xb251ae0};
@@ -682,6 +695,12 @@ MSABI bool te0(void* s, float a, uint64_t b, uint64_t c, uint64_t d, uint64_t e,
   w.insert(w.end(), {fb(g), b32(h)});
   return tm_answer(w);
 }
+MSABI bool t70(void* s, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g, float h,
+               uint64_t i, uint64_t j, float k) {
+  tm_self(s);
+  return tm_answer({0x70, b8(a), b32(b), b32(c), b8(d), b32(e), b32(f), b32(g), fb(h), b8(i), b32(j), fb(k)});
+}
+MSABI bool t660(void* s, uint64_t a) { return tm_self(s), tm_answer({0x660, b8(a)}); }
 MSABI bool t250(void* s) { return tm_self(s), tm_answer({0x250}); }
 MSABI bool t260(void* s, uint64_t a, uint64_t b) { return tm_self(s), tm_answer({0x260, b32(a), b32(b)}); }
 MSABI bool t280(void* s, uint64_t a) { return tm_self(s), tm_answer({0x280, b32(a)}); }
@@ -845,6 +864,39 @@ MSABI void o_trkrelease(void* trk, uint64_t z) {
   if (trk != g_crawltrk) std::abort();
   g_olog.add(kTrkRelease, {b32(z)});
 }
+MSABI void o_drvactivate(void* drv) {
+  if (drv != g_odrv) std::abort();
+  g_olog.add(kDrvActivate, {});
+}
+MSABI void* o_desc(const char* name) {
+  const uint64_t r = (uint64_t)name - g_exe.base;
+  if (r != 0x5450a50 && r != 0x54687c8 && r != 0x5469018) std::abort();
+  return g_schema;
+}
+MSABI void o_flags115(void* o, uint64_t m) {
+  if (o != g_flagobj) std::abort();
+  g_olog.add(kFlags115, {b32(m)});
+}
+MSABI void o_graphupdate(void* g, uint64_t a) {
+  if (g != g_animobj) std::abort();
+  uint32_t f;
+  std::memcpy(&f, g_animobj + 0x48, 4);
+  g_olog.add(kGraphUpdate, {b8(a), f >> 1 & 1});
+}
+MSABI void o_aimupdate(void* o, uint64_t z) {
+  if (o != &g_aim) std::abort();
+  g_olog.add(kAimUpdate, {b32(z)});
+}
+MSABI float o_aimyaw(void* o) {
+  if (o != &g_aim) std::abort();
+  g_olog.add(kAimYaw, {});
+  return g_case.aimYaw;
+}
+MSABI float o_aimpitch(void* o) {
+  if (o != &g_aim) std::abort();
+  g_olog.add(kAimPitch, {});
+  return g_case.aimPitch;
+}
 MSABI void o_objsetup(void* obj, uint64_t en, uint64_t a, uint64_t b) {
   if (obj != *(void**)(g_odrv + 0x118)) std::abort();
   g_olog.add(kObjSetup, {b8(en), b8(a), b32(b)});
@@ -973,7 +1025,8 @@ void patch_all() {
       {0x280, (void*)&t280}, {0x2a8, (void*)&t2a8}, {0x3e0, (void*)&t3e0}, {0x450, (void*)&t450},
       {0x4c8, (void*)&t4c8}, {0x530, (void*)&t530}, {0x538, (void*)&t538}, {0x560, (void*)&t560},
       {0x570, (void*)&t570}, {0x598, (void*)&t598}, {0x5a0, (void*)&t5a0}, {0x5a8, (void*)&t5a8},
-      {0x5c8, (void*)&t5c8}, {0x6c0, (void*)&t6c0}, {0x728, (void*)&t728}, {0x7a0, (void*)&t7a0}};
+      {0x5c8, (void*)&t5c8}, {0x6c0, (void*)&t6c0}, {0x728, (void*)&t728}, {0x7a0, (void*)&t7a0},
+      {0x70, (void*)&t70},   {0x660, (void*)&t660}};
   for (auto [off, fn] : tms) g_tmvt[off / 8] = fn;
   void* vt = g_tmvt;
   std::memcpy(g_tm, &vt, 8);
@@ -1027,6 +1080,29 @@ void patch_all() {
   patch_call(0x13dbeb4, (void*)&o_lookmode);
   patch_call(0x13dbedf, (void*)&o_look2);
   patch_call(0x13dbf1b, (void*)&o_trkrelease);
+
+  std::memcpy(g_idlevt, g_drvvt, sizeof g_idlevt);
+  g_idlevt[0x98 / 8] = (void*)RVA(0x13dbf30);
+  g_idlevt[0xb0 / 8] = (void*)RVA(0x13e88d0);
+  patch_call(0x13dbb1d, (void*)&o_drvactivate);
+  patch_call(0x13dbb3e, (void*)&o_facing);
+  patch_call(0x13dbc44, (void*)&o_flags115);
+  for (uint64_t s : {0x13dbc59ull, 0x13dbc6cull, 0x13e7e75ull}) patch_call(s, (void*)&o_desc);
+  patch_call(0x13e7f35, (void*)&o_actionstate);
+  patch_call(0x13e7ff1, (void*)&o_up);
+  patch_call(0x13e80c4, (void*)&o_post);
+  patch_call(0x13e8161, (void*)&o_tm1138880);
+  patch_call(0x13e8463, (void*)&o_entity);
+  patch_call(0x13e8474, (void*)&o_113bab0);
+  patch_call(0x13e84b6, (void*)&o_tis);
+  patch_call(0x13e89d7, (void*)&o_aimupdate);
+  g_aimvt[0x58 / 8] = (void*)&o_aimyaw;
+  g_aimvt[0x50 / 8] = (void*)&o_aimpitch;
+  g_aim.vt = g_aimvt;
+  for (uint64_t s : {0x13e8a35ull, 0x13e8a6full}) patch_call(s, (void*)&o_field);
+  for (uint64_t s : {0x13e8a5cull, 0x13e8a96ull}) patch_call(s, (void*)&o_msgset);
+  patch_call(0x13e8aa3, (void*)&o_send);
+  patch_call(0x13e8abc, (void*)&o_graphupdate);
 }
 
 // ---- port-side world ----------------------------------------------------------------------------------------
@@ -1252,7 +1328,7 @@ struct PortWorld : MoveWorld {
   void PostEvent(uint32_t id) override {
     log.add(kPost, {1, 0x9d2744ef, id, 0, 0, 0, 0, 0, 0, 0, 1, fb(0.0f), fb(0.0f), 0, 0, 0, 0});
   }
-  bool TmIdle() override { return tm({0x68, 1, 0, 0, 1, 0xddf8fe39, 0, 0, fb(1.0f), 0, 0, 0, 0, fb(0.0f), 0}); }
+  bool Tm68(bool a, uint32_t h) override { return tm({0x68, 1, 0, 0, a, h, 0, 0, fb(1.0f), 0, 0, 0, 0, fb(0.0f), 0}); }
   bool TmJump() override { return tm({0xe0, fb(0.2f), 0, 0, 0, 0, 0, 0, 0, fb(-1.0f), 0xffffffff}); }
   bool Tm250() override { return tm({0x250}); }
   bool Tm260() override { return tm({0x260, 0, 2}); }
@@ -1264,7 +1340,7 @@ struct PortWorld : MoveWorld {
   bool Tm530(bool a) override { return tm({0x530, fb(-1.0f), 0, 0, 0x942cec71, a, 0}); }
   bool Tm538() override { return tm({0x538, 0, 0}); }
   bool Tm560(const Vec3& v) override { return tm(vec(0x560, v)); }
-  bool Tm570() override { return tm({0x570, fb(0.0f), 0, 1}); }
+  bool Tm570(float t) override { return tm({0x570, fb(t), 0, 1}); }
   bool Tm598() override { return tm({0x598, 0, 0}); }
   bool Tm5a0(bool a, bool b) override { return tm({0x5a0, a, b, 0}); }
   bool Tm5a8(const Vec3& v) override { return tm(vec(0x5a8, v)); }
@@ -1281,7 +1357,7 @@ struct PortWorld : MoveWorld {
     w.insert(w.begin() + 1, 1);
     return tm(w);
   }
-  bool Tm113bab0() override { return tm({0x113bab0, 0x942cec71, 1}); }
+  bool Tm113bab0(uint32_t h) override { return tm({0x113bab0, h, 1}); }
   bool TargetTransition() override {
     if (!(g_case.crawlObj && g_case.obj15040 && g_case.target)) return false;
     std::vector<uint32_t> w;
@@ -1356,6 +1432,31 @@ struct PortWorld : MoveWorld {
   void TrackerRelease() override {
     if (g_case.trkExit) log.add(kTrkRelease, {0});
   }
+
+  uint32_t f744 = g_case.f744, graph48 = g_case.graph48;
+  void DriverActivate() override { log.add(kDrvActivate, {}); }
+  void ActivateFlags(bool zip) override {
+    if (!g_case.flagsObj) return;
+    f744 |= 0x5014;
+    if (zip)
+      log.add(kFlags115, {3});
+    else
+      f744 |= 1;
+  }
+  void GraphHold(bool on) override { graph48 = on ? graph48 | 2 : graph48 & ~2u; }
+  void GraphUpdate() override { log.add(kGraphUpdate, {1, graph48 >> 1 & 1}); }
+  void AimUpdate() override { log.add(kAimUpdate, {0}); }
+  float AimYaw() override {
+    log.add(kAimYaw, {});
+    return g_case.aimYaw;
+  }
+  float AimPitch() override {
+    log.add(kAimPitch, {});
+    return g_case.aimPitch;
+  }
+  int32_t ActionBusy() override { return g_case.actBusy; }
+  bool Tm70() override { return tm({0x70, 1, 0, 0, 0, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, fb(0.0f), 0, 0, fb(0.0f)}); }
+  bool Tm660() override { return tm({0x660, 1}); }
 };
 
 // ---- random cases -------------------------------------------------------------------------------------------
@@ -1417,8 +1518,8 @@ void make_case(Rng& r, Case& c) {
   c.up[0] = r.near(e.moverUp);
   c.up[1] = r.chance(80) ? c.up[0] : r.unit();
   if (r.chance(3)) {
-    const float ys[] = {0.25f, -0.25f, 0.85f, -0.85f, 0.95f, -0.95f};
-    const float y = ys[r.next() % 6];
+    const float ys[] = {0.25f, -0.25f, 0.85f, -0.85f, 0.95f, -0.95f, 0.7f};
+    const float y = ys[r.next() % 7];
     e.moverUp = {0.0f, y, std::sqrt(1.0f - y * y)};
     c.up[0] = c.up[1] = {0.0f, 1.0f, 0.0f};
   }
@@ -1571,6 +1672,16 @@ void make_case(Rng& r, Case& c) {
   if (r.chance(30)) c.nextIsA = 0x40;
   c.data24 = r.chance(50) ? 3 : int32_t(r.next() % 6);
   c.trkExit = r.chance(80);
+
+  c.idleRetry = r.chance(50);
+  c.env.idleGate = r.chance(50);
+  c.actBusy = r.chance(10) ? int32_t(r.next() % 3) : 0;
+  c.flagsObj = r.chance(70);
+  c.f744 = r.next();
+  c.graph48 = r.next();
+  c.aimYaw = r.uni(-3.2f, 3.2f), c.aimPitch = r.uni(-1.6f, 1.6f);
+  c.idleGate2 = r.chance(50);
+  if (r.chance(10)) c.view.r[2].y = 0.0f;
 }
 
 void setup_original(const Case& c, uint8_t* drv) {
@@ -1645,6 +1756,13 @@ void setup_original(const Case& c, uint8_t* drv) {
   for (int k = 0; k < 3; ++k) g_ents[k][4] = c.entFlags[k], put_f(g_ents[k], 0x400, c.entLen[k]);
   g_crawltrk[0x58] = c.trk58;
   std::memcpy(g_exitdata + 0x24, &c.data24, 4);
+
+  *(uint8_t*)RVA(0xb69b7b5) = e.idleGate;
+  p = c.flagsObj ? (void*)g_flagobj : nullptr, std::memcpy(g_cache + 0xd0, &p, 8);
+  std::memcpy(g_flagobj + 0x744, &c.f744, 4);
+  std::memcpy(g_animobj + 0x48, &c.graph48, 4);
+  p = &g_aim, std::memcpy(g_cache + 0x118, &p, 8);
+  std::memcpy(g_actionstate + 0x1f0, &c.actBusy, 4);
 }
 
 std::string fmt_call(const Call& c) {
@@ -1671,6 +1789,12 @@ int main(int argc, char** argv) {
   auto origEnter = (MSABI void (*)(void*, void*))RVA(0x13e9ff0);
   long nEnter = 0, nEnterForce = 0, nEnterFlip = 0, nEnterResteer = 0, nEnterAim = 0, nExitReset = 0;
   auto origExit = (MSABI void (*)(void*, void*, void*))RVA(0x13eadf0);
+  auto origIdleAct = (MSABI void (*)(void*))RVA(0x13e7e60);
+  auto origIdleEnter = (MSABI void (*)(void*, void*))RVA(0x13e7eb0);
+  auto origIdleCheck = (MSABI bool (*)(void*))RVA(0x13e7f10);
+  auto origIdleB = (MSABI void (*)(void**, int))RVA(0x13e8960);
+  auto origIdleExit = (MSABI void (*)(void*, void*, void*))RVA(0x13e7ee0);
+  long nIdleTaken = 0, nIdleB = 0, nIdleTm = 0, nIdleLast = 0, nIdleEdge = 0, nIdleStick = 0, nIdle660 = 0;
   long nTaken = 0, nTmCalls = 0, nEdge = 0, nEdgeStick = 0, nEdgeCam = 0, nPost = 0, nReq = 0, nLast = 0;
   long nStickDir = 0;
   long nB = 0, nSendB = 0, nSetFade = 0, nWallId = 0;
@@ -1734,7 +1858,47 @@ int main(int argc, char** argv) {
       std::memcpy(&t50, g_crawltrk + 0x50, 4);
       exitBad = t50 != (pw.trk50Set ? 0u : 0x3fc00000u);
     }
-    for (size_t k = nPre; k < g_olog.calls.size(); ++k) {
+    bool oIdle, pIdle, actBad;
+    {
+      IdleLocal pi;
+      std::memcpy((void*)&pi, &pd, sizeof pi);
+      void* vt = g_idlevt;
+      std::memcpy(odrv, &vt, 8), std::memcpy((void*)&pi, &vt, 8);
+      odrv[0x1e8] = pi.retry = g_case.idleRetry;
+      odrv[0x25] = ((uint8_t*)&pi)[0x25] = 1;
+      const size_t nPre4 = g_olog.calls.size();
+      origIdleAct(odrv);
+      IdleActivate(pi, g_case.env, pw);
+      actBad = std::memcmp(odrv, &pi, sizeof pi) != 0 || *(uint32_t*)(g_animobj + 0x48) != pw.graph48 ||
+               *(uint32_t*)(g_flagobj + 0x744) != pw.f744;
+      *(uint8_t*)RVA(0xb69b7b5) = g_case.idleGate2;
+      MoveEnv e2 = g_case.env;
+      e2.idleGate = g_case.idleGate2;
+      origIdleEnter(odrv, g_enterarg);
+      IdleOnEnter(pi, pw);
+      oIdle = origIdleCheck(odrv);
+      pIdle = IdleCheckTransitions(pi, e2, pw);
+      nIdleTaken += oIdle;
+      if (g_case.hasXform) {
+        void* list[2] = {odrv, nullptr};
+        origIdleB(list, 1);
+        IdleFrame(pi, g_case.env.xform, pw);
+        ++nIdleB;
+      }
+      g_inExit = true;
+      origIdleExit(odrv, g_case.next ? (void*)RVA(g_case.next) : nullptr, g_exitdata);
+      g_inExit = false;
+      IdleOnExit({g_case.next, g_case.data24}, pw);
+      for (size_t k = nPre4; k < g_olog.calls.size(); ++k) {
+        nIdleTm += g_olog.calls[k].kind == kTm;
+        nIdleLast += g_olog.calls[k].kind == kTm && g_olog.calls[k].w[0] == 0x538;
+        nIdleEdge += g_olog.calls[k].kind == kEdge && g_case.edge227;
+        nIdleStick += g_olog.calls[k].kind == kStick;
+        nIdle660 += g_olog.calls[k].kind == kTm && g_olog.calls[k].w[0] == 0x660;
+      }
+      std::memcpy((void*)&pd, &pi, sizeof pi);
+    }
+    for (size_t k = nPre; k < nPre2; ++k) {
       const Call& cl = g_olog.calls[k];
       nTmCalls += cl.kind == kTm;
       nEdge += cl.kind == kEdge && g_case.edge227;
@@ -1768,7 +1932,9 @@ int main(int argc, char** argv) {
 
     bool bad = std::memcmp(odrv, &pd, sizeof pd) != 0 || !(g_olog.calls == pw.log.calls) ||
                obj_word(0x80) != pw.obj80 || obj_word(0x84) != pw.obj84 || xform_fade() != pw.fade ||
-               oTaken != pTaken || g_crawltrk[0x58] != pw.trk58 || exitBad;
+               oTaken != pTaken || g_crawltrk[0x58] != pw.trk58 || exitBad ||
+               oIdle != pIdle || *(uint32_t*)(g_flagobj + 0x744) != pw.f744 ||
+               *(uint32_t*)(g_animobj + 0x48) != pw.graph48 || actBad;
     if (bad) {
       if (nBad < 5) {
         std::printf("case %ld mismatch (obj +0x80 %x/%x +0x84 %x/%x, taken %d/%d) look %a %a %a\n", i,
@@ -1808,5 +1974,9 @@ int main(int argc, char** argv) {
               "facings, %ld aim tests, %ld objFlip, %ld resteers\n",
               nEnter, nEnterForce, nEnterAim, nEnterFlip, nEnterResteer);
   std::printf("wallcrawl move OnExit 0x13eadf0 (last): %ld cases, %ld camera/look resets\n", N, nExitReset);
+  std::printf("wallcrawl idle (after the move, same driver): %ld cases of activation 0x13e7e60, OnEnter 0x13e7eb0, "
+              "CheckTransitions 0x13e7f10 (%ld taken, %ld transition calls, %ld retries, %ld reached the last, %ld edge "
+              "records, %ld stick steers), batch B 0x13e8960 (%ld with a transform), OnExit 0x13e7ee0\n",
+              N, nIdleTaken, nIdleTm, nIdle660, nIdleLast, nIdleEdge, nIdleStick, nIdleB);
   return nBad ? 1 : 0;
 }

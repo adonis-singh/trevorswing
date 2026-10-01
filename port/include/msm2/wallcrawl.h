@@ -30,6 +30,14 @@ static_assert(offsetof(BaseLocal, timeScale) == 0x18 && offsetof(BaseLocal, enti
               offsetof(BaseLocal, savedFade) == 0x1d8 && offsetof(BaseLocal, hidden) == 0x1dc &&
               sizeof(BaseLocal) == 0x1e8);
 
+// HeroStateWallCrawlIdleLocal (0x1f0 bytes).
+struct IdleLocal {
+  BaseLocal b;
+  uint8_t retry;        // +0x1e8: activation sets it while the gate byte is 0; CheckTransitions then tries TM +0x660
+  uint8_t pad1e9[7];
+};
+static_assert(offsetof(IdleLocal, retry) == 0x1e8 && sizeof(IdleLocal) == 0x1f0);
+
 // HeroStateWallCrawlMoveLocal (0x2a8 bytes), the fields the motion reads and writes.
 struct MoveLocal {
   BaseLocal b;
@@ -117,6 +125,7 @@ struct MoveEnv {
   Vec3 mover394;     // mover +0x394
   uint32_t actorId;  // 0x29ba730(driver): ([actor+8] & 0x7ff) << 20 | ([actor+0xc] & 0xfffff)
   bool hasXform;     // [actor] non-null (0x378800 gives -1048576 without it)
+  bool idleGate;     // byte .data 0xb69b7b5 (0x34c9f30(.data 0xb26b150))
 };
 
 // OnExit arguments: the next state's ClassInfo (an RVA, 0 = none) and the transition data's +0x24 (read only
@@ -151,6 +160,11 @@ class BaseWorld {
   // With the actor's components 0xc22ae20 and 0xb1e7120 and [B+0x50] non-null: 0x348a940([B+0x50],
   // 0x4453c00, 0x73420c96, 0.02, mag, ang), true. False otherwise, mag and ang untouched.
   virtual bool StickPolar(float* mag, float* ang) = 0;
+
+  // Base activation vf10 0x13dbb10.
+  virtual void DriverActivate() = 0;                      // HeroStateBaseLocal activation 0x119f2a0 (driver pointers)
+  // [cache+0xd0] when non-null: +0x744 |= 0x5014, then 0x115cb90(it, 3) when zip, else +0x744 |= 1.
+  virtual void ActivateFlags(bool zip) = 0;
 
   // Base OnEnter 0x13dbc90.
   virtual void DriverOnEnter() = 0;                       // StateDriverBase vf11 0x3678b70(driver, arg)
@@ -208,7 +222,7 @@ class MoveWorld : public BaseWorld {
   virtual bool ActorQuery(uint32_t rva) = 0;         // rva(actor): 0x1454640(actor, fn) != 0 (0x1454190, ...)
   virtual bool Tm1138880() = 0;                      // 0x1138880(TM)
   virtual void PostEvent(uint32_t actorId) = 0;      // 0x2a3eea0(0xbb51c20, 0x9d2744ef, id, 0,0,0,0,0, 1, 0,0, 0,0)
-  virtual bool TmIdle() = 0;                         // +0x68 (1, 0, 0, 1, 0xddf8fe39, 0, 1.0f, 0,0,0,0, 0.0f, 0)
+  virtual bool Tm68(bool a, uint32_t hash) = 0;      // +0x68 (1, 0, 0, a, hash, 0, 1.0f, 0,0,0,0, 0.0f, 0)
   virtual bool TmJump() = 0;                         // +0xe0 (0.2f, 0, 0, 0, 0, 0, -1.0f, -1)
   virtual bool Tm250() = 0;                          // +0x250 ()
   virtual bool Tm260() = 0;                          // +0x260 (0, 2)
@@ -220,7 +234,7 @@ class MoveWorld : public BaseWorld {
   virtual bool Tm530(bool a) = 0;                    // +0x530 (-1.0f, 0, 0, 0x942cec71, a, 0)
   virtual bool Tm538() = 0;                          // +0x538 (0, 0)
   virtual bool Tm560(const Vec3& dir) = 0;           // +0x560 (&dir)
-  virtual bool Tm570() = 0;                          // +0x570 (0.0f, 0, 1)
+  virtual bool Tm570(float t) = 0;                   // +0x570 (t, 0, 1)
   virtual bool Tm598() = 0;                          // +0x598 (0, 0)
   virtual bool Tm5a0(bool a, bool b) = 0;            // +0x5a0 (a, b, 0)
   virtual bool Tm5a8(const Vec3& dir) = 0;           // +0x5a8 (&dir)
@@ -228,7 +242,7 @@ class MoveWorld : public BaseWorld {
   virtual bool Tm6c0() = 0;                          // +0x6c0 (0, .rdata 0x837c640, 0, 0)
   virtual bool Tm728() = 0;                          // +0x728 ()
   virtual bool Tm7a0(const Vec3& up) = 0;            // +0x7a0 (1, &up)
-  virtual bool Tm113bab0() = 0;                      // 0x113bab0(TM, 0x942cec71, entity 0x28a8970(driver+0x140))
+  virtual bool Tm113bab0(uint32_t hash) = 0;         // 0x113bab0(TM, hash, entity 0x28a8970(driver+0x140))
   // Object [cache+0x258] with +0x15040 set and target t = 0x1148a40(obj) non-null: RequestTransition(driver,
   // HeroStateEnterPortal .data 0xb232b60, req) with req from 0x11d3400, +0x24 = obj+0x15024, +0x30 = t+4, +0x3c = 1. False without.
   virtual bool TargetTransition() = 0;
@@ -252,6 +266,17 @@ class MoveWorld : public BaseWorld {
 
   // Move OnExit 0x13eadf0.
   virtual void TrackerStop() = 0;                         // component 0xb1f4bb0: +0x58 |= 2, +0x50 = 0 when present
+
+  // Idle activation 0x13e7e60, OnExit 0x13e7ee0, CheckTransitions 0x13e7f10, batch B 0x13e8960. The graph is
+  // the anim graph [cache+0x50] (= [driver+0x120]); aim is AimAngleGeneratorLocal [cache+0x118].
+  virtual void GraphHold(bool on) = 0;                    // graph +0x48 bit 1
+  virtual void GraphUpdate() = 0;                         // 0x28ce350(graph, 1)
+  virtual void AimUpdate() = 0;                           // 0xf68eb0(aim, 0)
+  virtual float AimYaw() = 0;                             // aim vf11 (+0x17c)
+  virtual float AimPitch() = 0;                           // aim vf10 (+0x180)
+  virtual int32_t ActionBusy() = 0;                       // action state 0x3674340([driver+0x48]) +0x1f0
+  virtual bool Tm70() = 0;   // +0x70 (1, 0, 0, 0, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0f, 0, 0, 0.0f)
+  virtual bool Tm660() = 0;  // +0x660 (1)
 };
 
 // HeroStateWallCrawlMoveLocal vf19 0x13eb1f0: rebuilds the frame, steers the move direction from the stick or
@@ -293,9 +318,25 @@ bool CheckTransitions(const MoveLocal& d, const MoveEnv& e, MoveWorld& w);
 bool CeilingContact(MoveWorld& w);
 // 0x13dc960: mover up with y > 0 and |dot with the world up| not under 0.75 (0.85 for a negative dot).
 bool Upright(const Vec3& moverUp);
-// 0x13ee1f0: the hero is within 0.755 of the edge record's plane and steers (camera or stick) across it,
-// within 25 degrees of the edge normal, toward its side.
-bool EdgeTurn(const MoveLocal& d, const Mat3& m, const MoveEnv& e, MoveWorld& w);
+// 0x13ee1f0: the hero is within 0.755 of the edge record's plane and steers (camera, or the stick about m.r1
+// signed toward the platform up, raw with flip) across it, within limitDeg of the edge normal, toward its side.
+bool EdgeTurn(const Mat3& m, float stickAng, float limitDeg, bool flip, const MoveEnv& e, MoveWorld& w);
+
+// Base activation vf10 0x13dbb10 (all crawl states; the state machine calls it right before OnEnter): driver
+// activation, stickMag/stickAng 0, look = facing, entity 0, wall and base identity, fade state 0, flags.
+// Move's vf10 0x13e9fc0 is this plus its message type.
+void BaseActivate(BaseLocal& d, bool zip, BaseWorld& w);
+// Idle vf10 0x13e7e60: base activation, graph hold off, retry = !idleGate.
+void IdleActivate(IdleLocal& d, const MoveEnv& e, MoveWorld& w);
+// Idle vf11 0x13e7eb0: base OnEnter and the base motion. Batch A 0x13e88e0 is the base motion.
+void IdleOnEnter(IdleLocal& d, MoveWorld& w);
+// Idle vf13 0x13e7ee0: base OnExit, graph hold on.
+void IdleOnExit(const ExitArgs& x, MoveWorld& w);
+// Idle vf12 0x13e7f10: the Idle state's transitions; true when one was taken.
+bool IdleCheckTransitions(IdleLocal& d, const MoveEnv& e, MoveWorld& w);
+// Idle batch B 0x13e8960 (per active driver): aim update, message (aim yaw 0x3cb31d7d, pitch 0x3ecc7218),
+// graph update under the hold bit, CameraFade.
+void IdleFrame(IdleLocal& d, const Mat4& xform, MoveWorld& w);
 
 // Argument of 0x13ed250.
 struct BlendArgs {

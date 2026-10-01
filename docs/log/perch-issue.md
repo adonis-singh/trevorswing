@@ -68,8 +68,12 @@ oracle and replay tested).
   0 mismatches; mutate_exit.py 13/13. OnExit's next argument is a ClassInfo (names via
   `re/classinfo.py -r`).
 
-Next: the Idle state (OnEnter = base + vf19(0), OnExit = base + [cache+0x50]+0x48 |= 2, batch B 0x13e8960,
-CheckTransitions 0x13e7f10), TransitionWallCrawlEnter 0x1122ad0, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
+- Base activation vf10 0x13dbb10 and the Idle state (port/wallcrawl/idle.cpp, IdleCheckTransitions in
+  check.cpp): oracle stage 7 on the same driver with an Idle vtable, 1M cases, 0 mismatches; mutate_idle.py
+  32/39 (7 equivalent or NaN-only). EdgeTurn now takes (m, stickAng, limitDeg, flip); Tm68/Tm570/Tm113bab0
+  take their varying arguments. The Move port's "+0x118 object" is HeroCameraManager [cache+0x108].
+
+Next: Perch (0x13f19f0..), Corner, the To* states, TransitionWallCrawlEnter 0x1122ad0, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
 launch-port wires it into HostLaunch and asks me to review.
 
 ## Notes
