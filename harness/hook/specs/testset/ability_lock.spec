@@ -19,3 +19,9 @@ hook al_mask 33cf900
   pre  now    img+0xc10e6e0 8
   pre  lock   rcx+0x48 0x380
   post mask   @rdx 0x10
+hook al_locked 33cf2b0
+  pre  regs
+  pre  ret    rsp 8
+  pre  now    img+0xc10e6e0 8
+  pre  lock   rcx+0x48 0x380
+  post regs

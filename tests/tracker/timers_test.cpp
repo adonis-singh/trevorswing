@@ -1,7 +1,8 @@
 // HeroTraversalTracker timers 0xf35280 (port/tracker/timers.cpp, spec tracker_timers.spec): every recorded call
 // replayed from the 0x780-byte tracker dumped at entry and compared, all of it, with the tracker at return. The
 // TM_Bit802_5 answer is the call recorded inside it (trk_tim_bit); the lock releases are compared with the
-// recorded HeroAbilityLock vf11 calls inside it (ability_lock.spec al_release: index rdx, set r8).
+// recorded HeroAbilityLock vf11 calls inside it (ability_lock.spec al_release: index rdx, set r8). Every zip lock
+// time query 0xf308e0 (trk_ziplock) replayed on its tracker and lock and compared with its result.
 #include "../zip/zip_common.h"
 #include "msm2/tracker_timers.h"
 
@@ -36,7 +37,7 @@ int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
   ts::Checker chk{"tracker_timers"};
-  uint64_t ncalls = 0, nreleases = 0, nexpired = 0;
+  uint64_t ncalls = 0, nreleases = 0, nexpired = 0, nzip = 0, nzipOwn = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     if (!rec.hook_by_name("trk_timers") || !rec.hook_by_name("al_release")) {
@@ -75,8 +76,17 @@ int main(int argc, char** argv) {
       for (uint32_t off = 0x3cc; off <= 0x3e0; off += 4)
         nexpired += ts::at<float>(want, off) == -1.0f && ts::at<float>(c.pre_dump("trk"), off) != -1.0f;
     }
+    for (auto& c : rec.calls("trk_ziplock")) {
+      if (!c.post) continue;
+      const auto lock = zt::load<abilitylock::Lock>(c.pre_dump("lock"));
+      const float got = ZipLockTime(c.pre_dump("trk").data(), lock);
+      chk.eq_f32(got, c.post_regs().xmm_f(0), "ZipLockTime", c.frame);
+      nzip++;
+      nzipOwn += got >= 0.0f && got < 1e29f;
+    }
   }
-  std::printf("tracker_timers: %llu calls, %llu lock releases, %llu timers expired\n", (unsigned long long)ncalls,
-              (unsigned long long)nreleases, (unsigned long long)nexpired);
+  std::printf("tracker_timers: %llu calls, %llu lock releases, %llu timers expired; %llu ZipLockTime (%llu own)\n",
+              (unsigned long long)ncalls, (unsigned long long)nreleases, (unsigned long long)nexpired,
+              (unsigned long long)nzip, (unsigned long long)nzipOwn);
   return chk.report();
 }

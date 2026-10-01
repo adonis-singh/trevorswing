@@ -74,4 +74,25 @@ void Mask(const Lock& l, uint32_t* out, uint32_t words, double now) {
     if (Counted(l, b) && b < n * 32) out[b >> 5] |= 1u << (b & 31);
 }
 
+float Remaining(const Lock& l, uint32_t index, double now) {
+  if (index >= 0x80) return 0.0f;
+  const float nowf = float(now);
+  float r = 0.0f;
+  for (const TimedEntry& e : l.timed)
+    if (e.end > nowf && (e.mask[index >> 5] >> (index & 31) & 1)) {
+      const float left = e.end - nowf;
+      r = left > r ? left : r;
+    }
+  return r;
+}
+
+bool Locked(const Lock& l, uint32_t index, double now) {
+  return Remaining(l, index, now) > 1e-4f || Counted(l, index);
+}
+
+uint8_t Count(const Lock& l, uint32_t index, int32_t set) {
+  if (index >= 0x80 || set >= 4) return 0;
+  return l.count[set][index];
+}
+
 }  // namespace msm2::abilitylock

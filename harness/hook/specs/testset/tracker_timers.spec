@@ -10,3 +10,9 @@ hook trk_timers f35280
 hook trk_tim_bit 1138d20
   callers f35280-f355cc
   post regs
+# Tracker zip lock time 0xf308e0(trk) (port/tracker/timers.cpp ZipLockTime): lock index 0x1c holders.
+hook trk_ziplock f308e0
+  pre  regs
+  pre  trk    rcx 0x780
+  pre  lock   [[rcx+0x48]+0x60]+0x48 0x380
+  post regs

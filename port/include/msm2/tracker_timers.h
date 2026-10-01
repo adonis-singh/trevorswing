@@ -8,6 +8,8 @@
 #pragma once
 #include <cstdint>
 
+#include "msm2/ability_lock.h"
+
 namespace msm2::tracker {
 
 class TimersHost {
@@ -19,5 +21,9 @@ class TimersHost {
 
 // 0xf35280(trk, dt) on the 0x780-byte tracker; nothing happens when [cache+0xa0] is null (cacheA0 false).
 void Timers(uint8_t* trk, TimersHost& h, bool cacheA0, float dt);
+
+// 0xf308e0(trk): the time left on the tracker's lock 0x1c (+0x3d0) when only the tracker holds it, -1 when nobody
+// does, 1e30 when another holder does.
+float ZipLockTime(const uint8_t* trk, const abilitylock::Lock& lock);
 
 }  // namespace msm2::tracker

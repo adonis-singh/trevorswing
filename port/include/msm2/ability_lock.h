@@ -27,5 +27,11 @@ void Add(Lock& l, uint32_t index, int32_t set, float time, double now);
 void Release(Lock& l, uint32_t index, int32_t set);
 // 0x33cf900(lock, out, words).
 void Mask(const Lock& l, uint32_t* out, uint32_t words, double now);
+// 0x33cfa10: the longest time left on the timed entries holding index, 0 when none.
+float Remaining(const Lock& l, uint32_t index, double now);
+// vf14 0x33cf2b0: index held by a timed entry (more than 1e-4 left) or a counter. index < 0x80.
+bool Locked(const Lock& l, uint32_t index, double now);
+// 0x33cf8d0: the counter of index in set, 0 outside the table.
+uint8_t Count(const Lock& l, uint32_t index, int32_t set);
 
 }  // namespace msm2::abilitylock

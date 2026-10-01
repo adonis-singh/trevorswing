@@ -69,4 +69,16 @@ void Timers(uint8_t* trk, TimersHost& h, bool cacheA0, float dt) {
   }
 }
 
+float ZipLockTime(const uint8_t* trk, const abilitylock::Lock& lock) {
+  const bool own = int8_t(trk[0x76e]) < 0;
+  bool free = true;
+  for (int32_t set = 0; set < 4; set++) {
+    const uint8_t n = abilitylock::Count(lock, 0x1c, set);
+    if (set == 2 && n == 1 && own) continue;
+    if (n != 0) free = false;
+  }
+  if (!free) return FloatFromBits(0x7149f2ca);
+  return own ? G(trk, 0x3d0) : -1.0f;
+}
+
 }  // namespace msm2::tracker
