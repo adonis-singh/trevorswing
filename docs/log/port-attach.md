@@ -28,6 +28,13 @@ Owns `port/attach/`, `port/include/msm2/attach*.h`, `tests/attach/`, `harness/ho
   condition fully.
 - Lock: port-attach takes `data/locks/msm2` only through `record_testset.py` (owner msm2-harness) or
   `msm2.py`, per session.
+- WallContourProbe (cache+0x290) and WallHunter (cache+0x288): `port/wallprobe/`, APIs `msm2/wallprobe.h`,
+  `msm2/wallhunter.h`, notes `docs/re/wall-probe.md`. Oracle `wallprobe_oracle` 0 mismatches (probe 15.9 M checks,
+  hunter 0.7 M, hunter per-frame 8.0 M). Replay test `wallprobe_rec` for the probe needs dev/wallprobe-1
+  (`data/scratch/attach-port/rec-wallprobe.sh` waits on the MSM2 lock and records it; then run
+  `WALLPROBE_SESSIONS=dev/wallprobe-1 build/tests/wallprobe/wallprobe_rec data/recordings tests/testset.txt`).
+  WallHunter host order per frame: `collect_frame(h, w, HunterInput)` then `issue_frame(h, w, HunterPose)`;
+  TransitionWallRun (swing-port, port/wallrun/entry.cpp) calls `attach_test`. No GTA adapter yet for either.
 - DropoffHunter (hero +0xe8, source of the hunter's floor probes 0xf0bb50 and swing physics' 0xf0baa0):
   ported in `port/dropoff/`, API `msm2/dropoff.h`, notes `docs/re/dropoff-hunter.md`. Tests `dropoff_oracle`
   (original code, random + recorded states) and `dropoff_rec` (recorded engine answers + chain), 0 mismatches

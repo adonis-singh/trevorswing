@@ -81,6 +81,86 @@ angle), ray 0x2c006d0, sweep 0x2c00900, capsule 0x2c007d0, sweepNow 0x2c00950 (a
 0) + hit limit; requests always exclude the hero (0x2be4170/0x2bd6cd0/0x2bd6bc0, flags +0x14 &= 0xfe).
 Hit accessors (0x2bf1a40 pos, 0x2bf1960 normal, 0x2bf1880 flags, 0x2bf1920 part, 0x2bf18b0 count) read hit 0
 without sorting unless the code calls 0x2bf1b90 first (tap column 1 and the ground collect do).
+platformPoint (WallHunter only): 0x29bd7b0 resolves the platform handle, 0x3525f20 maps the point through it.
+
+# WallHunter
+
+Hero component at HeroPointerCache +0x288 (0x2550 bytes, class info 0xb1f4cd0). It tests for walls around the
+hero every frame so that TransitionWallRun 0x1127070 (port/wallrun/entry.cpp, swing-port) can decide a wall run
+with ImmediateWallRunAttachTest 0xf60490 without waiting a frame. Port: `port/wallprobe/wallhunter.cpp`, API
+`port/include/msm2/wallhunter.h` (shares the fan code and `World` with WallContourProbe).
+
+## Frame order
+
+Two batches, each for every active component (+0x25 bit 0 set, bit 1 clear):
+
+| batch | body | port |
+|---|---|---|
+| A (class info +0x10, 0xf5d5d0) | 0xf64410: shape create (when +0x23dc does not resolve), collect fans 0xf63a60, clear 0xf639a0, fan 7 (0xf5e8c0, limit 0), side rays 0xf63da0, shape 0xf63450; while useDir +0x2548 rotate the actor forward about +y by +0x252c degrees into +0x2530 and by +0x2524 degrees (times +0x2528) into +0x253c; input update 0xf5d900; tail 0xf5e050 | `collect_frame(h, world, input)` |
+| B (class info +0x20, 0xf5d3c0) | if `on` +0x24cd (0xf61050 returns 1 always): fan issue 0xf61e90; side issue 0xf625f0 unless crawl or (state4 and not fallReact) (else sideDone = 0); +0x23c4 = 0; shape issue 0xf61460 unless crawl; fan 7 when +0x24ce: from the position (through the platform) along frame row 1 (up). Without `on`: sideDone = 0 | `issue_frame(h, world, pose)` |
+
+A runs before B in a frame, so A collects what B issued the frame before. The attach test re-runs the three
+collects itself (they are no-ops once collected).
+
+## Input update 0xf5d900 (`update_inputs`, `HunterInput`)
+
+- platform +0x23d4 = mover +0x75c; frame +0x23ec (rows right, up, forward, position) = frameOverride +0x24e0
+  when useOverride +0x2520, else the actor transform; anim +0x242c = [cache+0x108] vf 0x80, or frame.
+- wanted +0x246c: dirOverride while useDir; else wantedOverride +0x24d4 when any component compares unequal to 0
+  (ucomiss, NaN counts as 0); else StickWorldDirection 0x144e060 (realign 1, window 0.02, deadzone 0, up
+  (0,1,0), move axes, snap 1) when its magnitude >= 0.0001, else frame forward.
+- vel +0x2478 / vel1 +0x2484 = MoverStandard vf 0x80(0) / (1); velDir +0x2490 = vel1 (x, 0, z) normalized when
+  its flat length >= 0.001, else wanted.
+- tracker104 +0x249c / tracker110 +0x24a8 = [cache+0x250] +0x104 / +0x110; sideOn +0x24cf = its +0x76f bit 5.
+- 0xf61050 mode flags from HeroMacroState vf 0x60 and state components: crawl +0x2549 = bit 0x4000, cleared by
+  HeroStateVentTransitionWall or HeroStateZipToVent, then set by HeroStateWallCrawlEnter; state10000 +0x254a,
+  state4 +0x254b, state40000 +0x254d; fallReact +0x254c = state4 and HeroStateWallRunFallReact.
+- fan 7: with fan7Standing +0x254e and the mover standing (+0x716 == 0) the range is 15 (fan7 +0x38c) and the
+  height limit 15, else range 0 (6.5 at issue) and limit 4; fan7On +0x24ce = (fan7Standing or not standing) and
+  mover +0x461 and limit >= mover +0x448 (NaN: false) and mover +0x2a0 & 0x280.
+- +0x24d0 / +0x24d1 = 0x1098170 / 0x10981e0 on [cache+0x2c8] (no reader on the wall run path).
+
+## Issues
+
+- Fans 0xf61e90 (fansPending = 1): crawl -> 0xf61a20. state4 without fallReact -> fan 0 only, from position +
+  tracker104 along -tracker104. Otherwise 7 fans from the position mapped through the platform, along forward,
+  right, -right, normalize(forward + right), normalize(forward - right), wanted, velDir; all `single` (one 0.35
+  sweep) when the anim graph [cache+0x50] variable 0x6341694 is 0x248b72be (0x28cc260). Filter preset 3, mask
+  |0x280, exclude actor +0x23d8.
+- Crawl fan 0xf61a20: v = state10000 ? forward : up; fan 0 raised from position + v (+0.5 y unless state10000)
+  along -v; with HeroStateWallCrawlEnter, from its 0x13e21d0 matrix row 3 + row 1 along -row 1. Unless |up.y| >=
+  0.8 (NaN passes), two clear sweeps (radius 0.25, 1.25 m up) at position + 0.6 up +- 0.25 normalize(up.z, 0,
+  -up.x): clearHandle +0x23c8/+0x23cc, clearPending = 1, clear = 0.
+- Side 0xf625f0 (sideDone = 0 first): with sideOn and the flat speed of vel >= 2 (NaN: no), a ray 8 m along the
+  flat velocity direction from the position raised 1.25 m (+0x1cf8), then for d = 2, 4, 6, 8 rays from d along it
+  to 8 m on either side of it (sideA[i] +0x1d4c toward (z, 0, -x), sideB[i] +0x1e9c the other way), each with
+  `along` +0x48 = d. Filter preset 3 (no added mask). sidePending = 1.
+
+## Attach test 0xf60490 (`attach_test`)
+
+See the header comment: collects, fan scoring by angle to the flat velocity and to `dir` (weights move from dir
+to velocity between 8 and 16 m/s), side check 0xf64790 and lateral check, the forward-reference rejection (fan 6
+more than 4 m further than the chosen fan when travelling along `dir`, unless force, crawl or state4), then an
+immediate 0.25 m sweep from 0.2 m behind to 5 m along the chosen fan. Getters used by TransitionWallRun:
+0xf5f140 (useDir, dirOverride), 0xf5f170 (dir2).
+
+## Not ported
+
+- Shape test: physics shape +0x23dc (created in 0xf64410 from [cache+0x80] config 0x107c610(6)), its issue
+  0xf61460 (5 shape casts 0x2c00760 + 10 rays at +0x1ff0..+0x2338 while shapeOn), collect 0xf63450, pose 0xf5fd80
+  (shapeOn +0x24cc, +0x24b4/+0x24c0/+0x23e8). Readers are WallHunter accessors and crawl states, not the wall
+  run entry. The port leaves shapeOn as it is and only sets shapeIssued +0x23c5.
+- 0xf5e050: nearest LedgePathCylinderCrawl actor into +0x23e4 (read by crawl code).
+
+## Test
+
+`wallprobe_oracle` hunter part (WALLPROBE_HUNTER_ONLY=1 skips the probe part): collects, side check and attach
+test on random components, 200,000 cases, 707,390 checks; per-frame part runs the exe's 0xf64410 and 0xf5d3c0
+with the engine stubbed (component lookups, macro state and mover/anim vtables, stick, graph variable, crawl
+frame, platform map, 0x2c8 getters; shape test and 0xf5e050 stubbed out) on random hero inputs (upright and
+wall frames, -0 and NaN components, speeds at 2 m/s +- 2e-6): 80,000 cases, 7,965,510 checks, 0 mismatches.
+Mutations: 41 on the attach test all caught; 56 on the per-frame code, 47 caught, 9 equivalent (NaN orderings
+that the speed blend or a NaN coordinate hides, -0 in an offset that cannot be -0, a bool rewrite).
 
 ## Test
 
