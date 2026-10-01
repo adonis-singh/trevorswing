@@ -300,3 +300,19 @@ and dive1). The dive1 OnEnter mismatches of the 00:40 entry are that bit: 0x28c7
   throws (no volumes), momentum STAND-IN with zero stages until tools/tuning.py snapshots the stage arrays,
   release events no-ops, override key null.
 
+
+## 2026-10-01 06:20 — 02:52 test-set re-record (run 3)
+
+- All 15 state tests on the 18 sessions (swapped in 05:14, union spec includes state-machine.spec at 4da1c80),
+  tests at 3ad05b1, 0 mismatches: state_release 59862, state_swing_exit 372301, state_swing_start 31404,
+  state_swing_jump 3927, state_swing_update 40180, state_swing_enter 4316, state_init_vel 166,
+  state_swing_onexit 3538, state_swing_proc 9170, state_air_exit 1687515, state_air_motion 2148537,
+  state_fall_update 724379 (motion 469789, update 178698, batchA 75892), state_fall_enter 12970,
+  state_transition_fall 55222, state_fall_proc 425670 over 14 parts (processor OnEnter 14711, OnExit 3878).
+- Three tests first aborted: air_motion and fall_update did not list HeroStateJumpWallGraspLocal (vtable
+  0x5457d18, in web_zip; vtable equal to Jump's from slot 12 on, so motion is Jump's), and release_test built
+  its tree from every hook, which the tail-call recording (hook DLL ce071b7) makes unbalanced; it now keeps only
+  Swing_ComputeRelease. Fixed in 3ad05b1.
+- Coverage (data/state/an_cov3.py): one OnExit with the loop completed in mode 1 (swing_dive), so
+  ReleaseMomentum's loop branch is checked. Still never reached: the volume branch of AutoRelease (0x1007ff0
+  never called, +0x3c8 always 0), the momentum perk, release ids 0x4dc416b4 / 0xad6c7fb4 / 0x047df88e.
