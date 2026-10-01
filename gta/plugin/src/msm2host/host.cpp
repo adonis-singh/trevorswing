@@ -8,6 +8,7 @@
 #include "input.h"
 #include "mxcsr.h"
 #include "natives.h"
+#include "padscript.h"
 
 namespace msm2host {
 
@@ -144,7 +145,8 @@ void Host::tick() {
     applyInjection();
     cross_.frame();
     Ped p = player();
-    float dt = MISC::GET_FRAME_TIME();
+    const float frameTime = MISC::GET_FRAME_TIME();
+    const float dt = padScriptDt(MISC::GET_FRAME_COUNT(), frameTime);
     bool dead = ENTITY::IS_ENTITY_DEAD(p, false);
     if (PED::GET_PED_PARACHUTE_STATE(p) == -1) {
         pack_[0] = PED::GET_PED_DRAWABLE_VARIATION(p, kPackComponent);
@@ -168,7 +170,7 @@ void Host::tick() {
 
     if (!active_) {
         bool airborne = PED::IS_PED_FALLING(p) || ENTITY::IS_ENTITY_IN_AIR(p) || freefall;
-        airTime_ = airborne ? airTime_ + dt : 0;
+        airTime_ = airborne ? airTime_ + frameTime : 0;
         float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);
         GVec vel = g(ENTITY::GET_ENTITY_VELOCITY(p));
         float fallSpeed = std::fmax(0.0f, -vel.z);
@@ -227,7 +229,7 @@ void Host::tick() {
     }
 
     // GTA's physics step after this set moves the ped from obs.pos by v times the next frame's GET_FRAME_TIME.
-    GVec at = toGta(obs.pos), v = toGta((o.pos - obs.pos) * (1.0f / dt));
+    GVec at = toGta(obs.pos), v = toGta((o.pos - obs.pos) * (1.0f / frameTime));
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, at.x, at.y, at.z, false, false, false);
     ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
     state_ = {o.pos, o.vel};

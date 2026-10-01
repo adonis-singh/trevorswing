@@ -12,12 +12,13 @@
 #include <string>
 #include <vector>
 
+#include "padfile.h"
 #include "traversal.h"
 
 namespace msm2host {
 
 struct PadScript {
-    std::vector<Pad> rows;
+    std::vector<PadRow> rows;
     int next = -1;        // next row to inject, -1 when idle
     int startFrame = -1;  // GTA frame on which row 0 is read
     int aHeld = 0;        // consecutive injected rows with A
@@ -29,5 +30,9 @@ int padScriptLoad(const std::string& path);
 
 // Called once per tick before the host reads the pad. Returns true on the tick on which the last row is read.
 bool padScriptStep(bool traversalActive, int frameCount);
+
+// The traversal's step on this frame: the dt of the row read on it when the script has a dt column (MSM2's frame
+// time, so both games cover the same time per row), else GTA's frame time.
+float padScriptDt(int frameCount, float frameTime);
 
 }  // namespace msm2host

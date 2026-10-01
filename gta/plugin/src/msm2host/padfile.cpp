@@ -30,19 +30,25 @@ float stick(long v) { return std::max(-1.0f, static_cast<float>(v) / 32767.0f); 
 
 }  // namespace
 
-std::vector<Pad> loadPadFile(const std::string& path) {
+std::vector<PadRow> loadPadFile(const std::string& path) {
     std::ifstream f(path);
     if (!f) throw std::runtime_error("cannot open pad script " + path);
-    std::vector<Pad> rows;
+    std::vector<PadRow> rows;
     std::string line;
+    int withDt = -1;
     for (int lineno = 1; std::getline(f, line); ++lineno) {
         if (auto k = line.find('#'); k != std::string::npos) line.resize(k);
         std::istringstream ls(line);
         long n, lt, rt, lx, ly, rx, ry;
-        std::string b;
+        std::string b, dtText;
         if (!(ls >> n)) continue;
-        if (!(ls >> b >> lt >> rt >> lx >> ly >> rx >> ry))
-            throw std::runtime_error(path + ":" + std::to_string(lineno) + ": bad pad line");
+        const std::string where = path + ":" + std::to_string(lineno);
+        if (!(ls >> b >> lt >> rt >> lx >> ly >> rx >> ry)) throw std::runtime_error(where + ": bad pad line");
+        const bool hasDt = static_cast<bool>(ls >> dtText);
+        if (withDt >= 0 && hasDt != (withDt == 1)) throw std::runtime_error(where + ": dt column on some lines only");
+        withDt = hasDt;
+        const float dt = hasDt ? std::stof(dtText) : 0.0f;
+        if (hasDt && !(dt > 0.0f)) throw std::runtime_error(where + ": dt not positive");
         Pad p;
         p.buttons = parseButtons(b);
         p.lt = static_cast<float>(lt) / 255.0f;
@@ -51,7 +57,7 @@ std::vector<Pad> loadPadFile(const std::string& path) {
         p.ly = stick(ly);
         p.rx = stick(rx);
         p.ry = stick(ry);
-        rows.insert(rows.end(), static_cast<size_t>(n), p);
+        rows.insert(rows.end(), static_cast<size_t>(n), PadRow{p, dt});
     }
     return rows;
 }

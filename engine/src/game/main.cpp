@@ -129,7 +129,7 @@ int main(int argc, char** argv) {
     GameAudioWorld audioWorld(cache.heightmap);
     std::unique_ptr<audio::AmbientAudio> ambientAudio;
     FILE* audioCsv = nullptr;
-    std::vector<mh::Pad> pads = mh::loadPadFile(argv[4]);
+    std::vector<mh::PadRow> pads = mh::loadPadFile(argv[4]);
     ClipSet clips(std::string(argv[1]) + "/clips.tsc");
     EngineClipSink clipSink(clips);
     mh::AnimDriver anim(clipSink);
@@ -173,7 +173,7 @@ int main(int argc, char** argv) {
     const float dt = 1.0f / 60.0f;
     mh::Output o{};
     for (size_t f = 0; f < pads.size(); f++) {
-        const mh::Pad& pad = pads[f];
+        const mh::Pad& pad = pads[f].pad;
         frameCounter.frame = f + 1;
         timer::timerUpdate(frameCounter);
         mh::Mat4 cam = followCamera(ped);
