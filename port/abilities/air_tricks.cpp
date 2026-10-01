@@ -1,0 +1,247 @@
+// Air tricks: TransitionAirTrick 0x1133780 and the HeroStateAirTrick2 processor (docs/re/abilities/air-tricks.md).
+#include "msm2/abilities_air_tricks.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "msm2/state_air.h"
+
+namespace msm2::abilities {
+namespace {
+
+float F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
+
+bool Set(float x) { return x < F(0x7149f2ca) || x > F(0x7149f2ca); }  // ucomiss/jne against 1e30
+bool NonZero(float x) { return x < 0.0f || x > 0.0f; }
+
+// m * |(x, z) / m| with m = max(|x|, |z|); 0 when m is not positive.
+float ScaledLenXZ(float x, float z) {
+  const float m = fmax_sse(fabs_bits(x), fabs_bits(z));
+  const float inv = 1.0f / m;
+  const float xs = x * inv, zs = z * inv;
+  const float r = std::sqrt(zs * zs + xs * xs) * m;
+  return 0.0f < m ? r : 0.0f;
+}
+
+// 0x12ded50 JumpData_SetDirection with up (0, 1, 0): remove the component along up, normalise unless every
+// |component| <= 0.01.
+Vec3 PlaneDirUp(const Vec3& d) {
+  const Vec3 n{0.0f, 1.0f, 0.0f};
+  float dot = (d.x * n.x + d.y * n.y) + d.z * n.z;
+  Vec3 p{d.x - dot * n.x, d.y - dot * n.y, d.z - dot * n.z};
+  const float e = F(0x3c23d70a);
+  return fabs_bits(p.x) > e || fabs_bits(p.y) > e || fabs_bits(p.z) > e ? Norm(p) : p;
+}
+
+Vec3 LoadVec3(const uint64_t* q, size_t byteOff) {
+  Vec3 v;
+  std::memcpy(&v, (const uint8_t*)q + byteOff, sizeof v);
+  return v;
+}
+
+const TrickModeData& Chain(const AirTrickProcessor& p, const HeroTrickConfig& cfg) {
+  const uint64_t off = p.chain - p.cfg;
+  if (off < offsetof(HeroTrickConfig, up) || off + sizeof(TrickModeData) > sizeof cfg ||
+      (off - offsetof(HeroTrickConfig, up)) % sizeof(TrickModeData)) {
+    std::fprintf(stderr, "air tricks: chain %#llx is not a chain of config %#llx\n", (unsigned long long)p.chain,
+                 (unsigned long long)p.cfg);
+    std::abort();
+  }
+  return *(const TrickModeData*)((const uint8_t*)&cfg + off);
+}
+
+// 0x3676910.
+void SetPhase(AirTrickProcessor& p, uint8_t v, TrickClipEnv& env) {
+  const float t = env.StateClockNow();
+  if (p.phase.value != v) p.phase.prev = p.phase.value;
+  p.phase.flags |= 1;
+  p.phase.time = t;
+  p.phase.value = v;
+}
+
+// 0x12c3a20.
+void SetClipVar(const AirTrickProcessor& p, TrickClipEnv& env) {
+  if (!env.HasGraph()) return;
+  static const uint32_t kVar[4] = {0x65982004, 0x0c3180de, 0x44bcda47, 0x6aa9f78d};
+  env.SetClipVar((uint32_t)p.trick <= 7 ? kVar[p.trick & 3] : 0x09c66779);
+}
+
+// The clip in p.next is requested; its range key decides whether the next trick may cut it short.
+void PlayNext(AirTrickProcessor& p, uint8_t phase, TrickClipEnv& env) {
+  const uint64_t ent = env.Entity(env.RequestClip(p.next));
+  const float r = env.Range(ent, kTrickRangeKey);
+  p.next = 0;
+  p.chainable = r < 0.0f || std::isnan(r);
+  SetPhase(p, phase, env);
+  p.lastTrick = p.trick;
+}
+
+}  // namespace
+
+bool TransitionAirTrick(const state::TransitionManager& tm, const state::SwingJumpData& desc, float f9c, bool force,
+                        uint8_t fa0, uint32_t typeId, AirTrickEnv& env) {
+  if ((uint32_t)tm.f7c0 >> 5 & 1) return false;
+  if (state::TmGet<uint32_t>(tm, kTmTrickBlock) >> 11 & 1) return false;
+  if (!force && state::TmGet<uint8_t>(tm, kTmTrickRequested) == 0) return false;
+
+  const Vec3 v = tm.heroVel;
+  const float hspeed = Set(desc.f10) ? desc.f10 : ScaledLenXZ(v.x, v.z);
+  const float vy = Set(desc.f14) ? desc.f14 : v.y;
+  const float gravity = Set(desc.gravity) ? desc.gravity : env.HeroGravity();
+  const float jumpGravity = Set(desc.jumpGravity) ? desc.jumpGravity : fmin_sse(env.HeroGravity(), 20.0f);
+  const Vec3 f40 = LoadVec3(&desc.f40, 0);
+  const Vec3 descDir = LoadVec3(&desc.f40, 0xc);
+
+  Vec3 dir = tm.facing;
+  if (NonZero(descDir.x) || NonZero(descDir.y) || NonZero(descDir.z)) {
+    dir = descDir;
+  } else if (ScaledLenXZ(v.x, v.z) > F(0x3c23d70a)) {
+    float x = v.x, z = v.z;
+    const float m = fmax_sse(fmax_sse(fabs_bits(z), 0.0f), fabs_bits(x));
+    if (m > 0.0f) {
+      const float inv = 1.0f / m;
+      const float zs = inv * z, xs = inv * x;
+      const float k = 1.0f / std::sqrt(zs * zs + xs * xs);
+      x = k * xs;
+      z = k * zs;
+    }
+    dir = {x, 0.0f, z};
+  }
+
+  // 0x12c2aa0 on 0x12dec80 on 0x3674cd0.
+  AirTrickData d;
+  std::memset(&d, 0, sizeof d);
+  d.typeId = typeId;
+  d.size = 0xa4;
+  d.jumpGravity = F(0x7149f2ca);
+  d.minStartY = F(0xf149f2ca);
+  d.f7c = -1.0f;
+  d.f80 = -1.0f;
+  d.f84 = F(0x7149f2ca);
+  d.f88 = -1.0f;
+  d.id = 0x3e;
+  d.trk97 = 0xff;
+
+  d.dir = PlaneDirUp(dir);
+  d.f74 = tm.f7d4;
+  d.type = 0x38;  // 0x12df2d0
+  d.flags |= 1;
+  d.id = (uint8_t)desc.f0c;
+  d.f40 = f40;
+  d.fa0 = fa0;
+  d.vy = vy;
+  d.hspeed = hspeed;
+  d.gravity = gravity;
+  d.jumpGravity = jumpGravity;
+  d.f9c = f9c;
+  return env.Request(d);
+}
+
+void TrickDirection(AirTrickProcessor& p, float dt, TrickDirEnv& env) {
+  const int32_t old = p.dir;
+  p.trickOn = env.TrickOn();
+  const float mag = env.StickMag();
+  const Vec3 s = env.Stick();
+  const Vec3 c = env.CameraForward();
+
+  float cx = c.x, cy = 0.0f, cz = c.z;
+  const float m = fmax_sse(fmax_sse(0.0f, fabs_bits(c.z)), fabs_bits(c.x));
+  if (m > 0.0f) {
+    const float inv = 1.0f / m;
+    const float ys = inv * 0.0f, zs = inv * c.z, xs = inv * c.x;
+    const float k = 1.0f / std::sqrt((ys * ys + xs * xs) + zs * zs);
+    cx = k * xs;
+    cy = k * ys;
+    cz = k * zs;
+  }
+  const float dot = (cy * s.y + s.x * cx) + s.z * cz;
+
+  int32_t dir = 10;
+  if (mag > 0.1f) {
+    if (fabs_bits(dot) > F(0x3f333333)) {  // 0.7
+      dir = dot < 0.0f ? 3 : 0;
+    } else {
+      const float cross = s.x * cz - s.z * cx;
+      dir = (cross > 0.0f ? 0 : 1) + 1;
+    }
+  }
+  if (p.f4e2 && p.dir == 10 && p.chainIdx == 10)
+    dir = 8 + (env.JumpState() == 2);
+  else if (dir == 10 && p.chain == 0)
+    dir = 0;
+
+  if (dir != p.dir) {
+    const int32_t base = p.phase.value ? 4 : 0;
+    if (dir <= 3) p.want = base + dir;
+    else if (dir == 8 || dir == 9) p.want = dir;
+    p.dir = dir;
+  }
+  p.dirTime = dir == old && dir != 10 ? dt + p.dirTime : 0.0f;
+}
+
+void ChainTrick(AirTrickProcessor& p, int32_t trick, const HeroTrickConfig& cfg, TrickClipEnv& env) {
+  uint32_t clip = env.OverrideClip(trick);
+  const TrickModeData* ch = p.chain ? &Chain(p, cfg) : nullptr;
+  const TrickModeData::Trick* t = !ch                ? nullptr
+                                  : trick == 4 ? &ch->up
+                                  : trick == 5 ? &ch->left
+                                  : trick == 6 ? &ch->right
+                                  : trick == 7 ? &ch->down
+                                               : nullptr;
+  if (ch && clip == 0 && t) clip = t->name;
+  if (clip) env.Event(0x2c38e1a9);
+  if (ch) env.Event(0x8d92bc1b);
+  p.next = t ? t->loop : 0;
+  p.trick = trick;
+  p.chainable = 0;
+  if (!env.ClipValid(clip)) return;
+  env.RequestClip(clip);
+  SetPhase(p, 3, env);
+  SetClipVar(p, env);
+  env.Reward(env.Component(), p.chainIdx, p.trick);
+  p.dirTime = 0.0f;
+  env.Event(0x59718b4f);
+}
+
+void TrickClips(AirTrickProcessor& p, const HeroTrickConfig& cfg, TrickClipEnv& env) {
+  if (p.chain == 0 && (uint32_t)p.want <= 9) {
+    static const int32_t kOff[10] = {0x30, 0x1b0, 0x270, 0xf0, -1, -1, -1, -1, 0x330, 0x3f0};
+    if (kOff[p.want] >= 0) {
+      p.chain = p.cfg + kOff[p.want];
+      if (p.chain) p.chainIdx = p.want;
+    }
+  }
+  const bool graph = env.HasGraph();
+  const uint64_t comp = env.Component();
+  if (!graph || !comp) return;
+
+  const uint8_t ph = p.phase.value;
+  if (p.chain && ph == 0) {
+    const TrickModeData& ch = Chain(p, cfg);
+    p.next = ch.pose;
+    p.trick = p.want;
+    p.chainable = 0;
+    if (env.Entity(env.RequestClip(ch.intoPose))) {
+      SetPhase(p, 1, env);
+    } else {
+      PlayNext(p, 2, env);
+    }
+    SetClipVar(p, env);
+    env.Reward(comp, p.chainIdx, p.trick);
+    return;
+  }
+  if (ph == 1 || ph == 3) {
+    if (p.chainable && p.want != p.trick && p.trickOn) {
+      p.lastTrick = p.trick;
+      ChainTrick(p, p.want, cfg, env);
+      return;
+    }
+    if (env.ClipDone()) PlayNext(p, ph == 1 ? 2 : 4, env);
+  } else if (ph == 2 || ph == 4) {
+    if (p.chainable && p.want != p.lastTrick && p.trickOn) ChainTrick(p, p.want, cfg, env);
+  }
+}
+
+}  // namespace msm2::abilities

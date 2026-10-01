@@ -1,0 +1,9 @@
+{
+  "save": "midtown",
+  "pad": "harness/pads/abilities/air_tricks.pad",
+  "hero": "miles",
+  "expect_states": {
+    "HeroStateAirTrick2": 5
+  },
+  "covers": "Miles: air tricks (X held in the air after swing jumps): chains picked by the first stick direction, chain tricks as the stick moves, a trick after a dive, a tap below the 0.07 s hold, and a trick with the stick centred."
+}

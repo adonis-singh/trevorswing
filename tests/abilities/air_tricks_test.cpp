@@ -1,0 +1,243 @@
+// Differential test of the air tricks: TransitionAirTrick 0x1133780, HeroStateAirTrick2 trick direction 0x12c3750,
+// chain and clip selection 0x12c3350 and chain trick 0x12c30d0. Each recorded call is replayed from its pre-state;
+// hooked callees answer from the recording and must be called in the recorded order with the recorded arguments.
+#include <cstdio>
+#include <cstring>
+
+#include "kids.h"
+#include "msm2/abilities_air_tricks.h"
+#include "msm2/state_air.h"
+
+using namespace msm2;
+using namespace msm2::abilities;
+using ab::Kids;
+
+namespace {
+
+struct TmEnv final : AirTrickEnv {
+  Kids& k;
+  uint64_t img;
+  TmEnv(Kids& k, uint64_t img) : k(k), img(img) {}
+  float HeroGravity() override {
+    auto* q = k.take("at_grav");
+    return q ? q->post_regs().xmm_f(0) : 0.0f;
+  }
+  bool Request(const AirTrickData& d) override {
+    auto* q = k.take("at_req");
+    if (!q) return false;
+    k.u32(q, kClassHeroStateAirTrick2, (uint32_t)(q->pre_regs().rdx - img), "ClassInfo");
+    auto want = q->pre_dump("data").subspan(0, sizeof d);
+    uint8_t got[sizeof d], exp[sizeof d];
+    std::memcpy(got, &d, sizeof d);
+    std::memcpy(exp, want.data(), sizeof d);
+    for (uint8_t* b : {got, exp}) {  // bytes the constructor leaves as they were on the stack
+      for (size_t o : {0x1d, 0x1e, 0x1f, 0x20, 0x23, 0x93, 0x9b, 0xa1, 0xa2, 0xa3}) b[o] = 0;
+      b[0x9a] &= 3;
+    }
+    k.chk.eq_bytes({got, sizeof d}, {exp, sizeof d}, "at_req AirTrick2 transition data", k.frame);
+    return q->post_regs().rax & 0xff;
+  }
+};
+
+struct DirEnv final : TrickDirEnv {
+  Kids& k;
+  explicit DirEnv(Kids& k) : k(k) {}
+  bool TrickOn() override { return k.al("at_trickon"); }
+  float StickMag() override {
+    auto* q = k.take("at_stickmag");
+    return q ? q->post_regs().xmm_f(0) : 0.0f;
+  }
+  Vec3 Stick() override {
+    auto* q = k.take("at_stick");
+    return q ? st::load<Vec3>(q->post_dump("out")) : Vec3{};
+  }
+  Vec3 CameraForward() override {
+    auto* q = k.take("at_cam");
+    return q ? st::load<Vec3>(q->post_dump("out")) : Vec3{};
+  }
+  uint32_t JumpState() override {
+    auto* q = k.take("at_jstate");
+    return q ? (uint32_t)q->post_regs().rax : 0;
+  }
+};
+
+struct ClipEnv final : TrickClipEnv {
+  Kids& k;
+  const st::Node& c;
+  const AirTrickProcessor& p;
+  ClipEnv(Kids& k, const st::Node& c, const AirTrickProcessor& p) : k(k), c(c), p(p) {}
+  bool HasGraph() override { return st::load<uint64_t>(c.pre_dump("gptr")) != 0; }
+  uint64_t Component() override {
+    auto* q = k.take("at_comp");
+    return q ? q->post_regs().rax : 0;
+  }
+  uint32_t RequestClip(uint32_t clip) override {
+    auto* q = k.take("at_anim");
+    if (!q) return 0;
+    k.u32(q, clip, (uint32_t)q->pre_regs().r8, "clip");
+    k.u32(q, 0, (uint32_t)q->pre_regs().r9, "arg 4");
+    k.f32(q, -1.0f, st::load<float>(q->pre_dump("stk"), 0x28), "arg 5");
+    return st::load<uint32_t>(q->post_dump("out"));
+  }
+  uint64_t Entity(uint32_t handle) override {
+    auto* q = k.take("at_ent");
+    if (!q) return 0;
+    k.u32(q, handle, (uint32_t)q->pre_regs().rdx, "handle");
+    return q->post_regs().rax;
+  }
+  float Range(uint64_t entity, uint32_t key) override {
+    auto* q = k.take("at_range");
+    if (!q) return 0.0f;
+    k.u32(q, (uint32_t)entity, (uint32_t)q->pre_regs().rdx, "entity");
+    k.u32(q, key, (uint32_t)q->pre_regs().r8, "key");
+    return q->post_regs().xmm_f(0);
+  }
+  bool ClipDone() override {
+    auto* q = k.take("at_done");
+    if (!q) return false;
+    k.u32(q, 0, (uint32_t)q->pre_regs().rdx, "arg 2");
+    return q->post_regs().rax & 0xff;
+  }
+  bool ClipValid(uint32_t clip) override {
+    auto* q = k.take("at_animok");
+    if (!q) return false;
+    k.u32(q, clip, (uint32_t)q->pre_regs().rdx, "clip");
+    return q->post_regs().rax & 0xff;
+  }
+  uint32_t OverrideClip(int32_t trick) override {
+    auto* q = k.take("at_override");
+    if (!q) return 0;
+    k.u32(q, (uint32_t)trick, (uint32_t)q->pre_regs().rdx, "trick");
+    return (uint32_t)q->post_regs().rax;
+  }
+  void SetClipVar(uint32_t value) override {
+    auto* q = k.take("at_animvar");
+    if (!q) return;
+    k.u32(q, kTrickClipVar, (uint32_t)q->pre_regs().rdx, "variable");
+    k.u32(q, value, (uint32_t)q->pre_regs().r8, "value");
+  }
+  void Reward(uint64_t comp, int32_t chainIdx, int32_t trick) override {
+    auto* q = k.take("at_reward");
+    if (!q) return;
+    k.u32(q, (uint32_t)comp, (uint32_t)q->pre_regs().rcx, "component");
+    k.u32(q, (uint32_t)chainIdx, (uint32_t)q->pre_regs().rdx, "chain");
+    k.u32(q, (uint32_t)trick, (uint32_t)q->pre_regs().r8, "trick");
+  }
+  void Event(uint32_t) override {}
+  float StateClockNow() override {
+    auto clk = c.pre_dump("clock");
+    const uint8_t fl = p.phase.flags;
+    if (fl & 0xa) {
+      std::fprintf(stderr, "air tricks: StateValue clock source %#x not modelled\n", fl);
+      std::abort();
+    }
+    return (float)st::load<double>(clk, fl & 4 ? 0x18 : 0);
+  }
+};
+
+const std::set<std::string> kTmKids = {"at_grav", "at_req"};
+const std::set<std::string> kDirKids = {"at_trickon", "at_stickmag", "at_stick", "at_cam", "at_jstate"};
+const std::set<std::string> kClipKids = {"at_comp", "at_anim", "at_ent", "at_range", "at_done", "at_animok",
+                                         "at_override", "at_animvar", "at_reward"};
+
+// Callees of a 0x12c3350 call with its 0x12c30d0 calls replaced by their own callees.
+std::vector<const st::Node*> flat_kids(const st::Node& c) {
+  std::vector<const st::Node*> out;
+  for (auto* q : c.kids) {
+    if (q->name() == "at_ctrick") {
+      for (auto* r : q->kids)
+        if (kClipKids.count(r->name())) out.push_back(r);
+    } else if (kClipKids.count(q->name())) {
+      out.push_back(q);
+    }
+  }
+  return out;
+}
+
+void eq_proc(ts::Checker& chk, const AirTrickProcessor& p, std::span<const uint8_t> want, const char* what,
+             uint64_t frame) {
+  chk.eq_bytes({(const uint8_t*)&p, sizeof p}, want.subspan(0, sizeof p), what, frame);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 3) return 2;
+  ts::set_game_mxcsr();
+  st::SessionChecks all{"abilities_air_tricks"};
+  for (auto& dir : ts::testset(argv[1], argv[2])) {
+    auto rec = ts::Recording::load(dir);
+    if (!rec.hook_by_name("at_tm")) {
+      std::printf("%s: no air trick hooks in spec, skipped\n", dir.c_str());
+      continue;
+    }
+    st::Tree tree(rec);
+    ts::Checker chk{"abilities_air_tricks " + st::session_name(dir)};
+    int nTm = 0, nTmOk = 0, nEnter = 0, nDir = 0, nClips = 0, nChain = 0;
+
+    for (auto* c : tree.calls("at_tm")) {
+      state::TransitionManager tm;
+      std::memset(&tm, 0, sizeof tm);
+      tm.facing = st::load<Vec3>(c->pre_dump("f700"));
+      tm.heroVel = st::load<Vec3>(c->pre_dump("vel"));
+      auto f7c0 = c->pre_dump("f7c0");
+      tm.f7c0 = st::load<int32_t>(f7c0);
+      state::TmSet(tm, kTmTrickBlock, st::load<uint32_t>(f7c0, 4));
+      tm.f7d4 = st::load<float>(c->pre_dump("f7d4"));
+      state::TmSet(tm, kTmTrickRequested, c->pre_dump("fb02")[0]);
+      const auto& r = c->pre_regs();
+      Kids k(*c, kTmKids, chk);
+      TmEnv env(k, rec.image_base);
+      const bool ok = TransitionAirTrick(tm, st::load<state::SwingJumpData>(c->pre_dump("desc")), r.xmm_f(2),
+                                         r.r9 & 0xff, c->pre_dump("stk")[0x28], st::load<uint32_t>(c->pre_dump("tid")),
+                                         env);
+      k.done();
+      chk.eq_u32(ok, c->post_regs().rax & 0xff, "TransitionAirTrick result", c->frame);
+      nTm++;
+      nTmOk += ok;
+    }
+
+    for (auto* c : tree.calls("at_penter")) {
+      chk.eq_u32(c->pre_dump("td")[0xa0], c->post_dump("this")[offsetof(AirTrickProcessor, f4e2)],
+                 "processor OnEnter +0x4e2", c->frame);
+      nEnter++;
+    }
+
+    for (auto* c : tree.calls("at_dir")) {
+      auto p = st::load<AirTrickProcessor>(c->pre_dump("this"));
+      Kids k(*c, kDirKids, chk);
+      DirEnv env(k);
+      TrickDirection(p, c->pre_regs().xmm_f(1), env);
+      k.done();
+      eq_proc(chk, p, c->post_dump("this"), "trick direction processor", c->frame);
+      nDir++;
+    }
+
+    for (auto* c : tree.calls("at_chain")) {
+      auto p = st::load<AirTrickProcessor>(c->pre_dump("this"));
+      Kids k(*c, kClipKids, chk);
+      k.list = flat_kids(*c);
+      ClipEnv env(k, *c, p);
+      TrickClips(p, st::load<HeroTrickConfig>(c->pre_dump("cfg")), env);
+      k.done();
+      eq_proc(chk, p, c->post_dump("this"), "trick clips processor", c->frame);
+      nClips++;
+    }
+
+    for (auto* c : tree.calls("at_ctrick")) {
+      auto p = st::load<AirTrickProcessor>(c->pre_dump("this"));
+      Kids k(*c, kClipKids, chk);
+      ClipEnv env(k, *c, p);
+      ChainTrick(p, (int32_t)c->pre_regs().rdx, st::load<HeroTrickConfig>(c->pre_dump("cfg")), env);
+      k.done();
+      eq_proc(chk, p, c->post_dump("this"), "chain trick processor", c->frame);
+      nChain++;
+    }
+
+    std::printf("%s: %d TransitionAirTrick (%d taken), %d processor OnEnter, %d trick direction, %d clip updates, "
+                "%d chain tricks\n",
+                st::session_name(dir).c_str(), nTm, nTmOk, nEnter, nDir, nClips, nChain);
+    all.add(chk, st::session_name(dir));
+  }
+  return all.report();
+}

@@ -1,0 +1,169 @@
+// Air tricks: HeroTransitionManager::TransitionAirTrick 0x1133780 (HTM slot 257, +0x808) and the
+// HeroStateAirTrick2 processor: trick direction 0x12c3750, chain and clip selection 0x12c3350, chain trick
+// 0x12c30d0, clip variable 0x12c3a20. Layouts of MSM2 v1.131.0.0. docs/re/abilities/air-tricks.md.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#include "msm2/math.h"
+#include "msm2/state.h"
+
+namespace msm2::abilities {
+
+constexpr uint32_t kClassHeroStateAirTrick2 = 0xb242f10;  // image offset of the ClassInfo
+constexpr uint32_t kTmTrickBlock = 0x7c4;      // uint32: bit 11 refuses the trick
+constexpr uint32_t kTmTrickRequested = 0xb02;  // uint8: trick mode (X) held longer than 0.07 s
+constexpr uint32_t kTrickClipVar = 0xfb7ab66d;   // AnimGraph variable set by 0x12c3a20
+constexpr uint32_t kTrickRangeKey = 0x2c38e1a9;  // EntityConfig_Range key: < 0 makes the clip chainable
+
+// HeroStateAirTrick2 transition data: 0x12c2aa0 = jump data 0x12dec80 + 8 bytes (0xa4 bytes).
+struct AirTrickData {
+  uint32_t typeId;       // +0x00 global 0xb242f8c
+  uint8_t size;          // +0x04 0xa4
+  uint8_t base05[0x18];  // +0x05 TransitionData base 0x3674cd0: zero
+  uint8_t f1d[4];        // +0x1d not written
+  uint8_t f21, f22;      // +0x21 zero
+  uint8_t f23;           // +0x23 not written
+  uint8_t animRef[8];    // +0x24 zero
+  uint32_t anim, f30;    // +0x2c zero
+  Vec3 dir;              // +0x34 horizontal direction (0x12ded50 with up (0, 1, 0))
+  Vec3 f40;              // +0x40 descriptor +0x40
+  Vec3 f4c;              // +0x4c zero
+  float vy;              // +0x58 descriptor +0x14, else TM velocity y
+  float hspeed;          // +0x5c descriptor +0x10, else TM horizontal speed
+  float gravity;         // +0x60 descriptor +0x18, else hero gravity
+  float jumpGravity;     // +0x64 descriptor +0x1c, else min(hero gravity, 20)
+  float f68, f6c;        // +0x68 zero
+  float minStartY;       // +0x70 -1e30
+  float f74;             // +0x74 TM +0x7d4
+  float f78;             // +0x78 zero
+  float f7c, f80;        // +0x7c -1
+  float f84;             // +0x84 1e30
+  float f88;             // +0x88 -1
+  float f8c;             // +0x8c zero
+  uint8_t f90;           // +0x90 zero
+  uint8_t type;          // +0x91 jump type 0x38
+  uint8_t id;            // +0x92 descriptor +0x0c
+  uint8_t f93;           // +0x93 not written
+  uint16_t flags;        // +0x94 bit 0 set
+  uint8_t f96;           // +0x96 zero
+  uint8_t trk97;         // +0x97 0xff
+  uint8_t f98, f99;      // +0x98 zero
+  uint8_t f9a;           // +0x9a bits 0..1 cleared, rest not written
+  uint8_t f9b;           // +0x9b not written
+  float f9c;             // +0x9c TransitionAirTrick float argument -> driver OnEnter
+  uint8_t fa0;           // +0xa0 TransitionAirTrick byte argument -> processor +0x4e2, driver +0x3bd
+  uint8_t fa1[3];        // +0xa1 not written
+};
+static_assert(offsetof(AirTrickData, f1d) == 0x1d && offsetof(AirTrickData, animRef) == 0x24 &&
+              offsetof(AirTrickData, dir) == 0x34 && offsetof(AirTrickData, vy) == 0x58 &&
+              offsetof(AirTrickData, minStartY) == 0x70 && offsetof(AirTrickData, f90) == 0x90 &&
+              offsetof(AirTrickData, flags) == 0x94 && offsetof(AirTrickData, f9c) == 0x9c &&
+              offsetof(AirTrickData, fa0) == 0xa0 && sizeof(AirTrickData) == 0xa4);
+
+struct AirTrickEnv {
+  virtual float HeroGravity() = 0;                   // 0xf2fcf0(actor)
+  virtual bool Request(const AirTrickData& d) = 0;   // [tm+0x50] vf 0x50 (0x3676d30): ClassInfo 0xb242f10, &d
+};
+
+// 0x1133780 (tm, desc, f9c, force, fa0). desc: the caller's SwingJumpData (fields 1e30 = take from the TM);
+// the game reads desc +0x4c without a null check, so every caller passes one. typeId: global 0xb242f8c.
+bool TransitionAirTrick(const state::TransitionManager& tm, const state::SwingJumpData& desc, float f9c, bool force,
+                        uint8_t fa0, uint32_t typeId, AirTrickEnv& env);
+
+// HeroTrickConfig chain entry (TrickModeData, 0xc0 bytes): clip name hashes. Field names follow the order the
+// processor uses them (configs/hero/hero_trickconfig_*.config).
+struct TrickModeData {
+  uint8_t pad0[0x14];
+  uint32_t intoPose;   // +0x14 TransitionIntoPose
+  uint8_t pad18[0xc];
+  uint32_t pose;       // +0x24 PoseName
+  uint8_t pad28[0x14];
+  struct Trick {
+    uint32_t name;     // +0x00 ChainTricks.<dir>Name
+    uint8_t pad4[0xc];
+    uint32_t loop;     // +0x10 ChainTricks.<dir>NameLoop
+    uint8_t pad14[0xc];
+  } up, down, left, right;  // +0x3c
+  uint8_t padbc[4];
+};
+static_assert(offsetof(TrickModeData, pose) == 0x24 && offsetof(TrickModeData, up) == 0x3c &&
+              offsetof(TrickModeData, down) == 0x5c && offsetof(TrickModeData, left) == 0x7c &&
+              offsetof(TrickModeData, right) == 0x9c && sizeof(TrickModeData) == 0xc0);
+
+// HeroTrickConfig (0x4b0 bytes, processor +0x4c0).
+struct HeroTrickConfig {
+  uint8_t pad0[0x30];
+  TrickModeData up, down, left, right, reverseFall, fastFall;  // +0x30
+};
+static_assert(offsetof(HeroTrickConfig, down) == 0xf0 && offsetof(HeroTrickConfig, fastFall) == 0x3f0 &&
+              sizeof(HeroTrickConfig) == 0x4b0);
+
+struct TrickStateValue {  // 0xc bytes, timestamped byte state set by 0x3676910
+  uint8_t value;   // +0x0
+  uint8_t prev;    // +0x1 previous value (written when a set changes it)
+  uint8_t flags;   // +0x2 time source; bit 0 set by every set
+  uint8_t pad3;
+  float time;      // +0x4 clock at the last set
+  uint32_t handle; // +0x8
+};
+
+// HeroStateAirTrick2 (0x4e8 bytes): the HeroStateJump processor plus the trick fields.
+struct AirTrickProcessor {
+  uint8_t pad0[0x498];
+  uint32_t compHandle;    // +0x498 0x29bd7b0: component that takes the trick rewards (0x1163d30)
+  TrickStateValue phase;  // +0x49c 0 none, 1 into-pose clip, 2 pose, 3 chain trick, 4 chain trick loop
+  int32_t dir;            // +0x4a8 stick direction: 0 forward, 1 left, 2 right, 3 back, 8 reverse fall, 9 fast
+                          //        fall, 10 none
+  int32_t lastTrick;      // +0x4ac trick of the last clip that finished or chained
+  int32_t trick;          // +0x4b0 trick playing
+  int32_t want;           // +0x4b4 trick the stick asks for: dir, +4 once a chain is chosen
+  int32_t chainIdx;       // +0x4b8 trick that chose the chain
+  uint8_t pad4bc[4];
+  uint64_t cfg;           // +0x4c0 HeroTrickConfig (address)
+  uint64_t chain;         // +0x4c8 TrickModeData in use (address inside cfg), 0 before the first direction
+  uint32_t next;          // +0x4d0 clip requested when the current one ends
+  uint8_t pad4d4[8];
+  float dirTime;          // +0x4dc time the direction has been held
+  uint8_t chainable;      // +0x4e0 current clip's range key < 0: the next trick may start before it ends
+  uint8_t trickOn;        // +0x4e1 0x1138620(tm)
+  uint8_t f4e2;           // +0x4e2 transition data +0xa0
+  uint8_t pad4e3[5];
+};
+static_assert(offsetof(AirTrickProcessor, phase) == 0x49c && offsetof(AirTrickProcessor, dir) == 0x4a8 &&
+              offsetof(AirTrickProcessor, chainIdx) == 0x4b8 && offsetof(AirTrickProcessor, cfg) == 0x4c0 &&
+              offsetof(AirTrickProcessor, next) == 0x4d0 && offsetof(AirTrickProcessor, dirTime) == 0x4dc &&
+              offsetof(AirTrickProcessor, f4e2) == 0x4e2 && sizeof(AirTrickProcessor) == 0x4e8);
+
+struct TrickDirEnv {
+  virtual bool TrickOn() = 0;         // 0x1138620(tm)
+  virtual float StickMag() = 0;       // 0x1136cb0(tm)
+  virtual Vec3 Stick() = 0;           // 0x1136c70(tm, &out): world stick direction
+  virtual Vec3 CameraForward() = 0;   // 0x1136c40(tm, &out)
+  virtual uint32_t JumpState() = 0;   // Tracker_JumpState 0xf2fcd0([cache+0x250])
+};
+
+// 0x12c3750 (processor, dt).
+void TrickDirection(AirTrickProcessor& p, float dt, TrickDirEnv& env);
+
+struct TrickClipEnv {
+  virtual bool HasGraph() = 0;                // [cache+0x50] != 0
+  virtual uint64_t Component() = 0;           // 0x29bd7b0(&p+0x498)
+  virtual uint32_t RequestClip(uint32_t clip) = 0;  // AnimGraph_Request 0x28c7080(graph, &out, clip, 0, -1.0f, 0)
+  virtual uint64_t Entity(uint32_t handle) = 0;     // EntityRegistry_Lookup 0x28b6720(0xba9da60, handle), 0 none
+  virtual float Range(uint64_t entity, uint32_t key) = 0;  // EntityConfig_Range 0x3257000(actor, entity, key)
+  virtual bool ClipDone() = 0;                // 0x3673dc0(p, 0)
+  virtual bool ClipValid(uint32_t clip) = 0;  // 0x28cd810(graph, clip)
+  virtual uint32_t OverrideClip(int32_t trick) = 0;  // 0x12c2d80(p, trick): AirTrickTransitionOverride, 0 none
+  virtual void SetClipVar(uint32_t value) = 0;       // 0x28ce990(graph, 0xfb7ab66d, value)
+  virtual void Reward(uint64_t comp, int32_t chainIdx, int32_t trick) = 0;  // 0x1163d30
+  virtual void Event(uint32_t id) = 0;        // 0x2a3eea0(0xbb51c20, id, actor handle, ...): sound / effects
+  virtual float StateClockNow() = 0;          // time source of 0x3676910 for p.phase
+};
+
+// 0x12c3350 (processor): picks the chain on the first direction, then steps the clip phases.
+void TrickClips(AirTrickProcessor& p, const HeroTrickConfig& cfg, TrickClipEnv& env);
+// 0x12c30d0 (processor, trick): starts chain trick `trick` (4..7).
+void ChainTrick(AirTrickProcessor& p, int32_t trick, const HeroTrickConfig& cfg, TrickClipEnv& env);
+
+}  // namespace msm2::abilities
