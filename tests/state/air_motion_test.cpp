@@ -23,7 +23,8 @@ constexpr uint32_t kFallVt = 0x5454e08;
 const std::map<uint32_t, std::pair<const char*, size_t>> kClasses = {
     {0x5446e00, {"Jump", 0x3a0}},     {kFallVt, {"Fall", 0x3c0}},
     {0x5462ca8, {"SwingJump", 0x3a0}}, {0x5455e50, {"JumpDismount", 0x3a8}},
-    {0x5457808, {"JumpOverLedge", 0x3a0}}, {0x546db90, {"WallRunTopCrest", 0x3a0}}};
+    {0x5457808, {"JumpOverLedge", 0x3a0}}, {0x546db90, {"WallRunTopCrest", 0x3a0}},
+    {0x5457d18, {"JumpWallGrasp", 0x3a0}}};
 // JumpOverLedge and WallRunTopCrest override vf56 and vf57 (0x12f3ab0, 0x12f4030): not ported.
 const std::set<uint32_t> kUnported = {0x5457808, 0x546db90};
 

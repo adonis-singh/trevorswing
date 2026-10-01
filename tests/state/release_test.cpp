@@ -11,7 +11,7 @@ int main(int argc, char** argv) {
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     ts::Checker chk{"state_release"};
-    st::Tree tree(rec);
+    st::Tree tree(rec, {"Swing_ComputeRelease"});
     for (const st::Node* c : tree.calls("Swing_ComputeRelease")) {
       st::ReleaseInputs in(*c);
       SwingLocal s = in.drv;

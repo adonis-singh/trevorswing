@@ -23,7 +23,7 @@ constexpr uint32_t kFallVt = 0x5454e08;
 constexpr uint32_t kDismountVt = 0x5455e50;
 // HeroStateJumpLocal children; all share +0x138 vf39, +0x148 vf41, +0x150 vf42 and have +0x168 0x12ed170
 // except Fall (0x12d3750 dive input).
-const std::set<uint32_t> kDriverVts = {0x5446e00, kFallVt, 0x5457808, 0x5462ca8, 0x546db90, kDismountVt};
+const std::set<uint32_t> kDriverVts = {0x5446e00, kFallVt, 0x5457808, 0x5462ca8, 0x546db90, kDismountVt, 0x5457d18};
 constexpr uint32_t kFallProcVt = 0x5454c48;
 const std::set<std::string> kModeled = {
     "FallLocal_BatchA", "HeroStateJumpLocal_Motion", "HeroStateJumpLocal_Update", "JumpLocal_vf41", "JumpLocal_vf42",
