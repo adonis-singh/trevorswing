@@ -3,7 +3,8 @@
 # vtable 0x2633250, set by 0xd4ef80) vf 8 0xd4f030, which builds the ped in 0xd514c0 (CPed vtable 0x2703400 stored by
 # the ctor 0x1b38fa0). Vehicle population entry 0xf03890 (no arguments, called from obfuscated code once per frame):
 # every 9th call with its stack, for a replay. Both population entries run at rsp 0x4801fcf8, 0x308 bytes below the
-# top of the main thread's stack (traffic_4), so their stack dumps are 0x300.
+# top of the main thread's stack (traffic_4), so their stack dumps are 0x300. The .data pages 0x3d7a000 (enable flag
+# 0x3d7a591) and 0x43df000 (population state 0x43df640) are dumped before and after each vehicle population call.
 # Ped population: traffic_3's ped_create stacks reach the ped create 0xd6f0b0 from 0xd6a9d0 (through its callees
 # 0xd6e310, 0xd6e980, 0xd6e590; no static references, so called from obfuscated code too) and, for the drivers of
 # ambient cars, from the driver setup 0xe8a690 -> 0xe2db20 -> 0xd70120.
@@ -24,6 +25,10 @@ hook veh_population f03890
   pre regs
   pre crt crt 0x40
   pre stack rsp 0x300
+  pre d3d7a000 img+0x3d7a000 0x1000
+  pre d43df000 img+0x43df000 0x1000
+  post d3d7a000 img+0x3d7a000 0x1000
+  post d43df000 img+0x43df000 0x1000
   max_calls_per_frame 1
 
 hook ped_population d6a9d0
