@@ -24,6 +24,7 @@
 #include "traversal.h"
 
 namespace msm2::state {
+struct FallData;
 struct SwingJumpRequest;
 }
 
@@ -52,8 +53,11 @@ public:
     virtual void tag(uint32_t key, uint32_t value) = 0;
     // The hero graph runtime (HostLaunch requests, probes and reads its instances and clip events).
     virtual msm2::animgraph::Graph& heroGraph() = 0;
-    // HeroStateJump_OnEnter 0x12db620's hero graph part for the swing's release (port/state/fall_proc_enter.cpp):
-    // the request's flag variables, then its class (SwingChooseReleaseAnim's) on layer 0 unless layer 0 plays it.
+    // HeroStateJump_OnEnter 0x12db620's hero graph part (port/state/fall_proc_enter.cpp), at every Jump and Fall
+    // entry: the request's flag variables, then its class (FallVf40 0x12d1d10: d.anim, else Fall_Cycle or Dive by
+    // the tracker's jump state) on layer 0 unless layer 0 plays it.
+    virtual void airEnter(const msm2::state::FallData& d, uint32_t trackerState) = 0;
+    // The release-only predecessor of airEnter, until AirDriver::onEnter calls airEnter.
     virtual void jumpEnter(const msm2::state::SwingJumpRequest& r) = 0;
     // Whole-clip root translation of clip `key`: its root track's last sample minus its first, hero space. Throws on
     // a clip with no root track.

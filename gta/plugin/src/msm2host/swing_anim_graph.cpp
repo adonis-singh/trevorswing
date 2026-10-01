@@ -2,6 +2,7 @@
 
 #include "msm2/animgraph_initanim.h"
 #include "msm2/state.h"
+#include "msm2/state_fall_enter.h"
 
 #include <algorithm>
 #include <cmath>
@@ -17,6 +18,7 @@ namespace {
 
 namespace ag = msm2::animgraph;
 
+constexpr uint32_t kFallCycle = 0x2eb2f752, kDive = 0xa62bc4f0;  // FallVf40's classes
 constexpr uint32_t kFallMode = 0xcf48f8a7, kFallModeAirPose = 0xc2b934e1, kIndex = 0x6db5aa73,
                    kIndexOne = 0x0434dc07;
 
@@ -136,8 +138,6 @@ struct InitEnv final : ag::GraphInitAnimEnv {
 }  // namespace
 
 void GraphSwingAnim::jumpEnter(const msm2::state::SwingJumpRequest& r) {
-    // 0x28db0d0 on layer 0's current instance: these variables stop binding into it. STAND-IN: the 0x28daca0 calls
-    // (0xe2e03384, 0x6db5aa73) and the 0x28ce990 tag from the tracker's variable table are not hosted.
     if (graph_.LayerInstance(0))
         for (uint32_t h : {0x9cd7d442u, 0xe205dc76u, 0xe2320803u, 0xf8d44865u}) graph_.SetInstanceFlag(h);
     graph_.SetVarInt(0xe205dc76, (r.flags >> 3) & 1);
@@ -145,6 +145,24 @@ void GraphSwingAnim::jumpEnter(const msm2::state::SwingJumpRequest& r) {
     const ag::Instance* cur = graph_.Current(0);
     if (cur && cur->cls->hash() == r.anim) return;
     graph_.Request(r.anim, cur ? 1.0f : 0.0f);
+}
+
+void GraphSwingAnim::airEnter(const msm2::state::FallData& d, uint32_t trackerState) {
+    // 0x28db0d0 on layer 0's current instance: these variables stop binding into it. STAND-IN: the 0x28daca0 calls
+    // (0xe2e03384, 0x6db5aa73) and the 0x28ce990 tag from the tracker's variable table are not hosted.
+    if (graph_.LayerInstance(0))
+        for (uint32_t h : {0x9cd7d442u, 0xe205dc76u, 0xe2320803u, 0xf8d44865u}) graph_.SetInstanceFlag(h);
+    graph_.SetVarInt(0xe205dc76, (d.flags >> 3) & 1);  // AirPose_Mirror
+    graph_.SetVarInt(0xe2320803, (d.flags >> 4) & 1);  // SwingRelease_Mirror
+    const bool dive = trackerState == 2 || trackerState == 4 || trackerState == 5;
+    const uint32_t anim = d.anim ? d.anim : dive ? kDive : kFallCycle;
+    const ag::Instance* cur = graph_.Current(0);
+    if (!(d.f9a & 1) && cur && cur->cls->hash() == anim) return;
+    if (d.f84 < 1e30f || d.f84 > 1e30f) {
+        graph_.Restart(0);
+        graph_.SetVar(0x9d1aea3d, d.f84);  // Direction_Pitch
+    }
+    graph_.Request(anim, d.f99 == 0 && graph_.Current(0) ? 1.0f : 0.0f);
 }
 
 void GraphSwingAnim::initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in,

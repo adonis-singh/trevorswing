@@ -60,6 +60,13 @@ Trick_Back_To_Back_ReSwing_Intro Trick_Back_To_Back_ReSwing_Kick Web_Swing_FastF
 Web_Swing_FastFall_Kick_LH Web_Swing_Intro_From_FastFall_2LH_A Web_Swing_Kick_RH_Splits Web_Swing_FastFall_Loop_1LH
 Web_Swing_Kick_LH_Splits Web_Swing_Kick_2RH_Cross Web_Swing_Kick_LH_Inverted_B Web_Swing_Kick_LH_Spin_B
 Web_Swing_Kick_2RH_Pull Web_Swing_Kick_RH_Spin_B""".split()
+# The air trick clips (port/abilities/air_tricks.cpp): every animation name of hero_trickconfig_peter.
+CLASSES += """Trick_Mode_to_Fwd Trick_Mode_to_Back Trick_Mode_to_Left Trick_Mode_to_Right Trick_Fwd Trick_Back
+Trick_Left Trick_Right Fastfall_Trick_Mode Fastfall_Trick_Mode_to_Fwd Fastfall_Trick_Mode_to_Back
+Fastfall_Trick_Mode_to_Left Fastfall_Trick_Mode_to_Right Fastfall_Trick_Fwd_Loop Fastfall_Trick_Back_Loop
+Fastfall_Trick_Left_Loop Fastfall_Trick_Right_Loop""".split() + [
+    f"Trick_{a}_to_{b}{loop}" for a in ("Fwd", "Back", "Left", "Right") for b in ("Fwd", "Back", "Left", "Right")
+    for loop in ("", "_Loop")]
 
 
 class ClassGraph(Graph):

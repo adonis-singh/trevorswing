@@ -87,6 +87,7 @@ public:
     void initAnim(an::SwingAnimProc&, const an::SwingAnimIn&, const InitAnimHero&) override {}
     void tag(uint32_t, uint32_t) override {}
     void jumpEnter(const msm2::state::SwingJumpRequest&) override {}
+    void airEnter(const msm2::state::FallData&, uint32_t) override {}
     msm2::animgraph::Graph& heroGraph() override { throw std::logic_error("swing anim stand-in has no hero graph"); }
     msm2::Vec3 clipRoot(uint32_t) const override { throw std::logic_error("swing anim stand-in has no root tracks"); }
     msm2::Vec3 rootVelocity() const override { throw std::logic_error("swing anim stand-in has no root tracks"); }
