@@ -190,3 +190,45 @@ class, and an unbaked class is a plugin fatal (demo12 on Wall_Run_Jump_Spin 0b97
 exported (assets/extract_anims.py, category 'other') and three evaluator changes: graph.cpp's 1-D blend range rule
 (0x28dc4e0; the old breakpoint model disagreed on 89 of 462 type-5 nodes), lerp BiBlends, and type-7 random select
 (first child). Channel-less loop clips get the wrap frame, as their root-motion records do.
+
+## Graph playback in every graph state (e034d7e2)
+
+AnimDriver played the graph only in Swing and the Jump / Fall states, so in the wall run the last swing clip held
+(sidebyside 19:56, high_swings 211-297). It now plays layer 0's newest instance in every move whose ported state
+requests on the hero graph: also LaunchPull (HostLaunch; its webzip_tohandplant one-shot and trevorswing@launch
+are gone), WallRun and WallCrawl. The class bake missed classes that the states take from data: Wall_Run_Intro_L
+is `0xfb9fcee` in port/wallrun/anim.cpp (7 digits, the scan wanted 8), and 63 more come from animset or config
+data (REQUESTED: every playable layer-0 class testset.1001-1957 requests through anim_request 0x28c7080 that was
+not baked; the survey listed 73, minus 7 on layers 1-4 and 2 Trick_Fail_* that play no clip). One of them has a
+combine-additive BiBlend (op 3), baked as additive at weight 1 (graph.cpp's NodeEvents keeps both inputs at 1).
+610 classes, 2005 clips, 47.2 MB. tse_game with them (scratch clips.tsc): street 1204 frames, air_zip 882,
+high_swings 3422, all exit 0; the high_swings wall run plays wall_run_intro_r, wall_run_up_intro,
+wall_run_up_tooverhang, wall_run_outro_up, wall_run_up_idle. Not covered: classes that no test-set session
+requests (a GTA run reaching one stops at 'has no baked clip'; all 1344 playable layer-0 classes would be 3834
+clips).
+
+## HeroStateFall processor env on the host (handed off to swing-host)
+
+What each FallProcEnv call (port/include/msm2/state_fall_proc.h) answers on the host, from the decompilations
+(data/re/decomp) and the return values over the 23 test-set sessions (data/scratch/anim-blend/fall_env_survey.txt):
+
+- Landing 0x1454230: 0 in all 6526 calls. TrackerF70 0xf30f70: 0 always, so 0xf37b80 is never reached.
+  AbilityLocked(7): 0 always. Faa920: never called.
+- TrackerFcc0 0xf2fcc0 = FallFlip, TrackerFlag 0xf2fcb0 = FallArg, TrackerState = JumpState,
+  TrackerSetState = tracker::SetFallMode.
+- TrackerFda0 0xf2fda0(trk, state): 1 0x0e53ce1d, 2 0x46a67755, 3 0x2236b6d6, 4 0xcc0ac10d, 5 0xc09e8794,
+  else 0xc2b934e1.
+- TmLandCheck 0x1135ff0(tm, vel = tm+0x7a8): if !(tm+0x7d0 & 0x100) and HeroTraversalConfig+0x364
+  (SwimConfig.MinSpeedForDragFirst, 14.0) < |vel.xz|: return !(tracker+0x3f4 > 0.0001), else false.
+- Anim28ce660(t) 0x28ce660(graph, t, layer 0): the layer's current instance gets u = clamp(t / duration, 0, 1);
+  non-loop (flags & 4 clear): loops = 0, phase = u; loop: loops = int(u), phase = frac(u); prevPhase = phase and
+  +0x8 |= 1. t is 0 in every recorded call.
+- AnimSetState 0x28f3b50(probe's own tag set, 0xcf48f8a7, mode) then 0x28d7b40(e, 0): the probe instance's tag
+  (an instance pin) and a re-resolve. Probes come from 0x28ce180 = Graph::Probe.
+- CfgBegin 0x3256630(e): every event of instance e in [0, 1e30]. CfgFloat 0x3256e90(hash): the first event of
+  type hash's time, else -1 (= Graph::FirstEvent). CfgEvent 0x3256da0(hash): that event's record (+8 time) or
+  null. CfgActor 0x3256ed0(actor, hash, 0): FirstEvent on the actor's layer-0 current instance, else -1 (always
+  -1 recorded). StartWebLineCfg / JumpPeakFlag / StartLeansTime read the payload fields of the CfgEvent's event
+  (ClipEvent::Field, by the DDL member name hash at +0x164 / +0x138 / +0x138).
+- Anim3256bd0 0x3256bd0: the first n event times of a payload type (Graph::EventsOf; 0xd7b720c7, n 1-3).
+- Anim3257000 = Graph::FirstEvent time or -1 (0xa2db0e32 -> -1, 0x4b4fc056 0.23-0.40).
