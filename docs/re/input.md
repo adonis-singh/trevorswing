@@ -1,0 +1,77 @@
+# Pad -> Input_Axis
+
+How a gamepad stick reaches the values `Input_Axis` 0x348aad0 returns to gameplay code (for example the
+two reads StickWorldDirection 0x144e060 makes, docs/re/stick.md). Port: `msm2::input`
+(port/include/msm2/input.h, port/input/pad.cpp). Tests: `input_stick_oracle` (exe vs port on random
+inputs), `input_pad` (recordings with harness/hook/specs/testset/input.spec).
+
+## 1. Device: GamepadXInput 0x3221eb0 -> 0x3221970
+
+`nx::Input::GamepadXInput` vtable 0x839c0a8, slot 5 = poll 0x3221eb0. It calls `XInputGetState` through the
+pointer at 0x14c1dd680 (loaded with GetProcAddress, 0x3221db0). When the packet number changed it updates
+the buttons (0x32144e0, ids 400..0x19d into +0x80) and calls 0x3221970(dev, idx, a, b) for idx 0/1
+(triggers) and 2/3 (left / right stick, raw shorts).
+
+Stick conversion, left stick (right stick: flags +0xdb/+0xdf, radius +0xe8, K = 4.153169e-05, output
++0xc8/+0xcc):
+
+- flag +0xda == 0: x = raw_x * 3.0518509e-05, y likewise.
+- else len2 = y*y + x*x as a 32-bit int (wraps for (-32768, -32768), which then counts as inside);
+  len2 <= r*r (r = +0xe4, XInput's 7849) -> (0, 0).
+- flag +0xde == 0: plain scaling as above.
+- else inv = 1/sqrt((float)(uint32)len2); v' = clamp((v - (inv*v)*r) * 4.0131632e-05, -1, 1) per axis
+  (K = 1/(32767-7849)). This is a radial dead zone with a per-axis rescale: the result can exceed the unit
+  circle (pad (32767, 16383) -> (1, 0.51661)).
+- Writes +0xc0/+0xc4; returns |x| > 1e-5 || |y| > 1e-5.
+
+`NxInputImpl` (vtable 0x8391320) slot 28 0x31bc170 = axis getter: id 600..605 -> pad +0xb8 + (id-600)*4
+(lt, rt, lx, ly, rx, ry).
+
+## 2. Game input table: 0x2a28e90
+
+Per player, for a gamepad (device vf 0xb8 true): x = -GetAxis(602), y = GetAxis(603) (left), same with
+604/605 (right). The x axis is negated here. Each pair goes to the shaper 0x2a263f0(player, side, ix, x, iy,
+y, ilen) for sides 0 and 2 (left stick, axis table indices 0x11/0x12/0x13 and 0x27/0x28/0x29) and 1 and 3
+(right, 0x14.. and 0x2a..).
+
+Settings: 0x2a27cc0(player) = [0x14bb50cf0] + 0x10 + player*0x398. The axis table is +0xb0 + index*4.
+Side block +0x2f0 + side*0x28: +0x8 mode word, +0x1c/+0x20 copies of x, y, +0x24 setting flags.
+
+## 3. Shaper 0x2a263f0
+
+Stores x, y into the table, then by mode word: bit 2 -> 0x2a25780 (radial), bit 4 -> 0x2a25b30 (axial),
+bit 8 -> callback +0x2f0, none -> unchanged. Then table[ilen] = sqrt(max(y*y + x*x, 0)), and for mode bit 1
+the +-0.8 direction bits.
+
+0x2a25780 reads inner/outer/axial through 0x2a28360/0x2a28370/0x2a28350, which return the constants
+0, 1, 0 (the flag byte only chooses between a getter and the same constant), so with this build:
+
+1. Square clamp: |x| >= 0.99 -> x = sign(x)*sqrt(max(1 - y*y, 0)); else |y| >= 0.99 -> y likewise. Pad
+   (32767, 32767) gives (0, 1): the x axis goes to zero when both are saturated.
+2. len = min(sqrt(max(y*y + x*x, 0)), 1); len < 1e-4 (or NaN) -> (0, 0).
+3. X, Y = x, y clamped to [-1, 1] (sign by 0 <= v); m = max(max(|Y|, 0), |X|);
+   r = m > 0 ? sqrt((Y/m)^2 + (X/m)^2)*m : 0 (the multiplications use 1/m); L = LinearStep(r, 0, 1).
+4. (X, Y) * (L / sqrt(Y*Y + X*X)), or (L, 0) when Y*Y + X*X < 1e-15. Moves results by 1-2 ulp, so the
+   port has to follow it.
+
+## 4. Input_Axis 0x348aad0(ctx, hash, window)
+
+Looks up the binding (0x29e1050), gathers up to 16 bound sources (ctx vf 0) and keeps the value with the
+largest magnitude (a later source replaces only on strictly larger |v|), starting from 0.
+
+Per source: window < 1e-4 -> source +0x10 (the history's current value). Otherwise the history walk
+0x29dbdf0 / 0x29e02e0 over the source history at +8:
+
+- history: +8 current value, +0xc previous value (used when there is no ring), +0x10 ring: capacity,
+  count, head, then (value, state) pairs; entry i = ring[(head - min(i, count)) mod capacity].
+- frame dt ring in ctx: +0x2e0 size, +0x2e8 head, +0x2f0 floats; entry i = [(head + 2*size - i) % size].
+- weights: current value * (float)f64 [0x14c10e700], then ring entry i (i = 0, 1, ...) * dt ring entry i,
+  while the summed dts before entry i are below the window and i < count.
+- result = sum * (wsum > 1e-4 ? 1/wsum : 1).
+
+## Verification
+
+- `input_stick_oracle`: XInputStick 0x3221970 and ShapeStick 0x2a25780 vs the exe, 2,000,000 random
+  inputs each (dead zone circle, saturated and wrapped shorts, random flags and radii, 0.99 edges), 0
+  mismatches. Mutations (operand order in the rescale, in the final scale) are caught.
+- `input_pad`: in_xpad / in_shape / in_hist hooks; see PROGRESS.md and the board for counts.

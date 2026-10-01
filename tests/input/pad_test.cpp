@@ -1,0 +1,170 @@
+// Differential test of the pad -> Input_Axis pipeline (harness/hook/specs/testset/input.spec, docs/re/input.md).
+//  in_xpad  0x3221970: XInputStick from the raw shorts and the device's dead zone settings, vs the
+//           device's stick floats and the returned flag.
+//  in_shape 0x2a263f0: the shaper input is (-X, Y) of the last converted stick; ShapeStick for mode bit 2,
+//           the raw pair otherwise; vs the axis table entries x, y and the length entry.
+//  sw_axis  0x348aad0 (calls made for StickWorldDirection) with window >= 1e-4: SourceValue of every
+//           source walked (in_hist) folded with SelectAxis, vs the returned value.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+#include "msm2/input.h"
+#include "msm2/math.h"
+#include "recording.h"
+
+using namespace msm2;
+using namespace msm2::input;
+
+namespace {
+
+[[noreturn]] void die(const char* what, uint64_t frame) {
+  std::fprintf(stderr, "frame %llu: %s\n", (unsigned long long)frame, what);
+  std::abort();
+}
+
+const ts::Dump* pre_dump_opt(const ts::Call& c, const char* label) {
+  for (auto& def : c.hook->dumps)
+    if (def.phase == 0 && def.label == label)
+      for (auto& d : c.pre->dumps)
+        if (d.id == def.id) return d.ok ? &d : nullptr;
+  die("missing dump definition", c.frame);
+}
+
+const ts::CallRecord* g_base;
+size_t pre_ix(const ts::Call& c) { return c.pre - g_base; }
+size_t post_ix(const ts::Call& c) { return c.post - g_base; }
+
+std::vector<const ts::Call*> inside(const std::vector<ts::Call>& cs, const ts::Call& outer) {
+  std::vector<const ts::Call*> out;
+  auto it = std::lower_bound(cs.begin(), cs.end(), pre_ix(outer),
+                             [](const ts::Call& c, size_t ix) { return pre_ix(c) < ix; });
+  for (; it != cs.end() && pre_ix(*it) < post_ix(outer); ++it)
+    if (it->pre->tid == outer.pre->tid) out.push_back(&*it);
+  return out;
+}
+
+// Last call of `cs` that returned before record index ix, or nullptr.
+const ts::Call* last_before(const std::vector<const ts::Call*>& cs, size_t ix) {
+  auto it = std::lower_bound(cs.begin(), cs.end(), ix, [](const ts::Call* c, size_t i) { return post_ix(*c) < i; });
+  return it == cs.begin() ? nullptr : *(it - 1);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 3) return 2;
+  ts::set_game_mxcsr();
+  int rc = 0;
+  for (auto& dir : ts::testset(argv[1], argv[2])) {
+    auto rec = ts::Recording::load(dir);
+    if (!rec.hook_by_name("in_shape")) {
+      std::printf("%s: no input hooks in spec, skipped\n", dir.c_str());
+      continue;
+    }
+    g_base = rec.records.data();
+    ts::Checker chk{"input_pad " + dir};
+    auto xpads = rec.calls("in_xpad");
+    auto shapes = rec.calls("in_shape");
+    auto hists = rec.calls("in_hist");
+    auto axes = rec.calls("sw_axis");
+
+    std::vector<const ts::Call*> sticks[2];
+    uint64_t nStick = 0, nTrigger = 0;
+    for (auto& c : xpads) {
+      auto& r = c.pre_regs();
+      int idx = int(r.rdx);
+      if (idx < 2) {
+        nTrigger++;
+        continue;
+      }
+      int side = idx - 2;
+      auto dz = c.pre_dump("dz");
+      bool deadzone = ts::at<uint8_t>(dz, 2 + side) != 0;
+      bool rescale = ts::at<uint8_t>(dz, 6 + side) != 0;
+      int32_t radius = ts::at<int32_t>(dz, 0xc + 4 * side);
+      float x, y;
+      bool moved = XInputStick(side ? Stick::Right : Stick::Left, int16_t(r.r8), int16_t(r.r9), deadzone, rescale,
+                               radius, &x, &y);
+      auto val = c.post_dump("val");
+      chk.eq_f32(x, ts::at<float>(val, 8 + 8 * side), "stick x", c.frame);
+      chk.eq_f32(y, ts::at<float>(val, 12 + 8 * side), "stick y", c.frame);
+      chk.eq_u32(moved, uint32_t(c.post_regs().rax & 0xff), "stick moved", c.frame);
+      sticks[side].push_back(&c);
+      nStick++;
+    }
+
+    uint64_t nShape = 0, nRaw = 0, nChain = 0;
+    for (auto& c : shapes) {
+      auto& r = c.pre_regs();
+      if (uint32_t(r.rcx) != 0) die("shaper call for a player other than 0", c.frame);
+      int side = int(r.rdx);
+      auto stk = c.pre_dump("stk");
+      int ix = int(r.r8), iy = ts::at<int32_t>(stk, 0x28), il = ts::at<int32_t>(stk, 0x38);
+      float x = r.xmm_f(3), y = ts::at<float>(stk, 0x30);
+      if (const ts::Call* p = last_before(sticks[side & 1], pre_ix(c))) {
+        auto val = p->post_dump("val");
+        chk.eq_f32(x, -ts::at<float>(val, 8 + 8 * (side & 1)), "shaper input x = -stick x", c.frame);
+        chk.eq_f32(y, ts::at<float>(val, 12 + 8 * (side & 1)), "shaper input y = stick y", c.frame);
+        nChain++;
+      }
+      uint32_t mode = ts::at<uint32_t>(c.pre_dump("cfg"), side * 0x28 + 8);
+      if (mode & 2) {
+        ShapeStick(&x, &y);
+        nShape++;
+      } else if (mode & 0xc) {
+        die("stick mode 4/8 is not ported", c.frame);
+      } else {
+        nRaw++;
+      }
+      auto out = c.post_dump("out");
+      chk.eq_f32(x, ts::at<float>(out, 4 * ix), "shaped x", c.frame);
+      chk.eq_f32(y, ts::at<float>(out, 4 * iy), "shaped y", c.frame);
+      chk.eq_f32(std::sqrt(fmax_sse(y * y + x * x, 0.0f)), ts::at<float>(out, 4 * il), "stick length", c.frame);
+    }
+
+    uint64_t nAvg = 0, nNow = 0, nSources = 0;
+    for (auto& c : axes) {
+      float window = c.pre_regs().xmm_f(2);
+      if (!(0.0001f <= window)) {
+        nNow++;
+        continue;
+      }
+      float acc = 0.0f;
+      for (const ts::Call* h : inside(hists, c)) {
+        auto& r = h->pre_regs();
+        if (r.xmm_u(3) != __builtin_bit_cast(uint32_t, window)) die("history walk window differs", c.frame);
+        auto hd = h->pre_dump("hist");
+        History hist{ts::at<float>(hd, 8), ts::at<float>(hd, 0xc), nullptr};
+        Ring ring{};
+        if (ts::at<uint64_t>(hd, 0x10) != 0) {
+          const ts::Dump* rd = pre_dump_opt(*h, "ring");
+          if (!rd) die("unreadable history ring", c.frame);
+          ring = {ts::at<int32_t>(rd->data, 0), ts::at<int32_t>(rd->data, 4), ts::at<int32_t>(rd->data, 8),
+                  (const float*)(rd->data.data() + 0xc)};
+          if (ring.capacity * 8 + 0xc > int32_t(rd->data.size())) die("history ring larger than its dump", c.frame);
+          hist.ring = &ring;
+        }
+        auto cx = h->pre_dump("ctx");
+        DtRing dts{ts::at<int32_t>(cx, 0), ts::at<int32_t>(cx, 8), nullptr};
+        auto dd = h->pre_dump("dts");
+        if (dts.size * 4 > int32_t(dd.size())) die("frame dt ring larger than its dump", c.frame);
+        dts.dts = (const float*)dd.data();
+        acc = SelectAxis(acc, SourceValue(hist, dts, window, ts::at<double>(h->pre_dump("fdt"), 0)));
+        nSources++;
+      }
+      chk.eq_f32(acc, c.post_regs().xmm_f(0), "Input_Axis", c.frame);
+      nAvg++;
+    }
+    std::printf("%s: %llu stick conversions (%llu trigger skipped), %llu shaper calls (%llu shaped, %llu raw, %llu "
+                "chained), %llu Input_Axis averaged over %llu sources (%llu current-value reads not checked)\n",
+                dir.c_str(), (unsigned long long)nStick, (unsigned long long)nTrigger,
+                (unsigned long long)(nShape + nRaw), (unsigned long long)nShape, (unsigned long long)nRaw,
+                (unsigned long long)nChain, (unsigned long long)nAvg, (unsigned long long)nSources,
+                (unsigned long long)nNow);
+    rc |= chk.report();
+  }
+  return rc;
+}
