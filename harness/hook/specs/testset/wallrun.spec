@@ -25,7 +25,22 @@ hook wr_motion 1428000
 hook wr_onenter 14211e0
   pre  regs
   pre  this   rcx 0x478
+  pre  req    rdx 0x78
+  pre  xform  [[rcx+0x10]] 64
+  pre  inobj  [rcx+0x130]+0x50 8
+  pre  inobja0 [[rcx+0x128]+0xa0]+0x50 8
+  pre  cmarkup [rcx+0x128]+0x2f8 8
+  pre  cptrs  [rcx+0x128]+0xf0 0x200
+  pre  cam    [[rcx+0x128]+0x108]+0x80 0x60
+  pre  cam_e64 [[rcx+0x128]+0x108]+0xe64 1
+  pre  trk128 [[rcx+0x128]+0x250]+0x128 4
+  pre  trk3bc [[rcx+0x128]+0x250]+0x3bc 4
+  pre  c2d8   [[rcx+0x128]+0x2d8]+0x240 4
   post this   @rcx 0x478
+  post cam    [[@rcx+0x128]+0x108]+0x80 0x60
+  post cam_e64 [[@rcx+0x128]+0x108]+0xe64 1
+  post trk104 [[@rcx+0x128]+0x250]+0x104 0x18
+  post c2d8   [[@rcx+0x128]+0x2d8]+0x240 4
 hook wr_ct 1422150
   post regs
 hook wr_onexit 1422f60
@@ -192,6 +207,7 @@ hook wrx_sidestep2 28a8970
   pre  regs
   post regs
   post ent    [rax] 16
+  post xf     [[rax]] 0x7c
   callers 1413000-142c000
 hook wrx_comp_a20 29bea20 
   pre  regs
@@ -349,4 +365,49 @@ hook wrx_msgset 3505730
   callers 1413000-142c000
 hook wrx_send 3678bf0
   pre  regs
+  callers 1413000-142c000
+# OnEnter 0x14211e0 and its base 0x1414180: handle, ability lock, probe wall set, mover velocities, sound,
+# camera, the assist selector.
+hook fn_34d2e50 34d2e50
+  pre  regs
+  pre  ref    rcx 8
+  post h      @rdx 4
+  callers 1413000-142c000
+hook wrx_lock 33cf040
+  pre  regs
+  callers 1413000-142c000
+hook wrx_probeset f55f30
+  pre  regs
+  pre  p      rdx 12
+  pre  n      r8 12
+  pre  d      r9 12
+  callers 1413000-142c000
+hook wrx_f1ec40 f1ec40
+  pre  regs
+  callers 1413000-142c000
+hook wrx_mgrvel 10ba910
+  pre  regs
+  post v      @rcx+0xd24 12
+  callers 1413000-142c000
+hook wrx_assist_9b0 11389b0
+  post regs
+  callers 1413000-142c000
+hook wrx_movervel 350f0e0
+  pre  regs
+  post v      @rdx 12
+  callers 1413000-142c000
+hook wrx_sndh 29ba730
+  post regs
+  post h      rax 4
+  callers 1413000-142c000
+hook fn_2a3eea0 2a3eea0
+  pre  regs
+  callers 1413000-142c000
+hook wrx_cam_e290 105e290
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_cam_0790 1060790
+  pre  regs
+  pre  v      rdx 12
   callers 1413000-142c000

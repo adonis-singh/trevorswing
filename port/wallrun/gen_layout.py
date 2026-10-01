@@ -16,12 +16,19 @@ OUT = Path(__file__).resolve().parents[1] / "include/msm2/wallrun_layout.h"
 DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1b8)", [
     (0x10, "ptr", "actor", "component actor (transform at [+0])"),
     (0xe0, "f64", "state_start", "actor clock at state entry"),
+    (0xe8, "u8", "state_flags", "State::OnEnter 0x3673ab0 sets bit 2"),
+    (0xe9, "u8", "state_e9", "State::OnEnter: request +0x21"),
     (0xf8, "ptr", "msgdesc", "message descriptor"),
+    (0x100, "u8", "driver_f100", "StateDriverBase::OnEnter 0x3678b70: request +0x21"),
     (0x110, "ptr", "assist", "assist input object (0x1138d30/0x1138df0)"),
     (0x128, "ptr", "cache", "HeroPointerCache"),
     (0x130, "ptr", "owner", "[+0x50] input object"),
+    (0x140, "u32", "wall_handle", "OnEnter: 0x34d2e50(request wall_ref); its entity transform is the wall frame (0x14142d0)"),
     (0x144, "Mat4", "to_world", "wall frame -> world (rows +0x144/+0x154/+0x164, translation +0x174)"),
     (0x184, "Mat4", "to_local", "world -> wall frame rotation rows (+0x184/+0x194/+0x1a4); translation unused"),
+    (0x1c4, "Vec3", "base_stick_dir", "0x1414470: StickWorldDirection without the angle"),
+    (0x1d0, "f32", "base_stick_mag", "0x1414470"),
+    (0x1d4, "u8", "base_held", "0x1414470: kWallRun 0x74465ea1 held (input object [[cache+0xa0]+0x50])"),
     (0x1d8, "WallRunStateValue", "anim", "animation stage state value (0x1427ce0; 0x1427500 sets 2, 0x1427620 sets 3)"),
     (0x1e4, "u32", "anim_hash", "requested animation hash"),
     (0x1e8, "u32", "anim_override", "0x1427ce0: replaces the stage-0 animation hash when nonzero"),
@@ -50,6 +57,7 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x22c, "u8", "speed_init", "set once the entry speed floor TotalSpeedMin is applied"),
     (0x230, "f32", "run_dist", "0x1428000: += |displacement| each frame"),
     (0x238, "f32", "timer238", "counts down"),
+    (0x23c, "f32", "f23c", "OnEnter: request timer238"),
     (0x240, "Vec3", "l_vel_dir", "local of +0x24c"),
     (0x24c, "Vec3", "vel_dir", "velocity direction (world)"),
     (0x258, "f32", "speed", ""),
@@ -65,7 +73,10 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x28c, "f32", "backoff_time", "0x1429030: time the stick points away from the wall; > 0.1 requests 0x2cd84374"),
     (0x290, "f32", "backoff_ramp", "0x1429030: += dt, back-off threshold ramp 0.2..0.5"),
     (0x294, "u8", "steer_blocked", "0x14233c0: the turn was refused (turned more than ~143 deg from the lane, downward)"),
+    (0x2b0, "Mat4", "enter_cam", "OnEnter: HeroCameraManager vf+0x80 matrix"),
+    (0x2f0, "u8", "f2f0", "OnEnter: request +0x6d; forces the entry impact sound, 0x14245e0 skips its speed check"),
     (0x2f1, "u8", "cfg_sel1", "config selector (0x107c6f0 / 0x107ce90)"),
+    (0x2f2, "u8", "f2f2", "OnEnter: request +0x6e"),
     (0x2f3, "u8", "cfg_sel0", "config selector (0x107c6f0 / 0x107ce90 / 0x107d060)"),
     (0x2f4, "f32", "reverse_time", "0x1429030 counts it down while reversing; 0x14233c0: no steering while > 1e-4"),
     (0x2f8, "u8", "action_latch", "0x1429030: stays set while action 0x5f911068 is held"),
@@ -98,7 +109,8 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x408, "f32", "stick_angle", ""),
     (0x410, "f32", "steer_time", "0x14233c0: time steering (+= dt), 0 when not"),
     (0x40c, "f32", "nostick_time", "0x1429030: time with stick_mag < 0.001"),
-    (0x414, "f32", "speed_angle", "radians; scales the speed target and settle rate (0x107d060 config)"),
+    (0x414, "f32", "speed_angle", "radians; scales the speed target and settle rate (0x107d060 config); also the RotateToward angular velocity of 0x14233c0"),
+    (0x418, "f32", "f418", "OnEnter zeroes"),
     (0x41c, "f32", "release_time", "0x1429030: time since kWallRun 0x74465ea1 was released"),
     (0x420, "u8", "released", "0x1429030: release_time > 0.01"),
     (0x424, "f32", "pull_speed", "0x1425510: speed back toward the wall while f42c"),
@@ -144,6 +156,12 @@ SPEEDPAIR = ("WallRunSpeedPair", 0x90, "speed setup config (0x107c6f0 / 0x107ce9
 RUNCFG = ("WallRunConfig", 0x100, "wall run config (0x107dd60)", [
     (0x90, "f32", "stick_lo", "speed setup blend: stick magnitude ramp start"),
     (0x94, "f32", "stick_hi", "ramp end"),
+    (0x98, "f32", "enter_into_scale", "OnEnter, upward entry: scale of the speed into the wall"),
+    (0x9c, "f32", "enter_side_blend", "OnEnter, upward entry: blend of the horizontal speed toward its full length"),
+    (0xa0, "f32", "enter_angle_lo", "OnEnter: degrees between vel_dir and the horizontal velocity, ramp start"),
+    (0xa4, "f32", "enter_angle_hi", "ramp end"),
+    (0xa8, "f32", "enter_keep_lo", "OnEnter: kept fraction of the horizontal velocity along the wall normal at enter_angle_lo"),
+    (0xac, "f32", "enter_keep_hi", "at enter_angle_hi"),
     (0xb0, "f32", "fb0", "0x1414020; 0x1425510: wall distance offset"),
     (0xb4, "f32", "fb4", "0x1414020"),
     (0xc4, "f32", "pull_start", "0x1425510: distance above which the pull back starts"),
@@ -223,7 +241,29 @@ ASSIST = ("WallRunSteeringAssistant", 0x374, "component 0xb1f4dc0", [
     (0x370, "f32", "f370", "0xf65680"),
 ])
 
-STRUCTS = [STATEVAL, MOVER, ASSIST, PROBEREC, PROBE, SPEEDSETUP, SPEEDPAIR, RUNCFG, ANGLECFG, DRIVER]
+# OnEnter 0x14211e0 data (built by TransitionWallRun 0x1127070); only the fields read.
+ENTERREQ = ("WallRunEnterRequest", 0x78, "wall run OnEnter data", [
+    (0x21, "u8", "f21", "State::OnEnter: -> state_e9, driver_f100"),
+    (0x24, "u64", "wall_ref", "0x34d2e50 -> wall_handle"),
+    (0x2c, "Vec3", "point", "wall frame -> l_point, l338"),
+    (0x38, "Vec3", "normal", "wall frame -> l368"),
+    (0x44, "Vec3", "vel_dir", "wall frame -> l_vel_dir"),
+    (0x50, "f32", "time", "-> time"),
+    (0x54, "f32", "speed", "> 0: the entry speed"),
+    (0x58, "f32", "min_speed", "entry speed floor"),
+    (0x5c, "u32", "anim_override", "-> anim_override"),
+    (0x60, "f32", "f1f8", "-> f1f8"),
+    (0x64, "f32", "timer238", "-> timer238, f23c"),
+    (0x68, "u8", "anim_start", "-> anim_start (!= 0)"),
+    (0x69, "u8", "anim_keep_clip", "-> anim_keep_clip (!= 0)"),
+    (0x6b, "u8", "cfg_sel1", "-> cfg_sel1 (!= 0)"),
+    (0x6d, "u8", "f2f0", "-> f2f0 (!= 0)"),
+    (0x6e, "u8", "f2f2", "-> f2f2 (!= 0)"),
+    (0x6f, "u8", "flatten", "drop the mover velocity's component along w374 before the entry speed"),
+    (0x70, "u8", "reverse", "reverse_time = 2, reverse, action_latch"),
+])
+
+STRUCTS = [STATEVAL, MOVER, ASSIST, PROBEREC, PROBE, SPEEDSETUP, SPEEDPAIR, RUNCFG, ANGLECFG, ENTERREQ, DRIVER]
 
 SIMPLE = {"f32": ("float", 4), "f64": ("double", 8), "u8": ("uint8_t", 1), "u32": ("uint32_t", 4),
           "u64": ("uint64_t", 8), "ptr": ("uint64_t", 8), "Vec3": ("Vec3", 12), "Mat4": ("Mat4", 64)}

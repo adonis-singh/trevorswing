@@ -66,6 +66,14 @@ struct WallRunMessage {
   Vec3 facing;         // 0xb37847ee
 };
 
+// Config blocks the speed step looks up through cache+0x80.
+struct SpeedConfigs {
+  const WallRunSpeedPair* a;       // 0x107c6f0(cfg_sel0, cfg_sel1)
+  const WallRunSpeedPair* b;       // 0x107ce90(cfg_sel0, cfg_sel1)
+  const WallRunConfig* run;        // 0x107dd60
+  const WallRunAngleConfig* angle; // 0x107d060(cfg_sel0)
+};
+
 // Engine state and queries the wall run reads (answered by the host, or replayed from a recording).
 struct WallRunWorld {
   virtual float TimeInState() = 0;                    // 0x3673d70(this)
@@ -107,7 +115,7 @@ struct WallRunWorld {
   virtual bool AssistActive() = 0;                     // 0x1138d30(this+0x110)
   virtual bool AssistHeld() = 0;                       // 0x1138df0(this+0x110)
   // StickWorldDirection(actor, mag, angle, 1, 0.02, 0, 0, 0x4453c00, 0x73420c96, 0, 1, 0xcf8dea56); mag and
-  // angle are the driver fields (in/out).
+  // angle are the driver fields (in/out), angle may be null.
   virtual Vec3 StickWorld(float* mag, float* angle) = 0;
   virtual float InputQuery() = 0;                      // InputQueryByHash(actor, 0.1, 0x4453c00, 0x73420c96, 0xcf8dea56)
   virtual float VolumeStickFloor() = 0;                // 0x145e9b0(vol)
@@ -127,6 +135,29 @@ struct WallRunWorld {
   virtual void CameraPush(const Vec3& v) = 0;          // HeroCameraManager [cache+0x108]: +0x13c = v, u16 +0x148 = 0
   virtual void CameraClearE64() = 0;                   // HeroCameraManager byte +0xe64 = 0
   virtual void SendMotion(const WallRunMessage& m) = 0;
+  // OnEnter.
+  virtual bool CacheActionHeld(uint32_t hash) = 0;     // as ActionHeld with the input object [[cache+0xa0]+0x50]
+  // HeroAbilityLock [cache+0x60] IndexLockComponent::vf10 0x33cf040(1, 3, 0.0f): counted lock 1 of set 3.
+  virtual void AbilityLock() = 0;
+  virtual void CameraEnterFlags() = 0;                 // HeroCameraManager: +0xd0 |= 0x80, u32 +0x80 = 1, +0x84 = 2
+  virtual uint32_t ResolveHandle(uint64_t ref) = 0;    // 0x34d2e50(&ref, &out): entity handle id, 0 unresolved
+  // 0x28a8970(&handle) -> entity -> [entity]: matrix at +0, scale at +0x70. False without entity or transform.
+  virtual bool WallTransform(uint32_t handle, Mat4* m, Vec3* scale) = 0;
+  virtual void ProbeSetWall(const Vec3& point, const Vec3& normal, const Vec3& disp) = 0;  // W ? 0xf55f30(W, .., 0)
+  virtual void Cache2d8Enter() = 0;                    // [cache+0x2d8] ? 0xf1ec40(c)
+  virtual bool ManagerVelocity(Vec3* v) = 0;           // HeroMoverManager [cache+0xf0] ? 0x10ba910(m), v = m+0xd24
+  virtual uint8_t AssistSelector() = 0;                // 0x11389b0(this+0x110)
+  virtual Vec3 MoverVelocity() = 0;                    // [cache+0xf8] vf+0x80(m, &v, 1)
+  virtual float WallInfoF128() = 0;                    // [cache+0x250] ? +0x128 : 0
+  // 0x29ba730(this, &h); 0x2a3eea0(0x14bb51c20, 0x70e48e0e, h, &h, 1, 0, 0, 0, 0, 0.0f, 0.0f, 0, 0).
+  virtual void ImpactSound() = 0;
+  virtual void Cache2d8Mode() = 0;                     // [cache+0x2d8] ? u32 +0x240 = 2
+  // HeroCameraManager: unless 0x105e290(c), 0x1060790(c, &vel_dir); then vf+0x80(c, &m).
+  virtual Mat4 CameraEnter(const Vec3& vel_dir) = 0;
+  virtual void CameraSetE64() = 0;                     // HeroCameraManager byte +0xe64 = 1
+  // [cache+0x250] (no null check): +0x104 = normal, +0x110 = vel_dir; returns +0x3bc.
+  virtual float EnterWallInfo(const Vec3& normal, const Vec3& vel_dir) = 0;
+  virtual SpeedConfigs Configs(uint8_t sel0, uint8_t sel1) = 0;
 };
 
 // ActorMatrix, or the identity 0x14a019980 when the actor has no transform.
@@ -189,13 +220,6 @@ float Clearance(float cfg_b0, float cfg_b4, float mover_78, const float* w_1c84)
 // (saturated), returns SlerpDir(-b, side, t).
 Vec3 TurnAway(const Vec3& a, const Vec3& b);
 
-// Config blocks the speed step looks up through cache+0x80.
-struct SpeedConfigs {
-  const WallRunSpeedPair* a;       // 0x107c6f0(cfg_sel0, cfg_sel1)
-  const WallRunSpeedPair* b;       // 0x107ce90(cfg_sel0, cfg_sel1)
-  const WallRunConfig* run;        // 0x107dd60
-  const WallRunAngleConfig* angle; // 0x107d060(cfg_sel0)
-};
 // 0x14249a0: Lerp14(Lerp14(a.lo, a.hi, s), Lerp14(b.lo, b.hi, s), max(vel_dir.y, 0)),
 // s = Ramp(stick_mag, run.stick_lo, run.stick_hi). The vtable field of the result is 0.
 WallRunSpeedSetup SpeedSetup(const WallRunMove& d, const SpeedConfigs& c);
@@ -209,5 +233,17 @@ float Speed(WallRunMove& d, const SpeedConfigs& c, float dt);
 // push, the motion message, run_dist, f300 countdown, ToLocal. probe = [cache+0x290], m = [cache+0xf8].
 void Motion(WallRunMove& d, const WallRunProbe& probe, const WallRunMover& m, const SpeedConfigs& c, float dt,
             WallRunWorld& w);
+
+// 0x14142d0 (base vf19): wall frame = the wall entity's matrix with rows divided by its scale (identity without
+// one), to_local = Inverse(to_world).
+void WallFrame(WallRunMove& d, WallRunWorld& w);
+// 0x14245e0: head-on entry: vel_dir.y <= 0.8, the mover velocity at least 12 (unless f2f0) and horizontally
+// at least 0.1, and both it and the camera forward point into the wall (dot <= -0.5 against the normal, l398
+// and l3a4 in world space).
+bool HeadOn(const WallRunMove& d);
+// 0x14211e0 (vf11, this, q) after the base 0x1414180: copies the request, the wall frame, the entry speed
+// (mover velocity along vel_dir, or the request's), the impact sound, normal, Input, the speed setup, the
+// point and displacement toward the actor, camera and wall info.
+void OnEnter(WallRunMove& d, const WallRunEnterRequest& q, WallRunWorld& w);
 
 }  // namespace msm2::wallrun

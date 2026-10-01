@@ -56,10 +56,16 @@ const char* const kHooks[] = {
     "wrx_anim_ltime", "wrx_hc_538",   "wrx_mover_190", "wrx_mover_2f0",  "wrx_mover_030", "wrx_anim_d2480",
     "wrx_anim_inst", "wrx_facereq",   "wr_cfg_d060",
 };
+// Hooks only OnEnter calls reach.
+const char* const kEnterHooks[] = {
+    "fn_34d2e50", "wrx_lock", "wrx_probeset", "wrx_f1ec40",   "wrx_mgrvel",   "wrx_assist_9b0",
+    "wrx_movervel", "wrx_sndh", "fn_2a3eea0", "wrx_cam_e290", "wrx_cam_0790",
+};
 
+// Engine state the state functions modify, as dumped around the outer call (Motion or OnEnter).
 struct ReplayWorld final : WallRunWorld {
   ts::Checker& k;
-  const ts::Call& motion;
+  const ts::Call& motion;  // the outer call
   uint64_t img;
   std::map<std::string, std::deque<const ts::Call*>> q;
   std::deque<WallRunAngleConfig> angles;
@@ -68,14 +74,14 @@ struct ReplayWorld final : WallRunWorld {
   bool has_xform;
   WallRunMover mover{};
   uint8_t trk[0x20], trk_e60[8];
+  // OnEnter: HeroCameraManager +0x80..+0xe0 and +0xe64, tracker [cache+0x250] +0x104..+0x11c, [cache+0x2d8]+0x240.
+  uint8_t cam[0x60], cam_e64, trk104[0x18], c2d8[4];
+  SpeedConfigs configs{};
 
-  ReplayWorld(ts::Checker& k, const ts::Call& motion, uint64_t img) : k(k), motion(motion), img(img) {
-    const ts::Dump* x = dump_if(motion, 0, "xform");
+  ReplayWorld(ts::Checker& k, const ts::Call& outer, uint64_t img) : k(k), motion(outer), img(img) {
+    const ts::Dump* x = dump_if(outer, 0, "xform");
     has_xform = x;
     if (x) std::memcpy(&xform, x->data.data(), sizeof xform);
-    std::memcpy(&mover, motion.pre_dump("mover").data(), sizeof mover);
-    std::memcpy(trk, motion.pre_dump("trk").data(), sizeof trk);
-    std::memcpy(trk_e60, motion.pre_dump("trk_e60").data(), sizeof trk_e60);
   }
 
   const ts::Call& take(const char* hook) {
@@ -105,6 +111,7 @@ struct ReplayWorld final : WallRunWorld {
   void eq(const void* got, std::span<const uint8_t> want, size_t n, const char* what) {
     k.eq_bytes(span_of(got, n), want.first(n), what, motion.frame);
   }
+  void eq64(uint64_t got, uint64_t want, const char* what) { k.eq_bytes(span_of(&got, 8), span_of(&want, 8), what, motion.frame); }
 
   float TimeInState() override { return take("wrx_tis").post_regs().xmm_f(0); }
   Vec3 Position() override { return post_at<Vec3>(take("wrx_pos"), "pos"); }
@@ -228,9 +235,12 @@ struct ReplayWorld final : WallRunWorld {
   Vec3 StickWorld(float* mag, float* angle) override {
     const ts::Call& c = take("wrx_stick");
     eq(mag, c.pre_dump("mag"), 4, "stick mag in");
-    eq(angle, c.pre_dump("ang"), 4, "stick angle in");
     *mag = post_at<float>(c, "mag");
-    *angle = post_at<float>(c, "ang");
+    eq64(angle ? 1 : 0, c.pre_regs().r9 ? 1 : 0, "stick angle pointer");
+    if (angle) {
+      eq(angle, c.pre_dump("ang"), 4, "stick angle in");
+      *angle = post_at<float>(c, "ang");
+    }
     return post_at<Vec3>(c, "out");
   }
   float InputQuery() override { return take("wrx_inquery").post_regs().xmm_f(0); }
@@ -299,6 +309,90 @@ struct ReplayWorld final : WallRunWorld {
     if (m.turned) param(0xb37847ee, &m.facing, 12);
     take("wrx_send");
   }
+
+  uint64_t cache_ptr(uint32_t off) { return pre_at<uint64_t>(motion, "cptrs", off - 0xf0); }
+  bool CacheActionHeld(uint32_t hash) override {
+    if (!pre_at<uint64_t>(motion, "inobja0")) return false;
+    const ts::Call& e = take("wrx_inentry");
+    k.eq_u32(hash, pre_at<uint32_t>(e, "key", 0x14), "input entry hash", motion.frame);
+    if (!e.post_regs().rax) return false;
+    return uint8_t(take("wrx_analog").post_regs().rax);
+  }
+  void AbilityLock() override {
+    const ts::Regs& r = take("wrx_lock").pre_regs();
+    k.eq_u32(1, uint32_t(r.rdx), "ability lock index", motion.frame);
+    k.eq_u32(3, uint32_t(r.r8), "ability lock set", motion.frame);
+    k.eq_u32(0, __builtin_bit_cast(uint32_t, r.xmm_f(3)), "ability lock time", motion.frame);
+  }
+  void CameraEnterFlags() override {
+    uint32_t one = 1, two = 2;
+    std::memcpy(cam, &one, 4);
+    std::memcpy(cam + 4, &two, 4);
+    cam[0x50] |= 0x80;
+  }
+  uint32_t ResolveHandle(uint64_t ref) override {
+    const ts::Call& c = take("fn_34d2e50");
+    eq(&ref, c.pre_dump("ref"), 8, "wall ref");
+    return post_at<uint32_t>(c, "h");
+  }
+  bool WallTransform(uint32_t, Mat4* m, Vec3* s) override {
+    const ts::Call& c = take("wrx_sidestep2");
+    eq64(motion.pre_regs().rcx + 0x140, c.pre_regs().rcx, "wall handle pointer");
+    if (!c.post_regs().rax) return false;
+    const ts::Dump* xf = dump_if(c, 1, "xf");
+    if (!xf) return false;
+    std::memcpy(m, xf->data.data(), 64);
+    std::memcpy(s, xf->data.data() + 0x70, 12);
+    return true;
+  }
+  void ProbeSetWall(const Vec3& p, const Vec3& n, const Vec3& d) override {
+    if (!cache_ptr(0x290)) return;
+    const ts::Call& c = take("wrx_probeset");
+    eq(&p, c.pre_dump("p"), 12, "probe wall point");
+    eq(&n, c.pre_dump("n"), 12, "probe wall normal");
+    eq(&d, c.pre_dump("d"), 12, "probe wall disp");
+  }
+  void Cache2d8Enter() override {
+    if (cache_ptr(0x2d8)) take("wrx_f1ec40");
+  }
+  bool ManagerVelocity(Vec3* v) override {
+    if (!cache_ptr(0xf0)) return false;
+    *v = post_at<Vec3>(take("wrx_mgrvel"), "v");
+    return true;
+  }
+  uint8_t AssistSelector() override { return uint8_t(take("wrx_assist_9b0").post_regs().rax); }
+  Vec3 MoverVelocity() override {
+    const ts::Call& c = take("wrx_movervel");
+    k.eq_u32(1, uint8_t(c.pre_regs().r8), "mover velocity flag", motion.frame);
+    return post_at<Vec3>(c, "v");
+  }
+  float WallInfoF128() override { return cache_ptr(0x250) ? pre_at<float>(motion, "trk128") : 0.0f; }
+  void ImpactSound() override {
+    uint32_t h = post_at<uint32_t>(take("wrx_sndh"), "h");
+    const ts::Regs& r = take("fn_2a3eea0").pre_regs();
+    k.eq_u32(0x70e48e0e, uint32_t(r.rdx), "impact sound hash", motion.frame);
+    k.eq_u32(h, uint32_t(r.r8), "impact sound handle", motion.frame);
+  }
+  void Cache2d8Mode() override {
+    uint32_t two = 2;
+    if (cache_ptr(0x2d8)) std::memcpy(c2d8, &two, 4);
+  }
+  Mat4 CameraEnter(const Vec3& v) override {
+    if (!uint8_t(take("wrx_cam_e290").post_regs().rax)) eq(&v, take("wrx_cam_0790").pre_dump("v"), 12, "camera enter dir");
+    return post_at<Mat4>(take("wrx_lanecam"), "m");
+  }
+  void CameraSetE64() override { cam_e64 = 1; }
+  float EnterWallInfo(const Vec3& n, const Vec3& v) override {
+    std::memcpy(trk104, &n, 12);
+    std::memcpy(trk104 + 12, &v, 12);
+    return pre_at<float>(motion, "trk3bc");
+  }
+  SpeedConfigs Configs(uint8_t sel0, uint8_t sel1) override {
+    k.eq_u32(sel0, sel_seen[0], "config selector 0", motion.frame);
+    k.eq_u32(sel1, sel_seen[1], "config selector 1", motion.frame);
+    return configs;
+  }
+  uint32_t sel_seen[2] = {};
 };
 
 // Calls of `hook` inside `outer`, from a cursor into the hook's call list (both lists are in call order).
@@ -334,6 +428,9 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     const ts::Dump* probe_d = dump_if(m, 0, "wprobe");
     if (!probe_d) __builtin_trap();
     ReplayWorld w(k, m, rec.image_base);
+    std::memcpy(&w.mover, m.pre_dump("mover").data(), sizeof w.mover);
+    std::memcpy(w.trk, m.pre_dump("trk").data(), sizeof w.trk);
+    std::memcpy(w.trk_e60, m.pre_dump("trk_e60").data(), sizeof w.trk_e60);
     for (const char* h : kHooks) w.q[h] = within(calls[h], cur[h], m);
     // Speed's configs: the first getter call of each kind inside the Speed call; its angle config is not a
     // world query.
@@ -372,7 +469,54 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     }
     frames++;
   }
-  std::printf("%s: %zu Motion frames, %llu checks\n", dir.c_str(), frames,
+
+  std::map<std::string, size_t> ecur;
+  size_t enters = 0;
+  const bool enter_hooks = rec.hook_by_name("wrx_movervel");
+  if (enter_hooks)
+    for (const char* h : kEnterHooks) calls[h] = rec.calls(h);
+  else
+    std::printf("%s: no OnEnter replay hooks\n", dir.c_str());
+  for (const ts::Call& e : enter_hooks ? rec.calls("wr_onenter") : std::vector<ts::Call>{}) {
+    ReplayWorld w(k, e, rec.image_base);
+    for (const char* h : kHooks) w.q[h] = within(calls[h], ecur[h], e);
+    for (const char* h : kEnterHooks) w.q[h] = within(calls[h], ecur[h], e);
+    std::memcpy(w.cam, e.pre_dump("cam").data(), sizeof w.cam);
+    w.cam_e64 = e.pre_dump("cam_e64")[0];
+    const ts::Dump* c2d8 = dump_if(e, 0, "c2d8");
+    if (c2d8) std::memcpy(w.c2d8, c2d8->data.data(), 4);
+    const uint8_t* blk[3];
+    const char* cfg[3] = {"wr_cfg_c6f0", "wr_cfg_ce90", "wr_cfg_dd60"};
+    for (int i = 0; i < 3; ++i) {
+      std::deque<const ts::Call*> in = within(calls[cfg[i]], ecur[cfg[i]], e);
+      if (in.empty()) __builtin_trap();
+      blk[i] = in.front()->post_dump("ret").data();
+      if (i == 0) w.sel_seen[0] = uint8_t(in.front()->pre_regs().rdx), w.sel_seen[1] = uint8_t(in.front()->pre_regs().r8);
+    }
+    WallRunSpeedPair a, b;
+    WallRunConfig run;
+    std::memcpy(&a, blk[0], sizeof a);
+    std::memcpy(&b, blk[1], sizeof b);
+    std::memcpy(&run, blk[2], sizeof run);
+    w.configs = {&a, &b, &run, nullptr};
+    alignas(16) WallRunMove d;
+    std::memcpy(&d, e.pre_dump("this").data(), sizeof d);
+    WallRunEnterRequest req;
+    std::memcpy(&req, e.pre_dump("req").data(), sizeof req);
+    OnEnter(d, req, w);
+    k.eq_bytes(span_of(&d, sizeof d), e.post_dump("this"), "onenter driver", e.frame);
+    k.eq_bytes(span_of(w.cam, sizeof w.cam), e.post_dump("cam"), "onenter camera", e.frame);
+    k.eq_bytes(span_of(&w.cam_e64, 1), e.post_dump("cam_e64"), "onenter camera e64", e.frame);
+    k.eq_bytes(span_of(w.trk104, sizeof w.trk104), e.post_dump("trk104"), "onenter tracker", e.frame);
+    if (c2d8) k.eq_bytes(span_of(w.c2d8, 4), e.post_dump("c2d8"), "onenter cache+0x2d8", e.frame);
+    for (auto& [h, left] : w.q) {
+      uint64_t n = left.size();
+      k.eq_bytes(span_of(&n, 8), span_of("\0\0\0\0\0\0\0\0", 8), ("calls the port did not make: " + h).c_str(),
+                 e.frame);
+    }
+    enters++;
+  }
+  std::printf("%s: %zu Motion frames, %zu OnEnter calls, %llu checks\n", dir.c_str(), frames, enters,
               (unsigned long long)(k.checked - before));
   return k.checked - before;
 }
