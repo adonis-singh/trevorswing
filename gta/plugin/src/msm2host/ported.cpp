@@ -446,8 +446,9 @@ private:
         h.frame = frame_;
         h.xform = h.actor = moved;
         h.vel = vel_;
-        // STAND-IN: GtaCameraWorld has no wingsuit camera settings; the glide gives the camera the air flags.
-        h.macro = move_ == Move::Glide ? 0x20 : macro();
+        h.macro = macro();
+        h.glideState = move_ == Move::Glide;
+        h.glide = h.glideState ? reinterpret_cast<const uint8_t*>(&wings_.driver()) : nullptr;
         h.tracker = tun_->trk;
         h.swingState = move_ == Move::Swing;
         h.jumpState = move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
