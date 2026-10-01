@@ -350,9 +350,13 @@ by the clip's root motion; no ToLedge function computes a displacement. Test set
   handle, t, flag of +0x20c/+0x228/+0x22c, or +0x234/+0x238/+0x23c when +0x23d, anim 0xb0dc9441); else Fall (HTM
   +0xb0)(zero, 1, 0).
 - Driver OnExit 0x1432a30: base 0x1414280; HeroCameraManager +0x13c..+0x147 = 0; tail 0x14156a0(d, 4.0).
-- Request 0x58 bytes (ctor 0x1431860, base 0x1413b30): TransitionWallRunToLedge 0x1129840(tm, &normal, &vel_dir)
-  needs the probe's ledge record 0xf509a0(W) with +0x30 set and vel_dir.y >= 0.7; +0x38 normal, +0x44 0xd26af11c,
-  +0x48 handle of the record's entity, +0x50 record +4 (t), +0x54 record +8 (flag); RequestTransition 0xb25f6c0.
+- Request 0x58 bytes (ctor 0x1431860 on 0x1413b30 on 0x119e0f0 on TransitionData_InitBase 0x3674cd0; ported as
+  NewToLedgeRequest): +0 type (u32 global 0xb25f73c), +4 0x58, everything else zero except +0x40 = 1.0 (normal
+  (0, 0, 1)); +0x1d..+0x20, +0x23, +0x55..+0x57 not written. TransitionWallRunToLedge 0x1129840(tm, &normal,
+  &vel_dir) (ported): 0xf509a0(W) = collect-all 0xf4fd90, then &W->contour[2].result (+0x1c3c; the null test
+  after it is dead); needs its ok (+0x30) and !(0.7 > vel_dir.y); +0x38 normal, +0x44 0xd26af11c, +0x48
+  EntityHandle_FromEntity(0x28a8970(&result.id)), +0x50 result +4 (t), +0x54 result +8 (flag); the wall ref +0x24
+  stays 0; RequestTransition [tm+0x50] vf+0x50(0xb25f6c0, &q).
 - Driver ctor 0x1432e30 (ClassInfo 0xb25f7c0, size 0x240): +0x1d8..+0x1e8 = 0xffff, +0x1f0 = +0x20c = +0x234 = 0.
 - Update 0x1432ac0(drivers, count) (ClassInfo 0xb25f7c0 +0, the drivers with batch_flags bit 0 set and bit 1
   clear; ported as ToLedgeUpdate; the loop prefetches drivers[i + 1], so the array is read one past count):

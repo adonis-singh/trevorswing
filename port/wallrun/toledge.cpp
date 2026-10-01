@@ -1,7 +1,10 @@
 // HeroStateWallRunToLedge: the ledge frame 0x1431c60, the pose 0x1431b00, the processor's OnEnter 0x1431470 and
 // OnExit 0x1431710; HeroStateWallRunToLedgeLocal: OnEnter 0x14325b0 with 0x14155f0, CheckTransitions 0x1432800,
-// OnExit 0x1432a30, the event callback 0x1432ec0 / 0x1432ed0.
+// OnExit 0x1432a30, the event callback 0x1432ec0 / 0x1432ed0, the update 0x1432ac0 / 0x1433220; the request
+// 0x1431860 and TransitionWallRunToLedge 0x1129840.
 // Every product and sum is in the original's instruction order (operand order decides which NaN survives).
+#include <cstring>
+
 #include "msm2/wallrun.h"
 #include "msm2/wallrun_base.h"
 #include "msm2/wallrun_toledge.h"
@@ -189,6 +192,27 @@ void ToLedgeEvent(WallRunToLedgeLocal& d, float value, WallRunToLedgeLocalCalls&
   c.CameraHint(N, {float(b * sf(pose.r[2].x)), float(b * sf(pose.r[2].y)), float(b * sf(pose.r[2].z))});
   d.cam_point = N;
   d.l_cam_point = ToLocal(d, N);
+}
+
+WallRunToLedgeRequest NewToLedgeRequest(uint32_t typeId) {
+  WallRunToLedgeRequest q;
+  std::memset(&q, 0, sizeof q);
+  q.type = typeId;
+  q.size = 0x58;
+  q.normal.z = 1.0f;
+  return q;
+}
+
+bool TransitionWallRunToLedge(const Vec3& normal, const Vec3& vel_dir, uint32_t typeId, WallRunToLedgeEntryCalls& c) {
+  const wallprobe::ContourResult& r = c.ProbeLedge();
+  if (!r.ok || sf(0.7f) > sf(vel_dir.y)) return false;
+  WallRunToLedgeRequest q = NewToLedgeRequest(typeId);
+  q.ledge_ref = c.LedgeRef(r.id);
+  q.ledge_t = __builtin_bit_cast(float, r.x4);
+  q.ledge_flag = r.x8;
+  q.normal = normal;
+  q.anim = 0xd26af11c;
+  return c.Request(q);
 }
 
 void ToLedgeRays(WallRunToLedgeLocal& d, WallRunToLedgeLocalCalls& c) {

@@ -86,7 +86,7 @@ enum Call : uint32_t {
   kDetach, kA8, kAnimReq, kWallInfo, kRange, kBone, kRoot, kSetRate, kTis, kStick, kLock, kUnlock, kProbeSet,
   kC2d8Enter, kC2d8Exit, kBaseExit, kCamPt, kClear, kFeetA, kFeetB, kFeetC, kEvents, kAnimTime, kAnimLen, kVault,
   kEntry, kJumpOver, kFall, kCamHint, kMgrExit, kActorEvent, kCollResult, kCollHit, kCollPos, kCollNormal,
-  kCollEntity, kRay, kQuery
+  kCollEntity, kRay, kQuery, kProbeLedge, kFromEntity, kRequest
 };
 
 struct RayResult {
@@ -144,6 +144,11 @@ struct Ctx {
   int ray_q_state = 0;
   bool has_hunter = false, q_ok = false;
   wallprobe::LedgeHit q_out{};
+  // TransitionWallRunToLedge.
+  alignas(16) uint8_t htm[0x660] = {}, ssm[0x10] = {};
+  const void* ssm_vt[0x20] = {};
+  wallprobe::ContourResult rec{};
+  bool req_ok = false;
 } c;
 
 void put_bytes(int who, const void* p, size_t n) {
@@ -202,6 +207,34 @@ void log_query(int who, const void* q) {
   std::memset(b + 0x65, 0, 3);
   put_bytes(who, b, sizeof b);
 }
+
+uint64_t ref_of(const void* e) { return e ? 0x1000000000000ull | uint64_t(entity_tag(e)) * 0x10101 : 0; }
+// The request without the bytes the constructors leave unwritten.
+void log_request(int who, const void* q) {
+  uint8_t b[sizeof(WallRunToLedgeRequest)];
+  std::memcpy(b, q, sizeof b);
+  std::memset(b + 0x1d, 0, 4);
+  b[0x23] = 0;
+  std::memset(b + 0x55, 0, 3);
+  put_bytes(who, b, sizeof b);
+}
+
+struct EntryPort final : WallRunToLedgeEntryCalls {
+  const wallprobe::ContourResult& ProbeLedge() override {
+    call(0, kProbeLedge);
+    return c.rec;
+  }
+  uint64_t LedgeRef(uint32_t id) override {
+    call(0, kEntity), val(0, id);
+    const uint8_t* e = entity_of(id);
+    call(0, kFromEntity), val(0, entity_tag(e)), val(0, uint8_t(e != nullptr));
+    return ref_of(e);
+  }
+  bool Request(const WallRunToLedgeRequest& q) override {
+    call(0, kRequest), log_request(0, &q);
+    return c.req_ok;
+  }
+};
 
 // The frame calls shared by the processor and the driver ports.
 template <class B>
@@ -690,6 +723,21 @@ MSABI bool s_query(const void* hunter, int list, const void* q, wallprobe::Ledge
   if (c.q_ok) *out = c.q_out;
   return c.q_ok;
 }
+MSABI const wallprobe::ContourResult* s_probe_ledge(const void* W) {
+  need(W == c.probe);
+  call(1, kProbeLedge);
+  return &c.rec;
+}
+MSABI uint64_t* s_from_entity(uint64_t* out, const void* e) {
+  call(1, kFromEntity), val(1, entity_tag(e)), val(1, uint8_t(e != nullptr));
+  *out = ref_of(e);
+  return out;
+}
+MSABI bool s_ssm_request(const void* ssm, const uint8_t* cls, const void* q) {
+  need(ssm == c.ssm && cls == c.base + 0xb25f6c0);
+  call(1, kRequest), log_request(1, q);
+  return c.req_ok;
+}
 MSABI void* s_memset(void* p, int v, size_t n) { return std::memset(p, v, n); }
 
 // Actor, wall entity and ledge entity with a random curve.
@@ -861,6 +909,8 @@ int main(int argc, char** argv) {
       {0x2bd6b90, (const void*)&s_rq_dtor},
       {0x2c006d0, (const void*)&s_ray},
       {0xf9ede0, (const void*)&s_query},
+      {0xf509a0, (const void*)&s_probe_ledge},
+      {0x34d2ea0, (const void*)&s_from_entity},
   };
   c.base = reinterpret_cast<const uint8_t*>(o.exe.base);
   c.tm_vt[0x618 / 8] = (const void*)&s_vault;
@@ -877,6 +927,10 @@ int main(int argc, char** argv) {
   c.proc_vt[0xa0 / 8] = c.base + 0x1413920;
   put_ptr(c.tm, c.tm_vt);
   put_ptr(c.mgr, c.mgr_vt);
+  c.ssm_vt[0x50 / 8] = (const void*)&s_ssm_request;
+  put_ptr(c.ssm, c.ssm_vt);
+  put_ptr(c.htm + 0x50, c.ssm);
+  put_ptr(c.htm + 0x658, c.cache);
   put_ptr(c.a8, c.a8_vt);
   put_ptr(c.ability, c.ability_vt);
   put_ptr(c.cache + 0x50, c.graph);
@@ -896,6 +950,9 @@ int main(int argc, char** argv) {
   auto o_exit = o.fn<MSABI void (*)(void*, uint64_t)>(0x1432a30);
   auto o_event = o.fn<MSABI void (*)(void*, const void*)>(0x1432ec0);
   auto o_update = o.fn<MSABI void (*)(void* const*, int)>(0x1432ac0);
+  auto o_transition = o.fn<MSABI bool (*)(void*, const Vec3*, const Vec3*)>(0x1129840);
+  int n_tl_try = 0, n_tl_req = 0;
+  EntryPort eport;
   int n_spread = 0, n_near = 0, n_far = 0, n_skip = 0, n_event = 0, n_query = 0, n_alt_hit = 0;
 
   int n_curve = 0, n_flag = 0, n_xf = 0, n_rate_lo = 0, n_rate_hi = 0, n_wait = 0, n_vault = 0, n_entry = 0;
@@ -1116,7 +1173,7 @@ int main(int argc, char** argv) {
       const Mat4 L = ToLedgeFrame(c.proc, pport);
       c.log[0] = keep[0], c.log[1] = keep[1];
       const int count = r.chance(70) ? 1 : 2;
-      const bool all = r.chance(50);
+      const bool all = r.chance(50), far_hits = all && r.chance(3);
       alignas(16) WallRunToLedgeLocal a[2], b[2];
       for (int j = 0; j < count; ++j) {
         random_driver(r, a[j]);
@@ -1131,7 +1188,8 @@ int main(int argc, char** argv) {
         c.ray_h[k] = 0x7000 + uint32_t(k);
         c.res_ok[k] = all || r.chance(85);
         c.res[k].flags = all || r.chance(75) ? uint8_t(r.next() | 0x80) : uint8_t(r.next() & 0x7f);
-        const float dist = base + r.uni(0, spread), side = r.uni(-0.5f, 0.5f), up = r.uni(-1, 4);
+        // Distances beyond the 1e30 of no hit.
+        const float dist = far_hits ? 1e31f : base + r.uni(0, spread), side = r.uni(-0.5f, 0.5f), up = r.uni(-1, 4);
         c.res[k].pos = ext3(r, {L.r[3].x + dist * L.r[2].x + side * L.r[0].x + up * L.r[1].x,
                                 L.r[3].y + dist * L.r[2].y + side * L.r[0].y + up * L.r[1].y,
                                 L.r[3].z + dist * L.r[2].z + side * L.r[0].z + up * L.r[1].z});
@@ -1170,7 +1228,30 @@ int main(int argc, char** argv) {
       }
       n_alt_hit += c.q_ok && c.has_hunter;
     }
+
+    // 0x1129840 with the request constructor 0x1431860 real.
+    {
+      put_ptr(c.cache + 0x290, c.probe);
+      for (auto& x : reinterpret_cast<uint8_t(&)[sizeof c.rec]>(c.rec)) x = uint8_t(r.next());
+      c.rec.ok = r.chance(70) ? uint8_t(r.next() | 1) : 0;
+      c.rec.id = r.chance(50) ? c.ledge_h : r.chance(50) ? c.wall_h : uint32_t(r.next());
+      c.rec.x4 = __builtin_bit_cast(uint32_t, random_t(r));
+      const Vec3 normal = ext3(r, unit(r));
+      Vec3 vel = ext3(r, unit(r));
+      if (r.chance(50)) vel.y = r.chance(10) ? 0.7f : r.uni(0.5f, 1.0f);
+      c.req_ok = r.chance(50);
+      const uint32_t type = uint32_t(r.next());
+      o.exe.ref<uint32_t>(0xb25f73c) = type;
+      clear_logs();
+      const bool ra = o_transition(c.htm, &normal, &vel);
+      const bool rb = TransitionWallRunToLedge(normal, vel, type, eport);
+      k.eq_u32(rb, ra, "0x1129840 result", i);
+      k.eq_bytes(c.log[0], c.log[1], "0x1129840 calls", i);
+      n_tl_try += c.rec.ok != 0;
+      n_tl_req += c.log[1].size() > 8;
+    }
   }
+  std::printf("TransitionWallRunToLedge: ledge ok %d, requests %d\n", n_tl_try, n_tl_req);
   std::printf("update: skipped %d, event %d, entry 0 %d, 1 %d, 2 %d, alt ledge %d (queries hit %d)\n", n_skip,
               n_event, n_spread, n_near, n_far, n_query, n_alt_hit);
   std::printf("frames: curve %d (reversed %d), entity transform %d; rate 0.8 %d, 1.5 %d, between %d\n", n_curve, n_flag,

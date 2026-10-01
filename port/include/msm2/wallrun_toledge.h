@@ -85,12 +85,14 @@ struct WallRunToLedgeRemote {  // 0x1d8 bytes
 
 #pragma pack(push, 1)
 struct WallRunToLedgeRequest {  // 0x58 bytes, ctor 0x1431860
-  uint8_t pad_0[0x21];
+  uint32_t type;  // +0x00 u32 global 0xb25f73c
+  uint8_t size;  // +0x04 0x58
+  uint8_t base05[0x1c];  // +0x05 TransitionData base 0x3674cd0: zero, except +0x1d..+0x20 not written
   uint8_t f21;  // +0x21
-  uint8_t pad_22[0x2];
-  uint64_t wall_ref;  // +0x24 wall entity reference (the base ctor's default)
+  uint8_t pad_22[0x2];  // +0x22 zero, +0x23 not written
+  uint64_t wall_ref;  // +0x24 wall entity reference (0 from the ctor; TransitionWallRunToLedge leaves it)
   Vec3 point;  // +0x2c
-  Vec3 normal;  // +0x38 the wall run's normal
+  Vec3 normal;  // +0x38 the wall run's normal ((0, 0, 1) from the ctor)
   uint32_t anim;  // +0x44 0xd26af11c
   uint64_t ledge_ref;  // +0x48 the probe's ledge entity
   float ledge_t;  // +0x50
@@ -216,6 +218,19 @@ void ToLedgeRays(WallRunToLedgeLocal& d, WallRunToLedgeLocalCalls& c);
 // the clip event 0x3bff28c9 once, the rays, and until it finds one, the alternate ledge from a list 6 query 0.5
 // behind and 0.35 above the ledge frame.
 void ToLedgeUpdate(WallRunToLedgeLocal& d, WallRunToLedgeLocalCalls& c);
+
+// TransitionWallRunToLedge 0x1129840 (HTM +0x5f8)(tm, &normal, &vel_dir), in call order.
+struct WallRunToLedgeEntryCalls {
+  // 0xf509a0([cache+0x290]): collect-all 0xf4fd90, then &W->contour[2].result (+0x1c3c).
+  virtual const wallprobe::ContourResult& ProbeLedge() = 0;
+  virtual uint64_t LedgeRef(uint32_t id) = 0;  // EntityHandle_FromEntity 0x34d2ea0(&out, 0x28a8970(&id))
+  virtual bool Request(const WallRunToLedgeRequest& q) = 0;  // [tm+0x50] vf+0x50(0xb25f6c0, &q)
+};
+// 0x1431860 on 0x1413b30 on 0x119e0f0 on 0x3674cd0; unwritten bytes are zero here.
+WallRunToLedgeRequest NewToLedgeRequest(uint32_t typeId);
+// Needs contour 2's ledge (ok) and vel_dir.y >= 0.7 (NaN passes); requests ToLedge onto that ledge (t, flag)
+// with anim 0xd26af11c. typeId = u32 global 0xb25f73c.
+bool TransitionWallRunToLedge(const Vec3& normal, const Vec3& vel_dir, uint32_t typeId, WallRunToLedgeEntryCalls& c);
 
 static_assert(offsetof(WallRunToLedgeLocal, actor) == 0x10);
 static_assert(offsetof(WallRunToLedgeLocal, batch_flags) == 0x25);
