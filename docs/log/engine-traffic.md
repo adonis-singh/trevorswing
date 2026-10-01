@@ -215,3 +215,13 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
 - veh-drive-15 (engine-vehicle's, player car): its rec.bin is 16 GB, and the replay was killed at 7.4 GB.
   `Recording::load(dir, {hook})` keeps only the hook's calls (peak 3.5 GB). veh_ai then faults at 0xd7b8d0 on the
   driver's intelligence graph, which that recording does not dump.
+
+## 2026-10-02 00:50 — --paths: the AI on the engine's path regions
+
+- `tse_traffic_replay ... --lifted --paths paths.tsc`: for the translation's run, each CPathFind map slot
+  (0x4426e10 +0x1640, slots 0-1023) whose region and nodes are mapped points at the engine's region, with the game's
+  node distances (+0x18) copied in and copied back after. Slots 1694 and 1717 (island half) hold 0xffffffff and -1
+  in story mode, so only the map half is used.
+- traffic_5: 1,985 checks, 0 mismatches, 0 slots swapped per run. traffic_5's snapshot has none of the 59 loaded
+  regions' pages (0x305f0000..0x97088000): the calls that read regions are among the 445 with unrecorded pages, so
+  the check needs traffic_8's complete snapshot.
