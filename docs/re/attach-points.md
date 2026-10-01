@@ -140,7 +140,7 @@ Where the adapter answers differently from MSM2:
 | flag_c6 0x14543b0 | actor component lookup | false | `fbc6` is 0 on all 65693 recorded frames of the 18-session test set |
 | stick_idle 0xf30200, stick_override 0x145e9d0 | tracker bit +0x76e&0x20 / override actor | no-op | on all 15315 test set frames with stick magnitude < 0.05 the stick stays the flat camera forward |
 | stick_assist 0xf310d0 | on when tracker +0x770 & 0x18 or tracker +0x314 > 0.0001 | off | not checked (the raw stick is not recorded) |
-| floor_probe 0xf0bb50 | highest of the tracker's remembered floor points (+0x290, count +0x488) within `dist` horizontally | none (keeps the mover floor) | the GTA host keeps no floor point list |
+| floor_probe 0xf0bb50 | highest floor point of the hero's DropoffHunter (+0xe8; points +0x290, count +0x488) within `dist` horizontally | the same function over HostDropoff, whose probes run over World::sweep/ray (`dropoff-hunter.md`) | none |
 | ground_height 0x145eda0 | ground under the point, -1e30 none | first hit of World::ray from p to p - (0, 200, 0) | |
 
 Offline check: `tests/attach/host_hunter.cpp` (`attach_host`, Linux build of hunter.cpp against a recorded
