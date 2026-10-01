@@ -268,8 +268,23 @@ not force; and, when vel_dir.y > 0.5 and not force, when stick(+0x760) . normal 
   the animation.
 - SSM vf+0x50(0xb245e90, &data); on success Consume(0xd69724b0) unless ssm+0xe38, then tm+0xb48 = 0.
 
-TransitionWallRunJump 0x1129240 (HeroStateWallRunJump 0xb25e260 or HTM +0x608) is not ported: the host does not
-run those states.
+## TransitionWallRunJump 0x1129240(tm, &normal, &vel_dir, speed) (ported, port/wallrun/wrjump.cpp)
+
+HTM slot +0x5e8, CheckTransitions step 4 with (+0x35c, +0x24c, +0x258). False on tm +0x7c3 bit 0. pressed =
+HeroButtonCache_Pressed(jump, clamp(tracker +0x128, 0.25, 0.5), 0, 1) (since the button went down), or tm +0xb1e.
+The ledge is 0xf508b0(W): collect-all, then W+0x1b74 = contour 1's result; false unless its +0x30, and on tm +0x7ff
+bit 2. ok needs vel_dir.y >= 0.4, and below 0.75 also tm +0x7d4 >= 0.05; then -dot(tm +0x76c, normal) >=
+(1 - Sat((vel_dir.y - 0.4) * 2.2222221)) * 0.7. h = max(ledge y (+0x10) - tm +0x714, 0), v = vel_dir.y * speed.
+- h >= clamp(1.5 v, 8, 20): with pressed, ok and the ledge's +0x31, HeroStateWallRunJump request (0xb25e260, ctor
+  0x141a320; 0x14140a0 point tm +0x710, normal, entity key of [cache+0x100]+0x88; 0x141a690 velocity): a =
+  max(v + 1, 20), k = 2 / ((h - (LinearStep(v, 10, 20) * 3 + 6)) / a), velocity (2k n.x, 2k n.y + a, 2k n.z),
+  +0x44 anim 0x3292ba7a, +0x58 = +0x5c = 2k^2.
+- else, when ok: tm +0xa44 = u32 [0xc10e708]; with pressed, TransitionWallRunTopCrest (HTM +0x608 0x1129d30,
+  HeroStateWallRunTopCrest) with the ledge reference LedgeRef_Build(handle of the ledge's entity +0x00, t = f32
+  +0x04, +0x08 != 0, 0) and v.
+
+The host's probe issues no contour searches (0xf55ff0 is not ported), so the ledge is never valid there.
+HeroStateWallRunJump (processor 0x480 bytes, local 0x218) and HeroStateWallRunTopCrest are not ported.
 
 ## Wall probe object W = cache+0x290
 
