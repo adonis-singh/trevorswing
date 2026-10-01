@@ -349,6 +349,37 @@ The parameter computations are ported in `port-gta/src/mv_params.cpp`:
     obfuscated thunk chain ending in `xor eax, eax` and a return, so it is always 0 and the factor never applies.
   - In the test set ped+0x5e4 is always 1, so the rate variation (0.81–1.19) comes from 0xd7de60.
 
+**Evaluator (`port-gta/src/mv_network.cpp`, ported, not verified).** `gta-re/mrf_export.py` turns the CodeWalker
+XML into `data/gta-re/mrf/onfoothuman.mvn`, a line format with one record per node, child, state, transition,
+condition, input, output, event and operation. Node parameters are addressed by (owning State, NodeIndex). Each
+State numbers the nodes of its InitialNode subtree, including the FallbackNodes of nested machines but not their
+states; Tail nodes are not numbered. All 596 States satisfy this: the indices are unique, and every input,
+operation, event and output target resolves to a node of a type that has that parameter. A Tail is the fallback of
+the nearest inlined state machine above it that is entered through one of its states. One transition
+(76d78558 → 1836c818) targets a state of a sibling tree, as CodeWalker notes. The evaluator stops if it fires (it
+needs trigger 6, which the motion task did not send in the test set).
+
+`gta::mv::Instance` gets the motion task's SetFloat/SetFlag/SendTrigger calls, then `update(dt)` once per frame.
+`getFlag`/`getFloat` return the outputs and `pose()` returns a stack program (Clip, Empty, Blend, Add, Merge,
+Filter, Expression, SubNetwork) for the engine. These semantics are assumptions that `tests/gta/gta_mv_network`
+checks against GTA's outputs:
+- Floats and bools last one update. Flags (the 32 MoveNetworkFlags bits) persist, and triggers last one update.
+- A state machine adds dt to the active state's time, then fires the first transition of the active state whose
+  conditions all hold. The entered state gets a new subtree instance with clips at their literal phase, and the old
+  subtrees blend out as layers over the transition duration (`DurationParameterName` overrides it when sent).
+- A missing float parameter makes a comparison false. EventOccurred reads the outputs of the current update.
+- A clip advances by dt·rate. A looped clip wrapping raises event 0 and a non-looped clip reaching its end raises
+  event 1. These set the State's event parameters, and state entry/exit set the entry/exit parameters.
+- BlendN normalises its child weights. The transition curves are guesses: SlowInSlowOut = 3t² − 2t³, SlowIn = t²,
+  SlowOut = 1 − (1 − t)².
+- Not modelled: Tag/Phase synchronisation (the foot tags are known: `Foot` with `Heel` and `Right`; the run clip
+  has right heels at 0.222/0.722 and left heels at 0.5/0.972), clips and filters set by code-side setters, and
+  expressions.
+
+`tests/gta/gta_mv_network <recordings> trace <session>` prints per frame the inputs that changed and the active
+states. ts_walk_stop gives idle → start_walk_left → walk (on `moving`) → stop_walk_right (on `stop_moving`) → idle
+(on id 0x47d5000), and ts_run_stop goes from walk to run 8 frames after `moving`.
+
 ## Open
 
 - Move network: the code-side state logic of 0x190afe0 (when it sends stop or turn triggers), the other state
