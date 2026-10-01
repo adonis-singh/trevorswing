@@ -488,12 +488,12 @@ normal +0x4c in the wall's frame. TransitionData_InitBase 0x3674cd0 leaves +0x1d
   0xf0be60c6, 0) or Fall(0) (TM +0xb0); batch 0x1346520: 0xf331d0(actor, &normal, &(0, 1, 0), null).
 - OnExit 0x1344460: base, a8 exit, mover flags and wall attach cleared, IK released, probe leap flag off.
 
-## HeroStateWallRunAnimToWallRun (processor ported, port/wallrun/animto.cpp, exe oracle)
+## HeroStateWallRunAnimToWallRun (ported, port/wallrun/animto.cpp, exe oracles)
 
 The jump from a wall run up onto the ledge or ladder top the jump hunt found; 9 entries in testset.1001-1957.
 Processor Hero::HeroStateWallRunAnimToWallRun (ClassInfo 0xb25d4a0, 0x340 bytes, vtable 0x546bd68, base
-HeroStateWallRunScaledAnimToPoint), driver HeroStateWallRunAnimToWallRunLocal (0x330 bytes, vtable 0x546bea8, not
-ported yet). Layout in msm2/wallrun_animto.h. Request 0x98 bytes (ctor 0x1412ae0 on 0x142b280 on 0x1413b30): wall
+HeroStateWallRunScaledAnimToPoint), driver HeroStateWallRunAnimToWallRunLocal (0x330 bytes, vtable 0x546bea8, base
+HeroStateWallRunScaledAnimToPointLocal). Layout in msm2/wallrun_animto.h. Request 0x98 bytes (ctor 0x1412ae0 on 0x142b280 on 0x1413b30): wall
 ref +0x24, point and normal +0x2c / +0x38 in the wall frame, target ref +0x44, target point and facing +0x4c /
 +0x58 in the target frame, l_vel +0x64, anim +0x70, speed +0x74, flags +0x78..+0x7a, ray normal and velocity
 +0x7c / +0x88 in the wall frame, anim2 +0x94. Unwritten: +0x1d..+0x20, +0x23, +0x7b.
@@ -526,6 +526,29 @@ ref +0x24, point and normal +0x2c / +0x38 in the wall frame, target ref +0x44, t
   0x430d2232 event, IK grab on 0xc2b52c3b with the higher hand joint (0xa8a6e397 vs 0xbb15a07f) at the hit point,
   local. Rays: three Coll_IssueRay "UpdateRopeProbe" from 1.66 up and 0.5 out to 5, 3 and 1.5 ray_vel ahead; the
   first result's hit point replaces hit. Batch 2 0x1412a70: the frames.
+- Driver frames vf19 0x142d490: the wall frame 0x14142d0, the target frame (as the processor's), then 0x142e400:
+  target, dir and the camera start cam to world from the target frame, normal from the wall frame. Batch B
+  0x14132c0 runs it.
+- Driver OnEnter 0x1412fc0 / 0x142d010: the base OnEnter (its vf19 runs on the old fields), the request's target
+  ref, target, facing, normal, anim and camera flag, vf19 again, enter_inv = target_inv, proc_id = the actor's
+  component 0xb25f0c0 +0x1c. Camera manager [cache+0x108] (not null-checked): +0xd0 |= 0xa0, 0xf74590(+0xc98, 0),
+  0xf745a0(+0xc98, 40). With camera: cam = manager +0x1f0 - +0x130, l_cam in the target frame, +0x80 = 3, 0x1061090,
+  the event callback 0x142e150 (calls vf27); else +0x80 = 1. Then +0x13c = 0.3 normal (vf28 0x142e070), u16 +0x148
+  = 1. 0x1412fc0 then copies anim2, the ray normal and velocity and speed.
+- Driver camera vf27 0x142d640 (the event value is not read): B = the processor's basis (vf21). Unless the curve
+  handle +0x2ec is live (0x2cf5d60), a new curve 0x2ce58f0 / 0x29e86d0 in the target frame: when B is over 0.2
+  ahead of cam along the normal (and 0.1 on some axis), four points: cam; cam moved along the normal onto B's
+  plane, then in it to 1.5 short of B; B at max(B.y, cam.y); B at top (B.y with keep_height, else the same); else
+  three (cam and the last two). Then u = clip time (layer
+  instance +0x400 x +0x3f4, 0x28cc1a0) / processor end, clamped; 0.5 when end is within 1e-4 of 0 and the time 0,
+  0 when negative. At u = 1 (or end 0 and time > 0) the camera goes to the actor position, else to the curve at
+  u of its length (0x3108c00 / 0x310f440), or the straight line cam -> B without a curve. 0x1061090(cam, 0, &p, 0),
+  0x105f0e0(cam, -1, 0).
+- Driver CheckTransitions 0x1413030: when the clip is within 0.025 of its end (0x28cb900) or the processor is done
+  with anim2 0 or the same clip: 0x14133a0 back into the wall run (vf22 0x1414610) at the actor position projected
+  onto the plane through B with the ray normal, 0.5 out, anim anim2, keep_clip when anim2 is the clip, direction
+  the ray velocity, speed when positive; failing that the jump (tm +0x2c0) along the ray velocity. OnExit 0x142d3b0:
+  the base OnExit, then the camera manager's +0xd0 &= 0x5f, 0xf74590(+0xc98, 1), 0xf73960, +0x13c..+0x147 = 0.
 
 ## Wall probe object W = cache+0x290
 

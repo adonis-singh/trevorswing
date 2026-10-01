@@ -238,3 +238,12 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
 - Hooks for the next test set appended to harness/hook/specs/testset/wallrun.spec (58a3464a): a2w_tr with the
   hunt and the request setters, a2w_enter / exit / step / rays / frames, and the engine calls (a2wx_*). The event
   callback is not hooked: its hash comes from the event's own vf+8; grab and release show in a2w_step's this.
+- Driver ported (AnimToDriver*): OnEnter, CheckTransitions with the re-entry, OnExit, frames, batch B and the
+  camera curve vf27. wallrun_animto_driver_oracle 200,000 cases, 3,200,000 checks, 0 mismatches; the camera
+  manager's bytes are compared after the real 0xf74590 / 0xf745a0 / 0xf73960, the curve queries run on random
+  curves (perch_curve.h). Mutations 24/32. Two needed forced cases: cam at -0.2 with B at 0 on an axis normal (the
+  0.2 limit), and NaNs in the target frame in storm cases (the curve points' matrix-first products). The 8
+  survivors are equivalent: products with the constant 0.3 or 0.5, sums whose NaN sends the camera to the
+  three-point curve (which does not read them), the max order inside the four-point curve (only inf - inf reaches
+  it, giving the default NaN either way), the 1e-15 limit (below it r is 0 in both branches), and the ray
+  velocity's x order (a NaN x makes every component NaN and the re-entry drops the direction).
