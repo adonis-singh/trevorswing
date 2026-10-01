@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Side-by-side video: an MSM2 test set session (left, the real game) and the same pad script played by Trevor in
-the host build (right, GTA V with the plugin), frame-synced on the pad script (GOAL.md "Feel").
+the host build (right, GTA V with the plugin), frame-synced on the pad script (GOAL.md "Feel"). With `--left engine`
+the left side is the standalone engine (tse_game) on the same pad (GOAL.md Phase 2 exit video).
 
   session.py --owner O --name sbs sbs_host.py run sbs/<cfg>.json [:: sbs_host.py run sbs/<cfg2>.json ...]
                                                                            GTA side, needs the gta5 lock
-  sbs_host.py render <gta session dir> <cfg> [--from S] [--to S] [--out FILE]    composite -> <session>/sbs_<cfg>.mp4
+  sbs_host.py engine <tse_game> <gta session dir> <cfg> [--to S]           engine side -> <session>/engine_<cfg>/
+  sbs_host.py render <gta session dir> <cfg> [--left msm2|engine] [--from S] [--to S] [--out FILE]
+                                                composite -> <session>/sbs_<cfg>.mp4 (engine: sbs_<cfg>_engine.mp4)
 
 Config (sbs/<cfg>.json): `msm2` session dir (recorded with video), `pad` (the session's pad script), `spot` (GTA
 x, y, roof z, heading: the direction Trevor should leave the roof in, from sbs_spot.py; edge_back), `clock`,
@@ -19,6 +22,10 @@ whole script plays through the plugin's `padscript` command (msm2host/padscript.
 also GTA's jump while GTA drives the ped, RT is the mode switch) while the plugin logs sbs_<cfg>.csv and capture.py
 records GTA's gamescope (sbs_<cfg>.mkv). sbs_<cfg>.json: config, padscript_start (GTA frame of script frame 0), clock
 pairs. Several configs can run in one session (session.py `::`); each waits until the previous traversal has ended.
+
+engine: tse_game (through tools/heavy.sh, with the plugin's volumes, tuning and anim graph) plays the script's rows up
+to the window end from Trevor's logged position and heading at script frame 0, at the config's clock and weather, and
+renders every frame (engine_<cfg>/frames.csv row = script frame, frames/NNNNN.png).
 
 render: the MSM2 reference, hero and window come from the current config, so a GTA run renders against any MSM2
 recording of the same pad. MSM2 frames come from its video_map.csv (video frame -> script frame). GTA frames: the plugin
@@ -279,6 +286,39 @@ def msm2cam(sdir: Path, out: Path) -> None:
             f.write(f"{fr},{np.linalg.norm(eye[fr] - piv[fr]):.4f}\n")
 
 
+def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
+    meta = json.loads((gdir / f"sbs_{name}.json").read_text())
+    cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
+    s_to = cfg["window"][1] if s_to is None else s_to
+    r0 = next(r for r in csv.DictReader(open(gdir / f"sbs_{name}.csv")) if int(r["frame"]) == meta["padscript_start"]["frame"])
+    out = gdir / f"engine_{name}"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir()
+    pad = out / "script.pad"
+    write_pad(pad_rows(ROOT / meta["pad"])[:s_to], pad)
+    cond = f"{cfg['clock'][0]:02d}{cfg['clock'][1]:02d}_{cfg['weather']}"
+    subprocess.run([HEAVY, str(tse_game.resolve()), "data/engine/cache", "data/engine/ipl_active.txt",
+                    "data/gta/volumes/gta_swing_volumes_v1.tsvol", str(pad), str(out), r0["x"], r0["y"], r0["z"], r0["heading"],
+                    "--gta", str(Path.home() / "Games/GTAV"), "--tuning", "data/gta/tuning/high_swings.tst",
+                    "--anim-graph", "data/anim/graph", "--frames-every", "1", "--cond", cond], check=True, cwd=ROOT)
+
+
+def engine_side(edir: Path) -> tuple[dict, dict]:
+    """script frame -> rendered frame, and script frame -> (state, speed, camera distance, pivot) from tse_game
+    (pivot as on the host side)."""
+    track = {}
+    for r in csv.DictReader(open(edir / "frames.csv")):
+        pivot = [float(r["x"]), float(r["y"]), float(r["z"]) - 0.98]
+        cam = math.dist([float(r[k]) for k in ("cx", "cy", "cz")], pivot)
+        track[int(r["frame"])] = (r["state"], math.hypot(*(float(r[k]) for k in ("vx", "vy", "vz"))), cam, pivot)
+    return {s: s for s in track}, track
+
+
+def pngs(d: Path, wanted: list[int]):
+    for n in wanted:
+        yield n, np.asarray(Image.open(d / f"{n:05d}.png").convert("RGB").resize((W, H)))
+
+
 def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, dict, float]:
     rows = {int(r["frame"]): r for r in csv.DictReader(open(sdir / f"sbs_{name}.csv"))}
     f0 = meta["padscript_start"]["frame"]
@@ -310,7 +350,7 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, di
         # the host's feet are kPedOrigin (1 m) below the ped origin; MSM2's pitch_pivot sits ~0.02 m above the feet
         pivot = [float(r["x"]), float(r["y"]), float(r["z"]) - 0.98]
         cam = math.dist([float(r[k]) for k in ("cam_x", "cam_y", "cam_z")], pivot)
-        track[s] = (r["host"], math.sqrt(sum(x * x for x in v)), cam, anim)
+        track[s] = (r["host"], math.sqrt(sum(x * x for x in v)), cam, anim, pivot)
     return vmap, track, latency_us / 1000
 
 
@@ -321,31 +361,37 @@ def font(size: int):
     return ImageFont.load_default()
 
 
-def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Path | None) -> None:
+def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | None, out: Path | None) -> None:
     meta = json.loads((gdir / f"sbs_{name}.json").read_text())
     cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
     if cfg["pad"] != meta["pad"]:
         raise RuntimeError(f"sbs/{name}.json pad {cfg['pad']} differs from the run's {meta['pad']}")
-    msdir = ROOT / cfg["msm2"]
     rows = pad_rows(ROOT / meta["pad"])
     turn_row = next(i for i, r in enumerate(rows) if int(r[5]) or int(r[6]))
-    mv, mt = msm2_side(msdir)
+    if left == "msm2":
+        lsrc = ROOT / cfg["msm2"]
+        mv, mt = msm2_side(lsrc)
+        ltitle, lshort = f"MSM2 (real game), {cfg['hero'].capitalize()}", "MSM2"
+    else:
+        lsrc = gdir / f"engine_{name}"
+        mv, mt = engine_side(lsrc)
+        ltitle, lshort = "Engine (tse_game): Trevor stand-in", "engine"
     gv, gt, latency_ms = gta_side(gdir, name, meta, turn_row)
     s_from = cfg["window"][0] if s_from is None else s_from
     s_to = cfg["window"][1] if s_to is None else s_to
     ss = [s for s in range(s_from, s_to) if s in mv and s in gv]
     if not ss:
         raise RuntimeError("no script frames with both videos")
-    mframes = decode(msdir / "video.mp4", sorted(set(mv[s] for s in ss)))
+    lwant = sorted(set(mv[s] for s in ss))
+    mframes = decode(lsrc / "video.mp4", lwant) if left == "msm2" else pngs(lsrc / "frames", lwant)
     gframes = decode(gdir / f"sbs_{name}.mkv", sorted(set(gv[s] for s in ss)))
     mcur, gcur = next(mframes), next(gframes)
-    out = out or gdir / f"sbs_{name}.mp4"
+    out = out or gdir / (f"sbs_{name}.mp4" if left == "msm2" else f"sbs_{name}_engine.mp4")
     enc = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
                             f"{2 * PW}x{PH + STRIP}", "-r", "60", "-i", "-", "-c:v", "libx264", "-crf", "18", "-pix_fmt",
                             "yuv420p", str(out)], stdin=subprocess.PIPE)
     big, small = font(26), font(18)
     vmax = max(max(mt[s][1] for s in ss if s in mt), max(gt[s][1] for s in ss)) * 1.05 + 1
-    hero = cfg["hero"].capitalize()
     for s in ss:
         while mcur[0] < mv[s]:
             mcur = next(mframes)
@@ -355,9 +401,9 @@ def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Pat
         img.paste(Image.fromarray(mcur[1]).resize((PW, PH)), (0, 0))
         img.paste(Image.fromarray(gcur[1]).resize((PW, PH)), (PW, 0))
         d = ImageDraw.Draw(img)
-        mstate, mspeed, mcam = mt.get(s, ("-", 0.0, None))
-        gstate, gspeed, gcam, ganim = gt[s]
-        for x, title, st, sp, cd, extra in ((0, f"MSM2 (real game), {hero}", mstate, mspeed, mcam, ""),
+        mstate, mspeed, mcam = mt.get(s, ("-", 0.0, None))[:3]
+        gstate, gspeed, gcam, ganim = gt[s][:4]
+        for x, title, st, sp, cd, extra in ((0, ltitle, mstate, mspeed, mcam, ""),
                                              (PW, "Host build: Trevor in GTA V", gstate, gspeed, gcam, ganim)):
             d.rectangle([x + 10, 10, x + 560, 112 if extra else 84], fill=(0, 0, 0))
             d.text((x + 20, 16), title, font=big, fill=(255, 255, 255))
@@ -375,7 +421,7 @@ def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Pat
             pts = [(tx(t), ty(track[t][1])) for t in ss if t in track]
             d.line(pts, fill=color, width=2)
         d.line([(tx(s), y0), (tx(s), y1)], fill=(120, 200, 255), width=1)
-        d.text((60, y1 + 2), "speed: MSM2 white, host orange", font=small, fill=(150, 150, 150))
+        d.text((60, y1 + 2), f"speed: {lshort} white, host orange", font=small, fill=(150, 150, 150))
         enc.stdin.write(img.tobytes())
     enc.stdin.close()
     enc.wait()
@@ -386,11 +432,13 @@ def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Pat
                 ev.append([s, track[s][0], round(track[s][1], 1)])
         return ev
 
-    info = {"out": str(out), "msm2": cfg["msm2"], "frames": len(ss), "script_frames": [ss[0], ss[-1]], "gta_latency_ms": round(latency_ms, 1),
-            "events": {"msm2": events(mt), "host": events(gt)},
+    info = {"out": str(out), left: str(lsrc.relative_to(ROOT)), "frames": len(ss), "script_frames": [ss[0], ss[-1]],
+            "gta_latency_ms": round(latency_ms, 1), "events": {left: events(mt), "host": events(gt)},
             "camera_m": {k: [[t, round(tr[t][2], 2)] for t in ss[::30] if t in tr and tr[t][2] is not None]
-                         for k, tr in (("msm2", mt), ("host", gt))}}
-    (gdir / f"sbs_{name}_render.json").write_text(json.dumps(info, indent=1))
+                         for k, tr in ((left, mt), ("host", gt))}}
+    if left == "engine":
+        info["pivot_diff_m"] = [[t, round(math.dist(mt[t][3], gt[t][4]), 2)] for t in ss[::30]]
+    out.with_name(out.stem + "_render.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info))
 
 
@@ -399,9 +447,15 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("config")
+    e = sub.add_parser("engine")
+    e.add_argument("tse_game", type=Path)
+    e.add_argument("session")
+    e.add_argument("config", help="config name (sbs/<config>.json)")
+    e.add_argument("--to", dest="s_to", type=int)
     v = sub.add_parser("render")
     v.add_argument("session")
     v.add_argument("config", help="config name (sbs/<config>.json)")
+    v.add_argument("--left", choices=("msm2", "engine"), default="msm2")
     v.add_argument("--from", dest="s_from", type=int)
     v.add_argument("--to", dest="s_to", type=int)
     v.add_argument("--out", type=Path)
@@ -413,8 +467,10 @@ def main() -> None:
         run(Path(a.config).resolve())
     elif a.cmd == "msm2cam":
         msm2cam(Path(a.session).resolve(), a.out)
+    elif a.cmd == "engine":
+        engine(a.tse_game, Path(a.session).resolve(), a.config, a.s_to)
     else:
-        render(Path(a.session).resolve(), a.config, a.s_from, a.s_to, a.out)
+        render(Path(a.session).resolve(), a.config, a.left, a.s_from, a.s_to, a.out)
 
 
 if __name__ == "__main__":
