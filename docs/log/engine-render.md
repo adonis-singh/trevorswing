@@ -33,3 +33,22 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
 - Full oracle running: data/scratch/engine-render/oracle_ssdo_full.
 - 23:3x temporal SSDO: ssdo_upscale.comp is now CS_UnpackUpscaleTemporal (12257, pass 10); 32 frames of downscale + DO + upscale per render, frame phase f & 15, two alternating histories. 24 shots: ssim 0.7283 (first frame only) -> 0.7322, better in 24/24; vs oracle_lod2 (no SSAO) 0.7224, better in 20 (the 2300 mazebank shots still -0.003..-0.010). Run data/scratch/engine-render/oracle_ssdo_t.
 - Image scale GTA vs engine (data/scratch/engine-render/zoom_fit.py, SIFT + RANSAC on the oracle_lod2 renders): GTA's shots are larger by a uniform 1.0025-1.005 (persp_from_south 0800 1.0032 on 250 inliers, radial term k 0; gta_raycast_car 1.0046-1.0058), no rotation, shift < 1 px. GTA's live viewport (peek.json block 0x142e97800) has the reported eye exactly (view matrix -> -300,-1050,260) and the exact projection (0x2e97874 1.920982 = 1/tan 27.5, 0x2e97860 1.080552, jitter [2].xy -0.00026, 0.000309); the engine matches the ideal projection (corona centroids, ratio 0.999-1.000). So the scale is added after GTA's projection: the post chain (composite QuadTexCoords, TAA) or the capture (gamescope -W 1920 -H 1080, settings.xml 1920x1080 Windowed 3). Scaling the engine render by 1.003: ssim +0.036 (from_south 0800), +0.031 (raycast_car), +0.029 (street_level). The game window on the gamescope X display is 1920x1080+0+0 (xwininfo), so the capture does not scale; the TAA or composite pass is left. Not resolved.
+
+## 10-02 01:xx GTA image scale, continued
+- The window fn_2dd0b0 builds for QuadTexCoords (0.5 -+ 0.5 s, s at 0x142e98100 + 0xe0 x viewport, constructed 1.0 by
+  fn_274830) is 0.666666 live in both viewports, but fn_2dd0b0 is "Depth reduction 1/2", not the composite.
+- Every full-screen quad of GTA's frame goes through fn_304240 (QuadTexCoords = (uv1 - uv0, uv0)); quad.spec
+  (all calls, persp_street_level 1300) records 25 (technique, pass) pairs, all from fn_2c5360 (ret 0x2c5536) and all
+  uv (0,0)..(1,1). The post chain does not crop.
+- GTA renders at 1920x1080 (SSDO full-resolution targets 1920x1080, quarter 480x270 in the peek), the X window and its
+  client child are 1920x1080+0+0, gamescope -W 1920 -H 1080: no resolution scaling.
+- Projection against the ideal camera from GTA's visible LOD lights (data/scratch/engine-render/scale/lod_fit.py,
+  cam_fit.py; peek 4 shots at 2300): engine x/y scale 1.00003/1.00006 (persp_from_south, 1667 markers), 1.0001/0.9995
+  (mazebank, 383); GTA 1.0018/1.0039 (from_south, 1517), 1.0010/1.0012 (mazebank, 362), 1.0005/1.0021 (street, 91),
+  identical in the oracle3 session's shots (deterministic). A forward eye offset fits GTA's markers better than a
+  scale (from_south rms 1.72 px with t = 2.07 m along the view, 1.76 px with k = 1.0021); per camera 0.19-2.07 m.
+- Engine renders with the eye moved forward (scale/dz.py, 4 cameras x 12 conditions): d 0 / 0.15 / 0.3 / 0.5 m ssim
+  0.7559 / 0.7709 / 0.7661 / 0.7567, grad 0.5245 / 0.5501 / 0.5417 / 0.5232; the best d differs per camera
+  (raycast_overview 0.15, street 0.3, mazebank 0.3-0.5, from_south > 0.5). SIFT GTA vs engine is anisotropic
+  (sx 1.003-1.005, sy 1.006-1.017). GTA's rendered camera coordinate (GET_FINAL_RENDERED_CAM_COORD), the occlusion
+  viewports and the game viewport all have the eye exactly at the requested coordinate. Cause not found.
