@@ -51,7 +51,7 @@ hook wc_corner_a 13dd4f0
   pre  regs
   pre  st     [rcx] 0x298
   pre  actor  [[[rcx]+0x10]] 0x40
-  pre  root   [[[[rcx]+0xf0]+0x50]+0x5b0 0x20
+  pre  root   [[[rcx]+0xf0]+0x50]+0x5b0 0x20
   post st     [@rcx] 0x298
 # Engine answers inside the Corner code (0x13dd150-0x13dfd10); clip instances and anim time are wrx_anim_inst
 # and wrx_anim_ltime above.
