@@ -21,3 +21,9 @@ add_test(NAME wallcrawl_entry_oracle COMMAND wallcrawl_entry_oracle)
 add_executable(wallcrawl_enterstate_oracle enterstate_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(wallcrawl_enterstate_oracle PRIVATE msm2port)
 add_test(NAME wallcrawl_enterstate_oracle COMMAND wallcrawl_enterstate_oracle)
+
+# Oracle: the original MoveProcessorGroundWallCrawl surface probes (0x152d710, IssueProbes 0x152db90, collect
+# 0x152e1b0, cylinder normal 0x152e590) vs port/wallcrawl/surface.cpp (needs the game files).
+add_executable(wallcrawl_surface_oracle surface_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(wallcrawl_surface_oracle PRIVATE msm2port)
+add_test(NAME wallcrawl_surface_oracle COMMAND wallcrawl_surface_oracle)
