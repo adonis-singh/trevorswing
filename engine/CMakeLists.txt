@@ -78,7 +78,7 @@ target_link_libraries(tse_vehicle_host_replay tsrec tse_vehicle)
 
 # Traffic and population: GTA's path nodes (paths.tsc) and the AI over them.
 add_library(tse_traffic STATIC src/traffic/paths.cpp src/traffic/lifted.cpp)
-target_link_libraries(tse_traffic PUBLIC tse_core msm2port)
+target_link_libraries(tse_traffic PUBLIC tse_core tse_winemath)
 target_compile_options(tse_traffic PRIVATE -msse4.1)
 # paths.tsc vs the regions a running game holds (gta_paths_probe.py dump).
 add_executable(tse_paths_live tests/paths_live.cpp)

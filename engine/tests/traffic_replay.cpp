@@ -39,6 +39,22 @@
 #include "gta_dump.h"
 #include "tse/paths.h"
 #include "tse/traffic.h"
+#include "../src/core/lifted/runtime.h"
+#include "../src/core/lifted/teb.h"
+
+// The translation's runtime: GTA globals and code in the mapped dump.
+uint64_t G(uint64_t rva) { return gd::g_exe.base + rva; }
+uint64_t liftCode(uint64_t p) { return p - gd::g_exe.base; }
+void liftBadTarget(uint64_t site, uint64_t target) {
+  std::fprintf(stderr, "traffic: call at %#llx reached unlifted %#llx\n", (unsigned long long)site,
+               (unsigned long long)target);
+  std::abort();
+}
+void liftUnreached(uint64_t rva) {
+  std::fprintf(stderr, "traffic: reached 0x%llx, not executed in the trace the translation was made from\n",
+               (unsigned long long)rva);
+  std::abort();
+}
 
 namespace {
 
@@ -225,11 +241,11 @@ MSABI void stub_job() {
 // 0x701cb0 asks vf +0x10 of the object at .data 0x3e0c630, which lives in another module of the game process (its
 // vtable is outside the image); false, as in engine-vehicle's recordings (docs/re-gta/vehicles.md).
 MSABI uint64_t exe_external_query() { return 0; }
-// rand (import slot 0x512292c): ucrtbase's LCG on the seed the translation uses too (tse::traffic::gRandSeed), set at
+// rand (import slot 0x512292c): ucrtbase's LCG on the seed the translation uses too (crtRandSeed), set at
 // the start of every call to the game thread's seed (the crt dump: Wine's __thread_data, random_seed at +0x1c).
 constexpr uint64_t kRandSlot = 0x512292c;
 MSABI uint64_t exe_rand() {
-  uint32_t& s = tse::traffic::gRandSeed;
+  uint32_t& s = crtRandSeed;
   s = s * 214013u + 2531011u;
   return s >> 16 & 0x7fff;
 }
@@ -458,7 +474,7 @@ int main(int argc, char** argv) {
     auto prepare = [&] {
       thread_setup();
       reset_arena();
-      std::memcpy(&tse::traffic::gRandSeed, c.pre_dump("crt").data() + 0x1c, 4);
+      std::memcpy(&crtRandSeed, c.pre_dump("crt").data() + 0x1c, 4);
       for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
       auto heap = place_pre(c);
       std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
@@ -621,7 +637,7 @@ int main(int argc, char** argv) {
         if (!faulted2) {
           setitimer(ITIMER_REAL, &watchdog, nullptr);
           if (translation) {
-            std::memcpy(tse::traffic::gTeb, g_teb, sizeof tse::traffic::gTeb);
+            std::memcpy(gTeb, g_teb, sizeof gTeb);
             if (paths) paths_in();
             entry->lifted(r.rcx, r.rdx, r.xmm_u(2));
             tse::traffic::DeferredDrain();

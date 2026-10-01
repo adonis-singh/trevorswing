@@ -1,5 +1,6 @@
 // GTA's vehicle AI, translated from GTA5_Enhanced by engine/tools/lift.py (engine/src/traffic/lifted.cpp). Docs:
-// docs/re-gta/traffic.md.
+// docs/re-gta/traffic.md. The program sets rand's seed (crtRandSeed, core/lifted/crt.h) and the TEB (gTeb,
+// core/lifted/teb.h) and defines the runtime's G, liftCode, liftUnreached and liftBadTarget (core/lifted/runtime.h).
 #pragma once
 #include <cstdint>
 
@@ -8,12 +9,6 @@ namespace tse::traffic {
 // Task pool allocation 0x1392b0(pool, size): 16-byte aligned blocks of size bytes. Set by the program.
 using AllocFn = uint64_t (*)(uint64_t size);
 extern AllocFn gAlloc;
-
-// The game thread's CRT rand() state (ucrtbase: x * 214013 + 2531011), read by rand (import slot 0x512292c).
-extern uint32_t gRandSeed;
-
-// Fake TEB the translations use for gs operands (+0x58 TLS array). Set by the program.
-extern uint8_t gTeb[0x60];
 
 // 0xdd2140: per-frame vehicle AI update (vehicle, rdx of the ProcessControl call: low byte 1 for a full update,
 // dt), translated along the traced paths (engine/tools/traffic/lift_ai.sh). Full updates run the intelligence
