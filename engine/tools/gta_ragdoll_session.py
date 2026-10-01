@@ -58,6 +58,9 @@ def main():
         for s in ("frame", "ragdoll"):
             ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec"))
         session.reset()
+        # the height maps 0xc85fa0 picks from (0x42ebd88 the last type-0x73 data file, 0x42ebe80): +0x50 dims, +0x60 bounds
+        for hm in ("0x42ebd88", "0x42ebe80"):
+            print("heightmap", hm, ctl.send("peek", f"img+{hm}", "0xc8"), flush=True)
         gtactl.send("god 1")
         gtactl.send("ragdoll 1")
         ctl.send("wait_frames", "60")
