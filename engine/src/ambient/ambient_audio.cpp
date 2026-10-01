@@ -10,7 +10,7 @@
 #include <fstream>
 #include <iterator>
 
-#include "msm2/math.h"
+#include "../core/lifted/crt.h"
 #include "tse/cache.h"
 #include "tse/gta_image.h"
 #include "tse/simd.h"

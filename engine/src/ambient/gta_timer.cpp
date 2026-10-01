@@ -7,7 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "msm2/math.h"
+#include "../core/lifted/crt.h"
 #include "tse/gta_image.h"
 #include "tse/simd.h"
 
