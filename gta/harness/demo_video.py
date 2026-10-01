@@ -4,7 +4,8 @@ session.py; files go to $TS_SESSION_DIR). `demo_video.py render <session dir>` r
 
 Segments, each one continuous take:
   street      RT on Legion Square: jump into a swing, release, reswing twice, landing
-  zip_launch  falling 30 m above the square: swing, release, reswing, swing jump, zip, point launch, landing
+  air_zip     falling 30 m above the square: swing, swing jump, web zips (A taps), landing
+  launch      demo_launch.py's inputs from 80 m above the square: swing, RT + LT point launch, launch jump, landing
   truck       a flatbed driving in GTA traffic; Trevor in traversal mode drops from 4 m onto the point its bed reaches
               when he lands, and rides it on GTA physics after the grounded handback
 The game's video (harness/capture.py on GTA's gamescope), audio (audio.py) and the plugin CSV run for the whole
@@ -22,6 +23,7 @@ import time
 from pathlib import Path
 
 import audio
+import demo_launch
 import gtactl
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,8 +33,8 @@ send, parse = gtactl.send, gtactl.parse
 LX, LY, LZ = 170.0, -835.0, 31.0
 AUDIO_LAG_US = 180_000  # GTA's audio behind its frames (gta/NOTES.md "Trevor's voice")
 LATENCY_NS = 18_400_000  # capture latency on gamescope (docs/log/msm2-harness.md)
-TITLES = {"street": "Swing down the street", "zip_launch": "From the air: swing, A (zip), Y (point launch)",
-          "truck": "Landing on a truck in traffic"}
+TITLES = {"street": "Swing down the street", "air_zip": "From the air: swing, swing jump, A (web zip)",
+          "launch": "RT + LT: point launch", "truck": "Landing on a truck in traffic"}
 marks: list[dict] = []
 seqs: dict[str, list[str]] = {}
 
@@ -49,20 +51,14 @@ def mark(name: str) -> None:
     print("mark", marks[-1], flush=True)
 
 
-def pad(seg: str, cmd: str, secs: float) -> None:
+def pad(seg: str, cmd: str, n: int) -> None:
     send(cmd)
-    t = time.time()
-    while time.time() - t < secs:
+    end = int(parse(send("ping"))["frame"]) + n
+    while int(parse(send("ping"))["frame"]) < end:
         s = parse(send("swing"))["state"]
         if not seqs[seg] or seqs[seg][-1] != s:
             seqs[seg].append(s)
-        time.sleep(0.02)
-
-
-def press(seg: str, button: str, rt: float, secs: float) -> None:
-    send(f"pad rt={rt} ly=1 buttons={button}")
-    frames(3)
-    pad(seg, f"pad rt={rt} ly=1", secs)
+        time.sleep(0.01)
 
 
 def until_grounded(seg: str, cmd: str) -> dict:
@@ -87,31 +83,45 @@ def street() -> None:
     mark("street")
     # MSM2's swing floor holds the hero 3 m above the street until they pass under the anchor, about 100-190
     # frames from street level (attach-port 04:08); RT is held past that so the arc rises.
-    pad("street", "pad rt=1 ly=1", 3.4)
-    pad("street", "pad ly=1", 0.5)
-    pad("street", "pad rt=1 ly=1", 3.0)
-    pad("street", "pad ly=1", 0.5)
-    pad("street", "pad rt=1 ly=1", 3.0)
+    pad("street", "pad rt=1 ly=1", 204)
+    pad("street", "pad ly=1", 30)
+    pad("street", "pad rt=1 ly=1", 180)
+    pad("street", "pad ly=1", 30)
+    pad("street", "pad rt=1 ly=1", 180)
     until_grounded("street", "pad ly=0.5")
     frames(60)
     mark("street_end")
 
 
-def zip_launch() -> None:
+def air_zip() -> None:
     send(f"tp {LX} {LY} {LZ + 29} 200", 60)
-    seqs["zip_launch"] = []
-    mark("zip_launch")
+    seqs["air_zip"] = []
+    mark("air_zip")
     frames(20)
-    pad("zip_launch", "pad rt=1 ly=1", 3.0)
-    pad("zip_launch", "pad ly=1", 0.4)
-    pad("zip_launch", "pad rt=1 ly=1", 2.5)
-    press("zip_launch", "A", 1, 0.1)
-    pad("zip_launch", "pad ly=1", 0.3)  # RT released, else the air check reswings
-    press("zip_launch", "A", 0, 0.8)
-    press("zip_launch", "Y", 0, 1.5)
-    until_grounded("zip_launch", "pad ly=0.3")
+    pad("air_zip", "pad rt=1 ly=1", 180)
+    # the swing jump and web zip taps of MSM2's web_zip.pad (harness/pads/testset/make_pads.py): A for 8 frames
+    # with RT still held, RT off; then A for 8 frames while airborne and not swinging. A tap during a zip's exit
+    # jump does nothing, hence 60 frames between taps (offline tse_game: swing 50, swing jump 204, zips 305 and 365).
+    pad("air_zip", "pad rt=1 ly=1 buttons=A", 8)
+    pad("air_zip", "pad ly=1", 34)
+    for _ in range(4):
+        pad("air_zip", "pad ly=1 buttons=A", 8)
+        pad("air_zip", "pad ly=1", 52)
+    until_grounded("air_zip", "pad ly=0.3")
     frames(60)
-    mark("zip_launch_end")
+    mark("air_zip_end")
+
+
+def launch() -> None:
+    send(demo_launch.START, 60)
+    send("gamecam 0 0")
+    seqs["launch"] = []
+    mark("launch")
+    for cmd, n, _ in demo_launch.PULSE:
+        pad("launch", cmd, n)
+    until_grounded("launch", "pad off")
+    frames(60)
+    mark("launch_end")
 
 
 def truck() -> None:
@@ -192,7 +202,8 @@ def main() -> None:
         send("log demo")
         with audio.Recorder(SDIR / "demo.wav"):
             street()
-            zip_launch()
+            air_zip()
+            launch()
             truck()
         send("log off")
         clocks.append((time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)))

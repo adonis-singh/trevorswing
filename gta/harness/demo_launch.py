@@ -18,6 +18,12 @@ ROOT = Path(__file__).resolve().parents[2]
 SDIR = Path(os.environ.get("TS_SESSION_DIR", ROOT / "data/gta/launch_demo"))
 SDIR.mkdir(parents=True, exist_ok=True)
 send, parse = gtactl.send, gtactl.parse
+START = "tp 170 -835 80 200"
+# data/tmp/lp_tg/launch_pulse.pad, frame for frame (pad command, frames, tag): LT pulsed with RT held, so the chord
+# also lands on a frame with a perch target when GTA's frame times move the swing
+PULSE = ([("pad off", 10, "start"), ("pad rt=1 ly=1", 70, "swing")]
+         + [s for i in range(4) for s in (("pad rt=1 lt=1 ly=1", 10, f"chord{i}"), ("pad rt=1 ly=1", 10, f"gap{i}"))][:-1]
+         + [("pad rt=1 ly=1", 40, "launch"), ("pad ly=1", 200, "jump")])
 
 
 def shot(name: str) -> None:
@@ -31,7 +37,7 @@ def frames(n: int) -> None:
 
 
 def main() -> None:
-    send("tp 170 -835 80 200", 60)
+    send(START, 60)
     send("gamecam 0 0")  # tse_game's camera starts behind the ped along its heading
     send("swing 1")
     send("log launch")
@@ -50,16 +56,8 @@ def main() -> None:
                     shots += 1
             time.sleep(0.01)
 
-    # data/tmp/lp_tg/launch_pulse.pad, frame for frame: LT pulsed with RT held, so the chord also lands on a
-    # frame with a perch target when GTA's frame times move the swing
-    run("pad off", 10, "start")
-    run("pad rt=1 ly=1", 70, "swing")
-    for i in range(4):
-        run("pad rt=1 lt=1 ly=1", 10, f"chord{i}")
-        if i < 3:
-            run("pad rt=1 ly=1", 10, f"gap{i}")
-    run("pad rt=1 ly=1", 40, "launch")
-    run("pad ly=1", 200, "jump")
+    for cmd, n, tag in PULSE:
+        run(cmd, n, tag)
     t = time.time()
     while parse(send("swing"))["active"] == "1" and time.time() - t < 15:
         time.sleep(0.1)
