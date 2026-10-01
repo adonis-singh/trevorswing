@@ -189,6 +189,14 @@ hook zip_fan 114c900
 # tracker, +0x128 component, +0x68 buttons). Its queries: zip_ctx_btn (buttons 0xcd07a28, 0x514d1888), the HTM
 # queries 0x11387d0 / 0x11389b0 / 0x1138620, the component finds 0x29bd860 / 0x29bea20 and fn_f2fcd0.
 hook zip_ctx 11414b0
+  pre  regs
+  pre  heroxf [[rcx+0x10]] 0x40
+  pre  cam    [rcx+0x48]+0x108 8
+  pre  c1c0   [rcx+0x48]+0x1c0 8
+  pre  head   rcx+0x54 0x1c0
+  pre  tail   rcx+0x200 0x64
+  post head   @rcx+0x54 0x1c0
+  post tail   @rcx+0x200 0x64
   pre  ctx    rcx+0x214 0x38
   pre  macro  [[rcx+0x48]+0xa8]+0x4c 4
   pre  m716   [[rcx+0x48]+0xf8]+0x716 1
@@ -408,3 +416,19 @@ hook zip_cam_mod2 105fce0
   callers 1394c10-1395318
   pre  ret    rsp 8
   post h      rax 4
+# Inputs of the numeric head and tail of 0x11414b0 (tests/zip/zip_ctxnum_test.cpp): FOV, config words,
+# HeroAbilityLock queries 0x1c/0x20/0x21, height query.
+hook ctx_fov 29851a0
+  callers 1141633-1141634
+  post regs
+hook ctx_cfg 107df10
+  callers 114242c-114242d
+  post cfg    rax+0x9d8 8
+hook ctx_lock 33cf2b0
+  callers 114245f-1142460 1142499-114249a 11424ad-11424ae
+  pre  regs
+  post regs
+hook ctx_floor 145ec70
+  callers 11424e2-11424e3
+  post regs
+  post fid    @rcx 4
