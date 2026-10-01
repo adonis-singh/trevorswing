@@ -380,6 +380,10 @@ struct AirDodgeCalls {
   virtual Vec3 FloorClamp(const Vec3& r) = 0;     // *0x145a970(&out, actor, &r, 1)
 };
 
+// vf41 0x1388630's prologue before the base vf41 0x12eb300: the first call after OnEnter (which clears +0x3cc)
+// copies the stick direction +0x150 to the facing +0x144.
+void DodgeFaceStick(Vec3& facing, const Vec3& stickDir, uint8_t& moved);
+
 // vf41 0x1388630 of a HeroStateTraversalDodgeLocal: `d` is the start of a 0x3d0-byte driver, its DodgeTail at
 // +0x3a0. Overrides: vf46 0x1388960 (no air control), vf49 0x13885d0, vf56 0x1388670, vf60 0x13888e0.
 void AirMotionDodge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env,

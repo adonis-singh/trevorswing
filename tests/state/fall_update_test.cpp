@@ -9,6 +9,7 @@
 #include <set>
 
 #include "msm2/state_air.h"
+#include "msm2/state_air_motion.h"
 #include "msm2/state_fall.h"
 #include "tree.h"
 
@@ -21,16 +22,17 @@ uint32_t U(float f) { return __builtin_bit_cast(uint32_t, f); }
 
 constexpr uint32_t kFallVt = 0x5454e08;
 constexpr uint32_t kDismountVt = 0x5455e50;
+// HeroStateTraversalDodgeLocal: vf41 0x1388630 runs DodgeFaceStick, then the hooked base 0x12eb300.
+constexpr uint32_t kDodgeVt = 0x5463180;
 // HeroStateJumpLocal children; all share +0x138 vf39, +0x148 vf41, +0x150 vf42 and have +0x168 0x12ed170
 // except Fall (0x12d3750 dive input).
-const std::set<uint32_t> kDriverVts = {0x5446e00, kFallVt, 0x5457808, 0x5462ca8, 0x546db90, kDismountVt, 0x5457d18};
+const std::set<uint32_t> kDriverVts = {0x5446e00, kFallVt, 0x5457808, 0x5462ca8, 0x546db90, kDismountVt, 0x5457d18, kDodgeVt};
 // HeroStateJumpLocal children whose overrides of the air slots are not ported (data/re/vtables.tsv): counted, not run.
 const std::map<uint32_t, const char*> kUnported = {
     {0x5447038, "AirFire"},      {0x5448ba0, "JumpMelee"},   {0x5449158, "MeleeAir"},
     {0x5452900, "AirDodge"},     {0x5452cf8, "AirHitReact"}, {0x5456460, "JumpDodge"},
     {0x5456888, "JumpDodgeOver"}, {0x545a4f8, "StrafeFall"}, {0x545a9d8, "StrafeJump"},
-    {0x54627d8, "SwingIntroJump"},
-    {0x5463180, "TraversalDodge"}, {0x54531e0, "AirTrick2"}};
+    {0x54627d8, "SwingIntroJump"}, {0x54531e0, "AirTrick2"}};
 constexpr uint32_t kFallProcVt = 0x5454c48;
 const std::set<std::string> kModeled = {
     "FallLocal_BatchA", "HeroStateJumpLocal_Motion", "HeroStateJumpLocal_Update", "JumpLocal_vf41", "JumpLocal_vf42",
@@ -48,7 +50,7 @@ struct Base {
   uint64_t img, drvAddr, actorAddr;
   AirDriver& d;
   size_t size;
-  bool fall;
+  bool fall, dodge;
   size_t cur = 0;
   bool desync = false;
   ActorClock clk;
@@ -63,7 +65,8 @@ struct Base {
       std::abort();
     }
     fall = vt == kFallVt;
-    size = fall ? 0x3c0 : vt == kDismountVt ? 0x3a8 : 0x3a0;
+    dodge = vt == kDodgeVt;
+    size = fall || dodge ? 0x3c0 : vt == kDismountVt ? 0x3a8 : 0x3a0;
     auto actor = c.pre_dump("actor");
     std::memcpy(&actorAddr, (const uint8_t*)&d + 0x10, 8);
     clk = st::load<ActorClock>(actor, 0x90);
@@ -132,9 +135,11 @@ struct MotionEnv final : Base, JumpMotionEnv {
   MotionMover mover{};
   uint8_t e38;
   float& airTime;
+  uint8_t* dodgeMoved;  // the dodge's +0x3cc, past the 0x3c0 dump: cleared by OnEnter 0x1388420
 
-  MotionEnv(const st::Node& c, ts::Checker& chk, AirDriver& d, const ts::Recording& rec, float& airTime)
-      : Base(c, chk, d, rec, c.pre_regs().rcx), airTime(airTime) {
+  MotionEnv(const st::Node& c, ts::Checker& chk, AirDriver& d, const ts::Recording& rec, float& airTime,
+            uint8_t* dodgeMoved)
+      : Base(c, chk, d, rec, c.pre_regs().rcx), airTime(airTime), dodgeMoved(dodgeMoved) {
     h50 = st::load<uint64_t>(c.pre_dump("h50"));
     trk = st::load<uint64_t>(c.pre_dump("trk"));
     e38 = st::load<uint8_t>(c.pre_dump("e38"));
@@ -203,6 +208,7 @@ struct MotionEnv final : Base, JumpMotionEnv {
     return k ? k->pre_dump("ev").data() : zero;
   }
   void Vf41(float dt) override {
+    if (dodge) DodgeFaceStick(d.v144, d.v150, *dodgeMoved);
     auto k = vf("JumpLocal_vf41", dt);
     if (!k) return;
     auto x = k->dump(1, "fdxf");
@@ -501,6 +507,7 @@ int main(int argc, char** argv) {
     ts::Checker cm{"state_fall_update motion"};
     Counts nm;
     std::map<uint32_t, int> vts;
+    std::map<uint64_t, std::pair<double, uint8_t>> dodges;  // driver address -> enter time, +0x3cc
     for (const st::Node* c : tree.calls("HeroStateJumpLocal_Motion")) {
       AirDriver d;
       std::memcpy(&d, c->pre_dump("drv").data(), sizeof d);
@@ -509,7 +516,13 @@ int main(int argc, char** argv) {
         continue;
       }
       float airTime = st::load<float>(c->pre_dump("glead"));
-      MotionEnv env(*c, cm, d, rec, airTime);
+      uint8_t* moved = nullptr;
+      if (d.vtable - rec.image_base == kDodgeVt) {
+        auto it = dodges.try_emplace(c->pre_regs().rcx, d.enterTime, 0).first;
+        if (it->second.first != d.enterTime) it->second = {d.enterTime, 0};
+        moved = &it->second.second;
+      }
+      MotionEnv env(*c, cm, d, rec, airTime, moved);
       TransitionManager tm{};
       std::memcpy((uint8_t*)&tm + 0x7c0, c->pre_dump("tm7c0").data(), 8);
       std::memcpy((uint8_t*)&tm + 0xa28, c->pre_dump("tma28").data(), 0x18);

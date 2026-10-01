@@ -82,7 +82,10 @@ reached from vf41). Jump's vf47 0x1221550 is `jmp [vtable+0x170]`, so the dodge'
 vf56. state_air_motion runs dodge frames in sessions that have both the vf41 `crest` dump of air_crest.spec
 (it covers +0x3a0..+0x3d0; state-machine.spec's `drv` is 0x3c0) and the hooks below; other sessions count
 them as skipped. vf26 0x13889a0 and vf29 0x1388970 are ported (DodgeVf26/DodgeVf29, port/state/air_exit.cpp); state_air_exit
-runs dodge frames (dev/air_dodge 57,893 checks, 0 mismatches). state_fall_update still counts them as skipped.
+runs dodge frames (dev/air_dodge 57,893 checks, 0 mismatches). state_fall_update runs them too (the prologue
+`DodgeFaceStick` before the hooked base vf41, with +0x3cc tracked per driver from OnEnter 0x1388420, which clears
+it): dev/air_dodge 73 Motion and 73 Update dodge calls, 0 mismatches. The prologue is untested in effect: on every
+recorded entry +0x144 already equals +0x150 at the first frame, so skipping it changes nothing.
 
 Hooks the recording needs (dodge.spec, names used by tests/state/air_motion_test.cpp):
 
@@ -127,4 +130,4 @@ hook dodge_floorclamp 145a970
   post out    @rcx 12
 ```
 
-Recordings: web_wings (testset) enters the dodge once; a dev session with several dodges is still needed.
+Recordings: web_wings (testset) enters the dodge once; dev/air_dodge (dodge.spec) has 73 dodge frames.

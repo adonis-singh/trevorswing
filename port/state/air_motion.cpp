@@ -878,13 +878,17 @@ void AirMotionOverLedge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionG
   Motion(c, dt);
 }
 
+void DodgeFaceStick(Vec3& facing, const Vec3& stickDir, uint8_t& moved) {
+  if (!moved) {
+    facing = stickDir;
+    moved = 1;
+  }
+}
+
 void AirMotionDodge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env,
                     AirDodgeCalls& dodge) {
   DodgeTail& t = *reinterpret_cast<DodgeTail*>(reinterpret_cast<uint8_t*>(&d) + 0x3a0);
-  if (!t.moved) {
-    d.facing = d.stickDir;
-    t.moved = 1;
-  }
+  DodgeFaceStick(d.facing, d.stickDir, t.moved);
   Ctx c{d, false, xf, g, env, nullptr, nullptr, &t, &dodge};
   Motion(c, dt);
 }
