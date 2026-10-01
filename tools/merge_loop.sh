@@ -72,12 +72,14 @@ while true; do
   [ ${#kept[@]} -gt 0 ] || continue
 
   cand=$(git -C "$C" rev-parse HEAD)
-  out=""
-  if [ "$(git -C "$REPO" rev-parse main)" != "$main0" ] || ! out=$(git -C "$REPO" merge -q --ff-only "$cand" 2>&1); then
+  if [ "$(git -C "$REPO" rev-parse main)" != "$main0" ]; then
     requeue "${kept[@]}"
-    msg="main moved outside merge_loop or the main checkout has local changes; merges wait. ${out:-}"
-    [ "$msg" = "$blocked" ] || "$REPO/swarm/post.sh" merge "MERGE BLOCKED: $(echo "$msg" | head -4 | tr '\n' ' ' | cut -c1-300)"
-    blocked=$msg
+    continue
+  fi
+  if ! out=$(git -C "$REPO" merge -q --ff-only "$cand" 2>&1); then
+    requeue "${kept[@]}"
+    [ "$out" = "$blocked" ] || "$REPO/swarm/post.sh" merge "MERGE BLOCKED (main checkout has local changes in files the merge touches): $(echo "$out" | head -6 | tr '\n' ' ' | cut -c1-300)"
+    blocked=$out
     sleep 60
     continue
   fi
