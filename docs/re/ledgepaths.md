@@ -154,8 +154,13 @@ flag are inputs:
 - `+0x1c = Norm(T)` with T the 0x310f410 tangent rotated by R's rows (as in the filler), negated when flag.
 - `+0x10 = Side(+0x1c)`.
 
-Port: `PointWorld`, `RefreshEntry(e, R, o)`. Test `ledge_ref` (hooks `lp_ref`, mid-function `lp_refoff` at
-fa9e07 for o).
+Wrappers: 0xfaa060 refreshes when the handle (0x34d2d20) resolves to a transform with byte `+0x5f == 4`;
+0xfaa0a0 sets handle, t, flag, extra (zero for a null pointer) then does the same; 0xfa5260 (assignment)
+releases dst's handle (0x34d2b30), copies handle, flag, t, extra, does the same and clears byte +0x00.
+
+Port: `PointWorld`, `RefreshEntry(e, R, o)`, `UpdateRef` / `SetRef` / `AssignRef` over a `RefLookup`
+(`tslp::LedgeWorld` implements it, o = 0). Test `ledge_ref` (hooks `lp_ref`, mid-function `lp_refoff` at fa9e07
+for o); `ledge_world` checks `AssignRef` on hunter entries.
 
 ## 5 Host objects
 
