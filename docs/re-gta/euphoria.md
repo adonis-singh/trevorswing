@@ -41,13 +41,25 @@ Static RE so far (2026-10-01); the runtime probe is `gta-re/hook/specs/euphoria.
 - Incoming transforms: 0x2112cc0(inst, rdx) from CPed ProcessPhysics (0x1b67e66, also 0x1041f45, 0x1043151,
   0x104321e) writes each part's animated matrix into the current buffer and sets +0x2718, +0x2728 = 0, +0x272c.
 - NM fragment types: 0x1048bd0 loads five by hash through 0x2115b60.
-- Not located yet: the per-frame step (the caller of the behaviour ticks), where GTA switches ped +0x30 to the
-  ragdoll instance `[ped+0x1430]` (`ped-physics.md`), and the path from GTA's message objects into 0x221ed90.
-  The probe records the stacks of the ticks, the handler and the activation for these.
+- Engine pre-step: 0x2116e00(engine, dt) (through 0x2116df0, called at 0x1048479 in 0x10483f0, which has no direct
+  callers). It stores dt at +0x304 and max(dt, 1/60) at +0x308, then calls 0x2130ba0 and 0x2126550.
+- Step: GTA's physics update 0x1049720 (called from 0xc50bf0) calls 0x1049b30(..., dt in xmm1). At 0x104aad2 that
+  calls 0x2116fd0(engine, dt) (through 0x2116fc0), which, for each active character with +0x279f set:
+  - calls 0x1ca2240 on `[[char+0x2590]+0x60]` and 0x1cade40 on `[[char+0x2590]+0x78]` (the RAGE articulated body);
+  - calls 0x2125e90(char), the pre-step;
+  - then, over all characters, runs the behaviour scheduler 0x217f440(manager, dt). Each agent's active list is
+    copied and the behaviours tick in id order, round-robin across agents. A tick vf5(dt) that returns 1 runs
+    again in the next round. Each tick is bracketed by `[[beh+0x38]]` vf1 and 0x218bd60.
+  - Afterwards, for each character: 0x21275c0(char, dt), the character step (7 KB, the limb and effector update),
+    then 0x212b980(char), which writes to the articulated body (0x1cade40, 0x1ca2eb0).
+- Not located yet: where GTA switches ped +0x30 to the ragdoll instance `[ped+0x1430]` (`ped-physics.md`), and the
+  path from GTA's message objects into 0x221ed90. The probe records the stacks of the ticks, the handler and the
+  activation for these.
 
 ## Snapshot
 
 One frame's update replays from: the character (0x2880 B) and what it points to (parts, effectors, limbs), the
 agent's behaviour block and its 32 behaviour objects, the engine fields above, the incoming transforms, the RAGE
 articulated body of the ragdoll instance, and the messages delivered that frame. The capture is the hook `graph`
-dump (all pages reachable from a root) from the character and the instance at the step's entry and exit.
+dump (all pages reachable from a root) from the character and the instance at the entry and exit of the step
+0x2116fd0 (and of the pre-step 0x2116e00).

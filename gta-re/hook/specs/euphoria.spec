@@ -31,18 +31,27 @@ hook nm_params_catchfall 214aef0
   pre regs
   pre stack rsp 0x400
   max_calls_per_frame 8
-# Behaviour ticks (vf5, gta-re/nm_tables.py behaviours); the stack gives the per-frame step's call chain.
+# 0x2116e00(engine, dt): the pre-step. 0x2116fd0(engine, dt): the step of the active characters (the behaviour
+# scheduler 0x217f440, then the character step 0x21275c0 per character).
+hook nm_prestep 2116e00
+  pre regs
+  max_calls_per_frame 8
+hook nm_step 2116fd0
+  pre regs
+  post regs
+  max_calls_per_frame 8
+hook nm_char_step 21275c0
+  pre regs
+  max_calls_per_frame 16
+# Behaviour ticks (vf5, gta-re/nm_tables.py behaviours): which behaviours run, in which order.
 hook nm_tick_dynamicbalancer 21bd050
   pre regs
-  pre stack rsp 0x800
   max_calls_per_frame 4
 hook nm_tick_bodybalance 219a7e0
   pre regs
-  pre stack rsp 0x800
   max_calls_per_frame 4
 hook nm_tick_catchfall 21abc00
   pre regs
-  pre stack rsp 0x800
   max_calls_per_frame 4
 hook nm_tick_headlook 21d11a0
   pre regs
