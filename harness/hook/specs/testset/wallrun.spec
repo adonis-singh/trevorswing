@@ -178,11 +178,11 @@ hook wrx_camxf 2985240
 hook wrx_ovr_650 145e650 
   pre  regs
   post regs
-  callers 1413000-142c000
+  callers 1413000-142c000 1127070-1128633
 hook wrx_ovr_600 145e600 
   pre  regs
   post regs
-  callers 1413000-142c000
+  callers 1413000-142c000 1127070-1128633
 hook wrx_ovr_9b0 145e9b0 
   pre  regs
   post regs
@@ -199,7 +199,7 @@ hook wrx_ovr_0e0 145f0e0
 hook wrx_markup 33ddbe0 
   pre  regs
   post regs
-  callers 1413000-142c000
+  callers 1413000-142c000 1127070-1128633
 hook wrx_lane 146b7c0 
   pre  regs
   post regs
@@ -529,7 +529,7 @@ hook wrx_idle_set 14140a0
   pre  p      rdx 12
   pre  n      r8 12
   post regs
-  callers 1422150-1422f5a
+  callers 1422150-1422f5a 1127070-1128633
 hook wrx_idle_dir 1417eb0
   pre  regs
   pre  v      rdx 12
@@ -567,3 +567,83 @@ hook wrx_refresh_send 3678e20
   pre  regs
   post t108   @rcx+0x108 4
   callers 1423230-14233be
+# TransitionWallRun 0x1127070 (HTM slot +0x5c8, rcx = tm, edx = flags, r8 = direction override or null,
+# r9 = anim, [rsp+0x28] = min speed): the HTM fields +0x700..+0xb20, the .data thresholds 0x99c181c/0x99c1820,
+# and the callee answers (callers 1127070-1128633). 0x145e650/0x145e600, 0x33ddbe0, 0x14140a0 and the lane
+# 0x1423c00 are the wrx_ / wr_lane hooks above; the requests are SSM_RequestState (data r8).
+hook TM_TransitionWallRun 1127070
+  pre  regs
+  pre  stk    rsp 0x30
+  pre  tmf    rcx+0x700 0x420
+  pre  ovr    r8 12
+  pre  g181c  img+0x99c181c 8
+  pre  e38    [rcx+0x50]+0xe38 1
+  pre  m6e0   [[rcx+0x658]+0xf8]+0x6e0 4
+  pre  cmarkup [rcx+0x658]+0x2f8 8
+  post regs
+  post a40    @rcx+0xa40 4
+hook tw_cfg_e0 107e1e0
+  post regs
+  post cfg    rax+0x30 0x50
+  callers 1127070-1128633
+hook tw_cfg_f0 107e1f0
+  post regs
+  post cfg    rax+0x30 0x50
+  callers 1127070-1128633
+hook tw_cfg_200 107e200
+  post regs
+  post cfg    rax+0x30 0x50
+  callers 1127070-1128633
+hook tw_f31010 f31010
+  post regs
+  callers 1127070-1128633
+# 0xf60490(hunter, &point, &normal, &handle, &dir, &vel, range, b17): stack args at rsp+0x28.
+hook tw_attach f60490
+  pre  regs
+  pre  stk    rsp 0x48
+  pre  dir    [rsp+0x28] 12
+  pre  vel    [rsp+0x30] 12
+  post regs
+  post p      @rdx 12
+  post n      @r8 12
+  post h      @r9 4
+  callers 1127070-1128633
+hook tw_hvel f5f170
+  pre  regs
+  pre  v      rdx 12
+  callers 1127070-1128633
+hook tw_hdir f5f140
+  pre  regs
+  pre  d      rdx 12
+  callers 1127070-1128633
+hook tw_xf 3967b0
+  post regs
+  post m      rax 0x30
+  callers 1127070-1128633
+hook tw_rec f58b20
+  pre  regs
+  post regs
+  post rec    rax+0x194 0x94
+  callers 1127070-1128633
+hook tw_validate 113e080
+  pre  regs
+  pre  p      rdx 12
+  pre  n      r8 12
+  pre  v      r9 12
+  post regs
+  callers 1127070-1128633
+hook tw_crawl_up 140cf70
+  pre  regs
+  pre  u      rdx 12
+  callers 1127070-1128633
+hook tw_move_up 14206e0
+  pre  regs
+  pre  u      rdx 12
+  callers 1127070-1128633
+hook tw_consume 1056b90
+  pre  regs
+  callers 1127070-1128633
+hook SSM_RequestState 3676d30
+  pre  regs
+  pre  data   r8 0x100
+  post regs
