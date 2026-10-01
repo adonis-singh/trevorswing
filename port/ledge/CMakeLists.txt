@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE curve.cpp hunter.cpp)
+target_sources(msm2port PRIVATE build.cpp curve.cpp hunter.cpp)

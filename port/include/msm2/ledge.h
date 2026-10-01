@@ -4,6 +4,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "msm2/math.h"
 
@@ -61,6 +62,28 @@ struct CurveXform {
 };
 static_assert(sizeof(CurveXform) == 0xc0 && offsetof(CurveXform, f5c) == 0x5c &&
               offsetof(CurveXform, entity) == 0x68 && offsetof(CurveXform, curve) == 0x80);
+
+// ---- loader curve init -------------------------------------------------------------------------------
+// 0x3116f10: matrix class (bit 2 negative determinant, bit 4 uniform scale, bits 0-1 the middle row) and the
+// row lengths (w column included) as scale.
+uint8_t MatrixClass(const Mat4& m, Vec3* scale);
+
+// A curve transform with the storage its curve points into (not copyable).
+struct CurveObject {
+  CurveXform x{};
+  Spline spline{};
+  std::vector<Vec3> pts, up, coef, splineUp;
+  std::vector<float> seg, samples;
+
+  CurveObject() = default;
+  CurveObject(const CurveObject&) = delete;
+  CurveObject& operator=(const CurveObject&) = delete;
+};
+// Loader curve init 0x29e7c90 on a baked curve record S (LedgePaths entry +0x60, volumes/MSM2_LEDGEPATHS.md):
+// 0x3110b20 with the baked coefficients and segment lengths (n >= 2 only), then 0x2cf5bd0. Bits 5-31 of
+// x.f5c, x.f60, x.f64, x.entity and x.f7c are the caller's (the pool sets type 4, 0x04000000); x.f6c = clock
+// (the global at 0xc10e6f4).
+void InitFromBaked(CurveObject& o, const uint8_t* S, float clock);
 
 // ---- curve queries (local space unless noted) ------------------------------------------------------
 struct SegU {

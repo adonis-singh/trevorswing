@@ -12,5 +12,6 @@ The full session is 14 GB; the slice keeps all `lp_curve` calls and 20-frame win
 
 | Test | Covers |
 |---|---|
+| `ledge_build` | loader curve init 0x29e7c90 (0x3110b20 runtime curve, 0x2cf5bd0 header, 0x3116f10 matrix class) from the baked record |
 | `ledge_curve` | closest point 0x29e7400 / 0x29e7250 / 0x29e75a0 (and the curve functions below them), tangent 0x310f410 |
 | `ledge_fill` | LedgePathHunter list filler 0xfa1bb0 per thread and job: bounds precheck, closest point + tangent + along/perpendicular/vertical tests, side 0xfa5e20, entry 0xfaa110 and its list slot |
