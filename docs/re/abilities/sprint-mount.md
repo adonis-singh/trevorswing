@@ -196,3 +196,15 @@ root). The vault variant puts the camera target there and, with +0x2a2, updates 
 (FollowModifierTargetFacing 0xae74670, 0x9ad7c0 / 0x105fce0) toward the slerped direction. Otherwise the
 durations fill once (+0x25c zero), and the camera target moves to the target basis in xz at the bone height by
 dt / remaining time of the clip sequence (0 while a turn clip is pending in the lead-in or turn).
+
+## Recordings
+
+harness/hook/specs/testset/sprint_mount.spec hooks the 11 state functions (sm_*) and every engine callee of both
+worlds, limited by `callers` to the state code: processor 0x1318650-0x131b11b and 0x131da30-0x131dcaf (smp_*),
+driver 0x131b150-0x131d83a and 0x131dce0-0x131dfd4 (smd_*), plus the base update 0x1220dd0 for the three calls
+that return into it (0x1219370, 0x3256ed0, 0x1220ba0; the camera blend vf20 and 0x1220840 are tail jumps). The
+driver update hook is 0x131d2a0, called by both batches A (0x131cbe0, ToVault 0x131e020) with dt already scaled;
+it ends with a tail jump to IssueDismountCollision 0x131cdb0, so the hook's post record follows the probes. No
+other call leaves the four ranges by a tail jump. The processor update's pending-transition peek calls the
+driver's vf12 (CheckTransitions) through the SprintMountLocal component, so sm_dcheck also appears nested in
+sm_pupdate. Replay test: tests/state/sprint_mount_test.cpp (`state_sprint_mount`).
