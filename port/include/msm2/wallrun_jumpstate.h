@@ -125,6 +125,9 @@ void JumpOnExit(WallRunJumpLocalCalls& c);
 // One driver of the batch 0x141b790 (skipped unless batch_flags bit 0 is set and bit 1 clear): the motion step
 // with dt * time_scale, the action message, and fall_time.
 void JumpUpdate(WallRunJumpLocal& d, float dt, WallRunJumpLocalCalls& c);
+// One driver of the batch 0x141b990: vf19 (0x1415710 with dt * time_scale, which vf19 ignores) under the same
+// flags.
+void JumpRefresh(WallRunJumpLocal& d, WallRunJumpLocalCalls& c);
 
 static_assert(offsetof(WallRunJumpLocal, actor) == 0x10);
 static_assert(offsetof(WallRunJumpLocal, time_scale) == 0x18);

@@ -12,6 +12,7 @@
 //   0x141b5a0 OnExit (base 0x1414280 real; 0x119f330, the ability unlock, 0xf20c50 and 0xf74590 stubbed)
 //   0x141b790 batch over several drivers (motion and memset 0x3133b60 real; 0x3093b20, 0x3505730, 0x3678bf0
 //     stubbed)
+//   0x141b990 batch (0x1415710 and vf19 real)
 // Needs the game files. Usage: wallrun_jumpstate_oracle <recordings dir> <test set file> [cases]
 #include <cmath>
 #include <cstdio>
@@ -552,12 +553,13 @@ int main(int argc, char** argv) {
   auto o_enter = o.fn<MSABI void (*)(void*, const void*)>(0x141afb0);
   auto o_exit = o.fn<MSABI void (*)(void*, uint64_t)>(0x141b5a0);
   auto o_batch = o.fn<MSABI void (*)(void* const*, int, float)>(0x141b790);
+  auto o_batch_b = o.fn<MSABI void (*)(void* const*, int, float)>(0x141b990);
   auto o_reenter =
       o.fn<MSABI bool (*)(void*, const Vec3*, const Vec3*, uint32_t, const Vec3*, const WallRunReentryOptions*)>(
           0x1414610);
 
   const Boundary bnd = find_boundary();
-  int n_sent = 0, n_held = 0;
+  int n_sent = 0, n_held = 0, n_refresh = 0;
   int n_landing = 0, n_clamped = 0, n_switch = 0, n_ct = 0, n_ct_req = 0, n_ct_fall = 0, n_re = 0, n_re_req = 0;
   auto has_call = [](Call k) {
     for (size_t j = 0; j + 4 <= c.log[1].size(); ++j)
@@ -791,9 +793,23 @@ int main(int argc, char** argv) {
       for (int j = 0; j < 3; ++j) k.eq_bytes(bytes(b[j]), bytes(a[j]), "0x141b790 driver", i);
       k.eq_bytes(c.log[0], c.log[1], "0x141b790 calls", i);
       n_sent += has_call(kSend);
+
+      // 0x141b990 on the drivers the batch above left.
+      for (int who = 0; who < 2; ++who) c.log[who].clear();
+      c.entity = r.chance(80);
+      for (int j = 0; j < 3; ++j) b[j] = a[j];
+      o_batch_b(ap, 3, dt);
+      for (int j = 0; j < 3; ++j) {
+        static Port port;
+        JumpRefresh(b[j], port);
+        k.eq_bytes(bytes(b[j]), bytes(a[j]), "0x141b990 driver", i);
+      }
+      k.eq_bytes(c.log[0], c.log[1], "0x141b990 calls", i);
+      n_refresh += has_call(kEntity);
     }
   }
-  std::fprintf(stderr, "0x141afb0: %d held; 0x141b790: %d iterations with a send\n", n_held, n_sent);
+  std::fprintf(stderr, "0x141afb0: %d held; 0x141b790: %d iterations with a send; 0x141b990: %d with a frame\n",
+               n_held, n_sent, n_refresh);
   std::fprintf(stderr, "0x141ba30: %d gravity switches, %d landing checks, %d clamped\n", n_switch, n_landing,
                n_clamped);
   std::fprintf(stderr, "0x141b0d0: %d true, %d wall run requests, %d falls; 0x1414610: %d true, %d requests\n", n_ct,

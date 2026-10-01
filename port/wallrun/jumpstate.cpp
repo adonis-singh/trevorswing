@@ -1,4 +1,4 @@
-// HeroStateWallRunJumpLocal: OnEnter 0x141afb0, OnExit 0x141b5a0, batch 0x141b790, motion 0x141ba30,
+// HeroStateWallRunJumpLocal: OnEnter 0x141afb0, OnExit 0x141b5a0, batches 0x141b790 / 0x141b990, motion 0x141ba30,
 // CheckTransitions 0x141b0d0 with 0x141bf00, vf19 0x141b5f0.
 // Every product and sum is in the original's instruction order (operand order decides which NaN survives).
 #include "msm2/wallrun.h"
@@ -170,6 +170,11 @@ void JumpUpdate(WallRunJumpLocal& d, float dt, WallRunJumpLocalCalls& c) {
   const Mat4* m = c.ActorMatrix();
   c.SendJumpAction(disp, m ? Vec3{m->r[2].x, m->r[2].y, m->r[2].z} : Vec3{0.0f, 0.0f, 1.0f}, d.grav);
   d.fall_time = c.InPhase() ? float(t + sf(d.fall_time)) : 0.0f;
+}
+
+void JumpRefresh(WallRunJumpLocal& d, WallRunJumpLocalCalls& c) {
+  if ((d.batch_flags & 2) || !(d.batch_flags & 1)) return;
+  JumpFrame(d, c);
 }
 
 }  // namespace msm2::wallrun
