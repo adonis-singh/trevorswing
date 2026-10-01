@@ -308,12 +308,42 @@ struct Replay : anim::AnimGraph, ProcEngine {
   }
   void TargetNotify() override { fail(frame, "TargetNotify"); }
   void MoverTimeScales() override { tscale.pop(frame, "time scales not recorded"); }
-  Layer0Inst Layer0Instance() override { fail(frame, "0x28b6720 layer 0 instance not recorded"); }
-  RootDelta ClipRootDelta() override { fail(frame, "0x28cbcf0 not recorded"); }
-  RootDelta Layer0Root(float, float) override { fail(frame, "0x28cbdd0 not recorded"); }
-  RootDelta GraphRoot(float, float) override { fail(frame, "0x28cbd60 not recorded"); }
-  Vec3 ActorPosition() override { fail(frame, "0x29ba760 not recorded"); }
-  void WallNormalSet(const Vec3&) override { fail(frame, "0x10bb390 not recorded"); }
+  // HeroStateZipToWall planted motion (launch_wall.spec: pz_winst, pz_wclip, pz_wrest, pz_lroot, pz_lpos inside
+  // pz_motion; the normal set 0x10bb390 from pz_motion's post dump of hero component +0xea0/+0xeac).
+  Queue winst, wclipd, wrest, groot, lpos;
+  const ts::Call* wmotion = nullptr;
+  Layer0Inst Layer0Instance() override {
+    auto d = winst.pop(frame, "0x28b6720 layer 0 instance not recorded")->post_dump("inst");
+    return {ts::at<float>(d, 0), ts::at<float>(d, 0x10), ts::at<float>(d, 0x14)};
+  }
+  RootDelta ClipRootDelta() override {
+    auto d = wclipd.pop(frame, "0x28cbcf0 not recorded")->post_dump("d");
+    return {ts::at<Quat>(d, 4), ts::at<Vec3>(d, 0x14)};
+  }
+  RootDelta Layer0Root(float t0, float t1) override {
+    const ts::Call* c = wrest.pop(frame, "0x28cbdd0 not recorded");
+    chk->eq_f32(t0, c->pre_regs().xmm_f(3), "layer 0 root t0", frame);
+    chk->eq_f32(t1, ts::at<float>(c->pre_dump("stk"), 0x28), "layer 0 root t1", frame);
+    auto d = c->post_dump("d");
+    return {ts::at<Quat>(d, 4), ts::at<Vec3>(d, 0x14)};
+  }
+  RootDelta GraphRoot(float t0, float t1) override {
+    const ts::Call* c = groot.pop(frame, "0x28cbd60 not recorded");
+    chk->eq_f32(t0, c->pre_regs().xmm_f(2), "graph root t0", frame);
+    chk->eq_f32(t1, c->pre_regs().xmm_f(3), "graph root t1", frame);
+    auto d = c->post_dump("d");
+    return {ts::at<Quat>(d, 4), ts::at<Vec3>(d, 0x14)};
+  }
+  Vec3 ActorPosition() override { return ts::at<Vec3>(lpos.pop(frame, "0x29ba760 not recorded")->post_dump("p"), 0); }
+  void WallNormalSet(const Vec3& n) override {
+    if (!wmotion) fail(frame, "0x10bb390 not recorded");
+    auto d = wmotion->post_dump("comp");
+    for (size_t o : {size_t(0), size_t(12)}) {
+      chk->eq_f32(n.x, ts::at<float>(d, o), "wall normal x", frame);
+      chk->eq_f32(n.y, ts::at<float>(d, o + 4), "wall normal y", frame);
+      chk->eq_f32(n.z, ts::at<float>(d, o + 8), "wall normal z", frame);
+    }
+  }
   size_t nFace = 0;
   void GraphRootPose(Quat* q, Vec3* t) override {
     auto d = align->pre_dump("gpose");
@@ -375,7 +405,7 @@ struct Replay : anim::AnimGraph, ProcEngine {
 #define Q(x) if (!x.done()) return #x;
     Q(ldur) Q(ttt) Q(setrate) Q(setup) Q(request) Q(iflag) Q(attach) Q(height) Q(hash) Q(warp) Q(tpt) Q(ltime)
     Q(lroot) Q(tis) Q(pready) Q(pres) Q(face) Q(hold) Q(hmove) Q(mmove) Q(tscale) Q(ghash) Q(wclip) Q(fdone)
-    Q(kind) Q(tip)
+    Q(kind) Q(tip) Q(winst) Q(wclipd) Q(wrest) Q(groot) Q(lpos)
 #undef Q
     if (warpSet && warpq.n != warpq.root.size()) return "warp root";
     return nullptr;
