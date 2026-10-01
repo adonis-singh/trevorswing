@@ -202,6 +202,8 @@ void SharedActivate(CrawlShared& s, SharedWorld& w);                         // 
 void SharedOnEnter(CrawlShared& s, uint32_t entity, SharedWorld& w);         // vf11 0x13da200 (+0x13dc9e0)
 void SharedRefresh(CrawlShared& s, SharedWorld& w);                          // vf20 0x13da480
 void SharedOnExit(const SharedExit& x, SharedWorld& w);                      // vf13 0x13da330 (+0x13da720)
+// 0x13da720: leaving the crawl for a state that is not crawl related (z bias, HMM velocity and mode, up).
+void LeaveCrawl(const SharedExit& x, SharedWorld& w);
 void IkOn(SharedWorld& w);                                                   // 0x13db050
 void IkOff(SharedWorld& w);                                                  // 0x13daa60
 

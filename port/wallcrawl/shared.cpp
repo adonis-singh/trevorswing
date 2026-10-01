@@ -41,7 +41,8 @@ void ZBiasTail(bool crawl, uint8_t mode, SharedWorld& w) {
   w.LodLimit(false);
 }
 
-// 0x13da720: leaving the crawl for a state that is not crawl related.
+}  // namespace
+
 void LeaveCrawl(const SharedExit& x, SharedWorld& w) {
   w.ZBias(0);
   w.PointerCacheClear4000();
@@ -60,6 +61,8 @@ void LeaveCrawl(const SharedExit& x, SharedWorld& w) {
   }
   w.LodLimit(true);
 }
+
+namespace {
 
 const uint32_t kIkChains[4] = {0x6c8e2082, 0x96811de1, 0xbb15a07f, 0xa8a6e397};
 

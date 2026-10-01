@@ -123,6 +123,11 @@ public:
     bool crawlAttach(const Vec3& origin, const Vec3& dir, float range, Vec3* point, uint32_t* entity,
                      WallProbeWorld& w);
     bool validCrawlPoint(const Vec3& pos, const Vec3& off, WallProbeWorld& w);
+    // Wall crawl surface test 0xf5fd80 (the crawl air entry 0x112bed0 calls it with needShape 1, range 2).
+    bool crawlSurface(const Vec3& actorUp, uint8_t moveMode, bool needShape, float range,
+                      msm2::wallprobe::AttachHit* out, WallProbeWorld& w) {
+        return msm2::wallprobe::crawl_surface_test(*h_, w, *out, actorUp, moveMode, needShape, range);
+    }
     const msm2::wallprobe::WallHunter& state() const { return *h_; }
 
 private:

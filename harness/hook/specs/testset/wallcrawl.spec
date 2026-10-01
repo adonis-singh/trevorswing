@@ -62,7 +62,7 @@ hook wc_move_m 13eb1f0
   pre  o118p  rcx+0x118 8
   pre  objm   [rcx+0x118]+0x80 8
   pre  spdn   [img+0x9e9ba70]+0xc 4
-  pre  spdtbl [[img+0x9e9ba70]+0x20] 0x80
+  pre  spdtbl [[img+0x9e9ba70]+0x20]-4 0x84
   post drv    @rcx 0x2a8
 hook wc_move_28 13ec700
   pre  regs
@@ -158,6 +158,7 @@ hook wc_root 28cbdd0
   callers 13da000-13f4000
   pre  regs
   pre  t1     rsp+0x28 4
+  pre  ent    rdx 0x470
   post out    @r8 0x20
 hook wc_facemode 10bac40
   callers 13da000-13f4000

@@ -1,0 +1,280 @@
+// GTA host wall crawl (gta/plugin/src/msm2host/wallcrawl.cpp) on Linux over a box world: a building face at z = 0
+// (normal -z, 30 m high) and the ground, with the hero graph of GraphSwingAnim(data/anim/graph). The hero jumps at
+// the face holding the stick toward it; the air entry 0x112bed0 must take the face (HeroStateWallCrawlEnter), the
+// crawl must reach Move with the hero's up turned to the face normal, keep the hero on the face and climb it; over
+// the top edge it leaves through ToFall (ToStand needs WallCornerHunter, not on the host). A second climb taps A and
+// must leave through ToJump into the host's jump, away from the face.
+// Usage: wallcrawl_host <tuning .twc> <buttons .tbc> <graph dir>   (WC_DEBUG=1 prints the crawl state per frame)
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "recording.h"
+#include "swing_anim_graph.h"
+#include "wallcrawl.h"
+
+using namespace msm2host;
+namespace st = msm2::state;
+
+namespace {
+
+struct Box {
+  Vec3 lo, hi;
+};
+
+// Segment a->b against boxes grown by `r` (sphere sweep as a ray against the Minkowski box); nearest entry.
+class BoxWorld final : public World {
+public:
+  std::vector<Box> boxes;
+  void gather(Vec3, float, std::vector<Volume>&) override { std::abort(); }
+  bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return cast(a, b, 0.0f, hit); }
+  bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override { return cast(a, b, r, hit); }
+  Mat4 entityTransform(int) override { std::abort(); }
+  void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override { std::abort(); }
+
+private:
+  bool cast(const Vec3& a, const Vec3& b, float r, RayHit& hit) const {
+    const float d[3] = {b.x - a.x, b.y - a.y, b.z - a.z}, o[3] = {a.x, a.y, a.z};
+    const float len = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    bool found = false;
+    float best = 2.0f;
+    for (const Box& x : boxes) {
+      const float lo[3] = {x.lo.x - r, x.lo.y - r, x.lo.z - r}, hi[3] = {x.hi.x + r, x.hi.y + r, x.hi.z + r};
+      float t0 = 0.0f, t1 = 1.0f;
+      int axis = -1;
+      float sign = 0.0f;
+      bool miss = false;
+      for (int k = 0; k < 3 && !miss; k++) {
+        if (std::fabs(d[k]) < 1e-9f) {
+          miss = o[k] < lo[k] || o[k] > hi[k];
+          continue;
+        }
+        float ta = (lo[k] - o[k]) / d[k], tb = (hi[k] - o[k]) / d[k];
+        float s = -1.0f;
+        if (ta > tb) std::swap(ta, tb), s = 1.0f;
+        if (ta > t0) t0 = ta, axis = k, sign = s;
+        t1 = std::fmin(t1, tb);
+        miss = t0 > t1;
+      }
+      if (miss || axis < 0 || t0 >= best) continue;
+      found = true;
+      best = t0;
+      float nv[3] = {};
+      nv[axis] = sign;
+      const Vec3 n = {nv[0], nv[1], nv[2]};
+      const Vec3 c = {o[0] + d[0] * t0, o[1] + d[1] * t0, o[2] + d[2] * t0};
+      hit.normal = n;
+      hit.pos = {c.x - n.x * r, c.y - n.y * r, c.z - n.z * r};
+      hit.dist = t0 * len;
+      hit.entity = 0;
+      hit.vehicleBox = false;
+    }
+    return found;
+  }
+};
+
+const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 3, -6, 1}}};
+
+struct InputHost final : TmInputHost {
+  int32_t mode = 2;
+  msm2::Mat3 camera() override {
+    return {{{kCamera.r[0].x, kCamera.r[0].y, kCamera.r[0].z},
+             {kCamera.r[1].x, kCamera.r[1].y, kCamera.r[1].z},
+             {kCamera.r[2].x, kCamera.r[2].y, kCamera.r[2].z}}};
+  }
+  msm2::Vec3 up() override { return {0, 1, 0}; }
+  uint32_t macroFlags() override { return 0; }
+  bool macroF82() override { return false; }
+  void lockMask(uint32_t out[4]) override { std::memset(out, 0, 16); }
+  void addLock(uint32_t, uint32_t, float) override {}
+  bool localF134Clear() override { return true; }
+  bool cacheF1c0() override { return false; }
+  bool gate() override { return false; }
+  bool wingsuitInputTest() override { return false; }
+  bool abilityBusy(uint32_t) override { return false; }
+  int32_t moverMode() override { return mode; }
+  bool inAirTrick() override { return false; }
+};
+
+struct Host final : WallCrawlHost {
+  int locks = 0, jumps = 0, falls = 0, swingJumps = 0, grounds = 0;
+  Vec3 jumpUp{}, jumpVel{};
+  float heroGravity() override { return -20.0f; }
+  void lock(bool on) override { locks += on ? 1 : -1; }
+  bool jump(const Vec3& up, const Vec3& vel) override {
+    jumps++;
+    jumpUp = up, jumpVel = vel;
+    return true;
+  }
+  bool fall(const Vec3&, const st::FallRequest&) override {
+    falls++;
+    return true;
+  }
+  bool swingJump(float) override {
+    swingJumps++;
+    return true;
+  }
+  bool ground() override {
+    grounds++;
+    return true;
+  }
+};
+
+Mat4 heroMatrix(const Vec3& p, const Vec3& fwd) {
+  const Vec3 f = Norm(Vec3{fwd.x, 0.0f, fwd.z});
+  return {{{f.z, 0, -f.x, 0}, {0, 1, 0, 0}, {f.x, 0, f.z, 0}, {p.x, p.y, p.z, 1}}};
+}
+
+const char* name(HostWallCrawl::State s) {
+  static const char* n[] = {"None", "Enter", "Idle", "Move", "ToJump", "ToFall"};
+  return n[int(s)];
+}
+
+struct Run {
+  int entryFrame = -1, moveFrame = -1, exitFrame = -1, crawlFrames = 0, farFrames = 0;
+  float entryY = 0, topY = -1e30f, maxZ = -1e30f, minZ = 1e30f, minUpDot = 1e30f;
+  HostWallCrawl::State exitState = HostWallCrawl::State::None;
+};
+
+// One jump at the face; pressJumpAfter > 0 taps A that many frames after Move starts. inputNow is the input clock,
+// which keeps running across runs (the button cache keeps its times).
+Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInput& input, double& inputNow,
+        SwingAnim& anim, Host& h, int pressJumpAfter) {
+  InputHost ih;
+  st::TransitionManager tm{};
+  wc.reset();
+  hunter.reset();
+  Vec3 pos = {0.0f, 2.0f, -3.0f}, vel = {0.0f, 6.0f, 5.0f}, fwd = {0, 0, 1};
+  Mat4 hero = heroMatrix(pos, fwd);
+  const float dt = 1.0f / 30.0f;
+  double now = 100.0;
+  float a8c = 10.0f, af0 = 0.0f;
+  Run r;
+  for (int i = 0; i < 400; i++) {
+    now += dt, inputNow += dt;
+    const bool pressA = pressJumpAfter > 0 && r.moveFrame >= 0 && i == r.moveFrame + pressJumpAfter;
+    input.frame(RawPad{uint16_t(pressA ? 0x1000 : 0), 0, 0, 0, 32767, 0, 0}, inputNow, dt);
+    std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x6e0, &hero, sizeof hero);
+    const Vec3 camFwd = {0, 0, 1};
+    std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x740, &camFwd, 12);
+    tm.heroVel = vel;
+    // TmUpdate 0x113cf10's +0xa8c (time since a ground jump) and +0xaf0 (time +0xaf4 stayed set).
+    uint8_t af4;
+    std::memcpy(&af4, reinterpret_cast<uint8_t*>(&tm) + 0xaf4, 1);
+    a8c += dt;
+    af0 = af4 ? af0 + dt : 0.0f;
+    af4 = 0;
+    std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0xa8c, &a8c, 4);
+    std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0xaf0, &af0, 4);
+    std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0xaf4, &af4, 1);
+    st::FrameClock clk{};
+    clk.now = now, clk.frameDt = dt, clk.inputDt = dt, clk.frameValue = float(i);
+    ih.mode = wc.active() ? 0 : 2;
+    input.update(tm, clk, ih);
+    anim.frameStart(dt);
+
+    msm2::wallprobe::HunterInput hin{};
+    hin.actor = hero;
+    hin.stick = {0, 0, 1};
+    hin.stickMag = 1.0f;
+    hin.vel = hin.vel1 = vel;
+    hin.moveMode = uint8_t(ih.mode);
+    hin.groundValid = 1;
+    hin.groundHeight = 0.0f;
+    hin.hasShapeConfig = true;
+    hin.shapeConfig = kCrawlShapeRadius;
+    pw.actor = pos;
+    hunter.frame(hin, {}, pw);
+    WallCrawlFrame f{now, dt, uint32_t(i), hero, vel, kCamera, &tm, &input, &ih};
+    bool crawling = false;
+    if (!wc.active()) {
+      if (r.exitFrame < 0 && wc.airEntry(f, h)) {
+        r.entryFrame = i;
+        r.entryY = pos.y;
+        crawling = true;
+      }
+    } else if (wc.frame(f, h)) {
+      crawling = true;
+    } else {
+      r.exitFrame = i;
+    }
+    if (crawling) {
+      if (wc.state() == HostWallCrawl::State::Move && r.moveFrame < 0) r.moveFrame = i;
+      r.exitState = wc.state();
+      hero = wc.pose();
+      pos = {hero.r[3].x, hero.r[3].y, hero.r[3].z};
+      vel = wc.velocity();
+      r.crawlFrames++;
+      if (std::getenv("WC_DEBUG"))
+        std::fprintf(stderr, "%d %s pos (%.3f %.3f %.3f) up (%.2f %.2f %.2f) fwd (%.2f %.2f %.2f) vel (%.2f %.2f %.2f)\n",
+                     i, name(wc.state()), pos.x, pos.y, pos.z, hero.r[1].x, hero.r[1].y, hero.r[1].z, hero.r[2].x,
+                     hero.r[2].y, hero.r[2].z, vel.x, vel.y, vel.z);
+      if (wc.state() == HostWallCrawl::State::Idle || wc.state() == HostWallCrawl::State::Move) {
+        r.topY = std::fmax(r.topY, pos.y);
+        r.maxZ = std::fmax(r.maxZ, pos.z);
+        r.minZ = std::fmin(r.minZ, pos.z);
+        r.farFrames += pos.z < -1.0f || pos.z > 0.01f;
+        r.minUpDot = std::fmin(r.minUpDot, -hero.r[1].z);
+      }
+    } else if (r.exitFrame >= 0) {
+      break;
+    } else {
+      vel.y -= 20.0f * dt;
+      pos = pos + vel * dt;
+      // The hero stops 0.55 m off the face: inside the entry's 0.66 m, outside the hunter's 0.3 m shape sweep.
+      if (pos.z > -0.55f) pos.z = -0.55f, vel.z = 0.0f;
+      if (pos.y < 0.0f) pos.y = 0.0f, vel.y = 0.0f;
+      hero = heroMatrix(pos, fwd);
+    }
+  }
+  return r;
+}
+
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  ts::set_game_mxcsr();
+  ts::Checker k{"wallcrawl host"};
+  if (argc != 4) {
+    std::fprintf(stderr, "usage: wallcrawl_host wallcrawl.twc buttons.tbc data/anim/graph\n");
+    return 2;
+  }
+  BoxWorld boxes;
+  boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, {{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
+  HostTmInput input(argv[2]);
+  GraphSwingAnim anim(argv[3]);
+  HostWallHunter hunter;
+  WallProbeWorld pw;
+  pw.world = &boxes;
+  HostWallCrawl wc(argv[1], boxes, anim, hunter, pw);
+  double inputNow = input.startTime();
+
+  Host h;
+  const Run a = run(wc, hunter, pw, input, inputNow, anim, h, 0);
+  std::printf("climb: entry frame %d at y %.2f, Move from frame %d, %d crawl frames, top y %.2f, z %.3f..%.3f, %d "
+              "frames off the face, min up . -z %.3f, exit frame %d (%s), locks %d, jumps %d, falls %d, grounds %d\n",
+              a.entryFrame, a.entryY, a.moveFrame, a.crawlFrames, a.topY, a.minZ, a.maxZ, a.farFrames, a.minUpDot,
+              a.exitFrame, name(a.exitState), h.locks, h.jumps, h.falls, h.grounds);
+  k.eq_u32(a.entryFrame >= 0, 1, "air entry takes the face", 0);
+  k.eq_u32(a.moveFrame > a.entryFrame, 1, "the crawl reaches Move", 0);
+  k.eq_u32(a.topY > a.entryY + 2.0f, 1, "hero climbs the face", 0);
+  k.eq_u32(a.farFrames, 0, "hero stays on the face", 0);
+  k.eq_u32(a.minUpDot > 0.9f, 1, "hero up along the face normal", 0);
+  k.eq_u32(a.exitState == HostWallCrawl::State::ToFall && h.falls == 1, 1, "over the top edge: ToFall", 0);
+
+  Host j;
+  const Run b = run(wc, hunter, pw, input, inputNow, anim, j, 10);
+  std::printf("jump: Move from frame %d, exit frame %d (%s), jumps %d, up (%.2f, %.2f, %.2f), vel (%.2f, %.2f, %.2f), "
+              "locks %d\n",
+              b.moveFrame, b.exitFrame, name(b.exitState), j.jumps, j.jumpUp.x, j.jumpUp.y, j.jumpUp.z, j.jumpVel.x,
+              j.jumpVel.y, j.jumpVel.z, j.locks);
+  k.eq_u32(b.exitState == HostWallCrawl::State::ToJump, 1, "A leaves through ToJump", 0);
+  k.eq_u32(j.jumps, 1, "host jump requested", 0);
+  k.eq_u32(j.jumpVel.z < 0.0f, 1, "jump away from the face", 0);
+  k.eq_u32(j.locks, 0, "ability lock released", 0);
+  return k.report();
+}
