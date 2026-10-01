@@ -6,6 +6,8 @@
 Tests registered as `<exe> <recordings dir> <testset file>` run once per session, with a recordings root that
 holds only that session: `<out>/roots/<s>/` mirrors data/ (every entry symlinked, so `<recordings>/../msm2` still
 resolves) except `recordings/`, which contains only `testset/<s>` (no dev/), plus a one-line test set file.
+`testset/<s>` links to the session directory as resolved at start, so a run keeps its set when
+data/recordings/testset moves.
 Sessions are the outer loop, so each recording is read from disk once while every test runs on it. Other tests
 (oracle sweeps, the GTA set) run once with their registered command.
 
@@ -134,7 +136,8 @@ def main():
                               "first": ["not built"]}}
 
     prior = json.loads(Path(a.anon_from).read_text()) if a.anon_from else {}
-    size_mb = {s.split("/")[-1]: (rec_dir / s / "rec.bin").stat().st_size / 2**20 for s in sessions} if per else {}
+    src = {s: (rec_dir / s).resolve() for s in sessions} if per else {}
+    size_mb = {s.split("/")[-1]: (src[s] / "rec.bin").stat().st_size / 2**20 for s in src}
 
     def light(n, name):
         # The record index grows with the session, so the peak per MB of rec.bin, from runs that got as far as
@@ -156,7 +159,7 @@ def main():
             (root / Path(s).parent).mkdir(parents=True, exist_ok=True)
             link = root / s
             if not link.is_symlink():
-                link.symlink_to(rec_dir / s)
+                link.symlink_to(src[s])
             (base / "testset.txt").write_text(s + "\n")
             (out / "runs" / name).mkdir(parents=True, exist_ok=True)
             batch = {(light_pool if light(n, name) else pool).submit(
