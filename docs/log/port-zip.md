@@ -16,8 +16,9 @@
   HEAD); binaries in `data/scratch/port-zip/build/tests/`. Check `grep -iE "error|FAILED"` on its output.
   Before posting a commit: `tools/headcheck.sh`.
 - Tests: zip_enter, zip_driver, zip_check, zip_exit, zip_motion, zip_probes, zip_target, zip_td, zip_oracle,
-  zip_mgr, zip_ctx, zip_ctxnum, zip_perch, zip_lcrest, zip_host (HostZip chained over a session), crest_host
-  (LS scenarios), tracker (tests/tracker). All run on `tests/testset.txt` except crest_host (LS files).
+  zip_mgr, zip_ctx, zip_ctxnum, zip_perch, zip_lcrest, zip_host (HostZip chained over a session), zip_stick_lock
+  (HostStickLock; sessions with zip.spec `stk_*`, dev/zip_back and later), crest_host (LS scenarios), tracker
+  (tests/tracker). All run on `tests/testset.txt` except crest_host (LS files).
 - dev/tracker-1 (web_zip pad, Miles, 04:20) is the only session with tracker.spec and the first with both the
   manager hooks and the context head/tail dumps: zip_host and tracker pass on it with 0 mismatches.
 - zip_host tuning `data/gta/tuning/zip.tzt` (TSZIP004: no camera values, they are ZipFrame inputs now) from
@@ -53,6 +54,21 @@
   every zip test, zip_perch (zip_perch.spec is in the test-set union since 194ccea), zip_lcrest, zip_host and tracker
   on the next test set. 0x11429c0 is parked (webzip.md 3.4: no hosted reader). Uncovered tracker branches: the
   +0x76c fall-mode lock, FallMomentum's long branch (+0xc04/+0xc0c).
+
+## 2026-10-01 19:45 — Zip camera on the host, stick lock HeroInputWorldLockToAngle
+
+- HostZip drives the zip camera through `ZipCameraHost` (zip.h; ported.cpp's ZipCameraImpl over ZipCamera):
+  vf19 entry and re-aim (0x105e270 true on the host), vf21 exit with the ported tweak test. zip_host no longer
+  masks `+0x310` / `+0x28c`; it answers the camera from the recorded vf19 matrix (RecCamera).
+- Stick lock (class 0xb2620d0): port `msm2/zip_stick_lock.h` (set 0x145f1f0, read 0x145e9d0, batch update
+  0x145c210), exe oracle `zip_oracle_stick_lock` 1,000,000 cases. Recorded with zip.spec `stk_*` on
+  `zip_back.pad` (dev/zip_back 19:08, dev/zip_back2 19:18, Miles). The swing's renewal (weight 500, remove 1)
+  is removed by the update or at the first hero state change after its frame (4 of 4 swing exits in zip_back2),
+  not at frame end. Host `HostStickLock`, owned by HostZip (`stickLock()`, run by `stateChanged`).
+- Tests: zip_stick_lock (HostStickLock over both sessions) 17,620 checks, 0 mismatches; arming the removal at the
+  set gives 18. zip_host on the 17:27 set + both: query 4,679,277 / start 112,299 / zip 56,750 / target
+  1,053,138, 0 mismatches, 122 re-aims and exits, 15 exit stick locks (dir and angle) equal.
+- ported.cpp / air.h / air.cpp / air_host.cpp hunks (swing-host's): `data/scratch/port-zip/lock/host.patch`.
 
 ## 2026-10-01 13:05 — HTM +0xa7c / +0x801 / +0xae0 as zip inputs
 

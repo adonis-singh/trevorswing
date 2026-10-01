@@ -751,6 +751,8 @@ msm2::Quat HostAirMotionEnv::AnimRot(float t0, float t1) {
 
 Vec3 HostAirMotionEnv::StickTurn(const Vec3& dir, const Mat4& cam) { return msm2::zip::StickCone(dir, cam, 0.7853982f); }
 
+void HostAirMotionEnv::StickOverride(Vec3* dir) { f_.stickLock->read(*dir); }
+
 Vec3 HostAirMotionEnv::PlatformVel(uint64_t) { unhosted("moving platform"); }
 
 // 0xf30e80 and 0xf2fce0: tracker +0x76d bit 2 and the gravity +0x158, both from its fall-speed update.
