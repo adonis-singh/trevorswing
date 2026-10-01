@@ -465,4 +465,21 @@ const z::WebZipProc& HostZip::processor() const { return m_->p; }
 const z::ZipEntry* HostZip::entry() const { return m_->entry.valid ? &m_->entry : nullptr; }
 uint32_t HostZip::speedStacks() const { return m_->mgr.c50 + m_->mgr.c4c + m_->mgr.c48; }
 
+void HostLedgeCrest::enter(const uint8_t (&td)[0x54], const Mat4& hero, LedgeCrestHost& h) {
+    p_ = {};
+    d_ = {};
+    z::LedgeCrestProcEnter(p_, td, hero, h);
+    z::LedgeCrestDrvEnter(d_, td);
+}
+
+bool HostLedgeCrest::check(const Vec3& heroPos, LedgeCrestHost& h) { return z::LedgeCrestCheck(d_, p_, heroPos, h, h); }
+
+Vec3 HostLedgeCrest::motion(float dt, const Mat4& hero, float mover74, float radius, LedgeCrestHost& h) {
+    return z::LedgeCrestMotion(p_, dt, hero, mover74, radius, h);
+}
+
+void HostLedgeCrest::exit(msm2::tracker::Tracker& trk, msm2::tracker::TrackerHost& th) {
+    msm2::tracker::SetReleaseBlend(trk, th, z::LedgeCrestExitBlend(d_), d_.blend);
+}
+
 }  // namespace msm2host

@@ -10,11 +10,12 @@
 // Collision queries resolve at issue time over World::ray / World::sweep (MSM2 reads them a frame later).
 // Configs and the first-entry images come from a snapshot of MSM2 recordings (tools/zip_tuning.py).
 //
-// Not MSM2 here (each marked STAND-IN in zip.cpp): the tracker's momentum reward 0xf37ca0 and its 0xf329f0 and
-// 0xf33110 updates (tracker not ported; its state comes in through ZipFrame), the camera side of the entry effects
-// (HeroCameraManager; its modes come in through ZipFrame), root motion (no animation graph: +0x1bd zips move
-// without the clip's displacement). Paths the host cannot take throw: the force-return dodge (+0x2fd), zip points
-// and the zip-point list, swimming.
+// HostLedgeCrest runs HeroStateLedgeCrest (port/zip/ledge_crest.cpp), the vault a granted CrestHost::LedgeCrest
+// starts, until it hands over to HeroStateJump.
+// Not MSM2 here (each marked STAND-IN in zip.cpp): the camera side of the entry effects (HeroCameraManager; its
+// modes come in through ZipFrame), root motion (no animation graph: +0x1bd zips move without the clip's
+// displacement). Paths the host cannot take throw: the force-return dodge (+0x2fd), zip points and the zip-point
+// list, swimming.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
@@ -24,6 +25,7 @@
 #include "msm2/state.h"
 #include "msm2/tracker.h"
 #include "msm2/zip.h"
+#include "msm2/zip_ledge_crest.h"
 #include "msm2/zip_target.h"
 #include "msm2/zip_td.h"
 #include "traversal.h"
@@ -184,6 +186,32 @@ public:
 private:
     struct Impl;
     std::unique_ptr<Impl> m_;
+};
+
+// The host side of HeroStateLedgeCrest: Ledge() resolves the perch record handle the td names (td +0x24, t +0x2c,
+// flag +0x30) to the ledge point and direction 0xfa5300 returns; Clip() false without an animation graph (MSM2's
+// defaults then; the clip only sets the clip rate); RequestJump() starts the air states' HeroStateJump (type 0x2c).
+class LedgeCrestHost : public msm2::zip::LedgeCrestWorld, public msm2::zip::LedgeCrestCheckWorld {};
+
+// HeroStateLedgeCrest. Frame order (state machine, then batch): check(), and motion() while it returns false.
+class HostLedgeCrest {
+public:
+    // Processor OnEnter 0x12161a0 and driver OnEnter 0x1217830 for the td CrestHost::LedgeCrest granted.
+    void enter(const uint8_t (&td)[0x54], const Mat4& hero, LedgeCrestHost& h);
+    // CheckTransitions 0x12178f0: true when the Jump started (then exit()).
+    bool check(const Vec3& heroPos, LedgeCrestHost& h);
+    // Batch motion 0x12171e0: the hero's displacement for MoverStandard_Move, with facing().
+    // mover74: MoverStandard +0x74; radius: +0x78 (0.4 standing).
+    Vec3 motion(float dt, const Mat4& hero, float mover74, float radius, LedgeCrestHost& h);
+    const Vec3& facing() const { return p_.dir; }
+    // OnExit 0x1217a50: HTT_SetReleaseBlend(0.7 * blend, blend).
+    void exit(msm2::tracker::Tracker& trk, msm2::tracker::TrackerHost& th);
+    const msm2::zip::LedgeCrestProc& processor() const { return p_; }
+    const msm2::zip::LedgeCrestDrv& driver() const { return d_; }
+
+private:
+    msm2::zip::LedgeCrestProc p_{};
+    msm2::zip::LedgeCrestDrv d_{};
 };
 
 }  // namespace msm2host
