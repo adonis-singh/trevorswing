@@ -201,6 +201,14 @@ hook cam_settings 105def0
   pre  s rdx 0x100
 hook cam_slot 1061440
   pre  regs
+# 0x1062ef0 after the getters: al wingsuit flag, cl swing state, esi mode, rbx / r12 / r13 / r14 / r15 the comp /
+# airborne / mode 2 / wingsuit / swing assets, gnd the ground asset (0x107d9e0), comp [[cm+0x78]+0x120]+0x68, refs
+# the asset references +0x140..+0x260 of [[cm+0x78]+0x80]+0x48.
+hook cam_sel 1062fb0
+  pre  regs
+  pre  gnd rsp+0x68 8
+  pre  comp [rsp+0x60]+0x68 4
+  pre  refs [[[rdi+0x78]+0x80]+0x48]+0x140 0x128
 hook fc_blend f7e8c0
   pre  regs
   pre  ctrl rcx 0xed0
