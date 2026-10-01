@@ -10,6 +10,7 @@
 #include "msm2/launch.h"
 #include "msm2/ledge.h"
 #include "msm2/math.h"
+#include "msm2/wallprobe_contour.h"
 
 namespace msm2::wallrun {
 
@@ -167,6 +168,20 @@ struct WallRunToLedgeLocalCalls : WallRunToLedgeFrameCalls {
   virtual void CameraHint(const Vec3& target, const Vec3& back) = 0;
   virtual void CameraHintClear() = 0;  // with a camera manager: +0x13c..+0x147 = 0
   virtual void ManagerExit(float t) = 0;  // 0x14156a0: HeroMoverManager [cache+0xf0] vf+0x70(m, t)
+  // The update 0x1432ac0.
+  virtual float ActorEvent(uint32_t hash) = 0;  // 0x3256ed0(actor, hash, 0)
+  virtual const void* CollResult(const uint32_t* handle) = 0;  // Coll_GetResult 0x2beea10; null without
+  virtual bool CollHit(const void* res) = 0;  // CollResult_HitFlags 0x2bf1880(res, 0) bit 7
+  virtual Vec3 CollPosition(const void* res) = 0;  // CollResult_HitPosition 0x2bf1a40(res, 0)
+  virtual Vec3 CollNormal(const void* res) = 0;  // 0x2bf1960(res, 0)
+  virtual uint32_t CollEntity(const void* res) = 0;  // CollResult_HitEntityId 0x2bf17e0(res, &out, 0)
+  // Coll_IssueRay([0x149f57530], &out, &query, &from, &to, 0, 2, "...UpdateCollision(void)") with the query
+  // 0x2bcdee0(&q, 3), 0x2bd6cd0(&q, 0), 0x2bd6bc0(&q, actor), q +0x14 bit 0 cleared; the new handle.
+  virtual uint32_t IssueRay(const Vec3& from, const Vec3& to) = 0;
+  virtual bool HasHunter() = 0;  // LedgePathHunter [cache+0x270]
+  // 0xf9ede0(hunter, 6, &q, &out, null, 0) (wallprobe::query on list 6).
+  virtual bool LedgeQuery(const wallprobe::LedgeQuery& q, wallprobe::LedgeHit* out) = 0;
+  virtual uint32_t EntityHandle(uint64_t entity) = 0;  // (u16 [e+8] & 0x7ff) << 20 | (u32 [e+0xc] & 0xfffff)
 };
 
 // 0x1431c60: the ledge frame. Ledge entity with a LedgePath and a curve transform: the curve point at ledge_t,
@@ -192,6 +207,15 @@ void ToLedgeOnExit(WallRunToLedgeLocalCalls& c);
 // 0x1432ec0 -> 0x1432ed0: the camera hint moves toward the pose at min(window_end, length) + 0.07 by
 // value / time left.
 void ToLedgeEvent(WallRunToLedgeLocal& d, float value, WallRunToLedgeLocalCalls& c);
+// 0x1433220 UpdateCollision: reads the 5 rays of the previous update (distance of each hit along the ledge
+// frame's forward, ray 1's hit as the AnimEntry wall), sets entry (0 when the distances spread over 0.5 or
+// nothing hit, else 1, or 2 beyond 0.2), and issues the next 5 from 0.75 behind the ledge at 2.2 + 0.7 i up,
+// 5 forward.
+void ToLedgeRays(WallRunToLedgeLocal& d, WallRunToLedgeLocalCalls& c);
+// One driver of the update 0x1432ac0 (skipped unless batch_flags bit 0 is set and bit 1 clear): window_end from
+// the clip event 0x3bff28c9 once, the rays, and until it finds one, the alternate ledge from a list 6 query 0.5
+// behind and 0.35 above the ledge frame.
+void ToLedgeUpdate(WallRunToLedgeLocal& d, WallRunToLedgeLocalCalls& c);
 
 static_assert(offsetof(WallRunToLedgeLocal, actor) == 0x10);
 static_assert(offsetof(WallRunToLedgeLocal, batch_flags) == 0x25);

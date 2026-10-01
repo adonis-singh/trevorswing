@@ -310,7 +310,7 @@ The enter request's first 0x24 bytes (with +0x21, which goes to state_e9 / drive
 0x141a320 (stack bytes); the host copies dev7's. The processor's clip 0x3292ba7a has ranges 0x4ca735f3 = 0.5348
 and 0x85074850 = 0.9667, so neither clip length is read.
 
-## HeroStateWallRunToLedge (static RE, in progress)
+## HeroStateWallRunToLedge (ported, exe oracle)
 
 Driver HeroStateWallRunToLedgeLocal (vtable 0x546d898; vf19 = base wall frame 0x14142d0, vf22 = re-entry 0x1414610,
 no batches of its own), processor HeroStateWallRunToLedge (vtable 0x546d7c8; vf20 = base 0x1413920). The hero moves
@@ -354,13 +354,22 @@ by the clip's root motion; no ToLedge function computes a displacement. Test set
   needs the probe's ledge record 0xf509a0(W) with +0x30 set and vel_dir.y >= 0.7; +0x38 normal, +0x44 0xd26af11c,
   +0x48 handle of the record's entity, +0x50 record +4 (t), +0x54 record +8 (flag); RequestTransition 0xb25f6c0.
 - Driver ctor 0x1432e30 (ClassInfo 0xb25f7c0, size 0x240): +0x1d8..+0x1e8 = 0xffff, +0x1f0 = +0x20c = +0x234 = 0.
-- Update 0x1432ac0 (ClassInfo 0xb25f7c0 +0, over the drivers with batch_flags bit 0 set and bit 1 clear; not ported
-  yet): while +0x230 == 1e30 (NaN too) it becomes clip event 0x3256ed0(actor, 0x3bff28c9, 0), 100 when negative;
-  0x1433220 (5 rays from the previous frame through Coll_GetResult / CollResult_HitFlags / HitPosition / 0x2bf1960
-  normal / HitEntityId -> +0x1f4 point, +0x200 normal, +0x1f0 entity; +0x1ec from the thresholds 0.5, 1e30 and
-  0.2; then the next rays through Coll_IssueRay with 0.75, 0.7, 2.2, 5); then, until +0x23d, a LedgePathHunter
-  ([cache+0x270]) query 0xf9ede0(list 6) from L moved by -0.5 row 2 and +0.35 up (0xfa29b0 defaults, maxDy 2,
-  0.2, 5, flags +0 / +4 = 1): a hit sets +0x234 handle, +0x238 t, +0x23c flag, +0x23d = 1.
+- Update 0x1432ac0(drivers, count) (ClassInfo 0xb25f7c0 +0, the drivers with batch_flags bit 0 set and bit 1
+  clear; ported as ToLedgeUpdate; the loop prefetches drivers[i + 1], so the array is read one past count):
+  - while +0x230 == 1e30 (NaN too) it becomes 0x3256ed0(actor, 0x3bff28c9, 0), 100 when negative (NaN kept);
+  - UpdateCollision 0x1433220, L = ledge frame of the processor: for ray i of the previous update (handles
+    +0x1d8 + 4i), d_i = 1e30, and when Coll_GetResult gives a result whose CollResult_HitFlags(res, 0) has bit 7,
+    d_i = ((p - L.r3).x * L.r2.x + (p - L.r3).y * L.r2.y) + (p - L.r3).z * L.r2.z with p = HitPosition(res, 0).
+    Ray 1's result (hit or not) sets +0x1f4 HitPosition, +0x200 0x2bf1960 normal, +0x1f0 HitEntityId.
+    far = max_i d_i, spread = max over i <= j of |d_i - d_j| (both maxss from 0); +0x1ec = 0 when spread > 0.5 or
+    far == 1e30 (unordered too), else 1, or 2 when far > 0.2. Then, with a ray query 0x2bcdee0(&q, 3),
+    0x2bd6cd0(&q, 0), 0x2bd6bc0(&q, actor), q +0x14 bit 0 cleared, 5 new rays Coll_IssueRay([0x9f57530], &h, &q,
+    &from, &to, 0, 2, "UpdateCollision"): from = L.r3 - 0.75 L.r2 with y + (2.2 + 0.7 i) first, to = 5 L.r2 + from;
+    0x2bd6b90(&q) after;
+  - until +0x23d, with a LedgePathHunter [cache+0x270]: 0xf9ede0(hunter, 6, &q, &hit, null, 0) with q = 0xfa29b0
+    and basis L with r3' = -0.5 r2 + r3 (y: (0.35 + y) - 0.5 r2.y), include |= 1, maxAhead 2, maxBehind 0,
+    maxLateral 0.2, minDy 0, maxDy 5, keepT 1, flat 1. A hit sets +0x234 the entity's handle ((u16 [e+8] & 0x7ff)
+    << 20 | ([e+0xc] & 0xfffff)), +0x23c hit flag, +0x238 t, +0x23d = 1.
 
 ## Wall probe object W = cache+0x290
 

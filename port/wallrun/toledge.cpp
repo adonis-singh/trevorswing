@@ -191,4 +191,76 @@ void ToLedgeEvent(WallRunToLedgeLocal& d, float value, WallRunToLedgeLocalCalls&
   d.l_cam_point = ToLocal(d, N);
 }
 
+void ToLedgeRays(WallRunToLedgeLocal& d, WallRunToLedgeLocalCalls& c) {
+  const Mat4 L = ToLedgeFrame(c.RemoteComponent(), c);
+  const Vec4 &f = L.r[2], &o = L.r[3];
+  float dist[5];
+  for (int i = 0; i < 5; ++i) {
+    dist[i] = F(0x7149f2ca);
+    const void* res = c.CollResult(&d.fx[i]);
+    if (!res) continue;
+    if (c.CollHit(res)) {
+      const Vec3 p = c.CollPosition(res);
+      const sf dx = sf(p.x) - sf(o.x), dy = sf(p.y) - sf(o.y), dz = sf(p.z) - sf(o.z);
+      dist[i] = float((dx * sf(f.x) + dy * sf(f.y)) + dz * sf(f.z));
+    }
+    if (i == 1) {
+      d.entry_point = c.CollPosition(res);
+      d.entry_normal = c.CollNormal(res);
+      d.entry_handle = c.CollEntity(res);
+    }
+  }
+  sf spread = 0.0f, far = 0.0f;
+  for (int i = 0; i < 5; ++i) {
+    const sf a = dist[i];
+    far = fmax_sse(a, far);
+    for (int j = i; j < 5; ++j) spread = fmax_sse(fabs_bits(a - sf(dist[j])), spread);
+  }
+  const sf none = F(0x7149f2ca);
+  if (spread > sf(0.5f) || !(far < none || far > none))
+    d.entry = 0;
+  else
+    d.entry = far > sf(0.2f) ? 2 : 1;
+  for (uint32_t i = 0; i < 5; ++i) {
+    const sf h = sf(float(i)) * sf(0.7f) + sf(2.2f);
+    const sf k = 0.75f, r = 5.0f;
+    const sf ax = sf(o.x) - k * sf(f.x), ay = (h + sf(o.y)) - k * sf(f.y), az = sf(o.z) - k * sf(f.z);
+    d.fx[i] = c.IssueRay({float(ax), float(ay), float(az)},
+                         {float(r * sf(f.x) + ax), float(r * sf(f.y) + ay), float(r * sf(f.z) + az)});
+  }
+}
+
+void ToLedgeUpdate(WallRunToLedgeLocal& d, WallRunToLedgeLocalCalls& c) {
+  if ((d.batch_flags & 2) || !(d.batch_flags & 1)) return;
+  const sf none = F(0x7149f2ca), w = d.window_end;
+  if (!(w < none || w > none)) {
+    const float e = c.ActorEvent(0x3bff28c9);
+    d.window_end = e < 0.0f ? 100.0f : e;
+  }
+  ToLedgeRays(d, c);
+  if (d.alt_found || !c.HasHunter()) return;
+  Mat4 L = ToLedgeFrame(c.RemoteComponent(), c);
+  const sf b = -0.5f;
+  const Vec4 f = L.r[2];
+  Vec4& o = L.r[3];
+  o = {float(b * sf(f.x) + sf(o.x)), float((sf(0.35f) + sf(o.y)) - sf(0.5f) * sf(f.y)),
+       float(b * sf(f.z) + sf(o.z)), float(b * sf(f.w) + sf(o.w))};
+  wallprobe::LedgeQuery q = wallprobe::default_query();
+  q.basis = L;
+  q.include |= 1;
+  q.maxBehind = 0.0f;
+  q.maxAhead = 2.0f;
+  q.maxLateral = 0.2f;
+  q.minDy = 0.0f;
+  q.maxDy = 5.0f;
+  q.keepT = 1;
+  q.flat = 1;
+  wallprobe::LedgeHit h;
+  if (!c.LedgeQuery(q, &h)) return;
+  d.alt_handle = c.EntityHandle(h.entity);
+  d.alt_flag = h.flag;
+  d.alt_t = h.t;
+  d.alt_found = 1;
+}
+
 }  // namespace msm2::wallrun

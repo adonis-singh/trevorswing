@@ -16,6 +16,8 @@
 //   0x1432a30 driver OnExit (base 0x1414280 and 0x14156a0 real; 0x119f330, the ability unlock, 0xf20c50 and the
 //     manager's vf+0x70 stubbed)
 //   0x1432ec0 event (0x1432ed0, 0x1431b00, 0x1431c60 real; 0x28cc330, 0x28cc750, 0x1061090 stubbed)
+//   0x1432ac0 update on 1 or 2 drivers (0x1433220, 0x1431c60, 0xfa29b0 real; 0x3256ed0, the collision result
+//     getters, the ray query object calls, Coll_IssueRay and the ledge query 0xf9ede0 stubbed)
 // Needs the game files. Usage: wallrun_toledge_oracle <recordings dir> <test set file> [cases]
 #include <cmath>
 #include <cstdio>
@@ -83,7 +85,14 @@ enum Call : uint32_t {
   kRemote, kRemoteComp, kPosition, kEntity, kPathComp, kGraphRoot, kResolve, kAttach, kFlagsSet, kFlagsClear,
   kDetach, kA8, kAnimReq, kWallInfo, kRange, kBone, kRoot, kSetRate, kTis, kStick, kLock, kUnlock, kProbeSet,
   kC2d8Enter, kC2d8Exit, kBaseExit, kCamPt, kClear, kFeetA, kFeetB, kFeetC, kEvents, kAnimTime, kAnimLen, kVault,
-  kEntry, kJumpOver, kFall, kCamHint, kMgrExit
+  kEntry, kJumpOver, kFall, kCamHint, kMgrExit, kActorEvent, kCollResult, kCollHit, kCollPos, kCollNormal,
+  kCollEntity, kRay, kQuery
+};
+
+struct RayResult {
+  uint8_t flags;
+  Vec3 pos, normal;
+  uint32_t entity;
 };
 
 struct Ctx {
@@ -123,6 +132,18 @@ struct Ctx {
     Vec3 point, normal;
     uint32_t handle;
   } pend{};
+  // The update.
+  float ev_t = 0;
+  uint32_t ray_h[5] = {};
+  bool res_ok[5] = {};
+  RayResult res[5] = {};
+  uint32_t rays[2] = {};
+  const void* drv[2][2] = {};
+  alignas(16) uint8_t world[0x10] = {}, hunter[0x10] = {}, hit_ent[0x10] = {};
+  uint8_t* ray_q = nullptr;
+  int ray_q_state = 0;
+  bool has_hunter = false, q_ok = false;
+  wallprobe::LedgeHit q_out{};
 } c;
 
 void put_bytes(int who, const void* p, size_t n) {
@@ -160,6 +181,27 @@ uint8_t* entity_of(uint32_t h) {
 uint32_t entity_tag(const void* e) { return e == c.lent ? 1 : e == c.went ? 2 : 0; }
 uint32_t field(const void* p) { return uint32_t(static_cast<const uint8_t*>(p) - static_cast<const uint8_t*>(c.self)); }
 uint32_t actor_xf_tag() { return c.has_actor_m && c.actor_x[0x5f] == 0 ? 1 : 0; }
+
+// Driver j's field as j * 0x1000 + offset.
+uint32_t drv_field(int who, const void* p) {
+  for (int j = 0; j < 2; ++j) {
+    const auto off = static_cast<const uint8_t*>(p) - static_cast<const uint8_t*>(c.drv[who][j]);
+    if (c.drv[who][j] && off >= 0 && off < 0x240) return uint32_t(j * 0x1000 + off);
+  }
+  std::abort();
+}
+const RayResult* result_of(uint32_t h) {
+  for (int k = 0; k < 5; ++k)
+    if (c.ray_h[k] == h) return c.res_ok[k] ? &c.res[k] : nullptr;
+  return nullptr;
+}
+uint32_t res_tag(const void* res) { return uint32_t(static_cast<const RayResult*>(res) - c.res); }
+void log_query(int who, const void* q) {
+  uint8_t b[sizeof(wallprobe::LedgeQuery)];
+  std::memcpy(b, q, sizeof b);
+  std::memset(b + 0x65, 0, 3);
+  put_bytes(who, b, sizeof b);
+}
 
 // The frame calls shared by the processor and the driver ports.
 template <class B>
@@ -331,6 +373,44 @@ struct Port final : FramePort<WallRunToLedgeLocalCalls> {
   }
   void ManagerExit(float t) override {
     if (c.has_mgr) call(0, kMgrExit), val(0, t);
+  }
+  float ActorEvent(uint32_t hash) override {
+    call(0, kActorEvent), val(0, hash);
+    return c.ev_t;
+  }
+  const void* CollResult(const uint32_t* handle) override {
+    call(0, kCollResult), val(0, drv_field(0, handle)), val(0, *handle);
+    return result_of(*handle);
+  }
+  bool CollHit(const void* res) override {
+    call(0, kCollHit), val(0, res_tag(res));
+    return static_cast<const RayResult*>(res)->flags & 0x80;
+  }
+  Vec3 CollPosition(const void* res) override {
+    call(0, kCollPos), val(0, res_tag(res));
+    return static_cast<const RayResult*>(res)->pos;
+  }
+  Vec3 CollNormal(const void* res) override {
+    call(0, kCollNormal), val(0, res_tag(res));
+    return static_cast<const RayResult*>(res)->normal;
+  }
+  uint32_t CollEntity(const void* res) override {
+    call(0, kCollEntity), val(0, res_tag(res));
+    return static_cast<const RayResult*>(res)->entity;
+  }
+  uint32_t IssueRay(const Vec3& from, const Vec3& to) override {
+    call(0, kRay), val(0, from), val(0, to);
+    return 0x5000 + c.rays[0]++;
+  }
+  bool HasHunter() override { return c.has_hunter; }
+  bool LedgeQuery(const wallprobe::LedgeQuery& q, wallprobe::LedgeHit* out) override {
+    call(0, kQuery), log_query(0, &q);
+    if (c.q_ok) *out = c.q_out;
+    return c.q_ok;
+  }
+  uint32_t EntityHandle(uint64_t entity) override {
+    const auto* e = reinterpret_cast<const uint8_t*>(entity);
+    return uint32_t(get<uint16_t>(e + 8) & 0x7ff) << 20 | (get<uint32_t>(e + 0xc) & 0xfffff);
   }
 };
 
@@ -547,6 +627,69 @@ MSABI void s_mgr_exit(const void* m, float t) {
   need(m == c.mgr);
   call(1, kMgrExit), val(1, t);
 }
+MSABI float s_actor_event(const void* actor, uint32_t hash, uint32_t z) {
+  need(actor == c.actor && z == 0);
+  call(1, kActorEvent), val(1, hash);
+  return c.ev_t;
+}
+MSABI const void* s_coll_result(const uint32_t* h) {
+  call(1, kCollResult), val(1, drv_field(1, h)), val(1, *h);
+  return result_of(*h);
+}
+MSABI uint8_t s_coll_flags(const RayResult* res, uint32_t z) {
+  need(z == 0);
+  call(1, kCollHit), val(1, res_tag(res));
+  return res->flags;
+}
+MSABI const Vec3* s_coll_pos(const RayResult* res, uint32_t z) {
+  need(z == 0);
+  call(1, kCollPos), val(1, res_tag(res));
+  return &res->pos;
+}
+MSABI const Vec3* s_coll_normal(const RayResult* res, uint32_t z) {
+  need(z == 0);
+  call(1, kCollNormal), val(1, res_tag(res));
+  return &res->normal;
+}
+MSABI const uint32_t* s_coll_entity(const RayResult* res, uint32_t* out, uint32_t z) {
+  need(z == 0);
+  call(1, kCollEntity), val(1, res_tag(res));
+  *out = res->entity;
+  return out;
+}
+MSABI void* s_rq_ctor(uint8_t* q, uint32_t kind) {
+  need(kind == 3 && c.ray_q_state == 0);
+  std::memset(q, 0xff, 0x20);
+  c.ray_q = q, c.ray_q_state = 1;
+  return q;
+}
+MSABI void s_rq_cd0(uint8_t* q, uint32_t z) {
+  need(q == c.ray_q && c.ray_q_state == 1 && z == 0);
+  c.ray_q_state = 2;
+}
+MSABI void s_rq_actor(uint8_t* q, const void* actor) {
+  need(q == c.ray_q && c.ray_q_state == 2 && actor == c.actor);
+  c.ray_q_state = 3;
+}
+MSABI void s_rq_dtor(uint8_t* q) {
+  need(q == c.ray_q && c.ray_q_state == 3);
+  c.ray_q_state = 0;
+}
+MSABI uint32_t* s_ray(const void* world, uint32_t* out, const uint8_t* q, const Vec3* from, const Vec3* to,
+                      uint8_t a, uint8_t b, const char* name) {
+  need(world == c.world && q == c.ray_q && c.ray_q_state == 3 && !(q[0x14] & 1) && a == 0 && b == 2);
+  need(std::strcmp(name, "void __cdecl Hero::HeroStateWallRunToLedgeLocal::UpdateCollision(void)") == 0);
+  call(1, kRay), val(1, *from), val(1, *to);
+  *out = 0x5000 + c.rays[1]++;
+  return out;
+}
+MSABI bool s_query(const void* hunter, int list, const void* q, wallprobe::LedgeHit* out, const void* skip,
+                   uint32_t nskip) {
+  need(hunter == c.hunter && list == 6 && skip == nullptr && nskip == 0);
+  call(1, kQuery), log_query(1, q);
+  if (c.q_ok) *out = c.q_out;
+  return c.q_ok;
+}
 MSABI void* s_memset(void* p, int v, size_t n) { return std::memset(p, v, n); }
 
 // Actor, wall entity and ledge entity with a random curve.
@@ -706,6 +849,18 @@ int main(int argc, char** argv) {
       {0x14140a0, (const void*)&s_setpn},
       {0x119fac0, (const void*)&s_request},
       {0x1061090, (const void*)&s_cam_hint},
+      {0x3256ed0, (const void*)&s_actor_event},
+      {0x2beea10, (const void*)&s_coll_result},
+      {0x2bf1880, (const void*)&s_coll_flags},
+      {0x2bf1a40, (const void*)&s_coll_pos},
+      {0x2bf1960, (const void*)&s_coll_normal},
+      {0x2bf17e0, (const void*)&s_coll_entity},
+      {0x2bcdee0, (const void*)&s_rq_ctor},
+      {0x2bd6cd0, (const void*)&s_rq_cd0},
+      {0x2bd6bc0, (const void*)&s_rq_actor},
+      {0x2bd6b90, (const void*)&s_rq_dtor},
+      {0x2c006d0, (const void*)&s_ray},
+      {0xf9ede0, (const void*)&s_query},
   };
   c.base = reinterpret_cast<const uint8_t*>(o.exe.base);
   c.tm_vt[0x618 / 8] = (const void*)&s_vault;
@@ -730,6 +885,7 @@ int main(int argc, char** argv) {
   o.exe.set_import("vcruntime140.dll!memset", (const void*)&s_memset);
   const Mat4 ident = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
   std::memcpy(&o.exe.ref<float>(0xa019980), &ident, sizeof ident);
+  o.exe.ref<uint64_t>(0x9f57530) = uint64_t(c.world);
 
   auto o_frame = o.fn<MSABI Mat4* (*)(const void*, Mat4*)>(0x1431c60);
   auto o_pose = o.fn<MSABI Mat4* (*)(const void*, Mat4*, float)>(0x1431b00);
@@ -739,6 +895,8 @@ int main(int argc, char** argv) {
   auto o_ct = o.fn<MSABI bool (*)(void*)>(0x1432800);
   auto o_exit = o.fn<MSABI void (*)(void*, uint64_t)>(0x1432a30);
   auto o_event = o.fn<MSABI void (*)(void*, const void*)>(0x1432ec0);
+  auto o_update = o.fn<MSABI void (*)(void* const*, int)>(0x1432ac0);
+  int n_spread = 0, n_near = 0, n_far = 0, n_skip = 0, n_event = 0, n_query = 0, n_alt_hit = 0;
 
   int n_curve = 0, n_flag = 0, n_xf = 0, n_rate_lo = 0, n_rate_hi = 0, n_wait = 0, n_vault = 0, n_entry = 0;
   int n_rate_mid = 0, n_alt = 0, n_jump = 0, n_fall = 0, n_lerp = 0, n_pose_t = 0;
@@ -949,7 +1107,72 @@ int main(int argc, char** argv) {
       n_pose_t += e > c.anim_t;
       n_lerp += e - c.anim_t > 0.001f && value / (e - c.anim_t) < 1.0f;
     }
+
+    // 0x1432ac0 with 0x1433220, on one or two drivers.
+    {
+      random_proc(r, c.proc);
+      if (r.chance(30)) c.curve.o.x.m.r[2].w = r.uni(-1, 1);
+      std::vector<uint8_t> keep[2] = {c.log[0], c.log[1]};
+      const Mat4 L = ToLedgeFrame(c.proc, pport);
+      c.log[0] = keep[0], c.log[1] = keep[1];
+      const int count = r.chance(70) ? 1 : 2;
+      const bool all = r.chance(50);
+      alignas(16) WallRunToLedgeLocal a[2], b[2];
+      for (int j = 0; j < count; ++j) {
+        random_driver(r, a[j]);
+        a[j].batch_flags = r.chance(85) ? uint8_t((r.next() & ~3u) | 1) : uint8_t(r.next());
+        for (uint32_t k = 0; k < 5; ++k)
+          a[j].fx[k] = all ? 0x7000 + k : r.chance(90) ? 0x7000 + uint32_t(r.next() % 6) : uint32_t(r.next());
+        b[j] = a[j];
+      }
+      // Hits at a common distance along the ledge forward, with some spread.
+      const float base = r.uni(-0.3f, 1.0f), spread = r.chance(50) ? r.uni(0, 0.5f) : r.uni(0, 1.5f);
+      for (int k = 0; k < 5; ++k) {
+        c.ray_h[k] = 0x7000 + uint32_t(k);
+        c.res_ok[k] = all || r.chance(85);
+        c.res[k].flags = all || r.chance(75) ? uint8_t(r.next() | 0x80) : uint8_t(r.next() & 0x7f);
+        const float dist = base + r.uni(0, spread), side = r.uni(-0.5f, 0.5f), up = r.uni(-1, 4);
+        c.res[k].pos = ext3(r, {L.r[3].x + dist * L.r[2].x + side * L.r[0].x + up * L.r[1].x,
+                                L.r[3].y + dist * L.r[2].y + side * L.r[0].y + up * L.r[1].y,
+                                L.r[3].z + dist * L.r[2].z + side * L.r[0].z + up * L.r[1].z});
+        c.res[k].normal = ext3(r, unit(r));
+        c.res[k].entity = uint32_t(r.next());
+      }
+      c.ev_t = r.chance(20) ? -r.uni(0, 1) : maybe(r, r.uni(0, 1.5f));
+      c.has_hunter = r.chance(80);
+      put_ptr(c.cache + 0x270, c.has_hunter ? c.hunter : nullptr);
+      c.q_ok = r.chance(50);
+      for (auto& x : reinterpret_cast<uint8_t(&)[sizeof c.q_out]>(c.q_out)) x = uint8_t(r.next());
+      for (auto& x : c.hit_ent) x = uint8_t(r.next());
+      c.q_out.entity = uint64_t(c.hit_ent);
+      c.q_out.t = random_t(r);
+      c.rays[0] = c.rays[1] = 0;
+      void* arr[3] = {&a[0], count > 1 ? &a[1] : nullptr, nullptr};
+      c.drv[1][0] = &a[0], c.drv[1][1] = count > 1 ? &a[1] : nullptr;
+      c.drv[0][0] = &b[0], c.drv[0][1] = count > 1 ? &b[1] : nullptr;
+      clear_logs();
+      o_update(arr, count);
+      need(c.ray_q_state == 0);
+      for (int j = 0; j < count; ++j) ToLedgeUpdate(b[j], port);
+      for (int j = 0; j < count; ++j) k.eq_bytes(bytes(b[j]), bytes(a[j]), "0x1432ac0 driver", i);
+      k.eq_bytes(c.log[0], c.log[1], "0x1432ac0 calls", i);
+      for (int j = 0; j < count; ++j) {
+        const WallRunToLedgeLocal& d = b[j];
+        if ((d.batch_flags & 2) || !(d.batch_flags & 1)) {
+          ++n_skip;
+          continue;
+        }
+        n_event += c.log[1].size() && (d.window_end == 100.0f || d.window_end == c.ev_t);
+        n_spread += d.entry == 0;
+        n_near += d.entry == 1;
+        n_far += d.entry == 2;
+        n_query += c.has_hunter && d.alt_found && c.q_ok;
+      }
+      n_alt_hit += c.q_ok && c.has_hunter;
+    }
   }
+  std::printf("update: skipped %d, event %d, entry 0 %d, 1 %d, 2 %d, alt ledge %d (queries hit %d)\n", n_skip,
+              n_event, n_spread, n_near, n_far, n_query, n_alt_hit);
   std::printf("frames: curve %d (reversed %d), entity transform %d; rate 0.8 %d, 1.5 %d, between %d\n", n_curve, n_flag,
               n_xf, n_rate_lo, n_rate_hi, n_rate_mid);
   std::printf("CheckTransitions: wait %d, vaultable %d, anim entry %d, alt ledge %d, ledge %d, fall %d\n", n_wait,
