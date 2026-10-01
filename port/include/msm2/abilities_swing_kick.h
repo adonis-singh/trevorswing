@@ -11,7 +11,13 @@
 namespace msm2::swingkick {
 
 struct TweakSync {
-  uint8_t pad0[0x45c];
+  uint8_t pad0[0x144];
+  Vec3 heading;         // +0x144 target modes 1/2 move along it
+  uint8_t pad150[0x3d4 - 0x150];
+  Vec3 probePos;        // +0x3d4 trajectory probe (state at +0x188) hit position
+  uint8_t pad3e0[0x42c - 0x3e0];
+  uint8_t probeHit;     // +0x42c
+  uint8_t pad42d[0x45c - 0x42d];
   launch::MotionWarp warp;  // +0x45c phase 1 motion warp toward target
   uint32_t sweeps[4];   // +0x4fc collision avoidance sweeps issued last frame
   Vec3 target;          // +0x50c warp target (vf27: the enemy's position, or hero + heading * +0x5b8)
@@ -47,7 +53,9 @@ struct TweakSync {
   uint8_t flags2;       // +0x5c5
   uint8_t pad5c6[2];
 };
-static_assert(offsetof(TweakSync, warp) == 0x45c && offsetof(TweakSync, sweeps) == 0x4fc &&
+static_assert(offsetof(TweakSync, heading) == 0x144 && offsetof(TweakSync, probePos) == 0x3d4 &&
+              offsetof(TweakSync, probeHit) == 0x42c && offsetof(TweakSync, warp) == 0x45c &&
+              offsetof(TweakSync, sweeps) == 0x4fc &&
               offsetof(TweakSync, target) == 0x50c && offsetof(TweakSync, phase) == 0x560 &&
               offsetof(TweakSync, hunter) == 0x570 && offsetof(TweakSync, vel) == 0x580 &&
               offsetof(TweakSync, targetSpeed) == 0x5a4 && offsetof(TweakSync, scale) == 0x5b8 &&
@@ -75,6 +83,12 @@ struct Engine {
   virtual bool SweepHit(uint32_t handle, Vec3* pos) = 0;  // Coll_GetResult, CollResult_HitPosition(r, 0)
   // Coll_IssueSweep(radius, type 2), ignoring the hero and the target object 0x28a8970(+0x13c).
   virtual uint32_t IssueSweep(const Vec3& from, const Vec3& to, float radius) = 0;
+  virtual Vec3 AnimRootDelta(float t0, float t1) = 0;   // 0x28cbd60(anim, out, t0, t1) out +0x14
+  virtual Vec3 RootPoseT() = 0;                         // 0x425ee0(anim, out) out +0x14 (anim +0x54c)
+  virtual Vec3 RootLocator() = 0;                       // 0x36a0c80(0x29bd7b0(+0x458), out, *0x29ba730) +0x30
+  // 0x1455380(actor, +0x188, from, vel, 0, 1e30, 0.3, 0, 0, 0x11): the trajectory probe; fills probePos/probeHit.
+  virtual void Trajectory(TweakSync& s, const Vec3& from, const Vec3& vel) = 0;
+  virtual bool MoverTarget(Vec3* p) = 0;                // MoverStandard +0x24c set: +0x1b4
 };
 
 // 0x32d2100: the warp's position for p at clip time t (p when the sample fails).
@@ -83,6 +97,12 @@ Vec3 WarpPos(const launch::MotionWarp& w, const Vec3& p, float t, float dt, Engi
 // 0x125a3a0 UpdateCollisionAvoidance(dt, disp): climbs over what last frame's four sweeps hit ahead (out.y +=
 // clamp(rise / time to reach, 3, 8) * dt), then sweeps four rows 0.4 apart along disp's XZ direction.
 Vec3 CollisionAvoidance(TweakSync& s, float dt, const Vec3& disp, Engine& e);
+
+// 0x1259840, before the phase 0/1 motion: target by mode. 0: the root locator's position. 1 (phase 0 only): the
+// trajectory probe from the hero along heading at the root motion's remaining XZ distance over the time to
+// endTime, its hit if any, else the mover target. 2: hero + heading * (remaining + current root XZ distance) *
+// scale, y + both root heights.
+void UpdateTarget(TweakSync& s, Engine& e);
 
 // 0x125b330, vf30 phase 1: playback rate from rate0 to rate1 over rateTime, root motion, and until endTime the
 // warp toward target; with flags bit 3 the motion against dir is faded out by the warp's start..end progress;

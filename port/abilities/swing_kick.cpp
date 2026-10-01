@@ -94,6 +94,71 @@ Vec3 CollisionAvoidance(TweakSync& s, float dt, const Vec3& disp, Engine& e) {
   return out;
 }
 
+void UpdateTarget(TweakSync& s, Engine& e) {
+  const sf zero = 0.0f, one = 1.0f;
+  const int8_t phase = int8_t(s.phase);
+  if (s.mode == 0) {
+    s.target = e.RootLocator();
+    return;
+  }
+  const sf hx = s.heading.x, hy = s.heading.y, hz = s.heading.z;
+  if (s.mode == 2) {
+    const sf end = fmax_sse(sf(e.AnimTime()), sf(s.endTime));
+    const Vec3 a = e.AnimRootDelta(e.AnimTime(), float(end));
+    const Vec3 b = e.RootPoseT();
+    const sf bx = b.x, bz = b.z, ax = a.x, az = a.z;
+    const sf mb = fmax_sse(fabs_bits(bx), fabs_bits(bz));
+    const sf ib = one / mb;
+    const sf bz1 = ib * bz, bx1 = ib * bx;
+    const sf ma = fmax_sse(fabs_bits(ax), fabs_bits(az));
+    const sf ia = one / ma;
+    const sf az1 = ia * az, ax1 = ia * ax;
+    const sf la = zero < ma ? sqrt_ss(az1 * az1 + ax1 * ax1) * ma : zero;
+    const sf lb = zero < mb ? sqrt_ss(bz1 * bz1 + bx1 * bx1) * mb : zero;
+    const sf len = la + lb;
+    const sf sq = (hx * hx + hy * hy) + hz * hz;
+    const sf y = sf(a.y) + sf(b.y);
+    const sf k = len / sqrt_ss(sq);
+    const Vec3 p = e.HeroPos();
+    const bool tiny = sq < kTiny;
+    const sf z = tiny ? zero : hz * k, x = tiny ? len : hx * k;
+    const sf sc = s.scale;
+    s.target = {float(x * sc + sf(p.x)), float(y + sf(p.y)), float(z * sc + sf(p.z))};
+    return;
+  }
+  if (s.mode != 1) return;
+  const sf t = e.AnimTime();
+  if (phase < 1) {
+    const Vec3 b = e.AnimRootDelta(float(t), s.endTime);
+    const sf bx = b.x, bz = b.z;
+    const sf m = fmax_sse(fabs_bits(bx), fabs_bits(bz));
+    const sf i = one / m;
+    const sf z1 = i * bz, x1 = i * bx;
+    const sf len = zero < m ? sqrt_ss(z1 * z1 + x1 * x1) * m : zero;
+    const sf sq = (hx * hx + hy * hy) + hz * hz;
+    const sf k = len / sqrt_ss(sq);
+    const bool tiny = sq < kTiny;
+    const sf vx = tiny ? len : hx * k, vz = tiny ? zero : hz * k, vy = b.y;
+    const sf rem = fmax_sse(sf(s.endTime) - sf(e.AnimTime()), zero);
+    Vec3 vel{0.0f, 0.0f, 0.0f};
+    if (rem > sf(0.0001f)) {
+      const sf inv = one / rem;
+      vel = {float(inv * vx), float(inv * vy), float(inv * vz)};
+    }
+    const Vec3 hp = e.HeroPos();
+    e.Trajectory(s, {hp.x, float(sf(0.3f) + sf(hp.y)), hp.z}, vel);
+    s.flags2 |= 8;
+    if (s.probeHit) {
+      s.target = s.probePos;
+      return;
+    }
+  } else if (s.probeHit) {
+    return;
+  }
+  Vec3 mt;
+  if (e.MoverTarget(&mt)) s.target = mt;
+}
+
 void Phase1(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e) {
   const sf zero = 0.0f, one = 1.0f, half = 0.5f;
   *flag = true;

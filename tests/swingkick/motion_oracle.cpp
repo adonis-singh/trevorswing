@@ -1,8 +1,9 @@
 // Oracle test of port/abilities/swing_kick.cpp: runs the original HeroStateMeleeTweakSync phase 1 motion 0x125b330
-// from Spider-Man2.exe (mapped at 0x140000000) with the integrator 0x125aa10, the collision avoidance 0x125a3a0, the
-// warp position 0x32d2100 with its translation 0x32d22b0, SetFrame 0x32d1dc0 and BasisFromDirectionPos real, and
-// every engine call (anim time and rate, phase clock, root motion, hero position, the warp sample 0x32d16f0, sweep
-// results and issues) patched to a recorder that answers from the case; the port answers from the same case.
+// and target update 0x1259840 from Spider-Man2.exe (mapped at 0x140000000) with the integrator 0x125aa10, the
+// collision avoidance 0x125a3a0, the warp position 0x32d2100 with its translation 0x32d22b0, SetFrame 0x32d1dc0 and
+// BasisFromDirectionPos real, and every engine call (anim time, rate and root samples, phase clock, root motion and
+// locator, hero position, the warp sample 0x32d16f0, sweep results and issues, the trajectory probe, the mover
+// target) patched to a recorder that answers from the case; the port answers from the same case.
 // Compared: displacement, direction, flag, the whole 0x5c8-byte state and the ordered call logs with arguments.
 // Needs the game files.
 #include <asm/prctl.h>
@@ -143,7 +144,10 @@ struct Rng {
 };
 
 struct Case {
+  int fn;  // 0 Phase1, 1 UpdateTarget
   alignas(16) uint8_t state[sizeof(TweakSync)];
+  Vec3 rootDelta, poseT, locator, probePos, moverPos;
+  bool probeHit, moverHas;
   float dt, elapsed, animTime[2];
   Vec3 hp, rootDisp, rootDir;
   bool sampleOk;
@@ -155,8 +159,9 @@ struct Case {
 };
 Case g_case;
 
-enum { kElapsed, kRate, kRoot, kAnimTime, kSample, kSweepHit, kIssue };
-const char* kNames[] = {"Elapsed", "Rate", "Root", "AnimTime", "Sample", "SweepHit", "Issue"};
+enum { kElapsed, kRate, kRoot, kAnimTime, kSample, kSweepHit, kIssue, kAnimRoot, kLocator, kTraj };
+const char* kNames[] = {"Elapsed", "Rate",  "Root",     "AnimTime", "Sample",
+                        "SweepHit", "Issue", "AnimRoot", "Locator",  "Trajectory"};
 
 struct Call {
   int kind;
@@ -255,7 +260,50 @@ MSABI uint32_t* o_issue(void*, void*, void*, const Vec3* from, const Vec3* to, f
   return &g_issued;
 }
 
+MSABI void o_animroot(void* a, uint8_t* out, float t0, float t1) {
+  if (a != g_anim) std::abort();
+  g_olog.add(kAnimRoot, W(fb(t0), fb(t1)));
+  std::memset(out, 0, 0x80);
+  std::memcpy(out + 0x14, &g_case.rootDelta, 12);
+}
+MSABI void o_rootpose(void* a, uint8_t* out) {
+  if (a != g_anim) std::abort();
+  std::memset(out, 0, 0x78);
+  std::memcpy(out + 0x14, &g_case.poseT, 12);
+}
+alignas(16) Mat4 g_locator;
+MSABI Mat4* o_locator(void* comp, void*, uint32_t id) {
+  if (comp != g_rootComp || id != g_id) std::abort();
+  g_olog.add(kLocator);
+  std::memset(&g_locator, 0, sizeof g_locator);
+  std::memcpy(&g_locator.r[3], &g_case.locator, 12);
+  return &g_locator;
+}
+MSABI const Vec3* o_entitypos(void** actor) {
+  if (actor != &g_entityPtr) std::abort();
+  return &g_case.hp;
+}
+MSABI void o_traj(void** actor, uint8_t* probe, const Vec3* from, const Vec3* vel, float a5, float a6, float a7,
+                  uint64_t a8, float a9, uint32_t a10) {
+  if (actor != &g_entityPtr || probe != g_this + 0x188) std::abort();
+  g_olog.add(kTraj, W(*from, *vel, fb(a5), fb(a6), fb(a7), uint32_t(a8), uint32_t(a8 >> 32), fb(a9), a10));
+  g_this[0x42c] = g_case.probeHit;
+  std::memcpy(g_this + 0x3d4, &g_case.probePos, 12);
+}
+
 void install() {
+  // 0x1259840 target update
+  patch_call(0x1259861, (void*)&o_handle);
+  patch_call(0x1259874, (void*)&o_rootcomp);
+  for (uint64_t s : {0x12598fcull, 0x125990aull, 0x1259ae0ull, 0x1259be1ull}) patch_call(s, (void*)&o_animtime);
+  patch_call(0x125991e, (void*)&o_animroot);
+  patch_call(0x1259b02, (void*)&o_animroot);
+  patch_call(0x125992a, (void*)&o_rootpose);
+  patch_call(0x1259a18, (void*)&o_heropos);
+  patch_call(0x1259c57, (void*)&o_entitypos);
+  patch_call(0x1259cca, (void*)&o_traj);
+  patch_call(0x1259d4e, (void*)&o_id);
+  patch_call(0x1259d5d, (void*)&o_locator);
   // 0x125b330 phase 1
   patch_call(0x125b399, (void*)&o_rootcomp);
   patch_call(0x125b3ab, (void*)&o_handle);
@@ -320,6 +368,24 @@ struct PortEngine : Engine {
     log.add(kIssue, W(from, to, fb(radius), uint32_t(2)));
     return c.newHandle[log.issues++];
   }
+  Vec3 AnimRootDelta(float t0, float t1) override {
+    log.add(kAnimRoot, W(fb(t0), fb(t1)));
+    return c.rootDelta;
+  }
+  Vec3 RootPoseT() override { return c.poseT; }
+  Vec3 RootLocator() override {
+    log.add(kLocator);
+    return c.locator;
+  }
+  void Trajectory(TweakSync& s, const Vec3& from, const Vec3& vel) override {
+    log.add(kTraj, W(from, vel, fb(0.0f), 0x7149f2cau, fb(0.3f), 0u, 0u, fb(0.0f), 0x11u));
+    s.probeHit = c.probeHit;
+    s.probePos = c.probePos;
+  }
+  bool MoverTarget(Vec3* p) override {
+    if (c.moverHas) *p = c.moverPos;
+    return c.moverHas;
+  }
 };
 
 // ---- cases --------------------------------------------------------------------------------------------------
@@ -379,6 +445,20 @@ void make_case(Rng& r, Case& c) {
   c.mover.move = r.v(0.5f);
   c.mover.dt = r.chance(85) ? r.uni(0.005f, 0.05f) : r.f(0.1f);
   c.mover.normal = r.chance(50) ? Vec3{0, 1, 0} : r.dir();
+  c.fn = int(r.next() % 2);
+  s.mode = r.chance(5) ? int32_t(r.next()) : int32_t(r.next() % 3);
+  s.phase = r.chance(5) ? uint8_t(r.next()) : uint8_t(r.next() % 5);
+  s.heading = r.chance(5)    ? Vec3{0.0f, 0.0f, 0.0f}
+              : r.chance(10) ? r.v(1.0f)
+                             : Vec3{r.uni(-1, 1), r.chance(70) ? 0.0f : r.uni(-1, 1), r.uni(-1, 1)};
+  s.scale = r.f(10.0f);
+  c.rootDelta = r.v(3.0f);
+  c.poseT = r.v(1.0f);
+  c.locator = r.v(30.0f);
+  c.probeHit = r.chance(40);
+  c.probePos = r.v(30.0f);
+  c.moverHas = r.chance(50);
+  c.moverPos = r.v(30.0f);
   for (int i = 0; i < 4; ++i) {
     c.hit[i] = r.chance(60);
     c.hitPos[i] = r.chance(85) ? Vec3{c.hp.x + s.dir.x * r.uni(0, 4), c.hp.y + r.uni(-1, 3), c.hp.z + s.dir.z * r.uni(0, 4)}
@@ -399,6 +479,7 @@ void dump_log(const char* who, const Log& l) {
 
 using Phase1Fn = MSABI void (*)(void*, Vec3*, Vec3*, uint8_t*, float);
 using TranslateFn = MSABI Vec3* (*)(const void*, Vec3*, const Vec3*, const void*, float, float);
+using TargetFn = MSABI void (*)(void*);
 
 }  // namespace
 
@@ -440,7 +521,8 @@ int main(int argc, char** argv) {
                 total[0], value[0], nanOnly[0], total[1], value[1], nanOnly[1]);
     return 0;
   }
-  long bad = 0, warped = 0, faded = 0, avoided = 0, issued = 0, viaTranslate = 0;
+  long bad = 0, warped = 0, faded = 0, avoided = 0, issued = 0, viaTranslate = 0, phase1 = 0, probes = 0;
+  long targets[3] = {};
   for (long i = 0; i < n && bad < 10; ++i) {
     make_case(r, g_case);
     const Case& c = g_case;
@@ -448,21 +530,30 @@ int main(int argc, char** argv) {
     std::memcpy(g_mover + 0x2bc, &c.mover.move, 12);
     std::memcpy(g_mover + 0x450, &c.mover.dt, 4);
     std::memcpy(g_mover + 0x2ec, &c.mover.normal, 12);
+    g_mover[0x24c] = c.moverHas;
+    std::memcpy(g_mover + 0x1b4, &c.moverPos, 12);
     setup_original(c);
     Vec3 od{}, odir{}, pd{}, pdir{};
     uint8_t oflag = 0;
     bool pflag = false;
-    ((Phase1Fn)RVA(0x125b330))(g_this, &od, &odir, &oflag, c.dt);
     TweakSync ps;
     std::memcpy(&ps, c.state, sizeof ps);
     PortEngine pe(c);
-    Phase1(ps, &pd, &pdir, &pflag, c.dt, pe);
-
     const TweakSync& s0 = *(const TweakSync*)c.state;
-    for (auto& k : g_olog.calls) warped += k.kind == kSample;
-    faded += (s0.flags & 8) != 0;
-    avoided += (s0.flags & 0x40) != 0;
-    issued += g_olog.issues != 0;
+    if (c.fn == 0) {
+      ((Phase1Fn)RVA(0x125b330))(g_this, &od, &odir, &oflag, c.dt);
+      Phase1(ps, &pd, &pdir, &pflag, c.dt, pe);
+      phase1++;
+      for (auto& k : g_olog.calls) warped += k.kind == kSample;
+      faded += (s0.flags & 8) != 0;
+      avoided += (s0.flags & 0x40) != 0;
+      issued += g_olog.issues != 0;
+    } else {
+      ((TargetFn)RVA(0x1259840))(g_this);
+      UpdateTarget(ps, pe);
+      if (s0.mode >= 0 && s0.mode <= 2) targets[s0.mode]++;
+      for (auto& k : g_olog.calls) probes += k.kind == kTraj;
+    }
     std::string why;
     if (std::memcmp(&od, &pd, 12)) why += " disp";
     if (std::memcmp(&odir, &pdir, 12)) why += " dir";
@@ -497,8 +588,9 @@ int main(int argc, char** argv) {
       }
     }
   }
-  std::printf("swingkick_motion_oracle: %ld cases (%ld warp samples, %ld with fade, %ld with avoidance, %ld issued "
-              "sweeps), %ld mismatches, %ld more where launch::WarpTranslate alone differs from 0x32d22b0\n",
-              n, warped, faded, avoided, issued, bad, viaTranslate);
+  std::printf("swingkick_motion_oracle: %ld cases; phase 1: %ld (%ld warp samples, %ld with fade, %ld with avoidance, "
+              "%ld issued sweeps); target update: mode 0 %ld, mode 1 %ld (%ld probes), mode 2 %ld; %ld mismatches, %ld "
+              "more where launch::WarpTranslate alone differs from 0x32d22b0\n",
+              n, phase1, warped, faded, avoided, issued, targets[0], targets[1], probes, targets[2], bad, viaTranslate);
   return bad ? 1 : 0;
 }
