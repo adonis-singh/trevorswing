@@ -37,6 +37,23 @@ of 0x50, count +0x5ee8), 0x109ddd0; with +0x6324 a perch check on the first targ
 +0xec and 0.37 m above +0x88 for all targets) sets +0x5d64, +0x61f4, +0x61f0 and calls 0x10a1a90; with +0x5b71
 the next list from the result point +0x5b40 (0x109d730 into +0x5eec, count +0x60c8).
 
+Segment query (port/ledge/query.cpp, tests/ledge/query_oracle.cpp). The query is 0x84 bytes: +0x00 the entry,
++0x08 the LedgePath component, +0x10 the curve transform, +0x18 origin, +0x24 dir, +0x30 / +0x3c the flat
+origin and XZ-normalized dir, +0x48 / +0x54 the ends 250 m along, +0x60 the flat perpendicular, +0x6c..+0x7c
+the limits (along max / min, dy max / min, lateral), +0x80 bit 0 flat. 0xfa2970 sets dir (0, 0, 1), along max
+and dy max / min to 1e30 and along min to 0, and leaves +0x7c unwritten. 0xfa33f0 keeps the previous binding
+when 0x34d2d20 does not resolve the handle. 0xfa2d70: segments shorter than 0.001 give their middle (s 0.5);
+otherwise, in flat mode, s starts as the segment length (0x30d4880 leaves it for parallel flat segments) and is
+clamped to [0.001, 0.999]. It is then blended with the 3D parameter by LinearStep(|dot of the XZ directions|,
+0x99c9a88, 0x99c9a8c). When the 3D 0x30d4880 fails (|den| or |e| below 1e-4: a line within about 1e-4 of
+parallel to the segment), the point is uninitialised stack and the parameter is the low 32 bits of the
+caller's `s` pointer read as a float (the function passes its own argument slot as the output). The port uses
+0 for both. The stick direction is unit length and the rounding of `a*e - b*b` keeps |den| above 1e-4 for
+almost all near-parallel lines; the oracle skips those lines (3% of its cases, all built to be parallel).
+0xfa2a90 walks npts - 1 segments (npts when looping), stops at max, skips segments shorter than 0.001 unless
+the path has one segment, keeps |lateral| <= limit, dy and along within their limits (NaN fails), and writes
+the entry with t = 0x3108c00 at the point's arc length, refreshed through 0xfaa060.
+
 Results (0x109ff00): the two sweep result passes 0x109f2f0; sweep results +0x6130..+0x613c (flag +0x61d0, clears
 +0x6121); 0x109fbc0; the +0x5d14 block (+0x5c74..+0x5c80, +0x5c90; a hit less than 0.35 above +0x5c38 clears
 +0x5c65; +0x5c67 = 0xf0c150(7, 5, actor)); 0x109f510 (flag +0x62f4; probes +0x6270 + 4i, distances +0x62b0, flags
