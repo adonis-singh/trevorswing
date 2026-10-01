@@ -28,8 +28,10 @@ kJump, kRoll, kSwing, kAimMode, kMoveX/Y):
 
 HTM slot 257 (+0x808), `(tm, SwingJumpData* desc, float f9c, bool force, uint8 fa0)`. Callers:
 `HeroStateJumpLocal::vf32` 0x12ea7a0 (shared by the Jump family), HeroStateWingsuitGlideLocal CheckTransitions
-0x14378d0, 0x143d520 (wingsuit). The descriptor is always passed (the function reads `desc+0x4c` without a null
-check; its null branches are dead).
+0x14378d0, 0x143d520 (wingsuit). `fa0` comes from `dil` in the Jump vf32 call at 0x12ea848 (set earlier in vf32),
+from `r13b` in 0x14378d0, and is always 0 from 0x143d520. Every recorded call (dev/air-tricks2..4) came from the Jump
+vf32. The descriptor is always passed (the function reads `desc+0x4c` without a null check; its null branches are
+dead).
 
 - Refused when HTM `+0x7c0` bit 5 or `+0x7c4` bit 11 is set, or (without `force`) when `+0xb02` is 0.
 - The trick keeps the hero's momentum. TM `+0x7a8` is the hero velocity:
