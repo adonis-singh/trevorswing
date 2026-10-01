@@ -52,6 +52,21 @@
   zip_host and tracker on the next test set (through tools/heavy.sh). 0x11429c0 is parked (webzip.md 3.4: no hosted reader). Uncovered tracker branches:
   the +0x76c fall-mode lock, FallMomentum's long branch (+0xc04/+0xc0c).
 
+## 2026-10-01 13:05 — HTM +0xa7c / +0x801 / +0xae0 as zip inputs
+
+- ported.cpp leaves ZipFrame tm801 and tmA7c at 0. Recorded values at the zip starts of the 20-session set (private
+  zip_host build printing them): +0xa7c = 1 at 115 starts, all in HeroStateSwingJump 0xb2544a0 with flags 0x10
+  (hitches 39, falls_landings 29, swing_hang 26, swing_walls 21; hitches: frames 6726-6764 of a swing jump entered
+  at 6703); +0x801 = 0x08 at 80 starts, all in web_wings in state ClassInfo 0xb24c740 with flags 0x100. All other
+  starts have 0 in both. The kind only feeds JumpAnimId 0x1392d20 (exit jump anim) and the kind-4 lockout.
+- Writers found with re/fieldrefs.py over the whole .text: +0xa7c only zero stores on the HTM (reset 0x1101920,
+  state change 0x11396f0 at 0x1139b18); the other hits are other classes (copy constructors 0x1f45ee0 /
+  0x3da5f90, slot tables 0x9cdc20, the 0x84-byte array at 0x108aec0 with a ymm store over +0xa64..+0xa83).
+  `fieldrefs.py -w` drops vector stores (capstone gives no write access on them); grep its unfiltered output.
+  +0xae0: state change 0x11396f0 (3 -> 2; IsA HeroStateJump 0xb245e90 -> decrement; else 0), HTM input update
+  0x113d250, TM_TransitionWingsuitGlide 0x1120960 (0), reset. +0x801: 0x11022e0 and HTM vf12 0x1102720.
+- The writer of +0xa7c = 1 needs a write watchpoint in a recording; the harness has none.
+
 ## 2026-10-01 12:25 — Offline ledge crests in tse_game
 
 - Built tse_game from HEAD after swing-host's wiring commit 3a97736. HEAD did not configure, because 43f6bb3 lists
