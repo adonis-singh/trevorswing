@@ -4,8 +4,8 @@
   capture.py <gamescope pid> <out.mkv> <frames.csv>
 
 Gamescope publishes its composited output as a PipeWire Video/Source node named `gamescope`, owned by the
-gamescope process. This finds the node of the given gamescope PID, encodes it with NVENC (H.264, 1280x720)
-into a Matroska file and writes one CSV line per frame in the file: `video_frame,mono_ns`, the
+gamescope process. This finds the node of the given gamescope PID, scales and encodes it on the GPU (CUDA,
+NVENC H.264, 1280x720; the CPU videoconvert dropped frames when the machine was loaded) into a Matroska file and writes one CSV line per frame in the file: `video_frame,mono_ns`, the
 CLOCK_MONOTONIC time the frame arrived from PipeWire (the line is written when the frame enters the muxer,
 so frames dropped by the parser or still in the pipeline at EOS do not get one). Prints `capturing` once the first frame arrived.
 Runs until SIGINT/SIGTERM, then finishes the file cleanly.
@@ -52,7 +52,7 @@ def main():
     serial = node_serial(pid)
     pipe = Gst.parse_launch(
         f"pipewiresrc name=src target-object={serial} do-timestamp=true ! video/x-raw,format=BGRx ! "
-        f"videoconvert n-threads=4 ! videoscale ! video/x-raw,width={W},height={H},format=NV12 ! "
+        f"cudaupload ! cudaconvertscale ! video/x-raw(memory:CUDAMemory),width={W},height={H},format=NV12 ! "
         f"nvh264enc name=enc bframes=0 bitrate={KBPS} ! h264parse name=parse ! matroskamux ! "
         f"filesink location={out}")
     f = open(csv, "w", buffering=1)  # line-buffered: frame times survive the game dying mid-capture
