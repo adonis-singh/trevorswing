@@ -57,9 +57,10 @@ Static RE so far (2026-10-01); the runtime probe is `gta-re/hook/specs/euphoria.
     again in the next round. Each tick is bracketed by `[[beh+0x38]]` vf1 and 0x218bd60.
   - Afterwards, for each character: 0x21275c0(char, dt), the character step (7 KB, the limb and effector update),
     then 0x212b980(char), which writes to the articulated body (0x1cade40, 0x1ca2eb0).
-- Not located yet: where GTA switches ped +0x30 to the ragdoll instance `[ped+0x1430]` (`ped-physics.md`), and the
-  path from GTA's message objects to a behaviour's parameter update (vf6). The probe records the stacks of
-  catchFall's vf6 and of the activation for these.
+- The switch of ped +0x30 to the ragdoll instance `[ped+0x1430]` is 0x1b44430 (`ragdoll.md`, with the articulated
+  body and the muscle fields NM drives).
+- Not located yet: the path from GTA's message objects to a behaviour's parameter update (vf6). The probe records
+  the stacks of catchFall's vf6 and of the activation for it.
 
 ## Snapshot
 
