@@ -91,7 +91,9 @@ in `data/re/scratch/13ab400.asm`):
 **Batch B 0x13a8b30** (medium): builds `IssueDodgeClearTest` (a sphere request, radius 0.95 =
 0x3f733333, at hero position + (0, 1, 0), handle at `+0x1c4`, via 0x2c00680), calls **Update
 0x13aa320** (Ghidra failed on it; not analyzed), then 0x13abe50. When global byte 0x9e8328 is set
-it also writes a camera request via `cache+0x300`.
+it also writes a depth of field request: `cache+0x300` is DepthOfFieldProcessorGame (vtable 0x5396338), slot 7
+= {masks 0xf, 0xf; range = max(dist + 12, 16), 0, 1.2, 0} through 0x3392de0 (set, then vf+0x50 blend -1.0) on
+the first batch and 0x3393130 (rewrite the four floats, mark dirty) after; OnExit ends it with vf+0x58(7, -1.0).
 
 **CheckTransitions 0x13a5ae0** `(this) -> bool` (high; disassembly 0x13a64f2-0x13a6b9a, saved in
 `data/re/scratch/13a5ae0.asm`). Launch velocity:

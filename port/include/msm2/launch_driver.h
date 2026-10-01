@@ -75,9 +75,9 @@ struct BatchQueries {
   virtual Vec3 PathTangent(const ledge::CurveXform& x, float t) = 0;
   virtual uint32_t Sweep(const Vec3& from, const Vec3& to, float radius) = 0;
   virtual void EntityMatrices(ZipToPointLaunchLocal& d) = 0;  // 0x13abe50 (UpdateEntityMatrices, launch_enter.h)
-  // [cache+0x300] camera behaviour 7 with {0xf, 0, 0xf, 0, range, 0, 1.2, 0}: 0x3392de0(.., -1.0) when start,
-  // else 0x3393130.
-  virtual void Camera(bool start, float range) = 0;
+  // DepthOfFieldProcessorGame [cache+0x300] (vtable 0x5396338) slot 7 = {0xf, 0, 0xf, 0, range, 0, 1.2, 0}:
+  // 0x3392de0(.., -1.0) (set the slot, vf+0x50 blend in) when start, else 0x3393130 (rewrite the slot).
+  virtual void DepthOfField(bool start, float range) = 0;
 };
 
 // Driver vf+0xd0 0x13a8810: aim offset (-dir, 0.8) from the XZ direction of to-target d, pushed along the path
@@ -142,7 +142,7 @@ void UpdateFade(ZipToPointLaunchLocal& d, float dt, DriverFx& fx);
 // the owner in r9 and 1 as the fifth argument, the others 0 and the sixth argument 1.
 struct ExitFx {
   virtual void BaseExit() = 0;                     // 0x119f330(driver, next)
-  virtual void EndCameraBehaviour() = 0;           // [cache+0x300] vf+0x58(7, -1.0) when present
+  virtual void EndDepthOfField() = 0;              // DepthOfFieldProcessorGame [cache+0x300] vf+0x58(7, -1.0)
   virtual bool CameraManager() = 0;                // [cache+0x108] HeroCameraManager present
   // cm +0x1261 = 1; 0xf73880, 0xf73920 (cm+0xc98); 0xf714b0, 0xf71630 (cm+0x868); +0x830 = 0 (8 bytes),
   // +0x838 = 0; 0x1062330(cm, fx, 0.25); +0xd0 &= 0x5f.

@@ -63,7 +63,11 @@ row 3 position).
    Flight", 0, 1) stores the id, then the fade `0x13abba0(this, 0)`. When nonzero: with `+0x3a8 & 0x20`
    and the window open `0x1062330(cm, id, 0.25)` and `+0x37c = 0`, else `0x13abba0(this, dt)`. Fade
    (global byte 0x99e8328 = 1): `+0x380 += dt`, object `0x2986730(+0x37c)` gets `+0x270 = +0x274 = 0.25 +
-   0.75 * Sat(+0x380 * 1.81818)`. When neither `0x13a0000(proc, 0)` nor `0x13a0090(proc)`: `len = |mover
+   0.75 * Sat(+0x380 * 1.81818)`. The shake player (not ported, 10-02): vf+0xc0 0x1059ff0(cm, &id, asset,
+   name, stopPrev, flag) stops cm `+0x218`'s shake (0x298a130) and sets `+0x21c = -1` when stopPrev, then
+   0x3361a80(&id, -1, asset, {1, -1, -1, 0, 0, 0, name, flag}): the asset table lookup 0x3093c20(0x149f0c528)
+   must give type 4, and 0x2987410(shake manager 0x149efee10, &id, -1, asset data +0x30, params) spawns it;
+   0x2986730(id) resolves a handle to the instance (+0x270/+0x274 are the fade's scales). When neither `0x13a0000(proc, 0)` nor `0x13a0090(proc)`: `len = |mover
    vf16 velocity|` (`m = max(max(|z|, |y|), |x|)`), `+0x330 = len >= 0.1 ? 0 : +0x330 + dt`, `+0x398 +=
    dt`. Then `0x113a470(TM, minss(TimeInState, 0.4))` (TM `+0x9c = max(0.2, x)`) and the sounds
    `0x13aae70` (flags `+0x3a4`, `+0x3a8`; `UpdateSounds`).

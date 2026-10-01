@@ -17,7 +17,7 @@
 // +0x538/+0x5b0/+0x628 from SwingAnim::rootMotion (clip root tracks, not the engine's codec), so the processor times and moves the clips the
 // host plays. Facing requests 0x28c8f30 run msm2::anim::RequestFacing on the host graph's layer 0.
 //
-// Not MSM2 here (each marked STAND-IN in launch.cpp): the camera behaviour and the flight shake (no
+// Not MSM2 here (each marked STAND-IN in launch.cpp): the depth of field request and the flight shake (no
 // HeroCameraManager on the host), the fade object, sounds, the hero signals and messages, the hint 0x144c390,
 // the intro probe, the plant entity (td +0x48), the graph +0x48 root hold. The payloads of
 // the zip and planted clip events are not decoded and throw. LS targets are static LedgePaths: no CustomPointLaunch, BendableLine, bone

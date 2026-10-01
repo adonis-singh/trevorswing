@@ -399,7 +399,7 @@ struct HostLaunch::Impl {
         Impl& m;
         explicit ExitFxQ(Impl& i) : m(i) {}
         void BaseExit() override {}
-        void EndCameraBehaviour() override {}  // STAND-IN: no HeroCameraManager
+        void EndDepthOfField() override {}  // STAND-IN: no depth of field on the host
         bool CameraManager() override { return false; }
         void ResetCameraManager(uint32_t) override {}
         uint32_t CameraMode() override { return 0; }
@@ -447,7 +447,7 @@ struct HostLaunch::Impl {
         Vec3 PathTangent(const lg::CurveXform& x, float t) override { return lg::Tangent(x.curve, t); }
         uint32_t Sweep(const Vec3& a, const Vec3& b, float r) override { return m.sweep(a, b, r); }
         void EntityMatrices(L::ZipToPointLaunchLocal& d) override { L::UpdateEntityMatrices(d, enter); }
-        void Camera(bool, float) override {}  // STAND-IN: no HeroCameraManager
+        void DepthOfField(bool, float) override {}  // STAND-IN: no depth of field on the host
     };
 
     struct MotionQ final : L::MotionWorld {

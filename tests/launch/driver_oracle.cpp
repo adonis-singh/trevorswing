@@ -278,7 +278,7 @@ struct PortWorld final : BatchQueries {
     return g_w.nextHandle;
   }
   void EntityMatrices(ZipToPointLaunchLocal&) override { std::abort(); }
-  void Camera(bool, float) override { std::abort(); }
+  void DepthOfField(bool, float) override { std::abort(); }
 };
 
 // ---- OnExit ---------------------------------------------------------------------------------------------
@@ -393,7 +393,7 @@ struct PortExit final : ExitFx {
   explicit PortExit(ExitWorld& world, uint64_t next) : w(world), nextRaw(next) {}
   void log(uint64_t op, uint64_t a = 0, uint64_t b = 0) { w.log.push_back({op, a, b}); }
   void BaseExit() override { log(0x119f330, nextRaw); }
-  void EndCameraBehaviour() override {
+  void EndDepthOfField() override {
     if (w.has300) log(0x300058, 7, bits(-1.0f));
   }
   bool CameraManager() override { return w.hasCm; }

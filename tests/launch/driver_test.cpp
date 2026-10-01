@@ -139,7 +139,7 @@ struct BatchReplay final : BatchQueries {
   std::span<const uint8_t> post;
   std::deque<const ts::Call*> sphere, flying, window, target, vel, ent, lpclose, lptan, sweep;
   ledge::CurveXform path{};
-  int nPaths = 0, nLedge = 0, nCamera = 0;
+  int nPaths = 0, nLedge = 0, nDepthOfField = 0;
 
   const char* left() const {
     if (!sphere.empty()) return "dodge sphere";
@@ -204,7 +204,7 @@ struct BatchReplay final : BatchQueries {
   void EntityMatrices(ZipToPointLaunchLocal& d) override {
     std::memcpy(reinterpret_cast<uint8_t*>(&d) + 0x1dc, post.data() + 0x1dc, 0x2e0 - 0x1dc);
   }
-  void Camera(bool, float) override { nCamera++; }
+  void DepthOfField(bool, float) override { nDepthOfField++; }
 };
 
 // Exit probe callees inside one recorded call: pl_target, sel_result with sel_hitpos, pi_sweep.
@@ -338,7 +338,7 @@ int main(int argc, char** argv) {
       q.target = inside(target, c), q.vel = inside(vel, c), q.ent = inside(ent, c);
       q.lpclose = inside(lpclose, c), q.lptan = inside(lptan, c), q.sweep = inside(sweep, c);
     };
-    int nPaths = 0, nLedge = 0, nCamera = 0, nWall = 0, nWallUnreplayable = 0;
+    int nPaths = 0, nLedge = 0, nDepthOfField = 0, nWall = 0, nWallUnreplayable = 0;
     bool wallDump = false;
     for (auto& dd : rec.hook_by_name("pld_update")->dumps) wallDump |= dd.phase == 0 && dd.label == "wall";
     for (auto& c : updates) {
@@ -377,12 +377,12 @@ int main(int argc, char** argv) {
       BatchB(d, c.pre_regs().xmm_f(2), q);
       compare_words(chk, &d, q.post, sizeof d, "driver after batch B", c.frame);
       if (q.left()) fail(c.frame, (std::string("recorded calls left after batch B: ") + q.left()).c_str());
-      nCamera += q.nCamera;
+      nDepthOfField += q.nDepthOfField;
     }
     std::printf("%s: %zu Update (%d path clear sweeps, %d with the LedgePath side; %d on HeroStateZipToWallLocal, "
                 "%d of them with path sweeps not replayable: the session has no pld_update wall dump), %zu batch B "
-                "(%d camera requests)\n", dir.c_str(), updates.size(), nPaths, nLedge, nWall, nWallUnreplayable,
-                batches.size(), nCamera);
+                "(%d depth of field requests)\n", dir.c_str(), updates.size(), nPaths, nLedge, nWall, nWallUnreplayable,
+                batches.size(), nDepthOfField);
     auto probes = rec.calls("pld_exitprobe"), hitpos = rec.calls("sel_hitpos");
     int nHits = 0;
     for (auto& c : probes) {

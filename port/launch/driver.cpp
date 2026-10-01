@@ -214,7 +214,7 @@ void BatchB(ZipToPointLaunchLocal& d, float dt, BatchQueries& q) {
   if (d.Flags3a7 & 0x10) return;
   const float range = fmax_sse(Dist(Pos(q.Hero()), Pos(q.ProcTarget())) + 12.0f, 16.0f);
   const bool start = !(d.Flags3a7 & 8);
-  q.Camera(start, range);
+  q.DepthOfField(start, range);
   if (start) d.Flags3a7 |= 8;
 }
 
@@ -277,7 +277,7 @@ void UpdateFade(ZipToPointLaunchLocal& d, float dt, DriverFx& fx) {
 
 void OnExit(ZipToPointLaunchLocal& d, uint64_t next, ExitFx& fx) {
   fx.BaseExit();
-  fx.EndCameraBehaviour();
+  fx.EndDepthOfField();
   if (fx.CameraManager()) {
     fx.ResetCameraManager(d.F37c[0]);
     if (fx.CameraMode() == 8 && (d.Flags3a5 & 1)) fx.TrackerPerch();
