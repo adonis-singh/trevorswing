@@ -5,11 +5,13 @@ state's first OnEnter, and answers the config calls with what MSM2 returned in t
 
   airtuning.py <out> <session>...   each part from the first listed session that has it
 
-File (little endian): "TSAIR007", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
+File (little endian): "TSAIR008", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
 HeroStateJumpLocal_OnEnter), Fall (type 0xb, HeroStateFallLocal_OnEnter), the web zip's exit jump (SwingJump
 type 0x12), the point launch's jump (Jump type 0x2c, testset/point_launch), the air trick (HeroStateAirTrick2Local
 type 0x38, testset/air_tricks; its OnEnter 0x12c3ba0 calls HeroStateJumpLocal_OnEnter), the wall jump (Jump type 0x14,
-testset/swing_walls) and HeroStateJumpOverLedgeLocal (type 7, dev/corners_turns; its OnEnter 0x12f35c0 calls
+testset/swing_walls), HeroStateJumpOverLedgeLocal (type 7, dev/corners_turns; its OnEnter 0x12f35c0 calls
+HeroStateJumpLocal_OnEnter), the wall crawl's jump (Jump type 0x18, TM vf90 0x1112330, testset/zip_wall) and the swing
+kick's windup HeroStateMeleeAirLocal (type 0x39, dev/swingkick-1; its OnEnter 0x12444a0 calls
 HeroStateJumpLocal_OnEnter) in that order:
   driver pre-state 0x3c0, transition data 0xb0,
   driver +0x268..+0x2e4 (0x7c) and +0x35c (u32) after the state's first Motion (vf39 entity config),
@@ -20,7 +22,10 @@ HeroTraversalConfig +0x1fe0 (f32) and +0x1f78 (0x10, dive config), 0xf3c610 conf
 TransitionFall (f32), 0xf3c610(actor, 0xc) +0x10 (JumpConfigs.DiveJumpSpeed.StandardData.RunSpeedMaxMax, f32; from the
 extracted config), HeroTraversalConfig +0x68..+0x77 (StandardFallGravity, StandardFallTerminalVelocity,
 StandardFallTerminalVelocityMax, StandardFallTermVelAccel; not in the recordings: from the extracted config
-data/msm2/configs/core/traversal.txt), and the MoverStandard 0x690 at the first SwingJump vf41.
+data/msm2/configs/core/traversal.txt), JumpConfigs.WallAttachJumpConfig.StandardData JumpHeight, TimeToPeak,
+TimeToFall (0xf3c0d0(actor, 0x18) +0x20..+0x2b) and JumpConfigs.WallAttachJumpSpeed.StandardData RunSpeedMaxMin,
+MinLaunchSpeed (0xf3c610(actor, 0x18) +0xc, +0x28; both from the extracted config, which gives neither block override data), and
+the MoverStandard 0x690 at the first SwingJump vf41.
 """
 import struct
 import sys
@@ -37,11 +42,14 @@ TRAVERSAL_CONFIG = ROOT / "data/msm2/configs/core/traversal.txt"
 DIVE_JUMP_SPEED = "JumpConfigs.DiveJumpSpeed.StandardData.RunSpeedMaxMax"
 FALL_SPEED = ["StandardFallGravity", "StandardFallTerminalVelocity", "StandardFallTerminalVelocityMax",
               "StandardFallTermVelAccel"]
+WALL_ATTACH = [f"JumpConfigs.WallAttachJumpConfig.StandardData.{n}" for n in ("JumpHeight", "TimeToPeak", "TimeToFall")] + \
+              [f"JumpConfigs.WallAttachJumpSpeed.StandardData.{n}" for n in ("RunSpeedMaxMin", "MinLaunchSpeed")]
 # (type, OnEnter hook, driver vtable RVA)
 KINDS = [(0x11, "HeroStateJumpLocal_OnEnter", 0x5462ca8), (0, "HeroStateJumpLocal_OnEnter", 0x5446e00),
          (0xb, "HeroStateFallLocal_OnEnter", 0x5454e08), (0x12, "HeroStateJumpLocal_OnEnter", 0x5462ca8),
          (0x2c, "HeroStateJumpLocal_OnEnter", 0x5446e00), (0x38, "HeroStateJumpLocal_OnEnter", 0x54531e0),
-         (0x14, "HeroStateJumpLocal_OnEnter", 0x5446e00), (7, "HeroStateJumpLocal_OnEnter", 0x5457808)]
+         (0x14, "HeroStateJumpLocal_OnEnter", 0x5446e00), (7, "HeroStateJumpLocal_OnEnter", 0x5457808),
+         (0x18, "HeroStateJumpLocal_OnEnter", 0x5446e00), (0x39, "HeroStateJumpLocal_OnEnter", 0x5449158)]
 # Fall (0xb) runs with the config of jump type driver +0x358 (vf20 0x12e99e0, vf21 0x12e9a80); +0x358 == 0x3e
 # (TransitionFall's default request) and +0x358 == 0xb (the swing-fail dive's fall) both select the Fall config.
 FALL_OWN_CONFIG = (0x3e, 0xb)
@@ -148,7 +156,7 @@ def main():
         sys.exit(f"not in these sessions: {missing}")
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "wb") as f:
-        f.write(b"TSAIR007")
+        f.write(b"TSAIR008")
         for t, _, _ in KINDS:
             drv, data = entry[t]
             f.write(drv + data + cfgblock[t])
@@ -156,7 +164,7 @@ def main():
                 f.write(first41[t][name])
         gk = glob["gk"]
         f.write(gk[0:4] + gk[8:12] + glob["g81d0"] + glob["c1fe0"] + glob["dive"] + glob["f3c610"] + traversal([DIVE_JUMP_SPEED]) + traversal(FALL_SPEED)
-                + glob["mover"])
+                + traversal(WALL_ATTACH) + glob["mover"])
     print(f"{out}:")
     for t, _, _ in KINDS:
         spread = ", ".join(f"{n} {len(c)} distinct in {sum(c.values())}" for n, c in vf41[t].items())

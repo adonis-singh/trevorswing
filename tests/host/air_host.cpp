@@ -1,5 +1,5 @@
 // Differential test of the host's air motion answers (gta/plugin/src/msm2host/air.cpp HostAirMotionEnv): every
-// recorded vf41 0x12eb300 of the states the host runs (Jump types 0, 0x14 and 0x2c, SwingJump 0x11 and 0x12, AirTrick 0x38,
+// recorded vf41 0x12eb300 of the states the host runs (Jump types 0, 0x14, 0x18 and 0x2c, SwingJump 0x11 and 0x12, AirTrick 0x38,
 // Fall 0xb) is replayed from its
 // driver pre-state with the host's answers to MSM2's engine calls. Only what the host gets from outside is taken
 // from the recording: stick (InputQueryByHash, StickWorldDirection, jump button), camera matrix, MoverStandard,
@@ -34,8 +34,9 @@ constexpr uint32_t kJumpAirTrick = 0x38;
 const std::map<std::pair<uint32_t, uint32_t>, std::pair<const char*, size_t>> kHosted = {
     {{0x5462ca8, 0x11}, {"SwingJump 0x11", 0x3a0}}, {{0x5446e00, 0}, {"Jump 0", 0x3a0}}, {{kFallVt, 0xb}, {"Fall 0xb", 0x3c0}},
     {{0x5462ca8, 0x12}, {"SwingJump 0x12", 0x3a0}}, {{0x5446e00, 0x2c}, {"Jump 0x2c", 0x3a0}},
-    {{0x54531e0, kJumpAirTrick}, {"AirTrick 0x38", 0x3c0}}, {{0x5446e00, 0x14}, {"Jump 0x14", 0x3a0}}};
-const std::set<uint32_t> kSnapshotTypes = {0, 0xb, 0x11, 0x12, 0x14, 0x2c, kJumpAirTrick};
+    {{0x54531e0, kJumpAirTrick}, {"AirTrick 0x38", 0x3c0}}, {{0x5446e00, 0x14}, {"Jump 0x14", 0x3a0}},
+    {{0x5446e00, 0x18}, {"Jump 0x18", 0x3a0}}};
+const std::set<uint32_t> kSnapshotTypes = {0, 0xb, 0x11, 0x12, 0x14, 0x18, 0x2c, kJumpAirTrick};
 
 const std::set<std::string> kDriverFns = {
     "JumpLocal_vf49", "FallLocal_vf49", "JumpLocal_vf40", "JumpLocal_vf24", "JumpLocal_vf22", "JumpLocal_vf46",

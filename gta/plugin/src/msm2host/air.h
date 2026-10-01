@@ -1,5 +1,5 @@
-// MSM2 airborne hero states in the host: one HeroStateJumpLocal / HeroStateFallLocal driver record (0x3c0) and
-// processor (0x4e8), entered with the ported OnEnter (JumpOnEnter 0x12e82d0 / FallOnEnter 0x12d2db0), checked with the
+// MSM2 airborne hero states in the host: one HeroStateJumpLocal / HeroStateFallLocal driver record (0x3c0; the
+// OverLedge and TopCrest jumps extend it to 0x4f8, overledge.h) and processor (0x4e8), entered with the ported OnEnter (JumpOnEnter 0x12e82d0 / FallOnEnter 0x12d2db0), checked with the
 // ported CheckTransitions (AirCheckTransitions 0x12e8950 / FallCheckTransitions 0x12d3260) and moved by the ported
 // HeroStateJumpLocal_Motion 0x12f0380 (air motion vf41 0x12eb300; Fall: batch A 0x12d4640) and _Update 0x12f08d0.
 // The swing step of CheckTransitions calls the ported TransitionSwing 0x1119d70: GTA ped -> Jump (from the ground)
@@ -20,9 +20,11 @@
 #include "msm2/state_air_motion.h"
 #include "msm2/state_fall.h"
 #include "msm2/state_fall_enter.h"
+#include "msm2/state_wall_attach_jump.h"
 #include "msm2/tracker.h"
 #include "msm2/tracker_fall.h"
 #include "airtrick.h"
+#include "overledge.h"
 #include "predict.h"
 #include "tminput.h"
 #include "traversal.h"
@@ -34,7 +36,8 @@ class SwingAnim;
 // MSM2 jump types (JumpLocal +0x354) used by the host.
 // kJumpLaunch is the web zip's exit jump; kJumpPointLaunch is the point launch's jump 0x12df2d0(data, 0x2c); kJumpAirTrick
 // is HeroStateAirTrick2Local; kJumpWall is the wall jump off a wall run (TransitionJump 0x1111680); kJumpOverLedge is
-// HeroStateJumpOverLedgeLocal and HeroStateWallRunTopCrestLocal.
+// HeroStateJumpOverLedgeLocal and HeroStateWallRunTopCrestLocal; kJumpWallAttach is the jump off a wall crawl (TM vf90
+// 0x1112330); kJumpMeleeAir is HeroStateMeleeAirLocal, the swing kick's windup.
 enum : uint32_t {
     kJumpGround = 0,
     kJumpOverLedge = 7,
@@ -42,8 +45,10 @@ enum : uint32_t {
     kJumpSwing = 0x11,
     kJumpLaunch = 0x12,
     kJumpWall = 0x14,
+    kJumpWallAttach = 0x18,
     kJumpPointLaunch = 0x2c,
-    kJumpAirTrick = 0x38
+    kJumpAirTrick = 0x38,
+    kJumpMeleeAir = 0x39
 };
 
 // tools/airtuning.py snapshot.
@@ -58,13 +63,15 @@ struct AirTuning {
         msm2::state::AirCfg3 cfg3;
         alignas(16) uint8_t proc[0x4e8];
     };
-    Kind swingJump, jump, fall, launchJump, pointLaunchJump, airTrick, wallJump, overLedge;
+    Kind swingJump, jump, fall, launchJump, pointLaunchJump, airTrick, wallJump, overLedge, wallAttach, meleeAir;
     float stickMin, stickDeadzone, ceilMargin, cfg1fe0;
     msm2::state::FallDiveConfig dive;
     float divePad;
     float fallCfgF10;  // 0xf3c610(actor, 0xb) +0x10
     float diveCfgF10;  // 0xf3c610(actor, 0xc) +0x10 (TransitionFall with request +0x99 bit 0)
     msm2::tracker::FallSpeedConfig fallSpeed;  // HeroTraversalConfig +0x68..+0x77
+    msm2::state::JumpMotionConfig wallAttachMotion;  // 0xf3c0d0(actor, 0x18)
+    msm2::state::JumpSpeedConfig wallAttachSpeed;    // 0xf3c610(actor, 0x18)
     alignas(16) uint8_t mover[0x690];
     // tools/airdive_tuning.py snapshot (.tad next to the .tsair).
     struct Dive {
@@ -128,6 +135,10 @@ public:
     virtual bool wallRun(uint32_t flags) = 0;
     // HTM +0x658 0x112bed0(&vel), the wall crawl air entry; true when HeroStateWallCrawlEnter was entered.
     virtual bool wallCrawl(const Vec3& vel) = 0;
+    // STAND-IN for the WAM attack picker ([[tm+0x658]+0x208] 0xfc7740) in HTM +0x170 0x1108b50: true when it would
+    // pick the swing kick's windup HeroStateMeleeAir (HTM +0x168 0x1108c30).
+    virtual bool meleeWindup() = 0;
+    virtual bool meleeHeld() = 0;
 };
 
 // Objects outside the driver that the OnEnters write. Air time 0xb24710c and facing blend 0xb247134 live in
@@ -220,7 +231,7 @@ protected:
 
 class AirDriver {
 public:
-    enum class Result { None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest, WallRun, WallCrawl };
+    enum class Result { None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest, WallRun, WallCrawl, SwingKick };
     struct Motion {
         Vec3 disp;    // displacement this frame
         Vec3 facing;  // horizontal, unit
@@ -238,6 +249,10 @@ public:
     msm2::state::FallData jumpTemplate(uint32_t type) const;
     // HeroStateJump OnEnter with jump data `d` of jump type `type`.
     void enterJumpData(uint32_t type, const msm2::state::FallData& d, const AirFrame& f);
+    // HeroStateJumpOverLedge / HeroStateWallRunTopCrest from `ol`'s last request: JumpOnEnter, then the OverLedge
+    // OnEnter tail (TopCrest: and its own). camMgr: the HeroCameraManager bytes, kept until the state is left.
+    void enterOverLedge(const HostOverLedge& ol, const AirFrame& f, msm2::ledge::RefLookup& ledges, HostCamera& camera,
+                        uint8_t* camMgr);
     // TransitionFall 0x1103dc0 with velocity f.vel and request `req` (null: the default request), forced, then
     // HeroStateFallLocal OnEnter.
     void enterFall(const AirFrame& f, const msm2::state::FallRequest* req);
@@ -257,6 +272,8 @@ public:
     void tmUpdate(float dt, double now, uint8_t mover716, bool airborne);
     bool diving() const { return diving_; }
     bool tricking() const { return tricking_; }
+    bool overLedge() const { return overLedge_; }
+    bool windup() const { return windup_; }
 
     uint32_t type() const { return drv().type; }
     float vy() const { return drv().vy; }
@@ -280,6 +297,11 @@ private:
     // HeroStateAirTrick2Local OnExit 0x12c3ee0's tail.
     void exitTrick(const AirFrame& f);
     Result checkTrick(const AirFrame& f, AirHooks& hooks);
+    void enterWindup(const AirFrame& f);
+    Result checkWindup(const AirFrame& f, AirHooks& hooks);
+    msm2::state::OverLedgeTail& overLedgeTail() { return *reinterpret_cast<msm2::state::OverLedgeTail*>(drv_ + 0x3a0); }
+    // HeroStateJumpOverLedgeLocal OnExit 0x12f39d0.
+    void exitOverLedge();
     // Fall runs with the configs of the jump type in driver +0x358 (vf20 0x12e99e0), its own for 0x3e and 0xb.
     const AirTuning::Kind& cfgKind() const;
 
@@ -287,7 +309,7 @@ private:
     float heroGravity_;
     const msm2::state::FallMomentumConfig& momentum_;
     const AirTuning::Kind* kind_ = nullptr;
-    alignas(16) uint8_t drv_[0x3c0] = {};
+    alignas(16) uint8_t drv_[0x4f8] = {};
     alignas(16) uint8_t proc_[0x4e8] = {};
     msm2::state::TransitionManager tm_{};
     AirEnterObjects obj_;
@@ -302,6 +324,9 @@ private:
     TrickAnim& trickAnim_;
     SwingAnim& anim_;
     bool tricking_ = false;
+    bool overLedge_ = false;
+    uint8_t* camMgr_ = nullptr;
+    bool windup_ = false;
 };
 
 }  // namespace msm2host

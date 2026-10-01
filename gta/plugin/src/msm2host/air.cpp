@@ -50,6 +50,7 @@ public:
     HostAirTrick* trick = nullptr;
     float heroGravity = 0;
     bool trickRequested = false;
+    bool meleeRequested = false;
     bool inTrick = false;
     bool fall = false;
     const FrameClock* clk = nullptr;
@@ -145,7 +146,11 @@ public:
     bool Tm1c0() override { return false; }
     bool TmF8() override { return false; }
     bool Tm1f8() override { return false; }
-    bool Tm170() override { return false; }
+    bool Tm170() override {
+        if (!h_.meleeWindup()) return false;
+        meleeRequested = true;
+        return true;
+    }
     bool WebYank() override { return false; }
     bool Tm130() override { return false; }
     bool Tm688() override { return false; }
@@ -486,6 +491,9 @@ public:
         xf_.hidden = 0;
     }
 
+    // Set in HeroStateJumpOverLedgeLocal and HeroStateWallRunTopCrestLocal (their vf56 / vf57 overrides).
+    msm2::state::AirCrestCalls* crest = nullptr;
+
     float timeInState() const { return static_cast<float>(f_.now - d_.enterTime); }
 
     // ---- JumpMotionEnv, FallFrameEnv
@@ -501,7 +509,9 @@ public:
     bool WingConfig(uint32_t*) override { unhosted("vf39 config"); }
     const uint8_t* WingEvent() override { unhosted("vf39 config"); }
     void Vf41(float dt) override {
-        AirMotion(*reinterpret_cast<AirMotionDriver*>(&d_), fall_, dt, f_.xf, ag_, air_);
+        auto& d = *reinterpret_cast<AirMotionDriver*>(&d_);
+        if (crest) AirMotionOverLedge(d, dt, f_.xf, ag_, air_, *crest);
+        else AirMotion(d, fall_, dt, f_.xf, ag_, air_);
     }
     void FallingFlag(bool) override {}
     const MotionMover& Mover() override { return mover_; }
@@ -650,6 +660,8 @@ const AirTuning::Kind& AirTuning::kind(uint32_t type) const {
         case kJumpAirTrick: return airTrick;
         case kJumpWall: return wallJump;
         case kJumpOverLedge: return overLedge;
+        case kJumpWallAttach: return wallAttach;
+        case kJumpMeleeAir: return meleeAir;
         default: throw std::runtime_error("air: no snapshot for jump type " + std::to_string(type));
     }
 }
@@ -681,11 +693,11 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSAIR007", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
+    if (std::memcmp(magic, "TSAIR008", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
     auto t = std::make_unique<AirTuning>();
     for (AirTuning::Kind* k :
          {&t->swingJump, &t->jump, &t->fall, &t->launchJump, &t->pointLaunchJump, &t->airTrick, &t->wallJump,
-          &t->overLedge}) {
+          &t->overLedge, &t->wallAttach, &t->meleeAir}) {
         take(k->drv, sizeof k->drv);
         take(k->data, sizeof k->data);
         take(k->cfg39, sizeof k->cfg39);
@@ -704,6 +716,8 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     take(&t->fallCfgF10, 4);
     take(&t->diveCfgF10, 4);
     take(&t->fallSpeed, sizeof t->fallSpeed);
+    take(&t->wallAttachMotion, sizeof t->wallAttachMotion);
+    take(&t->wallAttachSpeed, sizeof t->wallAttachSpeed);
     take(t->mover, sizeof t->mover);
     if (o != b.size()) throw std::runtime_error("trailing bytes in air tuning file " + path);
     loadAirDive(path.substr(0, path.size() - 6) + ".tad", t->airDive);
@@ -766,19 +780,23 @@ float HostAirMotionEnv::TmTurnScale() { return TmGet<float>(tm_, 0xaf8); }
 void AirDriver::reset() {
     tm_ = {};
     diving_ = false;
+    overLedge_ = false;
+    windup_ = false;
 }
 
 void AirDriver::stateChanged(double now) { tm_.stateTime = now; }
 
 void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f) {
     kind_ = &t_.kind(type);
-    std::memcpy(drv_, kind_->drv, sizeof drv_);
+    std::memcpy(drv_, kind_->drv, sizeof kind_->drv);
     std::memcpy(proc_, kind_->proc, sizeof proc_);
     as<msm2::state::AirDriver>().enterTime = f.now;
     reinterpret_cast<JumpProcessor*>(proc_)->start = row(f.xf, 3);
     fall_ = fall;
     diving_ = false;
     tricking_ = false;
+    overLedge_ = false;
+    windup_ = false;
     tm_.stateTime = f.now;
 }
 
@@ -852,6 +870,27 @@ void AirDriver::enterJumpData(uint32_t type, const FallData& d, const AirFrame& 
     onEnter(d, f);
 }
 
+void AirDriver::enterOverLedge(const HostOverLedge& ol, const AirFrame& f, msm2::ledge::RefLookup& ledges,
+                               HostCamera& camera, uint8_t* camMgr) {
+    const msm2::state::OverLedgeData& req = ol.request();
+    FallData d;
+    std::memcpy(&d, &req, sizeof d);
+    begin(d.type, false, f);
+    onEnter(d, f);
+    OverLedgeEnter calls(ledges, camera, camMgr, f.now);
+    msm2::state::OverLedgeEnterTail(as<FallDriver>(), overLedgeTail(), req, calls);
+    if (ol.kind() == HostOverLedge::Kind::TopCrest)
+        msm2::state::TopCrestEnterTail(overLedgeTail(), *reinterpret_cast<msm2::state::TopCrestTail*>(drv_ + 0x498));
+    overLedge_ = true;
+    camMgr_ = camMgr;
+}
+
+void AirDriver::exitOverLedge() {
+    // STAND-IN: HeroStateJumpLocal OnExit 0x12e8050 is not hosted for any air state.
+    HostOverLedge::exit(overLedgeTail(), camMgr_, [] {});
+    overLedge_ = false;
+}
+
 void AirDriver::enterFall(const AirFrame& f, const FallRequest* req) {
     FallStartEnv env(t_, heroGravity_, *f.tracker);
     FallData tmpl;
@@ -871,6 +910,34 @@ void AirDriver::enterTrick(const AirFrame& f) {
     msm2::abilities::AirTrickEnterTail(as<msm2::abilities::AirTrickLocal>(), req, env);
     trick_.enterProcessor(proc_, req, tm_, trickFrame(f), trickAnim_);
     tricking_ = true;
+}
+
+// HeroStateMeleeAirLocal OnEnter 0x12444a0 runs JumpOnEnter on the request after setting up its tail from the WAM
+// move (targets, move window +0x3e0). STAND-IN: the tail is not set up and the motion is the Jump's, without the
+// vf56 0x1245250 / vf57 0x1245be0 overrides (the move's anim root motion and target warp).
+void AirDriver::enterWindup(const AirFrame& f) {
+    begin(kJumpMeleeAir, false, f);
+    FallData d;
+    std::memcpy(&d, kind_->data, sizeof d);
+    onEnter(d, f);
+    windup_ = true;
+}
+
+// STAND-IN for HeroStateMeleeAirLocal CheckTransitions 0x1244950, whose next move comes from the WAM combo step
+// (0x119fb80 / 0x11a0420 over the move window): the kick once the windup is kWindupTime old with melee still held
+// (the 14 recorded no-target kicks start 0.200..0.252 s in), Fall when melee is no longer held; the landing check
+// is the driver's vf26 / vf28 (0x1244cd4).
+AirDriver::Result AirDriver::checkWindup(const AirFrame& f, AirHooks& hooks) {
+    static constexpr double kWindupTime = 0.2;
+    if (hooks.grounded()) {
+        windup_ = false;
+        return Result::Land;
+    }
+    if (f.now - as<msm2::state::AirDriver>().enterTime < kWindupTime) return Result::None;
+    windup_ = false;
+    if (hooks.meleeHeld()) return Result::SwingKick;
+    enterFall(f, nullptr);
+    return Result::None;
 }
 
 void AirDriver::exitTrick(const AirFrame& f) {
@@ -955,6 +1022,7 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     tm_.camDir = f.camForward;
     tm_.f7d4 = f.stickMag;
     if (tricking_) return checkTrick(f, hooks);
+    if (windup_) return checkWindup(f, hooks);
     const FrameClock clk = frameClock(f);
     CheckEnv env(as<JumpLocal>(), f, hooks, *reinterpret_cast<const JumpProcessor*>(proc_),
                  *reinterpret_cast<const AirMover*>(f.mover), anim_.heroGraph().Current(0));
@@ -964,10 +1032,21 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     env.trick = &trick_;
     env.heroGravity = heroGravity_;
     env.fall = fall_;
-    bool taken = fall_ ? FallCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env)
-                       : AirCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env);
+    bool taken;
+    if (overLedge_)
+        taken = HostOverLedge::check(as<FallDriver>().vy, overLedgeTail(), [&] {
+            return AirCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env);
+        });
+    else
+        taken = fall_ ? FallCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env)
+                      : AirCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env);
+    if (overLedge_ && (taken || env.trickRequested || env.diveRequest || env.fallRequest)) exitOverLedge();
     if (env.trickRequested) {
         enterTrick(f);
+        return Result::None;
+    }
+    if (env.meleeRequested) {
+        enterWindup(f);
         return Result::None;
     }
     if (env.diveRequest) {
@@ -1012,6 +1091,10 @@ AirDriver::Result AirDriver::checkTrick(const AirFrame& f, AirHooks& hooks) {
         enterTrick(f);
         return Result::None;
     }
+    if (jump.meleeRequested) {
+        enterWindup(f);
+        return Result::None;
+    }
     if (jump.diveRequest) {
         msm2::abilities::AirDiveEnter(dive_, jump.diveRequest->vel, jump.diveRequest->anim, t_.airDive.exitTime);
         diving_ = true;
@@ -1051,6 +1134,8 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f) {
     float dt = BatchDt(d, f.dt);
     HostAirMotionEnv air(t_, cfgKind(), f, tm_, proc_, d.enterTime);
     FrameEnv env(d, fall_, f, tm_, proc_, ag_, air, momentum_, t_.dive);
+    OverLedgeMotionCalls crest(row(f.xf, 3), camMgr_);
+    if (overLedge_) env.crest = &crest;
     if (fall_) FallFrameA(d, dt, ag_.airTime, camFlag_, env);
     else env.Motion(dt);
     UpdateEnv uenv(d, f);
