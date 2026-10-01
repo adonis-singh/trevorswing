@@ -3,7 +3,7 @@ find_package(Vulkan REQUIRED)
 find_program(GLSLC glslc REQUIRED)
 
 add_library(tse_core STATIC src/core/cache.cpp src/core/world.cpp src/core/lighting.cpp src/core/cloudhats.cpp src/core/ped.cpp src/core/anim.cpp
-            src/core/lifted/lifted.cpp src/core/gta_image.cpp src/core/heightmap.cpp)
+            src/core/lifted/lifted.cpp src/core/lifted/compose.cpp src/core/gta_image.cpp src/core/heightmap.cpp)
 target_include_directories(tse_core PUBLIC include)
 
 add_library(tse_physics STATIC src/physics/collision.cpp)
@@ -60,6 +60,10 @@ add_executable(tse_clip_oracle tests/clip_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(tse_clip_oracle tse_core)
 add_test(NAME clip_oracle COMMAND tse_clip_oracle ${CMAKE_SOURCE_DIR}/data/engine/cache/clips.tsc
          ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+# Motion-tree compose commands vs GTA5_Enhanced's handlers (mapped runtime dump), random records.
+add_executable(tse_compose_oracle tests/compose_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_compose_oracle tse_core)
+add_test(NAME compose_oracle COMMAND tse_compose_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 
 add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/probe.cpp src/vehicle/physics.cpp src/vehicle/model.cpp)
 target_link_libraries(tse_vehicle PUBLIC tse_core tse_winemath msm2port)
