@@ -251,8 +251,8 @@ class RootTracks {
   static RootTracks Load(const std::string& path);  // aborts on a bad file
   bool Has(uint32_t key) const { return tracks_.count(key) != 0; }
   const std::vector<Vec3>& Translation(uint32_t key) const;  // aborts on a clip without a track
-  // The root at clip time `time` (frame time * the clip's fps from d): 0x28b9150 slerps the rotation and lerps the
-  // translation between the two frames around it.
+  // The root at clip time `time` (frame time * the clip's fps from d): 0x28b9150 slerps the rotation (QuatSlerp
+  // 0x31233f0, not normalised) and lerps the translation between the two frames around it.
   Graph::RootPose At(const Data& d, uint32_t key, float time) const;
 
  private:

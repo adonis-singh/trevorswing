@@ -154,7 +154,7 @@ struct Stats {
 
 // Graph::RootMotion composes the clips' extracted root tracks (anim/bake_root.py), not the engine's executor.
 constexpr float kRootTolT = 1e-3f;  // m, per axis
-constexpr float kRootTolQ = 1e-6f;  // 1 - |dot|, about 0.16 degrees
+constexpr float kRootTolQ = 1e-6f;  // per component, q or -q (the rotations are not unit: 0x31233f0 keeps |q|)
 
 // The graph's tags replaced by an instance's tag set (instance +0x58: u16 flags, u16 count, at +0xc count x
 // {u32 key, u32 value} sorted by key).
@@ -282,6 +282,7 @@ int main(int, char** argv) {
     // With the anim_advance marker the graph advances where the game's does (0x28d4560 on the hero graph), after
     // the frame's state OnEnter calls; older recordings advance at the start of each frame.
     const bool marked = rec.hook_by_name("anim_advance") != nullptr;
+    uint64_t advanced = 0;  // last frame the marker advanced
     Stats s;
     int printed = 0;
     for (const ts::CallRecord& r : rec.records) {
@@ -294,7 +295,10 @@ int main(int, char** argv) {
         newHandle = 0;
       }
       if (name == "anim_advance") {
-        if (dump(rec, r, "g")->addr == graph) advance(r.frame);
+        if (dump(rec, r, "g")->addr == graph + 0x70 && advanced != r.frame) {
+          advance(r.frame);
+          advanced = r.frame;
+        }
         continue;
       }
       if (auto hd = kHandlers.find(name); hd != kHandlers.end()) {
@@ -333,7 +337,9 @@ int main(int, char** argv) {
         const Quat q = ts::at<Quat>(out, 4);
         const Vec3 t = ts::at<Vec3>(out, 0x14);
         const float et = std::max({std::fabs(p.t.x - t.x), std::fabs(p.t.y - t.y), std::fabs(p.t.z - t.z)});
-        const float eq = 1.0f - std::fabs(p.q.x * q.x + p.q.y * q.y + p.q.z * q.z + p.q.w * q.w);
+        const float same = std::max({std::fabs(p.q.x - q.x), std::fabs(p.q.y - q.y), std::fabs(p.q.z - q.z), std::fabs(p.q.w - q.w)});
+        const float flip = std::max({std::fabs(p.q.x + q.x), std::fabs(p.q.y + q.y), std::fabs(p.q.z + q.z), std::fabs(p.q.w + q.w)});
+        const float eq = std::min(same, flip);
         ++s.root.checked;
         s.rootMaxT = std::max(s.rootMaxT, et), s.rootMaxQ = std::max(s.rootMaxQ, eq);
         if (et > kRootTolT || eq > kRootTolQ) {
@@ -500,7 +506,7 @@ int main(int, char** argv) {
       }
     std::printf("%s (%s): swing %s (approx %s), other %s (approx %s), %llu on unknown layers, %llu requests "
                 "(%llu classes not in the data); events %s (approx %s, %llu on unknown instances); root deltas %s "
-                "(max |dt| %g m, 1-|dot q| %g; %llu without instance and blob dumps)\n",
+                "(max |dt| %g m, |dq| %g; %llu without instance and blob dumps)\n",
                 dir.c_str(), hero.c_str(), s.swing.str().c_str(), s.swingApprox.str().c_str(), s.other.str().c_str(),
                 s.otherApprox.str().c_str(), (unsigned long long)s.unknown, (unsigned long long)s.requests,
                 (unsigned long long)s.missingClass, s.event.str().c_str(), s.eventApprox.str().c_str(),
@@ -523,7 +529,7 @@ int main(int, char** argv) {
   std::printf("animgraph: event times %s match (%llu failed); approx %s; %llu on unknown instances\n",
               total.event.str().c_str(), (unsigned long long)total.event.failed, total.eventApprox.str().c_str(),
               (unsigned long long)total.eventUnknown);
-  std::printf("animgraph: root deltas of hero classes %s within tolerance (max |dt| %g m, 1-|dot q| %g); %llu "
+  std::printf("animgraph: root deltas of hero classes %s within tolerance (max |dt| %g m, |dq| %g); %llu "
               "without instance and blob dumps\n",
               total.root.str().c_str(), total.rootMaxT, total.rootMaxQ, (unsigned long long)total.rootUnknown);
   return total.swing.failed || total.event.failed || total.root.failed ? 1 : 0;

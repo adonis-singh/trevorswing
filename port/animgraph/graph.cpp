@@ -743,18 +743,20 @@ Graph::RootPose RootTracks::At(const Data& d, uint32_t key, float time) const {
   const size_t i = n > 1 ? std::min(size_t(f), n - 2) : 0, j = std::min(i + 1, n - 1);
   const float u = n > 1 ? f - float(i) : 0.0f;
   const Vec3 &a = r.t[i], &b = r.t[j];
-  Quat p = r.q[i], q = r.q[j];
-  float c = p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w;
+  // QuatSlerp 0x31233f0: no normalisation (the i16 records give |q| = 32767/32768 for identity).
+  const Quat p = r.q[i];
+  Quat q = r.q[j];
+  float c = q.z * p.z + q.w * p.w + (q.x * p.x + q.y * p.y);
   if (c < 0.0f) q = {-q.x, -q.y, -q.z, -q.w}, c = -c;
-  float wp = 1.0f - u, wq = u;
-  if (c < 0.9995f) {
-    const float th = std::acos(c), s = std::sin(th);
-    wp = std::sin((1.0f - u) * th) / s, wq = std::sin(u * th) / s;
+  Quat o;
+  if (c > 0.9999f) {
+    o = {(q.x - p.x) * u + p.x, (q.y - p.y) * u + p.y, (q.z - p.z) * u + p.z, (q.w - p.w) * u + p.w};
+  } else {
+    const float th = std::acos(c), inv = 1.0f / std::sin(th);
+    const float wp = std::sin((1.0f - u) * th) * inv, wq = std::sin(th * u) * inv;
+    o = {wp * p.x + q.x * wq, wp * p.y + q.y * wq, wp * p.z + q.z * wq, wp * p.w + q.w * wq};
   }
-  Quat o{wp * p.x + wq * q.x, wp * p.y + wq * q.y, wp * p.z + wq * q.z, wp * p.w + wq * q.w};
-  const float len = std::sqrt(o.x * o.x + o.y * o.y + o.z * o.z + o.w * o.w);
-  return {{o.x / len, o.y / len, o.z / len, o.w / len},
-          {a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z + (b.z - a.z) * u}};
+  return {o, {(b.x - a.x) * u + a.x, (b.y - a.y) * u + a.y, (b.z - a.z) * u + a.z}};
 }
 
 Graph::RootPose Graph::RootMotion(const Instance& in, float t0, float t1, const RootSample& sample) const {
