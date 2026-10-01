@@ -204,7 +204,9 @@ struct HostWings::Impl::FrameEnv final : ab::WingsFrameEnv {
     }
     void DeployLeveling() override {}  // STAND-IN: camera leveling and deploy shake (HeroCameraManager)
     void CameraEffectTimerDone(float) override {}  // STAND-IN: camera effect
-    bool HighAltitude() override { return false; }  // 0x34c9f50: no high-altitude zone in Los Santos
+    // 0x34c9f50: kind 4 or 5 of the current entry of the table [0x34c8e20()+0x10]+0x68 (index
+    // [0x345d160()+0x6278]); 1 on every recorded glide frame (wings7, testset web_wings and peter_zip_wings).
+    bool HighAltitude() override { return true; }
     void TransitionTimerDone() override {  // 0x113a530
         st::TmSet<float>(*o.tm, 0xaec, 0.5f);
         if (!st::TmGet<uint8_t>(*o.tm, 0xae6) && o.tun->toggleMode) st::TmSet<uint8_t>(*o.tm, 0xae6, 1);

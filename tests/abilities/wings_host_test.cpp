@@ -6,11 +6,13 @@
 // side (input, anim graph phase/pending/clip variant, air state, dropoff hunter, swing tracker, exit states), the
 // TM after each HTM input update 0x113d250 (verified as abilities_tm_input) and the live TM regions (+0x760..+0x804
 // at the update, +0x7c0..+0x808 at the check) come from the recording. MSM2 allocates the driver per glide: each
-// enter() starts from the recorded pre-OnEnter object. Exits to states the host does not have are counted. Each sweep the
+// enter() starts from the recorded pre-OnEnter object. Exits to states the host does not have are counted, and so are
+// glides whose setup config changes (a wingsuit volume; comparison resumes at the next glide). Each sweep the
 // host issues is checked against the game's sweep at that slot and answered with the result the game's collider
 // read for it in the next frame. Compared: the start results and TM, the driver after each call (pointer and
 // handle words masked), and the motion. Reads the tuning snapshot data/gta/tuning/wings.twt.
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <deque>
 #include <map>
@@ -222,7 +224,6 @@ Mat4 identity() {
   return m;
 }
 
-int g_diffs = 0;
 // HTM slots the host declines (the states are not in the host); the glide exit the game took through one of them.
 const char* unhosted_exit(const st::Node& check) {
   static const std::pair<const char*, const char*> slots[] = {
@@ -293,7 +294,8 @@ int main(int argc, char** argv) {
     bool gliding = false;
     std::map<std::string, int> unhosted;
     int starts = 0, entered = 0, with_vel = 0, checks = 0, exits = 0, updates = 0, issues = 0,
-        skipped_enters = 0;
+        skipped_enters = 0, volume_glides = 0;
+    uint64_t glide_setup = 0;
     WingsuitGlideLocal want_issue{};
     for (size_t i = 0; i < seq.size(); i++) {
       const st::Node& c = *seq[i];
@@ -343,13 +345,23 @@ int main(int argc, char** argv) {
         if (r && en) {
           // MSM2 allocates the driver per glide; what OnEnter does not write is the allocation's old content.
           host.setDriver(st::load<WingsuitGlideLocal>(en->pre_dump("this")));
-          if (auto* q = kid(c, "ww_ssmreq"))
-            chk.eq_bytes({host.request().b + 4, sizeof host.request().b - 4}, q->pre_dump("data").subspan(4, 0x44),
-                         "glide request", c.frame);  // word 0: tag of the game's request constructor
+          if (auto* q = kid(c, "ww_ssmreq")) {
+            // Word 0: tag of the game's request constructor. +0x1d..+0x20: not written by TransitionData_InitBase
+            // 0x3674cd0 (stack contents in the recording).
+            std::array<uint8_t, 0x48> got, want;
+            std::memcpy(got.data(), host.request().b, got.size());
+            std::memcpy(want.data(), q->pre_dump("data").data(), want.size());
+            for (auto* r : {&got, &want}) {
+              std::fill_n(r->begin(), 4, 0);
+              std::fill_n(r->begin() + 0x1d, 4, 0);
+            }
+            chk.eq_bytes(got, want, "glide request", c.frame);
+          }
           host.enter(f, rh);
           compare_masked(chk, "enter", host.driver(), en->post_dump("this"), en->frame);
           entered++;
           gliding = true;
+          glide_setup = 0;
           i++;
         }
         continue;
@@ -372,6 +384,15 @@ int main(int argc, char** argv) {
         continue;
       }
       if (n == "ww_update") {
+        // S (+0x510) is reloaded by 0x107e260 each update: a wingsuit volume at the hero's position (0x14533d0)
+        // replaces the default config. Los Santos has none, so the host keeps the default and the glide is left.
+        const uint64_t setup = st::load<uint64_t>(c.post_dump("this"), 0x510);
+        if (!glide_setup) glide_setup = setup;
+        if (setup != glide_setup) {
+          volume_glides++;
+          gliding = false;
+          continue;
+        }
         auto in = kid(c, "ww_input");
         if (!in) die("glide update without ww_input", c.frame);
         auto tmr = in->pre_dump("tm");
@@ -457,6 +478,8 @@ int main(int argc, char** argv) {
                 (unsigned long long)world.hits, (unsigned long long)world.unread, checks, exits);
     for (auto& [state, n] : unhosted)
       std::printf("  %d exits to %s (not in the host)\n", n, state.c_str());
+    if (volume_glides)
+      std::printf("  %d glides left at a wingsuit volume's setup config (not in Los Santos)\n", volume_glides);
     all.add(chk, st::session_name(dir));
   }
   return all.report();
