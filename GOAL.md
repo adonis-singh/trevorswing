@@ -41,8 +41,10 @@ needed, in priority order; each is located, ported and verified like the MSM2 sy
 4. **Vehicles and traffic.** Vehicle physics (handling.meta driven), vehicle rendering, ambient traffic
    spawning and driving AI, so the streets are alive and swinging into a car does what GTA does.
 5. **Pedestrians.** Ambient peds, their reactions (flee, film, fight), ragdoll. GTA's ragdoll is
-   NaturalMotion Euphoria middleware, which is the hardest part to reproduce exactly; verify what can be
-   verified and document what is approximated.
+   NaturalMotion Euphoria middleware (behaviour runtime, muscle controller, RAGE ragdoll solver) compiled
+   into the binary; it is lifted bit-exact like every other GTA system, from recordings of the whole
+   Euphoria agent state across frames. Nothing in Phase 2 is approximated except GPU shader output
+   (item 2's documented tolerance). It is the largest single Phase 2 item; start it early.
 6. **Police / wanted system, weather cycle, day-night, ambient audio.** In that order.
 7. Everything not on this list (missions, story, radio, phone, shops, interiors beyond what is visible
    from the street) is out of scope unless it becomes needed for something above.
