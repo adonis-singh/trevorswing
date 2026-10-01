@@ -9,6 +9,7 @@
 
 #include "msm2/wallhunter.h"
 #include "msm2/wallprobe.h"
+#include "msm2/wallprobe_contour.h"
 #include "traversal.h"
 
 namespace msm2host {
@@ -49,8 +50,11 @@ public:
     // GTA has no MSM2 platforms: the hero's platform handle is 0 and never resolves.
     Vec3 platformPoint(uint32_t, const Vec3& p) override { return p; }
     uint32_t entityKey(uint32_t handle) override { return handle & 0xffffff; }
-    // The host issues no contour searches (0xf55ff0 is not ported), so the contour collect never asks.
-    bool contourPlatform(uint32_t) override { std::abort(); }
+    // The contour searches find LS LedgePaths, whose platform handle (LedgePath +0x1c) is 0 and never resolves.
+    bool contourPlatform(uint32_t handle) override {
+        if (handle) std::abort();
+        return false;
+    }
     // One clearance shape (handle 0x01000001): a cylinder of radius scale.x about the placement's row 1, from its
     // position to scale.y along row 1. The cast is line probes inside it (axis, 4 rim lines along the axis, 2
     // diameters at mid height); any hit is a hit.
@@ -86,6 +90,8 @@ public:
     void reset();
     // One MSM2 frame: clearance + collect while active, then the wall state and the issue.
     void frame(const msm2::wallprobe::WallBasis& b, float dt, WallProbeWorld& w);
+    // Phase 5 0xf4f4f0 after frame(): the three ledge contour searches (0xf55ff0) while active.
+    void contours(WallProbeWorld& w, msm2::wallprobe::ContourWorld& c);
     // Wall run OnEnter 0xf55f30.
     void setWall(const Vec3& normal, const Vec3& offset, bool timed);
     // Wall run CheckTransitions 0xf4fd90.

@@ -23,5 +23,6 @@ target_link_libraries(wallrun_contour_oracle PRIVATE swingoracle)
 target_include_directories(wallrun_contour_oracle PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 
 # GTA host wall run (gta/plugin/src/msm2host/wallrun.cpp) on Linux over a box world.
-difftest(wallrun_host wallrun_host.cpp ${TS_HOST}/wallrun.cpp ${TS_HOST}/wallprobe.cpp ${TS_HOST}/tminput.cpp)
+difftest(wallrun_host wallrun_host.cpp ${TS_HOST}/wallrun.cpp ${TS_HOST}/wallprobe.cpp ${TS_HOST}/tminput.cpp
+         ${TS_HOST}/contour.cpp)
 target_include_directories(wallrun_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)

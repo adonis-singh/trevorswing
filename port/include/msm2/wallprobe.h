@@ -354,7 +354,7 @@ void issue_frame(WallContourProbe& p, World& w);
 // above 6.25 m) and the ledge test passes; clears ok2 on a missing ok2 ray; height = pos.y - the height ray's hit.
 void collect_contour(WallContourProbe& p, World& w, int i);
 // 0xf4fd90: collects ground, capsule, ceiling, taps, fans, the three contour searches, then the jump hunt. The
-// contour issue 0xf55ff0 (phase 5) is not ported.
+// contour issue 0xf55ff0 (phase 5) is issue_contours (msm2/wallprobe_contour.h).
 void collect_all(WallContourProbe& p, World& w);
 
 // What 0xf56fe0 takes from the hero's wall state each frame. MSM2 reads it from whichever wall state component
@@ -371,7 +371,7 @@ struct WallBasis {
 // 0xf56fe0: `normal` is rawNormal flattened (x, 0, z) and normalized.
 void set_wall(WallContourProbe& p, const WallBasis& b, float dt);
 // One MSM2 frame of the component: phase 0 (0xf4f570: clearance + collect_all while active), then phase 3
-// (0xf4f620: set_wall + issue_frame). Phase 5 (0xf4f4f0, contour issue) is not ported.
+// (0xf4f620: set_wall + issue_frame). Phase 5 (0xf4f4f0) is issue_contours (msm2/wallprobe_contour.h).
 void frame(WallContourProbe& p, World& w, const WallBasis& b, float dt);
 // 0xf55f30(p, unused, &normal, &offset, timed), the wall run OnEnter's probe set-up: rawNormal, its flat unit
 // `normal`, the offset; wallTimeOn = timed, wallTime 0.

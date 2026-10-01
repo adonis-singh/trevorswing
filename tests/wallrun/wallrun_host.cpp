@@ -3,14 +3,20 @@
 // forward, as from a swing (flags 0x100). Checks that TransitionWallRun takes the face, that the hero then runs up
 // it within reach of the face, and that the run ends; a second run pulls the stick back and presses A on the wall
 // (MSM2 takes no wall jump running up with the stick into the wall or idle) and checks the wall jump (HeroStateJump
-// request of jump type 0x14, away from the face).
-// Usage: wallrun_host [tuning .twr] [buttons .tbc]
+// request of jump type 0x14, away from the face). The face's top edge is a roof edge LedgePath
+// (tests/wallrun/gen_box_ledge.py) and a LedgePathHunter (as HostPerch's) runs every frame: the first run checks
+// that the wall probe's ledge contour (contour 1, what the wall run jump reads) finds it near the top.
+// Usage: wallrun_host [tuning .twr] [buttons .tbc] [box ledge .tslp]
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <vector>
 
+#include "ledgeworld.h"
+#include "msm2/ledge.h"
 #include "recording.h"
 #include "wallrun.h"
 
@@ -126,11 +132,15 @@ Mat4 heroMatrix(const Vec3& p, const Vec3& fwd) {
 struct Run {
   int startFrame = -1, exitFrame = -1, wallFrames = 0, farFrames = 0;
   float startY = 0, topY = 0, maxZ = -1e30f, minZ = 1e30f;
+  int ledgeFrame = -1, ledgeFrames = 0;  // wall run frames with contour 1's result ok
+  float ledgeHeroY = 0;
+  Vec3 ledgePos{};
 };
 
 // One flight at the face; pressJumpAfter > 0 presses A that many frames into the wall run. inputNow is the input
 // clock, which keeps running across flights (the button cache keeps its times).
-Run fly(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, int pressJumpAfter) {
+Run fly(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, int pressJumpAfter, tslp::LedgeWorld& lw,
+        msm2::ledge::Hunter& lh) {
   InputHost ih;
   st::TransitionManager tm{};
   wr.reset();
@@ -163,8 +173,9 @@ Run fly(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, int pres
     hin.tracker76f = 0x20;
     hin.tracker104 = h.info104, hin.tracker110 = h.info110;
     wr.hunterFrame(hin, {});
+    msm2::ledge::HunterFrame(lh, pos, fwd, lw, lw);
 
-    WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), kCamera, &tm, &input, &ih};
+    WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), kCamera, &tm, &input, &ih, &lh};
     bool moving = false;
     if (!wr.active()) {
       if (r.exitFrame < 0 && wr.start(0x100, nullptr, 0, 0.0f, f, h)) {
@@ -197,6 +208,11 @@ Run fly(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, int pres
       if (pos.y < 0.0f) pos.y = 0.0f, vel.y = 0.0f;
     }
     wr.probeFrame(f);
+    const msm2::wallprobe::ContourResult& c1 = wr.probe().state().contour[1].result;
+    if (wr.active() && c1.ok) {
+      if (r.ledgeFrame < 0) r.ledgeFrame = i, r.ledgeHeroY = pos.y, r.ledgePos = c1.pos;
+      r.ledgeFrames++;
+    }
   }
   return r;
 }
@@ -209,11 +225,20 @@ int main(int argc, char** argv) {
   BoxWorld boxes;
   boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, {{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
   HostTmInput input(argc > 2 ? argv[2] : "data/gta/tuning/buttons.tbc");
-  HostWallRun wr(argc > 1 ? argv[1] : "data/gta/tuning/wallrun.twr", boxes);
+  std::ifstream lf(argc > 3 ? argv[3] : "data/test/wallrun_box.tslp", std::ios::binary);
+  if (!lf) {
+    std::fprintf(stderr, "no box ledge file: volumes/.venv/bin/python tests/wallrun/gen_box_ledge.py data/test/wallrun_box.tslp\n");
+    return 2;
+  }
+  const std::vector<char> ledgeFile((std::istreambuf_iterator<char>(lf)), std::istreambuf_iterator<char>());
+  tslp::LedgeWorld ledges(ledgeFile.data());
+  static msm2::ledge::Hunter lh;
+  msm2::ledge::InitHunter(lh, {}, {});
+  HostWallRun wr(argc > 1 ? argv[1] : "data/gta/tuning/wallrun.twr", boxes, ledges);
 
   Host h;
   double inputNow = input.startTime();
-  const Run a = fly(wr, input, inputNow, h, 0);
+  const Run a = fly(wr, input, inputNow, h, 0, ledges, lh);
   std::printf("run: started frame %d at y %.2f, %d wall frames, top y %.2f, z %.2f..%.2f, %d frames > 1.5 m off, "
               "exit frame %d, locks %d, jump blends %d, jumps %d\n",
               a.startFrame, a.startY, a.wallFrames, a.topY, a.minZ, a.maxZ, a.farFrames, a.exitFrame, h.locks,
@@ -224,9 +249,13 @@ int main(int argc, char** argv) {
   k.eq_u32(a.maxZ < 0.0f && a.farFrames == 0, 1, "hero stays at the face", 0);
   k.eq_u32(a.exitFrame >= 0, 1, "wall run ends", 0);
   k.eq_u32(h.locks, 0, "ability lock released", 0);
+  std::printf("ledge: contour 1 ok from frame %d (hero y %.2f) on %d frames, at (%.2f, %.2f, %.2f)\n", a.ledgeFrame,
+              a.ledgeHeroY, a.ledgeFrames, a.ledgePos.x, a.ledgePos.y, a.ledgePos.z);
+  k.eq_u32(a.ledgeFrame >= 0, 1, "contour 1 finds the roof edge", 0);
+  k.eq_u32(std::fabs(a.ledgePos.y - 30.0f) < 0.5f && std::fabs(a.ledgePos.z - 0.1f) < 0.5f, 1, "contour 1 on the edge", 0);
 
   Host j;
-  const Run b = fly(wr, input, inputNow, j, 15);
+  const Run b = fly(wr, input, inputNow, j, 15, ledges, lh);
   std::printf("jump: started frame %d, exit frame %d, jumps %d, type %u, dir (%.2f, %.2f, %.2f)\n", b.startFrame,
               b.exitFrame, j.jumps, uint32_t(j.jumpData.type), j.jumpData.dir.x,
               j.jumpData.dir.y, j.jumpData.dir.z);

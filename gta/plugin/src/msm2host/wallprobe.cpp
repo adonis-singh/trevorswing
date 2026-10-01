@@ -131,6 +131,8 @@ void HostWallProbe::reset() {
 
 void HostWallProbe::frame(const wp::WallBasis& b, float dt, WallProbeWorld& w) { wp::frame(*p_, w, b, dt); }
 
+void HostWallProbe::contours(WallProbeWorld& w, wp::ContourWorld& c) { wp::issue_contours(*p_, w, c); }
+
 void HostWallProbe::setWall(const Vec3& normal, const Vec3& offset, bool timed) {
     wp::set_wall_normal(*p_, normal, offset, timed);
 }

@@ -528,6 +528,7 @@ struct Exe {
 struct LsScene {
   Vec3 A, face;  // hero position, wall normal (out of the wall)
   ledge::Entry edge;
+  bool alongSide;  // face = +edge.side
 };
 
 // The hero on a wall below a roof edge point, its hunter's lists for that position, copied into the exe's
@@ -536,7 +537,8 @@ LsScene ls_scene(Rng& r, ledge::Hunter& h, tslp::LedgeWorld& w, const std::vecto
   LsScene s;
   s.edge = {};
   ledge::SetRef(s.edge, edges[r.next() % edges.size()] + 1, r.uni(0.0f, 1.0f), 0, nullptr, w);
-  const float k = r.chance(50) ? 1.0f : -1.0f;
+  s.alongSide = r.chance(50);
+  const float k = s.alongSide ? 1.0f : -1.0f;
   s.face = {s.edge.side.x * k, 0.0f, s.edge.side.z * k};
   const float d = r.uni(0.2f, 1.0f), along = r.uni(-1.0f, 1.0f), below = r.uni(-0.5f, 7.0f);
   s.A = {s.edge.point.x + s.face.x * d + s.edge.tangent.x * along, s.edge.point.y - below,
@@ -577,7 +579,7 @@ void run_ls(ts::Checker& k, const Exe& x, int n, const std::string& path, float&
   PortHost ph;
   PortWorld pw;
   Rng r(11);
-  int n_hit = 0, n_next = 0, n_undef = 0, n_pending = 0, n_contour[3] = {}, n_list[3] = {};
+  int n_hit = 0, n_next = 0, n_undef = 0, n_pending = 0, n_contour[3] = {}, n_list[3] = {}, n_side[2][2] = {};
   for (int i = 0; i < n; ++i) {
     const LsScene s = ls_scene(r, hunter, w, edges);
     const Vec3 A = s.A, face = s.face;
@@ -725,6 +727,7 @@ void run_ls(ts::Checker& k, const Exe& x, int n, const std::string& path, float&
         k.eq_bytes(c.log[0], c.log[1], "LS 0xf55ff0 calls", i);
       }
       for (int j = 0; j < 3; j++) n_contour[j] += pa.contour[j].search.pending;
+      if (has && pa.active) n_side[s.alongSide][0]++, n_side[s.alongSide][1] += pa.contour[1].search.pending;
     }
   }
   g_host = nullptr;
@@ -733,6 +736,8 @@ void run_ls(ts::Checker& k, const Exe& x, int n, const std::string& path, float&
                "0xfa18c0: %d steps; 0xf50320: %d pending; 0xf55ff0: pending %d / %d / %d; %d skipped\n",
                edges.size(), v.header->path_count, n_list[0], n_list[1], n_list[2], n_hit, n_next, n_pending,
                n_contour[0], n_contour[1], n_contour[2], n_undef);
+  std::fprintf(stderr, "LS contour 1 pending with the wall normal = +side: %d of %d, = -side: %d of %d\n", n_side[1][1],
+               n_side[1][0], n_side[0][1], n_side[0][0]);
 }
 
 }  // namespace

@@ -7,6 +7,8 @@
 #include <stdexcept>
 #include <vector>
 
+#include "contour.h"
+
 namespace msm2host {
 
 namespace wr = msm2::wallrun;
@@ -109,6 +111,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     WallProbeWorld pw;
     HostWallHunter hunter;
     HostWallProbe probe;
+    HostContourWorld contour;
     alignas(16) WallRunMove d{};
     alignas(16) msm2::WallRunRemote remote{};
     msm2::WallRunMover mover{};
@@ -128,7 +131,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     Motion moved{};
     bool hasMove = false;
 
-    explicit Impl(const std::string& path, World& world) : t(loadWallRunTuning(path)) {
+    Impl(const std::string& path, World& world, tslp::LedgeWorld& ledges)
+        : t(loadWallRunTuning(path)), contour(ledges, t->mover.f70) {
         pw.world = &world;
         pw.laneDir = [this](const Vec3& n, float a) { return wr::Lane(n, a, 0, *this); };
     }
@@ -409,7 +413,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     bool RequestJump(const wr::WallRunJumpRequest&) override { unreachable("HeroStateWallRunJump"); }
 };
 
-HostWallRun::HostWallRun(const std::string& tuningPath, World& world) : m_(std::make_unique<Impl>(tuningPath, world)) {
+HostWallRun::HostWallRun(const std::string& tuningPath, World& world, tslp::LedgeWorld& ledges)
+    : m_(std::make_unique<Impl>(tuningPath, world, ledges)) {
     reset();
 }
 HostWallRun::~HostWallRun() = default;
@@ -499,10 +504,13 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
     b.rawNormal = m.d.normal;
     b.offset = m.on ? m.d.disp : Vec3{0.0f, 0.0f, 0.0f};
     m.probe.frame(b, f.dt, m.pw);
+    m.contour.setHunter(f.ledgeHunter);
+    m.probe.contours(m.pw, m.contour);
 }
 
 bool HostWallRun::active() const { return m_->on; }
 const WallRunMove& HostWallRun::driver() const { return m_->d; }
 const HostWallHunter& HostWallRun::hunter() const { return m_->hunter; }
+const HostWallProbe& HostWallRun::probe() const { return m_->probe; }
 
 }  // namespace msm2host

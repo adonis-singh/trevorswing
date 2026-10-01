@@ -19,7 +19,9 @@ struct WallRunStateValue {  // 0xc bytes, StateValue (setter 0x3676910)
   uint32_t handle;  // +0x8 entity handle for time source 8
 };
 struct WallRunMover {  // 0x460 bytes, MoverStandard (cache+0xf8)
-  uint8_t pad_0[0x78];
+  uint8_t pad_0[0x70];
+  float f70;  // +0x70 height (0xf55ff0: contour 2's query)
+  uint8_t pad_74[0x4];
   float f78;  // +0x78 0x1414020
   uint8_t pad_7c[0xd8];
   uint32_t flags154;  // +0x154 bit 0 cleared by Motion when the side step ends

@@ -1,7 +1,8 @@
 // MSM2 wall run on the host (HeroStateWallRunMoveLocal and the HeroStateWallRunMove it messages), all port code
 // (port/wallrun): the entry TransitionWallRun 0x1127070 over HostWallHunter, OnEnter 0x14211e0, CheckTransitions
 // 0x1422150 with the wall jump TransitionJump 0x1111680, Motion 0x1428000 with its message's receiver 0x141fd10,
-// the batch 0x1423230 and OnExit 0x1422f60, over the HostWallProbe of the hero. Measured frame order
+// the batch 0x1423230 and OnExit 0x1422f60, over the HostWallProbe of the hero, whose ledge contour searches run
+// over the LS LedgePaths (HostContourWorld) and the hero's LedgePathHunter. Measured frame order
 // (dev/wallrun-dev5):
 //   entry frame:  previous state's CheckTransitions -> start() [TransitionWallRun, OnEnter] -> motion() -> batch()
 //   wall run:     check() (true: left, OnExit ran) or motion() -> batch()
@@ -27,6 +28,7 @@
 #include <string>
 #include <vector>
 
+#include "msm2/ledge.h"
 #include "msm2/state.h"
 #include "msm2/state_fall_enter.h"
 #include "msm2/wallhunter.h"
@@ -36,6 +38,10 @@
 #include "msm2/wallrun_wrjump.h"
 #include "tminput.h"
 #include "wallprobe.h"
+
+namespace tslp {
+class LedgeWorld;
+}
 
 namespace msm2host {
 
@@ -72,6 +78,7 @@ struct WallRunFrame {
     msm2::state::TransitionManager* tm;  // after the HTM input update 0x113d250 of this frame
     HostTmInput* input;       // after HostTmInput::frame of this frame
     TmInputHost* inputHost;
+    const msm2::ledge::Hunter* ledgeHunter;  // the hero's LedgePathHunter (HostPerch's), null: none
 };
 
 // The host side the wall run calls back into: the traversal tracker, the ability lock and the jump out.
@@ -96,7 +103,7 @@ public:
 
 class HostWallRun {
 public:
-    HostWallRun(const std::string& tuningPath, World& world);
+    HostWallRun(const std::string& tuningPath, World& world, tslp::LedgeWorld& ledges);
     ~HostWallRun();
     // Mode entry: no wall run, hunter and probe reset.
     void reset();
@@ -116,12 +123,14 @@ public:
     Motion motion(const WallRunFrame& f, WallRunHost& h);
     // Batch 0x1423230.
     void batch(const WallRunFrame& f, WallRunHost& h);
-    // HostWallProbe frame with the wall run's basis (inactive outside the wall run), every frame after the states.
+    // HostWallProbe frame with the wall run's basis (inactive outside the wall run), then its contour searches
+    // (phase 5) over f.ledgeHunter, every frame after the states.
     void probeFrame(const WallRunFrame& f);
 
     bool active() const;
     const msm2::WallRunMove& driver() const;
     const HostWallHunter& hunter() const;
+    const HostWallProbe& probe() const;
 
 private:
     struct Impl;
