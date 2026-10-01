@@ -202,6 +202,24 @@ with 0x107dad0([cache+0x80]) +0x1ac) and impactPending clears.
 Oracle `state_beam_local_oracle` (exe and port on the same fake Local, every engine call stubbed into a call log, runs
 of OnEnter / batches / OnExit with fresh answers per step): 1,000,000 cases, 0 mismatches; 48 of 48 mutations caught.
 
+## Host (`gta/plugin/src/msm2host/beam.{h,cpp}`, HostBeam)
+
+HostBeam runs TransitionPerch (on the record HostZip's near-ledge selection gives), TransitionBeamIdle, PerchEnter and
+BeamIdle over the LS LedgePaths and the hero graph. Per frame: CheckTransitions, then on a hand-off the old Local
+OnExit and the new processor and Local OnEnter, then PerchEnter's update and batch, or BeamIdle's batch A, motion and
+batch B (order assumed, as HostWallCrawl). PhaseDone 0x3673dc0 is the anim component's layer-0 end test (HostLaunch's
+LayerDone): Perch_Enter_AirPose_Over_Short has no 0x3bff28c9 event, so its hand-off waits for the clip's end. The
+hero takes the states' displacement and orientation at once (STAND-IN for the mover); the transitions to states the
+host does not run decline (BeamMove, walk-off, side exits, next beam, perch-to-perch). The snapshot
+data/gta/tuning/beam.tsbm (`beam_tuning.py`): BeamWalkConfig 1.25, 60, 1.5, 35, 1.35, 0.4, 0.3 and the type ids
+0xb7c20bd6 / 0x84d889bb / 0x33388a76 (BeamMove / BeamIdle / PerchEnter), equal in every call of dev/abilities-perch1/3.
+
+`beam_host` (tests/host): 1,417 air entries onto LS point perches (hero 0.4 m above, 0.3 m beside, falling at 5 m/s)
+all hand over to BeamIdle within 3 s; 2,942 direct BeamIdle entries; the hero stays on the perch point (0.0000 m)
+until the ground jump (4,357, type 3 or 0x1c on point perches, flags 0x106 / 0x104); 2 short-ledge drops to fall;
+byte-identical over two runs. A hero starting below the point is snapped up to it by PerchEnterUpdate's height floor
+and the flight, aimed at a climb, overshoots: TransitionPerch's entries come from above.
+
 ## Not ported
 
 NextBeam 0x1203f70 (Los Santos has no beam links, component 0xb1f8a50: the host answers false), the rest of the BeamIdle

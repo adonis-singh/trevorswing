@@ -53,3 +53,16 @@ effect 0x134eaa0, BeamIdle OnEnter 0x120a330 / batch A 0x1204d00 / batch B 0x120
 tests/state/beam_local_oracle.cpp (step runs with fresh answers, call logs + direct writes): 1M cases, 0 mismatches,
 48/48 mutations (data/scratch/abilities/beam_local_mut.py). The decompile showed batch A's RefreshSides inlined and
 the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x &&` (NaN resets).
+
+## 10-02 02:05 HostBeam
+
+- Local +0x1b0 / +0x1b4 are the hero's BeamPathFinder (0xb1f87f0) sides, not config: 0xf952b0 points the finder at
+  the Local's ref and runs 0xf96a30 (0xfa9740 / 0xfa9610, 5 m, static, 45 degrees, loops whole). Renamed
+  finderAhead / finderBehind, shortTime; `BeamFinderSides` (8a334542).
+- HostBeam (25e24728): msm2host/beam.{h,cpp}, ledgesnap.h (the walkers' SnapWorld over LedgeWorld), beam_tuning.py,
+  tests/host/beam_host (numbers in perch.md). PhaseDone false (the wall crawl's stand-in) left PerchEnter waiting
+  forever on the short clip (no 0x3bff28c9 event); 0x3673dc0 is HostLaunch's LayerDone.
+- LedgeWorld::query was a scan of all 23,843 bounds (92% of beam_host's time): XZ grid, same paths in path order
+  (ledge_world: 13,628 queries, 1.93M paths, 0 mismatches; half-radius insert mutation 36,544 mismatches). beam_host
+  118 s -> 6.8 s; perch_host and launch_host unchanged (bb0f69fa).
+
