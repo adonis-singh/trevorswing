@@ -224,17 +224,18 @@ int main(int argc, char** argv) {
   ts::Checker k{"wallrun host"};
   BoxWorld boxes;
   boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, {{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
-  HostTmInput input(argc > 2 ? argv[2] : "data/gta/tuning/buttons.tbc");
-  std::ifstream lf(argc > 3 ? argv[3] : "data/test/wallrun_box.tslp", std::ios::binary);
-  if (!lf) {
-    std::fprintf(stderr, "no box ledge file: volumes/.venv/bin/python tests/wallrun/gen_box_ledge.py data/test/wallrun_box.tslp\n");
+  if (argc != 4) {
+    std::fprintf(stderr, "usage: wallrun_host wallrun.twr buttons.tbc box.tslp (tests/wallrun/gen_box_ledge.py)\n");
     return 2;
   }
+  HostTmInput input(argv[2]);
+  std::ifstream lf(argv[3], std::ios::binary);
+  if (!lf) throw std::runtime_error(std::string("cannot open ") + argv[3]);
   const std::vector<char> ledgeFile((std::istreambuf_iterator<char>(lf)), std::istreambuf_iterator<char>());
   tslp::LedgeWorld ledges(ledgeFile.data());
   static msm2::ledge::Hunter lh;
   msm2::ledge::InitHunter(lh, {}, {});
-  HostWallRun wr(argc > 1 ? argv[1] : "data/gta/tuning/wallrun.twr", boxes, ledges);
+  HostWallRun wr(argv[1], boxes, ledges);
 
   Host h;
   double inputNow = input.startTime();
