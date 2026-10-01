@@ -13,13 +13,15 @@ namespace msm2::swingkick {
 struct TweakSync {
   uint8_t pad0[0x13c];
   uint32_t object;      // +0x13c target object handle (0x28a8970 resolves it)
-  uint8_t pad140[4];
+  uint32_t move;        // +0x140 melee move handle (0xfbe2c0 resolves it)
   Vec3 heading;         // +0x144 target modes 1/2 move along it
   uint8_t pad150[0x3d4 - 0x150];
   Vec3 probePos;        // +0x3d4 trajectory probe (state at +0x188) hit position
   uint8_t pad3e0[0x42c - 0x3e0];
   uint8_t probeHit;     // +0x42c
-  uint8_t pad42d[0x45c - 0x42d];
+  uint8_t pad42d[0x455 - 0x42d];
+  uint8_t f455;         // +0x455 bit 7: AlignFrame runs once (flags bit 1)
+  uint8_t pad456[0x45c - 0x456];
   launch::MotionWarp warp;  // +0x45c phase 1 motion warp toward target
   uint32_t sweeps[4];   // +0x4fc collision avoidance sweeps issued last frame
   Vec3 target;          // +0x50c warp target (vf27: the enemy's position, or hero + heading * +0x5b8)
@@ -58,7 +60,8 @@ struct TweakSync {
   uint8_t flags2;       // +0x5c5
   uint8_t pad5c6[2];
 };
-static_assert(offsetof(TweakSync, object) == 0x13c && offsetof(TweakSync, offset) == 0x53c && offsetof(TweakSync, approach) == 0x548 &&
+static_assert(offsetof(TweakSync, object) == 0x13c && offsetof(TweakSync, move) == 0x140 &&
+              offsetof(TweakSync, f455) == 0x455 && offsetof(TweakSync, offset) == 0x53c && offsetof(TweakSync, approach) == 0x548 &&
               offsetof(TweakSync, heading) == 0x144 && offsetof(TweakSync, probePos) == 0x3d4 &&
               offsetof(TweakSync, probeHit) == 0x42c && offsetof(TweakSync, warp) == 0x45c &&
               offsetof(TweakSync, sweeps) == 0x4fc &&
@@ -89,6 +92,19 @@ struct TurnRequest {
   uint8_t f19, f1a;  // 1, 1
 };
 
+// Distance band of the move's WAMHeroStateType_TweakSync asset ([move +0x90] +0x258; relative array +0xa8,
+// count +0xb0). The warp setup takes the band containing the target distance, else the last one below it, else
+// the first one above it.
+struct RateBand {
+  uint8_t pad0[0x28];
+  float minDist, maxDist;  // +0x28
+  float minTime, maxTime;  // +0x30 warp duration at minDist..maxDist
+  float maxRate;           // +0x38
+  uint8_t fixedRate;       // +0x3c 0: maxRate is also capped by the rate that plays the warp in its duration
+  uint8_t pad3d[3];
+};
+static_assert(sizeof(RateBand) == 0x40 && offsetof(RateBand, minDist) == 0x28);
+
 struct Engine {
   virtual float AnimTime() = 0;                         // 0x28cc750(anim, 0)
   virtual void SetAnimRate(float rate) = 0;             // 0x28ce590(anim, rate, 0)
@@ -117,6 +133,17 @@ struct Engine {
   virtual bool VerticalOffset(float* dy) = 0;           // 0x1053150([cache+0x228], dy), *dy = 0 first
   // The hero's CeilingCushioner (ClassInfo 0xae90720) exists: *out = 0xafa230(cushioner, out, dt, disp).
   virtual bool CeilingCushion(float dt, const Vec3& disp, Vec3* out) = 0;
+  // Warp setup.
+  virtual Mat4 KickFrame() = 0;                         // 0x1257bf0(this, out)
+  virtual void SetRootFrame(const Mat4& m) = 0;         // 0x29bd7b0(+0x458) +0xc08 = m
+  virtual void InitWarp(launch::MotionWarp& w) = 0;     // 0x32d1340(+0x45c, actor, anim entity, 0, 0)
+  virtual bool MoveFlag11() = 0;                        // move +0xd0 bit 11: no bands in target mode 2
+  virtual const RateBand* RateBands(uint32_t* count) = 0;
+  virtual bool RateLocked() = 0;                        // byte 0xb216100 != 0: rates stay 1
+  virtual Vec3 MoverVelocity() = 0;                     // MoverStandard vf16(out, 1)
+  virtual void ReleaseRateWindow() = 0;                 // AnimRateWindowController +0x158 = 0
+  virtual void DeliverDamage() = 0;                     // 0x10b7ff0([cache+0x178]), flags bit 5
+  virtual void SetPhase(TweakSync& s, uint8_t phase) = 0;  // 0x3676910(+0x560, phase)
 };
 
 // 0x32d2100: the warp's position for p at clip time t (p when the sample fails).
@@ -147,5 +174,18 @@ void Phase1(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e
 // with f56c == 2 and mover f6dc >= 0 the rate is set to 1, otherwise without a target object the vertical offset
 // and the ceiling cushion; the rate window holds once the rate is 1; CollisionAvoidance with flags bit 6.
 void Phase2(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e);
+
+// 0x1259d80(this, flip): once per kick (f455 bit 7 with flags bit 1), start = the kick frame's position and, with
+// flip, dir = minus its forward row; without flip the frame is rebuilt from -dir and its up row. The frame goes
+// to the root component.
+void AlignFrame(TweakSync& s, bool flip, Engine& e);
+
+// 0x1258660, phase 0 at startTime: AlignFrame(flip), UpdateTarget, the motion warp over [startTime, endTime]
+// (AxisMin 10000, KeepSign 0), dist = |target - hero|; with a band (and not RateLocked) rate0/rate1/rateTime
+// so the warp plays in the band's duration, starting at least at the speed ratio of the mover's velocity
+// along dir to the clip's start speed scaled by dist / clip travel; with flags2 bit 1 vel = the mover's
+// horizontal velocity, decelerated to 0 over the warp; then the rate window is released, flags bit 5 delivers
+// the damage, and phase 1 starts.
+void WarpSetup(TweakSync& s, Engine& e);
 
 }  // namespace msm2::swingkick

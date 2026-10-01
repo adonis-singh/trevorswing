@@ -1,10 +1,13 @@
 // Oracle test of port/abilities/swing_kick.cpp: runs the original HeroStateMeleeTweakSync phase 0 motion 0x125b7c0
-// (with its approach point 0x125a920), phase 1 motion 0x125b330, phase 2-4 motion 0x125bb60 and target update 0x1259840 from Spider-Man2.exe
-// (mapped at 0x140000000) with the integrator 0x125aa10, the collision avoidance 0x125a3a0, the warp position
-// 0x32d2100 with its translation 0x32d22b0, SetFrame 0x32d1dc0, MoveTowardsVec and BasisFromDirectionPos real, and
-// every engine call (anim time, rate and root samples, phase clock, root motion and locator, hero position, the warp
-// sample 0x32d16f0, sweep results and issues, the trajectory probe, the mover target, the target object query, the
-// anim turn 0x28c8f30, anim rate, component lookups, vertical offset, ceiling cushion) patched to a recorder that answers from the case; the port answers from the same case.
+// (with its approach point 0x125a920), phase 1 motion 0x125b330, phase 2-4 motion 0x125bb60, target update
+// 0x1259840, warp setup 0x1258660 and frame alignment 0x1259d80 from Spider-Man2.exe (mapped at 0x140000000) with
+// the integrator 0x125aa10, the collision avoidance 0x125a3a0, the warp position 0x32d2100 with its translation
+// 0x32d22b0, SetFrame 0x32d1dc0, MoveTowardsVec and BasisFromDirectionPos real, and every engine call (anim time,
+// rate and root samples, phase clock, root motion and locator, hero position, the warp sample 0x32d16f0, sweep
+// results and issues, the trajectory probe, the mover target, the target object query, the anim turn 0x28c8f30,
+// anim rate, component lookups, vertical offset, ceiling cushion, kick frame, warp init, move bands, mover
+// velocity, damage delivery, phase set) patched to a recorder that answers from the case; the port answers from
+// the same case.
 // Compared: displacement, direction, flag, the whole 0x5c8-byte state and the ordered call logs with arguments.
 // Needs the game files.
 #include <asm/prctl.h>
@@ -43,7 +46,7 @@ MSABI void* stub_tlsget(uint32_t) { return t_thread_data; }
 MSABI void* w_memset(void* d, int c, size_t n) { return std::memset(d, c, n); }
 MSABI void* w_memmove(void* d, const void* s, size_t n) { return std::memmove(d, s, n); }
 
-void patch_call(uint64_t site, void* target) {
+void patch_site(uint64_t site, void* target, uint8_t op) {
   static uint8_t* page = nullptr;
   static int used = 0;
   if (!page) {
@@ -60,13 +63,15 @@ void patch_call(uint64_t site, void* target) {
   std::memcpy(t + 2, &target, 8);
   t[10] = 0xff, t[11] = 0xe0;
   uint8_t* s = (uint8_t*)RVA(site);
-  if (s[0] != 0xe8) {
-    std::fprintf(stderr, "no call at %llx\n", (unsigned long long)site);
+  if (s[0] != op) {
+    std::fprintf(stderr, "no %02x at %llx\n", op, (unsigned long long)site);
     std::abort();
   }
   int32_t rel = int32_t((uint64_t)t - (uint64_t)(s + 5));
   std::memcpy(s + 1, &rel, 4);
 }
+void patch_call(uint64_t site, void* target) { patch_site(site, target, 0xe8); }
+void patch_jmp(uint64_t site, void* target) { patch_site(site, target, 0xe9); }
 
 void load_images() {
   std::string home = getenv("HOME");
@@ -145,10 +150,15 @@ struct Rng {
 };
 
 struct Case {
-  int fn;  // 0 Phase1, 1 UpdateTarget, 2 Phase0, 3 Phase2
+  int fn;  // 0 Phase1, 1 UpdateTarget, 2 Phase0, 3 Phase2, 4 WarpSetup, 5 AlignFrame
   alignas(16) uint8_t state[sizeof(TweakSync)];
-  Mat4 locator;
-  Vec3 rootDelta, poseT, probePos, moverPos, heroFwd, turnDir, objPos, cushionOut;
+  Mat4 locator, kickFrame;
+  launch::MotionWarp warpInit;
+  RateBand bands[4];
+  uint32_t bandCount;
+  bool flag11, rateLocked, flip;
+  Vec3 moverVel;
+  Vec3 rootDelta[3], poseT, probePos, moverPos, heroFwd, turnDir, objPos, cushionOut;
   bool probeHit, moverHas, hasTarget, turnRet, rateWindow, cushion, vertHas;
   uint8_t win158;
   float animRate[2], vertDy;
@@ -163,9 +173,12 @@ struct Case {
 };
 Case g_case;
 
-enum { kElapsed, kRate, kRoot, kAnimTime, kSample, kSweepHit, kIssue, kAnimRoot, kLocator, kTraj, kTurn, kCushion };
-const char* kNames[] = {"Elapsed", "Rate",     "Root",    "AnimTime",   "Sample", "SweepHit",
-                        "Issue",   "AnimRoot", "Locator", "Trajectory", "Turn",   "Cushion"};
+enum {
+  kElapsed, kRate, kRoot, kAnimTime, kSample, kSweepHit, kIssue, kAnimRoot, kLocator, kTraj, kTurn, kCushion,
+  kInitWarp, kDamage, kSetPhase
+};
+const char* kNames[] = {"Elapsed", "Rate",       "Root",   "AnimTime", "Sample",   "SweepHit", "Issue",   "AnimRoot",
+                        "Locator", "Trajectory", "Turn",   "Cushion",  "InitWarp", "Damage",   "SetPhase"};
 
 struct Call {
   int kind;
@@ -191,7 +204,7 @@ uint32_t fb(float f) { return __builtin_bit_cast(uint32_t, f); }
 
 struct Log {
   std::vector<Call> calls;
-  int animTimes = 0, issues = 0, animRates = 0;
+  int animTimes = 0, issues = 0, animRates = 0, animRoots = 0;
   void add(int kind, std::vector<uint32_t> w = {}) { calls.push_back({kind, std::move(w)}); }
 };
 Log g_olog;
@@ -211,7 +224,11 @@ alignas(16) uint8_t g_mover[0x800];
 alignas(16) uint8_t g_rateWin[0x200], g_cushion[0x10], g_object[0x10], g_vert[0x10];
 alignas(16) uint8_t g_entity[0x80];
 alignas(16) void* g_actor[0x20];  // [0] entity, +0x88 component count
-uint8_t g_anim[0x10], g_rootComp[0x10];
+uint8_t g_anim[0x10];
+alignas(16) uint8_t g_rootComp[0x1000];
+alignas(16) uint8_t g_animEnt[0x10], g_move[0x100], g_moveA[0x300], g_asset[0x100], g_dmg[0x10];
+void* g_moverVt[32];
+void* g_assetVt[16];
 uint32_t g_id = 0x1234;
 uint32_t g_issued;
 
@@ -269,7 +286,7 @@ MSABI void o_animroot(void* a, uint8_t* out, float t0, float t1) {
   if (a != g_anim) std::abort();
   g_olog.add(kAnimRoot, W(fb(t0), fb(t1)));
   std::memset(out, 0, 0x80);
-  std::memcpy(out + 0x14, &g_case.rootDelta, 12);
+  std::memcpy(out + 0x14, &g_case.rootDelta[g_olog.animRoots++ % 3], 12);
 }
 MSABI void o_rootpose(void* a, uint8_t* out) {
   if (a != g_anim) std::abort();
@@ -305,6 +322,51 @@ MSABI bool o_vertical(void* c, float* dy) {
   *dy = 0.0f;
   if (g_case.vertHas) *dy = g_case.vertDy;
   return g_case.vertHas;
+}
+MSABI Mat4* o_kickframe(void* t, Mat4* out) {
+  if (t != g_this) std::abort();
+  *out = g_case.kickFrame;
+  return out;
+}
+MSABI void* o_handleget(void* p, uint32_t* out, uint64_t) {
+  if (p != g_anim + 0x70) std::abort();
+  *out = 0x77;
+  return out;
+}
+MSABI void* o_entlookup(void*, uint32_t id) {
+  if (id != 0x77) std::abort();
+  return g_animEnt;
+}
+MSABI void o_initwarp(launch::MotionWarp* w, void* actor, void* ent, uint64_t a4, uint64_t a5) {
+  if ((uint8_t*)w != g_this + 0x45c || actor != g_actor || ent != g_animEnt || a4 || a5) std::abort();
+  g_olog.add(kInitWarp);
+  *w = g_case.warpInit;
+}
+MSABI void* o_move(const uint32_t* h) {
+  if ((const uint8_t*)h != g_this + 0x140) std::abort();
+  return g_move;
+}
+MSABI bool o_isa(void* a, uint32_t hash) {
+  if (a != g_asset || hash != 0x9643ec51) std::abort();
+  return true;
+}
+MSABI const RateBand* o_bands(void* p) {
+  if (p != g_asset + 0xa8) std::abort();
+  return g_case.bands;
+}
+MSABI Vec3* o_movervel(void* m, Vec3* out, bool flag) {
+  if (m != g_mover || !flag) std::abort();
+  *out = g_case.moverVel;
+  return out;
+}
+MSABI void o_damage(void* p) {
+  if (p != g_dmg) std::abort();
+  g_olog.add(kDamage);
+}
+MSABI void o_setphase(uint8_t* sv, uint8_t v) {
+  if (sv != g_this + 0x560) std::abort();
+  g_olog.add(kSetPhase, W(uint32_t(v)));
+  *sv = v;
 }
 MSABI Vec3* o_cushion(void* c, Vec3* out, float dt, const Vec3* disp) {
   if (c != g_cushion) std::abort();
@@ -356,6 +418,22 @@ void install() {
   patch_call(0x125ba27, (void*)&o_id);
   patch_call(0x125ba36, (void*)&o_locator);
   patch_call(0x125bae0, (void*)&o_turn);
+  // 0x1259d80 frame, 0x1258660 warp setup
+  patch_call(0x1259db2, (void*)&o_kickframe);
+  patch_call(0x1259e72, (void*)&o_rootcomp);
+  patch_call(0x12586dd, (void*)&o_handleget);
+  patch_call(0x12586ef, (void*)&o_entlookup);
+  patch_call(0x12586fa, (void*)&o_heropos);
+  patch_call(0x12587a9, (void*)&o_initwarp);
+  patch_call(0x1258802, (void*)&o_move);
+  patch_call(0x1258867, (void*)&o_bands);
+  patch_call(0x125891a, (void*)&o_animtime);
+  for (uint64_t s : {0x1258937ull, 0x1258953ull, 0x125896full}) patch_call(s, (void*)&o_animroot);
+  patch_call(0x1258c69, (void*)&o_setrate);
+  patch_call(0x1258dac, (void*)&o_findcomp);
+  patch_call(0x1258db7, (void*)&o_findcomp);
+  patch_call(0x1258ddf, (void*)&o_damage);
+  patch_jmp(0x1258dfd, (void*)&o_setphase);
   // 0x125bb60 phases 2-4
   for (uint64_t s : {0x125bbbfull, 0x125bbcaull, 0x125be91ull, 0x125be9cull, 0x125bf14ull, 0x125bf1full})
     patch_call(s, (void*)&o_findcomp);
@@ -404,7 +482,29 @@ struct PortEngine : Engine {
   const Case& c;
   Log log;
   uint8_t win158;
-  explicit PortEngine(const Case& cs) : c(cs), win158(cs.win158) {}
+  Mat4 rootFrame;
+  explicit PortEngine(const Case& cs) : c(cs), win158(cs.win158) { std::memset(&rootFrame, 0xab, sizeof rootFrame); }
+  Mat4 KickFrame() override { return c.kickFrame; }
+  void SetRootFrame(const Mat4& m) override { rootFrame = m; }
+  void InitWarp(launch::MotionWarp& w) override {
+    log.add(kInitWarp);
+    w = c.warpInit;
+  }
+  bool MoveFlag11() override { return c.flag11; }
+  const RateBand* RateBands(uint32_t* count) override {
+    *count = c.bandCount;
+    return c.bands;
+  }
+  bool RateLocked() override { return c.rateLocked; }
+  Vec3 MoverVelocity() override { return c.moverVel; }
+  void ReleaseRateWindow() override {
+    if (c.rateWindow) win158 = 0;
+  }
+  void DeliverDamage() override { log.add(kDamage); }
+  void SetPhase(TweakSync& s, uint8_t v) override {
+    log.add(kSetPhase, W(uint32_t(v)));
+    s.phase = v;
+  }
   float AnimRate() override { return c.animRate[log.animRates++ & 1]; }
   Vec3 TargetObjectPos() override { return c.objPos; }
   bool RateWindowHeld() override { return c.rateWindow && win158; }
@@ -455,7 +555,7 @@ struct PortEngine : Engine {
   }
   Vec3 AnimRootDelta(float t0, float t1) override {
     log.add(kAnimRoot, W(fb(t0), fb(t1)));
-    return c.rootDelta;
+    return c.rootDelta[log.animRoots++ % 3];
   }
   Vec3 RootPoseT() override { return c.poseT; }
   Mat4 RootLocator() override {
@@ -540,7 +640,33 @@ void make_case(Rng& r, Case& c) {
   c.mover.move = r.v(0.5f);
   c.mover.dt = r.chance(85) ? r.uni(0.005f, 0.05f) : r.f(0.1f);
   c.mover.normal = r.chance(50) ? Vec3{0, 1, 0} : r.dir();
-  c.fn = int(r.next() % 4);
+  c.fn = int(r.next() % 6);
+  fill_floats(r, &c.kickFrame, sizeof c.kickFrame, 30.0f);
+  if (r.chance(80)) {
+    const Vec3 f = r.unit();
+    c.kickFrame.r[2] = {f.x, f.y, f.z, 0.0f};
+    c.kickFrame.r[1] = {0.0f, 1.0f, 0.0f, 0.0f};
+  }
+  fill_floats(r, &c.warpInit, sizeof c.warpInit, 5.0f);
+  for (size_t o = offsetof(launch::MotionWarp, Complete); o < sizeof c.warpInit; ++o)
+    ((uint8_t*)&c.warpInit)[o] = uint8_t(r.next() & 1);
+  c.flag11 = r.chance(30);
+  c.rateLocked = r.chance(10);
+  c.flip = r.chance(50);
+  c.bandCount = r.chance(10) ? 0u : uint32_t(1 + r.next() % 4);
+  float lo = r.chance(80) ? 0.0f : r.f(10.0f);
+  for (auto& b : c.bands) {
+    for (size_t o = 0; o < sizeof b; ++o) ((uint8_t*)&b)[o] = uint8_t(r.next());
+    b.minDist = lo;
+    b.maxDist = r.chance(5) ? lo : lo + r.uni(0.0f, 15.0f);
+    lo = r.chance(70) ? b.maxDist : r.uni(0.0f, 40.0f);
+    b.minTime = r.chance(90) ? r.uni(0.1f, 1.0f) : r.f(1.0f);
+    b.maxTime = r.chance(90) ? r.uni(0.1f, 1.0f) : r.f(1.0f);
+    b.maxRate = r.chance(90) ? r.uni(0.5f, 3.0f) : r.f(3.0f);
+    b.fixedRate = r.chance(50) ? 0 : (r.chance(80) ? 1 : uint8_t(r.next()));
+  }
+  c.moverVel = r.v(20.0f);
+  if (r.chance(3)) (&c.moverVel.x)[r.next() % 3] = r.chance(50) ? INFINITY : -INFINITY;
   c.mover.f6dc = r.f(1.0f);
   s.object = r.chance(50) ? 0u : uint32_t(r.next());
   s.f56c = r.chance(50) ? 2 : int32_t(r.next() % 5);
@@ -570,7 +696,7 @@ void make_case(Rng& r, Case& c) {
               : r.chance(10) ? r.v(1.0f)
                              : Vec3{r.uni(-1, 1), r.chance(70) ? 0.0f : r.uni(-1, 1), r.uni(-1, 1)};
   s.scale = r.f(10.0f);
-  c.rootDelta = r.v(3.0f);
+  for (auto& d : c.rootDelta) d = r.chance(5) ? Vec3{0.0f, 0.0f, 0.0f} : r.v(3.0f);
   c.poseT = r.v(1.0f);
   c.probeHit = r.chance(40);
   c.probePos = r.v(30.0f);
@@ -597,6 +723,7 @@ void dump_log(const char* who, const Log& l) {
 using Phase1Fn = MSABI void (*)(void*, Vec3*, Vec3*, uint8_t*, float);
 using TranslateFn = MSABI Vec3* (*)(const void*, Vec3*, const Vec3*, const void*, float, float);
 using TargetFn = MSABI void (*)(void*);
+using AlignFn = MSABI void (*)(void*, uint8_t);
 
 }  // namespace
 
@@ -607,6 +734,18 @@ int main(int argc, char** argv) {
   thread_setup();
   install();
   g_actor[0] = g_entity;
+  g_moverVt[16] = (void*)&o_movervel;
+  void* vt = g_moverVt;
+  std::memcpy(g_mover, &vt, 8);
+  void* p = g_moveA;
+  std::memcpy(g_move + 0x90, &p, 8);
+  p = g_asset;
+  std::memcpy(g_moveA + 0x258, &p, 8);
+  g_assetVt[8] = (void*)&o_isa;
+  vt = g_assetVt;
+  std::memcpy(g_asset, &vt, 8);
+  p = g_dmg;
+  std::memcpy(g_cache + 0x178, &p, 8);
   *(uint16_t*)((uint8_t*)g_actor + 0x88) = 1;
   void* vert = g_vert;
   std::memcpy(g_cache + 0x228, &vert, 8);
@@ -643,7 +782,7 @@ int main(int argc, char** argv) {
   }
   long bad = 0, warped = 0, faded = 0, avoided = 0, issued = 0, viaTranslate = 0, phase1 = 0, probes = 0;
   long targets[3] = {}, phase0[2] = {}, phase0Target = 0, avoided0 = 0, phase2 = 0, stopShort = 0, held = 0,
-       cushions = 0;
+       cushions = 0, setups = 0, rated = 0, damaged = 0, aligned[2] = {};
   for (long i = 0; i < n && bad < 10; ++i) {
     make_case(r, g_case);
     const Case& c = g_case;
@@ -655,6 +794,10 @@ int main(int argc, char** argv) {
     g_mover[0x24c] = c.moverHas;
     std::memcpy(g_mover + 0x6dc, &c.mover.f6dc, 4);
     g_rateWin[0x158] = c.win158;
+    g_move[0xd1] = c.flag11 ? 0x08 : 0x00;
+    std::memcpy(g_asset + 0xb0, &c.bandCount, 4);
+    *(uint8_t*)RVA(0xb216100) = c.rateLocked;
+    std::memset(g_rootComp + 0xc08, 0xab, sizeof(Mat4));
     std::memcpy(g_mover + 0x1b4, &c.moverPos, 12);
     setup_original(c);
     Vec3 od{}, odir{}, pd{}, pdir{};
@@ -672,6 +815,16 @@ int main(int argc, char** argv) {
       faded += (s0.flags & 8) != 0;
       avoided += (s0.flags & 0x40) != 0;
       issued += g_olog.issues != 0;
+    } else if (c.fn == 4) {
+      ((TargetFn)RVA(0x1258660))(g_this);
+      WarpSetup(ps, pe);
+      setups++;
+      for (auto& k : g_olog.calls) rated += k.kind == kRate;
+      damaged += (s0.flags & 0x20) != 0;
+    } else if (c.fn == 5) {
+      ((AlignFn)RVA(0x1259d80))(g_this, c.flip);
+      AlignFrame(ps, c.flip, pe);
+      aligned[c.flip]++;
     } else if (c.fn == 3) {
       ((Phase1Fn)RVA(0x125bb60))(g_this, &od, &odir, &oflag, c.dt);
       Phase2(ps, &pd, &pdir, &pflag, c.dt, pe);
@@ -698,6 +851,7 @@ int main(int argc, char** argv) {
     if (std::memcmp(g_this, &ps, sizeof ps)) why += " state";
     if (g_olog.calls != pe.log.calls) why += " calls";
     if (g_rateWin[0x158] != pe.win158) why += " ratewindow";
+    if (std::memcmp(g_rootComp + 0xc08, &pe.rootFrame, sizeof(Mat4))) why += " rootframe";
     if (!why.empty()) {
       bool sampled = false;
       for (auto& k : g_olog.calls) sampled |= k.kind == kSample;
@@ -729,9 +883,11 @@ int main(int argc, char** argv) {
   std::printf("swingkick_motion_oracle: %ld cases; phase 1: %ld (%ld warp samples, %ld with fade, %ld with avoidance, "
               "%ld issued sweeps); target update: mode 0 %ld, mode 1 %ld (%ld probes), mode 2 %ld; phase 0: root pose %ld, "
               "approach %ld, %ld toward a target object, %ld with avoidance; phases 2-4: %ld (%ld stop short of a target "
-              "object, %ld rate window holds, %ld ceiling cushions); %ld mismatches, %ld more where "
-              "launch::WarpTranslate alone differs from 0x32d22b0\n",
+              "object, %ld rate window holds, %ld ceiling cushions); warp setup: %ld (%ld with band rates, %ld deliver "
+              "damage); frame: %ld rebuilt, %ld flipped; %ld mismatches, %ld more where launch::WarpTranslate alone "
+              "differs from 0x32d22b0\n",
               n, phase1, warped, faded, avoided, issued, targets[0], targets[1], probes, targets[2], phase0[0], phase0[1],
-              phase0Target, avoided0, phase2, stopShort, held, cushions, bad, viaTranslate);
+              phase0Target, avoided0, phase2, stopShort, held, cushions, setups, rated, damaged, aligned[0], aligned[1],
+              bad, viaTranslate);
   return bad ? 1 : 0;
 }

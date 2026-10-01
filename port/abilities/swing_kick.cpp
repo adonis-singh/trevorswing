@@ -208,6 +208,102 @@ void Phase0(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e
   if (s.flags & 0x40) *disp = CollisionAvoidance(s, dt, *disp, e);
 }
 
+void AlignFrame(TweakSync& s, bool flip, Engine& e) {
+  if (int8_t(s.f455) < 0 && (s.flags & 2)) return;
+  s.flags |= 2;
+  Mat4 m = e.KickFrame();
+  s.start = {m.r[3].x, m.r[3].y, m.r[3].z};
+  if (flip)
+    s.dir = {-m.r[2].x, -m.r[2].y, -m.r[2].z};
+  else
+    m = BasisFromDirPos(s.start, {-s.dir.x, -s.dir.y, -s.dir.z}, {m.r[1].x, m.r[1].y, m.r[1].z});
+  e.SetRootFrame(m);
+}
+
+void WarpSetup(TweakSync& s, Engine& e) {
+  const sf zero = 0.0f, one = 1.0f, eps = FloatFromBits(0x38d1b717), window = FloatFromBits(0x3d872b02);
+  AlignFrame(s, true, e);
+  UpdateTarget(s, e);
+  const Vec3 hp = e.HeroPos();
+  const sf dist = Len({float(sf(s.target.x) - sf(hp.x)), float(sf(s.target.y) - sf(hp.y)),
+                       float(sf(s.target.z) - sf(hp.z))});
+  e.InitWarp(s.warp);
+  s.warp.Window[0] = float(fmax_sse(sf(s.startTime), zero));
+  s.warp.Window[1] = float(fmax_sse(sf(s.endTime), zero));
+  s.warp.KeepSign = 0;
+  s.dist = float(dist);
+  s.rate0 = 1.0f;
+  s.rate1 = 1.0f;
+  const bool flag11 = e.MoveFlag11();
+  const RateBand* bands = nullptr;
+  uint32_t count = 0;
+  if (!(flag11 && s.mode == 2)) bands = e.RateBands(&count);
+  for (float& a : s.warp.AxisMin) a = 10000.0f;
+  const RateBand* band = nullptr;
+  for (uint32_t i = 0; i < count; ++i) {
+    const RateBand& b = bands[i];
+    if (!(dist >= sf(b.minDist))) {
+      if (!band || dist > sf(b.maxDist)) band = &b;
+    } else if (dist > sf(b.maxDist)) {
+      band = &b;
+    } else {
+      band = &b;
+      break;
+    }
+  }
+  const sf span = fmax_sse(sf(s.endTime) - sf(s.startTime), zero);
+  sf avg = one;
+  if (band && !e.RateLocked()) {
+    e.AnimTime();
+    const Vec3 travel = e.AnimRootDelta(s.startTime, s.endTime);
+    const Vec3 first = e.AnimRootDelta(s.startTime, float(sf(s.startTime) + window));
+    e.AnimRootDelta(float(sf(s.endTime) - window), s.endTime);
+    const sf l1 = Len(travel);
+    const sf k = Ramp(float(dist), band->minDist, band->maxDist);
+    const sf ratio = l1 > eps ? dist / l1 : one;
+    const Vec3 v = e.MoverVelocity();
+    const sf along = (sf(s.dir.x) * sf(v.x) + sf(s.dir.y) * sf(v.y)) + sf(s.dir.z) * sf(v.z);
+    const Vec3 p = along > zero ? Vec3{float(along * sf(s.dir.x)), float(along * sf(s.dir.y)), float(along * sf(s.dir.z))}
+                                : Vec3{0.0f, 0.0f, 0.0f};
+    const sf v0 = sf(Len(first)) * sf(FloatFromBits(0x41726c9b)) * ratio;
+    const sf time = (sf(band->maxTime) - sf(band->minTime)) * k + sf(band->minTime);
+    const sf need = span / time;
+    const sf speed = v0 > eps ? sf(Len(p)) / v0 : one;
+    sf cap = band->maxRate;
+    if (!band->fixedRate) cap = fmin_sse(cap, need);
+    const sf r0 = fmax_sse(cap, speed);
+    const sf r1 = fmax_sse((need + need) - r0, zero);
+    avg = (r1 + r0) * sf(0.5f);
+    s.rate0 = float(r0);
+    s.rate1 = float(r1);
+    s.rateTime = float(time);
+    e.SetAnimRate(float(r0));
+  }
+  sf accel = zero;
+  if (s.flags2 & 2) {
+    const Vec3 v = e.MoverVelocity();
+    s.vel = {v.x, 0.0f, v.z};
+    const sf t = span / avg;
+    s.targetSpeed = 0.0f;
+    const sf x = s.vel.x, z = s.vel.z;
+    const sf m = fmax_sse(fabs_bits(x), fabs_bits(z));
+    const sf i = one / m;
+    const sf x1 = x * i, z1 = z * i;
+    if (t > zero) accel = fabs_bits(zero < m ? sqrt_ss(x1 * x1 + z1 * z1) * m : zero) / t;
+  } else {
+    s.vel = {0.0f, 0.0f, 0.0f};
+    s.targetSpeed = 0.0f;
+  }
+  s.accel = float(accel);
+  s.gravity = 0.0f;
+  e.ReleaseRateWindow();
+  if (s.flags & 0x20) {
+    e.DeliverDamage();
+    s.flags &= ~0x20;
+  }
+  e.SetPhase(s, 1);
+}
+
 void Phase2(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e) {
   const sf zero = 0.0f, one = 1.0f;
   *flag = true;
