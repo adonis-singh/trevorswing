@@ -399,6 +399,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
     const uint8_t* got = dst(d->addr);
     std::string label = label_of(c, d->id);
     for (uint32_t o = 0; o + 4 <= want.size(); o += 4) {
+      if ((uint64_t)got + o >= iat && (uint64_t)got + o < iat + iat_bound.size()) continue;  // bound to this process
       char k[96];
       std::snprintf(k, sizeof k, "%s %s +0x%x", c.hook->name.c_str(), label.c_str(), o);
       Word& w = words[k];
