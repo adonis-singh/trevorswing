@@ -47,12 +47,13 @@ def reset():
     sys.path.insert(0, str(HARNESS))
     import boot
     import gtactl
-    # Sessions must not inherit a weapon or wanted level: the motion task sends network flags and clip set
-    # bindings only when they change, so a recording cannot show state set before it starts.
+    # Sessions must not inherit a weapon or a movement clip set (a second boot starts Trevor drunk,
+    # move_m@drunk@moderatedrunk): the motion task sends network flags and clip set bindings only when they change,
+    # so a recording cannot show state set before it starts.
     gtactl.send("native PLAYER_PED_ID i")
     print(gtactl.send("native REMOVE_ALL_PED_WEAPONS v l: b:1"))
-    gtactl.send("native PLAYER_ID i")
-    print(gtactl.send("native CLEAR_PLAYER_WANTED_LEVEL v l:"))
+    gtactl.send("native PLAYER_PED_ID i")
+    print(gtactl.send("native RESET_PED_MOVEMENT_CLIPSET v l: f:0"))
     x, y, z, h = boot.LOCATIONS["legion"]
     print(gtactl.send(f"tp {x} {y} {z} {h}", 60))
     gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")

@@ -408,8 +408,14 @@ checks against GTA's outputs:
   0x47a24d0, u16 count at 0x47a24d8); fwClipSet +0x14 is the dictionary, +0x10 the fallback set. Seen live:
   caa4074f (move_p_m_two) -> 070afdba (move_m@generic, no fallback); 2a8972ae -> d4b513fe
   (move_action@generic@core) -> 070afdba. Action mode binds Default to 134e66b7
-  (move_action@p_m_two@unarmed@core) and GenericMovement to d4b513fe. A wanted level binds both to 8d428ca5
-  (not looked up yet).
+  (move_action@p_m_two@unarmed@core) and GenericMovement to d4b513fe. A drunk player (a second game boot starts
+  Trevor drunk) binds both to 8d428ca5 (move_m@drunk@moderatedrunk -> 3432f0d5 move_m@drunk@slightlydrunk; clip
+  sets from x64/data/anim/clip_sets/clip_sets.ymt, PSO {fallback, dictionary} per set, `mrftool extract`).
+- Param buffer entry types ({id +8, value +0x10, type +0x18}): 1 clip (SetClip 0x162d2c0), 5 (0x1630ef0),
+  7 bool, 8 float, 13 network (0x1630990), 16 pair (ForceStateChange), 19 trigger, 20 flag.
+- Aiming inserts upperbodyaimpitch.mrf (0x6bec8ca2) into SubNetwork e7d67809: 0x1639720 (from 0x190d827) sends
+  trigger 10 c69950e0, the network and float af8b32dc = 0 to onfoothuman and binds the new player's `default`
+  (e4df46d5) to the weapon clip set (aim helper +0x24); each frame 0x1639c40 sends `pitch` (3f4bb8cc).
 - Network flags and parameters are messages: SetFlag 0x162d430 and SetBool 0x1630be0 append {index or id, value,
   type 0x14 / 7} to the network player's per-frame buffer (np + [np+8]*0x80 + 0x10), and the network keeps the
   flag values. The motion task sends a flag only when it changes, so a recording cannot show flags set before it

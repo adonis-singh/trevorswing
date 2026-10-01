@@ -10,6 +10,7 @@ using CodeWalker.GameFiles;
 //   mrftool clipnames <gta_dir> <path substring>    clip short names and dictionary names of every .ycd under the path
 //   mrftool clipinfo <gta_dir> <dict>...            joaat-keyed clip durations, tags and properties of the named clip dictionaries
 //   mrftool findclip <gta_dir> <hex clip hash>...   every .ycd holding a clip whose short name has one of the hashes
+//   mrftool extract <gta_dir> <path substring> <out_dir>   every RPF file whose path contains the substring
 static class Program
 {
     static RpfManager Rpfs(string gta)
@@ -131,6 +132,18 @@ static class Program
                 File.WriteAllLines(b + ".flags", mrf.AllNodes.OfType<MrfNodeWithFlagsBase>()
                     .Select(n => $"{n.NodeType} {(uint)n.Name.Hash:x8} {n.Flags:x8}"));
                 Console.WriteLine($"{e.Path} nodes={mrf.AllNodes.Length}");
+                return 0;
+            }
+            case "extract":
+            {
+                Directory.CreateDirectory(args[3]);
+                foreach (var e in m.AllRpfs.SelectMany(r => r.AllEntries ?? new()).OfType<RpfFileEntry>()
+                             .Where(x => x.Path.ToLowerInvariant().Contains(args[2])))
+                {
+                    var o = Path.Combine(args[3], e.Path.Replace('\\', '_'));
+                    File.WriteAllBytes(o, m.GetFileData(e.Path));
+                    Console.WriteLine(o);
+                }
                 return 0;
             }
         }
