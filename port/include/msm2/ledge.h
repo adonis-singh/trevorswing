@@ -146,8 +146,22 @@ struct ListConfig {
   float dyMax[kLists];     // +0x4c924
   uint8_t bounds[kLists];  // +0x4c948 bounding-sphere precheck
   uint8_t vertical[kLists];  // +0x4c951 closest point to the vertical line through P (+-100 m)
+  uint8_t f4c95a;            // +0x4c95a set to 1 by Update when it schedules the filler
   uint8_t type[kLists];      // +0x4c95b transform type queried (4)
 };
+static_assert(offsetof(ListConfig, bounds) == 0x90 && offsetof(ListConfig, type) == 0xa3);
+
+// LedgePathHunter::Update 0xfa24f0. List 3 gets the symmetric range r: along = perp = dyMax = r, dyMin = -r,
+// r = rangeOverride (+0x4c8b4) if > 0, else range (+0x4c8b0).
+void SetList3Range(ListConfig& c, float range, float rangeOverride);
+struct Sphere {
+  Vec3 center;
+  float radius;
+};
+// Query sphere of a list for the spatial query (0x30f01e0 builds the shape from it). P is the hero position
+// (matrix row 3); dir is row 2 of the camera matrix when the hunter uses the camera (vf +0x30), else of the
+// hero matrix; only list 3 uses it.
+Sphere ListSphere(const ListConfig& c, int list, const Vec3& P, const Vec3& dir);
 
 // The limits of one list as the filler 0xfa1bb0 reads them.
 struct ListLimits {

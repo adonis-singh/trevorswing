@@ -3,6 +3,24 @@
 
 namespace msm2::ledge {
 
+void SetList3Range(ListConfig& c, float range, float rangeOverride) {
+  const sf r = sf(rangeOverride) > sf(0.0f) ? sf(rangeOverride) : sf(range);
+  c.dyMin[3] = float(-r);
+  c.along[3] = r.v;
+  c.perp[3] = r.v;
+  c.dyMax[3] = r.v;
+}
+
+Sphere ListSphere(const ListConfig& c, int i, const Vec3& P, const Vec3& dir) {
+  const sf top = sf(P.y) + c.dyMax[i];
+  const sf cy = ((sf(P.y) + c.dyMin[i]) + top) * sf(0.5f);
+  const sf hh = top - cy, C = c.along[i], D = c.perp[i];
+  if (i != 3) return {{P.x, cy.v, P.z}, float(sqrt_ss(fmax_sse((hh * hh + C * C) + D * D, sf(0.0f))))};
+  const sf m = fmax_sse(fmax_sse(hh, C), D) * sf(0.5f);
+  return {{float(sf(dir.x) * m + P.x), float(sf(P.y) + sf(dir.y) * m), float(sf(P.z) + sf(dir.z) * m)},
+          float(m + sf(3.0f))};
+}
+
 ListLimits Limits(const ListConfig& c, int i) {
   return {c.along[i], c.perp[i], c.dyMin[i], c.dyMax[i], c.bounds[i] != 0, c.vertical[i] != 0};
 }

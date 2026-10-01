@@ -3,3 +3,4 @@
 difftest(ledge_build build_test.cpp)
 difftest(ledge_curve curve_test.cpp)
 difftest(ledge_fill fill_test.cpp)
+difftest(ledge_update update_test.cpp)
