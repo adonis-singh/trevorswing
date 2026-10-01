@@ -106,11 +106,18 @@ static_assert(sizeof(FitResult) == 0x7c && offsetof(FitResult, ahead) == 0x78);
 
 // HeroTraversalConfig free-run block (0x10a06c0: config +0x30, or +0x158 while basemiles is set).
 struct FreeRunConfig {
-  uint8_t _00[0x10];
+  uint8_t _00[8];
+  float stepUpDy;         // +0x08 step-up fits (0x109ec40): dy from 0.42 up to this
+  float stepUpAlong;      // +0x0c and along up to this
   float searchAlong;      // +0x10 search box: along the stick up to this + 1
   uint8_t _14[4];
   float searchDy;         // +0x18 and +-(this + 1) vertically
-  uint8_t _1c[0x40];
+  uint8_t _1c[0x24];
+  float reachNear;        // +0x40 the fit requests' reach (FitRequest +0x48..+0x54)
+  float reachFar;         // +0x44
+  float reachDist;        // +0x48
+  float reachOblique;     // +0x4c
+  uint8_t _50[0xc];
   float searchLateral;    // +0x5c lateral + 1 (at most one free run so far, +0x631c < 2)
   uint8_t _60[0x14];
   float searchLateral2;   // +0x74 lateral + 1 from the second on
@@ -150,7 +157,15 @@ struct FreeRunTargeting {
   SegCandidate cand2[kCandidateCap];      // +0x3f2c
   CandidateScore score2[kCandidateCap];   // +0x552c
   uint32_t cand2Count;                    // +0x5b2c
-  uint8_t _5b30[0x5c24 - 0x5b30];
+  FitTarget stepUp;                       // +0x5b30 the step-up target (0x109ec40)
+  uint32_t stepUpSweeps[4];               // +0x5b80 IssueStepUpValidation 0x10a2b10: hero to target, two ways
+  uint8_t _5b90[8];
+  uint32_t stepUpRay;                     // +0x5b98 forward from the target
+  uint32_t stepUpLandSweeps[16];          // +0x5b9c down, stepping forward from the target
+  float stepUpLandDist[16];               // +0x5bdc their distances
+  uint32_t stepUpLandCount;               // +0x5c1c
+  uint8_t stepUpIssued;                   // +0x5c20
+  uint8_t _5c21[3];
   FitTarget fit;                          // +0x5c24 the kept fit (0x10a4ca0)
   uint32_t launchSweeps[4];               // +0x5c74 IssueRunLaunchValidation 0x10a2590: hero to target, two ways
   uint8_t _5c84[0x5c90 - 0x5c84];
@@ -167,7 +182,7 @@ struct FreeRunTargeting {
 #pragma pack(pop)
 static_assert(offsetof(FreeRunTargeting, frame) == 0x54 && offsetof(FreeRunTargeting, pointOverride) == 0x118);
 static_assert(offsetof(FreeRunTargeting, cand) == 0x2328 && offsetof(FreeRunTargeting, cand2Count) == 0x5b2c);
-static_assert(offsetof(FreeRunTargeting, fit) == 0x5c24 && offsetof(FreeRunTargeting, launchIssued) == 0x5d14);
+static_assert(offsetof(FreeRunTargeting, stepUpLandCount) == 0x5c1c && offsetof(FreeRunTargeting, fit) == 0x5c24 && offsetof(FreeRunTargeting, launchIssued) == 0x5d14);
 static_assert(offsetof(FreeRunTargeting, directedDir) == 0x630c && offsetof(FreeRunTargeting, perched) == 0x6324 &&
               sizeof(FreeRunTargeting) == 0x6328);
 
@@ -231,16 +246,31 @@ struct FitWorld {
 FitStatus Fit(const FreeRunTargeting& h, const FitRequest& rq, const SegCandidate& c, const CandidateScore& s,
               uint32_t index, FitResult* out, bool force, FitWorld& w);
 
-struct LaunchSweepWorld {
-  // Query 0x2bcdee0(3) leaving out the actor's collision object (0x2be4170, 0x2bd6cd0) and the actor (0x2bd6bc0),
-  // +0x14 bit 0 cleared; Coll_IssueSweep([0x9f57530], .., radius, 2, "IssueRunLaunchValidation"): the handle.
-  virtual uint32_t issueSweep(const Vec3& from, const Vec3& to, float radius) = 0;
+// The collision queries of the validations: preset 3 (0x2bcdee0) leaving out the actor's collision object
+// (0x2be4170, 0x2bd6cd0) and the actor (0x2bd6bc0), +0x14 bit 0 cleared; the step-up's also gets 0x2bce000(5, 1)
+// (+0xc |= 0x20, a mask of 1 cleared first).
+enum class Validation { RunLaunch, StepUp };
+struct ValidationWorld {
+  // Coll_IssueSweep([0x9f57530], .., radius, 2, name of the validation): the handle.
+  virtual uint32_t issueSweep(Validation v, const Vec3& from, const Vec3& to, float radius) = 0;
+  // Coll_IssueRay([0x9f57530], .., 0, 2, name): the handle.
+  virtual uint32_t issueRay(Validation v, const Vec3& from, const Vec3& to) = 0;
 };
 
 // 0x10a2590 IssueRunLaunchValidation: with fit.clear, sphere sweeps from 1 m above the hero to 1 m above the fit
 // point through the midpoint and through the point above the hero (both at the higher end), and a 10 m drop
 // 0.66 m beyond the point; launchIssued says whether they went out.
-void IssueRunLaunchValidation(FreeRunTargeting& h, LaunchSweepWorld& w);
+void IssueRunLaunchValidation(FreeRunTargeting& h, ValidationWorld& w);
+
+// 0x10a2b10 IssueStepUpValidation: with stepUp.clear, 0.35 sweeps from 1 m above the hero (moved back to at least
+// 0.45 from the target) to 1 m above the step-up target, through the point short of it and the point above the
+// hero; a 10 m ray onward from it; 0.2 sweeps 10 m down at 0.5 m, then 1 m steps up to 6.1 m beyond it.
+void IssueStepUpValidation(FreeRunTargeting& h, ValidationWorld& w);
+
+// 0x109ec40: the step-up target. The fit with the best flat direction . stick (by 0.005; a later one that is
+// enough higher for how much further it is also wins) over the first list with dy 0.42..stepUpDy, then, unless
+// flag114, fits a little beyond and above it; then IssueStepUpValidation (tail call).
+void SelectStepUp(FreeRunTargeting& h, const FreeRunConfig& cfg, FitWorld& fw, ValidationWorld& vw);
 
 // The engine reads of 0x10a3a50.
 struct ScoreWorld : ledge::RefLookup {

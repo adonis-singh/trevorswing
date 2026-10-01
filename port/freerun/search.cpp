@@ -169,7 +169,7 @@ FitStatus Fit(const FreeRunTargeting& h, const FitRequest& rq, const SegCandidat
   return kFit;
 }
 
-void IssueRunLaunchValidation(FreeRunTargeting& h, LaunchSweepWorld& w) {
+void IssueRunLaunchValidation(FreeRunTargeting& h, ValidationWorld& w) {
   if (!h.fit.clear) {
     h.launchIssued = 0;
     return;
@@ -188,13 +188,149 @@ void IssueRunLaunchValidation(FreeRunTargeting& h, LaunchSweepWorld& w) {
   }
   const Vec3 beyond{float(dx * sf(0.66f) + px), to.y, float(dz * sf(0.66f) + pz)};
   const Vec3 below{beyond.x, float(sf(to.y) - sf(10.0f)), beyond.z};
-  h.launchSweeps[0] = w.issueSweep(from, mid, 0.2f);
-  h.launchSweeps[1] = w.issueSweep(mid, to, 0.2f);
+  const Validation v = Validation::RunLaunch;
+  h.launchSweeps[0] = w.issueSweep(v, from, mid, 0.2f);
+  h.launchSweeps[1] = w.issueSweep(v, mid, to, 0.2f);
   const Vec3 over{from.x, fmax_sse(from.y, to.y), from.z};
-  h.launchSweeps[2] = w.issueSweep(from, over, 0.2f);
-  h.launchSweeps[3] = w.issueSweep(over, to, 0.2f);
-  h.launchDropSweep = w.issueSweep(beyond, below, 0.05f);
+  h.launchSweeps[2] = w.issueSweep(v, from, over, 0.2f);
+  h.launchSweeps[3] = w.issueSweep(v, over, to, 0.2f);
+  h.launchDropSweep = w.issueSweep(v, beyond, below, 0.05f);
   h.launchIssued = 1;
+}
+
+void IssueStepUpValidation(FreeRunTargeting& h, ValidationWorld& w) {
+  if (!h.stepUp.clear) {
+    h.stepUpIssued = 0;
+    return;
+  }
+  const sf hx = h.frame.r[3].x, hz = h.frame.r[3].z, tx = h.stepUp.point.x, tz = h.stepUp.point.z;
+  Vec3 from{float(hx), float(sf(1.0f) + h.frame.r[3].y), float(hz)};
+  const Vec3 to{float(tx), float(sf(1.0f) + h.stepUp.point.y), float(tz)};
+  {
+    const sf dz = tz - hz, dx = tx - hx;
+    const sf m = fmax_sse(fabs_bits(dx), fmax_sse(fabs_bits(dz), sf(0.0f)));
+    const sf z1 = dz / m, x1 = dx / m;
+    const sf l = sqrt_ss(x1 * x1 + z1 * z1);
+    const sf dist = sf(0.0f) < m ? l * m : sf(0.0f);
+    sf ux = 0.0f, uy = 0.0f, uz = 0.0f;
+    if (dist >= sf(1e-4f)) {
+      ux = dx, uz = dz;
+      if (m > sf(0.0f)) {
+        const sf k = sf(1.0f) / l;
+        ux = k * x1, uz = z1 * k;
+      }
+    }
+    sf r = fmax_sse(dist * sf(0.5f), fmin_sse(dist, sf(1.0f)));
+    if (!(r >= sf(0.45f)) && dist > sf(0.2f)) {
+      const sf e = sf(0.45f) - r;
+      r = 0.45f;
+      from = {float(hx - e * ux), float(sf(from.y) - uy * e), float(hz - uz * e)};
+    }
+    const Vec3 shy{float(tx - r * ux), float(sf(to.y) - uy * r), float(tz - uz * r)};
+    const Validation v = Validation::StepUp;
+    h.stepUpSweeps[0] = w.issueSweep(v, from, shy, 0.35f);
+    h.stepUpSweeps[1] = w.issueSweep(v, shy, to, 0.35f);
+    const Vec3 over{from.x, fmax_sse(from.y, to.y), from.z};
+    h.stepUpSweeps[2] = w.issueSweep(v, from, over, 0.35f);
+    h.stepUpSweeps[3] = w.issueSweep(v, over, to, 0.35f);
+  }
+  sf dz = sf(to.z) - from.z, dx = sf(to.x) - from.x;
+  const sf m = fmax_sse(fabs_bits(dx), fmax_sse(fabs_bits(dz), sf(0.0f)));
+  if (m > sf(0.0f)) {
+    const sf k0 = sf(1.0f) / m;
+    const sf z = k0 * dz, x = k0 * dx;
+    const sf k = sf(1.0f) / sqrt_ss(x * x + z * z);
+    dz = z * k, dx = x * k;
+  }
+  Vec3 top = to, bottom{to.x, float(sf(to.y) - sf(10.0f)), to.z};
+  h.stepUpRay = w.issueRay(Validation::StepUp, to,
+                           {float(dx * sf(10.0f) + to.x), to.y, float(sf(to.z) + dz * sf(10.0f))});
+  h.stepUpLandCount = 0;
+  sf d = 0.0f;
+  for (uint32_t i = 0; i < 16; ++i) {
+    const sf step = sf(2.1f) < d ? sf(1.0f) : sf(0.5f);
+    d = d + step;
+    if (d > sf(6.1f)) break;
+    const sf sx = step * dx, sz = dz * step;
+    top.x = float(sx + top.x), top.z = float(sz + top.z);
+    bottom.x = float(sx + bottom.x), bottom.z = float(sz + bottom.z);
+    h.stepUpLandDist[i] = float(d);
+    h.stepUpLandSweeps[i] = w.issueSweep(Validation::StepUp, top, bottom, 0.2f);
+    ++h.stepUpLandCount;
+  }
+  h.stepUpIssued = 1;
+}
+
+void SelectStepUp(FreeRunTargeting& h, const FreeRunConfig& cfg, FitWorld& fw, ValidationWorld& vw) {
+  FitRequest rq{};
+  rq.origin = {h.frame.r[3].x, h.frame.r[3].y, h.frame.r[3].z};
+  rq.dir = h.stickDir;
+  rq.alongNear = 0.0f;
+  rq.alongMax = cfg.stepUpAlong;
+  rq.dyMin = 0.42f;
+  rq.dyMax = cfg.stepUpDy;
+  rq.facingMin = 0.0f;
+  rq.sideMin = 0.0f;
+  rq.reachNear = cfg.reachNear, rq.reachFar = cfg.reachFar, rq.reachDist = cfg.reachDist;
+  rq.reachOblique = cfg.reachOblique;
+  rq.allowKind4 = 1;
+  rq.needBoth = 1;
+  h.stepUp.found = h.stepUp.clear = 0;
+  constexpr float kNone = -1e30f;
+  sf best = kNone;
+  Vec3 bestPoint{};
+  FitResult r{};
+  const auto keep = [&](uint8_t clear) {
+    std::memcpy(&h.stepUp, &r.target, sizeof(FitTarget));
+    h.stepUp.found = 1;
+    h.stepUp.clear = clear;
+  };
+  for (uint32_t i = 0; i < h.candCount; ++i) {
+    // The original resolves the candidate's handle here (0x34d2d20) and drops the result.
+    if (!(rq.alongMax >= h.cand[i].along)) break;
+    if (Fit(h, rq, h.cand[i], h.score[i], i, &r, false, fw) != kFit) continue;
+    if (!(sf(r.sideDot) > best + sf(0.005f))) continue;
+    // acosf is in radians here, so the 0.5 rad (in degrees) test never passes.
+    bool take = float(best) == kNone || sf(crt_acosf(r.sideDot)) - sf(crt_acosf(float(best))) >= sf(28.6478882f);
+    if (!take) {
+      const sf hx = h.frame.r[3].x, hy = h.frame.r[3].y, hz = h.frame.r[3].z;
+      const Vec3& p = r.target.point;
+      const sf dyBest = sf(bestPoint.y) - hy, dy = sf(p.y) - hy;
+      const sf along = ((sf(p.x) - hx) * rq.dir.x + dy * rq.dir.y) + (sf(p.z) - hz) * rq.dir.z;
+      const sf alongBest = ((sf(bestPoint.x) - hx) * rq.dir.x + dyBest * rq.dir.y) + (sf(bestPoint.z) - hz) * rq.dir.z;
+      const sf further = fmin_sse(fmax_sse((along - alongBest) * sf(0.5f), sf(0.0f)), sf(1.0f));
+      const sf high = fmin_sse(fmax_sse((dyBest - sf(0.5f)) * sf(0.4f), sf(0.0f)), sf(1.0f));
+      const sf half = further * sf(0.5f);
+      take = dy - dyBest >= ((further * sf(1.8f) + sf(0.2f)) - half) * high + half;
+    }
+    if (!take) continue;
+    keep(1);
+    best = r.sideDot;
+    bestPoint = r.target.point;
+  }
+  if (h.stepUp.clear && !h.flag114) {
+    const Vec3 across = Norm({rq.dir.z, 0.0f, -rq.dir.x});
+    const float along0 = rq.alongMax;
+    rq.alongMax = float(sf(along0) + sf(1.5f));
+    rq.reachNear = float(sf(rq.reachNear) + sf(0.1f));
+    rq.dyMax = float(sf(0.5f) + rq.dyMax);
+    const bool low = !(sf(h.stepUp.point.y) - rq.origin.y >= sf(1.5f));
+    const sf limit = sf(along0) + sf(0.5f);
+    for (uint32_t i = h.stepUp.index + 1; i < h.candCount; ++i) {
+      const SegCandidate& c = h.cand[i];
+      if (!(rq.alongMax >= c.along)) break;
+      const sf dx = sf(c.e.point.x) - h.stepUp.point.x, dy = sf(c.e.point.y) - h.stepUp.point.y,
+               dz = sf(c.e.point.z) - h.stepUp.point.z;
+      const sf ahead = (dy * rq.dir.y + dx * rq.dir.x) + dz * rq.dir.z;
+      const bool inLine = sf(0.25f) > sf(c.lateral) ||
+                          !(fabs_bits((sf(across.y) * dy + dx * across.x) + sf(across.z) * dz) >= sf(0.15f));
+      if (!(dy >= fmin_sse(ahead, sf(0.2f)))) continue;
+      if (dy > (low ? sf(1.5f) : sf(0.66f)) || ahead > (low ? sf(1.75f) : sf(0.35f)) || !inLine) continue;
+      if (Fit(h, rq, c, h.score[i], i, &r, false, fw) != kFit) continue;
+      keep(limit > sf(r.flatDist));
+    }
+  }
+  IssueStepUpValidation(h, vw);
 }
 
 namespace {

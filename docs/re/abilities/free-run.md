@@ -85,6 +85,19 @@ id (0x34d2e50), the markup bytes +0x12e..+0x131 (0x29bd7b0 on the score's markup
 
 IssueRunLaunchValidation (0x10a2590): with +0x5c65 (fit.clear), five sphere sweeps on query preset 3 without the actor: 1 m above the hero to the midpoint (at the higher of the two ends) to 1 m above the fit point (0.2, +0x5c74/+0x5c78), the same through the point above the hero (+0x5c7c/+0x5c80), and 0.66 m beyond the point down 10 m (0.05, +0x5c90); +0x5d14 says whether they went out.
 
+SelectStepUp (0x109ec40, tail-calls 0x10a2b10): fits the first list along the stick with dy 0.42..config +0x08,
+along up to config +0x0c and kind 4 allowed, into +0x5b30 (`stepUp`). A fit replaces the best one when its side
+dot is 0.005 higher and it is higher by ((further 1.8 + 0.2) - further/2) high + further/2, further and high
+being clamp01 of half the extra along and of 0.4 (best dy - 0.5). The angle test before it compares acosf in
+radians against 28.65 and never passes. Without +0x114 it then walks on from the kept index with along + 1.5,
+reachNear + 0.1 and dyMax + 0.5 for a further step at most 1.5 up and 1.75 ahead (0.66 and 0.35 when the first
+step is 1.5 m or more) and in line with it (lateral under 0.25 or 0.15 across); a fit there is kept, clear only
+within along + 0.5. IssueStepUpValidation (0x10a2b10), with +0x5b71: four 0.35 sweeps 1 m above the hero to
+1 m above the point, through a point short of it by half the distance (clamped 0.45..1, pulling the start back
+to 0.45 when closer) and through the point above the hero at the higher end (+0x5b80..+0x5b8c); a ray 10 m on
+(+0x5b98); and up to 16 0.2 drop sweeps of 10 m every 0.5 m to 2.1 m then every 1 m to 6.1 m (+0x5b9c, distances
++0x5bdc, count +0x5c1c); +0x5c20 says whether they went out.
+
 The decompile prints `comiss a, b; ja skip` and `jae skip` as `if (a <= b)` and `if (a < b)`, which inverts the
 NaN case: the original lets NaN through these tests. The candidate lateral and dy tests, the 0.3 m test and all
 four pair tests are of this kind; the oracles feed NaN, infinity and -0 to catch it.

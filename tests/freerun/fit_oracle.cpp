@@ -1,8 +1,10 @@
-// Oracle test of the HeroFreeRunTargeting fit Fit and IssueRunLaunchValidation (port/freerun/search.cpp)
-// against the originals 0x10a59f0 and 0x10a2590 in Spider-Man2.exe: random requests, candidates, scores and fit
-// points (with NaN, infinity and -0 in some fields). The component lookup 0x29bd7b0, the entity id 0x34d2e50,
-// Coll_IssueSweep 0x2c00900 and the query filter calls are stubbed and log their arguments; Normalize 0x38a3d0
-// and LinearStep 0x424bc0 run for real.
+// Oracle test of the HeroFreeRunTargeting fit Fit, IssueRunLaunchValidation, IssueStepUpValidation and
+// SelectStepUp (port/freerun/search.cpp) against the originals 0x10a59f0, 0x10a2590, 0x10a2b10 and 0x109ec40 in
+// Spider-Man2.exe: random requests, candidate lists, scores and targets (with NaN, infinity and -0 in some
+// fields). The component lookup 0x29bd7b0, the entity ids 0x34d2e50 / 0x34d2d20, Coll_IssueSweep 0x2c00900,
+// Coll_IssueRay 0x2c006d0 and the query filter calls are stubbed and log their arguments; Normalize 0x38a3d0,
+// LinearStep 0x424bc0 and acosf run for real. Bytes of a kept target that the fit never writes come from the
+// original's stack and are not compared.
 // Needs the game files. Usage: freerun_fit_oracle <recordings> <test set> [cases]
 #include <cmath>
 #include <cstdio>
@@ -69,10 +71,22 @@ uint32_t g_nextSweep;
 int g_filterErrors;
 const void* g_sweepWorld;
 
+constexpr uint8_t kStepUpMark = 0x55;  // q +0x17, set by the 0x2bce000 stub
 MSABI void s_query_init(uint8_t* q, int preset) {
   std::memset(q, 0xff, 0x18);
   g_filterErrors += preset != 3;
 }
+MSABI void s_query_mask(uint8_t* q, int type, uint8_t on) {
+  g_filterErrors += type != 5 || on != 1;
+  q[0x17] = kStepUpMark;
+}
+MSABI void* s_resolve(const uint64_t*) { return nullptr; }
+// ucrtbase acosf, except that |x| > 1 returns NaN without its errno path (which needs a Windows TEB); the fit
+// code only compares the result.
+using AcosF = MSABI float (*)(float);
+AcosF g_acosf;
+MSABI float s_acosf(float x) { return std::fabs(x) > 1.0f ? NAN : g_acosf(x); }
+int validation_of(const uint8_t* q) { return q[0x17] == kStepUpMark ? int(Validation::StepUp) : int(Validation::RunLaunch); }
 MSABI void* s_coll_object(const void* actor) { return actor == g_actor ? g_actorColl : nullptr; }
 MSABI void s_query_exclude_coll(uint8_t*, const void* obj) { g_filterErrors += obj != g_actorColl; }
 MSABI void s_query_exclude_actor(uint8_t*, const void* actor) { g_filterErrors += actor != g_actor; }
@@ -80,14 +94,25 @@ MSABI void s_query_free(uint8_t*) {}
 MSABI uint32_t* s_sweep(const void* world, uint32_t* out, const uint8_t* q, const Vec3* from, const Vec3* to,
                         float radius, uint8_t type, const char*) {
   g_filterErrors += world != g_sweepWorld || type != 2 || (q[0x14] & 1);
-  val(1, *from), val(1, *to), val(1, radius);
+  val(1, validation_of(q)), val(1, *from), val(1, *to), val(1, radius);
+  *out = ++g_nextSweep;
+  return out;
+}
+MSABI uint32_t* s_ray(const void* world, uint32_t* out, const uint8_t* q, const Vec3* from, const Vec3* to,
+                      uint8_t flag, uint8_t type, const char*) {
+  g_filterErrors += world != g_sweepWorld || type != 2 || flag != 0 || (q[0x14] & 1);
+  val(1, validation_of(q) | 0x100), val(1, *from), val(1, *to);
   *out = ++g_nextSweep;
   return out;
 }
 
-struct World final : FitWorld, LaunchSweepWorld {
-  uint32_t issueSweep(const Vec3& from, const Vec3& to, float radius) override {
-    val(0, from), val(0, to), val(0, radius);
+struct World final : FitWorld, ValidationWorld {
+  uint32_t issueSweep(Validation v, const Vec3& from, const Vec3& to, float radius) override {
+    val(0, int(v)), val(0, from), val(0, to), val(0, radius);
+    return ++g_nextSweep;
+  }
+  uint32_t issueRay(Validation v, const Vec3& from, const Vec3& to) override {
+    val(0, int(v) | 0x100), val(0, from), val(0, to);
     return ++g_nextSweep;
   }
   uint32_t entityId(uint64_t handle) override {
@@ -101,6 +126,12 @@ struct World final : FitWorld, LaunchSweepWorld {
     return true;
   }
 };
+
+// The bytes of a kept target that the fit leaves unwritten.
+void mask_unwritten(FitTarget& t) {
+  std::memset(t._1c, 0, sizeof t._1c), std::memset(t._2c, 0, sizeof t._2c);
+  std::memset(t._42, 0, sizeof t._42), std::memset(t._48, 0, sizeof t._48);
+}
 
 }  // namespace
 
@@ -183,6 +214,11 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x2bd6bc0, (const void*)&s_query_exclude_actor);
   o.exe.patch_jump(0x2bd6b90, (const void*)&s_query_free);
   o.exe.patch_jump(0x2c00900, (const void*)&s_sweep);
+  o.exe.patch_jump(0x2c006d0, (const void*)&s_ray);
+  o.exe.patch_jump(0x2bce000, (const void*)&s_query_mask);
+  o.exe.patch_jump(0x34d2d20, (const void*)&s_resolve);
+  g_acosf = o.crt<AcosF>("acosf");
+  o.exe.set_import("api-ms-win-crt-math-l1-1-0.dll!acosf", (const void*)&s_acosf);
   g_sweepWorld = o.exe.ref<const void*>(0x9f57530);
   auto o_launch = o.fn<MSABI void (*)(FreeRunTargeting*)>(0x10a2590);
   static FreeRunTargeting oh, ph;
@@ -208,7 +244,97 @@ int main(int argc, char** argv) {
                "launch state", i);
     k.eq_bytes(g_log[0], g_log[1], "launch sweeps", i);
   }
-  k.eq_u32(uint32_t(g_filterErrors), 0, "launch filter errors", 0);
   std::fprintf(stderr, "IssueRunLaunchValidation: %d cases, %d issued\n", n, issued);
+
+  auto o_stepup_issue = o.fn<MSABI void (*)(FreeRunTargeting*)>(0x10a2b10);
+  issued = 0;
+  for (int i = 0; i < n; ++i) {
+    oh.frame.r[3] = {odd(r, r.uni(-500, 500)), odd(r, r.uni(0, 200)), odd(r, r.uni(-500, 500)), 1.0f};
+    const float a = r.uni(-3.2f, 3.2f), d = r.chance(5) ? 0.0f : r.chance(20) ? r.uni(0, 0.5f) : r.uni(0, 6);
+    oh.stepUp.point = {odd(r, oh.frame.r[3].x + d * std::sin(a)), odd(r, oh.frame.r[3].y + r.uni(-1, 4)),
+                       odd(r, oh.frame.r[3].z + d * std::cos(a))};
+    oh.stepUp.clear = r.chance(25) ? 0 : r.chance(90) ? 1 : uint8_t(r.next());
+    for (size_t b = offsetof(FreeRunTargeting, stepUpSweeps); b < offsetof(FreeRunTargeting, fit); ++b)
+      reinterpret_cast<uint8_t*>(&oh)[b] = uint8_t(r.next());
+    std::memcpy(&ph, &oh, sizeof oh);
+    g_log[0].clear(), g_log[1].clear();
+    const uint32_t base = g_nextSweep;
+    o_stepup_issue(&oh);
+    g_nextSweep = base;
+    IssueStepUpValidation(ph, world);
+    issued += ph.stepUpIssued;
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&ph), sizeof ph}, {reinterpret_cast<const uint8_t*>(&oh), sizeof oh},
+               "step-up issue state", i);
+    k.eq_bytes(g_log[0], g_log[1], "step-up issue sweeps", i);
+  }
+  std::fprintf(stderr, "IssueStepUpValidation: %d cases, %d issued\n", n, issued);
+
+  // SelectStepUp over generated candidate lists: ascending along the stick, some a step beyond the one before.
+  auto o_stepup = o.fn<MSABI void (*)(FreeRunTargeting*, const FreeRunConfig*)>(0x109ec40);
+  static FreeRunConfig cfg;
+  int kept = 0, beyond = 0, unclear = 0;
+  for (int i = 0; i < n; ++i) {
+    for (size_t b = 0; b < sizeof cfg; ++b) reinterpret_cast<uint8_t*>(&cfg)[b] = uint8_t(r.next());
+    cfg.stepUpDy = odd(r, r.uni(0.5f, 3.5f));
+    cfg.stepUpAlong = odd(r, r.uni(0.5f, 5));
+    cfg.reachNear = odd(r, r.uni(0, 1.5f)), cfg.reachFar = odd(r, r.uni(0, 2.5f));
+    cfg.reachDist = odd(r, r.uni(0, 5)), cfg.reachOblique = odd(r, r.uni(0, 1));
+    std::memset(&oh, 0, sizeof oh);
+    oh.actor = reinterpret_cast<uint64_t>(g_actor);
+    oh.perched = r.chance(20);
+    oh.flag114 = r.chance(20) ? uint8_t(1 + r.next() % 255) : 0;
+    const Vec3 hero{r.uni(-500, 500), r.uni(0, 200), r.uni(-500, 500)};
+    oh.frame.r[3] = {hero.x, hero.y, hero.z, 1.0f};
+    const float yaw = r.uni(-3.2f, 3.2f);
+    oh.stickDir = {odd(r, std::sin(yaw)), r.chance(90) ? 0.0f : r.uni(-0.2f, 0.2f), std::cos(yaw)};
+    const Vec3 fwd{std::sin(yaw), 0.0f, std::cos(yaw)}, side{std::cos(yaw), 0.0f, -std::sin(yaw)};
+    oh.candCount = r.chance(3) ? 0 : 1 + uint32_t(r.next() % 24);
+    float along = r.uni(-0.5f, 0.5f);
+    for (uint32_t j = 0; j < oh.candCount; ++j) {
+      SegCandidate& c = oh.cand[j];
+      for (size_t b = 0; b < sizeof c; ++b) reinterpret_cast<uint8_t*>(&c)[b] = uint8_t(r.next());
+      along += r.chance(30) ? 0.0f : r.uni(0, 0.6f);
+      float lat = r.uni(-1.5f, 1.5f), dy = r.uni(-0.5f, 3.0f), ahead = along;
+      if (j && r.chance(60)) {
+        const SegCandidate& p = oh.cand[r.chance(60) ? j - 1 : r.next() % j];
+        const float pa = (p.e.point.x - hero.x) * fwd.x + (p.e.point.z - hero.z) * fwd.z;
+        lat = (p.e.point.x - hero.x) * side.x + (p.e.point.z - hero.z) * side.z + r.uni(-0.3f, 0.3f);
+        dy = p.e.point.y - hero.y + r.uni(-0.4f, 2.0f);
+        ahead = pa + r.uni(-0.5f, 2.2f);
+      }
+      c.e.point = {odd(r, hero.x + ahead * fwd.x + lat * side.x), odd(r, hero.y + dy),
+                   hero.z + ahead * fwd.z + lat * side.z};
+      const float sa = yaw + r.uni(-0.6f, 0.6f);
+      c.e.side = {std::sin(sa), 0.0f, std::cos(sa)};
+      c.e.flag = r.chance(50) ? 0 : 1;
+      c.along = odd(r, along);
+      c.lateral = odd(r, r.chance(5) ? 0.25f : r.chance(30) ? r.uni(0, 0.25f) : r.uni(-1, 2));
+      CandidateScore& s = oh.score[j];
+      for (size_t b = 0; b < sizeof s; ++b) reinterpret_cast<uint8_t*>(&s)[b] = uint8_t(r.next());
+      s.flags = r.chance(70) ? kScoreFlag4 : uint32_t(r.next() & r.next() & r.next());
+      if (r.chance(80)) s.flags &= ~(kScorePairMask | kScoreAhead);
+      s.kind = r.chance(30) ? 4 : uint8_t(r.next() % 8);
+      s.point = {c.e.point.x + r.uni(-1, 1), c.e.point.y, c.e.point.z + r.uni(-1, 1)};
+    }
+    for (int b = 0; b < 4; ++b) g_markup[0x12e + b] = r.chance(40) ? 0 : uint8_t(r.next());
+    for (size_t b = offsetof(FreeRunTargeting, stepUp); b < offsetof(FreeRunTargeting, fit); ++b)
+      reinterpret_cast<uint8_t*>(&oh)[b] = uint8_t(r.next());
+    std::memcpy(&ph, &oh, sizeof oh);
+    g_log[0].clear(), g_log[1].clear();
+    const uint32_t base = g_nextSweep;
+    o_stepup(&oh, &cfg);
+    g_nextSweep = base;
+    SelectStepUp(ph, cfg, world, world);
+    kept += ph.stepUp.found;
+    beyond += ph.stepUp.found && ph.stepUp.index != 0 && ph.stepUpIssued;
+    unclear += ph.stepUp.found && !ph.stepUp.clear;
+    mask_unwritten(oh.stepUp), mask_unwritten(ph.stepUp);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&ph), sizeof ph}, {reinterpret_cast<const uint8_t*>(&oh), sizeof oh},
+               "step-up state", i);
+    k.eq_bytes(g_log[0], g_log[1], "step-up calls", i);
+  }
+  std::fprintf(stderr, "SelectStepUp: %d cases, %d kept (%d past the first candidate, %d not clear)\n", n, kept, beyond,
+               unclear);
+  k.eq_u32(uint32_t(g_filterErrors), 0, "query filter errors", 0);
   return k.report();
 }
