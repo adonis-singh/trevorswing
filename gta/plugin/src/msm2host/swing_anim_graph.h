@@ -50,17 +50,12 @@ public:
     void tag(uint32_t key, uint32_t value) override { graph_.SetTag(key, value); }
     msm2::animgraph::Graph& heroGraph() override { return graph_; }
     void airEnter(const msm2::state::FallData& d, uint32_t trackerState) override;
-    msm2::Vec3 clipRoot(uint32_t key) const override;
 
     const msm2::animgraph::Graph& hero() const { return graph_; }
     // The newest layer-0 instance (the current request). Throws when layer 0 is empty, on a class with no baked clip
     // or on a fall mode the class's clip groups have no entry for. Read in the swing and the Jump / Fall states;
     // other states' classes (zip, wall run, ...) have no baked clips.
     ClipPlay current() const;
-    // GraphRootVelocity (graph +0x54c) for HostLaunch: layer 0's instances' Graph::RootVelocity over the clips'
-    // root tracks (peter_root.tsr), each weighted by its blend weight times (1 - weight) of every newer instance; hero space per second. Throws on a clip
-    // with no root track.
-    msm2::Vec3 rootVelocity() const override;
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,
                                                 float t1) const override;
 

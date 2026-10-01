@@ -51,13 +51,10 @@ the next one if it also contains it, with the engine's A/B swap to keep the prev
 Not ported: phase sync to the previous animation (0x28b9c30), nested class nodes (clip kind sub-class). The
 port marks such instances (`syncSkipped`, `subClass`); random choices go through the `Pick` callback (`picked`).
 
-Root velocity (graph +0x54c, GraphRootVelocity of the point launch; not the engine's evaluation, which was not
-traced): `Graph::RootVelocity` walks the instance's nodes as NodeEvents does; a clip node gives d root / d phase
-of its clip's root track (anim/bake_root.py -> data/anim/graph/peter_root.tsr, every extracted Peter clip by lookup
-key, 712) at the instance phase, blends add with NodeEvents' factors, a mirror node negates x, and the sum is
-scaled by rate / duration. GraphSwingAnim::rootVelocity sums layer 0 with layer0()'s weights. Offline (tse_game,
-swing_street.pad): kick classes 20-35 m/s, matching their clips (web_swing_kick_lh_side: 27 m up, 42 m forward
-in 1.9 s).
+Graph +0x54c (the +0x538 record's translation) is this frame's root translation, not a velocity: on
+testset/point_launch (hook wp_root, frames 5051-5054) it is 0.0273, 0.0278, 0.0276, 0.0276 m, the per-frame
+increments of the same instance's RootDelta from 0 (0.0273, 0.0551, 0.0827, 0.1103). HostLaunch answers it with
+its frameRoot (layer 0's RootMotion over the frame step). 0x28cbd40 is RootDelta (fn_28cbe50) over [0, 1e6].
 
 ## Differential test (tests/animgraph)
 

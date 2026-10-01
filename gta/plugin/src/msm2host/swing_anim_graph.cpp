@@ -109,36 +109,9 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir)
     }
 }
 
-msm2::Vec3 GraphSwingAnim::clipRoot(uint32_t key) const {
-    const std::vector<msm2::Vec3>& t = roots_.Translation(key);
-    return {t.back().x - t[0].x, t.back().y - t[0].y, t.back().z - t[0].z};
-}
-
 ag::Graph::RootPose GraphSwingAnim::rootMotion(const ag::Instance& in, float t0, float t1) const {
     return graph_.RootMotion(in, t0, t1,
                              [this](uint32_t key, float time) { return roots_.At(graph_.data(), key, time); });
-}
-
-msm2::Vec3 GraphSwingAnim::rootVelocity() const {
-    auto slope = [this](uint32_t key, float phase) {
-        const std::vector<msm2::Vec3>& t = roots_.Translation(key);
-        if (t.size() < 2) return msm2::Vec3{0, 0, 0};
-        float span = float(t.size() - 1);
-        size_t i = std::min(size_t(std::clamp(phase, 0.0f, 1.0f) * span), t.size() - 2);
-        return msm2::Vec3{(t[i + 1].x - t[i].x) * span, (t[i + 1].y - t[i].y) * span, (t[i + 1].z - t[i].z) * span};
-    };
-    msm2::Vec3 v{0, 0, 0};
-    float above = 1.0f;
-    const std::vector<ag::Instance*>& list = graph_.Layer(0);
-    for (size_t i = list.size(); i-- > 0;) {
-        const ag::Instance& in = *list[i];
-        bool partial = in.flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld);
-        float w = (partial ? in.weight : 1.0f) * above;
-        msm2::Vec3 r = graph_.RootVelocity(in, slope);
-        v.x += w * r.x, v.y += w * r.y, v.z += w * r.z;
-        above *= 1.0f - (partial ? in.weight : 1.0f);
-    }
-    return v;
 }
 
 namespace {

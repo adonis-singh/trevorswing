@@ -609,56 +609,6 @@ std::vector<Graph::Event> Graph::Events() const {
   return out;
 }
 
-// ---- root velocity ----------------------------------------------------------------------------------------
-
-Vec3 Graph::NodeRoot(const Instance& in, uint32_t off, const RootSlope& slope) const {
-  const std::vector<uint8_t>& b = in.blob;
-  auto blend = [&](uint32_t a, uint32_t c, uint8_t op, float w) {
-    if (a == kNone || c == kNone) return a != kNone ? NodeRoot(in, a * 4u, slope) : NodeRoot(in, c * 4u, slope);
-    Vec3 ra = NodeRoot(in, a * 4u, slope), rc = NodeRoot(in, c * 4u, slope);
-    float fa = (op == 2 || op == 3) ? 1.0f : 1.0f - w, fc = op == 3 ? 1.0f : w;
-    return Vec3{fa * ra.x + fc * rc.x, fa * ra.y + fc * rc.y, fa * ra.z + fc * rc.z};
-  };
-  switch (At<uint8_t>(b, off + kType)) {
-    case 1: {
-      const ClipDef* c = in.clipOf[off / 4];
-      return c ? slope(c->key, in.phase) : Vec3{0, 0, 0};
-    }
-    case 2:
-      return blend(At<uint16_t>(b, off + 0x28), At<uint16_t>(b, off + 0x2a), At<uint8_t>(b, off + 0x2c),
-                   MinSS(MaxSS(At<float>(b, off + 0x34), 0.0f), 1.0f));
-    case 5: {
-      uint32_t kids = At<uint16_t>(b, off + 0x2c) * 4u;
-      int8_t a = At<int8_t>(b, off + 0x34), c = At<int8_t>(b, off + 0x35);
-      return blend(a != -1 ? At<uint16_t>(b, kids + 2u * uint32_t(a)) : kNone,
-                   c != -1 ? At<uint16_t>(b, kids + 2u * uint32_t(c)) : kNone,
-                   uint8_t((At<uint8_t>(b, off + 0x28) & 1) * 2 | 1), At<float>(b, off + 0x38));
-    }
-    case 7: {
-      int16_t cur = At<int16_t>(b, off + 0x30);
-      return cur != -1 ? NodeRoot(in, uint16_t(cur) * 4u, slope) : Vec3{0, 0, 0};
-    }
-    case 9: {
-      uint16_t n = At<uint16_t>(b, off + 0x28);
-      int32_t idx = std::min(std::max(At<int32_t>(b, off + 0x2c), 0), int32_t(n) - 1);
-      return NodeRoot(in, At<uint16_t>(b, At<uint16_t>(b, off + 0x2a) * 4u + 2u * uint32_t(idx)) * 4u, slope);
-    }
-    case 10: {
-      Vec3 r = NodeRoot(in, At<uint16_t>(b, off + 0x28) * 4u, slope);
-      return Vec3{-r.x, r.y, r.z};
-    }
-    default:
-      Fail("node type not ported", At<uint8_t>(b, off + kType));
-  }
-}
-
-Vec3 Graph::RootVelocity(const Instance& in, const RootSlope& slope) const {
-  if (in.duration <= 1e-5f) return Vec3{0, 0, 0};
-  Vec3 r = NodeRoot(in, in.cls->root(), slope);
-  float k = in.rate / in.duration;
-  return Vec3{r.x * k, r.y * k, r.z * k};
-}
-
 namespace {
 
 Quat QMul(const Quat& a, const Quat& b) {
@@ -770,8 +720,6 @@ const RootTracks::Track& RootTracks::Get(uint32_t key) const {
   if (it == tracks_.end()) Fail("clip has no root track (anim/bake_root.py)", key);
   return it->second;
 }
-
-const std::vector<Vec3>& RootTracks::Translation(uint32_t key) const { return Get(key).t; }
 
 Graph::RootPose RootTracks::At(const Data& d, uint32_t key, float time) const {
   const Track& r = Get(key);

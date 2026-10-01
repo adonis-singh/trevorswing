@@ -186,13 +186,8 @@ struct HostLaunch::Impl {
     Vec3 heroPos() const { return pos(f->hero); }
     float timeInState() const { return float(f->now - enterTime); }
 
-    // 0x28cbd40 out +0x14: the instance's whole-clip root translation, its clip nodes' root tracks (end - start)
-    // blended as Graph::RootVelocity blends them.
-    Vec3 clipRoot(const ag::Instance& in) const {
-        const Vec3 v = graph.RootVelocity(in, [this](uint32_t key, float) { return anim.clipRoot(key); });
-        const float k = in.duration / in.rate;
-        return {v.x * k, v.y * k, v.z * k};
-    }
+    // 0x28cbd40 out +0x14: RootDelta (fn_28cbe50) over [0, 1e6], the instance's whole root translation.
+    Vec3 clipRoot(const ag::Instance& in) const { return anim.rootMotion(in, 0.0f, 1e6f).t; }
     L::RootDelta rootDelta(const ag::Instance& in, float t0, float t1) const {
         const ag::Graph::RootPose r = anim.rootMotion(in, t0, t1);
         return {r.q, r.t};
@@ -579,7 +574,8 @@ struct HostLaunch::Impl {
         }
         bool IntroProbeHit(L::ZipToPointLaunch&) override { return false; }  // STAND-IN: intro probe not issued
         float TimeInState() override { return m.timeInState(); }
-        Vec3 GraphRootVelocity() override { return m.anim.rootVelocity(); }
+        // Graph +0x54c is this frame's root translation (recorded equal to the frame's RootDelta step).
+        Vec3 GraphRootVelocity() override { return m.frameRoot().t; }
         Vec3 ClipRootMotion() override {
             const ag::Instance* in = m.graph.Current(0);
             if (!in) throw std::logic_error("HostLaunch: clip root motion with layer 0 empty");

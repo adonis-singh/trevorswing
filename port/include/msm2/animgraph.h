@@ -187,12 +187,6 @@ class Graph final : public anim::AnimGraph {
   std::vector<Event> LayerEvents(int layer) const;
   // Every layer's LayerEvents, in layer order.
   std::vector<Event> Events() const;
-  // The instance's root velocity in hero space per second (the graph's +0x54c is the layers' sum): its clip nodes'
-  // root slopes (slope(clip key, phase) = d root / d phase of that clip, at the instance phase) combined with the
-  // blend factors NodeEvents keeps events by, x negated under mirror nodes, times rate / duration. Not the
-  // engine's evaluation (no sync tracks, clip offsets or bound clip phases).
-  using RootSlope = std::function<Vec3(uint32_t key, float phase)>;
-  Vec3 RootVelocity(const Instance& in, const RootSlope& slope) const;
   // Root motion of the instance between instance times t0 and t1, 0x28cbdd0: t0 = max(t0, 0); t1 = min(t1,
   // duration - 1e-4), or both min(t0, duration - 1e-4) when |t0 - t1| <= 1e-4; then 0x28d79e0 (the instance's
   // node commands over [t0, t1] in root mode 0x2936380). q is the rotation from t0 to t1, t the translation in the
@@ -246,7 +240,6 @@ class Graph final : public anim::AnimGraph {
   std::unique_ptr<Instance> Make(const ClassDef& cls);  // 0x28d3aa0 instance init
   // frame: the window of the last clock (+0x3f0 to +0x3f4), else 0 to instance time `end`.
   bool NodeEvents(const Instance& in, uint32_t off, bool frame, float end, std::vector<Event>& out) const;
-  Vec3 NodeRoot(const Instance& in, uint32_t off, const RootSlope& slope) const;
   RootPose NodeMotion(const Instance& in, uint32_t off, float t0, float t1, const RootSample& sample) const;
   void UpdateBlends(float dt, bool setCurrent);  // 0x28d5050
   void Clock(Instance& in, float dt, bool sync);  // 0x28db140
@@ -263,7 +256,6 @@ class RootTracks {
  public:
   static RootTracks Load(const std::string& path);  // aborts on a bad file
   bool Has(uint32_t key) const { return tracks_.count(key) != 0; }
-  const std::vector<Vec3>& Translation(uint32_t key) const;  // aborts on a clip without a track
   // The root at clip time `time` (frame time * the clip's fps from d): 0x28b9150 slerps the rotation (QuatSlerp
   // 0x31233f0, not normalised) and lerps the translation between the two frames around it.
   Graph::RootPose At(const Data& d, uint32_t key, float time) const;

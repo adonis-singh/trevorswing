@@ -60,11 +60,6 @@ public:
     // entry: the request's flag variables, then its class (FallVf40 0x12d1d10: d.anim, else Fall_Cycle or Dive by
     // the tracker's jump state) on layer 0 unless layer 0 plays it.
     virtual void airEnter(const msm2::state::FallData& d, uint32_t trackerState) = 0;
-    // Whole-clip root translation of clip `key`: its root track's last sample minus its first, hero space. Throws on
-    // a clip with no root track.
-    virtual msm2::Vec3 clipRoot(uint32_t key) const = 0;
-    // Layer 0's root velocity (graph +0x54c), hero space per second.
-    virtual msm2::Vec3 rootVelocity() const = 0;
     // RootDelta 0x28cbdd0 of a heroGraph() instance between instance times t0 and t1 (Graph::RootMotion over the
     // clips' root tracks). Throws on a clip with no root track.
     virtual msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,

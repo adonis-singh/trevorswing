@@ -13,9 +13,8 @@
 // after HostPerch::frame(). Collision queries resolve at issue time over World::sweep and are read on a later
 // frame, as in MSM2. Configs and the driver and processor images come from a snapshot of MSM2 recordings
 // (gta/plugin/tools/launch_tuning.py). Clip instances, durations, ranges and events come from the host's hero
-// graph (Graph::Probe, Graph::FirstEvent), the whole-clip root translations from SwingAnim::clipRoot, the root
-// velocity from SwingAnim::rootVelocity and the root deltas 0x28cbdd0 and the graph root records +0x538/+0x5b0/+0x628
-// from SwingAnim::rootMotion (clip root tracks, not the engine's codec), so the processor times and moves the clips the
+// graph (Graph::Probe, Graph::FirstEvent), the root deltas 0x28cbdd0 / 0x28cbd40 and the graph root records
+// +0x538/+0x5b0/+0x628 from SwingAnim::rootMotion (clip root tracks, not the engine's codec), so the processor times and moves the clips the
 // host plays. Facing requests 0x28c8f30 run msm2::anim::RequestFacing on the host graph's layer 0.
 //
 // Not MSM2 here (each marked STAND-IN in launch.cpp): the camera behaviour and the flight shake (no

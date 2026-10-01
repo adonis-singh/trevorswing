@@ -1,5 +1,5 @@
-"""Root tracks of the clips in a hero's animsets, for the graph root velocity and root motion (MSM2 graph +0x54c and
-0x28cbdd0; msm2::animgraph::Graph::RootVelocity / RootMotion, hosted by gta/plugin/src/msm2host/swing_anim_graph.cpp).
+"""Root tracks of the clips in a hero's animsets, for the graph root motion (MSM2 0x28cbdd0;
+msm2::animgraph::Graph::RootMotion, hosted by gta/plugin/src/msm2host/swing_anim_graph.cpp).
 
 Usage: data/venv/bin/python anim/bake_root.py <peter|miles>
 
