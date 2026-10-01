@@ -368,13 +368,14 @@ class Lifter:
                   "andps": "_mm_and_ps", "orps": "_mm_or_ps", "andnps": "_mm_andnot_ps", "divps": "_mm_div_ps",
                   "minps": "_mm_min_ps", "maxps": "_mm_max_ps", "pxor": "_mm_xor_ps", "cmpltps": "_mm_cmplt_ps",
                   "cmpleps": "_mm_cmple_ps", "cmpeqps": "_mm_cmpeq_ps", "unpcklps": "_mm_unpacklo_ps",
-                  "unpckhps": "_mm_unpackhi_ps", "movlhps": "_mm_movelh_ps", "movhlps": "_mm_movehl_ps"}
+                  "unpckhps": "_mm_unpackhi_ps", "movlhps": "_mm_movelh_ps", "movhlps": "_mm_movehl_ps",
+                  "xorpd": "_mm_xor_ps", "andpd": "_mm_and_ps", "orpd": "_mm_or_ps", "andnpd": "_mm_andnot_ps"}
         if m in packed:
             d, s = ops
             if m == "pxor" and d.type == x86.X86_OP_REG and s.type == x86.X86_OP_REG and d.reg == s.reg:
                 E(f"{self.xreg(d)} = _mm_setzero_ps();")
                 return
-            if m == "xorps" and s.type == x86.X86_OP_REG and d.reg == s.reg:
+            if m in ("xorps", "xorpd") and s.type == x86.X86_OP_REG and d.reg == s.reg:
                 E(f"{self.xreg(d)} = _mm_setzero_ps();")
                 return
             E(f"{self.xreg(d)} = {packed[m]}({self.xreg(d)}, {self.xsrc128(i, s)});")

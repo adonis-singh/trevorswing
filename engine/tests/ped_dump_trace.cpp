@@ -6,8 +6,8 @@
 // round). The camera-mode query 0x1b5f3d0 and the control getter 0x1b806f0 return the values recorded inside the
 // call, in order (0 / a zeroed block when the recording has none left). A fault outside that memory ends the call
 // and is counted by RVA.
-//   tse_ped_dump_trace <recording dir> <GTA5_Enhanced.dump.exe> [--snap file] [--missing out] [--trace out]
-//                      [--calls N]
+//   tse_ped_dump_trace <recording dir> <GTA5_Enhanced.dump.exe> [--hook name (pp_process)] [--snap file]
+//                      [--missing out] [--trace out] [--calls N]
 // --snap file: records {u64 live address, u64 1 if unreadable in the game, 4096 bytes}.
 // --trace out: single-steps the calls and writes one executed RVA per line; prints the indirect call targets.
 #include <algorithm>
@@ -308,12 +308,14 @@ int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     size_t maxCalls = SIZE_MAX;
     const char *snapPath = nullptr, *missingOut = nullptr, *traceOut = nullptr, *jobOut = nullptr;
+    std::string hookName = "pp_process";
     for (int i = 3; i + 1 < argc; i += 2) {
         if (!std::strcmp(argv[i], "--calls")) maxCalls = std::strtoull(argv[i + 1], nullptr, 0);
         else if (!std::strcmp(argv[i], "--snap")) snapPath = argv[i + 1];
         else if (!std::strcmp(argv[i], "--missing")) missingOut = argv[i + 1];
         else if (!std::strcmp(argv[i], "--trace")) traceOut = argv[i + 1];
         else if (!std::strcmp(argv[i], "--job")) jobOut = argv[i + 1];
+        else if (!std::strcmp(argv[i], "--hook")) hookName = argv[i + 1];
         else {
             std::fprintf(stderr, "unknown option %s\n", argv[i]);
             return 2;
@@ -351,13 +353,14 @@ int main(int argc, char** argv) {
     auto idx = [&](const ts::CallRecord* r) { return static_cast<size_t>(r - rec.records.data()); };
     std::vector<ts::Call> nested;
     for (auto& [id, h] : rec.hooks)
-        if (h.name != "pp_process" && h.name != "frame")
+        if (h.name != hookName && h.name != "frame")
             for (auto& c : rec.calls(h.name))
                 if (c.pre) nested.push_back(c);
     std::sort(nested.begin(), nested.end(), [&](auto& a, auto& b) { return idx(a.pre) < idx(b.pre); });
 
     if (jobOut) return runJobs(rec, jobOut);
-    auto calls = rec.calls("pp_process");
+    auto calls = rec.calls(hookName);
+    uint64_t entry = calls.empty() ? 0 : calls[0].hook->rva;
     std::map<std::string, uint64_t> reached;
     std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
     std::map<uint64_t, std::vector<uint64_t>> faultRing;
@@ -383,7 +386,7 @@ int main(int argc, char** argv) {
         mprotect((void*)(g_exe.base + kDataLo), kDataHi - kDataLo, PROT_NONE);
         for (uint64_t p : snapData) mprotect((void*)p, 0x1000, PROT_READ | PROT_WRITE);
         auto& r = c.pre_regs();
-        Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.base + 0x1b67620, traceOut != nullptr, 0};
+        Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.base + entry, traceOut != nullptr, 0};
         for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
         std::memset(g_zeroControl, 0, sizeof g_zeroControl);
         g_prev = 0;
