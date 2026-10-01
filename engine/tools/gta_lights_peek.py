@@ -38,10 +38,19 @@ DEFAULT_SHOTS = "persp_street_level:2300:EXTRASUNNY,gta_raycast_overview:2300:EX
 LIGHT_SIZE = 0x1c0
 
 
+IMG = [0]
+
+
 def peek(expr, n):
     r = ctl.send("peek", expr, str(n), timeout=60)
     _, addr, hexs = r.split()
     return bytes.fromhex(hexs)
+
+
+def at(addr):
+    """Peek expression for an absolute address (the syntax has no bare numbers)."""
+    d = addr - IMG[0]
+    return f"img+{hex(d)}" if d >= 0 else f"img-{hex(-d)}"
 
 
 def floats(b):
@@ -64,15 +73,20 @@ def lod_lights():
     lists = [list(struct.unpack(f"<{2 * c}H", peek(f"img+{hex(0x3d4bec0 + b * 0x6000)}", 4 * c))) if c else [] for b, c in enumerate(counts)]
     buckets = {}
     for b in sorted({p for l in lists for p in l[0::2]}):
-        slot = f"[[img+0x42df960]+{hex(b * 8)}]"
-        n = struct.unpack("<H", peek(f"{slot}+0x10", 2))[0]
-        dist = f"[{slot}+0x8]"
-        num_street, category = struct.unpack("<2H", peek(f"{dist}+0x28", 4))
-        buckets[b] = {"count": n, "num_street": num_street, "category": category,
-                      "positions": floats(peek(f"[{dist}+0x8]", 12 * n)),
-                      "rgbi": list(struct.unpack(f"<{n}I", peek(f"[{dist}+0x18]", 4 * n))),
-                      "falloff": floats(peek(f"[[{slot}]+0x18]", 4 * n)),
-                      "flags": list(struct.unpack(f"<{n}I", peek(f"[[{slot}]+0x38]", 4 * n)))}
+        slot = struct.unpack("<Q", peek(f"[img+0x42df960]+{hex(b * 8)}", 8))[0]
+        lod, dist, n = struct.unpack("<QQH", peek(at(slot), 18))
+        dh, lh = peek(at(dist), 0x30), peek(at(lod), 0x80)
+        num_street, category = struct.unpack_from("<2H", dh, 0x28)
+        arr = lambda h, off: struct.unpack_from("<QH", h, off)
+        bk = {"slot": hex(slot), "lod": lh.hex(), "dist": dh.hex(), "count": n, "num_street": num_street, "category": category}
+        try:
+            bk["positions"] = floats(peek(at(arr(dh, 0x8)[0]), 12 * arr(dh, 0x8)[1]))
+            bk["rgbi"] = list(struct.unpack(f"<{arr(dh, 0x18)[1]}I", peek(at(arr(dh, 0x18)[0]), 4 * arr(dh, 0x18)[1])))
+            bk["falloff"] = floats(peek(at(arr(lh, 0x18)[0]), 4 * arr(lh, 0x18)[1]))
+            bk["flags"] = list(struct.unpack(f"<{arr(lh, 0x38)[1]}I", peek(at(arr(lh, 0x38)[0]), 4 * arr(lh, 0x38)[1])))
+        except RuntimeError as e:
+            bk["error"] = str(e)
+        buckets[b] = bk
     return {"render_buffer": render_buf, "counts": counts, "lists": lists, "buckets": buckets,
             "lights_state_1000": floats(peek("[img+0x3d39ec0]+0x1000", 32)),
             "tc_falloff_lodrange": floats(peek("[img+0x481c8c0]+0x68c", 8))}
@@ -152,7 +166,9 @@ def main():
             if (ctl.CTL / "out.txt").exists():
                 break
             time.sleep(0.5)
-        print("TrevorSwingRE:", ctl.send("base", timeout=60), flush=True)
+        base = ctl.send("base", timeout=60)
+        print("TrevorSwingRE:", base, flush=True)
+        IMG[0] = int(base.split()[1], 16)
         session(a.shots.split(","), out)
     finally:
         subprocess.run([str(HARNESS / "gta.sh"), "stop"], env=ENV)
