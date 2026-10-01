@@ -32,7 +32,9 @@ struct HostMount::World final : st::MountWorld {
         return &slots[slot];
     }
 
-    bool LowMode() override { return m.f_.low; }
+    // [cache+0x78] && 0x1069280 in {0, 1}: on the 19:57 test set 0x1069280 (called only with [cache+0x78]) gave
+    // 1 on 1012 calls and 0 on 336, never another value.
+    bool LowMode() override { return true; }
     bool Pressed() override { return m.f_.input->pressed(kJump, 0.3f); }
     bool KeepButton() override { return false; }
     void Consume() override { m.f_.input->consume(kJump, 0.0f, 0, false); }

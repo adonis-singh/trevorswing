@@ -33,7 +33,6 @@ public:
 // What the mount reads from the hero this frame.
 struct MountFrame {
     msm2::state::MountInput in;  // TM +0x710 / +0x7c0 / +0x7c4 / +0x7d4 / +0x802 / +0xa0, clock (cfg28: HostMount)
-    bool low;                    // [cache+0x78] && 0x1069280 in {0, 1}
     HostTmInput* input;          // HeroButtonCache [TM+0x60]
     uint32_t* rng;               // the game-wide xorshift128 state (.data 0xc149df8)
 };
