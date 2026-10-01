@@ -323,8 +323,43 @@ reference up, +0x600 the surface normal written here, +0x2ac position.
   are equivalent: unused basis translation, commutative sums whose NaN never survives, a power-of-two count
   scale that Norm removes, AngleBetween argument order).
 
+## ToJump state (ported, `port/wallcrawl/tojump.cpp`, API `msm2/wallcrawl_tojump.h`)
+
+A class's name string follows its own vtable (HeroStateWallCrawlToJump at 0x546a450 follows vtable 0x546a3b0).
+Shared HeroStateWallCrawlToJump (0x240): OnEnter 0x1400760, setup 0x1400e00, vf16 0x14009b0 (done), OnExit
+0x1400a10, batch A 0x1400c00 -> motion 0x1401800 (dt unused), batch B 0x1400c70 (entity matrix and inverse). Local
+(0x150, no batches): OnEnter 0x1401e30, CheckTransitions 0x1401fc0, OnExit 0x1402060. The other shared exits:
+ToFall 0x250 (vtable 0x546a1d8: OnEnter 0x13fe370, vf16 0x13fe5c0, OnExit 0x13fe630; batches 0x13fe820 /
+0x13fe890), ToStand 0x250 (0x546a538: OnEnter 0x1402360, OnExit 0x14025c0, vf16 0x1402690; batches 0x1402750 /
+0x14027c0), ToZip 0x188 (0x546a6c8: OnEnter 0x1403f50, OnExit 0x1404280; batches 0x1404320 / 0x14043a0).
+
+- OnEnter: entity handle (request +0x24), entity matrix and its Inverse, mover +0x77c |= 0xa0, platform, setup,
+  graph var 0xddb2b88c = param, request the anim, 0x10ba850(hero). Velocity 0x13dad90: d = actor row 1 (row 2
+  when the previous state is Perch, [[sm]+0x50] == 0xb25b030); v = (0.5 d.x, 0.5 d.y - (1 + 0.5 (1 -
+  Sat(d.y + 1))), 0.5 d.z), kept in entity space (+0x234) and handed to the hero mover (0x350d190, 0x350d2f0,
+  0x350d030) in world space by 0x1401700 at entry and at the start of every motion.
+- Setup: length = 1e30, anim 0x479d08a5. Without that clip: T = BasisYPos(A row 3, (0,1,0), A row 1) moved 0.1
+  along its row 2, rotOff = T3 * Inverse(A3), anim 0, param 0. With it: B = BasisFromDirY((0,1,0), -A row 1);
+  p = Norm(A row 2 without its B row 2 part); param = Sat(angle(-B row 1, p) / 2pi) with the angle taken as
+  2pi - angle when p . B row 0 > 0 (or NaN); clip var, root motion 0x28d7b20; M1 = R(rm.q) * A3; B is rebuilt from
+  +A row 1 when M1 row 2 . B row 2 < -0.7 (or NaN); rotOff = B * Inverse(M1); T = (B, A applied to rm.t);
+  length = event 0x7eff416 (1e30 when negative); start = A, target = T, both in entity space.
+- Motion: k = Sat(time / length of the playing anim) (|length| <= 1e-4: 1, 0.5 at time 0, 0 before); rotation
+  MatSlerp(I, rotOff, k) * R(graph +0x5b0 root motion q) * W3 with W = start * ent; position W applied to the root
+  motion t; mover up (0,1,0), modes (4, 4), pose (P - actor). Velocity becomes ent-space(world v - disp).
+- Done (vf16): false while the graph runs (+0xa0 bit 0, not +0xa8 bit 0) and anim time < length. Local
+  CheckTransitions: when done, TM vf+0x2d0 with row 1 of start * ent.
+- OnExit: mover flags cleared, +0x104 = (0,1,0), up (0,1,0), modes (2, 0), 0x3533ce0(0x35139d0(mover), 1); hero
+  speed 5 Len(v) to 0x350c8e0/0x350cab0/0x350c7e0. Local: camera point C * 0xf7c1c0 offset at entry
+  (0xf7e5f0, mode 1/2, subscription 0x14021a0); exit 0xf7e220, 0x1060f20(0.25), component 0xc1fe940 0.05/0.45.
+- Test: `wallcrawl_tojump_oracle` (8 originals, 47 call sites patched, vf16 reached through the shared vtable):
+  1M cases (seed 7), 9.60M steps, 0 mismatches (800k with the clip, 400k from Perch, 320k tries at the exact -0.7
+  dot, NaN pairs with distinct payloads). mutate_tojump.py 82/92; the 10 misses are equivalent (constant
+  products commuted, sums that only feed Sat or a compare, AngleBetween argument order, Sat before MatSlerp, and
+  Sat on param whose largest value float(2pi * 1/2pi) is exactly 1).
+
 ## Not ported yet
 
-The other states, WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent), the hunter's crawl
+The other states (Perch, Corner, ToFall, ToStand, ToZip, ToWallRun), WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent), the hunter's crawl
 surface 0xf5fd80, and 0x144e4f0 (StickAt: StickDirection of CameraBasis(cam, up, realign) at SnapAngle(ang, 1.05,
 4, 0)) for the host.

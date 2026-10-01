@@ -95,7 +95,13 @@ Mover processor surface (f7234f1): MoveProcessorGroundWallCrawl vf0 tail, IssueP
   equivalent. The parent MoveProcessorGroundStandard is not ported (host moves the ped).
   attach-port ports the hunter crawl test 0xf5fd80 (crawl_surface_test in msm2/wallhunter.h).
 
-Next: Perch, Corner, the To* states, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
+ToJump state: shared HeroStateWallCrawlToJump (OnEnter 0x1400760, setup 0x1400e00, motion 0x1401800, refresh
+  batch 0x1400c70, vf16 0x14009b0, OnExit 0x1400a10) and ToJumpLocal (0x1401e30/0x1401fc0/0x1402060) in
+  port/wallcrawl/tojump.cpp (ToJumpWorld). The class name string follows its own vtable, so 0x1400760 is ToJump
+  (not ToFall). Oracle tests/wallcrawl/tojump_oracle.cpp 1M cases (seed 7), 9.60M steps, 0 mismatches, ~11 s.
+  mutate_tojump.py 82/92, misses equivalent; NaN-pair inputs and an exact -0.7 dot were needed for 7 of them.
+
+Next: ToFall, ToStand, then Perch, Corner, ToZip, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
 launch-port wires it into HostLaunch and asks me to review.
 
 ## Notes
