@@ -133,6 +133,22 @@ lends its markup's first link id when markup +0x131 is set (up to 8), and later 
 are fitted with force. If the list stays empty, the markup target of the last too-close or lending candidate
 replaces it. The FlagB +4 is added to and then subtracted from the request, so its rounding carries over.
 
+The directed search serves the melee vault: 0x10a1ed0 is IssueMeleeVaultTargetValidation by its query name.
+SelectMeleeVault (0x109ddd0) clears the target's found/clear and +0x62f8..+0x6307. With the entity of
+directedTarget (+0x6308), it heads flat toward that entity's position with alongMax = max(flat distance - 0.35, 0),
+capped by config +0xc0 when that is positive, and keeps only fits within config +0xcc of the entity (when
+positive). Without the entity it heads along directedDir with alongMax config +0xd0. When every component is 0 or
+NaN (ucomiss + je), it returns before the validation and before clearing the request. The fit request is {dy
+0.42..config +0xc8, reach config +0xb8..+0xc4, facing and side 0, kind 4 allowed, both tests}. It runs over the
+second list (cand2 / score2) without markup, up to the first candidate whose along is beyond alongMax. The fit
+with the best sideDot (by more than 0.005) is copied to +0x61f8 with found/clear set. The bytes Fit leaves
+unwritten come from the original's stack. It then records directedTarget and the direction in +0x62f8 / +0x62fc,
+clears the request and calls the validation. The validation writes the frame counter 0xc10e6f4 to +0x6318. With
++0x6239 set, it issues the step-up validation's four sweeps toward the target. If +0x62f8 resolves to an entity,
+two 0.2 sweeps go from the target to 1.2 m above the entity (at least the target's height) and down. Then come a
+10 m ray and up to 16 drop sweeps (+0x6270, distances +0x62b0, count +0x62f0) along Normalize(dx, 0, dz),
+including its y. The loop's EntityHandle_Resolve result is unused and is not ported.
+
 The decompile prints `comiss a, b; ja skip` and `jae skip` as `if (a <= b)` and `if (a < b)`, which inverts the
 NaN case: the original lets NaN through these tests. The candidate lateral and dy tests, the 0.3 m test and all
 four pair tests are of this kind; the oracles feed NaN, infinity and -0 to catch it.

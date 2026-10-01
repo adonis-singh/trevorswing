@@ -1,9 +1,10 @@
-// Oracle test of the HeroFreeRunTargeting fit Fit, IssueRunLaunchValidation, IssueStepUpValidation, SelectStepUp,
-// ClearOfLedgesBeyond, ClearOfLedgesAbove and InsertTarget (port/freerun/search.cpp) against the originals
-// 0x10a59f0, 0x10a2590, 0x10a2b10, 0x109ec40, 0x10a5640, 0x10a6070 and 0x10a12e0 in Spider-Man2.exe (the config
-// getter 0x10a06c0 stubbed): random requests, candidate lists, scores and
-// targets (with NaN, infinity and -0 in some fields). The component lookup 0x29bd7b0, the entity ids 0x34d2e50 /
-// 0x34d2d20, Coll_IssueSweep 0x2c00900, Coll_IssueRay 0x2c006d0 and the query filter calls are stubbed and log
+// Oracle test of the HeroFreeRunTargeting fit Fit, IssueRunLaunchValidation, IssueStepUpValidation,
+// IssueMeleeVaultValidation, SelectStepUp, SelectMeleeVault, ClearOfLedgesBeyond, ClearOfLedgesAbove and
+// InsertTarget (port/freerun/search.cpp) against the originals 0x10a59f0, 0x10a2590, 0x10a2b10, 0x10a1ed0,
+// 0x109ec40, 0x109ddd0, 0x10a5640, 0x10a6070 and 0x10a12e0 in Spider-Man2.exe (the config getter 0x10a06c0
+// stubbed): random requests, candidate lists, scores and targets (with NaN, infinity and -0 in some fields). The
+// component lookup 0x29bd7b0, the entity ids 0x34d2e50 / 0x34d2d20, the entity of an id 0x28a8970 and its position
+// 0x378800, Coll_IssueSweep 0x2c00900, Coll_IssueRay 0x2c006d0 and the query filter calls are stubbed and log
 // their arguments; Normalize 0x38a3d0, LinearStep 0x424bc0, Atan2 0x3126910, the closest point 0x30d4560 and
 // acosf run for real. Bytes of a kept target that the fit never writes come from the
 // original's stack and are not compared.
@@ -90,27 +91,44 @@ MSABI const FreeRunConfig* s_config(const FreeRunTargeting*) { return g_cfg; }
 using AcosF = MSABI float (*)(float);
 AcosF g_acosf;
 MSABI float s_acosf(float x) { return std::fabs(x) > 1.0f ? NAN : g_acosf(x); }
-int validation_of(const uint8_t* q) { return q[0x17] == kStepUpMark ? int(Validation::StepUp) : int(Validation::RunLaunch); }
+// The validation from the name each one passes to the queries; only the step-up's query has the 0x2bce000 mask.
+int validation_of(const uint8_t* q, const char* name) {
+  const Validation v = std::strstr(name, "IssueStepUpValidation")             ? Validation::StepUp
+                       : std::strstr(name, "IssueMeleeVaultTargetValidation") ? Validation::MeleeVault
+                                                                               : Validation::RunLaunch;
+  g_filterErrors += !std::strstr(name, "Validation") || (q[0x17] == kStepUpMark) != (v == Validation::StepUp);
+  return int(v);
+}
+// Entities for the ids 0x28a8970 resolves (none for multiples of 3), with their position (0x378800) at +0x10.
+uint8_t g_entities[4][0x40];
+uint8_t* entity_of(uint32_t id) { return id % 3 ? g_entities[id % 4] : nullptr; }
+Vec3& entity_pos(uint8_t* e) { return *reinterpret_cast<Vec3*>(e + 0x10); }
+MSABI uint8_t* s_entity_of(const uint32_t* id) {
+  val(1, *id);
+  return entity_of(*id);
+}
+MSABI const Vec3* s_position(uint8_t* e) { return &entity_pos(e); }
+uint32_t* g_frame;
 MSABI void* s_coll_object(const void* actor) { return actor == g_actor ? g_actorColl : nullptr; }
 MSABI void s_query_exclude_coll(uint8_t*, const void* obj) { g_filterErrors += obj != g_actorColl; }
 MSABI void s_query_exclude_actor(uint8_t*, const void* actor) { g_filterErrors += actor != g_actor; }
 MSABI void s_query_free(uint8_t*) {}
 MSABI uint32_t* s_sweep(const void* world, uint32_t* out, const uint8_t* q, const Vec3* from, const Vec3* to,
-                        float radius, uint8_t type, const char*) {
+                        float radius, uint8_t type, const char* name) {
   g_filterErrors += world != g_sweepWorld || type != 2 || (q[0x14] & 1);
-  val(1, validation_of(q)), val(1, *from), val(1, *to), val(1, radius);
+  val(1, validation_of(q, name)), val(1, *from), val(1, *to), val(1, radius);
   *out = ++g_nextSweep;
   return out;
 }
 MSABI uint32_t* s_ray(const void* world, uint32_t* out, const uint8_t* q, const Vec3* from, const Vec3* to,
-                      uint8_t flag, uint8_t type, const char*) {
+                      uint8_t flag, uint8_t type, const char* name) {
   g_filterErrors += world != g_sweepWorld || type != 2 || flag != 0 || (q[0x14] & 1);
-  val(1, validation_of(q) | 0x100), val(1, *from), val(1, *to);
+  val(1, validation_of(q, name) | 0x100), val(1, *from), val(1, *to);
   *out = ++g_nextSweep;
   return out;
 }
 
-struct World final : FitWorld, ValidationWorld {
+struct World final : MeleeVaultWorld {
   uint32_t issueSweep(Validation v, const Vec3& from, const Vec3& to, float radius) override {
     val(0, int(v)), val(0, from), val(0, to), val(0, radius);
     return ++g_nextSweep;
@@ -129,6 +147,12 @@ struct World final : FitWorld, ValidationWorld {
     std::memcpy(out, g_markup + 0x12e, 4);
     return reinterpret_cast<uint64_t>(g_markup);
   }
+  uint64_t entityOf(uint32_t id) override {
+    val(0, id);
+    return reinterpret_cast<uint64_t>(entity_of(id));
+  }
+  Vec3 position(uint64_t e) override { return entity_pos(reinterpret_cast<uint8_t*>(e)); }
+  uint32_t frame() override { return *g_frame; }
 };
 
 // The bytes of a kept target that the fit leaves unwritten.
@@ -273,6 +297,40 @@ int main(int argc, char** argv) {
   }
   std::fprintf(stderr, "IssueStepUpValidation: %d cases, %d issued\n", n, issued);
 
+  o.exe.patch_jump(0x28a8970, (const void*)&s_entity_of);
+  o.exe.patch_jump(0x378800, (const void*)&s_position);
+  g_frame = &o.exe.ref<uint32_t>(0xc10e6f4);
+  const auto place_entities = [&](const Vec3& hero) {
+    for (auto& e : g_entities) {
+      const float a = r.uni(-3.2f, 3.2f), d = r.chance(5) ? 0.0f : r.uni(0, 9);
+      entity_pos(e) = {odd(r, hero.x + d * std::sin(a)), odd(r, hero.y + r.uni(-2, 4)), odd(r, hero.z + d * std::cos(a))};
+    }
+  };
+  auto o_vault_issue = o.fn<MSABI void (*)(FreeRunTargeting*, const void*)>(0x10a1ed0);
+  issued = 0;
+  for (int i = 0; i < n; ++i) {
+    const Vec3 hero{odd(r, r.uni(-500, 500)), odd(r, r.uni(0, 200)), odd(r, r.uni(-500, 500))};
+    oh.frame.r[3] = {hero.x, hero.y, hero.z, 1.0f};
+    const float a = r.uni(-3.2f, 3.2f), d = r.chance(5) ? 0.0f : r.chance(20) ? r.uni(0, 0.5f) : r.uni(0, 6);
+    oh.meleeVault.point = {odd(r, hero.x + d * std::sin(a)), odd(r, hero.y + r.uni(-1, 4)), odd(r, hero.z + d * std::cos(a))};
+    oh.meleeVault.clear = r.chance(25) ? 0 : r.chance(90) ? 1 : uint8_t(r.next());
+    for (size_t b = offsetof(FreeRunTargeting, meleeVaultSweeps); b < offsetof(FreeRunTargeting, directedTarget); ++b)
+      reinterpret_cast<uint8_t*>(&oh)[b] = uint8_t(r.next());
+    place_entities(hero);
+    *g_frame = uint32_t(r.next());
+    std::memcpy(&ph, &oh, sizeof oh);
+    g_log[0].clear(), g_log[1].clear();
+    const uint32_t base = g_nextSweep;
+    o_vault_issue(&oh, nullptr);
+    g_nextSweep = base;
+    IssueMeleeVaultValidation(ph, world);
+    issued += ph.meleeVaultIssued;
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&ph), sizeof ph}, {reinterpret_cast<const uint8_t*>(&oh), sizeof oh},
+               "melee vault issue state", i);
+    k.eq_bytes(g_log[0], g_log[1], "melee vault issue sweeps", i);
+  }
+  std::fprintf(stderr, "IssueMeleeVaultValidation: %d cases, %d issued\n", n, issued);
+
   // SelectStepUp over generated candidate lists: ascending along the stick, some a step beyond the one before.
   auto o_stepup = o.fn<MSABI void (*)(FreeRunTargeting*, const FreeRunConfig*)>(0x109ec40);
   static FreeRunConfig cfg;
@@ -339,6 +397,78 @@ int main(int argc, char** argv) {
   }
   std::fprintf(stderr, "SelectStepUp: %d cases, %d kept (%d past the first candidate, %d not clear)\n", n, kept, beyond,
                unclear);
+
+  // SelectMeleeVault toward an entity or along directedDir, over a second list ascending along it.
+  auto o_vault = o.fn<MSABI void (*)(FreeRunTargeting*, const FreeRunConfig*)>(0x109ddd0);
+  int vaults = 0, toEntity = 0, unset = 0;
+  for (int i = 0; i < n; ++i) {
+    for (size_t b = 0; b < sizeof cfg; ++b) reinterpret_cast<uint8_t*>(&cfg)[b] = uint8_t(r.next());
+    cfg.directedAlong = odd(r, r.chance(30) ? -r.uni(0, 5) : r.uni(0.5f, 8));
+    cfg.meleeVaultRadius = odd(r, r.chance(30) ? -r.uni(0, 2) : r.uni(0.3f, 4));
+    cfg.meleeVaultAlong = odd(r, r.uni(0.5f, 8));
+    cfg.directedDy = odd(r, r.uni(0.5f, 3.5f));
+    cfg.meleeVaultReachNear = odd(r, r.uni(0, 1.5f)), cfg.directedLateral = odd(r, r.uni(0, 3));
+    cfg.meleeVaultReachOblique = odd(r, r.uni(0, 1));
+    std::memset(&oh, 0, sizeof oh);
+    oh.actor = reinterpret_cast<uint64_t>(g_actor);
+    oh.perched = r.chance(20);
+    const Vec3 hero{r.uni(-500, 500), r.uni(0, 200), r.uni(-500, 500)};
+    oh.frame.r[3] = {hero.x, hero.y, hero.z, 1.0f};
+    place_entities(hero);
+    oh.directedTarget = uint32_t(r.next());
+    float yaw = r.uni(-3.2f, 3.2f);
+    if (uint8_t* e = entity_of(oh.directedTarget)) {
+      const Vec3& p = entity_pos(e);
+      if (!std::isnan(p.x) && !std::isnan(p.z) && (p.x != hero.x || p.z != hero.z))
+        yaw = std::atan2(p.x - hero.x, p.z - hero.z);
+    } else {
+      oh.directedDir = {odd(r, std::sin(yaw)), r.chance(90) ? 0.0f : r.uni(-0.2f, 0.2f), odd(r, std::cos(yaw))};
+      if (r.chance(15)) {
+        const float z[4] = {0.0f, -0.0f, NAN, -NAN};
+        oh.directedDir = {z[r.next() % 4], z[r.next() % 4], z[r.next() % 4]};
+      }
+    }
+    const Vec3 fwd{std::sin(yaw), 0.0f, std::cos(yaw)}, side{std::cos(yaw), 0.0f, -std::sin(yaw)};
+    oh.cand2Count = r.chance(3) ? 0 : 1 + uint32_t(r.next() % 24);
+    float along = r.uni(-0.5f, 1.0f);
+    for (uint32_t j = 0; j < oh.cand2Count; ++j) {
+      SegCandidate& c = oh.cand2[j];
+      for (size_t b = 0; b < sizeof c; ++b) reinterpret_cast<uint8_t*>(&c)[b] = uint8_t(r.next());
+      along += r.chance(30) ? 0.0f : r.uni(0, 0.7f);
+      const float lat = r.uni(-1.5f, 1.5f), dy = r.uni(0, 3.5f), ahead = along + r.uni(-0.3f, 0.3f);
+      c.e.point = {odd(r, hero.x + ahead * fwd.x + lat * side.x), odd(r, hero.y + dy), hero.z + ahead * fwd.z + lat * side.z};
+      const float sa = yaw + r.uni(-1.2f, 1.2f);
+      c.e.side = {std::sin(sa), 0.0f, std::cos(sa)};
+      c.e.flag = r.chance(50) ? 0 : 1;
+      c.along = odd(r, along);
+      CandidateScore& sc = oh.score2[j];
+      for (size_t b = 0; b < sizeof sc; ++b) reinterpret_cast<uint8_t*>(&sc)[b] = uint8_t(r.next());
+      sc.markup = r.chance(75) ? 0 : uint32_t(r.next());
+      sc.flags = r.chance(70) ? kScoreFlag4 : uint32_t(r.next() & r.next() & r.next());
+      if (r.chance(80)) sc.flags &= ~(kScorePairMask | kScoreAhead);
+      sc.kind = r.chance(30) ? 4 : uint8_t(r.next() % 8);
+      sc.point = {c.e.point.x + r.uni(-1, 1), c.e.point.y, c.e.point.z + r.uni(-1, 1)};
+    }
+    for (int b = 0; b < 4; ++b) g_markup[0x12e + b] = r.chance(40) ? 0 : uint8_t(r.next());
+    for (size_t b = offsetof(FreeRunTargeting, meleeVault); b < offsetof(FreeRunTargeting, directedTarget); ++b)
+      reinterpret_cast<uint8_t*>(&oh)[b] = uint8_t(r.next());
+    *g_frame = uint32_t(r.next());
+    std::memcpy(&ph, &oh, sizeof oh);
+    g_log[0].clear(), g_log[1].clear();
+    const uint32_t base = g_nextSweep;
+    o_vault(&oh, &cfg);
+    g_nextSweep = base;
+    SelectMeleeVault(ph, cfg, world);
+    vaults += ph.meleeVault.found;
+    toEntity += ph.meleeVault.found && entity_of(ph.meleeVaultEntity);
+    unset += ph.meleeVaultFrame != *g_frame;
+    mask_unwritten(oh.meleeVault), mask_unwritten(ph.meleeVault);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&ph), sizeof ph}, {reinterpret_cast<const uint8_t*>(&oh), sizeof oh},
+               "melee vault state", i);
+    k.eq_bytes(g_log[0], g_log[1], "melee vault calls", i);
+  }
+  std::fprintf(stderr, "SelectMeleeVault: %d cases, %d found (%d toward an entity), %d without a request\n", n, vaults,
+               toEntity, unset);
 
   // ClearOfLedgesBeyond / ClearOfLedgesAbove: earlier candidates near the hero-target line, some above or below it.
   auto o_beyond = o.fn<MSABI uint8_t (*)(const FreeRunTargeting*, const FitRequest*, FitTarget*)>(0x10a5640);

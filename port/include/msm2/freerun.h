@@ -132,12 +132,15 @@ struct FreeRunConfig {
   float searchLateral2;      // +0x74
   float targetReachDist2;    // +0x78
   float targetReachOblique2;  // +0x7c
-  uint8_t _80[0x3c];
+  uint8_t _80[0x38];
+  float meleeVaultReachNear;  // +0xb8 the melee vault fit's reach (FitRequest +0x48..+0x54 = +0xb8..+0xc4)
   float directedLateral;  // +0xbc directed search (0x10a0380): lateral + 1
   float directedAlong;    // +0xc0 along + 1; negative: the target distance + 1
-  uint8_t _c4[4];
-  float directedDy;       // +0xc8 +-(this + 1)
-  uint8_t _cc[0x1c];
+  float meleeVaultReachOblique;  // +0xc4
+  float directedDy;       // +0xc8 +-(this + 1); the melee vault fit's dyMax
+  float meleeVaultRadius;  // +0xcc the melee vault target within this of the entity (when positive)
+  float meleeVaultAlong;  // +0xd0 its alongMax along directedDir
+  uint8_t _d4[0x14];
   float rankFull;         // +0xe8 target ranking (0x10a12e0) by flat distance: scale 1 from here
   float rankNear;         // +0xec rankNearScale here, 0 at half of it
   float rankNearScale;    // +0xf0
@@ -192,10 +195,22 @@ struct FreeRunTargeting {
   uint32_t launchDropSweep;               // +0x5c90 down from beyond the target
   uint8_t _5c94[0x5d14 - 0x5c94];
   uint8_t launchIssued;                   // +0x5d14
-  uint8_t _5d15[0x6308 - 0x5d15];
+  uint8_t _5d15[0x61f8 - 0x5d15];
+  FitTarget meleeVault;                   // +0x61f8 the melee vault target (0x109ddd0)
+  uint8_t _6248[0xc];
+  uint32_t meleeVaultSweeps[4];           // +0x6254 IssueMeleeVaultValidation 0x10a1ed0: hero to target, two ways
+  uint32_t meleeVaultEntitySweeps[2];     // +0x6264 target to above the kept entity, then down to it
+  uint32_t meleeVaultRay;                 // +0x626c forward from the target
+  uint32_t meleeVaultLandSweeps[16];      // +0x6270 down, stepping forward from the target
+  float meleeVaultLandDist[16];           // +0x62b0 their distances
+  uint32_t meleeVaultLandCount;           // +0x62f0
+  uint8_t meleeVaultIssued;               // +0x62f4
+  uint8_t _62f5[3];
+  uint32_t meleeVaultEntity;              // +0x62f8 directedTarget when the melee vault target was found
+  Vec3 meleeVaultDir;                     // +0x62fc and its direction
   uint32_t directedTarget;                // +0x6308 entity handle of the directed search (0 = directedDir)
   Vec3 directedDir;                       // +0x630c its flat direction (written toward the target)
-  uint8_t _6318[4];
+  uint32_t meleeVaultFrame;               // +0x6318 frame counter 0xc10e6f4 at the last melee vault validation
   uint32_t runCount;                      // +0x631c free runs so far
   uint8_t _6320[4];
   uint8_t perched;                        // +0x6324 the search checks the perch instead of fitting
@@ -206,6 +221,8 @@ struct FreeRunTargeting {
 static_assert(offsetof(FreeRunTargeting, frame) == 0x54 && offsetof(FreeRunTargeting, pointOverride) == 0x118);
 static_assert(offsetof(FreeRunTargeting, cand) == 0x2328 && offsetof(FreeRunTargeting, cand2Count) == 0x5b2c);
 static_assert(offsetof(FreeRunTargeting, stepUpLandCount) == 0x5c1c && offsetof(FreeRunTargeting, fit) == 0x5c24 && offsetof(FreeRunTargeting, launchIssued) == 0x5d14);
+static_assert(offsetof(FreeRunTargeting, meleeVault) == 0x61f8 && offsetof(FreeRunTargeting, meleeVaultSweeps) == 0x6254 &&
+              offsetof(FreeRunTargeting, meleeVaultIssued) == 0x62f4 && offsetof(FreeRunTargeting, meleeVaultFrame) == 0x6318);
 static_assert(offsetof(FreeRunTargeting, directedDir) == 0x630c && offsetof(FreeRunTargeting, perched) == 0x6324 &&
               sizeof(FreeRunTargeting) == 0x6328);
 
@@ -269,10 +286,16 @@ struct FitWorld {
 FitStatus Fit(const FreeRunTargeting& h, const FitRequest& rq, const SegCandidate& c, const CandidateScore& s,
               uint32_t index, FitResult* out, bool force, FitWorld& w);
 
+// Entities are opaque pointers.
+struct EntityWorld {
+  virtual uint64_t entityOf(uint32_t id) = 0;                      // 0x28a8970(&id)
+  virtual Vec3 position(uint64_t entity) = 0;                      // [0x378800(entity)]
+};
+
 // The collision queries of the validations: preset 3 (0x2bcdee0) leaving out the actor's collision object
 // (0x2be4170, 0x2bd6cd0) and the actor (0x2bd6bc0), +0x14 bit 0 cleared; the step-up's also gets 0x2bce000(5, 1)
 // (+0xc |= 0x20, a mask of 1 cleared first).
-enum class Validation { RunLaunch, StepUp };
+enum class Validation { RunLaunch, StepUp, MeleeVault };
 struct ValidationWorld {
   // Coll_IssueSweep([0x9f57530], .., radius, 2, name of the validation): the handle.
   virtual uint32_t issueSweep(Validation v, const Vec3& from, const Vec3& to, float radius) = 0;
@@ -289,6 +312,22 @@ void IssueRunLaunchValidation(FreeRunTargeting& h, ValidationWorld& w);
 // 0.45 from the target) to 1 m above the step-up target, through the point short of it and the point above the
 // hero; a 10 m ray onward from it; 0.2 sweeps 10 m down at 0.5 m, then 1 m steps up to 6.1 m beyond it.
 void IssueStepUpValidation(FreeRunTargeting& h, ValidationWorld& w);
+
+// 0x10a1ed0 IssueMeleeVaultTargetValidation: stamps meleeVaultFrame; with meleeVault.clear, the step-up
+// validation's sweeps, ray and drop sweeps toward the melee vault target, plus 0.2 sweeps from 1 m above it to
+// 1.2 m above the meleeVaultEntity's position (at least as high) and down to that point.
+struct MeleeVaultWorld : FitWorld, ValidationWorld, EntityWorld {
+  virtual uint32_t frame() = 0;  // [0xc10e6f4]
+};
+void IssueMeleeVaultValidation(FreeRunTargeting& h, MeleeVaultWorld& w);
+
+// 0x109ddd0: the melee vault target, toward directedTarget's entity (flat, alongMax its flat distance - 0.35 up to
+// config +0xc0 when positive, within config +0xcc of it when positive) or else along directedDir (alongMax config
+// +0xd0; nothing at all while it is zero or NaN). Of the second candidate list without markup, up to the first
+// beyond alongMax, the fit (dy 0.42..config +0xc8, reach config +0xb8..+0xc4) with the best flatDir . dir by 0.005
+// becomes meleeVault, found and clear; then meleeVaultEntity / meleeVaultDir record the request, the request is
+// cleared and IssueMeleeVaultValidation runs.
+void SelectMeleeVault(FreeRunTargeting& h, const FreeRunConfig& cfg, MeleeVaultWorld& w);
 
 // 0x109ec40: the step-up target. The fit with the best flat direction . stick (by 0.005; a later one that is
 // enough higher for how much further it is also wins) over the first list with dy 0.42..stepUpDy, then, unless
@@ -325,14 +364,12 @@ static_assert(sizeof(TargetRank) == 0x10);
 bool InsertTarget(const FreeRunTargeting& h, const FreeRunConfig& cfg, const FitRequest& rq, FitTarget* list,
                   TargetRank* ranks, uint32_t cap, uint32_t* count, const FitResult& r);
 
-// The engine calls of MarkupTarget. Entities are opaque pointers.
-struct MarkupWorld {
+// The engine calls of MarkupTarget.
+struct MarkupWorld : EntityWorld {
   virtual uint64_t trackerTarget() = 0;                            // 0xf2fde0([cache+0x250])
-  virtual uint64_t entityOf(uint32_t id) = 0;                      // 0x28a8970(&id)
   virtual uint64_t markup(uint64_t entity, uint8_t bytes[4]) = 0;  // component 0xb1f0c00 (0 without), +0x12e..+0x131
   virtual uint32_t linkCount(uint64_t markup) = 0;                 // 0xf0f1e0
   virtual uint64_t link(uint64_t markup, uint32_t i) = 0;          // 0xf0f150
-  virtual Vec3 position(uint64_t entity) = 0;                      // [0x378800(entity)]
   // With the LedgePath component 0xb1f8b70 and a kind 4 path object [entity] (+0x5f): its matrix (+0) and its curve
   // point at 0.5 (0x310f440 on +0x80).
   virtual bool ledgeMid(uint64_t entity, Mat4* m, Vec3* local) = 0;

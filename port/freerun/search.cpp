@@ -200,42 +200,52 @@ void IssueRunLaunchValidation(FreeRunTargeting& h, ValidationWorld& w) {
   h.launchIssued = 1;
 }
 
+namespace {
+
+// The sweeps of the step-up and melee vault validations from 1 m above the hero (moved back to at least 0.45 from
+// the target) to 1 m above the target: through the point short of it and through the point above the hero.
+void HeroToTargetSweeps(const FreeRunTargeting& h, const Vec3& target, Validation v, ValidationWorld& w,
+                        uint32_t out[4], Vec3* fromOut, Vec3* toOut) {
+  const sf hx = h.frame.r[3].x, hz = h.frame.r[3].z, tx = target.x, tz = target.z;
+  Vec3 from{float(hx), float(sf(1.0f) + h.frame.r[3].y), float(hz)};
+  const Vec3 to{float(tx), float(sf(1.0f) + target.y), float(tz)};
+  const sf dz = tz - hz, dx = tx - hx;
+  const sf m = fmax_sse(fabs_bits(dx), fmax_sse(fabs_bits(dz), sf(0.0f)));
+  const sf z1 = dz / m, x1 = dx / m;
+  const sf l = sqrt_ss(x1 * x1 + z1 * z1);
+  const sf dist = sf(0.0f) < m ? l * m : sf(0.0f);
+  sf ux = 0.0f, uy = 0.0f, uz = 0.0f;
+  if (dist >= sf(1e-4f)) {
+    ux = dx, uz = dz;
+    if (m > sf(0.0f)) {
+      const sf k = sf(1.0f) / l;
+      ux = k * x1, uz = z1 * k;
+    }
+  }
+  sf r = fmax_sse(dist * sf(0.5f), fmin_sse(dist, sf(1.0f)));
+  if (!(r >= sf(0.45f)) && dist > sf(0.2f)) {
+    const sf e = sf(0.45f) - r;
+    r = 0.45f;
+    from = {float(hx - e * ux), float(sf(from.y) - uy * e), float(hz - uz * e)};
+  }
+  const Vec3 shy{float(tx - r * ux), float(sf(to.y) - uy * r), float(tz - uz * r)};
+  out[0] = w.issueSweep(v, from, shy, 0.35f);
+  out[1] = w.issueSweep(v, shy, to, 0.35f);
+  const Vec3 over{from.x, fmax_sse(from.y, to.y), from.z};
+  out[2] = w.issueSweep(v, from, over, 0.35f);
+  out[3] = w.issueSweep(v, over, to, 0.35f);
+  *fromOut = from, *toOut = to;
+}
+
+}  // namespace
+
 void IssueStepUpValidation(FreeRunTargeting& h, ValidationWorld& w) {
   if (!h.stepUp.clear) {
     h.stepUpIssued = 0;
     return;
   }
-  const sf hx = h.frame.r[3].x, hz = h.frame.r[3].z, tx = h.stepUp.point.x, tz = h.stepUp.point.z;
-  Vec3 from{float(hx), float(sf(1.0f) + h.frame.r[3].y), float(hz)};
-  const Vec3 to{float(tx), float(sf(1.0f) + h.stepUp.point.y), float(tz)};
-  {
-    const sf dz = tz - hz, dx = tx - hx;
-    const sf m = fmax_sse(fabs_bits(dx), fmax_sse(fabs_bits(dz), sf(0.0f)));
-    const sf z1 = dz / m, x1 = dx / m;
-    const sf l = sqrt_ss(x1 * x1 + z1 * z1);
-    const sf dist = sf(0.0f) < m ? l * m : sf(0.0f);
-    sf ux = 0.0f, uy = 0.0f, uz = 0.0f;
-    if (dist >= sf(1e-4f)) {
-      ux = dx, uz = dz;
-      if (m > sf(0.0f)) {
-        const sf k = sf(1.0f) / l;
-        ux = k * x1, uz = z1 * k;
-      }
-    }
-    sf r = fmax_sse(dist * sf(0.5f), fmin_sse(dist, sf(1.0f)));
-    if (!(r >= sf(0.45f)) && dist > sf(0.2f)) {
-      const sf e = sf(0.45f) - r;
-      r = 0.45f;
-      from = {float(hx - e * ux), float(sf(from.y) - uy * e), float(hz - uz * e)};
-    }
-    const Vec3 shy{float(tx - r * ux), float(sf(to.y) - uy * r), float(tz - uz * r)};
-    const Validation v = Validation::StepUp;
-    h.stepUpSweeps[0] = w.issueSweep(v, from, shy, 0.35f);
-    h.stepUpSweeps[1] = w.issueSweep(v, shy, to, 0.35f);
-    const Vec3 over{from.x, fmax_sse(from.y, to.y), from.z};
-    h.stepUpSweeps[2] = w.issueSweep(v, from, over, 0.35f);
-    h.stepUpSweeps[3] = w.issueSweep(v, over, to, 0.35f);
-  }
+  Vec3 from, to;
+  HeroToTargetSweeps(h, h.stepUp.point, Validation::StepUp, w, h.stepUpSweeps, &from, &to);
   sf dz = sf(to.z) - from.z, dx = sf(to.x) - from.x;
   const sf m = fmax_sse(fabs_bits(dx), fmax_sse(fabs_bits(dz), sf(0.0f)));
   if (m > sf(0.0f)) {
@@ -261,6 +271,103 @@ void IssueStepUpValidation(FreeRunTargeting& h, ValidationWorld& w) {
     ++h.stepUpLandCount;
   }
   h.stepUpIssued = 1;
+}
+
+void IssueMeleeVaultValidation(FreeRunTargeting& h, MeleeVaultWorld& w) {
+  h.meleeVaultFrame = w.frame();
+  if (!h.meleeVault.clear) {
+    h.meleeVaultIssued = 0;
+    return;
+  }
+  const Validation v = Validation::MeleeVault;
+  Vec3 from, to;
+  HeroToTargetSweeps(h, h.meleeVault.point, v, w, h.meleeVaultSweeps, &from, &to);
+  if (const uint64_t e = w.entityOf(h.meleeVaultEntity)) {
+    const Vec3 p = w.position(e);
+    const sf y = sf(p.y) + sf(1.2f);
+    const Vec3 above{p.x, float(fmax_sse(y, to.y)), p.z}, at{p.x, float(y), p.z};
+    h.meleeVaultEntitySweeps[0] = w.issueSweep(v, to, above, 0.2f);
+    h.meleeVaultEntitySweeps[1] = w.issueSweep(v, above, at, 0.2f);
+  }
+  const Vec3 dir = Norm({float(sf(to.x) - from.x), 0.0f, float(sf(to.z) - from.z)});
+  const sf dx = dir.x, dy = dir.y, dz = dir.z;
+  Vec3 top = to, bottom{to.x, float(sf(to.y) - sf(10.0f)), to.z};
+  h.meleeVaultRay = w.issueRay(v, to, {float(dx * sf(10.0f) + to.x), float(dy * sf(10.0f) + to.y),
+                                       float(sf(to.z) + dz * sf(10.0f))});
+  h.meleeVaultLandCount = 0;
+  sf d = 0.0f;
+  for (uint32_t i = 0; i < 16; ++i) {
+    const sf step = sf(2.1f) < d ? sf(1.0f) : sf(0.5f);
+    d = d + step;
+    if (d > sf(6.1f)) break;
+    const sf sx = dx * step, sy = dy * step, sz = dz * step;
+    top = {float(sx + top.x), float(sy + top.y), float(sz + top.z)};
+    bottom = {float(sx + bottom.x), float(sy + bottom.y), float(sz + bottom.z)};
+    h.meleeVaultLandDist[i] = float(d);
+    h.meleeVaultLandSweeps[i] = w.issueSweep(v, top, bottom, 0.2f);
+    ++h.meleeVaultLandCount;
+  }
+  h.meleeVaultIssued = 1;
+}
+
+void SelectMeleeVault(FreeRunTargeting& h, const FreeRunConfig& cfg, MeleeVaultWorld& w) {
+  std::memset(&h.meleeVaultEntity, 0, sizeof h.meleeVaultEntity + sizeof h.meleeVaultDir);
+  h.meleeVault.found = h.meleeVault.clear = 0;
+  const uint64_t entity = w.entityOf(h.directedTarget);
+  Vec3 dir, target{};
+  sf alongMax, radiusSq = 0.0f;
+  if (entity) {
+    target = w.position(entity);
+    sf dx = sf(target.x) - h.frame.r[3].x, dz = sf(target.z) - h.frame.r[3].z;
+    const sf m = fmax_sse(fmax_sse(fabs_bits(dz), sf(0.0f)), fabs_bits(dx));
+    sf flat = 0.0f;
+    if (m > sf(0.0f)) {
+      const sf k = sf(1.0f) / m;
+      const sf x = k * dx, z = k * dz;
+      const sf l = sqrt_ss(x * x + z * z);
+      const sf inv = sf(1.0f) / l;
+      dx = x * inv, dz = inv * z, flat = l * m;
+    }
+    alongMax = fmax_sse(flat - sf(0.35f), sf(0.0f));
+    if (sf(cfg.directedAlong) > sf(0.0f)) alongMax = fmin_sse(sf(cfg.directedAlong), alongMax);
+    dir = {float(dx), 0.0f, float(dz)};
+    radiusSq = sf(cfg.meleeVaultRadius) > sf(0.0f) ? sf(cfg.meleeVaultRadius) * cfg.meleeVaultRadius : sf(1e30f);
+  } else {
+    const auto unset = [](float x) { return !(x < 0.0f) && !(x > 0.0f); };
+    if (unset(h.directedDir.x) && unset(h.directedDir.y) && unset(h.directedDir.z)) return;
+    dir = h.directedDir;
+    alongMax = cfg.meleeVaultAlong;
+  }
+  FitRequest rq{};
+  rq.origin = {h.frame.r[3].x, h.frame.r[3].y, h.frame.r[3].z};
+  rq.dir = dir;
+  rq.alongNear = 0.0f;
+  rq.alongMax = float(alongMax);
+  rq.dyMin = 0.42f, rq.dyMax = cfg.directedDy;
+  rq.facingMin = 0.0f, rq.sideMin = 0.0f;
+  rq.reachNear = cfg.meleeVaultReachNear, rq.reachFar = cfg.directedLateral, rq.reachDist = cfg.directedAlong;
+  rq.reachOblique = cfg.meleeVaultReachOblique;
+  rq.allowKind4 = rq.needBoth = 1;
+  sf best = -1e30f;
+  for (uint32_t i = 0; i < h.cand2Count; ++i) {
+    const SegCandidate& c = h.cand2[i];
+    if (!(alongMax >= sf(c.along))) break;
+    if (h.score2[i].markup) continue;
+    FitResult r{};
+    if (Fit(h, rq, c, h.score2[i], i, &r, false, w) != kFit) continue;
+    if (entity) {
+      const sf ez = sf(target.z) - c.e.point.z, ex = sf(target.x) - c.e.point.x;
+      if (ez * ez + ex * ex > radiusSq) continue;
+    }
+    if (!(sf(r.sideDot) > best + sf(0.005f))) continue;
+    h.meleeVault = r.target;
+    h.meleeVault.found = h.meleeVault.clear = 1;
+    best = r.sideDot;
+  }
+  if (h.meleeVault.found) h.meleeVaultEntity = h.directedTarget, h.meleeVaultDir = dir;
+  h.directedTarget = 0;
+  h.directedDir = {};
+  IssueMeleeVaultValidation(h, w);
 }
 
 void SelectStepUp(FreeRunTargeting& h, const FreeRunConfig& cfg, FitWorld& fw, ValidationWorld& vw) {
