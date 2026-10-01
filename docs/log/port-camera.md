@@ -2,6 +2,18 @@
 
 ## Handoff
 
+Update 2026-10-01 03:10 (swarm agent camera-port). Test set of 01:36 (17 sessions, every hook up to then):
+every camera test 0 mismatches (cfg, chain, ctrl, follower, mover, mods, stick, step, swingcam, tfacing,
+tsettle, turn, frame, position) except zip_wall, the only session with perch (mode 3). Its first perch frame
+4502 failed because 0x33435d0 runs the FollowController late update 0xf7f6d0 (mode 3 perch module 0xf7ab40,
+Blend, Output) inside the mover pass. Ported in port/camera/late.cpp (`FollowController_LateUpdate`,
+`Mode3_LateUpdate`), wired into `FollowCameraMover_Position` (now with dt and lens FOV; `MoverPosGame.hero`
+/ `.late`). Hooks fc_late / fc_late80 / fc_late120 / pl_ab / pl_comp / pl_anim / pl_stand (630cf67) are in
+the 02:52 re-record; until it is swapped in, camera_position (76) and camera_frame (38 + 38) count zip_wall's
+late calls as mismatches. A scratch replay from the post-module controller matched all 76 late calls. Mode 5
+late module (+0xd00) aborts (not seen). Next: confirm on the 02:52 set; host camera
+(gta/plugin/src/msm2host/camera.*) claimed on the board.
+
 State (2026-09-30, 23:50). Per-frame camera pipeline and where each piece stands.
 
 1. SwingCam::Update 0xf74650 (FollowController+0x8f0) fills the mode 8 camera block. Ported: update, FOV,

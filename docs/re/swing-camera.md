@@ -581,6 +581,32 @@ frame counter 0xc10e6f4): v = wrap(target - ((off - off_prev) + prev)) / (float)
 = 0 below 1e-4; prev = the target when `+0x124` / `+0x128` is 1e30), stored in `+0x12c` / `+0x130` when
 `+0x138` is set (else 0); prev = target.
 
+### FollowController late update 0xf7f6d0 and the perch late update 0xf7ab40
+
+The mover offset step 0x33435d0 (vf 0xc0 of the position chain, so in both FrameA with dt 0.001 and FrameB
+with the frame dt) starts by resolving the hero's HeroCameraManager (player object 0x2db88b0 of the mover's
+actor, index `+0x3ac` into global 0xc2206c0 `+0x150`, component 0xc2211e0) and calling its vf31 0x1059b20
+= 0xf7f6d0(cm+0x3a8, dt). That reads the camera object's vf 0x80 and vf 0x120 matrices and the pivot
+0xf7c1c0, and in mode 3 (module `+0x3f8`) or 5 (`+0xd00`) calls the module's vf 0x10 (dt, &vf80, &vf120,
+&pivot, block ctrl+0x170), then Blend(dt 0, no snap) and Output 0xf7be60. Other modes do nothing. So in
+perch the mover offsets and lens FOV of a frame come from this second Blend / Output, inside the mover pass.
+
+0xf7ab40 (AimContextWallPerch, vtable 0x54293f8, slot 2):
+- Perch frame: BasisFromDirPos(A, B, (0,1,0)) with A = 0x3536b80(module `+0x30`) and B = 0x3536740(module
+  `+0x24`) of the entity at `+0x20`. The vf 0x80 row 2 in that frame: yaw = atan2(x, z), pitch = atan2(y,
+  |xz|) in degrees.
+- 0xf7bbf0 resolves an actor; with its AnimControllerComponent (0xba9e3a0): side `+0x50` flips to 0 when
+  yaw < -55 and to 1 when yaw > 55 (then `+0x4c` = |yaw| > 145 ? 1 : 0, `+0x48` = 0). The pitch range (> 45,
+  > 0, > -45, else) picks two clip ids (5 pairs, by side) for 0xf7b490, which samples the animation
+  controller (0x28ce180, EntityRegistry 0xba9da60, 0x28d79e0, 0x28cc150) and returns an offset in the camera
+  frame; direction = Slerp(first, second, sat((pitch - lower bound) / 45)). Without it: (0, 0, 1).
+- `+0x4c` = SpringStep(`+0x4c`, 1, `+0x48`, -4, -10, 3.66), 1 above 0.995. First update (`+0x5e`, set by
+  the constructor) or weight 1: `+0x3c` = direction, weight 1. Else direction = Slerp(`+0x3c`, direction,
+  weight).
+- `+0x54` springs to 1.7 (-3, -12, 2.5) while the actor at `+0x18` has `+0x68` == 0, else to 1 (-4, -10,
+  3.66); its velocity `+0x58` is zeroed when that choice (`+0x5c`) changes.
+- Block ctrl+0x170 floats 4-12 = three copies of (`+0x54` * dir.x, dir.y, `+0x54` * dir.z).
+
 ## 6. Unresolved
 
 - Sign convention of the block Z offset in the mover (the block's consumer is the FollowController,
