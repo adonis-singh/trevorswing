@@ -78,8 +78,18 @@ Entry (731da78): TransitionWallCrawlEnter 0x1122ad0, air entry 0x112bed0 (the ho
   0 mismatches, 376 MB (not a heavy.sh job); mutate_entry.py 51/55. Build in my own tree
   data/scratch/perch-issue/build (the shared build/ hit a ninja dyndep assertion at 07:0x).
 
-Next: HeroStateWallCrawlEnter (EnterLocal 0x13e2960/0x13e2ac0/0x13e2db0, batches 0x13e2f00/0x13e2f70) which
-consumes the request, then the mover processor, Perch, Corner, the To* states, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
+Enter state (40fdbc0): shared HeroStateWallCrawlEnter (OnEnter 0x13e0cd0, setup 0x13e15e0, motion 0x13e2380,
+  refresh, OnExit 0x13e1110) and EnterLocal (0x13e2960/0x13e2ac0/0x13e38e0/0x13e2f70/0x13e2db0) in
+  port/wallcrawl/enterstate.cpp, API msm2/wallcrawl_enterstate.h (EnterWorld). tests/wallcrawl/
+  enterstate_oracle.cpp: 1M cases (seed 7), 11.49M steps, 0 mismatches, ~17 s, small. Exact-boundary inputs
+  (|A.y . N| = 0.25, Norm(N).y near 0.25/0.7071, t1 - t0 = 1e-4) found a typo in the 0.7071 double; fixed.
+  mutate_enterstate.py 107/112, the 5 misses are equivalent (dead store, NaN-only sum order, sign is +-1,
+  Sat after a clamped acos, a double threshold with no float between). The oracle must call the startup
+  initialisers 0x294f60/0x294fa0 (identity 0xa019950/0xa019980 are partly zero in the file).
+  MulMat3 0x8a2460 needs strict order (NaN payloads): asked camera-port 07:33 to make camera::MulMat3 strict;
+  enterstate.cpp has a local strict copy until then.
+
+Next: the mover processor, Perch, Corner, the To* states, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
 launch-port wires it into HostLaunch and asks me to review.
 
 ## Notes
