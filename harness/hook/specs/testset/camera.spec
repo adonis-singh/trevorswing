@@ -748,3 +748,34 @@ hook fx_roll2 9be3a0
 hook fx_active 2983a60
   callers 9bd5a0-9bd81e 9be210-9be2be
   post regs
+# FollowController pivot setters (pivot_mode +0xdfc, called by hero states with the controller in rcx):
+# 0xf7de20 (mode argument), 0xf7dfa0 / 0xf7e040 (mode 2), 0xf7e220 (mode 1), 0xf7e360 (mode 0), 0xf7e4b0 (mode 0
+# with its default spring; also from 0xf7f790), 0xf7e5f0 (mode 5). ret = return address; p = +0xdfc..+0xe58.
+hook fc_piv_de20 f7de20
+  pre  regs
+  pre  ret rsp 8
+  post p @rcx+0xdfc 0x5c
+hook fc_piv_dfa0 f7dfa0
+  pre  regs
+  pre  ret rsp 8
+  post p @rcx+0xdfc 0x5c
+hook fc_piv_e040 f7e040
+  pre  regs
+  pre  ret rsp 8
+  post p @rcx+0xdfc 0x5c
+hook fc_piv_e220 f7e220
+  pre  regs
+  pre  ret rsp 8
+  post p @rcx+0xdfc 0x5c
+hook fc_piv_e360 f7e360
+  pre  regs
+  pre  ret rsp 8
+  post p @rcx+0xdfc 0x5c
+hook fc_piv_e4b0 f7e4b0
+  pre  regs
+  pre  ret rsp 8
+  post p @rcx+0xdfc 0x5c
+hook fc_piv_e5f0 f7e5f0
+  pre  regs
+  pre  ret rsp 8
+  post p @rcx+0xdfc 0x5c
