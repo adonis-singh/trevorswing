@@ -8,7 +8,8 @@
 // <recordings>/../anim/graph/swinganims.tsal) is compared with it. anim_initanim_graph runs each call again with
 // the host's env (msm2/animgraph_initanim.h over <recordings>/../anim/graph/<hero>.tsag) and compares the
 // processor, kick payload floats included. Calls that depend on what the port does not have (a random variant
-// pick, a probe without a recorded tag set, phase sync, a nested class) are only counted.
+// pick, a probe without a recorded tag set, a bound variable with no recorded write, phase sync, a nested class)
+// are only counted.
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -161,6 +162,30 @@ bool TagDependent(const animgraph::Data& d, const animgraph::ClassDef& c) {
   return false;
 }
 
+// Xorshift steps from RNG state `from` to `to` (the game's RNG 0xc149df8 is shared with every thread).
+int RngSteps(const uint32_t from[4], const uint32_t to[4]) {
+  uint32_t s[4];
+  std::memcpy(s, from, sizeof s);
+  for (int k = 0; k <= 64; ++k, Xorshift128(s))
+    if (std::memcmp(s, to, sizeof s) == 0) return k;
+  std::fprintf(stderr, "anim_initanim: RNG state not within 64 steps\n");
+  std::abort();
+}
+
+using RecordedVars = std::map<uint32_t, std::pair<bool, uint32_t>>;  // hash -> (float, bits)
+
+// A class binding a variable that has no recorded write yet: its value comes from before the recording (Twist on
+// peter_fall_rt170's first swing is the last swing's), so the instance's blend weights and event times are unknown.
+bool UnknownVar(const animgraph::ClassDef& c, const RecordedVars& known) {
+  for (uint32_t i = 0; i < c.vars(); ++i) {
+    const uint32_t e = c.varOff() + 12 * i;
+    uint32_t hash;
+    std::memcpy(&hash, c.blob.data() + e, 4);
+    if (!(c.blob[e + 8] & 0x80) && !known.count(hash)) return true;
+  }
+  return false;
+}
+
 // Graph variable writes from the swing drivers (anim.spec: SetVariable 0x28cebc0, direct variable-table writes
 // 0x28d4340 at graph +0x70) with their index in rec.records (hook seqs are per hook). New instances bind the
 // graph's variables, and a blend's weights decide which child's events count (e.g. Web_Swing_Kick_RH_A's
@@ -208,9 +233,10 @@ std::vector<GraphVarWrite> GraphVarWrites(const ts::Recording& rec) {
 // of a tag-dependent class makes the call approximate, as does any random pick.
 struct GraphEnv final : animgraph::GraphInitAnimEnv {
   const st::Node& n;
+  const RecordedVars& known;
   bool tagged = false;
   bool approx = false;
-  GraphEnv(animgraph::Graph& g, const st::Node& n) : GraphInitAnimEnv(g), n(n) {
+  GraphEnv(animgraph::Graph& g, const st::Node& n, const RecordedVars& known) : GraphInitAnimEnv(g), n(n), known(known) {
     std::optional<std::span<const uint8_t>> tags;
     for (const st::Node* k : n.kids) {
       if (k->name() == "fn_3257000") tags = k->dump(0, "ent")->subspan(kInstanceTags);
@@ -237,8 +263,9 @@ struct GraphEnv final : animgraph::GraphInitAnimEnv {
   float InputAxis() override { return first("anim_ia_axis")->post_regs().xmm_f(0); }
   uint32_t Character() override { return uint32_t(first("anim_ia_char")->post_regs().rax); }
   bool Instance(uint32_t cls, float* duration) override {
-    if (auto it = g_.data().classes.find(cls); !tagged && it != g_.data().classes.end() &&
-                                               TagDependent(g_.data(), it->second))
+    if (auto it = g_.data().classes.find(cls); it != g_.data().classes.end() &&
+                                               ((!tagged && TagDependent(g_.data(), it->second)) ||
+                                                UnknownVar(it->second, known)))
       approx = true;
     bool ok = GraphInitAnimEnv::Instance(cls, duration);
     if (ok) {
@@ -314,6 +341,7 @@ int main(int, char** argv) {
   st::SessionChecks all{"anim_initanim"}, tables{"anim_initanim_table"};
   st::SessionChecks graphs{"anim_initanim_graph"};
   uint64_t approxCalls = 0, approxAgree = 0;  // graph env calls GraphEnv marks approximate
+  uint64_t racedCalls = 0;
   const std::string graphDir = std::string(argv[1]) + "/../anim/graph/";
   auto milesData = animgraph::Data::Load(graphDir + "miles.tsag");
   auto peterData = animgraph::Data::Load(graphDir + "peter.tsag");
@@ -331,7 +359,7 @@ int main(int, char** argv) {
     const auto& heroData = SessionHero(dir) == "peter" ? peterData : milesData;
     st::Tree tree(rec, kKeep);
     const std::vector<GraphVarWrite> writes = GraphVarWrites(rec);
-    std::map<uint64_t, std::map<uint32_t, std::pair<bool, uint32_t>>> vars;  // graph -> hash -> (float, bits)
+    std::map<uint64_t, RecordedVars> vars;  // per graph
     size_t nextWrite = 0;
     ts::Checker ck{"anim_initanim"}, tck{"anim_initanim_table"};
     ts::Checker gck{"anim_initanim_graph"};
@@ -372,20 +400,23 @@ int main(int, char** argv) {
           const GraphVarWrite& w = writes[nextWrite];
           vars[w.graph][w.hash] = {w.isFloat, w.bits};
         }
+        uint64_t graphAddr = 0;
         for (const st::Node* k : c->kids)
           if (k->name() == "anim_ia_inst") {
-            for (auto& [h, v] : vars[k->pre_regs().rcx]) {
-              if (v.first) {
-                float f;
-                std::memcpy(&f, &v.second, 4);
-                graph.SetVar(h, f);
-              } else {
-                graph.SetVarInt(h, int32_t(v.second));
-              }
-            }
+            graphAddr = k->pre_regs().rcx;
             break;
           }
-        GraphEnv genv(graph, *c);
+        const RecordedVars& known = vars[graphAddr];
+        for (auto& [h, v] : known) {
+          if (v.first) {
+            float f;
+            std::memcpy(&f, &v.second, 4);
+            graph.SetVar(h, f);
+          } else {
+            graph.SetVarInt(h, int32_t(v.second));
+          }
+        }
+        GraphEnv genv(graph, *c, known);
         SwingInitAnim(gp, in, gg, genv);
         bool gok = std::memcmp(&gp, &want, sizeof gp) == 0;
         if (genv.approx) {
@@ -401,20 +432,46 @@ int main(int, char** argv) {
         }
       }
 
-      Replay env(*c, want);
-      SwingInitAnim(p, in, g, env);
-      if (env.err.empty() && env.i != c->kids.size()) env.err = "recorded call " + c->kids[env.i]->name() + " not made";
-      bool ok = ck.eq_u32(env.err.empty(), 1, "engine queries", c->frame);
+      // Runs the call with the RNG `skip` draws past the recorded pre state.
+      const SwingAnimProc p0 = p;
+      const SwingAnimSelectState pre = g;
+      auto replay = [&](int skip, SwingAnimProc& rp, SwingAnimSelectState& rg) {
+        rp = p0, rg = pre;
+        for (int k = 0; k < skip; ++k) Xorshift128(rg.rng);
+        Replay env(*c, want);
+        SwingInitAnim(rp, in, rg, env);
+        if (env.err.empty() && env.i != c->kids.size()) env.err = "recorded call " + c->kids[env.i]->name() + " not made";
+        return env.err;
+      };
+      auto gw = c->post_dump("gsel");
+      uint32_t recordedRng[4];
+      std::memcpy(recordedRng, c->post_dump("rng").data(), sizeof recordedRng);
+      const int steps = RngSteps(g.rng, recordedRng);
+      std::string err = replay(0, p, g);
+      // The RNG moved more steps than the call draws: other threads drew from it during the call. The call counts as
+      // raced when the recorded result comes out with the call's draws that many steps later.
+      bool raced = false;
+      for (int skip = 1, draws = RngSteps(pre.rng, g.rng); skip <= steps - draws && !raced; ++skip) {
+        SwingAnimProc sp;
+        SwingAnimSelectState sg;
+        raced = replay(skip, sp, sg).empty() && std::memcmp(&sp, &want, sizeof sp) == 0 &&
+                sg.frame == st::load<uint32_t>(gw, 0) &&
+                std::memcmp(sg.lastPick, gw.data() + 8, sizeof sg.lastPick) == 0;
+      }
+      if (raced) {
+        ++racedCalls;
+        continue;
+      }
+      bool ok = ck.eq_u32(err.empty(), 1, "engine queries", c->frame);
       ok &= ck.eq_bytes({reinterpret_cast<const uint8_t*>(&p), sizeof p},
                         {reinterpret_cast<const uint8_t*>(&want), sizeof want}, "processor", c->frame);
-      auto gw = c->post_dump("gsel");
       ok &= ck.eq_u32(g.frame, st::load<uint32_t>(gw, 0), "call counter", c->frame);
       ok &= ck.eq_bytes({reinterpret_cast<const uint8_t*>(g.lastPick), sizeof g.lastPick},
                         gw.subspan(8, sizeof g.lastPick), "last picks", c->frame);
       ok &= ck.eq_bytes({reinterpret_cast<const uint8_t*>(g.rng), sizeof g.rng}, c->post_dump("rng"), "rng",
                         c->frame);
       if (!ok && shown++ < 4) {
-        if (!env.err.empty()) std::printf("  frame %llu: %s\n", (unsigned long long)c->frame, env.err.c_str());
+        if (!err.empty()) std::printf("  frame %llu: %s\n", (unsigned long long)c->frame, err.c_str());
         diff(p, want, c->frame);
       }
     }
@@ -424,6 +481,8 @@ int main(int, char** argv) {
   }
   std::printf("anim_initanim graph env approximate calls (not compared): %llu, %llu equal\n",
               (unsigned long long)approxCalls, (unsigned long long)approxAgree);
+  std::printf("anim_initanim raced calls (RNG drawn by another thread during the call, not compared): %llu\n",
+              (unsigned long long)racedCalls);
   int r = tables.report() | graphs.report();
   return all.report() | r;
 }
