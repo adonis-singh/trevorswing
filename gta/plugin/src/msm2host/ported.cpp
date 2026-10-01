@@ -15,6 +15,7 @@
 #include "hunter.h"
 #include "launch.h"
 #include "ledgeworld.h"
+#include "mover.h"
 #include "msm2/abilities_swing_corner.h"
 #include "msm2/abilities_web_wings.h"
 #include "msm2/ability_lock.h"
@@ -505,6 +506,7 @@ private:
     const msm2::HeroSwingConfig& cfg() { return *reinterpret_cast<const msm2::HeroSwingConfig*>(tun_->cfg); }
     const st::HeroSwingConfig& scfg() { return *reinterpret_cast<const st::HeroSwingConfig*>(tun_->cfg); }
     msm2::MoverStandard& mover() { return *reinterpret_cast<msm2::MoverStandard*>(mover_); }
+    msm2::mover::MoverStandard& moverFull() { return *reinterpret_cast<msm2::mover::MoverStandard*>(mover_); }
     const st::MoverStandard& smover() { return *reinterpret_cast<const st::MoverStandard*>(mover_); }
     st::TransitionManager& tm() { return air_.tm(); }
     float timeInState() { return static_cast<float>(now_ - s().enterTime); }
@@ -666,45 +668,26 @@ private:
     void setActorPos(Vec3 pos) { xf_.r[3] = {pos.x, pos.y, pos.z, 1}; }
     Vec3 actorPos() const { return xyz(xf_.r[3]); }
 
-    // MSM2's MoverStandard at a swing jump (airtuning.py), with the fields the host keeps.
+    // MSM2's MoverStandard at a swing jump (airtuning.py), at the hero's position, run by HostMover.
     void moverReset() {
         std::memset(mover_, 0, sizeof mover_);
         std::memcpy(mover_, airTun_->mover, sizeof airTun_->mover);
-        mover().pos = mover().prev_pos = pos_;
+        moverFull().position = pos_;
+        hostMover_.world = world_;
+        hostMover_.mover = &moverFull();
+        hostMover_.proc = {};
     }
 
-    // MoverStandard as the swing and air states and the tracker read it at the start of a frame: position, previous
-    // position and the dt of the step between them (velocity = their difference / dt), no platform, no contact or
-    // ceiling, the ground under the hero (+0x1b8), the height above it (+0x440, +0x448; +0x6e0 capped at 50, MSM2's
-    // probe length: at most 50.09 at the test set's TransitionAirDive calls) and the last facing (+0x680).
-    // +0x278 (with ground y +0x25c) is 0 at every recorded TransitionAirDive call. +0x6dc is MSM2's signed contact
-    // time (seconds on the ground, negative seconds off it: -0.0833 at the recorded run walk-offs); STAND-IN: on the
-    // ground means within 0.3 m above the ray's ground. STAND-IN: the ground normal +0x2e0 stays the snapshot's up.
+    // MSM2's mover frame (msm2host/mover.h) from the mover position to the hero's, then the last facing (+0x680).
+    // groundAbove_ is the hero's height above the ground point (+0x440, 9999999 without ground within the 50 m
+    // probe), groundValid_ the ground record's found byte (+0x24c).
     void moverFrame() {
-        mover().prev_pos = mover().pos;
-        mover().pos = pos_;
-        mover().offset = {};
-        mover().step_dt = moverDt_;
-        RayHit h;
-        bool ground = world_->ray(pos_ + kUp * 0.5f, pos_ - kUp * 200.0f, h);
-        float groundY = ground ? h.pos.y : -1e30f;
-        float contact;
-        std::memcpy(&contact, mover_ + 0x6dc, 4);
-        contact = ground && pos_.y - groundY < 0.3f ? std::fmax(contact, 0.0f) + moverDt_
-                                                     : std::fmin(contact, 0.0f) - moverDt_;
-        float above = ground ? pos_.y - groundY : 200.0f;
-        std::memcpy(mover_ + 0x1b8, &groundY, 4);
-        std::memcpy(mover_ + 0x6dc, &contact, 4);
-        std::memcpy(mover_ + 0x440, &above, 4);
-        std::memcpy(mover_ + 0x448, &above, 4);
-        const float probed = std::fmin(above, 50.0f);
-        std::memcpy(mover_ + 0x6e0, &probed, 4);
-        mover_[0x278] = 0;
-        mover_[0x45d] = 0;
-        mover_[0x460] = 0;
+        msm2::mover::MoverStandard& m = moverFull();
+        hostMover_.actor = xf_;
+        hostMover_.step(pos_ - m.position, moverDt_);
         std::memcpy(mover_ + 0x680, &forward_, 12);
-        groundAbove_ = above;
-        groundValid_ = ground;
+        groundAbove_ = m.heightGround;
+        groundValid_ = m.ground.found;
     }
     Vec3 moverVel(bool excludePlatform) { return st::MoverVelocity(smover(), excludePlatform); }
 
@@ -739,8 +722,7 @@ private:
         msm2::tracker::Update(tun_->trk, trackerUpdateHost_, in);
     }
 
-    // STAND-IN movement mode (mover +0x716) as for the glide: 0 within 0.3 m of the ground, else 2.
-    uint8_t moverMode716() const { return groundValid_ && groundAbove_ < 0.3f ? 0 : 2; }
+    uint8_t moverMode716() const { return mover_[0x716]; }
 
     void hunterFrame(float dt) {
         HunterFrame f{};
@@ -1874,15 +1856,12 @@ private:
         return v;
     }
 
-    // STAND-IN mover fields the glide reads and the host's mover does not keep: +0x444 ground distance (+0x278
-    // valid) and +0x6e0 are the height above the ground the host probes; movement mode +0x716 (vf18 0x350ec00)
-    // is 0 (standing) within 0.3 m of the ground, else 2 (airborne); no contact (+0x1a8 stays 0).
+    // STAND-IN mover fields the glide reads and HostMover does not fill (the move vf24 is not ported): +0x444
+    // ground distance (+0x278 valid) is the height above the ground point; no contact (+0x1a8 stays 0).
     WingsFrame wingsFrame() {
         std::memcpy(glideMover_, mover_, sizeof glideMover_);
         std::memcpy(glideMover_ + 0x444, &groundAbove_, 4);
-        std::memcpy(glideMover_ + 0x6e0, &groundAbove_, 4);
         glideMover_[0x278] = groundValid_;
-        glideMover_[0x716] = groundValid_ && groundAbove_ < 0.3f ? 0 : 2;
         WingsFrame f{};
         f.now = now_;
         f.gameTime = now_;
@@ -2527,6 +2506,7 @@ private:
     alignas(16) uint8_t drv_[0x730];
     alignas(16) uint8_t proc_[0x2f0];
     alignas(16) uint8_t mover_[0x780] = {};
+    HostMover hostMover_;
     alignas(16) uint8_t camMgr_[0x160] = {};
     uint8_t obj248_[8] = {};
     uint32_t cacheD0_ = 0;
