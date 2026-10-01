@@ -25,20 +25,24 @@ struct PerchTargeting {  // first 0xfc0 bytes
   float UpInner, UpOuter, UpBreak;                              // +0xf5c
   float DownInner, DownOuter, DownBreak;                        // +0xf68
   float BreakTime;                                              // +0xf74
-  uint8_t padF78[0xc];
+  float CullRange;    // +0xf78 segment view test: sphere radius beyond the half length
+  float CullCosHorz;  // +0xf7c segment view test: cosine of the horizontal limit
+  float CullCosVert;  // +0xf80 segment view test: cosine of the vertical limit
   float OverrideScale;  // +0xf84 scale of the PerchTargetingOverride angles
   uint8_t padF88[8];
   uint32_t LockId;    // +0xf90
   float LockF94;      // +0xf94
   uint8_t padF98[4];
   uint8_t Lock;       // +0xf9c
-  uint8_t padF9d[7];
+  uint8_t padF9d[3];
+  uint32_t LastTargetId;  // +0xfa0 target id at the last 0x10c5520 update (0 = none)
   float TargetTime;   // +0xfa4 age of the current target
-  uint8_t padFa8[4];
+  uint8_t PriorityPosted;  // +0xfa8 message 0xbcb32d6a posted for the current target
+  uint8_t padFa9[3];
   float MinAimAngle;  // +0xfac degrees, > 0: minimum angle to the view aim direction
   uint8_t padFb0[4];
   uint32_t IssueFrame;        // +0xfb4 frame the sweeps were issued, 0 = none pending
-  uint8_t padFb8;
+  uint8_t AltBuilder;         // +0xfb8 the gather uses builder 0x10c2ca0; no aim sweep
   uint8_t Found;              // +0xfb9
   uint8_t padFba[6];
 };

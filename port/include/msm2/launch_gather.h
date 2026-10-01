@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "msm2/launch_select.h"
+#include "msm2/ledge.h"
 
 namespace msm2::launch {
 
@@ -39,7 +40,11 @@ struct TargetingView {
   Vec3 AimDir;  // +0x10
   uint8_t pad1c[0x14];
   Vec3 Eye;  // +0x30 distance origin
-  uint8_t pad3c[0x24];
+  uint8_t pad3c[4];
+  Vec3 PlaneA;  // +0x40 segment view test plane normals
+  uint8_t pad4c[4];
+  Vec3 PlaneB;  // +0x50
+  uint8_t pad5c[4];
   Vec3 Facing;  // +0x60 -> record +0x110
   uint8_t pad6c[4];
   Vec3 AltOrigin;  // +0x70 angle origin of the alternate builder
@@ -51,7 +56,11 @@ struct TargetingView {
   Vec3 Forward;  // +0xe4
   uint8_t padF0[0xbc];
   float MinHeight;  // +0x1ac
-  uint8_t pad1b0[0x33];
+  uint8_t pad1b0[0x10];
+  Vec3 Normal;  // +0x1c0 sweep origin offset direction; with F1e3 and y < 0.7 the sweep up direction
+  uint8_t pad1cc[0x15];
+  uint8_t F1e1;  // +0x1e1 sweep origin: add 0.25 * Normal
+  uint8_t pad1e2;
   uint8_t F1e3, F1e4;  // +0x1e3 either: wider facing limit (-0.5)
   uint8_t pad1e5;
   uint8_t Ground1e6, Ground1e7, Ground1e8;  // +0x1e6 any: ground persist values
@@ -67,7 +76,7 @@ static_assert(sizeof(TargetingView) == 0x200 && offsetof(TargetingView, Basis) =
 // Candidate context the gather passes to the builders (gather stack +0x30).
 struct CandidateCtx {
   uint64_t Mode;     // +0x00 PerchMode*
-  uint8_t Ledge[0x44];  // +0x08 copied to record +0x58
+  ledge::Entry Ledge;  // +0x08 copied to record +0x58
   uint32_t Segment;  // +0x4c -> record +0xa8
   uint64_t Entity;   // +0x50
   uint64_t Comp;     // +0x58 LedgePathComponent*
@@ -84,7 +93,7 @@ static_assert(sizeof(CandidateCtx) == 0x88 && offsetof(CandidateCtx, Segment) ==
               offsetof(CandidateCtx, LockEntity) == 0x70 && offsetof(CandidateCtx, Closed) == 0x84);
 inline Vec3 CtxVec(const CandidateCtx& c, size_t off) {
   Vec3 v;
-  __builtin_memcpy(&v, c.Ledge + off - 8, sizeof v);
+  __builtin_memcpy(&v, reinterpret_cast<const uint8_t*>(&c.Ledge) + off - 8, sizeof v);
   return v;
 }
 inline constexpr size_t kCtxPos = 0x0c, kCtxNormal = 0x18, kCtxDir = 0x24;
@@ -126,5 +135,27 @@ float PerchAltScore(const PerchRecord& r, bool priority);
 // angles, no lock, persist or CustomPointLaunch exit-angle terms.
 void BuildCandidateAlt(PerchTargeting& t, const CandidateCtx& c, const TargetingView& v,
                        const LedgePathComponent& comp, uint32_t entityId, BuildQueries& q);
+
+// 0x795640: control point i (0 <= i < npts) of the curve in world space.
+Vec3 ControlPointWorld(const ledge::CurveXform& x, int32_t i);
+// 0x3109860: curve parameter of x = segment + local parameter, Sat(x / segments).
+float SegmentParam(const ledge::Curve& c, float x);
+
+// 0x10bf3e0: view test of the segment a-b (world): true for the current target; else a sphere around the
+// view origin +0x70 and the angles of the ends against view +0x60 off planes +0x50 and +0x40.
+bool SegmentInView(const PerchTargeting& t, const CandidateCtx& c, const TargetingView& v, const Vec3& a,
+                   const Vec3& b);
+
+struct SegmentQueries {
+  virtual Vec3 Point(int32_t i) = 0;  // 0x795640(c.Path, &p, i): ControlPointWorld
+  // 0xfaa0a0(&e, handle of c.Entity, t, 0, null): handle, t, flag 0, extra 0, then the refresh 0xfa9d80.
+  virtual void SetLedge(ledge::Entry& e, float t) = 0;
+  virtual void RefreshLedge(ledge::Entry& e) = 0;  // 0xfaa060: the refresh 0xfa9d80
+};
+
+// 0x10c0970: whether segment c.Segment of the path passes the view tests. On true c.Ledge is the point of
+// the segment nearest the view rays (flag set when LedgePath flag 3 and the point is behind the side).
+bool SegmentFilter(const PerchTargeting& t, CandidateCtx& c, const TargetingView& v, const ledge::Curve& curve,
+                   const LedgePathComponent& comp, SegmentQueries& q);
 
 }  // namespace msm2::launch

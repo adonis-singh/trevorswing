@@ -338,3 +338,40 @@ hook pb_rank 10becc0
   post recs   @r8 0xbe0
   post cnt    @r9 4
   post regs
+# Segment filter 0x10c0970 (tests/launch/segment_test.cpp): its control points 0x795640, LedgeRef set
+# 0xfaa0a0 and refresh 0xfaa060 are replayed; the view test 0x10bf3e0 runs ported inside it.
+hook sf_filter 10c0970
+  callers 10bfef1-10bfef2
+  max_calls_per_frame 16
+  pre  ttail  rcx+0xf28 0x98
+  pre  ctx    rdx 0x90
+  pre  cfg    [rcx+0xf28] 0x200
+  pre  xf     [rdx+0x60] 0xc0
+  pre  comp   [rdx+0x58] 0x90
+  post regs
+  post ctx    @rdx 0x90
+hook sf_pt 795640
+  callers 10c09f6-10c09f7 10c0a10-10c0a11
+  max_calls_per_frame 32
+  pre  regs
+  post p      @rdx 12
+hook sf_set faa0a0
+  callers 10c0e6b-10c0e6c
+  max_calls_per_frame 16
+  pre  regs
+  post e      @rcx 0x44
+hook sf_ref faa060
+  callers 10c0ead-10c0eae
+  max_calls_per_frame 16
+  post e      @rcx 0x44
+# Control point in world space 0x795640 and its point lookup 0x310dc40 (first calls per frame, paired).
+hook pt_xf 795640
+  max_calls_per_frame 8
+  pre  regs
+  pre  xf     rcx 0xc0
+  post p      @rdx 12
+hook pt_src 310dc40
+  callers 79566a-79566b
+  max_calls_per_frame 8
+  post regs
+  post p      rax 12
