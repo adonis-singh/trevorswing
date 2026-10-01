@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   setvbuf(stdout, nullptr, _IOLBF, 0);
-  simd::setcsr(simd::getcsr() | 0x8040);  // FTZ and DAZ, as tse_vehphys_replay runs the exe (gta_dump.h)
+  simd::setcsr(tse::kGtaMxcsr);
   cl::g_image = tse::mapGtaImage(argv[2]);
   tse::GtaCapture cap(argv[1]);
   mprotect((void*)cl::g_image.lo, cl::g_image.hi - cl::g_image.lo, PROT_READ);

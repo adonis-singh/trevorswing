@@ -198,7 +198,7 @@ int main(int argc, char** argv) {
     g_image = tse::mapGtaImage(gtaDir);
     g_pristine.assign(reinterpret_cast<const uint8_t*>(g_image.lo), reinterpret_cast<const uint8_t*>(g_image.hi));
     mprotect(reinterpret_cast<void*>(g_image.lo), g_image.hi - g_image.lo, PROT_READ);
-    simd::setcsr(tse::pedphys::kGtaMxcsr);
+    simd::setcsr(tse::kGtaMxcsr);
     struct sigaction sa{};
     sa.sa_sigaction = on_segv;
     sa.sa_flags = SA_SIGINFO | SA_NODEFER;

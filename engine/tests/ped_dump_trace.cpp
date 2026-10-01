@@ -848,7 +848,7 @@ int main(int argc, char** argv) {
     sigaction(SIGALRM, &sal, nullptr);
     if (traceOut) g_trace = (uint8_t*)calloc(g_exe.size / 8 + 1, 1);
     thread_setup();
-    simd::setcsr(tse::pedphys::kGtaMxcsr);
+    simd::setcsr(tse::kGtaMxcsr);
     tse::pedphys::tebOnce();
     std::memcpy(tse::pedphys::g_teb + 0x58, gd::g_teb + 0x58, 8);
     // the game thread's TLS block at its recorded address (pp_process's tls dump; the snapshot holds the rest)

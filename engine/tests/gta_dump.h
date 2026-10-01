@@ -18,6 +18,7 @@
 
 #include "../../tests/common/recording.h"
 #include "../../tests/math/pe.h"
+#include "tse/gta_image.h"
 
 #define MSABI __attribute__((ms_abi))
 
@@ -69,13 +70,13 @@ inline void load_images(const std::string& exe) {
   });
 }
 
-// Game worker threads: FTZ|DAZ; a fake TEB whose TLS slots make every thread-safe static look initialised
+// Game worker threads: GTA's MXCSR; a fake TEB whose TLS slots make every thread-safe static look initialised
 // (MSVC's _Init_thread_header is entered only when the thread's epoch is below the guard).
 alignas(16) inline uint8_t g_teb[0x2000];
 alignas(16) inline uint64_t g_tls_slots[64];
 alignas(16) inline uint8_t g_tls_block[0x4000];
 inline void thread_setup() {
-  _mm_setcsr(_mm_getcsr() | 0x8040);
+  _mm_setcsr(tse::kGtaMxcsr);
   uint64_t self = (uint64_t)g_teb;
   std::memcpy(g_teb + 0x30, &self, 8);
   std::memset(g_tls_block, 0x7f, sizeof g_tls_block);

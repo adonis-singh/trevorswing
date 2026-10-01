@@ -10,10 +10,6 @@
 
 namespace tse::pedphys {
 
-// MXCSR of GTA's threads (flush-to-zero on, denormals-are-zero off; plugin portcheck read 0x9FBF with
-// sticky flags). Everything below must run under it: tiny angular velocities give denormal products.
-constexpr unsigned kGtaMxcsr = 0x9f80;
-
 // CPed vf +0x3b8 ProcessPhysics 0x1b67620(ped, dt, r8, r9) -> al, translated where the traces of the original
 // (tse_ped_dump_trace) executed; elsewhere liftUnreached.
 uint8_t processPhysics(uint64_t ped, float dt, uint64_t r8, uint64_t r9);
