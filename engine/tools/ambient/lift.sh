@@ -125,4 +125,13 @@ lift 1e09d50 liftedStaticSetup '->void' "${setup[@]}" > engine/src/ambient/lifte
 lift 1df1e30 liftedInit 'rcx:ptr->void' "${setup[@]}" > engine/src/ambient/lifted/1df1e30.inc
 lift a95510 liftedMetadataLoad 'rcx:ptr,rdx:ptr,r8:ptr,r9:u64,s28:u32->al' "${loader[@]}" \
   > engine/src/ambient/lifted/a95510.inc
+# the engine host's lookups: a metadata object by name hash and type byte, a game variable by name hash; the engine's
+# writes of the game variables (find or add)
+python3 engine/tools/lift.py a9a0c0 liftedSetVariable 'rcx:ptr,rdx:u32,xmm2:f32->void' --follow \
+  > engine/src/ambient/lifted/a9a0c0.inc
+python3 engine/tools/lift.py a97770 liftedObject 'rcx:ptr,rdx:u32,r8:u32->rax' --follow \
+  --call '1388f0=(void)0;' --call '138920=(void)0;' > engine/src/ambient/lifted/a97770.inc
+python3 engine/tools/lift.py a9a080 liftedVariable 'rcx:ptr,rdx:u32->rax' > engine/src/ambient/lifted/a9a080.inc
+# which built-in parameter a sound condition's hash names (the sound itself is not read)
+python3 engine/tools/lift.py 1fac280 liftedSoundParameter 'rcx:ptr,rdx:u32->eax' > engine/src/ambient/lifted/1fac280.inc
 wc -l engine/src/ambient/lifted/*.inc

@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace tse::audio {
@@ -132,5 +133,134 @@ void metadataInit(const MetadataManager& m);
 // every manager initialised and loaded with its files by the translated loader 0xa95510 (allocating through
 // gAmbientHost)
 void loadMetadata(const std::string& exportDir);
+// the translated lookups the engine's host answers with: 0xa97770 (the object of the manager with this name hash and
+// type byte, or 0) and 0xa9a080 (the game variable table 0x3fa00a0's float with this name hash, or 0)
+uint64_t metadataObject(uint32_t managerRva, uint32_t hash, uint32_t type);
+uint64_t gameVariable(uint32_t hash);
+// 0xa9a0c0: set the game variable, adding it to the table when it is not there
+void setGameVariable(uint32_t hash, float value);
+// 0x1fac280: the built-in parameter a condition hash names (1 distance, 2-4 x/y/z, ..., 0 none)
+uint32_t soundParameterOf(uint32_t hash);
+
+// The globals the entity's setup and update read that other GTA systems set at runtime and that no engine system owns
+// yet (checked against the dump in tse_ambient_entity_oracle): the level list 0x42e6c78 with one level (gta5,
+// current 0x28ef940 = 0), the sound settings pool [0x4f1c920] (bucket 0 at +0x83c0: settings, stride 0x4f1c8fc =
+// 0x1b0), no replay recorder [0x289dc90], no curve instance registry [0x3fa3278], no script entities (0x444af80),
+// script audio requests (0x43528c0), global rule instances (0x49e6190) or scenes (0x49e6280), the player's audio
+// entity [0x3f85340] (0x400 zero bytes), the audio RNG 0x3fa337c (its seeding is not located) and the zones-enabled
+// flag 0x49e6188. The pool and the audio entity come from gAmbientHost.
+void entityStartState(uint64_t settings, uint64_t rngSeed);
+
+// The engine's audio engine side of the ambient entity, before playback: objects and variables from the translated
+// lookups on the image's managers and variable table, categories, scenes and wave slots as engine blocks, every
+// sound the entity creates kept with its metadata id and requested settings (bucket 0, kSounds of them) until the
+// entity drops its reference (a sound does not end by itself before playback knows its length), banks and wave
+// slots loaded at once, no streams, speech or occlusion. Heights from the engine's world.
+struct EngineAudio final : AmbientHost {
+    static constexpr uint32_t kSounds = 256, kWaveSlots = 64;
+    struct World {
+        virtual ~World() = default;
+        virtual float groundHeight(float x, float y) = 0;
+        // 0 no water, 1 ocean, 2 river, and the water height
+        virtual uint32_t water(float x, float y, float z, float& height) = 0;
+    };
+    struct Sound {
+        uint32_t id;           // name hash, or metadata reference
+        bool byRef;            // id is a metadata reference
+        uint64_t object, ref;  // the GTA-layout sound (0x100: +0x28 ref, +0x62 bucket, +0x80 settings index)
+        float pos[3];          // CreateSound init params +0
+    };
+    // c created, d deferred one-shot, e dropped by the entity
+    struct Event {
+        uint32_t timeMs;
+        char kind;
+        uint32_t id;
+        bool byRef;
+        float pos[3];
+    };
+    explicit EngineAudio(World& world);
+    // the sounds whose reference no longer points at them end (after each entity update)
+    void endFrame();
+    uint32_t nowMs = 0;
+    uint64_t settings;  // kSounds requested settings, 0x1b0 each
+    std::vector<Sound> sounds;
+    std::vector<Event> events;
+    World& world;
+
+    uint64_t object(uint32_t hash, uint32_t type) override;
+    uint64_t variable(uint32_t hash) override;
+    uint64_t category(uint32_t hash) override;
+    void createSound(uint32_t hash, uint64_t ref, uint64_t initParams) override;
+    void prepare(uint64_t sound) override;
+    uint32_t soundParameter(uint64_t sound, uint32_t hash) override;
+    bool soundVariable(uint64_t sound, uint32_t hash, uint64_t out) override;
+    uint32_t slotsFree() override;
+    int32_t slotAllocate(float priority) override;
+    uint64_t slot(int32_t index) override;
+    void slotReference(int32_t index) override;
+    void slotRelease(int32_t index) override;
+    bool bankLoaded(uint64_t bank) override;
+    void bankRelease(uint64_t bankRef) override;
+    uint64_t environmentGroup() override;
+    void environmentGroupInterior(uint64_t group, uint64_t interior, int32_t room) override;
+    uint64_t sceneObject(uint32_t hash) override;
+    bool sceneStart(uint64_t object, uint64_t out) override;
+    void sceneStop(uint64_t scene) override;
+    void zoneListAdd(uint64_t position, uint64_t zone) override;
+    void zoneListRemove(uint64_t zone) override;
+    float groundHeight(float x, float y) override;
+    uint32_t waterHeight(uint64_t position, uint64_t height) override;
+    void soundSetVariable(uint64_t sound, uint32_t hash, float value) override;
+    void createSoundRef(uint32_t metadataRef, uint64_t ref, uint64_t initParams) override;
+    bool createSoundDeferred(uint32_t metadataRef, uint64_t initParams) override;
+    uint32_t soundPrepare(uint64_t sound, uint64_t slot) override;
+    bool soundHasStream(uint32_t metadataRef) override;
+    uint64_t streamSlotAllocate(uint64_t params) override;
+    void slotLoad(uint64_t slot, uint32_t bank, uint32_t wave) override;
+    uint32_t slotLoadState(uint64_t slot, uint32_t bank, uint32_t wave) override;
+    void environmentGroupUpdate(uint64_t group, uint64_t frame, uint64_t entity) override;
+    void sceneSetVariable(uint64_t scene, uint32_t hash, float value) override;
+    bool bankRequest(uint32_t bank) override;
+    bool bankRequestLoaded(uint32_t bank) override;
+    void bankRequestRelease(uint32_t bank) override;
+    uint32_t bankLoadsBusy() override;
+    uint64_t bankLoad(uint32_t bank, uint32_t slotType) override;
+    uint32_t speechVariations(uint32_t voice, uint32_t context) override;
+    bool speechRequest(uint64_t spec, uint32_t context) override;
+    void speechStop(uint64_t spec) override;
+    uint64_t alloc(uint64_t size, uint64_t align) override;
+    void free(uint64_t p) override;
+    uint64_t poolNew(uint64_t size) override;
+    void poolDelete(uint64_t p) override;
+    uint64_t waveSlotByName(uint32_t hash) override;
+
+private:
+    void makeSound(uint32_t id, bool byRef, uint64_t ref, uint64_t initParams);
+    void end(size_t k);
+    uint64_t block(uint64_t size, uint64_t align = 16);
+    std::unordered_map<uint32_t, uint64_t> categories_, namedSlots_;
+    std::unordered_map<uint64_t, uint64_t> blocks_;  // live heap block -> size
+    uint64_t waveSlots_[kWaveSlots] = {};
+    bool slotUsed_[kWaveSlots] = {}, settingUsed_[kSounds] = {};
+};
+
+// The listener (the camera) in GTA coordinates.
+struct AudioFrame {
+    float right[3], forward[3], up[3], position[3];
+};
+
+// GTA's ambient audio entity 0x49deea0 in the engine: the metadata loaded from the export, the start state,
+// the game variables Init and the rules read, the entity's static setup and Init, then one update per frame. The
+// player is the image's ([0x434a958], tse::GtaPlayer) and the wind field must exist (tse::wind::windInit).
+class AmbientAudio {
+public:
+    AmbientAudio(const std::string& exportDir, EngineAudio::World& world);
+    // after the frame's clock, weather and wind
+    void update(const AudioFrame& f);
+    EngineAudio host;
+
+private:
+    void setVariables(const AudioFrame& f);
+};
 
 }  // namespace tse::audio

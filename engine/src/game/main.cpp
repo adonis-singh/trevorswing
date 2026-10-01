@@ -1,6 +1,6 @@
 // tse_game: the standalone engine's game loop, headless and scripted for now.
 //   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --tuning <.tst>
-//            --anim-graph <data/anim/graph> [--frames-every N] [--cond 1300_EXTRASUNNY]
+//            --anim-graph <data/anim/graph> [--frames-every N] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
 // --gta is the player's GTA V Enhanced directory: its exe's data sections are mapped at boot (tse::mapGtaImage) for
 // the translated GTA systems, whose timers there (tse::timer) advance once per frame.
 // Replays a harness pad script (harness/pads/*.pad: frames buttons lt rt lx ly rx ry) at 60 Hz. The player ped starts
@@ -10,9 +10,14 @@
 // frames, <out_dir>/frames/NNNNN.png rendered from the active camera, with the player ped (<cache>/peds.tsc) at the
 // ped origin, turned to its heading, posed by the GTA host's clips (msm2host::AnimDriver, <cache>/clips.tsc) over its
 // rest pose. --cond sets the clock and weather as the harness's `time` and `weather` commands do in GTA; the ported
-// clock and weather (tse::ambient::Ambient) then run every frame.
+// clock, weather and wind (tse::ambient::Ambient, tse::wind) then run every frame, on the player as GTA's code reads
+// it (tse::GtaPlayer). --audio (an audiotool export, data/engine/audio/rel) runs GTA's ambient audio entity
+// (tse::audio::AmbientAudio) on the camera after them and writes the sounds it starts and drops to <out_dir>/ambient.csv.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -27,9 +32,12 @@
 #include "ported.h"
 #include "swing_anim_graph.h"
 #include "tse/ambient.h"
+#include "tse/ambient_audio.h"
 #include "tse/gta_image.h"
+#include "tse/gta_player.h"
 #include "tse/gta_timer.h"
 #include "tse/renderer.h"
+#include "tse/wind.h"
 
 using namespace tse;
 namespace mh = msm2host;
@@ -59,13 +67,38 @@ struct FrameCounter final : timer::TimerHost {
     uint64_t counter() override { return frame * kCounterHz / 60; }
 };
 
+// The wind's world: the engine has no water yet.
+struct GameWind final : wind::WindHost {
+    uint64_t alloc(uint64_t size, uint64_t align) override {
+        align = std::max<uint64_t>(align, 16);
+        void* p = std::aligned_alloc(align, (size + align - 1) / align * align);
+        std::memset(p, 0, size);
+        return reinterpret_cast<uint64_t>(p);
+    }
+    uint32_t waterDepth(uint64_t, uint64_t) override { return 0; }
+    void riverFlow(uint64_t, uint64_t) override { fatal("wind: river flow with no water"); }
+};
+
+// The ambient audio's world: GTA's height map maximum (0xc86240) as the highest collision at (x, y), no water.
+struct GameAudioWorld final : audio::EngineAudio::World {
+    explicit GameAudioWorld(const EngineWorld& w) : world(w) {}
+    float groundHeight(float x, float y) override {
+        CollisionHit h;
+        if (!world.rayGta({x, y, 1500}, {x, y, -100}, h))
+            fatal("ambient audio: no collision at " + std::to_string(x) + " " + std::to_string(y));
+        return h.pos.z;
+    }
+    uint32_t water(float, float, float, float&) override { return 0; }
+    const EngineWorld& world;
+};
+
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 16)
         fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <dir> --tuning <.tst> "
-              "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER]");
-    std::string outDir = argv[5], gtaDir, tuning, animGraph;
+              "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>]");
+    std::string outDir = argv[5], gtaDir, tuning, animGraph, audioDir;
     int every = 0;
     Conditions cond;
     cond.hour = 13, cond.minute = 0, cond.weather = "EXTRASUNNY";
@@ -75,6 +108,7 @@ int main(int argc, char** argv) {
         else if (k == "--tuning") tuning = v;
         else if (k == "--anim-graph") animGraph = v;
         else if (k == "--frames-every") every = std::stoi(v);
+        else if (k == "--audio") audioDir = v;
         else if (k == "--cond") cond.hour = std::stoi(v.substr(0, 2)), cond.minute = std::stoi(v.substr(2, 2)), cond.weather = v.substr(5);
         else fatal("unknown option " + k);
     }
@@ -86,10 +120,17 @@ int main(int argc, char** argv) {
     FrameCounter frameCounter;
     Cache cache(argv[1]);
     ambient::Ambient ambient(cache.timecycle, ambient::kPeekedSettings, {}, cond);
+    GtaPlayer player;
+    GameWind windHost;
+    wind::gWindHost = &windHost;
+    wind::windInit(ambient.weather);
     auto groups = readIplGroups(argv[2]);
     WorldView view(cache, groups);
     CollisionWorld collision(cache, view, groups);
     EngineWorld world(collision, argv[3]);
+    GameAudioWorld audioWorld(world);
+    std::unique_ptr<audio::AmbientAudio> ambientAudio;
+    FILE* audioCsv = nullptr;
     std::vector<mh::Pad> pads = mh::loadPadFile(argv[4]);
     ClipSet clips(std::string(argv[1]) + "/clips.tsc");
     EngineClipSink clipSink(clips);
@@ -112,6 +153,13 @@ int main(int argc, char** argv) {
     StandInPed ped;
     ped.pos = {std::stof(argv[6]), std::stof(argv[7]), std::stof(argv[8])};
     ped.heading = std::stof(argv[9]);
+    player.set(&ped.pos.x, &ped.vel.x);
+    if (!audioDir.empty()) {
+        ambientAudio = std::make_unique<audio::AmbientAudio>(audioDir, audioWorld);
+        audioCsv = std::fopen((outDir + "/ambient.csv").c_str(), "w");
+        if (!audioCsv) fatal("cannot write " + outDir);
+        std::fprintf(audioCsv, "frame,time_ms,event,id,by_ref,x,y,z\n");
+    }
     mh::GraphSwingAnim swingAnim(animGraph);
     auto trav = mh::makePorted(tuning.c_str(), swingAnim);
     bool active = false, groundPrev = false;
@@ -159,8 +207,21 @@ int main(int argc, char** argv) {
         }
         clipSink.player.update(dt);
         Vec3 ce = g(mh::row(cam, 3)), cf = g(mh::row(cam, 2));
+        player.set(&ped.pos.x, &ped.vel.x);
         ambient.step(ce.z, ped.pos.z);
+        wind::windUpdate(ambient.weather);
         ambient.fill(cond);
+        if (ambientAudio) {
+            Vec3 cu = g(mh::row(cam, 1));
+            Vec3 cr{cf.y * cu.z - cf.z * cu.y, cf.z * cu.x - cf.x * cu.z, cf.x * cu.y - cf.y * cu.x};
+            audio::AudioFrame af{{cr.x, cr.y, cr.z}, {cf.x, cf.y, cf.z}, {cu.x, cu.y, cu.z}, {ce.x, ce.y, ce.z}};
+            const size_t before = ambientAudio->host.events.size();
+            ambientAudio->update(af);
+            const auto& ev = ambientAudio->host.events;
+            for (size_t k = before; k < ev.size(); k++)
+                std::fprintf(audioCsv, "%zu,%u,%c,0x%08x,%d,%.3f,%.3f,%.3f\n", f, ev[k].timeMs, ev[k].kind, ev[k].id,
+                             ev[k].byRef, ev[k].pos[0], ev[k].pos[1], ev[k].pos[2]);
+        }
         Vec3 a = g(o.lineAnchor);
         std::fprintf(csv, "%zu,%s,%s,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.2f,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.1f,%.3f,%.3f,%.3f,0x%04x\n", f,
                      active ? trav->name() : "gta", active ? o.state : "gta", ped.pos.x, ped.pos.y, ped.pos.z, ped.vel.x, ped.vel.y, ped.vel.z,
@@ -179,6 +240,7 @@ int main(int argc, char** argv) {
         }
     }
     std::fclose(csv);
+    if (audioCsv) std::fclose(audioCsv);
     std::printf("%zu frames -> %s, clock %02d:%02d:%02d, weather %s\n", pads.size(), outDir.c_str(), cond.hour, cond.minute,
                 cond.second, cond.weather.c_str());
     return 0;

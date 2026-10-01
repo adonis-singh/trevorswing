@@ -1,5 +1,7 @@
 // The game clock and weather an engine frame runs (ported CClock and CWeather, tse/clock.h and tse/weather.h), and
-// the tse::Conditions the renderer takes from them.
+// the tse::Conditions the renderer takes from them. Both are where GTA keeps them in the mapped image, for the
+// translated systems that read them: the weather object at 0x4710ad8 itself, the clock stored to its statics
+// after every change.
 #pragma once
 #include <string>
 #include <vector>
@@ -30,7 +32,7 @@ public:
     void fill(Conditions& c) const;
 
     Clock clock;
-    Weather weather;
+    Weather& weather;
     WeatherGlobals globals;
     WeatherRng rng;
     std::vector<std::string> names;  // weather type names, weather.xml order

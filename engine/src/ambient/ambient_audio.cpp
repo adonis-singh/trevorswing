@@ -3,6 +3,7 @@
 // the AmbientHost; the game's globals are those of the mapped GTA image (G(rva) = gtaAddr(rva)).
 #include "tse/ambient_audio.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -138,7 +139,104 @@ namespace {
 #include "lifted/1e09d50.inc"
 #include "lifted/1df1e30.inc"
 #include "lifted/a95510.inc"
+#include "lifted/a97770.inc"
+#include "lifted/a9a080.inc"
+#include "lifted/a9a0c0.inc"
+#include "lifted/1fac280.inc"
+template <class T>
+void store(uint64_t rva, T v) {
+    std::memcpy(reinterpret_cast<void*>(gtaAddr(rva)), &v, sizeof v);
+}
 }  // namespace
+
+uint64_t metadataObject(uint32_t managerRva, uint32_t hash, uint32_t type) {
+    return fa97770::liftedObject(reinterpret_cast<const void*>(gtaAddr(managerRva)), hash, type);
+}
+uint64_t gameVariable(uint32_t hash) {
+    return fa9a080::liftedVariable(reinterpret_cast<const void*>(gtaAddr(0x3fa00a0)), hash);
+}
+void setGameVariable(uint32_t hash, float value) {
+    fa9a0c0::liftedSetVariable(reinterpret_cast<const void*>(gtaAddr(0x3fa00a0)), hash, value);
+}
+uint32_t soundParameterOf(uint32_t hash) { return f1fac280::liftedSoundParameter(nullptr, hash); }
+
+namespace {
+// the game variables the audio engine's game update 0x9611b0 and the weather audio 0xa32380 set, in the order they
+// first set them (the order of the table 0x3fa00a0): player x, y, z (0x961e3d), player speed (0x961ebf), listener
+// x, y, z (0x961f5d), wind (0xa3291d)
+constexpr uint32_t kVariables[] = {0xa39016e6, 0x91297215, 0x7ee44d8b, 0x8ce50515,
+                                   0xe67cf42f, 0xa3c06eb7, 0x85e73305, 0xcd89bafa};
+template <class T>
+T image(uint64_t rva) {
+    T v;
+    std::memcpy(&v, reinterpret_cast<const void*>(gtaAddr(rva)), sizeof v);
+    return v;
+}
+}  // namespace
+
+AmbientAudio::AmbientAudio(const std::string& exportDir, EngineAudio::World& world) : host(world) {
+    if (!image<uint64_t>(0x3d73c30)) fatal("ambient audio: the polygon shore lines query the wind field, windInit first");
+    if (!image<uint64_t>(0x434a958)) fatal("ambient audio: no player at [0x434a958]");
+    gAmbientHost = &host;
+    loadMetadata(exportDir);
+    entityStartState(host.settings, 1);
+    for (uint32_t h : kVariables) setGameVariable(h, 0);
+    entitySetup(gtaAddr(0x49deea0));
+}
+
+// 0x9611b0: the player's position and speed (the distance from the previous position 0x3f585a0 over the time step
+// 0x2e97274), the listener's position; 0xa32909: the wind speed (CWeather 0x4710ad8 +0x1af4) over [0x266c198]
+void AmbientAudio::setVariables(const AudioFrame& f) {
+    uint64_t ped;
+    std::memcpy(&ped, reinterpret_cast<const void*>(image<uint64_t>(0x434a958) + 8), 8);
+    const float* p = reinterpret_cast<const float*>(ped + 0x90);
+    setGameVariable(0xa39016e6, p[0]), setGameVariable(0x91297215, p[1]), setGameVariable(0x7ee44d8b, p[2]);
+    const float dx = image<float>(0x3f585a0) - p[0], dy = image<float>(0x3f585a4) - p[1];
+    const float dz = image<float>(0x3f585a8) - p[2];
+    setGameVariable(0x8ce50515, std::sqrt(dz * dz + (dx * dx + dy * dy)) / image<float>(0x2e97274));
+    store(0x3f585a0, p[0]), store(0x3f585a4, p[1]), store(0x3f585a8, p[2]);
+    setGameVariable(0xe67cf42f, f.position[0]), setGameVariable(0xa3c06eb7, f.position[1]);
+    setGameVariable(0x85e73305, f.position[2]);
+    setGameVariable(0xcd89bafa, image<float>(0x47125cc) / image<float>(0x266c198));
+}
+
+// the viewport's two listener matrices (rows +0/+0x10/+0x20, position +0x30) at 0x3fa0750 and 0x3fa0790; the audio
+// engine's clock 0x3fa02a0 (its writer is not located; 70736 in the dump, the game timer 69386, the real one 75250)
+// as the game timer 0x2e97268
+void AmbientAudio::update(const AudioFrame& f) {
+    const uint32_t timeMs = image<uint32_t>(0x2e97268);
+    for (uint64_t m : {0x3fa0750u, 0x3fa0790u})
+        for (const float* row : {f.right, f.forward, f.up, f.position}) {
+            store(m, row[0]), store(m + 4, row[1]), store(m + 8, row[2]);
+            m += 0x10;
+        }
+    store(0x3fa02a0, timeMs);
+    setVariables(f);
+    host.nowMs = timeMs;
+    entityUpdate(gtaAddr(0x49deea0), timeMs);
+    host.endFrame();
+}
+
+void entityStartState(uint64_t settings, uint64_t rngSeed) {
+    const uint64_t pedAudio = gAmbientHost->alloc(0x400, 16);
+    std::memset(reinterpret_cast<void*>(pedAudio), 0, 0x400);
+    store<uint16_t>(0x42e6c88, 1);
+    store<int32_t>(0x28ef940, 0);
+    const uint64_t pool = gAmbientHost->alloc(0x83d0, 16);
+    std::memset(reinterpret_cast<void*>(pool), 0, 0x83d0);
+    std::memcpy(reinterpret_cast<void*>(pool + 0x83c0), &settings, 8);
+    store<uint64_t>(0x4f1c920, pool);
+    store<uint32_t>(0x4f1c8fc, 0x1b0);
+    store<uint64_t>(0x289dc90, 0);
+    store<uint64_t>(0x3fa3278, 0);
+    std::memset(reinterpret_cast<void*>(gtaAddr(0x444af80)), 0, 0x80);
+    std::memset(reinterpret_cast<void*>(gtaAddr(0x43528c0)), 0, 0x60);
+    std::memset(reinterpret_cast<void*>(gtaAddr(0x49e6190)), 0, 30 * 8);
+    std::memset(reinterpret_cast<void*>(gtaAddr(0x49e6280)), 0, 10 * 0x18);
+    store<uint64_t>(0x3f85340, pedAudio);
+    store<uint64_t>(0x3fa337c, rngSeed);
+    store<uint8_t>(0x49e6188, 1);
+}
 
 void zoneUpdate(uint64_t zone, uint32_t timeMs, uint64_t listener, bool rain, float maxDistance, uint32_t minute) {
     f1df8970::liftedZoneUpdate(reinterpret_cast<const void*>(zone), timeMs, reinterpret_cast<const void*>(listener),

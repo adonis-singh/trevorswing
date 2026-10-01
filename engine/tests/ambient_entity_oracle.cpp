@@ -153,16 +153,14 @@ int main(int argc, char** argv) {
     auto coin = [&](int pct) { return int(rng() % 100) < pct; };
     auto uni = [&](float lo, float hi) { return lo + (hi - lo) * float((rng() >> 40) * (1.0 / (1ull << 24))); };
 
-    // the dump's globals, with the runtime pointers the ambient code follows replaced: settings table, player ped,
-    // listener speed, instance lists, scene registry, recorder
+    // the engine's start state over the dump's globals, then the player ped, the listener speed, the interior and
+    // network flags and the wind field
     g_host = HostState{};
     g_host.rng = rng();
     g_host.slotsFree = 4;
     g_settingsCount = 64;
     g_settings = arenaAlloc(0x1b0 * g_settingsCount, 16);
-    uint64_t table = arenaAlloc(0x83c8, 16);
-    put<uint64_t>(table + 0x83c0, g_settings);
-    put<uint64_t>(at(0x4f1c920), table);
+    entityStartState(g_settings, rng());
     uint64_t ped = arenaAlloc(0x2000, 16), info = arenaAlloc(0x10, 16);
     put<uint64_t>(info + 8, ped);
     put<uint64_t>(at(0x434a958), info);
@@ -173,18 +171,9 @@ int main(int argc, char** argv) {
     put<uint64_t>(pedData + 0x1530, vehicle);
     put<uint8_t>(vehicle + 0x28, 3);
     uint64_t speed = arenaAlloc(16, 16);
-    std::memset(reinterpret_cast<void*>(at(0x49e6190)), 0, 30 * 8);
-    std::memset(reinterpret_cast<void*>(at(0x49e6280)), 0, 10 * 0x18);
-    put<uint64_t>(at(0x289dc90), 0);
     put<uint64_t>(at(0x42eab78), 0);
     put<uint8_t>(at(0x29cb211), 0);
-    put<uint64_t>(at(0x3fa3278), 0);  // no audio entity registry: Init's base 0xcd1a60 leaves the entity unregistered
-    // no script entities (pool and handle map 0x444af80) and no script audio requests (0x43528c0)
-    std::memset(reinterpret_cast<void*>(at(0x444af80)), 0, 0x80);
-    std::memset(reinterpret_cast<void*>(at(0x43528c0)), 0, 0x60);
-    uint64_t pedAudio = arenaAlloc(0x400, 16);  // the player's audio entity 0x3f85340
-    put<uint64_t>(at(0x3f85340), pedAudio);
-    // the object 0x3d73c30 the polygon shore lines query at a position (0x1c60100: lists with u16 counts at
+    // the wind field [0x3d73c30] the polygon shore lines query at a position (0x1c60100: lists with u16 counts at
     // +0x20..+0x130, vectors from +0x160): random vectors, empty lists
     uint64_t field = arenaAlloc(0x600, 16);
     for (uint32_t o = 0x160; o < 0x600; o += 4) put<float>(field + o, uni(-1, 1));
@@ -196,7 +185,6 @@ int main(int argc, char** argv) {
     // must be equal
     const uint64_t entity = at(0x49deea0);
     std::memset(reinterpret_cast<void*>(entity), 0, at(0x49e6188) - entity);
-    put<uint8_t>(at(0x49e6188), 1);
     const auto sections = writableSections(ex);
     Snapshot preSetup;
     save(preSetup);
