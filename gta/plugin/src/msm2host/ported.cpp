@@ -1100,7 +1100,7 @@ private:
         }
         bool TmStateIsBeamEnter() override { return false; }
         bool JumpLocalDive() override { return false; }  // STAND-IN: HeroStateJumpLocal vf19 0x12e9910 not ported
-        bool SwingStateIsWallRunIdle() override { throw std::runtime_error("unhosted: wall run"); }
+        bool SwingStateIsWallRunIdle() override { return false; }  // the host's wall states: WallRunMove, WallRunJump
         Vec3 CameraZ() override { return {o->cam_.r[2].x, o->cam_.r[2].y, o->cam_.r[2].z}; }
     };
 
