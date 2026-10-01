@@ -390,3 +390,12 @@ frames, no zip), `port-zip-5` (483 MB, 2983 frames, 2 zips, 3 slingshot launches
   msm2-harness's `record_testset.py --dev high_swings` (gamescope 260532) and removed its lock. port-attach then
   took the lock. msm2-harness's `record_testset.py` (pid 260527) was still running afterwards.
 - From now on every lock use is `set -e` guarded: nothing runs unless `lock port-zip` succeeded.
+
+## 2026-10-02 01:30 — HTM +0xa7c write watch (dev/a7c-watch-1, -2)
+
+- The harness has a hardware write watch now (`watch <expr> <len>`, harness/hook/README.md). Two hitches takes
+  (Miles, midtown, same pad and stalls as the test set): -1 armed on the first HTM input update 0x113d250, -2 on
+  TransitionWebZip 0x111b670's tm. Both caught only the state-change zero store 0x1139b18 (100 and 93 writes) and
+  read +0xa7c = 0 at every transition (-2: 1,160). The test-set takes of the same pad have it 1 at 55 (19:57) and
+  32 (testset.new) transitions, so the value depends on the take; its writer is still unknown. It only picks the
+  exit jump anim (JumpAnimId 0x1392d20) at those starts.
