@@ -66,7 +66,7 @@ void eq_proc(ts::Checker& chk, const WebZipProc& got, std::span<const uint8_t> w
 }
 
 struct Unmodelled {
-  uint64_t rng_moved = 0, rejected = 0, entity = 0, macro = 0, mover_plane = 0, htm = 0, aim_assist = 0, cam68 = 0, m716 = 0, comp = 0, tracker = 0, contact = 0, volume = 0, state_class = 0, zip_points = 0, zip_comp = 0,
+  uint64_t rng_moved = 0, water = 0, entity = 0, macro = 0, mover_plane = 0, htm = 0, aim_assist = 0, cam68 = 0, m716 = 0, comp = 0, tracker = 0, contact = 0, volume = 0, state_class = 0, zip_points = 0, zip_comp = 0,
            mgr_args = 0, lock = 0, floor = 0, numeric = 0, camera = 0, skip = 0;
 };
 
@@ -76,7 +76,6 @@ struct RecWorld final : msm2host::World {
   Unmodelled& um;
   std::map<uint32_t, std::vector<const ts::Call*>> results;  // zip_cq_result by handle, in recording order
   std::deque<const ts::Call*> expect;                        // recorded queries of the current call site
-  bool fan = false;
   uint64_t frame = 0, issued = 0;
 
   RecWorld(const ts::Recording& r, ts::Checker& c, Unmodelled& u) : rec(r), chk(c), um(u) {}
@@ -104,11 +103,10 @@ struct RecWorld final : msm2host::World {
     const ts::Dump* d = zt::raw(rec, r->post, "hit");
     if (!d) return false;
     const HitRecord rh = zt::load<HitRecord>(d->data);
-    if (fan && (rh.flags == 0 || (rh.flags & 0x100))) {
-      um.rejected++;
-      return false;
-    }
-    hit = {rh.pos, {0.0f, 1.0f, 0.0f}, 0.0f, 0, false};
+    if (rh.flags == 0) fail("hit with flags 0", frame);
+    const bool water = rh.flags & 0x100;
+    um.water += water;
+    hit = {rh.pos, {0.0f, 1.0f, 0.0f}, 0.0f, 0, false, water};
     return true;
   }
   bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return issue(a, b, 0.0f, false, hit); }
@@ -331,7 +329,7 @@ int main(int argc, char** argv) {
   ts::Checker q{"zip_host_query"}, st{"zip_host_start"}, zp{"zip_host_zip"}, tg{"zip_host_target"};
   const std::string tuning = std::string(argv[1]) + "/../gta/tuning/zip.tzt";
   uint64_t nattach = 0, nframes = 0, nstart = 0, nzip = 0, nexit = 0, nmotion = 0, ncrest = 0, nsling = 0, nsling_td = 0, rc_points = 0,
-           rc_records = 0;
+           rc_records = 0, nplatform = 0;
   Unmodelled um;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, q, st, zp, tg);
@@ -342,9 +340,9 @@ int main(int argc, char** argv) {
                                          "zip_cone", "zip_cq_id", "zip_cq_ray", "zip_cq_result", "zip_cq_sweep",
                                          "zip_crest", "zip_crest_held", "zip_crest_perch", "zip_crest_pl", "zip_ctx",
                                          "zip_ctx_387d0", "zip_ctx_389b0", "zip_ctx_btn", "zip_ctx_comp", "zip_d_enter",
-                                         "zip_effects", "zip_exitvel", "zip_fallback", "zip_fan", "zip_lc_entity",
+                                         "zip_dbatch", "zip_effects", "zip_exitvel", "zip_fallback", "zip_fan", "zip_lc_entity",
                                          "zip_lc_handle", "zip_mgr_isa", "zip_mgr_state", "zip_mgr_update",
-                                         "zip_motion", "zip_probes", "zip_setup", "zip_sling_check", "zip_sling_enter",
+                                         "zip_motion", "zip_pbatch", "zip_plat_pt", "zip_plat_yaw", "zip_probes", "zip_setup", "zip_sling_check", "zip_sling_enter",
                                          "zip_target_query", "zip_td_point", "zip_tm_down", "zip_tm_press",
                                          "zip_tm_webzip", "zip_volh"});
     if (!rec.hook_by_name("zip_mgr_isa") || !rec.hook_by_name("zip_cq_id") || !rec.hook_by_name("zip_ctx")) {
@@ -419,6 +417,13 @@ int main(int argc, char** argv) {
     std::vector<std::pair<int, const ts::Call*>> ev;
     for (int i = 0; i < (int)lists.size(); i++)
       for (auto& c : lists[i]) ev.push_back({i, &c});
+    // The platform callbacks (zip_dbatch / zip_pbatch, absent before 9b03fe03's zip.spec): event 11 per driver batch.
+    std::vector<ts::Call> dbatches, pbatches, plat_yaws, plat_pts;
+    if (rec.hook_by_name("zip_dbatch")) {
+      dbatches = rec.calls("zip_dbatch"), pbatches = rec.calls("zip_pbatch");
+      plat_yaws = rec.calls("zip_plat_yaw"), plat_pts = rec.calls("zip_plat_pt");
+      for (auto& c : dbatches) ev.push_back({11, &c});
+    }
     std::sort(ev.begin(), ev.end(),
               [&](auto& x, auto& y) { return zt::idx(rec, x.second->pre) < zt::idx(rec, y.second->pre); });
 
@@ -595,6 +600,25 @@ int main(int argc, char** argv) {
           }
           break;
         }
+        case 11: {  // platform callbacks: the driver batch 0x1395ad0 and the frame's processor batch 0x1392610
+          if (!zipping) break;
+          const ts::Call* pb = nullptr;
+          for (auto& x : pbatches)
+            if (x.frame == c.frame && x.pre->tid == c.pre->tid) pb = &x;
+          if (!pb) fail("driver batch without the processor batch", c.frame);
+          if ((c.pre_dump("drv")[0x25] & 3) != 1 || (pb->pre_dump("proc")[0x25] & 3) != 1)
+            fail("zip state not live in its batch", c.frame);
+          zt::RecPlatform pw(zp);
+          pw.frame = c.frame;
+          pw.yaws = zt::inner_all(rec, plat_yaws, c);
+          pw.pts = zt::inner_all(rec, plat_pts, c);
+          for (auto* x : zt::inner_all(rec, plat_yaws, *pb)) pw.yaws.push_back(x);
+          for (auto* x : zt::inner_all(rec, plat_pts, *pb)) pw.pts.push_back(x);
+          z.platformMoved(pw);
+          pw.done();
+          nplatform++;
+          break;
+        }
         case 5: {  // probes 0x1396a30: the host runs them inside motion()
           tis = state::TimeInState(zt::load<state::ActorClock>(c.pre_dump("aclock")),
                                    ts::at<double>(c.pre_dump("gtime"), 0), ts::at<double>(c.pre_dump("drv"), 0xe0));
@@ -609,7 +633,6 @@ int main(int argc, char** argv) {
             const uint64_t r = ts::at<uint64_t>(x->pre_dump("ret"), 0) - rec.image_base;
             if (r >= 0x1396a30 && r < 0x13977e0) w.expect.push_back(x);
           }
-          w.fan = false;
           break;
         }
         case 6: {  // motion vf25 0x1391b30
@@ -734,7 +757,6 @@ int main(int argc, char** argv) {
           for (auto& x : fallbacks)
             if (zt::idx(rec, x.pre) < zt::idx(rec, c.pre)) fb = &x;
           if (fb) seed(*fb);
-          w.fan = true;
           RecPoints pts;
           pts.call = zt::inner(rec, cones, *fan);
           pts.frame = c.frame;
@@ -780,9 +802,10 @@ int main(int argc, char** argv) {
       }
     }
   }
-  std::printf("targeting frames %llu, starts %llu, zip checks %llu (exits %llu), motion frames %llu\n",
+  std::printf("targeting frames %llu, starts %llu, zip checks %llu (exits %llu), motion frames %llu, platform "
+              "callbacks %llu\n",
               (unsigned long long)nframes, (unsigned long long)nstart, (unsigned long long)nzip,
-              (unsigned long long)nexit, (unsigned long long)nmotion);
+              (unsigned long long)nexit, (unsigned long long)nmotion, (unsigned long long)nplatform);
   std::printf("camera re-aims %llu, camera exits %llu, stick locks %llu\n", (unsigned long long)RecCamera::reaims,
               (unsigned long long)RecCamera::exits, (unsigned long long)RecHost::nlocks);
   std::printf("vf129 calls %llu (perch records %llu, slings %llu, perch zip points %llu); slings started from the "
@@ -802,9 +825,9 @@ int main(int argc, char** argv) {
               (unsigned long long)um.numeric, (unsigned long long)um.lock, (unsigned long long)um.floor,
               (unsigned long long)um.skip);
   std::printf("engine RNG moved by other systems before %llu fallbacks\n", (unsigned long long)um.rng_moved);
-  std::printf("unmodelled inputs: rejected hits %llu, hit entity ids %llu, no HTM %llu, "
+  std::printf("water hits %llu, unmodelled inputs: hit entity ids %llu, no HTM %llu, "
               "volume heights %llu, state classes %llu, manager args %llu, zip point components %llu\n",
-              (unsigned long long)um.rejected, (unsigned long long)um.entity, (unsigned long long)um.htm,
+              (unsigned long long)um.water, (unsigned long long)um.entity, (unsigned long long)um.htm,
               (unsigned long long)um.volume,
               (unsigned long long)um.state_class, (unsigned long long)um.mgr_args,
               (unsigned long long)um.zip_comp);
