@@ -74,13 +74,13 @@ constexpr int kWitnesses = 16;  // the 0x900-byte witnesses dumps
 // The ported functions: the replay enters them and skips their records inside other calls.
 const std::set<std::string> kPorted = {"wanted_update", "wanted_set_level", "wanted_spotted", "wanted_difficulty",
                                        "wanted_crime",  "wanted_set",       "wanted_report",  "wanted_a8e0",
-                                       "wanted_9c50"};
+                                       "wanted_9c50",   "wanted_aed0"};
 const std::set<std::string> kEntries = {"wanted_update", "wanted_set_level", "wanted_spotted",
                                         "wanted_crime",  "wanted_set",       "wanted_report"};
 const std::set<std::string> kAll = {"wanted_update", "wanted_set_level", "wanted_spotted", "wanted_difficulty",
                                     "wanted_crime", "wanted_set", "wanted_report", "wanted_witness_report",
                                     "wanted_9c50", "wanted_9d40", "wanted_a870", "wanted_a8e0", "wanted_ab80",
-                                    "wanted_aed0", "wanted_cb100", "wanted_attach", "wanted_d3ff30",
+                                    "wanted_aed0", "wanted_cb100", "wanted_velocity", "wanted_attach", "wanted_d3ff30",
                                     "wanted_area_add", "wanted_stats_ready", "wanted_character", "wanted_create3f8",
                                     "wanted_a0fac0", "wanted_dispatch_delay"};
 
@@ -148,13 +148,6 @@ struct RecordedHost : WantedHost {
         fail("port calls " + std::string(name) + ", the game made no more calls");
         return nullptr;
     }
-    bool pending(const char* name) const {
-        for (size_t i = cursor; i < nested.size(); i++) {
-            if (*nested[i]->name == name) return true;
-            if (!kPorted.count(*nested[i]->name)) return false;
-        }
-        return false;
-    }
     void finish() {
         while (cursor < nested.size() && kPorted.count(*nested[cursor]->name)) cursor++;
         if (cursor < nested.size()) fail("the game also called " + *nested[cursor]->name);
@@ -195,8 +188,19 @@ struct RecordedHost : WantedHost {
         return e ? e->call.post_regs().xmm_f(0) : 0.0f;
     }
     void vehicleVelocity(float out[3]) override {
-        float v = pending("wanted_crime") ? 1e4f : 0.0f;
-        out[0] = v, out[1] = 0.0f, out[2] = 0.0f;
+        const Entry* e = next("wanted_velocity");
+        if (e) std::memcpy(out, need(e->call, 1, "velocity").data(), 12);
+        else out[0] = out[1] = out[2] = 0.0f;
+    }
+    // The search area as 0x12caed0 found it, from that call's record.
+    bool searchAreaBusy(uint64_t) override {
+        for (size_t i = cursor; i < nested.size(); i++)
+            if (*nested[i]->name == "wanted_aed0") {
+                auto d = need(nested[i]->call, 0, "search_area");
+                return std::any_of(d.begin(), d.end(), [](uint8_t b) { return b != 0; });
+            }
+        fail("no wanted_aed0 record for the search area");
+        return false;
     }
     void markVehicle() override {}
     bool attachedPosition(float out[4]) override {
@@ -223,7 +227,7 @@ struct RecordedHost : WantedHost {
     void statOp(uint32_t, int32_t, float, int32_t) override {}
     void perFrame(uint32_t fn, Wanted& obj) override {
         static const std::pair<uint32_t, const char*> kNames[] = {{0x12c9d40, "wanted_9d40"}, {0x12ca870, "wanted_a870"},
-                                                                   {0x12cab80, "wanted_ab80"}, {0x12caed0, "wanted_aed0"}};
+                                                                   {0x12cab80, "wanted_ab80"}};
         for (const auto& [f, n] : kNames)
             if (f == fn) return objectCall(n, obj);
         fatal("unknown per-frame callee");
@@ -410,6 +414,10 @@ void replay(const Replay& rp, const Entry& e, Stats& st) {
             (g ? f.policeGroups[g - 1] : f.playerGroup) = p;
         }
         in.pedCounter = at<uint32_t>(need(c, 0, "ped_counter"), 0);
+        if (at<uint16_t>(need(c, 0, "dispatch"), 0x4716fd0 - 0x4716040) != 6) fatal("HiddenEvasionTimes count is not 6");
+        std::memcpy(in.t.hiddenEvasionMs, need(c, 0, "evasion_times").data(), sizeof in.t.hiddenEvasionMs);
+        f.evasionEnabled = at<uint8_t>(need(c, 0, "evasion_flag"), 0);
+        f.pedMbr = at<float>(need(c, 0, "ped_mbr"), 0);
         f.pedCounter = &in.pedCounter;
         uint32_t seed = 0;
         for (const Entry* n : h.nested)

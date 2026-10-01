@@ -37,6 +37,9 @@ hook wanted_update 12c8eb0
   pre group_1 [img+0x4473780] 0x150
   pre group_2 [img+0x4473788] 0x150
   pre ped_counter img+0x4716038 4
+  pre evasion_times [img+0x4716fc8] 0x18
+  pre evasion_flag img+0x28e2804 1
+  pre ped_mbr [rcx+0x4e0]+0x588 4
   post wanted @rcx 0x4f0
   post witnesses [@rcx+0xd0] 0x900
   post group_player [img+0x4473770] 0x150
@@ -113,6 +116,7 @@ hook wanted_ab80 12cab80
   post wanted @rdx 0x4f0
 hook wanted_aed0 12caed0
   pre wanted rcx 0x4f0
+  pre search_area [rcx+0xc8]+0x62 0x11
   post wanted @rcx 0x4f0
 hook wanted_cb100 12cb100
   pre wanted rcx 0x4f0
@@ -192,6 +196,10 @@ hook wanted_witness_report 12d32b0
   callers 12cd760-12cd8e0
 
 # Callees whose results the port takes from the host.
+hook wanted_velocity eb6ea0
+  post regs
+  post velocity rax 0xc
+  callers 12caed0-12cb0fc 12cb8e0-12cbd40
 hook wanted_attach 163d700
   post regs
   post out @rdx 0x10

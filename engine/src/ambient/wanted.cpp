@@ -373,6 +373,50 @@ void wantedRelations(Wanted& w, const WantedFrame& f) {
     w.keepGroupHash = 0;
 }
 
+void wantedEvasion(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h) {
+    if (w.level <= 0) {
+        w.decaySec = 0.0f;
+        w.unk4cc = -1.0f;
+        w.flags &= 0xf3;
+        return;
+    }
+    if (w.unk4cc > 0.0f) {
+        bool expired;
+        if (w.searchArea && h.searchAreaBusy(w.searchArea)) {
+            w.unk4cc = -1.0f;
+            expired = true;
+        } else {
+            w.unk4cc = w.unk4cc - f.timestep;
+            expired = w.unk4cc <= 0.0f;
+        }
+        if (expired && (w.flags & 0x10)) {
+            w.hiddenMs = f.timerMs - w.unk90;
+            w.unk90 = 0;
+        }
+    }
+    if (f.evasionEnabled && (w.flags & 0x14) == 0x10 && w.hiddenMs != 0) {
+        uint32_t now = f.timerMs, s = w.hiddenMs;
+        uint32_t elapsed = now >= s ? now - s : now + ~s;
+        if (elapsed > 3600000) elapsed = 3600000;
+        if (elapsed > t.hiddenEvasionMs[w.level]) wantedSetLevel(w, f, t, h, f.pedPos, 0, 0, 0, 0xff);
+    }
+    uint32_t now = f.timerMs;
+    bool active;
+    if (w.seenMs != 0 && w.seenMs + 5000 < now) {
+        active = true;
+    } else if (f.inVehicle && f.hasVehicle) {
+        float v[3];
+        h.vehicleVelocity(v);
+        active = v[2] * v[2] + (v[0] * v[0] + v[1] * v[1]) >= 25.0f;
+    } else {
+        active = f.pedMbr > 1.0f;
+    }
+    if (active) w.activeMs = now;
+    if (active || w.activeMs + 5000 >= now) w.decaySec = f.timestep + w.decaySec;
+    else w.decaySec = 0.0f;
+    w.flags &= 0xf3;
+}
+
 void wantedWitnesses(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h) {
     for (int32_t i = 0; i < w.witnessCount; i++) {
         WantedWitness& r = w.witnesses[i];
@@ -565,7 +609,7 @@ void wantedUpdate(Wanted& w, const WantedFrame& f, const WantedTuning& t, Wanted
     }
     h.perFrame(0x12cab80, w);
     w.flags &= 0xfd;
-    h.perFrame(0x12caed0, w);
+    wantedEvasion(w, f, t, h);
     if (!(t.difficultyPeriodSec > w.difficultyAgeSec)) {
         WantedDifficultyIn in{w.level,     w.searchCentre[0], w.searchCentre[1], w.decaySec, w.ped != 0,
                               f.pedPos[0], f.pedPos[1],       inHeli,            f.useRadius, f.decayGate};

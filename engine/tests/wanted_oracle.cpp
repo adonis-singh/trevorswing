@@ -159,6 +159,10 @@ struct PortHost : WantedHost {
         return searchEffect(s, index);
     }
     uint64_t searchAreaPool(uint32_t index) override { return gPool[index]; }
+    bool searchAreaBusy(uint64_t area) override {
+        const uint8_t* a = reinterpret_cast<const uint8_t*>(area);
+        return std::any_of(a + 0x62, a + 0x73, [](uint8_t b) { return b != 0; });
+    }
     void assignRef(uint64_t& field, uint64_t value) override {
         s.add(0x33e90, reinterpret_cast<uint8_t*>(&field) - s.base, value);
         field = value;
@@ -255,7 +259,6 @@ MS void x_statAA(int32_t* index, float v, int32_t mode) { gS->add(0x1c3aaa0, sta
 MS void x_d40(void*, void* w) { perFrameEffect(*gS, *W(w), 0x12c9d40); }
 MS void x_870(uint8_t* sub) { perFrameEffect(*gS, *W(sub - 0x410), 0x12ca870); }
 MS void x_b80(void*, void* w) { perFrameEffect(*gS, *W(w), 0x12cab80); }
-MS void x_ed0(void* w) { perFrameEffect(*gS, *W(w), 0x12caed0); }
 MS uint64_t x_create3f8(void*) {
     gS->add(0x1a16da0);
     return gS->chance(80) ? (gS->g() | 1) : 0;
@@ -312,6 +315,8 @@ struct alignas(16) UpdateFakes {
     alignas(16) uint8_t cop[0x1600];
     alignas(16) uint8_t copIntel[0xd00];  // cop +0x10a0: range at +0xcfc
     uint64_t vtable[0x80];                // the player's vehicle's: +0x388 velocity
+    alignas(16) uint8_t areas[8][0x80];   // search areas (+0x62..+0x72 read by 0x12caed0)
+    uint32_t evasion[6];
 };
 
 // Wanted, frame and tuning written into the exe's globals and fake objects; Update on both; the whole object, the
@@ -349,7 +354,7 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         {0x1c3aaa0, reinterpret_cast<const void*>(&x_statAA)},    
         {0x12c9d40, reinterpret_cast<const void*>(&x_d40)},       {0x12ca870, reinterpret_cast<const void*>(&x_870)},
         {0x12cab80, reinterpret_cast<const void*>(&x_b80)},
-        {0x12caed0, reinterpret_cast<const void*>(&x_ed0)},       {0x1a16da0, reinterpret_cast<const void*>(&x_create3f8)},
+        {0x1a16da0, reinterpret_cast<const void*>(&x_create3f8)},
         {0x1a16cd0, reinterpret_cast<const void*>(&x_release3f8)}, {0x1a0fac0, reinterpret_cast<const void*>(&x_a0fac0)},
         {0x12cb100, reinterpret_cast<const void*>(&x_cb100)},
     };
@@ -374,11 +379,13 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
     put(fk.cop + 0x1530, reinterpret_cast<uint64_t>(fk.argVehicle));
     put(exe, 0x4716f98, reinterpret_cast<uint64_t>(fk.thresholds));
     put(exe, 0x4716fa0, uint16_t{6});
+    put(exe, 0x4716fc8, reinterpret_cast<uint64_t>(fk.evasion));
+    put(exe, 0x4716fd0, uint16_t{6});
 
     Rng r(20261002);
     uint64_t bad = 0, seen = 0, hidden = 0, levelChanges = 0, noose = 0, speeding = 0, scanner = 0, marked = 0,
              crimeCleared = 0, statCalls = 0, refreshes = 0, frames = 0, ops[7] = {}, crimes = 0, crimeEvents = 0,
-             witnessReports = 0, delayed = 0, freed = 0, relations = 0;
+             witnessReports = 0, delayed = 0, freed = 0, relations = 0, evaded = 0, decayReset = 0;
     for (uint64_t i = 0; i < cases; i++) {
         WantedTuning t{};
         for (int l = 0; l < 6; l++) {
@@ -402,6 +409,8 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         t.speedingSpeed = pick(r, 0, 60, {1.25f});
         t.evasionBaseSec = pick(r, 0, 60, {30.0f});
         t.graceMs = static_cast<uint32_t>(r.range(0, 5000));
+        for (uint32_t& e : t.hiddenEvasionMs) e = static_cast<uint32_t>(r.chance(10) ? r.u32() : r.range(0, 90000));
+        std::memcpy(fk.evasion, t.hiddenEvasionMs, sizeof fk.evasion);
         std::memcpy(t.crimeHash, crimeHash, sizeof crimeHash);
         // Crime info: most crime types plus foreign hashes, sorted by hash as the game keeps it.
         int ninfo = r.chance(5) ? 0 : r.range(1, 64);
@@ -439,7 +448,11 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
             std::memcpy(p, v, sizeof v);
             p[0x18] = d.decayGated;
         }
-        for (uint64_t& p : gPool) p = (static_cast<uint64_t>(r.u32()) << 32) | r.u32();
+        for (auto& a : fk.areas) {
+            std::memset(a, 0, sizeof a);
+            if (r.chance(40)) a[0x62 + r.range(0, 0x10)] = static_cast<uint8_t>(r.range(1, 255));
+        }
+        for (uint64_t& p : gPool) p = r.chance(10) ? 0 : reinterpret_cast<uint64_t>(fk.areas[r.range(0, 7)]);
         std::memcpy(G(exe, 0x471b0b8), gPool, sizeof gPool);
 
         // The object: random bytes, then the fields Update reads set to useful values.
@@ -466,7 +479,8 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         w.wantedMs = r.chance(20) ? 0.0f : r.f(0, 1e6f), w.fiveStarMs = r.f(0, 1e6f);
         w.wantedTimed = r.chance(50), w.fiveStarTimed = r.chance(50), w.outsideFlag = static_cast<uint8_t>(r.u32());
         w.character = r.chance(40) ? 5 : r.range(0, 4);
-        w.searchArea = r.chance(50) ? 0 : (static_cast<uint64_t>(r.u32()) << 32 | r.u32());
+        w.searchArea = r.chance(50) ? 0 : reinterpret_cast<uint64_t>(fk.areas[r.range(0, 7)]);
+        w.activeMs = r.chance(30) ? now - 5000 - static_cast<uint32_t>(r.range(-1, 1)) : near(now, 20000);
         w.witnesses = fk.exe.witnesses;
         w.witnessCount = r.chance(30) ? 0 : r.range(-1, 8);
         for (WantedWitness& e : fk.exe.witnesses) {
@@ -543,6 +557,15 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         f.useRadius = r.chance(80), f.decayGate = r.chance(50);
         f.g4738fbc = r.chance(30);
         f.maxLevel = r.chance(80) ? 5 : r.range(-1, 6);
+        f.evasionEnabled = r.chance(70);
+        f.pedMbr = r.chance(20) ? 1.0f : r.f(0, 3);
+        *G(exe, 0x28e2804) = f.evasionEnabled;
+        put(fk.ped + 0x588, f.pedMbr);
+        if (r.chance(10)) w.unk4cc = f.timestep;
+        if (r.chance(15) && w.level >= 0) {
+            w.flags = static_cast<uint8_t>((w.flags & ~0x14) | 0x10);
+            w.hiddenMs = now - t.hiddenEvasionMs[w.level] - static_cast<uint32_t>(r.range(-1, 1));
+        }
         put(exe, 0x4738fbc, int32_t{f.g4738fbc});
         put(exe, 0x28e1198, f.maxLevel);
         if (r.chance(10)) w.msOutsideRadius = t.escapeMs - static_cast<int32_t>(f.frameMs);
@@ -645,6 +668,9 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
             if (op != Update && r.chance(20)) we.seenMs = f.timerMs - 2000 - static_cast<uint32_t>(r.range(0, 2));
             if (op == Spotted && r.chance(30)) we.level = 1;
             if (op == Witnesses && r.chance(50)) we.level = 0;
+            if (op == Update && r.chance(10)) we.seenMs = f.timerMs - 5000 - static_cast<uint32_t>(r.range(-1, 1));
+            uint8_t hiddenFlags0 = we.flags;
+            float decay0 = we.decaySec;
             if (op == Spotted && r.chance(30)) we.unk88 = f.timerMs - t.speedingDelayMs - static_cast<uint32_t>(r.range(0, 1));
             int32_t target = static_cast<uint32_t>(level - 1) <= 4 ? t.thresholds[level] + 20 : 0;
             if (op == Raise && r.chance(20)) we.pointsToApply = target + r.range(-1, 1);
@@ -726,6 +752,8 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
             crimes += we.crimeHead != head0;
             crimeEvents += logged(0x1b20bc0);
             relations += std::memcmp(groups0, fk.exe.groups, sizeof groups0) != 0;
+            evaded += op == Update && level0 > 0 && we.level == 0 && (hiddenFlags0 & 0x14) == 0x10 && we.unk4d4 == 0;
+            decayReset += op == Update && we.level > 0 && we.decaySec == 0.0f && decay0 != 0.0f;
             witnessReports += logged(0x12d32b0);
             delayed += (op == Set || op == Raise) && we.pendingNowMs != 0;
             int live = 0;
@@ -738,10 +766,10 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
                 "level %llu, report crime %llu, witnesses %llu), %llu mismatches (seen %llu, became hidden %llu, level "
                 "changes %llu, REQUEST_NOOSE %llu, scanner %llu, speeding reports %llu, vehicle marked %llu, crime memory "
                 "cleared %llu, stat calls %llu, difficulty refreshes %llu, crimes recorded %llu, crime events %llu, "
-                "witness dispatches %llu, delayed sets %llu, witness records freed %llu, group relations changed %llu)\n",
+                "witness dispatches %llu, delayed sets %llu, witness records freed %llu, group relations changed %llu, hidden evasions %llu, decay resets %llu)\n",
                 u(frames), u(ops[0]), u(ops[1]), u(ops[2]), u(ops[3]), u(ops[4]), u(ops[5]), u(ops[6]), u(bad), u(seen),
                 u(hidden), u(levelChanges), u(noose), u(scanner), u(speeding), u(marked), u(crimeCleared), u(statCalls),
-                u(refreshes), u(crimes), u(crimeEvents), u(witnessReports), u(delayed), u(freed), u(relations));
+                u(refreshes), u(crimes), u(crimeEvents), u(witnessReports), u(delayed), u(freed), u(relations), u(evaded), u(decayReset));
     return bad == 0 && frames > 0;
 }
 

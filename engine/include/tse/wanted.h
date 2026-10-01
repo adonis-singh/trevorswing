@@ -43,6 +43,7 @@ struct WantedTuning {
     uint32_t speedingDelayMs;  // 0x4716640: at level 1, a cop seeing a fast vehicle this long after first reports it
     float speedingSpeed;      // 0x47d930c
     float evasionBaseSec;     // 0x4716654
+    uint32_t hiddenEvasionMs[6];  // [0x4716fc8] HiddenEvasionTimes; the port requires its count (0x4716fd0) to be 6
     uint32_t graceMs;         // 0x4716644: after a level set to 0 for reason 4 or 5, crimes below 2 stars are ignored
     uint32_t crimeHash[49];   // 0x4713270, by crime type
     const WantedCrimeInfo* crimeInfo;
@@ -104,7 +105,7 @@ struct alignas(16) Wanted {
     uint32_t hiddenMs;        // 0x8c
     uint32_t unk90;
     uint32_t knownUntilMs;    // 0x94
-    uint8_t unk98[4];
+    uint32_t activeMs;        // 0x98: timer when the player was last moving or unseen for 5 s (0x12caed0)
     float decaySec;           // 0x9c
     uint16_t unka0;
     uint8_t flagsA2;          // 0xa2: bits 0-2 re-evaluate the level when they change
@@ -189,6 +190,8 @@ struct WantedFrame {
     RelationshipGroup* policeGroups[3];  // 0x4473778, 0x4473780, 0x4473788 (null until created)
     RelationshipGroup* playerGroup;      // 0x4473770
     uint32_t* pedCounter;                // 0x4716038: counted by 0xd68330, reset by each update
+    bool evasionEnabled;      // 0x28e2804: hidden for HiddenEvasionTimes clears the level
+    float pedMbr;             // ped +0x588: the current move blend ratio
 };
 
 // The ped reporting the player to 0x12cb8e0.
@@ -226,7 +229,8 @@ public:
     virtual int32_t currentCharacter() = 0;                                                // 0x1c3a430
     virtual int32_t statIndex(uint32_t table, int32_t character) = 0;                      // 0x1ea5610(table, character)
     virtual void statOp(uint32_t fn, int32_t index, float value, int32_t mode) = 0;        // 0x1c3b070 / 0x1c3b090 / 0x1c3aaa0
-    virtual void perFrame(uint32_t fn, Wanted& w) = 0;  // 0x12c9d40, 0x12ca870(+0x410), 0x12cab80, 0x12caed0
+    virtual void perFrame(uint32_t fn, Wanted& w) = 0;  // 0x12c9d40, 0x12ca870(+0x410), 0x12cab80
+    virtual bool searchAreaBusy(uint64_t area) = 0;     // any byte of the search area's +0x62..+0x72 set
     virtual uint64_t create3f8() = 0;                                                      // 0x1a16da0(ped)
     virtual void release3f8(uint64_t obj) = 0;                                             // 0x1a16cd0(obj)
     virtual int32_t a0fac0() = 0;                                                          // 0x1a0fac0([0x47d95e0] + 0x28, ped, 3, 0, 0)
@@ -260,6 +264,10 @@ void wantedReportCrime(Wanted& w, const WantedFrame& f, const WantedTuning& t, W
 // 0x12c9c50: the police groups hate the player's group while the level is above 0; at 0 each forgets it unless
 // it is keepGroupHash.
 void wantedRelations(Wanted& w, const WantedFrame& f);
+// 0x12caed0: the hidden timer (+0x8c from +0x90 when +0x4cc runs out), the level cleared after the level's hidden
+// evasion time, and the decay time +0x9c, which counts while the player moves or is unseen. The game returns early
+// without a ped (+0x4e0), which Update always has.
+void wantedEvasion(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h);
 // 0x12ca8e0: reports the witnessed crimes whose delay has passed and frees the finished records.
 void wantedWitnesses(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h);
 
