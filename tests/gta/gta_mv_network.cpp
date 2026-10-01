@@ -171,10 +171,11 @@ std::vector<In> inputs(const ts::Recording& rec) {
   auto id = [](const ts::Call& c) { return ts::at<uint32_t>(c.pre_dump("id"), 0); };
   auto ix = [&](const ts::Call& c) { return size_t(c.pre - rec.records.data()); };
   // CTaskMotionPed (functions 0x1910000-0x1920000) sends to pedmotion.mrf, onfoothuman's parent network.
-  auto pmCaller = [&](const ts::Call& c) {
-    const uint64_t r = ts::at<uint64_t>(c.pre_dump("ret"), 0) - rec.image_base;
-    return r >= 0x1910000 && r < 0x1920000;
-  };
+  auto caller = [&](const ts::Call& c) { return ts::at<uint64_t>(c.pre_dump("ret"), 0) - rec.image_base; };
+  auto pmCaller = [&](const ts::Call& c) { return caller(c) >= 0x1910000 && caller(c) < 0x1920000; };
+  // The on-foot motion task (0x1906000-0x1910000) sends to onfoothuman; the same hooks record CTaskJump's calls
+  // (0x19c0000-0x1a00000) to taskjump.mrf.
+  auto ofhCaller = [&](const ts::Call& c) { return caller(c) >= 0x1906000 && caller(c) < 0x1910000; };
   // An onfoothuman call goes to its helper's network player: the one of the helper's last SetFloat before the call,
   // or of its first (a new motion task reads its network before it first sends to it). gate_turns 1719: the old task
   // still reads its network in the frame the new task's network replaces it.
@@ -186,7 +187,7 @@ std::vector<In> inputs(const ts::Recording& rec) {
     std::abort();
   };
   for (auto& c : rec.calls("mv_float"))
-    if (!pmCaller(c)) nps[c.pre_regs().rcx][ix(c)] = npo(c);
+    if (ofhCaller(c)) nps[c.pre_regs().rcx][ix(c)] = npo(c);
   // The insert's request is the helper; it holds the new network player from then on (gate_jump 4652: the forced
   // state sent after the insert, before the frame's first SetFloat, starts the new network).
   for (auto& c : rec.calls("mv_insert")) nps[c.pre_regs().rcx][ix(c)] = ts::at<uint64_t>(c.pre_dump("req"), 0x10);
@@ -210,7 +211,7 @@ std::vector<In> inputs(const ts::Recording& rec) {
   for (auto& c : rec.calls("mv_subnet"))
     if (driven.count(c.pre_regs().rdx)) pmHelpers.insert(c.pre_regs().rcx);
   auto pedmotion = [&](const ts::Call& c) { return pmCaller(c) && pmHelpers.count(c.pre_regs().rcx); };
-  auto other = [&](const ts::Call& c) { return pmCaller(c) && !pmHelpers.count(c.pre_regs().rcx); };
+  auto other = [&](const ts::Call& c) { return !pedmotion(c) && !ofhCaller(c); };
   auto pmh = [&](const ts::Call& c) { return pedmotion(c) ? c.pre_regs().rcx : 0; };
   std::map<uint64_t, std::map<uint32_t, uint32_t>> bound;
   for (auto& c : rec.calls("mv_float")) {
