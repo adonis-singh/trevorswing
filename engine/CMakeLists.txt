@@ -78,3 +78,9 @@ target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)
 
 add_executable(tse_game src/game/main.cpp src/game/ped.cpp)
 target_link_libraries(tse_game tse_traversal tse_render)
+
+# GTA on-foot ped physics (src/physics/ped, lift.py translations) replayed on gta-re pedphys.spec recordings with
+# the translations' memory mapped to the recorded dumps (TSE_LIFT_REPLAY).
+add_executable(tse_ped_replay tests/ped_replay.cpp tests/lift_replay.cpp src/physics/ped/prestep.cpp)
+target_compile_definitions(tse_ped_replay PRIVATE TSE_LIFT_REPLAY)
+target_link_libraries(tse_ped_replay tsrec)
