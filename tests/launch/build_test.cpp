@@ -7,7 +7,6 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
-#include <map>
 
 #include "msm2/launch_gather.h"
 #include "recording.h"
@@ -71,7 +70,9 @@ void compare(ts::Checker& chk, const void* got, std::span<const uint8_t> want, s
 struct Replay final : BuildQueries {
   uint64_t frame;
   std::deque<const ts::Call*> comp, cpl, adj, blocked, cplset, insert;
-  bool compared = false, skipped = false, insertCapped = false;
+  // scored: the game called the base score, which it does exactly when it inserts; the insert hook has a
+  // per-frame cap, so the insert itself may be unrecorded.
+  bool compared = false, skipped = false, inserted = false, scored = false;
   ts::Checker* chk;
 
   const ts::Call* pop(std::deque<const ts::Call*>& q, const char* what) {
@@ -117,8 +118,9 @@ struct Replay final : BuildQueries {
     return true;
   }
   void Insert(const PerchRecord& r) override {
+    inserted = true;
     if (insert.empty()) {
-      if (!insertCapped) fail(frame, "no 0x10becc0 call");
+      if (!scored) fail(frame, "no 0x10becc0 call");
       skipped = true;
       return;
     }
@@ -150,14 +152,11 @@ int main(int argc, char** argv) {
     auto comp = rec.calls("pb_comp"), comp2 = rec.calls("pb_comp2"), cpl = rec.calls("pb_cpl");
     auto adj = rec.calls("pb_ledgeadj"), blocked = rec.calls("pb_inside"), cplset = rec.calls("pb_cplset");
     auto inserts = rec.calls("pb_insert");
-    std::map<uint64_t, std::vector<const ts::Call*>> insertsByFrame;
-    for (auto& c : inserts) insertsByFrame[c.frame].push_back(&c);
     int nIns = 0, nSkip = 0, nScore = 0;
     for (auto& c : builds) {
       uint64_t f = c.frame;
       PerchTargeting t;
       std::memset(&t, 0, sizeof t);
-      std::memcpy(&t, c.pre_dump("thead").data(), offsetof(PerchTargeting, Records));
       auto tail = c.pre_dump("ttail");
       std::memcpy((uint8_t*)&t + offsetof(PerchTargeting, View), tail.data(), sizeof t - offsetof(PerchTargeting, View));
       auto ctx = load<CandidateCtx>(c.pre_dump("ctx"));
@@ -177,14 +176,15 @@ int main(int argc, char** argv) {
       std::sort(q.comp.begin(), q.comp.end(), [](auto* a, auto* b) { return pre_ix(*a) < pre_ix(*b); });
       q.cpl = inside(cpl, c), q.adj = inside(adj, c), q.blocked = inside(blocked, c);
       q.cplset = inside(cplset, c), q.insert = inside(inserts, c);
-      auto& fi = insertsByFrame[f];
-      q.insertCapped = fi.size() == 4 && pre_ix(*fi.back()) < pre_ix(c);
+      auto sc = inside(scores, c);
+      q.scored = !sc.empty();
       BuildCandidate(t, ctx, view, common, hasMode ? &mode : nullptr, lp, id, q);
+      chk.eq_u32(q.inserted, q.scored, "candidate inserted", f);
       if (!q.comp.empty() || !q.cpl.empty() || !q.adj.empty() || !q.blocked.empty() || !q.cplset.empty() ||
           !q.insert.empty())
         fail(f, "recorded builder calls left over");
       nIns += q.compared, nSkip += q.skipped;
-      for (auto* s : inside(scores, c)) {
+      for (auto* s : sc) {
         auto r = load<PerchRecord>(s->pre_dump("rec"));
         float M[9];
         std::memcpy(M, s->pre_dump("cam").data(), sizeof M);

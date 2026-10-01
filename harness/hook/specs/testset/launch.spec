@@ -258,3 +258,55 @@ hook sel_hitpos 2bf1a40
   callers 14584de-14584df 10c439c-10c439d
   pre  regs
   post pos    rax 12
+# Candidate builder 0x10c3490 (tests/launch/build_test.cpp): targeting tail, candidate context, view,
+# common config, LedgePath component, entity id and scoring mode at entry; world queries inside it.
+hook pb_build 10c3490
+  callers 10bfeca-10bfecb 10bff12-10bff13
+  max_calls_per_frame 8
+  pre  ttail  rcx+0xf28 0x98
+  pre  ctx    rdx 0x90
+  pre  cfg    [rcx+0xf28] 0x200
+  pre  shared [rcx+0x60] 0x40
+  pre  comp   [rdx+0x58] 0x90
+  pre  ent    [rdx+0x50] 0x10
+  pre  sctx   [rdx] 0x80
+  post ttail  @rcx+0xf28 0x98
+  post ctx    @rdx 0x90
+hook pb_comp 29bd860
+  callers 10c3560-10c3561 10c3b3e-10c3b3f
+  pre  ret    rsp 8
+  post regs
+  post comp   rax 0xb8
+hook pb_comp2 29bea20
+  callers 10c356b-10c356c 10c3b49-10c3b4a
+  pre  ret    rsp 8
+  post regs
+  post comp   rax 0xb8
+hook pb_cpl 10c5ec0
+  callers 10c3b5c-10c3b5d
+  pre  pt     rdx 12
+  post regs
+  post pt     @rdx 12
+hook pb_ledgeadj 10bf080
+  callers 10c3bd1-10c3bd2
+  post a      @rdx 12
+  post b      @r8 12
+  post c      @r9 12
+hook pb_inside 146ad80
+  callers 10c3bdd-10c3bde
+  post regs
+hook pb_cplset f98190
+  callers 10c3db7-10c3db8
+  pre  regs
+  post regs
+  post m      [rax] 0x30
+hook pb_score 1456be0
+  callers 10c3cdd-10c3cde
+  pre  rec    rcx 0x130
+  pre  vec    rdx 12
+  pre  cam    r8 0x24
+  post regs
+hook pb_insert 10becc0
+  callers 10c3f7f-10c3f80
+  max_calls_per_frame 8
+  pre  cand   rdx 0x130
