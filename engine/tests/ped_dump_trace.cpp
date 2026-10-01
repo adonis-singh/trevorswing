@@ -45,11 +45,26 @@ uint64_t g_faultRip = 0, g_faultAddr = 0;
 
 bool in_image(uint64_t a) { return a >= g_exe.base && a < g_exe.base + g_exe.size; }
 
+// --access: the call's heap and .data pages are PROT_NONE; each fault records the address's first access in the call
+// (read or write, from the page-fault error code) and the instruction, then opens the page for one single step.
+bool g_accessOn = false;
+std::set<uint64_t> g_accessPages;
+std::map<uint64_t, std::pair<bool, uint64_t>> g_firstAccess;  // address -> (write, rip)
+std::vector<uint64_t> g_reprotect;
+
 void on_segv(int, siginfo_t* si, void* ctx) {
     auto* uc = (ucontext_t*)ctx;
     uint64_t rip = uc->uc_mcontext.gregs[REG_RIP];
     uint64_t a = (uint64_t)si->si_addr;
     uint64_t page = a & ~0xfffull;
+    if (g_accessOn && g_accessPages.count(page)) {
+        bool write = uc->uc_mcontext.gregs[REG_ERR] & 2;
+        g_firstAccess.emplace(a, std::pair{write, rip});
+        mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
+        g_reprotect.push_back(page);
+        uc->uc_mcontext.gregs[REG_EFL] |= 0x100;
+        return;
+    }
     if (a >= g_exe.base + kDataLo && a < g_exe.base + kDataHi) {
         mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
         g_missing.insert(page - g_exe.base + g_live);
@@ -79,6 +94,11 @@ bool indirect_call(uint64_t at) {
 void on_trap(int, siginfo_t*, void* ctx) {
     auto& gr = ((ucontext_t*)ctx)->uc_mcontext.gregs;
     uint64_t rip = gr[REG_RIP];
+    if (!g_reprotect.empty()) {
+        for (uint64_t p : g_reprotect) mprotect((void*)p, 0x1000, PROT_NONE);
+        g_reprotect.clear();
+        if (!g_trace) gr[REG_EFL] &= ~0x100ll;
+    }
     for (auto [entry, answers, next] : {std::tuple{kModeQuery, &g_modeAnswers, &g_modeNext},
                                         std::tuple{kControl, &g_controlAnswers, &g_controlNext}})
         if (rip == g_exe.base + entry + 1) {
@@ -533,13 +553,13 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         std::fprintf(stderr,
                      "usage: %s <recording dir> <GTA5_Enhanced.dump.exe> [--snap file] [--missing out] [--trace out] "
-                     "[--calls N]\n",
+                     "[--calls N] [--hook name] [--lifted] [--access out]\n",
                      argv[0]);
         return 2;
     }
     setvbuf(stdout, nullptr, _IOLBF, 0);
     size_t maxCalls = SIZE_MAX;
-    const char *snapPath = nullptr, *missingOut = nullptr, *traceOut = nullptr, *jobOut = nullptr;
+    const char *snapPath = nullptr, *missingOut = nullptr, *traceOut = nullptr, *jobOut = nullptr, *accessOut = nullptr;
     std::string hookName = "pp_process";
     bool lifted = false;
     for (int i = 3; i < argc; i += 2) {
@@ -558,6 +578,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--trace")) traceOut = argv[i + 1];
         else if (!std::strcmp(argv[i], "--job")) jobOut = argv[i + 1];
         else if (!std::strcmp(argv[i], "--hook")) hookName = argv[i + 1];
+        else if (!std::strcmp(argv[i], "--access")) accessOut = argv[i + 1];
         else {
             std::fprintf(stderr, "unknown option %s\n", argv[i]);
             return 2;
@@ -617,6 +638,7 @@ int main(int argc, char** argv) {
     };
     std::map<std::string, PostCmp> postCmp;  // returned calls: memory after the original code vs the post dumps
     size_t n = 0, ran = 0;
+    FILE* accessFile = accessOut ? std::fopen(accessOut, "w") : nullptr;
     for (auto& c : calls) {
         if (n++ == maxCalls) break;
         std::vector<const ts::Dump*> dumps;
@@ -643,8 +665,49 @@ int main(int argc, char** argv) {
         std::memcpy(a.xmmHi, r.xmm[4], sizeof a.xmmHi);
         std::memset(g_zeroControl, 0, sizeof g_zeroControl);
         g_prev = 0;
+        if (accessFile) {
+            g_accessPages.clear();
+            g_firstAccess.clear();
+            for (auto [lo, hi] : m.runs)
+                for (uint64_t p = lo; p < hi; p += 0x1000) g_accessPages.insert(p);
+            for (uint64_t p : snapData) g_accessPages.insert(p);
+            for (uint64_t p : g_accessPages) mprotect((void*)p, 0x1000, PROT_NONE);
+            g_accessOn = true;
+        }
         if (sigsetjmp(g_callJmp, 1) == 0) {
             invoke(&a);
+            if (accessFile) {
+                g_accessOn = false;
+                for (uint64_t p : g_accessPages) mprotect((void*)p, 0x1000, PROT_READ | PROT_WRITE);
+                // roots: ped, [ped+0x50], collider, instance, archetype, bound, motion task
+                auto q = [](uint64_t a) { return *(uint64_t*)a; };
+                uint64_t ped = r.rcx, p50 = q(ped + 0x50), col = q(p50 + 0x50), inst = q(ped + 0x30),
+                         arch = q(inst + 0x10), bound = q(arch + 0x20), task = q(ped + 0x1898);
+                std::fprintf(accessFile,
+                             "call %zu frame %llu base %lx ped %lx p50 %lx col %lx inst %lx arch %lx bound %lx task %lx\n",
+                             n - 1, (unsigned long long)c.frame, (unsigned long)g_live, ped, p50, col, inst, arch, bound,
+                             task);
+                static bool pagesOut = false;
+                if (!pagesOut) {  // memory of every page the first call touched, for pointer paths
+                    pagesOut = true;
+                    std::set<uint64_t> pages;
+                    for (auto& [addr, wr] : g_firstAccess) pages.insert(addr & ~0xfffull);
+                    for (uint64_t o : {ped, p50, col, inst, arch, bound, task})
+                        for (uint64_t k = 0; k < 0x1a00; k += 0x1000) pages.insert((o + k) & ~0xfffull);
+                    for (uint64_t pg : pages) {
+                        if (!g_accessPages.count(pg) && !in_image(pg)) continue;
+                        uint64_t live = in_image(pg) ? pg - g_exe.base + g_live : pg;
+                        std::fprintf(accessFile, "P %lx ", (unsigned long)live);
+                        for (int k = 0; k < 0x1000; k++) std::fprintf(accessFile, "%02x", ((uint8_t*)pg)[k]);
+                        std::fprintf(accessFile, "\n");
+                    }
+                }
+                for (auto& [addr, wr] : g_firstAccess) {
+                    uint64_t live = addr >= g_exe.base && addr < g_exe.base + g_exe.size ? addr - g_exe.base + g_live : addr;
+                    std::fprintf(accessFile, "%c %lx %lx\n", wr.first ? 'W' : 'R', (unsigned long)live,
+                                 (unsigned long)(in_image(wr.second) ? wr.second - g_exe.base : wr.second));
+                }
+            }
             ran++;
             if (c.post)
                 for (auto* d : memory_dumps(*c.post)) {
@@ -662,6 +725,10 @@ int main(int argc, char** argv) {
                     if (!same) pc.differ++;
                 }
         } else {
+            if (accessFile) {
+                g_accessOn = false;
+                for (uint64_t p : g_accessPages) mprotect((void*)p, 0x1000, PROT_READ | PROT_WRITE);
+            }
             uint64_t rva = g_faultRip - g_exe.base;
             if (faults[{rva, g_faultAddr}]++ == 0)
                 for (uint32_t k = 0; k < 64; ++k) faultRing[rva].push_back(g_ring[(g_ringAt + k) % 64]);
@@ -671,7 +738,7 @@ int main(int argc, char** argv) {
         g_extra.clear();
         m.unmap();
     }
-    size_t total = std::min(n, calls.size());
+    size_t total = std::min(maxCalls, calls.size());
     std::printf("%zu calls, %zu returned, %zu snapshot pages, %zu missing pages\n", total, ran, snap.size(),
                 g_missing.size());
     for (auto& [name, k] : reached) std::printf("hook %s inside %lu calls\n", name.c_str(), (unsigned long)k);
@@ -688,6 +755,7 @@ int main(int argc, char** argv) {
     for (auto& [key, k] : faults)
         std::printf("fault at rva %#lx address %#lx in %lu calls\n", (unsigned long)key.first,
                     (unsigned long)key.second, (unsigned long)k);
+    if (accessFile) std::fclose(accessFile);
     if (missingOut) {
         FILE* f = std::fopen(missingOut, "w");
         for (uint64_t p : g_missing) std::fprintf(f, "%lx\n", (unsigned long)p);
