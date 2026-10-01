@@ -7,17 +7,19 @@
 //
 // Each state starts from MSM2's driver and transition data at that state's first OnEnter in a recording, with its
 // configs (tools/airtuning.py). What MSM2's engine answered inside these functions on the test set is answered the
-// same way here (tests/host/air_survey.cpp, air_host.cpp); the anim graph and most of the traversal tracker are not
-// ported, so their answers are stand-ins (marked STAND-IN).
+// same way here (tests/host/air_survey.cpp, air_host.cpp); the anim graph is not ported, so its answers are
+// stand-ins (marked STAND-IN).
 #pragma once
 #include <cstdint>
 #include <memory>
 #include <string>
 
+#include "msm2/ability_lock.h"
 #include "msm2/state_air.h"
 #include "msm2/state_air_motion.h"
 #include "msm2/state_fall.h"
 #include "msm2/state_fall_enter.h"
+#include "msm2/tracker.h"
 #include "msm2/tracker_fall.h"
 #include "traversal.h"
 
@@ -64,8 +66,12 @@ struct AirFrame {
     bool jumpHeld;    // A
     const uint8_t* mover;  // MoverStandard image
     float terminal;        // HeroTraversalTracker +0x154 (0xf34660)
+    msm2::tracker::Tracker* tracker;          // the same tracker: JumpState 0xf2fcd0, FallMomentum 0xf2d8d0
+    msm2::tracker::TrackerHost* trackerHost;
+    const msm2::tracker::MomentumConfig* momentum;  // HeroSwingConfig +0xc00
     uint32_t speedStacks;  // HeroWebZipManager 0x1161fd0: re-zip count
     bool tmAe0;            // HTM +0xae0 != 0 (air driver vf36 zip flag 0x8000)
+    const msm2::abilitylock::Lock* lock;  // HeroAbilityLock [cache+0x60]
 };
 
 // What the swing side provides to the checks.

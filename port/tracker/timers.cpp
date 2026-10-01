@@ -69,6 +69,20 @@ void Timers(uint8_t* trk, TimersHost& h, bool cacheA0, float dt) {
   }
 }
 
+void SetF3d0(uint8_t* trk, TimersHost& h, float x) {
+  S(trk, 0x3d0, fmax_sse(x, 0.0f));
+  if (int8_t(trk[0x76e]) < 0) return;
+  h.LockAdd(0x1c);
+  trk[0x76e] |= 0x80;
+}
+
+void SetF3d8(uint8_t* trk, TimersHost& h, float x) {
+  S(trk, 0x3d8, fmax_sse(x, 0.0f));
+  if (trk[0x76f] & 8) return;
+  h.LockAdd(0x2b);
+  trk[0x76f] |= 8;
+}
+
 float ZipLockTime(const uint8_t* trk, const abilitylock::Lock& lock) {
   const bool own = int8_t(trk[0x76e]) < 0;
   bool free = true;

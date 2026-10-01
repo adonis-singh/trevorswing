@@ -28,6 +28,7 @@ struct RecHost final : TimersHost {
     if (ibit >= bits.size()) fail("TM_Bit802_5 not recorded", frame);
     return bits[ibit++];
   }
+  void LockAdd(uint32_t) override { fail("the timers take a lock", frame); }
   void LockRelease(uint32_t index) override { released.push_back(index); }
 };
 

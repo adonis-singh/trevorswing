@@ -7,7 +7,9 @@
 #include <vector>
 
 #include "coords.h"
+#include "msm2/tracker_timers.h"
 #include "msm2/zip_target.h"
+#include "perks.h"
 #include "zip.h"
 
 namespace msm2host {
@@ -133,7 +135,7 @@ public:
     uint32_t HunterF68() override { return 0; }
     bool HunterFbc9() override { return false; }
     void SwingFailEvent() override {}
-    bool DivePerk() override { return false; }
+    bool DivePerk() override { return Perks().has(Perk::SwingLoop); }
     uint8_t TrackerFcd0() override { return 0; }
     uint8_t TrackerFcb0() override { return 0; }
     uint8_t TrackerFcc0() override { return 0; }
@@ -269,14 +271,16 @@ public:
     bool HasTracker() override { return true; }
     bool TrackerF310d0() override { return false; }  // false on every test-set call
     float TimeInState() override { return timeInState(); }
-    float TrackerF308e0() override { unhosted("0xf308e0 (TM +0x7c0 bit 28)"); }
+    float TrackerF308e0() override {
+        return msm2::tracker::ZipLockTime(reinterpret_cast<const uint8_t*>(f_.tracker), *f_.lock);
+    }
     float EntityRange(const FallEntity&) override { unhosted("0x3257000 entity range"); }
     bool StateMachineBusy() override { return false; }
 
     // ---- FallFrameEnv
     void Motion(float dt) override { JumpLocalMotion(d_, dt, tm_, frameValue(), ag_.airTime, *this); }
-    int TrackerMode() override { return 0; }  // STAND-IN: traversal tracker not ported
-    bool AbilityLocked(uint32_t) override { return false; }
+    int TrackerMode() override { return msm2::tracker::JumpState(*f_.tracker); }
+    bool AbilityLocked(uint32_t id) override { return msm2::abilitylock::Locked(*f_.lock, id, f_.now); }
     uint32_t DodgeCount() override { return 0; }
     void DodgeContinue() override { unhosted("air dodge"); }
     bool ButtonPressed(uint32_t, float) override { unhosted("air dodge button"); }
@@ -286,7 +290,9 @@ public:
     void Dodge(const Vec3&) override { unhosted("air dodge"); }
     void SendFallAction(const Vec3&) override { unhosted("air dodge"); }
     const FallMomentumConfig& MomentumConfig() override { return momentum_; }
-    void TrackerMomentum(float, float, float) override {}  // STAND-IN: traversal tracker not ported
+    void TrackerMomentum(float a, float b, float c) override {
+        msm2::tracker::FallMomentum(*f_.tracker, *f_.trackerHost, *f_.momentum, a, b, c);
+    }
     const FallDiveConfig& DiveConfig() override { return dive_; }
     bool HasFocus() override { return false; }
     void Focus(float) override {}

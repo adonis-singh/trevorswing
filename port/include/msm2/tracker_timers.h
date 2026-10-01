@@ -16,11 +16,17 @@ class TimersHost {
  public:
   virtual ~TimersHost() = default;
   virtual bool Bit802_5() = 0;                  // TM_Bit802_5 0x1138d20 on [cache+0xb8]
+  virtual void LockAdd(uint32_t index) = 0;      // [cache+0x60] vf10(index, 2, 0)
   virtual void LockRelease(uint32_t index) = 0;  // [cache+0x60] vf11(index, 2)
 };
 
 // 0xf35280(trk, dt) on the 0x780-byte tracker; nothing happens when [cache+0xa0] is null (cacheA0 false).
 void Timers(uint8_t* trk, TimersHost& h, bool cacheA0, float dt);
+
+// HTT_SetF3d0 0xf332d0(trk, x): +0x3d0 = max(x, 0) and lock 0x1c taken once (+0x76e bit 7).
+void SetF3d0(uint8_t* trk, TimersHost& h, float x);
+// HTT_SetF3d8 0xf32890(trk, x): +0x3d8 = max(x, 0) and lock 0x2b taken once (+0x76f bit 3).
+void SetF3d8(uint8_t* trk, TimersHost& h, float x);
 
 // 0xf308e0(trk): the time left on the tracker's lock 0x1c (+0x3d0) when only the tracker holds it, -1 when nobody
 // does, 1e30 when another holder does.

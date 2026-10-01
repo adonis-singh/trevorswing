@@ -12,13 +12,17 @@
 #include "dropoff.h"
 #include "hunter.h"
 #include "msm2/abilities_web_wings.h"
+#include "msm2/ability_lock.h"
 #include "msm2/attach_collider.h"
 #include "msm2/input.h"
 #include "msm2/state.h"
 #include "msm2/state_enter.h"
 #include "msm2/state_swing_proc.h"
 #include "msm2/swing.h"
+#include "msm2/tracker_timers.h"
+#include "msm2/tracker_update.h"
 #include "msm2/zip_target.h"
+#include "perks.h"
 #include "swing/arc.h"
 #include "swing/common.h"
 #include "swing/contact.h"
@@ -48,7 +52,6 @@ struct Tuning {
     alignas(16) uint8_t cfg[0x10a0];
     float heroGravity;
     bool redirect;
-    float perk;  // NaN without the SwingJumpBoostPerk
     float assist;  // game setting 0x5b
     std::vector<st::SwingJumpRedirectZone> slow, fast;
     std::vector<st::SwingJumpWindow> windows;
@@ -61,6 +64,13 @@ struct Tuning {
     float trk730;
     uint8_t graphA0[16];  // hero graph +0xa0..+0xaf
     uint8_t g81d8[16];    // globals 0x99e81d8..
+    std::vector<uint8_t> decay[4], stages;  // HeroSwingConfig +0xc18..+0xc48 and +0xc58 records
+    struct Setup {
+        alignas(16) uint8_t bytes[0x3c0];
+        std::vector<uint8_t> drag;
+    } setups[3];  // low, high, fixed
+    bool feature5a;  // 0x11392d0
+    std::vector<st::SwingMomentumStage> manualStages, autoStages;
 };
 
 std::unique_ptr<Tuning> loadTuning(const std::string& path) {
@@ -78,7 +88,7 @@ std::unique_ptr<Tuning> loadTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSTUNE01", 8) != 0) throw std::runtime_error("bad tuning magic " + path);
+    if (std::memcmp(magic, "TSTUNE02", 8) != 0) throw std::runtime_error("bad tuning magic " + path);
     auto t = std::make_unique<Tuning>();
     take(t->trk, sizeof t->trk);
     take(t->cfg, sizeof t->cfg);
@@ -86,7 +96,6 @@ std::unique_ptr<Tuning> loadTuning(const std::string& path) {
     uint8_t redirect;
     take(&redirect, 1);
     t->redirect = redirect != 0;
-    take(&t->perk, 4);
     take(&t->assist, 4);
     uint32_t n;
     take(&n, 4);
@@ -107,6 +116,30 @@ std::unique_ptr<Tuning> loadTuning(const std::string& path) {
     take(&t->trk730, 4);
     take(t->graphA0, 16);
     take(t->g81d8, 16);
+    auto records = [&](std::vector<uint8_t>& v, const uint8_t* cfg, uint32_t countOff, uint32_t stride) {
+        uint32_t n;
+        take(&n, 4);
+        if (n != *reinterpret_cast<const uint32_t*>(cfg + countOff))
+            throw std::runtime_error("tuning record count differs from its config " + path);
+        v.resize(size_t(n) * stride);
+        take(v.data(), v.size());
+    };
+    for (int i = 0; i < 4; i++) records(t->decay[i], t->cfg, 0xc20 + 0x10 * i, 0x18);
+    records(t->stages, t->cfg, 0xc60, 0x28);
+    for (auto& s : t->setups) {
+        take(s.bytes, sizeof s.bytes);
+        records(s.drag, s.bytes, 0x1d0, 0x30);
+    }
+    uint8_t feature5a;
+    take(&feature5a, 1);
+    t->feature5a = feature5a != 0;
+    std::vector<uint8_t> manual, autoStages;
+    records(manual, t->cfg, 0xdc8, sizeof(st::SwingMomentumStage));
+    records(autoStages, t->cfg, 0xdd8, sizeof(st::SwingMomentumStage));
+    t->manualStages.resize(manual.size() / sizeof(st::SwingMomentumStage));
+    std::memcpy(t->manualStages.data(), manual.data(), manual.size());
+    t->autoStages.resize(autoStages.size() / sizeof(st::SwingMomentumStage));
+    std::memcpy(t->autoStages.data(), autoStages.data(), autoStages.size());
     if (o != b.size()) throw std::runtime_error("trailing bytes in tuning file " + path);
     const auto& c = *reinterpret_cast<const st::HeroSwingConfig*>(t->cfg);
     if (c.RedirectZonesSlowCount != t->slow.size() || c.RedirectZonesFastCount != t->fast.size())
@@ -178,11 +211,13 @@ public:
           airTun_(std::move(at)),
           anim_(anim),
           air_(*airTun_, tun_->heroGravity, *reinterpret_cast<const st::FallMomentumConfig*>(tun_->cfg + 0xf40)),
-          zip_(zipPath, rng_, tracker(), trackerHost_,
-               *reinterpret_cast<const msm2::tracker::MomentumConfig*>(tun_->cfg + 0xc00)),
+          zip_(zipPath, rng_, tracker(), trackerHost_, momentumCfg()),
           wings_(wingsPath) {
         jumpEnv_.o = this;
         zipHost_.o = this;
+        trackerUpdateHost_.o = this;
+        trackerHost_.o = this;
+        timersHost_.o = this;
         std::memcpy(drv_, tun_->drv, sizeof drv_);
         std::memcpy(proc_, tun_->proc, sizeof proc_);
         std::memcpy(counters_, tun_->counters, sizeof counters_);
@@ -210,8 +245,6 @@ public:
         setActor(pos_, forward_);
         moverReset();
         moverDt_ = 0.0f;
-        fallSpeed_ = {};
-        msm2::tracker::FallSpeedUpdate(fallSpeed_, airTun_->fallSpeed, 0.0f, 0.0f);
         hunter_.reset();
         dropoff_.reset(xf_);
         air_.reset();
@@ -225,6 +258,12 @@ public:
         if (world.ray(s.pos, s.pos - kUp * 1.3f, h)) {
             groundJump_ = now_;
             air_.enterJump(airFrame());
+            // STAND-IN for TransitionGroundJump 0x110f620's tracker calls on its branch at 0x111008a with x = 0.5,
+            // the value of every plain ground jump in dev/tracker-upd-1: SetReleaseBlend(0.6x, x + 0.07),
+            // SetF3d0(0.6x), SetF3d8(0.6x).
+            msm2::tracker::SetReleaseBlend(tracker(), trackerHost_, 0.5f * 0.6f, 0.5f + 0.07f);
+            msm2::tracker::SetF3d0(tun_->trk, timersHost_, 0.5f * 0.6f);
+            msm2::tracker::SetF3d8(tun_->trk, timersHost_, 0.5f * 0.6f);
             move_ = Move::Jump;
             zip_.stateChanged(ZipState::Jump);
         } else {
@@ -261,7 +300,7 @@ public:
         tmInput();
         setActorPos(pos_);
         moverFrame();
-        msm2::tracker::FallSpeedUpdate(fallSpeed_, airTun_->fallSpeed, moverVel(false).y, moverDt_);
+        trackerFrame();
         dropoff_.collect(xf_);
         hunterFrame(dt);
 
@@ -300,6 +339,9 @@ private:
     an::SwingAnimProc& p() { return *reinterpret_cast<an::SwingAnimProc*>(proc_); }
     msm2::TraversalTracker& trk() { return *reinterpret_cast<msm2::TraversalTracker*>(tun_->trk); }
     msm2::tracker::Tracker& tracker() { return *reinterpret_cast<msm2::tracker::Tracker*>(tun_->trk); }
+    const msm2::tracker::MomentumConfig& momentumCfg() {
+        return *reinterpret_cast<const msm2::tracker::MomentumConfig*>(tun_->cfg + 0xc00);
+    }
     const msm2::HeroSwingConfig& cfg() { return *reinterpret_cast<const msm2::HeroSwingConfig*>(tun_->cfg); }
     const st::HeroSwingConfig& scfg() { return *reinterpret_cast<const st::HeroSwingConfig*>(tun_->cfg); }
     msm2::MoverStandard& mover() { return *reinterpret_cast<msm2::MoverStandard*>(mover_); }
@@ -341,7 +383,7 @@ private:
 
     // STAND-IN for the HTM input update 0x113d250 (not ported): the fields the glide start and the glide read.
     // +0x740 camera direction, +0x760 StickWorldDirection, +0x79c the stick when its magnitude (+0x7d4) is at
-    // least 0.02 else +0x740, +0x7a8 hero velocity.
+    // least 0.02 else +0x740, +0x7a8 hero velocity, +0x7c0..+0x7cf the ability lock mask 0x33cf900.
     void tmInput() {
         st::TransitionManager& t = tm();
         st::TmSet<Vec3>(t, 0x740, camForward_);
@@ -349,6 +391,9 @@ private:
         t.swingDirScale = stickMag_ >= 0.02f ? stickDir_ : camForward_;
         t.heroVel = vel_;
         t.f7d4 = stickMag_;
+        uint32_t mask[4];
+        msm2::abilitylock::Mask(lock_, mask, 4, now_);
+        std::memcpy(&t.f7c0, mask, sizeof mask);
     }
 
     // The move stick as Input_Axis 0x348aad0 averages it (msm2::input, docs/re/input.md).
@@ -404,6 +449,40 @@ private:
     }
     Vec3 moverVel(bool excludePlatform) { return st::MoverVelocity(smover(), excludePlatform); }
 
+    // HeroTraversalTracker update 0xf2f120, run after the mover with the mover's dt. STAND-IN movement mode
+    // (mover +0x716) as for the glide: 0 within 0.3 m of the ground, else 2. The HTM fields are tmInput's.
+    void trackerFrame() {
+        msm2::tracker::UpdateIn in{};
+        in.dt = moverDt_;
+        in.momentum.config = tun_->cfg;
+        for (int i = 0; i < 4; i++) in.momentum.decay[i] = tun_->decay[i].data();
+        in.momentum.stages = tun_->stages.data();
+        in.fall = airTun_->fallSpeed;
+        auto setup = [&](int i) { return msm2::tracker::SwingSetup{tun_->setups[i].bytes, tun_->setups[i].drag.data()}; };
+        in.low = setup(0);
+        in.high = setup(1);
+        in.fixed = setup(2);
+        in.dataOverride = false;
+        in.trackerSetup = {};
+        in.moverVel = moverVel(false);
+        in.moverVelNoPlatform = moverVel(true);
+        in.mover716 = groundValid_ && groundAbove_ < 0.3f ? 0 : 2;
+        in.moverHeight = groundAbove_;
+        const st::TransitionManager& t = tm();
+        const uint8_t* tb = reinterpret_cast<const uint8_t*>(&t);
+        in.tmFixedSetup = (tb[0x7ff] >> 2) & 1;
+        in.tmNoSpeedMomentum = (t.f7d0 >> 12) & 1;
+        in.tm7a8 = t.heroVel;
+        in.tm7d4 = t.f7d4;
+        in.tm760 = st::TmGet<Vec3>(t, 0x760);
+        in.tm740 = st::TmGet<Vec3>(t, 0x740);
+        in.tm802b5 = (tb[0x802] >> 5) & 1;
+        in.tmAe0 = st::TmGet<uint32_t>(t, 0xae0) != 0;
+        msm2::tracker::Update(tun_->trk, trackerUpdateHost_, in);
+        // Of the tracker frame update 0xf348e0 only its timers 0xf35280 are hosted.
+        msm2::tracker::Timers(tun_->trk, timersHost_, true, dt_);
+    }
+
     void hunterFrame(float dt) {
         HunterFrame f{};
         f.hero = xf_;
@@ -423,12 +502,13 @@ private:
 
     // ---- airborne (states Jump / Fall / SwingJump: ported OnEnter, CheckTransitions, Motion and Update)
 
-    AirFrame airFrame() const {
+    AirFrame airFrame() {
         return {now_,     dt_,       xf_,
                 vel_,     cam_,      camForward_,
                 stickDir_, stickMag_, std::fmin(std::hypot(pad_.lx, pad_.ly), 1.0f),
-                pad_.rt,  (pad_.buttons & Pad::A) != 0, mover_, fallSpeed_.terminal,
-                zip_.speedStacks(), false};
+                pad_.rt,  (pad_.buttons & Pad::A) != 0, mover_, trkF(0x154),
+                &tracker(), &trackerHost_, &momentumCfg(),
+                zip_.speedStacks(), false, &lock_};
     }
 
     void airFrame(float dt) {
@@ -645,11 +725,10 @@ private:
             if (action == msm2::zip::kActZipBlock) return false;  // STAND-IN: binding of 0x20198eae unknown
             throw std::runtime_error("zip input query for action " + std::to_string(action));
         }
-        // The zip and the jump action are both the A press. STAND-IN: MSM2 keeps the zip press after the
-        // swing jump consumes the jump action; the HeroAbilityLock zip lock (TM +0x7c0 bit 28) blocks it instead.
+        // The zip and the jump action are both the A press; consuming the jump action leaves the zip press.
         bool Pressed(uint32_t action, float window) override {
             if (action != msm2::zip::kActZip) throw std::runtime_error("zip press query for action " + std::to_string(action));
-            return o->lastJump_ != o->consumedJump_ && o->now_ - o->lastJump_ <= window;
+            return o->now_ - o->lastJump_ <= window;
         }
         void Consume(uint32_t action) override {
             if (action != 0xd69724b0) throw std::runtime_error("zip consumed action " + std::to_string(action));
@@ -660,11 +739,28 @@ private:
         }
     };
 
+    void lockAdd(uint32_t index) { msm2::abilitylock::Add(lock_, index, 2, 0.0f, now_); }
+
     struct TrackerHostImpl final : msm2::tracker::TrackerHost {
+        Ported* o = nullptr;
         void FallModeTag(uint32_t) override {}  // STAND-IN: the host's swing anim graph has no fall-mode tag
-        void ReleaseEvent() override {}         // event 0x1f: nothing in the host listens
-        // Miles' two components of class 0xb6b7910, (+8, +0xc) = (0.5, 0.5) each (dev/tracker-1).
-        float BonusSum(uint32_t) override { return 1.0f; }
+        void ReleaseEvent() override { o->lockAdd(0x1f); }
+        float BonusSum(uint32_t off) override { return Perks().momentumBonusSum(off); }
+    };
+
+    struct TrackerUpdateHostImpl final : msm2::tracker::UpdateHost {
+        Ported* o = nullptr;
+        float BonusSum(uint32_t off) override { return o->trackerHost_.BonusSum(off); }
+        bool Feature5a() override { return o->tun_->feature5a; }
+        bool UpdraftVolume(uint32_t*) override { return false; }  // no WingsuitUpdraftVolume in LS
+        void Event(uint32_t) override {}                           // updraft events: nothing in the host listens
+    };
+
+    struct TimersHostImpl final : msm2::tracker::TimersHost {
+        Ported* o = nullptr;
+        bool Bit802_5() override { return (reinterpret_cast<const uint8_t*>(&o->tm())[0x802] >> 5) & 1; }
+        void LockAdd(uint32_t index) override { o->lockAdd(index); }
+        void LockRelease(uint32_t index) override { msm2::abilitylock::Release(o->lock_, index, 2); }
     };
 
     // MSM2's registered zip points: none in LS until a generator places them.
@@ -1060,7 +1156,7 @@ private:
         w.timeInState = timeInState();
         w.position = actorPos();
         w.heroGravity = tun_->heroGravity;
-        w.jumpBoostPerk = std::isnan(tun_->perk) ? nullptr : &tun_->perk;
+        w.jumpBoostPerk = Perks().swingJumpSpeed();
         w.redirectEnabled = tun_->redirect;
         w.zonesSlow = tun_->slow.data();
         w.zonesFast = tun_->fast.data();
@@ -1172,16 +1268,17 @@ private:
 
     // ---- SwingOnExitEnv (driver OnExit 0x1330b80)
 
-    void TrackerEvent(uint32_t) override {}
-    // STAND-IN: the tuning snapshot has no momentum stage arrays (HeroSwingConfig +0xdc0/+0xdd0), so zero
-    // stages and no release momentum, as before 0x1338550 was ported.
+    void TrackerEvent(uint32_t index) override { lockAdd(index); }
     const st::SwingMomentumConfig& MomentumConfig() override {
-        static const st::SwingMomentumConfig none{};
-        return none;
+        return *reinterpret_cast<const st::SwingMomentumConfig*>(tun_->cfg + 0xda8);
     }
-    const st::SwingMomentumStage* MomentumStages(bool) override { throw std::runtime_error("no momentum stages"); }
-    float MomentumPerk() override { throw std::runtime_error("no momentum perk"); }
-    void TrackerMomentum(float, float, float, float) override {}
+    const st::SwingMomentumStage* MomentumStages(bool releaseAuto) override {
+        return (releaseAuto ? tun_->autoStages : tun_->manualStages).data();
+    }
+    float MomentumPerk() override { return Perks().swingJumpMomentum(); }
+    void TrackerMomentum(float a, float b, float c, float d) override {
+        msm2::tracker::SetMomentum(tracker(), trackerHost_, momentumCfg(), a, b, c, d);
+    }
     st::SwingLoopConfig LoopConfig() override {
         st::SwingLoopConfig c;
         std::memcpy(&c.f1028, tun_->cfg + 0x1028, 4);
@@ -1248,7 +1345,6 @@ private:
     float dt_ = 1.0f / 30.0f;
     Vec3 pos_{}, prevPos_{}, vel_{}, forward_{0, 0, 1}, disp_{};
     float moverDt_ = 0.0f;  // dt of the step that moved the hero to pos_
-    msm2::tracker::FallSpeed fallSpeed_;  // HeroTraversalTracker fall speed (0xf34660, run after the mover)
     Vec3 stickDir_{}, camForward_{0, 0, 1};
     float stickMag_ = 0, stickAngle_ = 0, camYaw_ = 0, groundAbove_ = 100.0f;
     bool grounded_ = false, steep_ = false, landReq_ = false;
@@ -1257,6 +1353,9 @@ private:
     st::SwingJumpRequest jumpStore_{};
     const st::SwingJumpRequest* jumpReq_ = nullptr;
     TrackerHostImpl trackerHost_;
+    TrackerUpdateHostImpl trackerUpdateHost_;
+    TimersHostImpl timersHost_;
+    msm2::abilitylock::Lock lock_{};  // HeroAbilityLock [cache+0x60]
     HostZip zip_;
     ZipHostImpl zipHost_;
     NoZipPoints zipPoints_;
