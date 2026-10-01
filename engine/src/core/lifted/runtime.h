@@ -26,6 +26,7 @@ uint64_t G(uint64_t rva);
 uint64_t liftCode(uint64_t p);
 #endif
 [[noreturn]] void liftBadTarget(uint64_t site, uint64_t target);
+[[noreturn]] void liftUnreached(uint64_t rva);  // lift.py --executed: an instruction no trace saw execute
 
 // Wine builtin ucrtbase math (GE-Proton 11-3), the CRT the reference game runs with: port/math and port/camera.
 float crtSinf(float x);

@@ -3,7 +3,7 @@
 
   python3 engine/tools/lift.py <rva> <c++ name> <signature> [--call RVA=STMT ...] [--icall SLOT_RVA=STMT ...]
       [--global RVA=EXPR ...] [--site CALL_INSN_RVA=STMT|@RVA,... ...] [--follow] [--check] [--open-sites] [--gs EXPR]
-      [--stack BYTES] [--probe FUNC_RVA ...] > out.inc
+      [--stack BYTES] [--probe FUNC_RVA ...] [--executed FILE] > out.inc
 
 Every instruction reachable from the entry through jumps (so chunks the obfuscation scattered and chained with jmp,
 and its fake return / fake jump patterns, see function_insns) becomes one statement over a register file
@@ -22,6 +22,9 @@ targets to lift one at a time.
 --gs EXPR: gs-relative operands (TEB fields, e.g. the TLS array at gs:[0x58]) address EXPR + displacement.
 --stack: size of the translation's private stack (default 0x2000; entry rsp 0x1000 below its top, the top 0x1000
 for stack arguments).
+--executed FILE: RVAs (hex, one per line) of the instructions a trace saw execute (tse_dump_replay / tse_ped_dump_trace
+--trace); every other instruction becomes liftUnreached(rva), which the host defines as fatal, and its calls are not
+followed. For trees too large to translate whole: the translation covers the recorded paths and stops elsewhere.
 --probe FUNC_RVA: before every instruction of that lifted function, call extern "C" liftProbe(rva, g, x) with the
 register file (differential debugging against a single-stepped original; not for engine builds).
 
@@ -267,6 +270,9 @@ class Lifter:
             if a in self.skip:
                 continue
             self.out.append(f"    // {a:x}: {i.mnemonic} {i.op_str}")
+            if self.prog.executed is not None and a not in self.prog.executed:
+                self.emit(f"liftUnreached({a:#x});")
+                continue
             if self.probe:
                 self.emit(f"liftProbe({a:#x}, g, reinterpret_cast<const uint8_t*>(x));")
             if a in self.pseudo:
@@ -781,6 +787,10 @@ def main():
             prog.gs = args[k + 1]
             k += 2
             continue
+        if flag == "--executed":
+            prog.executed = {int(x, 16) for x in open(args[k + 1]).read().split()}
+            k += 2
+            continue
         if flag == "--probe":
             prog.probes.add(int(args[k + 1], 16))
             k += 2
@@ -869,6 +879,7 @@ class Program:
         self.calls, self.icalls, self.globals, self.sites = {}, {}, {}, {}
         self.consts = {}  # rva -> (name, size)
         self.probes = set()  # --probe: function rvas
+        self.executed = None  # --executed: instruction rvas seen executing
         self.todo, self.order = [], []
         self.open_sites = False  # --open-sites: unmapped indirect calls become liftBadTarget (fatal at run time)
         self.check = False  # --check: report every function that does not translate, then fail
