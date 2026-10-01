@@ -8,6 +8,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Bit-exact float rules for everything we build: no contraction into FMA, no fast-math,
 # AVX scalar code like the original (docs/re/codegen.md).
 add_compile_options(-ffp-contract=off -fno-fast-math -mavx2 -mno-fma -O2 -Wall -Wextra)
+# Win64 only guarantees 16-byte stack alignment and mingw-gcc does not realign for 32-byte AVX spills
+# (GCC PR 54412): an aligned ymm move to the stack faults (#GP, address -1). Encode them as unaligned moves.
+if(MINGW)
+  add_compile_options(-Wa,-muse-unaligned-vector-move)
+endif()
 
 enable_testing()
 
