@@ -637,6 +637,21 @@ struct Renderer::Impl {
         return std::abs(x) <= z * th + radius * std::sqrt(1 + th * th) && std::abs(y) <= z * tv + radius * std::sqrt(1 + tv * tv);
     }
 
+    // The same four side planes, unit normals pointing inside.
+    static Frustum frustumPlanes(const Globals& g) {
+        Frustum f;
+        int k = 0;
+        for (const float* axis : {g.camRight, g.camUp}) {
+            float t = std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]), s = 1.0f / std::sqrt(1 + t * t);
+            for (float sign : {-1.0f, 1.0f}) {
+                float n[3];
+                for (int i = 0; i < 3; i++) n[i] = (t * g.camForward[i] + sign * axis[i] / t) * s;
+                f.planes[k++] = {n[0], n[1], n[2], -(n[0] * g.camPos[0] + n[1] * g.camPos[1] + n[2] * g.camPos[2])};
+            }
+        }
+        return f;
+    }
+
     void layoutTo(VkCommandBuffer cb, Target& t, VkImageLayout to, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dstStage,
                   VkAccessFlags2 dstAccess) {
         VkImageAspectFlags aspect = t.img.format == kDepth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
@@ -673,7 +688,7 @@ struct Renderer::Impl {
         std::vector<VkDrawIndexedIndirectCommand> shadow[kCascades];
         auto visible = world.visibleEntities(cam.eye);
         LightList lightList = sceneLights.build(world, visible, cam.eye, c, {tf.kf[lightFalloffVar], tf.kf[lodlightRangeVar]},
-                                                [&](Vec3 p, float r) { return inFrustum(g, p, r); });
+                                                frustumPlanes(g));
         const std::vector<DeferredLight>& lights = lightList.lights;
         uint64_t tris = 0;
         uint32_t drawnEntities = 0;

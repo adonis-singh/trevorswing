@@ -4,7 +4,6 @@
 #pragma once
 #include <array>
 #include <cstdint>
-#include <functional>
 #include <span>
 #include <vector>
 
@@ -26,6 +25,13 @@ struct LightList {
     uint32_t entity = 0, lod[3] = {};   // lod: point, spot, capsule
 };
 
+// The view frustum's four side planes, inside where n . p + d >= 0.
+struct Frustum {
+    std::array<Vec4f, 4> planes;
+    bool sphere(Vec3 c, float r) const;
+    bool box(Vec3 mn, Vec3 mx) const;  // fn_141ec1a10: the corner furthest along each plane normal
+};
+
 // Timecycle frame values the light build reads (fn_404210: [0x14481c8c0] + 0x68c, + 0x690).
 struct LightTc {
     float lightFalloffMult, lodlightRangeMult;
@@ -34,17 +40,18 @@ struct LightTc {
 class SceneLights {
 public:
     explicit SceneLights(const Cache& c);
-    // Entity lights: at most kMaxLights, the nearest by distance beyond their bounding radius (fn_3fa7b0).
-    // visible(centre, radius) is the view frustum test of fn_3ef140. LOD lights of the loaded lodlights ymaps:
-    // fn_404210's instances (diffuse only), at most kMaxLodLights per type.
+    // Entity lights: at most kMaxLights, the nearest by distance beyond their bounding radius (fn_3fa7b0). fn_3ef140
+    // does not frustum-test entity lights (their light entities come from the visibility scan, not ported); they are
+    // tested here with fn_3ef990's bounds as fn_3ef140 tests other lights (a sphere for points). LOD lights of the loaded lodlights
+    // ymaps: fn_404210's instances (diffuse only), at most kMaxLodLights per type.
     LightList build(const WorldView& world, std::span<const uint32_t> entities, Vec3 eye, const Conditions& cond, const LightTc& tc,
-                    const std::function<bool(Vec3, float)>& visible) const;
+                    const Frustum& frustum) const;
     static constexpr size_t kMaxLights = 1024;
     static constexpr uint32_t kMaxLodLights[3] = {0x200, 0x1800, 0x180};
 
 private:
-    void lodLights(const WorldView& world, Vec3 eye, const Conditions& cond, const LightTc& tc,
-                   const std::function<bool(Vec3, float)>& visible, LightList& out) const;
+    void lodLights(const WorldView& world, Vec3 eye, const Conditions& cond, const LightTc& tc, const Frustum& frustum,
+                   LightList& out) const;
     std::span<const fmt::Light> lights_;
     std::vector<uint32_t> start_;  // per drawable, CSR into lights_
     // fn_c87140 with the min flag: the minimum of the 3 x 3 min-height cells around each of the four cells nearest to

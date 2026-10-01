@@ -31,6 +31,33 @@ Vec3 rotate(const Mat34& m, Vec3 v) {
     return {m.m[0] * v.x + m.m[1] * v.y + m.m[2] * v.z, m.m[4] * v.x + m.m[5] * v.y + m.m[6] * v.z, m.m[8] * v.x + m.m[9] * v.y + m.m[10] * v.z};
 }
 
+// fn_3ef990: world box of a light (radius padded by 0.029 x radius, 0.058 for points). Spot: the cone of the outer
+// angle around dir, apex moved back by the pad, per axis cos(clamp(acos(d) -+ angle)) (std::acos / std::cos for the
+// game's polynomial approximations). Capsule: the segment grown by the padded radius.
+void lightBox(uint8_t type, Vec3 p, Vec3 d, float radius, float outerDeg, float extent, Vec3& mn, Vec3& mx) {
+    float pad = (type == kPoint ? 0.058f : 0.029f) * radius, r = radius + pad;
+    if (type == kSpot) {
+        float th = outerDeg * 0.017453292f, R = r + pad;
+        const float dv[3] = {d.x, d.y, d.z}, pv[3] = {p.x - pad * d.x, p.y - pad * d.y, p.z - pad * d.z};
+        float lo[3], hi[3];
+        for (int i = 0; i < 3; i++) {
+            float a = std::acos(std::clamp(dv[i], -1.0f, 1.0f));
+            lo[i] = std::cos(std::clamp(a + th, 1.5707964f, 3.1415927f)) * R + pv[i];
+            hi[i] = std::cos(std::clamp(a - th, 0.0f, 1.5707964f)) * R + pv[i];
+        }
+        mn = {lo[0], lo[1], lo[2]}, mx = {hi[0], hi[1], hi[2]};
+        return;
+    }
+    if (type == kCapsule && extent > 0.0f) {
+        Vec3 a = {p.x + d.x * extent * 0.5f, p.y + d.y * extent * 0.5f, p.z + d.z * extent * 0.5f};
+        Vec3 b = {p.x - d.x * extent * 0.5f, p.y - d.y * extent * 0.5f, p.z - d.z * extent * 0.5f};
+        mn = {std::min(a.x, b.x) - r, std::min(a.y, b.y) - r, std::min(a.z, b.z) - r};
+        mx = {std::max(a.x, b.x) + r, std::max(a.y, b.y) + r, std::max(a.z, b.z) + r};
+        return;
+    }
+    mn = {p.x - r, p.y - r, p.z - r}, mx = {p.x + r, p.y + r, p.z + r};
+}
+
 // fn_3fff40: on/off by the hour bits of timeFlags, cross-fading over the last minute of the hour before a change.
 float timeFade(uint32_t timeFlags, const Conditions& c) {
     int h = c.hour, next = (h + 1) % 24;
@@ -102,6 +129,18 @@ bool flashiness(uint8_t pattern, float x, float y, uint32_t timer, float& fade) 
 
 }  // namespace
 
+bool Frustum::sphere(Vec3 c, float r) const {
+    for (const auto& n : planes)
+        if (n[0] * c.x + n[1] * c.y + n[2] * c.z + n[3] < -r) return false;
+    return true;
+}
+
+bool Frustum::box(Vec3 mn, Vec3 mx) const {
+    for (const auto& n : planes)
+        if ((n[0] < 0.0f ? mn.x : mx.x) * n[0] + (n[1] < 0.0f ? mn.y : mx.y) * n[1] + (n[2] < 0.0f ? mn.z : mx.z) * n[2] + n[3] < 0.0f) return false;
+    return true;
+}
+
 SceneLights::SceneLights(const Cache& c)
     : lights_(c.drawables.get<fmt::Light>("lights")),
       lod_(c.world.get<fmt::LodLight>("lodlights")),
@@ -119,7 +158,7 @@ SceneLights::SceneLights(const Cache& c)
 }
 
 LightList SceneLights::build(const WorldView& world, std::span<const uint32_t> entities, Vec3 eye, const Conditions& cond,
-                             const LightTc& tc, const std::function<bool(Vec3, float)>& visible) const {
+                             const LightTc& tc, const Frustum& frustum) const {
     std::vector<std::pair<float, DeferredLight>> list;
     for (uint32_t ei : entities) {
         const auto& e = world.entities[ei];
@@ -155,12 +194,12 @@ LightList SceneLights::build(const WorldView& world, std::span<const uint32_t> e
             float radius = at.falloff;
             float falloffExp = at.falloffExponent == 0.0f ? 1e-6f : at.falloffExponent;
             Vec3 dir{0, 0, 1}, tan{0, 1, 0};
-            float cosInner = 0, cosOuter = 0, extent = 0;
+            float cosInner = 0, cosOuter = 0, extent = 0, outerDeg = 0;
             if (type == kSpot) {
-                float outer = at.coneOuterAngle < 1.0f ? 1.0f : std::min(at.coneOuterAngle, 89.0f);
-                float inner = at.coneInnerAngle < 1.0f ? 1.0f : std::min(at.coneInnerAngle, outer - 1.0f);
+                outerDeg = at.coneOuterAngle < 1.0f ? 1.0f : std::min(at.coneOuterAngle, 89.0f);
+                float inner = at.coneInnerAngle < 1.0f ? 1.0f : std::min(at.coneInnerAngle, outerDeg - 1.0f);
                 cosInner = std::cos(inner * 0.017453292f);
-                cosOuter = std::cos(outer * 0.017453292f);
+                cosOuter = std::cos(outerDeg * 0.017453292f);
             }
             if (type == kCapsule) extent = at.extent[0];
             if (type == kSpot || type == kCapsule) dir = toWorldDir(at.direction), tan = toWorldDir(at.tangent);
@@ -183,7 +222,13 @@ LightList SceneLights::build(const WorldView& world, std::span<const uint32_t> e
             if ((flags & LF::Exterior) || at.lightFadeDistance != 0) intensity *= std::min(fades[0], 1.0f);  // entity alpha 255
             float bound = radius + (type == kCapsule ? extent * 0.5f : 0.0f);
             bound = bound * (type == kPoint ? 0.058f : 0.029f) * (type == kSpot ? 2.0f : 1.0f) + bound;
-            if (!visible(pos, bound)) continue;
+            if (type == kPoint) {
+                if (!frustum.sphere(pos, bound)) continue;
+            } else {
+                Vec3 mn, mx;
+                lightBox(type, pos, dir, radius, outerDeg, extent, mn, mx);
+                if (!frustum.box(mn, mx)) continue;
+            }
 
             // fn_3820e0 + fn_3dca50: deferredLightParams
             DeferredLight dl{};
@@ -221,7 +266,7 @@ LightList SceneLights::build(const WorldView& world, std::span<const uint32_t> e
     out.lights.reserve(list.size());
     for (auto& [d, l] : list) out.lights.push_back(l);
     out.entity = static_cast<uint32_t>(out.lights.size());
-    lodLights(world, eye, cond, tc, visible, out);
+    lodLights(world, eye, cond, tc, frustum, out);
     return out;
 }
 
@@ -254,8 +299,8 @@ float SceneLights::lodRangeScale(Vec3 eye) const {
     return (t < 0.0f ? 0.0f : std::min(1.0f, t)) * (2.0f - 1.0f) + 1.0f;
 }
 
-void SceneLights::lodLights(const WorldView& world, Vec3 eye, const Conditions& cond, const LightTc& tc,
-                            const std::function<bool(Vec3, float)>& visible, LightList& out) const {
+void SceneLights::lodLights(const WorldView& world, Vec3 eye, const Conditions& cond, const LightTc& tc, const Frustum& frustum,
+                            LightList& out) const {
     // per category (CDistantLODLight.category: small, medium, large): distance 0x1428886d8, fade length 0x1428886e4
     constexpr float kDist[3] = {250.0f, 750.0f, 2500.0f}, kFadeLen[3] = {50.0f, 100.0f, 50.0f};
     float rangeScale = lodRangeScale(eye);
@@ -275,7 +320,7 @@ void SceneLights::lodLights(const WorldView& world, Vec3 eye, const Conditions& 
             df *= t * t;
         }
         // the visible list (built by a job launched from fn_314200, not traced) is taken as: in the frustum, faded in
-        if (!(df > 0.0f) || !visible(pos, radius)) continue;
+        if (!(df > 0.0f) || !frustum.sphere(pos, radius)) continue;
         int slot = type == kPoint ? 0 : type == kSpot ? 1 : type == kCapsule ? 2 : -1;
         if (slot < 0) fatal("LOD light type " + std::to_string(type));
         if (out.lod[slot] == kMaxLodLights[slot]) continue;
