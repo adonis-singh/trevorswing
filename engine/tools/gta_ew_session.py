@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """engine-world's GTA recording session with the TrevorSwingRE hook DLL (gta-re/session.py's start/reset/stop under
 the gta5 lock owner engine-world): loads frame, loco, phys, mover, clipeval and pedphys specs, records the locomotion
-pads of gta-re/pads/testset as data/recordings/gta/ew_<pad> with the wanted level held at 0, fetches the page
-snapshot, puts write watchpoints on the ped's ground contact and on the ped physics inputs (WATCH, into data/engine/re/pedwatch.txt), stops the game.
+pads of gta-re/pads/testset as data/recordings/gta/ew_<pad> with the wanted level held at 0, puts write watchpoints
+on the ped's ground contact, fetches the page snapshot, puts write watchpoints on the ped physics inputs (WATCH, into
+data/engine/re/pedwatch.txt), stops the game.
 
   python3 engine/tools/gta_ew_session.py [pad ...] [rayset.json ...]
       pads default to walk_stop run_stop sprint_stop turns terrain; each rayset is fired after the snapshot
       (gta_rays.py run) into data/engine/rays/<rayset>_session/rays_gta.tsv
+  python3 engine/tools/gta_ew_session.py --watch
+      only the watchpoints (no pads, no snapshot)
 """
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -129,10 +133,18 @@ def last_iterator(name):
     return it
 
 
-def contact_watch(name="terrain", ms="1500"):
-    """Write watchpoints on the ped's ground contact while it stands after pad <name>: the manifold of the last
-    recorded pp_impacts call (its contact count +0xfc) and its first contact (normal +0x50), to find the simulator
-    code that makes them; lines 'manifold+0xfc' and 'contact0+0x50' in data/engine/re/pedwatch.txt."""
+def contact_watch(ms="1500"):
+    """Write watchpoints on the ped's ground contact while it stands: the current manifold (iterator +0x10, a pool
+    object; the iterator's lists are rebuilt each step) of the last pp_impacts call in 60 recorded idle frames (its
+    contact count +0xfc) and its first contact (normal +0x50), to find the simulator code that makes them; lines
+    'manifold+0xfc' and 'contact0+0x50' in data/engine/re/pedwatch.txt."""
+    session.reset()
+    ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
+    ctl.send("rec_start", "ew_contact")
+    ctl.send("wait_frames", "60")
+    ctl.send("rec_stop")
+    it = last_iterator("contact")
+    shutil.rmtree(REPO / "data/recordings/gta/ew_contact")
     base = int(ctl.send("base").split()[1], 16)
 
     def expr(a):
@@ -141,9 +153,7 @@ def contact_watch(name="terrain", ms="1500"):
     def peek8(a):
         return struct.unpack("<Q", bytes.fromhex(ctl.send("peek", expr(a), "8").split()[2]))[0]
 
-    it = last_iterator(name)
-    lists, (n_a,) = struct.unpack_from("<QQ", it, 0), struct.unpack_from("<i", it, 0x2c)
-    m = peek8(lists[0] if n_a > 0 else lists[1])
+    m = struct.unpack_from("<Q", it, 0x10)[0]
     inst = struct.unpack("<Q", bytes.fromhex(ctl.send("peek", f"{PED}+0x30", "8").split()[2]))[0]
     pair = (peek8(m + 0xa0), peek8(m + 0xa8))
     print(f"manifold {m:#x} insts {pair[0]:#x} {pair[1]:#x}, ped inst {inst:#x}", flush=True)
@@ -187,7 +197,9 @@ def watch(ms="1500"):
 def main():
     args = sys.argv[1:]
     rays = [Path(a) for a in args if a.endswith(".json")]
-    pads = [a for a in args if not a.endswith(".json")] or ["walk_stop", "run_stop", "sprint_stop", "turns", "terrain"]
+    watch_only = "--watch" in args
+    pads = [] if watch_only else [a for a in args if not a.endswith(".json")] or \
+        ["walk_stop", "run_stop", "sprint_stop", "turns", "terrain"]
     session.OWNER = OWNER
     session.ENV = dict(os.environ, GTA_OWNER=OWNER)
     try:
@@ -211,8 +223,9 @@ def main():
             ctl.send("script", str(PADS / f"{n}.pad"))
             ctl.send("wait_script", timeout=600)
             print(n, ctl.send("rec_stop"), flush=True)
-        fetch_snapshot(pads)
         contact_watch()
+        if pads:
+            fetch_snapshot(pads)
         for r in rays:
             out = REPO / "data/engine/rays" / f"{r.stem}_session"
             out.mkdir(parents=True, exist_ok=True)

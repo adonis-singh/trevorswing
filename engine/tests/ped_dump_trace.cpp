@@ -94,6 +94,13 @@ void on_segv(int, siginfo_t* si, void* ctx) {
     siglongjmp(g_callJmp, 1);
 }
 
+// An integer division by zero on zero-filled missing data ends the call as a fault at address 0.
+void on_fpe(int, siginfo_t*, void* ctx) {
+    g_faultRip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
+    g_faultAddr = 0;
+    siglongjmp(g_callJmp, 1);
+}
+
 // A call running longer than kCallSeconds (kTraceCallSeconds single-stepped) ends as a fault at the instruction it
 // was on, address kHangAddr.
 constexpr unsigned kCallSeconds = 2, kTraceCallSeconds = 30;
@@ -827,6 +834,10 @@ int main(int argc, char** argv) {
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
     sigaction(SIGSEGV, &sa, nullptr);
     sigaction(SIGBUS, &sa, nullptr);
+    struct sigaction sf = {};
+    sf.sa_sigaction = on_fpe;
+    sf.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
+    sigaction(SIGFPE, &sf, nullptr);
     struct sigaction st = {};
     st.sa_sigaction = on_trap;
     st.sa_flags = SA_SIGINFO | SA_ONSTACK;
