@@ -1,4 +1,4 @@
-# GTA V Enhanced player locomotion: per-frame update (located; stick input, stick → desired MBR, current MBR and MBR setter ported and verified)
+# GTA V Enhanced player locomotion: per-frame update (located; stick input, stick → desired MBR, current MBR, MBR setter and move-network parameters ported and verified; on-foot move network decoded)
 
 RVAs are in `GTA5_Enhanced.exe` 1.0.1158.13; structure offsets are in `structures.md`.
 
@@ -310,19 +310,47 @@ Inside `moving`:
 - **Run state** (entry flag `Running`). The run/sprint BlendN by speed: run weight = 1 for speed ≤ 2/3, else 3 − 3·speed;
   sprint weight = 3·speed − 2. So MBR 2 is pure run and MBR 3 is pure sprint. The direction blend uses
   breakpoints 0.15/0.39/0.5/0.61/0.85 and 0.35/0.5/0.65.
-- Clip rate and phase are code parameters: rate id 0x47d4ef4 (0x190ca90: an angle-dependent factor × task+0x250),
-  phase id 0x47d4f5c. All clips come from the ped's variable clip set `default` (for Trevor `move_p_m_two`:
+- Clip rate and phase are code parameters: rate id 0x47d4ef4, phase id 0x47d4f5c. All clips come from the ped's variable clip set `default` (for Trevor `move_p_m_two`:
   idle, idle_intro, walk, run, sprint; the turn and start/stop clips come from the clip set's fallbacks).
 
 Operator programs: `PushParameter p; Remap[min,max]{ranges}; Finish` writes node parameter (index, id, extra = child).
 Remap is piecewise linear in the clamped input t: for the first range with t ≤ Percent, output = Min + Length·t.
 This is read from the data and not yet checked against the exe.
 
+**Per-frame parameters (recorded, `mvparams.spec`; `gta-re/mv_rec.py <session> sites|frames`).**
+- 0x190ca90 runs every frame. It sends:
+  - the clip rate (ids 0x47d4ef0 and 0x47d4ef4);
+  - `Running` (0x47d504c), which is task+0x2b0 bit 1, i.e. |MBR| ≥ 1.5 from 0x190c530;
+  - about ten flags that stay constant on foot.
+- 0x190afe0, the `moving` update, sends `Speed`, `desiredspeed`, `Direction`, `DesiredDirection` and
+  id 0x47d4f60 each frame.
+- The triggers `start_moving`, `moving` and `stop_moving` and the start and stop directions are sent once per
+  state change.
+
+The parameter computations are ported in `port-gta/src/mv_params.cpp`:
+
+- **`gta::MovingParams`** (0x190afe0, the part before its state logic):
+  - `Speed` = k · ped+0x588 with k = 0x3eaaaaab. It is not sent when task+0x2b2 bit 1 is set.
+  - `desiredspeed` = min(ped+0x5a4, |ped+0x590|) · sign(ped+0x590) · k.
+  - `DesiredDirection` = f(vf+0x330 = 0x18f1720) and `Direction` = f(task+0x220), with
+    f(a) = 0.5 − 0.5·clamp(a/π, −1, 1).
+  - id 0x47d4f60 = task+0x278, which approaches 1 at 4/s once |task+0x220| has stayed below 0.1 for 0.2 s
+    (task+0x228 counts that time), and approaches 0 at 4/s otherwise. The value is held while task+0x2b2 bit 6
+    is set.
+  - When ped+0x1128 bit 6 is set and |heading| > 0.1, task+0x228 uses the timestep at .data 0x2e97274 instead of
+    the one at 0x42f3950, and the function sets ped+0x1143 bit 6.
+- **`gta::ClipRate`** (0x190ca90) = ped+0x5e4 · 0xd7de60(ped+0x10a8) · task+0x24c · task+0x254 · task+0x258 ·
+  *[task+0x298]. The 0xd7de60 factor applies only when ped+0x10a8 is set, and the last one only when task+0x298
+  is set. Multiplied by task+0x250, the same value is sent as id 0x47d4ef4.
+  - The lean factor after it (task+0x240, task+0x2b0 bits 30, 31 and 6) is gated by 0x1bb0. That is an
+    obfuscated thunk chain ending in `xor eax, eax` and a return, so it is always 0 and the factor never applies.
+  - In the test set ped+0x5e4 is always 1, so the rate variation (0.81–1.19) comes from 0xd7de60.
+
 ## Open
 
-- Move network: the per-frame parameter values (recorder spec `gta-re/hook/specs/mvparams.spec`, not yet run),
-  the rate/phase code 0x190ca90, the Remap/transition semantics in the exe, and the clip-set fallback chain of
-  `default`.
+- Move network: the code-side state logic of 0x190afe0 (when it sends stop or turn triggers), the other state
+  updates (start 0x190a8c0, stop 0x190bd80, idle), the Remap/transition semantics in the exe, and the clip-set
+  fallback chain of `default`.
 - 0x1b610b0 (how the desired velocity ped+0x300 reaches the physics collider) and the simulator internals.
 - `SetMoveBlendRatio` vector mode is covered by ts_strafe_armed (823 calls); the keep-forward flag and the
   clamps are ported but not exercised by the test set.
@@ -334,7 +362,7 @@ This is read from the data and not yet checked against the exe.
 
 - `port-gta/` holds the ported functions; `tests/gta/` the tests (`tests/gta/testset.txt`, 9 sessions,
   `data/recordings/gta/ts_*`, recorded by `gta-re/record_testset.py` from `gta-re/pads/testset/*.pad`, specs frame,
-  loco, mbr, phys, mover, stickmbr; re-recorded 10-01 01:53).
+  loco, mbr, phys, mover, stickmbr, curmbr, mvparams, mvcalc; re-recorded 10-01 03:33–03:36).
 - `gta_io_norm` (0x6d7ee0 `ioValue::GetNorm` → `gta::IoValue_GetNorm`): 173,520 calls, 0 mismatches, bit for bit.
   Coverage: 10,240 deadzone remaps, 14,746 results at ±1, 31,691 non-zero inputs zeroed by the deadzone, 116,843 zero.
 - `gta_mbr_set` (0xd692d0 `SetDesiredMoveBlendRatio` → `gta::SetMoveBlendRatio`): 286,580 checks (x and y),
@@ -361,5 +389,15 @@ This is read from the data and not yet checked against the exe.
 
   Coverage: 523 rising, 512 falling, 5,774 at target; 1,005 calls moved the value. The early return, 0x190f570,
   0xc6b6f0, keep, the 0.5 rate scale and auto-move never occur in the test set.
+- `gta_mv_params` (0x190afe0 parameters → `gta::MovingParams`, 0x190ca90 rate → `gta::ClipRate`; specs mvparams +
+  mvcalc, re-recorded 10-01 03:33–03:36): 75,731 checks, 0 mismatches on all 9 sessions. Each `moving` call checks the
+  five SetFloat values in its bracket, task+0x228/+0x278 and ped+0x1143 bit 6 after the call. Each rate check
+  compares both rate SetFloats.
+
+  Coverage: 3,233 `moving` calls (245 rise, 72 fall, 2,916 at the same value; 3,196 desired speed below the limit,
+  6 capped, 31 zero) and 6,809 rate calls (all with ped+0x10a8; 679 with lean flags that the 0x1bb0 gate switches
+  off). The alternate timestep, a held task+0x278 and a skipped `Speed` never occur.
+
+  Mutations: k = 0.333333f gives 6,435 mismatches; a rise rate of 3.9 instead of 4 gives 474.
 - The GTA recorder has the MSM2 `callers` filter and a `when <expr> == <expr>` filter (`gta-re/hook/README.md`),
   so hooks on hot helpers record only one call site and only the player.

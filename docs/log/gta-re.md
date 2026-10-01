@@ -22,10 +22,11 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   - `gta/input.h`: `IoValue_GetNorm` = 0x6d7ee0 and `SetMoveBlendRatio` = 0xd692d0;
   - `gta/stick_mbr.h`: `StickToDesiredMbr` = 0x18c1b90, with the sub-calls behind the `StickMbrCalls` interface.
   - `gta/cur_mbr.h`: `UpdateCurrentMbr` = 0x19087f0 (player), sub-calls behind `CurMbrCalls`.
+  - `gta/mv_params.h`: `MovingParams` (0x190afe0 move-network floats) and `ClipRate` (0x190ca90).
 
-  Tests `tests/gta/gta_io_norm`, `gta_mbr_set`, `gta_stick_mbr` and `gta_cur_mbr` run on `tests/gta/testset.txt`
-  (9 sessions `ts_*`, re-recorded 10-01 03:05-03:08 with `stickmbr.spec` and `curmbr.spec`). All pass bit for bit:
-  173,527, 292,064, 26,291 and 47,663 checks.
+  Tests `tests/gta/gta_io_norm`, `gta_mbr_set`, `gta_stick_mbr`, `gta_cur_mbr` and `gta_mv_params` run on
+  `tests/gta/testset.txt` (9 sessions `ts_*`, re-recorded 10-01 03:33-03:36 with every spec incl. `mvparams.spec`
+  and `mvcalc.spec`). All pass bit for bit: 173,520, 277,694, 26,293, 47,663 and 75,731 checks.
   Coverage gaps:
   - `gta_mbr_set` covers vector mode; `keep_y` and the clamps are uncovered.
   - `gta_stick_mbr` does not cover the pi+0x1060 hold, auto-move, keyboard or vector MBR.
@@ -39,7 +40,17 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 - `session.py stop` and `record_testset.py` exit unless gta-re holds the gta5 lock. On 10-01 02:21 a failed start
   piped into `tail` let the cleanup kill the gta workstream's booting game. Check exit codes and don't pipe start.
 - **Docs.** `docs/re-gta/protection.md`, `structures.md`, `locomotion.md` (stick → MBR, motion-task states,
-  physics slicing, mover extraction, jump rule).
+  physics slicing, mover extraction, jump rule, move network).
+- **Move network.** The on-foot network is `onfoothuman.mrf`. Tools:
+  - `gta-re/mrftool` (CodeWalker; `list`/`grep`/`dump`/`clipnames`, built to `data/gta-re/bin/mrftool`);
+  - `gta-re/mrf_summary.py` (named outline, `data/gta-re/mrf/onfoothuman.txt`);
+  - `gta-re/mrf_names.txt` (joaat-confirmed names);
+  - `gta-re/mv_rec.py` (recorded params).
+
+  The parameter ids are in `data/gta-re/mv_ids.txt`, from the initializer 0x19f5d90. 0x1bb0 is an obfuscated
+  stub that returns 0.
+- boot.py failed twice (10-01 03:23, 03:31) with 'gameplay camera not rendering' while the game was fine; after
+  `session.py reset` the session works. Reported to the gta workstream.
 - **Speech.** `docs/re-gta/speech.md`: fall scream trigger and line choice, landing grunt and interrupt, get-up and
   near-miss lines, and the verified native calls for the host.
   - Tools: specs `speech`/`fall`/`nearmiss`; `fall_rec.py`, `speech_rec.py` (decoder), `speech_native.py`.
@@ -48,7 +59,8 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   `ts_terrain`, `ts_turns`, `ts_walk_stop`, `ts_jump`, `ts_strafe`; jump-check probes `jump_tap_idle`,
   `jump_tap_walk`; older `loco_basic_002` (reference), `loco_basic_001`, `jump_probe_001`.
 - **Open.**
-  - Move-network MBR → clip weights and phases (input of the mover blend); clip data via CodeWalker.
+  - Move network: the code-side state logic of 0x190afe0 (stop/turn triggers), the start/stop/idle state updates,
+    and the exe's Remap/transition semantics. An evaluator of the `moving` subgraph for the engine is not written.
   - 0x1b610b0 (desired velocity → collider) and the simulator internals.
   - `SetMoveBlendRatio` keep-forward flag and clamps are not covered by any session.
   - A port of 0x15c7340 mover extraction needs AMD `rcpps` emulation to be bit exact.
@@ -57,8 +69,9 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 - **Next.**
   - Port 0x15c7340 (mover extraction) against `mover.spec` recordings; the recorded frame buffer is not dumped yet
     (add a dump of the two DOF values at buffer+offset).
-  - The move network's MBR → clip weights (row 3 of PENDING): what CTaskMotionPed state 4 writes into the move
-    network from ped+0x584.
+  - A MoVE evaluator for the `moving` subgraph of onfoothuman.mrf (walk/run state switch, run/sprint BlendN,
+    direction remaps, tag-synced crossfades) driven by the ported parameters, for the engine (engine-world owns
+    engine/anim). First check Remap and transition semantics against the exe.
   - `record_testset.py` sends `<pad>.gtactl` lines to the gta plugin after the reset (used for the pistol in
     `strafe_armed`).
 

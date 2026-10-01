@@ -111,11 +111,11 @@ Test set: 18 sessions, 15 Miles (midtown save) and 3 Peter (`corners_turns`, `hi
 
 | Part | Status | Notes |
 |---|---|---|
-| GTA oracle recorder | done | gta-re `TrevorSwingRE.asi` (with `callers` filter); locomotion ports `gta_io_norm` 173,527, `gta_mbr_set` 292,064, `gta_stick_mbr` 26,291 and `gta_cur_mbr` 47,663 checks exact on 9 GTA sessions |
+| GTA oracle recorder | done | gta-re `TrevorSwingRE.asi` (with `callers` filter); locomotion ports `gta_io_norm` 173,520, `gta_mbr_set` 277,694, `gta_stick_mbr` 26,293, `gta_cur_mbr` 47,663 and `gta_mv_params` 75,731 checks exact on 9 GTA sessions (re-recorded 10-01 03:33) |
 | 1. World: downtown from player's RPFs → `.tsc` cache | done | 75,785 entities, 31,545 textures; collision equal to Phase 1 on 6,712 records |
 | 2. Renderer (deferred from GTA shader bytecode, CSM, sky, fog, tonemap) | in progress | timecycle constants 339,633 values 0 differences; oracle shots 132 PNGs exist (`data/gta/oracle_shots/`), diff not run; clouds, lamps, water, tree billboards missing |
 | Engine collision queries (BVH, GTA include flags) + traversal host in engine | in progress | engine-world claim (board 01:38) |
-| 3. Player locomotion + ycd playback/blending | located | `docs/re-gta/locomotion.md` (velocity from animation); stick → desired → current MBR (0x6d7ee0, 0x18c1b90, 0x19087f0, 0xd692d0) ported and exact on the 9 ts_* sessions; MBR → clip weights open |
+| 3. Player locomotion + ycd playback/blending | located | `docs/re-gta/locomotion.md` (velocity from animation); stick → desired → current MBR (0x6d7ee0, 0x18c1b90, 0x19087f0, 0xd692d0) and the move-network parameters (Speed, desiredspeed, Direction, DesiredDirection, clip rate: 0x190afe0, 0x190ca90; `gta_mv_params` 75,731 checks) ported and exact on the 9 ts_* sessions; on-foot network `onfoothuman.mrf` decoded (walk→run state switch at MBR 1.5, run/sprint blend by speed; `docs/re-gta/locomotion.md` Move network); network evaluator for the engine not started |
 | 4. Vehicles, traffic AI | not started | |
 | 5. Pedestrians, reactions, ragdoll | not started | |
 | 6. Police/wanted, weather, day-night, ambient audio | not started | |
