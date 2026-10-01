@@ -303,9 +303,13 @@ static_assert(offsetof(SwingLocal, stateFlags) == 0xe8 && offsetof(SwingLocal, m
 struct TransitionManager {
   uint8_t pad0[0xa0];
   double stateTime;  // +0xa0 actor time of the last state change (TransitionSwing: p.minAge)
-  uint8_t pada8[0x700 - 0xa8];
+  uint8_t pada8[0x6f0 - 0xa8];
+  Vec3 up;           // +0x6f0 hero up axis
+  uint8_t pad6fc[4];
   Vec3 facing;       // +0x700 TransitionSwingJump: direction used when the release velocity is ~0
-  uint8_t pad70c[0x720 - 0x70c];
+  uint8_t pad70c[4];
+  Vec3 pos;          // +0x710 hero position
+  uint8_t pad71c[0x720 - 0x71c];
   Mat4 cam;          // +0x720 camera matrix (TransitionGroundJump's stick cone)
   Vec3 stick;        // +0x760 stick direction in the world
   uint8_t pad76c[0x778 - 0x76c];
@@ -320,17 +324,23 @@ struct TransitionManager {
   uint8_t pad7c8[0x7d0 - 0x7c8];
   uint32_t f7d0;     // +0x7d0 TransitionSwingJump flag bits 12, 13, 19
   float f7d4;        // +0x7d4 TransitionSwing: > 0.1 enables the upward-speed limit
-  uint8_t pad7d8[0x7ff - 0x7d8];
+  uint8_t pad7d8[0x7e8 - 0x7d8];
+  float f7e8;        // +0x7e8 TransitionJumpDownFromLedge: negative with +0x7ff bit 0 keeps the first anim
+  uint8_t pad7ec[0x7ff - 0x7ec];
   uint8_t f7ff;      // +0x7ff bit 2: TransitionSwingJump blend 0.1 instead of 0.25
   uint8_t f800;      // +0x800 bit 0: 0x1138820
   uint8_t pad801;
-  uint8_t f802;      // +0x802 bit 5: 0x1138d20 (swing held in assist mode)
+  uint8_t f802;      // +0x802 bit 5: 0x1138d20 (swing held in assist mode); bit 6: free-run launch from the ground
   uint8_t f803;      // +0x803 bit 0: swing start blocked
   uint8_t pad804[0x844 - 0x804];
   uint8_t f844, f845;  // +0x844 with +0x845: TransitionGroundJump forces type 1; +0x845 alone counts as a press
   uint8_t pad846[0xa8c - 0x846];
   uint32_t fa8c;     // +0xa8c zeroed by TransitionGroundJump flag 2
-  uint8_t pada90[0xae7 - 0xa90];
+  uint8_t pada90[0xa98 - 0xa90];
+  float fa98;        // +0xa98 raised to 0.1 by the jump-down dismount
+  uint8_t pada9c[0xad8 - 0xa9c];
+  double fad8;       // +0xad8 now + 2 after a free-run launch from the ground (vf102)
+  uint8_t padae0[0xae7 - 0xae0];
   uint8_t fae7;      // +0xae7 TransitionGroundJump flag 0x8000: limit the stick to 45 degrees of the camera
   uint8_t pade8[0xb20 - 0xae8];
   double failTime;   // +0xb20 TransitionSwing: time of the last swing-fail event (stores now - previous)
@@ -349,6 +359,9 @@ struct TransitionManager {
   uint8_t padba8[0xbc0 - 0xba8];
 };
 static_assert(offsetof(TransitionManager, stateTime) == 0xa0 && offsetof(TransitionManager, facing) == 0x700 &&
+              offsetof(TransitionManager, up) == 0x6f0 && offsetof(TransitionManager, pos) == 0x710 &&
+              offsetof(TransitionManager, f7e8) == 0x7e8 && offsetof(TransitionManager, fa98) == 0xa98 &&
+              offsetof(TransitionManager, fad8) == 0xad8 &&
               offsetof(TransitionManager, cam) == 0x720 && offsetof(TransitionManager, stick) == 0x760 &&
               offsetof(TransitionManager, f7c4) == 0x7c4 && offsetof(TransitionManager, f844) == 0x844 &&
               offsetof(TransitionManager, fa8c) == 0xa8c && offsetof(TransitionManager, fae7) == 0xae7 &&

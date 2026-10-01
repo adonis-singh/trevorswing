@@ -9,5 +9,5 @@ target_sources(msm2port PRIVATE swing_autorelease.cpp swing_release_anim.cpp swi
 target_sources(msm2port PRIVATE tm_input.cpp)
 target_sources(msm2port PRIVATE air_onexit.cpp)
 target_sources(msm2port PRIVATE tm_update.cpp)
-target_sources(msm2port PRIVATE wall_attach_jump.cpp ground_jump.cpp)
+target_sources(msm2port PRIVATE wall_attach_jump.cpp ground_jump.cpp jump_down.cpp)
 target_sources(msm2port PRIVATE sprint_mount.cpp)
