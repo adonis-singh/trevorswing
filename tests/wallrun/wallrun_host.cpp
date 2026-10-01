@@ -9,7 +9,9 @@
 // keeps the stick into the face and taps A low on it, with the roof edge far above: HeroStateWallRunJump hops up
 // the face and lands back in the wall run. A fourth run goes up the same face under a slab standing 1.5 m out at
 // the top, whose front edge is the ledge: the wall run's ToLedge exit (probe contour 2) climbs it in
-// HeroStateWallRunToLedge, on the hero graph's ToLedge clip, until the exit to JumpOverLedge.
+// HeroStateWallRunToLedge, on the hero graph's ToLedge clip, until the exit to JumpOverLedge. A fifth run crawls up
+// the face: the crawl's TransitionWallRun (flags 0x200) asks for HeroStateWallCrawlToWallRun, the probe runs on
+// that state's basis, and its vf22 re-enters the wall run.
 // Usage: wallrun_host <tuning .twr> <buttons .tbc> <box ledge .tslp> <overhang ledge .tslp> <hero graph dir>
 //        (the ledge files from tests/wallrun/gen_box_ledge.py, the graph from data/anim/graph)
 #include <stdexcept>
@@ -266,6 +268,94 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
   return r;
 }
 
+struct CrawlRun {
+  int requestFrame = -1;  // first frame requestFromCrawl answered
+  HostWallRun::CrawlToWallRun q{};
+  float wallTime = -1.0f;  // probe wallTime after the ToWallRun frames
+  bool entered = false;    // reenter() left the wall run active
+  int wallFrames = 0;
+  float startY = 0, topY = 0, maxZ = -1e30f;
+};
+
+struct ReentryCapture final : msm2::wallrun::WallRunReentryCalls {
+  msm2::wallrun::WallRunReentry q{};
+  bool RequestWallRun(const msm2::wallrun::WallRunReentry& r) override {
+    q = r;
+    return true;
+  }
+};
+
+// A hero crawling up the face (up -z, forward +y) asks for the wall run from the crawl's Move (TmWallRun(-up),
+// flags 0x200), then 10 frames of the crawl's ToWallRun on the probe (its basis, 0xf55f30 timed), then its vf22
+// into the wall run, which runs up the face.
+CrawlRun crawl(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, tslp::LedgeWorld& lw,
+               msm2::ledge::Hunter& lh) {
+  InputHost ih;
+  st::TransitionManager tm{};
+  tm.f7d4 = 0.05f;
+  static msm2::wallcorner::Hunter corner;
+  msm2::wallcorner::construct(corner);
+  wr.reset();
+  Vec3 pos = {0.0f, 8.0f, -0.45f}, vel = {0.0f, 1.0f, 0.0f};
+  const float dt = 1.0f / 30.0f;
+  double now = 200.0;
+  CrawlRun r;
+  int toWallRun = 0;
+  for (int i = 0; i < 120; i++) {
+    now += dt, inputNow += dt;
+    input.frame(RawPad{0, 0, 255, 0, 32767, 0, 0}, inputNow, dt);
+    const Mat4 hero = r.entered ? heroMatrix(pos, {0, 0, 1})
+                                : Mat4{{{1, 0, 0, 0}, {0, 0, -1, 0}, {0, 1, 0, 0}, {pos.x, pos.y, pos.z, 1}}};
+    std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x6e0, &hero, sizeof hero);
+    const Vec3 camFwd = {0, 0, 1};
+    std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x740, &camFwd, 12);
+    tm.heroVel = vel;
+    st::FrameClock clk{};
+    clk.now = now, clk.frameDt = dt, clk.inputDt = dt, clk.frameValue = float(i);
+    input.update(tm, clk, ih);
+    msm2::wallprobe::HunterInput hin{};
+    hin.actor = hero;
+    hin.stick = {0, 0, 1.0f};
+    hin.stickMag = 1.0f;
+    hin.vel = hin.vel1 = vel;
+    hin.moveMode = 2;
+    hin.tracker76f = 0x20;
+    hin.tracker104 = h.info104, hin.tracker110 = h.info110;
+    wr.hunterFrame(hin, {});
+    msm2::ledge::HunterFrame(lh, pos, {0, 1, 0}, lw, lw);
+    WallRunFrame f{now, dt, uint32_t(i), hero, vel, 8.0f, kCamera, &tm, &input, &ih, &lh};
+
+    if (r.requestFrame < 0) {
+      if (wr.requestFromCrawl({0, 0, 1}, corner, f, h, &r.q)) {
+        r.requestFrame = i;
+        wr.probeWall(r.q.normal, {0, 0, 0}, true);
+      }
+    } else if (!r.entered && toWallRun < 10) {
+      toWallRun++;
+      wr.probeBasis({true, r.q.up, r.q.normal, {0, 0, 0}, 0.0f, 0, true});
+    } else if (!r.entered) {
+      r.wallTime = wr.probe().state().wallTime;
+      msm2::wallrun::WallRunReentryOptions o;
+      o.dir = r.q.up, o.keep_clip = 1, o.f25 = 1, o.use_dir = 1;
+      ReentryCapture cap;
+      msm2::wallrun::ReEnter(r.q.point, r.q.normal, r.q.handle, {0, 1, 0}, &o, wr.wallRunProbe(), {}, cap);
+      wr.reenter(cap.q, f, h);
+      r.entered = wr.active();
+      r.startY = pos.y;
+    } else if (wr.active() && !wr.check(f, h)) {
+      const HostWallRun::Motion m = wr.motion(f, h);
+      wr.batch(f, h);
+      pos = pos + m.disp;
+      vel = m.disp * (1.0f / dt);
+      r.wallFrames++;
+      r.topY = std::fmax(r.topY, pos.y);
+      r.maxZ = std::fmax(r.maxZ, pos.z);
+    }
+    wr.probeFrame(f);
+  }
+  return r;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -350,5 +440,17 @@ int main(int argc, char** argv) {
   k.eq_u32(std::sqrt(edge.y * edge.y + edge.z * edge.z) < 1.0f, 1, "ToLedge ends within 1 m of the overhang edge", 0);
   k.eq_u32(o.falls + o.jumps, 0, "no fall or jump", 0);
   k.eq_u32(o.locks, 0, "ability lock released (ToLedge)", 0);
+
+  Host w;
+  const CrawlRun e = crawl(wr, input, inputNow, w, ledges, lh);
+  std::printf("crawl to wall run: request frame %d, point (%.2f, %.2f, %.2f), normal (%.2f, %.2f, %.2f), up (%.2f, "
+              "%.2f, %.2f), probe wallTime %.3f, re-entered %d, %d wall frames, y %.2f -> %.2f, max z %.2f, locks %d\n",
+              e.requestFrame, e.q.point.x, e.q.point.y, e.q.point.z, e.q.normal.x, e.q.normal.y, e.q.normal.z, e.q.up.x,
+              e.q.up.y, e.q.up.z, e.wallTime, int(e.entered), e.wallFrames, e.startY, e.topY, e.maxZ, w.locks);
+  k.eq_u32(e.requestFrame >= 0, 1, "the crawl's TransitionWallRun asks for ToWallRun", 0);
+  k.eq_u32(std::fabs(e.q.point.z) < 0.05f && e.q.normal.z < -0.99f, 1, "ToWallRun request on the face", 0);
+  k.eq_u32(std::fabs(e.wallTime - 9.0f / 30.0f) < 1e-3f, 1, "wallTime runs on the ToWallRun basis", 0);
+  k.eq_u32(e.entered && e.wallFrames >= 20, 1, "ToWallRun's vf22 re-enters the wall run", 0);
+  k.eq_u32(e.topY > e.startY + 3.0f && e.maxZ < 0.0f, 1, "the re-entered wall run goes up the face", 0);
   return k.report();
 }

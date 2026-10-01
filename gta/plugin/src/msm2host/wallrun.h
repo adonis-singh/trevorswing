@@ -20,6 +20,8 @@
 //   ToLedge:       check() [0x1432800; true: JumpOverLedge, Fall or declined exits, both OnExits ran] -> motion()
 //                  [layer 0's root motion through the hero's rows] -> batch() [update 0x1432ac0, camera event
 //                  0x1432ed0 with dt]
+// From a wall crawl (HostWallCrawl runs HeroStateWallCrawlToWallRun): requestFromCrawl() is the crawl's
+// TransitionWallRun, probeBasis() / probeWall() are that state's probe calls, reenter() is its vf22.
 // The hunter and the probe run every frame (hunterFrame() before the states, probeFrame() after them); their
 // queries resolve at issue time over World::sweep and are read on a later frame, as in MSM2. The driver, its
 // OnEnter request, the receiver state, the mover, the configs and the clips come from a snapshot of MSM2
@@ -49,6 +51,7 @@
 #include "msm2/ledge.h"
 #include "msm2/state.h"
 #include "msm2/state_fall_enter.h"
+#include "msm2/wallcorner.h"
 #include "msm2/wallhunter.h"
 #include "msm2/wallrun.h"
 #include "msm2/wallrun_entry.h"
@@ -159,6 +162,20 @@ public:
     // this frame).
     bool request(uint32_t flags, const Vec3* dir, uint32_t anim, float minSpeed, const WallRunFrame& f, WallRunHost& h);
     void enter(const WallRunFrame& f, WallRunHost& h);
+    // HTM +0x5c8 from the wall crawl's Move: TransitionWallRun(0x200, &dir, 0, 0), which asks for
+    // HeroStateWallCrawlToWallRun instead of the wall run; corner is the hero's WallCornerHunter ([cache+0x298],
+    // the records 0xf58b20 it reads). true: *out is that request (point, normal, wall handle and up); the wall run
+    // is not entered.
+    struct CrawlToWallRun {
+        Vec3 point, normal;
+        uint32_t handle;
+        Vec3 up;
+    };
+    bool requestFromCrawl(const Vec3& dir, msm2::wallcorner::Hunter& corner, const WallRunFrame& f, WallRunHost& h,
+                          CrawlToWallRun* out);
+    // vf22 0x1414610 of a state outside the wall run (the crawl's ToWallRun): its HeroStateWallRunMove request,
+    // then the wall run's OnEnter, after that state's OnExit.
+    void reenter(const msm2::wallrun::WallRunReentry& q, const WallRunFrame& f, WallRunHost& h);
     // CheckTransitions of the current state (wall run 0x1422150, jump 0x141b0d0). true: a transition out was taken
     // through `h` and the OnExits ran. The wall run's jump and the jump's landing back on the wall switch states
     // here and return false.
@@ -175,6 +192,12 @@ public:
     // -grav_dir; inactive outside both), then its contour searches (phase 5) over f.ledgeHunter, every frame after
     // the states.
     void probeFrame(const WallRunFrame& f);
+    // The basis of a wall state outside the wall run (the crawl's ToWallRun) for the next probeFrame() only.
+    void probeBasis(const msm2::wallprobe::WallBasis& b);
+    // 0xf55f30 from a state outside the wall run: the probe's wall normal and offset, wallTime runs when timed.
+    void probeWall(const Vec3& normal, const Vec3& offset, bool timed);
+    // The probe as the wall states read it (WallRunProbe), current with the probe.
+    const msm2::WallRunProbe& wallRunProbe();
 
     bool active() const;   // in the wall run, its jump or ToLedge
     bool jumping() const;  // in HeroStateWallRunJump

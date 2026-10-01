@@ -161,6 +161,12 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     wr::WallRunJumpEnterRequest jreq{};
     Motion moved{};
     bool hasMove = false;
+    // requestFromCrawl's corner hunter and output while its TransitionWallRun runs.
+    msm2::wallcorner::Hunter* corner = nullptr;
+    CrawlToWallRun* crawl = nullptr;
+    // probeBasis() for the next probeFrame().
+    bool otherBasis = false;
+    msm2::wallprobe::WallBasis basis{};
 
     Impl(const std::string& path, World& world, tslp::LedgeWorld& ledges, SwingAnim& a)
         : t(loadWallRunTuning(path)), anim(a), graph(a.heroGraph()), contour(ledges, t->mover.f70) {
@@ -396,13 +402,23 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     void HunterDir2(Vec3* v) override { hunter.dir2(v); }
     void HunterDir(Vec3* v) override { hunter.dir(v); }
     const Mat4& ActorTransform() override { return f->hero; }
-    bool Record(int, Vec3*) override { unreachable("wall crawl records"); }
+    bool Record(int i, Vec3* p) override {
+        const msm2::wallcorner::Record& r = msm2::wallcorner::record(*corner, i, f->frame);
+        if (!r.firstHit) return false;
+        *p = r.hit0;
+        return true;
+    }
     bool LaneMarkup() override { return false; }
-    Vec3 Lane(const Vec3&, float, uint8_t) override { unreachable("lane markup"); }
+    // 0x1423c00's last argument (1 here, 0 in the wall run) is only read with a lane markup record, which the host
+    // has none of (Markup()).
+    Vec3 Lane(const Vec3& n, float angle, uint8_t sel) override { return wr::Lane(n, angle, sel, *this); }
     bool ValidateForSwing(const Vec3&, const Vec3&, const Vec3&) override { return true; }  // STAND-IN: 0x113e080
     void StampA40() override { tmSet<uint32_t>(*f->tm, 0xa40, f->frame); }
     bool VolumeAllows() override { return false; }
-    bool RequestCrawlToWallRun(const Vec3&, const Vec3&, uint32_t, const Vec3&) override { unreachable("crawl to wall run"); }
+    bool RequestCrawlToWallRun(const Vec3& point, const Vec3& normal, uint32_t handle, const Vec3& up) override {
+        *crawl = {point, normal, handle, up};
+        return true;
+    }
     // The constructor 0x14204d0 and the base fields are the recorded request's; the setters 0x14140a0 /
     // 0x14206e0 store entity space, which is world space for the host's walls.
     bool RequestWallRun(const wr::WallRunEntryRequest& q) override {
@@ -753,11 +769,10 @@ void HostWallRun::hunterFrame(const msm2::wallprobe::HunterInput& in, const msm2
     m.hunter.frame(in, pose, m.pw);
 }
 
-bool HostWallRun::request(uint32_t flags, const Vec3* dir, uint32_t anim, float minSpeed, const WallRunFrame& f,
-                          WallRunHost& h) {
-    Impl& m = *m_;
-    if (m.on) throw std::logic_error("wall run: request while in the wall run");
-    m.bind(f, h);
+namespace {
+
+bool transitionWallRun(uint32_t flags, const Vec3* dir, uint32_t anim, float minSpeed, const WallRunFrame& f,
+                       wr::WallRunEntryCalls& c) {
     const msm2::state::TransitionManager& t = *f.tm;
     wr::WallRunEntryInput in{};
     in.f7c0 = static_cast<uint32_t>(t.f7c0);
@@ -775,8 +790,38 @@ bool HostWallRun::request(uint32_t flags, const Vec3* dir, uint32_t anim, float 
     in.min_speed = tmGet<float>(t, 0xb10);
     in.g181c = 0.04f;
     in.g1820 = 0.02f;
+    return wr::TransitionWallRun(in, flags, dir, anim, minSpeed, c);
+}
+
+}  // namespace
+
+bool HostWallRun::request(uint32_t flags, const Vec3* dir, uint32_t anim, float minSpeed, const WallRunFrame& f,
+                          WallRunHost& h) {
+    Impl& m = *m_;
+    if (m.on) throw std::logic_error("wall run: request while in the wall run");
+    m.bind(f, h);
     m.requested = false;
-    return wr::TransitionWallRun(in, flags, dir, anim, minSpeed, m) && m.requested;
+    return transitionWallRun(flags, dir, anim, minSpeed, f, m) && m.requested;
+}
+
+bool HostWallRun::requestFromCrawl(const Vec3& dir, msm2::wallcorner::Hunter& corner, const WallRunFrame& f,
+                                   WallRunHost& h, CrawlToWallRun* out) {
+    Impl& m = *m_;
+    if (m.on) throw std::logic_error("wall run: crawl request while in the wall run");
+    m.bind(f, h);
+    m.corner = &corner;
+    m.crawl = out;
+    const bool ok = transitionWallRun(0x200, &dir, 0, 0.0f, f, m);
+    m.corner = nullptr;
+    m.crawl = nullptr;
+    return ok;
+}
+
+void HostWallRun::reenter(const wr::WallRunReentry& q, const WallRunFrame& f, WallRunHost& h) {
+    Impl& m = *m_;
+    if (m.on) throw std::logic_error("wall run: re-entry while in the wall run");
+    m.RequestWallRun(q);
+    enter(f, h);
 }
 
 void HostWallRun::enter(const WallRunFrame& f, WallRunHost& h) {
@@ -879,7 +924,10 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
     m.pw.actor = row(f.hero, 3);
     msm2::wallprobe::WallBasis b{};
     b.active = m.on && !m.toLedge;  // STAND-IN: the probe's basis in HeroStateWallRunToLedge is not measured
-    if (m.jumping) {
+    if (m.otherBasis) {
+        b = m.basis;
+        m.otherBasis = false;
+    } else if (m.jumping) {
         b.up = wr::JumpProbeUp(m.jp);
         b.rawNormal = -m.jp.grav_dir;
     } else {
@@ -890,6 +938,20 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
     m.probe.frame(b, f.dt, m.pw);
     m.contour.setHunter(f.ledgeHunter);
     m.probe.contours(m.pw, m.contour);
+}
+
+void HostWallRun::probeBasis(const msm2::wallprobe::WallBasis& b) {
+    Impl& m = *m_;
+    if (m.on) throw std::logic_error("wall run: outside basis while in the wall run");
+    m.basis = b;
+    m.otherBasis = true;
+}
+
+void HostWallRun::probeWall(const Vec3& normal, const Vec3& offset, bool timed) { m_->probe.setWall(normal, offset, timed); }
+
+const msm2::WallRunProbe& HostWallRun::wallRunProbe() {
+    m_->syncProbe();
+    return m_->wprobe;
 }
 
 bool HostWallRun::active() const { return m_->on; }
