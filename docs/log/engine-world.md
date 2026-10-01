@@ -10,8 +10,9 @@
   (`moverDelta`) and mover extraction 0x15c7340 (`extractMover`), the last two machine-translated by
   `engine/tools/lift.py` into `engine/src/core/lifted/*.inc` (regenerate with the command on line 2 of each file).
   ClipSet keeps every animation in rage's in-memory crAnimation layout (`ClipSet::rage`) for these functions.
-- **Next:** clip time mapping and the motion-tree compose (frame write 0x1d354f0 stores the mover delta raw; the
-  frame the extractor reads holds the rotation packed, x/y/z / sqrt(2)); blend of the network's clips. Inputs
+- **Next:** clip time mapping and the motion-tree compose (frame write 0x1d354f0 stores the mover delta as is; the
+  extractor's sqrt(2) scaling is only its way to get the 2xy-type rotation-matrix terms, the frame holds plain
+  quaternions); blend of the network's clips. Inputs
   wait for gta-re: `gta-re/hook/specs/clipeval.spec` in the ts_* re-record and `engine/tools/gta_framewatch.py`
   (writers of the player's mover DOFs). rays2 + outfit session (`engine/tools/gta_rays.py`, `gta_outfit.py`)
   waits for a boot that works.
