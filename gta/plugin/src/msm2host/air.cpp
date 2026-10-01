@@ -730,6 +730,16 @@ const AirMotionMover& HostAirMotionEnv::Mover() { return *reinterpret_cast<const
 
 RootMotion HostAirMotionEnv::Root() { unhosted("0x425ee0 root motion (driver +0x274 >= 0)"); }
 
+// [cache+0x50] is the hero graph: 0x28cc330 / 0x28cc750 are layer 0's duration and time, 0x28cbd60 runs RootDelta
+// 0x28cbdd0 on layer 0's current instance (out +4 is the rotation).
+float HostAirMotionEnv::AnimDuration() { return anim_.heroGraph().LayerDuration(0); }
+float HostAirMotionEnv::AnimTime() { return anim_.heroGraph().LayerTime(0); }
+msm2::Quat HostAirMotionEnv::AnimRot(float t0, float t1) {
+    const msm2::animgraph::Instance* in = anim_.heroGraph().Current(0);
+    if (!in) throw std::logic_error("air motion: root rotation with layer 0 empty");
+    return anim_.rootMotion(*in, t0, t1).q;
+}
+
 Vec3 HostAirMotionEnv::StickTurn(const Vec3& dir, const Mat4& cam) { return msm2::zip::StickCone(dir, cam, 0.7853982f); }
 
 Vec3 HostAirMotionEnv::PlatformVel(uint64_t) { unhosted("moving platform"); }
@@ -1132,7 +1142,7 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f) {
     ag_.frameDt = f.dt;
     auto& d = as<msm2::state::AirDriver>();
     float dt = BatchDt(d, f.dt);
-    HostAirMotionEnv air(t_, cfgKind(), f, tm_, proc_, d.enterTime);
+    HostAirMotionEnv air(t_, cfgKind(), f, tm_, proc_, d.enterTime, anim_);
     FrameEnv env(d, fall_, f, tm_, proc_, ag_, air, momentum_, t_.dive);
     OverLedgeMotionCalls crest(row(f.xf, 3), camMgr_);
     if (overLedge_) env.crest = &crest;

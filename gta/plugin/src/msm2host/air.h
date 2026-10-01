@@ -154,12 +154,12 @@ struct AirEnterObjects {
 };
 
 // vf41's engine services as the host answers them. Virtual so tests/host/air_host.cpp can answer the inputs the
-// host gets from GTA (stick, camera, mover) and the anim stand-ins from a recording.
+// host gets from GTA (stick, camera, mover) and the anim from a recording.
 class HostAirMotionEnv : public msm2::state::AirMotionEnv {
 public:
     HostAirMotionEnv(const AirTuning& t, const AirTuning::Kind& k, const AirFrame& f, const msm2::state::TransitionManager& tm,
-                     const uint8_t* proc, double enterTime)
-        : t_(t), k_(k), f_(f), tm_(tm), proc_(proc), enterTime_(enterTime) {}
+                     const uint8_t* proc, double enterTime, SwingAnim& anim)
+        : t_(t), k_(k), f_(f), tm_(tm), proc_(proc), enterTime_(enterTime), anim_(anim) {}
 
     Vec3 res{}, facing{};  // message 0xcb86ef8f (displacement this frame) and 0xb37847ee
 
@@ -172,9 +172,9 @@ public:
     msm2::state::RootMotion Root() override;
     float StickInput() override { return f_.stick; }
     bool StickBlocked() override { return (tm_.f7c0 >> 4) & 1; }
-    float AnimDuration() override { return 1.0f; }  // STAND-IN: no anim graph for the air states
-    float AnimTime() override { return 0.0f; }      // STAND-IN
-    msm2::Quat AnimRot(float, float) override { return {0, 0, 0, 1}; }  // STAND-IN: root rotation (recorded near identity)
+    float AnimDuration() override;
+    float AnimTime() override;
+    msm2::Quat AnimRot(float t0, float t1) override;
     Vec3 StickWorldDir(float) override { return f_.stickDir; }
     Mat4 CameraMatrix() override { return f_.camera; }
     Vec3 StickTurn(const Vec3& dir, const Mat4& cam) override;
@@ -227,6 +227,7 @@ protected:
     const msm2::state::TransitionManager& tm_;
     const uint8_t* proc_;
     double enterTime_;
+    SwingAnim& anim_;
 };
 
 class AirDriver {

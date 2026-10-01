@@ -17,6 +17,7 @@
 
 #include "../state/tree.h"
 #include "air.h"
+#include "ported.h"
 #include "msm2/state.h"
 #include "msm2/state_air_motion.h"
 
@@ -94,8 +95,8 @@ struct Env final : msm2host::HostAirMotionEnv {
 
   Env(const msm2host::AirTuning& t, const msm2host::AirTuning::Kind& k, const msm2host::AirFrame& f,
       const TransitionManager& tm, const st::Node& c, double enter, std::map<std::string, std::deque<const st::Node*>>& q,
-      std::map<std::string, int>& snapDiff)
-      : HostAirMotionEnv(t, k, f, tm, nullptr, enter), q(q), enter(enter), snapDiff(snapDiff) {
+      std::map<std::string, int>& snapDiff, msm2host::SwingAnim& anim)
+      : HostAirMotionEnv(t, k, f, tm, nullptr, enter, anim), q(q), enter(enter), snapDiff(snapDiff) {
     clk = st::load<ActorClock>(c.pre_dump("actor"), 0x90);
     gtime = st::load<double>(c.pre_dump("clock"));
   }
@@ -311,6 +312,7 @@ int main(int argc, char** argv) {
   if (argc != 4) return 2;
   ts::set_game_mxcsr();
   auto tun = msm2host::loadAirTuning(argv[3]);
+  std::unique_ptr<msm2host::SwingAnim> anim = msm2host::makeSwingAnimStandIn();  // the anim calls are recorded
   st::SessionChecks all{"air_host"};
   const std::set<std::string> keep = Keep();
   for (auto& dir : ts::testset(argv[1], argv[2])) {
@@ -370,7 +372,7 @@ int main(int argc, char** argv) {
       std::map<std::string, std::deque<const st::Node*>> q;
       flatten(c, q);
       std::vector<const st::Node*> msgs(q["fd_msgset"].begin(), q["fd_msgset"].end());
-      Env env(*tun, kind, f, tm, *c, drv.enterTime, q, snapDiff);
+      Env env(*tun, kind, f, tm, *c, drv.enterTime, q, snapDiff, *anim);
       env.type = std::string(cls->second.first) + ": ";
       if (vt == kFallVt) {
         char b[32];
