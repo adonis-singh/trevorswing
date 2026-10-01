@@ -189,6 +189,26 @@ skips the gates. Returns 0 at once on tm +0x7c0 bit 22, and from a crawl while +
    wingsuit while +0x7d4 < 0.04), +0x68 !bit 4, +0x69 bit 5, +0x6b bit 11, +0x6c bit 9, +0x6d bit 8, +0x70 bit
    15; on success HeroButtonCache_Consume([tm+0x60], 0xd69724b0, 0, 0, 0) unless bit 14 or [tm+0x50]+0xe38.
 
+## Lane jumps vf23 0x1414990 / vf24 0x1414cb0 (ported, port/wallrun/lane.cpp)
+
+HeroStateWallRunBaseLocal slots +0xb8 / +0xc0, called from CheckTransitions with (&stick_dir +0x3f8, &point
++0x32c, &normal +0x35c). tm = [driver+0x110], buttons = [[driver+0x128]+0x68].
+
+- Lane jump 0x1414990: false with tm +0x7c0 bit 10 or 14. Override volume 0x145e650(actor position 0x29ba760);
+  0x113df60(tm) (result unused). Shape [[vol+0x10]] is read as a box without a type check (type byte +0x5f
+  must be 2, otherwise the game reads address 0x50): matrix +0x00, half width +0x50. dot = row0 . stick,
+  lx = row0 . (P - row3). Edge = sign(dot) == sign(lx) (sign: 0 <= v ? 1 : -1) and
+  |dot| * 0.75 + 0.5 > |half width - |lx||. Needs (Pressed(0x5f911068, 0.2) or edge) and (|dot| >= 0.5 or edge).
+  Neighbour lane handle vol +0x4c when dot > 0, else +0x50; entity 0x28a8970, WallRunShaftLane 0xb261ef0
+  component; 0x145e760(component, &P, &a, &b). Request HeroStateWallRunLaneJump 0xb25e860 (constructor
+  0x141d840): +0x2c point, +0x38 normal, +0x44 lane entity handle (0x34d2ea0), +0x4c a, +0x58 b.
+- Dodge 0x1414cb0: false with bit 5. Actor matrix M = [[driver+0x10]] or the identity 0xa019980. With buttons:
+  Pressed(0xd69724b0) and Pressed(0x5f911068) both evaluated, one must be set, and [cache+0x198] null or its
+  +0x3a0 set. Volume 0x145e650(M row 3), 0x145e620(vol, &a, &b, &t) must be true, 0x29ba730(vol) (result
+  unused), v = 0x1136cd0(tm). Request HeroStateWallRunLaneJumpDodge 0xb25e960 (constructor 0x141e5b0): +0x24
+  handle 0x34d2ae0(driver+0x140), +0x2c point, +0x38 normal, +0x44 t * M row 1 + M row 3, +0x50 a, +0x54 b,
+  +0x58 |v| (scaled length: m = max(max(|z|, |y|), |x|), sqrt of the squares of v/m times m, 0 unless m > 0).
+
 ## Wall probe object W = cache+0x290
 
 Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`

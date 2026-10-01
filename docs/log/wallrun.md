@@ -128,3 +128,18 @@
   component SlerpDir ignores). 3 change > to >= on computed angles and dot products, which random inputs
   essentially never hit exactly.
 - /tmp/crt_head.o rebuilt from the committed port/math/crt.cpp (it predated crt_acosf).
+
+## 2026-10-01 06:35 — lane jumps 0x1414990 / 0x1414cb0, entry replay
+
+- port/wallrun/lane.cpp + msm2/wallrun_lane.h (f91b97b): LaneJump (HeroStateWallRunLaneJump) and LaneJumpDodge
+  (HeroStateWallRunLaneJumpDodge) with WallRunLaneCalls. CheckTransitions' world still answers LaneJump() /
+  LaneJumpDodge(); the host implements them by calling these.
+- tests/wallrun/wallrun_lane_oracle.cpp: the exe's 0x1414990 and 0x1414cb0 with 16 callees patched to logging
+  stubs (request constructors fill 0xcd; the request blocks are compared whole). 200,000 cases: 31,437 lane jump
+  and 49,983 dodge requests; 800,000 checks, 0 mismatches. Mutations 31 of 38 caught, 7 equivalent
+  (commutative sums; NaN dot products, which already fail the edge test and the 0.5 gate). The two exact
+  boundaries are covered by exact-arithmetic cases.
+- wallrun_replay: TransitionWallRun replay from the TM_TransitionWallRun hook and its tw_* / wrx_* / wr_lane /
+  SSM_RequestState callee hooks (1cc3e8b); wallrun.spec also records the 0xa40 stamp source u32 0xc10e708.
+  Not run yet: the test set has no wallrun.spec hooks, and dev/wallrun-dev3 failed at boot (no sound-mode
+  line within 240 s); re-queued.
