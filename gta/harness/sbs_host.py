@@ -325,13 +325,14 @@ def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
 
 
 def engine_side(edir: Path) -> tuple[dict, dict]:
-    """script frame -> rendered frame, and script frame -> (state, speed, camera distance, pivot) from tse_game
-    (pivot as on the host side)."""
+    """script frame -> rendered frame, and script frame -> (state, speed, camera distance, pivot, camera eye) from
+    tse_game (pivot as on the host side)."""
     track = {}
     for r in csv.DictReader(open(edir / "frames.csv")):
         pivot = [float(r["x"]), float(r["y"]), float(r["z"]) - 0.98]
-        cam = math.dist([float(r[k]) for k in ("cx", "cy", "cz")], pivot)
-        track[int(r["frame"])] = (r["state"], math.hypot(*(float(r[k]) for k in ("vx", "vy", "vz"))), cam, pivot)
+        eye = [float(r[k]) for k in ("cx", "cy", "cz")]
+        track[int(r["frame"])] = (r["state"], math.hypot(*(float(r[k]) for k in ("vx", "vy", "vz"))), math.dist(eye, pivot),
+                                  pivot, eye)
     return {s: s for s in track}, track
 
 
@@ -397,8 +398,8 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, di
         anim = f"graph {graph_trace.label(graph)}" if graph else f"clip {r['anim_clip']}"
         # the host's feet are kPedOrigin (1 m) below the ped origin; MSM2's pitch_pivot sits ~0.02 m above the feet
         pivot = [float(r["x"]), float(r["y"]), float(r["z"]) - 0.98]
-        cam = math.dist([float(r[k]) for k in ("cam_x", "cam_y", "cam_z")], pivot)
-        track[s] = (r["host"], math.sqrt(sum(x * x for x in v)), cam, anim, pivot)
+        eye = [float(r[k]) for k in ("cam_x", "cam_y", "cam_z")]
+        track[s] = (r["host"], math.sqrt(sum(x * x for x in v)), math.dist(eye, pivot), anim, pivot, eye)
     return vmap, track, latency_us / 1000
 
 
@@ -486,6 +487,7 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
                          for k, tr in ((left, mt), ("host", gt))}}
     if left == "engine":
         info["pivot_diff_m"] = [[t, round(math.dist(mt[t][3], gt[t][4]), 2)] for t in ss[::30]]
+        info["camera_eye_diff_m"] = [[t, round(math.dist(mt[t][4], gt[t][5]), 2)] for t in ss[::30]]
     out.with_name(out.stem + "_render.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info))
 
