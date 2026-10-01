@@ -114,7 +114,7 @@ Test set: 18 sessions, 15 Miles (midtown save) and 3 Peter (`corners_turns`, `hi
 | Item | Status | Notes |
 |---|---|---|
 | Side-by-side pipeline (MSM2 video + GTA host video, synced by pad-script frame) | done | `gta/harness/sbs_host.py run/render` + `sbs/high_swings.json`; plugin `padscript`; sync within 1 frame (camera-turn onset), GTA latency 81.8 ms measured per run; start spot measured with GTA rays (9a55bb5) |
-| Feel side-by-side (GOAL "Feel") | in progress | PortedTraversal runs: `data/gta/sessions/sbs_high_swings-20261001-032007/sbs_high_swings_full.mp4` (Peter, 3422 frames; matches to the first swing), `sbs_corners_turns-20261001-034027`, `sbs_swing_jump_chain-20261001-034537` (Miles, wall-free 0-519: swing/swing-jump events within 0-13 frames after the first, first attach 24 late, reswing 451 missing); missing in the host: wall run, graph-driven clips, ported camera, msm2::input |
+| Feel side-by-side (GOAL "Feel") | in progress | `gta/harness/sbs_host.py` on 3 configs (high_swings, corners_turns: Peter; swing_jump_chain: Miles, wall-free 0-519). Latest (05:14 test set, ported air + zip): `data/gta/sessions/sbs_swing_jump_chain-20261001-071626`, `sbs_corners_turns-20261001-073753`, `sbs-20261001-055126/sbs_high_swings.mp4`. First swing matches for Peter (131/131); Miles 131/163; swing_jump/swing events within 1-4 frames for the first 3; host gaps: no-input zips, missing reswing after swing_jump, wall run, graph-driven clips, ported camera |
 | Fall handover side-by-side vs MSM2 rooftop drop | not started | |
 | Headless demo video (swing, zip, point launch, traffic landing) | not started | |
 
