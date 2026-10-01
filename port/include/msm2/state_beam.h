@@ -227,7 +227,11 @@ struct PerchEnterRequest {
   LedgeRequestHead head;
   uint8_t f3c[0xc];
   uint32_t anim;         // +0x48 clip hash
-  uint8_t f4c[5];
+  uint8_t impact;        // +0x4c the Local plays the "Perch Entry Impact" camera effect
+  uint8_t charge;        // +0x4d
+  uint8_t resetRate;     // +0x4e
+  uint8_t clipDriven;    // +0x4f with a ballistic flight
+  uint8_t checkLedge;    // +0x50
   uint8_t pad51[3];      // not written
 };
 static_assert(sizeof(PerchEnterRequest) == 0x54 && offsetof(PerchEnterRequest, anim) == 0x48);
@@ -330,15 +334,15 @@ void BeamIdleOnEnter(BeamIdleProc& p, const BeamIdleRequest& q, BeamIdleEnterEnv
 
 struct PerchEnterLocal {
   BeamBaseLocal b;      // +0x130 of base: the graph owner
-  Vec3 entryVel;        // +0x1c8 unit direction from the hero to the perch point at OnEnter
+  Vec3 entryDir;        // +0x1c8 unit direction from the hero to the perch point at OnEnter
   float minPhaseTime;   // +0x1d4 the phase time before the hand-off to BeamIdle (with waitPhase)
-  float f1d8;           // +0x1d8
+  float impactTime;     // +0x1d8 phase time of the impact effect (anim event 0xfaac5e2), 1e30 at OnEnter
   uint8_t waitPhase;    // +0x1dc
-  uint8_t camera;       // +0x1dd the camera call of OnExit / batch A is pending
+  uint8_t impactPending;  // +0x1dd the "Perch Entry Impact" camera effect is still to play
   uint8_t charge;       // +0x1de BeamIdle flags bit 2
   uint8_t checkLedge;   // +0x1df tm vf+0x4c0 first
 };
-static_assert(offsetof(PerchEnterLocal, entryVel) == 0x1c8 && offsetof(PerchEnterLocal, waitPhase) == 0x1dc &&
+static_assert(offsetof(PerchEnterLocal, entryDir) == 0x1c8 && offsetof(PerchEnterLocal, waitPhase) == 0x1dc &&
               offsetof(PerchEnterLocal, checkLedge) == 0x1df && sizeof(PerchEnterLocal) == 0x1e0);
 
 // The calls of PerchEnterLocal::CheckTransitions 0x134e2e0 and its jump 0x134e780, in the order they make them.
@@ -457,5 +461,93 @@ void PerchEnterOnEnter(PerchEnterProc& p, const PerchEnterRequest& q, PerchEnter
 // limited to the target. Otherwise MoveTowardsV at 8 m/s. Never below the target's height except clipDriven.
 // The clip rate goes to 1 once the clip time reaches duration.
 void PerchEnterUpdate(PerchEnterProc& p, float dt, PerchEnterEnv& env);
+
+// ---- Local lifecycle: OnEnter, batches and OnExit of the PerchEnter and BeamIdle Locals ----------------------------
+// cam = [cache+0x108] (HeroCameraManager), aim = [cache+0x118] (AimAngleGeneratorLocal), graph = [cache+0x50],
+// o = [cache+0xd8].
+struct BeamLocalEnv {
+  // ---- 0x12039b0 HeroStateBeamBaseLocal OnEnter, Inputs 0x1203a40
+  virtual void BaseEnter() = 0;  // 0x3678b70(L, request)
+  // 0x1218fe0: 0xfaa0a0(ref, handle, t, flag, &extra) from the request head.
+  virtual void SetRef(uint64_t handle, const Vec3& extra, float t, bool flag) = 0;
+  virtual uint32_t RefHandle() = 0;          // *0xf952b0(&h, ref, actor)
+  virtual const Mat4* ActorMatrix() = 0;     // [actor+0], null without one
+  virtual Vec3 StickDir() = 0;               // 0x1136c70(tm, &v): tm +0x760
+  virtual float StickMag() = 0;              // 0x1136cb0(tm): tm +0x7d4
+  // 0x1203c30 (BeamRefreshSides with the config 0x29bd7b0(+0x148) resolves).
+  virtual void RefreshSides() = 0;
+  virtual void EnsureBeamCollision() = 0;    // 0x28a42c0(actor, HeroBeamCollision 0xb1f12f0, 0): find or create
+  // ---- 0x120a330 BeamIdleLocal OnEnter
+  virtual void ClearCache2d8() = 0;          // [cache+0x2d8] +0x240 = -1 when present
+  // 0x29b9ef0(L, {0x120b180, message [0xba45e18], 0x10101}): on that message the Local's lookDelay = -1.
+  virtual void RegisterLookReset() = 0;
+  virtual float GraphFloat(uint32_t hash) = 0;           // 0x28d2a10(graph+0x70, &v, hash, 1) with v = 0: v
+  virtual void SetGraphFloat(uint32_t hash, float v) = 0;  // 0x28cebc0(graph, hash, v)
+  virtual void GraphReset() = 0;                         // 0x28cb150(graph, 0)
+  // ---- 0x1204d00 BeamIdleLocal batch A, 0x120b370 batch B and its camera look 0x1204d70
+  virtual void BaseBatchA(float dt) = 0;   // 0x1219370: 0x29ba030(L, 0xb2386e0, 0, dt), 0xfaa060(ref), 0xfa3f90(entity)
+  virtual void BaseBatchB(float dt) = 0;   // 0x12193c0
+  virtual bool HasCombat() = 0;            // 0x115c720(o)
+  virtual bool Q115dd50() = 0;             // 0x115dd50(o)
+  virtual uint32_t Cache128F68() = 0;      // [[cache+0x128] +0x68]
+  virtual bool ProcPhase5() = 0;           // 0x1209130(processor): its anim phase is 5
+  virtual void ProcHold(bool on) = 0;      // processor +0x1a8 bit 1
+  virtual float CameraTurnX() = 0;         // cam vf+0x90
+  virtual float CameraTurnY() = 0;         // cam vf+0x98
+  virtual void AimFlag(bool on) = 0;       // aim +0x1b4 bit 5 (when present)
+  virtual float TimeInState() = 0;         // State_TimeInState 0x3673d70(L)
+  virtual void AimUpdate() = 0;            // 0xf68eb0(aim, 0)
+  virtual float AimYaw() = 0;              // aim vf+0x58
+  virtual float AimPitch() = 0;            // aim vf+0x50
+  virtual int32_t GraphInt(uint32_t hash) = 0;  // 0x28d2a10(graph+0x70, &v, hash, 0) with v = 0: v
+  virtual uint64_t LayerInstance() = 0;    // EntityRegistry_Lookup(0xba9da60, Handle_Get(graph+0x70)); 0 when none
+  virtual uint32_t InstanceClass(uint64_t inst) = 0;  // inst +0
+  // inst +4 &= ~0x2000000, then 0x28db050(inst, v, hash); InstanceDone: inst +4 |= 0x2000000.
+  virtual void InstanceFloat(uint64_t inst, uint32_t hash, float v) = 0;
+  virtual void InstanceDone(uint64_t inst) = 0;
+  // ---- 0x120afd0 BeamIdleLocal OnExit
+  virtual void BaseExit() = 0;             // 0x1219040
+  // When cam is present: cam +0x1214 = Driver_ActorPosition([cam+0x3a8]), +0x1228 = +0x788, +0x1220 = 0.05,
+  // +0x1224 = 1.5, +0x122c = +0x122d = 1.
+  virtual void CameraJumpBlend() = 0;
+  // ---- PerchEnterLocal
+  virtual Vec3 ActorPosition() = 0;        // Driver_ActorPosition 0x29ba760(L)
+  virtual float EventTime(uint32_t tag) = 0;  // 0x3256ed0(actor, tag, 0)
+  virtual float TimeInPhase() = 0;         // State_TimeInPhase 0x3673d20(L, 0)
+  virtual bool AtTarget() = 0;             // 0x134d5d0(processor)
+  // cam vf+0xc0(&id, 0x107dad0([cache+0x80]) +0x1ac, "Perch Entry Impact", 1, 1); false without cam or [cache+0x80].
+  virtual bool PlayImpact() = 0;
+};
+
+// 0x1203a40 (the Locals' vf+0x98): actorBlock = the actor matrix (0xa019980 identity without one), stick direction
+// and magnitude.
+void BeamInputs(BeamBaseLocal& L, BeamLocalEnv& env);
+// 0x12039b0(L, request): base OnEnter, ref from the request head, f148, Inputs, RefreshSides, the actor's
+// HeroBeamCollision, look blends 0.5 with the springs moving, f1c0 = 0.
+void BeamBaseLocalEnter(BeamBaseLocal& L, const LedgeRequestHead& head, BeamLocalEnv& env);
+// 0x120a330(L, request): lookDelay 1.5 with request +0x44 or +0x4b, else -1. +0x44: the look blends go to the
+// graph; neither: they are read from it and the graph reset.
+void BeamIdleLocalOnEnter(BeamIdleLocal& L, const BeamIdleRequest& q, BeamLocalEnv& env);
+// 0x1204d00(L, dt): f1c0 counts the time with neither f1b0 nor f1b4 above 0.5 (0 when either is NaN); Inputs;
+// RefreshSides.
+void BeamIdleLocalBatchA(BeamIdleLocal& L, float dt, BeamLocalEnv& env);
+// 0x120b370(L, dt): lookDelay 0 in combat; lookHold 0.5 s after camera input (processor flags bit 1); aim flag bit
+// 5 latched with anim phase 5 until camera input; once TimeInState >= lookDelay, 0x1204d70: the look blends
+// follow the aim yaw / pitch (springs, snapped when they stop or in combat) into the graph and the layer instance
+// (yaw mirrored on clips 0xf0d04aa7 / 0xc8a42f82 / 0x6ef065cd with graph int 0x65df552d).
+void BeamIdleLocalBatchB(BeamIdleLocal& L, float dt, BeamLocalEnv& env);
+// 0x120afd0(L): base OnExit, aim flag bit 5 off, CameraJumpBlend after a ground jump.
+void BeamIdleLocalOnExit(BeamIdleLocal& L, BeamLocalEnv& env);
+// 0x134e190(L, request): BeamBaseLocalEnter; impactTime 1e30; waitPhase and minPhaseTime (-1: from the anim event
+// in the batch; 1e30) from the request anim; impact / charge / checkLedge from the request; entryDir = unit vector
+// from the hero to the perch point (the raw difference when zero).
+void PerchEnterLocalOnEnter(PerchEnterLocal& L, const PerchEnterRequest& q, const ledge::Entry& ref,
+                            BeamLocalEnv& env);
+// 0x134ea20(L): while minPhaseTime < 0 it and impactTime come from the anim events 0x3bff28c9 (1e30 when negative)
+// and 0xfaac5e2; then 0x134eaa0(L, false).
+void PerchEnterLocalBatch(PerchEnterLocal& L, BeamLocalEnv& env);
+// 0x134e570(L): base OnExit, 0x134eaa0(L, true). 0x134eaa0(L, force): with impactPending, once the phase time
+// reaches impactTime (when >= 0) or at the target (or force) the impact effect plays and clears impactPending.
+void PerchEnterLocalOnExit(PerchEnterLocal& L, BeamLocalEnv& env);
 
 }  // namespace msm2::state

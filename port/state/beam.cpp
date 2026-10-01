@@ -259,7 +259,7 @@ namespace {
 // velocity, a held jump is a type 0x1e jump with its own SwingJumpData; otherwise the charge jump 0x1c.
 bool PerchEnterJump(const PerchEnterLocal& L, PerchEnterCheckEnv& env) {
   const float phase = env.TimeInPhase();
-  const Vec3 v = L.entryVel;
+  const Vec3 v = L.entryDir;
   const float pitch = Atan2(v.y, float(LenXZ_MaxXZ(v.x, v.z)));
   if (!(std::fabs(pitch) >= 0.52359879f) && !(phase - L.minPhaseTime >= 0.66f)) {
     const Vec3 stick = env.StickDir();
@@ -542,9 +542,9 @@ void PerchEnterOnEnter(PerchEnterProc& p, const PerchEnterRequest& q, PerchEnter
   p.start = env.Actor();
   const bool ballistic = PerchEnterSetup(p, q.anim, env);
   p.ballistic = ballistic;
-  p.clipDriven = ballistic && q.f4c[3];
+  p.clipDriven = ballistic && q.clipDriven;
   std::memcpy(p.f1b4, q.f3c, sizeof p.f1b4);
-  if (q.f4c[2] || p.clipDriven) p.rate = 1.0f;
+  if (q.resetRate || p.clipDriven) p.rate = 1.0f;
   if (ballistic) {
     env.RequestClip(q.anim);
     env.SetAnimRate(p.rate);
@@ -623,6 +623,180 @@ void PerchEnterUpdate(PerchEnterProc& p, float dt, PerchEnterEnv& env) {
   env.MoverUp(up);
   env.MoverPose(up, disp, rot);
   if (env.AnimTime() >= p.duration) env.SetAnimRate(1.0f);
+}
+
+void BeamInputs(BeamBaseLocal& L, BeamLocalEnv& env) {
+  const Mat4 identity{{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f},
+                       {0.0f, 0.0f, 0.0f, 1.0f}}};
+  const Mat4* m = env.ActorMatrix();
+  std::memcpy(L.actorBlock, m ? m : &identity, sizeof L.actorBlock);
+  L.stickDir = env.StickDir();
+  L.stickMag = env.StickMag();
+}
+
+void BeamBaseLocalEnter(BeamBaseLocal& L, const LedgeRequestHead& head, BeamLocalEnv& env) {
+  env.BaseEnter();
+  env.SetRef(head.handle, head.extra, head.t, head.flag != 0);
+  L.f148 = env.RefHandle();
+  BeamInputs(L, env);
+  env.RefreshSides();
+  env.EnsureBeamCollision();
+  L.lookPitch = 0.5f;
+  L.lookYawVel = 0.0f;
+  L.f1c0 = 0.0f;
+  L.lookYaw = 0.5f;
+  L.lookPitchVel = 0.0f;
+  L.lookSpring = 1;
+}
+
+void BeamIdleLocalOnEnter(BeamIdleLocal& L, const BeamIdleRequest& q, BeamLocalEnv& env) {
+  BeamBaseLocalEnter(L.b, q.head, env);
+  env.ClearCache2d8();
+  L.lookHold = 0.0f;
+  L.phase5 = 0;
+  L.jumped = 0;
+  L.walkoffTime = 0.0f;
+  const bool look = q.f44 || q.f4b;
+  L.lookDelay = look ? 1.5f : -1.0f;
+  env.RegisterLookReset();
+  if (q.f44) {
+    env.SetGraphFloat(0xb9381d66, L.b.lookYaw);
+    env.SetGraphFloat(0x9de5bef1, L.b.lookPitch);
+    env.SetGraphFloat(0x18f48f09, L.b.lookYaw);
+    env.SetGraphFloat(0x2be47be1, L.b.lookPitch);
+  } else if (!look) {
+    L.b.lookPitch = env.GraphFloat(0x2be47be1);
+    L.b.lookYaw = env.GraphFloat(0x18f48f09);
+    env.GraphReset();
+  }
+}
+
+void BeamIdleLocalBatchA(BeamIdleLocal& L, float dt, BeamLocalEnv& env) {
+  env.BaseBatchA(dt);
+  if (0.5f >= L.b.f1b0 && 0.5f >= L.b.f1b4)
+    L.b.f1c0 = dt + L.b.f1c0;
+  else
+    L.b.f1c0 = 0.0f;
+  BeamInputs(L.b, env);
+  env.RefreshSides();
+}
+
+namespace {
+
+// 0x1204d70(L, dt).
+void BeamLook(BeamBaseLocal& L, float dt, BeamLocalEnv& env) {
+  env.AimUpdate();
+  const float yaw = env.AimYaw(), pitch = env.AimPitch();
+  float yawT = (yaw - -3.1415927f) * 0.15915494f;
+  yawT = yawT > 0.0f ? yawT : 0.0f;
+  yawT = yawT < 1.0f ? yawT : 1.0f;
+  float pitchT = (pitch - -1.5707964f) * 0.31830987f;
+  pitchT = pitchT > 0.0f ? pitchT : 0.0f;
+  pitchT = pitchT < 1.0f ? pitchT : 1.0f;
+  const int32_t mirrorVar = env.GraphInt(0x65df552d);
+  if (L.lookSpring && !env.Q115dd50() && !env.HasCombat()) {
+    L.lookYaw = SpringStep(L.lookYaw, yawT, &L.lookYawVel, -1.85f, -25.0f, 1.0f, dt);
+    L.lookPitch = SpringStep(L.lookPitch, pitchT, &L.lookPitchVel, -1.85f, -25.0f, 1.0f, dt);
+    const float dy = std::fabs(L.lookYaw - yawT), dp = std::fabs(L.lookPitch - pitchT);
+    L.lookSpring = (dp > dy ? dp : dy) > 0.003f;
+  } else {
+    L.lookYaw = yawT;
+    L.lookPitch = pitchT;
+  }
+  env.SetGraphFloat(0xb9381d66, L.lookYaw);
+  env.SetGraphFloat(0x9de5bef1, L.lookPitch);
+  env.SetGraphFloat(0x18f48f09, L.lookYaw);
+  env.SetGraphFloat(0x2be47be1, L.lookPitch);
+  const uint64_t inst = env.LayerInstance();
+  if (!inst) return;
+  const uint32_t cls = env.InstanceClass(inst);
+  const bool mirror = (cls == 0xf0d04aa7 || cls == 0xc8a42f82 || cls == 0x6ef065cd) && mirrorVar != 0;
+  const float yawOut = mirror ? 1.0f - L.lookYaw : L.lookYaw;
+  env.InstanceFloat(inst, 0xb9381d66, yawOut);
+  env.InstanceFloat(inst, 0x9de5bef1, L.lookPitch);
+  env.InstanceFloat(inst, 0x18f48f09, yawOut);
+  env.InstanceFloat(inst, 0x2be47be1, L.lookPitch);
+  env.InstanceDone(inst);
+}
+
+// 0x134eaa0(L, force).
+void PerchEnterImpact(PerchEnterLocal& L, bool force, BeamLocalEnv& env) {
+  if (!L.impactPending) return;
+  const float t = env.TimeInPhase();
+  if (L.impactTime >= 0.0f && t >= L.impactTime)
+    env.AtTarget();
+  else if (!env.AtTarget() && !force)
+    return;
+  if (env.PlayImpact()) L.impactPending = 0;
+}
+
+}  // namespace
+
+void BeamIdleLocalBatchB(BeamIdleLocal& L, float dt, BeamLocalEnv& env) {
+  env.BaseBatchB(dt);
+  if (env.HasCombat()) L.lookDelay = 0.0f;
+  if (env.Cache128F68() != 0) L.lookDelay = 0.0f;
+  const uint8_t phase5 = env.ProcPhase5();
+  const float tx = std::fabs(env.CameraTurnX()), ty = std::fabs(env.CameraTurnY());
+  const bool turned = (ty > tx ? ty : tx) > 0.05f;
+  float hold = 0.5f;
+  if (!turned) {
+    hold = L.lookHold - dt;
+    hold = hold > 0.0f ? hold : 0.0f;
+  }
+  L.lookHold = hold;
+  env.ProcHold(hold > 0.0001f);
+  uint8_t latch = L.phase5;
+  if (!latch) {
+    L.phase5 = latch = phase5;
+  } else if (!phase5 && turned) {
+    L.phase5 = latch = 0;
+  }
+  env.AimFlag(latch & 1);
+  if (env.TimeInState() >= L.lookDelay) BeamLook(L.b, dt, env);
+}
+
+void BeamIdleLocalOnExit(BeamIdleLocal& L, BeamLocalEnv& env) {
+  env.BaseExit();
+  env.AimFlag(false);
+  if (L.jumped) env.CameraJumpBlend();
+}
+
+void PerchEnterLocalOnEnter(PerchEnterLocal& L, const PerchEnterRequest& q, const ledge::Entry& ref,
+                            BeamLocalEnv& env) {
+  BeamBaseLocalEnter(L.b, q.head, env);
+  L.impactTime = 1e30f;
+  L.waitPhase = q.anim != 0;
+  L.minPhaseTime = q.anim ? -1.0f : 1e30f;
+  L.impactPending = q.impact;
+  L.charge = q.charge;
+  L.checkLedge = q.checkLedge;
+  const Vec3 pos = env.ActorPosition();
+  float dx = ref.point.x - pos.x, dy = ref.point.y - pos.y, dz = ref.point.z - pos.z;
+  const float az = std::fabs(dz), ay = std::fabs(dy), ax = std::fabs(dx);
+  float m = az > ay ? az : ay;
+  m = m > ax ? m : ax;
+  if (0.0f < m) {
+    const float s = 1.0f / m;
+    const float y = s * dy, z = s * dz, x = s * dx;
+    const float k = 1.0f / std::sqrt((y * y + x * x) + z * z);
+    dx = k * x, dy = k * y, dz = k * z;
+  }
+  L.entryDir = {dx, dy, dz};
+}
+
+void PerchEnterLocalBatch(PerchEnterLocal& L, BeamLocalEnv& env) {
+  if (0.0f > L.minPhaseTime) {
+    const float e = env.EventTime(0x3bff28c9);
+    L.minPhaseTime = e < 0.0f ? 1e30f : e;
+    L.impactTime = env.EventTime(0xfaac5e2);
+  }
+  PerchEnterImpact(L, false, env);
+}
+
+void PerchEnterLocalOnExit(PerchEnterLocal& L, BeamLocalEnv& env) {
+  env.BaseExit();
+  PerchEnterImpact(L, true, env);
 }
 
 }  // namespace msm2::state

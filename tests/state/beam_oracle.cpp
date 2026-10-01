@@ -471,7 +471,7 @@ int main(int argc, char** argv) {
       PerchEnterRequest q{};
       q.anim = r.chance(5) ? 0u : uint32_t(r.next()) | 1u;
       for (uint8_t& b : q.f3c) b = uint8_t(r.next());
-      q.f4c[2] = r.chance(30), q.f4c[3] = r.chance(50);
+      q.resetRate = r.chance(30), q.clipDriven = r.chance(50);
       g_w.hasClip = r.chance(95);
       g_w.length = r.uni(0.2f, 2.0f);
       g_w.eventEnd = r.chance(20) ? -1.0f : r.chance(5) ? r.uni(0, 0.04f) : r.uni(0.05f, 1.5f);

@@ -8,7 +8,7 @@ Every Peter test-set opening starts perched and takes off with the BeamIdle jump
 
 | State | Processor (class, size) | Local (class, size) | Local CheckTransitions |
 |---|---|---|---|
-| PerchEnter | 0xb24d180, 0x1e0 | 0xb24d280, 0x1e0 | vf12 0x134e2e0 (vf11 0x134e190, OnExit 0x134e570, batch A 0x134eaa0, batch B 0x12193c0) |
+| PerchEnter | 0xb24d180, 0x1e0 | 0xb24d280, 0x1e0 | vf12 0x134e2e0 (vf11 0x134e190, OnExit 0x134e570, batch 0x134ea20 (loop form 0x134e5d0), base batch B 0x12193c0) |
 | BeamIdle | 0xb237840, 0x1b0 | 0xb237b40, 0x1d8 | vf12 0x120a530 (vf11 0x120a330, vf13 0x120afd0, batch A 0x1204d00, batch B 0x120b370) |
 | BeamIdleChargeJump | 0xb237940, 0x1b8 | 0xb237a40, 0x1d8 | vf12 0x120a0d0; vf11 / vf13 are BeamIdle's |
 | BeamMove | 0xb237d90, 0x1b8 | 0xb237e90, 0x2b0 | vf12 0x120d250 (OnEnter 0x120cf90, OnExit 0x120d920, batch A 0x12101d0, batch B 0x1204d70) |
@@ -164,8 +164,42 @@ the perch target's ([cache+0x278] +0x7c, component +0x87); modes 7 / 8 clear [ca
 0x28ce990(0x4548da6, 0xa3460509 / 0xc5de725a). Oracle `state_beam_enter_oracle` (every engine call stubbed into a call
 log): 1,000,000 cases, 0 mismatches; 23 of 24 mutations caught (the survivor drops a test the exe repeats).
 
+## Local lifecycle (ported, `BeamBaseLocalEnter`, `BeamIdleLocal*`, `PerchEnterLocal*`)
+
+Both Locals start with HeroStateBeamBaseLocal (`BeamBaseLocal`, 0x1c8). Its OnEnter 0x12039b0: StateDriverBase vf11
+0x3678b70, SetRef 0xfaa0a0 from the request head (+0x23 handle, +0x2b extra, +0x37 t, +0x3b flag), +0x148 = 0xf952b0,
+Inputs (vf+0x98 = 0x1203a40: actor matrix or the 0xa019980 identity into +0x14c, TM +0x760 stick direction, TM +0x7d4
+magnitude), RefreshSides, find-or-create the actor's HeroBeamCollision (0x28a42c0, class 0xb1f12f0), then the look
+blends +0x19c (pitch) / +0x1a0 (yaw) = 0.5 with spring velocities +0x1a4 / +0x1a8 = 0, +0x1ac = 1 (springs moving),
++0x1c0 = 0.
+
+BeamIdle Local: OnEnter 0x120a330 clears [cache+0x2d8] +0x240 (-1), +0x1c8 / +0x1d0 / +0x1d4 / +0x1d5, lookDelay
++0x1cc = 1.5 with request +0x44 or +0x4b else -1, registers 0x120b180 (lookDelay = -1) for message [0xba45e18]; +0x44
+writes the look blends to graph floats 0xb9381d66 / 0x9de5bef1 / 0x18f48f09 / 0x2be47be1, neither flag reads
+0x2be47be1 / 0x18f48f09 back and resets the graph. Batch A 0x1204d00: base batch 0x1219370, +0x1c0 += dt while 0.5 >=
++0x1b0 and +0x1b4 (else 0), Inputs, then a tail call to RefreshSides. Batch B 0x120b370: base 0x12193c0; lookDelay = 0
+in combat (0x115c720) or with [[cache+0x128] +0x68]; lookHold +0x1d0 = 0.5 while the HeroCameraManager turn rates
+(vf+0x90 / vf+0x98) exceed 0.05, else counts down to 0, mirrored in processor +0x1a8 bit 1 (> 0.0001); +0x1d4 latches
+processor phase 5 until a turn without it, mirrored in AimAngleGenerator +0x1b4 bit 5; when TimeInState >= lookDelay,
+0x1204d70: aim yaw / pitch (vf+0x58 / vf+0x50 after 0xf68eb0) mapped to [0, 1], SpringStep(-1.85, -25, 1) toward them
+while +0x1ac and no combat / 0x115dd50 (springs stop under 0.003), else snapped; written to the four graph floats and
+layer 0's instance (0x28db050, yaw mirrored 1 - yaw on clips 0xf0d04aa7 / 0xc8a42f82 / 0x6ef065cd with graph int
+0x65df552d set). OnExit 0x120afd0: base 0x1219040, aim bit 5 off, and after a ground jump the camera manager's blend
+(+0x1214 its actor's position, +0x1220 0.05, +0x1224 1.5, +0x1228 = +0x788, +0x122c / +0x122d = 1).
+
+PerchEnter Local: OnEnter 0x134e190: impactTime +0x1d8 = 1e30; waitPhase = request anim != 0, minPhaseTime -1 (anim) or
+1e30; impactPending +0x1dd / charge / checkLedge from request +0x4c / +0x4d / +0x50; entryDir +0x1c8 = unit vector from
+the hero to the perch point (max-component prescale; the raw difference when it is zero). Batch 0x134ea20: while
+minPhaseTime < 0 it = anim event 0x3bff28c9 (1e30 when negative) and impactTime = event 0xfaac5e2 (0x3256ed0), then
+0x134eaa0(L, 0). OnExit 0x134e570: base, 0x134eaa0(L, 1). 0x134eaa0(L, force): with impactPending, once phase time >=
+impactTime (when >= 0) or at the target (0x134d5d0) or forced, the camera manager plays "Perch Entry Impact" (vf+0xc0
+with 0x107dad0([cache+0x80]) +0x1ac) and impactPending clears.
+
+Oracle `state_beam_local_oracle` (exe and port on the same fake Local, every engine call stubbed into a call log, runs
+of OnEnter / batches / OnExit with fresh answers per step): 1,000,000 cases, 0 mismatches; 48 of 48 mutations caught.
+
 ## Not ported
 
 NextBeam 0x1203f70 (Los Santos has no beam links, component 0xb1f8a50: the host answers false), the rest of the BeamIdle
-processor (OnExit 0x12088c0, vfa0 0x12089a0, the hand-pose ray in 0x1209580, vfb8 0x1208ab0: animation graph and IK), the Local lifecycle (PerchEnter vf11 0x134e190; BeamIdle vf11 0x120a330, batches 0x1204d00 / 0x120b370), BeamMove,
+processor (OnExit 0x12088c0, vfa0 0x12089a0, the hand-pose ray in 0x1209580, vfb8 0x1208ab0: animation graph and IK), BeamMove,
 BeamIdleChargeJump vf12.

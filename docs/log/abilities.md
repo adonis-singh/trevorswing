@@ -43,3 +43,13 @@ BeamIdleOnEnter 0x1208350 + BeamIdleRequestClip 0x1209140 (port/state/beam.cpp, 
 anim phase and clip, event times, fallSpeed, perch mode. New oracle tests/state/beam_enter_oracle.cpp: every engine
 call stubbed into a call log compared with the port env's; 1M cases, 0 mismatches; 23/24 mutations
 (data/scratch/abilities/beam_enter_mut.sh; survivor: `!direct` in the plain branch, where direct is always false).
+
+## 10-02 01:31  Local lifecycles
+BeamBaseLocal (0x1c8) is now the shared head of PerchEnterLocal and BeamIdleLocal. Ported (port/state/beam.cpp,
+BeamLocalEnv): BeamBase OnEnter 0x12039b0 with Inputs 0x1203a40 (it also find-or-creates HeroBeamCollision via
+0x28a42c0), PerchEnter OnEnter 0x134e190 / batch 0x134ea20 / OnExit 0x134e570 with the "Perch Entry Impact" camera
+effect 0x134eaa0, BeamIdle OnEnter 0x120a330 / batch A 0x1204d00 / batch B 0x120b370 with the camera look 0x1204d70
+(aim yaw / pitch springs into graph and layer-instance floats) / OnExit 0x120afd0. New oracle
+tests/state/beam_local_oracle.cpp (step runs with fresh answers, call logs + direct writes): 1M cases, 0 mismatches,
+48/48 mutations (data/scratch/abilities/beam_local_mut.py). The decompile showed batch A's RefreshSides inlined and
+the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x &&` (NaN resets).
