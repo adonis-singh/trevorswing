@@ -263,7 +263,6 @@ Lf27dce:
     }
     // f27df0: jmp 0x140f27e0f
     goto Lf27e0f;
-    // f27df2: nop word ptr cs:[rax + rax]
 Lf27e00:
     // f27e00: inc rsi
     { uint64_t a = (g[6] & ~0ull), r = (a + 1) & ~0ull;
@@ -313,7 +312,6 @@ Lf27e33:
     g[14] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // f27e45: jmp 0x140f27e53
     goto Lf27e53;
-    // f27e47: nop word ptr [rax + rax]
 Lf27e50:
     // f27e50: inc r14
     { uint64_t a = (g[14] & ~0ull), r = (a + 1) & ~0ull;
@@ -749,7 +747,6 @@ static void ff27f40(Cpu& c) {
     g[3] = (g[13] & ~0ull);
     // f28252: jmp 0x140f2826d
     goto Lf2826d;
-    // f28254: nop word ptr cs:[rax + rax]
 Lf28260:
     // f28260: add rbp, 4
     { uint64_t a = (g[5] & ~0ull), b = (static_cast<uint64_t>(static_cast<int64_t>(4)) & ~0ull), r = (a + b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
@@ -905,7 +902,6 @@ Lf28348:
     x[14] = x[7];
     // f283aa: jmp 0x140f283bf
     goto Lf283bf;
-    // f283ac: nop dword ptr [rax]
 Lf283b0:
     // f283b0: addss xmm14, xmm7
     x[14] = _mm_add_ss(x[14], x[7]);
@@ -1283,7 +1279,6 @@ Lf2844e:
     }
     // f28776: jmp 0x140f28792
     goto Lf28792;
-    // f28778: nop dword ptr [rax + rax]
 Lf28780:
     // f28780: movzx eax, word ptr [rbp + 0x160]
     g[0] = (static_cast<uint64_t>(rd<uint16_t>((g[5] + 0x160ull)))) & 0xffffffffull;
@@ -1331,7 +1326,6 @@ Lf28792:
     g[5] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // f287bc: jmp 0x140f287c3
     goto Lf287c3;
-    // f287be: nop 
 Lf287c0:
     // f287c0: inc rbp
     { uint64_t a = (g[5] & ~0ull), r = (a + 1) & ~0ull;
@@ -2396,7 +2390,6 @@ Lf28e94:
     wr<uint64_t>((g[4] + 0x90ull), static_cast<uint64_t>((g[5] & ~0ull)));
     // f28ffd: jmp 0x140f29027
     goto Lf29027;
-    // f28fff: nop 
 Lf29000:
     // f29000: mov rax, r12
     g[0] = (g[12] & ~0ull);
@@ -2515,7 +2508,6 @@ Lf290be:
     x[15] = _mm_mul_ps(x[15], x[0]);
     // f290f3: jmp 0x140f29108
     goto Lf29108;
-    // f290f5: nop word ptr cs:[rax + rax]
 Lf29100:
     // f29100: movaps xmm9, xmm13
     x[9] = x[13];
@@ -2857,7 +2849,6 @@ Lf29202:
     g[14] = (static_cast<uint64_t>(rd<uint32_t>((g[4] + 0x9cull)))) & 0xffffffffull;
     // f2942a: jmp 0x140f29017
     goto Lf29017;
-    // f2942f: nop 
 Lf29430:
     // f29430: movss xmm9, dword ptr [rcx + 0x220]
     x[9] = _mm_load_ss(reinterpret_cast<const float*>(P((g[1] + 0x220ull))));
@@ -2898,7 +2889,6 @@ Lf29430:
     }
     // f29480: jmp 0x140f2949f
     goto Lf2949f;
-    // f29482: nop word ptr cs:[rax + rax]
 Lf29490:
     // f29490: inc rdi
     { uint64_t a = (g[7] & ~0ull), r = (a + 1) & ~0ull;
@@ -2950,7 +2940,6 @@ Lf294c3:
     g[5] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // f294d7: jmp 0x140f294e3
     goto Lf294e3;
-    // f294d9: nop dword ptr [rax]
 Lf294e0:
     // f294e0: inc rbp
     { uint64_t a = (g[5] & ~0ull), r = (a + 1) & ~0ull;
@@ -4121,7 +4110,6 @@ Lf29ede:
     x[8] = _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k247b680))));
     // f29f08: jmp 0x140f29f6c
     goto Lf29f6c;
-    // f29f0a: nop word ptr [rax + rax]
 Lf29f10:
     // f29f10: mov rcx, r13
     g[1] = (g[13] & ~0ull);
@@ -5329,7 +5317,6 @@ Lf1dcbd:
     }
     // f1dd85: jmp 0x140f1dda2
     goto Lf1dda2;
-    // f1dd87: nop word ptr [rax + rax]
 Lf1dd90:
     // f1dd90: movzx eax, word ptr [rsi + 0x160]
     g[0] = (static_cast<uint64_t>(rd<uint16_t>((g[6] + 0x160ull)))) & 0xffffffffull;
@@ -5375,7 +5362,6 @@ Lf1dda2:
     g[5] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // f1ddc9: jmp 0x140f1ddd3
     goto Lf1ddd3;
-    // f1ddcb: nop dword ptr [rax + rax]
 Lf1ddd0:
     // f1ddd0: inc rbp
     { uint64_t a = (g[5] & ~0ull), r = (a + 1) & ~0ull;
@@ -5638,7 +5624,6 @@ Lf1dfc2:
     }
     // f1dff5: jmp 0x140f1e012
     goto Lf1e012;
-    // f1dff7: nop word ptr [rax + rax]
 Lf1e000:
     // f1e000: movzx eax, word ptr [rsi + 0x160]
     g[0] = (static_cast<uint64_t>(rd<uint16_t>((g[6] + 0x160ull)))) & 0xffffffffull;
@@ -5684,7 +5669,6 @@ Lf1e012:
     g[5] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // f1e039: jmp 0x140f1e043
     goto Lf1e043;
-    // f1e03b: nop dword ptr [rax + rax]
 Lf1e040:
     // f1e040: inc rbp
     { uint64_t a = (g[5] & ~0ull), r = (a + 1) & ~0ull;
@@ -6057,7 +6041,6 @@ Lf1e324:
     }
     // f1e342: jmp 0x140f1e35b
     goto Lf1e35b;
-    // f1e344: nop word ptr cs:[rax + rax]
 Lf1e350:
     // f1e350: inc rbx
     { uint64_t a = (g[3] & ~0ull), r = (a + 1) & ~0ull;
@@ -6234,7 +6217,6 @@ Lf1e3e0:
     x[10] = _mm_load_ss(reinterpret_cast<const float*>(P((g[4] + 0x24ull))));
     // f1e4aa: jmp 0x140f1e4bf
     goto Lf1e4bf;
-    // f1e4ac: nop dword ptr [rax]
 Lf1e4b0:
     // f1e4b0: inc rsi
     { uint64_t a = (g[6] & ~0ull), r = (a + 1) & ~0ull;
@@ -6341,7 +6323,6 @@ Lf1e568:
     g[14] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // f1e581: jmp 0x140f1e593
     goto Lf1e593;
-    // f1e583: nop word ptr cs:[rax + rax]
 Lf1e590:
     // f1e590: inc r14
     { uint64_t a = (g[14] & ~0ull), r = (a + 1) & ~0ull;
@@ -6672,7 +6653,6 @@ Lf1e83e:
     g[5] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // f1e84a: jmp 0x140f1e853
     goto Lf1e853;
-    // f1e84c: nop dword ptr [rax]
 Lf1e850:
     // f1e850: inc rbp
     { uint64_t a = (g[5] & ~0ull), r = (a + 1) & ~0ull;
@@ -8909,7 +8889,6 @@ Lf1fca2:
     }
     // f1fcd2: jmp 0x140f1fceb
     goto Lf1fceb;
-    // f1fcd4: nop word ptr cs:[rax + rax]
 Lf1fce0:
     // f1fce0: inc rbp
     { uint64_t a = (g[5] & ~0ull), r = (a + 1) & ~0ull;
@@ -8961,7 +8940,6 @@ Lf1fd0f:
     g[14] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // f1fd2b: jmp 0x140f1fd33
     goto Lf1fd33;
-    // f1fd2d: nop dword ptr [rax]
 Lf1fd30:
     // f1fd30: inc r14
     { uint64_t a = (g[14] & ~0ull), r = (a + 1) & ~0ull;
@@ -10393,7 +10371,6 @@ Lf23118:
     }
     // f23158: jmp 0x140f2316f
     goto Lf2316f;
-    // f2315a: nop word ptr [rax + rax]
 Lf23160:
     // f23160: inc rbx
     { uint64_t a = (g[3] & ~0ull), r = (a + 1) & ~0ull;
@@ -10542,7 +10519,6 @@ Lf23289:
     g[5] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // f23295: jmp 0x140f232a3
     goto Lf232a3;
-    // f23297: nop word ptr [rax + rax]
 Lf232a0:
     // f232a0: inc rbp
     { uint64_t a = (g[5] & ~0ull), r = (a + 1) & ~0ull;
@@ -10792,7 +10768,6 @@ Lf234d4:
     }
     // f234e6: jmp 0x140f234ff
     goto Lf234ff;
-    // f234e8: nop dword ptr [rax + rax]
 Lf234f0:
     // f234f0: inc rdi
     { uint64_t a = (g[7] & ~0ull), r = (a + 1) & ~0ull;
@@ -10840,7 +10815,6 @@ Lf23523:
     g[5] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // f2352f: jmp 0x140f23543
     goto Lf23543;
-    // f23531: nop word ptr cs:[rax + rax]
 Lf23540:
     // f23540: inc rbp
     { uint64_t a = (g[5] & ~0ull), r = (a + 1) & ~0ull;
@@ -10907,7 +10881,6 @@ Lf23573:
     }
     // f235a5: jmp 0x140f235c2
     goto Lf235c2;
-    // f235a7: nop word ptr [rax + rax]
 Lf235b0:
     // f235b0: movzx eax, word ptr [rbx + 0x160]
     g[0] = (static_cast<uint64_t>(rd<uint16_t>((g[3] + 0x160ull)))) & 0xffffffffull;
@@ -10951,7 +10924,6 @@ Lf235c2:
     g[5] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // f235e2: jmp 0x140f235f3
     goto Lf235f3;
-    // f235e4: nop word ptr cs:[rax + rax]
 Lf235f0:
     // f235f0: inc rbp
     { uint64_t a = (g[5] & ~0ull), r = (a + 1) & ~0ull;
@@ -11043,7 +11015,6 @@ Lf23648:
     }
     // f23661: jmp 0x140f23686
     goto Lf23686;
-    // f23663: nop word ptr cs:[rax + rax]
 Lf23670:
     // f23670: movzx eax, word ptr [rdi + 0x160]
     g[0] = (static_cast<uint64_t>(rd<uint16_t>((g[7] + 0x160ull)))) & 0xffffffffull;
@@ -11097,7 +11068,6 @@ Lf23686:
     g[3] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // f236b7: jmp 0x140f236c3
     goto Lf236c3;
-    // f236b9: nop dword ptr [rax]
 Lf236c0:
     // f236c0: inc rbx
     { uint64_t a = (g[3] & ~0ull), r = (a + 1) & ~0ull;
@@ -11149,7 +11119,6 @@ Lf236f2:
     g[3] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // f23702: jmp 0x140f23713
     goto Lf23713;
-    // f23704: nop word ptr cs:[rax + rax]
 Lf23710:
     // f23710: inc rbx
     { uint64_t a = (g[3] & ~0ull), r = (a + 1) & ~0ull;
@@ -11847,7 +11816,6 @@ static void ff2a4c0(Cpu& c) {
     x[9] = ld128(reinterpret_cast<uint64_t>(k247b3d0));
     // f2a554: jmp 0x140f2a56c
     goto Lf2a56c;
-    // f2a556: nop word ptr cs:[rax + rax]
 Lf2a560:
     // f2a560: inc rdi
     { uint64_t a = (g[7] & ~0ull), r = (a + 1) & ~0ull;
@@ -11881,7 +11849,6 @@ Lf2a56c:
     }
     // f2a585: jmp 0x140f2a59b
     goto Lf2a59b;
-    // f2a587: nop word ptr [rax + rax]
 Lf2a590:
     // f2a590: inc rsi
     { uint64_t a = (g[6] & ~0ull), r = (a + 1) & ~0ull;
@@ -11924,7 +11891,6 @@ Lf2a59b:
     g[0] = (static_cast<uint64_t>(rd<uint16_t>((g[5] + 0x160ull)))) & 0xffffffffull;
     // f2a5c0: jmp 0x140f2a590
     goto Lf2a590;
-    // f2a5c2: nop word ptr cs:[rax + rax]
 Lf2a5d0:
     // f2a5d0: mov rax, qword ptr [r12 + rdi*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[12] + g[7] * 8)));
@@ -12103,7 +12069,6 @@ Lf2a71c:
     }
     // f2a735: jmp 0x140f2a752
     goto Lf2a752;
-    // f2a737: nop word ptr [rax + rax]
 Lf2a740:
     // f2a740: movzx eax, word ptr [rbp + 0x160]
     g[0] = (static_cast<uint64_t>(rd<uint16_t>((g[5] + 0x160ull)))) & 0xffffffffull;
@@ -14977,7 +14942,6 @@ Lf20572:
     g[5] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // f20599: jmp 0x140f205a3
     goto Lf205a3;
-    // f2059b: nop dword ptr [rax + rax]
 Lf205a0:
     // f205a0: inc rbp
     { uint64_t a = (g[5] & ~0ull), r = (a + 1) & ~0ull;
@@ -16618,7 +16582,6 @@ Lf21398:
     x[2] = x[6];
     // f213cd: jmp 0x140f213e5
     goto Lf213e5;
-    // f213cf: nop 
 Lf213d0:
     // f213d0: movzx eax, word ptr [rbx + 0x160]
     g[0] = (static_cast<uint64_t>(rd<uint16_t>((g[3] + 0x160ull)))) & 0xffffffffull;
@@ -16666,7 +16629,6 @@ Lf213e5:
     g[12] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // f2140b: jmp 0x140f21413
     goto Lf21413;
-    // f2140d: nop dword ptr [rax]
 Lf21410:
     // f21410: inc r12
     { uint64_t a = (g[12] & ~0ull), r = (a + 1) & ~0ull;
@@ -17199,7 +17161,6 @@ static void fe759b0(Cpu& c) {
     }
     // e759cd: jmp 0x140e759db
     goto Le759db;
-    // e759cf: nop 
 Le759d0:
     // e759d0: inc rsi
     { uint64_t a = (g[6] & ~0ull), r = (a + 1) & ~0ull;
@@ -17245,7 +17206,6 @@ Le759ff:
     g[6] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // e75a04: jmp 0x140e75a13
     goto Le75a13;
-    // e75a06: nop word ptr cs:[rax + rax]
 Le75a10:
     // e75a10: inc rsi
     { uint64_t a = (g[6] & ~0ull), r = (a + 1) & ~0ull;
@@ -17338,7 +17298,6 @@ Le75a50:
     }
     // e75a6d: jmp 0x140e75a7b
     goto Le75a7b;
-    // e75a6f: nop 
 Le75a70:
     // e75a70: inc rsi
     { uint64_t a = (g[6] & ~0ull), r = (a + 1) & ~0ull;
@@ -17386,7 +17345,6 @@ Le75a9f:
     g[3] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // e75aab: jmp 0x140e75ab3
     goto Le75ab3;
-    // e75aad: nop dword ptr [rax]
 Le75ab0:
     // e75ab0: inc rbx
     { uint64_t a = (g[3] & ~0ull), r = (a + 1) & ~0ull;
@@ -18125,7 +18083,6 @@ L1ca0950:
     g[15] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // 1ca0961: jmp 0x141ca098d
     goto L1ca098d;
-    // 1ca0963: nop word ptr cs:[rax + rax]
 L1ca0970:
     // 1ca0970: mov rax, qword ptr [r14]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[14])));
