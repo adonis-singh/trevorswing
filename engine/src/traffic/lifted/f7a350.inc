@@ -3,7 +3,7 @@
 // 8 functions: f7a350 f78a20 f798b0 f79e70 f7a0a0 f78850 142280 2479f30
 namespace ff7a350 {
 struct Cpu {
-    __m128 x[16];
+    simd::f32x4 x[16];
     uint64_t g[16];
 };
 static void ff7a350(Cpu& c);
@@ -15,7 +15,7 @@ static void ff78850(Cpu& c);
 static void f142280(Cpu& c);
 static void f2479f30(Cpu& c);
 static void ff7a350(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // f7a350: sub rsp, 0x28
@@ -54,7 +54,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void ff78a20(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // f78a20: push r14
@@ -466,7 +466,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void ff798b0(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // f798b0: push rsi
@@ -667,7 +667,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void ff79e70(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // f79e70: push rsi
@@ -949,7 +949,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void ff7a0a0(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // f7a0a0: push rsi
@@ -1277,7 +1277,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void ff78850(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // f78850: push r15
@@ -1479,7 +1479,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void f142280(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // 142280: push r15
@@ -1617,7 +1617,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void f2479f30(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // 2479f30: jmp qword ptr [rip + 0x2ca8496]
@@ -1627,7 +1627,7 @@ Lret:
 }
 void liftedDeferredDrain() {
     Cpu c{};
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     alignas(16) uint8_t stack[0x10000];
     liftHostRange(stack, sizeof stack);

@@ -2,8 +2,8 @@
 """engine-traffic's GTA recording session (gta-re/session.py start/reset/stop under the gta5 lock owner engine-traffic):
 loads frame.spec, traffic_ai.spec and population.spec, teleports Trevor to Legion Square with the wanted level held at 0,
 waits for the ambient population, records SECONDS of traffic with the pad neutral as data/recordings/gta/<name>, then
-fetches the heap snapshot the veh_ai calls need (tse_vehai_replay --missing, the pages read with the recorder's peek,
-appended to <name>/snap.bin, repeated until nothing new is missing) and stops the game.
+fetches the heap snapshot the calls of HOOKS need (tse_traffic_replay --missing on each, the pages read with the
+recorder's peek, appended to <name>/snap.bin, repeated until nothing new is missing) and stops the game.
 
   python3 engine/tools/traffic/gta_traffic_session.py <name> [seconds (90)]
 """
@@ -22,8 +22,9 @@ import session  # noqa: E402
 
 OWNER = "engine-traffic"
 BUILD = REPO / "data/scratch/engine-traffic/build2"
-REPLAY = BUILD / "engine/tse_vehai_replay"
+REPLAY = BUILD / "engine/tse_traffic_replay"
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
+HOOKS = ("veh_ai", "veh_population", "ped_population")
 
 
 def fetch_snapshot(name, rounds=40):
@@ -33,12 +34,15 @@ def fetch_snapshot(name, rounds=40):
     snap.write_bytes(b"")
     have = set()
     for r in range(rounds):
-        p = subprocess.run([str(REPLAY), str(rec), str(DUMP), "--calls", "400", "--missing", str(miss)], capture_output=True, text=True,
-                           errors="replace", timeout=1800)
-        if p.returncode not in (0, 1):
-            sys.exit(f"snapshot round {r}: replay failed ({p.returncode}): {p.stderr.strip()[-2000:]}")
-        print(f"snapshot round {r}: {next(l for l in p.stdout.splitlines() if ' calls, ' in l)}", flush=True)
-        want = {int(x, 16) for x in miss.read_text().split()} - have
+        want = set()
+        for hook in HOOKS:
+            p = subprocess.run([str(REPLAY), str(rec), str(DUMP), hook, "--calls", "400", "--missing", str(miss)],
+                               capture_output=True, text=True, errors="replace", timeout=1800)
+            if p.returncode not in (0, 1):
+                sys.exit(f"snapshot round {r} {hook}: replay failed ({p.returncode}): {p.stderr.strip()[-2000:]}")
+            print(f"snapshot round {r} {hook}: {next(l for l in p.stdout.splitlines() if ' calls, ' in l)}", flush=True)
+            want |= {int(x, 16) for x in miss.read_text().split()}
+        want -= have
         if not want:
             break
         with snap.open("ab") as f:
@@ -59,7 +63,7 @@ def main(name, seconds):
     session.OWNER = OWNER
     session.ENV = dict(os.environ, GTA_OWNER=OWNER)
     try:
-        subprocess.run(["ninja", "-C", str(BUILD), "tse_vehai_replay"], check=True)
+        subprocess.run(["ninja", "-C", str(BUILD), "tse_traffic_replay"], check=True)
         subprocess.run([str(REPO / "gta/plugin/tools/build.sh")], check=True)
         session.start(False)
         for s in ("frame", "traffic_ai", "population"):

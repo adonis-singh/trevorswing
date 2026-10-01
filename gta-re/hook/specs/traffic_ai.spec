@@ -1,11 +1,11 @@
 # Vehicle AI update 0xdd2140(rcx vehicle, edx, xmm2 dt) from the vehicle ProcessControl 0xdbbf90 (owner engine-traffic;
-# replay engine/tests/vehai_replay.cpp with the heap snapshot gta_traffic_session.py fetches). It runs the
+# replay engine/tests/traffic_replay.cpp with the heap snapshot gta_traffic_session.py fetches). It runs the
 # intelligence update 0xf68200 (vehicle +0xc10, vf 0x38: scanners, junctions, the task tree 0xcd46e0, which queues
 # deferred work); the world's control pass 0xc50bf0 drains the queues later with 0xf7a350. The graph dumps follow
 # pointers one hop from the vehicle and from its intelligence and two hops from the active task (intelligence
 # +0x820: the task, +0x10 its driver, +0x20 the subtask, +0x108 the route node list), so the state that changes every
 # frame is recorded per call; everything else comes from the snapshot. One deep graph from the vehicle filled its
-# 200 pages one or two hops out in every traffic_3 call (tse_vehai_replay --touched + snap_paths.py). Intelligence
+# 200 pages one or two hops out in every traffic_3 call (tse_traffic_replay --touched + snap_paths.py). Intelligence
 # +0x20/+0x28/+0x30/+0x2b0 are other vehicles; 0xf68200 writes [[+0x2b0]+0xc10]+0x768. Intelligence +0x7c8 task
 # manager: active tree index +0x10, task pointers +0x20. dl = 1 is the full update (0xf68200 skips the scanners and
 # task tree with 0); traffic_3 had dl = 1 in 284 of 2640 calls.

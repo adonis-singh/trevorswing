@@ -63,10 +63,10 @@ common=(
   # path region streaming request (every region is resident)
   --call 'f4dd70=(void)0;'
   --gs gTeb --call '241a5bc=__builtin_trap();' --call '241a624=__builtin_trap();'
-  --icall '512265c=x[0]=_mm_set_ss(crtCosf(lane0(x[0])));'
-  --icall '51226e4=x[0]=_mm_set_ss(crtSinf(lane0(x[0])));'
-  --icall '5122644=x[0]=_mm_set_ss(crtAtan2f(lane0(x[0]),lane0(x[1])));'
-  --icall '51226fc=x[0]=_mm_set_ss(crtSqrtf(lane0(x[0])));'
+  --icall '512265c=x[0]=simd::set_ss(crtCosf(lane0(x[0])));'
+  --icall '51226e4=x[0]=simd::set_ss(crtSinf(lane0(x[0])));'
+  --icall '5122644=x[0]=simd::set_ss(crtAtan2f(lane0(x[0]),lane0(x[1])));'
+  --icall '51226fc=x[0]=simd::set_ss(crtSqrtf(lane0(x[0])));'
   # regd entity reference [rcx+8] (0x8baa0 resolves network ids only when 0x29cb211 is set, never offline)
   --call '8baa0=g[0]=rd<uint64_t>(g[1]+8);'
   # the follow-route translation (lifted/1621d30.inc)
@@ -142,4 +142,4 @@ if [ "${1:-}" = open ]; then lift "$2" x 'rcx:ptr->eax' --open-sites "${@:3}"; e
 lift 1621d30 liftedFollowRouteBuild 'rcx:ptr,rdx:ptr,r8:ptr,r9:u32,s28:ptr,s30:ptr->void' \
   > engine/src/traffic/lifted/1621d30.inc
 lift f87540 liftedCruiseUpdateFSM 'rcx:ptr,rdx:u32,r8:u32->eax' > engine/src/traffic/lifted/f87540.inc
-for f in engine/src/traffic/lifted/*.inc; do unmapped "$f"; done
+for f in engine/src/traffic/lifted/{1621d30,f87540}.inc; do unmapped "$f"; done

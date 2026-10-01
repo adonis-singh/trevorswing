@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""lift.py --site arguments from a traced call's indirect calls and jumps (tse_vehai_replay --trace out ->
+"""lift.py --site arguments from a traced call's indirect calls and jumps (tse_traffic_replay --trace out ->
 out.icalls, lines "SITE rva TARGET" or "SITE ADDRESS" for targets outside the image). One argument per site,
 dispatching on the observed targets: --site SITE=@T1,T2,... Jumps whose targets are all inside the site's own
 function are jump tables and calls through [rip+slot] are imports or image slots; lift.py handles both itself, so

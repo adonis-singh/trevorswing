@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerates engine/src/traffic/lifted/dd2140.inc and f7a350.inc, translated by engine/tools/lift.py along the
-# instructions tse_vehai_replay --trace saw execute ($T, default data/scratch/engine-traffic/t3/trace) and the
+# instructions tse_traffic_replay --trace saw execute ($T, default data/scratch/engine-traffic/t3/trace) and the
 # indirect call targets it saw ($T.icalls, through icall_sites.py):
 #   0xdd2140 vehicle AI update(vehicle, dl full update, xmm2 dt), from the vehicle ProcessControl 0xdbbf90.
 #   0xf7a350 deferred-work drain of the four AI queues (serial, worker counts 0), from the world control pass.
@@ -11,7 +11,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../../.."
 T=${T:-data/scratch/engine-traffic/t3/trace}
 LOCKS=(--icall '5121374=(void)0;' --icall '51215ac=(void)0;')
-# host services (tse_vehai_replay binds the exe's functions to the same): pool allocation 0x1392b0(pool, size) and
+# host services (tse_traffic_replay binds the exe's functions to the same): pool allocation 0x1392b0(pool, size) and
 # free 0x139650(pool, p); regd references as plain pointers: set 0x33e90, copy u16 + pointer 0x8ba40, unregister 0x33580
 HOST=(--call '1392b0=g[0]=gAlloc(g[2]);' --call '139650=(void)0;'
   --call '33e90=wr<uint64_t>(g[1],g[2]);'

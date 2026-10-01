@@ -1,10 +1,12 @@
-// GTA's vehicle AI update 0xdd2140 (traffic_ai.spec veh_ai: intelligence update 0xf68200 through vf 0x38) run on
-// recorded state, as tse_vehphys_replay does for ProcessPhysics: each call's memory is the snapshot the session
-// fetched after the recording (snap.bin), the call's pre dumps over it, and the image's writable sections restored
-// to the dump's values before every call. Outputs (post dumps) are compared with the recording right after
-// 0xdd2140 returns; words only the recording changed or only the replay wrote are counted apart (other threads
-// write the vehicle). Then the deferred-work drain 0xf7a350 runs on the work that call queued, as 0xe12fa0 does
-// for a new vehicle (the game drains once per frame for all vehicles, in the world control pass 0xc50bf0). The
+// A hook's recorded calls of GTA's traffic and population code run on recorded state, as tse_vehphys_replay does
+// for ProcessPhysics. Hooks (kEntries): veh_ai, the vehicle AI update 0xdd2140 (traffic_ai.spec: intelligence
+// update 0xf68200 through vf 0x38); veh_population, the vehicle population process 0xf03890; ped_population, the ped
+// population process 0xd6a9d0 (population.spec). Each call's memory is the snapshot the session fetched after the
+// recording (snap.bin), the call's pre dumps over it, and the image's writable sections restored to the dump's
+// values before every call. Outputs (post dumps) are compared with the recording right after the entry returns;
+// words only the recording changed or only the replay wrote are counted apart (other threads write the vehicle).
+// Then the deferred-work drain 0xf7a350 runs on the work that call queued, as 0xe12fa0 does for a new vehicle (the
+// game drains once per frame, in the world control pass 0xc50bf0). The
 // queues' counts are 0 before the call and their worker counts (+0x4968 of 0x443beb8, 0x4440828, 0x4437478,
 // 0x4445198) are 0, so every queued callback runs on the calling thread in queue order; the job functions
 // 0x141e70 / 0x141f70 are then never reached (a call that reaches one stops and is counted as a fault at rva 0).
@@ -17,12 +19,12 @@
 // out.icalls (engine/tools/traffic/icall_sites.py turns them into lift.py --site arguments).
 // --twice: every call that ran to the end on covered memory runs a second time from the same memory, and the whole
 // writable state (heap runs and image sections) must be equal after both.
-// --lifted: the same for the translation (tse::traffic::VehicleAIStep and DeferredDrain, engine/tools/traffic/
-// lift_ai.sh) from the same memory: its whole writable state must equal the original's.
+// --lifted: the same for the hook's translation (veh_ai: tse::traffic::VehicleAIStep, engine/tools/traffic/
+// lift_ai.sh) and DeferredDrain from the same memory: its whole writable state must equal the original's.
 // --touched out: per call (index in the recording, faulted or not), the heap pages it accessed that only the
 // snapshot holds (later than the call): "call page first-instruction-RVA faulted" lines, for snap_paths.py.
-//   tse_vehai_replay <recording dir> <GTA5_Enhanced.dump.exe> [--calls N] [--missing out] [--trace out] [--twice]
-//                    [--lifted] [--touched out]
+//   tse_traffic_replay <recording dir> <GTA5_Enhanced.dump.exe> <hook> [--calls N] [--missing out] [--trace out]
+//                      [--twice] [--lifted] [--touched out]
 #include <setjmp.h>
 #include <signal.h>
 #include <sys/time.h>
@@ -37,7 +39,22 @@ namespace {
 
 using namespace gd;
 
-constexpr uint64_t kStep = 0xdd2140, kDrain = 0xf7a350, kJobCreate = 0x141e70, kJobEnqueue = 0x141f70;
+void lifted_veh_ai(uint64_t rcx, uint64_t rdx, uint64_t xmm2) {
+  float dt;
+  std::memcpy(&dt, &xmm2, 4);
+  tse::traffic::VehicleAIStep(rcx, rdx, dt);
+}
+
+// Hook name, entry RVA, translation (null: not translated yet).
+struct Entry {
+  const char* hook;
+  uint64_t rva;
+  void (*lifted)(uint64_t rcx, uint64_t rdx, uint64_t xmm2);
+};
+constexpr Entry kEntries[] = {
+    {"veh_ai", 0xdd2140, lifted_veh_ai}, {"veh_population", 0xf03890, nullptr}, {"ped_population", 0xd6a9d0, nullptr}};
+
+constexpr uint64_t kDrain = 0xf7a350, kJobCreate = 0x141e70, kJobEnqueue = 0x141f70;
 constexpr uint64_t kQueues[] = {0x443beb8, 0x4440828, 0x4437478, 0x4445198};
 constexpr uint64_t kQueueCount = 0x3008, kQueueWorkers = 0x4968;
 
@@ -292,18 +309,27 @@ std::vector<Writable> writable_sections(const std::string& exe) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc < 3) {
-    std::fprintf(stderr, "usage: %s <recording dir> <GTA5_Enhanced.dump.exe> [--calls N] [--missing out] [--trace out]\n",
+  if (argc < 4) {
+    std::fprintf(stderr,
+                 "usage: %s <recording dir> <GTA5_Enhanced.dump.exe> <hook> [--calls N] [--missing out] [--trace out] "
+                 "[--twice] [--lifted] [--touched out]\n",
                  argv[0]);
     return 2;
   }
   setvbuf(stdout, nullptr, _IOLBF, 0);
+  const Entry* entry = nullptr;
+  for (auto& e : kEntries)
+    if (!std::strcmp(e.hook, argv[3])) entry = &e;
+  if (!entry) {
+    std::fprintf(stderr, "no entry for hook %s\n", argv[3]);
+    return 2;
+  }
   size_t max_calls = SIZE_MAX;
   const char* missing_out = nullptr;
   const char* trace_out = nullptr;
   const char* touched_out = nullptr;
   bool twice = false, lifted = false;
-  for (int i = 3; i < argc; i += 2) {
+  for (int i = 4; i < argc; i += 2) {
     if (!std::strcmp(argv[i], "--twice") || !std::strcmp(argv[i], "--lifted")) {
       (argv[i][2] == 't' ? twice : lifted) = true;
       i--;
@@ -325,6 +351,10 @@ int main(int argc, char** argv) {
   auto rec = ts::Recording::load(argv[1]);
   FILE* touched_file = touched_out ? std::fopen(touched_out, "w") : nullptr;
   load_images(argv[2]);
+  if (lifted && !entry->lifted) {
+    std::fprintf(stderr, "%s has no translation\n", entry->hook);
+    return 2;
+  }
   if (lifted && g_exe.base != kPreferred) {
     std::fprintf(stderr, "the dump is mapped at %#lx; the translation reads GTA globals at 0x140000000\n",
                  (unsigned long)g_exe.base);
@@ -380,15 +410,16 @@ int main(int argc, char** argv) {
   std::set<uint64_t> executed;
   std::set<std::pair<uint64_t, uint64_t>> icalls;
 
-  ts::Checker vs_rec{"veh_ai original vs recording"}, vs_self{"veh_ai original vs original (--twice)"},
-      vs_lifted{"veh_ai translation vs original (--lifted)"};
+  const std::string hook = entry->hook;
+  ts::Checker vs_rec{hook + " original vs recording"}, vs_self{hook + " original vs original (--twice)"},
+      vs_lifted{hook + " translation vs original (--lifted)"};
   std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, one_sided;
   std::map<uint64_t, uint64_t> missing_pages;
   std::set<uint64_t> missing_data;
   uint64_t calls_missing = 0, complete = 0, drain_faults = 0;
   std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
-  auto calls = rec.calls("veh_ai");
-  std::map<uint64_t, uint64_t> by_rdx;  // 0xdd2140's edx: full intelligence update (0xf68200 bl) or not
+  auto calls = rec.calls(hook);
+  std::map<uint64_t, uint64_t> by_rdx;  // veh_ai: 0xdd2140's edx, full intelligence update (0xf68200 bl) or not
   size_t n = 0;
   for (auto& c : calls) {
     if (n++ == max_calls) break;
@@ -451,7 +482,7 @@ int main(int argc, char** argv) {
     bool faulted = sigsetjmp(g_call_jmp, 1) != 0;
     if (!faulted) {
       setitimer(ITIMER_REAL, &watchdog, nullptr);
-      Args a = {r.rcx, r.rdx, r.r8, r.r9, g_exe.va(kStep), trace_out != nullptr, r.xmm_u(2)};
+      Args a = {r.rcx, r.rdx, r.r8, r.r9, g_exe.va(entry->rva), trace_out != nullptr, r.xmm_u(2)};
       invoke(&a);
       for (size_t i = 0; i < posts.size(); i++)
         gots[i].assign((const uint8_t*)posts[i]->addr, (const uint8_t*)posts[i]->addr + posts[i]->data.size());
@@ -527,13 +558,10 @@ int main(int argc, char** argv) {
           setitimer(ITIMER_REAL, &watchdog, nullptr);
           if (translation) {
             std::memcpy(tse::traffic::gTeb, g_teb, sizeof tse::traffic::gTeb);
-            uint64_t x = r.xmm_u(2);
-            float dt;
-            std::memcpy(&dt, &x, 4);
-            tse::traffic::VehicleAIStep(r.rcx, r.rdx, dt);
+            entry->lifted(r.rcx, r.rdx, r.xmm_u(2));
             tse::traffic::DeferredDrain();
           } else {
-            Args a = {r.rcx, r.rdx, r.r8, r.r9, g_exe.va(kStep), 0, r.xmm_u(2)};
+            Args a = {r.rcx, r.rdx, r.r8, r.r9, g_exe.va(entry->rva), 0, r.xmm_u(2)};
             invoke(&a);
             Args d = {0, 0, 0, 0, g_exe.va(kDrain), 0, 0};
             invoke(&d);

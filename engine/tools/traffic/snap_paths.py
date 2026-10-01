@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pointer paths to the heap pages a hook's calls read from the snapshot (tse_vehai_replay --touched), for hooks
+"""Pointer paths to the heap pages a hook's calls read from the snapshot (tse_traffic_replay --touched), for hooks
 whose calls run on different objects (one vehicle per call), so the pages differ per call; engine/tools/vehicle/
 page_paths.py is the version for calls on the same objects.
 
