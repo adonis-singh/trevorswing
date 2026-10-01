@@ -34,9 +34,13 @@ struct JumpLocal {
   float dtScale;     // +0x18 0x29ba820: driver dt = (float)frame dt * dtScale
   uint8_t pad1c[0xe0 - 0x1c];
   double enterTime;  // +0xe0 State: actor time at OnEnter
-  uint8_t pade8[0x24c - 0xe8];
+  uint8_t pade8[0x180 - 0xe8];
+  Vec3 f180;         // +0x180 vf29: fall request +0x74
+  uint8_t pad18c[0x24c - 0x18c];
   float gravity;     // +0x24c
-  uint8_t pad250[0x25c - 0x250];
+  float f250;        // +0x250 vf29: fall request +0x68 (jump gravity)
+  float f254;        // +0x254 vf29: fall request +0x60
+  uint8_t pad258[0x25c - 0x258];
   float vy;          // +0x25c vertical velocity
   uint8_t pad260[0x268 - 0x260];
   float f268;        // +0x268 vf27: clip time from which the state may leave for Fall
@@ -68,7 +72,8 @@ struct JumpLocal {
   uint32_t anim344[2];  // +0x344 8-byte reference resolved by 0x34d2e50 -> TM +0x2b0 third argument
   uint8_t pad34c[0x354 - 0x34c];
   uint32_t type;     // +0x354 jump type (0xb/0xc dive, 0x11/0x12 swing jump, 0x27 no re-jump, 0x38 air trick)
-  uint8_t pad358[0x365 - 0x358];
+  uint8_t pad358[0x364 - 0x358];
+  uint8_t f364;      // +0x364 vf29: bit 0 -> fall request +0x98 bit 1
   uint8_t f365;      // +0x365 mover +0x461 / +0x448 gate on the apex test
   uint8_t pad366[0x36b - 0x366];
   uint8_t f36b;      // +0x36b vf27 on its exit: the clip does not end within 0.1 s
@@ -76,8 +81,9 @@ struct JumpLocal {
   uint8_t swingHeld;  // +0x36d swing trigger still held from before this state: no TransitionSwing
   uint8_t pad36e;
   uint8_t f36f;      // +0x36f
-  uint8_t pad370[0x374 - 0x370];
-  uint8_t f374;      // +0x374 enables the +0x298 clip time in vf27
+  uint8_t pad370[0x373 - 0x370];
+  uint8_t f373;      // +0x373 vf29: bit 0 -> fall request +0x98 bit 6
+  uint8_t f374;      // +0x374 enables the +0x298 clip time in vf27; vf29: vy at most -4, fall request +0x99 bit 0
   uint8_t swingAuto;  // +0x375 SwingRequest +0x34 (start without the hold time)
   uint8_t f376;      // +0x376 enables vf32
   uint8_t landed;    // +0x377 landing event sent
@@ -92,7 +98,9 @@ static_assert(sizeof(JumpLocal) == 0x3a0 && offsetof(JumpLocal, dtScale) == 0x18
               offsetof(JumpLocal, noWallRun) == 0x36c && offsetof(JumpLocal, f36f) == 0x36f &&
               offsetof(JumpLocal, swingAuto) == 0x375 && offsetof(JumpLocal, landed) == 0x377 &&
               offsetof(JumpLocal, f268) == 0x268 && offsetof(JumpLocal, f278) == 0x278 && offsetof(JumpLocal, f294) == 0x294 &&
-              offsetof(JumpLocal, f2a0) == 0x2a0 && offsetof(JumpLocal, f36b) == 0x36b && offsetof(JumpLocal, f374) == 0x374);
+              offsetof(JumpLocal, f2a0) == 0x2a0 && offsetof(JumpLocal, f36b) == 0x36b && offsetof(JumpLocal, f374) == 0x374 &&
+              offsetof(JumpLocal, f180) == 0x180 && offsetof(JumpLocal, f250) == 0x250 && offsetof(JumpLocal, f364) == 0x364 &&
+              offsetof(JumpLocal, f373) == 0x373);
 
 // HeroStateJump processor fields read here (0x119f3f0(drv); shared vf28 0x12dce10).
 struct JumpProcessor {

@@ -30,6 +30,24 @@ bool JumpVf27(JumpLocal& d, JumpExitEnv& env) {
   return true;
 }
 
+bool JumpVf29(const JumpLocal& d, JumpFallEnv& env) {
+  Vec3 vel = env.Velocity();
+  vel.y = float(sf(0.0f) + (d.f374 ? fmin_sse(d.vy, -4.0f) : d.vy));
+  const uint32_t id = env.ClipEntityId();
+  FallRequest r = DefaultFallRequest();
+  r.anim = d.f36b ? id : 0;
+  r.f10 = id;
+  r.f58 = d.type;
+  r.minStartY = d.startY;
+  r.f60 = d.f254;
+  r.jumpGravity = d.f250;
+  r.f74 = d.f180;
+  r.flags98 = (r.flags98 & 0xf9) | (d.f364 & 1) << 1;
+  r.flags98 = (r.flags98 & 0xbf) | (d.f373 & 1) << 6;
+  r.flags99 = (r.flags99 & 0xfe) | (d.f374 & 1);
+  return env.Fall(vel, r);
+}
+
 float JumpProcessorRate(const FallProc& p) { return (p.flags474 & 0x40) ? 0.5f : 0.8f; }
 
 float ClipTime(const ClipClock& c) { return c.present ? float(sf(c.duration) * c.phase) : 0.0f; }

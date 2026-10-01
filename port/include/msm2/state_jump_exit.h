@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "msm2/state_air.h"
+#include "msm2/state_fall_enter.h"
 #include "msm2/state_fall_proc.h"
 
 namespace msm2::state {
@@ -21,6 +22,16 @@ struct JumpExitEnv {
 };
 
 bool JumpVf27(JumpLocal& d, JumpExitEnv& env);
+
+// HeroStateJumpLocal vf29 0x12ea620: TransitionFall with a request from the driver; the clip entity's id goes to
+// request +0x10, and also to +0x00 (the fall clip) while +0x36b is set. Driver vf30 0x1221530, called before the
+// transition, is empty for every Jump-family driver.
+struct JumpFallEnv {
+  virtual Vec3 Velocity() = 0;                                   // driver vf50 0x12ed3b0 (mover velocity)
+  virtual uint32_t ClipEntityId() = 0;                           // layer-0 entity +0x00, 0 without one
+  virtual bool Fall(const Vec3& vel, const FallRequest& r) = 0;  // HTM +0xb0 TransitionFall(&vel, 1, &r)
+};
+bool JumpVf29(const JumpLocal& d, JumpFallEnv& env);
 
 // HeroStateJump vf24 0x12dcd80, the processor's clip rate: 0.5 with the landing anim (+0x474 bit 6), else 0.8.
 float JumpProcessorRate(const FallProc& p);

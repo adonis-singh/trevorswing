@@ -4,7 +4,10 @@
 // ClipEndsWithin. Then vf27 with State_TimeInState 0x3673d70, the processor getter 0x119f3f0, the three clip
 // queries and the processor's vf +0xc0 (HeroStateJump vf24 0x12dcd80, compared on its own) patched to logging stubs, on random drivers, processors, [cache+0x50]
 // bytes and mover vertical speeds, against JumpVf27 with the calls logging the same way. Compares results, the
-// driver (0x3c0 bytes) and the call logs. Needs the game files.
+// driver (0x3c0 bytes) and the call logs. Last vf29 0x12ea620 with the driver's vf50 and the HTM TransitionFall
+// +0xb0 stubbed (FallRequest_Ctor 0x1134e30 and vf30 0x1221530 real), against JumpVf29: result, velocity, flag and
+// request (without the bytes the constructor leaves as they were: +0x15..+0x17, +0x55..+0x57, +0x99 bits 4..7, +0x9a..+0x9f). Needs the game
+// files.
 // Usage: state_jump_exit_oracle <recordings> <test set> [cases]
 #include <cmath>
 #include <cstdio>
@@ -42,11 +45,16 @@ float ext(Rng& r) {
 }
 float val(Rng& r, float a, float b) { return r.chance(10) ? ext(r) : r.uni(a, b); }
 
-enum Call : uint32_t { kTime, kProc, kClipTime, kClipDur, kRate, kEnds };
+enum Call : uint32_t { kTime, kProc, kClipTime, kClipDur, kRate, kEnds, kVel, kFall };
 
 struct Ctx {
   std::vector<uint8_t> log[2];
   const void* procVtable[0x40] = {};
+  const void* drvVtable[0x40] = {};
+  const void* tmVtable[0x40] = {};
+  alignas(16) uint8_t tm[0x10] = {};
+  Vec3 vel{};
+  bool fallOk = false;
   alignas(16) uint8_t drv[0x3c0] = {}, cache[0x100] = {}, obj[0xb0] = {}, mover[0x780] = {}, proc[0x4f0] = {};
   alignas(16) uint8_t ent[0x410] = {};
   bool present = false, ends = false;
@@ -112,6 +120,43 @@ MSABI bool s_ends(void* obj, float t, uint32_t layer) {
   call(1, kEnds), val(1, t), val(1, layer);
   return c.ends;
 }
+
+MSABI Vec3* s_vel(void* drv, Vec3* out) {
+  need(drv == c.drv);
+  call(1, kVel);
+  *out = c.vel;
+  return out;
+}
+void logFall(int who, const Vec3& vel, uint8_t flag, const FallRequest& r) {
+  uint8_t b[sizeof r];
+  std::memcpy(b, &r, sizeof b);
+  std::memset(b + 0x15, 0, 3);
+  std::memset(b + 0x55, 0, 3);
+  b[0x99] &= 0x0f;
+  std::memset(b + 0x9a, 0, 6);
+  call(who, kFall), val(who, vel), val(who, flag), put_bytes(who, b, sizeof b);
+}
+MSABI bool s_fall(void* tm, const Vec3* vel, uint8_t flag, const FallRequest* r) {
+  need(tm == c.tm);
+  logFall(1, *vel, flag, *r);
+  return c.fallOk;
+}
+
+struct PortFall final : JumpFallEnv {
+  Vec3 Velocity() override {
+    call(0, kVel);
+    return c.vel;
+  }
+  uint32_t ClipEntityId() override {
+    uint32_t id = 0;
+    if (c.present) std::memcpy(&id, c.ent, 4);
+    return id;
+  }
+  bool Fall(const Vec3& vel, const FallRequest& r) override {
+    logFall(0, vel, 1, r);
+    return c.fallOk;
+  }
+};
 
 struct Port final : JumpExitEnv {
   float TimeInState() override {
@@ -243,6 +288,44 @@ int main(int argc, char** argv) {
     n_landing += (p.flags474 & 0x40) != 0 && wantR;
     n_exit += wantR;
   }
+  // vf29.
+  c.drvVtable[0x190 / 8] = (const void*)&s_vel;
+  c.drvVtable[0xf0 / 8] = &o.exe.ref<uint8_t>(0x1221530);
+  c.tmVtable[0xb0 / 8] = (const void*)&s_fall;
+  put<uint64_t>(c.tm, uint64_t(c.tmVtable));
+  auto o_vf29 = o.fn<MSABI bool (*)(void*)>(0x12ea620);
+  int n_fell = 0, n_clipAnim = 0, n_clamp = 0;
+  for (int i = 0; i < n; ++i) {
+    for (auto& b : c.drv) b = uint8_t(r.next());
+    for (auto& b : c.ent) b = uint8_t(r.next());
+    put<uint64_t>(c.drv, uint64_t(c.drvVtable));
+    put<uint64_t>(c.drv + 0x110, uint64_t(c.tm));
+    put<uint64_t>(c.drv + 0x128, uint64_t(c.cache));
+    JumpLocal& d = *reinterpret_cast<JumpLocal*>(c.drv);
+    d.vy = val(r, -30, 20);
+    d.f374 = r.chance(50) ? 0 : uint8_t(r.next());
+    d.f36b = r.chance(50) ? 0 : uint8_t(r.next());
+    d.f250 = val(r, -30, 0);
+    d.f254 = val(r, -5, 5);
+    d.startY = val(r, -100, 300);
+    c.present = r.chance(90);
+    c.vel = {val(r, -30, 30), val(r, -30, 30), val(r, -30, 30)};
+    c.fallOk = r.chance(80);
+
+    for (int who = 0; who < 2; ++who) c.log[who].clear();
+    std::memcpy(start, c.drv, sizeof start);
+    const bool wantR = o_vf29(c.drv);
+    PortFall port;
+    const bool got = JumpVf29(d, port);
+    k.eq_u32(got, wantR, "0x12ea620 result", i);
+    k.eq_bytes({c.drv, sizeof start}, {start, sizeof start}, "0x12ea620 driver", i);
+    k.eq_bytes(c.log[0], c.log[1], "0x12ea620 calls", i);
+    n_fell += wantR;
+    n_clipAnim += d.f36b && c.present;
+    n_clamp += d.f374 && d.vy > -4.0f;
+  }
+  std::fprintf(stderr, "0x12ea620: %d cases, %d falls, %d with the clip as the fall clip, %d with vy raised to -4\n", n,
+               n_fell, n_clipAnim, n_clamp);
   std::fprintf(stderr, "clip queries: %d cases, %d without an entity, %d held (+4 bit 2), %d ending within t; "
                "0x12e9f30: %d type refusals, %d too early, %d before the clip time or rising, %d exits (%d with the "
                "landing anim)\n", n, n_none, n_held, n_endsSoon, n_type, n_early, n_rising, n_exit, n_landing);
