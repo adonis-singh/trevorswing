@@ -1,2 +1,6 @@
 # Recorded checks of port/wallrun on harness/hook/specs/testset/wallrun.spec sessions.
 difftest(wallrun_helpers wallrun_helpers.cpp)
+
+# Oracle: the original helpers from Spider-Man2.exe against the port on random inputs (needs the game files).
+difftest(wallrun_oracle wallrun_oracle.cpp)
+target_link_libraries(wallrun_oracle PRIVATE swingoracle)

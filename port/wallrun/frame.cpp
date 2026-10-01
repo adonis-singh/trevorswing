@@ -1,6 +1,5 @@
 // Wall frame conversions 0x1426cc0 / 0x1426590 and the small helpers 0x14237c0, 0x1414020, 0x1413b90.
-// Each component keeps the original's sum grouping (data/re/decomp/<rva>.c); the operand order inside a sum
-// follows the decompile, which can differ from the original only when both operands are NaN.
+// Every product and sum is in the original's instruction order (operand order decides which NaN survives).
 #include "msm2/wallrun.h"
 
 namespace msm2::wallrun {
@@ -27,13 +26,13 @@ void ToWorld(WallRunMove& d) {
   }
   {
     sf x = d.l_point.x, y = d.l_point.y, z = d.l_point.z;
-    d.point = V(((y * m.bx + m.ax * x) + z * m.cx) + tx, ((z * m.cy + x * m.ay) + y * m.by) + ty,
-                ((x * m.az + z * m.cz) + y * m.bz) + tz);
+    d.point = V((y * m.bx + m.ax * x) + (z * m.cx + tx), (z * m.cy + x * m.ay) + (y * m.by + ty),
+                (x * m.az + z * m.cz) + (y * m.bz + tz));
   }
   {
     sf x = d.l338.x, y = d.l338.y, z = d.l338.z;
-    d.w344 = V(((x * m.ax + y * m.bx) + z * m.cx) + tx, ((x * m.ay + z * m.cy) + y * m.by) + ty,
-               ((x * m.az + z * m.cz) + y * m.bz) + tz);
+    d.w344 = V((x * m.ax + y * m.bx) + (z * m.cx + tx), (x * m.ay + z * m.cy) + (y * m.by + ty),
+               (x * m.az + z * m.cz) + (y * m.bz + tz));
   }
   {
     sf x = d.l_normal.x, y = d.l_normal.y, z = d.l_normal.z;
@@ -49,8 +48,8 @@ void ToWorld(WallRunMove& d) {
   }
   {
     sf x = d.l3c8.x, y = d.l3c8.y, z = d.l3c8.z;
-    d.w3d4 = V(((x * m.ax + y * m.bx) + z * m.cx) + tx, ((z * m.cy + x * m.ay) + y * m.by) + ty,
-               ((x * m.az + z * m.cz) + y * m.bz) + tz);
+    d.w3d4 = V((x * m.ax + y * m.bx) + (z * m.cx + tx), (z * m.cy + x * m.ay) + (y * m.by + ty),
+               (x * m.az + z * m.cz) + (y * m.bz + tz));
   }
   {
     sf x = d.l3e0.x, y = d.l3e0.y, z = d.l3e0.z;
@@ -85,6 +84,10 @@ void ToLocal(WallRunMove& d) {
     sf x = v.x, y = v.y, z = v.z;
     return V((x * q.ax + y * q.bx) + z * q.cx, (x * q.ay + y * q.by) + z * q.cy, (x * q.az + y * q.bz) + z * q.cz);
   };
+  auto dir_yx = [&](const Vec3& v) {
+    sf x = v.x, y = v.y, z = v.z;
+    return V((x * q.ax + y * q.bx) + z * q.cx, (y * q.by + x * q.ay) + z * q.cy, (x * q.az + y * q.bz) + z * q.cz);
+  };
   {
     sf x = d.vel.x, y = d.vel.y, z = d.vel.z;
     d.l_vel = V((y * q.bx + x * q.ax) + z * q.cx, (x * q.ay + y * q.by) + z * q.cy, (x * q.az + y * q.bz) + z * q.cz);
@@ -110,14 +113,11 @@ void ToLocal(WallRunMove& d) {
     d.l3c8 = V((dx * q.ax + dy * q.bx) + dz * q.cx, (dx * q.ay + dy * q.by) + dz * q.cy,
                (dx * q.az + dy * q.bz) + dz * q.cz);
   }
-  {
-    sf x = d.w3ec.x, y = d.w3ec.y, z = d.w3ec.z;
-    d.l3e0 = V((x * q.ax + y * q.bx) + z * q.cx, (y * q.by + x * q.ay) + z * q.cy, (x * q.az + y * q.bz) + z * q.cz);
-  }
-  d.l_vel_dir = dir(d.vel_dir);
-  d.l298 = dir(d.w2a4);
-  d.l_disp = dir(d.disp);
-  d.l280 = dir(d.w274);
+  d.l3e0 = dir_yx(d.w3ec);
+  d.l_vel_dir = dir_yx(d.vel_dir);
+  d.l298 = dir_yx(d.w2a4);
+  d.l_disp = dir_yx(d.disp);
+  d.l280 = dir_yx(d.w274);
 }
 
 void Lerp14(float* out, const float* a, const float* b, float t) {

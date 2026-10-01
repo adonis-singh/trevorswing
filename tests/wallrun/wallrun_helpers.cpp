@@ -56,6 +56,9 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     Lerp14(out, a, b, c.pre_regs().xmm_f(3));
     k.eq_bytes(span_of(out + 2, 56), c.post_dump("out").subspan(8), "lerp14", c.frame);
   }
+  bool turn_dumps = false;
+  for (const ts::DumpDef& def : rec.hook_by_name("wr_1413b90")->dumps) turn_dumps |= def.label == "a";
+  if (turn_dumps)
   for (const ts::Call& c : rec.calls("wr_1413b90")) {
     Vec3 got = TurnAway(ts::at<Vec3>(c.pre_dump("a"), 0), ts::at<Vec3>(c.pre_dump("b"), 0));
     k.eq_bytes(span_of(&got, 12), c.post_dump("out"), "1413b90", c.frame);
