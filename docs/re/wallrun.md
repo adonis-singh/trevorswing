@@ -77,6 +77,34 @@ Components 0xb220220, 0xb21fd70 (vf+0x80), 0xc20f1e0, the lane markup and 0x3967
 15/80/100 degrees and 10/65/150/165 degrees. 0x1429b30: component 0xb1f4dc0 values 0xf65690 (+0x36c) and
 0xf65680 (+0x370), volume angle 0x145e3e0, RotateAxisAngle.
 
+## OnEnter 0x14211e0(this, request) (ported, port/wallrun/enter.cpp)
+
+The request is WallRunEnterRequest (0x78 bytes, layout in port/wallrun/gen_layout.py): wall ref +0x24, point
++0x2c, normal +0x38, vel_dir +0x44, time, speed, min_speed, anim fields, selectors, flatten +0x6f, reverse +0x70.
+
+- Base 0x1414180: state flags |= 4, +0xe9/+0x100 = request+0x21, base input 0x1414470 (cache action 0x74465ea1
+  held, stick in world space with a null angle), HeroAbilityLock [cache+0x60] IndexLockComponent::vf10 0x33cf040
+  (1, 3, 0.0f), camera enter flags, wall handle 0x34d2e50(ref) at +0x140, wall frame 0x14142d0, ToWorld,
+  probe 0xf55f30(point, normal, 0), [cache+0x2d8] enter 0xf1ec40.
+- Wall frame 0x14142d0: the handle's transform with rows 0..2 divided by the scale (0 for scale <= 0), row 3
+  kept; identity without a transform. to_local is its general inverse.
+- Velocity: manager velocity 0x10ba910 (+0xd24) when there is one, then the request copies, cfg_sel0 =
+  assistant selector 0x11389b0, reverse_time 2.0 when requested, ToWorld again, mover velocity vf+0x80 (0x350f0e0)
+  into +0x2a4.
+- Entry speed: request speed when > 0; else, running up (vel_dir.y > 0.5), the upward speed plus the speed into
+  the wall (scale cfg+0x98) blended by cfg+0x9c toward the horizontal speed; else the horizontal velocity with its
+  part along the wall normal scaled by a ramp of its angle to vel_dir (cfg+0xa0..0xac). Floor: request min_speed.
+- Impact sound 0x29ba730/0x2a3eea0 when wall info +0x128 < 0.05 and (|mover velocity| > 12 or f2f0).
+- Normal flattened to XZ; local normal from the actor's row 2 when it is not finite. Then Input(0), SpeedSetup,
+  speed target/ramp/hold; the point moves along the normal by clamp(dist, 0.33 fb0, fb0); horizontal disp with
+  its part against the normal removed; probe 0xf55f30(point, normal, disp); [cache+0x2d8] mode 0x29ba730 path;
+  camera 0x105e290 / HeroCameraManager vf+0x80 into enter_cam (+0x2b0).
+- HeadOn 0x14245e0: vel_dir.y <= 0.8, |mover velocity| >= 12 unless f2f0, camera forward against the normal and
+  l398/l3a4 all below -0.5, horizontal velocity >= 0.1 and against all three below -0.5. Sets f2fc = 0.6, f300,
+  camera e64 0x1060790.
+- Wall info +0x3bc (from normal, vel_dir) < 0.2 sets timer220 = 0.75, timer224 = 0.2. The ability lock is taken
+  again at the end.
+
 ## Wall probe object W = cache+0x290
 
 Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`

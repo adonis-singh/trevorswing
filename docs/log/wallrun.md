@@ -11,9 +11,11 @@
   wallrun.spec in the 02:52 re-record dumps Motion's inputs and the helpers' before/after state, but not the engine
   answers (clips, events, ranges, facing request, root motion, camera, stick, markup, contacts, assistant,
   0x145eaf0, 0x145f0e0, the side record 0xf65510, mover feet, message parameters, camera manager writes).
-- Next: extend wallrun.spec with those answers, record a dev session through the msm2 lock, write the replay
-  world (WallRunWorld over a recording) and difftest Motion frame by frame; then the rest of the state
-  (CheckTransitions, OnEnter/OnExit) and wall crawl.
+- 04:45: OnEnter 0x14211e0 ported too (oracle 1,933,334 checks, 0 mismatches). wallrun.spec now has the engine
+  answers for Motion and OnEnter, and wallrun_replay (Motion frame by frame, OnEnter per entry) is written; it
+  needs dev/wallrun-dev2 (queued on the MSM2 lock, log /tmp/rec_wr2.log) or the next test-set re-record.
+- Next: replay on dev/wallrun-dev2, then CheckTransitions 0x1422150, OnExit 0x1422f60, 0x1423230,
+  TransitionWallRun 0x1127070, then wall crawl.
 
 ## 2026-10-01 02:40 — Start
 
@@ -58,4 +60,20 @@
 - Mutations: 53 of 56 caught after adding exact cases (fc = 4, up row below 1e-15, clear_smooth above 1e30,
   f2fc - dt = 1e-4, vel = (NaN, 0, 0), disp = (0, NaN, z)). Survivors are equivalent: n.y is 0 after ToWorld and
   Follow; F(0x3e99999a) is 0.3f; Len vs Len_MaxYZX differ only as 0 vs NaN, which Sat maps to the same 0.
+
+## 2026-10-01 04:45 — OnEnter 0x14211e0
+
+- port/wallrun/enter.cpp (1da5947): OnEnter with base 0x1414180, base input 0x1414470, wall frame 0x14142d0,
+  HeadOn 0x14245e0. Notes in docs/re/wallrun.md.
+- wallrun_oracle OnEnter loop: 40,000 random entries (random wall frames, requests, cameras, mover/manager
+  velocities, both selectors; cases for NaN normals and frames, zero normal, zero mover velocity, one speed setup
+  with f2c - total_max <= 1e-4 entered at total_max or NaN). 9,054 head-on, 19,240 impact sounds. Compared:
+  driver, camera manager, wall info, [cache+0x2d8], probe arguments, camera direction, wall ref, call counts.
+  Total 1,933,334 checks, 0 mismatches.
+- Mutations: 71 of 78 caught. Survivors are equivalent: TimeInState is unused; m = 0 blend; l398 == l3a4 and their
+  world form equals the normal inside OnEnter; the first ToWorld's outputs are overwritten; one add order differs
+  only in NaN payloads; the 1e-15 guard on |n|^2 cannot fire (n is unit, zero or NaN); F(0x3f19999a) is 0.6f.
+- wallrun.spec: 11 OnEnter hooks and request/camera/cache dumps. wallrun_replay replays OnEnter when the
+  recording has wrx_movervel; dev/wallrun-dev2 (first recording with them) is queued on the MSM2 lock.
+- The AnimReset call was the ability lock (IndexLockComponent::vf10 0x33cf040); renamed AbilityLock.
 
