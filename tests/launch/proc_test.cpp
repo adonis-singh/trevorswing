@@ -13,6 +13,9 @@
 // IntroFly 0x13a2330: probes and TimeInState replayed; checks the processor after it and the Move arguments.
 // FollowRoot 0x13a4310: graph root velocity at entry, facing request result replayed; checks the request and
 // the MoverStandard_Move 0x35145b0 arguments.
+// vf32 0x139c090: replayed with all of the above answered from the hooks inside it; the sub-motion effects are
+// checked against the calls inside the sub-motion, the processor after vf32 byte for byte (TargetSlow taken
+// from the result when the flight runs).
 #include <cstdio>
 #include <cstring>
 #include <span>
@@ -68,13 +71,66 @@ struct Queue {
   bool done() const { return n == v.size(); }
 };
 
+// Mover up and mover set inside the recorded sub-motion call `sub`.
+void checkHoldCalls(ts::Checker& chk, const HoldStep& h, const ts::Call& sub, const std::vector<ts::Call>& up,
+                    const std::vector<ts::Call>& mset, const char* what) {
+  std::string w = what;
+  auto u = inside(up, sub), m = inside(mset, sub);
+  chk.eq_u32(h.SetUp, uint32_t(u.size()), (w + " mover up").c_str(), sub.frame);
+  if (h.SetUp && u.size() == 1) {
+    auto d = u[0]->pre_dump("up");
+    for (size_t o = 0; o < 12; o++) chk.eq_u32(reinterpret_cast<const uint8_t*>(&h.Up)[o], d[o], (w + " up").c_str(), sub.frame);
+  }
+  if (m.size() != 1) fail(sub.frame, "without one mover set");
+  auto vel = m[0]->pre_dump("vel"), basis = m[0]->pre_dump("basis");
+  for (size_t o = 0; o < 12; o++) chk.eq_u32(reinterpret_cast<const uint8_t*>(&h.Vel)[o], vel[o], (w + " vel").c_str(), sub.frame);
+  for (size_t o = 0; o < sizeof h.Basis; o++)
+    chk.eq_u32(reinterpret_cast<const uint8_t*>(&h.Basis)[o], basis[o], (w + " basis").c_str(), sub.frame);
+}
+
+void checkMove(ts::Checker& chk, const FlightStep& s, const ts::Call& mv, const char* what) {
+  std::string w = what;
+  auto disp = mv.pre_dump("disp"), fac = mv.pre_dump("facing");
+  for (size_t o = 0; o < 12; o++) {
+    chk.eq_u32(reinterpret_cast<const uint8_t*>(&s.Disp)[o], disp[o], (w + " disp").c_str(), mv.frame);
+    chk.eq_u32(reinterpret_cast<const uint8_t*>(&s.Facing)[o], fac[o], (w + " facing").c_str(), mv.frame);
+  }
+  chk.eq_u32(uint32_t(mv.pre_regs().r9 & 0xff), 0, (w + " Move r9b").c_str(), mv.frame);
+}
+
+void checkMoverMove(ts::Checker& chk, const RootStep& s, const ts::Call& mv, const char* what) {
+  std::string w = what;
+  auto vel = mv.pre_dump("vel"), fac = mv.pre_dump("face");
+  for (size_t o = 0; o < 12; o++) {
+    chk.eq_u32(reinterpret_cast<const uint8_t*>(&s.Vel)[o], vel[o], (w + " vel").c_str(), mv.frame);
+    chk.eq_u32(reinterpret_cast<const uint8_t*>(&s.Facing)[o], fac[o], (w + " facing").c_str(), mv.frame);
+  }
+  chk.eq_u32(s.Faced, uint32_t(mv.pre_regs().r9 & 0xff), (w + " Move r9b").c_str(), mv.frame);
+  chk.eq_u32(0, mv.pre_dump("stk")[0x20], (w + " Move arg 5").c_str(), mv.frame);
+}
+
+void checkProc(ts::Checker& chk, const ZipToPointLaunch& p, std::span<const uint8_t> want, const char* what,
+               uint64_t frame) {
+  for (size_t o = 0; o < sizeof p; o++)
+    chk.eq_u32(reinterpret_cast<const uint8_t*>(&p)[o], want[o], what, frame);
+}
+
+Mat4 heroAt(const ts::Call& c) {
+  Mat4 m;
+  auto d = c.pre_dump("hero");
+  std::memcpy(&m, d.data(), sizeof m);
+  return m;
+}
+
 struct Replay final : anim::AnimGraph, ProcEngine {
   uint64_t frame;
   ts::Checker* chk;
   ZipToPointLaunch* p;
   const ZipToPointLaunch* want;
-  Queue ldur, ttt, setrate, setup, request, iflag, attach, height, hash, warp, tpt, ltime, lroot, tis, pready, pres, face;
+  Queue ldur, ttt, setrate, setup, request, iflag, attach, height, hash, warp, tpt, ltime, lroot, tis, pready, pres, face, hold, hmove, mmove, tscale;
   const ts::Call* froot = nullptr;
+  Mat4 hero;
+  const std::vector<ts::Call>*upAll, *msetAll;
   const ts::Call* align = nullptr;
   const ts::Call* ldurCall = nullptr;
   const ts::Dump* trk = nullptr;
@@ -157,18 +213,25 @@ struct Replay final : anim::AnimGraph, ProcEngine {
     std::memcpy(&v, froot->pre_dump("gvel").data(), sizeof v);
     return v;
   }
-  bool FaceToward(const Vec3& dir, bool flag) override {
+  bool RequestFacing(Vec3* fwd, const FacingRequest& r) override {
     const ts::Call* f = face.pop(frame, "facing request not recorded");
-    uint8_t req[0x1b];
-    float tail[3] = {1e5f, 0.0f, 1e30f};
-    std::memcpy(req, &dir, 12);
-    std::memcpy(req + 12, tail, 12);
-    req[0x18] = flag, req[0x19] = 1, req[0x1a] = 1;
-    auto want = f->pre_dump("req"), fwd = f->pre_dump("fwd");
-    for (size_t o = 0; o < sizeof req; o++) chk->eq_u32(req[o], want[o], "root facing request bytes", frame);
-    for (size_t o = 0; o < 12; o++) chk->eq_u32(reinterpret_cast<const uint8_t*>(&dir)[o], fwd[o], "root facing dir", frame);
+    auto want = f->pre_dump("req"), pre = f->pre_dump("fwd"), post = f->post_dump("fwd");
+    for (size_t o = 0; o < 0x1b; o++)
+      chk->eq_u32(reinterpret_cast<const uint8_t*>(&r)[o], want[o], "facing request bytes", frame);
+    for (size_t o = 0; o < 12; o++) chk->eq_u32(reinterpret_cast<const uint8_t*>(fwd)[o], pre[o], "facing fwd", frame);
+    std::memcpy(fwd, post.data(), 12);
+    nFace++;
     return f->post_regs().rax & 0xff;
   }
+  void ApplyHold(const HoldStep& h) override {
+    checkHoldCalls(*chk, h, *hold.pop(frame, "hold sub-motion not recorded"), *upAll, *msetAll, "motion hold");
+  }
+  void HeroMove(const FlightStep& s) override { checkMove(*chk, s, *hmove.pop(frame, "Move not recorded"), "motion"); }
+  void MoverMove(const RootStep& s) override {
+    checkMoverMove(*chk, s, *mmove.pop(frame, "mover Move not recorded"), "motion");
+  }
+  void MoverTimeScales() override { tscale.pop(frame, "time scales not recorded"); }
+  size_t nFace = 0;
   void GraphRootPose(Quat* q, Vec3* t) override {
     auto d = align->pre_dump("gpose");
     std::memcpy(q, d.data(), sizeof *q);
@@ -230,34 +293,10 @@ struct Replay final : anim::AnimGraph, ProcEngine {
   bool done() const {
     return ldur.done() && ttt.done() && setrate.done() && setup.done() && request.done() && iflag.done() &&
            attach.done() && height.done() && hash.done() && warp.done() && tpt.done() && ltime.done() && lroot.done() && tis.done() &&
-           pready.done() && pres.done() && face.done();
+           pready.done() && pres.done() && face.done() &&
+           hold.done() && hmove.done() && mmove.done() && tscale.done();
   }
 };
-
-Mat4 heroAt(const ts::Call& c) {
-  Mat4 m;
-  auto d = c.pre_dump("hero");
-  std::memcpy(&m, d.data(), sizeof m);
-  return m;
-}
-
-void checkMover(ts::Checker& chk, const HoldStep& h, const std::vector<const ts::Call*>& u,
-                const std::vector<const ts::Call*>& m, const ts::Call& c, const ZipToPointLaunch& p, const char* what) {
-  std::string w = what;
-  chk.eq_u32(h.SetUp, uint32_t(u.size()), (w + " mover up").c_str(), c.frame);
-  if (h.SetUp && u.size() == 1) {
-    auto d = u[0]->pre_dump("up");
-    for (size_t o = 0; o < 12; o++) chk.eq_u32(reinterpret_cast<const uint8_t*>(&h.Up)[o], d[o], (w + " up").c_str(), c.frame);
-  }
-  if (m.size() != 1) fail(c.frame, "without one mover set");
-  auto vel = m[0]->pre_dump("vel"), basis = m[0]->pre_dump("basis");
-  for (size_t o = 0; o < 12; o++) chk.eq_u32(reinterpret_cast<const uint8_t*>(&h.Vel)[o], vel[o], (w + " vel").c_str(), c.frame);
-  for (size_t o = 0; o < sizeof h.Basis; o++)
-    chk.eq_u32(reinterpret_cast<const uint8_t*>(&h.Basis)[o], basis[o], (w + " basis").c_str(), c.frame);
-  auto post = c.post_dump("proc");
-  for (size_t o = 0; o < sizeof p; o++)
-    chk.eq_u32(reinterpret_cast<const uint8_t*>(&p)[o], post[o], (w + " processor").c_str(), c.frame);
-}
 
 }  // namespace
 
@@ -323,35 +362,22 @@ int main(int argc, char** argv) {
         n[kind]++;
       }
     }
-    size_t nHold = 0, nFace = 0, nTrk = 0, nAlign = 0, nIfly = 0, nRoot = 0;
+    size_t nHold = 0, nFace = 0, nTrk = 0, nAlign = 0, nIfly = 0, nRoot = 0, nMotion = 0;
     if (rec.hook_by_name("pr_hold")) {
       auto face = rec.calls("pr_face"), up = rec.calls("pr_up"), mset = rec.calls("pr_mset"), tpt = rec.calls("pr_tpt");
       for (auto& c : rec.calls("pr_hold")) {
         const ZipToPointLaunch p = load(c.pre_dump("proc"), c.frame);
         Replay q;
-        q.frame = c.frame, q.chk = &chk, q.tpt.v = inside(tpt, c);
+        q.frame = c.frame, q.chk = &chk, q.tpt.v = inside(tpt, c), q.face.v = inside(face, c);
         nTrk += q.tpt.v.size();
         HoldStep h = Hold(p, heroAt(c), q);
-        if (!q.done()) fail(c.frame, "tracker point left over");
-        auto f = inside(face, c), u = inside(up, c), m = inside(mset, c);
-        chk.eq_u32(h.Face, uint32_t(f.size()), "hold facing request", c.frame);
-        if (h.Face && f.size() == 1) {
-          uint8_t req[0x1b];
-          float tail[3] = {1e5f, 0.0f, 1e30f};
-          std::memcpy(req, &h.FaceDir, 12);
-          std::memcpy(req + 12, tail, 12);
-          req[0x18] = h.FaceNear, req[0x19] = 1, req[0x1a] = 1;
-          auto want = f[0]->pre_dump("req");
-          for (size_t o = 0; o < sizeof req; o++) chk.eq_u32(req[o], want[o], "hold facing request bytes", c.frame);
-          auto fwd = f[0]->pre_dump("fwd");
-          Mat4 hm = heroAt(c);
-          for (size_t o = 0; o < 12; o++)
-            chk.eq_u32(reinterpret_cast<const uint8_t*>(&hm.r[2])[o], fwd[o], "hold facing fwd", c.frame);
-          nFace++;
-        }
-        checkMover(chk, h, u, m, c, p, "hold");
+        if (!q.done()) fail(c.frame, "hold calls left over");
+        checkHoldCalls(chk, h, c, up, mset, "hold");
+        nFace += q.nFace;
+        checkProc(chk, p, c.post_dump("proc"), "hold processor", c.frame);
         nHold++;
       }
+      if (rec.hook_by_name("pr_motion")) {
       auto ltime = rec.calls("pr_ltime"), lroot = rec.calls("pr_lroot");
       for (auto& c : rec.calls("pr_align")) {
         const ZipToPointLaunch p = load(c.pre_dump("proc"), c.frame);
@@ -364,14 +390,14 @@ int main(int argc, char** argv) {
         auto stk = c.pre_dump("stk");
         HoldStep h = Align(heroAt(c), T, basis, ts::at<float>(stk, 0x28), ts::at<float>(stk, 0x30), q, q);
         if (!q.done()) fail(c.frame, "align calls left over");
-        checkMover(chk, h, inside(up, c), inside(mset, c), c, p, "align");
+        checkHoldCalls(chk, h, c, up, mset, "align");
+        checkProc(chk, p, c.post_dump("proc"), "align processor", c.frame);
         nAlign++;
       }
       auto tis = rec.calls("pr_tis"), pready = rec.calls("sel_ready"), pres = rec.calls("sel_result");
       auto moves = rec.calls("hero_state_move");
       for (auto& c : rec.calls("pr_ifly")) {
         ZipToPointLaunch p = load(c.pre_dump("proc"), c.frame);
-        const ZipToPointLaunch want = load(c.post_dump("proc"), c.frame);
         Replay q;
         q.frame = c.frame, q.chk = &chk, q.tis.v = inside(tis, c), q.pready.v = inside(pready, c);
         q.pres.v = inside(pres, c);
@@ -379,15 +405,8 @@ int main(int argc, char** argv) {
         if (!q.done()) fail(c.frame, "intro fly calls left over");
         auto mv = inside(moves, c);
         if (mv.size() != 1) fail(c.frame, "intro fly without one Move");
-        auto disp = mv[0]->pre_dump("disp"), fac = mv[0]->pre_dump("facing");
-        for (size_t o = 0; o < 12; o++) {
-          chk.eq_u32(reinterpret_cast<const uint8_t*>(&s.Disp)[o], disp[o], "intro fly disp", c.frame);
-          chk.eq_u32(reinterpret_cast<const uint8_t*>(&s.Facing)[o], fac[o], "intro fly facing", c.frame);
-        }
-        chk.eq_u32(uint32_t(mv[0]->pre_regs().r9 & 0xff), 0, "intro fly Move r9b", c.frame);
-        for (size_t o = 0; o < sizeof p; o++)
-          chk.eq_u32(reinterpret_cast<const uint8_t*>(&p)[o], reinterpret_cast<const uint8_t*>(&want)[o],
-                     "intro fly processor", c.frame);
+        checkMove(chk, s, *mv[0], "intro fly");
+        checkProc(chk, p, c.post_dump("proc"), "intro fly processor", c.frame);
         nIfly++;
       }
       auto mmove = rec.calls("pr_mmove");
@@ -399,19 +418,36 @@ int main(int argc, char** argv) {
         if (!q.done()) fail(c.frame, "follow root calls left over");
         auto mv = inside(mmove, c);
         if (mv.size() != 1) fail(c.frame, "follow root without one Move");
-        auto vel = mv[0]->pre_dump("vel"), fac = mv[0]->pre_dump("face");
-        for (size_t o = 0; o < 12; o++) {
-          chk.eq_u32(reinterpret_cast<const uint8_t*>(&s.Vel)[o], vel[o], "follow root vel", c.frame);
-          chk.eq_u32(reinterpret_cast<const uint8_t*>(&s.Facing)[o], fac[o], "follow root facing", c.frame);
-        }
-        chk.eq_u32(s.Faced, uint32_t(mv[0]->pre_regs().r9 & 0xff), "follow root Move r9b", c.frame);
-        chk.eq_u32(0, mv[0]->pre_dump("stk")[0x20], "follow root Move arg 5", c.frame);
+        checkMoverMove(chk, s, *mv[0], "follow root");
         nRoot++;
+      }
+      auto holds = rec.calls("pr_hold"), aligns = rec.calls("pr_align"), froots = rec.calls("pr_froot");
+      auto flights = rec.calls("pl_flight"), tscale = rec.calls("pr_tscale");
+      for (auto& c : rec.calls("pr_motion")) {
+        ZipToPointLaunch p = load(c.pre_dump("proc"), c.frame);
+        const ZipToPointLaunch want = load(c.post_dump("proc"), c.frame);
+        Replay q;
+        q.frame = c.frame, q.chk = &chk, q.hero = heroAt(c), q.upAll = &up, q.msetAll = &mset;
+        auto h = inside(holds, c), a = inside(aligns, c), r = inside(froots, c);
+        q.hold.v = h.empty() ? a : h;
+        if (!h.empty() && !a.empty()) fail(c.frame, "hold and align in one motion");
+        q.align = a.empty() ? nullptr : a[0];
+        q.froot = r.empty() ? nullptr : r[0];
+        q.face.v = inside(face, c);
+        q.tpt.v = inside(tpt, c), q.ltime.v = inside(ltime, c), q.lroot.v = inside(lroot, c);
+        q.tis.v = inside(tis, c), q.pready.v = inside(pready, c), q.pres.v = inside(pres, c);
+        q.hmove.v = inside(moves, c), q.mmove.v = inside(mmove, c), q.tscale.v = inside(tscale, c);
+        if (!inside(flights, c).empty()) p.TargetSlow = want.TargetSlow;
+        PhaseMotion(p, q.hero, c.pre_regs().xmm_f(1), q, q);
+        if (!q.done()) fail(c.frame, "motion calls left over");
+        checkProc(chk, p, c.post_dump("proc"), "motion processor", c.frame);
+        nMotion++;
+      }
       }
     }
     std::printf("%s: %zu play rate, %zu intro exit, %zu planted, %zu window, %zu start flying calls; %zu speed setups; "
-                "%zu holds (%zu facing, %zu tracker), %zu aligns, %zu intro fly, %zu follow root\n",
-                dir.c_str(), n[0], n[1], n[2], n[3], n[4], nSetup, nHold, nFace, nTrk, nAlign, nIfly, nRoot);
+                "%zu holds (%zu facing, %zu tracker), %zu aligns, %zu intro fly, %zu follow root; %zu motions\n",
+                dir.c_str(), n[0], n[1], n[2], n[3], n[4], nSetup, nHold, nFace, nTrk, nAlign, nIfly, nRoot, nMotion);
     total += chk.checked;
     rc |= chk.report();
   }

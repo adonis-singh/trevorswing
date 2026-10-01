@@ -279,7 +279,8 @@ struct ZipToPointLaunch {
   uint8_t pad4b0[4];
   float F4b4;                // +0x4b4
   uint32_t PhaseApproach2;   // +0x4b8
-  uint8_t pad4bc[0x4c4 - 0x4bc];
+  uint8_t pad4bc[4];
+  float AlignEnd;            // +0x4c0 Align blend end (layer time)
   uint32_t PhasePlanted;     // +0x4c4
   uint8_t pad4c8[0x4d8 - 0x4c8];
   uint32_t PhaseWindow;      // +0x4d8
@@ -315,6 +316,15 @@ static_assert(offsetof(ZipToPointLaunch, EntryVel) == 0x404 && offsetof(ZipToPoi
 
 // Engine state and calls of the processor phase functions outside the processor and the hero graph.
 // `Hero` = [[p+0x10]] world matrix (identity 0xa019980 when null); vf+0xb0 is p.Target.
+struct HoldStep;
+struct FlightStep;
+struct RootStep;
+// Argument of the facing request 0x28c8f30(g, &fwd, &req).
+struct FacingRequest {
+  Vec3 Dir;
+  float MaxRate = 1e5f, F10 = 0.0f, F14 = 1e30f;
+  uint8_t F18, F19 = 1, F1a = 1;
+};
 struct ProcEngine {
   virtual float TimeToTarget() = 0;           // vf+0xa0 0x139ab60
   virtual bool Layer0Phase(float* phase) = 0;  // layer 0 instance +0x3f0 (false: no instance)
@@ -348,8 +358,14 @@ struct ProcEngine {
   virtual bool IntroProbeHit(ZipToPointLaunch& p) = 0;
   virtual float TimeInState() = 0;  // 0x3673d70(p)
   virtual Vec3 GraphRootVelocity() = 0;  // g +0x54c
-  // 0x28c8f30(g, &dir, req {dir, 1e5, 0, 1e30, flag, 1, 1}) -> al
-  virtual bool FaceToward(const Vec3& dir, bool flag) = 0;
+  // 0x28c8f30(g, fwd, &r) -> al: turns the hero toward r.Dir now and rewrites *fwd.
+  virtual bool RequestFacing(Vec3* fwd, const FacingRequest& r) = 0;
+  // vf32 sub-motion effects
+  virtual void ApplyHold(const HoldStep& s) = 0;  // 0x3509be0 mover up, 0x3514690 mover set
+  virtual void HeroMove(const FlightStep& s) = 0;  // HeroState_Move 0x119e880(p, &Disp, &Facing, 0)
+  virtual void MoverMove(const RootStep& s) = 0;   // MoverStandard_Move 0x35145b0(mover, &Vel, &Facing, Faced, 0)
+  virtual void MoverTimeScales() = 0;  // 0x139e660 with +0x500: hero component 0xc22b210 setters 0x350c8e0,
+                                       // 0x350cab0, 0x350c7e0, 0x350cbb0 with 3.0
 };
 
 // vf33 0x139c5c0: clip play rate of the current phase, through SetRate(rate, 0).
@@ -364,20 +380,18 @@ void ArriveWindow(ZipToPointLaunch& p, anim::AnimGraph& g, ProcEngine& e);
 void StartFlying(ZipToPointLaunch& p, const Mat4& hero, anim::AnimGraph& g, ProcEngine& e);
 
 // 0x13a4630: the hero holds still (follows the tracker's ledge point with +0x504) and, in the second
-// approach phase, turns toward the target. The processor is not written.
+// approach phase, turns toward the target: RequestFacing(&fwd, {Dir = target direction off the hero's up axis
+// (hero forward when within 1 mm), F18 = AngleBetween(Dir, fwd) < 45 deg}), fwd = hero forward. The basis uses
+// the rewritten fwd. The processor is not written.
 struct HoldStep {
-  bool Face;      // phase == PhaseApproach2: graph facing request 0x28c8f30(g, &fwd, &req)
-  Vec3 FaceDir;   // req +0: target direction off the hero's up axis (hero forward when within 1 mm)
-  bool FaceNear;  // req +0x18: AngleBetween(FaceDir, fwd) < 45 deg; req +0xc 1e5, +0x10 0, +0x14 1e30,
-                  // +0x19 1, +0x1a 1
   bool SetUp;     // +0x4ff: mover +0x104 = Up, 0x3509be0(mover +0x5f4, &Up)
   Vec3 Up;
-  Mat3 Basis;     // 0x311d2f0(fwd, up)
+  Mat3 Basis;     // 0x311d2f0(fwd after the facing request, up)
   Vec3 Vel;       // 0x3514690(mover, &Vel, &Basis)
 };
 HoldStep Hold(const ZipToPointLaunch& p, const Mat4& hero, ProcEngine& e);
 // 0x13a3e40(p, dt, T, basis, a, b): moves the hero onto T with the clip's root pose; the turn toward `basis`
-// is blended in over LayerTime(0) in [a, b]. Face is false, SetUp is true, Vel = new position - hero position.
+// is blended in over LayerTime(0) in [a, b]. SetUp is true, Vel = new position - hero position.
 HoldStep Align(const Mat4& hero, const Mat4& T, const Mat3& basis, float a, float b, anim::AnimGraph& g,
                ProcEngine& e);
 struct FlightStep {
@@ -387,14 +401,21 @@ struct FlightStep {
 // IntroAccelXZ; Disp = average velocity * dt; Facing = target XZ direction (target forward with
 // FaceTargetForward), hero forward for the first 0.1 s. A probe hit zeroes EntryVel and both accelerations.
 FlightStep IntroFly(ZipToPointLaunch& p, const Mat4& hero, float dt, ProcEngine& e);
-// 0x13a4310(p, dt, flag): MoverStandard_Move 0x35145b0(mover, &Vel, &Facing, Faced, 0). Facing = target XZ
-// direction, Faced = FaceToward(Facing, flag); Vel = graph root velocity in hero space, or with RootBackward in
+// 0x13a4310(p, dt, flag): MoverStandard_Move 0x35145b0(mover, &Vel, &Facing, Faced, 0). Faced =
+// RequestFacing(&Facing, {Dir = target XZ direction, F18 = flag}), Facing starting as the same direction; Vel = graph root velocity in hero space, or with RootBackward in
 // PhaseApproach2 its length back along the target forward.
 struct RootStep {
   Vec3 Vel, Facing;
   bool Faced;
 };
 RootStep FollowRoot(const ZipToPointLaunch& p, const Mat4& hero, bool flag, ProcEngine& e);
+
+// vf32 0x139c090(p, dt): per-phase motion. IntroMoved = 0; F460 counts down to MoverTimeScales. Intro: F4ff ?
+// Align(vf+0xc0, basis of its row 1 XZ) : Hold. Approach, Intro2: F504 ? Hold : F505 ? FollowRoot(0) : IntroFly.
+// Approach2: F500 or PhaseIntro ? FollowRoot(1) (F4ff clear: Hold) : Align(vf+0xc0, basis of the target XZ
+// direction). Fly: FlightUpdate with Substate 0 (the caller supplies TargetSlow); other substates (motion warp
+// curve, 0x13a3a90, 0x13a29a0, 0x13a2eb0) are not ported and abort. Other phases: FlightUpdate.
+void PhaseMotion(ZipToPointLaunch& p, const Mat4& hero, float dt, anim::AnimGraph& g, ProcEngine& e);
 
 // ---- processor zip flight -----------------------------------------------------------------------
 

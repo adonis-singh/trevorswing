@@ -535,6 +535,7 @@ hook pr_face 28c8f30
   pre  fwd   rdx 12
   pre  req   r8 0x1c
   post regs
+  post fwd   @rdx 12
 hook pr_up 3509be0
   callers 13a493d-13a493e 13a42a2-13a42a3
   pre  up    rdx 12
@@ -578,6 +579,15 @@ hook pr_mmove 35145b0
   pre  vel   rdx 12
   pre  face  r8 12
   pre  stk   rsp 0x28
+# vf32 0x139c090(p, dt): per-phase motion; sub-motions through their own hooks.
+hook pr_motion 139c090
+  pre  regs
+  pre  proc  rcx 0x540
+  pre  hero  [[rcx+0x10]] 64
+  post proc  @rcx 0x540
+hook pr_tscale 139e660
+  callers 139c0e7-139c0e8
+  pre  regs
 hook pr_lroot 28ccad0
   callers 13a3ecc-13a3ecd
   post pose  @rdx 0x14

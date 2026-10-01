@@ -1,6 +1,8 @@
 // HeroStateZipToPointLaunch processor phases: play rate vf33 0x139c5c0, intro exit 0x13a1af0, arrival 0x139d2b0 / 0x139d570, StartFlying 0x13a12f0. docs/re/pointlaunch.md section 5.
-#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <cmath>
 
 #include "msm2/launch.h"
 
@@ -248,9 +250,10 @@ HoldStep Hold(const ZipToPointLaunch& p, const Mat4& hero, ProcEngine& e) {
       float r = 1.0f / std::sqrt((y * y + x * x) + z * z);
       dir = {x * r, y * r, z * r};
     }
-    s.Face = true;
-    s.FaceDir = dir;
-    s.FaceNear = !(AngleBetween(dir, fwd) >= FloatFromBits(0x3f490fdb));
+    FacingRequest r;
+    r.Dir = dir;
+    r.F18 = !(AngleBetween(dir, fwd) >= FloatFromBits(0x3f490fdb));
+    e.RequestFacing(&fwd, r);
   }
   if (p.F4ff) {
     s.SetUp = true;
@@ -291,9 +294,8 @@ HoldStep Align(const Mat4& hero, const Mat4& T, const Mat3& basis, float a, floa
   return s;
 }
 
-// Hero-to-target XZ direction (x, 0, z); unnormalized when both are 0.
-Vec3 TargetDirXZ(const ZipToPointLaunch& p, const Mat4& hero) {
-  float dx = p.Target[3][0] - hero.r[3].x, dz = p.Target[3][2] - hero.r[3].z;
+// (dx, 0, dz) normalized over XZ; unnormalized when both are 0.
+Vec3 DirXZ(float dx, float dz) {
   const float dm = fmax_sse(fmax_sse(fabs_bits(dz), 0.0f), fabs_bits(dx));
   if (dm > 0.0f) {
     const float dk = kOne / dm, z = dk * dz, x = dk * dx;
@@ -302,6 +304,11 @@ Vec3 TargetDirXZ(const ZipToPointLaunch& p, const Mat4& hero) {
     dz = r * z;
   }
   return {dx, 0.0f, dz};
+}
+
+// Hero-to-target XZ direction.
+Vec3 TargetDirXZ(const ZipToPointLaunch& p, const Mat4& hero) {
+  return DirXZ(p.Target[3][0] - hero.r[3].x, p.Target[3][2] - hero.r[3].z);
 }
 
 FlightStep IntroFly(ZipToPointLaunch& p, const Mat4& hero, float dt, ProcEngine& e) {
@@ -342,7 +349,10 @@ RootStep FollowRoot(const ZipToPointLaunch& p, const Mat4& hero, bool flag, Proc
   const Vec4 &r0 = hero.r[0], &r1 = hero.r[1], &r2 = hero.r[2];
   s.Vel = {(r1.x * v.y + r0.x * v.x) + r2.x * v.z, (r1.y * v.y + r0.y * v.x) + r2.y * v.z,
            (r1.z * v.y + r0.z * v.x) + r2.z * v.z};
-  s.Faced = e.FaceToward(s.Facing, flag);
+  FacingRequest r;
+  r.Dir = s.Facing;
+  r.F18 = flag;
+  s.Faced = e.RequestFacing(&s.Facing, r);
   if (p.RootBackward && p.Phase == p.PhaseApproach2) {
     const float m = fmax_sse(fmax_sse(fabs_bits(v.z), fabs_bits(v.y)), fabs_bits(v.x));
     const float k = kOne / m, ys = v.y * k, xs = v.x * k, zs = v.z * k;
@@ -350,6 +360,56 @@ RootStep FollowRoot(const ZipToPointLaunch& p, const Mat4& hero, bool flag, Proc
     s.Vel = {-(len * p.Target[2][0]), -(len * p.Target[2][1]), -(len * p.Target[2][2])};
   }
   return s;
+}
+
+// vf+0xc0 0x139b230: PlantedWorld * (snapshot +4, the copy of +0x104).
+Mat4 PlantedTarget(const ZipToPointLaunch& p) {
+  Mat4 a, b;
+  std::memcpy(&a, p.PlantedWorld, sizeof a);
+  std::memcpy(&b, p.snapshot + 4, sizeof b);
+  return Mul(a, b);
+}
+
+void PhaseMotion(ZipToPointLaunch& p, const Mat4& hero, float dt, anim::AnimGraph& g, ProcEngine& e) {
+  p.IntroMoved = 0;
+  if (p.F460 > 0.0f) {
+    p.F460 = p.F460 - dt;
+    if (!(p.F460 > 0.0f) && p.F500) e.MoverTimeScales();
+  }
+  const Vec3 up = {0.0f, 1.0f, 0.0f};
+  const uint32_t ph = p.Phase;
+  if (ph == p.PhaseIntro) {
+    if (p.F4ff) {
+      const Mat4 T = PlantedTarget(p);
+      e.ApplyHold(Align(hero, T, BasisFromDir(DirXZ(T.r[1].x, T.r[1].z), up), 0.0f, p.AlignEnd, g, e));
+    } else {
+      e.ApplyHold(Hold(p, hero, e));
+    }
+  } else if (ph == p.PhaseApproach || ph == p.PhaseIntro2) {
+    if (p.F504)
+      e.ApplyHold(Hold(p, hero, e));
+    else if (p.F505)
+      e.MoverMove(FollowRoot(p, hero, false, e));
+    else
+      e.HeroMove(IntroFly(p, hero, dt, e));
+  } else if (ph == p.PhaseApproach2) {
+    if (p.F500)
+      e.MoverMove(FollowRoot(p, hero, true, e));
+    else if (!p.F4ff)
+      e.ApplyHold(Hold(p, hero, e));
+    else if (p.PhaseIntro != 0)
+      e.MoverMove(FollowRoot(p, hero, true, e));
+    else
+      e.ApplyHold(Align(hero, PlantedTarget(p), BasisFromDir(TargetDirXZ(p, hero), up), 0.0f, p.AlignEnd, g, e));
+  } else {
+    if (ph == p.PhaseFly && p.Substate != 0) {
+      std::fprintf(stderr, "PhaseMotion: fly substate %u not ported\n", p.Substate);
+      std::abort();
+    }
+    float H[4][4];
+    std::memcpy(H, &hero, sizeof H);
+    e.HeroMove(FlightUpdate(p, H, dt));
+  }
 }
 
 }  // namespace msm2::launch
