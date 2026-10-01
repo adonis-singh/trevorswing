@@ -125,6 +125,70 @@ struct ExitReplay final : ExitQueries {
   bool ToVault() override { return requestState(kVaultDismount); }
 };
 
+// Batch B / Update callees inside one recorded call: pld_sphere, pld_flying, pl_window, pl_target, pl_zipvel,
+// pld_path (with its pi_sweep). The path clear test itself is replaced by its recorded sweep handle; the
+// entity matrices are taken from the driver dump at return (launch_enter covers 0x13abe50).
+struct BatchReplay final : BatchQueries {
+  ts::Checker* chk;
+  uint64_t frame;
+  size_t end;
+  Mat4 hero;
+  std::span<const uint8_t> post;
+  std::deque<const ts::Call*> sphere, flying, window, target, vel, path, sweep;
+  int nPaths = 0, nCamera = 0;
+
+  const char* left() const {
+    if (!sphere.empty()) return "dodge sphere";
+    if (!flying.empty()) return "0x13a0090";
+    if (!window.empty()) return "0x13a0000";
+    if (!target.empty()) return "processor target";
+    if (!vel.empty()) return "mover velocity";
+    if (!path.empty()) return "path clear";
+    return nullptr;
+  }
+  Mat4 Hero() override { return hero; }
+  uint32_t DodgeSphere(const Vec3& at, float) override {
+    auto c = pop(sphere, frame, "no dodge sphere call");
+    eq_vec(*chk, at, vec(c->pre_dump("at")), "dodge sphere centre", frame);
+    return ts::at<uint32_t>(c->post_dump("h"), 0);
+  }
+  bool ProcFlying() override { return al(pop(flying, frame, "no 0x13a0090 call")); }
+  bool Window0() override {
+    auto c = pop(window, frame, "no 0x13a0000 call");
+    chk->eq_u32(0, uint8_t(c->pre_regs().rdx), "window arg", frame);
+    return al(c);
+  }
+  Mat4 ProcTarget() override {
+    auto p = pop(target, frame, "no processor target call")->pre_dump("proc");
+    Mat4 m;
+    std::memcpy(&m, p.data() + 0x1f4, sizeof m);
+    return m;
+  }
+  Vec3 MoverVelocity() override { return vec(pop(vel, frame, "no mover velocity call")->post_dump("v")); }
+  // A path clear call spans up to the next one or the end of the outer call (pld_path has no post record in
+  // the first recordings); its own processor target reads are dropped.
+  void PathClear(ZipToPointLaunchLocal& d, const Vec3& p, int i) override {
+    auto c = pop(path, frame, "no path clear call");
+    eq_vec(*chk, p, vec(c->pre_dump("p")), "path clear point", frame);
+    chk->eq_u32(uint32_t(i), uint32_t(c->pre_regs().r8), "path clear index", frame);
+    const size_t lo = pre_ix(*c), hi = path.empty() ? end : pre_ix(*path.front());
+    for (auto s : sweep)
+      if (pre_ix(*s) > lo && pre_ix(*s) < hi) d.PathHandle[i] = ts::at<uint32_t>(s->post_dump("h"), 0);
+    while (!target.empty() && pre_ix(*target.front()) > lo && pre_ix(*target.front()) < hi) target.pop_front();
+    nPaths++;
+  }
+  void EntityMatrices(ZipToPointLaunchLocal& d) override {
+    std::memcpy(reinterpret_cast<uint8_t*>(&d) + 0x1dc, post.data() + 0x1dc, 0x2e0 - 0x1dc);
+  }
+  void Camera(bool, float) override { nCamera++; }
+};
+
+Mat4 hero_of(const ts::Call& c) {
+  Mat4 m{{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f}}};
+  if (dump_ok(c, 0, "xform")) m = load<Mat4>(c.pre_dump("xform"));
+  return m;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -194,6 +258,38 @@ int main(int argc, char** argv) {
     }
     std::printf("%s: %zu CheckTransitions (%d stay, %d exit, %d launch block), %d with the path block flags\n",
                 dir.c_str(), checks.size(), count[0], count[1], count[2], nBlocked);
+
+    auto batches = rec.calls("pld_batch"), updates = rec.calls("pld_update"), sphere = rec.calls("pld_sphere");
+    auto target = rec.calls("pl_target"), path = rec.calls("pld_path"), sweep = rec.calls("pi_sweep");
+    auto replay = [&](const ts::Call& c, BatchReplay& q) {
+      q.chk = &chk, q.frame = c.frame, q.end = post_ix(c), q.hero = hero_of(c), q.post = c.post_dump("drv");
+      auto u = inside(updates, c);
+      if (!u.empty()) q.end = post_ix(*u.front());
+      q.sphere = inside(sphere, c), q.flying = inside(flying, c), q.window = inside(window, c);
+      q.target = inside(target, c), q.vel = inside(vel, c), q.path = inside(path, c), q.sweep = inside(sweep, c);
+    };
+    int nPaths = 0, nCamera = 0;
+    for (auto& c : updates) {
+      auto d = load<ZipToPointLaunchLocal>(c.pre_dump("drv"));
+      BatchReplay q;
+      replay(c, q);
+      Update(d, c.pre_regs().xmm_f(1), q);
+      compare_words(chk, &d, q.post, sizeof d, "driver after Update", c.frame);
+      if (q.left()) fail(c.frame, (std::string("recorded calls left after Update: ") + q.left()).c_str());
+      nPaths += q.nPaths;
+    }
+    for (auto& c : batches) {
+      if (c.pre_regs().rdx != 1) fail(c.frame, "batch B with more than one driver");
+      auto d = load<ZipToPointLaunchLocal>(c.pre_dump("drv"));
+      BatchReplay q;
+      replay(c, q);
+      BatchB(d, c.pre_regs().xmm_f(2), q);
+      compare_words(chk, &d, q.post, sizeof d, "driver after batch B", c.frame);
+      if (q.left()) fail(c.frame, (std::string("recorded calls left after batch B: ") + q.left()).c_str());
+      nCamera += q.nCamera;
+    }
+    std::printf("%s: %zu Update (%d path clear tests), %zu batch B (%d camera requests)\n", dir.c_str(),
+                updates.size(), nPaths, batches.size(), nCamera);
     if (checks.empty()) continue;
     total += chk.checked;
     rc |= chk.report();

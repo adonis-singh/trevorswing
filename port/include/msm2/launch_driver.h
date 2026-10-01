@@ -18,6 +18,7 @@ struct ExitQueries {
   virtual uint8_t ProcFfe0() = 0;           // 0x139ffe0(proc)
   virtual bool TmToTarget(uint8_t arg) = 0;  // TM +0x478 0x1120dd0(entity of +0x1d4, arg)
   virtual bool TmFall(const Vec3& v) = 0;   // TM +0xb0 0x1103dc0(&v, 1, 0)
+  // Coll_GetResult 0x2beea10 sets the handle to 0xffff whatever it returns; the port does that after each call.
   virtual bool DodgeResult() = 0;           // Coll_GetResult(+0x1c4) != null
   virtual bool PathResult(int i) = 0;       // Coll_GetResult(+0x1c8 + 4i) != null
   virtual float PathFrac0() = 0;            // 0x2bf1a80(result 0, 0)
@@ -55,5 +56,30 @@ Exit CheckExits(ZipToPointLaunchLocal& d, ExitQueries& q);
 // 0x13aa810: from the three path clear results, +0x3a6 bit 7 |= first result's hit fraction < 1e-4, then
 // bit 6 = no result or bit 7.
 void PathBlocked(ZipToPointLaunchLocal& d, ExitQueries& q);
+
+// World, processor and camera calls of batch B 0x13a8b30 and Update 0x13aa320.
+struct BatchQueries {
+  virtual Mat4 Hero() = 0;  // [[driver+0x10]] world matrix (identity 0xa019980 when null)
+  // 0x2c00680(world, request type 3 excluding the hero, at, radius, 2, "IssueDodgeClearTest"): handle
+  virtual uint32_t DodgeSphere(const Vec3& at, float radius) = 0;
+  virtual bool ProcFlying() = 0;   // 0x13a0090(proc)
+  virtual bool Window0() = 0;      // 0x13a0000(proc, 0)
+  virtual Mat4 ProcTarget() = 0;   // processor vf+0xb0 (target transform +0x1f4)
+  virtual Vec3 MoverVelocity() = 0;  // [[driver+0x128]+0xf8] vf16 (excludePlatform 1)
+  virtual void PathClear(ZipToPointLaunchLocal& d, const Vec3& p, int i) = 0;  // 0x13a9b50
+  virtual void EntityMatrices(ZipToPointLaunchLocal& d) = 0;  // 0x13abe50 (UpdateEntityMatrices, launch_enter.h)
+  // [cache+0x300] camera behaviour 7 with {0xf, 0, 0xf, 0, range, 0, 1.2, 0}: 0x3392de0(.., -1.0) when start,
+  // else 0x3393130.
+  virtual void Camera(bool start, float range) = 0;
+};
+
+// 0x13aa320 (dt already scaled): path handles reset, then up to three path clear tests stepping from the hero
+// toward the processor target by min(|mover velocity| * dt, distance * 0.49975), stopping within 3 m.
+void Update(ZipToPointLaunchLocal& d, float dt, BatchQueries& q);
+
+// 0x13a8b30, one driver: when the state is active (+0x25 bit 0 set, bit 1 clear) the dodge clear sphere at the
+// hero + (0, 1, 0), Update(dt * +0x18), the entity matrices and, unless +0x3a7 bit 4, the camera request
+// (global byte 0x99e8328 is 1). +0x3a7 bit 3 marks the camera started.
+void BatchB(ZipToPointLaunchLocal& d, float dt, BatchQueries& q);
 
 }  // namespace msm2::launch

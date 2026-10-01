@@ -84,7 +84,9 @@ struct ZipToPointLaunchLocal {
   uint32_t ProcHandle;      // +0x1b4 handle of the processor (resolved by 0x29bd7b0)
   uint32_t ObstacleHandle;  // +0x1b8 CustomPointLaunch actor; when live the obstacle adjust is skipped
   uint32_t F1bc;            // +0x1bc
-  uint8_t pad1c0[0x1d4 - 0x1c0];
+  uint32_t F1c0;            // +0x1c0
+  uint32_t DodgeHandle;     // +0x1c4 dodge clear sphere request (batch B)
+  uint32_t PathHandle[3];   // +0x1c8 path clear sweeps (0x13a9b50), 0xffff = none
   uint32_t TargetId;   // +0x1d4 id of the target entity (transition data +0x24)
   float TargetDist;    // +0x1d8 transition data +0x58
   Mat4 TargetWorld;    // +0x1dc target entity world matrix without scale (identity when missing)
