@@ -470,17 +470,21 @@ struct Eval {
     }
   }
 
-  void update(Instance::Inst& in, float dt) {
+  // `w`: the weight of this node in the pose (product of blend weights from the root); clip tags below
+  // kTagWeight are not reported (0x1fc8080).
+  static constexpr float kTagWeight = 0.01f;
+
+  void update(Instance::Inst& in, float dt, float w) {
     const Node& n = net.nodes[in.node];
     switch (n.type) {
       case NodeType::State:
         applyState(in);
-        update(*in.kids[0], dt);
+        update(*in.kids[0], dt, w);
         outputs(in);
         return;
       case NodeType::StateMachine:
       case NodeType::InlinedStateMachine: {
-        if (in.fallback) update(*in.fallback, dt);
+        if (in.fallback) update(*in.fallback, dt, w);
         auto& cur = in.layers.back();
         cur.time += dt;
         for (auto& tr : net.nodes[cur.state->node].transitions) {
@@ -493,10 +497,14 @@ struct Eval {
           enter(in, tr.to, &tr);
           break;
         }
-        for (size_t i = 0; i < in.layers.size(); i++) {
+        for (size_t i = 1; i < in.layers.size(); i++) {
           auto& l = in.layers[i];
-          if (i > 0) l.t = l.duration > 0 ? std::min(1.f, l.t + dt / l.duration) : 1.f;
-          update(*l.state, dt);
+          l.t = l.duration > 0 ? std::min(1.f, l.t + dt / l.duration) : 1.f;
+        }
+        for (size_t i = 0; i < in.layers.size(); i++) {
+          float lw = w * (i > 0 ? curve(in.layers[i].modifier, in.layers[i].t) : 1.f);
+          for (size_t j = i + 1; j < in.layers.size(); j++) lw *= 1 - curve(in.layers[j].modifier, in.layers[j].t);
+          update(*in.layers[i].state, dt, lw);
         }
         for (size_t i = in.layers.size(); i-- > 1;)
           if (in.layers[i].t >= 1) {
@@ -522,14 +530,30 @@ struct Eval {
         }
         in.time = std::min(t, in.duration);
         float p1 = in.time / in.duration;
+        if (w < kTagWeight) return;
         for (auto& e : cd.events) {
           bool hit = wrapped ? (e.end >= p0 || e.start <= p1) : (e.end >= p0 && e.start <= p1);
           if (hit) I.outBools_[e.id] = true;
         }
         return;
       }
+      case NodeType::Blend:
+        update(*in.kids[0], dt, w * (1 - in.weight));
+        update(*in.kids[1], dt, w * in.weight);
+        return;
+      case NodeType::AddSubtract:
+        update(*in.kids[0], dt, w);
+        update(*in.kids[1], dt, w * in.weight);
+        return;
+      case NodeType::BlendN: {
+        float sum = 0;
+        for (float c : in.childWeights) sum += std::max(c, 0.f);
+        for (size_t i = 0; i < in.kids.size(); i++)
+          update(*in.kids[i], dt, sum > 0 ? w * std::max(in.childWeights[i], 0.f) / sum : 0.f);
+        return;
+      }
       default:
-        for (auto& k : in.kids) update(*k, dt);
+        for (auto& k : in.kids) update(*k, dt, w);
         return;
     }
   }
@@ -665,7 +689,7 @@ void Instance::update(float dt) {
   outFloats_.clear();
   outBools_.clear();
   Eval e{*this, net_};
-  e.update(*root_, dt);
+  e.update(*root_, dt, 1.f);
   triggers_ = 0;
   floats_.clear();
   bools_.clear();

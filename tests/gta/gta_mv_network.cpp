@@ -5,7 +5,7 @@
 // Data (gitignored): data/gta-re/mrf/onfoothuman.mvn (gta-re/mrf_export.py), data/gta-re/mrf/clipinfo_trevor.txt
 // (mrftool clipinfo <gta> move_p_m_two move_m@generic).
 //   gta_mv_network <recordings dir> <testset>              compare
-//   gta_mv_network <recordings dir> trace <session> [a b]  per frame: inputs, active states, outputs
+//   gta_mv_network <recordings dir> trace <session> [a b [float ids]]  per frame: inputs, active states, outputs
 #include <algorithm>
 #include <fstream>
 #include <map>
@@ -16,7 +16,11 @@
 
 namespace {
 
+// Clip tags that become network outputs (tag message handler 0x1fc6e40): MoveEvent outputs its hash attribute;
+// Foot with Heel=true outputs one of two ids by its Right attribute (table at .rdata 0x2722dd4).
 constexpr uint32_t kMoveEvent = 0x7ea9dfc4;  // joaat("MoveEvent"): tag name and its hash attribute
+constexpr uint32_t kFoot = 0xb82e430b, kHeel = 0x2bc03824, kRight = 0xb8ccc339;
+constexpr uint32_t kLeftHeel = 0x1c2b5199, kRightHeel = 0xd97c4c50;
 
 struct Clips {
   std::vector<std::pair<uint32_t, std::map<uint32_t, gta::mv::ClipData>>> dicts;  // clip set search order
@@ -52,11 +56,17 @@ Clips loadClips(const std::string& path) {
     std::string tag;
     float s, e;
     ss >> tag >> s >> e;
-    if (std::stoul(tag, nullptr, 16) != kMoveEvent) continue;
-    char want[32];
-    std::snprintf(want, sizeof want, "%08x=#", kMoveEvent);
-    for (std::string a; ss >> a;)
-      if (a.rfind(want, 0) == 0) c.dicts.back().second.at(ch).events.push_back({s, e, uint32_t(std::stoul(a.substr(10), nullptr, 16))});
+    std::map<uint32_t, std::string> attrs;
+    for (std::string a; ss >> a;) attrs[std::stoul(a.substr(0, 8), nullptr, 16)] = a.substr(9);
+    auto& events = c.dicts.back().second.at(ch).events;
+    uint32_t name = std::stoul(tag, nullptr, 16);
+    if (name == kMoveEvent) {
+      const std::string& v = attrs.at(kMoveEvent);
+      if (v[0] != '#') std::abort();
+      events.push_back({s, e, uint32_t(std::stoul(v.substr(1), nullptr, 16))});
+    } else if (name == kFoot && attrs.count(kHeel) && attrs[kHeel] == "1") {
+      events.push_back({s, e, attrs.at(kRight) == "1" ? kRightHeel : kLeftHeel});
+    }
   }
   return c;
 }
@@ -99,6 +109,8 @@ int main(int argc, char** argv) {
   if (std::string(argv[2]) == "trace") {
     auto rec = ts::Recording::load(std::string(argv[1]) + "/" + argv[3]);
     uint64_t a = argc > 5 ? std::stoull(argv[4]) : 0, b = argc > 5 ? std::stoull(argv[5]) : ~0ull;
+    std::vector<uint32_t> shown;  // float parameters to print
+    for (int i = 6; i < argc; i++) shown.push_back(std::stoul(argv[i], nullptr, 16));
     gta::mv::Instance mv(net, dur);
     auto in = inputs(rec);
     std::vector<uint32_t> prev;
@@ -120,7 +132,7 @@ int main(int argc, char** argv) {
         else if (x.kind == 2) mv.trigger(x.id), std::snprintf(buf, sizeof buf, " !%08x", x.id);
         else if (x.kind == 3) std::snprintf(buf, sizeof buf, " get:%08x=%d(%d)", x.id, x.b, mv.getFlag(x.id));
         else std::snprintf(buf, sizeof buf, " getf:%08x=%.3g(%.3g)", x.id, x.f, mv.getFloat(x.id));
-        if (x.kind == 0 || x.kind == 4) continue;  // floats are too many for one line
+        if ((x.kind == 0 || x.kind == 4) && !std::count(shown.begin(), shown.end(), x.id)) continue;
         line += buf;
       }
       mv.update(frameDt(rec, f));
