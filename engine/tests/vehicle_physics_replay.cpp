@@ -5,7 +5,9 @@
 // recording; words only one side wrote (another thread during the call) are counted apart, as in vehicle_replay.
 // --missing out: heap pages no dump or snapshot page covers (mapped zeroed) and image .data pages a call touched that
 // neither covers, as live addresses, for fetch_snapshot.py.
-//   tse_vehphys_replay <recording dir> <GTA5_Enhanced.dump.exe> [--calls N] [--missing out]
+// --trace out: every call is single-stepped; the image instructions (RVAs, lift.py --executed) and indirect-call
+// targets of the calls that ran to the end are written to out and out.icalls.
+//   tse_vehphys_replay <recording dir> <GTA5_Enhanced.dump.exe> [--calls N] [--missing out] [--trace out]
 #include <setjmp.h>
 #include <signal.h>
 #include <ucontext.h>
@@ -83,6 +85,62 @@ void on_segv(int, siginfo_t* si, void* ctx) {
                         (unsigned long)(rip - g_exe.base));
   (void)!write(2, buf, n);
   _exit(2);
+}
+
+std::vector<uint64_t> g_steps;                      // image RVAs single-stepped in this call
+std::set<std::pair<uint64_t, uint64_t>> g_icalls_call;  // (site RVA, target address) in this call
+uint64_t g_prev = 0;
+
+bool indirect_call(uint64_t at) {
+  const uint8_t* p = (const uint8_t*)at;
+  if ((p[0] & 0xf0) == 0x40) p++;
+  return p[0] == 0xff && ((p[1] >> 3) & 7) == 2;
+}
+
+void on_trap(int, siginfo_t*, void* ctx) {
+  uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
+  bool in = rip >= g_exe.base && rip < g_exe.base + g_exe.size;
+  if (in) g_steps.push_back(rip - g_exe.base);
+  if (g_prev && indirect_call(g_prev)) g_icalls_call.insert({g_prev - g_exe.base, rip});
+  g_prev = in ? rip : 0;
+}
+
+struct Args {
+  uint64_t rcx, rdx, r8, r9;
+  uint8_t xmm1[16];
+  uint64_t fn, trace;
+};
+
+// ms_abi call with the recorded argument registers; with a->trace, EFLAGS.TF is set across the call.
+__attribute__((noinline)) void invoke(Args* a) {
+  asm volatile(
+      "push %%rbx\n"
+      "mov %0, %%rbx\n"
+      "movdqu 0x20(%%rbx), %%xmm1\n"
+      "mov 0x00(%%rbx), %%rcx\n"
+      "mov 0x08(%%rbx), %%rdx\n"
+      "mov 0x10(%%rbx), %%r8\n"
+      "mov 0x18(%%rbx), %%r9\n"
+      "mov %%rsp, %%r12\n"
+      "and $-16, %%rsp\n"
+      "sub $0x40, %%rsp\n"
+      "cmpq $0, 0x38(%%rbx)\n"
+      "je 1f\n"
+      "pushfq\n"
+      "orq $0x100, (%%rsp)\n"
+      "popfq\n"
+      "1:\n"
+      "call *0x30(%%rbx)\n"
+      "pushfq\n"
+      "andq $-0x101, (%%rsp)\n"
+      "popfq\n"
+      "mov %%r12, %%rsp\n"
+      "pop %%rbx\n"
+      :
+      : "r"(a)
+      : "rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", "xmm0", "xmm1",
+        "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
+        "xmm15", "memory", "cc");
 }
 
 std::vector<uint64_t> g_jobs;
@@ -169,9 +227,11 @@ int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IOLBF, 0);
   size_t max_calls = SIZE_MAX;
   const char* missing_out = nullptr;
+  const char* trace_out = nullptr;
   for (int i = 3; i + 1 < argc; i += 2) {
     if (!std::strcmp(argv[i], "--calls")) max_calls = std::strtoull(argv[i + 1], nullptr, 0);
     else if (!std::strcmp(argv[i], "--missing")) missing_out = argv[i + 1];
+    else if (!std::strcmp(argv[i], "--trace")) trace_out = argv[i + 1];
     else {
       std::fprintf(stderr, "unknown option %s\n", argv[i]);
       return 2;
@@ -207,8 +267,13 @@ int main(int argc, char** argv) {
   sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
   sigaction(SIGSEGV, &sa, nullptr);
   sigaction(SIGBUS, &sa, nullptr);
+  struct sigaction st = {};
+  st.sa_sigaction = on_trap;
+  st.sa_flags = SA_SIGINFO | SA_ONSTACK;
+  sigaction(SIGTRAP, &st, nullptr);
   thread_setup();
-  auto fn = (MSABI void (*)(uint64_t, uint64_t, float, uint64_t, uint64_t))g_exe.va(kProcessPhysics);
+  std::set<uint64_t> executed;
+  std::set<std::pair<uint64_t, uint64_t>> icalls;
 
   ts::Checker vs_rec{"veh_physics original vs recording"};
   std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, concurrent;
@@ -238,7 +303,12 @@ int main(int argc, char** argv) {
     auto& r = c.pre_regs();
     g_in_call = true;
     bool faulted = sigsetjmp(g_call_jmp, 1) != 0;
-    if (!faulted) fn(r.rcx, r.rdx, r.xmm_f(1), r.r8, r.r9);
+    g_steps.clear();
+    g_icalls_call.clear();
+    g_prev = 0;
+    Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.va(kProcessPhysics), trace_out != nullptr};
+    std::memcpy(a.xmm1, r.xmm[1], 16);
+    if (!faulted) invoke(&a);
     g_in_call = false;
     for (auto& w : writable) mprotect((void*)(w.lo & ~0xfffull), w.hi - (w.lo & ~0xfffull), PROT_READ | PROT_WRITE);
     for (uint64_t p : g_missing_call) missing_pages[p]++;
@@ -253,6 +323,8 @@ int main(int argc, char** argv) {
       continue;
     }
     jobs += g_jobs.size();
+    executed.insert(g_steps.begin(), g_steps.end());
+    icalls.insert(g_icalls_call.begin(), g_icalls_call.end());
     for (auto* post : memory_dumps(*c.post)) {
       std::string label = label_of(c, post->id);
       std::vector<uint8_t> got((const uint8_t*)post->addr, (const uint8_t*)post->addr + post->data.size());
@@ -290,6 +362,19 @@ int main(int argc, char** argv) {
     for (auto& [p, k] : missing_pages) std::fprintf(f, "%lx\n", (unsigned long)p);
     for (uint64_t p : missing_data) std::fprintf(f, "%lx\n", (unsigned long)p);
     std::fclose(f);
+  }
+  if (trace_out) {
+    FILE* f = std::fopen(trace_out, "w");
+    for (uint64_t r : executed) std::fprintf(f, "%lx\n", (unsigned long)r);
+    std::fclose(f);
+    f = std::fopen((std::string(trace_out) + ".icalls").c_str(), "w");
+    for (auto [site, t] : icalls) {
+      bool img = t >= g_exe.base && t < g_exe.base + g_exe.size;
+      std::fprintf(f, "%lx %s%lx\n", (unsigned long)site, img ? "rva " : "", (unsigned long)(img ? t - g_exe.base : t));
+    }
+    std::fclose(f);
+    std::printf("trace: %zu distinct instructions, %zu indirect-call targets -> %s\n", executed.size(), icalls.size(),
+                trace_out);
   }
   for (auto& [key, k] : faults)
     std::printf("  fault at rva %#lx address %#lx in %lu calls\n", (unsigned long)key.first, (unsigned long)key.second,
