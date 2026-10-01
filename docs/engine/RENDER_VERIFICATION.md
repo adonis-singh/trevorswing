@@ -18,6 +18,14 @@ and which parts of GTA's rendering are reproduced.
 3. The panel per shot shows reference | engine on top and |difference| x4 (max channel, per-tile MAE printed) |
    1-SSIM below.
 
+Capture requirement: with the clock paused, GTA's light direction (render timecycle frame +0x6f0, which drives the
+directional light and the shadows) does not follow SET_CLOCK_TIME; it is taken again only at a camera cut, while
+the sun vector (+0x6d0, sky) follows at once (gta_lights_peek.py, data/engine/oracle/sun_peek.json, 2026-10-01).
+Every shot must therefore be cut to its camera after its clock is set. The 2026-10-01 04:41 capture
+(oracle2-20261001-044147) set the clock after the cut, so its shots are lit by the light direction of the clock at
+the cut; its tier results understate the renderer at day (engine against the fresh-session 1300 repeat set:
+lum_bias within +-0.024 on all 11 cameras, against up to +0.189 on that capture).
+
 Game settings of the capture (from the prefix's `settings.xml`, read only): 1920x1080, TAA (AAType 2, sharpen 1.0),
 anisotropic filtering 4x, shadow quality High with soft shadows level 2, SSAO type 2, depth of field on, motion
 blur 1.0 (no effect with a still camera), all ray-traced features off.
@@ -90,7 +98,10 @@ spirv-cross; see `engine/tools/shaders/`). File and container numbers refer to `
 | Tonemap and grading | PS_Composite (09453) with VS_PassthroughComposite (02784) | tonemap.frag | filmic curve blended bright / dark by exposure, vignette, desaturation, colour shift / correction, gamma |
 | Trees and foliage | PS_PropFoliageDeferredNC (06105 trees, 06143 trees_normal_spec), PS_PropFoliageDeferredLod (06122), VS_PropFoliageDeferred (01151, 01252) | gbuffer.vert / gbuffer.frag (DF_TREE) | alpha test on 2 x alpha x AlphaScale, normal blended to +z by UseTreeNormals, unsquared spec, SelfShadowing in GB2.a, ShadowFalloff in GB3.a (foliage lighting branch); no wind |
 | Sky | vs_sky_normal_sun_moon (03007), ps_sky_normal_sun_moon (09748) | sky.frag | azimuth and zenith gradient, sun glow (Cornette-Shanks with sunConstants), dome fog, evaluated per pixel on the 20000 m dome centred at (cam.x, cam.y, horizonLevel); no clouds, discs, moon or stars |
-| Sun shadows | PS_ShadowRender_CSM_ST_POISSON16_RPDB_GNORM (10099) resolve | shadow.vert / shadow.frag / shadow_resolve.frag | 4 cascades in a vertically stacked atlas, cascade selection with texel margin, 16-tap Poisson PCF, edge and distance fade, result squared, multiplied into GB2.a |
+| Sun shadows | PS_ShadowRender_CSM_ST_CLOUDS_POISSON16_RPDB_GNORM (10109) resolve (technique 19 read live) | shadow.vert / shadow.frag / shadow_resolve.frag | 4 cascades in a vertically stacked atlas, cascade selection with texel margin, 16-tap Poisson PCF, edge and distance fade, result squared, times the cloud shadow (cloudnoise at world xy / 3500 through the gCSMSmoothStepTexture curve of fn_42f890) and the fog shadow height term (fog_shadow_*), multiplied into GB2.a |
+| Entity lights | PS_pointCM_exterior (09968), PS_spotCM_exterior (09889), PS_capsule_standard (10004); light list fn_3ffa50 / fn_3fa7b0 | light.vert / light.frag, lights.cpp | drawable and fragment lights of the drawn entities: attenuation, cone, capsule segment, culling plane, specular |
+| LOD lights | PS_{point,spot,capsule}CM_instanced; fn_404210 | light.vert / light.frag, lights.cpp | CLODLight + CDistantLODLight of the loaded lodlights ymaps, category distances 250 / 750 / 2500 m with the camera-height scale, time and distance fades, diffuse only |
+| LOD light sprites | VS_DistantLights3d (00049), PS_DistantLights (00187); fn_406700, fn_b405d0 | distant_lights.vert / distant_lights.frag, lights.cpp | medium and large LOD lights as camera-facing distant_light sprites beyond 180 / 1250 m, hour fades 20:00-06:00, minimum size, fog, distance boost, waternoise twinkle |
 
 ### Timecycle to constants (verified)
 
@@ -125,7 +136,11 @@ combines the shadow resolve with GB2.a (multiply).
 | Water surface | not drawn |
 | Reflections (paraboloid reflection map, water reflection) | black reflection term |
 | SSAO | ambient occlusion 1 |
-| Local lights (street lamps, lamp lights at night), coronas | only emissive surfaces glow |
+| Coronas | no glow sprites at light sources |
+| GTA's light visibility list (occlusion culling of entity and LOD lights) | the engine keeps every light in range and in the frustum (street level 2300: 44 entity lights against GTA's 6, 1575 LOD lights against 698) |
+| LOD light sprite twinkle phase and occlusion texture | the twinkle noise is sampled at phase 0 (GTA: the frame timer); sprites behind the scene depth are dropped (GTA scales them by 1 minus an unidentified screen texture) |
+| Car light streams (distantlights.carlight*, CDistantLights) | none |
+| Lit windows of LOD buildings at night | darker far towers than GTA |
 | Transparent objects (alpha bucket) | blended into the G-buffer instead of forward lit |
 | Wetness (rain), puddles, rain particles | dry surfaces |
 | Bloom, depth of field, lens effects, dithering, TAA | none; the engine renders at 2x supersampling |

@@ -14,7 +14,7 @@ file(MAKE_DIRECTORY ${TSE_SHADER_DIR})
 set(TSE_SHADER_INCS)
 file(GLOB TSE_SHADER_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl)
 foreach(s gbuffer.vert gbuffer.frag fullscreen.vert lighting.frag sky.frag fog.frag tonemap.frag exposure.comp shadow.vert shadow.frag
-    shadow_resolve.frag light.vert light.frag)
+    shadow_resolve.frag light.vert light.frag distant_lights.vert distant_lights.frag)
   add_custom_command(
     OUTPUT ${TSE_SHADER_DIR}/${s}.inc
     COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num -I ${CMAKE_CURRENT_SOURCE_DIR}/shaders -o ${TSE_SHADER_DIR}/${s}.inc ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${s}

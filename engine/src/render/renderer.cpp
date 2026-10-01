@@ -54,6 +54,12 @@ static const uint32_t kLightVert[] = {
 static const uint32_t kLightFrag[] = {
 #include "light.frag.inc"
 };
+static const uint32_t kDistantLightsVert[] = {
+#include "distant_lights.vert.inc"
+};
+static const uint32_t kDistantLightsFrag[] = {
+#include "distant_lights.frag.inc"
+};
 
 static uint32_t joaat(const char* s) {
     uint32_t h = 0;
@@ -90,7 +96,7 @@ namespace DF {
 constexpr uint32_t AlphaTest = 1, Decal = 2, Tint0 = 4, Tint1 = 8, Cpv = 16, SpecParams = 64, Emissive = 128, EmissiveNight = 256, Tree = 512, TreeLod = 1024;
 }
 constexpr uint32_t kNoTex = 0xFFFFFFFFu;
-constexpr uint32_t kFxCloudNoise = 0;  // fxtextures.tsc order (engine/importer/FxTextures.cs)
+constexpr uint32_t kFxCloudNoise = 0, kFxDistantLight = 1, kFxWaterNoise = 2;  // fxtextures.tsc order (engine/importer/FxTextures.cs)
 
 // engine/shaders/globals.glsl
 struct Globals {
@@ -117,6 +123,7 @@ struct Globals {
     Vec4f sunColorHdr, sunConstants;
     Vec4f skyParams, skySunDir;
     Vec4f cloudShadowParams, fogShadowParams;
+    Vec4f distantLightParams0, distantLightParams1, distantLightTextures;
 };
 
 // Opaque also covers alpha-clipped materials. ShadowProxy materials are drawn only into the shadow maps.
@@ -178,6 +185,8 @@ struct Renderer::Impl {
     SceneLights sceneLights;
     uint32_t lightFalloffVar, lodlightRangeVar;
     uint32_t cloudDensityVar, cloudSoftnessVar, cloudOpacityVar, fogShadowAmountVar, fogShadowFalloffVar, fogShadowBaseVar;
+    uint32_t spriteBrightnessVar, spriteTwinkleVar;
+    DistantHours distantHours;
 
     vk::Context ctx;
     Streamer streamer;
@@ -188,7 +197,7 @@ struct Renderer::Impl {
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE,
                pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE,
-               pLight = VK_NULL_HANDLE;
+               pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE;
     vk::Image shadowAtlas;
     vk::Buffer globalsBuf, exposureBuf;
 
@@ -211,6 +220,10 @@ struct Renderer::Impl {
           fogShadowAmountVar(timecycle.var("fog_shadow_amount")),
           fogShadowFalloffVar(timecycle.var("fog_shadow_falloff")),
           fogShadowBaseVar(timecycle.var("fog_shadow_base_height")),
+          spriteBrightnessVar(timecycle.var("sprite_brightness")),
+          spriteTwinkleVar(timecycle.var("sprite_distant_light_twinkle")),
+          distantHours{timecycle.visual("distantlights.hourStart"), timecycle.visual("distantlights.hourEnd"),
+                       timecycle.visual("distantlights.streetLightHourStart"), timecycle.visual("distantlights.streetLighthourEnd")},
           streamer(ctx, c, StreamBudget{}) {
         classifyMaterials();
         globalsBuf = ctx.buffer(sizeof(Globals), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
@@ -225,7 +238,8 @@ struct Renderer::Impl {
 
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
-        for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve, pLight}) vkDestroyPipeline(ctx.dev, p, nullptr);
+        for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights})
+            vkDestroyPipeline(ctx.dev, p, nullptr);
         ctx.destroy(shadowAtlas);
         vkDestroySampler(ctx.dev, shadowSampler, nullptr);
         vkDestroyPipelineLayout(ctx.dev, layout, nullptr);
@@ -328,14 +342,15 @@ struct Renderer::Impl {
         VK(vkCreateSampler(ctx.dev, &ssi, nullptr, &shadowSampler));
 
         const VkShaderStageFlags all = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
-        VkDescriptorSetLayoutBinding fb[6] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
+        VkDescriptorSetLayoutBinding fb[7] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
                                               {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
                                               {2, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},
                                               {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
                                               {4, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},
-                                              {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr}};  // scene lights
+                                              {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},   // scene lights
+                                              {6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr}};  // LOD light sprites
         VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        lci.bindingCount = 6;
+        lci.bindingCount = 7;
         lci.pBindings = fb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &frameLayout));
         VkDescriptorSetLayoutBinding tb[7];
@@ -345,7 +360,7 @@ struct Renderer::Impl {
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &targetLayout));
 
         VkDescriptorPoolSize sizes[4] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3},
+                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4},
                                          {VK_DESCRIPTOR_TYPE_SAMPLER, 2},
                                          {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 7}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -495,6 +510,8 @@ struct Renderer::Impl {
         add.alphaBlendOp = VK_BLEND_OP_ADD;
         add.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
         pLight = graphics({kLightVert, kLightFrag, sizeof(kLightVert), sizeof(kLightFrag), false, false, false, false, {kHdr}, {add}});
+        pDistantLights = graphics({kDistantLightsVert, kDistantLightsFrag, sizeof(kDistantLightsVert), sizeof(kDistantLightsFrag), false, false,
+                                   false, false, {kHdr}, {add}});
         pTonemap = graphics({kFullscreenVert, kTonemapFrag, sizeof(kFullscreenVert), sizeof(kTonemapFrag), false, false, false, false, {kLdr}, {opaque}});
 
         VkShaderModule cs = ctx.shader(kExposureComp, sizeof(kExposureComp));
@@ -694,6 +711,25 @@ struct Renderer::Impl {
                              static_cast<float>(streamer.fxTexture(kFxCloudNoise))};
     }
 
+    // fn_b405d0's GeneralParams for the main view. GeneralParams0.x = 2 size x k, k = 1 below sizeDistStart, else
+    // 1 + min(1, (z - sizeDistStart) / sizeDist), z the camera height (viewport 0x142e978d8, read live = eye z); .w =
+    // 0x1442d5e38 (distantlights HDR intensity, 2.0 for both street and car lights) x sprite_brightness.
+    // GeneralParams1.x = tan(hfov / 2) (viewport 0x142e97be8, read live) / (GeneralParams0.x x 1024 / sizeMin /
+    // sizeUpscale), .y = 1 - flicker, .z = timer x twinkleSpeed / 256 (0 here: the twinkle phase is not reproduced),
+    // .w = 1 - twinkleAmount x sprite_distant_light_twinkle.
+    void distantLightConstants(Globals& g, const TimecycleFrame& tf, float camZ) {
+        float t = (camZ - timecycle.visual("distantlights.sizeDistStart")) / timecycle.visual("distantlights.sizeDist");
+        float k = t < 0.0f ? 1.0f : std::min(1.0f, t) + 1.0f;
+        float gp0x = 2.0f * timecycle.visual("distantlights.size") * k;
+        float tanHalfH = std::sqrt(g.camRight[0] * g.camRight[0] + g.camRight[1] * g.camRight[1] + g.camRight[2] * g.camRight[2]);
+        float upscale = 1024.0f / timecycle.visual("distantlights.sizeMin") / timecycle.visual("distantlights.sizeUpscale");
+        g.distantLightParams0 = {gp0x, 0.0f, 1.0f, timecycle.visual("distantlights.streetlight.HDRIntensity") * tf.kf[spriteBrightnessVar]};
+        g.distantLightParams1 = {tanHalfH / (gp0x * upscale), 1.0f - timecycle.visual("distantlights.flicker"), 0.0f,
+                                 1.0f - timecycle.visual("distantlights.twinkleAmount") * tf.kf[spriteTwinkleVar]};
+        g.distantLightTextures = {static_cast<float>(streamer.fxTexture(kFxDistantLight)), static_cast<float>(streamer.fxTexture(kFxWaterNoise)), 0.0f,
+                                  0.0f};
+    }
+
     RenderStats render(const Camera& cam, const Conditions& cond, const std::string& png, std::span<const SkinnedMesh> meshes) {
         uint32_t W = cam.width * kSupersample, H = cam.height * kSupersample;
         Conditions c = cond;
@@ -704,6 +740,7 @@ struct Renderer::Impl {
         Globals g = globals(cam, L, W, H);
         streamer.beginFrame();
         cloudShadows(g, tf, c);
+        distantLightConstants(g, tf, cam.eye.z);
         Cascades cs = fitCascades(g, L.gDirectionalLight);
         std::memcpy(globalsBuf.mapped, &g, sizeof(g));
         StreamStats before = streamer.stats();
@@ -717,6 +754,7 @@ struct Renderer::Impl {
         LightList lightList = sceneLights.build(world, visible, cam.eye, c, {tf.kf[lightFalloffVar], tf.kf[lodlightRangeVar]},
                                                 frustumPlanes(g));
         const std::vector<DeferredLight>& lights = lightList.lights;
+        std::vector<DistantSprite> sprites = sceneLights.distantSprites(world, cam.eye, c, distantHours);
         uint64_t tris = 0;
         uint32_t drawnEntities = 0;
         for (uint32_t ei : visible) {
@@ -831,11 +869,15 @@ struct Renderer::Impl {
         vk::Buffer lightBuf = ctx.buffer(std::max<size_t>(sizeof(DeferredLight), lights.size() * sizeof(DeferredLight)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         std::memcpy(lightBuf.mapped, lights.data(), lights.size() * sizeof(DeferredLight));
-        VkDescriptorBufferInfo dbi{drawBuf.buf, 0, VK_WHOLE_SIZE}, lbi{lightBuf.buf, 0, VK_WHOLE_SIZE};
-        VkWriteDescriptorSet wd[2]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+        vk::Buffer spriteBuf = ctx.buffer(std::max<size_t>(sizeof(DistantSprite), sprites.size() * sizeof(DistantSprite)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        std::memcpy(spriteBuf.mapped, sprites.data(), sprites.size() * sizeof(DistantSprite));
+        VkDescriptorBufferInfo dbi{drawBuf.buf, 0, VK_WHOLE_SIZE}, lbi{lightBuf.buf, 0, VK_WHOLE_SIZE}, sbi{spriteBuf.buf, 0, VK_WHOLE_SIZE};
+        VkWriteDescriptorSet wd[3]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
         wd[0].dstSet = frameSet, wd[0].dstBinding = 1, wd[0].descriptorCount = 1, wd[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[0].pBufferInfo = &dbi;
         wd[1].dstSet = frameSet, wd[1].dstBinding = 5, wd[1].descriptorCount = 1, wd[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[1].pBufferInfo = &lbi;
-        vkUpdateDescriptorSets(ctx.dev, 2, wd, 0, nullptr);
+        wd[2].dstSet = frameSet, wd[2].dstBinding = 6, wd[2].descriptorCount = 1, wd[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[2].pBufferInfo = &sbi;
+        vkUpdateDescriptorSets(ctx.dev, 3, wd, 0, nullptr);
 
         // targets
         const VkImageUsageFlags rt = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -962,6 +1004,10 @@ struct Renderer::Impl {
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
             vkCmdDraw(cb, 3, 1, 0, 0);
         }
+        if (!sprites.empty()) {
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pDistantLights);
+            vkCmdDraw(cb, 6, static_cast<uint32_t>(sprites.size()), 0, 0);
+        }
         vkCmdEndRendering(cb);
 
         // exposure from the scene luminance, then the composite
@@ -1016,6 +1062,7 @@ struct Renderer::Impl {
         ctx.destroy(readback);
         ctx.destroy(drawBuf);
         ctx.destroy(lightBuf);
+        ctx.destroy(spriteBuf);
         ctx.destroy(cmdBuf);
         ctx.destroy(dynVB);
         ctx.destroy(dynIB);
@@ -1031,7 +1078,8 @@ struct Renderer::Impl {
                 after.drawableEvictions,
                 after.textureEvictions,
                 lightList.entity,
-                lightList.lod[0] + lightList.lod[1] + lightList.lod[2]};
+                lightList.lod[0] + lightList.lod[1] + lightList.lod[2],
+                static_cast<uint32_t>(sprites.size())};
     }
 };
 

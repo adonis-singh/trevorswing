@@ -67,6 +67,16 @@ float timeFade(uint32_t timeFlags, const Conditions& c) {
     return on ? 1.0f : (t < 0.0f ? 0.0f : std::min(t, 1.0f));
 }
 
+// fn_3f4060: 0 before a and from d on, 1 from b to c, linear between (hours, wrapped from a over 24).
+float hourWindow(float a, float b, float c, float d, const Conditions& cond) {
+    float t = static_cast<float>(cond.hour) + (static_cast<float>(cond.minute) / 60.0f + static_cast<float>(cond.second) / 3600.0f);
+    float x = std::fmod(t - a + 24.0f, 24.0f), bb = std::fmod(b - a + 24.0f, 24.0f), cc = std::fmod(c - a + 24.0f, 24.0f),
+          dd = std::fmod(d - a + 24.0f, 24.0f);
+    if (0.0f >= x || x >= dd) return 0.0f;
+    if (x >= bb && cc >= x) return 1.0f;
+    return bb >= x ? x / bb : (x - dd) / (cc - dd);
+}
+
 // fn_3ff4a0: flashiness pattern; scales fade, returns whether the light is in its on phase. x, y: light position.
 // Not reproduced: flashiness 14 follows the radio beat when music plays (the no-music branch is taken), 18 and 19
 // draw from the CRT rand() (a fixed LCG here) and are forced on during the weather state of fn_2e41b0.
@@ -267,6 +277,43 @@ LightList SceneLights::build(const WorldView& world, std::span<const uint32_t> e
     for (auto& [d, l] : list) out.lights.push_back(l);
     out.entity = static_cast<uint32_t>(out.lights.size());
     lodLights(world, eye, cond, tc, frustum, out);
+    return out;
+}
+
+std::vector<DistantSprite> SceneLights::distantSprites(const WorldView& world, Vec3 eye, const Conditions& cond,
+                                                       const DistantHours& hours) const {
+    // sprite distance per category (0x1428886f0), times max(1, 0.5 x [0x143d39ec0] + 0x1008) as for the LOD lights
+    constexpr float kSpriteDist[3] = {150.0f, 180.0f, 1250.0f};
+    auto byte = [](float f) { return static_cast<uint32_t>(f * 255.0f + 0.5f) & 0xff; };
+    uint32_t general = byte(hourWindow(hours.start - 1.0f, hours.start, hours.end - 1.0f, hours.end, cond));
+    uint32_t street = byte(hourWindow(hours.streetStart - 1.0f, hours.streetStart, hours.streetEnd - 1.0f, hours.streetEnd, cond));
+    std::vector<DistantSprite> out;
+    if (general == 0 && street == 0) return out;
+    // per ymap and category: 0 untested, 1 drawn, 2 not drawn
+    std::vector<uint8_t> drawn(world.ymaps.size() * 3, 0);
+    for (const fmt::LodLight& l : lod_) {
+        uint32_t cat = l.category;
+        if (cat == 0 || !world.ymapLoaded[l.ymap]) continue;
+        float range = kLodDistScale * kSpriteDist[cat];
+        uint8_t& d = drawn[l.ymap * 3 + cat];
+        if (d == 0) {
+            // squared distance to the box corner farthest from the eye
+            const fmt::Ymap& y = world.ymaps[l.ymap];
+            const float e[3] = {eye.x, eye.y, eye.z};
+            float far2 = 0.0f;
+            for (int i = 0; i < 3; i++) {
+                float a = (y.entMax[i] - y.entMin[i]) * 0.5f + std::abs(e[i] - (y.entMin[i] + y.entMax[i]) * 0.5f);
+                far2 += a * a;
+            }
+            d = range * range < far2 ? 1 : 2;
+        }
+        if (d != 1) continue;
+        uint32_t fade = l.street ? street : general;
+        if (fade == 0) continue;
+        uint32_t u = l.rgbi;
+        uint32_t rgba = ((u >> 16) & 0xff) | (u & 0xff00) | ((u & 0xff) << 16) | ((((u >> 24) * fade) >> 8) << 24);
+        out.push_back({{l.pos[0], l.pos[1], l.pos[2]}, range, rgba, {}});
+    }
     return out;
 }
 

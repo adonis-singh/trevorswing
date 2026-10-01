@@ -41,6 +41,10 @@ layout(std140, set = 0, binding = 0) uniform Globals {
     // gCSMShaderVars_shared[3]: x -1 / fog_shadow_falloff, y 1 + fog_shadow_base_height / falloff, z fog_shadow_amount;
     // w bindless slot of cloudnoise
     vec4 fogShadowParams;
+    // LOD light sprites (fn_b405d0's im_cbuffer): GeneralParams0 (x sprite size, w intensity; y is per sprite),
+    // GeneralParams1 (x size growth with view depth, y flicker floor, z twinkle phase, w twinkle floor), and the
+    // bindless slots of distant_light (x) and waternoise (y)
+    vec4 distantLightParams0, distantLightParams1, distantLightTextures;
 } G;
 
 // Exposure written by exposure.comp (PS_CalculateExposure): x = exp2(ev), y = ev, z = target ev, w = scene luminance.

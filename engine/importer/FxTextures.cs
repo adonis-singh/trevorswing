@@ -2,11 +2,12 @@ using System;
 using CodeWalker.GameFiles;
 
 // Textures the renderer binds by name rather than through a material: cloudnoise (gCSMCloudTexture, the cloud shadow
-// map fn_426470 looks up for cascadeshadows) and distant_light (LOD light sprites), both from x64/textures/graphics.ytd.
+// map fn_426470 looks up for cascadeshadows), distant_light (LOD light sprite, fn_b405d0) and waternoise (the sprite
+// twinkle noise, fn_354500 -> 0x142fa95c0), all from x64/textures/graphics.ytd.
 // Same layout as textures.tsc ("textures" fmt::Texture, "texdata"), in the order of Names.
 sealed class FxTextureImport
 {
-    public static readonly string[] Names = { "cloudnoise", "distant_light" };
+    public static readonly string[] Names = { "cloudnoise", "distant_light", "waternoise" };
     readonly string path;
     public FxTextureImport(string path) { this.path = path; }
 

@@ -89,7 +89,24 @@ def lod_lights():
         buckets[b] = bk
     return {"render_buffer": render_buf, "counts": counts, "lists": lists, "buckets": buckets,
             "lights_state_1000": floats(peek("[img+0x3d39ec0]+0x1000", 32)),
-            "tc_falloff_lodrange": floats(peek("[img+0x481c8c0]+0x68c", 8))}
+            "tc_falloff_lodrange": frame(0x68c, 8)}
+
+
+def frame_6c0():
+    return frame(0x6c0, 0x58)
+
+
+def frame(off, n):
+    """Floats of the render timecycle frame [0x14481c8c0] + off; the pointer is unreadable for a few frames after a
+    clock change, so up to 2 s of retries."""
+    for _ in range(40):
+        try:
+            return floats(peek(f"[img+0x481c8c0]+{hex(off)}", n))
+        except RuntimeError as e:
+            if "unreadable" not in str(e):
+                raise
+            time.sleep(0.05)
+    raise RuntimeError("[0x14481c8c0] unreadable for 2 s")
 
 
 def sun_csm():
@@ -101,15 +118,25 @@ def sun_csm():
     csm = 0x3aa70b0
     buf = struct.unpack("<i", peek(f"img+{hex(csm + 0x6210)}", 4))[0]
     off = (buf ^ 1) * 0x1610
-    return {"frame_6c0": floats(peek("[img+0x481c8c0]+0x6c0", 0x58)),
-            "cloud_shadow": floats(peek("[img+0x481c8c0]+0x488", 12)),
-            "fog_shadow": floats(peek("[img+0x481c8c0]+0x5d0", 12)),
+    return {"frame_6c0": frame_6c0(), "cloud_shadow": frame(0x488, 12), "fog_shadow": frame(0x5d0, 12),
             "clock": list(struct.unpack("<3i", peek("img+0x4712880", 12))),
             "technique_setting": struct.unpack("<i", peek(f"img+{hex(csm + 0xfb4)}", 4))[0],
             "buffer": buf, "technique": struct.unpack("<i", peek(f"img+{hex(csm + off + 0x2b94)}", 4))[0],
             "shared3": floats(peek(f"img+{hex(csm + off + 0x1610)}", 16)),
             "fog_copy_550": floats(peek(f"img+{hex(csm + 0x550)}", 16)),
-            "cloud_texture": hex(struct.unpack("<Q", peek(f"img+{hex(csm + 0x5c0)}", 8))[0])}
+            "cloud_texture": hex(struct.unpack("<Q", peek(f"img+{hex(csm + 0x5c0)}", 8))[0]),
+            "sprite_vp": sprite_vp()}
+
+
+def sprite_vp():
+    """fn_b405d0 inputs: viewport index 0x143ed60f4; per viewport (0x460 bytes) 0x142e978d8 (tested against
+    distantlights.sizeDistStart) and 0x142e97be8 (GeneralParams1.x numerator); timer 0x142e97268 (twinkle phase);
+    the viewport block from 0x142e97800 for naming the fields."""
+    vp = struct.unpack("<i", peek("img+0x3ed60f4", 4))[0]
+    return {"index": vp, "v_978d8": floats(peek(f"img+{hex(0x2e978d8 + vp * 0x460)}", 4))[0],
+            "v_97be8": floats(peek(f"img+{hex(0x2e97be8 + vp * 0x460)}", 4))[0],
+            "timer_97268": struct.unpack("<I", peek("img+0x2e97268", 4))[0],
+            "block_97800": floats(peek(f"img+{hex(0x2e97800 + vp * 0x460)}", 0x460))}
 
 
 def read_cameras():
@@ -148,7 +175,10 @@ def session(shots, out):
         e, t = cam["eye"], cam["target"]
         r = gtactl.send(f"oracle_cam look {e[0]} {e[1]} {e[2]} {t[0]} {t[1]} {t[2]} {cam['vfov']}", 60)
         clock = parse(send(f"time {int(hhmm[:2])} {int(hhmm[2:])} 0 freeze"))["clock"]
-        time.sleep(4)
+        track = []
+        for dt in (0.1, 0.9, 3.0):
+            time.sleep(dt)
+            track.append(frame_6c0())
         subprocess.run([str(HARNESS / "gta.sh"), "shot", str(out.with_name(f"{out.stem}_{name}_{hhmm}_{w}.png"))], check=True, env=ENV)
         n = struct.unpack("<i", peek("img+0x3d39ecc", 4))[0]
         lights = []
@@ -159,7 +189,7 @@ def session(shots, out):
         shot = {"camera": name, "time": hhmm, "weather": w, "clock": clock, "oracle_cam": r,
                 "region_weights": floats(peek("img+0x4819f80", 8)), "region_boxes": struct.unpack("<i", peek("img+0x4819f80+0x870", 4))[0],
                 "timer_ms": struct.unpack("<I", peek("img+0x2a7dd30", 4))[0], "light_count": n, "lights": lights,
-                "lod_lights": lod_lights(), "sun": sun_csm()}
+                "lod_lights": lod_lights(), "sun": sun_csm(), "sun_track_0.1_1_4s": track}
         print(f"{s}: {n} lights, lod lights {shot['lod_lights']['counts']}, region {shot['region_weights']}, "
               f"boxes {shot['region_boxes']}", flush=True)
         record["shots"].append(shot)

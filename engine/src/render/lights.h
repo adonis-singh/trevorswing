@@ -37,6 +37,19 @@ struct LightTc {
     float lightFalloffMult, lodlightRangeMult;
 };
 
+// One LOD light sprite (fn_406700's instance: position, colour R G B in bytes 0..2, alpha = intensity x hour fade /
+// 256 in byte 3) and the near distance of its category (GeneralParams0.y; closer sprites are not drawn).
+struct DistantSprite {
+    float pos[3], nearDist;
+    uint32_t rgba, pad[3];
+};
+static_assert(sizeof(DistantSprite) == 32);
+
+// visualsettings.dat distantlights.hourStart / hourEnd / streetLightHourStart / streetLighthourEnd.
+struct DistantHours {
+    float start, end, streetStart, streetEnd;
+};
+
 class SceneLights {
 public:
     explicit SceneLights(const Cache& c);
@@ -48,6 +61,10 @@ public:
                     const Frustum& frustum) const;
     static constexpr size_t kMaxLights = 1024;
     static constexpr uint32_t kMaxLodLights[3] = {0x200, 0x1800, 0x180};
+
+    // fn_406700: medium and large LOD lights of every loaded lodlights ymap whose box reaches past the category's
+    // sprite distance, street lights faded by the street hours, the others by the general hours.
+    std::vector<DistantSprite> distantSprites(const WorldView& world, Vec3 eye, const Conditions& cond, const DistantHours& hours) const;
 
 private:
     void lodLights(const WorldView& world, Vec3 eye, const Conditions& cond, const LightTc& tc, const Frustum& frustum,
