@@ -10,7 +10,8 @@
 //                      [--missing out] [--trace out] [--calls N] [--lifted]
 // --snap file: records {u64 live address, u64 1 if unreadable in the game, 4096 bytes}.
 // --trace out: single-steps the calls and writes one executed RVA per line; prints the indirect call targets.
-// --lifted: runs each call on the original code and on the translation pedphys::processPhysics, compares.
+// --lifted: runs each call on the original code and on the translation (pedphys::processPhysics, with --hook pp_post
+// pedphys::postPhysics), compares.
 #include <algorithm>
 #include <csetjmp>
 #include <dlfcn.h>
@@ -342,7 +343,7 @@ std::map<uint64_t, std::vector<uint8_t>> capture(const std::vector<std::pair<uin
     return st;
 }
 
-// --lifted: each call on the original code, then on the translation (pedphys::processPhysics) from the same memory
+// --lifted: each call on the original code, then on the translation (processPhysics or postPhysics) from the same memory
 // (snapshot, dumps, the dump's .data); compares al and every page either run can reach.
 int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, const std::vector<ts::Call>& nested,
               const std::vector<SnapPage>& snap, const std::set<uint64_t>& snapData, size_t maxCalls) {
@@ -400,7 +401,9 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
         std::memcpy(&dt, r.xmm[1], 4);
         uint8_t al = 0;
         int code = sigsetjmp(g_callJmp, 1);
-        if (code == 0) al = tse::pedphys::processPhysics(r.rcx, dt, r.r8, r.r9);
+        bool post = c.hook->name == "pp_post";
+        if (code == 0 && post) tse::pedphys::postPhysics(r.rcx, r.rdx, r.r8);
+        if (code == 0 && !post) al = tse::pedphys::processPhysics(r.rcx, dt, r.r8, r.r9);
         auto got = code == 0 ? capture(m.runs, snapData) : decltype(capture(m.runs, snapData)){};
         tearDown();
         if (code != 0) {
@@ -418,7 +421,7 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
             liftStops[k]++;
             continue;
         }
-        bool eq = al == (uint8_t)a.ret;
+        bool eq = post || al == (uint8_t)a.ret;
         if (!eq) diffWords["al"]++;
         for (auto& [p, w] : want) {
             auto it = got.find(p);

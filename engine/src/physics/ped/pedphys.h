@@ -42,6 +42,8 @@ void applyVelocity(uint64_t ped, float dt, uint64_t collider);
 // CPed vf +0x3b8 ProcessPhysics 0x1b67620(ped, dt, r8, r9) -> al, translated where the traces of the original
 // (tse_ped_dump_trace) executed; elsewhere liftUnreached. Calls preStep and applyVelocity.
 uint8_t processPhysics(uint64_t ped, float dt, uint64_t r8, uint64_t r9);
+// CPed vf +0x370 0x1b42d00: the write-back after the simulation (heading +0x560, SetMatrix 0xc435e0)
+void postPhysics(uint64_t ped, uint64_t rdx, uint64_t r8);
 
 // Called by the translations (addresses are GTA-layout object addresses as the machine code sees them).
 uint64_t motionTask(uint64_t ped);                                        // 0x1b38e00(ped, 1): ped +0x1898

@@ -9,6 +9,7 @@
 namespace tse::pedphys {
 namespace {
 
+#include "1b42d00.inc"
 #include "1b67620.inc"
 
 }  // namespace
@@ -16,6 +17,11 @@ namespace {
 uint8_t processPhysics(uint64_t ped, float dt, uint64_t r8, uint64_t r9) {
     tebOnce();
     return f1b67620::liftedProcessPhysics(reinterpret_cast<const void*>(ped), dt, r8, r9);
+}
+
+void postPhysics(uint64_t ped, uint64_t rdx, uint64_t r8) {
+    tebOnce();
+    f1b42d00::liftedPostPhysics(reinterpret_cast<const void*>(ped), rdx, r8);
 }
 
 }  // namespace tse::pedphys

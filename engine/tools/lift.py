@@ -587,9 +587,24 @@ class Lifter:
                 raise SystemExit(f"bt with a memory operand and a register bit index at 0x{rva:x}")
             E(f"cf = ({self.iread(i, d)} >> ({self.iread(i, s)} & {bits - 1})) & 1;")
             return
+        if m in ("bts", "btr", "btc"):
+            d, s = ops
+            bits = d.size * 8
+            if d.type != x86.X86_OP_REG and s.type != x86.X86_OP_IMM:
+                raise SystemExit(f"{m} with a memory operand and a register bit index at 0x{rva:x}")
+            op = {"bts": "a | b", "btr": "a & ~b", "btc": "a ^ b"}[m]
+            E(f"{{ uint64_t a = {self.iread(i, d)}, n = {self.iread(i, s)} & {bits - 1}, b = 1ull << n;"
+              f" cf = (a >> n) & 1;")
+            E("  " + self.iwrite(i, d, f"({op})"))
+            E("}")
+            return
         if m == "movmskps":
             d, s = ops
             E(self.iwrite(i, d, f"static_cast<uint64_t>(_mm_movemask_ps({self.xreg(s)}))"))
+            return
+        if m == "pmovmskb":
+            d, s = ops
+            E(self.iwrite(i, d, f"static_cast<uint64_t>(static_cast<uint32_t>(_mm_movemask_epi8(_mm_castps_si128({self.xreg(s)}))))"))
             return
         if m == "extractps":
             d, s, k = ops
