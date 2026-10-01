@@ -208,6 +208,9 @@ hook pj_job 1077ec0
   pre g481fac0 img+0x481fac0 0x20
   pre g4f06e50 img+0x4f06e50 0x10
   post regs
+  post col [[[[img+0x434a958]+8]+0x50]+0x50] 0x320
+  post inst [[[[[img+0x434a958]+8]+0x50]+0x50]+0x18] 0x60
+  post sleep [[[[[img+0x434a958]+8]+0x50]+0x50]+0x20] 0x80
   max_calls_per_frame 128
 hook pj_vel 10768f0
   when rcx == [[[[img+0x434a958]+8]+0x50]+0x50]
@@ -215,6 +218,8 @@ hook pj_vel 10768f0
   pre col rcx 0x320
   pre dtv rdx 0x10
   pre inst [rcx+0x18] 0x60
+  pre arch [[rcx+0x18]+0x10] 0x100
+  pre sleep [rcx+0x20] 0x80
   post col @rcx 0x320
   max_calls_per_frame 8
 hook pj_mat 1076ce0
