@@ -319,6 +319,74 @@ void collect_frame(WallHunter& h, World& w, const HunterInput& in) {
     h.dir2 = {float(s * d.x), float(s * d.y), float(s * d.z)};
   }
   update_inputs(h, w, in);
+  nearest_crawl_cylinder(h, w);
+}
+
+void nearest_crawl_cylinder(WallHunter& h, World& w) {
+  h.nearCylinder = 0;
+  Vec3 p = row(h.frame, 3);
+  sf ux = h.frame.r[1].x, uy = h.frame.r[1].y, uz = h.frame.r[1].z;
+  if (h.state40000) {
+    p.y = float(sf(p.y) + sf(2.0f));
+    ux = -0.0f, uy = -1.0f, uz = -0.0f;
+  }
+  std::vector<CrawlCylinder> cyl;
+  w.crawlCylinders(p, cyl);
+  const auto or_zero = [](sf m, sf len) { return sf(0.0f) < m ? len : sf(0.0f); };
+  sf best = msm2::detail::F(0x7149f2ca);  // 1e30
+  for (const CrawlCylinder& c : cyl) {
+    const Vec3& t = c.dir;
+    const Vec3* R = c.rows.r;
+    const sf Dx = (sf(t.x) * R[0].x + sf(t.y) * R[1].x) + sf(t.z) * R[2].x;
+    const sf Dy = (sf(t.y) * R[1].y + sf(t.x) * R[0].y) + sf(t.z) * R[2].y;
+    const sf Dz = (sf(t.y) * R[1].z + sf(t.x) * R[0].z) + sf(t.z) * R[2].z;
+    const sf dx = sf(p.x) - c.closest.x, dy = sf(p.y) - c.closest.y, dz = sf(p.z) - c.closest.z;
+    const sf k = (Dy * dy + Dx * dx) + Dz * dz;
+    const sf kx = k * Dx, ky = k * Dy, kz = k * Dz;
+    const sf qx = dx - kx, qy = dy - ky, qz = dz - kz;
+
+    const sf md = fmax_sse(fabs_bits(dx), fmax_sse(fabs_bits(dz), fabs_bits(dy)));
+    const sf xs = dx / md, ys = dy / md, zs = dz / md;
+    const sf s = sqrt_ss((ys * ys + xs * xs) + zs * zs);
+    const sf dist = or_zero(md, s * md);
+    const sf mq = fmax_sse(fmax_sse(fabs_bits(qz), fabs_bits(qy)), fabs_bits(qx));
+    const sf iq = sf(1.0f) / mq;
+    const sf qx1 = iq * qx, qy1 = iq * qy, qz1 = iq * qz;
+    const sf lenQ = or_zero(mq, sqrt_ss((qy1 * qy1 + qx1 * qx1) + qz1 * qz1) * mq);
+    const sf mk = fmax_sse(fmax_sse(fabs_bits(ky), fabs_bits(kz)), fabs_bits(kx));
+    const sf ik = sf(1.0f) / mk;
+    const sf kx1 = kx * ik, ky1 = ky * ik, kz1 = ik * kz;
+    const sf lenK = or_zero(mk, sqrt_ss((ky1 * ky1 + kx1 * kx1) + kz1 * kz1) * mk);
+
+    sf vx = dx, vy = dy, vz = dz;
+    if (md > sf(0.0f)) {
+      const sf r = sf(1.0f) / s;
+      vx = r * xs, vy = r * ys, vz = r * zs;
+    }
+    const sf up = (uy * vy + ux * vx) + uz * vz;
+    bool near, facing = true;
+    if (c.flags & 0x40) {
+      near = sf(c.radius) > lenQ;
+      facing = (c.flags & 2 ? -up : up) > sf(0.5f);
+    } else {
+      const sf a = (uy * qy + ux * qx) + uz * qz;
+      const sf ax = ux * a, ay = uy * a, az = uz * a;
+      const sf wx = qx - ax, wy = qy - ay, wz = qz - az;
+      const sf mw = fmax_sse(fmax_sse(fabs_bits(wz), fabs_bits(wy)), fabs_bits(wx));
+      const sf iw = sf(1.0f) / mw;
+      const sf wx1 = iw * wx, wy1 = iw * wy, wz1 = iw * wz;
+      const sf lenW = or_zero(mw, sqrt_ss((wy1 * wy1 + wx1 * wx1) + wz1 * wz1) * mw);
+      const sf ma = fmax_sse(fmax_sse(fabs_bits(ay), fabs_bits(az)), fabs_bits(ax));
+      const sf ia = sf(1.0f) / ma;
+      const sf ax1 = ax * ia, ay1 = ay * ia, az1 = az * ia;
+      const sf lenA = or_zero(ma, sqrt_ss((ay1 * ay1 + ax1 * ax1) + az1 * az1) * ma);
+      near = !(lenW >= sf(c.radius)) && !(lenA >= sf(0.3f));
+    }
+    if (near && !(lenK >= sf(0.2f)) && facing && !(dist >= best)) {
+      best = dist;
+      h.nearCylinder = c.key;
+    }
+  }
 }
 
 void issue_fans(WallHunter& h, World& w, const HunterPose& pose) {

@@ -42,7 +42,7 @@ struct WallHunter {
   uint32_t exclude;          // +0x23d8 actor handle left out of the tests
   uint32_t shape;            // +0x23dc clearance shape of the shape test (World::createShape)
   float shapeRadius;         // +0x23e0 HunterInput::shapeConfig when the shape was created
-  uint32_t nearCylinder;     // +0x23e4 nearest LedgePathCylinderCrawl actor (0xf5e050, not ported)
+  uint32_t nearCylinder;     // +0x23e4 nearest LedgePathCylinderCrawl actor's key (nearest_crawl_cylinder)
   uint32_t crawlEntity;      // +0x23e8 crawl_surface_test entity
   // +0x23ec actor transform (rows right, up, forward, position), or `frameOverride` when useOverride.
   Mat4 frame;
@@ -136,10 +136,15 @@ void activate_hunter(WallHunter& h);
 // 0xf5d900: platform, frame, anim, wanted, velocities, tracker vectors, mode flags (0xf61050), fan 7 range and
 // switch, sideOn, then shapeOn = crawl_surface_test(crawlPoint, crawlNormal, crawlEntity, actor row 1, 0, 2).
 void update_inputs(WallHunter& h, World& w, const HunterInput& in);
-// Batch A body 0xf64410 without 0xf5e050: while the shape does not exist and the config is present, creates it
-// (radius r = shapeConfig, scale (0.75, 0.8 - r, 0.75)); collects fans, clear test, fan 7, side rays, shape test,
-// rotates the actor forward into dirOverride / dir2 while useDir, then update_inputs.
+// Batch A body 0xf64410: while the shape does not exist and the config is present, creates it (radius
+// r = shapeConfig, scale (0.75, 0.8 - r, 0.75)); collects fans, clear test, fan 7, side rays, shape test, rotates
+// the actor forward into dirOverride / dir2 while useDir, then update_inputs and nearest_crawl_cylinder.
 void collect_frame(WallHunter& h, World& w, const HunterInput& in);
+// 0xf5e050: nearCylinder = key of the World::crawlCylinders entry nearest to p = frame row 3 (+2 y with
+// state40000) that passes: d = p - closest, D = dir in world space (rows), q = d - (D.d) D, up = frame row 1
+// ((-0, -1, -0) with state40000), u = d normalized; with flags bit 6: radius > |q| and (bit 1 ? -1 : 1) up.u > 0.5,
+// without: |q - (up.q) up| and |(up.q) up| not >= radius / 0.3; and |(D.d) D| not >= 0.2. 0 when none passes.
+void nearest_crawl_cylinder(WallHunter& h, World& w);
 // Fan issue 0xf61e90 (crawl: 0xf61a20, which also issues the clear test).
 void issue_fans(WallHunter& h, World& w, const HunterPose& pose);
 // 0xf625f0: with sideOn and a horizontal speed (vel) of at least 2, a ray 8 m along the flat velocity from 1.25 m

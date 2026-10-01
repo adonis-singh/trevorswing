@@ -257,6 +257,22 @@ struct TestWorld final : World {
   }
   // 0x2cf5d60 stand-in: a shape handle that is not a multiple of 3 exists (the callers check the generation byte).
   static bool shape_found(uint32_t h) { return h % 3 != 0; }
+  // Ledge path list entries behind the 0xfa1840 stubs; `point` is the path's closest point.
+  struct Cylinder {
+    bool resolves, path, path4, comp;
+    uint16_t a;
+    uint32_t b;
+    float radius;
+    uint8_t flags;
+    Mat3 rows;
+    Vec3 point, dir;
+  };
+  std::vector<Cylinder> cylinders;
+  void crawlCylinders(const Vec3&, std::vector<CrawlCylinder>& out) override {
+    for (const Cylinder& c : cylinders)
+      if (c.resolves && c.path && c.path4 && c.comp)
+        out.push_back({uint32_t(c.a & 0x7ff) << 20 | (c.b & 0xfffff), c.radius, c.flags, c.rows, c.point, c.dir});
+  }
   // +0x78 of the fake actor 0x29bd7b0 returns for a handle.
   static uint32_t actor_word78(uint32_t handle) { return handle * 0x9e3779b1u; }
   // 0x2bf1720 stand-in: a record for handles with a generation byte that are not multiples of 11.
@@ -454,6 +470,65 @@ MSABI uint32_t* s_shape_cast(void*, uint32_t* out, const uint8_t* params, const 
                            u32_at(params));
   return out;
 }
+// Ledge path list [cache+0x270] 0xfa1840(_, 5, &count): 0x44-byte records, actor handle (index + 1) at +0x34.
+// 0x34d2d20 gives entity i ([+0] path object, +8 / +0xc the key words), 0x29becd0(entity + 0x58, 0xb1f8d50) its
+// crawl cylinder component (+0xa0 radius, +0xb0 flags), 0x29e7250 / 0x310f410 the path's closest point and
+// direction (the parameter t passed between them is the index + 0.5).
+constexpr size_t kCylinders = 8;
+alignas(16) uint8_t g_cylList[0x10];
+alignas(16) uint8_t g_cylRecords[kCylinders][0x44];
+alignas(16) uint8_t g_cylEntity[kCylinders][0x80];
+alignas(16) uint8_t g_cylPath[kCylinders][0x100];
+alignas(16) uint8_t g_cylComp[kCylinders][0xc0];
+template <size_t N>
+size_t cyl_index(const uint8_t (&arr)[kCylinders][N], const uint8_t* p) {
+  const size_t i = size_t(p - arr[0]) / N;
+  if (p < arr[0] || p != arr[i] || i >= g_world->cylinders.size()) std::abort();
+  return i;
+}
+MSABI const uint8_t* s_cyl_list(const uint8_t* list, uint32_t type, uint32_t* count) {
+  if (list != g_cylList || type != 5 || *count) std::abort();
+  const auto& cs = g_world->cylinders;
+  *count = uint32_t(cs.size());
+  for (size_t i = 0; i < cs.size(); i++) {
+    const TestWorld::Cylinder& c = cs[i];
+    std::memset(g_cylRecords[i], 0xcd, 0x44);
+    const uint64_t handle = i + 1;
+    std::memcpy(g_cylRecords[i] + 0x34, &handle, 8);
+    const uint64_t path = c.path ? (uint64_t)g_cylPath[i] : 0;
+    std::memcpy(g_cylEntity[i], &path, 8);
+    std::memcpy(g_cylEntity[i] + 8, &c.a, 2), std::memcpy(g_cylEntity[i] + 0xc, &c.b, 4);
+    std::memset(g_cylPath[i], 0xcd, 0x100);
+    for (int j = 0; j < 3; j++) std::memcpy(g_cylPath[i] + 0x10 * j, &c.rows.r[j], 12);
+    g_cylPath[i][0x5f] = c.path4 ? 4 : 3;
+    std::memcpy(g_cylComp[i] + 0xa0, &c.radius, 4);
+    g_cylComp[i][0xb0] = c.flags;
+  }
+  return g_cylRecords[0];
+}
+MSABI void* s_cyl_entity(const uint64_t* h) {
+  const uint64_t i = *h - 1;
+  if (i >= g_world->cylinders.size()) std::abort();
+  return g_world->cylinders[i].resolves ? g_cylEntity[i] : nullptr;
+}
+MSABI void* s_cyl_comp(const uint8_t* holder, uint64_t cls) {
+  if (cls != RVA(0xb1f8d50)) std::abort();
+  const size_t i = cyl_index(g_cylEntity, holder - 0x58);
+  return g_world->cylinders[i].comp ? g_cylComp[i] : nullptr;
+}
+MSABI Vec3* s_cyl_closest(const uint8_t* path, Vec3* out, const Vec3*, float* t, uint64_t zero, uint32_t eight) {
+  const size_t i = cyl_index(g_cylPath, path);
+  if (zero || eight != 8 || *t != 0.0f) std::abort();
+  *out = g_world->cylinders[i].point;
+  *t = float(i) + 0.5f;
+  return out;
+}
+MSABI Vec3* s_cyl_dir(const uint8_t* path80, Vec3* out, float t) {
+  const size_t i = cyl_index(g_cylPath, path80 - 0x80);
+  if (t != float(i) + 0.5f) std::abort();
+  *out = g_world->cylinders[i].dir;
+  return out;
+}
 
 uint64_t g_bad_target;
 MSABI void s_unknown() {
@@ -481,11 +556,12 @@ void patch_sites() {
       {0x2be4170, (void*)&stub_zero},    {0x2bd6cd0, (void*)&s_exclude},   {0x2bd6bc0, (void*)&stub_void},
       {0x2bd6b90, (void*)&stub_void},    {0x29ba130, (void*)&stub_void},   {0xf56fe0, (void*)&stub_void},
       {0x29bd7b0, (void*)&s_resolve},
-      // WallHunter per-frame update; 0xf5e050 is not ported.
+      // WallHunter per-frame update.
       {0x3525f20, (void*)&s_platform},   {0x28cc260, (void*)&s_graph_var}, {0x29bea20, (void*)&s_component},
       {0x29bd860, (void*)&s_component},  {0x13e21d0, (void*)&s_crawl_frame}, {0x144e060, (void*)&s_stick},
       {0x1098170, (void*)&s_24d0},       {0x10981e0, (void*)&s_24d1},
-      {0xf5e050, (void*)&stub_void},
+      {0xfa1840, (void*)&s_cyl_list},    {0x34d2d20, (void*)&s_cyl_entity}, {0x29becd0, (void*)&s_cyl_comp},
+      {0x29e7250, (void*)&s_cyl_closest}, {0x310f410, (void*)&s_cyl_dir},
       // Clearance shape: resolve, config, create (desc init 0x2b122f0, matrix class 0x3116f10, object 0x2cf61a0
       // and its activation, registration 0x2c0c780 belong to World::createShape), cast.
       {0x2cf5d60, (void*)&s_shape},      {0x107c610, (void*)&s_shape_cfg}, {0x2ce6290, (void*)&s_shape_new},
@@ -567,6 +643,7 @@ void wire_hunter(WallHunter& h) {
   put(f.cache, 0xa8, (uint64_t)&f.macro);
   put(f.cache, 0x50, g_graph ? (uint64_t)f.graph : uint64_t(0));
   put(f.cache, 0x80, g_shapeOwner ? (uint64_t)g_shapeCfg : uint64_t(0));
+  put(f.cache, 0x270, (uint64_t)g_cylList);
   put(f.actor, 0, (uint64_t)&g_in.actor);
   put(f.actor, 0x88, uint16_t(0));
   put(f.mover, 0x75c, g_in.platform);
@@ -1364,6 +1441,59 @@ void random_inputs(Rng& r, WallHunter& h, const TestWorld& w) {
   wire_hunter(h);
 }
 
+// Ledge path cylinders around the hunter frame: offsets from the path mostly across it (along the frame's up or
+// sideways), within reach of the radius about half the time.
+Vec3 near_pos(const WallHunter& h) {
+  return {h.frame.r[3].x, h.state40000 ? h.frame.r[3].y + 2.0f : h.frame.r[3].y, h.frame.r[3].z};
+}
+Vec3 near_up(const WallHunter& h) {
+  return h.state40000 ? Vec3{0.0f, -1.0f, 0.0f} : Vec3{h.frame.r[1].x, h.frame.r[1].y, h.frame.r[1].z};
+}
+Vec3 axpy(const Vec3& p, float a, const Vec3& x) { return {p.x + a * x.x, p.y + a * x.y, p.z + a * x.z}; }
+Vec3 cross(const Vec3& a, const Vec3& b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+Vec3 world_dir(const TestWorld::Cylinder& c) {
+  const Vec3& t = c.dir;
+  const Vec3* R = c.rows.r;
+  return {t.x * R[0].x + t.y * R[1].x + t.z * R[2].x, t.x * R[0].y + t.y * R[1].y + t.z * R[2].y,
+          t.x * R[0].z + t.y * R[1].z + t.z * R[2].z};
+}
+
+TestWorld::Cylinder random_cylinder(Rng& r, const WallHunter& h) {
+  const Vec3 up = near_up(h);
+  TestWorld::Cylinder c{};
+  c.resolves = r.chance(92), c.path = r.chance(92), c.path4 = r.chance(92), c.comp = r.chance(92);
+  c.a = uint16_t(r.next()), c.b = uint32_t(r.next());
+  c.radius = r.chance(3) ? NAN : r.uni(0.1f, 1.5f);
+  const uint8_t fl[] = {0, 2, 0x40, 0x42, uint8_t(r.next())};
+  c.flags = fl[r.next() % 5];
+  const Mat4 m = random_frame(r, {});
+  for (int j = 0; j < 3; j++) c.rows.r[j] = {m.r[j].x, m.r[j].y, m.r[j].z};
+  if (r.chance(30)) c.rows = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+  c.dir = r.chance(5) ? Vec3{} : rdir(r);
+  if (r.chance(1)) (&c.dir.x)[r.next() % 3] = r.chance(50) ? INFINITY : -INFINITY;
+  const Vec3 D = world_dir(c);
+  const Vec3 x = r.chance(40) ? up : cross(D, rdir(r));
+  const float a = r.chance(60) ? r.uni(-0.25f, 0.25f) : r.uni(-2.0f, 2.0f);
+  const float b = (r.chance(50) ? 1.0f : -1.0f) * r.uni(0.0f, 2.0f * (c.radius == c.radius ? c.radius : 1.0f));
+  const float e = r.chance(50) ? 0.0f : r.uni(-0.4f, 0.4f);
+  Vec3 off = axpy(axpy(axpy({}, a, D), b, x), e, up);
+  if (r.chance(3)) off = {};
+  if (r.chance(1)) off.y = NAN;
+  if (r.chance(1)) (&off.x)[r.next() % 3] = r.chance(50) ? INFINITY : -INFINITY;
+  if (r.chance(1)) {
+    c.dir = {}, c.flags = 0x40, c.radius = 3e30f;
+    off = axpy({}, r.uni(1e29f, 2e30f), up);
+  }
+  c.point = axpy(near_pos(h), -1.0f, off);
+  return c;
+}
+
+void random_cylinders(Rng& r, TestWorld& w, const WallHunter& h) {
+  w.cylinders.clear();
+  const size_t n = r.chance(15) ? 0 : 1 + r.next() % kCylinders;
+  for (size_t i = 0; i < n; i++) w.cylinders.push_back(random_cylinder(r, h));
+}
+
 int test_frame() {
   ts::Checker k{"hunter frame"};
   Rng r(23);
@@ -1371,12 +1501,13 @@ int test_frame() {
   auto h = std::make_unique<WallHunter>();
   TestWorld w;
   uint64_t crawl = 0, fan7 = 0, side = 0, shapeCollects = 0, shapeHits = 0, shapeCasts = 0, shapeIssues = 0,
-           creates = 0;
+           creates = 0, nearFound = 0, frameNear = 0;
   using Collect = MSABI void (*)(void*, float);
   for (uint64_t i = 0; i < 40000; i++) {
     random_world(r, w);
     random_hunter(r, *h, w);
     random_inputs(r, *h, w);
+    random_cylinders(r, w, *h);
     TestWorld wf = w;
     if (r.chance(50)) {
       wf.coherent = true, wf.hitPct = 100, wf.flagPct = 100, wf.livePct = 100, wf.base = r.uni(0.1f, 0.4f);
@@ -1392,6 +1523,7 @@ int test_frame() {
     run.run(k, *h, wf, uint32_t(r.next()), [](WallHunter* q) { ((Collect)RVA(0xf64410))(q, 0.016f); return 0u; },
             [](WallHunter& q, World& x) { collect_frame(q, x, g_in); return 0u; }, "collect frame 0xf64410", i);
     shapeCollects += h->shapeIssued;
+    frameNear += run.a->nearCylinder != 0;
     shapeHits += h->shapeIssued ? run.a->shapeHits : 0;
     using Issue = MSABI void (*)(void**, uint32_t, float);
     run.run(k, *h, w, uint32_t(r.next()), [](WallHunter* q) {
@@ -1414,6 +1546,15 @@ int test_frame() {
     run.run(k, *h, w, uint32_t(r.next()), [](WallHunter* q) { ((Fn)RVA(0xf61460))(q); return 0u; },
             [](WallHunter& q, World& x) { issue_shape(q, x); return 0u; }, "shape issue 0xf61460", i);
     for (const Op& o : run.wa.ops) shapeIssues += o.kind == 'x';
+
+    for (int j = 0; j < 3; j++) {
+      if (r.chance(20)) h->frame.r[3].y = -0.0f;
+      random_cylinders(r, w, *h);
+      run.run(k, *h, w, 0, [](WallHunter* q) { ((Fn)RVA(0xf5e050))(q); return q->nearCylinder; },
+              [](WallHunter& q, World& x) { nearest_crawl_cylinder(q, x); return q.nearCylinder; },
+              "nearest crawl cylinder 0xf5e050", i);
+      nearFound += run.a->nearCylinder != 0;
+    }
   }
   for (uint64_t i = 0; i < 4000; i++) {
     random_world(r, w);
@@ -1426,11 +1567,89 @@ int test_frame() {
   }
   std::printf("hunter frame: %llu cases, %llu rays, %llu sweeps, %llu results with hits; issues: %llu crawl, "
               "%llu fan 7, %llu side; %llu shape collects with %llu clear casts; %llu frame shape casts, %llu direct "
-              "shape issue casts, %llu shape creates\n",
+              "shape issue casts, %llu shape creates; near cylinder found in %llu frames, %llu direct\n",
               (unsigned long long)run.st.cases, (unsigned long long)run.st.rays, (unsigned long long)run.st.sweeps,
               (unsigned long long)run.st.hits, (unsigned long long)crawl, (unsigned long long)fan7,
               (unsigned long long)side, (unsigned long long)shapeCollects, (unsigned long long)shapeHits,
-              (unsigned long long)shapeCasts, (unsigned long long)shapeIssues, (unsigned long long)creates);
+              (unsigned long long)shapeCasts, (unsigned long long)shapeIssues, (unsigned long long)creates,
+              (unsigned long long)frameNear, (unsigned long long)nearFound);
+  return k.report();
+}
+
+// 0xf5e050 at its thresholds: one parameter of the cylinders (radius; offset along the path, along up, up against
+// a fixed sideways offset; a second cylinder's distance) is bisected with the exe's result to the adjacent floats
+// where the selection changes, and both are compared.
+int test_near_bounds() {
+  ts::Checker k{"near cylinder bounds"};
+  Rng r(37);
+  HunterRunner run;
+  auto h = std::make_unique<WallHunter>(), s = std::make_unique<WallHunter>();
+  TestWorld w;
+  uint64_t found[5] = {}, tried[5] = {};
+  for (uint64_t i = 0; i < 25000; i++) {
+    random_world(r, w);
+    random_hunter(r, *h, w);
+    random_inputs(r, *h, w);
+    const int kind = int(i % 5);
+    TestWorld::Cylinder c = random_cylinder(r, *h), c2{};
+    c.resolves = c.path = c.path4 = c.comp = true;
+    const Vec3 P = near_pos(*h), up = near_up(*h), side = cross(up, rdir(r));
+    if (kind == 1 || kind == 2) c.radius = r.chance(50) ? 10.0f : c.radius;
+    if (kind == 3 || kind == 4) c.dir = {}, c.radius = 1e3f, c.flags = r.chance(50) ? 0x40 : 0x42;
+    const float sgn = c.flags & 2 ? -1.0f : 1.0f;
+    float lo = 0.0f, hi = kind == 0 ? 4.0f : kind == 1 ? 1.0f : kind == 2 ? 1.5f : 3.0f;
+    if (kind == 4) {
+      const float d0 = r.uni(0.2f, 3.0f);
+      c.point = axpy(P, -sgn * d0, axpy(up, r.uni(-0.5f, 0.5f), side));
+      c2 = c, c2.b = c.b ^ 1;
+      c2.point = axpy(P, -sgn, axpy(up, r.uni(-0.5f, 0.5f), cross(up, rdir(r))));
+      lo = 0.3f * d0, hi = 3.0f * d0;
+    }
+    auto set = [&](float x) {
+      w.cylinders.assign(1, c);
+      TestWorld::Cylinder& a = w.cylinders[0];
+      switch (kind) {
+        case 0: a.radius = x; break;
+        case 1: a.point = axpy(c.point, -x, world_dir(c)); break;
+        case 2: a.point = axpy(c.point, -x, up); break;
+        case 3: a.point = axpy(axpy(P, -sgn * x, up), -1.0f, side); break;
+        case 4: {
+          TestWorld::Cylinder b = c2;
+          b.point = axpy(P, x, axpy(c2.point, -1.0f, P));
+          w.cylinders.push_back(b);
+          break;
+        }
+      }
+    };
+    auto orig = [&](float x) {
+      set(x);
+      *s = *h;
+      g_world = &w;
+      ((Fn)RVA(0xf5e050))(s.get());
+      return s->nearCylinder;
+    };
+    tried[kind]++;
+    const uint32_t flo = orig(lo);
+    if (flo == orig(hi)) continue;
+    uint32_t blo = std::bit_cast<uint32_t>(lo), bhi = std::bit_cast<uint32_t>(hi);
+    while (bhi - blo > 1) {
+      const uint32_t mid = blo + (bhi - blo) / 2;
+      (orig(std::bit_cast<float>(mid)) == flo ? blo : bhi) = mid;
+    }
+    for (uint32_t b : {blo, bhi}) {
+      set(std::bit_cast<float>(b));
+      run.run(k, *h, w, 0, [](WallHunter* q) { ((Fn)RVA(0xf5e050))(q); return q->nearCylinder; },
+              [](WallHunter& q, World& x) { nearest_crawl_cylinder(q, x); return q.nearCylinder; },
+              "near cylinder bound 0xf5e050", i);
+    }
+    found[kind]++;
+  }
+  std::printf("near cylinder bounds: radius %llu/%llu, along the path %llu/%llu, along up %llu/%llu, facing "
+              "%llu/%llu, nearer of two %llu/%llu\n",
+              (unsigned long long)found[0], (unsigned long long)tried[0], (unsigned long long)found[1],
+              (unsigned long long)tried[1], (unsigned long long)found[2], (unsigned long long)tried[2],
+              (unsigned long long)found[3], (unsigned long long)tried[3], (unsigned long long)found[4],
+              (unsigned long long)tried[4]);
   return k.report();
 }
 
@@ -1592,6 +1811,7 @@ int main(int, char**) {
   }
   rc |= test_hunter();
   rc |= test_frame();
+  rc |= test_near_bounds();
   rc |= test_crawl();
   rc |= test_surface();
   rc |= test_lifecycle();

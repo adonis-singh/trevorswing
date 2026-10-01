@@ -179,3 +179,16 @@ hook wh_shapecast 2c00760
   pre  xf     [rsp+0x28] 0x40
   pre  to     [rsp+0x30] 12
   post h      rax 4
+# Nearest crawl cylinder 0xf5e050, per ledge path entry with an entity, path object and component:
+# 0x29e7250(path rcx, &closest, &pos, &t, 0, 8) with the component in r14 (+0xa0 radius, +0xb0 flags) and the
+# entity in rbx (+8 / +0xc the key words), then 0x310f410(path + 0x80, &dir, t).
+hook wh_cylcps 29e7250
+  callers f5e247-f5e248
+  pre  rows   rcx 0x30
+  pre  p      r8 12
+  pre  comp   r14+0xa0 0x14
+  pre  ent    rbx+8 8
+  post out    @rdx 12
+hook wh_cyltan 310f410
+  callers f5e25f-f5e260
+  post out    @rdx 12

@@ -8,7 +8,6 @@
 //     the post state.
 //   attach 0xf60490: result, outputs, immediate sweep and the post state.
 //   crawl attach 0xf60c40 and crawl point check 0xf64b70: result, outputs and the immediate sweeps.
-// nearCylinder, written by the unported 0xf5e050, is taken from the recording.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -32,16 +31,15 @@ namespace {
 constexpr const char* kEngine[] = {"pi_ray",        "pi_sweep",     "wp_now",       "sel_result", "dh_ready",
                                    "zip_cq_id",     "wrx_pos",      "wrx_stick",    "anim_q28cc260",
                                    "wrx_comp_860",  "wrx_comp_a20", "wh_crawlxf",   "wh_plat",    "sel_hit",
-                                   "wh_shape",      "wh_shapecfg",  "wh_shapenew",  "wh_shapecast"};
+                                   "wh_shape",      "wh_shapecfg",  "wh_shapenew",  "wh_shapecast", "wh_cylcps",
+                                   "wh_cyltan"};
 
 constexpr size_t kBase = 0x48, kSize = sizeof(WallHunter) - kBase;
-constexpr size_t kNearCylinder = offsetof(WallHunter, nearCylinder);
 
 uint8_t* bytes(WallHunter& h) { return reinterpret_cast<uint8_t*>(&h); }
 void load(WallHunter& h, std::span<const uint8_t> st) { std::memcpy(bytes(h) + kBase, st.data(), kSize); }
 
 void compare(ts::Checker& k, WallHunter& got, std::span<const uint8_t> want, const char* what, uint64_t f) {
-  std::memcpy(bytes(got) + kNearCylinder, want.data() + kNearCylinder - kBase, 4);
   k.eq_bytes(span_of(bytes(got) + kBase, kSize), want, what, f);
 }
 

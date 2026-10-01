@@ -98,7 +98,7 @@ Two batches, each for every active component (+0x25 bit 0 set, bit 1 clear):
 
 | batch | body | port |
 |---|---|---|
-| A (class info +0x10, 0xf5d5d0) | 0xf64410: shape create (when +0x23dc does not resolve), collect fans 0xf63a60, clear 0xf639a0, fan 7 (0xf5e8c0, limit 0), side rays 0xf63da0, shape 0xf63450; while useDir +0x2548 rotate the actor forward about +y by +0x252c degrees into +0x2530 and by +0x2524 degrees (times +0x2528) into +0x253c; input update 0xf5d900 (ends with the crawl surface test 0xf5fd80); tail 0xf5e050 (not ported) | `collect_frame(h, world, input)` |
+| A (class info +0x10, 0xf5d5d0) | 0xf64410: shape create (when +0x23dc does not resolve), collect fans 0xf63a60, clear 0xf639a0, fan 7 (0xf5e8c0, limit 0), side rays 0xf63da0, shape 0xf63450; while useDir +0x2548 rotate the actor forward about +y by +0x252c degrees into +0x2530 and by +0x2524 degrees (times +0x2528) into +0x253c; input update 0xf5d900 (ends with the crawl surface test 0xf5fd80); tail 0xf5e050 nearest crawl cylinder | `collect_frame(h, world, input)` |
 | B (class info +0x20, 0xf5d3c0) | if `on` +0x24cd (0xf61050 returns 1 always): fan issue 0xf61e90; side issue 0xf625f0 unless crawl or (state4 and not fallReact) (else sideDone = 0); +0x23c4 = 0; shape issue 0xf61460 unless crawl; fan 7 when +0x24ce: from the position (through the platform) along frame row 1 (up). Without `on`: sideDone = 0 | `issue_frame(h, world, pose)` |
 
 A runs before B in a frame, so A collects what B issued the frame before. The attach test re-runs the three
@@ -155,6 +155,21 @@ moves 0.375 u. Collect 0xf63450 (`collect_shape`): a pair counts when both rays 
 normals that dot crawlNormal above 0.8; each live cast without hits whose pair counts adds castPoint[k] to
 shapeHit +0x2388 (count +0x23c4). The wall crawl transitions read shapeHits through 0xf5fd80(needShape 1).
 
+## Nearest crawl cylinder 0xf5e050 (`nearest_crawl_cylinder`, tail of batch A)
+
+nearCylinder +0x23e4 = 0; p = frame row 3, up = frame row 1; with state40000 p.y + 2 and up = (-0, -1, -0).
+Walks the hero's ledge path list ([cache+0x270] 0xfa1840(_, 5, &n), records of 0x44 bytes, actor handle at
++0x34), skipping entries whose actor does not resolve (EntityHandle_Resolve 0x34d2d20), whose [actor] path object
+is null or has +0x5f != 4, or without the crawl cylinder component (0x29becd0(actor + 0x58, class 0xb1f8d50):
+radius +0xa0, flags +0xb0). Per entry: closest = 0x29e7250(path, &closest, &p, &t, 0, 8), dir =
+0x310f410(path + 0x80, &dir, t) (a normalized tangent in path space), D = dir through the path rows (+0, +0x10,
++0x20), d = p - closest, k = D.d, q = d - kD, u = d normalized (d when |d| is 0 or NaN), s = up.u, negated with
+flags bit 1. Lengths use the max-abs method (0 when the max is not > 0, so a NaN length is 0). With flags bit 6:
+radius > |q| and s > 0.5. Without: |q - (up.q) up| and |(up.q) up| not >= radius and 0.3 (no facing test).
+Both: |kD| not >= 0.2 and |d| not >= the best so far (from 1e30, so equal distances keep the first). The winner's
+key is (u16 actor+8 & 0x7ff) << 20 | (u32 actor+0xc & 0xfffff). Port: `World::crawlCylinders(p, out)` returns the
+entries that pass the checks, with radius, flags, rows, closest and dir; the GTA host has none.
+
 ## Issues
 
 - Fans 0xf61e90 (fansPending = 1): crawl -> 0xf61a20. state4 without fallReact -> fan 0 only, from position +
@@ -198,20 +213,23 @@ first hit has flag 0x200; then `point` = its position and `entity` = 0x2bf1720's
 ValidatePointForWallCrawl 0xf64b70(H, &pos, &off): b = pos + off; immediate 0.2 m sweeps (preset 1) from b,
 b + 0.47 up, b - 0.47 up, each to its start - (off + off); false at the first without a 0x200 first hit.
 
-## Not ported
-
-- 0xf5e050 (tail of batch A): nearest LedgePathCylinderCrawl actor into +0x23e4 (read by crawl code).
-
 ## Test
 
 `wallprobe_oracle` hunter part (WALLPROBE_HUNTER_ONLY=1 skips the probe part): collects, side check and attach
 test on random components, 200,000 cases, 707,390 checks; per-frame part runs the exe's 0xf64410 and 0xf5d3c0
 with the engine stubbed (component lookups, macro state and mover/anim vtables, stick, graph variable, crawl
-frame, platform map, 0x2c8 getters, shape resolve / config / create / cast; 0xf5e050 stubbed out; 0x311dec0,
-0x3127690 and 0x144eba0 run natively) on random hero inputs (upright and wall frames, -0 and NaN components,
-speeds at 2 m/s +- 2e-6), plus 0xf61460 called directly with axis, tied, vertical, NaN and -0 crawl normals and
-0xf64410 with shapes that do not resolve: 124,000 cases, 13,906,612 checks (47,735 frame shape casts, 53,210
-direct, 2,140 creates), 0 mismatches. Crawl surface part: 0xf5fd80 called directly (random okB, fan 7 pending,
+frame, platform map, 0x2c8 getters, shape resolve / config / create / cast, the ledge path list with fake
+entities, path objects and components; 0x311dec0, 0x3127690 and 0x144eba0 run natively) on random hero inputs
+(upright and wall frames, -0 and NaN components, speeds at 2 m/s +- 2e-6), plus 0xf61460 called directly with
+axis, tied, vertical, NaN and -0 crawl normals, 0xf5e050 called directly (0..8 cylinders, NaN radius, NaN and
+infinite offsets and directions, distances near 1e30), and 0xf64410 with shapes that do not resolve: 244,000
+cases, 14,166,750 checks (47,995 frame shape casts, 53,395 direct, 2,096 creates; a cylinder chosen in 5,504
+frames and 47,620 direct calls), 0 mismatches. Threshold part for 0xf5e050: radius, the offset along the path,
+along up, the facing angle and a second cylinder's distance bisected (with the exe's result) to the adjacent
+floats where the choice changes, both compared: 15,042 boundaries, 78,252 checks, 0 mismatches. Mutations on
+0xf5e050: 29 of 47 caught, the 18 others equivalent (10 swap the operands of one add or multiply; 5 reorder the
+max-abs fmax, which only matters with a 0 component next to a NaN one, which these vectors cannot have; the sign
+of up's zero components; the d = 0 branch, where both versions fail the facing test). Crawl surface part: 0xf5fd80 called directly (random okB, fan 7 pending,
 coherent hits for fan 7 and the shape rays, needShape, range incl. NaN): 40,000 cases, 331,388 checks, 0
 mismatches. Mutations: 41 on the attach test all caught; 56 on the per-frame code, 47 caught, 9 equivalent
 (NaN orderings that the speed blend or a NaN coordinate hides, -0 in an offset that cannot be -0, a bool

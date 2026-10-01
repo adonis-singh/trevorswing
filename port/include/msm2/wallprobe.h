@@ -5,6 +5,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "msm2/math.h"
 
@@ -271,6 +272,16 @@ struct Filter {
   uint32_t exclude = 0;  // actor handle also left out (0x29bd7b0 -> 0x2bd6cd0); 0: none
 };
 
+// A LedgePathCylinderCrawl actor for the WallHunter's nearest crawl cylinder search 0xf5e050.
+struct CrawlCylinder {
+  uint32_t key;   // the actor's entity record packed as World::entityKey packs it
+  float radius;   // crawl cylinder component (class 0xb1f8d50) +0xa0
+  uint8_t flags;  // its +0xb0: bit 6 selects the facing test (bit 1 reverses it), see nearest_crawl_cylinder
+  Mat3 rows;      // path object [actor] rows at +0, +0x10, +0x20
+  Vec3 closest;   // 0x29e7250(path, &closest, &pos, &t, 0, 8)
+  Vec3 dir;       // 0x310f410(path + 0x80, &dir, t), in path space
+};
+
 struct World {
   virtual Vec3 actorPosition() = 0;                 // Driver_ActorPosition 0x29ba760
   // Hero config [[[cache+0x80]+0x48]+0x6c0]: +0xb0 heightBase, +0xb4 height, +0xb8/+0xbc reach (+0xbc when sin(+0xc0 degrees) > up.y).
@@ -309,6 +320,10 @@ struct World {
   // 0x2c00760 from xf to xf row 3: an overlap test of the shape placed by xf (rows 0..2 its axes, row 3 the
   // position); a request handle as for ray.
   virtual uint32_t shapeCast(uint32_t shape, const Mat4& xf, const Filter& f) = 0;
+  // The hero's ledge path list ([cache+0x270] 0xfa1840(_, 5)) in order, without the actors that do not resolve
+  // (0x34d2d20), have no path object ([actor] null or its +0x5f != 4) or no crawl cylinder component
+  // (0x29becd0(actor + 0x58, 0xb1f8d50)); closest point and direction for `pos`.
+  virtual void crawlCylinders(const Vec3& pos, std::vector<CrawlCylinder>& out) = 0;
   virtual ~World() = default;
 };
 

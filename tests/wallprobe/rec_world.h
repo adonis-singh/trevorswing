@@ -202,6 +202,21 @@ struct RecWorld final : World {
     const auto rec = r.post_dump("info");
     return uint32_t(ts::at<uint16_t>(rec, 8) & 0x7ff) << 20 | (ts::at<uint32_t>(rec, 0xc) & 0xfffff);
   }
+  void crawlCylinders(const Vec3& pos, std::vector<CrawlCylinder>& out) override {
+    for (skip_entities(); next < kids.size() && kids[next]->hook->name == "wh_cylcps"; skip_entities()) {
+      const ts::Call& r = pop("wh_cylcps");
+      eq_vec(pos, r, "p", "crawl cylinder position");
+      CrawlCylinder c;
+      const auto ent = r.pre_dump("ent"), comp = r.pre_dump("comp"), rows = r.pre_dump("rows");
+      c.key = uint32_t(ts::at<uint16_t>(ent, 0) & 0x7ff) << 20 | (ts::at<uint32_t>(ent, 4) & 0xfffff);
+      c.radius = ts::at<float>(comp, 0);
+      c.flags = ts::at<uint8_t>(comp, 0x10);
+      for (int j = 0; j < 3; j++) c.rows.r[j] = ts::at<Vec3>(rows, 0x10 * j);
+      c.closest = ts::at<Vec3>(r.post_dump("out"), 0);
+      c.dir = ts::at<Vec3>(pop("wh_cyltan").post_dump("out"), 0);
+      out.push_back(c);
+    }
+  }
 };
 
 }  // namespace wallrec

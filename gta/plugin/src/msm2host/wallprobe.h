@@ -57,6 +57,8 @@ public:
     uint32_t createShape(const Vec3& scale) override;
     bool shapeLive(uint32_t shape) override { return shape == kShape && hasShape_; }
     uint32_t shapeCast(uint32_t shape, const Mat4& xf, const msm2::wallprobe::Filter& f) override;
+    // GTA has no ledge path crawl cylinders.
+    void crawlCylinders(const Vec3&, std::vector<msm2::wallprobe::CrawlCylinder>&) override {}
 
 private:
     static constexpr uint32_t kShape = 0x01000001;
