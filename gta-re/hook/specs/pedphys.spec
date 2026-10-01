@@ -190,6 +190,27 @@ hook pp_process 1b67620
   post collider [[@rcx+0x50]+0x50] 0x400
   post motion_task [@rcx+0x1898] 0x400
   max_calls_per_frame 4
+# CPed vf +0x210 0x1b49250(ped, xmm1 frame time), tail-called by the per-entity frame update 0xc7f370 after the
+# animation update: adds the mover delta [ped+0x50] +0x0..+0x8 to ped +0x320..+0x328 (+0x1092 bit 2: stores it and
+# +0xc to +0x32c), then 0x1b49430, 0x1b49ae0, 0xc15d50
+hook pp_mover 1b49250
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  pre lvl_inst [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x30]+0x18] 0x30
+  pre lvl_1430 [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x1430]+0x18] 0x30
+  pre ped rcx 0x1a00
+  pre ped_50 [rcx+0x50] 0x100
+  pre ped_50_40 [[rcx+0x50]+0x40] 0x200
+  pre ped_inst [rcx+0x30] 0x200
+  pre ped_10a0 [rcx+0x10a0] 0x400
+  pre ped_10a0_370 [[rcx+0x10a0]+0x370] 0x100
+  pre collider [[rcx+0x50]+0x50] 0x400
+  pre motion_task [rcx+0x1898] 0x400
+  pre g3e31acc img+0x3e31acc 4
+  post regs
+  post ped @rcx 0x1a00
+  post ped_50 [@rcx+0x50] 0x100
+  max_calls_per_frame 2
 # post-simulation write-back CPed vf +0x370 0x1b42d00 (heading +0x560, SetMatrix 0xc435e0)
 hook pp_post 1b42d00
   when rcx == [[img+0x434a958]+8]
