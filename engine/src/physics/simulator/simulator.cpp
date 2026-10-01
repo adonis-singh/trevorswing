@@ -1,4 +1,4 @@
-#include "contact_solver.h"
+#include "simulator.h"
 
 #include <cmath>
 #include <cstdint>
@@ -13,12 +13,12 @@ const uint8_t* gTeb = nullptr;
 
 namespace {
 
-#include "1f164c0.inc"
+#include "1080ae0.inc"
 
 }  // namespace
 
-void contactSolve(uint64_t solver, uint64_t manifolds, float dt) {
-    f1f164c0::liftedContactSolve(reinterpret_cast<const void*>(solver), reinterpret_cast<const void*>(manifolds), dt);
+void simulatorStep(uint64_t simulator, float dt, uint32_t lastSlice) {
+    f1080ae0::liftedSimulatorStep(reinterpret_cast<const void*>(simulator), dt, lastSlice);
 }
 
 }  // namespace tse::physics

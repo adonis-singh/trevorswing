@@ -59,3 +59,74 @@ inline uint64_t liftMemset(uint64_t d, uint64_t c, uint64_t n) {
     for (uint64_t k = 0; k < n; ++k) wr<uint8_t>(d + k, static_cast<uint8_t>(c));
     return d;
 }
+
+// qsort as Wine msvcrt misc.c quick_sort / small_sort (ucrtbase qsort -> qsort_s): the same comparisons in the same
+// order, so elements a comparator does not order consistently (0x10a7db0 never returns 0) end where the game's do.
+// cmp(a, b) is the comparator's int on the two element addresses.
+template <class Cmp>
+void liftQsort(uint64_t base, uint64_t nmemb, uint64_t size, Cmp cmp) {
+    auto swap = [&](uint64_t l, uint64_t r) {
+        for (uint64_t k = 0; k < size; ++k) {
+            uint8_t t = rd<uint8_t>(l + k);
+            wr<uint8_t>(l + k, rd<uint8_t>(r + k));
+            wr<uint8_t>(r + k, t);
+        }
+    };
+    auto X = [&](uint64_t i) { return base + size * i; };
+    if (nmemb < 2) return;
+    uint64_t stackLo[64], stackHi[64];
+    int pos = 0;
+    stackLo[0] = 0;
+    stackHi[0] = nmemb - 1;
+    while (pos >= 0) {
+        uint64_t beg = stackLo[pos], end = stackHi[pos--];
+        if (end - beg < 8) {
+            uint64_t b = X(beg), p = b;
+            for (uint64_t e = end - beg + 1; e > 1; e--) {
+                uint64_t max = b;
+                for (uint64_t i = 1; i < e; i++) {
+                    p = b + i * size;
+                    if (cmp(p, max) > 0) max = p;
+                }
+                if (p != max) swap(p, max);
+            }
+            continue;
+        }
+        uint64_t lo = beg, hi = end, med = lo + (hi - lo + 1) / 2;
+        if (cmp(X(lo), X(med)) > 0) swap(X(lo), X(med));
+        if (cmp(X(lo), X(hi)) > 0) swap(X(lo), X(hi));
+        if (cmp(X(med), X(hi)) > 0) swap(X(med), X(hi));
+        lo++;
+        hi--;
+        while (true) {
+            while (lo <= hi) {
+                if (lo != med && cmp(X(lo), X(med)) > 0) break;
+                lo++;
+            }
+            while (med != hi) {
+                if (cmp(X(hi), X(med)) <= 0) break;
+                hi--;
+            }
+            if (hi < lo) break;
+            swap(X(lo), X(hi));
+            if (hi == med) med = lo;
+            lo++;
+            hi--;
+        }
+        while (hi > beg) {
+            if (hi != med && cmp(X(hi), X(med)) != 0) break;
+            hi--;
+        }
+        if (hi - beg >= end - lo) {
+            stackLo[++pos] = beg;
+            stackHi[pos] = hi;
+            stackLo[++pos] = lo;
+            stackHi[pos] = end;
+        } else {
+            stackLo[++pos] = lo;
+            stackHi[pos] = end;
+            stackLo[++pos] = beg;
+            stackHi[pos] = hi;
+        }
+    }
+}

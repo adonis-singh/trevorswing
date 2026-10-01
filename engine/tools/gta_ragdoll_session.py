@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """engine-ambient's GTA probe of the RAGE side of the player's ragdoll (docs/re-gta/ragdoll.md): under the gta5 lock,
 boots GTA with the TrevorSwingRE hook, loads the frame and ragdoll specs and records rag_probe: Trevor (invincible)
-at Legion Square, SET_PED_TO_RAGDOLL for 20 s. Once he is ragdolled it captures one contact solve for
-tse_solver_replay (data/recordings/gta/rag_solve: the recording with the held call, pre.bin, post.bin). Then it sets
+at Legion Square, SET_PED_TO_RAGDOLL for 20 s. Once he is ragdolled it captures one simulator step for
+tse_simulator_replay (data/recordings/gta/rag_step: the recording with the held call, pre.bin, post.bin). Then it sets
 one hardware write watchpoint at a time on the articulated body (link velocities, link 0, joint 0 and the joints'
 muscle fields, the ragdoll inst's matrix) and writes the writers with their callers to
 data/recordings/gta/rag_probe/watch.txt. Then it stops the game.
 
   python3 engine/tools/gta_ragdoll_session.py
 
-Needs build/ambient/engine/tse_solver_replay. Exit code 3 if another agent holds the lock.
+Needs build/ambient/engine/tse_simulator_replay. Exit code 3 if another agent holds the lock.
 """
 import os
 import struct
@@ -43,8 +43,8 @@ WATCHES = [
     ("ragdoll inst matrix position", f"{INST}+0x50"),
     ("active inst ped +0x30", f"{PED}+0x30"),
 ]
-SOLVE = REPO / "data/recordings/gta/rag_solve"
-REPLAY = REPO / "build/ambient/engine/tse_solver_replay"
+STEP = REPO / "data/recordings/gta/rag_step"
+REPLAY = REPO / "build/ambient/engine/tse_simulator_replay"
 ROUNDS = 200
 
 
@@ -65,25 +65,25 @@ def peek_pages(pages, base, out):
     return got
 
 
-def capture_solve():
-    """Holds the simulator step's first solve and reads the pages the original solver needs on it (pre.bin, rounds of
-    tse_solver_replay --missing, each with the heap pages the new pages point to), then holds the step's next call
+def capture_step():
+    """Holds the simulator step at its entry and reads the pages the original step needs on it (pre.bin, rounds of
+    tse_simulator_replay --missing, each with the heap pages the new pages point to), then holds Update's next call
     and reads the same pages again (post.bin)."""
     _, base, size = ctl.send("base").split()
     base, size = int(base, 16), int(size, 16)
-    pre, post, miss = SOLVE / "pre.bin", SOLVE / "post.bin", SOLVE / "missing.txt"
-    ctl.send("rec_start", SOLVE.name)
-    print("held sim_solve", ctl.send("hold", "sim_solve"), flush=True)
+    pre, post, miss = STEP / "pre.bin", STEP / "post.bin", STEP / "missing.txt"
+    ctl.send("rec_start", STEP.name)
+    print("held sim_step", ctl.send("hold", "sim_step"), flush=True)
     ctl.send("rec_stop")
     pre.unlink(missing_ok=True)
     post.unlink(missing_ok=True)
     pre.touch()
     have = set()
     for r in range(ROUNDS):
-        p = subprocess.run([str(REPLAY), str(SOLVE), "--missing", str(miss)], capture_output=True, text=True,
+        p = subprocess.run([str(REPLAY), str(STEP), "--missing", str(miss)], capture_output=True, text=True,
                            timeout=600)
         if p.returncode not in (0, 1):
-            raise RuntimeError(f"tse_solver_replay failed ({p.returncode}): {p.stdout[-2000:]} {p.stderr[-2000:]}")
+            raise RuntimeError(f"tse_simulator_replay failed ({p.returncode}): {p.stdout[-2000:]} {p.stderr[-2000:]}")
         print(f"round {r}: {' / '.join(p.stdout.strip().splitlines()[-2:])}", flush=True)
         want = {int(x, 16) for x in miss.read_text().split()} - have
         if not want:
@@ -95,13 +95,13 @@ def capture_solve():
         peek_pages(ptrs, base, pre)
         have |= ptrs
     else:
-        raise RuntimeError(f"the solve still needs pages after {ROUNDS} rounds")
-    ctl.send("rec_start", SOLVE.name + "_post")
-    print("held sim_after_solve", ctl.send("hold", "sim_after_solve"), flush=True)
+        raise RuntimeError(f"the step still needs pages after {ROUNDS} rounds")
+    ctl.send("rec_start", STEP.name + "_post")
+    print("held sim_after_step", ctl.send("hold", "sim_after_step"), flush=True)
     peek_pages(have, base, post)
     ctl.send("release")
     ctl.send("rec_stop")
-    print(f"solve: {len(have)} pages", flush=True)
+    print(f"step: {len(have)} pages", flush=True)
 
 
 def main():
@@ -123,7 +123,7 @@ def main():
         print("ragdoll ->", gtactl.send("native SET_PED_TO_RAGDOLL b l: i:20000 i:20000 i:0 b:0 b:0 b:0"), flush=True)
         ctl.send("wait_frames", "20")
         print(NAME, ctl.send("rec_stop"), flush=True)
-        capture_solve()
+        capture_step()
         ctl.send("rec_start", NAME + "_watch")
         lines = []
         for label, expr in WATCHES:

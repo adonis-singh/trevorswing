@@ -3,7 +3,7 @@
 
   python3 engine/tools/lift.py <rva> <c++ name> <signature> [--call RVA=STMT ...] [--icall SLOT_RVA=STMT ...]
       [--global RVA=EXPR ...] [--site CALL_OR_JMP_INSN_RVA=STMT|@RVA,... ...] [--follow] [--check] [--open-sites] [--gs EXPR]
-      [--stack BYTES | --rsp-arg] [--probe FUNC_RVA ...] [--executed FILE] > out.inc
+      [--stack BYTES | --rsp-arg] [--probe FUNC_RVA ...] [--executed FILE] [--qsort CMP_RVA ...] > out.inc
 
 Every instruction reachable from the entry through jumps (so chunks the obfuscation scattered and chained with jmp,
 and its fake return / fake jump patterns, see function_insns) becomes one statement over a register file
@@ -29,6 +29,8 @@ the caller owns, so stack contents the code reads without writing them are the c
 followed. For trees too large to translate whole: the translation covers the recorded paths and stops elsewhere.
 --probe FUNC_RVA: before every instruction of that lifted function, call extern "C" liftProbe(rva, g, x) with the
 register file (differential debugging against a single-stepped original; not for engine builds).
+--qsort CMP_RVA: a comparator the qsort import is passed (r9). Calls through the qsort import become liftQsort (Wine's
+algorithm, runtime.h) comparing with whichever of these lifted functions r9 is (any other is fatal).
 
 <signature>: comma-separated parameters and return, e.g. 'rcx:ptr,rdx:ptr,xmm2:f32,xmm3:f32,s28:f32,s30:f32,s38:ptr->al'
 (sNN: stack argument at [entry rsp + 0xNN]; return al, eax, rax, xmm0 or void).
@@ -1066,6 +1068,13 @@ class Lifter:
         if slot in self.icalls:
             return self.icalls[slot]
         name = imports().get(slot)
+        if name == "qsort":
+            if not self.prog.qsort_cmps:
+                raise SystemExit(f"qsort at 0x{rva:x} has no --qsort comparator")
+            cases = " ".join(f"case {t:#x}: {self.callee(t, rva)} break;" for t in self.prog.qsort_cmps)
+            return ("{ const uint64_t cmp = liftCode(g[9]); liftQsort(g[1], g[2], g[8], [&](uint64_t a, uint64_t b) { "
+                    f"g[1] = a; g[2] = b; switch (cmp) {{ {cases} default: liftBadTarget({rva:#x}, cmp); }} "
+                    "return static_cast<int32_t>(g[0]); }); }")
         if name not in CRT:
             raise SystemExit(f"call through import slot 0x{slot:x} ({name}) at 0x{rva:x} has no --icall statement")
         return CRT[name]
@@ -1113,6 +1122,10 @@ def main():
             continue
         if flag == "--probe":
             prog.probes.add(int(args[k + 1], 16))
+            k += 2
+            continue
+        if flag == "--qsort":
+            prog.qsort_cmps.append(int(args[k + 1], 16))
             k += 2
             continue
         if flag == "--stack":
@@ -1206,6 +1219,7 @@ class Program:
         self.calls, self.icalls, self.globals, self.sites = {}, {}, {}, {}
         self.consts = {}  # rva -> (name, size)
         self.probes = set()  # --probe: function rvas
+        self.qsort_cmps = []  # --qsort: comparator rvas
         self.executed = None  # --executed: instruction rvas seen executing
         self.todo, self.order = [], []
         self.open_sites = False  # --open-sites: unmapped indirect calls become liftBadTarget (fatal at run time)

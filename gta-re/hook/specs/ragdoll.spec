@@ -23,12 +23,9 @@ hook sim_step 1080ae0
 hook sim_artic_prep 1cada60
   pre regs
   max_calls_per_frame 8
-# 0x1f164c0(solver, manifolds, dt): the contact solver (prepare 0x1f16870, iterate 0x1f17f00, push passes 0x1f18010).
-hook sim_solve 1f164c0
-  pre regs
-  max_calls_per_frame 16
-# 0x107eef0(simulator): the step's next call after the first solve (0x1080b55); held there, memory is that solve's
-# result (engine/tools/gta_ragdoll_session.py).
-hook sim_after_solve 107eef0
+# 0x1ec8f30(level) from 0x1080ea7, Update's next call after the step; held there, memory is the step's result
+# (engine/tools/gta_ragdoll_session.py).
+hook sim_after_step 1ec8f30
+  callers 1080eac-1080ead
   pre regs
   max_calls_per_frame 8

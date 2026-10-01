@@ -184,14 +184,14 @@ add_executable(tse_ped_dump_trace tests/ped_dump_trace.cpp ${CMAKE_CURRENT_SOURC
 target_link_libraries(tse_ped_dump_trace tsrec tse_winemath)
 target_include_directories(tse_ped_dump_trace PRIVATE include)
 target_compile_options(tse_ped_dump_trace PRIVATE -g)
-# tse_solver_replay: the contact solver translation (src/physics/solver) and the original code on a held GTA solve.
-add_executable(tse_solver_replay tests/solver_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp
-                                 src/physics/solver/contact_solver.cpp)
-target_compile_definitions(tse_solver_replay PRIVATE
+# tse_simulator_replay: the simulator step translation (src/physics/simulator) and the original code on a held GTA step.
+add_executable(tse_simulator_replay tests/simulator_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp
+                                    src/physics/simulator/simulator.cpp)
+target_compile_definitions(tse_simulator_replay PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
-target_include_directories(tse_solver_replay PRIVATE include)
-target_link_libraries(tse_solver_replay tsrec tse_winemath)
-target_compile_options(tse_solver_replay PRIVATE -g)
+target_include_directories(tse_simulator_replay PRIVATE include)
+target_link_libraries(tse_simulator_replay tsrec tse_winemath)
+target_compile_options(tse_simulator_replay PRIVATE -g)
 # tse_ped_host_replay: the translations on an engine-built ped (mapGtaImage + tse::GtaCapture), no dump.
 add_executable(tse_ped_host_replay tests/ped_host_replay.cpp src/physics/gta_capture.cpp
                                    src/physics/ped/collider_job.cpp src/physics/ped/process_physics.cpp

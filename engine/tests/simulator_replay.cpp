@@ -1,12 +1,12 @@
-// The rage contact solver 0x1f164c0 (tse::physics::contactSolve, src/physics/solver) against GTA on a held solve.
-// engine/tools/gta_ragdoll_session.py holds the game's main thread at the entry of the simulator step's first solve
-// (ragdoll.spec sim_solve), reads every page the original code needs into pre.bin (rounds of --missing), then holds at
-// the step's next call 0x107eef0 (sim_after_solve) and reads the same pages again into post.bin. Here both runs start
-// from pre.bin in the mapped dump (gta_dump.h) on the serial path (job counts 0, inline flags 1): the original code,
-// then the translation. Reported: the words where the translation's memory differs from the original's, and the words
-// the original wrote that differ from post.bin.
-//   tse_solver_replay <dir> [--missing out] [--trace out]
-// <dir>: the recording (its last sim_solve call is the held one), pre.bin and post.bin ({u64 live page, u64 1 if
+// The rage simulator step 0x1080ae0 (tse::physics::simulatorStep, src/physics/simulator) against GTA on a held step.
+// engine/tools/gta_ragdoll_session.py holds the game's main thread at the step's entry (ragdoll.spec sim_step), reads
+// every page the original code needs into pre.bin (rounds of --missing), then holds at Update's next call 0x1ec8f30
+// (sim_after_step) and reads the same pages again into post.bin. Here both runs start from pre.bin in the mapped dump
+// (gta_dump.h) on the serial path (job counts 0, inline flags 1) with QueryPerformanceCounter reading 0: the original
+// code, then the translation. Reported: the words where the translation's memory differs from the original's, and the
+// words the original wrote that differ from post.bin.
+//   tse_simulator_replay <dir> [--missing out] [--trace out]
+// <dir>: the recording (its last sim_step call is the held one), pre.bin and post.bin ({u64 live page, u64 1 if
 // unreadable in the game, 4096 bytes} each). --missing out: only the original run; the pages it needed outside
 // pre.bin (live addresses) to out. --trace out (with --missing): single-steps it, executed RVAs to out, indirect call
 // targets ("site target", RVAs) to out.icalls.
@@ -16,15 +16,18 @@
 #include <ucontext.h>
 
 #include "gta_dump.h"
-#include "../src/physics/solver/contact_solver.h"
+#include "../src/physics/simulator/simulator.h"
 
 namespace {
 
 using namespace gd;
 
 constexpr uint64_t kDataLo = 0x286a000, kDataHi = 0x4fac000;
-// job count / inline flag pairs of the prepare job 0x1072020 and the iteration 0x1f18430
-constexpr uint64_t kSerial[][2] = {{0x4ef09b8, 0x4ef09bc}, {0x4ef09c8, 0x4ef09cc}};
+// job count / inline flag pairs: the solver's prepare job 0x1072020 and iteration 0x1f18430, the collider jobs of
+// 0x1080290 and 0x1080640, 0x1080800 and the collision iterations 0x107c670
+constexpr uint64_t kSerial[][2] = {{0x4ef09b8, 0x4ef09bc}, {0x4ef09c8, 0x4ef09cc}, {0x4ef09d4, 0x4ef09d8},
+                                   {0x4ef09dc, 0x4ef09e0}, {0x4ef09e4, 0x4ef09e8}, {0x4ef09f0, 0x4ef09f4}};
+constexpr uint64_t kQpcSlot = 0x512162c;
 constexpr unsigned kCallSeconds = 10, kTraceCallSeconds = 600;
 
 struct Page {
@@ -189,7 +192,12 @@ std::string stopReason(int code) {
     return b;
 }
 
-typedef MSABI void (*Solve)(uint64_t, uint64_t, float);
+typedef MSABI void (*Step)(uint64_t, float, uint32_t);
+
+MSABI int qpcZero(uint64_t* counter) {
+    *counter = 0;
+    return 1;
+}
 
 // Words of a that differ from b, printed up to `show`; returns the count.
 size_t diff(const char* what, const Memory& a, const Memory& b, const Memory* only, size_t show) {
@@ -247,15 +255,17 @@ int main(int argc, char** argv) {
         }
     }
     auto rec = ts::Recording::load(dir);
-    auto calls = rec.calls("sim_solve");
+    auto calls = rec.calls("sim_step");
     if (calls.empty()) {
-        std::fprintf(stderr, "%s: no sim_solve call\n", dir.c_str());
+        std::fprintf(stderr, "%s: no sim_step call\n", dir.c_str());
         return 2;
     }
     const ts::Regs& r = calls.back().pre_regs();
     float dt;
-    std::memcpy(&dt, r.xmm[2], 4);
+    std::memcpy(&dt, r.xmm[1], 4);
+    const uint32_t lastSlice = static_cast<uint32_t>(r.r8);
     load_images(TSE_GTA_DUMP);
+    *(uint64_t*)(g_exe.base + kQpcSlot) = (uint64_t)&qpcZero;
     g_live = rec.image_base;
     std::vector<Page> pre = loadPages(dir + "/pre.bin");
     g_dataPristine.assign((const uint8_t*)(g_exe.base + kDataLo), (const uint8_t*)(g_exe.base + kDataHi));
@@ -277,19 +287,19 @@ int main(int argc, char** argv) {
     sigaction(SIGTRAP, &sa, nullptr);
     thread_setup();
     tse::physics::gTeb = gd::g_teb;
-    std::printf("solve: solver %#lx manifolds %#lx dt %g, %zu pages\n", (unsigned long)r.rcx, (unsigned long)r.rdx,
-                dt, pre.size());
+    std::printf("step: simulator %#lx dt %g last slice %u, %zu pages\n", (unsigned long)r.rcx, dt, lastSlice,
+                pre.size());
 
     place(pre);
     const Memory before = takeDown(pre);
     place(pre);
-    Solve original = (Solve)(g_exe.base + 0x1f164c0);
+    Step original = (Step)(g_exe.base + 0x1080ae0);
     if (traceOut) g_trace = (uint8_t*)calloc(g_exe.size / 8 + 1, 1);
     int code = sigsetjmp(g_callJmp, 1);
     if (code == 0) {
         alarm(traceOut ? kTraceCallSeconds : kCallSeconds);
         if (traceOut) asm volatile("pushfq\n orq $0x100, (%%rsp)\n popfq" ::: "cc", "memory");
-        original(r.rcx, r.rdx, dt);
+        original(r.rcx, dt, lastSlice);
         if (traceOut) asm volatile("pushfq\n andq $-0x101, (%%rsp)\n popfq" ::: "cc", "memory");
         alarm(0);
     } else {
@@ -324,7 +334,7 @@ int main(int argc, char** argv) {
     code = sigsetjmp(g_callJmp, 1);
     if (code == 0) {
         alarm(kCallSeconds);
-        tse::physics::contactSolve(r.rcx, r.rdx, dt);
+        tse::physics::simulatorStep(r.rcx, dt, lastSlice);
         alarm(0);
     } else {
         alarm(0);
@@ -345,7 +355,7 @@ int main(int argc, char** argv) {
     size_t written = diff("written", orig, before, nullptr, 0);
     size_t liftDiff = diff("translation vs original", lifted, orig, nullptr, 20);
     size_t gameDiff = diff("original vs game, written", orig, post, &before, 20);
-    std::printf("solve: original wrote %zu words; translation differs from the original in %zu, the original from the "
+    std::printf("step: original wrote %zu words; translation differs from the original in %zu, the original from the "
                 "game in %zu of its writes\n",
                 written, liftDiff, gameDiff);
     return liftDiff || gameDiff ? 1 : 0;
