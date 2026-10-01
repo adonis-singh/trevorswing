@@ -7,7 +7,6 @@
 // refresh 0xfaa060, which both sides run through the port's LedgeAtRef / UpdateRef on one fake world (those
 // are checked by zip_perch_oracle and zip_perch_test). Needs the game files.
 #include <asm/prctl.h>
-#include <immintrin.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -21,6 +20,7 @@
 #include "../math/pe.h"
 #include "msm2/zip_perch.h"
 #include "perch_curve.h"
+#include "recording.h"
 
 using namespace msm2;
 using perchtest::Rng;
@@ -98,7 +98,7 @@ void load_images() {
 
 alignas(16) uint8_t g_teb[0x2000];
 void thread_setup() {
-  _mm_setcsr(_mm_getcsr() | 0x8040);
+  ts::set_game_mxcsr();
   uint64_t self = (uint64_t)g_teb;
   std::memcpy(g_teb + 0x30, &self, 8);
   if (syscall(SYS_arch_prctl, ARCH_SET_GS, self) != 0) {

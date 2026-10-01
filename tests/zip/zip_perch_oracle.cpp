@@ -1,7 +1,6 @@
 // Oracle test: the curve arc-length functions and the ledge point pick 0xfa0670 of the traversal perch gather,
 // run as original machine code (Spider-Man2.exe mapped by tests/math/pe.h) against the port on generated
 // curves, bit for bit. Needs the game files.
-#include <immintrin.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -14,6 +13,7 @@
 #include "msm2/launch_gather.h"
 #include "msm2/zip_perch.h"
 #include "perch_curve.h"
+#include "recording.h"
 
 using namespace msm2;
 using perchtest::Rng;
@@ -34,7 +34,7 @@ int report(const char* name, uint64_t n, uint64_t bad) {
 }  // namespace
 
 int main() {
-  _mm_setcsr(_mm_getcsr() | 0x8040);
+  ts::set_game_mxcsr();
   pe::Image exe = pe::map(std::string(getenv("HOME")) + "/Games/MSM2/Spider-Man2.exe");
   pe::bind_imports(exe, [](const std::string&, const std::string&) -> uint64_t { return 0; });
   using ArcAt = MSABI float (*)(const ledge::Curve*, float, char, int32_t);

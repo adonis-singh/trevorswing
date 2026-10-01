@@ -1,6 +1,5 @@
 // Oracle test: web-zip functions that are pure math, run as original machine code (Spider-Man2.exe mapped by
 // tests/math/pe.h) against the port on generated inputs, bit for bit. Needs the game files.
-#include <immintrin.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -12,6 +11,7 @@
 #include "msm2/zip.h"
 #include "msm2/zip_ledge_crest.h"
 #include "msm2/zip_target.h"
+#include "recording.h"
 
 using namespace msm2;
 
@@ -84,7 +84,7 @@ uint32_t bits(float f) { return __builtin_bit_cast(uint32_t, f); }
 }  // namespace
 
 int main() {
-  _mm_setcsr(_mm_getcsr() | 0x8040);
+  ts::set_game_mxcsr();
   pe::Image exe = pe::map(std::string(getenv("HOME")) + "/Games/MSM2/Spider-Man2.exe");
   pe::bind_imports(exe, [](const std::string&, const std::string&) -> uint64_t { return 0; });
 
