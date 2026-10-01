@@ -31,6 +31,9 @@ inline MSABI uint64_t stub_zero() { return 0; }
 inline MSABI void stub_void() {}
 inline uint8_t g_thread_data[4096];
 inline MSABI void* stub_tlsget(uint32_t) { return g_thread_data; }
+inline MSABI void* vc_memcpy(void* d, const void* s, size_t n) { return std::memcpy(d, s, n); }
+inline MSABI void* vc_memmove(void* d, const void* s, size_t n) { return std::memmove(d, s, n); }
+inline MSABI void* vc_memset(void* d, int c, size_t n) { return std::memset(d, c, n); }
 
 inline void load_images(const std::string& exe) {
   std::string home = getenv("HOME");
@@ -45,6 +48,12 @@ inline void load_images(const std::string& exe) {
     if (q[0] == 0xff && std::memcmp(q + 1, "msvcrt", 7) == 0) q[0] = 0;
   g_exe = pe::map(exe);
   pe::bind_imports(g_exe, [](const std::string& dll, const std::string& n) -> uint64_t {
+    if (dll == "vcruntime140.dll") {
+      if (n == "memcpy") return (uint64_t)&vc_memcpy;
+      if (n == "memmove") return (uint64_t)&vc_memmove;
+      if (n == "memset") return (uint64_t)&vc_memset;
+      return 0;
+    }
     if (dll.rfind("api-ms-win-crt-", 0) == 0 || dll == "ucrtbase.dll") {
       auto it = g_ucrt.exports.find(n);
       return it == g_ucrt.exports.end() ? 0 : it->second;
