@@ -16,7 +16,7 @@ inline float fneg_bits(float x) { return __builtin_bit_cast(float, __builtin_bit
 
 void SetExitDir(ZipToPointLaunch& p, const Vec3& dir) {
   p.ExitDir = dir;
-  const float(*M)[4] = p.WorldToLocal;
+  const float(*M)[4] = p.TargetLocal;
   float x = p.ExitDir.x, y = p.ExitDir.y, z = p.ExitDir.z;
   float oy = (x * M[0][1] + y * M[1][1]) + z * M[2][1];
   float oz = (x * M[0][2] + y * M[1][2]) + z * M[2][2];

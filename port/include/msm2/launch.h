@@ -227,24 +227,32 @@ struct ZipToPointLaunch {
   uint8_t base[0x18];
   float TimeScale;           // +0x18 batch A dt scale
   uint8_t base1c[0x100 - 0x1c];
-  uint32_t TargetHandle;     // +0x100 target entity (LedgePath kind at component +0x87)
-  uint8_t target104[0x144 - 0x104];
-  float TargetLocal[4][4];   // +0x144 planted transform in hero space (0x139d2b0)
-  uint8_t pad184[0x19c - 0x184];
-  Vec3 ForcedFacing;         // +0x19c nonzero: flight facing = target row 2
-  uint8_t pad1a8[0x1b4 - 0x1a8];
-  float WorldToLocal[4][4];  // +0x1b4 rows, 16-byte stride (used by 0x13a0630)
-  float Target[4][4];        // +0x1f4 target transform: rows 0-2 rotation, row 3 position
-  float LedgeT;              // +0x234 ledge parameter for the tracker LedgeRef (StartFlying)
-  uint8_t pad238[0x248 - 0x238];
+  // Entity reference +0x100..+0x183 (vf26 0x139b260); copied to +0x300 at the plant.
+  uint32_t TargetHandle;     // +0x100 target entity id (transition data +0x24; LedgePath kind at component +0x87)
+  float TargetWorld[4][4];   // +0x104 its world matrix (identity 0xa019980 without the entity)
+  float TargetInv[4][4];     // +0x144 Inverse(TargetWorld)
+  Vec3 LocalPoint;           // +0x184 target point in entity space (td +0x2c; the ledge point at LedgeT)
+  Vec3 WorldPoint;           // +0x190 (TargetWorld row 3 + LocalPoint) rotated by TargetWorld (vf27)
+  Vec3 ForcedFacing;         // +0x19c entity-space facing (td +0x38); nonzero: flight facing = target row 2
+  Vec3 WorldFacing;          // +0x1a8 ForcedFacing rotated by TargetWorld (vf27)
+  float TargetLocal[4][4];   // +0x1b4 Target in entity space: Target * TargetInv (vf43); 16-byte rows
+  float Target[4][4];        // +0x1f4 target transform: rows 0-2 rotation, row 3 position (TargetLocal * TargetWorld)
+  float LedgeT;              // +0x234 ledge parameter (td +0x58, 1e30 = none)
+  float LedgeOffset;         // +0x238 td +0x5c: vf43 moves the ledge point this far along the exit direction
+  uint32_t CustomActor;      // +0x23c CustomPointLaunch actor id (0xf981d0 of component 0xb1f88f0)
+  int32_t Bone;              // +0x240 td +0x44: >= 0 locator index on component 0xc24ffc0
+  uint32_t HeroComp1c;       // +0x244 hero component 0xb262970 +0x1c
   MotionWarp Warp;           // +0x248
   uint32_t Substate;         // +0x2e8 1, 2: flight rate from distance (StartFlying)
   uint8_t pad2ec[0x2f8 - 0x2ec];
   float FlyRateBase;         // +0x2f8
   float FlyRate;             // +0x2fc play rate of the fly clip with Substate 1, 2
-  uint8_t snapshot[0x384 - 0x300];  // +0x300 copy of +0x100..+0x183 at the plant (0x139d2b0)
-  uint8_t pad384[0x3c4 - 0x384];
-  float PlantedWorld[4][4];  // +0x3c4 hero world * TargetLocal at the plant
+  // Entity reference +0x300..+0x383: td +0x48 at OnEnter, the copy of +0x100..+0x183 at the plant (0x139d2b0).
+  uint32_t PlantHandle;      // +0x300
+  float PlantWorld[4][4];    // +0x304
+  float PlantInv[4][4];      // +0x344
+  float PlantedHero[4][4];   // +0x384 PlantedWorld * PlantWorld (vf27): the planted hero matrix in world space
+  float PlantedWorld[4][4];  // +0x3c4 hero world * TargetInv at the plant; PlantedHero * PlantInv (vf44)
   Vec3 EntryVel;             // +0x404
   Vec3 IntroVel;             // +0x410 velocity at the intro exit (0x13a1af0)
   float IntroAccelXZ;        // +0x41c
@@ -256,7 +264,8 @@ struct ZipToPointLaunch {
   float Intercept;           // +0x434 extra speed to catch a moving target (0x139e910)
   uint8_t IntroMoved;        // +0x438 1 in 0x13a2330, cleared at the start of vf32
   uint8_t Planted;           // +0x439 set by 0x139d2b0, cleared by 0x139e4c0
-  uint8_t pad43a[0x448 - 0x43a];
+  uint8_t pad43a[2];
+  Vec3 LedgeFacing;          // +0x43c SlerpDir(-ledge normal, toward the ledge point) (vf30 0x139baf0)
   Vec3 LocalOffset;          // +0x448 target offset in target space (with UseTargetForward)
   uint8_t UseTargetForward;  // +0x454 (0x13a5180): base exit direction = target row 2
   uint8_t pad455;
@@ -264,7 +273,7 @@ struct ZipToPointLaunch {
   uint8_t pad45e[2];
   float F460;                // +0x460 0.1 at StartFlying
   Vec3 ExitDir;              // +0x464 copy of the driver's exit direction (0x13a0630)
-  Vec3 ExitDirLocal;         // +0x470 ExitDir * WorldToLocal
+  Vec3 ExitDirLocal;         // +0x470 ExitDir * TargetLocal
   uint8_t pad47c[4];
   uint32_t Phase;            // +0x480 clip id of the current phase
   uint32_t PhaseIntro;       // +0x484 play rate 1.5
@@ -279,19 +288,20 @@ struct ZipToPointLaunch {
   float FlyMaxT;            // +0x4a8 fly phase time limit (1e30 at entry)
   float FlyMinT;             // +0x4ac fly clip time before the rate follows the time to target
   float F4b0;                // +0x4b0 -1 at entry; > 0 selects 0x13a2eb0 in the fly phase
-  float F4b4;                // +0x4b4
+  float F4b4;                // +0x4b4 fly clip root translation length (0x28cbd40)
   uint32_t PhaseApproach2;   // +0x4b8
-  uint8_t pad4bc[4];
+  float Approach2Time;       // +0x4bc PhaseApproach2 clip duration
   float AlignEnd;            // +0x4c0 Align blend end (layer time)
   uint32_t PhasePlanted;     // +0x4c4
-  uint8_t pad4c8[4];
+  float PlantedTime;         // +0x4c8 planted clip duration
   float PlantMinT;           // +0x4cc planted: window after this layer time
-  uint8_t pad4d0[8];
+  float F4d0, F4d4;          // +0x4d0 planted clip ranges 0xafea2dde (>= 0), 0x3bff28c9 (duration without)
   uint32_t PhaseWindow;      // +0x4d8
   float WindowMinT;          // +0x4dc
   uint8_t WindowAlt;         // +0x4e0 graph 0x5398d53b == 0xb5f3b93b at the last swap
   uint8_t WindowSwap;        // +0x4e1
-  uint8_t pad4e2[6];
+  uint8_t pad4e2[2];
+  uint32_t F4e4;             // +0x4e4 td +0x7c
   uint8_t F4e8;              // +0x4e8
   uint8_t pad4e9[0x4f8 - 0x4e9];
   uint32_t ObjFlags;         // +0x4f8 bits mirrored to [+0xf0]+0xa8 (StartFlying)
@@ -302,7 +312,17 @@ struct ZipToPointLaunch {
   uint8_t FaceTargetForward;  // +0x510 flight facing from target row 2; also folds the blend yaw
   uint8_t F511;
   uint8_t RootBackward;      // +0x512 FollowRoot in PhaseApproach2: back along the target forward
-  uint8_t pad513[0x540 - 0x513];
+  uint8_t F513, F514, F515, F516;  // +0x513..+0x516
+  uint8_t pad517[0x520 - 0x517];
+  // Clip events (vf29 0x139b950, 0x139ed80).
+  float EventTime;           // +0x520 event 0xc2b52c3b time (0.1)
+  uint32_t EventClip;        // +0x524 instance id of the clip with that event
+  float RangeTime;           // +0x528 range 0x430d2232 (0.15)
+  uint32_t RangeClip;        // +0x52c instance id of the clip with that range
+  uint8_t EventMode;         // +0x530 F515 ? 1 : 3, or the event payload +0x138
+  uint8_t pad531[3];
+  uint8_t EventData[8];      // +0x534 event payload +0x164
+  uint8_t pad53c[4];
 };
 static_assert(offsetof(ZipToPointLaunch, Warp) == 0x248 && offsetof(ZipToPointLaunch, Substate) == 0x2e8 &&
               offsetof(ZipToPointLaunch, PlantedWorld) == 0x3c4 && offsetof(ZipToPointLaunch, IntroAccelY) == 0x420 &&
@@ -313,6 +333,14 @@ static_assert(offsetof(ZipToPointLaunch, PhaseIntro2) == 0x48c && offsetof(ZipTo
 static_assert(sizeof(ZipToPointLaunch) == 0x540 && offsetof(ZipToPointLaunch, Target) == 0x1f4 &&
               offsetof(ZipToPointLaunch, UseTargetForward) == 0x454 && offsetof(ZipToPointLaunch, ExitDirLocal) == 0x470);
 static_assert(offsetof(ZipToPointLaunch, ZipTime) == 0x4a4 && offsetof(ZipToPointLaunch, AltSetup) == 0x4fc);
+static_assert(offsetof(ZipToPointLaunch, TargetWorld) == 0x104 && offsetof(ZipToPointLaunch, TargetInv) == 0x144 &&
+              offsetof(ZipToPointLaunch, LocalPoint) == 0x184 && offsetof(ZipToPointLaunch, WorldFacing) == 0x1a8 &&
+              offsetof(ZipToPointLaunch, TargetLocal) == 0x1b4 && offsetof(ZipToPointLaunch, HeroComp1c) == 0x244 &&
+              offsetof(ZipToPointLaunch, PlantHandle) == 0x300 && offsetof(ZipToPointLaunch, PlantInv) == 0x344 &&
+              offsetof(ZipToPointLaunch, PlantedHero) == 0x384 && offsetof(ZipToPointLaunch, F4e4) == 0x4e4 &&
+              offsetof(ZipToPointLaunch, F4d4) == 0x4d4 && offsetof(ZipToPointLaunch, F516) == 0x516 &&
+              offsetof(ZipToPointLaunch, EventTime) == 0x520 && offsetof(ZipToPointLaunch, EventData) == 0x534 &&
+              offsetof(ZipToPointLaunch, LedgeFacing) == 0x43c);
 static_assert(offsetof(ZipToPointLaunch, EntryVel) == 0x404 && offsetof(ZipToPointLaunch, Intercept) == 0x434 &&
               offsetof(ZipToPointLaunch, LocalOffset) == 0x448 && offsetof(ZipToPointLaunch, Phase) == 0x480 &&
               offsetof(ZipToPointLaunch, PhaseWindow) == 0x4d8 && offsetof(ZipToPointLaunch, FaceTargetForward) == 0x510 &&
@@ -449,6 +477,11 @@ void PhaseChange(ZipToPointLaunch& p, const Mat4& hero, anim::AnimGraph& g, Proc
 // TimeScale), vf35 ZipAnimVars(Phase), vf34, vf35 again when the phase changed, vf33 PlayRate, TargetNotify.
 void BatchStep(ZipToPointLaunch& p, float dt, anim::AnimGraph& g, ProcEngine& e);
 
+// (dx, 0, dz) normalized over XZ (max-component prescale); unchanged when both are 0.
+Vec3 DirXZ(float dx, float dz);
+// sqrt((s*z)^2 + (s*x)^2)*m, s = 1/m, 0 unless 0 < m.
+float LenXZ(float x, float z, float m);
+
 // ---- processor zip flight -----------------------------------------------------------------------
 
 // ZipSpeedSetup 0x139f910, main path (+0x4fc clear): writes Speed, Drag, SpeedFloor and Intercept from
@@ -480,7 +513,7 @@ struct MotionInputs {
 // ported here.
 void UpdateExitDir(ZipToPointLaunchLocal& d, ZipToPointLaunch& p, const MotionInputs& in);
 
-// 0x13a0630: processor ExitDir = dir, ExitDirLocal = dir * WorldToLocal.
+// 0x13a0630: processor ExitDir = dir, ExitDirLocal = dir * TargetLocal.
 void SetExitDir(ZipToPointLaunch& p, const Vec3& dir);
 
 // ---- launch velocity (CheckTransitions 0x13a5ae0, block 0x13a6149-0x13a6b4e) ----------------------

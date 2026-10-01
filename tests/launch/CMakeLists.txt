@@ -13,6 +13,7 @@ difftest(launch_frame frame_test.cpp)
 difftest(launch_gather gather_test.cpp)
 difftest(launch_post post_test.cpp)
 difftest(launch_proc proc_test.cpp)
+difftest(launch_penter penter_test.cpp)
 difftest(launch_warp warp_test.cpp)
 difftest(launch_driver driver_test.cpp)
 

@@ -26,15 +26,14 @@ constexpr float kOne = 1.0f;
 
 Vec3 TargetPos(const ZipToPointLaunch& p) { return {p.Target[3][0], p.Target[3][1], p.Target[3][2]}; }
 
-// sqrt((s*z)^2 + (s*x)^2)*m, s = 1/m, 0 unless 0 < m.
+}  // namespace
+
 float LenXZ(float x, float z, float m) {
   const float s = kOne / m;
   const float zs = z * s, xs = x * s;
   const float r = std::sqrt(zs * zs + xs * xs) * m;
   return 0.0f < m ? r : 0.0f;
 }
-
-}  // namespace
 
 void PlayRate(ZipToPointLaunch& p, anim::AnimGraph& g, ProcEngine& e) {
   const float dur = g.LayerDuration(0);
@@ -160,10 +159,10 @@ void ArrivePlanted(ZipToPointLaunch& p, const Mat4& H, anim::AnimGraph& g, ProcE
   g.Request(p.PhasePlanted, -1.0f);
   p.Phase = p.PhasePlanted;
   Mat4 local;
-  std::memcpy(&local, p.TargetLocal, sizeof local);
+  std::memcpy(&local, p.TargetInv, sizeof local);
   const Mat4 w = Mul(H, local);
   std::memcpy(p.PlantedWorld, &w, sizeof w);
-  std::memcpy(p.snapshot, &p.TargetHandle, sizeof p.snapshot);
+  std::memcpy(&p.PlantHandle, &p.TargetHandle, 0x84);
   p.Planted = 1;
   e.PlantedMessages();
 }
@@ -367,7 +366,7 @@ RootStep FollowRoot(const ZipToPointLaunch& p, const Mat4& hero, bool flag, Proc
 Mat4 PlantedTarget(const ZipToPointLaunch& p) {
   Mat4 a, b;
   std::memcpy(&a, p.PlantedWorld, sizeof a);
-  std::memcpy(&b, p.snapshot + 4, sizeof b);
+  std::memcpy(&b, p.PlantWorld, sizeof b);
   return Mul(a, b);
 }
 
