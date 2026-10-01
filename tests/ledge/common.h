@@ -25,6 +25,16 @@ inline std::span<const uint8_t> opt_dump(const ts::Call& c, int phase, const std
   std::abort();
 }
 
+// Address a dump was taken at (for size-0 dumps: the register value).
+inline uint64_t addr(const ts::Call& c, const char* label, int phase = 0) {
+  for (auto& def : c.hook->dumps)
+    if (def.phase == phase && def.label == label)
+      for (auto& d : (phase ? c.post : c.pre)->dumps)
+        if (d.id == def.id) return d.addr;
+  std::fprintf(stderr, "hook %s has no dump %s\n", c.hook->name.c_str(), label);
+  std::abort();
+}
+
 inline Vec3 v3(std::span<const uint8_t> d, size_t off = 0) {
   return {ts::at<float>(d, off), ts::at<float>(d, off + 4), ts::at<float>(d, off + 8)};
 }

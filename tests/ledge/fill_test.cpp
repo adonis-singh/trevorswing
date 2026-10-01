@@ -18,16 +18,6 @@ namespace {
 
 using Key = std::pair<uint64_t, uint64_t>;  // entry address, candidate index
 
-// Address a dump was taken at (for size-0 dumps: the register value).
-uint64_t addr(const ts::Call& c, const char* label, int phase = 0) {
-  for (auto& def : c.hook->dumps)
-    if (def.phase == phase && def.label == label)
-      for (auto& d : (phase ? c.post : c.pre)->dumps)
-        if (d.id == def.id) return d.addr;
-  std::fprintf(stderr, "hook %s has no dump %s\n", c.hook->name.c_str(), label);
-  std::abort();
-}
-
 ListConfig config(const ts::Call& c) {
   ListConfig cfg;
   std::memcpy(&cfg, c.pre_dump("cfg").data() + 8, sizeof(cfg));
