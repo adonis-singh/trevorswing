@@ -133,10 +133,6 @@ hook sal_ba00 1218a00
   pre  regs
   pre  proc   rcx 0x2d8
   post proc   @rcx 0x2d8
-hook sal_grab 1110150
-  pre  regs
-  pre  stk    rsp 0x40
-  post regs
 # Engine callees.
 hook sal_proc_425ee0 425ee0
   callers 121bc90-121ed00
@@ -1306,235 +1302,120 @@ hook sal_base_3678b70 3678b70
   post regs
   post rdx    @rdx 0x40
   post r8     @r8 0x40
-hook sal_grab_38a3d0 38a3d0
+# TransitionLedgeGrab 0x1110150 (HTM +0x2b0), reader tests/state/ledge_grab_test.cpp: the TM fields +0x6e0..+0x810
+# (basis, +0x760 dir, +0x7c0..+0x802 bits, +0x7fe cache), the mover (+0x70 height, +0x78 radius, +0x380 ground,
+# +0x45f), the cache pointers it tests (+0x1c0, +0x270, +0x2f8), SSM +0xe38 and the two globals; then each engine
+# callee with the arguments and results the port's LedgeGrabWorld needs, including the TM virtuals +0x300
+# (0x1113130 mount) and +0x610 (0x112a1f0 TransitionWallRunLedge) and the SSM request vf+0x50 0x3676d30.
+hook sal_grab 1110150
+  pre  regs
+  pre  tm     rcx+0x6e0 0x130
+  pre  mover  [[rcx+0x658]+0xf8]+0x70 0x10
+  pre  ground [[rcx+0x658]+0xf8]+0x380 4
+  pre  m45f   [[rcx+0x658]+0xf8]+0x45f 1
+  pre  f1c0   [rcx+0x658]+0x1c0 8
+  pre  hunter [rcx+0x658]+0x270 8
+  pre  ntvc   [rcx+0x658]+0x2f8 8
+  pre  e38    [rcx+0x50]+0xe38 1
+  pre  g181c  img+0x99c181c 4
+  pre  g7a90  img+0x99e7a90 4
+  post regs
+  post f7fe   @rcx+0x7fe 1
+hook sal_grab_ntv 33ddbe0
+  callers 1110150-11110a0
+  post regs
+hook sal_grab_pressed 1056720
   callers 1110150-11110a0
   pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
   post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_44d1e0 44d1e0
+hook sal_grab_cfg 107e070
+  callers 1110150-11110a0
+  post cfg    rax+0x38 0x30
+hook sal_grab_query f9ede0
   callers 1110150-11110a0
   pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
+  pre  q      r8 0xa4
   post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_f9b220 f9b220
+  post hit    @r9 0x28
+hook sal_grab_path 29becd0
   callers 1110150-11110a0
   pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
   post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_f9ede0 f9ede0
+  post bits   rax+0x78 4
+hook sal_grab_fromhit fa51b0
+  callers 1110150-11110a0
+  pre  hit    rdx 0x28
+  post ref    @rcx 0x44
+hook sal_grab_walk0 fa9000
   callers 1110150-11110a0
   pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
+  pre  ref    rcx 0x44
   post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_fa29b0 fa29b0
+  post ref    @rcx 0x44
+  post walked [@rsp+0x28] 4
+hook sal_grab_walk1 fa90f0
   callers 1110150-11110a0
   pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
+  pre  ref    rcx 0x44
   post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_fa51b0 fa51b0
+  post ref    @rcx 0x44
+  post walked [@rsp+0x28] 4
+hook sal_grab_walkon fa54e0
   callers 1110150-11110a0
   pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
+  pre  ref    rcx 0x44
+  post ref    @rcx 0x44
+hook sal_grab_resolve 34d2d20
+  callers 1110150-11110a0
+  pre  h      rcx 8
   post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_fa54e0 fa54e0
+hook sal_grab_actor 34d2ae0
+  callers 1110150-11110a0
+  post out    @rcx 8
+hook sal_grab_standing fa9840
   callers 1110150-11110a0
   pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
+  pre  ref    rcx 0x44
   post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_fa9000 fa9000
+hook sal_grab_hang 10ba5a0
+  callers 1110150-11110a0
+  pre  point  rdx 0xc
+  pre  side   r8 0xc
+  post regs
+hook sal_grab_flag f9b220
   callers 1110150-11110a0
   pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
   post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_fa90f0 fa90f0
+hook sal_grab_wrl 112a1f0
   callers 1110150-11110a0
   pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
+  pre  ref    rdx 0x44
+  pre  stk    rsp+0x28 8
   post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_fa9840 fa9840
+hook sal_grab_capsule 2c00950
+  callers 1110150-11110a0
+  pre  from   r8 0xc
+  pre  to     r9 0xc
+  pre  radius rsp+0x28 4
+  post regs
+hook sal_grab_hitpos 2bf1a40
   callers 1110150-11110a0
   pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_1056720 1056720
+  post pos    rax 0xc
+hook sal_grab_entityid 34d2e50
+  callers 1110150-11110a0
+  pre  h      rcx 8
+  post id     rax 4
+hook sal_grab_mount 1113130
   callers 1110150-11110a0
   pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
+  pre  data   rdx 0x48
   post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_1056b90 1056b90
+hook sal_grab_req 3676d30
   callers 1110150-11110a0
   pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
+  pre  data   r8 0x70
   post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_107e070 107e070
+hook sal_grab_consume 1056b90
   callers 1110150-11110a0
   pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_10ba5a0 10ba5a0
-  callers 1110150-11110a0
-  pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_121c460 121c460
-  callers 1110150-11110a0
-  pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_121ed20 121ed20
-  callers 1110150-11110a0
-  pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_29becd0 29becd0
-  callers 1110150-11110a0
-  pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_2bcdee0 2bcdee0
-  callers 1110150-11110a0
-  pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_2bd6b90 2bd6b90
-  callers 1110150-11110a0
-  pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_2bd6bc0 2bd6bc0
-  callers 1110150-11110a0
-  pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_2bd6cd0 2bd6cd0
-  callers 1110150-11110a0
-  pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_2be4170 2be4170
-  callers 1110150-11110a0
-  pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_2bf1a40 2bf1a40
-  callers 1110150-11110a0
-  pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_2c00950 2c00950
-  callers 1110150-11110a0
-  pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_33ddbe0 33ddbe0
-  callers 1110150-11110a0
-  pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_34d2ae0 34d2ae0
-  callers 1110150-11110a0
-  pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_34d2d20 34d2d20
-  callers 1110150-11110a0
-  pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_34d2e50 34d2e50
-  callers 1110150-11110a0
-  pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
-hook sal_grab_506fc9b 506fc9b
-  callers 1110150-11110a0
-  pre  regs
-  pre  rdx    rdx 0x40
-  pre  r8     r8 0x40
-  post regs
-  post rdx    @rdx 0x40
-  post r8     @r8 0x40
