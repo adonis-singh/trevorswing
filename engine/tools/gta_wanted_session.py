@@ -9,7 +9,8 @@ Square with the player invincible:
   wanted_crime  no stars, REPORT_CRIME twice, then the run pad
   wanted_shoot  no stars, a pistol fired 16 times among the pedestrians, then 25 s standing (gta-re/pads/wanted/shoot.pad)
 
-into data/recordings/gta/<name>, then stops the game. Exit code 3 if another agent holds the lock.
+into data/recordings/gta/<name>, then stops the game. Before the recordings it runs engine/tools/audio_peek.py.
+Exit code 3 if another agent holds the lock.
 
   python3 engine/tools/gta_wanted_session.py [name ...]
 """
@@ -71,6 +72,7 @@ def main():
         session.start(False)
         for s in SPECS:
             print(s, ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec")), flush=True)
+        subprocess.run([sys.executable, str(REPO / "engine/tools/audio_peek.py")], check=True)
         print("god 1 ->", gtactl.send("god 1"), flush=True)
         print("maxwanted 5 ->", gtactl.send("maxwanted 5"), flush=True)
         for n in names:
