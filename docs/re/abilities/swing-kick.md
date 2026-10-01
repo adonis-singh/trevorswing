@@ -35,6 +35,13 @@ Player text: hold Melee while swinging to kick an enemy at the end of the swing.
   WAMGraphInstanceManager's component handles, +0x1c, at picker +0x54 / +0x58), `HeroStateMeleeTweakSync`
   vf13 0x1256430 (OnExit: hunter reset 0xf3d7a0) and vf27 0x1257030, `HeroStateMeleeIronWhiplash` vf13 0x124de60,
   `Hero::HeroLocal` vf0 0xf00800, and helpers 0x124e490..0x125b22d of the melee states.
+- `HeroStateMeleeTweakSync` vf27 0x1257030 (per frame) sets the warp target +0x50c from mode +0x574 (0: the target
+  object's position; 1/2: the hero position plus the heading at +0x144 scaled by +0x5b8, height from the anim root),
+  runs the warp 0x1258660 (when +0x57c <= 0) or 0x1258e10, and with +0x570 == 1 points the hunter at the enemy
+  (0xf3d8f0 with the target handle +0x13c, or 0xf3d860 with the point +0x524). TweakSync is a general
+  motion-warped melee state; the swing kick is the mode with the hunter.
+- Range (`heromeleeconfig.config` SwingKickMeleeRange): MaxRangeXZ 9 m, MaxRangeBottom −10 m, snap angle 70° at max
+  range and 90° at min range, IgnoreAngleRange 2.
 - So the swing kick is a melee attack that the WAM combat graph picks against an enemy (tag `kSwingKick`), and it
   plays in `HeroStateMeleeTweakSync` using an anchor from the hunter. It is not a branch of the swing state
   machine. It needs an enemy target, and no recording so far has one (no session has `sk_issue` calls).
