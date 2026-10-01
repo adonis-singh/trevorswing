@@ -113,6 +113,14 @@ clamps (angle - 5) * 0.025 with the angle in radians and is always 0. The distan
 The fit goes before the first entry it beats and the last entry falls off; see `InsertTarget` in msm2/freerun.h
 for the comparison. It writes the priority into the target at +0x2c.
 
+MarkupTarget (0x10a0a70) makes a one-entry list from a markup component (0xb1f0c00): of the given entity, else of
+the tracker's target (0xf2fde0 on [cache+0x250]), else of the kept fit's entity while +0x41 is set. Of the
+markup's linked entities (0xf0f1e0 / 0xf0f150), the one whose flat direction from the hero is nearest the stick
+wins, within 90 degrees unless markup +0x131 is set. A link with a LedgePath (0xb1f8b70) on a kind 4 path object
+is placed at its curve middle (t 0.5, through the object's matrix), any other at its position (t 0). The target
+faces the ledge direction (LedgeRef_Build at t), turned around (and +0x3c set) when that points away from the
+hero; markup bytes are {+0x12e == 0, +0x12f, +0x130, +0x131}. Oracle: freerun_targets_oracle.
+
 The decompile prints `comiss a, b; ja skip` and `jae skip` as `if (a <= b)` and `if (a < b)`, which inverts the
 NaN case: the original lets NaN through these tests. The candidate lateral and dy tests, the 0.3 m test and all
 four pair tests are of this kind; the oracles feed NaN, infinity and -0 to catch it.

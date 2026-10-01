@@ -314,6 +314,28 @@ static_assert(sizeof(TargetRank) == 0x10);
 bool InsertTarget(const FreeRunTargeting& h, const FreeRunConfig& cfg, const FitRequest& rq, FitTarget* list,
                   TargetRank* ranks, uint32_t cap, uint32_t* count, const FitResult& r);
 
+// The engine calls of MarkupTarget. Entities are opaque pointers.
+struct MarkupWorld {
+  virtual uint64_t trackerTarget() = 0;                            // 0xf2fde0([cache+0x250])
+  virtual uint64_t fitEntity(const FitTarget& t) = 0;              // 0x28a8970(&t)
+  virtual uint64_t markup(uint64_t entity, uint8_t bytes[4]) = 0;  // component 0xb1f0c00 (0 without), +0x12e..+0x131
+  virtual uint32_t linkCount(uint64_t markup) = 0;                 // 0xf0f1e0
+  virtual uint64_t link(uint64_t markup, uint32_t i) = 0;          // 0xf0f150
+  virtual Vec3 position(uint64_t entity) = 0;                      // [0x378800(entity)]
+  // With the LedgePath component 0xb1f8b70 and a kind 4 path object [entity] (+0x5f): its matrix (+0) and its curve
+  // point at 0.5 (0x310f440 on +0x80).
+  virtual bool ledgeMid(uint64_t entity, Mat4* m, Vec3* local) = 0;
+  virtual uint32_t entityId(uint64_t entity) = 0;                  // (+8 & 0x7ff) << 20 | (+0xc & 0xfffff)
+  virtual Vec3 ledgeDir(uint64_t entity, float t) = 0;             // LedgeRef_Build 0xfa5300(0x34d2b10(entity), t) +0x10
+};
+
+// 0x10a0a70: the target the markup of entity names (else of the tracker's target, else of the kept fit while it is
+// clear). Of its linked entities, the one whose flat direction from origin is nearest the stick (within 90 degrees
+// unless markup +0x131) becomes out[0] with *count = 1: at its ledge middle (t 0.5) or its position, facing the
+// ledge direction turned away from the hero. False (out untouched) without one.
+bool MarkupTarget(const FreeRunTargeting& h, const Vec3& origin, uint64_t entity, FitTarget* out, uint32_t* count,
+                  MarkupWorld& w);
+
 // The engine reads of 0x10a3a50.
 struct ScoreWorld : ledge::RefLookup {
   // The markup component (ClassInfo 0xb1f0c00) of the entity the handle resolves to: +0x1c and +0x133. False

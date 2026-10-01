@@ -456,6 +456,58 @@ bool InsertTarget(const FreeRunTargeting& h, const FreeRunConfig& cfg, const Fit
   return false;
 }
 
+bool MarkupTarget(const FreeRunTargeting& h, const Vec3& origin, uint64_t entity, FitTarget* out, uint32_t* count,
+                  MarkupWorld& w) {
+  if (!entity) entity = w.trackerTarget();
+  if (!entity) {
+    if (!h.fit.clear) return false;
+    entity = w.fitEntity(h.fit);
+    if (!entity) return false;
+  }
+  uint8_t bytes[4];
+  const uint64_t markup = w.markup(entity, bytes);
+  if (!markup) return false;
+  sf limit = bytes[3] == 0 ? sf(1.57079637f) : sf(1e30f);
+  const uint32_t n = w.linkCount(markup);
+  if (!n) return false;
+  uint64_t best = 0;
+  float bestT = 0.0f;
+  Vec3 bestP{};
+  for (uint32_t i = 0; i < n; ++i) {
+    const uint64_t e = w.link(markup, i);
+    if (!e) continue;
+    Vec3 p = w.position(e);
+    float t = 0.0f;
+    Mat4 m;
+    Vec3 l;
+    if (w.ledgeMid(e, &m, &l)) {
+      t = 0.5f;
+      const sf x = l.x, y = l.y, z = l.z;
+      p = {float((y * m.r[1].x + x * m.r[0].x) + (z * m.r[2].x + m.r[3].x)),
+           float((y * m.r[1].y + x * m.r[0].y) + (z * m.r[2].y + m.r[3].y)),
+           float((y * m.r[1].z + x * m.r[0].z) + (z * m.r[2].z + m.r[3].z))};
+    }
+    const sf angle = AngleBetween(FlatDir(sf(p.x) - origin.x, sf(p.z) - origin.z), h.stickDir);
+    if (angle >= limit) continue;
+    best = e, bestT = t, bestP = p, limit = angle;
+  }
+  if (!best) return false;
+  const Vec3 rd = w.ledgeDir(best, bestT);
+  const Vec3 f = FlatDir(sf(bestP.x) - origin.x, sf(bestP.z) - origin.z);
+  const bool reversed = sf(rd.z) * f.z + sf(rd.x) * f.x > sf(0.0f);
+  *out = {};
+  out->entity = w.entityId(best);
+  out->point = bestP;
+  out->t = bestT;
+  out->facing = reversed ? Vec3{float(-sf(rd.x)), float(-sf(rd.y)), float(-sf(rd.z))} : rd;
+  out->found = out->clear = 1;
+  out->reversed = reversed;
+  out->markup[0] = bytes[0] == 0;
+  out->markup[1] = bytes[1], out->markup[2] = bytes[2], out->markup[3] = bytes[3];
+  *count = 1;
+  return true;
+}
+
 bool ClearOfLedgesBeyond(const FreeRunTargeting& h, const FitRequest& rq, FitTarget& t) {
   t.flag42 = 0;
   t.blockAlong = 1e30f;
