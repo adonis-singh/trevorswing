@@ -2,21 +2,28 @@
 
 ## Handoff
 
-- **State (2026-10-01 04:20, swarm agent engine-world):** owner of engine collision, the traversal host in the
-  engine (`tse_game`), the player ped (import, skinning, outfit) and rage clip evaluation. The renderer went to
-  engine-render (board 03:44); the notes below from 09-30 about it are history.
+- **State (2026-10-01 07:45, swarm agent engine-world):** owner of engine collision, the traversal host in the
+  engine (`tse_game`), the player ped (import, skinning, outfit, GTA ped physics) and rage clip evaluation.
+- **GTA ped physics (PENDING 3b, `docs/re-gta/ped-physics.md`):** ProcessPhysics 0x1b67620 (`1b67620.inc`, 90
+  functions) and the write-back 0x1b42d00 (`1b42d00.inc`) are lift.py translations of the executed instructions;
+  `tse_ped_dump_trace <rec> <dump> --snap <snap> --lifted [--hook pp_post]` shows them byte-equal to the exe on all
+  4,471 / 4,668 calls of the 05:58 ew_* recordings. The pieces are also replayed against the recordings by
+  `tse_ped_replay` (pre-step, desired velocity / angular velocity, apply, collider job: all PASS but 10 turns
+  pre-steps). Regenerate: `.agent/swarm/engine-world/pplift.sh` / `postlift.sh` (lift.py command lines, the
+  executed sets and `--site` lists come from `tse_ped_dump_trace --trace` + `ppsites.py`; copies of the command
+  lines are on line 2 of each .inc).
+- **Open:** the force the simulator adds between ProcessPhysics and the job (gravity -950.6 N z, an x/y force);
+  CPed vf +0x378 0x1b50640 (post-sim ground state, hook pp_ground); the inputs list for an engine-built ped image
+  (`tse_ped_dump_trace --access`, `engine/tools/access_{summary,paths}.py`); the engine host itself.
+- **GTA session queued** (`.agent/swarm/engine-world/gtawait.sh engine-render`, log `gtasession.log`):
+  `engine/tools/gta_ew_session.py` re-records ew_* with the new pp_process/pp_post/pp_ground dumps, fetches the
+  snapshot, then runs write watchpoints on the collider force. After it: rerun the --lifted comparisons, the
+  original-vs-recording comparison (tracer without --lifted now has the dumps it lacked), tse_ped_replay, trace and
+  translate pp_ground.
 - **Rage clip evaluation, exact (`tse_clip_oracle <clips.tsc> <GTA5_Enhanced.dump.exe>`):** channel evaluator
-  0x1d280a0 (`evalClipOps`, hand port), mover sampler 0x1d379e0 (`moverAt`, hand port), mover delta 0x1d36810
-  (`moverDelta`) and mover extraction 0x15c7340 (`extractMover`), the last two machine-translated by
-  `engine/tools/lift.py` into `engine/src/core/lifted/*.inc` (regenerate with the command on line 2 of each file).
-  ClipSet keeps every animation in rage's in-memory crAnimation layout (`ClipSet::rage`) for these functions.
-- **Next:** clip time mapping and the motion-tree compose (frame write 0x1d354f0 stores the mover delta as is; the
-  extractor's sqrt(2) scaling is only its way to get the 2xy-type rotation-matrix terms, the frame holds plain
-  quaternions); blend of the network's clips. Inputs
-  wait for gta-re: `gta-re/hook/specs/clipeval.spec` in the ts_* re-record and `engine/tools/gta_framewatch.py`
-  (writers of the player's mover DOFs). rays2 + outfit session (`engine/tools/gta_rays.py`, `gta_outfit.py`)
-  waits for a boot that works.
-- **Engine-only build:** `cmake --build build/engine-world` (configured from the top level).
+  0x1d280a0, mover sampler 0x1d379e0, mover delta 0x1d36810, mover extraction 0x15c7340 (PENDING 3a). Next there:
+  clip time mapping and the motion-tree compose, waiting for gta-re's clipeval recordings.
+- **Engine-only build:** `cmake --build build/ew --target <t>` (configured from the top level).
 
 ## 2026-10-01 — rage clip evaluation, lifter
 
