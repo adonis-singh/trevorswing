@@ -222,7 +222,7 @@ static_assert(sizeof(Clip) == 28);
 struct ClipAnim {
     float start, end, rate, duration;
     uint32_t frames, frameLimit;  // crAnimation +0x14 frames, +0x16 frames per sequence
-    uint32_t flags;               // crAnimation +0x11; bit 0: sequences carry root motion refs
+    uint32_t flags;               // crAnimation +0x10 | +0x11 << 8; 0x10: has a mover, 0x100: sequences carry root motion refs
     uint32_t seqStart, seqCount, trackStart, trackCount, pad;
 };
 static_assert(sizeof(ClipAnim) == 48);

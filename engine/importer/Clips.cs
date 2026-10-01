@@ -117,7 +117,7 @@ sealed class ClipImport
             }
         }
         anims.F(start); anims.F(end); anims.F(rate); anims.F(a.Duration);
-        anims.U(a.Frames); anims.U(a.SequenceFrameLimit); anims.U(a.Unknown_11h);
+        anims.U(a.Frames); anims.U(a.SequenceFrameLimit); anims.U(a.Unknown_10h | (uint)a.Unknown_11h << 8);
         anims.U(sstart); anims.U((uint)seqs.Count - sstart); anims.U(tstart); anims.U((uint)bones.Length); anims.U(0);
         anims.End();
     }

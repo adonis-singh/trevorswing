@@ -169,7 +169,7 @@ AnimFrame ClipSet::frameAt(const fmt::ClipAnim& a, float t) const {
 }
 
 bool ClipSet::mover(const fmt::ClipAnim& a, float t, float rot[4], float trans[4]) const {
-    if (!(a.flags & 1)) fatal("mover: animation without root motion refs (0x1d379e0 generic path not ported)");
+    if (!(a.flags & 0x100)) fatal("mover: animation without root motion refs (0x1d379e0 generic path not ported)");
     AnimFrame af = frameAt(a, t);
     const uint8_t* seq = seqData(a, af.seq);
     alignas(16) float q[4] = {0, 0, 0, 1}, p[4] = {0, 0, 0, 0};

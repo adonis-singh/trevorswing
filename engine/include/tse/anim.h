@@ -42,7 +42,7 @@ public:
     const uint8_t* seqData(const fmt::ClipAnim& a, uint32_t seq) const { return seqData_ + seqs_[a.seqStart + seq].offset; }
     // Ops of track `track` (index into the animation's tracks) in sequence `seq`.
     std::span<const fmt::ClipOp> ops(const fmt::ClipAnim& a, uint32_t seq, uint32_t track) const;
-    // Mover at animation time t from the sequence's root motion refs (0x1d379e0, flags bit 0 path): rotation
+    // Mover at animation time t from the sequence's root motion refs (0x1d379e0, flags 0x100 path): rotation
     // quaternion xyzw (identity when absent) and translation (zero when absent). False when the sequence has no refs.
     bool mover(const fmt::ClipAnim& a, float t, float rot[4], float trans[4]) const;
 

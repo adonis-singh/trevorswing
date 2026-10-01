@@ -76,11 +76,11 @@ int main(int argc, char** argv) {
                     }
             }
         }
-        if (!(a.flags & 1)) continue;
+        if (!(a.flags & 0x100)) continue;
         RageAnim ra{};
         std::vector<const uint8_t*> seqPtrs(a.seqCount);
         for (uint32_t s = 0; s < a.seqCount; s++) seqPtrs[s] = clips.seqData(a, s);
-        ra.b[0x11] = static_cast<uint8_t>(a.flags);
+        ra.b[0x10] = static_cast<uint8_t>(a.flags), ra.b[0x11] = static_cast<uint8_t>(a.flags >> 8);
         uint16_t frames = static_cast<uint16_t>(a.frames), limit = static_cast<uint16_t>(a.frameLimit), count = static_cast<uint16_t>(a.seqCount);
         std::memcpy(ra.b + 0x14, &frames, 2), std::memcpy(ra.b + 0x16, &limit, 2), std::memcpy(ra.b + 0x18, &a.duration, 4);
         const uint8_t** arr = seqPtrs.data();
