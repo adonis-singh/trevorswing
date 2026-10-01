@@ -2,10 +2,12 @@
 // gta_held_step.py) holds the game's thread at the call's entry, reads every page the original code needs into
 // pre.bin (rounds of --missing), then holds the call at its return and reads the same pages again into post.bin. Here
 // both runs start from pre.bin in the mapped dump (gta_dump.h) with the given job count / inline flag pairs forced to
-// the serial path: the original code, then the translation. Their TLS slots point at the held thread's TLS block (the
-// hook's 8-byte pre dump tls_block, `[teb+0x58]+8*w[img+0x2e97518]`), whose pages are read like the heap's.
-// Reported: the words where the translation's memory differs from the original's, and the words the original wrote
-// that differ from post.bin.
+// the serial path: the original code, then the translation, on the game's stack (mapStack). Their TLS slots point at
+// the held thread's TLS block (the hook's 8-byte pre dump tls_block, `[teb+0x58]+8*w[img+0x2e97518]`), whose pages
+// are read like the heap's. The original runs twice, on two fills of the stack below its entry rsp; the words that
+// differ between the two came from stack memory the call read before writing. Reported: the words where the
+// translation's memory differs from the original's on the same fill, and the original's other writes that differ
+// from post.bin.
 //   <test> <dir> [--missing out] [--trace out]
 // <dir>: the recording (its last call of the hook is the held one), pre.bin and post.bin ({u64 live page, u64 1 if
 // unreadable in the game, 4096 bytes} each). --missing out: only the original run; the pages it needed outside
@@ -13,8 +15,10 @@
 // call targets in the image to out.icalls ("SITE rva TARGET", for engine/tools/traffic/icall_sites.py).
 // One test per binary: it defines the lift.py runtime hooks (G, liftCode, liftBadTarget, liftUnreached).
 #pragma once
+#include <cerrno>
 #include <csetjmp>
 #include <csignal>
+#include <cstddef>
 #include <functional>
 #include <set>
 #include <ucontext.h>
@@ -211,8 +215,104 @@ inline std::string stopReason(int code) {
     return b;
 }
 
-// Words of a that differ from b, printed up to `show`; returns the count.
-inline size_t diff(const char* what, const Memory& a, const Memory& b, const Memory* only, size_t show) {
+// The call runs at the game's entry rsp. Below it, the stack is ours: kStackBelow bytes mapped where pre.bin has
+// no page and filled with a pattern for each run (the game's held thread has the hook's frames there); the page
+// holding the entry rsp, with the caller's frames above it, comes from the game like any heap page. Memory below
+// the entry rsp, the return address slot and the shadow space are dead after the return and left out of every diff.
+constexpr uint64_t kStackBelow = 0x100000;
+inline uint64_t g_entryRsp = 0;
+
+inline void mapStack() {
+    for (uint64_t p = (g_entryRsp & ~0xfffull) - kStackBelow; p < (g_entryRsp & ~0xfffull); p += 0x1000)
+        if (mmap((void*)p, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) ==
+            MAP_FAILED && errno != EEXIST) {
+            std::fprintf(stderr, "cannot map the stack page %#lx\n", (unsigned long)p);
+            std::exit(2);
+        }
+}
+
+inline void fillStack(uint64_t seed) {
+    for (uint64_t a = (g_entryRsp & ~0xfffull) - kStackBelow; a < (g_entryRsp & ~7ull); a += 8) {
+        seed ^= seed << 13, seed ^= seed >> 7, seed ^= seed << 17;
+        *(uint64_t*)a = seed;
+    }
+}
+
+inline bool dead(uint64_t a) { return a >= (g_entryRsp & ~0xfffull) - kStackBelow && a < g_entryRsp + 0x28; }
+
+// Jumps to fn with every register of *regs, rsp included ([rsp] gets the return address), and comes back on the
+// host's stack with the host's callee-saved registers.
+extern "C" void heldEnter(const ts::Regs* regs, uint64_t fn);
+asm(R"(
+    .intel_syntax noprefix
+    .data
+    .balign 8
+heldHostRsp: .quad 0
+heldFn: .quad 0
+    .text
+    .globl heldEnter
+heldEnter:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov [rip + heldHostRsp], rsp
+    mov [rip + heldFn], rsi
+    mov r11, rdi
+    mov rsp, [r11 + 288]
+    lea rax, [rip + heldBack]
+    mov [rsp], rax
+    movdqu xmm0, [r11 + 0]
+    movdqu xmm1, [r11 + 16]
+    movdqu xmm2, [r11 + 32]
+    movdqu xmm3, [r11 + 48]
+    movdqu xmm4, [r11 + 64]
+    movdqu xmm5, [r11 + 80]
+    movdqu xmm6, [r11 + 96]
+    movdqu xmm7, [r11 + 112]
+    movdqu xmm8, [r11 + 128]
+    movdqu xmm9, [r11 + 144]
+    movdqu xmm10, [r11 + 160]
+    movdqu xmm11, [r11 + 176]
+    movdqu xmm12, [r11 + 192]
+    movdqu xmm13, [r11 + 208]
+    movdqu xmm14, [r11 + 224]
+    movdqu xmm15, [r11 + 240]
+    mov rax, [r11 + 256]
+    mov rcx, [r11 + 264]
+    mov rdx, [r11 + 272]
+    mov rbx, [r11 + 280]
+    mov rbp, [r11 + 296]
+    mov rsi, [r11 + 304]
+    mov rdi, [r11 + 312]
+    mov r8, [r11 + 320]
+    mov r9, [r11 + 328]
+    mov r10, [r11 + 336]
+    mov r12, [r11 + 352]
+    mov r13, [r11 + 360]
+    mov r14, [r11 + 368]
+    mov r15, [r11 + 376]
+    mov r11, [r11 + 344]
+    jmp [rip + heldFn]
+heldBack:
+    mov rsp, [rip + heldHostRsp]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+    .att_syntax prefix
+)");
+static_assert(offsetof(ts::Regs, rax) == 256 && offsetof(ts::Regs, rsp) == 288 && offsetof(ts::Regs, r15) == 376);
+
+// Words of a that differ from b, printed up to `show`; returns the count. With only: the words where a also differs
+// from only; with except: not the words where a differs from except.
+inline size_t diff(const char* what, const Memory& a, const Memory& b, const Memory* only, size_t show,
+                   const Memory* except = nullptr) {
     size_t n = 0;
     for (auto& [p, wa] : a) {
         auto ib = b.find(p);
@@ -223,9 +323,16 @@ inline size_t diff(const char* what, const Memory& a, const Memory& b, const Mem
             if (io == only->end()) continue;
             wo = &io->second;
         }
+        const Memory::mapped_type* we = nullptr;
+        if (except) {
+            auto ie = except->find(p);
+            if (ie != except->end()) we = &ie->second;
+        }
         for (uint32_t o = 0; o < 0x1000; o += 4) {
+            if (dead(p + o)) continue;
             if (std::memcmp(wa.data() + o, ib->second.data() + o, 4) == 0) continue;
             if (wo && std::memcmp(wo->data() + o, wa.data() + o, 4) == 0) continue;
+            if (we && std::memcmp(we->data() + o, wa.data() + o, 4) != 0) continue;
             if (n++ < show) {
                 uint32_t x, y;
                 std::memcpy(&x, wa.data() + o, 4), std::memcpy(&y, ib->second.data() + o, 4);
@@ -236,14 +343,17 @@ inline size_t diff(const char* what, const Memory& a, const Memory& b, const Mem
     return n;
 }
 
-// The call under test. setup runs once after the images are mapped (import slots, the translation's TEB); original
-// and translation each run the call on the registers of the held call; placed (optional) runs each time the pages
-// are placed, before the first snapshot and both runs. A call without a translation yet (lifted from
-// its --trace) runs only --missing and --trace.
+// The call under test. setup runs once after the images are mapped (import slots, the translation's TEB). The
+// original is the function at rva, entered with every register of the held call; the translation runs the call on
+// those registers, at the entry rsp r.rsp (lift.py --rsp-arg) for the stack below it to match. placed (optional)
+// runs each time the pages are placed, before the first snapshot and every run. A call without a translation yet
+// (lifted from its --trace) runs only --missing and --trace.
 struct Call {
     const char* hook;
     std::vector<std::pair<uint64_t, uint64_t>> serial;  // job count (u32 = 0) / inline flag (u8 = 1) rvas
-    std::function<void(const ts::Regs&)> setup, original, translation;
+    std::function<void(const ts::Regs&)> setup;
+    uint64_t rva;
+    std::function<void(const ts::Regs&)> translation;
     std::function<void()> placed;  // after the pages are placed for each run (code of other modules in pre.bin)
 };
 
@@ -302,20 +412,34 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     call.setup(r);
     std::printf("%s: %zu pages\n", call.hook, pre.size());
 
+    ts::Regs entry = r;
+    for (uint64_t* q = &entry.rax; q <= &entry.r15; ++q)
+        if (in_live(*q)) *q = *q - g_live + g_exe.base;
+    g_entryRsp = r.rsp;
+    // Each run starts from pre.bin with the stack below the entry rsp filled from seed.
+    auto run = [&](uint64_t seed, const std::function<void()>& body) {
+        place(pre);
+        if (call.placed) call.placed();
+        fillStack(seed);
+        int code = sigsetjmp(g_callJmp, 1);
+        if (code == 0) {
+            alarm(traceOut ? kTraceCallSeconds : kCallSeconds);
+            body();
+        }
+        alarm(0);
+        return code;
+    };
+    auto original = [&] {
+        if (traceOut) asm volatile("pushfq\n orq $0x100, (%%rsp)\n popfq" ::: "cc", "memory");
+        heldEnter(&entry, g_exe.base + call.rva);
+        if (traceOut) asm volatile("pushfq\n andq $-0x101, (%%rsp)\n popfq" ::: "cc", "memory");
+    };
     place(pre);
     if (call.placed) call.placed();
     const Memory before = takeDown(pre);
-    place(pre);
-    if (call.placed) call.placed();
+    mapStack();
     if (traceOut) g_trace = (uint8_t*)calloc(g_exe.size / 8 + 1, 1);
-    int code = sigsetjmp(g_callJmp, 1);
-    if (code == 0) {
-        alarm(traceOut ? kTraceCallSeconds : kCallSeconds);
-        if (traceOut) asm volatile("pushfq\n orq $0x100, (%%rsp)\n popfq" ::: "cc", "memory");
-        call.original(r);
-        if (traceOut) asm volatile("pushfq\n andq $-0x101, (%%rsp)\n popfq" ::: "cc", "memory");
-    }
-    alarm(0);
+    int code = run(2, original);
     if (code) std::printf("original: %s\n", stopReason(code).c_str());
     const Memory orig = takeDown(pre);
     if (missingOut) {
@@ -345,14 +469,13 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         return 1;
     }
 
-    place(pre);
-    if (call.placed) call.placed();
-    code = sigsetjmp(g_callJmp, 1);
-    if (code == 0) {
-        alarm(kCallSeconds);
-        call.translation(r);
+    code = run(1, original);
+    const Memory otherStack = takeDown(pre);
+    if (code) {
+        std::printf("original on another stack fill: %s\n", stopReason(code).c_str());
+        return 1;
     }
-    alarm(0);
+    code = run(2, [&] { call.translation(entry); });
     const Memory lifted = takeDown(pre);
     if (code) {
         std::printf("translation: %s\n", stopReason(code).c_str());
@@ -367,11 +490,26 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         rebase(v.data(), 0x1000, p.live);
     }
     size_t written = diff("written", orig, before, nullptr, 0);
+    size_t fromStack = diff("from the stack", orig, otherStack, nullptr, 0);
     size_t liftDiff = diff("translation vs original", lifted, orig, nullptr, 20);
-    size_t gameDiff = diff("original vs game, written", orig, post, &before, 20);
-    std::printf("%s: original wrote %zu words; translation differs from the original in %zu, the original from the "
-                "game in %zu of its writes\n",
-                call.hook, written, liftDiff, gameDiff);
+    size_t gameDiff = diff("original vs game, written", orig, post, &before, 20, &otherStack);
+    size_t elsewhere = 0;
+    for (auto& [p, wb] : before) {
+        auto io = orig.find(p);
+        auto ip = post.find(p);
+        if (io == orig.end() || ip == post.end()) continue;
+        for (uint32_t o = 0; o < 0x1000; o += 4)
+            if (!dead(p + o) && std::memcmp(io->second.data() + o, wb.data() + o, 4) == 0 &&
+                std::memcmp(ip->second.data() + o, wb.data() + o, 4) != 0 && elsewhere++ < 20) {
+                uint32_t x, y;
+                std::memcpy(&x, wb.data() + o, 4), std::memcpy(&y, ip->second.data() + o, 4);
+                std::printf("  game, not written by the original %s: %08x -> %08x\n", where(p + o).c_str(), x, y);
+            }
+    }
+    std::printf("%s: original wrote %zu words, %zu of them from stack memory it had not written; translation differs "
+                "from the original in %zu, the original from the game in %zu of its other writes; the game changed "
+                "%zu words the original did not write\n",
+                call.hook, written, fromStack, liftDiff, gameDiff, elsewhere);
     return liftDiff || gameDiff ? 1 : 0;
 }
 

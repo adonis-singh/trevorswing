@@ -14,8 +14,6 @@ constexpr uint64_t kWakeAllConditionVariable = 0x2e97510;
 MSABI uint32_t timeZero() { return 0; }
 MSABI void wakeNobody(void*) {}
 
-typedef MSABI void (*Switch)(uint64_t);
-
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -25,7 +23,7 @@ int main(int argc, char** argv) {
                              *(uint64_t*)(gd::g_exe.base + kTimeGetTimeSlot) = (uint64_t)&timeZero;
                              std::printf("switch: ped %#lx\n", (unsigned long)r.rcx);
                          },
-                         [](const ts::Regs& r) { ((Switch)(gd::g_exe.base + 0x1b44430))(r.rcx); },
+                         0x1b44430,
                          {},
                          [] { *(uint64_t*)(gd::g_exe.base + kWakeAllConditionVariable) = (uint64_t)&wakeNobody; }};
     return held::heldStepMain(argc, argv, ragSwitch);

@@ -16,13 +16,6 @@ float dtOf(const ts::Regs& r) {
     return dt;
 }
 
-// a register argument: live-image addresses (message names in .rdata) to the mapped image
-uint64_t arg(uint64_t v) { return reinterpret_cast<uint64_t>(held::mapped(v)); }
-
-typedef MSABI uint64_t (*Activate)(uint64_t, uint64_t, uint64_t, uint64_t);
-typedef MSABI void (*Step)(uint64_t, float);
-typedef MSABI void (*Post)(uint64_t, uint64_t, uint64_t);
-
 void setup(const ts::Regs& r) {
     tse::euphoria::gTeb = gd::g_teb;
     std::printf("rcx %#lx rdx %#lx r8 %#lx r9 %#lx dt %g\n", (unsigned long)r.rcx, (unsigned long)r.rdx,
@@ -33,20 +26,11 @@ void setup(const ts::Regs& r) {
 
 int main(int argc, char** argv) {
     const held::Call calls[] = {
-        {"nm_activate", {}, setup,
-         [](const ts::Regs& r) {
-             ((Activate)(gd::g_exe.base + 0x2114060))(arg(r.rcx), arg(r.rdx), arg(r.r8), arg(r.r9));
-         },
-         [](const ts::Regs& r) { tse::euphoria::nmActivate(arg(r.rcx), arg(r.rdx), arg(r.r8), arg(r.r9)); }},
-        {"nm_prestep", {}, setup,
-         [](const ts::Regs& r) { ((Step)(gd::g_exe.base + 0x2116e00))(arg(r.rcx), dtOf(r)); },
-         [](const ts::Regs& r) { tse::euphoria::nmPreStep(arg(r.rcx), dtOf(r)); }},
-        {"nm_step", {}, setup,
-         [](const ts::Regs& r) { ((Step)(gd::g_exe.base + 0x2116fd0))(arg(r.rcx), dtOf(r)); },
-         [](const ts::Regs& r) { tse::euphoria::nmStep(arg(r.rcx), dtOf(r)); }},
-        {"nm_post", {}, setup,
-         [](const ts::Regs& r) { ((Post)(gd::g_exe.base + 0x2112c50))(arg(r.rcx), arg(r.rdx), arg(r.r8)); },
-         [](const ts::Regs& r) { tse::euphoria::nmPost(arg(r.rcx), arg(r.rdx), arg(r.r8)); }},
+        {"nm_activate", {}, setup, 0x2114060,
+         [](const ts::Regs& r) { tse::euphoria::nmActivate(r.rcx, r.rdx, r.r8, r.r9); }},
+        {"nm_prestep", {}, setup, 0x2116e00, [](const ts::Regs& r) { tse::euphoria::nmPreStep(r.rcx, dtOf(r)); }},
+        {"nm_step", {}, setup, 0x2116fd0, [](const ts::Regs& r) { tse::euphoria::nmStep(r.rcx, dtOf(r)); }},
+        {"nm_post", {}, setup, 0x2112c50, [](const ts::Regs& r) { tse::euphoria::nmPost(r.rcx, r.rdx, r.r8); }},
     };
     const std::string dir = argc > 1 ? std::filesystem::path(argv[1]).filename().string() : "";
     for (const held::Call& c : calls)

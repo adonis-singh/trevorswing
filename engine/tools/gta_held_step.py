@@ -1,7 +1,8 @@
 """Held-call capture for the held_step.h replays (engine/tests/held_step.h), inside a GTA session with the
 TrevorSwingRE hook and the hooks' spec loaded: holds the game's thread at the entry of `hook` and reads the pages the
-original code needs on it (pre.bin, rounds of `<replay> <rec> --missing`, each with two levels of the heap pages
-the new pages point to), then holds the same call at its return and reads the same pages again (post.bin). <rec>
+original code needs on it (rounds of `<replay> <rec> --missing`, each with two levels of the heap pages the new
+pages point to), reads them all again into pre.bin (other threads write while the call is held), then holds the
+same call at its return and reads the same pages again (post.bin). <rec>
 also gets the recording of the held call. `trigger` (optional) runs on another thread once the hold is set, for a
 call that a command has to start and that blocks the command's reply until the release (a native)."""
 import struct
@@ -15,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "gta-re"))
 import ctl  # noqa: E402
 
 ROUNDS = 200
-DEPTH, MAX_PAGES = 2, 10000  # per round: the pointer levels below the missing pages, and the page cap
+DEPTH, MAX_PAGES = 2, 10000  # per round: the pointer levels below the missing pages, and the cap on the pages they add
 
 
 def peek_pages(want, have, out, depth):
@@ -23,7 +24,8 @@ def peek_pages(want, have, out, depth):
     {u64 page, u64 unreadable, 4096 bytes} (the DLL's peek_pages); returns the pages written."""
     req, res = ctl.CTL / "peek_pages.in", ctl.CTL / "peek_pages.out"
     req.write_text("".join(f"h {p:x}\n" for p in have) + "".join(f"w {p:x}\n" for p in want))
-    print("peek_pages", ctl.send("peek_pages", str(req), str(res), str(depth), str(MAX_PAGES), timeout=300), flush=True)
+    cap = len(want) + (MAX_PAGES if depth else 0)
+    print("peek_pages", ctl.send("peek_pages", str(req), str(res), str(depth), str(cap), timeout=300), flush=True)
     data = res.read_bytes()
     with out.open("ab") as f:
         f.write(data)
@@ -56,6 +58,8 @@ def capture(rec, hook, replay, trigger=None):
         have |= peek_pages(want, have, pre, DEPTH)
     else:
         raise RuntimeError(f"{hook} still needs pages after {ROUNDS} rounds")
+    pre.write_bytes(b"")
+    peek_pages(have, set(), pre, 0)
     print("held", hook, "at its return", ctl.send("hold_return", timeout=120), flush=True)
     peek_pages(have, set(), post, 0)
     ctl.send("release")

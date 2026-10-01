@@ -21,8 +21,6 @@ float dtOf(const ts::Regs& r) {
     return dt;
 }
 
-typedef MSABI void (*Step)(uint64_t, float, uint32_t);
-
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -37,7 +35,7 @@ int main(int argc, char** argv) {
                         std::printf("step: simulator %#lx dt %g last slice %u\n", (unsigned long)r.rcx, dtOf(r),
                                     (uint32_t)r.r8);
                     },
-                    [](const ts::Regs& r) { ((Step)(gd::g_exe.base + 0x1080ae0))(r.rcx, dtOf(r), (uint32_t)r.r8); },
-                    [](const ts::Regs& r) { tse::physics::simulatorStep(r.rcx, dtOf(r), (uint32_t)r.r8); }};
+                    0x1080ae0,
+                    [](const ts::Regs& r) { tse::physics::simulatorStep(r.rsp, r.rcx, dtOf(r), (uint32_t)r.r8); }};
     return held::heldStepMain(argc, argv, step);
 }

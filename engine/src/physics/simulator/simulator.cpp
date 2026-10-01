@@ -16,8 +16,8 @@ namespace {
 
 }  // namespace
 
-void simulatorStep(uint64_t simulator, float dt, uint32_t lastSlice) {
-    f1080ae0::liftedSimulatorStep(reinterpret_cast<const void*>(simulator), dt, lastSlice);
+void simulatorStep(uint64_t rsp, uint64_t simulator, float dt, uint32_t lastSlice) {
+    f1080ae0::liftedSimulatorStep(rsp, reinterpret_cast<const void*>(simulator), dt, lastSlice);
 }
 
 }  // namespace tse::physics
