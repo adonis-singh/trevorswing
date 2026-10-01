@@ -76,10 +76,6 @@ Specs in `specs/`:
   `frame.spec` (frame source and dt), `swing.spec` (hero update, swing motion and physics inputs),
   `state.spec` (hero state entries, reader `harness/states.py`). Other workstreams add their own file.
 - `boot.spec`: xinput frame source and the simulation dt global (`img+0xc10e6e8`).
-- `swing.spec`: `HeroLocal::UpdateA` (per-frame hero update, dt in xmm1, hero matrix),
-  `HeroStateSwingLocal::UpdateMotion` and `::Physics` (swing position, velocity, pivot, web length,
-  displacement), from `docs/re/hooks-for-recorder.md`.
-- `sample_pad_update.spec`: `nx::Input::GamepadXInput` per-frame update.
 
 ## Controller input
 

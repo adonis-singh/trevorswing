@@ -26,7 +26,7 @@
   mid-function hook) back to the original call site (11457fb; camera.spec sv_clk_* vs wrx_eclock).
   tests/state/tree.h needs volumes' patch .agent/volumes/tree_shared_rva.patch (state-port's file).
 - Works: recorder starts at a frame boundary; `msm2.py record [--video]`; lock ownership + queue;
-  `record_testset.py`; video capture + map; `sidebyside.py`; `ctest_table.py`.
+  `record_testset.py`; video capture + map; `sidebyside.py`; `evidence.py`.
 - Ports: StickWorldDirection 0x144e060 (docs/re/stick.md) and pad -> Input_Axis (docs/re/input.md,
   msm2::input: XInputStick, ShapeStick, SourceValue, MoveStick + Track for hosts). Tests input_stick_oracle,
   input_stick (19:57 set 2,447,631 / 0), input_pad (4,497,734 / 0). Dev sessions: dev/harness-stick1/2,
