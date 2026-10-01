@@ -13,9 +13,9 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "gta-re"))
-sys.path.insert(0, str(REPO / "gta/harness"))
 sys.path.insert(0, str(REPO / "engine/tools"))
+sys.path.insert(0, str(REPO / "gta/harness"))
+sys.path.insert(0, str(REPO / "gta-re"))
 import ctl  # noqa: E402
 import gtactl  # noqa: E402
 import session  # noqa: E402
