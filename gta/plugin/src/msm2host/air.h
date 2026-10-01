@@ -22,6 +22,7 @@
 #include "msm2/state_fall_enter.h"
 #include "msm2/tracker.h"
 #include "msm2/tracker_fall.h"
+#include "predict.h"
 #include "tminput.h"
 #include "traversal.h"
 
@@ -85,6 +86,7 @@ struct AirFrame {
     bool tmAe0;            // HTM +0xae0 != 0 (air driver vf36 zip flag 0x8000)
     const msm2::abilitylock::Lock* lock;  // HeroAbilityLock [cache+0x60]
     const HostTmInput* input;             // HeroButtonCache [TM+0x60] and the input clock
+    World* world;                         // the landing predictor's sweeps and rays
 };
 
 // What the swing side provides to the checks.
@@ -236,6 +238,8 @@ public:
     // The hero's HeroTransitionManager, shared with the swing state.
     msm2::state::TransitionManager& tm() { return tm_; }
     bool fall() const { return fall_; }
+    // Processor vf28 0x12dce10: the landing predictor's time to land.
+    float timeToLand() const { return msm2::state::JumpVf28(*reinterpret_cast<const msm2::state::FallProc*>(proc_)); }
 
 private:
     const msm2::state::AirDriver& drv() const { return *reinterpret_cast<const msm2::state::AirDriver*>(drv_); }
@@ -258,6 +262,7 @@ private:
     bool diving_ = false;
     msm2::abilities::AirDiveLocal dive_{};
     double diveEnter_ = 0;
+    HostPredict predict_;
 };
 
 }  // namespace msm2host

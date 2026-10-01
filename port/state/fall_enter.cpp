@@ -33,7 +33,7 @@ FallRequest DefaultFallRequest() {
   return r;
 }
 
-bool TransitionFall(const TransitionManager& tm, const Vec3& vel, bool force, const FallRequest* p, const FallMover& m,
+bool TransitionFall(const TransitionManager& tm, const Vec3& vel, bool force, const FallRequest* p, const TransitionFallMover& m,
                     uint32_t typeId, TransitionFallEnv& env) {
   const FallRequest def = DefaultFallRequest();
   const FallRequest& q = p ? *p : def;

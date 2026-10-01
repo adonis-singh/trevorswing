@@ -580,6 +580,9 @@ void AirDriver::onEnter(const FallData& d, const AirFrame& f) {
     if (fall_ && d.trk97 != 0xff)
         msm2::tracker::SetFallMode(*f.tracker, *f.trackerHost, static_cast<int8_t>(d.trk97), static_cast<int8_t>(d.trk98),
                                    (d.flags >> 3) & 1);
+    // HeroStateJump_OnEnter 0x12db620: 0x1456130(proc +0x108, 1).
+    predict_.reset(true);
+    std::memcpy(proc_ + 0x108, &predict_.result(), sizeof(msm2::predict::TrajectoryResult));
     obj_.carry = eg.carry;
     ag_.airTime = eg.lead;
     static constexpr struct { uint32_t off, size; } kVf39[] = {{0x268, 4}, {0x270, 0xc}, {0x294, 0x44}, {0x2d8, 9}};
@@ -637,7 +640,7 @@ void AirDriver::enterFall(const AirFrame& f, const FallRequest* req) {
     FallStartEnv env(t_, heroGravity_, *f.tracker);
     FallData tmpl;
     std::memcpy(&tmpl, t_.fall.data, sizeof tmpl);
-    TransitionFall(tm_, f.vel, true, req, *reinterpret_cast<const FallMover*>(f.mover), tmpl.typeId, env);
+    TransitionFall(tm_, f.vel, true, req, *reinterpret_cast<const TransitionFallMover*>(f.mover), tmpl.typeId, env);
     begin(kJumpFall, true, f);
     onEnter(env.data, f);
     const FallDriver& fd = as<FallDriver>();
@@ -759,6 +762,7 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f) {
     else env.Motion(dt);
     UpdateEnv uenv(d, f);
     JumpLocalUpdate(d, dt, f.now, uenv);
+    predict_.air(*f.world, f.mover, *reinterpret_cast<FallProc*>(proc_), row(f.xf, 3), air.res, f.dt);
     return {air.res, air.facing};
 }
 

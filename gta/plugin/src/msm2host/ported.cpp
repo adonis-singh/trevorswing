@@ -637,7 +637,7 @@ private:
                 stickDir_, stickMag_, input_->stickPolar(&angle),
                 input_->value(kActSwing), input_->down(kActJump, true), mover_, trkF(0x154),
                 &tracker(), &trackerHost_, &momentumCfg(),
-                zip_.speedStacks(), false, &lock_, input_.get()};
+                zip_.speedStacks(), false, &lock_, input_.get(), world_};
     }
 
     void airFrame(float dt) {
@@ -1224,13 +1224,7 @@ private:
         }
     }
     float airStateTime() override { return static_cast<float>(now_ - air_.enterTime()); }
-    // 0x12dce10 reads the air processor's landing prediction (+0x3a4 time to land, +0x3a8 a second time),
-    // written by 0x1455380 in the processor's batch A, which the host does not run. STAND-IN: the ballistic time
-    // to the ground the host probes.
-    float airStateAirTime() override {
-        const float g = tun_->heroGravity, vy = vel_.y;
-        return (vy + std::sqrt(vy * vy + 2.0f * g * groundAbove_)) / g;
-    }
+    float airStateAirTime() override { return air_.timeToLand(); }
     // STAND-IN: no glide anim graph in the host (phase 0, nothing pending).
     float graphPhase() override { return 0.0f; }
     bool graphPending() override { return false; }

@@ -90,7 +90,7 @@ static_assert(offsetof(FallData, f21) == 0x21 && offsetof(FallData, animRef) == 
               sizeof(FallData) == 0xb0);
 
 // MoverStandard (HeroPointerCache+0xf8) fields read by TransitionFall.
-struct FallMover {
+struct TransitionFallMover {
   uint8_t pad0[0x60c];
   Vec3 up;          // +0x60c ground/up normal: the velocity is split along it
   uint8_t pad618[0x680 - 0x618];
@@ -98,8 +98,8 @@ struct FallMover {
   uint8_t pad68c[0x6dc - 0x68c];
   float groundGap;  // +0x6dc TransitionFall requires < -0.07 unless forced
 };
-static_assert(offsetof(FallMover, up) == 0x60c && offsetof(FallMover, lastDir) == 0x680 &&
-              offsetof(FallMover, groundGap) == 0x6dc && sizeof(FallMover) == 0x6e0);
+static_assert(offsetof(TransitionFallMover, up) == 0x60c && offsetof(TransitionFallMover, lastDir) == 0x680 &&
+              offsetof(TransitionFallMover, groundGap) == 0x6dc && sizeof(TransitionFallMover) == 0x6e0);
 
 struct TransitionFallEnv {
   virtual float JumpConfigF10(uint32_t type) = 0;  // 0xf3c610(actor, type): jump config for the type, float +0x10
@@ -112,7 +112,7 @@ struct TransitionFallEnv {
 };
 
 // 0x1103dc0(tm, vel, force, p). p null: the default request. typeId: global 0xb244f1c.
-bool TransitionFall(const TransitionManager& tm, const Vec3& vel, bool force, const FallRequest* p, const FallMover& m,
+bool TransitionFall(const TransitionManager& tm, const Vec3& vel, bool force, const FallRequest* p, const TransitionFallMover& m,
                     uint32_t typeId, TransitionFallEnv& env);
 
 // ---- HeroStateJumpLocal / HeroStateFallLocal driver (0x3a0 / 0x3c0) -----------------------------------

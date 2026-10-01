@@ -123,7 +123,7 @@ int main(int argc, char** argv) {
       if (!pd != (regs.r9 == 0)) chk.eq_u32(regs.r9 != 0, !!pd, "request pointer readable", c->frame);
       FallRequest p{};
       if (pd) p = st::load<FallRequest>(*pd);
-      FallMover m = st::load<FallMover>(c->pre_dump("mover"));
+      TransitionFallMover m = st::load<TransitionFallMover>(c->pre_dump("mover"));
       uint32_t typeId = st::load<uint32_t>(c->pre_dump("gfd"));
       uint64_t actor = st::load<uint64_t>(c->pre_dump("tm"), 0x10);
       callers[(uint32_t)(st::load<uint64_t>(c->pre_dump("ret")) - rec.image_base)]++;
