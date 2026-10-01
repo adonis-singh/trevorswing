@@ -63,6 +63,7 @@ inline uint64_t g_prev = 0;
 inline sigjmp_buf g_callJmp;
 inline uint64_t g_faultRip = 0, g_faultAddr = 0, g_liftSite = 0, g_liftTarget = 0;
 inline uint64_t g_tlsBlock = 0;  // the held thread's TLS block, a live address
+inline uint64_t g_faultCaller = 0;  // a call outside the image: its return address
 
 inline void on_segv(int, siginfo_t* si, void* ctx) {
     auto* uc = (ucontext_t*)ctx;
@@ -72,6 +73,13 @@ inline void on_segv(int, siginfo_t* si, void* ctx) {
         g_missing.insert(page - g_exe.base + g_live);
         g_opened.insert(page);
         return;
+    }
+    const uint64_t rip = uc->uc_mcontext.gregs[REG_RIP];
+    if (a == rip && !in_image(a)) {
+        g_faultRip = rip;
+        g_faultAddr = a;
+        g_faultCaller = *(const uint64_t*)uc->uc_mcontext.gregs[REG_RSP];
+        siglongjmp(g_callJmp, 4);
     }
     bool heap = a >= 0x10000 && a < 0x800000000000ull && !in_image(a) && !g_unreadable.count(page);
     if (si->si_code == SEGV_MAPERR && heap &&
@@ -94,8 +102,7 @@ inline void on_fpe(int, siginfo_t*, void* ctx) {
 
 inline void on_alarm(int, siginfo_t*, void* ctx) {
     g_faultRip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
-    g_faultAddr = 0xdead;
-    siglongjmp(g_callJmp, 1);
+    siglongjmp(g_callJmp, 5);
 }
 
 inline bool indirect_call(uint64_t at) {
@@ -188,6 +195,15 @@ inline std::string stopReason(int code) {
     else if (code == 1)
         std::snprintf(b, sizeof b, "fault at %#lx address %#lx", (unsigned long)g_faultRip, (unsigned long)g_faultAddr);
     else if (code == 2) std::snprintf(b, sizeof b, "unreached %#lx", (unsigned long)g_liftSite);
+    else if (code == 4 && in_image(g_faultCaller))
+        std::snprintf(b, sizeof b, "call to %#lx outside the image from rva %#lx", (unsigned long)g_faultRip,
+                      (unsigned long)(g_faultCaller - g_exe.base));
+    else if (code == 4)
+        std::snprintf(b, sizeof b, "call to %#lx outside the image, return address %#lx", (unsigned long)g_faultRip,
+                      (unsigned long)g_faultCaller);
+    else if (code == 5 && in_image(g_faultRip))
+        std::snprintf(b, sizeof b, "timed out at rva %#lx", (unsigned long)(g_faultRip - g_exe.base));
+    else if (code == 5) std::snprintf(b, sizeof b, "timed out at %#lx", (unsigned long)g_faultRip);
     else std::snprintf(b, sizeof b, "bad target rva %#lx at %#lx", (unsigned long)g_liftTarget,
                        (unsigned long)g_liftSite);
     return b;
