@@ -59,3 +59,12 @@ board 22:14).
   (nm_after_step), so this may be another thread's write; capture at the step's return (gta_held_step's
   hold_return, engine-ambient 2cd5648b) will tell.
 - 23:10 the session uses `capture(STEP, "nm_step", replay)` (post.bin at the step's return); nm_after_step is gone.
+- 23:49 (5fb53d8b) lift.sh: four entries (step, pre-step 0x2116e00, post 0x2112c50, incoming 0x2112cc0); sites come
+  from `traces/*.icalls` through icall_sites.py (named by capture time, since a new capture replaces the old
+  directory); `lift.py --vtables-global` replaces the 13 hand-listed vtable `--global`s. 458,974 lines.
+- Session run 5 (gta5, 23:30): nm_prestep (353 pages) and nm_step at frame 10 (925 pages; catchFall/bodyRollUp
+  path, 164 indirect targets) captured; the step at frame 40 wrote 0 words (agent stopped) and the hold on nm_post
+  at frame 41 timed out (nothing posts once the agent stops). STEPS is now post at 11, incoming at 12.
+- Results: nm_prestep 295 written words, nm_step 1683, translation vs original 0 diffs in both. The original
+  differs from the game in 1 word of nm_step again (0x7d5c494: replay 0, game 0x6f00), with post.bin taken at the
+  return: another thread writes it while the step is held.

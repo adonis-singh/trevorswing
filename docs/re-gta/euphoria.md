@@ -88,11 +88,14 @@ dump (all pages reachable from a root) from the character and the instance at th
 
 ## Lift scope
 
-`engine/tools/euphoria/lift.sh` translates the step 0x2116fd0 into `engine/src/euphoria/2116fd0.inc`: the
-scheduler's tick call 0x217f5ec dispatches to the 32 behaviour ticks (vf5 from `nm_tables.py behaviours`), the
-other virtual calls to the targets the held step's trace saw, and every other indirect target aborts
-(`--open-sites`). The thread-static allocator paths trap, the profiler calls are no-ops, and the vtables the tree
-stores into objects are the game's addresses (`--global`). `tse_nm_step_replay` runs it against the original on
-the held step `data/recordings/gta/nm_step` (bodyFoetal, bodyWrithe and smartFall active). The calls out of
+`engine/tools/euphoria/lift.sh` translates the step 0x2116fd0, the pre-step 0x2116e00, the message post 0x2112c50
+and the incoming transforms 0x2112cc0 into `engine/src/euphoria/2116fd0.inc` (one tree, four `--entry` points).
+The scheduler's tick call 0x217f5ec dispatches to the 32 behaviour ticks (vf5 from `nm_tables.py behaviours`); the
+other virtual calls go to the targets the held calls' traces saw (`engine/tools/euphoria/traces/*.icalls`, one per
+capture), and every other indirect target aborts (`--open-sites`). The thread-static allocator paths trap, the
+profiler calls are no-ops, and a .rdata constant whose first qword is a function (a vtable the tree stores into
+objects) is the game's address (`lift.py --vtables-global`). `tse_nm_replay <capture>` runs the held call the
+capture's name starts with (nm_prestep, nm_step, nm_post, nm_incoming) against the original;
+`engine/tools/gta_nm_session.py` captures them in one drop. The calls out of
 Euphoria into RAGE (shape tests, the level, the articulated body) are inside the tree until lift.py's `--entry`
 splits them at the boundary with `ragdoll.md`.
