@@ -300,6 +300,110 @@ bool PerchEnterCheckTransitions(const PerchEnterLocal& L, const ledge::Entry& re
   return env.BeamIdle(env.Resolve(ref.handle), ref.t, flags, 0.0f);
 }
 
+namespace {
+float EventOr1e30(float t) { return t < 0.0f ? 1e30f : t; }
+}  // namespace
+
+void BeamIdleRequestClip(BeamIdleProc& p, bool syncVar, BeamIdleEnterEnv& env) {
+  env.GraphReset();
+  const float rate = (p.flags & 4) ? 0.0f : 1.0f;
+  env.SetGraphBool(0x65df552d, env.ActorF2f7e0());
+  if (syncVar) {
+    const float cur = env.GraphFloat(0x67421fec);
+    const float want = (p.flags & 0x20) ? 0.0f : 1.0f;
+    p.flags = uint8_t((((p.flags << 1) ^ p.flags) & 0x40) ^ p.flags);
+    if (cur < want || cur > want) env.SetGraphFloat(0x67421fec, want);
+  }
+  if (!env.HasCombat() && !env.Q115dd50()) {
+    env.SetGraphFloat(0x9de5bef1, 0.5f);
+    env.SetGraphFloat(0xb9381d66, 0.5f);
+    env.SetGraphFloat(0x18f48f09, 0.5f);
+    env.SetGraphFloat(0x2be47be1, 0.5f);
+  }
+  const uint64_t inst = env.RequestClip(p.anim, rate);
+  if (!inst) return;
+  env.InstanceFlag(inst, 0xe2e03384, true);
+  env.InstanceVar(inst, 0x65df552d, true);
+  env.InstanceVar(inst, 0x67421fec, true);
+  p.animClass = p.anim;
+  p.eventA = EventOr1e30(env.EventTime(inst, 0x372bbe14));
+  p.eventEnd = EventOr1e30(env.EventTime(inst, 0x3bff28c9));
+}
+
+void BeamIdleOnEnter(BeamIdleProc& p, const BeamIdleRequest& q, BeamIdleEnterEnv& env) {
+  env.BaseEnter();
+  uint8_t f = p.flags;
+  f = uint8_t((f & ~4) | (q.f45 ? 4 : 0));
+  f = uint8_t((f & ~8) | (q.charge ? 8 : 0));
+  f = uint8_t((f & ~0x10) | (q.f49 ? 0x10 : 0));
+  const bool direct = q.f4a && !(f & 4) && (f & 8);
+  f = uint8_t((f & ~2) | 1);
+  p.anim = q.anim;
+  p.holdDist = q.f40;
+  p.animClass = 0;
+  p.f18c = 5.0f;
+  p.f1a0 = p.eventA = p.eventEnd = 1e30f;
+  uint8_t top;
+  if (q.f4c && !q.f4d) {
+    f = uint8_t((f & ~0x20) | 0x40);
+    top = 0;
+  } else {
+    f |= 0x60;
+    top = q.f4d ? 0x80 : 0;
+  }
+  p.flags = uint8_t((f & 0x7f) | top);
+  p.f168 = 0xffff;
+  env.ProcFlags(0x41);
+  if (p.flags & 8) env.HeroPerch();
+  const uint64_t inst = env.LayerInstance();
+  if (inst) {
+    env.InstanceFlag(inst, 0xe2e03384, true);
+    p.animClass = env.InstanceClass(inst);
+  }
+  env.GraphPair(0xe2e03384, 0x93ecf2a);
+  if (p.flags & 8) {
+    if (direct || p.anim != 0) {
+      env.SetPhase(4);
+    } else if (p.flags & 0x10) {
+      env.SetPhase(3);
+      p.anim = 0x99e042eb;
+    } else {
+      env.SetPhase(2);
+      p.anim = 0x90f34330;
+    }
+  } else if (p.anim == 0 && !direct) {
+    env.SetPhase(0);
+    p.anim = 0xf0d04aa7;
+  } else {
+    env.SetPhase(1);
+  }
+  if (p.anim != 0) {
+    BeamIdleRequestClip(p, true, env);
+  } else {
+    env.ActorF32780();
+    env.SetGraphFloat(0x67421fec, (p.flags & 0x20) ? 0.0f : 1.0f);
+    p.flags = uint8_t((((p.flags << 1) ^ p.flags) & 0x40) ^ p.flags);
+    p.eventA = EventOr1e30(env.EventTime(inst, 0x372bbe14));
+    p.eventEnd = EventOr1e30(env.EventTime(inst, 0x3bff28c9));
+  }
+  if (!(p.flags & 8) && 0.03f > p.holdDist) env.HandIk();
+  env.MoverFlags(4u | (q.f44 ? 1u << 26 : 0u));
+  env.Fbb0a0((p.flags & 8) ? 0xcebd9429 : 0xa037459e);
+  env.Q115ca20(3);
+  env.Q115cbb0(1);
+  const float vy = env.MoverVelocity().y;
+  p.fallSpeed = vy < 0.0f ? vy : 0.0f;
+  env.CameraHint((p.flags & 8) ? 0x88e8e8ed : 0x78d96fd9);
+  p.mode = -1;
+  uint8_t mode;
+  if (q.charge && env.PerchTargetMode(&mode)) p.mode = mode;
+  if (uint32_t(p.mode - 7) <= 1) env.ClearCrawlFlag();
+  if (p.mode == 8)
+    env.GraphPair(0x4548da6, 0xc5de725a);
+  else if (p.mode == 7)
+    env.GraphPair(0x4548da6, 0xa3460509);
+}
+
 void PerchPathFrame(uint64_t handle, float t, const Vec3& fwd, Vec3* point, Vec3* dir, Vec3* tangent, PerchPathEnv& env) {
   *point = {0.0f, 0.0f, 0.0f};
   *dir = fwd;

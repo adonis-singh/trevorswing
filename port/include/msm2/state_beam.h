@@ -30,17 +30,26 @@ struct BeamIdleProc {
   uint64_t ref;        // +0x100 the perched LedgeRef (ledge::Entry*)
   uint8_t f108[0x10];
   ledge::Entry other;  // +0x118 a second beam (the one 0x1204860 can move to)
-  uint8_t f15c[0x34];
+  uint8_t f15c[0xc];
+  uint32_t f168;       // +0x168
+  uint8_t f16c[0xc];
+  uint8_t phase[0xc];  // +0x178 phase tracker (0x3676910): id at +0x178
+  uint32_t anim;       // +0x184 the clip to request
+  uint32_t animClass;  // +0x188 the class layer 0 plays (or the requested clip)
+  float f18c;
   float fallSpeed;     // +0x190 vertical speed while dropping onto the beam point
-  uint8_t f194[8];
+  float eventA;        // +0x194 clip event 0x372bbe14 (1e30 without)
+  float eventEnd;      // +0x198 clip event 0x3bff28c9 (1e30 without)
   float holdDist;      // +0x19c the hero stays put while the beam point is closer (request +0x40, 0 after a move)
-  uint8_t f1a0[4];
-  int32_t mode;        // +0x1a4
+  float f1a0;
+  int32_t mode;        // +0x1a4 perch mode (-1 unknown)
   uint8_t flags;       // +0x1a8 bit 2: snap to the point this frame, bit 3: charge-jump type 0x1c, else 3
 };
 static_assert(offsetof(BeamIdleProc, ref) == 0x100 && offsetof(BeamIdleProc, other) == 0x118 &&
-              offsetof(BeamIdleProc, fallSpeed) == 0x190 && offsetof(BeamIdleProc, holdDist) == 0x19c &&
-              offsetof(BeamIdleProc, mode) == 0x1a4 && offsetof(BeamIdleProc, flags) == 0x1a8);
+              offsetof(BeamIdleProc, f168) == 0x168 && offsetof(BeamIdleProc, phase) == 0x178 &&
+              offsetof(BeamIdleProc, anim) == 0x184 && offsetof(BeamIdleProc, fallSpeed) == 0x190 &&
+              offsetof(BeamIdleProc, holdDist) == 0x19c && offsetof(BeamIdleProc, mode) == 0x1a4 &&
+              offsetof(BeamIdleProc, flags) == 0x1a8);
 
 // The engine calls of the BeamIdle motion 0x12099b0, in the order it makes them.
 struct BeamIdleMotionEnv {
@@ -256,6 +265,53 @@ struct TransitionBeamIdleEnv {
 // 0xb1f8b70 component, else the request's result.
 bool TransitionBeamIdle(uint64_t entity, float t, uint32_t anim, uint32_t flags, float f40, uint32_t typeId,
                         TransitionBeamIdleEnv& env);
+
+// ---- HeroStateBeamIdle processor OnEnter 0x1208350 and its clip request 0x1209140 --------------------------------
+
+// The engine calls of both, in the order they make them. graph = [cache+0x50]; an instance is an anim graph
+// instance (0 none).
+struct BeamIdleEnterEnv {
+  virtual void BaseEnter() = 0;                 // HeroStateBeamBase vf11 0x1202d90
+  virtual void ProcFlags(uint32_t flags) = 0;   // HeroState_SetProcFlags 0x119e120(proc, flags)
+  virtual void HeroPerch() = 0;                 // 0xf1be40([cache+0xa8], EntityHandle_Resolve(ref.handle))
+  virtual uint64_t LayerInstance() = 0;         // Handle_Get(graph+0x70) and EntityRegistry_Lookup 0x28b6720
+  virtual uint32_t InstanceClass(uint64_t inst) = 0;                          // the instance's u32 +0
+  virtual void InstanceFlag(uint64_t inst, uint32_t hash, bool on) = 0;       // 0x28daca0
+  virtual void InstanceVar(uint64_t inst, uint32_t hash, bool on) = 0;        // 0x28db0d0
+  virtual void GraphPair(uint32_t a, uint32_t b) = 0;                         // 0x28ce990(graph, a, b)
+  virtual void SetPhase(uint8_t id) = 0;        // 0x3676910(proc+0x178, id)
+  virtual void ActorF32780() = 0;               // 0xf32780(actor)
+  virtual void SetGraphFloat(uint32_t hash, float v) = 0;  // 0x28cebc0(graph, hash, v)
+  virtual float EventTime(uint64_t inst, uint32_t tag) = 0;  // EntityConfig_Range 0x3257000(actor, inst, tag)
+  virtual void HandIk() = 0;                    // 0x12031f0(proc)
+  virtual void MoverFlags(uint32_t bits) = 0;   // mover +0x154 |= bits
+  virtual void Fbb0a0(uint32_t hash) = 0;       // 0xfbb0a0([cache+0x1f0], hash)
+  virtual void Q115ca20(uint8_t v) = 0;         // 0x115ca20([cache+0xd0], v)
+  virtual void Q115cbb0(uint32_t v) = 0;        // 0x115cbb0([cache+0xd0], v)
+  virtual Vec3 MoverVelocity() = 0;             // mover vf+0x80(&v, 0)
+  virtual void CameraHint(uint32_t hash) = 0;   // [cache+0x98] +0x6c = hash (when present)
+  // [cache+0x278] +0x7c resolved, its LedgePath component 0xb1f8b70: false when any is missing, else *mode = its +0x87.
+  virtual bool PerchTargetMode(uint8_t* mode) = 0;
+  virtual void ClearCrawlFlag() = 0;            // [cache+0x2a8] +0x88 &= ~8 (when present)
+  // ---- 0x1209140
+  virtual void GraphReset() = 0;                // 0x28cb150(graph, 0)
+  virtual uint8_t ActorF2f7e0() = 0;            // 0xf2f7e0(actor)
+  virtual void SetGraphBool(uint32_t hash, uint8_t v) = 0;  // 0x28ceaf0(graph, hash, v)
+  virtual float GraphFloat(uint32_t hash) = 0;  // 0x28d2a10(graph+0x70, &v, hash, 1) with v = 0 before the call: v
+  virtual bool HasCombat() = 0;                 // 0x115c720([cache+0xd0])
+  virtual bool Q115dd50() = 0;                  // 0x115dd50([cache+0xd8]); false without it
+  // AnimGraph_Request 0x28c7080(graph, &h, anim, 0, rate, 0) and EntityRegistry_Lookup of h.
+  virtual uint64_t RequestClip(uint32_t anim, float rate) = 0;
+};
+
+// 0x1209140(proc, syncVar): requests clip p.anim at rate 1 (0 with flags bit 2) and, when the instance exists,
+// animClass = anim and the event times eventA / eventEnd. syncVar: graph float 0x67421fec = flags bit 5 ? 0 : 1, and
+// flags bit 6 = bit 5.
+void BeamIdleRequestClip(BeamIdleProc& p, bool syncVar, BeamIdleEnterEnv& env);
+// 0x1208350(proc, request): flags from the request (bit 2 +0x45, bit 3 +0x48, bit 4 +0x49, bit 0 set, bit 1 clear, bits
+// 5-7 from +0x4c / +0x4d), anim +0x3c, holdDist +0x40, the anim phase (0 or 1 plain, 2 / 3 / 4 charge) and its clip
+// (0xf0d04aa7 plain; 0x90f34330 / 0x99e042eb charge), fallSpeed = min(mover vy, 0), mode -1 or the perch target's.
+void BeamIdleOnEnter(BeamIdleProc& p, const BeamIdleRequest& q, BeamIdleEnterEnv& env);
 
 // ---- HeroStatePerchEnter (processor 0xb24d180, 0x1e0; Local 0xb24d280, 0x1e0) -------------------------------
 

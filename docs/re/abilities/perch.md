@@ -146,8 +146,26 @@ walk 0xfa91e0 patched to the port's WalkLength over the same world (a random pat
 end): 1,000,000 cases (309,974 with a side under 5 m, 96,933 walking onto a next ledge, 145,579 loops), 0
 mismatches; 10 of 10 mutations caught.
 
+## BeamIdle processor OnEnter 0x1208350 (ported, `BeamIdleOnEnter`)
+
+BeamBase vf11 0x1202d90; flags +0x1a8: bit 2 = request +0x45, bit 3 = +0x48 (charge), bit 4 = +0x49, bit 0 set, bit 1
+clear, then bits 5-7: +0x4c without +0x4d gives 0x40, else 0x60 | (+0x4d ? 0x80 : 0). anim +0x184 = request +0x3c,
+holdDist +0x19c = +0x40, +0x188 = 0, +0x18c = 5, +0x194 / +0x198 / +0x1a0 = 1e30, +0x168 = 0xffff,
+SetProcFlags(0x41), 0xf1be40 with the perched entity (charge), layer 0's instance (0x28daca0 0xe2e03384, +0x188 =
+its class), 0x28ce990(0xe2e03384, 0x93ecf2a). Phase 0x3676910(+0x178): charge 4 when direct (+0x4a, no bit 2) or
+an anim was given, else 3 (bit 4, clip 0x99e042eb) or 2 (clip 0x90f34330); plain 0 with clip 0xf0d04aa7 unless an anim
+was given (1). With a clip, 0x1209140(proc, 1): 0x28cb150, rate 1 (0 with bit 2), 0x28ceaf0(0x65df552d, 0xf2f7e0),
+graph float 0x67421fec synced to bit 5 (bit 6 = bit 5), the four look variables at 0.5 unless in combat
+(0x115c720 / 0x115dd50), AnimGraph_Request, and on its instance +0x188 = anim and the event times 0x372bbe14 /
+0x3bff28c9 (negative: 1e30) into +0x194 / +0x198. Without one: 0xf32780, the same graph float and bit, the event
+times on layer 0's instance. Then the hand IK 0x12031f0 (plain, holdDist < 0.03), mover +0x154 |= 4 (| 1 << 26 with
++0x44), 0xfbb0a0, 0x115ca20(3), 0x115cbb0(1), fallSpeed = min(mover vy, 0), [cache+0x98] +0x6c, mode -1 or (charge)
+the perch target's ([cache+0x278] +0x7c, component +0x87); modes 7 / 8 clear [cache+0x2a8] +0x88 bit 3 and set
+0x28ce990(0x4548da6, 0xa3460509 / 0xc5de725a). Oracle `state_beam_enter_oracle` (every engine call stubbed into a call
+log): 1,000,000 cases, 0 mismatches; 23 of 24 mutations caught (the survivor drops a test the exe repeats).
+
 ## Not ported
 
 NextBeam 0x1203f70 (Los Santos has no beam links, component 0xb1f8a50: the host answers false), the rest of the BeamIdle
-processor (OnEnter 0x1208350, the hand-pose ray in 0x1209580, vfb8 0x1208ab0: animation graph and IK), BeamMove,
+processor (OnExit 0x12088c0, vfa0 0x12089a0, the hand-pose ray in 0x1209580, vfb8 0x1208ab0: animation graph and IK), the Local lifecycle (PerchEnter vf11 0x134e190; BeamIdle vf11 0x120a330, batches 0x1204d00 / 0x120b370), BeamMove,
 BeamIdleChargeJump vf12.

@@ -37,3 +37,9 @@ tangent at ref.t (curve 0x310f440 / 0x310f410 through the path transform), perch
 the LedgePath component's vf+0x58 / +0x60 adjust (false for the base LedgePath 0xf98f20, the only class in LS).
 state_beam_oracle section (exe 0x1203340 bytes swapped back in for the section): 1M cases, 0 mismatches, 14/14
 mutations (data/scratch/abilities/path_mut.sh). Needed by the host PerchEnter (env PathPoint).
+
+## 10-02 01:4x  BeamIdle processor OnEnter
+BeamIdleOnEnter 0x1208350 + BeamIdleRequestClip 0x1209140 (port/state/beam.cpp, BeamIdleEnterEnv): request flags,
+anim phase and clip, event times, fallSpeed, perch mode. New oracle tests/state/beam_enter_oracle.cpp: every engine
+call stubbed into a call log compared with the port env's; 1M cases, 0 mismatches; 23/24 mutations
+(data/scratch/abilities/beam_enter_mut.sh; survivor: `!direct` in the plain branch, where direct is always false).

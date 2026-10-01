@@ -1,0 +1,400 @@
+// Oracle test of the HeroStateBeamIdle processor OnEnter 0x1208350 and its clip request 0x1209140 (port/state/beam.cpp).
+// The exe runs on a fake processor, cache, graph, mover and perch target; each engine call goes to a stub that answers
+// and appends a record to a call log, and the port's env appends the same records. Per case: random processor bytes,
+// request, answers (layer and requested instances present or not, event times, graph float, combat, the perch target's
+// mode); the processor, the logs and the memory the exe writes directly (mover +0x154, [cache+0x98] +0x6c,
+// [cache+0x2a8] +0x88) must match. Needs the game files.
+//
+//   state_beam_enter_oracle [cases]
+#include <immintrin.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+#include "msm2/state_beam.h"
+#include "oracle.h"
+
+using namespace msm2;
+using namespace msm2::state;
+
+#define MSABI __attribute__((ms_abi))
+
+namespace {
+
+struct Rng {
+  uint64_t s;
+  explicit Rng(uint64_t seed) : s(seed * 0x9e3779b97f4a7c15ull + 0x632be59bd9b4e019ull) {}
+  uint64_t next() {
+    uint64_t z = (s += 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+  }
+  float uni(float a, float b) { return a + (b - a) * (float)((next() >> 40) * 0x1p-24); }
+  bool chance(int pct) { return int(next() % 100) < pct; }
+};
+
+enum Id {
+  kBase = 1, kProcFlags, kHeroPerch, kLayer, kInstFlag, kInstVar, kPair, kPhase, kF32780, kSetFloat, kEvent, kIk,
+  kFbb0a0, kCa20, kCbb0, kVel, kPerchTarget, kReset, kF2f7e0, kSetBool, kGetFloat, kCombat, kDd50, kRequest
+};
+struct Call {
+  int id;
+  uint64_t a;
+  uint32_t b;
+  float f;
+  bool operator==(const Call& o) const {
+    return id == o.id && a == o.a && b == o.b && std::memcmp(&f, &o.f, 4) == 0;
+  }
+};
+std::vector<Call> g_log;
+void log(int id, uint64_t a = 0, uint32_t b = 0, float f = 0.0f) { g_log.push_back({id, a, b, f}); }
+
+// The answers of one case.
+struct Answers {
+  bool layer, req, combat, hasD8, dd50, has278, target, targetComp;
+  uint32_t layerClass;
+  float events[4];  // layer 0x372bbe14, layer 0x3bff28c9, requested 0x372bbe14, requested 0x3bff28c9
+  float graphFloat;
+  uint8_t f2f7e0, targetMode;
+  Vec3 vel;
+} g_a;
+
+constexpr uint32_t kLayerHandle = 0x1a7e, kReqHandle = 0x2e9;
+constexpr uint64_t kLayerInst = 1, kReqInst = 2;  // the port's instance ids
+alignas(16) uint8_t g_proc[0x1b0];
+alignas(16) uint8_t g_cache[0x300];
+alignas(16) uint8_t g_graph[0x100];
+alignas(16) uint8_t g_layerInst[0x410], g_reqInst[0x410];
+alignas(16) uint8_t g_mover[0x200];
+alignas(16) uint8_t g_c98[0x100], g_c2a8[0x100], g_c278[0x100], g_ca8[0x10], g_c1f0[0x10], g_d0[0x10], g_d8[0x10];
+alignas(16) uint8_t g_actorObj[0x10], g_targetEnt[0x100], g_comp[0x90];
+alignas(16) ledge::Entry g_ref;
+void* g_moverVt[0x20];
+const void* g_compCls;
+constexpr uint64_t kTargetHandle = 0x7a76e7;
+
+uint64_t instId(const void* inst) {
+  if (inst == g_layerInst) return kLayerInst;
+  if (inst == g_reqInst) return kReqInst;
+  std::abort();
+}
+
+MSABI void s_base(const void* proc, const void* req) {
+  if (proc != g_proc || !req) std::abort();
+  log(kBase);
+}
+MSABI void s_procFlags(const void* proc, uint32_t flags) {
+  if (proc != g_proc) std::abort();
+  log(kProcFlags, flags);
+}
+MSABI const void* s_resolve(const uint64_t* h) {
+  if (*h == g_ref.handle) return g_targetEnt + 0x80;  // the perched entity: only passed on to 0xf1be40
+  if (*h == kTargetHandle) return g_a.target ? g_targetEnt : nullptr;
+  std::abort();
+}
+MSABI void s_heroPerch(const void* c, const void* ent) {
+  if (c != g_ca8 || ent != g_targetEnt + 0x80) std::abort();
+  log(kHeroPerch);
+}
+MSABI uint32_t* s_handle(const void* at, uint32_t* out, uint64_t r8) {
+  if (at != g_graph + 0x70 || r8) std::abort();
+  *out = kLayerHandle;
+  return out;
+}
+MSABI void* s_lookup(const void*, uint32_t h) {
+  if (h == kLayerHandle) {
+    log(kLayer, g_a.layer);
+    return g_a.layer ? g_layerInst : nullptr;
+  }
+  if (h == kReqHandle) return g_a.req ? g_reqInst : nullptr;
+  std::abort();
+}
+MSABI void s_instFlag(const void* inst, uint32_t hash, uint8_t on) { log(kInstFlag, instId(inst), hash, on); }
+MSABI void s_instVar(const void* inst, uint32_t hash, uint8_t on) { log(kInstVar, instId(inst), hash, on); }
+MSABI void s_pair(const void* graph, uint32_t a, uint32_t b) {
+  if (graph != g_graph) std::abort();
+  log(kPair, a, b);
+}
+MSABI void s_phase(const void* at, uint8_t id) {
+  if (at != g_proc + 0x178) std::abort();
+  log(kPhase, id);
+}
+MSABI void s_f32780(const void* actor) {
+  if (actor != g_actorObj) std::abort();
+  log(kF32780);
+}
+MSABI void s_setFloat(const void* graph, uint32_t hash, float v) {
+  if (graph != g_graph) std::abort();
+  log(kSetFloat, 0, hash, v);
+}
+MSABI float s_event(const void* actor, const void* inst, uint32_t tag) {
+  if (actor != g_actorObj || (tag != 0x372bbe14 && tag != 0x3bff28c9)) std::abort();
+  const uint64_t id = inst ? instId(inst) : 0;
+  log(kEvent, id, tag);
+  return g_a.events[(id == kReqInst ? 2 : 0) + (tag == 0x3bff28c9)];
+}
+MSABI void s_ik(const void* proc) {
+  if (proc != g_proc) std::abort();
+  log(kIk);
+}
+MSABI void s_fbb0a0(const void* c, uint32_t hash) {
+  if (c != g_c1f0) std::abort();
+  log(kFbb0a0, hash);
+}
+MSABI void s_ca20(const void* o, uint8_t v) {
+  if (o != g_d0) std::abort();
+  log(kCa20, v);
+}
+MSABI void s_cbb0(const void* o, uint32_t v) {
+  if (o != g_d0) std::abort();
+  log(kCbb0, v);
+}
+MSABI Vec3* s_vel(const void* mover, Vec3* out, uint64_t r8) {
+  if (mover != g_mover || r8) std::abort();
+  log(kVel);
+  *out = g_a.vel;
+  return out;
+}
+MSABI const void* s_compActor(const void* at, const void* cls) {
+  if (at != g_targetEnt + 0x80 || cls != g_compCls) std::abort();
+  return g_a.targetComp ? g_comp : nullptr;
+}
+MSABI const void* s_compList(const void* at, const void* cls) {
+  if (at != g_targetEnt + 0x58 || cls != g_compCls) std::abort();
+  return g_a.targetComp ? g_comp : nullptr;
+}
+MSABI void s_reset(const void* graph, uint64_t r) {
+  if (graph != g_graph || r) std::abort();
+  log(kReset);
+}
+MSABI uint8_t s_f2f7e0(const void* actor) {
+  if (actor != g_actorObj) std::abort();
+  log(kF2f7e0);
+  return g_a.f2f7e0;
+}
+MSABI void s_setBool(const void* graph, uint32_t hash, uint8_t v) {
+  if (graph != g_graph) std::abort();
+  log(kSetBool, v, hash);
+}
+MSABI void s_getFloat(const void* at, float* v, uint32_t hash, uint8_t one) {
+  if (at != g_graph + 0x70 || one != 1 || *v != 0.0f) std::abort();
+  log(kGetFloat, 0, hash);
+  *v = g_a.graphFloat;
+}
+MSABI bool s_combat(const void* o) {
+  if (o != g_d0) std::abort();
+  log(kCombat);
+  return g_a.combat;
+}
+MSABI bool s_dd50(const void* o) {
+  if (o != g_d8) std::abort();
+  log(kDd50);
+  return g_a.dd50;
+}
+MSABI void s_request(const void* graph, uint32_t* h, uint32_t anim, uint64_t r9, float rate, uint64_t a6) {
+  if (graph != g_graph || r9 || a6) std::abort();
+  log(kRequest, anim, 0, rate);
+  *h = kReqHandle;
+}
+
+struct PortEnv final : BeamIdleEnterEnv {
+  uint32_t moverBits = 0, cameraHint = 0;
+  bool cameraSet = false, crawlCleared = false;
+  void BaseEnter() override { log(kBase); }
+  void ProcFlags(uint32_t f) override { log(kProcFlags, f); }
+  void HeroPerch() override { log(kHeroPerch); }
+  uint64_t LayerInstance() override {
+    log(kLayer, g_a.layer);
+    return g_a.layer ? kLayerInst : 0;
+  }
+  uint32_t InstanceClass(uint64_t) override { return g_a.layerClass; }
+  void InstanceFlag(uint64_t inst, uint32_t hash, bool on) override { log(kInstFlag, inst, hash, on); }
+  void InstanceVar(uint64_t inst, uint32_t hash, bool on) override { log(kInstVar, inst, hash, on); }
+  void GraphPair(uint32_t a, uint32_t b) override { log(kPair, a, b); }
+  void SetPhase(uint8_t id) override { log(kPhase, id); }
+  void ActorF32780() override { log(kF32780); }
+  void SetGraphFloat(uint32_t hash, float v) override { log(kSetFloat, 0, hash, v); }
+  float EventTime(uint64_t inst, uint32_t tag) override {
+    log(kEvent, inst, tag);
+    return g_a.events[(inst == kReqInst ? 2 : 0) + (tag == 0x3bff28c9)];
+  }
+  void HandIk() override { log(kIk); }
+  void MoverFlags(uint32_t bits) override { moverBits |= bits; }
+  void Fbb0a0(uint32_t hash) override { log(kFbb0a0, hash); }
+  void Q115ca20(uint8_t v) override { log(kCa20, v); }
+  void Q115cbb0(uint32_t v) override { log(kCbb0, v); }
+  Vec3 MoverVelocity() override {
+    log(kVel);
+    return g_a.vel;
+  }
+  void CameraHint(uint32_t hash) override { cameraHint = hash, cameraSet = true; }
+  bool PerchTargetMode(uint8_t* mode) override {
+    if (!g_a.has278 || !g_a.target || !g_a.targetComp) return false;
+    *mode = g_a.targetMode;
+    return true;
+  }
+  void ClearCrawlFlag() override { crawlCleared = true; }
+  void GraphReset() override { log(kReset); }
+  uint8_t ActorF2f7e0() override {
+    log(kF2f7e0);
+    return g_a.f2f7e0;
+  }
+  void SetGraphBool(uint32_t hash, uint8_t v) override { log(kSetBool, v, hash); }
+  float GraphFloat(uint32_t hash) override {
+    log(kGetFloat, 0, hash);
+    return g_a.graphFloat;
+  }
+  bool HasCombat() override {
+    log(kCombat);
+    return g_a.combat;
+  }
+  bool Q115dd50() override {
+    if (!g_a.hasD8) return false;
+    log(kDd50);
+    return g_a.dd50;
+  }
+  uint64_t RequestClip(uint32_t anim, float rate) override {
+    log(kRequest, anim, 0, rate);
+    return g_a.req ? kReqInst : 0;
+  }
+};
+
+void put(uint8_t* at, const void* p) { std::memcpy(at, &p, 8); }
+
+float event(Rng& r) { return r.chance(20) ? -1.0f : r.chance(5) ? 0.0f : r.uni(0, 2); }
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  const long cases = argc > 1 ? std::atol(argv[1]) : 1000000;
+  _mm_setcsr(_mm_getcsr() | 0x8040);
+  ts::Oracle& o = ts::Oracle::get();
+  o.exe.patch_jump(0x1202d90, (const void*)&s_base);
+  o.exe.patch_jump(0x119e120, (const void*)&s_procFlags);
+  o.exe.patch_jump(0x34d2d20, (const void*)&s_resolve);
+  o.exe.patch_jump(0xf1be40, (const void*)&s_heroPerch);
+  o.exe.patch_jump(0x28d2480, (const void*)&s_handle);
+  o.exe.patch_jump(0x28b6720, (const void*)&s_lookup);
+  o.exe.patch_jump(0x28daca0, (const void*)&s_instFlag);
+  o.exe.patch_jump(0x28db0d0, (const void*)&s_instVar);
+  o.exe.patch_jump(0x28ce990, (const void*)&s_pair);
+  o.exe.patch_jump(0x3676910, (const void*)&s_phase);
+  o.exe.patch_jump(0xf32780, (const void*)&s_f32780);
+  o.exe.patch_jump(0x28cebc0, (const void*)&s_setFloat);
+  o.exe.patch_jump(0x3257000, (const void*)&s_event);
+  o.exe.patch_jump(0x12031f0, (const void*)&s_ik);
+  o.exe.patch_jump(0xfbb0a0, (const void*)&s_fbb0a0);
+  o.exe.patch_jump(0x115ca20, (const void*)&s_ca20);
+  o.exe.patch_jump(0x115cbb0, (const void*)&s_cbb0);
+  o.exe.patch_jump(0x29bd860, (const void*)&s_compActor);
+  o.exe.patch_jump(0x29bea20, (const void*)&s_compList);
+  o.exe.patch_jump(0x28cb150, (const void*)&s_reset);
+  o.exe.patch_jump(0xf2f7e0, (const void*)&s_f2f7e0);
+  o.exe.patch_jump(0x28ceaf0, (const void*)&s_setBool);
+  o.exe.patch_jump(0x28d2a10, (const void*)&s_getFloat);
+  o.exe.patch_jump(0x115c720, (const void*)&s_combat);
+  o.exe.patch_jump(0x115dd50, (const void*)&s_dd50);
+  o.exe.patch_jump(0x28c7080, (const void*)&s_request);
+  g_compCls = o.exe.at(0xb1f8b70);
+  g_moverVt[0x80 / 8] = (void*)&s_vel;
+  const auto onEnter = o.fn<MSABI void (*)(void*, const void*)>(0x1208350);
+
+  Rng r(1);
+  long failed = 0, charge = 0, clips = 0, requested = 0, ik = 0, modes78 = 0;
+  for (long n = 0; n < cases; n++) {
+    for (uint8_t& b : g_proc) b = uint8_t(r.next());
+    for (uint8_t& b : g_mover) b = uint8_t(r.next());
+    for (uint8_t& b : g_c98) b = uint8_t(r.next());
+    for (uint8_t& b : g_c2a8) b = uint8_t(r.next());
+    put(g_mover, g_moverVt);
+    put(g_proc + 0x10, g_actorObj);
+    put(g_proc + 0xf0, g_cache);
+    put(g_proc + 0x100, &g_ref);
+    g_ref.handle = r.next() | 1;
+    g_a.hasD8 = r.chance(70);
+    const bool has98 = r.chance(70), has2a8 = r.chance(70);
+    g_a.has278 = r.chance(70);
+    put(g_cache + 0x50, g_graph);
+    put(g_cache + 0x98, has98 ? g_c98 : nullptr);
+    put(g_cache + 0xa8, g_ca8);
+    put(g_cache + 0xd0, g_d0);
+    put(g_cache + 0xd8, g_a.hasD8 ? g_d8 : nullptr);
+    put(g_cache + 0xf8, g_mover);
+    put(g_cache + 0x1f0, g_c1f0);
+    put(g_cache + 0x278, g_a.has278 ? g_c278 : nullptr);
+    put(g_cache + 0x2a8, has2a8 ? g_c2a8 : nullptr);
+    std::memcpy(g_c278 + 0x7c, &kTargetHandle, 8);
+    const uint16_t sel = r.chance(50) ? uint16_t(1 + r.next() % 3) : uint16_t(0);
+    std::memcpy(g_targetEnt + 0x88, &sel, 2);
+
+    BeamIdleRequest q;
+    for (size_t i = 0; i < sizeof q; i++) reinterpret_cast<uint8_t*>(&q)[i] = uint8_t(r.next());
+    q.anim = r.chance(50) ? 0 : uint32_t(r.next());
+    q.f40 = r.chance(10) ? 0.03f : r.uni(0, 0.06f);
+    for (uint8_t* b : {&q.f44, &q.f45, &q.charge, &q.f49, &q.f4a, &q.f4c, &q.f4d})
+      *b = r.chance(50) ? 0 : uint8_t(1 + r.next() % 255);
+
+    g_a.layer = r.chance(80);
+    g_a.req = r.chance(80);
+    g_a.combat = r.chance(20);
+    g_a.dd50 = r.chance(20);
+    g_a.target = r.chance(80);
+    g_a.targetComp = r.chance(80);
+    g_a.layerClass = uint32_t(r.next());
+    std::memcpy(g_layerInst, &g_a.layerClass, 4);
+    for (float& e : g_a.events) e = event(r);
+    g_a.graphFloat = r.chance(40) ? 0.0f : r.chance(40) ? 1.0f : r.chance(5) ? __builtin_nanf("") : r.uni(0, 1);
+    g_a.f2f7e0 = uint8_t(r.next() % 3);
+    g_a.targetMode = r.chance(30) ? uint8_t(7 + r.next() % 2) : uint8_t(r.next() % 10);
+    g_a.vel = {r.uni(-5, 5), r.chance(10) ? (r.chance(50) ? 0.0f : -0.0f) : r.uni(-10, 10), r.uni(-5, 5)};
+    g_comp[0x87] = g_a.targetMode;
+
+    BeamIdleProc p;
+    std::memcpy(&p, g_proc, sizeof p);
+    uint32_t mover154, hint;
+    std::memcpy(&mover154, g_mover + 0x154, 4);
+    std::memcpy(&hint, g_c98 + 0x6c, 4);
+    const uint8_t crawl88 = g_c2a8[0x88];
+
+    g_log.clear();
+    onEnter(g_proc, &q);
+    const std::vector<Call> exeLog = g_log;
+    g_log.clear();
+    PortEnv env;
+    BeamIdleOnEnter(p, q, env);
+
+    uint32_t exe154, exeHint;
+    std::memcpy(&exe154, g_mover + 0x154, 4);
+    std::memcpy(&exeHint, g_c98 + 0x6c, 4);
+    const uint32_t port154 = mover154 | env.moverBits;
+    const uint32_t portHint = has98 && env.cameraSet ? env.cameraHint : hint;
+    const uint8_t port88 = has2a8 && env.crawlCleared ? uint8_t(crawl88 & ~8) : crawl88;
+    const bool ok = std::memcmp(g_proc, &p, sizeof p) == 0 && exeLog == g_log && exe154 == port154 &&
+                    exeHint == portHint && g_c2a8[0x88] == port88;
+    charge += (p.flags & 8) != 0;
+    bool clip = false, req = false, didIk = false;
+    for (const Call& c : g_log) clip |= c.id == kRequest, req |= c.id == kRequest && g_a.req, didIk |= c.id == kIk;
+    clips += clip, requested += req, ik += didIk;
+    modes78 += uint32_t(p.mode - 7) <= 1;
+    if (!ok && failed++ < 10) {
+      size_t at = 0;
+      while (at < exeLog.size() && at < g_log.size() && exeLog[at] == g_log[at]) at++;
+      std::fprintf(stderr, "case %ld: proc %s, logs %zu/%zu first diff at %zu (exe id %d port id %d), mover %08x/%08x, "
+                   "hint %08x/%08x, crawl %02x/%02x\n", n,
+                   std::memcmp(g_proc, &p, sizeof p) == 0 ? "same" : "differs", exeLog.size(), g_log.size(), at,
+                   at < exeLog.size() ? exeLog[at].id : -1, at < g_log.size() ? g_log[at].id : -1, exe154, port154,
+                   exeHint, portHint, g_c2a8[0x88], port88);
+      for (size_t i = 0; i < sizeof p; i++)
+        if (g_proc[i] != reinterpret_cast<const uint8_t*>(&p)[i]) {
+          std::fprintf(stderr, "  proc +0x%zx exe %02x port %02x\n", i, g_proc[i], reinterpret_cast<const uint8_t*>(&p)[i]);
+          break;
+        }
+    }
+  }
+  std::printf("beam idle OnEnter: %ld cases (%ld charge, %ld clip requests, %ld with an instance, %ld hand IK, %ld "
+              "perch mode 7/8), %ld mismatches\n", cases, charge, clips, requested, ik, modes78, failed);
+  return failed != 0;
+}
