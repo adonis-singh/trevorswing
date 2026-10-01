@@ -246,35 +246,84 @@ struct FrameEnv final : WingsFrameEnv {
   }
   bool ViewVolume() override { return next("ww_view", "ww_viewvol").post_regs().rax != 0; }
   bool PushVolume() override { return next("ww_updpush", "ww_pushvol").post_regs().rax != 0; }
-  // Recorded events of the frame in call order; a direct step replay starts at the step's first event.
-  size_t event = 0;
-  void start_events_at(const st::Node& c) {
-    event = 0;
-    for (auto* k : up.kids) {
-      if (k == &c) return;
-      for (auto* g : k->kids) event += g->name() == "ww_event";
+  // Calls of hook `name` under the frame's steps, in call order. A direct step replay starts at its step.
+  const st::Node* first = nullptr;
+  std::map<std::string, size_t> fcur;
+  void start_at(const st::Node& c) { first = &c; }
+  const st::Node* frame_next_opt(const char* name) {
+    auto it = fcur.find(name);
+    if (it == fcur.end()) {
+      size_t n = 0;
+      for (auto* k : up.kids) {
+        if (!first || k == first) break;
+        for (auto* g : k->kids) n += g->name() == name;
+      }
+      it = fcur.emplace(name, n).first;
     }
-  }
-  const st::Node& next_event() {
     size_t seen = 0;
     for (auto* k : up.kids)
       for (auto* g : k->kids)
-        if (g->name() == "ww_event" && seen++ == event) {
-          event++;
-          return *g;
+        if (g->name() == name && seen++ == it->second) {
+          it->second++;
+          return g;
         }
-    std::fprintf(stderr, "frame %llu: no recorded event %zu\n", (unsigned long long)up.frame, event);
+    return nullptr;
+  }
+  const st::Node& frame_next(const char* name) {
+    if (auto* k = frame_next_opt(name)) return *k;
+    std::fprintf(stderr, "frame %llu: no recorded %s (replay from %s)\n", (unsigned long long)up.frame, name,
+                 first ? first->name().c_str() : "frame start");
+    for (auto* k : up.kids) {
+      size_t n = 0;
+      for (auto* g : k->kids) n += g->name() == name;
+      std::fprintf(stderr, "  %s: %zu\n", k->name().c_str(), n);
+    }
     std::abort();
   }
+  AnimClip clip{};
+  const AnimClip* AnimRequest(uint32_t hash, float) override {
+    const st::Node& k = frame_next("ww_animreq");
+    if (uint32_t(k.pre_regs().rdx) != hash) {
+      std::fprintf(stderr, "frame %llu: anim %08x, recorded %08x\n", (unsigned long long)up.frame, hash,
+                   uint32_t(k.pre_regs().rdx));
+      std::abort();
+    }
+    if (k.post_regs().rax == 0) return nullptr;
+    auto t = k.post_dump("this");
+    const uint32_t v = st::load<uint32_t>(t, 0x714);
+    clip = {1.0f, st::load<float>(t, 0x7f8), st::load<float>(t, 0x710), st::load<float>(t, 0x820), v != 0xbf800000u,
+            v, st::load<float>(t, 0x718)};
+    return &clip;
+  }
+  float ClipRange(uint32_t hash) override {
+    const st::Node& k = frame_next("ww_range");
+    if (uint32_t(k.pre_regs().r8) != hash) std::abort();
+    return k.post_regs().xmm_f(0);
+  }
+  bool GraphPending() override { return st::load<uint8_t>(step("ww_anim").pre_dump("graph"), 0) & 1; }
+  bool GraphBlending() override { return st::load<uint8_t>(step("ww_anim").pre_dump("graph"), 8) & 1; }
+  bool GraphNearEnd(float) override { return ret_bool(frame_next("ww_graph2")); }
+  void SetGraphSpeed(float s) override { same_f("graph_speed", s, frame_next("ww_graph3").pre_regs().xmm_f(1)); }
+  bool AnimRateLocked() override { return st::load<uint8_t>(step("ww_anim").pre_dump("g2600c4")) != 0; }
+  float StateClockNow() override { return st::load<float>(frame_next("ww_stclock").post_dump("clk"), 4); }
+  bool TmCanDodge() override { return ret_bool(frame_next("ww_tm1139290")); }
+  bool ButtonPressed(uint32_t action, float) override {
+    const st::Node& k = frame_next("ww_button");
+    if (uint32_t(k.pre_regs().rdx) != action) std::abort();
+    return ret_bool(k);
+  }
+  bool DodgeManagerFree() override { return ret_bool(frame_next("ww_1438780")); }
+  void DodgeStart(const Vec3& dir) override { same_vec("dodge_dir", dir, frame_next("ww_dodgestart").pre_dump("dir")); }
+  void DodgeContinue() override { frame_next("ww_dodge"); }
   void PostEvent(uint32_t hash) override {
-    const uint32_t rec = uint32_t(next_event().pre_regs().rdx);
+    const uint32_t rec = uint32_t(frame_next("ww_event").pre_regs().rdx);
     if (rec != hash) {
       std::fprintf(stderr, "frame %llu: event %08x, recorded %08x\n", (unsigned long long)up.frame, hash, rec);
       std::abort();
     }
   }
   void IntensityParams(float, float, float, float) override {}
-  float AnimGraphPhase() override { return next("ww_pose", "ww_graphq").post_regs().xmm_f(0); }
+  float AnimGraphPhase() override { return frame_next("ww_graphq").post_regs().xmm_f(0); }
   // The last param call is a tail jump (return address outside the caller range), so it is not recorded.
   void SetAnimParam(uint32_t hash, float value) override {
     const st::Node* k = next_opt("ww_pose", "ww_graphset");
@@ -302,7 +351,7 @@ struct FrameEnv final : WingsFrameEnv {
   }
 
   void Run(Step step, WingsuitGlideLocal& d, float) override {
-    const char* name = step == Step::Collider ? "ww_coll" : "ww_anim";
+    const char* name = "ww_coll";
     while (cursor < up.kids.size() && up.kids[cursor]->name() != name) cursor++;
     if (cursor == up.kids.size()) {
       std::fprintf(stderr, "frame %llu: no recorded %s\n", (unsigned long long)up.frame, name);
@@ -368,7 +417,7 @@ int main(int argc, char** argv) {
                         "ww_slipsample", "ww_move",   "ww_event",  "ww_animreq", "ww_dodge",   "ww_dodgestart",
                         "ww_button",  "ww_range",     "ww_stclock", "ww_graphq", "ww_graph2",  "ww_graph3",
                         "ww_tm1139290", "ww_travcfg", "ww_reward1",
-                        "ww_reward2", "ww_swingcfg", "ww_fallmom", "ww_mom2", "ww_windsrc", "ww_graphset"});
+                        "ww_reward2", "ww_swingcfg", "ww_fallmom", "ww_mom2", "ww_windsrc", "ww_graphset", "ww_1438780"});
     const bool calls = rec.hook_by_name("ww_axis") != nullptr;
     if (!calls) std::printf("%s: no step callee hooks in spec, whole frames and engine-facing steps skipped\n", dir.c_str());
     ts::Checker chk{"abilities_web_wings " + st::session_name(dir)};
@@ -402,12 +451,13 @@ int main(int argc, char** argv) {
       for (auto* c : up->kids) {
         if (calls && (c->name() == "ww_input" || c->name() == "ww_updpush" || c->name() == "ww_view" ||
                       c->name() == "ww_slip" || c->name() == "ww_wind" || c->name() == "ww_intens" ||
-                      c->name() == "ww_swexit" || c->name() == "ww_1440a10" || c->name() == "ww_pose")) {
+                      c->name() == "ww_swexit" || c->name() == "ww_1440a10" || c->name() == "ww_pose" ||
+                      c->name() == "ww_anim")) {
           auto d = st::load<WingsuitGlideLocal>(c->pre_dump("this"));
           const auto pre = d;
           const auto upPre = st::load<WingsuitGlideLocal>(up->pre_dump("this"));
           FrameEnv env(*up, rec.image_base, upPre, up->post_dump("this"), chk);
-          env.start_events_at(*c);
+          env.start_at(*c);
           const float dt = c->pre_regs().xmm_f(1);
           if (c->name() == "ww_input") WingsInput(d, f.S, dt, env);
           else if (c->name() == "ww_updpush") WingsUpdraftPush(d, dt, env);
@@ -415,6 +465,7 @@ int main(int argc, char** argv) {
           else if (c->name() == "ww_wind") WingsWind(d, env);
           else if (c->name() == "ww_intens") WingsIntensity(d, dt, env);
           else if (c->name() == "ww_pose") WingsPose(d, dt, env);
+          else if (c->name() == "ww_anim") WingsAnim(d, f.H, f.S, dt, env);
           else if (c->name() == "ww_swexit") WingsSwingExit(d, dt, env);
           else if (c->name() == "ww_1440a10") WingsRewards(d, dt, env);
           else WingsMove(d, dt, env);

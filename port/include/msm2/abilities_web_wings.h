@@ -141,6 +141,30 @@ struct WingsFrameEnv : WingsEnv {
   virtual const WingsRewardConfig& RewardConfig() = 0;  // GetHeroTraversalConfig 0x107e070 +0x1fc0
   virtual void GlideReward(float amount) = 0;  // 0x10f1ed0([cache+0x188], amount, 10, "Wingsuit Glide") if present
   virtual void GlideMeter(float amount) = 0;   // 0x10ece70([cache+0x180], amount, 10, "Wingsuit Glide") if present
+  // Anim step 0x143e620. AnimRequest is 0x143d2a0's engine part (AnimGraph_Request, clip lookup, wingsuit anim
+  // vars, graph params); nullptr when the clip is missing.
+  struct AnimClip {
+    float rate;        // clip +0x3f4
+    float length;      // clip +0x400
+    float exit_phase;  // EntityConfig_Range(clip, 0x3bff28c9)
+    float range820;    // EntityConfig_Range(clip, 0x6d366ecc)
+    bool vars;         // EntityConfig_FindWingsuit(clip, 0x91b1df61) found
+    uint32_t vars_id;  // its +8
+    float vars_f;      // the parsed anim vars float
+  };
+  virtual const AnimClip* AnimRequest(uint32_t hash, float blend) = 0;
+  virtual float ClipRange(uint32_t hash) = 0;  // EntityConfig_Range(last requested clip, hash)
+  virtual bool GraphPending() = 0;             // graph +0xa0 bit 0
+  virtual bool GraphBlending() = 0;            // graph +0xa8 bit 0
+  virtual bool GraphNearEnd(float window) = 0;  // 0x28cb900(graph, window, 0)
+  virtual void SetGraphSpeed(float s) = 0;     // 0x28ce590(graph, s, 0)
+  virtual bool AnimRateLocked() = 0;           // byte 0xb2600c4
+  virtual float StateClockNow() = 0;           // time source of StateClock_Set 0x3676910 for this+0x700
+  virtual bool TmCanDodge() = 0;               // 0x1139290(TM, 0)
+  virtual bool ButtonPressed(uint32_t action, float buffer) = 0;  // HeroButtonCache_Pressed 0x1056720
+  virtual bool DodgeManagerFree() = 0;         // [cache+0x168] null or !0x1087f60(mgr)
+  virtual void DodgeStart(const Vec3& dir) = 0;  // HeroDodgeManager_Start 0x1088d40(mgr, 9, 0, &dir, 1)
+  virtual void DodgeContinue() = 0;            // HeroDodgeManager_Continue 0x1089220
   // Pose 0x143ed00: 0x28cc750(anim graph [cache+0x50], 0) and float params 0x28cebc0(graph, hash, value).
   virtual float AnimGraphPhase() = 0;
   virtual void SetAnimParam(uint32_t hash, float value) = 0;
@@ -152,7 +176,6 @@ struct WingsFrameEnv : WingsEnv {
 
   enum class Step {
     Collider,     // 0x146d3b0(this+0x140, dt)
-    Anim,         // 0x143e620
   };
   virtual void Run(Step step, WingsuitGlideLocal& d, float dt) = 0;
 };
@@ -167,6 +190,8 @@ void WingsViewBasis(WingsuitGlideLocal& d, WingsFrameEnv& env);
 void WingsMove(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);
 void WingsSwingExit(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);  // 0x1441160
 void WingsRewards(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);    // 0x1440a10
+void WingsAnim(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const WingsuitSetupConfig& S, float dt,
+               WingsFrameEnv& env);  // 0x143e620
 void WingsPose(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);       // 0x143ed00
 void WingsIntensity(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);  // 0x1440430
 // 0x143c3a0 without wind (none in Los Santos; an active wind source traps).

@@ -795,6 +795,234 @@ void WingsRewards(WingsuitGlideLocal& d, float dtf, WingsFrameEnv& env) {
   if (b > eps) env.GlideMeter(float(-(b * dt)));
 }
 
+
+// 0x3676910 on this+0x700: state, previous state, flags, start time.
+void StateClockSet(WingsuitGlideLocal& d, uint8_t state, WingsFrameEnv& env) {
+  const float now = env.StateClockNow();
+  if (d.u8(0x700) != state) d.set<uint8_t>(0x701, d.u8(0x700));
+  d.set<uint8_t>(0x702, d.u8(0x702) | 1);
+  d.set(0x704, now);
+  d.set<uint8_t>(0x700, state);
+}
+
+// 0x143d2a0
+const WingsFrameEnv::AnimClip* AnimRequest(WingsuitGlideLocal& d, uint32_t hash, WingsFrameEnv& env) {
+  const WingsFrameEnv::AnimClip* c = env.AnimRequest(hash, -1.0f);
+  if (!c) return nullptr;
+  d.set(0x7f8, float(sf(c->length) * sf(c->rate)));
+  d.set(0x710, c->exit_phase < 0.0f ? F(0x7149f2ca) : c->exit_phase);
+  d.set(0x820, c->range820);
+  d.set<uint32_t>(0x70c, hash);
+  if (c->vars) {
+    d.set<uint32_t>(0x714, c->vars_id);
+    d.set(0x718, c->vars_f);
+    d.set(0x71c, 0.0f);
+  } else {
+    d.set<uint32_t>(0x714, 0xbf800000u);
+  }
+  return c;
+}
+
+// 0x143e450: roll anim right after a previous one.
+bool AnimRollAgain(WingsuitGlideLocal& d, WingsFrameEnv& env) {
+  if (!(sf(F(0x3d4ccccd)) > d.s(0x77c))) return false;
+  AnimRequest(d, 0x238774ef, env);
+  return true;
+}
+
+// 0x143e500
+bool AnimDive(WingsuitGlideLocal& d, WingsFrameEnv& env) {
+  if (!(sf(F(0x38d1b717)) > d.s(0x5f0))) return false;
+  AnimRequest(d, 0xecdcf64e, env);
+  StateClockSet(d, 8, env);
+  return true;
+}
+
+// 0x143e550: push-volume anim.
+bool AnimPush(WingsuitGlideLocal& d, WingsFrameEnv& env) {
+  if (!(d.s(0x68c) > d.s(0x690))) return false;
+  const WingsFrameEnv::AnimClip* c = AnimRequest(d, 0xbd1c2fc6, env);
+  if (!c) return false;
+  const sf zero = 0.0f;
+  d.set(0x6a4, float(fmax_sse(sf(env.ClipRange(0x7adfbb7e)), zero)));
+  const sf b = env.ClipRange(0x4a2d2047);
+  d.set(0x6a8, d.s(0x6a4) >= zero ? float(b) : float(fmax_sse(sf(c->length) * sf(0.5f), d.s(0x6a4))));
+  return true;
+}
+
+// 0x1438780
+bool DodgeReady(WingsuitGlideLocal& d, WingsFrameEnv& env) {
+  if (d.u8(0x830) & 1) return false;
+  if (!(sf(F(0x38d1b717)) >= d.s(0x82c))) return false;
+  return env.DodgeManagerFree();
+}
+
+// 0x143e020: barrel roll start.
+bool AnimDodge(WingsuitGlideLocal& d, const WingsuitSetupConfig& S, WingsFrameEnv& env) {
+  if (!env.TmCanDodge()) return false;
+  if (sf(F(0x3e99999a)) > d.s(0x774)) return false;
+  if (!env.ButtonPressed(0x5f911068, F(0x3e4ccccd))) return false;
+  if (DodgeReady(d, env) && !(sf(F(0x3d4ccccd)) >= d.s(0x7d8))) {
+    const sf dot = (d.s(0x7c8) * d.s(0x7a8) + d.s(0x7c4) * d.s(0x7a4)) + d.s(0x7cc) * d.s(0x7ac);
+    if (!(dot >= sf(-0.75f))) return false;
+  }
+  const sf x = d.s(0x7dc);
+  const bool right = x > sf(F(0x3c23d70a));
+  const bool ahead = !(fabs_bits(x) >= sf(F(0x3e4ccccd)));
+  d.set<uint32_t>(0x82c, 0x3ecccccdu);
+  const uint32_t hash = ahead ? 0xbaa0f168 : right ? 0x8c30e62c : 0x763fdb4f;
+  d.set<uint8_t>(0x770, ahead ? 3 : right ? 1 : 2);
+  d.set(0x774, 0.0f);
+  AnimRequest(d, hash, env);
+  env.SetGraphSpeed(1.5f);
+  env.PostEvent(0x1a0bbbd2);
+  const Mat4 m = env.ActorMatrix();
+  Vec3 dir{m.r[2].x, m.r[2].y, m.r[2].z};
+  if (!ahead) {
+    const Vec3 f = fabs_bits(d.s(0x54c)) > sf(F(0x3f7eb852)) ? d.v(0x784) : Norm({d.f(0x550), 0.0f, float(-d.s(0x548))});
+    dir = right ? f : -f;
+  }
+  if (S.u8(0x264)) d.set(0x560, 0.0f);
+  env.DodgeStart(dir);
+  return true;
+}
+
+void WingsAnim(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const WingsuitSetupConfig& S, float dtf,
+               WingsFrameEnv& env) {
+  const sf eps = F(0x38d1b717), one = 1.0f, dt = dtf;
+  d.set<uint64_t>(0x764, 0);
+  d.set<uint32_t>(0x76c, 0);
+  d.set(0x774, float(dt + d.s(0x774)));
+  const sf ph = env.AnimGraphPhase();
+  const int8_t state = int8_t(d.u8(0x700));
+  auto toIdle = [&] {
+    AnimRequest(d, 0x8cf29450, env);
+    StateClockSet(d, 1, env);
+  };
+  auto toDiveIn = [&] {
+    AnimRequest(d, 0xe484d370, env);
+    StateClockSet(d, 6, env);
+  };
+  auto toDive = [&] {
+    AnimRequest(d, 0x8643e3ab, env);
+    StateClockSet(d, 7, env);
+  };
+  // States 0 and 8 after the roll checks (0x143e706).
+  auto settle = [&](bool done, bool idle) {
+    if (done && !(eps >= d.s(0x5f0))) toDiveIn();
+    else if (idle) toIdle();
+  };
+  auto doneAt = [&](bool* idle) {
+    *idle = true;
+    if (env.GraphPending()) {
+      *idle = env.GraphBlending();
+      return *idle || ph >= d.s(0x710);
+    }
+    return true;
+  };
+  if (uint8_t(state) <= 8) switch (state) {
+    case 0: {
+      bool idle;
+      const bool done = doneAt(&idle);
+      if (AnimDodge(d, S, env)) StateClockSet(d, 2, env);
+      else if (AnimPush(d, env)) StateClockSet(d, 5, env);
+      else settle(done, idle);
+      break;
+    }
+    case 1: {
+      if (AnimRollAgain(d, env)) StateClockSet(d, 4, env);
+      else if (AnimDodge(d, S, env)) StateClockSet(d, 2, env);
+      else if (AnimPush(d, env)) StateClockSet(d, 5, env);
+      else {
+        bool climb = false;
+        if (sf(F(0xbe99999a)) >= d.s(0x574) && sf(env.TimeInState()) >= one) {
+          const sf vy = d.s(0x534);
+          if (vy > H.s(0x90)) d.set<uint8_t>(0x830, d.u8(0x830) | 0x10);
+          climb = (d.u8(0x830) & 0x10) && !(vy > H.s(0x94));
+        } else {
+          d.set<uint8_t>(0x830, d.u8(0x830) & 0xef);
+        }
+        if (climb) {
+          d.set<uint8_t>(0x830, d.u8(0x830) & 0xef);
+          if (AnimRequest(d, 0xef0d1a69, env)) {
+            const float r = env.ClipRange(0x3889fb34);
+            d.set(0x778, r < 0.0f ? F(0x7149f2ca) : r);
+          }
+          StateClockSet(d, 3, env);
+        } else if (!(eps >= d.s(0x5f0))) {
+          toDiveIn();
+        }
+      }
+      break;
+    }
+    case 2: {
+      const bool nearEnd = env.GraphNearEnd(F(0x3dcccccd));
+      const bool done = nearEnd || ph >= d.s(0x710);
+      if (AnimRollAgain(d, env)) StateClockSet(d, 4, env);
+      else if (done && !(eps >= d.s(0x5f0))) toDive();
+      else if (nearEnd) toIdle();
+      else {
+        const sf ls = RampS(d.s(0x774), S.s(0x25c), S.s(0x260));
+        const sf mag = (one - ls) * S.s(0x258);
+        const Vec3 side = Norm({d.f(0x538), 0.0f, float(-d.s(0x530))});
+        Vec3 v{0.0f, 0.0f, 0.0f};
+        if (d.u8(0x770) == 1) v = side;
+        else if (d.u8(0x770) == 2) v = -side;
+        d.set(0x764, float(sf(v.x) * mag * dt));
+        d.set(0x768, float(sf(v.y) * mag * dt));
+        d.set(0x76c, float(sf(v.z) * mag * dt));
+      }
+      if (d.u8(0x700) != 2) env.DodgeContinue();
+      break;
+    }
+    case 3:
+      if (AnimRollAgain(d, env)) StateClockSet(d, 4, env);
+      else if (AnimDodge(d, S, env)) StateClockSet(d, 2, env);
+      else if (AnimPush(d, env)) StateClockSet(d, 5, env);
+      else if (!env.GraphPending() || env.GraphBlending()) toIdle();
+      break;
+    case 4:
+      if (env.GraphPending() && !env.GraphBlending()) break;
+      if (eps >= d.s(0x5f0)) toIdle();
+      else toDive();
+      break;
+    case 5:
+      if (AnimRollAgain(d, env)) StateClockSet(d, 4, env);
+      else if (AnimDodge(d, S, env)) StateClockSet(d, 2, env);
+      else if (!env.GraphPending() || env.GraphBlending()) toIdle();
+      else {
+        sf speed = one;
+        const sf p = env.AnimGraphPhase();
+        if (p >= d.s(0x6a4) && !(p > d.s(0x6a8)) && !env.AnimRateLocked()) {
+          const sf r = (d.s(0x6a8) - p) / fmax_sse(d.s(0x68c) - d.s(0x690), sf(F(0x3a83126f)));
+          speed = fmin_sse(fmax_sse(r, sf(F(0x3e99999a))), sf(F(0x3f99999a)));
+        }
+        env.SetGraphSpeed(float(speed));
+      }
+      break;
+    case 6:
+      if (AnimRollAgain(d, env)) StateClockSet(d, 4, env);
+      else if (AnimDodge(d, S, env)) StateClockSet(d, 2, env);
+      else if (AnimDive(d, env)) {
+      } else if (!(env.GraphPending() && !env.GraphBlending())) toDive();
+      break;
+    case 7:
+      if (AnimRollAgain(d, env)) StateClockSet(d, 4, env);
+      else if (AnimDodge(d, S, env)) StateClockSet(d, 2, env);
+      else AnimDive(d, env);
+      break;
+    case 8: {
+      bool idle;
+      const bool done = doneAt(&idle);
+      if (AnimRollAgain(d, env)) StateClockSet(d, 4, env);
+      else if (AnimDodge(d, S, env)) StateClockSet(d, 2, env);
+      else settle(done, idle);
+      break;
+    }
+  }
+  d.set(0x77c, float(dt + d.s(0x77c)));
+}
+
 // 0x1438640: signed distance of the pose blend from its middle when the stick s pushes against it.
 sf PoseCounter(sf s, sf x, sf lo, sf mid, sf hi) {
   const sf h = 0.5f, one = 1.0f, zero = 0.0f;
@@ -1090,7 +1318,7 @@ void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const Wings
   WingsLook(d, float(dt), env);
   WingsPose(d, float(dt), env);
   WingsStrafe(d, s, float(dt));
-  env.Run(S::Anim, d, float(dt));
+  WingsAnim(d, H, s, float(dt), env);
   WingsWind(d, env);
   WingsMove(d, float(dt), env);
   WingsSwingExit(d, float(dt), env);
