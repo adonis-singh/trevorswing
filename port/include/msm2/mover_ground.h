@@ -3,6 +3,7 @@
 // eight side rays; vf11 0x352a330 reads last frame's results into the mover's ground record. RE notes:
 // docs/re/mover.md.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 
 #include "msm2/math.h"
@@ -12,48 +13,94 @@ namespace msm2::mover {
 // MoveProcessorGroundStandard. The request at +0x128 is engine data, only touched through GroundWorld.
 struct GroundProc {
   uint8_t pad0[0x50];
-  Vec3 base;           // +0x50 probe base (the mover position)
-  Vec3 start;          // +0x5c last probe start
+  Vec3 base;            // +0x50 probe base (the mover position)
+  Vec3 start;           // +0x5c last probe start
   uint8_t pad68[4];
-  float hitOffset;     // +0x6c ground point = hit + up * this
-  uint32_t sweep[2];   // +0x70 issued sweep handles, by slot set
-  uint32_t ray[2];     // +0x78 issued down ray handles
-  uint32_t side[2][8]; // +0x80 issued side ray handles
-  uint64_t result[10]; // +0xc0 results of the frame: sweep, ray, 8 side rays
-  Vec3 altBase;        // +0x110 base used when +0x124
-  uint8_t pad11c[4];
-  uint8_t f120;        // +0x120
-  uint8_t f121;        // +0x121 0x35357e0(actor) != 0 at the issue
-  uint8_t f122;        // +0x122 slot set toggle of 0x352b550
-  uint8_t f123;        // +0x123 run 0x352b550 after the async issue
-  uint8_t useAlt;      // +0x124 base = altBase, no lift to the actor
+  float hitOffset;      // +0x6c ground point = hit + up * this
+  uint32_t sweep[2];    // +0x70 issued sweep handles, by slot set
+  uint32_t ray[2];      // +0x78 issued down ray handles
+  uint32_t side[2][8];  // +0x80 issued side ray handles
+  uint64_t result[10];  // +0xc0 results of the frame: sweep, ray, 8 side rays
+  Vec3 altBase;         // +0x110 base used when +0x124
+  uint32_t material;    // +0x11c ground material with mover flag 0x8000000
+  uint8_t f120;         // +0x120
+  uint8_t f121;         // +0x121 0x35357e0(actor) != 0 at the issue
+  uint8_t f122;         // +0x122 slot set toggle of 0x352b550
+  uint8_t f123;         // +0x123 run 0x352b550 after the async issue
+  uint8_t useAlt;       // +0x124 base = altBase, no lift to the actor
   uint8_t pad125[3];
-  uint8_t req[0x20];   // +0x128 collision request; +0x13c bit 0 cleared at the issue
-  uint8_t pad148[8];
+  uint8_t req[0x20];    // +0x128 collision request; +0x13c bit 0 cleared at the issue
+  int32_t path;         // +0x148 path entity id, -1 none (mover flag 0x10000000)
+  uint32_t pathMaterial;  // +0x14c
 };
 static_assert(sizeof(GroundProc) == 0x150);
 
-// The MoverStandard fields the issue reads (0x3522da0(proc)).
-struct GroundMover {
-  Vec3 offset;      // +0x8c probe offset, actor space unless worldOffset
-  Vec3 actorOffset; // +0x98 second offset, actor space, when actorOffsetOn
-  float radius;     // +0xa4 sweep radius
-  float upOffset;   // +0xa8 second offset along up otherwise
-  float length;     // +0xac probe length
-  uint32_t filter;  // +0xb0 request filter (0x2bce260)
-  uint32_t filter2; // +0xb4 request filter (0x2bce040)
-  bool worldOffset; // +0xb8
-  bool actorOffsetOn; // +0xb9
-  Vec3 up;          // +0x104
-  uint32_t flags;   // +0x154: 0x8000 no ray, 0x10000 long probe, 0x20000 side rays
-  Vec3 boxMin;      // +0x190
-  Vec3 boxMax;      // +0x19c
+// MoverStandard +0x1ac: the ground under the mover (0x350a890 clears it). 4-byte aligned in the mover.
+#pragma pack(push, 4)
+struct GroundRecord {
+  uint32_t value;       // +0x00 0x2bf1a00; low 24 bits a platform id when byte 3 is set
+  uint32_t entity;      // +0x04 entity id from 0x2bf1720
+  Vec3 point;           // +0x08 hit + up * proc +0x6c (MoverStandard +0x1b4)
+  Vec3 hit;             // +0x14
+  Vec3 normal;          // +0x20
+  Vec3 sides[8];        // +0x2c unit normals of the side rays
+  uint32_t material;    // +0x8c 0x2bf1920
+  uint64_t part;        // +0x90 0x2bf1900
+  uint32_t flags;       // +0x98 hit flags
+  uint32_t f9c;         // +0x9c 0x2bf18c0
+  uint8_t found;        // +0xa0 (MoverStandard +0x24c)
+  uint8_t sweepValid;   // +0xa1
+  uint8_t hasSides;     // +0xa2
+  uint8_t padA3;
 };
+#pragma pack(pop)
+static_assert(sizeof(GroundRecord) == 0xa4);
+
+// MoverStandard (0x780 bytes, vtable 0x83cb718), the fields the ground processor uses.
+struct MoverStandard {
+  uint8_t pad0[0x8c];
+  Vec3 offset;          // +0x8c probe offset, actor space unless worldOffset
+  Vec3 actorOffset;     // +0x98 second offset, actor space, when actorOffsetOn
+  float radius;         // +0xa4 sweep radius
+  float upOffset;       // +0xa8 second offset along up otherwise
+  float length;         // +0xac probe length
+  uint32_t filter;      // +0xb0 request filter (0x2bce260)
+  uint32_t filter2;     // +0xb4 request filter (0x2bce040)
+  uint8_t worldOffset;  // +0xb8
+  uint8_t actorOffsetOn;  // +0xb9
+  uint8_t padBA[0x4a];
+  Vec3 up;              // +0x104
+  Vec3 position;        // +0x110
+  Vec3 fixedGround;     // +0x11c ground point with flag 4
+  Vec3 groundOffset;    // +0x128 added to the ground point (vf17)
+  Vec3 groundLift;      // +0x134 its up part is added to the ground point (vf17)
+  uint8_t pad140[0x10];
+  uint8_t active;       // +0x150
+  uint8_t pad151[3];
+  // +0x154: 4 fixed ground, 0x8000 no ray, 0x10000 long probe, 0x20000 side rays, 0x80000 snap on steep hits,
+  // 0x200000 offset added to the hit, 0x8000000 proc material, 0x10000000 path lookup.
+  uint32_t flags;
+  uint8_t pad158[0x38];
+  Vec3 boxMin;          // +0x190
+  Vec3 boxMax;          // +0x19c
+  uint8_t pad1a8[4];
+  GroundRecord ground;  // +0x1ac
+  uint8_t pad250[0x5c];
+  Vec3 target;          // +0x2ac move target
+  uint8_t pad2b8[0x31c];
+  float stepA;          // +0x5d4
+  uint8_t pad5d8[4];
+  float stepB;          // +0x5dc
+  float maxSlope;       // +0x5e0 radians
+  uint8_t pad5e4[0x19c];
+};
+static_assert(sizeof(MoverStandard) == 0x780 && offsetof(MoverStandard, ground) == 0x1ac &&
+              offsetof(MoverStandard, target) == 0x2ac && offsetof(MoverStandard, maxSlope) == 0x5e0);
 
 struct GroundWorld {
-  virtual Mat4 ActorXform() = 0;                       // 0x3967b0(proc +0x10)
-  virtual bool Mover(GroundMover* m) = 0;              // 0x3522da0(proc); false without a mover
-  virtual bool ActorFlag() = 0;                        // 0x35357e0(actor) != 0
+  virtual Mat4 ActorXform() = 0;         // 0x3967b0(proc +0x10)
+  virtual MoverStandard* Mover() = 0;    // 0x3522da0(proc); null without a mover
+  virtual bool ActorFlag() = 0;          // 0x35357e0(actor) != 0
   // 0x2bce260(req, filter, 1), 0x2bd72c0(req), 0x2bd6cd0(req, 0x3522d10(proc)), 0x2bd6bc0(req, actor).
   virtual void RequestSetup(uint8_t* req, uint32_t filter) = 0;
   // 0x2bce040(req, filter2, 1), proc vf14 (+0x70)(req).
@@ -68,9 +115,42 @@ struct GroundWorld {
   virtual uint32_t IssueRay(const Vec3& from, const Vec3& to) = 0;
   // 0x352b550(proc, req, &start, &end, &side, &mover +0x4c, set): the other slot set's probes.
   virtual void IssueSet(const Vec3& start, const Vec3& end, const Vec3& side, bool set) = 0;
+
+  virtual bool Ready(uint32_t handle) = 0;         // 0x2beead0(&handle)
+  virtual uint64_t Result(uint32_t& handle) = 0;   // Coll_GetResult 0x2beea10: 0 without a hit; handle = 0xffff
+  // Hits of a result (0x2bf18b0 count; by index: 0x2bf1880 flags, 0x2bf1a40 position, 0x2bf1960 normal,
+  // 0x2bf1920 material, 0x2bf18c0, 0x2bf1a00 value; 0x2bf1900(result, &out, 0)).
+  virtual int HitCount(uint64_t r) = 0;
+  virtual uint32_t HitFlags(uint64_t r, int i) = 0;
+  virtual Vec3 HitPos(uint64_t r, int i) = 0;
+  virtual Vec3 HitNormal(uint64_t r, int i) = 0;
+  virtual int32_t HitMaterial(uint64_t r, int i) = 0;
+  virtual uint32_t Hit9c(uint64_t r, int i) = 0;
+  virtual uint32_t HitValue(uint64_t r, int i) = 0;
+  virtual uint64_t HitPart(uint64_t r) = 0;
+  // 0x2bf1720(r, i): entity; ((+0x8 & 0x7ff) << 20) | (+0xc & 0xfffff), 0 without one.
+  virtual uint32_t HitEntity(uint64_t r, int i) = 0;
+  virtual void SetHitPos(uint64_t r, int i, const Vec3& p) = 0;     // 0x2bf1f90
+  virtual void SetHitNormal(uint64_t r, int i, const Vec3& n) = 0;  // 0x2bf1f60
+  virtual void SetHitFlags(uint64_t r, int i, uint32_t f) = 0;      // 0x2bf1f40
+  // 0x29bd7b0(proc +0x68) != 0, then component +0x24c = [[0x9fb1b20] +0x20][index].
+  virtual bool MaterialComponent() = 0;
+  virtual void SetMaterialEntry(int index) = 0;
+  // [actor]: row 1 at +0x10 and scale at +0x74; false without the object.
+  virtual bool ActorBody(Vec3* row1, float* scale) = 0;
+  // Path entity 0x2ade4c0(id): its type (+3) and +0x34; false without one. 0x2ade0a0 releases it.
+  virtual bool PathEntity(int16_t id, uint8_t* type, uint32_t* value) = 0;
+  virtual void PathRelease() = 0;
+  // Platform 0x2cf5d60(&value, value & 0xffffff), then 0x2ade2a0(platform, part, &point, &normal) and the kind
+  // 0x2adf3c0 of what it found (its id at +0, +0x30). False without a platform or a find.
+  virtual bool Platform(uint32_t id) = 0;
+  virtual bool PlatformFind(uint64_t part, const Vec3& point, const Vec3& normal, uint8_t* kind, int16_t* id,
+                            uint32_t* value) = 0;
 };
 
 // vf10 0x3529830(proc, async).
 void GroundIssue(GroundProc& p, bool async, GroundWorld& w);
+// vf11 0x352a330 with vf16 0x3528cf0 (record fill) and vf17 0x3528f10 (ground point adjust).
+void GroundCollect(GroundProc& p, GroundWorld& w);
 
 }  // namespace msm2::mover

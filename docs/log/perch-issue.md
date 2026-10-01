@@ -363,6 +363,12 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   (400485 issues, 990832 rays) and 1M cases seed 7, 0 mismatches. Two things the decompile hid: the side rays end at
   (E - S) + from, and the box test is vucomiss + jne, so a NaN box component counts as zero. 0x352b260 is a leaf
   (m +0x98 by the actor matrix, or m +0xa8 * up), ported inline.
+- GroundCollect (vf11 0x352a330, vf16 0x3528cf0, vf17 0x3528f10, clear 0x350a890) ported on a MoverStandard struct at
+  the real offsets (the oracle compares the whole 0x780 bytes). mover_ground_oracle now runs random issue/collect
+  sequences against fake collision results: 1M cases, 1.5M collects, 0 mismatches; 8/9 mutations caught. The
+  decompile's angle test uses the sweep normal, not the ray's, and the second AngleBetween in the steep branch is
+  unused. Deleted dev/wallcrawl-{1..6,9} and dev/wallcorner-{1,2} (00:05 notice); dev/falls_landings stays until the
+  next set's falls_landings runs wallcrawl_corner_replay.
 
 ## Notes
 

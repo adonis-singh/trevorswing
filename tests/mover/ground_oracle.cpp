@@ -1,8 +1,10 @@
 // Oracle test of port/mover/ground.cpp: runs the original MoveProcessorGroundStandard probe issue vf10 0x3529830
-// from Spider-Man2.exe (mapped at 0x140000000) with 0x352b260 and RotateAxisAngle 0x3129160 real and every engine
-// call patched to a recorder answering from the case's answers; the port answers from the same answers. Each case
-// runs one to three issues on one processor. Compared after every issue: the ordered call logs with their
-// arguments and the processor bytes +0x0..+0x150. Needs the game files.
+// and collect vf11 0x352a330 (with vf16 0x3528cf0 and vf17 0x3528f10 through the processor's vtable) from
+// Spider-Man2.exe (mapped at 0x140000000), with 0x352b260, RotateAxisAngle 0x3129160, AngleBetween 0x31272c0 and
+// the record clear 0x350a890 real and every engine call patched to a recorder answering from the step's answers;
+// the port answers from the same answers. Each case runs a random sequence of issues and collects on one processor
+// and mover. Compared after every step: the ordered logs of the calls with effects, with their arguments, the
+// processor, the mover, the collision results the steps wrote and the material component.
 #include <asm/prctl.h>
 #include <immintrin.h>
 #include <sys/mman.h>
@@ -151,7 +153,8 @@ struct Rng {
 
 #define KINDS(X)                                                                                                  \
   X(Xform) X(Mover) X(Flag) X(ReqFilter) X(ReqReset) X(ReqOwner) X(ReqActor) X(ReqFilter2) X(ReqDone) X(IssueSet) \
-  X(ISweep) X(IRay) X(Sweep) X(Ray) X(Filter)
+  X(ISweep) X(IRay) X(Sweep) X(Ray) X(Filter) X(Ready) X(Result) X(SetPos) X(SetNormal) X(SetFlags) X(PathEntity) \
+  X(PathRelease) X(Platform) X(PlatformFind)
 #define ENUM(n) k##n,
 #define NAME(n) #n,
 enum { KINDS(ENUM) };
@@ -183,27 +186,78 @@ struct Log {
 };
 uint32_t fb(float f) { return __builtin_bit_cast(uint32_t, f); }
 
-// Answers of one issue.
+// One hit of a fake collision result.
+struct Hit {
+  uint32_t flags;
+  Vec3 pos, normal;
+  int32_t material;
+  uint32_t f9c, value;
+  uint8_t ent[0x10];  // entity: +0x8 u16, +0xc u32
+  uint32_t hasEnt;
+};
+struct FakeResult {
+  int32_t count;
+  Hit hits[4];
+  uint64_t part;
+};
+
+// Answers of one step.
 struct Ans {
   bool mover, flag, paused;
   Mat4 xform;
   uint64_t nextResult;
   uint32_t nextHandle;
+  std::unordered_map<uint32_t, bool> ready;
+  std::unordered_map<uint32_t, int> result;  // handle -> index into the results
+  bool comp, body;
+  Vec3 row1;
+  float scale;
+  bool pathEnt, platform, platFind;
+  uint8_t pathType, kind;
+  uint32_t pathValue, findValue;
+  int16_t findId;
 };
 
 Ans g_a;
 Log g_olog;
 
 alignas(16) uint8_t g_P[0x150];      // original processor
-alignas(16) uint8_t g_mover[0x200];  // MoverStandard fields read through 0x3522da0
+alignas(16) uint8_t g_mover[0x780];  // original MoverStandard
 alignas(16) uint8_t g_actor[0x100];
-uint8_t g_owner;                     // 0x3522d10 result
-void* g_vtbl[16];
+alignas(16) uint8_t g_body[0x80];    // [actor]: row 1 at +0x10, scale at +0x74
+alignas(16) uint8_t g_comp[0x300];   // 0x29bd7b0(proc +0x68): material at +0x24c
+alignas(16) uint8_t g_tableobj[0x40];
+uint32_t g_table[64];
+alignas(16) uint8_t g_pathent[0x40];
+alignas(16) uint8_t g_platobj[0x10];
+alignas(16) uint8_t g_find[0x40];
+FakeResult g_res[10];
+uint8_t g_owner;  // 0x3522d10 result
+void* g_vtbl[18];
 
-MSABI void o_xform(void* a, Mat4* out) {
+int resIndex(uint64_t r) {
+  const int64_t d = (const uint8_t*)r - (const uint8_t*)g_res;
+  if (d < 0 || d % sizeof(FakeResult) || d / sizeof(FakeResult) >= 10) std::abort();
+  return int(d / sizeof(FakeResult));
+}
+Hit& hitOf(FakeResult* res, uint64_t r, int i) {
+  FakeResult& f = res[resIndex(r)];
+  if (i < 0 || i >= f.count) std::abort();
+  return f.hits[i];
+}
+uint32_t entityId(const Hit& h) {
+  uint16_t e8;
+  uint32_t ec;
+  std::memcpy(&e8, h.ent + 8, 2);
+  std::memcpy(&ec, h.ent + 0xc, 4);
+  return uint32_t(e8 & 0x7ff) << 20 | (ec & 0xfffff);
+}
+
+MSABI Mat4* o_xform(void* a, Mat4* out) {
   if (a != g_actor) std::abort();
   g_olog.add(kXform);
   *out = g_a.xform;
+  return out;
 }
 MSABI void* o_mover(void* p) {
   if (p != g_P) std::abort();
@@ -235,39 +289,104 @@ MSABI void o_issueset(void* p, void* req, const Vec3* s, const Vec3* e, const Ve
   if (p != g_P || m4c != g_mover + 0x4c) std::abort();
   g_olog.add(kIssueSet, W(reqOk(req), *s, *e, *side, uint32_t(set & 0xff)));
 }
-uint32_t nextHandle() {
-  uint32_t h = g_a.nextHandle;
-  g_a.nextHandle = h * 1664525u + 1013904223u;
-  return h;
+uint32_t nextHandle(uint32_t& h) {
+  const uint32_t v = h;
+  h = v * 1664525u + 1013904223u;
+  return v;
 }
-uint64_t nextResult() {
-  uint64_t r = g_a.nextResult;
-  g_a.nextResult = r * 6364136223846793005ull + 1442695040888963407ull;
-  return r;
+uint64_t nextResult(uint64_t& r) {
+  const uint64_t v = r;
+  r = v * 6364136223846793005ull + 1442695040888963407ull;
+  return v;
 }
 MSABI uint32_t* o_isweep(void*, uint32_t* out, void* req, const Vec3* from, const Vec3* to, float radius, uint64_t a7,
                          void*) {
   g_olog.add(kISweep, W(reqOk(req), *from, *to, fb(radius), uint32_t(a7 & 0xff)));
-  *out = nextHandle();
+  *out = nextHandle(g_a.nextHandle);
   return out;
 }
 MSABI uint32_t* o_iray(void*, uint32_t* out, void* req, const Vec3* from, const Vec3* to, uint64_t a6, uint64_t a7,
                        void*) {
   g_olog.add(kIRay, W(reqOk(req), *from, *to, uint32_t(a6 & 0xff), uint32_t(a7 & 0xff)));
-  *out = nextHandle();
+  *out = nextHandle(g_a.nextHandle);
   return out;
 }
 MSABI uint64_t o_sweep(void*, void* req, const Vec3* from, const Vec3* to, float radius, void*) {
   g_olog.add(kSweep, W(reqOk(req), *from, *to, fb(radius)));
-  return nextResult();
+  return nextResult(g_a.nextResult);
 }
 MSABI uint64_t o_ray(void*, void* req, const Vec3* from, const Vec3* to, void*) {
   g_olog.add(kRay, W(reqOk(req), *from, *to));
-  return nextResult();
+  return nextResult(g_a.nextResult);
 }
 MSABI void o_vf12(void* p, uint64_t r) {
   if (p != g_P) std::abort();
   g_olog.add(kFilter, W(r));
+}
+MSABI uint64_t o_ready(const uint32_t* h) {
+  g_olog.add(kReady, W(*h));
+  auto it = g_a.ready.find(*h);
+  return it != g_a.ready.end() && it->second;
+}
+MSABI void* o_result(uint32_t* h) {
+  g_olog.add(kResult, W(*h));
+  auto it = g_a.result.find(*h);
+  *h = 0xffff;
+  return it == g_a.result.end() ? nullptr : &g_res[it->second];
+}
+MSABI int32_t o_count(uint64_t r) { return g_res[resIndex(r)].count; }
+MSABI uint32_t o_hflags(uint64_t r, int i) { return hitOf(g_res, r, i).flags; }
+MSABI Vec3* o_hpos(uint64_t r, int i) { return &hitOf(g_res, r, i).pos; }
+MSABI Vec3* o_hnormal(uint64_t r, int i) { return &hitOf(g_res, r, i).normal; }
+MSABI int32_t o_hmat(uint64_t r, int i) { return hitOf(g_res, r, i).material; }
+MSABI uint32_t o_h9c(uint64_t r, int i) { return hitOf(g_res, r, i).f9c; }
+MSABI uint32_t* o_hvalue(uint64_t r, int i) { return &hitOf(g_res, r, i).value; }
+MSABI void* o_hent(uint64_t r, int i) {
+  Hit& h = hitOf(g_res, r, i);
+  return h.hasEnt ? h.ent : nullptr;
+}
+MSABI uint64_t* o_hpart(uint64_t r, uint64_t* out, int zero) {
+  if (zero) std::abort();
+  *out = g_res[resIndex(r)].part;
+  return out;
+}
+MSABI void o_setpos(uint64_t r, int i, const Vec3* p) {
+  g_olog.add(kSetPos, W(uint32_t(resIndex(r)), i, *p));
+  hitOf(g_res, r, i).pos = *p;
+}
+MSABI void o_setnormal(uint64_t r, int i, const Vec3* n) {
+  g_olog.add(kSetNormal, W(uint32_t(resIndex(r)), i, *n));
+  hitOf(g_res, r, i).normal = *n;
+}
+MSABI void o_setflags(uint64_t r, int i, uint32_t f) {
+  g_olog.add(kSetFlags, W(uint32_t(resIndex(r)), i, f));
+  hitOf(g_res, r, i).flags = f;
+}
+MSABI void* o_matcomp(void* h) {
+  if (h != g_P + 0x68) std::abort();
+  return g_a.comp ? g_comp : nullptr;
+}
+MSABI void* o_pathent(int16_t id) {
+  g_olog.add(kPathEntity, W(uint32_t(uint16_t(id))));
+  return g_a.pathEnt ? g_pathent : nullptr;
+}
+MSABI void o_pathrel(void* e) {
+  if (e != g_pathent) std::abort();
+  g_olog.add(kPathRelease);
+}
+MSABI void* o_platform(void* rec, uint32_t id) {
+  if (rec != g_mover + 0x1ac) std::abort();
+  g_olog.add(kPlatform, W(id));
+  return g_a.platform ? g_platobj : nullptr;
+}
+MSABI void* o_platfind(void* pl, uint64_t part, const Vec3* pt, const Vec3* n) {
+  if (pl != g_platobj) std::abort();
+  g_olog.add(kPlatformFind, W(part, *pt, *n));
+  return g_a.platFind ? g_find : nullptr;
+}
+MSABI uint64_t o_kind(void* s) {
+  if (s != g_find) std::abort();
+  return g_a.kind;
 }
 
 void install() {
@@ -276,54 +395,64 @@ void install() {
     void* fn;
   };
   const P patches[] = {
-      {0x3529851, (void*)&o_xform},     {0x352b284, (void*)&o_xform},     {0x3529859, (void*)&o_mover},
-      {0x3529a31, (void*)&o_flag},      {0x3529d75, (void*)&o_reqfilter}, {0x3529d7d, (void*)&o_reqreset},
-      {0x3529d89, (void*)&o_owner},     {0x3529d94, (void*)&o_reqowner},  {0x3529d9f, (void*)&o_reqactor},
+      // issue 0x3529830 and 0x352b260
+      {0x3529851, (void*)&o_xform}, {0x352b284, (void*)&o_xform}, {0x3529859, (void*)&o_mover},
+      {0x3529a31, (void*)&o_flag}, {0x3529d75, (void*)&o_reqfilter}, {0x3529d7d, (void*)&o_reqreset},
+      {0x3529d89, (void*)&o_owner}, {0x3529d94, (void*)&o_reqowner}, {0x3529d9f, (void*)&o_reqactor},
       {0x3529db4, (void*)&o_reqfilter2}, {0x3529ec6, (void*)&o_issueset}, {0x352a13b, (void*)&o_issueset},
-      {0x3529f71, (void*)&o_isweep},    {0x3529fb9, (void*)&o_iray},      {0x352a0b1, (void*)&o_iray},
-      {0x352a179, (void*)&o_sweep},     {0x352a1c3, (void*)&o_ray},       {0x352a2b2, (void*)&o_ray},
+      {0x3529f71, (void*)&o_isweep}, {0x3529fb9, (void*)&o_iray}, {0x352a0b1, (void*)&o_iray},
+      {0x352a179, (void*)&o_sweep}, {0x352a1c3, (void*)&o_ray}, {0x352a2b2, (void*)&o_ray},
+      // collect 0x352a330
+      {0x352a380, (void*)&o_ready}, {0x352a395, (void*)&o_ready}, {0x352a3b0, (void*)&o_result},
+      {0x352a3cd, (void*)&o_result}, {0x352a3f1, (void*)&o_result}, {0x352a41b, (void*)&o_result},
+      {0x352a445, (void*)&o_result}, {0x352a46f, (void*)&o_result}, {0x352a499, (void*)&o_result},
+      {0x352a4c3, (void*)&o_result}, {0x352a4ed, (void*)&o_result}, {0x352a514, (void*)&o_result},
+      {0x352a530, (void*)&o_mover}, {0x352a5af, (void*)&o_count}, {0x352a890, (void*)&o_count},
+      {0x352abbd, (void*)&o_count}, {0x352ae3f, (void*)&o_count}, {0x352a633, (void*)&o_hflags},
+      {0x352a822, (void*)&o_hflags}, {0x352a8b2, (void*)&o_hflags}, {0x352ab7d, (void*)&o_hflags},
+      {0x352a6a9, (void*)&o_xform}, {0x352a722, (void*)&o_hpos}, {0x352aa5d, (void*)&o_hpos},
+      {0x352aa6f, (void*)&o_hpos}, {0x352a813, (void*)&o_setpos}, {0x352a8cb, (void*)&o_hnormal},
+      {0x352a974, (void*)&o_hnormal}, {0x352ac4c, (void*)&o_hnormal}, {0x352abae, (void*)&o_setnormal},
+      {0x352ac3d, (void*)&o_setnormal}, {0x352adfe, (void*)&o_setflags}, {0x352aeb4, (void*)&o_pathent},
+      {0x352aeea, (void*)&o_pathrel}, {0x352af1b, (void*)&o_platform}, {0x352af69, (void*)&o_platfind},
+      {0x352af79, (void*)&o_kind},
+      // vf16 0x3528cf0, vf17 0x3528f10
+      {0x3528d1a, (void*)&o_mover}, {0x3528d79, (void*)&o_hpos}, {0x3528dc9, (void*)&o_hnormal},
+      {0x3528e13, (void*)&o_hmat}, {0x3528e24, (void*)&o_matcomp}, {0x3528e36, (void*)&o_hmat},
+      {0x3528e5f, (void*)&o_hmat}, {0x3528e75, (void*)&o_hpart}, {0x3528e89, (void*)&o_hflags},
+      {0x3528e99, (void*)&o_h9c}, {0x3528ea9, (void*)&o_hvalue}, {0x3528eb7, (void*)&o_hent},
+      {0x3528f19, (void*)&o_mover},
   };
   for (const P& p : patches) patch_call(p.site, p.fn);
   g_vtbl[12] = (void*)&o_vf12;
   g_vtbl[14] = (void*)&o_vf14;
-}
-
-template <class T>
-T rd(const uint8_t* b, size_t off) {
-  T v;
-  std::memcpy(&v, b + off, sizeof v);
-  return v;
+  g_vtbl[16] = (void*)RVA(0x3528cf0);
+  g_vtbl[17] = (void*)RVA(0x3528f10);
+  void* table = g_table;
+  std::memcpy(g_tableobj + 0x20, &table, 8);
+  void* tableobj = g_tableobj;
+  std::memcpy((void*)RVA(0x9fb1b20), &tableobj, 8);
 }
 
 struct PortWorld final : mover::GroundWorld {
   const Ans& a;
+  mover::MoverStandard* m;
+  FakeResult* res;
+  uint32_t* comp;
   const uint8_t* req;
   Log log;
   uint64_t result;
   uint32_t handle;
-  PortWorld(const Ans& a, const uint8_t* req) : a(a), req(req), result(a.nextResult), handle(a.nextHandle) {}
+  PortWorld(const Ans& a, mover::MoverStandard* m, FakeResult* res, uint32_t* comp, const uint8_t* req)
+      : a(a), m(m), res(res), comp(comp), req(req), result(a.nextResult), handle(a.nextHandle) {}
   uint32_t reqOk(const uint8_t* r) { return r == req; }
   Mat4 ActorXform() override {
     log.add(kXform);
     return a.xform;
   }
-  bool Mover(mover::GroundMover* m) override {
+  mover::MoverStandard* Mover() override {
     log.add(kMover);
-    if (!a.mover) return false;
-    m->offset = rd<Vec3>(g_mover, 0x8c);
-    m->actorOffset = rd<Vec3>(g_mover, 0x98);
-    m->radius = rd<float>(g_mover, 0xa4);
-    m->upOffset = rd<float>(g_mover, 0xa8);
-    m->length = rd<float>(g_mover, 0xac);
-    m->filter = rd<uint32_t>(g_mover, 0xb0);
-    m->filter2 = rd<uint32_t>(g_mover, 0xb4);
-    m->worldOffset = g_mover[0xb8];
-    m->actorOffsetOn = g_mover[0xb9];
-    m->up = rd<Vec3>(g_mover, 0x104);
-    m->flags = rd<uint32_t>(g_mover, 0x154);
-    m->boxMin = rd<Vec3>(g_mover, 0x190);
-    m->boxMax = rd<Vec3>(g_mover, 0x19c);
-    return true;
+    return a.mover ? m : nullptr;
   }
   bool ActorFlag() override {
     log.add(kFlag);
@@ -342,91 +471,222 @@ struct PortWorld final : mover::GroundWorld {
   bool Paused() override { return a.paused; }
   uint64_t Sweep(const Vec3& from, const Vec3& to, float radius) override {
     log.add(kSweep, W(1u, from, to, fb(radius)));
-    uint64_t r = result;
-    result = r * 6364136223846793005ull + 1442695040888963407ull;
-    return r;
+    return nextResult(result);
   }
   uint64_t Ray(const Vec3& from, const Vec3& to) override {
     log.add(kRay, W(1u, from, to));
-    uint64_t r = result;
-    result = r * 6364136223846793005ull + 1442695040888963407ull;
-    return r;
+    return nextResult(result);
   }
   void Filter(uint64_t r) override { log.add(kFilter, W(r)); }
   uint32_t IssueSweep(const Vec3& from, const Vec3& to, float radius) override {
     log.add(kISweep, W(1u, from, to, fb(radius), 1u));
-    uint32_t h = handle;
-    handle = h * 1664525u + 1013904223u;
-    return h;
+    return nextHandle(handle);
   }
   uint32_t IssueRay(const Vec3& from, const Vec3& to) override {
     log.add(kIRay, W(1u, from, to, 0u, 1u));
-    uint32_t h = handle;
-    handle = h * 1664525u + 1013904223u;
-    return h;
+    return nextHandle(handle);
   }
   void IssueSet(const Vec3& s, const Vec3& e, const Vec3& side, bool set) override {
     log.add(kIssueSet, W(1u, s, e, side, uint32_t(set)));
   }
+  bool Ready(uint32_t h) override {
+    log.add(kReady, W(h));
+    auto it = a.ready.find(h);
+    return it != a.ready.end() && it->second;
+  }
+  uint64_t Result(uint32_t& h) override {
+    log.add(kResult, W(h));
+    auto it = a.result.find(h);
+    h = 0xffff;
+    return it == a.result.end() ? 0 : uint64_t(&g_res[it->second]);
+  }
+  int HitCount(uint64_t r) override { return res[resIndex(r)].count; }
+  uint32_t HitFlags(uint64_t r, int i) override { return hitOf(res, r, i).flags; }
+  Vec3 HitPos(uint64_t r, int i) override { return hitOf(res, r, i).pos; }
+  Vec3 HitNormal(uint64_t r, int i) override { return hitOf(res, r, i).normal; }
+  int32_t HitMaterial(uint64_t r, int i) override { return hitOf(res, r, i).material; }
+  uint32_t Hit9c(uint64_t r, int i) override { return hitOf(res, r, i).f9c; }
+  uint32_t HitValue(uint64_t r, int i) override { return hitOf(res, r, i).value; }
+  uint64_t HitPart(uint64_t r) override { return res[resIndex(r)].part; }
+  uint32_t HitEntity(uint64_t r, int i) override {
+    const Hit& h = hitOf(res, r, i);
+    return h.hasEnt ? entityId(h) : 0;
+  }
+  void SetHitPos(uint64_t r, int i, const Vec3& p) override {
+    log.add(kSetPos, W(uint32_t(resIndex(r)), i, p));
+    hitOf(res, r, i).pos = p;
+  }
+  void SetHitNormal(uint64_t r, int i, const Vec3& n) override {
+    log.add(kSetNormal, W(uint32_t(resIndex(r)), i, n));
+    hitOf(res, r, i).normal = n;
+  }
+  void SetHitFlags(uint64_t r, int i, uint32_t f) override {
+    log.add(kSetFlags, W(uint32_t(resIndex(r)), i, f));
+    hitOf(res, r, i).flags = f;
+  }
+  bool MaterialComponent() override { return a.comp; }
+  void SetMaterialEntry(int index) override { *comp = g_table[index]; }
+  bool ActorBody(Vec3* row1, float* scale) override {
+    if (!a.body) return false;
+    *row1 = a.row1;
+    *scale = a.scale;
+    return true;
+  }
+  bool PathEntity(int16_t id, uint8_t* type, uint32_t* value) override {
+    log.add(kPathEntity, W(uint32_t(uint16_t(id))));
+    if (!a.pathEnt) return false;
+    *type = a.pathType;
+    *value = a.pathValue;
+    return true;
+  }
+  void PathRelease() override { log.add(kPathRelease); }
+  bool Platform(uint32_t id) override {
+    log.add(kPlatform, W(id));
+    return a.platform;
+  }
+  bool PlatformFind(uint64_t part, const Vec3& point, const Vec3& normal, uint8_t* kind, int16_t* id,
+                    uint32_t* value) override {
+    log.add(kPlatformFind, W(part, point, normal));
+    if (!a.platFind) return false;
+    *kind = a.kind;
+    *id = a.findId;
+    *value = a.findValue;
+    return true;
+  }
 };
 
 uint8_t flagByte(Rng& r) { return r.chance(60) ? 0 : r.chance(90) ? 1 : uint8_t(r.next()); }
+template <class T>
+void wr(uint8_t* b, size_t off, const T& v) {
+  std::memcpy(b + off, &v, sizeof v);
+}
+template <class T>
+T rd(const uint8_t* b, size_t off) {
+  T v;
+  std::memcpy(&v, b + off, sizeof v);
+  return v;
+}
 
 void make_state(Rng& r) {
-  for (size_t k = 0; k < sizeof g_P; k += 4) *(uint32_t*)(g_P + k) = uint32_t(r.next());
-  void* vt = g_vtbl;
-  void* actor = g_actor;
-  std::memcpy(g_P, &vt, 8);
-  std::memcpy(g_P + 0x10, &actor, 8);
-  Vec3 base = r.v(50.0f), alt = r.chance(30) ? base : r.v(50.0f);
-  std::memcpy(g_P + 0x50, &base, 12);
-  std::memcpy(g_P + 0x110, &alt, 12);
+  for (size_t k = 0; k < sizeof g_P; k += 4) wr(g_P, k, uint32_t(r.next()));
+  wr(g_P, 0, (void*)g_vtbl);
+  wr(g_P, 0x10, (void*)g_actor);
+  const Vec3 base = r.v(50.0f);
+  wr(g_P, 0x50, base);
+  wr(g_P, 0x110, r.chance(30) ? base : r.v(50.0f));
+  wr(g_P, 0x6c, r.chance(80) ? r.uni(-1.0f, 1.0f) : r.f(2.0f));
   for (int k = 0x120; k <= 0x124; k++) g_P[k] = flagByte(r);
+  wr(g_P, 0x148, r.chance(50) ? int32_t(-1) : int32_t(r.next() % 200));
+  wr(g_P, 0x14c, r.chance(50) ? 0u : uint32_t(r.next()));
 
-  for (size_t k = 0; k < sizeof g_mover; k += 4) *(uint32_t*)(g_mover + k) = uint32_t(r.next());
-  Vec3 off = r.chance(30) ? Vec3{0, 0, 0} : r.v(1.0f), aoff = r.v(1.0f), up = r.dir();
-  std::memcpy(g_mover + 0x8c, &off, 12);
-  std::memcpy(g_mover + 0x98, &aoff, 12);
-  std::memcpy(g_mover + 0x104, &up, 12);
-  float radius = r.chance(5) ? r.f(1.0f) : r.uni(0.05f, 0.6f), upOff = r.f(1.0f), len = r.f(3.0f);
-  std::memcpy(g_mover + 0xa4, &radius, 4);
-  std::memcpy(g_mover + 0xa8, &upOff, 4);
-  std::memcpy(g_mover + 0xac, &len, 4);
+  for (size_t k = 0; k < sizeof g_mover; k += 4) wr(g_mover, k, uint32_t(r.next()));
+  const Vec3 up = r.dir();
+  wr(g_mover, 0x8c, r.chance(30) ? Vec3{0, 0, 0} : r.v(1.0f));
+  wr(g_mover, 0x98, r.v(1.0f));
+  wr(g_mover, 0x104, up);
+  wr(g_mover, 0x110, r.chance(20) ? base : Vec3{base.x + r.f(1.0f), base.y + r.f(1.0f), base.z + r.f(1.0f)});
+  wr(g_mover, 0x11c, r.v(50.0f));
+  wr(g_mover, 0x128, r.chance(50) ? Vec3{0, 0, 0} : r.v(0.5f));
+  wr(g_mover, 0x134, r.chance(50) ? Vec3{0, 0, 0} : r.v(0.5f));
+  wr(g_mover, 0xa4, r.chance(5) ? r.f(1.0f) : r.uni(0.05f, 0.6f));
+  wr(g_mover, 0xa8, r.f(1.0f));
+  wr(g_mover, 0xac, r.f(3.0f));
   g_mover[0xb8] = flagByte(r);
   g_mover[0xb9] = flagByte(r);
-  uint32_t flags = uint32_t(r.next()) & ~0x38000u;
-  if (r.chance(30)) flags |= 0x8000;
-  if (r.chance(40)) flags |= 0x10000;
-  if (r.chance(50)) flags |= 0x20000;
-  std::memcpy(g_mover + 0x154, &flags, 4);
-  Vec3 bmin{0, 0, 0}, bmax = r.v(2.0f);
+  uint32_t flags = uint32_t(r.next()) & ~0x182b8004u;
+  for (uint32_t bit : {0x4u, 0x8000u, 0x10000u, 0x20000u, 0x80000u, 0x200000u, 0x8000000u, 0x10000000u})
+    if (r.chance(bit == 0x20000u ? 50 : 20)) flags |= bit;
+  if (r.chance(50)) flags &= ~7u;
+  wr(g_mover, 0x154, flags);
+  Vec3 bmin{0, 0, 0};
   if (r.chance(60)) {
     bmin = r.v(2.0f);
     if (r.chance(20)) bmin.x = bmin.y = 0.0f;
   }
-  std::memcpy(g_mover + 0x190, &bmin, 12);
-  std::memcpy(g_mover + 0x19c, &bmax, 12);
+  wr(g_mover, 0x190, bmin);
+  wr(g_mover, 0x19c, r.v(2.0f));
+  wr(g_mover, 0x1ac + 0x08, r.v(50.0f));
+  wr(g_mover, 0x1ac + 0x20, r.dir());
+  if (r.chance(50)) wr(g_mover, 0x1ac, uint32_t(r.next()) & 0xffffff);
+  g_mover[0x1ac + 0xa0] = flagByte(r);
+  wr(g_mover, 0x2ac, r.v(50.0f));
+  wr(g_mover, 0x5d4, r.chance(90) ? r.uni(0.1f, 0.8f) : r.f(1.0f));
+  wr(g_mover, 0x5dc, r.chance(90) ? r.uni(0.1f, 0.8f) : r.f(1.0f));
+  wr(g_mover, 0x5e0, r.chance(90) ? r.uni(0.3f, 1.3f) : r.f(2.0f));
+  wr(g_comp, 0x24c, uint32_t(r.next()));
 }
 
-void make_ans(Rng& r, Ans& a, const Vec3& base) {
+void make_hit(Rng& r, Hit& h, const Vec3& base, const Vec3& up) {
+  std::memset(&h, 0, sizeof h);
+  h.flags = r.chance(30) ? 0 : uint32_t(r.next()) | 1;
+  const float down = r.uni(-0.5f, 2.0f);
+  h.pos = r.chance(85) ? Vec3{base.x - up.x * down + r.uni(-0.6f, 0.6f), base.y - up.y * down + r.uni(-0.6f, 0.6f),
+                              base.z - up.z * down + r.uni(-0.6f, 0.6f)}
+                       : r.v(50.0f);
+  switch (r.next() % 5) {
+    case 0: h.normal = up; break;
+    case 1: h.normal = {up.x + r.uni(-0.4f, 0.4f), up.y + r.uni(-0.4f, 0.4f), up.z + r.uni(-0.4f, 0.4f)}; break;
+    case 2: h.normal = r.v(2.0f); break;
+    default: h.normal = r.dir(); break;
+  }
+  h.material = r.chance(10) ? -1 : int32_t(r.next() % 64);
+  h.f9c = uint32_t(r.next());
+  h.value = r.chance(50) ? uint32_t(r.next()) & 0xffffff : uint32_t(r.next());
+  for (auto& b : h.ent) b = uint8_t(r.next());
+  h.hasEnt = r.chance(70);
+}
+
+void make_ans(Rng& r, Ans& a) {
+  const Vec3 base = rd<Vec3>(g_P, 0x50), up = rd<Vec3>(g_mover, 0x104);
   a.mover = !r.chance(4);
   a.flag = r.chance(30);
   a.paused = r.chance(8);
   for (auto& row : a.xform.r) row = {r.f(1.0f), r.f(1.0f), r.f(1.0f), r.f(1.0f)};
-  if (r.chance(60)) {
-    Vec3 d = r.v(2.0f);
-    a.xform.r[3] = {base.x + d.x, base.y + d.y, base.z + d.z, 1.0f};
-  } else {
-    Vec3 t = r.v(50.0f);
-    a.xform.r[3] = {t.x, t.y, t.z, 1.0f};
-  }
-  // Facing parallel to up: the side vector falls back to (radius, 0, 0).
-  if (r.chance(5)) {
-    Vec3 up = rd<Vec3>(g_mover, 0x104);
-    a.xform.r[2] = {up.x, up.y, up.z, 0.0f};
-  }
+  const Vec3 t = r.chance(60) ? Vec3{base.x + r.f(2.0f), base.y + r.f(2.0f), base.z + r.f(2.0f)} : r.v(50.0f);
+  a.xform.r[3] = {t.x, t.y, t.z, 1.0f};
+  if (r.chance(5)) a.xform.r[2] = {up.x, up.y, up.z, 0.0f};
   a.nextResult = r.next();
   a.nextHandle = uint32_t(r.next());
+  a.ready.clear();
+  a.result.clear();
+  int next = 0;
+  for (int k = 0; k < 2; k++) {
+    const uint32_t* slots[10] = {(uint32_t*)(g_P + 0x70 + 4 * k), (uint32_t*)(g_P + 0x78 + 4 * k)};
+    for (int i = 0; i < 8; i++) slots[2 + i] = (uint32_t*)(g_P + 0x80 + 0x20 * k + 4 * i);
+    for (const uint32_t* s : slots) {
+      if (r.chance(50)) a.ready[*s] = true;
+      if (next < 10 && r.chance(70) && !a.result.count(*s)) a.result[*s] = next++;
+    }
+  }
+  for (FakeResult& f : g_res) {
+    std::memset(&f, 0, sizeof f);
+    f.count = r.chance(15) ? 0 : 1 + int(r.next() % 4);
+    for (int i = 0; i < f.count; i++) make_hit(r, f.hits[i], base, up);
+    f.part = r.next();
+  }
+  a.comp = r.chance(70);
+  a.body = r.chance(80);
+  a.row1 = r.chance(80) ? Vec3{r.uni(-2, 2), r.uni(-2, 2), r.uni(-2, 2)} : r.v(2.0f);
+  a.scale = r.chance(80) ? r.uni(0.5f, 2.0f) : r.f(2.0f);
+  a.pathEnt = r.chance(50);
+  a.pathType = r.chance(80) ? uint8_t(r.next() % 6) : uint8_t(r.next());
+  a.pathValue = uint32_t(r.next());
+  a.platform = r.chance(50);
+  a.platFind = r.chance(60);
+  a.kind = uint8_t(r.next() % 5);
+  a.findId = int16_t(r.next());
+  a.findValue = r.chance(20) ? 0 : uint32_t(r.next());
+}
+
+void apply(const Ans& a) {
+  *(uint8_t*)RVA(0xc10e6f0) = a.paused;
+  wr(g_actor, 0, a.body ? (void*)g_body : nullptr);
+  wr(g_body, 0x10, a.row1);
+  wr(g_body, 0x74, a.scale);
+  g_pathent[3] = a.pathType;
+  wr(g_pathent, 0x34, a.pathValue);
+  wr(g_find, 0, a.findId);
+  wr(g_find, 0x30, a.findValue);
 }
 
 void dump_log(const char* who, const Log& l) {
@@ -438,6 +698,12 @@ void dump_log(const char* who, const Log& l) {
   }
 }
 
+void dump_diff(const char* what, const uint8_t* o, const uint8_t* p, size_t n) {
+  for (size_t k = 0; k < n; k += 4)
+    if (std::memcmp(o + k, p + k, 4))
+      std::fprintf(stderr, "  %s +0x%03zx orig %08x port %08x\n", what, k, rd<uint32_t>(o, k), rd<uint32_t>(p, k));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -446,44 +712,62 @@ int main(int argc, char** argv) {
   load_images();
   thread_setup();
   install();
+  for (uint32_t& t : g_table) t = 0;
   Rng r(seed);
-  uint8_t* paused = (uint8_t*)RVA(0xc10e6f0);
-  long bad = 0, issues = 0, immediate = 0, async = 0, sets = 0, sideRays = 0;
+  for (uint32_t& t : g_table) t = uint32_t(r.next());
+  long bad = 0, issues = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0;
   mover::GroundProc ps;
+  mover::MoverStandard pm;
+  FakeResult pres[10];
+  uint32_t pcomp;
   for (long i = 0; i < n && bad < 10; ++i) {
     make_state(r);
     std::memcpy(&ps, g_P, sizeof ps);
-    int count = 1 + int(r.next() % 3);
-    for (int k = 0; k < count; k++) {
-      make_ans(r, g_a, rd<Vec3>(g_P, 0x50));
-      const bool as = r.chance(60);
-      *paused = g_a.paused;
-      PortWorld pw(g_a, ps.req);
+    std::memcpy(&pm, g_mover, sizeof pm);
+    const int steps = 1 + int(r.next() % 4);
+    for (int k = 0; k < steps; k++) {
+      make_ans(r, g_a);
+      apply(g_a);
+      std::memcpy(pres, g_res, sizeof pres);
+      pcomp = rd<uint32_t>(g_comp, 0x24c);
+      const Vec3 target0 = pm.target;
+      PortWorld pw(g_a, &pm, pres, &pcomp, ps.req);
       g_olog.calls.clear();
-      ((MSABI void (*)(void*, uint64_t))RVA(0x3529830))(g_P, as);
-      mover::GroundIssue(ps, as, pw);
-      ++issues;
-      for (const Call& c : pw.log.calls) {
-        immediate += c.kind == kSweep;
-        async += c.kind == kISweep;
-        sets += c.kind == kIssueSet;
-        sideRays += c.kind == kIRay || c.kind == kRay;
+      const bool collect = r.chance(60);
+      const bool as = r.chance(60);
+      if (collect) {
+        ((MSABI void (*)(void*))RVA(0x352a330))(g_P);
+        mover::GroundCollect(ps, pw);
+        ++collects;
+      } else {
+        ((MSABI void (*)(void*, uint64_t))RVA(0x3529830))(g_P, as);
+        mover::GroundIssue(ps, as, pw);
+        ++issues;
       }
-      if (g_olog.calls == pw.log.calls && !std::memcmp(g_P, &ps, sizeof ps)) continue;
+      found += collect && pm.ground.found;
+      snaps += std::memcmp(&target0, &pm.target, 12) != 0;
+      for (const Call& c : pw.log.calls) {
+        normals += c.kind == kSetNormal;
+        paths += c.kind == kPlatformFind;
+      }
+      if (g_olog.calls == pw.log.calls && !std::memcmp(g_P, &ps, sizeof ps) &&
+          !std::memcmp(g_mover, &pm, sizeof pm) && !std::memcmp(g_res, pres, sizeof pres) &&
+          rd<uint32_t>(g_comp, 0x24c) == pcomp)
+        continue;
       ++bad;
-      std::fprintf(stderr, "case %ld issue %d (async %d): calls %zu/%zu\n", i, k, as, g_olog.calls.size(),
-                   pw.log.calls.size());
-      const uint8_t* q = (const uint8_t*)&ps;
-      for (size_t o = 0; o < sizeof ps; o += 4)
-        if (std::memcmp(g_P + o, q + o, 4))
-          std::fprintf(stderr, "  proc +0x%03zx orig %08x port %08x\n", o, *(uint32_t*)(g_P + o),
-                       *(const uint32_t*)(q + o));
+      std::fprintf(stderr, "case %ld step %d (%s, async %d): calls %zu/%zu, comp %08x/%08x\n", i, k,
+                   collect ? "collect" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
+                   rd<uint32_t>(g_comp, 0x24c), pcomp);
+      dump_diff("proc", g_P, (const uint8_t*)&ps, sizeof ps);
+      dump_diff("mover", g_mover, (const uint8_t*)&pm, sizeof pm);
+      dump_diff("results", (const uint8_t*)g_res, (const uint8_t*)pres, sizeof pres);
       if (!(g_olog.calls == pw.log.calls)) dump_log("orig", g_olog), dump_log("port", pw.log);
       std::memcpy(&ps, g_P, sizeof ps);
+      std::memcpy(&pm, g_mover, sizeof pm);
     }
   }
-  std::printf("mover_ground_oracle: %ld cases, %ld issues (%ld immediate, %ld async, %ld set issues, %ld rays), "
-              "%ld mismatches\n",
-              n, issues, immediate, async, sets, sideRays, bad);
+  std::printf("mover_ground_oracle: %ld cases, %ld issues, %ld collects (%ld found ground, %ld sweep normals replaced, "
+              "%ld move target snaps, %ld platform finds), %ld mismatches\n",
+              n, issues, collects, found, normals, snaps, paths, bad);
   return bad ? 1 : 0;
 }

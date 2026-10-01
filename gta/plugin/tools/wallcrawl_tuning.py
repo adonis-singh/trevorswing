@@ -2,7 +2,7 @@
 """Wall crawl snapshot for the GTA host (HostWallCrawl, msm2host/wallcrawl.h), taken from MSM2 recordings made with
 harness/hook/specs/testset/wallcrawl.spec. Each item is the first one found over the sessions in the order given.
 
-  wallcrawl_tuning.py <out> <session> [<session> ...]      e.g. data/gta/tuning/wallcrawl.twc dev/wallcrawl-5
+  wallcrawl_tuning.py <out> <session> [<session> ...]      e.g. data/gta/tuning/wallcrawl.twc testset/zip_wall
 
 File (little endian): "TSWC0003", the air entry config (WallRunConfig +0x1c0, 0x18: CrawlAirConfig, getter 0x107dd60
 from 0x112bed0), the crawl config (HeroTraversalConfig.WallClimbConfig +0x08..+0x2c, 0x24: CrawlConfig, getter
