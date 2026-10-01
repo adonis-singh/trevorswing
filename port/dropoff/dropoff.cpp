@@ -48,6 +48,17 @@ void init_dropoff(DropoffHunter& d) {
   }
 }
 
+void activate_dropoff(DropoffHunter& d, const float m[4][4]) {
+  d.dir = {m[2][0], m[2][1], m[2][2]};
+  d.aheadHandle = kNoProbe;
+  for (uint32_t& h : d.handle) h = kNoProbe;
+  std::memset(d.point, 0, sizeof d.point);
+  d.dropDist = -1.0f;
+  d.dropHeight = -1.0f;
+  d.dirOverrideOn = 0;
+  d.dirRequestOn = 0;
+}
+
 void issue_probes(DropoffHunter& d, DropoffHost& host, ProbeService& probes) {
   if (host.suspended()) {
     d.aheadHandle = kNoProbe;

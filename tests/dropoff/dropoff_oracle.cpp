@@ -224,6 +224,7 @@ MSABI Vec3* s_velocity(void*, Vec3* out, bool exclude) {
 }
 Vec3 g_heroPos;
 MSABI const Vec3* s_actor_pos(void*) { return &g_heroPos; }
+MSABI void* s_pointer_cache(void*);
 
 struct Fakes {
   void* macroVt[0x20] = {};
@@ -248,6 +249,7 @@ struct Fakes {
   }
 };
 Fakes* g_fakes = nullptr;
+MSABI void* s_pointer_cache(void*) { return g_fakes->cache; }
 
 // Puts the test objects into a component image for the original (header pointers +0x10 and +0x48).
 void wire(DropoffHunter& d) {
@@ -289,6 +291,7 @@ void patch_calls() {
   patch_call(0xf0c7f1, (void*)&s_hitpos);
   patch_call(0xf0c96d, (void*)&s_hitpos);
   patch_call(0xf0bb86, (void*)&s_actor_pos);
+  patch_call(0xf0a991, (void*)&s_pointer_cache);
 }
 
 using Fn = MSABI void (*)(void*);
@@ -383,11 +386,11 @@ void compare_ops(ts::Checker& k, const std::vector<Op>& a, const std::vector<Op>
 struct Stats {
   uint64_t issues = 0, suspended = 0, velDir = 0, requestDir = 0, overrideDir = 0, sweeps = 0, rays = 0,
            collects = 0, notReady = 0, drops = 0, dropsNoFloor = 0, highs = 0, highFound = 0, nears = 0,
-           nearFound = 0;
+           nearFound = 0, activates = 0;
 };
 
 struct Runner {
-  Fn o_issue = (Fn)RVA(0xf0af60), o_collect = (Fn)RVA(0xf0c700);
+  Fn o_issue = (Fn)RVA(0xf0af60), o_collect = (Fn)RVA(0xf0c700), o_activate = (Fn)RVA(0xf0a980);
   High o_high = (High)RVA(0xf0bb50);
   Near o_near = (Near)RVA(0xf0b700);
   std::unique_ptr<DropoffHunter> a = std::make_unique<DropoffHunter>(), b = std::make_unique<DropoffHunter>();
@@ -395,6 +398,21 @@ struct Runner {
   HostValues ha, hb;
   TestHost host;
   Stats st;
+
+  void activate(ts::Checker& k, const DropoffHunter& in, const float m[4][4], uint64_t i) {
+    *a = in, *b = in;
+    wire(*a);
+    std::memcpy(ha.m, m, 64);
+    g_fakes->matrix = &ha.m[0][0];
+    std::memset(g_fakes->cache + 0xe8, 0, 8);
+    o_activate(a.get());
+    activate_dropoff(*b, m);
+    compare_state(k, *a, *b, "activate state", i);
+    void* linked;
+    std::memcpy(&linked, g_fakes->cache + 0xe8, 8);
+    k.eq_u32(1, linked == a.get(), "activate links cache +0xe8", i);
+    st.activates++;
+  }
 
   void issue(ts::Checker& k, const DropoffHunter& in, const HostValues& hv, uint32_t seed, uint64_t i) {
     *a = in, *b = in;
@@ -472,10 +490,10 @@ struct Runner {
 };
 
 void print_stats(const std::string& s, const Stats& t) {
-  std::printf("%s coverage: %llu issues (%llu suspended, %llu velocity dir, %llu requested dir, %llu override dir; "
+  std::printf("%s coverage: %llu activations, %llu issues (%llu suspended, %llu velocity dir, %llu requested dir, %llu override dir; "
               "%llu sweeps, %llu rays), %llu collects (%llu forward sweep not ready, %llu drop-offs, %llu without floor), "
               "%llu highest-point queries (%llu found), %llu nearest-point queries (%llu found)\n",
-              s.c_str(), (unsigned long long)t.issues, (unsigned long long)t.suspended, (unsigned long long)t.velDir,
+              s.c_str(), (unsigned long long)t.activates, (unsigned long long)t.issues, (unsigned long long)t.suspended, (unsigned long long)t.velDir,
               (unsigned long long)t.requestDir, (unsigned long long)t.overrideDir, (unsigned long long)t.sweeps,
               (unsigned long long)t.rays, (unsigned long long)t.collects, (unsigned long long)t.notReady,
               (unsigned long long)t.drops, (unsigned long long)t.dropsNoFloor, (unsigned long long)t.highs,
@@ -492,6 +510,7 @@ int test_random(Runner& run) {
     random_state(r, *d, kMaxProbes);
     HostValues hv;
     random_host(r, hv);
+    run.activate(k, *d, hv.m, i);
     run.issue(k, *d, hv, uint32_t(r.next()), i);
     DropoffHunter issued = *run.b;
     snapshot_starts(issued);

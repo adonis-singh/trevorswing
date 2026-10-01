@@ -65,6 +65,9 @@ struct ProbeService {
 
 // Constructor 0xf0ad20 on zero-filled component memory.
 void init_dropoff(DropoffHunter& d);
+// Activation, vtable slot 0 0xf0a980 (also links HeroPointerCache +0xe8 and +0x48, which the port does not model):
+// dir = forward row of `m` (y kept), no probes in flight, no points, no drop-off, request and override off.
+void activate_dropoff(DropoffHunter& d, const float m[4][4]);
 // AsyncRequestCollision 0xf0af60 (batch 0xf0ab60).
 void issue_probes(DropoffHunter& d, DropoffHost& host, ProbeService& probes);
 // Batch 0xf0abd0: issuedStart = start.
