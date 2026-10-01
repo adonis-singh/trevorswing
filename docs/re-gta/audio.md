@@ -72,3 +72,43 @@ with a sound, distance / x / y / z of the sound or a sound variable; compare typ
 with a 0.0001 margin; a variable that is not found passes.
 
 Audio RNG: .data 0x3fa337c, 64 bits, `s = (s >> 32) + (s & 0xffffffff) * 0x5cdcfaa7`, value = low 32 bits.
+
+Entity update 0x1df37d0 calls the zone update for each zone in its active list (+0x4550, 0x49e33f0) from a random
+index (audio RNG), walking up or down, with the listener (matrix 0x3fa07c0 + viewport * 0x200, or the player ped
+position for zones with flags & 0xc0 = 0x40), argument 5 = entity +0x451c (curve 0x49e5eb8) and the minute of
+day; before that it clears the first 8 bytes of each scene registry entry; afterwards inactive zones leave the
+list. On activation a zone compares its rules with the rule arrays of every other listed zone, so listed zones
+other than the one being updated are always active.
+
+Audio scenes: registry 0x49e6280, 10 x {+0 cleared per frame, +4 count, +8 hash, +0x10 scene}. Start 0x1e0a440
+(hash): find or take an entry, dat15 scene object (0xa97770 on 0x3fa0028, type 2), 0x1dcca20(0x3f584a0, object,
+&entry.scene, 0, 0), count + 1. Stop 0x1e0a680 counts down and stops the scene (0x1dc6140) at 0.
+
+Shore lines: quadtree root inline at 0x49e3508 (bounds +0/+8, +0x10 list of {item, next}, +0x18 four children
+in the parent's quadrants, +0x38 depth). Object +0 vtable, +0x20 data, +0x28..+0x34 bounds. Type (vf +0x30) and
+over-water test (vf +0x28) per class: 0x27152c0 polygon (type 0, 0x1e11040 point in polygon, data +0x40 u16
+count, +0x44 (x, y)), 0x2715310 (type 1, 0x1e122d0 nearest circle, data +0x28 count, +0x2c (x, y, radius)),
+0x2715220 (type 2, never over water), 0x2715270 river (type 3, 0x1e0fd00). The zone's query callback 0x1e36c00
+skips type 0. Two vtable slots (0x1bb0 returns 0, 0x2160 returns 1) are jump chains through the protected
+sections.
+
+Replay recorder [0x289dc90] (object 0x289abc8 in .data, vtable 0x260eb40): the requested-settings setters and
+StopAndForget tail-call it; while the game records its background replay (0x289ab8d, 0x7c1520) slots 1/2
+(0x1e3e7a0 / 0x1e3e900) write sound events into the replay buffer. No game state depends on them.
+
+### Translation (engine/src/ambient)
+
+engine/tools/ambient/lift.sh translates 0x1df8970 with everything it calls (42 functions, 16.5k lines) into
+lifted/1df8970.inc; ambient_audio.cpp runs it on GTA-layout memory with the game's globals in
+tse::audio::gAmbient (12 regions at their GTA offsets). Cut to an AmbientHost (tse/ambient_audio.h): dat151 and
+dat15 object lookups, game variables, categories, sound creation / prepare / built-in parameters / variables,
+dynamic wave slots, bank state, environment groups, scene creation and stop, the positioned zone list, the
+height map, the heap. Dropped: the replay recorder calls, the environment group inits 0xa917e0 / 0x93f540 (the
+host returns initialised groups), critical sections. Replay playback (0x3e31acc = 2, 0x2e4290) traps.
+
+Oracle tse_ambient_audio_oracle (engine/tests/ambient_audio_oracle.cpp): the exe's 0x1df8970 and the translation
+on one arena, zones built by the exe's constructor 0x1dfedb0 from random zone and rule objects, 1-3 zones per
+case sharing rules, random shore line trees, curves, scene registry; every zone update compared byte for byte
+(arena, all 12 global regions, the host's call log with the CreateSound init params). 20,000 cases, 815,417 zone
+updates, 10,810 sounds created, 0 mismatches; 89.8% of the translated instructions executed (gcov; the rest is
+the polygon test the callback never reaches, array regrowth with old contents, the recorder branch).

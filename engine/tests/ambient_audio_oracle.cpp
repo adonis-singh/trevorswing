@@ -388,11 +388,45 @@ int main(int argc, char** argv) {
         put<float>(speed, coin(50) ? uni(0, 30) : 0.0f);
         put<uint64_t>(at(0x49e35c0), speed);
         std::memset(reinterpret_cast<void*>(at(0x49e6190)), 0, 30 * 8);
+        // audio scene registry (10 x {+0 cleared per frame, +4 count, +8 hash, +0x10 scene}), partly taken by
+        // other zones' scenes; scene hashes from a small pool so zones share them
+        std::memset(reinterpret_cast<void*>(at(0x49e6280)), 0, 10 * 0x18);
+        uint32_t scenePool[3] = {uint32_t(rng()) | 1, uint32_t(rng()) | 1, uint32_t(rng()) | 1};
+        if (coin(50))
+            for (uint32_t k = 0; k < 10; k++)
+                if (coin(60)) {
+                    put<uint32_t>(at(0x49e6288 + 0x18 * k), coin(30) ? scenePool[rng() % 3] : uint32_t(rng()));
+                    put<uint64_t>(at(0x49e6290 + 0x18 * k), arenaAlloc(0x40, 16));
+                }
         put<int32_t>(at(0x49e6160), int32_t(rng() % 3) - 1);
         put<uint64_t>(at(0x3fa337c), rng());
         put<uint8_t>(at(0x29cb211), coin(10));
         put<uint8_t>(at(0x29445b8), coin(70));
         put<uint64_t>(at(0x289dc90), 0);  // no replay recorder (the translation drops its calls)
+
+        // curve instances (0xa84ed0 layout: +0 curve data, +8..+0x1c parameters, +0x20/+0x24 input range,
+        // +0x28 type, +0x29 clamp, +0x2a): the ambient entity's 0x49e5e58 and the emitter object's 0x3f58890+0x190
+        auto randomCurve = [&](uint64_t inst) {
+            uint32_t n = 2 + uint32_t(rng() % 5);
+            uint64_t d = arenaAlloc(0x18 + 8 * n, 16);
+            put<uint32_t>(d + 0x10, n);
+            float x = uni(-1, 0.5f);
+            for (uint32_t k = 0; k < n; k++) {
+                put<float>(d + 0x14 + 8 * k, x), put<float>(d + 0x18 + 8 * k, uni(-1, 2));
+                x += uni(0.01f, 0.8f);
+            }
+            put<uint64_t>(inst, d);
+            for (uint32_t o = 8; o < 0x20; o += 4) put<float>(inst + o, uni(-2, 2));
+            float lo = uni(-0.5f, 0.5f);
+            put<float>(inst + 0x20, lo), put<float>(inst + 0x24, lo + uni(0.1f, 2));
+            put<uint8_t>(inst + 0x28, uint8_t(rng() % 16));
+            put<uint8_t>(inst + 0x29, coin(50)), put<uint8_t>(inst + 0x2a, coin(50));
+        };
+        randomCurve(at(0x49e5e58));
+        randomCurve(at(0x3f58890 + 0x190));
+        uint64_t emitterKind = arenaAlloc(0x10, 16);
+        put<uint8_t>(emitterKind + 8, coin(80) ? 5 : 1);
+        put<uint64_t>(at(0x3f58890 + 0x158), coin(80) ? emitterKind : 0);
 
         // variables
         size_t nvar = rng() % 6;
@@ -415,7 +449,7 @@ int main(int argc, char** argv) {
             g_objects.push_back({hash, 0x26, o});
             put<uint8_t>(o, 0x26);
             uint32_t flags = 0;
-            for (int shift : {0, 2, 8, 10, 14, 16, 22}) flags |= two() << shift;
+            for (int shift = 0; shift < 32; shift += 2) flags |= two() << shift;
             put<uint32_t>(o + 4, flags);
             put<float>(o + 0x10, cx + uni(-sx, sx)), put<float>(o + 0x14, cy + uni(-sy, sy));
             put<float>(o + 0x18, cz + uni(-10, 10));
@@ -446,36 +480,85 @@ int main(int argc, char** argv) {
             }
         }
 
-        // zone data and zone
-        uint64_t data = arenaAlloc(0xe8 + 4 * nrule + 1, 16);
-        uint32_t zoneHash = uint32_t(rng());
-        put<uint8_t>(data, 0x25);
-        uint32_t zflags = two();
-        zflags |= (coin(75) ? 1u : two()) << 4;
-        zflags |= two() << 2;
-        zflags |= (coin(80) ? 0 : two()) << 8;
-        put<uint32_t>(data + 4, zflags);
-        put<uint8_t>(data + 8, uint8_t(coin(30) ? 1 : coin(20) ? 2 : 0));
-        for (uint64_t shape : {data + 0x10, data + 0x60}) {
-            put<float>(shape, cx), put<float>(shape + 4, cy), put<float>(shape + 8, cz);
-            put<float>(shape + 0x10, sx), put<float>(shape + 0x14, sy), put<float>(shape + 0x18, sz);
-            put<float>(shape + 0x30, 1), put<float>(shape + 0x34, 1), put<float>(shape + 0x38, 1);
-            put<uint16_t>(shape + 0x40, uint16_t(rng() % 360));
+        // shore lines in the tree at 0x49e3508 (node: bounds, +0x10 list of (item, next), +0x18 four children with
+        // the parent's quadrants, +0x38 depth): object +0 vtable (polygon 0x27152c0, 0x2715310 circles,
+        // 0x2715220, river 0x2715270), +0x20 data, +0x28..+0x34 bounds; data +0x40 point count, +0x44 (x, y);
+        // circles +0x28 count, +0x2c (x, y, radius)
+        uint64_t root = at(0x49e3508);
+        for (uint32_t o = 0x10; o < 0x38; o += 8) put<uint64_t>(root + o, 0);
+        auto addShores = [&](uint32_t nshore) {
+            for (uint32_t k = 0; k < nshore; k++) {
+                static const uint32_t kShoreVtables[] = {0x27152c0, 0x2715310, 0x2715220, 0x2715270};
+                uint64_t sh = arenaAlloc(0x40, 16), d = arenaAlloc(0x100, 16);
+                put<uint64_t>(sh, at(kShoreVtables[rng() % 4]));
+                put<uint64_t>(sh + 0x20, d);
+                float r = coin(80) ? 10000.0f : uni(1, 300);
+                float bx = cx + uni(-300, 300), by = cy + uni(-300, 300);
+                put<float>(sh + 0x28, bx - r), put<float>(sh + 0x2c, by + r);
+                put<float>(sh + 0x30, bx + r), put<float>(sh + 0x34, by - r);
+                for (uint32_t o = 0x2c; o < 0x100; o += 4) put<float>(d + o, (o & 4 ? cy : cx) + uni(-sx, sx));
+                for (uint32_t j = 0; j < 6; j++) put<float>(d + 0x34 + 12 * j, uni(5, 150));
+                put<uint16_t>(d + 0x40, uint16_t(2 + rng() % 10));
+                put<uint8_t>(d + 0x28, uint8_t(1 + rng() % 5));
+                uint64_t node = root;
+                if (coin(40)) {
+                    uint64_t& child = *reinterpret_cast<uint64_t*>(root + 0x18 + 8 * (rng() % 4));
+                    if (!child) child = arenaAlloc(0x40, 16), put<uint32_t>(child + 0x38, 4);
+                    node = child;
+                }
+                uint64_t item = arenaAlloc(0x10, 16);
+                put<uint64_t>(item, sh), put<uint64_t>(item + 8, get<uint64_t>(node + 0x10));
+                put<uint64_t>(node + 0x10, item);
+            }
+        };
+        addShores(coin(40) ? 0 : 1 + uint32_t(rng() % (coin(70) ? 4 : 14)));
+
+        // zones from random subsets of the rules; the ambient entity's active list (+0x4550 = 0x49e33f0) holds the
+        // active zones and the one being updated (the update reads the rule arrays of every other listed zone)
+        uint32_t nzone = 1 + uint32_t(rng() % 3);
+        std::vector<uint64_t> zones;
+        uint64_t activeList = arenaAlloc(8 * nzone, 16);
+        for (uint32_t z = 0; z < nzone; z++) {
+            std::vector<uint32_t> picked;
+            for (uint32_t r = 0; r < nrule; r++)
+                if (z == 0 || coin(50)) picked.push_back(ruleHashes[r]);
+            if (picked.empty()) picked.push_back(ruleHashes[rng() % nrule]);
+            uint64_t data = arenaAlloc(0xe8 + 4 * picked.size() + 1, 16);
+            uint32_t zoneHash = uint32_t(rng());
+            put<uint8_t>(data, 0x25);
+            uint32_t zflags = two();
+            zflags |= (coin(75) ? 1u : two()) << 4;
+            zflags |= two() << 2;
+            zflags |= (coin(80) ? 0 : two()) << 8;
+            for (int shift = 10; shift < 32; shift += 2) zflags |= (coin(80) ? 0 : two()) << shift;
+            put<uint32_t>(data + 4, zflags);
+            put<uint8_t>(data + 8, uint8_t(coin(30) ? 1 : coin(20) ? 2 : 0));
+            float zx = cx + (z ? uni(-sx, sx) * 0.5f : 0), zy = cy + (z ? uni(-sy, sy) * 0.5f : 0);
+            for (uint64_t shape : {data + 0x10, data + 0x60}) {
+                put<float>(shape, zx), put<float>(shape + 4, zy), put<float>(shape + 8, cz);
+                put<float>(shape + 0x10, sx), put<float>(shape + 0x14, sy), put<float>(shape + 0x18, sz);
+                put<float>(shape + 0x30, 1), put<float>(shape + 0x34, 1), put<float>(shape + 0x38, 1);
+                put<uint16_t>(shape + 0x40, uint16_t(rng() % 360));
+            }
+            put<float>(data + 0xb0, uni(0, 1));
+            put<uint32_t>(data + 0xd4, coin(40) ? scenePool[rng() % 3] : 0);
+            put<uint8_t>(data + 0xe4, uint8_t(1 + rng() % 4));
+            put<uint8_t>(data + 0xe5, uint8_t(rng() % 3));
+            put<uint8_t>(data + 0xe6, uint8_t(picked.size()));
+            for (size_t r = 0; r < picked.size(); r++) put<uint32_t>(data + 0xe8 + 4 * r, picked[r]);
+            g_objects.push_back({zoneHash, 0x25, data});
+            uint64_t zone = arenaAlloc(0x1a0, 16);
+            g_phase = "construct";
+            uint8_t interior = coin(15);
+            float rotation = coin(30) ? uni(0, 360) : 0.0f;
+            construct(zone, data, zoneHash, interior, rotation);
+            if (coin(40)) put<uint8_t>(zone + 0x196, get<uint8_t>(zone + 0x196) | 0x10);
+            zones.push_back(zone);
         }
-        put<float>(data + 0xb0, uni(0, 1));
-        put<uint32_t>(data + 0xd4, coin(30) ? uint32_t(rng()) : 0);
-        put<uint8_t>(data + 0xe4, uint8_t(1 + rng() % 4));
-        put<uint8_t>(data + 0xe5, uint8_t(rng() % 3));
-        put<uint8_t>(data + 0xe6, uint8_t(nrule));
-        for (uint32_t r = 0; r < nrule; r++) put<uint32_t>(data + 0xe8 + 4 * r, ruleHashes[r]);
-        g_objects.push_back({zoneHash, 0x25, data});
-        uint64_t zone = arenaAlloc(0x1a0, 16);
+        if (coin(30)) addShores(1 + uint32_t(rng() % 12));  // streamed in after the zones were built
+        put<uint64_t>(at(0x49e33f0), activeList);
+        put<uint16_t>(at(0x49e33fa), uint16_t(nzone));
         uint64_t listener = arenaAlloc(16, 16);
-        g_phase = "construct";
-        uint8_t interior = coin(15);
-        float rotation = coin(30) ? uni(0, 360) : 0.0f;
-        construct(zone, data, zoneHash, interior, rotation);
-        if (coin(40)) put<uint8_t>(zone + 0x196, get<uint8_t>(zone + 0x196) | 0x10);
 
         uint32_t timeMs = uint32_t(rng() % 100000000), minute = uint32_t(rng() % 1440);
         uint32_t nframes = 1 + uint32_t(rng() % 40);
@@ -492,83 +575,97 @@ int main(int argc, char** argv) {
             put<uint32_t>(at(0x3f58528), timeMs - uint32_t(rng() % 1000));
             uint8_t rain = coin(20);
             float maxDist = coin(20) ? uni(10, 100) : 10000.0f;
+            for (uint32_t k = 0; k < 10; k++) put<uint64_t>(at(0x49e6280 + 0x18 * k), 0);  // as 0x1df37d0 does
+            uint32_t first = uint32_t(rng() % nzone);
+            for (uint32_t zi = 0; zi < nzone; zi++) {
+                uint64_t zone = zones[(first + zi) % nzone];
+                uint16_t listed = 0;
+                for (uint64_t other : zones)
+                    if (other == zone || (get<uint8_t>(other + 0x196) & 2))
+                        put<uint64_t>(activeList + 8 * listed++, other);
+                put<uint16_t>(at(0x49e33f8), listed);
+                // playing slots: +0x43 (position from the sound) is set outside the zone update
+                for (uint32_t k = 0; k < get<uint16_t>(zone + 0x168); k++)
+                    if (coin(15)) put<uint8_t>(get<uint64_t>(zone + 0x160) + 0x50 * k + 0x43, coin(50));
 
-            std::memcpy(g_saved, g_arena, g_host.used);
-            HostState savedHost = g_host;
-            regionsOut(savedRegions.data());
-            g_phase = "exe";
-            g_trace.clear();
-            update(zone, timeMs, listener, rain, maxDist, minute);
-            std::memcpy(g_exeOut, g_arena, g_host.used);
-            HostState exeHost = g_host;
-            std::vector<Call> exeTrace = g_trace;
-            regionsOut(exeRegions.data());
+                std::memcpy(g_saved, g_arena, g_host.used);
+                HostState savedHost = g_host;
+                regionsOut(savedRegions.data());
+                g_phase = "exe";
+                g_trace.clear();
+                update(zone, timeMs, listener, rain, maxDist, minute);
+                std::memcpy(g_exeOut, g_arena, g_host.used);
+                HostState exeHost = g_host;
+                std::vector<Call> exeTrace = g_trace;
+                regionsOut(exeRegions.data());
 
-            std::memcpy(g_arena, g_saved, savedHost.used);
-            g_host = savedHost;
-            regionsToEngine(savedRegions.data());
-            g_phase = "translation";
-            g_trace.clear();
-            zoneUpdate(zone, timeMs, listener, rain, maxDist, minute);
-            std::vector<uint8_t> engineRegions(regionBytes);
-            {
-                uint8_t* d = engineRegions.data();
-                for (size_t k = 0; k < kAmbientRegionCount; k++) {
-                    std::memcpy(d, reinterpret_cast<const uint8_t*>(&gAmbient) + kAmbientRegions[k].offset,
-                                kAmbientRegions[k].size);
-                    d += kAmbientRegions[k].size;
+                std::memcpy(g_arena, g_saved, savedHost.used);
+                g_host = savedHost;
+                regionsToEngine(savedRegions.data());
+                g_phase = "translation";
+                g_trace.clear();
+                zoneUpdate(zone, timeMs, listener, rain, maxDist, minute);
+                std::vector<uint8_t> engineRegions(regionBytes);
+                {
+                    uint8_t* d = engineRegions.data();
+                    for (size_t k = 0; k < kAmbientRegionCount; k++) {
+                        std::memcpy(d, reinterpret_cast<const uint8_t*>(&gAmbient) + kAmbientRegions[k].offset,
+                                    kAmbientRegions[k].size);
+                        d += kAmbientRegions[k].size;
+                    }
                 }
-            }
-            frames++;
-            bool same = std::memcmp(&g_host, &exeHost, sizeof g_host) == 0 &&
-                        std::memcmp(g_arena, g_exeOut, g_host.used) == 0 && engineRegions == exeRegions;
-            if (!same) {
-                if (mismatches++ < 10) {
-                    std::printf("MISMATCH case %llu frame %u: host %s (log %llx/%llx, calls %llu/%llu)",
-                                (unsigned long long)c, f,
-                                std::memcmp(&g_host, &exeHost, sizeof g_host) ? "differs" : "same",
-                                (unsigned long long)exeHost.log, (unsigned long long)g_host.log,
-                                (unsigned long long)exeHost.calls, (unsigned long long)g_host.calls);
-                    for (size_t k = 0; k < std::min(exeTrace.size(), g_trace.size()); k++)
-                        if (std::memcmp(&exeTrace[k], &g_trace[k], sizeof(Call))) {
-                            const uint64_t *e = exeTrace[k].v, *t = g_trace[k].v;
-                            std::printf(", call %zu exe %llu(%llx %llx %llx) port %llu(%llx %llx %llx)", k,
-                                        (unsigned long long)e[0], (unsigned long long)e[1], (unsigned long long)e[2],
-                                        (unsigned long long)e[3], (unsigned long long)t[0], (unsigned long long)t[1],
-                                        (unsigned long long)t[2], (unsigned long long)t[3]);
-                            break;
-                        }
-                    size_t n = std::min(g_host.used, exeHost.used);
-                    for (size_t k = 0; k < n; k++)
-                        if (g_arena[k] != g_exeOut[k]) {
-                            std::printf(", arena +%#zx exe %02x port %02x", k, g_exeOut[k], g_arena[k]);
-                            break;
-                        }
-                    size_t off = 0;
-                    for (size_t r = 0; r < kAmbientRegionCount; r++) {
-                        for (size_t k = 0; k < kAmbientRegions[r].size; k++)
-                            if (engineRegions[off + k] != exeRegions[off + k]) {
-                                std::printf(", global %#llx exe %02x port %02x",
-                                            (unsigned long long)(kAmbientRegions[r].rva + k), exeRegions[off + k],
-                                            engineRegions[off + k]);
+                frames++;
+                bool same = std::memcmp(&g_host, &exeHost, sizeof g_host) == 0 &&
+                            std::memcmp(g_arena, g_exeOut, g_host.used) == 0 && engineRegions == exeRegions;
+                if (!same) {
+                    if (mismatches++ < 10) {
+                        std::printf("MISMATCH case %llu frame %u zone %u: host %s (log %llx/%llx, calls %llu/%llu)",
+                                    (unsigned long long)c, f, (first + zi) % nzone,
+                                    std::memcmp(&g_host, &exeHost, sizeof g_host) ? "differs" : "same",
+                                    (unsigned long long)exeHost.log, (unsigned long long)g_host.log,
+                                    (unsigned long long)exeHost.calls, (unsigned long long)g_host.calls);
+                        for (size_t k = 0; k < std::min(exeTrace.size(), g_trace.size()); k++)
+                            if (std::memcmp(&exeTrace[k], &g_trace[k], sizeof(Call))) {
+                                const uint64_t *e = exeTrace[k].v, *t = g_trace[k].v;
+                                std::printf(", call %zu exe %llu(%llx %llx %llx) port %llu(%llx %llx %llx)", k,
+                                            (unsigned long long)e[0], (unsigned long long)e[1],
+                                            (unsigned long long)e[2], (unsigned long long)e[3],
+                                            (unsigned long long)t[0], (unsigned long long)t[1],
+                                            (unsigned long long)t[2], (unsigned long long)t[3]);
                                 break;
                             }
-                        off += kAmbientRegions[r].size;
+                        size_t n = std::min(g_host.used, exeHost.used);
+                        for (size_t k = 0; k < n; k++)
+                            if (g_arena[k] != g_exeOut[k]) {
+                                std::printf(", arena +%#zx exe %02x port %02x", k, g_exeOut[k], g_arena[k]);
+                                break;
+                            }
+                        size_t off = 0;
+                        for (size_t r = 0; r < kAmbientRegionCount; r++) {
+                            for (size_t k = 0; k < kAmbientRegions[r].size; k++)
+                                if (engineRegions[off + k] != exeRegions[off + k]) {
+                                    std::printf(", global %#llx exe %02x port %02x",
+                                                (unsigned long long)(kAmbientRegions[r].rva + k),
+                                                exeRegions[off + k], engineRegions[off + k]);
+                                    break;
+                                }
+                            off += kAmbientRegions[r].size;
+                        }
+                        std::printf("\n");
                     }
-                    std::printf("\n");
+                    std::memcpy(g_arena, g_exeOut, exeHost.used);
+                    g_host = exeHost;
                 }
-                std::memcpy(g_arena, g_exeOut, exeHost.used);
-                g_host = exeHost;
+                active += (get<uint8_t>(zone + 0x196) & 2) != 0;
+                playing += get<uint16_t>(zone + 0x168) != 0;
             }
-            active += (get<uint8_t>(zone + 0x196) & 2) != 0;
-            playing += get<uint16_t>(zone + 0x168) != 0;
         }
         totals.created += g_host.created, totals.prepared += g_host.prepared;
         totals.slotsAllocated += g_host.slotsAllocated, totals.scenes += g_host.scenes;
         totals.envGroups += g_host.envGroups, totals.zoneAdds += g_host.zoneAdds, totals.frees += g_host.frees;
         totals.calls += g_host.calls;
     }
-    std::printf("ambient audio oracle: %llu cases, %llu frames (%llu with the zone active, %llu with slots), "
+    std::printf("ambient audio oracle: %llu cases, %llu zone updates (%llu with the zone active, %llu with slots), "
                 "%llu host calls: %u sounds created, %u prepared, %u wave slots, %u scenes, %u environment groups, "
                 "%u zone list adds, %u frees; %llu mismatches\n",
                 (unsigned long long)cases, (unsigned long long)frames, (unsigned long long)active,

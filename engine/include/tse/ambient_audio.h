@@ -57,7 +57,7 @@ struct AmbientHost {
 
 // The game's globals that the translations read and write, each region at its GTA offsets.
 struct AmbientGlobals {
-    alignas(16) uint8_t audio[0x65a00];    // 0x3f3de00: metadata manager, listener, wave slots, RNG 0x3fa337c, 0x3fa37c0
+    alignas(16) uint8_t audio[0x65a00];    // 0x3f3de00: metadata manager, listener, wave slots, RNG 0x3fa337c
     alignas(16) uint8_t entity[0x11b00];   // 0x49dee80: the ambient entity 0x49deea0 and its statics
     alignas(16) uint8_t occlusion[0x600];  // 0x2944000
     alignas(16) uint8_t recorder[0x10];    // 0x289dc90: replay recorder (calls through it are no-ops)

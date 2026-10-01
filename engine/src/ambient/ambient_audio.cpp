@@ -74,7 +74,9 @@ struct TebInit {
 uint64_t hostObject(uint64_t hash, uint64_t type) { return gAmbientHost->object(uint32_t(hash), uint8_t(type)); }
 uint64_t hostVariable(uint64_t hash) { return gAmbientHost->variable(uint32_t(hash)); }
 uint64_t hostCategory(uint64_t hash) { return gAmbientHost->category(uint32_t(hash)); }
-void hostCreateSound(uint64_t hash, uint64_t ref, uint64_t init) { gAmbientHost->createSound(uint32_t(hash), ref, init); }
+void hostCreateSound(uint64_t hash, uint64_t ref, uint64_t init) {
+    gAmbientHost->createSound(uint32_t(hash), ref, init);
+}
 void hostPrepare(uint64_t sound) { gAmbientHost->prepare(sound); }
 uint64_t hostSoundParameter(uint64_t sound, uint64_t hash) {
     return gAmbientHost->soundParameter(sound, uint32_t(hash));
