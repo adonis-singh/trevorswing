@@ -57,9 +57,11 @@ public:
     explicit HostTmInput(const std::string& snapshotPath);
 
     // Once per frame before the states: the pad into the axis history, then the slot update 0x10573b0.
-    // now = f64 0xc10e6f8, inputDt = f64 0xc10e700. The snapshot's slots were last pressed at time 0, so now must
-    // start above the longest press window the host asks for (MSM2's clock is past 60 s at the first gameplay frame).
+    // now = the input clock f64 0xc10e6f8 (its own clock in MSM2, apart from the game time 0xc10e6e0), inputDt =
+    // f64 0xc10e700. The snapshot's slots were last pressed at time 0, so the clock starts at startTime(), MSM2's
+    // input clock when the snapshot was taken (past every press window).
     void frame(const RawPad& pad, double now, double inputDt);
+    double startTime() const { return startTime_; }
     // 0x113d250 on the hero's TM after frame().
     void update(msm2::state::TransitionManager& tm, const msm2::state::FrameClock& clk, TmInputHost& host);
 
@@ -77,6 +79,7 @@ public:
     double now() const { return now_; }
 
 private:
+    double startTime_ = 0.0;
     msm2::input::ButtonCache cache_;
     bool g50cf8_ = false, radial_ = false;
     std::map<uint32_t, uint8_t> settings_;

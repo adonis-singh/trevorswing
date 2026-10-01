@@ -146,7 +146,8 @@ HostTmInput::HostTmInput(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSBTN001", 8) != 0) throw std::runtime_error("bad input snapshot magic: " + path);
+    if (std::memcmp(magic, "TSBTN002", 8) != 0) throw std::runtime_error("bad input snapshot magic: " + path);
+    take(&startTime_, 8);
     take(cache_.b, sizeof cache_.b);
     uint8_t flags[4];
     take(flags, 4);

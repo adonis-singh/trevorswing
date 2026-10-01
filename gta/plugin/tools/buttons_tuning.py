@@ -3,11 +3,13 @@
 re/specs/abilities/buttons.spec and the HTM input update hooks (abilities_web_wings.spec): the HeroButtonCache after
 the session's first slot update 0x10573b0 (after its rebind) with every slot's press state cleared (+0x40..+0x63
 and the flags +0x68: never pressed) and the cache's last press +0x27dc/+0x27e0 cleared; the setting bytes 0xbb50cf8
-(Consume's shared rule) and 0xbb50cf9 (radial stick dead zone); the game settings 0x113d250 reads.
+(Consume's shared rule) and 0xbb50cf9 (radial stick dead zone); the game settings 0x113d250 reads; the input clock
+f64 0xc10e6f8 at that update (MSM2's slots start as never pressed at time 0 with this clock past every press window,
+so the host's input clock starts there).
 
   buttons_tuning.py <out> <session>      e.g. data/gta/tuning/buttons.tbc dev/port-abilities-buttons2
 
-File (little endian): "TSBTN001", the cache 0x2808, u8 0xbb50cf8, u8 0xbb50cf9, pad[2], u32 n + n x {id u32,
+File (little endian): "TSBTN002", f64 input clock, the cache 0x2808, u8 0xbb50cf8, u8 0xbb50cf9, pad[2], u32 n + n x {id u32,
 value u8, pad[3]} game settings (0x3603cd0).
 """
 import struct
@@ -30,7 +32,7 @@ def main():
     def dump(c, label):
         return next(d.data for d in c.dumps if labels[(c.hook, d.id)] == label)
 
-    cache = flags = None
+    cache = flags = clock = None
     settings = {}
     in_ti = False
     setting_id = None
@@ -39,6 +41,7 @@ def main():
         if name == "bc_update" and cache is None:
             if c.phase == 0:
                 flags = dump(c, "g50cfa")
+                clock = struct.unpack_from("<d", dump(c, "clock"), 0x18)[0]
             else:
                 cache = bytearray(dump(c, "cache"))
         elif name == "ti_update":
@@ -57,13 +60,13 @@ def main():
         cache[s + 0x68:s + 0x6C] = bytes(4)
     cache[0x27DC:0x27E8] = bytes(12)
     assert cache[0x2801] == 0
-    blob = b"TSBTN001" + bytes(cache) + bytes([flags[0], flags[1], 0, 0])
+    blob = b"TSBTN002" + struct.pack("<d", clock) + bytes(cache) + bytes([flags[0], flags[1], 0, 0])
     blob += struct.pack("<I", len(settings))
     for k in sorted(settings):
         blob += struct.pack("<IB3x", k, settings[k])
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(blob)
-    print(f"{out}: {n} slots, settings {{{', '.join(f'{k:#x}: {v}' for k, v in sorted(settings.items()))}}}, "
+    print(f"{out}: input clock {clock:.4f}, {n} slots, settings {{{', '.join(f'{k:#x}: {v}' for k, v in sorted(settings.items()))}}}, "
           f"0xbb50cf8 {flags[0]}, 0xbb50cf9 {flags[1]}")
 
 
