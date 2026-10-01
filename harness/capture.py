@@ -51,7 +51,7 @@ def main():
         f"pipewiresrc name=src target-object={serial} do-timestamp=true ! video/x-raw,format=BGRx ! "
         f"videoconvert n-threads=4 ! videoscale ! video/x-raw,width={W},height={H},format=NV12 ! "
         f"nvh264enc bitrate={KBPS} ! h264parse ! matroskamux ! filesink location={out}")
-    f = open(csv, "w")
+    f = open(csv, "w", buffering=1)  # line-buffered: frame times survive the game dying mid-capture
     f.write("video_frame,mono_ns\n")
     n = [0]
     started = threading.Event()

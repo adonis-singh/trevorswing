@@ -33,6 +33,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -156,20 +157,33 @@ def run(cfg_path: Path) -> None:
     send(f"log sbs_{name}")
     frames(30)
     pos = gtactl.out_size()
-    done = parse(send(f"padscript {ROOT / cfg['pad']}", len(rows) / 30 + 60))
-    start = parse(gtactl.wait_event("padscript_start", pos, 5))
-    frames(30)
-    send("log off")
+    crash = None
+    try:
+        done = parse(send(f"padscript {ROOT / cfg['pad']}", len(rows) / 30 + 60))
+        frames(30)
+        send("log off")
+    except (TimeoutError, gtactl.GtaError) as e:
+        crash = e
     clocks.append((time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)))
     cap.send_signal(signal.SIGINT)
     cap.wait(30)
+    start = parse(gtactl.wait_event("padscript_start", pos, 5))
+    log = ROOT / "data/gta/ctl" / f"sbs_{name}.csv"
+    shutil.copy2(log, sdir / log.name)
     core = ROOT / "gta/plugin/build/TrevorSwingCore.dll"
     plugin = {"core_sha1": hashlib.sha1(core.read_bytes()).hexdigest()[:12],
               "core_built": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(core.stat().st_mtime))}
     meta = {"config": str(cfg_path), **cfg, "plugin": plugin, "edge": probe, "turn_rows": first, "camera_turn_deg": turn, "stick_deg": stick_deg,
             "camera_relative_heading": cam_rel, "camera_yaw_error": cam_err, "padscript_start": {k: int(v) for k, v in start.items()},
-            "padscript_done": {k: int(v) for k, v in done.items()}, "clocks_mono_raw_ns": clocks,
-            "final_state": parse(send("state")), "host": parse(send("swing"))}
+            "clocks_mono_raw_ns": clocks}
+    if crash:
+        # the game died during the script: the rows logged up to then still render
+        last = max(int(r["frame"]) for r in csv.DictReader(open(sdir / log.name)))
+        meta |= {"crash": str(crash), "padscript_done": {"frame": last, "frames": last - int(start["frame"]) + 1}}
+        (sdir / f"sbs_{name}.json").write_text(json.dumps(meta, indent=1))
+        raise crash
+    meta |= {"padscript_done": {k: int(v) for k, v in done.items()}, "final_state": parse(send("state")),
+             "host": parse(send("swing"))}
     (sdir / f"sbs_{name}.json").write_text(json.dumps(meta, indent=1))
     print(json.dumps(meta, indent=1))
 
