@@ -58,8 +58,10 @@ void NormXZ(sf& x, sf& z) {
   z = k * zs;
 }
 
-// 0x3676910 SetState(state, mode). Time source: flag 4 gameTime2, flag 8 the clock of the actor whose handle
-// follows the state (the hero), else gameTime.
+}  // namespace
+
+// Time source: flag 4 gameTime2, flag 8 the clock of the actor whose handle follows the state (the hero),
+// else gameTime.
 void SetPhase(PhaseState& s, int8_t mode, const SwingAnimIn& in) {
   if (s.flags & 2) {
     std::fprintf(stderr, "SetPhase: time source flag 2 (0x34588b0) not ported\n");
@@ -74,6 +76,8 @@ void SetPhase(PhaseState& s, int8_t mode, const SwingAnimIn& in) {
   s.time = t;
   s.cur = mode;
 }
+
+namespace {
 
 float TimeInState(const SwingAnimProc& p, const SwingAnimIn& in) {
   return state::TimeInState(in.clock, in.gameTime, p.enterTime);

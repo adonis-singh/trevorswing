@@ -1,0 +1,257 @@
+// SwingProc_InitAnim 0x132b040 (port/anim/swing_initanim.cpp) against recordings with anim.spec's fn_132b040
+// inputs. Each recorded call runs on the pre processor with the recorded inputs; its engine queries (chase,
+// indoor, input axis, character, graph instances, clip events, class lookups) must come in the recorded order
+// with the recorded arguments and get the recorded answers. The processor, the selection globals (call counter,
+// last-pick frames) and the RNG state after the call must match. The kick payload floats (+0x238/+0x23c) are
+// taken from the post processor when the event exists. The SwingAnimList (items and rule objects) the port
+// runs on comes from the dumps; the host's table (anim/swing_anim_list.py ->
+// <recordings>/../anim/graph/swinganims.tsal) is compared with it.
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "../state/tree.h"
+#include "msm2/anim_initanim.h"
+
+using namespace msm2;
+using namespace msm2::anim;
+
+namespace {
+
+const std::set<std::string> kKeep = {"fn_132b040",   "anim_ia_chase", "anim_ia_indoor", "anim_ia_axis",
+                                     "anim_ia_char", "anim_ia_inst",  "anim_instance",  "fn_3257000",
+                                     "anim_ia_wing", "anim_ia_hascls"};
+
+struct Replay final : SwingInitAnimEnv {
+  const st::Node& n;
+  const SwingAnimProc& post;
+  size_t i = 0;
+  std::string err;
+  Replay(const st::Node& n, const SwingAnimProc& post) : n(n), post(post) {}
+
+  const st::Node* take(const char* name) {
+    if (!err.empty()) return nullptr;
+    if (i >= n.kids.size()) {
+      err = std::string("missing call ") + name;
+      return nullptr;
+    }
+    const st::Node* k = n.kids[i];
+    if (k->name() != name) {
+      err = std::string("expected ") + name + ", recorded " + k->name();
+      return nullptr;
+    }
+    i++;
+    return k;
+  }
+  void arg(uint64_t got, uint64_t want, const char* what) {
+    if (err.empty() && got != want) {
+      char b[96];
+      std::snprintf(b, sizeof b, "%s: port %llx, recorded %llx", what, (unsigned long long)got,
+                    (unsigned long long)want);
+      err = b;
+    }
+  }
+
+  bool Chase() override {
+    auto k = take("anim_ia_chase");
+    return k && (k->post_regs().rax & 0xff);
+  }
+  bool Indoors() override {
+    auto k = take("anim_ia_indoor");
+    return k && (k->post_regs().rax & 0xff);
+  }
+  float InputAxis() override {
+    auto k = take("anim_ia_axis");
+    return k ? k->post_regs().xmm_f(0) : 0.0f;
+  }
+  uint32_t Character() override {
+    auto k = take("anim_ia_char");
+    return k ? uint32_t(k->post_regs().rax) : 0;
+  }
+  bool Instance(uint32_t cls, float* duration) override {
+    auto k = take("anim_ia_inst");
+    if (!k) return false;
+    arg(cls, k->pre_regs().r8 & 0xffffffff, "instance class");
+    auto l = take("anim_instance");
+    if (!l || !l->dump(1, "inst")) return false;
+    for (size_t j = i; j < n.kids.size(); j++)
+      if (n.kids[j]->name() == "fn_3257000") {
+        *duration = st::load<float>(n.kids[j]->pre_dump("ent"), 0x400);
+        return true;
+      }
+    err = "instance without a Range query";
+    return false;
+  }
+  float EventTime(uint32_t cls, uint32_t hash) override {
+    auto k = take("fn_3257000");
+    if (!k) return -1.0f;
+    arg(hash, k->pre_regs().r8 & 0xffffffff, "Range hash");
+    arg(cls, st::load<uint32_t>(k->pre_dump("ent")), "Range instance class");
+    return k->post_regs().xmm_f(0);
+  }
+  const st::Node* wing(uint32_t cls, uint32_t hash) {
+    auto k = take("anim_ia_wing");
+    if (!k) return nullptr;
+    arg(hash, k->pre_regs().r8 & 0xffffffff, "FindWingsuit hash");
+    arg(cls, st::load<uint32_t>(k->pre_dump("icls")), "FindWingsuit instance class");
+    return k->post_regs().rax ? k : nullptr;
+  }
+  bool KickEvent(uint32_t cls, float* time, float* f138, float* f13c) override {
+    auto k = wing(cls, 0x875e46a8);
+    if (!k) return false;
+    *time = st::load<float>(k->post_dump("ev"), 8);
+    *f138 = post.rateArc;
+    *f13c = post.rateTime;
+    return true;
+  }
+  bool LoopEvent(uint32_t cls, float* time, uint32_t* loopClass) override {
+    auto k = wing(cls, 0xa5e6644e);
+    if (!k) return false;
+    *time = st::load<float>(k->post_dump("ev"), 8);
+    *loopClass = i < n.kids.size() && n.kids[i]->name() == "anim_ia_hascls"
+                     ? uint32_t(n.kids[i]->pre_regs().rdx) : 0;
+    return true;
+  }
+  bool HasClass(uint32_t cls) override {
+    auto k = take("anim_ia_hascls");
+    if (!k) return false;
+    arg(cls, k->pre_regs().rdx & 0xffffffff, "HasClass class");
+    return k->post_regs().rax & 0xff;
+  }
+};
+
+// The recorded SwingAnimList with rule types from the host table (the dumps hold vtables, not types).
+std::vector<SwingAnimEntry> RecordedList(const st::Node& c, const std::vector<SwingAnimEntry>& table,
+                                         ts::Checker& tck) {
+  const uint32_t count = st::load<uint32_t>(c.pre_dump("sal"), 0x38);
+  tck.eq_u32(count, uint32_t(table.size()), "list count", c.frame);
+  std::vector<SwingAnimEntry> list(table.size());
+  auto items = c.pre_dump("sai");
+  for (size_t i = 0; i < list.size(); i++) {
+    SwingAnimEntry& e = list[i];
+    const SwingAnimEntry& t = table[i];
+    e.item = st::load<SwingAnimItem>(items, i * sizeof(SwingAnimItem));
+    const SwingAnimItem& a = e.item;
+    const SwingAnimItem& b = t.item;
+    const SwingAnimHand* ha[2] = {&a.right, &a.left};
+    const SwingAnimHand* hb[2] = {&b.right, &b.left};
+    for (int h = 0; h < 2; h++) {
+      tck.eq_u32(ha[h]->main.hash, hb[h]->main.hash, "item main", c.frame);
+      tck.eq_u32(ha[h]->intro.hash, hb[h]->intro.hash, "item intro", c.frame);
+      tck.eq_u32(ha[h]->kick.hash, hb[h]->kick.hash, "item kick", c.frame);
+      tck.eq_u32(ha[h]->flop.hash, hb[h]->flop.hash, "item flop", c.frame);
+    }
+    tck.eq_bytes({&a.twoHanded, 9}, {&b.twoHanded, 9}, "item bools", c.frame);
+    tck.eq_u32(a.conditionCount, b.conditionCount, "item conditions", c.frame);
+    tck.eq_u32(a.modifierCount, b.modifierCount, "item modifiers", c.frame);
+    tck.eq_u32(a.lockCount, b.lockCount, "item lock count", c.frame);
+    tck.eq_f32(a.weightBase, b.weightBase, "item weight", c.frame);
+    for (int k = 0; k < 2; k++) {
+      const auto& tr = k ? t.modifiers : t.conditions;
+      auto& er = k ? e.modifiers : e.conditions;
+      er = tr;
+      for (size_t j = 0; j < tr.size(); j++) {
+        char label[16];
+        std::snprintf(label, sizeof label, "s%c%zu_%zu", k ? 'm' : 'c', i, j);
+        auto d = c.pre_dump(label);
+        std::memcpy(er[j].obj, d.data(), sizeof er[j].obj);
+        tck.eq_bytes({er[j].obj + 8, tr[j].size - 8}, {tr[j].obj + 8, tr[j].size - 8}, "rule fields", c.frame);
+      }
+    }
+  }
+  return list;
+}
+
+void diff(const SwingAnimProc& got, const SwingAnimProc& want, uint64_t frame) {
+  auto g = reinterpret_cast<const uint8_t*>(&got);
+  auto w = reinterpret_cast<const uint8_t*>(&want);
+  for (size_t o = 0; o < sizeof got; o += 4)
+    if (std::memcmp(g + o, w + o, 4) != 0) {
+      uint32_t a, b;
+      std::memcpy(&a, g + o, 4);
+      std::memcpy(&b, w + o, 4);
+      std::printf("  frame %llu proc +0x%zx: port %08x, recorded %08x\n", (unsigned long long)frame, o, a, b);
+    }
+}
+
+}  // namespace
+
+int main(int, char** argv) {
+  ts::set_game_mxcsr();
+  const std::string tablePath = std::string(argv[1]) + "/../anim/graph/swinganims.tsal";
+  const std::vector<SwingAnimEntry> table = LoadSwingAnimList(tablePath.c_str());
+  std::vector<std::string> dirs = ts::testset(argv[1], argv[2]);
+  std::filesystem::path dev = std::filesystem::path(argv[1]) / "dev";
+  if (std::filesystem::exists(dev))
+    for (auto& e : std::filesystem::directory_iterator(dev))
+      if (e.path().filename().string().rfind("anim-blend-ia", 0) == 0) dirs.push_back(e.path().string());
+
+  st::SessionChecks all{"anim_initanim"}, tables{"anim_initanim_table"};
+  for (auto& dir : dirs) {
+    if (!std::filesystem::exists(dir + "/rec.bin")) continue;
+    ts::Recording rec = ts::Recording::load(dir);
+    const ts::HookDef* h = rec.hook_by_name("fn_132b040");
+    bool inputs = false;
+    if (h)
+      for (auto& d : h->dumps) inputs |= d.label == "sai";
+    if (!inputs) {
+      std::printf("anim_initanim %s: no InitAnim input dumps, skipped\n", st::session_name(dir).c_str());
+      continue;
+    }
+    st::Tree tree(rec, kKeep);
+    ts::Checker ck{"anim_initanim"}, tck{"anim_initanim_table"};
+    int shown = 0;
+    for (const st::Node* c : tree.calls("fn_132b040")) {
+      SwingAnimProc p = st::load<SwingAnimProc>(c->pre_dump("proc"));
+      const SwingAnimProc want = st::load<SwingAnimProc>(c->post_dump("proc"));
+      Mat4 xf = st::load<Mat4>(c->pre_dump("xform"));
+      SwingAnimIn ain{};
+      ain.actorXf = &xf;
+      std::memcpy(&ain.clock, c->pre_dump("actor").data() + 0x90, sizeof ain.clock);
+      ain.gameTime = st::load<double>(c->pre_dump("time"));
+      ain.gameTime2 = st::load<double>(c->pre_dump("time2"));
+      uint32_t gen = (p.phaseActorHandle >> 20) & 0x7ff;
+      ain.phaseActor = gen != 0 && st::load<uint16_t>(c->pre_dump("actor"), 8) == gen;
+      auto cache = c->pre_dump("cache");
+      std::vector<SwingAnimEntry> list = RecordedList(*c, table, tck);
+      SwingInitAnimIn in{};
+      in.anim = &ain;
+      in.trackerState = st::load<uint32_t>(c->pre_dump("trk130"));
+      in.tracker700 = st::load<uint8_t>(c->pre_dump("trk700"));
+      in.character = st::load<uint64_t>(cache, 0) != 0;
+      in.input = st::load<uint64_t>(cache, 0x28) != 0;
+      in.component = st::load<uint64_t>(cache, 0x40) != 0;
+      in.g631 = st::load<uint8_t>(c->pre_dump("g631"));
+      in.list = &list;
+      SwingAnimSelectState g;
+      auto gs = c->pre_dump("gsel");
+      g.frame = st::load<uint32_t>(gs, 0);
+      std::memcpy(g.lastPick, gs.data() + 8, sizeof g.lastPick);
+      std::memcpy(g.rng, c->pre_dump("rng").data(), sizeof g.rng);
+
+      Replay env(*c, want);
+      SwingInitAnim(p, in, g, env);
+      if (env.err.empty() && env.i != c->kids.size()) env.err = "recorded call " + c->kids[env.i]->name() + " not made";
+      bool ok = ck.eq_u32(env.err.empty(), 1, "engine queries", c->frame);
+      ok &= ck.eq_bytes({reinterpret_cast<const uint8_t*>(&p), sizeof p},
+                        {reinterpret_cast<const uint8_t*>(&want), sizeof want}, "processor", c->frame);
+      auto gw = c->post_dump("gsel");
+      ok &= ck.eq_u32(g.frame, st::load<uint32_t>(gw, 0), "call counter", c->frame);
+      ok &= ck.eq_bytes({reinterpret_cast<const uint8_t*>(g.lastPick), sizeof g.lastPick},
+                        gw.subspan(8, sizeof g.lastPick), "last picks", c->frame);
+      ok &= ck.eq_bytes({reinterpret_cast<const uint8_t*>(g.rng), sizeof g.rng}, c->post_dump("rng"), "rng",
+                        c->frame);
+      if (!ok && shown++ < 4) {
+        if (!env.err.empty()) std::printf("  frame %llu: %s\n", (unsigned long long)c->frame, env.err.c_str());
+        diff(p, want, c->frame);
+      }
+    }
+    all.add(ck, st::session_name(dir));
+    tables.add(tck, st::session_name(dir));
+  }
+  int r = tables.report();
+  return all.report() | r;
+}

@@ -125,7 +125,13 @@ struct SwingAnimProc {
   Vec3 pointA;        // +0x1b8 attach-space web point candidates
   Vec3 pointB;        // +0x1c4
   float handBlend;    // +0x1d0 blend A -> B, never decreases
-  uint8_t pad1d4[0x1f8 - 0x1d4];
+  // +0x1d4 entry overrides read by InitAnim 0x132b040: start classes [1H, 2H] for handReset set, then clear
+  uint32_t entryStart[4];
+  uint32_t entrySwing, entrySwingSide;      // +0x1e4, +0x1e8 (side: handReset set)
+  uint32_t entryRelease, entryReleaseSide;  // +0x1ec, +0x1f0
+  uint8_t entryNoRise;    // +0x1f4
+  uint8_t entryLockHand;  // +0x1f5
+  uint8_t pad1f6[2];
   uint32_t anim;         // +0x1f8 animset currently requested
   uint32_t animStart;    // +0x1fc phase 1
   uint32_t animRise;     // +0x200 phase 2
@@ -140,7 +146,7 @@ struct SwingAnimProc {
   float riseBlend;       // +0x224
   float swingStart;      // +0x228
   float releaseStart;    // +0x22c
-  uint8_t pad230[4];
+  float kickDur;         // +0x230 release class duration
   float releaseDist;     // +0x234
   float rateArc;         // +0x238 rate ramp end arc
   float rateTime;        // +0x23c release clip time target
@@ -152,7 +158,8 @@ struct SwingAnimProc {
   float flopTarget;      // +0x24c
   uint32_t flop250;      // +0x250
   uint8_t flopSign;      // +0x254
-  uint8_t pad255[3];
+  uint8_t needFlop;      // +0x255 InitAnim: only items with a flop class
+  uint8_t pad256[2];
   uint32_t animLand;     // +0x258 phase 8
   float rate;            // +0x25c
   float rateBase;        // +0x260
@@ -186,15 +193,15 @@ struct SwingAnimProc {
   uint8_t handReset;     // +0x2e1
   uint8_t gripSwap;      // +0x2e2
   uint8_t noHandSwap;    // +0x2e3
-  uint8_t pad2e4;
+  uint8_t phaseMode3;    // +0x2e4 InitAnim enters phase 3 instead of 1
   uint8_t restartBase;   // +0x2e5
   uint8_t flag2e6;       // +0x2e6
   uint8_t leanInstance;  // +0x2e7
   uint8_t pad2e8;
   uint8_t riseInstance;  // +0x2e9
-  uint8_t pad2ea;
+  uint8_t jerkFall;      // +0x2ea InitAnim: jerk-fall set even when the item bypasses it
   uint8_t stats;         // +0x2eb
-  uint8_t pad2ec;
+  uint8_t special;       // +0x2ec InitAnim: fixed classes 0x90335b1f / 0xed96f926 / 0x82413d57
   uint8_t loop;          // +0x2ed
   uint8_t loopEnd;       // +0x2ee
   uint8_t loopHand;      // +0x2ef
@@ -257,6 +264,7 @@ void SwingRopeHand(SwingAnimProc& p, const SwingAnimIn& in, SwingAnimEngine& e);
 
 // Helpers.
 float SwingSpeedRatio(const SwingAnimProc& p, const SwingAnimIn& in);  // 0x1329fe0
+void SetPhase(PhaseState& s, int8_t mode, const SwingAnimIn& in);      // 0x3676910 SetState(state, mode)
 // 0x30d4560 ClosestOnSegment(out, a, b, p): returns the clamped parameter.
 float ClosestOnSegment(Vec3* out, const Vec3& a, const Vec3& b, const Vec3& p);
 
