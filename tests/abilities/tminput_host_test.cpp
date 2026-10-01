@@ -39,7 +39,7 @@ struct Host final : TmInputHost {
   int locks = 0;
   Host(const st::Node& c, uint64_t img, ts::Checker& chk) : c(c), img(img), k(c, kKids, chk) {
     for (auto* n : c.kids)
-      if (n->name() == "ti_swd" || n->name() == "stick_world_dir")
+      if (n->name() == "ti_swd")
         if (auto* m = find_cam(*n)) cams.push_back(m);
   }
   const st::Node* take(const char* name) {
@@ -98,7 +98,7 @@ int main(int argc, char** argv) {
     }
     const bool buttons = rec.hook_by_name("bc_update") != nullptr;
     std::set<std::string> names(kKids);
-    for (const char* n : {"ti_update", "ti_swd", "stick_world_dir", "sw_basis", "sw_cam", "bc_update", "bc_pressed",
+    for (const char* n : {"ti_update", "ti_swd", "sw_basis", "sw_cam", "bc_update", "bc_pressed",
                           "bc_down", "bc_consume", "bc_block", "bc_force"})
       names.insert(n);
     st::Tree tree(rec, names);
