@@ -28,6 +28,13 @@ Owns `port/attach/`, `port/include/msm2/attach*.h`, `tests/attach/`, `harness/ho
   condition fully.
 - Lock: port-attach takes `data/locks/msm2` only through `record_testset.py` (owner msm2-harness) or
   `msm2.py`, per session.
+- DropoffHunter (hero +0xe8, source of the hunter's floor probes 0xf0bb50 and swing physics' 0xf0baa0):
+  ported in `port/dropoff/`, API `msm2/dropoff.h`, notes `docs/re/dropoff-hunter.md`. Tests `dropoff_oracle`
+  (original code, random + recorded states) and `dropoff_rec` (recorded engine answers + chain), 0 mismatches
+  on dev/dropoff-1; `dropoff.spec` is in testset/ from the 02:52 re-record on, so run `dropoff_rec` on the new
+  test set. GTA adapters: `msm2host/hunter.{h,cpp}` (HostHunter) and `msm2host/dropoff.{h,cpp}` (HostDropoff);
+  HostHunter's floor_probe still answers 0 until HostDropoff is wired into swing-host's ported.cpp (proposal on
+  the board 02:38).
 
 ## 2026-09-30 19:30 — Start, flag bits confirmed in code, recording spec
 
