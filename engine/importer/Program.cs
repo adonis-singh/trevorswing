@@ -8,7 +8,8 @@ using SharpDX;
 
 // First-launch importer: reads the player's GTA V Enhanced RPFs through CodeWalker.Core and writes the engine cache
 // (world.tsc, drawables.tsc, textures.tsc, collision.tsc, timecycle.tsc, import_report.json) for a world-space XY region.
-// Usage: tsimport <gta_dir> <out_dir> <xmin> <xmax> <ymin> <ymax> <exe_dump>
+// Usage: tsimport <gta_dir> <out_dir> <xmin> <xmax> <ymin> <ymax> <exe_dump> <outfit.json>
+//        (outfit.json: the player ped and its components, engine/tools/gta_outfit.py; writes peds.tsc too)
 //        tsimport --timecycle <gta_dir> <out_dir> <exe_dump>   (rewrites timecycle.tsc only)
 static class Program
 {
@@ -25,7 +26,7 @@ static class Program
         GTA5Keys.LoadFromPath(gta, true, Convert.ToBase64String(GTA5Keys.PC_AES_KEY));
         // A DLC name that is not in dlclist makes CodeWalker mount every DLC in order (same as volumes/cwextract).
         Gfc = new GameFileCache(8L * 1024 * 1024 * 1024, 3600, gta, true, "__all__", false, "");
-        Gfc.LoadVehicles = false; Gfc.LoadPeds = false; Gfc.LoadAudio = false;
+        Gfc.LoadVehicles = false; Gfc.LoadPeds = true; Gfc.LoadAudio = false;
         var initErrors = new List<string>();
         Gfc.Init(s => { if (!s.Contains('\\')) Log(s); }, s => initErrors.Add(s));
         Gfc.SelectedDlc = Gfc.DlcNameList.Last();
@@ -154,6 +155,17 @@ static class Program
                     }
             return 0;
         }
+        if (args[0] == "--ped")
+        {
+            // Diagnostic: drawables.tsc, textures.tsc and peds.tsc holding only the player ped, in <out_dir>.
+            Init(args[1]);
+            Directory.CreateDirectory(args[2]);
+            new DrawableImport(Path.Combine(args[2], "drawables.tsc"), Path.Combine(args[2], "textures.tsc"))
+                .Run(new WorldImport(new Region(0, 0, 0, 0)), null, di => new PedImport(args[3], Path.Combine(args[2], "peds.tsc")).Run(di));
+            Rep.Write(Path.Combine(args[2], "import_report_ped.json"));
+            Log($"ped written; failures {Rep.FailureCount}");
+            return 0;
+        }
         if (args[0] == "--timecycle")
         {
             Init(args[1]);
@@ -175,8 +187,9 @@ static class Program
         var collision = new CollisionImport(Path.Combine(outDir, "collision.tsc"));
         collision.RunStatic(world, region);
         Log("static collision done");
-        new DrawableImport(Path.Combine(outDir, "drawables.tsc"), Path.Combine(outDir, "textures.tsc")).Run(world, collision);
-        Log("drawables + textures + prop collision written");
+        new DrawableImport(Path.Combine(outDir, "drawables.tsc"), Path.Combine(outDir, "textures.tsc"))
+            .Run(world, collision, di => new PedImport(args[7], Path.Combine(outDir, "peds.tsc")).Run(di));
+        Log("drawables + textures + prop collision + player ped written");
         collision.Finish();
 
         world.Write(Path.Combine(outDir, "world.tsc"));

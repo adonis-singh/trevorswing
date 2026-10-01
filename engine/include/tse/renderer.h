@@ -7,6 +7,7 @@
 
 #include "tse/cache.h"
 #include "tse/lighting.h"
+#include "tse/ped.h"
 #include "tse/world.h"
 
 namespace tse {
@@ -30,6 +31,9 @@ public:
     Renderer(const Cache& cache, const std::unordered_set<std::string>& activeIplGroups);
     ~Renderer();
     RenderStats render(const Camera& cam, const Conditions& cond, const std::string& pngPath);
+    // Also draws world-space meshes (the posed player ped) with their drawables.tsc materials, into the view and
+    // every shadow cascade.
+    RenderStats render(const Camera& cam, const Conditions& cond, const std::string& pngPath, std::span<const SkinnedMesh> meshes);
 
 private:
     struct Impl;

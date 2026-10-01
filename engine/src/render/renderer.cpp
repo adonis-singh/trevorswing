@@ -266,6 +266,9 @@ struct Renderer::Impl {
             if (mi.diffuse == kNoTex) mi.diffuse = layer0;
             // terrain_cb_* and normal_diffspec* carry only part of the set; their own pixel programs are not ported yet
             if (hasInt) mi.flags |= DF::SpecParams;
+            // ped effects have no specMapIntMask; intensity from the spec map's red channel (inferred, ped pixel
+            // programs not ported)
+            if (mi.spec != kNoTex && !hasMask && shader.starts_with("ped")) mi.specMask[0] = 1, hasMask = true;
             if (mi.spec != kNoTex && !hasMask) fatal("material of " + shader + " has a spec map without specMapIntMask");
             if (mi.palette != kNoTex) mi.flags |= shader.starts_with("trees") ? DF::Tint1 : DF::Tint0;
             if (shader == "cpv_only") mi.flags |= DF::Cpv;
@@ -620,7 +623,7 @@ struct Renderer::Impl {
         return a;
     }
 
-    RenderStats render(const Camera& cam, const Conditions& cond, const std::string& png) {
+    RenderStats render(const Camera& cam, const Conditions& cond, const std::string& png, std::span<const SkinnedMesh> meshes) {
         uint32_t W = cam.width * kSupersample, H = cam.height * kSupersample;
         Conditions c = cond;
         c.camZ = cam.eye.z;
@@ -694,6 +697,36 @@ struct Renderer::Impl {
                 }
             }
         }
+        // world-space meshes: own vertex/index buffers, drawn directly after the indirect draws of the same pass
+        std::vector<fmt::Vertex> dynVerts;
+        std::vector<uint16_t> dynIdx;
+        std::vector<VkDrawIndexedIndirectCommand> dynOpaque, dynDecal, dynShadow;
+        for (const SkinnedMesh& sm : meshes) {
+            const MatInfo& mat = mats[sm.material];
+            if (mat.cls == MatClass::Skip) continue;
+            DrawData dd{};
+            Mat34 id = Mat34::identity();
+            std::memcpy(dd.row, id.m.data(), sizeof(dd.row));
+            auto slot = [&](uint32_t t) { return t == kNoTex ? kNoTex : streamer.texture(t); };
+            dd.diffuse = slot(mat.diffuse);
+            dd.bump = slot(mat.bump);
+            dd.spec = slot(mat.spec);
+            dd.palette = slot(mat.palette);
+            dd.flags = mat.flags;
+            dd.alphaRef = mat.alphaRef;
+            std::memcpy(dd.specParams, mat.specParams, sizeof(dd.specParams));
+            std::memcpy(dd.specMask, mat.specMask, sizeof(dd.specMask));
+            std::memcpy(dd.tree, mat.tree, sizeof(dd.tree));
+            dd.shadowFalloff = mat.shadowFalloff;
+            VkDrawIndexedIndirectCommand cmd{static_cast<uint32_t>(sm.idx.size()), 1, static_cast<uint32_t>(dynIdx.size()),
+                                             static_cast<int32_t>(dynVerts.size()), static_cast<uint32_t>(draws.size())};
+            dynVerts.insert(dynVerts.end(), sm.verts.begin(), sm.verts.end());
+            dynIdx.insert(dynIdx.end(), sm.idx.begin(), sm.idx.end());
+            if (mat.cls != MatClass::ShadowProxy) (mat.cls == MatClass::Opaque ? dynOpaque : dynDecal).push_back(cmd);
+            if (mat.castsShadow) dynShadow.push_back(cmd);
+            tris += sm.idx.size() / 3;
+            draws.push_back(dd);
+        }
         streamer.endFrame();
         std::stable_sort(alpha.begin(), alpha.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
         for (auto& [dist, cmd] : alpha) decal.push_back(cmd);
@@ -712,6 +745,12 @@ struct Renderer::Impl {
         vk::Buffer cmdBuf = ctx.buffer(std::max<size_t>(cmdSize, allCmds.size() * cmdSize), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
                                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         std::memcpy(cmdBuf.mapped, allCmds.data(), allCmds.size() * cmdSize);
+        vk::Buffer dynVB = ctx.buffer(std::max<size_t>(sizeof(fmt::Vertex), dynVerts.size() * sizeof(fmt::Vertex)), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        std::memcpy(dynVB.mapped, dynVerts.data(), dynVerts.size() * sizeof(fmt::Vertex));
+        vk::Buffer dynIB = ctx.buffer(std::max<size_t>(4, dynIdx.size() * 2), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        std::memcpy(dynIB.mapped, dynIdx.data(), dynIdx.size() * 2);
         VkDescriptorBufferInfo dbi{drawBuf.buf, 0, VK_WHOLE_SIZE};
         VkWriteDescriptorSet wd{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         wd.dstSet = frameSet, wd.dstBinding = 1, wd.descriptorCount = 1, wd.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd.pBufferInfo = &dbi;
@@ -754,6 +793,14 @@ struct Renderer::Impl {
         VkBuffer vb = streamer.vertexBuffer();
         vkCmdBindVertexBuffers(cb, 0, 1, &vb, &zero);
         vkCmdBindIndexBuffer(cb, streamer.indexBuffer(), 0, VK_INDEX_TYPE_UINT16);
+        auto drawDyn = [&](const std::vector<VkDrawIndexedIndirectCommand>& l) {
+            if (l.empty()) return;
+            vkCmdBindVertexBuffers(cb, 0, 1, &dynVB.buf, &zero);
+            vkCmdBindIndexBuffer(cb, dynIB.buf, 0, VK_INDEX_TYPE_UINT16);
+            for (const auto& c : l) vkCmdDrawIndexed(cb, c.indexCount, 1, c.firstIndex, c.vertexOffset, c.firstInstance);
+            vkCmdBindVertexBuffers(cb, 0, 1, &vb, &zero);
+            vkCmdBindIndexBuffer(cb, streamer.indexBuffer(), 0, VK_INDEX_TYPE_UINT16);
+        };
 
         // sun shadow atlas: one viewport per cascade
         Target atlas{shadowAtlas, VK_IMAGE_LAYOUT_UNDEFINED};
@@ -774,6 +821,7 @@ struct Renderer::Impl {
             vkCmdSetScissor(cb, 0, 1, &ssc);
             vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 4, &i);
             if (!shadow[i].empty()) vkCmdDrawIndexedIndirect(cb, cmdBuf.buf, shadowFirst[i] * cmdSize, static_cast<uint32_t>(shadow[i].size()), cmdSize);
+            drawDyn(dynShadow);
         }
         vkCmdEndRendering(cb);
         layoutTo(cb, atlas, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, DEPTH_STAGES, DEPTH_RW, FRAG, SAMPLED);
@@ -799,8 +847,10 @@ struct Renderer::Impl {
         vkCmdBeginRendering(cb, &ri);
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pGbuffer);
         if (!opaque.empty()) vkCmdDrawIndexedIndirect(cb, cmdBuf.buf, 0, static_cast<uint32_t>(opaque.size()), cmdSize);
+        drawDyn(dynOpaque);
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pDecal);
         if (!decal.empty()) vkCmdDrawIndexedIndirect(cb, cmdBuf.buf, opaque.size() * cmdSize, static_cast<uint32_t>(decal.size()), cmdSize);
+        drawDyn(dynDecal);
         vkCmdEndRendering(cb);
 
         // shadow resolve into GBuffer2.a
@@ -879,6 +929,8 @@ struct Renderer::Impl {
         ctx.destroy(readback);
         ctx.destroy(drawBuf);
         ctx.destroy(cmdBuf);
+        ctx.destroy(dynVB);
+        ctx.destroy(dynIB);
         StreamStats after = streamer.stats();
         return {drawnEntities,
                 static_cast<uint32_t>(draws.size()),
@@ -895,6 +947,9 @@ struct Renderer::Impl {
 
 Renderer::Renderer(const Cache& cache, const std::unordered_set<std::string>& ipl) : impl_(std::make_unique<Impl>(cache, ipl)) {}
 Renderer::~Renderer() = default;
-RenderStats Renderer::render(const Camera& cam, const Conditions& cond, const std::string& png) { return impl_->render(cam, cond, png); }
+RenderStats Renderer::render(const Camera& cam, const Conditions& cond, const std::string& png) { return impl_->render(cam, cond, png, {}); }
+RenderStats Renderer::render(const Camera& cam, const Conditions& cond, const std::string& png, std::span<const SkinnedMesh> meshes) {
+    return impl_->render(cam, cond, png, meshes);
+}
 
 }  // namespace tse

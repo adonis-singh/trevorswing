@@ -173,6 +173,39 @@ struct CollisionMaterial {
 };
 static_assert(sizeof(CollisionMaterial) == 16);
 
+// ---------------- peds.tsc ----------------
+// The player ped (engine/importer/Ped.cs): skeleton of the ped's yft, the outfit's components (drawables in
+// drawables.tsc) and one SkinVertex per drawables.tsc vertex in [vertexStart, vertexStart + vertexCount).
+
+struct PedHeader {
+    uint32_t model, name, boneCount, componentCount, vertexStart, vertexCount;
+};
+static_assert(sizeof(PedHeader) == 24);
+
+// rot/trans/scale: parent-relative rest pose (rot xyzw); bindInv: model-to-bone of the bind pose, row-major 3x4.
+struct PedBone {
+    uint32_t tag, name;
+    int32_t parent;
+    float rot[4], trans[3], scale[3];
+    float bindInv[12];
+};
+static_assert(sizeof(PedBone) == 100);
+
+// component: 0 head .. 11 jbib; drawable/texture/palette: the GTA variation indices; cacheDrawable kNone when the
+// ped has no such component.
+struct PedComponent {
+    uint32_t component;
+    int32_t drawable, texture, palette;
+    uint32_t cacheDrawable, file, texFile, diffuse;
+};
+static_assert(sizeof(PedComponent) == 32);
+
+struct SkinVertex {
+    uint16_t bone[4];   // skeleton bone indices
+    uint8_t weight[4];  // /255
+};
+static_assert(sizeof(SkinVertex) == 12);
+
 // ---------------- timecycle.tsc ----------------
 
 struct TcSample { uint32_t name; float hour, duration; uint32_t uwTcMod; };

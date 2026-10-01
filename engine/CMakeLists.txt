@@ -2,7 +2,7 @@
 find_package(Vulkan REQUIRED)
 find_program(GLSLC glslc REQUIRED)
 
-add_library(tse_core STATIC src/core/cache.cpp src/core/world.cpp src/core/lighting.cpp)
+add_library(tse_core STATIC src/core/cache.cpp src/core/world.cpp src/core/lighting.cpp src/core/ped.cpp)
 target_include_directories(tse_core PUBLIC include)
 
 add_library(tse_physics STATIC src/physics/collision.cpp)
@@ -41,6 +41,8 @@ add_executable(tse_ray tools/ray.cpp)
 target_link_libraries(tse_ray tse_physics)
 add_executable(tse_render_views tools/render_views.cpp)
 target_link_libraries(tse_render_views tse_render)
+add_executable(tse_ped_view tools/ped_view.cpp)
+target_link_libraries(tse_ped_view tse_render)
 
 # Traversal host and game loop: the ported MSM2 traversal (msm2port) behind the plugin's host interface
 # (gta/plugin/src/msm2host, the files without GTA natives), over the engine's world.

@@ -5,7 +5,8 @@
 // at the GTA position (ped origin); a fresh RT press hands it to the ported traversal (msm2host::makePorted, tuning
 // from gta/plugin/tools/tuning.py) as the GTA plugin's host does
 // (gta/plugin/src/msm2host/host.cpp); grounded or cancelled hands it back. Writes <out_dir>/frames.csv and, every N
-// frames, <out_dir>/frames/NNNNN.png rendered from the active camera.
+// frames, <out_dir>/frames/NNNNN.png rendered from the active camera, with the player ped (<cache>/peds.tsc) in its
+// rest pose at the ped origin, turned to its heading.
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -66,8 +67,13 @@ int main(int argc, char** argv) {
     EngineWorld world(collision, argv[3]);
     std::vector<mh::Pad> pads = mh::loadPadFile(argv[4]);
     std::unique_ptr<Renderer> renderer;
+    std::unique_ptr<PedModel> pedModel;
+    std::vector<BoneLocal> pose;
+    std::vector<SkinnedMesh> meshes;
     if (every > 0) {
         renderer = std::make_unique<Renderer>(cache, groups);
+        pedModel = std::make_unique<PedModel>(cache, std::string(argv[1]) + "/peds.tsc");
+        pose = pedModel->restPose();
         std::filesystem::create_directories(outDir + "/frames");
     }
     std::filesystem::create_directories(outDir);
@@ -126,7 +132,10 @@ int main(int argc, char** argv) {
             char name[64];
             std::snprintf(name, sizeof name, "/frames/%05zu.png", f / every);
             Camera c{ce, {ce.x + cf.x, ce.y + cf.y, ce.z + cf.z}, fov, 1280, 720};
-            renderer->render(c, cond, outDir + name);
+            float h = ped.heading * 3.14159265f / 180.0f, ch = std::cos(h), sh = std::sin(h);
+            Mat34 toWorld{{ch, -sh, 0, ped.pos.x, sh, ch, 0, ped.pos.y, 0, 0, 1, ped.pos.z}};
+            pedModel->skin(pedModel->boneWorld(pose, toWorld), meshes);
+            renderer->render(c, cond, outDir + name, meshes);
         }
     }
     std::fclose(csv);

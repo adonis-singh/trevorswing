@@ -315,7 +315,88 @@ sealed class DrawableImport
         return true;
     }
 
-    public void Run(WorldImport world, CollisionImport collision)
+    public uint VertexCount => nVerts;
+
+    // One drawables.tsc record with its materials, models and geometries. texture(shader, param hash, texture) gives
+    // the textures.tsc index of a texture parameter; geom, when set, is called after each geometry is written.
+    public uint WriteDrawable(DrawableBase d, uint hash, string name, string src, uint kind, Func<ShaderFX, uint, TextureBase, uint> texture,
+                              Action<DrawableGeometry> geom)
+    {
+        var rep = Program.Rep; var S = df.Str;
+        uint matStart = (uint)mat.Count;
+        var shaders = d.ShaderGroup?.Shaders?.data_items ?? Array.Empty<ShaderFX>();
+        foreach (var s in shaders)
+        {
+            uint pstart = (uint)par.Count;
+            var pl = s.ParametersList;
+            int np = pl?.Parameters?.Length ?? 0;
+            for (int i = 0; i < np; i++)
+            {
+                var p = pl.Parameters[i]; uint h = (uint)pl.Hashes[i];
+                par.U(h); par.U(S.Get(Program.Name(h)));
+                if (p.DataType == 0)
+                {
+                    var tb = p.Data as TextureBase;
+                    par.U(0); par.U(texture(s, h, tb));
+                    par.U(S.Get(tb?.Name)); par.U(0); par.U(0);
+                    rep.Count("texture_params", Program.Name(h));
+                }
+                else
+                {
+                    Vector4[] vs = p.Data switch { Vector4 v => new[] { v }, Vector4[] arr => arr, _ => throw new Exception($"param data {p.Data?.GetType()} in {src}") };
+                    par.U(1); par.U(fmtTexNull); par.U(0); par.U((uint)val.Count); par.U((uint)vs.Length);
+                    foreach (var v in vs) { val.F4(v); val.End(); }
+                }
+                par.End();
+            }
+            mat.U(s.Name); mat.U(S.Get(Program.Name(s.Name))); mat.U(s.FileName); mat.U(S.Get(Program.Name(s.FileName)));
+            mat.U(s.RenderBucket); mat.U(pstart); mat.U((uint)np); mat.U((uint)drw.Count);
+            mat.End();
+            rep.Count("shaders", Program.Name(s.Name));
+        }
+
+        var lods = new[] { d.DrawableModels?.High, d.DrawableModels?.Med, d.DrawableModels?.Low, d.DrawableModels?.VLow };
+        var lodDist = new[] { d.LodDistHigh, d.LodDistMed, d.LodDistLow, d.LodDistVlow };
+        var mStart = new uint[4]; var mCount = new uint[4];
+        for (int l = 0; l < 4; l++)
+        {
+            mStart[l] = (uint)mdl.Count;
+            var models = lods[l];
+            if (models == null) continue;
+            var xf = ModelTransforms(d, models);
+            for (int mi = 0; mi < models.Length; mi++)
+            {
+                var m = models[mi];
+                uint gstart = (uint)geo.Count;
+                foreach (var g in m.Geometries ?? Array.Empty<DrawableGeometry>())
+                {
+                    if (g.ShaderID >= shaders.Length) { rep.Fail("geometry_bad_shader", $"{src} shader {g.ShaderID}/{shaders.Length}"); continue; }
+                    if (WriteGeometry(g, matStart + g.ShaderID, $"{src} lod{l} model{mi}")) geom?.Invoke(g);
+                    rep.Count("drawables", "geometries");
+                }
+                mdl.M34(xf[mi]); mdl.U(gstart); mdl.U((uint)geo.Count - gstart); mdl.U(m.RenderMaskFlags); mdl.U(m.HasSkin != 0 ? 1u : 0u);
+                mdl.End();
+            }
+            mCount[l] = (uint)models.Length;
+        }
+        uint index = (uint)drw.Count;
+        drw.U(hash); drw.U(S.Get(name)); drw.U(S.Get(src)); drw.U(kind);
+        foreach (var x in lodDist) drw.F(x);
+        foreach (var x in mStart) drw.U(x);
+        foreach (var x in mCount) drw.U(x);
+        drw.U(matStart); drw.U((uint)mat.Count - matStart);
+        drw.F3(d.BoundingBoxMin); drw.F3(d.BoundingBoxMax);
+        drw.End();
+        rep.Count("drawables", "imported");
+        rep.Count("drawables_by_kind", kind == 0 ? "ydr" : kind == 1 ? "ydd" : "yft");
+        return index;
+    }
+
+    public uint Texture(Texture t, string owner) => WriteTexture(t, owner);
+    public uint Resolve(TextureBase tb, DrawableBase d, string src, List<YtdFile> chain, string what) => ResolveTexture(tb, d, src, chain, what, false);
+    public YtdFile Dictionary(string name) => Ytd(JenkHash.GenHash(name)) ?? throw new Exception("no texture dictionary " + name);
+
+    public void Run(WorldImport world, CollisionImport collision, Action<DrawableImport> ped)
     {
         var rep = Program.Rep; var S = df.Str;
         globalTxds = new[] { "mapdetail", "vehshare" }.Select(n => Ytd(JenkHash.GenHash(n))).Where(y => y != null).ToArray();
@@ -330,74 +411,10 @@ sealed class DrawableImport
             if (d == null) continue;
             if (bound != null) ia.Collision = collision.AddArchetype(a, bound, src);
             var chain = Chain(a);
-            uint matStart = (uint)mat.Count;
-            var shaders = d.ShaderGroup?.Shaders?.data_items ?? Array.Empty<ShaderFX>();
-            foreach (var s in shaders)
-            {
-                uint pstart = (uint)par.Count;
-                var pl = s.ParametersList;
-                int np = pl?.Parameters?.Length ?? 0;
-                for (int i = 0; i < np; i++)
-                {
-                    var p = pl.Parameters[i]; uint h = (uint)pl.Hashes[i];
-                    par.U(h); par.U(S.Get(Program.Name(h)));
-                    if (p.DataType == 0)
-                    {
-                        var tb = p.Data as TextureBase;
-                        par.U(0); par.U(ResolveTexture(tb, d, src, chain, $"{a.Name} {Program.Name(s.Name)}.{Program.Name(h)}", (a._BaseArchetypeDef.flags & 2048) != 0));
-                        par.U(S.Get(tb?.Name)); par.U(0); par.U(0);
-                        rep.Count("texture_params", Program.Name(h));
-                    }
-                    else
-                    {
-                        Vector4[] vs = p.Data switch { Vector4 v => new[] { v }, Vector4[] arr => arr, _ => throw new Exception($"param data {p.Data?.GetType()} in {src}") };
-                        par.U(1); par.U(fmtTexNull); par.U(0); par.U((uint)val.Count); par.U((uint)vs.Length);
-                        foreach (var v in vs) { val.F4(v); val.End(); }
-                    }
-                    par.End();
-                }
-                mat.U(s.Name); mat.U(S.Get(Program.Name(s.Name))); mat.U(s.FileName); mat.U(S.Get(Program.Name(s.FileName)));
-                mat.U(s.RenderBucket); mat.U(pstart); mat.U((uint)np); mat.U((uint)drw.Count);
-                mat.End();
-                rep.Count("shaders", Program.Name(s.Name));
-            }
-
-            var lods = new[] { d.DrawableModels?.High, d.DrawableModels?.Med, d.DrawableModels?.Low, d.DrawableModels?.VLow };
-            var lodDist = new[] { d.LodDistHigh, d.LodDistMed, d.LodDistLow, d.LodDistVlow };
-            var masks = new[] { d.RenderMaskFlagsHigh, d.RenderMaskFlagsMed, d.RenderMaskFlagsLow, d.RenderMaskFlagsVlow };
-            var mStart = new uint[4]; var mCount = new uint[4];
-            for (int l = 0; l < 4; l++)
-            {
-                mStart[l] = (uint)mdl.Count;
-                var models = lods[l];
-                if (models == null) continue;
-                var xf = ModelTransforms(d, models);
-                for (int mi = 0; mi < models.Length; mi++)
-                {
-                    var m = models[mi];
-                    uint gstart = (uint)geo.Count;
-                    foreach (var g in m.Geometries ?? Array.Empty<DrawableGeometry>())
-                    {
-                        if (g.ShaderID >= shaders.Length) { rep.Fail("geometry_bad_shader", $"{src} shader {g.ShaderID}/{shaders.Length}"); continue; }
-                        WriteGeometry(g, matStart + g.ShaderID, $"{src} lod{l} model{mi}");
-                        rep.Count("drawables", "geometries");
-                    }
-                    mdl.M34(xf[mi]); mdl.U(gstart); mdl.U((uint)geo.Count - gstart); mdl.U(m.RenderMaskFlags); mdl.U(m.HasSkin != 0 ? 1u : 0u);
-                    mdl.End();
-                }
-                mCount[l] = (uint)models.Length;
-            }
-            ia.Drawable = (uint)drw.Count;
-            drw.U(a.Hash); drw.U(S.Get(a.Name)); drw.U(S.Get(src)); drw.U(kind);
-            foreach (var x in lodDist) drw.F(x);
-            foreach (var x in mStart) drw.U(x);
-            foreach (var x in mCount) drw.U(x);
-            drw.U(matStart); drw.U((uint)mat.Count - matStart);
-            drw.F3(d.BoundingBoxMin); drw.F3(d.BoundingBoxMax);
-            drw.End();
-            rep.Count("drawables", "imported");
-            rep.Count("drawables_by_kind", kind == 0 ? "ydr" : kind == 1 ? "ydd" : "yft");
+            bool shadowOnly = (a._BaseArchetypeDef.flags & 2048) != 0;
+            ia.Drawable = WriteDrawable(d, a.Hash, a.Name, src, kind, (s, h, tb) => ResolveTexture(tb, d, src, chain, $"{a.Name} {Program.Name(s.Name)}.{Program.Name(h)}", shadowOnly), null);
         }
+        ped?.Invoke(this);
         rep.Count("drawables", "vertices", nVerts);
         rep.Count("drawables", "indices", nIdx);
         rep.Count("drawables", "models", mdl.Count);
