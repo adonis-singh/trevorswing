@@ -1,0 +1,82 @@
+# GTA V on-foot ped physics (GTA5_Enhanced)
+
+What moves the player ped's physics body each physics step, as far as it is read and ported. Port:
+`engine/src/physics/ped/` (lift.py translations on GTA-layout ped images, `pedphys.h`), test `tse_ped_replay`,
+recording spec `gta-re/hook/specs/pedphys.spec` (player ped only: `rcx == [[img+0x434a958]+8]`).
+
+## Call structure
+
+| RVA | What | Status |
+|---|---|---|
+| 0x1b67620 | CPed vf +0x3b8, ProcessPhysics (per physics step of the ped) | read in part |
+| 0x1b62070 | pre-step, called at 0x1b67901 (and from 0x1b66240, not read) | ported, exact |
+| 0x18f2590 | CTaskMotionPed CalcDesiredAngularVelocity, task vf +0x2c0 | translated, replay waits for answers |
+| 0x18eff30 | CTaskMotionPed CalcDesiredVelocity, task vf +0x248 | translated, replay waits for answers |
+| 0x1b610b0 | velocity to collider, called at 0x1b67a78 / 0x1b67e23 | translated, replay waits for recording |
+| 0x1b42d00 | CPed vf +0x370, post-simulation write-back (heading +0x560, SetMatrix 0xc435e0) | hooked (pp_post), not read |
+| 0x1049a80 | simulator step (the ped's capsule and ground contact) | not read |
+
+Vtables seen on the player: CPed 0x2703400 (vf +0x380 0x1b82730, +0x388 0x1b826c0 GetVelocity, +0x390 0xc421e0
+CEntity::SetVelocity, +0x398 0x1b82740), motion task 0x26da100 (+0x260 0x12280 returns 1, +0x320 0x1907a50,
++0x328 0x16f91e0), collider 0x26583a0. The collider is `[[ped+0x50]+0x50]` and `pp_apply`'s r8; collider +0x18
+is the ped's physics instance `[ped+0x30]`.
+
+## Pre-step 0x1b62070 (ped, dt, calcVel, calcAngVel)
+
+- Skipped when `[0x3e31acc] == 2` or `[0x3e31b2e] != 0`.
+- Builds the ped matrix (0x40 bytes) from heading +0x560 and pitch +0x56c (inline sin polynomial). This matrix
+  goes to the task calls as r8.
+- The motion task is `0x1b38e00(ped, 1)`, which returns `[ped+0x1898]`. The other path, ped +0x1092 bit 2, is
+  not ported (abort).
+- calcAngVel: task vf +0x2c0 writes into +0x310. calcVel: task vf +0x248 writes into +0x300.
+- On a moving platform (+0x1578): adds the platform's angular velocity (+0x4f0) and integrates the heading. The
+  heading is wrapped with fmodf, written to +0x560, and +0x5e1 |= 8. Not covered by the recordings (abort at
+  platform vf +0x398).
+
+## CalcDesiredVelocity 0x18eff30 / CalcDesiredAngularVelocity 0x18f2590 (task, out, matrix, dt)
+
+Inputs:
+
+- The mover velocity object `[ped+0x50]`, the same object as the player extractor's out object, and its +0x40
+  and +0x50 objects. The angular velocity is at its +0x60.
+- Camera heading 0x15f120 and pitch 0x15f480, read from the camera manager `[0x2e97778]+0x3c0`.
+- The camera-mode test 0x1b5f3d0(ped, a, b, c, d, e) and the player's CControl 0x1b806f0. The control is a .data
+  object at 0x3da71f8 or 0x3d7ec30; its ioValues are at +0xa850 (left/right) and +0xa898 (up/down), read through
+  GetNorm 0x6d7ee0.
+- Ped fields 0x5b0, 0x5b4, 0x560, 0x56c, 0x570, 0x1488, 0x14a6, 0x14b4 and 0x5e0.
+
+The replay answers the camera, mode and control calls with the values recorded inside the same call (hooks
+pp_camheading, pp_camheading2, pp_q1b5f3d0 and pp_q1b806f0). These hooks are not in the ew_* recordings of
+10-01 04:00. Those recordings replay only as probes, with the answers set to 0: desvel matches the game's
+output in 740 of 3,968 calls, angvel in 1,732 of 3,968.
+
+Not ported (abort): the task lookup 0x1b46a50 under ped +0x144c & 2, and the magic-static initialisers
+0x241a5bc / 0x241a624. The TEB stand-in marks every static as initialised, so those two are not reached.
+
+## 0x1b610b0 (ped, dt, collider)
+
+- Returns early when `[ped+0x30]` (the physics instance) equals `[ped+0x1430]`, when there is no collider, or
+  when the instance has no level index (+0x18 == 0xffff).
+- In-water branch, taken when `[ped+0x1298]+0xc == 4`. It applies a spring towards the surface height at
+  +0x15b4 with a wave term (sin/cos, tuning at 0x4816b50/0x4816b70) through 0x1b60c90. Every 30 frames
+  (counter at +0x1968) it queries 0x1713c20 and creates a task. Not ported (abort).
+- Gravity term: computed when +0x14b2 & 4 is set and +0x14a9 & 0x40 and +0x14ac & 0x20 are clear. It is the
+  archetype mass (`[[ped+0x30]+0x10]` vf +0x70) times the gravity factor (+0x48 when the type at +0x10 is
+  1..3) times the gravity vector (0x1080fc0, which returns 0x4469f20).
+- The velocity reaches the collider through CEntity::SetVelocity 0xc421e0:
+  - When the instance's physics-level entry is inactive (state 1, entries `[[0x44696b8]+0x50] + index*0x30`,
+    word +0x20) and the velocity is nonzero, it activates the object through 0x107d180. Not ported (abort).
+  - It then sets the collider velocity through 0x1cadf30 or 0x1077bf0, depending on collider +0x10.
+- 0x1cae5b0(collider, ...) calls vf +0xb8 on the instance at collider +0x18.
+- The physics-level spin lock (0x138150 acquire, 0x1381b0 release) is a no-op in the translation. It is
+  balanced and holds no simulation state.
+
+The hook grammar cannot address the level entry (an index times 0x30). The replay therefore gives the entry
+state 2 (active), so the activation branch is untested.
+
+## Tests
+
+`tse_ped_replay data/recordings/gta/ew_{walk_stop,run_stop,sprint_stop,turns,terrain}` (session of 10-01 04:00):
+
+- Pre-step: 3,968 calls, 11,904 checks (matrix, the calls made, ped bytes after), 0 mismatches.
+- Mutations are caught: π/2 add→sub gives 7,936 mismatches; writing +0x310 to +0x320 gives 3,617.
