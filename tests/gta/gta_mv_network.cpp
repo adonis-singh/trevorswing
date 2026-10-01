@@ -193,9 +193,10 @@ std::vector<In> inputs(const ts::Recording& rec) {
     std::abort();
   };
   std::set<uint64_t> taskNps, ofhNps;
+  std::map<uint64_t, uint64_t> taskHelper;  // CTaskJump network player -> helper
   for (auto& c : rec.calls("mv_float")) {
-    if (ofhCaller(c) || jumpCaller(c)) nps[c.pre_regs().rcx][ix(c)] = npo(c);
-    (jumpCaller(c) ? taskNps : ofhNps).insert(npo(c));
+    if (ofhCaller(c)) nps[c.pre_regs().rcx][ix(c)] = npo(c), ofhNps.insert(npo(c));
+    if (jumpCaller(c)) nps[c.pre_regs().rcx][ix(c)] = npo(c), taskNps.insert(npo(c)), taskHelper[npo(c)] = c.pre_regs().rcx;
   }
   for (uint64_t n : taskNps)
     if (ofhNps.count(n)) {
@@ -206,6 +207,10 @@ std::vector<In> inputs(const ts::Recording& rec) {
   // The insert's request is the helper; it holds the new network player from then on (gate_jump 4652: the forced
   // state sent after the insert, before the frame's first SetFloat, starts the new network).
   for (auto& c : rec.calls("mv_insert")) nps[c.pre_regs().rcx][ix(c)] = ts::at<uint64_t>(c.pre_dump("req"), 0x10);
+  // Likewise CTaskJump's helper holds its new network player from the task network set on (gate_jump 595: the flags
+  // that pick the launch state come before the frame's first SetFloat).
+  for (auto& c : rec.calls("mv_tasknet"))
+    if (auto it = taskHelper.find(c.pre_regs().rdx); it != taskHelper.end()) nps[it->second][ix(c)] = it->first;
   auto np = [&](const ts::Call& c, uint64_t helper) {
     auto h = nps.find(helper);
     if (h == nps.end()) {
