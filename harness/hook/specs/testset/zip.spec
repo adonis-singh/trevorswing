@@ -14,6 +14,7 @@ hook zip_setup 1391670
   pre  regs
   pre  proc   rcx 0x1c0
   pre  sling  rdx 0x78
+  pre  rezipfd [rdx+0x58] 0x60
   pre  pos    [[rcx+0x10]]+0x30 12
   post proc   @rcx 0x1c0
 # HeroSlingData FallDataReZip[i] getter (sling, i) -> HeroSlingFallData*

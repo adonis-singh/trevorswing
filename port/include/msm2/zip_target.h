@@ -120,6 +120,11 @@ struct FanWorld {
   virtual bool Perch(PerchTarget& p) = 0;
 };
 
+// 0x1457040(out, targeting+0x54, h), called with h = -1 by 0x11512e0: the origin of the auto-dive probes and the fan.
+// k = h < 0 ? 0.4 (.data 0x99e83a4) : h. With +0x237 or +0x238: hero pos + (k + 0.2) * plane +0x214; with +0x235:
+// hero pos + 0.25 * plane and y + (k + 0.5) (.data 0x99e83a8); else hero pos with y + (k + 0.5).
+Vec3 FanOrigin(const TargetingCtx& t, float h);
+
 // 0x114c900: issues the forward probes and the web-zip fan queries from origin (handles in t), or takes the
 // perch zip point. Sets fan_pending when the fan was issued.
 void Fan(TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, const Vec3& origin, FanWorld& w);

@@ -62,6 +62,22 @@ Vec3 Aim(const TargetingCtx& t, const Mat4& cam, const Mat4& hero, const StickQu
   return {s * B.r[0].x + c * B.r[2].x, s * B.r[0].y + c * B.r[2].y, s * B.r[0].z + c * B.r[2].z};
 }
 
+Vec3 FanOrigin(const TargetingCtx& t, float h) {
+  const sf k = h < 0.0f ? sf(FloatFromBits(0x3ecccccd)) : sf(h);
+  const sf up = k + sf(FloatFromBits(0x3f000000));
+  const sf px = t.hero.r[3].x, py = t.hero.r[3].y, pz = t.hero.r[3].z;
+  const sf nx = t.plane_n.x, ny = t.plane_n.y, nz = t.plane_n.z;
+  if (t.f237 || t.f238) {
+    const sf s = k + sf(FloatFromBits(0x3e4ccccd));
+    return {(s * nx + px).v, (s * ny + py).v, (s * nz + pz).v};
+  }
+  if (t.f235) {
+    const sf q = FloatFromBits(0x3e800000);
+    return {(q * nx + px).v, ((up + py) + q * ny).v, (q * nz + pz).v};
+  }
+  return {px.v, (up + py).v, pz.v};
+}
+
 void Fan(TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, const Vec3& o, FanWorld& w) {
   e.has_l = 0;
   e.has_r = 0;

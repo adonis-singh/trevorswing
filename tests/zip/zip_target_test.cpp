@@ -88,6 +88,8 @@ void check_fan(const ts::Recording& rec, ts::Checker& chk, uint64_t& n, uint64_t
   auto cones = rec.calls("zip_cone");
   auto zcs = rec.calls("zip_zc");
   for (auto& c : rec.calls("zip_fan")) {
+    zt::eq_vec(chk, FanOrigin(zt::load<TargetingCtx>(c.pre_dump("tgt")), -1.0f), zt::vec(c.pre_dump("origin")),
+               "origin 0x1457040", c.frame);
     ZipEntry want_e = zt::load<ZipEntry>(c.post_dump("fb"));
     if (want_e.type == 0x12) {
       nperch++;
