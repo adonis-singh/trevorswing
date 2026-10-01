@@ -3,15 +3,25 @@
 Scope: PENDING Phase 2, row 4 (traffic half) and row 5. That covers path nodes, vehicle population, traffic
 driving AI and ambient peds.
 
-## Handoff (15:10)
+## Handoff (16:05)
 
-traffic_4 is recorded (data/recordings/gta/traffic_4, 3.2 GB, 401 veh_ai calls at sample 131, 365 complete after
-nine snapshot refinement rounds). The simd re-lift of my four .inc files is done but not committed. The .inc files
-regenerate byte-identically with HEAD lift.py (3e53da7f), and the four oracles give 0 mismatches. The commit waits
-for `--lifted` on traffic_3 (data/scratch/engine-traffic/heavy_t4.sh, through heavy.sh). The same job then runs
-traffic_4 `--touched` and `--trace` into data/scratch/engine-traffic/t4/. ped_population 0xd6a9d0 runs from the
-update-list runner 0x15c260 (three levels deep), under 0x12d6f0 and 0x156fe0, once per frame (3,457 calls in 3,463
-frames). veh_population got no stack dumps; check its spec. The steps after the 13:05 handoff below still apply.
+State: d7a23b6a. The AI step 0xdd2140 and the drain 0xf7a350 are translated along the union of the traffic_3 and
+traffic_4 traces (data/scratch/engine-traffic/ai_trace and ai_trace.icalls, the default T of lift_ai.sh): 287
+functions, the cruise FSM and route search inside. `tse_traffic_replay REC DUMP veh_ai --lifted`: traffic_3
+2,099/0, traffic_4 2,069/0. tse_traffic is now paths.cpp (loader) + lifted.cpp; the hand ports, the old cruise lifts
+and their oracles are deleted. The replay runs one of three hooks (veh_ai, veh_population, ped_population). Peak RSS
+is 2.4-3.5 GB, so I run it directly through data/scratch/engine-traffic/run_capped.sh (kills at 7 GB) and not
+through heavy.sh. On traffic_4 the vehicle population 0xf03890 returns at once: the flag 0x3d7a591 and the
+population state at 0x43df640 are on .data pages the snapshot lacks (0x3d7a000, 0x43df000). The session script now
+fetches pages for all three hooks; wait_gta.sh traffic_5 is waiting for the gta5 lock (log wait_gta5.log). Next, on
+traffic_5: `veh_population --twice --trace`, `ped_population --twice --trace`, then lift the population entries
+(a lift script like lift_ai.sh) and `--lifted`. Re-run the veh_ai `--lifted` on traffic_5 too. The driving controls
+0xfabbd0/0xfac350/0xf79a40 were not reached in any recording.
+
+traffic_4 notes: 2,659 veh_ai calls, 2,401 complete. Faulting calls read per-vehicle objects the snapshot only has
+later (snap_paths.py output in data/scratch/engine-traffic/t4/paths.txt; the path-region pages it lists are
+static and harmless). ped_population and veh_population run at rsp 0x4801fcf8, 0x308 below the main stack top;
+population.spec dumps 0x300 of stack since 0904557a.
 
 ## Handoff (13:05)
 
