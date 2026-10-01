@@ -74,7 +74,8 @@ struct MoverStandard {
   Vec3 fixedGround;     // +0x11c ground point with flag 4
   Vec3 groundOffset;    // +0x128 added to the ground point (vf17)
   Vec3 groundLift;      // +0x134 its up part is added to the ground point (vf17)
-  uint8_t pad140[0x10];
+  uint8_t pad140[0xc];
+  float settleCap;      // +0x14c
   uint8_t active;       // +0x150
   uint8_t pad151[3];
   // +0x154: 4 fixed ground, 0x8000 no ray, 0x10000 long probe, 0x20000 side rays, 0x80000 snap on steep hits,
@@ -83,7 +84,8 @@ struct MoverStandard {
   uint8_t pad158[0x38];
   Vec3 boxMin;          // +0x190
   Vec3 boxMax;          // +0x19c
-  uint8_t pad1a8[4];
+  uint8_t f1a8;
+  uint8_t pad1a9[3];
   GroundRecord ground;  // +0x1ac
   uint8_t pad250[0x5c];
   Vec3 target;          // +0x2ac move target
@@ -95,30 +97,54 @@ struct MoverStandard {
   Vec3 targetDelta;     // +0x3b8 target - (ground offset + lift + fixed ground), apply move
   uint8_t pad3c4[0x8c];
   float moveTime;       // +0x450
-  uint8_t pad454[0x180];
+  uint8_t pad454[0x10];
+  uint8_t saved[0x164];  // +0x464 copy of +0x158..+0x2bc from the previous frame
+  uint8_t pad5c8[0xc];
   float stepA;          // +0x5d4 highest ground counted as standing
   float leaveHeight;    // +0x5d8
   float stepB;          // +0x5dc lowest ground counted as standing
   float maxSlope;       // +0x5e0 radians
-  uint8_t pad5e4[0x1c];
+  float f5e4;
+  uint8_t pad5e8[0x18];
   Vec3 surfaceNormal;   // +0x600
   Vec3 refUp;           // +0x60c reference up
-  uint8_t pad618[0xc4];
+  uint8_t pad618[0x88];
+  Vec3 smoothTarget;    // +0x6a0 target with its height above the ground eased out
+  Vec3 smoothPrev;      // +0x6ac
+  Vec3 smoothDelta;     // +0x6b8
+  Vec3 normals[2];      // +0x6c4 ground normals of the last two frames
   float contactTime;    // +0x6dc > 0 time on the ground, < 0 time off it
-  uint8_t pad6e0[0xc];
+  float heightAbove;    // +0x6e0
+  float unstandableTime;  // +0x6e4
+  uint8_t pad6e8[4];
   float slopeCached;    // +0x6ec maxSlope the cosine was taken of
   float slopeCos;       // +0x6f0
-  uint8_t pad6f4[0x22];
+  float settleRate;     // +0x6f4 rate the height above the ground eases out at
+  float speedLo;        // +0x6f8 settleRate ramps over the speed off the fixed ground in [speedLo, speedHi]
+  float speedHi;        // +0x6fc
+  float rateLo;         // +0x700
+  float rateHi;         // +0x704
+  float rateTop;        // +0x708
+  float heights[2];     // +0x70c heights of the target above the ground of the last two frames
+  int8_t heightIndex;   // +0x714
+  int8_t normalIndex;   // +0x715
   int8_t mode;          // +0x716 0 standing, 1 unstandable contact, 2 airborne
   int8_t skipMaterial;  // +0x717 ground material that is never standing, -1 none
   float vyLimit;        // +0x718
-  uint8_t pad71c[0x60];
-  uint32_t flags2;      // +0x77c 0x2000 vertical speed check, 0x400000 no standing
+  uint8_t pad71c[0x29];
+  uint8_t f745;
+  uint8_t pad746[0x36];
+  // +0x77c: 0xc0 no rollback and no easing, 0x2000 vertical speed check, 0x20000 ease only down to the ground,
+  // 0x40000 airborne ease onto the ground point, 0x80000 settle speed at least 10, 0x400000 no standing,
+  // 0x4000000 no easing this frame (cleared), 0x10000000 ease up from below the ground.
+  uint32_t flags2;
 };
 static_assert(sizeof(MoverStandard) == 0x780 && offsetof(MoverStandard, ground) == 0x1ac &&
               offsetof(MoverStandard, target) == 0x2ac && offsetof(MoverStandard, moveTime) == 0x450 &&
               offsetof(MoverStandard, maxSlope) == 0x5e0 && offsetof(MoverStandard, contactTime) == 0x6dc &&
-              offsetof(MoverStandard, mode) == 0x716 && offsetof(MoverStandard, flags2) == 0x77c);
+              offsetof(MoverStandard, mode) == 0x716 && offsetof(MoverStandard, flags2) == 0x77c &&
+              offsetof(MoverStandard, saved) == 0x464 && offsetof(MoverStandard, smoothTarget) == 0x6a0 &&
+              offsetof(MoverStandard, f745) == 0x745 && offsetof(MoverStandard, settleCap) == 0x14c);
 
 struct MoverWorld {
   virtual Mat4 ActorXform() = 0;         // 0x3967b0(proc +0x10)
@@ -173,6 +199,12 @@ struct MoverWorld {
   // Material mask of a request 0x2bcdee0(req, filter) after the mover's +0x760 processor (0x29bd7b0) vf14
   // (+0x70)(req), when there is one: the u16 at req +0x6. 0x2bd6b90 destroys the request.
   virtual uint16_t GroundMask(uint32_t filter) = 0;
+  virtual float Dt() = 0;  // 0x29ba820(mover)
+  // Messages 0x2a3eea0(0xbb51c20, hash, *0x29ba730(mover, &h), &h, 1, 0, 0, 0, 0, 0.0f, 0.0f, 0, 0) with the actor
+  // transform (0x3967b0) set on them by 0x2ffd8d0(msg +0x48, xf, 1): leaving the ground 0xcba7688f; landing
+  // 0x16df9b41, which also gets the ground material at +0x138 and 0x200 in +0x8 and +0x18.
+  virtual void LeftGround() = 0;
+  virtual void Landed(uint32_t material) = 0;
 };
 
 // vf10 0x3529830(proc, async).
@@ -182,5 +214,7 @@ void GroundCollect(GroundProc& p, MoverWorld& w);
 
 // MoverStandard vf18 0x350ec00: 0 standing, 1 unstandable contact, 2 airborne.
 int MovementMode(MoverStandard& m, MoverWorld& w);
+// MoverStandard vf26 0x350ff60: mode, contact time, height above the ground and the eased target.
+void GroundState(MoverStandard& m, MoverWorld& w);
 
 }  // namespace msm2::mover

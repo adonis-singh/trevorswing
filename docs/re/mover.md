@@ -1,6 +1,6 @@
 # Hero mover: MoverStandard and its ground processors
 
-Owner: perch-issue. Ground probe and movement mode ported (port/mover). On the host, `ported.cpp` moverFrame() (ground height +0x1b8, contact time +0x6dc,
+Owner: perch-issue. Ground probe, movement mode and ground state ported (port/mover). On the host, `ported.cpp` moverFrame() (ground height +0x1b8, contact time +0x6dc,
 height above ground +0x440/+0x448, +0x6e0 from one ray) and HostWallCrawl's crawlMove (displacement, RotToward to
 the surface normal, feet on a ray hit) stand in for it.
 
@@ -25,7 +25,7 @@ Job 0x3509870, per mover with +0x25 bit 0 (dt' = dt * time scale +0x18):
 1. vf10 0x350e8b0(dt'): the active processor's vf11 (+0x58)(dt'), then the +0x768 processor's vf11; +0x154 &= ~0x80;
    +0x2b8 = +0x150 (a move was queued); +0x150 = 0.
 2. When +0x2b8: vf11 0x350e940, apply the move (below).
-3. +0x464 = +0x158 (0x1e4 bytes: the state of the previous frame).
+3. +0x464 = +0x158 (0x164 bytes, +0x158..+0x2bc: the state of the previous frame).
 4. The +0x48 processor's vf10 (+0x50)(dt'). For MoveProcessorGroundStandard that is 0x3529830 (issue probes).
 
 vf12 0x350ebe0 -> 0x3514f20: surface material / audio messages (+0x1b0 ground entity, +0x15c contact entity,
@@ -110,7 +110,7 @@ Ported: port/mover/ground.cpp GroundCollect (with vf16, vf17, 0x350a890); tests/
 dt = 0x29ba820(). mode = vf18 (+0x90) 0x350ec00: 0 standing, 1 unstandable contact, 2 airborne. +0x154 &= ~bit 24.
 - Early out (mode 1, +0x716 == 0, +0x154 & 0x40007 == 0x40000, +0x77c & 0xc0 == 0): when the move (target +0x2ac -
   +0x110) is longer than 1e-4 and its direction has (+0x1cc minus its +0x104 part) . dir < 0.01, the state is rolled
-  back to +0x464 (the snapshot, 0x1e4 bytes into +0x158), +0x1a8 = 0, the target, +0x6a0..+0x6a8 and the ground point
+  back to +0x464 (the snapshot, 0x164 bytes into +0x158), +0x1a8 = 0, the target, +0x6a0..+0x6a8 and the ground point
   +0x1b4 are shifted by +0x128, and +0x6dc = max(+0x6dc, 0) + dt. Return.
 - Messages when the mode changes between 0 and not 0 (0xcba7688f leaving the ground, 0x16df9b41 landing with
   +0x238). +0x716 = mode.
@@ -120,7 +120,21 @@ dt = 0x29ba820(). mode = vf18 (+0x90) 0x350ec00: 0 standing, 1 unstandable conta
 - +0x154 bit 2: +0x6a0 = target, +0x6b8 = its change since +0x6ac, +0x6ac = target.
 - With +0x24d: mode 1 adds dt to +0x6e4, else +0x6e4 = 0; mode 2 clears +0x70c/+0x714 and, unless +0x77c bit 18 with
   ground (then +0x6a0 = ground point, return), moves +0x6a0 by the target's change without its +0x60c part and
-  keeps it above the ground plane. Modes 0/1 continue with the +0x60c (reference up) projection (being read).
+  keeps it above the ground plane. Any other mode value goes on:
+- hgt = robust length of (ground point - target) projected on Norm(+0x60c) (1/m by division here); it goes into
+  the two-entry ring +0x70c[+0x714] and the ground normal into +0x6c4[+0x715]. avg = mean of the ring; |avg| < 1e-4
+  resets +0x6f4 to 0.25.
+- Rate +0x6f4: speed = |+0x110 - +0x11c| / max(dt, 0.01) (at least 10 with +0x77c bit 19), u = Ramp 0x424bc0(speed,
+  +0x6f8, +0x6fc), w = sat((avg - 0.07) * 2.857143); goal = lerp(+0x700, +0x704, u) + w^1.35 (+0x708 - that), rate =
+  (u 59.75 + 0.25) + w^1.8 (50 - that) (ucrtbase powf); +0x6f4 = MoveTowards(+0x6f4, goal, rate, dt).
+- settle = MoveTowards(hgt, 0, (Norm(+0x60c) . +0x3b8 < -0.01) ? 250 : +0x6f4, dt); mv = hgt - settle, plus
+  min(settle, |+0x14c|) when |+0x14c| > 1e-4 and !((up * +0x14c) . projection >= 0). Then +0x77c & 0x40000c0: mv =
+  hgt (bit 26 cleared); else bit 17: mv = the ground's height above the target along Norm(+0x60c) when >= 0; else
+  bit 28: when the position is above the ground plane less 1e-4 and the target below it, mv = the target's depth.
+- +0x6a0 = target + mv * (the projection's direction, or Norm(+0x60c) when |hgt| < 1e-4); +0x6b8 = its change since
+  +0x6ac, +0x6ac = +0x6a0.
+
+Ported: port/mover/standard.cpp GroundState; tests/mover/mover_oracle.cpp.
 
 ## Publish: 0x3513d10 (end of apply move)
 

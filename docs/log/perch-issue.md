@@ -374,6 +374,11 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   ucrtbase cosf real, the request 0x2bcdee0 / +0x760 processor / 0x2bd6b90 recorded): 1M cases, 625k modes
   (139532 standing, 98329 unstandable, 386723 airborne), 0 mismatches; 6/8 mutations caught (the two survivors
   reorder operands where no reachable input differs). The steepness test reads +0x6f0 before the cosine update.
+- GroundState (vf26 0x350ff60) ported in port/mover/standard.cpp (vf18 through the mover's vtable, MoveTowards,
+  Ramp, Norm and ucrtbase powf real; dt, the leave/land messages and their transform recorded): 1M cases, 499k ground
+  states (1,817 rollbacks, 51,727 eased targets), 0 mismatches, also at seed 0x9876543210; 11/14 mutations caught,
+  the 3 survivors reorder operands. The snapshot is 0x164 bytes (+0x158..+0x2bc), not 0x1e4. The oracles' Rng
+  starts at seed * golden and steps by golden, so seed 7 is seed 1 shifted by six draws; use distant seeds.
 
 ## Notes
 

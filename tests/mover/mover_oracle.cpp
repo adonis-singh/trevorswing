@@ -1,9 +1,11 @@
 // Oracle test of port/mover: runs the original MoveProcessorGroundStandard probe issue vf10 0x3529830 and collect
 // vf11 0x352a330 (with vf16 0x3528cf0 and vf17 0x3528f10 through the processor's vtable) and the MoverStandard
-// movement mode vf18 0x350ec00 from Spider-Man2.exe (mapped at 0x140000000), with 0x352b260, RotateAxisAngle
-// 0x3129160, AngleBetween 0x31272c0, Normalize 0x38a3d0, the record clear 0x350a890 and ucrtbase cosf real and every
-// engine call patched to a recorder answering from the step's answers; the port answers from the same answers. Each
-// case runs a random sequence of issues, collects and modes on one processor and mover. Compared after every step:
+// movement mode vf18 0x350ec00 and ground state vf26 0x350ff60 (vf18 through the mover's vtable) from
+// Spider-Man2.exe (mapped at 0x140000000), with 0x352b260, RotateAxisAngle 0x3129160, AngleBetween 0x31272c0,
+// Normalize 0x38a3d0, MoveTowards 0x3113c10, the record clear 0x350a890 and ucrtbase cosf/powf real and every engine
+// call patched to a recorder answering from the step's answers; the port answers from the same answers. Each case
+// runs a random sequence of issues, collects, modes and ground states on one processor and mover. Compared after
+// every step:
 // the ordered logs of the calls with effects, with their arguments, the processor, the mover, the collision results
 // the steps wrote, the material component and the mode.
 #include <asm/prctl.h>
@@ -155,7 +157,7 @@ struct Rng {
 #define KINDS(X)                                                                                                  \
   X(Xform) X(Mover) X(Flag) X(ReqFilter) X(ReqReset) X(ReqOwner) X(ReqActor) X(ReqFilter2) X(ReqDone) X(IssueSet) \
   X(ISweep) X(IRay) X(Sweep) X(Ray) X(Filter) X(Ready) X(Result) X(SetPos) X(SetNormal) X(SetFlags) X(PathEntity) \
-  X(PathRelease) X(Platform) X(PlatformFind) X(MaskReq) X(MaskDone)
+  X(PathRelease) X(Platform) X(PlatformFind) X(MaskReq) X(MaskDone) X(Post) X(MsgXform)
 #define ENUM(n) k##n,
 #define NAME(n) #n,
 enum { KINDS(ENUM) };
@@ -229,6 +231,7 @@ struct Ans {
   int16_t findId;
   bool groundProc;  // mover +0x760 resolves to the processor
   uint16_t mask;
+  float dt;
 };
 
 Ans g_a;
@@ -247,6 +250,10 @@ alignas(16) uint8_t g_find[0x40];
 FakeResult g_res[10];
 uint8_t g_owner;  // 0x3522d10 result
 void* g_vtbl[18];
+void* g_mvtbl[27];  // MoverStandard vtable: vf18 the exe's
+alignas(16) uint8_t g_msg[0x140];
+const uint32_t kHandle = 0x5a5a1234;
+const uint32_t kMsgUnset = 0xdeadbeef;
 
 int resIndex(uint64_t r) {
   const int64_t d = (const uint8_t*)r - (const uint8_t*)g_res;
@@ -410,6 +417,26 @@ MSABI void* o_groundproc(void* h) {
   return g_a.groundProc ? g_P : nullptr;
 }
 MSABI void o_maskdone(void*) { g_olog.add(kMaskDone); }
+MSABI float o_dt(void* m) {
+  if (m != g_mover) std::abort();
+  return g_a.dt;
+}
+MSABI const uint32_t* o_handle(void* m, uint32_t* out) {
+  if (m != g_mover) std::abort();
+  *out = kHandle;
+  return out;
+}
+MSABI void* o_post(void* sys, uint32_t hash, uint32_t h, uint32_t* hp, uint32_t one) {
+  if (sys != (void*)RVA(0xbb51c20) || *hp != h) std::abort();
+  g_olog.add(kPost, W(hash, h, one));
+  std::memset(g_msg, 0, sizeof g_msg);
+  wr(g_msg, 0x138, kMsgUnset);
+  return g_msg;
+}
+MSABI void o_msgxform(void* p, const Mat4* xf, uint64_t one) {
+  g_olog.add(kMsgXform, W(uint32_t(p == g_msg + 0x48), *xf, uint32_t(one & 0xff), rd<uint32_t>(g_msg, 0x138),
+                          rd<uint64_t>(g_msg, 8), rd<uint64_t>(g_msg, 0x18)));
+}
 
 void install() {
   struct P {
@@ -446,12 +473,17 @@ void install() {
       {0x3528f19, (void*)&o_mover},
       // vf18 0x350ec00
       {0x350ef9d, (void*)&o_maskreq}, {0x350efaa, (void*)&o_groundproc}, {0x350f05a, (void*)&o_maskdone},
+      // vf26 0x350ff60
+      {0x350ffb8, (void*)&o_dt}, {0x3510306, (void*)&o_handle}, {0x351038f, (void*)&o_handle},
+      {0x351035a, (void*)&o_post}, {0x35103e3, (void*)&o_post}, {0x35103f3, (void*)&o_xform},
+      {0x3510402, (void*)&o_msgxform},
   };
   for (const P& p : patches) patch_call(p.site, p.fn);
   g_vtbl[12] = (void*)&o_vf12;
   g_vtbl[14] = (void*)&o_vf14;
   g_vtbl[16] = (void*)RVA(0x3528cf0);
   g_vtbl[17] = (void*)RVA(0x3528f10);
+  g_mvtbl[18] = (void*)RVA(0x350ec00);
   void* table = g_table;
   std::memcpy(g_tableobj + 0x20, &table, 8);
   void* tableobj = g_tableobj;
@@ -583,6 +615,14 @@ struct PortWorld final : mover::MoverWorld {
     log.add(kMaskDone);
     return a.mask;
   }
+  float Dt() override { return a.dt; }
+  void message(uint32_t hash, uint32_t material, uint64_t bits) {
+    log.add(kPost, W(hash, kHandle, 1u));
+    log.add(kXform);
+    log.add(kMsgXform, W(1u, a.xform, 1u, material, bits, bits));
+  }
+  void LeftGround() override { message(0xcba7688f, kMsgUnset, 0); }
+  void Landed(uint32_t material) override { message(0x16df9b41, material, 0x200); }
 };
 
 uint8_t flagByte(Rng& r) { return r.chance(60) ? 0 : r.chance(90) ? 1 : uint8_t(r.next()); }
@@ -600,6 +640,8 @@ void make_state(Rng& r) {
   wr(g_P, 0x14c, r.chance(50) ? 0u : uint32_t(r.next()));
 
   for (size_t k = 0; k < sizeof g_mover; k += 4) wr(g_mover, k, uint32_t(r.next()));
+  wr(g_mover, 0, (void*)g_mvtbl);
+  wr(g_mover, 0x10, (void*)g_actor);
   const Vec3 up = r.dir();
   wr(g_mover, 0x8c, r.chance(30) ? Vec3{0, 0, 0} : r.v(1.0f));
   wr(g_mover, 0x98, r.v(1.0f));
@@ -669,6 +711,37 @@ void make_state(Rng& r) {
     wr(g_mover, 0x718, FloatFromBits(0x3ba3d70a));
     wr(g_mover, 0x2bc, Vec3{0, 0, 0});
   }
+
+  // vf26 inputs
+  f2 = rd<uint32_t>(g_mover, 0x77c) & ~0x140600c0u;
+  for (uint32_t bit : {0x40u, 0x80u, 0x20000u, 0x40000u, 0x80000u, 0x4000000u, 0x10000000u})
+    if (r.chance(15)) f2 |= bit;
+  wr(g_mover, 0x77c, f2);
+  const Vec3 pos = rd<Vec3>(g_mover, 0x110), tgt = rd<Vec3>(g_mover, 0x2ac);
+  if (r.chance(70)) wr(g_mover, 0x11c, Vec3{pos.x + r.uni(-0.5f, 0.5f), pos.y + r.uni(-0.5f, 0.5f), pos.z + r.uni(-0.5f, 0.5f)});
+  if (r.chance(30)) wr(g_mover, 0x2ac, Vec3{pos.x + r.f(0.3f), pos.y + r.f(0.3f), pos.z + r.f(0.3f)});
+  wr(g_mover, 0x14c, r.chance(50) ? 0.0f : r.chance(90) ? r.uni(-0.5f, 0.5f) : r.f(1.0f));
+  g_mover[0x1a8] = flagByte(r);
+  wr(g_mover, 0x5e4, r.f(1.0f));
+  const Vec3 near{tgt.x + r.f(1.0f), tgt.y + r.f(1.0f), tgt.z + r.f(1.0f)};
+  wr(g_mover, 0x6a0, r.chance(80) ? near : r.v(50.0f));
+  wr(g_mover, 0x6ac, r.chance(80) ? near : r.v(50.0f));
+  wr(g_mover, 0x6e4, r.f(1.0f));
+  wr(g_mover, 0x6f4, r.chance(80) ? r.uni(0.0f, 60.0f) : r.f(10.0f));
+  const float lo = r.chance(90) ? r.uni(0.0f, 10.0f) : r.f(10.0f);
+  wr(g_mover, 0x6f8, lo);
+  wr(g_mover, 0x6fc, r.chance(10) ? lo : r.chance(90) ? lo + r.uni(0.0f, 10.0f) : r.f(10.0f));
+  for (int k = 0x700; k <= 0x708; k += 4) wr(g_mover, k, r.chance(90) ? r.uni(0.0f, 60.0f) : r.f(10.0f));
+  wr(g_mover, 0x70c, r.chance(90) ? r.uni(0.0f, 0.6f) : r.f(1.0f));
+  wr(g_mover, 0x710, r.chance(90) ? r.uni(0.0f, 0.6f) : r.f(1.0f));
+  g_mover[0x714] = uint8_t(r.next() % 2);
+  g_mover[0x715] = uint8_t(r.next() % 2);
+  g_mover[0x745] = flagByte(r);
+  if (r.chance(15)) {  // rollback preconditions: was standing, flags 0x40000 without 0x7, no 0xc0
+    g_mover[0x716] = 0;
+    wr(g_mover, 0x154, (rd<uint32_t>(g_mover, 0x154) & ~0x40007u) | 0x40000u);
+    wr(g_mover, 0x77c, rd<uint32_t>(g_mover, 0x77c) & ~0xc0u);
+  }
 }
 
 void make_hit(Rng& r, Hit& h, const Vec3& base, const Vec3& up) {
@@ -733,6 +806,7 @@ void make_ans(Rng& r, Ans& a) {
   a.findValue = r.chance(20) ? 0 : uint32_t(r.next());
   a.groundProc = r.chance(80);
   a.mask = r.chance(20) ? 0 : uint16_t(r.next());
+  a.dt = r.chance(85) ? r.uni(0.008f, 0.05f) : r.f(0.1f);
 }
 
 void apply(const Ans& a) {
@@ -772,7 +846,7 @@ int main(int argc, char** argv) {
   for (uint32_t& t : g_table) t = 0;
   Rng r(seed);
   for (uint32_t& t : g_table) t = uint32_t(r.next());
-  long modes[3] = {}, bad = 0, issues = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0;
+  long modes[3] = {}, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0;
   mover::GroundProc ps;
   mover::MoverStandard pm;
   FakeResult pres[10];
@@ -791,13 +865,19 @@ int main(int argc, char** argv) {
       PortWorld pw(g_a, &pm, pres, &pcomp, ps.req);
       g_olog.calls.clear();
       const int pick = int(r.next() % 100);
-      const bool collect = pick < 45, mode = pick >= 75;
+      const bool collect = pick < 40, mode = pick >= 65 && pick < 80, state = pick >= 80;
       const bool as = r.chance(60);
       int omode = 0, pmode = 0;
       if (collect) {
         ((MSABI void (*)(void*))RVA(0x352a330))(g_P);
         mover::GroundCollect(ps, pw);
         ++collects;
+      } else if (state) {
+        ((MSABI void (*)(void*))RVA(0x350ff60))(g_mover);
+        mover::GroundState(pm, pw);
+        ++states;
+        rollbacks += !std::memcmp((const uint8_t*)&pm + 0x158, pm.saved, 0x38);
+        eased += pm.ground.sweepValid && pm.mode != 2;
       } else if (mode) {
         omode = ((MSABI int (*)(void*))RVA(0x350ec00))(g_mover);
         pmode = mover::MovementMode(pm, pw);
@@ -819,7 +899,7 @@ int main(int argc, char** argv) {
         continue;
       ++bad;
       std::fprintf(stderr, "case %ld step %d (%s, async %d): calls %zu/%zu, comp %08x/%08x, mode %d/%d\n", i, k,
-                   collect ? "collect" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
+                   collect ? "collect" : state ? "state" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
                    rd<uint32_t>(g_comp, 0x24c), pcomp, omode, pmode);
       dump_diff("proc", g_P, (const uint8_t*)&ps, sizeof ps);
       dump_diff("mover", g_mover, (const uint8_t*)&pm, sizeof pm);
@@ -831,7 +911,8 @@ int main(int argc, char** argv) {
   }
   std::printf("mover_oracle: %ld cases, %ld issues, %ld collects (%ld found ground, %ld sweep normals replaced, "
               "%ld move target snaps, %ld platform finds), modes %ld standing %ld unstandable %ld airborne, "
-              "%ld mismatches\n",
-              n, issues, collects, found, normals, snaps, paths, modes[0], modes[1], modes[2], bad);
+              "%ld ground states (%ld rollbacks, %ld eased), %ld mismatches\n",
+              n, issues, collects, found, normals, snaps, paths, modes[0], modes[1], modes[2], states, rollbacks, eased,
+              bad);
   return bad ? 1 : 0;
 }
