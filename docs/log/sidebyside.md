@@ -233,3 +233,15 @@
 - high_swings rerendered with the latency bound at 150 ms (100.5 ms, clean onset). The re-recorded MSM2 side
   (cache 1de7ef1eae) no longer swings at RT 128: JumpLand 149, SprintMount 175, first Swing 268; the host swings at
   130. Not a candidate until the recording swings at the RT again.
+
+## 2026-10-02 01:12 — Port-held position (sbs-20261002-010537, plugin 02897e51)
+
+- Run at load 46-64 (watch.sh LOAD_MAX=64): both renders refused (capture p90 gap 26.7 / 34.2 ms). The claim is now
+  held only while the gate passes. GPU capture (cudaconvertscale) committed, merge after the 00:57 proposal window:
+  vkcube at load 40-45, CPU 15.4 -> 6.9 s per 22 s, max gap 450 -> 38 ms.
+- peter_fall_rt140: horizontal 7.00 m/s both, rows 93-141; gap to Peter 0.4 m at 100, 2.9 at 130, 15.9 at 189.
+  Cause: jump gravity. vy rows 93-113 Peter 11.25 -> -2.63 (about 25 rising to 50 m/s2 after A is released at 98),
+  Trevor 11.28 -> 1.30 (about 30 flat), so Fall 114/121 and Trevor 6 m higher at 143; host wall-runs at 189, wall
+  crawls from 321. high_swings: same opening, over_ledge 298, wall_crawl at z 110 from 450.
+- corners_turns: 'traversal still active after 600 frames' (high_swings' wall crawl stays without input; a tp cannot
+  reset the port-held position). Asked swing-host for a command that ends the traversal.
