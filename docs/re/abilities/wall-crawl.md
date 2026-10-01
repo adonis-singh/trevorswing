@@ -682,9 +682,10 @@ or over a roof edge onto the top (`roof`), after which the driver hands over to 
   0x0deb9e3f), the corner angle ramp into 0x9ddabf5c, then the target pose on the next surface from the clip's root
   motion over [0, end] and joint 0xbc899af4 at the clip start (0x28da300), and the rotation and translation the root
   motion leaves out. Batch A 0x13dd4f0: the motion 0x13deea0 (start pose x clip root, the left-out parts blended in
-  over [0, blendEnd] and [lo, hi]) until a roof clip passes its ground time, then the landing test (ground processor
-  vf+0x60(0x4000)); the clip speed (variable 0x16753237) toward the driver's target at 6/s. Batch B 0x13dd710: base
-  refresh, then on landing 0x13da720 (leave the crawl) and the mover restore 0x13de9f0.
+  over [0, blendEnd] and [lo, hi]) until a roof clip passes its ground time, then the crawl bit test (HeroMacroState
+  [cache+0xa8] vf+0x60(0x4000), +0x4c & mask) sets leave; the clip speed (variable 0x16753237) toward the driver's
+  target at 6/s. Batch B 0x13dd710: base refresh, then on leave 0x13da720 (leave the crawl, which clears the bit) and
+  the mover restore 0x13de9f0.
 - Driver CornerLocal (0x208, vtable 0x5468938, ClassInfo 0xb25a2d0): vf10 base activation 0x13dbb10, batch A
   0x13dfba0 (zip or jump pressed: speed 2 and graph rate 1.3; else 0x13e9420(stick +0x7d4, speed config): above
   the config's +0x20 (SpeedConfig slowMag) 1..2, below it a 5-key curve), batch B 0x13dfd10 = phase B 0x13dca40.
@@ -727,8 +728,8 @@ Facts the host needed, beyond the states above:
 The other states (Perch, ToZip), MoveProcessorGroundStandard (parent; a STAND-IN on the host).
 Corner is hosted (State::Corner; Move's TM +0x560 runs TransitionCorner, the roof's ground exits are the host's
 ground; joint 0xbc899af4 'sync' at the clip start is SwingAnim::jointPosition on the probe instance, from the baked
-joint tracks; the attitude is relaxed, as the host has no MSM2 combat). STAND-IN there: the landed bit (a ray along
-world up at the feet).
+joint tracks; the attitude is relaxed, as the host has no MSM2 combat). Past the roof clip's ground time, batch A leaves the
+crawl once while HeroMacroState bit 0x4000 is set (vf+0x60; LeaveCrawl clears it); the host answers from its macro bits.
 WallRunToWallCrawl is hosted on the crawl side: HostWallCrawl::requestFromWallRun runs TransitionFromWallRun 0x1123280
 and enterFromWallRun both activations, OnEnters and batches (State::FromWallRun, which hands over to Move or Idle);
 the wall run's TryWallCrawlTransition 0x1427930 does not call it yet (HostWallRun's LedgeCheck is false). On the host

@@ -1412,11 +1412,7 @@ struct CornerW final : wc::CornerWorld {
     float AnimTime() override { return m.graph.LayerTime(0); }
     float AnimLength() override { return m.graph.LayerDuration(0); }
     wc::RootMotion GraphFrameRoot() override { return m.clipSoFar(); }
-    // STAND-IN for the ground processor's landed bit: a ray 0.5 m either side of the feet along world up.
-    bool Landed() override {
-        RayHit hit{};
-        return m.world.ray(m.mover.pos + Vec3{0, 0.5f, 0}, m.mover.pos - Vec3{0, 0.5f, 0}, hit);
-    }
+    bool CrawlBit() override { return (m.macro & 0x4000) != 0; }
     void LandAudio() override {}
     void MoverStop() override {}
     void LeaveCrawl() override { wc::LeaveCrawl({false, 0, 0}, sw); }

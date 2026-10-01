@@ -253,7 +253,7 @@ void CornerFrame(CornerShared& s, float dt, CornerWorld& w) {
   if (!s.roof || !(w.AnimTime() > s.groundTime)) {
     Motion(s, w);
   } else {
-    if (w.Landed()) {
+    if (w.CrawlBit()) {
       s.leave = 1;
       w.LandAudio();
     }

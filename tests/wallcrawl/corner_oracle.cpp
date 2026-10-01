@@ -208,7 +208,7 @@ struct Ans {
   float evEnd, evBlend, evGround, clipLen;
   RootMotion rmClip;
   Mat4 bone;
-  bool graph, mover, ground, body, track, audio, landedObj, landed, audioFlag, cam, next, nextCrawl;
+  bool graph, mover, ground, body, track, audio, macroObj, crawlBit, audioFlag, cam, next, nextCrawl;
   float animTime, animLen;
   RootMotion fr;
   bool inst;
@@ -222,7 +222,7 @@ struct Ans {
 #define KINDS(X)                                                                                              \
   X(BaseEnter) X(BaseExit) X(Refresh) X(GraphGet) X(ClipId) X(ClipVar) X(Event) X(ClipRm) X(Bone) X(ClipRel)  \
   X(Comp) X(GraphVar) X(GraphReq) X(Restart) X(IsA) X(MoverRel) X(MoverUp) X(MoverFacing) X(BodyExit)         \
-  X(AudioOff) X(AnimTime) X(AnimLen) X(Landed) X(LandAudio) X(LandAudio2) X(MoverStop) X(MoverMove)           \
+  X(AudioOff) X(AnimTime) X(AnimLen) X(CrawlBit) X(LandAudio) X(LandAudio2) X(MoverStop) X(MoverMove)           \
   X(HmmFacing) X(Leave) X(Inst) X(DrvEnter) X(CamCb) X(Tm2a8) X(TmC8) X(Tm70) X(Tm68) X(Tm538) X(Tm530)        \
   X(Pressed) X(Layer) X(Rate) X(CamF7d) X(CamF7b) X(TmWindow) X(DrvExit)
 #define ENUM(n) k##n,
@@ -285,7 +285,7 @@ alignas(16) uint8_t g_ground[0x800];
 alignas(16) uint8_t g_body[0x10];
 alignas(16) uint8_t g_track[0x60];
 alignas(16) uint8_t g_audio[0xa0];
-alignas(16) uint8_t g_landed[0x10];
+alignas(16) uint8_t g_macro[0x10];
 alignas(16) uint8_t g_attitude[0x60];
 alignas(16) uint8_t g_tm[0x800];
 alignas(16) uint8_t g_buttons[0x10];
@@ -296,7 +296,7 @@ alignas(16) uint8_t g_clip[0x440];
 alignas(16) uint8_t g_inst[0x410];
 void* g_svt[0x28];
 void* g_tmvt[0xb0];
-void* g_landedvt[0x10];
+void* g_macrovt[0x10];
 
 MSABI void o_baseEnter(void* s, void* d) {
   if (s != g_S || d != g_data) std::abort();
@@ -423,10 +423,10 @@ MSABI float o_animlen(void* g, uint64_t a) {
   g_olog.add(kAnimLen, W(b8(a)));
   return g_a.animLen;
 }
-MSABI bool o_landed(void* o, uint32_t f) {
-  if (o != g_landed) std::abort();
-  g_olog.add(kLanded, W(f));
-  return g_a.landed;
+MSABI bool o_macro(void* o, uint32_t f) {
+  if (o != g_macro) std::abort();
+  g_olog.add(kCrawlBit, W(f));
+  return g_a.crawlBit;
 }
 MSABI void o_landaudio(void* a, uint32_t hash, uint64_t r8, uint64_t r9, uint64_t s20, float s28, float s30,
                        uint64_t s38) {
@@ -619,11 +619,11 @@ void install() {
   g_tmvt[0x68 / 8] = (void*)&o_tm68;
   g_tmvt[0x538 / 8] = (void*)&o_tm538;
   g_tmvt[0x530 / 8] = (void*)&o_tm530;
-  g_landedvt[0x60 / 8] = (void*)&o_landed;
+  g_macrovt[0x60 / 8] = (void*)&o_macro;
   void* p;
   p = g_tmvt, std::memcpy(g_tm, &p, 8);
   p = g_buttons, std::memcpy(g_tm + 0x60, &p, 8);
-  p = g_landedvt, std::memcpy(g_landed, &p, 8);
+  p = g_macrovt, std::memcpy(g_macro, &p, 8);
   p = g_attitude, std::memcpy(g_cache + 0x2a8, &p, 8);
   p = g_inputSrc, std::memcpy(g_cache + 0x80, &p, 8);
   ((MSABI void (*)())RVA(0x294f60))();
@@ -641,7 +641,7 @@ void apply(const Ans& a) {
   g_xform[0x5f] = a.x5f;
   set_ptr(g_actor, 0, a.actorX ? g_xform : nullptr);
   set_ptr(g_cache, 0x50, a.graph ? g_graph : nullptr);
-  set_ptr(g_cache, 0xa8, a.landedObj ? g_landed : nullptr);
+  set_ptr(g_cache, 0xa8, a.macroObj ? g_macro : nullptr);
   set_ptr(g_cache, 0xf0, g_hmm);
   set_ptr(g_cache, 0xf8, a.mover ? g_mover : nullptr);
   set_ptr(g_cache, 0x108, a.cam ? g_cam : nullptr);
@@ -788,10 +788,10 @@ struct PortWorld : CornerWorld {
     return a.animLen;
   }
   RootMotion GraphFrameRoot() override { return a.fr; }
-  bool Landed() override {
-    if (!a.landedObj) return false;
-    log.add(kLanded, W(0x4000u));
-    return a.landed;
+  bool CrawlBit() override {
+    if (!a.macroObj) return false;
+    log.add(kCrawlBit, W(0x4000u));
+    return a.crawlBit;
   }
   void LandAudio() override {
     if (!a.audioFlag || !a.audio) return;
@@ -907,8 +907,8 @@ void make_ans(Rng& r, Ans& a, int step, const Scene& sc, const CornerShared& s) 
   a.body = r.chance(60);
   a.track = r.chance(70);
   a.audio = r.chance(70);
-  a.landedObj = r.chance(80);
-  a.landed = r.chance(50);
+  a.macroObj = r.chance(80);
+  a.crawlBit = r.chance(50);
   a.audioFlag = r.chance(50);
   a.cam = r.chance(80);
   a.next = r.chance(70);
@@ -965,7 +965,7 @@ int main(int argc, char** argv) {
   thread_setup();
   install();
   Rng r(seed);
-  long bad = 0, steps = 0, roofs = 0, moves = 0, lands = 0, leaves = 0, doneTrue = 0, checkTrue = 0;
+  long bad = 0, steps = 0, roofs = 0, moves = 0, crawlBits = 0, leaves = 0, doneTrue = 0, checkTrue = 0;
   long stepCount[9] = {};
   CornerShared ps;
   CornerLocal pd;
@@ -1103,7 +1103,7 @@ int main(int argc, char** argv) {
       stepCount[st]++;
       for (const Call& c : g_olog.calls) {
         moves += c.kind == kMoverMove;
-        lands += c.kind == kLanded;
+        crawlBits += c.kind == kCrawlBit;
         leaves += c.kind == kLeave;
       }
       std::string why;
@@ -1146,9 +1146,9 @@ int main(int argc, char** argv) {
   }
 
   std::printf("wallcrawl_corner_oracle: %ld cases, %ld steps (enter %ld, driver batch A %ld, batch A %ld, batch B "
-              "%ld, check %ld, done %ld, exit %ld), %ld roof entries, %ld mover moves, %ld landing checks, %ld "
+              "%ld, check %ld, done %ld, exit %ld), %ld roof entries, %ld mover moves, %ld crawl bit checks, %ld "
               "leaves, %ld done true, %ld check true, %ld mismatches; %ld speed curve checks, %ld mismatches\n",
               n, steps, stepCount[0], stepCount[2], stepCount[3], stepCount[4], stepCount[5], stepCount[6],
-              stepCount[8], roofs, moves, lands, leaves, doneTrue, checkTrue, bad, n, speedBad);
+              stepCount[8], roofs, moves, crawlBits, leaves, doneTrue, checkTrue, bad, n, speedBad);
   return bad || speedBad ? 1 : 0;
 }

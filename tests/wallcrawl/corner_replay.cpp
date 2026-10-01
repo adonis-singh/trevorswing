@@ -39,7 +39,7 @@ struct ReplayWorld final : CornerWorld {
   Mat4 actor{};
   std::span<const uint8_t> postBase;  // OnEnter: the base the recorded HeroStateWallCrawlBase::OnEnter left
   CornerShared* s = nullptr;
-  bool attitude = false, landed = false;
+  bool attitude = false, crawlBit = false;
   std::span<const uint8_t> clip;      // the instance the last SelectClip resolved (+0x400 length)
   RootMotion root{};                  // graph +0x5b0 as batch A read it
 
@@ -142,7 +142,7 @@ struct ReplayWorld final : CornerWorld {
   float AnimTime() override { return take("wrx_anim_ltime").post_regs().xmm_f(0); }
   float AnimLength() override { return take("wcc_alen").post_regs().xmm_f(0); }
   RootMotion GraphFrameRoot() override { return root; }
-  bool Landed() override { return landed; }
+  bool CrawlBit() override { return crawlBit; }
   void LandAudio() override {}
   void MoverStop() override { take("wcc_mstop"); }
   void LeaveCrawl() override { std::abort(); }
@@ -241,7 +241,7 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     w.s = &s;
     w.actor = ts::at<Mat4>(b.pre_dump("actor"), 0);
     w.root = ts::at<RootMotion>(b.pre_dump("root"), 0);
-    w.landed = ts::at<CornerShared>(post, 0).leave != 0;
+    w.crawlBit = ts::at<CornerShared>(post, 0).leave != 0;
     CornerFrame(s, b.pre_regs().xmm_f(2), w);
     k.eq_bytes(span_of(&s, sizeof s), post, "batch A shared state", b.frame);
     w.leftover();

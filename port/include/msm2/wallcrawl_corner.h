@@ -114,8 +114,8 @@ struct CornerWorld {
   virtual float AnimTime() = 0;                    // 0x28cc750(graph, 0)
   virtual float AnimLength() = 0;                  // 0x28cc330(graph, 0)
   virtual RootMotion GraphFrameRoot() = 0;         // graph +0x5b0: root motion of the clip from its start
-  // [cache+0xa8] vf+0x60(0x4000): the ground processor has landed; false without it.
-  virtual bool Landed() = 0;
+  // [cache+0xa8] vf+0x60(0x4000): HeroMacroState bit 0x4000, which LeaveCrawl clears; false without the object.
+  virtual bool CrawlBit() = 0;
   virtual void LandAudio() = 0;  // with .data 0x99e6ed4 and [cache+0x318]: 0x325e780 x2 (0.45), 0x3260850
   virtual void MoverStop() = 0;                    // 0x3514aa0(mover) when present
   virtual void LeaveCrawl() = 0;                   // 0x13da720(actor, 0, 0)
