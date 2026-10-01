@@ -1,4 +1,4 @@
-# GTA V Enhanced player locomotion: per-frame update (located; stick input and MBR setter ported and verified)
+# GTA V Enhanced player locomotion: per-frame update (located; stick input, stick → desired MBR and MBR setter ported and verified)
 
 RVAs are in `GTA5_Enhanced.exe` 1.0.1158.13; structure offsets are in `structures.md`.
 
@@ -48,18 +48,43 @@ order, 0xc50bf0 runs:
      2. Each axis is read with **0x6d7ee0 `ioValue::GetNorm(opts)`** with opts {deadzone 0.33, flags 0}: the raw
         value times its scale; a deadzone remap `(|x| - 0.33) / (1 - 0.33)` with sign, 0 inside; then clamped to
         [-1, 1]. Ported as `gta::IoValue_GetNorm` (`port-gta/src/input.cpp`).
-     3. The stick vector is capped to length 1 and its length (sqrtss at 0x18c24b5) is the magnitude.
-        Magnitude < 0.45 sets task+0xa0 (walk-only flag).
-     4. The run/sprint value from 0xd82b60(playerinfo, 0, 1) picks the MBR: above 1 → 3.0 (sprint, global
-        0x29387d0); above 0 → 2.0 (run, 0x29387cc); otherwise, when byte 0x47cf780 is 0, walk:
-        `min(magnitude × 1.0, 1.0)` (0x29387c8).
-     5. A result below 0.35 (0x29387d8) while the current MBR is 0 becomes 0: from standstill a stick deflection
-        whose remapped magnitude is under 0.35 does not start moving. Remapped 0.35 is a raw deflection of
-        0.33 + 0.35 × 0.67 = 0.565, which is why 16000/32767 = 0.49 gave MBR 0.
-     6. The result is clamped by task+0xb4 and global 0x26312c8 and passed to **0xd692d0
+     3. Auto-move: when 0x1b5f3d0(ped, 0, 0, 0, 1, 1) is true, pi+0x1060 bit 0 is clear and 0xd694a0(ped+0x530,
+        ped+0x623) is true, the stick becomes {0, 1} (full forward) unless byte [[0x2e97778]+0x8eb] is set and the
+        stick is non-zero.
+     4. Magnitude = sqrt(x² + y²), or 0 when `[[ped+0x50]+0x48]+0x5c` has a bit of 0xe set and its low nibble is
+        not 0xd. When 0x1b6bff0(ped) and ped+0x14d0 bit 0, the magnitude is 0xd82b60(playerinfo, 3, 1) instead.
+        Above 1 it counts as 1; below 0.45 it sets task+0xa0 (walk-only flag).
+     5. The heading part (0x18c1da7-0x18c2196) keeps or clears pi+0x1060 bit 0, a forward hold with timer pi+0xecc
+        and limit pi+0xec8. With a non-zero magnitude the hold ends unless pi+0x1054 bit 3 is set and
+        ecc ≤ ec8. With zero magnitude it continues while ec8 < 0 or ec8 ≥ ecc, and the stick becomes {0, 1}.
+        While the hold is on, the MBR is pi+0xec0 and steps 6 and 7 are skipped.
+     6. r = 0xd82b60(playerinfo, 0, 1), the run/sprint value. If r ≥ 1 and pi+0x1057 bit 0 is set, r is taken as
+        1. If r > 0 after that, task+0xa0 is cleared and only r decides:
+        - r > 1 gives sprint (3.0, .data 0x29387d0; at r ≥ 1.25 also 0x1b48740/0x1b48780 side effects);
+        - 0 < r ≤ 1 gives run (2.0, 0x29387cc).
+
+        With r ≤ 0:
+        - run, when byte 0x47cf780 is set and task+0xa0 is clear;
+        - otherwise 2.0 when 0x1b83300(ped) is true and the magnitude is at least 0.9 (the magnitude stays as is
+          below 0.9);
+        - otherwise walk, min(magnitude × 1.0, 1.0) (0x29387c8).
+
+        Run, sprint and the 0.9 test give 0 for a zero magnitude.
+     7. A value strictly between 0 and 2.0 becomes 2.0 when ped+0x622 is set, except with keyboard input
+        (CControl+0x285a8 == −4).
+     8. Clamp to [0, task+0xb4]. A result below 0.35 (0x29387d8) becomes 0 when all of these hold: the current MBR
+        (ped+0x584/+0x588) is 0, 0x1b83300(ped) is false, and (ped+0x1098 & 0x1fc000) != 0x70000. So from
+        standstill a stick deflection whose remapped magnitude is under 0.35 does not start moving. Remapped 0.35
+        is a raw deflection of 0.33 + 0.35 × 0.67 = 0.565, which is why 16000/32767 = 0.49 gave MBR 0.
+     9. Without auto-move, when 0x54eae0 is true and both the previous desired MBR and the result are non-zero,
+        the result becomes min(|previous desired|, 2.0). ped+0x14cb bit 1 or ped+0x147c bit 2 forces 0.
+     10. With 0xd878c0 (vector MBR) the result is |stick × result| clamped to [0, task+0xb4]. It is passed to **0xd692d0
         SetDesiredMoveBlendRatio**(this = ped+0x530, out = ped+0x58c, xmm2 = forward, xmm3 = lateral 0, stack arg 5
-        keep-forward flag). With `this+0xb0` bit 6 clear it stores {0, clamp(forward, min +0x68, max +0x64)}; with
-        the bit set it clamps the 2D vector length into [min, max]. Ported as `gta::SetMoveBlendRatio`.
+        keep-forward flag = 0) and stored at task+0x98. With `this+0xb0` bit 6 clear 0xd692d0 stores
+        {0, clamp(forward, min +0x68, max +0x64)}; with the bit set it clamps the 2D vector length into
+        [min, max]. Ported as `gta::SetMoveBlendRatio`.
+     Steps 3-10 are ported as `gta::StickToDesiredMbr` (`port-gta/src/stick_mbr.cpp`). The ped+0x623 flag update
+     (0xd86dd0, 0xd87300) and the 0x1b88fc0/0x1b88940 calls after the setter are not ported.
    - **Current MBR** (ped+0x584/+0x588) follows the desired MBR at 4.0 per second (linear), written through the
      same 0xd692d0 from callers 0x19064a2 and 0x1908c95 (the motion task's update).
    - Stick sweep (ts_stick_sweep, forward deflection held 90 frames from standstill): 0.3, 0.4 and 0.5 never
@@ -215,17 +240,34 @@ order, 0xc50bf0 runs:
 - The move network's MBR → clip weights and clip phases (the input to the mover blend). The network parameter
   writes from CTaskMotionPed state 4 have not been found yet.
 - 0x1b610b0 (how the desired velocity ped+0x300 reaches the physics collider) and the simulator internals.
-- `SetMoveBlendRatio` vector mode (this+0xb0 bit 6), the keep-forward flag and the clamps are ported but not
-  exercised by the test set; unarmed strafing (ts_strafe) stays in scalar mode. An armed strafe session would
-  cover them.
+- `SetMoveBlendRatio` vector mode is covered by ts_strafe_armed (823 calls); the keep-forward flag and the
+  clamps are ported but not exercised by the test set.
+- `StickToDesiredMbr` branches not in the test set: the pi+0x1060 hold, auto-move, 0xd82b60 kind 3, keyboard input,
+  vector MBR, ped+0x622. What sets them (the hold looks like a scripted forward walk) is not known.
 - The player-move task that owns 0x18bf6e0 (not a vtable entry; reached through a vf +0x98 FSM dispatcher).
 
 ## Port and differential tests
 
-- `port-gta/` holds the ported functions; `tests/gta/` the tests (`tests/gta/testset.txt`, 8 sessions,
-  `data/recordings/gta/ts_*`, recorded by `gta-re/record_testset.py` from `gta-re/pads/testset/*.pad`).
-- `gta_io_norm` (0x6d7ee0 `ioValue::GetNorm` → `gta::IoValue_GetNorm`): 158,400 calls, 0 mismatches, bit for bit.
-  Coverage: 9,340 deadzone remaps, 9,976 results at ±1, 29,200 non-zero inputs zeroed by the deadzone, 109,884 zero.
-- `gta_mbr_set` (0xd692d0 `SetDesiredMoveBlendRatio` → `gta::SetMoveBlendRatio`): 258,992 checks (x and y of
-  129,496 calls), 0 mismatches. Coverage: scalar mode only (91,797 zero, 3,644 partial walk, 34,055 at or above
-  1).
+- `port-gta/` holds the ported functions; `tests/gta/` the tests (`tests/gta/testset.txt`, 9 sessions,
+  `data/recordings/gta/ts_*`, recorded by `gta-re/record_testset.py` from `gta-re/pads/testset/*.pad`, specs frame,
+  loco, mbr, phys, mover, stickmbr; re-recorded 10-01 01:53).
+- `gta_io_norm` (0x6d7ee0 `ioValue::GetNorm` → `gta::IoValue_GetNorm`): 173,520 calls, 0 mismatches, bit for bit.
+  Coverage: 10,240 deadzone remaps, 14,746 results at ±1, 31,691 non-zero inputs zeroed by the deadzone, 116,843 zero.
+- `gta_mbr_set` (0xd692d0 `SetDesiredMoveBlendRatio` → `gta::SetMoveBlendRatio`): 286,580 checks (x and y),
+  0 mismatches. Coverage: 97,474 zero, 3,570 partial walk, 41,423 at or above 1, 119 vector, 704 vector with lateral.
+- `gta_stick_mbr` (0x18c1b90 → `gta::StickToDesiredMbr`): 6,467 calls, 25,841 checks, 0 mismatches. Each call checks:
+  - task+0x98 and task+0xa0 after the call;
+  - xmm2 of its SetDesiredMoveBlendRatio call (27 of those calls fell past mbr_set's per-frame cap);
+  - the sequence of hooked sub-calls (0x1b5f3d0, 0xd694a0, 0x1b6bff0, 0xd82b60, 0x1b83300), whose recorded
+    results the port replays.
+
+  The stick comes from the CControl at .data 0x3d7ec30 through the ported GetNorm.
+  Coverage: 2,747 zero, 891 partial walk, 1,102 walk, 1,495 run, 232 sprint, 3,126 with animation flags, and 180
+  start-threshold calls of 0x1b83300. The following never occur in the test set:
+  - the pi+0x1060 hold;
+  - auto-move (0xd694a0 is never reached);
+  - the 0xd82b60 kind 3 call;
+  - keyboard input;
+  - vector MBR (0xd878c0).
+- The GTA recorder has the MSM2 `callers` filter (`gta-re/hook/README.md`), so hooks on hot helpers record only the
+  calls from one site.
