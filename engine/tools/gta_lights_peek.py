@@ -2,7 +2,8 @@
 """Reads GTA's scene light list and the renderer globals the engine's light and timecycle ports take from the dump,
 live, at oracle cameras (engine/tools/cameras.txt) and times. Takes the gta5 lock as engine-render, installs
 TrevorSwingRE.asi (gta-re/hook) for `peek`, boots with gta/harness/boot.py, then per shot: weather, freeze, the
-oracle camera, the clock; waits; peeks. Stops the game, removes the .asi and unlocks in every case.
+clock, the oracle camera (the cut re-takes the light direction under PAUSE_CLOCK); waits; peeks the sky cloud state
+(sky_state), takes the screenshot, peeks it again. Stops the game, removes the .asi and unlocks in every case.
 
 Per shot (output JSON): timecycle region weights (.data 0x144819f80: GLOBAL, URBAN) and region box count (+0x870),
 the CLightSource list of the frame (count .data 0x143d39ecc, array [0x142888638], 0x1c0 bytes each; decoded fields
@@ -128,6 +129,18 @@ def sun_csm():
             "sprite_vp": sprite_vp()}
 
 
+def sky_state():
+    """sky_system_locals table (sky object 0x14415e680 + 0x60): +0x450 noisePhase, +0x490 speedConstants, +0x4c8 the
+    cloud time t (float of the render frame's double +0x728), +0x580 lunarCycle; raw floats of +0x440..+0x5c0. Render
+    frame [0x14481c8c0] +0x720..+0x730 (+0x724 lunar override, +0x728 the time double)."""
+    table = 0x415e6e0
+    raw = floats(peek(f"img+{hex(table + 0x440)}", 0x180))
+    fr = peek("[img+0x481c8c0]+0x720", 0x10)
+    return {"noisePhase": raw[(0x450 - 0x440) // 4:][:4], "speedConstants": raw[(0x490 - 0x440) // 4:][:4],
+            "time": raw[(0x4c8 - 0x440) // 4], "lunarCycle": raw[(0x580 - 0x440) // 4:][:4], "table_440_5c0": raw,
+            "frame_724": struct.unpack("<f", fr[4:8])[0], "frame_728": struct.unpack("<d", fr[8:16])[0]}
+
+
 def sprite_vp():
     """fn_b405d0 inputs: viewport index 0x143ed60f4; per viewport (0x460 bytes) 0x142e978d8 (tested against
     distantlights.sizeDistStart) and 0x142e97be8 (GeneralParams1.x numerator); timer 0x142e97268 (twinkle phase);
@@ -173,13 +186,15 @@ def session(shots, out):
             time.sleep(20)
             weather = w
         e, t = cam["eye"], cam["target"]
-        r = gtactl.send(f"oracle_cam look {e[0]} {e[1]} {e[2]} {t[0]} {t[1]} {t[2]} {cam['vfov']}", 60)
         clock = parse(send(f"time {int(hhmm[:2])} {int(hhmm[2:])} 0 freeze"))["clock"]
+        r = gtactl.send(f"oracle_cam look {e[0]} {e[1]} {e[2]} {t[0]} {t[1]} {t[2]} {cam['vfov']}", 60)
         track = []
         for dt in (0.1, 0.9, 3.0):
             time.sleep(dt)
             track.append(frame_6c0())
+        sky_before = sky_state()
         subprocess.run([str(HARNESS / "gta.sh"), "shot", str(out.with_name(f"{out.stem}_{name}_{hhmm}_{w}.png"))], check=True, env=ENV)
+        sky_after = sky_state()
         n = struct.unpack("<i", peek("img+0x3d39ecc", 4))[0]
         lights = []
         for i in range(0, n, 16):
@@ -189,7 +204,8 @@ def session(shots, out):
         shot = {"camera": name, "time": hhmm, "weather": w, "clock": clock, "oracle_cam": r,
                 "region_weights": floats(peek("img+0x4819f80", 8)), "region_boxes": struct.unpack("<i", peek("img+0x4819f80+0x870", 4))[0],
                 "timer_ms": struct.unpack("<I", peek("img+0x2a7dd30", 4))[0], "light_count": n, "lights": lights,
-                "lod_lights": lod_lights(), "sun": sun_csm(), "sun_track_0.1_1_4s": track}
+                "lod_lights": lod_lights(), "sun": sun_csm(), "sun_track_0.1_1_4s": track,
+                "sky_before_shot": sky_before, "sky_after_shot": sky_after}
         print(f"{s}: {n} lights, lod lights {shot['lod_lights']['counts']}, region {shot['region_weights']}, "
               f"boxes {shot['region_boxes']}", flush=True)
         record["shots"].append(shot)
