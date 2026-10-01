@@ -17,6 +17,8 @@ constexpr uint32_t Exterior = 1, NoLocationFlags = 0x2004018, KeepDim = 0x400010
 // visualsettings.dat, the values are those of the process dump at 0x143d3ef70)
 constexpr float kCutoff[4] = {1000.0f, 1001.0f, 1002.0f, 1003.0f};
 constexpr float kFadeRange = 10.0f;  // 0x1425e9fe0
+// LOD light distance scales of fn_404210: max(1, 0.5 x [0x143d39ec0] + 0x1008) and [0x143d39ec0] + 0x100c (heap state)
+constexpr float kLodDistScale = 1.0f, kLodRangeScale = 1.0f;
 
 Vec3 sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 float dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -100,7 +102,7 @@ bool flashiness(uint8_t pattern, float x, float y, uint32_t timer, float& fade) 
 
 }  // namespace
 
-SceneLights::SceneLights(const Cache& c) : lights_(c.drawables.get<fmt::Light>("lights")) {
+SceneLights::SceneLights(const Cache& c) : lights_(c.drawables.get<fmt::Light>("lights")), lod_(c.world.get<fmt::LodLight>("lodlights")) {
     size_t nd = c.drawables.get<fmt::Drawable>("drawables").size();
     start_.assign(nd + 1, 0);
     for (const auto& l : lights_) {
@@ -112,8 +114,8 @@ SceneLights::SceneLights(const Cache& c) : lights_(c.drawables.get<fmt::Light>("
         if (lights_[i].drawable < lights_[i - 1].drawable) fatal("lights section not ordered by drawable");
 }
 
-std::vector<DeferredLight> SceneLights::build(const WorldView& world, std::span<const uint32_t> entities, Vec3 eye, const Conditions& cond,
-                                              const std::function<bool(Vec3, float)>& visible) const {
+LightList SceneLights::build(const WorldView& world, std::span<const uint32_t> entities, Vec3 eye, const Conditions& cond,
+                             const LightTc& tc, const std::function<bool(Vec3, float)>& visible) const {
     std::vector<std::pair<float, DeferredLight>> list;
     for (uint32_t ei : entities) {
         const auto& e = world.entities[ei];
@@ -211,10 +213,65 @@ std::vector<DeferredLight> SceneLights::build(const WorldView& world, std::span<
         std::nth_element(list.begin(), list.begin() + kMaxLights, list.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
         list.resize(kMaxLights);
     }
-    std::vector<DeferredLight> out;
-    out.reserve(list.size());
-    for (auto& [d, l] : list) out.push_back(l);
+    LightList out;
+    out.lights.reserve(list.size());
+    for (auto& [d, l] : list) out.lights.push_back(l);
+    out.entity = static_cast<uint32_t>(out.lights.size());
+    lodLights(world, eye, cond, tc, visible, out);
     return out;
+}
+
+void SceneLights::lodLights(const WorldView& world, Vec3 eye, const Conditions& cond, const LightTc& tc,
+                            const std::function<bool(Vec3, float)>& visible, LightList& out) const {
+    // per category (CDistantLODLight.category: small, medium, large): distance 0x1428886d8, fade length 0x1428886e4
+    constexpr float kDist[3] = {250.0f, 750.0f, 2500.0f}, kFadeLen[3] = {50.0f, 100.0f, 50.0f};
+    for (const fmt::LodLight& l : lod_) {
+        if (!world.ymapLoaded[l.ymap]) continue;
+        uint32_t type = (l.timeAndStateFlags >> 26) & 0x1f;
+        float fade = timeFade(l.timeAndStateFlags & 0xffffff, cond) * (static_cast<float>(l.rgbi >> 24) * 48.0f / 255.0f);
+        if (!(fade > 0.0f)) continue;
+        Vec3 pos{l.pos[0], l.pos[1], l.pos[2]};
+        float radius = l.falloff * tc.lightFalloffMult;
+        uint32_t cat = l.category;
+        float dist = std::sqrt(dot(sub(pos, eye), sub(pos, eye)));
+        float range = kLodRangeScale * (cat == 1 ? tc.lodlightRangeMult : 1.0f) * kLodDistScale * kDist[cat];
+        float df = 1.0f - std::sqrt(std::clamp((dist - (range - kFadeLen[cat])) / kFadeLen[cat], 0.0f, 1.0f));
+        if (cat == 2) {
+            float t = std::clamp((dist - (kDist[1] - kFadeLen[1])) / kFadeLen[1], 0.0f, 1.0f);
+            df *= t * t;
+        }
+        // the visible list (built by a job launched from fn_314200, not traced) is taken as: in the frustum, faded in
+        if (!(df > 0.0f) || !visible(pos, radius)) continue;
+        int slot = type == kPoint ? 0 : type == kSpot ? 1 : type == kCapsule ? 2 : -1;
+        if (slot < 0) fatal("LOD light type " + std::to_string(type));
+        if (out.lod[slot] == kMaxLodLights[slot]) continue;
+        out.lod[slot]++;
+
+        Vec3 dir = normOrZero({l.dir[0], l.dir[1], l.dir[2]});
+        float falloffExp = l.falloffExponent == 0.0f ? 1e-6f : l.falloffExponent;
+        float extent = type == kCapsule ? static_cast<float>(l.coneOuter) * 0.54901963f : 0.0f;
+        DeferredLight dl{};
+        auto& p = dl.params;
+        Vec3 a0 = type == kCapsule ? sub(pos, scale(dir, extent * 0.5f)) : pos;
+        p[0] = {a0.x, a0.y, a0.z, 0.0f};
+        p[1] = {dir.x, dir.y, dir.z, 0.0f};
+        p[3] = {static_cast<float>((l.rgbi >> 16) & 0xff) / 255.0f, static_cast<float>((l.rgbi >> 8) & 0xff) / 255.0f,
+                static_cast<float>(l.rgbi & 0xff) / 255.0f, fade * df};
+        p[4] = {static_cast<float>(type), radius, 1.0f / (radius * radius), 0.0f};
+        if (type == kSpot) {
+            float outer = static_cast<float>(l.coneOuter) * 0.7058824f, inner = static_cast<float>(l.coneInner) * 0.7058824f;
+            outer = outer < 1.0f ? 1.0f : std::min(outer, 89.0f);
+            inner = inner < 1.0f ? 1.0f : std::min(inner, outer - 1.0f);
+            float cosInner = std::cos(inner * 0.017453292f), cosOuter = std::cos(outer * 0.017453292f);
+            float den = std::max(cosInner - cosOuter, 1e-6f);
+            p[5] = {cosOuter, std::sqrt(1.0f - cosOuter * cosOuter), -cosOuter / den, 1.0f / den};
+        } else p[5] = {extent, 1, 1, 0};
+        p[7] = {falloffExp, 0, 0, 0};  // p[6] = 0: no culling plane; p[8].z = 0: the instanced programs have no specular
+        Vec3 a1 = type == kCapsule ? Vec3{a0.x + extent * dir.x, a0.y + extent * dir.y, a0.z + extent * dir.z} : a0;
+        dl.boxMin = {std::min(a0.x, a1.x) - radius, std::min(a0.y, a1.y) - radius, std::min(a0.z, a1.z) - radius, 0.0f};
+        dl.boxMax = {std::max(a0.x, a1.x) + radius, std::max(a0.y, a1.y) + radius, std::max(a0.z, a1.z) + radius, 0.0f};
+        out.lights.push_back(dl);
+    }
 }
 
 }  // namespace tse

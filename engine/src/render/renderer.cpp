@@ -174,6 +174,7 @@ struct Renderer::Impl {
     std::span<const Vec4f> values;  // float4s
     std::vector<MatInfo> mats;
     SceneLights sceneLights;
+    uint32_t lightFalloffVar, lodlightRangeVar;
 
     vk::Context ctx;
     Streamer streamer;
@@ -199,6 +200,8 @@ struct Renderer::Impl {
           params(c.drawables.get<fmt::Param>("params")),
           values(c.drawables.get<Vec4f>("values")),
           sceneLights(c),
+          lightFalloffVar(timecycle.var("light_falloff_mult")),
+          lodlightRangeVar(timecycle.var("lodlight_range_mult")),
           streamer(ctx, c, StreamBudget{}) {
         classifyMaterials();
         globalsBuf = ctx.buffer(sizeof(Globals), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
@@ -655,7 +658,8 @@ struct Renderer::Impl {
         uint32_t W = cam.width * kSupersample, H = cam.height * kSupersample;
         Conditions c = cond;
         c.camZ = cam.eye.z;
-        LightingConstants L = lightingConstants(timecycle, timecycle.update(c), c);
+        TimecycleFrame tf = timecycle.update(c);
+        LightingConstants L = lightingConstants(timecycle, tf, c);
         Globals g = globals(cam, L, W, H);
         Cascades cs = fitCascades(g, L.gDirectionalLight);
         std::memcpy(globalsBuf.mapped, &g, sizeof(g));
@@ -667,7 +671,9 @@ struct Renderer::Impl {
         std::vector<std::pair<float, VkDrawIndexedIndirectCommand>> alpha;  // drawn back to front after the decals
         std::vector<VkDrawIndexedIndirectCommand> shadow[kCascades];
         auto visible = world.visibleEntities(cam.eye);
-        std::vector<DeferredLight> lights = sceneLights.build(world, visible, cam.eye, c, [&](Vec3 p, float r) { return inFrustum(g, p, r); });
+        LightList lightList = sceneLights.build(world, visible, cam.eye, c, {tf.kf[lightFalloffVar], tf.kf[lodlightRangeVar]},
+                                                [&](Vec3 p, float r) { return inFrustum(g, p, r); });
+        const std::vector<DeferredLight>& lights = lightList.lights;
         uint64_t tris = 0;
         uint32_t drawnEntities = 0;
         streamer.beginFrame();
@@ -982,7 +988,8 @@ struct Renderer::Impl {
                 after.loadedBytes - before.loadedBytes,
                 after.drawableEvictions,
                 after.textureEvictions,
-                static_cast<uint32_t>(lights.size())};
+                lightList.entity,
+                lightList.lod[0] + lightList.lod[1] + lightList.lod[2]};
     }
 };
 

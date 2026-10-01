@@ -24,7 +24,7 @@ struct RenderStats {
     uint64_t gpuResidentBytes;  // streamed geometry and textures
     uint64_t uploadedBytes;     // streamed in by this frame
     uint32_t drawableEvictions, textureEvictions;  // cumulative
-    uint32_t lights;  // scene lights drawn (lights.h)
+    uint32_t lights, lodLights;  // entity and LOD lights drawn (lights.h)
 };
 
 class Renderer {

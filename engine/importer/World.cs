@@ -29,6 +29,7 @@ sealed class WorldImport
     public readonly List<ImpArchetype> Archetypes = new List<ImpArchetype>();
     readonly Dictionary<uint, int> archIndex = new Dictionary<uint, int>();
     readonly List<(ImpYmap y, CTimeCycleModifier m)> tcmods = new List<(ImpYmap, CTimeCycleModifier)>();
+    readonly List<(ImpYmap y, YmapLODLights l, YmapDistantLODLights d)> lodLights = new List<(ImpYmap, YmapLODLights, YmapDistantLODLights)>();
     public readonly Dictionary<uint, string> GroupOfYmap = new Dictionary<uint, string>();
     public readonly Dictionary<uint, string> GroupOfBound = new Dictionary<uint, string>();
     public readonly HashSet<uint> InteriorBounds = new HashSet<uint>();
@@ -146,6 +147,23 @@ sealed class WorldImport
                 if (region.Overlaps(m.minExtents, m.maxExtents)) tcmods.Add((GetYmap(yh), m));
         }
 
+        // LOD lights of the whole map (GTA draws them up to 2500 m): positions and colours live in the parent ymap.
+        foreach (var (yh, y) in files)
+        {
+            if (y.LODLights == null) continue;
+            uint ph = y._CMapData.parent;
+            var d = files[ph].DistantLODLights;
+            int n = d.positions.Length;
+            var l = y.LODLights;
+            if (l.direction.Length != n || l.falloff.Length != n || l.falloffExponent.Length != n || l.timeAndStateFlags.Length != n ||
+                l.hash.Length != n || l.coneInnerAngle.Length != n || l.coneOuterAngleOrCapExt.Length != n || l.coronaIntensity.Length != n ||
+                d.colours.Length != n)
+                throw new Exception($"lod light arrays of {Program.Name(yh)} / {Program.Name(ph)} differ in length");
+            GetYmap(ph);
+            lodLights.Add((GetYmap(yh), l, d));
+            rep.Count("lodlights", $"category_{d.CDistantLODLight.category}", n);
+        }
+
         foreach (var g in include.GroupBy(k => k.Item1).OrderBy(g => g.Key))
         {
             var iy = GetYmap(g.Key);
@@ -192,6 +210,7 @@ sealed class WorldImport
         foreach (var y in Ymaps) { y.EntityStart = Entities.FindIndex(e => e.Ymap == y); y.EntityCount = Entities.Count(e => e.Ymap == y); if (y.EntityStart < 0) y.EntityStart = 0; }
         tcmods.Sort((a, b) => a.y.Index.CompareTo(b.y.Index));
         foreach (var y in Ymaps) { y.TcStart = tcmods.FindIndex(t => t.y == y); y.TcCount = tcmods.Count(t => t.y == y); if (y.TcStart < 0) y.TcStart = 0; }
+        lodLights.Sort((a, b) => a.y.Index.CompareTo(b.y.Index));
 
         // Diagnostic: the same archetype at the same position from two ymaps would mean an overlay was loaded twice.
         var dup = Entities.Where(e => e.InRegion).GroupBy(e => (e.Def._CEntityDef.archetypeName.Hash, e.Def.Position)).Count(g => g.Select(e => e.Ymap).Distinct().Count() > 1);
@@ -246,6 +265,17 @@ sealed class WorldImport
             tc.F3(m.minExtents); tc.F3(m.maxExtents); tc.F(m.percentage); tc.F(m.range); tc.U(m.startHour); tc.U(m.endHour);
             tc.End();
         }
+        var ll = f.Add("lodlights", 56);
+        foreach (var (y, l, d) in lodLights)
+            for (int i = 0; i < d.positions.Length; i++)
+            {
+                ll.U((uint)y.Index); ll.F3(d.positions[i].ToVector3()); ll.F3(l.direction[i].ToVector3());
+                ll.F(l.falloff[i]); ll.F(l.falloffExponent[i]); ll.U(l.timeAndStateFlags[i]); ll.U(l.hash[i]); ll.U(d.colours[i]);
+                ll.U((uint)(l.coneInnerAngle[i] | l.coneOuterAngleOrCapExt[i] << 8 | l.coronaIntensity[i] << 16 |
+                            (i < d.CDistantLODLight.numStreetLights ? 1 : 0) << 24));
+                ll.U(d.CDistantLODLight.category);
+                ll.End();
+            }
         f.Finish();
     }
 }

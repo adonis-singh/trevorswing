@@ -64,6 +64,20 @@ struct TcModBox {  // CTimeCycleModifier boxes placed in ymaps
 };
 static_assert(sizeof(TcModBox) == 52);
 
+// One LOD light: CLODLight entry i of a lodlights ymap with entry i of its parent ymap's CDistantLODLight.
+// Section "lodlights", ordered by ymap (the lodlights ymap; its parent is the distlodlights ymap).
+struct LodLight {
+    uint32_t ymap;
+    float pos[3], dir[3];
+    float falloff, falloffExponent;
+    uint32_t timeAndStateFlags;      // bits 0-23 hours on, 26-30 light type (1 point, 2 spot, 4 capsule)
+    uint32_t hash, rgbi;             // rgbi: r bits 16-23, g 8-15, b 0-7, intensity 24-31
+    uint8_t coneInner, coneOuter;    // spot: degrees x 255/180; capsule: coneOuter = extent x 255/140
+    uint8_t coronaIntensity, street; // street: index < CDistantLODLight.numStreetLights
+    uint32_t category;               // CDistantLODLight.category: 0 small, 1 medium, 2 large
+};
+static_assert(sizeof(LodLight) == 56);
+
 // ---------------- drawables.tsc ----------------
 
 enum DrawableKind : uint32_t { DrwYdr = 0, DrwYdd = 1, DrwYft = 2 };
