@@ -425,6 +425,7 @@ FOLLOWCTRL = (0xed0, [
     (0x13c, "CamBlock", "out_to", "copy of blend"),
     (0x170, "CamBlock[12]", "mode_blocks", "per-mode blocks, chosen by mode (0xf7e8c0)"),
     (0x3e0, "i32", "mode", "camera mode"),
+    (0x3e4, "i32[3]", "mode_req", "forced mode requests (-1 none; 0xf7df50 / 0xf7bfc0), slot 1 = 8 during zips"),
     (0x3f0, "i32", "forced_mode", "-1, else the mode selection 0xf7cd10 takes this mode"),
     (0x434, "Vec3", "m3_dir", "module 0x3f8 +0x3c: perch direction, blended toward the posed one (0xf7ab40)"),
     (0x440, "f32", "m3_w_vel", "module 0x3f8 +0x48"),
