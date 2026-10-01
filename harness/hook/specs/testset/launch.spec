@@ -274,12 +274,12 @@ hook pb_build 10c3490
   post ttail  @rcx+0xf28 0x98
   post ctx    @rdx 0x90
 hook pb_comp 29bd860
-  callers 10bfd84-10bfd85 10bff61-10bff62 10c3560-10c3561 10c3b3e-10c3b3f 10c2d85-10c2d86 10c2e86-10c2e87 10c3206-10c3207 13a135a-13a135b
+  callers 10bfd84-10bfd85 10bff61-10bff62 10c3560-10c3561 10c3b3e-10c3b3f 10c2d85-10c2d86 10c2e86-10c2e87 10c3206-10c3207 13a135a-13a135b 139b320-139b321 139dac8-139dac9 139dc87-139dc88 139a0d1-139a0d2
   pre  ret    rsp 8
   post regs
   post comp   rax 0xb8
 hook pb_comp2 29bea20
-  callers 10bfd9a-10bfd9b 10bff6c-10bff6d 10c356b-10c356c 10c3b49-10c3b4a 10c2d90-10c2d91 10c2e91-10c2e92 10c3211-10c3212 13a1365-13a1366
+  callers 10bfd9a-10bfd9b 10bff6c-10bff6d 10c356b-10c356c 10c3b49-10c3b4a 10c2d90-10c2d91 10c2e91-10c2e92 10c3211-10c3212 13a1365-13a1366 139b32e-139b32f 139dad6-139dad7 139dc95-139dc96 139a0dc-139a0dd
   pre  ret    rsp 8
   post regs
   post comp   rax 0xb8
@@ -489,7 +489,7 @@ hook pr_intro 13a1af0
   pre  mover [[rcx+0xf0]+0xf8]+0x6dc 8
   post proc  @rcx 0x540
 hook pr_request 28c7080
-  callers 13a1b65-13a1b66 139d2fe-139d2ff 139d5af-139d5b0 13a14e6-13a14e7 139c96a-139c96b
+  callers 13a1b65-13a1b66 139d2fe-139d2ff 139d5af-139d5b0 13a14e6-13a14e7 139c96a-139c96b 13a10cb-13a10cc
   pre  regs
   post h     @rdx 4
 hook pr_iflag 28db0d0
@@ -607,12 +607,11 @@ hook pr_ghash 28cc260
 hook pr_wclip 139e770
   pre  regs
   post regs
-hook pr_wrange 3257000
-  callers 139e7d1-139e7d2
-  post regs
-hook pr_fdone 2a3eea0
-  callers 139ca3e-139ca3f
+hook fn_2a3eea0 2a3eea0
+  callers 139ca3e-139ca3f 139a3d9-139a3da 139a5ed-139a5ee
+  pre  ret    rsp 8
   pre  regs
+  pre  stk    rsp+0x20 0x48
 hook pr_lroot 28ccad0
   callers 13a3ecc-13a3ecd
   post pose  @rdx 0x14
@@ -647,3 +646,152 @@ hook wp_root 28cbdd0
   pre  pose  rcx+0x538 0x78
   pre  inst  rdx+0x3f0 0x18
   post d     @r8 0x20
+# Processor OnEnter vf11 0x1399e70(proc, td) (pointlaunch.md section 6): images around the whole call and each
+# part, the engine answers the parts read. 0x139ed80 tail-jumps to vf33, so its post is after SetRate.
+hook pe_enter 1399e70
+  pre  regs
+  pre  proc  rcx 0x540
+  pre  td    rdx 0x90
+  pre  hero  [[rcx+0x10]] 64
+  pre  m154  [[rcx+0xf0]+0xf8]+0x154 4
+  post proc  @rcx 0x540
+hook pe_base 3673ab0
+  callers 1399ea6-1399ea7
+  post proc  @rcx 0x540
+hook pe_handle 34d2e50
+  callers 1399ec7-1399ec8 1399ef0-1399ef1
+  pre  ret   rsp 8
+  pre  in    rcx 8
+  post h     rax 4
+hook pe_refs 139b260
+  callers 139a127-139a128
+  pre  proc  rcx 0x540
+  post proc  @rcx 0x540
+hook pe_vf44 139e040
+  callers 139a133-139a134
+  pre  proc  rcx 0x540
+  post proc  @rcx 0x540
+hook pe_target 139d5d0
+  callers 139a13f-139a140 139bf1a-139bf1b
+  pre  ret   rsp 8
+  pre  proc  rcx 0x540
+  pre  hero  [[rcx+0x10]] 64
+  post proc  @rcx 0x540
+hook pe_vf27 139b4d0
+  callers 139a14b-139a14c
+  pre  proc  rcx 0x540
+  post proc  @rcx 0x540
+hook pe_clips 139ed80
+  callers 139a28c-139a28d
+  pre  proc  rcx 0x540
+  pre  hero  [[rcx+0x10]] 64
+  post proc  @rcx 0x540
+hook pe_face 139baf0
+  callers 139a6bb-139a6bc
+  pre  proc  rcx 0x540
+  pre  hero  [[rcx+0x10]] 64
+  post proc  @rcx 0x540
+hook pe_istart 13a1060
+  callers 139f4ab-139f4ac
+  pre  proc  rcx 0x540
+  pre  hero  [[rcx+0x10]] 64
+  post proc  @rcx 0x540
+hook pe_wclip 139e770
+  callers 139f41e-139f41f
+  pre  regs
+  pre  proc  rcx 0x540
+  post proc  @rcx 0x540
+hook pe_vf29 139b950
+  callers 139ef2f-139ef30 139ef86-139ef87 139f0b9-139f0ba 139f24a-139f24b
+  pre  ret   rsp 8
+  pre  proc  rcx 0x540
+  pre  inst  rdx 4
+  post proc  @rcx 0x540
+hook fn_28a8970 28a8970
+  callers 139b280-139b281 139b440-139b441 139bb91-139bb92 139d62d-139d62e 139a16e-139a16f 139a17d-139a17e 139a58a-139a58b
+  pre  ret   rsp 8
+  pre  regs
+  post regs
+  post kind  [rax]+0x5f 1
+hook pe_world 3967b0
+  callers 139b295-139b296 139b45a-139b45b 139d68c-139d68d
+  pre  ret   rsp 8
+  post m     rax 64
+hook pe_lpt 394bc0
+  callers 139b36b-139b36c 139bc4e-139bc4f 139d708-139d709
+  pre  ret   rsp 8
+  pre  regs
+  post p     rax 12
+hook pe_clen 310ec80
+  callers 139bbe2-139bbe3
+  post regs
+hook pe_ltan 310f410
+  callers 139bcfd-139bcfe
+  pre  regs
+  post t     @rdx 12
+hook pe_apos 29ba760
+  callers 139bf77-139bf78 139a47e-139a47f
+  pre  ret   rsp 8
+  post p     rax 12
+hook pe_epos 378800
+  callers 139a459-139a45a 139a489-139a48a 139db5e-139db5f
+  pre  ret   rsp 8
+  post p     rax 12
+hook pe_loc 36a8730
+  callers 139daf1-139daf2
+  post regs
+hook pe_f98190 f98190
+  callers 139dca6-139dca7
+  post regs
+hook pe_f981d0 f981d0
+  callers 139a2cd-139a2ce
+  post regs
+  post e     rax+8 8
+hook pe_mover 35357e0
+  callers 139a188-139a189 139a193-139a194
+  pre  ret   rsp 8
+  post regs
+hook pe_cinst 28ce180
+  callers 139ef07-139ef08 139ef5e-139ef5f 139efca-139efcb 139f055-139f056 139f0f2-139f0f3 139f283-139f284 139e7a7-139e7a8
+  pre  ret   rsp 8
+  pre  regs
+  post h     @rdx 4
+hook anim_instance 28b6720
+  callers 139ef17-139ef18 139ef6e-139ef6f 139efda-139efdb 139f065-139f066 139f102-139f103 139f293-139f294 139e7b7-139e7b8
+  pre  ret    rsp 8
+  post inst   rax 0x20
+  post dur    rax+0x400 4
+hook fn_3257000 3257000
+  callers 139eff4-139eff5 139f08b-139f08c 139f134-139f135 139f162-139f163 139f193-139f194 139f1ad-139f1ae 139f2bd-139f2be 139f2dc-139f2dd 139bab0-139bab1 139e7d1-139e7d2
+  pre  ret    rsp 8
+  pre  regs
+  pre  ent    rdx 0x404
+  post regs
+hook pe_croot 28cbd40
+  callers 139f1c4-139f1c5
+  pre  regs
+  post out   @r8 0x20
+hook pe_event 3256dd0
+  callers 139f30f-139f310 139b990-139b991 139ba89-139ba8a
+  pre  ret   rsp 8
+  pre  regs
+  post regs
+  post ev    rax 0x10
+hook pe_pay1 23dbd80
+  callers 139f3d8-139f3d9
+  pre  pay   rcx+0x144 4
+hook pe_pay2 20ed710
+  callers 139ba6a-139ba6b
+  pre  pay   rcx+0x138 0x34
+hook pe_gbool 28ceaf0
+  callers 139eece-139eecf 139eee9-139eeea
+  pre  regs
+hook pe_grestart 28cb150
+  callers 139eeb3-139eeb4 139f47e-139f47f
+  pre  regs
+hook pe_gvar 28cebc0
+  callers 13a1216-13a1217 13a12b5-13a12b6
+  pre  regs
+hook pe_vhash 307b620
+  callers 13a12a7-13a12a8
+  post regs

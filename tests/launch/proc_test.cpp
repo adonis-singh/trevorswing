@@ -116,6 +116,14 @@ void checkProc(ts::Checker& chk, const ZipToPointLaunch& p, std::span<const uint
     chk.eq_u32(reinterpret_cast<const uint8_t*>(&p)[o], want[o], what, frame);
 }
 
+// The calls of a shared hook made from return address `site`.
+std::vector<ts::Call> atSite(const std::vector<ts::Call>& calls, uint64_t site, uint64_t base) {
+  std::vector<ts::Call> r;
+  for (auto& c : calls)
+    if (ts::at<uint64_t>(c.pre_dump("ret"), 0) - base == site) r.push_back(c);
+  return r;
+}
+
 // StartFlying's component lookups (pb_comp / pb_comp2 at 0x13a135a / 0x13a1365) inside `outer`.
 std::vector<const ts::Call*> kindCalls(const std::vector<ts::Call>& comp, const std::vector<ts::Call>& comp2,
                                        const ts::Call& outer, uint64_t base) {
@@ -539,7 +547,8 @@ int main(int argc, char** argv) {
         nMotion++;
       }
       auto intros = rec.calls("pr_intro"), ghash = rec.calls("pr_ghash"), wclip = rec.calls("pr_wclip");
-      auto wrange = rec.calls("pr_wrange"), fdone = rec.calls("pr_fdone");
+      auto wrange = atSite(rec.calls("fn_3257000"), 0x139e7d1, rec.image_base);
+      auto fdone = atSite(rec.calls("fn_2a3eea0"), 0x139ca3e, rec.image_base);
       for (auto& c : rec.calls("pr_change")) {
         ZipToPointLaunch p = load(c.pre_dump("proc"), c.frame);
         const ZipToPointLaunch want = load(c.post_dump("proc"), c.frame);
