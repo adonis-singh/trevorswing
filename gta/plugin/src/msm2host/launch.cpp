@@ -791,6 +791,8 @@ void HostLaunch::enter(const LaunchFrame& f, LaunchHost& h) {
     m.begin(f, &h, nullptr);
     std::memcpy(&m.d, m.tun->driver, sizeof m.d);
     std::memcpy(&m.p, m.tun->proc, sizeof m.p);
+    // +0x384 is the hero matrix when OnEnter starts (6 of 6 recorded launches, testset.1001-1957, one off a wall).
+    std::memcpy(m.p.PlantedHero, &f.hero, sizeof m.p.PlantedHero);
     m.enterTime = f.now;
     m.penterQ.probes.clear();
     L::OnEnter(m.d, m.td, *f.tm, m.enterQ);
