@@ -1,9 +1,10 @@
 add_executable(camera_survey camera_survey.cpp)
 target_link_libraries(camera_survey msm2port tsrec)
 target_include_directories(camera_survey PRIVATE ${CMAKE_SOURCE_DIR}/tests/camera)
-add_executable(camera_loop camera_loop.cpp)
-target_link_libraries(camera_loop msm2port tsrec)
-target_include_directories(camera_loop PRIVATE ${CMAKE_SOURCE_DIR}/tests/camera)
+# HostCamera (gta/plugin/src/msm2host/camera.cpp) closed loop over a recorded CameraWorld.
+set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
+difftest(camera_host camera_host.cpp ${TS_HOST}/camera.cpp)
+target_include_directories(camera_host PRIVATE ${TS_HOST} ${CMAKE_SOURCE_DIR}/tests/camera)
 add_executable(camera_inputs_probe camera_inputs_probe.cpp)
 target_link_libraries(camera_inputs_probe msm2port tsrec)
 target_include_directories(camera_inputs_probe PRIVATE ${CMAKE_SOURCE_DIR}/tests/camera)
