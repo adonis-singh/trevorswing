@@ -115,3 +115,15 @@
 - Point-launch jump type 0x2c (0x12df2d0(data, 0x2c)): testset/point_launch has 2 HeroStateJumpLocal OnEnters
   on the plain Jump vtable 0x5446e00 with vf39 and vf41 configs (one distinct value each). Added as a fifth
   snapshot kind (TSAIR004, kJumpPointLaunch).
+
+## 2026-10-01 09:35: tracker second frame update 0xf348e0
+
+- RE notes in data/scratch/swing-host/f348e0_notes.md. Ported in port/tracker/frame.cpp (9e89f9d); the effects
+  0xf36860 and the charge 0xf34cb0 are host callbacks. tracker_frame on dev/tracker-frame-1..3 (swing_jump_chain,
+  air_tricks, corners_turns): 13,960 calls, 53,565,354 checks, 0 mismatches.
+- HeroStateJumpLocal vf19 is 0x12d3290 for FallLocal and StrafeFallLocal and 0x12e9910 for the other 17 classes;
+  the spec hooks both (trk_fr_dive2 added after the dev recordings, re-record queued).
+- procFlags +0xf8 in the recordings: Fall has 0x20 on every frame and 8 on 575 of 1,097; Jump 8 on 89 of 978;
+  AirTrick2 both; ZipToPointLaunch and WaterSkid 8 only; Swing and SwingJump neither; 0x10 never set.
+- ported.cpp calls tracker::Frame in place of tracker::Timers. Offline tse_game (rt_forward swing at Legion, 300 m
+  drop with RT held): position and state identical frame by frame to the build before.
