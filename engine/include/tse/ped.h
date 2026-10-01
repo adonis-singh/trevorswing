@@ -44,6 +44,7 @@ private:
     std::span<const fmt::PedBone> bones_;
     std::span<const fmt::PedComponent> comps_;
     std::span<const fmt::SkinVertex> skin_;
+    std::vector<int16_t> byTag_;  // bone tag (u16) -> index, -1
 };
 
 }  // namespace tse

@@ -166,6 +166,17 @@ static class Program
             Log($"ped written; failures {Rep.FailureCount}");
             return 0;
         }
+        if (args[0] == "--clips")
+        {
+            // tsimport --clips <gta_dir> <out_dir> <dict|file.ycd>...: writes <out_dir>/clips.tsc.
+            Init(args[1]);
+            var ci = new ClipImport(Path.Combine(args[2], "clips.tsc"));
+            foreach (var d in args.Skip(3)) ci.Add(d);
+            ci.Finish();
+            Rep.Write(Path.Combine(args[2], "import_report_clips.json"));
+            Log("clips written");
+            return 0;
+        }
         if (args[0] == "--timecycle")
         {
             Init(args[1]);

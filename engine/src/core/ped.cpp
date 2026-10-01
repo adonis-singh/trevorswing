@@ -15,8 +15,12 @@ PedModel::PedModel(const Cache& cache, const std::string& pedsPath) : cache_(cac
         fatal(pedsPath + ": section counts do not match the header");
     if (hdr_.vertexStart + hdr_.vertexCount > cache.drawables.get<fmt::Vertex>("vertices").size())
         fatal(pedsPath + ": ped vertices beyond drawables.tsc (stale cache)");
-    for (size_t i = 0; i < bones_.size(); i++)
+    byTag_.assign(65536, -1);
+    for (size_t i = 0; i < bones_.size(); i++) {
         if (bones_[i].parent >= static_cast<int32_t>(i)) fatal(pedsPath + ": bone parent after child");
+        if (bones_[i].tag > 65535) fatal(pedsPath + ": bone tag above 16 bits");
+        byTag_[bones_[i].tag] = static_cast<int16_t>(i);
+    }
 }
 
 std::vector<BoneLocal> PedModel::restPose() const {
@@ -30,11 +34,7 @@ std::vector<BoneLocal> PedModel::restPose() const {
     return r;
 }
 
-int PedModel::boneByTag(uint32_t tag) const {
-    for (size_t i = 0; i < bones_.size(); i++)
-        if (bones_[i].tag == tag) return static_cast<int>(i);
-    return -1;
-}
+int PedModel::boneByTag(uint32_t tag) const { return tag < byTag_.size() ? byTag_[tag] : -1; }
 
 std::vector<Mat34> PedModel::boneWorld(const std::vector<BoneLocal>& local, const Mat34& toWorld) const {
     std::vector<Mat34> w(bones_.size());

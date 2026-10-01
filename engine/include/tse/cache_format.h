@@ -206,6 +206,30 @@ struct SkinVertex {
 };
 static_assert(sizeof(SkinVertex) == 12);
 
+// ---------------- clips.tsc ----------------
+// engine/importer/Clips.cs. A clip plays its animations together; animation time for clip time t is
+// start + fmod(t * rate, end - start) (CodeWalker GetPlaybackTime), frame = time / duration * (frames - 1).
+// Each track holds `frames` float4s (quaternion xyzw when quat, else a vector).
+
+struct Clip {
+    uint32_t dictHash, dict, nameHash, name;
+    float duration;  // seconds
+    uint32_t animStart, animCount;
+};
+static_assert(sizeof(Clip) == 28);
+
+struct ClipAnim {
+    float start, end, rate, duration;
+    uint32_t frames, trackStart, trackCount;
+};
+static_assert(sizeof(ClipAnim) == 28);
+
+// track: 0 bone translation, 1 bone rotation, 2 scale, 5/6 mover translation/rotation, others facial/IK
+struct ClipTrack {
+    uint32_t boneTag, track, quat, valueStart;
+};
+static_assert(sizeof(ClipTrack) == 16);
+
 // ---------------- timecycle.tsc ----------------
 
 struct TcSample { uint32_t name; float hour, duration; uint32_t uwTcMod; };

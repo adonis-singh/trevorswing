@@ -53,6 +53,7 @@ sealed class PedImport
             bon.End();
         }
 
+        var pedByTag = bones.ToDictionary(b => b.Tag, b => (int)b.Index);
         uint vstart = di.VertexCount;
         uint hDiffuse = JenkHash.GenHash("diffusesampler");
         var shared = new List<YtdFile> { di.Dictionary("comp_peds_generic") };  // ENVEFF_Gray, long_hair_noise
@@ -74,7 +75,7 @@ sealed class PedImport
                     if (m.HasSkin == 0) throw new Exception($"{src}: unskinned model on bone {m.BoneIndex}");
                 cacheDrw = di.WriteDrawable(d, JenkHash.GenHash(file), file, src, 1,
                     (s, h, tb) => h == hDiffuse ? diffuse : di.Resolve(tb, d, src, shared, $"{file} {Program.Name(s.Name)}.{Program.Name(h)}"),
-                    g => WriteSkin(g, skin, bones.Length, src));
+                    g => WriteSkin(g, skin, d.Skeleton ?? skel, pedByTag, src));
                 rep.Count("ped", "components");
                 Program.Log($"ped component {c.component}: {file} + {texFile}");
             }
@@ -90,8 +91,9 @@ sealed class PedImport
         rep.Count("ped", "vertices", vcount);
     }
 
-    // Blend indices map through the geometry's BoneIds to skeleton bones (CodeWalker Renderable.UpdateBoneTransforms).
-    static void WriteSkin(DrawableGeometry g, Section skin, int boneCount, string src)
+    // Blend indices map through the geometry's BoneIds (CodeWalker Renderable.UpdateBoneTransforms) to bones of the
+    // component's own skeleton, which stand for the ped skeleton's bones with the same tag (CodeWalker RenderPed).
+    static void WriteSkin(DrawableGeometry g, Section skin, Skeleton own, Dictionary<ushort, int> pedByTag, string src)
     {
         var vd = g.VertexData; var info = vd.Info;
         if (((info.Flags >> 1) & 1) == 0 || ((info.Flags >> 2) & 1) == 0) throw new Exception($"{src}: geometry without blend weights/indices");
@@ -105,8 +107,10 @@ sealed class PedImport
             for (int k = 0; k < 4; k++)
             {
                 int bi = b[o + oI + k];
-                int bone = ids != null ? ids[bi] : bi;
-                if (bone >= boneCount) throw new Exception($"{src}: blend index {bi} -> bone {bone} of {boneCount}");
+                int ob = ids != null ? ids[bi] : bi;
+                if (ob >= own.Bones.Items.Length) throw new Exception($"{src}: blend index {bi} -> bone {ob} of {own.Bones.Items.Length}");
+                ushort tag = own.Bones.Items[ob].Tag;
+                if (!pedByTag.TryGetValue(tag, out int bone)) throw new Exception($"{src}: component bone tag {tag} not in the ped skeleton");
                 skin.W.Write((ushort)bone);
             }
             skin.W.Write(b, o + oW, 4);

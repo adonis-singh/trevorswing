@@ -2,7 +2,7 @@
 find_package(Vulkan REQUIRED)
 find_program(GLSLC glslc REQUIRED)
 
-add_library(tse_core STATIC src/core/cache.cpp src/core/world.cpp src/core/lighting.cpp src/core/ped.cpp)
+add_library(tse_core STATIC src/core/cache.cpp src/core/world.cpp src/core/lighting.cpp src/core/ped.cpp src/core/anim.cpp)
 target_include_directories(tse_core PUBLIC include)
 
 add_library(tse_physics STATIC src/physics/collision.cpp)
