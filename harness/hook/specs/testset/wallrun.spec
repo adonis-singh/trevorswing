@@ -851,3 +851,278 @@ hook wrj_p_a 141a8b0
   pre  regs
   pre  this   rcx 0x480
   post this   @rcx 0x480
+
+# HeroStateWallRunToLedge (docs/re/wallrun.md): every state function with its object and each engine call's
+# arguments and results, for a replay of the port and the host snapshot. Processor 0x1d8 bytes (cache +0xf0), driver 0x240 bytes (tm +0x110, cache
+# +0x128). Function ranges: transition 1129840-112990f, processor OnEnter 1431470-1431704 (base 1413870-14138ce,
+# vf20 1413920-1413ab9), pose 1431b00-1431c53, ledge frame 1431c60-1431fcf, driver OnEnter 14325b0-14327f9 (base
+# 1414180-1414279, vf19 14142d0-1414469, vf20 1414470-1414566, feet 14155f0-1415695), CheckTransitions
+# 1432800-1432a2f, driver OnExit 1432a30-1432a75 (base 1414280-14142d0), event 1432ed0-143321a, update
+# 1432ac0-1432db4 with its rays 1433220-143394e.
+hook wrtl_tr 1129840
+  pre  regs
+  pre  n      rdx 12
+  pre  v      r8 12
+  post regs
+hook wrtlx_tr_rec f509a0
+  post rec    rax 0x34
+  callers 1129840-112990f
+hook wrtlx_tr_href 34d2ea0
+  post out    @rcx 8
+  callers 1129840-112990f
+hook wrtlx_tr_req 3676d30
+  pre  regs
+  pre  data   r8 0x58
+  post regs
+  callers 1129840-112990f
+
+# The ledge frame and the pose (this = processor).
+hook wrtl_frame 1431c60
+  pre  this   rcx 0x1d8
+  pre  xform  [[rcx+0x10]] 0x60
+  post out    @rdx 64
+hook wrtlx_f_ent 28a8970
+  pre  h      rcx 4
+  post regs
+  post R      [rax] 0xc0
+  post pts    [[rax]+0x80] 0x180
+  post spl    [[rax]+0x90] 0x30
+  post coef   [[[rax]+0x90]] 0x600
+  post seg    [[[rax]+0x90]+0x10] 0x100
+  callers 1431c60-1431fcf
+hook wrtl_pose 1431b00
+  pre  regs
+  pre  this   rcx 0x1d8
+  post out    @rdx 64
+hook wrtlx_groot 28cbd60
+  pre  regs
+  post out    @rdx 0x20
+  callers 1431b00-1431c53
+
+# Processor OnEnter / OnExit.
+hook wrtl_p_enter 1431470
+  pre  regs
+  pre  this   rcx 0x1d8
+  pre  req    rdx 0x58
+  pre  xform  [[rcx+0x10]] 0x60
+  pre  m154   [[rcx+0xf0]+0xf8]+0x154 4
+  post this   @rcx 0x1d8
+  post m154   [[@rcx+0xf0]+0xf8]+0x154 4
+hook wrtlx_resolve 34d2e50
+  pre  ref    rcx 8
+  post h      rax 4
+  callers 1431470-1431704 1413870-14138ce 14325b0-14327f9 1414180-1414279
+hook wrtlx_ent 28a8970
+  pre  h      rcx 4
+  post regs
+  post xf     [rax] 0x7c
+  callers 1129840-112990f 1413920-1413ab9 14142d0-1414469
+hook wrtlx_attach 119f190
+  pre  regs
+  callers 1413870-14138ce
+hook wrtlx_animreq 28c7080
+  pre  regs
+  callers 1431470-1431704
+hook wrtlx_winfo f331d0
+  pre  regs
+  pre  n      rdx 12
+  pre  v      r8 12
+  callers 1431470-1431704
+hook wrtlx_clip 28b6720
+  post regs
+  callers 1431470-1431704
+hook wrtlx_range 3257000
+  pre  regs
+  post regs
+  callers 1431470-1431704
+hook wrtlx_bone 28da300
+  pre  regs
+  pre  stk    rsp 0x38
+  post out    @rdx 64
+  callers 1431470-1431704
+hook wrtlx_root 28cbdd0
+  pre  regs
+  pre  stk    rsp 0x30
+  post out    @r8 0x20
+  callers 1431470-1431704
+hook wrtlx_pos 29ba760
+  post pos    rax 12
+  callers 1431470-1431704 1432800-1432a2f
+hook wrtlx_rate 28ce590
+  pre  regs
+  callers 1431470-1431704
+hook wrtl_p_exit 1431710
+  pre  this   rcx 0x1d8
+  pre  a8     [rcx+0xf0]+0xa8 8
+  pre  m154   [[rcx+0xf0]+0xf8]+0x154 4
+  post this   @rcx 0x1d8
+  post m154   [[@rcx+0xf0]+0xf8]+0x154 4
+
+# Driver OnEnter (base 0x1414180 with vf20 0x1414470 and vf19 0x14142d0, then the feet 0x14155f0).
+hook wrtl_d_enter 14325b0
+  pre  regs
+  pre  this   rcx 0x240
+  pre  req    rdx 0x58
+  pre  xform  [[rcx+0x10]] 0x60
+  pre  cptrs  [rcx+0x128]+0x50 0x2a0
+  pre  inobj  [[rcx+0x128]+0xa0]+0x50 8
+  pre  cam    [[rcx+0x128]+0x108]+0x80 0x60
+  post this   @rcx 0x240
+  post cam    [[@rcx+0x128]+0x108]+0x80 0x60
+hook wrtlx_tis 3673d70
+  post regs
+  callers 1414470-1414566
+hook wrtlx_inentry 29e1050
+  post regs
+  callers 1414470-1414566
+hook wrtlx_analog 29df9b0
+  post regs
+  callers 1414470-1414566
+hook wrtlx_stick 144e060
+  pre  regs
+  pre  mag    r8 4
+  post out    @rcx 12
+  post mag    @r8 4
+  callers 1414470-1414566
+hook wrtlx_lock 33cf040
+  pre  regs
+  callers 1414180-1414279
+hook wrtlx_probeset f55f30
+  pre  regs
+  pre  p      rdx 12
+  pre  n      r8 12
+  pre  d      r9 12
+  callers 1414180-1414279
+hook wrtlx_campt 1059a40
+  post m      rax 0x40
+  callers 14325b0-14327f9
+hook wrtlx_clear 1414020
+  post regs
+  callers 14155f0-1415695
+hook wrtlx_feet_a 350d190
+  pre  regs
+  pre  v      rdx 12
+  callers 14155f0-1415695
+hook wrtlx_feet_b 350d2f0
+  pre  regs
+  pre  v      rdx 12
+  callers 14155f0-1415695
+hook wrtlx_feet_c 350d030
+  pre  regs
+  pre  v      rdx 12
+  callers 14155f0-1415695
+hook wrtlx_events 29b9ef0
+  pre  regs
+  pre  desc   rdx 0x30
+  callers 14325b0-14327f9
+
+# Driver CheckTransitions, OnExit, the event 0x1432ed0 (from the callback 0x1432ec0) and the update.
+hook wrtl_ct 1432800
+  pre  regs
+  pre  this   rcx 0x240
+  pre  graph  [[rcx+0x128]+0x50]+0xa0 16
+  post regs
+  post this   @rcx 0x240
+hook wrtlx_remote 119f3f0
+  post proc   rax 0x1d8
+  callers 1432800-1432a2f
+hook wrtlx_atime 28cc750
+  pre  regs
+  post regs
+  callers 1432800-1432a2f 1432ed0-143321a
+hook wrtlx_vault 112a780
+  pre  regs
+  pre  p      rdx 12
+  pre  d      r8 12
+  pre  h      r9 4
+  pre  up     [rsp+0x28] 12
+  post regs
+  callers 1432800-1432a2f
+hook wrtlx_setpn 14140a0
+  pre  regs
+  pre  p      rdx 12
+  pre  n      r8 12
+  callers 1432800-1432a2f
+hook wrtlx_aereq 119fac0
+  pre  regs
+  pre  data   r8 0x50
+  post regs
+  callers 1432800-1432a2f
+hook wrtlx_jumpover 1129910
+  pre  regs
+  pre  stk    rsp 0x38
+  post regs
+  callers 1432800-1432a2f
+hook wrtlx_fall 1103dc0
+  pre  regs
+  pre  a      rdx 12
+  post regs
+  callers 1432800-1432a2f
+hook wrtl_d_exit 1432a30
+  pre  regs
+  pre  this   rcx 0x240
+  pre  cam    [[rcx+0x128]+0x108]+0x13c 12
+  pre  mgr    [rcx+0x128]+0xf0 8
+  post this   @rcx 0x240
+  post cam    [[@rcx+0x128]+0x108]+0x13c 12
+hook wrtlx_bexit 119f330
+  pre  regs
+  callers 1414280-14142d0
+hook wrtl_ev 1432ed0
+  pre  regs
+  pre  this   rcx 0x240
+  pre  xform  [[rcx+0x10]] 0x60
+  post this   @rcx 0x240
+  post cam    [[@rcx+0x128]+0x108]+0x13c 0x10
+hook wrtlx_alen 28cc330
+  post regs
+  callers 1432ed0-143321a
+hook wrtlx_comp 29bd860
+  post regs
+  post proc   rax 0x1d8
+  callers 1431c60-1431fcf 1432ed0-143321a 1432ac0-1432db4 1433220-143394e
+hook wrtlx_comp2 29bea20
+  post regs
+  post proc   rax 0x1d8
+  callers 1431c60-1431fcf 1432ed0-143321a 1432ac0-1432db4 1433220-143394e
+hook wrtlx_camhint 1061090
+  pre  regs
+  pre  t      r8 12
+  callers 1432ed0-143321a
+hook wrtl_upd 1432ac0
+  pre  regs
+  pre  d      [rcx] 0x240
+  pre  hunter [[rcx]+0x128]+0x270 8
+  post d      [@rcx] 0x240
+hook wrtlx_event 3256ed0
+  pre  regs
+  post regs
+  callers 1432ac0-1432db4
+hook wrtlx_query f9ede0
+  pre  q      r8 0xa4
+  post regs
+  post hit    @r9 0x28
+  post ent    [@r9] 0x10
+  callers 1432ac0-1432db4
+hook wrtlx_cres 2beea10
+  pre  h      rcx 4
+  post regs
+  callers 1433220-143394e
+hook wrtlx_cflags 2bf1880
+  post regs
+  callers 1433220-143394e
+hook wrtlx_cpos 2bf1a40
+  post p      rax 12
+  callers 1433220-143394e
+hook wrtlx_cnormal 2bf1960
+  post n      rax 12
+  callers 1433220-143394e
+hook wrtlx_cent 2bf17e0
+  post id     rax 4
+  callers 1433220-143394e
+hook wrtlx_ray 2c006d0
+  pre  regs
+  pre  from   r9 12
+  pre  to     [rsp+0x28] 12
+  post h      rax 4
+  callers 1433220-143394e
