@@ -16,7 +16,9 @@
 //   tse_vehphys_replay <recording dir> <GTA5_Enhanced.dump.exe> [--hook NAME --rva RVA] [--calls N] [--missing out]
 //                      [--trace out]
 //                      [--touched out]
-//                      [--concurrent label:+off,...]
+//                      [--concurrent label:+off,...] [--port]
+// --port: after the original, the call's memory is set up again and the translation (tse::veh) runs on it; every
+// mapped heap page and the writable sections must then equal what the original left.
 // Arguments: rcx, rdx, r8, r9 and xmm0-3 as recorded. A call still running after 0.3 s (120 s with --trace) is stopped
 // and reported as a fault at address ~0 (loops over stale snapshot data).
 #include <setjmp.h>
@@ -27,10 +29,42 @@
 #include <set>
 
 #include "gta_dump.h"
+#include "tse/vehicle.h"
+
+namespace {
+
+bool g_port_running = false;
+uint64_t g_port_unreached = 0;
+sigjmp_buf g_port_jmp;
+
+}  // namespace
+
+uint64_t G(uint64_t rva) { return gd::g_exe.base + rva; }
+uint64_t liftCode(uint64_t p) { return p - gd::g_exe.base; }
+void liftBadTarget(uint64_t site, uint64_t target) {
+  std::fprintf(stderr, "translation: call at %#lx to untranslated %#lx\n", (unsigned long)site, (unsigned long)target);
+  std::abort();
+}
+void liftUnreached(uint64_t rva) {
+  if (!g_port_running) std::abort();
+  g_port_unreached = rva;
+  siglongjmp(g_port_jmp, 1);
+}
 
 namespace {
 
 using namespace gd;
+
+using Port = void (*)(const ts::Regs& r, uint64_t arg5);
+const std::map<uint64_t, Port> kPorts = {
+    {0xddd700,
+     [](const ts::Regs& r, uint64_t arg5) {
+       float dt5;
+       std::memcpy(&dt5, &arg5, 4);
+       tse::veh::probeConsume(r.rcx, r.rdx, r.r8, r.r9, dt5);
+     }},
+    {0xddd050, [](const ts::Regs& r, uint64_t) { tse::veh::probePrep(r.rcx, r.rdx); }},
+};
 
 constexpr uint64_t kEnqueue = 0x141f70, kExternalQuery = 0x701cb0;
 
@@ -287,7 +321,12 @@ int main(int argc, char** argv) {
   uint64_t rva = 0xdb8a00;
   const char* trace_out = nullptr;
   const char* touched_out = nullptr;
-  for (int i = 3; i + 1 < argc; i += 2) {
+  bool port = false;
+  for (int i = 3; i < argc; i += 2) {
+    if (i + 1 == argc && std::strcmp(argv[i], "--port")) {
+      std::fprintf(stderr, "option %s needs a value\n", argv[i]);
+      return 2;
+    }
     if (!std::strcmp(argv[i], "--hook")) hook = argv[i + 1];
     else if (!std::strcmp(argv[i], "--concurrent")) {
       std::string list = argv[i + 1];
@@ -307,7 +346,10 @@ int main(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--missing")) missing_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--trace")) trace_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--touched")) touched_out = argv[i + 1];
-    else {
+    else if (!std::strcmp(argv[i], "--port")) {
+      port = true;
+      i--;
+    } else {
       std::fprintf(stderr, "unknown option %s\n", argv[i]);
       return 2;
     }
@@ -364,6 +406,13 @@ int main(int argc, char** argv) {
   std::set<std::pair<uint64_t, uint64_t>> icalls;
 
   ts::Checker vs_rec{(hook + " original vs recording").c_str()};
+  ts::Checker vs_port{(hook + " translation vs original").c_str()};
+  if (port && !kPorts.count(rva)) {
+    std::fprintf(stderr, "no translation of %#lx\n", (unsigned long)rva);
+    return 2;
+  }
+  std::map<uint64_t, uint64_t> port_unreached;
+  uint64_t port_calls = 0;
   std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, concurrent;
   std::map<uint64_t, uint64_t> missing_pages;
   std::set<uint64_t> missing_data;
@@ -463,9 +512,57 @@ int main(int argc, char** argv) {
                         (unsigned long)c.frame, label.c_str(), o, *(uint32_t*)&in[o], *(uint32_t*)&want[o],
                         *(uint32_t*)&got[o]);
     }
+    if (port) {
+      // What the original left: every mapped heap run, the pages it faulted in, the writable sections.
+      std::vector<std::pair<uint64_t, std::vector<uint8_t>>> after;
+      auto keep = [&](uint64_t lo, uint64_t hi) { after.push_back({lo, {(const uint8_t*)lo, (const uint8_t*)hi}}); };
+      for (auto [lo, hi] : m.runs) keep(lo, hi);
+      for (auto [lo, hi] : g_extra) keep(lo, hi);
+      for (auto& w : writable) keep(w.lo, w.hi);
+      auto faulted_in = g_extra;
+      for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
+      g_extra.clear();
+      m.unmap();
+      for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
+      place_pre(c);
+      std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
+      m.map(snap, heap);
+      for (auto [lo, hi] : faulted_in) {  // zeroed again, as the original found them
+        mmap((void*)lo, hi - lo, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        g_extra.push_back({lo, hi});
+      }
+      g_port_running = true;
+      g_in_call = true;
+      volatile bool unreached = sigsetjmp(g_port_jmp, 1) != 0;
+      volatile bool port_faulted = !unreached && sigsetjmp(g_call_jmp, 1) != 0;
+      if (!unreached && !port_faulted) kPorts.at(rva)(r, a.arg5);
+      g_in_call = false;
+      g_port_running = false;
+      port_calls++;
+      if (unreached) port_unreached[g_port_unreached]++;
+      if (port_faulted) port_unreached[~0ull]++;
+      bool same = !unreached && !port_faulted;
+      for (auto& [lo, bytes] : after)
+        if (same && std::memcmp((const void*)lo, bytes.data(), bytes.size())) {
+          size_t o = 0;
+          while (((const uint8_t*)lo)[o] == bytes[o]) o++;
+          std::printf("    frame %lu translation differs at %#lx (%#zx into %#lx)\n", (unsigned long)c.frame,
+                      (unsigned long)(lo + o), o, (unsigned long)lo);
+          same = false;
+        }
+      vs_port.eq_u32(same, 1, "memory", c.frame);
+    }
     for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
     g_extra.clear();
     m.unmap();
+  }
+  if (port) {
+    std::printf("translation ran on %lu calls\n", (unsigned long)port_calls);
+    for (auto [rva_, k] : port_unreached)
+      if (rva_ == ~0ull)
+        std::printf("  translation faulted in %lu calls\n", (unsigned long)k);
+      else
+        std::printf("  translation reached untranslated %#lx in %lu calls\n", (unsigned long)rva_, (unsigned long)k);
   }
   std::printf("%zu calls, %lu integrator jobs submitted, %lu calls touched %zu unrecorded heap pages, %zu .data pages "
               "not covered, %zu snapshot pages\n",
@@ -515,5 +612,7 @@ int main(int argc, char** argv) {
     for (auto& [o, k] : ws) std::printf(" +%#x:%lu", o, (unsigned long)k);
     std::printf("\n");
   }
-  return vs_rec.report();
+  int bad = vs_rec.report();
+  if (port) bad |= vs_port.report();
+  return bad;
 }

@@ -57,7 +57,7 @@ target_link_libraries(tse_clip_oracle tse_core)
 add_test(NAME clip_oracle COMMAND tse_clip_oracle ${CMAKE_SOURCE_DIR}/data/engine/cache/clips.tsc
          ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 
-add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/model.cpp)
+add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/probe.cpp src/vehicle/model.cpp)
 target_link_libraries(tse_vehicle PUBLIC tse_core msm2port)
 # Vehicle physics vs GTA5_Enhanced's code: recorded integrator jobs (gta-re/hook/specs/vehicle.spec) replayed on
 # the mapped dump.
@@ -67,7 +67,7 @@ target_link_libraries(tse_vehicle_replay tsrec tse_vehicle)
 add_executable(tse_dump_replay tests/dump_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_dump_replay tsrec)
 add_executable(tse_vehphys_replay tests/vehicle_physics_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
-target_link_libraries(tse_vehphys_replay tsrec)
+target_link_libraries(tse_vehphys_replay tsrec tse_vehicle)
 
 # Traffic and population: GTA's path nodes (paths.tsc) and the AI over them.
 add_library(tse_traffic STATIC src/traffic/paths.cpp src/traffic/goto_point.cpp src/traffic/route_search.cpp

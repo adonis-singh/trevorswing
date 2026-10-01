@@ -57,4 +57,10 @@ int32_t subHandlingType(uint64_t obj);
 // {+0 collider, +8 CVehicle, +0x10 output (vehicle+0x14b0), +0x18 slice dt}. Returns 1.
 uint64_t integrateJob(uint64_t job);
 
+// Suspension probe per wheel, from 0xddcb90 (vehicle ProcessPhysics side): 0xddd050(wheel, edx) prepares the probe;
+// 0xddd700(wheel, async shape-test results, collider, copy of the vehicle matrix, 5 * dt) consumes the results
+// (wheel +0x160 compression, +0x164 previous). Translated where the recordings executed (liftUnreached elsewhere).
+void probePrep(uint64_t wheel, uint64_t edx);
+void probeConsume(uint64_t wheel, uint64_t results, uint64_t collider, uint64_t matrix, float dt5);
+
 }  // namespace tse::veh
