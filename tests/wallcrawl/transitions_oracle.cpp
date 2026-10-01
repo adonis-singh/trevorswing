@@ -1,13 +1,13 @@
 // Oracle test of port/wallcrawl/transitions.cpp: runs the original HeroTransitionManager wall crawl transitions
-// Idle 0x1123360, Move 0x1123510, ToJump 0x1125ff0, ToFall 0x1126250, ToStand 0x11266f0 and FromWallRun 0x1123280
-// from Spider-Man2.exe (mapped at 0x140000000) with the request constructors, the fills 0x13db530 / 0x13e22e0 /
-// 0x13db7c0, the
-// inverse, basis, cosine and direction-test leaves real and every engine call (components, perch velocity,
-// entity lookups and handles, platform up, camera, stick, camera steer, tracker, buttons, volumes, gravity, swing
-// jump, current state, perch normal, corner records, entity space, shaft lanes, RequestTransition) patched to a
-// recorder that
-// answers from the case; the port answers from the same case. Compared: the return value, the ordered call logs
-// with their arguments and the request fields. Needs the game files.
+// Idle 0x1123360, Move 0x1123510, ToJump 0x1125ff0, ToFall 0x1126250, ToStand 0x11266f0, FromWallRun 0x1123280 and
+// Corner 0x1124820 from Spider-Man2.exe (mapped at 0x140000000) with the request constructors, the fills
+// 0x13db530 / 0x13e22e0 / 0x13db7c0 / 0x13deb60 / 0x13dec00 / 0x13deb10, the inverse, basis, cosine, angle and
+// direction-test leaves real and every engine call (components, perch velocity, entity lookups and handles,
+// platform up, camera, stick, camera steer, tracker, buttons, volumes, gravity, swing jump, current state, perch
+// normal, corner records, entity space, shaft lanes, the rail mount, moving-platform transforms,
+// RequestTransition) patched to a recorder that answers from the case; the port answers from the same case.
+// Compared: the return value, the ordered call logs with their arguments and the request fields. Needs the game
+// files.
 // Usage: wallcrawl_transitions_oracle [cases] [seed]
 #include <asm/prctl.h>
 #include <immintrin.h>
@@ -158,7 +158,7 @@ struct Rng {
 // ---- the case -----------------------------------------------------------------------------------------------
 
 struct Case {
-  int mode;  // 0 Idle, 1 Move, 2 ToJump, 3 ToFall, 4 ToStand, 5 FromWallRun
+  int mode;  // 0 Idle, 1 Move, 2 ToJump, 3 ToFall, 4 ToStand, 5 FromWallRun, 6 Corner
   TransInput in;
   // arguments
   float rate;
@@ -201,6 +201,11 @@ struct Case {
   uint32_t wrEntity;
   bool lane, hres;
   uint8_t laneFlag;
+  // corner
+  bool tm568, cornerVol, prompt, edgeEnt, moving;
+  int32_t promptN;
+  uint32_t edgeId;
+  Vec3 cpt[3], cdir[2], mpt[3], mdir[2];
   bool reqRet;
 };
 Case g_case;
@@ -228,14 +233,16 @@ std::vector<uint32_t> W(const T& v, const R&... r) {
 enum {
   kComp, kPerchVel, kHandle, kLookup, kLookup2, kHasXform, kEntMatrix, kResolve, kPlatformUp, kCamXf, kStick,
   kCamSteer, kTrkReady, kTrkSteer, kActorMatrix, kPressed, kConsume, kNoVol, kGravity, kSwingJump, kHasState,
-  kIsA, kPerchNormal, kEntPoint, kEntDir, kHandle3c, kCorner, kRequest, kNoVolAt, kShaft, kHRes
+  kIsA, kPerchNormal, kEntPoint, kEntDir, kHandle3c, kCorner, kRequest, kNoVolAt, kShaft, kHRes,
+  kTm568, kCornerVol, kEdgeEnt, kMoving, kMovPoint, kMovDir
 };
 const char* kNames[] = {"Comp",      "PerchVel",  "Handle",    "Lookup",      "Lookup2",   "HasXform",
                         "EntMatrix", "Resolve",   "PlatformUp", "CamXf",      "Stick",     "CamSteer",
                         "TrkReady",  "TrkSteer",  "ActorMatrix", "Pressed",   "Consume",   "NoVol",
                         "Gravity",   "SwingJump", "HasState",  "IsA",         "PerchNormal", "EntPoint",
                         "EntDir",    "Handle3c",  "Corner",    "Request",   "NoVolAt",   "Shaft",
-                        "HRes"};
+                        "HRes",      "Tm568",     "CornerVol", "EdgeEnt",     "Moving",    "MovPoint",
+                        "MovDir"};
 
 struct Log {
   std::vector<Call> calls;
@@ -505,6 +512,55 @@ MSABI void o_standfill(uint8_t* req, const Vec3* p, void* e) {
   put_vec(req, 0x2c, g_case.standPt);
   o_fromentity(req + 0x24, e);
 }
+MSABI bool o_tm568(void* tm) {
+  if (tm != g_tm) std::abort();
+  g_olog.add(kTm568);
+  return g_case.tm568;
+}
+MSABI bool o_cornervol(const Vec3* p) {
+  g_olog.add(kCornerVol, W(*p));
+  return g_case.cornerVol;
+}
+alignas(16) uint8_t g_edgeEnt[0x40];
+alignas(16) uint8_t g_prompt[0x1500];
+struct MovingObj {
+  void** vt;
+};
+void* g_movingvt[0x10];
+MovingObj g_moving;
+int g_ocpt, g_ocdir, g_ompt, g_omdir;
+MSABI void* o_edgeent(const uint32_t* h) {
+  g_olog.add(kEdgeEnt, W(*h));
+  return g_case.edgeEnt ? g_edgeEnt : nullptr;
+}
+MSABI void* o_movingcomp(void* e) {
+  g_olog.add(kMoving, W(uint32_t(e != nullptr)));
+  return e && g_case.moving ? &g_moving : nullptr;
+}
+MSABI Vec3* o_movpoint(void* o, Vec3* out, const Vec3* p, uint64_t a) {
+  if (o != &g_moving) std::abort();
+  g_olog.add(kMovPoint, W(*p, b32(a)));
+  *out = g_case.mpt[g_ompt++];
+  return out;
+}
+MSABI Vec3* o_movdir(void* o, Vec3* out, const Vec3* p, const Vec3* n, uint64_t a) {
+  if (o != &g_moving) std::abort();
+  g_olog.add(kMovDir, W(*p, *n, b32(a)));
+  *out = g_case.mdir[g_omdir++];
+  return out;
+}
+MSABI Vec3* o_cpoint(Vec3* out, const Vec3* p, FillEnt* e) {
+  if (e != &g_fillEnt) std::abort();
+  g_olog.add(kEntPoint, W(e->handle, *p));
+  *out = g_case.cpt[g_ocpt++];
+  return out;
+}
+MSABI Vec3* o_cdir(Vec3* out, const Vec3* d, FillEnt* e) {
+  if (e != &g_fillEnt) std::abort();
+  g_olog.add(kEntDir, W(e->handle, *d));
+  *out = g_case.cdir[g_ocdir++];
+  return out;
+}
 MSABI bool o_request(void* sm, void* cls, const uint8_t* q) {
   if (sm != &g_sm) std::abort();
   g_reqCls = uint32_t((uint64_t)cls - g_exe.base);
@@ -565,6 +621,19 @@ void install() {
   patch_call(0x11232d2, (void*)&o_shaftflag);
   patch_call(0x13db7d7, (void*)&o_hres);
   patch_call(0x13db808, (void*)&o_matrix);
+  // Corner 0x1124820 and its fills 0x13deb60 / 0x13dec00 / 0x13deb10; the tracker lookup's result is unused
+  for (uint64_t s : {0x1124916, 0x1124a33, 0x1124b4f, 0x1124c8f}) patch_call(s, (void*)&o_corner);
+  for (uint64_t s : {0x11249b4, 0x1124ad1, 0x1124bed}) patch_call(s, (void*)&o_cornervol);
+  for (uint64_t s : {0x1124e8e, 0x1124e99}) patch_call(s, (void*)&stub_zero);
+  patch_call(0x1124f61, (void*)&o_edgeent);
+  patch_call(0x1124f6c, (void*)&o_movingcomp);
+  for (uint64_t s : {0x13deb81, 0x13deba9, 0x13dec21, 0x13dec49, 0x13deb24}) patch_call(s, (void*)&o_fillent);
+  for (uint64_t s : {0x13deb91, 0x13dec31, 0x13deb34}) patch_call(s, (void*)&o_cpoint);
+  for (uint64_t s : {0x13debb9, 0x13dec59}) patch_call(s, (void*)&o_cdir);
+  g_tmvt[0x568 / 8] = (void*)&o_tm568;
+  g_movingvt[0x50 / 8] = (void*)&o_movpoint;
+  g_movingvt[0x58 / 8] = (void*)&o_movdir;
+  g_moving.vt = g_movingvt;
 
   g_tmvt[0x3c0 / 8] = (void*)&o_swingjump;
   g_smvt[0x50 / 8] = (void*)&o_request;
@@ -579,6 +648,7 @@ void install() {
   p = &g_sm, std::memcpy(g_tm + 0x50, &p, 8);
   p = g_buttons, std::memcpy(g_tm + 0x60, &p, 8);
   p = g_cache, std::memcpy(g_tm + 0x658, &p, 8);
+  p = &g_actor, std::memcpy(g_cache + 0x10, &p, 8);
   p = g_mover, std::memcpy(g_cache + 0xf8, &p, 8);
   p = g_comp100, std::memcpy(g_cache + 0x100, &p, 8);
   p = g_hunter2, std::memcpy(g_cache + 0x298, &p, 8);
@@ -713,6 +783,10 @@ struct PortCalls : TransCalls {
     return true;
   }
   Vec3 EntityPoint(uint32_t h, const Vec3& p) override {
+    if (c.mode == 6) {
+      log.add(kEntPoint, W(h, p));
+      return c.cpt[cpt++];
+    }
     if (h) {
       log.add(kLookup, W(h));
       log.add(kEntPoint, W(h, p));
@@ -723,6 +797,7 @@ struct PortCalls : TransCalls {
   }
   Vec3 EntityDir(uint32_t h, const Vec3& d) override {
     log.add(kEntDir, W(h, d));
+    if (c.mode == 6) return c.cdir[cdir++];
     log.add(kHandle3c, W(h));
     return c.entDir;
   }
@@ -781,6 +856,35 @@ struct PortCalls : TransCalls {
     fromWallRun = q;
     return req(0xb25c8a0);
   }
+  bool Tm568() override {
+    log.add(kTm568);
+    return c.tm568;
+  }
+  bool CornerVolume(const Vec3& p) override {
+    log.add(kCornerVol, W(p));
+    return c.cornerVol;
+  }
+  bool PromptBusy() override { return c.prompt && c.promptN > 0; }
+  uint32_t EdgeEntity(uint32_t e, bool* moving) override {
+    log.add(kEdgeEnt, W(e));
+    log.add(kMoving, W(uint32_t(c.edgeEnt)));
+    *moving = c.edgeEnt && c.moving;
+    return c.edgeEnt ? c.edgeId : 0;
+  }
+  Vec3 MovingPoint(const Vec3& p) override {
+    log.add(kMovPoint, W(p, 0xffffffffu));
+    return c.mpt[mpt++];
+  }
+  Vec3 MovingDir(const Vec3& p, const Vec3& n) override {
+    log.add(kMovDir, W(p, n, 0xffffffffu));
+    return c.mdir[mdir++];
+  }
+  bool RequestCorner(const CornerData& q) override {
+    corner = q;
+    return req(0xb25a1d0);
+  }
+  int cpt = 0, cdir = 0, mpt = 0, mdir = 0;
+  CornerData corner{};
 };
 
 // ---- cases --------------------------------------------------------------------------------------------------
@@ -810,7 +914,7 @@ Mat4 rand_rot(Rng& r, float tscale) {
 
 void make_case(Rng& r, Case& c) {
   c = Case{};
-  c.mode = int(r.next() % 6);
+  c.mode = int(r.next() % 7);
   TransInput& in = c.in;
   in.now = 1000.0 + double(r.uni(0.0f, 100.0f));
   in.fac8 = r.chance(70) ? in.now - double(r.uni(0.0f, 0.5f)) : in.now + double(r.uni(0.0f, 0.5f));
@@ -949,6 +1053,49 @@ void make_case(Rng& r, Case& c) {
   c.laneFlag = r.chance(50) ? uint8_t(r.next()) : 0;
   c.hres = r.chance(60);
   if (c.mode == 5) c.noVol = r.chance(10);
+  for (CornerRecord& k : c.rec) {
+    k.valid = r.chance(85) ? uint8_t(1 + r.next() % 255) : 0;
+    k.normal2 = r.chance(60) ? r.updot() : r.dir();
+    k.walkNormal = r.dir();
+    k.walkPoint = r.v(100.0f);
+    k.last[0] = r.v(100.0f);
+    k.roomToStand = r.chance(50) ? uint8_t(1 + r.next() % 255) : 0;
+  }
+  if (c.mode == 6) {
+    for (CornerRecord& k : c.rec) {
+      if (r.chance(50)) k.sameSide = 0;
+      if (r.chance(50)) k.flags |= 0x200;
+      if (r.chance(10)) k.clearance[0] = r.chance(50) ? 0.0f : -0.0f;
+    }
+    if (r.chance(70)) {
+      // Records that pass: near, sharp, and the direction near the projected next normal.
+      for (CornerRecord& k : c.rec) {
+        if (r.chance(70)) k.dist = r.uni(0.0f, 1.15f);
+        if (r.chance(70)) k.angle = r.uni(1.4f, 3.0f);
+        if (r.chance(40)) {
+          float y = r.uni(0.76f, 1.0f), h = std::sqrt(1.0f - y * y), a = r.uni(0.0f, 6.2831853f);
+          k.normal2 = {h * std::cos(a), y, h * std::sin(a)};
+        }
+      }
+      if (r.chance(15)) c.rec[1 + r.next() % 2].dir = c.rec[0].dir;
+      const CornerRecord& k = c.rec[r.next() % 3];
+      const float sg = k.sameSide ? -1.0f : 1.0f;
+      Vec3 d = {sg * k.normal.x + r.uni(-0.4f, 0.4f), sg * k.normal.y + r.uni(-0.4f, 0.4f),
+                sg * k.normal.z + r.uni(-0.4f, 0.4f)};
+      if (r.chance(80)) c.standDir = d;
+    }
+  }
+  c.tm568 = r.chance(5);
+  c.cornerVol = r.chance(15);
+  c.prompt = r.chance(30);
+  c.promptN = int32_t(r.next() % 6) - 2;
+  c.edgeEnt = r.chance(70);
+  c.edgeId = r.chance(60) ? c.entId : mkid(r);
+  c.moving = r.chance(40);
+  for (Vec3& v : c.cpt) v = r.v(50.0f);
+  for (Vec3& v : c.cdir) v = r.dir();
+  for (Vec3& v : c.mpt) v = r.v(50.0f);
+  for (Vec3& v : c.mdir) v = r.dir();
   c.reqRet = r.chance(80);
 }
 
@@ -989,6 +1136,11 @@ void setup_original(const Case& c) {
   g_sm.pad[0xe38 - 8] = c.e38;
   put_vec(g_hunter2, 0x2344, c.cornerUp);
   std::memcpy(g_hunter2 + 0x2350, &c.cornerDeg, 4);
+  p = c.prompt ? g_prompt : nullptr;
+  std::memcpy(g_cache + 0x1a0, &p, 8);
+  std::memcpy(g_prompt + 0x14a4, &c.promptN, 4);
+  set_id(g_edgeEnt, c.edgeId);
+  g_ocpt = g_ocdir = g_ompt = g_omdir = 0;
   std::memset(g_req, 0xcd, sizeof g_req);
   g_reqSeen = false;
   g_reqCls = 0;
@@ -1066,6 +1218,19 @@ void port_request_bytes(const PortCalls& pc, uint8_t* b) {
       u32(0x50, 0);
       break;
     }
+    case 0xb25a1d0: {
+      const CornerData& q = pc.corner;
+      if (q.entity) u32(0x24, q.entity), u32(0x28, 0);
+      put_vec(b, 0x2c, q.dir);
+      put_vec(b, 0x38, q.pos);
+      put_vec(b, 0x54, q.point);
+      put_vec(b, 0x60, q.normal);
+      put_vec(b, 0x6c, q.walkPoint);
+      put_vec(b, 0x78, q.walkNormal);
+      put_vec(b, 0x84, q.last);
+      b[0x90] = q.inside, b[0x91] = q.turn;
+      break;
+    }
   }
 }
 
@@ -1078,7 +1243,7 @@ int main(int argc, char** argv) {
   thread_setup();
   install();
   Rng r(seed);
-  long bad = 0, mode[6] = {}, taken[6] = {}, reqs[6] = {};
+  long bad = 0, mode[7] = {}, taken[7] = {}, reqs[7] = {};
   for (long i = 0; i < n && bad < 10; ++i) {
     make_case(r, g_case);
     const Case& c = g_case;
@@ -1108,9 +1273,13 @@ int main(int argc, char** argv) {
         o = ((StandFn)RVA(0x11266f0))(g_tm, &c.standDir);
         p = TransitionToStand(c.in, c.standDir, pc);
         break;
-      default:
+      case 5:
         o = ((FromWallRunFn)RVA(0x1123280))(g_tm, &c.wrPoint, &c.wrNormal, c.wrEntity, &c.wrDir);
         p = TransitionFromWallRun(c.in, c.wrPoint, c.wrNormal, c.wrEntity, c.wrDir, pc);
+        break;
+      default:
+        o = ((StandFn)RVA(0x1124820))(g_tm, &c.standDir);
+        p = TransitionCorner(c.in, c.standDir, pc);
         break;
     }
     mode[c.mode]++;
@@ -1143,9 +1312,10 @@ int main(int argc, char** argv) {
     }
   }
   std::printf("wallcrawl_transitions_oracle: %ld cases (idle %ld/%ld/%ld, move %ld/%ld/%ld, tojump %ld/%ld/%ld, "
-              "tofall %ld/%ld/%ld, tostand %ld/%ld/%ld, fromwallrun %ld/%ld/%ld as cases/true/requests), %ld "
-              "mismatches\n",
+              "tofall %ld/%ld/%ld, tostand %ld/%ld/%ld, fromwallrun %ld/%ld/%ld, corner %ld/%ld/%ld as "
+              "cases/true/requests), %ld mismatches\n",
               n, mode[0], taken[0], reqs[0], mode[1], taken[1], reqs[1], mode[2], taken[2], reqs[2], mode[3],
-              taken[3], reqs[3], mode[4], taken[4], reqs[4], mode[5], taken[5], reqs[5], bad);
+              taken[3], reqs[3], mode[4], taken[4], reqs[4], mode[5], taken[5], reqs[5], mode[6], taken[6], reqs[6],
+              bad);
   return bad ? 1 : 0;
 }

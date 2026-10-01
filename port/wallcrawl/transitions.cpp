@@ -1,5 +1,5 @@
 // Wall crawl HTM transitions: Idle 0x1123360, Move 0x1123510, ToJump 0x1125ff0, ToFall 0x1126250, ToStand
-// 0x11266f0, from the wall run 0x1123280.
+// 0x11266f0, Corner 0x1124820, from the wall run 0x1123280.
 #include "msm2/wallcrawl_transitions.h"
 
 #include "util.h"
@@ -259,6 +259,76 @@ bool TransitionToStand(const TransInput& in, const Vec3& dir, TransCalls& c) {
   if (AngleBetween(d, p) > F(0x3f490fdb)) return false;
   const Vec3 pt = c.EntityPoint(r.entity, r.point);
   return c.RequestToStand(c.EntityHandle(r.entity), pt);
+}
+
+bool TransitionCorner(const TransInput& in, const Vec3& dir, TransCalls& c) {
+  if (c.Tm568()) return true;
+  const float e = F(0x38d1b717);
+  const Vec3 d = Abs(dir.x) > e || Abs(dir.y) > e || Abs(dir.z) > e ? dir : in.f700;
+  uint32_t sel = 0xffffffffu;
+  bool across = false;
+  float best = -1.0f;
+  for (uint32_t id : {0u, 1u, 7u}) {
+    const CornerRecord& r = c.Corner(id);
+    if (!r.valid) continue;
+    bool top = false;
+    if (!r.sameSide && !Across(r.normal2, kUp) && r.normal2.y > 0.0f && !c.CornerVolume(r.point))
+      top = true;
+    else if (!((r.flags >> 9) & 1))
+      continue;
+    if (!r.roomToStand && (!top || 0.0f >= r.clearance[0])) continue;
+    const float s = D(r.dir.x, d.x, r.dir.y, d.y, r.dir.z, d.z);
+    if (!(s > best)) continue;
+    sel = id;
+    across = top;
+    best = s;
+  }
+  if (sel == 0xffffffffu) return false;
+  const CornerRecord& r = c.Corner(sel);
+  if (!(float(sf(F(0x3f400000)) + F(0x3ecccccd)) >= r.dist)) return false;
+  if (float(sf(c.CornerMaxDeg()) * F(0x3c8efa35)) >= r.angle) return false;
+  const Vec3 n = r.sameSide ? Vec3{-r.normal.x, -r.normal.y, -r.normal.z} : r.normal;
+  const Vec3 h = c.CornerUp();
+  const sf k = D(n.x, h.x, n.y, h.y, h.z, n.z);
+  const sf py = sf(n.y) - k * h.y, px = sf(n.x) - sf(h.x) * k, pz = sf(n.z) - sf(h.z) * k;
+  Vec3 p = {float(px), float(py), float(pz)};
+  const sf m = fmax_sse(fmax_sse(sf(Abs(p.z)), sf(Abs(p.y))), sf(Abs(p.x)));
+  if (m > 0.0f) {
+    const sf inv = sf(1.0f) / m;
+    const sf y = inv * py, z = inv * pz, x = inv * px;
+    const sf il = sf(1.0f) / SqrtSS((y * y + x * x) + z * z);
+    p = {float(il * x), float(il * y), float(il * z)};
+  }
+  if (AngleBetween(d, p) > F(0x3f490fdb)) return false;
+  Vec3 N0 = r.normal, N1 = r.walkNormal;
+  if (across) {
+    N0 = N1 = r.normal2;
+    if (c.PromptBusy()) return false;
+  }
+  Vec3 P0 = r.point, P1 = r.walkPoint, P2 = r.last[0];
+  bool moving = false;
+  const uint32_t ent = c.EdgeEntity(r.entity, &moving);
+  if (moving) {
+    N0 = c.MovingDir(P0, N0);
+    P0 = c.MovingPoint(P0);
+    N1 = c.MovingDir(P1, N1);
+    P1 = c.MovingPoint(P1);
+    P2 = c.MovingPoint(P2);
+  }
+  CrawlRequest b{};
+  Fill(b, in.pos, in.f6f0, ent, c);
+  CornerData q{};
+  q.entity = b.entity;
+  q.dir = b.dir;
+  q.pos = b.point;
+  q.point = c.EntityPoint(b.entity, P0);
+  q.normal = c.EntityDir(b.entity, N0);
+  q.walkPoint = c.EntityPoint(b.entity, P1);
+  q.walkNormal = c.EntityDir(b.entity, N1);
+  q.last = c.EntityPoint(b.entity, P2);
+  q.inside = r.sameSide != 0;
+  q.turn = !(in.f7ff & 0x40);
+  return c.RequestCorner(q);
 }
 
 bool TransitionFromWallRun(const TransInput& in, const Vec3& point, const Vec3& normal, uint32_t entity,

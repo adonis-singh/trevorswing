@@ -1,13 +1,15 @@
 // MSM2 HeroTransitionManager transitions between the wall crawl states: TransitionWallCrawlIdle 0x1123360 (HTM
 // slot +0x530), TransitionWallCrawlMove 0x1123510 (+0x538), ToJump 0x1125ff0 (+0x598), ToFall 0x1126250
-// (+0x5a0), ToStand 0x11266f0 (+0x5a8) and the wall run's way in, 0x1123280 (+0x520). Each builds its state's
-// request and asks the state machine for it. RE notes: docs/re/abilities/wall-crawl.md.
+// (+0x5a0), ToStand 0x11266f0 (+0x5a8), Corner 0x1124820 (+0x560) and the wall run's way in, 0x1123280
+// (+0x520). Each builds its state's request and asks the state machine for it. RE notes:
+// docs/re/abilities/wall-crawl.md.
 #pragma once
 #include <cstddef>
 #include <cstdint>
 
 #include "msm2/math.h"
 #include "msm2/wallcorner.h"
+#include "msm2/wallcrawl_corner.h"
 #include "msm2/wallcrawl_entry.h"
 #include "msm2/wallcrawl_fromwallrun.h"
 #include "msm2/wallcrawl_shared.h"
@@ -109,6 +111,16 @@ struct TransCalls {
   virtual Vec3 CornerUp() = 0;                          // hunter +0x2344 (latched by 0xf58b20)
   virtual float CornerMaxDeg() = 0;                     // hunter +0x2350
 
+  // Corner.
+  virtual bool Tm568() = 0;                             // tm vf+0x568(): TransitionWallCrawlMountToRail 0x1125130
+  virtual bool CornerVolume(const Vec3& p) = 0;         // 0x14541d0(&p)
+  virtual bool PromptBusy() = 0;                        // [cache+0x1a0] non-null with +0x14a4 > 0
+  // 0x28a8970(&e): the handle ((+8 & 0x7ff) << 20 | (+0xc & 0xfffff)), 0 without the entity; *moving =
+  // 0x35357e0(entity) is non-null.
+  virtual uint32_t EdgeEntity(uint32_t e, bool* moving) = 0;
+  virtual Vec3 MovingPoint(const Vec3& p) = 0;               // that component's vf+0x50(&out, &p, -1)
+  virtual Vec3 MovingDir(const Vec3& p, const Vec3& n) = 0;  // its vf+0x58(&out, &p, &n, -1)
+
   // [tm+0x50] vf+0x50(classInfo, &request).
   virtual bool RequestIdle(const IdleTransRequest& q) = 0;     // 0xb25aa00
   virtual bool RequestMove(const MoveRequest& q) = 0;          // 0xb25ac30
@@ -117,6 +129,7 @@ struct TransCalls {
   virtual bool RequestToStand(uint32_t entity, const Vec3& point) = 0;  // 0xb25c2a0 (0x14028c0, +0x24, +0x2c)
   virtual bool RequestEnter(const CrawlEnterRequest& q) = 0;   // 0xb25a3d0
   virtual bool RequestFromWallRun(const FromWallRunData& q) = 0;  // 0xb25c8a0 (request 0x14066b0)
+  virtual bool RequestCorner(const CornerData& q) = 0;            // 0xb25a1d0 (request 0x13dd7c0)
 };
 
 // 0x144eaf0(a, b): a . b < 0 and |a . b| >= 0.85.
@@ -135,6 +148,10 @@ bool TransitionToJump(const TransInput& in, bool force, bool jump, TransCalls& c
 bool TransitionToFall(const TransInput& in, bool force, bool noGate, bool any, TransCalls& c);
 // 0x11266f0(tm, &dir): dir, or TM +0x700 when no component of dir is above 1e-4.
 bool TransitionToStand(const TransInput& in, const Vec3& dir, TransCalls& c);
+// 0x1124820(tm, &dir): the mount onto a rail first; then the hunter record among 0, 1, 7 most along dir (or TM
+// +0x700) that is an edge onto a walkable top (not same-side, next normal within 0.75 of up, outside the 0x14541d0
+// volumes) or carries surface flag 0x200, within 1.15, sharper than the hunter's limit and within 45 degrees.
+bool TransitionCorner(const TransInput& in, const Vec3& dir, TransCalls& c);
 // 0x1123280(tm, &point, &normal, entity, &dir): false with TM +0x7c0 bit 30, in a no-crawl volume or a shaft lane.
 bool TransitionFromWallRun(const TransInput& in, const Vec3& point, const Vec3& normal, uint32_t entity,
                            const Vec3& dir, TransCalls& c);
