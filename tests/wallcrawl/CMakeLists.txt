@@ -16,7 +16,7 @@ target_link_libraries(wallcrawl_entry_oracle PRIVATE msm2port)
 add_test(NAME wallcrawl_entry_oracle COMMAND wallcrawl_entry_oracle)
 
 # Oracle: the original wall crawl HTM transitions (Idle 0x1123360, Move 0x1123510, ToJump 0x1125ff0, ToFall
-# 0x1126250, ToStand 0x11266f0) vs port/wallcrawl/transitions.cpp on random states (needs the game files).
+# 0x1126250, ToStand 0x11266f0, FromWallRun 0x1123280) vs port/wallcrawl/transitions.cpp on random states (needs the game files).
 add_executable(wallcrawl_transitions_oracle transitions_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(wallcrawl_transitions_oracle PRIVATE msm2port)
 add_test(NAME wallcrawl_transitions_oracle COMMAND wallcrawl_transitions_oracle)
@@ -63,6 +63,13 @@ add_executable(wallcrawl_shared_oracle shared_oracle.cpp ${PROJECT_SOURCE_DIR}/t
 target_link_libraries(wallcrawl_shared_oracle PRIVATE msm2port)
 add_test(NAME wallcrawl_shared_oracle COMMAND wallcrawl_shared_oracle)
 add_test(NAME wallcrawl_shared_idle_oracle COMMAND wallcrawl_shared_oracle 200000 1 idle)
+
+# Oracle: the original HeroStateWallRunToWallCrawl (OnEnter 0x1405d50, batches 0x1406550 / 0x1406610, done
+# 0x14068a0, OnExit 0x1406220) and HeroStateWallRunToWallCrawlLocal (OnEnter, CheckTransitions) vs
+# port/wallcrawl/fromwallrun.cpp on random step sequences (needs the game files).
+add_executable(wallcrawl_fromwallrun_oracle fromwallrun_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(wallcrawl_fromwallrun_oracle PRIVATE msm2port)
+add_test(NAME wallcrawl_fromwallrun_oracle COMMAND wallcrawl_fromwallrun_oracle)
 
 # GTA host wall crawl (gta/plugin/src/msm2host/wallcrawl.cpp) on Linux over a box world, with the snapshot
 # data/gta/tuning/wallcrawl.twc (gta/plugin/tools/wallcrawl_tuning.py) and the hero graph.

@@ -19,6 +19,11 @@ Vec3 Rot(const Vec3& v, const Mat4& m) {
   return {D(v.x, m.r[0].x, v.y, m.r[1].x, v.z, m.r[2].x), D(v.x, m.r[0].y, v.y, m.r[1].y, v.z, m.r[2].y),
           D(v.x, m.r[0].z, v.y, m.r[1].z, v.z, m.r[2].z)};
 }
+// Rot with x summed y term first, as vf21 0x1406360 and 0x14068e0 do.
+Vec3 RotPose(const Vec3& v, const Mat4& m) {
+  return {D(v.y, m.r[1].x, v.x, m.r[0].x, v.z, m.r[2].x), D(v.x, m.r[0].y, v.y, m.r[1].y, v.z, m.r[2].y),
+          D(v.x, m.r[0].z, v.y, m.r[1].z, v.z, m.r[2].z)};
+}
 Vec3 Sub(const Vec3& a, const Vec3& b) {
   return {float(sf(a.x) - b.x), float(sf(a.y) - b.y), float(sf(a.z) - b.z)};
 }
@@ -27,16 +32,16 @@ Vec3 Sub(const Vec3& a, const Vec3& b) {
 void WorldFromLocal(FromWallRunShared& s) {
   s.start = Mul(s.startLocal, s.base.ent);
   s.target = Mul(s.targetLocal, s.base.ent);
-  s.rest = Rot(s.restLocal, s.base.ent);
-  s.vel = Rot(s.velLocal, s.base.ent);
+  s.rest = RotPose(s.restLocal, s.base.ent);
+  s.vel = RotPose(s.velLocal, s.base.ent);
 }
 
 // 0x14068e0.
 void LocalFromWorld(FromWallRunShared& s) {
   s.startLocal = Mul(s.start, s.base.inv);
   s.targetLocal = Mul(s.target, s.base.inv);
-  s.restLocal = Rot(s.rest, s.base.inv);
-  s.velLocal = Rot(s.vel, s.base.inv);
+  s.restLocal = RotPose(s.rest, s.base.inv);
+  s.velLocal = RotPose(s.vel, s.base.inv);
 }
 
 // 0x1413d20(&v, &up): yaw of v in degrees in BasisFromDir((0,1,0), up).
@@ -116,7 +121,7 @@ void Motion(FromWallRunShared& s, FromWallRunWorld& w) {
     const Vec3 A = w.ActorPosition(), T = V(s.target.r[3]);
     const sf uu = (sf(U.x) * U.x + sf(U.y) * U.y) + sf(U.z) * U.z;
     const Vec3 g = Sub(T, A);
-    const sf num = sf(D(g.x, U.x, g.y, U.y, g.z, U.z));
+    const sf num = sf(D(g.y, U.y, g.x, U.x, g.z, U.z));
     const float k = sf(F(0x26901d7d)) < sf(Abs(float(uu))) ? float(num / uu) : 0.0f;
     const Vec3 R = s.rest;
     const float ru = D(R.x, U.x, R.y, U.y, R.z, U.z);
@@ -145,8 +150,8 @@ void FromWallRunOnEnter(FromWallRunShared& s, const FromWallRunData& d, FromWall
   const Mat4& E = s.base.ent;
   const Vec3& p = d.point;
   const Vec3 P = {float((sf(p.z) * E.r[2].x + sf(p.x) * E.r[0].x) + (sf(p.y) * E.r[1].x + E.r[3].x)),
-                  float((sf(p.z) * E.r[2].y + sf(p.x) * E.r[0].y) + (sf(p.y) * E.r[1].y + E.r[3].y)),
-                  float((sf(p.z) * E.r[2].z + sf(p.x) * E.r[0].z) + (sf(p.y) * E.r[1].z + E.r[3].z))};
+                  float((sf(E.r[2].y) * p.z + sf(E.r[0].y) * p.x) + (sf(E.r[1].y) * p.y + E.r[3].y)),
+                  float((sf(p.z) * E.r[2].z + sf(E.r[0].z) * p.x) + (sf(E.r[1].z) * p.y + E.r[3].z))};
   const Vec3 N = Rot(d.normal, E), U = Rot(d.dir, E);
   s.start = w.ActorTransform();
   s.target = BasisFromDirPos(P, U, N);
