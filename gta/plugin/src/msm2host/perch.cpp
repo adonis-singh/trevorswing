@@ -138,7 +138,6 @@ struct HostPerch::Impl {
         explicit SetupQ(Impl& i) : m(i) {}
         uint64_t Config() override { return reinterpret_cast<uint64_t>(&m.tun->set) - 0x48; }
         Vec3 ActorPosition() override { return m.f->heroPos; }
-        // STAND-IN: the first recorded data of the mode, not the lookup by position.
         const L::PerchRangeData& RangeData(const Vec3&, uint32_t mode) override { return m.tun->range[mode - 1]; }
         const L::PerchAngleData& AngleData(const Vec3&, uint32_t mode) override { return m.tun->angle[mode - 1]; }
         bool OnlyFlag22() override { return m.tun->onlyFlag22 != 0; }
@@ -301,8 +300,8 @@ void HostPerch::frame(const PerchFrame& f, World& w) {
     std::memcpy(&scale, reinterpret_cast<const uint8_t*>(&t) + 0x18, 4);
     const float dt = f.dt * scale;
     L::ResolveFrame(t, f.frame, dt, false, m.sweepQ, m.changeQ);
-    L::SetupFrame(t, *f.view, dt, m.setupQ, m.markupQ);
     lg::HunterFrame(*m.hunter, f.heroPos, f.view->Facing, m.ledges, m.ledges);
+    L::SetupFrame(t, *f.view, dt, m.setupQ, m.markupQ);
     m.lines.clear();
     m.gen = m.gen == 0xffff ? 1 : m.gen + 1;
     L::IssueFrame(t, *f.view, m.tun->set, m.tun->traverseGlobal != 0, f.frame, m.gatherQ, m.issueQ);
@@ -310,8 +309,10 @@ void HostPerch::frame(const PerchFrame& f, World& w) {
     m.world = nullptr;
 }
 
-const L::PerchTargeting& HostPerch::targeting() const { return m_->t; }
+const L::PerchRecord* HostPerch::resolvedTarget(uint32_t frame) {
+    return L::ResolvedTarget(m_->t, frame, false, m_->sweepQ);
+}
 
-const L::PerchRecord* HostPerch::target() const { return m_->t.Target.Selected ? &m_->t.Target : nullptr; }
+L::PerchTargeting& HostPerch::targeting() { return m_->t; }
 
 }  // namespace msm2host

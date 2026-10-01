@@ -1,6 +1,7 @@
 // GTA host perch targeting (gta/plugin/src/msm2host/perch.{h,cpp}) on Linux over the LS LedgePaths
 // (data/gta/ledgepaths/gta_ledgepaths.tslp) with the tuning snapshot data/gta/tuning/perch.tpt
-// (gta/plugin/tools/perch_tuning.py). No collision (every sweep and ray is clear).
+// (gta/plugin/tools/perch_tuning.py). No collision (every sweep and ray is clear). The target is read as the launch
+// TM reads it (resolvedTarget on the next frame).
 //
 // For every 7th roof-edge path (perch type 3), on both sides of its middle point p: the hero 14 m out and 8 m below
 // p facing it, the camera 3 m behind and 1.5 m above the hero looking at p; four frames from reset. View as the
@@ -103,9 +104,9 @@ Stats run(const char* tuning, tslp::LedgeWorld& world, std::vector<uint8_t>& out
         perch.frame(pf, cw);
       }
       st.scenarios++;
+      const PerchRecord* r = perch.resolvedTarget(frame);
       const auto* bytes = reinterpret_cast<const uint8_t*>(&perch.targeting());
       out.insert(out.end(), bytes, bytes + sizeof(PerchTargeting));
-      const PerchRecord* r = perch.target();
       if (!r) continue;
       st.selected++;
       if (r->Id == 0 || r->Id > v.header->path_count) {

@@ -1,17 +1,17 @@
 // MSM2 perch targeting on the host (HeroPerchTargeting, all port code in port/launch): the frame of
 // msm2::launch::PerchTargetingFrame (resolve + target change, setup + markup candidates, gather + sweep issue) over
 // LS LedgePaths (.tslp through tslp::LedgeWorld and a LedgePathHunter for its list 3) and World::sweep / World::ray.
-// The point launch reads target(). Frame order assumed: update, setup, hunter, issue (to be checked on
-// dev/perch-issue-1, hook pi_lpupd).
+// The point launch reads resolvedTarget(). Frame order as measured on dev/perch-issue-1 (hooks ptf_*, pi_lpupd,
+// perch_target_get): update, LedgePathHunter update, setup, issue; the launch TM resolves before the update.
 // Collision queries resolve at issue time over World (MSM2 reads them a frame later, in the next update).
 // Configs come from a snapshot of MSM2 recordings (tools/perch_tuning.py).
 //
-// Not MSM2 here (each marked STAND-IN in perch.cpp): the range / angle data are the first recorded ones per mode
-// (0x107d590 / 0x107d480 look them up by position), the post filter's sphere test 0x1464c50 passes (it passed on
-// all 7,216 calls of dev/launch-12), the alternate builder's ledge snap 0x1457b40 never snaps (14 of 600 on
-// launch-12), hit kinds are 0 (the sand ray rejects kind 0x40), target change messages have no listener. LS has no
-// ZipToPerchMarkup, CustomPointLaunch, LedgePathCylinderCrawl or BendableLine components and the hero never stands
-// on a LedgePath; the paths that need them throw.
+// Range / angle data are the override or default list entries of the mode (LS has no region actors, so
+// 0x107d590 / 0x107d480 skip their region step). Not MSM2 here (each marked STAND-IN in perch.cpp): the post
+// filter's sphere test 0x1464c50 passes (it passed on all 7,216 calls of dev/launch-12), the alternate builder's
+// ledge snap 0x1457b40 never snaps (14 of 600 on launch-12), hit kinds are 0 (the sand ray rejects kind 0x40),
+// target change messages have no listener. LS has no ZipToPerchMarkup, CustomPointLaunch, LedgePathCylinderCrawl
+// or BendableLine components and the hero never stands on a LedgePath; the paths that need them throw.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
@@ -47,9 +47,11 @@ public:
     // One frame: the three HeroPerchTargeting batch updates and the LedgePathHunter update.
     void frame(const PerchFrame& f, World& w);
 
-    const msm2::launch::PerchTargeting& targeting() const;
-    // The resolved target (targeting +0x68) when selected, else null.
-    const msm2::launch::PerchRecord* target() const;
+    // ResolvedTarget 0x10c0f10, as the launch TM asks for the target: resolves the sweeps of the last issue
+    // when they were issued before `frame` (the next frame's update then finds nothing to resolve). Null: none.
+    const msm2::launch::PerchRecord* resolvedTarget(uint32_t frame);
+    // The launch state writes the lock fields (+0xf98 LockDelay, +0xf9c Lock) here.
+    msm2::launch::PerchTargeting& targeting();
 
 private:
     struct Impl;
