@@ -82,7 +82,9 @@ class Graph:
     def clip(self, label):
         name = self.resolve(label)
         if name not in self.clips:
-            path, = glob.glob(os.path.join(retarget.CLIPS, "*", name + ".npz"))
+            paths = glob.glob(os.path.join(retarget.CLIPS, "*", name + ".npz"))
+            assert len(paths) == 1, f"clip {name}: {len(paths)} exported (assets/extract_anims.py)"
+            path, = paths
             z = np.load(path)
             additive = bool(int(z["flags"]) & 0x40)
             f, j = len(z["rot"]), len(self.sk.names)

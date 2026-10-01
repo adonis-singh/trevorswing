@@ -1,6 +1,6 @@
 """Export swing-related hero animclips to glTF (.glb), npz, JSON (key clips) and pose renders.
 
-Usage: python assets/extract_anims.py
+Usage: data/venv/bin/python assets/extract_anims.py
 Outputs (gitignored):
   data/msm2/anim/<hero>/<category>/<clip>.glb   skeleton + skin + animation at the clip's native fps; node
                                                "root_motion" (parent of the skeleton) carries root motion
@@ -37,7 +37,10 @@ HEROES = {
     "miles": (r"characters\hero\hero_spiderman_milesmorales\miles_spiderman_traversal.animset",
               r"characters\hero\hero_spiderman_milesmorales\hero_spiderman_milesmorales.model"),
 }
+# Further animsets of the hero's graph stack (anim/graph_data.py STACKS) whose clips are exported too.
+EXTRA_ANIMSETS = {"peter": [r"characters\hero\hma_master\spiderman_base.animset"], "miles": []}
 CATEGORIES = [
+    ("fall", r"^(air_\d_|fall_cycle_|skydive_|fastfall_|air_tofastfall_|skydive_tofastfall_|stand_jump_)"),
     ("swing_release", r"^web_swing_release"),
     ("swing_jump", r"^web_?swing_jump"),
     ("swing_kick", r"^web_swing_kick"),
@@ -127,7 +130,8 @@ def main():
         hi = {int(h): i for i, h in enumerate(sk.hashes)}
         out = os.path.join(ROOT, "anim", hero)
         index = []
-        clips = sorted(d.names[j] for j in d.dependencies(d.index_of(animset)) if d.names[j].endswith(".animclip"))
+        clips = sorted({d.names[j] for a in [animset] + EXTRA_ANIMSETS[hero] for j in d.dependencies(d.index_of(a))
+                        if d.names[j].endswith(".animclip")})
         for name in clips:
             base = name.split("\\")[-1][:-len(".animclip")]
             cat = category(base)

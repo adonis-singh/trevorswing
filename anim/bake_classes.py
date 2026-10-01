@@ -5,8 +5,8 @@ Usage: data/venv/bin/python anim/bake_classes.py
 
 Each class is evaluated from its root node with anim/bake_swing.py's evaluator over the frames of its duration
 clip, on a grid over Lean (when the class binds it) and the class's other variable X (Twist, Swing_Angle or Flop
-blending, or the release classes' SwingRelease_Mirror select index, when it has one): one clip per grid point. Swing_Time and Swing_Angle2 follow the frame (as in trevorswing@swingvar);
-every other variable is 0.5. The plugin blends the three clips of the grid triangle holding the graph's (X, Lean)
+blending, or the SwingRelease_Mirror / AirPose_Mirror select index, when it has one): one clip per grid point.
+Swing_Time and Swing_Angle2 follow the frame (as in trevorswing@swingvar); every other variable is 0.5. The plugin blends the three clips of the grid triangle holding the graph's (X, Lean)
 with barycentric weights; for classes whose clips follow Swing_Time it plays them at that graph variable, for the
 others at the layer phase. Clip groups pick the entry whose tags all match the actor tags (kAny matches
 anything), the most specific one first, else the group's first entry; variant 0. The actor tags are
@@ -24,8 +24,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 import retarget  # noqa: E402
-from animset_nodes import HEROES, Blobs  # noqa: E402
+from animset_nodes import Blobs  # noqa: E402
 from bake_swing import Graph, bake  # noqa: E402
+from graph_data import STACKS  # noqa: E402
 
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 DICT = "trevorswing@class"
@@ -38,8 +39,10 @@ FALL_MODES = {"kFallModeAirPose": 0xc2b934e1, "kFallModeAirPoseAggro": 0x1740f59
 # (anim/graph_trace.py), the full class names of hero_swinganimconfig's SwingAnimList, and InitAnim's constants
 # (port/anim/swing_initanim.cpp: the jerk-fall swings Web_Swing_FastFall_*). Then the release classes
 # SwingChooseReleaseAnim 0x1338120 returns (port/state/swing_release_anim.cpp, and swing_exit.cpp's straight-down
-# Web_Swing_Hang_ToFall), which the jump state's OnEnter requests after a release.
-CLASSES = """Web_Swing_Release Web_Swing_Release_Low Web_Swing_Release_High Web_Swing_Release_Mid_Long
+# Web_Swing_Hang_ToFall), which the jump state's OnEnter requests after a release. Then the classes the other hosted
+# Jump / Fall entries request (SwingAnim::airEnter: the air tuning's jump data, FallVf40's Fall_Cycle / Dive).
+CLASSES = """Fall_Cycle Dive Air_ToDive Stand_Jump Handspring WebZip_Jump_AirPose WebZip_Jump_AirPose_LH
+WebZip_Jump_Skydive Web_Swing_Release Web_Swing_Release_Low Web_Swing_Release_High Web_Swing_Release_Mid_Long
 Web_Swing_Release_ToGround Web_Swing_Jump Web_Swing_Jump_Low Web_Swing_Jump_High Web_Swing_Jump_Mid_Long
 Web_Swing_Fastfall_Loop_LH_Release_Back Web_Swing_Fastfall_Loop_RH_Release_Back Web_Swing_Hang_ToFall
 Web_Swing_FastFall_RH Web_Swing_FastFall_LH Web_Swing_FastFall_2RH Web_Swing_Kick_2LH_Cross
@@ -85,8 +88,8 @@ FRAME_VARS = ("Swing_Time", "Swing_Angle2")  # equal to the swing's phase (docs/
 # Grid values. Flop steps at 0.5 (the flop groups switch clips there), so both sides are baked.
 LEANS = (0.0, 0.25, 0.5, 0.75, 1.0)
 X_GRID = {"Twist": (0.0, 0.5, 1.0), "Swing_Angle": (0.0, 0.5, 1.0), "Flop": (0.0, 0.49, 0.5, 1.0),
-          "SwingRelease_Mirror": (0, 1)}
-INDEX_VARS = {"SwingRelease_Mirror"}  # int variables selecting a child (type 9 index), set by the jump OnEnter
+          "SwingRelease_Mirror": (0, 1), "AirPose_Mirror": (0, 1)}
+INDEX_VARS = {"SwingRelease_Mirror", "AirPose_Mirror"}  # int variables selecting a child (type 9), set by JumpOnEnter
 
 
 def variables(g, grid):
@@ -114,10 +117,11 @@ def phase_var(g):
 
 def main():
     rt = retarget.Retargeter()
-    bl = Blobs(HEROES["peter"][0])
-    inv = {v: k for k, v in bl.set.names.items()}
+    stack = [Blobs(a) for a in STACKS["peter"]]
+    inv = {v: k for bl in reversed(stack) for k, v in bl.set.names.items()}
     sources, rows = [], []
     for name in CLASSES:
+        bl = next(bl for bl in stack if name in bl.by_name)  # the first animset of the hero's stack with the class
         b, _ = bl.blob(name)
         assert b[12] == 0, f"{name}: layer {b[12]}"
         g = ClassGraph(bl, name, rt.src, ACTOR_TAGS)
