@@ -974,11 +974,14 @@ extern "C" __declspec(dllexport) void core_init() {
     g_michael = MISC::GET_HASH_KEY("player_zero");
     g_franklin = MISC::GET_HASH_KEY("player_one");
     try {
-        const char* vols = getenv("TREVORSWING_VOLUMES");
-        if (!vols) throw std::runtime_error("TREVORSWING_VOLUMES not set");
-        std::string volPath = std::string("Z:") + vols;
-        std::replace(volPath.begin(), volPath.end(), '/', '\\');
-        g_host.init(volPath);
+        auto winPath = [](const char* var) {
+            const char* v = getenv(var);
+            if (!v) throw std::runtime_error(std::string(var) + " not set");
+            std::string p = std::string("Z:") + v;
+            std::replace(p.begin(), p.end(), '/', '\\');
+            return p;
+        };
+        g_host.init(winPath("TREVORSWING_VOLUMES"), winPath("TREVORSWING_TUNING"));
     } catch (const std::exception& e) {
         reply(0, "evt", std::string("init_error ") + e.what());
         std::abort();

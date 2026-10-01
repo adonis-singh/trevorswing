@@ -1,0 +1,96 @@
+// STAND-IN swing animation side (ported.h makeSwingAnimStandIn), NOT MSM2 code. Replaced by the hosted
+// port/animgraph runtime. The swing physics reads the animation update only through the hand point (attach space =
+// world space here) and the processor flags it sets; the clips drive the phases, so their lengths change when the
+// hand swaps and the release clip plays, not the line or the motion.
+#include <cmath>
+#include <stdexcept>
+
+#include "ported.h"
+
+namespace msm2host {
+namespace {
+
+namespace an = msm2::anim;
+
+constexpr float kClipSeconds = 1.0f;
+
+class Graph final : public an::AnimGraph {
+public:
+    void advance(float dt) {
+        for (Layer& l : layers_) l.phase = std::fmin(1.0f, l.phase + dt * l.rate / kClipSeconds);
+    }
+    void SetVar(uint32_t, float) override {}
+    float LayerTime(int layer) override { return at(layer).phase * kClipSeconds; }
+    float LayerDuration(int) override { return kClipSeconds; }
+    float LayerPhase(int layer) override { return at(layer).phase; }
+    bool NearEnd(float thr, int layer) override {
+        const Layer& l = at(layer);
+        return kClipSeconds - l.phase * kClipSeconds <= l.rate * thr;
+    }
+    void Restart(int layer) override { at(layer).phase = 0; }
+    void SetRate(float rate, int layer) override { at(layer).rate = std::fmax(-20.0f, std::fmin(20.0f, rate)); }
+    uint32_t Request(uint32_t, float) override {
+        layers_[0] = {};
+        return ++handle_;
+    }
+    bool LayerInstance(int) override { return true; }
+    bool HandleInstance(uint32_t) override { return true; }
+    void SetInstanceFlag(uint32_t) override {}
+    void TrackerReset() override {}
+
+private:
+    struct Layer {
+        float phase = 0, rate = 1;
+    };
+    Layer& at(int layer) {
+        if (layer < 0 || layer > 1) throw std::runtime_error("stand-in graph has layers 0 and 1");
+        return layers_[layer];
+    }
+    Layer layers_[2];
+    uint32_t handle_ = 0;
+};
+
+class Engine final : public an::SwingAnimEngine {
+public:
+    msm2::Vec3 ToLocal(uint32_t attach, const msm2::Vec3& world) override {
+        if (attach != 0) throw std::runtime_error("stand-in swing animation: entity attach");
+        return world;
+    }
+    msm2::Mat4 JointA(uint32_t) override { return identity(); }
+    msm2::Mat4 JointB(uint32_t) override { return identity(); }
+    msm2::Mat4 JointAnim(uint32_t) override { return identity(); }
+    void ChestOffset(const msm2::Mat4&) override {}
+    bool WebAttach(uint32_t& line, uint32_t) override {
+        line = 1;
+        return true;
+    }
+    void WebSetEnd(uint32_t, uint32_t, const msm2::Vec3&) override {}
+    void WebSetHand(uint32_t, uint32_t) override {}
+    void WebHandChanged(uint32_t) override {}
+    void WebTwoHand(uint32_t) override {}
+    void WebGrip(uint32_t, float) override {}
+
+private:
+    static msm2::Mat4 identity() {
+        msm2::Mat4 m{};
+        m.r[0].x = m.r[1].y = m.r[2].z = m.r[3].w = 1;
+        return m;
+    }
+};
+
+class StandIn final : public SwingAnim {
+public:
+    an::AnimGraph& graph() override { return graph_; }
+    an::SwingAnimEngine& engine() override { return engine_; }
+    void frameStart(float dt) override { graph_.advance(dt); }
+
+private:
+    Graph graph_;
+    Engine engine_;
+};
+
+}  // namespace
+
+std::unique_ptr<SwingAnim> makeSwingAnimStandIn() { return std::make_unique<StandIn>(); }
+
+}  // namespace msm2host

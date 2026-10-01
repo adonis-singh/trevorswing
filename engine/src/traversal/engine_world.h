@@ -17,6 +17,8 @@ public:
 
     void gather(msm2host::Vec3 center, float radius, std::vector<msm2host::Volume>& out) override;
     bool ray(msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit) override;
+    // Map LOS segment, radius ignored (as GtaWorld's map part) until the engine has a sphere sweep.
+    bool sweep(msm2host::Vec3 a, msm2host::Vec3 b, float, msm2host::RayHit& hit) override { return ray(a, b, hit); }
     msm2host::Mat4 entityTransform(int entity) override;
     void spheres(msm2host::Vec3 c, float r, std::vector<const tsvol::Record*>& out) override;
 

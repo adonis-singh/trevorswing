@@ -1,0 +1,41 @@
+// Traversal that runs the ported MSM2 hero states: HeroStateSwingLocal (CheckTransitions 0x1330070, UpdateMotion
+// 0x133b2b0, Update 0x133bf70, OnEnter 0x132f260, OnExit 0x1330b80), the HeroStateSwing processor (OnEnter 0x1328600,
+// animation update 0x132daf0, OnExit 0x1328fd0), TransitionSwing 0x1119d70 with the SwingPointHunter attach point
+// 0xf475b0, and TransitionSwingJump 0x111a4b0. Per frame, in the order measured in testset/fall_rt170:
+//   swing:  CheckTransitions -> UpdateMotion -> processor animation update -> Update
+//   entry:  air CheckTransitions -> TransitionSwing -> OnEnter -> processor OnEnter -> UpdateMotion -> ... -> Update
+//   exit:   CheckTransitions -> OnExit, processor OnExit (no motion that frame)
+// Tuning (HeroTraversalTracker, HeroSwingConfig, release zones, jump windows) and the first-entry images of the
+// driver and processor come from a snapshot of an MSM2 recording (tools/tuning.py).
+//
+// Not MSM2 yet (marked STAND-IN in ported.cpp): airborne motion (the plugin integrator until AirMotion 0x12eb300
+// is wired), the camera, the stick world direction 0x144e060, AutoRelease 0x1339930, the tracker's per-swing
+// updates (momentum stages), attaching to moving vehicles (attach handle 0: world points only).
+// No GTA natives here: the standalone engine links this file too.
+#pragma once
+#include <memory>
+#include <string>
+
+#include "msm2/anim.h"
+#include "traversal.h"
+
+namespace msm2host {
+
+// The hero animation graph and the engine services of the swing processor's animation update 0x132daf0. Owned by
+// the caller; must outlive the traversal.
+class SwingAnim {
+public:
+    virtual ~SwingAnim() = default;
+    virtual msm2::anim::AnimGraph& graph() = 0;
+    virtual msm2::anim::SwingAnimEngine& engine() = 0;
+    // 0x28db140: advances every graph layer clock by dt at the start of the frame, before the hero states run.
+    virtual void frameStart(float dt) = 0;
+};
+
+std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim);
+
+// STAND-IN until the ported animation graph runtime (port/animgraph) is hosted: every clip lasts 1 s, graph
+// variables are dropped, joints are the identity, attach space is world space (attach handle 0 only).
+std::unique_ptr<SwingAnim> makeSwingAnimStandIn();
+
+}  // namespace msm2host

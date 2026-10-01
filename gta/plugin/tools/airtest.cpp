@@ -13,7 +13,7 @@ struct Hooks final : AirHooks {
     bool point = true, swing = false;
     float y = 0, vy = 0;
     bool hunterPoint() override { return point; }
-    void startSwing() override { swing = true; }
+    void startSwing(const msm2::state::SwingStartData&) override { swing = true; }
     bool grounded() override { return vy <= 0 && y < 0.3f; }
     float groundHeight() override { return y; }
 };

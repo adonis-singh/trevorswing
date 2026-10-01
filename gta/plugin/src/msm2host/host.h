@@ -15,6 +15,7 @@
 
 #include "anim.h"
 #include "crossgame.h"
+#include "ported.h"
 #include "traversal.h"
 #include "voice.h"
 #include "world.h"
@@ -29,7 +30,7 @@ struct Frame {  // last frame, for status and CSV logging
 
 class Host {
 public:
-    void init(const std::string& volumesPath);
+    void init(const std::string& volumesPath, const std::string& tuningPath);
     // canEnter: false while another plugin mode (demo launch/rope/arc) drives the ped.
     void tick(bool canEnter);
     void shutdown();
@@ -54,6 +55,7 @@ private:
     AnimDriver anim_;
     Voice voice_;
     GVec cmdPrev_{};  // velocity set on the ped last traversal frame
+    std::unique_ptr<SwingAnim> swingAnim_;
     std::unique_ptr<Traversal> trav_;
     bool active_ = false;
     float rtPrev_ = 1;  // RT last frame: entry needs a fresh press

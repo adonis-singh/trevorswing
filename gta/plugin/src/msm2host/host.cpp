@@ -54,10 +54,11 @@ constexpr float kHoldLead = 0.1f;
 
 }  // namespace
 
-void Host::init(const std::string& volumesPath) {
+void Host::init(const std::string& volumesPath, const std::string& tuningPath) {
     g_hostMxcsr = _mm_getcsr();
     world_.load(volumesPath);
-    trav_ = makeStandIn();
+    swingAnim_ = makeSwingAnimStandIn();
+    trav_ = makePorted(tuningPath, *swingAnim_);
     anim_.load();
 }
 

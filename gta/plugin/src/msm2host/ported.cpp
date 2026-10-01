@@ -1,0 +1,847 @@
+#include "ported.h"
+
+#include <cfloat>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+#include <vector>
+
+#include "air.h"
+#include "coords.h"
+#include "hunter.h"
+#include "msm2/attach_collider.h"
+#include "msm2/state.h"
+#include "msm2/state_enter.h"
+#include "msm2/state_swing_proc.h"
+#include "msm2/swing.h"
+#include "msm2/zip_target.h"
+#include "swing/arc.h"
+#include "swing/common.h"
+#include "swing/contact.h"
+#include "swing/motion.h"
+
+namespace msm2host {
+
+namespace {
+
+namespace st = msm2::state;
+namespace an = msm2::anim;
+using msm2::Quat;
+using msm2::Vec4;
+
+constexpr Vec3 kUp{0, 1, 0};
+constexpr float kPedOrigin = 1.0f;  // GTA ped origin above the feet; MSM2's hero origin is at the feet
+// STAND-IN air motion (until AirMotion 0x12eb300 is wired): HeroTraversalConfig StandardFallGravity, terminal
+// velocity, SingleJumpConfig height 2.1 m.
+constexpr float kFallGravity = 27.0f;
+constexpr float kTerminal = 55.0f;
+constexpr float kJumpSpeed = 10.648f;
+constexpr float kLandClip = 14.0f / 30.0f;
+
+Vec3 xyz(const Vec4& v) { return {v.x, v.y, v.z}; }
+
+// ---- tuning snapshot (tools/tuning.py) ---------------------------------------------------------------------
+
+struct Tuning {
+    alignas(16) uint8_t trk[0x780];
+    alignas(16) uint8_t cfg[0x10a0];
+    float heroGravity;
+    bool redirect;
+    float perk;  // NaN without the SwingJumpBoostPerk
+    float assist;  // game setting 0x5b
+    std::vector<st::SwingJumpRedirectZone> slow, fast;
+    std::vector<st::SwingJumpWindow> windows;
+    alignas(16) uint8_t drv[0x730];
+    alignas(16) uint8_t data[0x84];
+    alignas(16) uint8_t proc[0x2f0];
+    uint8_t g632[2];
+    uint32_t counters[11];
+    uint32_t animVars[64];
+    float trk730;
+    uint8_t graphA0[16];  // hero graph +0xa0..+0xaf
+    uint8_t g81d8[16];    // globals 0x99e81d8..
+};
+
+std::unique_ptr<Tuning> loadTuning(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) throw std::runtime_error("cannot open " + path);
+    std::vector<uint8_t> b;
+    uint8_t chunk[4096];
+    for (size_t n; (n = fread(chunk, 1, sizeof chunk, f)) > 0;) b.insert(b.end(), chunk, chunk + n);
+    fclose(f);
+    size_t o = 0;
+    auto take = [&](void* dst, size_t n) {
+        if (o + n > b.size()) throw std::runtime_error("short tuning file " + path);
+        std::memcpy(dst, b.data() + o, n);
+        o += n;
+    };
+    char magic[8];
+    take(magic, 8);
+    if (std::memcmp(magic, "TSTUNE01", 8) != 0) throw std::runtime_error("bad tuning magic " + path);
+    auto t = std::make_unique<Tuning>();
+    take(t->trk, sizeof t->trk);
+    take(t->cfg, sizeof t->cfg);
+    take(&t->heroGravity, 4);
+    uint8_t redirect;
+    take(&redirect, 1);
+    t->redirect = redirect != 0;
+    take(&t->perk, 4);
+    take(&t->assist, 4);
+    uint32_t n;
+    take(&n, 4);
+    t->slow.resize(n);
+    take(t->slow.data(), n * sizeof(st::SwingJumpRedirectZone));
+    take(&n, 4);
+    t->fast.resize(n);
+    take(t->fast.data(), n * sizeof(st::SwingJumpRedirectZone));
+    take(&n, 4);
+    t->windows.resize(n);
+    take(t->windows.data(), n * sizeof(st::SwingJumpWindow));
+    take(t->drv, sizeof t->drv);
+    take(t->data, sizeof t->data);
+    take(t->proc, sizeof t->proc);
+    take(t->g632, 2);
+    take(t->counters, sizeof t->counters);
+    take(t->animVars, sizeof t->animVars);
+    take(&t->trk730, 4);
+    take(t->graphA0, 16);
+    take(t->g81d8, 16);
+    if (o != b.size()) throw std::runtime_error("trailing bytes in tuning file " + path);
+    const auto& c = *reinterpret_cast<const st::HeroSwingConfig*>(t->cfg);
+    if (c.RedirectZonesSlowCount != t->slow.size() || c.RedirectZonesFastCount != t->fast.size())
+        throw std::runtime_error("tuning zone counts differ from HeroSwingConfig " + path);
+    return t;
+}
+
+// ---- asynchronous collision tests over World (MSM2's are read on a later frame; ours are done at issue) ----
+
+// Results live in a ring of slots, handle = generation << 10 | slot. Like MSM2's getter, a handle that is
+// kNoCollision, already read or whose slot was reused reads as no hit (the wall-plant read stops at the first
+// miss and leaves the rest unread).
+class SyncCollisions final : public msm2::attach::CollisionQueries {
+public:
+    World* world = nullptr;
+
+    uint32_t issue_ray(const Vec3& from, const Vec3& to) override { return store(from, to, world->ray(from, to, hit_), hit_); }
+    uint32_t issue_sweep(const Vec3& from, const Vec3& to, float radius) override {
+        return store(from, to, world->sweep(from, to, radius, hit_), hit_);
+    }
+    bool ready(uint32_t) override { return true; }
+    bool result(uint32_t& handle, Hit* hit) override {
+        Slot& s = slots_[handle & (kSlots - 1)];
+        bool any = s.handle == handle && s.any;
+        if (any) *hit = s.hit;
+        if (s.handle == handle) s.handle = msm2::attach::kNoCollision;
+        handle = msm2::attach::kNoCollision;
+        return any;
+    }
+
+private:
+    static constexpr uint32_t kSlots = 1024;
+    struct Slot {
+        uint32_t handle = msm2::attach::kNoCollision;
+        bool any = false;
+        Hit hit{};
+    };
+    uint32_t store(const Vec3& from, const Vec3& to, bool any, const RayHit& h) {
+        uint32_t slot = next_++ & (kSlots - 1);
+        if (slot == 0) ++gen_;
+        uint32_t handle = gen_ << 10 | slot;
+        Slot& s = slots_[slot];
+        s.handle = handle;
+        s.any = any;
+        if (any) s.hit = {h.dist / length(to - from), h.pos, h.normal};
+        return handle;
+    }
+    RayHit hit_{};
+    uint32_t next_ = 0, gen_ = 0x100;
+    Slot slots_[kSlots];
+};
+
+// ---- the traversal ------------------------------------------------------------------------------------------
+
+class Ported final : public Traversal,
+                     private AirHooks,
+                     private msm2::SwingMotionWorld,
+                     private st::SwingEnterEnv,
+                     private st::SwingExitEnv,
+                     private st::SwingUpdateEnv,
+                     private st::SwingProcEnterEnv,
+                     private st::SwingOnExitEnv,
+                     private st::SwingProcExitEnv {
+public:
+    Ported(std::unique_ptr<Tuning> t, SwingAnim& anim) : tun_(std::move(t)), anim_(anim) {
+        jumpEnv_.o = this;
+        std::memcpy(drv_, tun_->drv, sizeof drv_);
+        std::memcpy(proc_, tun_->proc, sizeof proc_);
+        std::memcpy(counters_, tun_->counters, sizeof counters_);
+        xfp_ = &xf_;
+        d().actor = &xfp_;
+        d().cache = nullptr;
+        d().collider._owner = drv_;
+    }
+
+    const char* name() const override { return "msm2swing+standin_air"; }
+
+    void enter(const Seed& s, World& world) override {
+        world_ = &world;
+        cq_.world = &world;
+        now_ = s.airTime;
+        frame_ = 0;
+        pos_ = prevPos_ = s.pos - kUp * kPedOrigin;
+        vel_ = s.vel;
+        forward_ = s.forward;
+        camYaw_ = std::atan2(row(s.camera, 2).x, row(s.camera, 2).z);
+        buttons_ = 0;
+        lastJump_ = -1e9;
+        setActor(pos_, forward_);
+        moverReset();
+        hunter_.reset();
+        air_.reset();
+        RayHit h;
+        if (world.ray(s.pos, s.pos - kUp * 1.3f, h)) {
+            vel_.y = std::fmax(vel_.y, kJumpSpeed);
+            beginAir(kJumpGround, false, Move::Jump, now_);
+        } else {
+            beginAir(kJumpGround, true, Move::Fall, 0);
+        }
+    }
+
+    Output step(float dt, const Pad& pad, const Observed& obs, World& world) override {
+        world_ = &world;
+        cq_.world = &world;
+        dt_ = dt;
+        now_ += dt;
+        ++frame_;
+        prevPos_ = pos_;
+        pos_ = obs.pos - kUp * kPedOrigin;
+        uint32_t pressed = pad.buttons & ~buttons_;
+        buttons_ = pad.buttons;
+        if (pressed & Pad::A) lastJump_ = now_;
+        pad_ = pad;
+        grounded_ = false;
+        disp_ = {};
+        anim_.frameStart(dt);
+
+        camYaw_ += pad.rx * 2.0f * dt;
+        cam_ = followCamera(pos_);
+        stickInput();
+        setActorPos(pos_);
+        moverFrame(dt);
+        hunterFrame(dt);
+
+        if (move_ == Move::Swing) swingFrame(dt);
+        else airFrame(dt);
+
+        Vec3 hv{disp_.x, 0, disp_.z};
+        if (move_ != Move::Swing && length(hv) > 0.1f * dt) forward_ = normalized(hv);
+
+        Output o{};
+        o.grounded = grounded_;
+        o.cancelled = (pad.buttons & Pad::B) != 0;
+        o.pos = obs.pos + disp_;
+        o.vel = disp_ * (1.0f / dt);
+        o.forward = forward_;
+        o.line = move_ == Move::Swing;
+        if (o.line) o.lineAnchor = attachWorld(p().handLocal);
+        o.camera = cam_;
+        o.cameraFov = 55.0f + std::fmin(length(o.vel), 40.0f) * 0.3f;
+        o.state = stateName();
+        float arc = move_ == Move::Swing ? d().arc : 0.0f;
+        o.anim = {move_, std::fmin(1.0f, std::fmax(0.0f, arc / 180.0f)), p().hand == 1, false, landSoon()};
+        return o;
+    }
+
+private:
+    msm2::SwingDriver& d() { return *reinterpret_cast<msm2::SwingDriver*>(drv_); }
+    st::SwingLocal& s() { return *reinterpret_cast<st::SwingLocal*>(drv_); }
+    an::SwingAnimProc& p() { return *reinterpret_cast<an::SwingAnimProc*>(proc_); }
+    msm2::TraversalTracker& trk() { return *reinterpret_cast<msm2::TraversalTracker*>(tun_->trk); }
+    const msm2::HeroSwingConfig& cfg() { return *reinterpret_cast<const msm2::HeroSwingConfig*>(tun_->cfg); }
+    const st::HeroSwingConfig& scfg() { return *reinterpret_cast<const st::HeroSwingConfig*>(tun_->cfg); }
+    msm2::MoverStandard& mover() { return *reinterpret_cast<msm2::MoverStandard*>(mover_); }
+    const st::MoverStandard& smover() { return *reinterpret_cast<const st::MoverStandard*>(mover_); }
+    st::TransitionManager& tm() { return air_.tm(); }
+    float timeInState() { return static_cast<float>(now_ - s().enterTime); }
+
+    msm2::SwingEnv swingEnv() {
+        return {this, &trk(), &cfg(), &mover(), reinterpret_cast<msm2::SwingCameraHint*>(camMgr_ + 0x14c),
+                reinterpret_cast<msm2::SwingProcessor*>(proc_), false, now_};
+    }
+
+    // ---- frame inputs
+
+    // STAND-IN camera: yaw from the right stick, pitched 0.3 down, following the hero.
+    Mat4 followCamera(Vec3 pos) const {
+        Vec3 f = normalized(Vec3{std::sin(camYaw_), -0.3f, std::cos(camYaw_)});
+        Vec3 x = normalized(cross(kUp, f));
+        Vec3 y = cross(f, x);
+        Mat4 m{};
+        m.r[0] = {x.x, x.y, x.z, 0};
+        m.r[1] = {y.x, y.y, y.z, 0};
+        m.r[2] = {f.x, f.y, f.z, 0};
+        m.r[3] = {pos.x - f.x * 7.0f, pos.y + 1.5f - f.y * 7.0f, pos.z - f.z * 7.0f, 1};
+        return m;
+    }
+
+    // STAND-IN for StickWorldDirection 0x144e060 (being ported): camera-relative left stick, dead zone 0.08.
+    void stickInput() {
+        Vec3 camF{std::sin(camYaw_), 0, std::cos(camYaw_)};
+        Vec3 camR = cross(kUp, camF);
+        Vec3 st = camR * pad_.lx + camF * pad_.ly;
+        float mag = std::fmin(length(st), 1.0f);
+        stickMag_ = mag < 0.08f ? 0.0f : mag;
+        stickDir_ = stickMag_ > 0 ? normalized(st) : Vec3{};
+        stickAngle_ = std::atan2(pad_.lx, pad_.ly);
+        camForward_ = camF;
+    }
+
+    void setActor(Vec3 pos, Vec3 fwd) {
+        Vec3 z = normalized(Vec3{fwd.x, 0, fwd.z});
+        Vec3 x = cross(kUp, z);
+        xf_.r[0] = {x.x, x.y, x.z, 0};
+        xf_.r[1] = {0, 1, 0, 0};
+        xf_.r[2] = {z.x, z.y, z.z, 0};
+        xf_.r[3] = {pos.x, pos.y, pos.z, 1};
+    }
+    void setActorPos(Vec3 pos) { xf_.r[3] = {pos.x, pos.y, pos.z, 1}; }
+    Vec3 actorPos() const { return xyz(xf_.r[3]); }
+
+    void moverReset() {
+        std::memset(mover_, 0, sizeof mover_);
+        mover().pos = mover().prev_pos = pos_;
+    }
+
+    // MoverStandard as the swing reads it: position, previous position and step dt (velocity = their
+    // difference / dt), the ground under the hero (+0x1b8, probe +0x6dc) and the height above it (+0x440).
+    void moverFrame(float dt) {
+        mover().prev_pos = mover().pos;
+        mover().pos = pos_;
+        mover().offset = {};
+        mover().step_dt = dt;
+        RayHit h;
+        bool ground = world_->ray(pos_ + kUp * 0.5f, pos_ - kUp * 200.0f, h);
+        float groundY = ground ? h.pos.y : -1e30f;
+        float probe = ground && pos_.y - groundY < 0.3f ? 1.0f : 0.0f;
+        float above = ground ? pos_.y - groundY : 200.0f;
+        std::memcpy(mover_ + 0x1b8, &groundY, 4);
+        std::memcpy(mover_ + 0x6dc, &probe, 4);
+        std::memcpy(mover_ + 0x440, &above, 4);
+        groundAbove_ = above;
+    }
+    Vec3 moverVel(bool excludePlatform) { return st::MoverVelocity(smover(), excludePlatform); }
+
+    void hunterFrame(float dt) {
+        HunterFrame f{};
+        f.hero = xf_;
+        f.camera = cam_;
+        f.hasCamera = true;
+        f.stick = stickDir_;
+        f.stickMag = stickMag_;
+        f.moverVel = moverVel(true);
+        f.transitionDisabled = tm().f7c0 < 0;
+        f.setting5b = tun_->assist;
+        f.params = reinterpret_cast<const msm2::attach::SwingPointParameters*>(tun_->trk + 0x418);
+        f.lenTweak = trk().momentum.LineLengthTweak;
+        f.angTweak = trk().momentum.LineAngleTweak;
+        hunter_.frame(dt, f, *world_);
+    }
+
+    // ---- airborne (states Jump / Fall / SwingJump: ported CheckTransitions, STAND-IN motion)
+
+    AirFrame airFrame() const {
+        return {now_, dt_, pos_, prevPos_, vel_, forward_, camForward_, stickMag_ > 0 ? stickDir_ : forward_,
+                stickMag_, pad_.rt};
+    }
+
+    void beginAir(uint32_t type, bool fall, Move m, double since) {
+        move_ = m;
+        airGravity_ = kFallGravity;
+        air_.begin(type, fall, airFrame(), since);
+    }
+
+    void airFrame(float dt) {
+        AirDriver::Result r = air_.check(airFrame(), *this);
+        if (r == AirDriver::Result::Land) {
+            grounded_ = true;
+            return;
+        }
+        if (r == AirDriver::Result::Swing) {
+            swingMotion(dt);
+            return;
+        }
+        vel_.y = std::fmax(vel_.y - airGravity_ * dt, -kTerminal);
+        vel_ = vel_ + stickDir_ * (stickMag_ * 8.0f * dt);
+        disp_ = vel_ * dt;
+    }
+
+    bool landSoon() {
+        if (move_ == Move::Swing || vel_.y >= 0) return false;
+        return groundAbove_ < -vel_.y * kLandClip;
+    }
+
+    // AirHooks
+    bool hunterPoint() override { return hunter_.attachPoint(actorPos(), &point_); }
+    bool grounded() override { return vel_.y <= 0 && groundAbove_ < 0.3f; }
+    float groundHeight() override { return groundAbove_; }
+
+    // TransitionSwing accepted: HeroStateSwing transition data (0x13296d0 + 0x132c1a0, world attach: entity-local
+    // = world), then the driver's and the processor's OnEnter.
+    void startSwing(const st::SwingStartData& start) override {
+        st::SwingEnterData data;
+        std::memcpy(&data, tun_->data, sizeof data);
+        std::memset(data.target, 0, sizeof data.target);
+        data.localP = point_.point;
+        data.localA = point_.pivot;
+        data.start = start;
+        s().enterTime = now_;
+        st::SwingOnEnter(s(), data, *this);
+        p().enterTime = now_;
+        st::SwingProcEnterObjects o{&xf_, mover_, tun_->trk730, tun_->g632[0], tun_->g632[1], counters_,
+                                    tun_->animVars, false};
+        st::SwingProcOnEnter(p(), data, o, *this);
+        hunter_.commit();
+        air_.stateChanged(now_);
+        move_ = Move::Swing;
+    }
+
+    // ---- swing
+
+    void swingFrame(float dt) {
+        jumpReq_ = nullptr;
+        landReq_ = false;
+        if (st::SwingCheckTransitions(s(), tm(), *this)) {
+            exitSwing();
+            return;
+        }
+        swingMotion(dt);
+    }
+
+    void swingMotion(float dt) {
+        msm2::SwingMotionEnv e{swingEnv(), now_, false};
+        action_ = {};
+        actions_ = 0;
+        msm2::Swing_UpdateMotion(d(), e, *this, dt);
+        if (actions_ != 1) throw std::runtime_error("UpdateMotion posted no action message");
+        disp_ = action_.disp;
+        vel_ = disp_ * (1.0f / dt);
+        forward_ = normalized(Vec3{action_.facing.x, 0, action_.facing.z});
+        an::SwingAnimUpdate(p(), dt, animIn(), anim_.graph(), anim_.engine());
+        st::SwingUpdate(s(), now_, dt, *this);
+    }
+
+    // Actor clock: unit scale, zero base and offset, so actor time = game time = now_.
+    an::SwingAnimIn animIn() {
+        an::SwingAnimIn in{};
+        in.actorXf = &xf_;
+        in.clock = {1.0f, {}, 0.0, 0.0};
+        in.gameTime = in.gameTime2 = now_;
+        in.graphA0 = tun_->graphA0[0];
+        in.graphA8 = tun_->graphA0[8];
+        in.webObj = true;
+        in.phaseActor = true;
+        in.leanDirect = tun_->g81d8[0];
+        std::memcpy(&in.leanPow, tun_->g81d8 + 4, 4);
+        std::memcpy(&in.leanRampA, tun_->g81d8 + 8, 4);
+        return in;
+    }
+
+    void exitSwing() {
+        st::SwingExitObjects o{&cacheD0_, &obj258_, obj248_, reinterpret_cast<st::TraversalTrackerExit*>(tun_->trk),
+                               camMgr_, &tm(), false, false, false};
+        st::SwingDriverOnExit(s(), o, *this);
+        st::SwingProcExitObjects po{mover_, false, false, false, false};
+        st::SwingProcOnExit(p(), 0, po, *this);
+        if (landReq_) {
+            grounded_ = true;
+            move_ = Move::Fall;
+            return;
+        }
+        if (!jumpReq_) throw std::runtime_error("swing left for a state the host does not run");
+        const st::SwingJumpRequest& r = *jumpReq_;
+        vel_ = r.dir * r.hspeed + kUp * r.vy;
+        beginAir(kJumpSwing, false, s().releaseAuto ? Move::SwingJump : Move::SwingRelease, now_);
+        airGravity_ = r.gravity;
+    }
+
+    Vec3 attachWorld(const Vec3& local) {
+        const float* m = s().attachM;
+        return {local.x * m[0] + local.y * m[4] + local.z * m[8] + m[12],
+                local.x * m[1] + local.y * m[5] + local.z * m[9] + m[13],
+                local.x * m[2] + local.y * m[6] + local.z * m[10] + m[14]};
+    }
+
+    msm2::attach::ColliderInput colliderInput() {
+        msm2::attach::ColliderInput ci{};
+        ci.heroPos = actorPos();
+        ci.vel = d().vel;
+        ci.ownerX = d().actor_xf.r[3].x;
+        ci.ownerZ = d().actor_xf.r[3].z;
+        ci.attach = msm2::Swing_WorldAttachB(d());
+        ci.wallPlant = false;  // wall plant rays only feed WallGrasp, which the host does not run
+        ci.moverVel = moverVel(false);
+        ci.timeInState = timeInState();
+        return ci;
+    }
+
+    const char* stateName() const {
+        switch (move_) {
+            case Move::Jump: return "jump";
+            case Move::Fall: return "fall";
+            case Move::Swing: return "swing";
+            case Move::SwingRelease: return "swing_release";
+            case Move::SwingJump: return "swing_jump";
+            default: return "?";
+        }
+    }
+
+    // ---- SwingWorld / SwingMotionWorld (UpdateMotion's engine services)
+
+    bool FloorPoint(const Vec3& a, Vec3* hit) override {
+        RayHit h;
+        if (!world_->ray(a, a - kUp * 300.0f, h)) return false;
+        *hit = h.pos;
+        return true;
+    }
+    // 0x145eda0 returned -1e30 (none) on every swing Physics call of the test set.
+    float GroundHeight(const Vec3&) override { return -1e30f; }
+    Vec3 PlatformVelocity(const Vec3&, const Vec3&) override { throw std::runtime_error("no moving platforms"); }
+    Vec3 PlatformDisplacement(const Vec3&, const Vec3&) override { throw std::runtime_error("no moving platforms"); }
+    float CameraTurn() override { return 0.0f; }  // STAND-IN camera has no HeroCameraManager turn
+    void Impact(float, float) override {}
+    Mat4 CameraMatrix() override { return cam_; }
+    Vec3 StickWorldDirection(float* mag, float* angle) override {
+        *mag = stickMag_;
+        *angle = stickAngle_;
+        return stickDir_;
+    }
+    Vec3 StickTurn(const Vec3& stick, const Mat4& cam, float maxAngle) override {
+        return msm2::zip::StickCone(stick, cam, maxAngle);
+    }
+    void StickObject(uint32_t handle, Vec3*) override {
+        if (handle) throw std::runtime_error("stick redirect object not supported");
+    }
+    bool StickOverride(Vec3*) override { return false; }
+    void StickClamp(Vec3*, float, bool) override { throw std::runtime_error("StickClamp without StickOverride"); }
+    float GameSetting(uint32_t id) override {
+        if (id != 0x5b) throw std::runtime_error("game setting " + std::to_string(id) + " not in the snapshot");
+        return tun_->assist;
+    }
+    uint8_t FaceRequest(Vec3* out, const Vec3& dir) override {
+        *out = dir;
+        return 0;
+    }
+    Quat CharacterRotation() override {
+        float a = std::atan2(forward_.x, forward_.z) * 0.5f;
+        return {0, std::sin(a), 0, std::cos(a)};
+    }
+    void SetActorMatrix(const Mat4& m) override {
+        xf_ = m;
+        xf_.r[0].w = xf_.r[1].w = xf_.r[2].w = 0;
+        xf_.r[3].w = 1;
+    }
+    uint64_t VolumeObject(const Vec3&) override { return 0; }
+    void GravityVolumes(float* f71c, float* f720) override {
+        *f71c = 0;
+        *f720 = 1;
+    }
+    msm2::attach::CollisionQueries& Collisions() override { return cq_; }
+    void CameraSwingTurn(float, float) override {}
+    bool CameraBlendRange(float*, float*, float*, float*) override { return false; }
+    void SetCameraBlendRange(float, float) override {}
+    void SetSteepUpswing(bool on) override { steep_ = on; }
+    uint8_t CharacterByte(uint32_t off) override { return tun_->graphA0[off - 0xa0]; }
+    float StateClock(const msm2::SwingStateValue& sv) override {
+        throw std::runtime_error("state value time source " + std::to_string(sv.flags));
+    }
+    void PostAction(const msm2::SwingAction& a) override {
+        action_ = a;
+        ++actions_;
+    }
+    void PostPitch(uint32_t) override {}
+
+    // ---- SwingInitVelEnv / SwingEnterEnv (OnEnter 0x132f260)
+
+    Vec3 MoverVelocity() override { return moverVel(true); }
+    void HunterVelOverride(Vec3* vel) override {
+        if (hunter_.state().velOverrideOn) *vel = hunter_.state().velOverride;
+    }
+    float HunterCamTurnBlend() override { return hunter_.state().camTurnBlend; }
+    uint32_t AttachHandle(const uint8_t[8]) override { return 0; }
+    // Driver 0x1339720 and processor 0x132c020 with no attach object: identity attach matrices (the driver's is set
+    // by OnEnter before the call).
+    void AttachTransform() override {
+        static constexpr float kIdent[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        std::memcpy(&p().attachXf, kIdent, sizeof kIdent);
+    }
+    Vec3 Position() override { return actorPos(); }
+    float Dt() override {
+        float scale;
+        std::memcpy(&scale, drv_ + 0x18, 4);
+        return dt_ * scale;
+    }
+    const Mat4& Transform() override { return xf_; }
+    // 0x3676910 with the g_now time source.
+    void SetStateValue(uint8_t* sv, uint8_t v) override {
+        auto& x = *reinterpret_cast<msm2::SwingStateValue*>(sv);
+        if (x.value != v) x.prev = x.value;
+        x.flags |= 1;
+        x.time = static_cast<float>(now_);
+        x.value = v;
+    }
+    void UpdateInputAndConfig() override {
+        msm2::SwingEnv e = swingEnv();
+        msm2::Swing_UpdateInputAndConfig(d(), e, *this, 0.0f);
+    }
+    Vec3 TangentVel(const Vec3& vel, const Vec3& pos) override {
+        msm2::SwingEnv e = swingEnv();
+        return msm2::Swing_TangentVel(d(), e, vel, pos, true, nullptr, nullptr);
+    }
+    uint64_t MessageType(const char* name) override { return std::strcmp(name, "HeroStateSwingUpdate") ? 2 : 1; }
+    // 0x1466c90 (six stores; to be replaced by the attach port's collider init).
+    void ColliderInit() override {
+        auto& c = d().collider;
+        c._owner = drv_;
+        c.stuckTime = 0;
+        c.wallPending = 0;
+        c.lineHandle = msm2::attach::kNoCollision;
+        c.lineBlockedTime = 0;
+        c.lineFraction = -1.0f;
+    }
+    void TrackerSwingConfig() override {}  // 0xf2ed10: tracker not ported
+    void TrackerSwingEnter() override {}   // 0xf32690: tracker not ported
+    const st::SwingMotionSpeedParams& SpeedParams() override {
+        return *reinterpret_cast<const st::SwingMotionSpeedParams*>(tun_->trk + 0x480);
+    }
+    const st::SwingDragItem& DragItem() override {
+        return *reinterpret_cast<const st::SwingDragItem*>(tun_->trk + 0x708);
+    }
+    float StickPolar(float* angle) override {
+        *angle = stickAngle_;
+        return std::fmin(std::hypot(pad_.lx, pad_.ly), 1.0f);
+    }
+    void MacroState() override {}
+    uint32_t TmF7d0() override { return tm().f7d0; }
+    void CacheD0Flag() override {}
+    void CameraEnter() override {}
+    void Cache2d8Mode() override {}
+    uint32_t ComponentF1c() override { return 0; }
+    uint32_t ActorHandle() override { return 1; }
+    void EnterEvent(uint32_t) override {}
+    void Subscribe(int) override {}
+
+    // ---- SwingExitEnv (CheckTransitions 0x1330070)
+
+    bool SwingTrigger(float* value) override {
+        *value = pad_.rt;
+        return true;
+    }
+    bool AssistMode() override { return false; }
+    bool HandleAlive(uint32_t) override { return true; }
+    bool ColliderLine() override { return msm2::attach::collider_line_broken(d().collider, dt_, cq_); }
+    int AutoRelease() override { return 0; }  // STAND-IN: 0x1339930 not ported yet (no automatic release)
+    bool WallHit(uint8_t hit[0x40]) override {
+        Vec3 n;
+        bool h = msm2::attach::collider_wall_hit(d().collider, cq_, &n);
+        std::memset(hit, 0, 0x40);
+        std::memcpy(hit, &n, sizeof n);
+        return h;
+    }
+    uint64_t DashTarget() override { return 0; }
+    bool DashButton() override { return false; }
+    bool LandingEnabled() override { return false; }
+    float LandingLead() override { return 0; }
+    void LandingPredict(float, float) override {}
+    bool LandingIdle(float, float) override { return false; }
+    bool RequestLandIdle(const st::LandIdleData&) override { return landReq_ = true; }
+    bool RequestLand(const st::LandData&) override { return landReq_ = true; }
+    void ProcessorFlags(uint8_t* f2e1, uint8_t* f2e2) override {
+        *f2e1 = proc_[0x2e1];
+        *f2e2 = proc_[0x2e2];
+    }
+    st::ReleaseWorld ReleaseInputs() override {
+        st::ReleaseWorld w{};
+        w.moverVel = moverVel(true);
+        w.timeInState = timeInState();
+        w.position = actorPos();
+        w.heroGravity = tun_->heroGravity;
+        w.jumpBoostPerk = std::isnan(tun_->perk) ? nullptr : &tun_->perk;
+        w.redirectEnabled = tun_->redirect;
+        w.zonesSlow = tun_->slow.data();
+        w.zonesFast = tun_->fast.data();
+        return w;
+    }
+    const st::HeroSwingConfig& SwingConfig() override { return scfg(); }
+    const st::SwingReleaseParameters& ReleaseParams() override {
+        return *reinterpret_cast<const st::SwingReleaseParameters*>(tun_->trk + st::kTrackerReleaseParams);
+    }
+    uint32_t ReleaseAnim(bool, bool, const Vec3&, float) override { return 0; }  // 0x1338120: animation only
+    uint32_t Random() override { return st::Xorshift128(rng_); }
+    float HeroGravity() override { return tun_->heroGravity; }
+    float ProcessorF210() override { return p().arc; }
+    float TimeInState() override { return timeInState(); }
+    const st::MoverStandard& Mover() override { return smover(); }
+    bool WallRun() override { return false; }
+    bool WallVault() override { return false; }
+    bool LedgeCrest(bool) override { return false; }
+    bool WallGrasp(const Vec3*, const uint8_t[0x40]) override { return false; }
+    bool AirDash(uint64_t) override { return false; }
+    bool Pickup() override { return false; }
+    bool ZipToGround() override { return false; }
+    bool Tm438() override { return false; }
+    bool Tm448() override { return false; }
+    bool WebZip() override { return false; }
+    bool WebZipEarly() override { return false; }
+    bool Swim() override { return false; }
+    bool SwingJump(const Vec3* vel, const st::SwingJumpData& data, uint32_t flags) override {
+        return st::TransitionSwingJump(tm(), *vel, data, 0xff, flags, kUp, jumpEnv_);
+    }
+    bool ChaseZip(const Vec3*, float) override { return false; }
+    bool WebYank() override { return false; }
+    bool WebLineFire() override { return false; }
+    bool WingsuitGlide(uint32_t) override { return false; }
+    bool SwingCorner() override { return false; }
+    bool Tm1c0() override { return false; }
+    bool Tm1f8() override { return false; }
+    bool PointLaunch(uint32_t) override { return false; }
+    bool Tm450() override { return false; }
+    bool Tm490() override { return false; }
+    bool Jump() override { return false; }
+
+    // ---- SwingUpdateEnv (Update 0x133bf70)
+
+    bool JumpEvent() override { return now_ - lastJump_ <= 0.05; }
+    float ArcAngle(const Vec3& worldA, const Vec3& f404, const Vec3& arcDir) override {
+        return msm2::Swing_ArcAngles(worldA, f404, arcDir, false).arc;
+    }
+    uint32_t WindowCount() override { return static_cast<uint32_t>(tun_->windows.size()); }
+    const st::SwingJumpWindow& Window(uint32_t i) override { return tun_->windows.at(i); }
+    void ColliderUpdate(float) override { msm2::attach::collider_issue(d().collider, colliderInput(), cq_); }
+    Quat PlatformYaw() override { return {0, 0, 0, 1}; }
+    void SendUpdate() override {}
+
+    // ---- SwingJumpEnv (TransitionSwingJump 0x111a4b0)
+
+    struct JumpEnv final : st::SwingJumpEnv {
+        Ported* o = nullptr;
+        uint8_t TrackerFcd0() override { return 0; }  // 0xf2fcd0: tracker not ported
+        void TrackerF32fc0() override {}
+        bool RequestSwingJump(const st::SwingJumpRequest& r) override {
+            o->jumpStore_ = r;
+            o->jumpReq_ = &o->jumpStore_;
+            return true;
+        }
+        bool HeroE38() override { return false; }
+        void JumpEvent() override {}
+    };
+
+    // ---- SwingProcEnterEnv (processor OnEnter 0x1328600)
+
+    float ArcAngles(const Vec3& pivot, const Vec3& pos, const Vec3& vel, float* tilt) override {
+        msm2::SwingArc a = msm2::Swing_ArcAngles(pivot, pos, vel, false);
+        *tilt = a.tilt;
+        return a.arc;
+    }
+    uint32_t MacroSet(uint32_t) override { return 0; }
+    void AnimRestart(uint32_t layer) override { anim_.graph().Restart(static_cast<int>(layer)); }
+    void TrackerSwingAnim(int8_t, int8_t, bool) override {}
+    void AnimSetVar(uint32_t hash, uint32_t value) override {
+        anim_.graph().SetVar(hash, __builtin_bit_cast(float, value));
+    }
+    void AnimSwingVars() override {
+        an::SwingVars(p(), 0.0f, animIn(), anim_.graph(), anim_.engine());
+    }
+    void ProcInit() override {}  // 0x132b040 (animation fields) not ported yet
+    void ActorF35206b0() override {}
+    bool AttachComponent() override { return false; }
+    void PlatformAttach() override {}
+    void PlatformDetach() override {}
+    void Obj2b0() override {}
+    bool AttachEntity() override { return false; }
+    void AttachEvent() override {}
+
+    // ---- SwingOnExitEnv (driver OnExit 0x1330b80)
+
+    void TrackerEvent(uint32_t) override {}
+    bool ReleaseMomentum(bool, float*, float*, float*, float*) override { return false; }  // 0x1338550 not ported
+    void TrackerMomentum(float, float, float, float) override {}
+    st::SwingLoopConfig LoopConfig() override {
+        st::SwingLoopConfig c;
+        std::memcpy(&c.f1028, tun_->cfg + 0x1028, 4);
+        std::memcpy(&c.f1050, tun_->cfg + 0x1050, 12);
+        return c;
+    }
+    bool NextIsJump() override { return jumpReq_ != nullptr; }
+    bool HasNext() override { return true; }
+    void TraversalConfig(float* a, float* b) override { *a = *b = 0; }
+    void RumbleA(float) override {}
+    void RumbleB(float) override {}
+    void CameraExit() override {}
+    void CameraRelease(float, float) override {}
+    bool SsmE38() override { return false; }
+    uint32_t FrameValue() override { return frame_; }
+    double Now() override { return now_; }
+    void ExitEvent() override {}
+
+    // ---- SwingProcExitEnv (processor OnExit 0x1328fd0)
+
+    void ChestOff() override {}
+    void ChestReset() override {}
+    bool NextIsForceReturn() override { return false; }
+    uint32_t AnimClip() override { return 0; }
+    bool ClipBlend(uint32_t, float*) override { return false; }
+    void AnimClipRelease(uint32_t) override {}
+    void ActorF351fc80() override {}
+    void PlatformF3533ce0() override {}
+    void AudioF5170(uint32_t) override {}
+    void AudioStop(uint32_t) override {}
+    void AudioBlend(uint32_t*, float) override {}
+    void AudioFade(uint32_t) override {}
+    void AudioStart(uint32_t*) override {}
+    void AnimRelease(uint32_t) override {}
+    void MacroClear(uint32_t) override {}
+
+    std::unique_ptr<Tuning> tun_;
+    SwingAnim& anim_;
+    alignas(16) uint8_t drv_[0x730];
+    alignas(16) uint8_t proc_[0x2f0];
+    alignas(16) uint8_t mover_[0x780] = {};
+    alignas(16) uint8_t camMgr_[0x160] = {};
+    uint8_t obj248_[8] = {};
+    uint32_t cacheD0_ = 0;
+    float obj258_ = 0;
+    uint32_t counters_[11];
+    uint32_t rng_[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};
+    Mat4 xf_{};
+    Mat4* xfp_ = nullptr;
+    Mat4 cam_{};
+    World* world_ = nullptr;
+    SyncCollisions cq_;
+    JumpEnv jumpEnv_;
+    HostHunter hunter_;
+    msm2::attach::AttachPoint point_{};
+    AirDriver air_;
+    Move move_ = Move::Fall;
+    Pad pad_{};
+    uint32_t buttons_ = 0;
+    double now_ = 0, lastJump_ = -1e9;
+    uint32_t frame_ = 0;
+    float dt_ = 1.0f / 30.0f;
+    Vec3 pos_{}, prevPos_{}, vel_{}, forward_{0, 0, 1}, disp_{};
+    Vec3 stickDir_{}, camForward_{0, 0, 1};
+    float stickMag_ = 0, stickAngle_ = 0, camYaw_ = 0, airGravity_ = kFallGravity, groundAbove_ = 100.0f;
+    bool grounded_ = false, steep_ = false, landReq_ = false;
+    msm2::SwingAction action_{};
+    int actions_ = 0;
+    st::SwingJumpRequest jumpStore_{};
+    const st::SwingJumpRequest* jumpReq_ = nullptr;
+};
+
+}  // namespace
+
+std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim) {
+    return std::make_unique<Ported>(loadTuning(tuningPath), anim);
+}
+
+}  // namespace msm2host
