@@ -85,6 +85,12 @@ Queue g_head, g_pitch, g_mode, g_control;
 bool g_probe = false;  // recording without the pp_q* hooks: those answers are 0 and the results are not counted
 uint64_t g_unanswered = 0;
 
+bool hasDump(const ts::Call& c, uint8_t phase, const char* label) {
+    for (const ts::DumpDef& d : c.hook->dumps)
+        if (d.phase == phase && d.label == label) return true;
+    return false;
+}
+
 __m128 xmm0Of(const ts::Call* c) {
     __m128 v;
     std::memcpy(&v, c->post_regs().xmm[0], 16);
@@ -137,6 +143,10 @@ int main(int argc, char** argv) {
     };
     TaskReplay tasks[] = {{"pp_desvel", pedphys::desiredVelocity, {"ped_desired_velocity"}},
                           {"pp_angvel", pedphys::desiredAngularVelocity, {"ped_desired_angular_velocity"}}};
+    ts::Checker applyCheck{"ped_apply_velocity"};
+    uint64_t applyCalls = 0, applyNoLevel = 0;
+    std::map<uint64_t, uint64_t> applyMisses;
+    std::map<std::string, std::map<uint32_t, uint64_t>> applyDiffs;
     for (int a = 1; a < argc; a++) {
         auto rec = ts::Recording::load(argv[a]);
         auto pre = rec.calls("pp_prestep");
@@ -232,6 +242,49 @@ int main(int argc, char** argv) {
                 t.check.eq_bytes({replay::region(r.rdx, 0x10), 0x10}, want, "out", g_frame);
                 t.check.eq_bytes({replay::region(r.rcx, 0x400), 0x400}, c.post_dump("task"), "task after", g_frame);
             }
+
+        // 0x1b610b0: the physics level entry of the ped's instance (level [img+0x44696b8], entries at its +0x50,
+        // 0x30 bytes each, index u16 at instance +0x18) is not recordable with the spec grammar; the replay
+        // gives it state 2 (active), so the activation branch (state 1, 0x107d180) is not tested.
+        for (const ts::Call& c : rec.calls("pp_apply")) {
+            g_frame = c.frame;
+            replay::clearMemory();
+            replay::addDumps(*c.pre);
+            const ts::Regs& r = c.pre_regs();
+            if (hasDump(c, 0, "phlevel")) {
+                uint64_t entries = ts::at<uint64_t>(c.pre_dump("phlevel"), 0x50);
+                uint64_t inst = ts::at<uint64_t>(c.pre_dump("ped"), 0x30);
+                uint16_t index = ts::at<uint16_t>(c.pre_dump("ped_inst"), 0x18);
+                std::vector<uint8_t> entry(0x30);
+                uint64_t word = inst | 2;
+                std::memcpy(entry.data() + 0x20, &word, 8);
+                replay::addRegion(entries + uint64_t(index) * 0x30, entry);
+            } else {
+                applyNoLevel++;
+            }
+            pedphys::applyVelocity(r.rcx, r.xmm_f(1), r.r8);
+            applyCalls++;
+            for (auto& [addr, n] : replay::misses()) applyMisses[addr] += n;
+            struct Obj {
+                const char* label;
+                uint64_t addr;
+                size_t size;
+            };
+            for (Obj o : {Obj{"ped", r.rcx, 0x1a00}, Obj{"collider", r.r8, 0x400},
+                          Obj{"motion_task", ts::at<uint64_t>(c.pre_dump("ped"), 0x1898), 0x400}}) {
+                if (!hasDump(c, 1, o.label)) continue;
+                auto want = c.post_dump(o.label);
+                const uint8_t* got = replay::region(o.addr, o.size);
+                applyCheck.checked++;
+                bool same = true;
+                for (uint32_t w = 0; w < o.size; w += 4)
+                    if (std::memcmp(got + w, want.data() + w, 4) != 0) {
+                        applyDiffs[o.label][w]++;
+                        same = false;
+                    }
+                if (!same) applyCheck.failed++;
+            }
+        }
     }
     std::printf("pre-steps %llu (%llu without velocity calls)\n", (unsigned long long)calls, (unsigned long long)skipped);
     for (auto& [o, n] : diffOffsets) std::printf("  ped +0x%x differs after the pre-step in %llu calls\n", o, (unsigned long long)n);
@@ -251,5 +304,20 @@ int main(int argc, char** argv) {
         }
         rc |= t.check.report() | (t.misses.empty() && t.probed == 0 ? 0 : 1);
     }
+    std::printf("pp_apply: %llu calls (%llu recorded without the physics level)\n", (unsigned long long)applyCalls,
+                (unsigned long long)applyNoLevel);
+    for (auto& [label, offs] : applyDiffs)
+        for (auto& [o, n] : offs)
+            std::printf("  %s +0x%x differs in %llu calls\n", label.c_str(), o, (unsigned long long)n);
+    for (auto& [addr, n] : applyMisses) {
+        uint64_t rel = addr - liftImageBase;
+        if (rel < 0x6000000)
+            std::printf("  read outside the recorded memory: img+0x%llx (%llu times)\n", (unsigned long long)rel,
+                        (unsigned long long)n);
+        else
+            std::printf("  read outside the recorded memory: 0x%llx (%llu times)\n", (unsigned long long)addr,
+                        (unsigned long long)n);
+    }
+    rc |= applyCheck.report() | (applyMisses.empty() && applyNoLevel == 0 ? 0 : 1);
     return rc;
 }

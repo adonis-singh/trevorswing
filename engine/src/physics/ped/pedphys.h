@@ -24,6 +24,12 @@ void desiredVelocity(uint64_t task, uint64_t out, uint64_t matrix, float dt);
 // rate) from the mover's angular velocity [ped +0x50] +0x60, the ped's heading/pitch targets and the stick.
 void desiredAngularVelocity(uint64_t task, uint64_t out, uint64_t matrix, float dt);
 
+// 0x1b610b0(ped, dt, collider), after the pre-step: the ped's velocity -> collider through CEntity::SetVelocity
+// (CPed vf +0x390, 0xc421e0), plus the gravity term from the archetype at [[ped +0x30] +0x10]. Not ported (abort):
+// the in-water branch (ped +0x1298 type 4, 0x1b60c90 and the 30-frame task 0x1713c20) and activating an
+// inactive physics object (0x107d180).
+void applyVelocity(uint64_t ped, float dt, uint64_t collider);
+
 // Called by the translations (addresses are GTA-layout object addresses as the machine code sees them).
 uint64_t motionTask(uint64_t ped);                                        // 0x1b38e00(ped, 1): ped +0x1898
 void angVel(uint64_t task, uint64_t out, uint64_t matrix, float dt);      // task vf +0x2c0, 0x18f2590
