@@ -95,11 +95,20 @@ struct WallRunMove {  // 0x478 bytes, Hero::HeroStateWallRunMoveLocal (vtable 0x
   uint8_t pad_1c4[0x14];
   WallRunStateValue anim;  // +0x1d8 animation stage state value (0x1427ce0; 0x1427500 sets 2, 0x1427620 sets 3)
   uint32_t anim_hash;  // +0x1e4 requested animation hash
-  uint8_t pad_1e8[0x4];
+  uint32_t anim_override;  // +0x1e8 0x1427ce0: replaces the stage-0 animation hash when nonzero
   uint32_t side_left;  // +0x1ec 0x1427620: side-step to the actor's -X side (message 0xbcb74ebf)
-  uint8_t pad_1f0[0x6];
+  uint32_t f1f0;  // +0x1f0 0x1427ce0 clears
+  uint8_t anim_start;  // +0x1f4 0x1427ce0 stage 0: request the entry animation
+  uint8_t anim_keep_clip;  // +0x1f5 0x1427ce0 stage 0: keep the playing clip (hash and progress)
   uint8_t f1f6;  // +0x1f6 message 0x557ddd2b
-  uint8_t pad_1f7[0x1d];
+  uint8_t pad_1f7[0x1];
+  float f1f8;  // +0x1f8 0x1427ce0: f1f6 = (f1f8 != 1e30)
+  float anim_event;  // +0x1fc 0x1424b40: first clip event time after the request time, else length - 0.03
+  float anim_range0;  // +0x200 0x1424b40: clip config range 0x54638a5f
+  float anim_range1;  // +0x204 0x1424b40: clip config range 0x3889fb34
+  float anim_range3;  // +0x208 0x1424b40: clip config range 0x4e54fa8f (< 0: 0.25, or 1e30 for flag 0)
+  float anim_range2;  // +0x20c 0x1424b40: clip config range 0x39f3330f (< 0: -1, or 1e30 for flag 0)
+  float anim_length;  // +0x210 0x1424b40: clip length (+0x400)
   uint8_t f214;  // +0x214 set by 0x1427620; Motion clears it
   uint8_t pad_215[0x3];
   float time;  // +0x218 time in the wall run, += (float)g_dt
@@ -155,7 +164,10 @@ struct WallRunMove {  // 0x478 bytes, Hero::HeroStateWallRunMoveLocal (vtable 0x
   float stick_angle;  // +0x408
   uint8_t pad_40c[0x8];
   float speed_angle;  // +0x414 radians; scales the speed target and settle rate (0x107d060 config)
-  uint8_t pad_418[0x18];
+  uint8_t pad_418[0x10];
+  float f428;  // +0x428 0x1427ce0 stage 2: wait while below 0.2
+  uint8_t f42c;  // +0x42c 0x1427ce0: stage 2 -> 5 when set, stage 5 -> 1 when clear
+  uint8_t pad_42d[0x3];
   Vec3 side_dir;  // +0x430 0x1427620: side-step direction
   float side_speed;  // +0x43c 0x1427620: side-step distance / side_time
   float side_time;  // +0x440 0x1427620: side-step duration (>= 0.25)
@@ -228,8 +240,19 @@ static_assert(offsetof(WallRunMove, to_world) == 0x144);
 static_assert(offsetof(WallRunMove, to_local) == 0x184);
 static_assert(offsetof(WallRunMove, anim) == 0x1d8);
 static_assert(offsetof(WallRunMove, anim_hash) == 0x1e4);
+static_assert(offsetof(WallRunMove, anim_override) == 0x1e8);
 static_assert(offsetof(WallRunMove, side_left) == 0x1ec);
+static_assert(offsetof(WallRunMove, f1f0) == 0x1f0);
+static_assert(offsetof(WallRunMove, anim_start) == 0x1f4);
+static_assert(offsetof(WallRunMove, anim_keep_clip) == 0x1f5);
 static_assert(offsetof(WallRunMove, f1f6) == 0x1f6);
+static_assert(offsetof(WallRunMove, f1f8) == 0x1f8);
+static_assert(offsetof(WallRunMove, anim_event) == 0x1fc);
+static_assert(offsetof(WallRunMove, anim_range0) == 0x200);
+static_assert(offsetof(WallRunMove, anim_range1) == 0x204);
+static_assert(offsetof(WallRunMove, anim_range3) == 0x208);
+static_assert(offsetof(WallRunMove, anim_range2) == 0x20c);
+static_assert(offsetof(WallRunMove, anim_length) == 0x210);
 static_assert(offsetof(WallRunMove, f214) == 0x214);
 static_assert(offsetof(WallRunMove, time) == 0x218);
 static_assert(offsetof(WallRunMove, timer220) == 0x220);
@@ -272,6 +295,8 @@ static_assert(offsetof(WallRunMove, stick_dir) == 0x3f8);
 static_assert(offsetof(WallRunMove, stick_mag) == 0x404);
 static_assert(offsetof(WallRunMove, stick_angle) == 0x408);
 static_assert(offsetof(WallRunMove, speed_angle) == 0x414);
+static_assert(offsetof(WallRunMove, f428) == 0x428);
+static_assert(offsetof(WallRunMove, f42c) == 0x42c);
 static_assert(offsetof(WallRunMove, side_dir) == 0x430);
 static_assert(offsetof(WallRunMove, side_speed) == 0x43c);
 static_assert(offsetof(WallRunMove, side_time) == 0x440);

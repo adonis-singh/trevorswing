@@ -64,6 +64,11 @@ struct OracleWorld final : WallRunWorld {
   alignas(16) WallRunSteeringAssistant assistant{};
   double entity_clock = 0;
   alignas(16) uint8_t actor[0x100] = {}, resolver[0x10] = {}, entity[0x10] = {};
+  bool has_clip = false, has_req = false;
+  alignas(16) uint8_t clip_cur[0x410] = {}, clip_req[0x410] = {}, vol[0x10] = {}, hchar[0x100] = {};
+  uint32_t n_events = 0, vol_anim = 0, req_hash = 0, o_req_hash = 0;
+  float events[4] = {}, range[4] = {};
+  bool has_vol = false;
 
   float TimeInState() override { return tis; }
   Vec3 Position() override { return pos; }
@@ -88,8 +93,59 @@ struct OracleWorld final : WallRunWorld {
     *t = entity_clock;
     return true;
   }
+  bool CurrentClip(AnimClip* c) override {
+    if (!has_clip) return false;
+    std::memcpy(&c->hash, clip_cur, 4);
+    std::memcpy(&c->length, clip_cur + 0x400, 4);
+    std::memcpy(&c->phase, clip_cur + 0x3f4, 4);
+    return true;
+  }
+  bool RequestClip(uint32_t hash, AnimClipInfo* c) override {
+    req_hash = hash;
+    if (!has_req) return false;
+    std::memcpy(&c->length, clip_req + 0x400, 4);
+    c->n_events = n_events;
+    std::memcpy(c->events, events, sizeof events);
+    std::memcpy(c->range, range, sizeof range);
+    return true;
+  }
+  uint32_t VolumeAnim() override { return has_vol ? vol_anim : 0; }
+  uint8_t HeroA0() override { return hchar[0xa0]; }
+  uint8_t HeroA8() override { return hchar[0xa8]; }
 };
 OracleWorld g_w;
+
+MSABI void* s_handle_get(void*, uint32_t* out, uint32_t) {
+  *out = 1;
+  return out;
+}
+MSABI void* s_handle_req(void*, uint32_t* out, uint32_t hash, uint32_t) {
+  g_w.o_req_hash = hash;
+  *out = 2;
+  return out;
+}
+MSABI void* s_lookup(void*, uint32_t id) {
+  if (id == 1) return g_w.has_clip ? g_w.clip_cur : nullptr;
+  if (id == 2) return g_w.has_req ? g_w.clip_req : nullptr;
+  std::abort();
+}
+MSABI uint32_t s_events(void*, void*, uint32_t hash, float* out, uint32_t max, uint32_t) {
+  if (hash != 0x3bff28c9 || max != 4) std::abort();
+  std::memcpy(out, g_w.events, 4 * g_w.n_events);
+  return g_w.n_events;
+}
+MSABI float s_range(void*, void*, uint32_t hash) {
+  switch (hash) {
+    case 0x54638a5f: return g_w.range[0];
+    case 0x3889fb34: return g_w.range[1];
+    case 0x39f3330f: return g_w.range[2];
+    case 0x4e54fa8f: return g_w.range[3];
+  }
+  std::abort();
+}
+MSABI void s_play(void*, uint32_t) {}
+MSABI void* s_vol(const void*) { return g_w.has_vol ? g_w.vol : nullptr; }
+MSABI uint32_t s_vol_anim(void*) { return g_w.vol_anim; }
 
 MSABI float s_tis(void*) { return g_w.tis; }
 MSABI const Vec3* s_pos(void*) { return &g_w.pos; }
@@ -326,6 +382,74 @@ int main(int argc, char** argv) {
     }
     static const char* names[] = {"0x142a110", "0x1429e50", "0x1427620"};
     k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), names[i % 3], i);
+  }
+
+  // 0x1427ce0 animation stages with 0x1424b40, 0x1427500, 0x3676890.
+  o.exe.patch_jump(0x28d2480, (const void*)&s_handle_get);
+  o.exe.patch_jump(0x28ce180, (const void*)&s_handle_req);
+  o.exe.patch_jump(0x28b6720, (const void*)&s_lookup);
+  o.exe.patch_jump(0x3256bd0, (const void*)&s_events);
+  o.exe.patch_jump(0x3257000, (const void*)&s_range);
+  o.exe.patch_jump(0x28cc150, (const void*)&s_play);
+  o.exe.patch_jump(0x145e650, (const void*)&s_vol);
+  o.exe.patch_jump(0x145eaf0, (const void*)&s_vol_anim);
+  auto o_anim = o.fn<MSABI void (*)(void*)>(0x1427ce0);
+  {
+    uint64_t p = (uint64_t)g_w.hchar;
+    std::memcpy(mcache + 0x50, &p, 8);
+  }
+  static const uint32_t hashes[] = {0xf5b6c18d, 0xf0be60c6, 0xfb9fcee, 0x3397cc6a, 0x12345678};
+  for (int i = 0; i < n; ++i) {
+    OracleWorld& w = g_w;
+    w.clock_34588b0 = r.uni(0, 1000);
+    w.entity_live = r.chance(50);
+    w.entity_clock = r.uni(0, 1000);
+    o.exe.ref<double>(0xc10e6e0) = r.uni(0, 1000);
+    o.exe.ref<double>(0xc10e6f8) = r.uni(0, 1000);
+    w.has_clip = r.chance(80);
+    uint32_t ch = r.chance(30) ? 0 : hashes[r.next() % 5];
+    float len = r.chance(5) ? r.any(3) : r.uni(0, 3), phase = r.chance(5) ? r.any(1) : r.uni(0, 1);
+    std::memcpy(w.clip_cur, &ch, 4);
+    std::memcpy(w.clip_cur + 0x400, &len, 4);
+    std::memcpy(w.clip_cur + 0x3f4, &phase, 4);
+    w.has_req = r.chance(80);
+    float rlen = r.chance(5) ? r.any(3) : r.uni(0, 3);
+    std::memcpy(w.clip_req + 0x400, &rlen, 4);
+    w.n_events = uint32_t(r.next() % 5);
+    for (float& e : w.events) e = r.chance(5) ? r.any(3) : r.uni(-1, 3);
+    for (float& e : w.range) e = r.chance(5) ? r.any(3) : r.uni(-1, 3);
+    w.has_vol = r.chance(50);
+    w.vol_anim = r.chance(30) ? 0 : uint32_t(r.next());
+    w.hchar[0xa0] = uint8_t(r.next());
+    w.hchar[0xa8] = uint8_t(r.next());
+    w.req_hash = w.o_req_hash = 0;
+
+    alignas(16) WallRunMove a, b;
+    fill_driver(r, a);
+    a.actor = (uint64_t)w.actor;
+    a.cache = (uint64_t)mcache;
+    a.anim.value = uint8_t(r.next() % 7);
+    a.anim.flags = uint8_t(r.next());
+    a.anim.time = r.uni(0, 1000);
+    if (r.chance(30)) a.anim.time = float(o.exe.ref<double>(0xc10e6e0)) - r.uni(0, 1);
+    a.anim_start = r.chance(70);
+    a.anim_keep_clip = r.chance(50);
+    a.anim_override = r.chance(70) ? 0 : hashes[r.next() % 5];
+    a.anim_hash = r.chance(50) ? ch : hashes[r.next() % 5];
+    a.anim_event = r.chance(5) ? r.any(3) : r.uni(0, 3);
+    a.f214 = r.chance(30);
+    a.f1f8 = r.chance(40) ? 1e30f : r.any(10);
+    a.f42c = r.chance(50);
+    a.f428 = r.chance(5) ? r.any(1) : r.uni(0, 0.4f);
+    float up = r.chance(40) ? r.uni(0.97f, 1.0f) : r.uni(-1, 1);
+    a.vel_dir = r.chance(70) ? Vec3{r.uni(-1, 1), up, r.uni(-1, 1)} : Vec3{r.any(1), r.any(1), r.any(1)};
+    a.normal = r.chance(70) ? Norm({r.uni(-1, 1), 0.0f, r.uni(-1, 1)}) : Vec3{r.any(1), r.any(1), r.any(1)};
+    a.w2a4 = {r.uni(-40, 40), r.uni(-40, 40), r.uni(-40, 40)};
+    b = a;
+    o_anim(&a);
+    Anim(b, w);
+    k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), "0x1427ce0", i);
+    k.eq_bytes(span_of(&w.req_hash, 4), span_of(&w.o_req_hash, 4), "0x1427ce0 requested hash", i);
   }
   return k.report();
 }

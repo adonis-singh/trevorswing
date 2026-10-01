@@ -4,17 +4,20 @@
 
 namespace msm2::wallrun {
 
-void SetStateValue(WallRunStateValue& sv, uint8_t v, WallRunWorld& w) {
-  float t;
+static float StateClock(const WallRunStateValue& sv, WallRunWorld& w) {
   double e;
-  if (sv.flags & 2)
-    t = w.Clock34588b0();
-  else if (sv.flags & 4)
-    t = float(w.Now6f8());
-  else if ((sv.flags & 8) && w.EntityClock(sv.handle, &e))
-    t = float(e);
-  else
-    t = float(w.Now());
+  if (sv.flags & 2) return w.Clock34588b0();
+  if (sv.flags & 4) return float(w.Now6f8());
+  if ((sv.flags & 8) && w.EntityClock(sv.handle, &e)) return float(e);
+  return float(w.Now());
+}
+
+float StateAge(const WallRunStateValue& sv, WallRunWorld& w) {
+  return float(fmax_sse(sf(StateClock(sv, w)) - sf(sv.time), sf(0.0f)));
+}
+
+void SetStateValue(WallRunStateValue& sv, uint8_t v, WallRunWorld& w) {
+  float t = StateClock(sv, w);
   if (sv.value != v) sv.prev = sv.value;
   sv.flags |= 1;
   sv.time = t;

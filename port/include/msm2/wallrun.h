@@ -8,6 +8,20 @@
 
 namespace msm2::wallrun {
 
+// Animation clip fields read through EntityRegistry_Lookup 0x28b6720(0x14ba9da60, handle).
+struct AnimClip {
+  uint32_t hash;   // +0x0
+  float length;    // +0x400
+  float phase;     // +0x3f4
+};
+// What 0x1424b40 reads from the clip found for a requested hash.
+struct AnimClipInfo {
+  float length;          // +0x400
+  uint32_t n_events;     // 0x3256bd0(actor, clip, 0x3bff28c9, out, 4, 0), <= 4
+  float events[4];
+  float range[4];        // EntityConfig_Range(actor, clip, 0x54638a5f / 0x3889fb34 / 0x39f3330f / 0x4e54fa8f)
+};
+
 // Engine state and queries the wall run reads (answered by the host, or replayed from a recording).
 struct WallRunWorld {
   virtual float TimeInState() = 0;                    // 0x3673d70(this)
@@ -23,10 +37,25 @@ struct WallRunWorld {
   virtual double Now() = 0;                           // img+0xc10e6e0
   virtual double Now6f8() = 0;                        // img+0xc10e6f8
   virtual bool EntityClock(uint32_t handle, double* t) = 0;  // 0x28a8970(handle) != 0, then 0x28a5340
+  // Animation (hchar = [cache+0x50]).
+  virtual bool CurrentClip(AnimClip* c) = 0;           // 0x28d2480(hchar+0x70) -> 0x28b6720; false: no clip
+  // 0x28ce180(hchar, hash) -> 0x28b6720; when found, fills c and plays it (0x28cc150).
+  virtual bool RequestClip(uint32_t hash, AnimClipInfo* c) = 0;
+  virtual uint32_t VolumeAnim() = 0;                   // 0x145eaf0(0x145e650(Position())); 0 without a volume
+  virtual uint8_t HeroA0() = 0;                        // byte hchar+0xa0
+  virtual uint8_t HeroA8() = 0;                        // byte hchar+0xa8
 };
 
 // 0x3676910 StateValue::Set(sv, v).
 void SetStateValue(WallRunStateValue& sv, uint8_t v, WallRunWorld& w);
+// 0x3676890: max(clock - sv.time, 0).
+float StateAge(const WallRunStateValue& sv, WallRunWorld& w);
+// 0x1424b40(this, hash, t, flag): look up and play the clip; event/range/length fields. False: no clip.
+bool RequestAnim(WallRunMove& d, uint32_t hash, float t, bool flag, WallRunWorld& w);
+// 0x1427500: anim_hash = the volume's animation or 0x3397cc6a, anim stage 2.
+void AnimLoop(WallRunMove& d, WallRunWorld& w);
+// 0x1427ce0: animation stage machine (stages 0..5 of d.anim).
+void Anim(WallRunMove& d, WallRunWorld& w);
 // 0xf656a0(assistant, &dir, &amount, &f35c, &f360): false when |f364| <= 1e-4 (outputs untouched).
 bool ReadAssistant(const WallRunSteeringAssistant& c, Vec3* dir, float* amount, float* f35c, float* f360);
 // 0x1427620(this, &dir, amount, gap): side-step setup and anim state 3.
