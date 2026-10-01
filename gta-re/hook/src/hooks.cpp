@@ -172,6 +172,7 @@ struct Pending {
     Hook* hook;
     uint64_t ret;
     uint64_t seq;
+    bool record;  // the pre call was recorded: record the post call too
     Ctx entry;
 };
 struct Shadow {
@@ -275,17 +276,27 @@ static bool when_holds(const Hook* h, const Ctx& c) {
     return false;
 }
 
-static void keep_values(const Hook* h, const Ctx& c) {
-    for (auto& [s, e] : h->keep) {
+static void keep_values(const std::vector<std::pair<ValueSet*, std::vector<Term>*>>& keep, const Ctx& c,
+                        const Ctx& entry) {
+    for (auto& [s, e] : keep) {
         uint64_t a;
-        if (!eval_expr(*e, c, c, &a) || !a || in_set(s, a)) continue;
+        if (!eval_expr(*e, c, entry, &a) || !a || in_set(s, a)) continue;
         s->v[(uint32_t)(InterlockedIncrement(&s->next) - 1) % 64] = (LONG64)a;
+    }
+}
+
+static void drop_values(const Hook* h, const Ctx& c) {
+    for (auto& [s, e] : h->drop) {
+        uint64_t a;
+        if (!eval_expr(*e, c, c, &a) || !a) continue;
+        for (auto& v : s->v) InterlockedCompareExchange64(&v, 0, (LONG64)a);
     }
 }
 
 extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
     if (!from_callers(h, *(uint64_t*)c->gpr[4]) || !when_holds(h, *c)) return h->trampoline;
-    keep_values(h, *c);
+    keep_values(h->keep, *c, *c);
+    drop_values(h, *c);
     uint64_t seq = (uint64_t)InterlockedIncrement64(&h->calls);
     if (h->frame) {
         uint8_t dt[64];
@@ -300,19 +311,22 @@ extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
         }
         on_frame_tick(dt, dt_len);
     }
-    if (!rec_active() || (h->sample && seq % h->sample) || !take_slot(h)) return h->trampoline;
-    rec_call(*h, 0, seq, *c, *c);
-    if (g_hold == h) {
-        g_held_seq = seq;
-        while (g_hold == h) Sleep(1);
-        g_held_seq = 0;
+    const bool record = rec_active() && !(h->sample && seq % h->sample) && take_slot(h);
+    if (record) {
+        rec_call(*h, 0, seq, *c, *c);
+        if (g_hold == h) {
+            g_held_seq = seq;
+            while (g_hold == h) Sleep(1);
+            g_held_seq = 0;
+        }
     }
-    if (has_post(h)) {
+    if ((record && has_post(h)) || !h->keep_post.empty()) {
         Shadow* s = shadow();
         if (s->n == 256) fatal("shadow stack overflow in hook %s", h->name.c_str());
         Pending& p = s->e[s->n++];
         p.hook = h;
         p.seq = seq;
+        p.record = record && has_post(h);
         p.entry = *c;
         uint64_t* ret = (uint64_t*)c->gpr[4];
         p.ret = *ret;
@@ -325,7 +339,8 @@ extern "C" uint64_t ts_on_post(Ctx* c) {
     Shadow* s = shadow();
     if (s->n == 0) fatal("shadow stack underflow");
     Pending& p = s->e[--s->n];
-    if (rec_active()) rec_call(*p.hook, 1, p.seq, *c, p.entry);
+    keep_values(p.hook->keep_post, *c, p.entry);
+    if (p.record && rec_active()) rec_call(*p.hook, 1, p.seq, *c, p.entry);
     return p.ret;
 }
 
@@ -356,6 +371,8 @@ static void* make_thunk(Hook* h) {
 //                                   lines: any one holds)
 //   keep <set> <expr>               each call passing the filters adds the expression's value at entry to <set>
 //                                   (the last 64 distinct values, shared by name across hooks and specs)
+//   keep_post <set> <expr>          the same at the call's return (@reg: the register at entry)
+//   drop <set> <expr>               each call passing the filters removes the expression's value at entry from <set>
 //   graph <label> <expr> <size> <depth> <max_pages>
 //                                   pre dump of the 4 KB pages of [expr, expr+size) and of every page reachable from
 //                                   them through 8-byte values that point into readable heap or the image's
@@ -464,14 +481,16 @@ int load_spec(const std::string& path) {
             } else {
                 fatal("%s:%d: expected when <expr> == <expr> or when <expr> in <set>", path.c_str(), lineno);
             }
-        } else if (w == "keep") {
-            if (fresh.empty()) fatal("%s:%d: keep before any hook", path.c_str(), lineno);
+        } else if (w == "keep" || w == "keep_post" || w == "drop") {
+            if (fresh.empty()) fatal("%s:%d: %s before any hook", path.c_str(), lineno, w.c_str());
+            if (fresh.back()->frame) fatal("%s:%d: %s on a frame hook", path.c_str(), lineno, w.c_str());
             std::string set, rest;
             ls >> set;
             std::getline(ls, rest);
             if (set.empty() || rest.find_first_not_of(' ') == std::string::npos)
-                fatal("%s:%d: expected keep <set> <expr>", path.c_str(), lineno);
-            fresh.back()->keep.push_back({value_set(set), parse_expr(rest)});
+                fatal("%s:%d: expected %s <set> <expr>", path.c_str(), lineno, w.c_str());
+            (w == "keep" ? fresh.back()->keep : w == "keep_post" ? fresh.back()->keep_post : fresh.back()->drop)
+                .push_back({value_set(set), parse_expr(rest)});
         } else if (w == "graph") {
             if (fresh.empty()) fatal("%s:%d: graph before any hook", path.c_str(), lineno);
             std::vector<std::string> tok;

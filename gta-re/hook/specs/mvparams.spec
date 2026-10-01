@@ -12,7 +12,7 @@ hook mv_float 162d380
   when [rcx-0x150] == [[img+0x434a958]+8]
   when [rcx-0x118] == [[img+0x434a958]+8]
   when [rcx-0x98] == [[img+0x434a958]+8]
-  when rcx in helpers
+  when [rcx+0x10] in nps
   pre regs
   pre ret rsp 8
   pre id rdx 4
@@ -48,7 +48,7 @@ hook mv_flag 162d430
   when [rcx-0x150] == [[img+0x434a958]+8]
   when [rcx-0x118] == [[img+0x434a958]+8]
   when [rcx-0x98] == [[img+0x434a958]+8]
-  when rcx in helpers
+  when [rcx+0x10] in nps
   pre regs
   pre ret rsp 8
   pre id r8 4
@@ -117,7 +117,7 @@ hook mv_trig 1615400
   when [rcx-0x150] == [[img+0x434a958]+8]
   when [rcx-0x118] == [[img+0x434a958]+8]
   when [rcx-0x98] == [[img+0x434a958]+8]
-  when rcx in helpers
+  when [rcx+0x10] in nps
   pre regs
   pre ret rsp 8
   pre id rdx 4
@@ -147,7 +147,7 @@ hook mv_getfloat 16157e0
 hook mv_clip 162d2c0
   when [rcx-0x120] == [[img+0x434a958]+8]
   when [rcx-0x98] == [[img+0x434a958]+8]
-  when rcx in helpers
+  when [rcx+0x10] in nps
   pre regs
   pre ret rsp 8
   pre id r8 4
@@ -197,7 +197,7 @@ hook mv_pair 16154b0
   when [rcx-0x150] == [[img+0x434a958]+8]
   when [rcx-0x118] == [[img+0x434a958]+8]
   when [rcx-0x98] == [[img+0x434a958]+8]
-  when rcx in helpers
+  when [rcx+0x10] in nps
   pre regs
   pre ret rsp 8
   pre id rdx 4
@@ -219,11 +219,12 @@ hook mv_tasknet 1171d60
 
 # A task's move network helper creates the player ped's network player (helper +0x10) of a network definition
 # (id = joaat of the .mrf name): 0x162d250(helper, ped, &id), and 0x162d150(helper, ped, ...) with generictask
-# (id at .data 0x44c2374), which then sets it as the ped's task network. The helpers go into the set `helpers`:
-# the parameter hooks record every call on them, whichever task drives them.
+# (id at .data 0x44c2374), which then sets it as the ped's task network. The new network players go into the set
+# `nps` until their destructor 0x15e1c90 (vtable .rdata 0x2699910) runs: the parameter hooks record every call on a
+# helper that holds one, whichever task drives it.
 hook mv_create 162d250
   when rdx == [[img+0x434a958]+8]
-  keep helpers rcx
+  keep_post nps [@rcx+0x10]
   pre regs
   pre ret rsp 8
   pre id r8 4
@@ -231,11 +232,16 @@ hook mv_create 162d250
   max_calls_per_frame 16
 hook mv_create_generic 162d150
   when rdx == [[img+0x434a958]+8]
-  keep helpers rcx
+  keep_post nps [@rcx+0x10]
   pre regs
   pre ret rsp 8
   pre id img+0x44c2374 4
   post np @rcx+0x10 8
+  max_calls_per_frame 16
+hook mv_np_free 15e1c90
+  when rcx in nps
+  drop nps rcx
+  pre regs
   max_calls_per_frame 16
 hook mv_secondarynet 1172cc0
   pre regs

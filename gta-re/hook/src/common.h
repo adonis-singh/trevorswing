@@ -51,8 +51,9 @@ struct Hook {
     std::vector<std::pair<std::vector<Term>*, std::vector<Term>*>> when;
     // spec 'when a in <set>' lines: also calls where a evaluates at entry to a value of the set
     std::vector<std::pair<std::vector<Term>*, struct ValueSet*>> when_in;
-    // spec 'keep <set> <expr>': each call that passes the filters adds the value at entry to the set
-    std::vector<std::pair<struct ValueSet*, std::vector<Term>*>> keep;
+    // spec 'keep <set> <expr>' / 'keep_post' / 'drop': each call that passes the filters adds the value at entry /
+    // at return to the set, or removes the value at entry from it
+    std::vector<std::pair<struct ValueSet*, std::vector<Term>*>> keep, keep_post, drop;
 };
 
 // A named set of the last 64 distinct values kept by hooks ('keep'), read by other hooks' 'when a in <set>'.

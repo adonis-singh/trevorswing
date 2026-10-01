@@ -47,8 +47,11 @@ one hook per address. Plus:
                                      several when lines, calls where any of them holds
     when <expr> in <set>             ... or where the expression is a value kept in <set>
     keep <set> <expr>                each call that passes the filters adds the expression's value at entry to
-                                     <set> (the last 64 distinct values; one set per name across all specs), e.g.
-                                     the player's move helpers in mvparams.spec mv_create
+                                     <set> (the last 64 distinct values; one set per name across all specs)
+    keep_post <set> <expr>           the same at the call's return (`@reg` is the register at entry), e.g. the
+                                     player's new network players in mvparams.spec mv_create
+    drop <set> <expr>                each call that passes the filters removes the value at entry from <set>
+                                     (mvparams.spec mv_np_free, the network player destructor)
 
 
     watch <label> <expr> <size>      <size> bytes at <expr>, read at every frame tick without any code hook
