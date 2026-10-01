@@ -64,6 +64,8 @@ struct ZipFrame {
     bool jumpState;                   // the hero has a HeroStateJumpLocal driver (targeting +0x23f)
     bool groundActive;                // MoverStandard +0x460: ground under the hero (zip ground clamp)
     float groundHeight;               // MoverStandard +0x398
+    bool contactSet;                  // MoverStandard +0x2a8: a wall contact (normal at +0x290) is set
+    float contactHeight;              // MoverStandard +0x288: its height, a cap on the zip ceiling probe
 };
 
 // Hero states as the re-zip manager sees them (HTM 0x11396f0 -> 0x1162000 on every state change).

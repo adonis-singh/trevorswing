@@ -372,7 +372,7 @@ Vec3 HostZip::motion(const ZipFrame& f, World& w) {
     Impl& m = *m_;
     m.q.world = &w;
     m.f = &f;
-    z::ProbeInputs in{f.hero, static_cast<float>(f.now - m.enter), 0, 0};
+    z::ProbeInputs in{f.hero, static_cast<float>(f.now - m.enter), f.contactSet, f.contactHeight};
     z::UpdateProbes(m.d, in, m);
     const z::GroundClamp g{f.groundActive, f.groundHeight, f.hero.r[3].y};
     // STAND-IN: no root motion (+0x1bd zips move without the clip's displacement).

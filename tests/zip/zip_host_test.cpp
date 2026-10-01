@@ -9,10 +9,10 @@
 // HostZip's constructor and is chained.
 //
 // Host inputs the GTA host does not produce yet (macro bits of unhosted states, the tracker state, wall plane,
-// mover plane, aim assist, mover mode 1, slingshot aim, the registered zip points the cone search finds) come
-// from the recording and are counted. Inputs HostZip does not model are counted, not skipped (a mismatch after
-// one of them is expected): hits the fallback rejects (flags 0 or bit 8), hits with an entity id, the HTM and
-// AirTrick2 context queries, the mover +0x2a8 height limit, volume heights, manager state classes outside
+// mover plane, aim assist, mover mode 1, slingshot aim, the mover wall contact height, the registered zip points
+// the cone search finds) come from the recording and are counted. Inputs HostZip does not model are counted, not
+// skipped (a mismatch after one of them is expected): hits the fallback rejects (flags 0 or bit 8), hits with an
+// entity id, the HTM and AirTrick2 context queries, volume heights, manager state classes outside
 // ZipState, and the zip point component 0xb2188d0 on the ground entity.
 #include <algorithm>
 #include <deque>
@@ -57,7 +57,7 @@ void eq_proc(ts::Checker& chk, const WebZipProc& got, std::span<const uint8_t> w
 }
 
 struct Unmodelled {
-  uint64_t rng_moved = 0, rejected = 0, entity = 0, macro = 0, mover_plane = 0, htm = 0, aim_assist = 0, cam68 = 0, m716 = 0, comp = 0, tracker = 0, mover2a8 = 0, volume = 0, state_class = 0, zip_points = 0, zip_comp = 0,
+  uint64_t rng_moved = 0, rejected = 0, entity = 0, macro = 0, mover_plane = 0, htm = 0, aim_assist = 0, cam68 = 0, m716 = 0, comp = 0, tracker = 0, contact = 0, volume = 0, state_class = 0, zip_points = 0, zip_comp = 0,
            mgr_args = 0, lock = 0, floor = 0, numeric = 0;
 };
 
@@ -352,7 +352,9 @@ int main(int argc, char** argv) {
           tis = state::TimeInState(zt::load<state::ActorClock>(c.pre_dump("aclock")),
                                    ts::at<double>(c.pre_dump("gtime"), 0), ts::at<double>(c.pre_dump("drv"), 0xe0));
           auto mv = c.pre_dump("mover");
-          if (ts::at<uint8_t>(mv, 0x2a8 - 0x288)) um.mover2a8++;
+          f.contactSet = ts::at<uint8_t>(mv, 0x2a8 - 0x288) != 0;
+          f.contactHeight = ts::at<float>(mv, 0);
+          um.contact += f.contactSet;
           if (const ts::Call* v = zt::inner(rec, vols, c); v && zt::inner(rec, volhs, c)) um.volume++;
           if (const ts::Call* cm = zt::inner(rec, cams, c)) f.camera = zt::load<Mat4>(cm->post_dump("m"));
           w.expect.clear();
@@ -471,8 +473,10 @@ int main(int argc, char** argv) {
           const TargetingCtx& t = z.targeting();
           const uint8_t* raw = (const uint8_t*)&t;
           auto want = c.post_dump("ctx");
-          tg.eq_bytes({raw + (0x234 - 0x40), 0x16}, want.subspan(0x234 - 0x214, 0x16), "context flags", c.frame);
-          if (!t.f237) tg.eq_bytes({raw + (0x214 - 0x40), 0x18}, want.subspan(0, 0x18), "plane", c.frame);
+          // +0x249..+0x24b are never written, and the plane only on frames with +0x235/+0x237/+0x238: the game's
+          // context starts as uncleared heap memory.
+          tg.eq_bytes({raw + (0x234 - 0x40), 0x15}, want.subspan(0x234 - 0x214, 0x15), "context flags", c.frame);
+          if (t.f235 || t.f238) tg.eq_bytes({raw + (0x214 - 0x40), 0x18}, want.subspan(0, 0x18), "plane", c.frame);
           tg.eq_bytes({raw + (0x22c - 0x40), 8}, want.subspan(0x22c - 0x214, 8), "+0x22c config", c.frame);
           if (numeric) {
             um.numeric++;
@@ -504,18 +508,19 @@ int main(int argc, char** argv) {
               (unsigned long long)nframes, (unsigned long long)nstart, (unsigned long long)nzip,
               (unsigned long long)nexit, (unsigned long long)nmotion);
   std::printf("recorded, not produced by the GTA host yet: context macro bits %llu, aim assist %llu, tracker state "
-              "%llu, mover mode 1 %llu, slingshot aim %llu, mover plane %llu, zip points %llu frames\n",
+              "%llu, mover mode 1 %llu, slingshot aim %llu, mover plane %llu, mover wall contact %llu, zip points %llu "
+              "frames\n",
               (unsigned long long)um.macro, (unsigned long long)um.aim_assist, (unsigned long long)um.tracker,
               (unsigned long long)um.m716, (unsigned long long)um.cam68, (unsigned long long)um.mover_plane,
-              (unsigned long long)um.zip_points);
+              (unsigned long long)um.contact, (unsigned long long)um.zip_points);
   std::printf("context head/tail checked on %llu frames; ability lock held %llu, height actor %llu\n",
               (unsigned long long)um.numeric, (unsigned long long)um.lock, (unsigned long long)um.floor);
   std::printf("engine RNG moved by other systems before %llu fallbacks\n", (unsigned long long)um.rng_moved);
   std::printf("unmodelled inputs: rejected hits %llu, hit entity ids %llu, htm %llu, "
-              "AirTrick2 %llu, mover +0x2a8 %llu, "
+              "AirTrick2 %llu, "
               "volume heights %llu, state classes %llu, manager args %llu, zip point components %llu\n",
               (unsigned long long)um.rejected, (unsigned long long)um.entity, (unsigned long long)um.htm,
-              (unsigned long long)um.comp, (unsigned long long)um.mover2a8, (unsigned long long)um.volume,
+              (unsigned long long)um.comp, (unsigned long long)um.volume,
               (unsigned long long)um.state_class, (unsigned long long)um.mgr_args,
               (unsigned long long)um.zip_comp);
   return q.report() | st.report() | zp.report() | tg.report();
