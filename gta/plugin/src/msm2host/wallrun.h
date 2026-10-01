@@ -41,7 +41,6 @@
 // swim, run, idle) decline.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
-#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -89,12 +88,10 @@ struct WallRunTuning {
     msm2::WallRunSteeringAssistant assistant;
     float refreshPeriod;
     uint32_t jumpTypeId;
-    std::map<uint32_t, msm2::wallrun::AnimClipInfo> clips;
     alignas(16) msm2::wallrun::WallRunJumpLocal jumpDrv;
     msm2::wallrun::WallRunJumpEnterRequest jumpReq;
     alignas(16) msm2::wallrun::WallRunJumpRemote jumpProc;
     msm2::WallRunEnterRequest reentryReq;
-    std::map<uint32_t, std::array<float, 2>> jumpClips;  // by anim: ranges 0x4ca735f3, 0x85074850
     alignas(16) msm2::wallrun::WallRunToLedgeLocal toLedgeDrv;
     alignas(16) msm2::wallrun::WallRunToLedgeRemote toLedgeProc;
     uint32_t toLedgeTypeId;

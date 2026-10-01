@@ -12,7 +12,7 @@
 // HeroStateWallRunToLedge, on the hero graph's ToLedge clip, until the exit to JumpOverLedge. A fifth run crawls up
 // the face: the crawl's TransitionWallRun (flags 0x200) asks for HeroStateWallCrawlToWallRun, the probe runs on
 // that state's basis, and its vf22 re-enters the wall run.
-// Usage: wallrun_host <tuning .twr> <buttons .tbc> <box ledge .tslp> <overhang ledge .tslp> <hero graph dir>
+// Usage: wallrun_host <tuning .tswr5> <buttons .tbc> <box ledge .tslp> <overhang ledge .tslp> <hero graph dir>
 //        (the ledge files from tests/wallrun/gen_box_ledge.py, the graph from data/anim/graph)
 #include <stdexcept>
 #include <string>
@@ -388,7 +388,7 @@ int main(int argc, char** argv) {
   BoxWorld boxes;
   boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, {{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
   if (argc != 6) {
-    std::fprintf(stderr, "usage: wallrun_host wallrun.twr buttons.tbc box.tslp overhang.tslp "
+    std::fprintf(stderr, "usage: wallrun_host wallrun.tswr5 buttons.tbc box.tslp overhang.tslp "
                          "(tests/wallrun/gen_box_ledge.py) graph_dir\n");
     return 2;
   }

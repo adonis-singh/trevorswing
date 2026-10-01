@@ -39,7 +39,7 @@ target_include_directories(wallrun_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}
 add_test(NAME wallrun_box_ledge COMMAND ${PROJECT_SOURCE_DIR}/volumes/.venv/bin/python
          ${CMAKE_CURRENT_SOURCE_DIR}/gen_box_ledge.py ${CMAKE_CURRENT_BINARY_DIR})
 set_tests_properties(wallrun_box_ledge PROPERTIES FIXTURES_SETUP wallrun_box)
-add_test(NAME wallrun_host COMMAND wallrun_host ${PROJECT_SOURCE_DIR}/data/gta/tuning/wallrun.twr
+add_test(NAME wallrun_host COMMAND wallrun_host ${PROJECT_SOURCE_DIR}/data/gta/tuning/wallrun.tswr5
          ${PROJECT_SOURCE_DIR}/data/gta/tuning/buttons.tbc ${CMAKE_CURRENT_BINARY_DIR}/wallrun_box.tslp
          ${CMAKE_CURRENT_BINARY_DIR}/wallrun_overhang.tslp ${PROJECT_SOURCE_DIR}/data/anim/graph)
 set_tests_properties(wallrun_host PROPERTIES FIXTURES_REQUIRED wallrun_box)

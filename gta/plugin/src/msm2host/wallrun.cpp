@@ -61,7 +61,7 @@ std::unique_ptr<WallRunTuning> loadWallRunTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSWR0004", 8) != 0) throw std::runtime_error("bad wall run tuning magic " + path);
+    if (std::memcmp(magic, "TSWR0005", 8) != 0) throw std::runtime_error("bad wall run tuning magic " + path);
     auto t = std::make_unique<WallRunTuning>();
     take(&t->drv, sizeof t->drv);
     take(&t->req, sizeof t->req);
@@ -89,22 +89,10 @@ std::unique_ptr<WallRunTuning> loadWallRunTuning(const std::string& path) {
     take(&t->assistant, sizeof t->assistant);
     take(&t->refreshPeriod, 4);
     take(&t->jumpTypeId, 4);
-    for (uint32_t n = u32(); n--;) {
-        const uint32_t hash = u32();
-        wr::AnimClipInfo& c = t->clips[hash];
-        take(&c.length, 4);
-        take(&c.n_events, 4);
-        take(c.events, sizeof c.events);
-        take(c.range, sizeof c.range);
-    }
     take(&t->jumpDrv, sizeof t->jumpDrv);
     take(&t->jumpReq, sizeof t->jumpReq);
     take(&t->jumpProc, sizeof t->jumpProc);
     take(&t->reentryReq, sizeof t->reentryReq);
-    for (uint32_t n = u32(); n--;) {
-        const uint32_t anim = u32();
-        take(t->jumpClips[anim].data(), 8);
-    }
     take(&t->toLedgeDrv, sizeof t->toLedgeDrv);
     take(&t->toLedgeProc, sizeof t->toLedgeProc);
     take(&t->toLedgeTypeId, 4);
