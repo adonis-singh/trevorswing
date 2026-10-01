@@ -206,6 +206,36 @@ Evidence: the oracle runs the five originals after Move OnExit on the same drive
 lock (unused), the basis ref/normalize variants (B.r0/r2 only reach the result on the camera path, where the 0.95
 branch cannot be taken, and BasisFromDirY renormalizes), and two flip boundaries (NaN, exact zero dot).
 
+## Perch (analysed, not ported)
+
+PerchLocal (0x220): +0x1e8 perch entity handle (0x34d2e50(data+0x24)), +0x1ec handle from message [0xba66928]
+(callback 0x13f2d80 copies msg+0x138), +0x1f0/+0x1fc camera points in entity space (0x35361d0), +0x208/+0x20c aim
+yaw t and velocity, +0x210/+0x214 pitch t and velocity, +0x218 stick hold time, +0x21c flags (1 aim settled, 2 aim
+reset, 4 data+0x56 bit 1 (input mode: 0xb633c0([cache+0x230], 4), [cache+0x60] vf+0x50(0x26, 2, 0)), 8 exit
+camera blend, 0x10 data+0x56 bit 0, 0x20 camera blend done). Transition data: +0x24 handle, +0x2c point, +0x38
+normal, +0x54 type (0 / 3 / 6 / 4..5 / other choose the camera target 0x105ea80 on HeroCameraManager), +0x56 bits.
+- Batch A 0x13f27d0: dt' = 0x13dc500(d, dt*ts) = dt*ts / (.data 0x9f97430 * ts); aim 0x13f2de0(d, dt'); base
+  motion; +0x218 += dt' while stickMag > 0.04, else 0.
+- Aim 0x13f2de0: camera manager row 2 into actor space (Inverse 0x3b4cd0 of the actor 3x3), yaw = Atan2(x, z),
+  pitch = Atan2(y, |xz|) (robust len, s*z and x*s); |yaw| > 2.35619: clear bit 1, yaw = p = 0; else p = pitch *
+  -1/pi. Targets Sat((yaw + pi/2)/pi), Sat(p + 0.5). Bit 2: take them directly; else SpringStep 0x3113210 with
+  (-1.2, -10, 15) before settling, (-8, -5, 50) after. Settled (bit 1) when both are within 0.02 and not past
+  2.356. Message 0x3cb31d7d = +0x208, 0x3ecc7218 = +0x210 to [driver+0xf8], SendMessage 0x3678bf0.
+- Batch B 0x13f28c0: phase-B message (look, stickMag, +0x208, +0x210) when TimeSinceMessage > 0.1 or TimeInState
+  == 0, then vf20 CameraFade. No state callback, wall update or look set.
+- OnEnter 0x13f19f0: base OnEnter; +0x208 = +0x210 = 0.5 (velocities 0), flags = (flags & 0xd6) | 2 | data+0x56
+  bits; +0x218 = 0; [cache+0xd0] +0x744 &= ~0x5015; subscription 0x29b9ef0(callback 0x13f2d80, key [0xba66928]);
+  look target [cache+0x2c8] 0x1097cd0(data+0x38, data+0x2c, handle); camera manager setup by type, the points
+  +0x1f0/+0x1fc, camera +0x3a8 0xf7c1c0/0xf7e5f0, [cache+0x2f8] 0x33ddd60(BasisFromDirY), input mode for bit 4,
+  subscription (0x13f2bd0, key [0xba5b4d0], 0x10101).
+- CheckTransitions 0x13f2080: TM 0x113df90; HeroStateWallCrawlPerch component (0xb25b030): 0x13f0030 (+0x228 or
+  TimeInState past its +0x21c times), 0x13f0e90 (its +0x104 3x3 times +0x1b0); slots +0x4d0, +0x260/+0x450,
+  +0x3e0(0x1008), +0x5b0, +0x4c8, +0x728, +0x290, +0x6c0 (with the 0x394bc0 bone distance and 0xfa5300), +0x2d8 /
+  +0x2e0 (sets bit 8), then a stick (0x144e060) driven +0x500 when +0x218 > 0.2 with an idle input or bit 0x10.
+- OnExit 0x13f2670: camera manager mode 3/1 for ProximityPickup, else 0x105eb10 and (unless next is
+  WallCrawlFireLocal) 0xf7e040(+0x3a8); bit 8: 0xf7def0(+0x3a8, -0.8, -16, 2); 0x1097ca0 look, 0x33dd5b0
+  [cache+0x2f8], input mode off (0x13f2b00), base OnExit.
+
 ## Not ported yet
 
 The other states, TransitionWallCrawlEnter,
