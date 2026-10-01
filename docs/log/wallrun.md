@@ -176,5 +176,11 @@
   the face) and leaves with a type 0x14 jump; with the stick pulled back, A jumps off the face (dir 0.08, 0,
   -1.00) two frames after the tap (the jump slot's 0.05 s press delay). 10 checks, 0 mismatches. MSM2 takes no
   wall jump running up with the stick into the wall or idle (TransitionJump's dot and 0.02 gates).
-- STAND-INs added: halve action 0xcf8dea56 not passed (HostTmInput has no binding; it read "not held" on all 590
-  calls of dev/harness-stick2), ActionHeld(0x5f911068, bound to B) through the slot's down state.
+- Two input stand-ins (halve action, ActionHeld on B) were removed after @abilities' 8bfdd68: the stick passes
+  kMoveSlow 0xcf8dea56, ActionHeld is HostTmInput::analogAbove(hash, 0).
+- TransitionWallRunJump 0x1129240 ported (e836fc2): wallrun_wrjump_oracle 600,000 checks, 0 mismatches, 15/15
+  mutations caught (exact 0.7 stick-gate boundary cases added). Ledge near (h < clamp(1.5 v, 8, 20)): top crest
+  (HTM +0x608 0x1129d30, HeroStateWallRunTopCrest); far: HeroStateWallRunJump request, launch velocity
+  2k * normal + (0, a, 0) with a = max(v + 1, 20), k = 2 / ((h - (3 LinearStep(v, 10, 20) + 6)) / a). The ledge is
+  the wall probe's contour 1 result (W+0x1b74), which the host never fills (contour issue 0xf55ff0 not ported), so
+  the host's CheckTransitions runs the transition and it declines.
