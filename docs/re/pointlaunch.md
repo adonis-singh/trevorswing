@@ -418,6 +418,53 @@ scaled by `Sat((ty - hy - 2) * 0.166667)` when `+0x454`); `+0x42c` reduced for a
 `step = fmin((+0x434 + +0x424 - +0x42c) * dt, dist)`; `disp = dir * step` -> Move 0x119e880. No
 gravity: a straight line at `+0x424` m/s that stops exactly on the point.
 
+## 5b. Processor OnEnter vf11 0x1399e70 `(proc, td)` (ported: `port/launch/proc_enter.cpp`, test `launch_penter`)
+
+Order: State_OnEnter 0x3673ab0; `+0x300 = HandleId(td+0x48)`, `+0x100 = HandleId(td+0x24)`; LocalPoint,
+ForcedFacing, Bone, LedgeT, LedgeOffset and the 8 clip ids from td `+0x2c..+0x7c`; flags from td
+`+0x82/+0x83/+0x84` (`+0x504 = !+0x505 && (F82 & 0xfe || F83 & 1)`); Substate = td `+0x81`; `+0x244` =
+hero component 0xb262970 `+0x1c`; Planted = 0; vf26, vf44, vf43, vf27; 0x119f190 (platform);
+`+0x514` = both entities have the same nonzero mover 0x35357e0; ObjFlags from F82 (4, 0x80 -> 0x80000;
+2 -> 0x100000; 0x20 -> 0x4000; 0x40 -> 0x14000) and `[[p+0xf0]+0xa8]` vf+0x50(flags); hero signal
+vf+0x50(0x27, 2, 0); 0x119e1c0; `+0x50f` = mover `+0x154` bit 18 (cleared); 0xf32d80; 0x139ed80;
+CustomActor; messages 0xd95f02d8 / 0x80ed63d4; LiftFeet with `+0x500`; vf30; `+0x501`: tracker flag;
+0xba4e20 on the path component; hero component 0xb255cb0 vf+0xa0.
+
+- vf26 0x139b260: TargetWorld = entity world 0x3967b0 (identity without), TargetInv = Inverse. With the
+  path component 0xae9d900: LocalPoint = PointWorld(curve, LedgeT) rotated by TargetInv's 3x3 only (no
+  translation), TargetLocal row 3 = (LocalPoint, 1). Same world/inverse for `+0x300` into `+0x304/+0x344`.
+- vf44 0x139e040: PlantedWorld = PlantedHero * PlantInv.
+- vf43 0x139d5d0: no entity: Target = BasisFromDirPos(LocalPoint, ForcedFacing, Y). Entity with a curve
+  and LedgeT != 1e30 (NaN counts as 1e30): ledge point + LedgeOffset * dir, dir = hero forward minus its
+  component along the entity up W.r1, or with `+0x4ff`/`+0x500` the XZ direction of hero row 1/2
+  (`|y| < 0.7`) negated when the ledge is 0..0.5 ahead of it; with the hero-to-ledge vector across the
+  up longer than 0.01, dir = Norm of it, or LedgeFacing `+0x43c` when that is not all-zero (0x13a5190,
+  1e-4); basis up = W.r1. Otherwise row 3 = LocalPoint through TargetWorld with translation. Then
+  CustomPointLaunch (not ported) and ForcedFacing (rotated by TargetWorld, projected off the up). TargetLocal
+  = Target * TargetInv. The bone locator branch (Bone >= 0, component 0xc24ffc0, 0x36a8730) is not ported.
+- vf27 0x139b4d0: WorldPoint = (TargetWorld row 3 + LocalPoint) rotated by TargetWorld (the translation is
+  rotated too), WorldFacing, Target = TargetLocal * TargetWorld, PlantedHero = PlantedWorld * PlantWorld,
+  ExitDir = ExitDirLocal rotated.
+- 0x139ed80: field defaults (IntroTime 0.3/0.4, `+0x49c`, FlyMaxT 1e30, EventTime 0.1, RangeTime 0.15,
+  EventMode 3 or 1), Restart, graph bools 0xe205dc76/0x65df552d, then per clip (instance 0x28b6720 of
+  0x28ce180): Intro2 duration -> `+0x490`; Intro range 0x3bff28c9 -> IntroMaxT; Approach2 duration and
+  range 0x54638a5f (else 0.9 duration) -> AlignEnd; Fly duration -> ZipTime, ranges 0x430d2232 (< 0: 0.1),
+  0xafea2dde, 0x4ca735f3, 0x3425fd39, root length 0x28cbd40 -> `+0x4b4`; Planted duration, ranges,
+  PlantMinT 0.01 or event 0x9716c2cb time with its payload window clip. "Missing range" tests are `jae`
+  (NaN takes the fallback). vf29 0x139b950 on Intro2/Approach/Approach2/Fly: event 0xc2b52c3b (time,
+  payload +0x138 mode, +0x164 data) and range 0x430d2232. Window min 0x139e770; event/range clip
+  defaults; Restart; ZipAnimVars; IntroStart, IntroNext or StartFlying (+ ArrivePlanted); tail PlayRate.
+- 0x13a1060: Request(PhaseIntro, -1); m = PlantedWorld * PlantWorld; yaw var 0xddb2b88c = Sat(angle
+  from -Y to m.r2, 2pi - it when m.r2 is behind BasisFromDir(XZ of m.r1)) * 1/2pi); with `+0x4ff`
+  "Surface_Angle" 0xc725ab73 = (Sat(1 - atan2(m.r1.y, |m.r1.xz|) * 2/pi) + 1) / 2.
+- vf30 0x139baf0: with ForcedFacing zero and (`+0x500` or `+0x4ff` with PhaseIntro), a curve longer than 1
+  and the ledge point less than 2 m from the hero on XZ (d): n = XZ normal of the curve tangent (through
+  the curve matrix), flipped to face hero row 2 (`+0x500`) or row 1; u = Norm(d) (n when |d| < 0.003);
+  along = |d . tangent|. If |d . n| < 0.5 and (along < 1 or |n . u| > 0.4): FaceTargetForward =
+  RootBackward = UseTargetForward = 1, LedgeFacing = SlerpDir(-n, u, Sat((along - 0.5) * 0.4)), vf43
+  again. Then if UseTargetForward is clear: UseTargetForward = pitch from the actor to Target row 3 *
+  -57.2958 < -50 (`!(x >= -50)`).
+
 ## 6. Entry: TM_TransitionPointLaunch 0x111cb10 (ported: `port/launch/tm.cpp`, test `launch_tm`)
 
 `TM_TransitionPointLaunch(TM, flags, arg3)` (HeroTransitionManager) runs every frame (hook `tm_pointlaunch`).

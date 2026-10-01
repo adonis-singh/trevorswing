@@ -62,6 +62,17 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   launch_warp 1,439 updates + 5 inits 951,981 checks 0 mismatches, launch_flight 0; launch_proc on l18 lacks
   the later hooks. dev/launch-19 (`zsh data/tmp/rec_launch19.sh`, l19.txt) has all hooks: run launch_proc,
   launch_warp, launch_flight on it and fix mismatches. Then HostLaunch.
+- 06:30 state. dev/launch-19: launch_proc 926,001 checks, launch_warp 3,750,690, 0 mismatches. Processor
+  OnEnter vf11 0x1399e70 ported (eebb079, port/launch/proc_enter.cpp, EnterEngine in
+  msm2/launch_proc_enter.h; decoded in pointlaunch.md section 5b). Test launch_penter
+  (tests/launch/penter_test.cpp, pe_* hooks, shared Replay in tests/launch/proc_replay.h) compares the
+  processor byte for byte after each part: dev/launch-20 26,028 checks, 0 mismatches. Unchecked: IntroStart
+  (0 calls), vf30 curve branch (0 calls), ZipAnimVars SetVars (anim.spec not recorded); vf43 bone locator and
+  CustomPointLaunch abort. c40ad7c: launch.spec uses pr_wrange/pr_fdone again (limit 8 per address), so
+  dev/launch-20 lacks them for launch_proc/launch_penter; dev/launch-21 (`zsh data/tmp/rec_launch21.sh`,
+  l21.txt, queued on the msm2 lock) re-checks. Next: HostLaunch in gta/plugin/src/msm2host/launch.{h,cpp}
+  (TM, driver OnEnter, ProcOnEnter, perch-issue's driver API, BatchStep), test tests/launch/launch_host_test.cpp;
+  swing-host's PointLaunch() slots (ported.cpp:1186, air.cpp:113) get a diff, not an edit.
 - Then: the sub-motions reached (13a3e40, 13a4630, 13a4310, 13a2330, 139e660), vf34 0x139c7c0 and vf32
   0x139c090 as code, batch A 0x139e0e0; HostLaunch. perch-issue owns the driver side (board 04:00).
 - Earlier next steps: run `launch_post`, `launch_segment`, `launch_gather` on dev/launch-13; then the test set re-record
