@@ -191,3 +191,10 @@
   frame whose host state is not "gta".
 - 193212: Jump 94/93, Swing 130/130; host jump vxy 0.17 m/s vs Peter 6.82 (vertical 10.6 vs 11.3), so Trevor
   swings from above his start and lands back on the roof. swing_jump_chain died at script 2449 on camera mode 2.
+
+## 2026-10-01 20:00 — All three configs (sbs-20261001-194240, plugin d0d87442)
+
+- 9273be3c: run plays the pad only to the window end (camera mode 2 faults past it stopped the session twice).
+- high_swings MSM2/host: Jump 94/94, Swing 130/130, wall run 201/211, TopCrest/over_ledge 298/298, ground 386/379.
+- Gaps (board 20:00): ground jump straight up; TopCrest exit vz +47.1 vs Peter vy +12.7 / vh 12; wall run clip is
+  the swing kick.
