@@ -273,6 +273,7 @@ extern "C" void* ts_on_pre(Hook* first, Ctx* c) {
     uint64_t caller = real_ret(*ret);
     for (Hook* h = first; h; h = h->next) {
         if (!from_callers(h, caller)) continue;
+        if (h->watch_expr) watch_on_call(h, *c);
         uint64_t seq = (uint64_t)InterlockedIncrement64(&h->calls);
         if (!rec_active() || !take_slot(h)) continue;
         rec_call(*h, 0, seq, *c, *c);
@@ -321,6 +322,7 @@ static void* make_thunk(Hook* h) {
 //   dt <expr> <size>                (frame hooks) frame delta time bytes, stored in FRAME records
 //   max_calls_per_frame <n>         record only the first n calls of the hook in each frame
 //   callers <lo>-<hi> ...           count and record only calls whose return address RVA is in one of the ranges
+//   watch <expr> <len>              hardware write watchpoint on <expr> at the hook's first call (watch.cpp)
 // Up to 16 hooks (different names) can share an address; each keeps its own dumps, counters and filters.
 int load_spec(const std::string& path) {
     static bool inited = false;
@@ -380,6 +382,12 @@ int load_spec(const std::string& path) {
                 h->callers.push_back({lo, hi});
             }
             if (h->callers.empty()) fatal("%s:%d: callers without ranges", path.c_str(), lineno);
+        } else if (w == "watch") {
+            if (fresh.empty()) fatal("%s:%d: watch before any hook", path.c_str(), lineno);
+            std::string expr, len;
+            if (!(ls >> expr >> len)) fatal("%s:%d: expected watch <expr> <len>", path.c_str(), lineno);
+            fresh.back()->watch_expr = parse_expr(expr);
+            watch_set(fresh.back(), (uint32_t)strtoul(len.c_str(), nullptr, 0));
         } else if (w == "pre" || w == "post" || w == "dt") {
             if (fresh.empty()) fatal("%s:%d: dump before any hook", path.c_str(), lineno);
             Hook* h = fresh.back();

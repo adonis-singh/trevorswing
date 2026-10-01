@@ -365,7 +365,7 @@ def merge_specs(paths):
     same RVA, frame flag and max_calls_per_frame; dump lines are combined, exact duplicates dropped, and
     two different dumps with the same phase and label are an error. `callers` ranges are combined; if any
     file hooks the function without `callers`, the merged hook records all calls. Hooks with different
-    names may share an RVA (the DLL chains them). Global directives must agree."""
+    names may share an RVA (the DLL chains them). Global directives must agree. At most one `watch`."""
     glob, hooks = {}, {}
     for p in paths:
         cur = None
@@ -381,7 +381,7 @@ def merge_specs(paths):
             elif w == "hook":
                 name, rva, flag = line[1], int(line[2], 16), line[3:] == ["frame"]
                 assert len(line) == 3 or flag, f"{where}: bad hook line"
-                cur = hooks.setdefault(name, {"name": name, "rva": rva, "frame": flag, "max": None, "dumps": {},
+                cur = hooks.setdefault(name, {"name": name, "rva": rva, "frame": flag, "max": None, "watch": None, "dumps": {},
                                               "callers": set(), "all_callers": False, "where": where})
                 assert (cur["rva"], cur["frame"]) == (rva, flag), \
                     f"{where}: hook {name} {rva:x} conflicts with hook {name} {cur['rva']:x} at {cur['where']}"
@@ -392,6 +392,10 @@ def merge_specs(paths):
                 v = int(line[1])
                 assert cur["max"] in (None, v), f"{where}: max_calls_per_frame {v} vs {cur['max']}"
                 cur["max"] = v
+            elif w == "watch":
+                v = " ".join(line[1:])
+                assert cur["watch"] in (None, v), f"{where}: watch {v!r} vs {cur['watch']!r}"
+                cur["watch"] = v
             elif w in ("pre", "post", "dt"):
                 key = (w, "regs" if line[1:] == ["regs"] else line[1] if w != "dt" else "dt")
                 text = " ".join(line)
@@ -402,11 +406,15 @@ def merge_specs(paths):
         for h, callers in occ:
             h["all_callers"] |= not callers
             h["callers"] |= callers
+    watched = [h["name"] for h in hooks.values() if h["watch"]]
+    assert len(watched) <= 1, f"more than one watch (DR0 only): {watched}"
     out = [glob[k] for k in ("frame_source", "frame_dt") if k in glob]
     for h in hooks.values():
         out.append(f"hook {h['name']} {h['rva']:x}" + (" frame" if h["frame"] else ""))
         if h["max"]:
             out.append(f"  max_calls_per_frame {h['max']}")
+        if h["watch"]:
+            out.append(f"  watch {h['watch']}")
         if not h["all_callers"]:
             out.append("  callers " + " ".join(f"{lo:x}-{hi:x}" for lo, hi in sorted(h["callers"])))
         out += [f"  {d}" for d in h["dumps"].values()]
@@ -444,6 +452,21 @@ def hook_fatal():
 
 class HookFatal(RuntimeError):
     """The game exited because the hook DLL hit a FATAL error (e.g. a hook that cannot be installed)."""
+
+
+def watch_summary(c):
+    """The hook's `watch` report as {"addr", "sites": [{rva, count, frames, value, callers}], "changes"}, None
+    without a watch. The rva is the instruction after the write; value changes are in the hook log."""
+    r = c.cmd("watch").split()
+    if r[1:] == ["none"]:
+        return None
+    kv = dict(x.split("=", 1) for x in r[1:])
+    sites = []
+    for s in filter(None, kv["sites"].split(",")):
+        rva, count, frames, value, callers = s.split(":")
+        sites.append({"rva": rva, "count": int(count), "frames": frames, "value": value,
+                      "callers": callers.split("<")})
+    return {"addr": kv["addr"], "sites": sites, "changes": int(kv["changes"])}
 
 
 def hook_calls(c):
@@ -529,6 +552,7 @@ def _record_run(c, out, session, save, pad, specs, stall, hero, cap, syncs, shot
         c.cmd("stall 0")
     frames = int(c.cmd("rec_stop").split()[1])
     calls1 = hook_calls(c)
+    watch = watch_summary(c)
     if cap:
         syncs.append(V.clock_sync(c))
         cap.send_signal(signal.SIGINT)
@@ -553,6 +577,8 @@ def _record_run(c, out, session, save, pad, specs, stall, hero, cap, syncs, shot
         "rec_bytes": (out / "rec.bin").stat().st_size,
         "uncalled_hooks": uncalled, "hooks": hooks,
     }
+    if watch:
+        meta["watch"] = watch
     if cap:
         def packets(f):
             return int(sh("ffprobe", "-v", "error", "-count_packets", "-select_streams", "v", "-show_entries",

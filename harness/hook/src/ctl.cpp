@@ -15,6 +15,7 @@
 //   probe                                 -> real XInputGetState results for pads 0-3
 //   stats                                 -> pad status and per-hook call counts
 //   calls                                 -> ok <hook>=<calls since install> ...
+//   watch                                 -> ok none | ok addr=... sites=... changes=<n>  (see watch.cpp)
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
@@ -100,6 +101,7 @@ static std::string handle(const std::string& line) {
         stall_set(period, ms);
         return "ok";
     }
+    if (cmd == "watch") return watch_report();
     if (cmd == "calls") {
         std::string r = "ok";
         for (Hook* h : hooks_snapshot()) r += " " + h->name + "=" + std::to_string((long long)h->calls);

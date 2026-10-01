@@ -45,6 +45,7 @@ struct Hook {
     uint32_t max_per_frame;  // spec 'max_calls_per_frame': record at most this many calls per frame, 0 = all
     volatile LONG64 window;  // (frame << 16) | calls recorded in that frame
     std::vector<std::pair<uint64_t, uint64_t>> callers;  // spec 'callers': return address RVA ranges [lo, hi), empty = all
+    std::vector<Term>* watch_expr;  // spec 'watch': address evaluated at the first call, nullptr = none
     Hook* next;  // next hook installed at the same address (all share the first one's detour)
 };
 
@@ -92,6 +93,11 @@ void scan_on_frame();
 void scan_dt(int frames, int stall_ms);  // blocks until done
 void stall_set(uint64_t period, const std::vector<int>& ms);  // period 0 = off
 void stall_on_frame(uint64_t frame);
+
+// ---- watch.cpp
+void watch_set(const Hook* h, uint32_t len);          // at spec load; one watch per game
+void watch_on_call(const Hook* h, const Ctx& c);      // arms the watch at the watch hook's first call
+std::string watch_report();
 
 // ---- ctl.cpp
 void ctl_start(int port);

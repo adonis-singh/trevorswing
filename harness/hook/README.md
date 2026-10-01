@@ -49,6 +49,12 @@ must treat the hooks of one address as one group.
                                      frame hooks. A return address inside another hook's trampoline (a
                                      call relocated by a mid-function hook) is mapped back to the
                                      original call site, here and in recorded return addresses.
+      watch <expr> <len 1|2|4|8>     hardware write watchpoint (DR0, one per game): at the hook's first
+                                     call (that passes `callers`) <expr> is evaluated; then every write to
+                                     it on any thread is recorded with the address of the instruction
+                                     AFTER the write, 4 callers, frame and new value. ctl `watch` reports
+                                     the writing sites (msm2.py record stores them as session.json
+                                     "watch") and logs each value change with its frame to hook.log.
 
 Address expressions: `atom (('+'|'-') number)*` where an atom is a register (`rcx`, `r8`, ...), `@reg`
 (the register's value at function entry, for post dumps), `img` (runtime image base), or `[expr]`
