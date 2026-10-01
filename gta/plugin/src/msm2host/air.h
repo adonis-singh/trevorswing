@@ -116,6 +116,9 @@ public:
     virtual bool wingsuitGlide(uint32_t flags, const float* arg, uint32_t anim) = 0;
     // HTM +0x400 TM_TransitionPointLaunch(flags, 0); true when HeroStateZipToPointLaunch was requested.
     virtual bool pointLaunch(uint32_t flags) = 0;
+    // HTM +0x408 vf129(0) (HostZip::crest): which transition it requested.
+    enum class Crest { None, LedgeCrest, PointLaunch, Sling };
+    virtual Crest ledgeCrest() = 0;
 };
 
 // Objects outside the driver that the OnEnters write. Air time 0xb24710c and facing blend 0xb247134 live in
@@ -208,7 +211,7 @@ protected:
 
 class AirDriver {
 public:
-    enum class Result { None, Swing, Land, Zip, Glide, PointLaunch };
+    enum class Result { None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest };
     struct Motion {
         Vec3 disp;    // displacement this frame
         Vec3 facing;  // horizontal, unit

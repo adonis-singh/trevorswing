@@ -18,6 +18,7 @@
 #include "msm2/abilities_web_wings.h"
 #include "msm2/ability_lock.h"
 #include "msm2/attach_collider.h"
+#include "msm2/buttons.h"
 #include "msm2/input.h"
 #include "msm2/launch_gate.h"
 #include "msm2/launch_gather.h"
@@ -29,6 +30,7 @@
 #include "msm2/tracker_frame.h"
 #include "msm2/tracker_timers.h"
 #include "msm2/tracker_update.h"
+#include "msm2/zip_ledge_crest.h"
 #include "msm2/zip_target.h"
 #include "perch.h"
 #include "perks.h"
@@ -250,6 +252,7 @@ public:
         jumpEnv_.o = this;
         launchHost_.o = this;
         zipHost_.o = this;
+        crestHost_.o = this;
         trackerUpdateHost_.o = this;
         trackerHost_.o = this;
         timersHost_.o = this;
@@ -342,6 +345,7 @@ public:
         else if (move_ == Move::Zip) zipFrame();
         else if (move_ == Move::Glide) glideFrame(dt);
         else if (move_ == Move::LaunchPull) launchFrame();
+        else if (move_ == Move::LedgeCrest) ledgeCrestFrame();
         else airFrame(dt);
         // MSM2 runs the HTM batch update 0x113cf10 and the tracker frame update 0xf348e0 after the hero state's motion.
         const bool jumpState = !grounded_ && (move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
@@ -689,6 +693,10 @@ private:
             launchEnter();
             return;
         }
+        if (r == AirDriver::Result::LedgeCrest) {
+            ledgeCrestEnter();
+            return;
+        }
         airMotion();
     }
 
@@ -714,6 +722,15 @@ private:
         return wings_.start(tm(), flags, arg, anim, f, *this);
     }
     bool pointLaunch(uint32_t flags) override { return launchStart(flags, 0); }
+    AirHooks::Crest ledgeCrest() override {
+        switch (crest(false)) {
+            case HostZip::Crest::None: return AirHooks::Crest::None;
+            case HostZip::Crest::LedgeCrest: return AirHooks::Crest::LedgeCrest;
+            case HostZip::Crest::PointLaunch: return AirHooks::Crest::PointLaunch;
+            case HostZip::Crest::Sling: return AirHooks::Crest::Sling;
+        }
+        throw std::logic_error("vf129 result");
+    }
 
     // TransitionSwing accepted: HeroStateSwing transition data (0x13296d0 + 0x132c1a0, world attach: entity-local
     // = world), then the driver's and the processor's OnEnter. From the glide's CheckTransitions the OnEnter waits
@@ -799,6 +816,10 @@ private:
             launchEnter();
             return;
         }
+        if (crestReq_) {
+            ledgeCrestEnter();
+            return;
+        }
         if (move_ == Move::Zip) {
             zipMotion();
             return;
@@ -855,7 +876,7 @@ private:
         f.macro = macro();
         f.moverMode = 2;
         f.swingState = move_ == Move::Swing;
-        f.jumpState = move_ != Move::Swing && move_ != Move::Zip && move_ != Move::LaunchPull;
+        f.jumpState = move_ != Move::Swing && move_ != Move::Zip && move_ != Move::LaunchPull && move_ != Move::LedgeCrest;
         if (f.swingState) {
             f.swingAttach = msm2::Swing_WorldAttachA(d());
             f.swingFloor = d().floor_h;
@@ -887,6 +908,10 @@ private:
     void zipFrame() {
         jumpReq_ = nullptr;
         if (zip_.check(zipFrameIn(), zipHost_)) {
+            if (crestReq_) {
+                ledgeCrestEnter();
+                return;
+            }
             if (!jumpReq_) throw std::runtime_error("web zip ended without its exit jump");
             move_ = Move::SwingJump;
             afterZip_ = true;
@@ -907,6 +932,85 @@ private:
         const msm2::ledge::Hunter& h = perch_.hunter();
         zip_.target(f, *world_, zipPoints_, {h.lists[2], uint32_t(h.count[2]), &zipLedges_});
     }
+
+    // ---- ledge crest (HTM vf129 0x111d9d0 over the zip targeting's perch record: HeroStateLedgeCrest, the
+    // AutoLaunchSling zip or the point launch; HeroStateLedgeCrest ends in HeroStateJump type 0x2c)
+
+    // A granted sling is running as the zip when this returns; a granted ledge crest is left in crestReq_ for the
+    // caller's ledgeCrestEnter, a point launch for its launchEnter.
+    HostZip::Crest crest(bool arg) {
+        const uint8_t* tmb = reinterpret_cast<const uint8_t*>(&tm());
+        const CrestFrame c{arg,  tmb[0x7ff], st::TmGet<uint32_t>(tm(), 0x7c4), st::TmGet<double>(tm(), 0xa90),
+                           now_, tm().heroVel.x, tm().heroVel.z};
+        const HostZip::Crest r = zip_.crest(c, zipFrameIn(), crestHost_, *world_);
+        if (r == HostZip::Crest::Sling) {
+            move_ = Move::Zip;
+            air_.stateChanged(now_);
+            zip_.stateChanged(ZipState::Sling);
+        }
+        return r;
+    }
+
+    void ledgeCrestEnter() {
+        crestReq_ = false;
+        move_ = Move::LedgeCrest;
+        afterZip_ = false;
+        air_.stateChanged(now_);
+        zip_.stateChanged(ZipState::LedgeCrest);
+        ledgeCrest_.enter(crestHost_.td, xf_, crestHost_);
+        ledgeCrestMotion();
+    }
+
+    void ledgeCrestFrame() {
+        if (!ledgeCrest_.check(actorPos(), crestHost_)) {
+            ledgeCrestMotion();
+            return;
+        }
+        ledgeCrest_.exit(tracker(), trackerHost_);
+        move_ = Move::LaunchAir;
+        zip_.stateChanged(ZipState::Jump);
+        air_.enterJumpData(msm2::zip::kLedgeCrestJumpType, crestJump_, airFrame());
+        airMotion();
+    }
+
+    void ledgeCrestMotion() {
+        float m74, m78;
+        std::memcpy(&m74, mover_ + 0x74, 4);
+        std::memcpy(&m78, mover_ + 0x78, 4);
+        disp_ = ledgeCrest_.motion(dt_, xf_, m74, m78, crestHost_);
+        const Vec3 f = ledgeCrest_.facing();
+        forward_ = normalized(Vec3{f.x, 0, f.z});
+        setActor(pos_, forward_);
+    }
+
+    struct CrestHostImpl final : ZipCrestLedges {
+        using ZipCrestLedges::ZipCrestLedges;
+        Ported* o = nullptr;
+        uint8_t td[0x54] = {};
+        bool SwingHeld() override {
+            return msm2::input::ButtonHeld(o->input_->cache(), kActSwing, 0.2f, -1.0f, false, false, o->input_->now());
+        }
+        bool LedgeCrest(const uint8_t (&t)[0x54]) override {
+            std::memcpy(td, t, sizeof td);
+            o->crestReq_ = true;
+            return true;
+        }
+        bool PointLaunch() override { return o->launchStart(0x601, 0); }
+        // STAND-IN: the recorded type-0x2c jump data (the point launch's) for the base 0x12dec80 + 0x12df2d0.
+        bool RequestJump(const msm2::zip::LedgeCrestJump& j) override {
+            st::FallData& d = o->crestJump_;
+            d = o->air_.jumpTemplate(msm2::zip::kLedgeCrestJumpType);
+            d.dir = j.dir;
+            d.vy = j.vy;
+            d.hspeed = j.hspeed;
+            d.gravity = j.gravity;
+            d.anim = j.anim;
+            d.jumpGravity = msm2::zip::kLedgeCrestJump64;
+            d.f74 = msm2::zip::kLedgeCrestJump74;
+            d.f78 = msm2::zip::kLedgeCrestJump78;
+            return true;
+        }
+    };
 
     struct ZipHostImpl final : ZipHost {
         Ported* o = nullptr;
@@ -1340,6 +1444,7 @@ private:
             case Move::SwingJump: return "swing_jump";
             case Move::Zip: return "zip";
             case Move::Glide: return "glide";
+            case Move::LedgeCrest: return "ledge_crest";
             case Move::LaunchPull: return "point_launch";
             case Move::LaunchAir: return "launch_jump";
             default: return "?";
@@ -1533,7 +1638,11 @@ private:
     const st::MoverStandard& Mover() override { return smover(); }
     bool WallRun() override { return false; }
     bool WallVault() override { return false; }
-    bool LedgeCrest(bool) override { return false; }
+    bool LedgeCrest(bool arg) override {
+        const HostZip::Crest c = crest(arg);
+        if (c == HostZip::Crest::PointLaunch) launchReq_ = true;
+        return c != HostZip::Crest::None;
+    }
     bool WallGrasp(const Vec3*, const uint8_t[0x40]) override { return false; }
     bool AirDash(uint64_t) override { return false; }
     bool Pickup() override { return false; }
@@ -1741,6 +1850,10 @@ private:
     std::unique_ptr<tslp::LedgeWorld> ledges_;
     HostPerch perch_;
     ZipLedgeWorld zipLedges_{*ledges_, perch_.components()};
+    CrestHostImpl crestHost_{zip_, zipLedges_};
+    HostLedgeCrest ledgeCrest_;
+    bool crestReq_ = false;   // vf129 or the sling requested HeroStateLedgeCrest (td in crestHost_)
+    st::FallData crestJump_{};  // the ledge crest's HeroStateJump request
     HostLaunch launch_;
     LaunchHostImpl launchHost_;
     LaunchFrame launchIn_{};                   // this frame's launch inputs (start, check, motion, then batch B)

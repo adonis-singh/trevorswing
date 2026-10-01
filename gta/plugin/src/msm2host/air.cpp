@@ -145,7 +145,15 @@ public:
     bool ChaseZip(const Vec3&, float) override { return false; }
     bool WallRun(uint32_t) override { return false; }
     bool Tm658(const Vec3&) override { return false; }
-    bool LedgeCrest() override { return false; }
+    bool LedgeCrest() override {
+        switch (h_.ledgeCrest()) {
+            case AirHooks::Crest::None: return false;
+            case AirHooks::Crest::LedgeCrest: result = AirDriver::Result::LedgeCrest; return true;
+            case AirHooks::Crest::PointLaunch: result = AirDriver::Result::PointLaunch; return true;
+            case AirHooks::Crest::Sling: result = AirDriver::Result::Zip; return true;
+        }
+        throw std::logic_error("vf129 result");
+    }
     bool Slipstream() override { return false; }
     bool Swing(const SwingRequest& p) override { return TransitionSwing(*tm, *clk, &p, *this); }
     bool GroundJump(bool, const Vec3*) override { return false; }
