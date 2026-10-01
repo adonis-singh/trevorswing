@@ -122,8 +122,8 @@ lifted/1df8970.inc; ambient_audio.cpp runs it on GTA-layout memory with the game
 tse::audio::gAmbient (12 regions at their GTA offsets). Cut to an AmbientHost (tse/ambient_audio.h): dat151 and
 dat15 object lookups, game variables, categories, sound creation / prepare / built-in parameters / variables,
 dynamic wave slots, bank state, environment groups, scene creation and stop, the positioned zone list, the
-height map, the heap. Dropped: the replay recorder calls, the environment group inits 0xa917e0 / 0x93f540 (the
-host returns initialised groups), critical sections. Replay playback (0x3e31acc = 2, 0x2e4290) traps.
+height map, the heap. Dropped: the replay recorder calls, the environment group init 0xa917e0 (the host returns
+initialised groups; 0x93f540, which sets group +0xf4 = 0xfffcffff after it, is translated), critical sections. Replay playback (0x3e31acc = 2, 0x2e4290) traps.
 
 Oracle tse_ambient_audio_oracle (engine/tests/ambient_audio_oracle.cpp): the exe's 0x1df8970 and the translation
 on one arena, zones built by the exe's constructor 0x1dfedb0, 1-3 zones per case: in half the cases random zone
@@ -170,11 +170,27 @@ lookup patched to the arena; the original 0xa99780 restored for Init so the rule
 1,394 rules (476 with a dynamic bank), 1,458 shore lines. Runtime-pointer globals the update reaches are zeroed or
 faked (curve-instance registry 0x3fa3278, pools 0x444af80, script requests 0x43528c0, the player's audio entity
 [0x3f85340], [0x3d73c30] with empty lists). Each case: a listener in a shore line's bounds, near a game zone or
-anywhere, both matrices, a random clock, audio RNG and over-water flag, 1-30 frames. Per frame the exe runs, then
+anywhere, both matrices, a random clock, audio RNG and over-water flag, 1-30 frames; in half the cases the player
+ped [[0x434a958]+8] with player info +0x10a8 and, in some, a vehicle (+0x240 -> +0x1530, type +0x28 = 3), 1-8
+script emitter requests per frame in the double buffer (entity + buffer * 0x1800 + 0x110, 0x30 each, count
++0x4510 + buffer * 4, buffer = ~[+0x4518] & 1; hash 0x7e44f582 on the player's vehicle goes to 0x957340), and
+in a quarter a tracked script slot (+0x3110, 128 x 0x28, object name SCRIPT_TRACKED_SOUND). Per frame the exe runs, then
 the translation from the same saved state; arena, the 24 global regions and the host call log must be equal.
 Init stores pointers between globals, so the arena and regions are relocated to gAmbient and back around the
 translation; in the arena Init allocated, only the words that were pointers after Init (a float beside a set flag
-byte, shore +0x38/+0x3c, reads as 0x1_449exxxx, an address in the exe's .data). 3,000 cases, 46,417 entity
-updates, 11,499 sounds, 56,408 sound variables set, 22,432 bank loads, 70 scenes, 0 mismatches; 49.3% of the
-translated lines executed. Not reached: walla (0x1df6220, 0x1e02200: ped pool, model info 0x471d3d8, speech
-contexts), script slots (script request table), stream slots, interior zones, zone construction on rebuild.
+byte, shore +0x38/+0x3c, reads as 0x1_449exxxx, an address in the exe's .data). 3,000 cases, 46,901 entity
+updates, 670,897 host calls, 32,452 sounds, 62,361 sound variables set, 22,204 bank loads, 90 scenes, 0
+mismatches; 51.6% of the translated lines executed (1,000 cases; 0x1df37d0 itself 76.6%). Not reached: walla
+(0x1df6220, 0x1e02200: ped pool, model info 0x471d3d8, speech contexts), stream slots, interior zones, zone
+construction on rebuild.
+
+Replay tse_ambient_replay (engine/tests/ambient_replay.cpp) on GTA recordings of gta-re/hook/specs/audio.spec,
+which engine/tools/ambient/audio_spec.py generates from the .inc: one hook per host cut, limited to the
+translation's call sites (return addresses from the per-instruction comments; a cut reached by a tail jump uses
+the return addresses of the calls to the function it is in), and 0x1df37d0 sampled 1/30 with the 24 regions and
+graphs of the heap from the entity, the player, the settings table and [0x3d73c30] before, and the regions, the
+active zones (+0x4550, count +0x4558) with their slots and this frame's shore lines (+0x4570, count +0x4578)
+after. The translation, built with TSE_LIFT_REPLAY, runs on the update's pre dumps over the session's snap.bin;
+each host call takes the next recorded call on the same thread inside that update, its arguments are checked
+(arguments on the game's stack by the bytes they point to) and it answers with the recorded result and writes;
+0xa917e0 is applied from its record. Session: audio_walk in engine/tools/gta_wanted_session.py.
