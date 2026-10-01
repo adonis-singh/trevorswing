@@ -363,6 +363,16 @@ void wantedReportCrime(Wanted& w, const WantedFrame& f, const WantedTuning& t, W
     }
 }
 
+void wantedRelations(Wanted& w, const WantedFrame& f) {
+    for (RelationshipGroup* g : f.policeGroups) {
+        if (!g || !f.playerGroup) continue;
+        if (w.level > 0) setRelation(*g, 4, *f.playerGroup);
+        else if (g->hash != w.keepGroupHash) clearRelation(*g, *f.playerGroup);
+    }
+    *f.pedCounter = 0;
+    w.keepGroupHash = 0;
+}
+
 void wantedWitnesses(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h) {
     for (int32_t i = 0; i < w.witnessCount; i++) {
         WantedWitness& r = w.witnesses[i];
@@ -545,7 +555,7 @@ void wantedUpdate(Wanted& w, const WantedFrame& f, const WantedTuning& t, Wanted
         w.points = 0;
         w.flags &= 0xfe;
     }
-    h.perFrame(0x12c9c50, w);
+    wantedRelations(w, f);
     h.perFrame(0x12c9d40, w);
     h.perFrame(0x12ca870, w);
     wantedWitnesses(w, f, t, h);

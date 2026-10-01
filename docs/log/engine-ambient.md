@@ -48,3 +48,6 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   0x12cd760. Oracle: 998,074 calls over the seven entries, 0 mismatches (133,088 crimes, 377 witness dispatches);
   mutate_crime.py 49/51 caught, the 2 others equivalent. wanted.spec: the entries record their own inputs and
   0x12ca870 the witness records; tse_wanted_replay replays all six entries (f501fdb).
+- 10:00 0x12c9c50 ported (wantedRelations, tse/relationship.h for 0x10ae470/0x10ae4b0): oracle runs the original
+  with fake groups per side, 995,532 calls, 0 mismatches, 82,134 relation changes; mutate_relations.py 9/9.
+  wanted.spec dumps the four groups and 0x4716038 around Update for the replay.

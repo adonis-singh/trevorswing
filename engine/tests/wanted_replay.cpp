@@ -73,7 +73,8 @@ constexpr int kWitnesses = 16;  // the 0x900-byte witnesses dumps
 
 // The ported functions: the replay enters them and skips their records inside other calls.
 const std::set<std::string> kPorted = {"wanted_update", "wanted_set_level", "wanted_spotted", "wanted_difficulty",
-                                       "wanted_crime",  "wanted_set",       "wanted_report",  "wanted_a8e0"};
+                                       "wanted_crime",  "wanted_set",       "wanted_report",  "wanted_a8e0",
+                                       "wanted_9c50"};
 const std::set<std::string> kEntries = {"wanted_update", "wanted_set_level", "wanted_spotted",
                                         "wanted_crime",  "wanted_set",       "wanted_report"};
 const std::set<std::string> kAll = {"wanted_update", "wanted_set_level", "wanted_spotted", "wanted_difficulty",
@@ -221,9 +222,8 @@ struct RecordedHost : WantedHost {
     int32_t statIndex(uint32_t, int32_t) override { return 0; }
     void statOp(uint32_t, int32_t, float, int32_t) override {}
     void perFrame(uint32_t fn, Wanted& obj) override {
-        static const std::pair<uint32_t, const char*> kNames[] = {{0x12c9c50, "wanted_9c50"}, {0x12c9d40, "wanted_9d40"},
-                                                                   {0x12ca870, "wanted_a870"}, {0x12cab80, "wanted_ab80"},
-                                                                   {0x12caed0, "wanted_aed0"}};
+        static const std::pair<uint32_t, const char*> kNames[] = {{0x12c9d40, "wanted_9d40"}, {0x12ca870, "wanted_a870"},
+                                                                   {0x12cab80, "wanted_ab80"}, {0x12caed0, "wanted_aed0"}};
         for (const auto& [f, n] : kNames)
             if (f == fn) return objectCall(n, obj);
         fatal("unknown per-frame callee");
@@ -258,7 +258,11 @@ struct Inputs {
     uint64_t pool[0x32];
     WantedWitness witnesses[kWitnesses];
     bool witnessesRead = false;
+    RelationshipGroup groups[4];  // the player's, then the police groups
+    uint32_t pedCounter;
 };
+
+constexpr const char* kGroups[4] = {"group_player", "group_0", "group_1", "group_2"};
 
 void inputs(const ts::Call& c, const Wanted& w, Inputs& in) {
     WantedFrame& f = in.f;
@@ -396,6 +400,17 @@ void replay(const Replay& rp, const Entry& e, Stats& st) {
         f.decayGate = at<uint8_t>(need(c, 0, "decay_gate"), 0);
         std::memcpy(in.t.spRadius, need(c, 0, "sp_radius").data(), sizeof in.t.spRadius);
         std::memcpy(in.pool, need(c, 0, "search_pool").data(), sizeof in.pool);
+        auto ptrs = need(c, 0, "group_ptrs");  // 0x4473770
+        for (int g = 0; g < 4; g++) {
+            RelationshipGroup* p = nullptr;
+            if (at<uint64_t>(ptrs, 8 * g)) {
+                std::memcpy(&in.groups[g], need(c, 0, kGroups[g]).data(), sizeof in.groups[g]);
+                p = &in.groups[g];
+            }
+            (g ? f.policeGroups[g - 1] : f.playerGroup) = p;
+        }
+        in.pedCounter = at<uint32_t>(need(c, 0, "ped_counter"), 0);
+        f.pedCounter = &in.pedCounter;
         uint32_t seed = 0;
         for (const Entry* n : h.nested)
             if (*n->name == "wanted_difficulty") {
@@ -406,6 +421,11 @@ void replay(const Replay& rp, const Entry& e, Stats& st) {
                 st.refreshes++;
             }
         wantedUpdate(w, f, t, h, seed);
+        for (int g = 0; g < 4; g++)
+            if ((g ? f.policeGroups[g - 1] : f.playerGroup) && h.error.empty())
+                if (auto d = firstDiff(&in.groups[g], need(c, 1, kGroups[g]).data(), sizeof in.groups[g]); !d.empty())
+                    h.fail(std::string(kGroups[g]) + " after differs at " + d);
+        if (in.pedCounter != at<uint32_t>(need(c, 1, "ped_counter"), 0)) h.fail("0x4716038 after differs");
     } else if (name == "wanted_set_level") {
         wantedSetLevelFromPoints(w, f, t, h, pos, static_cast<uint8_t>(regs.r8), static_cast<uint8_t>(regs.r9));
     } else if (name == "wanted_spotted") {

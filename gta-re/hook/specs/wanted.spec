@@ -31,8 +31,19 @@ hook wanted_update 12c8eb0
   pre max_level img+0x28e1198 4
   pre ped_net [rcx+0x4e0]+0xd0 8
   pre crime_hash img+0x4713270 0xc4
+  pre group_ptrs img+0x4473770 0x20
+  pre group_player [img+0x4473770] 0x150
+  pre group_0 [img+0x4473778] 0x150
+  pre group_1 [img+0x4473780] 0x150
+  pre group_2 [img+0x4473788] 0x150
+  pre ped_counter img+0x4716038 4
   post wanted @rcx 0x4f0
   post witnesses [@rcx+0xd0] 0x900
+  post group_player [img+0x4473770] 0x150
+  post group_0 [img+0x4473778] 0x150
+  post group_1 [img+0x4473780] 0x150
+  post group_2 [img+0x4473788] 0x150
+  post ped_counter img+0x4716038 4
   max_calls_per_frame 4
 
 # Also called outside Update (natives, REPORT_CRIME), so these record their own inputs.

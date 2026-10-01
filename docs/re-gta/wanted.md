@@ -46,7 +46,13 @@ Functions:
   (+0x8c/+0x90 less 0x4716648), the known-until time (+0x94, 0x471664c seen / 0x4716650 not), +0x70/+0x80;
   seen by cop also stamps +0x88/+0x84, sets +0x4cc = -1 and at level 1 reports a vehicle faster than
   0x47d930c (1.25) after 0x4716640 ms (0x12be1b0). Then 0x12cab80 and, with a, the vehicle's +0x97c |= 8.
-- 0x12c9c50, 0x12c9d40, 0x12ca870, 0x12cab80 and 0x12caed0: per-frame parts (not ported). 0x12ca870 is the
+- 0x12c9c50 (ported, wantedRelations): the police relationship groups 0x4473778, 0x4473780, 0x4473788 get
+  relation 4 to the player's group 0x4473770 (0x10ae470) while the level is above 0; at level 0 each whose hash
+  (+0x14) is not +0xe4 drops it (0x10ae4b0). A group keeps a relation byte per group index at +0x18 and the count
+  of each relation at +0x144; its own index is +0x14c (engine/include/tse/relationship.h). Then 0x4716038 (a
+  counter of 0xd68330) and +0xe4 are cleared. Oracle with fake groups: 82,134 relation changes in 995,532 calls,
+  0 mismatches; 9 of 9 mutations caught (data/scratch/engine-ambient/mutate_relations.py).
+- 0x12c9d40, 0x12ca870, 0x12cab80 and 0x12caed0: per-frame parts (not ported). 0x12ca870 is the
   witness manager at +0x410: three slots (+0x410 + 0x30 i, active byte at +0x20) through 0x12d3140, then
   0x12d3430, 0x12d3670, 0x12d37f0, which reach the witness records through the owner (+0x4a0) +0xd0.
 - 0x12ca8e0 (ported, wantedWitnesses): for each witness record with a crime, either through the witness

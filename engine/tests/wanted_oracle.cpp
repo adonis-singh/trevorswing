@@ -252,7 +252,6 @@ MS int32_t x_statIndex(uint8_t* table, int32_t character) {
 MS void x_stat70(int32_t* index, float v, int32_t mode) { gS->add(0x1c3b070, static_cast<uint32_t>(*index), bits(v), static_cast<uint32_t>(mode)); }
 MS void x_stat90(int32_t* index, float v, int32_t mode) { gS->add(0x1c3b090, static_cast<uint32_t>(*index), bits(v), static_cast<uint32_t>(mode)); }
 MS void x_statAA(int32_t* index, float v, int32_t mode) { gS->add(0x1c3aaa0, static_cast<uint32_t>(*index), bits(v), static_cast<uint32_t>(mode)); }
-MS void x_c50(void* w) { perFrameEffect(*gS, *W(w), 0x12c9c50); }
 MS void x_d40(void*, void* w) { perFrameEffect(*gS, *W(w), 0x12c9d40); }
 MS void x_870(uint8_t* sub) { perFrameEffect(*gS, *W(sub - 0x410), 0x12ca870); }
 MS void x_b80(void*, void* w) { perFrameEffect(*gS, *W(w), 0x12cab80); }
@@ -286,10 +285,13 @@ using SetFn = void(MS*)(void*, const float*, int32_t, uint32_t, int32_t, uint8_t
 using ReportFn = void(MS*)(void*, int32_t, const float*, uint8_t, uint8_t, int32_t, uint64_t, uint8_t);
 using WitnessesFn = void(MS*)(void*);
 
-// One side's CWanted with its witness records right behind it, so field offsets in the call logs agree.
+// One side's CWanted with its witness records right behind it, so field offsets in the call logs agree, and the
+// relationship groups (the player's, then the three police groups) and the 0x4716038 counter it writes.
 struct alignas(16) Side {
     Wanted w;
     WantedWitness witnesses[8];
+    RelationshipGroup groups[4];
+    uint32_t pedCounter;
 };
 
 struct alignas(16) UpdateFakes {
@@ -344,7 +346,7 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         {0x1f90, reinterpret_cast<const void*>(&x_nop)},          {0x20e9610, reinterpret_cast<const void*>(&x_statsReady)},
         {0x1c3a430, reinterpret_cast<const void*>(&x_character)}, {0x1ea5610, reinterpret_cast<const void*>(&x_statIndex)},
         {0x1c3b070, reinterpret_cast<const void*>(&x_stat70)},    {0x1c3b090, reinterpret_cast<const void*>(&x_stat90)},
-        {0x1c3aaa0, reinterpret_cast<const void*>(&x_statAA)},    {0x12c9c50, reinterpret_cast<const void*>(&x_c50)},
+        {0x1c3aaa0, reinterpret_cast<const void*>(&x_statAA)},    
         {0x12c9d40, reinterpret_cast<const void*>(&x_d40)},       {0x12ca870, reinterpret_cast<const void*>(&x_870)},
         {0x12cab80, reinterpret_cast<const void*>(&x_b80)},
         {0x12caed0, reinterpret_cast<const void*>(&x_ed0)},       {0x1a16da0, reinterpret_cast<const void*>(&x_create3f8)},
@@ -376,7 +378,7 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
     Rng r(20261002);
     uint64_t bad = 0, seen = 0, hidden = 0, levelChanges = 0, noose = 0, speeding = 0, scanner = 0, marked = 0,
              crimeCleared = 0, statCalls = 0, refreshes = 0, frames = 0, ops[7] = {}, crimes = 0, crimeEvents = 0,
-             witnessReports = 0, delayed = 0, freed = 0;
+             witnessReports = 0, delayed = 0, freed = 0, relations = 0;
     for (uint64_t i = 0; i < cases; i++) {
         WantedTuning t{};
         for (int l = 0; l < 6; l++) {
@@ -488,6 +490,18 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         w.graceUntilMs = near(now, 5000);
         for (auto& s : w.witnessSlots) s.active = static_cast<uint8_t>(r.chance(70) ? 0 : r.chance(80) ? 1 : r.u32());
         w.witnessOwner = reinterpret_cast<uint64_t>(&fk.exe.w);
+        bool groupSet[4];
+        for (int g = 0; g < 4; g++) {
+            RelationshipGroup& e = fk.exe.groups[g];
+            for (size_t b = 0; b < sizeof e; b++) reinterpret_cast<uint8_t*>(&e)[b] = static_cast<uint8_t>(r.u32());
+            for (uint8_t& v : e.relation) v = r.chance(30) ? 0xff : static_cast<uint8_t>(r.range(0, 5));
+            e.index = static_cast<uint16_t>(r.range(0, 299));
+            groupSet[g] = r.chance(g == 0 ? 90 : 85);
+        }
+        w.keepGroupHash = r.chance(50) ? 0 : r.u32();
+        for (int g = 1; g < 4; g++)
+            if (r.chance(30)) fk.exe.groups[g].hash = w.keepGroupHash;
+        fk.exe.pedCounter = r.u32();
         w.obj3f8 = r.chance(50) ? 0 : (static_cast<uint64_t>(r.u32()) << 32 | r.u32());
         w.levelFlagsSeen = static_cast<uint8_t>(r.range(0, 2));
         w.unk4c2 = r.chance(50) ? 0 : 1, w.unk4c3 = r.chance(70) ? 0 : 1;
@@ -592,6 +606,14 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
             int live0 = 0;
             for (int c = 0; c < std::max(we.witnessCount, 0); c++) live0 += fk.exe.witnesses[c].crime != 0;
             fk.vehicle[0x97c] = static_cast<uint8_t>(r.u32() & ~8u);
+            for (int g = 0; g < 4; g++)
+                put(exe, 0x4473770 + 8 * g, groupSet[g] ? reinterpret_cast<uint64_t>(&fk.exe.groups[g]) : uint64_t{0});
+            put(exe, 0x4716038, fk.exe.pedCounter);
+            f.playerGroup = groupSet[0] ? &fk.port.groups[0] : nullptr;
+            for (int g = 1; g < 4; g++) f.policeGroups[g - 1] = groupSet[g] ? &fk.port.groups[g] : nullptr;
+            f.pedCounter = &fk.port.pedCounter;
+            RelationshipGroup groups0[4];
+            std::memcpy(groups0, fk.exe.groups, sizeof groups0);
             enum Op { Update, Points, Spotted, Set, Raise, Report, Witnesses };
             static constexpr Op kOps[16] = {Update, Update, Update, Update, Update, Update, Points, Points,
                                             Spotted, Spotted, Set, Set, Raise, Report, Report, Witnesses};
@@ -642,6 +664,7 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
             case Witnesses: witnesses(&we); break;
             }
             uint32_t crtExe = gCrt;
+            std::memcpy(&fk.exe.pedCounter, G(exe, 0x4716038), 4);
             bool markedExe = fk.vehicle[0x97c] & 8;
             PortHost host(sp);
             switch (op) {
@@ -702,6 +725,7 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
             refreshes += we.difficultyAgeSec == 0.0f && age0 != 0.0f;
             crimes += we.crimeHead != head0;
             crimeEvents += logged(0x1b20bc0);
+            relations += std::memcmp(groups0, fk.exe.groups, sizeof groups0) != 0;
             witnessReports += logged(0x12d32b0);
             delayed += (op == Set || op == Raise) && we.pendingNowMs != 0;
             int live = 0;
@@ -714,10 +738,10 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
                 "level %llu, report crime %llu, witnesses %llu), %llu mismatches (seen %llu, became hidden %llu, level "
                 "changes %llu, REQUEST_NOOSE %llu, scanner %llu, speeding reports %llu, vehicle marked %llu, crime memory "
                 "cleared %llu, stat calls %llu, difficulty refreshes %llu, crimes recorded %llu, crime events %llu, "
-                "witness dispatches %llu, delayed sets %llu, witness records freed %llu)\n",
+                "witness dispatches %llu, delayed sets %llu, witness records freed %llu, group relations changed %llu)\n",
                 u(frames), u(ops[0]), u(ops[1]), u(ops[2]), u(ops[3]), u(ops[4]), u(ops[5]), u(ops[6]), u(bad), u(seen),
                 u(hidden), u(levelChanges), u(noose), u(scanner), u(speeding), u(marked), u(crimeCleared), u(statCalls),
-                u(refreshes), u(crimes), u(crimeEvents), u(witnessReports), u(delayed), u(freed));
+                u(refreshes), u(crimes), u(crimeEvents), u(witnessReports), u(delayed), u(freed), u(relations));
     return bad == 0 && frames > 0;
 }
 

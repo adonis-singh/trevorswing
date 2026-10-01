@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "tse/relationship.h"
+
 namespace tse::ambient {
 
 // One wanted level's difficulty weights: 0x266f110[level] points at 0x4716078 + level * 0x28.
@@ -122,7 +124,7 @@ struct alignas(16) Wanted {
     WantedWitness* witnesses;  // 0xd0
     int32_t witnessCount;     // 0xd8
     uint8_t unkdc[8];
-    uint32_t unke4;
+    uint32_t keepGroupHash;   // 0xe4: a police group that keeps its relation at level 0; cleared each update
     WantedCrime crimes[32];   // 0xe8
     uint32_t crimeTail, crimeHead, crimeCount;  // 0x3e8, 0x3ec (next write, counts down), 0x3f0
     uint8_t unk3f4[4];
@@ -157,7 +159,7 @@ static_assert(offsetof(Wanted, witnessCount) == 0xd8 && offsetof(Wanted, obj3f8)
 static_assert(offsetof(Wanted, levelFlagsSeen) == 0x4c0 && offsetof(Wanted, unk4cc) == 0x4cc && offsetof(Wanted, ped) == 0x4e0);
 static_assert(offsetof(Wanted, unkac) == 0xac && offsetof(Wanted, unk404) == 0x404);
 static_assert(offsetof(Wanted, unk4c8) == 0x4c8 && offsetof(Wanted, unk4d4) == 0x4d4 && sizeof(Wanted) == 0x4f0);
-static_assert(offsetof(Wanted, crimeScale) == 0x38 && offsetof(Wanted, unke4) == 0xe4 && offsetof(Wanted, crimes) == 0xe8);
+static_assert(offsetof(Wanted, crimeScale) == 0x38 && offsetof(Wanted, keepGroupHash) == 0xe4 && offsetof(Wanted, crimes) == 0xe8);
 static_assert(offsetof(Wanted, crimeTail) == 0x3e8 && offsetof(Wanted, witnessSlots) == 0x410);
 static_assert(offsetof(Wanted, witnessOwner) == 0x4a0 && offsetof(Wanted, graceUntilMs) == 0x4c4);
 
@@ -184,6 +186,9 @@ struct WantedFrame {
     bool decayGate;           // 0x472daa0
     bool g4738fbc;            // 0x4738fbc != 0: a level change does not stamp +0x28
     int32_t maxLevel;         // 0x28e1198 (SET_MAX_WANTED_LEVEL)
+    RelationshipGroup* policeGroups[3];  // 0x4473778, 0x4473780, 0x4473788 (null until created)
+    RelationshipGroup* playerGroup;      // 0x4473770
+    uint32_t* pedCounter;                // 0x4716038: counted by 0xd68330, reset by each update
 };
 
 // The ped reporting the player to 0x12cb8e0.
@@ -221,7 +226,7 @@ public:
     virtual int32_t currentCharacter() = 0;                                                // 0x1c3a430
     virtual int32_t statIndex(uint32_t table, int32_t character) = 0;                      // 0x1ea5610(table, character)
     virtual void statOp(uint32_t fn, int32_t index, float value, int32_t mode) = 0;        // 0x1c3b070 / 0x1c3b090 / 0x1c3aaa0
-    virtual void perFrame(uint32_t fn, Wanted& w) = 0;  // 0x12c9c50, 0x12c9d40, 0x12ca870(+0x410), 0x12cab80, 0x12caed0
+    virtual void perFrame(uint32_t fn, Wanted& w) = 0;  // 0x12c9d40, 0x12ca870(+0x410), 0x12cab80, 0x12caed0
     virtual uint64_t create3f8() = 0;                                                      // 0x1a16da0(ped)
     virtual void release3f8(uint64_t obj) = 0;                                             // 0x1a16cd0(obj)
     virtual int32_t a0fac0() = 0;                                                          // 0x1a0fac0([0x47d95e0] + 0x28, ped, 3, 0, 0)
@@ -252,6 +257,9 @@ void wantedRaiseLevel(Wanted& w, const WantedFrame& f, const WantedTuning& t, Wa
 // 0x12cc6b0: a crime of type crime at pos; points 0 computes them (thirdPoints divides most by 3).
 void wantedReportCrime(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h, int32_t crime,
                        const float pos[4], bool thirdPoints, int32_t points, uint64_t victim, uint8_t team);
+// 0x12c9c50: the police groups hate the player's group while the level is above 0; at 0 each forgets it unless
+// it is keepGroupHash.
+void wantedRelations(Wanted& w, const WantedFrame& f);
 // 0x12ca8e0: reports the witnessed crimes whose delay has passed and frees the finished records.
 void wantedWitnesses(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h);
 
