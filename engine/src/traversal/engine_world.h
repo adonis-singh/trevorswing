@@ -1,0 +1,32 @@
+// Engine implementation of msm2host::World (gta/plugin/src/msm2host/traversal.h), the interface the ported MSM2
+// traversal queries: generated swing volumes (.tsvol, shared VolumeIndex) and LOS segments against the engine
+// collision world, with the include flags and options GtaWorld gives GTA's shape test. No vehicles yet.
+#pragma once
+#include <string>
+#include <vector>
+
+#include "tse/physics.h"
+#include "traversal.h"
+#include "volume_index.h"
+
+namespace tse {
+
+class EngineWorld final : public msm2host::World {
+public:
+    EngineWorld(const CollisionWorld& collision, const std::string& tsvolPath);
+
+    void gather(msm2host::Vec3 center, float radius, std::vector<msm2host::Volume>& out) override;
+    bool ray(msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit) override;
+    msm2host::Mat4 entityTransform(int entity) override;
+    void spheres(msm2host::Vec3 c, float r, std::vector<const tsvol::Record*>& out) override;
+
+    // Ray in GTA space with GTA's probe for the host's own queries (ground probes).
+    bool rayGta(Vec3 a, Vec3 b, CollisionHit& hit) const;
+
+private:
+    const CollisionWorld& collision_;
+    msm2host::VolumeIndex volumes_;
+    std::vector<const tsvol::Record*> found_;
+};
+
+}  // namespace tse

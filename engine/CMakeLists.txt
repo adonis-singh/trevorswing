@@ -41,3 +41,15 @@ add_executable(tse_ray tools/ray.cpp)
 target_link_libraries(tse_ray tse_physics)
 add_executable(tse_render_views tools/render_views.cpp)
 target_link_libraries(tse_render_views tse_render)
+
+# Traversal host and game loop: the ported MSM2 traversal (msm2port) behind the plugin's host interface
+# (gta/plugin/src/msm2host, the files without GTA natives), over the engine's world.
+set(TSE_MSM2HOST ${CMAKE_CURRENT_SOURCE_DIR}/../gta/plugin/src/msm2host)
+add_library(tse_traversal STATIC src/traversal/engine_world.cpp ${TSE_MSM2HOST}/volume_index.cpp ${TSE_MSM2HOST}/air.cpp
+                                 ${TSE_MSM2HOST}/standin.cpp)
+target_include_directories(tse_traversal PUBLIC src/traversal ${TSE_MSM2HOST} ${CMAKE_CURRENT_SOURCE_DIR}/../volumes/runtime
+                                                ${CMAKE_CURRENT_SOURCE_DIR}/../port)
+target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)
+
+add_executable(tse_game src/game/main.cpp src/game/ped.cpp)
+target_link_libraries(tse_game tse_traversal tse_render)
