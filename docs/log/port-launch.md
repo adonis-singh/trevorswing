@@ -43,6 +43,16 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   first recording with them; run `launch_warp` and `launch_proc` on l16.txt. RootDelta 0x28cbdd0 ->
   0x28d79e0 (clip root sampling, anim runtime) is unowned (engine-world 04:09); claim it next or give the host
   baked root tracks from anim/loader.
+- 04:50 state. The point_launch pad never runs the warp from point launch (launch-cov-1: SetFrame 0, every
+  launch substate 0, flight = FlightUpdate). The warp hooks now record update from all callers (peds) with the
+  hero from wp_ent (0x28b6720 inside the sample). dev/launch-16 (1 launch): launch_proc stops at 1 unmatched
+  SetRate (a second vf33 call in the first launch frame from a caller that is not batch A; pr_rate now dumps
+  `ret`, read it in launch-17 and add the site to pr_setrate callers). Hold 0x13a4630 ported (72265fe,
+  `Hold` in proc.cpp, checked inside launch_proc with pr_hold/pr_face/pr_up/pr_mset/pr_tpt).
+  dev/launch-17 (`zsh data/tmp/rec_launch17.sh`, l17.txt) records all of this: run launch_proc and
+  launch_warp on it. Next sub-motions: 0x13a3e40 (align to the target transform from the graph's root pose
+  +0x5b0..+0x624, LayerTime window, Mat3 slerp; clean listing data/tmp/p_13a3e40c.txt), 0x13a2330, 0x13a4310,
+  then vf32 0x139c090 / vf34 0x139c7c0 / batch A 0x139e0e0 as code.
 - Then: the sub-motions reached (13a3e40, 13a4630, 13a4310, 13a2330, 139e660), vf34 0x139c7c0 and vf32
   0x139c090 as code, batch A 0x139e0e0; HostLaunch. perch-issue owns the driver side (board 04:00).
 - Earlier next steps: run `launch_post`, `launch_segment`, `launch_gather` on dev/launch-13; then the test set re-record
