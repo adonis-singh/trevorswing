@@ -411,8 +411,6 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
             g_controlAnswers = controls;
             g_modeNext = g_controlNext = 0;
             std::memset(g_zeroControl, 0, sizeof g_zeroControl);
-            tse::pedphys::g_3e31acc = *(uint32_t*)(g_exe.base + 0x3e31acc);
-            tse::pedphys::g_3e31b2e = *(uint8_t*)(g_exe.base + 0x3e31b2e);
             mprotect((void*)(g_exe.base + kDataLo), kDataHi - kDataLo, PROT_NONE);
             for (uint64_t p : snapData) mprotect((void*)p, 0x1000, PROT_READ | PROT_WRITE);
         };
@@ -658,8 +656,6 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const c
         g_modeAnswers = modes, g_controlAnswers = controls;
         g_modeNext = g_controlNext = 0;
         std::memset(g_zeroControl, 0, sizeof g_zeroControl);
-        tse::pedphys::g_3e31acc = *(uint32_t*)(g_exe.base + 0x3e31acc);
-        tse::pedphys::g_3e31b2e = *(uint8_t*)(g_exe.base + 0x3e31b2e);
         float dt;
         std::memcpy(&dt, r.xmm[1], 4);
         int code = sigsetjmp(g_callJmp, 1);
@@ -732,24 +728,6 @@ namespace tse::pedphys {
 
 typedef __m128(MSABI* CameraAngle)(uint64_t);
 
-uint64_t slot(uint64_t obj, uint32_t off) { return *(uint64_t*)(*(uint64_t*)obj + off) - g_exe.base; }
-
-uint64_t motionTask(uint64_t ped) {
-    uint64_t task = *(uint64_t*)(ped + 0x1898);
-    if ((*(uint8_t*)(ped + 0x1092) & 4) || !task) liftBadTarget(0x1b38e00, 0);
-    return task;
-}
-void angVel(uint64_t task, uint64_t out, uint64_t matrix, float dt) {
-    if (slot(task, 0x2c0) != 0x18f2590) liftBadTarget(0x1b62201, slot(task, 0x2c0));
-    desiredAngularVelocity(task, out, matrix, dt);
-}
-void desVel(uint64_t task, uint64_t out, uint64_t matrix, float dt) {
-    uint64_t f = slot(task, 0x248);
-    if (f == 0x18eff30) desiredVelocity(task, out, matrix, dt);
-    else if (f == 0x1910bc0) rootDesiredVelocity(task, out, matrix, dt);
-    else liftBadTarget(0x1b62349, f);
-}
-uint64_t platformVf398(uint64_t p) { liftBadTarget(0x1b6223c, slot(p, 0x398)); }
 __m128 cameraHeading(uint64_t ped) { return ((CameraAngle)(g_exe.base + 0x15f120))(ped); }
 __m128 cameraPitch(uint64_t ped) { return ((CameraAngle)(g_exe.base + 0x15f480))(ped); }
 uint64_t cameraModeQuery(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t) {

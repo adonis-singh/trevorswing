@@ -7,6 +7,8 @@ snapshot, stops the game.
   python3 engine/tools/gta_ew_session.py [pad ...] [rayset.json ...]
       pads default to walk_stop run_stop sprint_stop turns terrain; each rayset is fired after the snapshot
       (gta_rays.py run) into data/engine/rays/<rayset>_session/rays_gta.tsv
+  python3 engine/tools/gta_ew_session.py watch
+      instead: write watchpoints on the ped physics inputs (WATCH) into data/engine/re/pedwatch.txt
 """
 import os
 import struct
@@ -72,6 +74,42 @@ def fetch_snapshot(names, rounds=40):
         print(f"round {r}: fetched {len(want)} pages, {len(have)} in the snapshot", flush=True)
 
 
+PED = "[[img+0x434a958]+8]"
+# words the ped physics translations read that other GTA code writes between their calls (ped_dump_trace --loop
+# and --access on the 08:29 recordings, docs/re-gta/ped-physics.md)
+WATCH = [(f"ped+{o:#x}", f"{PED}+{o:#x}") for o in (0x8, 0xdc, 0x320, 0x564, 0x588, 0x5b0, 0x1090, 0x1134, 0x14a0,
+                                                     0x15c0, 0x1638)] + \
+        [("ped_50+0x0", f"[{PED}+0x50]"), ("ped_50+0x60", f"[{PED}+0x50]+0x60"),
+         ("motion_task+0x38", f"[{PED}+0x1898]+0x38"), ("motion_task+0x2ac", f"[{PED}+0x1898]+0x2ac"),
+         ("motion_task+0x2b0", f"[{PED}+0x1898]+0x2b0"), ("ped_inst+0x50", f"[{PED}+0x30]+0x50"),
+         ("pp_1290+0x104", f"[{PED}+0x1290]+0x104")] + \
+        [(f"g{a:x}", f"img+{a:#x}") for a in (0x28d4b60, 0x2e97268, 0x2e97274, 0x2e97278, 0x2e9727c, 0x4353a8c)]
+
+
+def watch(ms="1500"):
+    """Hardware write watchpoints (watchw) on each WATCH word while the player walks, runs and stops; writers with
+    their callers go to data/engine/re/pedwatch.txt."""
+    pad = REPO / "data/scratch/engine-world/watch.pad"
+    pad.parent.mkdir(parents=True, exist_ok=True)
+    cycle = ["120 - 0 0 0 32767 0 0", "60 - 0 0 0 0 0 0", "120 A 0 0 0 32767 0 0", "60 - 0 0 0 0 0 0",
+             "120 - 0 0 23170 23170 0 0", "60 - 0 0 0 0 0 0"]
+    pad.write_text("\n".join(["60 - 0 0 0 0 0 0"] + cycle * 25) + "\n")
+    session.reset()
+    print("  wanted 0 ->", gtactl.send("wanted 0"), flush=True)
+    ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
+    ctl.send("wait_frames", "30")
+    ctl.send("script", str(pad))
+    lines = []
+    for name, expr in WATCH:
+        reply = ctl.send("watchw", expr, "4", ms, timeout=60)
+        lines.append(f"{name} {reply}")
+        print(lines[-1], flush=True)
+    ctl.send("wait_script", timeout=900)
+    out = REPO / "data/engine/re/pedwatch.txt"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(lines) + "\n")
+
+
 def main():
     args = sys.argv[1:]
     rays = [Path(a) for a in args if a.endswith(".json")]
@@ -83,6 +121,10 @@ def main():
         # older than the committed tuning files fails at boot
         subprocess.run([str(REPO / "gta/plugin/tools/build.sh")], check=True)
         session.start(False)
+        if args == ["watch"]:
+            print("maxwanted 0 ->", gtactl.send("maxwanted 0"), flush=True)
+            watch()
+            return
         for s in SPECS:
             print(s, ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec")), flush=True)
         print("maxwanted 0 ->", gtactl.send("maxwanted 0"), flush=True)

@@ -156,9 +156,8 @@ add_library(tse_winemath STATIC ${TSE_WINE_MATH} ../port/math/crt.cpp ../port/ca
                                 ../port/camera/wine_acosf.c ../port/camera/wine_asinf.c)
 set_source_files_properties(${TSE_WINE_MATH} PROPERTIES COMPILE_OPTIONS "-fno-builtin;-w")
 target_include_directories(tse_winemath PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../port/include)
-add_executable(tse_ped_replay tests/ped_replay.cpp tests/lift_replay.cpp src/physics/ped/prestep.cpp
-                              src/physics/ped/motion_task.cpp src/physics/ped/apply.cpp src/physics/ped/collider_job.cpp
-                              src/core/lifted/crt.cpp)
+add_executable(tse_ped_replay tests/ped_replay.cpp tests/lift_replay.cpp src/physics/ped/collider_job.cpp
+                              src/physics/ped/teb.cpp src/core/lifted/crt.cpp)
 target_compile_definitions(tse_ped_replay PRIVATE TSE_LIFT_REPLAY
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_link_libraries(tse_ped_replay tsrec tse_winemath)
@@ -166,8 +165,7 @@ target_compile_options(tse_ped_replay PRIVATE -g)
 # tse_ped_dump_trace: the original code on recorded calls; --lifted also runs the translations (engine build of the
 # lifted runtime, on the natively mapped dump memory) and compares.
 add_executable(tse_ped_dump_trace tests/ped_dump_trace.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp
-                                  src/physics/ped/prestep.cpp src/physics/ped/motion_task.cpp src/physics/ped/apply.cpp
                                   src/physics/ped/collider_job.cpp src/physics/ped/process_physics.cpp
-                                  src/core/lifted/crt.cpp)
+                                  src/physics/ped/teb.cpp src/core/lifted/crt.cpp)
 target_link_libraries(tse_ped_dump_trace tsrec tse_winemath)
 target_compile_options(tse_ped_dump_trace PRIVATE -g)

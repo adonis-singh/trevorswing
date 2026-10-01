@@ -8,15 +8,15 @@ recording spec `gta-re/hook/specs/pedphys.spec` (player ped only: `rcx == [[img+
 
 | RVA | What | Status |
 |---|---|---|
-| 0x1b67620 | CPed vf +0x3b8, ProcessPhysics (per physics step of the ped) | translated whole (90 functions), equal to the exe |
-| 0x1b62070 | pre-step, called at 0x1b67901 (and from 0x1b66240, not read) | ported, exact |
-| 0x18f2590 | CTaskMotionPed CalcDesiredAngularVelocity, task vf +0x2c0 | translated, replay waits for answers |
-| 0x18eff30 | CTaskMotionPed CalcDesiredVelocity, task vf +0x248 | translated, replay waits for answers |
-| 0x1b610b0 | velocity to collider, called at 0x1b67a78 / 0x1b67e23 | translated, replay waits for recording |
-| 0x1b42d00 | CPed vf +0x370, post-simulation write-back (heading +0x560, SetMatrix 0xc435e0) | translated (16 functions), equal to the exe |
+| 0x1b67620 | CPed vf +0x3b8, ProcessPhysics (per physics step of the ped) | translated whole (129 functions, `1b67620.inc`), 5,947 of 5,947 returned calls equal to the exe on the five 08:29 recordings |
+| 0x1b62070 | pre-step, called at 0x1b67901 (and from 0x1b66240, not read) | inside the 0x1b67620 translation |
+| 0x18f2590 | CTaskMotionPed CalcDesiredAngularVelocity, task vf +0x2c0 | inside the 0x1b67620 translation |
+| 0x18eff30 | CTaskMotionPed CalcDesiredVelocity, task vf +0x248 | inside the 0x1b67620 translation |
+| 0x1b610b0 | velocity to collider, called at 0x1b67a78 / 0x1b67e23 | inside the 0x1b67620 translation |
+| 0x1b42d00 | CPed vf +0x370, post-simulation write-back (heading +0x560, SetMatrix 0xc435e0) | translated (18 functions), 4,845 of 4,845 calls equal to the exe on the five 08:29 recordings |
 | 0x1b50640 | CPed vf +0x378, ground update after the write-back (ped +0x15bc ground height, +0x340 ground state) | translated (`1b50640.inc`, `pedphys::groundUpdate`), 4,845 of 4,845 calls equal to the exe on the five 08:29 recordings |
 | 0x10773a0 | archetype damping as a force: velocity minus +0x1c0 in the body frame, archetype +0x80/+0x90/+0xa0 (constant, linear, squared), added to +0x1e0 | in the job translation |
-| 0x1077ec0 | collider integration job (simulator worker; per collider velocity update 0x10768f0, position, orientation 0x1075d30, matrix 0x1076ce0) | translated, replay waits for recording |
+| 0x1077ec0 | collider integration job (simulator worker; per collider velocity update 0x10768f0, position, orientation 0x1075d30, matrix 0x1076ce0) | translated, `tse_ped_replay` 4,342 checks, 0 mismatches on the five 08:29 recordings |
 
 Vtables seen on the player: CPed 0x2703400 (vf +0x380 0x1b82730, +0x388 0x1b826c0 GetVelocity, +0x390 0xc421e0
 CEntity::SetVelocity, +0x398 0x1b82740), motion task 0x26da100 (+0x260 0x12280 returns 1, +0x320 0x1907a50,
@@ -107,11 +107,10 @@ dumps both entries per call (`lvl_inst`, `lvl_1430`) since 29d9d78.
 - Builds the ped matrix (0x40 bytes) from heading +0x560 and pitch +0x56c (inline sin polynomial). This matrix
   goes to the task calls as r8.
 - The motion task is `0x1b38e00(ped, 1)`, which returns `[ped+0x1898]`. The other path, ped +0x1092 bit 2, is
-  not ported (abort).
+  not traced.
 - calcAngVel: task vf +0x2c0 writes into +0x310. calcVel: task vf +0x248 writes into +0x300.
 - On a moving platform (+0x1578): adds the platform's angular velocity (+0x4f0) and integrates the heading. The
-  heading is wrapped with fmodf, written to +0x560, and +0x5e1 |= 8. Not covered by the recordings (abort at
-  platform vf +0x398).
+  heading is wrapped with fmodf, written to +0x560, and +0x5e1 |= 8. Not covered by the recordings.
 
 ## CalcDesiredVelocity 0x18eff30 / CalcDesiredAngularVelocity 0x18f2590 (task, out, matrix, dt)
 
@@ -125,13 +124,8 @@ Inputs:
   GetNorm 0x6d7ee0.
 - Ped fields 0x5b0, 0x5b4, 0x560, 0x56c, 0x570, 0x1488, 0x14a6, 0x14b4 and 0x5e0.
 
-The replay answers the camera, mode and control calls with the values recorded inside the same call (hooks
-pp_camheading, pp_camheading2, pp_q1b5f3d0 and pp_q1b806f0). These hooks are not in the ew_* recordings of
-10-01 04:00. Those recordings replay only as probes, with the answers set to 0: desvel matches the game's
-output in 740 of 3,968 calls, angvel in 1,732 of 3,968.
-
-Not ported (abort): the task lookup 0x1b46a50 under ped +0x144c & 2, and the magic-static initialisers
-0x241a5bc / 0x241a624. The TEB stand-in marks every static as initialised, so those two are not reached.
+Not traced: the task lookup 0x1b46a50 under ped +0x144c & 2. The magic-static initialisers 0x241a5bc / 0x241a624
+are not reached because the TEB stand-in marks every static as initialised.
 
 ## 0x1b610b0 (ped, dt, collider)
 
@@ -139,13 +133,14 @@ Not ported (abort): the task lookup 0x1b46a50 under ped +0x144c & 2, and the mag
   when the instance has no level index (+0x18 == 0xffff).
 - In-water branch, taken when `[ped+0x1298]+0xc == 4`. It applies a spring towards the surface height at
   +0x15b4 with a wave term (sin/cos, tuning at 0x4816b50/0x4816b70) through 0x1b60c90. Every 30 frames
-  (counter at +0x1968) it queries 0x1713c20 and creates a task. Not ported (abort).
+  (counter at +0x1968) it queries 0x1713c20 and creates a task. Not traced.
 - Gravity term: computed when +0x14b2 & 4 is set and +0x14a9 & 0x40 and +0x14ac & 0x20 are clear. It is the
   archetype mass (`[[ped+0x30]+0x10]` vf +0x70) times the gravity factor (+0x48 when the type at +0x10 is
   1..3) times the gravity vector (0x1080fc0, which returns 0x4469f20).
 - The velocity reaches the collider through CEntity::SetVelocity 0xc421e0:
   - When the instance's physics-level entry is inactive (state 1, entries `[[0x44696b8]+0x50] + index*0x30`,
-    word +0x20) and the velocity is nonzero, it activates the object through 0x107d180. Not ported (abort).
+    word +0x20) and the velocity is nonzero, it activates the object through 0x107d180 (traced since the 08:29
+    recordings dump the level entries).
   - It then sets the collider velocity through 0x1cadf30 or 0x1077bf0, depending on collider +0x10.
 - 0x1cae5b0(collider, ...) calls vf +0xb8 on the instance at collider +0x18.
 - The physics-level spin lock (0x138150 acquire, 0x1381b0 release) is a no-op in the translation. It is
@@ -156,23 +151,12 @@ force added to the collider's accumulator at +0x1e0 (0x1cae5b0 -> 0x1077ba0, mos
 and a write to ped +0x15a8. So a velocity reaches the collider elsewhere, either in the task-tree physics
 0xd661d0 or in the simulator.
 
-The hook grammar cannot address the level entry (an index times 0x30). The replay therefore gives the entry
-state 2 (active), so the activation branch is untested.
-
 ## Tests
 
-`tse_ped_replay data/recordings/gta/ew_{walk_stop,run_stop,sprint_stop,turns,terrain}` (session of 10-01 04:00):
-
-- Pre-step: 3,968 calls, 11,904 checks (matrix, the calls made, ped bytes after), 0 mismatches.
-- Mutations are caught: π/2 add→sub gives 7,936 mismatches; writing +0x310 to +0x320 gives 3,617.
-- 0x1b610b0 on the 05:05 re-recording:
-  - walk_stop 936 calls and turns 1,307 calls: 6,729 checks (ped 0x1a00, collider 0x400, motion task 0x400 after
-    the call, per 4-byte word), 0 mismatches.
-  - run_stop, sprint_stop and terrain fail in 313 calls: they take the 0x13029a0 branch (ped +0x1454 bit
-    0x80000), whose entity behind ped +0xef0 is not in that recording (its dumps are added to the spec).
-  - Mutations caught: the +0x1e0 force accumulate (936 / 1,307 calls) and the ped +0x15a8 lane (936 / 1,307).
-  - Mutations not caught, because those branches are not taken: the gravity multiply at 0x1b61609 and
-    0x1077bf0's store.
+- `tse_ped_dump_trace <rec> <dump> --snap <s> --hook pp_process|pp_post|pp_ground --lifted`: the exe and the
+  translation on identical memory per call (below). On the five 08:29 recordings every returned call is equal.
+- `tse_ped_replay data/recordings/gta/ew_{walk_stop,run_stop,sprint_stop,turns,terrain}`: the collider job
+  (below), 4,342 checks, 0 mismatches.
 
 ## Collider integration job 0x1077ec0 (job)
 
@@ -203,6 +187,32 @@ dumps. A word that differs was written between the calls by code outside the fou
 the engine's host has to produce. `<out>` lists those words (hook, dump label, offset, calls differing, calls
 compared, first previous-step and recorded values). Calls that reach untranslated code stop and leave the
 memory as the translation left it, so the list is only clean when the translations cover the recording.
+Bytes no dump covers are reset to the snapshot before each call: GTA code outside the four functions keeps them
+(for example the level's deferred-update bitset `[level+0x100]`, which 0x1ec7750 sets in the write-back and GTA
+clears each frame); left as the previous call wrote them, the write-back takes 0x1ec77a3 (bit already set).
+
+On the five 08:29 recordings every call runs to the end except 4 of 5,947 ProcessPhysics calls (where the exe
+also hangs) and the job runs outside a recorded `pj_job` (31..148 per recording). Of the words that differ, the
+ones the translations read (`--access`, a first read starting at most 12 bytes before the word) and that differ
+in more than 3% of calls are the same in all five recordings:
+
+| Where | Words | Calls differing | Producer |
+|---|---|---|---|
+| fwTimer .data 0x2e97260 | +0x8..+0x1c (times in ms, frame counter +0x18, step +0x14) | 65% (once per frame) | engine clock |
+| .data 0x28d4b60 | +0 physics slices per frame (2) | 35..44% | engine step loop (0x1049b30 compares slice index + 1) |
+| .data 0x4353a80 | +0xc frame counter | 65% | engine clock |
+| motion task `[ped+0x1898]` | +0x38, +0x3c; +0x2ac, +0x2b0 | 65%; 4..11% | task update |
+| ped | +0xdc, +0x1134 | 65% | per-frame game code |
+| ped | +0x320..+0x328 (zeroed between steps), +0x564, +0x588, +0x5b0, +0x14a0 (bit 0x10000), +0x15c0, +0x1638 | 5..61% | per-frame game code |
+| mover `[ped+0x50]` | +0x0..+0x8 (zeroed between steps), +0x60 | 10..60% | animation (extracted mover motion) |
+| `[ped+0x1290]` | +0x104..+0x124, +0x300..+0x31c (matrices) | 3..21% | animation |
+| ped (at the write-back) | +0x1090 bit 0x80000, set between ProcessPhysics and the write-back | 97..99% | simulator |
+| ped instance `[ped+0x30]` (at the write-back) | +0x20..+0x58 (matrix) | 4..24% | job runs outside a recorded `pj_job` (not run by the loop) or the simulator |
+
+The ground update's argument is not an input: 0x1049b30 copies the ped matrix +0x60..+0x9f to its stack just
+before the call (0x104aa0e) and passes that (+0x30 = position); +0x40/+0x44 are stale stack bytes a 16-byte load
+reads. The ped's position, velocity, heading and the collider carry over exactly between the four functions.
+Writers of the per-frame words: `gta_ew_session.py watch` (hardware write watchpoints).
 
 ## Which code runs: tse_ped_dump_trace
 
