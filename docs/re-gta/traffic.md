@@ -54,6 +54,37 @@ OnEnter and event 1 is OnUpdate.
 - 0xf86ae0(task, lane, b, b): changes the target lane in the node list, then rebuilds the follow-route helper.
 - Game timer: u32 at 0x2e97268 (ms).
 
+### Controls: CTaskVehicleGoToPointAutomobile (0x1cb), ported
+
+The task's OnUpdate does no work itself (0xfabab0). It queues {task, vehicle, dt = 0x42f3950} into a batch
+(header 0x4440828, items 0x4440830, count 0x4443830). 0xf7a350 runs all four task batches; 0xf798b0 runs this one
+through the job 0xf79a40, which jumps to 0xf79a50.
+
+- 0xf79a50 (step). It computes the heading error to the target (+0xa0/+0xa4) with two atan2f calls, from the
+  forward vector of the matrix at [vehicle+0xc10 ... +0x180]. Flag +0xb4 0x400 means drive in reverse: the
+  forward vector and the angle are negated and the cruise speed (+0xbc) is used as -|cs|.
+  - Drift correction when the driver's +0x14c8 has bit 18 or 27: angle += dot(v, right) / (|dot(v, fwd)| + 1)
+    * -0.4.
+  - It calls 0xfabbd0 and then 0xfac350.
+  - It can force the handbrake for a sharp turn: when +0x104 is set and (speed² > 400 and |a| > 0.7, or
+    speed² > 100 and |a| > pi/2).
+  - Bikes (type 1) also run a lean PID on intelligence +0x9fc..+0xa14 and write vehicle +0x1f78/+0x1f84.
+- 0xfabbd0 (CalculateControls):
+  - Steering limit = min(0.7, 0.9 - s/60), or 0.2 when s > 42, where s is the speed of intelligence +0x8c0.
+  - Throttle and brake come from the cruise speed minus the forward speed, with gains 0.125-0.5 that depend on
+    the speed band and pitch factors from forward.z.
+  - The traction factor is smoothed into task +0x100. It comes from the largest wheel +0x1b8 among the wheels
+    that touch the ground.
+- 0xfac350 (HumaniseControls):
+  - Rate limits: steer 2/s (0.5/s below 0.1 m/s), brake 1/s down and 10/s up, throttle 10/s down and 1/s up.
+  - Throttle cap = 0.4 + 0.6 x driver ability, plus 4 x max(0, forward.z), at most 0.99. Ability comes from
+    the ped personality range (table [0x471d3d8], stride 0xb8, +0x7a/+0x7b) or from the vehicle seed.
+  - It calls SwitchEngineOn 0xe0b060(vehicle, 0, 1, 0), then writes the vehicle controls: +0x9dc steer,
+    +0x9e4 throttle, +0x9e8 brake, +0x9ec handbrake (+0x9f0 = game time when it goes on).
+- Vehicle +0xb60 is the velocity. Its w lane (+0xb6c) is sqrt(x² + y²), written with it.
+- Port: `engine/src/traffic/goto_point.cpp`. Oracle: `tse_drive_oracle`, which calls the three exe functions on
+  random fake objects with unmodeled bytes randomised.
+
 ### Ambient behaviour pick (0x164b9d0, CTaskCarDriveWander)
 
 - RNG: multiply-with-carry at 0x286ad30, multiplier 0x5cdcfaa7. index = (state & 0x7fffffff) % n.
