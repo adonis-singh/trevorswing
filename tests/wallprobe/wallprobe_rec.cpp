@@ -2,11 +2,11 @@
 // replayed with the engine's own answers (actor position, hero config, request handles, results with their hits,
 // entity ids, live checks, the lane direction, the immediate sweep):
 //   clear    0xf56700: requests and the post state
-//   collect  0xf4fd90: results and the post state (contours +0x1a18..+0x1c70 excluded: 0xf55640 is not ported)
+//   collect  0xf4fd90 with its contour collects 0xf55640: results and the post state
 //   wall     0xf56fe0: basis taken from the post state (the wall state components are host input)
 //   issue    0xf56370 after its 0xf56fe0: requests and the post state
-//   chain    the port's own state carried through the calls in order; bytes another system wrote in between are
-//            counted and taken from the recording.
+//   chain    the port's own state carried through the calls in order; bytes another system wrote in between
+//            (the contour issue 0xf55ff0 among them, not ported) are counted and taken from the recording.
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -30,7 +30,7 @@ namespace {
 
 // Engine calls the probe makes, answered from the recording.
 constexpr const char* kEngine[] = {"pi_ray",   "pi_sweep",  "wp_capsule", "wp_now",      "sel_result",
-                                   "dh_ready", "zip_cq_id", "wrx_pos",    "wr_cfg_dd60", "wp_lane"};
+                                   "dh_ready", "zip_cq_id", "wrx_pos",    "wr_cfg_dd60", "wp_lane", "fn_29bd7b0"};
 
 constexpr size_t kBase = 0x48, kSize = sizeof(WallContourProbe) - kBase;
 constexpr size_t kContourLo = offsetof(WallContourProbe, contour), kContourHi = offsetof(WallContourProbe, clearHandle);
@@ -38,15 +38,8 @@ constexpr size_t kContourLo = offsetof(WallContourProbe, contour), kContourHi = 
 uint8_t* bytes(WallContourProbe& p) { return reinterpret_cast<uint8_t*>(&p); }
 void load(WallContourProbe& p, std::span<const uint8_t> st) { std::memcpy(bytes(p) + kBase, st.data(), kSize); }
 
-void compare(ts::Checker& k, WallContourProbe& got, std::span<const uint8_t> want, bool contours, const char* what,
-             uint64_t f) {
-  const uint8_t* g = bytes(got) + kBase;
-  if (contours) {
-    k.eq_bytes(span_of(g, kSize), want, what, f);
-    return;
-  }
-  k.eq_bytes(span_of(g, kContourLo - kBase), want.subspan(0, kContourLo - kBase), what, f);
-  k.eq_bytes(span_of(g + kContourHi - kBase, kSize - (kContourHi - kBase)), want.subspan(kContourHi - kBase), what, f);
+void compare(ts::Checker& k, WallContourProbe& got, std::span<const uint8_t> want, const char* what, uint64_t f) {
+  k.eq_bytes(span_of(bytes(got) + kBase, kSize), want, what, f);
 }
 
 struct Session {
@@ -57,7 +50,7 @@ struct Session {
       : clears(r.calls("wp_clear")), collects(r.calls("wp_collect")), walls(r.calls("wp_wall")),
         issues(r.calls("wp_issue")) {
     std::vector<const std::vector<ts::Call>*> lists;
-    for (const char* h : kEngine) engine.push_back(r.calls(h));
+    for (const char* h : kEngine) engine.push_back(engine_calls(r, h));
     for (auto& e : engine) lists.push_back(&e);
     clearKids = children(clears, lists);
     collectKids = children(collects, lists);
@@ -102,7 +95,7 @@ int test_session(const ts::Recording& rec, const std::string& s) {
     w.radius = ts::at<float>(c.pre_dump("rad"), 0);
     update_clearance(*p, w, c.pre_regs().xmm_f(1));
     w.finish("clearance engine calls");
-    compare(k, *p, c.post_dump("st"), true, "clearance state", c.frame);
+    compare(k, *p, c.post_dump("st"), "clearance state", c.frame);
     st.clearActive += c.pre_dump("st")[0x1ca5 - kBase] || c.pre_dump("st")[0x1ca6 - kBase];
   }
   for (size_t i = 0; i < S.collects.size(); i++) {
@@ -111,7 +104,7 @@ int test_session(const ts::Recording& rec, const std::string& s) {
     RecWorld w(k, c, S.collectKids[i]);
     collect_all(*p, w);
     w.finish("collect engine calls");
-    compare(k, *p, c.post_dump("st"), false, "collect state", c.frame);
+    compare(k, *p, c.post_dump("st"), "collect state", c.frame);
     st.results += w.lists.size() + std::count_if(S.collectKids[i].begin(), S.collectKids[i].end(), [](auto* x) {
                     return x->hook->name == "sel_result" && !x->post_regs().rax;
                   });
@@ -124,7 +117,7 @@ int test_session(const ts::Recording& rec, const std::string& s) {
     load(*q, c.post_dump("st"));
     const WallBasis b = basis_from(*p, *q);
     set_wall(*p, b, c.pre_regs().xmm_f(1));
-    compare(k, *p, c.post_dump("st"), true, "wall state", c.frame);
+    compare(k, *p, c.post_dump("st"), "wall state", c.frame);
     st.active += b.active, st.timed += b.timed;
   }
   for (size_t i = 0; i < S.issues.size(); i++) {
@@ -138,7 +131,7 @@ int test_session(const ts::Recording& rec, const std::string& s) {
     RecWorld w(k, c, S.issueKids[i]);
     issue_frame(*p, w);
     w.finish("issue engine calls");
-    compare(k, *p, c.post_dump("st"), true, "issue state", c.frame);
+    compare(k, *p, c.post_dump("st"), "issue state", c.frame);
     st.fanA += p->fanAPending;
   }
 
@@ -177,7 +170,6 @@ int test_session(const ts::Recording& rec, const std::string& s) {
     } else if (o.kind == 1) {
       RecWorld w(k, c, S.collectKids[o.i]);
       collect_all(*p, w);
-      std::memcpy(bytes(*p) + kContourLo, c.post_dump("st").data() + kContourLo - kBase, kContourHi - kContourLo);
     } else {
       load(*q, wall->post_dump("st"));
       set_wall(*p, basis_from(*p, *q), wall->pre_regs().xmm_f(1));

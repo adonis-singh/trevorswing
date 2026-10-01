@@ -3,6 +3,7 @@
 // space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 
@@ -46,6 +47,8 @@ public:
     // GTA has no MSM2 platforms: the hero's platform handle is 0 and never resolves.
     Vec3 platformPoint(uint32_t, const Vec3& p) override { return p; }
     uint32_t entityKey(uint32_t handle) override { return handle & 0xffffff; }
+    // The host issues no contour searches (0xf55ff0 is not ported), so the contour collect never asks.
+    bool contourPlatform(uint32_t) override { std::abort(); }
 
 private:
     struct Test {

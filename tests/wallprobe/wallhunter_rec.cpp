@@ -95,7 +95,7 @@ int test_session(const ts::Recording& rec, const std::string& s) {
   const auto as = rec.calls("wh_a"), bs = rec.calls("wh_b"), ts_ = rec.calls("tw_attach"),
              cs = rec.calls("wh_crawl"), vs = rec.calls("wh_valid");
   std::vector<std::vector<ts::Call>> engine;
-  for (const char* h : kEngine) engine.push_back(rec.calls(h));
+  for (const char* h : kEngine) engine.push_back(engine_calls(rec, h));
   std::vector<const std::vector<ts::Call>*> lists;
   for (auto& e : engine) lists.push_back(&e);
   const auto aKids = children(as, lists), bKids = children(bs, lists), tKids = children(ts_, lists),

@@ -23,16 +23,14 @@ V3s hero(const WallContourProbe& p, World& w) {
   return {sf(a.x) - p.offset.x, sf(a.y) - p.offset.y, sf(a.z) - p.offset.z};
 }
 
-float cfg(World& w, int off) {
-  float v;
-  std::memcpy(&v, w.heroConfig() + off, 4);
-  return v;
-}
-
 // Hero config reach: +0xbc when sin(+0xc0 degrees) > up.y, else +0xb8.
 float reach(const WallContourProbe& p, World& w) {
-  const float c = crt_sinf(float(sf(cfg(w, 0xc0)) * sf(0.0174532924f)));
-  return c > p.up.y ? cfg(w, 0xbc) : cfg(w, 0xb8);
+  const uint8_t* hc = w.heroConfig();
+  float angle, v;
+  std::memcpy(&angle, hc + 0xc0, 4);
+  const float c = crt_sinf(float(sf(angle) * sf(0.0174532924f)));
+  std::memcpy(&v, hc + (c > p.up.y ? 0xbc : 0xb8), 4);
+  return v;
 }
 
 void issue_column(TapRay* rays, const WallContourProbe& p, World& w, auto start_of) {
@@ -940,6 +938,67 @@ void line_hit(const Hit& h, const Vec3& S, const Vec3& D, Vec3& point, int32_t& 
 
 }  // namespace
 
+void collect_contour(WallContourProbe& p, World& w, int i) {
+  ContourSearch& s = p.contour[i].search;
+  ContourResult& r = p.contour[i].result;
+  if (!s.pending) return;
+  s.pending = 0;
+  r.id = s.id, r.x4 = s.x8, r.x8 = s.xc;
+  r.pos = s.pos, r.dir = s.dir;
+  r.height = 10.0f;
+  r.ok = 1, r.ok2 = 1;
+  auto request = [&](int off) {
+    uint8_t* b = reinterpret_cast<uint8_t*>(&s) + off;
+    uint32_t h;
+    std::memcpy(&h, b, 4);
+    HitList* l = w.result(h);
+    std::memcpy(b, &h, 4);
+    return l;
+  };
+  for (int off : {0x36, 0x3a, 0x3e})
+    if (request(off)) r.ok = 0;
+  HitList* a = request(0x42);
+  HitList* b = request(0x46);
+  r.d28 = r.d2c = 1e30f;
+  const bool platform = !s.noPlatform && w.contourPlatform(s.platform);
+  auto along = [&](const Vec3& q) {
+    return ((sf(q.y) - s.pos.y) * s.dir.y + (sf(q.x) - s.pos.x) * s.dir.x) + (sf(q.z) - s.pos.z) * s.dir.z;
+  };
+  if (b) {
+    r.d2c = float(-along(b->hits[0].pos));
+    if (!platform) r.ok = 0;
+  }
+  if (a) {
+    r.d28 = float(-along(a->hits[0].pos));
+    if (s.noPlatform) r.ok = 0;
+  }
+  for (int off : {0x4a, 0x4e, 0x52})
+    if (!request(off)) r.ok2 = 0;
+  const uint8_t* hc = w.heroConfig();
+  float maxDist = s.maxDist;
+  if (!(maxDist > 0.0f)) std::memcpy(&maxDist, hc + 0xc8, 4);
+  sf first = 1e30f, nearest = 1e30f;
+  bool reach = true;
+  for (int k = 0; k < 8; k++) {
+    HitList* l = request(0x5a + 4 * k);
+    const sf y = sf(float(k)) * sf(0.75f) + sf(2.0f);
+    if (l) {
+      first = 1e30f;
+      const Vec3& q = l->hits[0].pos;
+      const sf d = ((sf(s.pos.y) - q.y) * s.dir.y + (sf(s.pos.x) - q.x) * s.dir.x) + (sf(s.pos.z) - q.z) * s.dir.z;
+      nearest = fmin_sse(d, nearest);
+      if (d > sf(maxDist)) reach = false;
+    } else {
+      if (y < sf(6.25f)) reach = false;
+      if (first == sf(1e30f)) first = y;
+    }
+  }
+  const bool gap = !(s.needGap && first == sf(1e30f));
+  const bool ledge = reach && (!gap || (nearest > sf(1.0f) && !(nearest >= first * sf(0.66f)))) && !s.x90;
+  r.ok = r.ok && !ledge;
+  if (HitList* h = request(0x56)) r.height = float(sf(s.pos.y) - h->hits[0].pos.y);
+}
+
 void collect_all(WallContourProbe& p, World& w) {
   collect_ground(p, w);
   if (p.capPending) {
@@ -997,6 +1056,7 @@ void collect_all(WallContourProbe& p, World& w) {
     collect_fan(p.fanB, w, 0.0f);
     p.fanBPending = 0;
   }
+  for (int i = 0; i < 3; i++) collect_contour(p, w, i);
   ContourResult &c1 = p.contour[1].result, &c2 = p.contour[2].result;
   if (c2.ok && c1.ok && c1.id == c2.id) {
     const Vec3 a = w.actorPosition();

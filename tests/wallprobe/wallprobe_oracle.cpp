@@ -131,6 +131,7 @@ struct TestWorld final : World {
   int livePct = 90, flagPct = 85;
   std::unordered_map<uint32_t, std::pair<Vec3, Vec3>> geom;
   std::vector<uint32_t> none;  // handles without hits
+  std::unordered_map<uint32_t, Vec3> fixedPos;  // handles whose hits are all at one point
 
   void reset(uint32_t s) {
     seed = s, next = 0;
@@ -192,6 +193,8 @@ struct TestWorld final : World {
         }
       }
     }
+    if (const auto f = fixedPos.find(h); f != fixedPos.end())
+      for (Hit& x : v) x.pos = f->second;
     hits++;
     if (n > 1) multi++;
     return &lists.emplace_back(HitList{v.data(), 0, uint16_t(n)});
@@ -228,6 +231,9 @@ struct TestWorld final : World {
     std::memcpy(&a, rec + 8, 2), std::memcpy(&b, rec + 0xc, 4);
     return uint32_t(a & 0x7ff) << 20 | (b & 0xfffff);
   }
+  bool contourPlatform(uint32_t handle) override { return resolves(handle) && (actor_word78(handle) >> 19 & 1); }
+  // +0x78 of the fake actor 0x29bd7b0 returns for a handle.
+  static uint32_t actor_word78(uint32_t handle) { return handle * 0x9e3779b1u; }
   // 0x2bf1720 stand-in: a record for handles with a generation byte that are not multiples of 11.
   static bool entity_record(uint32_t handle, uint8_t* rec) {
     if (!(handle >> 24) || handle % 11 == 0) return false;
@@ -322,6 +328,8 @@ MSABI void* s_resolve(const uint32_t* h) {
   if (!TestWorld::resolves(*h)) return nullptr;
   uint8_t* a = g_actors[g_actorNext++ & 7];
   std::memcpy(a, h, 4);
+  const uint32_t m = TestWorld::actor_word78(*h);
+  std::memcpy(a + 0x78, &m, 4);
   return a;
 }
 MSABI void s_exclude(uint8_t* params, const uint8_t* collider) {
@@ -406,8 +414,8 @@ struct Site {
 };
 const Site kSites[] = {
 #include "sites.inc"
-    // Probe-internal calls left out of the port: the wall state update (host input) and the contour collects.
-    {0xf563a2, 0xf56fe0, 0, 5}, {0xf5022c, 0xf55640, 0, 5}, {0xf5024a, 0xf55640, 0, 5}, {0xf50268, 0xf55640, 0, 5},
+    // Probe-internal call left out of the port: the wall state update (host input).
+    {0xf563a2, 0xf56fe0, 0, 5},
 };
 
 void patch_sites() {
@@ -417,7 +425,7 @@ void patch_sites() {
       {0x29ba760, (void*)&s_actor_pos},  {0x107dd60, (void*)&s_config},    {0x2bcdee0, (void*)&s_params_init},
       {0x2be4170, (void*)&stub_zero},    {0x2bd6cd0, (void*)&s_exclude},   {0x2bd6bc0, (void*)&stub_void},
       {0x2bd6b90, (void*)&stub_void},    {0x29ba130, (void*)&stub_void},   {0xf56fe0, (void*)&stub_void},
-      {0xf55640, (void*)&stub_void},     {0x29bd7b0, (void*)&s_resolve},
+      {0x29bd7b0, (void*)&s_resolve},
       // WallHunter per-frame update; the shape test (0xf5fd80, 0xf63450, 0x2cf5d60) and 0xf5e050 are not ported.
       {0x3525f20, (void*)&s_platform},   {0x28cc260, (void*)&s_graph_var}, {0x29bea20, (void*)&s_component},
       {0x29bd860, (void*)&s_component},  {0x13e21d0, (void*)&s_crawl_frame}, {0x144e060, (void*)&s_stick},
@@ -672,7 +680,8 @@ void compare_ops(ts::Checker& k, const std::vector<Op>& a, const std::vector<Op>
 }
 
 struct Stats {
-  uint64_t cases = 0, rays = 0, sweeps = 0, hits = 0, multi = 0, ledgeTrue = 0, ledgeMoved = 0;
+  uint64_t cases = 0, rays = 0, sweeps = 0, hits = 0, multi = 0, ledgeTrue = 0, ledgeMoved = 0, contourOk = 0,
+           contourOk2 = 0;
 };
 
 using Fn = MSABI void (*)(void*);
@@ -704,6 +713,7 @@ struct Runner {
     for (TestWorld* x : {&wa, &wb}) {
       x->pos = w.pos, x->center = w.center, x->hitPct = w.hitPct, x->wallN = w.wallN, x->radius = w.radius;
       x->laneDir = w.laneDir, x->coherent = w.coherent, x->base = w.base, x->baseUp = w.baseUp, x->geom = w.geom, x->none = w.none;
+      x->fixedPos = w.fixedPos;
       x->livePct = w.livePct, x->flagPct = w.flagPct;
       std::memcpy(x->config, w.config, sizeof x->config);
       x->reset(seed);
@@ -878,6 +888,77 @@ int test_random(Runner& run) {
       }
       run.run(k, *p, wc, seed, 0xf4fd90, [](WallContourProbe& q, World& x) { collect_all(q, x); },
               "collect all 0xf4fd90", i);
+      {
+        const int ci = int(r.next() % 3);
+        ContourSearch& s = p->contour[ci].search;
+        s.pending = uint8_t(r.chance(90));
+        s.platform = uint32_t(r.next());
+        if (r.chance(30)) s.platform &= 0xffffff;
+        s.noPlatform = uint8_t(r.chance(40)), s.needGap = uint8_t(r.chance(50)), s.x90 = uint8_t(r.chance(20));
+        s.pos = {w.pos.x + r.uni(-1, 1), w.pos.y + r.uni(-1, 1), w.pos.z + r.uni(-1, 1)};
+        s.dir = r.chance(5) ? Vec3{} : rdir(r);
+        if (r.chance(2)) s.dir.y = NAN;
+        s.maxDist = r.chance(40) ? 0.0f : r.chance(10) ? -1.0f : r.chance(5) ? NAN : r.uni(0.5f, 6.0f);
+        for (int o = 0; o < 0x44; o += 4) {
+          uint32_t h = uint32_t(r.next());
+          if (r.chance(10)) h |= 0xffff;
+          std::memcpy(s.req + o, &h, 4);
+        }
+        TestWorld wk = w;
+        wk.hitPct = r.chance(50) ? 100 : r.chance(50) ? 90 : 50;
+        if (r.chance(60)) wk.livePct = 100;
+        if (r.chance(60)) {
+          // A wall in front of the search: blockers and sides mostly dead, ladder ray k hits at base +- noise
+          // along -dir, height 2 + 0.75 k; some ladder rays dead.
+          wk.coherent = true, wk.livePct = 100, wk.hitPct = 100;
+          wk.base = wk.baseUp = r.uni(0.3f, 6.0f);
+          if (r.chance(70)) {
+            const float a = r.uni(-3.2f, 3.2f);
+            s.dir = {std::cos(a), 0.0f, std::sin(a)};
+          }
+          s.maxDist = r.chance(60) ? wk.base + r.uni(0.7f, 3.0f) : r.chance(50) ? wk.base + r.uni(-0.7f, 0.7f) : 0.0f;
+          const uint32_t dead = 0xffff;
+          uint8_t* sb = reinterpret_cast<uint8_t*>(&s);
+          for (int o : {0x36, 0x3a, 0x3e})
+            if (r.chance(80)) std::memcpy(sb + o, &dead, 4);
+          for (int o : {0x42, 0x46})
+            if (r.chance(60)) std::memcpy(sb + o, &dead, 4);
+          const uint32_t gapFrom = r.chance(40) ? 8 : r.chance(60) ? 6 + uint32_t(r.next() % 2) : uint32_t(r.next() % 8);
+          for (uint32_t kk = 0; kk < 8; kk++) {
+            uint32_t h = uint32_t(r.next()) | 0x10000u;
+            if ((h & 0xffff) == 0xffff) h ^= 1;
+            if (kk >= gapFrom && r.chance(80)) h |= 0xffff;
+            const Vec3 a = {s.pos.x, s.pos.y + 2.0f + 0.75f * float(kk), s.pos.z};
+            wk.geom[h] = {a, {a.x - s.dir.x * 10.0f, a.y - s.dir.y * 10.0f, a.z - s.dir.z * 10.0f}};
+            std::memcpy(sb + 0x5a + 4 * kk, &h, 4);
+          }
+          const float cfgMax = wk.base + r.uni(0.7f, 3.0f);
+          std::memcpy(wk.config + 0xc8, &cfgMax, 4);
+          if (r.chance(40)) {
+            // Exact distances: search at the origin along +x, so a hit at x = -t is at distance t exactly; t is
+            // one of the ledge test's boundaries (1, maxDist, 0.66 * the first gap height) or NaN.
+            s.pos = {0.0f, s.pos.y, 0.0f};
+            s.dir = {1.0f, 0.0f, 0.0f};
+            const float maxEff = s.maxDist > 0.0f ? s.maxDist : cfgMax;
+            const float gapAt = r.chance(50) ? 6.5f : 7.25f;
+            for (uint32_t kk = 0; kk < 8; kk++) {
+              uint32_t h;
+              std::memcpy(&h, sb + 0x5a + 4 * kk, 4);
+              const float opts[5] = {1.0f, maxEff, gapAt * 0.66f, wk.base, r.uni(1.0f, 5.0f)};
+              float t = opts[r.next() % 5];
+              if (r.chance(3)) t = NAN;
+              wk.fixedPos[h] = {-t, s.pos.y + 2.0f + 0.75f * float(kk), 0.0f};
+            }
+          }
+        }
+        const uint8_t readPos = uint8_t(r.chance(50));
+        run.run_with(k, *p, wk, uint32_t(r.next()), [&](WallContourProbe* q) {
+          ((MSABI void (*)(void*, void*, void*, uint8_t))RVA(0xf55640))(q, &q->contour[ci].search,
+                                                                       &q->contour[ci].result, readPos);
+        }, [&](WallContourProbe& q, World& x) { collect_contour(q, x, ci); }, "collect contour 0xf55640", i);
+        run.st.contourOk += run.a->contour[ci].result.ok && s.pending;
+        run.st.contourOk2 += run.a->contour[ci].result.ok2 && s.pending;
+      }
 
       if (r.chance(80)) p->tap[0].pending = 0;
       if (r.chance(70)) {
@@ -930,10 +1011,11 @@ int test_random(Runner& run) {
             "reset 0xf535b0", i);
   }
   std::printf("random: %llu cases, %llu rays, %llu sweeps, %llu results with hits (%llu with several); ledge point "
-              "%llu true, %llu moved up the taps\n",
+              "%llu true, %llu moved up the taps; contour collect ok %llu, ok2 %llu\n",
               (unsigned long long)run.st.cases, (unsigned long long)run.st.rays, (unsigned long long)run.st.sweeps,
               (unsigned long long)run.st.hits, (unsigned long long)run.st.multi, (unsigned long long)run.st.ledgeTrue,
-              (unsigned long long)run.st.ledgeMoved);
+              (unsigned long long)run.st.ledgeMoved, (unsigned long long)run.st.contourOk,
+              (unsigned long long)run.st.contourOk2);
   return k.report();
 }
 

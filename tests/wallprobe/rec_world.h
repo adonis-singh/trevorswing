@@ -20,6 +20,11 @@ using namespace msm2::wallprobe;
 
 inline std::span<const uint8_t> span_of(const void* p, size_t n) { return {static_cast<const uint8_t*>(p), n}; }
 
+// Calls of an engine hook; none when the session's specs lack the hook (the replay then fails where the port asks).
+inline std::vector<ts::Call> engine_calls(const ts::Recording& r, const char* name) {
+  return r.hook_by_name(name) ? r.calls(name) : std::vector<ts::Call>{};
+}
+
 inline bool inside(const ts::Call& inner, const ts::Call& outer) {
   return inner.pre > outer.pre && inner.pre < outer.post && inner.pre->tid == outer.pre->tid;
 }
@@ -162,6 +167,11 @@ struct RecWorld final : World {
     const ts::Call& r = *kids[next++];
     eq_vec(p, r, "p", "platform point");
     return ts::at<Vec3>(r.post_dump("out"), 0);
+  }
+  bool contourPlatform(uint32_t handle) override {
+    const ts::Call& r = pop("fn_29bd7b0");
+    k.eq_u32(handle, ts::at<uint32_t>(r.pre_dump("h"), 0), "contour platform handle", c.frame);
+    return r.post_regs().rax && (ts::at<uint32_t>(r.post_dump("m78"), 0) >> 19 & 1);
   }
   uint32_t entityKey(uint32_t) override {
     const ts::Call& r = pop("sel_hit");

@@ -52,12 +52,19 @@ hook wp_now 2c00950
   post hl     rax 0x10
   post hits   [rax] 0x100
 hook sel_result 2beea10
-  callers f4fe13-f4ff72 f53ba2-f54cb9 f55bde-f56c10 f63b15-f63b16 f639d4-f63a12 f63e5a-f63e5b
+  callers f4fe13-f4ff72 f53ba2-f54cb9 f556eb-f55a28 f55bde-f56c10 f63b15-f63b16 f639d4-f63a12 f63e5a-f63e5b
   pre  h      rcx 4
   post regs
   post h      @rcx 4
   post hl     rax 0x10
   post hits   [rax] 0x100
+# 0x29bd7b0(&handle) in the contour collect 0xf55640: the object behind contour search +4 (bit 19 of its +0x78).
+# Named as in state-machine.spec so the address gets no further hook.
+hook fn_29bd7b0 29bd7b0
+  callers f55780-f55781
+  pre  h      rcx 4
+  post regs
+  post m78    rax+0x78 4
 hook dh_ready 2beead0
   callers f56bfe-f56bff f63b05-f63b06 f63e49-f63e4a
   pre  h    rcx 4

@@ -143,8 +143,31 @@ struct ContourResult {
   uint8_t _32[2];
 };
 static_assert(sizeof(ContourResult) == 0x34);
+// Request handles in `req` (4 bytes each, 2-byte aligned, so kept as bytes): +0x36..+0x3e three blockers,
+// +0x42 / +0x46 sides A / B, +0x4a..+0x52 three ok2 rays, +0x56 the height ray, +0x5a..+0x76 eight ladder rays.
+struct ContourSearch {
+  uint32_t id;         // +0x00
+  uint32_t platform;   // +0x04 handle resolved by 0x29bd7b0
+  uint32_t x8;         // +0x08
+  uint8_t xc;          // +0x0c
+  uint8_t _d[3];
+  Vec3 pos;            // +0x10
+  Vec3 dir;            // +0x1c
+  uint8_t _28[0xc];
+  uint8_t pending;     // +0x34
+  uint8_t _35;
+  uint8_t req[0x44];   // +0x36
+  uint8_t _7a[0xe];
+  float maxDist;       // +0x88 (<= 0: hero config +0xc8)
+  uint8_t _8c[2];
+  uint8_t noPlatform;  // +0x8e
+  uint8_t needGap;     // +0x8f
+  uint8_t x90;         // +0x90
+  uint8_t _91[3];
+};
+static_assert(sizeof(ContourSearch) == 0x94 && offsetof(ContourSearch, maxDist) == 0x88);
 struct Contour {
-  uint8_t search[0x94];
+  ContourSearch search;
   ContourResult result;
 };
 static_assert(sizeof(Contour) == 0xc8);
@@ -275,6 +298,8 @@ struct World {
   // a generation byte, 0x2cf5d60 entity without flag 0x1000 at +0x5c, its +0x68 found by 0x28a8970) gives
   // (u16 r+8 & 0x7ff) << 20 | (u32 r+0xc & 0xfffff); 0 without a record.
   virtual uint32_t entityKey(uint32_t handle) = 0;
+  // 0x29bd7b0(&handle) in the contour collect 0xf55640: the handle resolves and bit 19 of the object's +0x78 is set.
+  virtual bool contourPlatform(uint32_t handle) = 0;
   virtual ~World() = default;
 };
 
@@ -299,8 +324,13 @@ void collect_jump_hunt(WallContourProbe& p, World& w);  // 0xf547e0
 // 0xf56370 after its wall state update 0xf56fe0: inactive resets the probe; active issues ground, body, the
 // ceiling sweep (+0x1200), taps, fan A, the lane fan and the jump hunt.
 void issue_frame(WallContourProbe& p, World& w);
-// 0xf4fd90: collects ground, capsule, ceiling, taps, fans, then the jump hunt. The contour searches (+0x1a18,
-// issue 0xf55ff0, collect 0xf55640) are not ported; nothing the wall run reads depends on them.
+// 0xf55640(p, &search, &result, 0) for contour i: copies the search into the result (height 10, ok and ok2 set,
+// d28/d2c = 1e30 or the side A/B hit distances), then clears ok on a blocker hit, a side B hit unless
+// contourPlatform, a side A hit with noPlatform, and when the ladder holds (every ray hits within maxDist or misses
+// above 6.25 m) and the ledge test passes; clears ok2 on a missing ok2 ray; height = pos.y - the height ray's hit.
+void collect_contour(WallContourProbe& p, World& w, int i);
+// 0xf4fd90: collects ground, capsule, ceiling, taps, fans, the three contour searches, then the jump hunt. The
+// contour issue 0xf55ff0 (phase 5) is not ported.
 void collect_all(WallContourProbe& p, World& w);
 
 // What 0xf56fe0 takes from the hero's wall state each frame. MSM2 reads it from whichever wall state component
