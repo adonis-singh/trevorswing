@@ -139,6 +139,24 @@ Per list, per candidate R in order until 256 entries:
 Port: `Limits`, `BoundsCheck`, `Accept`, `Side`, `FillList` (with an `EntityLookup` for steps 1 and 3).
 Test `ledge_fill`.
 
+### 4.3 LedgeRef refresh 0xfa9d80
+
+Holders of an entry (LedgeRef) refresh it through 0xfa9d80(entry, R), R the transform the entry's handle
+resolves to; every LedgeRef copy/assign 0xfa51b0..0xfaa0a0 (19 sites, e.g. launch's 0xfa5260 and the
+fall/jump OnEnter reference at driver +0x310) calls it. Only +0x28 extra, +0x34 handle, +0x3c t and +0x40
+flag are inputs:
+
+- joint offset o = 0xf9bf20 on the LedgePath component of the handle's actor: when component `+0x86` bit 1
+  is set and its joint entity (handle at `+0x74`) resolves with byte `+0x5f == 0`, the joint matrix
+  (0x2b15fe0) times the entity's transform, translation row minus component `+0x68`; else 0, also 0 without
+  a component.
+- `+0x04 = (PointWorld(R, t) + extra) + o` per component, PointWorld = 0x394bc0 (Eval 0x310f440 through R).
+- `+0x1c = Norm(T)` with T the 0x310f410 tangent rotated by R's rows (as in the filler), negated when flag.
+- `+0x10 = Side(+0x1c)`.
+
+Port: `PointWorld`, `RefreshEntry(e, R, o)`. Test `ledge_ref` (hooks `lp_ref`, mid-function `lp_refoff` at
+fa9e07 for o).
+
 ## 5 Host objects
 
 `volumes/runtime/ledgeworld.h` (`tslp::LedgeWorld`) builds one curve object per path of a `.tslp` file from
