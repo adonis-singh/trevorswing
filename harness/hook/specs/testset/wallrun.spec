@@ -214,7 +214,6 @@ hook wrx_sidestep2 28a8970
   pre  regs
   post regs
   post ent    [rax] 16
-  post xf     [[rax]] 0x7c
   callers 1413000-142c000 3676890-36768fc 3676910-367698b 1129240-11295c8
 hook wrx_comp_a20 29bea20 
   pre  regs

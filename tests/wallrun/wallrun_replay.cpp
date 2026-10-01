@@ -38,6 +38,8 @@ const ts::Dump* dump_if(const ts::Call& c, int phase, const std::string& label) 
   __builtin_trap();
 }
 
+const std::vector<ts::Call>* g_wall_ents;  // the session's wrtlx_ent calls
+
 template <class T>
 T pre_at(const ts::Call& c, const char* label, size_t off = 0) {
   return ts::at<T>(c.pre_dump(label), off);
@@ -388,11 +390,17 @@ struct ReplayWorld final : WallRunWorld {
     eq(&ref, c.pre_dump("ref"), 8, "wall ref");
     return post_at<uint32_t>(c, "h");
   }
-  bool WallTransform(uint32_t, Mat4* m, Vec3* s) override {
+  bool WallTransform(uint32_t handle, Mat4* m, Vec3* s) override {
     const ts::Call& c = take("wrx_sidestep2");
     eq64(drv + 0x140, c.pre_regs().rcx, "wall handle pointer");
     if (!c.post_regs().rax) return false;
-    const ts::Dump* xf = dump_if(c, 1, "xf");
+    // wrtlx_ent, chained behind wrx_sidestep2 on 0x28a8970, records the same call with the transform.
+    auto e = std::upper_bound(g_wall_ents->begin(), g_wall_ents->end(), c.pre,
+                              [](const ts::CallRecord* p, const ts::Call& x) { return p < x.pre; });
+    if (e == g_wall_ents->end() || e->pre->tid != c.pre->tid || e->post_regs().rax != c.post_regs().rax)
+      __builtin_trap();
+    eq(&handle, e->pre_dump("h"), 4, "wall transform handle");
+    const ts::Dump* xf = dump_if(*e, 1, "xf");
     if (!xf) return false;
     std::memcpy(m, xf->data.data(), 64);
     std::memcpy(s, xf->data.data() + 0x70, 12);
@@ -531,8 +539,8 @@ struct CtExits final : WallRunExits {
     field(c.pre_regs().r9, 0x3bc, "sling w3bc");
     return result(c);
   }
-  bool TryRun() override { unseen("TryRun"); }
-  bool TryIdle() override { unseen("TryIdle"); }
+  bool TryRun() override { return result(slot("wrx_tm_run")); }
+  bool TryIdle() override { return result(slot("wrx_tm_idle")); }
   bool Try7a0(const Vec3& v) override {
     const ts::Call& c = slot("wrx_tm_7a0");
     w.eq(&v, c.pre_dump("v"), 12, "7a0 vector");
@@ -581,7 +589,11 @@ struct CtExits final : WallRunExits {
   uint32_t Tm7c0() override { return pre_at<uint32_t>(ct, "tm7c0"); }
   uint32_t Tm7d0() override { return pre_at<uint32_t>(ct, "tm7c0", 0x10); }
   bool JumpButton() override { return result(slot("wrx_jbutton")); }
-  void JumpButtonConsume() override { unseen("JumpButtonConsume"); }
+  void JumpButtonConsume() override {
+    const ts::Regs& r = slot("wrx_jconsume").pre_regs();
+    k.eq_u32(0x5f911068, uint32_t(r.rdx), "jump button consume hash", ct.frame);
+    k.eq_u32(0, __builtin_bit_cast(uint32_t, r.xmm_f(2)), "jump button consume time", ct.frame);
+  }
   void ProbeCollect() override {
     const ts::Call& c = slot("wrx_collect");
     std::memcpy(reinterpret_cast<uint8_t*>(&probe) + 0x11b0, c.post_dump("w").data(), 0x94);
@@ -605,7 +617,16 @@ struct CtExits final : WallRunExits {
     w.eq(&q.f54, d.subspan(0x54), 4, "corner hook f54");
     return result(c);
   }
-  bool RequestIdle(uint32_t, const Vec3&, const Vec3&, const Vec3&) override { unseen("RequestIdle"); }
+  bool RequestIdle(uint32_t handle, const Vec3& point, const Vec3& normal, const Vec3& vel_dir) override {
+    const ts::Call& s = slot("wrx_idle_set");
+    w.eq(&point, s.pre_dump("p"), 12, "idle request point");
+    w.eq(&normal, s.pre_dump("n"), 12, "idle request normal");
+    k.eq_u32(handle, uint32_t(s.pre_regs().r9), "idle request handle", ct.frame);
+    w.eq(&vel_dir, slot("wrx_idle_dir").pre_dump("v"), 12, "idle request vel_dir");
+    const ts::Call& c = slot("hero_request_transition");
+    w.eq64(w.img + 0xb25df00, c.pre_regs().rdx, "idle request class");
+    return result(c);
+  }
   // 0x1148a40 runs only when the targeting component has its portal byte set.
   bool PortalTarget(Vec3*, Vec3*) override {
     w.take_comp(0xb223dd0);
@@ -856,7 +877,8 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     std::merge(a.begin(), a.end(), b.begin(), b.end(), std::back_inserter(c),
                [](const ts::Call& x, const ts::Call& y) { return x.pre < y.pre; });
   }
-  for (const char* h : {"wr_cfg_c6f0", "wr_cfg_ce90", "wr_cfg_dd60", "wr_speed"}) calls[h] = rec.calls(h);
+  for (const char* h : {"wr_cfg_c6f0", "wr_cfg_ce90", "wr_cfg_dd60", "wr_speed", "wrtlx_ent"}) calls[h] = rec.calls(h);
+  g_wall_ents = &calls["wrtlx_ent"];
   std::map<std::string, size_t> cur;
   uint64_t before = k.checked;
   size_t frames = 0;
