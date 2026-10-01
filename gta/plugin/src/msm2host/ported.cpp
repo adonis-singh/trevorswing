@@ -1105,6 +1105,12 @@ private:
             o->tun_->trk[0x3ad] = 0;  // 0xf32fd0(tracker, 0)
             o->tun_->trk[0x76e] &= 0xef;
         }
+        void AbilityLock(bool on) override {
+            if (on)
+                o->lockAdd(0x25);
+            else
+                msm2::abilitylock::Release(o->lock_, 0x25, 2);
+        }
     };
 
     // ---- web wings (HostWings: TransitionWingsuitGlide from the air and swing checks, HeroStateWingsuitGlide)

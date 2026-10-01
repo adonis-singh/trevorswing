@@ -123,10 +123,16 @@ struct Host final : msm2host::LaunchHost {
   void TrackerFallMode0() override {}
   void TrackerLaunch(float, float) override {}
   void TrackerReset() override {}
+  int locks = 0;
+  bool locked = false;
+  void AbilityLock(bool on) override {
+    locks += on ? 1 : -1;
+    locked |= on;
+  }
 };
 
 struct Stats {
-  uint64_t scenarios = 0, started = 0, jumps = 0;
+  uint64_t scenarios = 0, started = 0, jumps = 0, locked = 0;
   float worst = 0.0f;
 };
 
@@ -220,6 +226,11 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir,
         std::fprintf(stderr, "path %u side %+.0f: hero %.2f m from the target at the jump\n", i, side, d);
         std::abort();
       }
+      if (h.locks != 0) {
+        std::fprintf(stderr, "path %u side %+.0f: ability lock 0x25 held %d at the jump\n", i, side, h.locks);
+        std::abort();
+      }
+      st.locked += h.locked;
       st.worst = std::fmax(st.worst, d);
       st.jumps++;
     }
@@ -242,9 +253,9 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "two runs differ\n");
     std::abort();
   }
-  std::printf("launch_host: %llu scenarios, %llu launches started, %llu jumps, hero at most %.3f m from the target "
-              "at the jump, state bytes equal over two runs\n",
+  std::printf("launch_host: %llu scenarios, %llu launches started, %llu jumps (%llu took ability lock 0x25 and "
+              "released it), hero at most %.3f m from the target at the jump, state bytes equal over two runs\n",
               (unsigned long long)st.scenarios, (unsigned long long)st.started, (unsigned long long)st.jumps,
-              st.worst);
+              (unsigned long long)st.locked, st.worst);
   return 0;
 }

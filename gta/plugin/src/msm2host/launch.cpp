@@ -310,7 +310,7 @@ struct HostLaunch::Impl {
             *v = m.f->moverSpeed;
             return true;
         }
-        void Hint(L::ZipToPointLaunchLocal&) override {}  // STAND-IN: 0x144c390 not ported
+        void Hint(L::ZipToPointLaunchLocal&) override { m.host->AbilityLock(true); }
     };
 
     // ---- driver CheckTransitions -------------------------------------------------------------------------
@@ -377,7 +377,7 @@ struct HostLaunch::Impl {
         uint32_t CameraTarget(int) override { return 0; }
         void ReleaseCameraTarget(int) override {}
         void DestroyEntity(uint32_t) override {}
-        void HeroF144c5b0() override {}  // STAND-IN: the hint 0x144c390 / 0x144c5b0 is not ported
+        void HeroF144c5b0() override { m.host->AbilityLock(false); }
         void Obj60() override {}         // STAND-IN: no listener
         void ObjA0() override {}
         void ResetTracker() override { m.host->TrackerReset(); }
