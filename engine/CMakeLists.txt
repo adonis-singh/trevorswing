@@ -61,6 +61,8 @@ target_link_libraries(tse_vehicle_replay tsrec tse_vehicle)
 # Any recorded GTA5_Enhanced call on the mapped dump: pages the recording misses, executed instructions.
 add_executable(tse_dump_replay tests/dump_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_dump_replay tsrec)
+add_executable(tse_vehphys_replay tests/vehicle_physics_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_vehphys_replay tsrec)
 
 # Traffic and population: GTA's path nodes (paths.tsc) and the AI over them.
 add_library(tse_traffic STATIC src/traffic/paths.cpp src/traffic/goto_point.cpp src/traffic/route_search.cpp
