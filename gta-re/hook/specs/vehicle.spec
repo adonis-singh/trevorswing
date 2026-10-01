@@ -135,3 +135,20 @@ hook veh_probe ddd700
   pre arg5 rsp+0x28 8
   pre veh [rcx+0x128] 0x2000
   post wheel @rcx 0x300
+
+# Wheel contact from the simulator's collision step: 0x103e9d0 -> 0xdc2340 -> per wheel 0xea58a0(wheel, rdx = caller
+# frame +0xa0 (0x40), r8 = frame +0x190, r9 = frame +0x40 (0x60)); writes wheel +0x160 at 0xea5c2c.
+hook veh_contact ea58a0
+  when [rcx+0x128] == [[[img+0x434a958]+8]+0xd10]
+  max_calls_per_frame 8
+  pre regs
+  graph creach r8 0x400 2 300
+  pre wheel rcx 0x300
+  pre a rdx 0x40
+  pre b r8 0x400
+  pre c r9 0x60
+  pre veh [rcx+0x128] 0x2000
+  post wheel @rcx 0x300
+  post a @rdx 0x40
+  post b @r8 0x400
+  post c @r9 0x60

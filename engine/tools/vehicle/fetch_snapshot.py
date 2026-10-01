@@ -19,7 +19,7 @@ from session import REPO, re  # noqa: E402
 TRACER = REPO / "build/engine-vehicle/engine/tse_vehphys_replay"
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
 HOOKS = {"veh_physics": ("db8a00", []), "veh_probe": ("ddd700", ["--calls", "1200"]),
-         "veh_probe_prep": ("ddd050", ["--calls", "1200"])}  # probes: 4 calls per frame, the first 300 frames
+         "veh_probe_prep": ("ddd050", ["--calls", "1200"]), "veh_contact": ("ea58a0", ["--calls", "1200"])}  # probes: 4 calls per frame, the first 300 frames
 
 name = sys.argv[1]
 rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 40
