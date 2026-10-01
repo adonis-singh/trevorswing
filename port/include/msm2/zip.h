@@ -249,12 +249,20 @@ struct EffectsWorld {
   virtual uint32_t CameraModeD4() = 0;   // HeroCameraManager +0xd4 (read before the call below)
   virtual uint32_t CameraMode() = 0;     // 0x105cfe0(cam, 0)
   virtual void CameraZipMode() = 0;      // cam +0x80 = 3, +0x84 = 2, 0x1061090(cam, 0, hero pos, 0)
-  // The zip camera modifier (0x1060330 with +0x309; else, when 0x105e270(cam, 0) and !+0x30d, 0x105fce0 from
-  // the zip direction and the camera); false when none is added. Camera workstream code.
-  virtual bool CameraModifier(const WebZipDrv& d, uint32_t& handle) = 0;
+  // With +0x309: the entity modifier 0x1060330, its handle.
+  virtual uint32_t EntityModifier(const WebZipDrv& d) = 0;
+  virtual bool CameraActive() = 0;       // 0x105e270(cam, 0)
+  // Without +0x309, when CameraActive and !+0x30d: the re-aim (camera::WebZip_CameraReaim from the zip
+  // direction and the camera matrix vf16, then 0x105fce0 into override slot 0 when it adds one).
+  struct Reaim {
+    bool f310;        // yaw difference > 135 deg
+    bool called;      // 0x105fce0 was called
+    uint32_t handle;  // its handle
+  };
+  virtual Reaim CameraReaim(const WebZipDrv& d) = 0;
 };
 // +0x313 once per zip (+0x314 when the camera mode is 3); +0x2e0 = 0.15 with +0x305 while still -1e30 (no
-// modifier then), else -1; +0x28c the modifier handle.
+// modifier then), else -1; +0x310 from the re-aim; +0x28c the modifier handle.
 void EntryEffects(WebZipDrv& d, EffectsWorld& w);
 
 // CheckTransitions 0x1394750: the zip can end (vf+0xb0/+0xb8 or the exit jump) only once the time in state

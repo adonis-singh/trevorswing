@@ -294,12 +294,16 @@ struct HostZip::Impl final : z::FanWorld,
     }
     uint32_t Random() override { return z::Rand(rng); }
 
-    // ---- EffectsWorld (0x1394c10). STAND-IN camera side until HostCamera: the snapshot's camera modes, no zip
-    // camera mode switch and no modifier.
+    // ---- EffectsWorld (0x1394c10). STAND-IN camera side until HostCamera (camera_world.h ZipCamera): the
+    // snapshot's camera modes, no zip camera mode switch, 0x105e270 false (no re-aim).
     uint32_t CameraModeD4() override { return f->camD4; }
     uint32_t CameraMode() override { return f->camMode; }
     void CameraZipMode() override {}
-    bool CameraModifier(const z::WebZipDrv&, uint32_t&) override { return false; }
+    uint32_t EntityModifier(const z::WebZipDrv&) override {
+        throw std::runtime_error("web zip entity camera modifier (+0x309) on the host");
+    }
+    bool CameraActive() override { return false; }
+    Reaim CameraReaim(const z::WebZipDrv&) override { throw std::logic_error("re-aim without an active camera"); }
 
     // ---- ProbeWorld (0x1396a30)
     const z::HitRecord* Result(uint32_t& handle) override { return q.result(handle); }

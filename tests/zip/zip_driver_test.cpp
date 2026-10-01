@@ -1,6 +1,7 @@
 // HeroStateWebZipLocal driver OnEnter (0x1394260): fields set from the transition data, direction to the
 // target and the entry velocity, compared with the recorded post-state. CheckTransitions (0x1394750): the
 // time gate and the exit jump air time, with the exit velocity outputs of the inner call.
+#include "msm2/camera.h"
 #include "msm2/state.h"
 #include "zip_common.h"
 
@@ -9,10 +10,12 @@ using namespace msm2::zip;
 
 namespace {
 
-// vf19's camera reads and the modifier handle, from the calls it makes itself (return address inside it).
+// vf19's camera reads and the modifier handles, from the calls it makes itself (return address inside it). The
+// camera matrix (cam_matrix 0x1059030, the only one inside vf19) marks 0x105e270 as true; +0x310 comes from
+// camera::WebZip_CameraReaim on it.
 struct Effects : EffectsWorld {
   uint32_t d4;
-  const ts::Call *mode = nullptr, *mod = nullptr;
+  const ts::Call *mode = nullptr, *mod1 = nullptr, *mod2 = nullptr, *matrix = nullptr;
   bool mode_read = false;
   uint32_t CameraModeD4() override { return d4; }
   uint32_t CameraMode() override {
@@ -21,10 +24,19 @@ struct Effects : EffectsWorld {
     return (uint32_t)mode->post_regs().rax;
   }
   void CameraZipMode() override {}
-  bool CameraModifier(const WebZipDrv&, uint32_t& h) override {
-    if (!mod) return false;
-    h = ts::at<uint32_t>(mod->post_dump("h"), 0);
-    return true;
+  uint32_t EntityModifier(const WebZipDrv&) override {
+    if (!mod1) __builtin_trap();
+    return ts::at<uint32_t>(mod1->post_dump("h"), 0);
+  }
+  bool CameraActive() override { return matrix != nullptr; }
+  Reaim CameraReaim(const WebZipDrv& d) override {
+    if (d.f2fc || d.f2fd) __builtin_trap();  // the direction to the entity needs the actor position
+    camera::WebZipReaimIn in{};
+    in.dir = d.dir;
+    in.camera = zt::load<Mat4>(matrix->post_dump("m"));
+    Reaim r{camera::WebZip_CameraReaim(in).f310, mod2 != nullptr, 0};
+    if (mod2) r.handle = ts::at<uint32_t>(mod2->post_dump("h"), 0);
+    return r;
   }
 };
 
@@ -63,12 +75,13 @@ int main(int argc, char** argv) {
       zt::eq_vec(enter, d.dir0, w.dir0, "dir0", f);
       zt::eq_vec(enter, d.vin, w.vin, "vin", f);
       enter.eq_u32(d.rezip_count, w.rezip_count, "rezip_count", f);
-      // f30c and f311 depend on cache components; u28c, u2e0, f313 and f314 are written by the entry
-      // effects vf19 0x1394c10 (web line visuals). The rest of 0x140..0x318 is compared byte for byte.
+      // f30c and f311 depend on cache components; u28c, u2e0, f310, f313 and f314 are written by the entry
+      // effects vf19 0x1394c10 inside OnEnter (checked below). The rest of 0x140..0x318 is compared byte for byte.
       d.f30c = w.f30c;
       d.f311 = w.f311;
       d.u28c = w.u28c;
       d.u2e0 = w.u2e0;
+      d.f310 = w.f310;
       d.f313 = w.f313;
       d.f314 = w.f314;
       auto* g = (const uint8_t*)&d;
@@ -79,22 +92,23 @@ int main(int argc, char** argv) {
     }
     if (rec.hook_by_name("zip_effects")) {
       auto modes = rec.calls("zip_cam_mode");
-      auto mod1 = rec.calls("zip_cam_mod1"), mod2 = rec.calls("zip_cam_mod2");
+      auto mod1 = rec.calls("zip_cam_mod1"), mod2 = rec.calls("zip_cam_mod2"), mats = rec.calls("cam_matrix");
       for (auto& c : rec.calls("zip_effects")) {
         WebZipDrv d = zt::load<WebZipDrv>(c.pre_dump("drv"));
         Effects w;
         w.d4 = ts::at<uint32_t>(c.pre_dump("cmode"), 0);
         w.mode = own(rec, modes, c);
-        const ts::Call* a = own(rec, mod1, c);
-        const ts::Call* b = own(rec, mod2, c);
-        if (a && b) __builtin_trap();
-        w.mod = a ? a : b;
+        w.mod1 = own(rec, mod1, c);
+        w.mod2 = own(rec, mod2, c);
+        auto m = zt::inner_all(rec, mats, c);
+        if (m.size() > 1) __builtin_trap();
+        w.matrix = m.empty() ? nullptr : m[0];
         EntryEffects(d, w);
         effects.eq_u32(w.mode_read, w.mode != nullptr, "camera mode read", c.frame);
         effects.eq_bytes({(const uint8_t*)&d + 0x140, 0x318 - 0x140}, c.post_dump("drv").subspan(0x140), "driver",
                          c.frame);
         ne++;
-        if (w.mod) nmod++;
+        if (w.mod1 || w.mod2) nmod++;
       }
     }
     auto setups = rec.calls("zip_setup");

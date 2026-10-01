@@ -245,8 +245,14 @@ void EntryEffects(WebZipDrv& d, EffectsWorld& w) {
     return;
   }
   d.u2e0 = -1.0f;
-  uint32_t h;
-  if (w.CameraModifier(d, h)) d.u28c = h;
+  if (d.f309) {
+    d.u28c = w.EntityModifier(d);
+    return;
+  }
+  if (!w.CameraActive() || d.full_dir) return;
+  const EffectsWorld::Reaim r = w.CameraReaim(d);
+  d.f310 = r.f310;
+  if (r.called) d.u28c = r.handle;
 }
 
 }  // namespace msm2::zip
