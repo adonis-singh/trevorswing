@@ -343,3 +343,15 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   fix (plugin `velprobe`). No READY candidate until then.
 - swarm: pre-commit hook refuses commits on main; merge_loop carries dirty main files across the
   fast-forward (8cde090b); GTA order on the board (engine-world on gta5b after a 4 h wait).
+
+## 2026-10-02 00:35 (lead) GTA host follows MSM2 to the swing entry
+
+- swing-host 3c210663 (main 02897e51): the host keeps the traversal's position and velocity and no longer
+  reads them back from the ped; each frame GTA gets coords = the port's previous position and velocity = its
+  step. GTA's on-foot drag (~0.5 m/s per frame with in_air 0) and its fall task (gravity and drag with
+  in_air 1, which ignored SET_ENTITY_VELOCITY) are out of the loop. Trevor collides only through the port's
+  world probes.
+- sbs-20261002-003155 peter_fall_rt140: host Jump 93 / Fall 114 / Swing 141, MSM2 Peter's rows; jump speed
+  6.82 -> 7.00 m/s on both; moved equals commanded in every segment. Next split: the Fall's vertical speed
+  from row 117 (vz -14.8 vs -18.7 at 135), so the swing starts 3.8 m high; the hosted HeroStateFall
+  processor (swing-host) fixes that once its four animgraph calls land.
