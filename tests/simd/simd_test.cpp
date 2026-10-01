@@ -260,6 +260,7 @@ void ops(const std::vector<In>& ins, const std::vector<In>& few) {
   OP(F, set_ss, float);
   OP(F, set1_ps, float);
   OP(F, set_ps, float, float, float, float);
+  OP(F, setr_ps, float, float, float, float);
   OP(F, setzero_ps);
   OP(D, set_sd, double);
   OP(D, setzero_pd);

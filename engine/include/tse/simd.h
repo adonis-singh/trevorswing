@@ -1,6 +1,7 @@
 // Every x86 SIMD operation the engine and the MSM2 port use, in one place (nothing outside engine/src/render/vk*
 // may assume x86). Each function is one SSE..SSE4.1 intrinsic, named after it (add_ps = _mm_add_ps, same argument
-// order; immediates are template arguments: shuffle_ps<0x44>(a, b)), and gives that instruction's result.
+// order; immediates are template arguments: shuffle_ps<0x44>(a, b)), and gives that instruction's result. Code
+// calls them through the global alias simd:: (simd::add_ps). tools/simd_rename.py converts _mm_* code.
 //
 // x86-64: the intrinsic itself. Elsewhere (or with TSE_SIMD_PORTABLE): portable C++ that reproduces the x86 result
 // bit for bit: NaN operand order (src1's NaN, quieted, before src2's; invalid operations give 0xffc00000), min/max
@@ -297,6 +298,7 @@ inline f32x4 set1_ps(float a) { return {{bits<uint32_t>(a), bits<uint32_t>(a), b
 inline f32x4 set_ps(float e3, float e2, float e1, float e0) {
   return {{bits<uint32_t>(e0), bits<uint32_t>(e1), bits<uint32_t>(e2), bits<uint32_t>(e3)}};
 }
+inline f32x4 setr_ps(float e0, float e1, float e2, float e3) { return set_ps(e3, e2, e1, e0); }
 inline f32x4 setzero_ps() { return {}; }
 inline f64x2 set_sd(double a) { return {{bits<uint64_t>(a), 0}}; }
 inline f64x2 setzero_pd() { return {}; }
@@ -701,6 +703,7 @@ TSE_SIMD_INLINE void storeh_pi(void* p, f32x4 a) { _mm_storeh_pi(static_cast<__m
 TSE_SIMD_1(f32x4, set_ss, float)
 TSE_SIMD_1(f32x4, set1_ps, float)
 TSE_SIMD_4(f32x4, set_ps, float, float, float, float)
+TSE_SIMD_4(f32x4, setr_ps, float, float, float, float)
 TSE_SIMD_0(f32x4, setzero_ps)
 TSE_SIMD_1(f64x2, set_sd, double)
 TSE_SIMD_0(f64x2, setzero_pd)
@@ -903,3 +906,5 @@ using namespace portable;
 #endif
 
 }  // namespace tse::simd
+
+namespace simd = tse::simd;
