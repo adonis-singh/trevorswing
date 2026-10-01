@@ -6,78 +6,17 @@
 // engine's sub-handling type table is checked against the vtables' own getters and the vendored CRT functions
 // against Wine's ucrtbase.
 //   tse_vehicle_replay <recording dir> <GTA5_Enhanced.dump.exe>
-#include <asm/prctl.h>
 #include <bit>
 #include <csignal>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <map>
-#include <string>
-#include <sys/mman.h>
-#include <sys/syscall.h>
 #include <ucontext.h>
-#include <unistd.h>
-#include <vector>
-#include <xmmintrin.h>
 
-#include "../../tests/common/recording.h"
-#include "../../tests/math/pe.h"
+#include "gta_dump.h"
 #include "msm2/math.h"
 #include "tse/vehicle.h"
 
-#define MSABI __attribute__((ms_abi))
-
 namespace {
 
-constexpr uint64_t kPreferred = 0x140000000;
-pe::Image g_exe, g_ucrt;
-uint64_t g_live = 0;
-
-MSABI uint64_t stub_zero() { return 0; }
-MSABI void stub_void() {}
-uint8_t g_thread_data[4096];
-MSABI void* stub_tlsget(uint32_t) { return g_thread_data; }
-
-void load_images(const std::string& exe) {
-  std::string home = getenv("HOME");
-  g_ucrt = pe::map(home + "/Games/prefixes/gta5/pfx/drive_c/windows/system32/ucrtbase.dll");
-  pe::bind_imports(g_ucrt, [](const std::string&, const std::string& n) -> uint64_t {
-    if (n == "GetLastError" || n == "__wine_dbg_get_channel_flags" || n == "IsBadStringPtrA") return (uint64_t)&stub_zero;
-    if (n == "SetLastError") return (uint64_t)&stub_void;
-    if (n == "TlsGetValue") return (uint64_t)&stub_tlsget;
-    return 0;
-  });
-  for (uint8_t* q = (uint8_t*)g_ucrt.base; q + 8 < (uint8_t*)(g_ucrt.base + g_ucrt.size); ++q)
-    if (q[0] == 0xff && std::memcmp(q + 1, "msvcrt", 7) == 0) q[0] = 0;
-  g_exe = pe::map(exe);
-  pe::bind_imports(g_exe, [](const std::string& dll, const std::string& n) -> uint64_t {
-    if (dll.rfind("api-ms-win-crt-", 0) == 0 || dll == "ucrtbase.dll") {
-      auto it = g_ucrt.exports.find(n);
-      return it == g_ucrt.exports.end() ? 0 : it->second;
-    }
-    return 0;
-  });
-}
-
-// Game worker threads: FTZ|DAZ; a fake TEB whose TLS slots make every thread-safe static look initialised
-// (MSVC's _Init_thread_header is entered only when the thread's epoch is below the guard).
-alignas(16) uint8_t g_teb[0x2000];
-alignas(16) uint64_t g_tls_slots[64];
-alignas(16) uint8_t g_tls_block[0x4000];
-void thread_setup() {
-  _mm_setcsr(_mm_getcsr() | 0x8040);
-  uint64_t self = (uint64_t)g_teb;
-  std::memcpy(g_teb + 0x30, &self, 8);
-  std::memset(g_tls_block, 0x7f, sizeof g_tls_block);
-  for (auto& s : g_tls_slots) s = (uint64_t)g_tls_block;
-  uint64_t slots = (uint64_t)g_tls_slots;
-  std::memcpy(g_teb + 0x58, &slots, 8);
-  if (syscall(SYS_arch_prctl, ARCH_SET_GS, self) != 0) {
-    std::perror("arch_prctl");
-    std::abort();
-  }
-}
+using namespace gd;
 
 void on_segv(int, siginfo_t* si, void* ctx) {
   uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
@@ -86,62 +25,6 @@ void on_segv(int, siginfo_t* si, void* ctx) {
                         (unsigned long)(rip - g_exe.base));
   (void)!write(2, buf, n);
   _exit(2);
-}
-
-bool in_live(uint64_t v) { return v >= g_live && v < g_live + g_exe.size; }
-
-// Pointers into the live image (8-byte aligned words) to the mapped image.
-void rebase(uint8_t* p, size_t n, uint64_t addr) {
-  for (size_t off = (8 - addr % 8) % 8; off + 8 <= n; off += 8) {
-    uint64_t v;
-    std::memcpy(&v, p + off, 8);
-    if (in_live(v)) {
-      v = v - g_live + kPreferred;
-      std::memcpy(p + off, &v, 8);
-    }
-  }
-}
-
-// Pages mapped at recorded heap addresses for one call.
-struct Heap {
-  std::vector<std::pair<uint64_t, uint64_t>> runs;
-  void map(const std::vector<const ts::Dump*>& dumps) {
-    std::map<uint64_t, bool> pages;
-    for (auto* d : dumps)
-      for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000) pages[p] = true;
-    for (auto it = pages.begin(); it != pages.end();) {
-      uint64_t lo = it->first, hi = lo + 0x1000;
-      for (++it; it != pages.end() && it->first == hi; ++it) hi += 0x1000;
-      void* m = mmap((void*)lo, hi - lo, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-      if (m != (void*)lo) {
-        std::fprintf(stderr, "cannot map recorded heap %#lx-%#lx\n", (unsigned long)lo, (unsigned long)hi);
-        std::abort();
-      }
-      std::memset(m, 0xcd, hi - lo);
-      runs.push_back({lo, hi});
-    }
-    for (auto* d : dumps) {
-      std::memcpy((void*)d->addr, d->data.data(), d->data.size());
-      rebase((uint8_t*)d->addr, d->data.size(), d->addr);
-    }
-  }
-  void unmap() {
-    for (auto [lo, hi] : runs) munmap((void*)lo, hi - lo);
-    runs.clear();
-  }
-};
-
-std::vector<const ts::Dump*> memory_dumps(const ts::CallRecord& r) {
-  std::vector<const ts::Dump*> v;
-  for (auto& d : r.dumps)
-    if (d.ok && d.kind == 0) v.push_back(&d);
-  return v;
-}
-
-std::string label_of(const ts::Call& c, uint16_t id) {
-  for (auto& dd : c.hook->dumps)
-    if (dd.id == id) return dd.label;
-  return "?";
 }
 
 struct Global {
@@ -251,16 +134,7 @@ int main(int argc, char** argv) {
     }
   };
   for (auto& c : calls) {
-    std::vector<const ts::Dump*> heap;
-    for (auto* d : memory_dumps(*c.pre)) {
-      if (in_live(d->addr)) {
-        uint8_t* dst = (uint8_t*)(g_exe.base + (d->addr - g_live));
-        std::memcpy(dst, d->data.data(), d->data.size());
-        rebase(dst, d->data.size(), d->addr);
-      } else {
-        heap.push_back(d);
-      }
-    }
+    auto heap = place_pre(c);
     load_port_globals();
     Heap h;
     h.map(heap);

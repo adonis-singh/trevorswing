@@ -1,6 +1,6 @@
 """Call graph below one or more GTA5_Enhanced functions: direct callees (recursively), sizes, indirect calls.
 
-  python3 engine/tools/vehicle/callgraph.py <rva> [rva...] [--stop rva,...]
+  python3 engine/tools/vehicle/callgraph.py <rva> [rva...] [--stop rva,...] [--depth N]
 """
 import os
 import sys
@@ -10,11 +10,17 @@ import capstone  # noqa: E402
 from capstone import x86  # noqa: E402
 from gta5 import BASE, img  # noqa: E402
 
+sys.setrecursionlimit(100000)
 argv = sys.argv[1:]
 stop = set()
 if "--stop" in argv:
     i = argv.index("--stop")
     stop = {int(x, 16) for x in argv[i + 1].split(",")}
+    del argv[i:i + 2]
+maxdepth = 1 << 30
+if "--depth" in argv:
+    i = argv.index("--depth")
+    maxdepth = int(argv[i + 1])
     del argv[i:i + 2]
 roots = [int(a, 16) for a in argv]
 im = img()
@@ -58,7 +64,7 @@ def visit(rva, depth):
     seen[rva] = (e - b, calls, icalls, jmps_out)
     order.append((depth, rva))
     for c in dict.fromkeys(calls + jmps_out):
-        if c not in stop:
+        if c not in stop and depth < maxdepth:
             visit(c, depth + 1)
 
 
