@@ -73,6 +73,12 @@ UpdateMotion 0x133b2b0: world attach points from the local points and the attach
    copy `p` fields; flags |= 0x20/0x40/0x80/0x400/0x2 from p bytes +0x31/+0x32/+0x33/+0x35/+0x30;
    |= 0x200 with a velocity override `v * this+0x79c..0x7a4` when `p->+0x32` and hunter+0xfbc9;
    |= 0x100 when `0xf310d0(tracker, 0)`. Three bytes from HeroTraversalTracker 0xf2fcd0/0xf2fcb0/0xf2fcc0.
+   Recorded on the 18-session test set and dev sessions: flags 0, 0x20, 0x80, 0x240 (dive with the perk).
+   Never recorded: 2 and 0x100. Flag 2 needs `p+0x30` from a source block, i.e. the air driver's cached
+   request +0x2b4 tied to an entity the hero left (`+0x2dc` id, slower than `+0x2d8`), or the global copy
+   0xb247110 that HeroStateAirTrick2Local vf29 0x12c4040 -> 0x12efcd0 writes from it; 0x100 needs
+   Tracker_AimAssistActive (tracker +0x770 & 0x18 or +0x314/+0x318 > 1e-4). Neither occurs on a free
+   fall seeded without an entity.
 9. `SyncStateMachine->RequestState(ClassInfo HeroStateSwing 0xb24b740, data)`. On success
    `0xf4a070(hunter)` (commit to history) and `+0xb58 = 0.001f` (0x3a83126f).
 
