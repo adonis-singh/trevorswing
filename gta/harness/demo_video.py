@@ -85,11 +85,13 @@ def street() -> None:
     frames(60)
     seqs["street"] = []
     mark("street")
-    pad("street", "pad rt=1 ly=1", 1.6)
+    # MSM2's swing floor holds the hero 3 m above the street until they pass under the anchor, about 100-190
+    # frames from street level (attach-port 04:08); RT is held past that so the arc rises.
+    pad("street", "pad rt=1 ly=1", 3.4)
     pad("street", "pad ly=1", 0.5)
-    pad("street", "pad rt=1 ly=1", 1.4)
+    pad("street", "pad rt=1 ly=1", 3.0)
     pad("street", "pad ly=1", 0.5)
-    pad("street", "pad rt=1 ly=1", 1.4)
+    pad("street", "pad rt=1 ly=1", 3.0)
     until_grounded("street", "pad ly=0.5")
     frames(60)
     mark("street_end")
@@ -100,9 +102,9 @@ def zip_launch() -> None:
     seqs["zip_launch"] = []
     mark("zip_launch")
     frames(20)
-    pad("zip_launch", "pad rt=1 ly=1", 2.0)
+    pad("zip_launch", "pad rt=1 ly=1", 3.0)
     pad("zip_launch", "pad ly=1", 0.4)
-    pad("zip_launch", "pad rt=1 ly=1", 1.2)
+    pad("zip_launch", "pad rt=1 ly=1", 2.5)
     press("zip_launch", "A", 1, 0.1)
     pad("zip_launch", "pad ly=1", 0.3)  # RT released, else the air check reswings
     press("zip_launch", "A", 0, 0.8)
