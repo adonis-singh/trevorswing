@@ -603,4 +603,16 @@ Facts the host needed, beyond the states above:
 ## Not ported yet
 
 The other states (Perch, Corner, ToZip, ToWallRun), WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent;
-a STAND-IN on the host), WallCornerHunter (ToStand on the host).
+a STAND-IN on the host), WallCrawlSurfaceProbe (0xb1f4ab0, update 0xf5bdf0), the graph's facing request 0x28c8f30.
+
+Exits the host still declines, by TM slot (vtable 0x542ebe0): +0x260 0x110c8a0 requests HeroStateWallCrawlPerch
+(0xb25b030; clips Crawl_ToLedgePerch_090 / _180), the exit at a roof edge: Idle's EdgeTurn holds the crawl below an
+edge it cannot turn over (Idle CheckTransitions returns false before Tm538), so without Perch the crawl stops there.
++0x560 0x1124820 requests HeroStateWallCrawlCorner (0xb25a1d0). ToStand (Crawl_To_Floor) is the other end: its
+records must have +0x225 set, an edge found by the ray on the hero's up side, which is a concave corner (the floor
+below a wall), never a roof edge. Crawl exits in the test set and dev sessions (harness/states.py): ToJump 82,
+ToWallRun 45, Perch 6 from Idle and 2 from Enter, ToFall 3, Corner 2, ToStand 0.
+
+A Move re-entered with the stick past 135 degrees of the facing (TransitionMove flags bits 0/1, clips
+Crawl_180_Left 0x3cea963b / 0x94ec17a6) turns only through the forced facing, which is 0x28c8f30's answer
+(Move 0x13eb1f0: Move itself keeps moveDir and faceDir when they are more than 138.6 degrees apart).

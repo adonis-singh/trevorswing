@@ -67,7 +67,7 @@ add_test(NAME wallcrawl_shared_idle_oracle COMMAND wallcrawl_shared_oracle 20000
 # GTA host wall crawl (gta/plugin/src/msm2host/wallcrawl.cpp) on Linux over a box world, with the snapshot
 # data/gta/tuning/wallcrawl.twc (gta/plugin/tools/wallcrawl_tuning.py) and the hero graph.
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
-add_executable(wallcrawl_host wallcrawl_host.cpp ${TS_HOST}/wallcrawl.cpp ${TS_HOST}/wallprobe.cpp ${TS_HOST}/tminput.cpp
+add_executable(wallcrawl_host wallcrawl_host.cpp ${TS_HOST}/wallcrawl.cpp ${TS_HOST}/wallcorner.cpp ${TS_HOST}/wallprobe.cpp ${TS_HOST}/tminput.cpp
                ${TS_HOST}/swing_anim_graph.cpp ${TS_HOST}/swing_anim_standin.cpp)
 target_link_libraries(wallcrawl_host PRIVATE msm2port tsrec)
 target_include_directories(wallcrawl_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)

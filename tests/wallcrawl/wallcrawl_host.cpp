@@ -1,9 +1,10 @@
 // GTA host wall crawl (gta/plugin/src/msm2host/wallcrawl.cpp) on Linux over a box world: a building face at z = 0
 // (normal -z, 30 m high) and the ground, with the hero graph of GraphSwingAnim(data/anim/graph). The hero jumps at
 // the face holding the stick toward it; the air entry 0x112bed0 must take the face (HeroStateWallCrawlEnter), the
-// crawl must reach Move with the hero's up turned to the face normal, keep the hero on the face and climb it; over
-// the top edge it leaves through ToFall (ToStand needs WallCornerHunter, not on the host). A second climb taps A and
-// must leave through ToJump into the host's jump, away from the face.
+// crawl must reach Move with the hero's up turned to the face normal, keep the hero on the face and climb it; near the
+// top WallCornerHunter must find the roof edge with room to stand, and the crawl must stop in Idle below the edge
+// (EdgeTurn holds it; the edge exit is Perch, TM +0x260, not hosted). A second climb taps A and must leave through
+// ToJump into the host's jump, away from the face.
 // Usage: wallcrawl_host <tuning .twc> <buttons .tbc> <graph dir>   (WC_DEBUG=1 prints the crawl state per frame)
 #include <cmath>
 #include <cstdio>
@@ -129,18 +130,19 @@ Mat4 heroMatrix(const Vec3& p, const Vec3& fwd) {
 }
 
 const char* name(HostWallCrawl::State s) {
-  static const char* n[] = {"None", "Enter", "Idle", "Move", "ToJump", "ToFall"};
+  static const char* n[] = {"None", "Enter", "Idle", "Move", "ToJump", "ToFall", "ToStand"};
   return n[int(s)];
 }
 
 struct Run {
-  int entryFrame = -1, moveFrame = -1, exitFrame = -1, crawlFrames = 0, farFrames = 0;
+  int entryFrame = -1, moveFrame = -1, exitFrame = -1, crawlFrames = 0, farFrames = 0, hunterOn = 0, edgeFrames = 0,
+      edgeOff = 0, standFrames = 0;
   float entryY = 0, topY = -1e30f, maxZ = -1e30f, minZ = 1e30f, minUpDot = 1e30f;
+  Mat4 exitPose{};
   HostWallCrawl::State exitState = HostWallCrawl::State::None;
 };
 
-// One jump at the face; pressJumpAfter > 0 taps A that many frames after Move starts. inputNow is the input clock,
-// which keeps running across runs (the button cache keeps its times).
+// One jump at the face; pressJumpAfter > 0 taps A that many frames after Move starts. inputNow is the input clock, which keeps running across runs (the button cache keeps its times).
 Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInput& input, double& inputNow,
         SwingAnim& anim, Host& h, int pressJumpAfter) {
   InputHost ih;
@@ -200,6 +202,20 @@ Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInp
       crawling = true;
     } else {
       r.exitFrame = i;
+      r.exitPose = wc.pose();
+    }
+    if (!crawling) wc.hunterFrame(f);
+    const msm2::wallcorner::Hunter& c = wc.corner().state();
+    r.hunterOn += c.on;
+    for (const msm2::wallcorner::Record& e : c.rec[c.writeBank]) {
+      // The roof edge: the face top at y = 30, the next surface's normal up (not the floor edge at y = 0).
+      if (!e.valid || e.normal.y < 0.9f || e.point.y < 15.0f) continue;
+      r.edgeFrames++;
+      r.edgeOff += std::fabs(e.point.y - 30.0f) > 0.01f || e.point.z < -0.01f;
+      if (std::getenv("WC_DEBUG") && (std::fabs(e.point.y - 30.0f) > 0.01f || e.point.z < -0.01f))
+        std::fprintf(stderr, "%d edge off: point (%.3f %.3f %.3f) normal (%.2f %.2f %.2f) pos y %.3f\n", i, e.point.x,
+                     e.point.y, e.point.z, e.normal.x, e.normal.y, e.normal.z, pos.y);
+      r.standFrames += e.roomToStand;
     }
     if (crawling) {
       if (wc.state() == HostWallCrawl::State::Move && r.moveFrame < 0) r.moveFrame = i;
@@ -256,15 +272,22 @@ int main(int argc, char** argv) {
   Host h;
   const Run a = run(wc, hunter, pw, input, inputNow, anim, h, 0);
   std::printf("climb: entry frame %d at y %.2f, Move from frame %d, %d crawl frames, top y %.2f, z %.3f..%.3f, %d "
-              "frames off the face, min up . -z %.3f, exit frame %d (%s), locks %d, jumps %d, falls %d, grounds %d\n",
+              "frames off the face, min up . -z %.3f, exit frame %d (%s), locks %d, jumps %d, falls %d, grounds %d; "
+              "corner hunter on %d frames, roof edge records %d (%d off the edge, %d with room to stand)\n",
               a.entryFrame, a.entryY, a.moveFrame, a.crawlFrames, a.topY, a.minZ, a.maxZ, a.farFrames, a.minUpDot,
-              a.exitFrame, name(a.exitState), h.locks, h.jumps, h.falls, h.grounds);
+              a.exitFrame, name(a.exitState), h.locks, h.jumps, h.falls, h.grounds, a.hunterOn, a.edgeFrames,
+              a.edgeOff, a.standFrames);
   k.eq_u32(a.entryFrame >= 0, 1, "air entry takes the face", 0);
   k.eq_u32(a.moveFrame > a.entryFrame, 1, "the crawl reaches Move", 0);
   k.eq_u32(a.topY > a.entryY + 2.0f, 1, "hero climbs the face", 0);
   k.eq_u32(a.farFrames, 0, "hero stays on the face", 0);
   k.eq_u32(a.minUpDot > 0.9f, 1, "hero up along the face normal", 0);
-  k.eq_u32(a.exitState == HostWallCrawl::State::ToFall && h.falls == 1, 1, "over the top edge: ToFall", 0);
+  k.eq_u32(a.exitFrame < 0 && a.exitState == HostWallCrawl::State::Idle && a.topY > 29.0f && a.topY < 30.0f, 1,
+           "stops in Idle below the roof edge", 0);
+  k.eq_u32(a.hunterOn > 0, 1, "corner hunter on while crawling", 0);
+  k.eq_u32(a.edgeFrames > 0, 1, "corner hunter finds the roof edge", 0);
+  k.eq_u32(a.edgeOff, 0, "roof edge point on the edge", 0);
+  k.eq_u32(a.standFrames > 0, 1, "room to stand on the roof", 0);
 
   Host j;
   const Run b = run(wc, hunter, pw, input, inputNow, anim, j, 10);
@@ -276,5 +299,6 @@ int main(int argc, char** argv) {
   k.eq_u32(j.jumps, 1, "host jump requested", 0);
   k.eq_u32(j.jumpVel.z < 0.0f, 1, "jump away from the face", 0);
   k.eq_u32(j.locks, 0, "ability lock released", 0);
+
   return k.report();
 }

@@ -29,9 +29,9 @@ namespace {
 
 // ClassInfo RVAs of the drivers (Local) and the shared states.
 constexpr uint32_t kBaseLocal = 0xb259fe0, kEnterLocal = 0xb25a4e0, kIdleLocal = 0xb25ab00, kMoveLocal = 0xb25ad40,
-                   kToFallLocal = 0xb25bfa0, kToJumpLocal = 0xb25c1a0;
+                   kToFallLocal = 0xb25bfa0, kToJumpLocal = 0xb25c1a0, kToStandLocal = 0xb25c3a0;
 constexpr uint32_t kCrawlBase = 0xb259ed0, kEnter = 0xb25a3d0, kIdle = 0xb25aa00, kMove = 0xb25ac30,
-                   kToFall = 0xb25bea0, kToJump = 0xb25c0a0;
+                   kToFall = 0xb25bea0, kToJump = 0xb25c0a0, kToStand = 0xb25c2a0;
 // Next state of an exit the host takes over (air, ground): no crawl class is-a it.
 constexpr uint32_t kOutside = 1;
 constexpr uint32_t kClipVar = 0xddb2b88c;
@@ -155,8 +155,13 @@ struct Core {
     wc::ToJumpShared jumpS{};
     wc::ToFallShared fallS{};
     wc::ExitLocal exitD{};
+    wc::ToStandShared standS{};
+    wc::ToStandLocal standD{};
     wc::SurfaceProc surf{};
     bool surfaceOn = false;
+    HostWallCorner corner;
+    uint32_t macro = 0;     // HeroMacroState bits: vf+0x50 sets, vf+0x58 clears
+    bool hmmCrawl = false;  // HeroMoverManager crawl mode (0x10bb120 on, 0x10baf90 off)
 
     // The transition a request of this frame asked for.
     struct Pending {
@@ -165,6 +170,7 @@ struct Core {
         wc::EnterData enter{};
         wc::IdleTransRequest idle{};
         wc::MoveRequest move{};
+        Vec3 standPoint{};  // ToStand request +0x2c, entity space
         uint32_t entity = 0;
     } pend;
 
@@ -199,6 +205,20 @@ struct Core {
 
     msm2::state::TransitionManager& tm() { return *f->tm; }
     float timeInState() const { return float(f->now - enterTime); }
+
+    // MoverStandard +0x70 / +0x74, the heights of the hero capsule's sphere centres (dev/wallcorner-1: 0.86 / 1.3,
+    // 0.3 / 0.775 while HeroMoverManager is in crawl mode). STAND-IN in the Enter state: MSM2 has one sphere there
+    // (+0x74 = +0x70 + 0.001) at a height that rises from -0.04 to 0.885 as the hero turns onto the face.
+    struct MoverShape {
+        float f70, f74;
+    };
+    MoverShape moverShape() const { return hmmCrawl ? MoverShape{0.3f, 0.775f} : MoverShape{0.86f, 1.3f}; }
+
+    // WallCornerHunter's inputs; actor is the hero matrix as phase 0 copies it.
+    WallCornerFrame cornerFrame(const Mat4& actor) const {
+        const MoverShape m = moverShape();
+        return {(macro & 0x4000) != 0, f->frame, actor, m.f70, m.f74, surfaceOn ? &surf : nullptr};
+    }
 
     // ---- graph -------------------------------------------------------------------------------------------
     // 0x28cc1a0(graph, anim): the newest instance of the class on its layer.
@@ -416,9 +436,9 @@ struct TransW final : wc::TransCalls {
         noEntity(h);
         return d;
     }
-    const wc::CornerRecord& Corner(uint32_t) override { unreachable("WallCornerHunter (ToStand)"); }
-    Vec3 CornerUp() override { unreachable("WallCornerHunter (ToStand)"); }
-    float CornerMaxDeg() override { unreachable("WallCornerHunter (ToStand)"); }
+    const wc::CornerRecord& Corner(uint32_t id) override { return m.corner.record(int(id), m.f->frame); }
+    Vec3 CornerUp() override { return m.corner.state().prevUp; }
+    float CornerMaxDeg() override { return m.corner.maxAngleDeg(); }
     bool RequestIdle(const wc::IdleTransRequest& q) override {
         m.pend.idle = q;
         return m.request(State::Idle, q.entity);
@@ -429,7 +449,10 @@ struct TransW final : wc::TransCalls {
     }
     bool RequestToJump(uint32_t e) override { return m.request(State::ToJump, e); }
     bool RequestToFall(uint32_t e) override { return m.request(State::ToFall, e); }
-    bool RequestToStand(uint32_t, const Vec3&) override { unreachable("ToStand"); }
+    bool RequestToStand(uint32_t e, const Vec3& point) override {
+        m.pend.standPoint = point;
+        return m.request(State::ToStand, e);
+    }
     bool RequestEnter(const wc::CrawlEnterRequest&) override { unreachable("a crawl entry from the crawl"); }
 };
 
@@ -612,8 +635,8 @@ struct SharedW final : wc::SharedWorld {
     bool CacheB8Bit() override { return (m.tm().f7ff >> 6) & 1; }
     bool ZBiasDisabled() override { return false; }
     void ZBias(int16_t) override {}
-    void MacroFlag(uint32_t) override {}
-    void HmmMode(bool) override {}
+    void MacroFlag(uint32_t f) override { m.macro |= f; }
+    void HmmMode(bool crawl) override { m.hmmCrawl = crawl; }
     void HmmMover624(int32_t) override {}
     void LodLimit(bool) override {}
     void StateOnEnter() override {}
@@ -626,7 +649,7 @@ struct SharedW final : wc::SharedWorld {
     void Platform(uint32_t, bool) override {}
     void EnsureTracker() override {}
     bool NextIsA(uint64_t cls) override { return isA(m.nextShared, cls); }
-    void PointerCacheClear4000() override {}
+    void PointerCacheClear4000() override { m.macro &= ~0x4000u; }
     bool HasHmm() override { return true; }
     bool PrevWasPerch() override { return false; }
     Mat4 ActorTransform() override { return m.pose; }
@@ -860,14 +883,19 @@ struct MoveW final : wc::MoveWorld {
     bool Tm570(float) override { return false; }
     bool Tm598() override { return wc::TransitionToJump(m.transInput(), false, false, tr); }
     bool Tm5a0(bool a, bool b) override { return wc::TransitionToFall(m.transInput(), a, b, false, tr); }
-    bool Tm5a8(const Vec3&) override { return false; }  // ToStand needs WallCornerHunter (not ported)
+    bool Tm5a8(const Vec3& dir) override { return wc::TransitionToStand(m.transInput(), dir, tr); }
     bool TmWallRun(const Vec3&) override { return false; }
     bool Tm6c0() override { return false; }
     bool Tm728() override { return false; }
     bool Tm7a0(const Vec3&) override { return false; }
     bool Tm113bab0(uint32_t) override { return false; }
     bool TargetTransition() override { return false; }
-    bool EdgeRecord(Vec3*, Vec3*, bool*) override { return false; }  // no WallCornerHunter
+    bool EdgeRecord(Vec3* p, Vec3* n, bool* flip) override {
+        const wc::CornerRecord& r = m.corner.record(0, m.f->frame);
+        if (!r.valid) return false;
+        *p = r.point, *n = r.normal, *flip = r.sameSide;
+        return true;
+    }
     uint32_t AnimHandle(uint32_t hash) override {
         const ag::Instance& in = m.graph.Probe(hash);
         m.probes[in.handle] = &in;
@@ -928,7 +956,7 @@ struct SurfaceW final : wc::SurfaceWorld {
     }
     Vec3 MoverForward() override { return m.mover.fwd; }
     Vec3 ActorPosition() override { return m.mover.pos; }
-    float MaxAngleDeg() override { return 40.0f; }  // no WallCornerHunter
+    float MaxAngleDeg() override { return m.corner.maxAngleDeg(); }
     const void* Cylinder(uint32_t h) override {
         noEntity(h);
         return nullptr;
@@ -984,17 +1012,35 @@ struct ExitW : Base {
     void DriverOnExit() override {}
     Vec3 CamOffset() override { return {0, 0, 0}; }
     Mat4 CamMatrix() override { return m.f->camera; }
-    void CameraEnter(const Vec3&) override {}
     void CameraExit() override {}
 };
 
 struct ToJumpW final : ExitW<wc::ToJumpWorld> {
     using ExitW::ExitW;
+    void CameraEnter(const Vec3&) override {}
     bool Tm2d0(const Vec3& up) override { return m.hostExit(m.h->jump(up, m.exitVel)); }
+};
+
+struct ToStandW final : ExitW<wc::ToStandWorld> {
+    using ExitW::ExitW;
+    uint32_t GraphId() override { return 1; }
+    uint32_t MoverId() override { return 2; }
+    void MoverHold() override { m.mover.f154 |= 1; }
+    void MoverPlatform(uint32_t h) override { noEntity(h); }
+    bool RequestClip(uint32_t anim) override {
+        m.clip = m.graph.ByHandle(m.graph.Request(anim, -1.0f));
+        m.clipProbe = false;
+        return m.clip != nullptr;
+    }
+    float ClipLength() override { return m.clip->duration; }
+    bool GraphHasAnim(uint32_t anim) override { return m.findAnim(anim) != nullptr; }
+    bool TmMove() override { return m.hostExit(m.h->ground()); }
+    bool TmIdle() override { return m.hostExit(m.h->ground()); }
 };
 
 struct ToFallW final : ExitW<wc::ToFallWorld> {
     using ExitW::ExitW;
+    void CameraEnter(const Vec3&) override {}
     bool FloorProbe(const Vec3& from, const Vec3& to, float* y) override {
         RayHit hit{};
         if (!m.world.ray(from, to, hit)) return false;
@@ -1020,6 +1066,7 @@ struct HostWallCrawl::Impl : Core {
     SurfaceW surfaceW{*this};
     ToJumpW jumpW{*this};
     ToFallW fallW{*this};
+    ToStandW standW{*this};
     Vec3 framePrev{};
 
     using Core::Core;
@@ -1077,6 +1124,7 @@ struct HostWallCrawl::Impl : Core {
             case State::Move: return wc::CheckTransitions(moveD, env(), moveW);
             case State::ToJump: return wc::ToJumpLocalCheckTransitions(jumpS, jumpW);
             case State::ToFall: return wc::ToFallLocalCheckTransitions(fallS, fallW);
+            case State::ToStand: return wc::ToStandLocalCheckTransitions(standS, standW);
             case State::None: break;
         }
         unreachable("a check without a crawl state");
@@ -1089,6 +1137,7 @@ struct HostWallCrawl::Impl : Core {
             case State::Move: nextLocal = kMoveLocal, nextShared = kMove; break;
             case State::ToJump: nextLocal = kToJumpLocal, nextShared = kToJump; break;
             case State::ToFall: nextLocal = kToFallLocal, nextShared = kToFall; break;
+            case State::ToStand: nextLocal = kToStandLocal, nextShared = kToStand; break;
             case State::None: nextLocal = nextShared = kOutside; break;
             case State::Enter: unreachable("a crawl entry from the crawl");
         }
@@ -1115,6 +1164,10 @@ struct HostWallCrawl::Impl : Core {
                 wc::ToFallLocalOnExit(fallW);
                 wc::ToFallOnExit(fallS, fallW);
                 break;
+            case State::ToStand:
+                wc::ToStandLocalOnExit(standW);
+                wc::ToStandOnExit(standS, standW);
+                break;
             case State::None: unreachable("an exit without a crawl state");
         }
         nextLocal = nextShared = 0;
@@ -1129,6 +1182,9 @@ struct HostWallCrawl::Impl : Core {
         enterTime = f->now;
         switch (st) {
             case State::Enter:
+                // The bit is on from the entry frame (dev/wallcorner-1: WallCornerHunter phase 0 turns on in the frame of
+                // the air entry); the call that sets it there is not located.
+                macro |= 0x4000;
                 enterS = {};
                 enterD = {};
                 wc::LocalOnEnter(enterD, pend.enter, enterW);
@@ -1162,16 +1218,25 @@ struct HostWallCrawl::Impl : Core {
                 wc::ToFallLocalOnEnter(exitD, fallW);
                 wc::ToFallOnEnter(fallS, entity, fallW);
                 break;
+            case State::ToStand:
+                standS = {};
+                standD = {};
+                wc::ToStandLocalOnEnter(standD, entity, standW);
+                wc::ToStandOnEnter(standS, entity, pend.standPoint, standW);
+                break;
             case State::None: unreachable("entering no state");
         }
     }
 
-    // Driver batch A, the message into the shared state, shared batch A, the mover, driver batch B, shared batch B.
+    // Driver batch A, the message into the shared state, shared batch A, WallCornerHunter phases 0 and 1, the mover,
+    // hunter phase 2 and its batches, driver batch B, shared batch B, hunter phase 3.
     void batches() {
         switch (st) {
             case State::Enter:
                 wc::LocalFrame(enterD, enterS, enterW);
                 wc::SharedMotion(enterS, enterW);
+                corner.begin(cornerFrame(pose), pw);
+                corner.issue(pw);
                 wc::LocalFrameB(enterS, enterW);
                 wc::SharedRefresh(enterS, enterW);
                 {
@@ -1183,7 +1248,9 @@ struct HostWallCrawl::Impl : Core {
                 wc::BaseMotion(idleD.b, moveW);
                 wc::IdleSharedPending(idleS, sharedW);
                 wc::IdleSharedMotion(idleS, f->dt, sharedW);
+                corner.begin(cornerFrame(pose), pw);
                 crawlMove();
+                corner.issue(pw);
                 wc::IdleFrame(idleD, pose, moveW);
                 if (!inbox.empty()) wc::IdleSharedMessage(idleS, sharedW);
                 inbox.clear();
@@ -1195,20 +1262,33 @@ struct HostWallCrawl::Impl : Core {
                 inbox.clear();
                 mover.disp = moveD.disp;
                 mover.facing = moveD.dir;
+                corner.begin(cornerFrame(pose), pw);
                 crawlMove();
+                corner.issue(pw);
                 wc::PhaseB(moveD.b, f->dt, pose, moveW);
                 wc::MoveSharedBatch(moveS, sharedW);
                 break;
             case State::ToJump:
                 wc::ToJumpMotion(jumpS, jumpW);
+                corner.begin(cornerFrame(pose), pw);
+                corner.issue(pw);
                 wc::ToJumpRefresh(jumpS, jumpW);
                 break;
             case State::ToFall:
                 wc::ToFallMotion(fallS, fallW);
+                corner.begin(cornerFrame(pose), pw);
+                corner.issue(pw);
                 wc::ToFallRefresh(fallS, fallW);
+                break;
+            case State::ToStand:
+                wc::ToStandMotion(standS, standW);
+                corner.begin(cornerFrame(pose), pw);
+                corner.issue(pw);
+                wc::ToStandRefresh(standS, standW);
                 break;
             case State::None: unreachable("a frame without a crawl state");
         }
+        corner.end(pw);
     }
 
     bool airEntry(const WallCrawlFrame& fr, WallCrawlHost& host) {
@@ -1282,7 +1362,15 @@ void HostWallCrawl::reset() {
     wc::SurfaceReset(m_->surf);
     m_->inbox.clear();
     m_->outbox.clear();
+    m_->corner.reset();
+    m_->macro = 0;
+    m_->hmmCrawl = false;
 }
+void HostWallCrawl::hunterFrame(const WallCrawlFrame& f) {
+    m_->f = &f;
+    m_->corner.frame(m_->cornerFrame(f.hero), m_->pw);
+}
+const HostWallCorner& HostWallCrawl::corner() const { return m_->corner; }
 bool HostWallCrawl::airEntry(const WallCrawlFrame& f, WallCrawlHost& h) { return m_->airEntry(f, h); }
 bool HostWallCrawl::frame(const WallCrawlFrame& f, WallCrawlHost& h) { return m_->frame(f, h); }
 bool HostWallCrawl::active() const { return m_->st != State::None; }

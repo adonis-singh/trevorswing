@@ -1,6 +1,7 @@
-// MSM2 HeroStateWallCrawlToStand: climbing from the wall onto the ledge top. The shared state
-// (HeroStateWallCrawlToStand, 0x250) plays clip 0x43c59335 from the entry pose to a standing basis over the ledge
-// point the transition request carries; the rotation and end-point offset the clip's root motion leaves out
+// MSM2 HeroStateWallCrawlToStand: standing up from the wall onto the floor it meets (clip 0x43c59335
+// Crawl_To_Floor; TransitionToStand takes only WallCornerHunter records whose edge came from the ray on the hero's
+// up side, a concave corner). The shared state (HeroStateWallCrawlToStand, 0x250) plays the clip from the entry pose
+// to a standing basis over the edge point the transition request carries; the rotation and end-point offset the clip's root motion leaves out
 // are blended in over the clip window [t0, t1]. The driver (HeroStateWallCrawlToStandLocal, 0x1d8) asks the TM
 // for Move once the clip may be left and for Idle once it is done.
 // RE notes: docs/re/abilities/wall-crawl.md.
