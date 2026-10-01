@@ -1,0 +1,81 @@
+"""Sky cloud oracle: the shots of a gta_lights_peek.py session rendered with GTA's own cloud state, then diffed.
+
+For every shot of the peek JSON: the camera GTA reports it rendered (the oracle_cam reply), the sky state peeked
+around the screenshot (sky_state: cloud timer t and noisePhase, the mean of before and after the shot) passed to
+tse_render_views --sky, and render_diff over the pair. Also compares GTA's whole sky table (table_000_620) with the
+engine's sky_system_locals from tse_tc_dump for the same weather, time and region: every engine vector is looked up
+in the table and reported with the offset of its best match and the largest difference there.
+
+Writes <out>/cameras.txt, <out>/sky.txt, <out>/renders/, <out>/diff/ (summary.md) and <out>/constants.txt.
+
+Usage: data/venv/bin/python engine/tools/cloud_oracle.py <peek.json> <out_dir>
+"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "engine/tools"))
+from oracle import forward  # noqa: E402
+
+RENDER = ROOT / "build/engine-render/engine/tse_render_views"
+TCDUMP = ROOT / "build/engine-render/engine/tse_tc_dump"
+CACHE = ROOT / "data/engine/cache"
+SKY_KEYS = ["sunColor", "moonColor", "cloudBaseMinusMidColour", "cloudMidColour", "cloudShadowMinusBaseColourTimesShadowStrength",
+            "cloudDetailConstants", "cloudConstants1", "cloudConstants2", "cloudConstants3", "smallCloudConstants",
+            "smallCloudColorHdr", "effectsConstants", "noiseParams0", "azimuthEastColor", "azimuthWestColor", "zenithColor",
+            "zenithConstants", "sunColorHdr", "sunConstants"]
+
+
+def parse(reply):
+    return dict(kv.split("=", 1) for kv in reply.split() if "=" in kv)
+
+
+def main():
+    peek, out = Path(sys.argv[1]), Path(sys.argv[2])
+    rec = json.loads(peek.read_text())
+    out.mkdir(parents=True, exist_ok=True)
+    cams, sky, manifest, conds = {}, [], [], []
+    for s in rec["shots"]:
+        rc = parse(s["oracle_cam"])
+        e = [float(v) for v in rc["coord"].split(",")]
+        f = forward([float(v) for v in rc["rot"].split(",")])
+        t = [e[i] + 100 * f[i] for i in range(3)]
+        cams.setdefault(s["camera"], f"{s['camera']} {e[0]:.4f} {e[1]:.4f} {e[2]:.4f} {t[0]:.4f} {t[1]:.4f} {t[2]:.4f} {float(rc['fov']):.4f} 1920 1080")
+        tag = f"{s['time']}_{s['weather']}"
+        b, a = s["sky_before_shot"], s["sky_after_shot"]
+        st = (b["time"] + a["time"]) / 2
+        px, py = ((b["noisePhase"][i] + a["noisePhase"][i]) / 2 for i in range(2))
+        sky.append(f"{s['camera']} {tag} {st:.6f} {px:.6f} {py:.6f}")
+        conds.append(tag)
+        ref = peek.with_name(f"{peek.stem}_{s['camera']}_{s['time']}_{s['weather']}.png")
+        manifest.append({"name": f"{s['camera']}__{tag}", "reference": str(ref), "engine": str(out / "renders" / s["camera"] / f"{tag}.png"),
+                         "camera": s["camera"], "time": s["time"], "weather": s["weather"]})
+    (out / "cameras.txt").write_text("\n".join(cams.values()) + "\n")
+    (out / "sky.txt").write_text("\n".join(sky) + "\n")
+    subprocess.run([str(RENDER), "--sky", str(out / "sky.txt"), str(CACHE), "data/engine/ipl_active.txt", str(out / "cameras.txt"),
+                    str(out / "renders"), ",".join(sorted(set(conds)))] + sorted(cams), cwd=ROOT, check=True)
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
+    subprocess.run([sys.executable, str(ROOT / "engine/tools/render_diff.py"), "batch", str(out / "manifest.json"), str(out / "diff")], check=True)
+
+    lines = []
+    for s in rec["shots"]:
+        urban = s["region_weights"][1]
+        h, m = int(s["time"][:2]), int(s["time"][2:])
+        r = subprocess.run([str(TCDUMP), str(CACHE)], input=f"{s['weather']} {h} {m} 0 {urban} - 0 0 4018 0\n", capture_output=True,
+                           text=True, check=True)
+        eng = json.loads(r.stdout.splitlines()[0])["sky_system_locals"]
+        table = s["sky_before_shot"]["table_000_620"]
+        lines.append(f"{s['camera']} {s['time']} {s['weather']} urban {urban:.3f}")
+        for k in SKY_KEYS:
+            v = eng[k] if isinstance(eng[k], list) else [eng[k]]
+            best = min(range(len(table) - len(v) + 1), key=lambda o: max(abs(table[o + i] - v[i]) for i in range(len(v))))
+            d = max(abs(table[best + i] - v[i]) for i in range(len(v)))
+            lines.append(f"  {k:48s} +{best * 4:#05x} max|d| {d:.3g}  engine {[round(x, 5) for x in v]}  gta {[round(x, 5) for x in table[best:best + len(v)]]}")
+    (out / "constants.txt").write_text("\n".join(lines) + "\n")
+    print((out / "constants.txt").read_text())
+
+
+if __name__ == "__main__":
+    main()
