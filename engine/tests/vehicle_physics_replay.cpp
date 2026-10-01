@@ -158,22 +158,24 @@ std::map<uint64_t, uint64_t> g_touched_call;                    // page -> first
 sigjmp_buf g_call_jmp;
 bool g_in_call = false;
 uint64_t g_fault_rip = 0, g_fault_addr = 0;
-void on_segv(int, siginfo_t* si, void* ctx) {
+// SIGSEGV, SIGBUS, and SIGFPE/SIGILL (stale snapshot data can divide by zero): inside a call, a fault of that call.
+void on_fault(int sig, siginfo_t* si, void* ctx) {
   uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
   uint64_t a = (uint64_t)si->si_addr, page = a & ~0xfffull;
-  if (si->si_code == SEGV_ACCERR && in_writable(a)) {
+  bool segv = sig == SIGSEGV || sig == SIGBUS;
+  if (segv && si->si_code == SEGV_ACCERR && in_writable(a)) {
     mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
     g_data_call.insert(page);
     return;
   }
-  if (si->si_code == SEGV_ACCERR && g_touch && g_runs)
+  if (segv && si->si_code == SEGV_ACCERR && g_touch && g_runs)
     for (auto [lo, hi] : *g_runs)
       if (a >= lo && a < hi) {
         mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
         g_touched_call.emplace(page, rip - g_exe.base);
         return;
       }
-  if (si->si_code == SEGV_MAPERR && a >= 0x10000 && a < 0x800000000000ull && g_extra.size() < 65536 &&
+  if (segv && si->si_code == SEGV_MAPERR && a >= 0x10000 && a < 0x800000000000ull && g_extra.size() < 65536 &&
       mmap((void*)page, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) ==
           (void*)page) {
     g_extra.push_back({page, page + 0x1000});
@@ -188,7 +190,7 @@ void on_segv(int, siginfo_t* si, void* ctx) {
     siglongjmp(g_call_jmp, 1);
   }
   char buf[160];
-  int n = std::snprintf(buf, sizeof buf, "SIGSEGV at %p, rip %#lx (rva %#lx)\n", si->si_addr, (unsigned long)rip,
+  int n = std::snprintf(buf, sizeof buf, "signal %d at %p, rip %#lx (rva %#lx)\n", sig, si->si_addr, (unsigned long)rip,
                         (unsigned long)(rip - g_exe.base));
   (void)!write(2, buf, n);
   _exit(2);
@@ -663,10 +665,12 @@ int main(int argc, char** argv) {
   stack_t ss = {altstack, 0, sizeof altstack};
   sigaltstack(&ss, nullptr);
   struct sigaction sa = {};
-  sa.sa_sigaction = on_segv;
+  sa.sa_sigaction = on_fault;
   sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
   sigaction(SIGSEGV, &sa, nullptr);
   sigaction(SIGBUS, &sa, nullptr);
+  sigaction(SIGFPE, &sa, nullptr);
+  sigaction(SIGILL, &sa, nullptr);
   struct sigaction st = {};
   st.sa_sigaction = on_trap;
   st.sa_flags = SA_SIGINFO | SA_ONSTACK;
