@@ -3,13 +3,15 @@
 Scope: PENDING Phase 2, row 4 (traffic half) and row 5. That covers path nodes, vehicle population, traffic
 driving AI and ambient peds.
 
-## Handoff (07:28)
+## Handoff (08:20)
 
-State: 07f3752. The cruise task's state 0 OnEnter/OnUpdate (0xf87830/0xf87c30), the follow-route build 0x1621d30, the state 2
-OnEnter 0xf87fb0 and the state 2 OnUpdate 0xf881d0 (with the route search 0x16150f0) are translated with lift.py through
-engine/tools/traffic/lift.sh, and tse_cruise_oracle passes them at 20000 cases. engine/tools/traffic/coverage.sh shows
-which translated blocks the oracle reaches. Next: traffic.spec recording (real states and tunables), replay test, then
-the engine-side GTA vtable mapping and the cruise FSM dispatch. The gta5 lock was held by gta-re at 07:27.
+State: 2bd07cf. The cruise task's UpdateFSM 0xf87540 is translated (states 0 and 2; states 3-10 are fatal
+liftNotTranslated) and replaces the four per-state translations. tse_cruise_oracle calls the FSM on both sides and
+passes at 20000 cases. traffic.spec hooks the FSM (cruise_fsm, sampled 1/16, with a stack dump) and the host
+calls. tse_cruise_replay replays it per (state, event). The waiter data/scratch/engine-traffic/wait_gta.sh runs
+gta_traffic_session.py traffic_1 as soon as the gta5 lock is free; it also runs engine-ambient's weather_peek.py.
+Next: the per-vehicle AI step 0xe12fa0 (section below), recorded with a heap snapshot and traced, then lifted with
+--executed.
 
 ## 2026-10-01 04:20 — Closest vehicle node, bit-exact
 
@@ -73,3 +75,27 @@ intelligence (+0x20 count +0xa0, +0xc8 count +0x148), the lane-change entity at 
 pointer to the lane-change block), intelligence +0x8a0 (another entity), and the attachment chain entity +0x50 -> +0x48
 (node: flags +0x5c, parent +0). The table at 0x44c14e0 is 0xc0 bytes: the second half at 0x44c1520 is indexed up to
 31*4+3, so 0x44c159c is inside it (gd44c1590 is gone). Results: see the board post at 07:28.
+
+## 2026-10-01 08:20 — Cruise UpdateFSM; the per-vehicle AI step located
+
+- One translation of the cruise UpdateFSM 0xf87540 (vf 0xa0) instead of four state functions. lift.py: jump tables
+  with `mov reg, imm` between add and jmp, shld/shrd, xchg, pinsrb, palignr, and `--site` on `jmp reg` (virtual tail
+  call). Oracle 20000 cases, 0 mismatches (66264 global checks). The cruise restart flag +0xf1 bit 0 is set in 10% of
+  scenes (UpdateFSM then calls vf 0x2a0 0xf86a90).
+- The per-vehicle AI step is 0xe12fa0(vehicle, ?, out), called from the vehicle types' ProcessControl (0xe105e0,
+  0xf09550, 0xf0d390, 0xf10f20). It runs 0xdd2140, which calls the vehicle intelligence vf 0x38. For the base class
+  (vtable 0x2646660, built by 0xf66740 from 0xf783f0 for every vehicle type except 8 and 9) and the type-1 class
+  0x2653fa0, vf 0x38 is 0xf68200 (CVehicleIntelligence::Process). It then calls the deferred-work drain 0xf7a350 and
+  0xeb8a00.
+- 0xf68200: timeslice (+0x220, table 0x44c14e0), scanners 0x1164670 (+0x10 vehicles, +0xb8 peds), 0x1166fc0
+  (+0x158 objects), junction tracking (inline 0xf4e880), the task manager update 0xcd46e0(intel+0x7c0, dt), then it
+  pushes (0, vehicle, dt) to queue 0x4437478.
+- Deferred queues (0x18-byte entries at +8, count +0x3008, worker count +0x4968): 0x443beb8 is fed by the 0x1cc
+  task's state 0 OnUpdate (0xf96c20), with callbacks 0xf78d50 (steering and avoidance, 0xf97c20), 0xf78d60 and the
+  serial 0xf78d70. 0x4440828 is fed by 0xfabab0 (0x1cb), callback 0xf79a40. 0x4437478 is fed by 0xf68200, callback
+  0xf7a090. 0x4445198 has callback 0xf7a330. With +0x4968 = 0 every callback runs on the calling thread in queue
+  order. Otherwise jobs go to workers (0x141e70) and the drain calls 0xcd5750 / 0x4d980.
+- Size: `lift.sh check f68200 --open-sites` reaches 398 functions, mostly paths ambient cars do not take (0xf67ca0
+  for vehicle types 0xb/0xc, player and network lookups through 0x1b60c10 -> 0x160120, strings and streaming).
+  The plan is engine-vehicle's: record 0xe12fa0 calls, fetch a heap snapshot from the live game, trace the original
+  on it, then lift with `--executed` so unexecuted code is fatal (liftUnreached).
