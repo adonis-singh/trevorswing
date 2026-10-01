@@ -92,6 +92,9 @@ def main(out):
             stable = stable + 1 if n == last else 0
             last = n
         print("regions loaded after LOAD_ALL_PATH_NODES:", last)
+        flags = peek("img+0x442b9f5", 2) + peek("img+0x442bb38", 1)
+        (out / "pathfind_flags.txt").write_text("4be5 %d\n4be6 %d\n4d28 %d\n" % tuple(flags))
+        print("CPathFind +0x4be5 +0x4be6 +0x4d28:", list(flags))
         dump_regions(out)
         natives(out)
     finally:
