@@ -715,3 +715,36 @@ hook m3_pos f7b86f
 # config it belongs to (rbx - rsi = 0x2f8: spring gain -1, rate 1). Not reached on the 0x100000 path (0xf70d40).
 hook aim_sel f71288
   pre  regs
+# Camera effects on the camera actor's transform: component batches registered by 0x8fc30 (CameraRollEffect,
+# 0x88 bytes) and 0x8fad0 (CameraPitchEffect, 0x70 bytes); rcx = component pointer array, edx = count, apply
+# xmm2 = dt. Remove multiplies the transform by the inverse of the stored quaternion, apply steps the springs and
+# multiplies by the new one. c = the first component, m = its actor's transform ([[c+0x10]], 0x40).
+hook fx_roll_rm 9bdd90
+  pre  regs
+  pre  c [rcx] 0x88
+  pre  m [[[rcx]+0x10]] 0x40
+  post m [[[@rcx]+0x10]] 0x40
+hook fx_roll 9bdfb0
+  pre  regs
+  pre  c [rcx] 0x88
+  pre  m [[[rcx]+0x10]] 0x40
+  post c [@rcx] 0x88
+  post m [[[@rcx]+0x10]] 0x40
+hook fx_pitch_rm 9bd370
+  pre  regs
+  pre  c [rcx] 0x70
+  pre  m [[[rcx]+0x10]] 0x40
+  post m [[[@rcx]+0x10]] 0x40
+hook fx_pitch 9bd580
+  pre  regs
+  pre  c [rcx] 0x70
+  pre  m [[[rcx]+0x10]] 0x40
+  post c [@rcx] 0x70
+  post m [[[@rcx]+0x10]] 0x40
+# Second roll spring setter (+0x64 target, +0x6c/+0x70/+0x74), from 0x9b4ff0 only.
+hook fx_roll2 9be3a0
+  pre  regs
+# Effect spring gate: 0x2983a60(component 0xbae3190 of the camera actor, 1); false snaps the spring to its target.
+hook fx_active 2983a60
+  callers 9bd5a0-9bd81e 9be210-9be2be
+  post regs
