@@ -2,15 +2,19 @@
 // (TransitionAnimToWallRun 0x112b2b0, HTM vf198, from the wall run's CheckTransitions). The processor
 // Hero::HeroStateWallRunAnimToWallRun (ClassInfo 0xb25d4a0, 0x340 bytes, vtable 0x546bd68, base
 // HeroStateWallRunScaledAnimToPoint) plays the clip and moves the hero toward the target point by its root
-// motion, places a hand IK at the rope probe's hit and probes the wall ahead with three rays.
+// motion, places a hand IK at the rope probe's hit and probes the wall ahead with three rays. The driver
+// Hero::HeroStateWallRunAnimToWallRunLocal (ClassInfo 0xb25d5a0, 0x330 bytes, vtable 0x546bea8, base
+// HeroStateWallRunScaledAnimToPointLocal) moves the camera along a curve to the target and picks the exit.
 // RE notes: docs/re/wallrun.md.
 #pragma once
 #include <cstddef>
 #include <cstdint>
 
+#include "msm2/ledge.h"
 #include "msm2/math.h"
 #include "msm2/wallprobe.h"
 #include "msm2/wallrun_layout.h"
+#include "msm2/wallrun_reentry.h"
 
 namespace msm2::wallrun {
 
@@ -66,6 +70,57 @@ struct WallRunAnimTo {  // 0x340 bytes, ctor 0x1412b30
   uint8_t rays_done;  // +0x338
   uint8_t pad_339[0x7];
 };
+
+// The target frame (target_m / target_inv) is the target entity's matrix with its scale removed; l_ fields are in
+// the target frame, except l_normal, l_ray_n and l_ray_vel in the wall frame.
+#pragma pack(push, 4)
+struct WallRunAnimToLocal {  // 0x330 bytes, ctor 0x1413330
+  uint8_t pad_0[0x10];
+  uint64_t actor;  // +0x10 component actor (transform at [+0])
+  float time_scale;  // +0x18
+  uint8_t pad_1c[0x9];
+  uint8_t batch_flags;  // +0x25 batch B 0x14132c0 skips the driver unless bit 0 is set and bit 1 clear
+  uint8_t pad_26[0xc2];
+  uint8_t state_flags;  // +0xe8 State::OnEnter 0x3673ab0 sets bit 2
+  uint8_t state_e9;  // +0xe9 State::OnEnter: request +0x21
+  uint8_t pad_ea[0x16];
+  uint8_t driver_f100;  // +0x100 StateDriverBase::OnEnter 0x3678b70: request +0x21
+  uint8_t pad_101[0xf];
+  uint64_t tm;  // +0x110 HeroTransitionManager
+  uint8_t pad_118[0x10];
+  uint64_t cache;  // +0x128 HeroPointerCache
+  uint8_t pad_130[0x10];
+  uint32_t wall_handle;  // +0x140 base OnEnter 0x1414180: the request's wall entity
+  Mat4 to_world;  // +0x144 wall frame -> world (0x14142d0)
+  Mat4 to_local;  // +0x184 its inverse
+  Vec3 base_stick_dir;  // +0x1c4 vf20 0x1414470
+  float base_stick_mag;  // +0x1d0 vf20
+  uint8_t base_held;  // +0x1d4 vf20
+  uint8_t pad_1d5[0x3];
+  uint32_t proc_id;  // +0x1d8 the actor's HeroStateWallRunScaledAnimToPoint component (0xb25f0c0) +0x1c
+  uint64_t target_ref;  // +0x1dc request +0x44
+  Mat4 enter_inv;  // +0x1e4 target_inv at OnEnter
+  Mat4 target_m;  // +0x224 target frame -> world (vf19 0x142d490)
+  Mat4 target_inv;  // +0x264 its inverse
+  Vec3 target;  // +0x2a4
+  Vec3 l_target;  // +0x2b0 request +0x4c
+  Vec3 dir;  // +0x2bc
+  Vec3 l_dir;  // +0x2c8 request +0x58
+  Vec3 normal;  // +0x2d4
+  Vec3 l_normal;  // +0x2e0 wall frame (request +0x38)
+  uint32_t curve;  // +0x2ec camera curve handle (0x2ce58f0), live while the high byte is nonzero
+  Vec3 l_cam;  // +0x2f0 target frame, as a direction (no translation)
+  Vec3 cam;  // +0x2fc OnEnter with camera: camera manager +0x1f0 - +0x130, the curve's start
+  uint8_t camera;  // +0x308 request +0x79: the camera follows the curve
+  uint8_t keep_height;  // +0x309 0 at OnEnter; else the curve's top is the target's height
+  uint8_t pad_30a[0x2];
+  uint32_t anim;  // +0x30c request +0x70
+  uint32_t anim2;  // +0x310 request +0x94
+  Vec3 l_ray_n;  // +0x314 wall frame (request +0x7c)
+  Vec3 l_ray_vel;  // +0x320 wall frame (request +0x88)
+  float speed;  // +0x32c request +0x74
+};
+#pragma pack(pop)
 
 #pragma pack(push, 1)
 struct WallRunAnimToRequest {  // 0x98 bytes, ctor 0x1412ae0 on 0x142b280 on 0x1413b30
@@ -174,6 +229,50 @@ struct WallRunAnimToCalls {
   virtual void Move(const Vec3& disp, const Vec3& facing, bool flag) = 0;
 };
 
+// The engine side of the driver. cam = HeroCameraManager [cache+0x108], not null-checked before OnExit.
+struct WallRunAnimToLocalCalls : WallRunReentryCalls {
+  // Base OnEnter 0x1414180, input vf20 0x1414470 and the wall frame 0x14142d0, as in WallRunIdleLocalCalls.
+  virtual float TimeInState() = 0;
+  virtual bool CacheActionHeld(uint32_t hash) = 0;
+  virtual Vec3 StickWorld(float* mag, float* angle) = 0;
+  virtual void AbilityLock() = 0;
+  virtual void CameraEnterFlags() = 0;
+  virtual uint32_t ResolveHandle(uint64_t ref) = 0;
+  virtual bool WallTransform(uint32_t handle, Mat4* m, Vec3* scale) = 0;
+  virtual void ProbeSetWall(const Vec3& point, const Vec3& normal, const Vec3& disp) = 0;
+  virtual void Cache2d8Enter() = 0;
+  // Base OnExit 0x1414280.
+  virtual void BaseExit() = 0;
+  virtual void AbilityUnlock() = 0;
+  virtual void Cache2d8Exit() = 0;
+  // EntityHandle_Resolve 0x34d2d20(&ref): [e] and the scale at [e]+0x70; false without the entity or its transform.
+  virtual bool RefTransform(uint64_t ref, Mat4* m, Vec3* scale) = 0;
+  virtual uint32_t ProcessorId() = 0;  // the actor's component 0xb25f0c0 (not null-checked) +0x1c
+  virtual void CameraEnter() = 0;  // cam +0xd0 |= 0xa0, 0xf74590(cam+0xc98, 0), 0xf745a0(cam+0xc98, 40)
+  virtual Vec3 CameraPosition() = 0;  // cam +0x1f0
+  virtual Vec3 CameraPivot() = 0;  // cam +0x130
+  virtual void CameraFollow(const Vec3& p) = 0;  // cam +0x80 = 3, +0x84 = 2, 0x1061090(cam, 0, &p, 0x18)
+  virtual void CameraHold() = 0;  // cam +0x80 = 1, +0x84 = 2
+  // 0x29b9ef0(this, &{0x142e150 -> vf27, 0, 0, [0xba5b4d0], 0, 0x10101}).
+  virtual void RegisterEvent() = 0;
+  virtual void CameraBack(const Vec3& back) = 0;  // cam +0x13c = back, u16 +0x148 = 1
+  // With cam: +0xd0 &= 0x5f, 0xf74590(cam+0xc98, 1), 0xf73960(cam+0xc98), +0x13c..+0x147 = 0.
+  virtual void CameraExit() = 0;
+  virtual bool AnimNearEnd(float t) = 0;  // 0x28cb900([cache+0x50], t, 0)
+  virtual const WallRunAnimTo& Remote() = 0;  // 0x119f3f0(this)
+  virtual const WallRunAnimTo& ProcessorById(uint32_t id) = 0;  // 0x29bd7b0(&id), not null-checked
+  virtual Vec3 Position() = 0;  // Driver_ActorPosition 0x29ba760
+  virtual bool TryJump(const Vec3& vel_dir, const Vec3& normal, bool a, bool b) = 0;  // tm +0x2c0 0x1111680
+  virtual bool CameraCurveLive(uint32_t h) = 0;  // 0x2cf5d60(&h, h & 0xffffff) found it
+  // 0x2ce58f0(0xc0bd340, &h, 0), then 0x29e86d0(0x2cf5f70(&h), pts, n, 0,
+  // "void __cdecl Hero::HeroStateWallRunScaledAnimToPointLocal::UpdateCameraMotion(float)"); the new handle.
+  virtual uint32_t CameraCurveNew(const Vec3* pts, uint32_t n) = 0;
+  virtual const ledge::CurveXform* CameraCurve(uint32_t h) = 0;  // 0x2cf5f70(&h), null when gone
+  // 0x28cc1a0([cache+0x50], anim): the layer instance's +0x400 and phase +0x3f4; false without the instance.
+  virtual bool ClipLayer(uint32_t anim, float* length, float* phase) = 0;
+  virtual void CameraMove(const Vec3& pos) = 0;  // 0x1061090(cam, 0, &pos, 0), 0x105f0e0(cam, -1, 0)
+};
+
 // The ctor 0x1412ae0: type, size 0x98, normal and l_dir (0, 0, 1), camera 1, l_ray_n (0, 0, 1), l_ray_vel
 // (0, 1, 0), the rest zero.
 WallRunAnimToRequest NewAnimToRequest(uint32_t type_id);
@@ -216,6 +315,24 @@ void AnimToOnExit(WallRunAnimTo& p, WallRunAnimToCalls& c);
 // 0x142b8a0: the clip event hash and its byte +0x138.
 void AnimToEvent(WallRunAnimTo& p, uint32_t hash, uint8_t value);
 
+// vf19 0x142d490: the wall frame 0x14142d0, the target frame, then 0x142e400 the frame values to world.
+void AnimToDriverFrames(WallRunAnimToLocal& d, WallRunAnimToLocalCalls& c);
+// vf11 0x1412fc0 on 0x142d010: the base OnEnter, the request, the frames, the camera on the curve (with camera)
+// pushed back 0.3 along the wall normal (vf28 0x142e070).
+void AnimToDriverOnEnter(WallRunAnimToLocal& d, const WallRunAnimToRequest& q, WallRunAnimToLocalCalls& c);
+// vf13 0x142d3b0: the base OnExit and the camera's.
+void AnimToDriverOnExit(WallRunAnimToLocalCalls& c);
+// vf27 0x142d640 (the event callback 0x142e150; the event value is not read): the camera curve from cam over the
+// wall to the processor's basis (4 points when cam is over 0.2 out from the wall, else 3), followed by the clip's
+// time over the processor's end; the actor position once there.
+void AnimToDriverCamera(WallRunAnimToLocal& d, WallRunAnimToLocalCalls& c);
+// vf12 0x1413030: once the clip is within 0.025 of its end (or the processor is done with anim2 unset or the same
+// clip), back into the wall run on the processor's basis plane (0x14133a0, vf22 0x1414610), else the jump.
+bool AnimToDriverCheckTransitions(WallRunAnimToLocal& d, const WallRunProbe& W, const WallRunReentryTm& tm,
+                                  WallRunAnimToLocalCalls& c);
+// One driver of batch B 0x14132c0: the frames.
+void AnimToDriverUpdate(WallRunAnimToLocal& d, WallRunAnimToLocalCalls& c);
+
 static_assert(offsetof(WallRunAnimTo, batch_flags) == 0x25);
 static_assert(offsetof(WallRunAnimTo, state_flags) == 0xe8);
 static_assert(offsetof(WallRunAnimTo, cache) == 0xf0);
@@ -235,6 +352,18 @@ static_assert(offsetof(WallRunAnimTo, ray) == 0x2f0);
 static_assert(offsetof(WallRunAnimTo, ray_n) == 0x320);
 static_assert(offsetof(WallRunAnimTo, rays_done) == 0x338);
 static_assert(sizeof(WallRunAnimTo) == 0x340);
+static_assert(offsetof(WallRunAnimToLocal, tm) == 0x110);
+static_assert(offsetof(WallRunAnimToLocal, cache) == 0x128);
+static_assert(offsetof(WallRunAnimToLocal, wall_handle) == 0x140);
+static_assert(offsetof(WallRunAnimToLocal, base_held) == 0x1d4);
+static_assert(offsetof(WallRunAnimToLocal, target_ref) == 0x1dc);
+static_assert(offsetof(WallRunAnimToLocal, target_m) == 0x224);
+static_assert(offsetof(WallRunAnimToLocal, target) == 0x2a4);
+static_assert(offsetof(WallRunAnimToLocal, curve) == 0x2ec);
+static_assert(offsetof(WallRunAnimToLocal, camera) == 0x308);
+static_assert(offsetof(WallRunAnimToLocal, anim) == 0x30c);
+static_assert(offsetof(WallRunAnimToLocal, speed) == 0x32c);
+static_assert(sizeof(WallRunAnimToLocal) == 0x330);
 static_assert(offsetof(WallRunAnimToRequest, wall_ref) == 0x24);
 static_assert(offsetof(WallRunAnimToRequest, target_ref) == 0x44);
 static_assert(offsetof(WallRunAnimToRequest, anim) == 0x70);

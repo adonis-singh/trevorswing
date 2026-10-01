@@ -1,11 +1,14 @@
 // HeroStateWallRunAnimToWallRun: TransitionAnimToWallRun 0x112b2b0 with the request 0x1412ae0; the processor's
 // OnEnter 0x14125e0 / 0x142aa10, the frames 0x14127b0 / 0x142ad80 / 0x142bc30 / 0x142b910, the rate 0x142b2f0,
 // the clip setup 0x142b630, the motion 0x142c910 with 0x142bfe0 / 0x142c2a0, the step 0x142c730, the rays
-// 0x1412c50, the batches 0x14129e0 / 0x1412a70, OnExit 0x1412750 and the event callback 0x142b8a0.
+// 0x1412c50, the batches 0x14129e0 / 0x1412a70, OnExit 0x1412750 and the event callback 0x142b8a0. The driver's
+// OnEnter 0x1412fc0 / 0x142d010, frames 0x142d490 / 0x142e400, camera curve 0x142d640, CheckTransitions 0x1413030
+// with the re-entry 0x14133a0, OnExit 0x142d3b0 and batch B 0x14132c0.
 // Every product and sum is in the original's instruction order (operand order decides which NaN survives).
 #include <cstring>
 
 #include "../wallcrawl/util.h"
+#include "msm2/zip_perch.h"
 #include "msm2/wallrun.h"
 #include "msm2/wallrun_animto.h"
 #include "msm2/wallrun_base.h"
@@ -421,6 +424,191 @@ void AnimToEvent(WallRunAnimTo& p, uint32_t hash, uint8_t value) {
     p.grab = value;
   else if (hash == 0x430d2232)
     p.release = value;
+}
+
+namespace {
+
+constexpr MulOrder kYmXZm{true, 6}, kXYmZm{false, 6}, kXmYZm{false, 5}, kXmYmZm{false, 7};
+
+Vec3 Sub(const Vec3& a, const Vec4& b) {
+  return {float(sf(a.x) - sf(b.x)), float(sf(a.y) - sf(b.y)), float(sf(a.z) - sf(b.z))};
+}
+
+// 0x142e400.
+void DriverWorld(WallRunAnimToLocal& d) {
+  const Mat4& T = d.target_m;
+  const sf x = d.l_target.x, y = d.l_target.y, z = d.l_target.z;
+  d.target = {float((z * sf(T.r[2].x) + sf(T.r[0].x) * x) + (y * sf(T.r[1].x) + sf(T.r[3].x))),
+              float((z * sf(T.r[2].y) + x * sf(T.r[0].y)) + (y * sf(T.r[1].y) + sf(T.r[3].y))),
+              float((z * sf(T.r[2].z) + x * sf(T.r[0].z)) + (y * sf(T.r[1].z) + sf(T.r[3].z)))};
+  d.dir = MulDir(T, d.l_dir, kYX, kYX, kYX);
+  d.normal = MulDir(d.to_world, d.l_normal, kYX, kXY, kXY);
+  d.cam = MulDir(T, d.l_cam, kYX, kYX, kXY);
+}
+
+// 0x14133a0: the hero's position projected onto the plane through the processor's basis along the ray normal,
+// 0.5 out, into the wall run along the ray velocity.
+bool DriverReEnter(WallRunAnimToLocal& d, const WallRunProbe& W, const WallRunReentryTm& tm,
+                   WallRunAnimToLocalCalls& c) {
+  const Mat4 B = AnimToBasis(c.ProcessorById(d.proc_id));  // vf26 0x142d460
+  const Vec3 n = MulDir(d.to_world, d.l_ray_n, kXY, kXY, kXY);
+  const Vec3 P = c.Position();
+  const sf nx = n.x, ny = n.y, nz = n.z, half = 0.5f;
+  const sf tx = B.r[3].x, ty = B.r[3].y, tz = B.r[3].z;
+  const sf dx = sf(P.x) - tx, dy = sf(P.y) - ty, dz = sf(P.z) - tz;
+  const sf dot = (dy * ny + dx * nx) + dz * nz;
+  const Vec3 point = {float((dx - nx * dot) + (tx - nx * half)), float((dy - ny * dot) + (ty - ny * half)),
+                      float((dz - nz * dot) + (tz - nz * half))};
+  WallRunReentryOptions o;
+  o.anim = d.anim2;
+  o.speed = sf(0.0f) < sf(d.speed) ? d.speed : -1.0f;
+  o.dir = MulDir(d.to_world, d.l_ray_vel, kXmY, kXY, kXY);
+  o.keep_clip = d.anim2 == d.anim;
+  o.use_dir = 1;
+  o.flatten = 1;
+  return ReEnter(point, n, d.wall_handle, {-n.x, -n.y, -n.z}, &o, W, tm, c);
+}
+
+}  // namespace
+
+void AnimToDriverFrames(WallRunAnimToLocal& d, WallRunAnimToLocalCalls& c) {
+  BaseFrame(d, c);
+  Mat4 x;
+  Vec3 sc;
+  const bool ok = c.RefTransform(d.target_ref, &x, &sc);
+  WallFrameOf(ok ? &x : nullptr, sc, &d.target_m, &d.target_inv);
+  DriverWorld(d);
+}
+
+void AnimToDriverOnEnter(WallRunAnimToLocal& d, const WallRunAnimToRequest& q, WallRunAnimToLocalCalls& c) {
+  BaseOnEnter(d, q.f21, q.wall_ref, q.point, q.normal, c, [&] { AnimToDriverFrames(d, c); });
+  d.target_ref = q.target_ref;
+  d.l_target = q.l_target;
+  d.l_dir = q.l_dir;
+  d.l_normal = q.normal;
+  d.anim = q.anim;
+  d.keep_height = 0;
+  d.camera = q.camera != 0;
+  AnimToDriverFrames(d, c);
+  d.enter_inv = d.target_inv;
+  d.proc_id = c.ProcessorId();
+  c.CameraEnter();
+  d.curve = 0;
+  if (d.camera) {
+    const Vec3 p = c.CameraPosition(), v = c.CameraPivot();
+    d.cam = {float(sf(p.x) - sf(v.x)), float(sf(p.y) - sf(v.y)), float(sf(p.z) - sf(v.z))};
+    d.l_cam = MulDir(d.target_inv, d.cam, kYX, kXY, kXY);
+    c.CameraFollow(d.cam);
+    c.RegisterEvent();
+  } else {
+    c.CameraHold();
+  }
+  const sf back = 0.3f;  // vf28 0x142e070; OnEnter skips the push at or below 1e-4
+  c.CameraBack({float(back * sf(d.normal.x)), float(back * sf(d.normal.y)), float(back * sf(d.normal.z))});
+  d.anim2 = q.anim2;
+  d.l_ray_n = q.l_ray_n;
+  d.l_ray_vel = q.l_ray_vel;
+  d.speed = q.speed;
+}
+
+void AnimToDriverOnExit(WallRunAnimToLocalCalls& c) {
+  c.BaseExit();
+  c.AbilityUnlock();
+  c.Cache2d8Exit();
+  c.CameraExit();
+}
+
+void AnimToDriverCamera(WallRunAnimToLocal& d, WallRunAnimToLocalCalls& c) {
+  const WallRunAnimTo& p = c.Remote();
+  const Mat4 B = AnimToBasis(p);
+  const sf bx = B.r[3].x, by = B.r[3].y, bz = B.r[3].z;
+  const sf ox = d.cam.x, oy = d.cam.y, oz = d.cam.z;
+  const sf top = d.keep_height ? by : fmax_sse(by, oy);
+  if (!((d.curve >> 24) && c.CameraCurveLive(d.curve))) {
+    const sf mid = fmin_sse(fmax_sse(by, oy), top);
+    const sf nx = d.normal.x, ny = d.normal.y, nz = d.normal.z;
+    const sf dx = bx - ox, dy = mid - oy, dz = bz - oz;
+    const sf dot = (dx * nx + dy * ny) + dz * nz;
+    const sf ax = nx * dot, ay = ny * dot, az = nz * dot;
+    const sf lim = 0.1f;
+    const Mat4& I = d.target_inv;
+    const Vec4& t = d.target_m.r[3];
+    auto local = [&](const Vec3& q, MulOrder mx, MulOrder my, MulOrder mz) { return MulDir(I, Sub(q, t), mx, my, mz); };
+    const Vec3 at = {float(bx), float(mid), float(bz)}, up = {float(bx), float(top), float(bz)};
+    // comiss / ja: NaN products take the three-point curve.
+    if ((fabs_bits(ax) > lim || fabs_bits(ay) > lim || fabs_bits(az) > lim) &&
+        (ay * ny + nx * ax) + nz * az > sf(0.2f)) {
+      const sf ex = dx - ax, ey = dy - ay, ez = dz - az, zero = 0.0f;
+      const sf m = fmax_sse(fmax_sse(fabs_bits(ey), fabs_bits(ez)), fabs_bits(ex));
+      const sf inv = sf(1.0f) / m;
+      const sf a = ex * inv, b = ey * inv, e = ez * inv;
+      const sf len = zero < m ? sqrt_ss((b * b + a * a) + e * e) * m : zero;
+      const sf r = fmax_sse(len - sf(1.5f), zero);
+      const sf l2 = (ey * ey + ex * ex) + ez * ez;
+      const sf k = r / sqrt_ss(l2);
+      const bool tiny = l2 < sf(1e-15f);
+      const Vec3 off = {float((tiny ? r : k * ex) + (ox + ax)), float((tiny ? zero : k * ey) + (oy + ay)),
+                        float((tiny ? zero : k * ez) + (az + oz))};
+      const Vec3 pts[4] = {local(d.cam, kXY, kXY, kXY), local(off, kXY, kYX, kXY), local(at, kYmXZm, kXYmZm, kXY),
+                           local(up, kYmXZm, kXmYZm, kXmY)};
+      d.curve = c.CameraCurveNew(pts, 4);
+    } else {
+      const Vec3 pts[3] = {local(d.cam, kYmXZm, kYmXZm, kYX), local(at, kYmXZm, kYmXZm, kYX),
+                           local(up, kYmXZm, kYmXZm, kXY)};
+      d.curve = c.CameraCurveNew(pts, 3);
+    }
+  }
+  float length, phase;
+  if (!c.ClipLayer(d.anim, &length, &phase)) return;
+  const ledge::CurveXform* curve = c.CameraCurve(d.curve);
+  const sf end = p.end, t = sf(length) * sf(phase), zero = 0.0f;
+  sf u = 0.0f;
+  bool there;
+  if (fabs_bits(end) > sf(0.0001f)) {
+    u = fmin_sse(fmax_sse(t / end, zero), sf(1.0f));
+    there = u.v == 1.0f;
+  } else if (!(t >= zero)) {
+    there = false;
+  } else {
+    there = t > zero;
+    u = 0.5f;
+  }
+  Vec3 pos;
+  if (there) {
+    pos = c.Position();
+  } else if (curve) {
+    const ledge::Curve& cv = curve->curve;
+    const sf length_c = cv.samples ? cv.samples[cv.nsamples - 1] : 0.0f;  // 0x310ec80
+    const Vec3 q = ledge::Eval(cv, zip::CurveAdvance(cv, 0.0f, float(u * length_c), false, nullptr));
+    const Mat4& m = curve->m;
+    const sf qx = q.x, qy = q.y, qz = q.z;
+    const sf cx = (qy * m.r[1].x + qx * m.r[0].x) + (qz * m.r[2].x + m.r[3].x);
+    const sf cy = (qy * m.r[1].y + qx * m.r[0].y) + (qz * m.r[2].y + m.r[3].y);
+    const sf cz = (qy * m.r[1].z + qx * m.r[0].z) + (qz * m.r[2].z + m.r[3].z);
+    const Mat4& T = d.target_m;
+    pos = {float((cz * T.r[2].x + cx * T.r[0].x) + (cy * T.r[1].x + T.r[3].x)),
+           float((cz * T.r[2].y + cx * T.r[0].y) + (cy * T.r[1].y + T.r[3].y)),
+           float((cz * T.r[2].z + cx * T.r[0].z) + (cy * T.r[1].z + T.r[3].z))};
+  } else {
+    pos = {float((bx - ox) * u + ox), float((top - oy) * u + oy), float((bz - oz) * u + oz)};
+  }
+  c.CameraMove(pos);
+}
+
+bool AnimToDriverCheckTransitions(WallRunAnimToLocal& d, const WallRunProbe& W, const WallRunReentryTm& tm,
+                                  WallRunAnimToLocalCalls& c) {
+  const bool near = c.AnimNearEnd(0.025f);
+  const bool done = (d.anim2 == d.anim || d.anim2 == 0) && c.Remote().done;
+  if (!near && !done) return false;
+  if (DriverReEnter(d, W, tm, c)) return true;
+  const Vec3 n = MulDir(d.to_world, d.l_ray_n, kXY, kXY, kXY);
+  const Vec3 v = MulDir(d.to_world, d.l_ray_vel, kXY, kXmYmZm, kXmYmZm);
+  return c.TryJump(v, n, true, true);
+}
+
+void AnimToDriverUpdate(WallRunAnimToLocal& d, WallRunAnimToLocalCalls& c) {
+  if ((d.batch_flags & 2) || !(d.batch_flags & 1)) return;
+  AnimToDriverFrames(d, c);
 }
 
 }  // namespace msm2::wallrun
