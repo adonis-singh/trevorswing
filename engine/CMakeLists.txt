@@ -148,6 +148,11 @@ target_compile_definitions(tse_wind_replay PRIVATE TSE_LIFT_REPLAY
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_wind_replay PRIVATE include)
 target_link_libraries(tse_wind_replay tsrec tse_winemath)
+add_executable(tse_timer_replay tests/timer_replay.cpp tests/lift_replay.cpp src/ambient/gta_timer.cpp)
+target_compile_definitions(tse_timer_replay PRIVATE TSE_LIFT_REPLAY
+                           TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
+target_include_directories(tse_timer_replay PRIVATE include)
+target_link_libraries(tse_timer_replay tsrec tse_winemath)
 add_executable(tse_wanted_replay tests/wanted_replay.cpp)
 target_link_libraries(tse_wanted_replay tse_ambient tsrec)
 add_executable(tse_ambient_live tests/ambient_live.cpp)

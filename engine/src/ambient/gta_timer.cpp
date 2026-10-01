@@ -16,6 +16,16 @@ namespace tse::timer {
 #include "../core/lifted/runtime.h"
 #include "lift_host.inc"
 
+#ifdef TSE_LIFT_REPLAY
+}  // namespace tse::timer
+uint64_t liftMap(uint64_t a, size_t n);
+void liftHostRange(const void* p, size_t n);
+namespace tse::timer {
+uint64_t liftImageBase = 0;
+uint64_t liftMap(uint64_t a, size_t n) { return ::liftMap(a, n); }
+void liftHostRange(const void* p, size_t n) { ::liftHostRange(p, n); }
+#endif
+
 TimerHost* gTimerHost = nullptr;
 
 uint64_t hostQpc() { return gTimerHost->counter(); }
