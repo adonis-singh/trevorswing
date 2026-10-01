@@ -28,12 +28,12 @@ hook pld_resolve 34d2d20
   pre  h      rcx 8
   post regs
 hook pb_comp 29bd860
-  callers 1142750-11429b5 1149db0-114a424
+  callers 1142750-11429b5 1149db0-114a424 1457130-1457440
   pre  ret    rsp 8
   post regs
   post comp   rax 0xb8
 hook pb_comp2 29bea20
-  callers 1142750-11429b5 1149db0-114a424
+  callers 1142750-11429b5 1149db0-114a424 1457130-1457440
   pre  ret    rsp 8
   post regs
   post comp   rax 0xb8
@@ -128,9 +128,18 @@ hook tp_sweep 1457440
   pre  stk    rsp 0x40
   post regs
 hook tp_cpl 28a8970
-  callers 1149db0-114a424
+  callers 1149db0-114a424 1457130-1457440
+  pre  ret    rsp 8
   pre  regs
   post regs
+# Coll_IssueSweep from 0x1457130 / 0x1457440 (perch_issue.spec's hook, same dumps).
+hook pi_sweep 2c00900
+  callers 1457282-1457283 1457637-1457638
+  pre  ret    rsp 8
+  pre  from   r9 12
+  pre  to     [rsp+0x28] 12
+  pre  rad    rsp+0x30 4
+  post h      rax 4
 hook pi_cplign f981d0
   callers 1149db0-114a424
   post regs
