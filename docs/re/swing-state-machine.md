@@ -254,7 +254,8 @@ trigger held for 0.05 s and the TransitionSwing gates above.
 The three pads step off the same ledge (HeroStateFall at script frame ~84) and press RT at script frame
 100, 130 or 170 while falling. Every call on the way is covered by the state tests at 0 mismatches
 (state_transition_fall, state_fall_enter, state_air_exit, state_swing_start, state_swing_enter,
-state_init_vel, state_swing_proc on `testset.new/fall_rt*`, 2026-10-01).
+state_init_vel, state_swing_proc, state_air_motion, state_fall_update, state_fall_proc on `testset/fall_rt*`,
+2026-10-01).
 
 - `fall_rt170`: the Fall's CheckTransitions (0x12d3260 -> 0x12e8950, step 19b) calls TransitionSwing
   every frame. The first calls after the press stop after the hold gate; from the frame where the hold
@@ -264,8 +265,10 @@ state_init_vel, state_swing_proc on `testset.new/fall_rt*`, 2026-10-01).
 - `fall_rt130` and `fall_rt100`: the same path runs, but 0xf47550 returns no attach point on every frame
   (e.g. frames 3309..3320 of `testset.new/fall_rt130`). With no hit TransitionSwing returns 0 after the
   no-hit bookkeeping (fail event when the press is short, `tm+0xb58 = max(.., 2)`, `tm+0xba0` = now +
-  0.35 s, `tm+0xb9c = 1`). The hero lands on a lower roof, walks off (a new Fall), jumps, and swings from HeroStateJump
-  (script frames 261 / 270).
+  0.35 s, `tm+0xb9c = 1`). About 23 frames after the press the Fall's CheckTransitions enters HeroStateAirDive
+  instead (step 19c, driver vf34 -> TransitionAirDive +0x3f0). Processor states by script frame (state_enter, `testset/fall_rt100` / `fall_rt130`): Fall 84/85,
+  AirDive 124/153 (~23 frames after the press), Fall 154/183, WallRunMove 167/184, Jump 233/244, Swing
+  262/273. `fall_rt170`: Fall 84, Swing 178; `dev/harness-fall150n` (stick neutral): Fall 81, Swing 174.
 
 So after the Fall is seeded, the swing start depends on the TransitionSwing gates above and on the
 attach-point query, which reads the scene around the hero. The handover also depends on driver `+0x36d`:
