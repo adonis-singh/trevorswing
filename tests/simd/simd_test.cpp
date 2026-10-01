@@ -2,8 +2,13 @@
 // and special inputs (NaN payloads, signalling NaNs, denormals, +-0, inf, results near the smallest normal,
 // out-of-range integers) in the four MXCSR modes default 0x1f80, FTZ 0x9f80, DAZ 0x1fc0 and the game's FTZ|DAZ
 // 0x9fc0; the unary float ops also run on every one of the 2^32 inputs.
+// Each op's outputs are hashed. On x86, --write FILE stores the native hashes (tests/simd/native_hashes.txt); built
+// without the native path (another architecture, or -DTSE_SIMD_PORTABLE), the test checks the portable hashes against
+// that file with --check FILE. The inputs come from a fixed-seed generator, the same on every platform.
 #include <array>
 #include <cstdio>
+#include <fstream>
+#include <map>
 #include <random>
 #include <string>
 #include <thread>
@@ -12,7 +17,11 @@
 
 #include "tse/simd.h"
 
+#if TSE_SIMD_NATIVE
 namespace N = tse::simd::native;
+#else
+namespace N = tse::simd::portable;
+#endif
 namespace P = tse::simd::portable;
 
 namespace {
@@ -26,9 +35,9 @@ constexpr uint32_t kModes[] = {0x1f80, 0x9f80, 0x1fc0, 0x9fc0};
 struct Portable {
   template <class T>
   static T of(T);
-  static P::f32x4 of(__m128);
-  static P::f64x2 of(__m128d);
-  static P::i32x4 of(__m128i);
+  static P::f32x4 of(N::f32x4);
+  static P::f64x2 of(N::f64x2);
+  static P::i32x4 of(N::i32x4);
 };
 template <class T>
 using ToP = decltype(Portable::of(std::declval<T>()));
@@ -74,7 +83,8 @@ struct Gen {
     if (k < 4) return u32();
     // random sign and mantissa, exponent near 1.0, near the denormal range or anywhere
     const uint32_t e = k < 6 ? 112 + u32() % 32 : k < 7 ? u32() % 32 : u32() % 255;
-    return (u32() & 0x80000000u) | e << 23 | (u32() & 0x7fffffu);
+    const uint32_t sign = u32() & 0x80000000u;
+    return sign | e << 23 | (u32() & 0x7fffffu);
   }
   uint64_t f64() {
     const uint32_t k = u32() % 8;
@@ -82,7 +92,8 @@ struct Gen {
     if (k < 4) return u64();
     // near 1.0, near float's denormal range (for cvtsd_ss), near double's denormal range, anywhere
     const uint64_t e = k < 5 ? 1008 + u64() % 32 : k < 6 ? 874 + u64() % 32 : k < 7 ? u64() % 32 : u64() % 2047;
-    return (u64() & 0x8000000000000000ull) | e << 52 | (u64() & 0xfffffffffffffull);
+    const uint64_t sign = u64() & 0x8000000000000000ull;
+    return sign | e << 52 | (u64() & 0xfffffffffffffull);
   }
   // b chosen so that a*b or a/b lands within a few ulps of the smallest normal
   uint32_t near_min32(uint32_t a, bool div) {
@@ -131,6 +142,12 @@ struct Gen {
 // ---- comparison ----
 long g_checks = 0, g_fail = 0;
 int g_ops = 0;
+std::map<std::string, uint64_t> g_hash;  // op -> FNV-1a of its native outputs in all modes
+
+uint64_t fnv(uint64_t h, const uint8_t* p, int n) {
+  for (int i = 0; i < n; ++i) h = (h ^ p[i]) * 0x100000001b3ull;
+  return h;
+}
 
 std::string hex(const Reg& r, int n) {
   std::string s;
@@ -156,9 +173,11 @@ void compare(const std::string& name, const std::vector<In>& ins, int size, int 
   ++g_ops;
   std::vector<Reg> on(ins.size()), op(ins.size());
   long fails = 0;
+  uint64_t h = 0xcbf29ce484222325ull;
   for (uint32_t mode : kModes) {
     N::setcsr(mode);
     batch(ins, on, fn);
+    for (const Reg& r : on) h = fnv(h, r.data(), size);
     N::setcsr(0x1f80);
     P::mxcsr = mode;
     batch(ins, op, fp);
@@ -176,6 +195,7 @@ void compare(const std::string& name, const std::vector<In>& ins, int size, int 
   }
   if (fails) std::printf("%s: %ld mismatches\n", name.c_str(), fails);
   g_fail += fails;
+  g_hash[name] = h;
 }
 
 // run<R, A...>: native fn(A...) -> R against portable fp(ToP<A>...).
@@ -211,9 +231,9 @@ void imms(F f) {
   })
 
 void ops(const std::vector<In>& ins, const std::vector<In>& few) {
-  using F = __m128;
-  using D = __m128d;
-  using I = __m128i;
+  using F = N::f32x4;
+  using D = N::f64x2;
+  using I = N::i32x4;
 
   OP(F, castsi128_ps, I);
   OP(I, castps_si128, F);
@@ -445,12 +465,13 @@ template <class T, class F>
 }
 
 template <class FN, class FP>
-long sweep(uint32_t mode, uint64_t begin, uint64_t end, FN fn, FP fp, uint32_t* first) {
+long sweep(uint32_t mode, uint64_t begin, uint64_t end, FN fn, FP fp, uint32_t* first, uint64_t* hash) {
   long fails = 0;
   std::vector<Reg> on(4096), op(4096);
   for (uint64_t x = begin; x < end; x += 4 * 4096) {
     N::setcsr(mode);
-    chunk<__m128>(x, on.data(), fn);
+    chunk<N::f32x4>(x, on.data(), fn);
+    for (const Reg& r : on) *hash = fnv(*hash, r.data(), 16);
     N::setcsr(0x1f80);
     P::mxcsr = mode;
     chunk<P::f32x4>(x, op.data(), fp);
@@ -464,18 +485,21 @@ long sweep(uint32_t mode, uint64_t begin, uint64_t end, FN fn, FP fp, uint32_t* 
 template <class FN, class FP>
 void exhaustive(const char* name, FN fn, FP fp) {
   const unsigned nt = 16;
+  uint64_t h = 0xcbf29ce484222325ull;
   for (uint32_t mode : kModes) {
     std::vector<long> fails(nt);
     std::vector<uint32_t> first(nt);
+    std::vector<uint64_t> hash(nt, 0xcbf29ce484222325ull);
     std::vector<std::thread> th;
     for (unsigned t = 0; t < nt; ++t)
       th.emplace_back([&, t] {
         const uint64_t span = (1ull << 32) / nt;
-        fails[t] = sweep(mode, t * span, (t + 1) * span, fn, fp, &first[t]);
+        fails[t] = sweep(mode, t * span, (t + 1) * span, fn, fp, &first[t], &hash[t]);
       });
     for (auto& t : th) t.join();
     long total = 0;
     for (unsigned t = 0; t < nt; ++t) {
+      h = fnv(h, reinterpret_cast<const uint8_t*>(&hash[t]), 8);
       if (fails[t] && !total) std::printf("  %s mxcsr %04x: first mismatch at %08x\n", name, mode, first[t]);
       total += fails[t];
     }
@@ -484,11 +508,21 @@ void exhaustive(const char* name, FN fn, FP fp) {
     g_fail += total;
   }
   ++g_ops;
+  g_hash[std::string(name) + " (all inputs)"] = h;
 }
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  const std::string flag = argc == 3 ? argv[1] : "", file = argc == 3 ? argv[2] : "";
+  if (!(argc == 1 || (argc == 3 && (flag == "--write" || flag == "--check")))) {
+    std::fprintf(stderr, "usage: simd_test [--write FILE | --check FILE]\n");
+    return 2;
+  }
+  if (!TSE_SIMD_NATIVE && flag != "--check") {
+    std::fprintf(stderr, "simd_test: without the native path only --check FILE tests anything\n");
+    return 2;
+  }
   Gen gen;
   std::vector<In> ins(1 << 16), few(1 << 10);
   for (In& in : ins) in = gen.make();
@@ -496,9 +530,9 @@ int main() {
   ops(ins, few);
 
 #define ALL(name)                                                                     \
-  exhaustive(#name, [](__m128 a) { return N::name(a); }, [](P::f32x4 a) { return P::name(a); })
+  exhaustive(#name, [](N::f32x4 a) { return N::name(a); }, [](P::f32x4 a) { return P::name(a); })
 #define ALLI(name, imm)                                                                \
-  exhaustive(#name "<" #imm ">", [](__m128 a) { return N::name<imm>(a); }, [](P::f32x4 a) { return P::name<imm>(a); })
+  exhaustive(#name "<" #imm ">", [](N::f32x4 a) { return N::name<imm>(a); }, [](P::f32x4 a) { return P::name<imm>(a); })
   ALL(rcp_ps);
   ALL(rsqrt_ps);
   ALL(sqrt_ps);
@@ -508,15 +542,35 @@ int main() {
   ALLI(round_ps, 2);
   ALLI(round_ps, 3);
   exhaustive(
-      "cvtepi32_ps", [](__m128 a) { return N::cvtepi32_ps(_mm_castps_si128(a)); },
+      "cvtepi32_ps", [](N::f32x4 a) { return N::cvtepi32_ps(N::castps_si128(a)); },
       [](P::f32x4 a) { return P::cvtepi32_ps(P::castps_si128(a)); });
   exhaustive(
-      "cvtss_sd", [](__m128 a) { return N::cvtss_sd(_mm_setzero_pd(), a); },
+      "cvtss_sd", [](N::f32x4 a) { return N::cvtss_sd(N::setzero_pd(), a); },
       [](P::f32x4 a) { return P::cvtss_sd(P::setzero_pd(), a); });
   exhaustive(
-      "cvtss_si32", [](__m128 a) { return N::set1_epi32(N::cvtss_si32(a)); },
+      "cvtss_si32", [](N::f32x4 a) { return N::set1_epi32(N::cvtss_si32(a)); },
       [](P::f32x4 a) { return P::set1_epi32(P::cvtss_si32(a)); });
 
+  if (flag == "--write") {
+    std::ofstream f(file);
+    for (const auto& [name, h] : g_hash) f << std::hex << h << ' ' << name << '\n';
+  }
+  if (flag == "--check") {
+    std::ifstream f(file);
+    std::map<std::string, uint64_t> want;
+    uint64_t h;
+    std::string name;
+    while (f >> std::hex >> h && std::getline(f >> std::ws, name)) want[name] = h;
+    if (want.size() != g_hash.size()) {
+      std::printf("%s has %zu ops, the test %zu\n", file.c_str(), want.size(), g_hash.size());
+      ++g_fail;
+    }
+    for (const auto& [op, hash] : g_hash)
+      if (want.count(op) == 0 || want[op] != hash) {
+        std::printf("%s: outputs differ from %s\n", op.c_str(), file.c_str());
+        ++g_fail;
+      }
+  }
   std::printf("simd: %d ops, %ld checks, %ld mismatches -> %s\n", g_ops, g_checks, g_fail, g_fail ? "FAIL" : "PASS");
   return g_fail ? 1 : 0;
 }
