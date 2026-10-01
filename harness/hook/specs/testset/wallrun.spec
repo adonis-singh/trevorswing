@@ -63,13 +63,13 @@ hook wr_cfgblend 14249a0
   pre  regs
   post regs
   max_calls_per_frame 8
-# 0x14237c0: lerp of 14 floats between two config blocks.
+# 0x14237c0(out, a, b, t): out = (b - a)*t + a for the 14 floats at +0x08..+0x40.
 hook wr_lerp14 14237c0
   pre  regs
-  pre  a      rdx 0x38
-  pre  b      r8 0x38
+  pre  a      rdx 0x40
+  pre  b      r8 0x40
   post regs
-  post out    @rcx 0x38
+  post out    @rcx 0x40
   max_calls_per_frame 16
 hook wr_follow 1425510
   pre  regs
@@ -135,4 +135,106 @@ hook wr_cfg_c6f0 107c6f0
   callers 1413000-142c000
 hook wr_cfg_ce90 107ce90
   post ret    rax 0x200
+  callers 1413000-142c000
+# External callees of the wall run code: register state at entry and return (return values, argument
+# pointers), only for calls from the wall run module.
+hook wrx_camxf 2985240 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_ovr_650 145e650 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_ovr_600 145e600 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_ovr_9b0 145e9b0 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_volang 145e3e0 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_ovr_0e0 145f0e0 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_markup 33ddbe0 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_lane 146b7c0 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_sidestep f65510 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_sidestep2 28a8970 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_comp_a20 29bea20 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_comp_860 29bd860 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_comp_6a0 f656a0 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_contacts 351f060 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_assist_980 1138980 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_assist_d30 1138d30 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_assist_df0 1138df0 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_anim_ltime 28cc750 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_hc_538 425ee0 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_mover_190 350d190 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_mover_2f0 350d2f0 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_mover_030 350d030 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_anim_d2480 28d2480 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_anim_inst 28b6720 
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_facereq 28c8f30 
+  pre  regs
+  post regs
   callers 1413000-142c000
