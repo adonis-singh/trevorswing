@@ -10,14 +10,16 @@ the left side is the standalone engine (tse_game) on the same pad (GOAL.md Phase
                                                 composite -> <session>/sbs_<cfg>.mp4 (engine: sbs_<cfg>_engine.mp4)
 
 Config (sbs/<cfg>.json): `msm2` session dir (recorded with video), `pad` (the session's pad script), `spot` (GTA
-x, y, roof z, heading: the direction Trevor should leave the roof in, from sbs_spot.py; edge_back), `clock`,
+x, y, roof z, heading: where the hero path starts and the direction it leaves in, from sbs_spot.py), `clock`,
 `weather`, `window` (default script frame range of the render).
 
-run: Trevor starts edge_back m before the roof edge (measured with GTA rays along the heading, so parapets the
-heightmap misses count) facing the spot heading (GTA turns a moving ped towards the stick direction gradually, so
+run: Trevor stands on the spot facing its heading (GTA turns a moving ped towards the stick direction gradually, so
 he must already face it). The script's opening rows up to the first left-stick or button row (MSM2's camera turn) are
 played once with the camera behind him to measure GTA's camera yaw change; the camera then starts at the relative
-heading after which that turn leaves the first stick row's direction on the spot heading. Then the
+heading after which that turn leaves the first stick row's direction on the spot heading. On foot is GTA's own
+movement, which covers a different distance than the MSM2 hero's before the first RT row (the hand-over to the
+host), so the rows before it are played once from the spot and Trevor then starts the difference further along
+the heading (on GTA's collision there, from a downward ray), level with the hero at the hand-over. Then the
 whole script plays through the plugin's `padscript` command (msm2host/padscript.h: one row per frame, MSM2's A is
 also GTA's jump while GTA drives the ped, RT is the mode switch) while the plugin logs sbs_<cfg>.csv and capture.py
 records GTA's gamescope (sbs_<cfg>.mkv). sbs_<cfg>.json: config, padscript_start (GTA frame of script frame 0), clock
@@ -32,7 +34,8 @@ recording of the same pad. MSM2 frames come from its video_map.csv (video frame 
 row of script frame s is frame padscript_start + s; its qpc_us (Wine QueryPerformanceCounter = CLOCK_MONOTONIC_RAW)
 plus the display latency gives the capture time, and the video frame is the first one captured at or after it
 (capture stamps are CLOCK_MONOTONIC, mapped to RAW through the clock pairs). The latency is measured from the
-script's first camera turn row: the first video frame whose difference to its predecessor jumps. Overlays: script
+script's first camera turn row: the first video frame from which the image shifts sideways (phase correlation, in
+the screen region with the strongest correlation peak) on three frames in a row. Overlays: script
 frame, hero state (MSM2 state_enter; host: traversal state or "gta"), speed, camera distance to the hero's
 pitch_pivot (host: the plugin's cam_* columns to the feet + 0.02 m; MSM2: msm2cam, hooks mover_frame_b / fc_pivot_m);
 strip chart of both speeds.
@@ -99,30 +102,19 @@ def run(cfg_path: Path) -> None:
     def cam_yaw() -> float:
         return float(send("native GET_GAMEPLAY_CAM_ROT v3 i:2").split(",")[2])
 
-    def edge() -> dict:
-        """Surface profile along the spot heading from GTA's collision (downward rays every 0.1 m); the start is
-        `edge_back` m before the first drop of more than 5 m below the roof, on whatever is there (roof or parapet)."""
-        s = cfg["spot"]
-        send(f"tp {s['x']} {s['y']} {s['z'] + 1} {s['heading']}", 60)
+    sp = cfg["spot"]
+    fx, fy = -math.sin(math.radians(sp["heading"])), math.cos(math.radians(sp["heading"]))
+
+    def ahead(d: float) -> dict:
+        """The spot moved d m along its heading, on GTA's collision there (a downward ray, so parapets count)."""
+        x, y = sp["x"] + fx * d, sp["y"] + fy * d
+        send(f"tp {x} {y} {sp['z'] + 1} {sp['heading']}", 60)
         frames(90)
-        fx, fy = -math.sin(math.radians(s["heading"])), math.cos(math.radians(s["heading"]))
-        back = 100  # samples behind the spot: the start may lie behind it when the rays find the drop nearer
-        profile = []
-        for i in range(-back, 250):
-            d = i * 0.1
-            x, y = s["x"] + fx * d, s["y"] + fy * d
-            r = parse(send(f"ray {x} {y} {s['z'] + 8} {x} {y} {s['z'] - 40}"))
-            profile.append(float(r["pos"].split(",")[2]) if r["hit"] == "1" else s["z"] - 40)
+        r = parse(send(f"ray {x} {y} {sp['z'] + 8} {x} {y} {sp['z'] - 40}"))
         send("clear_lines")
-        drop = next(i for i in range(back, len(profile)) if profile[i] < s["z"] - 5)
-        i = drop - round(s["edge_back"] / 0.1)
-        if i < 0:
-            raise RuntimeError(f"edge_back {s['edge_back']} m reaches past the profile ({(drop - back) * 0.1:.1f} m to the drop)")
-        d = (i - back) * 0.1
-        start = {"x": s["x"] + fx * d, "y": s["y"] + fy * d, "z": profile[i], "heading": s["heading"]}
-        print(f"edge: drop {(drop - back) * 0.1:.1f} m ahead, start {start} (roof {s['z']}, top before drop "
-              f"{max(profile[back:drop]):.2f})", flush=True)
-        return {"profile_from_m": -back * 0.1, "profile": profile, "drop_m": (drop - back) * 0.1, "start": start}
+        if r["hit"] != "1":
+            raise RuntimeError(f"no ground {d:.2f} m ahead of the spot")
+        return {"x": x, "y": y, "z": float(r["pos"].split(",")[2]), "heading": sp["heading"]}
 
     for _ in range(60):
         if parse(send("swing"))["active"] == "0":
@@ -130,11 +122,10 @@ def run(cfg_path: Path) -> None:
         frames(10)
     else:
         raise RuntimeError("traversal still active 600 frames after the previous run")
-    probe = edge()
+    s = ahead(0)
 
     def place(cam_rel: float) -> float:
         """Trevor on the start, camera yaw at spot heading + cam_rel (read back and corrected). Returns the yaw error."""
-        s = probe["start"]
         send(f"tp {s['x']} {s['y']} {s['z'] + 1} {s['heading']}", 60)
         frames(90)
         rendering = send("native IS_GAMEPLAY_CAM_RENDERING b")
@@ -165,6 +156,23 @@ def run(cfg_path: Path) -> None:
     cam_rel = (stick_deg - turn + 540) % 360 - 180
     print(f"camera turn over {first} rows: {turn:.2f} deg, stick {stick_deg:.2f} deg right, camera relative heading "
           f"{cam_rel:.2f}", flush=True)
+    rt = next(i for i, r in enumerate(rows) if float(r[2]))
+    place(cam_rel)
+    lead_pad = sdir / f"lead_{name}.pad"
+    write_pad(rows[:rt], lead_pad)
+    pos = gtactl.out_size()
+    send(f"log sbs_{name}_lead")
+    send(f"padscript {lead_pad}", rt / 30 + 60)
+    frames(5)
+    send("log off")
+    f0 = int(parse(gtactl.wait_event("padscript_start", pos, 5))["frame"])
+    lead_log = {int(r["frame"]): r for r in csv.DictReader(open(ROOT / "data/gta/ctl" / f"sbs_{name}_lead.csv"))}
+    gta_m = math.dist(*[(float(lead_log[f]["x"]), float(lead_log[f]["y"])) for f in (f0, f0 + rt)])
+    export, s0 = msm2_export(ROOT / cfg["msm2"])
+    ex = {int(r["frame"]) - s0: r for r in csv.DictReader(open(export))}
+    msm2_m = math.dist(*[(float(ex[f]["px"]), float(ex[f]["pz"])) for f in (0, rt)])
+    s = ahead(msm2_m - gta_m)
+    print(f"by the RT row {rt}: MSM2 hero {msm2_m:.2f} m, Trevor {gta_m:.2f} m from the spot; start {s}", flush=True)
     cam_err = place(cam_rel)
 
     gs = subprocess.run([str(ROOT / "gta/harness/gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
@@ -191,7 +199,8 @@ def run(cfg_path: Path) -> None:
     core = ROOT / "gta/plugin/build/TrevorSwingCore.dll"
     plugin = {"core_sha1": hashlib.sha1(core.read_bytes()).hexdigest()[:12],
               "core_built": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(core.stat().st_mtime))}
-    meta = {"config": str(cfg_path), **cfg, "plugin": plugin, "edge": probe, "turn_rows": first, "camera_turn_deg": turn, "stick_deg": stick_deg,
+    meta = {"config": str(cfg_path), **cfg, "plugin": plugin, "start": s, "rt_row": rt, "msm2_travel_m": msm2_m,
+            "gta_travel_m": gta_m, "turn_rows": first, "camera_turn_deg": turn, "stick_deg": stick_deg,
             "camera_relative_heading": cam_rel, "camera_yaw_error": cam_err, "padscript_start": {k: int(v) for k, v in start.items()},
             "clocks_mono_raw_ns": clocks}
     if crash:
@@ -323,14 +332,28 @@ def pngs(d: Path, wanted: list[int]):
         yield n, np.asarray(Image.open(d / f"{n:05d}.png").convert("RGB").resize((W, H)))
 
 
-def shift_x(a: np.ndarray, b: np.ndarray) -> float:
-    """Horizontal shift of image b against a in pixels (phase correlation, parabolic sub-pixel peak)."""
+def shift_x(a: np.ndarray, b: np.ndarray) -> tuple[float, float]:
+    """Horizontal shift of image b against a in pixels (phase correlation, parabolic sub-pixel peak) and the peak
+    height (how much of the image moves by it)."""
     cross = np.fft.fft2(b) * np.conj(np.fft.fft2(a))
     r = np.fft.ifft2(cross / (np.abs(cross) + 1e-9)).real
     py, px = np.unravel_index(np.argmax(r), r.shape)
     lo, c, hi = r[py, px - 1], r[py, px], r[py, (px + 1) % r.shape[1]]
-    dx = px + 0.5 * (lo - hi) / (lo - 2 * c + hi)
-    return dx - r.shape[1] if dx > r.shape[1] / 2 else dx
+    curv = lo - 2 * c + hi  # 0 only for a flat surface (a uniform region), whose peak is 0
+    dx = px + (0.5 * (lo - hi) / curv if curv else 0.0)
+    return (dx - r.shape[1] if dx > r.shape[1] / 2 else dx), float(c)
+
+
+def regions(f: np.ndarray) -> list[np.ndarray]:
+    """Grey image parts that turn with the camera: the top band, the middle band without Trevor (centre columns),
+    the bottom right (the minimap is bottom left)."""
+    g = f.astype(np.float32).mean(axis=2)
+    return [g[40:280], np.hstack([g[280:520, :440], g[280:520, 840:]]), g[520:700, 840:]]
+
+
+def camera_shift(a: list[np.ndarray], b: list[np.ndarray]) -> float:
+    """Image shift between two frames' regions, from the region with the strongest correlation peak."""
+    return max((shift_x(x, y) for x, y in zip(a, b)), key=lambda t: t[1])[0]
 
 
 def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, dict, float]:
@@ -340,14 +363,14 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, di
     raw_of = lambda m: r0 + (m - m0) * (r1 - r0) / (m1 - m0)
     vf = [(int(r["video_frame"]), raw_of(int(r["mono_ns"])) / 1000) for r in csv.DictReader(open(sdir / f"sbs_{name}_frames.csv"))]
     vt = np.array([t for _, t in vf])
-    # latency: the camera turn's first video frame, the first whose horizontal image shift (top band, above Trevor
-    # and the HUD) is >= 0.5 px in the turn's direction with the next two in that direction and growing; frame
-    # differences fail where the background moves (sbs-20261001-180244 high_swings)
+    # latency: the camera turn's first video frame, the first whose horizontal image shift (camera_shift) is
+    # >= 0.5 px in the turn's direction with the next two in that direction and growing; frame differences fail
+    # where the background moves (sbs-20261001-180244 high_swings)
     q_turn = int(rows[f0 + turn_row]["qpc_us"])
     i0 = int(np.searchsorted(vt, q_turn - 100_000))
     idx = list(range(i0, i0 + 40))
-    band = {i: f[40:280].astype(np.float32).mean(axis=2) for i, f in decode(sdir / f"sbs_{name}.mkv", idx)}
-    sx = [shift_x(band[i - 1], band[i]) for i in idx[1:]]
+    reg = {i: regions(f) for i, f in decode(sdir / f"sbs_{name}.mkv", idx)}
+    sx = [camera_shift(reg[i - 1], reg[i]) for i in idx[1:]]
     turn = math.copysign(1, sum(sx))
     onset = next(idx[1 + k] for k in range(len(sx) - 2) if vt[idx[1 + k]] > q_turn - 20_000
                  and all(turn * sx[k + j] >= 0.5 for j in range(3)) and turn * sx[k + 2] > turn * sx[k])

@@ -131,5 +131,3 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
   lists those pages; vehicle.spec dumps them per call: .data pages directly, heap pages by pointer paths that hold
   in several recordings (engine/tools/vehicle/page_paths.py), the driver ped [veh+0xca8] and its list
   [[ped+0x10a0]+0xbb8] (next +0x10, walked at 0xdcf280).
-- Offline replay of any hooked call: engine/tests/dump_replay.cpp (tse_dump_replay) maps a call's pre dumps, runs the
-  original, and lists unrecorded heap pages, .data pages touched, executed instructions and indirect-call targets.

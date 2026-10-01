@@ -1,4 +1,4 @@
-"""What a traced call executed (tse_dump_replay --trace): functions with executed instruction counts, and the
+"""What a traced call executed (tse_vehphys_replay --trace): functions with executed instruction counts, and the
 .data/.bss globals those instructions address RIP-relative (to record as pre dumps).
 
   python3 engine/tools/vehicle/trace_data.py <trace.txt> [--spec PREFIX]

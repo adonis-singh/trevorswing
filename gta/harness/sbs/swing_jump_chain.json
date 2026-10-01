@@ -6,8 +6,7 @@
     "x": 76.5,
     "y": -599.5,
     "z": 43.22,
-    "heading": 78.8,
-    "edge_back": 4.0
+    "heading": 78.8
   },
   "spot_source": "sbs_spot.py sbs/swing_jump_chain.json (best of the path match): the recording's path holds on the heightmap to script frame 345 with 3 misses, 102 of 189 checks within the tight tolerances",
   "clock": [

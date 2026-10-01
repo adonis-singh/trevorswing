@@ -55,7 +55,7 @@ hook veh_integrate f27cf0
 
 # 0xdb8a00 = CAutomobile::ProcessPhysics(vehicle rcx, dt xmm1, canPostpone r8b, timeslice r9d), per physics slice
 # before the simulator update (forces, steering, transmission, suspension inputs). The graph dump holds the pages
-# reachable from the vehicle (driver ped, tasks, collider, handling, ...); tse_dump_replay lists what is still missing.
+# reachable from the vehicle (driver ped, tasks, collider, handling, ...); tse_vehphys_replay --missing lists what is still missing.
 hook veh_physics db8a00
   when rcx == [[[img+0x434a958]+8]+0xd10]
   pre regs

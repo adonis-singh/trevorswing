@@ -15,8 +15,7 @@ heightmap around the hero's cell:
   attach points   a cell within 3 m (7x7) reaching the attach height less 2 m (first frame of each swing)
 Spots rank by the script frame of their 3rd failed check (later is better), then by fewer failed checks, then by
 more checks passed with tight tolerances (the hero's own cell: ground within 0.5 m, air at or below the feet; walls
-at least 3 m above the feet; attach height less 1 m within 1.5 m). Prints JSON lines: "spot" for the config (x, y, roof z, heading, edge_back = heightmap distance to the first drop of more than
-5 m along the heading, which sbs_host.py run's ray probe measures within 25 m), matched_to, misses, checks.
+at least 3 m above the feet; attach height less 1 m within 1.5 m). Prints JSON lines: "spot" for the config (x, y, roof z, heading), matched_to, misses, checks.
 """
 import argparse
 import csv
@@ -37,7 +36,6 @@ AIR = {"Jump", "Fall", "AirDive", "JumpDismount", "JumpOverLedge", "ParkourPivot
        "WallRunJump", "WallRunLeap", "WebZip", "ZipToPointLaunch", "ScaledAnimToLedgeJump"}
 KINDS = ("ground", "air", "wall", "attach")
 NO_DATA = -1e9
-PROBE_M = 25.0
 
 
 def to_gta(m: np.ndarray) -> np.ndarray:
@@ -134,14 +132,8 @@ def main() -> None:
         x, y = x0 + ix - reach, y0 + iy - reach
         if any(math.hypot(x - t[0], y - t[1]) < 40 for t in seen):
             continue
-        h = math.radians(heading)
-        roof = zp[iy, ix]
-        drop = next((d / 2 for d in range(1, int(PROBE_M * 2))
-                     if zp[iy + round(math.cos(h) * d / 2), ix - round(math.sin(h) * d / 2)] < roof - 5), None)
-        if drop is None:
-            continue
         seen.append((x, y))
-        spot = {"x": x, "y": y, "z": round(float(roof), 2), "heading": round(heading, 1), "edge_back": drop}
+        spot = {"x": x, "y": y, "z": round(float(zp[iy, ix]), 2), "heading": round(heading, 1)}
         print(json.dumps({"spot": spot, "matched_to": f3, "misses": m, "tight": t,
                           "checks": len(checks)}), flush=True)
         if len(seen) >= a.top:

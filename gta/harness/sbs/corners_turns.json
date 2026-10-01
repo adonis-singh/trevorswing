@@ -6,8 +6,7 @@
     "x": -327.5,
     "y": -615.5,
     "z": 58.47,
-    "heading": 270.0,
-    "edge_back": 5.0
+    "heading": 270.0
   },
   "spot_source": "sbs_spot.py sbs/corners_turns.json (best of the path match): the recording's path holds on the heightmap to script frame 420 with 3 misses, 130 of 208 checks within the tight tolerances",
   "clock": [
