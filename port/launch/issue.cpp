@@ -350,6 +350,76 @@ void UpdateTargetChange(PerchTargeting& t, float dt, ChangeQueries& q) {
   }
 }
 
+void SetupTargeting(PerchTargeting& t, const TargetingView& v, float dt, SetupQueries& q) {
+  const sf one = 1.0f, zero = 0.0f, d = dt;
+  uint64_t cfg = q.Config();
+  t.TargetingConfig = cfg;
+  t.CommonConfig = cfg + 0x58;
+  t.AltBuilder = (v.NoPriorityBonus || v.Ground1e7 || v.Ground1e6) && !t.Lock;
+  Vec3 pos = q.ActorPosition();
+  uint32_t mode = v.NoPriorityBonus && !t.Lock ? 3 : t.AltBuilder ? 2 : 1;
+  const PerchRangeData& r = q.RangeData(pos, mode);
+  const PerchAngleData& a = q.AngleData(pos, mode);
+  sf scale = fmax_sse(sf(v.OverrideAngle) / a.OverrideAngle, one);
+  t.OverrideScale = scale.v;
+  t.RangeInner = r.RangeInner, t.RangeOuter = r.RangeOuter, t.RangeBreak = r.RangeBreak;
+  t.PriorityRangeInner = r.PriorityRangeInner, t.PriorityRangeOuter = r.PriorityRangeOuter;
+  t.PriorityRangeBreak = r.PriorityRangeBreak;
+  sf s1 = scale - one;
+  t.HorzInner = ((s1 * a.HorzOverride + one) * a.Horz[0]).v;
+  t.HorzOuter = ((s1 * a.HorzOverride + one) * a.Horz[1]).v;
+  t.HorzBreak = ((s1 * a.HorzOverride + one) * a.Horz[2]).v;
+  t.UpInner = (scale * a.Up[0]).v;
+  t.UpOuter = (scale * a.Up[1]).v;
+  t.UpBreak = (scale * a.Up[2]).v;
+  t.DownInner = ((s1 * a.DownOverride + one) * a.Down[0]).v;
+  t.DownOuter = ((s1 * a.DownOverride + one) * a.Down[1]).v;
+  t.DownBreak = ((s1 * a.DownOverride + one) * a.Down[2]).v;
+  t.BreakTime = a.BreakTime;
+  t.PriorityFalloffAngle = a.PriorityFalloffAngle;
+  t.PriorityFalloffValue = a.PriorityFalloffValue;
+  t.OnlyFlag22 = q.OnlyFlag22();
+  if (sf(-25.0f) >= sf(q.Velocity().y)) {
+    t.UpInner = (sf(t.UpInner) - sf(10.0f)).v;
+    t.UpOuter = (sf(t.UpOuter) - sf(10.0f)).v;
+  }
+  const sf deg = FloatFromBits(0x3c8efa35);
+  t.CullRange = (sf(t.PriorityRangeOuter) + sf(3.0f)).v;
+  t.CullCosHorz = crt_cosf(((sf(t.HorzInner) + sf(2.0f)) * deg).v);
+  t.CullCosVert = crt_cosf(((fmax_sse(t.UpInner, t.DownInner) + sf(2.0f)) * deg).v);
+
+  auto unlock = [&] {
+    t.LockReady = 0;
+    t.Lock = 0;
+    t.LockDelay = -1.0f;
+    t.LockF94 = -1.0f;
+    t.LockId = 0;
+  };
+  if ((v.NoGather || t.Lock) && v.LockHold) {
+    sf x = t.LockDelay;
+    if (x >= zero) {
+      if (x > d || !(d >= zero)) {
+        t.LockDelay = (x - d).v;
+      } else {
+        t.LockReady = 1;
+        t.LockDelay = -1.0f;
+      }
+    }
+  } else {
+    unlock();
+  }
+  if (t.Lock) {
+    sf y = t.LockF94;
+    if (y > zero && !(y > d) && d >= zero) {
+      unlock();
+    } else {
+      if (y > zero) t.LockF94 = (y - d).v;
+      if (!(q.Entity(t.LockId) && t.Target.Selected && t.LockReady)) unlock();
+    }
+  }
+  q.HunterRange(fmax_sse(fmax_sse(t.PriorityRangeOuter, t.PriorityRangeBreak), fmax_sse(t.RangeBreak, t.RangeOuter)));
+}
+
 void ResolveFrame(PerchTargeting& t, uint32_t frame, float dt, bool debugHits, SweepQueries& sq, ChangeQueries& cq) {
   Resolve(t, frame, debugHits, sq);
   UpdateTargetChange(t, dt, cq);

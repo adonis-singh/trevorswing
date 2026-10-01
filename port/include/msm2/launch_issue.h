@@ -1,7 +1,7 @@
 // HeroPerchTargeting sweep issue and the per-frame resolve tail (docs/re/pointlaunch.md section 6).
 // 0x10c0f70 IssueZipToPerchCollision with its helpers 0x10bf850, 0x10c1e40, 0x1457130, 0x1457440/0x1457590,
 // 0x14578a0, 0x1458040, 0xf97c90; the sweep origin 0x1457040; the target change update 0x10c5520 and the
-// batch update tail of 0x10be6c0 / 0x10c59e0.
+// batch update tail of 0x10be6c0 / 0x10c59e0; the targeting setup 0x10c5a60.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -86,6 +86,46 @@ struct ChangeQueries {
 
 // 0x10c5520: target age, last target id, target change messages; break limits while the target is young.
 void UpdateTargetChange(PerchTargeting& t, float dt, ChangeQueries& q);
+
+// ZipToPerchTargetingRangeData (0x107d590 result, first 0x24 bytes).
+struct PerchRangeData {
+  uint8_t pad00[0xc];
+  float RangeInner, RangeOuter, RangeBreak;                          // +0x0c
+  float PriorityRangeInner, PriorityRangeOuter, PriorityRangeBreak;  // +0x18
+};
+// ZipToPerchTargetingAngleData (0x107d480 result, first 0x48 bytes).
+struct PerchAngleData {
+  uint8_t pad00[0xc];
+  float PriorityFalloffValue, PriorityFalloffAngle;  // +0x0c
+  float Horz[3];                                     // +0x14 inner, outer, break
+  float Up[3];                                       // +0x20
+  float Down[3];                                     // +0x2c
+  float BreakTime;                                   // +0x38
+  float OverrideAngle;                               // +0x3c
+  float HorzOverride, DownOverride;  // +0x40 how much of OverrideScale - 1 widens Horz / Down
+};
+static_assert(sizeof(PerchRangeData) == 0x24 && sizeof(PerchAngleData) == 0x48);
+
+static_assert(offsetof(PerchTargeting, TargetingConfig) == 0x58 && offsetof(PerchTargeting, LockDelay) == 0xf98 &&
+              offsetof(PerchTargeting, LockReady) == 0xf9d && offsetof(TargetingView, OverrideAngle) == 0xf0 &&
+              offsetof(TargetingView, LockHold) == 0x1eb);
+
+// World queries of the targeting setup, in call order.
+struct SetupQueries {
+  virtual uint64_t Config() = 0;      // 0x107e2d0([[T+0x48]+0x80])
+  virtual Vec3 ActorPosition() = 0;  // Driver_ActorPosition 0x29ba760(T)
+  virtual const PerchRangeData& RangeData(const Vec3& pos, uint32_t mode) = 0;  // 0x107d590
+  virtual const PerchAngleData& AngleData(const Vec3& pos, uint32_t mode) = 0;  // 0x107d480
+  virtual bool OnlyFlag22() = 0;     // 0xfa5000: u32 [0xb2159f0] != 0
+  virtual Vec3 Velocity() = 0;       // [[T+0x48]+0xf8] vf16 (MoverStandard GetVelocity, excludePlatform 0)
+  virtual bool Entity(uint32_t id) = 0;  // 0x28a8970 != null
+  virtual void HunterRange(float r) = 0;  // 0xfa2420([[T+0x48]+0x270], r, 1); no call without a hunter
+};
+
+// 0x10c5a60: per-frame targeting setup before the gather: configs, AltBuilder, the limits +0xf30..+0xf84
+// from the range / angle data of mode 1 (default), 2 (alternate builder) or 3, the view cull values, the
+// lock timers +0xf90..+0xf9d, and the LedgePathHunter range.
+void SetupTargeting(PerchTargeting& t, const TargetingView& v, float dt, SetupQueries& q);
 
 // Batch update 0x10be6c0 per targeting: Resolve, UpdateTargetChange, then the records and count cleared.
 void ResolveFrame(PerchTargeting& t, uint32_t frame, float dt, bool debugHits, SweepQueries& sq, ChangeQueries& cq);

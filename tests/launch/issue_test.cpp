@@ -186,6 +186,51 @@ struct ChangeReplay final : ChangeQueries {
   }
 };
 
+struct SetupReplay final : SetupQueries {
+  ts::Checker* chk;
+  uint64_t frame;
+  std::deque<const ts::Call*> cfg, pos, range, angle, flag, vel, lockent, hunter;
+  Vec3 actor;
+  PerchRangeData r;
+  PerchAngleData a;
+  bool entityAsked = false;
+
+  const ts::Call* pop(std::deque<const ts::Call*>& q, const char* what) {
+    if (q.empty()) fail(frame, what);
+    const ts::Call* c = q.front();
+    q.pop_front();
+    return c;
+  }
+  uint64_t Config() override { return pop(cfg, "no 0x107e2d0 call")->post_regs().rax; }
+  Vec3 ActorPosition() override { return actor = vec(pop(pos, "no actor position call")->post_dump("p")); }
+  const PerchRangeData& RangeData(const Vec3& p, uint32_t mode) override {
+    auto c = pop(range, "no 0x107d590 call");
+    eq_vec(*chk, p, vec(c->pre_dump("pos")), "range data position", frame);
+    chk->eq_u32(mode, (uint32_t)c->pre_regs().r8, "range data mode", frame);
+    return r = load<PerchRangeData>(c->post_dump("d"));
+  }
+  const PerchAngleData& AngleData(const Vec3& p, uint32_t mode) override {
+    auto c = pop(angle, "no 0x107d480 call");
+    eq_vec(*chk, p, vec(c->pre_dump("pos")), "angle data position", frame);
+    chk->eq_u32(mode, (uint32_t)c->pre_regs().r8, "angle data mode", frame);
+    return a = load<PerchAngleData>(c->post_dump("d"));
+  }
+  bool OnlyFlag22() override { return (pop(flag, "no 0xfa5000 call")->post_regs().rax & 0xff) != 0; }
+  Vec3 Velocity() override { return vec(pop(vel, "no velocity")->pre_dump("v")); }
+  bool Entity(uint32_t) override {
+    entityAsked = true;
+    if (lockent.empty()) return false;
+    lockent.pop_front();
+    return true;
+  }
+  void HunterRange(float rr) override {
+    if (hunter.empty()) return;
+    auto c = pop(hunter, "no 0xfa2420 call");
+    chk->eq_f32(rr, c->pre_regs().xmm_f(1), "hunter range", frame);
+    chk->eq_u32(1, (uint32_t)(c->pre_regs().r8 & 0xff), "hunter range flag", frame);
+  }
+};
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -284,7 +329,29 @@ int main(int argc, char** argv) {
     }
     std::printf("%s: %d helper calls, %zu change updates (%d target changes, %d messages)\n", dir.c_str(), nHelp,
                 changes.size(), nChanged, nPosts);
-    if (issues.empty() && changes.empty()) continue;
+
+    auto setups = rec.calls("pi_setup");
+    auto cfg = rec.calls("pi_cfg"), pos = rec.calls("pi_pos"), range = rec.calls("pi_range");
+    auto angle = rec.calls("pi_angle"), flag = rec.calls("pi_flag22"), vel = rec.calls("pi_vel");
+    auto lockent = rec.calls("pi_lockent"), hunter = rec.calls("pi_hunter");
+    int nAlt = 0, nLock = 0;
+    for (auto& c : setups) {
+      uint64_t f = c.frame;
+      auto t = load<PerchTargeting>(c.pre_dump("t"));
+      auto view = load<TargetingView>(c.pre_dump("view"));
+      SetupReplay q;
+      q.chk = &chk, q.frame = f;
+      q.cfg = inside(cfg, c), q.pos = inside(pos, c), q.range = inside(range, c), q.angle = inside(angle, c);
+      q.flag = inside(flag, c), q.vel = inside(vel, c), q.lockent = inside(lockent, c), q.hunter = inside(hunter, c);
+      SetupTargeting(t, view, c.pre_regs().xmm_f(1), q);
+      if (!q.cfg.empty() || !q.pos.empty() || !q.range.empty() || !q.angle.empty() || !q.flag.empty() ||
+          !q.vel.empty() || !q.lockent.empty() || !q.hunter.empty())
+        fail(f, "recorded setup calls left over");
+      nAlt += t.AltBuilder, nLock += t.Lock;
+      compare_words(chk, &t, c.post_dump("t"), sizeof t, "setup targeting", f);
+    }
+    std::printf("%s: %zu setup calls (%d alternate builder, %d locked)\n", dir.c_str(), setups.size(), nAlt, nLock);
+    if (issues.empty() && changes.empty() && setups.empty()) continue;
     total += chk.checked;
     rc |= chk.report();
   }
