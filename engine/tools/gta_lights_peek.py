@@ -13,7 +13,9 @@ occlusion buffers, viewports and occluder lists (see occlusion), the lights
 state at [0x143d39ec0]+0x1000 (+0x1008, +0x100c scale LOD light distances) and the timecycle frame's
 light_falloff_mult / lodlight_range_mult ([0x14481c8c0]+0x68c). Once: lights.cutoff defaults 0x143d3ef70, the fade multipliers at
 [0x143d39ec0]+0x1410, globals 0x142888668..0x142888688, 0x14481c36c, 0x14481c3a0, 0x1447125b4, and the SSAO technique
-0x142886448 (the switch at 0x3473f0: 1 and 10 fn_347c90, 2 fn_348810, 3 fn_348d70, 4..6 fn_349480).
+0x142886448 (the switch at 0x3473f0: 1 and 10 fn_347c90, 2 fn_348810, 3 fn_348d70, 4..6 fn_349480); the SSDO state
+0x142fa61e0 (resolution index, technique, flags, effect index at +0xc), its tunables 0x1428863e0 and the texture and
+resource headers of its targets (0x142fa5f10 linear depth, 0x142fa6200 DO result, ...; resource +0x18/+0x1a size).
 
 Usage: gta_lights_peek.py --out data/engine/oracle/lights_peek.json [--shots persp_street_level:2300:EXTRASUNNY,...]
 """
@@ -243,6 +245,10 @@ def session(shots, out):
     g["g_481c3a0"] = floats(peek("img+0x481c3a0", 16))
     g["lightning_47125b4"] = floats(peek("img+0x47125b4", 4))
     g["ssao_technique_2886448"] = struct.unpack("<i", peek("img+0x2886448", 4))[0]
+    g["ssdo_state_2fa61e0"] = peek("img+0x2fa61e0", 0xd8).hex()
+    g["ssdo_tunables_28863e0"] = floats(peek("img+0x28863e0", 0x68))
+    g["ssdo_targets"] = {hex(a): {"tex": peek(f"[img+{hex(a)}]", 0x20).hex(), "res": peek(f"[[img+{hex(a)}]+8]", 0x20).hex()}
+                         for a in (0x2fa5f10, 0x2fa6200, 0x2fa6210, 0x2fa6240, 0x2fa6250)}
     weather = None
     for s in shots:
         name, hhmm, w = s.split(":")
