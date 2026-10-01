@@ -73,21 +73,21 @@ Quat RotationDelta(const MovingSurface& s) { return QuatMul(s.prevInv, s.rot); }
 
 Vec3 CarryDir(const MovingSurface& s, const Vec3& d) { return Rotate(d, RotationDelta(s)); }
 
-Vec3 KinematicDisplacement(const MovingSurface& s, const Vec3& p) {
+Vec3 FollowDisplacement(const MovingSurface& s, const Vec3& p) {
   if (!(s.flags & 0x20)) return {0.0f, 0.0f, 0.0f};
   const Vec3 a = Rotate(Sub(p, s.prevCentre), s.rot);
-  const Vec3 b = Rotate(s.kinOffset, s.kinRot);
+  const Vec3 b = Rotate(s.followOffset, s.followRot);
   return Sub(Add(Add(a, s.prevCentre), b), p);
 }
 
 Vec3 RestDisplacement(const MovingSurface& s, const Vec3& p) {
   if (!(s.flags & 0x20)) return Displacement(s, p);
   const Vec3 a = Rotate(Sub(p, s.prevCentre), s.rot);
-  const Vec3 b = Rotate(s.kinOffset, s.kinRot);
+  const Vec3 b = Rotate(s.followOffset, s.followRot);
   return Sub(Add(Displacement(s, p), p), Add(Add(s.prevCentre, a), b));
 }
 
-Quat KinematicRotation(const MovingSurface& s) { return s.flags & 0x20 ? s.rot : kIdentity; }
+Quat FollowRotation(const MovingSurface& s) { return s.flags & 0x20 ? s.rot : kIdentity; }
 
 Quat Orientation(const MovingSurface& s) { return s.flags & 0x20 ? s.prevInv : RotationDelta(s); }
 
@@ -155,7 +155,7 @@ bool Update(Rider& r, const Contact& c, RiderWorld& w) {
     MovingSurface* s = last ? w.Surface(last) : nullptr;
     if (!s || !w.Active(*s) || !(s->flags & 8)) return DropAll(r, w);
     Ride(r, *s, w.Id(last), w);
-    r.disp = KinematicDisplacement(*s, c.point);
+    r.disp = FollowDisplacement(*s, c.point);
     r.rest = RestDisplacement(*s, c.point);
     r.rotDelta = kIdentity;
     r.orient = kIdentity;
@@ -168,9 +168,9 @@ bool Update(Rider& r, const Contact& c, RiderWorld& w) {
   const uint8_t sf2 = s->flags & 2;
   if (forced || c.grounded || (s->flags & 4) || (!sf2 && id == r.surfaceId)) {
     Ride(r, *s, id, w);
-    r.disp = KinematicDisplacement(*s, c.point);
+    r.disp = FollowDisplacement(*s, c.point);
     r.rest = RestDisplacement(*s, c.point);
-    r.rotDelta = KinematicRotation(*s);
+    r.rotDelta = FollowRotation(*s);
     r.orient = Orientation(*s);
     return Hold(r, *s, w);
   }
@@ -178,7 +178,7 @@ bool Update(Rider& r, const Contact& c, RiderWorld& w) {
   const Vec3 up = w.Up(ent);
   const Vec3 d = Displacement(*s, c.point);
   if (!((sf(up.x) * d.x + sf(up.y) * d.y) + sf(up.z) * d.z > sf(0.0f))) return DropAll(r, w);
-  r.disp = KinematicDisplacement(*s, c.point);
+  r.disp = FollowDisplacement(*s, c.point);
   r.rest = RestDisplacement(*s, c.point);
   Ride(r, *s, id, w);
   return Hold(r, *s, w);

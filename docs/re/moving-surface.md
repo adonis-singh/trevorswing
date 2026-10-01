@@ -76,15 +76,30 @@ displacement and the rotation delta (0x3967b0, 0xf4c690, RotateVector, BasisFrom
 ## MovingSurface (the per-frame transform)
 
 Fields: +0x134 previous centre, +0x160 current centre, +0x188 conjugate of the previous orientation, +0x1a4 the
-current orientation, +0x114 / +0x1b4 the kinematic part (flag +0x218 bit 5), +0x218 flags (1, 2, 3 as above, 5
-kinematic).
+current orientation, +0x114 / +0x1b4 the follow-mode part (flag +0x218 bit 5), +0x218 flags (see the config table).
 
 - vf12 0x352e610(p): Rotate(Rotate(p - +0x134, +0x188), +0x1a4) + +0x160 - p (where p is now, minus p).
 - vf10 0x352e790(p) = p + vf12(p); vf14 0x352e760 = 0xf4c690(+0x188, +0x1a4); vf11 0x352e7f0(d) = Rotate(d, vf14).
-- 0x352f2c0(p): kinematic only (else 0): Rotate(p - +0x134, +0x1a4) + +0x134 + Rotate(+0x1b4, +0x114) - p.
-- 0x352f3e0(p): not kinematic: vf12(p); kinematic: (vf12(p) + p) - ((+0x134 + Rotate(p - +0x134, +0x1a4)) +
+- 0x352f2c0(p): follow mode only (else 0): Rotate(p - +0x134, +0x1a4) + +0x134 + Rotate(+0x1b4, +0x114) - p.
+- 0x352f3e0(p): not follow mode: vf12(p); follow mode: (vf12(p) + p) - ((+0x134 + Rotate(p - +0x134, +0x1a4)) +
   Rotate(+0x1b4, +0x114)) per axis. The two add up to vf12(p): the rider's frame displacement +0x48 + +0x64.
-- 0x352f560: kinematic +0x1a4, else identity. 0x352f5b0: kinematic +0x188, else vf14.
+- 0x352f560: follow mode +0x1a4, else identity. 0x352f5b0: follow mode +0x188, else vf14.
+
+## Surface config (MovingSurfacePrius, set by vf0 0x352df80)
+
+| Config | Values | +0x218 |
+|---|---|---|
+| MotionStyle +8 | 0 kParentMode (motion applied after local motion), 1 kFollowMode (as part of it) | 1: 0x20 |
+| ApplyStyle +0xc | 0 kApplyFirstContact, 1 kApplyAttachedOnly, 2 kApplyIfOver, 3 kApplyAlwaysJumps, 4 kApplyMomentum | 1: 2, 2: 4, 3: 0xc, 4: 0x12 |
+| CameraStyle +0x10 | 0 kCameraAdjustAll, 1 kCameraAdjustRotation, 2 kCameraAdjustPosition, 3 kCameraAdjustNone | 0 / 2: 0x40, 0 / 1: 0x80 |
+
+So +0x218 bit 1 is "only while touching" (with the up test), bit 2 "while over", bit 3 "and in jumps" (kept with no
+contact), bit 4 momentum, bit 5 follow mode, bits 6 / 7 the camera adjusting position / rotation. Traffic vehicles
+get theirs in code, not from their actor (veh_land_traffic.actor has no MovingSurface; the land perfspec's
+LodMovingSurface gives only EnableRange 20 / DisableRange 30). Recorded: dev/surface-street-1 / -2 (Miles on a
+street, hooks on vf0, the per-frame update 0x352f7a0 and the rider's Update): the 5 surfaces updated in -2 are the
+cars of one lane 16-45 m from the hero, all +0x218 = 0xc0 (FirstContact, ParentMode, AdjustAll); the one vf0 call in
+-1 had config (0, 0, 0).
 
 ## Port and tests
 
@@ -93,7 +108,7 @@ function above. The engine lookups (entity by handle, surface of an entity, acti
 handle, link / unlink, surface by handle) go through `RiderWorld`; the host maps them to GTA entities.
 
 `tests/surface/surface_oracle` runs the exe's functions against the port on random states with the lookups patched
-to one fake world: 200,000 cases each, 0 mismatches, for the 8 surface transforms (100,264 kinematic), Update
+to one fake world: 200,000 cases each, 0 mismatches, for the 8 surface transforms (100,264 follow mode), Update
 (52,093 kept, 25,906 links, 74,221 unlinks, 41,562 rider registrations, 1,521 up tests), Attach, Release, reset,
 point, dir, yaw, displacement and velocity. 24 of 25 single-line mutations of the port fail it; the one that
 passes is the sign of a zero m02 in the yaw (negation vs 0 - m02), which does not reach the output.

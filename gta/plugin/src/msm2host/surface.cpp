@@ -32,7 +32,7 @@ void HostSurfaces::vehicle(int handle, const msm2::Mat4& m) {
     v.ms.flags = kVehicleFlags;
     v.ms.centre = t;
     v.ms.rot = msm2::MatToQuat(r0, r1, r2);
-    v.ms.kinRot = {0, 0, 0, 1};
+    v.ms.followRot = {0, 0, 0, 1};
     v.ms.prevCentre = t;
     Quat prev = v.ms.rot;
     for (const auto& l : last_)

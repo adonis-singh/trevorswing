@@ -12,7 +12,8 @@ using msm2::Vec3;
 
 class HostSurfaces final : public msm2::surface::RiderWorld {
 public:
-    // MovingSurface +0x218 of MSM2's traffic vehicles: kParentMode, kApplyFirstContact, kCameraAdjustAll.
+    // MovingSurface +0x218 of MSM2's traffic vehicles: kParentMode, kApplyFirstContact, kCameraAdjustAll
+    // (dev/surface-street-2: the 5 cars of a lane 16-45 m from the hero, all 0xc0).
     static constexpr uint8_t kVehicleFlags = 0xc0;
 
     HostSurfaces();

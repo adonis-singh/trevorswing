@@ -262,12 +262,12 @@ void random_surface(Rng& g, MovingSurface& s, uint32_t handle) {
   g.fill(&s, sizeof s);
   s.vtable = (const void*)RVA(0x83cc780);
   s.handle = handle;
-  s.kinRot = g.q();
+  s.followRot = g.q();
   s.prevCentre = g.v(50.0f);
   s.centre = g.n(4) == 0 ? s.prevCentre : s.prevCentre + g.v(2.0f);
   s.prevInv = g.q();
   s.rot = g.n(4) == 0 ? Quat{-s.prevInv.x, -s.prevInv.y, -s.prevInv.z, s.prevInv.w} : g.q();
-  s.kinOffset = g.v(3.0f);
+  s.followOffset = g.v(3.0f);
   s.nRiders = g.n(10);
   s.flags = uint8_t(g.r());
 }
@@ -340,12 +340,12 @@ int main(int argc, char** argv) {
     using VecFn = MSABI Vec3* (*)(const MovingSurface*, Vec3*, const Vec3*, int);
     using DirFn = MSABI Vec3* (*)(const MovingSurface*, Vec3*, const Vec3*, const Vec3*, int);
     using QuatFn = MSABI Quat* (*)(const MovingSurface*, Quat*, const Vec3*, int);
-    const VecFn vf10 = (VecFn)RVA(0x352e790), vf12 = (VecFn)RVA(0x352e610), kin = (VecFn)RVA(0x352f2c0),
+    const VecFn vf10 = (VecFn)RVA(0x352e790), vf12 = (VecFn)RVA(0x352e610), follow = (VecFn)RVA(0x352f2c0),
                 rest = (VecFn)RVA(0x352f3e0);
     const DirFn vf11 = (DirFn)RVA(0x352e7f0);
-    const QuatFn vf14 = (QuatFn)RVA(0x352e760), kinRot = (QuatFn)RVA(0x352f560), orient = (QuatFn)RVA(0x352f5b0);
+    const QuatFn vf14 = (QuatFn)RVA(0x352e760), followRot = (QuatFn)RVA(0x352f560), orient = (QuatFn)RVA(0x352f5b0);
     Rng g;
-    uint64_t bad = 0, nKin = 0;
+    uint64_t bad = 0, nFollow = 0;
     alignas(16) MovingSurface s;
     for (uint64_t i = 0; i < N; ++i) {
       random_surface(g, s, 0);
@@ -356,15 +356,15 @@ int main(int argc, char** argv) {
       vf10(&s, &e[0], &p, part);
       vf11(&s, &e[1], &p, &d, part);
       vf12(&s, &e[2], &p, part);
-      kin(&s, &e[3], &p, part);
+      follow(&s, &e[3], &p, part);
       rest(&s, &e[4], &p, part);
       vf14(&s, &q[0], &p, part);
-      kinRot(&s, &q[1], &p, part);
+      followRot(&s, &q[1], &p, part);
       orient(&s, &q[2], &p, part);
-      const Vec3 o[5] = {CarryPoint(s, p), CarryDir(s, d), Displacement(s, p), KinematicDisplacement(s, p),
+      const Vec3 o[5] = {CarryPoint(s, p), CarryDir(s, d), Displacement(s, p), FollowDisplacement(s, p),
                          RestDisplacement(s, p)};
-      const Quat oq[3] = {RotationDelta(s), KinematicRotation(s), Orientation(s)};
-      nKin += (s.flags & 0x20) != 0;
+      const Quat oq[3] = {RotationDelta(s), FollowRotation(s), Orientation(s)};
+      nFollow += (s.flags & 0x20) != 0;
       for (int k = 0; k < 5; ++k)
         if (!same(&e[k], &o[k], 12) && bad++ < 10)
           std::printf("surface case %llu: vector %d (%08x %08x %08x) want (%08x %08x %08x)\n",
@@ -374,7 +374,7 @@ int main(int argc, char** argv) {
         if (!same(&q[k], &oq[k], 16) && bad++ < 10)
           std::printf("surface case %llu: quat %d differs\n", (unsigned long long)i, k);
     }
-    std::printf("(%llu kinematic)\n", (unsigned long long)nKin);
+    std::printf("(%llu follow mode)\n", (unsigned long long)nFollow);
     fails += report("surface_oracle_transforms", N, bad);
   }
 

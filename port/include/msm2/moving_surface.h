@@ -14,7 +14,7 @@ struct MovingSurface {
   uint8_t pad08[0x14];
   uint32_t handle;         // +0x1c the rider's +0x8c
   uint8_t pad20[0xf4];
-  Quat kinRot;             // +0x114 kinematic: rotates kinOffset
+  Quat followRot;          // +0x114 follow mode: rotates followOffset
   uint8_t pad124[0x10];
   Vec3 prevCentre;         // +0x134
   uint8_t pad140[0x20];
@@ -23,18 +23,18 @@ struct MovingSurface {
   Quat prevInv;            // +0x188 conjugate of the previous orientation
   uint8_t pad198[0xc];
   Quat rot;                // +0x1a4 current orientation
-  Vec3 kinOffset;          // +0x1b4
+  Vec3 followOffset;          // +0x1b4
   uint8_t pad1c0[4];
   uint32_t riders[8];      // +0x1c4 owner ids registered by 0x352eee0
   uint32_t nRiders;        // +0x1e4
   uint8_t pad1e8[0x30];
-  uint8_t flags;           // +0x218 bit 1: keep only while moving up, 2: keep, 3: keep by id, 5: kinematic
+  uint8_t flags;           // +0x218 bit 1 attached only, 2 if over, 3 in jumps, 4 momentum, 5 follow mode
   uint8_t pad219[7];
 };
-static_assert(offsetof(MovingSurface, handle) == 0x1c && offsetof(MovingSurface, kinRot) == 0x114 &&
+static_assert(offsetof(MovingSurface, handle) == 0x1c && offsetof(MovingSurface, followRot) == 0x114 &&
               offsetof(MovingSurface, prevCentre) == 0x134 && offsetof(MovingSurface, centre) == 0x160 &&
               offsetof(MovingSurface, prevInv) == 0x188 && offsetof(MovingSurface, rot) == 0x1a4 &&
-              offsetof(MovingSurface, kinOffset) == 0x1b4 && offsetof(MovingSurface, riders) == 0x1c4 &&
+              offsetof(MovingSurface, followOffset) == 0x1b4 && offsetof(MovingSurface, riders) == 0x1c4 &&
               offsetof(MovingSurface, nRiders) == 0x1e4 && offsetof(MovingSurface, flags) == 0x218);
 
 // 0xf4c690: the quaternion product the surface code uses (a then b).
@@ -47,11 +47,11 @@ Vec3 CarryPoint(const MovingSurface& s, const Vec3& p);
 Quat RotationDelta(const MovingSurface& s);
 // vf11 0x352e7f0: d rotated by the frame's rotation.
 Vec3 CarryDir(const MovingSurface& s, const Vec3& d);
-// 0x352f2c0 / 0x352f3e0: the kinematic part of p's displacement and the rest (they add up to Displacement).
-Vec3 KinematicDisplacement(const MovingSurface& s, const Vec3& p);
+// 0x352f2c0 / 0x352f3e0: the follow-mode part of p's displacement and the rest (they add up to Displacement).
+Vec3 FollowDisplacement(const MovingSurface& s, const Vec3& p);
 Vec3 RestDisplacement(const MovingSurface& s, const Vec3& p);
 // 0x352f560 / 0x352f5b0.
-Quat KinematicRotation(const MovingSurface& s);
+Quat FollowRotation(const MovingSurface& s);
 Quat Orientation(const MovingSurface& s);
 
 // MovingSurfaceRider (ClassInfo 0xc22cdf0), the first 0xa0 bytes.
@@ -60,8 +60,8 @@ struct Rider {
   uint8_t pad08[8];
   const void* owner;       // +0x10 owner actor
   uint8_t pad18[0x30];
-  Vec3 disp;               // +0x48 KinematicDisplacement of the contact point
-  Quat rotDelta;           // +0x54 KinematicRotation
+  Vec3 disp;               // +0x48 FollowDisplacement of the contact point
+  Quat rotDelta;           // +0x54 FollowRotation
   Vec3 rest;               // +0x64 RestDisplacement of the contact point
   Quat orient;             // +0x70 Orientation
   float dt;                // +0x80
@@ -116,7 +116,7 @@ bool Update(Rider& r, const Contact& c, RiderWorld& w);
 // 0x3533c10 / 0x3533ae0: carried by the surface the rider is on, unchanged without one.
 Vec3 RiderPoint(const Rider& r, const Vec3& p, RiderWorld& w);
 Vec3 RiderDir(const Rider& r, const Vec3& d, RiderWorld& w);
-// 0x3534300: the yaw part of Orientation * KinematicRotation.
+// 0x3534300: the yaw part of Orientation * FollowRotation.
 Quat RiderYaw(const Rider& r);
 // 0x3534250 / 0x3534280.
 Vec3 RiderDisplacement(const Rider& r);
