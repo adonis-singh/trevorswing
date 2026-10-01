@@ -13,7 +13,12 @@ Static RE so far (2026-10-01); the runtime probe is `gta-re/hook/specs/euphoria.
 - Messages: 74 messages with 1,174 parameters, name pointers from .data 0x29261f0 to `nmstring_end` (0x2928b40); each
   message name is followed by an empty entry, then its parameter names (`gta-re/nm_tables.py messages`). GTA's NM
   tasks (code 0x1711d80-0x175a7d0, also 0x1828490, 0x186d4c0, 0x186fa40, 0xc45300, 0xc458a0) read the names through
-  the table slots; Euphoria's handler 0x221ed90 (51 KB) compares against 597 of them.
+  the table slots. 0x221ed90 (51 KB) is not a handler: it is a static initializer (CRT initializer list, .rdata
+  0x283ab10) that fills a reflection table at .data 0x4f45e50 (0x38 B entries: a hash, then `{type, size}`
+  descriptors in .rdata from 0x272f7d8).
+- Message parameters on Euphoria's side: `{entries, ?, count at +0xc}` with 0x48 B entries, the parameter name
+  inline from +4 and its value from +0x28. Names are matched by Euphoria's own hash (`h = h*0x1003f + c`, e.g.
+  0x2136610 matches d386a851, ff9dddec, 2ebe7b44), not joaat.
 
 ## Objects
 
@@ -53,8 +58,8 @@ Static RE so far (2026-10-01); the runtime probe is `gta-re/hook/specs/euphoria.
   - Afterwards, for each character: 0x21275c0(char, dt), the character step (7 KB, the limb and effector update),
     then 0x212b980(char), which writes to the articulated body (0x1cade40, 0x1ca2eb0).
 - Not located yet: where GTA switches ped +0x30 to the ragdoll instance `[ped+0x1430]` (`ped-physics.md`), and the
-  path from GTA's message objects into 0x221ed90. The probe records the stacks of the ticks, the handler and the
-  activation for these.
+  path from GTA's message objects to a behaviour's parameter update (vf6). The probe records the stacks of
+  catchFall's vf6 and of the activation for these.
 
 ## Snapshot
 

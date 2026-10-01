@@ -20,13 +20,7 @@ hook nm_behaviour_on 213f9e0
   pre regs
   pre behaviour rcx 0x40
   max_calls_per_frame 64
-# 0x221ed90: the message handler (references 597 of the 0x29261f0 message and parameter names); the stack gives the
-# path from GTA's NM tasks (0x1711d80-0x175a7d0) into the agent.
-hook nm_message 221ed90
-  pre regs
-  pre stack rsp 0x800
-  max_calls_per_frame 16
-# catchFall vf6: its parameters from a message.
+# catchFall vf6: its parameters from a message; the stack gives the path from GTA's NM tasks (0x1711d80-0x175a7d0).
 hook nm_params_catchfall 214aef0
   pre regs
   pre stack rsp 0x400
