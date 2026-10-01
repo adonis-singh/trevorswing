@@ -65,6 +65,9 @@ struct Replay final : PostQueries {
   bool heroOk = false;
   Vec3 heroScale{};
   float heroRadius = 0.0f;
+  bool exitOk = false;
+  float exitSphere = 0.0f;
+  size_t nRace = 0;
 
   uint64_t ledgeAddr(const PerchRecord& r) const {
     return recs + uint64_t(&r - base) * sizeof(PerchRecord) + offsetof(PerchRecord, LedgeData);
@@ -103,7 +106,12 @@ struct Replay final : PostQueries {
     chk->eq_f32(ts::at<float>(s, 0), p.x, "sphere x", frame);
     chk->eq_f32(ts::at<float>(s, 4), p.y, "sphere y", frame);
     chk->eq_f32(ts::at<float>(s, 8), p.z, "sphere z", frame);
-    chk->eq_f32(ts::at<float>(s, 12), r, "sphere radius", frame);
+    // The game re-reads the hero bound for every record while another thread may rewrite it: a radius from
+    // the bound at exit instead of at entry is that race.
+    const uint32_t want = ts::at<uint32_t>(s, 12);
+    if (exitOk && want != __builtin_bit_cast(uint32_t, r) && want == __builtin_bit_cast(uint32_t, exitSphere))
+      nRace++;
+    else chk->eq_f32(ts::at<float>(s, 12), r, "sphere radius", frame);
     return (c->post_regs().rax & 0xff) != 0;
   }
 };
@@ -124,8 +132,10 @@ int main(int argc, char** argv) {
     g_base = rec.records.data();
     ts::Checker chk{"launch_post " + dir};
     auto snaps = rec.calls("pf_snap"), ons = rec.calls("pf_on"), sphs = rec.calls("pf_sph");
+    bool exitHero = false;
+    for (auto& d : rec.hook_by_name("pf_post")->dumps) exitHero |= d.phase == 1 && d.label == "hero";
     size_t nCall = 0, nEmpty = 0, nAlt = 0, nGround = 0, nSnapped = 0, nOnLedge = 0, nBlocked = 0, nMoved = 0;
-    size_t nRecords = 0;
+    size_t nRecords = 0, nRace = 0;
     for (auto& c : rec.calls("pf_post")) {
       const ts::Dump& pre = raw(c, 0, "rec");
       if (!pre.ok || pre.data.size() != kRecBytes) fail(c.frame, "targeting dump");
@@ -159,6 +169,14 @@ int main(int argc, char** argv) {
         q.heroRadius = ts::at<float>(hero.data, 0x4c);
         q.heroScale = {ts::at<float>(hero.data, 0x70), ts::at<float>(hero.data, 0x74), ts::at<float>(hero.data, 0x78)};
       }
+      if (exitHero) {
+        const ts::Dump& h = raw(c, 1, "hero");
+        if (h.ok) {
+          q.exitOk = true;
+          q.exitSphere = fmax_sse(fmax_sse(fabs_bits(ts::at<float>(h.data, 0x78)), fabs_bits(ts::at<float>(h.data, 0x74))),
+                                  fabs_bits(ts::at<float>(h.data, 0x70))) * ts::at<float>(h.data, 0x4c);
+        }
+      }
       uint32_t ids[10];
       for (uint32_t i = 0; i < 10; i++) ids[i] = t.Records[i].Id;
 
@@ -184,10 +202,13 @@ int main(int argc, char** argv) {
       for (auto* s : q.snap) nSnapped += (s->post_regs().rax & 0xff) != 0;
       for (auto* s : q.on) nOnLedge += (s->post_regs().rax & 0xff) != 0;
       for (auto* s : q.sph) nBlocked += (s->post_regs().rax & 0xff) == 0;
+      nRace += q.nRace;
     }
     std::printf("%s: %zu post filter calls (%zu empty, %zu alternate builder, %zu on the ground), %zu records, %zu "
-                "moved slots; %zu ledge snaps, %zu on the standing ledge, %zu sphere blocked\n",
-                dir.c_str(), nCall, nEmpty, nAlt, nGround, nRecords, nMoved, nSnapped, nOnLedge, nBlocked);
+                "moved slots; %zu ledge snaps, %zu on the standing ledge, %zu sphere blocked, %zu sphere radii from the "
+                "bound at exit (%s)\n",
+                dir.c_str(), nCall, nEmpty, nAlt, nGround, nRecords, nMoved, nSnapped, nOnLedge, nBlocked, nRace,
+                exitHero ? "dumped" : "not in the spec");
     total += chk.checked;
     rc |= chk.report();
   }
