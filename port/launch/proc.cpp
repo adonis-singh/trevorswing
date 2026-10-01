@@ -404,8 +404,24 @@ void PhaseMotion(ZipToPointLaunch& p, const Mat4& hero, float dt, anim::AnimGrap
       e.ApplyHold(Align(hero, PlantedTarget(p), BasisFromDir(TargetDirXZ(p, hero), up), 0.0f, p.AlignEnd, g, e));
   } else {
     if (ph == p.PhaseFly && p.Substate != 0) {
-      std::fprintf(stderr, "PhaseMotion: fly substate %u not ported\n", p.Substate);
-      std::abort();
+      const float tip = e.TimeInPhase();
+      const char* missing = tip > p.FlyMaxT        ? "0x13a3a90"
+                            : !(tip >= p.FlyMinT)  ? "0x13a29a0"
+                            : !(0.0f >= p.F4b0) || p.Substate == 2 ? "0x13a2eb0"
+                                                                   : nullptr;
+      if (missing) {
+        std::fprintf(stderr, "PhaseMotion: fly motion %s not ported\n", missing);
+        std::abort();
+      }
+      const Vec3 hp = {hero.r[3].x, hero.r[3].y, hero.r[3].z}, hu = {hero.r[1].x, hero.r[1].y, hero.r[1].z};
+      const Vec3 tf = {p.Target[2][0], p.Target[2][1], p.Target[2][2]};
+      const Vec3 tp = {p.Target[3][0], p.Target[3][1], p.Target[3][2]};
+      p.Warp.Frame = BasisFromDirPos(hp, tf, hu);
+      p.Warp.HasFrame = 1;
+      Vec3 pos = {0.0f, 0.0f, 0.0f}, dir = tf;
+      WarpUpdate(p.Warp, &pos, &dir, tp, tf, p.FlyMaxT, dt, e.Warp());
+      e.HeroMove({{pos.x - hp.x, pos.y - hp.y, pos.z - hp.z}, dir});
+      return;
     }
     float H[4][4];
     std::memcpy(H, &hero, sizeof H);

@@ -135,6 +135,44 @@ Mat4 heroAt(const ts::Call& c) {
   return m;
 }
 
+// Motion warp queries inside one recorded update 0x32d21a0 (as in warp_test.cpp).
+struct WarpReplay final : WarpEngine {
+  uint64_t frame;
+  ts::Checker* chk;
+  std::vector<const ts::Call*> root;
+  size_t n = 0;
+  const ts::Dump* hero = nullptr;
+  bool alive = true, instance = true;
+
+  bool HeroAlive() override { return alive; }
+  bool HeroMatrix(Mat4* m, Vec3* sc) override {
+    *sc = {1.0f, 1.0f, 1.0f};
+    if (!hero->ok) return false;
+    std::memcpy(m, hero->data.data(), sizeof *m);
+    std::memcpy(sc, hero->data.data() + 0x70, sizeof *sc);
+    return true;
+  }
+  bool Instance(float* phase, float* duration, float* rate) override {
+    if (!instance) return false;
+    if (root.empty()) fail(frame, "Instance without a RootDelta call");
+    auto inst = root[0]->pre_dump("inst");
+    *phase = ts::at<float>(inst, 4), *duration = ts::at<float>(inst, 0x10), *rate = ts::at<float>(inst, 0x14);
+    return true;
+  }
+  const uint8_t* RootPose() override {
+    if (root.empty()) fail(frame, "RootPose without a RootDelta call");
+    return root[0]->pre_dump("pose").data();
+  }
+  RootDelta Root(float t0, float t1) override {
+    if (n == root.size()) fail(frame, "RootDelta not recorded");
+    const ts::Call* c = root[n++];
+    chk->eq_f32(t0, c->pre_regs().xmm_f(3), "RootDelta t0", frame);
+    chk->eq_f32(t1, ts::at<float>(c->pre_dump("stk"), 0x28), "RootDelta t1", frame);
+    auto d = c->post_dump("d");
+    return {ts::at<Quat>(d, 4), ts::at<Vec3>(d, 0x14)};
+  }
+};
+
 struct Replay final : anim::AnimGraph, ProcEngine {
   uint64_t frame;
   ts::Checker* chk;
@@ -143,7 +181,9 @@ struct Replay final : anim::AnimGraph, ProcEngine {
   Queue ldur, ttt, setrate, setup, request, iflag, attach, height, hash, warp, tpt, ltime, lroot, tis, pready, pres, face, hold, hmove, mmove, tscale;
   const ts::Call* froot = nullptr;
   const ts::Call* change = nullptr;
-  Queue ghash, wclip, fdone, kind;
+  Queue ghash, wclip, fdone, kind, tip;
+  WarpReplay warpq;
+  bool warpSet = false;
   const std::vector<ts::Call>* wrangeAll;
   Mat4 hero;
   const std::vector<ts::Call>*upAll, *msetAll;
@@ -265,6 +305,11 @@ struct Replay final : anim::AnimGraph, ProcEngine {
   }
   void FlightDoneMessage(uint32_t) override { fdone.pop(frame, "flight done message not recorded"); }
   Mat4 HeroMatrix() override { fail(frame, "HeroMatrix"); }
+  float TimeInPhase() override { return tip.pop(frame, "TimeInPhase not recorded")->post_regs().xmm_f(0); }
+  WarpEngine& Warp() override {
+    if (!warpSet) fail(frame, "warp update not recorded");
+    return warpq;
+  }
   void TargetNotify() override { fail(frame, "TargetNotify"); }
   void MoverTimeScales() override { tscale.pop(frame, "time scales not recorded"); }
   size_t nFace = 0;
@@ -328,7 +373,8 @@ struct Replay final : anim::AnimGraph, ProcEngine {
            attach.done() && height.done() && hash.done() && warp.done() && tpt.done() && ltime.done() && lroot.done() && tis.done() &&
            pready.done() && pres.done() && face.done() &&
            hold.done() && hmove.done() && mmove.done() && tscale.done() &&
-           ghash.done() && wclip.done() && fdone.done() && kind.done();
+           ghash.done() && wclip.done() && fdone.done() && kind.done() && tip.done() &&
+           (!warpSet || warpq.n == warpq.root.size());
   }
 };
 
@@ -457,7 +503,8 @@ int main(int argc, char** argv) {
         nRoot++;
       }
       auto holds = rec.calls("pr_hold"), aligns = rec.calls("pr_align"), froots = rec.calls("pr_froot");
-      auto flights = rec.calls("pl_flight"), tscale = rec.calls("pr_tscale");
+      auto flights = rec.calls("pl_flight"), tscale = rec.calls("pr_tscale"), tip = rec.calls("pr_tip");
+      auto wupd = rec.calls("wp_upd"), went = rec.calls("wp_ent"), wroot = rec.calls("wp_root");
       for (auto& c : rec.calls("pr_motion")) {
         ZipToPointLaunch p = load(c.pre_dump("proc"), c.frame);
         const ZipToPointLaunch want = load(c.post_dump("proc"), c.frame);
@@ -474,6 +521,15 @@ int main(int argc, char** argv) {
         q.hmove.v = inside(moves, c), q.mmove.v = inside(mmove, c);
         if (p.F500) q.tscale.v = inside(tscale, c);
         if (!inside(flights, c).empty()) p.TargetSlow = want.TargetSlow;
+        q.tip.v = inside(tip, c);
+        auto upd = inside(wupd, c);
+        if (upd.size() > 1) fail(c.frame, "more than one warp update in a motion");
+        if (upd.size() == 1) {
+          auto en = inside(went, *upd[0]);
+          q.warpSet = true, q.warpq.frame = c.frame, q.warpq.chk = &chk, q.warpq.root = inside(wroot, *upd[0]);
+          q.warpq.alive = en.size() == 1;
+          if (q.warpq.alive) q.warpq.hero = &raw(*en[0], 0, "hero"), q.warpq.instance = en[0]->post_regs().rax != 0;
+        }
         PhaseMotion(p, q.hero, c.pre_regs().xmm_f(1), q, q);
         if (!q.done()) fail(c.frame, "motion calls left over");
         checkProc(chk, p, c.post_dump("proc"), "motion processor", c.frame);

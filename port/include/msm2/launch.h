@@ -276,9 +276,9 @@ struct ZipToPointLaunch {
   float F49c;                // +0x49c
   uint32_t PhaseFly;         // +0x4a0
   float ZipTime;             // +0x4a4 fly clip duration (0x139f5f0: speed = distance / ZipTime)
-  uint8_t pad4a8[4];
+  float FlyMaxT;            // +0x4a8 fly phase time limit (1e30 at entry)
   float FlyMinT;             // +0x4ac fly clip time before the rate follows the time to target
-  uint8_t pad4b0[4];
+  float F4b0;                // +0x4b0 -1 at entry; > 0 selects 0x13a2eb0 in the fly phase
   float F4b4;                // +0x4b4
   uint32_t PhaseApproach2;   // +0x4b8
   uint8_t pad4bc[4];
@@ -381,6 +381,8 @@ struct ProcEngine {
   // Message 0xd351d5b3 (0x2a3eea0, list 0xbb51c20, hero id) with +0x138 = target, flags |= 0x200.
   virtual void FlightDoneMessage(uint32_t target) = 0;
   virtual Mat4 HeroMatrix() = 0;  // [[p+0x10]]
+  virtual float TimeInPhase() = 0;  // 0x3673d20(p, 0)
+  virtual WarpEngine& Warp() = 0;   // the motion warp's engine queries
   virtual void TargetNotify() = 0;  // +0x100 entity (0x28a8970), component 0xae9d900: 0xba4e20(comp, hero id)
   virtual void MoverTimeScales() = 0;  // 0x139e660 with +0x500: hero component 0xc22b210 setters 0x350c8e0,
                                        // 0x350cab0, 0x350c7e0, 0x350cbb0 with 3.0
@@ -431,8 +433,11 @@ RootStep FollowRoot(const ZipToPointLaunch& p, const Mat4& hero, bool flag, Proc
 // vf32 0x139c090(p, dt): per-phase motion. IntroMoved = 0; F460 counts down to MoverTimeScales. Intro: F4ff ?
 // Align(vf+0xc0, basis of its row 1 XZ) : Hold. Approach, Intro2: F504 ? Hold : F505 ? FollowRoot(0) : IntroFly.
 // Approach2: F500 or PhaseIntro ? FollowRoot(1) (F4ff clear: Hold) : Align(vf+0xc0, basis of the target XZ
-// direction). Fly: FlightUpdate with Substate 0 (the caller supplies TargetSlow); other substates (motion warp
-// curve, 0x13a3a90, 0x13a29a0, 0x13a2eb0) are not ported and abort. Other phases: FlightUpdate.
+// direction). Fly: FlightUpdate with Substate 0 (the caller supplies TargetSlow); else with TimeInPhase in
+// [FlyMinT, FlyMaxT], 0 >= F4b0 and Substate 1: the motion warp curve (SetFrame 0x32d1dc0 to the hero position
+// facing the target forward, WarpUpdate toward the target with t = FlyMaxT, Move by the difference). The other
+// fly motions 0x13a3a90 (past FlyMaxT), 0x13a29a0 (before FlyMinT) and 0x13a2eb0 are not ported and abort.
+// Other phases: FlightUpdate.
 void PhaseMotion(ZipToPointLaunch& p, const Mat4& hero, float dt, anim::AnimGraph& g, ProcEngine& e);
 
 // vf34 0x139c7c0: window clip swap with WindowSwap, then the phase change when the layer is done (or a phase
