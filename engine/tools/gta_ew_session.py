@@ -91,7 +91,10 @@ WATCH = [(f"ped+{o:#x}", f"{PED}+{o:#x}") for o in (0x8, 0xdc, 0x320, 0x564, 0x5
 
 def watch(ms="1500"):
     """Hardware write watchpoints (watchw) on each WATCH word while the player walks, runs and stops; writers with
-    their callers go to data/engine/re/pedwatch.txt."""
+    their callers are appended to data/engine/re/pedwatch.txt as they come, and words already there are skipped."""
+    out = REPO / "data/engine/re/pedwatch.txt"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    done = {l.split()[0] for l in out.read_text().splitlines()} if out.exists() else set()
     pad = REPO / "data/scratch/engine-world/watch.pad"
     pad.parent.mkdir(parents=True, exist_ok=True)
     cycle = ["120 - 0 0 0 32767 0 0", "60 - 0 0 0 0 0 0", "120 A 0 0 0 32767 0 0", "60 - 0 0 0 0 0 0",
@@ -102,18 +105,17 @@ def watch(ms="1500"):
     ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
     ctl.send("wait_frames", "30")
     ctl.send("script", str(pad))
-    lines = []
     for name, expr in WATCH:
+        if name in done:
+            continue
         try:
             reply = ctl.send("watchw", expr, "4", ms, timeout=60)
         except RuntimeError as e:
             reply = f"error {e}"
-        lines.append(f"{name} {reply}")
-        print(lines[-1], flush=True)
+        with out.open("a") as f:
+            f.write(f"{name} {reply}\n")
+        print(name, reply, flush=True)
     ctl.send("wait_script", timeout=900)
-    out = REPO / "data/engine/re/pedwatch.txt"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("\n".join(lines) + "\n")
 
 
 def main():
