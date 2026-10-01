@@ -201,7 +201,8 @@ def msm2_side(sdir: Path, scratch: Path) -> tuple[dict, dict]:
     for r in csv.DictReader(open(sdir / "video_map.csv")):
         if r["script_frame"]:
             vmap.setdefault(int(r["script_frame"]), int(r["video_frame"]))
-    export = scratch / f"{sdir.name}_game.csv"
+    rec = hashlib.sha1((sdir / "session.json").read_bytes()).hexdigest()[:10]
+    export = scratch / f"{sdir.name}_{rec}_game.csv"
     if not export.exists():
         subprocess.run([sys.executable, str(ROOT / "harness/sidebyside.py"), "--export", str(sdir), str(export)],
                        check=True, cwd=ROOT / "harness")
