@@ -84,7 +84,7 @@ target_link_libraries(tse_traffic_replay tse_traffic tsrec)
 
 # Game clock, weather, wind field, wanted level (src/ambient) vs the exe's code.
 add_library(tse_ambient STATIC src/ambient/clock.cpp src/ambient/weather.cpp src/ambient/weather_load.cpp src/ambient/ambient.cpp src/ambient/wanted.cpp
-                               src/ambient/wind.cpp src/ambient/gta_timer.cpp)
+                               src/ambient/wind.cpp src/ambient/gta_timer.cpp src/ambient/gta_player.cpp)
 target_link_libraries(tse_ambient PUBLIC tse_core tse_winemath)
 add_executable(tse_timer_oracle tests/timer_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_timer_oracle tse_ambient)
@@ -102,7 +102,7 @@ add_executable(tse_wanted_oracle tests/wanted_oracle.cpp ${CMAKE_CURRENT_SOURCE_
 target_link_libraries(tse_wanted_oracle tse_ambient)
 add_test(NAME wanted_oracle COMMAND tse_wanted_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 # Ambient audio zones and rules (src/ambient/ambient_audio.cpp, lift.py translations) vs the exe's code.
-add_library(tse_ambient_audio STATIC src/ambient/ambient_audio.cpp)
+add_library(tse_ambient_audio STATIC src/ambient/ambient_audio.cpp src/ambient/engine_audio.cpp)
 target_link_libraries(tse_ambient_audio PUBLIC tse_core tse_winemath)
 add_executable(tse_ambient_audio_oracle tests/ambient_audio_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_ambient_audio_oracle tse_ambient_audio)
@@ -118,7 +118,8 @@ target_link_libraries(tse_audio_metadata_oracle tse_ambient_audio)
 add_test(NAME audio_metadata_oracle COMMAND tse_audio_metadata_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe
          ${CMAKE_SOURCE_DIR}/data/engine/audio/rel)
 # The entity update translation on gta-re audio.spec recordings (TSE_LIFT_REPLAY, host answered from the recording).
-add_executable(tse_ambient_replay tests/ambient_replay.cpp tests/lift_replay.cpp src/ambient/ambient_audio.cpp)
+add_executable(tse_ambient_replay tests/ambient_replay.cpp tests/lift_replay.cpp src/ambient/ambient_audio.cpp
+                                  src/ambient/engine_audio.cpp)
 target_compile_definitions(tse_ambient_replay PRIVATE TSE_LIFT_REPLAY
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_ambient_replay PRIVATE include)
@@ -159,7 +160,7 @@ target_include_directories(tse_traversal PUBLIC src/traversal ${TSE_MSM2HOST} ${
 target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)
 
 add_executable(tse_game src/game/main.cpp src/game/ped.cpp)
-target_link_libraries(tse_game tse_traversal tse_render tse_ambient)
+target_link_libraries(tse_game tse_traversal tse_render tse_ambient tse_ambient_audio)
 
 # GTA on-foot ped physics (src/physics/ped, lift.py translations) replayed on gta-re pedphys.spec recordings with
 # the translations' memory mapped to the recorded dumps (TSE_LIFT_REPLAY).

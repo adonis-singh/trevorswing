@@ -21,8 +21,8 @@ takes over (the host's ground jump or RT), GTA moves Trevor, a different distanc
 rows before the first RT row are played once from the spot, and Trevor then starts the difference at the hand-over
 frame (the first frame the host state is not "gta", else the RT row) further along the heading (on GTA's collision
 there, from a downward ray). Differences after the hand-over are the port's and stay in the video. Then the
-whole script plays through the plugin's `padscript` command (msm2host/padscript.h: one row per frame, MSM2's A is
-also GTA's jump while GTA drives the ped, RT is the mode switch) while the plugin logs sbs_<cfg>.csv and capture.py
+script's rows up to the window end play through the plugin's `padscript` command (msm2host/padscript.h: one row per
+frame; on the ground A is the host's jump, RT is the mode switch) while the plugin logs sbs_<cfg>.csv and capture.py
 records GTA's gamescope (sbs_<cfg>.mkv). sbs_<cfg>.json: config, padscript_start (GTA frame of script frame 0), clock
 pairs. Several configs can run in one session (session.py `::`); each waits until the previous traversal has ended.
 
@@ -94,6 +94,8 @@ def run(cfg_path: Path) -> None:
     name = cfg_path.stem
     turn_pad = sdir / f"turn_{name}.pad"
     write_pad(rows[:first], turn_pad)
+    play_pad = sdir / f"play_{name}.pad"
+    write_pad(rows[:cfg["window"][1]], play_pad)
 
     def frames(n: int) -> None:
         start = int(parse(send("ping"))["frame"])
@@ -191,7 +193,7 @@ def run(cfg_path: Path) -> None:
     pos = gtactl.out_size()
     crash = None
     try:
-        done = parse(send(f"padscript {ROOT / cfg['pad']}", len(rows) / 30 + 60))
+        done = parse(send(f"padscript {play_pad}", cfg["window"][1] / 30 + 60))
         frames(30)
         send("log off")
     except (TimeoutError, gtactl.GtaError) as e:
