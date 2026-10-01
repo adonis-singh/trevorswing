@@ -7,7 +7,7 @@
 set -eu
 REPO="$HOME/Projects/trevorswing"
 REV=$(git -C "$REPO" rev-parse "${1:-HEAD}")
-J=${2:-3}
+J=${2:-1}
 FILTER=(${3:+-R "$3"})
 SHORT=${REV:0:7}
 WT="$REPO/data/scratch/testset-verify/src"

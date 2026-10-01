@@ -9,6 +9,8 @@ resolves) except `recordings/`, which contains only `testset/<s>` (no dev/), plu
 Sessions are the outer loop, so each recording is read from disk once while every test runs on it. Other tests
 (oracle sweeps, the GTA set) run once with their registered command.
 
+Every test runs through tools/heavy.sh (one memory-heavy process on the machine at a time), so a signal shows
+as exit code 128 + signal.
 Per run: FAIL if the process died on a signal or any checker line reports mismatches; EMPTY if it exited non-zero
 with no checks (the session has no calls for that test); PART if it exited non-zero with checks and no mismatches
 (some checker of the test has nothing in that session); else PASS. A test is VERIFIED when no run failed and at
@@ -24,6 +26,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+HEAVY = Path(__file__).resolve().parent / "heavy.sh"
 CHECK = re.compile(r"(\d+) checks,? +(\d+) mismatches|(?<![\w.])(\d+)\s+inputs\s+(\d+)\s+mismatches"
                    r"|(?:inputs|checks)\s+(\d+)\s+mismatches (\d+)|(\d+) cases\b.*?(\d+) mismatches")
 
@@ -48,11 +51,11 @@ def counts(text):
 def run(cmd, log, cwd):
     t = time.time()
     with open(log, "w") as f:
-        p = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=cwd, timeout=3600)
+        p = subprocess.run([str(HEAVY), *cmd], stdout=f, stderr=subprocess.STDOUT, cwd=cwd)
     text = Path(log).read_text(errors="replace")
     c, mm, any_mism = counts(text)
     rc = p.returncode
-    if rc < 0 or any_mism:
+    if rc > 128 or any_mism:
         status = "FAIL"
     elif rc != 0:
         status = "PART" if c else "EMPTY"
@@ -69,7 +72,7 @@ def main():
     ap.add_argument("build")
     ap.add_argument("testset")
     ap.add_argument("out")
-    ap.add_argument("-j", type=int, default=3, help="parallel tests; each can hold a whole recording (5+ GB)")
+    ap.add_argument("-j", type=int, default=1, help="parallel tests; each still waits for tools/heavy.sh's lock")
     ap.add_argument("-R", help="only tests whose name matches this regex")
     a = ap.parse_args()
     build, out = Path(a.build).resolve(), Path(a.out).resolve()

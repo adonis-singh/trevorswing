@@ -20,8 +20,9 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 - Verdicts in `table.txt`: per session FAIL (signal or mismatches), EMPTY (nonzero exit, no checks), PART
   (nonzero exit, checks, 0 mismatches), PASS. Per test: VERIFIED (no FAIL session, checks in at least one),
   ZERO (no checks), ONCE (run-once test with checks and no failure), FAIL.
-- No game lock used. Run at most 3 tests at a time (the default): at -j 6, several tests holding 7-8 GB each
-  left 1 GB free, earlyoom killed the test-set recorder (05:56) and gamescope crashed (06:39-06:44).
+- No game lock used. Every test runs through `tools/heavy.sh` (the machine-wide memory lock, user rule 06:40),
+  one at a time by default: at -j 6, several tests holding 7-8 GB each left 1 GB free, earlyoom killed the
+  test-set recorder (05:56) and gamescope crashed (06:39-06:44). A signal shows as rc 128 + signal.
 
 ## Verdicts
 
