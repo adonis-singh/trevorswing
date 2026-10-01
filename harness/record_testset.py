@@ -74,17 +74,27 @@ def committed_specs_changed():
 
 
 def record_one(name, session_dir, union, sources):
+    """Record and check one session. A session.json with a check result is a session finished earlier in this
+    run; one without is a finished recording whose check did not run."""
     cfg = json.loads((SESSIONS / f"{name}.json").read_text())
-    while not msm2.try_lock(OWNER, second=True):
-        time.sleep(30)
-    os.environ["MSM2_OWNER"] = OWNER
-    try:
-        meta = msm2.record(session_dir, cfg["save"], REPO / cfg["pad"], [union], cfg.get("stall"), cfg["hero"],
-                           video=True)
-    finally:
-        if msm2.game_started():
-            msm2.stop()
-        msm2.unlock()
+    done = REC / session_dir / "session.json"
+    if done.exists():
+        meta = json.loads(done.read_text())
+        if "check_failed" in meta:
+            print(f"{name}: recorded earlier in this run, {meta['check_failed'] or 'ok'}")
+            return meta
+    else:
+        shutil.rmtree(REC / session_dir, ignore_errors=True)
+        while not msm2.try_lock(OWNER, second=True):
+            time.sleep(30)
+        os.environ["MSM2_OWNER"] = OWNER
+        try:
+            meta = msm2.record(session_dir, cfg["save"], REPO / cfg["pad"], [union], cfg.get("stall"), cfg["hero"],
+                               video=True)
+        finally:
+            if msm2.game_started():
+                msm2.stop()
+            msm2.unlock()
     counts = Counter(s.removeprefix("Hero::") for _, s in states.hero_states(recording.load(REC / session_dir)))
     meta["specs"] = [p for p, _ in sources]
     meta["spec_blobs"] = dict(sources)
@@ -185,10 +195,14 @@ def record_set(sources):
     import evidence
     names = sorted(p.stem for p in SESSIONS.glob("*.json"))
     new, cur = REC / "testset.new", REC / "testset"
-    shutil.rmtree(new, ignore_errors=True)
-    new.mkdir()
-    union = new / "union.spec"
-    write_union(union, sources)
+    union, blobs = new / "union.spec", new / "spec_blobs.json"
+    if blobs.exists() and json.loads(blobs.read_text()) == dict(sources):
+        print(f"resuming the run in {new} (same committed specs)")
+    else:
+        shutil.rmtree(new, ignore_errors=True)
+        new.mkdir()
+        write_union(union, sources)
+        blobs.write_text(json.dumps(dict(sources), indent=2) + "\n")
     t0 = time.time()
     metas = {name: record_one(name, f"testset.new/{name}", union, sources) for name in names}
     hooks, problems = check_set(metas)
