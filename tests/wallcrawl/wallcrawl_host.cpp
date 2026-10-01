@@ -276,7 +276,9 @@ Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInp
     const msm2::wallcorner::Hunter& c = wc.corner().state();
     r.hunterOn += c.on;
     for (const msm2::wallcorner::Record& e : c.rec[c.writeBank]) {
-      // The roof edge: the face top at y = 30, the next surface's normal up (not the floor edge at y = 0).
+      // The roof edge: the face top at y = 30, the next surface's normal up (not the floor edge at y = 0). Seen from
+      // the face only: during the Corner turn the records are built from the tilting hero up, off the edge.
+      if (wc.state() == HostWallCrawl::State::Corner) continue;
       if (!e.valid || e.normal.y < 0.9f || e.point.y < 15.0f) continue;
       r.edgeFrames++;
       r.edgeOff += std::fabs(e.point.y - 30.0f) > 0.01f || e.point.z < -0.01f;
@@ -379,9 +381,8 @@ int main(int argc, char** argv) {
            "turns over the roof edge through Corner, then the ground state", 0);
   k.eq_u32(a.cornerFrames > 10 && a.cornerFrames < 90 && a.cornerOff == 0, 1,
            "Corner runs for its clip, on the face or above the roof", 0);
-  // STAND-IN joint 0xbc899af4 at the hero origin (wallcrawl.cpp ClipBone): the hero ends about 1.1 m above the roof.
-  k.eq_u32(a.exitPose.r[1].y > 0.95f && a.exitPose.r[3].z > 0.1f && a.exitPose.r[3].y > 29.95f, 1,
-           "upright over the roof", 0);
+  k.eq_u32(a.exitPose.r[1].y > 0.95f && a.exitPose.r[3].z > 0.1f && std::fabs(a.exitPose.r[3].y - 30.0f) < 0.01f, 1,
+           "upright on the roof", 0);
 
   Host j;
   const Run b = run(wc, hunter, pw, input, inputNow, anim, j, 10, 0, 0, false);

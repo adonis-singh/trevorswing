@@ -94,6 +94,9 @@ public:
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance&, float, float) const override {
         throw std::logic_error("swing anim stand-in has no root tracks");
     }
+    msm2::Vec3 jointPosition(const msm2::animgraph::Instance&, uint32_t) const override {
+        throw std::logic_error("swing anim stand-in has no joint tracks");
+    }
 
 private:
     Graph graph_;

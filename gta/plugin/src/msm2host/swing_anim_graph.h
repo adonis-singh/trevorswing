@@ -57,6 +57,7 @@ public:
     ClipPlay current() const;
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,
                                                 float t1) const override;
+    msm2::Vec3 jointPosition(const msm2::animgraph::Instance& in, uint32_t hash) const override;
 
     // TrickAnim: HostAirTrick's clips on the hero graph. The entity of a request is its instance handle.
     bool hasGraph() override { return true; }

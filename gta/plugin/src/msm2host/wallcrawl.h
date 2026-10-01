@@ -30,8 +30,8 @@
 // mode and target requests dropped), the graph's +0x48 root hold flag of the facing request 0x28c8f30 (clear),
 // the Enter state's capsule shape, WallRunToWallCrawl's capsule, entry velocity (HeroMoverManager) and its anim
 // component end test 0x3673dc0 (false: the state ends at its clip's 0x3bff28c9 event), ToWallRun's HeroState_Move (the hero moves by the displacement and takes the
-// facing at once, without capsule collision), and Corner's roof clip test [[cache+0x2a8]+0x50] (false), its clip
-// joint 0xbc899af4 (the hero origin) and the ground processor's landed bit (a ray along world up at the feet). Recorded answers: TrackerReady 0xf310a0 false, TrackerQuery 0xf31e30 false,
+// facing at once, without capsule collision), and Corner's roof clip test [[cache+0x2a8]+0x50] (false) and the
+// ground processor's landed bit (a ray along world up at the feet). Recorded answers: TrackerReady 0xf310a0 false, TrackerQuery 0xf31e30 false,
 // TrackerSteer 0xf31670 unchanged (dev/wallcrawl-4), camera hold 0x1059910 0 (47/47 calls). GTA walls have no entity
 // transform (entity space is world space) and no crawl cylinders. The transitions to states the host does not run
 // decline: perch (TM +0x260), web zip, ground jump and the rest of Move's and Idle's TM slots, and ToWallRun's TM +0x7a0, top mount

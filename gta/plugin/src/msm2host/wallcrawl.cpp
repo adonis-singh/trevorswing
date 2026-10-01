@@ -1359,7 +1359,13 @@ struct CornerW final : wc::CornerWorld {
     float ClipEvent(uint32_t ev) override { return m.eventTime(*m.clip, ev); }
     float ClipLength() override { return m.clip->duration; }
     wc::RootMotion ClipRootMotion(float t0, float t1) override { return toRoot(m.anim.rootMotion(*m.clip, t0, t1)); }
-    Mat4 ClipBone() override { return kI4; }  // STAND-IN: joint 0xbc899af4 at the clip start, as the hero origin
+    // 0x28da300(clip, 0.0, 0xbc899af4): the probe instance is fresh, so its time is the clip start.
+    Mat4 ClipBone() override {
+        Mat4 b = kI4;
+        const Vec3 p = m.anim.jointPosition(*m.clip, 0xbc899af4);
+        b.r[3] = {p.x, p.y, p.z, 1.0f};
+        return b;
+    }
     void ClipRelease() override { m.clip = nullptr; }
     void MoverFlags(bool set) override {
         if (set) {

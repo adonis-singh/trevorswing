@@ -123,6 +123,12 @@ ag::Graph::RootPose GraphSwingAnim::rootMotion(const ag::Instance& in, float t0,
                              [this](uint32_t key, float time) { return roots_.At(graph_.data(), key, time); });
 }
 
+msm2::Vec3 GraphSwingAnim::jointPosition(const ag::Instance& in, uint32_t hash) const {
+    const std::optional<msm2::Vec3> p = graph_.JointPosition(in, jointSample(hash));
+    if (!p) throw std::runtime_error("swing anim: instance joint read with no clip to pose");
+    return *p;
+}
+
 ag::Graph::JointSample GraphSwingAnim::jointSample(uint32_t joint) const {
     return [this, joint](uint32_t key, float time) { return joints_.At(graph_.data(), key, joint, time); };
 }
@@ -147,9 +153,7 @@ msm2::Mat4 GraphSwingAnim::Engine::JointA(uint32_t hash) {
 msm2::Mat4 GraphSwingAnim::Engine::JointAnim(uint32_t hash) {
     const ag::Instance* in = a_.graph_.Current(0);
     if (!in) throw std::runtime_error("swing anim: instance joint read with layer 0 empty");
-    const std::optional<msm2::Vec3> p = a_.graph_.JointPosition(*in, a_.jointSample(hash));
-    if (!p) throw std::runtime_error("swing anim: instance joint read with no clip to pose");
-    return atPosition(*p);
+    return atPosition(a_.jointPosition(*in, hash));
 }
 
 namespace {

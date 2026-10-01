@@ -64,6 +64,9 @@ public:
     // clips' root tracks). Throws on a clip with no root track.
     virtual msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,
                                                         float t1) const = 0;
+    // Model-space position of joint `hash` in a heroGraph() instance at its time (Graph::JointPosition over the
+    // baked joint tracks). Throws when the instance has no clip to pose or the joint is not baked.
+    virtual msm2::Vec3 jointPosition(const msm2::animgraph::Instance& in, uint32_t hash) const = 0;
 };
 
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim);

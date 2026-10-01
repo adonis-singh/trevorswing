@@ -725,9 +725,9 @@ Facts the host needed, beyond the states above:
 
 The other states (Perch, ToZip), MoveProcessorGroundStandard (parent; a STAND-IN on the host).
 Corner is hosted (State::Corner; Move's TM +0x560 runs TransitionCorner, the roof's ground exits are the host's
-ground). STAND-INs there: the roof clip test [[cache+0x2a8]+0x50] (false), joint 0xbc899af4 at the clip start (the
-hero origin; the joint tracks have only the chest and the aim locator), so over a 30 m box roof the hero ends about
-1.1 m above it, and the landed bit (a ray along world up at the feet).
+ground; joint 0xbc899af4 'sync' at the clip start is SwingAnim::jointPosition on the probe instance, from the baked
+joint tracks). STAND-INs there: the roof clip test [[cache+0x2a8]+0x50] (false) and the landed bit (a ray along
+world up at the feet).
 WallRunToWallCrawl is hosted on the crawl side: HostWallCrawl::requestFromWallRun runs TransitionFromWallRun 0x1123280
 and enterFromWallRun both activations, OnEnters and batches (State::FromWallRun, which hands over to Move or Idle);
 the wall run's TryWallCrawlTransition 0x1427930 does not call it yet (HostWallRun's LedgeCheck is false). On the host
