@@ -181,6 +181,20 @@ hook pp_post 1b42d00
   pre collider [[rcx+0x50]+0x50] 0x400
   post ped @rcx 0x1a00
   max_calls_per_frame 4
+# CPed vf +0x378 0x1b50640, called by the post-simulation loop 0x1049b30 right after the write-back (0x104aa41):
+# writes ped +0x15bc (-1e6 when there is none), +0x340 (ground state ProcessPhysics reads next step)
+hook pp_ground 1b50640
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  pre ped rcx 0x1a00
+  pre ped_50 [rcx+0x50] 0x100
+  pre ped_inst [rcx+0x30] 0x200
+  pre collider [[rcx+0x50]+0x50] 0x400
+  pre arg rdx 0x100
+  post regs
+  post ped @rcx 0x1a00
+  post collider [[@rcx+0x50]+0x50] 0x400
+  max_calls_per_frame 4
 # camera headings that CalcDesiredVelocity 0x18eff30 reads (camera manager [img+0x2e97778] +0x3c0), xmm0 at return
 hook pp_camheading 15f120
   when rcx == [[img+0x434a958]+8]
