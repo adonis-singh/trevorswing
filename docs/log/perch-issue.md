@@ -310,12 +310,18 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - Host 0b8a0e28: State::Corner, CornerW over SharedW/MoveW like FromWallRunW; the roof exits (TM +0x2a8, +0xc8, +0x70,
   +0x68) are the host's ground; 0x113a490 writes TM +0xac8 / +0xad0. wallcrawl_host 35/35: climb turns over the roof at
   frame 222 (y 29.12), 42 Corner frames, hand-over at (0, 31.1, 0.28) upright.
-- STAND-IN joint 0xbc899af4 at the clip start: identity puts the hero origin, not the joint, on the edge, so the hero
-  ends 1.1 m high. Needs the joint baked (anim/bake_joints.py is someone's uncommitted work) and a SwingAnim joint
-  query on a probe instance.
+- Joint 0xbc899af4 ('sync', a skeleton joint on peter and miles) at the clip start, 1600fe23: anim-blend baked it
+  (1be80e93); SwingAnim::jointPosition(instance, hash) is Graph::JointPosition over the baked tracks, and Corner's
+  ClipBone reads it on the fresh probe instance. The identity stand-in had put the hero 1.1 m high; now the hand-over
+  is at (0, 30.001, 0.28) on the 30 m roof. wallcrawl_host 35/35 ("upright on the roof" now asks |y - 30| < 0.01); the
+  edge-record check skips Corner frames, where the hunter builds records from the tilting hero up, off the edge.
 - Found: CornerLocal's stick threshold is SpeedConfig +0x20 (0x13e9420 reads [rdx+0x20]), not +0x48.
-- Recordings: dev/wallcrawl-9 (zip_wall start, Miles, crawl Enter from a run at 1816, Move 272 frames, no Corner);
-  dev/wallcrawl-10 holds the stick 2400 frames to reach a roof. Pad frames equal recorded frames.
+- Recordings: no current session has a wall crawl Corner (states.py over testset.*, port-zip-*, dev/*). dev/wallcrawl-9
+  (zip_wall start, Miles, crawl Enter from a run at 1816, Move 272 frames, no Corner); dev/wallcrawl-10 diverged
+  before the wall (deleted). Pad frames equal recorded frames; the harness cannot place the hero. The Corner hooks in
+  wallcrawl.spec install safely (3,866 frames) but have not fired.
+- ToZip: Move's TM +0x3e0 is TM_TransitionWebZip(0x802, 0); edx bit 1 skips the web-zip branch, so from the crawl
+  it only tries the other traversal transitions. 0 recorded uses.
 
 ## Notes
 
