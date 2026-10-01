@@ -36,7 +36,7 @@ struct RecordedEnv final : BeamIdleCheckEnv {
     locAddr = c.dump_addr(0, "loc");
     actorAddr = st::load<uint64_t>(c.pre_dump("loc"), 0x10);
     tmAddr = st::load<uint64_t>(c.pre_dump("loc"), 0x110);
-    refAddr = L.ref;
+    refAddr = L.b.ref;
     for (const st::Node* k : c.kids)
       if (!((k->name() == "pc_comp" || k->name() == "pc_comp2") && k->pre_regs().rdx == img + kIgnoredComp))
         kids.push_back(k);
@@ -111,8 +111,8 @@ struct RecordedEnv final : BeamIdleCheckEnv {
     const st::Node* k = peek();
     if (!k || k->name() != "pc_cfg") return fail("0x1203c30 after vf+0x98");
     const auto after = st::load<BeamIdleLocal>(k->pre_dump("loc"));
-    std::memcpy(block, after.actorBlock, 0x40);
-    *stickDir = after.stickDir, *stickMag = after.stickMag;
+    std::memcpy(block, after.b.actorBlock, 0x40);
+    *stickDir = after.b.stickDir, *stickMag = after.b.stickMag;
   }
   void RefreshSides() override {
     const st::Node* k = take("pc_cfg");
@@ -175,7 +175,7 @@ struct RecordedEnv final : BeamIdleCheckEnv {
     arg(k, k->pre_regs().rcx, locAddr, "this");
     *out = st::load<Vec3>(k->post_dump("out"));
     Vec3 mine{};
-    const bool got = BeamJumpDir(L, ref, &mine);
+    const bool got = BeamJumpDir(L.b, ref, &mine);
     chk.eq_u32(got, al(k), "0x1203da0 result", c.frame);
     if (al(k) || got) chk.eq_bytes({(const uint8_t*)&mine, 12}, k->post_dump("out"), "0x1203da0 direction", c.frame);
     nDir++;

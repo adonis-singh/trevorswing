@@ -8,7 +8,7 @@
 
 namespace msm2::state {
 
-void BeamRefreshSides(BeamIdleLocal& L, const ledge::Entry& ref, float cfg1c4, float cfg1c8, launch::SnapWorld& w) {
+void BeamRefreshSides(BeamBaseLocal& L, const ledge::Entry& ref, float cfg1c4, float cfg1c8, launch::SnapWorld& w) {
   L.f1b0 = cfg1c4;
   L.f1b4 = cfg1c8;
   const float maxAngle = FloatFromBits(0x3fdf66f3);
@@ -20,7 +20,7 @@ void BeamRefreshSides(BeamIdleLocal& L, const ledge::Entry& ref, float cfg1c4, f
   L.along = sf(0.0f) < (sf(T.y) * fwd[1] + sf(T.x) * fwd[0]) + sf(T.z) * fwd[2];
 }
 
-bool BeamJumpDir(const BeamIdleLocal& L, const ledge::Entry& ref, Vec3* out) {
+bool BeamJumpDir(const BeamBaseLocal& L, const ledge::Entry& ref, Vec3* out) {
   if (0.05f > L.stickMag) return false;
   const float zero = 0.0f;
   float x = ref.tangent.x, y = 0.0f, z = ref.tangent.z;
@@ -100,7 +100,7 @@ void BeamIdleMotion(BeamIdleProc& p, const ledge::Entry& ref, float dt, BeamIdle
 
 bool BeamIdleCheckTransitions(BeamIdleLocal& L, const ledge::Entry& ref, BeamIdleCheckEnv& env) {
   bool ready = env.Ready();
-  env.Inputs(L.actorBlock, &L.stickDir, &L.stickMag);
+  env.Inputs(L.b.actorBlock, &L.b.stickDir, &L.b.stickMag);
   env.RefreshSides();
   if (!ready) return false;
   if (env.HasCombat() && !env.CombatMode12() && !(double(env.TimeInState()) >= 0.35)) return false;
@@ -138,7 +138,7 @@ bool BeamIdleCheckTransitions(BeamIdleLocal& L, const ledge::Entry& ref, BeamIdl
   if ((env.Processor().flags & 8) && env.PerchTarget() && env.Pressed(0x10e38fe, 0.2f) && env.Tm528()) return true;
   if (env.Q1219210()) return true;
 
-  if (!(mode - 7u <= 1) && !alongEnd && !(1.0f >= L.f1c0) && env.DropEligible() && env.Fall()) {
+  if (!(mode - 7u <= 1) && !alongEnd && !(1.0f >= L.b.f1c0) && env.DropEligible() && env.Fall()) {
     env.LockActions();
     return true;
   }
@@ -147,8 +147,8 @@ bool BeamIdleCheckTransitions(BeamIdleLocal& L, const ledge::Entry& ref, BeamIdl
   float walkoff = 0.0f;
   if (!alongEnd) {
     f93 = env.F93d70();
-    if (!(0.05f >= L.stickMag) && !f93) {
-      if (env.HasActorPerch() && env.SideInput(L.stickDir, cfg.sideWalkoffInputAngle)) side = true;
+    if (!(0.05f >= L.b.stickMag) && !f93) {
+      if (env.HasActorPerch() && env.SideInput(L.b.stickDir, cfg.sideWalkoffInputAngle)) side = true;
       if (hasNext && env.Move(cfg.inputMotionAngle, (charge | 4) >> 1, &next, 0)) return true;
       if (side) walkoff = float(env.Dt()) + L.walkoffTime;
     } else if (env.OtherResolves() && env.Move(cfg.inputMotionAngle, (charge | 0x20) >> 1, &P.other, 0x3311fa8)) {
@@ -156,15 +156,15 @@ bool BeamIdleCheckTransitions(BeamIdleLocal& L, const ledge::Entry& ref, BeamIdl
     }
     L.walkoffTime = walkoff;
     if (walkoff > cfg.sideWalkoffInputTime && !env.NoSideExit() &&
-        env.Walkoff(L.stickDir, 0x17 + !(0.9f >= L.stickMag)))
+        env.Walkoff(L.b.stickDir, 0x17 + !(0.9f >= L.b.stickMag)))
       return true;
     if (!side && env.Q12045f0()) return true;
   }
   if (!side) {
     if (!alongEnd && env.Move(cfg.inputMotionAngle, f93 ? (charge >> 1) | 2 : charge >> 1, nullptr, 0)) return true;
       const bool noSideExit = env.NoSideExit();
-      if (!(0.05f >= L.stickMag) && !noSideExit) {
-      const float d = (ref.side.y * L.stickDir.y + ref.side.x * L.stickDir.x) + ref.side.z * L.stickDir.z;
+      if (!(0.05f >= L.b.stickMag) && !noSideExit) {
+      const float d = (ref.side.y * L.b.stickDir.y + ref.side.x * L.b.stickDir.x) + ref.side.z * L.b.stickDir.z;
       const float deg = crt_acosf(std::fabs(d)) * 57.2957764f;
       const bool taken = deg >= cfg.sideWalkoffInputAngle ? env.Q1204be0() : env.Tm340() || env.Tm318();
       if (taken) return true;

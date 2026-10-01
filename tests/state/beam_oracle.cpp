@@ -672,21 +672,21 @@ int main(int argc, char** argv) {
       const int32_t walkExe = g_walk;
       const int walkCalls = g_walkCalls;
       g_walk = walk0;
-      BeamRefreshSides(L, g_beamRef, cfg[0], cfg[1], g_sides);
+      BeamRefreshSides(L.b, g_beamRef, cfg[0], cfg[1], g_sides);
       bool marks = walkExe == g_walk;
       for (int i = 0; i < SidesWorld::kPaths; i++) marks = marks && visitExe[i] == g_sides.comp[i].Visit;
       const bool ok = same(g_loc, &L, sizeof L) && marks;
       const bool loop = c0.o.x.curve.flags & 1;
       sidesDead += !g_entLive;
       sidesLoops += g_entLive && loop;
-      sidesShort += g_entLive && !loop && (L.ahead < 5.0f || L.behind < 5.0f);
+      sidesShort += g_entLive && !loop && (L.b.ahead < 5.0f || L.b.behind < 5.0f);
       bool crossed = false;
       for (int i = 1; i < SidesWorld::kPaths; i++) crossed = crossed || g_sides.comp[i].Visit != visit0[i];
       sidesCrossed += g_entLive && crossed;
       if (!ok && sidesFailed++ < 10)
         std::fprintf(stderr, "case %ld RefreshSides: ahead exe %a port %a, behind exe %a port %a, along %d/%d, "
-                     "walks %d, marks %s\n", n, *reinterpret_cast<float*>(g_loc + 0x1b8), L.ahead,
-                     *reinterpret_cast<float*>(g_loc + 0x1bc), L.behind, g_loc[0x1c4], L.along, walkCalls,
+                     "walks %d, marks %s\n", n, *reinterpret_cast<float*>(g_loc + 0x1b8), L.b.ahead,
+                     *reinterpret_cast<float*>(g_loc + 0x1bc), L.b.behind, g_loc[0x1c4], L.b.along, walkCalls,
                      marks ? "same" : "differ");
       g_entLive = true;
     }

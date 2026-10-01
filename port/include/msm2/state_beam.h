@@ -67,30 +67,43 @@ struct BeamIdleMotionEnv {
 // faces (flags bit 3: the hero's own facing). No move while the point is within holdDist.
 void BeamIdleMotion(BeamIdleProc& p, const ledge::Entry& ref, float dt, BeamIdleMotionEnv& env);
 
-struct BeamIdleLocal {
+// HeroStateBeamBaseLocal, the head of the PerchEnter, BeamIdle and BeamMove Locals.
+struct BeamBaseLocal {
   uint8_t base[0x140];  // HeroStateBaseLocal: +0x10 actor, +0x110 TM, +0x128 HeroPointerCache
   uint64_t ref;         // +0x140 the perched LedgeRef (ledge::Entry*)
   uint32_t f148;        // +0x148 a handle 0x29bd7b0 resolves
   uint8_t actorBlock[0x40];  // +0x14c copy of the 0x40 bytes at the actor's [+0] (0xa019980 when null)
   Vec3 stickDir;        // +0x18c world stick direction
   float stickMag;       // +0x198
-  uint8_t f19c[0x14];
+  float lookPitch;      // +0x19c camera look blend (0x1204d70), 0.5 at OnEnter
+  float lookYaw;        // +0x1a0
+  float lookPitchVel;   // +0x1a4 spring velocities of the two
+  float lookYawVel;     // +0x1a8
+  uint8_t lookSpring;   // +0x1ac the springs still move
+  uint8_t f1ad[3];
   float f1b0, f1b4;     // +0x1b0 copies of +0x1c4 / +0x1c8 of the object 0x29bd7b0(+0x148) resolves
   float ahead;          // +0x1b8 ledge available along the perch tangent (up to 5 m)
   float behind;         // +0x1bc ledge available against it
-  float f1c0;           // +0x1c0
+  float f1c0;           // +0x1c0 seconds with neither f1b0 nor f1b4 above 0.5 (BeamIdle batch A)
   uint8_t along;        // +0x1c4 the tangent points the way the actor block faces
   uint8_t f1c5[3];
+};
+static_assert(offsetof(BeamBaseLocal, stickDir) == 0x18c && offsetof(BeamBaseLocal, lookPitch) == 0x19c &&
+              offsetof(BeamBaseLocal, lookSpring) == 0x1ac && offsetof(BeamBaseLocal, f1b0) == 0x1b0 &&
+              offsetof(BeamBaseLocal, ahead) == 0x1b8 && offsetof(BeamBaseLocal, f1c0) == 0x1c0 &&
+              offsetof(BeamBaseLocal, along) == 0x1c4 && sizeof(BeamBaseLocal) == 0x1c8);
+
+struct BeamIdleLocal {
+  BeamBaseLocal b;
   float walkoffTime;    // +0x1c8 seconds of side input (BeamWalkConfig +0x164)
-  uint8_t f1cc[9];
+  float lookDelay;      // +0x1cc time in state before the camera look (0x1204d70) runs
+  float lookHold;       // +0x1d0 seconds left of the hold after camera input (processor flags bit 1)
+  uint8_t phase5;       // +0x1d4 latched while the processor is in anim phase 5
   uint8_t jumped;       // +0x1d5 set when TransitionGroundJump takes
   uint8_t f1d6[2];
 };
-static_assert(offsetof(BeamIdleLocal, stickDir) == 0x18c && offsetof(BeamIdleLocal, f1b0) == 0x1b0 &&
-              offsetof(BeamIdleLocal, ahead) == 0x1b8 && offsetof(BeamIdleLocal, f1c0) == 0x1c0 &&
-              offsetof(BeamIdleLocal, along) == 0x1c4 &&
-              offsetof(BeamIdleLocal, walkoffTime) == 0x1c8 && offsetof(BeamIdleLocal, jumped) == 0x1d5 &&
-              sizeof(BeamIdleLocal) == 0x1d8);
+static_assert(offsetof(BeamIdleLocal, walkoffTime) == 0x1c8 && offsetof(BeamIdleLocal, lookHold) == 0x1d0 &&
+              offsetof(BeamIdleLocal, jumped) == 0x1d5 && sizeof(BeamIdleLocal) == 0x1d8);
 
 // The calls of BeamIdleLocal::CheckTransitions 0x120a530, in the order it makes them. o = [cache+0xd8].
 // Components: the actor's 0xb1f12f0, the perched entity's LedgePath 0xae9d900 and 0xb1f8b70.
@@ -161,11 +174,11 @@ struct BeamIdleCheckEnv {
 // 0x1203c30 RefreshSides(local): f1b0 / f1b4 = cfg; ahead / behind = the ledge available from ref up to 5 m along
 // / against its tangent (0xfa9740 / 0xfa9610: AvailableLength with walk flags 0x80, dynamic, turns up to 100
 // degrees, the tangent as direction); along = the tangent . the actor block's forward (+0x16c) > 0.
-void BeamRefreshSides(BeamIdleLocal& L, const ledge::Entry& ref, float cfg1c4, float cfg1c8, launch::SnapWorld& w);
+void BeamRefreshSides(BeamBaseLocal& L, const ledge::Entry& ref, float cfg1c4, float cfg1c8, launch::SnapWorld& w);
 // 0x1203da0: with the stick held (magnitude >= 0.05; NaN too), the beam tangent flattened and turned toward the
 // stick, slerped toward the stick by Sat(angle / 10 deg - 1) and normalized. True while that weight is below 0.99
 // (the stick within 19.9 deg of the beam).
-bool BeamJumpDir(const BeamIdleLocal& L, const ledge::Entry& ref, Vec3* out);
+bool BeamJumpDir(const BeamBaseLocal& L, const ledge::Entry& ref, Vec3* out);
 
 // 0x120a530 (vf12): the transitions off a perch in priority order; true when one was taken. The jump is
 // TransitionGroundJump with type 0x1c (processor +0x1a8 bit 3) or 3, flags 0x104 (| 2 without bit 3, | 0x800 on a
@@ -316,14 +329,12 @@ void BeamIdleOnEnter(BeamIdleProc& p, const BeamIdleRequest& q, BeamIdleEnterEnv
 // ---- HeroStatePerchEnter (processor 0xb24d180, 0x1e0; Local 0xb24d280, 0x1e0) -------------------------------
 
 struct PerchEnterLocal {
-  uint8_t base[0x140];  // HeroStateBaseLocal: +0x10 actor, +0x110 TM, +0x130 graph owner
-  uint64_t ref;         // +0x140 the perch LedgeRef (ledge::Entry*)
-  uint8_t f148[0x80];
-  Vec3 entryVel;        // +0x1c8 velocity at the perch enter
+  BeamBaseLocal b;      // +0x130 of base: the graph owner
+  Vec3 entryVel;        // +0x1c8 unit direction from the hero to the perch point at OnEnter
   float minPhaseTime;   // +0x1d4 the phase time before the hand-off to BeamIdle (with waitPhase)
-  uint8_t f1d8[4];
+  float f1d8;           // +0x1d8
   uint8_t waitPhase;    // +0x1dc
-  uint8_t f1dd;
+  uint8_t camera;       // +0x1dd the camera call of OnExit / batch A is pending
   uint8_t charge;       // +0x1de BeamIdle flags bit 2
   uint8_t checkLedge;   // +0x1df tm vf+0x4c0 first
 };

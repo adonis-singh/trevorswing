@@ -162,7 +162,7 @@ struct RecordedPerchEnterEnv final : PerchEnterCheckEnv {
   int nJump = 0, nBeamIdle = 0;
   RecordedPerchEnterEnv(RecordedEnv& r, const PerchEnterLocal& L) : r(r), locAddr(r.c.dump_addr(0, "loc")) {
     tmAddr = st::load<uint64_t>(r.c.pre_dump("loc"), 0x110);
-    refAddr = L.ref;
+    refAddr = L.b.ref;
   }
   const st::Node* call(const char* name, uint64_t self) {
     const st::Node* k = r.take(name);
