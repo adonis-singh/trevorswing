@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "msm2/state_air.h"
+#include "perks.h"
 
 namespace msm2host {
 
@@ -21,8 +22,6 @@ namespace st = msm2::state;
 struct WingsTuning {
     ab::HeroWingsuitConfig H;
     ab::WingsuitSetupConfig S;
-    uint8_t owned[4];  // dive boost, drag, lift, steer
-    ab::WingsPerkData dive, steer;
     ab::WingsSwingMomentumConfig swingMomentum;
     ab::WingsRewardConfig reward;
     ab::WingsuitGlideLocal drv;
@@ -55,13 +54,10 @@ std::unique_ptr<WingsTuning> loadWingsTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSWNG003", 8) != 0) throw std::runtime_error("bad wings tuning magic " + path);
+    if (std::memcmp(magic, "TSWNG004", 8) != 0) throw std::runtime_error("bad wings tuning magic " + path);
     auto t = std::make_unique<WingsTuning>();
     take(t->H.b, sizeof t->H.b);
     take(t->S.b, sizeof t->S.b);
-    take(t->owned, 4);
-    take(t->dive.b, sizeof t->dive.b);
-    take(t->steer.b, sizeof t->steer.b);
     take(t->swingMomentum.b, sizeof t->swingMomentum.b);
     take(t->reward.b, sizeof t->reward.b);
     take(t->drv.b, sizeof t->drv.b);
@@ -190,20 +186,8 @@ struct HostWings::Impl::FrameEnv final : ab::WingsFrameEnv {
     explicit FrameEnv(Impl& o) : o(o) {}
     const WingsFrame& f() const { return *o.f; }
 
-    bool HasPerk(uint32_t perk) override {
-        switch (perk) {
-            case ab::kPerkWingsDiveBoost: return o.tun->owned[0];
-            case ab::kPerkWingsDrag: return o.tun->owned[1];
-            case ab::kPerkWingsLift: return o.tun->owned[2];
-            case ab::kPerkWingsSteer: return o.tun->owned[3];
-        }
-        unhosted("perk class");
-    }
-    const ab::WingsPerkData& PerkData(uint32_t perk) override {
-        if (perk == ab::kPerkWingsDiveBoost) return o.tun->dive;
-        if (perk == ab::kPerkWingsSteer) return o.tun->steer;
-        unhosted("perk data");
-    }
+    bool HasPerk(uint32_t perk) override { return Perks().hasClass(perk); }
+    const ab::WingsPerkData& PerkData(uint32_t perk) override { return Perks().wingsData(perk); }
     float TimeInState() override { return static_cast<float>(f().now - o.d.get<double>(0xe0)); }
     // MSM2 resolves the stale updraft handle of the snapshot to no volume; Los Santos has no updrafts.
     bool UpdraftHandleLive(uint32_t) override { return false; }

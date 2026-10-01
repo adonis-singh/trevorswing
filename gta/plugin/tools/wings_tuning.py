@@ -7,10 +7,8 @@ variant seen, in first-seen order.
 
   wings_tuning.py <out> <session> [<session> ...]      e.g. data/gta/tuning/wings.twt dev/port-abilities-wings6
 
-File (little endian): "TSWNG003", HeroWingsuitConfig 0x160 and WingsuitSetupConfig 0x2a0 (ww_update post H, S),
-perks owned u8[4] (dive boost, drag, lift, steer: the ClassInfo in the actor's component window), perk data 0x40
-of the dive boost (0x15a13e0) and of the steer perk (0x15a23e0) (zero when not owned), HeroSwingConfig
-+0xed8 0x54 (0x107dd00), ActionRewardData.WingsuitData 0x20 (0x107e070 +0x1fc0), the driver
+File (little endian): "TSWNG004", HeroWingsuitConfig 0x160 and WingsuitSetupConfig 0x2a0 (ww_update post H, S),
+HeroSwingConfig +0xed8 0x54 (0x107dd00), ActionRewardData.WingsuitData 0x20 (0x107e070 +0x1fc0), the driver
 HeroStateWingsuitGlideLocal 0x838 before the first OnEnter, game setting 0x5b (f32, OnEnter), settings u8[4]
 (PlayerSettingsSystemGame vf63 0x162d580 and vf64 0x162d5c0, bytes 0xbb50cf8 and 0xb2600c4), u8 game setting
 0x5a == 1 (toggle mode: 0x11392d0 in CheckTransitions) + pad[3], then
@@ -26,19 +24,8 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "harness"))
 import recording  # noqa: E402
 
-HOOKS = {"ww_update", "ww_anim", "ww_assist", "ww_invy", "ww_invx", "ww_perkdata", "ww_perkdata2", "ww_swingcfg", "ww_travcfg", "ww_enter", "GetGameSetting",
+HOOKS = {"ww_update", "ww_anim", "ww_assist", "ww_invy", "ww_invx", "ww_swingcfg", "ww_travcfg", "ww_enter", "GetGameSetting",
          "anim_getvar", "ww_animreq", "ww_range"}
-PERKS = [("pdive", 0xb6b9ef0), ("pdrag", 0xb6b9ff0), ("plift", 0xb6ba1f0), ("psteer", 0xb6ba2f0)]
-
-
-def owned(window, classinfo):
-    for i in range(16):
-        key, comp = struct.unpack_from("<QQ", window, i * 16)
-        if key == classinfo:
-            return comp != 0
-        if key == 0:
-            return False
-    raise SystemExit("perk probe ran past the dumped component window")
 
 
 def calls(path):
@@ -65,8 +52,7 @@ def main():
             def take(key, label, size):
                 if key not in found and label in d:
                     found[key] = d[label][:size]
-            if name == "ww_update" and phase == 0 and "owned" not in found:
-                found["owned"] = bytes(owned(d["pre " + w], base + ci) for w, ci in PERKS)
+            if name == "ww_update" and phase == 0 and "g50cf8" not in found:
                 found["g50cf8"] = d["pre g50cf8"][:1]
             elif name == "ww_anim" and phase == 0:
                 take("g2600c4", "pre g2600c4", 1)
@@ -77,10 +63,6 @@ def main():
             elif name == "ww_update" and phase == 1:
                 take("H", "post H", 0x160)
                 take("S", "post S", 0x2a0)
-            elif name == "ww_perkdata" and phase == 1:
-                take("pdive", "post pd", 0x40)
-            elif name == "ww_perkdata2" and phase == 1:
-                take("psteer", "post pd", 0x40)
             elif name == "ww_swingcfg" and phase == 1:
                 take("swingcfg", "post sc", 0x54)
             elif name == "ww_travcfg" and phase == 1:
@@ -120,18 +102,12 @@ def main():
             elif name == "ww_range" and phase == 1:
                 key = (last_clip, req.pop("range"))
                 ranges.setdefault(key, recording.regs(d["post regs"])["xmm"][0][:4])
-    need = ["H", "S", "owned", "swingcfg", "reward", "drv", "s5b", "ww_invy", "ww_invx", "g50cf8", "g2600c4", "s5a"]
+    need = ["H", "S", "swingcfg", "reward", "drv", "s5b", "ww_invy", "ww_invx", "g50cf8", "g2600c4", "s5a"]
     missing = [k for k in need if k not in found]
     if missing:
         raise SystemExit(f"not in the sessions: {missing}")
-    dive, steer = found["owned"][0], found["owned"][3]
-    for k, has in (("pdive", dive), ("psteer", steer)):
-        if has and k not in found:
-            raise SystemExit(f"perk {k} owned but its data is not in the sessions")
-        found.setdefault(k, bytes(0x40))
-    b = bytearray(b"TSWNG003")
-    for k in ["H", "S", "owned", "pdive", "psteer", "swingcfg", "reward", "drv", "s5b", "ww_invy", "ww_invx", "g50cf8",
-              "g2600c4", "s5a"]:
+    b = bytearray(b"TSWNG004")
+    for k in need:
         b += found[k]
     b += struct.pack("<I", len(params))
     for h, v in sorted(params.items()):
@@ -144,7 +120,7 @@ def main():
         b += struct.pack("<III", c, vi, h) + v
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(bytes(b))
-    print(f"wrote {out}: {len(b)} bytes, perks {list(found['owned'])}, {len(params)} params, {len(clips)} clips ({sum(len(vs) for vs in clips.values())} variants), "
+    print(f"wrote {out}: {len(b)} bytes, {len(params)} params, {len(clips)} clips ({sum(len(vs) for vs in clips.values())} variants), "
           f"{len(ranges)} ranges")
 
 

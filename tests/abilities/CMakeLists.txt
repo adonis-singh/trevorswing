@@ -9,7 +9,7 @@ difftest(abilities_buttons buttons_test.cpp)
 
 # GTA host web wings (gta/plugin/src/msm2host/wings.cpp) on Linux, chained over each recorded session.
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
-difftest(abilities_wings_host wings_host_test.cpp ${TS_HOST}/wings.cpp)
+difftest(abilities_wings_host wings_host_test.cpp ${TS_HOST}/wings.cpp ${TS_HOST}/perks.cpp)
 target_include_directories(abilities_wings_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 difftest(abilities_air_tricks air_tricks_test.cpp)
 difftest(abilities_tminput_host tminput_host_test.cpp ${TS_HOST}/tminput.cpp)
