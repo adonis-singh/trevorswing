@@ -69,8 +69,11 @@ int crtRand() {
     return (g_randSeed >> 16) & 0x7fff;
 }
 
-// phArchetype vtable slot 0x70 on the vehicle's archetype ([[vehicle+0x30]+0x10]).
-float archetypeSlot70(uint64_t) { __builtin_trap(); }
+// phArchetype vtable slot 0x70 on the vehicle's archetype ([[vehicle+0x30]+0x10]): 0xdac9a0 for vtable 0x26585c0.
+float archetypeSlot70(uint64_t obj) {
+    if (rd<uint64_t>(obj) - kGtaBase != 0x26585c0) __builtin_trap();
+    return rd<float>(obj + 0x40);
+}
 
 #include "f27cf0.inc"
 
