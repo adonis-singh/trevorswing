@@ -242,8 +242,9 @@ int main(int argc, char** argv) {
         camq{rec, "swingcam_camq"}, cu{rec, "cam_update"}, ent{rec, "fn_105ea30"}, cs{rec, "cam_settings"};
     std::vector<ts::Checker> chk;
     for (auto* n : names) chk.push_back(ts::Checker{n});
-    camtest::Enclosing in_cu = camtest::enclosing(rec, cu.calls), in_ent = camtest::enclosing(rec, ent.calls),
-                      in_cut = camtest::enclosing(rec, camtest::calls_if(rec, "cam_cut"));
+    camtest::Enclosing in_cu = camtest::enclosing(rec, cu.calls), in_ent = camtest::enclosing(rec, ent.calls);
+    // The camera cut hook has no post record; its FollowController update is the one returning to 0x105c0ba.
+    const bool has_cut = rec.hook_by_name("cam_cut") != nullptr;
 
     std::vector<std::pair<size_t, const ts::Call*>> seq;
     auto upd = rec.calls("fc_update"), fa = rec.calls("mover_frame_a"), fb = rec.calls("mover_frame_b"),
@@ -321,8 +322,8 @@ int main(int argc, char** argv) {
         sync(host.controller(), ctrl_of(c, false), w.w_ctrl);
         FollowController want = ctrl_of(c, true);
         const ts::Call* en = in_ent.of(rec, c);
-        const ts::Call* cut = en ? nullptr : in_cut.of(rec, c);
-        const ts::Call* outer = en ? en : cut ? cut : in_cu.of(rec, c);
+        const bool cut = !en && has_cut && ts::at<uint64_t>(c.pre_dump("ret"), 0) - rec.image_base == 0x105c0ba;
+        const ts::Call* outer = en ? en : cut ? &c : in_cu.of(rec, c);
         if (!outer) {
           unported["fc_update outside HeroCameraManager::Update, CameraEnter and the camera cut"]++;
           restarts++;
