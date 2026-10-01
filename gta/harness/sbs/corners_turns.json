@@ -17,5 +17,6 @@
   "window": [
     0,
     600
-  ]
+  ],
+  "seed_takeoff": true
 }

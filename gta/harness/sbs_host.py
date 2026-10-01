@@ -12,7 +12,7 @@ the left side is the standalone engine (tse_game) on the same pad (GOAL.md Phase
 Config (sbs/<cfg>.json): `msm2` session dir (recorded with video), `pad` (the session's pad script), `spot` (GTA
 x, y, roof z, heading: where the hero path starts and the direction it leaves in, from sbs_spot.py), `clock`,
 `weather`, `window` (default script frame range of the render), `seed_takeoff` (true: the host enters
-HeroStateJump at the MSM2 hero's takeoff row with his recorded request, plugin `enter_jump <row> <hex>`; lead
+HeroStateJump at the MSM2 hero's takeoff row with his recorded request, plugin `swing_enter_jump <row> <hex>`; lead
 ruling 10-01 21:37, for the perch jump the host does not have).
 
 run: Trevor stands on the spot facing its heading (GTA turns a moving ped towards the stick direction gradually, so
@@ -198,7 +198,7 @@ def run(cfg_path: Path) -> None:
     send(f"log sbs_{name}")
     frames(30)
     if seed:
-        send(f"enter_jump {seed[0]} {seed[1]}")
+        send(f"swing_enter_jump {seed[0]} {seed[1]}")
     pos = gtactl.out_size()
     crash = None
     try:
@@ -289,7 +289,7 @@ def msm2_side(sdir: Path) -> tuple[dict, dict]:
 
 
 FOLLOW_MOVER_VT = 0x537ff18  # FollowCameraMover vtable RVA (camera-port, board 10-01 11:37)
-FALL_DATA_SIZE = 0x9c  # the jump base HeroStateJumpLocal OnEnter reads (state_fall_enter.h FallData)
+FALL_DATA_SIZE = 0xb0  # state_fall_enter.h FallData, what swing_enter_jump takes
 FALL_DATA_DIR = 0x34  # horizontal direction, MSM2 world
 FALL_DATA_UNTURNED = (0x40, 0x4c)  # f40, f4c: zero in every recorded takeoff; their frame is not known
 
@@ -324,7 +324,7 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path) -> None:
             piv[c.frame] = row3(dumps[(0, "m")].data)
         elif hook == "HeroStateJumpLocal_OnEnter":
             if jump is None and c.phase == 0 and c.frame >= s0:
-                jump = (c.frame - s0, dumps[(0, "data")].data[:FALL_DATA_SIZE])
+                jump = (c.frame - s0, dumps[(0, "data")].data)
         elif c.phase == 0:
             if struct.unpack_from("<Q", dumps[(0, "mv")].data)[0] - rec.image_base == FOLLOW_MOVER_VT:
                 follow.add(c.seq)
@@ -349,7 +349,7 @@ def takeoff_seed(cfg: dict) -> tuple[int, str]:
     u = next((x - pos[0][0], z - pos[0][1]) for x, z in pos if math.dist((x, z), pos[0]) > 2)
     h = math.radians(cfg["spot"]["heading"])
     a = math.atan2(-math.cos(h), -math.sin(h)) - math.atan2(u[1], u[0])  # GTA forward (-sin h, cos h) in MSM2 (x, z)
-    b = bytearray.fromhex(hexdata)
+    b = bytearray.fromhex(hexdata)[:FALL_DATA_SIZE]
     for o in FALL_DATA_UNTURNED:
         if any(struct.unpack_from("<3f", b, o)):
             raise RuntimeError(f"{sdir}: takeoff request +{o:#x} is set; its frame is not known")
