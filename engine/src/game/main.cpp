@@ -7,15 +7,18 @@
 // at the GTA position (ped origin); a fresh RT press hands it to the ported traversal (msm2host::makePorted, tuning
 // from gta/plugin/tools/tuning.py) as the GTA plugin's host does
 // (gta/plugin/src/msm2host/host.cpp); grounded or cancelled hands it back. Writes <out_dir>/frames.csv and, every N
-// frames, <out_dir>/frames/NNNNN.png rendered from the active camera, with the player ped (<cache>/peds.tsc) in its
-// rest pose at the ped origin, turned to its heading. --cond sets the clock and weather as the harness's `time` and
-// `weather` commands do in GTA; the ported clock and weather (tse::ambient::Ambient) then run every frame.
+// frames, <out_dir>/frames/NNNNN.png rendered from the active camera, with the player ped (<cache>/peds.tsc) at the
+// ped origin, turned to its heading, posed by the GTA host's clips (msm2host::AnimDriver, <cache>/clips.tsc) over its
+// rest pose. --cond sets the clock and weather as the harness's `time` and `weather` commands do in GTA; the ported
+// clock and weather (tse::ambient::Ambient) then run every frame.
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <string>
 #include <vector>
 
+#include "anim.h"
+#include "clip_sink.h"
 #include "coords.h"
 #include "engine_world.h"
 #include "mxcsr.h"
@@ -88,6 +91,10 @@ int main(int argc, char** argv) {
     CollisionWorld collision(cache, view, groups);
     EngineWorld world(collision, argv[3]);
     std::vector<mh::Pad> pads = mh::loadPadFile(argv[4]);
+    ClipSet clips(std::string(argv[1]) + "/clips.tsc");
+    EngineClipSink clipSink(clips);
+    mh::AnimDriver anim(clipSink);
+    anim.load();
     std::unique_ptr<Renderer> renderer;
     std::unique_ptr<PedModel> pedModel;
     std::vector<BoneLocal> pose;
@@ -95,7 +102,6 @@ int main(int argc, char** argv) {
     if (every > 0) {
         renderer = std::make_unique<Renderer>(cache, groups);
         pedModel = std::make_unique<PedModel>(cache, std::string(argv[1]) + "/peds.tsc");
-        pose = pedModel->restPose();
         std::filesystem::create_directories(outDir + "/frames");
     }
     std::filesystem::create_directories(outDir);
@@ -136,16 +142,20 @@ int main(int argc, char** argv) {
                 mh::GameMxcsr game;
                 o = trav->step(dt, pad, obs, world);
             }
+            anim.update(o.anim, swingAnim);
             ped.vel = g((o.pos - obs.pos) * (1.0f / dt));
             ped.step(world, dt, false);
             ped.heading = mh::headingOf(mh::toGta(o.forward));
             cam = o.camera, fov = o.cameraFov;
             if (o.grounded || o.cancelled) {
+                if (o.grounded) anim.land();
+                else anim.stop();
                 ped.vel = g(o.vel);
                 active = false;
                 rtPrev = 1;
             }
         }
+        clipSink.player.update(dt);
         Vec3 ce = g(mh::row(cam, 3)), cf = g(mh::row(cam, 2));
         ambient.step(ce.z, ped.pos.z);
         ambient.fill(cond);
@@ -160,6 +170,8 @@ int main(int argc, char** argv) {
             Camera c{ce, {ce.x + cf.x, ce.y + cf.y, ce.z + cf.z}, fov, 1280, 720};
             float h = ped.heading * 3.14159265f / 180.0f, ch = std::cos(h), sh = std::sin(h);
             Mat34 toWorld{{ch, -sh, 0, ped.pos.x, sh, ch, 0, ped.pos.y, 0, 0, 1, ped.pos.z}};
+            pose = pedModel->restPose();
+            clipSink.player.pose(*pedModel, pose);
             pedModel->skin(pedModel->boneWorld(pose, toWorld), meshes);
             renderer->render(c, cond, outDir + name, meshes);
         }

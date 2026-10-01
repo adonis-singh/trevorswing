@@ -81,8 +81,13 @@ void blendPose(std::vector<BoneLocal>& a, const std::vector<BoneLocal>& b, float
 class ClipPlayer {
 public:
     explicit ClipPlayer(const ClipSet& clips) : clips_(clips) {}
-    // A clip that is neither looped nor held blends out over blendOut when it ends.
+    // A clip that is neither looped nor held blends out over blendOut when it ends. A blend time of 0 cuts.
     void play(uint32_t clip, float blendIn, float blendOut, bool loop, bool holdLast);
+    // Three clips weighted (weights sum to 1) as one layer, on the first clip's time line (TASK_SCRIPTED_ANIMATION's
+    // three-way blend).
+    void playBlend(const uint32_t (&clips)[3], const float (&weights)[3], float blendIn, float blendOut, bool loop,
+                   bool holdLast);
+    void setWeights(const float (&weights)[3]);  // newest layer, a blend
     void stop(float blendSeconds);  // blends every layer out
     void setTime(float t);          // newest layer: clip time in seconds
     void setRate(float rate);       // newest layer
@@ -90,14 +95,17 @@ public:
     // Poses the layers over base (the pose under them: rest or locomotion), oldest first.
     void pose(const PedModel& ped, std::vector<BoneLocal>& base) const;
     // The newest layer plays this clip and is not blending out.
-    bool current(uint32_t clip) const { return !layers_.empty() && layers_.back().clip == clip && !layers_.back().out; }
+    bool current(uint32_t clip) const { return !layers_.empty() && layers_.back().clips[0] == clip && !layers_.back().out; }
 
 private:
     struct Layer {
-        uint32_t clip;
+        uint32_t clips[3];
+        float weights[3];
+        int n;  // 1: clips[0]; 3: the blend
         float time, rate, weight, speed, outSpeed;  // speed: weight change per second
         bool loop, hold, out;
     };
+    void push(Layer l, float blendIn);
     const ClipSet& clips_;
     std::vector<Layer> layers_;
 };

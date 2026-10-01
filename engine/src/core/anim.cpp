@@ -249,10 +249,25 @@ void blendPose(std::vector<BoneLocal>& a, const std::vector<BoneLocal>& b, float
     }
 }
 
+void ClipPlayer::push(Layer l, float blendIn) {
+    for (Layer& o : layers_)
+        if (!o.out) o.out = true, o.speed = -1.0f / blendIn;
+    layers_.push_back(l);
+}
+
 void ClipPlayer::play(uint32_t clip, float blendIn, float blendOut, bool loop, bool holdLast) {
-    for (Layer& l : layers_)
-        if (!l.out) l.out = true, l.speed = -1.0f / blendIn;
-    layers_.push_back({clip, 0, 1, 0, 1.0f / blendIn, 1.0f / blendOut, loop, holdLast, false});
+    push({{clip, clip, clip}, {1, 0, 0}, 1, 0, 1, 0, 1.0f / blendIn, 1.0f / blendOut, loop, holdLast, false}, blendIn);
+}
+
+void ClipPlayer::playBlend(const uint32_t (&clips)[3], const float (&weights)[3], float blendIn, float blendOut, bool loop,
+                           bool holdLast) {
+    push({{clips[0], clips[1], clips[2]}, {weights[0], weights[1], weights[2]}, 3, 0, 1, 0, 1.0f / blendIn, 1.0f / blendOut, loop,
+          holdLast, false},
+         blendIn);
+}
+
+void ClipPlayer::setWeights(const float (&weights)[3]) {
+    for (int i = 0; i < 3; i++) layers_.back().weights[i] = weights[i];
 }
 
 void ClipPlayer::stop(float blendSeconds) {
@@ -265,7 +280,7 @@ void ClipPlayer::setRate(float rate) { layers_.back().rate = rate; }
 
 void ClipPlayer::update(float dt) {
     for (Layer& l : layers_) {
-        float d = clips_.duration(l.clip);
+        float d = clips_.duration(l.clips[0]);
         l.time += l.rate * dt;
         if (l.loop) l.time = std::fmod(l.time, d);
         else if (l.time >= d) {
@@ -278,10 +293,19 @@ void ClipPlayer::update(float dt) {
 }
 
 void ClipPlayer::pose(const PedModel& ped, std::vector<BoneLocal>& base) const {
-    std::vector<BoneLocal> tmp;
+    std::vector<BoneLocal> tmp, part;
     for (const Layer& l : layers_) {
         tmp = base;
-        clips_.sample(l.clip, l.time, ped, tmp);
+        clips_.sample(l.clips[0], l.time, ped, tmp);
+        // the weighted mean as running blends: clip i enters with its share of the weights so far
+        float sum = l.weights[0];
+        for (int i = 1; i < l.n; i++) {
+            sum += l.weights[i];
+            if (l.weights[i] <= 0) continue;
+            part = base;
+            clips_.sample(l.clips[i], l.time, ped, part);
+            blendPose(tmp, part, l.weights[i] / sum);
+        }
         blendPose(base, tmp, l.weight);
     }
 }
