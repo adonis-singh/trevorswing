@@ -262,6 +262,19 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   build exit code in such loops.
 - Rng in the oracles: seed n+1 is seed n shifted by one draw; use seeds far apart.
 
+## 10-01 HeroStateWallCrawlToWallRun (8915d286)
+
+- Shared 0x140b630/0x140bbf0/0x140bde0/0x140be80 + Local 0x140dc10/0x140dca0/0x1414280/0x140df10/0x140e000 ported
+  (port/wallcrawl/towallrun.cpp, msm2/wallcrawl_towallrun.h). Yaw 0x1413d20 moved to util.h (shared with
+  fromwallrun.cpp). RE from objdump (the Ghidra job was queued behind heavy jobs).
+- Exe oracle tests/wallcrawl/towallrun_oracle.cpp in swing-port's style (swingoracle, stubs from the ToLedge and
+  Idle oracles; vf20 0x140bd80, vf19 0x140deb0, vf22 0x1414610 real): 100k cases, 2,409,804 checks, 0 mismatches;
+  all 22 clips. The oracle found one port bug: the base OnEnter calls vf20 through the vtable, so the world
+  vectors (and WallInfo) run once on the old local ones before the request is copied in. 5/6 mutations fail; the
+  survivor (push-out dot order) is unobservable.
+- Hover 0x1413e00 is a World call (the oracle patches it); swing-port's IdleHover is tied to its Idle calls.
+- Next: host wiring (TransitionWallRun 0x1127070 from HostWallCrawl; TM +0x520 into HostWallCrawl).
+
 ## Notes
 
 - 0x10c5520 is not a reset. Batch update per targeting: Resolve 0x10c4190, 0x10c5520(T, dt) (target id
