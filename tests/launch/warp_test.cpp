@@ -124,7 +124,7 @@ int main(int argc, char** argv) {
   int rc = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
-    if (!rec.hook_by_name("wp_upd")) {
+    if (!rec.hook_by_name("wp_ent")) {
       std::printf("%s: no motion warp hooks in spec, skipped\n", dir.c_str());
       continue;
     }

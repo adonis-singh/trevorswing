@@ -464,6 +464,7 @@ hook pf_sph 1464c50
 # Processor phases (port/launch/proc.cpp, tests/launch/proc_test.cpp): vf33 play rate, intro exit 0x13a1af0,
 # arrival 0x139d2b0 / 0x139d570, StartFlying 0x13a12f0, and their graph / engine calls.
 hook pr_rate 139c5c0
+  pre  ret   rsp 8
   pre  proc  rcx 0x540
   post proc  @rcx 0x540
 hook pr_ldur 28cc330
