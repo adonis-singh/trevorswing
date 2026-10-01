@@ -39,6 +39,7 @@ def capture(rec, hook, replay, trigger=None):
         started = threading.Thread(target=lambda: (time.sleep(1), trigger()))
         started.start()
     print("held", hook, ctl.send("hold", hook, timeout=120), flush=True)
+    held = time.monotonic()
     ctl.send("rec_stop")
     pre.unlink(missing_ok=True)
     post.unlink(missing_ok=True)
@@ -48,7 +49,7 @@ def capture(rec, hook, replay, trigger=None):
         p = subprocess.run([str(replay), str(rec), "--missing", str(miss)], capture_output=True, text=True, timeout=600)
         if p.returncode not in (0, 1):
             raise RuntimeError(f"{replay.name} failed ({p.returncode}): {p.stdout[-2000:]} {p.stderr[-2000:]}")
-        print(f"round {r}: {' / '.join(p.stdout.strip().splitlines()[-2:])}", flush=True)
+        print(f"round {r} at {time.monotonic() - held:.1f} s: {' / '.join(p.stdout.strip().splitlines()[-2:])}", flush=True)
         want = {int(x, 16) for x in miss.read_text().split()} - have
         if not want:
             break
@@ -60,4 +61,4 @@ def capture(rec, hook, replay, trigger=None):
     ctl.send("release")
     if started:
         started.join()
-    print(f"{hook}: {len(have)} pages", flush=True)
+    print(f"{hook}: {len(have)} pages, held {time.monotonic() - held:.1f} s", flush=True)

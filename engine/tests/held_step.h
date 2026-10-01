@@ -25,7 +25,8 @@ namespace held {
 using namespace gd;
 
 constexpr uint64_t kDataLo = 0x286a000, kDataHi = 0x4fac000;
-constexpr unsigned kCallSeconds = 10, kTraceCallSeconds = 600;
+// a call runs in milliseconds; on pages still missing it can loop, and the game drops a held thread after ~40 s
+constexpr unsigned kCallSeconds = 2, kTraceCallSeconds = 600;
 
 struct Page {
     uint64_t live, unreadable;
