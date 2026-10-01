@@ -15,5 +15,8 @@ void nmStep(uint64_t engine, float dt);
 // 0x2112c50(ragdoll inst [ped+0x1430], message name, parameters): GTA's message to the inst's agent, through the
 // dispatcher 0x2169fc0 to the handler of the message's reflection entry.
 void nmPost(uint64_t inst, uint64_t name, uint64_t params);
+// 0x2112cc0(ragdoll inst, skeleton): each part's animated matrix into the agent's current incoming transforms (from
+// CPed ProcessPhysics).
+void nmIncoming(uint64_t inst, uint64_t skeleton);
 
 }  // namespace tse::euphoria

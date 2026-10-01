@@ -4,7 +4,7 @@
   python3 engine/tools/lift.py <rva> <c++ name> <signature> [--call RVA=STMT ...] [--icall SLOT_RVA=STMT ...]
       [--global RVA=EXPR ...] [--site CALL_OR_JMP_INSN_RVA=STMT|@RVA,... ...] [--follow] [--check] [--open-sites] [--gs EXPR]
       [--stack BYTES | --rsp-arg] [--probe FUNC_RVA ...] [--executed FILE] [--qsort CMP_RVA ...]
-      [--entry RVA=NAME=SIGNATURE ...] > out.inc
+      [--entry RVA=NAME=SIGNATURE ...] [--vtables-global] > out.inc
 
 Every instruction reachable from the entry through jumps (so chunks the obfuscation scattered and chained with jmp,
 and its fake return / fake jump patterns, see function_insns) becomes one statement over a register file
@@ -31,6 +31,8 @@ followed. For trees too large to translate whole: the translation covers the rec
 --probe FUNC_RVA: before every instruction of that lifted function, call extern "C" liftProbe(rva, g, x) with the
 register file (differential debugging against a single-stepped original; not for engine builds).
 --entry RVA=NAME=SIGNATURE: another entry of the same translation (its functions lifted once with the root's).
+--vtables-global: an address taken with lea in .rdata whose first qword is a function entry (a vtable the code stores
+into objects) is the game's address G(rva), not a copy of the constant.
 --qsort CMP_RVA: a comparator the qsort import is passed (r9). Calls through the qsort import become liftQsort (Wine's
 algorithm, runtime.h) comparing with whichever of these lifted functions r9 is (any other is fatal).
 
@@ -317,6 +319,8 @@ class Lifter:
             if target in self.globals:
                 return f"reinterpret_cast<uint64_t>({self.globals[target]})"
             if self.im.section_of(target) != ".rdata":
+                return f"G({target:#x}ull)"
+            if taken and self.prog.vtables_global and is_entry(self.im, (self.im.u64(target) - BASE) % 2**64):
                 return f"G({target:#x}ull)"
             # an address taken with lea is indexed (tables): copy the RDATA_WINDOW bytes from it, not the operand size
             size = min(RDATA_WINDOW, self.im.section_end(target) - target) if taken else op.size
@@ -1137,7 +1141,7 @@ def main():
     k = 3
     while k < len(args):
         flag = args[k]
-        if flag in ("--follow", "--check", "--open-sites"):
+        if flag in ("--follow", "--check", "--open-sites", "--vtables-global"):
             setattr(prog, flag[2:].replace("-", "_"), True)
             k += 1
             continue
@@ -1265,6 +1269,7 @@ class Program:
         self.executed = None  # --executed: instruction rvas seen executing
         self.todo, self.order = [], []
         self.open_sites = False  # --open-sites: unmapped indirect calls become liftBadTarget (fatal at run time)
+        self.vtables_global = False  # --vtables-global: lea of a .rdata vtable is the game's address G(rva)
         self.check = False  # --check: report every function that does not translate, then fail
         self.caller, self.current = {}, None
 
