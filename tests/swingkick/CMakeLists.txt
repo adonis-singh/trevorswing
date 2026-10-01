@@ -10,11 +10,13 @@ add_test(NAME swingkick_motion_oracle COMMAND swingkick_motion_oracle)
 # Replay of begin vf27, step vf30 and exit vf13 on recordings with re/specs/abilities/swing_kick.spec.
 difftest(swingkick_replay replay_test.cpp)
 
-# The GTA host (gta/plugin/src/msm2host/swingkick.cpp) closed loop over the recorded no-target kicks
-# (dev/swingkick-3/4 are live-driven, not in the test set: tests/swingkick/sessions.txt).
+# The GTA host (gta/plugin/src/msm2host/swingkick.cpp) closed loop over the recorded no-target kicks: the
+# live-driven dev/swingkick-3/4 (tests/swingkick/sessions.txt) and the test set (testset/air_tricks has kicks).
 set(SK_MSM2HOST ${CMAKE_SOURCE_DIR}/gta/plugin/src/msm2host)
 add_executable(swingkick_host host_test.cpp ${SK_MSM2HOST}/swingkick.cpp)
 target_include_directories(swingkick_host PRIVATE ${SK_MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(swingkick_host PRIVATE msm2port tsrec)
 add_test(NAME swingkick_host COMMAND swingkick_host ${TS_RECORDINGS_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/sessions.txt
+         ${CMAKE_SOURCE_DIR}/data/gta/tuning/swing_kick.tssk)
+add_test(NAME swingkick_host_testset COMMAND swingkick_host ${TS_RECORDINGS_DIR} ${TS_TESTSET}
          ${CMAKE_SOURCE_DIR}/data/gta/tuning/swing_kick.tssk)
