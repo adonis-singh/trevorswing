@@ -57,6 +57,7 @@ Cache::Cache(const std::string& dir)
       textures(dir + "/textures.tsc"),
       collision(dir + "/collision.tsc"),
       timecycle(dir + "/timecycle.tsc"),
-      heightmap(dir + "/heightmap.tsc") {}
+      heightmap(dir + "/heightmap.tsc"),
+      fxtextures(dir + "/fxtextures.tsc") {}
 
 }  // namespace tse

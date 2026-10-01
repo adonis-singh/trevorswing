@@ -90,6 +90,7 @@ namespace DF {
 constexpr uint32_t AlphaTest = 1, Decal = 2, Tint0 = 4, Tint1 = 8, Cpv = 16, SpecParams = 64, Emissive = 128, EmissiveNight = 256, Tree = 512, TreeLod = 1024;
 }
 constexpr uint32_t kNoTex = 0xFFFFFFFFu;
+constexpr uint32_t kFxCloudNoise = 0;  // fxtextures.tsc order (engine/importer/FxTextures.cs)
 
 // engine/shaders/globals.glsl
 struct Globals {
@@ -115,6 +116,7 @@ struct Globals {
     Vec4f zenithColor, zenithTransitionColor, zenithConstants;
     Vec4f sunColorHdr, sunConstants;
     Vec4f skyParams, skySunDir;
+    Vec4f cloudShadowParams, fogShadowParams;
 };
 
 // Opaque also covers alpha-clipped materials. ShadowProxy materials are drawn only into the shadow maps.
@@ -175,6 +177,7 @@ struct Renderer::Impl {
     std::vector<MatInfo> mats;
     SceneLights sceneLights;
     uint32_t lightFalloffVar, lodlightRangeVar;
+    uint32_t cloudDensityVar, cloudSoftnessVar, cloudOpacityVar, fogShadowAmountVar, fogShadowFalloffVar, fogShadowBaseVar;
 
     vk::Context ctx;
     Streamer streamer;
@@ -202,6 +205,12 @@ struct Renderer::Impl {
           sceneLights(c),
           lightFalloffVar(timecycle.var("light_falloff_mult")),
           lodlightRangeVar(timecycle.var("lodlight_range_mult")),
+          cloudDensityVar(timecycle.var("cloud_shadow_density")),
+          cloudSoftnessVar(timecycle.var("cloud_shadow_softness")),
+          cloudOpacityVar(timecycle.var("cloud_shadow_opacity")),
+          fogShadowAmountVar(timecycle.var("fog_shadow_amount")),
+          fogShadowFalloffVar(timecycle.var("fog_shadow_falloff")),
+          fogShadowBaseVar(timecycle.var("fog_shadow_base_height")),
           streamer(ctx, c, StreamBudget{}) {
         classifyMaterials();
         globalsBuf = ctx.buffer(sizeof(Globals), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
@@ -669,6 +678,22 @@ struct Renderer::Impl {
         return a;
     }
 
+    // Constants of the CSM_ST_CLOUDS resolve. gCSMSmoothStepTexture is drawn by fn_42f890 with PS_SmoothStep over
+    // u 0..1: smoothstep from 2 density - 0.5 - softness / 2 to + softness, lerped from the quad colour's green,
+    // int((1 - opacity) * 255) / 255, to 1, then ^2.2; the shader evaluates that curve instead of sampling a texture.
+    // gCSMShadowParams.w = fmod(2 (h + m / 60 + s / 3600) / 24, 1) (fn_426bb0); gCSMShaderVars_shared[3] from the
+    // fog_shadow_* variables (fn_42cf70, fn_42a270 0x42c1e5).
+    void cloudShadows(Globals& g, const TimecycleFrame& tf, const Conditions& c) {
+        float density = tf.kf[cloudDensityVar], softness = tf.kf[cloudSoftnessVar], opacity = tf.kf[cloudOpacityVar];
+        float mid = density + density - 0.5f, half = softness * 0.5f;
+        int floor8 = std::clamp(static_cast<int>((1.0f - opacity) * 255.0f), 0, 255);
+        float t = ((static_cast<float>(c.hour) + static_cast<float>(c.minute) / 60.0f) + static_cast<float>(c.second) / 3600.0f) / 24.0f;
+        g.cloudShadowParams = {mid - half, mid + half, static_cast<float>(floor8) / 255.0f, std::fmod(t + t, 1.0f)};
+        float a = -1.0f / tf.kf[fogShadowFalloffVar];
+        g.fogShadowParams = {a, 1.0f - tf.kf[fogShadowBaseVar] * a, tf.kf[fogShadowAmountVar],
+                             static_cast<float>(streamer.fxTexture(kFxCloudNoise))};
+    }
+
     RenderStats render(const Camera& cam, const Conditions& cond, const std::string& png, std::span<const SkinnedMesh> meshes) {
         uint32_t W = cam.width * kSupersample, H = cam.height * kSupersample;
         Conditions c = cond;
@@ -677,6 +702,8 @@ struct Renderer::Impl {
         TimecycleFrame tf = timecycle.update(c);
         LightingConstants L = lightingConstants(timecycle, tf, c);
         Globals g = globals(cam, L, W, H);
+        streamer.beginFrame();
+        cloudShadows(g, tf, c);
         Cascades cs = fitCascades(g, L.gDirectionalLight);
         std::memcpy(globalsBuf.mapped, &g, sizeof(g));
         StreamStats before = streamer.stats();
@@ -692,7 +719,6 @@ struct Renderer::Impl {
         const std::vector<DeferredLight>& lights = lightList.lights;
         uint64_t tris = 0;
         uint32_t drawnEntities = 0;
-        streamer.beginFrame();
         for (uint32_t ei : visible) {
             const auto& e = world.entities[ei];
             const auto& a = world.archetypes[e.archetype];

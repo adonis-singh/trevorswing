@@ -92,6 +92,26 @@ def lod_lights():
             "tc_falloff_lodrange": floats(peek("[img+0x481c8c0]+0x68c", 8))}
 
 
+def sun_csm():
+    """Render frame [0x14481c8c0]: +0x6c0 directional colour, +0x6d0 sun, +0x6e0 moon, +0x6f0 light direction,
+    +0x700 intensity, +0x710/0x714 sun/moon weight; cloud_shadow_density/softness/opacity (code index 290..292, +0x488)
+    and fog_shadow_amount/falloff/base_height (372..374, +0x5d0). Clock 0x144712880 (h, m, s). CSM object 0x143aa70b0:
+    technique setting +0xfb4, buffer index +0x6210, per buffer (index ^ 1) * 0x1610: technique +0x2b94, shared[3]
+    source +0x1610; fog shadow copy +0x550..+0x560, cloud texture +0x5c0."""
+    csm = 0x3aa70b0
+    buf = struct.unpack("<i", peek(f"img+{hex(csm + 0x6210)}", 4))[0]
+    off = (buf ^ 1) * 0x1610
+    return {"frame_6c0": floats(peek("[img+0x481c8c0]+0x6c0", 0x58)),
+            "cloud_shadow": floats(peek("[img+0x481c8c0]+0x488", 12)),
+            "fog_shadow": floats(peek("[img+0x481c8c0]+0x5d0", 12)),
+            "clock": list(struct.unpack("<3i", peek("img+0x4712880", 12))),
+            "technique_setting": struct.unpack("<i", peek(f"img+{hex(csm + 0xfb4)}", 4))[0],
+            "buffer": buf, "technique": struct.unpack("<i", peek(f"img+{hex(csm + off + 0x2b94)}", 4))[0],
+            "shared3": floats(peek(f"img+{hex(csm + off + 0x1610)}", 16)),
+            "fog_copy_550": floats(peek(f"img+{hex(csm + 0x550)}", 16)),
+            "cloud_texture": hex(struct.unpack("<Q", peek(f"img+{hex(csm + 0x5c0)}", 8))[0])}
+
+
 def read_cameras():
     cams = {}
     for line in CAMERAS.read_text().splitlines():
@@ -139,7 +159,7 @@ def session(shots, out):
         shot = {"camera": name, "time": hhmm, "weather": w, "clock": clock, "oracle_cam": r,
                 "region_weights": floats(peek("img+0x4819f80", 8)), "region_boxes": struct.unpack("<i", peek("img+0x4819f80+0x870", 4))[0],
                 "timer_ms": struct.unpack("<I", peek("img+0x2a7dd30", 4))[0], "light_count": n, "lights": lights,
-                "lod_lights": lod_lights()}
+                "lod_lights": lod_lights(), "sun": sun_csm()}
         print(f"{s}: {n} lights, lod lights {shot['lod_lights']['counts']}, region {shot['region_weights']}, "
               f"boxes {shot['region_boxes']}", flush=True)
         record["shots"].append(shot)

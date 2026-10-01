@@ -35,6 +35,12 @@ layout(std140, set = 0, binding = 0) uniform Globals {
     vec4 sunColorHdr, sunConstants;
     vec4 skyParams;             // x hdrIntensity, y horizonLevel
     vec4 skySunDir;             // xyz timecycle sun direction (sunPosition = skySunDir * 20000 + dome centre)
+    // cloud shadows of the CSM_ST_CLOUDS resolve: x smoothstep start, y end, z unclouded-to-clouded floor
+    // (gCSMSmoothStepTexture), w gCSMShadowParams.w (u offset of cloudnoise)
+    vec4 cloudShadowParams;
+    // gCSMShaderVars_shared[3]: x -1 / fog_shadow_falloff, y 1 + fog_shadow_base_height / falloff, z fog_shadow_amount;
+    // w bindless slot of cloudnoise
+    vec4 fogShadowParams;
 } G;
 
 // Exposure written by exposure.comp (PS_CalculateExposure): x = exp2(ev), y = ev, z = target ev, w = scene luminance.

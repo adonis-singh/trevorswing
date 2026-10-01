@@ -1,13 +1,17 @@
 #version 460
 #extension GL_EXT_samplerless_texture_functions : require
-// Sun shadow resolve into GBuffer2.a, following GTA V Enhanced PS_ShadowRender_CSM_ST_POISSON16_RPDB_GNORM
-// (fxdb 10099): cascade chosen as the first whose shadow-space x and y are inside the cascade minus a margin,
+#extension GL_EXT_nonuniform_qualifier : require
+// Sun shadow resolve into GBuffer2.a, following GTA V Enhanced PS_ShadowRender_CSM_ST_CLOUDS_POISSON16_RPDB_GNORM
+// (fxdb 10109): cascade chosen as the first whose shadow-space x and y are inside the cascade minus a margin,
 // 4 cascades stacked vertically in one atlas, 16 Poisson taps of a bilinear depth comparison, fade at the outer
-// edge of the last cascade and with distance, result squared. Not reproduced: the receiver plane depth bias
-// (a raster slope bias is used instead), the per-pixel dither of the cascade margin, particle and cloud shadows,
-// screen-space contact shadows (off in this game configuration: lights.screenshadow.numSamples = 0).
+// edge of the last cascade and with distance, result squared; times the cloud shadow (cloudnoise green at world
+// xy / 3500, through the gCSMSmoothStepTexture curve) and the fog shadow height term. Not reproduced: the receiver
+// plane depth bias (a raster slope bias is used instead), the per-pixel dither of the cascade margin, particle
+// shadows, screen-space contact shadows (off in this game configuration: lights.screenshadow.numSamples = 0).
 #include "globals.glsl"
 
+layout(set = 0, binding = 2) uniform sampler samp;
+layout(set = 1, binding = 0) uniform texture2D textures[];
 layout(set = 2, binding = 4) uniform texture2D depthTex;
 layout(set = 2, binding = 6) uniform texture2D shadowAtlas;
 layout(set = 0, binding = 4) uniform samplerShadow shadowSamp;
@@ -49,5 +53,12 @@ void main() {
     float dist = clamp((viewZ - G.shadowParams.z) / (G.shadowParams.w - G.shadowParams.z), 0.0, 1.0);
     float fade = edge * dist;
     float s = fade + sum * 0.0625;
-    outGb2 = vec4(0.0, 0.0, 0.0, clamp(s * s, 0.0, 1.0));
+
+    float cloud = texture(sampler2D(textures[uint(G.fogShadowParams.w)], samp), vec2(wp.x * (1.0 / 3500.0) - G.cloudShadowParams.w,
+                                                                                    wp.y * (1.0 / 3500.0))).y;
+    float t = clamp((cloud - G.cloudShadowParams.x) / (G.cloudShadowParams.y - G.cloudShadowParams.x), 0.0, 1.0);
+    float st = t * t * (3.0 - 2.0 * t);
+    float clouds = exp2(log2((1.0 - st) * G.cloudShadowParams.z + st) * 2.2);
+    float height = 1.0 - G.fogShadowParams.z * sqrt(clamp(G.fogShadowParams.x * wp.z + G.fogShadowParams.y, 0.0, 1.0));
+    outGb2 = vec4(0.0, 0.0, 0.0, clamp(s * s, 0.0, 1.0) * height * clouds);
 }

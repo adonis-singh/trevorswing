@@ -1,0 +1,45 @@
+using System;
+using CodeWalker.GameFiles;
+
+// Textures the renderer binds by name rather than through a material: cloudnoise (gCSMCloudTexture, the cloud shadow
+// map fn_426470 looks up for cascadeshadows) and distant_light (LOD light sprites), both from x64/textures/graphics.ytd.
+// Same layout as textures.tsc ("textures" fmt::Texture, "texdata"), in the order of Names.
+sealed class FxTextureImport
+{
+    public static readonly string[] Names = { "cloudnoise", "distant_light" };
+    readonly string path;
+    public FxTextureImport(string path) { this.path = path; }
+
+    public void Run()
+    {
+        const string rel = "update\\update.rpf\\x64\\textures\\graphics.ytd";
+        var entry = Program.Rpf.GetEntry(rel) as RpfFileEntry ?? throw new Exception("missing " + rel);
+        var ytd = Program.Rpf.GetFile<YtdFile>(entry) ?? throw new Exception("cannot load " + rel);
+        var f = new CacheFile(path);
+        var tex = f.Add("textures", 64);
+        var texdata = f.Add("texdata", 1);
+        long bytes = 0;
+        foreach (var name in Names)
+        {
+            var t = ytd.TextureDict.Lookup(JenkHash.GenHash(name)) ?? throw new Exception(name + " not in " + rel);
+            var fmt = t.G9_Format;
+            uint vk = DrawableImport.VkFormat(fmt, out var swz);
+            if (vk == 0) throw new Exception($"{name}: unsupported format {fmt}");
+            if (t.Depth != 1 || t.G9_Dimension != TextureDimensionG9.Texture2D) throw new Exception($"{name}: not 2D");
+            long size = 0;
+            for (int m = 0; m < t.Levels; m++) size += DrawableImport.MipBytes(fmt, Math.Max(1, t.Width >> m), Math.Max(1, t.Height >> m));
+            var data = t.Data.FullData;
+            if (data.Length < size) throw new Exception($"{name}: data {data.Length} < {size}");
+            tex.U(t.NameHash); tex.U(f.Str.Get(t.Name)); tex.U(JenkHash.GenHash(rel.ToLowerInvariant())); tex.U(f.Str.Get(rel));
+            tex.U(vk); tex.U((uint)fmt); tex.U(swz);
+            tex.U(t.Width); tex.U(t.Height); tex.U(t.Levels); tex.U((uint)t.Usage); tex.U(0);
+            tex.W.Write((ulong)bytes); tex.W.Write((ulong)size);
+            tex.End();
+            texdata.W.Write(data, 0, (int)size);
+            bytes += size;
+            texdata.Count = bytes;
+            Program.Log($"{name}: {fmt} {t.Width}x{t.Height} {t.Levels} mips");
+        }
+        f.Finish();
+    }
+}

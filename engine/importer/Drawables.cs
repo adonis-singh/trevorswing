@@ -64,7 +64,7 @@ sealed class DrawableImport
         return l;
     }
 
-    static uint VkFormat(TextureFormatG9 f, out uint swizzle)
+    internal static uint VkFormat(TextureFormatG9 f, out uint swizzle)
     {
         swizzle = 0;
         switch (f)
@@ -101,7 +101,7 @@ sealed class DrawableImport
         }
     }
 
-    static long MipBytes(TextureFormatG9 f, int w, int h)
+    internal static long MipBytes(TextureFormatG9 f, int w, int h)
     {
         uint bs = TextureBase.GetBlockStride(f), bp = TextureBase.GetBlockPixelCount(f);
         long bx = Math.Max(1, (w + bp - 1) / bp), by = Math.Max(1, (h + bp - 1) / bp);

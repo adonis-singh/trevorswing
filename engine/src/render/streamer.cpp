@@ -72,7 +72,9 @@ Streamer::Streamer(vk::Context& ctx, const Cache& cache, StreamBudget budget)
       vertices_(cache.drawables.get<fmt::Vertex>("vertices")),
       indices_(cache.drawables.get<uint16_t>("indices")),
       textures_(cache.textures.get<fmt::Texture>("textures")),
+      fxTextures_(cache.fxtextures.get<fmt::Texture>("textures")),
       texdata_(cache.textures.bytes("texdata")),
+      fxTexdata_(cache.fxtextures.bytes("texdata")),
       vRanges_(budget.vertexBytes / sizeof(fmt::Vertex)),
       iRanges_(budget.indexBytes / 2) {
     vbuf_ = ctx.buffer(budget.vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
@@ -140,6 +142,8 @@ uint32_t Streamer::texture(uint32_t t) {
     it->second.lastUse = frame_;
     return it->second.slot;
 }
+
+uint32_t Streamer::fxTexture(uint32_t t) { return texture(t | kFxKey); }
 
 template <class Map>
 bool Streamer::evictOne(Map& m) {
@@ -235,10 +239,12 @@ void Streamer::loadDrawable(uint32_t key, GeomEntry& e) {
     drawableLoads_++;
 }
 
-void Streamer::loadTexture(uint32_t ti, TexEntry& e) {
-    const auto& t = textures_[ti];
+void Streamer::loadTexture(uint32_t key, TexEntry& e) {
+    bool fx = key & kFxKey;
+    const CacheFile& file = fx ? cache_.fxtextures : cache_.textures;
+    const auto& t = (fx ? fxTextures_ : textures_)[key & ~kFxKey];
     uint32_t maxMips = 1 + static_cast<uint32_t>(std::floor(std::log2(std::max(t.width, t.height))));
-    if (t.mips > maxMips) fatal(std::string("texture ") + cache_.textures.str(t.name) + " has too many mips");
+    if (t.mips > maxMips) fatal(std::string("texture ") + file.str(t.name) + " has too many mips");
     while (textureBytes_ + t.size > budget_.textureBytes)
         if (!evictOne(tex_)) fatal("texture budget exhausted by the current frame");
     if (freeSlots_.empty()) fatal("out of bindless texture slots");
@@ -251,9 +257,9 @@ void Streamer::loadTexture(uint32_t ti, TexEntry& e) {
     freeSlots_.pop_back();
 
     uint64_t so;
-    const uint8_t* src = texdata_.data() + t.offset;
+    const uint8_t* src = (fx ? fxTexdata_ : texdata_).data() + t.offset;
     std::memcpy(stage(t.size, so), src, t.size);
-    cache_.textures.release(src, t.size);
+    file.release(src, t.size);
     std::vector<VkBufferImageCopy> regions;
     uint64_t off = so;
     bool bc = isBlockCompressed(t.vkFormat);
@@ -266,7 +272,7 @@ void Streamer::loadTexture(uint32_t ti, TexEntry& e) {
         regions.push_back(r);
         off += bc ? uint64_t((w + 3) / 4) * ((h + 3) / 4) * blockBytes(t.vkFormat) : uint64_t(w) * h * pixelBytes(t.vkFormat);
     }
-    if (off - so != t.size) fatal(std::string("texture ") + cache_.textures.str(t.name) + " mip sizes do not add up");
+    if (off - so != t.size) fatal(std::string("texture ") + file.str(t.name) + " mip sizes do not add up");
     vk::transition(cb_, e.image.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                    VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     vkCmdCopyBufferToImage(cb_, staging_.buf, e.image.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, static_cast<uint32_t>(regions.size()), regions.data());

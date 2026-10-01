@@ -26,6 +26,7 @@ translation). World space is GTA's: metres, Z up, right-handed.
 | `world.tsc` | `ymaps` (64), `archetypes` (96), `entities` (92), `tcmods` (52) |
 | `drawables.tsc` | `drawables` (96), `models` (64), `geoms` (48), `materials` (32), `params` (28), `values` (16, float4), `vertices` (48), `indices` (2, u16) |
 | `textures.tsc` | `textures` (64), `texdata` (bytes) |
+| `fxtextures.tsc` | `textures` (64), `texdata` (bytes) |
 | `collision.tsc` | `bounds` (60), `parts` (112), `polys` (32), `verts` (12, float3), `materialnames` (4, string per BoundsMaterialType index) |
 | `timecycle.tsc` | `samples` (16), `regions` (4), `tcvars` (4), `weathers` (24), `weatherfields` (8), `tcvalues` (4), `mods` (24), `modvalues` (12), `visual` (12), `visualvalues` (4), `xmlkv` (8) |
 | `heightmap.tsc` | `grid` (32), `minheights` (1) |
@@ -72,6 +73,9 @@ translation). World space is GTA's: metres, Z up, right-handed.
   `rage::sga::BufferFormat`, component swizzle (four `VkComponentSwizzle` bytes, 0 = identity; A8 is stored as
   R8 with swizzle 0,0,0,R), width, height, mip count, usage, and the byte range in `texdata`. Mips are
   consecutive from largest, each with D3D pitch (BC formats in 4x4 blocks).
+- `fxtextures.tsc` has the same two sections, with the engine-global textures the renderer reads by index from
+  `update\update.rpf\x64\textures\graphics.ytd`: 0 `cloudnoise` (cloud shadows), 1 `distant_light` (LOD light
+  sprites).
 
 ## Collision
 
