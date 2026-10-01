@@ -178,8 +178,8 @@ public:
     Vec3 StickWorldDir(float) override { return f_.stickDir; }
     Mat4 CameraMatrix() override { return f_.camera; }
     Vec3 StickTurn(const Vec3& dir, const Mat4& cam) override;
-    void StickOverride(Vec3*) override {}  // 0x145e9d0: input unchanged on every test-set call
-    void Track(const Vec3&, Vec3*, float*) override {}  // 0xf31190: unchanged on every test-set call
+    void StickOverride(Vec3*) override {}  // 0x145e9d0: HeroInputWorldLockToAngle, a volume Los Santos has none of
+    void Track(const Vec3&, Vec3*, float*) override {}  // 0xf31190: unchanged outside MSM2's traversal volumes
     void CameraAirVel(const Vec3&) override {}
     uint64_t Platform() override { return 0; }
     uint64_t PlatformRef() override { return 0; }
@@ -190,7 +190,7 @@ public:
     void Target367(Vec3*) override {}  // STAND-IN: fall assist component 0xf14c70 (moves res on 3 test-set frames)
     bool TrackerGravityOn() override;
     float TrackerGravity() override;
-    void FacingUpdate(const Vec3&, Vec3*, bool) override {}  // 0xf31e30: unchanged on every test-set call
+    void FacingUpdate(const Vec3&, Vec3*, bool) override {}  // 0xf31e30: unchanged outside MSM2's traversal volumes
     bool FacingOverride() override { return false; }
     void MsgSet(uint32_t key, const void* v, uint32_t size) override;
     void MsgSend() override {}
@@ -205,7 +205,7 @@ public:
     bool TypeKeepsDir(uint32_t) override { return false; }
     bool HasEnvironment() override { return true; }
     Vec3 EnvVel(const Vec3&, const Vec3&) override { return {0, 0, 0}; }  // 0x145d7f0: zero on every test-set call
-    Vec3 EnvDisp(const Vec3&, const Vec3& d) override { return d; }      // 0x145e2e0: unchanged on every call
+    Vec3 EnvDisp(const Vec3&, const Vec3& d) override { return d; }  // 0x145e2e0: PlanarTraversalDeflectorVolume, none in Los Santos
     uint32_t MoverMode() override { return 2; }  // STAND-IN: MoverStandard vf18 (2 on most Fall calls)
     const msm2::state::AirMotionProc& Proc() override {
         return *reinterpret_cast<const msm2::state::AirMotionProc*>(proc_);

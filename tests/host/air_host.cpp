@@ -7,7 +7,7 @@
 // anim entity, tracker speed scale and gravity, mover mode, turn scale, the re-zip count 0x1161fd0 and the fall
 // assist component 0xf14c70). The driver post-state, the facing blend
 // global and the displacement and facing of the update message must match MSM2. Calls in situations the host does
-// not enter (moving platform, air combat handle) are counted, not compared. Separately counted: whether the
+// not enter (moving platform, air combat handle, MSM2's deflector and input-lock volumes) are counted, not compared. Separately counted: whether the
 // host's snapshot (data/gta/tuning/<x>.tsair) matches the configs and globals MSM2 used on each call. The
 // terminal speed is the host's tracker update (port/tracker) run from the value MSM2 read the frame before.
 //
@@ -388,9 +388,11 @@ int main(int argc, char** argv) {
         auto b = answersBefore.find(env.type + what);
         return n != answerDiff.end() && (b == answersBefore.end() || b->second != n->second);
       };
-      // The host has no moving platforms and no air combat.
+      // The host has no moving platforms, no air combat and none of MSM2's traversal volumes.
       const char* unhosted = answerChanged("Platform 0x35135e0 (nonzero)")    ? "MSM2 on a moving platform"
                              : answerChanged("HasVertical 0x29bd7b0")          ? "Fall with an AirCombatMotion handle (+0x3bc)"
+                             : answerChanged("EnvDisp 0x145e2e0")              ? "MSM2 in a PlanarTraversalDeflectorVolume"
+                             : answerChanged("StickOverride 0x145e9d0")        ? "MSM2 in a HeroInputWorldLockToAngle volume"
                                                                                : nullptr;
       if (unhosted) {
         unanswered[std::string("not compared: ") + unhosted]++;
