@@ -11,6 +11,7 @@ using SharpDX;
 // Usage: tsimport <gta_dir> <out_dir> <xmin> <xmax> <ymin> <ymax> <exe_dump> <outfit.json>
 //        (outfit.json: the player ped and its components, engine/tools/gta_outfit.py; writes peds.tsc too)
 //        tsimport --timecycle <gta_dir> <out_dir> <exe_dump>   (rewrites timecycle.tsc only)
+//        tsimport --paths <gta_dir> <out_dir>                  (writes paths.tsc only)
 static class Program
 {
     public static GameFileCache Gfc;
@@ -175,6 +176,18 @@ static class Program
             ci.Finish();
             Rep.Write(Path.Combine(args[2], "import_report_clips.json"));
             Log("clips written");
+            return 0;
+        }
+        if (args[0] == "--paths")
+        {
+            // tsimport --paths <gta_dir> <out_dir>: writes <out_dir>/paths.tsc (every nodes<area>.ynd).
+            Init(args[1]);
+            Directory.CreateDirectory(args[2]);
+            var pi = new PathsImport(Path.Combine(args[2], "paths.tsc"));
+            pi.Run();
+            pi.Finish();
+            Rep.Write(Path.Combine(args[2], "import_report_paths.json"));
+            Log("paths written");
             return 0;
         }
         if (args[0] == "--timecycle")

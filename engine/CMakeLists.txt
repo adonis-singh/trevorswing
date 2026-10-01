@@ -50,12 +50,23 @@ target_link_libraries(tse_clip_oracle tse_core)
 add_test(NAME clip_oracle COMMAND tse_clip_oracle ${CMAKE_SOURCE_DIR}/data/engine/cache/clips.tsc
          ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 
+# Traffic and population: GTA's path nodes (paths.tsc) and the AI over them.
+add_library(tse_traffic STATIC src/traffic/paths.cpp)
+target_link_libraries(tse_traffic PUBLIC tse_core)
+target_compile_options(tse_traffic PRIVATE -msse4.1)
+# Path queries vs GTA5_Enhanced's code (mapped runtime dump): data/engine/cache/paths.tsc, data/gta-re dump.
+add_executable(tse_paths_oracle tests/paths_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_paths_oracle tse_traffic)
+add_test(NAME paths_oracle COMMAND tse_paths_oracle ${CMAKE_SOURCE_DIR}/data/engine/cache/paths.tsc
+         ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+
 # Traversal host and game loop: the ported MSM2 traversal (msm2port) behind the plugin's host interface
 # (gta/plugin/src/msm2host, the files without GTA natives), over the engine's world.
 set(TSE_MSM2HOST ${CMAKE_CURRENT_SOURCE_DIR}/../gta/plugin/src/msm2host)
 add_library(tse_traversal STATIC src/traversal/engine_world.cpp ${TSE_MSM2HOST}/volume_index.cpp ${TSE_MSM2HOST}/air.cpp
                                  ${TSE_MSM2HOST}/ported.cpp ${TSE_MSM2HOST}/swing_anim_standin.cpp
-                                 ${TSE_MSM2HOST}/hunter.cpp ${TSE_MSM2HOST}/dropoff.cpp ${TSE_MSM2HOST}/attach_world.cpp ${TSE_MSM2HOST}/padfile.cpp)
+                                 ${TSE_MSM2HOST}/hunter.cpp ${TSE_MSM2HOST}/dropoff.cpp ${TSE_MSM2HOST}/attach_world.cpp ${TSE_MSM2HOST}/padfile.cpp
+                                 ${TSE_MSM2HOST}/zip.cpp)
 target_include_directories(tse_traversal PUBLIC src/traversal ${TSE_MSM2HOST} ${CMAKE_CURRENT_SOURCE_DIR}/../volumes/runtime
                                                 ${CMAKE_CURRENT_SOURCE_DIR}/../port)
 target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)
