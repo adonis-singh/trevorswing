@@ -77,3 +77,19 @@
   recording has wrx_movervel; dev/wallrun-dev2 (first recording with them) is queued on the MSM2 lock.
 - The AnimReset call was the ability lock (IndexLockComponent::vf10 0x33cf040); renamed AbilityLock.
 
+
+## 2026-10-01 05:20 — CheckTransitions 0x1422150
+
+- port/wallrun/transitions.cpp (7cd6d40): CheckTransitions against WallRunExits (the 18 HeroTransitionManager
+  slots, lane jumps, ledge check, jump button, probe collection, the corner hook / idle / portal requests).
+  Lane jumps 0x1414990/0x1414cb0 and the ledge check 0x1427930 are still calls. Notes in docs/re/wallrun.md.
+- wallrun_oracle CheckTransitions loop: 40,000 random cases near every threshold, 10% forced onto the
+  over-the-top path. Both sides log every call with its arguments (driver pointers as offsets, other pointers by
+  value) and get the same answers; compared: return value, driver bytes, call logs, probe. 21,759 leave; corner
+  hook 2,022, idle 2,071, portal 2,526 requests; third jump tried 5,217. Total 2,093,334 checks, 0 mismatches.
+- Mutations: 74 of 78 caught. Survivors are equivalent: three swap the operands of one float add; dropping
+  `!f42c` from the long-run jump does nothing because long_run needs f234 > 0.2, which only grows on the ledge
+  path, which needs !f42c.
+- wallrun.spec: wr_ct dumps (driver, W+0x11b0, tm +0x7c0, mover +0x6e0, dt), 18 slot hooks wrx_tm_*, lane jumps,
+  ledge check, button, collection, idle setters, 0x1148a40, request transition; all limited to calls from
+  0x1422150. Replay of CheckTransitions waits for a recording with these hooks.

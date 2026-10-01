@@ -105,6 +105,39 @@ The request is WallRunEnterRequest (0x78 bytes, layout in port/wallrun/gen_layou
 - Wall info +0x3bc (from normal, vel_dir) < 0.2 sets timer220 = 0.75, timer224 = 0.2. The ability lock is taken
   again at the end.
 
+## CheckTransitions 0x1422150(this) (ported, port/wallrun/transitions.cpp)
+
+Returns true when it left the state. tm = HeroTransitionManager `[this+0x110]` (vtable 0x542ebe0); the
+transitions are its slots (WallRunExits in wallrun.h lists slot, RVA and arguments). "Leave" below sets
+exit_blend (+0x270) = 0 before returning true.
+
+1. locked = 0x1138980 (tm +0x7ff bit 5), up_half = vel_dir.y > 0.5. base_ok is false when f2f2 is clear, the anim
+   stage is 1 or 4 and TimeInPhase < anim_range3.
+2. Probe collection 0xf4fd90 (W+0x11b0..+0x1240); top = W+0x1224 - Position.y when vel_dir.y > 0.71, W+0x1240
+   and no side step; near_top = top < 2.5.
+3. Over-the-top check (top_exit): (TimeInState > 0.4 and a fresh stick, or near_top), timer238 and reverse_time
+   below 1e-4; f22a or sets dist_check. The volume up speed (0x145f0e0) > 0 cancels it.
+4. Mover velocity with platform; Swim +0x700 when vel_dir.y < -1e-4; WallRunJump +0x5e8 (Leave).
+5. If base_ok: lane jump driver vf+0xb8 0x1414990, dodge vf+0xc0 0x1414cb0, Leap +0x5d0 when up_half (Leave),
+   PointLaunch +0x400.
+6. Vent +0x3f8(4 * normal) and Jump +0x2c0(.., 0, 0) when base_ok (exit_blend 0.4, jump_exit +0x22d = 1);
+   AnimToVaultable +0x618.
+7. dist_check: within 0.5 s, tm +0x7c0 bit 25 clear and HeadOn: corner hook request (0xb25d9a0, ctor 0x1415c90,
+   point/dir/vel_dir/camera XZ, f54 = 15; Leave). CornerSling +0x5d8 (vel_dir.y < 0.8, no action latch, mid =
+   world mean of l398/l3a4; Leave), else Jump(1, 0) with exit_blend 0.15.
+8. Unlocked: Run +0x70 / Idle +0x68 when not up_half, mover +0x6e0 < 0.2 and TimeInState > 0.1; slot +0x7a0(w374).
+9. TopMount +0x5f0 (low = top < 6, exit_blend 0.15), ToLedge +0x5f8, AnimToWallRun +0x630, FallReact +0x638
+   (Leave), Tunnel +0x450. On the ledge path the ledge check 0x1427930, then f234 += dt; else f234 = 0.
+10. Jump off: tap (jump button 0x1138710 when base_ok), timers (timer224 and release_time > 1e-4), long_run
+    (f234 > 0.2), or exit; Jump(1, !timers && !strong); the tap is consumed 0x11396c0; exit_blend 0.66 for a
+    tap, else 0.4.
+11. YankCollectible +0x250, WallRunMove +0x5e0(run_dist).
+12. top_exit: probe again; valid with flags 0x80, the ledge within 1.25 of the wall plane and all three slots
+    within 2: HeroStateWallRunIdle request (0xb25df00, ctor 0x1417d70; 0x14140a0/0x1417eb0 convert point, normal and
+    vel_dir to the wall entity's space; point at Position.y; Leave).
+13. Portal: HeroTraversalTargeting (0xb223dd0) with +0x15040 set and a target 0x1148a40([cache+0x258]):
+    HeroStateEnterPortal request (0xb232b60, ctor 0x11d3400; Leave).
+
 ## Wall probe object W = cache+0x290
 
 Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`
