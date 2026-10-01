@@ -507,7 +507,8 @@ struct TransitionEnv final : WingsTransitionEnv {
     comp.assign(c.begin(), c.end());
     const uint64_t vt = st::load<uint64_t>(c) - fe.img;
     if (vt == 0x5452698) return 1;              // HeroStateAirDodge
-    if (vt == 0x5454c48 || vt == 0x5446ac8) return 2;  // HeroStateFall, HeroStateJump
+    // HeroStateFall, HeroStateJump, HeroStateJumpWallGrasp (all with vf +0xe0 = 0x12dce10)
+    if (vt == 0x5454c48 || vt == 0x5446ac8 || vt == 0x5457b70) return 2;
     std::fprintf(stderr, "frame %llu: air state vtable %llx not known\n", (unsigned long long)root.frame,
                  (unsigned long long)vt);
     std::abort();
