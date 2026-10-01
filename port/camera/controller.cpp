@@ -1,6 +1,5 @@
 // FollowController (HeroCameraManager +0x3a8) camera blocks: mode blend 0xf7e8c0, output blend 0xf7fe80 and the
 // hand-off to the camera 0xf7be60 (lens FOV, mover offsets, pivot 0xf7c1c0).
-#include <array>
 #include <cstdio>
 #include <cstdlib>
 
@@ -459,17 +458,16 @@ void ModeF_Update(FollowController& c, float dt, bool active, const ModeFGame& g
 
 }  // namespace
 
+CamBlock CamBlock_Copy(const CamBlockConfig& s) {
+  return {{s.fov, s.height, s.side, s.v3, s.off_level[0], s.off_level[1], s.off_level[2], s.off_neg[0], s.off_neg[1],
+           s.off_neg[2], s.off_pos[0], s.off_pos[1], s.off_pos[2]}};
+}
+
 CamBlock CamBlock_FromConfig(const CamBlockConfig& a, const CamBlockConfig* b, float t) {
-  const CamBlockConfig& e = b ? *b : a;
   const float w = fmin_sse(fmax_sse(t, 0.0f), F(0x3f800000));
-  auto flat = [](const CamBlockConfig& s) {
-    return std::array<float, 13>{s.fov,          s.height,     s.side,       s.v3,         s.off_level[0],
-                                 s.off_level[1], s.off_level[2], s.off_neg[0], s.off_neg[1], s.off_neg[2],
-                                 s.off_pos[0],   s.off_pos[1], s.off_pos[2]};
-  };
-  const std::array<float, 13> fa = flat(a), fe = flat(e);
+  const CamBlock fa = CamBlock_Copy(a), fe = CamBlock_Copy(b ? *b : a);
   CamBlock out;
-  for (int i = 0; i < 13; ++i) out.v[i] = (fe[i] - fa[i]) * w + fa[i];
+  for (int i = 0; i < 13; ++i) out.v[i] = (fe.v[i] - fa.v[i]) * w + fa.v[i];
   return out;
 }
 
@@ -521,7 +519,7 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
   if (FollowController_ModeSelect(c, dt, g.hold, g.sel)) {
     c.blend_w = c.inited ? zero : one;
     CamBlock& b = c.mode_blocks[0];
-    b = g.b170;
+    b = CamBlock_Copy(g.configs->config(c.cfg));
     if (g.dc8_live) {
       b.v[6] = b.v[6] * c.z_scale;
       b.v[9] = b.v[9] * c.z_scale;

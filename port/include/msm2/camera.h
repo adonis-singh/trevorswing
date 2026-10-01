@@ -560,6 +560,14 @@ struct ModeFGame {
   bool heavy = false;                   // config +0x2f8 (0xb21f680 +0x68 == 2): spring gain -1, rate 1
 };
 
+// Camera configs (CamBlockConfig) by game address: the HeroConfigManager mode configs (ModeSelectGame::holder) and
+// the static default config.
+class CameraConfigs {
+public:
+  virtual ~CameraConfigs() = default;
+  virtual const CamBlockConfig& config(uint64_t addr) const = 0;
+};
+
 // Engine reads of FollowController::Update 0xf7ee30.
 struct FollowControllerGame {
   double clock_dt = 0;     // img+0xc10e6e8
@@ -569,7 +577,7 @@ struct FollowControllerGame {
   Vec3 pos;              // 0x29ba760 position, read while pos_on
   bool hold = false;     // r9b: HeroCameraManager::Update passes cm+0x1270 > 0, the other callers 0
   ModeSelectGame sel;
-  CamBlock b170;         // mode change: block 0x170 from the config (+0x30, +0x34, +0x38, +0xd0, 0x2ffe460 x3)
+  const CameraConfigs* configs = nullptr;  // mode change: block 0x170 copied from the chosen config (CamBlock_Copy)
   bool dc8_live = false; // mode change: h_db8[4] resolves
   FollowOverrideSelect ovr;
   bool q1ac = false;     // HeroCameraManager 0x105e100(cm, 0): all modules inactive
@@ -678,6 +686,9 @@ struct MoverConfigState {
 // f128 (flag, comp, else the f128 config), then mode 8, cm+0x1303, cm+0x3a0, else base.
 const CameraStickConfig* MoverConfig_Select(const MoverConfigSet& s, const MoverConfigState& st);
 
+// The block of a config as FollowController::Update copies it to +0x170 on a mode change (+0x30, +0x34, +0x38,
+// +0xd0, then the Vec3s through 0x2ffe460).
+CamBlock CamBlock_Copy(const CamBlockConfig& s);
 // 0xf7b8b0: camera block from config a toward config b (b = a when null) by clamp(t, 0, 1), per float
 // (b - a) * t + a.
 CamBlock CamBlock_FromConfig(const CamBlockConfig& a, const CamBlockConfig* b, float t);

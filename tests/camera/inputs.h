@@ -4,7 +4,9 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -627,6 +629,35 @@ struct ModeSelInputs {
   }
 };
 
+// Camera configs as the recorded mode changes copied them (fc_b170, by the chosen config ctrl.cfg): the fields
+// CamBlock_Copy reads. A config whose recorded blocks differ aborts.
+struct RecordedConfigs final : CameraConfigs {
+  std::map<uint64_t, CamBlockConfig> m;
+  const CamBlockConfig& config(uint64_t a) const override {
+    auto it = m.find(a);
+    if (it == m.end()) {
+      std::fprintf(stderr, "camera config %llx: no recorded mode change to it\n", (unsigned long long)a);
+      std::abort();
+    }
+    return it->second;
+  }
+  void add(uint64_t a, const CamBlock& b) {
+    CamBlockConfig k{};
+    k.fov = b.v[0];
+    k.height = b.v[1];
+    k.side = b.v[2];
+    k.v3 = b.v[3];
+    std::memcpy(k.off_level, &b.v[4], 12);
+    std::memcpy(k.off_neg, &b.v[7], 12);
+    std::memcpy(k.off_pos, &b.v[10], 12);
+    auto [it, fresh] = m.emplace(a, k);
+    if (!fresh && std::memcmp(&it->second, &k, sizeof k)) {
+      std::fprintf(stderr, "camera config %llx: recorded mode change blocks differ\n", (unsigned long long)a);
+      std::abort();
+    }
+  }
+};
+
 struct CtrlInputs {
   const ts::Recording& rec;
   std::vector<ts::Call> q1 = calls_if(rec, "cam_q1a8"), q2 = calls_if(rec, "cam_q1ac");
@@ -648,6 +679,7 @@ struct CtrlInputs {
   SwingInputs sin{rec};
   ModeSelInputs ms{rec};
   FollowControllerGame g;
+  RecordedConfigs cfgs;
   CamBlockConfig m1_cfg, m2_cfg_a, m2_cfg_b, m6_cfg, mf_cfg;
   // Sessions recorded before the update input hooks (the fc_load clock dump) or the mode selection hooks lack it.
   bool present = false;
@@ -666,6 +698,7 @@ struct CtrlInputs {
   std::string build(const ts::Call& c, const FollowController& ctrl) {
     static const HeroSwingCameraConfig no_cfg{};
     g = FollowControllerGame{};
+    g.configs = &cfgs;
     const ts::Call* ld = ld_h.in(rec, c);
     g.clock_dt = ts::at<double>(ld->pre_dump("clock"), 0);
     g.time_scale = ts::at<float>(ld->pre_dump("scale"), 0);
@@ -675,7 +708,7 @@ struct CtrlInputs {
     const ts::Call* k = cd.in(rec, c);
     ms.build(*k, g.sel);
     if ((k->post_regs().rax & 0xff) != 0) {
-      g.b170 = load<CamBlock>(b170.in(rec, c)->pre_dump("b"));
+      cfgs.add(load<FollowController>(k->post_dump("ctrl")).cfg, load<CamBlock>(b170.in(rec, c)->pre_dump("b")));
       g.dc8_live = dc8.in(rec, c)->pre_regs().rax != 0;
     }
     const ts::Call* o = d7.in(rec, c);
