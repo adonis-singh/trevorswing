@@ -150,7 +150,7 @@ base 0x140000000. Addresses are RVAs unless marked VA.
     dt-0 update after the task (sync_pf first=1 for d5cce08, d5ccb08 and the land sync d5cc208, which sets the new
     run clips to 0.824); the port, in that update, also runs a third first synchronizer (after entering f6f5cac4 /
     6e1b8796) whose targets are all new and moves the run clips to 0.432 before the land sync. A dt-0 update in
-    insert frames (`/tmp/gtare_test_dt0.cpp` has it) gives 26; check it on the re-recorded sessions first.
+    insert frames (`data/scratch/gta-re/dt0_update.patch`) gives 26; check it on the re-recorded sessions first.
   - gate_strafe_armed stops at 1156: CTaskSwapWeapon puts taskswapweapon.mrf in the task slot through 0x1171d30
     (caller not recorded: add the outer return [rsp+0x40] to mv_tasknet or find its helper); export and model it.
   - Recording start: sessions should begin with a fresh network (or a dump of its states) so the idle intro does
