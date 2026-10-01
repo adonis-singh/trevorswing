@@ -329,9 +329,11 @@ by the clip's root motion; no ToLedge function computes a displacement. Test set
   &q +0x38, &(0, 1, 0), null); mover [cache+0xf8] +0x154 |= 1; clip = registry 0xba9da60 of Handle_Get(graph
   +0x70); land = EntityConfig_Range(actor, clip, 0xafea2dde), 0.15 when < 0 -> +0x194; L = 0x1431c60, Linv =
   Mat4_Inverse 0x3118560(L); R = 0x28da300(clip, &R, actor transform when [actor] +0x5f == 0 else null, land,
-  bone 0xbc899af4, 0x2af4760()); +0x198..+0x1d7 = Mat4_Mul 0x31151c0 chain of InverseRigid(R), L and Linv;
-  0x28cbdd0(graph, clip, &m, 0, land) root motion over [0, land]; rate = m.trans.y (+0x18) / (R.row3.y -
-  actor y), clamped to [0.8, 1.5], 0x28ce590(graph, rate, 0).
+  bone 0xbc899af4, 0x2af4760()); M = Mul(InverseRigid(R), L), +0x198..+0x1d7 = Mul(M, Linv) (Mat4_Mul 0x31151c0,
+  this = left); 0x28cbdd0(graph, clip, &m, 0, land) root motion over [0, land]; rate = m.trans.y (+0x18) /
+  (M.row3.y - actor y), clamped to [0.8, 1.5] (NaN gives 0.8), 0x28ce590(graph, rate, 0).
+- 0x1431b00(proc, &out, t) pose at clip time t: A = Mul(+0x198, L); r = 0x28cbd60(graph, &r, +0x194, t); position
+  = r.trans through A, direction RotateVector(A row 2, r.rot), out = BasisFromDirectionPos(.., up (0, 1, 0)).
 - Processor OnExit 0x1431710: base 0x14138d0, mover +0x154 &= ~1.
 - Driver OnEnter 0x14325b0(d, q): base 0x1414180; +0x20c = 0x34d2e50(&q +0x48), +0x228 = q +0x50, +0x22c = q
   +0x54, +0x230 = 1e30 (0x7149f2ca), +0x1ec = 0, u16 +0x23d = 0x100; +0x210..+0x218 = camera vf+0x120 +0x30..+0x38,
@@ -348,6 +350,17 @@ by the clip's root motion; no ToLedge function computes a displacement. Test set
   handle, t, flag of +0x20c/+0x228/+0x22c, or +0x234/+0x238/+0x23c when +0x23d, anim 0xb0dc9441); else Fall (HTM
   +0xb0)(zero, 1, 0).
 - Driver OnExit 0x1432a30: base 0x1414280; HeroCameraManager +0x13c..+0x147 = 0; tail 0x14156a0(d, 4.0).
+- Request 0x58 bytes (ctor 0x1431860, base 0x1413b30): TransitionWallRunToLedge 0x1129840(tm, &normal, &vel_dir)
+  needs the probe's ledge record 0xf509a0(W) with +0x30 set and vel_dir.y >= 0.7; +0x38 normal, +0x44 0xd26af11c,
+  +0x48 handle of the record's entity, +0x50 record +4 (t), +0x54 record +8 (flag); RequestTransition 0xb25f6c0.
+- Driver ctor 0x1432e30 (ClassInfo 0xb25f7c0, size 0x240): +0x1d8..+0x1e8 = 0xffff, +0x1f0 = +0x20c = +0x234 = 0.
+- Update 0x1432ac0 (ClassInfo 0xb25f7c0 +0, over the drivers with batch_flags bit 0 set and bit 1 clear; not ported
+  yet): while +0x230 == 1e30 (NaN too) it becomes clip event 0x3256ed0(actor, 0x3bff28c9, 0), 100 when negative;
+  0x1433220 (5 rays from the previous frame through Coll_GetResult / CollResult_HitFlags / HitPosition / 0x2bf1960
+  normal / HitEntityId -> +0x1f4 point, +0x200 normal, +0x1f0 entity; +0x1ec from the thresholds 0.5, 1e30 and
+  0.2; then the next rays through Coll_IssueRay with 0.75, 0.7, 2.2, 5); then, until +0x23d, a LedgePathHunter
+  ([cache+0x270]) query 0xf9ede0(list 6) from L moved by -0.5 row 2 and +0.35 up (0xfa29b0 defaults, maxDy 2,
+  0.2, 5, flags +0 / +4 = 1): a hit sets +0x234 handle, +0x238 t, +0x23c flag, +0x23d = 1.
 
 ## Wall probe object W = cache+0x290
 
