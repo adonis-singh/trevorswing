@@ -87,7 +87,8 @@ HunterInput input_of(const ts::Call& c, const std::vector<const ts::Call*>& kids
 struct Stats {
   uint64_t crawlAttach = 0, crawlTrue = 0, valid = 0, validTrue = 0;
   uint64_t a = 0, b = 0, bMulti = 0, attach = 0, attachTrue = 0, results = 0, hits = 0, shapeCollects = 0, shapeHits = 0, crawl = 0,
-           fan7 = 0, side = 0, narrow = 0, platform = 0, stick = 0, creates = 0, shapeOn = 0, shapeCasts = 0;
+           fan7 = 0, side = 0, narrow = 0, platform = 0, stick = 0, creates = 0, shapeOn = 0, shapeCasts = 0,
+           externalOverride = 0;
 };
 
 int test_session(const ts::Recording& rec, const std::string& s) {
@@ -142,6 +143,13 @@ int test_session(const ts::Recording& rec, const std::string& s) {
     st.fan7 += h->on && h->fan7On;
     issue_frame(*h, w, pose);
     w.finish("batch B engine calls");
+    // wantedOverride is written outside the hunter (no [reg+0x24d4] store besides the reset 0xf5d140), on
+    // another thread, and can land between batch B's pre and post dumps; batch B neither reads nor writes it.
+    load(*post, c.post_dump("st"));
+    if (std::memcmp(&h->wantedOverride, &post->wantedOverride, sizeof(Vec3)) != 0) {
+      h->wantedOverride = post->wantedOverride;
+      st.externalOverride++;
+    }
     compare(k, *h, c.post_dump("st"), "batch B state", c.frame);
     st.shapeCasts += std::count_if(bKids[i].begin(), bKids[i].end(),
                                    [](const ts::Call* x) { return x->hook->name == "wh_shapecast"; });
@@ -210,8 +218,10 @@ int test_session(const ts::Recording& rec, const std::string& s) {
               (unsigned long long)st.bMulti, (unsigned long long)st.crawl, (unsigned long long)st.fan7,
               (unsigned long long)st.side, (unsigned long long)st.narrow, (unsigned long long)st.platform,
               (unsigned long long)st.attach, (unsigned long long)st.attachTrue);
-  std::printf("%s: shape creates %llu, shapeOn frames %llu, shape casts %llu\n", s.c_str(),
-              (unsigned long long)st.creates, (unsigned long long)st.shapeOn, (unsigned long long)st.shapeCasts);
+  std::printf("%s: shape creates %llu, shapeOn frames %llu, shape casts %llu, wantedOverride written during "
+              "batch B %llu\n",
+              s.c_str(), (unsigned long long)st.creates, (unsigned long long)st.shapeOn,
+              (unsigned long long)st.shapeCasts, (unsigned long long)st.externalOverride);
   return k.report();
 }
 
