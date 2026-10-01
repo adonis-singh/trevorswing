@@ -2,8 +2,9 @@
 
 ## Handoff
 
-State (10-01 05:10): perch targeting ported and host-verified; the ZipToPointLaunch driver side (claimed from
-launch-port at 04:03) is ported and tested; wall crawl in progress (Move motion ported and oracle-verified).
+State (10-01 05:50): perch targeting ported and host-verified; the ZipToPointLaunch driver side (claimed from
+launch-port at 04:03) is ported and tested; wall crawl in progress (Move motion, batch and phase B ported,
+oracle and replay tested).
 - Perch port: `port/launch/issue.cpp`, `port/include/msm2/launch_issue.h`: 0x10c0f70 IssueSweeps and helpers
   (0x1457040, 0x1458040, 0x10bf850, 0x10c1e40, 0xf97c90, 0x1457130/0x1457440/0x1457590/0x14578a0), 0x10c5520
   UpdateTargetChange, ResolveFrame (0x10be6c0), 0x10c5a60 SetupTargeting, 0x10c00d0 MarkupCandidates,
@@ -43,13 +44,20 @@ launch-port at 04:03) is ported and tested; wall crawl in progress (Move motion 
   0x13eec30, 0x13ef150, 0x13edb70, 0x13ed250 (`port/wallcrawl/move.cpp`, `msm2/wallcrawl.h`: MoveLocal layout,
   MoveEnv memory, MoveWorld calls). `wallcrawl_move_oracle` (tests/wallcrawl/move_oracle.cpp): 1M cases,
   0 mismatches. Commit 475f31b (with harness/hook/specs/testset/wallcrawl.spec).
-- Recordings: dev/wallcrawl-1 (abilities_ground.pad) never reached crawl; dev/wallcrawl-2 (zip_wall.pad,
-  data/tmp/rec_wc2.sh, tmux pi-rec2, log data/scratch/perch-issue/rec_wc2.log) queued.
+- Move batch 0x13ee5e0 (vf28 Clip, vf29 Displace, speed modes, 7 message fields) in `port/wallcrawl/frame.cpp`
+  (0193a3a); phase B 0x13dca40 (vf23 wall matrix, look message/target, vf20 camera fade) as templates in
+  `port/wallcrawl/base.h` for every crawl Local (24f7735). The oracle runs 0x13ee5e0 then 0x13dca40:
+  1M cases, 0 mismatches; mutation scripts data/scratch/perch-issue/mutate_{frame,base}.py.
+- `wallcrawl_move_replay` (tests/wallcrawl/move_replay.cpp) on dev/wallcrawl-3: 13 batches, 775 checks, 0
+  mismatches. The camera component's vf+0x80 is 0x1059030 while crawling; the send runs handlers that call
+  0x3093b20 again (the replay cuts the hook queues at the send).
+- Recordings: dev/wallcrawl-3 (zip_wall.pad, data/tmp/rec_wc3.sh) has the batch answer hooks; phase B answer
+  hooks (TimeSinceMessage, TimeInState, bones, fade notify, look target) are not in the spec yet.
 - Private build dir data/scratch/perch-issue/build (the shared build/ is often mid-write by others).
 
-Next: a replay test of Move on dev/wallcrawl-2 (hook wc_move_m dumps drv 0x2a8, mover, xform, +0x118, mode);
-then Move batch A 0x13ee5e0 (vf28/vf29/message), phase B 0x13dca40, base motion 0x13dbf30, CheckTransitions and
-the other states. Launch driver: wire into HostLaunch with launch-port (no answer yet).
+Next: Move OnEnter 0x13e9ff0, CheckTransitions 0x13ea460, OnExit 0x13eadf0, base motion 0x13dbf30, the Idle
+state, TransitionWallCrawlEnter 0x1122ad0, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
+launch-port wires it into HostLaunch and asks me to review.
 
 ## Notes
 
