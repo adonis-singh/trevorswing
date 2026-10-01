@@ -70,6 +70,15 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
 - Wheel +0x20a (0xea6d09) is the flags byte +0x1c of the contact's material entry [[e+0x40]+0x40*b[e+0x53]], e the
   contact in the array [r8+0x30] (0x60 apart, end [r8+0x28]) read through the iterator [r8+0x20]; vehicle.spec
   dumps the four (cmat0..3).
+- 0xea58a0 takes the contact's child bound from the same element: [[e+0x30]+0xa0+8*b[e+0x53]] (0xea5f40, 0xea5fc3;
+  e = [[rsp+0x48]], one element per call). The child keeps a pointer as two dwords, high half +0x4c, low half +0x5c
+  (rebuilt at 0xea6010, 0xea6170, 0xea6261; then [p+0x28]). vehicle.spec dumps the four children (cchild0..3);
+  [rdx+0x30] is a byte (read at 0xea5acc), not the bound.
+- ProcessControl 0xdbbf90 (CAutomobile vtable +0x490, once per frame; vehicle.spec veh_control from veh-drive-14)
+  writes, of the vehicle words that change between physics steps, +0x8 (714 of 831 calls), +0x988 (every call),
+  +0x9d4 (556), +0x9dc steer (554), +0x9e4 (8), +0xa20 (564), +0x824 (591), +0x97c, +0x984, +0x800..+0x818; the
+  collider and the wheels not at all. +0xdc, +0xa08, +0xaa4, +0xadc, +0x138c, +0x1d84 (once per frame in the step
+  loop) come from elsewhere.
 - 0xffadd0 (from 0xde16d0) walks the fragType's child array [fragType+0xc8] (fragType = cache [[ent+0x78]+0xf0]
   +0x10/+0x18/+0x20 by LOD [ent+0xb8]; group index u8 child +0x4e), static asset data the snapshot must hold.
 - Controls written by the AI (engine-traffic, docs/re-gta/traffic.md): +0x9dc steer, +0x9e4 throttle, +0x9e8 brake,
@@ -131,3 +140,12 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
   lists those pages; vehicle.spec dumps them per call: .data pages directly, heap pages by pointer paths that hold
   in several recordings (engine/tools/vehicle/page_paths.py), the driver ped [veh+0xca8] and its list
   [[ped+0x10a0]+0xbb8] (next +0x10, walked at 0xdcf280).
+- tse_vehicle_host_replay <capture> <GTA dir> <out> <recording> (engine/tests/vehicle_host_replay.cpp, the loop in
+  capture_loop.h) runs the same recorded step on engine memory: tse::mapGtaImage and the capture
+  (data/engine/vehicles/sultan.tscap from the --loop --access log, engine/tools/ped_image.py --emit), a host stack
+  and TEB; before each call its pre dumps are compared with memory and applied, as in --loop. veh-drive-13: every
+  call of every hook runs except one contact call; leaving out each hook's first call (words the capture does not
+  hold), 10,601 words differ against 11,881 in the dump-based --loop --lifted; the only ones it adds are the old
+  [rdx+0x30] dump's, caller stack inputs and fields written outside the hooks.
+- tse::GtaCapture maps each block at its address in the game process: GTA keeps pointers in forms no relocation
+  finds (the child bound's dword halves above), so only pointers into the image are relocated.
