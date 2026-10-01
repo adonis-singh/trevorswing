@@ -95,6 +95,8 @@ hook ww_strafe 1442920
 hook ww_anim 143e620
   pre  regs
   pre  this   rcx 0x838
+  pre  graph  [[rcx+0x128]+0x50]+0xa0 0x10
+  pre  g2600c4 img+0xb2600c4 1
   post this   @rcx 0x838
 hook ww_wind 143c3a0
   pre  regs
@@ -223,6 +225,7 @@ hook ww_animreq 143d2a0
   pre  this   rcx 0x838
   post regs
   post this   @rcx 0x838
+  post res    rax+0x400 4
 hook ww_dodge 1089220
   callers 143e620-143ecf8
   pre  regs
@@ -230,6 +233,7 @@ hook ww_dodge 1089220
 hook ww_dodgestart 1088d40
   callers 143e020-143e36d
   pre  regs
+  pre  dir    r9 12
   post regs
 hook ww_button 1056720
   callers 143e020-143e36d
@@ -241,6 +245,11 @@ hook ww_range 3257000
   post regs
 hook ww_stclock 3676910
   callers 143e620-143ecf8 143e500-143e54b
+  pre  regs
+  post regs
+  post clk    @rcx 8
+hook ww_1438780 1438780
+  callers 143e020-143e36d
   pre  regs
   post regs
 hook ww_graphq 28cc750
