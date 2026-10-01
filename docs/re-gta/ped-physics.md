@@ -14,7 +14,6 @@ recording spec `gta-re/hook/specs/pedphys.spec` (player ped only: `rcx == [[img+
 | 0x18eff30 | CTaskMotionPed CalcDesiredVelocity, task vf +0x248 | translated, replay waits for answers |
 | 0x1b610b0 | velocity to collider, called at 0x1b67a78 / 0x1b67e23 | translated, replay waits for recording |
 | 0x1b42d00 | CPed vf +0x370, post-simulation write-back (heading +0x560, SetMatrix 0xc435e0) | translated (16 functions), equal to the exe |
-| 0x1049a80 | simulator step: gravity and an x/y force on the collider before the integration job (below) | not read |
 | 0x10773a0 | archetype damping as a force: velocity minus +0x1c0 in the body frame, archetype +0x80/+0x90/+0xa0 (constant, linear, squared), added to +0x1e0 | in the job translation |
 | 0x1077ec0 | collider integration job (simulator worker; per collider velocity update 0x10768f0, position, orientation 0x1075d30, matrix 0x1076ce0) | translated, replay waits for recording |
 
@@ -82,9 +81,24 @@ accumulator changes. The z force ProcessPhysics leaves (950.6 N standing, the pe
 950.6 = 97 kg x 9.8 (gravity), and x/y get a force against the velocity (about -0.34 v at walking speed, larger
 while running). The integration job then sees z = 0. Nothing else in the collider changes (no contact impulse) in
 walk_stop, run_stop, sprint_stop or turns. The write-back's position (ped +0x90) equals the last job's collider
-+0x70 in every call. So on open ground the step is: ProcessPhysics, this force (not located; the job's own
-0x10773a0 adds damping too), the job, the write-back. `gta_ew_session.py` puts write watchpoints on the player
-collider's +0x1e0/+0x1e4/+0x1e8/+0x80 while walking to find the writer.
++0x70 in every call. Write watchpoints on the walking player's collider (session 08:07, `watchw`) show the
+writers: +0x1e0..+0x1e8 by ProcessPhysics (0x1077bb1 under 0x1b61b02, main thread), then on a simulator worker
+inside the job 0x1077ec0: gravity at 0x1078252 and the archetype damping 0x10773a0 (store 0x1077637, called at
+0x107826a), which is the x/y force; the velocity +0x80 by 0x1076b9e and the force cleared by 0x1076c66 (both
+under 0x1078111). pj_vel (0x10768f0) runs after both adds, so it sees them. On open ground the step is
+ProcessPhysics, the job (gravity, damping, integration), the write-back.
+
+## The physics level entries
+
+rage's level (`[img+0x44696b8]`, object array at +0x50, 0x30 bytes per object, +0x20 = instance pointer | state,
+state 0 active, 1 inactive) holds one entry per instance; the instance's index is the u16 at instance +0x18.
+ProcessPhysics (0x1b6bc90 and ActivatePhysics 0xc41c10) reads the entry of `[ped+0x30]`: when it is inactive,
+0xc41c10 wakes it in the simulator (0x107d180, which updates the broadphase through 0x1eca3e0 / 0x1ec5c90). The
+write-back (0x1b42d72) reads the entry of `[ped+0x1430]`; when that one is not active it sets ped +0x14a0 bit
+0x2000 and moves the instance (0x1ec9400). The snapshot taken at the end of a session has Trevor idle, so the
+entries there are not the walking ones. Without per-call values the original took the wake-up path and faulted
+(0x108550e) in 505 of 1130 walk_stop calls, and the write-back differed at +0x14a0 in 541 of 796. `pedphys.spec`
+dumps both entries per call (`lvl_inst`, `lvl_1430`) since 29d9d78.
 
 ## Pre-step 0x1b62070 (ped, dt, calcVel, calcAngVel)
 
