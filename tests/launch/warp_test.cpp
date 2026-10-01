@@ -1,12 +1,13 @@
 // Differential test of the motion warp (port/launch/warp.cpp) in the point launch flight.
-// Update 0x32d21a0 from the two point launch sites: replayed from the warp state, the input position and
-// facing, t and dt, and the hero matrix at entry; the instance, root pose and every RootDelta 0x28cbdd0 are
-// answered from the RootDelta hooks inside the call in call order (their t0, t1 are checked). The sample
-// state of 0x32d16f0 is compared byte for byte, then the output position and facing.
+// Update 0x32d21a0 from every caller (point launch uses it only with substate 1-2): replayed from the warp
+// state, the input position and facing, t and dt. The hero (present when the sample reaches its instance
+// lookup 0x28b6720, matrix and scale from that call's r15) and the instance (that lookup's result) come from
+// the wp_ent hook; the instance fields, root pose and every RootDelta 0x28cbdd0 from the RootDelta hooks
+// inside the call in call order (their t0, t1 are checked). The sample state of 0x32d16f0 and its result are
+// compared byte for byte, then the output position and facing.
 // Init 0x32d1340 from StartFlying: replayed from the warp state, the hero scale, the instance duration, clip
 // id, the four config lookups 0x3256e90 (hashes checked) and RootDelta; the warp state is compared after.
-// Inputs taken from the result (not checked): whether the sample found the hero (its return value), and the
-// hero handle and component id of init (W +0, +4).
+// Inputs taken from the result (not checked): the hero handle and component id of init (W +0, +4).
 #include <cstdio>
 #include <cstring>
 #include <span>
@@ -60,7 +61,7 @@ struct Replay final : WarpEngine {
   const ts::Dump* hero = nullptr;  // [hero] matrix with scale at +0x70 (update)
   const ts::Dump* scale = nullptr;  // [hero]+0x70 (init)
 
-  bool alive = true;
+  bool alive = true, instance = true;
 
   bool HeroAlive() override { return alive; }
   bool HeroMatrix(Mat4* m, Vec3* sc) override {
@@ -76,6 +77,7 @@ struct Replay final : WarpEngine {
     return true;
   }
   bool Instance(float* phase, float* duration, float* rate) override {
+    if (!instance) return false;
     if (root.empty()) fail(frame, "Instance without a RootDelta call");
     auto inst = root[0]->pre_dump("inst");
     *phase = at<float>(inst, 4, frame);
@@ -129,15 +131,19 @@ int main(int argc, char** argv) {
     g_base = rec.records.data();
     ts::Checker chk{"launch_warp " + dir};
     auto root = rec.calls("wp_root"), samp = rec.calls("wp_samp"), cfg = rec.calls("wp_cfg");
+    auto ent = rec.calls("wp_ent");
     size_t nUpd = 0, nInit = 0, nFalse = 0;
     for (auto& c : rec.calls("wp_upd")) {
       const MotionWarp w = loadW(c.pre_dump("w"), c.frame);
       auto stk = c.pre_dump("stk");
       Replay q;
-      q.frame = c.frame, q.chk = &chk, q.root = inside(root, c), q.hero = &raw(c, 0, "hero");
+      q.frame = c.frame, q.chk = &chk, q.root = inside(root, c);
       auto s = inside(samp, c);
       if (s.size() != 1) fail(c.frame, "update without one sample call");
-      q.alive = (s[0]->post_regs().rax & 0xff) != 0;
+      auto e = inside(ent, c);
+      if (e.size() > 1) fail(c.frame, "more than one instance lookup");
+      q.alive = e.size() == 1;
+      if (q.alive) q.hero = &raw(*e[0], 0, "hero"), q.instance = e[0]->post_regs().rax != 0;
       Vec3 inPos = at<Vec3>(c.pre_dump("inp"), 0, c.frame), inDir = at<Vec3>(c.pre_dump("indir"), 0, c.frame);
       float t = at<float>(stk, 0x30, c.frame), dt = at<float>(stk, 0x38, c.frame);
       WarpSample got;
