@@ -184,3 +184,27 @@
   2k * normal + (0, a, 0) with a = max(v + 1, 20), k = 2 / ((h - (3 LinearStep(v, 10, 20) + 6)) / a). The ledge is
   the wall probe's contour 1 result (W+0x1b74), which the host never fills (contour issue 0xf55ff0 not ported), so
   the host's CheckTransitions runs the transition and it declines.
+
+## 2026-10-01 17:00-22:00 — graph-driven host, crawl exit, Idle, test-set replays
+
+- dca29e98: receiver animation 0x1420730 (recv_anim.cpp, oracle 600,000 checks, 0 mismatches); HostWallRun drives
+  the hero graph (RequestClip, LayerTime(0), loop rate clamp(speed / RootSpeed, 0.15, 1.15)); clip player removed.
+- 580101bb: wall run -> crawl (TryWallCrawlTransition on the host probe and World sweeps; WallRunHost::wallCrawl).
+  The crawl's camera mode 2 has no config on the host (controller.cpp:320); camera-port took it (board 17:3x).
+- bbc9ecf0: a frame without the Motion message (exit flag +0x228, or the jump's batch flags) moves nothing, as
+  MoverStandard_Move does not run then.
+- d3e1be5e / ea04e322: snapshot TSWR0005 (wallrun.tswr5) without the clip tables; wallrun.twr deleted 21:5x.
+- 96228f83: HeroStateWallRunIdle hosted (Fall request velocity, ability 0x16 timed lock); wallrun_host 49/49.
+- 00b8af55: WallRunOnEvent 0xd6f66c29 is an EventBase posted through 0x2a3eea0; listeners come from data.
+- 5001f721: wallrun_replay answers the exits the 17:27 set reaches first (Idle request class 0xb25df00, TM Run
+  +0x70 / Idle +0x68, jump consume 0x11396c0). wrx_sidestep2's xf dump was [[slot]] instead of [slot]; on entity
+  walls (swing_jump_chain 6294, 7727) the replay had no transform. It now reads wrtlx_ent's xf (same call,
+  chained hook); the wrong dump is gone from wallrun.spec.
+- testset.1001-1727, 23 sessions: wallrun_replay 3,165,803 checks, wallrun_jump_replay 88,276,
+  wallrun_toledge_replay 44,483, 0 mismatches.
+
+Host items for swing-host (msm2host/* is the integrator's since 20:50):
+- STAND-INs in HostWallRun: mover attach/flags, HeroMoverManager feet, camera hint, the ToLedge probe basis,
+  WallRunOnEvent (no data listeners), InPhase 0x3673dc0, the jump's anim events (landing effects only).
+- Declined exits from the wall run: TopCrest and JumpOverLedge (until HostOverLedge is wired there), swim, run,
+  fall react, yank. Wall climb limits (list 1, contour 0) are not in HostPerch.
