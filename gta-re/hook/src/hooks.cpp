@@ -199,8 +199,14 @@ static bool from_callers(const Hook* h, uint64_t ret) {
     return false;
 }
 
+static bool when_holds(const Hook* h, const Ctx& c) {
+    if (!h->when_a) return true;
+    uint64_t a, b;
+    return eval_expr(*h->when_a, c, c, &a) && eval_expr(*h->when_b, c, c, &b) && a == b;
+}
+
 extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
-    if (!from_callers(h, *(uint64_t*)c->gpr[4])) return h->trampoline;
+    if (!from_callers(h, *(uint64_t*)c->gpr[4]) || !when_holds(h, *c)) return h->trampoline;
     uint64_t seq = (uint64_t)InterlockedIncrement64(&h->calls);
     if (h->frame) {
         uint8_t dt[64];
@@ -259,6 +265,7 @@ static void* make_thunk(Hook* h) {
 //   dt <expr> <size>                (frame hooks) frame delta time bytes, stored in FRAME records
 //   max_calls_per_frame <n>         record only the first n calls of the hook in each frame
 //   callers <lo>-<hi> ...           count and record only calls whose return address RVA is in one of the ranges
+//   when <expr> == <expr>           count and record only calls where both expressions evaluate at entry and are equal
 void hooks_init() {
     InitializeCriticalSection(&g_hooks_cs);
     g_tls = TlsAlloc();
@@ -340,6 +347,16 @@ int load_spec(const std::string& path) {
                 h->callers.push_back({lo, hi});
             }
             if (h->callers.empty()) fatal("%s:%d: callers without ranges", path.c_str(), lineno);
+        } else if (w == "when") {
+            if (fresh.empty()) fatal("%s:%d: when before any hook", path.c_str(), lineno);
+            Hook* h = fresh.back();
+            if (h->frame || h->when_a) fatal("%s:%d: when on a frame hook or twice", path.c_str(), lineno);
+            std::string rest;
+            std::getline(ls, rest);
+            auto eq = rest.find("==");
+            if (eq == std::string::npos) fatal("%s:%d: expected when <expr> == <expr>", path.c_str(), lineno);
+            h->when_a = parse_expr(rest.substr(0, eq));
+            h->when_b = parse_expr(rest.substr(eq + 2));
         } else if (w == "pre" || w == "post" || w == "dt") {
             if (fresh.empty()) fatal("%s:%d: dump before any hook", path.c_str(), lineno);
             Hook* h = fresh.back();

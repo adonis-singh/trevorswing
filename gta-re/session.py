@@ -56,6 +56,7 @@ def reset():
 
 
 def stop():
+    subprocess.run([sys.executable, str(HARNESS / "gtalock.py"), "require"], check=True, env=ENV)
     subprocess.run([str(HARNESS / "gta.sh"), "stop"], check=True, env=ENV)
     (GTA / "TrevorSwingRE.asi").unlink()
     (GTA / "TrevorSwingRE.ini").unlink()

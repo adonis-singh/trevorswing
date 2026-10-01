@@ -9,6 +9,7 @@ script, wait_script, rec_stop. Sessions land in
 data/recordings/gta/ts_<name>. Health lines (GTA frame counter, hook call counts, CRC of the hooked prologues) go to
 data/gta-re/hooktest.log.
 """
+import os
 import subprocess
 import sys
 import time
@@ -21,7 +22,7 @@ import ctl  # noqa: E402
 import gtactl  # noqa: E402
 
 PADS = REPO / "gta-re/pads/testset"
-SPECS = ["frame", "loco", "mbr", "phys", "mover", "stickmbr"]
+SPECS = ["frame", "loco", "mbr", "phys", "mover", "stickmbr", "curmbr"]
 HOOKED = {"io_norm": "0x6d7ee0", "mbr_set": "0xd692d0", "phys_entities": "0x1047ef0", "phys_sim": "0x1049a80",
           "phys_post": "0x1049b30", "mover_extract": "0x15c7340"}
 LOG = REPO / "data/gta-re/hooktest.log"
@@ -37,6 +38,8 @@ def health(tag):
 
 
 def main():
+    subprocess.run([sys.executable, str(REPO / "gta/harness/gtalock.py"), "require"], check=True,
+                   env=dict(os.environ, GTA_OWNER="gta-re"))
     names = sys.argv[1:] or sorted(p.stem for p in PADS.glob("*.pad"))
     loaded = ctl.send("stats")
     if "io_norm=" not in loaded:

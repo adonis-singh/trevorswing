@@ -31,9 +31,12 @@ hook stick_mbr 18c1b90
   pre g_15f0d0_8eb [img+0x2e97778]+0x8eb 1
   post task @rcx 0x100
   max_calls_per_frame 2
-# 0x1b5f3d0(ped, 0, 0, 0, 1, 1) -> al
+# 0x1b5f3d0(ped, 0, 0, 0, 1, 1) -> al, for the player from 0x18c1b90 (ret 0x18c1c97) and from the current MBR update
+# 0x19087f0 (ret 0x19088bb, curmbr.spec)
 hook sm_1b5f3d0 1b5f3d0
-  callers 18c1c97-18c1c98
+  callers 18c1c97-18c1c98 19088bb-19088bc
+  when rcx == [[img+0x434a958]+8]
+  pre ret rsp 8
   post regs
 # 0xd694a0(ped+0x530, byte ped+0x623) -> al
 hook sm_d694a0 d694a0

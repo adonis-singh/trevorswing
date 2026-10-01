@@ -35,6 +35,10 @@ The MSM2 format (`harness/hook/README.md`), RVAs relative to the runtime base of
 `callers <lo>-<hi> ...` (only calls whose return address RVA is in one of the ranges are counted and recorded), but
 one hook per address. Plus:
 
+    when <expr> == <expr>            only calls where both expressions evaluate at entry and are equal are counted
+                                     and recorded (e.g. `when rcx == [[img+0x434a958]+8]`: the player ped)
+
+
     watch <label> <expr> <size>      <size> bytes at <expr>, read at every frame tick without any code hook
 
 All `watch` lines form one pseudo-hook named `frame` (RVA 0, frame flag set). Each frame tick writes the FRAME
