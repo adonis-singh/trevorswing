@@ -489,8 +489,12 @@ checks against GTA's outputs:
   caa4074f (move_p_m_two) -> 070afdba (move_m@generic, no fallback); 2a8972ae -> d4b513fe
   (move_action@generic@core) -> 070afdba. Action mode binds Default to 134e66b7
   (move_action@p_m_two@unarmed@core) and GenericMovement to d4b513fe. A drunk player (a story script binds it, e.g.
-  mid-session in sync_run_stop from frame 1496) binds both to 8d428ca5 (move_m@drunk@moderatedrunk -> 3432f0d5 move_m@drunk@slightlydrunk; clip
-  sets from x64/data/anim/clip_sets/clip_sets.ymt, PSO {fallback, dictionary} per set, `mrftool extract`).
+  mid-session in sync_run_stop from frame 1496) binds both to 8d428ca5 (move_m@drunk@moderatedrunk -> 3432f0d5 move_m@drunk@slightlydrunk
+  -> 070afdba). A clip resolves through the bound set's chain: each set's dictionary, then its fallback set, until
+  a set has none. `mrftool clipsets <gta>` lists every set as {dictionary, fallback} from clip_sets.ymt and the DLC
+  clip_sets.xml files in RPF load order (later ones win). A chain can lack a clip the network names: the weapon
+  set 92ec5666 (move_ped_strafing -> move_strafe@generic, no fallback) has no idle_intro (3bcc61f3) in
+  sync_strafe_armed; the evaluator then plays nothing in that clip node.
 - Param buffer entry types ({id +8, value +0x10, type +0x18}): 1 clip (SetClip 0x162d2c0), 5 (0x1630ef0),
   7 bool, 8 float, 13 network (0x1630990), 16 pair (ForceStateChange), 19 trigger, 20 flag.
 - Aiming inserts upperbodyaimpitch.mrf (0x6bec8ca2) into SubNetwork e7d67809: 0x1639720 (from 0x190d827) sends
@@ -530,8 +534,7 @@ states. ts_walk_stop gives idle → start_walk_left → walk (on `moving`) → s
 ## Open
 
 - Move network: the code-side state logic of 0x190afe0 (when it sends stop or turn triggers), the other state
-  updates (start 0x190a8c0, stop 0x190bd80, idle), the Remap/transition semantics in the exe, and the clip-set
-  fallback chain of `default`.
+  updates (start 0x190a8c0, stop 0x190bd80, idle), and the Remap/transition semantics in the exe.
 - 0x1b610b0 (how the desired velocity ped+0x300 reaches the physics collider) and the simulator internals.
 - `SetMoveBlendRatio` vector mode is covered by ts_strafe_armed (823 calls); the keep-forward flag and the
   clamps are ported but not exercised by the test set.
