@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "msm2/dropoff.h"
 #include "msm2/math.h"
 #include "msm2/state_air.h"
 
@@ -349,6 +350,10 @@ struct WingsTransitionEnv {
   virtual Vec3 MoverVelocity() = 0;        // mover vf +0x80
   virtual bool RequestGlide(const WingsEnterData& a) = 0;  // SSM_RequestState 0x3676d30(HeroStateWingsuitGlide 0xb25ffc0)
 };
+// 0xf0c150(a, b, actor) on the hero's DropoffHunter: true at the first probe (of 24, in order) whose issued start
+// lies within a horizontally of the hero and within the forward distance +0x48c and that found no floor or a floor
+// more than b below the hero; false at the first probe beyond either distance.
+bool WingsDropoffNear(const dropoff::DropoffHunter& D, const Vec3& hero, float a, float b);
 bool WingsInputTest(const state::TransitionManager& tm, bool buffered, WingsTransitionEnv& env);
 void WingsDeployVelocity(const state::TransitionManager& tm, Vec3* vel, float* blend);
 // flags: bit 0 -> data +0x40, bit 1 buffered input, bit 2 -> +0x41 and +0x3c, bit 3 -> +0x42 (keep the mover

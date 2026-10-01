@@ -1703,6 +1703,22 @@ Vec3 StickTurn(const Vec3& camFwd, const Vec3& velDir, const Vec3& stick, uint8_
 
 }  // namespace
 
+bool WingsDropoffNear(const dropoff::DropoffHunter& D, const Vec3& hero, float a, float b) {
+  auto nonzero = [](float v) { return v < 0.0f || v > 0.0f; };
+  for (int i = 0; i < dropoff::kMaxProbes; i++) {
+    const sf dx = sf(D.issuedStart[i].x) - sf(hero.x), dz = sf(D.issuedStart[i].z) - sf(hero.z);
+    const sf m = fmax_sse(fabs_bits(dz), fabs_bits(dx));
+    const sf r = sf(1.0f) / m;
+    const sf z = dz * r, x = dx * r;
+    const sf dist = sf(0.0f) < m ? sqrt_ss(z * z + x * x) * m : sf(0.0f);
+    if (dist > sf(a) || dist > sf(D.aheadDist)) return false;
+    const Vec3& p = D.point[i];
+    if (!nonzero(p.x) && !nonzero(p.y) && !nonzero(p.z)) return true;
+    if (sf(hero.y) - sf(p.y) > sf(b)) return true;
+  }
+  return false;
+}
+
 bool WingsInputTest(const state::TransitionManager& tm, bool buffered, WingsTransitionEnv& env) {
   if (TmGet<uint32_t>(tm, 0xae0) != 0 && buffered) return true;
   const float win = F(0x3e4ccccd);

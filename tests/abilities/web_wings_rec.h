@@ -73,6 +73,7 @@ struct Env final : WingsEnv {
 
 // Compares the driver word by word; prints the first differing offsets of the first few failing calls.
 inline int g_prints = 0;
+inline int g_near = 0;  // 0xf0c150 calls checked
 inline void compare(ts::Checker& chk, const char* step, const WingsuitGlideLocal& got, std::span<const uint8_t> want,
              uint64_t frame) {
   if (chk.eq_bytes({got.b, sizeof got.b}, want.subspan(0, sizeof got.b), step, frame)) return;
@@ -516,11 +517,22 @@ struct TransitionEnv final : WingsTransitionEnv {
     const float a = st::load<float>(comp, 0x3a8), b = st::load<float>(comp, 0x3a4);
     return a > 0.0f ? fmin_sse(a, b) : b;
   }
+  // With the hunter dump (callee lookups under the call) the port of 0xf0c150 must give the recorded answer.
   bool NearGround(float a, float b) override {
     const st::Node& k = fe.frame_next("ww_nearground");
     fe.same_f("glide_near_a", a, k.pre_regs().xmm_f(0));
     fe.same_f("glide_near_b", b, k.pre_regs().xmm_f(1));
-    return FrameEnv::ret_bool(k);
+    const bool r = FrameEnv::ret_bool(k);
+    for (auto* c : k.kids)
+      if (c->name() == "ww_findcomp" || c->name() == "ww_findcomp2") {
+        bool got = false;
+        if (c->post_regs().rax != 0)
+          got = WingsDropoffNear(st::load<dropoff::DropoffHunter>(c->post_dump("comp")),
+                                 st::load<Vec3>(k.pre_dump("pos")), a, b);
+        chk.eq_u32(uint32_t(got), uint32_t(r), "dropoff near 0xf0c150", root.frame);
+        g_near++;
+      }
+    return r;
   }
   bool PushVolume() override { return fe.frame_next("ww_pushvol").post_regs().rax != 0; }
   bool UpdraftVolume() override { return fe.frame_next("ww_updvol").post_regs().rax != 0; }

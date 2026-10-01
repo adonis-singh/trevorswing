@@ -56,7 +56,8 @@ public:
     virtual bool down(uint32_t action) = 0;
     virtual void consume(uint32_t action) = 0;
     virtual bool divePressed() = 0;  // 0x12d4a10(actor): kFallDive
-    // Dropoff_NearestPointForActor 0xf0baa0(&from, hit, 1, actor); 0xf0c150(a, b, actor) on the same hunter.
+    // Dropoff_NearestPointForActor 0xf0baa0(&from, hit, 1, actor); 0xf0c150(a, b, actor) on the same hunter
+    // (msm2::abilities::WingsDropoffNear over HostDropoff's state).
     virtual bool floorPoint(const Vec3& from, Vec3* hit) = 0;
     virtual bool dropoffNear(float a, float b) = 0;
     // The hero's air state component (Actor_FindComponent type 0xb245e90) for the glide input test: 0 none,

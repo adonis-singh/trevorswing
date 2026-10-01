@@ -183,15 +183,15 @@ hook ww_btnheld 1056910
   pre  regs
   post regs
 hook ww_findcomp 29bd860
-  callers 1138ee0-1139289
+  callers 1138ee0-1139289 f0c150-f0c31f
   pre  regs
   post regs
-  post comp   rax 0x400
+  post comp   rax 0x4a0
 hook ww_findcomp2 29bea20
-  callers 1138ee0-1139289
+  callers 1138ee0-1139289 f0c150-f0c31f
   pre  regs
   post regs
-  post comp   rax 0x400
+  post comp   rax 0x4a0
 hook ww_timein 3673d70
   callers 1138ee0-1139289
   pre  regs
@@ -199,6 +199,7 @@ hook ww_timein 3673d70
 hook ww_nearground f0c150
   callers 1138ee0-1139289
   pre  regs
+  pre  pos    [r8]+0x30 12
   post regs
 hook ww_ssmreq 3676d30
   callers 1120960-1120c36

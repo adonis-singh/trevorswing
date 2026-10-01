@@ -221,6 +221,7 @@ int main(int argc, char** argv) {
       }
     std::printf("%s: %d exits\n", st::session_name(dir).c_str(), exits);
     int intests = 0, intest_true = 0, transitions = 0, glides = 0;
+    g_near = 0;
     if (rec.hook_by_name("ww_ssmreq")) {
       const WingsuitGlideLocal none{};
       for (auto* c : tree.calls("ww_intest")) {
@@ -248,8 +249,8 @@ int main(int argc, char** argv) {
         glides += r;
       }
     }
-    std::printf("%s: %d glide input tests (%d true), %d glide transitions (%d entered)\n",
-                st::session_name(dir).c_str(), intests, intest_true, transitions, glides);
+    std::printf("%s: %d glide input tests (%d true), %d glide transitions (%d entered), %d dropoff queries\n",
+                st::session_name(dir).c_str(), intests, intest_true, transitions, glides, g_near);
     int issues = 0;
     if (probes)
       for (auto* c : tree.calls("ww_issue")) {
