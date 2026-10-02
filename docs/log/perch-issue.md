@@ -414,3 +414,18 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - The debug byte r15b (0xb223da3 && (0x99e7b04 < 0 || == record index)) goes into an argument slot that
   0x1457130 / 0x1457440 / 0x1457590 never read; SweepFlags bit 4 is always 0 from this caller.
 - Constants that are not their decimal values: 0x536b74c = 0x3e4cccce, 0x533aaf8 = 0x3e999998.
+
+## 10-02 03:20 placement 0x3515440, queued position +0x11c
+
+- Placement (MSM2's "proxy" 0x3515440, between vf26 and vf24) chooses the actor position: eased target when vf19
+  0x350f070 (not airborne, no +0x77c 0xc0), else the ground point under +0x77c bit 17 / bit 28 (frame crossed the
+  ground; Jump/Fall batch A sets bit 28), else the target. Handles +0x634/+0x774 are 0 in all hero dumps; port aborts.
+- Oracle: recorder at 0x35157eb, g_mvtbl[19] the exe's vf19; edge states (target level with the ground point beside
+  it, position within 1e-4 under the plane). 1M cases 75k placements 0 mismatches (both seeds); mutations 7/8.
+- +0x11c is the queued position (teleport 0x35130e0 sets it; vf22 0x350f230 adds gravity vy +0x718 * dt; vf27 adds
+  the rider). Renamed fixedGround -> queued. HostMover::queue sets it from the actor position (host states carry
+  gravity); HostMover::place = teleport. mover_host starts the job from frame k-1's +0x11c and skips the 34 pairs
+  where +0x3b8 still differs. 20,791 pairs, 644,521 checks, 0 mismatches.
+- Peter falls 1.3-2.4 m/frame with bit 28 set and lands; the landing frames are not in the landing.spec dumps.
+- Probe start is min(target + upOffset 1.0, box centre); box = position + (0, 0.86..1.19, 0)..(0, 1.3..1.63, 0)
+  (stance height, varies smoothly), now moved with the mover.
