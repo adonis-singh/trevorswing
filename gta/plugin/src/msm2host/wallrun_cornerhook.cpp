@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "camera.h"
 #include "msm2/animgraph.h"
 #include "ported.h"
 
@@ -20,6 +21,17 @@ namespace {
 }
 
 }  // namespace
+
+void CornerCameraHint(HostCamera& cam, const wr::WallRunCornerCameraHint& hint, double time) {
+    cam::CameraSettleDesc d{};
+    d.dir = hint.dir;
+    d.acc = hint.f0c, d.dec = hint.f10, d.vmax = hint.f14, d.tolerance = hint.f18;
+    d.yaw_off_max = hint.f1c, d.pitch_off_max = hint.f20[0], d.off_rate = hint.f20[1];
+    d.min_active = hint.f20[2], d.delay = hint.f20[3], d.timer = hint.f30;
+    d.flags = hint.f34;
+    d.mode = int32_t(hint.f40);
+    cam.settleSlot(0, d, time);
+}
 
 struct HostWallRunCornerHook::Impl final : wr::WallRunCornerHookCalls, wr::WallRunCornerHookLocalCalls {
     ag::Graph& graph;
@@ -73,9 +85,12 @@ struct HostWallRunCornerHook::Impl final : wr::WallRunCornerHookCalls, wr::WallR
     float HeroGravity() override { return h->Host().heroGravity(); }
     bool RequestJump(const msm2::state::FallData& jd) override { return h->Host().jump(jd); }
     void BaseLocalExit() override {}
-    void CameraCorner(bool) override {}  // STAND-IN: no camera manager +0xe64 or hint on the host
+    // cm+0xe64 is SwingCam +0x1cc (cm+0xc98).
+    void CameraCorner(bool on) override { f().heroCamera->controller().swingcam.aim_off = on; }
     Mat4 CameraMatrix() override { return f().camera; }
-    void CameraHint(const wr::WallRunCornerCameraHint&) override {}
+    void CameraHint(const wr::WallRunCornerCameraHint& hint) override {
+        CornerCameraHint(*f().heroCamera, hint, f().now);
+    }
     void Unschedule() override { scheduled = false; }
 };
 

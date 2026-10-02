@@ -36,6 +36,8 @@
 #include <iterator>
 #include <vector>
 
+#include "camera.h"
+#include "camera_world.h"
 #include "ledgeworld.h"
 #include "msm2/ledge.h"
 #include "perch.h"
@@ -106,6 +108,34 @@ private:
 };
 
 const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 3, -6, 1}}};
+
+struct NoHits final : CameraQueries {
+  bool sweep(const Vec3&, const Vec3&, float, msm2::camera::SweepSet, std::vector<msm2::camera::CollisionHit>&) override {
+    return false;
+  }
+  bool ray(const Vec3&, const Vec3&, Vec3&) override { return false; }
+};
+
+// The hero camera the wall run states write ([cache+0x108]) at the tuning's start, over a world without hits and a
+// zero mover; `hero` is the frame's hero matrix.
+struct HeroCamera final : CameraTargetCalls {
+  NoHits hits;
+  GtaCameraWorld world;
+  HostCamera cam;
+  msm2::mover::MoverStandard mover{};
+  Mat4 hero{};
+  explicit HeroCamera(const CameraTuning& t) : world(t, 0x140000000, hits), cam(GtaCameraWorld::start(t)) {}
+  msm2::camera::HeroCameraTarget& state() override { return cam.targetState(); }
+  void stateChange() override { cam.targetStateChange(mover); }
+  void at(const Vec3& p, uint32_t flags) override {
+    world.heroNow(cam, hero, &mover, 0);
+    cam.targetAt(0, p, flags, world);
+  }
+  Mat4 matrix() override { return cam.target().mat; }
+  float height() override { return cam.controller().blend.v[1]; }
+  Vec3 last() override { return cam.targetLastPos(); }
+};
+HeroCamera* heroCamera = nullptr;
 
 // kCamera turned by `deg` about y, positive towards +x.
 Mat4 cameraYawed(float deg) {
@@ -342,7 +372,9 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     wr.hunterFrame(hin, {});
     msm2::ledge::HunterFrame(lh, pos, fwd, lw, lw);
 
-    WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), ih.cam, &tm, &input, &ih, &lh};
+    heroCamera->hero = hero;
+    WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), ih.cam, &tm, &input, &ih, &lh,
+                   &heroCamera->cam, heroCamera};
     bool moving = false;
     const bool wasJumping = wr.jumping(), wasIdle = wr.idle(), wasAnimTo = wr.animToWallRun(), wasLeap = wr.leaping(),
                wasCorner = wr.cornerHook(), wasTopMount = wr.topMount(), wasAnimEntry = wr.animEntry(),
@@ -494,7 +526,9 @@ RangedRun ranged(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& i
     wr.hunterFrame(hin, {});
     msm2::ledge::HunterFrame(lh, pos, fwd, lw, lw);
 
-    WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), ih.cam, &tm, &input, &ih, &lh};
+    heroCamera->hero = hero;
+    WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), ih.cam, &tm, &input, &ih, &lh,
+                   &heroCamera->cam, heroCamera};
     bool moving = false;
     if (i == 0) {
       r.requested = wr.requestLedge(e, 0.35f, 1.0f, false, f, h);
@@ -584,7 +618,8 @@ CrawlRun crawl(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, t
     hin.tracker104 = h.info104, hin.tracker110 = h.info110;
     wr.hunterFrame(hin, {});
     msm2::ledge::HunterFrame(lh, pos, {0, 1, 0}, lw, lw);
-    WallRunFrame f{now, dt, uint32_t(i), hero, vel, 8.0f, kCamera, &tm, &input, &ih, &lh};
+    heroCamera->hero = hero;
+    WallRunFrame f{now, dt, uint32_t(i), hero, vel, 8.0f, kCamera, &tm, &input, &ih, &lh, &heroCamera->cam, heroCamera};
 
     if (r.requestFrame < 0) {
       if (wr.requestFromCrawl({0, 0, 1}, corner, f, h, &r.q)) {
@@ -624,11 +659,14 @@ int main(int argc, char** argv) {
   ts::Checker k{"wallrun host"};
   BoxWorld boxes;
   boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, {{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
-  if (argc != 7) {
+  if (argc != 8) {
     std::fprintf(stderr, "usage: wallrun_host wallrun.tswr7 buttons.tbc box.tslp overhang.tslp low.tslp "
-                         "(tests/wallrun/gen_box_ledge.py) graph_dir\n");
+                         "(tests/wallrun/gen_box_ledge.py) graph_dir camera.tct4\n");
     return 2;
   }
+  const CameraTuning camTuning = loadCameraTuning(argv[7]);
+  HeroCamera camera(camTuning);
+  heroCamera = &camera;
   HostTmInput input(argv[2]);
   const std::vector<char> ledgeFile = readFile(argv[3]);
   tslp::LedgeWorld ledges(ledgeFile.data());

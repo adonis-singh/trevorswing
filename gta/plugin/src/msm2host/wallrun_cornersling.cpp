@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "camera.h"
 #include "coords.h"
 #include "graph_facing.h"
 #include "msm2/animgraph.h"
@@ -84,7 +85,7 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
     // HeroMacroState vf10 / vf11 with bit 2, which the wall run states hold on the host (HostWallRun::probeFrame).
     void A8Enter() override {}
     void MoverFlagsSet() override {}
-    // STAND-IN: no HeroCameraManager, so no 180 camera and its fov is not read.
+    // STAND-IN: no 180 camera [cache+0x180] on the host, so its fov is not read.
     bool HasCamera180() override { return false; }
     float CameraFov() override { return 0.0f; }
     void CameraCorner(float) override { unreachable("the 180 camera"); }
@@ -121,7 +122,8 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
     float TimeInPhase() override { return h->TimeInState(); }
 
     // WallRunCornerSlingLocalCalls
-    void CameraCorner(bool) override {}  // STAND-IN: no camera manager +0xe64 or hint on the host
+    // cm+0xe64 is SwingCam +0x1cc (cm+0xc98).
+    void CameraCorner(bool on) override { f().heroCamera->controller().swingcam.aim_off = on; }
     bool TryWallRun() override { return h->WallRunFrom(0); }
     wr::WallRunCornerData CornerJump() override { return t.cornerSling; }
     float HeroGravity() override { return h->Host().heroGravity(); }
@@ -129,7 +131,9 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
     bool RequestJump(const msm2::state::FallData& jd) override { return h->Host().jump(jd); }
     void BaseLocalExit() override {}
     float LayerPhase() override { return graph.LayerPhase(0); }
-    void CameraHint(const wr::WallRunCornerCameraHint&) override {}
+    void CameraHint(const wr::WallRunCornerCameraHint& hint) override {
+        CornerCameraHint(*f().heroCamera, hint, f().now);
+    }
     void Unschedule() override { scheduled = false; }
 };
 

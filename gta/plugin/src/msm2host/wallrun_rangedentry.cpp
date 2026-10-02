@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "camera.h"
 #include "coords.h"
 #include "msm2/anim_warp.h"
 #include "msm2/animgraph.h"
@@ -158,11 +159,11 @@ struct HostWallRunRangedEntry::Impl final : wr::WallRunLedgeTransitionCalls,
     void ReleaseLine(uint32_t*) override { unreachable("web line release"); }
 
     // WallRunRangedEntryLocalCalls
-    void CameraEnter() override {}  // STAND-IN: no camera manager on the host
+    void CameraEnter() override { f().heroCamera->targetMode(1, 2); }
     bool TryWallRun(uint32_t flags) override { return h->WallRunFrom(flags); }
     bool TryFall() override { return h->Host().fall({0.0f, 0.0f, 0.0f}); }
     void BaseLocalExit() override {}
-    void CameraExit() override {}
+    void CameraExit() override { f().heroCamera->clearMode(1); }
     void HunterExit() override { h->Hunter().setWanted({0.0f, 0.0f, 0.0f}); }
     void WallInfo(const Vec3& n, const Vec3& up) override { h->Host().trackerWallInfo(n, up, nullptr); }
     void HunterNormal(const Vec3& n) override { h->Hunter().setWanted(n); }

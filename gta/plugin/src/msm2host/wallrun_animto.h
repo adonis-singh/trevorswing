@@ -9,8 +9,9 @@
 //           -> batch() [batch 2 0x1412a70, driver batch B 0x14132c0: the frames]
 // The clip, its events, times, root motion and the 'sync' bone are the hero graph's (SwingAnim). The host's walls
 // are not entities, so entity space is world space and the wall and target frames are the identity. Not MSM2 here
-// (each marked STAND-IN in wallrun_animto.cpp): the camera (no HeroCameraManager, so the camera event vf27 0x142d640
-// is not registered), the hand IK and its grab and release events, and the MSM2 mover attach and flags. MSM2 space; call inside GameMxcsr.
+// (each marked STAND-IN in wallrun_animto.cpp): the camera curve (no curve registry, so the camera event vf27
+// 0x142d640 is not registered), the hand IK and its grab and release events, and the MSM2 mover attach and flags.
+// MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
 #include <memory>

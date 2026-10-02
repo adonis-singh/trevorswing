@@ -4,6 +4,7 @@
 #include <cstring>
 #include <stdexcept>
 
+#include "camera.h"
 #include "coords.h"
 #include "msm2/animgraph.h"
 #include "ported.h"
@@ -33,6 +34,7 @@ struct HostWallRunAnimEntry::Impl final : wr::WallRunAnimEntryCalls, wr::WallRun
     Impl(SwingAnim& a, const WallRunTuning& tuning) : anim(a), graph(a.heroGraph()), t(tuning) {}
 
     const WallRunFrame& f() { return h->Frame(); }
+    HostCamera& cam() { return *f().heroCamera; }
     const ag::Instance& clip() const {
         const ag::Instance* c = graph.Current(0);
         if (!c) throw std::logic_error("wall run anim entry: layer 0 is empty");
@@ -87,7 +89,10 @@ struct HostWallRunAnimEntry::Impl final : wr::WallRunAnimEntryCalls, wr::WallRun
     bool CacheActionHeld(uint32_t hash) override { return h->CacheActionHeld(hash); }
     Vec3 StickWorld(float* mag, float* angle) override { return h->StickWorld(mag, angle); }
     void AbilityLock() override { h->Host().lock(true); }
-    void CameraEnterFlags() override {}
+    void CameraEnterFlags() override {
+        cam().targetState().src.flags |= 0x80;
+        cam().targetMode(1, 2);
+    }
     void ProbeSetWall(const Vec3& point, const Vec3& normal, const Vec3& disp) override {
         h->ProbeSetWall(point, normal, disp);
     }
@@ -95,15 +100,18 @@ struct HostWallRunAnimEntry::Impl final : wr::WallRunAnimEntryCalls, wr::WallRun
     void BaseExit() override {}
     void AbilityUnlock() override { h->Host().lock(false); }
     void Cache2d8Exit() override {}
-    // STAND-IN: no HeroCameraManager. The camera point only feeds the camera hint.
-    Vec3 CameraPoint() override { return row(f().camera, 3); }
-    void CameraBack(const Vec3&) override {}
+    Vec3 CameraPoint() override { return row(cam().target().mat, 3); }
+    void CameraBack(const Vec3& back) override {
+        const uint16_t off = 0;
+        std::memcpy(cam().managerBytes() + 0x13c, &back, sizeof back);
+        std::memcpy(cam().managerBytes() + 0x148, &off, sizeof off);
+    }
     float Clearance() override { return h->WallProbe().clearance; }
     void Feet(const Vec3&) override {}  // STAND-IN: HeroMoverManager feet
     void RegisterEvent() override {}    // batch() runs the event each frame
-    void CameraHintClear() override {}
+    void CameraHintClear() override { std::memset(cam().managerBytes() + 0x13c, 0, 0xc); }
     void ManagerExit(float) override {}
-    void CameraMove(const Vec3&) override {}
+    void CameraMove(const Vec3& target) override { f().cameraTarget->at(target, 0); }
     const wr::WallRunAnimEntry& Remote() override { return p; }
     // The processor entered with the driver.
     float RemoteTimeInPhase() override { return h->TimeInState(); }

@@ -86,6 +86,8 @@ class LedgeWorld;
 
 namespace msm2host {
 
+class CameraTargetCalls;
+class HostCamera;
 class SwingAnim;
 
 // 0x2c82a80(0xc0b28b0): MSM2's frame rate for its mode +0x2c, which is 0 (30 fps) in every recording.
@@ -135,6 +137,8 @@ struct WallRunFrame {
     HostTmInput* input;       // after HostTmInput::frame of this frame
     TmInputHost* inputHost;
     const msm2::ledge::Hunter* ledgeHunter;  // the hero's LedgePathHunter (HostPerch's), null: none
+    HostCamera* heroCamera;   // [cache+0x108] HeroCameraManager
+    CameraTargetCalls* cameraTarget;  // heroCamera's target
 };
 
 // The host side the wall run calls back into: the traversal tracker, the ability lock and the jump out.

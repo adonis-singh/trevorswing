@@ -6,6 +6,7 @@
 #include <map>
 #include <stdexcept>
 
+#include "camera.h"
 #include "msm2/animgraph.h"
 #include "msm2/state_air.h"
 #include "msm2/state_mount.h"
@@ -172,8 +173,12 @@ struct HostWallRunTopMount::Impl final : wr::WallRunTopMountTryCalls,
 
     // WallRunTopMountLocalCalls
     void LedgePathOnEnter(const wr::WallRunTopMountData&) override {}
-    void CameraEnter() override {}  // STAND-IN: no HeroCameraManager mode on the host
-    void CameraExit() override {}
+    void CameraEnter() override {
+        HostCamera& c = *f().heroCamera;
+        c.targetState().src.flags |= 0xa0;
+        c.targetMode(1, 2);
+    }
+    void CameraExit() override { f().heroCamera->targetState().src.flags &= 0x5f; }
     bool LayerPlaying() override { return !graph.NearEnd(0.0f, 0); }  // graph +0xa0 bit 0 is set on the host
     bool GroundJump() override { return h->Host().groundJump(); }
     bool Run() override { return h->Host().run(); }

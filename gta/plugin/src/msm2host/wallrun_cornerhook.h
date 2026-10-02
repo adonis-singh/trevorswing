@@ -7,8 +7,7 @@
 //   corner: check() [0x14165b0; true: back into the wall run through TransitionWallRun 0x1127070 (0, 0, 0, 0) or
 //           the jump (WallRunHost::jump, type 0x17), both OnExits ran] -> motion() [processor batch] -> batch()
 //           [driver camera batch]
-// STAND-INs: no MSM2 mover flags, no web line system ([cache+0x2e8]: the line at the corner is never shot), no
-// camera hint 0x105fce0 or corner flag (camera manager +0xe64).
+// STAND-INs: no MSM2 mover flags, no web line system ([cache+0x2e8]: the line at the corner is never shot).
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
@@ -35,6 +34,9 @@ public:
     // [cache+0x288].
     virtual HostWallHunter& Hunter() = 0;
 };
+
+// CornerHook / CornerSling CameraHint 0x105fce0(cm, &out, 0, &hint): the hint is a CameraSettleDesc for slot 0.
+void CornerCameraHint(HostCamera& cam, const msm2::wallrun::WallRunCornerCameraHint& hint, double time);
 
 class HostWallRunCornerHook {
 public:

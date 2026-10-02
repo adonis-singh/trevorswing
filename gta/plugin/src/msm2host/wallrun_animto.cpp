@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "camera.h"
 #include "coords.h"
 #include "graph_facing.h"
 #include "msm2/animgraph.h"
@@ -50,6 +51,7 @@ struct HostWallRunAnimTo::Impl final : wr::WallRunAnimToTransitionCalls,
     Impl(SwingAnim& a, const WallRunTuning& tuning) : anim(a), graph(a.heroGraph()), t(tuning) {}
 
     const WallRunFrame& f() { return h->Frame(); }
+    HostCamera& cam() { return *f().heroCamera; }
     const ag::Instance& clip() const {
         const ag::Instance* c = graph.Current(0);
         if (!c) throw std::logic_error("wall run anim to wall run: layer 0 is empty");
@@ -169,7 +171,10 @@ struct HostWallRunAnimTo::Impl final : wr::WallRunAnimToTransitionCalls,
     bool CacheActionHeld(uint32_t hash) override { return h->CacheActionHeld(hash); }
     Vec3 StickWorld(float* mag, float* angle) override { return h->StickWorld(mag, angle); }
     void AbilityLock() override { h->Host().lock(true); }
-    void CameraEnterFlags() override {}
+    void CameraEnterFlags() override {
+        cam().targetState().src.flags |= 0x80;
+        cam().targetMode(1, 2);
+    }
     void ProbeSetWall(const Vec3& point, const Vec3& normal, const Vec3& disp) override {
         h->ProbeSetWall(point, normal, disp);
     }
@@ -177,15 +182,37 @@ struct HostWallRunAnimTo::Impl final : wr::WallRunAnimToTransitionCalls,
     void AbilityUnlock() override { h->Host().lock(false); }
     void Cache2d8Exit() override {}
     uint32_t ProcessorId() override { return 1; }
-    // STAND-IN: no HeroCameraManager. The camera's position and pivot only feed the camera curve (vf27).
-    void CameraEnter() override {}
-    Vec3 CameraPosition() override { return row(f().camera, 3); }
-    Vec3 CameraPivot() override { return row(f().hero, 3); }
-    void CameraFollow(const Vec3&) override {}
-    void CameraHold() override {}
+    // 0xf74590 / 0xf745a0 / 0xf73960 on SwingCam (cm+0xc98): aim_height_on, air_dist_ovr = 40, -1.
+    void CameraEnter() override {
+        cam().targetState().src.flags |= 0xa0;
+        cam().controller().swingcam.aim_height_on = 0;
+        cam().controller().swingcam.air_dist_ovr = 40.0f;
+    }
+    Vec3 CameraPosition() override { return cam().targetLastPos(); }
+    Vec3 CameraPivot() override {
+        Vec3 p;
+        std::memcpy(&p, cam().managerBytes() + 0x130, sizeof p);
+        return p;
+    }
+    void CameraFollow(const Vec3& p) override {
+        cam().targetMode(3, 2);
+        f().cameraTarget->at(p, 0x18);
+    }
+    void CameraHold() override { cam().targetMode(1, 2); }
+    // STAND-IN: no camera curve registry (0x2cf5d60 / 0x2cf5f70), so the camera event vf27 0x142d640 that moves the
+    // camera along the curve is not registered.
     void RegisterEvent() override {}
-    void CameraBack(const Vec3&) override {}
-    void CameraExit() override {}
+    void CameraBack(const Vec3& back) override {
+        const uint16_t on = 1;
+        std::memcpy(cam().managerBytes() + 0x13c, &back, sizeof back);
+        std::memcpy(cam().managerBytes() + 0x148, &on, sizeof on);
+    }
+    void CameraExit() override {
+        cam().targetState().src.flags &= 0x5f;
+        cam().controller().swingcam.aim_height_on = 1;
+        cam().controller().swingcam.air_dist_ovr = -1.0f;
+        std::memset(cam().managerBytes() + 0x13c, 0, 0xc);
+    }
     bool AnimNearEnd(float time) override { return graph.NearEnd(time, 0); }
     const wr::WallRunAnimTo& Remote() override { return p; }
     const wr::WallRunAnimTo& ProcessorById(uint32_t) override { return p; }
