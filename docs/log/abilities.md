@@ -408,3 +408,18 @@ perpendicular wall's top, at z 48.23 over no support. Peter's target is kind 2 (
   f3c8 >= 0 makes JumpVf30's falling landing-fit rate 1 when it would be <= max(lo, 0.33); the snapshot had a value,
   the clip lookup now gives -1 until the TSAG has the key. vf39 hosting waits for the same keys (f298 = -1 would
   make jump_exit's late test pass at once).
+
+## 10-02 19:55 vf39 entity config hosted (05203794)
+
+- AirDriver's FrameEnv answers the driver vf39 0x12eac20 (JumpLocalLoadEntityConfig) from the hero graph's playing
+  layer-0 class: Entity() id / phase / duration / rate, Config(hash) = the clip's first event time or -1,
+  ReswingConfig (HeroReswingEvent f1342eac string fields at +4+0x10i, flags at +0x78+i), WingConfig
+  (JumpToWingsuitEvent 793a8e68 TransitionType, IntroDriver), EntityRange (c9305508). Deleted loadCfg39 (the
+  snapshot's cfg39 copy). Kind::cfg39 / entityId in TSAIR are now unread by the host (swing-host's format).
+- Needs anim-blend's 43ff7a81 TSAG (14 config event types). tse_game swing_jump_chain: Web_Swing_Jump_Low vf39 equals
+  MSM2's recorded cfg39 (f268 .567 f294 .600 f298 .333 f29c .333 f2d8 .509992, rest -1); reswing differs only in the
+  hand variant (MSM2's take RH, host LH). States equal main's run until 1274 (host falls after the release instead
+  of the GTA hand-back at 1294).
+- Processor OnEnter config with the new TSAG (debug print, reverted): f3c8 zip 0.733 (MSM2 0.735 / 0.733), point
+  launch bbf6fd08 1.329 (MSM2 1.329), Web_Swing_Jump_Low 0.600; f3ec ground jumps 0.667 / 0.931 (MSM2 same). The
+  chain does not pick Web_Swing_Jump_High, so its 1.267 is not compared here.
