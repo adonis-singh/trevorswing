@@ -220,3 +220,24 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
 - Seed::perch / tse_game --enter-perch ROW: BeamIdle on the nearest LS point perch (HostBeam::nearestPointPerch, 5 m).
   The swing_jump_chain spot has none within 5 m (nearest 13.7 m, path 7882; data/scratch/abilities/pointperch.py lists
   them). From path 7882: jump row 93 (MSM2 93), hspeed 6.82, heading 270 -> 271.3, then fall 123, swing 130.
+
+## 10-02 12:20 BeamIdle OnExit, answer_diff JumpEnter, perched start fixes
+
+- BeamIdle / ChargeJump processor OnExit 0x12088c0 (ChargeJump vf13 0x1209e00 jumps to it): `BeamIdleOnExit`,
+  state_beam_enter_oracle 1M cases 0 mismatches, mutations 7/7 (data/scratch/abilities/exit_mut.py). Hosted in
+  HostBeam exitState; BeamHost::webZip returns Zip{None, Web, PointLaunch} so a PointLaunch exit skips the tag reset.
+- vfa0 0x12089a0: ref move to another path (0x1202f20 -> 0x1218620 -> 0xfaa0a0) + perch mode re-read; no caller in the
+  beam code, needs beam links (none in LS). Not ported.
+- Test set 1002-1015 state counts: no BeamHop anywhere; ScaledLedge exits only to JumpOverLedge (12x), so its
+  STAND-IN exits are not exercised.
+- answer_diff kind JumpEnter (7): every host HeroStateJumpLocal OnEnter 0x12e82d0 request (Jump, Fall, dismount)
+  vs the recorded one within 3 script frames. Perched sjc run (path 7882): takeoff at 93 = MSM2 93, type 0x1c, every
+  field equal except the direction (host along the LS perch tangent, MSM2 37.3 deg from his forward).
+- Perched start: the hero keeps the seed facing (camera yaw from forward -1.4 vs MSM2 -2.1; with the tangent facing
+  it was -152). The point-perch jump follows the perch tangent turned toward the stick (JumpDir 0x1203da0), so the
+  sbs heading must put the LS tangent where MSM2's was relative to the hero: MSM2 swing_jump_chain jumps 37.3 deg
+  from his forward.
+- Pops on frames 1 and 3 of a perched start (0.4 / 0.6 m): HostMover collided the perched capsule with the LS perch
+  geometry and Ported's output (obs + disp) carried the push. Fixed: HostMover::posed (crawl and perch seated without
+  collision; STAND-IN), the processors' mover +0x154 bit 2 written (HostMover::ActorBody implemented for it).
+- mover_host on head 9d5f143a: 3 one-ulp mismatches (position +0x110, frames 7246 / 12308 / 8715), same on my branch.
