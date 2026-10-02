@@ -129,8 +129,9 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
   unsigned, comparator 0xae8f00), rand (the lifted runtime's crtRand, one seed), job enqueue 0x141f70 = enqueueJob, external module query
   0x701cb0 = 0.
 - engine/tests/vehicle_physics_replay.cpp (tse_vehphys_replay) runs the recorded calls of any vehicle.spec hook
-  on the dump with the session snapshot (snap.bin, engine/tools/vehicle/fetch_snapshot.py), the call's dumps over
-  it, the writable sections reset per call, the TLS slots on the call's `tls` dump and the job enqueue stubbed.
+  on the dump with the session snapshot (snap.bin: engine/tools/vehicle/fetch_snapshot.py takes the pages the
+  calls miss from memory.bin, the game's whole memory written by the hook's dump_memory right after the drive), the
+  call's dumps over it, the writable sections reset per call, the TLS slots on the call's `tls` dump and the job enqueue stubbed.
   --port compares the translation with the original on all memory; --missing (pages to fetch), --trace (executed
   instructions, indirect-call targets), --touched (heap pages read, first instruction, source dump); --bindings
   checks subHandlingType against every vtable's slot 2 and the lifted runtime's CRT functions against ucrtbase, NaN payloads

@@ -12,10 +12,10 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from session import REPO, gta, re  # noqa: E402  (before gta_held_step, which puts gta-re/ and its session.py first)
+from watch_drive import reset  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import gta_held_step  # noqa: E402
-from session import REPO, gta, re  # noqa: E402
-from watch_drive import reset  # noqa: E402
 
 name = sys.argv[1]
 pad = Path(sys.argv[2]) if len(sys.argv) > 2 else REPO / "engine/tools/vehicle/pads/drive1.pad"

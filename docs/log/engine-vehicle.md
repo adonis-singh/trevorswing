@@ -138,6 +138,15 @@ Done:
   untranslated code in 590 calls and ProcessPhysics an unlifted site target (0x1084be9 -> 0x103d600). Traces in
   data/scratch/engine-vehicle/t17 for the re-lift.
 - veh_coljob per call is not useful (drive-13: all 106,417 calls fault at 0x1077f9a); the loop covers it.
+- drive-17's fetch: each round re-ran 9 hooks over 832 frames (~30 min) while the game held gta5b, and the pointer
+  hop grew the snapshot 1,194 -> 3,336 -> 8,767 pages; killed after round 2 (1 h 47 min). Its veh_control faults
+  (0x1ec8bec reads [rdi+0x50] = 0 in 224 calls) are pages it never got. 7fbec76b: the hook's dump_memory writes the
+  whole committed memory (TSMEM001) right after the recording, the game stops, and fetch_snapshot.py runs its rounds
+  offline on memory.bin (engine/tools/gta_memory.py). b38fe7d1: record_drive also captures one held simulator step
+  with the car driving (<name>-sim, gta_held_step.py, ragdoll.spec sim_step) for the simulator's vehicle paths.
+- Re-lift with drive-17's traces of veh_physics, veh_control, veh_contact (t17, unioned into data/engine/vehicles/exec):
+  ProcessControl 3,201 -> 7,807 instructions, db8a00.inc 220 -> 536 functions. 23 functions are also in
+  engine-traffic's dd2140.inc and 24 in the simulator's 1080ae0.inc (small helpers; to share by --export/--extern).
 
 Next:
 - veh-drive-17: why the game stops (hook log); then all hooks vs recording, --port, --loop on it.
