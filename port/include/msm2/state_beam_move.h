@@ -40,8 +40,9 @@ struct BeamMoveLocal {
   float nextBlend;       // +0x25c 0..1 toward next
   Vec3 offset;           // +0x260 hero position minus the ref point
   float offsetVy;        // +0x26c vertical speed of the offset, at most -4 at OnEnter
-  uint8_t f270[8];
-  float f278;            // +0x278 graph 0x8011f4c8
+  float gaitTime;        // +0x270 seconds in the walk gait in phase 2 (a run or sprint drops to walk after 0.2)
+  float slowTime;        // +0x274 seconds the wanted gait has been below the current one in phase 1
+  int32_t gait;          // +0x278 0x17 walk, 0x18 run, 0x19 sprint; -1 unset (graph 0x8011f4c8)
   int32_t moverMode;     // +0x27c 0x10bac40([cache+0xf0])
   float speed;           // +0x280 graph 0x16753237
   float accel;           // +0x284
@@ -63,13 +64,19 @@ struct BeamMoveLocal {
 };
 static_assert(offsetof(BeamMoveLocal, clip) == 0x1d4 && offsetof(BeamMoveLocal, stopTime) == 0x1e8 &&
               offsetof(BeamMoveLocal, next) == 0x218 && offsetof(BeamMoveLocal, offset) == 0x260 &&
-              offsetof(BeamMoveLocal, speed) == 0x280 && offsetof(BeamMoveLocal, lastDir) == 0x288 &&
+              offsetof(BeamMoveLocal, gait) == 0x278 && offsetof(BeamMoveLocal, speed) == 0x280 && offsetof(BeamMoveLocal, lastDir) == 0x288 &&
               offsetof(BeamMoveLocal, cameraTurn) == 0x2a8 && sizeof(BeamMoveLocal) == 0x2b0);
 
 // ---- inputs 0x1210620 ----------------------------------------------------------------------------------------------
 
+// The phase clocks.
+struct BeamMovePhaseEnv {
+  virtual float TimeInPhase() = 0;     // State_TimeInPhase 0x3673d20(this, 0)
+  virtual float PhaseTime() = 0;       // 0x3676890(+0x1c8)
+};
+
 // The engine calls of 0x1210620, in the order it makes them.
-struct BeamMoveInputEnv {
+struct BeamMoveInputEnv : BeamMovePhaseEnv {
   // vf+0xb0 0x120db50: StickWorldDirection 0x144e060(actor, 0, 0, 1, deadZone, .data 0x99c1824, 0, kMoveX, kMoveY,
   // 0, 1, 0).
   virtual Vec3 Stick(float deadZone) = 0;
@@ -84,9 +91,7 @@ struct BeamMoveInputEnv {
   virtual const ledge::Entry* FinderAhead() = 0;
   virtual bool FinderEnd() = 0;        // 0xf93c60(finder, &0xfa5480 entry, 2)
   virtual float CameraYawDelta() = 0;  // [cache+0x108] vf+0x90
-  virtual float TimeInPhase() = 0;     // State_TimeInPhase 0x3673d20(this, 0)
   virtual bool EnvironmentAllows() = 0;  // 0x144ec00(actor, &tm +0x760), as BeamMoveEnv
-  virtual float PhaseTime() = 0;       // 0x3676890(+0x1c8)
 };
 
 // The stick (dead zone 0.14; the raw one when that is zero, then lastDir), its magnitude, the actor block, the walk
@@ -94,5 +99,20 @@ struct BeamMoveInputEnv {
 // path point up to 3 m ahead the stick turns toward, and the timers and stop bit (+0x2ae bit 4). tmStickMag is
 // TM +0x7d4 (the gate 0x1138380 in the stop phase).
 void BeamMoveInputs(BeamMoveLocal& L, float dt, float inputMotionAngle, float tmStickMag, BeamMoveInputEnv& env);
+
+// ---- gait and speed 0x120ee00 -------------------------------------------------------------------------------------
+
+// 0x107cb80([cache+0x80], 10) +0x20: the beam walk speeds.
+struct BeamMoveSpeeds {
+  float runStick;                       // +0x20 stick magnitude above which mover modes 1 / 4 run
+  float walkMin, walkMax;               // +0x24 walk speed from stick 0 to runStick
+  float runMin, f30, runMax;            // +0x2c run speed from runStick to 1
+  float sprintMin, f3c, sprintMax;      // +0x38 sprint speed from stick 0.3 to 0.95
+};
+
+// The gait the stick, the mover mode and the sprint bits ask for, kept while turning or stopping, held by the start
+// phase's timers (+0x2ac bits 2 / 3) and the lock (+0x2ac bit 7), and the speed for it, negative when walking against
+// the tangent. reset sets the gait at once.
+float BeamMoveSpeed(BeamMoveLocal& L, float dt, bool reset, const BeamMoveSpeeds& c, BeamMovePhaseEnv& env);
 
 }  // namespace msm2::state

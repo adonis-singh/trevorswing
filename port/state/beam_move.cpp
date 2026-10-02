@@ -114,4 +114,68 @@ void BeamMoveInputs(BeamMoveLocal& L, float dt, float inputMotionAngle, float tm
   L.f2ae |= 0x10;
 }
 
+float BeamMoveSpeed(BeamMoveLocal& L, float dt, bool reset, const BeamMoveSpeeds& c, BeamMovePhaseEnv& env) {
+  constexpr int32_t kWalk = 0x17, kRun = 0x18, kSprint = 0x19;
+  const float mag = L.b.stickMag;
+  int32_t want = kWalk;
+  if (L.moverMode == 1 || L.moverMode == 4) {
+    if (!(c.runStick >= mag)) want = kRun;
+    if (L.f2ae & 2) want = kSprint;
+  } else if (L.moverMode == 3 && (L.f2ae & 4)) {
+    want = kRun;
+  }
+  if (!(1e-4f >= L.turnTime) || L.phase.value == 3) want = L.gait;
+  const float t = env.TimeInPhase();
+  const int8_t phase = L.phase.value;
+  const bool early = phase == 0 || (phase == 1 && !(t >= L.event1f8));
+  const bool slowStart = (L.f2ae & 0x20) && early;
+  if (slowStart || early || L.moverMode != 1) {
+    if (slowStart || L.moverMode == 2) want = kWalk;
+    else if (want == kSprint) want = kRun;
+  }
+  if (L.gait == -1 || reset) {
+    L.gait = want;
+    L.gaitTime = 0.0f;
+  }
+  if (phase == 1) {
+    if (want < L.gait) {
+      L.slowTime = dt + L.slowTime;
+      L.f2ac = uint8_t((L.f2ac & ~4) | (L.slowTime > 0.3f ? 4 : 0));
+    } else {
+      L.slowTime = 0.0f;
+      if (want > L.gait) L.f2ac |= env.PhaseTime() >= 0.15f ? 4 : 8;
+    }
+    if (!(L.f2ac & 8)) want = L.gait;
+  }
+  L.f2ad &= ~2;
+  if ((L.f2ac & 0x80) && want != L.gait) {
+    L.f2ad |= 2;
+    want = L.gait;
+  }
+  if (want == kSprint || want == kRun ||
+      (want == kWalk && uint32_t(L.gait) - uint32_t(kRun) <= 1 && !(0.2f >= L.gaitTime))) {
+    L.gait = want;
+    L.gaitTime = 0.0f;
+  } else if (phase == 2) {
+    L.gaitTime = want == kWalk ? dt + L.gaitTime : 0.0f;
+  }
+  float speed;
+  if (L.gait == kWalk) {
+    float k = 0.0f;
+    if (std::fabs(c.runStick) > 1e-4f) k = fmin_sse(fmax_sse(mag / c.runStick, 0.0f), 1.0f);
+    else if (mag >= 0.0f) k = 0.0f < mag ? 1.0f : 0.5f;
+    speed = (c.walkMax - c.walkMin) * k + c.walkMin;
+  } else if (L.gait == kRun) {
+    const float w = 1.0f - c.runStick;
+    float k = 0.0f;
+    if (std::fabs(w) > 1e-4f) k = fmin_sse(fmax_sse((mag - c.runStick) / w, 0.0f), 1.0f);
+    else if (mag >= c.runStick) k = c.runStick < mag ? 1.0f : 0.5f;
+    speed = (c.runMax - c.runMin) * k + c.runMin;
+  } else {
+    const float k = fmin_sse(fmax_sse((mag - 0.3f) * 1.53846157f, 0.0f), 1.0f);
+    speed = (c.sprintMax - c.sprintMin) * k + c.sprintMin;
+  }
+  return (L.f2ad & 0x20) ? speed : -speed;
+}
+
 }  // namespace msm2::state

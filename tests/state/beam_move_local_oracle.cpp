@@ -1,5 +1,5 @@
 // Oracle test of the HeroStateBeamMove Local (port/state/beam_move.cpp): the inputs 0x1210620 with 0x1204470,
-// 0x1138380 and Normalize 0x38a3d0 native in the exe. The exe runs on a fake Local, TM, actor, cache and finder; its
+// 0x1138380 and Normalize 0x38a3d0 native in the exe, and the gait and speed 0x120ee00. The exe runs on a fake Local, TM, actor, cache and finder; its
 // engine calls (the Local's vf+0xb0 stick, InputQueryByHash, the config, 0x10bac40, the sprint binding and
 // Input_AnalogAbove, 0x34d2b70, the finder 0x29bd7b0 / 0xf93d70 / 0xf93c60, the camera yaw, State_TimeInPhase,
 // 0x144ec00, 0x3676890) go to stubs that answer and append to a call log, and the port's env appends the same
@@ -86,7 +86,7 @@ struct Answers {
 } g_a;
 
 alignas(16) uint8_t g_loc[0x2b0], g_tm[0x800], g_actor[0x10], g_block[0x40], g_cache[0x200], g_owner[0x10];
-alignas(16) uint8_t g_cfg[0x200], g_finder[0x10], g_ref[0x44], g_ahead[0x44], g_cam[0x10], g_ptrs[0x60],
+alignas(16) uint8_t g_speedCfg[0x60], g_cfg[0x200], g_finder[0x10], g_ref[0x44], g_ahead[0x44], g_cam[0x10], g_ptrs[0x60],
     g_input[0x10];
 void* g_locVt[0x20];
 void* g_camVt[0x20];
@@ -114,6 +114,10 @@ MSABI const void* s_finder(const void* h) {
 MSABI const void* s_config(const void* owner) {
   need(owner == g_owner);
   return g_cfg;
+}
+MSABI const void* s_speedConfig(const void* owner, uint32_t i) {
+  need(owner == g_owner && i == 10);
+  return g_speedCfg;
 }
 MSABI int32_t s_moverMode(const void*) {
   log(kMover);
@@ -163,6 +167,17 @@ MSABI float s_since(const void* sv) {
   log(kPhaseSince);
   return g_a.since;
 }
+
+struct PortPhase final : BeamMovePhaseEnv {
+  float TimeInPhase() override {
+    log(kPhaseT);
+    return g_a.phaseT;
+  }
+  float PhaseTime() override {
+    log(kPhaseSince);
+    return g_a.since;
+  }
+};
 
 struct PortInputs final : BeamMoveInputEnv {
   Vec3 Stick(float dz) override {
@@ -238,6 +253,7 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x29bd7b0, (const void*)&s_finder);
   o.exe.patch_jump(0x107e070, (const void*)&s_config);
   o.exe.patch_jump(0x10bac40, (const void*)&s_moverMode);
+  o.exe.patch_jump(0x107cb80, (const void*)&s_speedConfig);
   o.exe.patch_jump(0x29e1050, (const void*)&s_binding);
   o.exe.patch_jump(0x29df9b0, (const void*)&s_analog);
   o.exe.patch_jump(0x34d2b70, (const void*)&s_same);
@@ -248,6 +264,7 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x144ec00, (const void*)&s_env);
   o.exe.patch_jump(0x3676890, (const void*)&s_since);
   const auto inputs = o.fn<MSABI void (*)(void*, float)>(0x1210620);
+  const auto speedFn = o.fn<MSABI float (*)(void*, float, uint8_t)>(0x120ee00);
   g_locVt[0xb0 / 8] = (void*)&s_stick;
   g_camVt[0x90 / 8] = (void*)&s_yaw;
   put(g_cam, g_camVt);
@@ -256,7 +273,7 @@ int main(int argc, char** argv) {
   put(g_tm + 0x10, g_actor);
   BeamMoveLocal& L = *reinterpret_cast<BeamMoveLocal*>(g_loc);
   Rng r(1);
-  long failed = 0, blending = 0, stops = 0, turned = 0, aheadTurns = 0;
+  long failed = 0, stops = 0, turned = 0, aheadTurns = 0, gaits[3] = {}, locked = 0;
   for (long n = 0; n < cases; n++) {
     const long before = failed;
     for (uint8_t& x : g_loc) x = uint8_t(r.next());
@@ -330,14 +347,56 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "\n");
       }
     }
-    blending += (start[0x2ac] >> 4) & 1;
     stops += (L.f2ae >> 4) & 1;
     turned += (L.f2ad >> 6) & 1;
     aheadTurns += (L.f2ac >> 5) & 1;
+    // ---- gait and speed
+    for (uint8_t& x : g_loc) x = uint8_t(r.next());
+    put(g_loc, g_locVt);
+    put(g_loc + 0x128, g_cache);
+    L.b.stickMag = r.chance(5) ? r.any(1) : r.chance(10) ? 0.0f : r.chance(10) ? 1.0f : r.uni(0.0f, 1.0f);
+    L.moverMode = int32_t(r.next() % 6);
+    L.turnTime = r.chance(60) ? 0.0f : r.chance(10) ? r.any(1) : r.uni(0.0f, 0.2f);
+    L.phase.value = int8_t(r.next() % 5);
+    L.event1f8 = r.chance(5) ? r.any(1) : r.uni(0.0f, 1.0f);
+    const int32_t gaitPick[7] = {0x17, 0x18, 0x19, -1, 0x16, 0x1a, int32_t(r.next())};
+    L.gait = gaitPick[r.next() % 7];
+    L.gaitTime = r.chance(5) ? r.any(1) : r.chance(5) ? 0.2f : r.uni(0.0f, 0.4f);
+    L.slowTime = r.chance(5) ? r.any(1) : r.uni(0.0f, 0.4f);
+    float sc[9];
+    sc[0] = r.chance(5) ? r.any(1) : r.chance(5) ? 0.0f : r.chance(5) ? 1.0f : r.uni(0.2f, 0.9f);
+    for (int i = 1; i < 9; i++) sc[i] = r.chance(3) ? r.any(10) : r.uni(0.5f, 10.0f);
+    std::memcpy(g_speedCfg + 0x20, sc, sizeof sc);
+    g_a.phaseT = r.chance(5) ? r.any(1) : r.uni(0.0f, 1.0f);
+    g_a.since = r.chance(5) ? r.any(1) : r.chance(5) ? 0.15f : r.uni(0.0f, 0.3f);
+    const float sdt = r.chance(5) ? r.any(0.05f) : r.uni(0.0f, 0.05f);
+    const bool reset = r.chance(10);
+    std::memcpy(start, g_loc, sizeof start);
+    g_log.clear();
+    const float es = speedFn(g_loc, sdt, reset);
+    const std::vector<Call> exeSpeedLog = g_log;
+    std::memcpy(exeLoc, g_loc, sizeof exeLoc);
+    std::memcpy(g_loc, start, sizeof start);
+    g_log.clear();
+    PortPhase pp;
+    BeamMoveSpeeds speeds;
+    std::memcpy(&speeds, sc, sizeof speeds);
+    const float ps = BeamMoveSpeed(L, sdt, reset, speeds, pp);
+    if (std::memcmp(&es, &ps, 4) || g_log != exeSpeedLog || std::memcmp(exeLoc, g_loc, sizeof exeLoc)) {
+      if (failed++ < 5) {
+        std::fprintf(stderr, "case %ld: gait %x mag %g speed %g vs %g, %zu vs %zu calls;", n, L.gait, L.b.stickMag,
+                     es, ps, exeSpeedLog.size(), g_log.size());
+        for (size_t i = 0; i < sizeof exeLoc; i++)
+          if (exeLoc[i] != g_loc[i]) std::fprintf(stderr, " +0x%zx %02x/%02x", i, exeLoc[i], g_loc[i]);
+        std::fprintf(stderr, "\n");
+      }
+    }
+    if (L.gait >= 0x17 && L.gait <= 0x19) gaits[L.gait - 0x17]++;
+    locked += (L.f2ad >> 1) & 1;
     if (failed != before && failed > 50) break;
   }
-  std::printf("state_beam_move_local_oracle: %ld cases (%ld blending), %ld stops, %ld turning, %ld turned toward a "
-              "path point, %ld mismatches\n",
-              cases, blending, stops, turned, aheadTurns, failed);
+  std::printf("state_beam_move_local_oracle: %ld cases; inputs: %ld stops, %ld turning, %ld turned toward a path "
+              "point; speed: gaits walk %ld run %ld sprint %ld, %ld locked; %ld mismatches\n",
+              cases, stops, turned, aheadTurns, gaits[0], gaits[1], gaits[2], locked, failed);
   return failed ? 1 : 0;
 }
