@@ -21,10 +21,11 @@ The --top best spots by the script frame of their 3rd failed check (later is bet
 more checks passed with tight tolerances (ground: the hero's own cell within 0.5 m; air: nothing within 3 m above the
 feet; walls at least 3 m above the feet; attach height less 1 m within 1.5 m), are then played by tse_game (the port on
 GTA's collision, as the host plays them: within 3.6 m of the GTA run over rt140's 420 frames, gta-host 06:22) and
-compared with the MSM2 path. The --refine spots of smallest mean height error are played again turned by up to 15 deg
-(2.5 deg steps), and the spots no check rejects (engine_paths: tse_game's swing class at each attach, its wall where
-Peter's is and its distance from it, its perch target and launch bearing; "abort" where tse_game stops on code not
-ported yet) are printed by mean height error: the city picks the swing anchors and how far the
+compared with the MSM2 path. The --refine spots with the fewest rejects, then the smallest mean height error, are
+played again turned by up to 15 deg (2.5 deg steps). Every played spot goes to data/scratch/sidebyside/spots/<cfg>.jsonl;
+the spots no check rejects (engine_paths: tse_game's swing class at each attach, its wall where Peter's is and its
+distance from it, its perch target and launch bearing; "abort" where tse_game stops on code not ported yet) are
+printed by mean height error: the city picks the swing anchors and how far the
 swing pulls in, and those set its height, energy and release (rt140: 1034 J/kg at the release, sbs-20261002-053840;
 Peter 362; at 274.5,-49.5 turning 225 -> 222.5 deg moves the release from 298 to 314, Peter 312). A last line counts
 the rejects. JSON lines: "spot"
@@ -321,8 +322,10 @@ def main() -> None:
     ranked = sorted(engine_paths(cfg, spots, launch, Path(a.config).stem), key=lambda r: r["height_err_m"])
     variants = [] if cfg.get("start_perch") else [  # a perched start's heading is set by the perch tangent
         {**r, "spot": {**r["spot"], "heading": round((r["spot"]["heading"] + d) % 360, 1)}, "turned_deg": d}
-        for r in ranked[:a.refine] for d in TURNS_DEG]
+        for r in sorted(ranked, key=lambda r: (len(r["rejects"]), r["height_err_m"]))[:a.refine] for d in TURNS_DEG]
     found = sorted(ranked + engine_paths(cfg, variants, launch, Path(a.config).stem), key=lambda r: r["height_err_m"])
+    every = sbs_host.SCRATCH / "spots" / f"{Path(a.config).stem}.jsonl"
+    every.write_text("".join(json.dumps(r) + "\n" for r in found))
     for r in found:
         if not r["rejects"]:
             print(json.dumps(r), flush=True)
