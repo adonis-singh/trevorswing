@@ -29,6 +29,7 @@
 #include "msm2/state.h"
 #include "msm2/state_enter.h"
 #include "msm2/state_swing_proc.h"
+#include "msm2/traversal_shaker.h"
 #include "msm2/swing.h"
 #include "msm2/tracker_frame.h"
 #include "msm2/tracker_timers.h"
@@ -267,6 +268,7 @@ public:
         launchHost_.o = this;
         zipHost_.o = this;
         zipCamera_.o = this;
+        shakerWorld_.o = this;
         crestHost_.o = this;
         trackerUpdateHost_.o = this;
         trackerHost_.o = this;
@@ -379,6 +381,9 @@ public:
         glideNext_ = GlideNext::None;
         perch_.reset();
         shakes_.reset();
+        shaker_ = {};
+        shaker_.Mode.Value = shaker_.Mode.Prev = -1;  // constructor 0xf81020
+        msm2::camerashake::Start(shaker_, float(now_));
         launch_.reset();
         launchReq_ = false;
         launchNext_ = LaunchNext::None;
@@ -593,10 +598,39 @@ private:
         camera_.applyPitch(dt, true);
         camFx_ = true;
         cam_ = camera_.matrix();
+        shakerFrame(dt, h);
         // The shakes rotate the viewport camera only; the hero reads the camera actor's matrix.
         shakes_.update(dt, frame_, cam_, camera_.lensFov());
         camRendered_ = cam_;
         fov_ = camera_.lensFov() * 57.2957795f;
+    }
+
+    // HeroTraversalCameraShaker batch 0xf80ee0 (port/camerashake/traversal_shaker.cpp). The dive flag +0x7c is set
+    // where the fall's +0x3a8 goes to 1 (0x12d2e89, 0x12d4e4e) and cleared by the Fall driver OnExit 0x12d2f60
+    // when +0x3b9 (pitch limits sent) is set. STAND-IN: that OnExit is not hosted, so the flag follows the fall's
+    // +0x3a8; the batch's order against the shake manager's update 0x2987820 is not measured.
+    void shakerFrame(float dt, const CameraHero& h) {
+        msm2::camerashake::ShakerIn in{};
+        in.Now = float(now_);
+        in.Dt = dt;
+        in.Swing = h.swingState;
+        in.Glide = (h.macro & 0x10000000u) != 0;
+        in.Traversal = (tun_->trk[0x76f] & 0x20) != 0;
+        in.HeroCamera = true;
+        in.Velocity = move_ == Move::WallCrawl ? crawl_->velocity() : moverVel(false);
+        in.Speed = msm2::mover::AverageSpeed(history_, 1, false);  // +0xf0 vf 0xd0(3.0, 1, 0)
+        std::memcpy(&in.Dive, &camTun_->swing_cfg.DiveData.ShakeTimeMin, sizeof in.Dive);
+        in.HasSwing = true;
+        in.SwingVelocity = d().vel;
+        if (h.swingState) in.SwingAngle = msm2::Swing_ArcAngles(msm2::Swing_WorldAttachB(d()), xyz(d().actor_xf.r[3]), d().tan_dir, false).arc;
+        in.HasGlide = true;
+        const uint8_t* glide = reinterpret_cast<const uint8_t*>(&wings_.driver());
+        std::memcpy(&in.GlideVelocity, glide + 0x530, 12);
+        std::memcpy(&in.GlideForward, glide + 0x548, 12);
+        std::memcpy(&in.GlideF5f0, glide + 0x5f0, 4);
+        in.HasRumble = true;
+        shaker_.Dive = h.fallDive;
+        msm2::camerashake::Update(shaker_, in, shakerWorld_);
     }
 
     // MSM2 removes the camera effects at the start of the frame (roll, then pitch), so the hero update reads the
@@ -1194,7 +1228,22 @@ private:
         }
         uint32_t followMode() override { return o->camera_.controller().mode; }
         void exit(bool tweak) override { cam().exit(tweak); }
-        void shake(uint64_t asset) override { o->shakes_.spawn(asset, true); }
+        void shake(uint64_t asset) override { o->shakes_.spawn(asset, false, true); }
+    };
+
+    // HeroTraversalCameraShaker's camera manager calls. The host camera is always the hero camera and the
+    // component never stops, so 0x2987760 is not reached.
+    struct ShakerWorldImpl final : msm2::camerashake::ShakerWorld {
+        Ported* o = nullptr;
+        msm2::camerashake::Instance* Resolve(uint32_t handle) override { return o->shakes_.resolve(handle); }
+        uint32_t Spawn(bool diveToSwing) override {
+            const msm2::camera::SwingCameraDiveData& dive = o->camTun_->swing_cfg.DiveData;
+            uint64_t asset;  // asset ref +0xc
+            std::memcpy(&asset, (diveToSwing ? dive.ShakeSwingConfig : dive.ShakeConfig) + 0xc, 8);
+            return o->shakes_.spawn(asset, diveToSwing, false);
+        }
+        void Release(uint32_t handle, float fadeout) override { o->shakes_.stop(handle, fadeout); }
+        void StopFlagged() override { throw std::logic_error("ShakerWorld: 0x2987760 with the hero camera"); }
     };
 
     void lockAdd(uint32_t index) { msm2::abilitylock::Add(lock_, index, 2, 0.0f, now_); }
@@ -2617,6 +2666,8 @@ private:
     bool crestReq_ = false;   // vf129 or the sling requested HeroStateLedgeCrest (td in crestHost_)
     st::FallData crestJump_{};  // the ledge crest's HeroStateJump request
     HostShakes shakes_;
+    msm2::camerashake::Shaker shaker_{};
+    ShakerWorldImpl shakerWorld_;
     HostLaunch launch_;
     HostSwingKick kick_;
     float meleeHold_ = -1;  // seconds X (melee) has been held since the frame it was pressed, -1 when up

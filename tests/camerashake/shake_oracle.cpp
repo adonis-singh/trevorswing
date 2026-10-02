@@ -582,7 +582,7 @@ int main(int argc, char** argv) {
       *clock = r.chance(5) ? (double)r.f(1000.0f) : r.uni(0.0f, 1000.0f) + r.uni(0.0f, 1.0f) * 1e-6;
       const float now = (float)*clock;
       s.Mode.Since = r.chance(90) ? now - (r.chance(30) ? r.uni(0.0f, 0.3f) : r.uni(0.0f, 3.0f)) : r.f(10.0f);
-      for (bool* b : {&s.Dive, &s.Swing, &s.Glide, &s.Slingshot, &s.Fast, &s.RumbleOn, &s.RumbleDirty,
+      for (bool* b : {&s.Dive, &s.Swing, &s.Glide, &s.Slingshot, &s.Traversal, &s.RumbleOn, &s.RumbleDirty,
                       &s.Suppressed, &s.HeroCamera})
         *b = r.chance(50);
       s.GlideAmount = r.chance(20) ? r.f(2.0f) : r.uni(0.0f, 1.3f);
@@ -596,7 +596,7 @@ int main(int argc, char** argv) {
       ShakerIn in{};
       in.Now = now;
       in.Dt = r.chance(5) ? r.f(0.1f) : r.uni(0.0f, 0.05f);
-      in.Swing = r.chance(35), in.Glide = r.chance(25), in.Slingshot = r.chance(15), in.Fast = r.chance(25);
+      in.Swing = r.chance(35), in.Glide = r.chance(25), in.Slingshot = r.chance(15), in.Traversal = r.chance(25);
       in.Suppressed = r.chance(8), in.HeroCamera = r.chance(90);
       in.Velocity = r.chance(10) ? r.v(5.0f) : r.v(80.0f);
       in.Speed = r.chance(50) ? r.pos(80.0f) : r.f(5.0f);
@@ -617,7 +617,7 @@ int main(int argc, char** argv) {
       const uint32_t flags7d0 = ((uint32_t)r.next() & ~(1u << 28)) | (uint32_t)in.Glide << 28;
       put(g_shHtm, 0x7d0, flags7d0);
       g_shHtm[0x801] = (uint8_t)((r.next() & ~2u) | (uint32_t)in.Suppressed << 1);
-      g_shTracker[0x76f] = (uint8_t)((r.next() & ~0x20u) | (uint32_t)in.Fast << 5);
+      g_shTracker[0x76f] = (uint8_t)((r.next() & ~0x20u) | (uint32_t)in.Traversal << 5);
       put(g_shCfg, 0x198, in.Dive);
       put(g_shSwing, 0x598, in.SwingVelocity);
       put(g_shGlide, 0x530, in.GlideVelocity), put(g_shGlide, 0x548, in.GlideForward);

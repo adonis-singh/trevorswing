@@ -20,9 +20,10 @@ public:
     HostShakes(const std::string& path, uint32_t (&rng)[4]);
     // Mode entry: no shakes.
     void reset();
-    // 0x1059ff0 without stopping the previous shake: 0x2987410(mask -1, the asset's data, params {1, -1, -1, no
-    // source, flag}). Returns the handle, 0 when all 16 instances are live.
-    uint32_t spawn(uint64_t asset, bool flag);
+    // 0x1059ff0: with stopPrev, stops the shake in HeroCameraManager +0x218 (0x298a130); 0x2987410(mask -1, the
+    // asset's data, params {1, -1, -1, no source, flag}); with stopPrev and a looping shake (0x2989f40), +0x218 =
+    // the new handle. Returns the handle, 0 when all 16 instances are live.
+    uint32_t spawn(uint64_t asset, bool stopPrev, bool flag);
     // 0x2986730: the handle's instance, or null when it was released.
     msm2::camerashake::Instance* resolve(uint32_t handle);
     // 0x1062330: Stop(fadeout) when the handle is live.
@@ -39,6 +40,7 @@ private:
     std::array<uint32_t, 16> handles_{};
     std::array<msm2::camerashake::Instance, 16> pool_{};
     uint32_t frame_ = 0;  // manager +0xfc
+    uint32_t replaceable_ = 0;  // HeroCameraManager +0x218
 };
 
 }  // namespace msm2host

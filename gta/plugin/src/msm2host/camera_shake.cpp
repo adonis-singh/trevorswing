@@ -33,11 +33,14 @@ HostShakes::HostShakes(const std::string& path, uint32_t (&rng)[4]) : rng_(rng) 
 void HostShakes::reset() {
     handles_.fill(0);
     frame_ = 0;
+    replaceable_ = 0;
 }
 
-uint32_t HostShakes::spawn(uint64_t asset, bool flag) {
+uint32_t HostShakes::spawn(uint64_t asset, bool stopPrev, bool flag) {
     const auto it = configs_.find(asset);
     if (it == configs_.end()) throw std::logic_error("HostShakes: no CameraShakingConfig asset " + std::to_string(asset));
+    if (stopPrev)
+        if (cs::Instance* s = resolve(replaceable_)) cs::Stop(*s, s->Config.FadeoutDuration);
     for (uint32_t slot = 0; slot < handles_.size(); slot++) {
         if (handles_[slot] & 1) continue;
         handles_[slot] = ((((handles_[slot] >> 17) + 1) * 0x10000u) | slot) * 2u | 1u;
@@ -45,6 +48,7 @@ uint32_t HostShakes::spawn(uint64_t asset, bool flag) {
         cs::Reset(s, msm2::state::Xorshift128(rng_));
         const cs::Params p{1.0f, -1.0f, -1.0f, {0.0f, 0.0f, 0.0f}, 0, flag};
         cs::Init(s, 0xffffffffu, it->second, &p, false);
+        if (stopPrev && s.Config.Duration < 0.0f) replaceable_ = handles_[slot];
         return handles_[slot];
     }
     return 0;

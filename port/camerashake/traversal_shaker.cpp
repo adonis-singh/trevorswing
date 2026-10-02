@@ -54,7 +54,7 @@ void Release(Shaker& s, ShakerWorld& w, float fadeout) {
 // 0xf817c0
 void SelectMode(Shaker& s, const ShakerIn& in, ShakerWorld& w) {
   s.Swing = in.Swing, s.Slingshot = in.Slingshot, s.Glide = in.Glide;
-  s.Suppressed = in.Suppressed, s.HeroCamera = in.HeroCamera, s.Fast = in.Fast;
+  s.Suppressed = in.Suppressed, s.HeroCamera = in.HeroCamera, s.Traversal = in.Traversal;
   s.Velocity = in.Velocity;
   s.Speed = in.Speed;
   s.Amount = 0.0f;
@@ -73,7 +73,7 @@ void SelectMode(Shaker& s, const ShakerIn& in, ShakerWorld& w) {
       if (s.Swing) return Set(s.Mode, 2, in.Now);
       if (s.Glide) return Set(s.Mode, 3, in.Now);
       if (s.Slingshot) return Set(s.Mode, 4, in.Now);
-      if (s.Fast) {
+      if (s.Traversal) {
         if (mode != 5) Set(s.Mode, 5, in.Now);
         return;
       }

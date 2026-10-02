@@ -427,7 +427,7 @@ struct HostLaunch::Impl {
         void RumbleA(float) override {}
         void RumbleB(float) override {}
         const uint8_t* PointLaunchConfig() override { return reinterpret_cast<const uint8_t*>(&m.tun->cfg); }
-        void CameraShake(uint64_t shake) override { m.shakes.spawn(shake, false); }
+        void CameraShake(uint64_t shake) override { m.shakes.spawn(shake, false, false); }
     };
 
     // ---- driver batch B, exit probe, sounds, fade ------------------------------------------------------
@@ -472,7 +472,7 @@ struct HostLaunch::Impl {
             if (msm2::camerashake::Instance* s = m.shakes.resolve(handle)) s->Amplitude = s->TimeRate = v;
         }
         // HeroCameraConfig ShakePointLaunchFlight (configs/camerashake/camerashake_PointLaunch_Flight.config).
-        uint32_t FlightShake() override { return m.shakes.spawn(0x832e6c2508e29f03, true); }
+        uint32_t FlightShake() override { return m.shakes.spawn(0x832e6c2508e29f03, false, true); }
         void ReleaseShake(uint32_t id) override { m.shakes.stop(id, 0.25f); }  // 0x1062330(cm, id, 0.25)
         Vec3 MoverVelocity() override { return m.f->moverVel; }
         float TimeInState() override { return m.timeInState(); }

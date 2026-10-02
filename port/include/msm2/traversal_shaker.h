@@ -35,7 +35,7 @@ struct Shaker {
   bool Swing;         // 0x7d state IsA HeroStateSwing 0xb24b740
   bool Glide;         // 0x7e HeroCharacter +0x7d0 bit 28
   bool Slingshot;     // 0x7f state IsA HeroStateSlingshotPlant 0xb2492b0
-  bool Fast;          // 0x80 tracker +0x76f bit 5
+  bool Traversal;     // 0x80 tracker +0x76f bit 5 (set by the tracker frame after a swing, ground jump or glide)
   bool RumbleOn;      // 0x81
   bool RumbleDirty;   // 0x82
   bool Suppressed;    // 0x83 HeroCharacter +0x801 bit 1 (0x11387c0)
@@ -56,7 +56,7 @@ struct DiveShake {
 struct ShakerIn {
   float Now;  // game clock (f64 0x14c10e6e0 rounded to float)
   float Dt;   // batch dt * component +0x18
-  bool Swing, Glide, Slingshot, Fast, Suppressed, HeroCamera;
+  bool Swing, Glide, Slingshot, Traversal, Suppressed, HeroCamera;
   Vec3 Velocity;
   float Speed;
   // Camera2 manager 0x149efee10 viewport 0: blend progress 0x2985020 and remaining time 0x2984fe0, read when

@@ -582,7 +582,7 @@ private:
         float HoldTime(uint32_t action) override { return msm2::input::ButtonHoldTime(in().cache(), action, in().now()); }
         float TimeInState() override { return o_.timeInState(); }
         float HeightAboveGround() override { return o_.load<float>(0x6e0); }
-        // STAND-IN: no HeroTraversalCameraShaker for 0xf81160 to set +0x7c on.
+        // 0xf81160's +0x7c: Ported::shakerFrame follows the fall's +0x3a8.
         void DiveEnterEffects() override { TmClearDiveState(o_.tm_); }
         float TimeInPhase() override { return o_.timeInState(); }
 

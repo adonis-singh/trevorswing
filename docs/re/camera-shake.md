@@ -80,13 +80,17 @@ bit 0 set and bit 1 clear. Layout: msm2/traversal_shaker.h.
 
 Mode select 0xf817c0 (+0x50 is a timed enum, 0x3676910 / 0x3676890): reads swing (state IsA 0xb24b740),
 slingshot plant (IsA 0xb2492b0), glide (HeroCharacter +0x7d0 bit 28), suppressed (+0x801 bit 1), hero camera
-(0x105e290: the viewport's camera is one of HeroCameraManager +0x1a8/+0x1ac/+0x1b0), fast (tracker +0x76f bit
-5), velocity (pointer cache +0xf8 vf 0x80) and speed (+0xf0 vf 0xd0(3, 1, 0)); +0x70 = 0. The dive flag +0x7c
-is set by 0xf81160 (two sites in HeroStateFallLocal, dive start) and cleared by 0xf81150 (Fall OnExit).
+(0x105e290: the viewport's camera is one of HeroCameraManager +0x1a8/+0x1ac/+0x1b0), in traversal (tracker
++0x76f bit 5, set by the tracker frame after a swing, ground jump or glide), velocity (pointer cache +0xf8 =
+MoverStandard vf16(&v, 0), platform included) and speed (+0xf0 vf 0xd0(3, 1, 0): the average over 1 s, see
+mover.md); +0x70 = 0. The dive flag +0x7c is set by 0xf81160 where HeroStateFallLocal +0x3a8 goes from 0 to 1
+(0x12d2e89 in OnEnter, 0x12d4e4e) and cleared by 0xf81150 (Fall OnExit). The spawns: "Dive Shake" (+0x174,
+stopPrev 0, flag 0) and "Dive To Swing" (+0x18c, stopPrev 1, flag 0); the swing angle is 0x1339460's arc with
+keepSign 0 (the camera's call passes 1, which only changes the tilt).
 - Hero camera lost (suppressed or not the hero camera) outside mode 0: done = Camera2 viewport 0 blend progress
   0x2985020 > 0.9999 or remaining 0x2984fe0 < 0.002 (NaN: done); release the shake (fade 0 if done, else 0.2),
   done: 0x2987760; mode 0.
-- 0 / 5 (only with the hero camera): dive 1, swing 2, glide 3, slingshot 4, fast 5; mode 5 with none of them:
+- 0 / 5 (only with the hero camera): dive 1, swing 2, glide 3, slingshot 4, in traversal 5; mode 5 with none of them:
   release 0.5, mode 0.
 - 1: swing: after 0.75 s in the dive spawn "Dive To Swing" (HeroCameraConfig +0x18c, stopPrev), release 0.2,
   mode 2; glide: release 0.5, mode 3; dive cleared: release 0.5, mode 0.
@@ -112,6 +116,10 @@ Port: port/camerashake/traversal_shaker.cpp; tests/camerashake/shake_oracle.cpp 
 0xf81c00, 0xf81fb0, 0xf80f50, 0xf815f0), 0xf80e00 and 0xf80e50 from the exe on random components and inputs,
 with the hero's objects faked at their call sites, and compares the component, the camera manager calls in
 order, the instance scales and the rumble calls.
+
+Hosted: msm2host Ported::shakerFrame, after the camera frame and before HostShakes::update; HostShakes::spawn
+takes 0x1059ff0's stopPrev (HeroCameraManager +0x218). The order of the batch against the manager's update
+0x2987820 is not measured.
 
 ## Manager
 
