@@ -8,9 +8,9 @@ call order and prints the cbuffer (field layout from the header of PS_CompositeM
 of postfx technique 1 pass 49 (09492 = 9443 + 49, docs/engine/LIGHTING_CONSTANTS.md). The cbuffer base is the
 destination of the DistortionParams copy (return 0x2f53f6) minus its offset 1104. Fields never copied in the recording
 are printed as None. Per shot the output JSON also has the live timecycle frame (TC_FRAME). The spec also hooks the
-global variable setter fn_1c11170 where fn_426840 uploads the 16 vec4 gCSMShaderVars_shared (return 0x426b31); the
-reader prints them per frame (rows 0-2 camera-relative world -> sun space, 3 fog shadow, 8-11 cascade scale,
-12-15 cascade offset, as PS_FogRays 09516 uses them).
+global variable setter fn_1c11170 where fn_426840 uploads the 16 vec4 gCSMShaderVars_shared (return 0x426b31; rows
+0-2 camera-relative world -> sun space, 3 fog shadow, 8-11 cascade scale, 12-15 cascade offset, as PS_FogRays 09516
+uses them) and fn_3fd790 the lighting_globals ambients; the reader prints both per frame.
 
   gta_postfx_peek.py --out data/scratch/engine-render/postfx/peek.json [--shots persp_street_level:1300:EXTRASUNNY,...]
   gta_postfx_peek.py --read <recording dir under data/recordings/gta>
@@ -44,14 +44,17 @@ hook quad 304240
   max_calls_per_frame 1024
   pre regs
   pre ret rsp 8
-hook csm_set 1c11170
-  callers 426840-426bb0
-  max_calls_per_frame 64
+hook gvar_set 1c11170
+  callers 426840-426bb0 3fd790-3fdc40
+  max_calls_per_frame 256
   pre regs
   pre ret rsp 8
   pre src rdx 0x100
 """
 CSM_RET = 0x426b31
+# fn_3fd790 uploads lighting_globals (gLightNaturalAmbient0/1, the artificial ambients, gDirectionalAmbientColour,
+# docs/engine/LIGHTING_CONSTANTS.md section 6) through the same setter: rdx source, r8 bytes, ecx variable handle
+LIGHTING_RETS = range(0x3fd790, 0x3fdc40)
 # the CSM object (lea r15 in fn_42a270); +0xe20..+0xe60 split table, +0xee8 multiplier, +0xef0 flag, +0xef4 mode (fn_426db0)
 CSM_OBJ = 0x3aa70b0
 
@@ -103,7 +106,7 @@ def capture(shots, frames, out):
 def read(name):
     sys.path.insert(0, str(L.ROOT / "harness"))
     import recording as R
-    rec = R.load(str(L.ROOT / "data/recordings/gta" / name), {"pfx_set", "quad", "csm_set"})
+    rec = R.load(str(L.ROOT / "data/recordings/gta" / name), {"pfx_set", "quad", "gvar_set"})
     labels = {h.id: (h.name, {d.id: d.label for d in h.dumps}) for h in rec.hooks.values()}
     calls = []
     for c in rec.calls:
@@ -119,11 +122,15 @@ def read(name):
             if 0 <= off < CB_SIZE:
                 cb[off:off + n] = src[:n]
             continue
-        if hook == "csm_set":
+        if hook == "gvar_set":
             if ret == CSM_RET:
                 print(f"frame {frame} gCSMShaderVars_shared")
                 for i in range(16):
                     print(f"  [{i}]", " ".join(f"{v:.7g}" for v in struct.unpack("<4f", src[i * 16:i * 16 + 16])))
+            elif ret in LIGHTING_RETS:
+                n = (r["r8"] & 0xffffffff) // 4
+                print(f"frame {frame} lighting_globals ret {ret:#x} var {r['rcx'] & 0xffffffff:#x}",
+                      " ".join(f"{v:.7g}" for v in struct.unpack(f"<{n}f", src[:n * 4])))
             continue
         if (r["rdx"] & 0xffffffff) != 1 or (r["r8"] & 0xffffffff) != COMPOSITE_PASS:
             continue

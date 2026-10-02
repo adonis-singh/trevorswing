@@ -267,3 +267,23 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   ssim .9283 -> .9369, psnr 30.12 -> 30.79, 27 better / 0 worse (all night; street 2300 OVERCAST .0548 -> .0388).
   EV street 2300 OVERCAST 2.01 -> 1.76 (GTA 1.53), mazebank 2300 1.00 -> 0.95 (GTA 0.957).
   Sheet data/scratch/engine-render/emdecal_sheet.jpg.
+
+## 10-02 detail maps and the Legion Square bias
+
+- The Legion Square cameras (gta_raycast_traffic/car/overview) are brighter than GTA by +0.01 to +0.03 lum_bias.
+  HD entities there are mostly normal_spec_detail* (75k tris of normal_spec_detail_dpm_tnt), whose detail maps
+  gbuffer.frag did not reproduce.
+- GTA (04926 normal_spec_detail; 04762 _tnt, 04990 _dpm_tnt, 04515 diffspec, 04221 normal_detail, 03879
+  default_detail): t = D(uv * detailSettings.zw) - 1 + D(uv * 3.17 * detailSettings.zw) per channel x/y; mask = spec
+  alpha (diffuse alpha for diffspec, 1 for effects without a spec map); albedo and spec intensity times
+  1 - detailSettings.x * mask * t.x; bump xy += detailSettings.y * mask * t.xy before * 2 - 1. No distance fade.
+  4784 materials, detailSettings mean (1.10, 0.13, 7.4, 7.5).
+- Ported (7499688e, DrawData 176 -> 192 bytes, DF_DETAIL 1 << 27, DF_DETAIL_DIFFUSE_MASK 1 << 28).
+  oracle_emdecal_all -> oracle_detail_all: mae .0216 -> .0215, ssim .9369 -> .9376, psnr 30.79 -> 30.81, 30 better,
+  3 worse (<= .0002). The Legion Square bias stays (+.0158 -> +.0155): not the detail maps.
+- GTA's live EV at these cameras equals the engine's (traffic 1300 EXTRASUNNY -2.481 / -2.47, car 1300 OVERCAST
+  -1.808 / -1.81, overview 1300 OVERCAST -1.748 / -1.70), so the excess is in the lit scene. Per pixel the engine is
+  too bright on horizontal surfaces in shade (overcast: all ground; sunny: the shadowed ground, sunlit ground
+  neutral), vertical facades neutral or darker. Next: the live lighting_globals (gta_postfx_peek now also records
+  the fn_3fd790 uploads through fn_1c11170) against the engine's.
+- Sheet data/scratch/engine-render/detail_sheet.jpg.
