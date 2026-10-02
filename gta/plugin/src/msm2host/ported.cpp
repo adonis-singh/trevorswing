@@ -2514,6 +2514,8 @@ private:
         if (groundJumpReq_) {
             groundJumpReq_ = false;
             downNext_ = DownNext::DiveOff;
+        } else if (downNext_ == DownNext::None) {
+            downNext_ = DownNext::Mount;  // its env.Mount took a SprintMount request
         }
         return true;
     }
@@ -2525,6 +2527,10 @@ private:
         if (next == DownNext::Pivot) {
             pivotEnter();
             pivotEntry_ = !inStep;
+            return;
+        }
+        if (next == DownNext::Mount) {
+            sprintMountEnter();
             return;
         }
         air_.stateChanged(now_);
@@ -4048,7 +4054,7 @@ private:
     st::SprintMountRequest sprintMountReq_{};  // the mount's last SprintMount request
     st::VaultRequest vaultReq_{};               // its last SprintMountToVault request
     bool sprintMountVault_ = false;             // the last request was the vault
-    enum class DownNext { None, Pivot, Dismount, DiveOff };  // the state TransitionJumpDownFromLedge requested
+    enum class DownNext { None, Pivot, Dismount, DiveOff, Mount };  // the state TransitionJumpDownFromLedge requested
     DownNext downNext_ = DownNext::None;
     st::PivotDismountRequest pivotReq_{};
     st::FallData dismountReq_{};
