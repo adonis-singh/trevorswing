@@ -4,13 +4,17 @@
 
 - Swarm member `msm2-harness` since 2026-10-01 01:41 (see swarm/board.md).
 - Test set: `data/recordings/testset` is a symlink to `testset.<MMDD-HHMM>` (1c01a41; 3 newest kept).
-  Now testset.1002-0256 = 26 sessions (82,353 frames, 171 GB, specs as committed 10-01 22:53, 46 files),
-  take rates 25.6-45.8 fps (median 31.1); 1957 and 1727 are the previous ones. Next set recording on msm2b
-  since 04:31 (specs at b72ca52a: + dodge.spec, platform, wallcrawl corner, fall slot-1 dumps, swing_launch).
-  Sessions under 25 fps fail their check (record_testset.MIN_FPS: variable step, per-frame pads); a game
-  whose frame counter stands still 60 s fails the try (msm2.FROZEN_S; swing_dive froze once). Run nothing
-  else on the other MSM2 instance while a set records: two games at once cost both their frame rate (a
-  30 fps cap test on msm2 on 10-02 pulled the set to 17-21 fps and never reached its own cap).
+  Now testset.1002-1015 = 25 of 27 sessions (82,986 frames, 170 GB; swing_kick and fall_rt150n failed),
+  0256 (26 sessions) and 1957 are the previous ones. The next set records on msm2b since 10-02 12:50 with
+  game-time pads and the specs of a52a719e. A session failing its state check is retaken (3 tries, then a
+  second round after the others); a game whose frame counter stands still 60 s fails the try (msm2.FROZEN_S).
+  Run nothing else on the other MSM2 instance while a set records (lead 23:28; msm2.try_lock enforces it).
+- Pads play by game time (a52a719e). MSM2's dt follows the frame rate (18-52 ms per frame in the test sets),
+  so frame-indexed pads drifted by seconds between takes. Each harness/testset/*.json has `pad_ms`, the game ms
+  of each pad line. The hook plays each frame on the line its start time falls in (the sum of frame_dt) and
+  never skips a line. pad_ms of the 27 sessions comes from their passing 02:56 takes (swing_launch from
+  10:15), with boundaries halfway between frames. New pads: harness/pad_ms.py <json> <fps>. Pad files keep
+  <frames> for tse_game and the GTA plugin.
 - Commits: from data/worktrees/msm2-harness, merged with tools/merge.sh (cutover 23:00). The recorder runs
   from the main checkout; after a publish, tests/testset.txt there is a local change: copy it to the
   worktree, commit, merge.sh, then `git checkout -- tests/testset.txt` in main.
@@ -98,9 +102,9 @@
 - Confirmed with the RE agent's global: hooking `HeroLocal::UpdateA` (RVA 0xf02130, dt in xmm1) shows
   the hero receives exactly `(float)` of the f64 at `img+0xc10e6e8` on every frame: 1289/1289 in
   `data/recordings/swing_spec_midtown`, and never the value at 0xc10e700 (0/1289).
-- 0xc10e6e8 is a smoothed, capped copy of the raw time. Around a 432 ms hitch the raw value was
-  73.8/432.1 ms, while the sim dt went 24.72 then 23.18, 23.09 ms (and 24.85, 23.78, 23.26). The cap is
-  about 25 ms and the value decays back towards the frame time over several frames.
+- 0xc10e6e8 is a smoothed copy of the raw time. Around a 432 ms hitch the raw value was 73.8/432.1 ms, while
+  the sim dt went 24.72 then 23.18, 23.09 ms. Under load it follows the frame rate: the 10-02 test set
+  takes have per-frame dts of 18-52 ms, so there is no 25 ms cap (pads play by game time since a52a719e).
 - Normal frames: sim dt 15.1-24.9 ms, median 16.713 ms (60 Hz vsync in gamescope `-r 60`).
 - **Conclusion: the simulation step is variable.** A differential test must feed the recorded per-frame
   dt into the port; the game cannot be forced into a fixed step without patching.
@@ -406,3 +410,16 @@ picks the largest-|v| source and averages its history over the window (value rin
 Evidence: input_stick_oracle XInputStick/ShapeStick 2M inputs each 0 mismatches; dev/harness-input2
 (data/scratch/harness/input.pad) input_pad 40,728 checks 0 mismatches incl. 14,472 host-model reads.
 dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
+
+## 2026-10-02 12:50 — Pads by game time
+
+- Measured from FRAME dt: fall_rt150n script frame 150 is at 3.04 s of game time in the 02:56 take, 2.95 s
+  in 19:57 and 4.80 s in 10:15 (median dt 21 vs 26 ms). In 10:15 Miles landed before RT in all 6 tries.
+  Per session, the median dt is 18.5-40 ms within one set. A per-session constant does not fit either:
+  line starts in the 02:56 takes drift up to 13 s (swing_hang) from frames x mean dt.
+- a52a719e: the hook plays a frame on the pad line its game start time falls in (pad.cpp), and
+  harness/testset/*.json carry pad_ms (data/scratch/harness/pad_ms_from_take.py made them from the 02:56
+  takes). msm2.py writes script.pad ('ms' header; the DLL refuses a script without it). PAD source = 1 + line.
+  record_testset's MIN_FPS check is gone.
+- dev/fall_rt150n on the new DLL: ok on the first try. 483 frames (02:56: 570), Swing at 3.05 s game time
+  (02:56: 3.08), Jump 6.64 (6.65), Fall 7.33 (7.34); script 12.721 s planned, 12.747 s played.
