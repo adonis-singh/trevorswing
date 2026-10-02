@@ -198,3 +198,21 @@
 - air_host on the test set with Jump 0x14: 60,004 checks, 0 mismatches. Offline tse_game: swing -> wall_run ->
   forced wall jump on swing_street, zip_wall, low_swings. Other pads stop at the camera (SwingCam wall run
   sub-state, aim context not hosted) or at the air entry's speed configs 0/1 (not in wallrun.twr).
+
+## 2026-10-02 08:00-11:30 ground free run, TSAIR012/013, answer_diff hunter
+
+- ground() runs Run's TM vf102 chain (mount, dive-off, ledge jump-down) after the launch/jump checks and refreshes
+  the dropoff, perch and wall hunters every ground frame (merged 95edc70d). Offline RT search
+  (data/scratch/swing-host/freerun/search.py, 124 wall starts): 0 throws, 9 sprint mounts.
+- TSAIR012 = TSAIR011 + dismount kind 8 + 0xf3c0d0 types 8/9/10 (0.75/0.25/0.35, 0.15/0.15/0.3,
+  0.15/0.15/0.33); TSAIR013 adds kind 0xa (only testset.1002-0256/swing_jump_chain has it). Each file checked
+  byte-equal to the previous one apart from the inserted bytes. airtuning.py scans sessions in parallel (38 min
+  for five sessions at load 60; one process took 3.5 h).
+- exit2 fall-through (gta-host): offline drops at 208.4,-855.1 (RT into the ported fall, 30-63 m/s, 16 heights)
+  all land; in GTA the mover's Ray/Sweep use GTA LOS, offline the engine collision. Proposed GtaWorld ray/sweep
+  over the engine collision to gta-host.
+- answer_diff hunter kind (sph_input post dump +0xf960, 0x918 bytes) on rt140 093906, script frames 92-418:
+  selected.lift host 0, MSM2 2.58 on 43 of 47 swing-start frames; selected point above the hero 29.41 vs 25.98 m;
+  host selected valid on 244 frames where MSM2's is 0; floor and yaw diffs at frame 92 come from the seed (MSM2's
+  hero faces 120 deg there while moving at -180; from frame 132 its forward follows velocity within ~10 deg).
+  Same: stick magnitude, flags (dive, fastFall, flagC6, syncHunt, noNearVolume, stickReversed), camera turn blend.
