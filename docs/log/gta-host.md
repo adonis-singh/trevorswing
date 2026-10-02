@@ -239,3 +239,9 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
 
 - feelcheck camera check (45f5dbb8, 9008f50a): offset-from-ped and view rates per frame within MSM2's per-state max (camlimits.py -> data/gta/cam_limits.json, 62 states, testset.1002-1015; family prefixes for wall_run/wall_crawl/point_launch/air_trick); state-change and hand-back frames within the larger of both states (GTA after a hand-back = HeroStateJumpLand*). Per-pair MSM2 limits were tried and dropped: 1-11 frames per pair, view often exactly 0. MSM2's maxima include real one-frame collision pull-ins (swing_dive 1649, 3 m). Ped row n pairs with cam row n+1 (rendered camera, camera-port 15:03). land4 after that: launch beam_idle 8/7 deg/s is the launch shake (MSM2 reference has none; asked camera-port for unshaken hcam_* columns), street 4549 a 66 ms hitch.
 - exit12 (1b8b1e43): the arc now lands at -147,-791, 150 m past the old car. exit_gta.py parks the car at the given x y z with the nearest road node's heading. exit13: tailgater at -153.4,-791.0 h340; Y at 3987 enters, drives to -140,-784.
+
+## 16:05 hcam, host_dt, demo31-32, truck hang
+
+- feelcheck camera (1b4b3c73): host rows use hcam_* (camera-port 7260abba, the follow camera without shake or row lag), GTA rows the rendered cam of row n+1; host rows' rates per host_dt (new CSV column, Host::last().dt = MSM2's frame clock; GTA's dt runs 7-10 ms after a 64 ms hitch while the host steps the 6-frame mean).
+- demo31 (dd70f924): street, launch pass; truck hung GTA. truck1 reproduced it: core stack core_tick > Host::tick > Ported::step > airMotion > mover::FacingTurn .cold, port/mover/standard.cpp:641 std::abort (riding without flags2 0x200). Lead took it.
+- demo32 (a2726c64): launch passes; street wall_crawl 3623 ped z -2.42 m in one frame (ry -90, same x,y); air_zip root 82.7 at 4727 on webzip_jump_airpose's first frame.
