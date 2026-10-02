@@ -41,6 +41,10 @@ add_test(NAME scaledledge_host COMMAND scaledledge_host ${TS_RECORDINGS_DIR} ${T
                                        ${PROJECT_SOURCE_DIR}/data/gta/ledgepaths/gta_ledgepaths.tslp
                                        ${PROJECT_SOURCE_DIR}/data/gta/tuning/ledgegrab.tslg
                                        ${PROJECT_SOURCE_DIR}/data/anim/graph)
+add_executable(pivot_host pivot_host.cpp ${TS_HOST}/pivot_dismount.cpp ${TS_HOST}/swing_anim_graph.cpp)
+target_link_libraries(pivot_host PRIVATE msm2port tsrec)
+target_include_directories(pivot_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
+add_test(NAME pivot_host COMMAND pivot_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${PROJECT_SOURCE_DIR}/data/anim/graph)
 add_executable(sprint_mount_host sprint_mount_host.cpp ${TS_HOST}/sprintmount.cpp ${TS_HOST}/scaledledge.cpp
                                  ${TS_HOST}/ledgegrab.cpp ${TS_HOST}/contour.cpp ${TS_HOST}/tminput.cpp
                                  ${TS_HOST}/swing_anim_graph.cpp ${TS_HOST}/freerun.cpp ${TS_HOST}/mount.cpp)
