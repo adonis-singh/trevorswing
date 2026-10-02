@@ -53,6 +53,26 @@
   a session riding a moving car; a side-by-side candidate for the crest. Uncovered tracker branches: the +0x76c fall-mode lock, FallMomentum's long branch
   (+0xc04/+0xc0c).
 
+## 2026-10-02 08:57 — demo25 truck: the hero was never carried
+
+- demo25 (gta-host): Trevor landed on the road 17.6 m behind the flatbed. Reproduced offline by
+  data/scratch/port-zip/truck/truck_sim (tse_game's traversal on the engine world plus one moving 2.6 x 9.2 x 2 m
+  box, demo25's flatbed at 13.77 m/s, the same swing_drop seed): landing 7.1 m behind the centre, past the bed end.
+- Cause 1: traffic surfaces are parent mode (0xc0), so MSM2 moves a rider with its vehicle through the actor link
+  0x28a6300, not through vf27 (its follow part is 0). HostSurfaces' Link/Unlink were no-ops and the air motion's
+  velocity is relative to the linked platform, so the hero hung still in the air while the truck drove on, until
+  the ground entity under him became the road (frame 18) and the unlink added the truck's velocity back. Now
+  Link stores the surface, carry() moves the actor by its last Move (vf10) before the mover step, and the host
+  output adds that carry (ported.cpp: o.pos = obs.pos + carry_ + disp_, the velocity likewise).
+- Cause 2: a seeded entry (swing_drop) resets HostSurfaces, so the truck was first seen on the link frame with a
+  zero Move: PlatformVel 0 was subtracted and the seeded world velocity stayed in the relative one (2x the truck
+  with the carry). MSM2's surfaces exist while a vehicle is in range of the hero, so on the first frame after a
+  reset a vehicle is placed one frame back along World::entityVelocity (GtaWorld: GET_ENTITY_VELOCITY).
+- truck_sim after both: fall from 6 m, carried, drifts 0.5 m back as the air velocity decays, grounded at frame 25
+  on the bed (local 0.00, 0.80) with the truck's velocity. surface_host 370 checks (60 new carry checks), 0
+  mismatches. tse_game launch_swing frames.csv byte-identical to head 653fd182 (map only: carry_ is exactly 0).
+  TrevorSwingCore.dll builds. Not checked in GTA yet.
+
 ## 2026-10-02 07:30 — demo24 truck NaN, web-zip side-by-side session
 
 - demo24 (gta-host, truck only): vx/vy/vz NaN on the first host frame after swing_drop. reset() sets moverDt_ = 0,
