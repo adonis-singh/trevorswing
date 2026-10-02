@@ -628,6 +628,7 @@ public:
             o.hands[0] = {zp.has168 != 0, zp.p168};
             o.hands[1] = {zp.has174 != 0, zp.p174};
         }
+        if (move_ == Move::WallRun) o.hands[0] = wallRun_->line(0), o.hands[1] = wallRun_->line(1);
         // The slingshot's two lines run to its ground anchors (processor +0x12c left, +0x120 right) once fired.
         if (move_ == Move::Slingshot) {
             const msm2::abilities::SlingshotProc& sp = sling_.processor();

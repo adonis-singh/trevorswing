@@ -1427,6 +1427,9 @@ bool HostWallRun::leaping() const { return m_->leap.active(); }
 bool HostWallRun::cornerHook() const { return m_->cornerHook.active(); }
 bool HostWallRun::cornerSling() const { return m_->cornerSling.active(); }
 bool HostWallRun::rangedEntry() const { return m_->rangedEntry.active(); }
+WebLine HostWallRun::line(int hand) const {
+    return m_->cornerSling.active() ? m_->cornerSling.line(hand) : m_->cornerHook.line(hand);
+}
 bool HostWallRun::topMount() const { return m_->topMount.active(); }
 const WallRunMove& HostWallRun::driver() const { return m_->d; }
 const wr::WallRunJumpLocal& HostWallRun::jumpDriver() const { return m_->jd; }
