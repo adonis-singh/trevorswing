@@ -1,5 +1,5 @@
 // ClipSink on the GTA player: single clips through TASK_PLAY_ANIM / SET_ENTITY_ANIM_*, three-clip blends through
-// TASK_SCRIPTED_ANIMATION / SET_ANIM_*.
+// TASK_SCRIPTED_ANIMATION's three priorities / SET_ANIM_*.
 #pragma once
 #include <string>
 
@@ -24,7 +24,7 @@ public:
 private:
     const char* dict_ = nullptr;
     const char* clip_ = nullptr;
-    bool blend_ = false;  // a TASK_SCRIPTED_ANIMATION blend plays (on the low priority, secondary slot)
+    bool blend_ = false;  // a TASK_SCRIPTED_ANIMATION blend plays (secondary task, one clip per priority)
     std::string blendDict_, blendClips_[3];  // storage the task's ANIM_DATA points at
 };
 

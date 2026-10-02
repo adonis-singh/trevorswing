@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "msm2host/anim_gta.h"
 #include "msm2host/attach_world.h"
 #include "msm2host/coords.h"
 #include "msm2host/host.h"
@@ -220,6 +221,8 @@ int g_ikIndex = 0;  // SET_IK_TARGET part, re-applied every frame; 0 = off
 V3 g_ikTarget{};
 std::string g_holdDict, g_holdClip;  // anim_hold: phase re-applied every frame; empty = off
 float g_holdPhase = 0;
+msm2host::GtaClipSink g_blendProbe;  // anim_blend: the host's blend sink held at a phase; ped 0 = off
+float g_blendWeights[3] = {}, g_blendPhase = 0;
 
 void addLine(V3 a, V3 b, int r, int g, int bl) {
     g_lines.push_back({a, b, r, g, bl, MISC::GET_FRAME_COUNT() + 600});
@@ -231,6 +234,12 @@ void drawTick() {
     for (const DebugLine& l : g_lines) GRAPHICS::DRAW_LINE(l.a.x, l.a.y, l.a.z, l.b.x, l.b.y, l.b.z, l.r, l.g, l.bl, 255);
     if (!g_holdDict.empty())
         ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(player(), g_holdDict.c_str(), g_holdClip.c_str(), g_holdPhase);
+    if (g_blendProbe.ped) {
+        g_blendProbe.ped = player();
+        g_blendProbe.setWeights(g_blendWeights);
+        g_blendProbe.setRate(0.0f);
+        g_blendProbe.setTime(g_blendPhase);
+    }
     if (g_ikIndex) PED::SET_IK_TARGET(player(), g_ikIndex, 0, 0, g_ikTarget.x, g_ikTarget.y, g_ikTarget.z, 0, 100, 100);
 }
 
@@ -505,6 +514,40 @@ void handle(long id, const std::vector<std::string>& a) {
             g_holdPhase = f(a, 3);
         }
         reply(id, "ok", "");
+    } else if (c == "anim_blend") {
+        // anim_blend dict c0 c1 c2 w0 w1 w2 phase | anim_blend off: weights and phase are re-applied every frame
+        if (a.at(1) == "off") {
+            g_blendProbe.stop(0.0f);
+            g_blendProbe.ped = 0;
+            reply(id, "ok", "");
+            return;
+        }
+        for (int i = 0; i < 3; ++i) g_blendWeights[i] = f(a, 5 + i);
+        g_blendPhase = f(a, 8);
+        if (g_blendProbe.ped) {
+            reply(id, "ok", "updated");
+            return;
+        }
+        std::string dict = a.at(1);
+        std::string clips[3] = {a.at(2), a.at(3), a.at(4)};
+        int start = MISC::GET_FRAME_COUNT();
+        g_tasks.push_back({id, [id, dict, clips, start]() {
+                               g_blendProbe.ped = player();
+                               bool loaded = g_blendProbe.load(dict.c_str());
+                               if (!loaded && MISC::GET_FRAME_COUNT() - start < 300) {
+                                   g_blendProbe.ped = 0;
+                                   return false;
+                               }
+                               if (!loaded) {
+                                   g_blendProbe.ped = 0;
+                                   reply(id, "err", "dict_not_loaded " + dict);
+                                   return true;
+                               }
+                               g_blendProbe.playBlend(dict.c_str(), clips, g_blendWeights, 0.0f, 0.0f,
+                                                      msm2host::kAnimHoldLast | msm2host::kAnimSecondary);
+                               reply(id, "ok", "playing");
+                               return true;
+                           }});
     } else if (c == "ik") {
         // ik index x y z | ik 0
         g_ikIndex = n(a, 1);

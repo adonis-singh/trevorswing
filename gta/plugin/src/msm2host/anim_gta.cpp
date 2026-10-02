@@ -15,8 +15,7 @@ float speed(float blend) { return blend < 1e-4f ? kCutSpeed : 1.0f / blend; }
 // A new anim task starts at the ped's next task update; without this, GTA's own pose shows for that frame.
 void startNow(int ped) { PED::FORCE_PED_AI_AND_ANIMATION_UPDATE(ped, false, false); }
 
-constexpr int kLow = 0;        // ANIM_DATA priority slot the blends use
-constexpr int kThreeWay = 2;   // ANIM_DATA type: APT_3_WAY_BLEND (0 = empty)
+constexpr int kSingle = 1;  // ANIM_DATA type: APT_SINGLE_ANIM (0 = empty)
 
 // Script ANIM_DATA: 22 eight-byte script slots. type; per clip {dict, clip, phase, rate, weight} x3; filter,
 // blend in s, blend out s, time to play (-1 = clip length), flags, ik flags.
@@ -26,6 +25,16 @@ struct AnimData {
     void f(int k, float v) { std::memcpy(&slot[k], &v, 4); }
     void s(int k, const char* p) { slot[k] = reinterpret_cast<uintptr_t>(p); }
 };
+
+// Grid clip c plays on priority c (low, mid, high), each layered over the ones below by its weight, so barycentric
+// weights w become low 1, mid w1 / (w0 + w1), high w2. One clip per priority because SET_ANIM_PHASE / RATE take no
+// clip index: in an APT_3_WAY_BLEND only clip 0 follows them (sbs-20261002-021649, clips 1 and 2 held at phase 0).
+void priorityWeights(const float (&w)[3], float (&out)[3]) {
+    const float below = w[0] + w[1];
+    out[0] = 1.0f;
+    out[1] = below > 0.0f ? w[1] / below : 0.0f;
+    out[2] = w[2];
+}
 }  // namespace
 
 void GtaClipSink::play(const char* dict, const char* clip, float blendIn, float blendOut, int flags) {
@@ -39,22 +48,25 @@ void GtaClipSink::play(const char* dict, const char* clip, float blendIn, float 
 void GtaClipSink::playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3], float blendIn,
                             float blendOut, int flags) {
     blendDict_ = dict;
-    AnimData low, none;
-    low.i(0, kThreeWay);
+    float pw[3];
+    priorityWeights(weights, pw);
+    AnimData data[3];
     for (int c = 0; c < 3; c++) {
         blendClips_[c] = clips[c];
-        low.s(1 + 5 * c, blendDict_.c_str());
-        low.s(2 + 5 * c, blendClips_[c].c_str());
-        low.f(3 + 5 * c, 0.0f);
-        low.f(4 + 5 * c, 0.0f);
-        low.f(5 + 5 * c, weights[c]);
+        AnimData& d = data[c];
+        d.i(0, kSingle);
+        d.s(1, blendDict_.c_str());
+        d.s(2, blendClips_[c].c_str());
+        d.f(3, 0.0f);
+        d.f(4, 0.0f);
+        d.f(5, pw[c]);
+        d.f(17, blendIn);
+        d.f(18, blendOut);
+        d.i(19, -1);
+        d.i(20, flags);
     }
-    low.f(17, blendIn);
-    low.f(18, blendOut);
-    low.i(19, -1);
-    low.i(20, flags);
-    TASK::TASK_SCRIPTED_ANIMATION(ped, reinterpret_cast<int*>(low.slot), reinterpret_cast<int*>(none.slot),
-                                  reinterpret_cast<int*>(none.slot), blendIn, blendOut);
+    TASK::TASK_SCRIPTED_ANIMATION(ped, reinterpret_cast<int*>(data[0].slot), reinterpret_cast<int*>(data[1].slot),
+                                  reinterpret_cast<int*>(data[2].slot), blendIn, blendOut);
     startNow(ped);
     dict_ = blendDict_.c_str();
     clip_ = blendClips_[0].c_str();
@@ -62,21 +74,30 @@ void GtaClipSink::playBlend(const char* dict, const std::string (&clips)[3], con
 }
 
 void GtaClipSink::setWeights(const float (&weights)[3]) {
-    for (int c = 0; c < 3; c++) TASK::SET_ANIM_WEIGHT(ped, weights[c], kLow, c, true);
+    float pw[3];
+    priorityWeights(weights, pw);
+    for (int c = 0; c < 3; c++) TASK::SET_ANIM_WEIGHT(ped, pw[c], c, 0, true);
 }
 
 void GtaClipSink::setTime(float phase) {
-    if (blend_) TASK::SET_ANIM_PHASE(ped, phase, kLow, true);
-    else ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(ped, dict_, clip_, phase);
+    if (!blend_) {
+        ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(ped, dict_, clip_, phase);
+        return;
+    }
+    for (int c = 0; c < 3; c++) TASK::SET_ANIM_PHASE(ped, phase, c, true);
 }
 
 void GtaClipSink::setRate(float rate) {
-    if (blend_) TASK::SET_ANIM_RATE(ped, rate, kLow, true);
-    else ENTITY::SET_ENTITY_ANIM_SPEED(ped, dict_, clip_, rate);
+    if (!blend_) {
+        ENTITY::SET_ENTITY_ANIM_SPEED(ped, dict_, clip_, rate);
+        return;
+    }
+    for (int c = 0; c < 3; c++) TASK::SET_ANIM_RATE(ped, rate, c, true);
 }
 
 void GtaClipSink::stop(float blendOut) {
-    if (blend_) TASK::STOP_ANIM_PLAYBACK(ped, kLow, true);
+    if (blend_)
+        for (int c = 0; c < 3; c++) TASK::STOP_ANIM_PLAYBACK(ped, c, true);
     else TASK::STOP_ANIM_TASK(ped, dict_, clip_, -speed(blendOut));
     dict_ = clip_ = nullptr;
     blend_ = false;
