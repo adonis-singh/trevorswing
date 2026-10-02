@@ -28,6 +28,10 @@ class LedgeWorld;
 
 namespace msm2host {
 
+// The hero's LedgePathHunter list 1: HeroTraversalConfig WallClimbSearchData (data/msm2/configs/core/traversal.txt:
+// DistanceForward 3, DistanceSide 1, HeightMin 0.1, HeightMax 12), which the wall probe's contour 0 searches.
+inline constexpr msm2::ledge::SearchLimits kWallClimbSearch = {3.0f, 1.0f, 0.1f, 12.0f};
+
 // What the perch targeting reads from the hero and the camera this frame.
 struct PerchFrame {
     const msm2::launch::TargetingView* view;  // HeroTraversalTargeting +0x54: the context snapshot 0x11414b0

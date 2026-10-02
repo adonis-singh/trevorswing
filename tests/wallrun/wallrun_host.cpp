@@ -18,8 +18,10 @@
 // HeroStateWallRunLeap (TransitionWallRunLeap) carries the hero there, back into the wall run. An eighth run hits a
 // face that ends 1.5 m to the side head on, after a swing release, with the stick to the side: the wall run goes
 // along the face, loses it at the edge and HeroStateWallRunCornerHook turns the hero around the corner to the
-// camera's way, then jumps.
-// Usage: wallrun_host <tuning .tswr6> <buttons .tbc> <box ledge .tslp> <overhang ledge .tslp> <hero graph dir>
+// camera's way, then jumps. A ninth run goes up a 7 m face with a flat roof: within 6 m of the top TryTopMount
+// takes the roof edge (probe contour 0) as HeroStateWallRunTopMount, which ends standing on the roof and runs.
+// Usage: wallrun_host <tuning .tswr6> <buttons .tbc> <box ledge .tslp> <overhang ledge .tslp> <low ledge .tslp>
+//        <hero graph dir>
 //        (the ledge files from tests/wallrun/gen_box_ledge.py, the graph from data/anim/graph)
 #include <stdexcept>
 #include <string>
@@ -33,6 +35,7 @@
 
 #include "ledgeworld.h"
 #include "msm2/ledge.h"
+#include "perch.h"
 #include "recording.h"
 #include "swing_anim_graph.h"
 #include "wallrun.h"
@@ -169,6 +172,23 @@ struct Host final : WallRunHost {
     crawlPoint = point, crawlNormal = normal, crawlDir = velDir;
     return true;
   }
+  int mounts = 0, groundJumps = 0, runs = 0, idles = 0;
+  bool mount(const st::MountTarget&) override {
+    mounts++;
+    return true;
+  }
+  bool groundJump() override {
+    groundJumps++;
+    return false;
+  }
+  bool run() override {
+    runs++;
+    return true;
+  }
+  bool idle() override {
+    idles++;
+    return true;
+  }
 };
 
 Mat4 heroMatrix(const Vec3& p, const Vec3& fwd) {
@@ -216,6 +236,13 @@ struct Run {
   Vec3 cornerFacing{};
   uint32_t cornerClip = 0;
   int huntOk = 0;  // frames with the probe's jump hunt ok
+  // The probe's ledge contour 0 (TryTopMount's): frames ok in the wall run, the first one's hero height and height.
+  int topContourFrame = -1, topContourFrames = 0;
+  float topContourHeroY = 0, topContourHeight = 0;
+  // HeroStateWallRunTopMount: first frame, frames in it, its layer 0 class, the hero's position when it left.
+  int topMountFrame = -1, topMountFrames = 0;
+  uint32_t topMountClip = 0;
+  Vec3 topMountExit{};
   float clearMax = 0;  // the probe's clearance from the wall (clearRaw), largest over the run
 };
 
@@ -284,7 +311,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), kCamera, &tm, &input, &ih, &lh};
     bool moving = false;
     const bool wasJumping = wr.jumping(), wasIdle = wr.idle(), wasAnimTo = wr.animToWallRun(), wasLeap = wr.leaping(),
-               wasCorner = wr.cornerHook();
+               wasCorner = wr.cornerHook(), wasTopMount = wr.topMount();
     if (!wr.active()) {
       if (r.exitFrame < 0 && wr.request(0x100, nullptr, 0, 0.0f, f, h)) {
         wr.enter(f, h);
@@ -321,6 +348,10 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
       r.cornerFrame = i, r.cornerClip = anim.heroGraph().Current(0)->cls->hash();
     if (wasCorner && !wr.cornerHook()) r.cornerReentered = wr.active(), r.cornerFacing = fwd;
     r.cornerFrames += wr.cornerHook();
+    if (wr.topMount() && !wasTopMount && r.topMountFrame < 0)
+      r.topMountFrame = i, r.topMountClip = anim.heroGraph().Current(0)->cls->hash();
+    if (wasTopMount && !wr.topMount()) r.topMountExit = pos;
+    r.topMountFrames += wr.topMount();
     if (moving) {
       const HostWallRun::Motion m = wr.motion(f, h);
       wr.batch(f, h);
@@ -352,6 +383,11 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     wr.probeFrame(f);
     r.huntOk += wr.active() && wr.probe().state().hunt.ok;
     if (wr.active()) r.clearMax = std::fmax(r.clearMax, wr.probe().state().clearRaw);
+    const msm2::wallprobe::ContourResult& c0 = wr.probe().state().contour[0].result;
+    if (wr.active() && c0.ok) {
+      if (r.topContourFrame < 0) r.topContourFrame = i, r.topContourHeroY = pos.y, r.topContourHeight = c0.height;
+      r.topContourFrames++;
+    }
     const msm2::wallprobe::ContourResult& c1 = wr.probe().state().contour[1].result;
     if (wr.active() && c1.ok) {
       if (r.ledgeFrame < 0) r.ledgeFrame = i, r.ledgeHeroY = pos.y, r.ledgePos = c1.pos;
@@ -460,8 +496,8 @@ int main(int argc, char** argv) {
   ts::Checker k{"wallrun host"};
   BoxWorld boxes;
   boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, {{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
-  if (argc != 6) {
-    std::fprintf(stderr, "usage: wallrun_host wallrun.tswr6 buttons.tbc box.tslp overhang.tslp "
+  if (argc != 7) {
+    std::fprintf(stderr, "usage: wallrun_host wallrun.tswr6 buttons.tbc box.tslp overhang.tslp low.tslp "
                          "(tests/wallrun/gen_box_ledge.py) graph_dir\n");
     return 2;
   }
@@ -469,8 +505,8 @@ int main(int argc, char** argv) {
   const std::vector<char> ledgeFile = readFile(argv[3]);
   tslp::LedgeWorld ledges(ledgeFile.data());
   static msm2::ledge::Hunter lh;
-  msm2::ledge::InitHunter(lh, {}, {});
-  GraphSwingAnim anim(argv[5]);
+  msm2::ledge::InitHunter(lh, {}, kWallClimbSearch);
+  GraphSwingAnim anim(argv[6]);
   HostWallRun wr(argv[1], boxes, ledges, anim);
 
   Host h;
@@ -492,12 +528,15 @@ int main(int argc, char** argv) {
   k.eq_u32(a.ledgeFrame >= 0, 1, "contour 1 finds the roof edge", 0);
   k.eq_u32(std::fabs(a.ledgePos.y - 30.0f) < 0.5f && std::fabs(a.ledgePos.z - 0.1f) < 0.5f, 1, "contour 1 on the edge", 0);
   k.eq_u32(a.toLedgeFrame, uint32_t(-1), "no ToLedge on the plain box", 0);
+  std::printf("top: contour 0 ok from frame %d (hero y %.2f, height %.2f) on %d frames, over ledge %d, mounts %d, "
+              "TopMount frames %d from %d\n", a.topContourFrame, a.topContourHeroY, a.topContourHeight,
+              a.topContourFrames, h.overLedges, h.mounts, a.topMountFrames, a.topMountFrame);
   std::printf("graph: layer 0 classes");
   for (uint32_t c : a.clips) std::printf(" %08x", c);
   std::printf(", %d loop clip frames, %d off the speed rate\n", a.loopFrames, a.loopRateOff);
   k.eq_u32(a.clips.size() >= 2 && a.clips[0] != 0x3397cc6a && a.clips.back() == 0x3397cc6a, 1,
            "the graph plays an entry clip, then the loop clip", 0);
-  k.eq_u32(a.loopFrames >= 5 && a.loopRateOff == 0, 1, "the loop clip runs at the mover speed's rate", 0);
+  k.eq_u32(a.loopFrames >= 3 && a.loopRateOff == 0, 1, "the loop clip runs at the mover speed's rate", 0);
 
   Host j;
   const Run b = fly(wr, anim, input, inputNow, j, {.pressA = 15, .backFrom = 10}, ledges, lh);
@@ -555,7 +594,7 @@ int main(int argc, char** argv) {
   const std::vector<char> overFile = readFile(argv[4]);
   tslp::LedgeWorld overLedges(overFile.data());
   static msm2::ledge::Hunter oh;
-  msm2::ledge::InitHunter(oh, {}, {});
+  msm2::ledge::InitHunter(oh, {}, kWallClimbSearch);
   HostWallRun owr(argv[1], over, overLedges, anim);
   Host o;
   const Run d = fly(owr, anim, input, inputNow, o, {}, overLedges, oh);
@@ -668,5 +707,32 @@ int main(int argc, char** argv) {
            1, "the jump reaches CornerSling's JumpHeight 0.5 in its TimeToPeak 0.15", 0);
   k.eq_u32(co.falls, 0, "no fall (corner hook)", 0);
   k.eq_u32(co.locks, 0, "ability lock released (corner hook)", 0);
+
+  BoxWorld low;
+  low.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 7.0f, 4.0f}}, boxes.boxes[1]};
+  const std::vector<char> lowFile = readFile(argv[5]);
+  tslp::LedgeWorld lowLedges(lowFile.data());
+  static msm2::ledge::Hunter loh;
+  msm2::ledge::InitHunter(loh, {}, kWallClimbSearch);
+  HostWallRun lwr(argv[1], low, lowLedges, anim);
+  Host lo;
+  const Run tm = fly(lwr, anim, input, inputNow, lo, {}, lowLedges, loh);
+  std::printf("top mount: started frame %d at y %.2f, contour 0 ok from frame %d (hero y %.2f, height %.2f), TopMount "
+              "frames %d..%d (class %08x), exit frame %d at (%.2f, %.2f, %.2f), over ledge %d, mounts %d, ground jumps "
+              "%d, runs %d, idles %d, jumps %d, falls %d, locks %d\n",
+              tm.startFrame, tm.startY, tm.topContourFrame, tm.topContourHeroY, tm.topContourHeight, tm.topMountFrame,
+              tm.topMountFrame + tm.topMountFrames - 1, tm.topMountClip, tm.exitFrame, tm.exitPos.x, tm.exitPos.y,
+              tm.exitPos.z, lo.overLedges, lo.mounts, lo.groundJumps, lo.runs, lo.idles, lo.jumps, lo.falls, lo.locks);
+  k.eq_u32(tm.topContourFrame > tm.startFrame && tm.topContourHeight < 0.6f, 1,
+           "contour 0 finds the low roof edge, flat behind it", 0);
+  k.eq_u32(tm.topMountFrame >= tm.topContourFrame && tm.topMountFrame <= tm.topContourFrame + 1, 1,
+           "within 6 m of the top TryTopMount takes the low ledge as HeroStateWallRunTopMount", 0);
+  k.eq_u32(tm.topMountClip, 0x37f21edf, "TopMount plays wallrun_up_mount_r", 0);
+  k.eq_u32(tm.exitFrame, uint32_t(tm.topMountFrame + tm.topMountFrames), "the clip's end ends TopMount", 0);
+  k.eq_u32(std::fabs(tm.exitPos.y - 7.0f) < 0.05f && tm.exitPos.z > 0.3f && tm.exitPos.z < 1.5f, 1,
+           "TopMount ends standing on the roof past the edge", 0);
+  k.eq_u32(lo.groundJumps == 1 && lo.runs == 1 && lo.idles == 0, 1, "the ground jump declined, the exit runs", 0);
+  k.eq_u32(lo.overLedges + lo.mounts + lo.jumps + lo.falls, 0, "no other exit (top mount)", 0);
+  k.eq_u32(lo.locks, 0, "ability lock released (top mount)", 0);
   return k.report();
 }

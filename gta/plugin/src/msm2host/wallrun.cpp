@@ -8,12 +8,14 @@
 #include <vector>
 
 #include "contour.h"
+#include "ledgeworld.h"
 #include "msm2/animgraph.h"
 #include "msm2/wallrun_idle.h"
 #include "ported.h"
 #include "wallrun_animto.h"
 #include "wallrun_cornerhook.h"
 #include "wallrun_leap.h"
+#include "wallrun_topmount.h"
 
 namespace msm2host {
 
@@ -124,7 +126,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
                                  wr::WallRunJumpRemoteCalls,
                                  WallRunAnimToHost,
                                  WallRunLeapHost,
-                                 WallRunCornerHookHost {
+                                 WallRunCornerHookHost,
+                                 WallRunTopMountHost {
     std::unique_ptr<WallRunTuning> t;
     SwingAnim& anim;
     ag::Graph& graph;
@@ -163,10 +166,11 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     HostWallRunAnimTo animTo;
     HostWallRunLeap leap;
     HostWallRunCornerHook cornerHook;
+    HostWallRunTopMount topMount;
 
     Impl(const std::string& path, World& world, tslp::LedgeWorld& ledges, SwingAnim& a)
         : t(loadWallRunTuning(path)), anim(a), graph(a.heroGraph()), contour(ledges, t->mover.f70), animTo(a, *t),
-          leap(a, *t), cornerHook(a, *t) {
+          leap(a, *t), cornerHook(a, *t), topMount(a, ledges) {
         pw.world = &world;
         pw.laneDir = [this](const Vec3& n, float a) { return wr::Lane(n, a, 0, *this); };
     }
@@ -314,7 +318,9 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     bool TryRun() override { return false; }
     bool TryIdle() override { return false; }
     bool Try7a0(const Vec3&) override { return false; }
-    bool TryTopMount(const Vec3&, const Vec3&, float, bool) override { return false; }
+    bool TryTopMount(const Vec3&, const Vec3& velDir, float speed, bool low) override {
+        return topMount.tryTopMount(velDir, speed, low, *this);
+    }
     bool TryToLedge(const Vec3& normal, const Vec3& velDir) override {
         tl.requested = false;
         return wr::TransitionWallRunToLedge(normal, velDir, t->toLedgeTypeId, tl) && tl.requested;
@@ -442,6 +448,14 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
 
     // WallRunCornerHookHost (Frame, Host, TimeInState and MoverMove are the hosts' above)
     bool CornerWallRun() override;
+
+    // WallRunTopMountHost (Frame, Host, RayWorld and MoverMove are the hosts' above)
+    const msm2::wallprobe::ContourResult& TopContour() override {
+        probe.collect(pw);
+        syncProbe();
+        return probe.state().contour[0].result;
+    }
+    uint64_t ResolveLedge(uint32_t id) override { return contour.resolve(id); }
 
     // WallRunEntryCalls
     const wr::WallRunEngageConfig& Config(int which) override {
@@ -928,6 +942,7 @@ void HostWallRun::reset() {
     m.animTo.reset();
     m.leap.reset();
     m.cornerHook.reset();
+    m.topMount.reset();
     m.hunter.reset();
     m.probe.reset();
 }
@@ -1078,6 +1093,11 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         wr::OnEnter(m.d, m.req, m);
         return false;
     }
+    if (m.topMount.active()) {
+        if (!m.topMount.check(m)) return false;
+        m.on = false;
+        return true;
+    }
     if (m.cornerHook.active()) {
         m.requested = false;
         if (!m.cornerHook.check(m)) return false;
@@ -1122,6 +1142,11 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         m.cornerHook.enter(m);
         return false;
     }
+    if (m.topMount.requested()) {
+        m.enterTime = f.now;
+        m.topMount.enter(m);
+        return false;
+    }
     m.on = false;
     return true;
 }
@@ -1148,6 +1173,8 @@ HostWallRun::Motion HostWallRun::motion(const WallRunFrame& f, WallRunHost& h) {
         m.leap.motion(m);
     else if (m.cornerHook.active())
         m.cornerHook.motion(m);
+    else if (m.topMount.active())
+        m.topMount.motion(m);
     else if (m.idle)
         wr::IdleUpdate(m.idl.d, f.dt, m.idl);
     else if (m.jumping)
@@ -1181,6 +1208,10 @@ void HostWallRun::batch(const WallRunFrame& f, WallRunHost& h) {
         m.cornerHook.batch(m);
         return;
     }
+    if (m.topMount.active()) {
+        m.topMount.batch(m);
+        return;
+    }
     if (m.idle) {
         // The order of Idle's batches is not measured (no recording enters it).
         wr::IdleRefresh(m.idl.d, m.idl);
@@ -1210,7 +1241,7 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
     } else if (m.jumping) {
         b.up = wr::JumpProbeUp(m.jp);
         b.rawNormal = -m.jp.grav_dir;
-    } else if (m.toLedge || m.idle || m.animTo.active() || m.cornerHook.active()) {
+    } else if (m.toLedge || m.idle || m.animTo.active() || m.cornerHook.active() || m.topMount.active()) {
         // Not among 0xf56fe0's basis components: up (0, 1, 0), no offset, the normal kept.
         b.up = {0.0f, 1.0f, 0.0f};
         b.rawNormal = m.probe.state().rawNormal;
@@ -1250,6 +1281,7 @@ bool HostWallRun::idle() const { return m_->idle; }
 bool HostWallRun::animToWallRun() const { return m_->animTo.active(); }
 bool HostWallRun::leaping() const { return m_->leap.active(); }
 bool HostWallRun::cornerHook() const { return m_->cornerHook.active(); }
+bool HostWallRun::topMount() const { return m_->topMount.active(); }
 const WallRunMove& HostWallRun::driver() const { return m_->d; }
 const wr::WallRunJumpLocal& HostWallRun::jumpDriver() const { return m_->jd; }
 const HostWallHunter& HostWallRun::hunter() const { return m_->hunter; }

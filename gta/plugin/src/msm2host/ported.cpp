@@ -1609,6 +1609,19 @@ private:
             case WallNext::PointLaunch:
                 launchEnter();
                 return;
+            case WallNext::Mount:
+                sprintMountEnter();
+                return;
+            case WallNext::GroundJump:
+                move_ = Move::Jump;
+                zip_.stateChanged(ZipState::Jump);
+                air_.enterJumpData(groundJump_.type, groundJump_, airFrame());
+                airMotion();
+                return;
+            case WallNext::Ground:
+                grounded_ = true;
+                move_ = Move::Fall;
+                return;
             case WallNext::None: break;
         }
         throw std::runtime_error("wall run left for a state the host does not run");
@@ -1699,6 +1712,32 @@ private:
             if (!o->crawl_->requestFromWallRun(o->crawlFrameIn(), o->crawlHost_, point, normal, handle, velDir))
                 return false;
             o->wallNext_ = WallNext::Crawl;
+            return true;
+        }
+        bool mount(const st::MountTarget& d) override {
+            if (!o->mount_.mount(d, false, false, false)) return false;
+            o->wallNext_ = WallNext::Mount;
+            return true;
+        }
+        bool groundJump() override {
+            float gap;
+            std::memcpy(&gap, o->mover_ + 0x6dc, 4);
+            const st::GroundJumpWorld w{false, o->mover_[0x45c] != 0, gap, o->trkF(0x2fc), o->airTun_->stickMin,
+                                        o->air_.jumpTemplate(kJumpGround).typeId, 0};
+            const bool taken = st::TransitionGroundJump(o->tm(), 0, 0, nullptr, nullptr, 0.2f, w, o->groundEnv_);
+            o->groundJumpReq_ = false;
+            if (!taken) return false;
+            o->wallNext_ = WallNext::GroundJump;
+            return true;
+        }
+        // STAND-IN: the ground states are GTA's; HeroStateRun (TM +0x70 0x1103340) is taken when asked.
+        bool run() override {
+            o->wallNext_ = WallNext::Ground;
+            return true;
+        }
+        // TM +0x68 0x1103080 with a = 1 does not decline.
+        bool idle() override {
+            o->wallNext_ = WallNext::Ground;
             return true;
         }
     };
@@ -2933,7 +2972,7 @@ private:
     std::unique_ptr<HostWallRun> wallRun_;  // built at the first mode entry, which passes the world
     WallRunHostImpl wallRunHost_;
     bool wallRunReq_ = false;                // the swing's CheckTransitions requested the wall run
-    enum class WallNext { None, Jump, Fall, OverLedge, Crawl, PointLaunch };  // the exit the wall run's CheckTransitions took
+    enum class WallNext { None, Jump, Fall, OverLedge, Crawl, PointLaunch, Mount, GroundJump, Ground };  // the exit the wall run's CheckTransitions took
     WallNext wallNext_ = WallNext::None;
     st::FallData wallJump_{};  // the wall jump's HeroStateJump request
     std::unique_ptr<OverLedgeTuning> overLedgeTun_;

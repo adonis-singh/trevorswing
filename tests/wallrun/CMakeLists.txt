@@ -42,7 +42,7 @@ target_link_libraries(wallrun_contour_oracle PRIVATE swingoracle)
 target_include_directories(wallrun_contour_oracle PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 
 # GTA host wall run (gta/plugin/src/msm2host/wallrun.cpp) on Linux over a box world.
-add_executable(wallrun_host wallrun_host.cpp ${TS_HOST}/wallrun.cpp ${TS_HOST}/wallrun_animto.cpp ${TS_HOST}/wallrun_leap.cpp ${TS_HOST}/wallrun_cornerhook.cpp ${TS_HOST}/wallprobe.cpp ${TS_HOST}/tminput.cpp
+add_executable(wallrun_host wallrun_host.cpp ${TS_HOST}/wallrun.cpp ${TS_HOST}/wallrun_animto.cpp ${TS_HOST}/wallrun_leap.cpp ${TS_HOST}/wallrun_cornerhook.cpp ${TS_HOST}/wallrun_topmount.cpp ${TS_HOST}/wallprobe.cpp ${TS_HOST}/tminput.cpp
                ${TS_HOST}/contour.cpp ${TS_HOST}/predict.cpp ${TS_HOST}/swing_anim_graph.cpp)
 target_link_libraries(wallrun_host PRIVATE msm2port tsrec)
 target_include_directories(wallrun_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
@@ -51,5 +51,6 @@ add_test(NAME wallrun_box_ledge COMMAND ${PROJECT_SOURCE_DIR}/volumes/.venv/bin/
 set_tests_properties(wallrun_box_ledge PROPERTIES FIXTURES_SETUP wallrun_box)
 add_test(NAME wallrun_host COMMAND wallrun_host ${PROJECT_SOURCE_DIR}/data/gta/tuning/wallrun.tswr6
          ${PROJECT_SOURCE_DIR}/data/gta/tuning/buttons.tbc ${CMAKE_CURRENT_BINARY_DIR}/wallrun_box.tslp
-         ${CMAKE_CURRENT_BINARY_DIR}/wallrun_overhang.tslp ${PROJECT_SOURCE_DIR}/data/anim/graph)
+         ${CMAKE_CURRENT_BINARY_DIR}/wallrun_overhang.tslp ${CMAKE_CURRENT_BINARY_DIR}/wallrun_low.tslp
+         ${PROJECT_SOURCE_DIR}/data/anim/graph)
 set_tests_properties(wallrun_host PROPERTIES FIXTURES_REQUIRED wallrun_box)

@@ -206,8 +206,8 @@
 Host items for swing-host (msm2host/* is the integrator's since 20:50):
 - STAND-INs in HostWallRun: mover attach/flags, HeroMoverManager feet, camera hint, the ToLedge probe basis,
   WallRunOnEvent (no data listeners), InPhase 0x3673dc0, the jump's anim events (landing effects only).
-- Declined exits from the wall run: TopCrest and JumpOverLedge (until HostOverLedge is wired there), swim, run,
-  fall react, yank. Wall climb limits (list 1, contour 0) are not in HostPerch.
+- Declined exits from the wall run: swim, vent, run, idle, AnimToVaultable, corner sling, fall react, tunnel,
+  yank, WallRunMove, lane jumps.
 
 ## 2026-10-01 22:00-23:00 — HeroStateWallRunLeap
 
@@ -299,4 +299,10 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   0 mismatches; covers 42k top mounts, 9k jumps over the ledge, 119k mounts, 67k sweeps, motions before / in /
   after the clip window. Mutations 46/52; the 6 survivors are equivalent (two commutative swaps, three
   exact-threshold > vs >= on continuous values, the driver OnExit order where CameraExit only writes memory).
-- Not hosted: its exits are the ground states (Run, Idle, GroundJump), which the GTA host does not run yet.
+- Hosted (gta/plugin/src/msm2host/wallrun_topmount.{h,cpp}, HostWallRunTopMount over WallRunTopMountHost; the
+  wall run's TryTopMount, the dispatch and the exits as a patch to swing-host). Exits like SprintMount's: Mount
+  through HostMount, GroundJump as the sprint mount's ground jump, Run / Idle hand the hero to the GTA ground.
+  Contour 0 was never ok on the host: HostPerch's hunter list 1 was empty; it now has the WallClimbSearchData
+  limits {3, 1, 0.1, 12}. wallrun_host's ninth run goes up a 7 m face with a flat roof: contour 0 finds the edge at
+  hero y 6.33 (height 0), TopMount plays 0x37f21edf for 9 frames and ends at (0, 7.00, 0.81) on the roof, the
+  ground jump declined, Run: 81/81. The 30 m face's first run now leaves over the ledge (JumpOverLedge) at the top.

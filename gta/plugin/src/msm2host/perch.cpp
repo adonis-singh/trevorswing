@@ -310,7 +310,7 @@ struct HostPerch::Impl {
         for (auto& r : t.Ranked)
             r = &t.Records[(reinterpret_cast<uint64_t>(r) - base) / sizeof(L::PerchRecord)];
         t.IssueFrame = 0;
-        lg::InitHunter(*hunter, {}, {});  // lists 0 and 1 (pole swing, wall climb) are not read here
+        lg::InitHunter(*hunter, {}, kWallClimbSearch);  // list 0 (pole swing) is not read on the host
         lines.clear();
         gen = 1;
     }

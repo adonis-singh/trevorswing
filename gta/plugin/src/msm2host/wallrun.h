@@ -32,7 +32,9 @@
 // the jump across to the wall the probe's fan A found (TransitionWallRunLeap 0x1128640) runs HeroStateWallRunLeap
 // (HostWallRunLeap, wallrun_leap.h) in the same order. The turn around an outside corner (the corner hook request
 // from the wall run's CheckTransitions) runs HeroStateWallRunCornerHook (HostWallRunCornerHook, wallrun_cornerhook.h)
-// in ToLedge's order.
+// in ToLedge's order, and the climb over a low ledge (TryTopMount 0x11295d0, which also jumps over the ledge or
+// mounts it through WallRunHost) runs HeroStateWallRunTopMount (HostWallRunTopMount, wallrun_topmount.h) in the same
+// order.
 // From a wall crawl (HostWallCrawl runs HeroStateWallCrawlToWallRun): requestFromCrawl() is the crawl's
 // TransitionWallRun, probeBasis() / probeWall() are that state's probe calls, reenter() is its vf22.
 // The hunter and the probe run every frame (hunterFrame() before the states, probeFrame() after them); their
@@ -50,8 +52,7 @@
 // the camera, sounds and the ability lock bookkeeping beyond WallRunHost::lock; in the jump the MSM2 mover attach
 // and flags, the anim events and landing effects (none fire); in ToLedge the mover attach and flags, the
 // HeroMoverManager feet, the camera hint and the probe's basis (inactive); in Idle the same, the mover's ground flag
-// (off) and its first bytes (the jump's base, zeros). The exits to states the host does not run (top mount,
-// ledge, vault, anim to vaultable, wall run anim entry, corner sling, lane jumps, launch, vent, tunnel,
+// (off) and its first bytes (the jump's base, zeros). The exits to states the host does not run (ledge, vault, anim to vaultable, wall run anim entry, corner sling, lane jumps, launch, vent, tunnel,
 // swim, run, fall react, yank) decline.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
@@ -64,6 +65,7 @@
 #include "msm2/ledge.h"
 #include "msm2/state.h"
 #include "msm2/state_fall_enter.h"
+#include "msm2/state_mount.h"
 #include "msm2/wallcorner.h"
 #include "msm2/wallhunter.h"
 #include "msm2/wallrun.h"
@@ -173,6 +175,14 @@ public:
     // 0x1427930 (HostWallCrawl::requestFromWallRun; point, normal and velDir in the wall entity's space); true when
     // the host took it. The wall run's OnExit runs, then check() returns true.
     virtual bool wallCrawl(const Vec3& point, const Vec3& normal, uint32_t handle, const Vec3& velDir) = 0;
+    // HTM +0x300 0x1113130(tm, &d, 0, 0, 0) from TryTopMount (HostMount::mount); true when the host took it.
+    virtual bool mount(const msm2::state::MountTarget& d) = 0;
+    // TopMount's exits at its clip's end, in this order: HTM +0x2a8 TransitionGroundJump 0x110f620(tm, 0, 0, null,
+    // null, 0.2), +0x70 HeroStateRun 0x1103340(tm, 1, ...), +0x68 HeroStateIdle 0x1103080(tm, 1, ...); true when the
+    // host took it.
+    virtual bool groundJump() = 0;
+    virtual bool run() = 0;
+    virtual bool idle() = 0;
 };
 
 class HostWallRun {
@@ -227,13 +237,14 @@ public:
     // The probe as the wall states read it (WallRunProbe), current with the probe.
     const msm2::WallRunProbe& wallRunProbe();
 
-    bool active() const;   // in the wall run, its jump, ToLedge, Idle, AnimToWallRun, Leap or CornerHook
+    bool active() const;   // in the wall run, its jump, ToLedge, Idle, AnimToWallRun, Leap, CornerHook or TopMount
     bool jumping() const;  // in HeroStateWallRunJump
     bool toLedge() const;  // in HeroStateWallRunToLedge
     bool idle() const;     // in HeroStateWallRunIdle
     bool animToWallRun() const;  // in HeroStateWallRunAnimToWallRun
     bool leaping() const;        // in HeroStateWallRunLeap
     bool cornerHook() const;     // in HeroStateWallRunCornerHook
+    bool topMount() const;       // in HeroStateWallRunTopMount
     const msm2::WallRunMove& driver() const;
     const msm2::wallrun::WallRunJumpLocal& jumpDriver() const;
     const HostWallHunter& hunter() const;

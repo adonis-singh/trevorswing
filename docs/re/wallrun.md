@@ -594,7 +594,7 @@ vel_dir +0x3c (1, 0, 0), cam_dir +0x48 (0, 0, 1), speed +0x54 (10); unwritten +0
   the camera's pitch), then out of the batch 0x29ba130(this, 1). Driver OnEnter / OnExit set and clear the camera
   manager's +0xe64.
 
-## HeroStateWallRunTopMount (ported, port/wallrun/topmount.cpp, exe oracle)
+## HeroStateWallRunTopMount (ported, port/wallrun/topmount.cpp, exe oracle; hosted, msm2host/wallrun_topmount.cpp)
 
 The climb onto the top of a low wall from the wall run, requested by TryTopMount (TM +0x5f0 0x11295d0). 9 entries in
 testset.1002-0256. Processor Hero::HeroStateWallRunTopMount (ClassInfo 0xb25fac0, 0x1b8 bytes, vtable 0x546de38,
@@ -623,6 +623,8 @@ parent HeroStateLedgePathBase), driver HeroStateWallRunTopMountLocal (ClassInfo 
 - Driver: OnEnter 0x1435dd0 sets the camera [cache+0x108] +0xd0 |= 0xa0, +0x80 = 1, +0x84 = 2 (OnExit 0x1436000
   clears 0xa0), anim_end = range 0x3bff28c9 (1e30 when negative). CheckTransitions 0x1435ea0: once the layer stops
   or reaches anim_end, GroundJump (+0x2a8, 0.2), Run (+0x70) or Idle (+0x68).
+- Contour 0 (W+0x1aac) searches the hero LedgePathHunter's list 1, WallClimbSearchData in core/traversal.txt:
+  along 1, perp 3, height band 0.1..12 (SearchLimits {3, 1, 0.1, 12}, HostPerch's kWallClimbSearch).
 
 ## Wall probe object W = cache+0x290
 
