@@ -36,7 +36,7 @@ SNAP = REPO / "data/recordings/gta/ew_snapshot.bin"
 TRACER = REPO / "build/engine/tse_ped_dump_trace"
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
 # pedphys.spec hooks with no translation yet, run on the exe by the snapshot fetch
-UNTRANSLATED = ["pp_impacts"]
+UNTRANSLATED = ["pp_impacts", "nf_pair"]
 
 
 def fetch_snapshot(names, settled=16):
