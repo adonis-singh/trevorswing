@@ -3,14 +3,15 @@
 On traversal frames a clip plays (anim_playing, read on frame + 1: it reports one tick late, anim-blend 14:59) on at
 least 90% and the root bone turns at most 60 deg per frame, the hand-over step included; a fall line (voice *FALL*
 while speech_any or pain) starts only in a fall (host_fall: the host's fall-task flag the voice uses, bc9d8faa; or
-GTA's own) and is not playing once Trevor is on the ground. From the user's 13:05 rule: for LANDING_S after a
-hand-back GTA's ped neither falls nor ragdolls and its root bone stays upright; and the camera's offset from Trevor
-and its view direction change per frame no more than MSM2's camera in that state on the test set (camlimits.py), on
-traversal frames and for LANDING_S after a hand-back (held to the handing-back state), and on a frame where the
-state changes or hands back, no more than the larger limit of the two states (GTA's side of a hand-back is a
-landing). No cut at a hand-over or hand-back: there the camera's position changes its motion (cut_excess) no more
-than MSM2's 99th percentile in the states on either side (MSM2 has no camera hand-over, and its maxima include its
-own snaps: 2.5 m into JumpLand off a wingsuit, demo30's hand-back cuts 1.3-2.0 m).
+GTA's own) and is not playing once Trevor is on the ground. In a swing the body faces within BODY_OFF_MAX of the
+velocity heading (user 18:31). From the user's 13:05 rule: for LANDING_S after a hand-back GTA's ped neither falls
+nor ragdolls and its root bone stays upright; and the camera's offset from Trevor and its view direction change per
+frame no more than MSM2's camera in that state on the test set (camlimits.py), on traversal frames and for LANDING_S
+after a hand-back (held to the handing-back state), and on a frame where the state changes or hands back, no more
+than the larger limit of the two states (GTA's side of a hand-back is a landing). No cut at a hand-over or
+hand-back: there the camera's position changes its motion (cut_excess) no more than MSM2's 99th percentile in the
+states on either side (MSM2 has no camera hand-over, and its maxima include its own snaps: 2.5 m into JumpLand off a
+wingsuit, demo30's hand-back cuts 1.3-2.0 m).
 """
 import csv
 import json
@@ -22,6 +23,10 @@ ANIM_PLAYING_MIN = 0.9
 ROOT_STEP_MAX = 60.0
 LANDING_S = 2.0
 UPRIGHT_MIN = 0.5  # root bone z axis . world up; crouch landing >= 0.85, lying after it <= 0.1 (demo30 4124: -0.13)
+BODY_OFF_MAX = 90.0  # body facing vs velocity heading in a swing (user 18:31: Trevor turns to face the camera)
+# player_two bone indices: the plugin logs bones by skeleton index, named as in anim/retarget's target skeleton
+# (demo34 6950: left thigh and upper arm left of the heading, head highest)
+PELVIS, L_THIGH, R_THIGH, L_UPPERARM, R_UPPERARM, NECK = 1, 2, 12, 38, 69, 98
 CAM_LIMITS = Path(__file__).resolve().parents[2] / "data/gta/cam_limits.json"
 # host states that are a family of MSM2 states, held to the family's largest camera steps
 MSM2_FAMILY = {"wall_run": ("HeroStateWallRun", "HeroStateWallCrawlToWallRun"),
@@ -46,12 +51,33 @@ def turn_deg(a: Mat, b: Mat) -> float:
     return math.degrees(math.acos(max(-1.0, min(1.0, (tr - 1) / 2))))
 
 
-def load(log: Path, f0: int = 0) -> tuple[dict[int, dict], dict[int, Mat]]:
-    """<log>.csv rows and <log>_bones.csv root bone rotation, both by plugin frame - f0."""
+def body_forward(r: dict) -> tuple[float, float, float]:
+    """The chest's facing from a bones row: (neck - pelvis) x (right hip and shoulder - left ones)."""
+    p = lambda i: [float(r[f"b{i}_{a}"]) for a in "xyz"]  # noqa: E731
+    u = [a - b for a, b in zip(p(NECK), p(PELVIS))]
+    s = [a - b + c - d for a, b, c, d in zip(p(R_THIGH), p(L_THIGH), p(R_UPPERARM), p(L_UPPERARM))]
+    return u[1] * s[2] - u[2] * s[1], u[2] * s[0] - u[0] * s[2], u[0] * s[1] - u[1] * s[0]
+
+
+def facing_off(r: dict, fwd: tuple[float, float, float]) -> float | None:
+    """Degrees between the body's horizontal facing and the horizontal velocity; None where one of them has no
+    heading: under 2 m/s, or the chest facing more than 60 deg up or down (air_todive, demo34 7936)."""
+    vx, vy = float(r["vx"]), float(r["vy"])
+    v, h = math.hypot(vx, vy), math.hypot(fwd[0], fwd[1])
+    if v < 2 or h < 0.5 * math.hypot(*fwd):
+        return None
+    return math.degrees(math.acos(max(-1.0, min(1.0, (vx * fwd[0] + vy * fwd[1]) / (v * h)))))
+
+
+def load(log: Path, f0: int = 0) -> tuple[dict[int, dict], dict[int, Mat], dict[int, tuple[float, float, float]]]:
+    """<log>.csv rows, and from <log>_bones.csv the root bone rotation and the body's facing, all by plugin frame
+    - f0."""
     rows = {int(r["frame"]) - f0: r for r in csv.DictReader(open(log.with_suffix(".csv")))}
-    root = {int(r["frame"]) - f0: euler_matrix(float(r["b0_rx"]), float(r["b0_ry"]), float(r["b0_rz"]))
-            for r in csv.DictReader(open(log.parent / f"{log.name}_bones.csv"))}
-    return rows, root
+    root, body = {}, {}
+    for r in csv.DictReader(open(log.parent / f"{log.name}_bones.csv")):
+        root[int(r["frame"]) - f0] = euler_matrix(float(r["b0_rx"]), float(r["b0_ry"]), float(r["b0_rz"]))
+        body[int(r["frame"]) - f0] = body_forward(r)
+    return rows, root, body
 
 
 def camera_limits() -> dict[str, tuple[float, float]]:
@@ -94,7 +120,8 @@ def camera_steps(rows: dict[int, dict], s: int) -> tuple[float, float]:
     return math.hypot(*off), ang
 
 
-def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int]) -> dict:
+def checks(rows: dict[int, dict], root: dict[int, Mat], body: dict[int, tuple[float, float, float]],
+           frames: list[int]) -> dict:
     trav = [s for s in frames if rows[s]["host"] != "gta" and s + 1 in rows]
     playing = sum(rows[s + 1]["anim_playing"] == "1" for s in trav)
     steps = [(turn_deg(root[s], root[s + 1]), s) for s in frames
@@ -144,13 +171,17 @@ def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int]) -> di
             ped = [[float(rows[n][k]) for k in "xyz"] for n in (g - 2, g - 1, g)]
             if (x := cut_excess(eye, ped)) > lim:
                 over.append([g, "cut " + ">".join((rows[s - 1]["host"], rows[s]["host"])), round(x, 2), round(lim, 2)])
+    off = [(s, facing_off(rows[s], body[s])) for s in frames if rows[s]["host"] == "swing"]
+    backward = [[s, round(a)] for s, a in off if a is not None and a > BODY_OFF_MAX]
     c = {"anim_playing": f"{playing}/{len(trav)}", "root_step_max": [round(worst[0], 1), worst[1]],
          "fall_line_starts_outside_fall": bad_start, "fall_line_on_ground": landed[:1] + landed[-1:],
          "landing_falls": landing, "landing_window_short": short,
          "camera_over_msm2": [len(over), over[0] if over else None],
-         "camera_no_msm2_state": sorted({h for hs in held.values() for h in hs} - limits.keys())}
+         "camera_no_msm2_state": sorted({h for hs in held.values() for h in hs} - limits.keys()),
+         "swing_body_backward": [len(backward), backward[0] if backward else None]}
     c["pass"] = (playing >= ANIM_PLAYING_MIN * len(trav) and worst[0] <= ROOT_STEP_MAX and not bad_start
-                 and not landed and not landing and not short and not over and not c["camera_no_msm2_state"])
+                 and not landed and not landing and not short and not over and not c["camera_no_msm2_state"]
+                 and not backward)
     return c
 
 
