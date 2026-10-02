@@ -29,7 +29,7 @@ struct PivotDismountProcCalls {
   virtual bool HasMover() = 0;                     // [cache+0xf8] != null
   virtual void MoverFlagsOff() = 0;                // [cache+0xf8] +0x154 &= ~1, +0x77c &= ~0xa0
   virtual const GraphStateEntity* Entity() = 0;    // 0x28b6720(0xba9da60, 0x28d2480([cache+0x50]+0x70)), null without
-  virtual double FrameValue() = 0;                 // .data f64 0xc10e6e8
+  virtual double FrameDt() = 0;                 // frame dt, .data f64 0xc10e6e8
   virtual void SetVar(uint32_t hash, float v) = 0;  // 0x28cebc0([cache+0x50], hash, v)
   virtual uint32_t RequestClip(uint32_t anim) = 0;  // AnimGraph_Request 0x28c7080([cache+0x50], &h, anim, -1, 0, 0)
   virtual bool HasEntity(uint32_t handle) = 0;     // 0x28b6720(0xba9da60, handle) != null

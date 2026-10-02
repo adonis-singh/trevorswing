@@ -144,7 +144,7 @@ struct ProcPort final : PivotDismountProcCalls {
     call(0, kEntity), val(0, uint8_t(1)), val(0, c.handle);
     return static_cast<const GraphStateEntity*>(entityOf(c.handle));
   }
-  double FrameValue() override { return *reinterpret_cast<const double*>(c.base + 0xc10e6e8); }
+  double FrameDt() override { return *reinterpret_cast<const double*>(c.base + 0xc10e6e8); }
   void SetVar(uint32_t hash, float v) override { call(0, kSetVar), val(0, uint8_t(1)), val(0, hash), val(0, v); }
   uint32_t RequestClip(uint32_t anim) override {
     call(0, kRequest), val(0, uint8_t(1)), val(0, anim), val(0, uint64_t(0)), val(0, -1.0f), val(0, uint64_t(0));

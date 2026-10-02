@@ -20,7 +20,7 @@ float GraphStateRate(const GraphStateEntity& e, double frameValue) {
 
 void JumpDismountProcOnEnter(const FallData& request, JumpDismountProcCalls& c) {
   sf r = -1.0f;
-  if (const GraphStateEntity* e = c.Entity()) r = GraphStateRate(*e, c.FrameValue());
+  if (const GraphStateEntity* e = c.Entity()) r = GraphStateRate(*e, c.FrameDt());
   float height, travel;
   std::memcpy(&height, &request.f9c, sizeof height);
   std::memcpy(&travel, &request.fa0, sizeof travel);
@@ -38,21 +38,21 @@ void JumpDismountProcOnExit(JumpDismountProcCalls& c) {
 
 void JumpDismountOnEnter(JumpDismountTail& t, float& tm9c, float g, JumpDismountDriverCalls& c) {
   c.JumpOnEnter();
-  c.MacroSet(0x1f, 2, 0.0f);
-  c.MacroSet(0x1c, 2, 0.0f);
-  t.macros = 1;
+  c.LockAdd(0x1f, 2, 0.0f);
+  c.LockAdd(0x1c, 2, 0.0f);
+  t.locked = 1;
   t.f3a0 = 0.25f;
   tm9c = g;
 }
 
 void JumpDismountOnExit(JumpDismountTail& t, JumpDismountDriverCalls& c) {
   c.JumpOnExit();
-  if (!t.macros) return;
-  if (c.HasMacros()) {
-    c.MacroClear(0x1f, 2);
-    c.MacroClear(0x1c, 2);
+  if (!t.locked) return;
+  if (c.HasLock()) {
+    c.LockRelease(0x1f, 2);
+    c.LockRelease(0x1c, 2);
   }
-  t.macros = 0;
+  t.locked = 0;
 }
 
 bool JumpDismountVf64(JumpDismountVf64Calls& c) {

@@ -35,7 +35,7 @@ float GraphStateRate(const GraphStateEntity& e, double frameValue);
 
 struct JumpDismountProcCalls {
   virtual const GraphStateEntity* Entity() = 0;    // 0x28b6720(0xba9da60, 0x28d2480([cache+0x50]+0x70)), null without
-  virtual double FrameValue() = 0;                 // .data f64 0xc10e6e8
+  virtual double FrameDt() = 0;                 // frame dt, .data f64 0xc10e6e8
   virtual void SetVar(uint32_t hash, float v) = 0;  // 0x28cebc0([cache+0x50], hash, v)
   virtual void JumpOnEnter() = 0;                  // HeroStateJump OnEnter 0x12db620(this, request)
   virtual void SetRate(float r) = 0;               // 0x28ce590([cache+0x50], r, 0)
@@ -53,17 +53,18 @@ void JumpDismountProcOnExit(JumpDismountProcCalls& c);
 // The driver after its HeroStateJumpLocal record (+0x3a0).
 struct JumpDismountTail {
   float f3a0;      // +0x3a0 0.25 from OnEnter; no override reads it
-  uint8_t macros;  // +0x3a4 OnEnter set macros 0x1f and 0x1c (OnExit clears them)
+  uint8_t locked;  // +0x3a4 OnEnter took ability locks 0x1f and 0x1c (OnExit releases them)
   uint8_t pad3a5[3];
 };
 static_assert(sizeof(JumpDismountTail) == 0x3a8 - 0x3a0);
 
 struct JumpDismountDriverCalls {
   virtual void JumpOnEnter() = 0;                            // HeroStateJumpLocal OnEnter 0x12e82d0(this, request)
-  virtual void MacroSet(uint32_t id, uint32_t kind, float v) = 0;  // [drv+0x128]+0x60 vf +0x50
+  // HeroAbilityLock [drv+0x128]+0x60 (ability_lock.h): vf10 Add, vf11 Release, not null-checked on enter.
+  virtual void LockAdd(uint32_t index, int32_t set, float time) = 0;
   virtual void JumpOnExit() = 0;                             // HeroStateJumpLocal OnExit 0x12e8050(this, next)
-  virtual bool HasMacros() = 0;                              // [drv+0x128]+0x60 != null
-  virtual void MacroClear(uint32_t id, uint32_t kind) = 0;   // [drv+0x128]+0x60 vf +0x58
+  virtual bool HasLock() = 0;
+  virtual void LockRelease(uint32_t index, int32_t set) = 0;
 };
 // OnEnter vf11 0x12e02e0. tm9c: HeroTransitionManager +0x9c; g: the tuning float 0x99e7aac (0x113a470 stores
 // max(g, g)).

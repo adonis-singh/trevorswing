@@ -40,7 +40,7 @@ float ext(Rng& r) {
 float val(Rng& r, float a, float b) { return r.chance(3) ? ext(r) : r.uni(a, b); }
 
 enum Call : uint32_t {
-  kHandle, kEntity, kSetVar, kJumpOnEnter, kSetRate, kC1f0Enter, kJumpOnExit, kC1f0Exit, kMacroSet, kMacroClear,
+  kHandle, kEntity, kSetVar, kJumpOnEnter, kSetRate, kC1f0Enter, kJumpOnExit, kC1f0Exit, kLockAdd, kLockRelease,
   kBusy, kTime, kVf28, kCount
 };
 
@@ -97,8 +97,8 @@ MSABI void s_setRate(void* g, float r, int z) { call(1, kSetRate), val(1, uint8_
 MSABI void s_c1f0Enter(void* o) { call(1, kC1f0Enter), val(1, uint8_t(o == c.c1f0)); }
 MSABI void s_jumpOnExit(void*, const void*) { call(1, kJumpOnExit); }
 MSABI void s_c1f0Exit(void* o) { call(1, kC1f0Exit), val(1, uint8_t(o == c.c1f0)); }
-MSABI void s_macroSet(void*, uint32_t id, uint32_t kind, float v) { call(1, kMacroSet), val(1, id), val(1, kind), val(1, v); }
-MSABI void s_macroClear(void*, uint32_t id, uint32_t kind) { call(1, kMacroClear), val(1, id), val(1, kind); }
+MSABI void s_lockAdd(void*, uint32_t id, uint32_t kind, float v) { call(1, kLockAdd), val(1, id), val(1, kind), val(1, v); }
+MSABI void s_lockRelease(void*, uint32_t id, uint32_t kind) { call(1, kLockRelease), val(1, id), val(1, kind); }
 MSABI bool s_busy(void* o) { return call(1, kBusy), val(1, uint8_t(o == c.c178)), c.busy; }
 MSABI float s_time(void*) { return call(1, kTime), c.time; }
 MSABI void* s_findComp(void*, const void* cls) { return cls == c.base + 0xb245e90 ? c.comp : nullptr; }
@@ -111,7 +111,7 @@ struct ProcPort final : JumpDismountProcCalls {
     call(0, kEntity), val(0, uint8_t(1)), val(0, c.handle);
     return c.entityOk ? &c.entity : nullptr;
   }
-  double FrameValue() override { return *reinterpret_cast<const double*>(c.base + 0xc10e6e8); }
+  double FrameDt() override { return *reinterpret_cast<const double*>(c.base + 0xc10e6e8); }
   void SetVar(uint32_t hash, float v) override { call(0, kSetVar), val(0, uint8_t(1)), val(0, hash), val(0, v); }
   void JumpOnEnter() override { call(0, kJumpOnEnter); }
   void SetRate(float r) override { call(0, kSetRate), val(0, uint8_t(1)), val(0, r), val(0, 0); }
@@ -123,10 +123,10 @@ struct ProcPort final : JumpDismountProcCalls {
 
 struct DriverPort final : JumpDismountDriverCalls, JumpDismountVf64Calls {
   void JumpOnEnter() override { call(0, kJumpOnEnter); }
-  void MacroSet(uint32_t id, uint32_t kind, float v) override { call(0, kMacroSet), val(0, id), val(0, kind), val(0, v); }
+  void LockAdd(uint32_t index, int32_t set, float time) override { call(0, kLockAdd), val(0, index), val(0, uint32_t(set)), val(0, time); }
   void JumpOnExit() override { call(0, kJumpOnExit); }
-  bool HasMacros() override { return get<void*>(c.cache + 0x60) != nullptr; }
-  void MacroClear(uint32_t id, uint32_t kind) override { call(0, kMacroClear), val(0, id), val(0, kind); }
+  bool HasLock() override { return get<void*>(c.cache + 0x60) != nullptr; }
+  void LockRelease(uint32_t index, int32_t set) override { call(0, kLockRelease), val(0, index), val(0, uint32_t(set)); }
   bool Cache178Busy() override { return call(0, kBusy), val(0, uint8_t(1)), c.busy; }
   float TimeInState() override { return call(0, kTime), c.time; }
   float ProcessorVf28() override { return call(0, kVf28), val(0, uint8_t(1)), c.vf28; }
@@ -180,8 +180,8 @@ int main(int argc, char** argv) {
       {0x29bd860, (const void*)&s_findComp},   {0x29bea20, (const void*)&s_findComp},
   };
   for (auto [rva, fn] : patches) o.exe.patch_jump(rva, fn);
-  c.macroVt[10] = (const void*)&s_macroSet;
-  c.macroVt[11] = (const void*)&s_macroClear;
+  c.macroVt[10] = (const void*)&s_lockAdd;
+  c.macroVt[11] = (const void*)&s_lockRelease;
   put(c.macro, (const void*)c.macroVt);
   c.compVt[0xe0 / 8] = (const void*)&s_vf28;
   put(c.comp, (const void*)c.compVt);
@@ -256,7 +256,7 @@ int main(int argc, char** argv) {
       k.eq_bytes({c.tm, sizeof c.tm}, {tmWant, sizeof tmWant}, names[f], i);
     }
   }
-  std::fprintf(stderr, "calls: %d rate sets, %d macro sets, %d macro clears, %d vf28 reads, %d 1f0 exits\n", rates,
-               c.cnt[kMacroSet], c.cnt[kMacroClear], c.cnt[kVf28], c.cnt[kC1f0Exit]);
+  std::fprintf(stderr, "calls: %d rate sets, %d lock adds, %d lock releases, %d vf28 reads, %d 1f0 exits\n", rates,
+               c.cnt[kLockAdd], c.cnt[kLockRelease], c.cnt[kVf28], c.cnt[kC1f0Exit]);
   return k.report();
 }

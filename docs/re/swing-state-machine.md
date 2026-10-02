@@ -333,8 +333,8 @@ Driver virtuals shared by all six classes are stubs: +0xc8 (vf25) false, +0xf8 (
 
 HeroStateJumpDismount (the drop off a ledge, TransitionJumpDownFromLedge's FallData of 0xa4 bytes: +0x9c drop
 height, +0xa0 travel). Driver HeroStateJumpDismountLocal (vtable 0x5455e50, 0x3a8 bytes): OnEnter 0x12e02e0 is the
-JumpLocal OnEnter, macros 0x1f and 0x1c (kind 2, [drv+0x128]+0x60 vf +0x50, not null-checked), +0x3a4 = 1, +0x3a0 =
-0.25 and TM +0x9c = g 0x99e7aac (0x113a470); OnExit 0x12e0360 clears the macros when +0x3a4 is set. Processor
+JumpLocal OnEnter, ability locks 0x1f and 0x1c (set 2, HeroAbilityLock [drv+0x128]+0x60 vf10, not null-checked), +0x3a4 = 1, +0x3a0 =
+0.25 and TM +0x9c = g 0x99e7aac (0x113a470); OnExit 0x12e0360 releases them (vf11) when +0x3a4 is set. Processor
 (vtable 0x5455ca8, 0x498 bytes): activation vf10 0x12dff20 is HeroStateJump's plus +0x475 bit 0; OnEnter 0x12dff40
 sets graph variables 0x76830dab = travel and 0xf6e5e8c1 = -height, runs HeroStateJump OnEnter, then, with the
 actor's entity (0x28b6720), the clip rate min(max(+0x400 x +0x3f4 + t x +0x404 - +0x400, 0) / t, 1) for the frame

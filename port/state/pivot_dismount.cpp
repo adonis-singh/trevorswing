@@ -10,7 +10,7 @@ void PivotDismountProcOnEnter(PivotDismountProcTail& t, const PivotDismountReque
   t.anim = r.anim;
   c.MoverFlagsOn();
   float rate = 1.0f;
-  if (const GraphStateEntity* e = c.Entity()) rate = GraphStateRate(*e, c.FrameValue());
+  if (const GraphStateEntity* e = c.Entity()) rate = GraphStateRate(*e, c.FrameDt());
   c.SetVar(0x995ee29c, t.pivot);
   t.entity = c.HasEntity(c.RequestClip(t.anim));
   c.SetRate(rate);
