@@ -23,12 +23,12 @@ feet; walls at least 3 m above the feet; attach height less 1 m within 1.5 m), a
 GTA's collision, as the host plays them: within 3.6 m of the GTA run over rt140's 420 frames, gta-host 06:22) and
 compared with the MSM2 path. The --refine spots with the fewest rejects, then the smallest mean height error, are
 played again turned by up to 15 deg (2.5 deg steps). Every played spot goes to data/scratch/sidebyside/spots/<cfg>.jsonl;
-the spots no check rejects (engine_paths: tse_game's swing class at each attach, its wall where Peter's is and its
-distance from it, its perch target and launch bearing, its camera within CAM_DIST_M of MSM2's distance on the
-first compared row (the first host row, or the window start after a perch), as many point launches as Peter's over
-the played rows (a second launch from the perch: launch-port 21:45, 486.5,-919.5), with zips in the played rows Peter's hand per zip
-(td +0x83, which also counts the zips) and his landing height after them within ZIP_LAND_M (lead 22:01); "abort"
-where tse_game stops on code not ported yet) are
+the spots no check rejects (engine_paths: tse_game's swing attaches within ATTACH_LAG rows of Peter's and its class
+at each, its wall where Peter's is and its distance from it, its perch target and launch bearing, its camera within
+CAM_DIST_M of MSM2's distance on the first compared row (the first host row, or the window start after a perch), as
+many point launches as Peter's over the played rows (a second launch from the perch: launch-port 21:45,
+486.5,-919.5), with zips in the played rows Peter's hand per zip (td +0x83, which also counts the zips) and his
+landing height after them within ZIP_LAND_M (lead 22:01); "abort" where tse_game stops on code not ported yet) are
 printed by mean height error: the city picks the swing anchors and how far the
 swing pulls in, and those set its height, energy and release (rt140: 1034 J/kg at the release, sbs-20261002-053840;
 Peter 362; at 274.5,-49.5 turning 225 -> 222.5 deg moves the release from 298 to 314, Peter 312). A last line counts
@@ -81,6 +81,8 @@ PERCH_RUN = 30  # rows tse_game plays past the window for a point launch to perc
 PATH_END_M = 0.5  # the perch target's least distance along its LedgePath from an end (abilities 18:20)
 PERCH_LEDGE_M = 0.5  # tse_game's perched feet from that LedgePath (sbs-20261002-175741 launch: 0.03 m)
 LAUNCH_BEARING_DEG = 2.0  # the plant's turn onto the target beyond Peter's (sbs-20261002-175741: 9.3 deg, root step 48.7)
+ATTACH_LAG = 2  # rows between tse_game's swing attach and Peter's (sbs_diff's state tolerance; sbs-20261003-002051
+# wallrun_side: GTA's buildings give the hunter a point at 135 and Trevor attaches at 146, Peter at 153)
 CAM_DIST_M = 0.5  # tse_game's camera from the pivot vs MSM2's on the first compared row (sbs_diff's cam_dist tolerance;
 # sbs-20261002-232717 charge_jump perch: GTA's collision held the camera at 3.5 m, Peter's 4.43)
 WALL_GAP_M = 1.0  # median actor-to-wall over the wall_run rows (wallrun_up 274.5,-49.5: 0.79, holding 0.5; swing-port
@@ -344,7 +346,7 @@ def main() -> None:
         if not r["rejects"]:
             print(json.dumps(r), flush=True)
     print("rejected", {k: sum(k in r["rejects"] for r in found)
-                       for k in ("abort", "class", "camera", "wall", "wall_gap", "perch", "bearing", "relaunch", "zip",
+                       for k in ("abort", "class", "attach", "camera", "wall", "wall_gap", "perch", "bearing", "relaunch", "zip",
                                  "land")},
           f"of {len(found)}", flush=True)
 
@@ -387,7 +389,8 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     relative to the hero (None if tse_game is not swinging then); tse_game's state changes ([frame, state]); with a
     point launch in the window, tse_game's first point_launch frame (None if it does not launch). "rejects" names the
     checks a spot fails (lead 18:21): "class" unless tse_game's graph class two rows after each of its attaches is
-    Peter's two rows after his, "wall" unless tse_game is on a wall within WALL_LAG rows of every row Peter is and
+    Peter's two rows after his, "attach" unless it attaches as often as Peter, each within ATTACH_LAG rows of his,
+    "camera" unless its camera is within CAM_DIST_M of MSM2's distance on the first compared row, "wall" unless tse_game is on a wall within WALL_LAG rows of every row Peter is and
     gets onto one within WALL_LAG rows of each row Peter does,
     "wall_gap" unless its actor's median distance from the wall (wall_gap) over its wall_run rows is within WALL_GAP_M, "perch" unless tse_game's feet perch (within PERCH_RUN rows past the window) within PERCH_LEDGE_M of a LedgePath of the kind
     Peter's target has, at least PATH_END_M from its ends, "bearing" unless tse_game launches with launch_bearing within
@@ -407,7 +410,8 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     s0 = sbs_host.msm2_export(ROOT / cfg["msm2"])[1]
     mgraph = {f - s0: cls for f, (cls, _) in graph_trace.msm2_graph(ROOT / cfg["msm2"]).items()}
     win = range(*cfg["window"])
-    m_class = [mgraph[s + 2] for s in win if ex[s]["state"] == "HeroStateSwing" and ex[s - 1]["state"] != "HeroStateSwing"]
+    m_attach = [s for s in win if ex[s]["state"] == "HeroStateSwing" != ex[s - 1]["state"]]
+    m_class = [mgraph[s + 2] for s in m_attach]
     m_wall = [s for s in win if ex[s]["state"].removeprefix("HeroState") in WALL]
     m_enter = [s for s in m_wall if s - 1 not in m_wall]
     m_kind = launch_target(ROOT / cfg["msm2"], launch - 1)[1] if launch is not None else None
@@ -450,9 +454,11 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
         c["states"] = [[s, q[s]["state"]] for s in sorted(q) if s == min(q) or q[s]["state"] != q[s - 1]["state"]]
         c["cam_dist_m"] = [round(float(np.linalg.norm(pos(cam_row, ("cx", "cy", "cz")) - pos(cam_row)
                                                       - [0, 0, sbs_host.PIVOT_Z])), 2), round(m_cam, 2)]
-        h_class = [int(q[s + 2]["graph_class"], 16) for s in win
-                   if q[s]["state"] == "swing" and q[s - 1]["state"] != "swing" and s + 2 in q]
+        h_attach = [s for s in win if s in q and q[s]["state"] == "swing" != q[s - 1]["state"]]
+        h_class = [int(q[s + 2]["graph_class"], 16) for s in h_attach if s + 2 in q]
         rejects = [] if h_class == m_class else ["class"]
+        if len(h_attach) != len(m_attach) or any(abs(h - m) > ATTACH_LAG for h, m in zip(h_attach, m_attach)):
+            rejects.append("attach")
         if abs(c["cam_dist_m"][0] - m_cam) > CAM_DIST_M:
             rejects.append("camera")
         h_wall = {s for s in q if q[s]["state"] in HOST_WALL}
