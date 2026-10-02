@@ -7,9 +7,10 @@
   `harness/hook/specs/testset/zip.spec`, `harness/pads/testset/zip_*`, `harness/testset/zip_*.json`,
   `docs/re/webzip.md`, this log, `gta/plugin/tools/zip_tuning.py`, and
   `port/include/msm2/tracker.h`, `port/tracker/{fall_mode,momentum}.cpp`, `tests/tracker/tracker_test.cpp`,
-  `harness/hook/specs/testset/tracker.spec`. Since the 20:50 reassignment swing-host integrates the GTA host:
-  `gta/plugin/src/msm2host/*` (HostZip in `zip.{h,cpp}` included) and `ported.cpp` / `air.cpp` are its files;
-  host changes go to it as patches on the board.
+  `harness/hook/specs/testset/tracker.spec`, the moving surfaces (`port/moving_surface`, `msm2/moving_surface.h`,
+  `docs/re/moving-surface.md`, `tests/surface`, `msm2host/surface.{h,cpp}`, `tests/host/surface_host.cpp`) and
+  HostZip (`msm2host/zip.{h,cpp}`). swing-host integrates `ported.cpp` / `air.cpp`: small call-site lines go in
+  with its review, larger ones as patches on the board.
 - Lock: none held. Recording: `data/scratch/port-zip/record_when_free.sh <session> <pad> <hero> [<spec> ...]`
   (waits for the lock; start it as a background shell job, nohup does not survive). Pads:
   `harness/pads/testset/zip_wall.pad`, `zip_fan.pad`, `web_zip.pad`.
@@ -47,11 +48,24 @@
   `tests/zip/crest_host_test.cpp` drives it over HostPerch with a block world per roof edge. swing-host wired it
   into ported.cpp / air.cpp (3a97736). Offline crest starts: `data/scratch/port-zip/crest-pad/search.py` (tse_game
   from 0.6 m outside each LS roof edge near peter_tower, facing out) and `recheck.py` (the 10 crest runs twice).
-- Next: zip_host_test.cpp's water and platform replay (in the worktree, uncommitted) goes in once swing-host has
-  water.patch and platform.patch in main; every zip test, zip_platform and tracker on the next test set (the first
-  with the platform hooks); a session with a moving platform; a side-by-side candidate for the crest. 0x11429c0
-  is parked (webzip.md 3.4: no hosted reader). Uncovered tracker branches: the +0x76c fall-mode lock,
-  FallMomentum's long branch (+0xc04/+0xc0c).
+- Next: every zip test, zip_platform, zip_stick_lock, tracker and surface on the next test set (the first with the
+  platform and stick-lock hooks); the remaining platform stand-ins (swing PlatformVelocity/Displacement and
+  Attach/Detach, air.h Platform*, wall run / crawl platform calls); a session riding a moving car; a side-by-side
+  candidate for the crest. Uncovered tracker branches: the +0x76c fall-mode lock, FallMomentum's long branch
+  (+0xc04/+0xc0c).
+
+## 2026-10-02 02:15 — Zip exit shake, the mover's rider step
+
+- The web zip's only camera shake is vf21's "Web Zip Exit": CameraConfig.ShakeWebZipTrigger (SharedHeroConfig
+  +0xe28 +0x260) = camerashake_webzip_trigger 0x8B5C2011E9ED6036, stopPrev 0, flag 1, never stopped. HostZip calls
+  ZipCameraHost::shake; ported.cpp spawns it on HostShakes (53b938ac, reviewed by swing-host).
+- vf25 0x350fb60 runs in MoveSubmit (0x3515f60 -> vf20 0x350f1a0), after the states and before the mover job
+  (dev/vf25-order-1, moving-surface.md "Frame order"). HostMover::step runs HostSurfaces::step first, Velocity is
+  the rider displacement, HostSurfaces::frame gathers vehicles within 30 m; the zip, the swing yaw and the swing's
+  release read the rider (1e810797, bc4d035d). mover_host 644,180 checks, 0 mismatches; surface_host 310 / 0;
+  tse_game launch_swing.pad frames.csv identical to main 783ca41a; the plugin DLL builds.
+- zip_host on the 17:27 set after the rebase: query 4,061,785 / start 100,883 / zip 53,432 / target 998,664, only
+  the known web_wings 22 query + 8 zip mismatches (it predates the platform hooks); crest_host passes.
 
 ## 2026-10-01 23:00 — Water hits, platform callbacks
 
