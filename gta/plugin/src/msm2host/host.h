@@ -87,6 +87,7 @@ private:
     bool active_ = false;
     float rtPrev_ = 1;  // RT last frame: entry needs a fresh press
     float airTime_ = 0;  // seconds GTA's ped has been falling (GTA mode)
+    float cameraIdle_ = 0;  // Seed::cameraIdle
     bool fallHold_ = false;  // GTA mode: ragdoll held off during GTA's fall (host.cpp gtaImpactHeight)
     bool airPrev_ = false;  // airborne last frame (GTA's fall or the traversal)
     bool groundPrev_ = false;  // GTA mode: last frame was a Traversal::ground frame

@@ -380,7 +380,7 @@ public:
     void enter(const Seed& s, World& world) override {
         if (groundSlingReq_) {
             groundSlingReq_ = false;
-            placeCamera(s.camera, s.cameraFov);
+            placeCamera(s);
             sling_.enter(slingFrameIn());
             move_ = Move::Slingshot;
             slingEntry_ = true;
@@ -389,19 +389,19 @@ public:
         }
         if (groundLaunchReq_) {
             groundLaunchReq_ = false;
-            placeCamera(s.camera, s.cameraFov);
+            placeCamera(s);
             launchStateEnter();
             launchEntry_ = true;
             return;
         }
         if (downNext_ != DownNext::None) {
-            placeCamera(s.camera, s.cameraFov);
+            placeCamera(s);
             downEnter(false);
             return;
         }
         if (groundMountReq_) {
             groundMountReq_ = false;
-            placeCamera(s.camera, s.cameraFov);
+            placeCamera(s);
             // STAND-IN for HeroStateRun's layer 0: the ground is GTA's. Run plays Move (0xdfaef7c8), the class the
             // mount's clip pick reads (SprintMountPick::prev).
             anim_.heroGraph().Request(0xdfaef7c8, 0.0f);
@@ -410,7 +410,7 @@ public:
         }
         if (groundJumpReq_) {
             groundJumpReq_ = false;
-            placeCamera(s.camera, s.cameraFov);
+            placeCamera(s);
             air_.enterJumpData(groundJump_.type, groundJump_, airFrame());
             move_ = Move::Jump;
             zip_.stateChanged(ZipState::Jump);
@@ -456,7 +456,7 @@ public:
         inputNow_ = input_->startTime();
         cam_ = s.camera;
         setActor(pos_, forward_);
-        placeCamera(s.camera, s.cameraFov);
+        placeCamera(s);
         moverReset();
         moverDt_ = 0.0f;
         hunter_.reset();
@@ -693,11 +693,12 @@ private:
         return 2.0f * std::atan(std::tan(deg * 0.5f * 0.0174532925f) * (16.0f / 9.0f)) * 57.2957795f;
     }
 
-    void placeCamera(const Mat4& gta, float gtaFov) {
-        camera_ = GtaCameraWorld::place(*camTun_, gta, horizontalFov(gtaFov), xf_);
+    void placeCamera(const Seed& s) {
+        camera_ = GtaCameraWorld::place(*camTun_, s.camera, horizontalFov(s.cameraFov), xf_,
+                                        static_cast<float>(now_) - s.cameraIdle);
         fov_ = camera_.lensFov() * 57.2957795f;
         camFx_ = false;
-        camRendered_ = gta;
+        camRendered_ = s.camera;
     }
 
     // HeroCameraManager after the hero update (MSM2 space): CameraEnter at a swing entry (MSM2 runs it inside the

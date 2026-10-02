@@ -232,14 +232,23 @@ public:
         h_.mover = mover;
         h_.macro = macro;
     }
-    // The tuning's starting state as a host camera.
+    // The tuning's starting state as a host camera, with the Follower the start asset's apply created.
     static HostCamera start(const CameraTuning& t);
+    // The settings apply 0x9884b0 creates it with the constructor 0x9aa400, which zeroes the input time +0x4f8 and
+    // block time +0x4fc; the tuning's copy holds the recording's mover reset 0x999f60 time there.
+    static cam::FollowModFollower constructedFollower(const CameraTuning& t) {
+        cam::FollowModFollower f = t.follower;
+        f.input_time = f.block_until = 0.0f;
+        return f;
+    }
     // The hand-over from GTA's camera `gta` with horizontal lens FOV `fov` (degrees) at a ground-to-air entry (GOAL
     // "Mode switch"): start() with the mover turned to `gta`, the target points and blender at rest on the hero
     // `actor`, and the controller's blend on a block that puts the camera at `gta` (its FOV, and its offset from
     // the pivot in `gta`'s frame as all three offsets). Mode 0, so the first update's mode selection runs the mode
     // change 0xf7da10 and MSM2's blend carries the camera from GTA's pose to the mode's block; no snap.
-    static HostCamera place(const CameraTuning& t, const msm2::Mat4& gta, float fov, const msm2::Mat4& actor);
+    // The Follower's last input (+0x4f8, and its block time +0x4fc) is `input_time`.
+    static HostCamera place(const CameraTuning& t, const msm2::Mat4& gta, float fov, const msm2::Mat4& actor,
+                            float input_time);
 
     double time() override { return h_.time; }
     void controller(const cam::FollowController& c, bool snap, cam::FollowControllerGame& g) override;
@@ -249,13 +258,7 @@ public:
     void settings(cam::CameraSettingsSet& set, cam::CameraSettingsState& st) override;
     void moverConfig(cam::MoverConfigSet& set, cam::MoverConfigState& st) override;
     const cam::CameraStickConfig* stickOverride() override { return nullptr; }
-    // The settings apply 0x9884b0 creates it with the constructor 0x9aa400, which zeroes the input time +0x4f8 and
-    // block time +0x4fc; the tuning's copy holds the recording's mover reset 0x999f60 time there.
-    cam::FollowModFollower newFollower() override {
-        cam::FollowModFollower f = t_.follower;
-        f.input_time = f.block_until = 0.0f;
-        return f;
-    }
+    cam::FollowModFollower newFollower() override { return constructedFollower(t_); }
     void target(cam::CameraTargetGame& g) override { g.dt = h_.stateDt; }
     void targetInputs(cam::CameraTargetInputs& in) override;
     // The host has no MSM2 platforms: 0x3533c10 without one is the point itself.

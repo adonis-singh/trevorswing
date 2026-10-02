@@ -63,12 +63,20 @@ GtaCameraWorld::GtaCameraWorld(const CameraTuning& t, uint64_t image, CameraQuer
 }
 
 HostCamera GtaCameraWorld::start(const CameraTuning& t) {
-    return HostCamera(t.ctrl, t.mv, t.matrix, t.lens, t.coll, &t.assets[t.asset_start], t.blender, &t.sticks[t.stick_start],
-                      t.roll_fx, t.pitch_fx, t.target, t.target_yaw, t.target_mat);
+    const cam::FollowCameraUserConfig& s = t.assets[t.asset_start];
+    HostCamera c(t.ctrl, t.mv, t.matrix, t.lens, t.coll, &s, t.blender, &t.sticks[t.stick_start], t.roll_fx, t.pitch_fx,
+                 t.target, t.target_yaw, t.target_mat);
+    if (s.VelocityFollowData.Enabled) {
+        c.setFollower(constructedFollower(t));
+        cam::FollowModifierFollower_ApplySettings(c.follower()->m, s.VelocityFollowData);
+    }
+    return c;
 }
 
-HostCamera GtaCameraWorld::place(const CameraTuning& t, const msm2::Mat4& gta, float fov, const msm2::Mat4& actor) {
+HostCamera GtaCameraWorld::place(const CameraTuning& t, const msm2::Mat4& gta, float fov, const msm2::Mat4& actor,
+                                  float input_time) {
     HostCamera c = start(t);
+    if (HostFollower* f = c.follower()) f->m.input_time = f->m.block_until = input_time;
     const msm2::Vec3 f = row3(gta, 2), p = row3(actor, 3);
     cam::FollowCameraMover& mv = c.mover();
     mv.yaw = std::atan2(f.x, f.z);

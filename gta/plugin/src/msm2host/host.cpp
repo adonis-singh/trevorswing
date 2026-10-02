@@ -93,6 +93,7 @@ Seed Host::seed(const float* velGta) const {
     s.camera = renderedCamera();
     s.cameraFov = CAMERA::GET_FINAL_RENDERED_CAM_FOV();
     s.airTime = airTime_;
+    s.cameraIdle = cameraIdle_;
     s.zipHands = zipHands;
     return s;
 }
@@ -184,6 +185,7 @@ void Host::tick() {
         for (int a : kMelee) PAD::DISABLE_CONTROL_ACTION(0, a, true);
     }
     Pad pad = readPad();
+    cameraIdle_ = cameraIdleAfter(cameraIdle_, pad, frameTime);
     last_.pad = pad;
     last_.dt = dt;
 

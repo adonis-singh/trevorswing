@@ -979,7 +979,9 @@ int main(int argc, char** argv) {
               if (run_place) {
                 // The camera target is the recording's here, so the hero is its matrix.
                 const uint64_t rec_cm = host.controller().cm;
-                host = msm2host::GtaCameraWorld::place(*tun, cam_rec, host.lensFov() * 57.2957795f, host.target().mat);
+                const float input_time = host.follower() ? host.follower()->m.input_time : 0.0f;
+                host = msm2host::GtaCameraWorld::place(*tun, cam_rec, host.lensFov() * 57.2957795f, host.target().mat,
+                                                       input_time);
                 rebase_cm(host.controller(), tun->ctrl.cm, rec_cm);
                 rebase_cm(host.mover(), tun->ctrl.cm, rec_cm);
                 rebase_cm(host.blender(), tun->ctrl.cm, rec_cm);

@@ -4,6 +4,7 @@
 // The ported MSM2 hero states (port/state, port/swing, port/attach, port/zip, port/launch, port/camera) are
 // wrapped behind Traversal (ported.h: swing; air.h: Jump, Fall, SwingJump; wings.h: glide).
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
@@ -31,12 +32,19 @@ struct Pad {
     uint32_t buttons = 0;
 };
 
+// Seed::cameraIdle after a frame of `dt` with `p`: the Follower 0x9aa660 counts a camera input when either
+// right-stick axis is above 1e-4.
+inline float cameraIdleAfter(float idle, const Pad& p, float dt) {
+    return std::fmax(std::fabs(p.rx), std::fabs(p.ry)) > 1e-4f ? 0.0f : idle + dt;
+}
+
 // Hero state handed over at mode entry. `forward` is the ped's facing (unit, horizontal).
 struct Seed {
     Vec3 pos, vel, forward;
     Mat4 camera;  // current gameplay camera: rows X, Y (up), Z (forward), translation
     float cameraFov;
     float airTime;  // seconds GTA's ped has been falling before the mode switch (0 when it was on the ground)
+    float cameraIdle;  // seconds since the player last turned the camera (MSM2's camera Follower waits 4 s after it)
     const uint8_t* jump = nullptr;  // a HeroStateJump request (FallData, 0xb0 bytes, MSM2 space) to start, or none
     bool perch = false;  // start in HeroStateBeamIdle on the LS point perch closest to pos (the perched openings)
     std::string zipHands;  // MSM2's hand per zip of a side-by-side script (HostZip::hands), or empty
