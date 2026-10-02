@@ -23,7 +23,10 @@ he must already face it). The MSM2 hero path up to the first RT row must be clea
 the rt140 jump in sbs-20261002-025204). The script's opening rows up to the first left-stick or button row (MSM2's camera turn) are
 played once with the camera behind him to measure GTA's camera yaw change; the camera then starts at the relative
 heading after which that turn leaves the camera as far from the spot heading as MSM2's camera is from the hero
-path at that row (msm2_cam_off; a standing jump's direction is the snapped stick, not the stick). Until the traversal
+path at that row (msm2_cam_off; a standing jump's direction is the snapped stick, not the stick). GTA turns its
+camera by rate x frame time, so the turn differs with the frame rate (sbs-20261002-091544: 121 deg in the run, 160
+in the dry run, Trevor jumped 39 deg off): the plugin also sets that yaw CAMERA_SET_ROWS rows before the first stick
+row (padscript_camera), and the run fails if the camera is more than 1 deg off at the hand-over. Until the traversal
 takes over (the host's ground jump or RT), GTA moves Trevor, a different distance than the MSM2 hero moves; so the
 rows before the first RT row are played once from the spot, and Trevor then starts the difference at the hand-over
 frame (the first frame the host state is not "gta", else the RT row) further along the heading (on GTA's collision
@@ -103,6 +106,7 @@ def msm2_dts(cfg: dict) -> list[float]:
 
 RAY_FLAGS = 19  # map, vehicles, objects: what the host's own queries test (msm2host/world.cpp kRayFlags)
 BODY_HEIGHTS = (0.5, 1.5)  # metres above the feet the path rays run at
+CAMERA_SET_ROWS = 3  # the plugin sets GTA's camera yaw this many rows before the first stick row (padscript_camera)
 
 
 def gta_point(r: dict, k: str) -> np.ndarray:
@@ -259,9 +263,14 @@ def run(cfg_path: Path) -> None:
     print(f"camera turn over {first} rows: {turn:.2f} deg, MSM2 camera {cam_off:.2f} deg left of the path, camera relative heading "
           f"{cam_rel:.2f}", flush=True)
     place(cam_rel)
+    cam_row = first - CAMERA_SET_ROWS
+    if any(int(r[5]) or int(r[6]) for r in rows[cam_row:first]):
+        raise RuntimeError(f"right stick in rows {cam_row}-{first - 1}, where the camera is set")
+    cam_yaw_want = (s["heading"] + cam_off + 540) % 360 - 180
     lead_pad = sdir / f"lead_{name}.pad"
     write_pad(rows[:rt], dts, lead_pad)
     pos = gtactl.out_size()
+    send(f"padscript_camera {cam_row} {cam_yaw_want}")
     send(f"log sbs_{name}_lead")
     send(f"padscript {lead_pad}", rt / 30 + 60)
     frames(5)
@@ -277,7 +286,7 @@ def run(cfg_path: Path) -> None:
     s = ahead(msm2_m - gta_m)
     print(f"hand-over at script frame {hand}: MSM2 hero {msm2_m:.2f} m, Trevor {gta_m:.2f} m from the spot; start {s}",
           flush=True)
-    cam_err = place(cam_rel)
+    place(cam_rel)
 
     gs = subprocess.run([str(ROOT / "gta/harness/gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
     cap = subprocess.Popen([sys.executable, str(ROOT / "harness/capture.py"), gs, str(sdir / f"sbs_{name}.mkv"),
@@ -288,6 +297,7 @@ def run(cfg_path: Path) -> None:
     frames(30)
     if seed:
         send(f"swing_enter_jump {seed[0]} {seed[1]}")
+    send(f"padscript_camera {cam_row} {cam_yaw_want}")
     pos = gtactl.out_size()
     crash = None
     try:
@@ -303,12 +313,14 @@ def run(cfg_path: Path) -> None:
     log = gtactl.CTL / f"sbs_{name}.csv"
     for f in (log, gtactl.CTL / f"sbs_{name}_bones.csv", gtactl.CTL / f"sbs_{name}_world.csv"):
         shutil.copy2(f, sdir / f.name)
+    before_hand = next(r for r in csv.DictReader(open(sdir / log.name)) if int(r["frame"]) == int(start["frame"]) + hand - 1)
+    cam_err = (float(before_hand["cam_rz"]) - cam_yaw_want + 540) % 360 - 180
     core = ROOT / "gta/plugin/build/TrevorSwingCore.dll"
     plugin = {"core_sha1": hashlib.sha1(core.read_bytes()).hexdigest()[:12],
               "core_built": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(core.stat().st_mtime))}
     meta = {"config": str(cfg_path), **cfg, "plugin": plugin, "start": s, "handover_row": hand, "takeoff_seed_row": seed and seed[0], "msm2_travel_m": msm2_m,
             "gta_travel_m": gta_m, "turn_rows": first, "camera_turn_deg": turn, "msm2_camera_off_deg": cam_off,
-            "camera_relative_heading": cam_rel, "camera_yaw_error": cam_err, "padscript_start": {k: int(v) for k, v in start.items()},
+            "camera_relative_heading": cam_rel, "camera_set_row": cam_row, "camera_yaw_error": cam_err, "padscript_start": {k: int(v) for k, v in start.items()},
             "clocks_mono_raw_ns": clocks}
     if crash:
         # the game died during the script: the rows logged up to then still render
@@ -320,6 +332,8 @@ def run(cfg_path: Path) -> None:
              "host": parse(send("swing"))}
     (sdir / f"sbs_{name}.json").write_text(json.dumps(meta, indent=1))
     print(json.dumps(meta, indent=1))
+    if abs(cam_err) > 1:
+        raise RuntimeError(f"camera yaw {cam_err:.2f} deg off at the hand-over (padscript_camera row {cam_row})")
 
 
 # ---------------------------------------------------------------- render

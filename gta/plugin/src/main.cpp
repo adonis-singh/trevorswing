@@ -96,6 +96,13 @@ struct ArmedJump {
     uint8_t req[0xb0];
 } g_armedJump;
 
+// padscript_camera: the gameplay camera yaw (GET_GAMEPLAY_CAM_ROT z) the next padscript sets on the frame that
+// reads `row` (-1: none).
+struct ArmedCamera {
+    int row = -1;
+    float yaw = 0.0f;
+} g_armedCamera;
+
 Hash g_trevor, g_michael, g_franklin;
 Cam g_cam = 0;
 bool g_hud = true;
@@ -751,8 +758,15 @@ void handle(long id, const std::vector<std::string>& a) {
                                    reply(0, "evt", fmt("enter_jump frame=%d row=%d", frame, g_armedJump.row));
                                    g_armedJump.row = -1;
                                }
+                               if (g_armedCamera.row >= 0 && frame == msm2host::g_padScript.startFrame + g_armedCamera.row) {
+                                   const float rel = g_armedCamera.yaw - ENTITY::GET_ENTITY_HEADING(PLAYER::PLAYER_PED_ID());
+                                   CAMERA::SET_GAMEPLAY_CAM_RELATIVE_HEADING(std::fmod(rel + 540.0f, 360.0f) - 180.0f);
+                                   g_armedCamera.row = -1;
+                               }
                                if (done && g_armedJump.row >= 0)
                                    throw std::runtime_error(fmt("swing_enter_jump: row %d past the script", g_armedJump.row));
+                               if (done && g_armedCamera.row >= 0)
+                                   throw std::runtime_error(fmt("padscript_camera: row %d past the script", g_armedCamera.row));
                                if (done) reply(id, "ok", fmt("padscript_done frame=%d frames=%d", MISC::GET_FRAME_COUNT(), frames));
                                return done;
                            }});
@@ -780,6 +794,13 @@ void handle(long id, const std::vector<std::string>& a) {
         g_armedJump.row = n(a, 1);
         g_host.groundEntry = false;
         reply(id, "ok", fmt("armed row=%d", g_armedJump.row));
+    } else if (c == "padscript_camera") {
+        // padscript_camera ROW YAW: for the next padscript, turn the gameplay camera to world yaw YAW (degrees, as
+        // GET_GAMEPLAY_CAM_ROT z) on the frame that reads ROW: GTA turns its camera by rate x frame time, so a stick
+        // turn in the script lands elsewhere at every frame rate (sbs-20261002-091544: 121 deg, 160 in its dry run)
+        g_armedCamera.row = n(a, 1);
+        g_armedCamera.yaw = f(a, 2);
+        reply(id, "ok", fmt("armed row=%d yaw=%.2f", g_armedCamera.row, g_armedCamera.yaw));
     } else if (c == "swing_drop") {
         // swing_drop e ox oy oz: put the player at an offset in entity e's frame and enter traversal mode with e's
         // velocity, in the same frame
