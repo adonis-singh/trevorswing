@@ -710,16 +710,17 @@ void Move(MoverStandard& m, const Vec3& disp, const Vec3& facing, bool turn, boo
 
 void MovePose(MoverStandard& m, const Vec3& disp, const Mat3& rot, MoverWorld& w) {
   if (m.flags2 >> 31) return;
-  const Mat3 r{{Normalize(rot.r[0].x, rot.r[0].y, rot.r[0].z), Normalize(rot.r[1].x, rot.r[1].y, rot.r[1].z),
-                Normalize(rot.r[2].x, rot.r[2].y, rot.r[2].z)}};
-  if (m.riding && !(m.flags2 & 0x200)) std::abort();
+  Mat3 r{{Normalize(rot.r[0].x, rot.r[0].y, rot.r[0].z), Normalize(rot.r[1].x, rot.r[1].y, rot.r[1].z),
+          Normalize(rot.r[2].x, rot.r[2].y, rot.r[2].z)}};
+  // The platform's turn rotates the rows (not orthonormalized); the facing below still takes rot's row 2.
+  if (m.riding && !(m.flags2 & 0x200)) r = MulRows(r, QuatToMat(RiderRotation(m, w)));
   w.SetActorRotation(r);
   m.flags2 |= 2;
   const float ang = AngleBetween(Normalize(m.facing.x, m.facing.y, m.facing.z),
                                  Normalize(rot.r[2].x, rot.r[2].y, rot.r[2].z));
   const float dt = w.Dt();
   m.facingTurned = ang;
-  m.facingSpeed = dt <= 0.0001f ? 0.0f : ang / dt;
+  m.facingSpeed = 0.0001f < dt ? ang / dt : 0.0f;
   SetFacing(m, rot.r[2]);
   const Vec3 p = ActorPos(w);
   m.position = p;
