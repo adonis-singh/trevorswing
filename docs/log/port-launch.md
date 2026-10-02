@@ -484,3 +484,9 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   runs 13 checks, TimeInPhase 0 to 0.203 against WindowMinT 0.200, the same count as MSM2's; it starts one frame
   earlier (first window check 216, MSM2's phase change in 217). Arrival depends on the target distance (15.3 vs
   13.2 m at the launch, different ledge), so this is the spot, not the window logic.
+10-02 16:10 Sling over the swing intro (demo28's question), MSM2 reference dev/peter_swing_intro_launch (Peter,
+  peter_tower, peter_swing_launch's pad with LT pulses 10 frames after the RT press; pad and json in
+  data/scratch/launch-port/peter_swing_intro_launch.*): Web_Swing_Intro_2LH requested at 7615, pl_enter at 7618
+  with Web_Swing_Sling_Mid_2H on the same frame. So MSM2 also starts the sling over the intro. Video sheet
+  (data/scratch/launch-port/sheet/sheet.jpg, frames 7600-7690): arms-spread fall at 7614/7616, upright arms-up
+  sling pose at 7618, knees tucked 7622-7625, flight from 7640: a 2-frame pose change in MSM2 as well.
