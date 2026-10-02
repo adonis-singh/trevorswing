@@ -5,7 +5,7 @@
 //        clamp((mean(exposure * c / W) - BloomParams.x) * BloomParams.z) with W the filmic white point (Filmic0.w = 1/W)
 // mode 1 PS_DownSampleBloom (09529): one bilinear tap
 // mode 2, 3 PS_GaussBlur9x9_H / _V (09539, 09540): 5 linear taps at BloomTexelSize = 1 / source size
-// mode 4 PS_BloomComposite (09541): BloomParams.w * tex, blended additively
+// mode 4 PS_BloomComposite (09541): BloomParams.w * tex, blending off (overwrites the target)
 #include "globals.glsl"
 
 layout(set = 0, binding = 8) uniform sampler clampSampler;

@@ -315,15 +315,22 @@ high; 0x7f is taken to be a copy.
   (0x60, 0x61) blur passes (fn_2d4940; N = 1, 1, 2, 2). Then three 0x62 composites from the smaller level into the
   next larger one with BloomParams = (0, 0, 0, `bloom.blurblendmult.large / med / small` = 0.5, 2.0, 1.0;
   0x2884d90/94/98, written by fn_305fc0), a final blur of level 0, and a 0x62 composite (w still `small`) into the
-  bloom buffer.
+  bloom buffer. The composites do not blend: each overwrites its target, so the bloom buffer holds the blurred level 3
+  times 0.5 x 2.0 x 1.0 x 1.0, and the three larger levels only serve as intermediate targets.
+- **Pass states** (fxdb effect `postfx`, after the sampler records; the blit fn_2c5360 sets no state of its own): u32
+  count + rasterizer records (1), depth-stencil records (2), blend records (4: u32, then 8 render targets x [enable,
+  src, dst, op, srcA, dstA, opA, write mask] in D3D11 enum values; 0 off, 1 ONE+ONE, 2 DEST_COLOR x src, 3 SRC_ALPHA /
+  INV_SRC_ALPHA), samplers (15 x 44 bytes). Then one 24-byte record per pass: [u8 rasterizer, depth, blend, ?][12
+  bytes not decoded][u8 VS, PS index into the effect's program lists][6 x 0]. Technique t's pass is record t - 1 for
+  the low techniques (PS list position = program number - 9442). 0x62 PS_BloomComposite: (0, 1, 0), blending off;
+  the light streak blurs use blend 1, PS_Bloom_Min blend 3.
 - **Composite** (PS_Composite 09453 with VS_PassthroughComposite 02784): `hdr * globalScalars3.w + bloom * 0.25 *
   BloomParams.y / exposure` (VS TEXCOORD.w = 1/exposure), before the vignette and the exposure multiply; when y < 0 it
   blends towards `globalScalars3.w * bloom` by |y| instead (airy only).
 - The airy bloom struct at 0x2ecff50 (fn_307380: enable, downsampledInput, `bloom.airy.weight%d` x 8, colours) is
   disabled (enable 0 in visualsettings and the dump). Its colour keys are looked up as `bloom.airy.color%d.*` while
   visualsettings.dat spells them `colour`, so they never load.
-- Inferred, not traced: the 0x62 blend state (additive; an overwrite would discard every level but the smallest), the
-  CalcBloom0 source (a stack slot in fn_2ebd10, taken to be the full-resolution HDR target) and TexelSize there (1 /
+- Inferred, not traced: the CalcBloom0 source (a stack slot in fn_2ebd10, taken to be the full-resolution HDR target) and TexelSize there (1 /
   screen). The engine uses RGBA16F for the chain.
 
 ## 10. Sky (sky_system_locals, main pass)

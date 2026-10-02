@@ -387,7 +387,7 @@ struct Renderer::Impl {
     VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pDecalEmissive = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE, pFogRays = VK_NULL_HANDLE,
                pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE,
                pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE, pCorona = VK_NULL_HANDLE, pPerlin = VK_NULL_HANDLE, pBloom = VK_NULL_HANDLE,
-               pBloomAdd = VK_NULL_HANDLE, pHat = VK_NULL_HANDLE, pSkyDisc = VK_NULL_HANDLE, pGbufferTwoSided = VK_NULL_HANDLE,
+               pHat = VK_NULL_HANDLE, pSkyDisc = VK_NULL_HANDLE, pGbufferTwoSided = VK_NULL_HANDLE,
                pBillboard = VK_NULL_HANDLE, pBillboardShadow = VK_NULL_HANDLE, pSsdoDownscale = VK_NULL_HANDLE, pSsdo = VK_NULL_HANDLE,
                pSsdoUpscale = VK_NULL_HANDLE, pTaa = VK_NULL_HANDLE, pTaaResolve = VK_NULL_HANDLE, pSkyCube = VK_NULL_HANDLE,
                pReflectionParab = VK_NULL_HANDLE, pReflectionBlur = VK_NULL_HANDLE, pReflectionGbuffer = VK_NULL_HANDLE,
@@ -485,7 +485,7 @@ struct Renderer::Impl {
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
         for (VkPipeline p : {pGbuffer, pDecal, pDecalEmissive, pLighting, pSky, pFog, pFogRays, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pCorona, pPerlin,
-                             pBloom, pBloomAdd, pHat, pSkyDisc, pGbufferTwoSided, pBillboard, pBillboardShadow, pSsdoDownscale, pSsdo, pSsdoUpscale,
+                             pBloom, pHat, pSkyDisc, pGbufferTwoSided, pBillboard, pBillboardShadow, pSsdoDownscale, pSsdo, pSsdoUpscale,
                              pTaa, pTaaResolve, pSkyCube, pReflectionParab, pReflectionBlur, pReflectionGbuffer, pReflectionGbufferTwoSided,
                              pReflectionLight, pReflectionCorona})
             vkDestroyPipeline(ctx.dev, p, nullptr);
@@ -972,9 +972,8 @@ struct Renderer::Impl {
         // the clouds techniques' blend state is not decoded; alpha over, as the pixel programs output unpremultiplied colour
         pHat = graphics({kCloudhatVert, kCloudhatFrag, sizeof(kCloudhatVert), sizeof(kCloudhatFrag), false, false, false, false, {kHdr}, {over}});
         pTonemap = graphics({kFullscreenVert, kTonemapFrag, sizeof(kFullscreenVert), sizeof(kTonemapFrag), false, false, false, false, {kLdr}, {opaque}});
+        // every bloom pass, PS_BloomComposite included, uses postfx blend state 0 (blending off; fxdb pass records)
         pBloom = graphics({kFullscreenVert, kBloomFrag, sizeof(kFullscreenVert), sizeof(kBloomFrag), false, false, false, false, {kHdr}, {opaque}});
-        // PS_BloomComposite's blend state is not decoded; additive, since an overwrite would discard every level but the smallest
-        pBloomAdd = graphics({kFullscreenVert, kBloomFrag, sizeof(kFullscreenVert), sizeof(kBloomFrag), false, false, false, false, {kHdr}, {add}});
 
         auto compute = [&](const uint32_t* code, size_t bytes) {
             VkShaderModule cs = ctx.shader(code, bytes);
@@ -2084,11 +2083,11 @@ struct Renderer::Impl {
         vkCmdEndRendering(cb);
         layoutTo(cb, hdr, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, COMPUTE | FRAG, SAMPLED);
 
-        // bloom: bright pass, four blurred levels, summed back up (fn_2e99f0, fn_2d5d70)
+        // bloom: bright pass, four blurred levels, each composite overwriting the next larger level (fn_2e99f0, fn_2d5d70)
         auto bloomPass = [&](uint32_t dst, uint32_t src, uint32_t mode, float weight) {
             Target& t = bloom[dst];
             layoutTo(cb, t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, FRAG | COLOR_OUT, COLOR_W, COLOR_OUT, COLOR_W);
-            VkRenderingAttachmentInfo ba = attach(t, mode == 4 ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+            VkRenderingAttachmentInfo ba = attach(t, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
             VkRenderingInfo bri{VK_STRUCTURE_TYPE_RENDERING_INFO};
             bri.renderArea = {{0, 0}, bloomSize[dst]};
             bri.layerCount = 1;
@@ -2098,7 +2097,7 @@ struct Renderer::Impl {
             vkCmdSetViewport(cb, 0, 1, &bvp);
             vkCmdSetScissor(cb, 0, 1, &bri.renderArea);
             vkCmdBeginRendering(cb, &bri);
-            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, mode == 4 ? pBloomAdd : pBloom);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pBloom);
             BloomPush bp{{1.0f / cam.width, 1.0f / cam.height}, weight, 0.0f, src, mode, {0, 0}};
             vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 16, sizeof(bp), &bp);
             vkCmdDraw(cb, 3, 1, 0, 0);
