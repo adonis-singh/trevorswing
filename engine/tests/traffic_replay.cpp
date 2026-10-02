@@ -27,7 +27,8 @@
 // slots are restored and the distances copied back before the comparison.
 // --touched out: per call (index in the recording, faulted or not), the heap pages it accessed that only the
 // snapshot holds (later than the call): "call page first-instruction-RVA faulted" lines, for snap_paths.py.
-//   tse_traffic_replay <recording dir> <GTA5_Enhanced.dump.exe> <hook> [--calls N] [--missing out] [--trace out]
+// --last N: only the hook's last N calls (the population hooks: the snapshot is fetched with the last call held).
+//   tse_traffic_replay <recording dir> <GTA5_Enhanced.dump.exe> <hook> [--calls N] [--last N] [--missing out] [--trace out]
 //                      [--twice] [--lifted] [--paths paths.tsc] [--touched out]
 #include <setjmp.h>
 #include <signal.h>
@@ -144,10 +145,12 @@ void on_segv(int, siginfo_t* si, void* ctx) {
     return;
   }
   if (g_in_call) {
-    // A call through a null pointer is counted at its return address, with address ~1.
+    // A call to an address below 0x10000 (a null pointer or a small integer) is counted at its return address, with
+    // address ~1.
     const uint64_t rsp = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RSP];
-    g_fault_rip = rip ? rip : *(const uint64_t*)rsp;
-    g_fault_addr = rip ? a : ~1ull;
+    const bool bad_call = rip < 0x10000;
+    g_fault_rip = bad_call ? *(const uint64_t*)rsp : rip;
+    g_fault_addr = bad_call ? ~1ull : a;
     siglongjmp(g_call_jmp, 1);
   }
   char buf[160];
@@ -349,7 +352,7 @@ int main(int argc, char** argv) {
   if (argc < 4) {
     std::fprintf(stderr,
                  "usage: %s <recording dir> <GTA5_Enhanced.dump.exe> <hook> [--calls N] [--missing out] [--trace out] "
-                 "[--twice] [--lifted] [--paths paths.tsc] [--touched out]\n",
+                 "[--last N] [--twice] [--lifted] [--paths paths.tsc] [--touched out]\n",
                  argv[0]);
     return 2;
   }
@@ -361,7 +364,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "no entry for hook %s\n", argv[3]);
     return 2;
   }
-  size_t max_calls = SIZE_MAX;
+  size_t max_calls = SIZE_MAX, last_calls = 0;
   const char* missing_out = nullptr;
   const char* trace_out = nullptr;
   const char* touched_out = nullptr;
@@ -378,6 +381,7 @@ int main(int argc, char** argv) {
       return 2;
     }
     if (!std::strcmp(argv[i], "--calls")) max_calls = std::strtoull(argv[i + 1], nullptr, 0);
+    else if (!std::strcmp(argv[i], "--last")) last_calls = std::strtoull(argv[i + 1], nullptr, 0);
     else if (!std::strcmp(argv[i], "--missing")) missing_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--trace")) trace_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--touched")) touched_out = argv[i + 1];
@@ -471,8 +475,12 @@ int main(int argc, char** argv) {
   std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
   auto calls = rec.calls(hook);
   std::map<uint64_t, uint64_t> by_rdx;  // veh_ai: 0xdd2140's edx, full intelligence update (0xf68200 bl) or not
-  size_t n = 0;
+  size_t n = 0, skip = last_calls && last_calls < calls.size() ? calls.size() - last_calls : 0;
   for (auto& c : calls) {
+    if (skip) {
+      skip--;
+      continue;
+    }
     if (n == max_calls) break;
     n++;
     Memory m;
