@@ -1112,8 +1112,8 @@ struct ExitW : Base {
     }
     void DriverOnEnter() override {}
     void DriverOnExit() override {}
-    Vec3 CamOffset() override { return {0, 0, 0}; }
-    Mat4 CamMatrix() override { return m.f->camera; }
+    Vec3 CamOffset() override { return msm2::camera::FollowController_Pivot(m.cam().controller(), m.cam().target().mat); }
+    Mat4 CamMatrix() override { return m.cam().target().mat; }
 };
 
 struct ToJumpW final : ExitW<wc::ToJumpWorld> {
