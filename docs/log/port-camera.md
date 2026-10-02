@@ -498,3 +498,12 @@ the asset's FieldOfView) and the eye eases 4.11 -> 3.83 m with steps <= 0.013 m;
 (39.4 vertical) with steps up to 0.10 m. The FOV hardly moves because the GTA handover FOV is already ~79 deg
 horizontal; MSM2 starts from its aim camera at 61. Sheet data/scratch/camera-port/sl_mine_sheet.jpg: Trevor stands,
 crouches and pulls back with the camera steady behind, launches to the facade and drops down it.
+
+## 2026-10-02 23:25 Impact shakes (29ef56eb)
+
+WallGrasp OnEnter 0x1340f70's camera request is cm vf+0xc0 0x1059ff0 with HeroCameraConfig +0x1b8
+(ShakeWebRushLandWall, 0xa37eda1d1357005d; reflect.py HeroCameraConfig) and stopPrev 1, flag 1; PerchEnter's impact
+0x134eaa0 is the same call with +0x1a0 ShakeWebRushLandPerch (0xb39ed90b49495a13). Both on HostShakes through a
+HostShakes* in WallCrawlFrame / BeamFrame. wallcrawl_host 48/48: the grasp run's camera shakes from its entry frame
+(7), the six other runs never. beam_host passes; no PerchEnter scenario shakes because TransitionPerch leaves the
+request's impact byte 0 (the shake waits for a hosted caller that sets it).

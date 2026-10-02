@@ -121,6 +121,11 @@ Hosted: msm2host Ported::shakerFrame, after the camera frame and before HostShak
 takes 0x1059ff0's stopPrev (HeroCameraManager +0x218). The order of the batch against the manager's update
 0x2987820 is not measured.
 
+State impacts through 0x1059ff0 on the host: HeroStateWallGraspLocal OnEnter 0x1340f70 (HeroCameraConfig +0x1b8
+ShakeWebRushLandWall, "Wall Grasp Impact", stopPrev 1, flag 1; wallcrawl.cpp) and PerchEnter's impact 0x134eaa0
+(+0x1a0 ShakeWebRushLandPerch, "Perch Entry Impact", 1, 1; beam.cpp). The perch one plays only when the request's
++0x4c is set, which TransitionPerch does not do, so no hosted entry plays it yet.
+
 ## Manager
 
 0x2987820(manager, dt): per live instance, tick each viewport (all done: release 0x29876d0); per viewport
