@@ -512,8 +512,8 @@ public:
         Output o{};
         o.grounded = grounded_;
         o.cancelled = (pad.buttons & Pad::B) != 0;
-        o.pos = obs.pos + disp_;
-        o.vel = disp_ * (1.0f / dt);
+        o.pos = pos_ + kUp * kPedOrigin + disp_;
+        o.vel = (o.pos - obs.pos) * (1.0f / dt);
         o.forward = forward_;
         o.line = move_ == Move::Swing;
         if (o.line) o.lineAnchor = attachWorld(p().handLocal);
@@ -759,6 +759,7 @@ private:
     void moverFrame() {
         msm2::mover::MoverStandard& m = moverFull();
         surfaces_.frame(*world_, m.position, moverDt_);
+        setActorPos(surfaces_.carry(actorPos()));
         hostMover_.actor = xf_;
         hostMover_.step(moverDt_);
         // HeroMoverManager's frame update 0x350abc0 pushes the history after the mover job; HostMover queues a move

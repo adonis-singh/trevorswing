@@ -52,9 +52,13 @@ public:
     Vec3 Up(const void* entity) override;
     float Dt(const msm2::surface::Rider&) override { return dt_; }
     uint32_t LinkHandle(const msm2::surface::MovingSurface& s) override { return s.handle; }
-    // GTA has no actor links: the hero is not parented to the vehicle it rides.
-    void Link(const void*, uint32_t) override {}
-    void Unlink(const void*) override {}
+    // The actor link 0x28a6300 / unlink 0x28a4a50: the hero is parented to the surface's entity. GTA has no actor
+    // links, so carry() moves the hero with it.
+    void Link(const void*, uint32_t link) override { parent_ = link; }
+    void Unlink(const void*) override { parent_ = 0; }
+    // After frame(): the hero's position carried by the linked surface's last Move (vf10), as its parent carries a
+    // linked actor. The states turn the facing themselves (PlatformYaw).
+    Vec3 carry(const Vec3& hero);
     const msm2::surface::MovingSurface* Resolve(uint32_t handle) override;
 
 private:
@@ -70,6 +74,7 @@ private:
     std::vector<Volume> volumes_;
     Vehicle hero_{};  // the rider's owner
     msm2::surface::Rider rider_{};
+    uint32_t parent_ = 0;  // the linked surface's handle
     float dt_ = 0;
     uint32_t frame_ = 0;  // Move's frame counter (.data 0xc10e6f4)
 };
