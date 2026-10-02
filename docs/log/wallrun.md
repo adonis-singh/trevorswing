@@ -366,3 +366,13 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   only shows with the dot exactly on its 0.25 gate (cases built by an ulp search on the hero's y).
 - Not hosted yet: entered from the ledge grab (ledgegrab.cpp WallRunLedge returns false), so hosting needs
   HostWallRun to take a request from outside the wall run states. HitFlags bit 7 = map geometry (kMapHitFlags).
+
+## 10-02 10:45 RangedEntry hosted, TopMount tracker ledge, wallrun.tswr7
+- msm2host/wallrun_rangedentry.{h,cpp}: HostWallRunRangedEntry (all three Calls on one Impl; world sweeps; clips by
+  Graph::Probe; warp through anim::RequestWarp on the graph's root motion). HostWallRun::requestLedge (from the
+  ledge grab's TransitionWallRunLedge exit) and enterLedge (after the ledge grab's OnExit: the WallRunMove re-entry or
+  RangedEntry). WallRunCornerHost::WallRunFrom(flags) replaces CornerWallRun. The probe is off during RangedEntry
+  (its vf10 is HeroState's 0x119deb0); the wall run after it calls macroEnter.
+- TopMount's LedgePathOnEnter 0x12182b0 calls 0xf32d30 after its SetRef: WallRunHost::trackerLedge.
+- data/gta/tuning/wallrun.tswr7 built with dev/swing_walls (recorded 10:22): CornerSling OutBoost 3, cap 32, floor 20.
+  wallrun_host 102/0 on it (sill box: RangedEntry 46 frames into the wall run; close wall: WallRunMove re-entry).
