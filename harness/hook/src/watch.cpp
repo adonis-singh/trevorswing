@@ -138,11 +138,12 @@ void watch_on_call(const Hook* h, const Ctx& c) {
 static std::string fmt_addr(uint64_t a) {
     char buf[32];
     bool img = a >= g_image_base && a < g_image_base + g_image_size;
-    snprintf(buf, sizeof buf, "%s%llx", img ? "" : "abs:", (unsigned long long)(img ? a - g_image_base : a));
+    snprintf(buf, sizeof buf, "%s%llx", img ? "" : "@", (unsigned long long)(img ? a - g_image_base : a));
     return buf;
 }
 
 // ok none | ok addr=<abs> sites=<rva>:<count>:<first frame>-<last frame>:<value>:<caller<caller<caller<caller,...
+// (rva and callers are image offsets, or @<absolute address> outside the image)
 // changes=<n>; value changes (frame, rva, new value) not yet logged are written to hook.log.
 std::string watch_report() {
     if (!g_watch_hook || !g_watch_addr) return "ok none";
