@@ -411,3 +411,22 @@ Fixes made while comparing:
   251: BlendN 250 gate 0.0317 x layer a9696a25 (entered 6624, 0.5 s) 2 x tPrev 0.0638 = 0.0040; GTA must weigh it
   >= 0.01 (the plain gate would). walk_turn_l3 (0.425) and walk (0.4225) are not crossed. The path is a9696a25 ->
   BlendN 277 / inlined 8b9141b9 (171) -> BlendN 250; gate_terrain 3395 needs the 2 x tPrev on its path.
+
+## 2026-10-02 16:31: GTA on-foot walk in tse_game (claimed)
+
+- tse_game does not walk the player on foot (StandInPed only collides a velocity). Pieces: the motion tasks'
+  network calls (CTaskHumanLocomotion vtable .rdata 0x26da400: +0xa0 0x1908ef0, +0xa8 0x1908690, +0xb0 0x190ca90,
+  +0x118 0x19063f0; CTaskMotionPed vtable 0x26da780: +0xa0 0x1911e30, +0xa8 0x1911620, +0xb0 0x1911da0, +0xf0
+  0x1910a20, +0x118 0x19112a0), the MoVE pose -> motion tree, the mover delta -> velocity/heading (already in the
+  ProcessPhysics translation: 0x18f2590, 0x18eff30).
+- The network calls by function (sync_walk_stop + sync_terrain, return addresses at image base 0x6ffff6bf0000):
+  0x190ca90 sets 10 flags and 2 floats every frame, 0x19063f0 reads 19 output flags, 0x190afe0/0x190a8c0/0x190bd80
+  the state floats, 0x1909960/0x190bab0/0x190a7c0/0x190ae90 the triggers; CTaskMotionPed 0x1910a20, 0x1911620,
+  0x1911da0 (flags), 0x1913a30 (floats), 0x1913500/0x1917d80/0x191d7d0 (requests).
+- Plan: lift the nine methods (lift.py --executed from tse_ped_dump_trace traces), MoVE helper calls (0x162d430
+  SetFlag, 0x162d380 SetFloat, 0x1630be0 SetBool, 0x1615400 trigger, 0x16156b0 GetFlag, 0x16157e0 GetFloat, 0x162d2c0
+  SetClip, ...) as host calls: the original in the dump tests, gta::mv_network in tse_game.
+- `gta-re/hook/specs/pedtask.spec` (the nine hooks, player only); the ew session (gta5b, 16:40) re-recorded
+  ew_{walk_stop,run_stop,sprint_stop,turns,terrain} with it, dump and held captures. 0x190ca90 alone: 437
+  instructions executed in walk_stop, lift of 10 functions (190ca90 1907640 162d430 1b5f3d0 1bb0 162d2c0 15f0d0
+  15f340 1fc2c70 1fcfa70).
