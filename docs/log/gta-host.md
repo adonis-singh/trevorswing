@@ -139,3 +139,15 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
   game (main's DLL: "unknown command hostcapsule", prefix temp copy 18,200,228 bytes = main's build) and collq's
   gta.sh stop killed its gamescope. demo25 itself timed out at the story menu.
 - Fix b5ecf21e: session.py exits 3 when the owner already holds the lock and the instance's game is running.
+
+## 10-02 08:30 collq: GtaWorld collision in GTA = tse_game (merged bd9b5b79)
+- collq-20261002-081957: 120 queries (data/scratch/gta-host/collq/queries.txt, seed 7, Legion x 150-240, y -960..-800),
+  hostcapsule r 0.35 axis 1.2 m + hostoverlap r 0.5-3: 120/120 replies byte-identical to the offline tool on
+  EngineWorld (14 capsule hits, 19 non-empty overlaps). Boot 93.6 s, 120 queries 2.6 s.
+- CollisionWorld::overlap lists a shared triangle corner once per triangle (query 2: 3 of 8 contacts identical).
+
+## 10-02 08:33 demo25 truck (main with ddee1c04, the seeded-entry dt fix)
+- demo25-20261002-082217: no NaN now. swing_drop at 3928 (177.44,-814.07,37.25, vel -11.50,3.66,-0.14 = truck's).
+  3929 vel 1.35,-0.24; 3930-3949 7.6,-2.4 (reversed: ~19 m/s backward relative to the truck). fall_land from 3937
+  at 5.6 m above the road. 3950 vel flips again to -3.44,1.11. GTA lands on the road at 3968, relpos local
+  0.16,-17.63,-0.06: "not on the truck". anim_playing 1 from the frame after each clip start.
