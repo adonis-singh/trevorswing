@@ -91,4 +91,9 @@ void LockTarget(PerchTargeting& t) {
   t.LockF94 = 0.5f;
 }
 
+void SetLockDelay(PerchTargeting& t, float v) {
+  t.LockReady = !(v > 0.0f);
+  t.LockDelay = t.LockReady ? -1.0f : v;
+}
+
 }  // namespace msm2::launch

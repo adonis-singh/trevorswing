@@ -307,7 +307,7 @@ void OnExit(ZipToPointLaunchLocal& d, uint64_t next, ExitFx& fx) {
   }
   if (!(d.Flags3a5 & 2)) return;
   fx.TrackerLaunch(d.Stick, d.Power);
-  fx.Obj248F98(fmin_sse(d.RiseTime * F(0x3ecccccd), 0.25f));
+  fx.PerchLockDelay(fmin_sse(d.RiseTime * F(0x3ecccccd), 0.25f));
   if (std::islessgreater(d.PressTimer, F(0x7149f2ca))) fx.ConsumeJump();
   if (fx.LaunchSound(d.BoostFx)) fx.Focus(0.25f);
   if ((d.Flags3aa & 2)) {

@@ -163,7 +163,7 @@ struct ExitFx {
   // [cache+0x250] when present: SetReleaseBlend(1, 1), SetJumpBlend(-1, 1), SetF3d0(1), SetF3d8(1),
   // 0xf32450(stick, power).
   virtual void TrackerLaunch(float stick, float power) = 0;
-  virtual void Obj248F98(float v) = 0;             // 0x10bfb90([cache+0x248], v) when present
+  virtual void PerchLockDelay(float v) = 0;        // 0x10bfb90([cache+0x248] perch targeting, v) when present
   virtual void ConsumeJump() = 0;                  // 0x1056b90([cache+0x68], 0xd69724b0, 0, 0.0, 0) when present
   // Sound 0x66e6ec03 with +0x138 = boostFx and the 0x200 bits. When the target entity (0x28a8970(&+0x1d4))
   // resolves: +0x140 = 0x28a5390(ent), +0x148 = its id ((+8 & 0x7ff) << 20 | (+0xc & 0xfffff)), bits 0x400 and

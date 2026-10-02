@@ -447,7 +447,7 @@ struct PortExit final : ExitFx {
     log(0xf32890, bits(1.0f));
     log(0xf32450, bits(stick), bits(power));
   }
-  void Obj248F98(float v) override {
+  void PerchLockDelay(float v) override {
     if (w.has248) log(0x10bfb90, bits(v), 1);
   }
   void ConsumeJump() override {

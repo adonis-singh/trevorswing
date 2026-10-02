@@ -445,7 +445,7 @@ struct HostLaunch::Impl {
         void ResetTracker() override { m.host->TrackerReset(); }
         void Sound(uint32_t) override {}  // STAND-IN: no sounds
         void TrackerLaunch(float stick, float power) override { m.host->TrackerLaunch(stick, power); }
-        void Obj248F98(float) override {}  // STAND-IN: [cache+0x248] object not on the host
+        void PerchLockDelay(float v) override { L::SetLockDelay(m.perch.targeting(), v); }
         void ConsumeJump() override { m.host->Consume(kJump); }
         bool LaunchSound(uint32_t) override { return false; }  // STAND-IN: no sounds
         void Focus(float) override {}

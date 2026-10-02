@@ -4,7 +4,7 @@
 // 0x140000000, CRT imports bound to Wine's ucrtbase.dll) and the port on the same random states, and compares
 // the whole targeting state, every collision request, ignore, message and query argument. Only world queries,
 // collision requests and messages are patched; they go to one fake world that the port's query interfaces also
-// read. Also the leaf helpers 0x1457040, 0x1458040, 0x10bf850, 0x10c1e40 on random inputs. Needs the game files.
+// read. Also the leaf helpers 0x1457040, 0x1458040, 0x10bf850, 0x10c1e40, 0x10bfb90 on random inputs. Needs the game files.
 #include <asm/prctl.h>
 #include <immintrin.h>
 #include <sys/mman.h>
@@ -533,8 +533,11 @@ int main(int argc, char** argv) {
     auto step = (Step)RVA(0x1458040);
     auto aim = (Aim)RVA(0x10bf850);
     auto lift = (Lift)RVA(0x10c1e40);
+    using LockDelay = MSABI void (*)(PerchTargeting*, float);
+    auto lockDelay = (LockDelay)RVA(0x10bfb90);
+    static PerchTargeting lw, lp;
     Rng r(1);
-    uint64_t bad[4] = {};
+    uint64_t bad[5] = {};
     for (uint64_t i = 0; i < N * 10; i++) {
       float sc = i % 3 == 0 ? 2.0f : i % 3 == 1 ? 20.0f : 200.0f;
       TargetingView v;
@@ -564,10 +567,17 @@ int main(int argc, char** argv) {
       got = LiftSample(o, p, n, vv);
       lift(&want, &o, &p, &n, &vv);
       fails += report_first(bad[3], "LiftSample", i, &got, &want, 12);
+
+      r.bytes(&lw, sizeof lw);
+      lp = lw;
+      float dv = r.chance(50) ? r.f(0.25f) : -r.f(2);
+      lockDelay(&lw, dv);
+      SetLockDelay(lp, dv);
+      fails += report_first(bad[4], "SetLockDelay", i, &lp, &lw, sizeof lw);
     }
-    const char* names[4] = {"SweepOrigin 0x1457040", "StepToward 0x1458040", "AimSample 0x10bf850",
-                            "LiftSample 0x10c1e40"};
-    for (int k = 0; k < 4; k++)
+    const char* names[5] = {"SweepOrigin 0x1457040", "StepToward 0x1458040", "AimSample 0x10bf850",
+                            "LiftSample 0x10c1e40", "SetLockDelay 0x10bfb90"};
+    for (int k = 0; k < 5; k++)
       std::printf("issue_oracle %s: %llu cases, %llu mismatches -> %s\n", names[k], (unsigned long long)(N * 10),
                   (unsigned long long)bad[k], bad[k] ? "FAIL" : "PASS");
   }

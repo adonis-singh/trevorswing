@@ -89,6 +89,8 @@ const PerchRecord* ResolvedTarget(PerchTargeting& t, uint32_t frame, bool debugH
 
 // 0x10c1e10 (the launch TM's "clear target"): with a target set, LockId = its Id, Lock = 1, LockF94 = 0.5.
 void LockTarget(PerchTargeting& t);
+// 0x10bfb90 (the launch's lock delay on exit): LockReady = !(v > 0); LockDelay = v when v > 0, else -1.
+void SetLockDelay(PerchTargeting& t, float v);
 // 0x10c4590.
 inline void SetForcedId(PerchTargeting& t, uint32_t id) { t.ForcedId = id; }
 
