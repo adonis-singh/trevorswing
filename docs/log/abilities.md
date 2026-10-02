@@ -1,6 +1,6 @@
 # abilities: perch landing chain (MSM2 side)
 
-## Handoff (10-03 01:00)
+## Handoff (10-03 01:15)
 
 Row 10 ground locomotion (Run/Idle). Merged or queued: ground_move.spec, RunSpeed/RunFacing/RunMotion, RunFrame
 (phase A), RunStick 0x1309840, RunAvoid 0x1306c60, RunWall 0x1306610, RunInput (speed table vf98 0x1302e50, called
@@ -46,8 +46,12 @@ RunTransitions, RunPhaseB, RunEnter and RunExit from them in recorded call order
 run_motion's callees: RunMotion on abilities_ground, air_dodge, air_tricks, corners_turns: 2,209 calls, 4,421
 checks, 0 mismatches; one call needs rn_movervel. The replay found that SteerCfg is 0x107c820, then walk 0x107cfe0,
 then sprint 0x107ccc0 (the port already used the right result). The rest needs a recording with the new spec
-(dev session after the set ends, or tomorrow's set). Next: processor callee hooks for run_paction / penter /
-pexit, then hosting.
+(dev session after the set ends, or tomorrow's set). Then the processor's callees (40 more rn_* hooks; state_run
+replays run_paction / run_penter / run_pexit with ProcReplay). My own dev take was cancelled for the lead's combined
+take after the set (msm2-harness, ~05:00; I asked for the peter_ground pad). Next: run state_run on that take
+(expect call-order fixes in the replay env first), the run tuning snapshot tool, then HostRun
+(gta/plugin/src/msm2host/run.{h,cpp}) inside zip-port's GroundDriver, by the hosting map in
+docs/re/abilities/ground-locomotion.md.
 
 ## State (10-02 00:30)
 
