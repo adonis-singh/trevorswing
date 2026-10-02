@@ -47,7 +47,7 @@ import session  # noqa: E402
 
 OWNER = "euphoria"
 CALLS = "nm_post,nm_prestep,nm_step,sim_step"
-MAX_CALLS = 900  # in the fall the agent is active for 13 frames: 67 calls
+MAX_CALLS = 900  # car, the longest life: 434 calls
 ACTIVE = "[img+0x4f45dd8]+0x1b8"  # engine: active character count (u32)
 PED_MODEL = "a_m_y_business_01"
 CAR_MODEL = "blista"

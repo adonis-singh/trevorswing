@@ -275,3 +275,18 @@ board 22:14).
   lift.py now accepts any instruction writing an xmm register there.
 - All 19 lives chained on 35224ebe: 4,442 calls, 2,912,326 written words, translation = original = game in every
   written word, 0 carried, 0 stopped (scratch chain_sum.sh). PENDING row 5 updated.
+- Simulator steps in the NM chain (17:30-18:30): gta_nm_session holds sim_step (0x1080ae0) with the NM calls, so a
+  life is the frame's whole ragdoll update. The sim_step Call is engine/tests/sim_step_call.h, run by
+  tse_simulator_replay and tse_nm_replay. Its residue is now the body ([collider +0x278]) of every active
+  articulated collider (type +0x10 1 or 2) in the collider job's list: level [simulator +8], u16 count +0x14,
+  colliders [+0x70][u16 [+0x78][k]] (0x1077ec0). On the player captures that is the same 911 words as the old
+  player-only path. sim_step, step_counter and step_timer moved from ragdoll.spec to simulator.spec: euphoria.spec's
+  nm_time and ragdoll.spec's switch_time both hook 0x12c880, and the hook DLL takes one hook per address (the load
+  never answered). Car's simulator steps run a thread-safe static init too (from 0x1b566f1), so the
+  WakeAllConditionVariable patch is held::placeWakeNobody, used by the nm, ragswitch and sim_step calls.
+- The steps' traces are data/recordings/gta/sim_step/trace.txt (+ .icalls, union_life.sh), read by both lifts
+  (the Euphoria tree exports what the step calls; their virtual call sites also go to traces/nm_life_<s>.icalls).
+  Relift: simulator 525 functions (was 454), Euphoria 689. fall re-recorded 135 calls (34 simulator steps), car
+  434 (110): each one chain, translation = original = game, 0 carried; the simulator residue is the ragdoll's
+  body (Trevor's 1,147 words in fall, the pedestrian's 1,029 in car). --poison 1 on five simulator steps: 0 other
+  words. rag_step*, rag_drop_*, rag_switch 0/0.
