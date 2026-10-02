@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """Phase 1 demo video (GOAL step 8): Trevor traversing downtown in the host build, captured headless (run through
 session.py; files go to $TS_SESSION_DIR). `demo_video.py [segment...]` runs the named segments in this order (default
-all four); `demo_video.py render <session dir>` renders demo.mp4 again from demo.json.
+all three); `demo_video.py render <session dir>` renders demo.mp4 again from demo.json.
 
 Segments, each one continuous take:
   street      A on Legion Square, RT in the air: swing, release, reswing, release, landing
   air_zip     falling 30 m above the square: swing, swing jump, web zips (A taps), landing
   launch      demo_launch.py's inputs from 80 m above the square: swing, RT + LT point launch onto the plaza beam,
               perch, A: charge jump off it, landing
-  truck       a flatbed driving in GTA traffic; Trevor in traversal mode drops from 6 m onto the point its bed reaches
-              when he lands, and rides it on GTA physics after the grounded handback
 Each segment runs twice and only the second run is marked: the first streams its route in (demo32-20261002-155415:
 air_zip 86 of 500 frames over 30 ms at 20-50 m/s, the street none; a 37 ms frame doubles a clip's per-frame root turn).
 The game's video (harness/capture.py on GTA's gamescope), audio (audio.py) and the plugin CSV run for the whole
@@ -40,11 +38,11 @@ LX, LY, LZ = 170.0, -835.0, 31.0
 AUDIO_LAG_US = 180_000  # GTA's audio behind its frames (gta/NOTES.md "Trevor's voice")
 LATENCY_NS = 18_400_000  # capture latency on gamescope (docs/log/msm2-harness.md)
 TITLES = {"street": "Swing down the street", "air_zip": "From the air: swing, swing jump, A (web zip)",
-          "launch": "RT + LT: point launch", "truck": "Landing on a truck in traffic"}
+          "launch": "RT + LT: point launch"}
 # The host states each segment is there to show, in order (a subsequence of its state sequence).
 SHOWS = {"street": ["jump", "swing", "swing_release", "swing", "swing_release", "gta"],
          "air_zip": ["swing", "swing_jump", "zip", "gta"],
-         "launch": ["swing", "point_launch", "beam_idle", "jump", "gta"], "truck": ["fall", "gta"]}
+         "launch": ["swing", "point_launch", "beam_idle", "jump", "gta"]}
 marks: list[dict] = []
 seqs: dict[str, list[str]] = {}
 
@@ -164,44 +162,6 @@ def launch() -> None:
     mark("launch_end")
 
 
-def truck() -> None:
-    road = parse(send(f"road {LX + 40} {LY + 40} {LZ}"))
-    rp, rh = gtactl.vec(road["pos"]), float(road["heading"])
-    veh = int(parse(send(f"spawn_vehicle flatbed {rp[0]} {rp[1]} {rp[2] + 1} {rh}"))["vehicle"])
-    drv = int(parse(send(f"spawn_ped_in_vehicle s_m_m_trucker_01 {veh} -1"))["ped"])
-    send(f"native SET_PED_KEEP_TASK v i:{drv} b:1")
-    send(f"native SET_BLOCKING_OF_NON_TEMPORARY_EVENTS v i:{drv} b:1")
-    send(f"native TASK_VEHICLE_DRIVE_WANDER v i:{drv} i:{veh} f:14 i:1074528293")
-    send(f"native SET_VEHICLE_FORWARD_SPEED v i:{veh} f:12")
-    send(f"tp {rp[0]} {rp[1]} {rp[2] + 30} 0", 60)  # stream the area; the truck keeps driving
-    time.sleep(2)
-    send(f"native SET_VEHICLE_FORWARD_SPEED v i:{veh} f:12")
-    seqs["truck"] = []
-    # The drop enters Fall with the truck's velocity, which MSM2's air motion slows, so Trevor falls behind the truck:
-    # from 6 m by 0.33 s x its speed (demo15-20261001-223147: dropped at -0.57 at 13.7 m/s, landed on the bed at
-    # -5.06); he drops that far ahead of the bed middle (-3.0 m). From 6 m: from 4 m the host exits grounded on the
-    # first frame at every offset (truckprobe-20261001-222737).
-    speed = float(send(f"native GET_ENTITY_SPEED f i:{veh}"))
-    send(f"swing_drop {veh} 0 {-3.0 + 0.33 * speed:.2f} 6")
-    # The segment starts after the drop's first frame, on which the root bone still has the streaming spot's pose
-    # (demo26-20261002-094357: 74 + 104 deg steps at 3070-3071, <= 3.4 deg from 3072).
-    frames(3)
-    mark("truck")
-    until_grounded("truck", "pad off")
-    frames(30)
-    rel = parse(send(f"relpos {veh}"))
-    local, vel, evel = gtactl.vec(rel["local"]), gtactl.vec(rel["vel"]), gtactl.vec(rel["evel"])
-    print("truck landing", rel, flush=True)
-    assert abs(local[0]) < 1.5 and abs(local[1]) < 5 and local[2] > 0.5, ("not on the truck", rel)
-    assert sum((a - b) ** 2 for a, b in zip(vel, evel)) ** 0.5 < 2, ("not riding the truck", rel)
-    t = time.time()
-    while time.time() - t < 6:
-        time.sleep(0.1)
-    mark("truck_end")
-    send(f"delete {drv}")
-    send(f"delete {veh}")
-
-
 def render(sdir: Path, meta: dict) -> list[dict]:
     """Segment windows in video frames and audio seconds, then demo.mp4."""
     vf = [(int(r["video_frame"]), int(r["mono_ns"])) for r in csv.DictReader(open(sdir / "demo_frames.csv"))]
@@ -272,7 +232,7 @@ def main(segments: list[str]) -> None:
     rerender(SDIR)
 
 
-SEGMENTS = {"street": street, "air_zip": air_zip, "launch": launch, "truck": truck}
+SEGMENTS = {"street": street, "air_zip": air_zip, "launch": launch}
 
 
 def rerender(sdir: Path) -> None:
