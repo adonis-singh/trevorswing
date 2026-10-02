@@ -151,6 +151,8 @@ public:
     virtual void trackerJumpBlend(float t) = 0;   // HTT_SetJumpBlend 0xf33280(trk, t, t)
     // HTT_SetReleaseBlend 0xf33110(trk, 1, 1), HTT_SetF3d0 0xf332d0(trk, 1), HTT_SetF3d8 0xf32890(trk, 1).
     virtual void trackerJumpExit() = 0;
+    // HeroStateLedgePathBase OnEnter 0x12182b0 after its SetRef: 0xf32d30(tracker, &ref), the standing ledge.
+    virtual void trackerLedge(const msm2::ledge::Entry& ref) = 0;
     // HeroAbilityLock [cache+0x60] counted lock 1 of set 3: vf10 0x33cf040(1, 3, 0) on, vf+0x58(1, 3) off.
     virtual void lock(bool on) = 0;
     // Idle's OnExit: HeroAbilityLock vf10(0x16, 2, t), lock 0x16 of set 2 for t seconds.

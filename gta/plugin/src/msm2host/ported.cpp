@@ -1777,6 +1777,9 @@ private:
             std::memcpy(trk() + 0x110, &velDir, 12);
             if (dir) std::memcpy(trk() + 0x11c, dir, 12);
         }
+        void trackerLedge(const msm2::ledge::Entry& ref) override {
+            msm2::tracker::SetLedge(o->tracker(), ref, o->now_);
+        }
         Vec3 trackerWallNormal() override {
             Vec3 n;
             std::memcpy(&n, trk() + 0x104, 12);
