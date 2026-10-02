@@ -14,8 +14,9 @@ heightmap around the hero's cell:
                   wall that close starts the host's wall run (sbs-20261002-021649 rt140, 2 m off at the RT)
   wall states     one of the 3x3 cells at least 1 m above the feet
   attach points   a cell within 3 m (7x7) reaching the attach height less 2 m (first frame of each swing)
-  perch           with a ZipToPointLaunch in the window, a GTA LedgePath point (any perch type) within 1-2 m of the
-                  target MSM2 launches to (gt_gather post 'tgt' on the frame before; 2 m height bins); a miss counts three
+  perch           with a ZipToPointLaunch in the window, a point of a GTA LedgePath of the kind of the target MSM2
+                  launches to (gt_gather post 'tgt' on the frame before), at least PATH_END_M from the path's ends,
+                  within 1-2 m of that target (2 m height bins); a miss counts three
 The --top best spots by the script frame of their 3rd failed check (later is better), then fewer failed checks, then
 more checks passed with tight tolerances (ground: the hero's own cell within 0.5 m; air: nothing within 3 m above the
 feet; walls at least 3 m above the feet; attach height less 1 m within 1.5 m), are then played by tse_game (the port on
@@ -113,14 +114,18 @@ def ledge_key(iy: np.ndarray, ix: np.ndarray, z: np.ndarray, width: int) -> np.n
     return (iy.astype(np.int64) * width + ix) * 1024 + np.floor(z / 2).astype(np.int64) + 512
 
 
-def ledge_keys(x0: float, y0: float, reach: int, shape: tuple[int, int]) -> np.ndarray:
-    """Sorted ledge_keys of the cells and height bins next to (3x3x3) a LedgePath point or a 1 m step between two."""
+def ledge_keys(x0: float, y0: float, reach: int, shape: tuple[int, int], kind: int) -> np.ndarray:
+    """Sorted ledge_keys of the cells and height bins next to (3x3x3) the points, at most 1 m apart, of the LedgePaths
+    of `kind` from PATH_END_M after one end to PATH_END_M before the other (97 of GTA's 127 km are kind 3)."""
     s = []
-    for _, p in ledge_paths():
-        s.append(p)
-        for a, b in zip(p[:-1], p[1:]):
-            n = int(np.linalg.norm(b - a))
-            s.append(a + np.outer(np.arange(1, n + 1) / (n + 1), b - a))
+    for k, p in ledge_paths():
+        if k != kind or len(p) < 2:
+            continue
+        along = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
+        if along[-1] < 2 * PATH_END_M:
+            continue
+        t = np.linspace(PATH_END_M, along[-1] - PATH_END_M, int(along[-1]) + 2)
+        s.append(np.column_stack([np.interp(t, along, p[:, i]) for i in range(3)]))
     s = np.concatenate(s)
     ix, iy = np.round(s[:, 0] - x0).astype(int) + reach, np.round(s[:, 1] - y0).astype(int) + reach
     inside = (ix >= 1) & (iy >= 1) & (ix < shape[1] - 1) & (iy < shape[0] - 1)
@@ -248,7 +253,8 @@ def main() -> None:
     zmax3, zmax5, zmax7 = win(3).max(axis=(2, 3)), win(5).max(axis=(2, 3)), win(7).max(axis=(2, 3))
     near = [(i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
     w5 = win(5)
-    ledges = ledge_keys(x0, y0, reach, zp.shape) if 4 in kind else None
+    ledges = ledge_keys(x0, y0, reach, zp.shape, launch_target(ROOT / cfg["msm2"], launch_frame(cfg) - 1)[1]) \
+        if 4 in kind else None
     if cfg.get("start_perch"):
         pp, tangent = point_perches()
         cx, cy = np.round(pp[:, 0] - x0).astype(int) + reach, np.round(pp[:, 1] - y0).astype(int) + reach
