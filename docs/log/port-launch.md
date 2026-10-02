@@ -579,3 +579,13 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   Reversefall_to_Reverse_Trick_Mode class) and FastFallChain.TransitionIntoPose (''). What MSM2 stores for an empty
   or absent name is not known from the config files, so Peter's snapshot comes from a recording: test set session
   peter_air_tricks (3f3f832d).
+10-03 00:10 Hero graph +0x48 bit 1 (read by the facing 0x28c8f30 and 0x28c9eb0, the RootHold of anim/warp.cpp and
+  anim/facing.cpp; the host's 5 RootHold() return false). Writers in the exe (.text scan): `or [graph+0x48], 2` in
+  0x12e8050 (JumpLocal OnExit; callers 0x1221810 0x12411e9 0x1244da9 0x12bf0fb 0x12c13f9 0x12c3eed 0x12d2f7b (Fall
+  OnExit) 0x12e0369 0x12e22fa 0x12f39e2 0x13884f9 (AirDodge OnExit), 5 vtables). `and [graph+0x48], ~2` after
+  [cache+0x50]: Run vf10 0x13022e0, Idle/RemoteHack/JumpLandIdle vf10 0x1363310, PlayScriptedAnim vf11 0x1352e60,
+  StationaryFire vf11 0x1371fb0, StrafeStand vf11 0x1376700, WallCrawlIdle vf10 0x13e7e60. Set, 0x28ce350(graph, 1),
+  clear in 0x11e0a80 0x11e2820 0x1304ba0 (Run phase B) 0x1324490 0x13271e0 0x1353780 0x13649f0 0x13e8960 (crawl
+  batch B) 0x13e8b70. Test set (peter_fall_rt140, peter_swing_jump_chain, swing_walls, zip_wall, point_launch;
+  state-machine.spec g48): 171 Jump/Fall OnExits, bit 0 before and 1 after in every one. None of the clears is in
+  the launch's code, so a launch entered from Jump or Fall should see it set: pr_motion gflags (00:05 set).
