@@ -60,12 +60,16 @@ def mark(name: str) -> None:
 
 
 def pad(seg: str, cmd: str, n: int) -> None:
+    """Holds cmd for n frames, or until Trevor has landed (back in GTA after a hosted state): the rest of the script
+    is for the air, and on the ground it only shows him standing (demo34 street: 5 s)."""
     send(cmd)
     end = int(parse(send("ping"))["frame"]) + n
     while int(parse(send("ping"))["frame"]) < end:
         s = parse(send("swing"))["state"]
         if not seqs[seg] or seqs[seg][-1] != s:
             seqs[seg].append(s)
+        if s == "gta" and any(x != "gta" for x in seqs[seg]):
+            return
         time.sleep(0.01)
 
 
@@ -110,7 +114,6 @@ def street() -> None:
     pad("street", "pad ly=1", 30)
     pad("street", "pad rt=1 ly=1", 180)
     until_grounded("street", "pad ly=0.5")
-    frames(60)
     mark("street_end")
 
 
@@ -132,7 +135,6 @@ def air_zip() -> None:
         pad("air_zip", "pad ly=1 buttons=A", 8)
         pad("air_zip", "pad ly=1", 52)
     until_grounded("air_zip", "pad ly=0.3")
-    frames(60)
     mark("air_zip_end")
 
 
@@ -158,7 +160,6 @@ def launch() -> None:
     pad("launch", "pad ly=1 buttons=A", 8)
     pad("launch", "pad ly=1", 30)
     until_grounded("launch", "pad off")
-    frames(60)
     mark("launch_end")
 
 
