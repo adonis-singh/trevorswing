@@ -388,7 +388,7 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
 - Host difference that is real: AnimDriver plays only the newest instance; the outgoing TASK_SCRIPTED_ANIMATION
   blends out at rate 0 (frozen phase, frozen grid weights), where MSM2 keeps clocking it.
 
-## Bridge: what GTA prepares for the compose job (10-02 08:30)
+## Bridge: what GTA prepares for the compose job (10-02 08:00)
 
 - Fields the lifted job reads on the walk capture (scratch emit_reads: TSE_LIFT_REPLAY liftMap logging every
   access, job alone, translation = original): every node +0xa, +0xd, +0xe, +0xf, +0x10, +0x18; 5 Blend +0x40 filter,
