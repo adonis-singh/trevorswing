@@ -350,8 +350,13 @@ JumpDismount's (1 without the graph state entity); HeroState_SetProcFlags(1); 0x
 +0x18c -1, +0x190 dist, +0x194 run, +0x195 mount, motion classes HeroSimpleMotionUpdate/Action, [cache+0x108] +0x80 =
 1 and +0x84 = 2, [cache+0xd8] +0x744 |= 0x45, 0x10a3140([cache+0x240]). CheckTransitions 0x12f6830: TM vf47 leaves;
 once the clip is done (not playing, or time >= +0x18c) TM vf223(0x85a6f299) or vf224 leave, else
-TransitionJumpDownFromLedge (vf100) with the stored dir, dist, mount, run and `force` set. Port
-`port/state/pivot_dismount.cpp`, exe oracle `state_pivot_dismount_oracle`.
+TransitionJumpDownFromLedge (vf100) with the stored dir, dist, mount, run and `force` set. The driver batch
+0x12f69a0 (ClassInfo +0x00) runs 0x12f6b30 per driver (its dt unused): +0x18c = the time of clip event 0x3bff28c9
+(0x3256ed0; 1e30 when negative) while +0x18c < 0; the start translation += the mover platform delta (0x35136a0), +0x17c
+= 1; disp = the graph root position ([cache+0x50] +0x5c4) through the start transform minus the actor position;
+facing request 0x28c8f30 {dir, 100000, 0, 1e30, 0, 1, 1}; message +0xf8 ('HeroSimpleMotionAction') with 0xcb86ef8f
+disp, 0xb37847ee facing, 0x7a248ff0 the request's result. Port `port/state/pivot_dismount.cpp`, exe oracle
+`state_pivot_dismount_oracle`.
 
 Prologue (every call): stick direction `0x144e060(&dir, actor, &mag, 0, 1, 0.02, g 0x99c1824)`, replaced
 by the actor forward (transform row 2) when `mag < 0.0001`; `0xf31670(actor, &dir, &mag, 0, 0.7, 0, 0)`;
