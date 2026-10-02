@@ -293,9 +293,10 @@ struct HostSprintMount::Impl {
         bool PathBit16() override { return b().pathFlag(16); }
         bool MarkupTarget() override { return false; }  // LS ledge paths carry no markup component (HostMount)
 
-        // STAND-IN: the HeroTraversalTracker [cache+0x250] is not hosted; without a target its markup is -1.
-        bool Tracker() override { return false; }
-        void TrackerReset() override { ScaledLedgeBase::unreachable("traversal tracker reset"); }
+        bool Tracker() override { return true; }
+        void TrackerReset() override { msm2::tracker::ResetTarget(*m.f->tracker); }
+        // Only with a markup component (0xb1f0c00), which no LS entity has: the tracker never gets a target, so
+        // its markup is -1.
         void TrackerTarget() override { ScaledLedgeBase::unreachable("traversal tracker target"); }
         int TrackerMarkup() override { return -1; }
 

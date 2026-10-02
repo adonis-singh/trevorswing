@@ -281,6 +281,7 @@ int main(int argc, char** argv) {
             msm2host::SprintMountFrame f{};
             f.moverImage = mover;
             msm2::tracker::Tracker trk{};
+            trk.target = 7;
             f.tracker = &trk;
             f.dt = dt;
             f.frameDt = dt;
@@ -320,9 +321,9 @@ int main(int argc, char** argv) {
                 m = host.enter(requests.r, f, out, cam);
               }
               moverOn += MoverFlags(mover) == std::pair<uint32_t, uint32_t>{1, 0xa0};
-              if (trk.standTime != now) {
-                std::fprintf(stderr, "path %u flag %u dy %.1f %s: OnEnter did not set the tracker's standing ledge\n",
-                             i + 1, flag, dy, vault ? "vault" : "mount");
+              if (trk.standTime != now || trk.target != 0) {
+                std::fprintf(stderr, "path %u flag %u dy %.1f %s: OnEnter did not set the tracker's standing ledge "
+                             "and clear its target\n", i + 1, flag, dy, vault ? "vault" : "mount");
                 fails++;
               }
               for (n = 1; n <= 180; n++) {
