@@ -353,3 +353,21 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
 - Mutant: the emitter's record flags 0x1000106 / 0x3000107 changed: 4 words differ on compose_job_walk.
 - ab_spring (0x22d7b90 for the player) never ran in the 06:22 session: the runner appends it only with S+0xf3 and
   S+0xe4; the oracle covers it.
+
+## The whole compose chain on held calls (10-02 07:10)
+
+- `tse_compose_held <compose_job_*>` patches the job's submit 0x142c40 to a host loop that runs the block's commands
+  in compose.cpp's order with GTA's own handlers (record +0x60), and the translation does the same with the lifted
+  ones; the job's successor [job+0x50] only has its count lowered. 06:43 captures (gta_held_step now freezes the game
+  while it holds): idle / walk / run 12,336 / 28,775 / 17,379 words written, 0 differences. The frozen post.bin has
+  none of the commands run (pending counts 1 and 2), so `--job` (submit = ret) compares the job alone with the game:
+  787 / 2,502 / 1,152 words, 0 differences, nothing left out (held_step `Call::handedOff` gone, `compareGame`).
+- The walk block (24 commands): copy of an external frame through a map into slot A (the frame node, type 9),
+  the network (samples of the active crClip's animations, invalidates for the disabled clip nodes, the N-way 0xd's
+  pairwise blends), two Expression nodes (type 0x13: captures, then the expression command), fillInvalid A <- network,
+  copy A out twice, toSkeleton, floatOutputs, finish. Types 0x1e/0x1f/0x20 (MoVE nodes) emit nothing; 0x15 is a
+  reference whose +0x50 child is walked alone, and a +0xa bit 2 child already captured this frame is not walked again
+  (0x22daf20).
+- Player frame layout (job +0x10): DOF array at +0 (6 bytes: u16 frame offset, u16 id, two type bytes), +0xc signature
+  0x6627c27f, u32 +0x10 743 DOFs, u16 +0x14/+0x16 303 / 316 vector DOFs, u16 +0x18 124 float DOFs, u16 +0x1a 10,448
+  frame bytes.
