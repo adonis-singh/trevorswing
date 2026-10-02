@@ -288,3 +288,30 @@ Run 7 (586bfd3c, 17:27 set) stopped after 18 of 23 sessions (the rest are in run
   and animgraph abort).
 
 Run 8 (3b22a2c3, 19:57 set, all 23 sessions) started 21:16.
+
+## 2026-10-02 05:45 — Run 8 (19:57 set) done, run 8b (its failures at 7369788e)
+
+Run 8, 3b22a2c3, 23 sessions, 21:16-05:40 (8.2 h under load 50-65 on 16 cores): 238 tests, 160 verified, 46
+run-once pass, 13 with 0 checks, 19 fail. Run 8b reran the 15 tests that failed per session at head 7369788e
+(`--no-once`, all 23 sessions): 9 pass, 6 fail. Failures and causes:
+- Invalid (the old build read data the newer tree rewrote): air_host, airdive_host (TSAIR010), launch_host
+  (launch.tpl), camera_host on 5 sessions (camera.tct now TCT2).
+- Fixed by the head (pass in run 8b): attach_oracle zip_fan, perks web_zip (8e35d4e4), zip_target, zip_host
+  corners_turns, wallrun_replay (5001f721), state_air_exit/air_motion/fall_update on web_wings and air_tricks (lead's
+  JumpLocal children), camera_host point_launch gta_b_mv.
+- camera_host at 7369788e: gta_b_coll sweep.from/to off by about 1 mm on every session (32-702 mismatches). It
+  regressed after 3b22a2c3, and swapping asinf back does not change it. camera-port's 6349c7f8 passes all 23 sessions
+  (02:04, 03:25 posts) but is not on main yet.
+- state_fall_enter, state_fall_proc air_tricks 6209 (also 02:56 air_dodge 6035): component 0xb215ce0 sits in probe
+  slot 1. The spec dumps only the home slot's component, so the tests abort. Handed to msm2-harness: dump slot 1 too.
+- Races, waiting for post dumps (HANDOFF to msm2-harness): state_swing_exit peter_swing_jump_chain 7664 (the
+  engine RNG), launch_post point_launch 4570 (hero bound radius).
+- launch_build zip_fan 5228: one candidate +0xb0 flag bit (0x040000ed vs 0x040000ef).
+- zip_host web_wings 6481: that recording has no platform hooks (zip-port).
+- wallrun_toledge_replay peter_swing_jump_chain traps: swing-port is waiting for larger wrtlx_f_ent dumps.
+- gta_mv_network (run once, GTA set): aborts on gta/ts_jump frame 2633, "task network player plays network
+  8d0e389d", also at a9d8605c (engine-world, MoVE).
+
+PENDING audit (19:57 set): the 3 verified rows hold. Stick: input_stick 2,447,631 checks and camera_stick 76,842,
+23/23 sessions. Pad: input_pad 4,497,734, 23/23. Math: math_rec 24,403,143 and math_qsort_oracle 2,300,000, both 23/23,
+plus math_oracle (run once). All have 0 mismatches.
