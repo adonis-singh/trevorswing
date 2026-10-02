@@ -53,8 +53,10 @@ hook veh_ai dd2140
 # dl) (its tail jump 0x1b80f32 with dl = 1 or the time slice 0xd67680(ped), dt 0; 0x1b80e70's other branch, through
 # 0xd67610, had no call in 10 min of traffic_16). It runs 0x1b80710(ped, 1) and the intelligence (ped +0x10a0) update
 # 0xd65400(intelligence, dl, dt) -> 0xd66030, the task tree 0xcd46e0 on the task manager at intelligence +0x368.
+# Only full updates (dl = 1): with dl = 0, 0xd66030 returns before the task tree (577 instructions, traffic_17).
 # gta_traffic_session.py holds some calls (memory dumped at entry, as the population).
 hook ped_ai 1b64bf0
+  when dl == 1
   sample 31
   pre regs
   pre crt crt 0x40

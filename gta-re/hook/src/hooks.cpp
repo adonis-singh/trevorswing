@@ -10,7 +10,7 @@
 #include <tlhelp32.h>
 
 struct Term {
-    enum Op : uint8_t { Reg, Img, Crt, Teb, Add, Deref, Index } op;
+    enum Op : uint8_t { Reg, Reg8, Img, Crt, Teb, Add, Deref, Index } op;
     uint8_t reg;
     bool entry;  // '@reg': register value at function entry (for post dumps)
     int64_t imm;
@@ -32,9 +32,12 @@ static uint16_t g_next_dump = 1;
 
 static const char* kRegs[16] = {"rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
                                 "r8",  "r9",  "r10", "r11", "r12", "r13", "r14", "r15"};
+static const char* kRegs8[16] = {"al",  "cl",  "dl",   "bl",   "spl",  "bpl",  "sil",  "dil",
+                                 "r8b", "r9b", "r10b", "r11b", "r12b", "r13b", "r14b", "r15b"};
 
 // ---- address expressions:  expr := atom (('+'|'-') number ('*w[' expr ']' | '*b[' expr ']')?)* ;
-//      atom := reg | @reg | img | crt | '[' expr ']'
+//      atom := reg | @reg | reg8 | @reg8 | img | crt | number | '[' expr ']'
+//      reg8 (al, dl, r8b, ...): the register's low byte, for bool arguments whose upper bits are left over
 //      number*w[e] / number*b[e]: number times the u16 / u8 at address e (an array index read at run time)
 //      crt: the calling thread's ucrtbase thread data (Wine's struct __thread_data; rand seed at +0x1c)
 
@@ -66,6 +69,10 @@ struct Parser {
             if (*s != ']') fail("missing ]");
             s++;
             out.push_back({Term::Deref, 0, false, 0});
+        } else if (isdigit((unsigned char)*s)) {
+            char* end;
+            out.push_back({Term::Add, 0, false, strtoll(s, &end, 0)});
+            s = end;
         } else {
             bool entry = false;
             if (*s == '@') { entry = true; s++; }
@@ -81,10 +88,13 @@ struct Parser {
                 out.push_back({Term::Teb, 0, false, 0});
             } else {
                 int r = -1;
-                for (int i = 0; i < 16; i++)
+                Term::Op op = Term::Reg;
+                for (int i = 0; i < 16; i++) {
                     if (id == kRegs[i]) r = i;
+                    if (id == kRegs8[i]) r = i, op = Term::Reg8;
+                }
                 if (r < 0) fail("unknown register");
-                out.push_back({Term::Reg, (uint8_t)r, entry, 0});
+                out.push_back({op, (uint8_t)r, entry, 0});
             }
         }
         for (;;) {
@@ -149,6 +159,7 @@ bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uin
     for (const Term& t : e) {
         switch (t.op) {
             case Term::Reg: v = (t.entry ? entry : cur).gpr[t.reg]; break;
+            case Term::Reg8: v = (t.entry ? entry : cur).gpr[t.reg] & 0xff; break;
             case Term::Img: v = g_image_base; break;
             case Term::Crt: v = (uint64_t)g_crt_thread_data(); break;
             case Term::Teb: v = (uint64_t)NtCurrentTeb(); break;
