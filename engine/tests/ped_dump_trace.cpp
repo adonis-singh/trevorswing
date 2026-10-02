@@ -147,8 +147,22 @@ void on_trap(int, siginfo_t*, void* ctx) {
 }
 
 // Win32 synchronisation and timing imports the calls reach. A call runs alone on this thread, so locks and waits
-// succeed at once.
-MSABI uint64_t stub_wait(uint64_t, uint32_t) { return 0; }  // WAIT_OBJECT_0
+// succeed at once; a wait that comes back to the same site kKeepWaiting times in a row waits for a thread that never
+// runs here (memory a missing page leaves in the wrong state: the allocator bucket at .data 0x29a9008 reads every slot
+// taken in the dump exe's .data, free in the session's), so the call ends there as a hang.
+constexpr uint32_t kKeepWaiting = 64;
+MSABI uint64_t stub_wait(uint64_t, uint32_t) {  // WAIT_OBJECT_0
+    static uint64_t site, run;
+    const uint64_t at = (uint64_t)__builtin_return_address(0);
+    run = at == site ? run + 1 : 1, site = at;
+    if (run >= kKeepWaiting) {
+        run = 0;
+        g_faultRip = at;
+        g_faultAddr = kHangAddr;
+        siglongjmp(g_callJmp, 1);
+    }
+    return 0;
+}
 MSABI void stub_cs(void*) {}
 MSABI uint64_t stub_one() { return 1; }
 MSABI uint64_t stub_qpc(int64_t* t) {
