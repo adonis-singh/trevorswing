@@ -472,3 +472,17 @@ cm = [cache+0x108]. Hosted, with the HostCamera call:
 - tse_game peter_wallcrawl (sbs config, frames every 3): Enter at 150, eye step 0.012 m at 150, then the view eases
   4.50 -> 2.31 m from the hero over 15 frames (the Enter length), largest step 0.172 m, FOV 39.5 -> 54.5 deg. Before:
   0.82 m jump at 150 and FOV 39.4 -> 40.9 in one frame. Sheet data/scratch/camera-port/wc_cut_sheet.jpg.
+
+## 10-02 22:05 SprintMount / VaultDismount camera calls (06a91537)
+
+The STAND-INs in ported.cpp are replaced by the HeroCameraManager calls on the host camera: enter sets target
+source flags |= 0xa0 and target mode 1,2 (no motion) or 3,2 with the target at its last point (flags 0x19); blend is
+forceMode(6,1) and controller +0xe4c = rate; exit clears flags to & 0x5f and mode 1; move sets the target and runs
+reset 0x105f0e0, whose mover reset 0x99a5c0 (vf 0xf0) is now hosted instead of throwing; collision drives
+CameraHero::collision; facing creates slot 0's settle with the desc of 0x131c7d6 / 0x133e961 and updates its vel_dir.
+tse_game, attach-port's rooftop AC unit start (49.492 -805.873 89.7 340, rail.pad): sprint_mount 30-59 in head and
+branch, same hero path. Eye step during the mount: branch max 0.122 m (frame 45), head 0.448 m (frames 42-46).
+Both cut 0.8 m at the handback to tse_game's on-foot camera (frame 61; tse_game's followCamera, not the hero
+camera). Sheet data/scratch/camera-port/sm_mine_sheet.jpg: Trevor runs at the unit, climbs, the camera rises with
+him, crouches and stands on top. wallcrawl_host segfaulted on head since 695f0162 (the crawl cut's controller update
+read a null tracker in the test's HeroCamera); the helper now holds a zero tracker image.
