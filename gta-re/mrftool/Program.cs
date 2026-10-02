@@ -9,7 +9,7 @@ using CodeWalker.GameFiles;
 //   mrftool dump <gta_dir> <name> <out_dir>         <name>.mrf raw, CodeWalker XML, tree and state DOT graphs
 //   mrftool clipnames <gta_dir> <path substring>    clip short names and dictionary names of every .ycd under the path
 //   mrftool clipinfo <gta_dir> <dict>...            joaat-keyed clip durations, tags and properties of the named clip dictionaries
-//   mrftool clipsets <gta_dir>                      every clip set: `clipset <set> <dictionary> <fallback set or 0>`,
+//   mrftool clipsets <gta_dir>                      every clip set: `clipset <set> <dictionary> <fallback set or 0> {<move network flag>}`,
 //                                                   from the clip_sets.ymt/.xml files in RPF load order (later ones win)
 //   mrftool findclip <gta_dir> <hex clip hash>...   every .ycd holding a clip whose short name has one of the hashes
 //   mrftool extract <gta_dir> <path substring> <out_dir>   every RPF file whose path contains the substring
@@ -109,7 +109,7 @@ static class Program
             {
                 uint Hash(string s) => s.StartsWith("hash_") ? Convert.ToUInt32(s[5..], 16)
                                      : s.Length == 0 ? 0 : JenkHash.GenHash(s.ToLowerInvariant());
-                var sets = new System.Collections.Generic.SortedDictionary<uint, (uint dict, uint fallback)>();
+                var sets = new System.Collections.Generic.SortedDictionary<uint, (uint dict, uint fallback, string flags)>();
                 foreach (var e in m.AllRpfs.SelectMany(r => r.AllEntries ?? new()).OfType<RpfFileEntry>()
                              .Where(x => x.NameLower == "clip_sets.ymt" || x.NameLower == "clip_sets.xml"))
                 {
@@ -125,9 +125,11 @@ static class Program
                     var doc = System.Xml.Linq.XDocument.Parse(xml.TrimStart('\uFEFF'));
                     foreach (var s in doc.Descendants("Item").Where(i => ((string)i.Attribute("type") ?? "").StartsWith("fwClipSet")))
                         sets[Hash((string)s.Attribute("key"))] =
-                            (Hash((string)s.Element("clipDictionaryName")), Hash((string)s.Element("fallbackId")));
+                            (Hash((string)s.Element("clipDictionaryName")), Hash((string)s.Element("fallbackId")),
+                             string.Concat((s.Element("moveNetworkFlags")?.Elements("Item") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
+                                 .Select(f => $" {Hash((string)f):x8}")));
                 }
-                foreach (var (k, v) in sets) Console.WriteLine($"clipset {k:x8} {v.dict:x8} {v.fallback:x8}");
+                foreach (var (k, v) in sets) Console.WriteLine($"clipset {k:x8} {v.dict:x8} {v.fallback:x8}{v.flags}");
                 return 0;
             }
             case "findclip":

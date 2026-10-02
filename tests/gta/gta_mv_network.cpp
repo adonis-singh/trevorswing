@@ -51,6 +51,7 @@ constexpr uint32_t kAimDefault = 0xe4df46d5, kAimPitch = 0x3f4bb8cc;
 struct Clips {
   std::map<uint32_t, std::map<uint32_t, gta::mv::ClipData>> dicts;
   std::map<uint32_t, std::pair<uint32_t, uint32_t>> sets;  // clip set -> (dictionary, fallback set or 0)
+  std::map<uint32_t, std::vector<uint32_t>> setFlags;      // clip set -> its move network flags
   // `bound`: a network player's clip set variable -> clip set. A clip comes from the set's dictionary, else from its
   // fallback sets'; null when none has it (ts_strafe_armed: idle_intro in move_ped_strafing).
   const gta::mv::ClipData* get(const std::map<uint32_t, uint32_t>& bound, uint32_t var, uint32_t clip) const {
@@ -82,12 +83,19 @@ std::ifstream open(const std::string& path) {
 }
 
 // mrftool clipinfo output: `clip <dict> <clip> <duration> <name>`, `tag <dict> <clip> <tag> <start> <end> <attrs>`
-// (in tag list order), `prop <dict> <clip> <property> <attrs>`; mrftool clipsets: `clipset <set> <dict> <fallback>`.
+// (in tag list order), `prop <dict> <clip> <property> <attrs>`; mrftool clipsets:
+// `clipset <set> <dict> <fallback> {<move network flag>}`.
 Clips loadClips(const std::string& clipinfo, const std::string& clipsets) {
   Clips c;
   std::ifstream s = open(clipsets);
-  for (std::string k, set, dict, fallback; s >> k >> set >> dict >> fallback;)
-    c.sets[std::stoul(set, nullptr, 16)] = {std::stoul(dict, nullptr, 16), std::stoul(fallback, nullptr, 16)};
+  for (std::string line; std::getline(s, line);) {
+    std::istringstream ss(line);
+    std::string k, set, dict, fallback;
+    ss >> k >> set >> dict >> fallback;
+    const uint32_t sh = std::stoul(set, nullptr, 16);
+    c.sets[sh] = {std::stoul(dict, nullptr, 16), std::stoul(fallback, nullptr, 16)};
+    for (std::string f; ss >> f;) c.setFlags[sh].push_back(std::stoul(f, nullptr, 16));
+  }
   std::ifstream f = open(clipinfo);
   for (std::string line; std::getline(f, line);) {
     std::istringstream ss(line);
@@ -487,7 +495,13 @@ struct Player {
       case 1: to(x).setFlag(x.id, x.b); return;
       case 2: to(x).trigger(x.id); return;
       case 5: to(x).forceState(x.id2, x.id); return;
-      case 6: bound.at(x.np)[x.id] = x.id2; return;
+      // A bound clip set sets its moveNetworkFlags (clip_sets.ymt) in the network player: no code sends them
+      // (sync_strafe_armed 4904: b89fc21d's UseAdditives 34cb64ce puts taskaimgunonfoot's breathing in b1f54320).
+      case 6:
+        bound.at(x.np)[x.id] = x.id2;
+        if (auto f = clips.setFlags.find(x.id2); f != clips.setFlags.end())
+          for (uint32_t flag : f->second) of(x.np).setFlag(flag, true);
+        return;
       case 7: {
         auto lookup = [&c = clips, b = std::map<uint32_t, uint32_t>{{kAimDefault, x.id}}](
                           uint32_t var, uint32_t clip) -> const gta::mv::ClipData* { return c.get(b, var, clip); };
