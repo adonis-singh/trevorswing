@@ -297,3 +297,17 @@ Session 3: LedgePaths at runtime, ported with difftests (`docs/re/ledgepaths.md`
   With the header before b9c9a4c7 it fails with clang and GCC: add_ps/mul_ps 31,316 and add_pd/mul_pd 5,012
   results carry the other operand's NaN (the compiler swaps commutative intrinsics; engine-ambient found the
   assembler's VEX swap too). With b9c9a4c7's strict {vex3} asm both pass.
+
+## 2026-10-02 Swing kick heading, Miles' kick, kick facing
+
+- Melee base OnEnter 0x1247170: heading +0x144 = TransitionData +0x23 when a component's magnitude is > 0.01, else
+  actor row 2 / scale (+0x78), else (0,0,1). HTM vf45 0x1108c30 (TweakSync branch 0x9643ec51, ctor 0x1257b30)
+  fills +0x23 with move +0x14..+0x1c (0xfbe2c0), or when zero HTM +0x760 if HTM +0x7d4 > 0.01, else HTM +0x700.
+- testset/air_tricks 11108 (data/scratch/volumes/sk/heading.py): ti_update post stick (-0.138, 0, 0.990), length
+  1.0; tm_upd facing (0.806, 0, 0.591) = tws_update row 2; heading = the stick. With the host taking the stick,
+  11108's mismatches went 1129 -> 612, none on +0x144. The rest: Miles' kick clip (window 0.297..0.604 vs Peter's
+  0.336..0.7, AnimTag answer 0x40680c26 vs 0x3b482ae0, other kick locator), so the host test counts it, not hosted.
+- swingkick_host (40e66b1d): dev/swingkick-3/4 11 kicks 73,763/0; 02:56 set 4 kicks 11,831/0 (stick from the
+  last ti_update before vf27; dev sessions: tws_enter td +0x23 at length 1).
+- Facing during the kick (gta-host's question): dev/swingkick-3 row 2 and vf30 dir hold one yaw per kick (4
+  kicks); the Peter clip's root rotation has 0 yaw on all 61 frames.
