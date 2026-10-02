@@ -3,8 +3,9 @@
 read(path) -> {anim_hash: {"frames": N, "duration": s, "tracks": {(bone_id, track): (N, C) float array}}}
   Rotation tracks (track 1, 6) come back as xyzw quaternions (C = 4), vectors (tracks 0, 5, 7) as C = 3.
 write(path, clips) with clips = [(name, {"fps": f, "rot": {bone_id: (N, 4) xyzw}, "pos": {bone_id: (N, 3)}})]
-  One animation per clip, named "<name>_anim"; RawFloat channels; rotations made hemisphere-continuous, then per
-  sequence three components plus CachedQuaternion1 rebuilding the fourth (QuatIndex), one that keeps its sign.
+  One animation per clip, named "<name>_anim"; RawFloat channels; rotations made hemisphere-continuous and stored as
+  x, y, z, w plus CachedQuaternion2 (the stock form for four stored components; CachedQuaternion1 stores the three
+  other than QuatIndex and rebuilds that one as +sqrt(1 - others^2)).
 Sequences hold SEQ_LIMIT + 1 frames and overlap by one frame, and BoneIds are sorted by (track, bone id), as in
 Rockstar's clips.
 """
@@ -73,7 +74,10 @@ def _track(channels, n):
             flat.append(v)
     if cached is None:
         return np.stack(flat, axis=1)
-    xyz = np.stack(flat[:3], axis=1)  # CachedQuaternion2 carries a fourth channel that CodeWalker also ignores
+    if len(flat) == 4:
+        q = np.stack(flat, axis=1)
+        return q / np.linalg.norm(q, axis=1, keepdims=True)
+    xyz = np.stack(flat, axis=1)
     rebuilt = np.sqrt(np.maximum(1.0 - (xyz ** 2).sum(1), 0.0))
     return np.insert(xyz, cached, rebuilt, axis=1)
 
@@ -110,15 +114,9 @@ def _continuous(q):
 
 
 def _quat_channels(q):
-    # The game rebuilds component QuatIndex as +sqrt(1 - others^2) and interpolates the stored channels, so the
-    # rebuilt one must keep its sign over the sequence: with w a yaw through 180 flips x, y, z between two keys.
-    kept = [i for i in range(4) if (q[:, i] >= 0).all() or (q[:, i] <= 0).all()]
-    if not kept:
-        raise ValueError("no quaternion component keeps its sign over the sequence")
-    k = max(kept, key=lambda i: np.abs(q[:, i]).min())
-    q = -q if (q[:, k] < 0).any() else q
-    return ("".join(_raw(q[:, i]) for i in range(4) if i != k)
-            + f'<Item><Type value="CachedQuaternion1" /><QuatIndex value="{k}" /></Item>')
+    # All four components: with CachedQuaternion1 the game rebuilds one as +sqrt(1 - others^2), so a sequence in which
+    # every component changes sign (a root spinning more than a turn) cannot be stored without a key flip.
+    return "".join(_raw(q[:, i]) for i in range(4)) + '<Item><Type value="CachedQuaternion2" /><QuatIndex value="0" /></Item>'
 
 
 def write(path, clips):
