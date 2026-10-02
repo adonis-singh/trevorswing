@@ -1,6 +1,6 @@
 {
-  "msm2": "data/recordings/dev/perch-crawl6",
-  "pad": "data/recordings/dev/perch-crawl6/script.pad",
+  "msm2": "data/recordings/dev/peter_wallcrawl",
+  "pad": "data/recordings/dev/peter_wallcrawl/script.pad",
   "hero": "peter",
   "spot": {
     "x": -903.5,
@@ -8,7 +8,7 @@
     "z": 51.62,
     "heading": 173.1
   },
-  "spot_source": "sbs_spot.py rank 1 on the earlier crawl take (same pad, turned -12.5 deg); on dev/perch-crawl6 tse_game from it: jump 101, fall 129, zip 154, swing_jump 170, zip 210, swing_jump 226, wall_crawl 252, jump 450 (Peter: Jump 101, Fall 128, WebZip 155, SwingJump 171, WebZip 211, SwingJump 227, WallGrasp 253, WallCrawlEnter 293, Move 325, Idle 373, ToJump 442, Jump 450); height/range from the start mean 0.68 m, max 1.51 m. GTA collision not probed yet",
+  "spot_source": "sbs_spot.py rank 1 on an earlier crawl take (same pad, turned -12.5 deg); on dev/peter_wallcrawl (test set peter_wallcrawl spec) tse_game from it: jump 100, fall 127, zip 153, swing_jump 168, zip 208, swing_jump 223, wall_crawl 249, jump 447 (Peter: Jump 100, Fall 127, WebZip 153, SwingJump 168, WebZip 208, SwingJump 223, WallGrasp 249, WallCrawlEnter 288, Move 320, Idle 370, ToJump 439, Jump 447); height/range from the start mean 0.68 m, max 1.51 m. GTA collision not probed yet",
   "clock": [
     14,
     0
