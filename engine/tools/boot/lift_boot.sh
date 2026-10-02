@@ -143,10 +143,10 @@ entries=(
   --entry '107f1b0=liftedAddFixedObject=rcx:ptr,rdx:ptr->eax'
 )
 # vtables of objects the boot calls virtually (the local device 0x24892c0, the relative device 0x2489490, the
-# multi-allocator 0x248e3b0 and its allocators 0x248e050, the config 0x25ef878, ...). GTA has no RTTI: a vtable
-# ends at a slot that is not a .text address or at the next 8-aligned address the code references
+# packfile 0x2488e90, the multi-allocator 0x248e3b0 and its allocators 0x248e050, the config 0x25ef878, ...). GTA has
+# no RTTI: a vtable ends at a slot that is not a .text address or at the next 8-aligned address the code references
 # (gta-re/xref.py's riprel.npz); every slot's function is a root.
-vtables=(24892c0 2489490 248e3b0 248e050 25ef878)
+vtables=(24892c0 2489490 2488e90 248e3b0 248e050 25ef878)
 # functions the startup 0xff7c0 calls through pointers: slot 0 of the exit file object 0x2e88f60 (vtable 0x247b010,
 # static init 0x21c0), which formats the exit file's path (the other slots write the file when GTA exits), and the
 # hook 0x2b03e80 it calls last

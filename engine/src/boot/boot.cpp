@@ -249,15 +249,17 @@ uint64_t hostGetVersionEx(uint64_t p) {
     return 1;
 }
 // Files: GTA's working directory is the player's GTA directory (--gta), named kGameDir in Win32 paths, read-only, and
-// the local AppData and Documents folders are the cache's files/appdata and files/documents (a fresh install: empty
-// until GTA creates directories); every path GTA opens must be inside one of them. Error codes are Win32's
-// (GetLastError). The names are the reference's: Proton maps X: to the home directory, and its user is steamuser.
+// Wine's users directory is the cache's files/users, with the local AppData and Documents folders of the user (a
+// fresh install: empty until GTA creates directories); every path GTA opens must be inside one of them. Error codes
+// are Win32's (GetLastError). The names are the reference's: Proton maps X: to the home directory, and its user is
+// steamuser.
 constexpr char kGameDir[] = "X:\\Games\\GTAV\\";
 constexpr char kExe[] = "GTA5_Enhanced.exe";
+constexpr char kUsers[] = "C:\\users";
 constexpr char kLocalAppData[] = "C:\\users\\steamuser\\AppData\\Local";
 constexpr char kDocuments[] = "C:\\users\\steamuser\\Documents";
 constexpr char kGameDrive[] = "\\\\.\\X:";
-std::filesystem::path gGameDir, gUserDir;
+std::filesystem::path gGameDir, gUsersDir;
 // An open file, directory (FILE_FLAG_BACKUP_SEMANTICS) or the game's drive: file is null for the last two; name is
 // the full Win32 path
 struct OpenHandle {
@@ -294,8 +296,8 @@ std::filesystem::path hostPath(uint64_t wide) {
     std::filesystem::path root = gGameDir;
     if (p + "\\" == kGameDir) p.clear();
     if (p.rfind(kGameDir, 0) == 0) p.erase(0, sizeof kGameDir - 1);
-    if (p.rfind(kLocalAppData, 0) == 0) p = "appdata" + p.substr(sizeof kLocalAppData - 1), root = gUserDir;
-    if (p.rfind(kDocuments, 0) == 0) p = "documents" + p.substr(sizeof kDocuments - 1), root = gUserDir;
+    if (p == kUsers || p.rfind(std::string(kUsers) + "\\", 0) == 0)
+        p.erase(0, std::min(p.size(), sizeof kUsers)), root = gUsersDir;
     for (char& c : p)
         if (c == '\\') c = '/';
     if ((!p.empty() && p[0] == '/') || p.find(':') != std::string::npos || p.find("..") != std::string::npos)
@@ -1254,9 +1256,9 @@ uint32_t hostGetLastError() { return gLastError; }
 
 void init(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHost& timer, uint64_t frequency) {
     gGameDir = gtaDir;
-    gUserDir = cacheDir + "/files";
-    std::filesystem::create_directories(gUserDir / "appdata");
-    std::filesystem::create_directories(gUserDir / "documents");
+    gUsersDir = cacheDir + "/files/users";
+    std::filesystem::create_directories(gUsersDir / "steamuser/AppData/Local");
+    std::filesystem::create_directories(gUsersDir / "steamuser/Documents");
     gTimer = &timer;
     gFrequency = frequency;
 }
