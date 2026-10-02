@@ -564,10 +564,14 @@ struct Eval {
 
   // `w`: the weight of this node for tag reporting, the product of blend and transition weights up to the nearest
   // enclosing state machine. A state machine restarts it at 1, whatever its own weight; an inlined machine passes
-  // its weight through (heels in ts_run_stop, sync_sprint_stop and sync_terrain 5830). Blend and BlendN weights are
-  // the previous update's (gateWeight/gateWeights; a MoveEvent at sync_terrain 6482 and sync_turns 7453, and a new
-  // walk state's walk_down at phase 0 in ts_stick_sweep 3597, ts_terrain 6524, sync_terrain 6498, are silent in
-  // GTA). Clip tags below kTagWeight are not reported (0x1fc8080).
+  // its weight through (heels in ts_run_stop, sync_sprint_stop and sync_terrain 5830). All are the previous
+  // update's: Blend and BlendN weights (gateWeight/gateWeights; a MoveEvent at sync_terrain 6482 and sync_turns 7453,
+  // and a new walk state's walk_down at phase 0 in ts_stick_sweep 3597, ts_terrain 6524, sync_terrain 6498, are
+  // silent in GTA) and a timed layer's t (tPrev: run_down's 70abe2b4 at sync_run_stop 1315 is silent at BlendN
+  // 0.0182 times t 0.480, not 0.558), which counts as in transitionSync (a9696a25 twice: gate_terrain 3395 reports
+  // at 2 * 0.0062). So a timed layer reports nothing on its first update, down to the state machines below it
+  // (sync_terrain 5842: a92d8deb's new layer; 5863: a5d0de6f's new layer reports from its inner machines); a 0 s
+  // layer weighs 1 at once. Clip tags below kTagWeight are not reported (0x1fc8080).
   static constexpr float kTagWeight = 0.01f;
 
   void update(Instance::Inst& in, float dt, float w) {
@@ -611,11 +615,9 @@ struct Eval {
           l.t = l.duration > 0 ? std::min(1.f, l.t + dt / l.duration) : 1.f;
         }
         for (size_t i = 0; i < in.layers.size(); i++) {
-          // A layer reports no tags on its first update, down to the state machines below it (sync_terrain 5842:
-          // a92d8deb's new layer is silent; 5863: a5d0de6f's new layer reports from its inner machines).
-          const bool silent = i > 0 && in.layers[i].duration > 0 && in.layers[i].tPrev == 0;
           const float base = n.type == NodeType::StateMachine ? 1.f : w;
-          const float lw = silent ? 0.f : base * (i > 0 ? in.layers[i].t : 1.f);
+          const float lw = base * (i > 0 && in.layers[i].duration > 0
+                                       ? (1 + inlinedChain(*in.layers[i].state)) * in.layers[i].tPrev : 1.f);
           const bool was = leaving;
           leaving = was || i + 1 < in.layers.size();
           update(*in.layers[i].state, dt, lw);
