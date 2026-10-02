@@ -611,13 +611,13 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int, dts: list[float])
         r = rows[f0 + s]
         t = int(r["qpc_us"]) + latency_us
         vmap[s] = int(vf[min(int(np.searchsorted(vt, t)), len(vf) - 1)][0])
-        nxt = rows.get(f0 + s + 1)
-        if nxt is None:
+        prv = rows.get(f0 + s - 1)
+        if prv is None:
             continue
         # the log's vx/vy/vz is the host's command, which GTA can brake (swing-host 23:38): speed from the motion,
-        # forward difference as in the MSM2 export, over the time the row was stepped with: the pad's MSM2 frame
-        # time in traversal, GTA's own while GTA drives
-        p, q = ([float(x[k]) for k in ("x", "y", "z")] for x in (r, nxt))
+        # the row's step (the log row is after it; the MSM2 export's v(s) is its row's step too, sbs_diff), over the
+        # time the row was stepped with: the pad's MSM2 frame time in traversal, GTA's own while GTA drives
+        p, q = ([float(x[k]) for k in ("x", "y", "z")] for x in (prv, r))
         speed = math.dist(p, q) / (dts[s] if r["host"] != "gta" else float(r["dt"]))
         graph = graph_trace.gta(r)
         anim = f"graph {graph_trace.label(graph)}" if graph else f"clip {r['anim_clip']}"

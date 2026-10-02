@@ -3,14 +3,14 @@
 
   sbs_diff.py <gta session dir> <cfg>     the report, one line per channel (sbs_host.py render runs it too)
 
-Rows: script frame s is the plugin CSV's frame padscript_start + s and the MSM2 export's script_start_frame + s.
-Compared from the hand-over row (before it GTA moves Trevor, by design) to the config window's end. Positions are
-offsets from the hand-over row, MSM2's turned onto the spot heading as sbs_spot.py turns the path (gta_turn);
-velocities are position differences over the row's MSM2 frame time on both sides (the host steps each row with
-it); energy is v^2/2 + g * height above the hand-over row. The host's position is the traversal's (trav_*, where it
-sets the ped and GTA draws it; the logged ped position is after GTA's physics step, which moves the ped on by its
-velocity times GTA's own frame time, 0.2 m at the takeoff in sbs-20261002-093906); its feet are kPedOrigin (1 m)
-below the ped origin.
+Rows: script frame s is the plugin CSV's frame padscript_start + s and the MSM2 export's script_start_frame + s,
+each after that row's update. The export's position is the hero's at the start of its frame (hero_update pre), so
+the MSM2 hero after row s is export row s + 1 (the host's log row is after its step: Trevor moves by v(s) dt(s)
+from row s - 1 to s, Peter from export row s to s + 1, sbs-20261002-101652). Compared from the hand-over row (before
+it GTA moves Trevor, by design) to the config window's end. Positions are offsets from the row before the hand-over,
+MSM2's turned onto the spot heading as sbs_spot.py turns the path (gta_turn); velocity is the row's step over its MSM2
+frame time on both sides (the host steps each row with it); energy is v^2/2 + g * that height. Host feet are
+kPedOrigin (1 m) below the ped origin.
 
 Channels and tolerances (TOL):
   state        host traversal state (MSM2 name through HOST_STATE) != MSM2 HeroState for more than RUN rows
@@ -79,13 +79,13 @@ def sides(gdir: Path, name: str) -> tuple[dict, dict, int, int, dict]:
     h, end = meta["handover_row"], min(cfg["window"][1], meta["padscript_done"]["frames"]) - 1
     heading = cfg["spot"]["heading"]
 
-    mp = lambda s: sbs_host.gta_point(erows[s], "p")
-    hp = lambda s: np.array([float(hrows[s]["trav_" + k]) for k in ("x", "y", "z")]) - [0, 0, PED_ORIGIN]
+    mp = lambda s: sbs_host.gta_point(erows[s + 1], "p")
+    hp = lambda s: np.array([float(hrows[s][k]) for k in ("x", "y", "z")]) - [0, 0, PED_ORIGIN]
     m, g = {}, {}
     for s in range(h, end):
         er, hr = erows[s], hrows[s]
-        mo, ho = turn(mp(s) - mp(h)), hp(s) - hp(h)
-        mv, hv = turn(mp(s + 1) - mp(s)) / dts[s], (hp(s + 1) - hp(s)) / dts[s]
+        mo, ho = turn(mp(s) - mp(h - 1)), hp(s) - hp(h - 1)
+        mv, hv = turn(mp(s) - mp(s - 1)) / dts[s], (hp(s) - hp(s - 1)) / dts[s]
         m[s] = {"state": er["state"], "pos": mo, "vel": mv, "energy": mv @ mv / 2 + G * mo[2],
                 "rope": float(np.linalg.norm(sbs_host.gta_point(er, "a") - mp(s))) if er["ax"] else None,
                 "cam_dist": float(mcam[s]["dist"]), "cam_yaw": wrap(path_deg - float(mcam[s]["yaw"])),

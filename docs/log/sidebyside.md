@@ -33,7 +33,7 @@
 - `gta/harness/sbs_diff.py <session> <cfg>` (user 09:38; render runs it, JSON key `sbs_diff`, band on the sheet):
   per pad row from the hand-over, the first row each channel leaves its tolerance (state, graph class, clip, X,
   Lean, Swing_Angle, Swing_Time, position, height, velocity, energy, rope, camera distance/yaw/pitch). Needs the
-  plugin log's graph_* and trav_* columns (8589cb50). Config key `split` {"row", "why"} documents the physical split.
+  plugin log's graph_* columns (8589cb50). Config key `split` {"row", "why"} documents the physical split.
 - Spots: sbs_spot.py ranks on the 1 m heightmap (air states need 2 m clearance); the heightmap misses thin props, so
   `run` refuses a spot whose path up to the RT cuts GTA collision, and `sbs_host.py probe <cfg> <sbs_spot output>`
   (a session script) tests candidates. Run sessions from main's sbs_host (a worktree has no plugin DLL to hash).
@@ -367,12 +367,25 @@
 ## 2026-10-02 10:10 — sbs_diff (8589cb50)
 
 - Dev run on a copy of 093906's csv (graph columns zeroed, so class/X/Lean/Swing_Angle are not meaningful there):
-  - The logged ped position is after GTA's physics step: about v x GTA frame time ahead (0.2 m at the takeoff); the
-    host's commanded vz equals Peter's to 0.01 m/s over rows 93-111. The plugin now logs the traversal position
-    (trav_*), which is where GTA draws the ped (host.cpp, renderprobe-20261002-035023).
+  - Row alignment: the export's position is Peter's at the start of his frame (hero_update pre), the host's log row is
+    after its step, so Peter after row s is export row s + 1 (sbs_diff; sbs_host's speed panel now uses the row's own
+    step on both sides). With it the host's jump and fall match Peter's to 0.01 m/s over rows 93-140.
   - Host camera pitch (cam_rx) is -3.000 on every traversal frame. Peter's is -10 until the swing, then -11 to +28
     (looking up at him on the upswing, checked on video frame 270) and -5 in the fall. The seed now matches (-10);
     the ported camera holding its pitch is camera-port's.
   - Clip: host plays web_swing_intro_flop_2lh from 147 and web_swing_kick_2rh_a from 184; Peter goes from
     web_swing_intro_2lh to web_swing_kick_2rh_b at 161.
   - Rope at the attach (141): host 42.9 m, Peter 47.7 m. Swing_Time at 141: 0.302 vs 0.344.
+
+## 2026-10-02 10:40 — First sbs_diff on a real run (sbs-20261002-101652)
+
+- Camera seed: yaw 0.0001, pitch -0.82 deg off at the hand-over. Render failed: capture dropped frames (331 video
+  frames for 420 rows); GTA-side sheet with the diff band at the session's sbs_peter_fall_rt140_gta_sheet.png.
+- Before the attach (93-140): state, position, height, velocity, energy, camera yaw and pitch within tolerance. Camera
+  distance: host 5.05 vs Peter 4.47 m from the hand-over (the ported camera starts at GTA's camera); host pulls in at
+  134 to 3.8 m, Peter at 136-140 to 1.96 m (placeCamera stand-in, camera-port).
+- From the attach (141, the split): rope 43.2 vs 47.9 m; Swing_Angle 0.62 vs 0.69, Swing_Time 0.311 vs 0.344;
+  class web_swing_intro_flop_2lh from 147 (Peter intro_2lh, then kick_2rh_b at 161); host camera pitch stays -10.8
+  on every row while Peter's goes to +28; release 312 vs 307 (state).
+- feelcheck fails rows 0-92 on fall_line_on_ground: the voice column still says SUPER_HIGH_FALL from the lead run's
+  scream (speech_any 0 on all those rows).

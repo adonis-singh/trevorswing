@@ -18,5 +18,9 @@
     0,
     420
   ],
-  "seed_takeoff": true
+  "seed_takeoff": true,
+  "split": {
+    "row": 141,
+    "why": "swing attach: the line end is picked from GTA's buildings (rope 43.2 vs 47.9 m, sbs-20261002-101652)"
+  }
 }
