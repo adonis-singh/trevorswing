@@ -90,6 +90,14 @@ a state exit, where the entry keeps last frame's target while its weight fades i
 dev/abilities-ik3 (two JumpLandIdle landings, Idle): 520 weighted frames, largest 7 mm. So the leg IK changes the
 pose only on uneven ground; flat landings and idles look the same without it.
 
+Wall crawl (dev/abilities-ik5, perch-issue's crawl_dev3 pad: WallGrasp, WallCrawlMove, WallCrawlIdle, ToJump on a
+flat facade; pre-solve pose from 0x2cf61a0 called in 0x28eada0, +0xd8 model-space matrices, world at +0): all four
+chains at weight 1 (mask 0xf). Weighted distance from each slot target to its end joint (skeleton 170, 207, 114,
+19) before the solve, median / max: Move (44 frames) hands 4.0 / 8.3 and 1.1 / 4.4 cm, feet 1.2 / 5.3 and 1.1 / 5.7
+cm; Idle (69) hands 2.1 / 3.7 and 2.3 / 3.8 cm, feet 0.2 / 0.5 and 1.9 / 2.6 cm. ToJump's two fade frames hold the
+old contacts while the clip leaves (0.3-0.46 m weighted). So on a flat wall the crawl clips put Peter's hands and
+feet within a few cm of the wall points; the IK is a small correction there.
+
 ## Rig data (model section 0x9a434b29)
 
 Peter's hero_spiderman_body.model: header {u32 size 0x480, u32 chains 0x20, u32 joint params 0x1d0, u32 0x3e0 (8 x

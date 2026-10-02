@@ -349,3 +349,14 @@ clip puts the hands 0.2 m ahead of the feet, so they sit 0.16-0.21 m past the en
 perpendicular wall's top, at z 48.23 over no support. Peter's target is kind 2 (a railing), the host's kind 3
 (answer_diff perch gather: target kind host 3, msm2 2 from row 94). Spot fix: the host's perch target at least
 ~0.5 m from both ends of its ledge path, and the same kind as MSM2's.
+
+## 10-02 18:35 wall crawl IK measured; perch foot IK rename
+
+- 0x12031f0 (port HandIk) enables perch foot IK: both leg records via 0x325e780 (useLocator, locator 0 = actor,
+  align, probes 0.45 / 0.45), pelvis state on 0x3260850 (0 -> 1, 2/3/5/6 -> 4), leg entries +0x5e = 0 via
+  0x3260310; once per state (proc +0x160). Renamed FootIk / footIkOn (swing-host OK 18:32); beam oracles 1M/0 each.
+- dev/abilities-ik4 (crawl_dev3 pad, ik + comp specs) and dev/abilities-ik5 (ik + pose spec
+  data/scratch/abilities/ik/pose.spec: 0x2cf61a0 post from 0x28eada0, obj 0x40, pose [rax+0xd8] 0xd000). Peter
+  crawls 3484-3658 (ik5 frame numbers differ by the boot). Script data/scratch/abilities/ik/ikpose.py: weighted
+  |slot target - world * pose[end joint]|. Numbers in docs/re/ik.md. Sheet data/scratch/abilities/ik/ik5_sheet.jpg:
+  Peter grasps the facade, crawls up, pushes off.
