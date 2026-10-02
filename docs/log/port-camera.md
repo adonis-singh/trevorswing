@@ -418,8 +418,8 @@ cm = [cache+0x108]. Hosted, with the HostCamera call:
   0.1/1.0), ToJump (pivot point, freeze, snap, callback 0x14021a0 snap; exit: pivot from world, catchup 0.05/0.45),
   ToWallRun (+0xd0 |= 0x80, mode 1/2, pivot from world), FromWallRun, Corner exit (release -1/-30/1.5, inside:
   next blend 0.1 s). Callbacks run from Ported's camera frame before the target update (0x10665a0 order).
-- STAND-IN: Enter's cut 0x105bf70 (camera-system blend over the Enter length + mover vf12 0x3344360), 0x105c2e0
-  (camera-system reactivation), Corner's callback 0x13e0010 -> 0x13e0020.
+- STAND-IN: 0x105c2e0 (camera-system reactivation), Corner's callback 0x13e0010 -> 0x13e0020. (Enter's cut is
+  hosted since the cut blend entry below.)
 - 0x1060f20 (ToJump exit) only delays the camera choice 0x1065590, which the host does not run: hosted as nothing.
 - tse_game street pad (perch-issue overhang.pad, start 125.5,-887.5,48.5 h160, --camera 10.8 143.4), head vs this:
   same states and hero positions; in the crawl the eye sits 2.85-3.0 m from the hero (head 2.5); MSM2

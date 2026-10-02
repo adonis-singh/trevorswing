@@ -803,7 +803,7 @@ private:
         camera_.applyPitch(dt, true);
         camera_.targetEnd();
         camFx_ = true;
-        camera_.systemUpdate(dt);
+        camera_.systemUpdate(dt, camWorld_);
         cam_ = camera_.view();
         shakerFrame(dt, h);
         // The shakes rotate the viewport camera only; the hero reads the camera actor's matrix.

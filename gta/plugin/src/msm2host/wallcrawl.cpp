@@ -684,7 +684,7 @@ struct EnterW final : wc::EnterWorld {
         m.f->cameraTarget->at(point, 0x24);
         m.cam().forceMode(2, 1);
         m.cam().cut(*m.f->cameraWorld);
-        m.cam().cutPush(time, *m.f->cameraWorld);
+        m.cam().cutPush(time);
     }
     void CameraCylinder() override { unreachable("the crawl cylinder transition"); }
     // +0x830..+0x847 and +0x308 (read by the unhosted 0x1063490) cleared.

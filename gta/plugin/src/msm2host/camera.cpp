@@ -85,7 +85,7 @@ void HostCamera::ActivateCalls::snap() {
     cam::FollowCameraMover_Snap(c->mv_, c->matrix_, c->lens_, g);
 }
 
-void HostCamera::cutPush(float time, CameraWorld& w) {
+void HostCamera::push(float time, CameraWorld& w) {
     const cam::CameraNode& top = blending_ ? blend_ : node_;
     cam::MoverActivateGame g{};
     g.flags = 0x2181;
@@ -124,7 +124,7 @@ void HostCamera::cutPush(float time, CameraWorld& w) {
     blending_ = true;
 }
 
-void HostCamera::systemUpdate(float dt) {
+void HostCamera::blendUpdate(float dt) {
     node_.m = matrix_;
     node_.fov = lens_;
     if (!blending_) return;
@@ -132,6 +132,14 @@ void HostCamera::systemUpdate(float dt) {
     blend_.to = &node_;
     blend_.dt = dt;
     if (cam::CameraBlend_Update(blend_)) blending_ = false;
+}
+
+void HostCamera::systemUpdate(float dt, CameraWorld& w) {
+    if (pushPending_) {
+        pushPending_ = false;
+        push(pushTime_, w);
+    }
+    blendUpdate(dt);
 }
 
 void HostCamera::reset(CameraWorld& w) {

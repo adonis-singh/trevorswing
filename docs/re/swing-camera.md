@@ -755,9 +755,9 @@ The camera cut 0x105bf70(cm, blend time xmm1, direction r8, r9b) is called by he
 0x104c100 twice, 0x1206b20, 0x1206d60, 0x13e3110, 0x13e38e0). When cm is the camera system's active camera,
 it runs FollowController::Update with snap and dt 0.01, then the camera-system blend (0x29873f0, 0x35df670).
 Otherwise it writes the direction to component+0x234 and calls the reset 0x105f0e0. The host has the first
-case as `HostCamera::cut` (hook cam_cut; zip_wall's 8 restarts in dev/camera-set2 are these calls).
+case as `HostCamera::cut` and `cutPush` (hook cam_cut; zip_wall's 8 restarts in dev/camera-set2 are these calls).
 
-The cut's camera-system blend (not ported; the host runs no cut):
+The cut's camera-system blend (port/camera/blend.cpp, activate.cpp; host `HostCamera::cutPush` / `systemUpdate`):
 - Descriptor (0x80 bytes, init 0x2984ae0): +0x40 type 0, +0x48 direction, +0x54 blend time, +0x5c / +0x60 ease
   shapes 0.2 / 0.2, +0x64 byte, +0x68, +0x6c distance limit (type 1), +0x70 flags (init bit 0). The cut sets
   +0x48 = direction, +0x54 = time, flags |= 0x2180 (| 0x20 with r9b), 0x29873f0(desc, 1) sets bit 0 again, and
@@ -778,7 +778,13 @@ The cut's camera-system blend (not ported; the host runs no cut):
   system's current matrix 0x2985240(system, 0, 0, 1) in the mover basis +0x210 (|fwd.y| > 0.995 goes through the
   up and a quaternion), +0x2d4 / +0x2d8 from the previous camera's component 0xc200760, mover reset vf 0xf0,
   then rotation vf 0xb0 and the snapped position chain vf 0xb8(target, 0, 1, 1).
-- Open: the class of the node's vf 0x10 object (flag 0x20's vector), needed for the crawl Enter cut (r9b = 1).
+- dev/camera-cut1 (crawl Enter, desc flags 0x2181, time 0.5333): the push copies the top node as it was after the
+  previous frame's update (+0xc == +0x4c), so the shown view does not move on the push frame; the to node holds the
+  camera after the activation (1.6 m from the from node); the node's view then eases to it over the blend time
+  (largest eye step 0.103 m). A blend node's +0x4c is its +0xc of the previous update.
+- Oracles against the exe: camera_blend_oracle (0x2987f60, 1,000,000 cases), camera_activate_oracle (0x999960,
+  300,000 cases), 0 mismatches.
+- Open: the class of the node's vf 0x10 object (flag 0x20's vector, cuts with r9b = 1; the crawl Enter's is 0).
 
 ### Collision query (CameraCollisionLine vf 0x58 0x334bcd0, port/camera/collision.cpp)
 

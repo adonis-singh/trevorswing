@@ -142,17 +142,22 @@ public:
     // CameraEnter 0x105ea30: FollowController::Update without snap, the settings choice, then target mode 1.
     void enter(CameraWorld& w);
     // Camera cut 0x105bf70(cm, time, &zero, 0, 1) while the camera system's active camera is this one: cut() is its
-    // FollowController::Update with snap (the world supplies dt 0.01), cutPush() the rest, the camera system's push
-    // 0x2986790 (through 0x35df670) of its desc: flags 0x2181, type 1, ease 1 / 1, `time` (cm+0x1270, which zeroes
-    // it, is never set on the host), no look-at point, distance limit 0. The push runs the mover activation vf12
-    // 0x3344360 with this camera as the previous one (its reset vf 0xf0 0x999f60, then the snap), then puts a blend
-    // node from a copy of view() to this camera on top of the layer, the copy held relative to the camera's matrix
-    // after the activation. The push's system update 0x2987820 does not run (the same camera before and after).
+    // FollowController::Update with snap (the world supplies dt 0.01), cutPush() queues its desc (0x35df670): flags
+    // 0x2181, type 1, ease 1 / 1, `time` (cm+0x1270, which zeroes it, is never set on the host), no look-at point,
+    // distance limit 0. The next systemUpdate() pushes it (0x2986790): the mover activation vf12 0x3344360 with this
+    // camera as the previous one (its reset vf 0xf0 0x999f60, then the snap), then a blend node on top of the layer
+    // from a copy of view() to this camera, the copy held relative to the camera's matrix after the activation. The
+    // push's system update 0x2987820 does not run (the same camera before and after).
     void cut(CameraWorld& w);
-    void cutPush(float time, CameraWorld& w);
-    // The camera system's update of this camera's layer (0x2987820) at the end of the frame: the camera's node takes
-    // matrix() and lensFov(); a blend node on top advances by dt (0x2987f60) and leaves at weight 1.
-    void systemUpdate(float dt);
+    void cutPush(float time) {
+        pushPending_ = true;
+        pushTime_ = time;
+    }
+    // The camera system's update of this camera's layer (0x2987820) at the end of the frame: a queued push runs (it
+    // copies the view of the last update: dev/camera-cut1's from node is the previous frame's view, its to node the
+    // camera after the activation), the camera's node takes matrix() and lensFov(), and a blend node on top advances
+    // by dt (0x2987f60) and leaves at weight 1.
+    void systemUpdate(float dt, CameraWorld& w);
     // The layer's top node (0x2985240): the shown camera and its lens FOV (radians).
     const msm2::Mat4& view() const { return blending_ ? blend_.m : node_.m; }
     float viewFov() const { return blending_ ? blend_.fov : node_.fov; }
@@ -320,6 +325,8 @@ private:
     };
 
     void bind(cam::MoverPosGame& g);
+    void push(float time, CameraWorld& w);
+    void blendUpdate(float dt);
     void controllerUpdate(bool snap, CameraWorld& w);
     void select(CameraWorld& w);
     void stickSelect(CameraWorld& w);
@@ -361,6 +368,8 @@ private:
     cam::CameraNode blend_{};
     cam::CameraNode blendFrom_{};
     bool blending_ = false;
+    bool pushPending_ = false;
+    float pushTime_ = 0.0f;
 };
 
 // The hero states' calls of the hero camera target during the hero update (docs/re/swing-camera.md 5d), with the
