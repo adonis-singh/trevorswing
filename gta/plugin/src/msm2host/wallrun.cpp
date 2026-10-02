@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "camera.h"
 #include "contour.h"
 #include "ledgeworld.h"
 #include "msm2/animgraph.h"
@@ -153,6 +154,17 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     // This call's frame and host.
     const WallRunFrame* f = nullptr;
     WallRunHost* h = nullptr;
+    HostCamera& cam() { return *f->heroCamera; }
+    // HeroCameraManager +0x13c = back, u16 +0x148 = on.
+    void cameraBack(const Vec3& back, uint16_t on) {
+        std::memcpy(cam().managerBytes() + 0x13c, &back, sizeof back);
+        std::memcpy(cam().managerBytes() + 0x148, &on, sizeof on);
+    }
+    void cameraBackClear() { std::memset(cam().managerBytes() + 0x13c, 0, 0xc); }
+    void cameraEnterFlags() {
+        cam().targetState().src.flags |= 0x80;
+        cam().targetMode(1, 2);
+    }
     // The entry's or re-entry's request, the jump's request, the receiver's move.
     bool requested = false;
     msm2::WallRunEnterRequest req{};
@@ -271,12 +283,12 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     bool VolumeUpSpeed(float*) override { unreachable("override volume"); }
     void MoverClearFlag() override { mover.flags154 &= ~1u; }
     void MoverFeet(const Vec3&) override {}       // STAND-IN: HeroMoverManager feet
-    void CameraPush(const Vec3&) override {}      // STAND-IN: no HeroCameraManager
-    void CameraClearE64() override {}
+    void CameraPush(const Vec3& v) override { cameraBack(v, 0); }
+    void CameraClearE64() override { cam().controller().swingcam.aim_off = 0; }
     void SendMotion(const wr::WallRunMessage& m) override { wr::Receive(remote, m, *this); }
     bool CacheActionHeld(uint32_t hash) override { return ActionHeld(hash); }
     void AbilityLock() override { h->lock(true); }
-    void CameraEnterFlags() override {}
+    void CameraEnterFlags() override { cameraEnterFlags(); }
     uint32_t ResolveHandle(uint64_t ref) override { return static_cast<uint32_t>(ref); }
     bool WallTransform(uint32_t, Mat4*, Vec3*) override { return false; }
     void ProbeSetWall(const Vec3&, const Vec3& normal, const Vec3& disp) override { probe.setWall(normal, disp, false); }
@@ -290,8 +302,10 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     float WallInfoF128() override { return h->trackerF128(); }
     void ImpactSound() override {}
     void Cache2d8Mode() override {}
+    // STAND-IN: no 0x1060790 direction request (the camera mover's +0x240, which mover vf12 0x999960 consumes; vf12
+    // is not ported).
     Mat4 CameraEnter(const Vec3&) override { return f->camera; }
-    void CameraSetE64() override {}
+    void CameraSetE64() override { cam().controller().swingcam.aim_off = 1; }
     float EnterWallInfo(const Vec3& n, const Vec3& v) override { return h->trackerEnterWallInfo(n, v); }
     wr::SpeedConfigs Configs(uint8_t sel0, uint8_t sel1) override {
         auto it = t->speed.find({sel0, sel1});
@@ -385,7 +399,11 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     void MoverSetFlag(uint32_t bit) override { mover.flags154 |= bit; }
     void MoverClearFlag(uint32_t bit) override { mover.flags154 &= ~bit; }
     void ManagerExit(float) override {}
-    void CameraExit() override {}
+    // 0x1060790(c, &zero) is the empty request: the host never makes one (CameraEnter).
+    void CameraExit() override {
+        cam().targetState().src.flags &= 0x5f;
+        cameraBackClear();
+    }
     void TrackerJumpBlend(float x) override { h->trackerJumpBlend(x); }
     void TrackerJumpExit() override { h->trackerJumpExit(); }
     void ExitSound() override {}
@@ -570,9 +588,15 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     float FrameRate() override { return kMsm2FrameRate; }
     bool InPhase() override { return false; }  // STAND-IN: 0x3673dc0(this, 0), false on every recorded call
     bool Fall() override { return h->fall({0.0f, 0.0f, 0.0f}); }
-    void CameraJumpEnter() override {}
+    void CameraJumpEnter() override {
+        cam().controller().swingcam.aim_height_on = 0;
+        cameraBack(msm2::camera::HeroCameraTarget_Offset(cam().targetState(), f->cameraTarget->matrix()), 1);
+    }
     uint64_t MessageDesc(const char*) override { return 0; }
-    void CameraJumpExit() override {}
+    void CameraJumpExit() override {
+        cam().controller().swingcam.aim_height_on = 1;
+        cameraBackClear();
+    }
     void SendJumpAction(const Vec3& disp, const Vec3& forward, float grav) override {
         wr::JumpProcReceive(jp, {disp, forward, grav}, *this);
     }
@@ -743,7 +767,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         bool CacheActionHeld(uint32_t hash) override { return m.CacheActionHeld(hash); }
         Vec3 StickWorld(float* mag, float* angle) override { return m.StickWorld(mag, angle); }
         void AbilityLock() override { m.h->lock(true); }
-        void CameraEnterFlags() override {}
+        void CameraEnterFlags() override { m.cameraEnterFlags(); }
         void ProbeSetWall(const Vec3& point, const Vec3& normal, const Vec3& disp) override {
             m.ProbeSetWall(point, normal, disp);
         }
@@ -751,7 +775,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         void BaseExit() override {}
         void AbilityUnlock() override { m.h->lock(false); }
         void Cache2d8Exit() override {}
-        Vec3 CameraPoint() override { return row(m.f->camera, 3); }
+        Vec3 CameraPoint() override { return row(m.f->cameraTarget->matrix(), 3); }
         float Clearance() override { return m.wprobe.clearance; }
         void Feet(const Vec3&) override {}  // STAND-IN: HeroMoverManager feet
         void RegisterEvent() override {}    // HostWallRun::batch runs the camera update callback each frame
@@ -766,8 +790,11 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
             return m.h->jumpOverLedge(speed, handle, t, flag != 0, anim);
         }
         bool Fall() override { return m.h->fall({0.0f, 0.0f, 0.0f}); }
-        void CameraHint(const Vec3&, const Vec3&) override {}  // STAND-IN: no HeroCameraManager
-        void CameraHintClear() override {}
+        void CameraHint(const Vec3& target, const Vec3& back) override {
+            m.f->cameraTarget->at(target, 0);
+            m.cameraBack(back, 0);
+        }
+        void CameraHintClear() override { m.cameraBackClear(); }
         void ManagerExit(float) override {}
         float ActorEvent(uint32_t hash) override { return event(hash); }
         const void* CollResult(const uint32_t* handle) override {
@@ -842,7 +869,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         bool CacheActionHeld(uint32_t hash) override { return m.CacheActionHeld(hash); }
         Vec3 StickWorld(float* mag, float* angle) override { return m.StickWorld(mag, angle); }
         void AbilityLock() override { m.h->lock(true); }
-        void CameraEnterFlags() override {}
+        void CameraEnterFlags() override { m.cameraEnterFlags(); }
         uint32_t ResolveHandle(uint64_t ref) override { return static_cast<uint32_t>(ref); }
         bool WallTransform(uint32_t, Mat4*, Vec3*) override { return false; }
         void ProbeSetWall(const Vec3& point, const Vec3& normal, const Vec3& disp) override {
