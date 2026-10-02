@@ -500,8 +500,8 @@ int main(int argc, char** argv) {
     for (auto& c : rec.calls("mover_step"))
       if (ts::at<uint64_t>(c.pre_dump("mv"), 0) - rec.image_base == 0x5380020) combat_frames.insert(c.frame);
     // Frames with the hero on a moving platform (0x35357e0 finds the actor's root): vf 0x60 0x334a440 then makes a
-    // second line query against the platform alone, and the clamp reads that query's line. The GTA world has no
-    // platforms; the GTA pass does not host them.
+    // second line query against the platform alone, and the clamp reads that query's line. GtaCameraWorld has no
+    // platform input yet and makes one query; the GTA pass does not host them.
     std::set<uint64_t> platform_frames;
     {
       camtest::Hook line{rec, "cq_line"};

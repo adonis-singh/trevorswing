@@ -39,15 +39,16 @@ including the wall run (59dc080f) and the wall crawl (camera mode 2).
   0x105fce0 puts an aim made in a combat frame on the combat camera (cm+0x1ac), not the host's (air_tricks
   5022-5026, frames not hosted until SwingCam releases it); the settle's velocity is the camera object's vf 0x68
   read (`MoverInputs::obj_vel`; point_launch 4775); on a moving platform vf 0x60 makes a second line query
-  against the platform and the clamp reads its line (point_launch 6591-6595, frames not hosted; the GTA world
-  has no platforms). The hero flags of the config choices (`CameraHero::settingsComp / stickF128 / stickComp`)
+  against the platform and the clamp reads its line (point_launch 6591-6595, frames not hosted; GtaCameraWorld
+  has no platform input yet). The hero flags of the config choices (`CameraHero::settingsComp / stickF128 / stickComp`)
   fixed zip_wall and point_launch's apply / stick.
 - STAND-INs in the GTA host: placement at a mode entry, `CameraHero::landing` (host ground test; the fall
   processor's procFlags bit 3 is proposed to swing-host), movement component +0x3c4 / +0x304 (zero; differs
   from MSM2 only in a jump out of wall crawl). Inputs that are constant in
   GTA by design: timeScale 1, collision on, targetTurn identity (`docs/re/swing-camera.md` 5b).
 - Not ported: camera shake (camera-system shaker, at most 0.37 degree on the test set), the cm+0x1ac camera
-  branch, override callers other than WebZip's re-aim, TargetFacing types 2-7, the CameraTargetManual +0xc4
+  branch, vf 0x60's platform query in `WorldCollisionQuery` (needs the host's moving surface and GTA sweeps that
+  include / exclude its entity), override callers other than WebZip's re-aim, TargetFacing types 2-7, the CameraTargetManual +0xc4
   writer. Unhosted camera modes throw (3 perch, 6 / 7 beams, 0xf).
 - Next: per-frame host vs MSM2 camera on a full GTA side-by-side run (sbs CSV cam_* columns against the MSM2
   eye = mover_frame_b post cam row 3); delete `port/camera/wine_*.c` once `port/launch/build.cpp` and

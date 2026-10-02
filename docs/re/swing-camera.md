@@ -766,7 +766,7 @@ the hero actor and its rigid body ignored) and calls vf 0x58 once. When 0x35357e
 platform, the first call also ignores the platform's collision set (0x334a9f0 fills component+0x80), and a
 second call with the filter's include bit (+0x14 bit 0) hits only that set, from `from` - vf 0x98 of the camera
 component; d2 / d1 are the minimum of the two and the clamp reads the second call's line (both write the
-component's). Recorded in point_launch (90 two-query calls); the GTA host has no platforms and makes one call. vf 0x58 (`CameraCollisionLine_Query`), with sphere sweeps 0x2c00950 (`CollisionSweeps`; a null result
+component's). Recorded in point_launch (90 two-query calls); the GTA host has no platform input yet and makes one call. vf 0x58 (`CameraCollisionLine_Query`), with sphere sweeps 0x2c00950 (`CollisionSweeps`; a null result
 means no hits):
 - dist = |dir| (RobustLength); a = b = dist; samples n = 0, first = 1, lim = 2; return unless +0x74.
 - near = from + dir set to length r_target (+0xb0); sweep near -> from + dir with r_target: each hit's distance d
