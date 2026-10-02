@@ -72,8 +72,6 @@ static_assert(sizeof(OverLedgeData) == 0xb0);
 
 // 0x12f3430 on 0x12dec80 on 0x3674cd0 (typeId = u32 global 0xb24762c).
 OverLedgeData NewOverLedgeData(uint32_t typeId);
-// 0x12ded50 JumpData_SetDirection with up (0, 1, 0).
-Vec3 PlaneDirUp(const Vec3& d);
 
 // A row of the top crest speed table: 24 bytes, 0x1fd18d0(table, i).
 struct TopCrestRow {

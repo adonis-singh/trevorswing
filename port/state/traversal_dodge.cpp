@@ -1,7 +1,7 @@
 // HeroStateTraversalDodgeLocal driver overrides outside the air motion (docs/re/abilities/traversal-dodge.md).
 #include <cstring>
 
-#include "msm2/state_air_crest.h"
+#include "msm2/abilities_swing_corner.h"
 #include "msm2/state_dodge.h"
 #include "msm2/state_ground_jump.h"
 
@@ -98,7 +98,7 @@ bool TransitionTraversalDodge(const TransitionManager& tm, const zip::WebZipMana
 
   FallData j = JumpDataBase(typeId);
   j.size = 0xc4;
-  j.dir = PlaneDirUp(Norm({float(vx), 0.0f, float(vz)}));
+  j.dir = abilities::JumpDataDirection(Norm({float(vx), 0.0f, float(vz)}), {0.0f, 1.0f, 0.0f});
   j.f74 = 1.0f;
   j.type = 0x2c;  // 0x12df2d0
   j.hspeed = float(LenXZ_MaxXZ(vx, vz));

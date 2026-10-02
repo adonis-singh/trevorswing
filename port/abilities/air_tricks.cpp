@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "msm2/abilities_swing_corner.h"
 #include "msm2/state_air.h"
 
 namespace msm2::abilities {
@@ -23,16 +24,6 @@ float ScaledLenXZ(float x, float z) {
   const float xs = x * inv, zs = z * inv;
   const float r = std::sqrt(zs * zs + xs * xs) * m;
   return 0.0f < m ? r : 0.0f;
-}
-
-// 0x12ded50 JumpData_SetDirection with up (0, 1, 0): remove the component along up, normalise unless every
-// |component| <= 0.01.
-Vec3 PlaneDirUp(const Vec3& d) {
-  const Vec3 n{0.0f, 1.0f, 0.0f};
-  float dot = (d.x * n.x + d.y * n.y) + d.z * n.z;
-  Vec3 p{d.x - dot * n.x, d.y - dot * n.y, d.z - dot * n.z};
-  const float e = F(0x3c23d70a);
-  return fabs_bits(p.x) > e || fabs_bits(p.y) > e || fabs_bits(p.z) > e ? Norm(p) : p;
 }
 
 Vec3 LoadVec3(const uint64_t* q, size_t byteOff) {
@@ -124,7 +115,7 @@ bool TransitionAirTrick(const state::TransitionManager& tm, const state::SwingJu
   d.id = 0x3e;
   d.trk97 = 0xff;
 
-  d.dir = PlaneDirUp(dir);
+  d.dir = JumpDataDirection(dir, {0.0f, 1.0f, 0.0f});
   d.f74 = tm.f7d4;
   d.type = 0x38;  // 0x12df2d0
   d.flags |= 1;

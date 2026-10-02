@@ -5,6 +5,7 @@
 
 #include <cstring>
 
+#include "msm2/abilities_swing_corner.h"
 #include "msm2/zip_ledge_crest.h"
 #include "msm2/zip_perch.h"
 
@@ -597,7 +598,7 @@ bool ScaledLedgeCheckTransitions(ScaledLedgeDriver& d, uint32_t overLedgeType, S
     if (d.exitAnim) sj.anim = d.exitAnim;
     const float boost = sprint && !(8.0f >= d.landDist) ? 8.0f : 0.0f;
     OverLedgeData j = NewOverLedgeData(overLedgeType);
-    j.dir = PlaneDirUp({-L.normal.x, -L.normal.y, -L.normal.z});
+    j.dir = abilities::JumpDataDirection({-L.normal.x, -L.normal.y, -L.normal.z}, {0.0f, 1.0f, 0.0f});
     j.hspeed = boost;
     j.type = 7;
     j.vy = sj.f14;
@@ -634,7 +635,7 @@ bool ScaledLedgeJumpOverLedge(ScaledLedgeDriver& d, uint32_t overLedgeType, Scal
   float g, v;
   zip::JumpArcSolve(F(0x3ea8f5c3), 1.5f, float(sf(b.r[3].y) - a.r[3].y), g, v);
   OverLedgeData j = NewOverLedgeData(overLedgeType);
-  j.dir = PlaneDirUp(Xyz(b.r[2]));
+  j.dir = abilities::JumpDataDirection(Xyz(b.r[2]), {0.0f, 1.0f, 0.0f});
   j.hspeed = 5.0f;
   j.type = 7;
   j.vy = v;

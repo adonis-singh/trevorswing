@@ -5,6 +5,8 @@
 
 #include <cstring>
 
+#include "msm2/abilities_swing_corner.h"
+
 namespace msm2::state {
 namespace {
 
@@ -21,14 +23,6 @@ sf Ramp(sf x, sf lo, sf hi) {
 sf Lerp(sf lo, sf hi, sf k) { return (hi - lo) * k + lo; }
 
 }  // namespace
-
-Vec3 PlaneDirUp(const Vec3& d) {
-  const sf ux = 0.0f, uy = 1.0f, uz = 0.0f;
-  const sf dot = (sf(d.x) * ux + sf(d.y) * uy) + sf(d.z) * uz;
-  const Vec3 p{float(sf(d.x) - dot * ux), float(sf(d.y) - dot * uy), float(sf(d.z) - dot * uz)};
-  const float e = F(0x3c23d70a);
-  return fabs_bits(p.x) > e || fabs_bits(p.y) > e || fabs_bits(p.z) > e ? Norm(p) : p;
-}
 
 OverLedgeData NewOverLedgeData(uint32_t typeId) {
   OverLedgeData d;
@@ -121,7 +115,7 @@ bool TransitionWallRunTopCrest(float heroY, const LedgeRef& ref, float speed, bo
   const sf vy = up * invTime;
 
   OverLedgeData d = NewOverLedgeData(typeId);
-  d.dir = PlaneDirUp(-ref.normal);
+  d.dir = abilities::JumpDataDirection(-ref.normal, {0.0f, 1.0f, 0.0f});
   d.hspeed = float(hspeed);
   d.type = 7;  // 0x12df2d0
   d.gravity = float(invTime * vy);
@@ -182,7 +176,7 @@ bool TransitionJumpOverLedge(float heroY, float speed, uint32_t handle, float t,
   const sf up = (h + h) * invTime;
 
   OverLedgeData d = NewOverLedgeData(typeId);
-  d.dir = PlaneDirUp({float(-b), float(-sf(0.0f)), float(-a)});
+  d.dir = abilities::JumpDataDirection({float(-b), float(-sf(0.0f)), float(-a)}, {0.0f, 1.0f, 0.0f});
   d.type = 7;  // 0x12df2d0
   d.hspeed = 6.0f;
   d.gravity = float(invTime * up);
