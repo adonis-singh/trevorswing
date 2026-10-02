@@ -125,6 +125,7 @@ struct Instance {
   float blendElapsed = 0, weight = 0, blendSecs = 0, blendInv = 0;  // +0x40c..+0x418
   std::array<float, 4> words;  // +0x41c..+0x428 class words 14..17
   SyncRecord window;    // +0x3d0 the root node's record after the last clock (0x28db140)
+  bool synced = false;  // +0x8 bit 1: a clip node phase-synced in the last clock (0x28dc900)
   bool picked = false;    // a random choice was made (Pick)
   bool subClass = false;  // a clip node plays another class (nested graph, not ported): no clip, 1/30 s
 
@@ -141,8 +142,12 @@ class Graph final : public anim::AnimGraph {
  public:
   Graph(std::shared_ptr<const Data> data, Pick pick);
 
-  // Per frame: 0x28d5050 (crossfade weights, finished instances removed, layer currents), then 0x28db140 on
-  // every instance (bindings, tags, durations, phase).
+  // Per frame: 0x28d5050 (crossfade weights, finished instances removed, layer currents), then 0x28d4b80 clocks
+  // the instances in slot order (layers ascending, each layer's in slot order) with 0x28db140 (bindings, tags,
+  // durations, phase). Each clock's sync source is the record the clock before returned (the first: its layer
+  // slot's +0x1c when that has a phase); an instance phase-syncs to it when it follows an instance of its own
+  // layer that synced, or (flags 0x400 / 0x800) when the previous layer's / the first layer's current synced;
+  // never with class flag 0x200 or a source without a phase. Each returned record goes to its layer slot +0x1c.
   void Advance(float dt);
   // Actor tags (kFallMode etc.) read by tag bindings and clip groups; value 0 removes the tag (0x28f3b50).
   void SetTag(uint32_t key, uint32_t value);
@@ -290,6 +295,7 @@ class Graph final : public anim::AnimGraph {
   std::vector<std::unique_ptr<Instance>> probes_;
   std::unordered_map<int, std::vector<Instance*>> layers_;  // graph+0x50 slots, at most 6 instances each
   std::unordered_map<int, uint32_t> current_;               // [graph+0xe0][layer] handle
+  std::unordered_map<int, SyncRecord> slotRecord_;          // slot +0x1c, phase -1 in a new slot
   Instance* last_ = nullptr;  // instance of the last LayerInstance / HandleInstance
   uint32_t nextHandle_ = 1;
   uint32_t tagsVersion_ = 0;   // bumped when a tag changes; clip groups re-resolve
@@ -310,9 +316,9 @@ class Graph final : public anim::AnimGraph {
   // in, else the heaviest blending out; nullptr when none is active.
   static Instance* PickCurrent(const std::vector<Instance*>& list);
   void StopInstance(Instance& in);  // 0x28d1a20(sub, in, 1.0, 0) and its 0x28d5610 on every layer
-  // 0x28db140 in mode 1: the callers' sync source (request parameter +0x20 into the layer slot +0x1c) is never set
-  // by the hero's requests, so only the graph's own syncs (a clip node's new clip, a blend's new child) run.
-  void Clock(Instance& in, float dt);
+  // 0x28db140: mode 0 (sync) phase-syncs the starting clips to src, mode 1 only runs the graph's own syncs (a clip
+  // node's new clip, a blend's new child). The result is in.window.
+  void Clock(Instance& in, float dt, const SyncRecord* src, bool sync);
   void Bind(Instance& in) const;                  // 0x28d4ac0
   void BindTags(Instance& in) const;              // 0x28d9da0 first loop
   // Durations and sync records, 0x28da200. sync bit 0: phase-sync a clip that starts to the record src (none: the

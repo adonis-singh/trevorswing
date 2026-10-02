@@ -533,6 +533,7 @@ void Graph::ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord*
   }
   bool hit = false;
   if (sync & 1) {
+    in.synced = true;
     hit = SyncSearch(At<float>(b, off + 0x60), *clip, src, in.flags & kLoop, in.updates == 0 ? 0.0f : in.phase);
     At<float>(b, off + 0x5c) = hit ? in.phase : 0.0f;
   }
@@ -1163,10 +1164,11 @@ std::optional<Vec3> Graph::LayerJointPosition(int layer, const JointSample& samp
 
 // ---- clock ------------------------------------------------------------------------------------------------
 
-void Graph::Clock(Instance& in, float dt) {
+void Graph::Clock(Instance& in, float dt, const SyncRecord* src, bool sync) {
   in.step = dt * in.rate;
+  in.synced = false;
   BindTags(in);
-  Node(in, in.cls->root(), 0, nullptr);
+  Node(in, in.cls->root(), sync ? 1 : 0, src);
   float dur = At<float>(in.blob, in.cls->root() + kDur);
   in.duration = dur;
   if (dt != 0.0f) {
@@ -1285,6 +1287,7 @@ void Graph::UpdateBlends(float dt, bool setCurrent) {
     }
     if (list.empty()) {
       current_.erase(it->first);
+      slotRecord_.erase(it->first);
       it = layers_.erase(it);
     } else {
       ++it;
@@ -1295,9 +1298,34 @@ void Graph::UpdateBlends(float dt, bool setCurrent) {
 void Graph::Advance(float dt) {
   probes_.clear();
   UpdateBlends(dt, true);
-  for (const auto& in : inst_) {
-    Bind(*in);
-    Clock(*in, dt);
+  std::vector<int> order;
+  for (const auto& entry : layers_) order.push_back(entry.first);
+  std::sort(order.begin(), order.end());
+  const SyncRecord* src = nullptr;
+  const Instance* prev = nullptr;
+  if (!order.empty()) {
+    const SyncRecord& first = slotRecord_.at(order.front());
+    if (!(first.phase < 0.0f)) src = &first;
+  }
+  for (size_t k = 0; k < order.size(); ++k) {
+    const int layer = order[k];
+    for (Instance* in : layers_.at(layer)) {
+      bool sync = false;
+      if (prev && src && !(src->phase < 0.0f) && !(in->flags & kNoSync)) {
+        if (prev->layer == layer) {
+          sync = prev->synced;
+        } else if (in->flags & 0xc00) {
+          const bool hasSlot = !(in->flags & 0x400) || k != 0;
+          const Instance* o = hasSlot ? CurrentMut((in->flags & 0x400) ? order[k - 1] : order.front()) : nullptr;
+          sync = o && o->synced;
+        }
+      }
+      Bind(*in);
+      Clock(*in, dt, src, sync);
+      slotRecord_.at(layer) = in->window;
+      src = &in->window;
+      prev = in;
+    }
   }
 }
 
@@ -1386,7 +1414,7 @@ const Instance& Graph::Probe(uint32_t cls) {
   Instance& in = *probes_.back();
   in.tags = tags_;
   Bind(in);
-  Clock(in, 0.0f);
+  Clock(in, 0.0f, nullptr, false);
   return in;
 }
 
@@ -1394,7 +1422,9 @@ uint32_t Graph::Request(uint32_t anim, float blend) {
   const ClassDef& cls = data_->Class(anim);
   UpdateBlends(0.0f, false);
   int layer = int(cls.layer());
+  const bool newSlot = !layers_.count(layer);
   std::vector<Instance*>& list = layers_[layer];
+  if (newSlot) slotRecord_[layer] = SyncRecord{-1.0f};
   if (list.size() == 6) {
     auto drop = list.end();
     float lowest = 1e30f;
@@ -1429,25 +1459,31 @@ uint32_t Graph::Request(uint32_t anim, float blend) {
   for (Instance* o : list)
     if (o->flags & kActive) BlendOut(*o, secs, true);
 
+  // The first clock's sync source: the layer slot's record, or with flags 0xc00 the record and rate of the
+  // first layer (0x800) or the previous layer (0x400) when that has a current instance.
+  const SyncRecord* src = &slotRecord_.at(layer);
   if (layer != 0 && (in.flags & 0xc00)) {
-    // Rate taken from layer 0 (0x800) or the previous layer (0x400).
     std::map<int, std::vector<Instance*>*> order;
     for (auto& [l, v] : layers_) order[l] = &v;
     auto self = order.find(layer);
-    const Instance* src = nullptr;
+    int from = -1;
     if (in.flags & 0x400) {
-      if (self != order.begin()) src = CurrentMut(std::prev(self)->first);
+      if (self != order.begin()) from = std::prev(self)->first;
     } else {
-      src = CurrentMut(order.begin()->first);
+      from = order.begin()->first;
     }
-    if (src && std::isfinite(src->rate)) in.rate = MinSS(MaxSS(src->rate, -20.0f), 20.0f);
+    if (const Instance* o = from < 0 ? nullptr : from == layer ? &in : CurrentMut(from)) {
+      src = &slotRecord_.at(from);
+      if (std::isfinite(o->rate)) in.rate = MinSS(MaxSS(o->rate, -20.0f), 20.0f);
+    }
   }
+  const bool sync = (!newSlot || (in.flags & 0xc00)) && !(src->phase < 0.0f) && !(in.flags & kNoSync);
 
   list.push_back(&in);
   current_[layer] = in.handle;
   inst_.push_back(std::move(own));
   Bind(in);
-  Clock(in, 0.0f);
+  Clock(in, 0.0f, src, sync);
   return in.handle;
 }
 
