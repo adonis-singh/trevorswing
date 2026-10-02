@@ -150,3 +150,41 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   oracle_wet (4 cameras, 48 shots, against oracle_gamma): RAIN psnr +3.90, ssim +0.049, grad_corr +0.060, 16/16
   better; dry shots identical. Sheet data/scratch/engine-render/wet/sheet.jpg. GTA's wet ground also mirrors the sky
   (reflections), and has puddles; neither is ported.
+
+## 10-02 reflection map (RE in progress)
+
+- PS_directional_standard (09872) non-RT branch: reflection = textureLod(_8 = gReflectionTex, paraboloid uv, mip)
+  with r = reflect(view, N): u = r.z > 0 ? 0.75 + 0.25 r.x / (|r.z| + 1) : 0.25 - 0.25 r.x / (|r.z| + 1),
+  v = 0.5 - 0.5 r.y / (|r.z| + 1); mip m = (1 - clamp(e / 1500)) * gReflectionMipCount, = m - 5 when below
+  count - 5, else (1 - clamp(e / 1500))^2 * 5 + count - 5; weight fresV * reflFlag^2 * max(nat, art) *
+  (clamp(e * 0.001776) * 0.6817 + 0.3183) (the engine's reflWeight, times black today).
+- Targets: REFLECTION_MAP_COLOUR (fn_2760c0 @0x2763ec), size = pow2 floor of sqrt(W / 2^(3-q) * H / 2^(3-q)),
+  q = settings ReflectionQuality (2 in our prefix -> 512 at 1920x1080); REFLECTION_MAP_COLOUR_CUBE (+_NEAR, fn_44a0d0,
+  format 0x60005), ReflectionGBuffer0..2_Array + ReflectionDepth/Stencil_Array: the cube is rendered deferred
+  (VS/PS_ReflectionGBuffer per material, ps_sky_plane_cubemap) and lit by deferred_cube:cs_directional_cube (12224;
+  pixel version 09854 with named cbuffers). Settings: Reflection_MipBlur true, DeferredCubeReflectionsComputeEnabled.
+  Timecycle reflection_lod_range_start/end, reflection_slod_range_start/end (vars 384..387) pick its LOD levels.
+- Not found yet: the cube -> paraboloid conversion and the mip blur (not quad draws through fn_304240; no program
+  in the dump samples a cube or a 2D array into a 2D target; cs_directional_cube writes slice 0 per dispatch, one
+  facet at a time, and reads a textureCube only for sky texels).
+- Priority check (4 cameras, 48 shots): the reflection term filled with the natural ambient by reflection height moved
+  ssim 0.905 -> 0.906 and made mae worse on 27 of 48 (real reflections also hold the dark buildings). Parked; the fog
+  rays below were the larger error.
+
+## 10-02 fog rays (PS_FogRays 09516)
+
+- Worst shots were all positive-bias haze (persp_street_level 0800 +0.076). Fog off: bias -0.047 there, so the fog
+  was about 1.6x too bright; rain shots (fogray_intensity 0) matched. 09504's colour is scaled by
+  clamp(globalFogRayParam.x * (rays - 1) + 1), which the engine took as 0.
+- globalFogRayParam: handle .data 0x2ed2cbc (fn_2cbec0), set by fn_2e7100 from fn_2e7320 with the postfx block
+  (0x2eced10 + i*0x550) +8, the same value fn_c06e50 uploads as gGlobalFogIntensity (fn_1c29910 reads frame +0x5f0 =
+  var 380 fogray_intensity). Live (fn_2479f10 copies, ret 0x2e7232 / 0x2e7307): (0.91423, 0, 1, 0) at 0800,
+  (0.94775, 0, 1, 0) at 1300; fade (1988.5255, 2.7340709e-05, 1/300, -8/3) in all three peeked shots.
+- Pass 73 + (settings +0xb8 >= 3) (0x2e8006); +0xb8 is read by fn_2e06b0's postfx gates (PostFX quality, 2 here);
+  the recorded quads of from_south 0800 draw (1, 73) once per frame -> 09516, not 09517 High.
+- Port: fograys.frag (half res RG32F: nearest depth of the 2x2 block, 8 single-tap cascade compares at
+  (t0 + k)/9 of the ray, 3x3 dither + hash noise beyond 800 m, fade) and the 09504 depth-aware 2x2 upsample in fog.frag.
+- 48 shots (persp_street_level, gta_raycast_overview, persp_from_south, gta_raycast_car) vs oracle_wetall: ssim
+  0.9047 -> 0.9086, psnr 27.17 -> 27.96, mae 0.0338 -> 0.0286, bias 0.0138 -> 0.0069; 17 better, 5 worse (<= 0.0006
+  mae). street_level 0800 EXTRASUNNY mae 0.0869 -> 0.0296 (bias +0.076 -> -0.005), overview 1930 OVERCAST 0.0705 ->
+  0.0407, car 1930 OVERCAST 0.0591 -> 0.0290. Sheet data/scratch/engine-render/fograys_sheet.jpg.

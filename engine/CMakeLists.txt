@@ -14,7 +14,7 @@ set(TSE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${TSE_SHADER_DIR})
 set(TSE_SHADER_INCS)
 file(GLOB TSE_SHADER_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl)
-foreach(s gbuffer.vert gbuffer.frag fullscreen.vert lighting.frag sky.frag fog.frag tonemap.frag exposure.comp shadow.vert shadow.frag
+foreach(s gbuffer.vert gbuffer.frag fullscreen.vert lighting.frag sky.frag fog.frag fograys.frag tonemap.frag exposure.comp shadow.vert shadow.frag
     shadow_resolve.frag light.vert light.frag distant_lights.vert distant_lights.frag sky.vert perlin.frag bloom.frag cloudhat.vert
     cloudhat.frag skydisc.vert skydisc.frag corona.vert corona.frag billboard.vert billboard_shadow.vert ssdo_downscale.comp ssdo.comp
     ssdo_upscale.comp taa.comp taa_resolve.frag)

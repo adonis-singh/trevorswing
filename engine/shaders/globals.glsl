@@ -27,6 +27,8 @@ layout(std140, set = 0, binding = 0) uniform Globals {
     vec4 DesaturateGamma;       // x Desaturate, y Gamma
     vec4 BloomParams;
     vec4 DistortionParams;      // xy lens distortion k, k cube (green, blue, bloom); zw the red channel's
+    vec4 globalFogRayParam;     // x fog ray intensity
+    vec4 globalFogRayFadeParam; // y fade to 1 per m, zw noise ramp with distance (fograys.frag)
     vec4 ExposureParams0, ExposureParams1, ExposureParams2, ExposureParams3;
     // cascaded sun shadows: world -> cascade clip (x, y in -1..1 with y down as in the atlas, z 0 at the sun end)
     mat4 shadowMat[4];

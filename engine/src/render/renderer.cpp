@@ -47,6 +47,9 @@ static const uint32_t kPerlinFrag[] = {
 static const uint32_t kFogFrag[] = {
 #include "fog.frag.inc"
 };
+static const uint32_t kFogRaysFrag[] = {
+#include "fograys.frag.inc"
+};
 static const uint32_t kTonemapFrag[] = {
 #include "tonemap.frag.inc"
 };
@@ -230,6 +233,7 @@ struct Globals {
     Vec4f DesaturateGamma;
     Vec4f BloomParams;
     Vec4f DistortionParams;
+    Vec4f globalFogRayParam, globalFogRayFadeParam;
     Vec4f ExposureParams0, ExposureParams1, ExposureParams2, ExposureParams3;
     float shadowMat[4][16];
     float shadowParams[4];
@@ -308,7 +312,8 @@ struct Renderer::Impl {
     static constexpr float kNear = 0.25f;
     static constexpr VkFormat kGbufFormats[4] = {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_R8G8B8A8_UNORM,
                                                  VK_FORMAT_R8G8B8A8_UNORM};
-    static constexpr VkFormat kDepth = VK_FORMAT_D32_SFLOAT, kHdr = VK_FORMAT_R16G16B16A16_SFLOAT, kLdr = VK_FORMAT_R8G8B8A8_UNORM;
+    static constexpr VkFormat kDepth = VK_FORMAT_D32_SFLOAT, kHdr = VK_FORMAT_R16G16B16A16_SFLOAT, kLdr = VK_FORMAT_R8G8B8A8_UNORM,
+                              kFogRays = VK_FORMAT_R32G32_SFLOAT;
 
     const Cache& cache;
     WorldView world;
@@ -341,7 +346,7 @@ struct Renderer::Impl {
     VkDescriptorPool descPool = VK_NULL_HANDLE;
     VkDescriptorSet frameSet = VK_NULL_HANDLE, targetSet = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
-    VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE,
+    VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE, pFogRays = VK_NULL_HANDLE,
                pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE,
                pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE, pCorona = VK_NULL_HANDLE, pPerlin = VK_NULL_HANDLE, pBloom = VK_NULL_HANDLE,
                pBloomAdd = VK_NULL_HANDLE, pHat = VK_NULL_HANDLE, pSkyDisc = VK_NULL_HANDLE, pGbufferTwoSided = VK_NULL_HANDLE,
@@ -436,7 +441,7 @@ struct Renderer::Impl {
 
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
-        for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pCorona, pPerlin,
+        for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pFogRays, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pCorona, pPerlin,
                              pBloom, pBloomAdd, pHat, pSkyDisc, pGbufferTwoSided, pBillboard, pBillboardShadow, pSsdoDownscale, pSsdo, pSsdoUpscale,
                              pTaa, pTaaResolve})
             vkDestroyPipeline(ctx.dev, p, nullptr);
@@ -666,20 +671,20 @@ struct Renderer::Impl {
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &frameLayout));
         // G-buffer 0-3, depth, HDR, shadow atlas, perlin map, bloom chain; SSDO linear depth, packed result and AO
         // sampled (9-11) and as storage images (12-14); the two SSDO histories sampled (15) and as storage (16); the
-        // TAA accumulator (17, storage)
-        VkDescriptorSetLayoutBinding tb[18];
-        for (uint32_t i = 0; i < 18; i++)
-            tb[i] = {i, (i >= 12 && i <= 14) || i >= 16 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+        // TAA accumulator (17, storage); the fog rays (18)
+        VkDescriptorSetLayoutBinding tb[19];
+        for (uint32_t i = 0; i < 19; i++)
+            tb[i] = {i, (i >= 12 && i <= 14) || i == 16 || i == 17 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
                      i == 8 ? kBloomTargets : i == 15 || i == 16 ? 2u : 1u, all, nullptr};
         // the bloom chain is indexed by a push constant; partially bound so only the image a pass reads must be in
         // the shader-read layout
-        VkDescriptorBindingFlags tflags[18] = {};
+        VkDescriptorBindingFlags tflags[19] = {};
         tflags[8] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
         VkDescriptorSetLayoutBindingFlagsCreateInfo tfi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
-        tfi.bindingCount = 18;
+        tfi.bindingCount = 19;
         tfi.pBindingFlags = tflags;
         lci.pNext = &tfi;
-        lci.bindingCount = 18;
+        lci.bindingCount = 19;
         lci.pBindings = tb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &targetLayout));
         lci.pNext = nullptr;
@@ -687,7 +692,7 @@ struct Renderer::Impl {
         VkDescriptorPoolSize sizes[5] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 11},
                                          {VK_DESCRIPTOR_TYPE_SAMPLER, 5},
-                                         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 13 + kBloomTargets},
+                                         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 14 + kBloomTargets},
                                          {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         dpi.maxSets = 2;
@@ -868,6 +873,7 @@ struct Renderer::Impl {
         fog.colorWriteMask = 0xF;
         fog.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
         pFog = graphics({kFullscreenVert, kFogFrag, sizeof(kFullscreenVert), sizeof(kFogFrag), false, false, false, false, {kHdr}, {fog}});
+        pFogRays = graphics({kFullscreenVert, kFogRaysFrag, sizeof(kFullscreenVert), sizeof(kFogRaysFrag), false, false, false, false, {kFogRays}, {opaque}});
         VkPipelineColorBlendAttachmentState add{};
         add.blendEnable = VK_TRUE;
         add.srcColorBlendFactor = add.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
@@ -965,6 +971,7 @@ struct Renderer::Impl {
         g.VignettingParams = L.VignettingParams, g.VignettingColor = L.VignettingColor;
         g.ColorCorrectHighLum = L.ColorCorrectHighLum, g.ColorShiftLowLum = L.ColorShiftLowLum, g.DesaturateGamma = L.DesaturateGamma;
         g.BloomParams = L.BloomParams, g.DistortionParams = L.DistortionParams;
+        g.globalFogRayParam = L.globalFogRayParam, g.globalFogRayFadeParam = L.globalFogRayFadeParam;
         g.ExposureParams0 = L.ExposureParams0, g.ExposureParams1 = L.ExposureParams1, g.ExposureParams2 = L.ExposureParams2, g.ExposureParams3 = L.ExposureParams3;
         g.azimuthEastColor = L.azimuthEastColor, g.azimuthWestColor = L.azimuthWestColor, g.azimuthTransitionColor = L.azimuthTransitionColor;
         g.zenithColor = L.zenithColor, g.zenithTransitionColor = L.zenithTransitionColor, g.zenithConstants = L.zenithConstants;
@@ -1543,7 +1550,10 @@ struct Renderer::Impl {
                                        {VK_NULL_HANDLE, ssdoHistory[0].img.view, VK_IMAGE_LAYOUT_GENERAL},
                                        {VK_NULL_HANDLE, ssdoHistory[1].img.view, VK_IMAGE_LAYOUT_GENERAL}};
         VkDescriptorImageInfo accInfo{VK_NULL_HANDLE, taaAcc.img.view, VK_IMAGE_LAYOUT_GENERAL};
-        VkWriteDescriptorSet wt[11];
+        Target fogRays;
+        fogRays.img = ctx.image(kFogRays, W / 2, H / 2, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
+        VkDescriptorImageInfo fogRaysInfo{VK_NULL_HANDLE, fogRays.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet wt[12];
         for (auto& w : wt) w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, targetSet, 0, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE};
         wt[0].dstBinding = 0, wt[0].descriptorCount = 8, wt[0].pImageInfo = ti;
         wt[1].dstBinding = 8, wt[1].descriptorCount = kBloomTargets, wt[1].pImageInfo = bi;
@@ -1555,7 +1565,8 @@ struct Renderer::Impl {
             wt[6 + i].dstBinding = binding + (i == 3 ? 1 : 3), wt[6 + i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         }
         wt[10].dstBinding = 17, wt[10].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, wt[10].pImageInfo = &accInfo;
-        vkUpdateDescriptorSets(ctx.dev, 11, wt, 0, nullptr);
+        wt[11].dstBinding = 18, wt[11].pImageInfo = &fogRaysInfo;
+        vkUpdateDescriptorSets(ctx.dev, 12, wt, 0, nullptr);
 
         vk::Buffer readback = ctx.buffer(VkDeviceSize(W) * H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
@@ -1723,6 +1734,23 @@ struct Renderer::Impl {
             vkCmdDraw(cb, 3, 1, 0, 0);
             vkCmdEndRendering(cb);
 
+            // fog rays at half resolution
+            layoutTo(cb, fogRays, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, FRAG, 0, COLOR_OUT, COLOR_W);
+            VkRenderingAttachmentInfo fra = attach(fogRays, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+            VkRenderingInfo fri = ri;
+            fri.renderArea = {{0, 0}, {W / 2, H / 2}};
+            fri.pColorAttachments = &fra;
+            VkViewport hvp{0, 0, static_cast<float>(W / 2), static_cast<float>(H / 2), 0, 1};
+            vkCmdSetViewport(cb, 0, 1, &hvp);
+            vkCmdSetScissor(cb, 0, 1, &fri.renderArea);
+            vkCmdBeginRendering(cb, &fri);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pFogRays);
+            vkCmdDraw(cb, 3, 1, 0, 0);
+            vkCmdEndRendering(cb);
+            vkCmdSetViewport(cb, 0, 1, &vpt);
+            vkCmdSetScissor(cb, 0, 1, &sc);
+            layoutTo(cb, fogRays, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
+
             for (auto& t : gbuf) layoutTo(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG | COMPUTE, SAMPLED);
 
             for (uint32_t n = k == 0 ? kSsdoFrames - kTaaFrames + 1 : 1; n; n--, ssdoFrame++) {
@@ -1864,7 +1892,7 @@ struct Renderer::Impl {
         const float* ex = static_cast<const float*>(exposureBuf.mapped);
 
         for (auto& t : gbuf) ctx.destroy(t.img);
-        for (Target* t : {&depth, &hdr, &ldr, &ssdoDepth, &ssdoPacked, &ao, &ssdoHistory[0], &ssdoHistory[1], &taaAcc}) ctx.destroy(t->img);
+        for (Target* t : {&depth, &hdr, &ldr, &ssdoDepth, &ssdoPacked, &ao, &ssdoHistory[0], &ssdoHistory[1], &taaAcc, &fogRays}) ctx.destroy(t->img);
         for (auto& t : bloom) ctx.destroy(t.img);
         ctx.destroy(readback);
         ctx.destroy(drawBuf);
