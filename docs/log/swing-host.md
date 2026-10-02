@@ -236,3 +236,11 @@
   0c29a885 ports it (mover::ClearRecords, mover_oracle 4866 clears / 0 mismatches; mover_host 3 ulp = head).
   GTA gjump-20261002-122443 (exit2.pad): pub178 0 every frame, the jump leaves at 1.8 m/s (walk), then swing,
   swing_jump, two swings, lands at 3783. Sheet data/scratch/swing-host/gjump/sheet3.jpg.
+- demo30 truck jitter (gta-host 12:14, frames 5862-5880: fall vel 6.5 / -0.3 m/s, heading 72 / 255): the host carried
+  the rider twice. HostSurfaces::carry moved the actor with the truck, then the mover queued the actor minus last
+  frame's vf27 offset and lift, leaving the second difference of the truck's per-frame steps (+-0.2 m at 13-23 ms
+  frames) in MoverVelocity. In MSM2 the actor ends each frame at the placed target, so the carry is vf27's ground
+  offset + lift. fc5ca439: queued = actor position, carry_ = groundOffset + groundLift, carry()/actor link removed.
+  surface_host riding check with jittered dt: 369 checks, max planar velocity error 0.0000 m/s (old code 11.8).
+  GTA trucktest-20261002-132624: fall at heading 71-72, max step 0.36 deg, no flips; lands on the bed (local
+  z 1.43, attached 0), checks pass (anim 26/28, root step 3.1). Sheet: lands on the flatbed and rides standing.
