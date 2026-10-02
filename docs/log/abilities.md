@@ -54,6 +54,10 @@ take after the set (msm2-harness, ~05:00; I asked for the peter_ground pad). Nex
 docs/re/abilities/ground-locomotion.md. HostRun: run.h drafted (uncommitted until run.cpp and tests/host run_host
 use it); data/scratch/abilities/ground/run_env_map.txt lists each env call, its exe address and the host files
 that already answer it (42 of 180; most others are declining TM slots, host constants or effect STAND-INs).
+On the take, data/scratch/abilities/ground/rn_stats.py gives each rn_* hook's return distribution (al, eax,
+xmm0): constant answers become host constants with the count as evidence. The host graph lacks 0x28cadb0 (release
+by handle), 0x28db0d0 (pin a variable), 0x28dafe0 (instance enum) and 0x28d2a10 (float var read); run.cpp throws on
+them until the take shows they are reached on the ground.
 
 ## State (10-02 00:30)
 
