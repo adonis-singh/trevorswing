@@ -1,0 +1,590 @@
+#include "run.h"
+
+#include <algorithm>
+#include <cstring>
+#include <deque>
+#include <fstream>
+#include <map>
+#include <stdexcept>
+#include <unordered_map>
+
+#include "aim.h"
+#include "graph_facing.h"
+#include "mover.h"
+#include "msm2/anim_initanim.h"
+#include "msm2/animgraph.h"
+#include "msm2/mover.h"
+#include "msm2/state_air.h"
+#include "msm2/stick.h"
+#include "ported.h"
+
+namespace msm2host {
+namespace {
+
+namespace st = msm2::state;
+namespace ag = msm2::animgraph;
+using msm2::FloatFromBits;
+
+// .data tunables RunLocal reads (their image values; nothing writes them).
+constexpr float kStickMin = FloatFromBits(0x3ca3d70a);     // 0x99c1820, 0.02
+constexpr float kDeadZone = FloatFromBits(0x3df5c28f);     // 0x99c1824, 0.12 (vf 0x120 without the raw stick)
+constexpr float kInterval = FloatFromBits(0x3dcccccd);     // 0x99e8170, 0.1 (the Update's resend interval)
+constexpr float kWalkBand = FloatFromBits(0x3d4ccccd);     // 0x99e8174, 0.05
+constexpr st::RunAvoidTuning kAvoid{FloatFromBits(0x3ecccccd), FloatFromBits(0x3ecccccd), 2.0f, 5.0f, 4.0f, 2.0f};
+constexpr float kAvoidSlow[2] = {0.75f, FloatFromBits(0x3f333333)};  // 0x99fd418, 0x99fd41c
+constexpr uint32_t kGaitVar = 0x6341694;                   // the graph's speed enum variable
+constexpr uint32_t kAllowIdle = 0x372bbe14;                // AllowIdleTransitionEvent
+constexpr uint32_t kDriverName = 0x7a8704f5;               // its DriverName (+0x138, hash +0x144)
+
+// tools/run_tuning.py's record sizes.
+static_assert(sizeof(st::RunSpeedCfg) == 0x38 && sizeof(st::RunSteerCfg) == 0x48 && sizeof(st::RunSpeedTable) == 0x48 &&
+              sizeof(st::RunMomentumCfg) == 0x10 && sizeof(st::RunVariant) == 0x10);
+
+template <class T>
+void readAll(std::ifstream& in, T* v, size_t n, const std::string& path) {
+    in.read(reinterpret_cast<char*>(v), std::streamsize(sizeof(T) * n));
+    if (!in) throw std::runtime_error("loadRunTuning: short file " + path);
+}
+
+}  // namespace
+
+std::unique_ptr<RunTuning> loadRunTuning(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error("loadRunTuning: cannot open " + path);
+    char magic[8];
+    readAll(in, magic, 8, path);
+    if (std::memcmp(magic, "TSRN0001", 8)) throw std::runtime_error("loadRunTuning: not TSRN0001: " + path);
+    auto t = std::make_unique<RunTuning>();
+    readAll(in, t->speed, 3, path);
+    readAll(in, t->steer, 3, path);
+    readAll(in, &t->table, 1, path);
+    readAll(in, &t->momentum, 1, path);
+    readAll(in, &t->slopeRate, 1, path);
+    uint32_t n;
+    readAll(in, &n, 1, path);
+    t->gaitEnum.resize(n);
+    readAll(in, t->gaitEnum.data(), n, path);
+    readAll(in, &n, 1, path);
+    t->variants.resize(n);
+    readAll(in, t->variants.data(), n, path);
+    if (in.peek() != std::char_traits<char>::eof()) throw std::runtime_error("loadRunTuning: trailing bytes " + path);
+    return t;
+}
+
+struct HostRun::Impl {
+    std::unique_ptr<RunTuning> tun;
+    SwingAnim& anim;
+    ag::Graph& graph;
+    HostMover& hm;
+    uint32_t (&rng)[4];
+
+    st::RunDriver d{};
+    st::RunProc p{};
+    st::RunRestart restart{};
+    bool active = false;
+    double enterTime = 0, procEnterTime = 0;  // State +0xe0 of the driver and of the processor
+    float msgTime = -1.0f;                    // StateDriver +0x108: clock of the last message, -1 before one
+    uint8_t rootRec[0x78]{};                  // graph +0x5b0 as Run reads it (valid, rotation +4, translation +0x14)
+    std::map<uint32_t, std::vector<uint8_t>> action;  // the Action message's members, by name hash
+    // The processor's instance pointers: snapshots of host graph instances and their handles.
+    std::deque<st::RunLayerInst> insts;
+    std::unordered_map<const void*, uint32_t> instHandle;
+    const ag::Instance* probe = nullptr;      // the driver's ClipAcquire instance
+    // The exit a RunHost call took this frame (RunExit's next state).
+    st::RunNext next = st::RunNext::kNone;
+
+    const RunFrame* f = nullptr;
+    RunHost* h = nullptr;
+
+    Impl(const std::string& path, SwingAnim& a, HostMover& m, uint32_t (&r)[4])
+        : tun(loadRunTuning(path)), anim(a), graph(a.heroGraph()), hm(m), rng(r) {}
+
+    st::TransitionManager& tm() { return *f->tm; }
+    msm2::mover::MoverStandard& mv() { return *hm.mover; }
+    const st::MoverStandard& smv() const { return *reinterpret_cast<const st::MoverStandard*>(hm.mover); }
+    const float* actorXf() const { return reinterpret_cast<const float*>(&hm.actor); }
+    msm2::tracker::Tracker& tracker() { return *f->tracker; }
+    uint8_t* trackerBytes() { return reinterpret_cast<uint8_t*>(f->tracker); }
+
+    bool exit(st::RunNext n, bool took) {
+        if (took) next = n;
+        return took;
+    }
+
+    st::RunLayerInst* snapshot(const ag::Instance* in) {
+        if (!in) return nullptr;
+        st::RunLayerInst& s = insts.emplace_back();
+        std::memset(&s, 0, sizeof s);
+        s.clip = in->cls->hash();
+        s.flags = in->flags;
+        s.phase = in->phase;
+        s.duration = in->duration;
+        instHandle[&s] = in->handle;
+        return &s;
+    }
+    uint32_t handleOf(const void* inst) const {
+        const auto it = instHandle.find(inst);
+        if (it == instHandle.end()) throw std::logic_error("HostRun: instance pointer not from this frame");
+        return it->second;
+    }
+
+    // Graph +0x5b0: layer 0's root motion from its clip start to now.
+    void rootRecord() {
+        std::memset(rootRec, 0, sizeof rootRec);
+        const ag::Instance* c = graph.Current(0);
+        if (!c) return;
+        const ag::Graph::RootPose r = anim.rootMotion(*c, 0.0f, c->Time());
+        rootRec[0] = 1;
+        std::memcpy(rootRec + 4, &r.q, 16);
+        std::memcpy(rootRec + 0x14, &r.t, 12);
+    }
+    st::RunFrameIn frameIn() {
+        rootRecord();
+        st::RunFrameIn in{};
+        in.actorXf = actorXf();
+        in.cache1c0 = false;  // HeroPointerCache +0x1c0: no object on the host
+        in.graphRoot = rootRec;
+        in.graphSide = Layer0FrameRoot(anim, graph).t.x;  // graph +0x54c
+        in.stickMin = kStickMin;
+        in.walkBand = kWalkBand;
+        in.frameDt = f->frameDt;
+        in.avoid = {nullptr, 0, kAvoid, {kAvoidSlow[0], kAvoidSlow[1]}};
+        in.tm800 = nullptr;  // null without [cache+0x2c8] (the goto object; none on the host)
+        return in;
+    }
+
+    // Phase A (its Action message runs the processor's vf15 and the mover move at once), then phase B.
+    void update(st::RunLifeEnv& life, st::RunPhaseBEnv& phaseB) {
+        h->animAdvance();
+        st::RunFrame(d, f->dt, mv(), frameIn(), life);
+        st::RunPhaseB(d, {f->now, kInterval}, phaseB);
+        insts.clear();
+        instHandle.clear();
+    }
+
+    struct DriverEnv;
+    struct ProcEnv;
+};
+
+struct HostRun::Impl::ProcEnv final : st::RunProcEnv {
+    Impl& m;
+    explicit ProcEnv(Impl& i) : m(i) {}
+    bool HasGraph() override { return true; }
+    uint32_t GraphU(uint32_t hash) override { return __builtin_bit_cast(uint32_t, m.graph.Var(hash)); }
+    void GraphTag(uint32_t hash, uint32_t v) override { m.graph.SetTag(hash, v); }
+    void GraphInt(uint32_t hash, int32_t v) override { m.graph.SetVarInt(hash, v); }
+    void GraphFloat(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
+    uint32_t EnumHash(int32_t i) override { return m.tun->gaitEnum.at(size_t(i)); }
+    bool Ride(float*, Vec3*, float*, float*) override { return false; }  // no ride component 0xc2356e0 on the hero
+    float RideBank() override { throw std::logic_error("HostRun: ride bank without a ride"); }
+    const st::RunSteerCfg& SteerCfg(int32_t gait) override {
+        return m.tun->steer[gait == st::kGaitSprint ? 2 : gait == st::kGaitWalk ? 0 : 1];
+    }
+    Mat4 ActorXform() override { return m.hm.actor; }
+    st::RunLayerInst* LayerInstance() override { return m.snapshot(m.graph.Current(0)); }
+    float Dt() override { return m.f->dt; }
+    float GraphVarF(uint32_t hash) override { return m.graph.Var(hash); }  // 0x28d2a10 on a float variable
+    float SlopeRate() override { return m.tun->slopeRate; }
+    float LayerDuration() override { return m.graph.LayerDuration(0); }
+    float LayerTime() override { return m.graph.LayerTime(0); }
+    bool LayerLooping() override {
+        const ag::Instance* c = m.graph.Current(0);
+        return c && (c->flags >> 2 & 1);
+    }
+    float LayerPhase() override { return m.graph.LayerPhase(0); }
+    // 0x28cc530: the length of the clip's root translation over [0, duration - 1e-4] divided by the duration; 0
+    // without a clip or with a duration of at most 1e-4.
+    float LayerRootSpeed() override {
+        const ag::Instance* c = m.graph.Current(0);
+        if (!c || !(c->duration > 1e-4f)) return 0.0f;
+        return msm2::Len(m.anim.rootMotion(*c, 0.0f, c->duration - 1e-4f).t) / c->duration;
+    }
+    float TimeInState() override { return float(m.f->now - m.procEnterTime); }
+    uint32_t VariantCount() override { return uint32_t(m.tun->variants.size()); }
+    const st::RunVariant& Variant(uint32_t i) override { return m.tun->variants.at(i); }
+    uint32_t Random() override { return msm2::anim::Xorshift128(m.rng); }
+    uint32_t AvoidFlags() override { return 0; }  // no avoid list [cache+0x2c0] on the host
+    bool WeaponActive() override { return false; }  // STAND-IN: combat [cache+0xd0] not hosted
+    void* LinkedGraph() override { return nullptr; }  // no component 0xbae4b00 on the hero
+    void* Instance(void* graph, uint32_t cls) override {
+        if (graph) throw std::logic_error("HostRun: instance on a linked graph");
+        return m.snapshot(m.graph.CurrentOf(cls));
+    }
+    void* Request(uint32_t clip, float blend) override { return m.snapshot(m.graph.ByHandle(m.graph.Request(clip, blend))); }
+    void PinTag(void* inst, uint32_t hash) override {
+        m.graph.HandleInstance(m.handleOf(inst));
+        m.graph.PinTag(hash, true);
+    }
+    void PinValue(void* inst, uint32_t hash) override {
+        m.graph.HandleInstance(m.handleOf(inst));
+        m.graph.SetInstanceFlag(hash);
+    }
+    bool Looping(void* inst) override { return static_cast<const st::RunLayerInst*>(inst)->flags >> 2 & 1; }
+    void SetClock(void* inst, uint16_t loops, float phase) override {
+        m.graph.SetInstancePhase(m.handleOf(inst), loops, phase);
+    }
+    void Release(void*) override { throw std::logic_error("HostRun: 0x28cadb0 not in the graph port"); }
+    void ClipFx(uint32_t) override {}  // STAND-IN: foot effects component 0xb1f1820 not hosted
+    float ActorScale() override { return 1.0f; }
+    bool HasStopTarget() override { return false; }  // no component 0xb1f8210 on the hero
+    float StopDistance() override { throw std::logic_error("HostRun: stop distance without a stop target"); }
+    void SetRate(float rate, int layer) override { m.graph.SetRate(rate, layer); }
+    bool MessageField(uint32_t key, void* dst, uint32_t size) override {
+        const auto it = m.action.find(key);
+        if (it == m.action.end()) return false;
+        if (it->second.size() < size) throw std::logic_error("HostRun: message member smaller than its read");
+        std::memcpy(dst, it->second.data(), size);
+        return true;
+    }
+    void MoverMove(const Vec3& disp, const Vec3& facing, bool turn) override {
+        msm2::mover::Move(m.mv(), disp, facing, turn, false, m.hm);
+    }
+    bool LocalActor() override { return true; }
+    void HeadLook(float, float, float, float, float* yawOut, float* pitchOut) override {
+        *yawOut = 0.0f;  // STAND-IN: the processor's head look layer is not hosted
+        *pitchOut = 0.0f;
+    }
+    bool HasFootFx() override { return false; }  // STAND-IN: foot effects [cache+0x318] not hosted
+    void FootFxParam(uint32_t, uint32_t) override { throw std::logic_error("HostRun: foot effects"); }
+    void FootFxParamOff(uint32_t) override { throw std::logic_error("HostRun: foot effects"); }
+    void FootFxBegin() override { throw std::logic_error("HostRun: foot effects"); }
+    void FootFxEnd() override { throw std::logic_error("HostRun: foot effects"); }
+    bool FootFxKeep() override { throw std::logic_error("HostRun: foot effects"); }
+    void Sound(uint32_t, float, float) override {}  // STAND-IN: sounds not hosted
+    void InitProcessor() override {}
+    void SetProcFlags(uint32_t) override {}
+    const st::RunSpeedTable& BaseSpeedTable() override { return m.tun->table; }
+    void AbilityUnlock() override {}  // STAND-IN: HeroAbilityLock not hosted for Run
+    void CameraHint(uint32_t) override {}  // STAND-IN: MSM2's camera hint [cache+0x98] +0x6c
+    void StateTag(int32_t) override {}     // no [cache+0x2d8] on the host
+    void Subscribe() override {}           // the host runs the handlers directly
+    void BaseOnEnter() override { m.procEnterTime = m.f->now; }
+    void WeaponModes() override {}  // STAND-IN: combat [cache+0xd0] not hosted
+    void HeroGraphRequest(uint32_t) override {}  // STAND-IN: [cache+0x1f0] graph not hosted
+    void BaseOnExit() override {}
+    void FootFxStop() override {}
+    void ReleaseClass(uint32_t cls) override { m.graph.Remove(cls); }
+    void RestartLayer(uint32_t layer) override { m.graph.Restart(int(layer)); }
+};
+
+struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, st::RunPhaseBEnv {
+    Impl& m;
+    ProcEnv& proc;
+    DriverEnv(Impl& i, ProcEnv& p) : m(i), proc(p) {}
+
+    // RunStateEnv
+    Vec3 MoverVelocity() override { return st::MoverVelocity(m.smv(), true); }
+    float TimeInState() override { return float(m.f->now - m.enterTime); }
+    float TimeInPhase() override { return m.graph.LayerTime(0); }
+    Mat4 ActorXform() override { return m.hm.actor; }
+    // 0x3676890 on the game clock (the phase flags' clock bits are clear on the host).
+    float PhaseTimerAge() override { return std::max(float(m.f->now) - m.d.phaseStart, 0.0f); }
+
+    // RunPhaseEventsEnv
+    uint32_t EventTimes(uint32_t hash, float* out, uint32_t max) override {
+        const ag::Instance* c = m.graph.Current(0);
+        if (!c) return 0;
+        const std::vector<ag::Graph::Event> ev = m.graph.EventsOf(*c, hash);
+        const uint32_t n = std::min(uint32_t(ev.size()), max);
+        for (uint32_t i = 0; i < n; ++i) out[i] = ev[i].time;
+        return n;
+    }
+    float EventTime(uint32_t hash) override {
+        const ag::Instance* c = m.graph.Current(0);
+        if (!c) return -1.0f;
+        const auto e = m.graph.FirstEvent(*c, hash);
+        return e ? e->time : -1.0f;
+    }
+    st::RunIdleEvents AllowIdleEvents() override {
+        st::RunIdleEvents r{};
+        const ag::Instance* c = m.graph.Current(0);
+        if (!c) return r;
+        const auto field = [](const ag::Graph::Event& e) {
+            const uint32_t* v = e.ev->Field(kDriverName);
+            return st::RunIdleEvent{v ? int32_t(*v) : 0, 0};  // STAND-IN: +0x148 flag field not identified
+        };
+        const float now = c->Time();
+        for (const ag::Graph::Event& e : m.graph.EventsOf(*c, kAllowIdle))
+            if (e.time <= now) {
+                r.track = true;
+                r.trackEv = field(e);
+            }
+        if (const auto e = m.graph.FirstEvent(*c, kAllowIdle)) {
+            r.cfg = true;
+            r.cfgTime = e->time;
+            r.cfgEv = field(*e);
+        }
+        return r;
+    }
+
+    // RunPhaseEnv
+    float PhaseClock() override { return float(m.f->now); }
+    float GraphTime() override { return m.graph.LayerTime(0); }
+    bool GraphNearEnd() override { return m.graph.NearEnd(0.05f, 0); }
+    bool LayerLooping() override { return proc.LayerLooping(); }
+    bool GraphRunning() override { return true; }  // graph +0xa0 bit 0 set, +0xa8 bit 0 clear: the graph runs
+    bool AvoidHoldsGait() override { return false; }
+    bool HasCombat() override { return false; }  // STAND-IN: combat component 0xb2639b0 not hosted
+    int32_t CrowdMode() override { return 0; }
+    void ClearMoverFacingSpeed() override { m.mv().facingSpeed = 0.0f; }
+    // 0x32580f0(entity, hash, 1): a probe of the class whose clip groups resolve (0x28d7b40); the host graph's
+    // classes all resolve.
+    bool ClipAvailable(uint32_t hash) override { return m.graph.data().classes.count(hash) != 0; }
+    int32_t GaitIndex() override {
+        const uint32_t v = proc.GraphU(kGaitVar);
+        const std::vector<uint32_t>& e = m.tun->gaitEnum;
+        for (size_t i = 0; i < e.size(); ++i)
+            if (e[i] == v) return int32_t(i);
+        return -1;
+    }
+    int32_t CurrentClipId() override {
+        const ag::Instance* c = m.graph.Current(0);
+        return c ? int32_t(c->cls->hash()) : 0;
+    }
+    bool ClipAcquire(uint32_t hash) override {
+        m.probe = &m.graph.Probe(hash);
+        return true;
+    }
+    void ClipVar(uint32_t var, int32_t index) override {
+        m.graph.SetInstanceTag(*m.probe, var, m.tun->gaitEnum.at(size_t(index)));
+    }
+    void ClipEnum(uint32_t, int32_t) override { throw std::logic_error("HostRun: 0x28dafe0 not in the graph port"); }
+    bool ClipReady() override { return true; }  // 0x28d7b40: the host graph's clip groups all resolve
+    void ClipRelease() override { m.probe = nullptr; }
+
+    // RunFacingEnv
+    bool CameraFacing(Vec3*) override { return false; }  // HeroMacroState is never in a camera-facing mode here
+    bool RequestFacing(Vec3* facing, const msm2::wallrun::FacingRequest& r) override {
+        GraphFacing w{m.anim, m.graph, m.hm.actor, m.f->dt};
+        return msm2::anim::RequestFacing(r, facing, w);
+    }
+
+    // RunMotionEnv
+    const st::RunSpeedCfg& SpeedCfg(int32_t gait) override {
+        return m.tun->speed[gait == st::kGaitWalk ? 0 : gait == st::kGaitSprint ? 2 : 1];
+    }
+    const st::RunSteerCfg& SteerCfg(int32_t gait, bool sprint) override {
+        return m.tun->steer[sprint ? 2 : gait == st::kGaitWalk ? 0 : 1];
+    }
+
+    // RunInputEnv
+    const st::RunSpeedTable& SpeedTable() override { return m.tun->table; }
+    bool WalkStickFull() override { return false; }  // STAND-IN: 0x10badb0 unconfirmed (rn_full on the ground take)
+    float TrackerSprintBonus() override {
+        float v;
+        std::memcpy(&v, m.trackerBytes() + 0x32c, 4);
+        return v;
+    }
+    float RunSpeedCut() override { return 1.0f; }  // STAND-IN: 0x10a7a00 unconfirmed (rn_cut on the ground take)
+
+    // RunStickEnv
+    bool HasRawStickComponent() override { return false; }  // no component 0xb1f8110 on the hero
+    Vec3 StickDir(float t) override {  // vf 0x120 0x1305460
+        const bool raw = m.d.rawStick != 0;
+        const msm2::stick::Args a{true, t, raw ? 0.0f : kDeadZone, nullptr, msm2::stick::kMoveX, msm2::stick::kMoveY,
+                                  raw, !raw, 0};
+        return m.f->input->stickWorld(a, nullptr, nullptr, *m.f->inputHost);
+    }
+    float StickMagnitude() override { return m.tm().f7d4; }  // 0x1136cb0: TM +0x7d4
+    bool HalfStickZone() override { return false; }
+    void StickModify(Vec3*, float*) override {}  // 0xf31670 leaves both (no tracker stick assist on the ground)
+    int32_t InputMode() override { return m.f->inputHost->moverMode(); }
+    // vf 0x150 0x1305810: +0x23c is 1 or 5 and not 0x11385e0(tm, 1) ([cache+0x128] +0x68, no alert object here).
+    bool Vf150() override { return ((m.d.inputMode - 1) & ~4) == 0; }
+    bool RunButton() override { return (m.tm().f802 >> 6) & 1; }  // TM_Bit802_6 0x1138aa0
+    // 0xf33050(trk, sprint): +0x770 bit 1 = sprint (+0x3fc = clock when it clears); then the charge +0x2fc.
+    float TrackerStep() override {
+        uint8_t& b = m.trackerBytes()[0x770];
+        if ((b & 2) && !m.d.sprint) {
+            const float now = float(m.f->now);
+            std::memcpy(m.trackerBytes() + 0x3fc, &now, 4);
+        }
+        b = uint8_t((b & 0xfd) | (m.d.sprint ? 2 : 0));
+        return m.tracker().charge;
+    }
+
+    // RunAvoidEnv, RunWallEnv
+    void AvoidBump() override {}  // no [cache+0x2b0] on the host
+    bool WallComponent(Vec3*) override { return false; }  // no component 0xc22b880 on the hero
+    void WallContactEnded(uint8_t) override {}  // STAND-IN: [cache+0x2b8] not hosted
+
+    // RunFrameEnv
+    void ComponentTick(float) override {}  // STAND-IN: 0x29ba030 driver batch
+    void LiftFeet(const Vec3&) override {}  // STAND-IN: HeroMoverManager feet
+    bool IsMaryJane() override { return false; }
+    bool GotoActive() override { return false; }
+    bool StickGate(const Vec3&) override { return true; }  // 0x144ec00: true without a look component target
+    bool GotoEntity(const float**) override { throw std::logic_error("HostRun: goto entity"); }
+    float GotoAngleMin() override { throw std::logic_error("HostRun: goto angle"); }
+    float GotoAngleMax() override { throw std::logic_error("HostRun: goto angle"); }
+    bool SprintFxBlocked() override { return false; }
+    Vec3 Drift() override { return {0, 0, 0}; }  // no drift component 0xb1f2010 on the host
+    bool ObstaclePush(Vec3*, Vec3*, Vec3*, Vec3*) override { return false; }  // 0xf31e30 false in free roam
+    void SendAction(const st::RunAction& a) override {
+        m.action.clear();
+        const auto put = [&](uint32_t key, const auto& v) {
+            const uint8_t* b = reinterpret_cast<const uint8_t*>(&v);
+            m.action[key].assign(b, b + sizeof v);
+        };
+        put(0xcb86ef8f, a.motion), put(0xb37847ee, a.facing), put(0x71e819a6, a.stick), put(0xc9a08f92, a.f1e8);
+        put(0xc6d5613e, a.animRateScale), put(0xbcb74ebf, a.direction), put(0x8011f4c8, a.gait);
+        put(0x7a248ff0, a.snapFacing), put(0x5263ab89, a.f154), put(0xf877c628, a.sprinting);
+        put(0x955047ae, a.f34fBit2), put(0x31b78a49, a.twist), put(0xcb342342, a.cb342342);
+        m.msgTime = float(m.f->now);
+        st::RunProcMessage(m.p, m.mv(), m.f->now, proc);
+    }
+    const st::RunMomentumCfg& MomentumCfg() override { return m.tun->momentum; }
+    void ForcedGaitEnded() override {}  // no [cache+0xa8] forced gait object on the host
+    void TimersEnded() override {}      // STAND-IN: timers 0x11a12d0 / 0x11a12a0
+    void SetSprinting(uint8_t) override {}  // STAND-IN: MSM2's camera manager sprint flag 0x1060780
+    bool HasEffect() override { return false; }  // STAND-IN: [cache+0x1a0] effect not hosted
+    bool EffectWanted() override { throw std::logic_error("HostRun: effect"); }
+    void Effect(bool) override { throw std::logic_error("HostRun: effect"); }
+
+    // RunLifeEnv
+    void InitDriver() override {}
+    const void* MessageType(const char* name) override { return name; }
+    uint32_t ClockHandle() override { return 0; }
+    void SetRunActive(uint32_t) override {}  // STAND-IN: [cache+0xd8] +0x870
+    uint32_t DriftHandle() override { return 0; }
+    float ForcedObj78() override { return 0.0f; }
+    void GraphJumpFlag(bool) override {}  // STAND-IN: graph +0x48 bit 1 is not in the graph port
+    bool MoverPinned() override { return false; }
+    void SubscribeUpdate() override {}
+    void BaseEnter() override { m.enterTime = m.f->now; }
+    void ForcedGaitStarted() override {}
+    void TimersStarted() override {}  // STAND-IN: timers 0x119f570 / 0x119f540
+    void TimerTag() override {}
+    void AimEnter(bool) override {}  // STAND-IN: aim +0x194 / +0x1b4 bit 7 (HostAim has no setters)
+    void SubscribeEnter() override {}
+    void BaseExit() override {}
+    void ReleaseDrift() override {}
+    void AimExit() override {}  // STAND-IN: as AimEnter
+    void SprintToJump() override {}  // STAND-IN: HTT release / jump blends
+    void SprintEnded() override {
+        uint8_t& b = m.trackerBytes()[0x770];
+        if (b & 2) {
+            const float now = float(m.f->now);
+            std::memcpy(m.trackerBytes() + 0x3fc, &now, 4);
+        }
+        b &= 0xfd;
+    }
+    void MoverManagerExit() override {}  // STAND-IN: 0x350c8e0
+    void ExitEffect() override {}
+
+    // RunTransitionEnv
+    bool FreeRunLaunch() override { return m.exit(st::RunNext::kOther, m.h->freeRun()); }
+    bool TmTimePassed() override { return m.f->now >= st::TmGet<double>(m.tm(), 0xa80); }
+    bool WallRun() override { return m.exit(st::RunNext::kOther, m.h->wallRun()); }
+    bool Strafe() override { return false; }
+    bool StrafeStand(bool) override { return false; }
+    bool AimPreFire(uint32_t) override { return false; }
+    bool Tm113b4e0() override { return false; }
+    bool PathBlockedStop() override { return m.exit(st::RunNext::kOther, m.h->blockedStop()); }
+    bool TransitionIdle(uint8_t flag, uint32_t anim, const Vec3* dir, float blend) override {
+        return m.exit(st::RunNext::kOther, m.h->idle(flag, anim, dir, blend));
+    }
+    bool Alerted() override { return false; }
+    bool CombatStance() override { return false; }
+    Vec3 MoverFacing() override { return m.mv().facing; }
+    float LookYaw() override { return m.f->aim->yaw(); }
+    float LookPitch() override { return m.f->aim->pitch(); }
+    void LookRefresh(bool) override {
+        m.f->aim->update({m.f->dt, m.hm.actor, m.f->camera, m.f->input, m.f->inputHost});
+    }
+    void SendUpdate(const st::RunUpdate&) override { m.msgTime = float(m.f->now); }  // network replication only
+
+    // RunGroundEnv
+    bool TmBusy() override { return false; }  // STAND-IN: 0x113b030's combat reads ([tm+0x658]) not hosted
+    bool Death() override { return false; }
+    bool Swim() override { return false; }
+    bool Drag() override { return false; }
+    Vec3 FallVelocity() override { return st::MoverPlanarVelocity(m.smv()); }
+    bool Fall(const Vec3& vel, bool force, bool sprint) override {
+        return m.exit(st::RunNext::kOther, m.h->fall(vel, force, sprint));
+    }
+    bool Captured(bool, uint32_t, float) override { return false; }
+    bool Run() override { return false; }
+    bool ProximityPickup() override { return false; }
+    bool Tm113b8b0(uint32_t) override { return false; }
+    bool PlaceCarryable() override { return false; }
+    bool PerchEnter() override { return m.exit(st::RunNext::kOther, m.h->perch()); }
+    bool Tm1c0() override { return false; }
+    bool Parry() override { return false; }
+    bool Tm1f8() override { return false; }
+    bool BotStruggle() override { return false; }
+    bool Tm170(float) override { return false; }  // 0x1108b50 is 0 without HeroPointerCache +0x208
+    bool Tm688() override { return false; }
+    bool WebYank() override { return false; }
+    bool WebZip(uint32_t mode) override { return m.exit(st::RunNext::kOther, m.h->webZip(mode)); }
+    bool WebLineFire() override { return false; }
+    bool RunJump() override { return m.exit(st::RunNext::kJump, m.h->jump()); }
+    bool Roll(float t) override { return m.exit(st::RunNext::kOther, m.h->roll(t)); }
+    bool Tm98() override { return false; }
+    bool Tm720() override { return false; }
+    bool BeamMove() override { return m.exit(st::RunNext::kOther, m.h->beamMove()); }
+    bool GroundWallEngage() override { return m.exit(st::RunNext::kOther, m.h->wallEngage()); }
+    bool YankCollectible() override { return false; }
+
+    // RunTransitionsEnv, RunPhaseBEnv
+    bool Ready() override { return true; }  // 0x115e000: true without the combat component 0xb2639b0
+    void SendLook(float, float) override { m.msgTime = float(m.f->now); }
+    void GraphUpdate() override {}  // STAND-IN: 0x28ce350 forced graph evaluation
+    void SetCombatMode(uint8_t) override {}
+    void SetTurning(bool) override {}  // no [cache+0x128] alert object on the host
+    // StateDriver_TimeSinceMessage 0x3678de0.
+    float TimeSinceMessage() override {
+        return m.msgTime == -1.0f ? 1e6f : float(m.f->now - double(m.msgTime));
+    }
+};
+
+HostRun::HostRun(const std::string& tuningPath, SwingAnim& anim, HostMover& mover, uint32_t (&rng)[4])
+    : m_(std::make_unique<Impl>(tuningPath, anim, mover, rng)) {}
+HostRun::~HostRun() = default;
+
+void HostRun::reset() {
+    m_->active = false;
+    m_->restart = {};
+}
+
+
+void HostRun::enter(const RunFrame& f, const st::RunEnterData& data, RunHost& h) {
+    Impl& m = *m_;
+    m.f = &f;
+    m.h = &h;
+    Impl::ProcEnv pe(m);
+    Impl::DriverEnv de(m, pe);
+    m.d = {};
+    m.p = {};
+    m.msgTime = -1.0f;
+    st::RunActivate(m.d, m.restart, m.mv(), de);
+    st::RunProcInit(m.p, pe);
+    st::RunEnter(m.d, m.p, m.mv(), data, m.frameIn(), de);
+    st::RunProcEnter(m.p, m.mv(), f.now, data, pe);
+    m.active = true;
+    m.update(de, de);
+}
+
+bool HostRun::frame(const RunFrame& f, RunHost& h) {
+    Impl& m = *m_;
+    m.f = &f;
+    m.h = &h;
+    Impl::ProcEnv pe(m);
+    Impl::DriverEnv de(m, pe);
+    m.next = st::RunNext::kNone;
+    if (st::RunTransitions(m.d, de)) {
+        if (m.next == st::RunNext::kNone) throw std::logic_error("HostRun: a transition without a RunHost exit");
+        st::RunExit(m.d, m.next, m.restart, de);
+        st::RunProcExit(m.p, pe);
+        m.active = false;
+        return false;
+    }
+    m.update(de, de);
+    return true;
+}
+
+bool HostRun::active() const { return m_->active; }
+const st::RunDriver& HostRun::driver() const { return m_->d; }
+const st::RunProc& HostRun::proc() const { return m_->p; }
+
+}  // namespace msm2host
