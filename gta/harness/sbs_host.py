@@ -287,7 +287,8 @@ def run(cfg_path: Path) -> None:
             y, last = cam_yaw(), y
             if abs((y - last + 540) % 360 - 180) < 0.02:
                 return y
-        raise RuntimeError(f"camera yaw still moving at {y:.2f} deg")
+        raise RuntimeError(f"camera yaw still moving at {y:.3f} deg ({last:.3f} 10 frames before), Trevor heading "
+                           f"{parse(send('state'))['heading']}")
 
     def ahead(d: float) -> dict:
         return spot_ground(send, parse, cfg["spot"], d)
