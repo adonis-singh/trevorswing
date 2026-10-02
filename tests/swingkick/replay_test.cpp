@@ -9,6 +9,7 @@
 // changed. Not compared: writes to the root component (no dump), the root handle release
 // and the phase sets that end the warp and windup setups (tail calls, invisible to the caller filter; the phase
 // set is applied from the clock dump and checked through the state).
+#include <cstring>
 #include <map>
 
 #include "../zip/zip_common.h"
@@ -322,15 +323,10 @@ struct RecEngine : Engine {
     if (auto* c = pop("sk_animreq")) chk.eq_u32(0x28320e0e, uint32_t(c->pre_regs().rdx), "land clip", frame);
   }
   void BaseExit() override { apply(pop("sk_baseexit")); }
-  // 0x28ce590(graph, 1.0, 0), then the layer restart 0x28cb150(graph, 0), whose listeners can change state
-  // +0x28..+0x37 (handles).
+  // 0x28ce590(graph, 1.0, 0), then the layer restart 0x28cb150(graph, 0).
   void ExitAnim() override {
     SetAnimRate(1.0f);
-    const ts::Call* c = pop("sk_animrestart");
-    if (!c) return;
-    const auto a = c->pre_dump("st"), b = c->post_dump("st");
-    for (size_t i = 0; i < 0x10; ++i)
-      if (a[i] != b[i]) ((uint8_t*)cur)[0x28 + i] = b[i];
+    pop("sk_animrestart");
   }
   void ReleaseCushion() override { pop("sk_cushrel"); }
   void ExitChannel(uint32_t a, uint32_t b) override {
@@ -411,6 +407,9 @@ int main(int argc, char** argv) {
       e.cur = &s;
       Exit(s, e);
       e.finish();
+      // The anim layer handles +0x28..+0x37 belong to the graph's listeners: the layer restart and the root
+      // handle release (a tail call the replay cannot see) rewrite them; the port never touches them.
+      std::memcpy(reinterpret_cast<uint8_t*>(&s) + 0x28, c.post_dump("this").data() + 0x28, 0x10);
       eq_state(chk, s, c.post_dump("this"), c.frame);
       n[2]++;
     }
