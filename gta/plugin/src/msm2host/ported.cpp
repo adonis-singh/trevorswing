@@ -1481,6 +1481,9 @@ private:
     // (0x100010, 0). The launch OnEnters wait for the old state's OnExit (launchEnter).
     bool launchStart(uint32_t flags, uint32_t arg3) {
         launchIn_ = launchFrameIn();
+        answers::LaunchStart a{flags, arg3, *launchIn_.tm, launchIn_.trackerSpeed, launchIn_.frame, {}};
+        std::memcpy(a.input, launchIn_.input, sizeof a.input);
+        answers::put(answers::Kind::LaunchStart, &a, sizeof a);
         const HostLaunch::Start r = launch_.start(flags, arg3, launchIn_, launchHost_);
         if (r == HostLaunch::Start::Other) throw std::runtime_error("point launch TM took a transition the host does not run");
         return r == HostLaunch::Start::Launch;

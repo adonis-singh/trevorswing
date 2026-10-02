@@ -6,11 +6,12 @@
 #include <string>
 #include <vector>
 
+#include "msm2/launch_tm.h"
 #include "msm2/tracker_update.h"
 
 namespace msm2host::answers {
 
-enum class Kind : uint32_t { TrackerUpdate = 1, InitAnim = 2 };
+enum class Kind : uint32_t { TrackerUpdate = 1, InitAnim = 2, LaunchStart = 3 };
 
 constexpr uint32_t kSwingConfigSize = 0x10a0;  // HeroSwingConfig, tracker_update.spec swcfg0/1
 constexpr uint32_t kSetupSize = 0x3c0;         // SwingSetupConfig as dumped (psec8)
@@ -34,6 +35,15 @@ struct InitAnim {
     uint32_t trackerState;
     uint8_t tracker700, chase, indoors;
     float inputAxis;
+};
+
+// TM_TransitionPointLaunch 0x111cb10's inputs (launch.spec tm_pointlaunch: rdx, r8, tm, trk, frame, inp).
+struct LaunchStart {
+    uint32_t flags, arg3;
+    msm2::launch::TmFields tm;  // TM +0x6e0..+0xa30
+    float trackerSpeed;         // tracker +0x328
+    uint32_t frame;             // 0xc10e708
+    uint8_t input[0x320];       // input +0xba80
 };
 
 void open(const std::string& path);

@@ -2,13 +2,15 @@
 // inputs of the same calls in an MSM2 recording of the same pad script (script frame = recording frame -
 // session.json script_start_frame, as gta/harness/sbs_host.py). Tracker update 0xf2f120: the recorded trk_update
 // call of the same script frame. InitAnim 0x132b040: the n-th host call against the n-th recorded call from script
-// frame 0 (the swing may start a frame apart); chase, indoor and axis only where MSM2 asked. tse_game's world is
+// frame 0 (the swing may start a frame apart); chase, indoor and axis only where MSM2 asked. TM_TransitionPointLaunch
+// 0x111cb10: the recorded tm_pointlaunch call of the same script frame. tse_game's world is
 // GTA's, turned onto the MSM2 hero path, so vectors compare as (horizontal length, y). Prints per answer the first
 // script frame it differs on, both values and how many compared frames differ; the first line names the first
 // wiring difference.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <map>
 #include <regex>
@@ -183,6 +185,76 @@ void initAnim(const ts::Recording& rec, uint64_t s0, const std::vector<an::Recor
   rp.print();
 }
 
+// TM_TransitionPointLaunch 0x111cb10: the first host call of each script frame against the recorded tm_pointlaunch
+// call of that frame, over the script frames both runs cover; `called` compares which frames have a call. The hero
+// matrix rows compare as vectors (the position is the world's); the frame counters as the frames since TM +0xa28;
+// the input object by the two prompt slots the transition reads (4 and 0xe: code +0x1c, flags +0x30) and +0xba86.
+void launchStart(const ts::Recording& rec, uint64_t s0, const std::vector<an::Record>& log) {
+  std::map<uint32_t, const an::LaunchStart*> host;
+  for (auto& r : log)
+    if (r.kind == an::Kind::LaunchStart) {
+      if (r.data.size() != sizeof(an::LaunchStart)) tracker_rec::fail("launch start answer size", r.frame);
+      host.emplace(r.frame, reinterpret_cast<const an::LaunchStart*>(r.data.data()));
+    }
+  std::map<uint32_t, ts::Call> msm2;
+  for (auto& c : rec.calls("tm_pointlaunch"))
+    if (c.frame >= s0) msm2.emplace(uint32_t(c.frame - s0), c);
+  const uint32_t end = std::min<uint64_t>(rec.frames.back().index + 1 - s0, log.back().frame + 1);
+  Report rp;
+  struct Run {
+    uint32_t from, to;
+    const char* side;
+    uint32_t flags;
+  };
+  std::vector<Run> only;
+  for (uint32_t s = 0; s < end; s++) {
+    auto h = host.find(s);
+    auto m = msm2.find(s);
+    rp.u("called", s, h != host.end(), m != msm2.end());
+    if ((h == host.end()) != (m == msm2.end())) {
+      const char* side = h != host.end() ? "host" : "msm2";
+      const uint32_t flags = h != host.end() ? h->second->flags : uint32_t(m->second.pre_regs().rdx);
+      if (!only.empty() && only.back().to + 1 == s && only.back().side == side && only.back().flags == flags)
+        only.back().to = s;
+      else
+        only.push_back({s, s, side, flags});
+    }
+    if (h == host.end() || m == msm2.end()) continue;
+    const an::LaunchStart& a = *h->second;
+    const ts::Call& c = m->second;
+    const auto tm = c.pre_dump("tm");
+    const auto inp = c.pre_dump("inp");
+    msm2::launch::TmFields t;
+    std::memcpy(&t, tm.data(), sizeof t);
+    const uint32_t frame = ts::at<uint32_t>(c.pre_dump("frame"), 0);
+    rp.u("flags", s, a.flags, uint32_t(c.pre_regs().rdx));
+    rp.u("arg3", s, a.arg3, uint32_t(c.pre_regs().r8));
+    for (int r = 0; r < 3; r++) {
+      const char* row[] = {"tm hero right", "tm hero up", "tm hero forward"};
+      rp.v(row[r], s, {a.tm.Hero[r][0], a.tm.Hero[r][1], a.tm.Hero[r][2]}, {t.Hero[r][0], t.Hero[r][1], t.Hero[r][2]});
+    }
+    rp.v("tm +0x7a8 vel", s, a.tm.Vel, t.Vel);
+    rp.u("tm +0x7c0", s, a.tm.F7c0, t.F7c0);
+    rp.u("tm +0x7c4", s, a.tm.F7c4, t.F7c4);
+    rp.u("tm +0x7d0", s, a.tm.F7d0, t.F7d0);
+    rp.u("tm +0x7ff", s, a.tm.F7ff, t.F7ff);
+    rp.u("tm +0x800", s, a.tm.F800, t.F800);
+    rp.u("tm +0x801", s, a.tm.F801, t.F801);
+    rp.u("frames since tm +0xa28", s, a.frame - a.tm.LastFrame, frame - t.LastFrame);
+    rp.f("tracker +0x328", s, a.trackerSpeed, ts::at<float>(c.pre_dump("trk"), 0));
+    rp.u("input +0xba86", s, a.input[6], inp[6]);
+    for (uint32_t slot : {4u, 0xeu}) {
+      const uint32_t o = 8 + slot * 0x34;
+      const std::string n = "input slot " + std::to_string(slot);
+      rp.u(n + " code", s, ts::at<uint32_t>(a.input, o + 0x1c), ts::at<uint32_t>(inp, o + 0x1c));
+      rp.u(n + " flags", s, a.input[o + 0x30], inp[o + 0x30]);
+    }
+  }
+  std::printf("TM_TransitionPointLaunch 0x111cb10: %zu host frames, %zu recorded\n", host.size(), msm2.size());
+  rp.print();
+  for (const Run& r : only) std::printf("  called by %s only: script frames %u-%u, flags 0x%x\n", r.side, r.from, r.to, r.flags);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -194,10 +266,11 @@ int main(int argc, char** argv) {
   const uint64_t s0 = scriptStart(dir);
   const std::vector<an::Record> log = an::read(argv[2]);
   const ts::Recording rec = ts::Recording::load(
-      dir, {"trk_update", "fn_132b040", "anim_ia_chase", "anim_ia_indoor", "anim_ia_axis"});
+      dir, {"trk_update", "fn_132b040", "anim_ia_chase", "anim_ia_indoor", "anim_ia_axis", "tm_pointlaunch"});
   std::printf("answer_diff %s (script frame 0 = recording frame %llu), %zu answers\n", dir.c_str(),
               (unsigned long long)s0, log.size());
   tracker(rec, s0, log);
   initAnim(rec, s0, log);
+  launchStart(rec, s0, log);
   return 0;
 }
