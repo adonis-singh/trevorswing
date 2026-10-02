@@ -8,12 +8,12 @@
 // assist component 0xf14c70). The driver post-state, the facing blend
 // global and the displacement and facing of the update message must match MSM2. Calls in situations the host does
 // not enter (moving platform, air combat handle, MSM2's deflector and input-lock volumes) are counted, not compared. Separately counted: whether the
-// host's snapshot (data/gta/tuning/<x>.tsair12) matches the configs and globals MSM2 used on each call. The
+// host's snapshot (data/gta/tuning/<x>.tsair13) matches the configs and globals MSM2 used on each call. The
 // terminal speed is the host's tracker update (port/tracker) run from the value MSM2 read the frame before. Every
 // HeroStateJump entry from Idle, Run or SprintMount's parkour launch without the charge launch must have the anim, vy and
 // gravities of SwingJumpFill over the snapshot's jump configs.
 //
-//   air_host <recordings> <testset> <.tsair12>
+//   air_host <recordings> <testset> <.tsair13>
 #include <cmath>
 #include <cstring>
 #include <deque>

@@ -77,7 +77,7 @@ struct AirTuning {
         alignas(16) uint8_t proc[0x4e8];
     };
     Kind swingJump, jump, fall, launchJump, pointLaunchJump, airTrick, wallJump, overLedge, wallAttach, meleeAir,
-        sprintJump, standJump, perchJump, parkourLaunch, ledgeDown;
+        sprintJump, standJump, perchJump, parkourLaunch, ledgeDown, ledgeHandPlant;
     float stickMin, stickDeadzone, ceilMargin, cfg1fe0;
     msm2::state::FallDiveConfig dive;
     float divePad;
@@ -93,7 +93,7 @@ struct AirTuning {
     msm2::state::SprintMomentumConfig sprintMomentum;  // HeroTraversalConfig +0x1cc0 (SprintJumpMomentum)
     float sprintAngleMax, sprintMoveStart;              // +0x1cd0, +0x1cd4
     alignas(16) uint8_t mover[0x690];
-    // tools/airdive_tuning.py snapshot (.tad next to the .tsair12).
+    // tools/airdive_tuning.py snapshot (.tad next to the .tsair13).
     struct Dive {
         msm2::abilities::SwingFailDiveData cfg;  // HeroTraversalConfig +0x7b0
         uint32_t requestType;  // .data 0xb24286c
