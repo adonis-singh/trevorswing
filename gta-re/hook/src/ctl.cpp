@@ -148,6 +148,7 @@ static std::string handle(const std::string& line) {
     }
     if (cmd == "hold_return") return hook_hold_return();
     if (cmd == "freeze") return hook_freeze();
+    if (cmd == "thaw") return hook_thaw();
     if (cmd == "release") {
         hook_release();
         return "ok";

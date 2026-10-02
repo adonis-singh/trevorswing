@@ -34,12 +34,18 @@ def out_size() -> int:
     return os.path.getsize(CTL / "out.txt")
 
 
-def send(command: str, timeout: float = 30.0) -> str:
-    """Send one command and block until the plugin replies to it. Returns the payload."""
+def post(command: str) -> int:
+    """Send one command without waiting for its reply. Returns its id."""
     cid = next(_ids)
-    pos = out_size()
     with open(CTL / "in.txt", "a") as f:
         f.write(f"{cid} {command}\n")
+    return cid
+
+
+def send(command: str, timeout: float = 30.0) -> str:
+    """Send one command and block until the plugin replies to it. Returns the payload."""
+    pos = out_size()
+    cid = post(command)
     deadline = time.time() + timeout
     while time.time() < deadline:
         lines, pos = out_lines(pos)

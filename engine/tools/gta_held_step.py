@@ -96,7 +96,13 @@ def capture(rec, hook, replay, trigger=None, keep=False):
     else:
         raise RuntimeError(f"{held_hook} still needs pages after {ROUNDS} rounds")
     ctl.send("rec_start", f"{name}/run")
+    # a call that queues RAGE tasks waits for them (the replays run them inline): the game's workers run them
+    tasks = " run inline" in p.stdout
+    if tasks:
+        print("thaw", ctl.send("thaw"), flush=True)
     print("held", held_hook, "at its return", ctl.send("hold_return", timeout=120), flush=True)
+    if tasks:
+        print("freeze", ctl.send("freeze"), flush=True)
     peek_pages(have, set(), post, 0)
     ctl.send("rec_stop")
     if not keep:

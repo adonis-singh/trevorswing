@@ -208,6 +208,14 @@ static volatile DWORD g_held_tid;   // its thread
 static std::string g_hold_memory;        // hook_hold: the held call's thread writes dump_memory there at its entry
 static std::string g_hold_memory_reply;  // dump_memory's reply
 static std::vector<HANDLE> g_frozen;  // hook_freeze: the process's other threads, suspended until hook_release
+
+static size_t thaw() {
+    const size_t n = g_frozen.size();
+    for (HANDLE t : g_frozen) ResumeThread(t), CloseHandle(t);
+    g_frozen.clear();
+    return n;
+}
+
 static Hook* volatile g_hold_ret;          // hook_hold_return: the held call of this hook waits at its return
 static volatile LONG64 g_hold_ret_seq;     // ... the call with this seq
 static volatile LONG64 g_held_ret_seq;     // seq of the call waiting at its return, 0 when none
@@ -614,8 +622,7 @@ std::string hook_hold(const std::string& names, const std::string& memory) {
     if (g_hold_ret) {
         // armed before the call held at its return goes on: the next call of the hooks is held, however soon
         arm();
-        for (HANDLE t : g_frozen) ResumeThread(t), CloseHandle(t);
-        g_frozen.clear();
+        thaw();
         g_hold_ret = nullptr;
         while (g_held_ret_seq) Sleep(1);
     } else {
@@ -641,7 +648,7 @@ std::string hook_hold_return() {
 }
 
 std::string hook_freeze() {
-    if (!g_held_seq) return "err no call held at its entry";
+    if (!g_held_seq && !g_held_ret_seq) return "err no call held";
     if (!g_frozen.empty()) return "err already frozen";
     // no heap allocation while threads are suspended: one of them may hold the heap lock
     g_frozen.reserve(4096);
@@ -665,9 +672,13 @@ std::string hook_freeze() {
     return "ok " + std::to_string(g_frozen.size());
 }
 
+std::string hook_thaw() {
+    if (g_frozen.empty()) return "err not frozen";
+    return "ok " + std::to_string(thaw());
+}
+
 void hook_release() {
-    for (HANDLE t : g_frozen) ResumeThread(t), CloseHandle(t);
-    g_frozen.clear();
+    thaw();
     g_holds = 0;
     g_hold_ret = nullptr;
     while (g_held_seq || g_held_ret_seq) Sleep(1);

@@ -1076,6 +1076,11 @@ class Lifter:
                 E(f"{{ unsigned __int128 n = static_cast<unsigned __int128>(g[2]) << 64 | g[0]; uint64_t dv = "
                   f"{self.iread(i, s)}; g[0] = static_cast<uint64_t>(n / dv); g[2] = static_cast<uint64_t>(n % dv); }}")
                 return
+            if m == "idiv" and bits == 64:
+                E(f"{{ __int128 n = static_cast<__int128>(static_cast<unsigned __int128>(g[2]) << 64 | g[0]); int64_t dv = "
+                  f"static_cast<int64_t>({self.iread(i, s)}); g[0] = static_cast<uint64_t>(static_cast<int64_t>(n / dv));"
+                  f" g[2] = static_cast<uint64_t>(static_cast<int64_t>(n % dv)); }}")
+                return
             if bits != 32:
                 raise SystemExit(f"{m} {bits} at 0x{rva:x}")
             if m == "div":

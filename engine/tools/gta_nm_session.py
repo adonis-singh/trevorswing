@@ -8,8 +8,10 @@ data/recordings/gta/nm_life_<scenario>/<nnn>, the activation as 000. Then it sto
 
 Scenarios (Trevor invincible, wanted level off):
   fall   Trevor dropped 25.5 m (smartFall, catchFall, bodyFoetal, bodyWrithe, bodyRollUp)
-  relax  a pedestrian 3 m in front of Trevor, SET_PED_TO_RAGDOLL type 0 for 1 s
-  car    the pedestrian hit by a driverless car pushed at 12 m/s from 7 m to its side
+  relax  a pedestrian 3 m in front of Trevor, SET_PED_TO_RAGDOLL type 0 for 1 s (no behaviour)
+  car    the pedestrian hit by a driverless car pushed at 12 m/s from 7 m to its side (dynamicBalancer,
+         braceForImpact, staggerFall, balancerCollisionsReaction, bodyRollUp, rollDownStairs, headLook, catchFall,
+         spineTwist, fallOverWall, grab, smartFall)
   shot   the pedestrian shot in the thigh with a pistol (5 damage) from 2 m
 
   python3 engine/tools/gta_nm_session.py <scenario> <tse_nm_replay binary>
@@ -52,6 +54,13 @@ def send(command):
     return reply
 
 
+def post(command):
+    """The trigger's command: its effect can come in the frame that runs it, before the plugin replies, and the hook
+    then holds the game."""
+    print(command, flush=True)
+    gtactl.post(command)
+
+
 def spawn(what, model, p, heading):
     return int(send(f"spawn_{what} {model} {p[0]} {p[1]} {p[2]} {heading}").split("=")[1])
 
@@ -63,20 +72,20 @@ def scenario(name):
     right = (fwd[1], -fwd[0])
     if name == "fall":
         send("ragdoll 1")
-        return lambda: send(f"tp {x} {y} {z + 25.5} {h}")
+        return lambda: post(f"tp {x} {y} {z + 25.5} {h}")
     ped_at = (x + 3 * fwd[0], y + 3 * fwd[1], z)
     ped = spawn("ped", PED_MODEL, ped_at, h + 180)
     ctl.send("wait_frames", "60")
     if name == "relax":
-        return lambda: send(f"native SET_PED_TO_RAGDOLL b i:{ped} i:1000 i:1000 i:0 b:0 b:0 b:0")
+        return lambda: post(f"native SET_PED_TO_RAGDOLL b i:{ped} i:1000 i:1000 i:0 b:0 b:0 b:0")
     if name == "car":
         car = spawn("vehicle", CAR_MODEL, (ped_at[0] + 7 * right[0], ped_at[1] + 7 * right[1], z + 0.5), h + 90)
         ctl.send("wait_frames", "60")
-        return lambda: send(f"native SET_VEHICLE_FORWARD_SPEED v i:{car} f:12")
+        return lambda: post(f"native SET_VEHICLE_FORWARD_SPEED v i:{car} f:12")
     if name == "shot":
         hit = (ped_at[0], ped_at[1], z - 0.4)
         src = (hit[0] + 2 * right[0], hit[1] + 2 * right[1], hit[2])
-        return lambda: send(f"native SHOOT_SINGLE_BULLET_BETWEEN_COORDS v f:{src[0]} f:{src[1]} f:{src[2]} "
+        return lambda: post(f"native SHOOT_SINGLE_BULLET_BETWEEN_COORDS v f:{src[0]} f:{src[1]} f:{src[2]} "
                             f"f:{hit[0]} f:{hit[1]} f:{hit[2]} i:5 b:1 u:{PISTOL} i:0 b:1 b:0 f:-1")
     raise SystemExit(f"unknown scenario {name}")
 

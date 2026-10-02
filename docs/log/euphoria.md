@@ -207,17 +207,31 @@ board 22:14).
   original 0x5e00 (the replay's stubs), translation 0 (locks are no-ops). nm_step's Call.residue lists those 90 lanes;
   residue words outside the call's pages are dropped and residue words are left out of the game diff too. --poison
   1/2/3 on 013: 0 other words.
-- Agent life (08:25 session, gta5): hook `hold a,b,c` holds the next call of any of the hooks (reply names it);
-  tse_nm_replay takes its entry from the recording's last entry record. The session holds the activation, then every
-  nm_post / nm_prestep / nm_step call back to back until the active count is 0: 67 calls (data/recordings/gta/nm_life/
-  000-066), counters consecutive (posts 1-25, pre-steps 638-658, steps 636-655), ~10 frames. The activation frame's
-  posts reached 18 new Euphoria functions (behaviour activations and ticks; 781 -> 799) and 46 RAGE ones in the
-  simulator tree (traces unioned into data/recordings/gta/nm_*/trace.txt, sites in traces/nm_life_0829.icalls).
-- Two findings on the chained run: (1) the pre-step's entry rsp (0x4801cee8) is below the step's (0x4801cf98), so
-  the step translation's dead stack was carried as the pre-step's caller frames (2 words in every second pre-step).
-  --chain-out now takes the game's value on the writing call's dead stack. (2) steps 013/019 write the pool
-  [img+0x4f46398] entry (0x60 B, 0x5a of them from +0x10; allocated by 0x1083640 from Euphoria's 0x2172236) whose
-  first vector's w lane (+0x1c) comes from a stack vector's unwritten lane: game 0x00006fff (Wine's lock frames),
-  original 0x5e00 (the replay's stubs), translation 0 (locks are no-ops). nm_step's Call.residue lists those 90 lanes;
-  residue words outside the call's pages are dropped and residue words are left out of the game diff too. --poison
-  1/2/3 on 013: 0 other words.
+
+## 2026-10-02
+
+- Three more agent lives on gta5b (engine/tools/gta_nm_session.py, triggers sent with gtactl.post because the held
+  main thread cannot reply): relax (SET_PED_TO_RAGDOLL type 0: activation, then idle steps, no behaviour), car (a
+  blista at 12 m/s from 7 m: dynamicBalancer, staggerFall, headLook, braceForImpact, bodyRollUp, rollDownStairs,
+  balancerCollisionsReaction, spineTwist, catchFall, fallOverWall, grab, smartFall; 253 calls) and shot (pistol,
+  5 damage: balancerCollisionsReaction, dynamicBalancer, shot, bodyBalance, headLook, armsWindmillAdaptive,
+  spineTwist, catchFall, animPose tick; pointGun and armsWindmill only activate; 105 calls). The four lives tick 19 of
+  the 32 behaviours. data/recordings/gta/nm_life_{fall,relax,car,shot}.
+- dynamicBalancer queues RAGE tasks (create 0x141e70: name, fn, 0x128 B of parameters to +0x10; node +0x150; enqueue
+  0x141f70; worker run 0x141e20; waits 0x142280 / 0x142360) and waits for them in the same step: with the game's
+  other threads frozen the held step never returns. The hook's `thaw` resumes them for the return of such a call
+  (gta_held_step.py does it when the replay printed "run inline"). Replay and translation run a task when it is
+  queued (the enqueue becomes the worker's 0x141e20 on the node). The task keeps the game's address of its name
+  (lift.sh --global for 0x27d513e, 0x27e839c, 0x27ee747; lift.py makes .rdata leas host copies otherwise).
+- Left out of the game diff (Call.handedOff): the task slot words the game's worker writes, node link +0x150 and its
+  copy +0x80 (slots 0x1f0 B, listed by the free ring 0x2e6f6f0 +0x808). New nm_step residue (stack w lanes, which
+  differ when the task runs on a worker's stack or the lock imports leave other bytes): the support polygon
+  [img+0x4f58c50] w lanes (0x218f912), the probe objects 0x21aded0 adds to the character's lists +0x2160 (+0x2c,
+  0x21afa55; +0xac, 0x21af88e), dynamicBalancer's solve output [beh+0xef8+8] +0x4c (0x21b7905), the pool entries'
+  second vector w lane +0x2c (0x10837cd). --poison 1/2/3 on car 013/037, shot 026/055: 0 other words. --chain-out
+  takes the game's value for residue words too (a carried residue word showed up as a difference in the next call).
+- The car traces' feedback sites reach GTA's NM tasks (0x17276a0, 0x1726c40), whose other paths lead into most of
+  the game (1714 functions, 28 untranslatable). The Euphoria tree is now lifted along the traces (--executed, the
+  nm_* unions plus the simulator's rag_* traces): 601 functions; an untraced path aborts (liftUnreached), so a new
+  behaviour needs a capture and a relift. Simulator tree regenerated on the same traces: rag_step, rag_step_1..4,
+  rag_drop_0..7 and rag_switch translation = original = game.

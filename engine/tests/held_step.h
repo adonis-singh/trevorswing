@@ -19,7 +19,7 @@
 // --serial out: the Call.serial pairs to out ("count flag", hex rvas). --poison seed: only the original, single-stepped
 // with every write of a Call.residue word replaced by a random value from seed, against the original. --chain-out
 // file: the translation's memory after its run to file (mapped pages; the words the original took from stack it had
-// not written and the dead stack below the entry rsp hold post.bin's). --chain file:dir: the translation starts from
+// not written, the Call.residue words and the dead stack below the entry rsp hold post.bin's). --chain file:dir: the translation starts from
 // file (the --chain-out of dir's held call, an earlier call of the same session) in every word the game left alone
 // from dir's post.bin to this pre.bin, so consecutive calls run on the translation's own state.
 // One test per binary: it defines the lift.py runtime hooks (G, liftCode, liftBadTarget, liftUnreached).
@@ -792,8 +792,10 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
 
     const Memory post = loadMemory(dir + "/post.bin");
     if (chainOut) {
-        // a word the original took from stack it had not written holds the game's stack bytes, and the stack below the
-        // entry rsp is dead: the game's value
+        // a word the original took from stack it had not written holds the game's stack bytes, so does a residue word,
+        // and the stack below the entry rsp is dead: the game's value
+        std::set<uint64_t> residueAt;
+        for (auto [a, what] : residueWords) residueAt.insert((uint64_t)mapped(a));
         FILE* f = std::fopen(chainOut, "wb");
         for (auto& [p, bytes] : lifted) {
             Page page{p, 0, {}};
@@ -801,7 +803,8 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
             auto io = orig.find(p), is = otherStack.find(p), ip = post.find(p);
             if (io != orig.end() && is != otherStack.end() && ip != post.end())
                 for (uint32_t o = 0; o < 0x1000; o += 4)
-                    if (dead(p + o) || std::memcmp(io->second.data() + o, is->second.data() + o, 4) != 0)
+                    if (dead(p + o) || residueAt.count(p + o) ||
+                        std::memcmp(io->second.data() + o, is->second.data() + o, 4) != 0)
                         std::memcpy(page.data + o, ip->second.data() + o, 4);
             std::fwrite(&page, sizeof page, 1, f);
         }
