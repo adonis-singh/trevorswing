@@ -363,9 +363,6 @@ def run(cfg_path: Path) -> None:
             if abs(got - pitch) > 1:
                 raise RuntimeError(f"camera pitch {got:.2f} deg, want {pitch:.2f} (rest {rest:.2f})")
         if dist is not None:
-            # the orbit limit does not push the camera out (sbs-20261002-232007: 3.52-3.58 m at limits of 4.43-8.84 m),
-            # so it shortens GTA's far view
-            send("native SET_FOLLOW_PED_CAM_VIEW_MODE v i:2")
             orbit = dist
             for _ in range(6):
                 send(f"cam_orbit {orbit}")
