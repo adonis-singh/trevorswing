@@ -65,7 +65,7 @@ def main(replay):
             raise RuntimeError("no active NM character within 600 frames of the drop")
         frame = 0
         last = {}
-        for name, hook, at in STEPS:
+        for i, (name, hook, at) in enumerate(STEPS):
             if at > frame:
                 ctl.send("wait_frames", str(at - frame))
             frame = at
@@ -75,7 +75,9 @@ def main(replay):
                 for f in ("pre.bin", "base.txt"):
                     shutil.copyfile(last[hook] / f, rec / f)
             print(name, "active characters", active_count(), flush=True)
-            gta_held_step.capture(rec, hook, replay)
+            # the captures of one frame are of consecutive calls: the game stays held between them
+            keep = i + 1 < len(STEPS) and STEPS[i + 1][2] == at
+            gta_held_step.capture(rec, hook, replay, keep=keep)
             last[hook] = rec
         print("state:", gtactl.send("state")[:160], flush=True)
     finally:

@@ -585,8 +585,17 @@ std::vector<Hook*> hooks_snapshot() {
 std::string hook_hold(const std::string& name) {
     for (Hook* h : hooks_snapshot())
         if (h->name == name) {
-            hook_release();
-            g_hold = h;
+            if (g_hold_ret) {
+                // armed before the call held at its return goes on: the next call of h is held, however soon
+                g_hold = h;
+                for (HANDLE t : g_frozen) ResumeThread(t), CloseHandle(t);
+                g_frozen.clear();
+                g_hold_ret = nullptr;
+                while (g_held_ret_seq) Sleep(1);
+            } else {
+                hook_release();
+                g_hold = h;
+            }
             while (!g_held_seq) Sleep(1);
             return "ok " + std::to_string((long long)g_held_seq);
         }

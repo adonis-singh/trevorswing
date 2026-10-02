@@ -9,7 +9,8 @@ call at its return and reads the same pages again (post.bin), recording <rec>/ru
 the hold at the return. The replay's serial job flags (`<replay> --serial`, held_step.h Call.serial) are set in the
 game before the rounds, as the replay sets them, and stay set. <rec> also gets the recording of the held call.
 `trigger` (optional) runs on another thread once the hold is set, for a call that a command has to start and that
-blocks the command's reply until the release (a native)."""
+blocks the command's reply until the release (a native). With `keep` the call stays held at its return and the game
+frozen: the next capture's hold then gets the hook's very next call (consecutive calls)."""
 import struct
 import subprocess
 import sys
@@ -42,7 +43,7 @@ def pages_in(data):
     return {struct.unpack_from("<Q", data, o)[0] for o in range(0, len(data), 16 + 4096)}
 
 
-def capture(rec, hook, replay, trigger=None):
+def capture(rec, hook, replay, trigger=None, keep=False):
     pre, post, miss, base_file = rec / "pre.bin", rec / "post.bin", rec / "missing.txt", rec / "base.txt"
     # the game stops answering after a minute or two on a held main thread: the pages of the last capture in this
     # boot (the same image base) first, with the pages they point to now (objects moved or added since)
@@ -93,7 +94,8 @@ def capture(rec, hook, replay, trigger=None):
     print("held", hook, "at its return", ctl.send("hold_return", timeout=120), flush=True)
     peek_pages(have, set(), post, 0)
     ctl.send("rec_stop")
-    ctl.send("release")
+    if not keep:
+        ctl.send("release")
     if started:
         started.join()
     print(f"{hook}: {len(have)} pages, held {time.monotonic() - held:.1f} s", flush=True)

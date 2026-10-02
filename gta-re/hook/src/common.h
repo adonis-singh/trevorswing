@@ -68,7 +68,8 @@ void hooks_init();  // called once from DLL init, before the control channel sta
 int load_spec(const std::string& path);  // installs hooks; returns number of new hooks
 std::vector<Hook*> hooks_snapshot();
 // The hook's next recorded call (its next call when no recording runs) waits in its entry, after its pre dumps, until
-// hook_release; hook_hold returns "ok <seq>" once that call waits.
+// hook_release; hook_hold returns "ok <seq>" once that call waits. A call held at its return goes on (with the frozen
+// threads) only after the hold is set, so the hold gets the hook's very next call.
 std::string hook_hold(const std::string& name);
 // The call held in its entry runs to its return and waits there, after its post dumps, until hook_release.
 std::string hook_hold_return();
