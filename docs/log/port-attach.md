@@ -431,3 +431,14 @@ RangedEntry wiring: HostLedgeGrab::transition takes a LedgeWallRun (TM +0x610), 
 HostWallRun::requestLedge and enters through enterLedge (GrabExit::WallRun). TransitionLedgeGrab calls it only for
 paths with flag 9 (InteractType 4); no LS path kind sets it (gen_ledgepaths.py KIND flags), so LS never reaches it.
 tse_game rt140 421 frames byte-identical to head; mingw builds.
+
+## 10-02 12:45 ScaledLedge / SprintMount jump down
+
+ScaledLedgeExits::jumpDown and SprintMount Tm320 (new SprintMountHost::jumpDown, {0, dir, 0, dist, 0, b19, b1a})
+go through Ported::jumpDownFromLedge (TM +0x320 0x1113f00 over the one jumpDownWorld(), also used by the pivot and
+the ground free run) to downEnter: pivot, dismount, or the dive-off (TransitionGroundJump from 0x1113f00 over 5 m,
+which used to leave downEnter without a request). Offline search (data/scratch/attach-port/jumpdown/search.py, 90
+roof-edge starts, RT held, head 430aabb2 vs branch): same results apart from p1593_b, where head aborts on the
+missing jump type 9 and the branch's SprintMount leaves at 112 in a run jump (8.5 m/s forward, 5.8 up) and lands
+at 145. Both builds abort on p1785_b/p2063_b (jump camera +0x368) and on four type 9 starts. Sheet
+data/scratch/attach-port/jumpdown/sheet.jpg.
