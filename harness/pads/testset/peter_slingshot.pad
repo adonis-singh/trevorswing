@@ -1,9 +1,10 @@
-# Peter (save peter_tower): peter_fall_rt140's opening (camera turn, A + stick at script frame 90 off the roof edge,
-# Fall onto the lower roof at ~150) with the stick released at 140 and no RT, stands, then a ground slingshot as in
+# Peter (save peter_tower): peter_fall_rt140's opening without its camera turn (the turn's end yaw follows MSM2's
+# frame rate; without it the takeoff is camera + stick from the start), A + stick at script frame 90 off the roof
+# edge, the stick released at 140, a fall to the street, stands, then a ground slingshot as in
 # abilities_ground (hold LT, add A for 90 frames, release A), launch and fall: the Peter slingshot side-by-side.
 # frames buttons lt rt lx ly rx ry
 20 - 0 0 0 0 0 0
-60 - 0 0 0 0 32767 0
+60 - 0 0 0 0 0 0
 10 - 0 0 0 0 0 0
 8 A 0 0 14000 32767 0 0
 42 - 0 0 14000 32767 0 0
