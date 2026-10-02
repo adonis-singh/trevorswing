@@ -89,6 +89,7 @@ class CameraTargetCalls;
 class CameraWorld;
 class HostCamera;
 class SwingAnim;
+class WebRopes;
 
 // 0x2c82a80(0xc0b28b0): MSM2's frame rate for its mode +0x2c, which is 0 (30 fps) in every recording.
 constexpr float kMsm2FrameRate = 30.0f;
@@ -143,6 +144,7 @@ struct WallRunFrame {
     msm2::mover::MoverStandard* mover;  // the hero's MoverStandard ([cache+0xf8]); the states write its +0x77c
     bool swinging;            // the hero's state is HeroStateSwing
     Vec3 swingAnchor;         // its Swing_WorldAttachA 0x1339490 while swinging
+    WebRopes* webs;           // [cache+0x2e8] Hero::HeroRopeManager
 };
 
 // 0x119e1c0 / 0x119e210: the hero mover's +0x77c 0xa0 (bit 5 stops its gravity vf22), set by the processor base
@@ -275,7 +277,6 @@ public:
     bool cornerSling() const;    // in HeroStateWallRunCornerSling
     bool topMount() const;       // in HeroStateWallRunTopMount
     bool rangedEntry() const;    // in HeroStateWallRunRangedEntry
-    WebLine line(int hand) const;  // the sub-state's web line from hand 0 (left) / 1 (right): corners, AnimTo, Leap, RangedEntry, the jump
     const msm2::WallRunMove& driver() const;
     const msm2::wallrun::WallRunJumpLocal& jumpDriver() const;
     const HostWallHunter& hunter() const;

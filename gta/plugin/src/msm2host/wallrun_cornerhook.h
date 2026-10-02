@@ -36,6 +36,8 @@ public:
 
 // CornerHook / CornerSling CameraHint 0x105fce0(cm, &out, 0, &hint): the hint is a CameraSettleDesc for slot 0.
 void CornerCameraHint(HostCamera& cam, const msm2::wallrun::WallRunCornerCameraHint& hint, double time);
+// The corner states' web line config: HeroSwingConfig +0x7d8 WallRunCornerRopeConfig.
+constexpr uint32_t kCornerRopeConfig = 0x7d8;
 
 class HostWallRunCornerHook {
 public:
@@ -53,7 +55,6 @@ public:
     void motion(WallRunCornerHost& h);
     void batch(WallRunCornerHost& h);
     bool active() const;
-    WebLine line(int hand) const;  // the web line at the corner when it is in hand 0 (left) / 1 (right)
 
 private:
     struct Impl;

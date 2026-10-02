@@ -57,11 +57,18 @@ public:
     };
     // Hero vf10 0x10e9550: the manager update, after the frame's calls.
     void update(const Hand (&hands)[2], float dt);
+    // f(rope) for each live rope.
+    template <class F>
+    void forEachLive(F&& f) const {
+        for (const msm2::webline::Rope& r : ropes())
+            if ((r.flags & 1) && r.kind != 0) f(r);
+    }
     // f(points, count) for each live rope's polyline (MSM2 world).
     template <class F>
     void forEach(F&& f) const {
-        for (const msm2::webline::Rope& r : ropes())
-            if ((r.flags & 1) && r.kind != 0 && r.count >= 2) f(r.pts, uint32_t(r.count));
+        forEachLive([&](const msm2::webline::Rope& r) {
+            if (r.count >= 2) f(r.pts, uint32_t(r.count));
+        });
     }
 
 private:

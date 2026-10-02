@@ -57,7 +57,6 @@ public:
     // 0xf56fe0's basis while in the Leap: 0x1344d50 and 0x13452c0 on the processor, then its target wall normal.
     Vec3 probeNormal(WallRunLeapHost& h);
     bool active() const;
-    WebLine line(int hand) const;  // its web line from hand 0 (left) / 1 (right)
 
 private:
     struct Impl;

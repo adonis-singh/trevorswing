@@ -16,6 +16,7 @@
 #include "swing_anim_graph.h"
 #include "traversal.h"
 #include "wallprobe.h"
+#include "webropes.h"
 
 namespace msm2host {
 
@@ -47,7 +48,6 @@ struct HostWallRunRangedEntry::Impl final : wr::WallRunLedgeTransitionCalls,
     std::vector<RayHit> hits;  // the transition's sweep hits by id - 1
     bool requested = false;
     bool on = false;
-    WebLine lines[2]{};
     // OnEnter's callbacks 0x1347190 / 0x13471c0 see the graph advances after OnEnter, so the events of the entry
     // frame's advance are not delivered.
     bool events = false, eventsLive = false;
@@ -167,15 +167,9 @@ struct HostWallRunRangedEntry::Impl final : wr::WallRunLedgeTransitionCalls,
     Vec3 FrameRootTranslation() override { return anim.frameRoot(clip()).t; }
     void Move(const Vec3& disp, const Vec3& facing, bool) override { h->MoverMove(disp, facing); }
     bool WebLines() override { return true; }
-    void StartLine(uint32_t* line, int hand) override {
-        *line = uint32_t(hand) + 1;
-        lines[hand] = {};
-    }
-    void AimLine(uint32_t line, uint32_t, const Vec3& point) override { lines[line - 1] = {true, point}; }
-    void ReleaseLine(uint32_t* line) override {
-        lines[*line - 1] = {};
-        *line = 0;
-    }
+    void StartLine(uint32_t* line, int hand) override { f().webs->acquire(line, 3, hand, 0, 0, 0); }
+    void AimLine(uint32_t line, uint32_t entity, const Vec3& point) override { f().webs->farEntity(line, entity, point, false); }
+    void ReleaseLine(uint32_t* line) override { f().webs->release(line, false, false); }
 
     // WallRunRangedEntryLocalCalls
     void CameraEnter() override { f().heroCamera->targetMode(1, 2); }
@@ -205,7 +199,6 @@ void HostWallRunRangedEntry::reset() {
     m.reentry.reset();
     m.requested = false;
     m.on = false;
-    m.lines[0] = m.lines[1] = {};
     m.events = m.eventsLive = false;
 }
 
@@ -262,6 +255,5 @@ void HostWallRunRangedEntry::batch(WallRunCornerHost& h) {
 }
 
 bool HostWallRunRangedEntry::active() const { return m_->on; }
-WebLine HostWallRunRangedEntry::line(int hand) const { return m_->lines[hand]; }
 
 }  // namespace msm2host

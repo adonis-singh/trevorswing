@@ -22,6 +22,7 @@
 #include "wallrun_rangedentry.h"
 #include "wallrun_leap.h"
 #include "wallrun_topmount.h"
+#include "webropes.h"
 
 namespace msm2host {
 
@@ -153,8 +154,6 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     alignas(16) wr::WallRunJumpRemote jp{};
     bool on = false;
     bool jumping = false;
-    // HeroStateWallRunJump's effects [cache+0x2e8] are web lines: handle = variant (the hand) + 1.
-    WebLine jumpLines[2]{};
     bool jumpEvents = false, jumpEventsLive = false;
     double enterTime = 0;
     // This call's frame and host.
@@ -701,15 +700,10 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         r = predictor.result();
     }
     bool HasEffects() override { return true; }
-    void StopEffect(uint32_t* h) override {
-        if (*h) jumpLines[*h - 1] = {};
-        *h = 0;
-    }
-    void StartEffect(uint32_t* h, uint8_t variant) override {
-        *h = uint32_t(variant) + 1;
-        jumpLines[variant] = {};
-    }
-    void PlaceEffect(uint32_t h, uint32_t, const Vec3& p) override { jumpLines[h - 1] = {true, p}; }
+    // The effects are web lines.
+    void StopEffect(uint32_t* h) override { f->webs->release(h, false, false); }
+    void StartEffect(uint32_t* h, uint8_t variant) override { f->webs->acquire(h, 3, variant, 0, 0, 0); }
+    void PlaceEffect(uint32_t h, uint32_t entity, const Vec3& p) override { f->webs->farEntity(h, entity, p, false); }
 
     void enterJump() {
         jumping = true;
@@ -1020,7 +1014,6 @@ void HostWallRun::reset() {
     m.mover = m.t->mover;
     m.on = false;
     m.jumping = false;
-    m.jumpLines[0] = m.jumpLines[1] = {};
     m.jumpEvents = m.jumpEventsLive = false;
     m.toLedge = false;
     // No recording enters HeroStateWallRunIdle: its driver and processor bases (to +0x1d8 / +0x184) are the jump's,
@@ -1483,16 +1476,6 @@ bool HostWallRun::leaping() const { return m_->leap.active(); }
 bool HostWallRun::cornerHook() const { return m_->cornerHook.active(); }
 bool HostWallRun::cornerSling() const { return m_->cornerSling.active(); }
 bool HostWallRun::rangedEntry() const { return m_->rangedEntry.active(); }
-WebLine HostWallRun::line(int hand) const {
-    const Impl& m = *m_;
-    if (m.cornerSling.active()) return m.cornerSling.line(hand);
-    if (m.cornerHook.active()) return m.cornerHook.line(hand);
-    if (m.animTo.active()) return m.animTo.line(hand);
-    if (m.leap.active()) return m.leap.line(hand);
-    if (m.rangedEntry.active()) return m.rangedEntry.line(hand);
-    if (m.jumping) return m.jumpLines[hand];
-    return {};
-}
 bool HostWallRun::topMount() const { return m_->topMount.active(); }
 const WallRunMove& HostWallRun::driver() const { return m_->d; }
 const wr::WallRunJumpLocal& HostWallRun::jumpDriver() const { return m_->jd; }

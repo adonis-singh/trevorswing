@@ -7,6 +7,7 @@
 #include "msm2/animgraph.h"
 #include "ported.h"
 #include "swing_anim_graph.h"
+#include "webropes.h"
 
 namespace msm2host {
 
@@ -32,8 +33,6 @@ struct HostWallRunLeap::Impl final : wr::WallRunLeapTransitionCalls, wr::WallRun
     ag::Graph::Event found{};  // the last FindWingsuit entry
     bool requested = false;
     bool on = false;
-    // The web line system [cache+0x2e8]: the leap's lines, id hand + 1.
-    WebLine lines[2]{};
 
     Impl(SwingAnim& a, const WallRunTuning& tuning) : anim(a), graph(a.heroGraph()), t(tuning) {}
 
@@ -125,16 +124,9 @@ struct HostWallRunLeap::Impl final : wr::WallRunLeapTransitionCalls, wr::WallRun
         return v;
     }
     bool HasWebLines() override { return true; }
-    bool LineStart(uint32_t* id, uint32_t hand) override {
-        *id = hand + 1;
-        lines[hand] = {};
-        return true;
-    }
-    void LineTarget(uint32_t id, uint32_t, const Vec3& p) override { lines[id - 1] = {true, p}; }
-    void LineRelease(uint32_t* id) override {
-        if (*id) lines[*id - 1] = {};
-        *id = 0;
-    }
+    bool LineStart(uint32_t* id, uint32_t hand) override { return f().webs->acquire(id, 3, int32_t(hand), 0, 0, 0); }
+    void LineTarget(uint32_t id, uint32_t entity, const Vec3& p) override { f().webs->farEntity(id, entity, p, false); }
+    void LineRelease(uint32_t* id) override { f().webs->release(id, false, false); }
     float FrameRate() override { return kMsm2FrameRate; }
 
     // WallRunLeapLocalCalls
@@ -159,7 +151,6 @@ void HostWallRunLeap::reset() {
     std::memcpy(&m.p, &m.t.jumpProc, offsetof(wr::WallRunLeap, hero_handle));
     m.requested = false;
     m.on = false;
-    m.lines[0] = m.lines[1] = {};
 }
 
 bool HostWallRunLeap::request(WallRunLeapHost& h) {
@@ -214,7 +205,5 @@ Vec3 HostWallRunLeap::probeNormal(WallRunLeapHost& h) {
 }
 
 bool HostWallRunLeap::active() const { return m_->on; }
-
-WebLine HostWallRunLeap::line(int hand) const { return m_->lines[hand]; }
 
 }  // namespace msm2host

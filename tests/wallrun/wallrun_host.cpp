@@ -24,7 +24,7 @@
 // and back into the wall run. An eleventh runs along a face to its side edge 8 m away and pushes the stick into the
 // face as the wall ends: HeroStateWallRunCornerSling swings the hero around the corner and jumps.
 // Usage: wallrun_host <tuning .tswr7> <buttons .tbc> <box ledge .tslp> <overhang ledge .tslp> <low ledge .tslp>
-//        <hero graph dir>
+//        <hero graph dir> <camera .tct4> <high_swings.tst> <webline.tswl>
 //        (the ledge files from tests/wallrun/gen_box_ledge.py, the graph from data/anim/graph)
 #include <stdexcept>
 #include <string>
@@ -34,6 +34,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <vector>
 
 #include "camera.h"
@@ -45,6 +46,7 @@
 #include "recording.h"
 #include "swing_anim_graph.h"
 #include "wallrun.h"
+#include "webropes.h"
 
 using namespace msm2host;
 namespace st = msm2::state;
@@ -111,6 +113,29 @@ private:
 const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 3, -6, 1}}};
 
 HeroCamera* heroCamera = nullptr;
+
+// The hero's web lines, new for each flight: HeroSwingConfig from the .tst and the sway tuning.
+const uint8_t* swingConfig = nullptr;
+const char* weblinePath = nullptr;
+std::unique_ptr<WebRopes> webs;
+void newWebs(msm2::ledge::RefLookup& ledges) { webs = std::make_unique<WebRopes>(swingConfig, weblinePath, ledges); }
+
+// The frame's rope update from hands 0.3 m either side of the hero's chest, then each shot (not released or
+// retracting) rope's frame and far end by its hand slot.
+void webFrame(const Vec3& pos, const Vec3& move, float dt, int (&frames)[2], Vec3 (&end)[2]) {
+  webs->hero(pos, move);
+  WebRopes::Hand hands[2];
+  for (int i = 0; i < 2; i++) {
+    const Vec3 p = pos + Vec3{i ? 0.3f : -0.3f, 1.4f, 0.0f};
+    hands[i] = {p, p, p};
+  }
+  webs->update(hands, dt);
+  webs->forEachLive([&](const msm2::webline::Rope& r) {
+    if (r.flags & 0x22) return;
+    frames[r.slot]++;
+    end[r.slot] = r.far_local;
+  });
+}
 
 // kCamera turned by `deg` about y, positive towards +x.
 Mat4 cameraYawed(float deg) {
@@ -276,7 +301,7 @@ struct Run {
   bool slingReentered = false;
   Vec3 slingEntry{}, slingExit{}, slingFacing{};
   float slingSpeed = 0;  // the horizontal mover speed at its entry
-  // The sub-states' web lines (HostWallRun::line) per hand: frames drawn, world end on the last of them.
+  // The hero's shot web lines (WebRopes) per hand slot: frames drawn, world end on the last of them.
   int lineFrames[2] = {};
   Vec3 lineEnd[2]{};
   int huntOk = 0;  // frames with the probe's jump hunt ok
@@ -320,6 +345,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
   const float dt = 1.0f / 30.0f;
   double now = 100.0;
   Run r;
+  newWebs(lw);
   heroCamera->place(ih.cam, heroMatrix(pos, fwd), now);
   for (int i = 0; i < 600; i++) {
     now += dt, inputNow += dt;
@@ -362,7 +388,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     heroCamera->hero = hero;
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), ih.cam, &tm, &input, &ih, &lh,
                    &heroCamera->cam, heroCamera, &heroCamera->world, &heroCamera->mover,
-                   s.swinging && r.startFrame < 0, s.anchor};
+                   s.swinging && r.startFrame < 0, s.anchor, webs.get()};
     bool moving = false;
     const bool wasJumping = wr.jumping(), wasIdle = wr.idle(), wasAnimTo = wr.animToWallRun(), wasLeap = wr.leaping(),
                wasCorner = wr.cornerHook(), wasTopMount = wr.topMount(), wasAnimEntry = wr.animEntry(),
@@ -415,8 +441,6 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
       r.slingSpeed = std::sqrt(vel.x * vel.x + vel.z * vel.z);
     if (wasSling && !wr.cornerSling()) r.slingReentered = wr.active(), r.slingExit = pos, r.slingFacing = fwd;
     r.slingFrames += wr.cornerSling();
-    for (int hand = 0; hand < 2; hand++)
-      if (const WebLine l = wr.line(hand); l.on) r.lineFrames[hand]++, r.lineEnd[hand] = l.anchor;
     if (wr.topMount() && !wasTopMount && r.topMountFrame < 0)
       r.topMountFrame = i, r.topMountClip = anim.heroGraph().Current(0)->cls->hash();
     if (wasTopMount && !wr.topMount()) r.topMountExit = pos;
@@ -457,6 +481,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
       if (pos.z > -0.4f) pos.z = -0.4f, vel.z = 0.0f;
       if (pos.y < 0.0f) pos.y = 0.0f, vel.y = 0.0f;
     }
+    webFrame(pos, vel * dt, dt, r.lineFrames, r.lineEnd);
     wr.probeFrame(f);
     r.huntOk += wr.active() && wr.probe().state().hunt.ok;
     if (wr.active()) r.clearMax = std::fmax(r.clearMax, wr.probe().state().clearRaw);
@@ -500,6 +525,7 @@ RangedRun ranged(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& i
   const float dt = 1.0f / 30.0f;
   double now = 100.0;
   RangedRun r;
+  newWebs(lw);
   heroCamera->place(ih.cam, heroMatrix(pos, fwd), now);
   for (int i = 0; i < 300 && (r.exitFrame < 0 || i < r.exitFrame + 10); i++) {
     now += dt, inputNow += dt;
@@ -528,7 +554,7 @@ RangedRun ranged(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& i
 
     heroCamera->hero = hero;
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), ih.cam, &tm, &input, &ih, &lh,
-                   &heroCamera->cam, heroCamera, &heroCamera->world, &heroCamera->mover, false, {}};
+                   &heroCamera->cam, heroCamera, &heroCamera->world, &heroCamera->mover, false, {}, webs.get()};
     bool moving = false;
     if (i == 0) {
       r.requested = wr.requestLedge(e, 0.35f, 1.0f, false, f, h);
@@ -551,8 +577,6 @@ RangedRun ranged(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& i
     if (moving) {
       const HostWallRun::Motion m = wr.motion(f, h);
       wr.batch(f, h);
-      for (int hand = 0; hand < 2; hand++)
-        if (const WebLine l = wr.line(hand); l.on) r.lineFrames[hand]++, r.lineEnd[hand] = l.anchor;
       pos = pos + m.disp;
       vel = m.disp * (1.0f / dt);
       fwd = m.facing;
@@ -560,6 +584,7 @@ RangedRun ranged(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& i
       if (r.exitFrame < 0) r.exitFrame = i, r.exitPos = pos;
       break;
     }
+    webFrame(pos, vel * dt, dt, r.lineFrames, r.lineEnd);
     wr.probeFrame(f);
   }
   return r;
@@ -599,6 +624,9 @@ CrawlRun crawl(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, t
   CrawlRun r;
   heroCamera->place(ih.cam, heroMatrix(pos, {0, 0, 1}), now);
   int toWallRun = 0;
+  newWebs(lw);
+  int crawlLineFrames[2] = {};
+  Vec3 crawlLineEnd[2]{};
   for (int i = 0; i < 120; i++) {
     now += dt, inputNow += dt;
     input.frame(RawPad{0, 0, 255, 0, 32767, 0, 0}, inputNow, dt);
@@ -623,7 +651,7 @@ CrawlRun crawl(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, t
     msm2::ledge::HunterFrame(lh, pos, {0, 1, 0}, lw, lw);
     heroCamera->hero = hero;
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, 8.0f, kCamera, &tm, &input, &ih, &lh, &heroCamera->cam, heroCamera,
-                   &heroCamera->world, &heroCamera->mover, false, {}};
+                   &heroCamera->world, &heroCamera->mover, false, {}, webs.get()};
 
     if (r.requestFrame < 0) {
       if (wr.requestFromCrawl({0, 0, 1}, corner, f, h, &r.q)) {
@@ -651,6 +679,7 @@ CrawlRun crawl(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, t
       r.topY = std::fmax(r.topY, pos.y);
       r.maxZ = std::fmax(r.maxZ, pos.z);
     }
+    webFrame(pos, vel * dt, dt, crawlLineFrames, crawlLineEnd);
     wr.probeFrame(f);
   }
   return r;
@@ -663,11 +692,16 @@ int main(int argc, char** argv) {
   ts::Checker k{"wallrun host"};
   BoxWorld boxes;
   boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, {{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
-  if (argc != 8) {
+  if (argc != 10) {
     std::fprintf(stderr, "usage: wallrun_host wallrun.tswr7 buttons.tbc box.tslp overhang.tslp low.tslp "
-                         "(tests/wallrun/gen_box_ledge.py) graph_dir camera.tct4\n");
+                         "(tests/wallrun/gen_box_ledge.py) graph_dir camera.tct4 high_swings.tst webline.tswl\n");
     return 2;
   }
+  const std::vector<char> tst = readFile(argv[8]);
+  if (tst.size() < 8 + 0x780 + 0x10a0 || std::memcmp(tst.data(), "TSTUNE02", 8) != 0)
+    throw std::runtime_error(std::string("not a TSTUNE02 tuning file: ") + argv[8]);
+  swingConfig = reinterpret_cast<const uint8_t*>(tst.data()) + 8 + 0x780;  // after the magic and the tracker
+  weblinePath = argv[9];
   const CameraTuning camTuning = loadCameraTuning(argv[7]);
   HeroCamera camera(camTuning);
   heroCamera = &camera;

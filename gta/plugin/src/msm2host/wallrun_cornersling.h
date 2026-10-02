@@ -39,7 +39,6 @@ public:
     void motion(WallRunCornerHost& h);
     void batch(WallRunCornerHost& h);
     bool active() const;
-    WebLine line(int hand) const;  // the web line at the corner when it is in hand 0 (left) / 1 (right)
 
 private:
     struct Impl;

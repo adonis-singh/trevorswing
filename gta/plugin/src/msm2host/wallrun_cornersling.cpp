@@ -11,6 +11,7 @@
 #include "graph_facing.h"
 #include "msm2/animgraph.h"
 #include "ported.h"
+#include "webropes.h"
 
 namespace msm2host {
 
@@ -42,9 +43,6 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
     Vec3 stick{};
     bool requested = false;
     bool on = false;
-    // The web line at the corner ([cache+0x2e8]): one at a time, so its id is 1; its hand and world end.
-    WebLine line{};
-    bool lineRight = false;
     bool scheduled = false;  // the driver's camera batch, until its Unschedule
 
     Impl(SwingAnim& a, const WallRunTuning& tuning) : anim(a), graph(a.heroGraph()), t(tuning) {}
@@ -107,15 +105,10 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
     bool HasWebLines() override { return true; }
     bool HasCache80() override { return true; }
     void LineStart(uint32_t* id, bool right) override {
-        *id = 1;
-        lineRight = right;
-        line = {};
+        f().webs->acquire(id, 1, right, f().webs->config(kCornerRopeConfig), 0, 0);
     }
-    void LineTarget(uint32_t, uint32_t, const Vec3& p) override { line = {true, p}; }
-    void LineRelease(uint32_t* id) override {
-        *id = 0;
-        line = {};
-    }
+    void LineTarget(uint32_t id, uint32_t handle, const Vec3& p) override { f().webs->farEntity(id, handle, p, false); }
+    void LineRelease(uint32_t* id) override { f().webs->release(id, false, false); }
     const Mat4* ActorMatrix() override { return &f().hero; }
     Vec3 GraphVelocity() override { return anim.frameRoot(clip()).t; }
     uint8_t Facing(Vec3* fwd, const wr::FacingRequest& r) override {
@@ -159,7 +152,6 @@ void HostWallRunCornerSling::reset() {
     m.d = {};
     std::memcpy(&m.d, &m.t.jumpDrv, offsetof(wr::WallRunCornerSlingLocal, wall_handle));
     m.p = {};
-    m.line = {};
     std::memcpy(&m.p, &m.t.jumpProc, offsetof(wr::WallRunCornerSling, wall_handle));
     m.requested = false;
     m.on = false;
@@ -216,7 +208,5 @@ void HostWallRunCornerSling::batch(WallRunCornerHost& h) {
 }
 
 bool HostWallRunCornerSling::active() const { return m_->on; }
-
-WebLine HostWallRunCornerSling::line(int hand) const { return m_->lineRight == (hand == 1) ? m_->line : WebLine{}; }
 
 }  // namespace msm2host

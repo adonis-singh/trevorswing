@@ -11,6 +11,7 @@
 #include "msm2/animgraph.h"
 #include "ported.h"
 #include "swing_anim_graph.h"
+#include "webropes.h"
 
 namespace msm2host {
 
@@ -49,8 +50,6 @@ struct HostWallRunAnimTo::Impl final : wr::WallRunAnimToTransitionCalls,
     };
     std::map<uint32_t, Line> read, issued;
     uint32_t nextRay = 1;
-    // The web line system [cache+0x2e8] (id 1): this state's lines, handle hand + 1.
-    WebLine lines[2]{};
     // OnEnter's callback 0x142b8a0 for the two web line events. It sees the graph advances after OnEnter, so the
     // events of the entry frame's motion (the advance before) are not delivered.
     bool events = false, eventsLive = false;
@@ -144,19 +143,14 @@ struct HostWallRunAnimTo::Impl final : wr::WallRunAnimToTransitionCalls,
             if (e.ev->type == kStartWebLine || e.ev->type == kStopWebLine)
                 wr::AnimToEvent(p, e.ev->type, WebLineHandOf(*e.ev));
     }
-    const void* LineCache() override { return lines; }
+    // [cache+0x2e8] is the hero's WebRopes, component id 1.
+    const void* LineCache() override { return f().webs; }
     uint32_t LineComponentId(const void*) override { return 1; }
     void LinePrepare(const void*) override {}  // 0x10ebfb0 clears the system's +0x620..+0x628, not kept here
-    const void* LineById(uint32_t id) override { return id == 1 ? lines : nullptr; }
-    void LineStart(const void*, uint32_t* h, bool hand) override {
-        *h = uint32_t(hand) + 1;
-        lines[hand] = {};
-    }
-    void LineTarget(const void*, uint32_t h, const Vec3& at) override { lines[h - 1] = {true, at}; }
-    void LineRelease(const void*, uint32_t* h) override {
-        if (*h) lines[*h - 1] = {};
-        *h = 0;
-    }
+    const void* LineById(uint32_t id) override { return id == 1 ? f().webs : nullptr; }
+    void LineStart(const void*, uint32_t* h, bool hand) override { f().webs->acquire(h, 3, hand, 0, 0, 0); }
+    void LineTarget(const void*, uint32_t h, const Vec3& at) override { f().webs->farPoint(h, at); }
+    void LineRelease(const void*, uint32_t* h) override { f().webs->release(h, false, false); }
     float JointHeight(uint32_t joint) override { return anim.jointPosition(clip(), joint).y; }
     bool RaysDone(const uint32_t* handles) override {
         for (int i = 0; i < 3; ++i)
@@ -278,7 +272,6 @@ void HostWallRunAnimTo::reset() {
     m.on = false;
     m.cameraEvent = false;
     m.curveHandle = 0;
-    m.lines[0] = m.lines[1] = {};
     m.events = m.eventsLive = false;
     m.read.clear();
     m.issued.clear();
@@ -339,7 +332,5 @@ void HostWallRunAnimTo::batch(WallRunAnimToHost& h) {
 }
 
 bool HostWallRunAnimTo::active() const { return m_->on; }
-
-WebLine HostWallRunAnimTo::line(int hand) const { return m_->lines[hand]; }
 
 }  // namespace msm2host

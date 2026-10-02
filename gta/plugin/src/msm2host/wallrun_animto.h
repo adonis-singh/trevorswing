@@ -68,7 +68,6 @@ public:
     // Batch 2 and batch B: the processor's and the driver's frames, then the camera event.
     void batch(WallRunAnimToHost& h);
     bool active() const;
-    WebLine line(int hand) const;  // its web line from hand 0 (left) / 1 (right)
 
 private:
     struct Impl;
