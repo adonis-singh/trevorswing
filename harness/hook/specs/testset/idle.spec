@@ -8,7 +8,7 @@
 # mover turn and velocity, the Update message calls and the 0x1a0 toggles. Time in state / phase are
 # ground_move.spec's gm_timestate / gm_timephase. idle_flavor / idle_flavorovr are the HeroFlavorAnimConfig blocks
 # (SharedHeroConfig +0xd60: FidgetData +0x8, LandData +0x20) and the hero's override that Idle's vf29 and the
-# run-landing limits 0x144c000 read.
+# run-landing limits 0x144c000 read. idle_pupdate is the processor's update vf20, for its place in the frame.
 hook idle_dreset 1363310
   pre  regs
   pre  drv    rcx 0x180
@@ -86,6 +86,10 @@ hook idle_penter 1360320
   pre  mover  [[rcx+0xf0]+0xf8] 0x780
   post proc   @rcx 0x170
 hook idle_pexit 1360860
+  pre  regs
+  pre  proc   rcx 0x170
+  post proc   @rcx 0x170
+hook idle_pupdate 1360910
   pre  regs
   pre  proc   rcx 0x170
   post proc   @rcx 0x170
