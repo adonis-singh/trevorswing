@@ -266,3 +266,8 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
 - Street fix in GTA: the warm-up pass crawled and turned to a wall run at 3922 with z 46.07, 46.01, 45.95, 46.01 (no drop). The marked street pass has no crawl (swing, wall run 77, jump, swing, release).
 - Warm-up street (not shown): after the crawl, ~20 bounces of wall_run 1 frame / jump ~12 frames, then one-frame hand-backs and ground jumps: A held against the wall.
 - air_zip hand-back at 6828 at vz -52.5: Trevor stands upright ~0.2 s, then drops into land_tocrouch (data/scratch/gta-host/d34/landing_seq.png, every 3rd video frame 1452-1523).
+
+## 10-02 17:50 land clip cut-in, demo35
+- The upright ~0.2 s after a grounded hand-back: CLEAR_PED_TASKS_IMMEDIATELY (cc52a434) puts the ped in GTA's idle pose and land_tocrouch blended in from it over 0.25 s. The clip is at the impact on frame 0 (pelvis 0.83 m over the ground) and crouched by frame 2 (30 fps). 17b4bcae cuts it in (blend 0; swing-host's file, OK'd 17:38).
+- demo35-20261002-173846 (69ffd3a0, air_zip only): lands from the fall straight into the crouch (data/scratch/gta-host/d34/land35.png; land34.png is demo34 on the old build). Fails root step 65.5 at zip -> swing_jump 4513 (webzip_jump_airpose, the zip pose snap). The marked pass never swung: RT held from 4199 through 78 frames of fall from 30 m, hand-back on the plaza at 4277; the warm-up pass on the same build swung 14 frames after RT, demo34 24.
+- data/scratch/gta-host/frames_at.py: plugin rows -> demo.mkv frames (as demo_video.render maps marks), tiled.
