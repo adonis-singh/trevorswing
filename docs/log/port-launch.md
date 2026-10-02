@@ -509,3 +509,14 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   to the target in the intro / approach phases and holds 0 through fly and window on all 6 launches
   (data/scratch/launch-port/yaw_phases.py). So the step is the spot (GTA ledge off the swing's line) and the
   swing's direction, not the launch port.
+10-02 19:00 sbs_spot `bearing` reject (45439813, sidebyside OK 18:43): launch_bearing = angle on the launch frame
+  from the horizontal velocity to the direction to the arrival; reject when tse_game's differs from Peter's by more
+  than 2 deg. peter_swing_launch json spot: tse_game -3.6, Peter 0.1 (also rejected on class and perch).
+  GTA vs tse_game on that session (sbs-175741, rows aligned on the takeoff seed, 93 = GTA row 131): jump and fall
+  agree to 5 mm. GTA's ped moved 0.125 m before the handover (gta_travel_m), and at the attach (122) the host picks
+  an anchor 8.6 m from tse_game's (relative to the hero: GTA -31.3,11.2,27.5; tse_game -22.7,9.2,27.0). tse_game
+  started from GTA's placed position (-865.4326,-217.6058) picks GTA's anchor to 1 cm. With that, everything the csvs
+  show agrees (anchor, rope length within 1 cm, graph class, per-row dt = pad, stick, RT, camera within 0.1 deg up to
+  132, no collision): GTA still leads along the arc, 0.028 m at 130, 0.12 at 140, 0.63 at 160, 1.55 at 180 (about
+  3 m/s^2 more), then both arrive on the same perch at 220. The same with 684cb808's tse_game (the session's main).
+  Same tuning (high_swings.tst) and volumes. Repro: data/scratch/launch-port/gta_vs_tse (tse_game frames, pad).
