@@ -53,6 +53,19 @@
   a session riding a moving car; a side-by-side candidate for the crest. Uncovered tracker branches: the +0x76c fall-mode lock, FallMomentum's long branch
   (+0xc04/+0xc0c).
 
+## 2026-10-02 11:00 — Ledge crest class request; Zip and LedgeCrest play from the graph
+
+- RE: HeroStateLedgeCrest processor OnEnter 0x12161a0 requests its class unconditionally after the clip probe:
+  0x28c7080(graph, &h, +0x160 (td+0x34), 0, -1, 0) at 0x12164b9 (return 0x12164be), then SetRate(+0x16c, 0).
+- Port: LedgeCrestWorld::Request, called in LedgeCrestProcEnter before ClipRate. zip_lcrest checks the class (r8)
+  and the blend (stack 0xbf800000) against anim_request at that return address: whole test set (25 sessions),
+  5 ledge crests, 1,365 checks, 0 mismatches. zip_oracle traps on Request (the oracles never reach it): PASS.
+- Host: ZipCrestLedges' Clip/ClipRange/ClipDuration/Request/ClipRate go to the hero graph (Probe, FirstEvent,
+  Instance duration, Request, SetRate). anim.cpp onGraph() has Move::Zip and Move::LedgeCrest; the one-shot
+  `trevorswing@zip/web_zip_fwd` (entryClip) is deleted, per swing-host. crest_host output unchanged.
+- Dev recording dev/peter_jump_zips (zipdev.union.spec, the zip_anim_* hooks): 2 zip enters with restart, layer
+  duration, rate and tag; zip_enter results in the next entry.
+
 ## 2026-10-02 10:10 — Web zip class request on the hero graph
 
 - RE (processor OnEnter 0x1390520): vf20 0x13913b0 runs after the attach points. It restarts layer 0 (0x28cb150),
