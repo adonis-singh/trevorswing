@@ -317,3 +317,27 @@ run-once pass, 13 with 0 checks, 19 fail. Run 8b reran the 15 tests that failed 
 PENDING audit (19:57 set): the 3 verified rows hold. Stick: input_stick 2,447,631 checks and camera_stick 76,842,
 23/23 sessions. Pad: input_pad 4,497,734, 23/23. Math: math_rec 24,403,143 and math_qsort_oracle 2,300,000, both 23/23,
 plus math_oracle (run once). All have 0 mismatches.
+
+## 2026-10-02 14:06 — Runs 9 and 10, fixes from them
+
+Run 9 (1aa183c8, testset.1002-0256, 26 sessions) and run 10 (5eed4553, testset.1002-1015, 25 sessions, started
+12:39) are still running; run 9 waits on heavy.lock for its last 3 runs. Failures found and where they went:
+- swing_motion{,_oracle,_shadow,_variants} abort on every session: zip.spec's stk_read hooks 0x145e9d0 like
+  swing_stickovr, and posts of hooks on one function come in pre order. Fixed in tests/swing/motion_case.cpp
+  (3a247adf, swing-port OK): 10:15 set 77/77 session runs pass, 0 mismatches.
+- state_fall_enter / state_fall_proc air_dodge: the component in probe slot 1 (comp1, comp1c1 dumps since 04:31).
+  Fixed in eae6fd8f: 48/48 session runs pass.
+- state_scaled_ledge web_zip 5832, peter_swing_jump_chain 9770: Coll_IssueSweep 0x2c00900 is (mgr, u32* out, query,
+  from, to, radius, kind, name) and returns out; ScaledAnimToLedge passes radius 0.05 to both sweeps (0x121d71a).
+  +0x145 picks 0.5 / 0.05 for the probe offsets only, in the stack slot later passed as out. The port swept at 0.5
+  and the frame oracle stub read *out as the radius. Fixed in 7a9b6caa (abilities OK): both sessions 0 mismatches,
+  enter/frame/driver oracles pass, the frame oracle fails the old port (23,047 of 2.4M).
+- gta_mv_network gta/ts_jump: "2 player CMovePeds" (another ped's CTaskMotionPed reused the player's freed helper);
+  engine-world fixed it in 214666e0.
+- Run 9 only, fixed by owners since: zip_td, swing_kick's freerun/camera/swingkick replays, zip_host zip_wall,
+  camera gta_b_coll. Open: anim_initanim high_swings 4555 (anim-blend), launch_post low_swings (hero bound race),
+  wallrun_toledge_replay zip_wall trap (swing-port), state_swing_start swing_kick (msm2-harness).
+- Run 10 so far (9 sessions): no failures other than swing_motion and fall slot 1.
+
+verify_run.sh now pins data/engine/cache too (666c7d39): engine-world swapped the cache at 13:54 and 14:01, and
+old code reads the new import wrong, so run 10's tse_collision_query gets a rerun at head.
