@@ -273,3 +273,10 @@ It compares the whole mover (0x3d8 bytes) after the call.
   -10, the hand-over pose). Sheet vf36/sheet_follow.png. camera_host test set with the new tuning: the same
   failures as head with the old one (falls_landings, zip_back gta_ctrl 4b8; peter_zip_wings, web_wings
   host_camq: recorded Followers made at the apply, input time 0).
+- 12:40: camera sweeps on the host were rays on the map (World::sweep ignores the radius). Recorded 0x2c00950 hits
+  lie up to the radius off the line (r 0.25: 0.234, r 0.15: 0.141; points on the obstacles), so WorldSweeps now
+  returns World::capsuleCast's sphere contact plus World::sweep's hit (vehicles). tse_game on 113101 rt140 (GTA
+  hand-over pitch -10 like MSM2): jump and fall within 0.1-0.26 m of MSM2's distance, pitch equal. The pull-in at
+  131-132 (4.94 -> 2.58 m) is the take-off roof's edge crossing mid-line while he falls 0.4 m per frame (sphere
+  and ray hit within 5 cm, frame 39 of the host); Peter's roof edge enters from the camera end (5.23 -> 1.94 over
+  135-141). Geometry, not the camera.
