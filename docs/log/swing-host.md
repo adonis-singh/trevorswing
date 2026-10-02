@@ -356,3 +356,9 @@
   host runs both with its frame update's input at dt 0. tracker_carry_oracle adds it (0xf359b0 a stub recording dt):
   120000 cases, 334314 checks, 0. The glide's swing exit 0x1441160 FallMomentum 0xf2d8d0 / AeroReward 0xf2d830 run
   on the host tracker (were no-ops); abilities_wings_host checks their arguments through the host.
+- Stick assist 0xf310d0(trk, second) = tracker +0x770 & 0x18, or 1e-4 < (second ? +0x318 : +0x314) with NaN true
+  (vcomiss + setb): tracker::StickAssistOn, tracker_carry_oracle case (394331 checks, 0; the first try missed NaN).
+  The host answered false at five sites; they now read the host tracker: swing start flag 0x100 (CheckEnv), fall
+  enter +0x291 and fall update f291, the swing point hunter (stick_assist 0x1457950 = zip::StickCone(s, cam, pi/4))
+  and zip aim_assist. attach_host varies HunterFrame::stickAssist. tse_game air/street identical to head (no
+  timers set on those pads). Also: air TrackerSpeedScale (0xf2f5e0) = aero meter +0x398.
