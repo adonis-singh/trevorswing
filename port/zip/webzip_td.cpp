@@ -35,11 +35,10 @@ void SetAttach(uint8_t* zt, size_t off, uint32_t flag, uint32_t id, const Vec3& 
   put(zt, 0x60, get<uint32_t>(zt, 0x60) | flag);
 }
 
-// 0x1161fe0: re-zip count from the tracker's three counters.
+// 0x1161fe0: re-zip count from the tracker's three counters: +0x48 while they sum to less than 2, else at least 2.
 uint32_t ReZipCount(const uint8_t* t) {
   const uint32_t a = get<uint32_t>(t, 0), b = get<uint32_t>(t, 4), c = get<uint32_t>(t, 8);
-  const uint32_t sum = c + b + a;
-  if (sum < 2) return sum;
+  if (c + b + a < 2) return a;
   return a > 2 ? a : 2;
 }
 
