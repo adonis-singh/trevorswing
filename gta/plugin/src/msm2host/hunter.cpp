@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "attach_world.h"
+#include "msm2/zip_target.h"
 
 namespace msm2host {
 
@@ -25,7 +26,7 @@ bool HunterLines::hit(uint32_t handle) const {
 namespace {
 
 // UpdateInputState's engine queries answered from HunterFrame. Differences from MSM2 (attach-points.md
-// section 2): no stick assist, idle stick and stick override (no-ops on every test-set frame), flag_c6 false
+// section 2): no idle stick and stick override (no-ops on every test-set frame), flag_c6 false
 // (0 on every test-set frame), ground height by a 200 m ray. Floor probes 0xf0bb50 come from HostDropoff.
 class FrameInput final : public attach::InputHost {
 public:
@@ -48,8 +49,12 @@ public:
         *magnitude = f_.stickMag;
         return f_.stick;
     }
-    bool stick_assist_enabled() override { return false; }
-    msm2::Vec3 stick_assist(const msm2::Vec3& s, const float[4][4]) override { return s; }
+    bool stick_assist_enabled() override { return f_.stickAssist; }
+    msm2::Vec3 stick_assist(const msm2::Vec3& s, const float cam[4][4]) override {
+        msm2::Mat4 m;
+        std::memcpy(&m, cam, sizeof m);
+        return msm2::zip::StickCone(s, m, 0.7853982f);
+    }
     void stick_idle(msm2::Vec3&) override {}
     void stick_override(msm2::Vec3&) override {}
     void hero(float out[4][4]) override { std::memcpy(out, &f_.hero, sizeof f_.hero); }

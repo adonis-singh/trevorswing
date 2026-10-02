@@ -1,5 +1,6 @@
 // Oracle test of the tracker's swing carry and stick assist setters (port/tracker momentum.cpp SwingCarry 0xf30120,
-// MomentumFromFall 0xf32690, MomentumPenalty 0xf2ed10, SetStickAssist 0xf33090, DefaultStickAssist 0xf330b0;
+// MomentumFromFall 0xf32690, MomentumPenalty 0xf2ed10, SetStickAssist 0xf33090, DefaultStickAssist 0xf330b0,
+// StickAssistOn 0xf310d0;
 // timers.cpp SetF3dc 0xf33500): the originals from Spider-Man2.exe on random trackers against the port. 0xf2ed10's
 // momentum update 0xf359b0 (tracker_update's) is a stub that records its dt. HeroSwingConfig (0x107dd00) is a random buffer;
 // the bonus caps 0xf2fe00 / 0xf30000 run as they are, over a fake component list (iterator 0x29be8a0 / 0x29be600,
@@ -128,6 +129,7 @@ int main(int argc, char** argv) {
   auto o_assist = o.fn<MSABI void (*)(void*, float, float)>(0xf33090);
   auto o_defaultAssist = o.fn<MSABI void (*)(void*)>(0xf330b0);
   auto o_penalty = o.fn<MSABI void (*)(void*, float, float, float, bool)>(0xf2ed10);
+  auto o_assistOn = o.fn<MSABI bool (*)(const void*, bool)>(0xf310d0);
 
   void* vtable[16];
   for (void*& v : vtable) v = (void*)&s_other;
@@ -169,7 +171,7 @@ int main(int argc, char** argv) {
     g_exeAdds.clear();
     g_updates.clear();
 
-    switch (i % 6) {
+    switch (i % 7) {
       case 0: {
         const bool full = r.chance(50);
         float a = 0, b = 0, rate = 0;
@@ -206,6 +208,13 @@ int main(int argc, char** argv) {
         tracker::MomentumPenalty(t, scale, max, min);
         k.eq_u32(uint32_t(g_updates.size()), update, "0xf359b0 calls", i);
         if (!g_updates.empty()) k.eq_f32(g_updates[0], 0.0f, "0xf359b0 dt", i);
+        break;
+      }
+      case 6: {
+        const bool second = r.chance(50);
+        if (r.chance(70)) orig[0x770] &= ~0x18;
+        port[0x770] = orig[0x770];
+        k.eq_u32(tracker::StickAssistOn(t, second), o_assistOn(orig, second), "StickAssistOn", i);
         break;
       }
       default:

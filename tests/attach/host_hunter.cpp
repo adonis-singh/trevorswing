@@ -15,6 +15,7 @@
 #include <memory>
 
 #include "hunter.h"
+#include "msm2/zip_target.h"
 #include "recording.h"
 
 using namespace msm2;
@@ -83,8 +84,12 @@ struct RefInput final : InputHost {
     *m = f->stickMag;
     return f->stick;
   }
-  bool stick_assist_enabled() override { return false; }
-  Vec3 stick_assist(const Vec3&, const float[4][4]) override { std::abort(); }
+  bool stick_assist_enabled() override { return f->stickAssist; }
+  Vec3 stick_assist(const Vec3& s, const float cam[4][4]) override {
+    Mat4 m;
+    std::memcpy(&m, cam, sizeof m);
+    return msm2::zip::StickCone(s, m, 0.7853982f);
+  }
   void stick_idle(Vec3&) override {}
   void stick_override(Vec3&) override {}
   void hero(float out[4][4]) override { std::memcpy(out, &f->hero, 64); }
@@ -236,6 +241,7 @@ void test_session(const ts::Recording& rec, ts::Checker& k, Stats& st) {
     f.params = &cfg;
     f.lenTweak = p.lenTweak;
     f.angTweak = p.angTweak;
+    f.stickAssist = n % 5 == 2;
     f.dropoff = &dropoff;
     in.f = &f;
 

@@ -30,9 +30,9 @@ struct Tracker {
   uint8_t pad_146[0x1b6];
   float charge;          // +0x2fc the charged jump's build-up 0..1 (0xf34cb0)
   uint8_t pad_300[0x10];
-  float assistDelay;     // +0x310 stick assist (0xf310d0) waits while above 1e-4
-  float assistTime;      // +0x314 stick assist on while above 1e-4
-  float assistTime2;     // +0x318
+  float assistDelay;     // +0x310 while above 1e-4 the frame update (0xf2f120) keeps assistTime
+  float assistTime;      // +0x314 stick assist 0xf310d0(trk, 0) on while above 1e-4
+  float assistTime2;     // +0x318 the same for 0xf310d0(trk, 1)
   uint8_t pad_31c[0x18];
   float fallMomentum;    // +0x334
   float momentum;        // +0x338
@@ -158,6 +158,8 @@ Carry SwingCarry(const Tracker& t, TrackerHost& h, const MomentumConfig& c, bool
 void MomentumFromFall(Tracker& t, TrackerHost& h, const MomentumConfig& c, float minLow, float minHigh);
 // 0xf33090(trk, delay, time): assistDelay = delay, assistTime = assistTime2 = max(delay, time).
 void SetStickAssist(Tracker& t, float delay, float time);
+// 0xf310d0(trk, second): flags770 & 0x18, or (second ? assistTime2 : assistTime) above 1e-4 or NaN.
+bool StickAssistOn(const Tracker& t, bool second);
 // 0xf330b0(trk): SetStickAssist(max(0.5 time, 0.1), time) with time = HeroSwingConfig +0x1098 (nothing happens without
 // the config).
 void DefaultStickAssist(Tracker& t, float time);

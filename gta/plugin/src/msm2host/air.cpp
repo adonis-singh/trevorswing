@@ -292,7 +292,7 @@ public:
     uint8_t TrackerFcd0() override { return static_cast<uint8_t>(msm2::tracker::JumpState(*f_.tracker)); }
     uint8_t TrackerFcb0() override { return msm2::tracker::FallArg(*f_.tracker); }
     uint8_t TrackerFcc0() override { return msm2::tracker::FallFlip(*f_.tracker); }
-    bool TrackerF310d0() override { return false; }
+    bool TrackerF310d0() override { return msm2::tracker::StickAssistOn(*f_.tracker, false); }
     bool RequestSwing(uint32_t, const SwingStartData& d) override {
         swing = d;
         result = AirDriver::Result::Swing;
@@ -397,7 +397,7 @@ public:
     void TrackerF33570() override {}
     void TrackerF33690() override {}
     void Event3c6ac348() override {}
-    bool AimAssist() override { return false; }  // 0xf310d0: false on every call
+    bool AimAssist() override { return msm2::tracker::StickAssistOn(*f_.tracker, false); }
     AirCombatMotionBytes* AirCombatMotion() override { return nullptr; }
     uint8_t& CameraShakerF7c() override { return g_.shakerF7c; }
     void Tm1136110() override { msm2::state::TmClearDiveState(tm_); }
@@ -638,7 +638,7 @@ public:
         }
     }
     bool HasTracker() override { return true; }
-    bool TrackerF310d0() override { return false; }  // false on every test-set call
+    bool TrackerF310d0() override { return msm2::tracker::StickAssistOn(*f_.tracker, false); }
     float TimeInState() override { return timeInState(); }
     float TrackerF308e0() override {
         return msm2::tracker::ZipLockTime(reinterpret_cast<const uint8_t*>(f_.tracker), *f_.lock);

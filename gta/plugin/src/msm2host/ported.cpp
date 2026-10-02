@@ -1003,6 +1003,7 @@ private:
         f.params = reinterpret_cast<const msm2::attach::SwingPointParameters*>(tun_->trk + 0x418);
         f.lenTweak = trk().momentum.LineLengthTweak;
         f.angTweak = trk().momentum.LineAngleTweak;
+        f.stickAssist = msm2::tracker::StickAssistOn(tracker(), false);
         f.dropoff = &dropoff_;
         f.floorA = groundValid_;
         std::memcpy(&f.floorAY, mover_ + 0x1b8, 4);
@@ -1368,6 +1369,7 @@ private:
         f.groundActive = mover_[0x460] != 0;
         std::memcpy(&f.groundHeight, mover_ + 0x398, 4);
         f.tracker76f = tun_->trk[0x76f];
+        f.aimAssist = msm2::tracker::StickAssistOn(tracker(), false);
         // HeroCameraManager +0xd4 (the target mode at the end of the last update) and 0x105cfe0(cm, 0) (+0x80).
         f.camD4 = static_cast<uint32_t>(camera_.targetState().prev.mode);
         f.camMode = static_cast<uint32_t>(camera_.targetState().src.mode);

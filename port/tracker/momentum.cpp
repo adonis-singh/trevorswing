@@ -85,6 +85,11 @@ void SetStickAssist(Tracker& t, float delay, float time) {
   t.assistDelay = delay;
 }
 
+bool StickAssistOn(const Tracker& t, bool second) {
+  if (t.flags770 & 0x18) return true;
+  return !(FloatFromBits(0x38d1b717) >= (second ? t.assistTime2 : t.assistTime));
+}
+
 void DefaultStickAssist(Tracker& t, float time) {
   SetStickAssist(t, float(fmax_sse(sf(time) * 0.5f, sf(FloatFromBits(0x3dcccccd)))), time);
 }

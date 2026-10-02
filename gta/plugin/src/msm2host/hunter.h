@@ -30,6 +30,7 @@ struct HunterFrame {
     float setting5b;             // game setting 0x5b (stored, not read by the hunter)
     const msm2::attach::SwingPointParameters* params;  // HeroTraversalTracker+0x418
     float lenTweak, angTweak;    // tracker +0x37c, +0x380
+    bool stickAssist;            // 0xf310d0(tracker, 0)
     const HostDropoff* dropoff;  // the hero's DropoffHunter after this frame's collect: floor probes 0xf0bb50
 };
 
