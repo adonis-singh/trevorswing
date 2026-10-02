@@ -145,7 +145,7 @@ def answers(gdir: Path, name: str) -> list[str]:
     out = gdir / f"answers_{name}"
     out.mkdir(exist_ok=True)
     pad = out / "script.pad"
-    sbs_host.write_pad(sbs_host.pad_rows(sbs_host.ROOT / meta["pad"])[:cfg["window"][1]], sbs_host.msm2_dts(cfg), pad)
+    sbs_host.write_pad(sbs_host.pad_rows(cfg)[:cfg["window"][1]], sbs_host.msm2_dts(cfg), pad)
     sbs_host.run_tse_game([str(sbs_host.HEAD_BUILD / "engine/tse_game")], cfg, pad, out,
                           [r0[k] for k in ("x", "y", "z", "heading")], (rh["cam_rx"], rh["cam_rz"]),
                           ["--answers", str(out / "answers.bin")])

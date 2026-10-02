@@ -86,13 +86,11 @@ PW, PH = 960, 540         # panel size in the output
 STRIP = 150
 
 
-def pad_rows(path: Path) -> list[list[str]]:
-    rows = []
-    for line in path.read_text().splitlines():
-        line = line.split("#", 1)[0].split()
-        if line:
-            rows += [line[1:]] * int(line[0])
-    return rows
+def pad_rows(cfg: dict) -> list[list[str]]:
+    """The pad state MSM2 got on each script frame (buttons lt rt lx ly rx ry), from the recording's pad records:
+    the hook plays pad lines by game time, so a line covers a different number of frames in every take."""
+    return [[r[k] for k in ("buttons", "lt", "rt", "lx", "ly", "rx", "ry")]
+            for r in csv.DictReader(open(msm2_rec(ROOT / cfg["msm2"])[2])) if r["buttons"]]
 
 
 def write_pad(rows: list[list[str]], dts: list[float], path: Path) -> None:
@@ -171,7 +169,7 @@ def entry_row(cfg: dict) -> int:
     first RT row."""
     if cfg.get("seed_takeoff") or cfg.get("start_perch"):
         return int(msm2_rec(ROOT / cfg["msm2"])[1].read_text().split()[0])
-    return next(i for i, r in enumerate(pad_rows(ROOT / cfg["pad"])) if float(r[2]))
+    return next(i for i, r in enumerate(pad_rows(cfg)) if float(r[2]))
 
 
 def probe(cfg_path: Path, spots: Path) -> None:
@@ -249,7 +247,7 @@ def run(cfg_path: Path) -> None:
     send, parse = gtactl.send, gtactl.parse
     sdir = Path(os.environ["TS_SESSION_DIR"])
     cfg = json.loads(cfg_path.read_text())
-    rows = pad_rows(ROOT / cfg["pad"])
+    rows = pad_rows(cfg)
     first = first_stick_row(rows)
     cam_off = msm2_cam_off(cfg, first)
     name = cfg_path.stem
@@ -497,11 +495,11 @@ FALL_DATA_UNTURNED = (0x40, 0x4c)  # f40, f4c: zero in every recorded takeoff; t
 
 def msm2_rec(sdir: Path) -> tuple[Path, Path, Path, Path]:
     """The recording's camera distance (_cam.csv), takeoff request (_takeoff.txt), frame time per script frame
-    (_dt.csv) and zip hands (_hands.txt), cached next to its export; one recording load through tools/heavy.sh
+    and pad state (_frames.csv) and zip hands (_hands.txt), cached next to its export; one recording load through tools/heavy.sh
     writes all four."""
     export, _ = msm2_export(sdir)
     out = [export.with_name(export.name.replace("_game.csv", s))
-           for s in ("_cam.csv", "_takeoff.txt", "_dt.csv", "_hands.txt")]
+           for s in ("_cam.csv", "_takeoff.txt", "_frames.csv", "_hands.txt")]
     if not all(p.exists() for p in out):
         subprocess.run([HEAVY, sys.executable, __file__, "msm2rec", str(sdir), *map(str, out)], check=True)
     return tuple(out)
@@ -513,7 +511,8 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path) -> N
     camera's yaw (degrees, atan2 in (x, z) of the same matrix's row 2, its forward) and pitch (degrees up).
     takeoff: script frame and hex of the first HeroStateJumpLocal_OnEnter request (pre 'data', the FallData the
     Jump enters with, state-machine.spec) at or after script frame 0.
-    dtf, per script frame from 0: the game's frame time (the recording's per-frame dt, seconds).
+    dtf, per script frame from 0: the game's frame time (the recording's per-frame dt, seconds) and, while the pad
+    script plays, the pad state the game got (buttons '-' or hex, triggers, sticks; empty after the script).
     handsf: per web zip entry from script frame 0 (zip_p_enter pre 'td', zip.spec), the hand it attached with: L
     (td +0x83 bit 0x1000), R (0x2000), - (neither or both); the plugin's zip_hands."""
     sys.path.insert(0, str(ROOT / "harness"))
@@ -552,11 +551,15 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path) -> N
         raise RuntimeError(f"{sdir}: no HeroStateJumpLocal_OnEnter after script frame 0")
     takeoff.write_text(f"{jump[0]}\n{jump[1].hex()}\n")
     handsf.write_text(hands + "\n")
+    pads = {p.frame: p for p in rec.pads if p.source}
     with open(dtf, "w") as f:
-        f.write("script_frame,dt\n")
+        f.write("script_frame,dt,buttons,lt,rt,lx,ly,rx,ry\n")
         for fr in rec.frames:
             if fr.index >= s0:
-                f.write(f"{fr.index - s0},{struct.unpack('<d', fr.dt)[0]:.6f}\n")
+                p = pads.get(fr.index)
+                pad = (f"{f'{p.buttons:#x}' if p.buttons else '-'},{p.lt},{p.rt},{p.lx},{p.ly},{p.rx},{p.ry}"
+                       if p else ",,,,,,")
+                f.write(f"{fr.index - s0},{struct.unpack('<d', fr.dt)[0]:.6f},{pad}\n")
 
 
 def msm2_path_dir(sdir: Path) -> float:
@@ -615,7 +618,7 @@ def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir()
     pad = out / "script.pad"
-    write_pad(pad_rows(ROOT / meta["pad"])[:s_to], msm2_dts(cfg), pad)
+    write_pad(pad_rows(cfg)[:s_to], msm2_dts(cfg), pad)
     run_tse_game([HEAVY, str(tse_game.resolve())], cfg, pad, out, [r0[k] for k in ("x", "y", "z", "heading")],
                  (rh["cam_rx"], rh["cam_rz"]), ["--frames-every", "1"])
 
@@ -759,7 +762,7 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
     cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
     if cfg["pad"] != meta["pad"]:
         raise RuntimeError(f"sbs/{name}.json pad {cfg['pad']} differs from the run's {meta['pad']}")
-    rows = pad_rows(ROOT / meta["pad"])
+    rows = pad_rows(cfg)
     turn_row = next(i for i, r in enumerate(rows) if int(r[5]) or int(r[6]))
     if left == "msm2":
         lsrc = ROOT / cfg["msm2"]

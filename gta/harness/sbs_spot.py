@@ -275,7 +275,7 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     out = sbs_host.SCRATCH / "spots" / name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
-    rows = sbs_host.pad_rows(ROOT / cfg["pad"])
+    rows = sbs_host.pad_rows(cfg)
     pad = out / "script.pad"
     sbs_host.write_pad(rows[:cfg["window"][1]], sbs_host.msm2_dts(cfg), pad)
     first = sbs_host.first_stick_row(rows)
