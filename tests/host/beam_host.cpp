@@ -7,8 +7,9 @@
 //           point, falling at 5 m/s, through perchEntry (PerchEnter), then frames. From 2 s in BeamIdle on, the
 //           host takes the ground jump.
 //   jump:   point perches, a shallow entry (0.2 m above, 0.45 m back along the path, moving 2 m/s along it and
-//           3 m/s down) with the stick along the path and A pressed on frames 20 and 21: PerchEnter's own jump
-//           (ready at frame 34; a press on frames 2 and 3 is past the gate's 0.75 s window and gives the charge jump).
+//           3 m/s down) with the stick along the path and A pressed on frames 2 and 3: PerchEnter's own jump
+//           (ready at frame 8, the entry clip's minPhaseTime 0.234 s from event 0x3bff28c9; without a press in the
+//           gate's window by then it takes the charge jump).
 //   charge: as jump without the press: PerchEnter's charge jump.
 //   idle:   every perch type: idleEntry (TransitionBeamIdle flags 0) with the hero on the point; the ground jump
 //           from 2 s in BeamIdle on.
@@ -261,7 +262,7 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
       const int frames = kind == Kind::Crouch ? 260 : 200;
       for (int f = 0; f < frames; f++, now += dt) {
         inputNow += dt;
-        const uint16_t a = kind == Kind::Jump && (f == 20 || f == 21) ? 0x1000 : 0;
+        const uint16_t a = kind == Kind::Jump && (f == 2 || f == 3) ? 0x1000 : 0;
         const bool push = kind == Kind::Move && f < 100;
         tm.stick = push ? along : kind == Kind::Move ? Vec3{0.0f, 0.0f, 0.0f} : tm.stick;
         tm.f7d4 = push ? 1.0f : kind == Kind::Move ? 0.0f : tm.f7d4;
