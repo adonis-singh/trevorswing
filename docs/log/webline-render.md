@@ -96,3 +96,21 @@ C++ loader for the materials and textures; engine draw; GTA DRAW_POLY overlay.
   planes on (world, 1); KeyLightTapScale / NormalLightTapScale -1, -3, -5, -32 pick fixed tap patterns,
   positive values n * 8 rotated taps. The oracle now enables robust buffer and image access (D3D12's
   out-of-range reads return 0).
+
+## 10-02 23:50 Skin, Hair and Std lighting lifted; MSM2 frame captures
+
+- lift_msm2.sh lifts CS_ApplyGBufferLighting_{DualAniso, Skin, Hair, Std}. Each lights one material kind
+  (GBuffer0.y >> 29): Skin 1 (also writes u1-u5, the SSS inputs), Hair 3, DualAniso 4, Std 0. Skin adds
+  SkinProfiles (t88, 1D), BrdfLookup (t63) and the half-res SSGI history (t49-51); Hair the SSSO history (t50/51,
+  another register space) and the mask (u2); Std ShadowPrepass (t87) and no GBuffer2. msm2_lighting_test binds the
+  union and compares all six outputs.
+- dxil-spirv --force-precise splits every DXIL mad into a rounded mul and add; the game's translation (vkd3d-proton,
+  no force-precise) keeps it one fma. The lift adds --shader-quirk 13 (PreciseFMA) so the GLSL has fma().
+- Hair: 0.4 % of words differ by up to 1.5e-6 of the pixel. Bisected with per-thread probes (SPIR-V value %N and
+  GLSL _N are the same id): the first differing value is _6024 = _6021 * _554 with both inputs equal; probing _554
+  (NClamp(abs(dot(v, n)) + 1e-5)) makes the outputs equal, so the driver compiles that dot differently in the two
+  modules (the SPIR-V for it is the same). The test allows 2^-18 of the pixel for Hair only.
+- Captures: RenderDoc's layer reaches the game with MSM2_ENV='ENABLE_VULKAN_RENDERDOC_CAPTURE=1
+  DISABLE_GAMESCOPE_WSI=1'; the Steam runtime container drops LD_PRELOAD, so captures are taken through RenderDoc's
+  target control (port 38920+, the Spider-Man2.exe process). Under the layer MSM2 runs at 1-5 fps while loading;
+  one loading-screen frame is a 4.1 GB .rdc (copied in 90 s).
