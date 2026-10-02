@@ -1,11 +1,13 @@
 // Oracle of MSM2's Havok Cloth (hcl, SDK 2020.2): a suit's cloth tagfile (model section 0xEFD92E68) loaded by
-// msm2::havok::Tagfile, then the exe's own code builds the cloth instance (hclClothData::createInstance 0x4552570).
-// Needs the game files.
+// msm2::havok::Tagfile, built into an hclWorld (one instance per cloth data, bound to a transform set that follows
+// the bind pose under a moving root) and stepped at 60 Hz by the exe's own code. Needs the game files.
 //
-//   cloth_oracle [--frames N] [--trace FILE] [suit model path]
+//   cloth_oracle [--frames N] [--trace FILE | --lifted] [suit model path]
 //
 // --trace FILE: single-steps every exe call and writes the executed instruction RVAs (hex, one per line), for
 // re/lift_msm2.py --executed, and to FILE.edges every non-sequential step "from to" (indirect call targets).
+// --lifted: builds a second world from a second load of the tagfile with msm2::hcl (the lifted port, on its own
+// image from msm2::loadImage), steps both and compares every instance buffer's positions and normals bitwise each frame; exits 1 on the first difference.
 #include <asm/prctl.h>
 #include <signal.h>
 #include <sys/syscall.h>
@@ -17,12 +19,16 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
 
 #include "msm2/assets.h"
+#include "msm2/cloth_hcl.h"
 #include "msm2/havok_tagfile.h"
+#include "msm2/image.h"
 #include "oracle.h"
 
 #define MSABI __attribute__((ms_abi))
@@ -34,10 +40,11 @@ constexpr uint32_t kClothSection = 0xEFD92E68;
 // free(ptr, size)); .data __tls_index (the exe's TLS slot, read by every Havok timer scope).
 constexpr uint64_t kCreateInstance = 0x4552570, kSetupDefaults = 0x45520f0, kAlloc = 0x4783ce0, kFree = 0x4783d80,
                    kTlsIndex = 0xc349cf0;
-// hclWorld: cinfo defaults 0x454bf40, ctor 0x454bf50 (0x130 bytes, as PhysicsSystem 0x2bfd820 builds it with cinfo
-// byte 0 = 1), addClothInstance 0x454d750. Instance: bind transform set 0x4555000(inst, index, set), set active (+0x164) 0x4554670(inst, on); the current state is +0x160. hclFullClothTask: ctor 0x461eee0(task 0x60, ctx),
+// hclWorld: ctor 0x454bf50 (0x130 bytes; cinfo {1, 1}: the defaults 0x454bf40, byte 0 set as PhysicsSystem
+// 0x2bfd820 does), addClothInstance 0x454d750. Instance: bind transform set 0x4555000(inst, index, set), set active
+// (+0x164) 0x4554670(inst, on); the current state is +0x160. hclFullClothTask: ctor 0x461eee0(task 0x60, ctx),
 // process = hkTask vtable (+0x20) slot 2 0x461f0a0.
-constexpr uint64_t kWorldCinfo = 0x454bf40, kWorldCtor = 0x454bf50, kAddInstance = 0x454d750, kBindTransforms = 0x4555000,
+constexpr uint64_t kWorldCtor = 0x454bf50, kAddInstance = 0x454d750, kBindTransforms = 0x4555000,
                    kSetActive = 0x4554670;
 // hclWorld::step 0x454e660(world, taskQueue, threads, dt, memory) over the world's instances (+0x18): it assigns the
 // step memory (size from 0x454ca20(world, threads, &shared, &size, instances)) and adds hkTasks to the queue through
@@ -117,6 +124,10 @@ MSABI int s_qpf(int64_t* f) {
   *f = 10000000;
   return 1;
 }
+// hkSystemClock ticks 0x47c5140 (rdtsc) and ticks per second 0x47c5150 (calibrated against QPC): 0 and 10 MHz.
+constexpr uint64_t kTicks = 0x47c5140, kTicksPerSecond = 0x47c5150;
+MSABI uint64_t s_ticks() { return 0; }
+MSABI uint64_t s_ticksPerSecond() { return 10000000; }
 
 // The container allocator .data 0xc2d2b60 (a MemHeapAllocator, vtable 0x8ac53a0, built by the static initializer
 // 0x353a20): hkArray storage goes through its vf1 alloc(this, bytes, size_t* bytesOut) and vf2 free(this, p, bytes).
@@ -175,6 +186,185 @@ Mat rootAt(int f) {
   return {c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0.04 * f * s, 0.02 * std::sin(0.3 * f), 0.04 * f * c, 1};
 }
 
+// The calls that build and step a cloth world: the exe's functions, or msm2::hcl's lifts of them.
+struct Api {
+  std::function<void(void*, const void*)> worldCtor;
+  std::function<void(void*)> setupDefaults;
+  std::function<uint8_t*(void*, const void*)> createInstance;
+  std::function<void(void*, uint32_t, void*)> bindTransformSet;
+  std::function<void(void*)> instantiate;
+  std::function<void(void*, void*)> addInstance;
+  std::function<void(void*, bool)> setActive;
+  std::function<void(void*, uint32_t, uint8_t*, uint32_t*, void*)> stepMemory;
+  std::function<void(void*, float, void*)> worldStep;
+  std::function<size_t()> runTasks;
+  uint64_t image;
+};
+
+const Api& exeApi() {
+  static const Api api = [] {
+    Api a;
+    a.worldCtor = [](void* w, const void* c) { exe<void(MSABI*)(void*, const void*)>(kWorldCtor, w, c); };
+    a.setupDefaults = [](void* s) { exe<void(MSABI*)(void*)>(kSetupDefaults, s); };
+    a.createInstance = [](void* d, const void* s) {
+      return exe<uint8_t*(MSABI*)(void*, const void*)>(kCreateInstance, d, s);
+    };
+    a.bindTransformSet = [](void* i, uint32_t k, void* s) {
+      exe<void(MSABI*)(void*, uint32_t, void*)>(kBindTransforms, i, k, s);
+    };
+    a.instantiate = [](void* u) { exe<void(MSABI*)(void*)>(kInstantiate, u); };
+    a.addInstance = [](void* w, void* i) { exe<void(MSABI*)(void*, void*)>(kAddInstance, w, i); };
+    a.setActive = [](void* i, bool on) { exe<void(MSABI*)(void*, uint32_t)>(kSetActive, i, on); };
+    a.stepMemory = [](void* w, uint32_t t, uint8_t* sh, uint32_t* sz, void* in) {
+      exe<void(MSABI*)(void*, uint32_t, uint8_t*, uint32_t*, void*)>(kStepMemory, w, t, sh, sz, in);
+    };
+    a.worldStep = [](void* w, float dt, void* mem) {
+      alignas(16) static uint8_t queue[0x1000];
+      g_tasks.clear();
+      exe<void(MSABI*)(void*, void*, uint32_t, float, void*)>(kWorldStep, w, queue, 1, dt, mem);
+    };
+    a.runTasks = [] {
+      const uint64_t postVt = ts::Oracle::get().exe.base + kPostTaskVt;
+      std::stable_partition(g_tasks.begin(), g_tasks.end(),
+                            [&](uint8_t* t) { return *reinterpret_cast<uint64_t*>(t + 0x20) != postVt; });
+      for (uint8_t* t : g_tasks) {
+        uint8_t* task = t + 0x20;
+        Traced traced;
+        (*reinterpret_cast<void(MSABI***)(void*)>(task))[2](task);
+        exe<void(MSABI*)(void*)>(kRemoveReference, t);
+      }
+      return g_tasks.size();
+    };
+    a.image = ts::Oracle::get().exe.base;
+    return a;
+  }();
+  return api;
+}
+
+const Api& liftedApi() {
+  static const Api api = [] {
+    Api a;
+    a.worldCtor = msm2::hcl::worldCtor;
+    a.setupDefaults = msm2::hcl::setupDefaults;
+    a.createInstance = [](void* d, const void* s) { return static_cast<uint8_t*>(msm2::hcl::createInstance(d, s)); };
+    a.bindTransformSet = msm2::hcl::bindTransformSet;
+    a.instantiate = msm2::hcl::instantiate;
+    a.addInstance = msm2::hcl::addInstance;
+    a.setActive = msm2::hcl::setActive;
+    a.stepMemory = msm2::hcl::stepMemory;
+    a.worldStep = [](void* w, float dt, void* mem) { msm2::hcl::worldStep(w, 1, dt, mem); };
+    a.runTasks = msm2::hcl::runTasks;
+    a.image = msm2::hcl::imageAddr(0);
+    return a;
+  }();
+  return api;
+}
+
+struct World {
+  uint8_t* world;
+  std::vector<uint8_t*> insts, sets;
+  void* mem;
+};
+
+World build(const Api& api, msm2::havok::Tagfile& tag, const std::vector<Mat>& bind) {
+  World w;
+  w.world = static_cast<uint8_t*>(s_alloc(0x130));
+  const uint8_t cinfo[8] = {1, 1};
+  api.worldCtor(w.world, cinfo);
+  uint8_t* container = tag.object("hclClothContainer");
+  // hclClothContainer: +0x18 collidables, +0x28 clothDatas (hkArray: data, size, capacity).
+  uint8_t** datas = *reinterpret_cast<uint8_t***>(container + 0x28);
+  const int ndata = *reinterpret_cast<int*>(container + 0x30);
+  std::printf("%d cloth datas\n", ndata);
+  for (int i = 0; i < ndata; i++) {
+    alignas(16) uint8_t setup[0x100] = {};
+    api.setupDefaults(setup);
+    uint8_t* inst = api.createInstance(datas[i], setup);
+    // hclClothData +0x40 transformSetDefinitions; hclTransformSetDefinition +0x24 numTransforms.
+    const int nt = *reinterpret_cast<const int*>(**reinterpret_cast<uint8_t***>(datas[i] + 0x40) + 0x24);
+    if (size_t(nt) > bind.size()) {
+      std::fprintf(stderr, "cloth_oracle: %d transforms, %zu joints\n", nt, bind.size());
+      std::exit(1);
+    }
+    auto* set = static_cast<uint8_t*>(std::aligned_alloc(16, 0x40));
+    std::memset(set, 0, 0x40);
+    *reinterpret_cast<uint64_t*>(set) = api.image + kTransformSetVt;
+    *reinterpret_cast<uint64_t*>(set + 8) = 0xffffffff;
+    *reinterpret_cast<uint64_t*>(set + 0x10) = 1;
+    for (int k = 0; k < 2; k++) {
+      *reinterpret_cast<float**>(set + 0x18 + 0x10 * k) = static_cast<float*>(std::aligned_alloc(16, size_t(nt) * 64));
+      *reinterpret_cast<uint32_t*>(set + 0x20 + 0x10 * k) = nt;
+      *reinterpret_cast<uint32_t*>(set + 0x24 + 0x10 * k) = nt | 0x80000000u;
+    }
+    api.bindTransformSet(inst, 0, set);
+    alignas(16) uint64_t args[16] = {uint64_t(inst), 0, 1};
+    uint64_t result = 0;
+    uint64_t util[5] = {api.image + kInstantiationUtilVt, 0xffffffff, 1, uint64_t(args), uint64_t(&result)};
+    api.instantiate(util);
+    if (result != 0) {
+      std::fprintf(stderr, "cloth_oracle: instantiate failed %#llx\n", (unsigned long long)result);
+      std::exit(1);
+    }
+    api.addInstance(w.world, inst);
+    api.setActive(inst, true);
+    std::printf("  %s: %d transforms\n",
+                reinterpret_cast<const char*>(*reinterpret_cast<uint64_t*>(datas[i] + 0x18) & ~1ull), nt);
+    w.insts.push_back(inst);
+    w.sets.push_back(set);
+  }
+  uint8_t shared = 0;
+  uint32_t memSize = 0;
+  api.stepMemory(w.world, 1, &shared, &memSize, w.world + 0x18);
+  w.mem = std::aligned_alloc(128, (memSize + 127) & ~127u);
+  std::printf("step memory %u bytes\n", memSize);
+  return w;
+}
+
+// Writes frame f's transforms (bind pose under rootAt(f)) and their inverse transposes, then steps 1/60 s.
+size_t step(const Api& api, World& w, const std::vector<Mat>& bind, int f) {
+  const Mat root = rootAt(f);
+  for (uint8_t* set : w.sets)
+    for (size_t j = 0; j < *reinterpret_cast<uint32_t*>(set + 0x20); j++) {
+      const Mat m = mul(bind[j], root), it = transpose(inverse(m));
+      for (int e = 0; e < 16; e++) {
+        (*reinterpret_cast<float**>(set + 0x18))[j * 16 + e] = float(m[e]);
+        (*reinterpret_cast<float**>(set + 0x28))[j * 16 + e] = float(it[e]);
+      }
+    }
+  api.worldStep(w.world, 1.f / 60, w.mem);
+  return api.runTasks();
+}
+
+// The first difference between two worlds' instance buffers (instance +0x20 hkArray<hclBuffer*>; a buffer's
+// +0x18 positions and +0x40 normals, hkArray<hkVector4>), or ""; counts the compared floats.
+size_t g_compared = 0;
+std::string compare(const World& a, const World& b) {
+  for (size_t i = 0; i < a.insts.size(); i++) {
+    uint8_t** ba = *reinterpret_cast<uint8_t***>(a.insts[i] + 0x20);
+    uint8_t** bb = *reinterpret_cast<uint8_t***>(b.insts[i] + 0x20);
+    const uint32_t nb = *reinterpret_cast<uint32_t*>(a.insts[i] + 0x28);
+    if (nb != *reinterpret_cast<uint32_t*>(b.insts[i] + 0x28)) return "instance " + std::to_string(i) + " buffer count";
+    for (uint32_t k = 0; k < nb; k++)
+      for (int off : {0x18, 0x40}) {
+        const std::string where =
+            "instance " + std::to_string(i) + " buffer " + std::to_string(k) + " +" + std::to_string(off);
+        if (!ba[k] != !bb[k]) return where + " presence";
+        if (!ba[k]) continue;
+        const float* pa = *reinterpret_cast<float**>(ba[k] + off);
+        const float* pb = *reinterpret_cast<float**>(bb[k] + off);
+        const uint32_t n = *reinterpret_cast<uint32_t*>(ba[k] + off + 8);
+        if (!pa != !pb || n != *reinterpret_cast<uint32_t*>(bb[k] + off + 8)) return where + " array";
+        if (!pa) continue;
+        g_compared += n * 4;
+        for (uint32_t v = 0; v < n * 4; v++)
+          if (std::memcmp(pa + v, pb + v, 4))
+            return where + " element " + std::to_string(v / 4) + "." + std::to_string(v % 4) + ": " +
+                   std::to_string(pa[v]) + " vs " + std::to_string(pb[v]);
+      }
+  }
+  return "";
+}
+
 void onFault(int sig, siginfo_t* si, void* uc) {
   const uint64_t rip = reinterpret_cast<ucontext_t*>(uc)->uc_mcontext.gregs[REG_RIP];
   const auto& g = reinterpret_cast<ucontext_t*>(uc)->uc_mcontext.gregs;
@@ -193,10 +383,12 @@ void onFault(int sig, siginfo_t* si, void* uc) {
 int main(int argc, char** argv) {
   std::string model = "characters/hero/hero_peterparker/hero_peterparker.model", tracePath;
   int frames = 30;
+  bool lifted = false;
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
     if (a == "--frames") frames = std::atoi(argv[++k]);
     else if (a == "--trace") tracePath = argv[++k];
+    else if (a == "--lifted") lifted = true;
     else model = a;
   }
   std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -238,6 +430,8 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(kFree, (const void*)&s_free);
   o.exe.ref<void**>(kContainerAllocator) = g_heapVt;
   o.exe.patch_jump(kAddTask, (const void*)&s_addTask);
+  o.exe.patch_jump(kTicks, (const void*)&s_ticks);
+  o.exe.patch_jump(kTicksPerSecond, (const void*)&s_ticksPerSecond);
   o.exe.set_import("kernel32.dll!InitializeCriticalSectionAndSpinCount", (const void*)&s_initCs);
   o.exe.set_import("kernel32.dll!EnterCriticalSection", (const void*)&s_cs);
   o.exe.set_import("kernel32.dll!LeaveCriticalSection", (const void*)&s_cs);
@@ -248,6 +442,7 @@ int main(int argc, char** argv) {
   msm2::assets::Archives a(std::string(std::getenv("HOME")) + "/Games/MSM2");
   const std::vector<uint8_t> asset = a.Extract(model);
   msm2::assets::Dat1 d(asset);
+  std::printf("%s\n", model.c_str());
   msm2::havok::Tagfile tag(d.Section(kClothSection));
   tag.setVtables([&](const std::string& t) { return o.exe.base + msm2::havok::VtableRva(t); });
   // Model section 0x2C2CA205: the joints' inverse bind matrices (N x 4x4 f32, hkMatrix4 storage).
@@ -259,88 +454,35 @@ int main(int argc, char** argv) {
     bind[j] = inverse(m);
   }
   g_trace = !tracePath.empty();
-  uint8_t* world = static_cast<uint8_t*>(s_alloc(0x130));
-  uint8_t cinfo[8] = {};
-  exe<void(MSABI*)(void*)>(kWorldCinfo, cinfo);
-  cinfo[0] = 1;
-  exe<void(MSABI*)(void*, void*)>(kWorldCtor, world, cinfo);
-  uint8_t* container = tag.object("hclClothContainer");
-  // hclClothContainer: +0x18 collidables, +0x28 clothDatas (hkArray: data, size, capacity).
-  uint8_t** datas = *reinterpret_cast<uint8_t***>(container + 0x28);
-  const int ndata = *reinterpret_cast<int*>(container + 0x30);
-  std::printf("%s: %d cloth datas\n", model.c_str(), ndata);
-  std::vector<uint8_t*> insts, sets;
-  for (int i = 0; i < ndata; i++) {
-    alignas(16) uint8_t setup[0x100] = {};
-    exe<void(MSABI*)(void*)>(kSetupDefaults, setup);
-    uint8_t* inst = exe<uint8_t*(MSABI*)(void*, void*)>(kCreateInstance, datas[i], setup);
-    // hclClothData +0x40 transformSetDefinitions; hclTransformSetDefinition +0x24 numTransforms.
-    const int nt = *reinterpret_cast<const int*>(**reinterpret_cast<uint8_t***>(datas[i] + 0x40) + 0x24);
-    if (size_t(nt) > bind.size()) {
-      std::fprintf(stderr, "cloth_oracle: %d transforms, %zu joints\n", nt, bind.size());
-      return 1;
-    }
-    auto* set = static_cast<uint8_t*>(std::aligned_alloc(16, 0x40));
-    std::memset(set, 0, 0x40);
-    *reinterpret_cast<uint64_t*>(set) = o.exe.base + kTransformSetVt;
-    *reinterpret_cast<uint64_t*>(set + 8) = 0xffffffff;
-    *reinterpret_cast<uint64_t*>(set + 0x10) = 1;
-    for (int k = 0; k < 2; k++) {
-      *reinterpret_cast<float**>(set + 0x18 + 0x10 * k) = static_cast<float*>(std::aligned_alloc(16, size_t(nt) * 64));
-      *reinterpret_cast<uint32_t*>(set + 0x20 + 0x10 * k) = nt;
-      *reinterpret_cast<uint32_t*>(set + 0x24 + 0x10 * k) = nt | 0x80000000u;
-    }
-    exe<void(MSABI*)(void*, int, void*)>(kBindTransforms, inst, 0, set);
-    alignas(16) uint64_t args[16] = {uint64_t(inst), 0, 1};
-    uint64_t result = 0;
-    uint64_t util[5] = {o.exe.base + kInstantiationUtilVt, 0xffffffff, 1, uint64_t(args), uint64_t(&result)};
-    exe<void(MSABI*)(void*)>(kInstantiate, util);
-    if (result != 0) {
-      std::fprintf(stderr, "cloth_oracle: instantiate failed %#llx\n", (unsigned long long)result);
-      return 1;
-    }
-    exe<void(MSABI*)(void*, void*)>(kAddInstance, world, inst);
-    exe<void(MSABI*)(void*, int)>(kSetActive, inst, 1);
-    std::printf("  %s: %d transforms\n",
-                reinterpret_cast<const char*>(*reinterpret_cast<uint64_t*>(datas[i] + 0x18) & ~1ull), nt);
-    insts.push_back(inst);
-    sets.push_back(set);
+  World ew = build(exeApi(), tag, bind);
+  std::unique_ptr<msm2::havok::Tagfile> tag2;
+  std::unique_ptr<World> lw;
+  if (lifted) {
+    msm2::hcl::setImage(msm2::loadImage(std::string(std::getenv("HOME")) + "/Games/MSM2"));
+    tag2 = std::make_unique<msm2::havok::Tagfile>(d.Section(kClothSection));
+    tag2->setVtables([](const std::string& t) { return msm2::hcl::imageAddr(msm2::havok::VtableRva(t)); });
+    lw = std::make_unique<World>(build(liftedApi(), *tag2, bind));
   }
-  uint8_t shared = 0;
-  uint32_t memSize = 0;
-  exe<void(MSABI*)(void*, int, uint8_t*, uint32_t*, void*)>(kStepMemory, world, 1, &shared, &memSize, world + 0x18);
-  void* mem = std::aligned_alloc(128, (memSize + 127) & ~127u);
-  std::printf("step memory %u bytes\n", memSize);
-  alignas(16) static uint8_t queue[0x1000];
   for (int frame = 0; frame < frames; frame++) {
-    const Mat root = rootAt(frame);
-    for (uint8_t* set : sets)
-      for (size_t j = 0; j < *reinterpret_cast<uint32_t*>(set + 0x20); j++) {
-        const Mat w = mul(bind[j], root), it = transpose(inverse(w));
-        for (int e = 0; e < 16; e++) {
-          (*reinterpret_cast<float**>(set + 0x18))[j * 16 + e] = float(w[e]);
-          (*reinterpret_cast<float**>(set + 0x28))[j * 16 + e] = float(it[e]);
-        }
-      }
-    g_tasks.clear();
-    exe<void(MSABI*)(void*, void*, int, float, void*)>(kWorldStep, world, queue, 1, 1.f / 60, mem);
-    std::stable_partition(g_tasks.begin(), g_tasks.end(),
-                          [&](uint8_t* t) { return *reinterpret_cast<uint64_t*>(t + 0x20) != o.exe.base + kPostTaskVt; });
-    for (uint8_t* t : g_tasks) {
-      uint8_t* task = t + 0x20;
-      Traced traced;
-      (*reinterpret_cast<void(MSABI***)(void*)>(task))[2](task);
-      exe<void(MSABI*)(void*)>(kRemoveReference, t);
-    }
-    std::printf("frame %d: %zu tasks\n", frame, g_tasks.size());
-    uint8_t* buf = (*reinterpret_cast<uint8_t***>(insts[0] + 0x20))[1];
+    const size_t tasks = step(exeApi(), ew, bind, frame);
+    std::printf("frame %d: %zu tasks\n", frame, tasks);
+    uint8_t* buf = (*reinterpret_cast<uint8_t***>(ew.insts[0] + 0x20))[1];
     const float* v = *reinterpret_cast<float**>(buf + 0x18);
     const int nv = *reinterpret_cast<int*>(buf + 0x20);
     double sum[3] = {};
     for (int k = 0; k < nv; k++)
       for (int c = 0; c < 3; c++) sum[c] += v[k * 4 + c];
     std::printf("  v0 %.4f %.4f %.4f mean %.4f %.4f %.4f\n", v[0], v[1], v[2], sum[0] / nv, sum[1] / nv, sum[2] / nv);
+    if (lw) {
+      const size_t ltasks = step(liftedApi(), *lw, bind, frame);
+      const std::string diff = ltasks == tasks ? compare(ew, *lw) : "task count " + std::to_string(ltasks);
+      if (!diff.empty()) {
+        std::printf("LIFTED MISMATCH frame %d: %s\n", frame, diff.c_str());
+        return 1;
+      }
+    }
   }
+  if (lw) std::printf("lifted: identical over %d frames, %zu floats compared\n", frames, g_compared);
   if (!tracePath.empty()) {
     FILE* f = std::fopen(tracePath.c_str(), "w");
     for (uint64_t r : g_executed) std::fprintf(f, "%llx\n", (unsigned long long)r);

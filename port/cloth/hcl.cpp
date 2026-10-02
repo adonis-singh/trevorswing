@@ -1,0 +1,156 @@
+#include "msm2/cloth_hcl.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+#include "../../engine/src/core/lifted/crt.h"
+#include "msm2/math.h"
+#include "tse/simd.h"
+
+namespace msm2::hcl {
+namespace lifted {
+
+uint64_t g_image = 0;
+
+// The Havok thread state the code reaches through gs: TEB +0x58 the TLS array, slot __tls_index (.data 0xc349cf0,
+// 0); the TLS block +0x164 its initialized flag, +0xe8 the hkThread: +8 its hkLifoAllocator (+0x10 largest slab
+// allocation, +0x18 cursor, +0x20 end, +0x40/+0x50/+0x58 its fallback allocators), +0x10 its hkMonitorStream (+8
+// cursor == +0x18 end: timers record nothing).
+alignas(16) uint8_t g_teb[0x100];
+alignas(16) uint8_t g_tls[0x200];
+alignas(16) uint8_t g_hkThread[0x40];
+alignas(16) uint64_t g_monitor[4];
+alignas(16) uint64_t g_lifo[12];
+uint64_t g_tlsArray[1];
+constexpr uint64_t kLifoBytes = 64ull << 20;
+// Every hkMemoryAllocator the code calls is the host heap (the calls are clothHeapAlloc / clothHeapFree); the code
+// still loads the allocator's vtable before the call, so the fallbacks and the container allocator (.data
+// 0xc2d2b60, a MemHeapAllocator) point at this one.
+const uint64_t g_noSlots[16] = {};
+const uint64_t g_heapObject[1] = {uint64_t(g_noSlots)};
+constexpr uint64_t kContainerAllocator = 0xc2d2b60;
+uint8_t* const liftTeb = g_teb;
+
+void put(uint8_t* at, uint64_t v) { std::memcpy(at, &v, 8); }
+
+void threadOnce() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  g_tlsArray[0] = uint64_t(g_tls);
+  put(g_teb + 0x58, uint64_t(g_tlsArray));
+  g_tls[0x164] = 1;
+  put(g_tls + 0xe8, uint64_t(g_hkThread));
+  put(g_hkThread + 8, uint64_t(g_lifo));
+  put(g_hkThread + 0x10, uint64_t(g_monitor));
+  g_monitor[1] = g_monitor[3] = uint64_t(g_monitor);
+  g_lifo[2] = kLifoBytes;
+  g_lifo[3] = uint64_t(std::aligned_alloc(128, kLifoBytes));
+  g_lifo[4] = g_lifo[3] + kLifoBytes;
+  g_lifo[8] = g_lifo[10] = g_lifo[11] = uint64_t(g_heapObject);
+}
+
+// The Havok heap (0x4783ce0 alloc(size), 0x4783d80 free(p, size)) and every hkMemoryAllocator the code calls
+// through (vf1 alloc(this, bytes, size_t* bytesOut), vf2 free(this, p, bytes)): the host heap.
+uint64_t clothAlloc(uint64_t size) {
+  return uint64_t(std::aligned_alloc(16, (uint32_t(size) + 15) & ~uint64_t(15)));
+}
+void clothFree(uint64_t p) { std::free(reinterpret_cast<void*>(p)); }
+uint64_t clothHeapAlloc(uint64_t bytes, uint64_t bytesOut) {
+  if (bytesOut) std::memcpy(reinterpret_cast<void*>(bytesOut), &bytes, 8);
+  return uint64_t(std::aligned_alloc(16, (bytes + 15) & ~uint64_t(15)));
+}
+void clothHeapFree(uint64_t p) { std::free(reinterpret_cast<void*>(p)); }
+
+// The hkTaskQueue hclWorld::step adds to (0x4798570(queue, &handle, task, priority)): the tasks in order, each
+// referenced as 0x47816a0 does (+0x10 count, when +8 is set), the handle their index.
+std::vector<uint64_t> g_tasks;
+alignas(16) uint8_t g_queue[0x1000];
+uint64_t clothAddTask(uint64_t handle, uint64_t task) {
+  if (*reinterpret_cast<uint64_t*>(task + 8)) ++*reinterpret_cast<uint64_t*>(task + 0x10);
+  const uint16_t h = uint16_t(g_tasks.size());
+  std::memcpy(reinterpret_cast<void*>(handle), &h, 2);
+  g_tasks.push_back(task);
+  return handle;
+}
+
+inline float crtPowf(float x, float y) { return msm2::crt_powf(x, y); }
+
+#include "../../engine/src/core/lifted/runtime.h"
+
+uint64_t G(uint64_t rva) { return g_image + rva; }
+uint64_t liftCode(uint64_t p) { return p - g_image; }
+[[noreturn]] void liftBadTarget(uint64_t site, uint64_t target) {
+  std::fprintf(stderr, "msm2::hcl: call at %#llx to %#llx, which no trace reached\n", (unsigned long long)site,
+               (unsigned long long)target);
+  std::abort();
+}
+[[noreturn]] void liftUnreached(uint64_t rva) {
+  std::fprintf(stderr, "msm2::hcl: instruction %#llx, which no trace executed\n", (unsigned long long)rva);
+  std::abort();
+}
+
+#include "hcl.inc"
+
+// hkTask vtable slot 2 (process) of the four cloth tasks: hclFullClothTask, its Pre and Post task of a state graph
+// with branches, and the branch task.
+constexpr uint64_t kFullProcess = 0x461f0a0, kPreProcess = 0x46202b0, kPostProcess = 0x46200a0,
+                   kBranchProcess = 0x461fbe0;
+
+const void* ptr(uint64_t a) { return reinterpret_cast<const void*>(a); }
+uint64_t processOf(uint64_t task) {
+  return liftCode(*reinterpret_cast<uint64_t*>(*reinterpret_cast<uint64_t*>(task + 0x20) + 0x10));
+}
+
+}  // namespace lifted
+
+using namespace lifted;
+
+void setImage(uint64_t base) {
+  g_image = base;
+  threadOnce();
+  put(reinterpret_cast<uint8_t*>(G(kContainerAllocator)), uint64_t(g_noSlots));
+}
+uint64_t imageAddr(uint64_t rva) { return G(rva); }
+
+void worldCtor(void* world, const void* cinfo) { f461f0a0::clothWorldCtor(world, cinfo); }
+void setupDefaults(void* setup) { f461f0a0::clothSetupDefaults(setup); }
+void* createInstance(void* clothData, const void* setup) {
+  return reinterpret_cast<void*>(f461f0a0::clothCreateInstance(clothData, setup));
+}
+void bindTransformSet(void* instance, uint32_t index, void* transformSet) {
+  f461f0a0::clothBindTransformSet(instance, index, transformSet);
+}
+void instantiate(void* util) { f461f0a0::clothInstantiate(util); }
+void addInstance(void* world, void* instance) { f461f0a0::clothAddInstance(world, instance); }
+void setActive(void* instance, bool on) { f461f0a0::clothSetActive(instance, on); }
+void stepMemory(void* world, uint32_t threads, uint8_t* shared, uint32_t* size, void* instances) {
+  f461f0a0::clothStepMemory(world, threads, shared, size, instances);
+}
+void worldStep(void* world, uint32_t threads, float dt, void* memory) {
+  g_tasks.clear();
+  f461f0a0::clothWorldStep(world, g_queue, threads, dt, memory);
+}
+size_t runTasks() {
+  std::stable_partition(g_tasks.begin(), g_tasks.end(), [](uint64_t t) { return processOf(t) != kPostProcess; });
+  for (uint64_t t : g_tasks) {
+    const void* task = ptr(t + 0x20);
+    switch (processOf(t)) {
+      case kFullProcess: f461f0a0::clothTaskProcess(task); break;
+      case kPreProcess: f461f0a0::clothPreTaskProcess(task); break;
+      case kPostProcess: f461f0a0::clothPostTaskProcess(task); break;
+      case kBranchProcess: f461f0a0::clothBranchTaskProcess(task); break;
+      default: liftBadTarget(0, processOf(t));
+    }
+    f461f0a0::clothRemoveReference(ptr(t));
+  }
+  return g_tasks.size();
+}
+void removeReference(void* object) { f461f0a0::clothRemoveReference(object); }
+
+}  // namespace msm2::hcl

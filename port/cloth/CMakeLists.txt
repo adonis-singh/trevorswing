@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE tagfile.cpp vtables.cpp)
+target_sources(msm2port PRIVATE tagfile.cpp vtables.cpp hcl.cpp)
