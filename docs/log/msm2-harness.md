@@ -487,3 +487,13 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   records it with parecord --monitor-stream; audio.wav.json start_raw_us is CLOCK_MONOTONIC_RAW of sample 0, the clock
   of Wine's QPC (checked: video arrival - qpc*100 = 3,324 ms = MONOTONIC - RAW 3,335 ms minus ~11 ms capture delay).
 - Same take: zip-port's land_states.spec 45/59 hooks fire (no RollLand on a sidewalk).
+- 22:10 Event names: Wwise ids = FNV-1 32 of the lowercased name. assets/wwise_names.py hashes the strings of
+  sound\banks\events.wwiselookup, the configs and the exe into data/msm2/wwise_names.tsv (836,740 ids); all 16
+  of Peter's peter_ground events are named (CHR_SPIP_fs_default_foot_master, CHR_SPIP_fol_cloth_default_run,
+  HERO_NV_JUMP/LAND_SMALL_MASTER, SPID_GEN_HERO_BUMP_PED_006, HAP_*), 34/53 RTPCs, 12/16 switch groups.
+- Hook DLL dump kind 2 (`pre args reg:rcx,rdx,r8 24`): listed register values instead of the 400-byte context.
+  hero_audio.spec on it: 94 B per RTPC call (was 462); abilities_ground 177 s: 94 MB, 0.53 MB/s.
+- Hero objects: RegisterGameObj names ('Spider-Man', 'MilesMoralesHero') miss objects registered before the take
+  (Miles' main object). The ids point at the game's 0x78-byte emitters (pool of 0x2d4ea40) that start with their
+  position, so hero_audio.spec dumps objpos at PostEvent/SetSwitch and hero_audio.py keeps the objects within 3 m
+  of the hero's root on every call (abilities_ground: 3 objects at max 0.36/1.99/2.16 m, next a ped at 4.53 m).
