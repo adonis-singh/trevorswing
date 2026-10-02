@@ -212,7 +212,11 @@
   all land; in GTA the mover's Ray/Sweep use GTA LOS, offline the engine collision. Proposed GtaWorld ray/sweep
   over the engine collision to gta-host.
 - answer_diff hunter kind (sph_input post dump +0xf960, 0x918 bytes) on rt140 093906, script frames 92-418:
-  selected.lift host 0, MSM2 2.58 on 43 of 47 swing-start frames; selected point above the hero 29.41 vs 25.98 m;
+  selected.lift host 0, MSM2 2.58 on 43 of 47 swing-start frames; selected point above the hero 29.41 vs 25.98 m
+  (refine_side lifts only below the wanted height, so the attach heights are 29.41 vs 28.56: world, not input);
   host selected valid on 244 frames where MSM2's is 0; floor and yaw diffs at frame 92 come from the seed (MSM2's
   hero faces 120 deg there while moving at -180; from frame 132 its forward follows velocity within ~10 deg).
   Same: stick magnitude, flags (dive, fastFall, flagC6, syncHunt, noNearVolume, stickReversed), camera turn blend.
+- Jump type 9 on run.pad (offline, main 91e85fa9): the sprint mount and PivotDismount's jumpDown run on RT's first
+  frame; sprint (slot 25, RT) hold 0 < 0.2 s, setting 0x59 0, TM +0x7d0 0x20 -> StepDown. MSM2's own rule; no
+  recording has kind 9 (asked msm2-harness for a step-down dev session).
