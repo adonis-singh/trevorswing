@@ -24,3 +24,7 @@ hook cl_fill 2be2560
   post itx [[[[[@rcx+0xd0]]+0x30]]+0x28] 10560
 hook cl_step 454e660
   pre  regs
+# the cloth record's setup 0x2bdc220, once per suit model instance: a take whose first cl_fill follows it starts at
+# the cloth's creation, so a replay from the cloth data's initial state can be exact
+hook cl_setup 2bdc220
+  pre  regs
