@@ -371,3 +371,19 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
 - Player frame layout (job +0x10): DOF array at +0 (6 bytes: u16 frame offset, u16 id, two type bytes), +0xc signature
   0x6627c27f, u32 +0x10 743 DOFs, u16 +0x14/+0x16 303 / 316 vector DOFs, u16 +0x18 124 float DOFs, u16 +0x1a 10,448
   frame bytes.
+
+## Swing-kick root flips (demo23 5213, 3775) are MSM2's crossfade math (10-02 07:50)
+
+- The baked kick classes are smooth: SKEL_ROOT turns at most 21 deg per frame (Web_Swing_Kick_LH_Spin x0.5 l0.25),
+  14 (Kick_RH_Side x0.5 l1); the 'yaw' jumps in feelcheck are heading readings of a body pitched 40-60 deg. Root
+  motion yaw is 0 on every frame.
+- SKEL_ROOT is a_body (MSM2's root joint, local = world) times constants (M conjugation, rest alignment), so
+  quaternion dot products, and with them every shortest-arc choice, are the same in both skeletons.
+- MSM2's layer crossfade is AnimCmd blend mode 1 -> AnimOp_Lerp 0x2930ce0: dot < 0 (vcmpltps at 0x2931060) xors
+  b with -0.0 (0x2931065..0x29310a0), then nlerp: a per-frame shortest arc, as GTA's.
+- data/scratch/anim-blend/flip_sim.py (bake poses, demo23's logged phases, weights, dt, 0.25 s blend) reproduces
+  both flips: 5213 108 deg step (kick frozen at 0.0824, the host), 3775 146 deg. With the kick still advancing
+  (MSM2's Graph::Advance clocks blending-out instances; 0.566 phase/s) the first flips at 5210 by 62 deg, the
+  second is unchanged (that kick's phase moves 0.006/s). So MSM2 crossfading the same instances flips too.
+- Host difference that is real: AnimDriver plays only the newest instance; the outgoing TASK_SCRIPTED_ANIMATION
+  blends out at rate 0 (frozen phase, frozen grid weights), where MSM2 keeps clocking it.
