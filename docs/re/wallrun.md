@@ -738,6 +738,15 @@ testset.1002-0256 (falls_landings, low_swings). Processor 0xb24c440 (vtable: vf1
 - Batch 1: with clip 1 playing and the graph clip ended (+0xa0 bit 0 clear or +0xa8 bit 0 set), request clip 2;
   then the motion 0x1347ac0(dt * time scale) and 0x1347f40(dt, 0). Batch 2: 0x1347230, 0x1347690. Done 0x13471e0:
   clip 2 playing and its time >= +0x208. OnExit 0x1346b90: base, 0x119e210, 0x119e140(1), 0x1347f40(0, 1).
+- Motion 0x1347ac0(dt): t = 0x28cc750(g, 0); dest = clip 1 playing ? launch : target. Clip 1: graph query
+  0x28c7f70(g, &disp, &dir, 0, {dest, -normal, limits 1e30, (1, 1, 1e5, 1e5), 0, 1e30, flags 0x1010100}) (not
+  ported; a warp toward dest); facing = its dir when it answers, else -normal; MoverStandard_Move(disp, facing,
+  answered, 0). Clip 2 before +0x208: R = 0x28cbd60 root delta, G = graph +0x5c4 (layer 0 root position), k =
+  |G| / |R| (robust lengths, 0 for a zero vector); disp = ((dest - launch) k + launch) - actor per axis, facing
+  -normal. After +0x208: disp (0, graph +0x54c y, 0), facing -normal.
+- 0x1347f40(dt, clear): with clear the event flags go to 0. Event +0x1f1 (+0x1f0) with no line in +0x1d0 (+0x1d4):
+  web line start 0xaac7a0(hero web, &line, 3, 1 (0), ...) and target 0xab5290(line, entity +0x100, &(+0x1d8));
+  flag clear with a line: release 0xab25e0.
 - Driver: OnEnter 0x1348100 (base, the request into +0x140..+0x15d, camera manager +0x80 = 1, +0x84 = 2);
   CheckTransitions 0x13481a0: false until done, then the wall run tm +0x5c8(b4 ? 0x8013 : 0x13, 0, 0, 0.0), else
   the fall tm +0xb0(&zero3, 1, 0);
