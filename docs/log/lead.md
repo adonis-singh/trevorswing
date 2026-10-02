@@ -90,12 +90,12 @@
   time-to-land quadratic, vf30 rate clamp, vf38, vf39) + DirectionTagNorthSouth 0x119ef80. New
   state_jump_dodge_proc_oracle: 1M x 7, 14M checks, 0 mismatches; mutations 54/55 (mut_jdproc.txt; survivor
   fmax(|z|, 0) equivalent). OnEnter does not null-check [cache+0xa8]. Next: HeroStateJumpDodgeLand.
-- 06:00 Dodge scope: JumpDodgeLand derives from HeroStateIdle (ground) = handover to GTA; SplineDodge needs a
+- 05:09 Dodge scope: JumpDodgeLand derives from HeroStateIdle (ground) = handover to GTA; SplineDodge needs a
   tracker target the host never sets (both recorded in PENDING 124, decode in dodge.md). HeroDodgeManager
   (0xb220470) is the blocker for hosting any dodge: its update 0x108dde0 calls 0x108cb90, 0x108b1f0, 0x108c620,
   0x108ceb0 (495 insns), 0x1088a70, 0x108a940, 0x1086b40 (attackers, perfect dodge, takedown) and only that chain
   writes +0x1d96, which TransitionJump reads. Not started; dodges stay unhosted.
-- 06:20 HeroStateJumpDismount ported (port/state/jump_dismount.cpp): proc OnEnter 0x12dff40 / OnExit 0x12e0070,
+- 05:20 HeroStateJumpDismount ported (port/state/jump_dismount.cpp): proc OnEnter 0x12dff40 / OnExit 0x12e0070,
   driver OnEnter 0x12e02e0 (macro object not null-checked) / OnExit 0x12e0360 / vf64 0x12e03e0, activation inline.
   state_jump_dismount_oracle 1M cases, 15M checks, 0 mismatches; mutations 25/28 (mut_jdis.txt; survivors: NaN-only
   `!(t < 0.01)` and `!(r < 0)` with r never NaN, and the add order which differs only between two NaN payloads).
