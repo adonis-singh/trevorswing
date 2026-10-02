@@ -35,7 +35,7 @@
   Lean, Swing_Angle, Swing_Time, position, height, velocity, energy, rope, camera distance/yaw/pitch). Needs the
   plugin log's graph_* columns (8589cb50). Config key `split` {"row", "why"} documents the physical split.
 - Spots: sbs_spot.py ranks on the 1 m heightmap (air states need 2 m clearance); the heightmap misses thin props, so
-  `run` refuses a spot whose path up to the RT cuts GTA collision, and `sbs_host.py probe <cfg> <sbs_spot output>`
+  `run` refuses a spot whose path up to the traversal entry (`entry_row`: takeoff when seeded, else first RT) cuts GTA collision, and `sbs_host.py probe <cfg> <sbs_spot output>`
   (a session script) tests candidates. Run sessions from main's sbs_host (a worktree has no plugin DLL to hash).
 - Cycle: `NOW=1 setsid nohup bash data/scratch/sidebyside/watch.sh > data/scratch/sidebyside/cycle.log 2>&1 < /dev/null & disown`
   (without NOW=1 it first waits for a gta/plugin/src commit + 15 min). It refreshes `gtalock.py want sidebyside` while
@@ -48,8 +48,8 @@
 - Plugin faults: symbolize against the session's DLL copy with `x86_64-w64-mingw32-nm -C` (ImageBase + offset).
 - Spot ranking: `sbs_spot.py` plays its --top heightmap spots in tse_game (as `run` starts Trevor) and sorts by mean
   distance from Peter's path; rope_m is the rope at Peter's first Swing frame (tse_game, MSM2). Probe the best in GTA.
-- Next: rt140 (sbs-20261002-105703) passes the checks; sbs_diff before the attach split (141) is off only in camera
-  distance (+0.5 m from the hand-over, a 2 m cut at 134; camera-port). The watcher is armed on port/camera and
+- Next: rt140 (sbs-20261002-113101) passes the checks; sbs_diff before the attach split (141) is off only in camera
+  distance (a one-frame 2 m cut at 132; camera-port). peter_jump_zips (zip-port's) is the second config. The watcher is armed on port/camera and
   camera_world.*; READY when a run shows no channel off before 141. peter_swing_launch config once msm2-harness takes
   launch-port's pad (rt140's with msm2 dev/peter_swing_launch, window 0-300). swing_jump_chain: the best tse_game spot is 10.7 m mean off Peter
   (heightmap matches only to 276 of 560); not a candidate as recorded.
@@ -404,3 +404,12 @@
 - 105703 (main e1858f9b): checks pass (263/272, root 16.4); before 141 only camera distance is off (5.01 vs 4.47 at 93,
   +0.3..+0.5 to 132, cut to 3.7 m at 134 while Peter pulls in to 1.96 over 134-140). Velocity at the hand-over row
   itself includes GTA's walk (0.5 m/s), so velocity and energy compare from the next row.
+
+## 2026-10-02 11:45 — rest pitch, entry row (sbs-20261002-111613, 113101)
+
+- 111613 (hands bake in): pitch still -13. GET_GAMEPLAY_CAM_RELATIVE_PITCH returns the absolute pitch (play pass
+  -3 until the arm row 87, then exactly -13), so rest = ROT.x - REL read 0. d375899a reads the rest pitch (ROT.x)
+  once on the arm frame and sets relative = want - rest.
+- 113101 (6fbe024c): camera_pitch_error 0.0; checks pass 243/253, root 20.7@329. sbs_diff before 141: cam_dist
+  within 93-131, then host 5.65 -> 3.58 m in one frame at 132; Peter 5.2 to 135, then 4.87, 3.05, 1.96 at 140.
+- peter_jump_zips has no RT row; the lead pass length was the first RT. fda3c5b8: `entry_row` (seeded: takeoff row).
