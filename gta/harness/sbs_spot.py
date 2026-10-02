@@ -46,7 +46,7 @@ AIR = {"Jump", "Fall", "AirDive", "JumpDismount", "JumpOverLedge", "ParkourPivot
        "WallRunJump", "WallRunLeap", "WebZip", "ZipToPointLaunch", "ScaledAnimToLedgeJump"}
 KINDS = ("ground", "air", "wall", "attach")
 NO_DATA = -1e9
-TSE_GAME = ROOT / "data/build-head/latest/build/engine/tse_game"
+TSE_GAME = sbs_host.HEAD_BUILD / "engine/tse_game"
 TURNS_DEG = [2.5 * i for i in range(-6, 7) if i]
 
 

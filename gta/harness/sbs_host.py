@@ -365,6 +365,7 @@ def decode(video: Path, wanted: list[int]):
 
 SCRATCH = ROOT / "data/scratch/sidebyside"
 HEAVY = str(ROOT / "tools/heavy.sh")  # the exports load the whole rec.bin
+HEAD_BUILD = ROOT / "data/build-head/latest/build"  # published by tools/headcheck.sh
 
 
 def msm2_export(sdir: Path) -> tuple[Path, int]:

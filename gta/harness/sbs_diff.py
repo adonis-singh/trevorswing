@@ -26,10 +26,15 @@ Channels and tolerances (TOL):
   cam_pitch    degrees up (host cam_rx; MSM2 the camera matrix's forward row)
 `split` in the config ({"row", "why"}) is the documented physical split (where the city, not the port, parts the
 two); the report passes when no channel diverges before it (no split: the window end).
+
+Answers (lead's answer_diff): tse_game --answers from the GTA run's start and hand-over camera (as sbs_host engine,
+without frames) logs the env answers the host gives the ported code; tests/host/answer_diff diffs them against the
+same calls in the MSM2 recording. The report keeps its lines, the sheet the differing ones.
 """
 import csv
 import json
 import math
+import subprocess
 import sys
 from pathlib import Path
 
@@ -117,6 +122,25 @@ def first_over(rows: list[tuple[int, object, object, bool]], run: int) -> dict:
     return {"first": None, "rows_over": len(over)}
 
 
+def answers(gdir: Path, name: str) -> list[str]:
+    """answer_diff's output on the run's tse_game answers (gdir/answers_<cfg>/)."""
+    meta = json.loads((gdir / f"sbs_{name}.json").read_text())
+    cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
+    rows = {int(r["frame"]) - meta["padscript_start"]["frame"]: r for r in csv.DictReader(open(gdir / f"sbs_{name}.csv"))}
+    r0, rh = rows[0], rows[meta["handover_row"] - 1]
+    out = gdir / f"answers_{name}"
+    out.mkdir(exist_ok=True)
+    pad = out / "script.pad"
+    sbs_host.write_pad(sbs_host.pad_rows(sbs_host.ROOT / meta["pad"])[:cfg["window"][1]], sbs_host.msm2_dts(cfg), pad)
+    sbs_host.run_tse_game([str(sbs_host.HEAD_BUILD / "engine/tse_game")], cfg, pad, out,
+                          [r0[k] for k in ("x", "y", "z", "heading")], (rh["cam_rx"], rh["cam_rz"]),
+                          ["--answers", str(out / "answers.bin")])
+    res = subprocess.run([sbs_host.HEAVY, str(sbs_host.HEAD_BUILD / "tests/host/answer_diff"),
+                          str(sbs_host.ROOT / cfg["msm2"]), str(out / "answers.bin")],
+                         check=True, capture_output=True, text=True)
+    return res.stdout.splitlines()
+
+
 def report(gdir: Path, name: str) -> dict:
     m, g, h, end, cfg = sides(gdir, name)
     ss = range(h, end)
@@ -170,6 +194,7 @@ def report(gdir: Path, name: str) -> dict:
         r = first_over(rows[ch], RUN if ch in ("state", "class", "clip", "rope") else 0)
         out["channels"][ch] = {"tol": TOL.get(ch, f"{RUN} rows"), "compared": len(rows[ch]), **r}
     out["pass"] = all(c["first"] is None or c["first"] >= split["row"] for c in out["channels"].values())
+    out["answers"] = answers(gdir, name)
     return out
 
 
@@ -183,7 +208,7 @@ def lines(rep: dict) -> list[str]:
         else:
             out.append(f"  {ch:12s} tol {tol:10s} first {c['first']:4d}  host {c['host']}  msm2 {c['msm2']}  "
                        f"({c['rows_over']}/{c['compared']} rows over)")
-    return out
+    return out + [a for a in rep["answers"] if not a.startswith(" ") or "differs" in a]
 
 
 def sheet_band(sheet: Path, rep: dict) -> None:
