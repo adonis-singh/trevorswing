@@ -595,6 +595,7 @@ hook pr_motion 139c090
   pre  regs
   pre  proc  rcx 0x540
   pre  hero  [[rcx+0x10]] 64
+  pre  gflags [[rcx+0xf0]+0x50]+0x48 4
   post proc  @rcx 0x540
 hook pr_tip 3673d20
   callers 139c3a3-139c3a4
