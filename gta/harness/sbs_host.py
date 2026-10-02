@@ -580,9 +580,7 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int, dts: list[float])
 CAPTURE_SHOWN_MIN = 0.95  # video frames over the window's span per row
 def script_checks(gdir: Path, name: str, meta: dict, ss: list[int]) -> dict:
     """feelcheck's checks on the window's host frames, rows keyed by script frame."""
-    f0 = meta["padscript_start"]["frame"]
-    rows, yaw = feelcheck.load(gdir / f"sbs_{name}")
-    return feelcheck.checks({f - f0: r for f, r in rows.items()}, {f - f0: y for f, y in yaw.items()}, ss)
+    return feelcheck.checks(*feelcheck.load(gdir / f"sbs_{name}", meta["padscript_start"]["frame"]), ss)
 
 
 def font(size: int):

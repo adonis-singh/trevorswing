@@ -37,7 +37,7 @@
   waiting, runs the configs in one session (stops at the first failure), renders each. Always detached; no
   AwaitShell over 5 min. The run plays the pad only to the window end.
 - Render checks (user 01:50): `gta/harness/feelcheck.py` (gta-host's; sbs_host calls it): on traversal frames a clip
-  plays (anim_playing on frame + 1) on >= 90%, root bone yaw steps <= 60 deg, fall lines start in a fall and stop on
+  plays (anim_playing on frame + 1) on >= 90%, the root bone turns <= 60 deg per frame (true rotation, not rz), fall lines start in a fall and stop on
   landing; the render fails otherwise and writes `sbs_<cfg>_sheet.png` (9 frames). Every RESULT names the checks and
   says what the sheet shows (look at it).
 - Plugin faults: symbolize against the session's DLL copy with `x86_64-w64-mingw32-nm -C` (ImageBase + offset).
