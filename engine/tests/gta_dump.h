@@ -124,9 +124,13 @@ inline uint64_t arena_alloc(uint64_t size) {
   }
   return p;
 }
+// Every block starts as 0xcd bytes, the first allocation of a run as the later ones (GTA reads parts of a pool block
+// it has not written).
 inline void reset_arena() {
-  if (!g_arena)
+  if (!g_arena) {
     g_arena = g_arena_top = (uint64_t)mmap(nullptr, kArenaSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    std::memset((void*)g_arena, 0xcd, kArenaSize);
+  }
   std::memset((void*)g_arena, 0xcd, g_arena_top - g_arena);
   g_arena_top = g_arena;
 }

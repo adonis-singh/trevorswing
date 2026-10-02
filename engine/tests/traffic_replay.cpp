@@ -63,9 +63,43 @@ void liftUnreached(uint64_t rva) {
   std::abort();
 }
 
+// Host functions the game's code calls (bound host imports, host services) run on a stack of their own: a thunk
+// per function loads it into rax and enters tr_host_call. The replay stack then holds only what the game's code
+// writes there, as for a translation, whose host calls run on the host's stack. One level: no host function calls
+// back into the game.
+extern "C" {
+__attribute__((visibility("hidden"))) uint64_t tr_game_rsp = 0, tr_host_rsp = 0;
+void tr_host_call();
+}
+asm(".text\n"
+    "tr_host_call:\n"
+    "  mov %rsp, tr_game_rsp(%rip)\n"
+    "  mov tr_host_rsp(%rip), %rsp\n"
+    "  call *%rax\n"
+    "  mov tr_game_rsp(%rip), %rsp\n"
+    "  ret\n");
+
 namespace {
 
 using namespace gd;
+
+uint64_t host_thunk(uint64_t fn) {
+  static std::map<uint64_t, uint64_t> made;
+  static uint8_t* code = (uint8_t*)mmap(nullptr, 0x10000, PROT_READ | PROT_WRITE | PROT_EXEC,
+                                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  static size_t used = 0;
+  auto [it, fresh] = made.emplace(fn, 0);
+  if (!fresh) return it->second;
+  uint8_t* p = code + used;
+  used += 32;
+  const uint64_t call = (uint64_t)&tr_host_call;
+  p[0] = 0x48, p[1] = 0xb8;  // movabs rax, fn
+  std::memcpy(p + 2, &fn, 8);
+  p[10] = 0x49, p[11] = 0xbb;  // movabs r11, tr_host_call
+  std::memcpy(p + 12, &call, 8);
+  p[20] = 0x41, p[21] = 0xff, p[22] = 0xe3;  // jmp r11
+  return it->second = (uint64_t)p;
+}
 
 // The stack both sides run on, zeroed before every run: the entry rsp (return address slot) is the same for the
 // original (invoke) and the translation, since GTA's code stores stack addresses into heap objects.
@@ -78,6 +112,8 @@ void lifted_veh_ai(uint64_t rcx, uint64_t rdx, uint64_t xmm2) {
   std::memcpy(&dt, &xmm2, 4);
   tse::traffic::VehicleAIStep(entry_rsp(), rcx, rdx, dt);
 }
+void lifted_veh_population(uint64_t, uint64_t, uint64_t) { tse::traffic::VehiclePopulation(entry_rsp()); }
+void lifted_ped_population(uint64_t, uint64_t, uint64_t) { tse::traffic::PedPopulation(entry_rsp()); }
 
 // Hook name, entry RVA, translation (null: not translated yet).
 struct Entry {
@@ -86,7 +122,8 @@ struct Entry {
   void (*lifted)(uint64_t rcx, uint64_t rdx, uint64_t xmm2);
 };
 constexpr Entry kEntries[] = {
-    {"veh_ai", 0xdd2140, lifted_veh_ai}, {"veh_population", 0xf03890, nullptr}, {"ped_population", 0xd6a9d0, nullptr}};
+    {"veh_ai", 0xdd2140, lifted_veh_ai}, {"veh_population", 0xf03890, lifted_veh_population},
+    {"ped_population", 0xd6a9d0, lifted_ped_population}};
 
 constexpr uint64_t kPathRegions = 0x4426e10 + 0x1640;  // CPathFind's region slots (tse/paths.h)
 constexpr uint64_t kDrain = 0xf7a350, kJobCreate = 0x141e70, kJobEnqueue = 0x141f70;
@@ -216,18 +253,23 @@ struct Args {
   uint64_t rsp = entry_rsp() + 8;  // rsp before the call
 };
 
-// ms_abi call with the recorded argument registers on the replay stack; with a->trace, EFLAGS.TF is set across the
-// call.
+uint64_t g_host_rsp = 0, g_call_target = 0;
+
+// ms_abi call with the recorded argument registers (xmm2: its low float) on the replay stack and every other
+// register zero, as a translation's entry starts (Cpu c{}); with a->trace, EFLAGS.TF is set across the call.
 __attribute__((noinline)) void invoke(Args* a) {
+  g_call_target = a->fn;
   asm volatile(
       "push %%rbx\n"
+      "push %%rbp\n"
+      "mov %%rsp, %1\n"
       "mov %0, %%rbx\n"
+      "vzeroall\n"
       "mov 0x00(%%rbx), %%rcx\n"
       "mov 0x08(%%rbx), %%rdx\n"
       "mov 0x10(%%rbx), %%r8\n"
       "mov 0x18(%%rbx), %%r9\n"
-      "movq 0x30(%%rbx), %%xmm2\n"
-      "mov %%rsp, %%r12\n"
+      "movd 0x30(%%rbx), %%xmm2\n"
       "mov 0x38(%%rbx), %%rsp\n"
       "cmpq $0, 0x28(%%rbx)\n"
       "je 1f\n"
@@ -235,14 +277,26 @@ __attribute__((noinline)) void invoke(Args* a) {
       "orq $0x100, (%%rsp)\n"
       "popfq\n"
       "1:\n"
-      "call *0x20(%%rbx)\n"
+      "xor %%eax, %%eax\n"
+      "xor %%ebx, %%ebx\n"
+      "xor %%esi, %%esi\n"
+      "xor %%edi, %%edi\n"
+      "xor %%ebp, %%ebp\n"
+      "xor %%r10d, %%r10d\n"
+      "xor %%r11d, %%r11d\n"
+      "xor %%r12d, %%r12d\n"
+      "xor %%r13d, %%r13d\n"
+      "xor %%r14d, %%r14d\n"
+      "xor %%r15d, %%r15d\n"
+      "call *%2\n"
       "pushfq\n"
       "andq $-0x101, (%%rsp)\n"
       "popfq\n"
-      "mov %%r12, %%rsp\n"
+      "mov %1, %%rsp\n"
+      "pop %%rbp\n"
       "pop %%rbx\n"
       :
-      : "r"(a)
+      : "r"(a), "m"(g_host_rsp), "m"(g_call_target)
       : "rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", "xmm0", "xmm1",
         "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
         "xmm15", "memory", "cc");
@@ -255,11 +309,9 @@ MSABI void stub_job() {
   siglongjmp(g_call_jmp, 1);
 }
 
-MSABI uint64_t exe_enqueue(uint64_t job) {
-  using JobFn = MSABI uint8_t (*)(uint64_t);
-  (*(JobFn*)(job + 0x60))(job);
-  return 0;
-}
+// 0x141f70(job): a tail jump to the job, so it starts on the enqueue's entry rsp, as tse::traffic's runJob does.
+extern "C" void exe_enqueue();
+asm(".text\nexe_enqueue:\n  jmp *0x60(%rcx)\n");
 
 // 0x701cb0 asks vf +0x10 of the object at .data 0x3e0c630, which lives in another module of the game process (its
 // vtable is outside the image); false, as in engine-vehicle's recordings (docs/re-gta/vehicles.md).
@@ -428,13 +480,23 @@ int main(int argc, char** argv) {
   g_touch = touched_out != nullptr;
   patch_jump(kJobCreate, (const void*)&stub_job);
   patch_jump(kJobEnqueue, (const void*)&exe_enqueue);
-  for (auto& h : kHostServices) patch_jump(h.rva, h.fn);
-  patch_jump(0x701cb0, (const void*)&exe_external_query);
+  for (auto& h : kHostServices) patch_jump(h.rva, (const void*)host_thunk((uint64_t)h.fn));
+  patch_jump(0x701cb0, (const void*)host_thunk((uint64_t)&exe_external_query));
   reset_arena();
   g_stack = (uint64_t)mmap(nullptr, kStackSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  tr_host_rsp = (uint64_t)mmap(nullptr, kStackSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) +
+                kStackSize - 0x20;
   tse::traffic::gAlloc = &arena_alloc;
   const uint64_t rand_fn = (uint64_t)&exe_rand;
   std::memcpy((void*)g_exe.va(kRandSlot), &rand_fn, 8);
+  {
+    auto [at, bound] = bound_iat(argv[2]);
+    for (uint64_t slot = at; slot + 8 <= at + bound.size(); slot += 8) {
+      uint64_t& fn = *(uint64_t*)slot;
+      const bool game = (fn >= g_exe.base && fn < g_exe.base + g_exe.size) || (fn >= g_ucrt.base && fn < g_ucrt.base + g_ucrt.size);
+      if (fn && !game) fn = host_thunk(fn);
+    }
+  }
   auto [iat, iat_bound] = bound_iat(argv[2]);
 
   auto writable = writable_sections(argv[2]);
@@ -653,11 +715,15 @@ int main(int argc, char** argv) {
                       translation ? "translation" : "twice", (unsigned long)(g_arena_top - g_arena),
                       (unsigned long)(first_top - g_arena));
         for (auto& [lo, bytes] : first)
-          for (size_t o = 0; !faulted2 && o < bytes.size(); o++)
-            if (((const uint8_t*)lo)[o] != bytes[o] && diff++ < 4)
-              std::printf("    frame %lu %s: %#lx original %02x %s %02x\n", (unsigned long)c.frame,
-                          translation ? "translation" : "twice", (unsigned long)(lo + o), bytes[o],
-                          translation ? "translation" : "second", ((const uint8_t*)lo)[o]);
+          for (size_t o = 0; !faulted2 && o + 8 <= bytes.size(); o += 8) {
+            uint64_t was, now;
+            std::memcpy(&was, &bytes[o], 8);
+            std::memcpy(&now, (const uint8_t*)lo + o, 8);
+            if (was != now && diff++ < 4)
+              std::printf("    frame %lu %s: %#lx original %016lx %s %016lx\n", (unsigned long)c.frame,
+                          translation ? "translation" : "twice", (unsigned long)(lo + o), (unsigned long)was,
+                          translation ? "translation" : "second", (unsigned long)now);
+          }
         (translation ? vs_lifted : vs_self)
             .eq_u32(!faulted2 && diff == 0, 1, "whole state", c.frame);
       }
