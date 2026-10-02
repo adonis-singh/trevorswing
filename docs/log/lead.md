@@ -217,3 +217,19 @@
   before the frame's advance and its motion after it. The host advances in GraphSwingAnim::frameStart before
   every state (ported.cpp step), so every host check reading clip time is one frame ahead: rt140 113 vs 114,
   peter_jump_zips 211 vs 212.
+
+## 10-02 14:10-15:00 step-down kind 9 (TSAIR014), air facing spring
+
+- 'air: no snapshot for jump type 9' (launch-port, sidebyside 133352): airtuning.scan only keeps KINDS; the 10:15
+  set's swing_jump_chain enters type 9 at 6284 (vt 0x5455e50, data +0x91 = 9). Kind 9 appended to KINDS; its block
+  (13 Motion frames, vf20/vf21/f3c540 1 distinct each) spliced after kind 0xa of TSAIR013 (data/scratch/lead/step9/
+  splice9.py), so the other kinds and the tail are TSAIR013's bytes. launch-port's spot repro no longer reaches type 9
+  on head (jump 93, fall 117, point_launch 180).
+- Perch-leap 73 deg snap: MSM2 (dev/peter_fall_rt140 hero_update xform) turns 120.1 -> 179.7 over 93-124. The
+  processor's message handler vf15 0x12dc5e0 calls vf41 (rates, Mover_SetF5c8 0x3514e50) then MoverStandard_Move
+  (disp, facing, turn = message 0x7a248ff0). vf41: Jump family 0x12de4a0 (swing jump (-1.2, -33, 5pi/2), else
+  (-1.18, -18, 10pi/3)); HeroStateFall 0x12d2510 (vf15 0x12d1840 ends in 0x12dc5e0): diving +0x4d6 scales
+  (-0.35, -40, 1.2217) by max(x, 0.1), x = message 0x71e819a6 (1 without it); MeleeAir 0x1243c00 (-10, -50, 1440).
+  Host: airMotion = rates + moverFacing (zipMotion's lines). tse_game rt140_perch per-frame turn +1.62, 2.62, 3.11,
+  3.29, 3.44 ... 0.84 vs MSM2 1.6, 2.7, 3.1, 3.3, 3.4 ... 0.9 (data/scratch/lead/facing/new3).
+- Item 6: CLEAR_PED_TASKS_IMMEDIATELY on grounded hand-backs (cc52a434), from gta-host's land2.
