@@ -109,7 +109,8 @@ def msm2_graph(sdir: Path) -> dict[int, tuple[int, dict[int, float]]]:
             if n == "anim_request":
                 if SWING_LO <= ret < SWING_HI:
                     graph = r["rcx"]
-                if graph is not None and r["rcx"] == graph and layer[r["r8"] & 0xFFFFFFFF] == 0:
+                # requests of hashes that are no class in peter.tsag (testset swing_launch 5540: 0xd1efb282) set none
+                if graph is not None and r["rcx"] == graph and layer.get(r["r8"] & 0xFFFFFFFF) == 0:
                     cls = r["r8"] & 0xFFFFFFFF
             elif n == "anim_setvar" and graph is not None and r["rcx"] == graph:
                 var[r["rdx"] & 0xFFFFFFFF] = struct.unpack_from("<f", r["xmm"][2])[0]
