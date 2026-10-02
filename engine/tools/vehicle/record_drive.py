@@ -4,12 +4,16 @@
   python3 engine/tools/vehicle/record_drive.py <session name> [pad]   (default pad engine/tools/vehicle/pads/drive1.pad)
 Spawns a Sultan, seats Trevor, puts the car on the road node near (260,-990), then records the pad script into
 data/recordings/gta/<session name>/ and dumps the game's memory right after it (memory.bin, for fetch_snapshot.py).
+Then, with the throttle held for 60 frames, captures one simulator step 0x1080ae0 with the car driving
+(gta_held_step.py, ragdoll.spec sim_step) into data/recordings/gta/<session name>-sim for tse_simulator_replay.
 """
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import gta_held_step  # noqa: E402
 from session import REPO, gta, re  # noqa: E402
 from watch_drive import reset  # noqa: E402
 
@@ -36,3 +40,7 @@ print(re(f"script {pad}"))
 re("wait_script", timeout=600)
 print(re("rec_stop"))
 print("dump_memory", re(f"dump_memory {REPO}/data/recordings/gta/{name}/memory.bin", timeout=600))
+re("live 0 0 255 0 0 0 0")
+re("wait_frames 60")
+print("ragdoll", re(f"load {REPO}/gta-re/hook/specs/ragdoll.spec"))
+gta_held_step.capture(REPO / f"data/recordings/gta/{name}-sim", "sim_step", REPO / "build/engine/tse_simulator_replay")
