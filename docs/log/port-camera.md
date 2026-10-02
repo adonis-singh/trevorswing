@@ -221,3 +221,12 @@ It compares the whole mover (0x3d8 bytes) after the call.
   ScaledAnimToPoint (3). Hosted through CameraTargetCalls: vf34 before the air / swing / zip / sling / crest /
   launch / wall run / kick / glide OnEnters, the Jump OnEnter's mode and 0x1061090, the crest CameraHold, the zip
   mode 3 (the zip's cm+0xd4 / mode reads now come from the target) and exit mode 1, CameraEnter's mode 1.
+- 07:20: camera_host GTA pass on air_tricks (35 frames from 11896, follow_active 0 vs 1): the wall-run aim at 11873
+  is made while the combat camera runs (mover 0x5380020), so MSM2 puts its TargetSettle on cm+0x1ac and SwingCam
+  holds that handle until 11931 while the main camera has no override. The host has no combat camera; at 11896,
+  the first frame without one, its SwingCam makes its own aim on the main camera. The GTA pass now leaves out
+  frames while SwingCam's recorded handle (h_120) is one taken in a combat frame (was: up to a precomputed handle
+  change that ended too early). air_tricks: both passes 0 mismatches. peter_zip_wings 7809 ctrl+0x4b8 (mode 2
+  pitch spring velocity, -2.6e-08 vs 0): the camera cut 0x105c0ba runs before the frame's update, and MSM2's cut
+  runs the camera-system blend (0x29873f0, 0x35df670) after its snapped update, which moves the matrix the second
+  update's mode 2 pitch reads; HostCamera::cut has no blend.
