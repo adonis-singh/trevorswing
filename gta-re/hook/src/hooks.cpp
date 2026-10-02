@@ -14,7 +14,7 @@ struct Term {
     uint8_t reg;
     bool entry;  // '@reg': register value at function entry (for post dumps)
     int64_t imm;
-    std::vector<Term>* sub;  // Index: adds imm * (u16, or u8 when reg == 1, at sub)
+    std::vector<Term>* sub;  // Index: adds imm * (the u8, u16 or u64 at sub; reg is the width)
 };
 
 extern "C" void ts_entry();
@@ -108,8 +108,8 @@ struct Parser {
             if (end == s) fail("expected number");
             s = end;
             if (*s == '*') {
-                if ((s[1] != 'w' && s[1] != 'b') || s[2] != '[') fail("expected w[ or b[ after *");
-                uint8_t width = s[1] == 'b' ? 1 : 2;
+                if ((s[1] != 'w' && s[1] != 'b' && s[1] != 'q') || s[2] != '[') fail("expected b[, w[ or q[ after *");
+                uint8_t width = s[1] == 'b' ? 1 : s[1] == 'w' ? 2 : 8;
                 s += 3;
                 auto* sub = new std::vector<Term>;
                 expr(*sub);
@@ -171,7 +171,8 @@ bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uin
             case Term::Index: {
                 uint64_t a;
                 if (!eval_expr(*t.sub, cur, entry, &a) || !readable(a, t.reg)) return false;
-                v += (uint64_t)(t.imm * (t.reg == 1 ? *(const uint8_t*)a : *(const uint16_t*)a));
+                uint64_t m = t.reg == 1 ? *(const uint8_t*)a : t.reg == 2 ? *(const uint16_t*)a : *(const uint64_t*)a;
+                v += (uint64_t)t.imm * m;
                 break;
             }
         }

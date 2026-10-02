@@ -38,7 +38,7 @@ The MSM2 format (`harness/hook/README.md`), RVAs relative to the runtime base of
 one hook per address. Plus:
 
     <n>*w[<expr>] in an expression   adds n times the u16 at <expr> (an array index read at run time; <n>*b[<expr>]
-                                     the u8), e.g.
+                                     the u8, <n>*q[<expr>] the u64), e.g.
                                      `[[img+0x44696b8]+0x50]+0x30*w[[rcx+0x30]+0x18]`: the ped's physics level entry
     crt in an expression             the calling thread's ucrtbase thread data (Wine's struct __thread_data, rand
                                      seed at +0x1c), e.g. `pre crt crt 0x40`
