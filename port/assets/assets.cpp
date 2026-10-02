@@ -227,6 +227,7 @@ Texture LoadTexture(const Archives& a, std::string_view path) {
 // u16, u16, u32 slot name hash, u32} per texture slot. Material 0xF5260180: u32 size, u32 count, u32 values offset,
 // u32, u32, u32 texture count, u32 textures offset, u32 strings offset, then {u16 offset, u16 size, u32 hash} at +0x28;
 // textures {u32 string offset, u32 slot name hash}. The graph path is the string after "Material Built File".
+// Values merge as 0x2ae6a50: min(graph, material) size, word by word, NaN words keep the graph default.
 Material LoadMaterial(const Archives& a, std::string_view path) {
   std::vector<uint8_t> mb = a.Extract(path);
   Dat1 md(mb);
@@ -246,10 +247,13 @@ Material LoadMaterial(const Archives& a, std::string_view path) {
     const uint8_t* e = p + 0x28 + 8 * i;
     for (size_t k = 0; k < keys.size(); k += 8) {
       if (Get<uint32_t>(keys.data() + k + 4) != Get<uint32_t>(e + 4)) continue;
-      const uint16_t size = Get<uint16_t>(e + 2);
-      if (Get<uint16_t>(keys.data() + k + 2) != size) Fail("parameter size differs from the graph in", path);
-      std::memcpy(reinterpret_cast<uint8_t*>(m.constants.data()) + Get<uint16_t>(keys.data() + k),
-                  p + Get<uint32_t>(p + 8) + Get<uint16_t>(e), size);
+      const uint32_t words = std::min(Get<uint16_t>(keys.data() + k + 2), Get<uint16_t>(e + 2)) / 4;
+      uint32_t* dst = reinterpret_cast<uint32_t*>(m.constants.data()) + Get<uint16_t>(keys.data() + k) / 4;
+      const uint8_t* src = p + Get<uint32_t>(p + 8) + Get<uint16_t>(e);
+      for (uint32_t w = 0; w < words; ++w) {
+        const uint32_t v = Get<uint32_t>(src + 4 * w);
+        if ((v & 0x7f800000) != 0x7f800000 || (v & 0x7fffff) == 0) dst[w] = v;
+      }
     }
   }
   auto tex = gd.Section(0x1CAFE804);
@@ -259,7 +263,7 @@ Material LoadMaterial(const Archives& a, std::string_view path) {
   for (uint32_t i = 0, n = Get<uint32_t>(p + 20); i < n; ++i) {
     const uint8_t* e = p + Get<uint32_t>(p + 24) + 8 * i;
     auto s = std::find_if(m.slots.begin(), m.slots.end(), [&](const Material::Slot& x) { return x.nameHash == Get<uint32_t>(e + 4); });
-    if (s == m.slots.end()) Fail("material texture slot not in the graph:", path);
+    if (s == m.slots.end()) continue;  // a texture the graph's programs have no slot for
     s->texture = Normalize(strings + Get<uint32_t>(e));
   }
   return m;
