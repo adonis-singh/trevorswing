@@ -46,7 +46,7 @@ SHOWS = {"street": ["jump", "swing", "swing_release", "swing", "swing_release", 
          "launch": ["swing", "point_launch", "beam_idle", "jump", "gta"]}
 # The MSM2 side-by-sides (sbs_host.py configs) behind each segment (user 13:05 rule c): a segment fails unless the
 # newest render of each passes its checks and sbs_diff and every hosted state it plays is in one of them.
-REFERENCES = {"street": [], "air_zip": ["peter_jump_zips"], "launch": ["peter_swing_launch", "peter_charge_jump"]}
+REFERENCES = {"street": ["peter_fall_rt140", "peter_wallrun_up", "peter_wallrun_side"], "air_zip": ["peter_jump_zips"], "launch": ["peter_swing_launch", "peter_charge_jump"]}
 marks: list[dict] = []
 seqs: dict[str, list[str]] = {}
 
