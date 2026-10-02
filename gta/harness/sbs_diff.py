@@ -9,7 +9,8 @@ the MSM2 hero after row s is export row s + 1 (the host's log row is after its s
 from row s - 1 to s, Peter from export row s to s + 1, sbs-20261002-101652). Compared from the hand-over row (before
 it GTA moves Trevor, by design) to the config window's end. Positions are offsets from the row before the hand-over,
 MSM2's turned onto the spot heading as sbs_spot.py turns the path (gta_turn); velocity is the row's step over its MSM2
-frame time on both sides (the host steps each row with it); energy is v^2/2 + g * that height. Host feet are
+frame time on both sides (the host steps each row with it), from the row after the hand-over (Trevor walks into
+the hand-over row on GTA's physics, Peter stands on his perch); energy is v^2/2 + g * that height. Host feet are
 kPedOrigin (1 m) below the ped origin.
 
 Channels and tolerances (TOL):
@@ -144,6 +145,7 @@ def answers(gdir: Path, name: str) -> list[str]:
 def report(gdir: Path, name: str) -> dict:
     m, g, h, end, cfg = sides(gdir, name)
     ss = range(h, end)
+    stepped = range(h + 1, end)  # the hand-over row's step starts where GTA's walk left Trevor
     rows = {
         "state": [(s, g[s]["state"], m[s]["state"], g[s]["state"] != m[s]["state"]) for s in ss],
         "class": [(s, f"{g[s]['class']:08x}", f"{m[s]['class']:08x}", g[s]["class"] != m[s]["class"]) for s in ss
@@ -157,9 +159,11 @@ def report(gdir: Path, name: str) -> dict:
            "velocity": lambda a, b: float(np.linalg.norm(a["vel"] - b["vel"]))}
     for ch, d in vec.items():
         key = "vel" if ch == "velocity" else "pos"
-        rows[ch] = [(s, g[s][key].round(2).tolist(), m[s][key].round(2).tolist(), d(m[s], g[s]) > TOL[ch]) for s in ss]
+        rows[ch] = [(s, g[s][key].round(2).tolist(), m[s][key].round(2).tolist(), d(m[s], g[s]) > TOL[ch])
+                    for s in (stepped if ch == "velocity" else ss)]
     for ch in ("energy", "cam_dist", "cam_pitch"):
-        rows[ch] = [(s, round(g[s][ch], 2), round(m[s][ch], 2), abs(g[s][ch] - m[s][ch]) > TOL[ch]) for s in ss]
+        rows[ch] = [(s, round(g[s][ch], 2), round(m[s][ch], 2), abs(g[s][ch] - m[s][ch]) > TOL[ch])
+                    for s in (stepped if ch == "energy" else ss)]
     rows["cam_yaw"] = [(s, round(g[s]["cam_yaw"], 1), round(m[s]["cam_yaw"], 1),
                         abs(wrap(g[s]["cam_yaw"] - m[s]["cam_yaw"])) > TOL["cam_yaw"]) for s in ss]
 

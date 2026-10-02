@@ -772,7 +772,11 @@ void handle(long id, const std::vector<std::string>& a) {
                                    g_armedCamera.holdPitch = true;
                                }
                                if (g_armedCamera.holdPitch) g_armedCamera.holdPitch = !g_host.active() && !done;
-                               if (g_armedCamera.holdPitch) CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(g_armedCamera.pitch, 1.0f);
+                               if (g_armedCamera.holdPitch) {
+                                   // relative to GTA's rest pitch (-3 on foot: relative -10 rendered -13, sbs-20261002-105703)
+                                   const float rest = CAMERA::GET_GAMEPLAY_CAM_ROT(2).x - CAMERA::GET_GAMEPLAY_CAM_RELATIVE_PITCH();
+                                   CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(g_armedCamera.pitch - rest, 1.0f);
+                               }
                                if (done && g_armedJump.row >= 0)
                                    throw std::runtime_error(fmt("swing_enter_jump: row %d past the script", g_armedJump.row));
                                if (done && g_armedCamera.row >= 0)
