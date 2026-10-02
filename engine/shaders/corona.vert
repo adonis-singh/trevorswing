@@ -15,6 +15,8 @@ struct Corona {
 };
 layout(std430, set = 0, binding = 11) readonly buffer CoronaBuf { Corona c[]; } Coronas;
 layout(set = 2, binding = 4) uniform texture2D depthTex;
+layout(set = 2, binding = 23) uniform texture2D reflDepth;
+layout(constant_id = 0) const bool kReflectionCube = false;  // a cube face: its own depth (fn_44c220 draws the coronas per face)
 
 layout(location = 0) out vec2 vUv;
 layout(location = 1) out vec3 vColour;
@@ -35,8 +37,9 @@ const vec2 kTaps[24] = vec2[](
 
 // View depth of the scene at uv (0..1, y down); infinite for the sky.
 float sceneDepth(vec2 uv) {
-    ivec2 size = textureSize(depthTex, 0);
-    float d = texelFetch(depthTex, clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1), 0).x;
+    ivec2 size = kReflectionCube ? textureSize(reflDepth, 0) : textureSize(depthTex, 0);
+    ivec2 p = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
+    float d = kReflectionCube ? texelFetch(reflDepth, p, 0).x : texelFetch(depthTex, p, 0).x;
     return d > 0.0 ? G.projParams.x / d : 3.4e38;
 }
 

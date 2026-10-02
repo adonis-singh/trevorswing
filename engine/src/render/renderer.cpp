@@ -339,6 +339,11 @@ enum BloomTarget : uint32_t { kBloomBuffer, kBloomL0, kBloomT0, kBloomL1, kBloom
 
 }  // namespace
 
+// reflection cube face f: clip (sc, tc, near, ma) of P - centre, with Vulkan's cube face selection (sc, tc, ma per
+// major axis; reflection_light.frag kFaceAxes)
+constexpr Vec3 kFaceAxes[6][3] = {{{0, 0, -1}, {0, -1, 0}, {1, 0, 0}},  {{0, 0, 1}, {0, -1, 0}, {-1, 0, 0}}, {{1, 0, 0}, {0, 0, 1}, {0, 1, 0}},
+                                  {{1, 0, 0}, {0, 0, -1}, {0, -1, 0}}, {{1, 0, 0}, {0, -1, 0}, {0, 0, 1}},  {{-1, 0, 0}, {0, -1, 0}, {0, 0, -1}}};
+
 struct Renderer::Impl {
     static constexpr float kNear = 0.25f;
     static constexpr VkFormat kGbufFormats[4] = {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_R8G8B8A8_UNORM,
@@ -386,7 +391,7 @@ struct Renderer::Impl {
                pBillboard = VK_NULL_HANDLE, pBillboardShadow = VK_NULL_HANDLE, pSsdoDownscale = VK_NULL_HANDLE, pSsdo = VK_NULL_HANDLE,
                pSsdoUpscale = VK_NULL_HANDLE, pTaa = VK_NULL_HANDLE, pTaaResolve = VK_NULL_HANDLE, pSkyCube = VK_NULL_HANDLE,
                pReflectionParab = VK_NULL_HANDLE, pReflectionBlur = VK_NULL_HANDLE, pReflectionGbuffer = VK_NULL_HANDLE,
-               pReflectionGbufferTwoSided = VK_NULL_HANDLE, pReflectionLight = VK_NULL_HANDLE;
+               pReflectionGbufferTwoSided = VK_NULL_HANDLE, pReflectionLight = VK_NULL_HANDLE, pReflectionCorona = VK_NULL_HANDLE;
     vk::Image shadowAtlas, perlinMap;
     vk::Buffer globalsBuf, exposureBuf, skyBuf, hatMeshBuf, uv2Buf;
     uint32_t skyIndexCount = 0;
@@ -482,7 +487,7 @@ struct Renderer::Impl {
         for (VkPipeline p : {pGbuffer, pDecal, pDecalEmissive, pLighting, pSky, pFog, pFogRays, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pCorona, pPerlin,
                              pBloom, pBloomAdd, pHat, pSkyDisc, pGbufferTwoSided, pBillboard, pBillboardShadow, pSsdoDownscale, pSsdo, pSsdoUpscale,
                              pTaa, pTaaResolve, pSkyCube, pReflectionParab, pReflectionBlur, pReflectionGbuffer, pReflectionGbufferTwoSided,
-                             pReflectionLight})
+                             pReflectionLight, pReflectionCorona})
             vkDestroyPipeline(ctx.dev, p, nullptr);
         ctx.destroy(shadowAtlas);
         ctx.destroy(perlinMap);
@@ -798,7 +803,7 @@ struct Renderer::Impl {
         bool cullBack = false;
         bool mirrored = false;  // reflection cube faces: clip space is mirrored, front faces wind clockwise
         bool billboard = false;  // col1 and tan read as one float each (trees_lod2 vertices, cache_format.h)
-        const VkSpecializationInfo* fsSpec = nullptr;
+        const VkSpecializationInfo *vsSpec = nullptr, *fsSpec = nullptr;
     };
 
     VkPipeline graphics(const PipeDesc& d) {
@@ -806,6 +811,7 @@ struct Renderer::Impl {
         VkPipelineShaderStageCreateInfo st[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}, {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}};
         st[0].stage = VK_SHADER_STAGE_VERTEX_BIT, st[0].module = vs, st[0].pName = "main";
         st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT, st[1].module = fs, st[1].pName = "main", st[1].pSpecializationInfo = d.fsSpec;
+        st[0].pSpecializationInfo = d.vsSpec;
         VkVertexInputBindingDescription vb{0, sizeof(fmt::Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
         VkVertexInputAttributeDescription va[7] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(fmt::Vertex, pos)},
                                                    {1, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(fmt::Vertex, nrm)},
@@ -958,7 +964,10 @@ struct Renderer::Impl {
         pDistantLights = graphics({kDistantLightsVert, kDistantLightsFrag, sizeof(kDistantLightsVert), sizeof(kDistantLightsFrag), false, false,
                                    false, false, {kHdr}, {add}});
         // fn_b22640: additive (ONE, ONE), no depth test (occlusion is sampled in the vertex program), no culling
-        pCorona = graphics({kCoronaVert, kCoronaFrag, sizeof(kCoronaVert), sizeof(kCoronaFrag), false, false, false, false, {kHdr}, {add}});
+        PipeDesc crd{kCoronaVert, kCoronaFrag, sizeof(kCoronaVert), sizeof(kCoronaFrag), false, false, false, false, {kHdr}, {add}};
+        pCorona = graphics(crd);
+        crd.vsSpec = &cubeSpec;
+        pReflectionCorona = graphics(crd);
         // the clouds techniques' blend state is not decoded; alpha over, as the pixel programs output unpremultiplied colour
         pHat = graphics({kCloudhatVert, kCloudhatFrag, sizeof(kCloudhatVert), sizeof(kCloudhatFrag), false, false, false, false, {kHdr}, {over}});
         pTonemap = graphics({kFullscreenVert, kTonemapFrag, sizeof(kFullscreenVert), sizeof(kTonemapFrag), false, false, false, false, {kLdr}, {opaque}});
@@ -1428,6 +1437,17 @@ struct Renderer::Impl {
         std::vector<CoronaQuad> coronas =
             coronaQuads(lightList.coronas, coronaSettings, cam.eye, {g.camForward[0], g.camForward[1], g.camForward[2]},
                         std::sqrt(g.camRight[0] * g.camRight[0] + g.camRight[1] * g.camRight[1] + g.camRight[2] * g.camRight[2]), cam.width);
+        // the reflection cube centre: the camera position plus 0.1 m along its forward axis (fn_44a980); fn_44c220 queues
+        // the corona draw (fn_b22620, view 3) per face, so each face has its own quads after the main view's
+        Vec3 reflCentre{g.camPos[0] + 0.1f * g.camForward[0], g.camPos[1] + 0.1f * g.camForward[1], g.camPos[2] + 0.1f * g.camForward[2]};
+        uint32_t reflCoronaFirst[7];
+        const uint32_t mainCoronas = static_cast<uint32_t>(coronas.size());
+        for (int f = 0; f < 6; f++) {
+            reflCoronaFirst[f] = static_cast<uint32_t>(coronas.size());
+            std::vector<CoronaQuad> q = coronaQuads(lightList.coronas, coronaSettings, reflCentre, kFaceAxes[f][2], 1.0f, static_cast<int>(refl.s));
+            coronas.insert(coronas.end(), q.begin(), q.end());
+        }
+        reflCoronaFirst[6] = static_cast<uint32_t>(coronas.size());
         std::vector<DistantSprite> sprites = sceneLights.distantSprites(world, cam.eye, c, distantHours);
         std::vector<HatDraw> hats;
         std::vector<uint32_t> hatCounts;
@@ -1692,7 +1712,8 @@ struct Renderer::Impl {
         const auto COLOR_W = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT;
         const auto DEPTH_STAGES = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
         const auto DEPTH_RW = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
-        const auto FRAG = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, COMPUTE = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        const auto FRAG = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, COMPUTE = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                   VERTEX = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
         const auto SAMPLED = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
 
         VkDeviceSize zero = 0;
@@ -1775,7 +1796,7 @@ struct Renderer::Impl {
             vkCmdPipelineBarrier2(cb, &ud);
         };
         auto renderTo = [&](VkImageView view, VkImageLayout layout, uint32_t w, uint32_t h, VkPipeline p, uint32_t vertices,
-                            VkAttachmentLoadOp load) {
+                            VkAttachmentLoadOp load, uint32_t instances = 1, uint32_t firstInstance = 0) {
             VkRenderingAttachmentInfo a{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
             a.imageView = view;
             a.imageLayout = layout;
@@ -1791,7 +1812,7 @@ struct Renderer::Impl {
             vkCmdSetScissor(cb, 0, 1, &r.renderArea);
             vkCmdBeginRendering(cb, &r);
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
-            vkCmdDraw(cb, vertices, 1, 0, 0);
+            vkCmdDraw(cb, vertices, instances, 0, firstInstance);
             vkCmdEndRendering(cb);
         };
         Globals rg = g;
@@ -1806,23 +1827,23 @@ struct Renderer::Impl {
         rbd.memoryBarrierCount = 1;
         rbd.pMemoryBarriers = &rb;
         // the cube centre: the camera position plus 0.1 m along its forward axis (fn_44a980)
-        Vec3 centre{g.camPos[0] + 0.1f * g.camForward[0], g.camPos[1] + 0.1f * g.camForward[1], g.camPos[2] + 0.1f * g.camForward[2]};
-        rg.camPos[0] = centre.x, rg.camPos[1] = centre.y, rg.camPos[2] = centre.z;
-        // face f: clip (sc, tc, near, ma) of P - centre, with Vulkan's cube face selection (sc, tc, ma per major axis)
-        const Vec3 faceAxes[6][3] = {{{0, 0, -1}, {0, -1, 0}, {1, 0, 0}},  {{0, 0, 1}, {0, -1, 0}, {-1, 0, 0}}, {{1, 0, 0}, {0, 0, 1}, {0, 1, 0}},
-                                     {{1, 0, 0}, {0, 0, -1}, {0, -1, 0}}, {{1, 0, 0}, {0, -1, 0}, {0, 0, 1}},  {{-1, 0, 0}, {0, -1, 0}, {0, 0, -1}}};
+        rg.camPos[0] = reflCentre.x, rg.camPos[1] = reflCentre.y, rg.camPos[2] = reflCentre.z;
         layoutTo(cb, reflCube, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, COLOR_OUT, COLOR_W);
         for (uint32_t f = 0; f < 6; f++) {
-            auto row = [&](Vec3 a) { return std::array<float, 4>{a.x, a.y, a.z, -(a.x * centre.x + a.y * centre.y + a.z * centre.z)}; };
-            std::array<float, 4> rows[4] = {row(faceAxes[f][0]), row(faceAxes[f][1]), {0, 0, 0, kNear}, row(faceAxes[f][2])};
+            auto row = [&](Vec3 a) { return std::array<float, 4>{a.x, a.y, a.z, -(a.x * reflCentre.x + a.y * reflCentre.y + a.z * reflCentre.z)}; };
+            std::array<float, 4> rows[4] = {row(kFaceAxes[f][0]), row(kFaceAxes[f][1]), {0, 0, 0, kNear}, row(kFaceAxes[f][2])};
             for (int i = 0; i < 4; i++)
                 for (int j = 0; j < 4; j++) rg.viewProj[j * 4 + i] = rows[i][j];
+            for (int i = 0; i < 3; i++) {
+                const float* a[3] = {&kFaceAxes[f][0].x, &kFaceAxes[f][1].x, &kFaceAxes[f][2].x};
+                rg.camRight[i] = a[0][i], rg.camUp[i] = -a[1][i], rg.camForward[i] = a[2][i];
+            }
             uploadGlobals(rg);
             reflViews.push_back(ctx.view(reflCube.img, 0, f));
             renderTo(reflViews.back(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, refl.s, refl.s, pSkyCube, skyIndexCount, VK_ATTACHMENT_LOAD_OP_CLEAR);
 
             for (Target& t : reflGb) layoutTo(cb, t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, FRAG, SAMPLED, COLOR_OUT, COLOR_W);
-            layoutTo(cb, reflDepth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, FRAG, SAMPLED, DEPTH_STAGES, DEPTH_RW);
+            layoutTo(cb, reflDepth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VERTEX | FRAG, SAMPLED, DEPTH_STAGES, DEPTH_RW);
             VkRenderingAttachmentInfo rga[2] = {attach(reflGb[0], VK_ATTACHMENT_LOAD_OP_CLEAR), attach(reflGb[1], VK_ATTACHMENT_LOAD_OP_CLEAR)};
             VkRenderingAttachmentInfo rda = attach(reflDepth, VK_ATTACHMENT_LOAD_OP_CLEAR);
             VkRenderingInfo rgi{VK_STRUCTURE_TYPE_RENDERING_INFO};
@@ -1841,11 +1862,16 @@ struct Renderer::Impl {
             drawList(reflTwoSidedFirst, reflTwoSided);
             vkCmdEndRendering(cb);
             for (Target& t : reflGb) layoutTo(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
-            layoutTo(cb, reflDepth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, DEPTH_STAGES, DEPTH_RW, FRAG, SAMPLED);
+            layoutTo(cb, reflDepth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, DEPTH_STAGES, DEPTH_RW, VERTEX | FRAG, SAMPLED);
 
             vkCmdPipelineBarrier2(cb, &rbd);
             vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 16, 4, &f);
             renderTo(reflViews.back(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, refl.s, refl.s, pReflectionLight, 3, VK_ATTACHMENT_LOAD_OP_LOAD);
+            if (reflCoronaFirst[f + 1] > reflCoronaFirst[f]) {
+                vkCmdPipelineBarrier2(cb, &rbd);
+                renderTo(reflViews.back(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, refl.s, refl.s, pReflectionCorona, 6, VK_ATTACHMENT_LOAD_OP_LOAD,
+                         reflCoronaFirst[f + 1] - reflCoronaFirst[f], reflCoronaFirst[f]);
+            }
         }
         uploadGlobals(g);
         layoutTo(cb, reflCube, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
@@ -2017,9 +2043,9 @@ struct Renderer::Impl {
                 vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pDistantLights);
                 vkCmdDraw(cb, 6, static_cast<uint32_t>(sprites.size()), 0, 0);
             }
-            if (!coronas.empty()) {
+            if (mainCoronas > 0) {
                 vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pCorona);
-                vkCmdDraw(cb, 6, static_cast<uint32_t>(coronas.size()), 0, 0);
+                vkCmdDraw(cb, 6, mainCoronas, 0, 0);
             }
             vkCmdEndRendering(cb);
 
@@ -2147,7 +2173,7 @@ struct Renderer::Impl {
                 static_cast<uint32_t>(sprites.size()),
                 lightList.entityCoronas,
                 static_cast<uint32_t>(lightList.coronas.size()) - lightList.entityCoronas,
-                static_cast<uint32_t>(coronas.size())};
+                mainCoronas};
     }
 };
 

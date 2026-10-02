@@ -360,3 +360,15 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   uniform brighter floor; head's floor already +.027 over GTA). Stage 1 alone vs stage 2 on car: .0341 -> .0298.
   Sheet data/scratch/engine-render/refl2_sheet.jpg; renders refl2_all.
 - Next: stage 3 local lights in the cube; the car-plaza floor brightness.
+
+## 10-02 18:10 reflection map: coronas per face
+
+fn_44c220 @0x44cd8b queues the corona thunk fn_b22620 with view type 3 per cube face (main view: fn_442340 @0x4458c8, view 1,
+same (1.0, 1.0) floats .rdata 0x247b390); fn_b3b0b0 builds the quads from the face viewport. The engine now builds quads per
+face from the cube centre (90 degree face, 512 px) and draws VS_corona into each face after the lighting, occluded by the
+face depth (corona.vert spec constant kReflectionCube reads reflDepth). Oracle 36 shots (persp_street_level, gta_raycast_car,
+persp_fib_iaa_close): mae/ssim unchanged at 4 decimals, 0 better 0 worse; daytime has no coronas (0 quads). gta_raycast_car
+2300_RAIN: 471 px change by > 4 levels (distant-light streaks on the wet floor near the horizon), their error against GTA
+15.9 -> 10.9 levels. Sheet: data/scratch/engine-render/corona_sheet.jpg (night overcast/rain, GTA left, engine right).
+Night fog colours checked live (lg_peek, fn_c06200 upload ret 0xc062b1, street 2300 EXTRASUNNY): globalFogColor/E/N/Moon equal
+the engine's to 5 decimals, so the street-level night haze is not the fog colours.
