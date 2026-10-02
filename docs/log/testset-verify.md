@@ -9,7 +9,9 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 - Tools: `tools/verify_run.sh [commit] [N jobs] [test regex]` reflink-copies the commit's head build
   (`data/build-head/<commit>`, published by `tools/headcheck.sh`; default the one `latest` points at) to
   `data/scratch/testset-verify/<short>/head`, so headcheck's pruning cannot remove it mid-run, links
-  `volumes/.venv` into it, snapshots the main checkout's `tests/testset.txt`, and runs `tools/verify_sessions.py`
+  `volumes/.venv` into it, copies the generated data the tests read (`data/gta/tuning`, `data/gta/ledgepaths`,
+  `data/anim/graph`) so owners regenerating or deleting them mid-run do not change the run (run 9's air_host lost
+  `high_swings.tsair` at 06:02), snapshots the main checkout's `tests/testset.txt`, and runs `tools/verify_sessions.py`
   (start it in tmux in swarm.slice; a run takes hours): every test once per session against a recordings root
   holding only that session (data/ mirrored by symlinks, no `dev/`; `testset/<s>` resolved at start, so a run keeps
   its set when `data/recordings/testset` moves), sessions in the outer loop so each recording is read once. Output in
