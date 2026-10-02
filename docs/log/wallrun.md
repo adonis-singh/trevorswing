@@ -506,3 +506,19 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
 - TopMount is a LedgePath state (OnEnter 0x1434970: 0x12182b0, vf+0x50, 0x119e120 = the state's own +0xf8 flags),
   so the wall run's OnExit has cleared 0xa0 before it; its MoverRelease at t_end (+0x77c &= ~0xa0, +0x154 &= ~1)
   now writes the hero mover.
+
+## 10-02 18:55 User items 4 and 1 on the sbs wall run spots (tse_game head a0747dab, diagnostic renders)
+- Item 4 (off the wall), peter_wallrun_side: sheet data/scratch/swing-port/side_crop.jpg (233-236 swing, arms up;
+  237-239 into the run; 240-246 upright beside the facade, feet off it; 250-255 leaning in). tse_ray from the actor
+  (wall_gap.py): 1.1-1.4 m to GTA's collision on 240-250, 2.0-2.1 m on 272-277 (MSM2 0.5). The facade's collision
+  is overlapping rotated boxes (vb_39_1.ybn, prim=box, CONCRETE + DEFAULT): the nearest face's normal goes
+  (-0.61,-0.80) -> (0.22,-0.98) -> (-0.95,-0.31) -> (-0.37,-0.93). Host debug print (reverted): the probe is valid
+  with flags 0xbf and reports those normals; at 242 Follow 0x1425510's normal test (dot < 0.7) sets dist_check, the
+  point and normal freeze (d.point fixed 242-255 while the hero runs 6.3 m along), and the run goes on along the
+  last plane until exit.cpp's tangential limit max(0.3 b, 0.5) ends it in the jump at 256. Same on 266-277. MSM2's
+  code does the same with these inputs; the cause is the spot's box collision.
+- Item 1 (flail), peter_wallrun_up: sheet up_crop.jpg (114-120 swing head down, 121-124 a ~180 deg turn into the
+  upright run, 126-133 climbing with the hands on the bricks); Peter peter_up_sheet.jpg (114-121 a forward kick,
+  not inverted, 122-126 the roll onto the wall). Host class 0x0D7EFB88 until 120, the wall run's 0xF0BE60C6 from 121.
+  The head-down pose is the swing kick pick (anim-blend 18:11: host Kick_LH_Inverted_A, MSM2 _Inverted_B), so the
+  wall run's crossfade starts from the wrong pose.
