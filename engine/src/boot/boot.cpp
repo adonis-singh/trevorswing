@@ -253,6 +253,7 @@ void writeWide(uint64_t out, const std::string& s) {
 std::filesystem::path hostPath(uint64_t wide) {
     std::string p = wideString(wide);
     std::filesystem::path root = gGameDir;
+    if (p + "\\" == kGameDir) p.clear();
     if (p.rfind(kGameDir, 0) == 0) p.erase(0, sizeof kGameDir - 1);
     if (p.rfind(kLocalAppData, 0) == 0) p = "appdata" + p.substr(sizeof kLocalAppData - 1), root = gUserDir;
     if (p.rfind(kDocuments, 0) == 0) p = "documents" + p.substr(sizeof kDocuments - 1), root = gUserDir;

@@ -49,11 +49,11 @@ host=(
   --icall '512249c=__builtin_trap();'
   --icall '5122804=g[0]=hostStrnicmp(g[1],g[2],g[8]);'
   # not taken under the reference: GetLogicalProcessorInformationEx (GetProcessGroupAffinity fails), the DirectStorage
-  # device 0x107700 (only with -forceds, or on Windows 11 from an NVMe drive) and Breakpad's crash server client
-  # (GTA passes no pipe)
+  # device 0x107700 (only with -forceds, or on Windows 11 from an NVMe drive), Breakpad's crash server client
+  # (GTA passes no pipe) and the exit file's write (GetCurrentProcessId)
   --icall '51228e4=g[0]=hostWcscpyS(g[1],g[2],g[8]);' --icall '5121574=(void)0;'
   --icall '51214bc=g[0]=hostGetProcessAffinityMask(g[2],g[8]);' --icall '5121474=__builtin_trap();'
-  --icall '5121f34=__builtin_trap();' --icall '512132c=g[0]=hostHandle();'
+  --icall '5121f34=__builtin_trap();' --icall '51213fc=__builtin_trap();' --icall '512132c=g[0]=hostHandle();'
   --icall '51225bc=hostWassert(g[1],g[2],g[8]);' --icall '512170c=g[0]=hostSetUnhandledExceptionFilter(g[1]);'
   --icall '51225b4=g[0]=hostSetInvalidParameterHandler(g[1]);' --icall '512239c=g[0]=hostSetPurecallHandler(g[1]);'
   --icall '512246c=g[0]=hostVswprintf(g[1],g[2],g[8],g[9],g[4]);' --site '241e9ab=g[0]=hostUuidCreate(g[0],g[1]);'
@@ -125,12 +125,12 @@ host=(
   --site '1ef23fb=@1f119c0' --site '1ed32f6=@1f118c0'
 )
 # WinMain 0x1970 runs up to its main thread's start (0x12c930 at 0x1af6 creates it), that thread (GTA's thread
-# wrapper 0x138660 with the routine 0x1940) up to the game loop 0x1f90 (at 0x1003f0, after the startup 0xff7c0) and
-# the wrapper up to the routine's return (0x13871e, before the thread's teardown), 0x509bf0 up to the cut: it returns
-# after the game config load (0x1554d0 at 0x509ec8)
+# wrapper 0x138660, whose address 0x138370 passes to CreateThread, with the routine 0x1940) up to the game loop 0x1f90
+# (at 0x1003f0, after the startup 0xff7c0) and the wrapper up to the routine's return (0x13871e, before the thread's
+# teardown), 0x509bf0 up to the cut: it returns after the game config load (0x1554d0 at 0x509ec8)
 entries=(
   --entry '1970=liftedWinMain=rcx:ptr->void' --stop 1afb --taken 1970 --taken 12c930 --stop 1003f0
-  --taken 138660 --stop 13871e
+  --taken 138370 --stop 13871e
   --entry '509bf0=liftedGameInit=rcx:ptr->void' --stop 509ecd
   --entry '107f1b0=liftedAddFixedObject=rcx:ptr,rdx:ptr->eax'
 )
@@ -139,6 +139,9 @@ entries=(
 # ends at a slot that is not a .text address or at the next 8-aligned address the code references
 # (gta-re/xref.py's riprel.npz); every slot's function is a root.
 vtables=(24892c0 2489490 248e3b0 248e050 25ef878)
+# the exit file object 0x2e88f60 (vtable 0x247b010, static init 0x21c0): the crash handler setup 0x142fc0 calls its
+# slot 0, which formats the exit file's path; the other slots write the file when GTA exits
+virtuals=(1ff0)
 methods=$(python3 -c "
 import sys; sys.path.insert(0, 'gta-re')
 import numpy as np
@@ -168,7 +171,7 @@ roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20)
 # where the protection's guards return to: engine/tools/boot/guards.py boot.inc prints those not yet in the tree
 guarded=(599509 4d6be 522ca c33e5 142bf40 148ce60 1493b40 1522740 15d1700 15d78ca 15d7910 15d7918 15d79ec 15d7a60
   15d7a68 15d7af4 15d7b6a 15d7bb0 15d7bb8 15d7c8c 15d7cf0 53e72e4 56c2afd 571d903 59257df)
-for f in $methods $inits $listed "${guarded[@]}"; do roots+=(--root "$f"); done
+for f in $methods "${virtuals[@]}" $inits $listed "${guarded[@]}"; do roots+=(--root "$f"); done
 args=(10460e0 liftedPhysicsInit '->void' --follow --gs gTeb --rsp-arg --vtables-global --rdata-global --open-sites
       --return-rewrites --text-pool
       --call-entry liftedCall "${entries[@]}" "${roots[@]}" "${host[@]}")
