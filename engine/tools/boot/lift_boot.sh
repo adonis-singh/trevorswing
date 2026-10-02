@@ -128,7 +128,7 @@ im = img()
 print(' '.join(f'{im.u64(0x28386f0 + 8 * (3 + k)) - BASE:x}' for k in range($count)))")
 listed=$(python3 engine/tools/boot/init_list.py $inits)
 # 0xaa2f70 fills the allocator function table 0x41518b0
-roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20)
+roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20 --taken 222d5e0 --taken 221ed90)
 for f in $methods $inits $listed; do roots+=(--root "$f"); done
 args=(10460e0 liftedPhysicsInit '->void' --follow --gs gTeb --rsp-arg --vtables-global --rdata-global --open-sites
       --call-entry liftedCall "${entries[@]}" "${roots[@]}" "${host[@]}")
