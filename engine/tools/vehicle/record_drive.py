@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Records a scripted drive with gta-re/hook/specs/vehicle.spec (engine-vehicle session must be running).
 
-  python3 engine/tools/vehicle/record_drive.py <session name> [pad]   (default pad engine/tools/vehicle/pads/drive1.pad)
+  python3 engine/tools/vehicle/record_drive.py <session name> [pad] [--traffic]
+                                              (default pad engine/tools/vehicle/pads/drive1.pad)
+--traffic records the traffic cars instead of the player's: vehicle.spec with its player-car `when` lines replaced by
+`sample 7` (every 7th call of any vehicle, under the same per-frame caps), written to data/engine/vehicles/traffic.spec.
 Spawns a Sultan, seats Trevor, puts the car on the road node near (260,-990), then records the pad script into
 data/recordings/gta/<session name>/ (with sheet.png, 9 game screenshots across the drive) and dumps the game's
 memory right after it (memory.bin, for fetch_snapshot.py).
@@ -19,19 +22,29 @@ from watch_drive import reset  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import gta_held_step  # noqa: E402
 
-name = sys.argv[1]
-pad = Path(sys.argv[2]) if len(sys.argv) > 2 else REPO / "engine/tools/vehicle/pads/drive1.pad"
+args = [a for a in sys.argv[1:] if a != "--traffic"]
+name = args[0]
+pad = Path(args[1]) if len(args) > 1 else REPO / "engine/tools/vehicle/pads/drive1.pad"
+spec = REPO / "gta-re/hook/specs/vehicle.spec"
+if "--traffic" in sys.argv:
+    lines = spec.read_text().splitlines()
+    player = [i for i, l in enumerate(lines) if l.startswith("  when ") and "0x434a958" in l]
+    for i in player:
+        lines[i] = "  sample 7"
+    spec = REPO / "data/engine/vehicles/traffic.spec"
+    spec.write_text("\n".join(lines) + "\n")
+    print("traffic spec:", len(player), "player-car filters replaced")
 
 ped = gta("native PLAYER_PED_ID i").split()[-1].split("=")[-1]
 v = gta("spawn_vehicle sultan 205 -940 31 150", 60).split("=")[1].strip()
 print("ped", ped, "vehicle", v, gta(f"native SET_PED_INTO_VEHICLE v i:{ped} i:{v} i:-1"))
 (REPO / "data/engine/vehicles/live_veh.txt").write_text(v + "\n")
 gta("pad off")
-for s in ("frame", "vehicle"):
-    r = re(f"load {REPO}/gta-re/hook/specs/{s}.spec")
-    print(s, r)
+for s in (REPO / "gta-re/hook/specs/frame.spec", spec):
+    r = re(f"load {s}")
+    print(s.name, r)
     if not r.startswith("ok"):
-        sys.exit(f"load {s}.spec: {r}")
+        sys.exit(f"load {s}: {r}")
 for lx in (8000, -8000, 0):
     re(f"live 0 0 0 {lx} 0 0 0")
     time.sleep(0.2)
