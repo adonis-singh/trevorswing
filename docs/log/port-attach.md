@@ -285,3 +285,23 @@ with wallprobe.spec >= e7dddcd. The contour searches went to swing-port (claimed
 SwingPointHunter and DropoffHunter on testset.new (18 sessions): attach_rec 11,840,458 checks, attach_oracle
 250,195,803, attach_point_oracle 2,840,835, dropoff_rec 5,601,232, dropoff_oracle 22,427,286; every stage 0
 mismatches.
+
+## 2026-10-02 03:10 — free-run wiring into the live host (patch for swing-host)
+
+Patch data/scratch/attach-port/freerun_wiring.patch (on main 0403d6ca): ported.cpp runs HostMount::frame after
+tmInput (ground and air frames), HostFreeRun::frame after HostPerch's update (list 8), the air states' Tm308 ->
+AirHooks::freeRun -> HostMount::transitionFreeRun(0, &fwd, 0.785398, 1, apex) -> AirDriver::Result::SprintMount
+-> Move::SprintMount running HostSprintMount (enter on the request frame, frame() after). Exits: idle (declines
+while !(0.02 >= TM +0x7d4), 0x1103080 a = 0; 0x144ec00 is true without a look component target), move, jumpLand
+-> GTA ground; fall (a = 0 only when -0.07 > mover +0x6dc, 0x1103dc0) -> Fall; jump -> TransitionGroundJump
+-> Jump; chained mount -> SprintMount again. Vault requests and variant lists throw: LS has no markup and every
+hosted caller passes b = 1. STAND-INs: camera calls, feet locators, LedgeVault, Run, mover vf17, indoor.
+Also Move::SprintMount on the graph (anim.cpp), ZipState::SprintMount (0xb24a1f0), tse_traversal sources.
+Builds: tse_traversal, tse_game, all 23 *_host targets, TrevorSwingCore.dll (mingw), no new warnings.
+Offline (tse_game, mount-pad/search.py: 62 LS roof edges within 150 m of the high_swings start, both sides,
+`ground` 1.5 m out walk + ground jump, `air` 1.0 m out RT handover + jump taps): 248 runs, 19 reach
+sprint_mount (ground jump at 33, mount at 45-48 for 35 frames, then GTA ground or fall), 3 abort on the jump off
+a narrow roof (TransitionGroundJump type 2: no jump tuning for it), 18 abort on the known air-dodge stub
+(same abort with main's tse_game). main vs wiring frames.csv byte-equal on launch_swing.pad, street.pad and
+hold.pad. Contact sheet mount-pad/render/sheet.png (p1673_a_ground): jump at the wall, hands on the edge at 45,
+climb over 50-75, standing on the roof at 80.
