@@ -214,6 +214,12 @@ public:
     // vf22 0x1414610 of a state outside the wall run (the crawl's ToWallRun): its HeroStateWallRunMove request,
     // then the wall run's OnEnter, after that state's OnExit.
     void reenter(const msm2::wallrun::WallRunReentry& q, const WallRunFrame& f, WallRunHost& h);
+    // TM +0x610 TransitionWallRunLedge(e, radius, height, b4) from the ledge grab's TransitionLedgeGrab (its hunter
+    // entry). true: a request was taken; enterLedge() runs its OnEnter after the ledge grab's OnExit: the wall
+    // run's for a WallRunMove request, else HeroStateWallRunRangedEntry's (then motion() and batch() this frame).
+    bool requestLedge(const msm2::ledge::Entry& e, float radius, float height, bool b4, const WallRunFrame& f,
+                      WallRunHost& h);
+    void enterLedge(const WallRunFrame& f, WallRunHost& h);
     // CheckTransitions of the current state (wall run 0x1422150, jump 0x141b0d0). true: a transition out was taken
     // through `h` and the OnExits ran. The wall run's jump and the jump's landing back on the wall switch states
     // here and return false.
@@ -237,7 +243,8 @@ public:
     // The probe as the wall states read it (WallRunProbe), current with the probe.
     const msm2::WallRunProbe& wallRunProbe();
 
-    // In the wall run, its jump, ToLedge, AnimEntry, Idle, AnimToWallRun, Leap, CornerHook, CornerSling or TopMount.
+    // In the wall run, its jump, ToLedge, AnimEntry, Idle, AnimToWallRun, Leap, CornerHook, CornerSling, TopMount or
+    // RangedEntry.
     bool active() const;
     bool jumping() const;  // in HeroStateWallRunJump
     bool toLedge() const;  // in HeroStateWallRunToLedge
@@ -248,6 +255,7 @@ public:
     bool cornerHook() const;     // in HeroStateWallRunCornerHook
     bool cornerSling() const;    // in HeroStateWallRunCornerSling
     bool topMount() const;       // in HeroStateWallRunTopMount
+    bool rangedEntry() const;    // in HeroStateWallRunRangedEntry
     const msm2::WallRunMove& driver() const;
     const msm2::wallrun::WallRunJumpLocal& jumpDriver() const;
     const HostWallHunter& hunter() const;

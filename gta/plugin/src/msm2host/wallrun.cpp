@@ -16,6 +16,7 @@
 #include "wallrun_animto.h"
 #include "wallrun_cornerhook.h"
 #include "wallrun_cornersling.h"
+#include "wallrun_rangedentry.h"
 #include "wallrun_leap.h"
 #include "wallrun_topmount.h"
 
@@ -171,10 +172,12 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     HostWallRunCornerHook cornerHook;
     HostWallRunCornerSling cornerSling;
     HostWallRunTopMount topMount;
+    HostWallRunRangedEntry rangedEntry;
 
     Impl(const std::string& path, World& world, tslp::LedgeWorld& ledges, SwingAnim& a)
         : t(loadWallRunTuning(path)), anim(a), graph(a.heroGraph()), contour(ledges, t->mover.f70), animTo(a, *t),
-          animEntry(a, *t), leap(a, *t), cornerHook(a, *t), cornerSling(a, *t), topMount(a, ledges) {
+          animEntry(a, *t), leap(a, *t), cornerHook(a, *t), cornerSling(a, *t), topMount(a, ledges),
+          rangedEntry(a, world, *t) {
         pw.world = &world;
         pw.laneDir = [this](const Vec3& n, float a) { return wr::Lane(n, a, 0, *this); };
     }
@@ -453,7 +456,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     bool LeapWallRun() override;
 
     // WallRunCornerHost (Frame, Host, TimeInState and MoverMove are the hosts' above)
-    bool CornerWallRun() override;
+    bool WallRunFrom(uint32_t flags) override;
 
     // WallRunTopMountHost (Frame, Host, RayWorld and MoverMove are the hosts' above)
     const msm2::wallprobe::ContourResult& TopContour() override {
@@ -589,6 +592,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         reinterpret_cast<uint8_t*>(&req)[0x6c] = q.f6c;
         req.f2f2 = q.f2f2;
         req.flatten = q.flatten;
+        req.f2f0 = q.f2f0;
+        req.reverse = q.reverse;
         requested = true;
         return true;
     }
@@ -953,6 +958,7 @@ void HostWallRun::reset() {
     m.cornerHook.reset();
     m.cornerSling.reset();
     m.topMount.reset();
+    m.rangedEntry.reset();
     m.hunter.reset();
     m.probe.reset();
 }
@@ -994,9 +1000,9 @@ bool HostWallRun::Impl::LeapWallRun() {
     return transitionWallRun(0x4043, nullptr, 0xf0be60c6, 0.0f, *f, *this) && requested;
 }
 
-bool HostWallRun::Impl::CornerWallRun() {
+bool HostWallRun::Impl::WallRunFrom(uint32_t flags) {
     requested = false;
-    return transitionWallRun(0, nullptr, 0, 0.0f, *f, *this) && requested;
+    return transitionWallRun(flags, nullptr, 0, 0.0f, *f, *this) && requested;
 }
 
 bool HostWallRun::request(uint32_t flags, const Vec3* dir, uint32_t anim, float minSpeed, const WallRunFrame& f,
@@ -1026,6 +1032,26 @@ void HostWallRun::reenter(const wr::WallRunReentry& q, const WallRunFrame& f, Wa
     if (m.on) throw std::logic_error("wall run: re-entry while in the wall run");
     m.RequestWallRun(q);
     enter(f, h);
+}
+
+bool HostWallRun::requestLedge(const msm2::ledge::Entry& e, float radius, float height, bool b4, const WallRunFrame& f,
+                               WallRunHost& h) {
+    Impl& m = *m_;
+    if (m.on) throw std::logic_error("wall run: ledge request while in a wall run state");
+    m.bind(f, h);
+    return m.rangedEntry.request(e, radius, height, b4, m);
+}
+
+void HostWallRun::enterLedge(const WallRunFrame& f, WallRunHost& h) {
+    Impl& m = *m_;
+    if (const wr::WallRunReentry* q = m.rangedEntry.reentry()) {
+        reenter(*q, f, h);
+        return;
+    }
+    m.bind(f, h);
+    m.on = true;
+    m.enterTime = f.now;
+    m.rangedEntry.enter(m);
 }
 
 void HostWallRun::enter(const WallRunFrame& f, WallRunHost& h) {
@@ -1151,6 +1177,19 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         wr::OnEnter(m.d, m.req, m);
         return false;
     }
+    if (m.rangedEntry.active()) {
+        m.requested = false;
+        if (!m.rangedEntry.check(m)) return false;
+        if (!m.requested) {
+            m.on = false;
+            return true;
+        }
+        m.enterTime = f.now;
+        m.probe.macroEnter();
+        m.syncProbe();
+        wr::OnEnter(m.d, m.req, m);
+        return false;
+    }
     m.jumpRequested = false;
     m.tl.requested = false;
     m.idl.requested = false;
@@ -1222,6 +1261,8 @@ HostWallRun::Motion HostWallRun::motion(const WallRunFrame& f, WallRunHost& h) {
         m.cornerHook.motion(m);
     else if (m.cornerSling.active())
         m.cornerSling.motion(m);
+    else if (m.rangedEntry.active())
+        m.rangedEntry.motion(m);
     else if (m.topMount.active())
         m.topMount.motion(m);
     else if (m.idle)
@@ -1265,6 +1306,10 @@ void HostWallRun::batch(const WallRunFrame& f, WallRunHost& h) {
         m.cornerSling.batch(m);
         return;
     }
+    if (m.rangedEntry.active()) {
+        m.rangedEntry.batch(m);
+        return;
+    }
     if (m.topMount.active()) {
         m.topMount.batch(m);
         return;
@@ -1290,8 +1335,9 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
     Impl& m = *m_;
     m.pw.actor = row(f.hero, 3);
     msm2::wallprobe::WallBasis b{};
-    // HeroMacroState bit 2, which every wall run state's vf10 0x1413780 holds.
-    b.active = m.on;
+    // HeroMacroState bit 2, which every wall run state's vf10 0x1413780 holds; RangedEntry's vf10 is HeroState's
+    // 0x119deb0.
+    b.active = m.on && !m.rangedEntry.active();
     if (m.otherBasis) {
         b = m.basis;
         m.otherBasis = false;
@@ -1346,6 +1392,7 @@ bool HostWallRun::animToWallRun() const { return m_->animTo.active(); }
 bool HostWallRun::leaping() const { return m_->leap.active(); }
 bool HostWallRun::cornerHook() const { return m_->cornerHook.active(); }
 bool HostWallRun::cornerSling() const { return m_->cornerSling.active(); }
+bool HostWallRun::rangedEntry() const { return m_->rangedEntry.active(); }
 bool HostWallRun::topMount() const { return m_->topMount.active(); }
 const WallRunMove& HostWallRun::driver() const { return m_->d; }
 const wr::WallRunJumpLocal& HostWallRun::jumpDriver() const { return m_->jd; }
