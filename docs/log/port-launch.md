@@ -480,3 +480,7 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   WindowClipRange finds no AllowEarlyTransition 0x3bff28c9 in peter.tsag's clips 0xd0a85eda / 0x86c51f75 (class
   from MASTER; Miles' own 0x96aaf654 has it at 0.200), so WindowMinT = 0 and WindowEnd takes the ledge perch on
   the first window frame. Forcing 0.2 offline: beam_idle 229. Handed to anim-blend (graph data).
+10-02 15:50 The remaining frame (offline beam_idle 229 vs Peter 230, regenerated peter.tsag): the host's window phase
+  runs 13 checks, TimeInPhase 0 to 0.203 against WindowMinT 0.200, the same count as MSM2's; it starts one frame
+  earlier (first window check 216, MSM2's phase change in 217). Arrival depends on the target distance (15.3 vs
+  13.2 m at the launch, different ledge), so this is the spot, not the window logic.
