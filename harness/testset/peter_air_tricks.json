@@ -1,0 +1,10 @@
+{
+  "save": "peter_tower",
+  "pad": "harness/pads/testset/peter_air_tricks.pad",
+  "hero": "peter",
+  "expect_states": {
+    "HeroStateAirTrick2": 1
+  },
+  "covers": "Peter: an air trick (X held) in the drop off the tower roof edge, chain then chain trick, for Peter's HeroTrickConfig (air_tricks.tstrick for the hosted Peter).",
+  "pad_ms": [500, 1500, 250, 200, 250, 500, 300, 6000]
+}
