@@ -366,3 +366,21 @@ operands, which differ only for NaN left, where dt is NaN and both give NaN. The
 targeted case (zero root y, rest y = +-0.001). Host: HostLedgeVault (ledgevault.{h,cpp}) on the hero graph;
 HostScaledLedge::ledgeVault() gives the request (head from the driver's ledge ref, vault point). The frame-root
 helper is one function, Layer0FrameRoot (scaledledge_base.h).
+
+## 2026-10-02 08:10 (attach-port)
+
+Ledge grab wiring (patch for swing-host, ledgegrab_wiring.patch): air Tm2b0 -> AirHooks::ledgeGrab ->
+HostLedgeGrab::transition -> ScaledLedge (or the mount's SprintMount) -> OverLedge (air_.enterOverLedge with the
+tracker blends) / LedgeVault (HostLedgeVault) / ScaledLedge / Fall; BeamIdle throws (ScaledAnimToLedge requests
+BeamIdle with its own data, which HostBeam has no entry for). tse_game, LS roof edges (radius 400 m around Legion
+Square, 0.9-1.2 m out, 1.6-3.5 m below, air.pad / jump.pad): 35 of 460 runs grab; prop ledges (radius 300 m, 1.0-3.5 m
+below): 236 of ~1,700. Every grab exits OverLedge. Why, from the port (both oracle-verified): prop_ledge paths are
+flags 0x19 (bit 4, no bit 5), where TransitionLedgeGrab only offers the Jump clip 8753d1dc (> 3 m below, with the
+button) or the mount, and the Jump driver always leaves over the ledge; roof_edge paths are 0xed (bit 5, no bit 4),
+where the Local driver's CheckTransitions forces OverLedge (f5 && !f4). LedgeVault needs a bit 5 path with bit 4
+indoors, a ledge without a path component, or request +0x61 ([cache+0x1c0]). So on the generated GTA ledge data
+LedgeVault is not reached by a grab. scaledledge_host now runs HostLedgeVault after each of its 1,840 forced-clip
+LedgeVault exits: all leave by frame 51 (Idle), hero raised up to 2.0 m and ending within 0.000 m of the vault height.
+Host camera near the origin in fall / swing_jump on head 189dd2b7 (zip-port: CameraVf36 returns the forward vector,
+air.cpp) makes tse_game renders of these runs show sky; the frames.csv path of p571_b_air16: swing jump at 19 m/s,
+grab at frame 40, the clip carries the hero 1.8 m in and 0.8 m up to rest at 55, over-ledge jump at 62 (12.9 m/s up).
