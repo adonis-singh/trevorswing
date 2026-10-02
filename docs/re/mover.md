@@ -272,7 +272,9 @@ requests' vf14, the ray pick in vf16 and vf13's vf11.
   &= ~1, vf14 (no filter2). Move = target - start; low = 0x35260a0 (low end + start); forward = [actor] row +0x20 /
   scale +0x78 (0 when scale <= 0), zero without the object (.data 0xa0199a0, only read). Picked shape: from low +
   offset * forward to that + (high - low) * up, its radius, along the move: 0x2c00890 async (handle +0x140, +0x148 =
-  0) or 0x2c008f0 sync (+0x140 = 0xffff, result +0x148), filter 0x5484a10. The blended shape the same into +0x144 /
+  0) or 0x2c008f0 sync (+0x140 = 0xffff, result +0x148), profiling label 0x5484a10 (a string). The query takes its
+  filter word from the request (0x2bf69e0: u16 +6 & 0x7ff | layer bits), so vf14's +6 | 0x200 is a collision layer
+  bit, and +4 the hit count (1 by default, 0x40 for the crawl). The blended shape the same into +0x144 /
   +0x150, unless 0x15314d0 returned the picked one (then 0xffff / 0). Then the standard vf16 0x3524b30, request end.
 - vf11(body, dt): r1 / r2 = +0x148 / +0x150, or both from Coll_GetResult when +0x140 is ready. Timer > 0 (or NaN):
   r = r2 when r1, else timer = 0 and none; else r = r1. None: +0x50 = 0xffff, +0x58 = 0 (0x3526500). With r and a

@@ -61,6 +61,7 @@ uint32_t HostBody::put(bool any, const RayHit& h, float length) {
 }
 
 uint64_t HostBody::Overlap(const Vec3& p, float radius) {
+    if (crawlFilter_) return 0;
     world->overlap(p, radius, contacts_);
     const uint32_t slot = put(false, {}, 1.0f);
     for (const RayHit& h : contacts_)
@@ -75,13 +76,13 @@ uint64_t HostBody::CapsuleCast(const Vec3& a, const Vec3& b, float radius, const
 
 uint32_t HostBody::IssueCapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) {
     RayHit h{};
-    const bool any = world->capsuleCast(a, b, radius, move, h);
+    const bool any = !crawlFilter_ && world->capsuleCast(a, b, radius, move, h);
     return put(any, h, length(move));
 }
 
 uint64_t HostBody::Ray(const Vec3& from, const Vec3& to) {
     RayHit h{};
-    const bool any = world->ray(from, to, h);
+    const bool any = !crawlFilter_ && world->ray(from, to, h);
     uint32_t slot = put(any, h, length(to - from));
     return Result(slot);
 }
@@ -93,7 +94,7 @@ uint64_t HostBody::Sweep(const Vec3& from, const Vec3& to, float radius) {
 
 uint32_t HostBody::IssueSweep(const Vec3& from, const Vec3& to, float radius) {
     RayHit h{};
-    const bool any = world->sweep(from, to, radius, h);
+    const bool any = !crawlFilter_ && world->sweep(from, to, radius, h);
     return put(any, h, length(to - from));
 }
 
@@ -210,9 +211,10 @@ void HostMover::crawlStart(CrawlCorners& corners) {
         w = (w & ~s.mask) | (s.crawl & s.mask);
         std::memcpy(m + s.offset, &w, 4);
     }
+    // 0x10bb120 creates the crawl body: its vf0 0x1530980 runs the standard vf0 first.
     mv::BodyCrawl& b = body.crawl;
     b = {};
-    static_cast<mv::BodyProc&>(b) = body.proc;
+    mv::BodyInit(b, body);
     // vf0 0x1530980 with the hero config record 0x107c610(_, 6): r8 = 0.3 (wall-probe.md); r12 only reaches shapes 0, 3
     // and 4, which need 0x14541f0(actor) or the script setters of +0x170 bit 2.
     const float r8 = 0.3f, nan = std::numeric_limits<float>::quiet_NaN();
@@ -241,7 +243,8 @@ void HostMover::crawlEnd() {
         w = (w & ~s.mask) | (standing_[i] & s.mask);
         std::memcpy(m + s.offset, &w, 4);
     }
-    body.proc = body.crawl;
+    // 0x10baf90 creates a new standard body.
+    mv::BodyInit(body.proc, body);
     crawling = false;
 }
 

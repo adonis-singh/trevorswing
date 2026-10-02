@@ -519,7 +519,7 @@ public:
         if (!entry) {
             setActorPos(pos_);
             moverFrame();
-            pos_ = hostMover_.ActorPosition();
+            if (move_ != Move::WallCrawl) pos_ = hostMover_.ActorPosition();  // the crawl's pose is the mover's actor
             setActorPos(pos_);
             trackerFrame();
             tmInput();

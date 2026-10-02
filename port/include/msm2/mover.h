@@ -427,7 +427,8 @@ struct BodyWorld {
   // The crawl's own request around the standard one: 0x2bcdee0(req, filter), 0x2bd6cd0(req, 0x2be4170(actor)),
   // 0x2bd6bc0(req, actor), req +0x14 &= ~1; ended by BodyRequestEnd.
   virtual void CrawlRequest(uint32_t filter) = 0;
-  // Capsule cast 0x2c008f0 and its async form 0x2c00890 (a handle) on [0x9f57530] with the filter 0x5484a10.
+  // Capsule cast 0x2c008f0 and its async form 0x2c00890 (a handle) on [0x9f57530], profiling label 0x5484a10
+  // ("MoveProcessorBodyWallCrawl::Submit..."); the filter is the request's (CrawlMask).
   virtual uint64_t CrawlCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) = 0;
   virtual uint32_t IssueCrawlCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) = 0;
   virtual bool ActorQuery() = 0;  // 0x14541f0(actor)
@@ -503,6 +504,10 @@ bool BodySlide(BodyProc& b, float dt, BodyWorld& w);
 // vf13 0x3524970(proc, dt): with a move pending, slide steps while vf11 says so (counted in +0x90); the target and
 // the contact point move by the ground offset unless +0x154 bit 8 (0x3522fa0); the capsule is saved in the history.
 void BodyCollect(BodyProc& b, float dt, BodyWorld& w);
+// A new body processor: MoveProcessorBodyStandard vf0 0x35234d0 (start = the actor position, both cast handles 0xffff,
+// the rest 0) creates its history, whose vf0 0x3523400 sets last = prev = the actor position, up (0, 1, 0),
+// no ends, radius 0 and frozen, so the first frame has no capsule morph.
+void BodyInit(BodyProc& b, BodyWorld& w);
 // vf13's last step: the capsule (up, the body's offset, both ends, radius, worldOffset) saved in the history, frozen
 // cleared.
 void BodySave(const BodyProc& b, BodyWorld& w);

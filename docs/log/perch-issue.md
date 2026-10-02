@@ -640,3 +640,33 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   hand-over is on the face and ToWallRun's exit ends 0.40 m off the face (the root motion alone ended 0.08 m in).
 - wallcrawl_host (now with mover.cpp/surface.cpp, hero_mover.tmv as 4th argument, box world capsuleCast/overlap):
   40 checks, 0 mismatches. mover_host 985,302 checks, the 3 one-ulp +0x110 mismatches it had before this change.
+
+## 10-02 13:05 crawl body filter, new bodies on the mode switch, ped offset (row 121)
+
+- Crawl body filter (STAND-IN, msm2host/mover.h HostBody): MSM2's crawl body hit nothing in all 501 recorded crawl
+  Move frames (wc_move_m +0x1a8 = 0, contacts +0x160 / +0x178 = 0; testset.1002-1015 falls_landings 254, swing_hang
+  160, zip_wall 85, swing_walls 2; data/scratch/perch-issue/crawl_hits.py). vf14 0x1531170's +6 | 0x200 is a
+  collision layer bit of the request's filter word (0x2bf69e0: u16 +6 & 0x7ff | layer bits); 0x5484a10 is only the
+  profiling label. Which layers it leaves out is not located, so requests with it answer no hit. An engine-cast
+  experiment that ignored overlaps let the crawl shape catch on a coplanar seam 0.46 m above the hero and changed
+  frames before the crawl: reverted.
+- MSM2 creates new body processors on every mode switch: 0x10baf90 (standard) and 0x10bb120 (crawl) add them through
+  0x28a42c0; MoveProcessorBodyStandard vf0 0x35234d0 (also run first by the crawl's vf0 0x1530980) sets start = the
+  actor position, both cast handles 0xffff, the rest 0, and creates its MoveProcessorBodyStandardHistory (ClassInfo
+  0xc22be80), whose vf0 0x3523400 sets last = prev = actor position, up (0, 1, 0), no ends, radius 0, frozen 1. So
+  the first body frame after a switch has no capsule morph. Ported as mv::BodyInit (crawlStart / crawlEnd copied the
+  other body before; the standing body then depenetrated the 0.025-radius crawl capsule history: 0.42 m push).
+- MSM2 hero on the face while crawling: mover +0x440 = 0.00 in 432 of 501 crawl Move frames. At a wall exit to jump
+  (zip_wall 9384, face normal -z) the hero_update position stays the same for 6 frames while the up turns in 4, then
+  launches 0.235 / 0.220 / 0.156 m per frame (data/scratch/perch-issue/crawl_exit.py). OPEN: the host pushes the
+  standing capsule (radius 0.4, axis on the face plane) 0.4 m off the face in ToJump's first frames: the engine cast
+  reports the overlap as a hit at fraction 0 (the 0.001 nudge of vf16 and ToJump's target 0.035 m into the face are
+  closing), and vf11 pushes out by radius + skin. MSM2's Havok cast does not; its rule for starting penetration is
+  not located. A kTouch closing tolerance in castPrim removed the frame-29 push only (still a hit on the edge above).
+- ported.cpp: during WallCrawl pos_ stays the ped's (obs) position; taking it from the mover actor (the crawl pose)
+  kept the wall run's ped-to-mover offset (0.308 m) through the whole crawl, the ped ending 0.31 m inside the face.
+- tse_game (air.pad at 145.888 -1208.345): frames 0-28 equal head's (wall run, crawl to the face); ToJump at 29,
+  0.40 m off the face from 31 (head stays on it), jump 38, fall, lands at 126 (head 126). Sheet
+  data/scratch/perch-issue/crawlmv/sheet_s.jpg: wall run, crawl up the concrete face, turn, jump away.
+- wallcrawl_host 40/40; wallcrawl oracles, corner replay, body_oracle, mover_oracle, surface_host/oracle pass;
+  mover_host the same 3 one-ulp +0x110 mismatches as head.

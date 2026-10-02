@@ -737,6 +737,20 @@ void CornerPull(BodyCrawl& b, BodyWorld& w) {
 
 }  // namespace
 
+void BodyInit(BodyProc& b, BodyWorld& w) {
+  const Mat4 a = w.ActorXform();
+  const Vec3 p{a.r[3].x, a.r[3].y, a.r[3].z};
+  b = BodyProc{};
+  b.castHandle = 0xffff;
+  b.reuseHandle = 0xffff;
+  b.start = p;
+  BodyHistory& h = *w.History();
+  h = BodyHistory{};
+  h.last = h.prev = p;
+  h.up = {0.0f, 1.0f, 0.0f};
+  h.frozen = 1;
+}
+
 void BodyBegin(BodyProc& b, bool async, BodyWorld& w) { Begin(b, async, w); }
 void BodyIssue(BodyProc& b, bool async, BodyWorld& w) { Issue(b, async, w); }
 bool BodySlide(BodyProc& b, float dt, BodyWorld& w) { return Slide(b, dt, w); }

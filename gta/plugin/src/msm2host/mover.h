@@ -44,10 +44,14 @@ public:
     msm2::mover::BodyHistory* History() override { return &history; }
     bool MoverIsStandard() override { return true; }
     // The request filters pick MSM2 collision layers; World's queries have GtaWorld's one probe.
-    void BodyRequest(uint32_t, uint32_t) override {}
-    void BodyRequestEnd() override {}
-    void CrawlMask() override {}
-    void CrawlRequest(uint32_t) override {}
+    // STAND-IN: in a request with the crawl body's filter bit 0x200 (vf14 0x1531170) every query answers no hit.
+    // MSM2's crawl body hit nothing in all 501 recorded crawl Move frames (+0x1a8 and +0x160 stay 0 in wc_move_m,
+    // testset.1002-1015); which layers the bit leaves out is not located. Its shapes (radius 0.75 from 0.3 m off the
+    // surface) always overlap the crawled face.
+    void BodyRequest(uint32_t, uint32_t) override { crawlFilter_ = false; }
+    void BodyRequestEnd() override { crawlFilter_ = false; }
+    void CrawlMask() override { crawlFilter_ = true; }
+    void CrawlRequest(uint32_t) override { crawlFilter_ = false; }
     uint64_t CrawlCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) override {
         return CapsuleCast(a, b, radius, move);
     }
@@ -101,6 +105,7 @@ private:
     std::vector<Hit> results_[kSlots];
     std::vector<RayHit> contacts_;
     uint32_t next_ = 0;
+    bool crawlFilter_ = false;
 };
 
 // The hero's mover and ground processor. Probes are evaluated at issue time (nearest hit only). A handle is a
