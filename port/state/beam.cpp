@@ -440,7 +440,7 @@ void BeamIdleOnEnter(BeamIdleProc& p, const BeamIdleRequest& q, BeamIdleEnterEnv
   p.holdDist = q.f40;
   p.animClass = 0;
   p.f18c = 5.0f;
-  p.f1a0 = p.eventA = p.eventEnd = 1e30f;
+  p.fidgetTimer = p.eventA = p.eventEnd = 1e30f;
   uint8_t top;
   if (q.f4c && !q.f4d) {
     f = uint8_t((f & ~0x20) | 0x40);
@@ -502,12 +502,113 @@ void BeamIdleOnEnter(BeamIdleProc& p, const BeamIdleRequest& q, BeamIdleEnterEnv
     env.GraphPair(0x4548da6, 0xa3460509);
 }
 
+bool BeamIdleIntroDone(const BeamIdleProc& p, BeamIdlePhaseEnv& env) {
+  const uint8_t phase = p.phase[0];
+  if (phase != 1 && phase != 4) return true;
+  env.PhaseDone();
+  const float t = env.TimeInPhase();
+  return t >= p.eventA || t >= p.eventEnd;
+}
+
+void BeamIdleAnimUpdate(BeamIdleProc& p, float dt, BeamIdleUpdateEnv& env) {
+  const uint32_t kStance = 0xc8a42f82, kStanceCharge = 0x6ef065cd, kLoop = 0x90f34330, kAlert = 0xee09575;
+  const uint32_t kFidget = 0xfdaae112;
+  if (p.phase[0] != 6 && env.HasCombat() && env.GraphInstance(0x8fb2406f)) {
+    const uint32_t stance = (p.flags & 8) ? kStanceCharge : kStance;
+    if (!env.GraphInstance(stance)) {
+      env.GraphRequest(stance);
+      env.SetAnimRate(0.0f);
+      env.SetPhase(6);
+    }
+  }
+  switch (int8_t(p.phase[0])) {
+    case 1:
+      if (!env.PhaseDone()) return;
+      p.anim = 0xf0d04aa7;
+      BeamIdleRequestClip(p, false, env);
+      env.SetPhase(0);
+      return;
+    case 2: {
+      const uint8_t entered = p.phase[2];
+      p.phase[2] = entered & 0xfe;
+      if (entered & 1) p.fidgetTimer = env.Random(5.0f, 8.0f);
+      if (!(p.flags & 0x20) && (p.flags & 0x40)) {
+        p.anim = kAlert;
+        BeamIdleRequestClip(p, true, env);
+        env.SetPhase(4);
+      }
+      if (!(p.flags & 1)) return;
+      const float left = p.fidgetTimer;
+      if (left > dt || !(dt >= 0.0f)) {
+        p.fidgetTimer = left - dt;
+        return;
+      }
+      p.fidgetTimer = 0.0f;
+      if (!(p.flags & 2) && !env.CameraBusy() && !env.Q0a8e4d0()) {
+        const uint64_t inst = env.RequestClip(kFidget, -1.0f);
+        p.flags = uint8_t((p.flags & ~1) | (inst != 0));
+        if (inst) {
+          env.InstanceFlag(inst, 0x5398d53b, true);
+          env.Fidget(kFidget);
+          env.SetPhase(5);
+          return;
+        }
+      }
+      p.fidgetTimer = env.Random(5.0f, 8.0f);
+      return;
+    }
+    case 3:
+      if (!(env.PhaseClock() > 3.0f)) return;
+      p.flags &= ~0x10;
+      p.anim = 0x578c9dae;
+      BeamIdleRequestClip(p, true, env);
+      env.SetPhase(4);
+      return;
+    case 4: {
+      const bool done = env.PhaseDone();
+      const float t = env.TimeInPhase();
+      if (!done && !(t > p.eventA)) return;
+      const uint8_t f = p.flags;
+      if (!(f & 0x20) && (f & 0x40) && !(f & 0x10)) {
+        p.anim = kAlert;
+        BeamIdleRequestClip(p, true, env);
+        env.SetPhase(4);
+        return;
+      }
+      if (!done) return;
+      p.anim = (f & 0x10) ? 0x99e042eb : kLoop;
+      BeamIdleRequestClip(p, false, env);
+      env.SetPhase(uint8_t(((p.flags & 0x10) | 0x20) >> 4));
+      return;
+    }
+    case 5:
+      if (!env.PhaseDone()) return;
+      p.anim = kLoop;
+      BeamIdleRequestClip(p, false, env);
+      env.SetPhase(2);
+      return;
+    case 6: {
+      if (env.HasCombat()) return;
+      const uint64_t inst = env.GraphInstance(0x8fb2406f);
+      if (inst && !((env.InstanceWord(inst) >> 21) & 1)) return;
+      const bool charge = p.flags & 8;
+      p.flags &= ~0x10;
+      p.anim = charge ? kStanceCharge : kStance;
+      BeamIdleRequestClip(p, false, env);
+      env.SetPhase((p.flags & 8) ? 4 : 1);
+      return;
+    }
+    default:
+      return;
+  }
+}
+
 void BeamChargeJumpOnEnter(BeamIdleProc& p, const BeamIdleRequest& q, BeamIdleEnterEnv& env) {
   BeamIdleOnEnter(p, q, env);
   p.flags &= ~1;
 }
 
-void BeamChargeJumpUpdate(BeamIdleProc& p, BeamChargeJumpUpdateEnv& env) {
+void BeamChargeJumpUpdate(BeamIdleProc& p, BeamIdleUpdateEnv& env) {
   const int8_t phase = int8_t(p.phase[0]);
   if (phase != 1 && phase != 4) return;
   const bool done = env.PhaseDone();

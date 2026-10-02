@@ -41,7 +41,7 @@ struct BeamIdleProc {
   float eventA;        // +0x194 clip event 0x372bbe14 (1e30 without)
   float eventEnd;      // +0x198 clip event 0x3bff28c9 (1e30 without)
   float holdDist;      // +0x19c the hero stays put while the beam point is closer (request +0x40, 0 after a move)
-  float f1a0;
+  float fidgetTimer;  // +0x1a0 seconds to the next fidget clip in the loop phase (5..8 s)
   int32_t mode;        // +0x1a4 perch mode (-1 unknown)
   uint8_t flags;       // +0x1a8 bit 2: snap to the point this frame, bit 3: charge-jump type 0x1c, else 3
 };
@@ -426,6 +426,38 @@ void BeamIdleRequestClip(BeamIdleProc& p, bool syncVar, BeamIdleEnterEnv& env);
 // (0xf0d04aa7 plain; 0x90f34330 / 0x99e042eb charge), fallSpeed = min(mover vy, 0), mode -1 or the perch target's.
 void BeamIdleOnEnter(BeamIdleProc& p, const BeamIdleRequest& q, BeamIdleEnterEnv& env);
 
+struct BeamIdlePhaseEnv {
+  virtual bool PhaseDone() = 0;      // 0x3673dc0(proc, 0)
+  virtual float TimeInPhase() = 0;   // State_TimeInPhase 0x3673d20(proc, 0)
+};
+// 0x1209050 (CheckTransitions' Proc1209050): true outside anim phases 1 and 4, else once the time in phase reaches
+// eventA or eventEnd (NaN: false). It calls 0x3673dc0 and drops the result.
+bool BeamIdleIntroDone(const BeamIdleProc& p, BeamIdlePhaseEnv& env);
+
+// The engine calls of the processors' vf23 (BeamIdle 0x1208ab0, ChargeJump 0x1209e10) beyond OnEnter's.
+struct BeamIdleUpdateEnv : BeamIdleEnterEnv, BeamIdlePhaseEnv {
+  virtual uint64_t GraphInstance(uint32_t anim) = 0;  // 0x28cc1a0(graph, anim): the instance of class anim, 0 none
+  virtual uint32_t InstanceWord(uint64_t inst) = 0;   // the instance's u32 +4
+  virtual void GraphRequest(uint32_t anim) = 0;       // AnimGraph_Request 0x28c7080(graph, &h, anim, 0, -1.0, 0)
+  virtual void SetAnimRate(float rate) = 0;           // 0x28ce590(graph, rate, 0)
+  virtual float PhaseClock() = 0;                     // 0x3676890(proc+0x178): seconds since the last SetPhase
+  virtual float Random(float lo, float hi) = 0;       // 0x38b4f0: lo + (hi - lo) * (Xorshift128 >> 8) * 2^-24
+  virtual bool CameraBusy() = 0;                      // [cache+0x60] present and its vf+0x70(0x2c)
+  virtual bool Q0a8e4d0() = 0;                        // 0xa8e4d0(.data 0x9937b60)
+  virtual void Fidget(uint32_t anim) = 0;             // 0x119e380(proc, anim)
+};
+// 0x1208ab0 (vf23, tail-called by the update 0x1209580; dt in xmm1): the anim phases. With combat (0x115c720) and
+// the graph playing 0x8fb2406f, outside phase 6, the stance clip (0xc8a42f82, charge 0x6ef065cd) at rate 0 and phase
+// 6. Phase 1: when done, the loop 0xf0d04aa7 and phase 0. Phase 2 (charge loop): on entry the fidget timer from
+// Random(5, 8); with flags bit 6 and not 5 the clip 0xee09575 (sync) and phase 4; with flags bit 0 the timer counts
+// down by dt and, run out with dt >= 0, unless flags bit 1, CameraBusy or 0xa8e4d0, the fidget 0xfdaae112 (flags
+// bit 0 = it exists; then phase 5) else a new timer. Phase 3: 3 s after SetPhase, flags bit 4 cleared, 0x578c9dae
+// (sync) and phase 4. Phase 4: done or past eventA: with flags bit 6 and not 5 or 4, 0xee09575 (sync) and phase 4;
+// else when done, 0x99e042eb (flags bit 4) or 0x90f34330, phase 3 or 2. Phase 5: when done, 0x90f34330 and phase 2.
+// Phase 6: without combat and with 0x8fb2406f gone or its instance word bit 21, the stance clip, flags bit 4
+// cleared, phase 4 (charge) or 1.
+void BeamIdleAnimUpdate(BeamIdleProc& p, float dt, BeamIdleUpdateEnv& env);
+
 // ---- HeroStateBeamIdleChargeJump (processor 0xb237940, 0x1b8; Local 0xb237a40, 0x1d8) ---------------------------
 // BeamIdle with the charge crouch: the processor and Local keep BeamIdle's layouts and functions except processor
 // OnEnter vf11, the end of its update (vf23, tail-called by 0x1209580) and the Local's vf12 and vf20 (0x120a0c0:
@@ -434,13 +466,9 @@ void BeamIdleOnEnter(BeamIdleProc& p, const BeamIdleRequest& q, BeamIdleEnterEnv
 // 0x1209de0 (vf11): BeamIdle's OnEnter, then flags bit 0 cleared.
 void BeamChargeJumpOnEnter(BeamIdleProc& p, const BeamIdleRequest& q, BeamIdleEnterEnv& env);
 
-struct BeamChargeJumpUpdateEnv : BeamIdleEnterEnv {
-  virtual bool PhaseDone() = 0;      // 0x3673dc0(proc, 0)
-  virtual float TimeInPhase() = 0;   // State_TimeInPhase 0x3673d20(proc, 0)
-};
 // 0x1209e10 (vf23): in anim phase 1 or 4, once the phase is done or its time is past eventA (NaN not), the crouch loop
 // 0xbe7e406b through 0x1209140 (no sync variable) and phase 2.
-void BeamChargeJumpUpdate(BeamIdleProc& p, BeamChargeJumpUpdateEnv& env);
+void BeamChargeJumpUpdate(BeamIdleProc& p, BeamIdleUpdateEnv& env);
 
 struct BeamChargeJumpCheckEnv : BeamIdleCheckEnv {
   virtual bool TrackerCharge(float* charge) = 0;  // [cache+0x250] (HeroTraversalTracker) +0x2fc; false without it

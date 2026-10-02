@@ -1,10 +1,12 @@
 // Oracle test of the HeroStateBeamIdle processor OnEnter 0x1208350 and its clip request 0x1209140, and of the
-// HeroStateBeamIdleChargeJump processor OnEnter 0x1209de0 and update tail 0x1209e10 (port/state/beam.cpp). The exe runs
+// HeroStateBeamIdleChargeJump processor OnEnter 0x1209de0 and update tail 0x1209e10, and BeamIdle's intro test 0x1209050
+// and anim update 0x1208ab0 (port/state/beam.cpp). The exe runs
 // on a fake processor, cache, graph, mover and perch target; each engine call goes to a stub that answers and appends a
 // record to a call log, and the port's env appends the same records. Per case: random processor bytes, request,
 // answers (layer and requested instances present or not, event times, graph float, combat, the perch target's mode),
-// BeamIdle's or ChargeJump's OnEnter, then ChargeJump's update on a chosen anim phase, eventA, phase-done answer and
-// time in phase; after each step the processor, the logs and the memory the exe writes directly (mover +0x154,
+// BeamIdle's or ChargeJump's OnEnter, then the intro test and ChargeJump's update on a chosen anim phase, eventA,
+// eventEnd, phase-done answer and time in phase, then BeamIdle's anim update 0x1208ab0 on a chosen phase, entry bit,
+// flags, fidget timer, dt and answers (combat, graph instances, camera, phase clock, random); after each step the processor, the logs and the memory the exe writes directly (mover +0x154,
 // [cache+0x98] +0x6c, [cache+0x2a8] +0x88) must match. Needs the game files.
 //
 //   state_beam_enter_oracle [cases]
@@ -41,7 +43,7 @@ struct Rng {
 enum Id {
   kBase = 1, kProcFlags, kHeroPerch, kLayer, kInstFlag, kInstVar, kPair, kPhase, kF32780, kSetFloat, kEvent, kIk,
   kFbb0a0, kCa20, kCbb0, kVel, kPerchTarget, kReset, kF2f7e0, kSetBool, kGetFloat, kCombat, kDd50, kRequest, kPhaseDone,
-  kPhaseTime
+  kPhaseTime, kGraphInst, kRate, kPhaseClock, kRandom, kCamBusy, kA8e4d0, kFidget
 };
 struct Call {
   int id;
@@ -65,6 +67,9 @@ struct Answers {
   Vec3 vel;
   bool phaseDone;
   float phaseTime;
+  bool inst8f, instStance, hasCam, camBusy, a8e4d0;
+  uint32_t instWord;
+  float phaseClock, rnd;
 } g_a;
 
 constexpr uint32_t kLayerHandle = 0x1a7e, kReqHandle = 0x2e9;
@@ -77,6 +82,10 @@ alignas(16) uint8_t g_mover[0x200];
 alignas(16) uint8_t g_c98[0x100], g_c2a8[0x100], g_c278[0x100], g_ca8[0x10], g_c1f0[0x10], g_d0[0x10], g_d8[0x10];
 alignas(16) uint8_t g_actorObj[0x10], g_targetEnt[0x100], g_comp[0x90];
 alignas(16) ledge::Entry g_ref;
+alignas(16) uint8_t g_graphInst[0x10], g_cam[0x10];
+void* g_camVt[0x20];
+const void* g_a8e4d0Arg;
+constexpr uint64_t kGraphInstId = 3;
 void* g_moverVt[0x20];
 const void* g_compCls;
 constexpr uint64_t kTargetHandle = 0x7a76e7;
@@ -126,6 +135,7 @@ MSABI void s_pair(const void* graph, uint32_t a, uint32_t b) {
 MSABI void s_phase(const void* at, uint8_t id) {
   if (at != g_proc + 0x178) std::abort();
   log(kPhase, id);
+  g_proc[0x178] = id;
 }
 MSABI void s_f32780(const void* actor) {
   if (actor != g_actorObj) std::abort();
@@ -209,13 +219,48 @@ MSABI float s_phaseTime(const void* proc, uint32_t i) {
   log(kPhaseTime);
   return g_a.phaseTime;
 }
+MSABI void* s_graphInst(const void* graph, uint32_t anim) {
+  if (graph != g_graph) std::abort();
+  log(kGraphInst, 0, anim);
+  const bool on = anim == 0x8fb2406f ? g_a.inst8f : g_a.instStance;
+  std::memcpy(g_graphInst + 4, &g_a.instWord, 4);
+  return on ? g_graphInst : nullptr;
+}
+MSABI void s_rate(const void* graph, float rate, uint64_t layer) {
+  if (graph != g_graph || layer) std::abort();
+  log(kRate, 0, 0, rate);
+}
+MSABI float s_phaseClock(const void* at) {
+  if (at != g_proc + 0x178) std::abort();
+  log(kPhaseClock);
+  return g_a.phaseClock;
+}
+MSABI float s_random(float lo, float hi) {
+  log(kRandom, 0, uint32_t(hi), lo);
+  return g_a.rnd;
+}
+MSABI bool s_camBusy(const void* cam, uint32_t kind) {
+  if (cam != g_cam || kind != 0x2c) std::abort();
+  log(kCamBusy);
+  return g_a.camBusy;
+}
+MSABI bool s_a8e4d0(const void* at) {
+  if (at != g_a8e4d0Arg) std::abort();
+  log(kA8e4d0);
+  return g_a.a8e4d0;
+}
+MSABI void s_fidget(const void* proc, uint32_t anim) {
+  if (proc != g_proc) std::abort();
+  log(kFidget, 0, anim);
+}
 MSABI void s_request(const void* graph, uint32_t* h, uint32_t anim, uint64_t r9, float rate, uint64_t a6) {
   if (graph != g_graph || r9 || a6) std::abort();
   log(kRequest, anim, 0, rate);
   *h = kReqHandle;
 }
 
-struct PortEnv final : BeamChargeJumpUpdateEnv {
+struct PortEnv final : BeamIdleUpdateEnv {
+  BeamIdleProc* proc = nullptr;
   uint32_t moverBits = 0, cameraHint = 0;
   bool cameraSet = false, crawlCleared = false;
   void BaseEnter() override { log(kBase); }
@@ -229,7 +274,10 @@ struct PortEnv final : BeamChargeJumpUpdateEnv {
   void InstanceFlag(uint64_t inst, uint32_t hash, bool on) override { log(kInstFlag, inst, hash, on); }
   void InstanceVar(uint64_t inst, uint32_t hash, bool on) override { log(kInstVar, inst, hash, on); }
   void GraphPair(uint32_t a, uint32_t b) override { log(kPair, a, b); }
-  void SetPhase(uint8_t id) override { log(kPhase, id); }
+  void SetPhase(uint8_t id) override {
+    log(kPhase, id);
+    proc->phase[0] = id;
+  }
   void ActorF32780() override { log(kF32780); }
   void SetGraphFloat(uint32_t hash, float v) override { log(kSetFloat, 0, hash, v); }
   float EventTime(uint64_t inst, uint32_t tag) override {
@@ -283,6 +331,34 @@ struct PortEnv final : BeamChargeJumpUpdateEnv {
     log(kPhaseTime);
     return g_a.phaseTime;
   }
+  uint64_t GraphInstance(uint32_t anim) override {
+    log(kGraphInst, 0, anim);
+    return (anim == 0x8fb2406f ? g_a.inst8f : g_a.instStance) ? kGraphInstId : 0;
+  }
+  uint32_t InstanceWord(uint64_t inst) override {
+    if (inst != kGraphInstId) std::abort();
+    return g_a.instWord;
+  }
+  void GraphRequest(uint32_t anim) override { log(kRequest, anim, 0, -1.0f); }
+  void SetAnimRate(float rate) override { log(kRate, 0, 0, rate); }
+  float PhaseClock() override {
+    log(kPhaseClock);
+    return g_a.phaseClock;
+  }
+  float Random(float lo, float hi) override {
+    log(kRandom, 0, uint32_t(hi), lo);
+    return g_a.rnd;
+  }
+  bool CameraBusy() override {
+    if (!g_a.hasCam) return false;
+    log(kCamBusy);
+    return g_a.camBusy;
+  }
+  bool Q0a8e4d0() override {
+    log(kA8e4d0);
+    return g_a.a8e4d0;
+  }
+  void Fidget(uint32_t anim) override { log(kFidget, 0, anim); }
 };
 
 void put(uint8_t* at, const void* p) { std::memcpy(at, &p, 8); }
@@ -323,14 +399,25 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x28c7080, (const void*)&s_request);
   o.exe.patch_jump(0x3673dc0, (const void*)&s_phaseDone);
   o.exe.patch_jump(0x3673d20, (const void*)&s_phaseTime);
+  o.exe.patch_jump(0x28cc1a0, (const void*)&s_graphInst);
+  o.exe.patch_jump(0x28ce590, (const void*)&s_rate);
+  o.exe.patch_jump(0x3676890, (const void*)&s_phaseClock);
+  o.exe.patch_jump(0x38b4f0, (const void*)&s_random);
+  o.exe.patch_jump(0xa8e4d0, (const void*)&s_a8e4d0);
+  o.exe.patch_jump(0x119e380, (const void*)&s_fidget);
+  g_a8e4d0Arg = o.exe.at(0x9937b60);
+  g_camVt[0x70 / 8] = (void*)&s_camBusy;
+  put(g_cam, g_camVt);
   g_compCls = o.exe.at(0xb1f8b70);
   g_moverVt[0x80 / 8] = (void*)&s_vel;
   const auto onEnter = o.fn<MSABI void (*)(void*, const void*)>(0x1208350);
   const auto chargeEnter = o.fn<MSABI void (*)(void*, const void*)>(0x1209de0);
   const auto chargeUpdate = o.fn<MSABI void (*)(void*)>(0x1209e10);
+  const auto introDone = o.fn<MSABI bool (*)(const void*)>(0x1209050);
+  const auto animUpdate = o.fn<MSABI void (*)(void*, float)>(0x1208ab0);
 
   Rng r(1);
-  long failed = 0, charge = 0, clips = 0, requested = 0, ik = 0, modes78 = 0, chargeEnters = 0, loops = 0;
+  long failed = 0, charge = 0, clips = 0, requested = 0, ik = 0, modes78 = 0, chargeEnters = 0, loops = 0, intros = 0, fidgets = 0, stances = 0, phaseSets[8] = {};
   for (long n = 0; n < cases; n++) {
     for (uint8_t& b : g_proc) b = uint8_t(r.next());
     for (uint8_t& b : g_mover) b = uint8_t(r.next());
@@ -393,6 +480,7 @@ int main(int argc, char** argv) {
     std::vector<Call> exeLog = g_log;
     g_log.clear();
     PortEnv env;
+    env.proc = &p;
     if (chargeState)
       BeamChargeJumpOnEnter(p, q, env);
     else
@@ -408,8 +496,20 @@ int main(int argc, char** argv) {
       std::memcpy(g_proc + 0x194, &a, 4);
       p.eventA = a;
     }
+    if (r.chance(30)) {
+      const float e = r.chance(10) ? __builtin_nanf("") : r.uni(0, 1);
+      std::memcpy(g_proc + 0x198, &e, 4);
+      p.eventEnd = e;
+    }
     g_a.phaseDone = r.chance(30);
-    g_a.phaseTime = r.chance(10) ? p.eventA : r.chance(5) ? __builtin_nanf("") : r.uni(0, 1.5f);
+    g_a.phaseTime = r.chance(10) ? p.eventA : r.chance(10) ? p.eventEnd : r.chance(5) ? __builtin_nanf("") : r.uni(0, 1.5f);
+    g_log.clear();
+    const bool exeIntro = introDone(g_proc);
+    exeLog.insert(exeLog.end(), g_log.begin(), g_log.end());
+    g_log.clear();
+    const bool portIntro = BeamIdleIntroDone(p, env);
+    portLog.insert(portLog.end(), g_log.begin(), g_log.end());
+    intros += portIntro && (phase == 1 || phase == 4);
     g_a.layer = r.chance(80);
     g_a.req = r.chance(80);
     g_log.clear();
@@ -419,6 +519,40 @@ int main(int argc, char** argv) {
     BeamChargeJumpUpdate(p, env);
     loops += p.anim == 0xbe7e406b && (phase == 1 || phase == 4);
     portLog.insert(portLog.end(), g_log.begin(), g_log.end());
+
+    // BeamIdle's vf23 on the processor as ChargeJump's update left it.
+    const uint8_t aphase = r.chance(85) ? uint8_t(r.next() % 7) : uint8_t(r.next());
+    g_proc[0x178] = p.phase[0] = aphase;
+    g_proc[0x17a] = p.phase[2] = uint8_t(r.next());
+    g_proc[0x1a8] = p.flags = uint8_t(r.next());
+    const float timer = r.chance(10) ? __builtin_nanf("") : r.chance(30) ? r.uni(0, 0.05f) : r.uni(0, 8);
+    std::memcpy(g_proc + 0x1a0, &timer, 4);
+    p.fidgetTimer = timer;
+    const float dt = r.chance(5) ? __builtin_nanf("") : r.chance(5) ? -r.uni(0, 0.05f) : r.chance(10) ? timer : r.uni(0, 0.05f);
+    g_a.combat = r.chance(20);
+    g_a.inst8f = r.chance(50);
+    g_a.instStance = r.chance(50);
+    g_a.instWord = uint32_t(r.next());
+    g_a.hasCam = r.chance(70);
+    put(g_cache + 0x60, g_a.hasCam ? g_cam : nullptr);
+    g_a.camBusy = r.chance(20);
+    g_a.a8e4d0 = r.chance(20);
+    g_a.phaseClock = r.chance(10) ? 3.0f : r.chance(5) ? __builtin_nanf("") : r.uni(0, 6);
+    g_a.rnd = r.uni(5, 8);
+    g_a.phaseDone = r.chance(40);
+    g_a.phaseTime = r.chance(10) ? p.eventA : r.uni(0, 1.5f);
+    g_a.req = r.chance(80);
+    g_log.clear();
+    animUpdate(g_proc, dt);
+    exeLog.insert(exeLog.end(), g_log.begin(), g_log.end());
+    g_log.clear();
+    BeamIdleAnimUpdate(p, dt, env);
+    for (const Call& c : g_log) {
+      fidgets += c.id == kFidget;
+      stances += c.id == kRate;
+      if (c.id == kPhase && c.a < 8) phaseSets[c.a]++;
+    }
+    portLog.insert(portLog.end(), g_log.begin(), g_log.end());
     g_log = std::move(portLog);
 
     uint32_t exe154, exeHint;
@@ -427,7 +561,7 @@ int main(int argc, char** argv) {
     const uint32_t port154 = mover154 | env.moverBits;
     const uint32_t portHint = has98 && env.cameraSet ? env.cameraHint : hint;
     const uint8_t port88 = has2a8 && env.crawlCleared ? uint8_t(crawl88 & ~8) : crawl88;
-    const bool ok = enterOk && std::memcmp(g_proc, &p, sizeof p) == 0 && exeLog == g_log && exe154 == port154 &&
+    const bool ok = enterOk && exeIntro == portIntro && std::memcmp(g_proc, &p, sizeof p) == 0 && exeLog == g_log && exe154 == port154 &&
                     exeHint == portHint && g_c2a8[0x88] == port88;
     charge += (p.flags & 8) != 0;
     bool clip = false, req = false, didIk = false;
@@ -450,7 +584,9 @@ int main(int argc, char** argv) {
     }
   }
   std::printf("beam idle / charge jump processor: %ld cases (%ld ChargeJump OnEnter, %ld charge, %ld clip requests, %ld with an instance, "
-              "%ld hand IK, %ld perch mode 7/8, %ld crouch loops), %ld mismatches\n", cases, chargeEnters, charge, clips,
-              requested, ik, modes78, loops, failed);
+              "%ld hand IK, %ld perch mode 7/8, %ld crouch loops, %ld intros done in phase 1/4; anim update: %ld fidgets, %ld "
+              "stances, phases set 0-5 %ld/%ld/%ld/%ld/%ld/%ld), %ld mismatches\n", cases, chargeEnters, charge, clips,
+              requested, ik, modes78, loops, intros, fidgets, stances, phaseSets[0], phaseSets[1], phaseSets[2],
+              phaseSets[3], phaseSets[4], phaseSets[5], failed);
   return failed != 0;
 }
