@@ -402,6 +402,26 @@ struct Renderer::Impl {
     vk::Image shadowAtlas, perlinMap;
     vk::Buffer globalsBuf, exposureBuf, skyBuf, hatMeshBuf, uv2Buf;
     uint32_t skyIndexCount = 0;
+    // the frame's render targets for one output size, kept between frames
+    struct Targets {
+        struct {
+            Target gbuf[4], depth, hdr, ldr, bloom[kBloomTargets], ssdoDepth, ssdoPacked, ao, ssdoHistory[2], taaAcc, fogRays, reflCube, reflMap,
+                reflGb[2], reflDepth;
+        } t;
+        uint32_t w = 0, h = 0;
+        std::vector<VkImageView> reflViews;  // the cube faces, then the paraboloid mips
+        vk::Buffer readback;
+        std::vector<Target*> all() {
+            std::vector<Target*> v{&t.depth, &t.hdr, &t.ldr, &t.ssdoDepth, &t.ssdoPacked, &t.ao, &t.taaAcc, &t.fogRays, &t.reflCube, &t.reflMap, &t.reflDepth};
+            for (Target& a : t.gbuf) v.push_back(&a);
+            for (Target& a : t.bloom) v.push_back(&a);
+            for (Target& a : t.ssdoHistory) v.push_back(&a);
+            for (Target& a : t.reflGb) v.push_back(&a);
+            return v;
+        }
+    } tg;
+    // the frame's host-visible buffers, grown when a frame needs more
+    vk::Buffer drawBuf, cmdBuf, dynVB, dynIB, lightBuf, spriteBuf, hatBuf, coronaBuf, terrainBuf, furBuf, cubeLightBuf;
     const fmt::HatManager& hatManager;
     std::span<const fmt::HatFrag> hatFrags;
     std::span<const fmt::HatLayer> hatLayers;
@@ -512,6 +532,9 @@ struct Renderer::Impl {
         vkDestroySampler(ctx.dev, sampler, nullptr);
         ctx.destroy(globalsBuf);
         ctx.destroy(exposureBuf);
+        destroyTargets();
+        for (vk::Buffer* b : {&drawBuf, &cmdBuf, &dynVB, &dynIB, &lightBuf, &spriteBuf, &hatBuf, &coronaBuf, &terrainBuf, &furBuf, &cubeLightBuf})
+            ctx.destroy(*b);
     }
 
     // Material setup per GTA effect (shader name) and render bucket (0 opaque, 1 alpha, 2 decal, 3 cutout, 6 water).
@@ -1180,6 +1203,99 @@ struct Renderer::Impl {
         t.layout = to;
     }
 
+    // b holds at least `bytes`, with half again as headroom when it grows
+    void reserve(vk::Buffer& b, VkBufferUsageFlags usage, size_t bytes) {
+        if (b.size >= bytes) return;
+        ctx.destroy(b);
+        b = ctx.buffer(bytes + bytes / 2, usage, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    }
+
+    // b holds v (at least one element)
+    template <class T>
+    void fill(vk::Buffer& b, VkBufferUsageFlags usage, const std::vector<T>& v) {
+        reserve(b, usage, std::max<size_t>(1, v.size()) * sizeof(T));
+        std::memcpy(b.mapped, v.data(), v.size() * sizeof(T));
+    }
+
+    void destroyTargets() {
+        for (Target* t : tg.all()) ctx.destroy(t->img);
+        for (VkImageView v : tg.reflViews) vkDestroyImageView(ctx.dev, v, nullptr);
+        tg.reflViews.clear();
+        ctx.destroy(tg.readback);
+    }
+
+    // the targets for a W x H frame and their target-set descriptors
+    void createTargets(uint32_t W, uint32_t H) {
+        destroyTargets();
+        tg.w = W, tg.h = H;
+        auto& [gbuf, depth, hdr, ldr, bloom, ssdoDepth, ssdoPacked, ao, ssdoHistory, taaAcc, fogRays, reflCube, reflMap, reflGb, reflDepth] = tg.t;
+        const ReflectionSize refl = reflectionSize(W, H);
+        const VkImageUsageFlags rt = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        for (int i = 0; i < 4; i++) gbuf[i].img = ctx.image(kGbufFormats[i], W, H, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
+        depth.img = ctx.image(kDepth, W, H, 1, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+        hdr.img = ctx.image(kHdr, W, H, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
+        ldr.img = ctx.image(kLdr, W, H, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        VkDescriptorImageInfo ti[8];
+        for (int i = 0; i < 4; i++) ti[i] = {VK_NULL_HANDLE, gbuf[i].img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        ti[4] = {VK_NULL_HANDLE, depth.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        ti[5] = {VK_NULL_HANDLE, hdr.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        ti[6] = {VK_NULL_HANDLE, shadowAtlas.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        ti[7] = {VK_NULL_HANDLE, perlinMap.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo bi[kBloomTargets];
+        for (uint32_t i = 0; i < kBloomTargets; i++) {
+            bloom[i].img = ctx.image(kHdr, W >> kBloomShift[i], H >> kBloomShift[i], 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
+            bi[i] = {VK_NULL_HANDLE, bloom[i].img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        }
+        // SSDO targets ("Linear Depth Sixteenth", "SSDO Result Packed", "CP/QS mix SSAO final" of fn_339fe0), kept in
+        // the general layout for both uses
+        const VkImageUsageFlags su = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        const uint32_t sw = W / kSsdoDivisor, sh = H / kSsdoDivisor;
+        ssdoDepth.img = ctx.image(VK_FORMAT_R32_SFLOAT, sw, sh, 1, su, VK_IMAGE_ASPECT_COLOR_BIT);
+        ssdoPacked.img = ctx.image(VK_FORMAT_R32G32_UINT, sw, sh, 1, su | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        ao.img = ctx.image(VK_FORMAT_R8G8B8A8_UNORM, W, H, 1, su, VK_IMAGE_ASPECT_COLOR_BIT);
+        for (Target& t : ssdoHistory) t.img = ctx.image(VK_FORMAT_R8G8B8A8_UNORM, W, H, 1, su | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        taaAcc.img = ctx.image(VK_FORMAT_R32G32B32A32_SFLOAT, W, H, 1, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        VkDescriptorImageInfo si[5] = {{VK_NULL_HANDLE, ssdoDepth.img.view, VK_IMAGE_LAYOUT_GENERAL},
+                                       {VK_NULL_HANDLE, ssdoPacked.img.view, VK_IMAGE_LAYOUT_GENERAL},
+                                       {VK_NULL_HANDLE, ao.img.view, VK_IMAGE_LAYOUT_GENERAL},
+                                       {VK_NULL_HANDLE, ssdoHistory[0].img.view, VK_IMAGE_LAYOUT_GENERAL},
+                                       {VK_NULL_HANDLE, ssdoHistory[1].img.view, VK_IMAGE_LAYOUT_GENERAL}};
+        VkDescriptorImageInfo accInfo{VK_NULL_HANDLE, taaAcc.img.view, VK_IMAGE_LAYOUT_GENERAL};
+        fogRays.img = ctx.image(kFogRays, W / 2, H / 2, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
+        VkDescriptorImageInfo fogRaysInfo{VK_NULL_HANDLE, fogRays.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        // the paraboloid map stays in the general layout: each blur pass renders one mip and samples the one above
+        reflCube.img = ctx.image(kHdr, refl.s, refl.s, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT, {}, 6);
+        reflMap.img = ctx.image(kHdr, refl.s * 2, refl.s, refl.mips, rt, VK_IMAGE_ASPECT_COLOR_BIT);
+        for (uint32_t f = 0; f < 6; f++) tg.reflViews.push_back(ctx.view(reflCube.img, 0, f));
+        for (uint32_t i = 0; i < refl.mips; i++) tg.reflViews.push_back(ctx.view(reflMap.img, i, 0));
+        VkDescriptorImageInfo reflInfo[2] = {{VK_NULL_HANDLE, reflCube.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+                                             {VK_NULL_HANDLE, reflMap.img.view, VK_IMAGE_LAYOUT_GENERAL}};
+        // the G-buffer of one cube face at a time (fn_44e1d0 renders the faces in turn)
+        for (Target& t : reflGb) t.img = ctx.image(kReflGbuf, refl.s, refl.s, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
+        reflDepth.img = ctx.image(kDepth, refl.s, refl.s, 1, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+        VkDescriptorImageInfo reflGbInfo[3] = {{VK_NULL_HANDLE, reflGb[0].img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+                                               {VK_NULL_HANDLE, reflGb[1].img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+                                               {VK_NULL_HANDLE, reflDepth.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
+        VkWriteDescriptorSet wt[14];
+        for (auto& w : wt) w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, targetSet, 0, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE};
+        wt[0].dstBinding = 0, wt[0].descriptorCount = 8, wt[0].pImageInfo = ti;
+        wt[1].dstBinding = 8, wt[1].descriptorCount = kBloomTargets, wt[1].pImageInfo = bi;
+        // sampled 9-11 and 15 (the histories), storage 12-14 and 16
+        for (uint32_t i = 0; i < 4; i++) {
+            uint32_t binding = i == 3 ? 15 : 9 + i, count = i == 3 ? 2 : 1;
+            wt[2 + i].dstBinding = binding, wt[2 + i].descriptorCount = count, wt[2 + i].pImageInfo = &si[i];
+            wt[6 + i] = wt[2 + i];
+            wt[6 + i].dstBinding = binding + (i == 3 ? 1 : 3), wt[6 + i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        }
+        wt[10].dstBinding = 17, wt[10].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, wt[10].pImageInfo = &accInfo;
+        wt[11].dstBinding = 18, wt[11].pImageInfo = &fogRaysInfo;
+        wt[12].dstBinding = 19, wt[12].descriptorCount = 2, wt[12].pImageInfo = reflInfo;
+        wt[13].dstBinding = 21, wt[13].descriptorCount = 3, wt[13].pImageInfo = reflGbInfo;
+        vkUpdateDescriptorSets(ctx.dev, 14, wt, 0, nullptr);
+        tg.readback = ctx.buffer(VkDeviceSize(W) * H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    }
+
     static VkRenderingAttachmentInfo attach(const Target& t, VkAttachmentLoadOp load, VkClearValue clear = {}) {
         VkRenderingAttachmentInfo a{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         a.imageView = t.img.view;
@@ -1580,9 +1696,8 @@ struct Renderer::Impl {
         std::stable_sort(alpha.begin(), alpha.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
         for (auto& [dist, cmd] : alpha) decal.push_back(cmd);
 
-        vk::Buffer drawBuf = ctx.buffer(std::max<size_t>(sizeof(DrawData), draws.size() * sizeof(DrawData)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        std::memcpy(drawBuf.mapped, draws.data(), draws.size() * sizeof(DrawData));
+        constexpr VkBufferUsageFlags SSBO = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        fill(drawBuf, SSBO, draws);
         const size_t cmdSize = sizeof(VkDrawIndexedIndirectCommand);
         std::vector<VkDrawIndexedIndirectCommand> allCmds;
         auto put = [&](const std::vector<VkDrawIndexedIndirectCommand>& l) {
@@ -1595,36 +1710,17 @@ struct Renderer::Impl {
         size_t shadowFirst[kCascades], shadowBillboardFirst[kCascades];
         for (int i = 0; i < kCascades; i++) shadowFirst[i] = put(shadow[i]), shadowBillboardFirst[i] = put(shadowBillboard[i]);
         size_t reflOpaqueFirst = put(reflOpaque), reflTwoSidedFirst = put(reflTwoSided);
-        vk::Buffer cmdBuf = ctx.buffer(std::max<size_t>(cmdSize, allCmds.size() * cmdSize), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
-                                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        std::memcpy(cmdBuf.mapped, allCmds.data(), allCmds.size() * cmdSize);
-        vk::Buffer dynVB = ctx.buffer(std::max<size_t>(sizeof(fmt::Vertex), dynVerts.size() * sizeof(fmt::Vertex)), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        std::memcpy(dynVB.mapped, dynVerts.data(), dynVerts.size() * sizeof(fmt::Vertex));
-        vk::Buffer dynIB = ctx.buffer(std::max<size_t>(4, dynIdx.size() * 2), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-                                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        std::memcpy(dynIB.mapped, dynIdx.data(), dynIdx.size() * 2);
-        vk::Buffer lightBuf = ctx.buffer(std::max<size_t>(sizeof(DeferredLight), lights.size() * sizeof(DeferredLight)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        std::memcpy(lightBuf.mapped, lights.data(), lights.size() * sizeof(DeferredLight));
-        vk::Buffer spriteBuf = ctx.buffer(std::max<size_t>(sizeof(DistantSprite), sprites.size() * sizeof(DistantSprite)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        std::memcpy(spriteBuf.mapped, sprites.data(), sprites.size() * sizeof(DistantSprite));
-        vk::Buffer hatBuf = ctx.buffer(std::max<size_t>(sizeof(HatDraw), hats.size() * sizeof(HatDraw)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        std::memcpy(hatBuf.mapped, hats.data(), hats.size() * sizeof(HatDraw));
-        vk::Buffer coronaBuf = ctx.buffer(std::max<size_t>(sizeof(CoronaQuad), coronas.size() * sizeof(CoronaQuad)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        std::memcpy(coronaBuf.mapped, coronas.data(), coronas.size() * sizeof(CoronaQuad));
-        vk::Buffer terrainBuf = ctx.buffer(std::max<size_t>(sizeof(TerrainData), terrains.size() * sizeof(TerrainData)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        std::memcpy(terrainBuf.mapped, terrains.data(), terrains.size() * sizeof(TerrainData));
-        vk::Buffer furBuf = ctx.buffer(std::max<size_t>(sizeof(FurData), furs.size() * sizeof(FurData)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        std::memcpy(furBuf.mapped, furs.data(), furs.size() * sizeof(FurData));
+        fill(cmdBuf, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, allCmds);
+        fill(dynVB, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, dynVerts);
+        fill(dynIB, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, dynIdx);
+        fill(lightBuf, SSBO, lights);
+        fill(spriteBuf, SSBO, sprites);
+        fill(hatBuf, SSBO, hats);
+        fill(coronaBuf, SSBO, coronas);
+        fill(terrainBuf, SSBO, terrains);
+        fill(furBuf, SSBO, furs);
         // the light count, then the records (deferred_cube's light buffer)
-        vk::Buffer cubeLightBuf = ctx.buffer(4 + std::max<size_t>(1, lightList.cube.size()) * sizeof(CubeLight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        reserve(cubeLightBuf, SSBO, 4 + std::max<size_t>(1, lightList.cube.size()) * sizeof(CubeLight));
         const uint32_t cubeLights = static_cast<uint32_t>(lightList.cube.size());
         std::memcpy(cubeLightBuf.mapped, &cubeLights, 4);
         std::memcpy(static_cast<char*>(cubeLightBuf.mapped) + 4, lightList.cube.data(), lightList.cube.size() * sizeof(CubeLight));
@@ -1644,79 +1740,13 @@ struct Renderer::Impl {
         wd[7].dstSet = frameSet, wd[7].dstBinding = 17, wd[7].descriptorCount = 1, wd[7].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[7].pBufferInfo = &clbi;
         vkUpdateDescriptorSets(ctx.dev, 8, wd, 0, nullptr);
 
-        // targets
-        const VkImageUsageFlags rt = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        Target gbuf[4], depth, hdr, ldr;
-        for (int i = 0; i < 4; i++) gbuf[i].img = ctx.image(kGbufFormats[i], W, H, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
-        depth.img = ctx.image(kDepth, W, H, 1, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
-        hdr.img = ctx.image(kHdr, W, H, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
-        ldr.img = ctx.image(kLdr, W, H, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-        VkDescriptorImageInfo ti[8];
-        for (int i = 0; i < 4; i++) ti[i] = {VK_NULL_HANDLE, gbuf[i].img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        ti[4] = {VK_NULL_HANDLE, depth.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        ti[5] = {VK_NULL_HANDLE, hdr.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        ti[6] = {VK_NULL_HANDLE, shadowAtlas.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        ti[7] = {VK_NULL_HANDLE, perlinMap.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        Target bloom[kBloomTargets];
+        if (tg.w != W || tg.h != H) createTargets(W, H);
+        for (Target* t : tg.all()) t->layout = VK_IMAGE_LAYOUT_UNDEFINED;
+        auto& [gbuf, depth, hdr, ldr, bloom, ssdoDepth, ssdoPacked, ao, ssdoHistory, taaAcc, fogRays, reflCube, reflMap, reflGb, reflDepth] = tg.t;
+        const uint32_t sw = W / kSsdoDivisor, sh = H / kSsdoDivisor;
         VkExtent2D bloomSize[kBloomTargets];
-        VkDescriptorImageInfo bi[kBloomTargets];
-        for (uint32_t i = 0; i < kBloomTargets; i++) {
-            bloomSize[i] = {static_cast<uint32_t>(cam.width) >> kBloomShift[i], static_cast<uint32_t>(cam.height) >> kBloomShift[i]};
-            bloom[i].img = ctx.image(kHdr, bloomSize[i].width, bloomSize[i].height, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
-            bi[i] = {VK_NULL_HANDLE, bloom[i].img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        }
-        // SSDO targets ("Linear Depth Sixteenth", "SSDO Result Packed", "CP/QS mix SSAO final" of fn_339fe0), kept in
-        // the general layout for both uses
-        const VkImageUsageFlags su = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        uint32_t sw = cam.width / kSsdoDivisor, sh = cam.height / kSsdoDivisor;
-        Target ssdoDepth, ssdoPacked, ao, ssdoHistory[2];
-        ssdoDepth.img = ctx.image(VK_FORMAT_R32_SFLOAT, sw, sh, 1, su, VK_IMAGE_ASPECT_COLOR_BIT);
-        ssdoPacked.img = ctx.image(VK_FORMAT_R32G32_UINT, sw, sh, 1, su | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-        ao.img = ctx.image(VK_FORMAT_R8G8B8A8_UNORM, W, H, 1, su, VK_IMAGE_ASPECT_COLOR_BIT);
-        for (Target& t : ssdoHistory) t.img = ctx.image(VK_FORMAT_R8G8B8A8_UNORM, W, H, 1, su | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-        Target taaAcc;
-        taaAcc.img = ctx.image(VK_FORMAT_R32G32B32A32_SFLOAT, W, H, 1, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-        VkDescriptorImageInfo si[5] = {{VK_NULL_HANDLE, ssdoDepth.img.view, VK_IMAGE_LAYOUT_GENERAL},
-                                       {VK_NULL_HANDLE, ssdoPacked.img.view, VK_IMAGE_LAYOUT_GENERAL},
-                                       {VK_NULL_HANDLE, ao.img.view, VK_IMAGE_LAYOUT_GENERAL},
-                                       {VK_NULL_HANDLE, ssdoHistory[0].img.view, VK_IMAGE_LAYOUT_GENERAL},
-                                       {VK_NULL_HANDLE, ssdoHistory[1].img.view, VK_IMAGE_LAYOUT_GENERAL}};
-        VkDescriptorImageInfo accInfo{VK_NULL_HANDLE, taaAcc.img.view, VK_IMAGE_LAYOUT_GENERAL};
-        Target fogRays;
-        fogRays.img = ctx.image(kFogRays, W / 2, H / 2, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
-        VkDescriptorImageInfo fogRaysInfo{VK_NULL_HANDLE, fogRays.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        // the paraboloid map stays in the general layout: each blur pass renders one mip and samples the one above
-        Target reflCube, reflMap;
-        reflCube.img = ctx.image(kHdr, refl.s, refl.s, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT, {}, 6);
-        reflMap.img = ctx.image(kHdr, refl.s * 2, refl.s, refl.mips, rt, VK_IMAGE_ASPECT_COLOR_BIT);
-        VkDescriptorImageInfo reflInfo[2] = {{VK_NULL_HANDLE, reflCube.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-                                             {VK_NULL_HANDLE, reflMap.img.view, VK_IMAGE_LAYOUT_GENERAL}};
-        // the G-buffer of one cube face at a time (fn_44e1d0 renders the faces in turn)
-        Target reflGb[2], reflDepth;
-        for (Target& t : reflGb) t.img = ctx.image(kReflGbuf, refl.s, refl.s, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
-        reflDepth.img = ctx.image(kDepth, refl.s, refl.s, 1, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
-        VkDescriptorImageInfo reflGbInfo[3] = {{VK_NULL_HANDLE, reflGb[0].img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-                                               {VK_NULL_HANDLE, reflGb[1].img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-                                               {VK_NULL_HANDLE, reflDepth.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
-        VkWriteDescriptorSet wt[14];
-        for (auto& w : wt) w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, targetSet, 0, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE};
-        wt[0].dstBinding = 0, wt[0].descriptorCount = 8, wt[0].pImageInfo = ti;
-        wt[1].dstBinding = 8, wt[1].descriptorCount = kBloomTargets, wt[1].pImageInfo = bi;
-        // sampled 9-11 and 15 (the histories), storage 12-14 and 16
-        for (uint32_t i = 0; i < 4; i++) {
-            uint32_t binding = i == 3 ? 15 : 9 + i, count = i == 3 ? 2 : 1;
-            wt[2 + i].dstBinding = binding, wt[2 + i].descriptorCount = count, wt[2 + i].pImageInfo = &si[i];
-            wt[6 + i] = wt[2 + i];
-            wt[6 + i].dstBinding = binding + (i == 3 ? 1 : 3), wt[6 + i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-        }
-        wt[10].dstBinding = 17, wt[10].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, wt[10].pImageInfo = &accInfo;
-        wt[11].dstBinding = 18, wt[11].pImageInfo = &fogRaysInfo;
-        wt[12].dstBinding = 19, wt[12].descriptorCount = 2, wt[12].pImageInfo = reflInfo;
-        wt[13].dstBinding = 21, wt[13].descriptorCount = 3, wt[13].pImageInfo = reflGbInfo;
-        vkUpdateDescriptorSets(ctx.dev, 14, wt, 0, nullptr);
-
-        vk::Buffer readback = ctx.buffer(VkDeviceSize(W) * H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+        for (uint32_t i = 0; i < kBloomTargets; i++) bloomSize[i] = {W >> kBloomShift[i], H >> kBloomShift[i]};
+        const vk::Buffer& readback = tg.readback;
         VkCommandBuffer cb = ctx.begin();
         VkDescriptorSet sets[3] = {frameSet, streamer.textureSet(), targetSet};
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 3, sets, 0, nullptr);
@@ -1798,7 +1828,6 @@ struct Renderer::Impl {
         // (fn_b75d00 pass 3: hdrIntensity and sky_sun_hdr times reflection_hdr_mult; fn_1c29910 likewise the fog
         // colours), then paraboloid level 0 and the mip blur. Level i > 0 uses n x n taps, n = 2a - 1 with
         // a = i + 5 - mips, at least 1 (a = i when mips < 6).
-        std::vector<VkImageView> reflViews;
         auto uploadGlobals = [&](const Globals& v) {
             VkMemoryBarrier2 ub{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
             ub.srcStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | FRAG, ub.dstStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
@@ -1856,8 +1885,7 @@ struct Renderer::Impl {
                 rg.camRight[i] = a[0][i], rg.camUp[i] = -a[1][i], rg.camForward[i] = a[2][i];
             }
             uploadGlobals(rg);
-            reflViews.push_back(ctx.view(reflCube.img, 0, f));
-            renderTo(reflViews.back(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, refl.s, refl.s, pSkyCube, skyIndexCount, VK_ATTACHMENT_LOAD_OP_CLEAR);
+            renderTo(tg.reflViews[f], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, refl.s, refl.s, pSkyCube, skyIndexCount, VK_ATTACHMENT_LOAD_OP_CLEAR);
 
             for (Target& t : reflGb) layoutTo(cb, t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, FRAG, SAMPLED, COLOR_OUT, COLOR_W);
             layoutTo(cb, reflDepth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VERTEX | FRAG, SAMPLED, DEPTH_STAGES, DEPTH_RW);
@@ -1883,10 +1911,10 @@ struct Renderer::Impl {
 
             vkCmdPipelineBarrier2(cb, &rbd);
             vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 16, 4, &f);
-            renderTo(reflViews.back(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, refl.s, refl.s, pReflectionLight, 3, VK_ATTACHMENT_LOAD_OP_LOAD);
+            renderTo(tg.reflViews[f], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, refl.s, refl.s, pReflectionLight, 3, VK_ATTACHMENT_LOAD_OP_LOAD);
             if (reflCoronaFirst[f + 1] > reflCoronaFirst[f]) {
                 vkCmdPipelineBarrier2(cb, &rbd);
-                renderTo(reflViews.back(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, refl.s, refl.s, pReflectionCorona, 6, VK_ATTACHMENT_LOAD_OP_LOAD,
+                renderTo(tg.reflViews[f], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, refl.s, refl.s, pReflectionCorona, 6, VK_ATTACHMENT_LOAD_OP_LOAD,
                          reflCoronaFirst[f + 1] - reflCoronaFirst[f], reflCoronaFirst[f]);
             }
         }
@@ -1894,7 +1922,6 @@ struct Renderer::Impl {
         layoutTo(cb, reflCube, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
         layoutTo(cb, reflMap, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_NONE, 0, COLOR_OUT, COLOR_W);
         for (uint32_t i = 0; i < refl.mips; i++) {
-            reflViews.push_back(ctx.view(reflMap.img, i, 0));
             if (i > 0) {
                 int32_t a = refl.mips < 6 ? static_cast<int32_t>(i) : std::max(1, static_cast<int32_t>(i) + 5 - static_cast<int32_t>(refl.mips));
                 struct {
@@ -1903,7 +1930,7 @@ struct Renderer::Impl {
                 } bp{{0.0f, static_cast<float>(2 * a - 1), 1.0f, static_cast<float>(1u << i) / static_cast<float>(2 * refl.s)}, i - 1};
                 vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 16, sizeof(bp), &bp);
             }
-            renderTo(reflViews.back(), VK_IMAGE_LAYOUT_GENERAL, (refl.s * 2) >> i, refl.s >> i, i == 0 ? pReflectionParab : pReflectionBlur, 3,
+            renderTo(tg.reflViews[6 + i], VK_IMAGE_LAYOUT_GENERAL, (refl.s * 2) >> i, refl.s >> i, i == 0 ? pReflectionParab : pReflectionBlur, 3,
                      VK_ATTACHMENT_LOAD_OP_CLEAR);
             vkCmdPipelineBarrier2(cb, &rbd);
         }
@@ -2204,26 +2231,6 @@ struct Renderer::Impl {
         for (size_t i = 0; i < size_t(W) * H; i++) std::memcpy(&out[i * 3], &px[i * 4], 3);
         const float* ex = static_cast<const float*>(exposureBuf.mapped);
 
-        for (auto& t : gbuf) ctx.destroy(t.img);
-        for (Target* t : {&depth, &hdr, &ldr, &ssdoDepth, &ssdoPacked, &ao, &ssdoHistory[0], &ssdoHistory[1], &taaAcc, &fogRays}) ctx.destroy(t->img);
-        for (auto& t : bloom) ctx.destroy(t.img);
-        for (VkImageView v : reflViews) vkDestroyImageView(ctx.dev, v, nullptr);
-        ctx.destroy(reflCube.img);
-        ctx.destroy(reflMap.img);
-        for (Target& t : reflGb) ctx.destroy(t.img);
-        ctx.destroy(reflDepth.img);
-        ctx.destroy(readback);
-        ctx.destroy(drawBuf);
-        ctx.destroy(lightBuf);
-        ctx.destroy(cubeLightBuf);
-        ctx.destroy(spriteBuf);
-        ctx.destroy(hatBuf);
-        ctx.destroy(coronaBuf);
-        ctx.destroy(terrainBuf);
-        ctx.destroy(furBuf);
-        ctx.destroy(cmdBuf);
-        ctx.destroy(dynVB);
-        ctx.destroy(dynIB);
         StreamStats after = streamer.stats();
         return {drawnEntities,
                 static_cast<uint32_t>(draws.size()),
