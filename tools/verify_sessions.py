@@ -11,7 +11,8 @@ data/recordings/testset moves.
 Sessions are the outer loop, so each recording is read from disk once while every test runs on it. Other tests
 (oracle sweeps, the GTA set) run once with their registered command.
 
-No run starts while data/locks/quiet exists (an MSM2 take or render window; running ones finish).
+While data/locks/quiet exists (an MSM2 take or render window) no run starts and running ones are stopped
+(SIGSTOP on the process tree), then continued.
 Sessions run smallest first. A per-session test runs without the lock in a systemd scope capped at LIGHT_MB,
 LIGHT_JOBS at a time. If the cap kills it, it runs again through tools/heavy.sh (one memory-heavy process on the
 machine at a time; a signal then shows as exit code 128 + signal), and on every later session too; the session
@@ -29,6 +30,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -61,18 +63,36 @@ def counts(text):
     return c, mm, any_mism
 
 
-def anon_kb(pid):
-    """RssAnon of pid and all its descendants (processes exit while we walk the tree)."""
-    total, todo = 0, [pid]
+def tree(pid):
+    """pid and all its descendants (processes exit while we walk the tree)."""
+    out, todo = [], [pid]
     while todo:
         q = todo.pop()
         try:
-            total += next(int(l.split()[1]) for l in open(f"/proc/{q}/status") if l.startswith("RssAnon:"))
             for task in os.listdir(f"/proc/{q}/task"):
                 todo += [int(c) for c in open(f"/proc/{q}/task/{task}/children").read().split()]
+            out.append(q)
+        except (FileNotFoundError, ProcessLookupError):
+            pass
+    return out
+
+
+def anon_kb(pid):
+    total = 0
+    for q in tree(pid):
+        try:
+            total += next(int(l.split()[1]) for l in open(f"/proc/{q}/status") if l.startswith("RssAnon:"))
         except (FileNotFoundError, ProcessLookupError, StopIteration):
             pass
     return total
+
+
+def signal_tree(pid, sig):
+    for q in tree(pid):
+        try:
+            os.kill(q, sig)
+        except ProcessLookupError:
+            pass
 
 
 def run(cmd, log, cwd, mode):
@@ -84,7 +104,11 @@ def run(cmd, log, cwd, mode):
     with open(log, "w") as f:
         p = subprocess.Popen([*(CAPPED if mode == "capped" else [str(HEAVY)]), *cmd], stdout=f,
                              stderr=subprocess.STDOUT, cwd=cwd)
+        held = False
         while p.poll() is None:
+            if QUIET.exists() != held:
+                held = not held
+                signal_tree(p.pid, signal.SIGSTOP if held else signal.SIGCONT)
             peak = max(peak, anon_kb(p.pid))
             time.sleep(0.2)
     rc = p.returncode
