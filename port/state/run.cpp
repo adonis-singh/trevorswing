@@ -291,6 +291,111 @@ void RunStick(RunDriver& d, float dt, const RunSpeeds& sp, const RunStickIn& in,
   d.f17c = !(0.0001f >= tracker);
 }
 
+void RunAvoid(RunDriver& d, float dt, Vec3* motion, float target, const float* xf, const RunAvoidIn& in,
+              RunAvoidEnv& env) {
+  const RunAvoidTuning& t = in.tuning;
+  Vec3& m = *motion;
+  const sf mx = fmax_sse(fabs_bits(sf(m.x)), fmax_sse(fabs_bits(sf(m.z)), fabs_bits(sf(m.y))));
+  Vec3 n = m;
+  sf speed = 0.0f;
+  if (mx > 0.0f) {
+    const sf i = sf(1.0f) / mx;
+    const sf z = i * sf(m.z), y = i * sf(m.y), x = i * sf(m.x);
+    const sf q = sqrt_ss((x * x + y * y) + z * z);
+    const sf r = sf(1.0f) / q;
+    n = {float(r * x), float(r * y), float(r * z)};
+    speed = q * mx;
+  }
+  Vec3 side{1.0f, 0.0f, 0.0f};
+  Vec3 o{-0x1p20f, -0x1p20f, -0x1p20f};
+  if (xf) {
+    const sf s = xf[0x1c] > 0.0f ? sf(1.0f) / sf(xf[0x1c]) : sf(0.0f);
+    side = {float(s * sf(xf[0])), float(s * sf(xf[1])), float(s * sf(xf[2]))};
+    o = {xf[12], xf[13], xf[14]};
+  }
+
+  sf ax = 0.0f, ay = 0.0f, az = 0.0f, tw = 0.0f;
+  bool near = false, bump = false;
+  for (int k = 0; k < in.count; ++k) {
+    const AvoidPoint& e = in.points[k];
+    if (e.bump) bump = true;
+    if (e.radius > 2.0f) continue;
+    if (!(e.radius >= 0.5f)) near = true;
+    const sf dz = sf(e.pos.z) - sf(o.z), dy = sf(e.pos.y) - sf(o.y), dx = sf(e.pos.x) - sf(o.x);
+    const sf m3 = fmax_sse(fabs_bits(dx), fmax_sse(fabs_bits(dz), fabs_bits(dy)));
+    sf ux = dx, uy = dy, uz = dz;
+    if (m3 > 0.0f) {
+      const sf i = sf(1.0f) / m3;
+      const sf z = i * dz, y = i * dy, x = i * dx;
+      const sf r = sf(1.0f) / sqrt_ss((x * x + y * y) + z * z);
+      uz = r * z, uy = r * y, ux = r * x;
+    }
+    const sf sideDot = (uy * sf(side.y) + ux * sf(side.x)) + uz * sf(side.z);
+    const sf ahead = (uy * sf(n.y) + sf(n.x) * ux) + uz * sf(n.z);
+    if (!(ahead > t.aheadMin)) continue;
+    const sf proj = (dx * sf(n.x) + dy * sf(n.y)) + dz * sf(n.z);
+    const sf cz = proj * sf(n.z), cy = proj * sf(n.y), cx = sf(n.x) * proj;
+    const sf qy = (cy + sf(o.y)) - sf(e.pos.y), qx = (cx + sf(o.x)) - sf(e.pos.x), qz = (cz + sf(o.z)) - sf(e.pos.z);
+    const sf m4 = fmax_sse(fmax_sse(fabs_bits(qz), fabs_bits(qy)), fabs_bits(qx));
+    const sf i4 = sf(1.0f) / m4;
+    const sf a = i4 * qy, b = i4 * qz, c = i4 * qx;
+    const sf dist = sf(0.0f) < m4 ? sqrt_ss((a * a + c * c) + b * b) * m4 : sf(0.0f);
+    if (dist > t.nearDist) {
+      if (!(dist >= 1.5f)) tw = tw + sf(sideDot < 0.0f ? -0.5f : 0.5f);
+      continue;
+    }
+    const sf k1 = (ahead / fmax_sse(sf(e.radius), sf(0.25f))) * ahead;
+    const sf sp = fmin_sse(fmax_sse(speed / sf(dt), sf(1.0f)), sf(t.speedScaleMax));
+    sf f = (k1 * sp) * (sf(1.0f) - dist / sf(t.nearDist));
+    if (sideDot >= 0.0f) {
+      f = -f;
+      tw = tw + sf(0.5f);
+    } else {
+      tw = tw + sf(-0.5f);
+    }
+    ax = ax + f * sf(side.x), ay = ay + f * sf(side.y), az = az + f * sf(side.z);
+  }
+
+  const sf m5 = fmax_sse(fmax_sse(fabs_bits(ay), fabs_bits(az)), fabs_bits(ax));
+  const sf px = ax / m5, py = ay / m5, pz = az / m5;
+  const sf q5 = sqrt_ss((py * py + px * px) + pz * pz);
+  const sf plen = sf(0.0f) < m5 ? q5 * m5 : sf(0.0f);
+  Vec3& p = d.avoidPush;
+  if (plen > t.pushMax) {
+    if (m5 > 0.0f) {
+      const sf r = sf(1.0f) / q5;
+      ay = r * py, az = r * pz, ax = px * r;
+    }
+    ax = ax * sf(t.pushMax), ay = ay * sf(t.pushMax), az = az * sf(t.pushMax);
+  } else if (!(plen >= 0.1f)) {
+    ax = sf(-0.1f) * sf(p.x), ay = sf(-0.1f) * sf(p.y), az = sf(-0.1f) * sf(p.z);
+  }
+  const sf blend = sf(dt) * sf(t.pushBlend);
+  const sf ny = (ay - sf(p.y)) * blend + sf(p.y);
+  const sf nz = (az - sf(p.z)) * blend + sf(p.z);
+  const sf nx = (ax - sf(p.x)) * blend + sf(p.x);
+  p = {float(nx), float(ny), float(nz)};
+  const sf m6 = fmax_sse(fmax_sse(fabs_bits(ny), fabs_bits(nz)), fabs_bits(nx));
+  const sf i6 = sf(1.0f) / m6;
+  const sf a6 = i6 * nx, b6 = ny * i6, c6 = nz * i6;
+  const sf plen2 = sf(0.0f) < m6 ? sqrt_ss((b6 * b6 + a6 * a6) + c6 * c6) * m6 : sf(0.0f);
+  if (plen2 > t.pushSlow) {
+    speed = speed - fmin_sse(fmax_sse(plen2 - sf(t.pushSlow), sf(0.1f)), sf(3.0f));
+    const Vec3 u = Norm(p);
+    p = {float(sf(t.pushSlow) * sf(u.x)), float(sf(t.pushSlow) * sf(u.y)), float(sf(t.pushSlow) * sf(u.z))};
+  } else if (near) {
+    speed = fmin_sse(sf(in.slow[d.sprint ? 1 : 0]) * sf(target) * sf(dt), speed);
+  }
+  if (near || bump) env.AvoidBump();
+
+  const sf dts = sf(dt);
+  m = {float(dts * sf(p.x) + sf(m.x)), float(dts * sf(p.y) + sf(m.y)), float(dts * sf(p.z) + sf(m.z))};
+  const Vec3 mn = Norm(m);
+  m = {float(speed * sf(mn.x)), float(speed * sf(mn.y)), float(speed * sf(mn.z))};
+  const sf tc = fmin_sse(fmax_sse(tw, sf(-0.5f)), sf(0.5f)) + sf(0.5f);
+  d.twist = float((tc - sf(d.twist)) * (dts * sf(4.0f)) + sf(d.twist));
+}
+
 // 0x3129560(out, v, angle): v turned about +Y.
 static Vec3 RotateY(const Vec3& v, float angle) {
   float s, c;
@@ -356,7 +461,7 @@ void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn&
     }
   }
   env.Vf198();
-  env.Step1306c60(dt, &facing, &motion, target);
+  RunAvoid(d, dt, &motion, target, in.actorXf, in.avoid, env);
   env.Step1306610(&motion, d.stick);
   env.Vf24(&motion, dt);
   Vec3 pushMotion = motion, pushFacing = facing, pushTarget{0.0f, 0.0f, 0.0f}, pushOffset{0.0f, 0.0f, 0.0f};

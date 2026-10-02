@@ -1,11 +1,16 @@
 // Oracle test of HeroStateRunLocal phase A 0x1308910, one Run frame (port/state/run.cpp RunFrame), from
 // Spider-Man2.exe. The driver gets a vtable whose vf22 / vf23 are the exe's 0x13030c0 / 0x1303ab0 and whose other
 // slots are stubs; every other callee that reads game objects is patched to a stub (component tick, actor matrix,
-// LiftFeet, input, time in state / phase, Mary Jane check, goto, stick gate, 0x1306c60, 0x1306610, vf24,
+// LiftFeet, input, time in state / phase, Mary Jane check, goto, stick gate, avoid bump, 0x1306610, vf24,
 // obstacle push, message members and send, traversal config, timer callbacks, sprinting, effect, and vf22/vf23's
-// own callees, 0x1309840's callees). RunSpeed, 0x1309840, the math and vf22/vf23 run as exe code. Compares the driver, the mover, the sent message
+// own callees, 0x1309840's callees). RunSpeed, 0x1309840, 0x1306c60, the math and vf22/vf23 run as exe code; a
+// fake TEB marks the guarded statics as initialised. Compares the driver, the mover, the sent message
 // and an ordered log of every stub call with its arguments.
 // Needs the game files. Usage: state_run_frame_oracle <recordings> <test set> [cases]
+#include <asm/prctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -54,7 +59,7 @@ Vec3 unit(Rng& r) {
 
 enum Ev : uint8_t {
   eTick = 1, eLift, e140, e148, eInput, eTis, eMj, eTip, eAge, e110, eGoto, eGate, eEntity, eAngles, e198,
-  e6c60, e6610, eVf24, ePush, eSend, eTrav, eForced, eTimers, eSprint, eWant, eEffect, eCam, eGraph, eReq, eVel,
+  eBump, e6610, eVf24, ePush, eSend, eTrav, eForced, eTimers, eSprint, eWant, eEffect, eCam, eGraph, eReq, eVel,
   eComp, eStick, eMag, eHalf, eMod, eMode, e150, eBtn, eTracker
 };
 
@@ -81,9 +86,9 @@ struct Ctx {
   float tis = 0, tip = 0, age = 0, gtime = 0, lo = 0, hi = 0, stickMin = 0;
   uint32_t mjId = 0;
   bool gotoActive = false, gate = false, entity = false, push = false, want = false, camOk = false, reqOk = false;
-  Vec3 cam{}, reqOut{}, vel{}, f6c{}, m6c{}, m6610{}, mVf24{}, pushFacing{}, pushTarget{}, pushOffset{};
+  Vec3 cam{}, reqOut{}, vel{}, m6610{}, mVf24{}, pushFacing{}, pushTarget{}, pushOffset{};
   int32_t f190 = 0;
-  uint8_t mod6c = 0, mod6610 = 0, modVf24 = 0;
+  uint8_t mod6610 = 0, modVf24 = 0;
   alignas(16) uint8_t speedCfg[3][0x40]{}, steerCfg[3][0x40]{};
   RunMomentumCfg mom{};
   uint8_t msg[13][12]{};
@@ -174,14 +179,27 @@ MSABI void* s_entity(const uint32_t* h) {
 MSABI float s_amin(const void*) { return c.log.add(eAngles), c.lo; }
 MSABI float s_amax(const void*) { return c.log.add(eAngles), c.hi; }
 MSABI void vt198(void*) { c.log.add(e198); }
-void mod6c60(Vec3* f, Vec3* m) {
-  if (c.mod6c & 1) *f = c.f6c;
-  if (c.mod6c & 2) *m = c.m6c;
-}
-MSABI void s_6c60(void*, float dt, Vec3* f, Vec3* m, float target) {
-  const float a[8] = {dt, f->x, f->y, f->z, m->x, m->y, m->z, target};
-  c.log.add(e6c60, a);
-  mod6c60(f, m);
+uint8_t g_bumpObj[0x40];
+float g_bumpValue = 0.375f;
+MSABI void s_bump(void*, uint32_t, uint32_t) { c.log.add(eBump); }
+MSABI const float* s_bumpValue(const void*, void*) { return &g_bumpValue; }
+MSABI void s_sound(const void*, uint32_t, uint32_t) {}
+
+alignas(16) uint8_t g_teb[0x2000];
+alignas(16) uint8_t g_tls[0x200];
+void* g_tlsvec[4];
+// Static guards read gs:[0x58][tls index] +0x160; 0x7fffffff marks every guarded static as initialised.
+void thread_setup() {
+  uint64_t self = (uint64_t)g_teb;
+  std::memcpy(g_teb + 0x30, &self, 8);
+  *(int32_t*)(g_tls + 0x160) = 0x7fffffff;
+  for (auto& v : g_tlsvec) v = g_tls;
+  void* tv = g_tlsvec;
+  std::memcpy(g_teb + 0x58, &tv, 8);
+  if (syscall(SYS_arch_prctl, ARCH_SET_GS, self) != 0) {
+    std::perror("arch_prctl");
+    std::abort();
+  }
 }
 MSABI void s_6610(void*, Vec3* m, float stick) {
   const float a[4] = {m->x, m->y, m->z, stick};
@@ -319,11 +337,7 @@ struct Env : RunFrameEnv {
   float GotoAngleMin() override { return log.add(eAngles), c.lo; }
   float GotoAngleMax() override { return log.add(eAngles), c.hi; }
   void Vf198() override { log.add(e198); }
-  void Step1306c60(float dt, Vec3* f, Vec3* m, float target) override {
-    const float a[8] = {dt, f->x, f->y, f->z, m->x, m->y, m->z, target};
-    log.add(e6c60, a);
-    mod6c60(f, m);
-  }
+  void AvoidBump() override { log.add(eBump); }
   void Step1306610(Vec3* m, float stick) override {
     const float a[4] = {m->x, m->y, m->z, stick};
     log.add(e6610, a);
@@ -359,6 +373,7 @@ struct Env : RunFrameEnv {
 
 int main(int argc, char** argv) {
   ts::set_game_mxcsr();
+  thread_setup();
   ts::Oracle& o = ts::Oracle::get();
   const int n = argc > 3 ? std::atoi(argv[3]) : 1000000;
   ts::Checker k{"state_run_frame_oracle"};
@@ -386,7 +401,19 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x28a8970, (const void*)&s_entity);
   o.exe.patch_jump(0x1097fd0, (const void*)&s_amin);
   o.exe.patch_jump(0x1097fc0, (const void*)&s_amax);
-  o.exe.patch_jump(0x1306c60, (const void*)&s_6c60);
+  o.exe.patch_jump(0x418b20, (const void*)&s_bump);
+  o.exe.patch_jump(0x29ba730, (const void*)&s_bumpValue);
+  o.exe.patch_jump(0x2a3eea0, (const void*)&s_sound);
+  float* origin = &o.exe.ref<float>(0xac3cc60);
+  for (int i = 0; i < 3; ++i) origin[i] = -0x1p20f;
+  const RunAvoidTuning tuning = o.exe.ref<RunAvoidTuning>(0x99e8178);
+  const float* slow = &o.exe.ref<float>(0x99fd418);
+  alignas(16) static AvoidPoint points[6];
+  alignas(16) static uint8_t avoidList[0x200];
+  {
+    void* pp = points;
+    std::memcpy(avoidList + 0x178, &pp, 8);
+  }
   o.exe.patch_jump(0x1306610, (const void*)&s_6610);
   o.exe.patch_jump(0xf31e30, (const void*)&s_push);
   o.exe.patch_jump(0x3093b20, (const void*)&s_member);
@@ -517,6 +544,8 @@ int main(int argc, char** argv) {
     put(cache, 0x1c0, c1c0 ? (void*)misc : nullptr);
     put(cache, 0x2c8, misc);
     put(cache, 0x250, g_tracker);
+    put(cache, 0x2c0, avoidList);
+    put(cache, 0x2b0, g_bumpObj);
     auto* db = reinterpret_cast<uint8_t*>(&d);
     put(db, 0, drvVt);
     put(db, 0x10, actorComp);
@@ -548,8 +577,19 @@ int main(int argc, char** argv) {
     d.sprintCooldown = r.chance(60) ? 0.0f : val(r, -0.01f, 0.6f);
     d.sprintHold = r.chance(50) ? 0.0f : val(r, -0.01f, 0.3f);
     c.cam = unit(r), c.reqOut = unit(r), c.vel = vec(r, 6);
-    c.mod6c = uint8_t(r.next() % 4), c.mod6610 = r.chance(20), c.modVf24 = r.chance(20);
-    c.f6c = unit(r), c.m6c = vec(r, 0.2f), c.m6610 = vec(r, 0.2f), c.mVf24 = vec(r, 0.2f);
+    c.mod6610 = r.chance(20), c.modVf24 = r.chance(20);
+    c.m6610 = vec(r, 0.2f), c.mVf24 = vec(r, 0.2f);
+    const int32_t avoidCount = r.chance(50) ? 0 : int32_t(r.next() % 7);
+    for (int j = 0; j < avoidCount; ++j) {
+      AvoidPoint& p = points[j];
+      for (size_t b = 0; b < sizeof p; ++b) reinterpret_cast<uint8_t*>(&p)[b] = uint8_t(r.next());
+      p.pos = {xf[12] + r.uni(-2, 2), xf[13] + r.uni(-0.3f, 0.3f), xf[14] + r.uni(-2, 2)};
+      p.radius = r.uni(0.1f, 2.4f);
+      p.bump = r.chance(80) ? 0 : 1;
+    }
+    std::memcpy(avoidList + 0x184, &avoidCount, 4);
+    d.avoidPush = r.chance(30) ? Vec3{0, 0, 0} : vec(r, 3);
+    d.twist = val(r, 0, 1);
     c.pushFacing = unit(r), c.pushTarget = vec(r, 2), c.pushOffset = vec(r, 0.5f);
     c.f190 = int32_t(r.next() % 4);
     c.mom = {val(r, 0, 3), val(r, 0, 3), val(r, 0, 200), val(r, 100, 800)};
@@ -588,7 +628,7 @@ int main(int argc, char** argv) {
     Env env(d);
     env.effect = hasEffect;
     const RunFrameIn in{hasXf ? xf : nullptr, c1c0, graph + 0x5b0, *reinterpret_cast<const float*>(graph + 0x54c),
-                        c.stickMin, walkBand, frameDt};
+                        c.stickMin, walkBand, frameDt, {points, avoidCount, tuning, {slow[0], slow[1]}}};
     RunFrame(d, dt, *reinterpret_cast<mover::MoverStandard*>(moverP), in, env);
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&d), sizeof d}, {reinterpret_cast<const uint8_t*>(&e), sizeof e},
                "driver", i);

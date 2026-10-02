@@ -89,7 +89,8 @@ struct RunDriver {
   uint8_t rootRec[0x78];  // +0x2ac last copy of the graph's root motion record (+0x5b0); +0x14 the root position
   int32_t turnMode;       // +0x324 0 the stick, 1 turn to the actor's forward, 2 the same scaled by the steering config
   float turnTime;         // +0x328
-  uint8_t pad32c[0x1c];
+  Vec3 avoidPush;         // +0x32c velocity pushing the hero around avoid points, blended at 4 per second
+  uint8_t pad338[0x10];
   float platformTime;     // +0x348 time with the mover's pubMode at 1
   uint8_t f34c;           // +0x34c 1 the speed jumps to the target, 8 the start/stop drives the motion
   uint8_t f34d;           // +0x34d 2 the stop's direction, 8 no motion while the mover's pubMode is 1
@@ -118,6 +119,7 @@ static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stic
               offsetof(RunDriver, rawStick) == 0x1aa && offsetof(RunDriver, reverseDir) == 0x230 &&
               offsetof(RunDriver, sprintArmed) == 0x242 && offsetof(RunDriver, sprintHold) == 0x248 &&
               offsetof(RunDriver, backTime) == 0x278 && offsetof(RunDriver, forcedDir) == 0x280 &&
+              offsetof(RunDriver, avoidPush) == 0x32c &&
               sizeof(RunDriver) == 0x358);
 
 // The frame's speed table (phase A input block, filled by vf40 / vf41 / vf20).
@@ -209,6 +211,41 @@ struct RunStickEnv : virtual RunStateEnv {
 
 void RunStick(RunDriver& d, float dt, const RunSpeeds& sp, const RunStickIn& in, RunStickEnv& env);
 
+// 0x1306c60: steering around the avoid points of [cache+0x2c0] (+0x178 entries, +0x184 count), the twist +0x27c.
+struct AvoidPoint {
+  uint8_t pad0[4];
+  Vec3 pos;                // +0x04
+  uint8_t pad10[0xc];
+  float radius;            // +0x1c above 2 ignored; below 0.5 slows the hero
+  uint8_t pad20[2];
+  uint8_t bump;            // +0x22
+  uint8_t pad23;
+};
+static_assert(offsetof(AvoidPoint, radius) == 0x1c && offsetof(AvoidPoint, bump) == 0x22 && sizeof(AvoidPoint) == 0x24);
+
+struct RunAvoidTuning {    // globals 0x99e8178..0x99e818c
+  float aheadMin;          // a point counts when the motion points at it closer than this cosine
+  float nearDist;          // closer than this to the motion line it pushes sideways
+  float speedScaleMax;     // the push scales with speed / dt clamped to [1, this]
+  float pushMax;
+  float pushBlend;         // per second
+  float pushSlow;          // a push above this slows the hero and is cut to it
+};
+
+struct RunAvoidIn {
+  const AvoidPoint* points;
+  int32_t count;
+  RunAvoidTuning tuning;
+  float slow[2];           // globals 0x99fd418 / 0x99fd41c: speed cap near a point, x target x dt, walk / sprint
+};
+
+struct RunAvoidEnv {
+  virtual void AvoidBump() = 0;  // [cache+0x2b0] set: 0x418b20(it, 0xe6, 0), sound 0xd96ee165 with *0x29ba730(driver)
+};
+
+void RunAvoid(RunDriver& d, float dt, Vec3* motion, float target, const float* actorXf, const RunAvoidIn& in,
+              RunAvoidEnv& env);
+
 // The Action message phase A sends (StateDriver_SendMessageA 0x3678bf0), members by crc32 key.
 struct RunAction {
   Vec3 motion;            // cb86ef8f Motion
@@ -241,9 +278,10 @@ struct RunFrameIn {
   float stickMin;          // global 0x99c1820
   float walkBand;          // global 0x99e8174
   double frameDt;          // global 0xc10e6e8
+  RunAvoidIn avoid;
 };
 
-struct RunFrameEnv : RunSpeedEnv, RunFacingEnv, RunMotionEnv, RunStickEnv {
+struct RunFrameEnv : RunSpeedEnv, RunFacingEnv, RunMotionEnv, RunStickEnv, RunAvoidEnv {
   virtual void ComponentTick(float dt) = 0;           // 0x29ba030(driver, 0xb2488c0, 0, dt)
   virtual void LiftFeet(const Vec3& lift) = 0;        // HeroMoverManager_LiftFeet([cache+0xf0], &lift, 0, 2, 1, 0)
   virtual void Vf140() = 0;                           // 0x13055c0
@@ -258,7 +296,6 @@ struct RunFrameEnv : RunSpeedEnv, RunFacingEnv, RunMotionEnv, RunStickEnv {
   virtual float GotoAngleMin() = 0;                   // 0x1097fd0([cache+0x2c8])
   virtual float GotoAngleMax() = 0;                   // 0x1097fc0([cache+0x2c8])
   virtual void Vf198() = 0;                           // 0x13063d0
-  virtual void Step1306c60(float dt, Vec3* facing, Vec3* motion, float target) = 0;
   virtual void Step1306610(Vec3* motion, float stick) = 0;
   virtual void Vf24(Vec3* motion, float dt) = 0;      // 0x1304050(driver, &motion, 0.15, 6, dt)
   // 0xf31e30([driver+0x10], &motion, &facing, 0, &target, &offset, 1, 0.7, 0)
