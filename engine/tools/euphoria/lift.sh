@@ -5,7 +5,9 @@
 # (tse_nm_replay --trace, unioned into data/recordings/gta/nm_*/trace.txt) and those of the simulator's traces
 # (rag_*, which call the Euphoria exports): the behaviours' feedback reaches GTA's NM tasks, whose other paths lead
 # into most of the game. Cut like the simulator step (engine/src/physics/simulator): the locks as no-ops (one
-# thread), the thread-sync and thread-static paths as traps; braceForImpact's qsort compares with 0x2190230; RAGE
+# thread), the thread-sync paths as traps; a thread-safe static's first initialisation (injuredOnGround's first step)
+# runs the CRT's _Init_thread_header 0x241a5bc and _footer 0x241a624, whose wake-up of waiting threads (the tail jump
+# 0x241a703 through the guarded call) is a no-op; braceForImpact's qsort compares with 0x2190230; RAGE
 # tasks run when queued (the enqueue 0x141f70 runs the worker's 0x141e20 on the task, so the waits 0x142280 and
 # 0x142360 find it done; tse_nm_replay does the same to the original; the tasks keep the game's address of their
 # names, 0x27d513e, 0x27e839c and 0x27ee747). Functions shared with the simulator step's translation are one
@@ -28,7 +30,7 @@ TICKS=$(python3 gta-re/nm_tables.py behaviours | awk '$3 != 0 {print $6}' | past
 # the fake return 0x54dbda4 and the jump table 0x216abc9 itself.
 sites=()
 while read -r flag site; do
-  case $site in 54dbda4=* | 216abc9=* | 217f5ec=*) ;; *) sites+=("$flag" "$site") ;; esac
+  case $site in 54dbda4=* | 216abc9=* | 217f5ec=* | 241a703=*) ;; *) sites+=("$flag" "$site") ;; esac
 done < <(python3 engine/tools/traffic/icall_sites.py <(sort -u engine/tools/euphoria/traces/*.icalls))
 shared=()
 while read -r f; do shared+=(--export "$f"); done < engine/tools/euphoria/nm_exports.txt
@@ -44,7 +46,7 @@ python3 engine/tools/lift.py 2116fd0 liftedNmStep 'rcx:ptr,xmm1:f32->void' --fol
   --entry '2114060=liftedNmActivate=rcx:ptr,rdx:ptr,r8:ptr,r9:ptr->rax' --vtables-global \
   "${executed[@]}" "${shared[@]}" --rsp-arg --site "217f5ec=@$TICKS" "${sites[@]}" --qsort 2190230 \
   --call '141f70=g[4] -= 8; f141e20(c); g[4] += 8;' --export 141e20 \
-  --call '241a5bc=__builtin_trap();' --call '241a624=__builtin_trap();' --call '241a7bc=__builtin_trap();' \
+  --site '241a703=(void)0;' --call '241a7bc=__builtin_trap();' \
   --call '1388f0=(void)0;' --call '138920=(void)0;' --call '138150=(void)0;' --call '1381b0=(void)0;' \
   --icall '5121374=(void)0;' --icall '51215ac=(void)0;' --icall '5121f0c=g[0] = liftTimeGetTime();' \
   --icall '512285c=int r = std::strcmp((const char*)g[1], (const char*)g[2]); g[0] = (uint32_t)((r > 0) - (r < 0));' \

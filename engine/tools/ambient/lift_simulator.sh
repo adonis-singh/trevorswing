@@ -6,7 +6,7 @@
 # --trace, data/recordings/gta/rag_*), with the virtual calls those traces saw (their .icalls, engine/tools/traffic/icall_sites.py). One thread: the locks are
 # no-ops and the thread-sync paths trap; a thread-safe static's first initialisation (the first ragdoll switch after
 # boot) runs the CRT's _Init_thread_header 0x241a5bc and _footer 0x241a624, whose wake-up of waiting threads goes
-# through the guarded call 0x5081008 (a no-op). The profile timers' QueryPerformanceCounter is hostCounter()
+# through the guarded call 0x5081008 and its tail jump 0x241a703 (no-ops). The profile timers' QueryPerformanceCounter is hostCounter()
 # (simulator.cpp), timeGetTime the program's liftTimeGetTime, rand the CRT's, and WaitForSingleObject 0 (the poll
 # 0x137f20 of the buffer handoff 0x22de2f0, which ignores its result).
 # Functions shared with other translations are one copy (lift.py --export / --extern):
@@ -44,5 +44,6 @@ python3 engine/tools/lift.py 1080ae0 liftedSimulatorStep 'rcx:ptr,xmm1:f32,r8:u3
   --icall '512162c=wr<uint64_t>(g[1], hostCounter()); g[0] = 1;' --icall '5121634=__builtin_trap();' \
   --icall '512292c=g[0]=static_cast<uint32_t>(crtRand());' --icall '5121f0c=g[0] = liftTimeGetTime();' \
   --icall '5081008=(void)0;' --icall '5121374=(void)0;' --icall '51215ac=(void)0;' --icall '5121784=g[0]=0;' \
+  --site '241a703=(void)0;' \
   > engine/src/physics/simulator/1080ae0.inc
 wc -l engine/src/physics/simulator/1080ae0.inc

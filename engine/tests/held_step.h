@@ -355,7 +355,11 @@ inline void fillStack(uint64_t seed, bool nan) {
     }
 }
 
-inline bool dead(uint64_t a) { return a >= (g_entryRsp & ~0xfffull) - kStackBelow && a < g_entryRsp + 0x28; }
+inline std::set<uint64_t> g_placedWords;  // the words Call.placed changes: the replay's own, like the dead stack
+// Words no comparison looks at: the stack below the entry rsp (and its argument slots) and the placed words.
+inline bool unchecked(uint64_t a) {
+    return (a >= (g_entryRsp & ~0xfffull) - kStackBelow && a < g_entryRsp + 0x28) || g_placedWords.count(a);
+}
 
 // Jumps to fn with every register of *regs, rsp included ([rsp] gets the return address), and comes back on the
 // host's stack with the host's callee-saved registers.
@@ -446,7 +450,7 @@ inline size_t diff(const char* what, const Memory& a, const Memory& b, const Mem
             if (ie != except->end()) we = &ie->second;
         }
         for (uint32_t o = 0; o < 0x1000; o += 4) {
-            if (dead(p + o)) continue;
+            if (unchecked(p + o)) continue;
             if (std::memcmp(wa.data() + o, ib->second.data() + o, 4) == 0) continue;
             if (wo && std::memcmp(wo->data() + o, wa.data() + o, 4) == 0) continue;
             if (we && std::memcmp(we->data() + o, wa.data() + o, 4) != 0) continue;
@@ -464,7 +468,8 @@ inline size_t diff(const char* what, const Memory& a, const Memory& b, const Mem
 // The call under test. setup runs once after the images are mapped (import slots, the translation's TEB). The
 // original is the function at rva, entered with every register of the held call; the translation runs the call on
 // those registers, at the entry rsp r.rsp (lift.py --rsp-arg) for the stack below it to match. placed (optional)
-// runs each time the pages are placed, before the first snapshot and every run. A call without a translation yet
+// runs each time the pages are placed, before the first snapshot and every run; the words it changes are not
+// compared, and --chain-out keeps the game's value for them. A call without a translation yet
 // (lifted from its --trace) runs only --missing and --trace.
 using Residue = std::vector<std::pair<uint64_t, const char*>>;
 
@@ -645,8 +650,12 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         if (traceOut) asm volatile("pushfq\n andq $-0x101, (%%rsp)\n popfq" ::: "cc", "memory");
     };
     place(pre);
+    const Memory unplaced = takeDown(pre);
     if (call.placed) call.placed();
     const Memory before = takeDown(pre);
+    for (auto& [p, w] : before)
+        for (uint32_t o = 0; o < 0x1000; o += 4)
+            if (std::memcmp(w.data() + o, unplaced.at(p).data() + o, 4) != 0) g_placedWords.insert(p + o);
     mapStack();
     if (traceOut) g_trace = (uint8_t*)calloc(g_exe.size / 8 + 1, 1);
     int code = run(2, false, original);
@@ -774,7 +783,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
                 std::memcpy(&entry, ia->second.data() + o, 4);
                 std::memcpy(&prev, ip->second.data() + o, 4);
                 std::memcpy(&mine, p.data + o, 4);
-                if (!dead(p.live + o) && mine != entry && game == prev && mine != game)
+                if (!unchecked(p.live + o) && mine != entry && game == prev && mine != game)
                     chained.push_back({p.live + o, mine});
             }
         }
@@ -803,7 +812,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
             auto io = orig.find(p), is = otherStack.find(p), ip = post.find(p);
             if (io != orig.end() && is != otherStack.end() && ip != post.end())
                 for (uint32_t o = 0; o < 0x1000; o += 4)
-                    if (dead(p + o) || residueAt.count(p + o) ||
+                    if (unchecked(p + o) || residueAt.count(p + o) ||
                         std::memcmp(io->second.data() + o, is->second.data() + o, 4) != 0)
                         std::memcpy(page.data + o, ip->second.data() + o, 4);
             std::fwrite(&page, sizeof page, 1, f);
@@ -851,7 +860,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         if (io == orig.end() || is == otherStack.end() || ip == post.end()) continue;
         // neither original run wrote it (on the other stack fill it may come from stack bytes)
         for (uint32_t o = 0; o < 0x1000; o += 4)
-            if (!dead(p + o) && std::memcmp(io->second.data() + o, wb.data() + o, 4) == 0 &&
+            if (!unchecked(p + o) && std::memcmp(io->second.data() + o, wb.data() + o, 4) == 0 &&
                 std::memcmp(is->second.data() + o, wb.data() + o, 4) == 0 &&
                 std::memcmp(ip->second.data() + o, wb.data() + o, 4) != 0 && elsewhere++ < 20) {
                 uint32_t x, y;
