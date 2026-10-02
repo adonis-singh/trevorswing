@@ -70,3 +70,14 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
 - data/engine/cache/clips.tsc re-imported 01:55 (data/engine/bin/tsimport --clips, move_m@generic,
   move_p_m_two, move_p_m_two_idles@generic and the 10 data/anim/ycd/trevorswing@*.ycd): 88.4 MB. The 19:39 one
   lacked 371a60fe's classes; tse_game aborted on trevorswing@class/webzip_jump_autolaunch.
+
+## 10-02 02:25-03:00 host24-26
+
+- host24 (a94abdba): fatal 'air: not hosted: air dodge button' at frame 4284 (Fall after airdive, RT, no button),
+  then fault; the TransitionJump port reaches it (lead claimed AirDodge). The same run's ground step swung west
+  into a hole in GTA's collision at 134.48,-851.26: with the mod off GTA's own ped falls through (rayhole2, z -55
+  after 4 s) and a plain ray from 40 to -150 hits nothing. Not the host.
+- demo_host aims every swing with gamecam 0 0 (the stick is camera-relative). Offline tse_game host_ground.pad from
+  170,-835: headings 160/180 never attach, 200 attaches late (host25 in GTA did not), 120/140/220 attach at frame 47.
+  Ground step and side view face 220, air step 200.
+- host26-20261002-025809: demo_host passes end to end (ground, air with three zips, clips, traffic rays).
