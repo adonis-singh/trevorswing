@@ -600,3 +600,9 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   started Sling_High (swing_exit.cpp:182, arc < 35) over the swing intro's flop. MSM2 crossfades with the same
   per-joint nlerp (AnimOp_Lerp 0x2930ce0), so it would snap too if it launched from the flop; whether it does
   (arc at the host's launch vs MSM2's) is the launch port's to check.
+- 15:05 attach-port: head tse_game stopped at load ('no clip trevorswing@class/sprint_mount_rl_x300'), clips.tsc was
+  the 12:11 import. Reimported (2251 class clips, 0 failures), mv'd over data/engine/cache/clips.tsc; build-head
+  3dc2313c tse_game runs the street pad (170 -835 30.5 146) to 1204 frames. data/engine/bin/tsimport was the 10-01
+  build (before the Clip kind, 00aed76a): rebuilt with engine/importer/build.sh. bake_classes.py now ends with that
+  import (import_clips: 3 GTA clip sets + every trevorswing@*.ycd, renamed into place), as boot.py installs the GTA
+  pack on every boot.

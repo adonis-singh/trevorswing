@@ -16,12 +16,15 @@ game re-resolves the groups when the actor's fall mode changes), the others with
 Writes data/anim/ycd/trevorswing@class.ycd (clips <lower-case class>[_f<fall mode hash>][_x<X%>][_l<Lean%>]) and
 data/anim/graph/peter_clips.tsv: class hash, clip prefix, phase variable hash (0 = layer time), frames, X variable
 hash (0 = none), X grid values, Lean variable hash (0 = none), Lean grid values, fall mode hashes ("-" = baked
-with AirPose only), 1 if X is an int variable ("-" = empty list; values comma-separated, hashes hex).
+with AirPose only), 1 if X is an int variable ("-" = empty list; values comma-separated, hashes hex). Then
+re-imports data/engine/cache/clips.tsc (tse_game's clips) with the importer engine/importer/build.sh builds.
 """
 import glob
 import os
 import re
+import shutil
 import struct
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -37,6 +40,8 @@ ACTOR_TAGS = {"kFallMode": "kFallModeAirPose", "kIndex": "kIndexOne"}
 FALL_MODES = {"kFallModeAirPose": 0xc2b934e1, "kFallModeAirPoseAggro": 0x1740f591, "kFallModeFall": 0x2236b6d6,
               "kFallModeFastFall": 0x46a67755, "kFallModeReverseFall": 0xcc0ac10d,
               "kFallModeReverseSkydive": 0xc09e8794, "kFallModeSkydive": 0x0e53ce1d}
+# GTA clip sets in tse_game's clips.tsc besides the trevorswing@ dictionaries.
+GTA_CLIP_SETS = ("move_m@generic", "move_p_m_two", "move_p_m_two_idles@generic")
 
 # Layer-0 classes the swing processor (0x1329f00..0x132f400) requests: those in the test set and dev anim sessions
 # (anim/graph_trace.py), the full class names of hero_swinganimconfig's SwingAnimList, and InitAnim's constants
@@ -208,6 +213,21 @@ def main():
             fl = ",".join(f"{m:08x}" for m in fm) or "-"
             f.write(f"{h:08x}\t{clip}\t{pv:08x}\t{frames}\t{xh:08x}\t{xl}\t{lh:08x}\t{ll}\t{fl}\t{int(xi)}\n")
     print(f"{out}: {len(rows)} classes, {len(sources)} clips")
+    import_clips()
+
+
+def import_clips():
+    """data/engine/cache/clips.tsc from GTA_CLIP_SETS and every data/anim/ycd/trevorswing@*.ycd, put in place by a
+    rename so running readers keep the old file."""
+    cache = os.path.join(REPO, "data/engine/cache")
+    tmp = os.path.join(cache, "clips_import")
+    os.makedirs(tmp, exist_ok=True)
+    ycds = sorted(glob.glob(os.path.join(REPO, "data/anim/ycd/trevorswing@*.ycd")))
+    subprocess.run(["dotnet", os.path.join(REPO, "data/engine/bin/tsimport/tsimport.dll"), "--clips",
+                    os.path.expanduser("~/Games/GTAV"), tmp, *GTA_CLIP_SETS, *ycds], check=True)
+    os.replace(os.path.join(tmp, "clips.tsc"), os.path.join(cache, "clips.tsc"))
+    shutil.rmtree(tmp)
+    print(f"{cache}/clips.tsc: {len(GTA_CLIP_SETS)} GTA clip sets, {len(ycds)} trevorswing dictionaries")
 
 
 if __name__ == "__main__":
