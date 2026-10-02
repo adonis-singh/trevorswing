@@ -687,6 +687,13 @@ private:
         h.landing = h.jumpState && grounded();  // STAND-IN: the host's landing test for the fall processor's flag
         h.fallDive = move_ == Move::Fall && air_.image()[0x3a8] != 0;
         h.swing = h.swingState ? &d() : nullptr;
+        if (move_ == Move::Perch) {
+            h.beam = true;
+            h.beamIdle = beam_.state() == HostBeam::State::BeamIdle || beam_.state() == HostBeam::State::ChargeJump;
+            h.beamCharge = beamCharge();
+            h.beamMove = beam_.state() == HostBeam::State::BeamMove;
+            h.beamMoveAlong = h.beamMove && (beam_.moveLocal().f2ad & 0x20);
+        }
         h.move[0] = disp_;  // STAND-IN: movement component +0x3c4 and +0x304 are not hosted (zero)
         msm2::input::CameraStick(raw(pad_.rx), raw(pad_.ry), camTun_->stick_snap != 0, &h.stickX, &h.stickY);
         camSweeps_.world = world_;
@@ -1189,6 +1196,10 @@ private:
     // HeroMacroState +0x4c as the hosted states set it (port-zip-13): air 0x20, swing 0x1000, zip 0x2000, the swing
     // jump after a zip 0x2020, glide 0x10000000 (dev/port-abilities-wings7), wall run and its jump 4 (dev/dropoff-1). STAND-IN: the point launch state's
     // value is not recorded (no TM dump during the launch); it gets the air value.
+    bool beamCharge() const {
+        const HostBeam::State s = beam_.state();
+        return (s == HostBeam::State::BeamIdle || s == HostBeam::State::ChargeJump) && (beam_.idleProc().flags & 8);
+    }
     uint32_t macro() const {
         switch (move_) {
             case Move::Swing: return 0x1000;
@@ -1198,9 +1209,9 @@ private:
             // The crawl's own bits (testset zip_wall, falls_landings: 0 in Enter/ToJump/ToFall, 0x4000 in Idle/Move/Corner);
             // ToWallRun has the wall run's 4 (swing_jump_chain 17/17 frames).
             case Move::WallCrawl: return crawl_->state() == HostWallCrawl::State::ToWallRun ? 4 : crawl_->macro();
-            // STAND-IN: not recorded. The beam bits 0x80000 / 0x100000 select the camera's Beam mode 6/7 0xf71640,
-            // which the camera host has no config for; the perch gets the air value.
-            case Move::Perch: return 0x20;
+            // The beam base's 0x100000 (BaseExit 0x1202e50 clears it) and BeamIdle's 0x80000 in charge mode (processor
+            // +0x1a8 bit 3); 0x2 as testset point_launch records it in every perch frame (setter not located).
+            case Move::Perch: return beamCharge() ? 0x180002 : 0x100002;
             case Move::Slingshot: return 0x2000;  // the processor's MacroSet(0x2000) on a ground state's 0
             default: return afterZip_ ? 0x2020 : 0x20;
         }
@@ -1706,7 +1717,7 @@ private:
             c.swingcam.ovr_flags &= ~0xcu;  // 0xf73880
             c.swingcam.vel_ovr = {};        // 0xf73920
             c.swingcam.vel_ovr_on = 0;
-            c.m6_e7 = 0;  // 0xf714b0
+            c.m6_set_68_on = 0;  // 0xf714b0
             c.m6_eb = 0;  // 0xf71630
             c.m2_b_local = {};
             o->camera_.targetState().src.flags &= 0x5f;
@@ -2525,6 +2536,7 @@ private:
         f.moverRadius = heroMover_.capsule.radius;
         f.tracker = &tracker();
         f.moverImage = mover_;
+        f.camera = &camera_.controller();
         return f;
     }
 
@@ -3855,7 +3867,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
     std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair13";
     std::string dir = tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1);
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
-                                    dir + "camera.tct3", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
+                                    dir + "camera.tct4", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
                                     dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
                                     dir + "wallrun.tswr7", dir + "wallcrawl.twc", dir + "swing_kick.tssk",
                                     dir + "overledge.tsol", dir + "camerashake.tcs", dir + "freerun.tsfr",

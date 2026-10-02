@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE swingcam.cpp mover.cpp stick.cpp turn.cpp step.cpp mods.cpp follower.cpp targetfacing.cpp position.cpp frame.cpp controller.cpp late.cpp follower_api.cpp target_blender.cpp hero_target.cpp collision.cpp modesel.cpp effects.cpp override.cpp)
+target_sources(msm2port PRIVATE swingcam.cpp mover.cpp stick.cpp turn.cpp step.cpp mods.cpp follower.cpp targetfacing.cpp position.cpp frame.cpp controller.cpp late.cpp follower_api.cpp target_blender.cpp hero_target.cpp collision.cpp modesel.cpp mode6.cpp effects.cpp override.cpp)

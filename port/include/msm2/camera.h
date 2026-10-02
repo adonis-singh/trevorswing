@@ -590,8 +590,25 @@ struct Mode6Game {
                                        // matrix, components 0xb1f3990 / 0xae9d900 / 0xb237e90, overrides +0xe6 / +0xe7)
   Mat4 mat;                            // vf 0x80 of the module +0x10 component
   uint8_t e8 = 0;                      // module +0xe8 after the component checks of 0xf71740
-  const CamBlockConfig* cfg = nullptr; // mode 7: 0x107daa0(comp)+0x4a8, mode 6: 0x107d0c0(comp)
+  const CamBlockConfig* cfg[2] = {};   // mode 6: 0x107d0c0(comp), mode 7: 0x107daa0(comp)+0x4a8
 };
+// What the queries of 0xf71740 read of the hero (module +0xc actor) and the world.
+struct Mode6Hero {
+  const Mat4* actor = nullptr;     // the actor's matrix ([slot]; identity 0xa019980 without one)
+  const uint8_t* tracker = nullptr;  // its HeroTraversalTracker 0xb1f3990 image: standing ledge +0x54 (side +0x64,
+                                     // tangent +0x70, entity handle +0x88)
+  bool line = false;               // the ledge entity (0x34d2d20) has a BendableLine 0xae9d900: its ends
+  Vec3 lineA, lineB;               // +0xf8 / +0x138 (0xba4a60)
+  bool beamMove = false;           // the actor has HeroStateBeamMoveLocal 0xb237e90
+  bool beamMoveAlong = false;      // its +0x2ad bit 0x20
+  // +0xe8: the actor's HeroStateBeamBase 0xb237140 component, whether it IsA HeroStateBeamIdle 0xb237840 and its
+  // +0x1a8 bit 3; its HeroStateBeamIdle component and that one's +0x1a8 bit 3; its HeroStateBeamEnter 0xb237440.
+  bool base = false, baseIdle = false, baseCharge = false, idle = false, idleCharge = false, enter = false;
+  Mat4 camera;                     // vf 0x80 of the module +0x10 component (the camera matrix)
+};
+// 0xf71740's queries: v68, v74, target, mat and e8 (cfg is the caller's), from the actor's matrix, the standing
+// ledge (its BendableLine direction when it has one), the module's set directions (+0xe6 / +0xe7) and BeamMove.
+Mode6Game Mode6_Queries(const FollowController& c, const Mode6Hero& h);
 // Mode 0xf AimMode module 0xf71040: the config block chosen by the hero state flags (component 0xb1f1e20 vf 0x60
 // tests 0x80002 / 0x3000 / 0x40000 / 0x4000, then component 0xc22b320 +0x6e0 and 0xb21f680 +0x68). The 0x100000
 // path (0xf70d40) is not ported.

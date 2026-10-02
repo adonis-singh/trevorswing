@@ -816,8 +816,9 @@ Remaining external writes (camera_host on the 01:36 set) cover:
 
 `msm2host::GtaCameraWorld` is the `CameraWorld` for GTA: it answers every engine read of the host camera from a
 `CameraHero` (what the camera reads of the hero each frame, in MSM2 space), the tuning file
-`data/gta/tuning/camera.tct3` (made by `tests/camhost/camera_tuning` from dev/camera-set7, dev/camera-set8,
-testset.1001-1957/web_wings, which has the wingsuit settings asset, and point_launch: settings assets, stick configs, curves, block configs,
+`data/gta/tuning/camera.tct4` (made by `tests/camhost/camera_tuning` from dev/camera-set7, dev/camera-set8,
+testset.1001-1957/web_wings, which has the wingsuit settings asset, and point_launch (also mode 7's block config):
+settings assets, stick configs, curves, block configs,
 blend table) and GTA sphere sweeps (`CollisionSweeps`). camera_host runs every session twice: the recorded
 world, then the GTA world on the calls of the hosted states (macro 0, 0x20, 0x40, 0x1000, 0x2000, 0x2020, and
 the glide 0x10000000 without an updraft), with `CameraHero` built from recorded hero values only.

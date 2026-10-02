@@ -28,8 +28,7 @@
 // mover or capsule; BeamMove's MoverStandard_Move turn flag is ignored), the camera's look-at layer floats, impact
 // effect and jump blend, the hand IK, sounds, the processor OnExits of PerchEnter / BeamIdle and vfa0 (hand pose),
 // the source state bit 0x29deee0 tests (0 here), HeroBeamCollision's charge-jump arc tests 0xf11bc0 / 0xf120d0, the
-// BeamIdle perch mode of [cache+0x278] (-1), the [cache+0xe8] points (none near), its camera alignment (no camera
-// manager), mover mode / camera flag writes, the actor events 0xf2f3e0 / 0xf328e0 and mover 0x3514aa0, the clip
+// BeamIdle perch mode of [cache+0x278] (-1), the [cache+0xe8] points (none near), mover mode / camera flag writes, the actor events 0xf2f3e0 / 0xf328e0 and mover 0x3514aa0, the clip
 // variant variable of its clip start (not set), its driver batch 0x29ba030 and update message (stamped only), the
 // entity clock (0: the phase clock is the game clock). The transitions to states the host does not run
 // decline: DynamicSplineMove, the side exits to free run and jump-down (0x1204be0, TM +0x340 /
@@ -41,6 +40,7 @@
 #include <memory>
 #include <string>
 
+#include "msm2/camera_layout.h"
 #include "msm2/launch_tm.h"
 #include "msm2/state.h"
 #include "msm2/state_beam.h"
@@ -84,6 +84,7 @@ struct BeamFrame {
     float moverRadius;                   // MoverStandard +0x78, the hero capsule's radius
     msm2::tracker::Tracker* tracker;     // [cache+0x250] HeroTraversalTracker: the charge, the standing ledge
     uint8_t* moverImage;                 // MoverStandard image; the processors write +0x154 (bit 2: fixed ground)
+    msm2::camera::FollowController* camera;  // HeroCameraManager +0x3a8: BeamMove's camera alignment (0x120fde0)
 };
 
 // The host side: the transitions out of the perch states (true when the host took the transition and has left the
@@ -140,6 +141,7 @@ public:
     const msm2::ledge::Entry& ref() const;  // the perched LedgeRef while active
     const msm2::state::BeamPathFinder& finder() const;
     const msm2::state::BeamMoveLocal& moveLocal() const;  // the BeamMove Local while in BeamMove
+    const msm2::state::BeamIdleProc& idleProc() const;    // the BeamIdle processor while in BeamIdle / ChargeJump
 
 private:
     struct Impl;

@@ -1,7 +1,7 @@
 // The CameraWorld of the GTA host: HostCamera's engine reads answered from the hero values the host's ported states
 // hold (CameraHero, each frame), a snapshot of MSM2's camera data (CameraTuning, written by tests/camhost
 // camera_tuning from recordings) and the host's sphere sweeps and rays. Only the traversal the host runs is answered:
-// perch, beams, aiming and camera volumes have no answers and throw where the port would read them.
+// aiming and camera volumes have no answers and throw where the port would read them.
 // tests/camhost camera_host checks every answer against the recorded game.
 #pragma once
 #include <cstdint>
@@ -69,12 +69,16 @@ struct CameraHero {
     // (pivot mode 1 following the hero).
     msm2::Vec3 move[3]{};
     float stickX = 0, stickY = 0;              // camera stick: CameraStickInput act_x / act_y
+    // The perch state as camera modes 6 / 7 read it (Mode6Hero): a HeroStateBeamBase processor (PerchEnter, BeamIdle,
+    // BeamIdleChargeJump, BeamMove), whether it IsA HeroStateBeamIdle with +0x1a8 bit 3, HeroStateBeamMoveLocal and
+    // its +0x2ad bit 0x20. LS LedgePaths have no BendableLine; HeroStateBeamEnter is not hosted.
+    bool beam = false, beamIdle = false, beamCharge = false, beamMove = false, beamMoveAlong = false;
 };
 
 // MSM2 camera data the host camera starts from and reads (tests/camhost/camera_tuning.cpp). Game addresses are the
 // recorded ones: configs live at the same addresses in every session; default_cfg is image-relative (rva).
 struct CameraTuning {
-    static constexpr uint32_t kMagic = 0x33544354;  // "TCT3"
+    static constexpr uint32_t kMagic = 0x34544354;  // "TCT4"
     static constexpr int kAssets = 8, kSticks = 7, kConfigs = 8, kBlends = 32, kCurves = 16, kCurvePoints = 16;
     static constexpr uint64_t kDefaultConfig = 1;  // config_addr of the static default config (image + default_rva)
     uint32_t magic;
@@ -124,6 +128,9 @@ struct CameraTuning {
     cam::CamBlockConfig m1_cfg;
     // Mode 2 module: its configs 0x107d1f0 / 0x107d1e0 of the wall crawl component (module +0x14).
     cam::CamBlockConfig m2_cfg[2];
+    // Mode 7's block config 0x107daa0(comp)+0x4a8 ([HeroConfigManager+0x48]+0x900, outside the holder); mode 6's
+    // (0x107d0c0) is the holder's +0xc80 config.
+    cam::CamBlockConfig m7_cfg;
     uint32_t m1_h;
     uint32_t anim;  // 0x28cc260 of the h_db8[0] component (not 0x248b72be: no mode 0x11 / 0x12)
     msm2::Vec3 air_cfg[3];  // SwingCam air camera config vectors (0x107d200 of m.h_cfg +0x40 / +0x70 / +0xa0)
@@ -278,6 +285,7 @@ private:
     const CameraTuning& t_;
     UpChecks upChecks_;
     cam::ModeBlendTable blend_;
+    const cam::CamBlockConfig* m6Cfg_;  // mode 6's block config: the holder's +0xc80 config
     cam::CameraCurve curves_[CameraTuning::kCurves];
     uint64_t defaultCfg_;
     WorldCollisionQuery query_;

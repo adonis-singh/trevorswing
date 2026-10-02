@@ -1,7 +1,7 @@
 // Writes the GTA host camera snapshot (msm2host::CameraTuning, gta/plugin/src/msm2host/camera_world.h) from
 // recordings: each part from the first listed session that has it.
 //   camera_tuning <out> <recordings dir> <session>...
-//   data/gta/tuning/camera.tct3: camera_tuning data/gta/tuning/camera.tct3 data/recordings dev/camera-set7 dev/camera-set8
+//   data/gta/tuning/camera.tct4: camera_tuning data/gta/tuning/camera.tct4 data/recordings dev/camera-set7 dev/camera-set8
 //     testset.1001-1957/web_wings testset.1001-1957/point_launch
 #include <cstdio>
 #include <cstring>
@@ -161,6 +161,7 @@ struct Builder {
         t.m2_cfg[0] = *g.m2.cfg_a;
         t.m2_cfg[1] = *g.m2.cfg_b;
       }
+      if (g.m6.cfg[1] && need("mode7", name)) t.m7_cfg = *g.m6.cfg[1];
       if (g.swing_cfg && g.swing_cfg->StandardFollowDistance != 0.0f && need("swing_cfg", name)) t.swing_cfg = *g.swing_cfg;
       if (g.swing_world.clock != 0.0 && need("clock_6f8", name)) t.clock_6f8 = g.swing_world.clock_6f8 - g.swing_world.clock;
       if (g.swing_world.actor_live && need("actor", name)) t.actor = g.swing_world.actor;
@@ -172,7 +173,7 @@ struct Builder {
 
   void finish(const std::string& curves_dir) {
     for (const char* p : {"start", "assets", "sticks", "steps", "stick_snap", "line", "follower", "blend", "modesel",
-                          "mode1", "mode2", "swing_cfg", "clock_6f8", "actor", "air_cfg", "effects"})
+                          "mode1", "mode2", "mode7", "swing_cfg", "clock_6f8", "actor", "air_cfg", "effects"})
       if (!done.count(p)) throw std::runtime_error(std::string("no session has part ") + p);
     t.magic = CameraTuning::kMagic;
     for (int i = 0; i < CameraTuning::kAssets; i++) {

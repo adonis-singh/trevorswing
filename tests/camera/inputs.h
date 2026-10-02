@@ -1033,7 +1033,8 @@ struct CtrlInputs {
         std::abort();
       }
       m6_cfg = load<CamBlockConfig>(bc->pre_dump("a"));
-      g.m6.cfg = &m6_cfg;
+      g.m6.cfg[0] = g.m6.cfg[1] = nullptr;
+      g.m6.cfg[mode - 6] = &m6_cfg;
     }
     auto st = sin.build(*sc.in(rec, c));
     if (st == SwingInputs::State::Air) return "SwingCam airborne without airborne hooks";

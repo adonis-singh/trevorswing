@@ -21,3 +21,7 @@ difftest(camera_override camera_override.cpp)
 add_executable(camera_target_oracle camera_target_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(camera_target_oracle PRIVATE msm2port)
 add_test(NAME camera_target_oracle COMMAND camera_target_oracle)
+# Camera modes 6 / 7 queries 0xf71740 (port/camera/mode6.cpp) against the original on random cases.
+add_executable(camera_mode6_oracle camera_mode6_oracle.cpp)
+target_link_libraries(camera_mode6_oracle PRIVATE msm2port swingoracle)
+add_test(NAME camera_mode6_oracle COMMAND camera_mode6_oracle)

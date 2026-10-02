@@ -421,7 +421,8 @@ void Mode6_Update(FollowController& c, float dt, const Mode6Game& g) {
   Mode6_Dir(c, dt, g);
   Mode6_Side(c, dt);
   CamBlock& b = c.mode_blocks[(0x2a8 - 0x170) / 0x34];
-  b = CamBlock_FromConfig(cfg_of(g.cfg, "mode 6 / 7"), g.cfg, 0.0f);
+  const CamBlockConfig* cfg = g.cfg[c.mode - 6];
+  b = CamBlock_FromConfig(cfg_of(cfg, "mode 6 / 7"), cfg, 0.0f);
   b.v[4] = c.m6_scale * b.v[4];
   b.v[10] = c.m6_scale * b.v[10];
   b.v[7] = c.m6_scale * b.v[7];

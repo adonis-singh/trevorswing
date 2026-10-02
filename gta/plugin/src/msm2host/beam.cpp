@@ -732,11 +732,21 @@ struct HostBeam::Impl {
         Mat4 ActorTransform() override { return m.pose; }
         void GraphMessage() override { st::BeamMoveProcMessage(m.ml, *this); }
         // camera
-        bool HasCamera() override { return false; }  // STAND-IN: no HeroCameraManager on the host
-        void CameraAlign(const Vec3&, const Vec3&, const Vec3&) override {
-            throw std::logic_error("HostBeam: camera alignment without a camera");
+        bool HasCamera() override { return true; }
+        void CameraAlign(const Vec3& side, const Vec3& tangent, const Vec3& dir) override {
+            msm2::camera::FollowController& c = *m.f->camera;
+            c.m6_set_target = side;
+            c.m6_set_74 = tangent;
+            c.m6_set_74_on = 1;
+            c.m6_set_68 = dir;
+            c.m6_set_68_on = 1;
+            c.ebd = 1;
+            c.m6_active = 0;
         }
-        void CameraRelease() override { throw std::logic_error("HostBeam: camera release without a camera"); }
+        void CameraRelease() override {
+            m.f->camera->m6_set_74_on = 0;
+            m.f->camera->m6_set_68_on = 0;
+        }
         // batch A
         void BaseBatchA(float dt) override { st::BeamBaseLocalBatchA(m.ml.b, dt, m.localEnv); }
         const lg::Entry* FinderNext() override { return st::BeamFinderAhead(m.finder, 0.66f, true); }
@@ -1113,5 +1123,6 @@ lg::Entry HostBeam::nearestPointPerch(Vec3 p) const {
 }
 const st::BeamPathFinder& HostBeam::finder() const { return m_->finder; }
 const st::BeamMoveLocal& HostBeam::moveLocal() const { return m_->ml; }
+const st::BeamIdleProc& HostBeam::idleProc() const { return m_->ip; }
 
 }  // namespace msm2host

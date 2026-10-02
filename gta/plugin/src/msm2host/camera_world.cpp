@@ -47,6 +47,7 @@ void saveCameraTuning(const CameraTuning& t, const std::string& path) {
 
 GtaCameraWorld::GtaCameraWorld(const CameraTuning& t, uint64_t image, CameraQueries& world)
     : t_(t), defaultCfg_(image + t.default_rva), query_(t.line, world) {
+    m6Cfg_ = &config(t.holder[(0xc80 - 0xb00) / 8]);
     upChecks_.world = &world;
     upChecks_.hero = &h_;
     blend_.gain = t.blend_gain;
@@ -233,6 +234,18 @@ void GtaCameraWorld::controller(const cam::FollowController& c, bool, cam::Follo
     }
     m2.cfg_a = &t_.m2_cfg[0];
     m2.cfg_b = &t_.m2_cfg[1];
+    cam::Mode6Hero m6;
+    m6.actor = &h.actor;
+    m6.tracker = h.tracker;
+    m6.beamMove = h.beamMove;
+    m6.beamMoveAlong = h.beamMoveAlong;
+    m6.base = h.beam;
+    m6.baseIdle = m6.idle = h.beamIdle;
+    m6.baseCharge = m6.idleCharge = h.beamCharge;
+    m6.camera = cam_->matrix();
+    g.m6 = cam::Mode6_Queries(c, m6);
+    g.m6.cfg[0] = m6Cfg_;
+    g.m6.cfg[1] = &t_.m7_cfg;
 }
 
 bool GtaCameraWorld::UpChecks::upHit(uint32_t probe, const msm2::Vec3& a, const msm2::Vec3& b, msm2::Vec3& hit) {
