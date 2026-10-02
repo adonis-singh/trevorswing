@@ -427,7 +427,7 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   0xdb82 and the 0x35 floats from a frame: a consumer). The builder is not located; the bridge takes the 34 + Spine1
   translation as a table with this source.
 
-## Frame layout: sources, offsets and signature (10-02 09:40)
+## Frame layout: sources, offsets and signature (10-02 09:10)
 
 - Built by the initializer 0x1d360e0 (rcx = initializer with virtuals +8 count, +0x10 fill; rdx = frame data):
   DOFs sorted by (track, id); offsets: vectors from 0, then quaternions from 16 * round4(vectors), then floats
@@ -449,3 +449,12 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   fn_1b3de70 also adds (0x21, 0x3cd2) when [ped+0x194] & 2; Trevor's layout does not have it.
 - Scratch fdinit_session.py / fdinit.spec (gta5, outfit changes with the hook on 0x1d360e0, 46 calls) gave the
   builder's call chain.
+
+## Engine frame layout from the game files (10-02 09:35)
+
+- tse::buildFrameLayout (engine/include/tse/frame_layout.h: 0x1d37fa0 sort + repeats dropped, 0x1d381b0 offsets and
+  Fletcher signature) and tse::pedFrameLayout (ped.h: skeleton + Spine1 rule + worn/faceinit/default expressions +
+  static 9) over peds.tsc's new sections boneflags, expressions, exprdofs (engine/importer/Ped.cs).
+- tse_frame_layout <capture> <peds.tsc>, on a --ped import (save outfit without the glasses prop: props are not
+  imported and add no DOFs): compose_job_walk, compose_job_idle, compose_job_run all 743 of 743 DOF records equal,
+  signature 0x6627c27f, 303/316/124 vectors/quaternions/floats, 0x28d0 bytes.

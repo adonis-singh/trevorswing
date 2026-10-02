@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "tse/cache.h"
+#include "tse/frame_layout.h"
 #include "tse/world.h"
 
 namespace tse {
@@ -36,7 +37,6 @@ public:
     std::vector<Mat34> boneWorld(const std::vector<BoneLocal>& local, const Mat34& toWorld) const;
     // High LOD of every component, posed (one SkinnedMesh per geometry).
     void skin(const std::vector<Mat34>& world, std::vector<SkinnedMesh>& out) const;
-
 private:
     const Cache& cache_;
     CacheFile file_;
@@ -46,5 +46,8 @@ private:
     std::span<const fmt::SkinVertex> skin_;
     std::vector<int16_t> byTag_;  // bone tag (u16) -> index, -1
 };
+
+// The frame layout GTA's creature gives the ped of peds.tsc (the layout the motion-tree compose job poses).
+FrameLayout pedFrameLayout(const CacheFile& peds);
 
 }  // namespace tse

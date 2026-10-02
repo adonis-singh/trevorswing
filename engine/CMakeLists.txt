@@ -3,7 +3,7 @@ find_package(Vulkan REQUIRED)
 find_program(GLSLC glslc REQUIRED)
 
 add_library(tse_core STATIC src/core/cache.cpp src/core/world.cpp src/core/lighting.cpp src/core/cloudhats.cpp src/core/ped.cpp src/core/anim.cpp
-            src/core/lifted/lifted.cpp src/core/lifted/compose.cpp src/core/gta_image.cpp src/core/heightmap.cpp)
+            src/core/frame_layout.cpp src/core/lifted/lifted.cpp src/core/lifted/compose.cpp src/core/gta_image.cpp src/core/heightmap.cpp)
 target_include_directories(tse_core PUBLIC include)
 target_link_libraries(tse_core PUBLIC tse_winemath)
 
@@ -248,6 +248,9 @@ target_compile_definitions(tse_compose_held PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_compose_held PRIVATE include)
 target_link_libraries(tse_compose_held tsrec tse_core)
+# tse_frame_layout: the player frame layout from peds.tsc against the one in a compose_job_* capture.
+add_executable(tse_frame_layout tests/frame_layout_test.cpp)
+target_link_libraries(tse_frame_layout tsrec tse_core)
 # tse_ped_held_replay: the ped physics translations (src/physics/ped) and the original code on a held GTA call.
 add_executable(tse_ped_held_replay tests/ped_held_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp
                                    src/physics/ped/process_physics.cpp src/physics/ped/teb.cpp)

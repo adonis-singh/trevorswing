@@ -271,6 +271,21 @@ struct PedBone {
 };
 static_assert(sizeof(PedBone) == 100);
 
+// "boneflags": u32 per bone, the yft's bone flags (rotation 0x7, translation 0x70, scale 0x700).
+// Every expression of the ped's expression dictionary (peds.meta ExpressionDictionaryName) and of default.yed, with
+// the DOFs it reads and writes (crExpressions tracks) in "exprdofs". wornBy: the component whose drawable has the
+// expression's name (<comp>_<ddd>_<u|r>), kNone otherwise and for default.yed.
+struct PedExpression {
+    uint32_t dict /* string */, nameHash, wornBy, dofStart, dofCount;
+};
+static_assert(sizeof(PedExpression) == 20);
+
+struct PedExprDof {
+    uint16_t id;
+    uint8_t track, kind;  // kind: 0 vector, 1 quaternion, 2 float
+};
+static_assert(sizeof(PedExprDof) == 4);
+
 // component: 0 head .. 11 jbib; drawable/texture/palette: the GTA variation indices; cacheDrawable kNone when the
 // ped has no such component.
 struct PedComponent {

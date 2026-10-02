@@ -42,6 +42,7 @@ sealed class PedImport
         var pf = new CacheFile(pedsPath);
         var S = pf.Str;
         var hdr = pf.Add("ped", 24); var bon = pf.Add("bones", 100); var cmp = pf.Add("components", 32); var skin = pf.Add("skin", 12);
+        var bflags = pf.Add("boneflags", 4);
 
         foreach (var b in bones)
         {
@@ -51,12 +52,15 @@ sealed class PedImport
             bon.F3(b.Translation); bon.F3(b.Scale);
             bon.M34(inv);
             bon.End();
+            bflags.U((uint)b.Flags);
+            bflags.End();
         }
 
         var pedByTag = bones.ToDictionary(b => b.Tag, b => (int)b.Index);
         uint vstart = di.VertexCount;
         uint hDiffuse = JenkHash.GenHash("diffusesampler");
         var shared = new List<YtdFile> { di.Dictionary("comp_peds_generic") };  // ENVEFF_Gray, long_hair_noise
+        var wornByName = new Dictionary<uint, uint>();  // drawable name hash -> component; expressions share the names
         foreach (var c in comps)
         {
             var cd = vi.GetComponentData(c.component);
@@ -76,6 +80,7 @@ sealed class PedImport
                 cacheDrw = di.WriteDrawable(d, JenkHash.GenHash(file), file, src, 1,
                     (s, h, tb) => h == hDiffuse ? diffuse : di.Resolve(tb, d, src, shared, $"{file} {Program.Name(s.Name)}.{Program.Name(h)}"),
                     g => WriteSkin(g, skin, d.Skeleton ?? skel, pedByTag, src));
+                wornByName[JenkHash.GenHash(file)] = (uint)c.component;
                 rep.Count("ped", "components");
                 Program.Log($"ped component {c.component}: {file} + {texFile}");
             }
@@ -83,6 +88,28 @@ sealed class PedImport
             cmp.U(cacheDrw); cmp.U(S.Get(file)); cmp.U(S.Get(texFile)); cmp.U(diffuse);
             cmp.End();
         }
+        var init = gfc.PedsInitDict[model];
+        var expr = pf.Add("expressions", 20); var edof = pf.Add("exprdofs", 4);
+        foreach (var dictName in new[] { init.ExpressionDictionaryName.ToLowerInvariant(), "default" })
+        {
+            var yed = Program.Rpf.GetFile<YedFile>(gfc.YedDict[JenkHash.GenHash(dictName)]);
+            var names = yed.ExpressionDictionary.ExpressionNameHashes.data_items;
+            var exprs = yed.ExpressionDictionary.Expressions.data_items;
+            for (int i = 0; i < exprs.Length; i++)
+            {
+                var tracks = exprs[i].Tracks.data_items ?? Array.Empty<ExpressionTrack>();  // null: no tracks
+                uint wornBy = dictName == "default" || !wornByName.TryGetValue(names[i].Hash, out uint c) ? 0xFFFFFFFFu : c;
+                expr.U(S.Get(dictName)); expr.U(names[i].Hash); expr.U(wornBy); expr.U((uint)edof.Count); expr.U((uint)tracks.Length);
+                expr.End();
+                foreach (var t in tracks)
+                {
+                    edof.W.Write(t.BoneId); edof.W.Write(t.Track); edof.W.Write(t.Format);
+                    edof.End();
+                }
+            }
+            Program.Log($"ped expressions {yed.RpfFileEntry.Path}: {exprs.Length}");
+        }
+
         uint vcount = di.VertexCount - vstart;
         if (skin.Count != vcount) throw new Exception($"ped skin {skin.Count} entries for {vcount} vertices");
         hdr.U(model); hdr.U(S.Get(Program.Name(model))); hdr.U((uint)bones.Length); hdr.U((uint)comps.Count); hdr.U(vstart); hdr.U(vcount);

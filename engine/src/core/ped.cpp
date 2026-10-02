@@ -1,5 +1,6 @@
 #include "tse/ped.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace tse {
@@ -35,6 +36,38 @@ std::vector<BoneLocal> PedModel::restPose() const {
 }
 
 int PedModel::boneByTag(uint32_t tag) const { return tag < byTag_.size() ? byTag_[tag] : -1; }
+
+// GTA5_Enhanced's player creature: the skeleton's DOFs (rotation of every bone, translation with flags & 0x70, scale
+// with flags & 0x700) and the extra DOFs, the non-skeleton tracks of the worn drawables' expressions and faceinit,
+// of the default.yed expressions 0x15c5xxx registers by hash, and of the static frame data 0x42e40b0 (fn_c0b020).
+FrameLayout pedFrameLayout(const CacheFile& peds) {
+    constexpr uint32_t kSpine1 = 0x60f0, kFaceinit = 0x2f7f50f4;
+    constexpr uint32_t kDefault[] = {0xc2c52064 /* upperbody_fixup */, 0x4ea05219 /* upperbody_shadow */,
+                                     0x63391e19 /* independent_mover */, 0xc8263961 /* independent_mover_shadow */,
+                                     0x0a9a5431 /* rootheight_fixup */, 0x6c856aeb /* firstpersoncam */};
+    std::vector<FrameDof> dofs = {{5, 0, 0},      {6, 0, 1},      {0, 0x101e, 0}, {1, 0x101e, 1}, {0, 0x844d, 0},
+                                  {1, 0x844d, 1}, {0x8a, 0, 2},   {0x8b, 0, 2},   {0x8c, 0, 2}};
+    const auto bones = peds.get<fmt::PedBone>("bones");
+    const auto boneFlags = peds.get<uint32_t>("boneflags");
+    if (boneFlags.size() != bones.size()) fatal(peds.path() + ": boneflags and bones differ in count");
+    for (size_t i = 0; i < bones.size(); i++) {
+        const uint16_t tag = static_cast<uint16_t>(bones[i].tag);
+        const uint32_t flags = tag == kSpine1 ? boneFlags[i] | 0x70 : boneFlags[i];  // ped setup 0x1b3c29c
+        dofs.push_back({1, tag, 1});
+        if (flags & 0x70) dofs.push_back({0, tag, 0});
+        if (flags & 0x700) dofs.push_back({2, tag, 0});
+    }
+    const auto exprDofs = peds.get<fmt::PedExprDof>("exprdofs");
+    for (const fmt::PedExpression& e : peds.get<fmt::PedExpression>("expressions")) {
+        const bool fromDefault = std::string_view(peds.str(e.dict)) == "default";
+        const bool used = fromDefault ? std::find(std::begin(kDefault), std::end(kDefault), e.nameHash) != std::end(kDefault)
+                                      : e.wornBy != fmt::kNone || e.nameHash == kFaceinit;
+        if (!used) continue;
+        for (const fmt::PedExprDof& d : exprDofs.subspan(e.dofStart, e.dofCount))
+            if (d.track > 2) dofs.push_back({d.track, d.id, d.kind});
+    }
+    return buildFrameLayout(std::move(dofs));
+}
 
 std::vector<Mat34> PedModel::boneWorld(const std::vector<BoneLocal>& local, const Mat34& toWorld) const {
     std::vector<Mat34> w(bones_.size());
