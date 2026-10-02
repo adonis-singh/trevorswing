@@ -203,7 +203,8 @@ target_compile_options(tse_ped_replay PRIVATE -g)
 # lifted runtime, on the natively mapped dump memory) and compares.
 add_executable(tse_ped_dump_trace tests/ped_dump_trace.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp
                                   src/physics/ped/collider_job.cpp src/physics/ped/process_physics.cpp
-                                  src/physics/ped/mover.cpp src/physics/ped/teb.cpp src/core/lifted/crt.cpp)
+                                  src/physics/ped/mover.cpp src/physics/ped/teb.cpp src/ped/motion_task.cpp
+                                  src/core/lifted/crt.cpp)
 target_link_libraries(tse_ped_dump_trace tsrec tse_winemath)
 target_include_directories(tse_ped_dump_trace PRIVATE include)
 target_compile_options(tse_ped_dump_trace PRIVATE -g)

@@ -26,6 +26,7 @@
 #include "gta_dump.h"
 #include "../src/core/lifted/crt.h"
 #include "../src/physics/ped/pedphys.h"
+#include "../src/ped/motion_task.h"
 
 namespace {
 
@@ -481,14 +482,22 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
         uint8_t al = 0;
         int code = sigsetjmp(g_callJmp, 1);
         const std::string& h = c.hook->name;
-        bool post = h != "pp_process";
+        // translations whose al the comparison takes (the others return nothing the callers read)
+        const bool hasAl = h == "pp_process" || h == "tl_post" || h == "tl_signals" || h == "tm_pre" || h == "tm_post" ||
+                           h == "tm_signals";
         if (code == 0) hangAfter(kCallMs);
         if (code == 0 && h == "pp_post") tse::pedphys::postPhysics(freshStack(), r.rcx, r.rdx, r.r8);
         if (code == 0 && h == "pp_ground") tse::pedphys::groundUpdate(freshStack(), r.rcx, r.rdx);
         if (code == 0 && h == "pp_impacts") tse::pedphys::impacts(freshStack(), r.rcx, r.rdx);
         if (code == 0 && h == "nf_pair") tse::pedphys::narrowPair(freshStack(), r.rdx);
         if (code == 0 && h == "pp_mover") tse::pedphys::mover(freshStack(), r.rcx, dt);
-        if (code == 0 && !post) al = tse::pedphys::processPhysics(freshStack(), r.rcx, dt, r.r8, r.r9);
+        if (code == 0 && h == "tl_post") al = tse::pedtask::locoPost(freshStack(), r.rcx);
+        if (code == 0 && h == "tl_signals") al = tse::pedtask::locoSignals(freshStack(), r.rcx);
+        if (code == 0 && h == "tm_pre") al = tse::pedtask::motionPre(freshStack(), r.rcx);
+        if (code == 0 && h == "tm_post") al = tse::pedtask::motionPost(freshStack(), r.rcx);
+        if (code == 0 && h == "tm_f0") tse::pedtask::motionF0(freshStack(), r.rcx);
+        if (code == 0 && h == "tm_signals") al = tse::pedtask::motionSignals(freshStack(), r.rcx);
+        if (code == 0 && h == "pp_process") al = tse::pedphys::processPhysics(freshStack(), r.rcx, dt, r.r8, r.r9);
         hangAfter(0);
         auto got = code == 0 ? capture(m.runs, snapData) : decltype(capture(m.runs, snapData)){};
         tearDown();
@@ -507,7 +516,7 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
             liftStops[k]++;
             continue;
         }
-        bool eq = post || al == (uint8_t)a.ret;
+        bool eq = !hasAl || al == (uint8_t)a.ret;
         if (!eq) diffWords["al"]++;
         if (crtRandSeed != seedWant) eq = false, diffWords["rand seed"]++;
         for (auto& [p, w] : want) {
@@ -879,6 +888,24 @@ void animAfterMover(uint64_t, float) {}
 
 }  // namespace tse::pedphys
 
+// The motion tasks' MoVE helper calls run the exe's helper functions, which take the id by address.
+namespace tse::pedtask {
+
+template <class R, class... A>
+R exe(uint64_t rva, A... a) {
+    return ((R(MSABI*)(A...))(g_exe.base + rva))(a...);
+}
+void mvSetFloat(uint64_t h, uint32_t id, float v) { exe<void>(0x162d380, h, &id, v); }
+void mvSetFlag(uint64_t h, uint32_t id, bool v) { exe<void>(0x162d430, h, (uint64_t)v, &id); }
+void mvSetBool(uint64_t h, uint32_t id, bool v) { exe<void>(0x1630be0, h, &id, (uint64_t)v); }
+void mvTrigger(uint64_t h, uint32_t id) { exe<void>(0x1615400, h, &id); }
+bool mvGetFlag(uint64_t h, uint32_t id) { return exe<uint8_t>(0x16156b0, h, &id); }
+float mvGetFloat(uint64_t h, uint32_t id) { return exe<float>(0x16157e0, h, &id); }
+void mvSetClip(uint64_t h, uint32_t id, uint64_t clip) { exe<void>(0x162d2c0, h, clip, &id); }
+void mvSetClipSet(uint64_t h, uint32_t var, uint32_t set) { exe<void>(0x1630a50, h, &set, &var); }
+
+}  // namespace tse::pedtask
+
 int main(int argc, char** argv) {
     if (argc < 3) {
         std::fprintf(stderr,
@@ -926,6 +953,9 @@ int main(int argc, char** argv) {
         mprotect((void*)((uint64_t)p & ~0xfffull), 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC);
         *p = 0xc3;
     }
+    // 0x701cb0 asks vf +0x10 of the object at .data 0x3e0c630, which lives in another module (not in the memory
+    // dump); false, as in the vehicle and traffic recordings (docs/re-gta/vehicles.md)
+    run::patch_jump(0x701cb0, (const void*)&stub_zero);
     std::vector<SnapPage> snap = snapPath ? loadSnap(snapPath) : std::vector<SnapPage>{};
     std::set<uint64_t> snapData;  // .data pages the snapshot holds (mapped addresses)
     for (auto& s : snap)
