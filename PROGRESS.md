@@ -502,8 +502,9 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
 - Open: user 18:31 first-swing facing and 18:37 (1) forward lean (swing-host: vf15 0x1328ec0 not hosted);
   crawl reference take at full rate (two takes ran at 31 ms/frame under load; quiet lock in progress).
 
-## 2026-10-02 23:45 (lead) fall_rt140 READY for the user; tse_play runs with the suit menu; Peter's suit shading and cloth exact
-- Feel: READY fall_rt140 (sbs-20261002-215521, sidebyside 22:24): checks pass, sbs_diff PASS, lead review OK with
+## 2026-10-02 23:45 (lead) fall_rt140 ACCEPTED by the user; tse_play runs with the suit menu; Peter's suit shading and cloth exact
+- Feel: ACCEPTED fall_rt140 (user 22:46, "accepted actually, this is nice"; sbs-20261002-215521, READY sidebyside
+  22:24): checks pass, sbs_diff PASS, lead review OK with
   three notes for the viewer (GTA holds Trevor standing before the hand-over, rope 43.1 vs 47.9 m, landing clip in
   the last 6 rows). Crawl sbs-223305 diagnostic: states equal 101-469, feelcheck FAIL on one camera step (2.6 m vs
   MSM2's 1.9 at the crawl->jump, camera-port on it). The launch reference dev/peter_swing_launch was overwritten by
