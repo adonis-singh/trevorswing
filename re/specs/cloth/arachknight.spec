@@ -44,3 +44,12 @@ hook cl_frame 2bdec70
 # the cloth's creation, so a replay from the cloth data's initial state can be exact
 hook cl_setup 2bdc220
   pre  regs
+# IgWindAction's apply (vtable 0x5d4e318 slot 3): skipped when [rdx+0x18]+0x108 or xmm2 is 0; our replay never
+# reaches it, so its caller ([rsp]) and arguments
+hook cl_wind 2bd75e0
+  pre  regs
+  pre  ret    rsp 8
+  pre  action rcx 0x1b8
+  pre  arg    rdx 0x40
+  pre  argd   [rdx+0x18] 0x110
+  pre  arg9   r9 0x40
