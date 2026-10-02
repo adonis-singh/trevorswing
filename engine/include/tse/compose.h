@@ -59,4 +59,8 @@ void fromMatrices(const uint8_t* cmd);
 // parameters.
 void expressions(const uint8_t* cmd);
 
+// Filter mask 0x22d5580: every lane of frame +0 whose weight in +8 (one float per DOF) is 0 becomes invalid; +0x10 and
+// +0x18 the two vector DOF counts, +0x20 the float DOF count.
+void filterMask(const uint8_t* cmd);
+
 }  // namespace tse::compose

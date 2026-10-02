@@ -157,6 +157,15 @@ void makeAddFill(Arena& t) {
     put32(t.b + 0x38, below(2) ? 0xffffffffu : rnd());
 }
 
+void makeFilterMask(Arena& t) {
+    uint32_t na = below(120), nb = below(120), nf = below(200);
+    put64(t.b + 0x10, na);
+    put64(t.b + 0x18, nb);
+    put64(t.b + 0x20, nf);
+    for (uint32_t i = 0; i < ceil4(na) + ceil4(nb) + ceil4(nf); i++)
+        if (below(3) == 0) put32(t.b + kMap + 4 * i, below(2) ? 0u : 0x80000000u);
+}
+
 const tse::ClipSet* clips;
 
 // A time in frames of a sequence with `frames` frames: the ends, whole frames, just inside, or uniform.
@@ -272,6 +281,7 @@ int main(int argc, char** argv) {
         {"add 0x22d34a0", 0x22d34a0, tse::compose::add, makeWeighted, {{0, kDst}, {8, kSrc}}},
         {"add 0x22d34a0 per-DOF", 0x22d34a0, tse::compose::add, makeWeighted, {{0, kDst}, {8, kSrc}, {0x10, kMap}}},
         {"addFill 0x22d5000", 0x22d5000, tse::compose::addFill, makeAddFill, {{0, kDst}, {8, kSrc}, {0x10, kMap}}},
+        {"filterMask 0x22d5580", 0x22d5580, tse::compose::filterMask, makeFilterMask, {{0, kDst}, {8, kMap}}},
         {"sample 0x22d4580", 0x22d4580, tse::compose::sample, makeSample, {{0, kDst}, {0x10, kTrackMap}}},
         {"toSkeleton 0x22d6c00", 0x22d6c00, tse::compose::toSkeleton, makeToSkeleton,
          {{0, kDst}, {8, kMap}, {0x10, kTrackMap}, {0x18, kSrc}, {0x20, kBones}}},

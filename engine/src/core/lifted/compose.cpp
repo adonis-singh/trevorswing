@@ -36,6 +36,7 @@ using tse::simd::Flags;
 #include "22d6c00.inc"
 #include "22d5b90.inc"
 #include "22d4f60.inc"
+#include "22d5580.inc"
 
 // The only image addresses these translations take are the expression interpreter's opcode handlers, which its
 // dispatch leaves in the jump register; nothing reads through them.
@@ -59,5 +60,6 @@ void sample(const uint8_t* cmd) { lifted::f22d4580::liftedFrameSample(cmd); }
 void toSkeleton(const uint8_t* cmd) { lifted::f22d6c00::liftedFrameToSkeleton(cmd); }
 void fromMatrices(const uint8_t* cmd) { lifted::f22d5b90::liftedFrameFromMatrices(cmd); }
 void expressions(const uint8_t* cmd) { lifted::f22d4f60::liftedFrameExpressions(cmd); }
+void filterMask(const uint8_t* cmd) { lifted::f22d5580::liftedFrameFilterMask(cmd); }
 
 }  // namespace tse::compose
