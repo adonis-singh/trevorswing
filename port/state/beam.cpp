@@ -289,8 +289,8 @@ bool BeamMove(const BeamBaseLocal& L, uint32_t tmF7c4, float tmStickMag, float a
   d.anim = hash;
   d.f40 = mode & 1;
   d.f41 = !along;
-  d.f42[0] = (mode >> 2) & 1;
-  d.f42[1] = (mode >> 3) & 1;
+  d.f42 = (mode >> 2) & 1;
+  d.f43 = (mode >> 3) & 1;
   return env.Request(env.DynamicSpline(to.handle) ? 0xb2380e0 : 0xb237d90, d.head);
 }
 

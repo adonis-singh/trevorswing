@@ -224,4 +224,113 @@ struct BeamMoveCameraEnv {
 // direction against the tangent when walking backwards on the same entity); otherwise released.
 void BeamMoveCamera(BeamMoveLocal& L, BeamMoveCameraEnv& env);
 
+// ---- batch A 0x12101d0 ------------------------------------------------------------------------------------------
+
+// The graph message batch A sends (StateDriver_SendMessageA 0x3678bf0, fields 0x3093b20 + 0x3505730 on [this+0xf8]).
+struct BeamMoveGraphVars {
+  Vec3 move;          // 0xcb86ef8f the motion's displacement
+  Vec3 facing;        // 0xb37847ee
+  uint8_t graphTurn;  // 0x7a248ff0 +0x2ad bit 7
+  float speed;        // 0x16753237
+  int32_t gait;       // 0x8011f4c8
+  int32_t clip;       // 0xfaf1bd0
+  int32_t variant;    // 0xbcb74ebf
+  float pitch;        // 0x419f8944
+  uint8_t turnStart;  // 0x860eb7a1
+};
+
+// The calls batch A makes itself.
+struct BeamMoveBatchAEnv {
+  virtual void BaseBatchA(float dt) = 0;          // 0x1204d00 (BeamIdleLocalBatchA on the base Local)
+  virtual const ledge::Entry* FinderNext() = 0;   // 0xf93d70(0x29bd7b0(+0x148), 0.66, 1)
+  virtual bool NextBeam(ledge::Entry* out) = 0;   // 0x1203f70(this, out, 0.66, 0)
+  virtual void MoverMode(int32_t mode) = 0;       // 0x115cb90([cache+0xd8], mode)
+  virtual void CameraFlag(bool on) = 0;           // [[cache+0x128] +0xc9a6]
+  virtual void SendGraphVars(const BeamMoveGraphVars& v) = 0;
+};
+
+struct BeamMoveEnvs {
+  BeamMoveBatchAEnv& batch;
+  BeamMoveEventEnv& events;
+  BeamMoveInputEnv& inputs;
+  BeamMoveMotionEnv& motion;
+  BeamMoveFacingEnv& facing;
+  BeamMovePhasesEnv& phases;
+  BeamMoveCameraEnv& camera;
+};
+
+// The walk's frame: base batch, clip events, the next ref when not blending (the finder's entry 0.66 m ahead, else
+// with the stick NextBeam; in phases 1 / 3 only 0.06 s after startTime / stopTime), inputs, mover mode 3 in the stop
+// phase or a start clip with a variant (else 2), the camera flag (turning, or the first 0.35 s of the start phase),
+// motion, facing, phases, the graph message, camera alignment; +0x2af bit 0 set, +0x2ae bit 0 cleared.
+void BeamMoveBatchA(BeamMoveLocal& L, float dt, float inputMotionAngle, float tmStickMag, const BeamMoveSpeeds& c,
+                    const BeamMoveEnvs& env);
+
+// ---- batch B 0x120dc70 ------------------------------------------------------------------------------------------
+
+// The update message 0x120f370 on [this+0xf0]: header 0x3536d00(msg, actor, 0), 0xe3c752bb = since (0x3678d40),
+// 0x16753237 speed, 0x8011f4c8 gait, 0xfaf1bd0 clip, 0xbcb74ebf variant, 0x419f8944 pitch.
+struct BeamMoveUpdate {
+  float since;
+  float speed;
+  int32_t gait;
+  int32_t clip;
+  int32_t variant;
+  float pitch;
+};
+
+struct BeamMoveBatchBEnv {
+  virtual void Look(float dt) = 0;           // 0x1204d70 (BeamLook on the base Local)
+  virtual float SinceUpdate() = 0;           // 0x3678de0: clock - msgTime +0x108, 1e6 while msgTime is -1
+  virtual float TimeInState() = 0;           // State_TimeInState 0x3673d70
+  virtual void SendUpdate(const BeamMoveUpdate& u) = 0;  // 0x3678e20 sends it and stamps msgTime
+  virtual void DriverBatch(float dt) = 0;    // 0x29ba030(this, 0xb237e90, 3, dt)
+};
+
+// 0x120dc70's body for one Local (dt already scaled by its +0x18): look, then the update message (its since 0.05
+// above 100) when the time since the last one is above 0.1 s, on the first frame in the state or with +0x2ae bit 3
+// set (cleared after), then the driver batch.
+void BeamMoveBatchB(BeamMoveLocal& L, float dt, BeamMoveBatchBEnv& env);
+
+// ---- OnEnter 0x120cf90, vf20 0x120d950, vf21 0x120d990, OnExit 0x120d920 -----------------------------------------
+
+// vf21's message on [this+0xf8], sent by the processor 0x120c410(0x119f3f0(this), &msg).
+struct BeamMoveProcVars {
+  float speed;        // 0x16753237
+  int32_t gait;       // 0x8011f4c8
+  int32_t clip;       // 0xfaf1bd0
+  int32_t variant;    // 0xbcb74ebf
+  uint8_t walking;    // 0x5263ab89 !(+0x2ae bit 7)
+  uint8_t turnStart;  // 0x860eb7a1
+};
+
+struct BeamMoveLifeEnv {
+  virtual Vec3 MoverVelocity() = 0;  // [cache+0xf8] vf+0x80(&v, 0)
+  virtual void LookupMessages() = 0;  // +0xf8 / +0xf0 = 0x3505f00(0x5445938 / 0x5445950)
+  virtual void SendProcVars(const BeamMoveProcVars& v) = 0;
+};
+
+struct BeamMoveLifeEnvs {
+  BeamLocalEnv& local;
+  BeamMoveLifeEnv& life;
+  BeamMoveInputEnv& inputs;
+  BeamMovePhasesEnv& phases;
+  BeamMoveCameraEnv& camera;
+};
+
+// vf21 0x120d990.
+void BeamMoveProcMessage(const BeamMoveLocal& L, BeamMoveLifeEnv& env);
+// vf20 0x120d950: inputs and the gait with dt 0, RefreshSides, the phases.
+void BeamMoveRefresh(BeamMoveLocal& L, float inputMotionAngle, float tmStickMag, const BeamMoveSpeeds& c,
+                     const BeamMoveLifeEnvs& env);
+// 0x120cf90(L, request): base OnEnter; +0x2ac bit 1 without request +0x40, +0x2ae bits 5 / 7 from +0x42 / +0x43,
+// anim; the walk direction (+0x2ad bit 5): the stick along +/- tangent
+// (BeamStickAlong at inputMotionAngle, 0.05) unless +0x41, else the actor's forward along the tangent (by the ref's
+// t outside 0.03..0.97: t below 0.5), inverted by the ref's flag; offset = position - ref point, offsetVy = min(mover vy,
+// -4); [cache+0x2d8] cleared, messages looked up, vf20.
+void BeamMoveOnEnter(BeamMoveLocal& L, const BeamMoveRequest& q, float inputMotionAngle, float tmStickMag,
+                     const BeamMoveSpeeds& c, const BeamMoveLifeEnvs& env);
+// 0x120d920: base OnExit, +0x2ac bit 4 cleared, camera alignment.
+void BeamMoveOnExit(BeamMoveLocal& L, const BeamMoveLifeEnvs& env);
+
 }  // namespace msm2::state

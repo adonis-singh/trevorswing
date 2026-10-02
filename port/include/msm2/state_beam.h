@@ -276,9 +276,10 @@ static_assert(sizeof(LedgeRequestHead) == 0x3c && offsetof(LedgeRequestHead, han
 struct BeamMoveRequest {
   LedgeRequestHead head;
   uint32_t anim;         // +0x3c clip hash
-  uint8_t f40;
-  uint8_t f41;           // +0x41 1 from vf218
-  uint8_t f42[2];
+  uint8_t f40;           // +0x40 no start clip (Local +0x2ac bit 1 = !f40, 0x120cf90)
+  uint8_t f41;           // +0x41 the stick is not along the beam: the walk direction from the facing
+  uint8_t f42;           // +0x42 Local +0x2ae bit 5
+  uint8_t f43;           // +0x43 Local +0x2ae bit 7
 };
 static_assert(sizeof(BeamMoveRequest) == 0x44);
 struct BeamIdleRequest {

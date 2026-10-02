@@ -540,4 +540,105 @@ void BeamMoveCamera(BeamMoveLocal& L, BeamMoveCameraEnv& env) {
   }
 }
 
+void BeamMoveBatchA(BeamMoveLocal& L, float dt, float inputMotionAngle, float tmStickMag, const BeamMoveSpeeds& c,
+                    const BeamMoveEnvs& env) {
+  env.batch.BaseBatchA(dt);
+  BeamMoveEvents(L, env.events);
+  if (!(L.f2ac & 0x10)) {
+    bool fetch = true;
+    if (L.phase.value == 1) fetch = env.phases.TimeInPhase() >= float(sf(L.startTime) + 0.06f);
+    else if (L.phase.value == 3) fetch = env.phases.TimeInPhase() >= float(sf(L.stopTime) + 0.06f);
+    if (fetch) {
+      bool found = false;
+      if (const ledge::Entry* n = env.batch.FinderNext()) {
+        L.next = *n;
+        found = true;
+      } else if (!(0.05f >= L.b.stickMag)) {
+        found = env.batch.NextBeam(&L.next);
+      }
+      if (found) {
+        L.f2ac |= 0x10;
+        L.nextBlend = 0.0f;
+      }
+    }
+  }
+  BeamMoveInputs(L, dt, inputMotionAngle, tmStickMag, env.inputs);
+  L.f2af |= 1;
+  const int8_t phase = L.phase.value;
+  env.batch.MoverMode((phase == 1 || phase == 3) && (L.variant != 0 || phase == 3) ? 3 : 2);
+  env.batch.CameraFlag(!(0.0f >= L.turnTime) || (L.phase.value == 1 && !(env.phases.PhaseTime() >= 0.35f)));
+  Vec3 disp;
+  const Vec3 move = BeamMoveMotion(L, dt, c, env.motion, &disp);
+  const Vec3 facing = BeamMoveFacing(L, env.facing);
+  BeamMovePhases(L, c, env.phases);
+  env.batch.SendGraphVars({move, facing, uint8_t(L.f2ad >> 7), L.speed, L.gait, L.clip, L.variant, L.pitch, L.turnStart});
+  BeamMoveCamera(L, env.camera);
+  L.f2ae &= ~1;
+}
+
+void BeamMoveBatchB(BeamMoveLocal& L, float dt, BeamMoveBatchBEnv& env) {
+  env.Look(dt);
+  const float since = env.SinceUpdate();
+  if (since > 0.1f) {
+    L.f2ae |= 8;
+  } else {
+    const float t = env.TimeInState();
+    if (!(t > 0.0f || t < 0.0f)) L.f2ae |= 8;
+  }
+  if (L.f2ae & 8) {
+    env.SendUpdate({100.0f < since ? 0.05f : since, L.speed, L.gait, L.clip, L.variant, L.pitch});
+    L.f2ae &= ~8;
+  }
+  env.DriverBatch(dt);
+}
+
+void BeamMoveProcMessage(const BeamMoveLocal& L, BeamMoveLifeEnv& env) {
+  env.SendProcVars({L.speed, L.gait, L.clip, L.variant, uint8_t(!(L.f2ae & 0x80)), L.turnStart});
+}
+
+void BeamMoveRefresh(BeamMoveLocal& L, float inputMotionAngle, float tmStickMag, const BeamMoveSpeeds& c,
+                     const BeamMoveLifeEnvs& env) {
+  BeamMoveInputs(L, 0.0f, inputMotionAngle, tmStickMag, env.inputs);
+  env.local.RefreshSides();
+  BeamMoveSpeed(L, 0.0f, false, c, env.phases);
+  BeamMovePhases(L, c, env.phases);
+}
+
+void BeamMoveOnEnter(BeamMoveLocal& L, const BeamMoveRequest& q, float inputMotionAngle, float tmStickMag,
+                     const BeamMoveSpeeds& c, const BeamMoveLifeEnvs& env) {
+  BeamBaseLocalEnter(L.b, q.head, env.local);
+  SetBit(L.f2ac, 1, !q.f40);
+  SetBit(L.f2ae, 7, q.f43);
+  L.anim = q.anim;
+  SetBit(L.f2ae, 5, q.f42);
+  const ledge::Entry& ref = *reinterpret_cast<const ledge::Entry*>(L.b.ref);
+  const bool pos = BeamStickAlong(L.b, ref, inputMotionAngle, 0.05f, false);
+  const bool neg = BeamStickAlong(L.b, ref, inputMotionAngle, 0.05f, true);
+  bool along;
+  if (!q.f41 && (pos || neg)) {
+    along = pos;
+  } else {
+    const Mat4 A = env.phases.ActorTransform();
+    const Vec4& F = A.r[2];
+    const Vec3& T = ref.tangent;
+    bool facing = float(F.x * T.x + F.y * T.y) + F.z * T.z > 0.0f;
+    if (!(ref.t > 0.03f && ref.t < 0.97f)) facing = !(ref.t >= 0.5f);
+    along = ref.flag ? !facing : facing;
+  }
+  SetBit(L.f2ad, 5, along);
+  const Vec3 p = env.local.ActorPosition();
+  L.offset = {p.x - ref.point.x, p.y - ref.point.y, p.z - ref.point.z};
+  const float vy = env.life.MoverVelocity().y;
+  L.offsetVy = vy < -4.0f ? vy : -4.0f;
+  env.local.ClearCache2d8();
+  env.life.LookupMessages();
+  BeamMoveRefresh(L, inputMotionAngle, tmStickMag, c, env);
+}
+
+void BeamMoveOnExit(BeamMoveLocal& L, const BeamMoveLifeEnvs& env) {
+  env.local.BaseExit();
+  L.f2ac &= ~0x10;
+  BeamMoveCamera(L, env.camera);
+}
+
 }  // namespace msm2::state
