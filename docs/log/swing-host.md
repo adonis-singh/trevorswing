@@ -362,3 +362,12 @@
   enter +0x291 and fall update f291, the swing point hunter (stick_assist 0x1457950 = zip::StickCone(s, cam, pi/4))
   and zip aim_assist. attach_host varies HunterFrame::stickAssist. tse_game air/street identical to head (no
   timers set on those pads). Also: air TrackerSpeedScale (0xf2f5e0) = aero meter +0x398.
+- HeroSetFallModeEvent (0xd7b720c7) now reaches the host tracker (deliverEvents -> tracker::OnSetFallModeEvent
+  0xf30d10, fall_event_test). MSM2 sends 10-60 per testset session (fme_event, modes 0-5, none deferred; peter.tsag
+  has no Deferred field, the host throws on one). dev/peter_fall_rt140 MSM2: 0,3,3,0(arg 1),1,2,2; the host engine
+  replay of the same pad now sends the same 7 in order (before: none, the fall mode stayed at the states' own
+  SetFallMode values). frames.csv identical to head (state, position, class); bones differ at script 129-145 (fall
+  before the swing: the left arm out to the side as MSM2's spread fall, head had it bent in) and 413-419.
+  Sheet data/scratch/swing-host/feel/sbs/fme_sheet.jpg. Tracker state change 0xf322b0 (HTM 0x11396f0) is not hosted:
+  the testset swing dumps show +0x1d0, the callback bank (+0x1f0..+0x2f4), +0x13c/+0x145, +0x146 and +0x76f bit 7
+  always empty, and +0x3f4 is only set by the water skid exit.

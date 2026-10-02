@@ -675,11 +675,18 @@ private:
     void deliverEvents() {
         if (!eventsPending_) return;
         eventsPending_ = false;
-        for (const msm2::animgraph::Graph::Event& e : anim_.events())
+        for (const msm2::animgraph::Graph::Event& e : anim_.events()) {
             if (e.ev->type == 0xc9305508)  // EnableSwingEvent, the tracker's handler
                 msm2::tracker::OnEnableSwingEvent(tun_->trk, timersHost_, int32_t(EnableTypeOf(*e.ev)));
             else if (move_ == Move::LedgeCrest && (e.ev->type == 0xc2b52c3b || e.ev->type == 0x430d2232))
                 ledgeCrest_.lineEvent(e.ev->type, WebLineHandOf(*e.ev));
+            else if (e.ev->type == 0xd7b720c7) {  // HeroSetFallModeEvent, the tracker's handler
+                const msm2::tracker::SetFallModeEvent fe = FallModeEventOf(*e.ev);
+                // No clip of peter.tsag sets Deferred; the held-event apply 0xf32640 is not hosted.
+                if (fe.deferred) throw std::runtime_error("deferred HeroSetFallModeEvent");
+                msm2::tracker::OnSetFallModeEvent(tracker(), trackerHost_, fe);
+            }
+        }
     }
 
     // MSM2 runs the HTM batch update 0x113cf10, the stick lock's 0x145c210 and the tracker frame update 0xf348e0
