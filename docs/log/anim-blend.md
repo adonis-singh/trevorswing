@@ -387,3 +387,22 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   second is unchanged (that kick's phase moves 0.006/s). So MSM2 crossfading the same instances flips too.
 - Host difference that is real: AnimDriver plays only the newest instance; the outgoing TASK_SCRIPTED_ANIMATION
   blends out at rate 0 (frozen phase, frozen grid weights), where MSM2 keeps clocking it.
+
+## Bridge: what GTA prepares for the compose job (10-02 08:30)
+
+- Fields the lifted job reads on the walk capture (scratch emit_reads: TSE_LIFT_REPLAY liftMap logging every
+  access, job alone, translation = original): every node +0xa, +0xd, +0xe, +0xf, +0x10, +0x18; 5 Blend +0x40 filter,
+  +0x48 weight, +0x60, +0x71; 7 Filter +0x40, +0x48; 9 Frame +0x40, +0x48, +0x50; 0xd N-way +0x50..+0x78 (child
+  weights/filters), +0xc0, +0xc8, +0xcc count; 0xf Clip +0x40 clip, +0x6c time, +0x78 delta, +0xd0 track map, +0xd8;
+  0x13 Expression +0x40, +0x70..+0xb0; 0x14 +0x40, +0x48, +0x50; 0x15 +0x50 (no +0x10); 0x18 +0x40. MoVE pass-through
+  types 0x1e/0x1f/0x20 only their links.
+- Track map (clip node +0xd0): u32 +0 the layout signature (0x6627c27f), u32 +4, +8 pointer, from +0x30 one u16 frame
+  offset per animation track; tracks the layout lacks point at 0x28c0, a scratch slot after the float DOFs.
+- Player frame layout (job +0x10) sources, from the game files (scratch layout/: CodeWalker dump): the yft skeleton
+  (282 bones: rotation for every bone, translation for 201 with TransX|Y|Z flags, scale for 63 with ScaleX|Y|Z), the
+  mover (tracks 5/6 id 0), the outfit's expressions from p_m_two.yed (peds.meta ExpressionDictionaryName p_m_two; one
+  expression per component drawable, e.g. uppr_024_r, plus faceinit/head/teef), creature metadata player_trevor.ymt
+  (track 0x17 WrinkleWeights per component mask, track 0x21 per component/prop variation). With every p_m_two
+  expression: 26 layout DOFs short of a source (bones 0x101e/0x844d, SKEL_Spine1 translation, tracks 7/8 0x2991/0xdb82,
+  0x22, six 0x35, 0x86..0x8c id 0, 0xa1/0xb1 on the spine), 9 extra (other drawables' expressions). The 26 are neither
+  code immediates nor .rdata/.data pairs: next a full memory dump of the creature (components and their vtables).
