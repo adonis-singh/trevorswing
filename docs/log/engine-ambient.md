@@ -176,3 +176,7 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
 - Audio clock watch (gta5, 03:09): 0x3fa02a0 is written by 0xa88e00 on the audio thread (< 0xa8895c < 0xa887f0 <
   0x13871e), u32 ms then float 1.0; variable 0x8be286cd (0x3f508d8) by 0x1e203e3 (< 0x1e17db3 < 0x1e169ce <
   0x9621ae < 0x957f03), float 0.001 in the high half.
+- held_step.h maps the dump at the recording's image base (gta_dump.h load_images(exe, base); rebase() to the
+  mapped image, unchanged for the replays at 0x140000000): the dump's .data keeps the live pointers the game wrote
+  at run time, and the stack's return addresses match the game's (the 0x13e3edfc word). The live-address stop
+  above is gone with it (a live address is a mapped one now).
