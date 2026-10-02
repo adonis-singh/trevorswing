@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "msm2/camera.h"
 #include "msm2/dropoff.h"
 #include "msm2/math.h"
 #include "msm2/state_air.h"
@@ -211,6 +212,12 @@ void WingsWind(WingsuitGlideLocal& d, WingsFrameEnv& env);
 // WingsAeroDragScale.
 void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const WingsuitSetupConfig& s, float aero,
                  float dt, WingsFrameEnv& env);
+
+// DeployLeveling's TargetSettle description for override slot 0 (0x143fbe0), from the HeroCameraManager vf16
+// (vtable +0x80) matrix: the flattened camera forward pitched 8 deg about the camera's right row, rates scaled by
+// its angle to the forward. The debug name (+0x38, 'Hero::HeroStateWingsuitGlideLocal::TriggerCameraLeveling') is
+// left 0; 0x105fa00 does not keep it.
+camera::CameraSettleDesc WingsLevelingSettle(const Mat4& camera);
 
 // TransitionData passed to OnEnter (rdx): +0x21 state byte, +0x24 entry anim hash (0 = default), +0x28 velocity,
 // +0x34 -> +0x780, +0x38 -> +0x55c, +0x3c -> +0x824, +0x40 no entry anim, +0x41 fast entry, +0x42 keep the

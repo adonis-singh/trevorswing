@@ -196,6 +196,7 @@ struct RecHost final : msm2host::WingsHost {
   bool landingEnabled() override { return ce->LandingEnabled(); }
   bool landingIdle(float t, float x) override { return ce->LandingIdle(t, x); }
   void landingPredict(float t, float x) override { ce->LandingPredict(t, x); }
+  void cameraLeveling(const camera::CameraSettleDesc&) override {}  // abilities_wings_leveling checks it
   bool swing() override { return ce->Swing(); }
   bool webZip(uint32_t flags) override { return ce->WebZipEarly(flags); }
   bool fall(const Vec3& vel, uint32_t hash, uint32_t hashC, bool flag) override {

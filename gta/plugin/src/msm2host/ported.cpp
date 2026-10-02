@@ -2912,6 +2912,10 @@ private:
     bool landingEnabled() override { return false; }  // as the swing's LandingEnabled
     bool landingIdle(float, float) override { return false; }
     void landingPredict(float, float) override {}
+    void cameraLeveling(const msm2::camera::CameraSettleDesc& d) override {
+        camera_.settleSlot(0, d, now_);
+        camera_.followerInputClear();
+    }
     bool swing() override {
         glideNext_ = GlideNext::Swing;
         if (air_.transitionSwing(airFrame(), *this)) return true;

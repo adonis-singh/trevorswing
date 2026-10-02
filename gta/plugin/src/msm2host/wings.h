@@ -12,7 +12,7 @@
 // The snapshot also carries game setting 0x5a (1, toggle mode, in the Peter save: every recorded glide start leaves
 // HTM +0xae6 = 1, +0xaec = 0.7).
 //
-// Not MSM2 here (each marked STAND-IN in wings.cpp): camera effects (deploy leveling and shake, glide shake,
+// Not MSM2 here (each marked STAND-IN in wings.cpp): camera effects (deploy shake, glide shake,
 // heading hint), audio and render parameters, rewards and the glide meter, events; the anim graph (clip data from
 // the snapshot, graph phase/pending/blending from WingsHost). Paths that need MSM2 content Los Santos lacks trap:
 // updraft, push and view volumes, wind, slipstreams.
@@ -84,6 +84,8 @@ public:
     virtual bool landingEnabled() = 0;
     virtual bool landingIdle(float t, float x) = 0;
     virtual void landingPredict(float t, float x) = 0;
+    // Deploy leveling 0x143fbe0: 0x105fce0(cm, &handle, 0, d), then 0x1061950(cm) (the Follower's input time 0).
+    virtual void cameraLeveling(const msm2::camera::CameraSettleDesc& d) = 0;
     // Exits the host has (HTM slots and the landing requests). true: the state accepted; the host enters it after
     // check() returns true (MSM2 runs the glide's OnExit first).
     virtual bool swing() = 0;                  // +0x3b8 TransitionSwing(0)

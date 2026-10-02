@@ -1372,6 +1372,37 @@ void CameraEffectTimer(WingsuitGlideLocal& d, float dtf, WingsFrameEnv& env) {
 }
 }  // namespace
 
+camera::CameraSettleDesc WingsLevelingSettle(const Mat4& camera) {
+  const sf zero = 0.0f, one = 1.0f;
+  const sf fx = camera.r[2].x, fz = camera.r[2].z;
+  // Inlined (x, z) normalize; the raw components when both are 0.
+  sf x = fx, z = fz;
+  const sf m = fmax_sse(fmax_sse(fabs_bits(fz), zero), fabs_bits(fx));
+  if (m > 0.0f) {
+    const sf inv = one / m;
+    const sf zs = inv * fz, xs = inv * fx;
+    const sf k = one / sqrt_ss(zs * zs + xs * xs);
+    x = k * xs;
+    z = k * zs;
+  }
+  const Quat q = AxisAngle({camera.r[0].x, camera.r[0].y, camera.r[0].z}, F(0x3e0efa35));
+  const Vec3 dir = Rotate({float(x), 0.0f, float(z)}, q);
+  const Vec3 fwd{camera.r[2].x, camera.r[2].y, camera.r[2].z};
+  const sf s = fmin_sse(fmax_sse(sf(AngleBetween(dir, fwd)) * sf(F(0x3f22f983)), sf(F(0x3dcccccd))), one);
+
+  camera::CameraSettleDesc d{};
+  d.dir = dir;
+  d.acc = float(s * 1200.0f);
+  d.dec = float(s * 225.0f);
+  d.vmax = float(s * 400.0f);
+  d.tolerance = 1.0f;
+  d.yaw_off_max = d.pitch_off_max = d.off_rate = 0.0f;
+  d.min_active = d.delay = d.timer = -1.0f;
+  d.flags = 0xc;
+  d.mode = 0;
+  return d;
+}
+
 void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const WingsuitSetupConfig& s, float aero,
                  float dtf, WingsFrameEnv& env) {
   const sf one = 1.0f, zero = 0.0f, dt = dtf;

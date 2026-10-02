@@ -5,6 +5,7 @@ difftest(abilities_charge_jump charge_jump_test.cpp)
 difftest(abilities_dive dive_test.cpp)
 difftest(abilities_jump_dive jump_dive_test.cpp)
 difftest(abilities_web_wings web_wings_test.cpp)
+difftest(abilities_wings_leveling wings_leveling_test.cpp)
 difftest(abilities_tm_input tm_input_test.cpp)
 difftest(abilities_buttons buttons_test.cpp)
 # Oracle: the original ButtonTapped 0x10569d0 vs port/input/buttons.cpp on random caches (needs the game files).

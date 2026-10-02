@@ -202,7 +202,8 @@ struct HostWings::Impl::FrameEnv final : ab::WingsFrameEnv {
         *normal = h->normal;
         return true;
     }
-    void DeployLeveling() override {}  // STAND-IN: camera leveling and deploy shake (HeroCameraManager)
+    // STAND-IN: the deploy shake 0x143dec0(driver, 1).
+    void DeployLeveling() override { o.host->cameraLeveling(ab::WingsLevelingSettle(f().camera)); }
     void CameraEffectTimerDone(float) override {}  // STAND-IN: camera effect
     // 0x34c9f50: kind 4 or 5 of the current entry of the table [0x34c8e20()+0x10]+0x68 (index
     // [0x345d160()+0x6278]); 1 on every recorded glide frame (wings7, testset web_wings and peter_zip_wings).
