@@ -90,9 +90,10 @@ def read(path):
         limit = int(a.find("SequenceFrameLimit").get("value"))
         ids = [(int(b.find("BoneId").get("value")), int(b.find("Track").get("value"))) for b in a.find("BoneIds")]
         parts = {k: [] for k in ids}
-        for si, seq in enumerate(a.find("Sequences")):
+        seqs = list(a.find("Sequences"))
+        for si, seq in enumerate(seqs):
             sn = int(seq.find("FrameCount").get("value"))
-            take = limit if si * limit + limit < n else n - si * limit
+            take = sn if si == len(seqs) - 1 else limit
             for k, item in zip(ids, seq.find("SequenceData")):
                 parts[k].append(_track(item.find("Channels"), sn)[:take])
         out[a.find("Hash").text] = {"frames": n, "duration": float(a.find("Duration").get("value")),
