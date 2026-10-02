@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "air.h"
+#include "answers.h"
 #include "camera_shake.h"
 #include "camera_world.h"
 #include "coords.h"
@@ -821,6 +822,8 @@ private:
         in.tm740 = st::TmGet<Vec3>(t, 0x740);
         in.tm802b5 = (tb[0x802] >> 5) & 1;
         in.tmAe0 = st::TmGet<uint32_t>(t, 0xae0) != 0;
+        const answers::TrackerUpdate a = answers::trackerUpdate(in, tun_->trk, mover_);
+        answers::put(answers::Kind::TrackerUpdate, &a, sizeof a);
         msm2::tracker::Update(tun_->trk, trackerUpdateHost_, in);
     }
 
@@ -3209,6 +3212,8 @@ private:
         // STAND-IN: no chase or interiors in the host.
         InitAnimHero h{static_cast<uint32_t>(msm2::tracker::JumpState(tracker())), tun_->trk[0x700],
                        input_->axis(msm2::stick::kMoveX, 0.01f), false, false};
+        const answers::InitAnim a{h.trackerState, h.tracker700, h.chase, h.indoors, h.inputAxis};
+        answers::put(answers::Kind::InitAnim, &a, sizeof a);
         anim_.initAnim(p(), animIn(), h);
     }
     void ActorF35206b0() override {}

@@ -1,7 +1,7 @@
 // tse_game: the standalone engine's game loop, headless and scripted for now.
 //   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --tuning <.tst>
 //            --anim-graph <data/anim/graph> [--frames-every N] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
-//            [--enter-jump ROW HEX] [--camera RX RZ]
+//            [--enter-jump ROW HEX] [--camera RX RZ] [--answers <file>]
 // --gta is the player's GTA V Enhanced directory: its exe's data sections are mapped at boot (tse::mapGtaImage) for
 // the translated GTA systems, whose timers there (tse::timer) advance once per frame.
 // Replays a harness pad script (harness/pads/*.pad: frames buttons lt rt lx ly rx ry [dt]) at 60 Hz; the traversal
@@ -17,6 +17,7 @@
 // weather as the harness's `time` and `weather` commands do in GTA; the ported clock, weather and wind
 // (tse::ambient::Ambient, tse::wind) then run every frame, on the player as GTA's code reads it (tse::GtaPlayer). --audio (an audiotool export, data/engine/audio/rel) runs GTA's ambient audio entity
 // (tse::audio::AmbientAudio) on the camera after them and writes the sounds it starts and drops to <out_dir>/ambient.csv.
+// --answers logs the answers the traversal gives the ported code per pad row (msm2host/answers.h, tests/host/answer_diff).
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -27,6 +28,7 @@
 #include <vector>
 
 #include "anim.h"
+#include "answers.h"
 #include "clip_sink.h"
 #include "coords.h"
 #include "engine_world.h"
@@ -106,7 +108,8 @@ int main(int argc, char** argv) {
     simd::setcsr(kGtaMxcsr);
     if (argc < 16)
         fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <dir> --tuning <.tst> "
-              "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX] [--camera RX RZ]");
+              "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX] [--camera RX RZ] "
+              "[--answers <file>]");
     std::string outDir = argv[5], gtaDir, tuning, animGraph, audioDir;
     int every = 0, jumpRow = -1;
     uint8_t jumpReq[0xb0];
@@ -120,6 +123,7 @@ int main(int argc, char** argv) {
         else if (k == "--anim-graph") animGraph = v;
         else if (k == "--frames-every") every = std::stoi(v);
         else if (k == "--audio") audioDir = v;
+        else if (k == "--answers") mh::answers::open(v);
         else if (k == "--cond") cond.hour = std::stoi(v.substr(0, 2)), cond.minute = std::stoi(v.substr(2, 2)), cond.weather = v.substr(5);
         else if (k == "--enter-jump") {
             if (i + 2 >= argc) fatal("--enter-jump ROW HEX");
@@ -203,6 +207,7 @@ int main(int argc, char** argv) {
         // The traversal steps with the row's MSM2 dt, as the plugin's padScriptDt
         const float dt = pads[f].dt > 0 ? pads[f].dt : frameTime;
         frameCounter.frame = f + 1;
+        mh::answers::frame(static_cast<uint32_t>(f));
         timer::timerUpdate(frameCounter);
         mh::Mat4 cam = followCamera(ped, aim);
         float fov = 50.0f;

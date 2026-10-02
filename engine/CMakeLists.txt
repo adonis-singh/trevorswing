@@ -172,7 +172,7 @@ add_library(tse_traversal STATIC src/traversal/engine_world.cpp ${TSE_MSM2HOST}/
                                  ${TSE_MSM2HOST}/wallrun_cornerhook.cpp ${TSE_MSM2HOST}/wallrun_topmount.cpp
                                  ${TSE_MSM2HOST}/wallprobe.cpp ${TSE_MSM2HOST}/contour.cpp
                                  ${TSE_MSM2HOST}/wallcrawl.cpp ${TSE_MSM2HOST}/wallcorner.cpp ${TSE_MSM2HOST}/overledge.cpp
-                                 ${TSE_MSM2HOST}/swingkick.cpp ${TSE_MSM2HOST}/anim.cpp ${TSE_MSM2HOST}/mover.cpp
+                                 ${TSE_MSM2HOST}/swingkick.cpp ${TSE_MSM2HOST}/anim.cpp ${TSE_MSM2HOST}/answers.cpp ${TSE_MSM2HOST}/mover.cpp
                                  ${TSE_MSM2HOST}/surface.cpp ${TSE_MSM2HOST}/freerun.cpp ${TSE_MSM2HOST}/mount.cpp
                                  ${TSE_MSM2HOST}/sprintmount.cpp ${TSE_MSM2HOST}/scaledledge.cpp
                                  ${TSE_MSM2HOST}/ledgegrab.cpp ${TSE_MSM2HOST}/ledgevault.cpp ${TSE_MSM2HOST}/beam.cpp)

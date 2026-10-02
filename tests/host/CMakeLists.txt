@@ -43,3 +43,8 @@ target_link_libraries(beam_host PRIVATE msm2port tsrec)
 add_test(NAME beam_host COMMAND beam_host ${CMAKE_SOURCE_DIR}/data/gta/ledgepaths/gta_ledgepaths.tslp
                                           ${CMAKE_SOURCE_DIR}/data/gta/tuning/beam.tsbm2
                                           ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc ${CMAKE_SOURCE_DIR}/data/anim/graph)
+
+# The answers tse_game --answers logged against an MSM2 recording of the same pad (a tool, not a test).
+add_executable(answer_diff answer_diff.cpp ${MSM2HOST}/answers.cpp)
+target_include_directories(answer_diff PRIVATE ${MSM2HOST})
+target_link_libraries(answer_diff PRIVATE msm2port tsrec)

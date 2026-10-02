@@ -1,0 +1,50 @@
+// The answers the host gives the ported code, logged per script frame for tests/host/answer_diff.cpp, which compares
+// each with the inputs of the same call in an MSM2 recording of the same pad. tse_game --answers opens the log;
+// without it (the plugin, the host tests) put() does nothing.
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "msm2/tracker_update.h"
+
+namespace msm2host::answers {
+
+enum class Kind : uint32_t { TrackerUpdate = 1, InitAnim = 2 };
+
+constexpr uint32_t kSwingConfigSize = 0x10a0;  // HeroSwingConfig, tracker_update.spec swcfg0/1
+constexpr uint32_t kSetupSize = 0x3c0;         // SwingSetupConfig as dumped (psec8)
+constexpr uint32_t kMoverSize = 0x720;         // MoverStandard as dumped (tracker_update.spec mover)
+
+// 0xf2f120's inputs (msm2::tracker::UpdateIn by value), the tracker it runs on and the mover they come from.
+struct TrackerUpdate {
+    float dt;
+    uint8_t config[kSwingConfigSize];
+    uint8_t low[kSetupSize], high[kSetupSize], fixed[kSetupSize];
+    uint8_t dataOverride, hasTrackerSetup, mover716, tmFixedSetup, tmNoSpeedMomentum, tm802b5, tmAe0;
+    msm2::Vec3 moverVel, moverVelNoPlatform, tm7a8, tm760, tm740;
+    float moverHeight, tm7d4;
+    uint8_t trk[msm2::tracker::kTrackerSize];
+    uint8_t mover[kMoverSize];
+};
+TrackerUpdate trackerUpdate(const msm2::tracker::UpdateIn& in, const uint8_t* trk, const uint8_t* mover);
+
+// SwingProc_InitAnim 0x132b040's hero answers (InitAnimHero).
+struct InitAnim {
+    uint32_t trackerState;
+    uint8_t tracker700, chase, indoors;
+    float inputAxis;
+};
+
+void open(const std::string& path);
+void frame(uint32_t scriptFrame);
+void put(Kind kind, const void* data, uint32_t size);
+
+struct Record {
+    Kind kind;
+    uint32_t frame;
+    std::vector<uint8_t> data;
+};
+std::vector<Record> read(const std::string& path);
+
+}  // namespace msm2host::answers

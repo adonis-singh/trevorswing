@@ -147,3 +147,17 @@
   fd91b795. The host fed +0x440, so tse_game at sbs-20261002-083821's spot (ground 7.07) took the fixed setup.
 - 5063821c: trackerFrame passes moverFull().heightC. tse_game: 96d8236f web_swing_intro_2lh, ea6ee521
   web_swing_2rh_a, release 6498e62f kick_2rh_a (Peter fd91b795 kick_2rh_b: the weighted pick, rng state).
+
+## 10-02 10:30 answer_diff (user GUIDANCE 09:38), tracker update and InitAnim
+- msm2host/answers.{h,cpp}: Ported logs the answers it gives the ported code (tracker update 0xf2f120 UpdateIn by
+  value + tracker + mover image; InitAnim 0x132b040 InitAnimHero). tse_game --answers <file> opens the log and
+  stamps the pad row (= script frame). tests/host/answer_diff <recording> <answers>: per answer, the first script
+  frame it differs from the recorded call's inputs (tracker by script frame, InitAnim by call order); vectors as
+  (|xz|, y) because tse_game's world is GTA's turned onto the MSM2 path. The recording side of the tracker inputs is
+  tests/tracker/update_in.h, shared with tracker_update.
+- rt140 (093906 start, dev/peter_fall_rt140, frames 93-419): mover +0x2d4 is 0 on every host frame (MSM2: the
+  frame's actor displacement, 0.21 m up at 93), so every MoverVelocity is 0 (MSM2 6.8 m/s xz, 11.3 up); the
+  tracker's dt and mover +0x44c are the previous frame's (moverDt_); tm740 (1, 0) vs (0.98, -0.17);
+  tmNoSpeedMomentum 0 vs 1 at the swing entry 141; InitAnim trackerState 0 vs 3 is the seeded run's: 0xf348e0
+  (batchFrame) sets fall mode 3 after 0.05 s on the ground (mover +0x6dc), and --enter-jump skips ground(). Same:
+  config, setups, mover716, moverHeight, tm760, tm7d4, tracker700, chase, indoors, axis.
