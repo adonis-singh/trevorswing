@@ -546,3 +546,12 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   last stage: the captured task subtrees as PedComposer layers over Trevor's rest pose, every bone bit-equal: xfade
   dive at 0.75 0/282, blend dive at 1 0/282, the three kicks at 1 0/282. With an outer Blend at weight 1 the last
   two differed in 93/89 bones by 1 ulp and -0/+0: GTA drops that Blend once the layer is in.
+- rt140 render through PedComposer (13:30): tse_game at 5eed4553 vs the bridge build, same pad and spot, 420 frames.
+  Bone positions relative to the root: max 2.6 mm, median 0.3 mm. The root itself drifts up to 3.5 cm from frame 145:
+  the 31 commits between the two builds change the mover (port/mover/standard.cpp, ground.cpp); the pose only draws.
+  Both sheets identical (stand on the roof in the rest pose, no idle clip; jump, fall, swing over rooftops, land).
+- demo28 4722 / demo30 4704, 4770: one-frame pose jumps of the whole skeleton (median bone turn relative to the
+  root 20 deg; root 30-40 deg in and out) on the first frame of a TASK_SCRIPTED_ANIMATION started over one still
+  running (AnimDriver::playBlend on a new handle). The nearest poses in demo28 are authored clip frames, not GTA's
+  own fall pose. All other clip starts in both demos stay under 27 deg. Repro: plugin anim_blend takes blend in/out
+  and starts a new blend over the running one (scratch overblend_session.py, gta5b).
