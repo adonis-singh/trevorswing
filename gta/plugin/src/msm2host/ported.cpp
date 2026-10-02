@@ -703,14 +703,14 @@ private:
 
     // The HTM input update 0x113d250 (HostTmInput) writes the stick fields +0x760, +0x79c, +0x7d4, +0x7d8, +0x7e0,
     // the lock mask +0x7c0..+0x7cf and the macro flags +0x7d0. STAND-IN for the writers of the fields it reads:
-    // +0x6e0 hero matrix (rows right, up, forward +0x700, position +0x710), +0x740 horizontal camera forward, +0x7a8
-    // hero velocity.
+    // +0x6e0 hero matrix (rows right, up, forward +0x700, position +0x710), +0x7a8 hero velocity. +0x720 is the
+    // camera matrix (forward +0x740), as HTM vf12 0x1102720 copies it from the camera's vf16.
     void tmInput() {
         st::TransitionManager& t = tm();
         const float camYaw = std::atan2(cam_.r[2].x, cam_.r[2].z);
         camForward_ = {std::sin(camYaw), 0, std::cos(camYaw)};
         st::TmSet<Mat4>(t, 0x6e0, xf_);
-        st::TmSet<Vec3>(t, 0x740, camForward_);
+        st::TmSet<Mat4>(t, 0x720, cam_);
         t.heroVel = vel_;
         // HTM vf12 0x1102720: +0x802 bit 3 (airborne, X is trick mode rather than melee) = tracker +0x76f bit 5 (set
         // by the tracker frame after a swing, ground jump or glide) && !bit 4 && !(+0x7d0 bit 14). STAND-IN: bit 4,
