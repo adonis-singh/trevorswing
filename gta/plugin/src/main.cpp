@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "msm2host/anim_gta.h"
+#include "msm2host/answers.h"
 #include "msm2host/attach_world.h"
 #include "msm2host/coords.h"
 #include "msm2host/host.h"
@@ -77,6 +78,7 @@ void closeLog() {
     for (FILE* f : {g_csv, g_bones, g_world})
         if (f) fclose(f);
     g_csv = g_bones = g_world = nullptr;
+    msm2host::answers::close();
 }
 
 void reply(long id, const char* status, const std::string& payload) {
@@ -520,6 +522,7 @@ void handle(long id, const std::vector<std::string>& a) {
             g_csv = open("");
             g_bones = open("_bones");
             g_world = open("_world");
+            msm2host::answers::open(g_dir + "\\" + a[1] + "_answers.bin");
             fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count,graph_class,graph_swing_angle,graph_lean,graph_twist,graph_flop,graph_swing_time\n");
             g_boneCount = ENTITY::GET_ENTITY_BONE_COUNT(p);
             fprintf(g_bones, "frame");
@@ -1156,6 +1159,7 @@ extern "C" __declspec(dllexport) int core_tick() {
             else
                 ++i;
         }
+        msm2host::answers::frame(static_cast<uint32_t>(MISC::GET_FRAME_COUNT()));
         g_host.tick();
         drawTick();
         if (!g_hud) {

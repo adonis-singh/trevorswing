@@ -1,6 +1,6 @@
 // The answers the host gives the ported code, logged per script frame for tests/host/answer_diff.cpp, which compares
-// each with the inputs of the same call in an MSM2 recording of the same pad. tse_game --answers opens the log;
-// without it (the plugin, the host tests) put() does nothing.
+// each with the inputs of the same call in an MSM2 recording of the same pad. tse_game --answers and the plugin's
+// `log NAME` (NAME_answers.bin, frames are GTA frame counts) open the log; without it put() does nothing.
 #pragma once
 #include <cstdint>
 #include <string>
@@ -60,6 +60,7 @@ struct ZipEnter {
 };
 
 void open(const std::string& path);
+void close();
 void frame(uint32_t scriptFrame);
 void put(Kind kind, const void* data, uint32_t size);
 

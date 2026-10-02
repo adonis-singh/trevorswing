@@ -42,6 +42,8 @@ void open(const std::string& path) {
     if (!out) throw std::runtime_error("cannot write " + path);
 }
 
+void close() { out.close(); }
+
 void frame(uint32_t scriptFrame) { current = scriptFrame; }
 
 void put(Kind kind, const void* data, uint32_t size) {
