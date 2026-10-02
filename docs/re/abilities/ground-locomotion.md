@@ -139,8 +139,15 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   the clip request (vf31) with pins on it and the linked graph, rate clamp(speed / max(root speed, 0.1) x actor
   scale, +0x144, 1.5) through vf25, Move_Twist 0xfe11281c / Twist 0x31b78a49 for clip 0 and gait 0x588b006a:
   state_run_graph_vars_oracle 1M/0, 91/91 non-equivalent mutants.
+- Lean vf20 0x12ffdb0 and stop rate vf25 0x1300fb0, called by vf23 (same oracle, the exe's own vf20 / vf25 inside
+  vf23; 37/37 and 12/12 mutants). Lean: on a ride (actor component 0xc2356e0) +0x148 eases to bank x -2/pi while the
+  ride moves along its direction (> 0.8), at 2 dt unless already on the bank's side. Else +0x130 springs (steer config
+  +0x30 / +0x38 by shrinking / growing, max 2040) to the facing's signed XZ angle off the actor's forward (sign from
+  the cross product along the actor's up), mapped by +0x40..+0x44 to +-[0.0001, 0.9999]; the lean weight +0x14c
+  springs to 1 (-4.25, -40) while |lean| > 0.2, +0x181 or 0.07 s after, else to 0 (-1.25, -60). Stop rate: while
+  the stop anim +0x108 plays (not looping), rate = layer time left / (stop target distance / speed).
 
 ## Next
 
-ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. Processor: lean vf20 0x12ffdb0,
-vf25 / 26 / 29 / 30, then init / OnEnter / OnExit (vf10 / 11 / 13); then Idle; difftest on the test set.
+ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. Processor: vf26 0x1301140 (with vf27),
+vf29 0x1301740, vf30 0x13019f0, then init / OnEnter / OnExit (vf10 / 11 / 13); then Idle; difftest on the test set.

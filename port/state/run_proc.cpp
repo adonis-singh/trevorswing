@@ -69,9 +69,9 @@ void RunProcMessage(RunProc& p, mover::MoverStandard& m, RunProcEnv& env) {
     uint8_t noGraph = 0;
     env.MessageField(0xbeda8e97, &noGraph, 1);
     if (!noGraph) {
-      uint8_t f154 = 0;
-      env.MessageField(0x5263ab89, &f154, 1);
-      env.GraphVars(f154 != 0);
+      uint8_t force = 0;
+      env.MessageField(0x5263ab89, &force, 1);
+      env.GraphVars(force != 0);
     }
     env.MessageField(0x31b78a49, &p.twist, 4);
   }
@@ -118,6 +118,77 @@ float MoverSpeed(const mover::MoverStandard& m, bool full) {
   const sf sx = x * r, sy = y * r, sz = z * r;
   const sf len = sqrt_ss(sx * sx + sy * sy + sz * sz);
   return float(sf(0.0f) < n ? len * n : sf(0.0f));
+}
+
+// vf20 0x12ffdb0. On a ride: +0x148 eases to the ride's bank while it moves along its direction (at 2 dt unless
+// already on the bank's side), returned. Else the lean (+-0.9999) from the spring of +0x130 to the facing's signed
+// angle off the actor's forward, and the lean weight +0x14c springs to 1 while the lean is past 0.2 or held.
+float Lean(RunProc& p, const mover::MoverStandard& m, RunProcGraphEnv& env) {
+  float speed, dirX, dirZ;
+  Vec3 vel;
+  if (env.Ride(&speed, &vel, &dirX, &dirZ)) {
+    const sf inv = sf(1.0f) / sf(speed);
+    const sf along = inv * vel.x * dirX + inv * vel.z * dirZ;
+    sf target = 0.0f;
+    bool slow = false;
+    if (along > sf(0.8f)) {
+      target = sf(env.RideBank()) * sf(-0.63661975f);
+      slow = (target > sf(0.0f) && !(sf(0.0f) > sf(p.rideLean))) || (target < sf(0.0f) && sf(0.0f) >= sf(p.rideLean));
+    }
+    const sf dt = env.Dt();
+    p.rideLean = float(slow ? (sf(target) - p.rideLean) * dt + p.rideLean : (dt + dt) * (target - p.rideLean) + p.rideLean);
+    return p.rideLean;
+  }
+  const RunSteerCfg& c = env.SteerCfg(p.sprinting ? kGaitSprint : p.gait == kGaitWalk ? kGaitWalk : kGaitRun);
+  const Mat4 xf = env.ActorXform();
+  const Vec3 fw{xf.r[2].x, xf.r[2].y, xf.r[2].z}, up{xf.r[1].x, xf.r[1].y, xf.r[1].z};
+  const Vec3 f = m.facing;
+  const float angle = AngleBetweenXZ(fw, f);
+  const sf cx = sf(f.z) * fw.y - sf(fw.z) * f.y;
+  const sf cy = sf(f.x) * fw.z - sf(f.z) * fw.x;
+  const sf cz = sf(fw.x) * f.y - sf(f.x) * fw.y;
+  const sf side = cy * up.y + cx * up.x + cz * up.z;
+  const sf target = (sf(0.0f) < side ? sf(57.295776f) : sf(-57.295776f)) * angle;
+  const bool grows = fabs_bits(target) >= fabs_bits(sf(p.leanAngle));
+  const float c1 = grows ? c.leanInC1 : c.leanOutC1, c2 = grows ? c.leanInC2 : c.leanOutC2;
+  const float dt = env.Dt();
+  p.leanAngle = SpringStep(p.leanAngle, float(target), &p.leanAngleVel, c1, c2, 2040.0f, dt);
+  const sf lo = c.leanMinDeg, range = sf(c.leanMaxDeg) - lo, a = fabs_bits(sf(p.leanAngle));
+  sf t;
+  if (fabs_bits(range) > sf(0.0001f)) t = fmin_sse(fmax_sse((a - lo) / range, sf(0.0f)), sf(1.0f));
+  else if (a >= lo) t = lo < a ? sf(1.0f) : sf(0.5f);
+  else t = 0.0f;
+  t = fmin_sse(fmax_sse(t, sf(0.0001f)), sf(0.9999f));
+  const float lean = float(sf(0.0f) <= sf(p.leanAngle) ? t : -t);
+  bool weightUp = true;
+  if (!(fabs_bits(lean) > 0.2f) && !p.f181) {
+    p.leanHold = float(fmax_sse(sf(p.leanHold) - sf(env.Dt()), sf(0.0f)));
+    weightUp = p.leanHold > 0.0001f;
+  } else {
+    p.leanHold = 0.07f;
+  }
+  p.leanWeight = weightUp ? SpringStep(p.leanWeight, 1.0f, &p.leanWeightVel, -4.25f, -40.0f, 2040.0f, env.Dt())
+                          : SpringStep(p.leanWeight, 0.0f, &p.leanWeightVel, -1.25f, -60.0f, 2040.0f, env.Dt());
+  return lean;
+}
+
+// vf25 0x1300fb0: while the stop anim +0x108 plays on the layer (not looping), the rate that ends it when the
+// stop target's distance is covered at +0x138; 1 below 0.0001. Without the stop target +0x108 = 0.
+void StopRate(RunProc& p, float* rate, RunProcGraphEnv& env) {
+  if (!p.idleAnim) return;
+  if (!env.HasStopTarget()) {
+    p.idleAnim = 0;
+    return;
+  }
+  const RunLayerInst* in = env.LayerInstance();
+  if (!in || in->clip != p.idleAnim || (in->flags & 4)) return;
+  const sf dist = env.StopDistance();
+  const sf s = p.speed;
+  const sf x = (sf(1e-10f) < fabs_bits(s) ? sf(1.0f) / s : sf(0.0f)) * dist;
+  const sf dur = in->duration;
+  const sf left = dur - dur * in->phase;
+  if (!(left >= sf(0.0001f)) || !(x >= sf(0.0001f))) *rate = 1.0f;
+  else *rate = float(sf(1e-10f) < fabs_bits(x) ? left / x : sf(0.0f));
 }
 
 int32_t DirectionValue(int32_t direction) {
@@ -183,14 +254,14 @@ void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, dou
   }
 
   p.speed = p.f13c >= -100.0f ? p.f13c : MoverSpeed(m, env.GraphU(0x557e5c21) == 0x4655a8c0u);
-  float lean = env.Lean();
+  float lean = Lean(p, m, env);
   if (p.prevClip != 0 && uint32_t(p.prevClip) != 0xafd5ec47u) {
-    p.f130 = 0.0f;
+    p.leanAngle = 0.0f;
     lean = 0.0f;
-    if (!p.f181) p.f14c = p.f150 = p.f154 = 0.0f;
+    if (!p.f181) p.leanWeight = p.leanWeightVel = p.leanHold = 0.0f;
   }
   env.GraphFloat(0xf8d44865, lean);
-  env.GraphFloat(0xcb342342, p.f14c);
+  env.GraphFloat(0xcb342342, p.leanWeight);
   if (p.direction != -1) {
     env.GraphInt(0xbcb74ebf, DirectionValue(p.direction));
     if (env.LayerInstance()) env.GraphTag(0x4548da6, env.EnumHash(p.direction));
@@ -213,9 +284,9 @@ void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, dou
     restart = true;
     if (p.prevClip != 0 && clipIn == prevIn) startPhase = env.LayerPhase();
   }
-  const uint32_t* layer = env.LayerInstance();
+  const RunLayerInst* layer = env.LayerInstance();
   if (event && layer) {
-    const uint32_t cls = *layer;
+    const uint32_t cls = layer->clip;
     if (cls != RunProcIdleAnim(p, env.AvoidFlags()) && cls != uint32_t(p.prevClip)) restart = true;
   }
 
@@ -265,7 +336,7 @@ void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, dou
   float rate = p.prevClip != 0 && !p.prevAnimRateScale
                    ? 1.0f
                    : float(fmin_sse(fmax_sse(sf(p.speed) / rootSpeed, sf(p.minRate)), sf(1.5f)));
-  env.RateScale(&rate);
+  StopRate(p, &rate, env);
   env.SetRate(rate, 0);
   void* twist = env.Instance(nullptr, kMoveTwist);
   if ((p.twist < 0.5f || p.twist > 0.5f) && p.prevClip == 0 && gait == 0x588b006au) {

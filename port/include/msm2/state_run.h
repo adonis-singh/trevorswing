@@ -324,6 +324,9 @@ struct RunSteerCfg {
   float facingC1, facingC2;    // +0x20 the mover's facing spring (processor vf22)
   float facingMaxDeg;          // +0x28 its max turn rate, degrees per second
   float turnBlend;             // +0x2c turn mode 2's slerp fraction
+  float leanOutC1, leanOutC2;  // +0x30 the lean angle's spring while it shrinks (processor vf20)
+  float leanInC1, leanInC2;    // +0x38 while it grows
+  float leanMinDeg, leanMaxDeg;  // +0x40 the lean angle mapped to 0..1
 };
 
 struct RunMotionIn {
@@ -503,12 +506,16 @@ struct RunProc {
   float yawRange;             // +0x124 [pi] the look yaw to 0xb9381d66
   float headPitchMax;         // +0x128 [global 0x99c191c, 30 deg]
   float headYawMax;           // +0x12c [global 0x99c1918, 65 deg]
-  float f130, f134;           // +0x130 [0]
+  float leanAngle;            // +0x130 [0] degrees, springs to the facing's angle off the actor's forward (vf20)
+  float leanAngleVel;         // +0x134 [0]
   float speed;                // +0x138 [speed table +0x34] the Action's +0x13c, else the mover's (vf23)
   float f13c;                 // +0x13c Action 5becae87 [-101, also without the member]
   float gaitSwitchAt;         // +0x140 [0] clock before which graph 0xe2e03384 keeps its value
   float minRate;              // +0x144 [0.5] the playback rate's floor
-  float f148, f14c, f150, f154;  // +0x148 [0]
+  float rideLean;             // +0x148 [0] the lean on a ride (actor component 0xc2356e0)
+  float leanWeight;           // +0x14c [0] graph 0xcb342342, springs to 1 while leaning
+  float leanWeightVel;        // +0x150 [0]
+  float leanHold;             // +0x154 [0] seconds the weight keeps springing to 1 after the lean ends
   uint8_t pad158[4];
   float requestBlend;        // +0x15c [1] vf31's blend for the clip request
   float twist;                // +0x160 Action 31b78a49 [0.5]
@@ -544,7 +551,7 @@ struct RunProcEnv {
   virtual bool LocalActor() = 0;                     // 0x28a5b60([proc+0x10])
   // [cache+0x80] steering config: 0x107ccc0 sprint, 0x107cfe0 walk, else 0x107c820.
   virtual const RunSteerCfg& SteerCfg(int32_t gait) = 0;
-  virtual void GraphVars(bool f154) = 0;             // vf23 0x1300360
+  virtual void GraphVars(bool force) = 0;            // vf23 0x1300360
   virtual void GraphFloat(uint32_t var, float v) = 0;  // 0x28cebc0([cache+0x50], var, v)
   // 0x1459690([proc+0x10], yaw, pitch, yawMax, pitchMax, &yawOut, &pitchOut), both outputs 0 before.
   virtual void HeadLook(float yaw, float pitch, float yawMax, float pitchMax, float* yawOut, float* pitchOut) = 0;
@@ -574,6 +581,17 @@ struct RunVariant {
 };
 static_assert(sizeof(RunVariant) == 16 && offsetof(RunVariant, weight) == 8 && offsetof(RunVariant, repeat) == 0xc);
 
+// The layer's anim graph instance as the processor reads it.
+struct RunLayerInst {
+  uint32_t clip;
+  uint32_t flags;      // +0x4 bit 2 looping
+  uint8_t pad8[0x3f4 - 8];
+  float phase;         // +0x3f4
+  uint8_t pad3f8[8];
+  float duration;      // +0x400
+};
+static_assert(offsetof(RunLayerInst, phase) == 0x3f4 && offsetof(RunLayerInst, duration) == 0x400);
+
 // Callees of vf23; graph = [cache+0x50], inst = an anim graph instance (0x28b6720's result).
 struct RunProcGraphEnv {
   virtual bool HasGraph() = 0;                       // graph non-null
@@ -583,9 +601,14 @@ struct RunProcGraphEnv {
   virtual void GraphInt(uint32_t hash, int32_t v) = 0;   // 0x28ceaf0(graph, hash, v)
   virtual void GraphFloat(uint32_t hash, float v) = 0;   // 0x28cebc0(graph, hash, v)
   virtual uint32_t EnumHash(int32_t i) = 0;          // [[0x9e9ba70]+0x20][i]
-  virtual float Lean() = 0;                          // vf20 0x12ffdb0
-  // 0x28b6720(0xba9da60, Handle_Get(graph+0x70, 0)): the layer's instance; its first word is the clip.
-  virtual const uint32_t* LayerInstance() = 0;
+  // Actor component 0xc2356e0 (a ride), false without it: its +0x118 interface's vf70 speed and vf68 velocity, its
+  // +0x58 / +0x60 direction (x, z).
+  virtual bool Ride(float* speed, Vec3* velocity, float* dirX, float* dirZ) = 0;
+  virtual float RideBank() = 0;                      // the interface's vf78
+  // [cache+0x80] steering config: 0x107ccc0 sprint, 0x107cfe0 walk, else 0x107c820.
+  virtual const RunSteerCfg& SteerCfg(int32_t gait) = 0;
+  virtual Mat4 ActorXform() = 0;                     // 0x3967b0([proc+0x10])
+  virtual const RunLayerInst* LayerInstance() = 0;   // 0x28b6720(0xba9da60, Handle_Get(graph+0x70, 0))
   virtual float Dt() = 0;                            // State_Dt 0x29ba820(proc)
   virtual void BlendVars(float dt) = 0;              // vf26 0x1301140
   virtual bool TurnVars(const Vec3* motion) = 0;     // vf29 0x1301740(proc, &proc+0x114)
@@ -610,7 +633,8 @@ struct RunProcGraphEnv {
   virtual void Release(void* inst) = 0;              // 0x28cadb0(graph, inst+0x42c, 1.0, 0)
   virtual void ClipFx(uint32_t clip) = 0;            // actor component 0xb1f1820, when present: 0xf16470(it, clip)
   virtual float ActorScale() = 0;                    // [[proc+0x10]] +0x78, 1.0 without the entity
-  virtual void RateScale(float* rate) = 0;           // vf25 0x1300fb0
+  virtual bool HasStopTarget() = 0;                  // actor component 0xb1f8210
+  virtual float StopDistance() = 0;                  // 0xf8fe00(that component)
   virtual void SetRate(float rate, int layer) = 0;   // 0x28ce590(graph, rate, layer)
 };
 

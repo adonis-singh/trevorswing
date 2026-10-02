@@ -1,6 +1,6 @@
 # abilities: perch landing chain (MSM2 side)
 
-## Handoff (10-02 23:45)
+## Handoff (10-03 00:25)
 
 Row 10 ground locomotion (Run/Idle). Merged or queued: ground_move.spec, RunSpeed/RunFacing/RunMotion, RunFrame
 (phase A), RunStick 0x1309840, RunAvoid 0x1306c60, RunWall 0x1306610, RunInput (speed table vf98 0x1302e50, called
@@ -23,9 +23,11 @@ RunTransitionEnv). The obstacle push 0xf31e30 is the path constraint 0xf31740, f
 Then phase B 0x130a1d0 (RunPhaseB, same oracle, 28/28 mutants). Then the Run processor 0xb248790 message handler
 vf15 0x12ff8e0 (RunProcMessage, port/state/run_proc.cpp) with vf21 / vf22 / vf24 / vf28: state_run_proc_oracle
 1M/0, 42/42 mutants. The swing oracle library patches 0x29ba730 and 0x2a3eea0 in every oracle; re-patch them.
-Next: processor vf23 0x1300360 graph variables (pseudo-code in my head only; asm data/scratch/abilities/ground/
-p_1300360.asm), lean vf20 (returns the lean in xmm0, vf23 uses it for 0xf8d44865), vf25/26/29/30, vf10/11/13; Idle;
-then a Run difftest on the test set.
+Then vf23 0x1300360 (RunProcGraphVars) with lean vf20 and stop rate vf25: state_run_graph_vars_oracle 1M/0
+(exe vf23 with its real vf20 / vf21 / vf25), mutants 91 + 37 + 12, all non-equivalent caught. SpringStep's CRT
+exp / pow reach a missing error handler with non-finite spring constants or dt: keep those finite in oracles.
+Next: vf26 0x1301140 (+ vf27 0x1301250), vf29 0x1301740, vf30 0x13019f0 (asm in data/scratch/abilities/ground/
+p_*.asm), vf10/11/13; then RunProcMessage calls RunProcGraphVars (one env); Idle; Run difftest on the test set.
 
 ## State (10-02 00:30)
 

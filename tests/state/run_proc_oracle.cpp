@@ -172,7 +172,7 @@ struct Env : RunProcEnv {
     c.add(eSteer, uint32_t(k));
     return *reinterpret_cast<const RunSteerCfg*>(c.steer[k]);
   }
-  void GraphVars(bool f154) override { c.add(eGraphVars, f154); }
+  void GraphVars(bool force) override { c.add(eGraphVars, force); }
   void GraphFloat(uint32_t var, float v) override { c.add(eGraph, var), c.addf(eGraph, v); }
   void HeadLook(float yaw, float pitch, float ym, float pm, float* yo, float* po) override {
     headLog(yaw, pitch, ym, pm);
