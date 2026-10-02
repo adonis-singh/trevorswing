@@ -219,6 +219,7 @@ class GtaCameraWorld final : public CameraWorld, private cam::CameraConfigs {
 public:
     // image: the game image base default_cfg is relative to (the recording's in tests; any fixed value on the host).
     GtaCameraWorld(const CameraTuning& t, uint64_t image, CameraQueries& world);
+    const cam::CamBlockConfig& config(uint64_t addr) const override;
 
     // The hero values of this frame and the camera they drive; before the frame's first camera call.
     void frame(const CameraHero& h, HostCamera& cam) {
@@ -281,7 +282,6 @@ private:
         uint32_t upIssue(const msm2::Vec3& a, const msm2::Vec3& b) override;
     };
 
-    const cam::CamBlockConfig& config(uint64_t addr) const override;
     void position(cam::MoverPosGame& g, bool collide);
     const cam::CameraCurve* curve(const uint8_t* ref) const;
 

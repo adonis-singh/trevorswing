@@ -224,6 +224,20 @@ public:
     // FollowController forced mode request slots: 0xf7df50, 0xf7bfc0.
     void forceMode(int32_t mode, int slot) { cam::FollowController_ForceMode(ctrl_, mode, slot); }
     void clearMode(int slot) { cam::FollowController_ClearMode(ctrl_, slot); }
+    // FollowController pivot requests 0xf7de20, 0xf7e5f0, 0xf7e040 / 0xf7dfa0 and 0xf7e220 (their camera object vf
+    // 0x120 matrix is target().mat), and 0xf7dee0 (+0xec1).
+    void pivotUp(const msm2::Vec3& up, bool b) { cam::FollowController_PivotUp(ctrl_, up, b); }
+    void pivotPoint(const msm2::Vec3& p) { cam::FollowController_PivotPoint(ctrl_, p, target_.mat); }
+    void pivotRelease() { cam::FollowController_PivotRelease(ctrl_, target_.mat); }
+    void pivotRelease(float gain, float damp, float rate) {
+        cam::FollowController_PivotRelease(ctrl_, target_.mat, gain, damp, rate);
+    }
+    void pivotFromWorld(bool follow) {
+        msm2::Mat4 world = target_.mat;
+        world.r[3] = {blender_.pos.x, blender_.pos.y, blender_.pos.z, 1.0f};
+        cam::FollowController_PivotFromWorld(ctrl_, target_.mat, world, follow);
+    }
+    void freeze(bool on) { ctrl_.frozen = on; }
     // SwingCam (cm+0xc98) 0xf745f0, 0xf745e0.
     void swingZOverride(const float (&p)[8]) { cam::SwingCam_SetZOverride(ctrl_.swingcam, p); }
     void swingPitchToTarget() { cam::SwingCam_PitchToTarget(ctrl_.swingcam); }

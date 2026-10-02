@@ -62,6 +62,9 @@
 
 namespace msm2host {
 
+class CameraTargetCalls;
+class GtaCameraWorld;
+class HostCamera;
 class SwingAnim;
 
 // tools/wallcrawl_tuning.py snapshot.
@@ -89,6 +92,9 @@ struct WallCrawlFrame {
     msm2::state::TransitionManager* tm;  // after the HTM input update 0x113d250 of this frame
     HostTmInput* input;       // after HostTmInput::frame of this frame
     TmInputHost* inputHost;
+    HostCamera* heroCamera;   // [cache+0x108] HeroCameraManager
+    GtaCameraWorld* cameraWorld;      // heroCamera's world
+    CameraTargetCalls* cameraTarget;  // heroCamera's target
 };
 
 // The host side: hero gravity, the ability lock and the exits out of the crawl.
@@ -165,6 +171,9 @@ public:
     // One frame of the active crawl. false: the crawl was left through `h` (jump, fall, swing jump, ground, or from
     // Grasp a wall run or ledge grab; the crawl's OnExit pair ran) and nothing else of the crawl ran this frame.
     bool frame(const WallCrawlFrame& f, WallCrawlHost& h);
+    // The StateUpdateCameraCallbackEvent callback the active state registered, which HeroCameraManager::Update
+    // 0x10665a0 runs before the camera target update 0x1064220.
+    void cameraCallback(const WallCrawlFrame& f);
     // WallCornerHunter's frame (all four phases), then WallCrawlSurfaceProbe's, in every frame in which neither
     // airEntry nor frame returned true; those run both within the crawl's frame. MSM2 runs both every frame.
     void hunterFrame(const WallCrawlFrame& f);

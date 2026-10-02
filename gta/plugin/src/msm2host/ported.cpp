@@ -755,6 +755,7 @@ private:
         // vf10 0x119f2a0 registers none either (AirTrick2 0x12c3b60 and MeleeAir run the Jump's 0x12e7c20).
         if (h.jumpState && !grounded_ && !air_.diving())
             air_.cameraCallback(dt, xyz(moved.r[3]), mover_, camTarget_);
+        if (move_ == Move::WallCrawl) crawl_->cameraCallback(crawlFrameIn());
         camera_.targetFrame(dt, camWorld_);
         camera_.update(false, camWorld_);
         camera_.targetUpdate(camWorld_);
@@ -2096,7 +2097,8 @@ private:
 
     WallCrawlFrame crawlFrameIn() {
         const bool on = crawl_->active();
-        return {now_, dt_, frame_, on ? crawl_->pose() : xf_, moverVel(true), cam_, &tm(), input_.get(), this};
+        return {now_, dt_, frame_, on ? crawl_->pose() : xf_, moverVel(true), cam_, &tm(), input_.get(), this,
+                &camera_, &camWorld_, &camTarget_};
     }
 
     // The air entry ran Enter's OnEnter and batches this frame (the air OnExit is not hosted).

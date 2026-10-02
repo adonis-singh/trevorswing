@@ -38,6 +38,7 @@
 
 #include "camera.h"
 #include "camera_world.h"
+#include "hero_camera.h"
 #include "ledgeworld.h"
 #include "msm2/ledge.h"
 #include "perch.h"
@@ -109,38 +110,6 @@ private:
 
 const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 3, -6, 1}}};
 
-struct NoHits final : CameraQueries {
-  bool sweep(const Vec3&, const Vec3&, float, msm2::camera::SweepSet, std::vector<msm2::camera::CollisionHit>&) override {
-    return false;
-  }
-  bool ray(const Vec3&, const Vec3&, Vec3&) override { return false; }
-};
-
-// The hero camera the wall run states write ([cache+0x108]) at the tuning's start, over a world without hits and a
-// zero mover; `hero` is the frame's hero matrix.
-struct HeroCamera final : CameraTargetCalls {
-  NoHits hits;
-  GtaCameraWorld world;
-  HostCamera cam;
-  msm2::mover::MoverStandard mover{};
-  Mat4 hero{};
-  const CameraTuning& tuning;
-  explicit HeroCamera(const CameraTuning& t)
-      : world(t, 0x140000000, hits), cam(GtaCameraWorld::start(t)), tuning(t) {}
-  msm2::camera::HeroCameraTarget& state() override { return cam.targetState(); }
-  void stateChange() override { cam.targetStateChange(mover); }
-  void at(const Vec3& p, uint32_t flags) override {
-    world.heroNow(cam, hero, &mover, 0);
-    cam.targetAt(0, p, flags, world);
-  }
-  Mat4 matrix() override { return cam.target().mat; }
-  float height() override { return cam.controller().blend.v[1]; }
-  Vec3 last() override { return cam.targetLastPos(); }
-  // A run's start: the hand-over from the camera `gta` (60 deg) onto the hero `actor`, as Ported::placeCamera.
-  void place(const Mat4& gta, const Mat4& actor, double now) {
-    cam = GtaCameraWorld::place(tuning, gta, 60.0f, actor, float(now));
-  }
-};
 HeroCamera* heroCamera = nullptr;
 
 // kCamera turned by `deg` about y, positive towards +x.

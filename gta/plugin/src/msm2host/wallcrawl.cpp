@@ -8,6 +8,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "camera.h"
+#include "camera_world.h"
 #include "msm2/anim_facing.h"
 #include "msm2/animgraph.h"
 #include "msm2/stick.h"
@@ -212,6 +214,12 @@ struct Core {
 
     const WallCrawlFrame* f = nullptr;
     WallCrawlHost* h = nullptr;
+
+    // The StateUpdateCameraCallbackEvent subscription of the current state (0x29b9ef0, key [0xba5b4d0]); it ends with
+    // the state.
+    enum class CameraEvent { None, ToFall, ToJump, Corner } cameraEvent = CameraEvent::None;
+    HostCamera& cam() const { return *f->heroCamera; }
+    msm2::camera::CameraTargetBlender& blender() const { return f->heroCamera->blender(); }
 
     Core(const std::string& path, World& w, SwingAnim& a, HostWallHunter& hu, WallProbeWorld& p, HostMover& m)
         : t(loadWallCrawlTuning(path)), world(w), anim(a), graph(a.heroGraph()), hunter(hu), pw(p), hm(m) {}
@@ -644,15 +652,30 @@ struct EnterW final : wc::EnterWorld {
         return wc::TransitionIdle(m.transInput(), f58, ent, nullptr, 0, false, false, tr);
     }
     bool Pressed(uint32_t hash) override { return m.pressed(hash, 0.2f); }
-    void CameraEnter(const Vec3&, const Vec3&, float) override {}
-    void CameraCylinder() override {}
-    void CameraExit(bool) override {}
+    // +0x830 = up and +0x83c = point have no reader in the hosted camera. STAND-IN: the cut 0x105bf70(cam, time,
+    // &zero, 0, 1) is not hosted: MSM2's camera system blends from the previous pose over `time` after the mover's
+    // activation vf12 0x3344360 resets it.
+    void CameraEnter(const Vec3& up, const Vec3& point, float) override {
+        m.cam().pivotUp(up, false);
+        m.cam().targetMode(3, 2);
+        m.f->cameraTarget->at(point, 0x24);
+        m.cam().forceMode(2, 1);
+    }
+    void CameraCylinder() override { unreachable("the crawl cylinder transition"); }
+    // +0x830..+0x847 and +0x308 (read by the unhosted 0x1063490) cleared.
+    void CameraExit(bool owned) override {
+        if (owned) m.cam().pivotRelease();
+        m.cam().clearMode(1);
+        m.cam().followerEnable(true, true, 0, m.f->now);
+        m.cam().pitchLimits(HostCamera::kNoLimit, HostCamera::kNoLimit, *m.f->cameraWorld);
+    }
     void LookUp() override {}
     void Cam120() override {}
     bool NextIsCrawl() override {
         return m.nextLocal == kIdleLocal || m.nextLocal == kMoveLocal || m.nextLocal == kEnterLocal;
     }
-    void CrawlExit() override {}  // 0x13dc5a0: camera exit, look reset, tracker release (host no-ops)
+    // 0x13dc5a0: the base OnExit's camera exit (MoveW::CameraExit); look reset and tracker release are host no-ops.
+    void CrawlExit() override { m.cam().pivotRelease(); }
     struct SharedW* sw = nullptr;
 };
 
@@ -847,7 +870,8 @@ struct MoveW final : wc::MoveWorld {
     uint32_t EnterHandle() override { return m.entity; }
     void StateOnExit() override {}
     bool NextIsA(uint32_t cls) override { return isA(m.nextLocal, cls); }
-    void CameraExit() override {}
+    // 0x105c2e0, the camera system's reactivation of the hero camera (mover vf12), is not hosted.
+    void CameraExit() override { m.cam().pivotRelease(); }
     void ResetLook() override {}
     void TrackerRelease() override {}
     // MoveWorld
@@ -1046,12 +1070,23 @@ struct ExitW : Base {
     void DriverOnExit() override {}
     Vec3 CamOffset() override { return {0, 0, 0}; }
     Mat4 CamMatrix() override { return m.f->camera; }
-    void CameraExit() override {}
 };
 
 struct ToJumpW final : ExitW<wc::ToJumpWorld> {
     using ExitW::ExitW;
-    void CameraEnter(const Vec3&) override {}
+    void CameraEnter(const Vec3& point) override {
+        m.cam().pivotPoint(point);
+        m.cam().freeze(true);
+        m.cam().targetMode(1, 2);
+        msm2::camera::CameraTargetBlender_Snap(m.blender(), false);
+        m.cameraEvent = Core::CameraEvent::ToJump;
+    }
+    // 0x1060f20(cam, 0.25) holds off the camera choice 0x1065590, which the host does not run.
+    void CameraExit() override {
+        m.cam().pivotFromWorld(true);
+        m.cam().freeze(false);
+        msm2::camera::CameraTargetBlender_Catchup(m.blender(), 0.05f, 0.45f);
+    }
     bool Tm2d0(const Vec3& up) override { return m.hostExit(m.h->jump(up, m.exitVel)); }
 };
 
@@ -1070,11 +1105,25 @@ struct ToStandW final : ExitW<wc::ToStandWorld> {
     bool GraphHasAnim(uint32_t anim) override { return m.findAnim(anim) != nullptr; }
     bool TmMove() override { return m.hostExit(m.h->ground()); }
     bool TmIdle() override { return m.hostExit(m.h->ground()); }
+    void CameraExit() override {
+        m.cam().clearMode(1);
+        m.cam().pivotRelease();
+    }
 };
 
 struct ToFallW final : ExitW<wc::ToFallWorld> {
     using ExitW::ExitW;
-    void CameraEnter(const Vec3&) override {}
+    void CameraEnter(const Vec3& point) override {
+        m.cam().pivotPoint(point);
+        m.cam().targetMode(1, 2);
+        msm2::camera::CameraTargetBlender_Hold(m.blender(), 0.33f);
+        m.cameraEvent = Core::CameraEvent::ToFall;
+    }
+    void CameraExit() override {
+        m.cam().pivotRelease();
+        msm2::camera::CameraTargetBlender_HoldRelease(m.blender());
+        msm2::camera::CameraTargetBlender_Catchup(m.blender(), 0.1f, 1.0f);
+    }
     bool FloorProbe(const Vec3& from, const Vec3& to, float* y) override {
         RayHit hit{};
         if (!m.world.ray(from, to, hit)) return false;
@@ -1113,7 +1162,10 @@ struct ToWallRunW final : wc::ToWallRunCalls {
     }
     void AbilityLock() override { m.h->lock(true); }
     void AbilityUnlock() override { m.h->lock(false); }
-    void CameraEnterFlags() override {}
+    void CameraEnterFlags() override {
+        m.cam().targetState().src.flags |= 0x80;
+        m.cam().targetMode(1, 2);
+    }
     void ProbeSetWall(const Vec3&, const Vec3& normal, const Vec3& disp) override { m.h->probeWall(normal, disp, false); }
     void Cache2d8Enter() override {}
     void BaseExit() override {}
@@ -1173,7 +1225,7 @@ struct ToWallRunW final : wc::ToWallRunCalls {
     }
     // ---- driver
     wc::ToWallRunShared& Remote() override { return m.towS; }
-    void CameraFromCrawl() override {}
+    void CameraFromCrawl() override { m.cam().pivotFromWorld(false); }
     bool Try7a0(const Vec3&) override { return false; }  // STAND-IN: the four TM slots decline
     bool TryTopMount(const Vec3&, const Vec3&, float, bool) override { return false; }
     bool TryToLedge(const Vec3&, const Vec3&) override { return false; }
@@ -1240,7 +1292,10 @@ struct FromWallRunW final : wc::FromWallRunWorld {
     void HmmExit() override {}
     // ---- driver
     void DriverOnEnter() override { wc::BaseOnEnter(m.fromD, mw); }
-    void CameraFromWallRun() override {}
+    void CameraFromWallRun() override {
+        m.cam().pivotFromWorld(false);
+        m.cam().targetMode(1, 2);
+    }
     bool Tm538() override { return wc::TransitionMove(m.transInput(), false, tr); }
     bool Tm530() override { return wc::TransitionIdle(m.transInput(), -1.0f, 0, nullptr, 0, false, false, tr); }
 
@@ -1332,8 +1387,12 @@ struct CornerW final : wc::CornerWorld {
     // ---- driver
     void DriverOnEnter() override { wc::BaseOnEnter(m.cornerD.b, mw); }
     void Tracker58(bool) override {}
-    void CameraCallback() override {}
-    void CameraExit(bool) override {}
+    void CameraCallback() override { m.cameraEvent = Core::CameraEvent::Corner; }
+    void CameraExit(bool inside) override {
+        m.cam().pivotRelease(-1.0f, -30.0f, 1.5f);
+        m.cam().clearMode(1);
+        if (inside) m.cam().targetState().src.duration_req = 0.1f;
+    }
     // 0x113a490(TM, 1.0, 0.2): TM +0xac8 = now - 1.0, +0xad0 = now + 0.2.
     void TmWindow() override {
         tmSet<double>(m.tm(), 0xac8, m.f->now - double(1.0f));
@@ -1545,6 +1604,7 @@ struct HostWallCrawl::Impl : Core {
         nextLocal = nextShared = 0;
         inbox.clear();
         outbox.clear();
+        cameraEvent = CameraEvent::None;
     }
 
     // Activation and OnEnter of the shared state, then of the driver.
@@ -1812,6 +1872,7 @@ HostWallCrawl::~HostWallCrawl() = default;
 void HostWallCrawl::reset() {
     if (m_->hm.crawling) m_->hm.crawlEnd();
     m_->st = State::None;
+    m_->cameraEvent = Core::CameraEvent::None;
     m_->inbox.clear();
     m_->outbox.clear();
     m_->corner.reset();
@@ -1846,6 +1907,27 @@ bool HostWallCrawl::requestFromWallRun(const WallCrawlFrame& f, WallCrawlHost& h
 }
 void HostWallCrawl::enterFromWallRun(const WallCrawlFrame& f, WallCrawlHost& h) { m_->enterFromWallRun(f, h); }
 bool HostWallCrawl::frame(const WallCrawlFrame& f, WallCrawlHost& h) { return m_->frame(f, h); }
+
+void HostWallCrawl::cameraCallback(const WallCrawlFrame& f) {
+    Core& m = *m_;
+    m.f = &f;
+    switch (m.cameraEvent) {
+        case Core::CameraEvent::None: return;
+        // 0x1400480: the blender snapped, the camera point no higher than the hero plus the controller config's
+        // height (+0x34), then the pivot on it.
+        case Core::CameraEvent::ToFall: {
+            msm2::camera::CameraTargetBlender_Snap(m.blender(), false);
+            HostCamera& c = m.cam();
+            Vec3& p = m.exitD.camPoint;
+            p.y = msm2::fmin_sse(m.hm.actor.r[3].y + f.cameraWorld->config(c.controller().cfg).height, p.y);
+            c.pivotPoint(p);
+            return;
+        }
+        case Core::CameraEvent::ToJump: msm2::camera::CameraTargetBlender_Snap(m.blender(), false); return;
+        // STAND-IN: 0x13e0010 -> 0x13e0020(driver, event time), the corner turn's camera, is not ported.
+        case Core::CameraEvent::Corner: return;
+    }
+}
 bool HostWallCrawl::active() const { return m_->st != State::None; }
 HostWallCrawl::State HostWallCrawl::state() const { return m_->st; }
 const Mat4& HostWallCrawl::pose() const { return m_->hm.actor; }

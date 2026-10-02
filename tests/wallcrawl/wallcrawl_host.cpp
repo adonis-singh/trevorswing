@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "hero_camera.h"
 #include "recording.h"
 #include "msm2/state.h"
 #include "surface.h"
@@ -34,6 +35,8 @@ using namespace msm2host;
 namespace st = msm2::state;
 
 namespace {
+
+HeroCamera* heroCamera = nullptr;
 
 struct Box {
   Vec3 lo, hi;
@@ -345,7 +348,9 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
     hunter.frame(hin, {}, pw);
     h.heroPos = pos;
     h.grantWallRun = wallRunAfter > 0 && r.moveFrame >= 0 && i >= r.moveFrame + wallRunAfter;
-    WallCrawlFrame f{now, dt, uint32_t(i), hero, vel, cam, &tm, &input, &ih};
+    heroCamera->hero = hero;
+    WallCrawlFrame f{now, dt, uint32_t(i), hero, vel, cam, &tm, &input, &ih, &heroCamera->cam, &heroCamera->world,
+                     heroCamera};
     bool crawling = false;
     if (fromWallRun && i == 0) {
       // TryWallCrawlTransition's wall point 0.5 m above the hero on the face, the run direction up.
@@ -379,6 +384,7 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
       r.exitPose = wc.pose();
     }
     if (!crawling) wc.hunterFrame(f);
+    if (wc.active()) wc.cameraCallback(f);
     const msm2::wallcorner::Hunter& c = wc.corner().state();
     r.hunterOn += c.on;
     for (const msm2::wallcorner::Record& e : c.rec[c.writeBank]) {
@@ -477,10 +483,13 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
 int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Checker k{"wallcrawl host"};
-  if (argc != 5) {
-    std::fprintf(stderr, "usage: wallcrawl_host wallcrawl.twc buttons.tbc data/anim/graph hero_mover.tmv\n");
+  if (argc != 6) {
+    std::fprintf(stderr, "usage: wallcrawl_host wallcrawl.twc buttons.tbc data/anim/graph hero_mover.tmv camera.tct4\n");
     return 2;
   }
+  const CameraTuning camTuning = loadCameraTuning(argv[5]);
+  HeroCamera camera(camTuning);
+  heroCamera = &camera;
   BoxWorld boxes;
   boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, {{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
   HostTmInput input(argv[2]);

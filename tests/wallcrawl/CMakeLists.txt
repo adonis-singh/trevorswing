@@ -92,12 +92,15 @@ target_link_libraries(wallcrawl_towallrun_oracle PRIVATE swingoracle)
 # data/gta/tuning/wallcrawl.twc4 (gta/plugin/tools/wallcrawl_tuning.py), the hero graph and the hero mover snapshot.
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
 add_executable(wallcrawl_host wallcrawl_host.cpp ${TS_HOST}/wallcrawl.cpp ${TS_HOST}/wallcorner.cpp ${TS_HOST}/wallprobe.cpp ${TS_HOST}/tminput.cpp
-               ${TS_HOST}/swing_anim_graph.cpp ${TS_HOST}/mover.cpp ${TS_HOST}/surface.cpp)
+               ${TS_HOST}/swing_anim_graph.cpp ${TS_HOST}/mover.cpp ${TS_HOST}/surface.cpp ${TS_HOST}/camera.cpp
+               ${TS_HOST}/camera_world.cpp)
 target_link_libraries(wallcrawl_host PRIVATE msm2port tsrec)
-target_include_directories(wallcrawl_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
+target_include_directories(wallcrawl_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/port ${PROJECT_SOURCE_DIR}/volumes/runtime
+                                                  ${PROJECT_SOURCE_DIR}/tests/camera)
 add_test(NAME wallcrawl_host COMMAND wallcrawl_host ${PROJECT_SOURCE_DIR}/data/gta/tuning/wallcrawl.twc4
                                      ${PROJECT_SOURCE_DIR}/data/gta/tuning/buttons.tbc ${PROJECT_SOURCE_DIR}/data/anim/graph
-                                     ${PROJECT_SOURCE_DIR}/data/gta/tuning/hero_mover.tmv)
+                                     ${PROJECT_SOURCE_DIR}/data/gta/tuning/hero_mover.tmv
+                                     ${PROJECT_SOURCE_DIR}/data/gta/tuning/camera.tct4)
 
 # port/wallcrawl/surfaceprobe.cpp against the exe's WallCrawlSurfaceProbe update 0xf5bdf0 (needs the game files).
 add_executable(wallcrawl_surfaceprobe_oracle surfaceprobe_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
