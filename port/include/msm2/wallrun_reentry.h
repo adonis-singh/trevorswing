@@ -27,7 +27,8 @@ struct WallRunReentryOptions {  // 0x2c bytes, ctor 0x14155c0
   uint8_t pad_2a[2] = {};
 };
 
-// The HeroStateWallRunMove request fields 0x1414610 sets; the others keep ctor 0x14204d0's values.
+// The HeroStateWallRunMove request fields 0x1414610 and TransitionWallRunLedge set; the others keep ctor
+// 0x14204d0's values.
 struct WallRunReentry {
   Vec3 point, normal;  // world: 0x14140a0(&q, &point, &normal, handle) stores them in the wall entity's frame
   uint32_t handle;
@@ -36,6 +37,7 @@ struct WallRunReentry {
   uint32_t anim_override;  // +0x5c
   float timer238;  // +0x64
   uint8_t anim_start, anim_keep_clip, f6a, f6c, f2f2, flatten;  // +0x68, +0x69, +0x6a, +0x6c, +0x6e, +0x6f
+  uint8_t f2f0, reverse;  // +0x6d, +0x70 (TransitionWallRunLedge)
 };
 
 struct WallRunReentryTm {  // HeroTransitionManager

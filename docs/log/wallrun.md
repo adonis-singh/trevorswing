@@ -355,3 +355,14 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   TopMount's RootStep (0x425ee0 copies the record) and CornerSling. wallrun_host 96/96 (the AnimEntry run's top
   46.66 -> 46.67 m), launch_host passes. Still clip space: wallcrawl.cpp, swingkick.cpp, graph_facing.h,
   scaledledge_base.h.
+
+## 10-02 10:15 RangedEntry ported (TransitionWallRunLedge + HeroStateWallRunRangedEntry + Local)
+- port/wallrun/rangedentry.cpp, msm2/wallrun_rangedentry.h: the transition 0x112a1f0 (4 capsule sweeps, the
+  WallRunMove request for a close level wall or this state with a clip pair by height and side), the processor
+  (OnEnter, setup, frames, motion with anim::RequestWarp for clip 1, web lines, events, both batches, done) and the
+  driver. WallRunReentry gains f2f0 / reverse (+0x6d / +0x70), which only this transition sets.
+- tests/wallrun/wallrun_rangedentry_oracle.cpp: 1,000,000 cases, 30 M checks, 0 mismatches. The stubs log into the
+  side that runs, and the port's calls go through the same stubs. Mutants: 9/9 caught; the transition's dot order
+  only shows with the dot exactly on its 0.25 gate (cases built by an ulp search on the hero's y).
+- Not hosted yet: entered from the ledge grab (ledgegrab.cpp WallRunLedge returns false), so hosting needs
+  HostWallRun to take a request from outside the wall run states. HitFlags bit 7 = map geometry (kMapHitFlags).

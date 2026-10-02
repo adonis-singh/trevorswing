@@ -701,7 +701,7 @@ vel_dir +0x2c, dir +0x38, sling +0x44, all in the wall entity's space (0x3535ac0
   multiply (they differ only when both operands are NaN), NaN payloads a min, max or compare drops, and ties with
   the 1e-15 threshold that no unit vector reaches.
 
-## HeroStateWallRunRangedEntry (RE in progress)
+## HeroStateWallRunRangedEntry (port/wallrun/rangedentry.cpp)
 
 Requested only by TransitionWallRunLedge TM +0x610 0x112a1f0(tm, &e, radius, height, b4), which TransitionLedgeGrab
 0x1110150 calls for a hunter ledge entry `e` (+4 point p, +0x10 out normal n, +0x34 entity handle). 2 entries in
@@ -714,23 +714,23 @@ testset.1002-0256 (falls_landings, low_swings). Processor 0xb24c440 (vtable: vf1
   q1 = p + (radius + 0.1) n + (0, 1.25, 0): a hit is false. Then q1 -> q1 - 2 n and (y + 1 both) again: each must hit
   with CollResult_HitFlags bit 7, else false.
 - Entity id: EntityHandle_Resolve(e +0x34), 0x35357e0, 0x29ba730, else 0. Request (0x50 bytes) ctor 0x1346db0
-  (base 0x119e0f0, type [0xb24c4bc], size 0x50, +0x2c handle, +0x34..+0x4c zero); 0x1347960(&q, &(p.x, p.y + 1,
+  (base 0x119e0f0, type [0xb24c4bc], size 0x50, +0x2c handle, +0x34..+0x4c zero, the clips +0x24/+0x28 left); 0x1347960(&q, &(p.x, p.y + 1,
   p.z), &n, id): +0x2c = the entity's handle, +0x34 the point and +0x40 the normal in its frame (0x35361d0,
   0x3535ac0); q +0x4c = b4.
 - dy < 3.5 and dot < 0.25: WallRunMove request (0x14204d0, 0x14140a0 same point, 0x14206e0 dir (0, 1, 0), +0x68 =
-  1, +0x6d = tm +0x7d0 bit 12, +0x70 = b4) through RequestTransition 0xb25edc0; taken: [cache+0x60] vf+0x50(0x18,
+  1, +0x6d = tm +0x7d0 bit 12, +0x70 = b4; speeds stay the ctor's -1) through RequestTransition 0xb25edc0; taken: [cache+0x60] vf+0x50(0x18,
   2, 0.5), true. Else RangedEntry with q +0x24/+0x28 = dy > 4.5 ? (above ? 0x9da1dc90, 0x61e406e3 : 0xdb5548c5,
   0x99bf0666) : (above ? 0xd541d2f4, 0x31299750 : 0x93b546a1, 0xc97297d5).
 - ClassInfo 0xb24c440: batch 1 0x1346c10, batch 2 0x1346d30, ctor 0x1346e70, processor 0x210 bytes. Processor:
   +0x100 entity id, +0x104 M (the entity matrix, rows divided by its scale +0x70/+0x74/+0x78, else the identity),
   +0x144 M^-1 (0x1347230), +0x184/+0x190 launch point world/local, +0x19c/+0x1a8 target, +0x1b4/+0x1c0 normal,
   +0x1cc side, +0x1d0 0, +0x1d8/+0x1e4 target + (0, 1, 0), +0x1f0/+0x1f1 event flags, +0x1f4/+0x1f8 the two clips,
-  +0x1fc the playing one, +0x200/+0x204 their config ids, +0x208 end time, +0x20c rate. 0x1347690: the four to
+  +0x1fc the playing one, +0x200/+0x204 their lengths, +0x208 end time, +0x20c rate. 0x1347690: the four to
   world through M (each its own operand order).
 - OnEnter 0x1346820: State_OnEnter, 0x119e1c0, id, the request's point, normal and clips, rate 1, 0x1347230,
-  0x1347690, attach 0x119f190; +0x1d8 = target + (0, 1, 0) and its local; +0x200 = 0, +0x208 = 5; clip 2's config
-  (EntityRegistry +0x400) range 0x3bff28c9 (AllowEarlyTransition), below 0 its +0x204, into +0x208; clip 1's id
-  into +0x200; 0x1346fb0; request clip 1 (blend -1) at rate +0x20c, +0x1fc = clip 1; 0x13473d0; callbacks 0x1347190
+  0x1347690, attach 0x119f190; +0x1d8 = target + (0, 1, 0) and its local; +0x200/+0x204 = 0, +0x208 = 5; clip 2
+  found (EntityRegistry_Lookup): its length (+0x400) into +0x204, EntityConfig_Range 0x3bff28c9
+  (AllowEarlyTransition) into +0x208, its length when below 0; clip 1 found: its length into +0x200; 0x1346fb0; request clip 1 (blend -1) at rate +0x20c, +0x1fc = clip 1; 0x13473d0; callbacks 0x1347190
   (event [0xba461d0]: +0x1f1 unless value 2, +0x1f0 unless 1) and 0x13471c0 ([0xba461e8]: both 0), flags 0x10101.
 - 0x1346fb0: target += 0.5 normal; d = target - actor; side = d . normal > 0; launch = side ? (actor.x + d.x) +
   n.x, actor.y + n.y, (actor.z + d.z) + n.z : 0.15 d.x + actor.x, actor.y, 0.15 d.z + actor.z; launch.y +=
@@ -739,18 +739,21 @@ testset.1002-0256 (falls_landings, low_swings). Processor 0xb24c440 (vtable: vf1
   then the motion 0x1347ac0(dt * time scale) and 0x1347f40(dt, 0). Batch 2: 0x1347230, 0x1347690. Done 0x13471e0:
   clip 2 playing and its time >= +0x208. OnExit 0x1346b90: base, 0x119e210, 0x119e140(1), 0x1347f40(0, 1).
 - Motion 0x1347ac0(dt): t = 0x28cc750(g, 0); dest = clip 1 playing ? launch : target. Clip 1: graph query
-  0x28c7f70(g, &disp, &dir, 0, {dest, -normal, limits 1e30, (1, 1, 1e5, 1e5), 0, 1e30, flags 0x1010100}) (not
-  ported; a warp toward dest); facing = its dir when it answers, else -normal; MoverStandard_Move(disp, facing,
+  0x28c7f70(g, &disp, &dir, 0, {dest, -normal, limits 1e30, (1, 1, 1e5, 1e5), 0, 1e30, flags 0x1010100})
+  (anim::RequestWarp, port/anim/warp.cpp); facing = its dir when it answers, else -normal; MoverStandard_Move(disp, facing,
   answered, 0). Clip 2 before +0x208: R = 0x28cbd60 root delta, G = graph +0x5c4 (layer 0 root position), k =
   |G| / |R| (robust lengths, 0 for a zero vector); disp = ((dest - launch) k + launch) - actor per axis, facing
   -normal. After +0x208: disp (0, graph +0x54c y, 0), facing -normal.
-- 0x1347f40(dt, clear): with clear the event flags go to 0. Event +0x1f1 (+0x1f0) with no line in +0x1d0 (+0x1d4):
+- 0x1347f40(dt, clear): with [cache+0x50] and [cache+0x2e8] set (0x28cc750 is called, its result unused); with
+  clear the event flags go to 0. Event +0x1f1 (+0x1f0) with no line in +0x1d0 (+0x1d4):
   web line start 0xaac7a0(hero web, &line, 3, 1 (0), ...) and target 0xab5290(line, entity +0x100, &(+0x1d8));
   flag clear with a line: release 0xab25e0.
 - Driver: OnEnter 0x1348100 (base, the request into +0x140..+0x15d, camera manager +0x80 = 1, +0x84 = 2);
   CheckTransitions 0x13481a0: false until done, then the wall run tm +0x5c8(b4 ? 0x8013 : 0x13, 0, 0, 0.0), else
   the fall tm +0xb0(&zero3, 1, 0);
   OnExit 0x1348260: base, camera +0x3a8 0xf7bfc0(1), WallHunter 0xf5dfe0.
+- Oracle tests/wallrun/wallrun_rangedentry_oracle.cpp: every function above against the exe, 1,000,000 cases, 30 M
+  checks, 0 mismatches; 9 of 9 mutants caught (the transition's dot order needs its exact 0.25 gate cases).
 
 ## Wall probe object W = cache+0x290
 
