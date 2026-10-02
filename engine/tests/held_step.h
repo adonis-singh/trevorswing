@@ -75,6 +75,8 @@ inline std::set<uint64_t> g_missing;         // live pages
 inline std::set<uint64_t> g_extra;           // heap pages a run faulted in, zeroed
 inline std::set<uint64_t> g_opened;          // .data pages outside pre.bin a run faulted in, the dump's values
 inline std::set<uint64_t> g_unreadable;      // mapped pages the game could not read
+inline std::set<uint64_t> g_prePages;        // mapped pages of pre.bin, with the ones a run fetched into it
+inline std::function<void()> g_placed;       // the Call's placed, run again on each page a run fetches
 inline std::vector<uint8_t> g_dataPristine;  // .data of the mapped dump
 inline std::vector<std::pair<uint64_t, uint64_t>> g_serial;
 inline uint8_t* g_trace = nullptr;
@@ -180,6 +182,10 @@ inline void on_segv(int, siginfo_t* si, void* ctx) {
         g_opened.insert(page);
         if (g_fetchCtl.empty() || !fetchPage(page - g_exe.base + g_live, (uint8_t*)page))
             g_missing.insert(page - g_exe.base + g_live);
+        else {
+            g_prePages.insert(page);
+            if (g_placed) g_placed();
+        }
         return;
     }
     const uint64_t rip = uc->uc_mcontext.gregs[REG_RIP];
@@ -241,7 +247,6 @@ inline void on_trap(int, siginfo_t*, void* ctx) {
 // pre.bin into memory: heap pages at their addresses (mapped once), .data pages into the mapped image, both rebased;
 // the rest of .data as the dump has it and PROT_NONE (a run that reads it faults it in as missing).
 inline std::vector<std::pair<uint64_t, uint64_t>> g_heapRuns;
-inline std::set<uint64_t> g_prePages;  // mapped pages of pre.bin
 // a (mapped) is on a page of pre.bin: Call.placed may write it without the run counting a missing page
 inline bool inPre(uint64_t a) { return g_prePages.count(a & ~0xfffull); }
 // The CRT's WakeAllConditionVariable, a .data pointer it resolves at startup that _Init_thread_notify 0x241a6e8 calls
@@ -661,6 +666,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         heldEnter(&entry, g_exe.base + call.rva);
         if (traceOut) asm volatile("pushfq\n andq $-0x101, (%%rsp)\n popfq" ::: "cc", "memory");
     };
+    g_placed = call.placed;
     place(pre);
     const Memory unplaced = takeDown(pre);
     if (call.placed) call.placed();
