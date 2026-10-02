@@ -368,3 +368,27 @@ Fixes made while comparing:
   (bounds.md); the engine's untyped-prop rule is not yet replaced by it.
 - **gta-host's "hole" (x 105-140, y -845..-825):** inside the closed shell of dt1_12_0 (walls on four sides, roof
   72.6 m); no floor inside, as in GTA.
+
+## 2026-10-02 15:10 — MoVE evaluator (gta_mv_network), sync_strafe_armed
+
+- **Routing (f21e3c45, 23 sessions 239,530 checks / 192 mismatches, 17 sessions at 0):** the player's CMovePed is
+  the first mv_motionnet that takes a player pedmotion; a pedmotion helper is the player's between the player's
+  CMovePed taking it and taking another; outside that, a helper address is a task's again unless CTaskMotionPed code
+  (0x1910000-0x1920000) sends; a helper holds the network player it creates from the creation on; bindings are
+  deduplicated per (network player, creation).
+- **Clip set flags (b48aed06):** clip sets carry `moveNetworkFlags` (clip_sets.ymt); binding one sets them in the
+  network player, no code sends them (`UseAdditives` 0x34cb64ce is not in the binary). sync_strafe_armed 4904:
+  taskaimgunonfoot's `default` is bound to b89fc21d (flags 27523361 34cb64ce 3ae3c1c0 00b72577), so its breathing
+  machine 1d666d64 takes 8910050f -> b1f54320 (walk_additive_* x4, breathe_walking/running/stand_add); synchronizer
+  pre-phases match GTA from 4904. Whether a rebind clears the old set's flags is not observed yet.
+- **GTA's second pass:** while aiming (sync_strafe_armed 4905-5324) GTA runs every player synchronizer twice a frame,
+  the second pass at dt 0 after the tasks; outside it, new syncs start in a dt-0 pass only at 4786 and 4904. The
+  5325 onfoothuman insert (same code path as 4786, 0x19093c4) gets no dt-0 pass: its new syncs start at 5326 with
+  dt. Settling on every frame 4905-5324, or not at 5325, leaves the mismatches at 62-64; not the cause.
+- **5326 (first output mismatch, 70abe2b4):** GTA's new transition sync d5d4308 holds the new onfoothuman's 7 walk
+  targets plus the leaving strafing network's walk_bwd_-135 and moves walk (2.1 s) to 0.24684; ours (10 targets:
+  nodes 274/275/251 too, no walk_bwd) moves it to 0.6416, into its 70abe2b4 window. Open: the transition sync's
+  membership across a sub-network swap.
+- **Tools:** `mrftool clipsets` prints the flags; `gta_mv_network trace` prints every frame line; `mvsync_cmp.py`
+  pairs by clip duration (mvsync_rec names clips by duration) and skips GTA's second pass. Other armed peds' syncs
+  (d5d4a88/d5d3f88/d5d4988: stand_intro_turn0r, wstart_l_-90, unholster) stay in mvsync_rec's output.
