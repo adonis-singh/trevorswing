@@ -1733,8 +1733,16 @@ int test_lifecycle() {
       k.eq_u32(rb, ra, which ? "dir2 0xf5f170" : "dir 0xf5f140", i);
       k.eq_bytes(span_of(&ob, 12), span_of(&oa, 12), which ? "dir2 0xf5f170 out" : "dir 0xf5f140 out", i);
     }
+    for (Fan& f : a->fan) {
+      if (r.chance(70)) f.dir = {r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)};
+      if (r.chance(20)) f.minDist = 1e30f;
+    }
+    *b = *a;
+    const Vec3 dir = r.chance(90) ? Vec3{r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)} : Vec3{0.0f, 0.0f, 0.0f};
+    using Clear = MSABI float (*)(void*, const Vec3*);
+    k.eq_f32(hunter_clearance(*b, dir), ((Clear)RVA(0xf5f1a0))(a.get(), &dir), "clearance 0xf5f1a0", i);
   }
-  std::printf("hunter init: 2000 constructor, 2000 activation and 2000 getter cases\n");
+  std::printf("hunter init: 2000 constructor, 2000 activation, 2000 getter and 2000 clearance cases\n");
   return k.report();
 }
 

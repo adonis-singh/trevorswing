@@ -184,6 +184,10 @@ bool attach_test(WallHunter& h, World& w, AttachHit& out, const Vec3& dir, const
 bool hunter_dir(const WallHunter& h, Vec3& out);
 bool hunter_dir2(const WallHunter& h, Vec3& out);
 
+// 0xf5f1a0 (TransitionJumpDownFromLedge's clearance): minDist of the fan k < 7 whose dir has the largest dot with
+// `dir` (strictly above -1e30, first on ties); 1e30 when none.
+float hunter_clearance(const WallHunter& h, const Vec3& dir);
+
 // WallHunter::ImmediateWallCrawlAttachTest 0xf60c40(h, &point, &entity, &origin, &dir, range): one 0.25 m sweep
 // (preset 3 | 0x200) from origin - 0.2 dir to origin + range dir. True when its first hit has flag 0x200; only
 // then are `point` (the hit) and `entity` (World::entityKey) written.
