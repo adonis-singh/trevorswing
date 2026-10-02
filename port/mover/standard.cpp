@@ -1,5 +1,6 @@
 // MoverStandard frame functions (docs/re/mover.md).
 #include "msm2/mover.h"
+#include "msm2/stick.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -253,6 +254,83 @@ Vec3 Placement(const MoverStandard& m) {
     }
   }
   return t;
+}
+
+namespace {
+
+constexpr Quat kIdentity{0.0f, 0.0f, 0.0f, 1.0f};
+
+bool Differs(const Vec3& a, const Vec3& b) {
+  return fabs_bits(sf(a.x) - b.x) > kTiny || fabs_bits(sf(a.y) - b.y) > kTiny || fabs_bits(sf(a.z) - b.z) > kTiny;
+}
+
+Vec3 Flat(const Vec3& v) {
+  const sf mm = fmax_sse(fmax_sse(fabs_bits(sf(v.z)), kZero), fabs_bits(sf(v.x)));
+  if (!(mm > kZero)) return {v.x, 0.0f, v.z};
+  const sf k = kOne / mm;
+  const sf z = k * v.z, x = k * v.x;
+  const sf inv = kOne / sqrt_ss(z * z + x * x);
+  return {float(inv * x), 0.0f, float(inv * z)};
+}
+
+// 0x3512c80(m, a, b): the turn from a to b about world up, identity when either is within 0.995 of vertical.
+Quat YawTurn(const Vec3& a, const Vec3& b) {
+  const sf lim(FloatFromBits(0x3f7eb852));  // 0.995
+  if (fabs_bits(sf(a.y)) > lim || fabs_bits(sf(b.y)) > lim) return kIdentity;
+  return QuatFromTo(Flat(a), Flat(b));
+}
+
+Vec3 Goal(uint32_t mode, const MoverStandard& m) {
+  if (mode == 3) return {0.0f, 1.0f, 0.0f};
+  if (mode == 2) return m.refUp;
+  return m.surfaceNormal;
+}
+
+bool ZeroOrNan(float v) { return !(sf(v) < kZero) && !(sf(v) > kZero); }
+
+}  // namespace
+
+void Orient(MoverStandard& m, MoverWorld& w) {
+  m.turn = m.yawTurn = kIdentity;
+  if (m.flags2 & 0x1000) return;
+  const Mat4 xf = w.ActorXform();
+  const Vec3 fwd{xf.r[2].x, xf.r[2].y, xf.r[2].z};
+  if (m.upMode != 4) {
+    Quat q;
+    if (m.upMode <= 1 && w.RiderTurn(m.upMode == 1, &q)) {
+      m.refUp = Rotate(m.refUp, q);
+      m.surfaceNormal = Rotate(m.surfaceNormal, q);
+    }
+    const Vec3 g = Goal(m.upMode, m);
+    Vec3& r = m.refUp;
+    if (Differs(r, g)) {
+      sf ang(AngleBetween(r, g));
+      const Vec3 axis = !(ang >= sf(FloatFromBits(0x40437a14)))  // 175 deg
+                            ? Norm({float(sf(r.y) * g.z - sf(r.z) * g.y), float(sf(r.z) * g.x - sf(r.x) * g.z),
+                                    float(sf(r.x) * g.y - sf(r.y) * g.x)})
+                            : Norm(fwd);
+      const sf dt(w.Dt());
+      const bool snap = dt * sf(FloatFromBits(0x3d0efa35)) > ang;  // 2 deg
+      if (!snap) ang = sf(AngleSpringStep(0.0f, float(ang), &m.turnVel, m.turnC1, m.turnC2, m.turnMaxRate, float(dt)));
+      const sf d = (sf(axis.y) * r.y + sf(axis.x) * r.x) + sf(axis.z) * r.z;
+      if (fabs_bits(d) > sf(FloatFromBits(0x3f733333))) {  // 0.95
+        m.turn = QuatFromTo(r, g);
+        m.yawTurn = YawTurn(r, g);
+        r = Norm(g);
+      } else {
+        const Quat t = AxisAngle(axis, float(ang));
+        const Vec3 old = r;
+        r = Norm(snap ? g : Rotate(r, t));
+        m.turn = t;
+        m.yawTurn = YawTurn(old, r);
+      }
+    }
+  }
+  if (m.actorMode == 4) return;
+  const Vec3 g = Goal(m.actorMode, m);
+  if (!Differs({xf.r[1].x, xf.r[1].y, xf.r[1].z}, g)) return;
+  if (ZeroOrNan(g.x) && ZeroOrNan(g.y) && ZeroOrNan(g.z)) return;
+  w.SetActorRotation(stick::Orthonormalize(BasisFromDirY(g, Norm(fwd))));
 }
 
 void EndMove(MoverStandard& m) {

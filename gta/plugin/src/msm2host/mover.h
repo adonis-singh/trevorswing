@@ -18,14 +18,17 @@ public:
     msm2::mover::MoverStandard* mover = nullptr;
     HostSurfaces* surfaces = nullptr;  // the +0x740 rider, its vehicles already updated for this frame
     msm2::mover::GroundProc proc{};
-    Mat4 actor{};  // hero transform this frame, rows X, Y, Z, position; step() moves the position to the placement
+    // Hero transform this frame, rows X, Y, Z, position; step() moves the position to the placement and turns the up
+    // axis by vf24.
+    Mat4 actor{};
 
     // One frame for the hero moving from the mover position to the actor position, with the states' queued move
     // `move` (+0x2bc, over dt): the rider step of vf25 0x350fb60 on last frame's ground (MoveSubmit 0x3515f60 ->
     // vf20 runs it after the states and before the mover job, dev/vf25-order-1), the move is queued (target =
     // actor position, probes issued from it by vf13), then the mover job: collect, ground state, placement (the
-    // actor's new position), move end, publish, snapshot. The recorded ground point lies under the frame's own
-    // target (868 of 868 grounded falls_landings frames), so the probes are read in the frame they are issued in.
+    // actor's new position), orientation (vf24: the reference up and the actor's up axis), move end, publish,
+    // snapshot. The recorded ground point lies under the frame's own target (868 of 868 grounded falls_landings
+    // frames), so the probes are read in the frame they are issued in.
     // The mover ends at the placed actor position. The states' motion holds all of the move, so the queued
     // position +0x11c (MSM2 adds the states' moves, vf22's gravity and vf27's rider motion to it) is the actor
     // position less the ground offset and lift.
@@ -79,6 +82,9 @@ public:
     Vec3 ActorPosition() override { return {actor.r[3].x, actor.r[3].y, actor.r[3].z}; }
     Vec3 Velocity() override { return surfaces->displacement(); }
     uint32_t FrameId() override { return frame_; }
+    bool RiderTurn(bool any, msm2::Quat* q) override;
+    // The hero entity's scale is 1.
+    void SetActorRotation(const msm2::Mat3& r) override;
 
 private:
     static constexpr uint32_t kSlots = 32;  // 10 probes a frame

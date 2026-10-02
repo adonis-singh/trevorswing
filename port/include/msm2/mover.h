@@ -163,10 +163,20 @@ struct MoverStandard {
   float stepB;          // +0x5dc lowest ground counted as standing
   float maxSlope;       // +0x5e0 radians
   float f5e4;
-  uint8_t pad5e8[0x18];
+  float turnC1;         // +0x5e8 spring constants of the reference up's turn (vf24)
+  float turnC2;         // +0x5ec
+  float turnMaxRate;    // +0x5f0
+  uint8_t pad5f4[0xc];
   Vec3 surfaceNormal;   // +0x600
   Vec3 refUp;           // +0x60c reference up
-  uint8_t pad618[0x1c];
+  float turnVel;        // +0x618 angular speed of the reference up's turn
+  uint8_t pad61c[8];
+  // What the reference up turns toward (vf24): 0 and 1 the surface normal, carried along by the rider's turn (1
+  // always, 0 when the surface allows it), 2 itself, 3 world up, 4 no turn.
+  uint32_t upMode;      // +0x624
+  // What the actor's up axis turns toward: 2 the reference up, 3 world up, 4 no turn, else the surface normal.
+  uint32_t actorMode;   // +0x628
+  uint8_t pad62c[8];
   uint32_t constraint;  // +0x634 handle of a component that adjusts the placed actor position (vf10), 0 for the hero
   uint8_t pad638[0x68];
   Vec3 smoothTarget;    // +0x6a0 target with its height above the ground eased out
@@ -191,7 +201,9 @@ struct MoverStandard {
   int8_t mode;          // +0x716 0 standing, 1 unstandable contact, 2 airborne
   int8_t skipMaterial;  // +0x717 ground material that is never standing, -1 none
   float vyLimit;        // +0x718
-  uint8_t pad71c[0x29];
+  Quat turn;            // +0x71c the reference up's turn this frame
+  Quat yawTurn;         // +0x72c its part about world up
+  uint8_t pad73c[9];
   uint8_t f745;
   uint8_t pad746[0x2e];
   uint32_t follower;    // +0x774 handle of a component told the placed position (vf11), 0 for the hero
@@ -209,7 +221,10 @@ static_assert(sizeof(MoverStandard) == 0x780 && offsetof(MoverStandard, ground) 
               offsetof(MoverStandard, f745) == 0x745 && offsetof(MoverStandard, settleCap) == 0x14c &&
               offsetof(MoverStandard, contactMaterial) == 0x18c && offsetof(MoverStandard, recordC) == 0x27c &&
               offsetof(MoverStandard, pubSides) == 0x310 && offsetof(MoverStandard, pubPart) == 0x430 &&
-              offsetof(MoverStandard, pubSteep) == 0x462);
+              offsetof(MoverStandard, pubSteep) == 0x462 && offsetof(MoverStandard, turnC1) == 0x5e8 &&
+              offsetof(MoverStandard, turnVel) == 0x618 && offsetof(MoverStandard, actorMode) == 0x628 &&
+              offsetof(MoverStandard, constraint) == 0x634 && offsetof(MoverStandard, turn) == 0x71c &&
+              offsetof(MoverStandard, yawTurn) == 0x72c);
 
 struct MoverWorld {
   virtual Mat4 ActorXform() = 0;         // 0x3967b0(proc +0x10)
@@ -273,6 +288,11 @@ struct MoverWorld {
   virtual Vec3 ActorPosition() = 0;  // 0x378800(mover +0x10)
   virtual Vec3 Velocity() = 0;       // 0x3534250 of the +0x740 component (0x29bd7b0); zero without one
   virtual uint32_t FrameId() = 0;    // .data 0xc10e6f4
+  // The +0x740 component (0x29bd7b0) and its surface (0x29bd7b0 of component +0x8c), when the surface's byte +0x21b
+  // is set or `any`: the component's turn this frame 0x35342e0 = QuatMul(+0x70, +0x54). False otherwise.
+  virtual bool RiderTurn(bool any, Quat* q) = 0;
+  // 0x2cf6900([[mover +0x10]], rows): the actor entity's rotation (rows scaled by its +0x70 scale), when it exists.
+  virtual void SetActorRotation(const Mat3& r) = 0;
 };
 
 // vf10 0x3529830(proc, async).
@@ -291,6 +311,10 @@ void GroundState(MoverStandard& m, MoverWorld& w);
 // vf19 0x350f070 (not airborne, no +0x77c 0xc0); else the ground point when +0x77c bit 17 and the target is below it
 // along refUp, or bit 28 and the frame crossed it along up; else the target.
 Vec3 Placement(const MoverStandard& m);
+// MoverStandard vf24 0x350f4c0 (apply move, after the placement): the reference up turns toward its goal (upMode)
+// on an angle spring, snapping within 2 deg/s * dt, and the turn goes to +0x71c (+0x72c its yaw); then the actor's
+// up axis is set to its goal (actorMode), keeping its forward. Nothing with +0x77c 0x1000.
+void Orient(MoverStandard& m, MoverWorld& w);
 
 // MoverStandard vf23 0x350f490: vyLimit = 0 unless off the ground (contact time < 0) without +0x77c bits 0x30.
 void EndMove(MoverStandard& m);

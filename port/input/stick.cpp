@@ -71,10 +71,12 @@ float SnapAngle(float a, float power, uint32_t n, float offset) {
 
 Mat3 Orthonormalize(const Mat3& m) {
   const Vec3 &r0 = m.r[0], &r1 = m.r[1], &r2 = m.r[2];
-  Vec3 a = Norm({r1.y * r2.z - r1.z * r2.y, r1.z * r2.x - r1.x * r2.z, r1.x * r2.y - r1.y * r2.x});
-  if (!((a.y * r0.y + a.x * r0.x) + a.z * r0.z >= 0.0f)) a = -a;
-  Vec3 b = Norm({r1.z * a.y - r1.y * a.z, r1.x * a.z - r1.z * a.x, r1.y * a.x - r1.x * a.y});
-  if (!((b.x * r2.x + b.y * r2.y) + b.z * r2.z >= 0.0f)) b = -b;
+  Vec3 a = Norm({float(sf(r1.y) * r2.z - sf(r1.z) * r2.y), float(sf(r1.z) * r2.x - sf(r1.x) * r2.z),
+                 float(sf(r1.x) * r2.y - sf(r1.y) * r2.x)});
+  if (!((sf(a.y) * r0.y + sf(a.x) * r0.x) + sf(a.z) * r0.z >= sf(0.0f))) a = -a;
+  Vec3 b = Norm({float(sf(r1.z) * a.y - sf(r1.y) * a.z), float(sf(r1.x) * a.z - sf(r1.z) * a.x),
+                 float(sf(r1.y) * a.x - sf(r1.x) * a.y)});
+  if (!((sf(b.x) * r2.x + sf(b.y) * r2.y) + sf(b.z) * r2.z >= sf(0.0f))) b = -b;
   return {a, Norm(r1), b};
 }
 

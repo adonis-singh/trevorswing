@@ -122,7 +122,13 @@ int main(int argc, char** argv) {
                 chk.eq_f32((&m.actorDelta.x)[a], (&want.actorDelta.x)[a], "actor delta +0x2d4", f);
                 chk.eq_f32((&m.pubPoint.x)[a], (&want.pubPoint.x)[a], "published point +0x37c", f);
                 chk.eq_f32((&m.position.x)[a], (&want.position.x)[a], "position +0x110", f);
+                chk.eq_f32((&m.refUp.x)[a], (&want.refUp.x)[a], "reference up +0x60c", f);
             }
+            for (int a = 0; a < 4; a++) {
+                chk.eq_f32((&m.turn.x)[a], (&want.turn.x)[a], "turn +0x71c", f);
+                chk.eq_f32((&m.yawTurn.x)[a], (&want.yawTurn.x)[a], "yaw turn +0x72c", f);
+            }
+            chk.eq_f32(m.turnVel, want.turnVel, "turn speed +0x618", f);
             chk.eq_u32(uint32_t(m.pubMode), uint32_t(want.pubMode), "published mode +0x45c", f);
             chk.eq_u32(m.pubFound, want.pubFound, "published found +0x45f", f);
             chk.eq_u32(m.pubSteep, want.pubSteep, "published steep +0x462", f);

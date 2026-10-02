@@ -53,6 +53,18 @@ void HostMover::PathRelease() { std::abort(); }
 bool HostMover::Platform(uint32_t) { std::abort(); }
 bool HostMover::PlatformFind(uint64_t, const Vec3&, const Vec3&, uint8_t*, int16_t*, uint32_t*) { std::abort(); }
 
+bool HostMover::RiderTurn(bool any, msm2::Quat* q) {
+    const msm2::surface::Rider& r = surfaces->rider();
+    const msm2::surface::MovingSurface* s = surfaces->Resolve(r.surface);
+    if (!s || !(s->updateRiderGravity || any)) return false;
+    *q = msm2::surface::QuatMul(r.orient, r.rotDelta);
+    return true;
+}
+
+void HostMover::SetActorRotation(const msm2::Mat3& r) {
+    for (int i = 0; i < 3; ++i) actor.r[i] = {r.r[i].x, r.r[i].y, r.r[i].z, actor.r[i].w};
+}
+
 void HostMover::moveBox(const Vec3& to) {
     mv::MoverStandard& m = *mover;
     const Vec3 d = {to.x - m.position.x, to.y - m.position.y, to.z - m.position.z};
@@ -98,6 +110,7 @@ void HostMover::job() {
     mv::GroundState(m, *this);
     const Vec3 placed = mv::Placement(m);
     actor.r[3] = {placed.x, placed.y, placed.z, 1.0f};
+    mv::Orient(m, *this);
     mv::EndMove(m);
     mv::Publish(m, *this);
     m.flags2 &= ~3u;

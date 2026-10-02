@@ -29,7 +29,9 @@ struct MovingSurface {
   uint32_t nRiders;        // +0x1e4
   uint8_t pad1e8[0x30];
   uint8_t flags;           // +0x218 bit 1 attached only, 2 if over, 3 in jumps, 4 momentum, 5 follow mode
-  uint8_t pad219[7];
+  uint8_t pad219[2];
+  uint8_t updateRiderGravity;  // +0x21b MovingSurfacePrius UpdateRiderGravity (+0x28, set in 0x352e24c)
+  uint8_t pad21c[4];
 };
 static_assert(offsetof(MovingSurface, handle) == 0x1c && offsetof(MovingSurface, followRot) == 0x114 &&
               offsetof(MovingSurface, prevCentre) == 0x134 && offsetof(MovingSurface, centre) == 0x160 &&
