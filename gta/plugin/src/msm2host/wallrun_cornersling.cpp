@@ -7,7 +7,7 @@
 #include <string>
 
 #include "coords.h"
-#include "msm2/anim_facing.h"
+#include "graph_facing.h"
 #include "msm2/animgraph.h"
 #include "ported.h"
 
@@ -42,29 +42,6 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
     bool requested = false;
     bool on = false;
     bool scheduled = false;  // the driver's camera batch, until its Unschedule
-
-    // 0x28c8f30's graph reads on the host graph's layer 0.
-    struct FacingW final : msm2::anim::FacingWorld {
-        Impl& m;
-        msm2::anim::ClipClock clock{};
-        explicit FacingW(Impl& i) : m(i) {}
-        Mat4 ActorMatrix() override { return m.f().hero; }
-        Mat4 ActorTransform() override { return m.f().hero; }
-        float Dt() override { return m.f().dt; }
-        const msm2::anim::ClipClock* Clip() override {
-            const ag::Instance* c = m.graph.Current(0);
-            if (!c) return nullptr;
-            clock = {c->prevPhase, c->phase, c->duration};
-            return &clock;
-        }
-        bool RootHold() override { return false; }  // STAND-IN: graph +0x48 bit 1 is not in the graph port
-        msm2::Quat ClipRoot(float t0, float t1) override {
-            const ag::Instance* c = m.graph.Current(0);
-            return c ? m.anim.rootMotion(*c, t0, t1).q : msm2::Quat{0, 0, 0, 1};
-        }
-        msm2::Quat RootToEnd() override { unreachable("0x28ccbe0 without the graph +0x48 hold"); }
-        msm2::Quat FrameRoot() override { return m.anim.frameRoot(m.clip()).q; }
-    } facing{*this};
 
     Impl(SwingAnim& a, const WallRunTuning& tuning) : anim(a), graph(a.heroGraph()), t(tuning) {}
 
@@ -132,7 +109,8 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
     const Mat4* ActorMatrix() override { return &f().hero; }
     Vec3 GraphVelocity() override { return anim.frameRoot(clip()).t; }
     uint8_t Facing(Vec3* fwd, const wr::FacingRequest& r) override {
-        return msm2::anim::RequestFacing(r, fwd, facing);
+        GraphFacing w{anim, graph, f().hero, f().dt};
+        return msm2::anim::RequestFacing(r, fwd, w);
     }
     void Move(const Vec3& disp, const Vec3& fwd, uint8_t) override { h->MoverMove(disp, fwd); }
     void BaseExit() override {}

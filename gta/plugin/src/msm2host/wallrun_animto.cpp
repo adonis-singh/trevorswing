@@ -8,6 +8,7 @@
 #include <string>
 
 #include "coords.h"
+#include "graph_facing.h"
 #include "msm2/animgraph.h"
 #include "ported.h"
 
@@ -106,7 +107,10 @@ struct HostWallRunAnimTo::Impl final : wr::WallRunAnimToTransitionCalls,
         return {0, r.q, r.t};
     }
     Vec3 FrameDelta() override { return anim.frameRoot(clip()).t; }
-    bool Facing(Vec3*, const Vec3&) override { return false; }  // STAND-IN: the facing request 0x28c8f30 declines
+    bool Facing(Vec3* fwd, const Vec3& dir) override {
+        GraphFacing w{anim, graph, f().hero, f().dt};
+        return msm2::anim::RequestFacing({dir, 100000.0f, 0.0f, 1e30f, 0, 1, 1}, fwd, w);
+    }
     // The clip is the probe instance (it lives until the next Graph::Advance).
     const void* ClipFind(uint32_t a) override { return &graph.Probe(a); }
     float ClipLength(const void* c) override { return instance(c).duration; }
