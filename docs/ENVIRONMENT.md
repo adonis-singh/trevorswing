@@ -45,6 +45,9 @@ Ghidra (`ghidra`, headless analyzer included), dotnet, cmake, clang, g++, `x86_6
 (for building Windows DLLs), ffmpeg, xdotool, imagemagick, python3 with evdev, innoextract, clamav,
 xvfb-run. More via `sudo pacman -S` is allowed.
 
+Deleting: in zsh, `rm` is the user's function that moves files to `~/.local/share/Trash` (`~/.local/bin/rm-to-trash`),
+so it frees no space. Delete repo data with `command rm` (or from bash/python). The trash is the user's; do not empty it.
+
 dxil-spirv (github.com/HansKristian-Work/dxil-spirv, built in `~/Games/tools/dxil-spirv/build`) translates D3D12
 shaders to SPIR-V: engine/tools/shaders/decompile.py uses its CLI for GTA's shaders, and tests/render links its C
 API (`libdxil-spirv-c-shared.so`) to run MSM2's own programs as the oracle for ported MSM2 shaders.
