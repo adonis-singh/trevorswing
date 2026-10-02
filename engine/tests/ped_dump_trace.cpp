@@ -20,6 +20,7 @@
 #include <dlfcn.h>
 #include <csignal>
 #include <set>
+#include <sys/time.h>
 #include <ucontext.h>
 
 #include "gta_dump.h"
@@ -111,10 +112,15 @@ void on_fpe(int, siginfo_t*, void* ctx) {
     siglongjmp(g_callJmp, 1);
 }
 
-// A call running longer than kCallSeconds (kTraceCallSeconds single-stepped) ends as a fault at the instruction it
-// was on, address kHangAddr.
-constexpr unsigned kCallSeconds = 2, kTraceCallSeconds = 30;
+// A call running longer than kCallMs (kTraceCallMs single-stepped) ends as a fault at the instruction it was on,
+// address kHangAddr. Native calls take microseconds; a list made circular by pages from different times (the index
+// chain at +0x18 walked by 0x1ec60ba) spins until the timer.
+constexpr unsigned kCallMs = 100, kTraceCallMs = 30000;
 constexpr uint64_t kHangAddr = 0xdead;
+void hangAfter(unsigned ms) {
+    itimerval t{{0, 0}, {ms / 1000, (ms % 1000) * 1000}};
+    setitimer(ITIMER_REAL, &t, nullptr);
+}
 void on_alarm(int, siginfo_t*, void* ctx) {
     g_faultRip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
     g_faultAddr = kHangAddr;
@@ -460,7 +466,7 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
         std::memcpy(a.xmmHi, r.xmm[4], sizeof a.xmmHi);
         const uint32_t seedBefore = wineRandSeed();
         bool ok = sigsetjmp(g_callJmp, 1) == 0;
-        if (ok) alarm(kCallSeconds), invoke(&a), alarm(0);
+        if (ok) hangAfter(kCallMs), invoke(&a), hangAfter(0);
         const uint32_t seedWant = wineRandSeed();
         crtRandSeed = seedBefore;
         auto want = ok ? capture(m.runs, snapData) : decltype(capture(m.runs, snapData)){};
@@ -476,14 +482,14 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
         int code = sigsetjmp(g_callJmp, 1);
         const std::string& h = c.hook->name;
         bool post = h != "pp_process";
-        if (code == 0) alarm(kCallSeconds);
+        if (code == 0) hangAfter(kCallMs);
         if (code == 0 && h == "pp_post") tse::pedphys::postPhysics(freshStack(), r.rcx, r.rdx, r.r8);
         if (code == 0 && h == "pp_ground") tse::pedphys::groundUpdate(freshStack(), r.rcx, r.rdx);
         if (code == 0 && h == "pp_impacts") tse::pedphys::impacts(freshStack(), r.rcx, r.rdx);
         if (code == 0 && h == "nf_pair") tse::pedphys::narrowPair(freshStack(), r.rdx);
         if (code == 0 && h == "pp_mover") tse::pedphys::mover(freshStack(), r.rcx, dt);
         if (code == 0 && !post) al = tse::pedphys::processPhysics(freshStack(), r.rcx, dt, r.r8, r.r9);
-        alarm(0);
+        hangAfter(0);
         auto got = code == 0 ? capture(m.runs, snapData) : decltype(capture(m.runs, snapData)){};
         tearDown();
         if (code != 0) {
@@ -784,7 +790,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const c
         }
         int code = sigsetjmp(g_callJmp, 1);
         if (code == 0) {
-            alarm(original ? kTraceCallSeconds : kCallSeconds);
+            hangAfter(original ? kTraceCallMs : kCallMs);
             if (h == "pj_vel") {
                 counter = 0, index = 0, array = r.rcx, outFlag = 0;
                 auto jb = job->pre_dump("job");
@@ -806,11 +812,11 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const c
             else if (h == "pp_ground") tse::pedphys::groundUpdate(freshStack(), r.rcx, r.rdx);
             else if (h == "pp_impacts") tse::pedphys::impacts(freshStack(), r.rcx, r.rdx);
             else tse::pedphys::colliderJob((uint64_t)jobCopy);
-            alarm(0);
+            hangAfter(0);
             if (!original) wineRandSeed() = crtRandSeed;
             ran[h]++;
         } else {
-            alarm(0);
+            hangAfter(0);
             char k[160];
             Dl_info dl{};
             if (code == 1 && !in_image(g_faultRip)) dladdr((void*)g_faultRip, &dl);
@@ -1010,9 +1016,9 @@ int main(int argc, char** argv) {
         std::memcpy(a.xmmHi, r.xmm[4], sizeof a.xmmHi);
         g_prev = 0;
         if (sigsetjmp(g_callJmp, 1) == 0) {
-            alarm(traceOut ? kTraceCallSeconds : kCallSeconds);
+            hangAfter(traceOut ? kTraceCallMs : kCallMs);
             invoke(&a);
-            alarm(0);
+            hangAfter(0);
             ran++;
             if (c.post)
                 for (auto* d : memory_dumps(*c.post)) {
