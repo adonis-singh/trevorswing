@@ -320,3 +320,9 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   item rdx is in .data (0x4440860): the replays rebase register arguments into the image (first run: fault at
   0xf79a7b). Steer/throttle at entry vs after, e.g. 0.1121/0.0330 -> 0.1389/0.0359 (seq 71743). Original vs
   recording 9/0, --twice 3/0, --lifted 3/0, engine memory 3/0 x3.
+- 19:00 traffic_19 (all six hooks; its held population calls created no car) reached paths no trace had:
+  ped_population 0xd6b2f5, veh_create 0x1395f5, veh_ai 0xcd527e -> 0xfb5760, and ped_ai 0x194a870 calls modff
+  (lift.py CRT modff -> liftModff, musl's, against the replay's Wine ucrtbase). Re-lifted with the traffic_19
+  traces: veh_population 36/0, 3/0, 3/0, engine 12/0 x3; ped_population 21/0, 3/0, 3/0, engine 7/0 x3; ped_ai
+  6/0, 3/0, 3/0, engine 2/0 x3 (23,741 instructions); veh_controls 9/0, 3/0, 3/0, engine 3/0 x3; veh_create
+  --twice 3/0, --lifted 3/0; veh_ai --lifted 385/0. traffic_17 stays for the population with creation.
