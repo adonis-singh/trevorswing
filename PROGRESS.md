@@ -396,3 +396,21 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   port/state/direction_tag.cpp: state_direction_oracle 1M cases, 0 mismatches, 32 of 33 mutations fail;
   both AirDodge oracles now run it from the exe. Not yet: JumpDodge, SplineDodge, recorded tests (harness
   hooks), hosting.
+
+## 2026-10-02 05:30 (lead) JumpDodge and the ledge-drop states ported; dodge scope settled
+- HeroStateJumpDodge fully ported (driver, motion as air_motion.cpp's `jd` branch, vf28 land request, processor
+  and the north/south direction tag 0x119ef80): state_jump_dodge_oracle 1M cases x 20 functions, 100M checks;
+  state_jump_dodge_proc_oracle 14M checks; both 0 mismatches; mutations 32/32, 48/49, 9/9, 54/55 (survivors
+  equivalent). No recorded session enters JumpDodge yet.
+- Dodge scope (PENDING 124): JumpDodgeLand derives from the ground Idle state, so it is the handover to GTA;
+  SplineDodge needs a tracker target, which the host never sets. Hosting any dodge needs HeroDodgeManager,
+  whose update is >2,000 instructions of combat code; not started, the dodges stay unhosted.
+- The ledge-drop states that swing_jump_chain reaches: HeroStateJumpDismount (state_jump_dismount_oracle 15M
+  checks, mutations 25/28) and HeroStateParkourPivotToDismountJump (state_pivot_dismount_oracle 20M checks,
+  mutations 29/30), 0 mismatches, survivors equivalent. swing-host hosts both behind TransitionJumpDownFromLedge.
+- Others since 03:45 (their RESULT posts): test set testset.1002-0256, 26 sessions all passing their state
+  checks (msm2-harness); point launch batch B and OnExit ported and hosted (launch-port); free run hosted
+  (attach-port 7f62e68f) and Jump type 2 tuning (6aed9952, air_host 90,948/0); MovingSurface ported and hosted
+  (zip-port); body processor vf10/vf16 ported (perch-issue); wall-run top mount ported (swing-port); the host
+  uses the port's velocity (swing-host). Feel: rt140 side-by-side 045202 not READY (root turn 77 deg at a clip
+  switch); demo23's root flips come from the blend-in after a swing kick, not clip data (gta-host clipflip).
