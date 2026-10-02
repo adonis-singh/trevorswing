@@ -258,3 +258,18 @@
   over 0-420), GTA's 16.7; per second the jump matches (swing-host 01:33). Corrected on the board 01:30.
 - Pads now carry the MSM2 frame time per row (8th column, `_dt.csv` cache); swing-host steps the host with it.
 - capture.py GPU convert merged (fb7164d3), csv lines = mkv packets (835) on vkcube.
+
+## 2026-10-02 02:40 — dt-stepped host (sbs-20261002-021649, plugin 1477893b)
+
+- swing-host: keepTasks fix 783ca41a (T-pose) and the dt step 7369788e. Render: capture check is now video frames
+  over the window's span >= 95% of rows (021649 corners_turns 600/600; 232441 273/600 refused), the row-to-frame
+  phase is picked within +-8 ms for the fewest repeats (repeats came in repeat+skip pairs: presentation jitter at a
+  frame boundary); host traversal speed is over the pad's MSM2 dt.
+- rt140: Jump 93/93 (13.2/13.2), Fall 114/115 (7.9/8.4), height within 0.2 m to 140. Trevor's air travel turns
+  from 241.9 to 258.1 by row 105 (camera 268.7, stick 23.1 deg right -> ~245.6; Peter holds 241.9), so 2 m off at
+  the RT and wall_run 140 vs Swing 141. Posted to swing-host.
+- Checks: anim 281/295, 220/230, 254/269, 422/441 (pass); root yaw step 131 / 15 / 136 / 111 deg (high_swings
+  passes all checks, but its recording does not swing at the RT); fall lines start outside falls (370, 489, 543);
+  swing_jump_chain screams on the ground over rows 0-92 (carried over from corners_turns). Sheets: Trevor animated.
+- Fault: `git stash` is shared by all worktrees; with nothing to stash, `stash pop` applied another agent's stash
+  (kept, since it conflicted). Reset my worktree; never use stash in a worktree.
