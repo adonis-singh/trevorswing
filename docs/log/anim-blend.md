@@ -361,7 +361,7 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   ones; the job's successor [job+0x50] only has its count lowered. 06:43 captures (gta_held_step now freezes the game
   while it holds): idle / walk / run 12,336 / 28,775 / 17,379 words written, 0 differences. The frozen post.bin has
   none of the commands run (pending counts 1 and 2), so `--job` (submit = ret) compares the job alone with the game:
-  787 / 2,502 / 1,152 words, 0 differences, nothing left out (held_step `Call::handedOff` gone, `compareGame`).
+  787 / 2,502 / 1,152 words, 0 differences, nothing left out (held_step `Call::compareGame` false for the chain).
 - The walk block (24 commands): copy of an external frame through a map into slot A (the frame node, type 9),
   the network (samples of the active crClip's animations, invalidates for the disabled clip nodes, the N-way 0xd's
   pairwise blends), two Expression nodes (type 0x13: captures, then the expression command), fillInvalid A <- network,
