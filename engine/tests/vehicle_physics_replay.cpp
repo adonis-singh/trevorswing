@@ -85,7 +85,12 @@ const std::map<uint64_t, Port> kPorts = {
        tse::veh::processPhysics(rsp, r.rcx, dt, r.r8, r.r9, g_port_jobs);
      }},
     {0xea58a0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::wheelContact(rsp, r.rcx, r.rdx, r.r8, r.r9); }},
-    {0xdbbf90, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::processControl(rsp, r.rcx, g_port_jobs); }},
+    {0xdbbf90,
+     [](uint64_t rsp, const ts::Regs& r, uint64_t) {
+       float dt;
+       std::memcpy(&dt, r.xmm[2], 4);
+       tse::veh::processControl(rsp, r.rcx, r.rdx, dt, g_port_jobs);
+     }},
     {0xe0ad80, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::writeBackMatrix(rsp, r.rcx, r.rdx, r.r8, r.r9); }},
     {0xdf1920, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::automobileVf378(rsp, r.rcx, r.rdx, r.r8, r.r9); }},
     {0x10768f0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::colliderVelocity(rsp, r.rcx, r.rdx); }},

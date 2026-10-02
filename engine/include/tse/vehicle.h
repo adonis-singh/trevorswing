@@ -69,10 +69,11 @@ void probeConsume(uint64_t rsp, uint64_t wheel, uint64_t results, uint64_t colli
 // Translated where the recordings executed (liftUnreached elsewhere).
 void processPhysics(uint64_t rsp, uint64_t vehicle, float dt, uint64_t canPostpone, uint64_t timeslice, std::vector<uint64_t>& jobs);
 
-// 0xdbbf90 CAutomobile::ProcessControl(vehicle), once per frame before the physics slices: the AI step 0xdd2140
-// (tse::traffic::VehicleAIStep; the player's drive task sets the steer +0x9dc), then veh +0x8, +0x988, +0x9d4.
+// 0xdbbf90 CAutomobile::ProcessControl(vehicle, flag dl, xmm2), once per frame before the physics slices: the AI step
+// 0xdd2140 (tse::traffic::VehicleAIStep(vehicle, flag, xmm2); the player's drive task sets the steer +0x9dc), then
+// veh +0x8, +0x988, +0x9d4. xmm2 is also stored in the record 0xdd4b10 appends to the .data list 0x4445198 (+0x10).
 // Translated where the recordings executed (liftUnreached elsewhere).
-void processControl(uint64_t rsp, uint64_t vehicle, std::vector<uint64_t>& jobs);
+void processControl(uint64_t rsp, uint64_t vehicle, uint64_t flag, float xmm2, std::vector<uint64_t>& jobs);
 
 // 0xea58a0 wheel contact(wheel, contact 0x40, shape-test results, matrix 0x60), per wheel from the simulator's
 // collision step 0xdc2340: ground contact, material flags (+0x20a) and compression (+0x160).

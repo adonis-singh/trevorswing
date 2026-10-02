@@ -78,8 +78,8 @@ target_compile_definitions(tse_compose_job_replay PRIVATE TSE_LIFT_REPLAY
 target_link_libraries(tse_compose_job_replay tsrec tse_winemath)
 target_include_directories(tse_compose_job_replay PRIVATE include)
 
-add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/probe.cpp src/vehicle/physics.cpp src/vehicle/model.cpp)
-target_link_libraries(tse_vehicle PUBLIC tse_core tse_winemath tse_traffic msm2port)
+add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/physics.cpp src/vehicle/model.cpp)
+target_link_libraries(tse_vehicle PUBLIC tse_core tse_winemath tse_traffic tse_simulator msm2port)
 # Vehicle physics vs GTA5_Enhanced's code: vehicle.spec recordings replayed on the mapped dump (original,
 # translation, step loop).
 add_executable(tse_vehphys_replay tests/vehicle_physics_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)

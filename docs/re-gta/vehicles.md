@@ -116,11 +116,13 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
 
 - Translated with lift.py along the instructions the recordings executed (lift.py --executed, liftUnreached
   elsewhere; exec sets data/scratch/engine-vehicle/exec_<rva>.txt, the union of tse_vehphys_replay --trace per call
-  and --loop --hook H --trace on each recording): engine/tools/vehicle/lift_physics.sh (ProcessPhysics 0xdb8a00
-  processPhysics, wheel contact 0xea58a0 wheelContact, vf +0x370 0xe0ad80 writeBackMatrix, vf +0x378 0xdf1920
-  automobileVf378, collider job 0x1077ec0 colliderJob, its velocity update 0x10768f0 colliderVelocity, simulator
-  last matrix 0x10767e0 colliderLastMatrix), lift_probe.sh (probes 0xddd050/0xddd700 probePrep/probeConsume),
-  lift_integrator.sh (integrator job 0xf27cf0 integrateJob, whole call tree). All read the image's .data and take
+  and --loop --hook H --trace on each recording): engine/tools/vehicle/lift_physics.sh, one translation with an
+  entry per function (each callee once): ProcessPhysics 0xdb8a00 processPhysics, ProcessControl 0xdbbf90
+  processControl (its AI step 0xdd2140 is tse::traffic::VehicleAIStep), probes 0xddd050/0xddd700
+  probePrep/probeConsume, wheel contact 0xea58a0 wheelContact, vf +0x370 0xe0ad80 writeBackMatrix, vf +0x378
+  0xdf1920 automobileVf378; the collider job 0x1077ec0 colliderJob, its velocity update 0x10768f0 colliderVelocity and
+  the simulator's last matrix 0x10767e0 colliderLastMatrix call the simulator translation's exports (lift.py
+  --extern, engine/src/physics/simulator). lift_integrator.sh: integrator job 0xf27cf0 integrateJob, whole call tree. All read the image's .data and take
   the caller's rsp (lift.py --rsp-arg: the caller owns the stack, 0x10000 below, 0x30 above). Bindings: sub-handling
   GetType through tse::veh::subHandlingType, CRT imports through port/math (Wine), bsearch at 0x1ea85b1
   (0x1ea8580: a .data table {u8 valid, entries*, u16 count} of 16-byte {u32 hash, ..., ptr} entries sorted
