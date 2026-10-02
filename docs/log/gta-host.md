@@ -119,3 +119,11 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
   157-175 (3768 vs release 0-0.04). The shortest-arc blend switches sides when the difference crosses 180: one ~175 jump.
 - Ped heading stays 200 through both kicks (host.cpp sets heading from o.forward only), so a kick's spin stays in the
   root and the next clip starts ~180 deg off. Probe: data/scratch/gta-host/clip_flip.py.
+
+## 10-02 06:25 engine vs GTA, rt140 (row 156)
+- Today's tse_game on sbs-20261002-045202: equal to frame 92, split after the jump at 93 (engine 1 m, back on the roof at 140).
+  Causes, all in the pipeline: no takeoff seed (the GTA side runs swing_enter_jump 93), 1/60 steps instead of the pad's
+  MSM2 dt, the ped stepped from (o.pos - obs.pos)/dt instead of Host's o.pos/o.vel, and the stand-in camera along the ped
+  heading (67.5) where GTA's was at 83.7 (16 deg turns the camera-relative air stick).
+- d25f7029: --enter-jump ROW HEX, --camera RX RZ (GTA's camera on the frame before the hand-over), pad dt, Host placement.
+  pivot_diff_m 0 to 120, 0.04 at 150, 1.09 at 210, 3.4 at 300, 1.66 at 390; camera_eye_diff 0.22-2.7 m after the hand-over.
