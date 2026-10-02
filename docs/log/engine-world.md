@@ -468,3 +468,20 @@ Fixes made while comparing:
   100 where the original faulted.
 - Use after GOAL 20:25: the player's ground movement is MSM2's, so these serve GTA's ambient peds and the host's
   Trevor. FSMs (0x1908ef0, 0x1911e30) and tl_pre (0x1908690) are not lifted.
+
+## 2026-10-02 21:45: row 14, MSM2 cloth located
+
+- Cloth data: model section 0xEFD92E68 holds a Havok TAG0 tagfile (SDKV 20200200; DATA, TYPE {TPTR, TST1, TNA1,
+  FST1, TBDY, THSH, TPAD}, INDX {ITEM, PTCH}). In the base suit that section is hknp ragdoll data only; hcl types
+  appear in 21 of the 103 hero suit models (scan: data/scratch/engine-world/cloth/scan.py, hcltypes.txt).
+- hcl types over the 21 (count of suits): Simulate, MoveParticles, ObjectSpaceSkinPN (19), SimpleMeshBoneDeform
+  (20), BoneSpaceSkin(PN) (2), MeshBoneDeform (1); constraint sets StandardLinkMx, StretchLinkMx, LocalRange (21),
+  BendStiffnessMx (19), VolumeMx (14), BonePlanes (5), BendLinkMx (2), CompressibleLinkMx, AntiPinch, Volume (1);
+  collidables capsule (21), tapered capsule (16), convex (3), plane (1); virtual collision points data (21).
+- Vtables (RTTI): hclSimulateOperator 0x8a9b0a0, hclObjectSpaceSkinPNOperator 0x8aa2f78, hclMoveParticlesOperator
+  0x8aac740, hclSimpleMeshBoneDeformOperator 0x8aa9e90, hclStandardLinkConstraintSetMx 0x8aaac20,
+  hclLocalRangeConstraintSet 0x8aa7298, hclWorld 0x8aacea0, hclFullClothTask 0x8aaf3d0 (vf1 0x461ef40).
+- Frame: 0x2bdec70 (PhysicsSystem, this +0x277d8 the hclWorld) runs 0x2be2290, 0x2be1250 (per cloth instance the
+  previous frame's anim joint QST, 0x2bdd210 "ComputePrevFrameAnimJointQstFromHavokCloth"), 0x2be1700, 0x2bdfea0,
+  then 0x2bdbb00(sys+0x27228, world, dt = max(a*b, 1/60), ..): 0x454e660 sets the step up and 0x144799b90 submits
+  it as Havok tasks ("TtCloth"). Reached from 0x2c08310 < 0x2af6620 < 0x2af6590 < 0x322dfa0.
