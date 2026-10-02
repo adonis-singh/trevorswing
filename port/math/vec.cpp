@@ -91,6 +91,14 @@ Vec3 MoveTowardsV(const Vec3& a, const Vec3& b, float rate, float dt) {
   return V3(sf(d.x) * k + a.x, sf(d.y) * k + a.y, sf(d.z) * k + a.z);
 }
 
+Vec3 StepTowardV(const Vec3& a, const Vec3& b, float maxDelta) {
+  Vec3 d = b - a;
+  sf l = Len(d);
+  sf q = fmin_sse(l, sf(maxDelta)) / l;
+  sf k = !(l == 0.0f) ? q : sf(0.0f);
+  return V3(sf(d.x) * k + a.x, sf(d.y) * k + a.y, sf(d.z) * k + a.z);
+}
+
 Vec3 SpringStepV(const Vec3& cur, const Vec3& tgt, float* vel, float c1, float c2, float maxRate, float dt) {
   Vec3 d = tgt - cur;
   sf l = Len(d);

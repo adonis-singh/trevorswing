@@ -1,0 +1,70 @@
+// MoverManager's offset channels (+0xd18..+0xdb3; the hero's is HeroMoverManager, the hero cache +0xf0): each moves
+// its current offset toward a target at a rate per second and the manager update 0x350daf0 (batch A of ClassInfo
+// 0xc22b210, the hero's from 0x10bbd60) writes it into the MoverStandard with its world flag; the update also
+// blends the body capsule's radius. The setters are what the states call "lift feet". RE notes: docs/re/mover.md.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#include "msm2/math.h"
+#include "msm2/mover.h"
+
+namespace msm2::mover {
+
+struct Lift {  // 0x20
+  Vec3 cur;
+  Vec3 target;
+  float rate;  // per second; 0 after a snap
+  uint8_t world;
+  uint8_t b1;  // stored by the setters, read by none of the ported code
+  uint8_t pad[2];
+};
+static_assert(sizeof(Lift) == 0x20);
+
+struct MoverLifts {
+  Vec3 capsuleTarget;      // +0xd18
+  Vec3 capsule;            // +0xd24 -> MoverStandard capsule.offset
+  float capsuleRate;       // +0xd30
+  uint8_t capsuleWorld;    // +0xd34 -> capsule.worldOffset
+  uint8_t capsuleB1;       // +0xd35
+  uint8_t capsuleCeiling;  // +0xd36 the update keeps the capsule's top under MoverStandard recordC
+  uint8_t pad;
+  Lift probe;              // +0xd38 -> MoverStandard offset +0x8c, worldOffset +0xb8
+  Lift lift3;              // +0xd58 -> MoverStandard +0xbc, +0xdc
+  Lift lift4;              // +0xd78 -> MoverStandard +0xe0, +0x100
+  float radiusTarget;      // +0xd98
+  float radiusFrom;        // +0xd9c
+  float radius;            // +0xda0 radiusFrom + (radiusTarget - radiusFrom) * radiusT
+  float radiusRate;        // +0xda4 radiusT toward 1 per second
+  float radiusScale;       // +0xda8 capsule.radius = radius * radiusScale
+  float radiusT;           // +0xdac
+  uint32_t pushSpeed;      // +0xdb0 -> capsule.pushSpeed (copied as bits)
+};
+static_assert(sizeof(MoverLifts) == 0x9c);
+static_assert(offsetof(MoverStandard, offsetBC) == 0xbc && offsetof(MoverStandard, worldBC) == 0xdc &&
+              offsetof(MoverStandard, offsetE0) == 0xe0 && offsetof(MoverStandard, halfRadius) == 0xec &&
+              offsetof(MoverStandard, negHigh) == 0xf4 && offsetof(MoverStandard, worldE0) == 0x100);
+
+// 0x350d190(manager, &v, world, rate, b1, ceiling): the capsule channel's target; a rate below 1e-4 (or NaN) snaps
+// the offset to it and writes the capsule now. The rate is kept when neither v nor world changed. 0x350c8e0(rate)
+// is this with v = 0 and the current flags.
+void SetCapsuleLift(MoverLifts& l, MoverStandard& m, const Vec3& v, uint8_t world, float rate, uint8_t b1,
+                    uint8_t ceiling);
+// 0x350d2f0 (probe), 0x350d4b0 (lift3), 0x350d030 (lift4) (manager, &v, world, rate, b1): as SetCapsuleLift with
+// the snap at a rate up to 1e-4; `offset`/`flag` are the channel's MoverStandard fields. 0x350cab0 / 0x350cbb0 /
+// 0x350c7e0 (rate) are these with v = 0 and the current flags.
+void SetLift(Lift& c, Vec3& offset, uint8_t& flag, const Vec3& v, uint8_t world, float rate, uint8_t b1);
+
+// The actor transform the ceiling clamp reads (the manager's +0x10 actor: rows +0x00..+0x3f, scales +0x70..+0x78);
+// null: the identity.
+struct LiftActor {
+  Mat4 m;
+  Vec3 scale;
+};
+
+// 0x350daf0 from 0x350db80 to before vf40: capsule radius and push speed, then the four channels stepped toward
+// their targets (0x3114020 at rate * dt) and written into the mover, the capsule clamped under recordC first when
+// capsuleCeiling and recordC is valid. The deferred body size request before it (+0xe14) is not here.
+void UpdateLifts(MoverLifts& l, MoverStandard& m, const LiftActor* actor, float dt);
+
+}  // namespace msm2::mover

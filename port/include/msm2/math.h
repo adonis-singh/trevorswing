@@ -194,6 +194,8 @@ float MoveTowards(float a, float b, float rate, float dt);
 float Approach(float cur, float tgt, float acc, float dec, float dt);
 // 0x3113f10: d = b-a; l = Len(d); k = (l != 0) ? min(rate*dt, l)/l : 0; returns d*k + a.
 Vec3 MoveTowardsV(const Vec3& a, const Vec3& b, float rate, float dt);
+// 0x3114020: d = b-a; l = Len(d); k = (l != 0) ? min(l, maxDelta)/l : 0; returns d*k + a.
+Vec3 StepTowardV(const Vec3& a, const Vec3& b, float maxDelta);
 // 0x3113120: f = crt_expf(c*dt); returns (1-f)*tgt + f*cur.
 float ExpDecay(float cur, float tgt, float c, float dt);
 // 0x3113170: angle form, WrapPi(WrapPi(tgt - cur) * (1 - crt_expf(c*dt)) + cur).

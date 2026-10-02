@@ -1,0 +1,233 @@
+// Oracle test of port/mover/lift.cpp: runs MoverManager's lift setters 0x350d190 / 0x350d2f0 / 0x350d4b0 /
+// 0x350d030, their zero-target forms 0x350c8e0 / 0x350cab0 / 0x350cbb0 / 0x350c7e0 and the update 0x350daf0 (+0xe14
+// clear, vf40 false) from Spider-Man2.exe on random managers and movers, alone and in chains, and the port on the
+// same. The identity at .data 0xa019980 is written as the game's static initializer does. Patched: the mover handle
+// lookup 0x29bd7b0 and the component flag marks 0x29ba9f0 / 0x29ba130. Compared: the manager's +0xd18..+0xdb3 and the
+// whole MoverStandard. Needs the game files.
+#include <immintrin.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+#include "../math/pe.h"
+#include "msm2/mover_lift.h"
+
+using namespace msm2;
+using namespace msm2::mover;
+
+#define MSABI __attribute__((ms_abi))
+
+namespace {
+
+pe::Image g_exe;
+uint64_t RVA(uint64_t rva) { return g_exe.base + rva; }
+
+void patch_entry(uint64_t rva, void* target) {
+  uint8_t* s = (uint8_t*)RVA(rva);
+  s[0] = 0x48, s[1] = 0xb8;
+  std::memcpy(s + 2, &target, 8);
+  s[10] = 0xff, s[11] = 0xe0;
+}
+
+struct Rng {
+  uint64_t s;
+  explicit Rng(uint64_t seed) : s(seed * 0x9e3779b97f4a7c15ull + 0x632be59bd9b4e019ull) {}
+  uint64_t next() {
+    uint64_t z = (s += 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+  }
+  float uni(float a, float b) { return a + (b - a) * (float)((next() >> 40) * 0x1p-24); }
+  bool chance(int pct) { return int(next() % 100) < pct; }
+  float f(float scale) {
+    switch (next() % 50) {
+      case 0: return 0.0f;
+      case 1: return -0.0f;
+      case 2: return __builtin_bit_cast(float, (uint32_t)(next() & 0x807fffff));
+      case 3: return (float)(int)(next() % 7) - 3.0f;
+      case 4: return __builtin_nanf("");
+      default: return uni(-scale, scale);
+    }
+  }
+  Vec3 v(float scale) { return {f(scale), f(scale), f(scale)}; }
+  uint8_t b() { return chance(50) ? 0 : chance(90) ? 1 : (uint8_t)next(); }
+  // Rates around the 1e-4 snap threshold, zero, NaN and ordinary.
+  float rate() {
+    switch (next() % 8) {
+      case 0: return 0.0f;
+      case 1: return 1e-4f;
+      case 2: return __builtin_bit_cast(float, 0x38d1b717u + (uint32_t)(next() % 3) - 1);
+      case 3: return f(10.0f);
+      default: return uni(0.0f, 10.0f);
+    }
+  }
+};
+
+alignas(16) uint8_t g_mgr[0xf00];
+alignas(16) MoverStandard g_mover;
+alignas(16) uint8_t g_actor[0x80];
+void* g_actorPtr;
+uint64_t g_vtable[64];
+MSABI void* o_mover(void*) { return &g_mover; }
+MSABI void o_nop(void*, uint32_t) {}
+MSABI bool o_false(void*) { return false; }
+
+MoverLifts& mgrLifts() { return *reinterpret_cast<MoverLifts*>(g_mgr + 0xd18); }
+
+void randomLift(Rng& r, Lift& c) {
+  c.cur = r.v(2.0f);
+  c.target = r.chance(30) ? c.cur : r.v(2.0f);
+  c.rate = r.rate();
+  c.world = r.b(), c.b1 = r.b();
+}
+
+void randomState(Rng& r, MoverLifts& l, MoverStandard& m) {
+  l.capsule = r.v(2.0f);
+  l.capsuleTarget = r.chance(30) ? l.capsule : r.v(2.0f);
+  l.capsuleRate = r.rate();
+  l.capsuleWorld = r.b(), l.capsuleB1 = r.b(), l.capsuleCeiling = r.b();
+  randomLift(r, l.probe), randomLift(r, l.lift3), randomLift(r, l.lift4);
+  l.radiusTarget = r.chance(80) ? r.uni(0.1f, 0.6f) : r.f(1.0f);
+  l.radiusFrom = r.chance(80) ? r.uni(0.1f, 0.6f) : r.f(1.0f);
+  l.radius = r.f(1.0f);
+  l.radiusRate = r.chance(80) ? r.uni(0.0f, 10.0f) : r.f(10.0f);
+  l.radiusScale = r.chance(70) ? 1.0f : r.f(2.0f);
+  l.radiusT = r.chance(50) ? 1.0f : r.chance(90) ? r.uni(0.0f, 1.0f) : r.f(2.0f);
+  l.pushSpeed = (uint32_t)r.next();
+  uint8_t* p = reinterpret_cast<uint8_t*>(&m);
+  for (size_t i = 0; i < sizeof m; i += 4) {
+    const float x = r.f(3.0f);
+    std::memcpy(p + i, &x, 4);
+  }
+  m.capsule.lowHeight = r.chance(80) ? r.uni(0.0f, 1.5f) : r.f(2.0f);
+  m.capsule.highHeight = r.chance(80) ? r.uni(0.5f, 2.0f) : r.f(2.0f);
+  m.capsule.radius = r.chance(80) ? r.uni(0.1f, 0.6f) : r.f(1.0f);
+  m.validC = r.chance(60);
+  m.recordC.point = r.chance(80) ? Vec3{r.uni(-3.0f, 3.0f), r.uni(-1.0f, 4.0f), r.uni(-3.0f, 3.0f)} : r.v(5.0f);
+}
+
+void randomActor(Rng& r, LiftActor& a) {
+  if (r.chance(60)) {
+    const float yaw = r.uni(-3.2f, 3.2f), c = __builtin_cosf(yaw), s = __builtin_sinf(yaw);
+    a.m = {{{c, 0, -s, 0}, {0, 1, 0, 0}, {s, 0, c, 0}, {r.uni(-50, 50), r.uni(-5, 50), r.uni(-50, 50), 1}}};
+    if (r.chance(30)) a.m.r[1] = {r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1), 0};
+  } else {
+    for (Vec4& row : a.m.r) row = {r.f(2.0f), r.f(2.0f), r.f(2.0f), r.chance(80) ? 0.0f : r.f(1.0f)};
+  }
+  a.scale = r.chance(80) ? Vec3{1, 1, 1} : r.v(2.0f);
+}
+
+uint64_t report(uint64_t& bad, const char* name, uint64_t i, const void* got, const void* want, size_t n) {
+  if (std::memcmp(got, want, n) == 0) return 0;
+  if (bad++ < 8)
+    for (size_t o = 0; o < n; o += 4) {
+      uint32_t a, b;
+      std::memcpy(&a, (const uint8_t*)got + o, 4), std::memcpy(&b, (const uint8_t*)want + o, 4);
+      if (a != b)
+        std::printf("%s case %llu +0x%zx: got %08x (%g) want %08x (%g)\n", name, (unsigned long long)i, o, a,
+                    __builtin_bit_cast(float, a), b, __builtin_bit_cast(float, b));
+    }
+  return 1;
+}
+
+using SetCapsuleFn = MSABI void (*)(void*, const Vec3*, uint8_t, float, uint8_t, uint8_t);
+using SetFn = MSABI void (*)(void*, const Vec3*, uint8_t, float, uint8_t);
+using ZeroFn = MSABI void (*)(void*, float);
+using UpdateFn = MSABI void (*)(void*, float);
+
+struct Channel {
+  const char* name;
+  uint64_t set, zero;
+  Lift MoverLifts::*lift;
+  Vec3 MoverStandard::*offset;
+  uint8_t MoverStandard::*flag;
+};
+const Channel kChannels[] = {
+    {"probe", 0x350d2f0, 0x350cab0, &MoverLifts::probe, &MoverStandard::offset, &MoverStandard::worldOffset},
+    {"lift3", 0x350d4b0, 0x350cbb0, &MoverLifts::lift3, &MoverStandard::offsetBC, &MoverStandard::worldBC},
+    {"lift4", 0x350d030, 0x350c7e0, &MoverLifts::lift4, &MoverStandard::offsetE0, &MoverStandard::worldE0},
+};
+
+// One random call on both sides: a setter, a zero-target setter or the update.
+void step(Rng& r, MoverLifts& pl, MoverStandard& pm, uint64_t* kinds) {
+  const int k = (int)(r.next() % 9);
+  kinds[k]++;
+  const Vec3 v = r.chance(25) ? mgrLifts().capsuleTarget : r.v(2.0f);
+  const uint8_t world = r.b(), b1 = r.b(), ceiling = r.b();
+  const float rate = r.rate();
+  if (k == 0) {
+    ((SetCapsuleFn)RVA(0x350d190))(g_mgr, &v, world, rate, b1, ceiling);
+    SetCapsuleLift(pl, pm, v, world, rate, b1, ceiling);
+  } else if (k == 1) {
+    ((ZeroFn)RVA(0x350c8e0))(g_mgr, rate);
+    SetCapsuleLift(pl, pm, {0, 0, 0}, pl.capsuleWorld, rate, pl.capsuleB1, pl.capsuleCeiling);
+  } else if (k <= 4) {
+    const Channel& c = kChannels[k - 2];
+    Lift& lift = pl.*c.lift;
+    const Vec3 cv = r.chance(25) ? (mgrLifts().*c.lift).target : v;
+    ((SetFn)RVA(c.set))(g_mgr, &cv, world, rate, b1);
+    SetLift(lift, pm.*c.offset, pm.*c.flag, cv, world, rate, b1);
+  } else if (k <= 7) {
+    const Channel& c = kChannels[k - 5];
+    Lift& lift = pl.*c.lift;
+    ((ZeroFn)RVA(c.zero))(g_mgr, rate);
+    SetLift(lift, pm.*c.offset, pm.*c.flag, {0, 0, 0}, lift.world, rate, lift.b1);
+  } else {
+    LiftActor a;
+    randomActor(r, a);
+    const bool hasActor = r.chance(85);
+    std::memcpy(g_actor, &a.m, sizeof a.m), std::memcpy(g_actor + 0x70, &a.scale, 12);
+    g_actorPtr = hasActor ? g_actor : nullptr;
+    const float dt = r.chance(90) ? r.uni(0.008f, 0.05f) : r.uni(0.0f, 0.5f);
+    ((UpdateFn)RVA(0x350daf0))(g_mgr, dt);
+    UpdateLifts(pl, pm, hasActor ? &a : nullptr, dt);
+  }
+}
+
+const char* const kKindNames[] = {"0x350d190", "0x350c8e0", "0x350d2f0", "0x350d4b0", "0x350d030",
+                                  "0x350cab0", "0x350cbb0", "0x350c7e0", "0x350daf0"};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  setvbuf(stdout, nullptr, _IONBF, 0);
+  const uint64_t N = argc > 1 ? strtoull(argv[1], nullptr, 0) : 300000;
+  g_exe = pe::map(std::string(getenv("HOME")) + "/Games/MSM2/Spider-Man2.exe");
+  _mm_setcsr(_mm_getcsr() | 0x8040);
+  const Mat4 identity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+  std::memcpy((void*)RVA(0xa019980), &identity, sizeof identity);  // filled by a static initializer in the game
+  patch_entry(0x29bd7b0, (void*)&o_mover);
+  patch_entry(0x29ba9f0, (void*)&o_nop);
+  patch_entry(0x29ba130, (void*)&o_nop);
+  for (uint64_t& s : g_vtable) s = (uint64_t)&o_false;
+  const uint64_t vt = (uint64_t)g_vtable;
+  std::memcpy(g_mgr, &vt, 8);
+  void* actorSlot = &g_actorPtr;
+  std::memcpy(g_mgr + 0x10, &actorSlot, 8);
+
+  Rng r(1);
+  uint64_t bad = 0, kinds[9] = {}, ceilings = 0;
+  for (uint64_t i = 0; i < N; i++) {
+    MoverLifts pl;
+    MoverStandard pm;
+    randomState(r, pl, pm);
+    std::memcpy(&mgrLifts(), &pl, sizeof pl);
+    std::memcpy(&g_mover, &pm, sizeof pm);
+    ceilings += pl.capsuleCeiling && pm.validC;
+    const int n = r.chance(50) ? 1 : 2 + (int)(r.next() % 30);
+    for (int j = 0; j < n; j++) {
+      step(r, pl, pm, kinds);
+      uint64_t f = report(bad, "lifts +0xd18", i, &pl, &mgrLifts(), sizeof pl);
+      f |= report(bad, "MoverStandard", i, &pm, &g_mover, sizeof pm);
+      if (f) break;
+    }
+  }
+  std::printf("lift_oracle: %llu chains (%llu with the ceiling clamp armed), calls:", (unsigned long long)N,
+              (unsigned long long)ceilings);
+  for (int k = 0; k < 9; k++) std::printf(" %s %llu", kKindNames[k], (unsigned long long)kinds[k]);
+  std::printf("; %llu mismatching chains -> %s\n", (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  return bad ? 1 : 0;
+}

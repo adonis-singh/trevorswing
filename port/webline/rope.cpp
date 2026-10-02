@@ -64,19 +64,6 @@ Tuning Tune(const SwayBlock& b) {
   return t;
 }
 
-// 0x3114020(a, b, maxDelta): a moved toward b by at most maxDelta.
-Vec3 StepToward(const Vec3& a, const Vec3& b, sf maxd) {
-  const sf dx = sf(b.x) - a.x, dy = sf(b.y) - a.y, dz = sf(b.z) - a.z;
-  const sf m = fmax_sse(fmax_sse(fabs_bits(dz), fabs_bits(dy)), fabs_bits(dx));
-  const sf s = kOne / m;
-  const sf xs = dx * s, ys = dy * s, zs = dz * s;
-  const sf l0 = sqrt_ss((ys * ys + xs * xs) + zs * zs) * m;
-  const sf l = kZero < m ? l0 : kZero;
-  const sf k0 = fmin_sse(l, maxd) / l;
-  const sf k = l != kZero ? k0 : kZero;
-  return {float(dx * k + a.x), float(dy * k + a.y), float(dz * k + a.z)};
-}
-
 // The normalize scaled by max(max(|z|,|y|),|x|), (y² + x²) + z², the products v*s and k*v; v unchanged if max <= 0.
 Vec3 NormZYX(sf x, sf y, sf z) {
   const sf m = fmax_sse(fmax_sse(fabs_bits(z), fabs_bits(y)), fabs_bits(x));
@@ -298,7 +285,7 @@ void Sway(RopeManager& m, Rope& r, float dt_, const Vec3& near, int first, RopeC
   }
   const Vec3 old = r.sway;
   r.sway = {float(fx + r.sway.x), float(fy + r.sway.y), float(fz + r.sway.z)};
-  r.sway = StepToward(r.sway, {0, 0, 0}, maxd);
+  r.sway = StepTowardV(r.sway, {0, 0, 0}, float(maxd));
   sf sx = sf(r.sway.x) - decay * r.sway.x;
   sf sy = sf(r.sway.y) - decay * r.sway.y;
   sf sz = sf(r.sway.z) - decay * r.sway.z;

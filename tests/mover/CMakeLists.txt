@@ -15,3 +15,9 @@ add_test(NAME history_oracle COMMAND history_oracle)
 add_executable(body_oracle body_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(body_oracle PRIVATE msm2port)
 add_test(NAME body_oracle COMMAND body_oracle)
+
+# Oracle: MoverManager's lift setters (0x350d190, 0x350d2f0, 0x350d4b0, 0x350d030 and their zero-target forms) and
+# update 0x350daf0 vs port/mover/lift.cpp.
+add_executable(lift_oracle lift_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(lift_oracle PRIVATE msm2port)
+add_test(NAME lift_oracle COMMAND lift_oracle)
