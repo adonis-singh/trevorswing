@@ -132,6 +132,7 @@ public:
                       msm2::wallprobe::AttachHit* out, WallProbeWorld& w) {
         return msm2::wallprobe::crawl_surface_test(*h_, w, *out, actorUp, moveMode, needShape, range);
     }
+    void setWanted(const Vec3& v) { h_->wantedOverride = v; }  // 0xf640c0; 0xf5dfe0 stores zero
     const msm2::wallprobe::WallHunter& state() const { return *h_; }
 
 private:

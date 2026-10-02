@@ -32,6 +32,8 @@ public:
     virtual void MoverMove(const Vec3& disp, const Vec3& facing) = 0;
     // TM +0x5c8 TransitionWallRun(flags, 0, 0, 0.0f): true when the wall run was requested.
     virtual bool WallRunFrom(uint32_t flags) = 0;
+    // [cache+0x288].
+    virtual HostWallHunter& Hunter() = 0;
 };
 
 class HostWallRunCornerHook {

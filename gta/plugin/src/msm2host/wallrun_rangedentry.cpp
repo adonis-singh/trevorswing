@@ -163,9 +163,9 @@ struct HostWallRunRangedEntry::Impl final : wr::WallRunLedgeTransitionCalls,
     bool TryFall() override { return h->Host().fall({0.0f, 0.0f, 0.0f}); }
     void BaseLocalExit() override {}
     void CameraExit() override {}
-    void HunterExit() override {}  // STAND-IN: the WallHunter's 0xf5dfe0 is not ported
+    void HunterExit() override { h->Hunter().setWanted({0.0f, 0.0f, 0.0f}); }
     void WallInfo(const Vec3& n, const Vec3& up) override { h->Host().trackerWallInfo(n, up, nullptr); }
-    void HunterNormal(const Vec3&) override {}  // STAND-IN: the WallHunter's 0xf640c0 is not ported
+    void HunterNormal(const Vec3& n) override { h->Hunter().setWanted(n); }
 };
 
 HostWallRunRangedEntry::HostWallRunRangedEntry(SwingAnim& anim, World& world, const WallRunTuning& tuning)

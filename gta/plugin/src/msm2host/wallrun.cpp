@@ -457,6 +457,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
 
     // WallRunCornerHost (Frame, Host, TimeInState and MoverMove are the hosts' above)
     bool WallRunFrom(uint32_t flags) override;
+    HostWallHunter& Hunter() override { return hunter; }
 
     // WallRunTopMountHost (Frame, Host, RayWorld and MoverMove are the hosts' above)
     const msm2::wallprobe::ContourResult& TopContour() override {
