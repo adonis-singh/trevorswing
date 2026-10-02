@@ -46,6 +46,7 @@ void on_segv(int, siginfo_t* si, void* ctx) {
 
 uint64_t G(uint64_t rva) { return tse::gtaAddr(rva); }
 uint64_t liftCode(uint64_t p) { return p - tse::kGtaImageBase; }
+uint32_t liftTimeGetTime() { return 0; }
 [[noreturn]] void liftBadTarget(uint64_t site, uint64_t target) {
   g_lift_site = site, g_lift_target = target;
   siglongjmp(g_jmp, 3);

@@ -53,6 +53,7 @@ sigjmp_buf g_port_jmp;
 
 uint64_t G(uint64_t rva) { return gd::g_exe.base + rva; }
 uint64_t liftCode(uint64_t p) { return p - gd::g_exe.base; }
+uint32_t liftTimeGetTime() { return 0; }
 void liftBadTarget(uint64_t site, uint64_t target) {
   std::fprintf(stderr, "translation: call at %#lx to untranslated %#lx\n", (unsigned long)site, (unsigned long)target);
   std::abort();
