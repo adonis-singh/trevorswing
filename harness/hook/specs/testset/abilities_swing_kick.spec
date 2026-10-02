@@ -65,14 +65,12 @@ hook tws_anim_root 28cbd60
 hook tws_anim_rate 28ce590
   pre  regs
   callers 1256340-125c000
-# vf13's anim graph layer restart (rbx = the state): state +0x34 changed inside it at dev/swingkick-3 frame 4112.
+# vf13's anim graph layer restart. It and the root handle release ending vf13 (tail call 0x29bd730) rewrite the
+# layer handles at state +0x28..+0x37 (dev/swingkick-3 frame 4112; testset/swing_kick frame 6233, after every hooked
+# exit callee); the replay takes them from the exit's post dump.
 hook sk_animrestart 28cb150
   pre  regs
-  pre  st     rbx+0x28 0x10
-  post st     @rbx+0x28 0x10
   callers 1256430-12565ae
-# The exit callees after the restart dump the same handles: testset/air_tricks changed +0x34 after it (frames 4988,
-# 7504), and none of them takes the state.
 # Replay of the TweakSync code (tests/swingkick/replay_test.cpp): every engine call the ported Begin / Step / Exit
 # make (msm2::swingkick::Engine), from the TweakSync code only. Hooks that share an address are split by call site.
 # Tail calls (the phase set 0x3676910 ending the warp and windup setups, the root handle release 0x29bd730 ending
@@ -221,26 +219,16 @@ hook sk_baseexit 12474f0
   callers 1256340-125c000
 hook sk_cushrel afa4a0
   pre  regs
-  pre  st     rbx+0x28 0x10
-  post st     @rbx+0x28 0x10
   callers 1256340-125c000
 hook sk_channel ab2650
   pre  regs
-  pre  st     rbx+0x28 0x10
-  post st     @rbx+0x28 0x10
   callers 1256340-125c000
 hook sk_attackend 10b6c30
   pre  regs
-  pre  st     rbx+0x28 0x10
-  post st     @rbx+0x28 0x10
   callers 1256340-125c000
 hook sk_huntreset f3d7a0
   pre  regs
-  pre  st     rbx+0x28 0x10
-  post st     @rbx+0x28 0x10
   callers 1256340-125c000
 hook sk_vreset 10537b0
   pre  regs
-  pre  st     rbx+0x28 0x10
-  post st     @rbx+0x28 0x10
   callers 1256340-125c000
