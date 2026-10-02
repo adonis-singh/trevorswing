@@ -115,6 +115,7 @@ void GtaWorld::beginFrame(Vec3 center, float radius, int ignorePed) {
     ignorePed_ = ignorePed;
     vehRecs_.clear();
     vehEntities_.clear();
+    vehVel_.clear();
     vehRayBox_.clear();
     int arr[1024];
     int cnt = shv::worldGetAllVehicles(arr, 1024);
@@ -151,6 +152,7 @@ void GtaWorld::beginFrame(Vec3 center, float radius, int ignorePed) {
         r.flags = tsvol::kSixFaces;
         vehRecs_.push_back(r);
         vehEntities_.push_back(e);
+        vehVel_.push_back(m(ENTITY::GET_ENTITY_VELOCITY(e)));
         // A vehicle with collision is hit by a probe down its box's vertical axis; GTA's dummy traffic is not.
         GVec top = toGta(c + up * (r.half_extents[1] + 0.5f)), bottom = toGta(c - up * r.half_extents[1]);
         LosHit h = los(top, bottom, kVehicleFlag, ignorePed);
@@ -285,6 +287,12 @@ Mat4 GtaWorld::entityTransform(int entity) {
             std::memcpy(&x, vehRecs_[i].transform, sizeof x);
             return x;
         }
+    throw std::runtime_error("entity " + std::to_string(entity) + " has no volume this frame");
+}
+
+Vec3 GtaWorld::entityVelocity(int entity) {
+    for (size_t i = 0; i < vehEntities_.size(); ++i)
+        if (vehEntities_[i] == entity) return vehVel_[i];
     throw std::runtime_error("entity " + std::to_string(entity) + " has no volume this frame");
 }
 

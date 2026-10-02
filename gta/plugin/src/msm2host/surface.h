@@ -23,7 +23,8 @@ public:
     // Mode entry: no vehicles, the rider reset (vf0 0x35339c0).
     void reset();
     // Once per frame before the rider step: the vehicle volumes World::gather finds within kRange of `hero` move
-    // to World::entityTransform (Move 0x352f7a0). A vehicle not seen the frame before is placed there first.
+    // to World::entityTransform (Move 0x352f7a0). A vehicle not seen the frame before is placed there first, on the
+    // first frame after reset() one frame back along World::entityVelocity.
     void frame(World& w, const Vec3& hero, float dt);
     // The rider step of MoverStandard vf25 0x350fb60, its +0x744: Update 0x3534930 with the contact point +0x110,
     // the ground entity +0x1b0 when +0x24d, grounded +0x5e4 < +0x6dc, near +0x460 && +0x444 < 0, part +0x248.
@@ -68,7 +69,7 @@ private:
         msm2::surface::MovingSurface ms;
     };
     Vehicle* find(uint32_t id);
-    void vehicle(int handle, const Mat4& m);
+    void vehicle(World& w, int handle);
 
     std::vector<Vehicle> vehicles_, last_;
     std::vector<Volume> volumes_;

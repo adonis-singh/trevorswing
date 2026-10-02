@@ -512,8 +512,8 @@ public:
         Output o{};
         o.grounded = grounded_;
         o.cancelled = (pad.buttons & Pad::B) != 0;
-        o.pos = pos_ + kUp * kPedOrigin + disp_;
-        o.vel = (o.pos - obs.pos) * (1.0f / dt);
+        o.pos = obs.pos + carry_ + disp_;
+        o.vel = (carry_ + disp_) * (1.0f / dt);
         o.forward = forward_;
         o.line = move_ == Move::Swing;
         if (o.line) o.lineAnchor = attachWorld(p().handLocal);
@@ -747,6 +747,7 @@ private:
         hostMover_.world = world_;
         hostMover_.mover = &moverFull();
         surfaces_.reset();
+        carry_ = {};
         hostMover_.surfaces = &surfaces_;
         hostMover_.proc = {};
         hostMover_.place(pos_);
@@ -759,7 +760,9 @@ private:
     void moverFrame() {
         msm2::mover::MoverStandard& m = moverFull();
         surfaces_.frame(*world_, m.position, moverDt_);
-        setActorPos(surfaces_.carry(actorPos()));
+        const Vec3 unlinked = actorPos();
+        setActorPos(surfaces_.carry(unlinked));
+        carry_ = actorPos() - unlinked;
         hostMover_.actor = xf_;
         hostMover_.step(moverDt_);
         // HeroMoverManager's frame update 0x350abc0 pushes the history after the mover job; HostMover queues a move
@@ -3098,6 +3101,7 @@ private:
     uint32_t frame_ = 0;
     float dt_ = 1.0f / 30.0f;
     Vec3 pos_{}, prevPos_{}, vel_{}, forward_{0, 0, 1}, disp_{};
+    Vec3 carry_{};  // the last mover frame's move of the hero by the vehicle it is linked to
     float moverDt_ = 0.0f;  // dt of the step that moved the hero to pos_
     Vec3 stickDir_{}, camForward_{0, 0, 1};
     float stickMag_ = 0, groundAbove_ = 100.0f;

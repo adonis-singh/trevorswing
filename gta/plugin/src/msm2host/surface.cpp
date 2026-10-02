@@ -31,10 +31,11 @@ void HostSurfaces::frame(World& w, const Vec3& hero, float dt) {
     vehicles_.clear();
     w.gather(hero, kRange, volumes_);
     for (const Volume& v : volumes_)
-        if (v.entity) vehicle(v.entity, w.entityTransform(v.entity));
+        if (v.entity) vehicle(w, v.entity);
 }
 
-void HostSurfaces::vehicle(int handle, const Mat4& m) {
+void HostSurfaces::vehicle(World& w, int handle) {
+    const Mat4 m = w.entityTransform(handle);
     const Vec3 r0{m.r[0].x, m.r[0].y, m.r[0].z}, r1{m.r[1].x, m.r[1].y, m.r[1].z}, r2{m.r[2].x, m.r[2].y, m.r[2].z},
         t{m.r[3].x, m.r[3].y, m.r[3].z};
     const Quat q = msm2::MatToQuat(r0, r1, r2);
@@ -47,7 +48,10 @@ void HostSurfaces::vehicle(int handle, const Mat4& m) {
         v.id = id;
         v.ms.handle = id;
         v.ms.flags = kVehicleFlags;
-        sfc::Place(v.ms, t, q, dt_);
+        // A reset enters MSM2 mid-motion, where the surfaces of the vehicles in range already exist: on its first
+        // frame a vehicle starts where its velocity had it the frame before (its turn is not known).
+        const Vec3 back = frame_ == 1 ? w.entityVelocity(handle) * dt_ : Vec3{};
+        sfc::Place(v.ms, t - back, q, dt_);
     }
     v.up = r1;
     // Batch 0x352eb00 for one surface: +0x1c0 = dt * +0x18 (1 on the recorded traffic), the riders cleared, Move,

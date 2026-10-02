@@ -6,6 +6,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 #include "msm2/math.h"
@@ -115,6 +116,8 @@ public:
     virtual void overlap(Vec3 c, float radius, std::vector<RayHit>& out) = 0;
     // World transform of a vehicle volume's entity this frame (static volumes do not move).
     virtual Mat4 entityTransform(int entity) = 0;
+    // Velocity (m/s) of a vehicle volume's entity this frame; worlds without vehicles have no entities to ask about.
+    virtual Vec3 entityVelocity(int) { throw std::logic_error("no entities"); }
     // Volumes whose bounding sphere (center, radius) touches the sphere (c, r), static ones in file order, then
     // vehicle boxes (the query port/attach's VolumeDatabase makes).
     virtual void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out) = 0;

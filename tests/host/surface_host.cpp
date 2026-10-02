@@ -1,7 +1,8 @@
 // HostSurfaces (gta/plugin/src/msm2host/surface.cpp) on a vehicle driving and turning: while the hero stands on
-// it, the rider's displacement, carried point, velocity and yaw must be the vehicle's own motion of the hero's
-// point; in the air after leaving it (no ground entity, no attach) the rider is not updated and keeps the last
-// frame's motion; on map ground it holds nothing.
+// it, the rider's displacement, carried point, velocity and yaw and the hero's carry must be the vehicle's own
+// motion of the hero's point (on the first frame its velocity over a frame, without the turn); in the air after
+// leaving it (no ground entity, no attach) the rider is not updated and keeps the last frame's motion; on map
+// ground it holds nothing.
 #include <cmath>
 #include <cstdio>
 
@@ -40,6 +41,7 @@ struct Traffic final : msm2host::World {
     bool capsuleCast(msm2host::Vec3, msm2host::Vec3, float, msm2host::Vec3, msm2host::RayHit&) override { std::abort(); }
     void overlap(msm2host::Vec3, float, std::vector<msm2host::RayHit>&) override { std::abort(); }
     Mat4 entityTransform(int entity) override { return at(entity == kHandle ? frame : frame + 100); }
+    Vec3 entityVelocity(int) override { return {kSpeed, 0, 0}; }
     void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override { __builtin_trap(); }
 };
 
@@ -67,11 +69,12 @@ int main() {
         m.contactTime = air ? -kDt : kDt;
         const bool held = hs.step(m);
         check(held == onIt, k, "held");
-        const Vec3 want = onIt ? apply(local, at(k)) : p;
+        const Vec3 want = k == 0 ? Vec3{p.x + kSpeed * kDt, p.y, p.z} : onIt ? apply(local, at(k)) : p;
         const Vec3 move = air ? lastMove : Vec3{want.x - p.x, want.y - p.y, want.z - p.z};
         const Vec3 d = hs.displacement();
         check(dist(d, move) < 1e-4f, k, "displacement");
-        check(dist(hs.point(p), k <= 60 ? apply(local, at(k)) : p) < 1e-4f, k, "point");
+        check(dist(hs.point(p), k == 0 ? want : k <= 60 ? apply(local, at(k)) : p) < 1e-4f, k, "point");
+        if (onIt) check(dist(hs.carry(p), want) < 1e-4f, k, "carry");
         const Vec3 v = hs.velocity();
         check(dist({v.x * kDt, v.y * kDt, v.z * kDt}, move) < 1e-4f, k, "velocity");
         const Quat q = hs.yaw();

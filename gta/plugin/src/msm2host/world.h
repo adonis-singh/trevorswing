@@ -35,6 +35,7 @@ public:
     bool capsuleCast(Vec3 a, Vec3 b, float radius, Vec3 move, RayHit& hit) override;
     void overlap(Vec3 c, float radius, std::vector<RayHit>& out) override;
     Mat4 entityTransform(int entity) override;
+    Vec3 entityVelocity(int entity) override;
     void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out) override;
 
     // Brute-force version of spheres() over every record (check of the grid path).
@@ -63,6 +64,7 @@ private:
     uint32_t stampNow_ = 0;
     std::vector<tsvol::Record> vehRecs_;
     std::vector<int> vehEntities_;
+    std::vector<Vec3> vehVel_;  // GET_ENTITY_VELOCITY
     std::vector<bool> vehRayBox_;  // rays hit the vehicle's box (the shape test does not see the vehicle)
     int ignorePed_ = 0;
     std::unique_ptr<tse::Cache> cache_;
