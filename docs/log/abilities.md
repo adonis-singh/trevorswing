@@ -1,14 +1,17 @@
 # abilities: perch landing chain (MSM2 side)
 
-## Handoff (10-02 22:15)
+## Handoff (10-02 21:55)
 
-Row 10 ground locomotion (Run/Idle). Merged: ground_move.spec, RunSpeed/RunFacing/RunMotion, RunFrame (phase A),
-RunStick (0x1309840). This branch adds RunAvoid (0x1306c60) and RunWall (0x1306610). Every Run port has an exe
-oracle at 1M cases, 0 mismatches, with mutants: RunFrame 19/19, RunStick 31/31, RunAvoid 22/22 and RunWall 16/16
-non-equivalent (the equivalent survivors are listed in the commits' runs: unreachable branches, commutative adds).
-state_run_frame_oracle runs the exe phase A with the real 0x1309840, 0x1306c60, 0x1306610, vf22, vf23.
-Next: vf20 input 0x1302df0, vf110, vf140, vf148, vf198, vf24, then phase B 0x1307c20, processor vf22/vf23/lean,
-Idle; then a difftest of the Run frame on the test set.
+Row 10 ground locomotion (Run/Idle). Merged or queued: ground_move.spec, RunSpeed/RunFacing/RunMotion, RunFrame
+(phase A), RunStick 0x1309840, RunAvoid 0x1306c60, RunWall 0x1306610, RunInput (speed table vf98 0x1302e50, called
+by vf20 0x1302df0). Every Run port has an exe oracle at 1M cases, 0 mismatches, with mutants: RunFrame 19/19,
+RunStick 31/31, RunAvoid 22/22, RunWall 16/16, RunInput 28/28 non-equivalent (equivalent survivors: unreachable
+branches, NaN-free operands of commutative min/max). The Run oracles' special values include -NaN / -inf; that
+found plain float adds in RunSpeed whose operands clang may swap (NaN sign), now sf.
+state_run_frame_oracle runs the exe phase A with the real 0x1309840, 0x1306c60, 0x1306610, vf20/vf98, vf22, vf23.
+Mutation script: data/scratch/abilities/ground/mut.py <oracle target> <mutants file> (old@new lines, \n escapes).
+Next: vf110 0x1304ca0, vf140, vf148, vf198, vf24, obstacle push 0xf31e30, then phase B 0x1307c20, processor
+vf22/vf23/lean, Idle; then a difftest of the Run frame on the test set.
 
 ## State (10-02 00:30)
 
