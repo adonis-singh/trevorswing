@@ -1,5 +1,5 @@
 // Oracle test of the HeroStateParkourPivotToDismountJump overrides (port/state/pivot_dismount.cpp: processor OnEnter
-// and OnExit, driver OnEnter and CheckTransitions) on random states, requests, entities and callee answers. The
+// and OnExit, driver OnEnter, the motion step and CheckTransitions) on random states, requests, entities and callee answers. The
 // originals run from Spider-Man2.exe; every callee is a logging stub. Compares call logs, results, the
 // processor/driver bytes and the mover and cache objects they write. Needs the game files.
 // Usage: state_pivot_dismount_oracle [cases]
@@ -41,17 +41,22 @@ float val(Rng& r, float a, float b) { return r.chance(3) ? ext(r) : r.uni(a, b);
 
 enum Call : uint32_t {
   kStateEnter, kHandle, kEntity, kSetVar, kRequest, kSetRate, kProcFlags, kC1f0Enter, kBaseExit, kC1f0Exit,
-  kBaseEnter, kClass, kFreeRun, kAnimTime, kVf47, kVf223, kVf224, kJumpDown, kCount
+  kBaseEnter, kClass, kFreeRun, kAnimTime, kVf47, kVf223, kVf224, kJumpDown, kEvent, kPlatform, kActorPos, kFacing,
+  kLookup, kMsgSet, kSend, kCount
 };
 
 struct Ctx {
   std::vector<uint8_t> log[2];
   int cnt[kCount] = {};
-  bool entityOk, clipOk, vf47, vf223, vf224, jumpDown;
+  bool entityOk, clipOk, vf47, vf223, vf224, jumpDown, turned, rewrite, slotNull;
+  float eventTime;
+  Vec3 platDelta, facingOut;
+  alignas(16) float actorPos[4];
+  uint8_t slot[7];
   uint32_t handle, clipHandle;
   float animTime;
   const void* tmVt[0x100] = {};
-  alignas(16) uint8_t cache[0x300] = {}, graph[0xb0] = {}, mover[0x780] = {}, c1f0[8] = {}, o108[0x88] = {},
+  alignas(16) uint8_t cache[0x300] = {}, graph[0x5d0] = {}, mover[0x780] = {}, c1f0[8] = {}, o108[0x88] = {},
                       oD8[0x748] = {}, c240[8] = {}, tm[8] = {}, holder[0x90] = {};
   alignas(16) uint8_t updateCls[8], actionCls[8];
   alignas(16) GraphStateEntity entity;
@@ -126,6 +131,29 @@ MSABI bool s_jumpDown(void*, const JumpDownParams* p) {
   call(1, kJumpDown), put_bytes(1, p, offsetof(JumpDownParams, pad1b));
   return c.jumpDown;
 }
+MSABI float s_event(void* actor, uint32_t ev, uint64_t z) {
+  return call(1, kEvent), val(1, uint8_t(actor == c.holder)), val(1, ev), val(1, z), c.eventTime;
+}
+MSABI float* s_platform(void* m, float* out) {
+  call(1, kPlatform), val(1, uint8_t(m == c.mover));
+  std::memcpy(out, &c.platDelta, sizeof c.platDelta);
+  return out;
+}
+MSABI const float* s_actorPos(void*) { return call(1, kActorPos), c.actorPos; }
+MSABI bool s_facing(void* g, Vec3* facing, const wallrun::FacingRequest* q) {
+  call(1, kFacing), val(1, uint8_t(g == c.graph)), put_bytes(1, facing, sizeof *facing), put_bytes(1, q, 0x1b);
+  if (c.rewrite) *facing = c.facingOut;
+  return c.turned;
+}
+MSABI const uint8_t* s_lookup(const uint8_t* desc, uint32_t key) {
+  call(1, kLookup), val(1, key), val(1, uint8_t(desc == c.actionCls + 0x10));
+  return c.slotNull ? nullptr : &c.slot[key % 7];
+}
+MSABI void s_msgSet(void* msg, uint32_t slot, const void* data, uint32_t size) {
+  call(1, kMsgSet), val(1, uint8_t(get<void*>(static_cast<uint8_t*>(msg)) == c.actionCls)), val(1, slot), val(1, size);
+  put_bytes(1, data, size);
+}
+MSABI void s_send(void*, void* msg) { call(1, kSend), val(1, uint8_t(get<void*>(static_cast<uint8_t*>(msg)) == c.actionCls)); }
 
 // ---- the port's side ----
 struct ProcPort final : PivotDismountProcCalls {
@@ -162,7 +190,7 @@ struct ProcPort final : PivotDismountProcCalls {
   void Cache1f0Exit() override { call(0, kC1f0Exit), val(0, uint8_t(1)); }
 };
 
-struct DriverPort final : PivotDismountDriverCalls, PivotDismountCheckCalls {
+struct DriverPort final : PivotDismountDriverCalls, PivotDismountMotionCalls, PivotDismountCheckCalls {
   uint8_t* drv = nullptr;
   void BaseOnEnter() override { call(0, kBaseEnter); }
   const Mat4& ActorTransform() override {
@@ -188,6 +216,31 @@ struct DriverPort final : PivotDismountDriverCalls, PivotDismountCheckCalls {
     call(0, kJumpDown), put_bytes(0, &p, offsetof(JumpDownParams, pad1b));
     return c.jumpDown;
   }
+  float EventTime(uint32_t ev) override {
+    return call(0, kEvent), val(0, uint8_t(1)), val(0, ev), val(0, uint64_t(0)), c.eventTime;
+  }
+  Vec3 PlatformDelta() override {
+    call(0, kPlatform), val(0, uint8_t(get<void*>(c.cache + 0xf8) == c.mover));
+    return c.platDelta;
+  }
+  Vec3 ActorPosition() override { return call(0, kActorPos), Vec3{c.actorPos[0], c.actorPos[1], c.actorPos[2]}; }
+  Vec3 GraphRootPos() override { return get<Vec3>(c.graph + 0x5c4); }
+  bool RequestFacing(Vec3* facing, const wallrun::FacingRequest& q) override {
+    call(0, kFacing), val(0, uint8_t(1)), put_bytes(0, facing, sizeof *facing), put_bytes(0, &q, 0x1b);
+    if (c.rewrite) *facing = c.facingOut;
+    return c.turned;
+  }
+  void Send(const Vec3& disp, const Vec3& facing, bool turned) override {
+    const uint8_t t = turned;
+    const std::pair<uint32_t, std::pair<const void*, uint32_t>> fields[] = {
+        {0xcb86ef8f, {&disp, 12}}, {0xb37847ee, {&facing, 12}}, {0x7a248ff0, {&t, 1}}};
+    for (auto [key, d] : fields) {
+      call(0, kLookup), val(0, key), val(0, uint8_t(1));
+      call(0, kMsgSet), val(0, uint8_t(1)), val(0, c.slotNull ? 0xffffffffu : uint32_t(c.slot[key % 7])), val(0, d.second);
+      put_bytes(0, d.first, d.second);
+    }
+    call(0, kSend), val(0, uint8_t(1));
+  }
 };
 
 void randomXf(Rng& r) {
@@ -197,6 +250,13 @@ void randomXf(Rng& r) {
 void randomWorld(Rng& r, ts::Oracle& o) {
   c.entityOk = r.chance(70), c.clipOk = r.chance(60);
   c.vf47 = r.chance(15), c.vf223 = r.chance(15), c.vf224 = r.chance(15), c.jumpDown = r.chance(50);
+  c.turned = r.chance(50), c.rewrite = r.chance(50), c.slotNull = r.chance(10);
+  c.eventTime = r.chance(20) ? -1.0f : val(r, -1, 3);
+  c.platDelta = {val(r, -1, 1), val(r, -1, 1), val(r, -1, 1)};
+  c.facingOut = {val(r, -1, 1), val(r, -1, 1), val(r, -1, 1)};
+  for (int i = 0; i < 4; ++i) c.actorPos[i] = val(r, -100, 100);
+  for (uint8_t& b : c.slot) b = uint8_t(r.next());
+  for (uint32_t off = 0x5b0; off < 0x5d0; off += 4) put(c.graph + off, val(r, -5, 5));
   c.handle = uint32_t(r.next());
   c.clipHandle = c.handle + 1 + uint32_t(r.next() % 1000);
   c.entity.f3f4 = val(r, -0.5f, 2), c.entity.f400 = val(r, -1, 3), c.entity.f404 = val(r, -0.5f, 2);
@@ -227,6 +287,7 @@ void randomState(Rng& r, uint8_t* p, size_t n, bool proc) {
   } else {
     put(p + 0x110, (void*)c.tm);
     put(p + 0x128, (void*)c.cache);
+    put(p + 0xf8, (const void*)c.actionCls);
     if (r.chance(10)) put(p + 0x18c, c.animTime);
   }
 }
@@ -253,6 +314,10 @@ int main(int argc, char** argv) {
       {0x3674a80, (const void*)&s_baseExit},   {0xfbad50, (const void*)&s_c1f0Exit},
       {0x3678b70, (const void*)&s_baseEnter},  {0x3505f00, (const void*)&s_class},
       {0x10a3140, (const void*)&s_freeRun},    {0x28cc750, (const void*)&s_animTime},
+      {0x3256ed0, (const void*)&s_event},      {0x35136a0, (const void*)&s_platform},
+      {0x29ba760, (const void*)&s_actorPos},   {0x28c8f30, (const void*)&s_facing},
+      {0x3093b20, (const void*)&s_lookup},     {0x3505730, (const void*)&s_msgSet},
+      {0x3678bf0, (const void*)&s_send},
   };
   for (auto [rva, fn] : patches) o.exe.patch_jump(rva, fn);
   c.tmVt[0x178 / 8] = (const void*)&s_vf47;
@@ -265,10 +330,11 @@ int main(int argc, char** argv) {
   auto o_pExit = o.fn<MSABI void (*)(void*, const void*)>(0x12f6520);
   auto o_dEnter = o.fn<MSABI void (*)(void*, const void*)>(0x12f6730);
   auto o_check = o.fn<MSABI bool (*)(void*)>(0x12f6830);
+  auto o_step = o.fn<MSABI void (*)(void*, float)>(0x12f6b30);
 
-  enum Fn { kPEnter, kPExit, kDEnter, kCheck, kFns };
+  enum Fn { kPEnter, kPExit, kDEnter, kCheck, kStep, kFns };
   static const char* names[kFns] = {"proc OnEnter 0x12f63a0", "proc OnExit 0x12f6520", "OnEnter 0x12f6730",
-                                    "CheckTransitions 0x12f6830"};
+                                    "CheckTransitions 0x12f6830", "motion 0x12f6b30"};
   constexpr size_t kProc = 0x118, kDrv = 0x198;
   alignas(16) static uint8_t st[kDrv], stP[kDrv];
   alignas(16) static uint8_t mover0[sizeof c.mover], o1080[sizeof c.o108], oD80[sizeof c.oD8];
@@ -321,6 +387,11 @@ int main(int argc, char** argv) {
           val(0, PivotDismountCheck(*reinterpret_cast<const PivotDismountTail*>(stP + 0x140), dport));
           break;
         }
+        case kStep:
+          o_step(st, r.uni(0, 0.1f));
+          rewind();
+          PivotDismountMotion(*reinterpret_cast<PivotDismountTail*>(stP + 0x140), dport);
+          break;
       }
       k.eq_bytes(c.log[0], c.log[1], names[f], i);
       k.eq_bytes({stP, sz}, {st, sz}, names[f], i);
@@ -329,7 +400,7 @@ int main(int argc, char** argv) {
       k.eq_bytes({c.oD8, sizeof c.oD8}, {oD8W, sizeof oD8W}, names[f], i);
     }
   }
-  std::fprintf(stderr, "calls: %d jump-down requests, %d rate sets, %d clip requests, %d 1f0 exits\n", jumps,
-               c.cnt[kSetRate], c.cnt[kRequest], c.cnt[kC1f0Exit]);
+  std::fprintf(stderr, "calls: %d jump-down requests, %d rate sets, %d clip requests, %d 1f0 exits, %d event reads, %d sends\n",
+               jumps, c.cnt[kSetRate], c.cnt[kRequest], c.cnt[kC1f0Exit], c.cnt[kEvent], c.cnt[kSend]);
   return k.report();
 }

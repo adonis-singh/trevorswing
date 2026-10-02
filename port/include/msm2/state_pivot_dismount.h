@@ -10,6 +10,7 @@
 #include "msm2/math.h"
 #include "msm2/state_jump_dismount.h"
 #include "msm2/state_jump_down.h"
+#include "msm2/wallrun.h"
 
 namespace msm2::state {
 
@@ -67,6 +68,21 @@ struct PivotDismountDriverCalls {
 };
 // OnEnter vf11 0x12f6730.
 void PivotDismountOnEnter(PivotDismountTail& t, const PivotDismountRequest& r, PivotDismountDriverCalls& c);
+
+struct PivotDismountMotionCalls {
+  virtual float EventTime(uint32_t event) = 0;  // 0x3256ed0([drv+0x10], event, 0): the clip's event time, < 0 without
+  virtual Vec3 PlatformDelta() = 0;             // 0x35136a0([cache+0xf8], &out): the mover platform's move this frame
+  virtual Vec3 ActorPosition() = 0;             // Driver_ActorPosition 0x29ba760
+  virtual Vec3 GraphRootPos() = 0;              // [cache+0x50] +0x5c4: the layer 0 clip's root position
+  virtual bool RequestFacing(Vec3* facing, const wallrun::FacingRequest& r) = 0;  // 0x28c8f30([cache+0x50], ...)
+  // StateDriver_SendMessageA 0x3678bf0 of message type drv +0xf8 ('HeroSimpleMotionAction'): 0xcb86ef8f disp,
+  // 0xb37847ee facing, 0x7a248ff0 turned.
+  virtual void Send(const Vec3& disp, const Vec3& facing, bool turned) = 0;
+};
+// The driver batch 0x12f69a0's step 0x12f6b30 (its dt argument is unused): the clip end from event 0x3bff28c9 on the
+// first frame, the start transform carried by the platform, and the move that puts the hero at the clip's root
+// position in the start frame, facing dir.
+void PivotDismountMotion(PivotDismountTail& t, PivotDismountMotionCalls& c);
 
 struct PivotDismountCheckCalls {
   virtual bool ClipPlaying() = 0;                  // [cache+0x50] +0xa0 bit 0 set and +0xa8 bit 0 clear
