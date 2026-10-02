@@ -61,10 +61,6 @@ float gtaImpactHeight(float fallSpeed) { return 4.86f + 0.093f * fallSpeed; }
 // the trigger frame itself cost the impact ragdoll (voice3 gta_drop_45m).
 constexpr float kHoldLead = 0.1f;
 
-// A ground frame's step beyond velocity x frame time that is a teleport, not motion (m). Walking and platforms move
-// with the ped's velocity; tp and character switches move it without.
-constexpr float kTeleportM = 1.0f;
-
 // RENDER_SCRIPT_CAMS ease from the traversal camera to GTA's at the hand-back.
 constexpr int kHandBackEaseMs = 1000;
 
@@ -225,18 +221,15 @@ void Host::tick() {
             voice_.idle(p);
         }
         airPrev_ = airborne;
-        bool ready = enabled && onFoot && !PED::IS_PED_RAGDOLL(p);
+        // A character switch is GTA's: it places and moves the peds (sbslaunch5: fall momentum at its cap after the
+        // boot's switch), and the first ground frame after it starts over.
+        bool ready = enabled && onFoot && !PED::IS_PED_RAGDOLL(p) && !STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS();
         bool press = pad.rt > 0.12f && rtPrev_ <= 0.12f;
         rtPrev_ = pad.rt;
         // On the ground MSM2's ground states decide (A jumps; RT alone stays GTA's); in the air an RT press enters.
         bool ground = ready && !airborne && groundEntry;
         if (ground) {
             Seed s = seed(nullptr);
-            // GTA moved the ped further than its velocity explains (tp, a character switch placing the new ped): the
-            // ground frames start over, else the mover takes the jump as speed (distance/dt, ~1e5 m/s) and the
-            // tracker's held fall momentum +0x334 stays at its cap for the session (trkprobe2-20261002-202313).
-            if (groundPrev_ && length(s.pos - groundPos_) - length(s.vel) * frameTime > kTeleportM) groundPrev_ = false;
-            groundPos_ = s.pos;
             world_.beginFrame(s.pos, 150.0f, p);
             bool jump;
             {

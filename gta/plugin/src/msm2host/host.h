@@ -50,6 +50,9 @@ public:
     void forceEnter(const float* velGta, const JumpSeed* jump = nullptr, bool perch = false);
     // End traversal mode now and hand the ped back to GTA with the traversal's last velocity.
     void forceExit();
+    // The ped was moved by a teleport: the next ground() frame starts over (Traversal reset), so the jump is not
+    // mover motion (else the mover speed is distance/dt, ~1e5 m/s, and the tracker's held fall momentum maxes out).
+    void teleported() { groundPrev_ = false; }
 
     bool enabled = true;
     // MSM2's ground jump check on foot (Traversal::ground); off while a scripted entry waits for its frame.
@@ -92,7 +95,6 @@ private:
     bool fallHold_ = false;  // GTA mode: ragdoll held off during GTA's fall (host.cpp gtaImpactHeight)
     bool airPrev_ = false;  // airborne last frame (GTA's fall or the traversal)
     bool groundPrev_ = false;  // GTA mode: last frame was a Traversal::ground frame
-    Vec3 groundPos_{};         // the ped's position (MSM2 space) on that frame
     int pack_[3] = {};  // component 8 drawable, texture, palette while the parachute state was -1 (host.cpp kPackComponent)
     int cam_ = 0;
     int easeCam_ = 0;       // the last traversal camera, while GTA's camera eases out of it after the hand-back
