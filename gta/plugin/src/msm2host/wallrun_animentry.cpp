@@ -69,10 +69,9 @@ struct HostWallRunAnimEntry::Impl final : wr::WallRunAnimEntryCalls, wr::WallRun
     float ActorScaleZ() override { return 1.0f; }  // the host's hero has no scale
     void WallInfo(const Vec3& n, const Vec3& v) override { h->Host().trackerWallInfo(n, v, nullptr); }
     void AnimRequest(uint32_t a) override { graph.Request(a, -1.0f); }
-    // Graph +0x538 record: layer 0's root motion over this frame's clock step.
     msm2::launch::RootDelta FrameRoot() override {
-        const ag::Instance& c = clip();
-        return root(c.prevPhase * c.duration, c.Time());
+        const ag::Graph::RootPose r = anim.frameRoot(clip());
+        return {r.q, r.t};
     }
     void PlayingClip(float* length, float* phase) override {
         const ag::Instance& c = clip();

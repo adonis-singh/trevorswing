@@ -1204,10 +1204,9 @@ HostWallRun::Motion HostWallRun::motion(const WallRunFrame& f, WallRunHost& h) {
     m.syncProbe();
     m.hasMove = false;
     if (m.toLedge) {
-        // The mover in anim mode (+0x154 bit 0): the hero moves by the root motion of layer 0's clock step,
-        // through the hero's rows, and turns by its rotation.
-        const ag::Instance& c = m.tl.clip();
-        const ag::Graph::RootPose r = m.anim.rootMotion(c, c.prevPhase * c.duration, c.Time());
+        // The mover in anim mode (+0x154 bit 0): the hero moves by the graph's +0x538 record through the hero's
+        // rows, and turns by its rotation.
+        const ag::Graph::RootPose r = m.anim.frameRoot(m.tl.clip());
         const Vec3 x = row(f.hero, 0), y = row(f.hero, 1), z = row(f.hero, 2);
         return {{(r.t.x * x.x + r.t.y * y.x) + r.t.z * z.x, (r.t.x * x.y + r.t.y * y.y) + r.t.z * z.y,
                  (r.t.x * x.z + r.t.y * y.z) + r.t.z * z.z},

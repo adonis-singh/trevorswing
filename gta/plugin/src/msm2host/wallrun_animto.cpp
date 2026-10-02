@@ -105,14 +105,7 @@ struct HostWallRunAnimTo::Impl final : wr::WallRunAnimToTransitionCalls,
         const ag::Graph::RootPose r = anim.rootMotion(clip(), from, to);
         return {0, r.q, r.t};
     }
-    // Graph +0x538 record's translation +0x54c: layer 0's root motion over this frame's step. STAND-IN past a loop
-    // wrap: the two pieces' translations are summed.
-    Vec3 FrameDelta() override {
-        const ag::Instance& c = clip();
-        const float t0 = c.prevPhase * c.duration, t1 = c.Time();
-        if (t1 >= t0) return anim.rootMotion(c, t0, t1).t;
-        return anim.rootMotion(c, t0, c.duration).t + anim.rootMotion(c, 0.0f, t1).t;
-    }
+    Vec3 FrameDelta() override { return anim.frameRoot(clip()).t; }
     bool Facing(Vec3*, const Vec3&) override { return false; }  // STAND-IN: the facing request 0x28c8f30 declines
     // The clip is the probe instance (it lives until the next Graph::Advance).
     const void* ClipFind(uint32_t a) override { return &graph.Probe(a); }

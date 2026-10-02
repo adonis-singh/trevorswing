@@ -63,7 +63,7 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
             return c ? m.anim.rootMotion(*c, t0, t1).q : msm2::Quat{0, 0, 0, 1};
         }
         msm2::Quat RootToEnd() override { unreachable("0x28ccbe0 without the graph +0x48 hold"); }
-        msm2::Quat FrameRoot() override { return m.frameRoot().q; }
+        msm2::Quat FrameRoot() override { return m.anim.frameRoot(m.clip()).q; }
     } facing{*this};
 
     Impl(SwingAnim& a, const WallRunTuning& tuning) : anim(a), graph(a.heroGraph()), t(tuning) {}
@@ -74,19 +74,6 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
         if (!c) throw std::logic_error("wall run corner sling: layer 0 is empty");
         return *c;
     }
-    // Graph +0x538 record (rotation +0x53c, translation +0x54c): layer 0's root motion over this frame's step, the
-    // translation in the root's frame at the step's start (testset swing_walls' sling: 4.94 m along vel_dir and
-    // 5.46 m along sling, the gains' 5 m each; clip space gives -2.8 m and 1.9 m on the host).
-    ag::Graph::RootPose frameRoot() const {
-        const ag::Instance& c = clip();
-        const float t0 = c.prevPhase * c.duration, t1 = c.Time();
-        if (t1 < t0) throw std::logic_error("wall run corner sling: the clip wrapped");
-        ag::Graph::RootPose r = anim.rootMotion(c, t0, t1);
-        const msm2::Quat q0 = anim.rootMotion(c, 0.0f, t0).q;
-        r.t = msm2::Rotate(r.t, {-q0.x, -q0.y, -q0.z, q0.w});
-        return r;
-    }
-
     // WallRunCornerSlingTransitionCalls
     bool Blocked() override { return blocked; }
     Vec3 Stick() override { return stick; }
@@ -143,7 +130,7 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
     void LineTarget(uint32_t, uint32_t, const Vec3&) override { unreachable("web line target"); }
     void LineRelease(uint32_t*) override { unreachable("web line release"); }
     const Mat4* ActorMatrix() override { return &f().hero; }
-    Vec3 GraphVelocity() override { return frameRoot().t; }
+    Vec3 GraphVelocity() override { return anim.frameRoot(clip()).t; }
     uint8_t Facing(Vec3* fwd, const wr::FacingRequest& r) override {
         return msm2::anim::RequestFacing(r, fwd, facing);
     }

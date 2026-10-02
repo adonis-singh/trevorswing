@@ -64,6 +64,20 @@ public:
     // clips' root tracks). Throws on a clip with no root track.
     virtual msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,
                                                         float t1) const = 0;
+    // Graph +0x538 record (rotation +0x53c, translation +0x54c): rootMotion over this frame's clock step of `in`, the
+    // translation in the root's frame at the step's start (testset swing_walls' CornerSling: 4.94 m along vel_dir and
+    // 5.46 m along the sling; clip space gives -2.8 m and 1.9 m). STAND-IN past a loop wrap: the two pieces'
+    // translations are summed, each in its own start frame, and the rotation is the second piece's.
+    msm2::animgraph::Graph::RootPose frameRoot(const msm2::animgraph::Instance& in) const {
+        const float t0 = in.prevPhase * in.duration, t1 = in.Time();
+        const msm2::Quat q0 = rootMotion(in, 0.0f, t0).q;
+        if (t1 >= t0) {
+            const msm2::animgraph::Graph::RootPose r = rootMotion(in, t0, t1);
+            return {r.q, msm2::RotateInverse(r.t, q0)};
+        }
+        const msm2::animgraph::Graph::RootPose a = rootMotion(in, t0, in.duration), b = rootMotion(in, 0.0f, t1);
+        return {b.q, msm2::RotateInverse(a.t, q0) + b.t};
+    }
     // Model-space position of joint `hash` in a heroGraph() instance at its time (Graph::JointPosition over the
     // baked joint tracks). Throws when the instance has no clip to pose or the joint is not baked.
     virtual msm2::Vec3 jointPosition(const msm2::animgraph::Instance& in, uint32_t hash) const = 0;

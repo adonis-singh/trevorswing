@@ -161,11 +161,8 @@ struct HostWallRunTopMount::Impl final : wr::WallRunTopMountTryCalls,
     }
     const Mat4* ActorMatrix() override { return &f().hero; }
     Vec3 ActorPosition() override { return {f().hero.r[3].x, f().hero.r[3].y, f().hero.r[3].z}; }
-    // 0x425ee0: layer 0's root translation over this frame's clock step.
-    Vec3 RootStep() override {
-        const ag::Instance& c = layer0();
-        return anim.rootMotion(c, c.prevPhase * c.duration, c.Time()).t;
-    }
+    // 0x425ee0 copies the graph's +0x538 record.
+    Vec3 RootStep() override { return anim.frameRoot(layer0()).t; }
     msm2::launch::RootDelta Root(float t0, float t1) override {
         const ag::Graph::RootPose r = anim.rootMotion(layer0(), t0, t1);
         return {r.q, r.t};

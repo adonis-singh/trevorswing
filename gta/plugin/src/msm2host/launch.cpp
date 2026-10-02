@@ -195,21 +195,10 @@ struct HostLaunch::Impl {
         const ag::Graph::RootPose r = anim.rootMotion(in, t0, t1);
         return {r.q, r.t};
     }
-    // Graph +0x538 record (rotation +0x53c, translation +0x54c): layer 0's root motion over this frame's step, the
-    // translation in the root's frame at the step's start (testset swing_walls' CornerSling, swing-port 10-02 08:21).
-    // STAND-IN past a loop wrap: the two pieces' translations are summed, each in its own start frame, and the
-    // rotation is the second piece's.
+    // Layer 0's graph +0x538 record; the identity with layer 0 empty.
     ag::Graph::RootPose frameRoot() const {
         const ag::Instance* c = graph.Current(0);
-        if (!c) return {{0, 0, 0, 1}, {0, 0, 0}};
-        const float t0 = c->prevPhase * c->duration, t1 = c->Time();
-        const Quat q0 = anim.rootMotion(*c, 0.0f, t0).q;
-        if (t1 >= t0) {
-            const ag::Graph::RootPose r = anim.rootMotion(*c, t0, t1);
-            return {r.q, msm2::RotateInverse(r.t, q0)};
-        }
-        const ag::Graph::RootPose a = anim.rootMotion(*c, t0, c->duration), b = anim.rootMotion(*c, 0.0f, t1);
-        return {b.q, msm2::RotateInverse(a.t, q0) + b.t};
+        return c ? anim.frameRoot(*c) : ag::Graph::RootPose{{0, 0, 0, 1}, {0, 0, 0}};
     }
 
     // 0x28c8f30's graph reads on the host graph's layer 0.
