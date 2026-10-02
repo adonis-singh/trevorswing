@@ -14,22 +14,22 @@ namespace msm2::state {
 
 // StateValue (0x3676910 sets it, 0x3676890 reads the seconds since): the walk phase.
 struct BeamMovePhase {
-  int8_t value;   // +0x1c8 1 start, 3 stop (the clip's phase from the graph)
-  int8_t prev;
-  uint8_t flags;
+  int8_t value;    // +0x1c8 0 pick the start clip, 1 start clip, 2 walk, 3 stop clip
+  int8_t prev;     // the value before the last change
+  uint8_t flags;   // bit 0 set by every set (cleared by 0x120dd90), bits 1-3 the clock source
   uint8_t pad;
-  float since;    // +0x1cc
+  float time;      // +0x1cc clock at the last set
   uint32_t clock;  // +0x1d0 entity clock handle
 };
 
 struct BeamMoveLocal {
   BeamBaseLocal b;
   BeamMovePhase phase;   // +0x1c8
-  int32_t clip;          // +0x1d4 graph 0xfaf1bd0
-  uint32_t anim;         // +0x1d8 the request's clip hash
-  int32_t f1dc;          // +0x1dc graph 0xbcb74ebf
-  int32_t f1e0;          // +0x1e0 graph 0x419f8944
-  uint8_t f1e4;          // +0x1e4 graph 0x860eb7a1
+  int32_t clip;          // +0x1d4 the playing clip's hash, 0 while walking (graph 0xfaf1bd0)
+  uint32_t anim;         // +0x1d8 the request's clip hash, the first start clip
+  int32_t variant;       // +0x1dc the clip's 0xbcb74ebf variant (graph 0xbcb74ebf)
+  float pitch;           // +0x1e0 the beam's pitch in degrees, positive up the way the actor faces (graph 0x419f8944)
+  uint8_t turnStart;     // +0x1e4 the start clip began while turning (graph 0x860eb7a1)
   uint8_t pad1e5[3];
   float stopTime;        // +0x1e8 the clip's 0x3bff28c9 event range (stop phase), -1 until read (0x120f500)
   float event1ec;        // +0x1ec clip events 0x3889fb34, 0x54638a5f, 0x372bbe14, 0xdaec0b0d (0x120f500)
@@ -167,12 +167,45 @@ struct BeamMoveFacingEnv {
   virtual bool Facing(Vec3* dir, const wallrun::FacingRequest& r) = 0;  // 0x28c8f30([cache+0x50], dir, &r)
 };
 
-// The facing: the actor's forward while +0x1ca bit 0 (cleared here) or +0x2ae bit 0 hold it outside phase 2;
-// otherwise the beam tangent (platform turn taken out) the way the walk goes, while blending turned from the actor's
+// The facing: the actor's forward outside phase 2 on the frame the phase was set (+0x1ca bit 0, cleared here) or
+// while +0x2ae bit 0; otherwise the beam tangent (platform turn taken out) the way the walk goes, while blending turned from the actor's
 // forward toward next's by (1 - cos(blend pi)) / 2, flattened. Outside phase 2 the graph's facing request (+0x2ad
 // bit 7, +0x208) replaces it when it turns; a turning start clip in phase 1 (and the frame after, +0x2ac bit 0)
 // rotates startFacing toward it by the clip's progress * 5/3, with the actor briefly set facing graphFacing for
 // the request.
 Vec3 BeamMoveFacing(BeamMoveLocal& L, BeamMoveFacingEnv& env);
+
+// ---- clip phases 0x120f740 ---------------------------------------------------------------------------------------
+
+struct BeamMovePhasesEnv : BeamMovePhaseEnv {
+  // EntityRegistry_Lookup 0x28b6720(0xba9da60, Handle_Get 0x28d2480([cache+0x50]+0x70, 0)): the layer 0 clip's
+  // first word; false without one.
+  virtual bool LayerClip(uint32_t* id) = 0;
+  virtual bool HasCombat() = 0;     // 0x115c720([cache+0xd8])
+  virtual bool CombatMode12() = 0;  // 0x115c690([cache+0xd8])
+  virtual float PhaseClock() = 0;   // the clock StateValue_Set 0x3676910 stamps (by the phase's clock source)
+  virtual float ClipTime() = 0;     // 0x28cc750([cache+0x50], 0)
+  virtual bool NearEnd(float window) = 0;  // 0x28cb900([cache+0x50], window, 0)
+  virtual uint32_t StopClip() = 0;  // 0x120c230(0x119f3f0(this)): the processor's stop clip for the time in state
+  virtual bool StanceFlag() = 0;    // 0xf2f7e0(actor): its component 0xb1f3990 +0x1bc, false without one
+  // 0x28ce180([cache+0x50], &id, hash, 1), 0x28b6720(0xba9da60, id), the variant 0x28dafe0(clip, variant,
+  // 0xbcb74ebf) when not negative, and 0x28d7b40(clip, 0); false when the clip is missing or does not start.
+  virtual bool Play(uint32_t hash, int32_t variant) = 0;
+  virtual Mat4 ActorTransform() = 0;  // [[+0x10]] (.data 0xa019980 identity without one)
+  virtual void GraphMessage() = 0;    // vf21 +0xa8 0x120d990
+};
+
+// 0x12110e0: plays clip hash with variant; on success +0x2ae bit 3, clip, variant and turnStart, and with setFacing
+// both facings from the actor's forward.
+bool BeamMovePlay(BeamMoveLocal& L, uint32_t hash, int32_t variant, bool setFacing, bool turnStart,
+                  BeamMovePhasesEnv& env);
+
+// The walk phases. 0: the start clip (+0x2ae bit 5 0x1d283a1c, else the request's, unless +0x2ac bit 1 is clear
+// then straight to 2) with a variant from the forward against the walk direction (0 within 0.7, 3 / 4 to the
+// side, 1 / 2 behind). 1: to 2 at the stop range, near the clip's end or after event1f8 (+0x2ac bit 2); to 3 (the
+// processor's stop clip) when stopping, back to 0 turning, both after startTime. 2: to 0 turning (out of combat),
+// to 3 (0xb693a96) when stopping. 3: to 0 once the stop clears (out of combat). A change to 0 flips or sets the walk
+// direction and runs again. Every call ends with the pitch.
+void BeamMovePhases(BeamMoveLocal& L, const BeamMoveSpeeds& c, BeamMovePhasesEnv& env);
 
 }  // namespace msm2::state

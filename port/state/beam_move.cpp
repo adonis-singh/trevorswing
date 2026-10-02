@@ -349,4 +349,155 @@ Vec3 BeamMoveFacing(BeamMoveLocal& L, BeamMoveFacingEnv& env) {
   return F;
 }
 
+
+bool BeamMovePlay(BeamMoveLocal& L, uint32_t hash, int32_t variant, bool setFacing, bool turnStart,
+                  BeamMovePhasesEnv& env) {
+  if (!env.Play(hash, variant)) return false;
+  L.f2ae |= 8;
+  L.variant = variant;
+  L.clip = int32_t(hash);
+  L.turnStart = turnStart;
+  if (setFacing) {
+    const Mat4 A = env.ActorTransform();
+    L.startFacing = {A.r[2].x, A.r[2].y, A.r[2].z};
+    L.graphFacing = L.startFacing;
+  }
+  return true;
+}
+
+namespace {
+
+void SetPhase(BeamMoveLocal& L, uint8_t v, BeamMovePhasesEnv& env) {
+  const float t = env.PhaseClock();
+  if (uint8_t(L.phase.value) != v) L.phase.prev = L.phase.value;
+  L.phase.flags |= 1;
+  L.phase.time = t;
+  L.phase.value = int8_t(v);
+}
+
+// The start clip's variant from the actor's flat forward against the flat walk direction.
+int32_t StartVariant(const BeamMoveLocal& L, const Vec3& T, BeamMovePhasesEnv& env) {
+  Vec4 f;
+  std::memcpy(&f, L.b.actorBlock + 0x20, sizeof f);
+  sf ax = f.x, az = f.z;
+  const float m = fmax_sse(fmax_sse(std::fabs(f.z), 0.0f), std::fabs(f.x));
+  if (m > 0.0f) {
+    const sf inv = sf(1.0f) / m;
+    const sf zs = inv * f.z, xs = inv * f.x;
+    const sf r = sf(1.0f) / sqrt_ss(zs * zs + xs * xs);
+    ax = r * xs, az = r * zs;
+  }
+  sf tx = T.x, ty = 0.0f, tz = T.z;
+  const float mt = fmax_sse(fmax_sse(0.0f, std::fabs(T.z)), std::fabs(T.x));
+  if (mt > 0.0f) {
+    const sf inv = sf(1.0f) / mt;
+    const sf ys = inv * 0.0f, zs = inv * T.z, xs = sf(T.x) * inv;
+    const sf r = sf(1.0f) / sqrt_ss((ys * ys + xs * xs) + zs * zs);
+    tx = r * xs, ty = r * ys, tz = r * zs;
+  }
+  if (!Bit(L.f2ad, 5)) tx = -tx, ty = -ty, tz = -tz;
+  const float dot = float(ax * tx + az * tz);
+  const bool side = az * tx - ax * tz > sf(0.0f);
+  const bool right = env.StanceFlag() ? !side : side;
+  if (!(dot >= -0.7f)) return right && !(L.f2ae & 0x20) ? 1 : 2;
+  if (!(dot >= 0.7f)) return right ? 3 : 4;
+  return 0;
+}
+
+}  // namespace
+
+void BeamMovePhases(BeamMoveLocal& L, const BeamMoveSpeeds& c, BeamMovePhasesEnv& env) {
+  constexpr uint32_t kStopClip = 0xb693a96;
+  uint32_t layerClip;
+  const bool hasLayer = env.LayerClip(&layerClip);
+  const bool combat = env.HasCombat() && !env.CombatMode12();
+  const ledge::Entry& ref = *reinterpret_cast<const ledge::Entry*>(L.b.ref);
+  switch (L.phase.value) {
+    case 0: {
+      const Vec3& T = ref.tangent;
+      Vec4 f;
+      std::memcpy(&f, L.b.actorBlock + 0x20, sizeof f);
+      int32_t variant = int32_t(((T.y * f.y + T.x * f.x) + T.z * f.z > 0.0f) != Bit(L.f2ad, 5)) * 2;
+      uint32_t hash = 0x3311fa8;
+      if (L.f2ae & 0x20 || L.anim) {
+        hash = L.f2ae & 0x20 ? 0x1d283a1c : L.anim;
+        variant = StartVariant(L, T, env);
+      } else if (L.f2ae & 0x80) {
+        if (hasLayer) hash = layerClip;
+        variant = -1;
+      }
+      L.anim = 0;
+      if ((L.f2ac & 2) && BeamMovePlay(L, hash, variant, true, Bit(L.f2ad, 6), env)) {
+        SetPhase(L, 1, env);
+      } else {
+        SetPhase(L, 2, env);
+        L.f2ac |= 2;
+      }
+      env.GraphMessage();
+      L.f2ae &= 0x7f;
+      L.f2ad &= ~0x40;
+      L.f2ac |= 8;
+      break;
+    }
+    case 1: {
+      const float t = env.ClipTime();
+      const bool nearEnd = env.NearEnd(0.05f);
+      const bool late = (L.f2ac & 4) && t > L.event1f8;
+      if ((L.f2ad & 0x40) && t > L.startTime && !combat) {
+        SetPhase(L, 0, env);
+        L.f2ad ^= 0x20;
+        L.f2ae &= ~0x20;
+        BeamMovePhases(L, c, env);
+        return;
+      }
+      if ((L.f2ae & 0x10) && t > L.startTime) {
+        const uint32_t stop = env.StopClip();
+        BeamMovePlay(L, stop ? stop : kStopClip, L.variant, true, false, env);
+        L.f2ac |= 8;
+        SetPhase(L, 3, env);
+        L.f2ae &= ~0x20;
+        L.rootScale = 1.0f;
+      } else if (nearEnd || t >= L.stopTime || late) {
+        SetPhase(L, 2, env);
+        BeamMoveSpeed(L, 0.0f, true, c, env);
+        L.f2ae = uint8_t((L.f2ae & ~0x20) | 8);
+        L.clip = 0;
+        L.turnStart = 0;
+      }
+      break;
+    }
+    case 2:
+      if ((L.f2ad & 0x40) && !combat) {
+        SetPhase(L, 0, env);
+        L.f2ad ^= 0x20;
+        BeamMovePhases(L, c, env);
+        return;
+      }
+      if (L.f2ae & 0x10) {
+        BeamMovePlay(L, kStopClip, 0, true, false, env);
+        L.f2ac |= 8;
+        SetPhase(L, 3, env);
+        L.rootScale = 1.0f;
+      }
+      break;
+    case 3:
+      if ((L.f2ae & 0x10) || combat) break;
+      SetPhase(L, 0, env);
+      SetBit(L.f2ad, 5, (L.f2ad & 0x40) ? !Bit(L.f2ad, 5) : Bit(L.f2ad, 3));
+      BeamMoveSpeed(L, 0.0f, true, c, env);
+      BeamMovePhases(L, c, env);
+      return;
+  }
+  const Vec3& T = ref.tangent;
+  const Mat4 A = env.ActorTransform();
+  const Vec4& a = A.r[2];
+  const float d = float((sf(T.y) * a.y + sf(T.x) * a.x) + sf(T.z) * a.z);
+  const float m = fmax_sse(std::fabs(T.x), std::fabs(T.z));
+  const sf inv = sf(1.0f) / m;
+  const sf zs = sf(T.z) * inv, xs = sf(T.x) * inv;
+  const float l = float(sqrt_ss(zs * zs + xs * xs) * m);
+  const float ang = Atan2(T.y, 0.0f < m ? l : 0.0f);
+  L.pitch = -float(sf(ang) * (0.0f <= d ? -57.2957764f : 57.2957764f));
+}
+
 }  // namespace msm2::state
