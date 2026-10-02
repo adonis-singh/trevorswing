@@ -131,3 +131,17 @@ dev/webline-3 (rope +0x870..+0x8a8).
 
 GTA host (gta/plugin/src/msm2host/webdraw.cpp): tube + knots as DRAW_POLY (one-sided, depth tested, unlit),
 each triangle turned outwards by its vertex normals and culled against the camera, white at alpha 168.
+
+## End cone (ab39a0, per rope with rope +0x931 != 0)
+
+The cone (WebConeEndModel, instance handle rope +0x8dc) is a jointed model placed by a state machine in
+rope +0x931: 2: end point P = aad4c0(rope), direction to the first point (rope +0x2c) or the stored normal +0x914;
+with +0x8d0 bit 6 the cone is set at BasisFromDirectionPos(P, dir, up = manager +0x498) at once; a sphere
+sweep (radius 0.1) toward the end is issued. 3: the sweep result sets the hit point +0x8fc, normal +0x914, entity
++0x8d4 and bone +0x928 (local point +0x8f0 / normal +0x908 in the bone or entity frame); scale +0x920 =
+xorshift in [cfg +0x168, cfg +0x16c]; the web impact effect 0xae47a594 spawns there; the cone transform is
+BasisFromDirectionPos(P, normal or -entity velocity, up); 4 rays (length 3, or 1 when +0x8c0 == 3) from the
+cone's joint 0xb11bab9 along the 4 leg directions (table 0x149939dd0: leg joint hashes) times +0x920. 4: each hit
+puts its leg joint (2b1aaa0) at the hit, scaled by cfg +0x170; misses keep the bind pose. 5/6: the cone follows the
+end (2cf6a30) and, on an entity, its legs follow the hit bones. Not ported yet (needs GTA shape tests and the cone's
+skinning).
