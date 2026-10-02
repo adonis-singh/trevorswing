@@ -8,6 +8,7 @@
 #include "msm2/ledge.h"
 #include "msm2/math.h"
 #include "msm2/state_beam.h"
+#include "msm2/wallrun.h"
 
 namespace msm2::state {
 
@@ -35,7 +36,8 @@ struct BeamMoveLocal {
   float event1f0;
   float startTime;       // +0x1f4 0x372bbe14 (start phase)
   float event1f8;
-  uint8_t f1fc[0x18];    // +0x1fc (0x120dd90)
+  Vec3 startFacing;      // +0x1fc the facing a turning start clip rotates from (0x120dd90)
+  Vec3 graphFacing;      // +0x208 the facing the graph's facing request 0x28c8f30 last returned (0x120dd90)
   float rootScale;       // +0x214 scale on the clip's root-motion speed in the stop phase (0x120e520)
   ledge::Entry next;     // +0x218 the ref the walk blends onto (0xf93d70 / NextBeam 0x1203f70)
   float nextBlend;       // +0x25c 0..1 toward next
@@ -147,5 +149,30 @@ struct BeamMoveMotionEnv : BeamMovePhaseEnv {
 // next ref by the distance walked and the ref becomes next at a blend of 0.999. Returns the hero's displacement
 // (point + offset - position); disp is the point's move.
 Vec3 BeamMoveMotion(BeamMoveLocal& L, float dt, const BeamMoveSpeeds& c, BeamMoveMotionEnv& env, Vec3* disp);
+
+// ---- facing 0x120dd90 ------------------------------------------------------------------------------------------------
+
+// The graph's layer 0 clip, EntityRegistry_Lookup 0x28b6720(0xba9da60, Handle_Get 0x28d2480([cache+0x50]+0x70, 0)).
+struct BeamMoveClip {
+  bool exists;
+  bool turns;      // +4 bit 20
+  float progress;  // +0x410
+};
+
+struct BeamMoveFacingEnv {
+  virtual bool PlatformTurn(uint64_t handle, const Vec3& p, Quat* q) = 0;  // as BeamIdleMotionEnv
+  virtual BeamMoveClip Clip() = 0;
+  // 0x2cf66b0([actor], &m, [actor]+0x70) when the actor has its transform ([[+0x10]] not null).
+  virtual void SetActorMatrix(const Mat4& m) = 0;
+  virtual bool Facing(Vec3* dir, const wallrun::FacingRequest& r) = 0;  // 0x28c8f30([cache+0x50], dir, &r)
+};
+
+// The facing: the actor's forward while +0x1ca bit 0 (cleared here) or +0x2ae bit 0 hold it outside phase 2;
+// otherwise the beam tangent (platform turn taken out) the way the walk goes, while blending turned from the actor's
+// forward toward next's by (1 - cos(blend pi)) / 2, flattened. Outside phase 2 the graph's facing request (+0x2ad
+// bit 7, +0x208) replaces it when it turns; a turning start clip in phase 1 (and the frame after, +0x2ac bit 0)
+// rotates startFacing toward it by the clip's progress * 5/3, with the actor briefly set facing graphFacing for
+// the request.
+Vec3 BeamMoveFacing(BeamMoveLocal& L, BeamMoveFacingEnv& env);
 
 }  // namespace msm2::state

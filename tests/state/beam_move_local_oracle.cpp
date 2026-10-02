@@ -8,6 +8,7 @@
 //   state_beam_move_local_oracle [cases]
 #include <immintrin.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -68,7 +69,7 @@ Vec3 dir(Rng& r) {
 
 enum Id {
   kStick = 1, kMag, kMover, kSprint, kSame, kAhead, kEnd, kYaw, kPhaseT, kEnv, kPhaseSince, kStop, kEvent,
-  kMoverVel, kRoot, kClipT, kPlatform, kMoveRef
+  kMoverVel, kRoot, kClipT, kPlatform, kMoveRef, kTurn, kSetMatrix, kFacing
 };
 struct Call {
   int id;
@@ -91,16 +92,20 @@ struct Answers {
   float range, events[4];
   Vec3 moverVel, root, shift;
   float clipT;
+  bool platform, turned, writes;
+  Quat q;
+  Vec3 facing;
 } g_a;
 const uint32_t kEvents[4] = {0x3889fb34, 0x54638a5f, 0x372bbe14, 0xdaec0b0d};
 
-alignas(16) uint8_t g_loc[0x2b0], g_tm[0x800], g_actor[0x100], g_comp[0x10], g_asset[0x10], g_block[0x40], g_cache[0x200], g_owner[0x10];
+alignas(16) uint8_t g_loc[0x2b0], g_tm[0x800], g_actor[0x100], g_comp[0x10], g_asset[0x420], g_block[0x40], g_cache[0x200], g_owner[0x10];
 alignas(16) uint8_t g_speedCfg[0x60], g_cfg[0x200], g_finder[0x10], g_ref[0x44], g_ahead[0x44], g_cam[0x10], g_ptrs[0x60],
-    g_input[0x10], g_mover[0x10], g_graph[0x10];
+    g_input[0x10], g_mover[0x80], g_graph[0x80], g_plat[0x10];
 uint64_t g_resolved;
 void* g_locVt[0x20];
 void* g_camVt[0x20];
 void* g_moverVt[0x20];
+void* g_platVt[0x20];
 
 void need(bool ok) {
   if (!ok) std::abort();
@@ -254,6 +259,60 @@ MSABI float s_moveRef(ledge::Entry* e, const uint64_t* q, float dist, uint8_t dy
   return dist;
 }
 
+uint32_t hash(const void* p, size_t n) {
+  uint32_t h = 2166136261u;
+  for (size_t i = 0; i < n; i++) h = (h ^ static_cast<const uint8_t*>(p)[i]) * 16777619u;
+  return h;
+}
+MSABI const void* s_platObj(const uint64_t* ent) {
+  need(ent == &g_resolved);
+  return g_a.platform ? g_plat : nullptr;
+}
+MSABI Quat* s_turn(const void* plat, Quat* out, const Vec3* p, int32_t frame) {
+  need(plat == g_plat && frame == -1);
+  log(kTurn, uint32_t(g_resolved), 0, p->x);
+  *out = g_a.q;
+  return out;
+}
+MSABI uint32_t* s_clipHandle(const void* h, uint32_t* out, uint32_t z) {
+  need(h == g_graph + 0x70 && z == 0);
+  *out = 77;
+  return out;
+}
+MSABI void s_setMatrix(const void* xf, const Mat4* m, const void* at) {
+  need(xf == *reinterpret_cast<void**>(g_actor) && at == static_cast<const uint8_t*>(xf) + 0x70);
+  log(kSetMatrix, hash(m, sizeof *m));
+}
+uint8_t facingAnswer(Vec3* dir, const wallrun::FacingRequest& r) {
+  log(kFacing, hash(&r, 0x1b), hash(dir, 12));
+  if (g_a.writes) *dir = g_a.facing;
+  return g_a.turned;
+}
+MSABI uint8_t s_facing(const void* graph, Vec3* dir, const wallrun::FacingRequest* r) {
+  need(graph == g_graph);
+  return facingAnswer(dir, *r);
+}
+
+struct PortFacing final : BeamMoveFacingEnv {
+  bool PlatformTurn(uint64_t h, const Vec3& p, Quat* q) override {
+    if (!g_a.platform) return false;
+    log(kTurn, uint32_t(h), 0, p.x);
+    *q = g_a.q;
+    return true;
+  }
+  BeamMoveClip Clip() override {
+    uint32_t flags;
+    float progress;
+    std::memcpy(&flags, g_asset + 4, 4);
+    std::memcpy(&progress, g_asset + 0x410, 4);
+    return {g_a.asset, bool((flags >> 20) & 1), progress};
+  }
+  void SetActorMatrix(const Mat4& m) override {
+    if (*reinterpret_cast<void**>(g_actor)) log(kSetMatrix, hash(&m, sizeof m));
+  }
+  bool Facing(Vec3* dir, const wallrun::FacingRequest& r) override { return facingAnswer(dir, r); }
+};
+
 struct PortMotion final : BeamMoveMotionEnv {
   float TimeInPhase() override {
     log(kPhaseT);
@@ -403,10 +462,17 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x34d2d20, (const void*)&s_resolve);
   o.exe.patch_jump(0x3535670, (const void*)&s_platform);
   o.exe.patch_jump(0xfa54e0, (const void*)&s_moveRef);
+  o.exe.patch_jump(0x35357e0, (const void*)&s_platObj);
+  o.exe.patch_jump(0x28d2480, (const void*)&s_clipHandle);
+  o.exe.patch_jump(0x2cf66b0, (const void*)&s_setMatrix);
+  o.exe.patch_jump(0x28c8f30, (const void*)&s_facing);
   const auto inputs = o.fn<MSABI void (*)(void*, float)>(0x1210620);
   const auto speedFn = o.fn<MSABI float (*)(void*, float, uint8_t)>(0x120ee00);
   const auto eventsFn = o.fn<MSABI void (*)(void*)>(0x120f500);
   const auto motionFn = o.fn<MSABI float* (*)(void*, float*, float, float*)>(0x120e520);
+  const auto facingFn = o.fn<MSABI float* (*)(void*, float*)>(0x120dd90);
+  g_platVt[0x70 / 8] = (void*)&s_turn;
+  put(g_plat, g_platVt);
   g_locVt[0xb0 / 8] = (void*)&s_stick;
   g_camVt[0x90 / 8] = (void*)&s_yaw;
   g_moverVt[0x80 / 8] = (void*)&s_moverVel;
@@ -419,7 +485,7 @@ int main(int argc, char** argv) {
   put(g_tm + 0x10, g_actor);
   BeamMoveLocal& L = *reinterpret_cast<BeamMoveLocal*>(g_loc);
   Rng r(1);
-  long failed = 0, stops = 0, turned = 0, aheadTurns = 0, gaits[3] = {}, locked = 0, eventReads = 0, blendsDone = 0;
+  long failed = 0, stops = 0, turned = 0, aheadTurns = 0, gaits[3] = {}, locked = 0, eventReads = 0, blendsDone = 0, steered = 0, graphTurns = 0;
   for (long n = 0; n < cases; n++) {
     const long before = failed;
     for (uint8_t& x : g_loc) x = uint8_t(r.next());
@@ -655,11 +721,76 @@ int main(int argc, char** argv) {
       }
     }
     if (std::memcmp(start + 0x2ac, g_loc + 0x2ac, 1) && !(L.f2ac & 0x10)) blendsDone++;
+    // ---- facing
+    for (uint8_t& x : g_loc) x = uint8_t(r.next());
+    put(g_loc, g_locVt);
+    put(g_loc + 0x10, g_actor);
+    put(g_loc + 0x128, g_cache);
+    put(g_loc + 0x140, g_ref);
+    {
+      float rows[16];
+      for (float& v : rows) v = r.chance(2) ? r.any(1) : r.uni(-1, 1);
+      const Vec3 f = dir(r);
+      const Vec3 pos{r.uni(-500, 500), r.uni(0, 200), r.uni(-500, 500)};
+      std::memcpy(rows + 8, &f, 12);
+      std::memcpy(rows + 12, &pos, 12);
+      std::memcpy(L.b.actorBlock, rows, sizeof rows);
+      randomEntry(r, g_ref, pos);
+      randomEntry(r, reinterpret_cast<uint8_t*>(&L.next), pos);
+      const Vec3 t = reinterpret_cast<ledge::Entry*>(g_ref)->tangent;
+      L.startFacing = r.chance(20) ? Norm({-t.x, 0.0f, -t.z}) : r.chance(10) ? Norm({t.x, 0.0f, t.z}) : dir(r);
+    }
+    L.phase.value = int8_t(r.chance(30) ? 2 : r.chance(50) ? 1 : int(r.next() % 6));
+    L.nextBlend = r.chance(5) ? r.any(1) : r.uni(0, 1);
+    L.graphFacing = dir(r);
+    g_a.platform = r.chance(30);
+    {
+      const Vec3 a = unit(r);
+      const float h = r.uni(-3.2f, 3.2f);
+      g_a.q = r.chance(5) ? Quat{r.any(1), r.any(1), r.any(1), r.any(1)}
+                          : Quat{a.x * std::sin(h), a.y * std::sin(h), a.z * std::sin(h), std::cos(h)};
+    }
+    g_a.asset = r.chance(80);
+    {
+      const uint32_t flags = uint32_t(r.next()) & (r.chance(50) ? ~0u : ~(1u << 20));
+      const float progress = r.chance(5) ? r.any(1) : r.chance(5) ? 0.6f : r.uni(0, 1);
+      std::memcpy(g_asset + 4, &flags, 4);
+      std::memcpy(g_asset + 0x410, &progress, 4);
+    }
+    g_a.turned = r.chance(50);
+    g_a.writes = r.chance(70);
+    g_a.facing = dir(r);
+    put(g_actor, r.chance(80) ? g_block : nullptr);
+    std::memcpy(start, g_loc, sizeof start);
+    g_log.clear();
+    Vec3 eFacing;
+    facingFn(g_loc, &eFacing.x);
+    const std::vector<Call> exeFacingLog = g_log;
+    std::memcpy(exeLoc, g_loc, sizeof exeLoc);
+    std::memcpy(g_loc, start, sizeof start);
+    g_log.clear();
+    PortFacing pf;
+    const Vec3 pFacing = BeamMoveFacing(L, pf);
+    if (std::memcmp(&eFacing, &pFacing, 12) || g_log != exeFacingLog || std::memcmp(exeLoc, g_loc, sizeof exeLoc)) {
+      if (failed++ < 5) {
+        std::fprintf(stderr, "case %ld: facing phase %d %g %g %g vs %g %g %g, %zu vs %zu calls;", n, L.phase.value,
+                     eFacing.x, eFacing.y, eFacing.z, pFacing.x, pFacing.y, pFacing.z, exeFacingLog.size(),
+                     g_log.size());
+        for (size_t i = 0; i < std::min(exeFacingLog.size(), g_log.size()); i++)
+          if (!(exeFacingLog[i] == g_log[i])) std::fprintf(stderr, " call %zu id %d/%d", i, exeFacingLog[i].id, g_log[i].id);
+        for (size_t i = 0; i < sizeof exeLoc; i++)
+          if (exeLoc[i] != g_loc[i]) std::fprintf(stderr, " +0x%zx %02x/%02x", i, exeLoc[i], g_loc[i]);
+        std::fprintf(stderr, "\n");
+      }
+    }
+    for (const Call& c : g_log) steered += c.id == kSetMatrix;
+    graphTurns += (L.f2ad >> 7) & 1;
     if (failed != before && failed > 50) break;
   }
   std::printf("state_beam_move_local_oracle: %ld cases; inputs: %ld stops, %ld turning, %ld turned toward a path "
               "point; events: %ld reads; speed: gaits walk %ld run %ld sprint %ld, %ld locked; motion: %ld blends "
-              "finished; %ld mismatches\n",
-              cases, stops, turned, aheadTurns, eventReads, gaits[0], gaits[1], gaits[2], locked, blendsDone, failed);
+              "finished; facing: %ld steered, %ld graph turns; %ld mismatches\n",
+              cases, stops, turned, aheadTurns, eventReads, gaits[0], gaits[1], gaits[2], locked, blendsDone, steered,
+              graphTurns, failed);
   return failed ? 1 : 0;
 }

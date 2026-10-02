@@ -61,6 +61,10 @@ struct BeamIdleMotionEnv {
   virtual void HeroMove(const Vec3& disp, const Vec3& facing) = 0;  // HeroState_Move 0x119e880(proc, &d, &f, 0)
 };
 
+// 0x12037e0 with a platform: the tangent rotated by the inverse of the platform's turn q (q conjugated over its
+// squared norm, Rotate 0x31297d0).
+Vec3 BeamUnturn(const Vec3& tangent, const Quat& q);
+
 // 0x12099b0(proc, dt), the first step of the update 0x1209580: moves the hero toward the beam point (platform
 // motion taken out) at 4 m/s, dropping under 30 m/s^2 gravity from at least 4 m/s when above it (all at once
 // with flags bit 2, which it clears), facing along the beam tangent (platform turn taken out) the way the hero

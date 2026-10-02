@@ -48,16 +48,18 @@ bool BeamJumpDir(const BeamBaseLocal& L, const ledge::Entry& ref, Vec3* out) {
   return w < 0.99f;
 }
 
+Vec3 BeamUnturn(const Vec3& tangent, const Quat& q) {
+  const sf nx = -q.x, ny = -q.y, nz = -q.z, w = q.w;
+  const sf k = sf(1.0f) / ((ny * ny + nx * nx) + (nz * nz + w * w));
+  return Rotate(tangent, {float(nx * k), float(ny * k), float(nz * k), float(k * w)});
+}
+
 void BeamIdleMotion(BeamIdleProc& p, const ledge::Entry& ref, float dt, BeamIdleMotionEnv& env) {
   const Vec3 shift = env.PlatformMotion(ref.handle, ref.point);
   const sf Px = sf(ref.point.x) - shift.x, Py = sf(ref.point.y) - shift.y, Pz = sf(ref.point.z) - shift.z;
   Vec3 D = ref.tangent;
   Quat q;
-  if (env.PlatformTurn(ref.handle, ref.point, &q)) {
-    const sf nx = -q.x, ny = -q.y, nz = -q.z, w = q.w;
-    const sf k = sf(1.0f) / ((ny * ny + nx * nx) + (nz * nz + w * w));
-    D = Rotate(ref.tangent, {float(nx * k), float(ny * k), float(nz * k), float(k * w)});
-  }
+  if (env.PlatformTurn(ref.handle, ref.point, &q)) D = BeamUnturn(ref.tangent, q);
   const Mat4 a = env.Actor();
   const Vec4 &f = a.r[2], &pos = a.r[3];
   const sf dx = Px - pos.x, dy = Py - pos.y, dz = Pz - pos.z;

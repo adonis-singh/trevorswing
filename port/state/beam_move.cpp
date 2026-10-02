@@ -300,4 +300,53 @@ Vec3 BeamMoveMotion(BeamMoveLocal& L, float dt, const BeamMoveSpeeds& c, BeamMov
   return {out(X.x, L.offset.x, at.x), out(X.y, L.offset.y, at.y), out(X.z, L.offset.z, at.z)};
 }
 
+
+Vec3 BeamMoveFacing(BeamMoveLocal& L, BeamMoveFacingEnv& env) {
+  const bool held = L.phase.flags & 1;
+  L.phase.flags &= ~1;
+  Mat4 A;
+  std::memcpy(&A, L.b.actorBlock, sizeof A);
+  const Vec3 fwd{A.r[2].x, A.r[2].y, A.r[2].z};
+  if (L.phase.value != 2 && ((L.f2ae & 1) || held)) return fwd;
+  L.f2ad &= 0x7f;
+  const bool along = L.f2ad & 0x20;
+  const auto walkTangent = [&](const ledge::Entry& e) {
+    Quat q;
+    const Vec3 D = env.PlatformTurn(e.handle, e.point, &q) ? BeamUnturn(e.tangent, q) : e.tangent;
+    return along ? D : Vec3{-D.x, -D.y, -D.z};
+  };
+  Vec3 F = walkTangent(*reinterpret_cast<const ledge::Entry*>(L.b.ref));
+  if (L.f2ac & 0x10)
+    F = SlerpDir(fwd, walkTangent(L.next), float((sf(1.0f) - Cos(L.nextBlend * 3.14159274f)) * 0.5f));
+  F = Norm({F.x, 0.0f, F.z});
+  if (L.phase.value == 2) {
+    L.f2ac &= ~1;
+    return F;
+  }
+  const BeamMoveClip clip = env.Clip();
+  const bool turn = clip.exists && clip.turns && L.phase.value == 1;
+  const bool steer = turn || (L.f2ac & 1);
+  if (steer) env.SetActorMatrix(BasisFromDirPos({A.r[3].x, A.r[3].y, A.r[3].z}, L.graphFacing, {0.0f, 1.0f, 0.0f}));
+  Vec3 G = F;
+  const bool turned = env.Facing(&G, {F, 100000.0f, 0.0f, 1e30f, 0, 1, 1});
+  SetBit(L.f2ad, 7, turned);
+  if (turned) F = G;
+  L.graphFacing = G;
+  if (steer) {
+    const float k = fmin_sse(fmax_sse(float(sf(clip.exists ? clip.progress : 1.0f) * 1.66666663f), 0.0f), 1.0f);
+    const Vec3& S = L.startFacing;
+    const auto cross = [](sf a, sf b, sf c, sf d) { return float(a * b - c * d); };
+    Vec3 axis = Norm({cross(F.z, S.y, S.z, F.y), cross(S.z, F.x, F.z, S.x), cross(F.y, S.x, S.y, F.x)});
+    const float ang = AngleBetween(S, F);
+    if (!((F.x * S.x + F.y * S.y) + F.z * S.z >= -0.995f)) {
+      const Vec4& R = A.r[2];
+      axis = Norm({cross(F.z, R.y, F.y, R.z), cross(F.x, R.z, F.z, R.x), cross(F.y, R.x, F.x, R.y)});
+    }
+    F = Rotate(S, AxisAngle(axis, float(sf(k) * ang)));
+    env.SetActorMatrix(A);
+  }
+  SetBit(L.f2ac, 0, turn);
+  return F;
+}
+
 }  // namespace msm2::state
