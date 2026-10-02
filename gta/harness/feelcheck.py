@@ -2,7 +2,7 @@
 
 On traversal frames a clip plays (anim_playing, read on frame + 1: it reports one tick late, anim-blend 14:59) on at
 least 90% and the root bone's yaw steps at most 60 deg per frame; a fall line (voice *FALL*) starts only in a fall
-(host fall, or GTA's own) and is not playing once Trevor is on the ground.
+(host_fall: the host's fall-task flag the voice uses, bc9d8faa; or GTA's own) and is not playing once Trevor is on the ground.
 """
 import csv
 import subprocess
@@ -24,7 +24,7 @@ def checks(rows: dict[int, dict], yaw: dict[int, float], frames: list[int]) -> d
     playing = sum(rows[s + 1]["anim_playing"] == "1" for s in trav)
     steps = [(abs((yaw[s + 1] - yaw[s] + 180) % 360 - 180), s) for s in trav]
     fall_line = lambda r: "FALL" in r["voice"]  # noqa: E731
-    in_fall = lambda r: r["host"] == "fall" or (r["host"] == "gta" and r["falling"] == "1")  # noqa: E731
+    in_fall = lambda r: r["host_fall"] == "1" or (r["host"] == "gta" and r["falling"] == "1")  # noqa: E731
     bad_start = [s for s in frames if s - 1 in rows and fall_line(rows[s]) and not fall_line(rows[s - 1])
                  and not in_fall(rows[s])]
     landed = [s for s in frames if fall_line(rows[s]) and rows[s]["host"] == "gta" and rows[s]["in_air"] == "0"]
