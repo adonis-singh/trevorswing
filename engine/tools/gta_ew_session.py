@@ -6,7 +6,8 @@ pads of gta-re/pads/testset as data/recordings/gta/ew_<pad> with the wanted leve
 (engine/tools/gta_held_step.py, for tse_ped_held_replay, into data/recordings/gta/ewh_<hook>[_<i>]), stops the game
 and fetches the page snapshot from the dump; with --watch only the write watchpoints on the ped physics inputs (WATCH,
 into data/engine/re/pedwatch.txt); with --bounds only the held static-bounds instancings after a teleport (BOUND_TP,
-for tse_bound_held_replay, into data/recordings/gta/ewh_sb_set_<i>).
+for tse_bound_held_replay, into data/recordings/gta/ewh_sb_set_<i>); with --dumps only, at each of DUMP_SPOTS, the
+spot's rays and a memory dump (data/recordings/gta/ewd_<spot>_{rays.tsv,memory.bin}).
 
   python3 engine/tools/gta_ew_session.py [pad ...] [rayset.json ...]
       pads default to walk_stop run_stop sprint_stop turns terrain; each rayset is fired after the recordings
@@ -17,7 +18,10 @@ for tse_bound_held_replay, into data/recordings/gta/ewh_sb_set_<i>).
       only the watchpoints (no pads, no snapshot)
   python3 engine/tools/gta_ew_session.py --bounds
       only the held static-bounds instancings (no pads, no snapshot)
+  python3 engine/tools/gta_ew_session.py --dumps
+      only the rays and memory dumps at DUMP_SPOTS (no pads, no snapshot)
 """
+import json
 import os
 import struct
 import subprocess
@@ -54,6 +58,8 @@ BOUND_REPLAY = REPO / "build/engine/tse_bound_held_replay"
 # bounds.spec sb_set: the first BOUND_CALLS consecutive calls after the teleport, which streams Del Perro's map
 # collision in (the plugin's tp starts a load scene of radius 200 around the target)
 BOUND_CALLS = 4
+# --dumps: the ray spots where the engine misses a hit of GTA's (gta_rays.py compare), as (rayset, spot)
+DUMP_SPOTS = [("rayset1", "vespucci"), ("rayset2", "canals"), ("rayset2", "hawick"), ("rayset3", "u-13_-4")]
 BOUND_TP = "tp -1600 -1050 13.1"
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
 # pedphys.spec hooks the snapshot fetch also runs per call on the exe (states the --loop run does not reach)
@@ -183,12 +189,26 @@ def bound_captures():
                               keep=i + 1 < BOUND_CALLS)
 
 
+def spot_dumps():
+    for rayset, name in DUMP_SPOTS:
+        spot = next(s for s in json.loads((REPO / "data/engine/rays" / f"{rayset}.json").read_text())["spots"]
+                    if s["name"] == name)
+        x, y, z = spot["tp"]
+        print(name, "tp ->", gtactl.send(f"tp {x} {y} {z} 0", 60), flush=True)
+        ctl.send("wait_frames", "120")
+        with open(REPO / "data/recordings/gta" / f"ewd_{name}_rays.tsv", "w") as f:
+            for i, (a, b, flags, opts) in enumerate(spot["rays"]):
+                f.write(f"{name}\t{i}\t{gtactl.send('ray {} {} {} {} {} {} {} {}'.format(*a, *b, flags, opts))}\n")
+        out = REPO / "data/recordings/gta" / f"ewd_{name}_memory.bin"
+        print(name, "dump_memory", ctl.send("dump_memory", str(out), timeout=600), flush=True)
+
+
 def main():
     args = sys.argv[1:]
     rays = [Path(a) for a in args if a.endswith(".json")]
-    watch_only, bounds_only = "--watch" in args, "--bounds" in args
-    pads = [] if watch_only or bounds_only else [a for a in args if not a.endswith(".json") and a != "--fetch"] or \
-        ["walk_stop", "run_stop", "sprint_stop", "turns", "terrain"]
+    watch_only, bounds_only, dumps_only = "--watch" in args, "--bounds" in args, "--dumps" in args
+    pads = [] if watch_only or bounds_only or dumps_only else \
+        [a for a in args if not a.endswith(".json") and a != "--fetch"] or ["walk_stop", "run_stop", "sprint_stop", "turns", "terrain"]
     if "--fetch" in args:
         fetch_snapshot(pads)
         return
@@ -220,6 +240,8 @@ def main():
             watch()
         if bounds_only:
             bound_captures()
+        if dumps_only:
+            spot_dumps()
     finally:
         session.stop()
     if pads:
