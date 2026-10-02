@@ -456,3 +456,19 @@ cm = [cache+0x108]. Hosted, with the HostCamera call:
 - tse_game on peter_wallcrawl, crawl frames: pivot_vec (0, 0.75, 0), pivot - hero 0.75 along the wall normal,
   |offset| 2.52, eye - hero 3.22 m (MSM2 perch-crawl3: 0.75 / 2.51 / 3.2). The csv's 2.29 m is from the ped
   position, not the MSM2 hero. Sheet data/scratch/camera-port/wc_pivot_sheet.jpg.
+
+## 10-02 21:30 crawl Enter camera cut (0x105bf70 push, blend node, mover activation)
+
+- Ported: blend node update 0x2987f60 and MatBlend4 0x311b520 (port/camera/blend.cpp, camera_blend_oracle
+  1,000,000 cases / 0), the follow mover activation 0x999960 -> 0x3344360 (port/camera/activate.cpp,
+  camera_activate_oracle 300,000 cases / 0; the reset vf 0xf0 and the snap are the caller's).
+- Host: HostCamera::cut (controller snap, in the hero update) and cutPush (queues the desc); systemUpdate at the
+  end of the camera frame runs the push (activation with the camera's own mover as the previous one, reset
+  0x999f60: mod_w, Follower block time and vf 0x98, every TargetFacing-class modifier's vf 0x98; snap through
+  GtaCameraWorld::activation), then the blend update with dt. ported.cpp renders view() / viewFov().
+- dev/camera-cut1 decides the order: the from node is the previous frame's view, the to node the camera after the
+  activation (1.6 m apart), the view does not move on the push frame. Pushing after this frame's camera update
+  instead showed a 1.62 m jump at the push frame on tse_game.
+- tse_game peter_wallcrawl (sbs config, frames every 3): Enter at 150, eye step 0.012 m at 150, then the view eases
+  4.50 -> 2.31 m from the hero over 15 frames (the Enter length), largest step 0.172 m, FOV 39.5 -> 54.5 deg. Before:
+  0.82 m jump at 150 and FOV 39.4 -> 40.9 in one frame. Sheet data/scratch/camera-port/wc_cut_sheet.jpg.
