@@ -54,13 +54,15 @@ recording of the same pad. MSM2 frames come from its video_map.csv (video frame 
 row of script frame s is frame padscript_start + s; its qpc_us (Wine QueryPerformanceCounter = CLOCK_MONOTONIC_RAW)
 plus the display latency gives the capture time, and the video frame is the first one captured at or after it
 (capture stamps are CLOCK_MONOTONIC, mapped to RAW through the clock pairs). The latency is measured from the
-script's first camera turn row: the first video frame from which the image shifts sideways (phase correlation, in
+probe's first turn row (before the placement, Trevor standing on the spot: PROBE_STILL rows, then the right stick
+held for PROBE_TURN rows): the first video frame from which the image shifts sideways (phase correlation, in
 the screen region with the strongest correlation peak) on three frames in a row. Overlays: script
 frame, hero state (MSM2 state_enter; host: traversal state or "gta"), speed, camera distance to the hero's
 pitch_pivot (host: the plugin's cam_* columns to the feet + 0.02 m; MSM2: msm2rec, hooks mover_frame_b / fc_pivot_m);
 strip chart of both speeds.
 """
 import argparse
+import atexit
 import csv
 import hashlib
 import json
@@ -272,6 +274,9 @@ def run(cfg_path: Path) -> None:
     write_pad(rows[:first], dts, turn_pad)
     play_pad = sdir / f"play_{name}.pad"
     write_pad(rows[:cfg["window"][1]], dts, play_pad)
+    probe_pad = sdir / f"probe_{name}.pad"
+    write_pad([["-", "0", "0", "0", "0", "0", "0"]] * PROBE_STILL + [["-", "0", "0", "0", "0", "32767", "0"]] * PROBE_TURN,
+              [1 / 60] * (PROBE_STILL + PROBE_TURN), probe_pad)
 
     frames = lambda n: wait_frames(send, parse, n)
 
@@ -381,6 +386,17 @@ def run(cfg_path: Path) -> None:
     for c in ("swing 1", "god 1", "wanted 0", "maxwanted 0", "hud 0", f"time {cfg['clock'][0]} {cfg['clock'][1]} 0 1",
               f"weather {cfg['weather']}"):
         send(c)
+    gs = subprocess.run([str(ROOT / "gta/harness/gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
+    cap = subprocess.Popen([sys.executable, str(ROOT / "harness/capture.py"), gs, str(sdir / f"sbs_{name}.mkv"),
+                            str(sdir / f"sbs_{name}_frames.csv")], stdout=subprocess.PIPE, text=True)
+    assert cap.stdout.readline().strip() == "capturing"
+    atexit.register(lambda: cap.poll() is None and (cap.send_signal(signal.SIGINT), cap.wait(30)))  # a placement that raises
+    clocks = [(time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW))]
+    send(f"log sbs_{name}")
+    place(0)
+    pos = gtactl.out_size()
+    send(f"padscript {probe_pad}", 30)
+    probe = int(parse(gtactl.wait_event("padscript_start", pos, 5))["frame"]) + PROBE_STILL
     if perch:
         cam_row, cam_off, turn = 0, msm2_cam_off(cfg, 0), 0.0
         cam_rel = cam_off
@@ -414,12 +430,6 @@ def run(cfg_path: Path) -> None:
             raise RuntimeError(f"MSM2's hero moves {msm2_m:.3f} m before the takeoff at {hand}; swing_enter_jump holds "
                                f"Trevor on the spot until then")
 
-    gs = subprocess.run([str(ROOT / "gta/harness/gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
-    cap = subprocess.Popen([sys.executable, str(ROOT / "harness/capture.py"), gs, str(sdir / f"sbs_{name}.mkv"),
-                            str(sdir / f"sbs_{name}_frames.csv")], stdout=subprocess.PIPE, text=True)
-    assert cap.stdout.readline().strip() == "capturing"
-    clocks = [(time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW))]
-    send(f"log sbs_{name}")
     frames(30)
     if perch:
         send("swing_enter_perch 0")
@@ -458,7 +468,7 @@ def run(cfg_path: Path) -> None:
               "core_built": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(core.stat().st_mtime))}
     meta = {"config": str(cfg_path), **cfg, "plugin": plugin, "start": s, "handover_row": hand, "takeoff_seed_row": seed and seed[0], "msm2_travel_m": msm2_m,
             "gta_travel_m": gta_m, "turn_rows": first, "camera_turn_deg": turn, "msm2_camera_off_deg": cam_off,
-            "camera_relative_heading": cam_rel, "camera_set_row": cam_row, "camera_yaw_error": cam_err, "camera_pitch_error": pitch_err, "camera_dist_error": dist_err, "padscript_start": {k: int(v) for k, v in start.items()},
+            "camera_relative_heading": cam_rel, "camera_set_row": cam_row, "camera_yaw_error": cam_err, "camera_pitch_error": pitch_err, "camera_dist_error": dist_err, "latency_probe_frame": probe, "padscript_start": {k: int(v) for k, v in start.items()},
             "clocks_mono_raw_ns": clocks}
     if crash:
         # the game died during the script: the rows logged up to then still render
@@ -771,17 +781,17 @@ def camera_shift(a: list[np.ndarray], b: list[np.ndarray]) -> float:
     return max((shift_x(x, y) for x, y in zip(a, b)), key=lambda t: t[1])[0]
 
 
-def gta_side(sdir: Path, name: str, meta: dict, turn_row: int, dts: list[float]) -> tuple[dict, dict, float]:
+def gta_side(sdir: Path, name: str, meta: dict, dts: list[float]) -> tuple[dict, dict, float]:
     rows = {int(r["frame"]): r for r in csv.DictReader(open(sdir / f"sbs_{name}.csv"))}
     f0 = meta["padscript_start"]["frame"]
     (m0, r0), (m1, r1) = meta["clocks_mono_raw_ns"][0], meta["clocks_mono_raw_ns"][-1]
     raw_of = lambda m: r0 + (m - m0) * (r1 - r0) / (m1 - m0)
     vf = [(int(r["video_frame"]), raw_of(int(r["mono_ns"])) / 1000) for r in csv.DictReader(open(sdir / f"sbs_{name}_frames.csv"))]
     vt = np.array([t for _, t in vf])
-    # latency: the camera turn's first video frame, the first whose horizontal image shift (camera_shift) is
+    # latency: the probe turn's first video frame, the first whose horizontal image shift (camera_shift) is
     # >= 0.5 px in the turn's direction with the next two in that direction and growing; frame differences fail
     # where the background moves (sbs-20261001-180244 high_swings)
-    q_turn = int(rows[f0 + turn_row]["qpc_us"])
+    q_turn = int(rows[meta["latency_probe_frame"]]["qpc_us"])
     i0 = int(np.searchsorted(vt, q_turn - 100_000))
     idx = list(range(i0, i0 + 40))
     reg = {i: regions(f) for i, f in decode(sdir / f"sbs_{name}.mkv", idx)}
@@ -822,6 +832,7 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int, dts: list[float])
     return vmap, track, latency_us / 1000
 
 
+PROBE_STILL, PROBE_TURN = 30, 30  # latency probe rows: still, then right stick full right (perch pads have no turn)
 CAPTURE_SHOWN_MIN = 0.95  # video frames over the window's span per row
 def script_checks(gdir: Path, name: str, meta: dict, ss: list[int]) -> dict:
     """feelcheck's checks on the window's host frames, rows keyed by script frame."""
@@ -840,8 +851,6 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
     cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
     if cfg["pad"] != meta["pad"]:
         raise RuntimeError(f"sbs/{name}.json pad {cfg['pad']} differs from the run's {meta['pad']}")
-    rows = pad_rows(cfg)
-    turn_row = next(i for i, r in enumerate(rows) if int(r[5]) or int(r[6]))
     if left == "msm2":
         lsrc = ROOT / cfg["msm2"]
         mv, mt = msm2_side(lsrc)
@@ -850,7 +859,7 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
         lsrc = gdir / f"engine_{name}"
         mv, mt = engine_side(lsrc)
         ltitle, lshort = "Engine (tse_game): Trevor stand-in", "engine"
-    gv, gt, latency_ms = gta_side(gdir, name, meta, turn_row, msm2_dts(cfg))
+    gv, gt, latency_ms = gta_side(gdir, name, meta, msm2_dts(cfg))
     s_from = cfg["window"][0] if s_from is None else s_from
     s_to = cfg["window"][1] if s_to is None else s_to
     ss = [s for s in range(s_from, s_to) if s in mv and s in gv]
