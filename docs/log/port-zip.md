@@ -49,9 +49,25 @@
   into ported.cpp / air.cpp (3a97736). Offline crest starts: `data/scratch/port-zip/crest-pad/search.py` (tse_game
   from 0.6 m outside each LS roof edge near peter_tower, facing out) and `recheck.py` (the 10 crest runs twice).
 - Next: every zip test, zip_platform, zip_stick_lock, tracker and surface on the next test set (the first with the
-  platform and stick-lock hooks); vf27 0x3510e30 in HostMover (asked perch-issue, 03:00); the crawl platform calls;
+  platform and stick-lock hooks); the crawl platform calls; the wall run idle platform (CentreDisplacement is ready);
   a session riding a moving car; a side-by-side candidate for the crest. Uncovered tracker branches: the +0x76c fall-mode lock, FallMomentum's long branch
   (+0xc04/+0xc0c).
+
+## 2026-10-02 06:35 — Truck carry (vf27), slingshot lockout, ReZipCount
+
+- demo22 truck: the air motion subtracts the new surface's velocity on attach (MSM2 does too); MSM2 then carries
+  the hero by vf27 0x3510e30 (queued += rider disp, +0x134 = disp, +0x128 = rider rest). Ported as mv::RiderMotion
+  (mover_oracle ride step: 24,777 cases, 6,731 carried, 0 mismatches; mutants 3/3). HostMover::queue runs it after
+  vf25 and adds the queued change to the target, since the body step 0x35235b0 that moves the hero to the queued
+  position is not hosted (perch-issue is porting it). MSM2 also rides off vehicles (+0x744 with ~1e-3 rest
+  displacements in falls_landings, swing_dive, swing_hang, swing_kick); mover_host takes +0x128/+0x134 from the
+  recording after the queue: 25,459 pairs, 1,094,737 checks, 0 mismatches (same as head).
+- zip_wall start 6096-6097: the slingshot launch 0x1311f20 sets the zip lockout 1.0 (0x1162150, recorded through
+  abilities_slingshot.spec), which zip_host did not apply. HostZip::lockout; zip_host applies lockouts from callers
+  outside the zip. zip_host on testset.1002-0256 (26): query 4,642,545, start 113,774, zip 67,666, target 1,073,838,
+  0 mismatches.
+- ReZipCount 0x1161fe0 returned the sum below 2; the exe returns +0x48 (testset-verify: air_dodge 5133/5602).
+  zip_td 834 checks, 0 mismatches.
 
 ## 2026-10-02 03:30 — MovingSurface Move, swing and air platform calls
 
