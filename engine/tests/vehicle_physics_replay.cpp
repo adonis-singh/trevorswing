@@ -79,6 +79,7 @@ void liftUnreached(uint64_t rva) {
 namespace {
 
 using namespace gd;
+using namespace gd::run;
 
 std::vector<uint64_t> g_port_jobs;  // integrator jobs the translation submitted
 

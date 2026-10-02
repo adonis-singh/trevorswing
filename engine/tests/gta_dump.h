@@ -229,6 +229,9 @@ inline std::vector<const ts::Dump*> place_pre(const ts::Call& c) {
   return heap;
 }
 
+// Running the original exe code: in gd::run, since ped_dump_trace.cpp and held_step.h still have their own copies.
+namespace run {
+
 // A memory dump: "TSMEM001", u64 image base, u64 image size, then {u64 address, u64 size, bytes} chunks,
 // page-aligned, in address order (the hook's dump_memory).
 struct GameMemory {
@@ -413,4 +416,5 @@ __attribute__((noinline)) inline void invoke(Args* a) {
         "xmm15", "memory", "cc");
 }
 
+}  // namespace run
 }  // namespace gd

@@ -85,6 +85,7 @@ asm(".text\n"
 namespace {
 
 using namespace gd;
+using namespace gd::run;
 
 uint64_t host_thunk(uint64_t fn) {
   static std::map<uint64_t, uint64_t> made;
