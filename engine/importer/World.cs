@@ -34,6 +34,8 @@ sealed class WorldImport
     public readonly Dictionary<uint, string> GroupOfYmap = new Dictionary<uint, string>();
     public readonly Dictionary<uint, string> GroupOfBound = new Dictionary<uint, string>();
     public readonly HashSet<uint> InteriorBounds = new HashSet<uint>();
+    public readonly Dictionary<uint, MetaHash[]> InteriorBoundsOf = new Dictionary<uint, MetaHash[]>();
+    public readonly List<(uint ymap, YmapEntityDef e)> MloInstances = new List<(uint, YmapEntityDef)>();
     public readonly Dictionary<uint, BoundsStoreItem> BoundsItems = new Dictionary<uint, BoundsStoreItem>();
     readonly HashSet<uint> cacheNodes = new HashSet<uint>();
 
@@ -46,7 +48,11 @@ sealed class WorldImport
         {
             if (man.Interiors != null)
                 foreach (var it in man.Interiors)
-                    if (it.Bounds != null) foreach (var b in it.Bounds) InteriorBounds.Add(b);
+                    if (it.Bounds != null)
+                    {
+                        InteriorBoundsOf[it.Interior.Name] = it.Bounds;
+                        foreach (var b in it.Bounds) InteriorBounds.Add(b);
+                    }
             if (man.MapDataGroups != null)
                 foreach (var g in man.MapDataGroups)
                 {
@@ -97,7 +103,7 @@ sealed class WorldImport
 
         // Entities in region (+margin), every LOD / SLOD1-4 entity of the map (what GTA draws in the distance and
         // what replaces a SLOD parent near the region), and their LOD ancestor chains. MLO instances (interiors) are
-        // out of scope.
+        // not entities here; the region's give their interior collision (CollisionImport.RunInteriors).
         var include = new HashSet<(uint, int)>();
         var inRegion = new HashSet<(uint, int)>();
         foreach (var (yh, y) in files)
@@ -110,7 +116,7 @@ sealed class WorldImport
                 var lod = e._CEntityDef.lodLevel;
                 bool lowLod = lod != rage__eLodType.LODTYPES_DEPTH_HD && lod != rage__eLodType.LODTYPES_DEPTH_ORPHANHD;
                 if (!inside && !lowLod) continue;
-                if (e.IsMlo) { rep.Count("world", "mlo_instances_skipped"); continue; }
+                if (e.IsMlo) { if (inside) MloInstances.Add((yh, e)); rep.Count("world", "mlo_instances"); continue; }
                 if (inside) inRegion.Add((yh, i));
                 else rep.Count("world", "low_lod_outside_region");
                 (uint, int)? k = (yh, i);

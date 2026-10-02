@@ -120,14 +120,19 @@ sealed class CollisionImport
         }
     }
 
-    void Bound(uint hash, string name, string src, uint kind, uint layer, uint flags, string group, Bounds b)
+    void Bound(uint hash, string name, string src, uint kind, uint layer, uint flags, string group, Bounds b) =>
+        Bound(hash, name, src, kind, layer, flags, group, b, Matrix.Identity);
+
+    // place: bound space to the bound's own space in the cache (an interior's MLO instance matrix; else identity)
+    void Bound(uint hash, string name, string src, uint kind, uint layer, uint flags, string group, Bounds b, Matrix place)
     {
         uint ps = (uint)part.Count;
-        Walk(b, Matrix.Identity, 0, 0, src);
+        Walk(b, place, 0, 0, src);
         var S = f.Str;
         bnd.U(hash); bnd.U(S.Get(name)); bnd.U(S.Get(src)); bnd.U(kind); bnd.U(layer); bnd.U(flags); bnd.U(S.Get(group));
         bnd.U(ps); bnd.U((uint)part.Count - ps);
-        bnd.F3(b.BoxMin); bnd.F3(b.BoxMax);
+        var box = BoundingBox.FromPoints(new BoundingBox(b.BoxMin, b.BoxMax).GetCorners().Select(c => Vector3.TransformCoordinate(c, place)).ToArray());
+        bnd.F3(box.Minimum); bnd.F3(box.Maximum);
         bnd.End();
     }
 
@@ -145,7 +150,7 @@ sealed class CollisionImport
         foreach (var it in world.BoundsItems.Values.OrderBy(i => (uint)i.Name))
         {
             if (!region.Overlaps(it.Min, it.Max)) continue;
-            if (world.InteriorBounds.Contains(it.Name)) { rep.Count("collision", "interior_ybn_skipped"); continue; }
+            if (world.InteriorBounds.Contains(it.Name)) continue;
             uint flags = 0;
             if (!Program.Gfc.YbnDict.TryGetValue(it.Name, out var entry)) { rep.Fail("collision_cache_item_without_ybn", Program.Name(it.Name)); continue; }
             var ybn = Program.Rpf.GetFile<YbnFile>(entry);
@@ -161,6 +166,33 @@ sealed class CollisionImport
         Slots();
     }
     readonly Dictionary<uint, uint> resourceOf = new Dictionary<uint, uint>();
+
+    // The .ybns the manifests list for the interior of each MLO instance in the region, in world space at the instance
+    // (GTA places them with the instance's matrix when the interior is active; their store slots carry bit 14, so the
+    // store's factory does not insert them; docs/re-gta/bounds.md, Interiors).
+    public void RunInteriors(WorldImport world)
+    {
+        var rep = Program.Rep;
+        foreach (var (yh, e) in world.MloInstances)
+        {
+            if (!world.InteriorBoundsOf.TryGetValue(e._CEntityDef.archetypeName, out var ybns))
+            {
+                rep.Count("collision", "mlo_instances_without_interior_bounds");
+                continue;
+            }
+            var place = Matrix.RotationQuaternion(e.Orientation) * Matrix.Translation(e.Position);
+            uint flags = 1;
+            if (world.GroupOfYmap.TryGetValue(yh, out var g)) flags |= 2;
+            foreach (uint h in ybns)
+            {
+                if (!Program.Gfc.YbnDict.TryGetValue(h, out var entry)) { rep.Fail("interior_ybn_missing", Program.Name(h)); continue; }
+                var ybn = Program.Rpf.GetFile<YbnFile>(entry);
+                if (ybn?.Bounds == null) { rep.Fail("collision_ybn_load", entry.Path); continue; }
+                Bound(h, entry.Name, entry.Path, 0, 0, flags, g, ybn.Bounds, place);
+                rep.Count("collision", "interior_ybn");
+            }
+        }
+    }
 
     // The static bounds store's file slots (docs/re-gta/bounds.md, Slots): each .ybn name the first time it occurs, in
     // each RPF's entry order over StoryMode.ImageOrder; per slot the name hash and its ybnresources row (~0 if the

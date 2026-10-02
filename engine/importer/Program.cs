@@ -264,6 +264,7 @@ static class Program
 
         var collision = new CollisionImport(Path.Combine(outDir, "collision.tsc"));
         collision.RunStatic(world, region);
+        collision.RunInteriors(world);
         Log("static collision done");
         new DrawableImport(Path.Combine(outDir, "drawables.tsc"), Path.Combine(outDir, "textures.tsc"))
             .Run(world, collision, di =>

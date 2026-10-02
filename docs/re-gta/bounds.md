@@ -74,6 +74,17 @@ its callers (`0xa22353`, `0xb0bd94`, `0xc6e965`, `0x105511d`, ...) are the open 
 `0x93b22e` has the one target `0x1055050`). `tse_bound_held_replay` runs it against GTA on a held call
 (`bounds.spec` sb_set, `gta_ew_session.py --bounds`).
 
+## Interiors
+
+An interior's .ybns (the `_manifest` lists them per interior, `CInteriorBoundsFiles`) are in the interior's own
+space. Their store slots carry bit 14 (`0x4000`: 260 of the 267 file slots of `levels\gta5\interiors`, 385 in
+all), so the factory does not insert them into the level when they are placed; GTA's level holds them, at the MLO
+instance's matrix (rotation as the CMloInstanceDef stores it, not inverted), when the interior is active. In the
+10-02 12:11 dumps at the ray spots, `v_apartment_high` (instance at -260.88, -953.56, 70.02, 70 deg) and `v_gun2`
+(247.37, -47.25, 68.94) are in the level, about 50 m from the player; their walls fill the openings of the
+buildings' exterior collision. The importer places the interior .ybns of every MLO instance in the region at the
+instance (flag `BoundInterior`); which interiors GTA activates, and when, is not taken from the game yet.
+
 ## Verification
 
 `tse_bound_place_oracle`: the file's pages at the addresses GTA had them at in a memory dump
