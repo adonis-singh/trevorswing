@@ -157,6 +157,8 @@ its oracle (1M searches, 0 mismatches) are removed; the notes below are what the
   trees, [+0x388] +0x20 the motion tree. Held calls: default 0x78 > 0xdd (wander) > 0x23 > 0x26 (ambient clips),
   or 0x78 > 0x76 (scenario); the player's 0x6 > 0xa. After a pistol shot owned by the player (traffic_21) the
   event response tree is 0x160 > 0x1bd > 0xda > 0x23 > 0x26, or 0xda alone (smart flee, next to wander 0xdd).
+  traffic_23 holds only peds with an event response tree: 20 frames after a shot 0x160 > 0x1bd (state 3), after
+  a no-damage explosion and a script fire 0x160 > 0x1bd (state 6) > 0xda > 0x23 > 0x26; the default tree stays.
 - 0xd67680 time-slices peds: it refuses when ped +0x1128 bit 6 is clear or one of +0x14c0 bit 5, +0x14b1 bit 2,
   +0x14a6 bit 1 is set, and otherwise needs the ped's address inside this frame's range [0x4353a90, 0x4353a98] (the
   range may wrap; byte 0x4353aa0) and ped +0x1098 << 18 >= 0x20000000.
