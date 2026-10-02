@@ -766,3 +766,21 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   0.090 m/frame out, clamps at -0.537, then up (MSM2: 0.537).
 - graph_facing.h Layer0FrameRoot (pivot dismount, ledge vault, vault dismount, scaled ledge) is a third copy in clip
   space; same for any clip whose root rotates.
+
+## 10-02 20:15 Ground wall engage 0x112b6c0 (323079ba)
+
+- Port: msm2::wallcrawl::GroundWallRun (vf201 0x112b700), GroundCrawl (vf202 0x112baf0), GroundEngage; RE notes in
+  docs/re/abilities/wall-crawl.md (Entry). The host had no ground to wall path at all (test set: 53 ground to wall
+  run, 32 ground to crawl).
+- entry_oracle ground mode: 0x112b6c0 runs for real through the fake TM's +0x648/+0x650, recorders for the binding
+  lookup 0x29e1050 / held 0x29decf0, option 0x3603cd0, attach 0xf60490, ActorPosition 0x29ba760, vf+0x660, the
+  wall run request ctor/fill/up and RequestTransition(0xb25edc0). Seeds 1 and 2, 1M each: 0 mismatches (4.5k wall
+  runs, 78k crawls taken). The oracle's Rng gave seeds k and k + 1 the same stream shifted by one draw; seeds now go
+  through one splitmix step.
+- Host: HostWallCrawl::groundEngage (request only) and enterGround (Enter's activation, OnEnter, batches) in the
+  state's first frame from step(); HostWallRun::requestGround feeds vf201's request to the WallRunEntryRequest
+  overload. ported.cpp: groundWallCheck after the jump check and before the free-run launch (Idle runs +0x640 last,
+  Run vf27 before vf28's free run); wallRunEntry_ / crawlEntry_ as launchEntry_. HostTmInput keeps a Track of the
+  kWallRun tag 0x74465ea1 for 0x29decf0 (query {0, 0.4, 0}, the same as free-run's sprint test).
+- Config +0x1a8..+0x1bc: no hook dumped it. wallcrawl.spec wc_aircfg now covers 0x112b700-0x112bf50 with
+  `post ground rax+0x1a8 0x18`; wallcrawl_tuning.py writes TSWC0005 (wallcrawl.twc5) once dev/perch-crawl5 exists.
