@@ -814,3 +814,21 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - wallcrawl_host crashed after 461b235c (CameraEnter now cuts): GtaCameraWorld::controller reads the hero's
   HeroTraversalTracker image, which the test never set. The test now calls world.frame with a CameraHero per frame
   (zeroed tracker image, as camera_host). 46/46, output identical to before.
+
+## 10-02 22:15 Crawl Idle overshoot: the outro starts unsynced
+
+- tse_game on sbs/peter_wallcrawl: at the Move -> Idle stop the host rises 0.25 m over 13 frames, Peter 0.03 m over
+  3 (export 373-376: 0.014, 0.008, 0.007). Idle moves the hero by graph +0x54c (IdleSharedMotion 0x13e74d0), and
+  both games request the same class at the same frame: Crawl_Outro 0x942cec71 from Move 0x13e9ef8 (recording 4051 =
+  export 371; data/scratch/perch-issue/crawl_req.py).
+- Crawl_Outro: select by index (var 0x33655333) over two 1-D blends (var 0x0deb9e3f, one child each), clips
+  0x1da1e68c and 0xe1210941, 31 frames, 0.249 m forward each; then Crawl_Idle 0x71907ee3 after 0.35 s. Class flags 0
+  (0x200 clear: phase sync on). Both clips have sync tracks over exactly their motion frames (1da1e68c 0 -> -128 over
+  frames 0-6, e1210941 0 -> 127 over 0-10, flat after), the move clips periodic ones. The host plays 1da1e68c from
+  clip time 0 (steps 0.009, 0.023, 0.030, 0.030, 0.023, 0.009 at 60 fps = the clip's 30 fps steps halved).
+- wrx_anim_inst (0x28b6720 instance dump) at 4051: the new outro instance has phase 0 and +0x3f8 = 0.3295, the move
+  instance's phase at the request (the move instance's own +0x3f8 is the Enter's last phase 0.6973). Graph::Clock's
+  first pass runs with updates 0, so no node syncs and the outro starts at 0. MSM2 starts it at the synced frame.
+- ToJump (442-449): the host's frames.csv origin moves about 1.4 m while Peter's position is flat. That is the origin
+  convention (feet + up x 1 m, up turning from the wall normal to world up), not feet motion. The jump that follows
+  matches per frame (0.036 m horizontal, 0.082 / 0.078 / 0.076 m up), one frame early (host 450, Peter 451).
