@@ -55,7 +55,9 @@ struct WallRunRangedEntry {  // 0x210 bytes, ctor 0x1346e70
 };
 
 struct WallRunRangedEntryLocal {  // driver
-  uint8_t pad_0[0xe8];
+  uint8_t pad_0[0x25];
+  uint8_t batch_flags;  // +0x25 the batch skips the driver unless bit 0 is set and bit 1 clear
+  uint8_t pad_26[0xc2];
   uint8_t state_flags;  // +0xe8
   uint8_t state_e9;  // +0xe9
   uint8_t pad_ea[0x16];
@@ -144,6 +146,9 @@ struct WallRunRangedEntryLocalCalls {
   virtual void BaseLocalExit() = 0;  // HeroStateBaseLocal_OnExit 0x119f330
   virtual void CameraExit() = 0;  // [cache+0x108] +0x3a8 0xf7bfc0(1) when set
   virtual void HunterExit() = 0;  // WallHunter [cache+0x288] 0xf5dfe0 when set
+  virtual bool WallTransform(uint32_t handle, Mat4* m, Vec3* scale) = 0;  // 0x28a8970 entity: [e] +0, +0x70
+  virtual void WallInfo(const Vec3& normal, const Vec3& up) = 0;  // 0xf331d0(actor, &normal, &up, null)
+  virtual void HunterNormal(const Vec3& n) = 0;  // WallHunter [cache+0x288] 0xf640c0(hunter, &n) when set
 };
 
 // 0x112a1f0(tm, &e, radius, height, b4).
@@ -184,6 +189,8 @@ bool RangedEntryCheckTransitions(const WallRunRangedEntryLocal& d, const WallRun
                                  WallRunRangedEntryCalls& pc, WallRunRangedEntryLocalCalls& c);
 // 0x1348260 (vf13).
 void RangedEntryLocalOnExit(WallRunRangedEntryLocalCalls& c);
+// One driver of the batch 0x1348300 (0x13483c0): the wall normal to world for the wall info and the hunter.
+void RangedEntryDriverFrame(const WallRunRangedEntryLocal& d, WallRunRangedEntryLocalCalls& c);
 
 static_assert(offsetof(WallRunRangedEntry, batch_flags) == 0x25);
 static_assert(offsetof(WallRunRangedEntry, state_flags) == 0xe8);
@@ -199,6 +206,7 @@ static_assert(offsetof(WallRunRangedEntry, event) == 0x1f0);
 static_assert(offsetof(WallRunRangedEntry, anim1) == 0x1f4);
 static_assert(offsetof(WallRunRangedEntry, rate) == 0x20c);
 static_assert(sizeof(WallRunRangedEntry) == 0x210);
+static_assert(offsetof(WallRunRangedEntryLocal, batch_flags) == 0x25);
 static_assert(offsetof(WallRunRangedEntryLocal, drv_100) == 0x100);
 static_assert(offsetof(WallRunRangedEntryLocal, wall_handle) == 0x140);
 static_assert(offsetof(WallRunRangedEntryLocal, b4) == 0x15d);

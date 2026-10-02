@@ -1,14 +1,14 @@
 // MSM2 HeroStateWallRunRangedEntry on the host (msm2/wallrun_rangedentry.h, all port code): TransitionWallRunLedge
 // (TM +0x610 0x112a1f0) from the ledge grab's hunter entry, the processor (OnEnter 0x1346820, OnExit 0x1346b90,
 // batch 1 0x1346c10, batch 2 0x1346d30) and the driver (OnEnter 0x1348100, CheckTransitions 0x13481a0, OnExit
-// 0x1348260), run by HostWallRun in CornerSling's order:
+// 0x1348260, batch 0x1348300), run by HostWallRun in CornerSling's order:
 //   entry: the ledge grab's CheckTransitions [TransitionLedgeGrab -> request(); a WallRunMove request goes to
 //          HostWallRun::reenter, this state to enter()] -> motion() -> batch()
 //   jump: check() [0x13481a0; true: into the wall run through TransitionWallRun (b4 ? 0x8013 : 0x13) or the fall,
-//         both OnExits ran] -> motion() [batch 1] -> batch() [batch 2]
+//         both OnExits ran] -> motion() [batch 1] -> batch() [batch 2, then the driver's batch]
 // STAND-INs: no MSM2 mover flags or wall attach, the host's walls are not entities (wall handle 0, entity space is
 // world space), no web line system ([cache+0x2e8]: no lines on the clip events), no camera manager or WallHunter
-// exit, the wall run taken notice [[tm+0x658]+0x60] vf+0x50 is not sent.
+// (exit 0xf5dfe0, normal 0xf640c0), the wall run taken notice [[tm+0x658]+0x60] vf+0x50 is not sent.
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>

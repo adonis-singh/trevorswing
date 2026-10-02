@@ -2,7 +2,7 @@
 // OnEnter 0x1346820 with the setup 0x1346fb0, OnExit 0x1346b90, the frames 0x1347230 / 0x1347690 / 0x13473d0, the
 // motion 0x1347ac0, the web lines 0x1347f40 and their events 0x1347190 / 0x13471c0, the batches 0x1346c10 /
 // 0x1346d30, done 0x13471e0; HeroStateWallRunRangedEntryLocal: OnEnter 0x1348100, CheckTransitions 0x13481a0,
-// OnExit 0x1348260. Every product and sum is in the original's instruction order.
+// OnExit 0x1348260, the batch 0x1348300. Every product and sum is in the original's instruction order.
 #include <cstring>
 
 #include "msm2/wallrun.h"
@@ -305,6 +305,17 @@ void RangedEntryLocalOnExit(WallRunRangedEntryLocalCalls& c) {
   c.BaseLocalExit();
   c.CameraExit();
   c.HunterExit();
+}
+
+void RangedEntryDriverFrame(const WallRunRangedEntryLocal& d, WallRunRangedEntryLocalCalls& c) {
+  if (!Run(d.batch_flags)) return;
+  Mat4 x, to_world, to_local;
+  Vec3 s;
+  const bool ok = c.WallTransform(d.wall_handle, &x, &s);
+  WallFrameOf(ok ? &x : nullptr, s, &to_world, &to_local);
+  const Vec3 n = MulDir(to_world, d.l_normal, kXY, kXY, kXY);
+  c.WallInfo(n, {0.0f, 1.0f, 0.0f});
+  c.HunterNormal(Negated(n));
 }
 
 }  // namespace msm2::wallrun

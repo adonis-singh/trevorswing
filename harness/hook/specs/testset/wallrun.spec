@@ -2313,3 +2313,163 @@ hook wrcsx_hint 105fce0
 hook wrcsx_unsched 29ba130
   pre  regs
   callers 1341a70-1343d36
+
+# HeroStateWallRunRangedEntry (docs/re/wallrun.md): the processor (0x210 bytes) and driver (0x160 bytes) with each
+# function's state before and after, and the engine calls' arguments and results, for wallrun_rangedentry_replay.
+# All of the state's code is 1346820-134868b (processor OnExit tail-jumps to 0x1347f40, driver OnExit to 0xf5dfe0).
+hook wrre_enter 1346820
+  pre  regs
+  pre  this   rcx 0x210
+  pre  req    rdx 0x50
+  pre  cptrs  [rcx+0xf0]+0x50 0x2a0
+  post this   @rcx 0x210
+hook wrre_exit 1346b90
+  pre  regs
+  pre  this   rcx 0x210
+  pre  cptrs  [rcx+0xf0]+0x50 0x2a0
+  post regs
+  post this   @rcx 0x210
+hook wrre_update 1346c10
+  pre  regs
+  pre  proc   [rcx] 0x210
+  pre  cptrs  [[rcx]+0xf0]+0x50 0x2a0
+  pre  gbits  [[[rcx]+0xf0]+0x50]+0xa0 0x10
+  pre  groot  [[[rcx]+0xf0]+0x50]+0x54c 0x84
+  post regs
+  post proc   [@rcx] 0x210
+hook wrre_refresh 1346d30
+  pre  regs
+  pre  proc   [rcx] 0x210
+  post regs
+  post proc   [@rcx] 0x210
+hook wrre_ev 1347190
+  pre  regs
+  pre  this   rcx 0x210
+  pre  value  rdx+0x138 4
+  post this   @rcx 0x210
+hook wrre_evend 13471c0
+  pre  regs
+  pre  this   rcx 0x210
+  post this   @rcx 0x210
+hook wrrel_enter 1348100
+  pre  regs
+  pre  this   rcx 0x160
+  pre  req    rdx 0x50
+  pre  cam    [[rcx+0x128]+0x108]+0x80 8
+  post this   @rcx 0x160
+  post cam    [[@rcx+0x128]+0x108]+0x80 8
+hook wrrel_ct 13481a0
+  pre  regs
+  pre  this   rcx 0x160
+  post regs
+hook wrrel_exit 1348260
+  pre  regs
+  pre  cptrs  [rcx+0x128]+0x50 0x2a0
+  post regs
+hook wrrel_frame 1348300
+  pre  regs
+  pre  drv    [rcx] 0x160
+  pre  hunter [[rcx]+0x128]+0x288 8
+  post regs
+  post drv    [@rcx] 0x160
+hook wrrex_resolve 34d2e50
+  pre  ref    rcx 8
+  post h      rax 4
+  callers 1346820-134868b
+hook wrrex_ent 28a8970
+  pre  h      rcx 4
+  post regs
+  post xf     [rax] 0x7c
+  callers 1346820-134868b
+hook wrrex_attach 119f190
+  pre  regs
+  callers 1346820-134868b
+hook wrrex_bind 28ce180
+  pre  regs
+  callers 1346820-134868b
+hook wrrex_clip 28b6720
+  post regs
+  post len    rax+0x400 4
+  callers 1346820-134868b
+hook wrrex_range 3257000
+  pre  regs
+  post regs
+  callers 1346820-134868b
+hook wrrex_animreq 28c7080
+  pre  regs
+  callers 1346820-134868b
+hook wrrex_rate 28ce590
+  pre  regs
+  callers 1346820-134868b
+hook wrrex_events 29b9ef0
+  pre  regs
+  pre  desc   rdx 0x30
+  callers 1346820-134868b
+hook wrrex_pos 29ba760
+  post pos    rax 12
+  callers 1346820-134868b
+hook wrrex_layer 28cc750
+  pre  regs
+  post regs
+  callers 1346820-134868b
+hook wrrex_warp 28c7f70
+  pre  regs
+  pre  req    [rsp+0x28] 0x4c
+  post regs
+  post disp   @rdx 12
+  post dir    @r8 12
+  callers 1346820-134868b
+hook wrrex_root 28cbd60
+  pre  regs
+  post out    @rdx 0x20
+  callers 1346820-134868b
+hook wrrex_move 35145b0
+  pre  regs
+  pre  d      rdx 12
+  pre  f      r8 12
+  pre  stk    rsp+0x28 1
+  callers 1346820-134868b
+hook wrrex_lstart aac7a0
+  pre  regs
+  pre  stk    rsp+0x28 0x18
+  post id     @rdx 4
+  callers 1346820-134868b
+hook wrrex_ltarget ab5290
+  pre  regs
+  pre  p      r9 12
+  pre  stk    rsp+0x28 1
+  callers 1346820-134868b
+hook wrrex_lrelease ab25e0
+  pre  regs
+  callers 1346820-134868b
+hook wrrex_bexit 3674a80
+  pre  regs
+  callers 1346820-134868b
+hook wrrex_proc 119f3f0
+  post p      rax 0x210
+  callers 1346820-134868b
+hook wrrex_wallrun 1127070
+  pre  regs
+  pre  stk    rsp+0x28 4
+  post regs
+  callers 1346820-134868b
+hook wrrex_fall 1103dc0
+  pre  regs
+  pre  v      rdx 12
+  post regs
+  callers 1346820-134868b
+hook wrrex_blexit 119f330
+  pre  regs
+  callers 1346820-134868b
+hook wrrex_camexit f7bfc0
+  pre  regs
+  callers 1346820-134868b
+hook wrrex_winfo f331d0
+  pre  regs
+  pre  n      rdx 12
+  pre  up     r8 12
+  callers 1346820-134868b
+hook wrrex_hunter f640c0
+  pre  regs
+  pre  n      rdx 12
+  callers 1346820-134868b

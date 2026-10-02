@@ -13,7 +13,8 @@
 //   0x1347ac0 motion (0x28cc750, 0x28c7f70, 0x28cbd60, MoverStandard_Move stubbed), 0x1347f40 web lines (0xaac7a0,
 //     0xab5290, 0xab25e0 stubbed), the events 0x1347190 / 0x13471c0, the batches 0x1346c10 / 0x1346d30, 0x13471e0
 //   driver 0x1348100 OnEnter (0x3678b70 real), 0x13481a0 CheckTransitions (0x119f3f0, the TM slots +0x5c8 / +0xb0
-//     stubbed), 0x1348260 OnExit (0x119f330, 0xf7bfc0, 0xf5dfe0 stubbed)
+//     stubbed), 0x1348260 OnExit (0x119f330, 0xf7bfc0, 0xf5dfe0 stubbed), the batch 0x1348300 (0x28a8970,
+//     0xf331d0, 0xf640c0 stubbed; Mat4_Inverse real)
 // Needs the game files. Usage: wallrun_rangedentry_oracle <recordings dir> <test set file> [cases]
 #include <cmath>
 #include <cstdio>
@@ -91,7 +92,7 @@ enum Call : uint32_t {
   kSweep = 1, kHitFlags, kResolveRef, kLedgeEnt, kActorId, kFromEntity, kToEntityPoint, kToEntity, kMoveReq,
   kTaken, kRequest, kResolve, kEntity, kFlagsSet, kFlagsClear, kAttach, kDetach, kBaseExit, kBind, kRange,
   kPos, kAnimReq, kRate, kEvents, kWarp, kRoot, kMove, kLineStart, kLineAim, kLineRelease, kWallRun, kFall,
-  kBaseLocalExit, kCamExit, kHunterExit
+  kBaseLocalExit, kCamExit, kHunterExit, kWallInfo, kHunterNormal
 };
 
 struct Pending {
@@ -332,6 +333,21 @@ MSABI bool s_fall(const void* tm, const Vec3* v, uint8_t one, uint8_t z) {
 MSABI void s_base_local_exit(const void* d) { need(d == c.self), call(kBaseLocalExit); }
 MSABI void s_cam_exit(const uint8_t* o, uint32_t flag) { need(o == camera() + 0x3a8), call(kCamExit), val(flag); }
 MSABI void s_hunter_exit(const void* h) { need(h == c.hunter), call(kHunterExit); }
+MSABI void s_wall_info(const void* actor, const Vec3* n, const Vec3* up, const void* z) {
+  need(actor == c.actor && z == nullptr);
+  call(kWallInfo), val(*n), val(*up);
+}
+MSABI void s_hunter_normal(const void* h, const Vec3* n) { need(h == c.hunter), call(kHunterNormal), val(*n); }
+
+bool wall_transform(uint32_t handle, Mat4* m, Vec3* s) {
+  const uint8_t* e = s_entity(&handle);
+  if (!e) return false;
+  const uint8_t* x = get<const uint8_t*>(e);
+  if (!x) return false;
+  std::memcpy(m, x, sizeof *m);
+  std::memcpy(s, x + 0x70, sizeof *s);
+  return true;
+}
 
 struct TPort final : WallRunLedgeTransitionCalls {
   bool Blocked() override { return get<uint32_t>(c.tm + 0x7c0) >> 22 & 1; }
@@ -374,15 +390,7 @@ struct Port final : WallRunRangedEntryCalls {
     uint32_t out;
     return *s_resolve(&ref, &out);
   }
-  bool WallTransform(uint32_t handle, Mat4* m, Vec3* s) override {
-    const uint8_t* e = s_entity(&handle);
-    if (!e) return false;
-    const uint8_t* x = get<const uint8_t*>(e);
-    if (!x) return false;
-    std::memcpy(m, x, sizeof *m);
-    std::memcpy(s, x + 0x70, sizeof *s);
-    return true;
-  }
+  bool WallTransform(uint32_t handle, Mat4* m, Vec3* s) override { return wall_transform(handle, m, s); }
   void MoverFlagsSet() override { s_flags_set(c.actor); }
   void MoverFlagsClear() override { s_flags_clear(c.actor); }
   void MoverWallAttach(uint32_t handle) override {
@@ -459,6 +467,11 @@ struct LPort final : WallRunRangedEntryLocalCalls {
   }
   void HunterExit() override {
     if (get<uint64_t>(c.cache + 0x288)) s_hunter_exit(c.hunter);
+  }
+  bool WallTransform(uint32_t handle, Mat4* m, Vec3* s) override { return wall_transform(handle, m, s); }
+  void WallInfo(const Vec3& n, const Vec3& up) override { s_wall_info(c.actor, &n, &up, nullptr); }
+  void HunterNormal(const Vec3& n) override {
+    if (get<uint64_t>(c.cache + 0x288)) s_hunter_normal(c.hunter, &n);
   }
 };
 
@@ -598,7 +611,8 @@ int main(int argc, char** argv) {
       {0xaac7a0, (const void*)&s_line_start},      {0xab5290, (const void*)&s_line_aim},
       {0xab25e0, (const void*)&s_line_release},    {0x119f3f0, (const void*)&s_proc_of},
       {0x119f330, (const void*)&s_base_local_exit}, {0xf7bfc0, (const void*)&s_cam_exit},
-      {0xf5dfe0, (const void*)&s_hunter_exit},
+      {0xf5dfe0, (const void*)&s_hunter_exit},    {0xf331d0, (const void*)&s_wall_info},
+      {0xf640c0, (const void*)&s_hunter_normal},
   };
   for (auto [rva, fn] : patches) o.exe.patch_jump(rva, fn);
   const Mat4 ident = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
@@ -639,12 +653,13 @@ int main(int argc, char** argv) {
   auto o_lenter = o.fn<MSABI void (*)(void*, const void*)>(0x1348100);
   auto o_ct = o.fn<MSABI bool (*)(void*)>(0x13481a0);
   auto o_lexit = o.fn<MSABI void (*)(void*)>(0x1348260);
+  auto o_lbatch = o.fn<MSABI void (*)(void* const*, int, float)>(0x1348300);
 
   TPort tport;
   Port port;
   LPort lport;
   int n_req = 0, n_wr = 0, n_high = 0, n_above = 0, n_warp = 0, n_path = 0, n_hold = 0, n_line = 0, n_rel = 0,
-      n_clip2 = 0, n_done = 0;
+      n_clip2 = 0, n_done = 0, n_dframe = 0;
   auto has_call = [](Call kc) {
     for (size_t j = 0; j + 4 <= c.log[0].size(); ++j)
       if (get<uint32_t>(&c.log[0][j]) == kc) return true;
@@ -864,6 +879,22 @@ int main(int argc, char** argv) {
       ported(db);
       RangedEntryLocalOnExit(lport);
       k.eq_bytes(c.log[0], c.log[1], "0x1348260 calls", i);
+
+      auto& d = *reinterpret_cast<WallRunRangedEntryLocal*>(db);
+      d.batch_flags = r.chance(80) ? 1 : kFlags[r.next() % 6];
+      put_ptr(db + 0x10, c.actor);
+      d.wall_handle = r.chance(80) ? c.wall_h : uint32_t(r.next()) | 1;
+      d.l_normal = ext3(r, unit(r));
+      std::memcpy(da, db, sizeof da);
+      void* drvs[2] = {da, da};
+      clear_logs();
+      orig(da);
+      o_lbatch(drvs, 1, maybe(r, r.uni(0, 0.05f)));
+      ported(db);
+      RangedEntryDriverFrame(d, lport);
+      k.eq_bytes(std::span(db), std::span(da), "0x1348300 driver", i);
+      k.eq_bytes(c.log[0], c.log[1], "0x1348300 calls", i);
+      n_dframe += has_call(kWallInfo);
     }
 
     // 0x1346b90, the lines sometimes missing.
@@ -880,7 +911,7 @@ int main(int argc, char** argv) {
   }
   std::fprintf(stderr,
                "%d cases: %d requests (%d high, %d above), %d wall runs, motion %d warped / %d along the path / %d "
-               "held, %d web lines, %d releases, %d clip 2 starts, %d done\n",
-               n, n_req, n_high, n_above, n_wr, n_warp, n_path, n_hold, n_line, n_rel, n_clip2, n_done);
+               "held, %d web lines, %d releases, %d clip 2 starts, %d done, %d driver frames\n",
+               n, n_req, n_high, n_above, n_wr, n_warp, n_path, n_hold, n_line, n_rel, n_clip2, n_done, n_dframe);
   return k.report();
 }
