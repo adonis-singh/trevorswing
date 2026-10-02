@@ -41,10 +41,14 @@
   landing; the render fails otherwise and writes `sbs_<cfg>_sheet.png` (9 frames). Every RESULT names the checks and
   says what the sheet shows (look at it).
 - Plugin faults: symbolize against the session's DLL copy with `x86_64-w64-mingw32-nm -C` (ImageBase + offset).
-- Next: rt140 opening matches at its clear spot (032358: Jump/Fall/Swing 93/115/141 vs 93/114/141). Left before
-  READY: swing-host's root yaw (one-frame 150 deg spike inside web_swing_kick at 249-250, 64 deg at the fall entry)
-  and feelcheck's in_fall on host_fall (asked gta-host 03:50). The watcher renders all 4 on the next plugin commit.
-  high_swings' recording does not swing at the RT (msm2-harness); swing_launch spot clear to the RT, first run pending.
+- Next: rt140 (sbs-20261002-045202, plugin e4ca5a96) passes anim and fall lines; fails one root turn of 77 deg at
+  278 (clip switch shows the new clip's time-0 pose for a frame; swing-host/anim-blend). Speed gap posted to
+  swing-host: Trevor keeps 21.8 m/s at the attach (Peter 17.9), builds to 30, releases at 283 with RT held (Peter
+  312) and jumps 26 -> 48 m/s. The watcher (CFGS, default rt140) renders on the next plugin commit.
+  swing_launch (050931): the host hands back to GTA at the landing 120 and Trevor lies on the roof where Peter
+  SprintMounts (asked attach-port/swing-host). high_swings' recording does not swing at the RT (msm2-harness);
+  high_swings/corners_turns/swing_jump_chain spots predate the clearance rule and their recordings changed: re-search
+  and probe before using them.
 
 ## 2026-10-01 01:40 — Pipeline
 
