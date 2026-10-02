@@ -151,3 +151,13 @@ its oracle (1M searches, 0 mismatches) are removed; the notes below are what the
   results (0xf03640). The main thread waits for the job within the frame, so the engine runs it inline at the
   enqueue (tse::traffic runJob).
 - 0x2e9722c is a global frame counter (code tests its low bits: `& 3` to `& 0x7f`).
+- Each call adds min(time step 0x2e97274, 0x286ba64) * rate (u32 [0x28cadb4] * [0x28cadb8], 25 * 1 in traffic_12)
+  to the accumulator 0x43df980 (0xf03da8). 0xf07240, called at 0xf03ed7 with 0x439d870/0x439d890, writes the
+  population focus 0x439d8f0 (0x13b9130), which 0xf07670 copies into the input (+0x10 from 0x439d908, +0x20 from
+  0x439d900).
+- Exact checks need the memory at the call's entry. The traffic session holds population calls with a memory path
+  (hook `hold <hook> <path>`: the held thread dumps the memory, all other threads suspended, before the hold
+  replies) and releases each hold before `rec_stop`, so each held call has its post dumps. `tse_traffic_replay
+  --held` runs each held call on its own dump. traffic_12 call 3582: original vs recording 2/0. The only
+  one-sided word is the job status +0x970: 1 in the game (job still on a worker at the post dump), 0 in the replay
+  (the job runs inline).

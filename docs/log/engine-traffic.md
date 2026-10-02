@@ -262,3 +262,16 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   and the reruns 0xcd. traffic_9 veh_ai --last 400 --twice --lifted: 384/0, with --paths 384/0.
 - veh_population vs the recording: 9 words of the job's input differ, among them 0x2e9722c (0x1c52 at the call,
   0x1c5b in the dump). Other threads ran during the hold, so dump_memory now suspends every other thread.
+- 08:40 traffic_11: the hook's `hold <hook> <path>` lets the held thread dump the memory at the call's entry
+  (149 threads suspended, 31 s). The same 9 words still differed. Two causes, neither of them threads:
+  1. The session ran rec_stop before release, so the held call (veh_population is sampled every 9th) had no post
+     dumps. `--last 1` checked call seq-9 against the dump.
+  2. The replay read the post of an image dump (`d43df000`) at the live address. The fault handler loaded that
+     page from the dump, so the "replay" value was the dump's. place_pre writes image dumps at g_exe.base. Found
+     at the accumulator 0x43df980 (time step 0x2e97274 = 0.0193 in the dump; the game added 0.48; the replay
+     showed +0).
+  Fixes: the session releases each hold before rec_stop and dumps to `held/<hook>.<seq>.bin` (3 vehicle and
+  3 ped held calls per session from traffic_13). `--held` runs each held call on its own dump. Posts are read at
+  the replay's image, and a live image page faults. traffic_12 call 3582 --held: original vs recording 2/0
+  (one-sided: job status +0x970, which the game still had pending on a worker), --twice 1/0, --lifted 1/0
+  after re-lifting with the traffic_10 and traffic_12 traces (0xf03dec, the accumulator path).
