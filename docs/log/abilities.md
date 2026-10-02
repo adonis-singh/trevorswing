@@ -321,3 +321,19 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
   surface about 14 m above where Peter lands. World difference.
 - beam_host on the corrected clip events: PerchEnter's minPhaseTime 0.234 s hands over at frame 8, so the jump
   scenario's press moves to frames 2-3 (branch abilities-perch-press, for anim-blend's tsag merge).
+
+## 10-02 IK
+
+- Ported bit-exact: write-back 0x28eb360, chain solve 0x28ea350, actor pass 0x28eada0 (tests/ik/solve_oracle.cpp:
+  1M chains, 250k skeletons, 0 mismatches). 2-joint chains read past the exe's own buffer (rest[1]); the oracle
+  compares chains of 3 or more joints, and every rig chain has 3.
+- anim/ik_rig.py: Trevor's rig from Peter's section 0x9a434b29, vectors carried through retarget's rest alignment;
+  construction check on Peter 2e-6.
+- Chain hashes are crc32 of locator names (igLoc_foot_l/r, igLoc_LF/RT_gunAttach). Anim output table 0x28cbff0:
+  anim component +0x6a4 count, +0x6a8 hashes (129 max), +0x8ac 16-byte values. No clip has a channel with the
+  locator names (only sound-event TriggerLocator fields; scan data/scratch/abilities/ik/clipscan.py).
+- 0x325e410 makes an entry driven (callers: BeamWalkIKTarget vf7 0x1445e00 for legs; 0xf3ac40 / 0xf3af20 / 0xf3ce40
+  for arms); 0x325e670(mgr, hash, time) blends an entry off.
+- ik.spec dev take dev/abilities-ik1 (peter_swing_launch): no IK on the roof-edge BeamIdle perch; legs in Run, Idle
+  and 11 frames after JumpLand entry, undriven kind 1, on in 0.15 s, off in 0.05 s. Reader
+  data/scratch/abilities/ik/ikrec.py.

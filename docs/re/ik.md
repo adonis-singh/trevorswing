@@ -73,8 +73,12 @@ player_two bone order, tags appended). What a visible result still needs, in ord
    count, up to 129 hashes at +0x6a8, 16-byte values at +0x8ac). The chain hashes are crc32 of locator names
    (0x6c8e2082 igLoc_foot_l, 0x96811de1 igLoc_foot_r, 0xbb15a07f igLoc_LF_gunAttach, 0xa8a6e397
    igLoc_RT_gunAttach). No clip or animset of Peter's stack has a channel with those names: they occur only as the
-   TriggerLocator of sound events (event types 0x3609711f / 0xf786c9b6) in 38 clips. What the perch weight is in
-   game is measured by `ik.spec` (dev take abilities-ik1).
+   TriggerLocator of sound events (event types 0x3609711f / 0xf786c9b6) in 38 clips.
+   Measured (`ik.spec`, dev/abilities-ik1, Peter peter_swing_launch): the roof-edge BeamIdle perch (8450-8469) runs
+   no IK. The legs run in Run, Idle and from 11 frames after JumpLand's entry, as undriven kind-1 (world matrix)
+   entries: target weight 1 at rate 6.67 (0.15 s) on, 0 at rate 20 (0.05 s) off through 0x325e670(mgr, hash, time)
+   (time < 0.01 snaps to 0), re-armed at each Idle entry; results 3, sometimes 2. The arms stay kind -1. So the
+   ground states set the leg targets, not BeamWalkIKTarget.
 2. Targets: the chain-target component's records (perch: BeamWalkIKTarget 0x546e908; landing / strafe: their
    states' vf24 / vf34) or the IKManager entry's own target by kind.
 3. Store: slot.target = E * inverse(H) * T with E the end joint's world matrix and H the model locator named by the
