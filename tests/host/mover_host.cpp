@@ -2,7 +2,8 @@
 // 0x1455380 (landing.spec post dump 'mover': the hero's MoverStandard after the frame's mover job). For each pair of
 // consecutive frames k-1, k the host starts from frame k-1's mover, takes frame k's target as the actor position and
 // frame k's queued move, move time, up axis +0x104, probe offset +0x8c (the states set both, e.g. leaving a wall in
-// zip_wall) and ground offset +0x128 (it changes every frame in air_tricks; its writer is not ported), plus +0x77c bit 28
+// zip_wall) and ground offset +0x128, also after the queue with the lift +0x134 (vf27 writes both from the +0x740
+// rider, which the dump does not hold; MSM2 rides in falls_landings), plus +0x77c bit 28
 // when frame k has it (Jump/Fall batch A 0x12df410 sets it after its landing predictor call, which is the dump, so it
 // was set before frame k's job), and its world answers the probes (sweep, down ray, 8 side rays, in issue order)
 // with frame k's recorded ground: the sweep at its hit position with its normal, the rays 1 m below it (their hits are not
@@ -97,6 +98,8 @@ int main(int argc, char** argv) {
             host.actor.r[2] = {0, 0, 1, 0};
             host.actor.r[3] = {want.target.x, want.target.y, want.target.z, 1};
             host.queue(want.moveTime);
+            m.groundOffset = want.groundOffset;
+            m.groundLift = want.groundLift;
             m.queued = prev.queued;
             host.job();
             if (!same(m.targetDelta, want.targetDelta)) {
