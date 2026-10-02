@@ -924,6 +924,11 @@ class Lifter:
             fn = "__builtin_bswap64" if d.size == 8 else "__builtin_bswap32"
             E(self.iwrite(i, d, f"static_cast<uint64_t>({fn}(static_cast<{t}>({self.iread(i, d)})))"))
             return
+        if m == "cvttsd2si":
+            d, s = ops
+            fn = "simd::cvttsd_si64" if GPR[self.reg(d.reg)][1] == 64 else "simd::cvttsd_si32"
+            E(self.iwrite(i, d, f"static_cast<uint64_t>({fn}(simd::castps_pd({self.xsrc64(i, s)})))"))
+            return
         if m in ("cvttss2si", "cvtss2si"):
             d, s = ops
             bits = GPR[self.reg(d.reg)][1]

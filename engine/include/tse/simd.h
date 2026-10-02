@@ -253,6 +253,12 @@ inline I cvtt(uint32_t a) {
   return f >= -lim && f < lim ? I(f) : std::numeric_limits<I>::min();
 }
 template <class I>
+inline I cvtt64(uint64_t a) {
+  const double f = bits<double>(daz64(a));
+  constexpr double lim = -double(std::numeric_limits<I>::min());
+  return f >= -lim && f < lim ? I(f) : std::numeric_limits<I>::min();
+}
+template <class I>
 inline I cvtn(uint32_t a) {
   return cvtt<I>(bits<uint32_t>(std::nearbyint(bits<float>(daz32(a)))));
 }
@@ -426,6 +432,8 @@ inline f64x2 cvtepi32_pd(i32x4 a) {
 }
 inline int cvttss_si32(f32x4 a) { return cvtt<int32_t>(a.u[0]); }
 inline int64_t cvttss_si64(f32x4 a) { return cvtt<int64_t>(a.u[0]); }
+inline int cvttsd_si32(f64x2 a) { return cvtt64<int32_t>(a.u[0]); }
+inline int64_t cvttsd_si64(f64x2 a) { return cvtt64<int64_t>(a.u[0]); }
 inline int cvtss_si32(f32x4 a) { return cvtn<int32_t>(a.u[0]); }
 inline int64_t cvtss_si64(f32x4 a) { return cvtn<int64_t>(a.u[0]); }
 inline i32x4 cvttps_epi32(f32x4 a) {
@@ -867,6 +875,8 @@ TSE_SIMD_1(f64x2, cvtps_pd, f32x4)
 TSE_SIMD_1(f64x2, cvtepi32_pd, i32x4)
 TSE_SIMD_1(int, cvttss_si32, f32x4)
 TSE_SIMD_1(int64_t, cvttss_si64, f32x4)
+TSE_SIMD_1(int, cvttsd_si32, f64x2)
+TSE_SIMD_1(int64_t, cvttsd_si64, f64x2)
 TSE_SIMD_1(int, cvtss_si32, f32x4)
 TSE_SIMD_1(int64_t, cvtss_si64, f32x4)
 TSE_SIMD_1(i32x4, cvttps_epi32, f32x4)

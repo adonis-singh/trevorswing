@@ -31,6 +31,8 @@ TRACES=(${TRACES:-$S/ai_trace $S/t9_trace_veh_ai $S/t9_trace_veh_population $S/t
   $S/t18_trace_ped_ai
   $S/t19_trace_veh_ai $S/t19_trace_veh_population $S/t19_trace_ped_population $S/t19_trace_ped_ai $S/t19_trace_veh_create
   $S/t19_trace_veh_controls
+  $S/t20_trace_veh_ai $S/t20_trace_veh_population $S/t20_trace_ped_population $S/t20_trace_ped_ai $S/t20_trace_veh_create
+  $S/t20_trace_veh_controls
   data/engine/vehicles/exec/exec_dbbf90.txt})
 EXECUTED=()
 for t in "${TRACES[@]}"; do EXECUTED+=(--executed "$t"); done
