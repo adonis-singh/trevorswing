@@ -3,10 +3,10 @@
 On traversal frames a clip plays (anim_playing, read on frame + 1: it reports one tick late, anim-blend 14:59) on at
 least 90% and the root bone turns at most 60 deg per frame, the hand-over step included; a fall line (voice *FALL*
 while speech_any or pain) starts only in a fall (host_fall: the host's fall-task flag the voice uses, bc9d8faa; or
-GTA's own) and is not playing once Trevor is on the ground. In a swing the body faces within BODY_OFF_MAX of the
-velocity heading (user 18:31). From the user's 13:05 rule: for LANDING_S after a hand-back GTA's ped neither falls
+GTA's own) and is not playing once Trevor is on the ground. In a swing the entity (the host's actor) faces off the
+velocity no more than MSM2's actor in that swing class and phase (msm2limits.py; user 18:31). From the user's 13:05 rule: for LANDING_S after a hand-back GTA's ped neither falls
 nor ragdolls and its root bone stays upright; and the camera's offset from Trevor and its view direction change per
-frame no more than MSM2's camera in that state on the test set (camlimits.py), on traversal frames and for LANDING_S
+frame no more than MSM2's camera in that state on the test set (msm2limits.py), on traversal frames and for LANDING_S
 after a hand-back (held to the handing-back state), and on a frame where the state changes or hands back, no more
 than the larger limit of the two states (GTA's side of a hand-back is a landing). No cut at a hand-over or
 hand-back: there the camera's position changes its motion (cut_excess) no more than MSM2's 99th percentile in the
@@ -19,15 +19,18 @@ import math
 import subprocess
 from pathlib import Path
 
+import numpy as np
+
 ANIM_PLAYING_MIN = 0.9
 ROOT_STEP_MAX = 60.0
 LANDING_S = 2.0
 UPRIGHT_MIN = 0.5  # root bone z axis . world up; crouch landing >= 0.85, lying after it <= 0.1 (demo30 4124: -0.13)
-BODY_OFF_MAX = 90.0  # body facing vs velocity heading in a swing (user 18:31: Trevor turns to face the camera)
-# player_two bone indices: the plugin logs bones by skeleton index, named as in anim/retarget's target skeleton
-# (demo34 6950: left thigh and upper arm left of the heading, head highest)
-PELVIS, L_THIGH, R_THIGH, L_UPPERARM, R_UPPERARM, NECK = 1, 2, 12, 38, 69, 98
-CAM_LIMITS = Path(__file__).resolve().parents[2] / "data/gta/cam_limits.json"
+FACING_MIN_SPEED = 2.0  # m/s; slower has no heading to face
+PHASE_BINS = 10  # swing facing limits per tenth of Swing_Time
+# share of a segment's video frames equal to one of the 6 before: a stalled PipeWire capture cycles through a few stale
+# buffers (demo37-20261002-184959: 1.0 in every segment); live video 0.08-0.40 (demo38-20261002-185919, launch perched)
+VIDEO_REPEATS_MAX = 0.8
+MSM2_LIMITS = Path(__file__).resolve().parents[2] / "data/gta/msm2_limits.json"
 # host states that are a family of MSM2 states, held to the family's largest camera steps
 MSM2_FAMILY = {"wall_run": ("HeroStateWallRun", "HeroStateWallCrawlToWallRun"),
                "wall_crawl": ("HeroStateWallCrawl", "HeroStateWallRunToWallCrawl"),
@@ -51,40 +54,30 @@ def turn_deg(a: Mat, b: Mat) -> float:
     return math.degrees(math.acos(max(-1.0, min(1.0, (tr - 1) / 2))))
 
 
-def body_forward(r: dict) -> tuple[float, float, float]:
-    """The chest's facing from a bones row: (neck - pelvis) x (right hip and shoulder - left ones)."""
-    p = lambda i: [float(r[f"b{i}_{a}"]) for a in "xyz"]  # noqa: E731
-    u = [a - b for a, b in zip(p(NECK), p(PELVIS))]
-    s = [a - b + c - d for a, b, c, d in zip(p(R_THIGH), p(L_THIGH), p(R_UPPERARM), p(L_UPPERARM))]
-    return u[1] * s[2] - u[2] * s[1], u[2] * s[0] - u[0] * s[2], u[0] * s[1] - u[1] * s[0]
-
-
-def facing_off(r: dict, fwd: tuple[float, float, float]) -> float | None:
-    """Degrees between the body's horizontal facing and the horizontal velocity; None where one of them has no
-    heading: under 2 m/s, or the chest facing more than 60 deg up or down (air_todive, demo34 7936)."""
+def facing_off(r: dict) -> float | None:
+    """Degrees between the entity's horizontal forward (the host sets it from its actor) and the horizontal velocity;
+    None under FACING_MIN_SPEED."""
     vx, vy = float(r["vx"]), float(r["vy"])
-    v, h = math.hypot(vx, vy), math.hypot(fwd[0], fwd[1])
-    if v < 2 or h < 0.5 * math.hypot(*fwd):
+    m = euler_matrix(float(r["rx"]), float(r["ry"]), float(r["rz"]))
+    fx, fy = m[0][1], m[1][1]
+    if math.hypot(vx, vy) < FACING_MIN_SPEED:
         return None
-    return math.degrees(math.acos(max(-1.0, min(1.0, (vx * fwd[0] + vy * fwd[1]) / (v * h)))))
+    return math.degrees(math.acos(max(-1.0, min(1.0, (vx * fx + vy * fy) / (math.hypot(vx, vy) * math.hypot(fx, fy))))))
 
 
-def load(log: Path, f0: int = 0) -> tuple[dict[int, dict], dict[int, Mat], dict[int, tuple[float, float, float]]]:
-    """<log>.csv rows, and from <log>_bones.csv the root bone rotation and the body's facing, all by plugin frame
-    - f0."""
+def load(log: Path, f0: int = 0) -> tuple[dict[int, dict], dict[int, Mat]]:
+    """<log>.csv rows, and from <log>_bones.csv the root bone rotation, both by plugin frame - f0."""
     rows = {int(r["frame"]) - f0: r for r in csv.DictReader(open(log.with_suffix(".csv")))}
-    root, body = {}, {}
-    for r in csv.DictReader(open(log.parent / f"{log.name}_bones.csv")):
-        root[int(r["frame"]) - f0] = euler_matrix(float(r["b0_rx"]), float(r["b0_ry"]), float(r["b0_rz"]))
-        body[int(r["frame"]) - f0] = body_forward(r)
-    return rows, root, body
+    root = {int(r["frame"]) - f0: euler_matrix(float(r["b0_rx"]), float(r["b0_ry"]), float(r["b0_rz"]))
+            for r in csv.DictReader(open(log.parent / f"{log.name}_bones.csv"))}
+    return rows, root
 
 
 def camera_limits() -> dict[str, tuple[float, float]]:
-    """Host state -> (offset m, view deg per frame, cut excess m), the largest of its MSM2 states in cam_limits.json;
+    """Host state -> (offset m, view deg per frame, cut excess m), the largest of its MSM2 states in msm2_limits.json;
     "gta" after a hand-back is a landing (HeroStateJumpLand*)."""
     from sbs_diff import HOST_STATE  # sbs_diff imports sbs_host, which imports this module
-    msm2 = json.loads(CAM_LIMITS.read_text())["states"]
+    msm2 = json.loads(MSM2_LIMITS.read_text())["states"]
     out = {}
     for host in set(HOST_STATE) | set(MSM2_FAMILY) | {"gta"}:
         family = MSM2_FAMILY.get(host, ("HeroStateJumpLand",) if host == "gta" else ())
@@ -120,8 +113,27 @@ def camera_steps(rows: dict[int, dict], s: int) -> tuple[float, float]:
     return math.hypot(*off), ang
 
 
-def checks(rows: dict[int, dict], root: dict[int, Mat], body: dict[int, tuple[float, float, float]],
-           frames: list[int]) -> dict:
+def swing_facing(rows: dict[int, dict], frames: list[int]) -> tuple[list, list[str]]:
+    """Swing rows whose facing_off is over MSM2's largest in that class within a tenth of its Swing_Time (in the whole
+    class where the test set has no frames at that phase), and the classes MSM2 never swung in."""
+    from sbs_host import graph_trace  # sbs_host imports this module
+    names, msm2 = graph_trace.class_names(), json.loads(MSM2_LIMITS.read_text())["swing_facing"]
+    over, unknown = [], set()
+    for s in frames:
+        if rows[s]["host"] != "swing" or (off := facing_off(rows[s])) is None:
+            continue
+        cls = names[int(rows[s]["graph_class"], 16)]
+        b = min(int(float(rows[s]["graph_swing_time"]) * PHASE_BINS), PHASE_BINS - 1)
+        if cls not in msm2:
+            unknown.add(cls)
+            continue
+        near = [x[0] for x in msm2[cls][max(b - 1, 0):b + 2] if x] or [x[0] for x in msm2[cls] if x]
+        if off > max(near):
+            over.append([s, cls, round(off), max(near)])
+    return over, sorted(unknown)
+
+
+def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int]) -> dict:
     trav = [s for s in frames if rows[s]["host"] != "gta" and s + 1 in rows]
     playing = sum(rows[s + 1]["anim_playing"] == "1" for s in trav)
     steps = [(turn_deg(root[s], root[s + 1]), s) for s in frames
@@ -171,18 +183,28 @@ def checks(rows: dict[int, dict], root: dict[int, Mat], body: dict[int, tuple[fl
             ped = [[float(rows[n][k]) for k in "xyz"] for n in (g - 2, g - 1, g)]
             if (x := cut_excess(eye, ped)) > lim:
                 over.append([g, "cut " + ">".join((rows[s - 1]["host"], rows[s]["host"])), round(x, 2), round(lim, 2)])
-    off = [(s, facing_off(rows[s], body[s])) for s in frames if rows[s]["host"] == "swing"]
-    backward = [[s, round(a)] for s, a in off if a is not None and a > BODY_OFF_MAX]
+    turned, no_facing = swing_facing(rows, frames)
     c = {"anim_playing": f"{playing}/{len(trav)}", "root_step_max": [round(worst[0], 1), worst[1]],
          "fall_line_starts_outside_fall": bad_start, "fall_line_on_ground": landed[:1] + landed[-1:],
          "landing_falls": landing, "landing_window_short": short,
          "camera_over_msm2": [len(over), over[0] if over else None],
          "camera_no_msm2_state": sorted({h for hs in held.values() for h in hs} - limits.keys()),
-         "swing_body_backward": [len(backward), backward[0] if backward else None]}
+         "swing_facing_over_msm2": [len(turned), turned[0] if turned else None], "swing_facing_no_msm2": no_facing}
     c["pass"] = (playing >= ANIM_PLAYING_MIN * len(trav) and worst[0] <= ROOT_STEP_MAX and not bad_start
                  and not landed and not landing and not short and not over and not c["camera_no_msm2_state"]
-                 and not backward)
+                 and not turned and not no_facing)
     return c
+
+
+def video_repeats(video: Path, v0: int, v1: int) -> float:
+    """Share of the capture's frames v0..v1-1 that equal one of the 6 before (mean difference under 1 of 255, grey
+    160x90; the capture's own frames, no rate conversion)."""
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(video), "-fps_mode", "passthrough", "-vf",
+                          f"select='between(n\\,{v0 - 6}\\,{v1 - 1})',scale=160:90,format=gray", "-f", "rawvideo", "-"],
+                         check=True, capture_output=True).stdout
+    v = np.frombuffer(raw, np.uint8).reshape(-1, 90, 160).astype(np.float32)
+    least = np.min([np.abs(v[6:] - v[6 - k:len(v) - k]).mean(axis=(1, 2)) for k in range(1, 7)], axis=0)
+    return float((least < 1).mean())
 
 
 def contact_sheet(video: Path, n_frames: int, out: Path) -> None:

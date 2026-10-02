@@ -248,9 +248,9 @@ def rerender(sdir: Path) -> None:
     meta["cuts"] = render(sdir, meta)
     feelcheck.contact_sheet(sdir / "demo.mp4", sum(c["video_frames"][1] - c["video_frames"][0] for c in meta["cuts"]),
                             sdir / "demo_sheet.png")
-    rows, root, body = feelcheck.load(sdir / "demo")
+    rows, root = feelcheck.load(sdir / "demo")
     by = {m["name"]: m["frame"] for m in meta["marks"]}
-    meta["checks"] = {seg: feelcheck.checks(rows, root, body,
+    meta["checks"] = {seg: feelcheck.checks(rows, root,
                                             [f for f in range(by[seg], by[seg + "_end"]) if f in rows])
                       for seg in meta["states"]}
     for seg, c in meta["checks"].items():
@@ -260,7 +260,9 @@ def rerender(sdir: Path) -> None:
                 i += seq[i:].index(s) + 1
             else:
                 c["states_missing"].append(s)
-        c["pass"] = c["pass"] and not c["states_missing"]
+        cut = next(x for x in meta["cuts"] if x["segment"] == seg)
+        c["video_repeats"] = round(feelcheck.video_repeats(sdir / "demo.mkv", *cut["video_frames"]), 3)
+        c["pass"] = c["pass"] and not c["states_missing"] and c["video_repeats"] <= feelcheck.VIDEO_REPEATS_MAX
     (sdir / "demo.json").write_text(json.dumps(meta, indent=1))
     for seg, c in meta["checks"].items():
         print("checks", seg, json.dumps(c))
