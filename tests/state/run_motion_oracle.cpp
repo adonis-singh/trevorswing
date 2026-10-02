@@ -220,8 +220,8 @@ int main(int argc, char** argv) {
     alignas(16) Vec3 want{};
     if (o_motion(&e, &want, &dir, 0.0f, nullptr, speed, target, dt) != &want) std::abort();
     Env env;
-    const RunMotionIn in{hasXf ? xf : nullptr, moverMode, graph + 0x5b0, side};
-    const Vec3 got = RunMotion(d, dir, speed, target, dt, in, env);
+    const RunMotionIn in{hasXf ? xf : nullptr, graph + 0x5b0, side};
+    const Vec3 got = RunMotion(d, dir, speed, target, dt, *reinterpret_cast<const mover::MoverStandard*>(mover), in, env);
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&got), 12}, {reinterpret_cast<const uint8_t*>(&want), 12}, "motion", i);
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&d), sizeof d}, {reinterpret_cast<const uint8_t*>(&e), sizeof e},
                "driver", i);

@@ -111,16 +111,17 @@ static sf DotDir(const Vec3& a, const Vec3& b) {
   return (sf(a.x) * sf(b.x) + sf(a.y) * sf(b.y)) + sf(a.z) * sf(b.z);
 }
 
-Vec3 RunFacing(RunDriver& d, const Vec3& dir, float mag, const RunFacingIn& in, RunFacingEnv& env) {
+Vec3 RunFacing(RunDriver& d, const Vec3& dir, float mag, mover::MoverStandard& m, const RunFacingIn& in,
+               RunFacingEnv& env) {
   Vec3 out = ActorForward(in.actorXf);
   if (uint8_t(d.phase - 2) > 1) {
     Vec3 t;
     if (!env.CameraFacing(&t)) {
       d.flags150 &= 0xffffffd3;
       d.cameraAngle = 0.0f;
-      return mag > 0.01f ? dir : in.moverForward;
+      return mag > 0.01f ? dir : m.facing;
     }
-    const Vec3& up = in.moverUp;
+    const Vec3& up = m.pubSurfaceNormal;
     const sf dot = (sf(up.x) * sf(t.x) + sf(t.y) * sf(up.y)) + sf(up.z) * sf(t.z);
     const Vec3 p = Norm({float(sf(t.x) - sf(up.x) * dot), float(sf(t.y) - dot * sf(up.y)),
                          float(sf(t.z) - sf(up.z) * dot)});
@@ -141,7 +142,7 @@ Vec3 RunFacing(RunDriver& d, const Vec3& dir, float mag, const RunFacingIn& in, 
   if (away || (fl & 2)) {
     if (away && d.f1e8 != 0) {
       d.f1e8 = 0;
-      env.ClearMoverF69c();
+      m.facingSpeed = 0.0f;
     }
     if (mag > 0.01f) out = dir;
     d.flags150 &= 0xffffffd3;
@@ -182,12 +183,12 @@ static Vec3 SetLenYX(const Vec3& v, sf L) {
   return {float(x * k), float(y * k), float(z * k)};
 }
 
-Vec3 RunMotion(RunDriver& d, const Vec3& dir, float speed, float target, float dt, const RunMotionIn& in,
-               RunMotionEnv& env) {
+Vec3 RunMotion(RunDriver& d, const Vec3& dir, float speed, float target, float dt, const mover::MoverStandard& m,
+               const RunMotionIn& in, RunMotionEnv& env) {
   Vec3 v = dir;
   bool fromStart = false;
-  d.platformTime = in.moverMode == 1 ? float(sf(dt) + sf(d.platformTime)) : 0.0f;
-  if ((d.f34d & 8) && in.moverMode == 1) return {0.0f, 0.0f, 0.0f};
+  d.platformTime = m.pubMode == 1 ? float(sf(dt) + sf(d.platformTime)) : 0.0f;
+  if ((d.f34d & 8) && m.pubMode == 1) return {0.0f, 0.0f, 0.0f};
   if (uint8_t(d.phase - 2) <= 1 && (d.f34c & 8)) {
     if (d.f21a) d.f34c &= 0xfe;
     if (d.flags150 & 1) {
@@ -235,10 +236,10 @@ Vec3 RunMotion(RunDriver& d, const Vec3& dir, float speed, float target, float d
     out = SetLenYX(SlerpDir(v, ActorForward(in.actorXf), float(w)), step);
   }
   if (d.phase == 9) {
-    const Mat4 m = env.ActorXform();
+    const Mat4 x = env.ActorXform();
     const sf k = in.graphSide;
-    out = {float(k * sf(m.r[0].x) + sf(out.x)), float(k * sf(m.r[0].y) + sf(out.y)),
-           float(k * sf(m.r[0].z) + sf(out.z))};
+    out = {float(k * sf(x.r[0].x) + sf(out.x)), float(k * sf(x.r[0].y) + sf(out.y)),
+           float(k * sf(x.r[0].z) + sf(out.z))};
   }
   return out;
 }

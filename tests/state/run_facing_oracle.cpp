@@ -86,17 +86,14 @@ MSABI bool s_request(const void* graph, Vec3* facing, const wallrun::FacingReque
 }
 
 struct Env : RunFacingEnv {
-  uint8_t* mover;
   int cams = 0, times = 0, reqs = 0;
   uint8_t req[0x1b]{};
-  explicit Env(uint8_t* m) : mover(m) {}
   bool CameraFacing(Vec3* dir) override {
     cams++;
     *dir = c.cam;
     return c.camOk;
   }
   float GraphTime() override { return times++, c.time; }
-  void ClearMoverF69c() override { std::memset(mover + 0x69c, 0, 4); }
   bool RequestFacing(Vec3* facing, const wallrun::FacingRequest& q) override {
     reqs++;
     std::memcpy(req, &q, sizeof req);
@@ -173,9 +170,9 @@ int main(int argc, char** argv) {
     alignas(16) RunDriver e = d;
     alignas(16) Vec3 want{};
     if (o_facing(&e, &want, &dir, mag) != &want) std::abort();
-    Env env(moverP);
-    const RunFacingIn in{hasXf ? xf : nullptr, up, mfwd, c1c0};
-    const Vec3 got = RunFacing(d, dir, mag, in, env);
+    Env env;
+    const RunFacingIn in{hasXf ? xf : nullptr, c1c0};
+    const Vec3 got = RunFacing(d, dir, mag, *reinterpret_cast<mover::MoverStandard*>(moverP), in, env);
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&got), 12}, {reinterpret_cast<const uint8_t*>(&want), 12}, "facing", i);
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&d), sizeof d}, {reinterpret_cast<const uint8_t*>(&e), sizeof e},
                "driver", i);

@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "msm2/math.h"
+#include "msm2/mover.h"
 #include "msm2/wallrun.h"
 
 namespace msm2::state {
@@ -67,9 +68,9 @@ struct RunDriver {
   int32_t turnMode;       // +0x324 0 the stick, 1 turn to the actor's forward, 2 the same scaled by the steering config
   float turnTime;         // +0x328
   uint8_t pad32c[0x1c];
-  float platformTime;     // +0x348 time with the mover's +0x45c at 1
+  float platformTime;     // +0x348 time with the mover's pubMode at 1
   uint8_t f34c;           // +0x34c 1 the speed jumps to the target, 8 the start/stop drives the motion
-  uint8_t f34d;           // +0x34d 2 the stop's direction, 8 no motion while +0x45c is 1
+  uint8_t f34d;           // +0x34d 2 the stop's direction, 8 no motion while the mover's pubMode is 1
   uint8_t pad34e[0xa];
 };
 static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stick) == 0x170 &&
@@ -107,8 +108,6 @@ Vec3 ActorForward(const float* xf);
 
 struct RunFacingIn {
   const float* actorXf;  // [actor], null without one
-  Vec3 moverUp;          // MoverStandard +0x2f8
-  Vec3 moverForward;     // MoverStandard +0x680
   bool cache1c0;         // HeroPointerCache +0x1c0 non-null
 };
 
@@ -116,12 +115,12 @@ struct RunFacingEnv {
   // 0x144d8a0(actor, &dir): HeroCameraManager's direction while HeroMacroState is in a camera-facing mode.
   virtual bool CameraFacing(Vec3* dir) = 0;
   virtual float GraphTime() = 0;                   // 0x28cc750([cache+0x50], 0)
-  virtual void ClearMoverF69c() = 0;               // MoverStandard +0x69c = 0
   virtual bool RequestFacing(Vec3* facing, const wallrun::FacingRequest& r) = 0;  // 0x28c8f30([cache+0x50], ...)
 };
 
-// RunLocal vf23 0x1303ab0(driver, &out, stick dir, stick magnitude): the facing.
-Vec3 RunFacing(RunDriver& d, const Vec3& dir, float mag, const RunFacingIn& in, RunFacingEnv& env);
+// RunLocal vf23 0x1303ab0(driver, &out, stick dir, stick magnitude): the facing. m: [cache+0xf8].
+Vec3 RunFacing(RunDriver& d, const Vec3& dir, float mag, mover::MoverStandard& m, const RunFacingIn& in,
+               RunFacingEnv& env);
 
 // Speed config of a gait on [cache+0x80]: 0x107c810 run, 0x107cfb0 walk, 0x107ccb0 sprint.
 struct RunSpeedCfg {
@@ -139,7 +138,6 @@ struct RunSteerCfg {
 
 struct RunMotionIn {
   const float* actorXf;    // [actor], null without one
-  int8_t moverMode;        // MoverStandard +0x45c
   const uint8_t* graphRoot;  // [cache+0x50] +0x5b0, the graph's root motion record (0x78 bytes)
   float graphSide;         // [cache+0x50] +0x54c phase 9 moves this far along the actor's side per frame
 };
@@ -154,7 +152,7 @@ struct RunMotionEnv {
 };
 
 // RunLocal vf22 0x13030c0(driver, &out, &dir, -, -, speed, target, dt): this frame's motion (Action member Motion).
-Vec3 RunMotion(RunDriver& d, const Vec3& dir, float speed, float target, float dt, const RunMotionIn& in,
-               RunMotionEnv& env);
+Vec3 RunMotion(RunDriver& d, const Vec3& dir, float speed, float target, float dt, const mover::MoverStandard& m,
+               const RunMotionIn& in, RunMotionEnv& env);
 
 }  // namespace msm2::state
