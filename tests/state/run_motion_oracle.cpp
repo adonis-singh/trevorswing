@@ -109,6 +109,7 @@ struct Env : RunMotionEnv {
   float GraphTime() override { return c.time[times++]; }
   Vec3 MoverVelocity() override { return vels++, c.vel; }
   float TimeInState() override { return tiss++, c.tis; }
+  float TimeInPhase() override { std::abort(); }
   const RunSpeedCfg& SpeedCfg(int32_t gait) override {
     speedCalls++;
     speedCfg = gait == kGaitWalk ? kWalk : gait == kGaitSprint ? kSprint : kRun;

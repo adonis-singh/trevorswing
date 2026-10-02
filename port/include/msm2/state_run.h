@@ -49,16 +49,20 @@ struct RunDriver {
   int32_t f1ec;           // +0x1ec f1e8 as last sent in the Update message
   uint8_t pad1f0[4];
   uint8_t f1f4;           // +0x1f4 message member AnimRateScale (c6d5613e)
-  uint8_t pad1f5[7];
+  uint8_t pad1f5[3];
+  float phaseEventTime;   // +0x1f8 next 0x3bff28c9 event time after the phase time (the last one without +0x34d bit 2)
   float startRootEnd;     // +0x1fc the start moves by root motion until this graph time
   float startTurnEnd;     // +0x200 the start turns toward the stick until this graph time
-  float f204;             // +0x204
+  float f204;            // +0x204 the start / stop allows idle from this phase time (AllowIdleTransition event)
   float phase5Hold;       // +0x208 in phase 5 the gait holds until this time in phase
-  uint8_t pad20c[0xc];
+  uint8_t pad20c[4];
+  int32_t allowIdleValue; // +0x210 the AllowIdleTransition event's +0x144
+  uint8_t pad214[4];
   uint8_t slowStop;       // +0x218
   uint8_t quickStart;     // +0x219 a faster gait came within 0.15 s of the phase start
   uint8_t f21a;           // +0x21a
-  uint8_t pad21b[5];
+  uint8_t pad21b;
+  float f21c;             // +0x21c event 0xdaa19778's time
   float f220;             // +0x220 0.75 x Sat((time in state - 0.1) / 0.9); 0 for Mary Jane
   uint8_t startDone;      // +0x224 the start's phase time passed +0x204
   uint8_t pad225[3];
@@ -100,7 +104,8 @@ struct RunDriver {
   uint8_t f34c;           // +0x34c 1 the speed jumps to the target, 8 the start/stop drives the motion
   uint8_t f34d;           // +0x34d 2 the stop's direction, 8 no motion while the mover's pubMode is 1
   uint8_t f34e;           // +0x34e
-  uint8_t f34f;           // +0x34f 1 the [cache+0x1a0] effect is on, 4 message member 955047ae (vf 0x198)
+  uint8_t f34f;           // +0x34f 1 the [cache+0x1a0] effect is on, 4 message member 955047ae (vf 0x198), 8 the
+                          // AllowIdleTransition event's flag
   uint8_t pad350[8];
 };
 static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stick) == 0x170 &&
@@ -126,6 +131,8 @@ static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stic
               offsetof(RunDriver, backTime) == 0x278 && offsetof(RunDriver, forcedDir) == 0x280 &&
               offsetof(RunDriver, avoidPush) == 0x32c && offsetof(RunDriver, wallNormal) == 0x260 &&
               offsetof(RunDriver, wallSide) == 0x271 && offsetof(RunDriver, straightBlend) == 0x258 &&
+              offsetof(RunDriver, phaseEventTime) == 0x1f8 && offsetof(RunDriver, allowIdleValue) == 0x210 &&
+              offsetof(RunDriver, f21c) == 0x21c &&
               sizeof(RunDriver) == 0x358);
 
 // The frame's speed table (phase A input block, filled by vf40 / vf41 / vf20).
@@ -136,10 +143,40 @@ struct RunSpeeds {
   float walkStick;             // +0x18 stick magnitude where run starts
 };
 
-struct RunSpeedEnv {
-  virtual float TimeInPhase() = 0;     // State_TimeInPhase 0x3673d20(driver, 0)
+struct RunStateEnv {
+  virtual Vec3 MoverVelocity() = 0;                  // [cache+0xf8] vf+0x80(excludePlatform = 1)
+  virtual float TimeInState() = 0;                   // State_TimeInState 0x3673d70(driver)
+  virtual float TimeInPhase() = 0;                   // State_TimeInPhase 0x3673d20(driver, 0)
+  virtual Mat4 ActorXform() = 0;                     // 0x3967b0([driver+0x10])
+};
+
+struct RunSpeedEnv : virtual RunStateEnv {
   virtual float PhaseTimerAge() = 0;   // 0x3676890(driver +0x144)
 };
+
+// AllowIdleTransitionEvent (ctor 0x20dd3e0, reset vf 0x50 0x20f3ba0): +0x144 0 and +0x148 1 unless the payload
+// (0x30a38f0) sets them.
+struct RunIdleEvent {
+  int32_t value;  // +0x144
+  uint8_t flag;   // +0x148
+};
+// Event 0x372bbe14 of the graph's clip 0x28b6720(0xba9da60, Handle_Get([cache+0x50] +0x70)); both false without one.
+struct RunIdleEvents {
+  bool track;          // 0x32577b0 over the clip (0, +0x400 x +0x3f4)
+  RunIdleEvent trackEv;
+  bool cfg;            // 0x3256dd0([driver+0x10], clip, 0x372bbe14)
+  float cfgTime;       // its +8
+  RunIdleEvent cfgEv;
+};
+
+struct RunPhaseEventsEnv : virtual RunStateEnv {
+  virtual uint32_t EventTimes(uint32_t hash, float* out, uint32_t max) = 0;  // 0x3256a00([driver+0x10], ..., 0)
+  virtual float EventTime(uint32_t hash) = 0;                                // 0x3256ed0([driver+0x10], hash, 0)
+  virtual RunIdleEvents AllowIdleEvents() = 0;
+};
+
+// Driver vf 0x140 0x13055c0 with its tail 0x1307f40: the start / stop event times, read once per phase.
+void RunPhaseEvents(RunDriver& d, RunPhaseEventsEnv& env);
 
 // 0x1307780(driver, dt, speeds): picks the gait (+0x188) and returns the target speed. stickMin: global 0x99c1820.
 float RunSpeed(RunDriver& d, float dt, const RunSpeeds& s, float stickMin, RunSpeedEnv& env);
@@ -183,11 +220,6 @@ struct RunMotionIn {
   float graphSide;         // [cache+0x50] +0x54c phase 9 moves this far along the actor's side per frame
 };
 
-struct RunStateEnv {
-  virtual Vec3 MoverVelocity() = 0;                  // [cache+0xf8] vf+0x80(excludePlatform = 1)
-  virtual float TimeInState() = 0;                   // State_TimeInState 0x3673d70(driver)
-  virtual Mat4 ActorXform() = 0;                     // 0x3967b0([driver+0x10])
-};
 
 struct RunMotionEnv : virtual RunStateEnv {
   virtual float GraphTime() = 0;                     // 0x28cc750([cache+0x50], 0)
@@ -319,10 +351,10 @@ struct RunFrameIn {
   const uint8_t* tm800;    // [cache+0xb8] +0x800, null without [cache+0xb8] or [cache+0x2c8]
 };
 
-struct RunFrameEnv : RunSpeedEnv, RunFacingEnv, RunMotionEnv, RunStickEnv, RunAvoidEnv, RunWallEnv, RunInputEnv {
+struct RunFrameEnv : RunSpeedEnv, RunFacingEnv, RunMotionEnv, RunStickEnv, RunAvoidEnv, RunWallEnv, RunInputEnv,
+                     RunPhaseEventsEnv {
   virtual void ComponentTick(float dt) = 0;           // 0x29ba030(driver, 0xb2488c0, 0, dt)
   virtual void LiftFeet(const Vec3& lift) = 0;        // HeroMoverManager_LiftFeet([cache+0xf0], &lift, 0, 2, 1, 0)
-  virtual void Vf140() = 0;                           // 0x13055c0
   virtual int32_t GaitIndex() = 0;                    // 0x30bcfd0([0x9e9ba70], 0x28cc260([cache+0x50], 0x6341694))
   virtual bool IsMaryJane() = 0;                      // [cache+0x78] +0x98 == 0x1069310(it, crc32 "MaryJane")
   virtual void Vf110(float dt) = 0;                   // 0x1304ca0

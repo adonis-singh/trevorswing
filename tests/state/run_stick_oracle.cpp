@@ -134,6 +134,7 @@ struct Env : RunStickEnv {
   Vec3 MoverVelocity() override { return c.log.add(eVel), c.vel; }
   float TimeInState() override { return c.log.add(eTis), c.tis; }
   Mat4 ActorXform() override { std::abort(); }
+  float TimeInPhase() override { std::abort(); }
   bool HasRawStickComponent() override { return c.log.add(eComp), c.rawComp; }
   Vec3 StickDir(float t) override { return c.log.add(eStick, t), c.stick[c.stickCalls++ & 1]; }
   float StickMagnitude() override { return c.log.add(eMag), c.mag; }

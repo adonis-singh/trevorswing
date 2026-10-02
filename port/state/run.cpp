@@ -175,6 +175,62 @@ Vec3 RunFacing(RunDriver& d, const Vec3& dir, float mag, mover::MoverStandard& m
   return out;
 }
 
+void RunPhaseEvents(RunDriver& d, RunPhaseEventsEnv& env) {
+  if (uint8_t(d.phase - 2) > 4) {
+    d.f34f |= 8;
+    d.quickStart = 0;
+    return;
+  }
+  if (d.quickStart) {
+    d.f34f |= 8;
+    d.f204 = d.phaseEventTime = d.startRootEnd = d.startTurnEnd = d.phase5Hold = d.f21c = -1.0f;
+    d.quickStart = 0;
+  }
+  if (0.0f > d.phaseEventTime) {
+    d.phaseEventTime = 500.0f;
+    float t[4];
+    const uint32_t n = env.EventTimes(0x3bff28c9, t, 4);
+    if (n) {
+      const float now = env.TimeInPhase();
+      for (uint32_t i = 0; i < n; ++i)
+        if (!(now >= t[i])) {
+          d.phaseEventTime = t[i];
+          break;
+        }
+      if (!(d.f34d & 4)) d.phaseEventTime = t[n - 1];
+    }
+  }
+  if (0.0f > d.startRootEnd) {
+    const float v = env.EventTime(0x3889fb34);
+    d.startRootEnd = v < -0.0001f ? 0.0f : v;
+  }
+  if (0.0f > d.startTurnEnd) {
+    const float v = env.EventTime(0x54638a5f);
+    d.startTurnEnd = v >= -0.0001f ? v : d.startRootEnd;
+  }
+  if (0.0f > d.phase5Hold) {
+    const float v = env.EventTime(0xdaec0b0d);
+    d.phase5Hold = v < -0.0001f ? 1e30f : v;
+    d.slowStop = 0;
+  }
+  if (0.0f > d.f21c) d.f21c = env.EventTime(0xdaa19778);
+  if (!(0.0f > d.f204)) return;
+  const RunIdleEvents ev = env.AllowIdleEvents();
+  const auto take = [&](const RunIdleEvent& e) {
+    d.allowIdleValue = e.value;
+    d.f34f = uint8_t((d.f34f & 0xf7) | (e.flag & 1) << 3);
+  };
+  if (ev.track) take(ev.trackEv);
+  if (ev.cfg) {
+    d.f204 = ev.cfgTime;
+    if (!ev.track) take(ev.cfgEv);
+  }
+  if (!(d.f204 >= 0.0f)) {
+    d.allowIdleValue = 0;
+    d.f204 = float(fmax_sse(sf(d.startTurnEnd), sf(0.2f)));
+  }
+}
+
 void RunInput(RunDriver& d, RunSpeeds& o, float dt, const mover::MoverStandard& mv, RunInputEnv& env) {
   const RunSpeedTable& t = env.SpeedTable();
   const Mat4 xf = env.ActorXform();
@@ -519,7 +575,7 @@ void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn&
   const Mat4 xf = env.ActorXform();
   d.liftFeet = MoveTowards(d.liftFeet, d.sprint ? 0x1.333334p-3f : 0.0f, 2.0f, dt);
   env.LiftFeet({0.0f, 0.0f, d.liftFeet});
-  env.Vf140();
+  RunPhaseEvents(d, env);
   d.f190 = env.GaitIndex();
   RunSpeeds sp;
   RunInput(d, sp, dt, m, env);

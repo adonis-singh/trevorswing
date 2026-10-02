@@ -81,6 +81,7 @@ MSABI float s_cut(void* p) {
 struct Env : RunInputEnv {
   Vec3 MoverVelocity() override { std::abort(); }
   float TimeInState() override { std::abort(); }
+  float TimeInPhase() override { std::abort(); }
   Mat4 ActorXform() override { return c.add(eXf), c.xf; }
   const RunSpeedTable& SpeedTable() override {
     c.add(eOverride), c.add(eMgrTable);

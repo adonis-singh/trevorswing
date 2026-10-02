@@ -87,9 +87,12 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   straight the actor faces mover +0x680 at rate +0x25c; tracker +0x32c sprint bonus; cut 0x10a7a00), and in RunFrame
   vf148 0x13057d0 (+0x190 = speed index of graph tag 0x6341694), vf198 0x13063d0 (+0x34f bit 2 when transition
   manager +0x800 has bits 0-3, sprinting, and not 0x109c240([cache+0x2c8], 1)), vf24 0x1304050 (motion += drift
-  0xf1d0f0(handle +0x140, 6) x 0.15 dt when its squared length > 0.0001):
-  `port/state/run.cpp`, exe oracles state_run_{speed,facing,motion,frame,stick,avoid,wall,input}_oracle.
-  RunFrameEnv still stands for unported driver callees: vf110 0x1304ca0, vf140 0x13055c0, obstacle push 0xf31e30.
+  0xf1d0f0(handle +0x140, 6) x 0.15 dt when its squared length > 0.0001), vf140 0x13055c0 + tail 0x1307f40
+  (RunPhaseEvents: in phases 2-6, once per phase (reset by +0x219), +0x1f8 next 0x3bff28c9 event, +0x1fc 0x3889fb34,
+  +0x200 0x54638a5f, +0x208 0xdaec0b0d, +0x21c 0xdaa19778; +0x204 / +0x210 / +0x34f bit 3 from the clip's
+  AllowIdleTransitionEvent 0x372bbe14, track first, else max(+0x200, 0.2)):
+  `port/state/run.cpp`, exe oracles state_run_{speed,facing,motion,frame,stick,avoid,wall,input,phase_events}_oracle.
+  RunFrameEnv still stands for unported driver callees: vf110 0x1304ca0, obstacle push 0xf31e30.
 
 ## Next
 

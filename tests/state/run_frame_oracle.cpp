@@ -59,7 +59,7 @@ Vec3 unit(Rng& r) {
 }
 
 enum Ev : uint8_t {
-  eTick = 1, eLift, e140, eGaitVar, eGaitIdx, eInput, eTis, eMj, eTip, eAge, e110, eGoto, eGate, eEntity, eAngles, eFxBlocked,
+  eTick = 1, eLift, eTimes, eEvTime, eGaitVar, eGaitIdx, eInput, eTis, eMj, eTip, eAge, e110, eGoto, eGate, eEntity, eAngles, eFxBlocked,
   eBump, eWallComp, eWallOk, eWallPoint, eWallEnded, eDrift, ePush, eSend, eTrav, eForced, eTimers, eSprint, eWant, eEffect, eCam, eGraph, eReq, eVel,
   eComp, eStick, eMag, eHalf, eMod, eMode, e150, eBtn, eTracker, eTblOverride, eTblMgr, eFull, eCut
 };
@@ -78,6 +78,8 @@ struct Log {
 constexpr uint32_t kKeys[13] = {0xcb86ef8f, 0xb37847ee, 0x71e819a6, 0xc9a08f92, 0xc6d5613e, 0xbcb74ebf, 0x8011f4c8,
                                 0x7a248ff0, 0x5263ab89, 0xf877c628, 0x955047ae, 0x31b78a49, 0xcb342342};
 constexpr uint32_t kSizes[13] = {12, 12, 4, 4, 1, 4, 4, 1, 1, 1, 1, 4, 1};
+
+constexpr uint32_t kEvHashes[4] = {0x3889fb34, 0x54638a5f, 0xdaec0b0d, 0xdaa19778};
 
 struct Ctx {
   uint8_t* drv = nullptr;
@@ -104,6 +106,8 @@ struct Ctx {
   float mag = 0, modStickMag = 0, tracker = 0;
   int32_t mode = 0;
   int stickCalls = 0;
+  uint32_t nTimes = 0;
+  float times[4]{}, evTime[4]{};
 } c;
 
 uint64_t g_base = 0;
@@ -135,7 +139,18 @@ MSABI void s_lift(void*, const Vec3* v, uint64_t z, float two, uint8_t one, uint
   if (z != 0 || two != 2.0f || one != 1 || zero != 0) std::abort();
   c.log.add(eLift, *v);
 }
-MSABI void vt140(void*) { c.log.add(e140); }
+MSABI uint32_t s_times(const void*, uint32_t hash, float* out, uint32_t max, uint32_t zero) {
+  if (hash != 0x3bff28c9 || max != 4 || zero != 0) std::abort();
+  c.log.add(eTimes);
+  std::memcpy(out, c.times, sizeof c.times);
+  return c.nTimes;
+}
+MSABI float s_evTime(const void*, uint32_t hash, uint32_t zero) {
+  if (zero != 0) std::abort();
+  for (int i = 0; i < 4; ++i)
+    if (hash == kEvHashes[i]) return c.log.add(eEvTime, hash), c.evTime[i];
+  std::abort();
+}
 MSABI uint32_t s_graphVar(const void* g, uint32_t hash) {
   if (hash != 0x6341694 || g != c.graph) std::abort();
   return c.log.add(eGaitVar), 0x248b72be;
@@ -327,7 +342,18 @@ struct Env : RunFrameEnv {
   Mat4 ActorXform() override { return c.m; }
   void ComponentTick(float dt) override { log.add(eTick, dt); }
   void LiftFeet(const Vec3& lift) override { log.add(eLift, lift); }
-  void Vf140() override { log.add(e140); }
+  uint32_t EventTimes(uint32_t hash, float* out, uint32_t max) override {
+    if (hash != 0x3bff28c9 || max != 4) std::abort();
+    log.add(eTimes);
+    std::memcpy(out, c.times, sizeof c.times);
+    return c.nTimes;
+  }
+  float EventTime(uint32_t hash) override {
+    for (int i = 0; i < 4; ++i)
+      if (hash == kEvHashes[i]) return log.add(eEvTime, hash), c.evTime[i];
+    std::abort();
+  }
+  RunIdleEvents AllowIdleEvents() override { return {}; }
   int32_t GaitIndex() override { return log.add(eGaitVar), log.add(eGaitIdx), c.f190; }
   const RunSpeedTable& SpeedTable() override {
     log.add(eInput), log.add(eTblOverride), log.add(eTblMgr);
@@ -463,6 +489,8 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x144d8a0, (const void*)&s_camera);
   o.exe.patch_jump(0x28cc750, (const void*)&s_gtime);
   o.exe.patch_jump(0x28c8f30, (const void*)&s_request);
+  o.exe.patch_jump(0x3256a00, (const void*)&s_times);
+  o.exe.patch_jump(0x3256ed0, (const void*)&s_evTime);
   o.exe.patch_jump(0x28d2480, (const void*)&s_handle);
   o.exe.patch_jump(0x28b6720, (const void*)&s_lookup);
   o.exe.patch_jump(0x107ddd0, (const void*)&s_root);
@@ -500,7 +528,7 @@ int main(int argc, char** argv) {
   drvVt[0xc0 / 8] = (void*)(o.exe.base + 0x1304050);
   drvVt[0x100 / 8] = (void*)&s_noop;
   drvVt[0x110 / 8] = (void*)&vt110;
-  drvVt[0x140 / 8] = (void*)&vt140;
+  drvVt[0x140 / 8] = (void*)(o.exe.base + 0x13055c0);
   drvVt[0x148 / 8] = (void*)(o.exe.base + 0x13057d0);
   drvVt[0x198 / 8] = (void*)(o.exe.base + 0x13063d0);
   drvVt[0x120 / 8] = (void*)&vtStick;
@@ -570,9 +598,15 @@ int main(int argc, char** argv) {
     d.inputMode = int32_t(r.next() % 6);
     d.liftFeet = val(r, 0, 0.2f);
     d.startDone = r.chance(50) ? 0 : uint8_t(r.next());
-    d.f204 = val(r, -0.2f, 1);
+    d.f204 = r.chance(30) ? -1.0f : val(r, -0.2f, 1);
+    d.quickStart = r.chance(20) ? 1 : 0;
+    for (float* f : {&d.phaseEventTime, &d.f21c}) *f = r.chance(30) ? -1.0f : val(r, -0.2f, 1);
+    c.nTimes = uint32_t(r.next() % 5);
+    for (float& f : c.times) f = val(r, -0.2f, 1.5f);
+    for (float& f : c.evTime) f = val(r, -0.2f, 1.5f);
     d.startRootEnd = val(r, -0.5f, 1.5f);
     d.startTurnEnd = val(r, -0.5f, 1.5f);
+    d.phase5Hold = r.chance(30) ? -1.0f : val(r, -0.2f, 1.5f);
     d.startDir = unit(r), d.stopDir = unit(r), d.startStick = unit(r);
     d.f21a = r.chance(70) ? 0 : 1;
     d.wallTime = r.chance(70) ? 0.0f : val(r, 0, 1);
