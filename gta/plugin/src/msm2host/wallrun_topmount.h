@@ -8,7 +8,6 @@
 //           batch] -> batch() [basis batch]
 // The clip's sync joint is the hero graph's pose (SwingAnim::jointPosition); the ground sweep runs on World::sweep
 // when issued and is read on a later frame.
-// STAND-IN: no MSM2 mover flags (MoverRelease).
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>

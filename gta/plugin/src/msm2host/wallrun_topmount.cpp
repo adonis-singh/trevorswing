@@ -168,7 +168,10 @@ struct HostWallRunTopMount::Impl final : wr::WallRunTopMountTryCalls,
         const ag::Graph::RootPose r = anim.rootMotion(layer0(), t0, t1);
         return {r.q, r.t};
     }
-    void MoverRelease() override {}  // STAND-IN: no MSM2 mover flags on the host
+    void MoverRelease() override {
+        f().mover->flags2 &= ~0xa0u;
+        f().mover->flags &= ~1u;
+    }
     void Move(const Vec3& step, const Vec3& facing) override { h->MoverMove(step, facing); }
 
     // WallRunTopMountLocalCalls
