@@ -107,7 +107,8 @@ public:
     // One frame for the hero moving from the mover position toward the actor position over dt, in MoveSubmit
     // 0x3515f60's order (after the states, before the mover job; dev/vf25-order-1): the move is queued, MoveSubmit
     // vf25 0x350fb60 (the rider step on last frame's ground, up = refUp, move = queued - position, the standing move
-    // bent onto the ground) and the rider motion vf27; the body processor's vf10 (async) and vf13 carry the capsule
+    // bent onto the ground), the rider motion vf27 and vf14 (the contact and ground records cleared, so the contact's
+    // summed push +0x178 covers this frame only); the body processor's vf10 (async) and vf13 carry the capsule
     // from the position to the queued position through the world, sliding along what it meets (the mover's target);
     // the ground processor's vf13 issues its probes from the target; then the mover job: collect, ground state,
     // placement (the actor's new position), orientation (vf24: the reference up and the actor's up axis), move end,

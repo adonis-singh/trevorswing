@@ -208,7 +208,8 @@ void GroundAdjust(bool force, MoverWorld& w) {
   pt.z = float(sf(m.groundOffset.z) + pt.z + sf(up.z) * s);
 }
 
-// 0x350a890.
+}  // namespace
+
 void RecordClear(GroundRecord& rec) {
   rec.material = 0xffffffff;
   rec.point = rec.hit = rec.normal = {};
@@ -220,8 +221,6 @@ void RecordClear(GroundRecord& rec) {
   rec.f9c = 0xffffffff;
   rec.flags = 0;
 }
-
-}  // namespace
 
 void GroundCollect(GroundProc& p, MoverWorld& w) {
   const int k = !p.f120 && !p.f121 && !p.f122 ? 1 : 0;

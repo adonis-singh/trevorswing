@@ -196,6 +196,7 @@ void HostMover::queue(float dt) {
     m.active = 1;
     mv::Submit(m, *this);
     mv::RiderMotion(m, *this);
+    mv::ClearRecords(m);
 }
 
 void HostMover::collide() {
@@ -208,6 +209,7 @@ void HostMover::job() {
     mv::GroundAim(proc, *this);
     mv::GroundCollect(proc, *this);
     m.flags &= ~0x80u;
+    m.moveQueued = m.active;
     m.active = 0;
     const Vec3 base = {m.groundOffset.x + m.groundLift.x + m.queued.x,
                        m.groundOffset.y + m.groundLift.y + m.queued.y,

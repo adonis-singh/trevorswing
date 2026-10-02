@@ -139,11 +139,12 @@ struct MoverStandard {
   uint8_t validB;       // +0x278
   uint8_t pad279[3];
   SurfaceRecord recordC;  // +0x27c
-  uint8_t pad2a0[8];
+  uint32_t f2a0;        // +0x2a0
+  uint32_t f2a4;        // +0x2a4
   uint8_t validC;       // +0x2a8
   uint8_t pad2a9[3];
   Vec3 target;          // +0x2ac move target
-  uint8_t moveQueued;   // +0x2b8 cleared by vf25 with +0x77c bit 31
+  uint8_t moveQueued;   // +0x2b8 the job's +0x150, cleared by vf14 and by vf25 with +0x77c bit 31
   uint8_t pad2b9[3];
   Vec3 move;            // +0x2bc move over moveTime
   // Frame record, written by publish 0x3513d10 except targetDelta and moveTime.
@@ -521,6 +522,8 @@ void GroundIssue(GroundProc& p, bool async, MoverWorld& w);
 void GroundAim(GroundProc& p, MoverWorld& w);
 // vf11 0x352a330 with vf16 0x3528cf0 (record fill) and vf17 0x3528f10 (ground point adjust).
 void GroundCollect(GroundProc& p, MoverWorld& w);
+// 0x350a890: the ground record emptied (material and +0x9c -1).
+void RecordClear(GroundRecord& rec);
 
 // MoverStandard vf18 0x350ec00: 0 standing, 1 unstandable contact, 2 airborne.
 int MovementMode(MoverStandard& m, MoverWorld& w);
@@ -544,6 +547,10 @@ void Orient(MoverStandard& m, MoverWorld& w);
 // queued position lifted along up by 35 % of the move's rise off the published ground plane, at most 0.15 (+0x14c).
 // Not here: 0x3511840 (aborts when it would run: +0x73c nonzero) and the +0x770 CVCResolver (MSM2 characters).
 void Submit(MoverStandard& m, MoverWorld& w);
+// MoverBase vf14 0x3509060 (MoveSubmit's update 0x3515f60, after vf25 and vf27, before the body processor's vf10):
+// the contact record +0x158 (0x350a820: +0x188 and the material -1, the rest and +0x1a8 0), the ground record
+// (0x350a890), recordC (0x350a860: material and +0x2a4 -1, +0x2a0 and validC 0) and +0x2b8 cleared.
+void ClearRecords(MoverStandard& m);
 // MoverStandard vf27 0x3510e30 (after vf25): ground offset and lift cleared, +0x154 bit 8 cleared; when riding
 // (+0x744) without +0x77c bit 9: the rider's follow displacement is added to the queued position and becomes the
 // lift (with +0x77c bit 10 instead: +0x154 bit 8 set), and its rest displacement becomes the ground offset.

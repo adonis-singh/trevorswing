@@ -1006,7 +1006,7 @@ int main(int argc, char** argv) {
   for (uint32_t& t : g_table) t = 0;
   Rng r(seed);
   for (uint32_t& t : g_table) t = uint32_t(r.next());
-  long modes[3] = {}, publishes = 0, snapped = 0, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, aims = 0, ends = 0, places = 0, submits = 0, fell = 0, shaped = 0, lifted = 0, orients = 0, turned = 0, rotations = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0, rides = 0, carried = 0;
+  long modes[3] = {}, publishes = 0, snapped = 0, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, aims = 0, ends = 0, places = 0, submits = 0, fell = 0, shaped = 0, lifted = 0, orients = 0, turned = 0, rotations = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0, rides = 0, carried = 0, clears = 0;
   mover::GroundProc ps;
   mover::MoverStandard pm;
   FakeResult pres[10];
@@ -1025,7 +1025,7 @@ int main(int argc, char** argv) {
       PortWorld pw(g_a, &pm, pres, &pcomp, ps.req);
       g_olog.calls.clear();
       const int pick = int(r.next() % 100);
-      const bool collect = pick < 35, ride = pick >= 35 && pick < 40, aim = pick >= 55 && pick < 58, end = pick == 58, place = pick >= 59 && pick < 62, mode = pick >= 62 && pick < 67,
+      const bool collect = pick < 35, ride = pick >= 35 && pick < 40, clear = pick == 54, aim = pick >= 55 && pick < 58, end = pick == 58, place = pick >= 59 && pick < 62, mode = pick >= 62 && pick < 67,
                  submit = pick >= 67 && pick < 72, orient = pick >= 72 && pick < 78, state = pick >= 78 && pick < 90, publish = pick >= 90;
       const bool as = r.chance(60);
       int omode = 0, pmode = 0;
@@ -1123,6 +1123,10 @@ int main(int argc, char** argv) {
         mover::RiderMotion(pm, pw);
         ++rides;
         carried += M[0x744] && !(f2 & 0x600) && g_a.rider;
+      } else if (clear) {
+        ((MSABI void (*)(void*))RVA(0x3509060))(g_mover);
+        mover::ClearRecords(pm);
+        ++clears;
       } else if (aim) {
         ((MSABI void (*)(void*))RVA(0x35296e0))(g_P);
         mover::GroundAim(ps, pw);
@@ -1148,7 +1152,7 @@ int main(int argc, char** argv) {
         continue;
       ++bad;
       std::fprintf(stderr, "case %ld step %d (%s, async %d): calls %zu/%zu, comp %08x/%08x, mode %d/%d\n", i, k,
-                   collect ? "collect" : ride ? "rider motion" : aim ? "aim" : end ? "end move" : place ? "place" : submit ? "submit" : orient ? "orient" : publish ? "publish" : state ? "state" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
+                   collect ? "collect" : ride ? "rider motion" : clear ? "clear records" : aim ? "aim" : end ? "end move" : place ? "place" : submit ? "submit" : orient ? "orient" : publish ? "publish" : state ? "state" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
                    rd<uint32_t>(g_comp, 0x24c), pcomp, omode, pmode);
       dump_diff("proc", g_P, (const uint8_t*)&ps, sizeof ps);
       dump_diff("mover", g_mover, (const uint8_t*)&pm, sizeof pm);
@@ -1162,8 +1166,8 @@ int main(int argc, char** argv) {
               "%ld move target snaps, %ld platform finds), modes %ld standing %ld unstandable %ld airborne, "
               "%ld ground states (%ld rollbacks, %ld eased), %ld move ends, %ld placements, %ld submits (%ld with the mover's fall, %ld moves bent onto "
               "the ground, %ld lifted), %ld rider motions (%ld carried), %ld orients (%ld turned, %ld actor rotations), "
-              "%ld publishes (%ld snapped), %ld mismatches\n",
+              "%ld publishes (%ld snapped), %ld record clears, %ld mismatches\n",
               n, issues, aims, collects, found, normals, snaps, paths, modes[0], modes[1], modes[2], states, rollbacks, eased,
-              ends, places, submits, fell, shaped, lifted, rides, carried, orients, turned, rotations, publishes, snapped, bad);
+              ends, places, submits, fell, shaped, lifted, rides, carried, orients, turned, rotations, publishes, snapped, clears, bad);
   return bad ? 1 : 0;
 }

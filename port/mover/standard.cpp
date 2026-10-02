@@ -441,6 +441,19 @@ void Gravity(MoverStandard& m, MoverWorld& w) {
 
 }  // namespace
 
+void ClearRecords(MoverStandard& m) {
+  std::memset(&m.contactValue, 0, offsetof(MoverStandard, pad1a9) - offsetof(MoverStandard, contactValue));
+  m.contact188 = -1;
+  m.contactMaterial = 0xffffffff;
+  RecordClear(m.ground);
+  m.recordC = {};
+  m.recordC.material = 0xffffffff;
+  m.f2a0 = 0;
+  m.f2a4 = 0xffffffff;
+  m.validC = 0;
+  m.moveQueued = 0;
+}
+
 void Submit(MoverStandard& m, MoverWorld& w) {
   if (m.flags2 & 0x80000000u) {
     m.moveQueued = 0;
