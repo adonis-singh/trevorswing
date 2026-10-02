@@ -1,6 +1,8 @@
 // MSM2 IK solver (msm2/ik.h).
 #include "msm2/ik.h"
 
+#include <cstring>
+
 namespace msm2::ik {
 
 namespace {
@@ -116,6 +118,81 @@ void WriteBack(bool orient, const Mat4& target, const IkChain& chain, const IkJo
     turn = QuatFromTo(chain.endDir, {float(k * lx), float(k * ly), float(k * lz)});
   }
   end = Rotate(QuatToMat4(QuatSlerp(kIdentity, turn, weight)), end, tx, ty, tz);
+}
+
+void SolveChain(Slot& slot, const Mat4& invWorld, const IkChain& chain, const IkJoint* joints, const IkBone* bones,
+                Mat4* mats, const Globals& g) {
+  const int jc = chain.jointCount, bc = chain.boneCount;
+  const Mat4 target = Mul(slot.target, invWorld);
+  Vec3 pos[256], start[256];
+  float rest[256], w[256][2];
+  const sf scale = Setup(target, slot.flags, chain, joints, mats, pos);
+  std::memcpy(start, pos, sizeof(Vec3) * jc);
+  slot.result = 0;
+  const bool limits = slot.flags >> 1 & 1;
+  const sf invScale = sf(1.0f) / scale;
+  for (int i = 0; i < bc; ++i) {
+    w[i][0] = bones[i].weightA;
+    w[i][1] = bones[i].weightB;
+    const sf dx = sf(pos[i + 1].x) - pos[i].x, dy = sf(pos[i + 1].y) - pos[i].y, dz = sf(pos[i + 1].z) - pos[i].z;
+    rest[i] = float(ScaledLen(dx, dy, dz, MaxAbs(dx, dy, dz)) * invScale);
+  }
+
+  const bool arm = chain.hash == 0x96811de1u || chain.hash == 0x6c8e2082u;
+  const sf sign = chain.hash == 0x6c8e2082u ? sf(-1.0f) : sf(1.0f);
+  const sf px = sign * chain.pole.x, py = sign * chain.pole.y, pz = sign * chain.pole.z;
+  const int passes = arm + 1;
+  const auto endWeights = [&] {
+    w[0][1] = 0.5f;
+    w[bc - 1][1] = 0.0f;
+    w[bc - 1][0] = 0.5f;
+  };
+  const auto rigWeights = [&] {
+    w[0][0] = bones[0].weightA;
+    w[0][1] = bones[0].weightB;
+    w[bc - 1][1] = bones[bc - 1].weightB;
+  };
+  const auto relax = [&] { return Relax(pos, chain.tolerance, limits, chain, bones, joints, w, rest, passes, g); };
+
+  bool ok = false, usePole = chain.flags & 2;
+  if (!usePole) {
+    endWeights();
+    ok = relax();
+    if (ok) {
+      slot.result = 3;
+    } else if (arm) {
+      std::memcpy(pos, start, sizeof(Vec3) * jc);
+      usePole = true;
+    } else {
+      rigWeights();
+      ok = relax();
+      slot.result = ok ? 2 : 1;
+    }
+  }
+  if (usePole) {
+    const sf k = sqrt_ss(fmin_sse(fmax_sse(fabs_bits(sf(1.0f) - scale * scale), sf(0.003f)), sf(1.0f)));
+    const int half = (jc - 2) / 2;
+    const auto push = [&](int j, sf& ax, sf& ay, sf& az) {
+      ax = ax + px * rest[j] * k;
+      ay = ay + py * rest[j] * k;
+      az = az + pz * rest[j] * k;
+      pos[j] = {float(ax + pos[j].x), float(ay + pos[j].y), float(az + pos[j].z)};
+    };
+    sf ax = 0.0f, ay = 0.0f, az = 0.0f;
+    for (int j = 1; j <= half + 1; ++j) push(j, ax, ay, az);
+    ax = ay = az = 0.0f;
+    for (int j = jc - 2; j >= half + 2; --j) push(j, ax, ay, az);
+    endWeights();
+    ok = relax();
+    if (ok) {
+      slot.result = 3;
+    } else {
+      rigWeights();
+      ok = relax();
+      slot.result = ok ? 2 : 1;
+    }
+  }
+  WriteBack((slot.flags & 1) && ok, target, chain, joints, mats, pos, slot.weight);
 }
 
 void ConeLimit(Vec3& p, const IkJoint& joint, const IkChain& chain) {

@@ -23,7 +23,7 @@ struct IkChain {
   uint16_t joint0;      // +0x08 first IkJoint
   uint16_t bone0;       // +0x0a first IkBone
   uint8_t f0c;
-  uint8_t flags;        // +0x0d bit 1: no pole pass
+  uint8_t flags;        // +0x0d bit 1: start with the pole push
   uint8_t jointCount;   // +0x0e
   uint8_t boneCount;    // +0x0f
   uint8_t pad10[0x34];
@@ -54,11 +54,30 @@ struct IkBone {
 };
 static_assert(sizeof(IkBone) == 0x10);
 
+// One chain's target in the IK service's per-actor block (0x48-byte slots, filled by 0x28e92d0 / 0x28e90f0).
+struct Slot {
+  float weight;         // +0 write-back slerp weight
+  uint8_t flags;        // +4 bit 0: end joint on the target (and turned to it), bit 1: cone limits
+  uint8_t result;       // +5 3 relaxed first try, 2 on the rig-weight retry, 1 not relaxed
+  uint8_t pad6[2];
+  Mat4 target;          // +8 world
+};
+static_assert(sizeof(Slot) == 0x48);
+
 // The IK service's globals (image 0x9efc550 block).
 struct Globals {
   int iterations;       // +0x88 (0x9efc5d8) relax iterations per pass
   bool limits;          // -0x0c (0x9efc544) cone limits on
 };
+
+// 0x28ea350(slot, invWorld, -, chain, joints, bones, mats): Setup on the slot's target in the actor frame, rest
+// lengths = consecutive joint distances / scale, then Relax with end weights {0.5, 0} (arm chains 0x96811de1 /
+// 0x6c8e2082 two passes). Arm chains that fail, and chains with flags bit 1, restart from Setup's positions pushed
+// along the pole (negated for 0x6c8e2082) and relax again; a failed relax retries with the rig's end weights.
+// WriteBack on mats with orient = slot bit 0 and the last relax converged. The pole push reads rest[1] on a 2-joint
+// chain, past the exe's buffer; every rig chain has 3 joints.
+void SolveChain(Slot& slot, const Mat4& invWorld, const IkChain& chain, const IkJoint* joints, const IkBone* bones,
+                Mat4* mats, const Globals& g);
 
 // 0x28e9c60(target, flags, chain, joints, mats, pos): the chain's joints in the frame of its root joint (inverse of
 // mats[joints[0].matrix]), scaled by |target| / |end joint| and turned by QuatFromTo(end, target) so the end joint

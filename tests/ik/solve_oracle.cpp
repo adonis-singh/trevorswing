@@ -1,7 +1,8 @@
-// Oracle test of port/ik/solve.cpp: the original cone limit 0x28e9ac0, relax 0x28e9500, setup 0x28e9c60 and
-// write-back 0x28eb360 from Spider-Man2.exe (mapped at 0x140000000, CRT imports bound to Wine's ucrtbase.dll) and the
-// port on the same random chains (2-6 joints, Peter's rig has 3), bones, weights, posed matrices and targets.
-// Compared bit for bit: the positions, the matrices, the return values. Needs the game files.
+// Oracle test of port/ik/solve.cpp: the original cone limit 0x28e9ac0, relax 0x28e9500, setup 0x28e9c60, write-back
+// 0x28eb360 and chain solve 0x28ea350 from Spider-Man2.exe (mapped at 0x140000000, CRT imports bound to Wine's
+// ucrtbase.dll) and the port on the same random chains (2-6 joints, Peter's rig has 3; the chain solve from 3, see
+// ik.h), bones, weights, posed matrices and targets. Compared bit for bit: the positions, the matrices, the return
+// values and result codes. Needs the game files.
 //
 //   ik_solve_oracle [cases]
 #include <asm/prctl.h>
@@ -64,12 +65,14 @@ void load_images() {
   });
 }
 
-// The frame allocator the write-back takes its scratch from: scope open 0x2af35f0, alloc 0x2af4500(size, align,
-// flags), scope close 0x2af3660.
+// The frame allocator the solver takes its scratch from: scope open 0x2af35f0, alloc 0x2af4500(size, align, flags)
+// and 0x2af4490(size, 0, 0), scope close 0x2af3660. Scopes nest (the write-back opens one inside the chain's).
 alignas(64) uint8_t g_arena[1 << 16];
 size_t g_arenaUsed;
-MSABI void o_scope(void*) { g_arenaUsed = 0; }
+MSABI void o_scope(size_t* s) { *s = g_arenaUsed; }
+MSABI void o_close(size_t* s) { g_arenaUsed = *s; }
 MSABI void* o_alloc(size_t n, size_t align, int) {
+  if (align < 16) align = 16;
   g_arenaUsed = (g_arenaUsed + align - 1) & ~(align - 1);
   void* p = g_arena + g_arenaUsed;
   g_arenaUsed += n;
@@ -200,9 +203,13 @@ int main(int argc, char** argv) {
   const auto writeBack = (WriteBackFn)RVA(0x28eb360);
   patch_entry(0x2af35f0, (void*)&o_scope);
   patch_entry(0x2af4500, (void*)&o_alloc);
-  patch_entry(0x2af3660, (void*)&stub_void);
+  patch_entry(0x2af4490, (void*)&o_alloc);
+  patch_entry(0x2af3660, (void*)&o_close);
+  using SolveChainFn =
+      MSABI void (*)(Slot*, const Mat4*, const void*, const IkChain*, const IkJoint*, const IkBone*, Mat4*);
+  const auto solveChain = (SolveChainFn)RVA(0x28ea350);
 
-  uint64_t bad[4] = {}, converged = 0, limited = 0, oriented = 0;
+  uint64_t bad[5] = {}, converged = 0, limited = 0, oriented = 0, results[4] = {};
   Rng r(1);
   for (uint64_t i = 0; i < N; ++i) {
     Case c;
@@ -254,11 +261,34 @@ int main(int argc, char** argv) {
       if (!Same(a, b, sizeof(Mat4) * n) && bad[3]++ < 5)
         std::printf("writeback %llu differs (orient %d, n %d)\n", (unsigned long long)i, orient, n);
     }
+    {
+      const Globals g{r.chance(80) ? 40 : int(r.next() % 6), r.chance(70)};
+      *(int*)RVA(0x9efc5d8) = g.iterations;
+      *(uint8_t*)RVA(0x9efc544) = g.limits;
+      Slot slot{};
+      slot.weight = r.chance(30) ? 1.0f : r.uni(0.0f, 1.0f);
+      slot.flags = (uint8_t)r.next();
+      slot.result = (uint8_t)r.next();
+      const Mat4 world = Pose(r, r.v(100.0f), 1.0f);
+      slot.target = Mul(c.target, world);
+      const Mat4 inv = InverseAffine(world);
+      Slot so = slot, sp = slot;
+      Mat4 a[8], b[8];
+      std::memcpy(a, c.mats, sizeof a);
+      std::memcpy(b, c.mats, sizeof b);
+      solveChain(&so, &inv, nullptr, &c.chain, c.joints, c.bones, a);
+      SolveChain(sp, inv, c.chain, c.joints, c.bones, b, g);
+      results[so.result & 3]++;
+      if (n >= 3 && (so.result != sp.result || !Same(a, b, sizeof(Mat4) * n)) && bad[4]++ < 5)
+        std::printf("chain %llu differs: result %d %d, hash %x flags %x\n", (unsigned long long)i, so.result,
+                    sp.result, c.chain.hash, c.chain.flags);
+    }
   }
-  std::printf("ik_solve_oracle: %llu cases (relax converged %llu, limits on %llu, orient %llu); mismatches cone %llu, "
-              "relax %llu, setup %llu, writeback %llu\n",
+  std::printf("ik_solve_oracle: %llu cases (relax converged %llu, limits on %llu, orient %llu, chain results 1/2/3 "
+              "%llu/%llu/%llu); mismatches cone %llu, relax %llu, setup %llu, writeback %llu, chain %llu\n",
               (unsigned long long)N, (unsigned long long)converged, (unsigned long long)limited,
-              (unsigned long long)oriented, (unsigned long long)bad[0], (unsigned long long)bad[1],
-              (unsigned long long)bad[2], (unsigned long long)bad[3]);
-  return bad[0] || bad[1] || bad[2] || bad[3] ? 1 : 0;
+              (unsigned long long)oriented, (unsigned long long)results[1], (unsigned long long)results[2],
+              (unsigned long long)results[3], (unsigned long long)bad[0], (unsigned long long)bad[1],
+              (unsigned long long)bad[2], (unsigned long long)bad[3], (unsigned long long)bad[4]);
+  return bad[0] || bad[1] || bad[2] || bad[3] || bad[4] ? 1 : 0;
 }
