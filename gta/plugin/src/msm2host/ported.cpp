@@ -1292,6 +1292,8 @@ private:
         return (s == HostBeam::State::BeamIdle || s == HostBeam::State::ChargeJump) && (beam_.idleProc().flags & 8);
     }
     uint32_t macro() const {
+        // ground() frames are MSM2's Run/Idle: macro 0 (dev/dropoff-1, docs/re/dropoff-hunter.md).
+        if (onGround_) return 0;
         switch (move_) {
             case Move::Swing: return 0x1000;
             case Move::Zip: return 0x2000;
