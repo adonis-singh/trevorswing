@@ -2,16 +2,22 @@
 // msm2::havok::Tagfile, then the exe's own code builds the cloth instance (hclClothData::createInstance 0x4552570).
 // Needs the game files.
 //
-//   cloth_oracle [suit model path]
+//   cloth_oracle [--frames N] [--trace FILE] [suit model path]
+//
+// --trace FILE: single-steps every exe call and writes the executed instruction RVAs (hex, one per line), for
+// re/lift_msm2.py --executed.
 #include <asm/prctl.h>
 #include <signal.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -60,9 +66,34 @@ void* g_hostHeap;
 uint64_t g_tlsArray[1];
 uint64_t g_exeBase;
 
+// .text spans RVA 0x1000..0x5298b1c.
+constexpr uint64_t kTextLo = 0x1000, kTextHi = 0x5298b1c;
+bool g_trace = false;
+std::set<uint64_t> g_executed;
+void onTrap(int, siginfo_t*, void* uc) {
+  const uint64_t rva = uint64_t(reinterpret_cast<ucontext_t*>(uc)->uc_mcontext.gregs[REG_RIP]) - g_exeBase;
+  if (rva >= kTextLo && rva < kTextHi) g_executed.insert(rva);
+}
+int g_tracedDepth = 0;
+struct Traced {
+  Traced() {
+    if (g_trace && g_tracedDepth++ == 0) asm volatile("pushfq\n orq $0x100, (%%rsp)\n popfq" ::: "memory", "cc");
+  }
+  ~Traced() {
+    if (g_trace && --g_tracedDepth == 0) asm volatile("pushfq\n andq $-0x101, (%%rsp)\n popfq" ::: "memory", "cc");
+  }
+};
+// Calls the exe function at rva, single-stepped under --trace.
+template <typename F, typename... A>
+auto exe(uint64_t rva, A... a) {
+  auto f = ts::Oracle::get().fn<F>(rva);
+  Traced t;
+  return f(a...);
+}
+
 std::vector<uint8_t*> g_tasks;
 MSABI void* s_addTask(void*, uint16_t* handle, uint8_t* task, int) {
-  ts::Oracle::get().fn<void(MSABI*)(void*)>(kAddReference)(task);
+  exe<void(MSABI*)(void*)>(kAddReference, task);
   *handle = uint16_t(g_tasks.size());
   g_tasks.push_back(task);
   return handle;
@@ -100,6 +131,45 @@ void* g_heapVt[13] = {(void*)&s_heapSlot<0>, (void*)&s_heapAlloc, (void*)&s_heap
                       (void*)&s_heapSlot<8>, (void*)&s_heapSlot<9>, (void*)&s_heapSlot<10>, (void*)&s_heapSlot<11>,
                       (void*)&s_heapSlot<12>};
 
+// 4x4 matrices in hkMatrix4 storage (column-major column-vector, i.e. row-major row-vector: v' = v * M).
+using Mat = std::array<double, 16>;
+Mat mul(const Mat& a, const Mat& b) {
+  Mat r{};
+  for (int i = 0; i < 4; i++)
+    for (int j = 0; j < 4; j++)
+      for (int k = 0; k < 4; k++) r[i * 4 + j] += a[i * 4 + k] * b[k * 4 + j];
+  return r;
+}
+Mat inverse(Mat a) {
+  Mat r{};
+  for (int i = 0; i < 4; i++) r[i * 5] = 1;
+  for (int c = 0; c < 4; c++) {
+    int p = c;
+    for (int k = c + 1; k < 4; k++)
+      if (std::fabs(a[k * 4 + c]) > std::fabs(a[p * 4 + c])) p = k;
+    for (int j = 0; j < 4; j++) std::swap(a[c * 4 + j], a[p * 4 + j]), std::swap(r[c * 4 + j], r[p * 4 + j]);
+    const double d = a[c * 5];
+    for (int j = 0; j < 4; j++) a[c * 4 + j] /= d, r[c * 4 + j] /= d;
+    for (int k = 0; k < 4; k++)
+      if (k != c) {
+        const double f = a[k * 4 + c];
+        for (int j = 0; j < 4; j++) a[k * 4 + j] -= f * a[c * 4 + j], r[k * 4 + j] -= f * r[c * 4 + j];
+      }
+  }
+  return r;
+}
+Mat transpose(const Mat& a) {
+  Mat r;
+  for (int i = 0; i < 4; i++)
+    for (int j = 0; j < 4; j++) r[i * 4 + j] = a[j * 4 + i];
+  return r;
+}
+// The test motion of the model root at frame f: a turn about Y and a forward walk, so the cloth swings.
+Mat rootAt(int f) {
+  const double a = 0.05 * f, c = std::cos(a), s = std::sin(a);
+  return {c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0.04 * f * s, 0.02 * std::sin(0.3 * f), 0.04 * f * c, 1};
+}
+
 void onFault(int sig, siginfo_t* si, void* uc) {
   const uint64_t rip = reinterpret_cast<ucontext_t*>(uc)->uc_mcontext.gregs[REG_RIP];
   const auto& g = reinterpret_cast<ucontext_t*>(uc)->uc_mcontext.gregs;
@@ -116,7 +186,14 @@ void onFault(int sig, siginfo_t* si, void* uc) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  const std::string model = argc > 1 ? argv[1] : "characters/hero/hero_peterparker/hero_peterparker.model";
+  std::string model = "characters/hero/hero_peterparker/hero_peterparker.model", tracePath;
+  int frames = 30;
+  for (int k = 1; k < argc; k++) {
+    const std::string a = argv[k];
+    if (a == "--frames") frames = std::atoi(argv[++k]);
+    else if (a == "--trace") tracePath = argv[++k];
+    else model = a;
+  }
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   ts::set_game_mxcsr();
   ts::Oracle& o = ts::Oracle::get();
@@ -127,6 +204,10 @@ int main(int argc, char** argv) {
   sigaction(SIGSEGV, &sa, nullptr);
   sigaction(SIGILL, &sa, nullptr);
   sigaction(SIGBUS, &sa, nullptr);
+  struct sigaction st {};
+  st.sa_sigaction = onTrap;
+  st.sa_flags = SA_SIGINFO;
+  sigaction(SIGTRAP, &st, nullptr);
 
   const uint64_t teb = uint64_t(g_teb);
   std::memcpy(g_teb + 0x30, &teb, 8);
@@ -164,66 +245,87 @@ int main(int argc, char** argv) {
   msm2::assets::Dat1 d(asset);
   msm2::havok::Tagfile tag(d.Section(kClothSection));
   tag.setVtables([&](const std::string& t) { return o.exe.base + msm2::havok::VtableRva(t); });
+  // Model section 0x2C2CA205: the joints' inverse bind matrices (N x 4x4 f32, hkMatrix4 storage).
+  const std::span<const uint8_t> ib = d.Section(0x2C2CA205);
+  std::vector<Mat> bind(ib.size() / 64);
+  for (size_t j = 0; j < bind.size(); j++) {
+    Mat m;
+    for (int e = 0; e < 16; e++) m[e] = reinterpret_cast<const float*>(ib.data())[j * 16 + e];
+    bind[j] = inverse(m);
+  }
+  g_trace = !tracePath.empty();
   uint8_t* world = static_cast<uint8_t*>(s_alloc(0x130));
   uint8_t cinfo[8] = {};
-  o.fn<void(MSABI*)(void*)>(kWorldCinfo)(cinfo);
+  exe<void(MSABI*)(void*)>(kWorldCinfo, cinfo);
   cinfo[0] = 1;
-  o.fn<void(MSABI*)(void*, void*)>(kWorldCtor)(world, cinfo);
+  exe<void(MSABI*)(void*, void*)>(kWorldCtor, world, cinfo);
   uint8_t* container = tag.object("hclClothContainer");
   // hclClothContainer: +0x18 collidables, +0x28 clothDatas (hkArray: data, size, capacity).
   uint8_t** datas = *reinterpret_cast<uint8_t***>(container + 0x28);
   const int ndata = *reinterpret_cast<int*>(container + 0x30);
   std::printf("%s: %d cloth datas\n", model.c_str(), ndata);
-  std::vector<uint8_t*> insts;
+  std::vector<uint8_t*> insts, sets;
   for (int i = 0; i < ndata; i++) {
     alignas(16) uint8_t setup[0x100] = {};
-    o.fn<void(MSABI*)(void*)>(kSetupDefaults)(setup);
-    uint8_t* inst = o.fn<uint8_t*(MSABI*)(void*, void*)>(kCreateInstance)(datas[i], setup);
+    exe<void(MSABI*)(void*)>(kSetupDefaults, setup);
+    uint8_t* inst = exe<uint8_t*(MSABI*)(void*, void*)>(kCreateInstance, datas[i], setup);
     // hclClothData +0x40 transformSetDefinitions; hclTransformSetDefinition +0x24 numTransforms.
     const int nt = *reinterpret_cast<const int*>(**reinterpret_cast<uint8_t***>(datas[i] + 0x40) + 0x24);
+    if (size_t(nt) > bind.size()) {
+      std::fprintf(stderr, "cloth_oracle: %d transforms, %zu joints\n", nt, bind.size());
+      return 1;
+    }
     auto* set = static_cast<uint8_t*>(std::aligned_alloc(16, 0x40));
     std::memset(set, 0, 0x40);
     *reinterpret_cast<uint64_t*>(set) = o.exe.base + kTransformSetVt;
     *reinterpret_cast<uint64_t*>(set + 8) = 0xffffffff;
     *reinterpret_cast<uint64_t*>(set + 0x10) = 1;
     for (int k = 0; k < 2; k++) {
-      auto* m = static_cast<float*>(std::aligned_alloc(16, size_t(nt) * 64));
-      for (int t = 0; t < nt; t++)
-        for (int e = 0; e < 16; e++) m[t * 16 + e] = e % 5 == 0 ? 1.f : 0.f;
-      *reinterpret_cast<float**>(set + 0x18 + 0x10 * k) = m;
+      *reinterpret_cast<float**>(set + 0x18 + 0x10 * k) = static_cast<float*>(std::aligned_alloc(16, size_t(nt) * 64));
       *reinterpret_cast<uint32_t*>(set + 0x20 + 0x10 * k) = nt;
       *reinterpret_cast<uint32_t*>(set + 0x24 + 0x10 * k) = nt | 0x80000000u;
     }
-    o.fn<void(MSABI*)(void*, int, void*)>(kBindTransforms)(inst, 0, set);
+    exe<void(MSABI*)(void*, int, void*)>(kBindTransforms, inst, 0, set);
     alignas(16) uint64_t args[16] = {uint64_t(inst), 0, 1};
     uint64_t result = 0;
     uint64_t util[5] = {o.exe.base + kInstantiationUtilVt, 0xffffffff, 1, uint64_t(args), uint64_t(&result)};
-    o.fn<void(MSABI*)(void*)>(kInstantiate)(util);
+    exe<void(MSABI*)(void*)>(kInstantiate, util);
     if (result != 0) {
       std::fprintf(stderr, "cloth_oracle: instantiate failed %#llx\n", (unsigned long long)result);
       return 1;
     }
-    o.fn<void(MSABI*)(void*, void*)>(kAddInstance)(world, inst);
-    o.fn<void(MSABI*)(void*, int)>(kSetActive)(inst, 1);
+    exe<void(MSABI*)(void*, void*)>(kAddInstance, world, inst);
+    exe<void(MSABI*)(void*, int)>(kSetActive, inst, 1);
     std::printf("  %s: %d transforms\n",
                 reinterpret_cast<const char*>(*reinterpret_cast<uint64_t*>(datas[i] + 0x18) & ~1ull), nt);
     insts.push_back(inst);
+    sets.push_back(set);
   }
   uint8_t shared = 0;
   uint32_t memSize = 0;
-  o.fn<void(MSABI*)(void*, int, uint8_t*, uint32_t*, void*)>(kStepMemory)(world, 1, &shared, &memSize, world + 0x18);
+  exe<void(MSABI*)(void*, int, uint8_t*, uint32_t*, void*)>(kStepMemory, world, 1, &shared, &memSize, world + 0x18);
   void* mem = std::aligned_alloc(128, (memSize + 127) & ~127u);
   std::printf("step memory %u bytes\n", memSize);
   alignas(16) static uint8_t queue[0x1000];
-  for (int frame = 0; frame < 30; frame++) {
+  for (int frame = 0; frame < frames; frame++) {
+    const Mat root = rootAt(frame);
+    for (uint8_t* set : sets)
+      for (size_t j = 0; j < *reinterpret_cast<uint32_t*>(set + 0x20); j++) {
+        const Mat w = mul(bind[j], root), it = transpose(inverse(w));
+        for (int e = 0; e < 16; e++) {
+          (*reinterpret_cast<float**>(set + 0x18))[j * 16 + e] = float(w[e]);
+          (*reinterpret_cast<float**>(set + 0x28))[j * 16 + e] = float(it[e]);
+        }
+      }
     g_tasks.clear();
-    o.fn<void(MSABI*)(void*, void*, int, float, void*)>(kWorldStep)(world, queue, 1, 1.f / 60, mem);
+    exe<void(MSABI*)(void*, void*, int, float, void*)>(kWorldStep, world, queue, 1, 1.f / 60, mem);
     std::stable_partition(g_tasks.begin(), g_tasks.end(),
                           [&](uint8_t* t) { return *reinterpret_cast<uint64_t*>(t + 0x20) != o.exe.base + kPostTaskVt; });
     for (uint8_t* t : g_tasks) {
       uint8_t* task = t + 0x20;
+      Traced traced;
       (*reinterpret_cast<void(MSABI***)(void*)>(task))[2](task);
-      o.fn<void(MSABI*)(void*)>(kRemoveReference)(t);
+      exe<void(MSABI*)(void*)>(kRemoveReference, t);
     }
     std::printf("frame %d: %zu tasks\n", frame, g_tasks.size());
     uint8_t* buf = (*reinterpret_cast<uint8_t***>(insts[0] + 0x20))[1];
@@ -233,6 +335,12 @@ int main(int argc, char** argv) {
     for (int k = 0; k < nv; k++)
       for (int c = 0; c < 3; c++) sum[c] += v[k * 4 + c];
     std::printf("  v0 %.4f %.4f %.4f mean %.4f %.4f %.4f\n", v[0], v[1], v[2], sum[0] / nv, sum[1] / nv, sum[2] / nv);
+  }
+  if (!tracePath.empty()) {
+    FILE* f = std::fopen(tracePath.c_str(), "w");
+    for (uint64_t r : g_executed) std::fprintf(f, "%llx\n", (unsigned long long)r);
+    std::fclose(f);
+    std::printf("%zu executed instructions -> %s\n", g_executed.size(), tracePath.c_str());
   }
   return 0;
 }
