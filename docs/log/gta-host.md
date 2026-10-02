@@ -165,3 +165,16 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
 - Cut 2, MSM2 testset point_launch: Handspring (6836) follows HandPlant (0x139d2b0, 7-frame clip; HandPlant end ->
   Handspring@0 25 deg) and is a 0 s cut there too. HandPlant_ToPerch (0x139d570) is followed by the perch
   (5879, 6468). demo23 (3711a741) took HandPlant_ToPerch and then launch_jump handspring: 150 deg.
+
+## 10-02 09:35 gtaControls: walk + drive from one pad (row 156 input)
+- gta_controls.h (patch to swing-host, data/scratch/gta-host/patches/gta_controls.patch): pad row -> GTA control values;
+  foot 30/31/1/2/24/25/23, vehicle 59/60/1/2/71/72/76/75. Plugin injects them; tse_game is to fill CControl from it.
+- 09:08 every gta.sh start failed after 48d52328 (systemd-run execs /usr/bin/gamescope, gta.sh matched ^gamescope):
+  fixed f3838704. My orphaned game stopped by its PID, lock released.
+- drive-20261002-091037 (pad drive.pad; sheet data/scratch/gta-host/drive/sheet.png: Trevor walks to the parked
+  tailgater, opens the door, gets in; the car turns right and stops): Y entered; RT phase did not move the car,
+  RT+steer moved it 4.5 m / 61 deg; Y did not exit, so the walk did not run.
+- probe-20261002-091934 (held `pad` states, read back every 0.25 s): the engine is off until RT; RT 1.0 -> 2.5, 7.4,
+  11.6, 16.2, 19.3 m/s at 1-4 s (c71 = 1). RT+right turns (c59 = 1) into an obstacle. Y held 1.5 s / tapped: c75 = 1,
+  still in the vehicle. probe2-20261002-092639: SET_CONTROL_VALUE_NEXT_FRAME 75 or 23, group 0 or 2, 3 or 20 frames,
+  after SET_PED_INTO_VEHICLE: no exit in 4 s. Asked gta-re which check starts the player's exit.
