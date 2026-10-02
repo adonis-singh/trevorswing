@@ -552,3 +552,21 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   lines at pred.land; HostWallRun::line returns them while jumping.
 - wallrun_host 113/0: the third run's hop has left 14 and right 13 line frames of 23, ends y 24.4 / 24.5 vs
   landing 23.2. Plugin builds.
+
+## 10-02 21:30 Host sweeps are sphere sweeps
+- Hop cycle (swing_dive-like wall_run 1-2 frames / jump / wall_run): EngineWorld::sweep and GtaWorld::probe were
+  rays, so the wall probe's 0.2 m sweeps missed faces the sphere touches; Follow 0x1425510 then set dist_check
+  (+0x229), CheckTransitions TryJump(force) jumped, and the stale flag (OnEnter/OnExit leave it) re-jumped.
+  Both are hostCapsuleCast(a, a, r, b - a) now (gta-host OK 20:50).
+- tse_game, 12 sbs configs, head 963dc725 vs + sweep (state runs): identical in corners_turns,
+  peter_charge_jump, peter_fall_rt140, peter_jump_zips, peter_slingshot, peter_wallcrawl, peter_wallrun_up.
+  - peter_fall_rt140_perch: the swing hits a wall at 178 (MSM2 swings to 311, spot). Base wall_run 178-179,
+    jump, wall_run 198, jump, scaled_ledge, over_ledge, fall; sweep wall_run 178-208, over_ledge, wall_run
+    265-320, wall_crawl.
+  - peter_wallrun_side: MSM2 wall run 218-278, Jump 279. Base wall_run 236-255, jump, wall_run 264-277, jump
+    278, zip; sweep wall_run 236-258, jump 259-278, zip 279, swing_jump 289.
+  - peter_swing_launch: swing 126 vs base 123 = MSM2 123. Positions equal to 122; the fall's PredictTrajectory
+    (radius 0.3) reaches the roof edge it left for 3 more frames.
+  - high_swings: both scrape a roof at 250-256 and hand back at 257; base re-takes with a jump at 258 (zip,
+    swing_jump 308), sweep stays gta until fall 323. MSM2 swings on to SwingJump 289.
+  - swing_jump_chain: wall_run 459 vs 458, swing 555 vs 556.
