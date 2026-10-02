@@ -2349,7 +2349,7 @@ private:
         f.world = world_;
         f.hunter = &perch_.hunter();
         f.moverRadius = heroMover_.capsule.radius;
-        f.charge = trkF(0x2fc);
+        f.tracker = &tracker();
         return f;
     }
 

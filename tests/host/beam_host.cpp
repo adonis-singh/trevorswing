@@ -33,15 +33,17 @@
 // Frames at 30 Hz: pad, graph Advance, the hero's LedgePathHunter, then perchEntry / idleEntry or frame(); the hero
 // takes pose(). The world has no geometry except the walk scenario's ground; the hero capsule's radius is 0.4
 // (data/gta/tuning/hero_mover.tmv +0x78).
-// Checked: no host query throws; every air entry hands over to BeamIdle within 3 s with the hero within 0.5 m of
-// the perch point, and every air and idle scenario holds the hero within 0.01 m of it from 0.5 s in BeamIdle until
-// the jump (crouch: in ChargeJump too); the BeamIdle jump is type 3 (0x1c on point perches and out of ChargeJump,
-// whose request charges) with flags 0x104 (| 2 for type 3); jump leaves PerchEnter with type 0x1e flags 5, charge with type 0x1c flags 0x104; walk leaves through run() with the request
-// above and skips the perched path for 1.25 s, not before sideWalkoffInputTime in BeamIdle; the poses are finite and two runs give the
-// same pose bytes; crouch enters ChargeJump twice, plays the loop, returns to BeamIdle once and jumps from ChargeJump;
-// move enters BeamMove (except on short paths) and is back in BeamIdle by the last frame, the hero
-// within 0.01 m of the path's point (ref) from frame 15 on and the ref never past the path's ends. Printed: scenarios per kind, hand-offs, drops to fall, jumps, the largest
-// hold distance, BeamMove entries, the longest walk.
+// Checked: no host query throws; every air entry hands over to BeamIdle within 3 s with the hero within 0.5 m of the
+// perch point, and every air and idle scenario holds the hero within 0.01 m of it from 0.5 s in BeamIdle until the jump
+// (crouch: in ChargeJump too); every BeamIdle, ChargeJump and BeamMove frame sets the tracker's standing ledge
+// (0x1218f10); the BeamIdle jump is type 3 (0x1c on point perches and out of ChargeJump, whose request charges) with
+// flags 0x104 (| 2 for type 3); jump leaves PerchEnter with type 0x1e flags 5, charge with type 0x1c flags 0x104; walk
+// leaves through run() with the request above and skips the perched path for 1.25 s, not before sideWalkoffInputTime in
+// BeamIdle; the poses are finite and two runs give the same pose bytes; crouch enters ChargeJump twice, plays the loop,
+// returns to BeamIdle once and jumps from ChargeJump; move enters BeamMove (except on short paths) and is back in
+// BeamIdle by the last frame, the hero within 0.01 m of the path's point (ref) from frame 15 on and the ref never past
+// the path's ends. Printed: scenarios per kind, hand-offs, drops to fall, jumps, the largest hold distance, BeamMove
+// entries, the longest walk.
 // Usage: beam_host <file.tslp> <beam.tsbm3> <buttons.tbc> <data/anim/graph>
 #include <algorithm>
 #include <cmath>
@@ -186,6 +188,7 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
   msm2host::GraphSwingAnim anim(graphDir);
   uint32_t rng[4] = {123456789, 362436069, 521288629, 88675123};
   msm2host::HostBeam beam(tuning, world, anim, rng);
+  msm2::tracker::Tracker trk{};
   auto hunter = std::make_unique<lg::Hunter>();
   const st::BeamWalkConfig tuningWalk = msm2host::loadBeamTuning(tuning)->walk;
   Stats s;
@@ -274,7 +277,11 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
         bf.world = &ground;
         bf.hunter = hunter.get();
         bf.moverRadius = 0.4f;
-        if (kind == Kind::Crouch) bf.charge = f >= 100 ? std::fmin(float(f - 99) / 30.0f, 1.0f) : f >= 40 && f < 75 ? std::fmin(float(f - 39) / 30.0f, 1.0f) : 0.0f;
+        bf.tracker = &trk;
+        trk.charge = kind != Kind::Crouch     ? 0.0f
+                     : f >= 100              ? std::fmin(float(f - 99) / 30.0f, 1.0f)
+                     : f >= 40 && f < 75     ? std::fmin(float(f - 39) / 30.0f, 1.0f)
+                                             : 0.0f;
         h.takeJump = kind == Kind::Crouch ? f >= 230 : shallow || (idleSince >= 0.0 && now - idleSince >= 2.0);
         if (f == 0) {
           bool entered;
@@ -302,6 +309,9 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
         const auto* b = reinterpret_cast<const uint8_t*>(&H);
         out.insert(out.end(), b, b + sizeof H);
         const msm2host::HostBeam::State state = beam.state();
+        if ((state == msm2host::HostBeam::State::BeamIdle || state == msm2host::HostBeam::State::ChargeJump ||
+             state == msm2host::HostBeam::State::BeamMove) && (trk.standTime != now || !trk.standLedge.handle))
+          fail(i, what, "tracker standing ledge not set this frame");
         if (state == msm2host::HostBeam::State::BeamMove && last != state) moveEntries++;
         if (state == msm2host::HostBeam::State::ChargeJump) {
           if (last != state) chargeEntries++;

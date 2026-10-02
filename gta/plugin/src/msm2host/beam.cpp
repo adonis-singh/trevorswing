@@ -483,7 +483,7 @@ struct HostBeam::Impl {
         using IdleCheckBase::IdleCheckBase;
         bool LocalVfa0() override { return false; }  // 0x120a0c0
         bool TrackerCharge(float* charge) override {
-            *charge = m.f->charge;
+            *charge = m.f->tracker->charge;
             return true;
         }
         bool BeamIdle(uint64_t handle, float t, uint32_t anim, uint32_t flags, float f40) override {
@@ -585,7 +585,7 @@ struct HostBeam::Impl {
             return msm2::Len(m.anim.rootMotion(*in, 0.0f, std::min(in->duration - 0.0001f, 1e6f)).t) / in->duration;
         }
         float Dt() override { return m.f->dt; }
-        void BaseUpdate(float) override {}
+        void BaseUpdate(float) override { m.baseUpdate(); }
         bool MoverF150() override { return false; }
         void MoverF3514aa0() override {}  // STAND-IN: 0x3514aa0
         float TimeInPhase() override { return m.timeInState(); }
@@ -778,7 +778,7 @@ struct HostBeam::Impl {
         float TimeInPhase() override { return m.timeInState(); }
         bool ClipDone() override { return m.graph.NearEnd(0.0f, 0); }
         bool TrackerCharge(float* charge) override {
-            *charge = m.f->charge;
+            *charge = m.f->tracker->charge;
             return true;
         }
         bool Macro100() override { return false; }
@@ -956,12 +956,16 @@ struct HostBeam::Impl {
             throw std::logic_error("HostBeam: no perch request");
         }
     }
+    // 0x1218f10, the start of the BeamIdle and BeamMove processor updates: the ref refresh 0xfaa060 (static LS ledges:
+    // nothing), 0xf32d30 on the tracker, the hand probe 0x1218a00 (not hosted).
+    void baseUpdate() { msm2::tracker::SetLedge(*f->tracker, ref, f->now); }
     void batches() {
         if (state == State::PerchEnter) {
             st::PerchEnterUpdate(pp, f->dt, perchEnv);
             st::PerchEnterLocalBatch(pl, localEnv);
         } else if (state == State::BeamIdle || state == State::ChargeJump) {
             st::BeamBaseLocalBatchA(il.b, f->dt, localEnv);
+            baseUpdate();
             st::BeamIdleMotion(ip, ref, f->dt, idleMotion);
             if (state == State::ChargeJump) st::BeamChargeJumpUpdate(ip, idleEnter);
             else st::BeamIdleAnimUpdate(ip, f->dt, idleEnter);
@@ -1047,7 +1051,7 @@ bool HostBeam::frame(const BeamFrame& f, BeamHost& h) {
     else
         left = st::BeamMoveCheckTransitions(m.ml, m.ref, m.moveIds(), m.moveCheck);
     // A request (0x119fac0) switches the state even when CheckTransitions returns false, as the BeamIdle Local's vf20
-    // 0x1204780 does.
+    // 0x120b040 (0x1204780) does.
     if (left || m.reqClass) {
         m.exitState();
         if (!m.reqClass) {

@@ -46,6 +46,7 @@
 #include "msm2/state_beam.h"
 #include "msm2/state_beam_finder.h"
 #include "msm2/state_beam_move.h"
+#include "msm2/tracker.h"
 #include "tminput.h"
 #include "traversal.h"
 
@@ -81,7 +82,7 @@ struct BeamFrame {
     World* world;                        // HeroBeamCollision's side sweeps, the BeamPathFinder's casts
     const msm2::ledge::Hunter* hunter;   // the hero's LedgePathHunter (list 6: the finder's hop candidates)
     float moverRadius;                   // MoverStandard +0x78, the hero capsule's radius
-    float charge;                        // HeroTraversalTracker +0x2fc, the charged jump's build-up (0..1)
+    msm2::tracker::Tracker* tracker;     // [cache+0x250] HeroTraversalTracker: the charge, the standing ledge
 };
 
 // The host side: the transitions out of the perch states (true when the host took the transition and has left the

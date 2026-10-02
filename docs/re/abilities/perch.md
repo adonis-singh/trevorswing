@@ -189,7 +189,7 @@ processor vf11 0x1209de0 (BeamIdle's OnEnter, then flags bit 0 cleared), vf23 0x
 eventA: the crouch loop 0xbe7e406b through 0x1209140 without the sync variable, phase 2) and the Local's vf12 0x120a0d0
 (BeamIdle's CheckTransitions; else, with the tracker charge +0x2fc spent, TransitionBeamIdle on ref with clip
 0x597a6fc5, flags 0x210, 0.1) and vf20 0x120a0c0 (false: no charge-jump request from ChargeJump). The BeamIdle Local's vf20
-0x1204780 requests it when the tracker charge is above 1e-4 and the intro test passes; its request sets flags bit 3,
+0x120b040 requests it through 0x1204780 when the tracker charge is above 1e-4 and the intro test passes; its request sets flags bit 3,
 so the jump out of it is the charge jump 0x1c / 0x104. On a perch with charge the intro is 0x7fd82c63 (3.33 s), so
 the loop starts 3.33 s after the request.
 
@@ -246,7 +246,8 @@ LayerDone): Perch_Enter_AirPose_Over_Short has no 0x3bff28c9 event, so its hand-
 hero takes the states' displacement and orientation at once (STAND-IN for the mover); the transitions to states the
 host does not run decline (DynamicSplineMove, side exits, beam hop, next beam, perch-to-perch). BeamIdle and
 ChargeJump switch state when a request was made even if CheckTransitions returns false (Local vf20 requests and
-returns false). TimeInPhase is LayerTime(0); SetPhase and the phase clock emulate 0x3676910 / 0x3676890 on the frame clock;
+returns false). BeamIdle's and BeamMove's processor updates start with 0x1218f10: the host sets the tracker's
+standing ledge 0xf32d30 to the ref (the refresh 0xfaa060 and hand probe 0x1218a00 not run). TimeInPhase is LayerTime(0); SetPhase and the phase clock emulate 0x3676910 / 0x3676890 on the frame clock;
 Random draws from Ported's Xorshift128 state. STAND-INs: CameraBusy and 0xa8e4d0 false, 0x119e380 (fidget) not run;
 the combat stance throws (the host has no combat).
 HostBeam owns the BeamPathFinder (activated by BeamBase OnEnter's 0xf952b0; results pass after the collision

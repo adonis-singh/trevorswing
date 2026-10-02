@@ -25,7 +25,9 @@ struct Tracker {
   int32_t pendingArg;    // +0x140
   uint8_t pendingFlip;   // +0x144
   uint8_t pending;       // +0x145 2 when an event is held
-  uint8_t pad_146[0x1f2];
+  uint8_t pad_146[0x1b6];
+  float charge;          // +0x2fc the charged jump's build-up 0..1 (0xf34cb0)
+  uint8_t pad_300[0x38];
   float momentum;        // +0x338
   float momentumMin;     // +0x33c
   float momentumWait;    // +0x340 the reward's FallMomentum runs while < 1e-4
@@ -45,7 +47,7 @@ struct Tracker {
   uint8_t pad_771[0xf];
 };
 static_assert(sizeof(Tracker) == 0x780 && offsetof(Tracker, standLedge) == 0x54 && offsetof(Tracker, standTime) == 0x98 &&
-              offsetof(Tracker, fallMode) == 0x130 && offsetof(Tracker, momentum) == 0x338 &&
+              offsetof(Tracker, fallMode) == 0x130 && offsetof(Tracker, charge) == 0x2fc && offsetof(Tracker, momentum) == 0x338 &&
               offsetof(Tracker, blend3bc) == 0x3bc && offsetof(Tracker, blendMin) == 0x3c8 &&
               offsetof(Tracker, fall3e8) == 0x3e8 && offsetof(Tracker, flags76c) == 0x76c &&
               offsetof(Tracker, flags770) == 0x770 && offsetof(Tracker, pendingMode) == 0x13c &&
