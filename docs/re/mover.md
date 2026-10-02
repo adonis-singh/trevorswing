@@ -1,7 +1,7 @@
 # Hero mover: MoverStandard and its ground processors
 
-Owner: perch-issue. Ground probe (issue, aim, collect), movement mode, ground state, placement, move end and publish
-ported (port/mover); the orientation vf24 0x350f4c0 and the mover's own gravity vf22 0x350f230 are not. Host:
+Owner: perch-issue. Ground probe (issue, aim, collect), movement mode, ground state, placement, orientation, move end
+and publish ported (port/mover); the mover's own gravity vf22 0x350f230 is not. Host:
 gta/plugin/src/msm2host/mover.{h,cpp} HostMover runs the frame below over World::ray/sweep, with the host states'
 motion (gravity included) as the queued position; tests/host/mover_host.cpp checks it on the recorded landing dumps;
 `ported.cpp` moverFrame() runs it and the traversal takes the placed position. During the crawl HostWallCrawl's crawlMove
@@ -167,6 +167,28 @@ The actor position P of the frame, written by 0x2cf6a30 (entity +0x30, [[m +0x10
   are 0 in every hero dump of the test set (falls_landings, zip_wall, air_tricks: 2667 frames).
 
 Ported: port/mover/standard.cpp Placement (the handles abort); tests/mover/mover_oracle.cpp.
+
+## Orientation: vf24 0x350f4c0 (apply move, after the placement)
+
+The reference up +0x60c turns toward a goal and the actor's up axis follows. +0x71c (turn) and +0x72c (yaw turn) start
+as identity; with +0x77c & 0x1000 nothing else happens. A = actor transform (0x3967b0).
+- +0x624 (unsigned) selects the goal: 4 no turn; 3 world up; 2 refUp itself; else +0x600. With 0 or 1, when the
+  +0x740 rider and its surface resolve and the surface's +0x21b (MovingSurfacePrius UpdateRiderGravity, copied in
+  0x352e24c) is set or the mode is 1, refUp and +0x600 are first rotated by the rider's turn 0x35342e0 =
+  QuatMul(rider +0x70, rider +0x54).
+- When any component of refUp - goal exceeds 1e-4: ang = AngleBetween; axis = Norm(refUp x goal), or Norm(A row 2)
+  at 175 deg and over. snap = dt * 2 deg > ang; else ang = AngleSpringStep(0, ang, &+0x618, +0x5e8, +0x5ec, +0x5f0,
+  dt). With |axis . refUp| > 0.95: turn = QuatFromTo(refUp, goal), yaw turn = 0x3512c80(refUp, goal), refUp =
+  Norm(goal). Else turn = AxisAngle(axis, ang), refUp = Norm(snap ? goal : Rotate(refUp, turn)), yaw turn =
+  0x3512c80(old refUp, refUp).
+- 0x3512c80(a, b): identity when |a.y| or |b.y| > 0.995, else QuatFromTo of both flattened to y = 0 and normalised.
+- +0x628 selects the actor's goal g the same way (4 none, 3 world up, 2 refUp, else +0x600). When A row 1 differs
+  from g by more than 1e-4 and g is not zero: 0x2cf6900 sets the entity rotation Orthonormalize(BasisFromDirY(g,
+  Norm(A row 2))), rows scaled by the entity's +0x70.
+
+The hero has +0x624 0, +0x628 2, rates (-5, -15, 3.2) in every dump of falls_landings and zip_wall (1568 frames).
+MSM2's traffic vehicles have UpdateRiderGravity 0 (dev/surface-street-2, 3070 updates), so on cars the rider turn does
+not reach refUp. Ported: port/mover/standard.cpp Orient; tests/mover/mover_oracle.cpp.
 
 ## Move end: vf23 0x350f490
 
