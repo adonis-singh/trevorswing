@@ -57,7 +57,7 @@ import struct
 import sys
 import types
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "gta-re"))
+sys.path.insert(0, "/home/adityas/Projects/trevorswing/gta-re")
 import capstone  # noqa: E402
 from capstone import x86  # noqa: E402
 from gta5 import BASE, img  # noqa: E402
@@ -175,19 +175,28 @@ def image_relative_table(im, seen, jmp, add, before):
            and k.mnemonic not in ("cmp", "test", "push") for k in seen.values()):
         raise SystemExit(f"indirect jump at 0x{a:x}: the image base register is written after its lea")
     ja = before(mov)
+    index = GPR[mov.reg_name(mm.index)][0]
     while ja.mnemonic != "ja":
         ops = ja.operands
-        if ja.mnemonic == "cdqe" and GPR[ja.reg_name(mm.index)][0] == 0:
+        if ja.mnemonic == "cdqe" and index == 0:
+            ja = before(ja)
+            continue
+        if ja.mnemonic == "mov" and ops[0].type == x86.X86_OP_MEM or ja is leas[-1]:
+            ja = before(ja)
+            continue
+        # the index sign-extended from the compared register
+        if (ja.mnemonic == "movsxd" and GPR[ja.reg_name(ops[0].reg)][0] == index and ops[1].type == x86.X86_OP_REG):
+            index = GPR[ja.reg_name(ops[1].reg)][0]
             ja = before(ja)
             continue
         if not (ja.mnemonic in ("mov", "movzx", "lea", "movsxd") and ops[0].type == x86.X86_OP_REG
-                and GPR[ja.reg_name(ops[0].reg)][0] not in (GPR[ja.reg_name(b)][0], GPR[ja.reg_name(mm.index)][0])
+                and GPR[ja.reg_name(ops[0].reg)][0] not in (GPR[ja.reg_name(b)][0], index)
                 or ja.mnemonic == "lea" and ops[0].reg == b):
             raise SystemExit(f"indirect jump at 0x{a:x} (image-relative table: 0x{ja.address - BASE:x} before it)")
         ja = before(ja)
     cmp = before(ja)
     if not (cmp.mnemonic == "cmp" and cmp.operands[0].type == x86.X86_OP_REG and cmp.operands[1].type == x86.X86_OP_IMM
-            and GPR[cmp.reg_name(cmp.operands[0].reg)][0] == GPR[cmp.reg_name(mm.index)][0]):
+            and GPR[cmp.reg_name(cmp.operands[0].reg)][0] == index):
         raise SystemExit(f"indirect jump at 0x{a:x} (image-relative table without cmp I, N; ja)")
     cases = [(k, struct.unpack("<I", im.bytes(mm.disp + 4 * k, 4))[0]) for k in range(cmp.operands[1].imm + 1)]
     return mov.address - BASE, mm.index, cases, [add, jmp], []
@@ -807,12 +816,13 @@ class Lifter:
             d, s, k = ops
             E(f"{self.xreg(d)} = simd::castsi128_ps(simd::blend_epi16<{k.imm}>(simd::castps_si128({self.xreg(d)}), simd::castps_si128({self.xsrc128(i, s)})));")
             return
-        if m in ("movshdup", "movsldup", "cvtdq2ps", "cvttps2dq"):
+        if m in ("movshdup", "movsldup", "cvtdq2ps", "cvttps2dq", "cvtps2dq"):
             d, s = ops
             v = self.xsrc128(i, s)
             E(f"{self.xreg(d)} = " + {"movshdup": f"simd::movehdup_ps({v})", "movsldup": f"simd::moveldup_ps({v})",
                                       "cvtdq2ps": f"simd::cvtepi32_ps(simd::castps_si128({v}))",
-                                      "cvttps2dq": f"simd::castsi128_ps(simd::cvttps_epi32({v}))"}[m] + ";")
+                                      "cvttps2dq": f"simd::castsi128_ps(simd::cvttps_epi32({v}))",
+                                      "cvtps2dq": f"simd::castsi128_ps(simd::cvtps_epi32({v}))"}[m] + ";")
             return
         if m in ("movlps", "movhps", "movlpd", "movhpd"):
             d, s = ops
@@ -990,6 +1000,12 @@ class Lifter:
             index = "63 - __builtin_clzll(v)" if m == "bsr" else "__builtin_ctzll(v)"
             E(f"{{ uint64_t v = {self.iread(i, s)}; zf = v == 0;")
             E("  if (v) " + self.iwrite(i, d, f"static_cast<uint64_t>({index})"))
+            E("}")
+            return
+        if m == "popcnt":
+            d, s = ops
+            E(f"{{ uint64_t v = {self.iread(i, s)}; zf = v == 0; cf = of = sf = pf = false;")
+            E("  " + self.iwrite(i, d, "static_cast<uint64_t>(__builtin_popcountll(v))"))
             E("}")
             return
         if m == "bswap":
@@ -1323,6 +1339,17 @@ class Lifter:
         if m == "blendvps":
             d, a, b, k = ops
             E(f"{self.xreg(d)} = simd::blendv_ps({self.xreg(a)}, {self.xsrc128(i, b)}, {self.xreg(k)});")
+            return
+        if m == "broadcastss":
+            d, s = ops
+            E(f"{{ simd::f32x4 vt = {self.xsrc32(i, s)}; {self.xreg(d)} = simd::shuffle_ps<0>(vt, vt); }}")
+            return
+        fma = re.fullmatch(r"fmadd(132|213|231)ps", m)
+        if fma:
+            d, a, b = ops
+            dd, aa, src = self.xreg(d), self.xreg(a), self.xsrc128(i, b)
+            x, y, z = {"132": (dd, src, aa), "213": (aa, dd, src), "231": (aa, src, dd)}[fma.group(1)]
+            E(f"{dd} = simd::fmadd_ps({x}, {y}, {z});")
             return
         legacy = VexInsn(m, ops, i)
         if len(ops) == 2 or m in ("pshufd", "pshuflw", "pshufhw"):
