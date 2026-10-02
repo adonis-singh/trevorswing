@@ -5,6 +5,7 @@
 // tests/camhost camera_host checks every answer against the recorded game.
 #pragma once
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 
 #include "camera.h"
@@ -33,6 +34,10 @@ struct CameraHero {
     // 0x1484820 after the hero update); MSM2's animation moves that joint up to ~0.02 above the actor origin.
     msm2::Mat4 xform{};
     msm2::Mat4 actor{};  // hero actor transform after the hero update (SwingCam actor_mat)
+    // The hero rides a moving surface (0x35357e0 resolves its rider's surface): the camera's collision query then
+    // also sweeps the surface alone (CameraCollision_Query, from the pivot: the hero's CameraTarget vf 0x98 offset
+    // is zero). The host does not set it yet (no World filter).
+    bool platform = false;
     msm2::Vec3 vel{};    // hero velocity: velocity object vf 0x80, camera object vf 0x68, CameraTarget vf 0x68
     uint32_t macro = 0;  // HeroMacroState +0x4c
     const uint8_t* tracker = nullptr;  // HeroTraversalTracker image (+0x104 / +0x110 / +0x11c, +0x3ec, +0x3f0, +0x770)
@@ -157,7 +162,9 @@ public:
 class WorldSweeps final : public CameraQueries {
 public:
     World* world = nullptr;
-    bool sweep(const msm2::Vec3& from, const msm2::Vec3& to, float radius, std::vector<cam::CollisionHit>& hits) override {
+    bool sweep(const msm2::Vec3& from, const msm2::Vec3& to, float radius, cam::SweepSet set,
+               std::vector<cam::CollisionHit>& hits) override {
+        if (set != cam::SweepSet::All) throw std::runtime_error("camera sweeps: the host World has no platform filter");
         hits.clear();
         RayHit h;
         if (!world->sweep(from, to, radius, h)) return false;

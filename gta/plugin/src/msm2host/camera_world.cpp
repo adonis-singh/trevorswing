@@ -209,6 +209,7 @@ void GtaCameraWorld::position(cam::MoverPosGame& g, bool collide) {
     if (!collide) return;
     g.coll = &cam_->collision();
     query_.enable(h_.collision);
+    query_.game({h_.platform, {}});
     g.cg.query = &query_;
     g.cg.speed = 1.0f;
     g.cg.gdt = h_.dt;

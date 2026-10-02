@@ -306,13 +306,16 @@ struct CollisionHit {
   Vec3 pos;
   uint32_t flags;
 };
+// The objects a sweep of 0x334a440's filters tests: every one, or, while the hero rides a moving surface, all but
+// the surface's actor and its attached children (0x334a9f0 collects them), or only those (filter +0x14 bit 0).
+enum class SweepSet : uint8_t { All, NotPlatform, Platform };
 // Sphere sweeps 0x2c00950 (world 0x9f57530) with the filter 0x334a440 builds: layer 0xb, flags 0x20, the camera
-// actor's collision group (+0x78), the hero actor and its rigid body ignored.
+// actor's collision group (+0x78), the hero actor and its rigid body ignored, and the set.
 class CollisionSweeps {
 public:
   virtual ~CollisionSweeps() = default;
   // Every hit of the sweep in result order; false when the sweep returns no result.
-  virtual bool sweep(const Vec3& from, const Vec3& to, float radius, std::vector<CollisionHit>& hits) = 0;
+  virtual bool sweep(const Vec3& from, const Vec3& to, float radius, SweepSet set, std::vector<CollisionHit>& hits) = 0;
 };
 // vf 0x58 0x334bcd0 (GetMaxAvailableDistance)(line, from, dir, margin, &a, &b, filter, min_dist): a = distance
 // along dir to the nearest hit of the r_target sweep from near `from` out to from + dir, b = the same for the
@@ -321,7 +324,7 @@ public:
 // samples; then 0x334c7d0. Hits nearer than min_dist are ignored. Without cfg.enabled only a, b, n, first and lim
 // are reset.
 void CameraCollisionLine_Query(CollisionLine& line, const CollisionLineCfg& cfg, const Vec3& from, const Vec3& dir,
-                               float margin, float min_dist, float& a, float& b, CollisionSweeps& w);
+                               float margin, float min_dist, SweepSet set, float& a, float& b, CollisionSweeps& w);
 // 0x334c7d0: sorts the samples, drops the ones nested inside another entry / exit pair, sets first and lim.
 void CollisionLine_Finish(CollisionLine& l);
 
@@ -329,9 +332,20 @@ void CollisionLine_Finish(CollisionLine& l);
 // query target scale.
 float CollisionLine_Clamp(const CollisionLine& l, float s, float tgt);
 
-// World query vf 0x60 0x334a440 of the collision component (vf 0x58 once, twice when the hero's actor has the
-// 0x35357e0 object): from = mv.pivot, dir = mv.off_world, margin = component radius (+0x48), min_dist =
-// mv.coll_f364. Returns the CameraCollisionLine samples it leaves.
+// Reads of vf 0x60 0x334a440.
+struct CollisionQueryGame {
+  bool platform = false;  // 0x35357e0(hero actor) resolves its rider's moving surface
+  Vec3 offset{};          // camera target vf 0x98 (CameraTargetManual +0xb8)
+};
+// vf 0x60 0x334a440: vf 0x58 over every object, or on a platform over all but it, then from `from` - g.offset over
+// only it; d_target / d_limit are then the minimum of the two (vminss) and the line is the second query's.
+void CameraCollision_Query(CollisionLine& line, const CollisionLineCfg& cfg, const CollisionQueryGame& g,
+                           const Vec3& from, const Vec3& dir, float margin, float min_dist, float& d_target,
+                           float& d_limit, CollisionSweeps& w);
+
+// World query vf 0x60 0x334a440 of the collision component (CameraCollision_Query): from = mv.pivot, dir =
+// mv.off_world, margin = component radius (+0x48), min_dist = mv.coll_f364. Returns the CameraCollisionLine samples
+// it leaves.
 class CollisionQuery {
 public:
   virtual ~CollisionQuery() = default;

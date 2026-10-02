@@ -98,13 +98,14 @@ struct PortTF : FollowModifier {
   float FadeTime() const override { return m.fade_time; }
 };
 
-// The sphere sweeps of one recorded CameraCollisionLine query (cq_line call): cq_sweep endpoints, radius and result,
-// the cq_n / cq_pos / cq_flags hits (each belongs to the latest sweep before it). Replayed in order; the endpoints
-// and radius the port asks for are compared with the recorded ones.
+// The sphere sweeps of recorded CameraCollisionLine queries (cq_line calls) and their sweep sets: cq_sweep endpoints,
+// radius and result, the cq_n / cq_pos / cq_flags hits (each belongs to the latest sweep before it). Replayed in
+// order; the endpoints, radius and set the port asks for are compared with the recorded ones.
 struct SweepReplay final : CollisionSweeps {
   struct Sweep {
     Vec3 from, to;
     float radius;
+    SweepSet set;
     bool result;
     std::vector<CollisionHit> hits;
   };
@@ -118,22 +119,22 @@ struct SweepReplay final : CollisionSweeps {
   uint64_t frame = 0;
   uint64_t soft = 0;  // hits with flag 0x40 loaded
 
-  void load(const ts::Recording& r, const Hooks& h, const ts::Call& line) {
-    rec.clear();
-    next = 0;
+  // Appends the sweeps of `line`.
+  void load(const ts::Recording& r, const Hooks& h, const ts::Call& line, SweepSet set) {
     frame = line.frame;
     const uint32_t tid = line.pre->tid;
+    const size_t base = rec.size();
     std::vector<size_t> starts;
     for (auto& [i, s] : h.sweep.n.all_inside(r, line)) {
       if (s->pre->tid != tid) continue;
       rec.push_back({camtest::load<Vec3>(s->pre_dump("a")), camtest::load<Vec3>(s->pre_dump("b")),
-                     ts::at<float>(s->pre_dump("r"), 0), s->post_regs().rax != 0, {}});
+                     ts::at<float>(s->pre_dump("r"), 0), set, s->post_regs().rax != 0, {}});
       starts.push_back(i);
     }
     auto owner = [&](size_t i) {
       size_t k = 0;
       while (k + 1 < starts.size() && starts[k + 1] < i) k++;
-      return k;
+      return base + k;
     };
     for (auto& [i, k] : h.n.n.all_inside(r, line))
       if (k->pre->tid == tid) rec[owner(i)].hits.resize(int32_t(uint32_t(k->post_regs().rax)));
@@ -146,7 +147,15 @@ struct SweepReplay final : CollisionSweeps {
         soft += (f & 0x40) != 0;
       }
   }
-  bool sweep(const Vec3& from, const Vec3& to, float radius, std::vector<CollisionHit>& hits) override {
+  // The sweeps of the cq_line calls inside `query` (a coll_query call), the second one's against the platform.
+  void load_query(const ts::Recording& r, const Hooks& h, const Nested& lines, const ts::Call& query) {
+    rec.clear();
+    next = 0;
+    auto ls = lines.all_inside(r, query);
+    for (size_t i = 0; i < ls.size(); i++)
+      load(r, h, *ls[i].second, ls.size() == 1 ? SweepSet::All : i == 0 ? SweepSet::NotPlatform : SweepSet::Platform);
+  }
+  bool sweep(const Vec3& from, const Vec3& to, float radius, SweepSet set, std::vector<CollisionHit>& hits) override {
     if (next == rec.size()) {
       chk->checked++;
       chk->failed++;
@@ -158,6 +167,7 @@ struct SweepReplay final : CollisionSweeps {
     eq_words(*chk, from, s.from, "sweep.from", frame);
     eq_words(*chk, to, s.to, "sweep.to", frame);
     eq_words(*chk, radius, s.radius, "sweep.radius", frame);
+    chk->eq_u32(uint32_t(set), uint32_t(s.set), "sweep.set", frame);
     hits = s.hits;
     return s.result;
   }

@@ -406,8 +406,8 @@ struct GtaQueries final : msm2host::CameraQueries {
   const ts::Call* call = nullptr;
   ts::Checker* chk = nullptr;
   explicit GtaQueries(const ts::Recording& r) : rec(r) {}
-  bool sweep(const Vec3& from, const Vec3& to, float radius, std::vector<CollisionHit>& hits) override {
-    return sweeps.sweep(from, to, radius, hits);
+  bool sweep(const Vec3& from, const Vec3& to, float radius, SweepSet set, std::vector<CollisionHit>& hits) override {
+    return sweeps.sweep(from, to, radius, set, hits);
   }
   bool ray(const Vec3& from, const Vec3&, Vec3& out) override {
     const ts::Call* h = hit.in(rec, *call);
@@ -499,15 +499,6 @@ int main(int argc, char** argv) {
     std::set<uint64_t> combat_frames;
     for (auto& c : rec.calls("mover_step"))
       if (ts::at<uint64_t>(c.pre_dump("mv"), 0) - rec.image_base == 0x5380020) combat_frames.insert(c.frame);
-    // Frames with the hero on a moving platform (0x35357e0 finds the actor's root): vf 0x60 0x334a440 then makes a
-    // second line query against the platform alone, and the clamp reads that query's line. GtaCameraWorld has no
-    // platform input yet and makes one query; the GTA pass does not host them.
-    std::set<uint64_t> platform_frames;
-    {
-      camtest::Hook line{rec, "cq_line"};
-      for (auto& c : camtest::calls_if(rec, "coll_query"))
-        if (line.n.all_inside(rec, c).size() > 1) platform_frames.insert(c.frame);
-    }
     auto ovr_ctx = camtest::calls_if(rec, "cm_ovr_ctx");
     auto ovr_from = [&](const ts::Call& c) { return ts::at<uint64_t>(c.pre_dump("stk"), 0) - rec.image_base; };
     auto zip_reaim = [&](const ts::Call& c) { return ovr_from(c) == 0x1395284; };
@@ -581,6 +572,14 @@ int main(int argc, char** argv) {
           const Vec3 o = camtest::load<Vec3>(k->pre_dump("o"));
           if (o.x != 0 || o.y != 0 || o.z != 0) other_target_frames.insert(c.frame);
         }
+      // The platform query's start (CameraCollision_Query) lies the target offset behind the first one's.
+      camtest::Hook line{rec, "cq_line"};
+      for (auto& c : camtest::calls_if(rec, "coll_query")) {
+        auto ls = line.n.all_inside(rec, c);
+        if (ls.size() == 2 && std::memcmp(ls[0].second->pre_dump("from").data(), ls[1].second->pre_dump("from").data(),
+                                          sizeof(Vec3)))
+          other_target_frames.insert(c.frame);
+      }
     }
     for (const char* h : {"ctb_s_e10", "ctb_s_e30", "ctb_s_d50", "ctb_s_e60", "ctb_s_e90", "ctb_s_eb0", "ctb_s_f10",
                           "ctb_s_f70", "ctb_s_fc0", "ctb_s_fd0", "ctb_s_fe0", "ctb_s_000"})
@@ -636,7 +635,7 @@ int main(int argc, char** argv) {
     camtest::SweepReplay::Hooks sweep_hooks(rec);
     sweeps.chk = &chk[9];
     queries.chk = &chk[16];
-    camtest::Hook sw_drv{rec, "swingcam_swing"}, cq_line{rec, "cq_line"}, pv_comp{rec, "pv_comp"}, sw_glide{rec, "swx_glide"};
+    camtest::Hook sw_drv{rec, "swingcam_swing"}, cq_line{rec, "cq_line"}, coll_query{rec, "coll_query"}, pv_comp{rec, "pv_comp"}, sw_glide{rec, "swx_glide"};
     msm2host::GtaCameraWorld gw(*tun, rec.image_base, queries);
     msm2host::CameraHero hero{};
     std::vector<uint8_t> trk(0x800), glide(0x838);
@@ -899,7 +898,7 @@ int main(int argc, char** argv) {
           hosted = (m == 0 || m == 4 || m == 0x20 || m == 0x40 || m == 0x1000 || m == 0x2000 || m == 0x2020 ||
                     m == 0x4000 || m == 0x10000000) &&
                    !ci.g.swing.ws_flag && world_mode(host.controller().mode) && world_mode(want.mode) && !in_ovr_off(c.frame) &&
-                   !combat_frames.count(c.frame) && !platform_frames.count(c.frame) && !other_target_frames.count(c.frame);
+                   !combat_frames.count(c.frame) && !other_target_frames.count(c.frame);
           (hosted ? n_hosted : n_off)++;
           n_wall += hosted && m == 4;
           n_crawl += hosted && want.mode == 2;
@@ -992,7 +991,7 @@ int main(int argc, char** argv) {
         if (has_mvsel)
           camtest::eq_words(C(14), w.stick_address(host.stickConfig()),
                             camtest::load<FollowCameraMover>(sc.pre_dump("mv")).src_cfg, "stick", c.frame);
-        const ts::Call* line = nullptr;
+        const ts::Call* query = nullptr;
         if (gta && hosted) {
           MoverFrameBGame rg{};
           w.frameB(host.mover(), rg);
@@ -1003,14 +1002,17 @@ int main(int argc, char** argv) {
           hero.xform = pin_m(c);
           sweeps.rec.clear();
           sweeps.next = 0;
-          if ((line = cq_line.in(rec, c))) {
-            sweeps.load(rec, sweep_hooks, *line);
-            hero.collision = line->pre_dump("ext")[0] != 0;
+          hero.platform = false;
+          if ((query = coll_query.in(rec, c))) {
+            sweeps.load_query(rec, sweep_hooks, cq_line.n, *query);
+            auto lines = cq_line.n.all_inside(rec, *query);
+            hero.collision = lines.at(0).second->pre_dump("ext")[0] != 0;
+            hero.platform = lines.size() == 2;
           }
           gw.frame(hero, host);
         }
         host.frameB(c.pre_regs().xmm_f(1), (c.pre_regs().r8 & 0xff) != 0, world());
-        if (line) sweeps.done();
+        if (query) sweeps.done();
       }
       if (w.missing) {
         restart(c, "late update inputs not recorded");

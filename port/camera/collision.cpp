@@ -1,5 +1,5 @@
-// CameraCollisionLine world query: vf 0x58 0x334bcd0 (GetMaxAvailableDistance), called by vf 0x60 0x334a440 with
-// the filter of the camera actor's collision group, and its sample list post-pass 0x334c7d0.
+// CameraCollisionLine world query: vf 0x58 0x334bcd0 (GetMaxAvailableDistance), its sample list post-pass 0x334c7d0,
+// and vf 0x60 0x334a440 that calls it with the filters.
 #include <cstring>
 
 #include "camutil.h"
@@ -51,7 +51,7 @@ void CollisionLine_Finish(CollisionLine& l) {
 }
 
 void CameraCollisionLine_Query(CollisionLine& line, const CollisionLineCfg& cfg, const Vec3& from, const Vec3& dir,
-                               float margin, float min_dist, float& a, float& b, CollisionSweeps& w) {
+                               float margin, float min_dist, SweepSet set, float& a, float& b, CollisionSweeps& w) {
   const float zero = 0.0f, one = F(0x3f800000), soft = F(0x3eb33333);
   const float dist = Len(dir);
   a = dist;
@@ -69,7 +69,7 @@ void CameraCollisionLine_Query(CollisionLine& line, const CollisionLineCfg& cfg,
   auto near_end = [&](float d) { return d > (dist - soft) - margin; };
   std::vector<CollisionHit> hits;
 
-  const bool first = w.sweep(near, cam, cfg.r_target, hits);
+  const bool first = w.sweep(near, cam, cfg.r_target, set, hits);
   if (first)
     for (const CollisionHit& h : hits) {
       float d = along(h);
@@ -86,7 +86,7 @@ void CameraCollisionLine_Query(CollisionLine& line, const CollisionLineCfg& cfg,
       }
       a = fmin_sse(fmax_sse(x, zero), a);
     }
-  if (w.sweep(cam, near, cfg.r_target, hits))
+  if (w.sweep(cam, near, cfg.r_target, set, hits))
     for (const CollisionHit& h : hits) {
       float d = along(h);
       if (!(d >= min_dist)) continue;
@@ -95,7 +95,7 @@ void CameraCollisionLine_Query(CollisionLine& line, const CollisionLineCfg& cfg,
       line.e[line.n].hit = 1;
       line.n++;
     }
-  if (first && w.sweep(near, cam, cfg.r_limit, hits))
+  if (first && w.sweep(near, cam, cfg.r_limit, set, hits))
     for (const CollisionHit& h : hits) {
       float d = along(h);
       if (!(d >= min_dist)) continue;
@@ -103,6 +103,18 @@ void CameraCollisionLine_Query(CollisionLine& line, const CollisionLineCfg& cfg,
       b = fmin_sse(fmax_sse(d - margin, zero), b);
     }
   CollisionLine_Finish(line);
+}
+
+void CameraCollision_Query(CollisionLine& line, const CollisionLineCfg& cfg, const CollisionQueryGame& g,
+                           const Vec3& from, const Vec3& dir, float margin, float min_dist, float& d_target,
+                           float& d_limit, CollisionSweeps& w) {
+  CameraCollisionLine_Query(line, cfg, from, dir, margin, min_dist, g.platform ? SweepSet::NotPlatform : SweepSet::All,
+                            d_target, d_limit, w);
+  if (!g.platform) return;
+  float a, b;
+  CameraCollisionLine_Query(line, cfg, from - g.offset, dir, margin, min_dist, SweepSet::Platform, a, b, w);
+  d_target = fmin_sse(d_target, a);
+  d_limit = fmin_sse(d_limit, b);
 }
 
 }  // namespace msm2::camera

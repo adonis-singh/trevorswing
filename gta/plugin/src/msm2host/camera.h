@@ -68,20 +68,22 @@ public:
     virtual void target(cam::CameraTargetGame& g) = 0;
 };
 
-// The camera's CameraCollisionLine query (vf 0x60 with one vf 0x58 call) on the world's sphere sweeps; the world
+// The camera's CameraCollisionLine query (vf 0x60, CameraCollision_Query) on the world's sphere sweeps; the world
 // points g.pos.cg.query at it.
 class WorldCollisionQuery final : public cam::CollisionQuery {
 public:
     WorldCollisionQuery(const cam::CollisionLineCfg& cfg, cam::CollisionSweeps& sweeps) : cfg_(cfg), sweeps_(sweeps) {}
     const cam::CollisionLine& query(const msm2::Vec3& from, const msm2::Vec3& dir, float margin, float min_dist,
                                     float& d_target, float& d_limit) override {
-        cam::CameraCollisionLine_Query(line_, cfg_, from, dir, margin, min_dist, d_target, d_limit, sweeps_);
+        cam::CameraCollision_Query(line_, cfg_, game_, from, dir, margin, min_dist, d_target, d_limit, sweeps_);
         return line_;
     }
     void enable(bool on) { cfg_.enabled = on; }
+    void game(const cam::CollisionQueryGame& g) { game_ = g; }
 
 private:
     cam::CollisionLineCfg cfg_;
+    cam::CollisionQueryGame game_;
     cam::CollisionSweeps& sweeps_;
     cam::CollisionLine line_{};
 };

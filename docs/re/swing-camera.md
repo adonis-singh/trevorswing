@@ -765,9 +765,8 @@ than mv.coll_f364 ignored. vf 0x60 builds the filter (layer 0xb, flags 0x20, the
 the hero actor and its rigid body ignored) and calls vf 0x58 once. When 0x35357e0 finds the actor's moving
 platform, the first call also ignores the platform's collision set (0x334a9f0 fills component+0x80), and a
 second call with the filter's include bit (+0x14 bit 0) hits only that set, from `from` - vf 0x98 of the camera
-target (CameraTargetManual 0x985ff0 returns +0xb8, the offset the blender adds to its position, ctb_o; equal to
-the two cq_line starts' difference in point_launch; its writer is not in the vtable, 0x1480000-0x1490000 or the
-surface code); d2 / d1 are the minimum of the two and the clamp reads the second call's line (both write the
+target (ctb_o, the offset the blender adds to its position: CameraTarget 0x2983fe0 returns zero, CameraTargetManual
+0x985ff0 its +0xb8; equal to the two cq_line starts' difference in point_launch); d2 / d1 are the minimum of the two and the clamp reads the second call's line (both write the
 component's). Recorded in point_launch (90 two-query calls); the GTA host has no platform input yet and makes one call. vf 0x58 (`CameraCollisionLine_Query`), with sphere sweeps 0x2c00950 (`CollisionSweeps`; a null result
 means no hits):
 - dist = |dir| (RobustLength); a = b = dist; samples n = 0, first = 1, lim = 2; return unless +0x74.
