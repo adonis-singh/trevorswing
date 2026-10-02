@@ -619,3 +619,24 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   +0x100 1, +0x154 0x2060000, rates +0x5c8..+0x5d0 (-1.5, -15, 5.236), +0x5f8 -0. HMM 0x350b270 is a capsule
   setter of this shape (+0x70, +0x74 * scale, +0x78, +0xac, +0xa4 = min(r/2, cap), +0x88 = 5); its crawl caller
   is not found yet. HMM 0x10bb120 (crawl mode) swaps the processors and adds WallCrawlPerchClearanceChecker.
+
+## 10-02 12:30 wall crawl on the hero HostMover (row 121)
+
+- HostWallCrawl no longer has its own mover (Mover struct, crawlMove, RotToward pose, SurfaceW, finish): it drives the
+  hero HostMover. Ported in port/mover/standard.cpp from the decomp: SetUp 0x3509be0 (+0x5f4 = -up, +0x600 = +0x60c
+  = up; so +0x5f8 is -up.y, not a setting), SetFacing 0x3514d60, QueueMove 0x3509a00, FacingTurn 0x3511d80 (snap
+  branch; the spring turn and the rider turn abort), Move 0x35145b0, MovePose 0x3514690 and Teleport 0x35130e0
+  (via 0x3513310). New MoverStandard fields +0x438, +0x5c8, +0x5f4, +0x680..+0x69c, +0x747.
+- HmmMode(true) = HostMover::crawlStart: the wc_move_m crawl settings written under masks (standing words saved),
+  BodyCrawl as 0x1530980 builds it (shapes {0.3, 0.8 / 1.8, 0.75, 0}: radius .data 0x99c187c = 0.75), the crawl
+  surface processor reset. HmmMode(false) = crawlEnd restores them. The mover job (queue, body, ground, surface
+  rays) runs in every crawl state's frame between the corner hunter's two phases; ported's moverFrame skips its
+  own step during WallCrawl. Crawl Enter sets +0x154 bit 2, so the ground record takes the actor's row 1:
+  HostMover::ActorBody answers the hero pose's row 1, scale 1.
+- The crawl shape always overlaps the crawled face (0.75 radius from 0.3 m off it). The box test's capsule cast
+  skips boxes the capsule overlaps at the start; with sampled spheres the outer ones hit the face and held the hero
+  0.33 m off it through WallRunToWallCrawl, then popped 0.29 m in one frame. The engine's CollisionWorld::capsule
+  (castPrim) returns a t = 0 hit for an overlapping capsule moving in: to check in tse_game (crawl stalls against
+  the face when the move has a component into it).
+- wallcrawl_host (now with mover.cpp/surface.cpp, hero_mover.tmv as 4th argument, box world capsuleCast/overlap):
+  40 checks, 0 mismatches. mover_host 985,302 checks, the 3 one-ulp +0x110 mismatches it had before this change.
