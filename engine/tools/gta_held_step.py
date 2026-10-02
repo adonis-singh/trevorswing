@@ -62,7 +62,8 @@ def capture(rec, hook, replay, trigger=None):
     have = peek_pages(seed, set(), pre, 0)
     reread = False
     for r in range(ROUNDS):
-        p = subprocess.run([str(replay), str(rec), "--missing", str(miss)], capture_output=True, text=True, timeout=600)
+        p = subprocess.run([str(replay), str(rec), "--missing", str(miss)], capture_output=True, text=True,
+                           errors="replace", timeout=600)
         if p.returncode not in (0, 1):
             raise RuntimeError(f"{replay.name} failed ({p.returncode}): {p.stdout[-2000:]} {p.stderr[-2000:]}")
         print(f"round {r} at {time.monotonic() - held:.1f} s: {' / '.join(p.stdout.strip().splitlines()[-2:])}", flush=True)
