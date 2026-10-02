@@ -12,6 +12,10 @@ namespace msm2::surface {
 struct Rider;
 }
 
+namespace msm2::wallcorner {
+struct Record;
+}
+
 namespace msm2::mover {
 
 // MoveProcessorGroundStandard. The request at +0x128 is engine data, only touched through MoverWorld.
@@ -358,7 +362,29 @@ struct BodyProc {
 };
 static_assert(offsetof(BodyProc, move) == 0x60 && offsetof(BodyProc, steps) == 0x90 &&
               offsetof(BodyProc, reuseHandle) == 0x98 && offsetof(BodyProc, reused) == 0xc0 &&
-              offsetof(BodyProc, delta) == 0xc4);
+              offsetof(BodyProc, delta) == 0xc4 && sizeof(BodyProc) == 0xd0);
+
+// MoveProcessorBodyWallCrawl (vtable 0x5484968): the standard body whose slide takes the closest hit (vf15 0x15311a0,
+// no sort: vf12 0x1531240) of a capsule cast with a crawl shape when there is one; vf10 0x1530b40, vf11 0x1530b70,
+// vf14 0x1531170, vf16 0x1530cd0.
+struct BodyCrawl : BodyProc {
+  // Capsule shapes {low, high, radius, offset along the actor's forward}, picked by 0x15315b0: +0x170 bit 2
+  // shapes[4], bit 1 shapes[3], else 0x14541f0(actor) shapes[0], else up across world up (0x144eba0) shapes[1],
+  // else shapes[2].
+  float shapes[5][4];       // +0xd0
+  float from[4];            // +0x120 the shape the blend starts at
+  float blend[4];           // +0x130 0x15314d0: from + (picked - from) * (1 - clamp(2 timer)), with timer != 0
+  uint32_t crawlHandle[2];  // +0x140 async crawl casts: the picked shape, the blended one
+  uint64_t crawlResult[2];  // +0x148 sync crawl casts
+  uint64_t cache;           // +0x158 HeroPointerCache (its +0x298 WallCornerHunter)
+  float timer;              // +0x160 while above 0 the slide takes the blended cast
+  float savedHigh;          // +0x164 the capsule's highHeight, lowHeight and radius at the async issue
+  float savedLow;           // +0x168
+  float savedRadius;        // +0x16c
+  uint32_t crawlFlags;      // +0x170 bit 0 the pull toward corners (vf10), bits 1 and 2 the shape
+  uint8_t pad174[4];
+};
+static_assert(sizeof(BodyCrawl) == 0x178);
 
 // The body processor's +0xb8 component: the capsule of the last frame, written by vf13.
 struct BodyHistory {
@@ -383,9 +409,22 @@ struct BodyWorld {
   virtual BodyHistory* History() = 0;    // 0x29bd7b0(proc +0xb8)
   virtual bool MoverIsStandard() = 0;    // ClassInfo_IsA(mover vf9, MoverStandard 0xc22b320)
   // 0x2bcdee0(req, filter), 0x2bd6cd0(req, 0x3522d10(proc)), 0x2bd6bc0(req, actor), req +0x14 &= ~1,
-  // 0x2bce040(req, filter2, 1), proc vf14 (+0x70)(req).
+  // 0x2bce040(req, filter2, 1); then proc vf14 (+0x70)(req), empty for the standard body (0x152ebc0).
   virtual void BodyRequest(uint32_t filter, uint32_t filter2) = 0;
   virtual void BodyRequestEnd() = 0;     // 0x2bd6b90(req)
+  // The crawl's vf14 0x1531170: the request's u16 +6 (0xffff taken as 0) | 0x200, then 0x2bce250(req, 0x40).
+  virtual void CrawlMask() = 0;
+  // The crawl's own request around the standard one: 0x2bcdee0(req, filter), 0x2bd6cd0(req, 0x2be4170(actor)),
+  // 0x2bd6bc0(req, actor), req +0x14 &= ~1; ended by BodyRequestEnd.
+  virtual void CrawlRequest(uint32_t filter) = 0;
+  // Capsule cast 0x2c008f0 and its async form 0x2c00890 (a handle) on [0x9f57530] with the filter 0x5484a10.
+  virtual uint64_t CrawlCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) = 0;
+  virtual uint32_t IssueCrawlCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) = 0;
+  virtual bool ActorQuery() = 0;  // 0x14541f0(actor)
+  // The WallCornerHunter [[proc +0x158] +0x298]: record i (0xf58b20) and its +0x2350 angle limit in degrees.
+  virtual const wallcorner::Record& CornerRecord(int i) = 0;
+  virtual float CornerMaxAngle() = 0;
+  virtual float FrameDt() = 0;  // the double at .data 0xc10e6e8
   // Sphere overlap 0x2c006c0 and capsule cast 0x2c00830(a, b, radius, move) on [0x9f57530]; 0 without a hit.
   virtual uint64_t Overlap(const Vec3& p, float radius) = 0;
   virtual uint64_t CapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) = 0;
@@ -425,15 +464,14 @@ struct BodyWorld {
   virtual bool Resolve(const Vec3& start, const Vec3& target, const Vec3& normal, const Vec3& offset, bool free) = 0;
 };
 
-// MoveProcessorBodyStandard vf10 0x35235b0 up to its vf16 call: start = position, target = queued position, the
-// capsule offset; the capsule morph 0x3526940 when +0x154 & 0x2000003 == 0x2000000 without bit 26 and without
-// 0x3513c10; bit 26 cleared.
+// MoveProcessorBodyStandard vf10 0x35235b0: start = position, target = queued position, the capsule offset; the
+// capsule morph 0x3526940 when +0x154 & 0x2000003 == 0x2000000 without bit 26 and without 0x3513c10; bit 26
+// cleared; then vf16. The morph: last frame's capsule (history) at the current position is turned into this
+// frame's: when its shape changed, both new ends are pushed out of overlaps (up to `rounds`) and the push moves the
+// old capsule; when the up changed, its centre sphere is pushed out and its ends turned onto the new up; then a
+// capsule cast carries it to the new ends. The position (start and mover +0x110) becomes its low end less the low
+// end's offset.
 void BodyBegin(BodyProc& b, bool async, BodyWorld& w);
-// 0x3526940: last frame's capsule (history) at the current position is turned into this frame's: when its shape
-// changed, both new ends are pushed out of overlaps (up to `rounds`) and the push moves the old capsule; when the up
-// changed, its centre sphere is pushed out and its ends turned onto the new up; then a capsule cast carries it to the
-// new ends. The position (start and mover +0x110) becomes its low end less the low end's offset.
-void BodyMorph(BodyProc& b, BodyWorld& w);
 // vf16 0x3524b30(proc, mover +0x4c, mover +0x4c, async): the cast of the capsule from start to target. Nothing with
 // +0x154 bit 20 and target == start. With +0x154 & 3 == 0 the target is first bent: with bit 18, a move over 1e-4
 // that does not run onto the published side hit of its octant (bit 17 and +0x45e; the octant comes from the angle to
@@ -455,6 +493,21 @@ bool BodySlide(BodyProc& b, float dt, BodyWorld& w);
 // vf13 0x3524970(proc, dt): with a move pending, slide steps while vf11 says so (counted in +0x90); the target and
 // the contact point move by the ground offset unless +0x154 bit 8 (0x3522fa0); the capsule is saved in the history.
 void BodyCollect(BodyProc& b, float dt, BodyWorld& w);
+
+// The crawl's vf10 0x1530b40: with +0x170 bit 0, +0x154 & 3 == 0 and a queued move over 0.001 on an axis, the queued
+// position is pulled back from each valid corner record (0x15317d0) on the far side (not sameSide) whose angle is
+// over the hunter's limit, so that it stays within 0.75 * 0.9 / cos(22.5 deg) of the corner point; then the
+// standard vf10 with the crawl's vf16.
+void BodyBegin(BodyCrawl& b, bool async, BodyWorld& w);
+// The crawl's vf16 0x1530cd0: the capsule saved (async) or restored from +0x164; in its own request (CrawlRequest,
+// CrawlMask) a crawl cast of the picked shape (0x15315b0) and, while it differs, of the blended one (0x15314d0),
+// placed at the low end plus offset * the actor's forward and run along target - start; then the standard vf16.
+void BodyIssue(BodyCrawl& b, bool async, BodyWorld& w);
+// The crawl's vf11 0x1530b70: the crawl cast (the blended one while the timer runs; none clears the timer) with a
+// hit replaces the standard cast, and the capsule's ends move out by its radius as it takes the shape's; the
+// standard vf11 slides on the closest hit, then the capsule is restored from +0x164.
+bool BodySlide(BodyCrawl& b, float dt, BodyWorld& w);
+void BodyCollect(BodyCrawl& b, float dt, BodyWorld& w);
 
 // vf10 0x3529830(proc, async).
 void GroundIssue(GroundProc& p, bool async, MoverWorld& w);

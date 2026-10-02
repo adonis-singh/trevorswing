@@ -1,10 +1,13 @@
 // Oracle test of port/mover/body.cpp: runs MoveProcessorBodyStandard vf10 0x35235b0 with the capsule morph 0x3526940
 // and vf16 0x3524b30 (0x3525b30, 0x3522bb0, 0x3522e10, 0x3526300, 0x3526400, 0x3513c10, vf15 0x3524b00,
 // ClosestOnSegment 0x30d4560, AngleBetween 0x31272c0, AngleBetweenUnnorm 0x3127300, Cos 0x3126af0, RotateAxisAngle
-// 0x3129160 and ucrtbase real) from Spider-Man2.exe on random capsules and moves, and the port on the same. Patched to
-// recorders answering from the case's script: the mover and history lookups, the actor transform, the request calls,
-// the collision queries and their results, ClassInfo_IsA. Compared: the logs, the processor +0x50..+0xd0 (results as
-// their script index), the mover and the history. Needs the game files.
+// 0x3129160 and ucrtbase real) from Spider-Man2.exe on random capsules and moves, and the port on the same; then vf13
+// 0x3524970 with vf11 0x3523740. One case in four runs MoveProcessorBodyWallCrawl instead (its vtable 0x5484968: vf10
+// 0x1530b40 with the corner pull 0x15317d0, vf11 0x1530b70, vf15 0x15311a0, vf16 0x1530cd0 with 0x15314d0, 0x15315b0,
+// 0x35260a0, 0x144eba0, 0x3113e30). Patched to recorders answering from the case's script: the mover and history
+// lookups, the actor transform and query, the request calls, the collision queries and their results, the corner
+// records, ClassInfo_IsA. Compared: the logs, the processor from +0x50 (results as their script index), the mover
+// and the history. Needs the game files.
 #include <asm/prctl.h>
 #include <immintrin.h>
 #include <sys/mman.h>
@@ -20,6 +23,7 @@
 
 #include "../math/pe.h"
 #include "msm2/mover.h"
+#include "msm2/wallcorner.h"
 
 using namespace msm2;
 using namespace msm2::mover;
@@ -144,11 +148,13 @@ struct Rng {
   Vec3 near(const Vec3& a, float d) { return {a.x + uni(-d, d), a.y + uni(-d, d), a.z + uni(-d, d)}; }
 };
 
-enum { kReqInit, kReqOwner, kReqActor, kReqFilter2, kReqDone, kReqEnd, kOverlap, kCast, kIsA, kRay, kSweep, kICast,
-       kISweep, kReady, kValid, kResult, kAsync, kSort, kResolver, kResolve };
-const char* kNames[] = {"ReqInit", "ReqOwner", "ReqActor", "ReqFilter2", "ReqDone", "ReqEnd", "Overlap",
-                        "Cast",    "IsA",      "Ray",      "Sweep",      "ICast",   "ISweep", "Ready",
-                        "Valid",   "Result",   "Async",    "Sort",       "Resolver", "Resolve"};
+enum { kReqInit, kReqOwner, kReqActor, kReqFilter2, kReqEnd, kOverlap, kCast, kIsA, kRay, kSweep, kICast, kISweep,
+       kReady, kValid, kResult, kAsync, kSort, kResolver, kResolve, kCrawlMask, kCrawlCast, kICrawlCast, kQuery,
+       kRecord };
+const char* kNames[] = {"ReqInit", "ReqOwner",  "ReqActor", "ReqFilter2", "ReqEnd",    "Overlap",    "Cast",
+                        "IsA",     "Ray",       "Sweep",    "ICast",      "ISweep",    "Ready",      "Valid",
+                        "Result",  "Async",     "Sort",     "Resolver",   "Resolve",   "CrawlMask",  "CrawlCast",
+                        "ICrawlCast", "Query",  "Record"};
 
 struct Call {
   int kind;
@@ -211,18 +217,21 @@ struct Script {
   std::vector<int> overlapHit;       // 0 miss, else hit
   std::vector<Vec3> overlapOffset;   // closest point = query + offset (or the raw value)
   std::vector<bool> overlapRaw;
-  std::vector<HitList> casts, rays, sweeps, reused, async;
+  std::vector<HitList> casts, rays, sweeps, reused, async, crawls;
   std::vector<bool> ready, valid, resolve;
-  bool paused, forward, resolver;
+  bool paused, forward, resolver, crawl, query;
   Vec3 row;
   float scale, dt;
+  double frameDt;
   uint32_t handle;
 };
 Script g_s;
 
 // One side's cursor into the script and its results.
 struct Cursor {
-  size_t overlap = 0, cast = 0, ray = 0, sweep = 0, reused = 0, async = 0, ready = 0, valid = 0, resolve = 0;
+  size_t overlap = 0, cast = 0, ray = 0, sweep = 0, reused = 0, async = 0, ready = 0, valid = 0, resolve = 0,
+         crawl = 0;
+  uint32_t issued = 0;
   FakeResult pool[96];
   uint32_t n = 0;
   FakeResult* make(const HitList& l) {
@@ -251,6 +260,8 @@ struct Cursor {
   FakeResult* sweepNext() { return make(at(g_s.sweeps, sweep)); }
   FakeResult* reusedNext() { return make(at(g_s.reused, reused)); }
   FakeResult* asyncNext() { return make(at(g_s.async, async)); }
+  FakeResult* crawlNext() { return make(at(g_s.crawls, crawl)); }
+  uint32_t crawlHandle() { return g_s.handle + ++issued; }
   bool readyNext() { return at(g_s.ready, ready); }
   bool validNext() { return at(g_s.valid, valid); }
   bool resolveNext() { return at(g_s.resolve, resolve); }
@@ -264,14 +275,18 @@ uint64_t num(const FakeResult* r) { return r ? r->index : 0; }
 Log g_olog;
 Cursor g_oc;
 
-alignas(16) uint8_t g_body[0x100];
+alignas(16) uint8_t g_body[sizeof(BodyCrawl)];
 alignas(16) uint8_t g_mover[0x780];
 alignas(16) uint8_t g_hist[0x100];
 alignas(16) uint8_t g_actor[0x10];
 alignas(16) uint8_t g_actorobj[0x80];  // [actor]: forward row +0x20, scale +0x78
 alignas(16) uint8_t g_classinfo[0x10];
-uint8_t g_owner;
+alignas(16) uint8_t g_cache[0x2a0];    // HeroPointerCache: +0x298 the hunter
+alignas(16) uint8_t g_hunter[0x2358];  // WallCornerHunter: +0x2350 angle limit
+wallcorner::Record g_records[8];
+uint8_t g_owner, g_owner2;
 void* g_btbl[20];
+void* g_ctbl[20];
 void* g_mvtbl[12];
 void* g_rvtbl[12];
 void* g_resolver = g_rvtbl;
@@ -306,16 +321,44 @@ MSABI void* o_owner(void* p) {
   if (p != g_body) std::abort();
   return &g_owner;
 }
-MSABI void o_reqowner(void*, void* o) { g_olog.add(kReqOwner, W(uint32_t(o == &g_owner))); }
+MSABI void* o_actorowner(void* a) {
+  if (a != g_actor) std::abort();
+  return &g_owner2;
+}
+MSABI void o_reqowner(void*, void* o) {
+  g_olog.add(kReqOwner, W(uint32_t(o == &g_owner ? 1 : o == &g_owner2 ? 2 : 0)));
+}
 MSABI void o_reqactor(void*, void* a) { g_olog.add(kReqActor, W(uint32_t(a == g_actor))); }
 MSABI void o_reqfilter2(uint8_t* req, uint32_t f, uint64_t one) {
   g_olog.add(kReqFilter2, W(f, uint32_t(one & 0xff), uint32_t(req[0x14])));
 }
-MSABI void o_vf14(void* p, void*) {
+MSABI void o_crawlmask(void* p, uint8_t* req) {
   if (p != g_body) std::abort();
-  g_olog.add(kReqDone);
+  g_olog.add(kCrawlMask, W(uint32_t(req[0x14])));
 }
 MSABI void o_reqend(void*) { g_olog.add(kReqEnd); }
+MSABI void* o_crawlcast(void*, void*, const Vec3* a, const Vec3* b, float radius, const Vec3* d, void* filter) {
+  if (filter != (void*)RVA(0x5484a10)) std::abort();
+  g_olog.add(kCrawlCast, W(*a, *b, fb(radius), *d));
+  return g_oc.crawlNext();
+}
+MSABI uint32_t* o_icrawlcast(void*, uint32_t* out, void*, const Vec3* a, const Vec3* b, float radius, const Vec3* d,
+                             uint64_t one, void* filter) {
+  if (filter != (void*)RVA(0x5484a10)) std::abort();
+  g_olog.add(kICrawlCast, W(*a, *b, fb(radius), *d, uint32_t(one & 0xff)));
+  *out = g_oc.crawlHandle();
+  return out;
+}
+MSABI uint64_t o_query(void* a) {
+  if (a != g_actor) std::abort();
+  g_olog.add(kQuery);
+  return g_s.query;
+}
+MSABI const void* o_record(void* h, int i) {
+  if (h != g_hunter) std::abort();
+  g_olog.add(kRecord, W(i));
+  return &g_records[i];
+}
 MSABI void* o_overlap(void*, void*, const Vec3* p, float radius, void*) {
   g_olog.add(kOverlap, W(*p, fb(radius)));
   return g_oc.overlapAt(*p);
@@ -415,13 +458,25 @@ void install() {
       // actor transform in 0x3522bb0, 0x3522e10, 0x3526300, 0x3526400
       {0x3522c27, (void*)&o_xform}, {0x3522e87, (void*)&o_xform}, {0x3526324, (void*)&o_xform},
       {0x3526424, (void*)&o_xform},
+      // the crawl: 0x15317d0, vf11 0x1530b70, vf15 0x15311a0, vf16 0x1530cd0, 0x35260a0, 0x15315b0
+      {0x15317dd, (void*)&o_mover}, {0x1531935, (void*)&o_record}, {0x1530b8f, (void*)&o_mover},
+      {0x1530bac, (void*)&o_ready}, {0x1530bbc, (void*)&o_result}, {0x1530bcb, (void*)&o_result},
+      {0x15311cb, (void*)&o_mover}, {0x1530d4f, (void*)&o_reqinit}, {0x1530d5c, (void*)&o_actorowner},
+      {0x1530d68, (void*)&o_reqowner}, {0x1530d74, (void*)&o_reqactor}, {0x1530f5a, (void*)&o_icrawlcast},
+      {0x15310b4, (void*)&o_icrawlcast}, {0x1530fb3, (void*)&o_crawlcast}, {0x15310ff, (void*)&o_crawlcast},
+      {0x153113d, (void*)&o_reqend}, {0x35260b0, (void*)&o_mover}, {0x15315f7, (void*)&o_query},
   };
   for (const P& p : patches) patch_call(p.site, p.fn);
   g_btbl[11] = (void*)RVA(0x3523740);
   g_btbl[12] = (void*)&o_vf12;
-  g_btbl[14] = (void*)&o_vf14;
+  g_btbl[14] = (void*)RVA(0x152ebc0);
   g_btbl[15] = (void*)RVA(0x3524b00);
   g_btbl[16] = (void*)RVA(0x3524b30);
+  g_ctbl[11] = (void*)RVA(0x1530b70);
+  g_ctbl[12] = (void*)RVA(0x1531240);
+  g_ctbl[14] = (void*)&o_crawlmask;
+  g_ctbl[15] = (void*)RVA(0x15311a0);
+  g_ctbl[16] = (void*)RVA(0x1530cd0);
   g_mvtbl[9] = (void*)&o_ci;
   g_rvtbl[10] = (void*)&o_resolve;
 }
@@ -447,9 +502,32 @@ struct PortWorld final : BodyWorld {
     log.add(kReqOwner, W(1u));
     log.add(kReqActor, W(1u));
     log.add(kReqFilter2, W(filter2, 1u, 0xfeu));
-    log.add(kReqDone);
   }
   void BodyRequestEnd() override { log.add(kReqEnd); }
+  void CrawlMask() override { log.add(kCrawlMask, W(0xfeu)); }
+  void CrawlRequest(uint32_t filter) override {
+    log.add(kReqInit, W(filter));
+    log.add(kReqOwner, W(2u));
+    log.add(kReqActor, W(1u));
+  }
+  uint64_t CrawlCast(const Vec3& a, const Vec3& b, float radius, const Vec3& d) override {
+    log.add(kCrawlCast, W(a, b, fb(radius), d));
+    return num(c.crawlNext());
+  }
+  uint32_t IssueCrawlCast(const Vec3& a, const Vec3& b, float radius, const Vec3& d) override {
+    log.add(kICrawlCast, W(a, b, fb(radius), d, 1u));
+    return c.crawlHandle();
+  }
+  bool ActorQuery() override {
+    log.add(kQuery);
+    return g_s.query;
+  }
+  const wallcorner::Record& CornerRecord(int i) override {
+    log.add(kRecord, W(i));
+    return g_records[i];
+  }
+  float CornerMaxAngle() override { return ((const wallcorner::Hunter*)g_hunter)->maxAngleDeg; }
+  float FrameDt() override { return float(g_s.frameDt); }
   uint64_t Overlap(const Vec3& p, float radius) override {
     log.add(kOverlap, W(p, fb(radius)));
     return num(c.overlapAt(p));
@@ -608,7 +686,8 @@ int main(int argc, char** argv) {
   thread_setup();
   install();
   long bad = 0, requests = 0, cast = 0, pushed = 0, frozen = 0, rays = 0, sweeps = 0, icasts = 0, reused = 0,
-       bent = 0, slides = 0, sorts = 0, resolves = 0, contacts = 0;
+       bent = 0, slides = 0, sorts = 0, resolves = 0, contacts = 0, crawls = 0,
+       crawlCasts = 0, records = 0, pulled = 0;
   for (long i = first; i < first + n; ++i) {
     Rng r(seed * 1000003 + i);
     g_s = {};
@@ -629,12 +708,16 @@ int main(int argc, char** argv) {
     g_s.scale = r.chance(80) ? 1.0f : r.chance(50) ? r.uni(0.5f, 2.0f) : r.f(2.0f);
     g_s.handle = uint32_t(r.next());
     g_s.dt = r.chance(70) ? 1.0f / 30 : r.chance(90) ? r.uni(0.0f, 0.1f) : r.f(1.0f);
+    g_s.crawl = r.chance(25);
+    g_s.query = r.chance(30);
+    g_s.frameDt = r.chance(80) ? 1.0 / 30 : r.chance(80) ? double(r.uni(0.0f, 0.1f)) : double(r.f(1.0f));
+    *(double*)RVA(0xc10e6e8) = g_s.frameDt;
 
     std::memset(g_body, 0, sizeof g_body);
     std::memset(g_mover, 0, sizeof g_mover);
     std::memset(g_hist, 0, sizeof g_hist);
     for (size_t o = 0x18; o < sizeof g_body; ++o) g_body[o] = uint8_t(r.next());
-    wr(g_body, 0, (void*)g_btbl);
+    wr(g_body, 0, g_s.crawl ? (void*)g_ctbl : (void*)g_btbl);
     wr(g_body, 0x10, (void*)g_actor);
     wr(g_actor, 0, g_s.forward ? (void*)g_actorobj : nullptr);
     wr(g_actorobj, 0x20, g_s.row);
@@ -682,6 +765,12 @@ int main(int argc, char** argv) {
     m0.flags2 = r.chance(90) ? m0.flags2 & ~0x20000000u : m0.flags2 | 0x20000000u;
     m0.flags2 = r.chance(20) ? m0.flags2 | 0x10000u : m0.flags2 & ~0x10000u;
     m0.bodyOff = r.chance(90) ? 0 : uint8_t(r.next() | 1);
+    if (g_s.crawl) {
+      m0.actorDelta = r.chance(10) ? r.v(1.0f) : r.near({0, 0, 0}, 0.3f);
+      m0.pub178 = r.chance(50) ? Vec3{0, 0, 0} : r.near({0, 0, 0}, 0.1f);
+      m0.velocity = r.chance(10) ? r.v(5.0f) : r.near({0, 0, 0}, 3.0f);
+      m0.pubMoveTime = r.chance(80) ? 1.0f / 30 : r.f(0.1f);
+    }
     std::memcpy(g_mover, &m0, sizeof m0);
     wr(g_mover, 0, (void*)g_mvtbl);
     for (int k = 0; k < 6; ++k) g_s.casts.push_back(hits(r, m0.position, m0.up, 40, 0));
@@ -689,6 +778,7 @@ int main(int argc, char** argv) {
     for (int k = 0; k < 4; ++k) g_s.sweeps.push_back(hits(r, m0.position, m0.up, 50, 0));
     for (int k = 0; k < 3; ++k) g_s.reused.push_back(hits(r, m0.position, m0.up, 30, 0));
     for (int k = 0; k < 4; ++k) g_s.async.push_back(hits(r, m0.position, m0.up, 40, 0));
+    for (int k = 0; k < 4; ++k) g_s.crawls.push_back(hits(r, m0.position, m0.up, 30, 10));
 
     // The history: last frame's capsule, mostly this frame's shape and up.
     BodyHistory h0;
@@ -717,8 +807,41 @@ int main(int argc, char** argv) {
       q.reuseFrom = r.near(lo2, c.radius * 0.2f);
       q.reuseTo = r.near(lt, c.radius * 0.2f);
     }
-    BodyProc pb;
+    BodyCrawl& k = *(BodyCrawl*)g_body;
+    if (g_s.crawl) {
+      auto shape = [&](float* s) {
+        s[0] = r.chance(80) ? r.uni(0.1f, 0.6f) : r.f(1.0f);
+        s[1] = r.chance(80) ? r.uni(0.8f, 1.6f) : r.f(2.0f);
+        s[2] = r.chance(80) ? r.uni(0.1f, 0.5f) : r.f(1.0f);
+        s[3] = r.chance(50) ? 0.0f : r.chance(80) ? r.uni(-0.3f, 0.3f) : r.f(1.0f);
+      };
+      for (float* s : k.shapes) shape(s);
+      if (r.chance(10)) std::memcpy(k.shapes[1], k.shapes[2], sizeof k.shapes[1]);
+      shape(k.from);
+      shape(k.blend);
+      k.crawlResult[0] = k.crawlResult[1] = 0;
+      k.cache = (uint64_t)g_cache;
+      k.timer = r.chance(50) ? 0.0f : r.chance(80) ? r.uni(0.0f, 0.8f) : r.f(1.0f);
+      k.savedHigh = r.chance(70) ? c.highHeight : r.f(2.0f);
+      k.savedLow = r.chance(70) ? c.lowHeight : r.f(2.0f);
+      k.savedRadius = r.chance(70) ? c.radius : r.f(1.0f);
+      k.crawlFlags = r.chance(80) ? uint32_t(r.next() & 7) : uint32_t(r.next());
+      wr(g_cache, 0x298, (void*)g_hunter);
+      const float maxAngle = r.chance(45) ? 90.0f : r.chance(80) ? 40.0f : r.f(100.0f);
+      ((wallcorner::Hunter*)g_hunter)->maxAngleDeg = maxAngle;
+      for (wallcorner::Record& e : g_records) {
+        for (size_t o = 0; o < sizeof e; ++o) ((uint8_t*)&e)[o] = uint8_t(r.next());
+        e.valid = r.chance(70) ? 1 : 0;
+        e.sameSide = r.chance(30) ? uint8_t(r.next() | 1) : 0;
+        e.point = r.chance(5) ? r.v(500.0f) : r.near(m0.queued, 0.9f);
+        e.angle = r.chance(10) ? maxAngle * __builtin_bit_cast(float, 0x3c8efa35u)
+                  : r.chance(90) ? r.uni(0.0f, 3.0f)
+                                 : r.f(3.0f);
+      }
+    }
+    BodyCrawl pb;
     std::memcpy(&pb, g_body, sizeof pb);
+    const size_t size = g_s.crawl ? sizeof(BodyCrawl) : sizeof(BodyProc);
     MoverStandard pm = m0;
     BodyHistory ph = h0;
     PortWorld pw;
@@ -728,14 +851,24 @@ int main(int argc, char** argv) {
     g_olog = {};
     g_oc = {};
     const uint64_t async = r.next() & 1;
-    ((MSABI void (*)(void*, uint64_t))RVA(0x35235b0))(g_body, async);
-    BodyBegin(pb, async, pw);
+    ((MSABI void (*)(void*, uint64_t))RVA(g_s.crawl ? 0x1530b40 : 0x35235b0))(g_body, async);
+    if (g_s.crawl)
+      BodyBegin(pb, async, pw);
+    else
+      BodyBegin(static_cast<BodyProc&>(pb), async, pw);
     const size_t issued = g_olog.calls.size();
     ((MSABI void (*)(void*, float))RVA(0x3524970))(g_body, g_s.dt);
-    BodyCollect(pb, g_s.dt, pw);
+    if (g_s.crawl)
+      BodyCollect(pb, g_s.dt, pw);
+    else
+      BodyCollect(static_cast<BodyProc&>(pb), g_s.dt, pw);
     q.castResult = g_oc.number((const void*)q.castResult);
+    if (g_s.crawl)
+      for (uint64_t& cr : k.crawlResult) cr = g_oc.number((const void*)cr);
 
     frozen += h0.frozen != 0;
+    crawls += g_s.crawl;
+    pulled += g_s.crawl && std::memcmp(g_mover + 0x11c, &m0.queued, sizeof m0.queued);
     for (size_t k = 0; k < g_olog.calls.size(); ++k) {
       const int kind = g_olog.calls[k].kind;
       requests += kind == kReqInit;
@@ -747,20 +880,23 @@ int main(int argc, char** argv) {
       reused += kind == kResult;
       sorts += kind == kSort;
       resolves += kind == kResolve;
+      crawlCasts += kind == kCrawlCast || kind == kICrawlCast;
+      records += kind == kRecord;
       slides += k >= issued && kind == kReqInit;
     }
     contacts += *(const uint8_t*)(g_mover + 0x1a8) != m0.f1a8;
     bent += pb.target.x != pm.queued.x || pb.target.y != pm.queued.y || pb.target.z != pm.queued.z;
-    if (g_olog.calls == pw.log.calls && !std::memcmp(g_body + 0x50, (uint8_t*)&pb + 0x50, 0x80) &&
+    if (g_olog.calls == pw.log.calls && !std::memcmp(g_body + 0x50, (uint8_t*)&pb + 0x50, size - 0x50) &&
         !std::memcmp(g_mover + 8, (uint8_t*)&pm + 8, sizeof pm - 8) && !std::memcmp(g_hist, &ph, sizeof ph))
       continue;
     if (++bad > 20) continue;
     std::fprintf(stderr, "case %ld: calls %zu/%zu (issue %zu), rounds %d, world %d/%d, local %d, same shape %d up %d\n",
                  i, g_olog.calls.size(), pw.log.calls.size(), issued, c.rounds, c.worldOffset != 0,
                  h0.worldOffset != 0, c.localEnds != 0, sameShape, sameUp);
-    std::fprintf(stderr, "  flags %08x flags2 %08x dt %g push %g resolver %d fwd %d paused %d\n", m0.flags, m0.flags2,
-                 g_s.dt, c.pushSpeed, g_s.resolver, g_s.forward, g_s.paused);
-    dump_diff("body", g_body + 0x50, (uint8_t*)&pb + 0x50, 0x80);
+    std::fprintf(stderr, "  flags %08x flags2 %08x dt %g push %g resolver %d fwd %d paused %d crawl %d async %d\n",
+                 m0.flags, m0.flags2, g_s.dt, c.pushSpeed, g_s.resolver, g_s.forward, g_s.paused, g_s.crawl,
+                 int(async));
+    dump_diff("body", g_body + 0x50, (uint8_t*)&pb + 0x50, size - 0x50);
     dump_diff("mover", g_mover + 8, (uint8_t*)&pm + 8, sizeof pm - 8);
     dump_diff("history", g_hist, (uint8_t*)&ph, sizeof ph);
     for (size_t k = 0; k < g_olog.calls.size() && k < pw.log.calls.size(); ++k)
@@ -775,8 +911,9 @@ int main(int argc, char** argv) {
   }
   std::printf("body_oracle: %ld cases, %ld requests, %ld overlaps, %ld frozen histories, %ld slope rays, %ld targets "
               "bent, %ld capsule casts, %ld async casts, %ld sphere sweeps, %ld taken over, %ld slide casts, %ld "
-              "sorts, %ld resolves, %ld contacts, %ld mismatches\n",
+              "sorts, %ld resolves, %ld contacts; %ld crawl cases, %ld crawl casts, %ld corner records, %ld pulled; "
+              "%ld mismatches\n",
               n, requests, pushed, frozen, rays, bent, cast, icasts, sweeps, reused, slides, sorts, resolves,
-              contacts, bad);
+              contacts, crawls, crawlCasts, records, pulled, bad);
   return bad ? 1 : 0;
 }

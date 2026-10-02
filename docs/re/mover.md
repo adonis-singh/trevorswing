@@ -214,8 +214,8 @@ on the segment 0x30d4560 -> contact) by radius - distance + 0.001 (0x3525b30), a
 needs a World query the host lacks: capsule overlap with the closest point on the obstacle.
 - Capsule ends: 0x3526300 (low) / 0x3526400 (high) = up +0x104 times mover +0x70 / +0x74 (hero 0.86 / 1.3, radius
   0.4, 5 rounds), or with +0x8a the local points +0x58 / +0x64 rotated by the actor (0x3967b0). Ported:
-  port/mover/body.cpp BodyBegin / BodyMorph / BodyIssue / BodySlide / BodyCollect (vf10, 0x3526940, vf16, vf11,
-  vf13), tests/mover/body_oracle. 0x3522bb0 / 0x3522e10 add / remove the body offset (body
+  port/mover/body.cpp BodyBegin (vf10 with 0x3526940) / BodyIssue / BodySlide / BodyCollect (vf16, vf11, vf13),
+  each also for the crawl body (below), tests/mover/body_oracle. 0x3522bb0 / 0x3522e10 add / remove the body offset (body
   +0x84 = mover +0x4c..+0x54, or [body+0xb8] +0x6c) in world space with flag +0x95, else rotated by the actor.
 - Order: (1) when the capsule's radius changed (mover +0x78 vs [body+0xb8] +0x90, 0.001) or either end moved since
   last frame (1e-4 squared): depenetrate both ends of last frame's capsule (sphere query 0x2c006c0 at each end, the
@@ -255,6 +255,37 @@ needs a World query the host lacks: capsule overlap with the closest point on th
   one), then the capsule saved in [body+0xb8]
   (up +0x60, offset +0x6c, ends +0x78 / +0x84, radius +0x90, +0x95 at +0x94); +0x94 = 0, +0x58 = 0.
   vf14 0x152ebc0 is empty; 0x3513c10 = +0x67c or +0x77c bit 29.
+
+MoveProcessorBodyWallCrawl (vtable 0x5484968, 0x178 bytes: the standard body plus +0xd0..+0x178) overrides vf10
+0x1530b40, vf11 0x1530b70, vf12 0x1531240 (`ret`: no sort), vf14 0x1531170, vf15 0x15311a0 and vf16 0x1530cd0; vf13
+is the standard one. The standard steps call the overrides virtually: vf10's and vf11's vf16, vf11's vf15 / vf12, the
+requests' vf14, the ray pick in vf16 and vf13's vf11.
+- Shapes {low, high, radius, offset along the actor's forward} at +0xd0 + 0x10 i. 0x15315b0 picks one: +0x170 bit 2
+  +0x110, bit 1 +0x100, 0x14541f0(actor) +0xd0, up +0x104 across (0, 1, 0) (0x144eba0) +0xe0, else +0xf0. 0x15314d0
+  blends it: with timer +0x160 != 0 (vucomiss + je: a NaN timer counts as 0), +0x130..+0x138 = from + (shape -
+  from) * (1 - clamp(2 timer, 0, 1)) with from at +0x120 (z first, then x, y; +0x13c not written), returns +0x130.
+- vf15: the hit of the lowest fraction, starting from 1e30 (`!(f > best)`: the later one on ties, NaN taken); -1
+  for a null result or no hits. vf14: request u16 +6 (0xffff as 0) | 0x200, then 0x2bce250(req, 0x40) (+4 = 0x40).
+- vf16(body, mover +0x4c, mover +0x4c, async): async saves capsule highHeight / lowHeight / radius to +0x164 /
+  +0x168 / +0x16c, sync restores them. Own request 0x2bcdee0(req, +0x80 filter), owner 0x2be4170(actor), actor, +0x14
+  &= ~1, vf14 (no filter2). Move = target - start; low = 0x35260a0 (low end + start); forward = [actor] row +0x20 /
+  scale +0x78 (0 when scale <= 0), zero without the object (.data 0xa0199a0, only read). Picked shape: from low +
+  offset * forward to that + (high - low) * up, its radius, along the move: 0x2c00890 async (handle +0x140, +0x148 =
+  0) or 0x2c008f0 sync (+0x140 = 0xffff, result +0x148), filter 0x5484a10. The blended shape the same into +0x144 /
+  +0x150, unless 0x15314d0 returned the picked one (then 0xffff / 0). Then the standard vf16 0x3524b30, request end.
+- vf11(body, dt): r1 / r2 = +0x148 / +0x150, or both from Coll_GetResult when +0x140 is ready. Timer > 0 (or NaN):
+  r = r2 when r1, else timer = 0 and none; else r = r1. None: +0x50 = 0xffff, +0x58 = 0 (0x3526500). With r and a
+  vf15 hit: +0x50 = 0xffff, +0x58 = r, capsule highHeight += radius, lowHeight -= radius, radius = blended shape's.
+  Then the standard vf11, and the capsule is restored from +0x164..+0x16c on every path.
+- vf10: 0x15317d0, then the standard vf10. 0x15317d0, with +0x170 bit 0, +0x154 & 3 == 0 and |queued - position|
+  over 0.001 on an axis: lim = 0.75 (.data 0x99c187c, only read) * 0.9 / Cos(22.5 deg), dt = the double at
+  0xc10e6e8. For each WallCornerHunter record 0xf58b20([[body +0x158] +0x298], i < 8) with +0x227 and not +0x225:
+  when |point - queued| < lim and angle +0x210 > hunter +0x2350 degrees, d = unit (point - position); a queued move
+  toward the point loses min(lim - |point - queued|, its part along d) along d, and the queued position moves back
+  along d by dt *
+  clamp(Approach(|v|, 0.5, 2, 2, dt) - back, 0, (lim - |point - position|) / dt), where v is (actorDelta +0x2d4 -
+  +0x3c4 - velocity +0x304) / +0x44c along d (only when |point - position| < lim and v . d <= 0) and back = -(move
+  along d) / dt when the move does not head toward the point. Lengths by the largest component.
 
 ## Move submit: vf25 0x350fb60 (after the states, before the job)
 

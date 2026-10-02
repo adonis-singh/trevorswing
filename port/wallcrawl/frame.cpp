@@ -63,16 +63,6 @@ void AimEnd(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
   w.ObjTarget(c);
 }
 
-float Approach(float cur, float tgt, float acc, float dec, float dt) {
-  const float sc = 0.0f <= cur ? 1.0f : -1.0f;
-  float st = tgt < 0.0f ? -1.0f : 0.0f;
-  st = 0.0f < tgt ? 1.0f : st;
-  const float s = st == 0.0f ? sc : st;
-  const float a = float(sf(cur) * s), b = float(sf(tgt) * s);
-  const float r = b > a ? fmin_sse(float(sf(acc) * dt + a), b) : fmax_sse(float(sf(a) - sf(dec) * dt), b);
-  return float(sf(r) * s);
-}
-
 float Speed(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
   const SpeedConfig& c = e.cfg;
   int32_t m = !(c.slowMag > d.mag) ? 0x18 : 0x17;

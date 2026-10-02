@@ -73,6 +73,16 @@ float MoveTowards(float a, float b, float rate, float dt) {
   return float((pos ? m : -m) + a);
 }
 
+float Approach(float cur, float tgt, float acc, float dec, float dt) {
+  const float sc = 0.0f <= cur ? 1.0f : -1.0f;
+  float st = tgt < 0.0f ? -1.0f : 0.0f;
+  st = 0.0f < tgt ? 1.0f : st;
+  const float s = st == 0.0f ? sc : st;
+  const sf a = sf(cur) * s, b = sf(tgt) * s;
+  const sf r = b > a ? fmin_sse(sf(acc) * dt + a, b) : fmax_sse(a - sf(dec) * dt, b);
+  return float(r * s);
+}
+
 Vec3 MoveTowardsV(const Vec3& a, const Vec3& b, float rate, float dt) {
   Vec3 d = b - a;
   sf l = Len(d);

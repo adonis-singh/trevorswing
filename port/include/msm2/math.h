@@ -188,6 +188,8 @@ XZ NormXZ_MaxZ0X(sf x, sf z);
 float Ramp(float x, float a, float b);
 // 0x3113c10: d = b-a; a + sign(d)*min(|d|, rate*dt), sign/abs by blend on 0 <= d.
 float MoveTowards(float a, float b, float rate, float dt);
+// 0x3113e30: moves cur toward tgt at acc (away from 0) or dec (toward 0) per second.
+float Approach(float cur, float tgt, float acc, float dec, float dt);
 // 0x3113f10: d = b-a; l = Len(d); k = (l != 0) ? min(rate*dt, l)/l : 0; returns d*k + a.
 Vec3 MoveTowardsV(const Vec3& a, const Vec3& b, float rate, float dt);
 // 0x3113120: f = crt_expf(c*dt); returns (1-f)*tgt + f*cur.

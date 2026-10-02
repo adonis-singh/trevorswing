@@ -2,6 +2,8 @@
 // processors").
 #include "msm2/ledge.h"
 #include "msm2/mover.h"
+#include "msm2/wallcorner.h"
+#include "msm2/wallcrawl_transitions.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -104,14 +106,33 @@ bool Moved(const Vec3& a, const Vec3& b, sf lim) {
   return fabs_bits(sf(a.x) - b.x) > lim || fabs_bits(sf(a.y) - b.y) > lim || fabs_bits(sf(a.z) - b.z) > lim;
 }
 
-}  // namespace
+// The processors' virtuals the shared steps call. vf14 on the request: empty (0x152ebc0) / 0x1531170.
+void Mask(const BodyProc&, BodyWorld&) {}
+void Mask(const BodyCrawl&, BodyWorld& w) { w.CrawlMask(); }
+// vf15 0x3524b00: the first hit, -1 without one.
+int Pick(const BodyProc&, BodyWorld& w, uint64_t r) { return r ? (w.HitCount(r) > 0 ? 0 : -1) : -1; }
+// vf15 0x15311a0: the hit of the lowest fraction below 1e30, the later one on ties and NaN.
+int Pick(const BodyCrawl&, BodyWorld& w, uint64_t r) {
+  if (!r) return -1;
+  sf best = FloatFromBits(0x7149f2ca);
+  int pick = -1;
+  for (int i = 0; i < w.HitCount(r); ++i)
+    if (!(sf(w.HitFraction(r, i)) > best)) best = w.HitFraction(r, i), pick = i;
+  return pick;
+}
+// vf12: 0x3522ba0 sorts the hits (MoveClosestFirst), 0x1531240 nothing.
+void Sort(const BodyProc&, BodyWorld& w, uint64_t r) { w.MoveClosestFirst(r); }
+void Sort(const BodyCrawl&, BodyWorld&, uint64_t) {}
 
-void BodyMorph(BodyProc& b, BodyWorld& w) {
+// 0x3526940: the capsule morph.
+template <class B>
+void Morph(B& b, BodyWorld& w) {
   BodyHistory& h = *w.History();
   if (h.frozen) return;
   MoverStandard& m = *w.Mover();
   const Capsule& c = m.capsule;
   w.BodyRequest(c.filter, c.filter2);
+  Mask(b, w);
   const bool bw = b.worldOffset, hw = h.worldOffset;
   Vec3 lowN = AddOffset(w, Add(EndLow(w, m), b.start), b.offset, bw);
   Vec3 highN = AddOffset(w, Add(EndHigh(w, m), b.start), b.offset, bw);
@@ -195,12 +216,7 @@ void BodyMorph(BodyProc& b, BodyWorld& w) {
   w.BodyRequestEnd();
 }
 
-namespace {
-
 bool Finite(float x) { return (__builtin_bit_cast(uint32_t, x) & 0x7f800000u) != 0x7f800000u; }
-
-// vf15 0x3524b00: the first hit, -1 without one.
-int PickHit(BodyWorld& w, uint64_t r) { return r ? (w.HitCount(r) > 0 ? 0 : -1) : -1; }
 
 // Length by the largest component: m * |v / m| (0 when m <= 0).
 sf ScaledLen(sf x, sf y, sf z) {
@@ -221,9 +237,9 @@ V3s ScaledNorm(sf x, sf y, sf z) {
   return {a * r, b * r, c * r};
 }
 
-}  // namespace
-
-void BodyIssue(BodyProc& b, bool async, BodyWorld& w) {
+// vf16 0x3524b30.
+template <class B>
+void Issue(B& b, bool async, BodyWorld& w) {
   MoverStandard& m = *w.Mover();
   sf fx = kZero, fy = kZero, fz = 1.0f;
   Vec3 row;
@@ -237,6 +253,7 @@ void BodyIssue(BodyProc& b, bool async, BodyWorld& w) {
     return;
   const Capsule& c = m.capsule;
   w.BodyRequest(c.filter, c.filter2);
+  Mask(b, w);
   sf dz = sf(b.target.z) - b.start.z, dy = sf(b.target.y) - b.start.y, dx = sf(b.target.x) - b.start.x;
   const sf ux = m.up.x, uy = m.up.y, uz = m.up.z;
   if ((m.flags & 3) == 0) {
@@ -258,7 +275,7 @@ void BodyIssue(BodyProc& b, bool async, BodyWorld& w) {
         const Vec3 from = V3(ox + b.target.x, oy + b.target.y, sf(b.target.z) + oz);
         const Vec3 to = V3(sf(b.target.x) - ox, sf(b.target.y) - oy, sf(b.target.z) - oz);
         const uint64_t r = w.Ray(from, to);
-        const int hi = PickHit(w, r);
+        const int hi = Pick(b, w, r);
         if (hi != -1) {
           const Vec3 n = w.HitNormal(r, hi);
           if (Finite(n.x) && Finite(n.y) && Finite(n.z)) {
@@ -360,7 +377,9 @@ void BodyIssue(BodyProc& b, bool async, BodyWorld& w) {
   w.BodyRequestEnd();
 }
 
-void BodyBegin(BodyProc& b, bool async, BodyWorld& w) {
+// vf10 0x35235b0.
+template <class B>
+void Begin(B& b, bool async, BodyWorld& w) {
   MoverStandard& m = *w.Mover();
   b.start = m.position;
   b.target = m.queued;
@@ -370,13 +389,11 @@ void BodyBegin(BodyProc& b, bool async, BodyWorld& w) {
   b.hasOffset = !(b.offset.x == 0.0f && b.offset.y == 0.0f && b.offset.z == 0.0f);
   const bool off = w.MoverIsStandard() && (m.bodyOff || (m.flags2 >> 29 & 1));
   b.delta = {0.0f, 0.0f, 0.0f};
-  if (!(m.flags >> 26 & 1) && !off && (m.flags & 0x2000003) == 0x2000000) BodyMorph(b, w);
+  if (!(m.flags >> 26 & 1) && !off && (m.flags & 0x2000003) == 0x2000000) Morph(b, w);
   m.flags &= ~0x4000000u;
   BodyIssue(b, async, w);
   b.pending = 1;
 }
-
-namespace {
 
 // vf11's skins and advance threshold (.data 0xa1911ac / 0xa1911b0 / 0xa1911b4) and the facing limit .data 0xc22c070;
 // nothing in the exe writes them.
@@ -384,17 +401,17 @@ const sf kSkin = FloatFromBits(0x3b449ba6), kSkinE0 = FloatFromBits(0x3b03126f);
 const sf kAdvanceMin = FloatFromBits(0x3b03126f);
 const sf kFacingLimit = 0.0f;
 
-// 0x3523060: hit 0 into the mover's contact record; `push` adds to the summed push.
-void Contact(BodyWorld& w, MoverStandard& m, uint64_t r, const V3s* push) {
+// 0x3523060: hit i into the mover's contact record; `push` adds to the summed push.
+void Contact(BodyWorld& w, MoverStandard& m, uint64_t r, int i, const V3s* push) {
   m.f1a8 = 1;
-  m.contact160 = w.HitPos(r, 0);
-  m.contact16c = w.HitNormal(r, 0);
-  m.contactFlags = w.HitFlags(r, 0);
-  m.contact188 = w.Hit38(r, 0);
-  m.contactMaterial = uint32_t(w.HitMaterial(r, 0));
-  m.contactValue = w.HitValue(r, 0);
-  m.contactEntity = w.HitEntity(r, 0);
-  if (m.contactEntity) w.PushEntity(r, 0);
+  m.contact160 = w.HitPos(r, i);
+  m.contact16c = w.HitNormal(r, i);
+  m.contactFlags = w.HitFlags(r, i);
+  m.contact188 = w.Hit38(r, i);
+  m.contactMaterial = uint32_t(w.HitMaterial(r, i));
+  m.contactValue = w.HitValue(r, i);
+  m.contactEntity = w.HitEntity(r, i);
+  if (m.contactEntity) w.PushEntity(r, i);
   if (push)
     m.contact178 = V3(sf(m.contact178.x) + push->x, push->y + sf(m.contact178.y), push->z + sf(m.contact178.z));
 }
@@ -441,19 +458,20 @@ void TargetEnds(const BodyProc& b, BodyWorld& w, MoverStandard& m) {
   m.bodyHigh = m.flags & 0x200 ? m.bodyLow : AddOffset(w, Add(EndHigh(w, m), m.target), b.offset, b.worldOffset);
 }
 
-}  // namespace
-
-bool BodySlide(BodyProc& b, float dt, BodyWorld& w) {
+// vf11 0x3523740.
+template <class B>
+bool Slide(B& b, float dt, BodyWorld& w) {
   MoverStandard& m = *w.Mover();
   const Capsule& c = m.capsule;
   const Vec3 surface = m.pubSurfaceNormal;
   const uint64_t r = w.Ready(b.castHandle) ? w.AsyncResult(b.castHandle) : b.castResult;
-  const bool hit = PickHit(w, r) != -1;
-  if (hit) w.MoveClosestFirst(r);
+  const int hi = Pick(b, w, r);
+  const bool hit = hi != -1;
+  if (hit) Sort(b, w, r);
   const sf ux = m.up.x, uy = m.up.y, uz = m.up.z;
   bool done = (m.flags & 3) != 0;
   if (hit && (m.flags >> 22 & 1)) {
-    const Vec3 n = w.HitNormal(r, 0);
+    const Vec3 n = w.HitNormal(r, hi);
     if (-((ux * n.x + uy * n.y) + uz * n.z) > kFacingLimit) done = true;
   }
   BodyHistory& h = *w.History();
@@ -472,7 +490,7 @@ bool BodySlide(BodyProc& b, float dt, BodyWorld& w) {
   const Vec3 startO = AddOffset(w, b.start, b.offset, bw);
 
   // The hit normal and its part across up.
-  const Vec3 n = Norm(w.HitNormal(r, 0));
+  const Vec3 n = Norm(w.HitNormal(r, hi));
   const sf dn = (ux * n.x + uy * n.y) + uz * n.z;
   const sf hy = sf(n.y) - uy * dn, hx = sf(n.x) - ux * dn, hz = sf(n.z) - uz * dn;
   const sf hm = fmax_sse(fabs_bits(hx), fmax_sse(fabs_bits(hz), fabs_bits(hy)));
@@ -493,12 +511,12 @@ bool BodySlide(BodyProc& b, float dt, BodyWorld& w) {
   const sf ms = sqrt_ss((qx * qx + qy * qy) + qz * qz);
   const sf mlen = kZero < mm ? mm * ms : kZero;
 
-  sf f = w.HitFraction(r, 0);
-  f = f >= sf(0.0001f) ? sf(w.HitFraction(r, 0)) : kZero;
+  sf f = w.HitFraction(r, hi);
+  f = f >= sf(0.0001f) ? sf(w.HitFraction(r, hi)) : kZero;
   const sf fl = f * mlen;
   const uint32_t e0 = m.flags & 0xe0;
   const sf skin = e0 == 0 ? kSkin : kSkinE0;
-  const Vec3 p = w.HitPos(r, 0);
+  const Vec3 p = w.HitPos(r, hi);
   V3s adv = {kZero, kZero, kZero}, push = {kZero, kZero, kZero};
   if (fl >= kAdvanceMin) {
     const sf a = fl - skin;
@@ -549,7 +567,7 @@ bool BodySlide(BodyProc& b, float dt, BodyWorld& w) {
 
   // Away from the hit across up at +0x7c.
   if (!(sf(0.0001f) >= c.pushSpeed)) {
-    const Vec3 q = w.HitPos(r, 0);
+    const Vec3 q = w.HitPos(r, hi);
     const sf dx = sf(m.position.x) - q.x, dy = sf(m.position.y) - q.y, dz = sf(m.position.z) - q.z;
     const sf k = (ux * dx + uy * dy) + uz * dz;
     const sf ax = dx - k * ux, ay = dy - k * uy, az = dz - k * uz;
@@ -566,13 +584,13 @@ bool BodySlide(BodyProc& b, float dt, BodyWorld& w) {
     h.last = SubOffset(w, V3(ns), b.offset, bw);
     m.target = h.last;
     m.contact178 = {0.0f, 0.0f, 0.0f};
-    Contact(w, m, r, nullptr);
+    Contact(w, m, r, hi, nullptr);
     TargetEnds(b, w, m);
     return false;
   }
   b.target = SubOffset(w, V3(ns.x + rx, ns.y + ry, ns.z + rz), b.offset, bw);
   b.start = SubOffset(w, V3(ns), b.offset, bw);
-  Contact(w, m, r, &push);
+  Contact(w, m, r, hi, &push);
   if (stopped || b.steps >= c.rounds) return finish(b.start);
   if (w.MoverIsStandard() && w.Resolver() && !(m.flags & 0x800003)) {
     Vec3 off = {0.0f, 0.0f, 0.0f};
@@ -591,7 +609,9 @@ bool BodySlide(BodyProc& b, float dt, BodyWorld& w) {
   return true;
 }
 
-void BodyCollect(BodyProc& b, float dt, BodyWorld& w) {
+// vf13 0x3524970.
+template <class B>
+void Collect(B& b, float dt, BodyWorld& w) {
   if (!b.pending) {
     b.castResult = 0;
     return;
@@ -616,5 +636,186 @@ void BodyCollect(BodyProc& b, float dt, BodyWorld& w) {
   b.pending = 0;
   b.castResult = 0;
 }
+
+// 0x15315b0: the crawl shape.
+const float* Shape(BodyCrawl& b, const Vec3& up, BodyWorld& w) {
+  if (b.crawlFlags & 4) return b.shapes[4];
+  if (b.crawlFlags & 2) return b.shapes[3];
+  if (w.ActorQuery()) return b.shapes[0];
+  return wallcrawl::Across(up, {0.0f, 1.0f, 0.0f}) ? b.shapes[1] : b.shapes[2];
+}
+
+// 0x15314d0: the shape blended from `from` while the timer is nonzero (a NaN timer counts as zero); the offset is
+// left as it was.
+const float* Blend(BodyCrawl& b, const Vec3& up, BodyWorld& w) {
+  const sf one = 1.0f;
+  const sf k = one - fmin_sse(fmax_sse(sf(b.timer) + b.timer, kZero), one);
+  const float* s = Shape(b, up, w);
+  if (!(b.timer < 0.0f || b.timer > 0.0f)) return s;
+  b.blend[2] = float((sf(s[2]) - b.from[2]) * k + b.from[2]);
+  b.blend[0] = float((sf(s[0]) - b.from[0]) * k + b.from[0]);
+  b.blend[1] = float((sf(s[1]) - b.from[1]) * k + b.from[1]);
+  return b.blend;
+}
+
+// 0x15317d0: the queued position pulled back toward the corners.
+void CornerPull(BodyCrawl& b, BodyWorld& w) {
+  MoverStandard& m = *w.Mover();
+  if (!(b.crawlFlags & 1) || (m.flags & 3)) return;
+  const sf eps = 0.001f;
+  if (!(fabs_bits(sf(m.queued.x) - m.position.x) > eps || fabs_bits(sf(m.queued.y) - m.position.y) > eps ||
+        fabs_bits(sf(m.queued.z) - m.position.z) > eps))
+    return;
+  const sf dt = w.FrameDt();
+  const sf lim = (sf(0.75f) * sf(0.9f)) / sf(Cos(FloatFromBits(0x3ec90fdb)));  // .data 0x99c187c; 22.5 deg
+  const sf one = 1.0f;
+  for (int i = 0; i < 8; ++i) {
+    const wallcorner::Record& e = w.CornerRecord(i);
+    if (!e.valid || e.sameSide) continue;
+    const Vec3& P = m.position;
+    const Vec3& Q = m.queued;
+    const sf qx = sf(e.point.x) - Q.x, px = sf(e.point.x) - P.x, py = sf(e.point.y) - P.y;
+    const sf pz = sf(e.point.z) - P.z, qy = sf(e.point.y) - Q.y, qz = sf(e.point.z) - Q.z;
+    sf my = sf(Q.y) - P.y, mx = sf(Q.x) - P.x, mz = sf(Q.z) - P.z;
+    const sf pyz = fmax_sse(fabs_bits(pz), fabs_bits(py));
+    const sf pm = fmax_sse(fabs_bits(px), pyz);
+    const sf nx = px / pm, ny = py / pm, nz = pz / pm;
+    const sf ps = sqrt_ss((ny * ny + nx * nx) + nz * nz);
+    const sf distP = kZero < pm ? ps * pm : kZero;
+    const sf qm = fmax_sse(fmax_sse(fabs_bits(qz), fabs_bits(qy)), fabs_bits(qx));
+    const sf kq = one / qm;
+    const sf ay = qy * kq, az = qz * kq, ax = qx * kq;
+    const sf distQ = kZero < qm ? sqrt_ss((ay * ay + ax * ax) + az * az) * qm : kZero;
+    if (distQ >= lim) continue;
+    if (sf(w.CornerMaxAngle()) * FloatFromBits(0x3c8efa35) >= e.angle) continue;
+    sf dx = px, dy = py, dz = pz;
+    if (pm > kZero) {
+      const sf k = one / ps;
+      dx = k * nx, dy = k * ny, dz = k * nz;
+    }
+    const sf q = (dx * dx + dy * dy) + dz * dz;
+    const sf iq = one / q;
+    const bool tiny = !(kTiny < fabs_bits(q));
+    const sf proj = tiny ? kZero : ((mx * dx + my * dy) + mz * dz) * iq;
+    const sf along = ((dy * proj) * dy + (proj * dx) * dx) + (dz * proj) * dz;
+    const sf idt = one / dt;
+    const sf cap = fmax_sse((lim - distP) * idt, kZero);
+    sf back = kZero;
+    if (along > kZero) {
+      const sf cut = fmin_sse(lim - distQ, along);
+      mx = mx - cut * dx, mz = mz - cut * dz, my = my - dy * cut;
+    } else {
+      back = -(idt * along);
+    }
+    const sf pt = m.pubMoveTime;
+    const sf ip = kZero < pt ? one / pt : kZero;
+    const sf vx0 = (sf(m.actorDelta.x) - m.pub178.x) - m.velocity.x;
+    const sf vy0 = (sf(m.actorDelta.y) - m.pub178.y) - m.velocity.y;
+    const sf vz0 = (sf(m.actorDelta.z) - m.pub178.z) - m.velocity.z;
+    const sf u = tiny ? kZero : (((vy0 * ip) * dy + (vx0 * ip) * dx) + (vz0 * ip) * dz) * iq;
+    const sf vx = u * dx, vy = dy * u, vz = u * dz;
+    sf speed = kZero;
+    if (!(distP >= lim) && !((vx * dx + dy * vy) + vz * dz > kZero)) {
+      const sf vm = fmax_sse(fmax_sse(fabs_bits(vz), fabs_bits(vy)), fabs_bits(vx));
+      const sf k = one / vm;
+      const sf a = k * vy, c = k * vz, bx = k * vx;
+      const sf len = kZero < vm ? sqrt_ss((a * a + bx * bx) + c * c) * vm : kZero;
+      speed = Approach(float(len), 0.5f, 2.0f, 2.0f, float(dt));
+    }
+    const sf s = fmin_sse(fmax_sse(speed - back, kZero), cap) * dt;
+    m.queued.y = float((my - dy * s) + P.y);
+    m.queued.z = float((mz - dz * s) + P.z);
+    m.queued.x = float((mx - s * dx) + P.x);
+  }
+}
+
+}  // namespace
+
+void BodyBegin(BodyProc& b, bool async, BodyWorld& w) { Begin(b, async, w); }
+void BodyIssue(BodyProc& b, bool async, BodyWorld& w) { Issue(b, async, w); }
+bool BodySlide(BodyProc& b, float dt, BodyWorld& w) { return Slide(b, dt, w); }
+void BodyCollect(BodyProc& b, float dt, BodyWorld& w) { Collect(b, dt, w); }
+
+void BodyBegin(BodyCrawl& b, bool async, BodyWorld& w) {
+  CornerPull(b, w);
+  Begin(b, async, w);
+}
+
+void BodyIssue(BodyCrawl& b, bool async, BodyWorld& w) {
+  MoverStandard& m = *w.Mover();
+  Capsule& c = m.capsule;
+  if (async) {
+    b.savedHigh = c.highHeight, b.savedLow = c.lowHeight, b.savedRadius = c.radius;
+  } else {
+    c.highHeight = b.savedHigh, c.lowHeight = b.savedLow, c.radius = b.savedRadius;
+  }
+  w.CrawlRequest(c.filter);
+  w.CrawlMask();
+  const Vec3 move = V3(sf(b.target.x) - b.start.x, sf(b.target.y) - b.start.y, sf(b.target.z) - b.start.z);
+  const Vec3 low = Add(EndLow(w, m), b.start);
+  const Vec3 up = m.up;
+  const float* blend = Blend(b, up, w);
+  const float* shape = Shape(b, up, w);
+  if (blend == shape) blend = nullptr;
+  sf fx = kZero, fy = kZero, fz = kZero;  // .data 0xa0199a0, zero; nothing writes it
+  Vec3 row;
+  float scale;
+  if (w.ActorForward(&row, &scale)) {
+    const sf k = sf(scale) > kZero ? sf(1.0f) / scale : kZero;
+    fz = k * row.z, fy = k * row.y, fx = k * row.x;
+  }
+  // The capsule from a, the low end plus the shape's offset along the forward, to `high - low` along up.
+  auto cast = [&](const float* s, const Vec3& a, uint32_t& handle) -> uint64_t {
+    const sf d = sf(s[1]) - s[0];
+    const Vec3 e = V3(d * up.x + a.x, sf(a.y) + d * up.y, sf(a.z) + d * up.z);
+    if (async) {
+      handle = w.IssueCrawlCast(a, e, s[2], move);
+      return 0;
+    }
+    handle = 0xffff;
+    return w.CrawlCast(a, e, s[2], move);
+  };
+  const sf o = shape[3];
+  b.crawlResult[0] = cast(shape, V3(fx * o + low.x, fy * o + low.y, fz * o + low.z), b.crawlHandle[0]);
+  if (blend) {
+    const sf ob = blend[3];
+    b.crawlResult[1] = cast(blend, V3(ob * fx + low.x, ob * fy + low.y, fz * ob + low.z), b.crawlHandle[1]);
+  } else {
+    b.crawlHandle[1] = 0xffff;
+    b.crawlResult[1] = 0;
+  }
+  Issue(b, async, w);
+  w.BodyRequestEnd();
+}
+
+bool BodySlide(BodyCrawl& b, float dt, BodyWorld& w) {
+  MoverStandard& m = *w.Mover();
+  uint64_t r1 = b.crawlResult[0], r2 = b.crawlResult[1];
+  if (w.Ready(b.crawlHandle[0])) {
+    r1 = w.Result(b.crawlHandle[0]);
+    r2 = w.Result(b.crawlHandle[1]);
+  }
+  uint64_t r = r1;
+  if (!(kZero >= sf(b.timer))) {
+    if (!r1) b.timer = 0.0f;
+    r = r1 ? r2 : 0;
+  }
+  Capsule& c = m.capsule;
+  if (!r) {
+    b.castHandle = 0xffff, b.castResult = 0;
+  } else if (Pick(b, w, r) != -1) {
+    b.castHandle = 0xffff, b.castResult = r;
+    const float* s = Blend(b, m.up, w);
+    const sf rad = c.radius;
+    c.highHeight = float(rad + c.highHeight);
+    c.lowHeight = float(sf(c.lowHeight) - rad);
+    c.radius = s[2];
+  }
+  const bool more = Slide(b, dt, w);
+  c.lowHeight = b.savedLow, c.highHeight = b.savedHigh, c.radius = b.savedRadius;
+  return more;
+}
+
+void BodyCollect(BodyCrawl& b, float dt, BodyWorld& w) { Collect(b, dt, w); }
 
 }  // namespace msm2::mover

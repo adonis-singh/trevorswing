@@ -517,3 +517,22 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   dx^2 + dy^2); 0x3526940's sphere centre x is lowO.x + highO.x (y, z the other way). Both only change NaN payloads.
   .data 0xc22c070 (facing limit) and 0xa1911ac..b4 (skins 0.003 / 0.002, advance 0.002) have no writers.
 - mover_oracle 200,000 still 0.
+
+## 10-02 06:45 body processor: the wall crawl body (MoveProcessorBodyWallCrawl) ported
+
+- port/mover/body.cpp: the standard vf10/vf16/vf11/vf13 are templates over the processor; the crawl's virtuals
+  (vf15 pick, vf12 sort, vf14 request mask, vf16, vf11) are overloads. BodyCrawl (mover.h, +0xd0..+0x178): shapes,
+  blend, crawl handles/results, timer, saved capsule, flags. Ported: corner pull 0x15317d0 (vf10), crawl casts vf16
+  0x1530cd0 (own request, picked + blended shape), vf11 0x1530b70 (crawl result replaces the cast, capsule radius
+  swap and restore), vf15 0x15311a0 (lowest fraction), 0x15315b0 / 0x15314d0 / 0x35260a0. The slide now reads the
+  picked hit index everywhere (the standard pick is 0 after its sort). BodyWorld: CrawlMask, CrawlRequest,
+  CrawlCast / IssueCrawlCast (0x2c008f0 / 0x2c00890), ActorQuery (0x14541f0), CornerRecord / CornerMaxAngle,
+  FrameDt; BodyRequest no longer stands for vf14 (the standard one is empty). Approach (0x3113e30) moved from
+  wallcrawl to math (web_wings has a second copy, MoveTowardsUpDown).
+- tests/mover/body_oracle: one case in four on the crawl vtable (vf10 0x1530b40, the shared vf13), corner records
+  and hunter, the crawl casts and results patched. 200,000 cases on seeds 1 / 7 / 11: ~50,000 crawl cases,
+  ~117,000 crawl casts, ~6,800 corner pulls each, 0 mismatches (standard counts as before). Mutations: 31/35
+  caught (two only at 200k: NaN timer, timer sign; the angle boundary after adding exact-limit angles); the rest are
+  three NaN operand orders and one equivalent (a NaN distance makes the pull's cap 0 either way).
+- Found: .data 0xa0199a0 (the crawl's default forward) and 0x99c187c (0.75) are only read; my ripscan.py had been
+  decoding real references from the wrong start byte (now tries the longest prefix first).

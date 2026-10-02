@@ -358,8 +358,6 @@ void Clip(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w);
 void Displace(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w);
 // 0x13ed940: speed mode with a 0.1 s delay to drop to a lower mode; speed for the stick magnitude.
 float Speed(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w);
-// 0x3113e30: moves cur toward tgt at acc (away from 0) or dec (toward 0) per second.
-float Approach(float cur, float tgt, float acc, float dec, float dt);
 
 // Phase B step 0x13dca40 (Move's batch B 0x13ed1e0): state callback, vf23 0x13dc3f0 (wall = entity matrix,
 // base = its inverse), every 0.1 s (or in the first frame) the look message (look, stickMag), the look
