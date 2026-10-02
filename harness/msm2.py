@@ -700,7 +700,6 @@ def main():
         save_game(args[0])
     elif cmd == "record":
         import argparse
-        ap = argparse.ArgumentParser(prog="msm2.py record")
         import json
         ap = argparse.ArgumentParser(prog="msm2.py record")
         ap.add_argument("session")
