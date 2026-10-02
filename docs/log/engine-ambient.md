@@ -338,3 +338,16 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
 - Agent processes run in swarm.slice on CPUs 8-15,24-31 (probe: process mask 0xff00ff00); gamescope and the games
   get 0-31, so the host's process mask is 0xffffffff, to confirm with the watcher on the next GTA launch
   (data/scratch/engine-ambient/cmdline: argv, environ, affinity).
+- 10-02 evening, boot to game init: the watcher could not work (Wine rewrites /proc cmdline; the game process is
+  named -nobattleye). Read instead from the hook's dump_memory files (ew_memory.bin, veh-drive-19/memory.bin) with
+  gta_memory.py: argc 5, argv `-nobattleye -noBE -nobattleye -scOfflineOnly -rglLanguage=en-US`, affinity
+  [0x286b7c0] 0xffffffff, version 0x486000d/0x10000, [0x2e1dc38] -> "en-US" (so 0x12f440 never asks the locale).
+- `--taken RVA` lifts what the function at RVA takes with lea, not RVA: the wrapper 0x138660 needed --taken 138370.
+- A --stop deep in a callee breaks the caller's return check (rsp not restored): the main thread now ends with
+  `--site '1003f3=hostGameLoop(g[4])'` (throws to boot(), which runs game init on that rsp).
+- cpuid: 0x119d00 walks every extended leaf up to 0x80000028 with ECX = "cAMD"; table captured on CPU 8 (APIC 0x10),
+  subleaf-specific for 0x8000001d/20/26. GetConsoleWindow 0 for a GUI exe (mingw -mwindows probe).
+- Error code files: no BOM, CRLF, BMP only; hosted as whole-file UTF-8 streams (fgetws, wcstok_s, wcstombs ASCII).
+- Game init creates C:\users\steamuser\Documents\Rockstar Games\GTAV Enhanced\ prefix by prefix: hostPath now maps
+  C:\users to cache/files/users (steamuser/AppData/Local, steamuser/Documents).
+- Indirect targets added: exit file slot 0 0x1ff0, startup hook 0x1f00, packfile vtable 0x2488e90, zlib zcalloc/zcfree.
