@@ -87,6 +87,7 @@ void LedgeCrestProcEnter(LedgeCrestProc& p, const uint8_t (&td)[0x54], const Mat
   p.time = p.vy / p.g;
   const float t = LedgeCrestTimeToEnd(p, LedgeCrestEnd(p, w), Pos(hero));
   p.rate = p.t_reach / t;
+  w.Request(p.anim);
   w.ClipRate(p.rate);
 }
 

@@ -48,6 +48,7 @@ struct Ledges : zip::LedgeCrestWorld {
   bool Clip(uint32_t) override { __builtin_trap(); }
   float ClipRange(uint32_t) override { __builtin_trap(); }
   float ClipDuration() override { __builtin_trap(); }
+  void Request(uint32_t) override { __builtin_trap(); }
   void ClipRate(float) override { __builtin_trap(); }
 };
 

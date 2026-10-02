@@ -8,30 +8,19 @@ namespace msm2host {
 namespace {
 
 constexpr const char* kClassDict = "trevorswing@class";
-constexpr const char* kDicts[] = {kClassDict, "trevorswing@zip", "trevorswing@land"};
+constexpr const char* kDicts[] = {kClassDict, "trevorswing@land"};
 constexpr float kBlend = 0.25f;   // one-shots
 constexpr float kRegrid = 0.1f;   // crossfade when the graph's variables move into another grid triangle
 
-struct Clip {
-    const char* dict;
-    const char* clip;
-};
-
-// One-shot started when the traversal enters `m` (the states that do not request their class on the graph).
-const Clip* entryClip(Move m) {
-    static const Clip zip{"trevorswing@zip", "web_zip_fwd"};
-    return m == Move::Zip ? &zip : nullptr;
-}
-
 // The moves whose ported states request their classes on the hero graph's layer 0: the swing, the Jump and Fall
 // states of the air driver (SwingAnim::airEnter), the point launch (HostLaunch), the wall run (HostWallRun) and
-// the wall crawl (HostWallCrawl), the sprint mount (HostSprintMount), the perch (HostBeam) and the ledge grab
-// (HostScaledLedge, HostLedgeVault).
+// the wall crawl (HostWallCrawl), the sprint mount (HostSprintMount), the perch (HostBeam), the ledge grab
+// (HostScaledLedge, HostLedgeVault), the web zip (HostZip) and the ledge crest (HostLedgeCrest).
 bool onGraph(Move m) {
     return m == Move::Swing || m == Move::Jump || m == Move::Fall || m == Move::SwingRelease ||
-           m == Move::SwingJump || m == Move::LaunchAir || m == Move::LaunchPull || m == Move::WallRun ||
-           m == Move::WallCrawl || m == Move::SprintMount || m == Move::Perch || m == Move::ScaledLedge ||
-           m == Move::LedgeVault;
+           m == Move::SwingJump || m == Move::Zip || m == Move::LedgeCrest || m == Move::LaunchAir ||
+           m == Move::LaunchPull || m == Move::WallRun || m == Move::WallCrawl || m == Move::SprintMount ||
+           m == Move::Perch || m == Move::ScaledLedge || m == Move::LedgeVault;
 }
 
 }  // namespace
@@ -60,8 +49,6 @@ void AnimDriver::playBlend(const ClipPlay& c, float blend) {
 }
 
 void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
-    bool entered = a.move != move_;
-    move_ = a.move;
     if (onGraph(a.move)) {
         const ClipPlay top = swing.current();
         bool sameClips = clip_ == blendClips_[0].c_str() && top.clips[0] == blendClips_[0] &&
@@ -76,20 +63,16 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
         return;
     }
     handle_ = 0;
-    if (!entered) return;
-    if (const Clip* c = entryClip(a.move)) play(c->dict, c->clip, kBlend, kAnimHoldLast);
 }
 
 void AnimDriver::land() {
     play("trevorswing@land", "land_tocrouch", kBlend, 0);
-    move_ = Move::Fall;
     handle_ = 0;
 }
 
 void AnimDriver::stop() {
     if (clip_) sink_.stop(kBlend);
     dict_ = clip_ = nullptr;
-    move_ = Move::Fall;
     handle_ = 0;
 }
 

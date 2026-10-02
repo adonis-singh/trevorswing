@@ -39,6 +39,11 @@ namespace tslp {
 class LedgeWorld;
 }
 
+namespace msm2::animgraph {
+class Graph;
+struct Instance;
+}
+
 namespace msm2host {
 
 struct ZipTuning;
@@ -300,6 +305,8 @@ public:
     const msm2::zip::ZipEntry* entry() const;
     // 0x1161fd0: the re-zip count (manager +0x50 + +0x4c + +0x48), read by the air states' motion.
     uint32_t speedStacks() const;
+    // SwingAnim::heroGraph() of the constructor's anim.
+    msm2::animgraph::Graph& heroGraph();
 
 private:
     struct Impl;
@@ -307,13 +314,13 @@ private:
 };
 
 // The host side of HeroStateLedgeCrest: Ledge() resolves the perch record handle the td names (td +0x24, t +0x2c,
-// flag +0x30) to the ledge point and direction 0xfa5300 returns; Clip() false without an animation graph (MSM2's
-// defaults then; the clip only sets the clip rate); RequestJump() starts the air states' HeroStateJump (type 0x2c).
+// flag +0x30) to the ledge point and direction 0xfa5300 returns; the clip calls go to the hero graph; RequestJump()
+// starts the air states' HeroStateJump (type 0x2c).
 class LedgeCrestHost : public msm2::zip::LedgeCrestWorld, public msm2::zip::LedgeCrestCheckWorld {};
 
 // The CrestHost and LedgeCrestHost answers that come from the targeting and the LS LedgePaths; the host's state
 // machine adds the hero side (SwingHeld, LedgeCrest, PointLaunch, RequestJump). An LS path handle is its own
-// entity handle. No animation graph on this path: Clip() is false, so the ledge crest runs on MSM2's defaults.
+// entity handle. The clip calls run on HostZip::heroGraph().
 class ZipCrestLedges : public CrestHost, public LedgeCrestHost {
 public:
     ZipCrestLedges(HostZip& zip, ZipLedgeWorld& ledges);
@@ -323,14 +330,18 @@ public:
     uint64_t EntityHandle(uint64_t h) override;
     // LedgeRef_Build 0xfa5300(&out, handle, t, flag, 0): point +0x04 and side +0x10.
     msm2::zip::LedgeRef Ledge(const uint32_t handle[2], float t, bool flag) override;
+    // 0x28ce180 + 0x28b6720: a fresh instance of the class (Graph::Probe, which lives until the next Advance).
     bool Clip(uint32_t anim) override;
+    // 0x3257000 = 0x28d7820 over the probe: the first event of the payload type, its time; -1 without one.
     float ClipRange(uint32_t hash) override;
     float ClipDuration() override;
+    void Request(uint32_t anim) override;
     void ClipRate(float rate) override;
 
 private:
     HostZip& zip_;
     ZipLedgeWorld& ledges_;
+    const msm2::animgraph::Instance* probe_ = nullptr;  // the last Clip()
 };
 
 // HeroStateLedgeCrest. Frame order (state machine, then batch): check(), and motion() while it returns false.

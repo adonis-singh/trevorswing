@@ -2,7 +2,7 @@
 // AutoLaunchSling CheckTransitions request (zip_crest.h, zip.h LedgeCrestTD). A jump-base state: the processor
 // rises on a ballistic arc to a point above the ledge while pushing toward it, the clip is time-scaled to arrive
 // with it, and the driver hands over to HeroStateJump once the arc is done. RE notes: docs/re/webzip.md section 1.3.
-// Not ported: the animation side (clip request, clip event callbacks 0x1216fc0, hand IK 0x1216670 tail) and the
+// Not ported: the clip event callbacks 0x1216fc0, the hand IK (0x1216670 tail) and the
 // camera calls of the driver OnEnter/OnExit ([cache+0x108] +0x80/+0x84, 0xf74520, 0xf73920).
 #pragma once
 #include <cstddef>
@@ -64,6 +64,7 @@ struct LedgeCrestWorld {
   // EntityConfig_Range 0x3257000(actor, clip, hash): an event time of the clip, negative without the event.
   virtual float ClipRange(uint32_t hash) = 0;
   virtual float ClipDuration() = 0;  // clip entity +0x400
+  virtual void Request(uint32_t anim) = 0;  // 0x28c7080(graph, &h, anim, 0, -1, 0): layer 0 at the default blend
   virtual void ClipRate(float rate) = 0;  // 0x28ce590(graph, rate, 0)
 };
 

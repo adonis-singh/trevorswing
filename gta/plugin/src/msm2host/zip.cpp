@@ -708,6 +708,8 @@ const z::WebZipProc& HostZip::processor() const { return m_->p; }
 const z::ZipEntry* HostZip::entry() const { return m_->entry.valid ? &m_->entry : nullptr; }
 uint32_t HostZip::speedStacks() const { return m_->mgr.c50 + m_->mgr.c4c + m_->mgr.c48; }
 
+msm2::animgraph::Graph& HostZip::heroGraph() { return m_->anim->heroGraph(); }
+
 void HostLedgeCrest::enter(const uint8_t (&td)[0x54], const Mat4& hero, LedgeCrestHost& h) {
     p_ = {};
     d_ = {};
@@ -754,9 +756,20 @@ z::LedgeRef ZipCrestLedges::Ledge(const uint32_t handle[2], float t, bool flag) 
     return {e.point, e.side};
 }
 
-bool ZipCrestLedges::Clip(uint32_t) { return false; }
-float ZipCrestLedges::ClipRange(uint32_t) { throw std::logic_error("ClipRange without a clip"); }
-float ZipCrestLedges::ClipDuration() { throw std::logic_error("ClipDuration without a clip"); }
-void ZipCrestLedges::ClipRate(float) {}
+bool ZipCrestLedges::Clip(uint32_t anim) {
+    probe_ = &zip_.heroGraph().Probe(anim);
+    return true;
+}
+
+float ZipCrestLedges::ClipRange(uint32_t hash) {
+    const auto e = zip_.heroGraph().FirstEvent(*probe_, hash);
+    return e ? e->time : -1.0f;
+}
+
+float ZipCrestLedges::ClipDuration() { return probe_->duration; }
+
+void ZipCrestLedges::Request(uint32_t anim) { zip_.heroGraph().Request(anim, -1.0f); }
+
+void ZipCrestLedges::ClipRate(float rate) { zip_.heroGraph().SetRate(rate, 0); }
 
 }  // namespace msm2host

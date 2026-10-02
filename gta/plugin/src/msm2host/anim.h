@@ -62,7 +62,6 @@ private:
     const char* clip_ = nullptr;
     std::string blendClips_[3];  // the graph blend playing; clip_ points at the first
     float blendWeights_[3] = {};
-    Move move_ = Move::Fall;
     uint32_t handle_ = 0;  // graph instance playing (swing)
     int plays_ = 0;
 };

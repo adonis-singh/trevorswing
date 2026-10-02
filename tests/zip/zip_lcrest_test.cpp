@@ -1,5 +1,5 @@
 // HeroStateLedgeCrest (port/zip/ledge_crest.cpp) against the lc_* hooks of zip.spec: processor OnEnter 0x12161a0
-// (post-state, ledge reference and clip event reads), batch motion 0x12171e0 (displacement and facing passed to
+// (post-state, ledge reference, clip event reads and the class request anim_request returning to 0x12164be), batch motion 0x12171e0 (displacement and facing passed to
 // MoverStandard_Move, post-state), driver OnEnter 0x1217830, CheckTransitions 0x12178f0 (result, Jump request,
 // driver state at the next driver call) and the OnExit release blend 0x1217a50.
 #include <map>
@@ -19,8 +19,8 @@ struct World : LedgeCrestWorld, LedgeCrestCheckWorld {
   const ts::Recording& rec;
   ts::Checker& chk;
   uint64_t frame;
-  std::vector<const ts::Call*> ledge, range, request;
-  size_t li = 0, ri = 0, qi = 0, rates = 0;
+  std::vector<const ts::Call*> ledge, range, request, anim;
+  size_t li = 0, ri = 0, qi = 0, ai = 0, rates = 0;
   World(const ts::Recording& r, ts::Checker& c, uint64_t f) : rec(r), chk(c), frame(f) {}
 
   const ts::Call* next(std::vector<const ts::Call*>& v, size_t& i, const char* what) {
@@ -48,6 +48,11 @@ struct World : LedgeCrestWorld, LedgeCrestCheckWorld {
     return c->post_regs().xmm_f(0);
   }
   float ClipDuration() override { return ts::at<float>(range.at(0)->pre_dump("ent"), 0x400); }
+  void Request(uint32_t cls) override {
+    const ts::Call* c = next(anim, ai, "class request");
+    chk.eq_u32(cls, (uint32_t)c->pre_regs().r8, "class", frame);
+    chk.eq_u32(0xbf800000, ts::at<uint32_t>(c->pre_dump("stk"), 0), "class blend -1", frame);
+  }
   void ClipRate(float) override { rates++; }
   bool RequestJump(const LedgeCrestJump& j) override {
     const ts::Call* c = next(request, qi, "HeroStateJump request");
@@ -67,6 +72,7 @@ struct World : LedgeCrestWorld, LedgeCrestCheckWorld {
     chk.eq_u32((uint32_t)li, (uint32_t)ledge.size(), what, frame);
     chk.eq_u32((uint32_t)ri, (uint32_t)range.size(), what, frame);
     chk.eq_u32((uint32_t)qi, (uint32_t)request.size(), what, frame);
+    chk.eq_u32((uint32_t)ai, (uint32_t)anim.size(), what, frame);
   }
 };
 
@@ -80,12 +86,15 @@ int main(int argc, char** argv) {
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, chk);
     auto rec = ts::Recording::load(dir, {"lc_penter", "fn_3257000", "lc_ledge", "lc_motion", "lc_move", "lc_d_enter",
-                                         "lc_ct", "lc_d_exit", "hero_request_transition", "zip_airtime"});
+                                         "lc_ct", "lc_d_exit", "hero_request_transition", "zip_airtime", "anim_request"});
     if (!rec.hook_by_name("lc_penter")) continue;
     auto ledges = rec.calls("lc_ledge"), ranges = rec.calls("fn_3257000"), moves = rec.calls("lc_move");
     auto requests = rec.calls("hero_request_transition"), blends = rec.calls("zip_airtime");
     auto penters = rec.calls("lc_penter"), motions = rec.calls("lc_motion");
     auto cts = rec.calls("lc_ct"), dexits = rec.calls("lc_d_exit");
+    std::vector<ts::Call> anims;
+    for (auto& x : rec.calls("anim_request"))
+      if (zt::ret_rva(rec, x) == 0x12164be) anims.push_back(x);
 
     // Processor state after each OnEnter / motion, by record index (the CheckTransitions input).
     std::map<size_t, std::span<const uint8_t>> proc_after;
@@ -100,6 +109,7 @@ int main(int argc, char** argv) {
       World w(rec, chk, c.frame);
       w.ledge = zt::inner_all(rec, ledges, c);
       w.range = zt::inner_all(rec, ranges, c);
+      w.anim = zt::inner_all(rec, anims, c);
       LedgeCrestProcEnter(p, td, zt::load<Mat4>(c.pre_dump("xform")), w);
       w.done("OnEnter world calls");
       chk.eq_u32((uint32_t)w.rates, 1, "OnEnter clip rate sets", c.frame);
