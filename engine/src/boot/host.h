@@ -76,6 +76,15 @@ uint64_t hostSetUnhandledExceptionFilter(uint64_t filter);
 uint64_t hostSetInvalidParameterHandler(uint64_t handler);
 uint64_t hostSetPurecallHandler(uint64_t handler);
 uint64_t hostGetLogicalProcessorInformation(uint64_t target, uint64_t buffer, uint64_t length);
+uint64_t hostFreeLibrary(uint64_t module);
+uint64_t hostCreateDxgiFactory2(uint64_t target, uint64_t flags, uint64_t riid, uint64_t factory);
+uint64_t hostEnumAdapterByGpuPreference(uint64_t factory, uint64_t index, uint64_t preference, uint64_t riid,
+                                        uint64_t rsp);
+uint64_t hostGetDesc3(uint64_t adapter, uint64_t desc);
+uint64_t hostD3d12CreateDevice(uint64_t target, uint64_t adapter, uint64_t level, uint64_t riid, uint64_t device);
+uint64_t hostGetNodeCount(uint64_t device);
+uint64_t hostCheckFeatureSupport(uint64_t device, uint64_t feature, uint64_t data, uint64_t size);
+uint64_t hostComRelease(uint64_t object);
 uint64_t hostShGetKnownFolderPath(uint64_t id, uint64_t flags, uint64_t path);
 uint64_t hostGetenv(uint64_t name);
 

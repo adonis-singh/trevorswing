@@ -125,6 +125,25 @@ does not know that name (GE-Proton 11-3's propsys.dll and shell32.dll do not con
 machine PSGetPropertyKeyFromName fails, 0x113cf0 returns 0 and 0x113dc0 / 0x1136b0 do not run; the host fails
 SHCreateItemFromParsingName (E_FAIL, null item), which leaves the same state.
 
+## System requirements and the adapter query
+
+Before the game config, 0x509bf0 checks the system with 0x1dd0: memory (0x138c40 above 0x20bfffff), cores
+(0x142430 above 1), the OS (0x148310) and the GPU (0x148380). A failed check shows `ERR_SYS_SYSREQ_*`. The GPU check
+needs the adapter query to have run ([0x2e96940] = 1; 0x1482e0 runs it once) and an adapter whose D3D12CreateDevice
+at feature level 12_0 succeeded (bit 2 of entry byte 9). The query 0x1ecd390 fills the adapter table 0x2e89660
+(count, distinct count, then 0x960-byte entries): LoadLibraryA D3D12.DLL and DXGI.DLL, CreateDXGIFactory2
+(IDXGIFactory7), EnumAdapterByGpuPreference (high performance, IDXGIAdapter4) until DXGI_ERROR_NOT_FOUND, GetDesc3
+(software adapters skipped, duplicates by vendor and device id), and for each adapter a device: CheckFeatureSupport
+of FEATURE_LEVELS (12_0 to 15_2), OPTIONS, GPU_VIRTUAL_ADDRESS_SUPPORT, ARCHITECTURE and ARCHITECTURE1 per node
+(ARCHITECTURE1 on Windows build 14394 and later), SHADER_MODEL (6.0), OPTIONS1, ROOT_SIGNATURE (1.1), OPTIONS2,
+OPTIONS5, SHADER_CACHE and FORMAT_SUPPORT of 119 formats (the table 0x271a800), each result also a bit in entry
+bytes 8, 9 and 0xc.
+
+The answers are from `engine/tools/boot/d3d_probe.c`, which repeats the query under umu-run as
+`gta/harness/run-gta5.sh` starts GTA (DXVK's dxgi, vkd3d-proton's d3d12, the RTX 5090 filters): one adapter, NVIDIA
+GeForce RTX 5090 (10de:2b85, 0x7f5f00000 dedicated, 0xbb2f36c00 shared, LUID 0x3f3), feature level 12_2, 19 formats
+unsupported (E_FAIL). They equal the adapter table in the reference's memory dump byte for byte.
+
 ## Game config
 
 0x509bf0 allocates the config (0x20 bytes, constructor 0x155e10, vtable 0x25ef878), stores it at [0x2e96fb0] and

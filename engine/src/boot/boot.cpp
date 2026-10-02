@@ -816,6 +816,8 @@ const Module kModules[] = {
       {"SetThreadGroupAffinity", 0x6fffffe80b84}}},
     {"dbghelp.dll", 0x6ffffe600000, {{"MiniDumpWriteDump", 0x6ffffe6049d0}}},
     {"rpcrt4.dll", 0x6fffff800000, {{"UuidCreate", 0x6fffff836ef0}}},
+    {"d3d12.dll", 0x6ffffdae0000, {{"D3D12CreateDevice", 0x6ffffdaef610}}},
+    {"dxgi.dll", 0x6ffffd650000, {{"CreateDXGIFactory2", 0x6ffffd669190}}},
 };
 const Module& moduleNamed(const std::string& name) {
     for (const Module& m : kModules)
@@ -823,7 +825,13 @@ const Module& moduleNamed(const std::string& name) {
     fatal("boot: no DLL " + name);
 }
 uint64_t hostGetModuleHandleA(uint64_t name) { return name ? moduleNamed(readString(name)).base : G(0); }
+uint64_t hostLoadLibraryA(uint64_t name) { return moduleNamed(readString(name)).base; }
 uint64_t hostLoadLibraryW(uint64_t name) { return moduleNamed(wideString(name)).base; }
+uint64_t hostFreeLibrary(uint64_t module) {
+    for (const Module& m : kModules)
+        if (m.base == module) return 1;
+    fatal("boot: FreeLibrary of an unknown module");
+}
 uint64_t procAddress(const Module& module, const std::string& name) {
     for (const ProcAddress& p : module.exports)
         if (name == p.name) return p.address;
@@ -889,6 +897,183 @@ uint64_t hostGetLogicalProcessorInformation(uint64_t target, uint64_t buffer, ui
     }
     for (size_t k = 0; k < b.size(); ++k) wr<uint8_t>(buffer + k, b[k]);
     return 1;
+}
+
+// GTA's adapter query 0x1ecd390 through DXVK's dxgi and vkd3d-proton's d3d12 as on the reference (one RTX 5090),
+// from engine/tools/boot/d3d_probe.c run as gta/harness/run-gta5.sh runs GTA; the answers fill GTA's adapter table
+// 0x2e89660 byte for byte as in the reference's memory dumps. GTA reads each method pointer from the object's
+// vtable before the call lift_boot.sh hosts, so the objects' vtable is readable zeros.
+enum class ComObject { Factory, Adapter, Device };
+std::map<uint64_t, ComObject> gComObjects;
+uint64_t comObject(ComObject kind) {
+    static const uint64_t vtable = hostAlloc(0x100, 16);
+    const uint64_t p = hostAlloc(16, 16);
+    wr<uint64_t>(p, vtable);
+    gComObjects[p] = kind;
+    return p;
+}
+void checkObject(uint64_t p, ComObject kind, const char* method) {
+    const auto it = gComObjects.find(p);
+    if (it == gComObjects.end() || it->second != kind) fatal(std::string("boot: ") + method + " on another object");
+}
+void checkIid(uint64_t riid, const uint8_t (&iid)[16], const char* method) {
+    for (size_t k = 0; k < sizeof iid; ++k)
+        if (rd<uint8_t>(riid + k) != iid[k]) fatal(std::string("boot: ") + method + " for another interface");
+}
+constexpr uint32_t kEFail = 0x80004005, kDxgiErrorNotFound = 0x887a0002;
+// CreateDXGIFactory2(flags, IID_IDXGIFactory7, factory)
+uint64_t hostCreateDxgiFactory2(uint64_t target, uint64_t flags, uint64_t riid, uint64_t factory) {
+    constexpr uint8_t kFactory7[16] = {0xed, 0x6e, 0x96, 0xa4, 0xdb, 0x76, 0xda, 0x44,
+                                       0x84, 0xc1, 0xee, 0x9a, 0x7a, 0xfb, 0x20, 0xa8};
+    checkTarget(target, "dxgi.dll", "CreateDXGIFactory2");
+    if (static_cast<uint32_t>(flags)) fatal("boot: CreateDXGIFactory2 flags");
+    checkIid(riid, kFactory7, "CreateDXGIFactory2");
+    wr<uint64_t>(factory, comObject(ComObject::Factory));
+    return 0;
+}
+// IDXGIFactory6::EnumAdapterByGpuPreference(index, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_IDXGIAdapter4,
+// [rsp+0x20] adapter)
+uint64_t hostEnumAdapterByGpuPreference(uint64_t factory, uint64_t index, uint64_t preference, uint64_t riid,
+                                        uint64_t rsp) {
+    constexpr uint8_t kAdapter4[16] = {0xd1, 0x99, 0x8d, 0x3c, 0xbf, 0x4f, 0x81, 0x41,
+                                       0xa8, 0x2c, 0xaf, 0x66, 0xbf, 0x7b, 0xd2, 0x4e};
+    checkObject(factory, ComObject::Factory, "EnumAdapterByGpuPreference");
+    if (static_cast<uint32_t>(preference) != 2) fatal("boot: EnumAdapterByGpuPreference preference");
+    checkIid(riid, kAdapter4, "EnumAdapterByGpuPreference");
+    const uint64_t adapter = rd<uint64_t>(rsp + 0x20);
+    if (static_cast<uint32_t>(index)) {
+        wr<uint64_t>(adapter, 0);
+        return kDxgiErrorNotFound;
+    }
+    wr<uint64_t>(adapter, comObject(ComObject::Adapter));
+    return 0;
+}
+// IDXGIAdapter4::GetDesc3(desc): DXGI_ADAPTER_DESC3 {Description[128], VendorId, DeviceId, SubSysId, Revision,
+// DedicatedVideoMemory, DedicatedSystemMemory, SharedSystemMemory, AdapterLuid, Flags, preemption granularities}
+uint64_t hostGetDesc3(uint64_t adapter, uint64_t desc) {
+    checkObject(adapter, ComObject::Adapter, "GetDesc3");
+    for (uint64_t k = 0; k < 0x100; k += 8) wr<uint64_t>(desc + k, 0);
+    writeWide(desc, "NVIDIA GeForce RTX 5090");
+    wr<uint32_t>(desc + 0x100, 0x10de);
+    wr<uint32_t>(desc + 0x104, 0x2b85);
+    wr<uint32_t>(desc + 0x108, 0);
+    wr<uint32_t>(desc + 0x10c, 0);
+    wr<uint64_t>(desc + 0x110, 0x7f5f00000);
+    wr<uint64_t>(desc + 0x118, 0);
+    wr<uint64_t>(desc + 0x120, 0xbb2f36c00);
+    wr<uint64_t>(desc + 0x128, 0x3f3);
+    wr<uint32_t>(desc + 0x130, 0);
+    wr<uint32_t>(desc + 0x134, 0);
+    wr<uint32_t>(desc + 0x138, 0);
+    return 0;
+}
+// D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_12_0, IID_ID3D12Device, device)
+uint64_t hostD3d12CreateDevice(uint64_t target, uint64_t adapter, uint64_t level, uint64_t riid, uint64_t device) {
+    constexpr uint8_t kDevice[16] = {0xf1, 0x19, 0x98, 0x18, 0xb6, 0x1d, 0x57, 0x4b,
+                                     0xbe, 0x54, 0x18, 0x21, 0x33, 0x9b, 0x85, 0xf7};
+    checkTarget(target, "d3d12.dll", "D3D12CreateDevice");
+    checkObject(adapter, ComObject::Adapter, "D3D12CreateDevice");
+    if (static_cast<uint32_t>(level) != 0xc000) fatal("boot: D3D12CreateDevice feature level");
+    checkIid(riid, kDevice, "D3D12CreateDevice");
+    wr<uint64_t>(device, comObject(ComObject::Device));
+    return 0;
+}
+uint64_t hostGetNodeCount(uint64_t device) {
+    checkObject(device, ComObject::Device, "GetNodeCount");
+    return 1;
+}
+// ID3D12Device::CheckFeatureSupport(feature, data, size) for the features GTA asks: the input words GTA sets (the
+// rest of the input zero) and the answer
+struct FeatureAnswer {
+    uint32_t feature;
+    std::vector<uint32_t> in, out;
+};
+const FeatureAnswer kFeatureAnswers[] = {
+    {0, {}, {1, 1, 2, 4, 3, 0, 1, 1, 3, 0x28, 0, 0, 0, 1, 2}},  // OPTIONS
+    {1, {0}, {0, 0, 0, 0}},                                     // ARCHITECTURE of node 0
+    {6, {}, {0x28, 0x28}},                                      // GPU_VIRTUAL_ADDRESS_SUPPORT
+    {7, {0x60}, {0x60}},                                        // SHADER_MODEL up to 6.0
+    {8, {}, {1, 0x20, 0x20, 0x3fc0, 1, 1}},                     // OPTIONS1
+    {12, {2}, {2}},                                             // ROOT_SIGNATURE up to 1.1
+    {16, {}, {0, 0, 0, 0, 1}},                                  // ARCHITECTURE1
+    {18, {}, {1, 0}},                                           // OPTIONS2
+    {19, {}, {0xf}},                                            // SHADER_CACHE
+    {27, {}, {1, 0, 0xb}},                                      // OPTIONS5
+};
+// FORMAT_SUPPORT {format, Support1, Support2} of each format GTA asks; the others it asks are unsupported (E_FAIL)
+struct FormatSupport {
+    uint32_t format, support1, support2;
+};
+const FormatSupport kFormatSupport[] = {
+    {0, 0x1, 0x200}, {1, 0x1010f0, 0x200}, {2, 0x2f4d3fb, 0x2c0}, {3, 0x2f051fb, 0x3c0}, {4, 0x2f051fb, 0x2c0},
+    {5, 0x1010f0, 0x0}, {6, 0x9013fb, 0x0}, {7, 0x9011fb, 0x0}, {8, 0x9011fb, 0x0}, {9, 0x1010f0, 0x200},
+    {10, 0x2fcd3f3, 0x2ff}, {11, 0x2f4d3f3, 0x2c0}, {12, 0x2f051f3, 0x3c0}, {13, 0x2f4d3f3, 0x2c0},
+    {14, 0x2f051f3, 0x2c0}, {15, 0x1010f0, 0x200}, {16, 0x2f4d3fb, 0x2c0}, {17, 0x2f051fb, 0x3c0},
+    {18, 0x2f051fb, 0x2c0}, {19, 0x1010b0, 0x0}, {20, 0x3110b0, 0x0}, {21, 0x4d017b0, 0x200}, {22, 0xd011b0, 0x200},
+    {23, 0x1010f0, 0x200}, {24, 0x3fcd3f3, 0x2c0}, {25, 0x2f051f3, 0x3c0}, {26, 0x2e4d3f3, 0x2c0},
+    {27, 0x1010f0, 0x200}, {28, 0x3fcd3f3, 0x2c0}, {29, 0x1fcd3f1, 0x200}, {30, 0x2f051f3, 0x3c0},
+    {31, 0x2f4d3f3, 0x2c0}, {32, 0x2f051f3, 0x2c0}, {33, 0x1010f0, 0x200}, {34, 0x2f4d3f3, 0x2ff},
+    {35, 0x2f4d3f3, 0x2c0}, {36, 0x2f051f3, 0x3c0}, {37, 0x2f4d3f3, 0x2c0}, {38, 0x2f051f3, 0x2c0},
+    {39, 0x1010f0, 0x200}, {40, 0x3110b0, 0x200}, {41, 0x6f4d7fb, 0x2ff}, {42, 0x2f051ff, 0x3ff},
+    {43, 0x2f051fb, 0x2ff}, {44, 0x1010b0, 0x0}, {45, 0x3110b0, 0x0}, {46, 0x4d017b0, 0x200}, {47, 0xd011b0, 0x200},
+    {48, 0x1010f0, 0x200}, {49, 0x2f4d3f3, 0x2c0}, {50, 0x2f051f3, 0x3c0}, {51, 0x2f4d3f3, 0x2c0},
+    {52, 0x2f051f3, 0x2c0}, {53, 0x1010f0, 0x200}, {54, 0x2f4d3f3, 0x2c0}, {55, 0x3110b0, 0x200},
+    {56, 0x6f4d7f3, 0x2c0}, {57, 0x2f051f7, 0x3c0}, {58, 0x2f4d3f3, 0x2c0}, {59, 0x2f051f3, 0x2c0},
+    {60, 0x1010f0, 0x200}, {61, 0x2f4d3f3, 0x2c0}, {62, 0x2f051f3, 0x3c0}, {63, 0x2f4d3f3, 0x2c0},
+    {64, 0x2f051f3, 0x2c0}, {65, 0x2e4d3f1, 0x2c0}, {67, 0x8013f1, 0x200}, {70, 0x1010e0, 0x200},
+    {71, 0x9013e0, 0x200}, {72, 0x9013e0, 0x200}, {73, 0x1010e0, 0x200}, {74, 0x9013e0, 0x200}, {75, 0x9013e0, 0x200},
+    {76, 0x1010e0, 0x200}, {77, 0x9013e0, 0x200}, {78, 0x9013e0, 0x200}, {79, 0x1010e0, 0x200}, {80, 0x9013e0, 0x200},
+    {81, 0x9013e0, 0x200}, {82, 0x1010e0, 0x200}, {83, 0x9013e0, 0x200}, {84, 0x9013e0, 0x200}, {85, 0xe4d3f1, 0x200},
+    {86, 0xe4d3f1, 0x200}, {87, 0x3fcd3f3, 0x2c0}, {88, 0x2f4d3f3, 0x2c0}, {90, 0x1010f0, 0x200},
+    {91, 0x1fcd3f1, 0x200}, {92, 0x2f4d3f3, 0x2c0}, {93, 0xf4d3f1, 0x200}, {94, 0x1010e0, 0x200},
+    {95, 0x9013e0, 0x200}, {96, 0x9013e0, 0x200}, {97, 0x1010e0, 0x200}, {98, 0x9013e0, 0x200}, {99, 0x9013e0, 0x200},
+    {103, 0x2a0c320, 0xc0}, {104, 0x2a0c320, 0xc0}, {105, 0x2a0c320, 0xc0}, {115, 0x8013f1, 0x200}};
+const uint32_t kFormatsUnsupported[] = {66,  68,  69,  89,  100, 101, 102, 106, 107, 108,
+                                        109, 110, 111, 112, 113, 114, 130, 131, 132};
+uint64_t checkFeatureLevels(uint64_t data, uint32_t size) {
+    constexpr uint32_t kLevels[12] = {0xc000, 0xc100, 0xc200, 0xd000, 0xd100, 0xd200,
+                                      0xe000, 0xe100, 0xe200, 0xf000, 0xf100, 0xf200};
+    if (size != 0x18 || rd<uint32_t>(data) != 12) fatal("boot: CheckFeatureSupport FEATURE_LEVELS request");
+    const uint64_t levels = rd<uint64_t>(data + 8);
+    for (uint32_t k = 0; k < 12; ++k)
+        if (rd<uint32_t>(levels + 4 * k) != kLevels[k]) fatal("boot: CheckFeatureSupport FEATURE_LEVELS request");
+    wr<uint32_t>(data + 0x10, 0xc200);
+    return 0;
+}
+uint64_t checkFormatSupport(uint64_t data, uint32_t size) {
+    const uint32_t format = rd<uint32_t>(data);
+    if (size != 12 || rd<uint32_t>(data + 4) || rd<uint32_t>(data + 8))
+        fatal("boot: CheckFeatureSupport FORMAT_SUPPORT request");
+    for (const FormatSupport& s : kFormatSupport)
+        if (s.format == format) {
+            wr<uint32_t>(data + 4, s.support1);
+            wr<uint32_t>(data + 8, s.support2);
+            return 0;
+        }
+    for (const uint32_t f : kFormatsUnsupported)
+        if (f == format) return kEFail;
+    fatal("boot: CheckFeatureSupport FORMAT_SUPPORT of format " + std::to_string(format));
+}
+uint64_t hostCheckFeatureSupport(uint64_t device, uint64_t feature, uint64_t data, uint64_t size) {
+    checkObject(device, ComObject::Device, "CheckFeatureSupport");
+    const uint32_t f = static_cast<uint32_t>(feature), n = static_cast<uint32_t>(size);
+    if (f == 2) return checkFeatureLevels(data, n);
+    if (f == 3) return checkFormatSupport(data, n);
+    for (const FeatureAnswer& a : kFeatureAnswers) {
+        if (a.feature != f) continue;
+        if (n != 4 * a.out.size()) fatal("boot: CheckFeatureSupport size of feature " + std::to_string(f));
+        for (uint32_t k = 0; k < a.out.size(); ++k)
+            if (rd<uint32_t>(data + 4 * k) != (k < a.in.size() ? a.in[k] : 0))
+                fatal("boot: CheckFeatureSupport request of feature " + std::to_string(f));
+        for (uint32_t k = 0; k < a.out.size(); ++k) wr<uint32_t>(data + 4 * k, a.out[k]);
+        return 0;
+    }
+    fatal("boot: CheckFeatureSupport of feature " + std::to_string(f));
+}
+uint64_t hostComRelease(uint64_t object) {
+    if (!gComObjects.erase(object)) fatal("boot: Release of an unknown object");
+    hostFree(object);
+    return 0;
 }
 // SHGetKnownFolderPath(FOLDERID_LocalAppData, flags, token, path): the path in memory CoTaskMemFree releases
 uint64_t hostShGetKnownFolderPath(uint64_t id, uint64_t flags, uint64_t path) {
@@ -1040,13 +1225,6 @@ uint64_t hostWcstombs(uint64_t dst, uint64_t src, uint64_t count) {
     if (s.size() >= count) fatal("boot: wcstombs does not fit: " + s);
     for (size_t k = 0; k <= s.size(); ++k) wr<uint8_t>(dst + k, k < s.size() ? static_cast<uint8_t>(s[k]) : 0);
     return s.size();
-}
-// LoadLibraryA: the engine has no Direct3D; 0x1ecd390 skips its adapter query without D3D12.DLL and DXGI.DLL
-uint64_t hostLoadLibraryA(uint64_t name) {
-    const std::string n = readString(name);
-    if (n != "D3D12.DLL" && n != "DXGI.DLL") fatal("boot: LoadLibraryA " + n);
-    gLastError = 126;
-    return 0;
 }
 uint64_t hostIsspace(uint64_t c) { return c == ' ' || (c >= '\t' && c <= '\r') ? 8 : 0; }
 uint64_t hostAtoi(uint64_t s) { return result(std::atoi(readString(s).c_str())); }

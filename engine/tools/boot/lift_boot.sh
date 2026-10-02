@@ -130,6 +130,26 @@ host=(
   --icall '5121b0c=__builtin_trap();' --icall '51213d4=__builtin_trap();'
   --icall '51216ac=g[0]=1;' --icall '5121664=g[0]=1;' --icall '512178c=__builtin_trap();'
   --site '1ef23fb=@1f119c0' --site '1ed32f6=@1f118c0'
+  # the adapter query 0x1ecd390: CreateDXGIFactory2, EnumAdapterByGpuPreference, GetDesc3, D3D12CreateDevice,
+  # GetNodeCount, CheckFeatureSupport and Release
+  --icall '51213dc=g[0]=hostFreeLibrary(g[1]);' --site '1ecd4a9=g[0]=hostCreateDxgiFactory2(g[7],g[1],g[2],g[8]);'
+  --site '1ecd5b7=g[0]=hostEnumAdapterByGpuPreference(g[1],g[2],g[8],g[9],g[4]);'
+  --site '1ecd5fa=g[0]=hostGetDesc3(g[1],g[2]);' --site '1ecd832=g[0]=hostGetNodeCount(g[1]);'
+  --site '1ecd729=g[0]=hostD3d12CreateDevice(rd<uint64_t>(g[5]-0x38),g[1],g[2],g[8],g[9]);'
+  --site '1ecd78c=g[0]=hostCheckFeatureSupport(g[1],g[2],g[8],g[9]);'
+  --site '1ecd7cc=g[0]=hostCheckFeatureSupport(g[1],g[2],g[8],g[9]);'
+  --site '1ecd812=g[0]=hostCheckFeatureSupport(g[1],g[2],g[8],g[9]);'
+  --site '1ecd8b3=g[0]=hostCheckFeatureSupport(g[1],g[2],g[8],g[9]);'
+  --site '1ecd8ec=g[0]=hostCheckFeatureSupport(g[1],g[2],g[8],g[9]);'
+  --site '1ecd965=g[0]=hostCheckFeatureSupport(g[1],g[2],g[8],g[9]);'
+  --site '1ecd9a0=g[0]=hostCheckFeatureSupport(g[1],g[2],g[8],g[9]);'
+  --site '1ecd9e9=g[0]=hostCheckFeatureSupport(g[1],g[2],g[8],g[9]);'
+  --site '1ecda24=g[0]=hostCheckFeatureSupport(g[1],g[2],g[8],g[9]);'
+  --site '1ecda5f=g[0]=hostCheckFeatureSupport(g[1],g[2],g[8],g[9]);'
+  --site '1ecda9a=g[0]=hostCheckFeatureSupport(g[1],g[2],g[8],g[9]);'
+  --site '1ecdb01=g[0]=hostCheckFeatureSupport(g[1],g[2],g[8],g[9]);'
+  --site '1ecd582=g[0]=hostComRelease(g[1]);' --site '1ecdb29=g[0]=hostComRelease(g[1]);'
+  --site '1ecdbdb=g[0]=hostComRelease(g[1]);' --site '1ecdbf5=g[0]=hostComRelease(g[1]);'
 )
 # WinMain 0x1970 runs up to its main thread's start (0x12c930 at 0x1af6 creates it), that thread (GTA's thread
 # wrapper 0x138660, whose address 0x138370 passes to CreateThread, with the routine 0x1940) up to its game loop: the
@@ -143,10 +163,11 @@ entries=(
   --entry '107f1b0=liftedAddFixedObject=rcx:ptr,rdx:ptr->eax'
 )
 # vtables of objects the boot calls virtually (the local device 0x24892c0, the relative device 0x2489490, the
-# packfile 0x2488e90, the multi-allocator 0x248e3b0 and its allocators 0x248e050, the config 0x25ef878, ...). GTA has
+# packfile 0x2488e90, the memory: device 0x2489660 the parser reads buffers with, the multi-allocator 0x248e3b0 and
+# its allocators 0x248e050, the config 0x25ef878, ...). GTA has
 # no RTTI: a vtable ends at a slot that is not a .text address or at the next 8-aligned address the code references
 # (gta-re/xref.py's riprel.npz); every slot's function is a root.
-vtables=(24892c0 2489490 2488e90 248e3b0 248e050 25ef878)
+vtables=(24892c0 2489490 2488e90 2489660 248e3b0 248e050 25ef878)
 # functions the startup 0xff7c0 calls through pointers: slot 0 of the exit file object 0x2e88f60 (vtable 0x247b010,
 # static init 0x21c0), which formats the exit file's path (the other slots write the file when GTA exits), and the
 # hook 0x2b03e80 it calls last

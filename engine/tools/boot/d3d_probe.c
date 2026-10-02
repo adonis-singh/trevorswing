@@ -1,0 +1,99 @@
+// Prints what DXVK's dxgi and vkd3d-proton's d3d12 answer to GTA's adapter query 0x1ecd390, in its order and with
+// its inputs: the DLL and function addresses, each adapter's DXGI_ADAPTER_DESC3, D3D12CreateDevice at feature level
+// 12_0, the node count and every CheckFeatureSupport (feature, size, input, HRESULT, output).
+// Build: x86_64-w64-mingw32-gcc -O1 -o d3d_probe.exe d3d_probe.c -ldxguid
+// Run as gta/harness/run-gta5.sh runs GTA (umu-run with GE-Proton 11-3, GAMEID umu-3240220, the RTX 5090 filters),
+// in a prefix of its own (Proton's launcher drops stdout, so the answers go to the file named by the argument):
+//   WINEPREFIX=<prefix> GAMEID=umu-3240220 PROTONPATH=<GE-Proton11-3> DXVK_FILTER_DEVICE_NAME="RTX 5090"
+//   VKD3D_FILTER_DEVICE_NAME="RTX 5090" gamescope --backend headless --prefer-vk-device 10de:2b85 --
+//   umu-run d3d_probe.exe Z:\\<directory>\\d3d_probe.out
+#define COBJMACROS
+#include <d3d12.h>
+#include <dxgi1_6.h>
+#include <stdio.h>
+
+static const GUID kFactory7 = {0xa4966eed, 0x76db, 0x44da, {0x84, 0xc1, 0xee, 0x9a, 0x7a, 0xfb, 0x20, 0xa8}};
+
+static void bytes(const void* p, size_t n) {
+    for (size_t k = 0; k < n; k++) printf(" %02x", ((const BYTE*)p)[k]);
+}
+
+static void feature(ID3D12Device* device, D3D12_FEATURE f, void* data, UINT size) {
+    printf("feature %u size %u in", f, size);
+    bytes(data, size);
+    HRESULT hr = ID3D12Device_CheckFeatureSupport(device, f, data, size);
+    printf(" hr %08lx out", (unsigned long)hr);
+    bytes(data, size);
+    printf("\n");
+}
+
+int main(int argc, char** argv) {
+    if (argc != 2 || !freopen(argv[1], "w", stdout)) return 1;
+    HMODULE d3d12 = LoadLibraryA("D3D12.DLL"), dxgi = LoadLibraryA("DXGI.DLL");
+    PFN_D3D12_CREATE_DEVICE createDevice = (PFN_D3D12_CREATE_DEVICE)GetProcAddress(d3d12, "D3D12CreateDevice");
+    HRESULT(WINAPI * createFactory)(UINT, REFIID, void**) =
+        (HRESULT(WINAPI*)(UINT, REFIID, void**))GetProcAddress(dxgi, "CreateDXGIFactory2");
+    printf("d3d12.dll %p D3D12CreateDevice %p\n", d3d12, createDevice);
+    printf("dxgi.dll %p CreateDXGIFactory2 %p\n", dxgi, createFactory);
+
+    IDXGIFactory6* factory = 0;
+    printf("CreateDXGIFactory2 hr %08lx\n", (unsigned long)createFactory(0, &kFactory7, (void**)&factory));
+    for (UINT i = 0;; i++) {
+        IDXGIAdapter4* adapter = 0;
+        HRESULT hr = IDXGIFactory6_EnumAdapterByGpuPreference(factory, i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+                                                              &IID_IDXGIAdapter4, (void**)&adapter);
+        printf("EnumAdapterByGpuPreference %u hr %08lx\n", i, (unsigned long)hr);
+        if (hr < 0) break;
+        DXGI_ADAPTER_DESC3 desc;
+        memset(&desc, 0, sizeof desc);
+        hr = IDXGIAdapter4_GetDesc3(adapter, &desc);
+        printf("GetDesc3 hr %08lx size %u:", (unsigned long)hr, (unsigned)sizeof desc);
+        bytes(&desc, sizeof desc);
+        printf("\n");
+
+        ID3D12Device* device = 0;
+        hr = createDevice((IUnknown*)adapter, D3D_FEATURE_LEVEL_12_0, &IID_ID3D12Device, (void**)&device);
+        printf("D3D12CreateDevice hr %08lx\n", (unsigned long)hr);
+        if (hr >= 0) {
+            static const D3D_FEATURE_LEVEL levels[12] = {0xc000, 0xc100, 0xc200, 0xd000, 0xd100, 0xd200,
+                                                         0xe000, 0xe100, 0xe200, 0xf000, 0xf100, 0xf200};
+            D3D12_FEATURE_DATA_FEATURE_LEVELS fl = {12, levels, 0};
+            printf("levels at %p\n", levels);
+            feature(device, D3D12_FEATURE_FEATURE_LEVELS, &fl, sizeof fl);
+            D3D12_FEATURE_DATA_D3D12_OPTIONS options = {0};
+            feature(device, D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof options);
+            D3D12_FEATURE_DATA_GPU_VIRTUAL_ADDRESS_SUPPORT va = {0};
+            feature(device, D3D12_FEATURE_GPU_VIRTUAL_ADDRESS_SUPPORT, &va, sizeof va);
+            UINT nodes = ID3D12Device_GetNodeCount(device);
+            printf("GetNodeCount %u\n", nodes);
+            for (UINT n = 0; n < nodes && n < 10; n++) {
+                D3D12_FEATURE_DATA_ARCHITECTURE a = {n};
+                feature(device, D3D12_FEATURE_ARCHITECTURE, &a, sizeof a);
+                D3D12_FEATURE_DATA_ARCHITECTURE1 a1 = {0};
+                feature(device, D3D12_FEATURE_ARCHITECTURE1, &a1, sizeof a1);
+            }
+            D3D12_FEATURE_DATA_SHADER_MODEL sm = {D3D_SHADER_MODEL_6_0};
+            feature(device, D3D12_FEATURE_SHADER_MODEL, &sm, sizeof sm);
+            D3D12_FEATURE_DATA_D3D12_OPTIONS1 options1 = {0};
+            feature(device, D3D12_FEATURE_D3D12_OPTIONS1, &options1, sizeof options1);
+            D3D12_FEATURE_DATA_ROOT_SIGNATURE rs = {D3D_ROOT_SIGNATURE_VERSION_1_1};
+            feature(device, D3D12_FEATURE_ROOT_SIGNATURE, &rs, sizeof rs);
+            D3D12_FEATURE_DATA_D3D12_OPTIONS2 options2 = {0};
+            feature(device, D3D12_FEATURE_D3D12_OPTIONS2, &options2, sizeof options2);
+            D3D12_FEATURE_DATA_D3D12_OPTIONS5 options5 = {0};
+            feature(device, D3D12_FEATURE_D3D12_OPTIONS5, &options5, sizeof options5);
+            D3D12_FEATURE_DATA_SHADER_CACHE cache = {0};
+            feature(device, D3D12_FEATURE_SHADER_CACHE, &cache, sizeof cache);
+            for (UINT f = 0; f < 119; f++) {
+                D3D12_FEATURE_DATA_FORMAT_SUPPORT s = {f < 116 ? f : f + 14};
+                feature(device, D3D12_FEATURE_FORMAT_SUPPORT, &s, sizeof s);
+            }
+            ID3D12Device_Release(device);
+        }
+        IDXGIAdapter4_Release(adapter);
+    }
+    IDXGIFactory6_Release(factory);
+    FreeLibrary(dxgi);
+    FreeLibrary(d3d12);
+    return 0;
+}
