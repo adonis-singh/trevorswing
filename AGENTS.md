@@ -66,6 +66,11 @@ Read `GOAL.md` first, then `docs/ENVIRONMENT.md`, `PROGRESS.md` and `PENDING.md`
   (read on frame+1) is 1 on less than 90 %, the root bone yaw jumps more than 60 deg in one frame, or a
   fall line plays after landing or starts outside a fall.
 - A READY post without the contact sheet and passing checks is not READY.
+- Demos and renders are not shown to the user unless they pass (user, 2026-10-02 13:05). feelcheck and sbs_diff
+ fail the run on: (a) a per-frame camera position or angle step above the MSM2 recording's own max for that
+ state, or any cut at a state change, hand-over or hand-back; (b) a GTA fall, stumble or ragdoll within 2 s of a
+ hosted landing, or the ped not upright on foot; (c) a demo segment without an MSM2 reference side-by-side and
+ sbs_diff (wall run, zip, launch and perch included).
 
 ## Keep the tree clean (from the user, 2026-10-01 11:35)
 
