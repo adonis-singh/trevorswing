@@ -338,8 +338,8 @@ private:
     void exitOverLedge();
     // Fall runs with the configs of the jump type in driver +0x358 (vf20 0x12e99e0), its own for 0x3e and 0xb.
     const AirTuning::Kind& cfgKind() const;
-    // The HeroStateFall processor's OnExit when Fall is left for state class `next` (fallproc.h), its image kept for
-    // the next Fall entry.
+    // HeroStateJumpBase vf13's mover write when a jump state is left; the HeroStateFall processor's OnExit when Fall
+    // is left for state class `next` (fallproc.h), its image kept for the next Fall entry.
     void leaveFall(uint32_t next, const msm2::state::FallData* nextData, const AirFrame& f);
 
     const AirTuning& t_;
@@ -368,6 +368,7 @@ private:
     // The HeroStateFall processor between Fall entries; proc_ while in Fall.
     alignas(16) uint8_t fallImage_[0x4e8];
     bool inFall_ = false;  // the Fall processor was entered and not exited
+    bool inJump_ = false;  // a jump state's processor OnEnter mover writes ran and its vf13's did not
 };
 
 }  // namespace msm2host

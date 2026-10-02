@@ -60,6 +60,9 @@ public:
     const AirTuning::Dive* dive = nullptr;
     std::optional<msm2::abilities::AirDiveRequest> diveRequest;
     std::optional<std::pair<Vec3, FallRequest>> fallRequest;
+    // The requested swing starts after the current state's OnExit (the fall's clears mover +0x77c 0xa0, which
+    // SwingProcOnEnter sets).
+    std::optional<SwingStartData> swing;
 
     // ---- AirExitEnv
     void StickDirection(Vec3* dir, float* mag, float) override {
@@ -232,7 +235,7 @@ public:
     uint8_t TrackerFcc0() override { return msm2::tracker::FallFlip(*f_.tracker); }
     bool TrackerF310d0() override { return false; }
     bool RequestSwing(uint32_t, const SwingStartData& d) override {
-        h_.startSwing(d);
+        swing = d;
         result = AirDriver::Result::Swing;
         return true;
     }
@@ -812,11 +815,20 @@ void AirDriver::reset() {
     overLedge_ = false;
     windup_ = false;
     inFall_ = false;
+    inJump_ = false;
 }
 
 void AirDriver::stateChanged(double now) { tm_.stateTime = now; }
 
 namespace {
+// MoverStandard +0x77c, which HeroStateJumpBase's OnEnter and vf13 write.
+void moverFlags(uint8_t* mover, uint32_t keep, uint32_t set) {
+    uint32_t v;
+    std::memcpy(&v, mover + 0x77c, 4);
+    v = (v & keep) | set;
+    std::memcpy(mover + 0x77c, &v, 4);
+}
+
 // The state class of the driver's jump types.
 uint32_t jumpClass(uint32_t type) {
     switch (type) {
@@ -831,6 +843,10 @@ uint32_t jumpClass(uint32_t type) {
 }  // namespace
 
 void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFrame& f) {
+    if (inJump_) {
+        moverFlags(f.mover, 0xefffff5f, 0);  // HeroStateJumpBase vf13 (HeroStateJump_OnExit 0x12dc930)
+        inJump_ = false;
+    }
     if (!inFall_) return;
     auto& p = *reinterpret_cast<FallProc*>(proc_);
     fallProc_.exit(p, next, nextData, f, tm_);
@@ -864,6 +880,13 @@ void AirDriver::onEnter(const FallData& d, const AirFrame& f) {
         inFall_ = true;
     } else {
         JumpOnEnter(as<FallDriver>(), d, env);
+        // The processor's HeroStateJumpBase OnEnter: mover +0x77c |= 0xa0, +0x154 |= 0x1000000.
+        moverFlags(f.mover, ~0u, 0xa0);
+        uint32_t f154;
+        std::memcpy(&f154, f.mover + 0x154, 4);
+        f154 |= 0x1000000;
+        std::memcpy(f.mover + 0x154, &f154, 4);
+        inJump_ = true;
         anim_.airEnter(d, static_cast<uint32_t>(msm2::tracker::JumpState(*f.tracker)));
         // HeroStateJump_OnEnter 0x12db620: 0x1456130(proc +0x108, 1).
         predict_.reset(true);
@@ -973,11 +996,15 @@ AirDriver::Result AirDriver::checkWindup(const AirFrame& f, AirHooks& hooks) {
     static constexpr double kWindupTime = 0.2;
     if (hooks.grounded()) {
         windup_ = false;
+        leaveFall(kStateOther, nullptr, f);
         return Result::Land;
     }
     if (f.now - as<msm2::state::AirDriver>().enterTime < kWindupTime) return Result::None;
     windup_ = false;
-    if (hooks.meleeHeld()) return Result::SwingKick;
+    if (hooks.meleeHeld()) {
+        leaveFall(kStateOther, nullptr, f);
+        return Result::SwingKick;
+    }
     enterFall(f, nullptr);
     return Result::None;
 }
@@ -1102,6 +1129,7 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     }
     const Result r = taken ? env.result : Result::None;
     if (r != Result::None) leaveFall(r == Result::LedgeCrest ? kStateJumpOverLedge : kStateOther, nullptr, f);
+    if (env.swing) hooks.startSwing(*env.swing);
     return r;
 }
 
@@ -1170,6 +1198,7 @@ AirDriver::Result AirDriver::checkTrick(const AirFrame& f, AirHooks& hooks) {
         return Result::None;
     }
     if (jump.diveRequest) {
+        leaveFall(kStateAirDive, nullptr, f);
         msm2::abilities::AirDiveEnter(dive_, jump.diveRequest->vel, jump.diveRequest->anim, t_.airDive.exitTime);
         diving_ = true;
         diveEnter_ = f.now;
@@ -1182,6 +1211,8 @@ AirDriver::Result AirDriver::checkTrick(const AirFrame& f, AirHooks& hooks) {
         enterFall(g, &fall.fall->second);
         return Result::None;
     }
+    if (jump.result != Result::None) leaveFall(kStateOther, nullptr, f);
+    if (jump.swing) hooks.startSwing(*jump.swing);
     return jump.result;
 }
 
@@ -1190,7 +1221,9 @@ bool AirDriver::transitionSwing(const AirFrame& f, AirHooks& hooks) {
     const FrameClock clk = frameClock(f);
     CheckEnv env(as<JumpLocal>(), f, hooks, *reinterpret_cast<const JumpProcessor*>(proc_),
                  *reinterpret_cast<const AirMover*>(f.mover), anim_.heroGraph().Current(0));
-    return TransitionSwing(tm_, clk, nullptr, env);
+    const bool taken = TransitionSwing(tm_, clk, nullptr, env);
+    if (env.swing) hooks.startSwing(*env.swing);
+    return taken;
 }
 
 AirDriver::Motion AirDriver::motion(const AirFrame& f) {

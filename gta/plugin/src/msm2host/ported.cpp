@@ -764,6 +764,7 @@ private:
         setActorPos(surfaces_.carry(unlinked));
         carry_ = actorPos() - unlinked;
         hostMover_.actor = xf_;
+        hostMover_.crawling = move_ == Move::WallCrawl;
         hostMover_.step(moverDt_);
         // HeroMoverManager's frame update 0x350abc0 pushes the history after the mover job; HostMover queues a move
         // every frame (+0x2b8).
