@@ -548,3 +548,11 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   beam_move 226 on the same stick (the GTA ledge runs along it), point_launch 227 to a kind-3 perch 40.7 m ahead.
   zipFrameIn's moverMode 2 -> +0x716 (MSM2 0 on the perch from 216) changes the gather answers from frame 21 but no
   state; proposed to swing-host as a PATCH.
+10-02 22:10 Launch web lines on WebRopes: WebQ forwards Acquire/SetFarEntity(local 0)/ReleaseHandle(0, 0)/
+  ReleaseDelayed to LaunchFrame::webs; RopeAsset returns 0 (kind 3's +0x448) until lw_acquire (launch.spec, the
+  two acquire sites of vf36, cfg [rsp+0x28] 0x1c8 with its sway, asset id rbx+0x534) has recorded the three
+  RopeConfig assets. launch_host: 1,294 launches, 15,496 frames holding lines, both handles 0 after every exit.
+  tse_game peter_swing_launch: lines held 183-207 and 246-278 (the stand-in drew 149 frames, up to the window);
+  Peter's video shows them about 180-198, the release timing gets checked on the 00:05 set's wl_* calls.
+  Test set facts for host constants: 0x1464c50 (post filter space reservations) 106,415 calls, all true; chord
+  gate 0x1139300 122,164 calls, debug binding 0, 0xbbc910 false, no InputMode 1 query.
