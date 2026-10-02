@@ -150,3 +150,10 @@ board 22:14).
   (address = c mod 16), none an x/y/z lane or scalar. The translation matches all of them in the plain run.
 - Stage 3 (engine-ambient's stage 2 938d4c4c on main): --extern the 88 RAGE functions of rage_externs.txt; the tree
   is 781 functions, the simulator tree 371, none in common; tse_nm_replay links tse_simulator (which builds nm.cpp).
+- The activation's 11,520 original vs game words: 71 are w lanes (ffc00000 in the replay, 7fffffff in the game), 4
+  are .data pointers, the rest lie in 101 blocks of the objects the activation allocates (0x13dc5000..0x13ea3000).
+  10,034 of them hold the original's value in post.bin at the same address plus 0x540, 0x600, 0x6c0 or 0x25a0 (one
+  shift per block), and the pointers among the rest differ by the same shifts. So the original builds the same
+  objects and the game's allocator placed them higher: other game threads allocated between the pre.bin read (which
+  takes seconds on 14,394 pages) and the call. Needs the other threads stopped from the final pre.bin read to the
+  post.bin read (gta-re hook).
