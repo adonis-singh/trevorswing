@@ -69,7 +69,7 @@ AIR = {"Jump", "Fall", "AirDive", "JumpDismount", "JumpOverLedge", "ParkourPivot
 KINDS = ("ground", "air", "wall", "attach", "perch")
 HOST_WALL = {"wall_run", "wall_crawl", "scaled_ledge"}
 HOST_PERCH = {"perch_enter", "beam_idle"}
-WALL_LAG = 3  # rows tse_game may reach or leave a wall before or after Peter
+WALL_LAG = 2  # rows tse_game may reach or leave a wall before or after Peter (swing-port 20:03: wallrun_up 117 vs 122)
 PERCH_RUN = 30  # rows tse_game plays past the window for a point launch to perch
 PATH_END_M = 0.5  # the perch target's least distance along its LedgePath from an end (abilities 18:20)
 PERCH_LEDGE_M = 0.5  # tse_game's perched feet from that LedgePath (sbs-20261002-175741 launch: 0.03 m)
@@ -362,7 +362,8 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     relative to the hero (None if tse_game is not swinging then); tse_game's state changes ([frame, state]); with a
     point launch in the window, tse_game's first point_launch frame (None if it does not launch). "rejects" names the
     checks a spot fails (lead 18:21): "class" unless tse_game's graph class two rows after each of its attaches is
-    Peter's two rows after his, "wall" unless tse_game is on a wall within WALL_LAG rows of every row Peter is,
+    Peter's two rows after his, "wall" unless tse_game is on a wall within WALL_LAG rows of every row Peter is and
+    gets onto one within WALL_LAG rows of each row Peter does,
     "wall_gap" unless its actor's median distance from the wall (wall_gap) over its wall_run rows is within WALL_GAP_M, "perch" unless tse_game's feet perch (within PERCH_RUN rows past the window) within PERCH_LEDGE_M of a LedgePath of the kind
     Peter's target has, at least PATH_END_M from its ends, "bearing" unless tse_game launches with launch_bearing within
     LAUNCH_BEARING_DEG of Peter's."""
@@ -378,6 +379,7 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     win = range(*cfg["window"])
     m_class = [mgraph[s + 2] for s in win if ex[s]["state"] == "HeroStateSwing" and ex[s - 1]["state"] != "HeroStateSwing"]
     m_wall = [s for s in win if ex[s]["state"].removeprefix("HeroState") in WALL]
+    m_enter = [s for s in m_wall if s - 1 not in m_wall]
     m_kind = launch_target(ROOT / cfg["msm2"], launch - 1)[1] if launch is not None else None
     paths = ledge_paths() if launch is not None else []
     first = sbs_host.first_stick_row(rows)
@@ -410,8 +412,10 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
         h_class = [int(q[s + 2]["graph_class"], 16) for s in win
                    if q[s]["state"] == "swing" and q[s - 1]["state"] != "swing" and s + 2 in q]
         rejects = [] if h_class == m_class else ["class"]
-        if any(all(q.get(t, {}).get("state") not in HOST_WALL for t in range(s - WALL_LAG, s + WALL_LAG + 1))
-               for s in m_wall):
+        h_wall = {s for s in q if q[s]["state"] in HOST_WALL}
+        h_enter = [s for s in h_wall if s - 1 not in h_wall]
+        if any(not h_wall & set(range(s - WALL_LAG, s + WALL_LAG + 1)) for s in m_wall) or \
+                any(all(abs(s - t) > WALL_LAG for t in h_enter) for s in m_enter):
             rejects.append("wall")
         run_rows = [s for s in sorted(q) if q[s]["state"] == "wall_run"]
         c["wall_gap_m"] = round(wall_gap([pos(s) for s in run_rows]), 2) if run_rows else None

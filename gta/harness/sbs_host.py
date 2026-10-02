@@ -133,9 +133,10 @@ def gta_turn(cfg: dict) -> tuple[dict[int, dict], Callable[[np.ndarray], np.ndar
 
 
 def gta_path(cfg: dict, s_to: int) -> list[tuple[int, np.ndarray]]:
-    """(script frame, GTA offset of the MSM2 hero's feet from frame 0) every 3rd frame up to s_to, on the spot heading."""
+    """(script frame s, GTA offset of the MSM2 hero's feet after s from frame 0) every 3rd frame up to s_to, on the
+    spot heading. After s is export row s + 1: the export's position is the frame's start (sbs_diff.py)."""
     rows, turn = gta_turn(cfg)
-    return [(s, turn(gta_point(rows[s], "p") - gta_point(rows[0], "p"))) for s in range(0, s_to + 1, 3)]
+    return [(s, turn(gta_point(rows[s + 1], "p") - gta_point(rows[0], "p"))) for s in range(0, s_to + 1, 3)]
 
 
 def wait_frames(send, parse, n: int) -> None:
