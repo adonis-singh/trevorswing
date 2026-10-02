@@ -157,8 +157,15 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   0x28daca0 on 6341694 / e2e03384 / 6db5aa73 / 5398d53b, on the layer instance and its linked-graph twin. vf31 is
   Lookup(AnimGraph_Request 0x28c7080(graph, clip, 0, blend, 0)), vf32 shared config +0xd98. 57/57 non-equivalent
   mutants.
+- Init vf10 0x12ff520, OnEnter vf11 0x12ff7a0, OnExit vf13 0x12ff6f0 and the anim event handler 0x1301e60
+  (RunProcInit / RunProcEnter / RunProcExit / RunProcEvent, same oracle). Init: base 0x119deb0, flags 0x41, the [n]
+  values of RunProc (speed = 0x107ca30 table +0x34, look maxima from globals 0x99c191c / 0x99c1918), ability unlock
+  (HeroAbilityLock vf+0x58(1, 3)), camera hint 0x50f95785, state tag -1, subscription of 0x1301e60 (restarts the graph
+  layer at event +0x138). OnEnter: data +0x45 -> +0x168, +0x2f -> idle anim, +0x46 bit 7 keeps the clip (requested);
+  vf22, weapon modes 3 / 2, hero graph 0xfbb0a0(0x28320e0e), vf23 forced unless requested, vf24. OnExit: foot effect
+  params off and stopped, Move_Twist released (0x28cae60), graph 0x5357f7e0 = 0xe933da1c, sprint end sound.
 
 ## Next
 
-ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. Processor: init / OnEnter / OnExit (vf10 0x12ff520 / vf11 0x12ff7a0 / vf13 0x12ff6f0); then Idle; difftest on the
-test set.
+ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. The Run state and its processor
+are ported; next Idle, then a Run difftest on the test set and hosting.

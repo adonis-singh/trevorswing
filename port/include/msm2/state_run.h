@@ -632,6 +632,28 @@ struct RunProcEnv : RunProcGraphEnv {
   virtual bool FootFxKeep() = 0;                     // global byte 0xb1f1a20: the start skips 0x32607f0
   // 0x2a3eea0(0xbb51c20, event, actor id 0x29ba730(proc), 0, 0, 0, 0, 0, 1, a, b, 0, 0)
   virtual void Sound(uint32_t event, float a, float b) = 0;
+  virtual void InitProcessor() = 0;                  // HeroState_InitProcessor 0x119deb0
+  virtual void SetProcFlags(uint32_t flags) = 0;     // HeroState_SetProcFlags 0x119e120
+  virtual const RunSpeedTable& BaseSpeedTable() = 0;  // 0x107ca30([cache+0x80])
+  virtual void AbilityUnlock() = 0;                  // when present: HeroAbilityLock [cache+0x60] vf+0x58(1, 3)
+  virtual void CameraHint(uint32_t hint) = 0;        // when present: [cache+0x98] +0x6c = hint
+  virtual void StateTag(int32_t tag) = 0;            // when present: [cache+0x2d8] +0x240 = tag
+  // 0x29b9ef0(proc, {RunProcEvent 0x1301e60, key [0xba80300], flags 0x10101})
+  virtual void Subscribe() = 0;
+  virtual void BaseOnEnter() = 0;                    // State_OnEnter 0x3673ab0, 0x3673f60(proc, data, 0xb248790)
+  virtual void WeaponModes() = 0;                    // 0x115ca20([cache+0xd0], 3), 0x115cb90(it, 2)
+  virtual void HeroGraphRequest(uint32_t hash) = 0;  // 0xfbb0a0([cache+0x1f0], hash)
+  virtual void BaseOnExit() = 0;                     // StateProcessorBase vf13 0x3674a80
+  virtual void FootFxStop() = 0;                     // 0x325e710(fx), 0x325e700(fx)
+  virtual void ReleaseClass(uint32_t cls) = 0;       // 0x28cae60(graph, cls)
+  virtual void RestartLayer(uint32_t layer) = 0;     // 0x28cb150(graph, layer)
+};
+
+// The OnEnter data the processor reads.
+struct RunEnterIn {
+  uint32_t idleAnim;   // +0x2f
+  int8_t animGaitSet;  // +0x45
+  bool keepClip;       // +0x46 bit 7: the clip counts as requested
 };
 
 // Processor vf15 0x12ff8e0: a driver message. The Action (with Motion) sets the processor's copies, the mover's
@@ -641,6 +663,17 @@ struct RunProcEnv : RunProcGraphEnv {
 void RunProcMessage(RunProc& p, mover::MoverStandard& m, double clock, RunProcEnv& env);
 // Processor vf21 0x1300280: the idle anim, +0x108 or by the avoid list's +0x174 bit 1.
 uint32_t RunProcIdleAnim(const RunProc& p, uint32_t avoidFlags);
+// Processor vf10 0x12ff520: the start values ([n] in RunProc), the ability unlock, camera hint 0x50f95785, state tag -1
+// and the anim event subscription.
+void RunProcInit(RunProc& p, RunProcEnv& env);
+// Processor vf11 0x12ff7a0: the OnEnter data, the facing rates (vf22), weapon modes, hero graph 0x28320e0e, the graph
+// variables (vf23, forced unless the clip counts as requested) and the foot effect (vf24).
+void RunProcEnter(RunProc& p, mover::MoverStandard& m, double clock, const RunEnterIn& in, RunProcEnv& env);
+// Processor vf13 0x12ff6f0: the foot effect off, Move_Twist released, graph 0x5357f7e0 = 0xe933da1c, the sprint end
+// sound.
+void RunProcExit(const RunProc& p, RunProcEnv& env);
+// The anim event handler 0x1301e60 vf10 subscribes: restarts the graph layer the event names (event +0x138).
+void RunProcEvent(uint32_t layer, RunProcEnv& env);
 
 // RunLocal phase A 0x1308910(driver, dt): one Run frame up to the Action message, the momentum and the timers.
 void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn& in, RunFrameEnv& env);

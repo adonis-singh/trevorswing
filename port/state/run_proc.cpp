@@ -448,4 +448,73 @@ void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, dou
   }
 }
 
+void RunProcInit(RunProc& p, RunProcEnv& env) {
+  env.InitProcessor();
+  env.SetProcFlags(0x41);
+  p.pitchRange = 0x1.921fb6p+0f;
+  p.yawRange = 0x1.921fb6p+1f;
+  p.headPitchMax = 0x1.0c1524p-1f;  // global 0x99c191c
+  p.headYawMax = 0x1.226c3cp+0f;    // global 0x99c1918
+  p.f178 = 0;
+  p.f13c = -101.0f;
+  p.leanAngle = p.leanAngleVel = 0.0f;
+  p.speed = env.BaseSpeedTable().runMax[1];
+  p.motion = {};
+  p.gaitSwitchAt = 0.0f;
+  p.minRate = 0.5f;
+  p.rideLean = 0.0f;
+  p.requestBlend = 1.0f;
+  p.twist = 0.5f;
+  p.animGait = 0;
+  p.requested = 0;
+  p.f17a = 1;
+  p.slopeInit = 0;
+  p.footFxAllowed = 1;
+  p.animGaitSet = -1;
+  p.clip = p.prevClip = 0;
+  p.animRateScale = p.prevAnimRateScale = 0;
+  p.direction = -1;
+  p.gait = p.variant = p.forcedVariant = -1;
+  p.footFx = p.sprinting = p.f17f = p.prevSprinting = p.f181 = 0;
+  p.leanWeight = p.leanWeightVel = p.leanHold = 0.0f;
+  env.AbilityUnlock();
+  env.CameraHint(0x50f95785);
+  env.StateTag(-1);
+  env.Subscribe();
+}
+
+void RunProcEnter(RunProc& p, mover::MoverStandard& m, double clock, const RunEnterIn& in, RunProcEnv& env) {
+  env.BaseOnEnter();
+  p.animGaitSet = in.animGaitSet;
+  FacingRates(p, m, env);
+  if (in.keepClip) {
+    p.prevClip = p.clip;
+    p.prevAnimRateScale = p.animRateScale;
+    p.requested = 1;
+  }
+  p.idleAnim = in.idleAnim;
+  env.WeaponModes();
+  env.HeroGraphRequest(0x28320e0e);
+  RunProcGraphVars(p, !p.requested, m, clock, env);
+  FootFx(p, env);
+}
+
+void RunProcExit(const RunProc& p, RunProcEnv& env) {
+  env.BaseOnExit();
+  if (env.HasFootFx()) {
+    env.FootFxParamOff(0x6c8e2082);
+    env.FootFxParamOff(0x96811de1);
+    env.FootFxStop();
+  }
+  if (env.HasGraph()) {
+    env.ReleaseClass(kMoveTwist);
+    env.GraphTag(0x5357f7e0, 0xe933da1c);
+  }
+  if (p.prevSprinting) env.Sound(0xe5c69711, 0.0f, 0.0f);
+}
+
+void RunProcEvent(uint32_t layer, RunProcEnv& env) {
+  if (env.HasGraph()) env.RestartLayer(layer);
+}
+
 }  // namespace msm2::state

@@ -53,7 +53,9 @@ float val(Rng& r, float a, float b) {
 }
 
 enum Ev : uint8_t { eSteer = 1, eTag, eInt, eFloat, eRequest, ePinTag, ePinValue, eRelease, eClipFx, eRate, eRandom,
-                    eInstance, eField, eSize, eLocal, eMove, eHead, eFxParam, eFxOff, eFxBegin, eFxEnd, eSound };
+                    eInstance, eField, eSize, eLocal, eMove, eHead, eFxParam, eFxOff, eFxBegin, eFxEnd, eSound, eInit,
+                    eFlags, eUnlock, eSubscribe, eBaseEnter, eWeaponMode, eHeroGraph, eBaseExit, eFxStop, eReleaseCls,
+                    eRestart };
 
 constexpr uint32_t kKeys[] = {0xcb86ef8f, 0xb37847ee, 0x5becae87, 0x71e819a6, 0xc9a08f92, 0xc6d5613e,
                               0xbcb74ebf, 0x8011f4c8, 0xf877c628, 0x955047ae, 0xcb342342, 0x7a248ff0,
@@ -107,7 +109,8 @@ struct Ctx {
 alignas(16) uint8_t g_actor[0x100], g_ent[0x100], g_cache[0x400], g_graph[0x100], g_mover[0x800], g_weapon[0x10],
     g_avoid[0x180], g_cfg[0x20], g_ride[0x120], g_cfgRoot[0x60], g_compA[0x80], g_entity[0x100], g_linked[0x10], g_fxComp[0x10], g_stopComp[0x10], g_layerInst[0x410];
 alignas(16) uint8_t g_inst[2][kInst][kInstSize];  // [0] exe, [1] port
-alignas(16) uint8_t g_fx[0x100], g_msgObj[0x40];
+alignas(16) uint8_t g_fx[0x100], g_msgObj[0x40], g_speedTable[0x48], g_camHint[0x80], g_stateTag[0x248],
+    g_heroGraph[0x10], g_data[0x50], g_event[0x140];
 uint8_t g_keyIdx[kN];
 void* g_msg[2] = {g_msgObj, nullptr};
 int g_side = 0, g_clocks = 0;
@@ -348,6 +351,44 @@ MSABI void s_sound(void* cls, uint32_t event, uint32_t id, uint64_t z0, uint32_t
   c.add(eSound, event), c.addf(eSound, a), c.addf(eSound, b);
 }
 
+MSABI void s_initProc(void* p) { return p == g_proc ? c.add(eInit) : std::abort(); }
+MSABI void s_procFlags(void* p, uint32_t f) { return p == g_proc ? c.add(eFlags, f) : std::abort(); }
+MSABI const void* s_speedTable(void* o) { return o == g_cfgRoot ? g_speedTable : (std::abort(), nullptr); }
+void* s_lockVt[0x10];
+void* g_lockObj[1] = {s_lockVt};
+MSABI void s_unlock(void* o, uint32_t a, uint32_t b) {
+  if (o != g_lockObj) std::abort();
+  c.add(eUnlock, a), c.add(eUnlock, b);
+}
+MSABI void s_subscribe(void* p, const uint8_t* sub) {
+  ts::Oracle& o = ts::Oracle::get();
+  uint64_t q[4];
+  uint32_t flags;
+  std::memcpy(q, sub, 16), std::memcpy(q + 2, sub + 0x18, 16), std::memcpy(&flags, sub + 0x28, 4);
+  if (p != g_proc || q[0] != o.exe.base + 0x1301e60 || q[1] || q[2] != o.exe.ref<uint64_t>(0xba80300) || q[3] ||
+      flags != 0x10101)
+    std::abort();
+  c.add(eSubscribe);
+}
+MSABI void s_stateOnEnter(void* p, void* d) { return p == g_proc && d == g_data ? c.add(eBaseEnter) : std::abort(); }
+MSABI void s_enterData(void* p, void* d, void* cls) {
+  if (p != g_proc || d != g_data || cls != (void*)(g_base + 0xb248790)) std::abort();
+  c.add(eBaseEnter, 1);
+}
+MSABI void s_weaponMode(void* w, uint32_t m) { return w == g_weapon ? c.add(eWeaponMode, m) : std::abort(); }
+MSABI void s_weaponMode2(void* w, uint32_t m) { return w == g_weapon ? c.add(eWeaponMode, 0x100 | m) : std::abort(); }
+MSABI void s_heroGraph(void* h, uint32_t hash) { return h == g_heroGraph ? c.add(eHeroGraph, hash) : std::abort(); }
+MSABI void s_baseExit(void* p) { return p == g_proc ? c.add(eBaseExit) : std::abort(); }
+MSABI void s_fxStop1(void* fx) { return fx == g_fx ? c.add(eFxStop, 1) : std::abort(); }
+MSABI void s_fxStop2(void* fx) { return fx == g_fx ? c.add(eFxStop, 2) : std::abort(); }
+MSABI void s_releaseCls(void* g, uint32_t cls) { return g == g_graph ? c.add(eReleaseCls, cls) : std::abort(); }
+MSABI void s_restart(void* g, uint32_t l) { return g == g_graph ? c.add(eRestart, l) : std::abort(); }
+uint8_t* cachePtr(size_t off) {
+  uint8_t* q;
+  std::memcpy(&q, g_cache + off, 8);
+  return q;
+}
+
 struct Env : RunProcEnv {
   bool HasGraph() override {
     void* g;
@@ -453,6 +494,26 @@ struct Env : RunProcEnv {
   void FootFxEnd() override { c.add(eFxEnd); }
   bool FootFxKeep() override { return c.fxKeep; }
   void Sound(uint32_t event, float a, float b) override { c.add(eSound, event), c.addf(eSound, a), c.addf(eSound, b); }
+  void InitProcessor() override { c.add(eInit); }
+  void SetProcFlags(uint32_t f) override { c.add(eFlags, f); }
+  const RunSpeedTable& BaseSpeedTable() override { return *reinterpret_cast<const RunSpeedTable*>(g_speedTable); }
+  void AbilityUnlock() override {
+    if (cachePtr(0x60)) c.add(eUnlock, 1), c.add(eUnlock, 3);
+  }
+  void CameraHint(uint32_t h) override {
+    if (uint8_t* q = cachePtr(0x98)) std::memcpy(q + 0x6c, &h, 4);
+  }
+  void StateTag(int32_t t) override {
+    if (uint8_t* q = cachePtr(0x2d8)) std::memcpy(q + 0x240, &t, 4);
+  }
+  void Subscribe() override { c.add(eSubscribe); }
+  void BaseOnEnter() override { c.add(eBaseEnter), c.add(eBaseEnter, 1); }
+  void WeaponModes() override { c.add(eWeaponMode, 3), c.add(eWeaponMode, 0x102); }
+  void HeroGraphRequest(uint32_t hash) override { c.add(eHeroGraph, hash); }
+  void BaseOnExit() override { c.add(eBaseExit); }
+  void FootFxStop() override { c.add(eFxStop, 1), c.add(eFxStop, 2); }
+  void ReleaseClass(uint32_t cls) override { c.add(eReleaseCls, cls); }
+  void RestartLayer(uint32_t l) override { c.add(eRestart, l); }
 };
 
 alignas(16) uint8_t g_teb[0x2000];
@@ -533,6 +594,26 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x32607f0, (const void*)&s_fxEnd);
   o.exe.patch_jump(0x2a3eea0, (const void*)&s_sound);
   o.exe.patch_jump(0x29ba730, (const void*)&s_actorId);
+  o.exe.patch_jump(0x119deb0, (const void*)&s_initProc);
+  o.exe.patch_jump(0x119e120, (const void*)&s_procFlags);
+  o.exe.patch_jump(0x107ca30, (const void*)&s_speedTable);
+  o.exe.patch_jump(0x29b9ef0, (const void*)&s_subscribe);
+  o.exe.patch_jump(0x3673ab0, (const void*)&s_stateOnEnter);
+  o.exe.patch_jump(0x3673f60, (const void*)&s_enterData);
+  o.exe.patch_jump(0x115ca20, (const void*)&s_weaponMode);
+  o.exe.patch_jump(0x115cb90, (const void*)&s_weaponMode2);
+  o.exe.patch_jump(0xfbb0a0, (const void*)&s_heroGraph);
+  o.exe.patch_jump(0x3674a80, (const void*)&s_baseExit);
+  o.exe.patch_jump(0x325e710, (const void*)&s_fxStop1);
+  o.exe.patch_jump(0x325e700, (const void*)&s_fxStop2);
+  o.exe.patch_jump(0x28cae60, (const void*)&s_releaseCls);
+  o.exe.patch_jump(0x28cb150, (const void*)&s_restart);
+  for (auto& f : s_lockVt) f = (void*)&std::abort;
+  s_lockVt[0x58 / 8] = (void*)&s_unlock;
+  auto o_init = o.fn<MSABI void (*)(void*)>(0x12ff520);
+  auto o_enter = o.fn<MSABI void (*)(void*, void*)>(0x12ff7a0);
+  auto o_exit = o.fn<MSABI void (*)(void*, void*, void*)>(0x12ff6f0);
+  auto o_event = o.fn<MSABI void (*)(void*, void*)>(0x1301e60);
   uint8_t& fxKeep = o.exe.ref<uint8_t>(0xb1f1a20);
   static void* rideVt[0x10];
   for (auto& f : rideVt) f = (void*)&std::abort;
@@ -564,6 +645,7 @@ int main(int argc, char** argv) {
   put(g_cache, 0xf8, g_mover);
   put(g_cache, 0xd0, g_weapon);
   put(g_cache, 0x2c0, g_avoid);
+  put(g_cache, 0x1f0, g_heroGraph);
   static void* cfgRootSlot = nullptr;
   put(g_cfgRoot, 0x48, &cfgRootSlot);
   put(g_cache, 0x80, g_cfgRoot);
@@ -715,7 +797,22 @@ int main(int argc, char** argv) {
       for (int b = 0; b < kInstSize; ++b) g_inst[0][j][b] = g_inst[1][j][b] = uint8_t(r.next());
     const uint8_t force = r.chance(50) ? 0 : uint8_t(r.next());
 
-    const bool message = r.chance(50);
+    enum Mode { kMessage, kGraph, kInit, kEnter, kExit, kEvent } mode;
+    const int m20 = int(r.next() % 20);
+    mode = m20 < 8 ? kMessage : m20 < 13 ? kGraph : m20 < 15 ? kInit : m20 < 18 ? kEnter : m20 < 19 ? kExit : kEvent;
+    for (auto& b : g_data) b = uint8_t(r.next());
+    g_data[0x45] = r.chance(50) ? 0xff : uint8_t(r.next() % kEnum);
+    for (auto& b : g_event) b = uint8_t(r.next());
+    for (int e = 0; e < 0x48 / 4; ++e) {
+      const float v = val(r, 0, 10);
+      std::memcpy(g_speedTable + 4 * e, &v, 4);
+    }
+    put(g_cache, 0x60, r.chance(20) ? nullptr : g_lockObj);
+    put(g_cache, 0x98, r.chance(20) ? nullptr : g_camHint);
+    put(g_cache, 0x2d8, r.chance(20) ? nullptr : g_stateTag);
+    for (int j = 0; j < 4; ++j) g_camHint[0x6c + j] = uint8_t(r.next()), g_stateTag[0x240 + j] = uint8_t(r.next());
+    uint8_t hint0[4], tag0[4];
+    std::memcpy(hint0, g_camHint + 0x6c, 4), std::memcpy(tag0, g_stateTag + 0x240, 4);
     g_actorId = uint32_t(r.next());
     p.prevSprinting = r.chance(50) ? 0 : uint8_t(r.next());
     p.footFxAllowed = r.chance(30) ? 0 : uint8_t(r.next());
@@ -749,27 +846,56 @@ int main(int argc, char** argv) {
     g_proc = reinterpret_cast<uint8_t*>(&ex);
     g_side = 0, c.req = 0;
     c.log.clear();
-    if (message) o_message(&ex, g_msg);
-    else o_vars(&ex, force);
+    switch (mode) {
+      case kMessage: o_message(&ex, g_msg); break;
+      case kGraph: o_vars(&ex, force); break;
+      case kInit: o_init(&ex); break;
+      case kEnter: o_enter(&ex, g_data); break;
+      case kExit: o_exit(&ex, g_data, g_data); break;
+      case kEvent: o_event(&ex, g_event); break;
+    }
     const uint32_t exeIdle = o_idle(&ex);
     const std::vector<uint8_t> exeLog = c.log;
     uint8_t exeMover[12], exeFx[4];
     std::memcpy(exeMover, g_mover + 0x5c8, 12), std::memcpy(exeFx, g_fx + 0x78, 4);
     std::memcpy(g_mover + 0x5c8, mover0, 12), std::memcpy(g_fx + 0x78, fx0, 4);
+    uint8_t exeHint[4], exeTag[4];
+    std::memcpy(exeHint, g_camHint + 0x6c, 4), std::memcpy(exeTag, g_stateTag + 0x240, 4);
+    std::memcpy(g_camHint + 0x6c, hint0, 4), std::memcpy(g_stateTag + 0x240, tag0, 4);
 
     g_proc = reinterpret_cast<uint8_t*>(&p);
     g_side = 1, c.req = 0;
     c.log.clear();
     Env env;
     auto& mover = *reinterpret_cast<mover::MoverStandard*>(g_mover);
-    if (message) RunProcMessage(p, mover, clock, env);
-    else RunProcGraphVars(p, force != 0, mover, clock, env);
+    switch (mode) {
+      case kMessage: RunProcMessage(p, mover, clock, env); break;
+      case kGraph: RunProcGraphVars(p, force != 0, mover, clock, env); break;
+      case kInit: RunProcInit(p, env); break;
+      case kEnter: {
+        RunEnterIn in;
+        std::memcpy(&in.idleAnim, g_data + 0x2f, 4);
+        in.animGaitSet = int8_t(g_data[0x45]);
+        in.keepClip = (g_data[0x46] & 0x80) != 0;
+        RunProcEnter(p, mover, clock, in, env);
+        break;
+      }
+      case kExit: RunProcExit(p, env); break;
+      case kEvent: {
+        uint32_t layer;
+        std::memcpy(&layer, g_event + 0x138, 4);
+        RunProcEvent(layer, env);
+        break;
+      }
+    }
     const uint32_t avoidFlagsNow = env.AvoidFlags();
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&p), sizeof p}, {reinterpret_cast<const uint8_t*>(&ex), sizeof ex},
                "processor", i);
     k.eq_bytes({&g_inst[1][0][0], sizeof g_inst[1]}, {&g_inst[0][0][0], sizeof g_inst[0]}, "instances", i);
     k.eq_bytes({g_mover + 0x5c8, 12}, {exeMover, 12}, "mover facing rates", i);
     k.eq_bytes({g_fx + 0x78, 4}, {exeFx, 4}, "foot fx +0x78", i);
+    k.eq_bytes({g_camHint + 0x6c, 4}, {exeHint, 4}, "camera hint", i);
+    k.eq_bytes({g_stateTag + 0x240, 4}, {exeTag, 4}, "state tag", i);
     k.eq_bytes({c.log.data(), c.log.size()}, {exeLog.data(), exeLog.size()}, "call log", i);
     k.eq_u32(RunProcIdleAnim(p, avoidFlagsNow), exeIdle, "idle anim", i);
     for (size_t j = 0; j < exeLog.size(); j += 5) {

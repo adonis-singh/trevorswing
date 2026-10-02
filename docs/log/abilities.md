@@ -1,6 +1,6 @@
 # abilities: perch landing chain (MSM2 side)
 
-## Handoff (10-02 23:55)
+## Handoff (10-03 00:10)
 
 Row 10 ground locomotion (Run/Idle). Merged or queued: ground_move.spec, RunSpeed/RunFacing/RunMotion, RunFrame
 (phase A), RunStick 0x1309840, RunAvoid 0x1306c60, RunWall 0x1306610, RunInput (speed table vf98 0x1302e50, called
@@ -29,8 +29,10 @@ exp / pow reach a missing error handler with non-finite spring constants or dt: 
 Then vf26 / vf27 (slope), vf29 (turn, with AngleExpDecay 0x3113170 in port/math) and vf30 (pins), the exe's own
 inside vf23: 1M/0, 57/57 non-equivalent mutants (equivalent: operand order of a two-term sum). vf31 / vf32 stay env
 (AnimGraph_Request, shared config +0xd98). Then one env (RunProcEnv : RunProcGraphEnv; RunProcMessage calls
-RunProcGraphVars) and one oracle, state_run_proc_oracle, running the exe vf15 with its real vf23. Next: vf10 0x12ff520 / vf11 0x12ff7a0 / vf13 0x12ff6f0 (asm in data/scratch/abilities/ground/
-p_*.asm); Idle; Run difftest on the test set.
+RunProcGraphVars) and one oracle, state_run_proc_oracle, running the exe vf15 with its real vf23. Then init vf10
+0x12ff520, OnEnter vf11 0x12ff7a0, OnExit vf13 0x12ff6f0 and the event handler 0x1301e60 (RunProcInit / Enter /
+Exit / Event) in the same oracle (six modes): 1M/0 (8M checks), 55/55 mutants. The Run processor is ported whole.
+Idle is zip-port's. Next: a Run difftest on the test set (ground_move.spec), then hosting.
 
 ## State (10-02 00:30)
 
