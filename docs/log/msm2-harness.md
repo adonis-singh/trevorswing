@@ -4,20 +4,22 @@
 
 - Swarm member `msm2-harness` since 2026-10-01 01:41 (see swarm/board.md).
 - Test set: `data/recordings/testset` is a symlink to `testset.<MMDD-HHMM>` (1c01a41; 3 newest kept).
-  Now testset.1001-1957 = 23 sessions with the committed specs of 45b0896 (44 files, 1,878 hooks; 134.8 GB,
-  76,653 frames), recorded on msm2b in 87 min; 1727 and 1306 are the previous ones. Game rate 24-51 frames/s
-  (  median 37) under the full hook union with other games running. No set since 09:54 has a ZipToWall.
-  Next set: running on msm2b since 22:53 (HEAD specs, + swing_kick, zip_back, peter_fall_rt140). The 21:00
-  run was dropped: under load 45-61 the game ran at 10.9-20.5 fps and the pads drifted into the water.
-  Sessions under 25 fps now fail their check (record_testset.MIN_FPS); swarm.slice is held to CPUs 8-15,24-31
-  and 20 threads (volumes, watcher 22:58), the games run outside it.
+  Now testset.1002-0256 = 26 sessions (82,353 frames, 171 GB, specs as committed 10-01 22:53, 46 files),
+  take rates 25.6-45.8 fps (median 31.1); 1957 and 1727 are the previous ones. Next set recording on msm2b
+  since 04:31 (specs at b72ca52a: + dodge.spec, platform, wallcrawl corner, fall slot-1 dumps, swing_launch).
+  Sessions under 25 fps fail their check (record_testset.MIN_FPS: variable step, per-frame pads); a game
+  whose frame counter stands still 60 s fails the try (msm2.FROZEN_S; swing_dive froze once). Run nothing
+  else on the other MSM2 instance while a set records: two games at once cost both their frame rate (a
+  30 fps cap test on msm2 on 10-02 pulled the set to 17-21 fps and never reached its own cap).
 - Commits: from data/worktrees/msm2-harness, merged with tools/merge.sh (cutover 23:00). The recorder runs
   from the main checkout; after a publish, tests/testset.txt there is a local change: copy it to the
   worktree, commit, merge.sh, then `git checkout -- tests/testset.txt` in main.
 - Memory: the recorder mmaps rec.bin and loads only states.HOOKS for checks (7bcd72b). Anything over
   ~2 GB goes through tools/heavy.sh (lead's rule 10:16; the swarm slice has 36 GB incl. the games).
-- Running a test set: `tmux new-session -d -s harness-rec fish -c 'for i in (seq 5); python3 -u
-  harness/record_testset.py >> data/scratch/harness/testset.log 2>&1; and break; sleep 60; end'`. A run
+- Running a test set: `tmux new-session -d -s harness-rec -c ~/Projects/trevorswing fish -c 'for i in (seq 5);
+  env MSM2_INSTANCE=msm2b python3 -u harness/record_testset.py >> data/scratch/harness/testset.log 2>&1; and
+  break; sleep 60; end'`. To retake a finished session, kill the tmux session between sessions, delete
+  testset.new/<name> and start it again. A run
   that dies resumes with its own specs (testset.new/spec_blobs.json); a session failing its check is
   recorded up to 3 times (7905de6), and so is a session whose recording raises, except on a hook FATAL
   (d758356, msm2.HookFatal). Kill the recorder only while the log's last line is "<instance> lock: waiting/held by".
@@ -26,7 +28,7 @@
   mv, a running game maps it). The recorder can run on msm2b (MSM2_INSTANCE=msm2b; zip_wall of the 17:27 set was).
 - `msm2.py record` stops its game on failure, SIGTERM and SIGHUP, so a dead recorder's lock goes stale after
   45 min instead of blocking the queue.
-- Hook DLL (installed in ~/Games/MSM2/version.dll): up to 16 hooks per address (0b36fca); posts of hooks
+- Hook DLL (installed in ~/Games/MSM2/version.dll): up to 64 hooks per address (321993fe; 17 at 0x28a8970 on 10-02); posts of hooks
   sharing an address come in pre order, not nested (README); `callers` uses the real return address
   through tail jumps and post stubs, and maps return addresses inside a trampoline (calls relocated by a
   mid-function hook) back to the original call site (11457fb; camera.spec sv_clk_* vs wrx_eclock).
@@ -37,8 +39,8 @@
   `record_testset.py`; video capture + map; `sidebyside.py`; `evidence.py`.
 - Ports: StickWorldDirection 0x144e060 (docs/re/stick.md) and pad -> Input_Axis (docs/re/input.md,
   msm2::input: XInputStick, ShapeStick, SourceValue, MoveStick + Track for hosts). Tests input_stick_oracle,
-  input_stick (19:57 set 2,447,631 / 0), input_pad (4,497,734 / 0). Dev sessions: dev/harness-stick1/2,
-  dev/harness-input2.
+  input_stick (02:56 set 2,634,158 / 0), input_pad (4,837,416 / 0). Dev sessions: dev/harness-stick1/2,
+  dev/harness-input3. dev/air_dodge (04:25, full HEAD union with dodge.spec, 5 traversal dodges).
 - Build: data/worktrees/msm2-harness/build (tools/configure.sh); tests at HEAD in data/build-head/latest/build.
 - Lock: none held (the re-record takes it per session).
 
