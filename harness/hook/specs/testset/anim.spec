@@ -344,6 +344,7 @@ hook anim_ia_wing 3256dd0
   pre  regs
   pre  icls   rdx 4
   pre  itags  rdx+0x58 0x10c
+  pre  blob   [rdx+0x20] 0x340
   post regs
   post ev     rax 16
   post pl     [rax]+7 0x40
