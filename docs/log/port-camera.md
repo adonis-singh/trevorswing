@@ -370,3 +370,22 @@ not a camera read.
   +0xc) rotates the actor matrix itself before the roll / pitch effects; the host shakes a copy after them
   (Ported::cameraFrame, shakes_.update on cam_). Both passes sync the matrix there, so no check sees it; it is the
   likely source of the take-dependent 1-3 ulp mode 2 reads (4b8).
+
+## 10-02 15:50 wall run camera calls on HostCamera (766511c8)
+
+- wallrun.cpp: CameraEnterFlags (base, ToLedge, Idle) = +0xd0 |= 0x80, mode 1, release 2; CameraPush = +0x13c back,
+  u16 +0x148 0; CameraSetE64 / CameraClearE64 = SwingCam aim_off 1 / 0; CameraJumpEnter = aim_height_on 0, +0x13c =
+  0x105cee0 (HeroCameraTarget_Offset with the target matrix), +0x148 1; CameraJumpExit = aim_height_on 1, +0x13c..+0x147
+  0; CameraExit = flags &= 0x5f, +0x13c..+0x147 0; ToLedge CameraHint = target at(target, 0) + back; CameraHintClear;
+  CameraPoint = row 3 of the target matrix (vf36), was the camera's position.
+- 0x1060790(cm, &v) writes the camera mover (FollowCameraMover of the actor cm+0x1a8) +0x240..+0x248. Only mover vf12
+  0x999960 -> 0x3344360 reads and clears it; vf12 takes a previous camera and an activation desc (+0x70 flags), the
+  camera-system activation, which the host never runs. So CameraEnter's request has no effect while the hero camera
+  stays active, and CameraExit's zero request clears it: hosted as nothing.
+- LaneCamera / CameraEnter stay on WallRunFrame::camera (= HostCamera::matrix() in Ported; wallrun_host's HeroCamera
+  matrix is the tuning's start camera, not the frame's kCamera, so reading it there turns the runs sideways).
+- wallrun_host 104 checks, 0 mismatches (same output as main).
+- Full camera_host on testset.1002-1507 (head 1b2cc83e), 13 sessions so far: every host_* pass; gta_ctrl fails 1 frame
+  in air_tricks (5439: the mode 2 block heights 0.75 vs 0.7514 and m2_w2 / m2_w2_vel). Mode 2's down weight needs
+  the camera pitch > 0 from HostCamera::matrix(); MSM2 reads it with the shake rotation the host does not put in
+  the actor matrix (entry above), so that is the same open item.
