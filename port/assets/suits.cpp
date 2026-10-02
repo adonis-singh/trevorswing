@@ -1,5 +1,7 @@
 #include "msm2/suits.h"
 
+#include <algorithm>
+#include <fstream>
 #include <stdexcept>
 
 namespace msm2 {
@@ -11,6 +13,14 @@ Hero HeroOf(const assets::ConfigNode& item) {
   if (c == "kSpiderManPeter") return Hero::Peter;
   if (c == "kSpiderManMiles") return Hero::Miles;
   throw std::runtime_error("suit for an unknown hero: " + c);
+}
+
+const char* HeroName(Hero h) { return h == Hero::Peter ? "Peter" : "Miles"; }
+
+Hero HeroNamed(const std::string& name) {
+  if (name == "Peter") return Hero::Peter;
+  if (name == "Miles") return Hero::Miles;
+  throw std::runtime_error("no hero " + name);
 }
 
 void Override(std::vector<MaterialOverride>& out, const assets::ConfigNode& variant) {
@@ -66,6 +76,42 @@ std::vector<Suit> LoadSuitCatalogue(const assets::Archives& a) {
     out.push_back(std::move(s));
   }
   return out;
+}
+
+SuitChoice LoadSuitChoice(const std::string& path, const std::vector<Suit>& catalogue) {
+  SuitChoice c;
+  for (const Suit& s : catalogue)
+    if (!c.suit[int(s.hero)]) c.suit[int(s.hero)] = &s;
+  std::ifstream f(path);
+  if (!f) return c;
+  std::string word, suit, variant;
+  while (f >> word) {
+    if (word == "hero") {
+      f >> word;
+      c.hero = HeroNamed(word);
+      continue;
+    }
+    const Hero h = HeroNamed(word);
+    f >> suit >> variant;
+    const auto s = std::find_if(catalogue.begin(), catalogue.end(), [&](const Suit& x) { return x.name == suit && x.hero == h; });
+    if (s == catalogue.end()) throw std::runtime_error(path + ": no suit " + suit + " for " + word);
+    c.suit[int(h)] = &*s;
+    c.variant[int(h)] = nullptr;
+    if (variant == "-") continue;
+    const auto v = std::find_if(s->variants.begin(), s->variants.end(), [&](const SuitVariant& x) { return x.name == variant; });
+    if (v == s->variants.end()) throw std::runtime_error(path + ": no variant " + variant + " of " + suit);
+    c.variant[int(h)] = &*v;
+  }
+  if (!f.eof()) throw std::runtime_error(path + ": unreadable");
+  return c;
+}
+
+void SaveSuitChoice(const std::string& path, const SuitChoice& c) {
+  std::ofstream f(path);
+  f << "hero " << HeroName(c.hero) << '\n';
+  for (int h = 0; h < 2; ++h)
+    f << HeroName(Hero(h)) << ' ' << c.suit[h]->name << ' ' << (c.variant[h] ? c.variant[h]->name : "-") << '\n';
+  if (!f) throw std::runtime_error("cannot write " + path);
 }
 
 }  // namespace msm2

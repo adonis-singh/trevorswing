@@ -45,4 +45,16 @@ struct SuitLook {
 
 SuitLook ResolveSuit(const assets::Archives& a, const Suit& s, const SuitVariant* variant);
 
+// The player's pick, kept between runs: the active hero and each hero's suit and variant (null: the suit's own
+// colours), pointing into the catalogue. The file has a line "hero <Peter|Miles>" and per hero "<hero> <suit> <variant|->";
+// with no file each hero wears his first suit.
+struct SuitChoice {
+  Hero hero = Hero::Peter;
+  const Suit* suit[2] = {};
+  const SuitVariant* variant[2] = {};
+};
+
+SuitChoice LoadSuitChoice(const std::string& path, const std::vector<Suit>& catalogue);
+void SaveSuitChoice(const std::string& path, const SuitChoice& c);
+
 }  // namespace msm2

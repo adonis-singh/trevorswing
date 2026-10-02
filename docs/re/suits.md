@@ -20,7 +20,12 @@ All from MSM2's configs as decoded by `assets/dump_configs.py` into `data/msm2/c
 Engine side: `msm2::LoadSuitCatalogue` (port/include/msm2/suits.h) reads `SuitList` from the install, and
 `msm2::ResolveSuit(suit, variant)` gives the parts (PartType + model), the material overrides by slot and the parts'
 traversal flags: `ForceBlackWebs` (3 suits, e.g. SUIT_BLACK), `ForceTentacleTraversal`, `WingsuitLook`.
-tests/assets/msm2_suits_test checks the counts above and resolves all 264 suit/variant looks.
+`msm2::Localization` (msm2/localization.h) gives a `DisplayName`'s English text from
+`localization/localization_all.localization` (first span; SUIT_ADVANCED_2_TITLE = "ADVANCED SUIT 2.0"); variants
+have no name text, the menu shows their `Icon`. `msm2::SuitChoice` is the active hero and each hero's suit and variant;
+`LoadSuitChoice`/`SaveSuitChoice` keep it in a text file between runs.
+tests/assets/msm2_suits_test checks the counts above, resolves all 264 suit/variant looks, finds every suit's name
+text and round-trips a choice.
 
 Loadouts hold 2-4 parts: body actor (all 90), torso and arms (90), head actor (46), legs (43); 8 loadouts also carry
 a VanityVariantItemConfig (their default material overrides). Unused here: `WindDragOverride` (cloth, row 14),
@@ -51,7 +56,7 @@ slot) -> `Material` (a `.material` asset). A variant is the base suit model with
 
 ## For the engine
 
-The menu reads `SuitList` from the install at run time, groups by `ValidCharacters`,
-and persists `(hero, suit Name, variant Name)`. Loading a suit = body actor + head actor + suit model
+The menu reads `SuitList` from the install at run time, groups by `ValidCharacters`, shows the `DisplayName` text
+and the icons, and persists `(hero, suit Name, variant Name)` per hero. Loading a suit = body actor + head actor + suit model
 (+ mask model), then the variant's material overrides by slot name. The assets themselves come through
 `msm2::assets` (row 8).

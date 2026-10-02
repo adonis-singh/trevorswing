@@ -1,9 +1,10 @@
 // msm2::LoadSuitCatalogue against the install in ~/Games/MSM2: counts and the first entry as decoded by
 // assets/dump_configs.py (data/msm2/configs, docs/re/suits.md); every suit's loadout and every variant load as their
-// config types.
+// config types; every suit's DisplayName has an English text; a SuitChoice survives a save and load.
 #include <cstdio>
 #include <cstdlib>
 
+#include "msm2/localization.h"
 #include "msm2/suits.h"
 
 namespace {
@@ -77,6 +78,27 @@ int main() {
       const SuitLook b = ResolveSuit(a, x, nullptr);
       Check(b.forceBlackWebs && b.forceTentacleTraversal && b.wingsuitLook == "spiderman_blacksuit", "black suit flags");
     }
+
+  const Localization loc(a);
+  for (const Suit& x : suits) Check(!loc.Text(x.displayName).empty(), "suit name text");
+  std::printf("first suit shown as \"%s\"\n", loc.Text(s.displayName).c_str());
+  Check(loc.Text(s.displayName) == "ADVANCED SUIT 2.0", "first suit name");
+
+  const std::string path = "msm2_suits_test.choice";
+  std::remove(path.c_str());
+  SuitChoice c = LoadSuitChoice(path, suits);
+  Check(c.hero == Hero::Peter && c.suit[0] == &suits[0] && c.suit[1]->hero == Hero::Miles && !c.variant[0] && !c.variant[1],
+        "default choice");
+  c.hero = Hero::Miles;
+  c.variant[0] = &suits[0].variants[1];
+  for (const Suit& x : suits)
+    if (x.hero == Hero::Miles && !x.variants.empty()) c.suit[1] = &x, c.variant[1] = &x.variants.back();
+  SaveSuitChoice(path, c);
+  const SuitChoice back = LoadSuitChoice(path, suits);
+  Check(back.hero == Hero::Miles && back.suit[0] == c.suit[0] && back.variant[0] == c.variant[0] && back.suit[1] == c.suit[1] &&
+            back.variant[1] == c.variant[1],
+        "choice round trip");
+  std::remove(path.c_str());
 
   std::printf(failures ? "msm2_suits_test FAILED\n" : "msm2_suits_test PASS\n");
   return failures ? 1 : 0;
