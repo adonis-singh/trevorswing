@@ -1,5 +1,5 @@
 # Ground locomotion (docs/re/abilities/ground-locomotion.md): HeroStateRun processor (0xb248790, 0x188) and driver
-# RunLocal (0xb2488c0, 0x358), HeroStateIdle processor (0xb2503d0, 0x170) and driver IdleLocal (0xb2507c0, 0x180).
+# RunLocal (0xb2488c0, 0x358); HeroStateIdle's own hooks are idle.spec.
 # Every state function dumps its object before and after, the actor (matrix and the forward record at +0x78), the
 # mover and the graph's root motion block (+0x540..+0x630: platform velocity +0x54c, root record +0x5b0..+0x624);
 # the engine callees the motion reads (speed / steering configs, time in state, graph phase, speed approach, goto
@@ -131,71 +131,6 @@ hook run_dexit 1302bf0
   pre  cache  [rcx+0x128] 0x330
   post drv    @rcx 0x358
   post mover  [[@rcx+0x128]+0xf8] 0x780
-hook idle_dupdate 13649f0
-  pre  regs
-  pre  drv    rcx 0x180
-  pre  actor  [[rcx+0x10]] 0x80
-  pre  mover  [[rcx+0x128]+0xf8] 0x780
-  pre  ft     img+0xc10e6e8 8
-  post regs
-  post drv    @rcx 0x180
-  post mover  [[@rcx+0x128]+0xf8] 0x780
-hook idle_denter 1363450
-  pre  regs
-  pre  drv    rcx 0x180
-  pre  data   rdx 0xa0
-  post drv    @rcx 0x180
-hook idle_dcheck 1363590
-  pre  regs
-  pre  drv    rcx 0x180
-  post regs
-  post drv    @rcx 0x180
-hook idle_dexit 13635d0
-  pre  regs
-  pre  drv    rcx 0x180
-  post drv    @rcx 0x180
-hook idle_dvf19 13636a0
-  pre  regs
-  pre  drv    rcx 0x180
-  post regs
-  post drv    @rcx 0x180
-hook idle_dground 1363bf0
-  pre  regs
-  pre  drv    rcx 0x180
-  post regs
-  post drv    @rcx 0x180
-hook idle_dmove 1363f40
-  pre  regs
-  pre  drv    rcx 0x180
-  post regs
-  post drv    @rcx 0x180
-hook idle_didle 1364060
-  pre  regs
-  pre  drv    rcx 0x180
-  post regs
-  post drv    @rcx 0x180
-hook idle_penter 1360320
-  pre  regs
-  pre  proc   rcx 0x170
-  pre  data   rdx 0xa0
-  pre  mover  [[rcx+0xf0]+0xf8] 0x780
-  post proc   @rcx 0x170
-hook idle_pexit 1360860
-  pre  regs
-  pre  proc   rcx 0x170
-  post proc   @rcx 0x170
-hook idle_pvf27 1361070
-  pre  regs
-  pre  proc   rcx 0x170
-  pre  actor  [[rcx+0x10]] 0x80
-  pre  mover  [[rcx+0xf0]+0xf8] 0x780
-  post regs
-  post proc   @rcx 0x170
-hook idle_pvf28 13615e0
-  pre  regs
-  pre  proc   rcx 0x170
-  post regs
-  post proc   @rcx 0x170
 hook gm_speedcfg 107c810
   callers 12ff6f0-130a500 1360320-1365000
   post regs
