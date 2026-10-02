@@ -307,3 +307,17 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
   perched) and launch_swing arrival: heading per frame identical to head (the host never asks BeamIdle for a
   different facing there). beam_host passes (also fixed: BeamFrame::camera was unset since 22331d5c, a segfault in
   BeamMove's CameraAlign).
+
+## 10-02 16:50 Peter slingshot / charge jump side-by-side configs
+
+- Tracker setter 0xf32d20 (+0x3f0 = x) ported (`tracker::SetF3f0`); TransitionGroundJump's type 0x28 / charged
+  branch aborted tse_game.
+- gta/harness/sbs/peter_slingshot.json (row 104, window 284-400) and peter_charge_jump.json (row 105, window 170-360,
+  spot 7.82,-939.58,120.61 h 162.9 from sbs_spot: matched to 360, path 2.97 m mean). Offline tse_game on game-time pad
+  rows: every state on MSM2's frame except the charge jump's Jump->Fall (host 251, MSM2 264) and landing (352 / 346).
+- That drift is JumpVf27's flags474 0x40 gate: host clip t 0.673 > wait 0.667 and left (1.7 - t) / 0.5 = 2.05 s <
+  timeToLand 2.20 s (GTA ground 47 m below). Frame dt identical to MSM2's. Batch A's maxTime is 1e30 under gravity in
+  the exe as well, so the host's 1e30 is exact here. MSM2 holding Jump to 264 needs timeToLand < left: a predicted
+  surface about 14 m above where Peter lands. World difference.
+- beam_host on the corrected clip events: PerchEnter's minPhaseTime 0.234 s hands over at frame 8, so the jump
+  scenario's press moves to frames 2-3 (branch abilities-perch-press, for anim-blend's tsag merge).
