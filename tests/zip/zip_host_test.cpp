@@ -4,7 +4,8 @@
 // sling check, probes, motion and targeting update is replayed into one HostZip in recording order, with the ZipFrame built from the recorded
 // hero, camera, input and HTM values. Each collision query the host issues is checked against the game's next
 // query at the same call site and answered with the game's recorded hit. Compared: the queries, the start
-// decisions, the driver and processor after entry, probes and motion, the zip displacement, the exit jump, and
+// decisions, the driver and processor after entry, the class the processor requests on the hero graph (one
+// GraphSwingAnim(data/anim/graph) for all sessions), probes and motion, the zip displacement, the exit jump, and
 // the targeting flags, aim and entry. The engine RNG (.data 0xc149df8) is shared by every MSM2 system, so before
 // each fallback the host's RNG is set to the game's state at that call; the rest of the host state starts from
 // HostZip's constructor and is chained.
@@ -25,6 +26,7 @@
 #include "msm2/zip_crest.h"
 #include "msm2/zip_manager.h"
 #include "msm2/zip_target.h"
+#include "swing_anim_graph.h"
 #include "zip.h"
 #include "zip_common.h"
 
@@ -335,12 +337,13 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Checker q{"zip_host_query"}, st{"zip_host_start"}, zp{"zip_host_zip"}, tg{"zip_host_target"};
   const std::string tuning = std::string(argv[1]) + "/../gta/tuning/zip.tzt";
+  msm2host::GraphSwingAnim anim(std::string(argv[1]) + "/../anim/graph");
   uint64_t nattach = 0, nframes = 0, nstart = 0, nzip = 0, nexit = 0, nmotion = 0, ncrest = 0, nsling = 0, nsling_td = 0, rc_points = 0,
            rc_records = 0, nplatform = 0;
   Unmodelled um;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, q, st, zp, tg);
-    auto rec = ts::Recording::load(dir, {"SSM_RequestState", "TM_TransitionSwingJump", "cam_matrix", "ctx_floor",
+    auto rec = ts::Recording::load(dir, {"SSM_RequestState", "anim_request", "TM_TransitionSwingJump", "cam_matrix", "ctx_floor",
                                          "ctx_fov", "ctx_lock", "fn_1138620", "fn_f2fcd0", "hero_request_transition",
                                          "stick_world_dir", "stk_set", "stk_set_stick", "swing_volume", "zip_aim", "zip_cam_mod2",
                                          "zip_cam_mode", "zip_check",
@@ -368,7 +371,7 @@ int main(int argc, char** argv) {
     } trk_host;
     const msm2::tracker::MomentumConfig momentum{};
     RecCamera cam;
-    msm2host::HostZip z(tuning, rng, trk, trk_host, momentum, cam);
+    msm2host::HostZip z(tuning, rng, trk, trk_host, momentum, cam, anim);
     auto seed = [&](const ts::Call& fb) {
       if (std::memcmp(rng, fb.pre_dump("rng").data(), sizeof rng)) um.rng_moved++;
       std::memcpy(rng, fb.pre_dump("rng").data(), sizeof rng);
@@ -390,6 +393,10 @@ int main(int argc, char** argv) {
     auto q620 = rec.calls("fn_1138620"), comps = rec.calls("zip_ctx_comp"), states = rec.calls("fn_f2fcd0");
     auto isas = rec.calls("zip_mgr_isa"), exitvels = rec.calls("zip_exitvel"), ids = rec.calls("zip_cq_id");
     auto reqs = rec.calls("SSM_RequestState"), queries = rec.calls("zip_target_query");
+    std::vector<ts::Call> class_requests;  // the processor OnEnter's (vf20) layer-0 request
+    for (auto& x : rec.calls("anim_request"))
+      if (zt::ret_rva(rec, x) == 0x139153b) class_requests.push_back(x);
+    uint32_t class_handle = 0;
     const bool input_hooks = rec.hook_by_name("zip_tm_press") != nullptr;
     const bool numeric = rec.hook_by_name("ctx_fov") != nullptr;  // context head/tail dumps and their inputs
     std::vector<ts::Call> fovs, locks, floors;
@@ -532,6 +539,15 @@ int main(int argc, char** argv) {
           attach = {ts::at<uint64_t>(de->pre_dump("td"), 0x33) != 0, ts::at<uint64_t>(de->pre_dump("td"), 0x47) != 0};
           nattach += attach.l || attach.r;
           eq_proc(st, z.processor(), c.post_dump("proc"), c.frame, true, attach);
+          const ts::Call* req = nullptr;
+          for (auto& x : class_requests)
+            if (x.frame == c.frame) req = &x;
+          const std::vector<msm2::animgraph::Instance*>& layer = anim.hero().Layer(0);
+          const uint32_t handle = layer.empty() ? 0 : layer.back()->handle;
+          st.eq_u32(handle != class_handle, req != nullptr, "class requested", c.frame);
+          if (req && handle != class_handle)
+            st.eq_u32(layer.back()->cls->hash(), uint32_t(req->pre_regs().r8), "class", c.frame);
+          class_handle = handle;
           break;
         }
         case 4:    // CheckTransitions 0x1394750

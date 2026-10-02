@@ -14,8 +14,7 @@
 // HostLedgeCrest runs HeroStateLedgeCrest (port/zip/ledge_crest.cpp), the vault a granted CrestHost::LedgeCrest
 // starts, until it hands over to HeroStateJump.
 // Not MSM2 here (each marked STAND-IN in zip.cpp): the camera side of the entry effects (HeroCameraManager; its
-// modes come in through ZipFrame), root motion (no animation graph: +0x1bd zips move without the clip's
-// displacement). Paths the host cannot take throw: the force-return dodge (+0x2fd), zip points and the zip-point
+// modes come in through ZipFrame), root motion (+0x1bd zips move without the clip's displacement). Paths the host cannot take throw: the force-return dodge (+0x2fd), zip points and the zip-point
 // list, swimming.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
@@ -43,6 +42,7 @@ class LedgeWorld;
 namespace msm2host {
 
 struct ZipTuning;
+class SwingAnim;
 
 // What the zip reads from the hero, the camera and the HeroTransitionManager this frame.
 struct ZipFrame {
@@ -235,10 +235,10 @@ public:
     // rng: the engine RNG state (.data 0xc149df8, xorshift128 0x307ec20) the zip draws from; MSM2 shares it with
     // every system that draws a random number, so the host passes the state its other ports draw from.
     // trk: the hero's HeroTraversalTracker ([cache+0x250]), shared with the host's other states; momentum:
-    // HeroSwingConfig +0xc00..+0xcc3.
+    // HeroSwingConfig +0xc00..+0xcc3. anim: the processor OnEnter requests its class on SwingAnim::heroGraph().
     HostZip(const std::string& tuningPath, uint32_t (&rng)[4], msm2::tracker::Tracker& trk,
             msm2::tracker::TrackerHost& trackerHost, const msm2::tracker::MomentumConfig& momentum,
-            ZipCameraHost& camera);
+            ZipCameraHost& camera, SwingAnim& anim);
     ~HostZip();
     // Mode entry: fresh targeting and re-zip manager (ctor 0x1161d80). The driver and processor start from the
     // snapshot images; MSM2 constructs both on every zip entry, so only the fields neither the constructors nor

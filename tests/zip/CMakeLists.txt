@@ -30,16 +30,18 @@ add_test(NAME zip_near_ledge_oracle COMMAND zip_near_ledge_oracle)
 # GTA host web zip (gta/plugin/src/msm2host/zip.cpp) on Linux, chained over each recorded session against the
 # recorded game. Reads the tuning snapshot data/gta/tuning/zip.tzt (gta/plugin/tools/zip_tuning.py).
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
-difftest(zip_host zip_host_test.cpp ${TS_HOST}/zip.cpp ${TS_HOST}/perks.cpp)
+difftest(zip_host zip_host_test.cpp ${TS_HOST}/zip.cpp ${TS_HOST}/perks.cpp ${TS_HOST}/swing_anim_graph.cpp)
 target_include_directories(zip_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 difftest(zip_stick_lock zip_stick_lock_test.cpp ${TS_HOST}/zip.cpp ${TS_HOST}/perks.cpp)
 target_include_directories(zip_stick_lock PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 
 # GTA host ledge crest and AutoLaunchSling (zip.cpp's crest, the sling zip, HostLedgeCrest) over HostPerch's
 # hunter on the LS LedgePaths, with the perch and zip tuning snapshots.
-add_executable(crest_host crest_host_test.cpp ${TS_HOST}/zip.cpp ${TS_HOST}/perks.cpp ${TS_HOST}/perch.cpp)
+add_executable(crest_host crest_host_test.cpp ${TS_HOST}/zip.cpp ${TS_HOST}/perks.cpp ${TS_HOST}/perch.cpp
+                          ${TS_HOST}/swing_anim_graph.cpp)
 target_link_libraries(crest_host PRIVATE msm2port tsrec)
 target_include_directories(crest_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 add_test(NAME crest_host COMMAND crest_host ${PROJECT_SOURCE_DIR}/data/gta/ledgepaths/gta_ledgepaths.tslp
                                             ${PROJECT_SOURCE_DIR}/data/gta/tuning/perch.tpt
-                                            ${PROJECT_SOURCE_DIR}/data/gta/tuning/zip.tzt)
+                                            ${PROJECT_SOURCE_DIR}/data/gta/tuning/zip.tzt
+                                            ${PROJECT_SOURCE_DIR}/data/anim/graph)

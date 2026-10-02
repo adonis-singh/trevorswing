@@ -15,7 +15,7 @@
 // crest td names the record's handle; every sling ends in its exit jump or a ledge crest, every ledge crest in its
 // Jump; two runs give the same bytes (targeting, hero path). Printed: the counts and how far the hero is from the
 // crest end at the Jump.
-// Usage: crest_host <file.tslp> <perch.tpt> <zip.tzt>
+// Usage: crest_host <file.tslp> <perch.tpt> <zip.tzt> <data/anim/graph>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -28,6 +28,7 @@
 #include "msm2/zip_ledge_crest.h"
 #include "perch.h"
 #include "recording.h"
+#include "swing_anim_graph.h"
 #include "zip.h"
 
 using msm2::Mat4;
@@ -199,6 +200,7 @@ struct Run {
     void exit(bool) override {}
     void shake(uint64_t) override { __builtin_trap(); }
   } camera;
+  msm2host::GraphSwingAnim anim;
   msm2host::HostZip zip;
   msm2host::ZipLedgeWorld ledges;
   NoZipPoints points;
@@ -207,8 +209,8 @@ struct Run {
   double now = 100.0;
   std::vector<uint8_t> out;
 
-  Run(tslp::LedgeWorld& lw, const char* perchTuning, const char* zipTuning)
-      : v(lw.view()), perch(perchTuning, lw), zip(zipTuning, rng, trk, trkHost, momentum, camera),
+  Run(tslp::LedgeWorld& lw, const char* perchTuning, const char* zipTuning, const char* graphDir)
+      : v(lw.view()), perch(perchTuning, lw), anim(graphDir), zip(zipTuning, rng, trk, trkHost, momentum, camera, anim),
         ledges(lw, perch.components()) {}
 
   void log(const void* p, size_t n) {
@@ -354,12 +356,12 @@ struct Run {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 4) return 2;
+  if (argc != 5) return 2;
   ts::set_game_mxcsr();
   std::ifstream f(argv[1], std::ios::binary);
   const std::vector<char> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   tslp::LedgeWorld world(file.data());
-  Run a(world, argv[2], argv[3]), b(world, argv[2], argv[3]);
+  Run a(world, argv[2], argv[3], argv[4]), b(world, argv[2], argv[3], argv[4]);
   a.all();
   b.all();
   if (a.out != b.out) {

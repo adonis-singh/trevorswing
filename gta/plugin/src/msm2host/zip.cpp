@@ -6,12 +6,14 @@
 #include <vector>
 
 #include "ledgeworld.h"
+#include "msm2/animgraph.h"
 #include "msm2/zip.h"
 #include "msm2/zip_crest.h"
 #include "msm2/zip_manager.h"
 #include "msm2/zip_probes.h"
 #include "msm2/zip_td.h"
 #include "perks.h"
+#include "ported.h"
 
 namespace msm2host {
 
@@ -231,6 +233,7 @@ struct HostZip::Impl final : z::FanWorld,
     PerchLines perchLines;
     z::WebZipManager mgr{};
     ZipCameraHost* cam;
+    SwingAnim* anim;
     HostStickLock stickLock;
     bool exitTweak = false;  // vf21 reached its SwingCam Z override (ZipCamera::exit does it with the mode clear)
     uint32_t* rng;  // the host's engine RNG state (.data 0xc149df8)
@@ -454,10 +457,11 @@ void HostStickLock::stateChanged() {
 
 HostZip::HostZip(const std::string& tuningPath, uint32_t (&rng)[4], msm2::tracker::Tracker& trk,
                  msm2::tracker::TrackerHost& trackerHost, const msm2::tracker::MomentumConfig& momentum,
-                 ZipCameraHost& camera)
+                 ZipCameraHost& camera, SwingAnim& anim)
     : m_(std::make_unique<Impl>()) {
     m_->tun = loadZipTuning(tuningPath);
     m_->cam = &camera;
+    m_->anim = &anim;
     m_->rng = rng;
     m_->trk = &trk;
     m_->trackerHost = &trackerHost;
@@ -603,8 +607,10 @@ bool HostZip::start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& h
     z::EntryEffects(m.d, m);
     z::ProcInit(m.p, false);
     z::ProcEnter(m.p, data, f.hero, Vec3{0, 1, 0}, f.moverVel);
+    z::RequestAnim(m.p, data, m.anim->heroGraph());
     z::SetDuration(m.p, m.tun->sling);
     z::SetupMotion(m.p, m.tun->sling, hp);
+    z::AnimRate(m.p, data, m.tun->sling, m.anim->heroGraph());
     m.enter = f.now;
     m.sling = false;
     return true;
@@ -627,8 +633,10 @@ void HostZip::Impl::enterSlingTD(const uint8_t (&td)[0xb4]) {
     z::EntryEffects(d, *this);
     z::ProcInit(p, true);
     z::ProcEnter(p, data, f->hero, Vec3{0, 1, 0}, f->moverVel);
+    z::RequestAnim(p, data, anim->heroGraph());
     z::SetDurationAutoLaunchSling(p);
     z::SetupMotion(p, tun->sling, hp);
+    z::AnimRate(p, data, tun->sling, anim->heroGraph());
     enter = f->now;
     sling = true;
 }
