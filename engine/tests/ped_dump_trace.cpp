@@ -23,6 +23,7 @@
 #include <ucontext.h>
 
 #include "gta_dump.h"
+#include "../src/core/lifted/crt.h"
 #include "../src/physics/ped/pedphys.h"
 
 namespace {
@@ -43,6 +44,10 @@ sigjmp_buf g_callJmp;
 uint64_t g_faultRip = 0, g_faultAddr = 0;
 
 constexpr uint64_t kColliderJob = 0x1077ec0;  // rage collider integration job (pj_vel runs inside it)
+
+// Wine ucrtbase's rand seed in the per-thread data its TlsGetValue gets (msvcrt.h struct __thread_data: tid, handle,
+// errno, doserrno, unk1, random_seed); the translations draw from crtRandSeed.
+uint32_t& wineRandSeed() { return *(uint32_t*)(g_thread_data + 28); }
 
 bool in_image(uint64_t a) { return a >= g_exe.base && a < g_exe.base + g_exe.size; }
 
@@ -413,8 +418,11 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
         Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.base + entry, 0, 0};
         for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
         std::memcpy(a.xmmHi, r.xmm[4], sizeof a.xmmHi);
+        const uint32_t seedBefore = wineRandSeed();
         bool ok = sigsetjmp(g_callJmp, 1) == 0;
         if (ok) alarm(kCallSeconds), invoke(&a), alarm(0);
+        const uint32_t seedWant = wineRandSeed();
+        crtRandSeed = seedBefore;
         auto want = ok ? capture(m.runs, snapData) : decltype(capture(m.runs, snapData)){};
         tearDown();
         if (!ok) {
@@ -453,6 +461,7 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
         }
         bool eq = post || al == (uint8_t)a.ret;
         if (!eq) diffWords["al"]++;
+        if (crtRandSeed != seedWant) eq = false, diffWords["rand seed"]++;
         for (auto& [p, w] : want) {
             auto it = got.find(p);
             if (it == got.end()) {
@@ -738,6 +747,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const c
                 put(0x90, (uint64_t)&counter, 8), put(0x98, 1, 4), put(0xa0, (uint64_t)&index, 8);
                 put(0xa8, (uint64_t)&array, 8), put(0xe0, (uint64_t)&outFlag, 8);
             }
+            crtRandSeed = wineRandSeed();
             if (original) {
                 Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.base + c.hook->rva, 1, 0};
                 for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
@@ -751,6 +761,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const c
             else if (h == "pp_impacts") tse::pedphys::impacts(r.rcx, r.rdx);
             else tse::pedphys::colliderJob((uint64_t)jobCopy);
             alarm(0);
+            if (!original) wineRandSeed() = crtRandSeed;
             ran[h]++;
         } else {
             alarm(0);
