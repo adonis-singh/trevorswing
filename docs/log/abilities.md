@@ -92,3 +92,11 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
   tse_game launch_swing / launch_pulse from (170, -835, 80) 200: the point launch now perches (beam_idle from frame
   159 / 143 to the end; main took launch_jump) as MSM2 does without A (dev/swing-launch-1). Sheet
   data/scratch/abilities/tg/render/sheet.jpg.
+
+## 10-02 03:55 BeamIdle move request 0x1204860 (b93b167a)
+
+- `state::BeamMove` / `BeamStickAlong` in port/state/beam.cpp (msm2/state_beam.h). 0x1138380 = stick magnitude +0x7d4
+  above 0.02 and 0x144ec00 (HeroEnvironmentManagerLocal 0xb220880: true without an active entity).
+- state_beam_move_oracle 1M cases (721,863 stick tests true, 567,867 requests, 151,023 dynamic spline), 0 mismatches;
+  mutations 12/14 via data/scratch/abilities/mut_move.sh (survivors: the m max order and the sum order, equivalent
+  without two different NaN payloads). Queued alone: the branch was reordered so the HostBeam commits stay behind it.
