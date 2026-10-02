@@ -35,6 +35,8 @@ std::vector<BoneLocal> PedModel::restPose() const {
     return r;
 }
 
+FrameLayout PedModel::frameLayout() const { return pedFrameLayout(file_); }
+
 int PedModel::boneByTag(uint32_t tag) const { return tag < byTag_.size() ? byTag_[tag] : -1; }
 
 // GTA5_Enhanced's player creature: the skeleton's DOFs (rotation of every bone, translation with flags & 0x70, scale

@@ -35,6 +35,7 @@ public:
     int boneByTag(uint32_t tag) const;  // -1 if absent
     // Model-to-world transform of every bone for a parent-relative pose.
     std::vector<Mat34> boneWorld(const std::vector<BoneLocal>& local, const Mat34& toWorld) const;
+    FrameLayout frameLayout() const;  // pedFrameLayout of its peds.tsc
     // High LOD of every component, posed (one SkinnedMesh per geometry).
     void skin(const std::vector<Mat34>& world, std::vector<SkinnedMesh>& out) const;
 private:

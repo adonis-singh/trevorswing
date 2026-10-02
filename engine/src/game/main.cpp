@@ -168,6 +168,7 @@ int main(int argc, char** argv) {
     anim.load();
     std::unique_ptr<Renderer> renderer;
     std::unique_ptr<PedModel> pedModel;
+    std::unique_ptr<PedComposer> pedComposer;
     std::vector<BoneLocal> pose;
     std::vector<SkinnedMesh> meshes;
     FILE* bonesCsv = nullptr;
@@ -175,6 +176,7 @@ int main(int argc, char** argv) {
     if (every > 0) {
         renderer = std::make_unique<Renderer>(cache, groups);
         pedModel = std::make_unique<PedModel>(cache, std::string(argv[1]) + "/peds.tsc");
+        pedComposer = std::make_unique<PedComposer>(*pedModel, clips);
         std::filesystem::create_directories(outDir + "/frames");
         // The world position of every bone by skeleton index on the rendered frames, the columns of the GTA plugin's
         // <name>_bones.csv without the rotations (gta/README.md).
@@ -290,7 +292,7 @@ int main(int argc, char** argv) {
                           ped.pos.z + (up.z - 1) * mh::kPedOrigin};
             Mat34 toWorld{{rt.x, fw.x, up.x, o0.x, rt.y, fw.y, up.y, o0.y, rt.z, fw.z, up.z, o0.z}};
             pose = pedModel->restPose();
-            clipSink.player.pose(*pedModel, pose);
+            clipSink.player.pose(*pedComposer, pose);
             std::vector<Mat34> bones = pedModel->boneWorld(pose, toWorld);
             std::fprintf(bonesCsv, "%zu", f);
             for (const Mat34& b : bones) std::fprintf(bonesCsv, ",%.4f,%.4f,%.4f", b.m[3], b.m[7], b.m[11]);

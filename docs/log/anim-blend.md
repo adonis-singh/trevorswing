@@ -539,3 +539,10 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   node of the captured composed frame) composes the same frame in the captured job and in Composer: 6 subtrees on 3
   captures, 0 of 2612 words differ. Without +0xec/+0xee the locomotion subtree differed in 11 words (the mover
   delta went to offset 0).
+- Bridge step 4: tse_game poses through GTA's job. PedComposer (anim.h) builds the task trees for ClipPlayer's layers
+  (base pose as a Frame node; per layer Blend(w)[below, Blend(1, at full)[ref below, clips]], no outer Blend at full
+  weight; three clips Blend(w2/sum)[Blend(w1/(w0+w1))[c0, c1], c2]), runs mt::Composer on pedFrameLayout and reads
+  the bone lanes back. ClipSet::sample and blendPose deleted (ped_view poses through PedComposer). compose_bridge
+  last stage: the captured task subtrees as PedComposer layers over Trevor's rest pose, every bone bit-equal: xfade
+  dive at 0.75 0/282, blend dive at 1 0/282, the three kicks at 1 0/282. With an outer Blend at weight 1 the last
+  two differed in 93/89 bones by 1 ulp and -0/+0: GTA drops that Blend once the layer is in.

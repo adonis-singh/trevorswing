@@ -248,49 +248,98 @@ uint32_t ClipSet::find(std::string_view dict, std::string_view clip) const {
     fatal(file_.path() + ": no clip " + std::string(dict) + "/" + std::string(clip));
 }
 
-void ClipSet::sample(uint32_t clip, float t, const PedModel& ped, std::vector<BoneLocal>& pose) const {
-    const fmt::Clip& c = clips_[clip];
-    for (uint32_t ai = c.animStart; ai < c.animStart + c.animCount; ai++) {
-        const fmt::ClipAnim& a = anims_[ai];
-        float len = a.end - a.start;
-        float u = t >= c.duration ? len : std::fmod(t * a.rate, len);
-        AnimFrame af = frameAt(rage(ai), a.start + u);
-        const uint8_t* seq = seqData(a, af.seq);
-        for (uint32_t ti = 0; ti < a.trackCount; ti++) {
-            const fmt::ClipTrack& tr = tracks_[a.trackStart + ti];
-            if (tr.track > 1) continue;
-            int b = ped.boneByTag(tr.boneTag);
-            if (b < 0) continue;
-            BoneLocal& bl = pose[b];
-            alignas(16) float v[4];
-            if (tr.track == 0) v[0] = bl.trans.x, v[1] = bl.trans.y, v[2] = bl.trans.z, v[3] = 0;
-            else std::memcpy(v, bl.rot, sizeof v);
-            auto o = ops(a, af.seq, ti);
-            evalClipOps(seq, o.data(), static_cast<uint32_t>(o.size()), af.frame, af.alpha, v);
-            if (tr.track == 0) bl.trans = {v[0], v[1], v[2]};
-            else std::memcpy(bl.rot, v, sizeof v);
+TrackMap::TrackMap(const ClipSet& clips, uint32_t clip, const FrameLayout& layout) {
+    const fmt::Clip& c = clips.clips()[clip];
+    std::vector<std::vector<FrameDof>> dofs;
+    for (uint32_t a = c.animStart; a < c.animStart + c.animCount; a++) dofs.push_back(clips.animDofs(a));
+    const std::vector<uint16_t> body = trackMapBody(layout, dofs);
+    const uint32_t bytes = static_cast<uint32_t>(2 * body.size());
+    lines_.resize(3 + (bytes + 15) / 16);
+    uint8_t* m = lines_.front().b;
+    std::memcpy(m + 4, &layout.signature, 4), std::memcpy(m + 0x18, &bytes, 4);
+    std::memcpy(m + 0x30, body.data(), bytes);
+}
+
+PedComposer::PedComposer(const PedModel& ped, const ClipSet& clips)
+    : ped_(ped), clips_(clips), layout_(ped.frameLayout()), composer_(layout_), base_(layout_.bytes / 16),
+      baseObject_(composer_.frameObject(reinterpret_cast<const uint8_t*>(base_.data()))) {
+    for (const FrameLayout::Entry& e : layout_.dofs) bone_.push_back(e.track <= 2 ? ped.boneByTag(e.id) : -1);
+}
+
+const TrackMap& PedComposer::map(uint32_t clip) {
+    auto it = maps_.find(clip);
+    if (it == maps_.end()) it = maps_.emplace(clip, TrackMap(clips_, clip, layout_)).first;
+    return it->second;
+}
+
+const uint8_t* PedComposer::frame(const std::vector<BoneLocal>& base) {
+    std::memset(base_.data(), 0xff, base_.size() * sizeof(Lane4));
+    for (size_t i = 0; i < layout_.dofs.size(); i++) {
+        if (bone_[i] < 0) continue;
+        const FrameLayout::Entry& e = layout_.dofs[i];
+        const BoneLocal& b = base[bone_[i]];
+        const Vec3& v = e.track == 0 ? b.trans : b.scale;
+        float* lane = base_[e.offset / 16].v;
+        if (e.track == 1) std::memcpy(lane, b.rot, 16);
+        else lane[0] = v.x, lane[1] = v.y, lane[2] = v.z, lane[3] = 0;
+    }
+    return reinterpret_cast<const uint8_t*>(base_.data());
+}
+
+void PedComposer::read(const uint8_t* frame, std::vector<BoneLocal>& pose) const {
+    for (size_t i = 0; i < layout_.dofs.size(); i++) {
+        if (bone_[i] < 0) continue;
+        const FrameLayout::Entry& e = layout_.dofs[i];
+        BoneLocal& b = pose[bone_[i]];
+        float lane[4];
+        std::memcpy(lane, frame + e.offset, 16);
+        float* out[4] = {&b.trans.x, &b.trans.y, &b.trans.z, nullptr};
+        if (e.track == 1) out[0] = b.rot, out[1] = b.rot + 1, out[2] = b.rot + 2, out[3] = b.rot + 3;
+        if (e.track == 2) out[0] = &b.scale.x, out[1] = &b.scale.y, out[2] = &b.scale.z;
+        for (int k = 0; k < 4; k++) {
+            uint32_t bits;
+            std::memcpy(&bits, lane + k, 4);
+            if (out[k] && bits != 0xffffffffu) *out[k] = lane[k];
         }
     }
 }
 
-void blendPose(std::vector<BoneLocal>& a, const std::vector<BoneLocal>& b, float w) {
-    if (w <= 0) return;
-    if (w >= 1) {
-        a = b;
-        return;
+void PedComposer::pose(std::span<const Layer> layers, std::vector<BoneLocal>& base) {
+    frame(base);
+    nodes_.assign(1 + 8 * layers.size(), mt::Node{});
+    size_t used = 0;
+    auto node = [&] { return &nodes_[used++]; };
+    auto clipNode = [&](uint32_t clip, float time) {
+        mt::Node* n = node();
+        mt::header(*n, mt::kClip);
+        mt::clip(*n, clips_.rageClip(clip), map(clip).data(), time, 0, 0x80);
+        return n;
+    };
+    auto blendNode = [&](float weight, bool atFull, mt::Node* a, mt::Node* b) {
+        mt::Node* n = node();
+        mt::header(*n, mt::kBlend);
+        mt::blend(*n, mt::kBlend, weight, atFull);
+        mt::children(*n, {a, b});
+        return n;
+    };
+    mt::Node* below = node();
+    mt::header(*below, mt::kFrame, mt::kKeepOutput);
+    mt::frame(*below, &baseObject_);
+    for (const Layer& l : layers) {
+        mt::Node* clipsTree = clipNode(l.clips[0], l.time);
+        if (l.n == 3) {
+            const float w01 = l.weights[0] + l.weights[1], w012 = w01 + l.weights[2];
+            clipsTree = blendNode(w01 > 0 ? l.weights[1] / w01 : 0, false, clipsTree, clipNode(l.clips[1], l.time));
+            clipsTree = blendNode(w012 > 0 ? l.weights[2] / w012 : 0, false, clipsTree, clipNode(l.clips[2], l.time));
+        }
+        mt::Node* ref = node();
+        mt::header(*ref, mt::kReference);
+        mt::reference(*ref, below);
+        mt::Node* task = blendNode(1, true, ref, clipsTree);
+        below = l.weight >= 1 ? task : blendNode(l.weight, false, below, task);
+        below->b[0xa] = mt::kKeepOutput;
     }
-    float wi = 1 - w;
-    for (size_t i = 0; i < a.size(); i++) {
-        BoneLocal& x = a[i];
-        const BoneLocal& y = b[i];
-        x.trans = {wi * x.trans.x + w * y.trans.x, wi * x.trans.y + w * y.trans.y, wi * x.trans.z + w * y.trans.z};
-        x.scale = {wi * x.scale.x + w * y.scale.x, wi * x.scale.y + w * y.scale.y, wi * x.scale.z + w * y.scale.z};
-        float d = x.rot[0] * y.rot[0] + x.rot[1] * y.rot[1] + x.rot[2] * y.rot[2] + x.rot[3] * y.rot[3];
-        float s = d < 0 ? -w : w, l = 0;
-        for (int k = 0; k < 4; k++) x.rot[k] = wi * x.rot[k] + s * y.rot[k], l += x.rot[k] * x.rot[k];
-        l = std::sqrt(l);
-        for (int k = 0; k < 4; k++) x.rot[k] /= l;
-    }
+    read(composer_.run(*below), base);
 }
 
 void ClipPlayer::push(Layer l, float blendIn) {
@@ -336,22 +385,11 @@ void ClipPlayer::update(float dt) {
     std::erase_if(layers_, [](const Layer& l) { return l.out && l.weight == 0; });
 }
 
-void ClipPlayer::pose(const PedModel& ped, std::vector<BoneLocal>& base) const {
-    std::vector<BoneLocal> tmp, part;
-    for (const Layer& l : layers_) {
-        tmp = base;
-        clips_.sample(l.clips[0], l.time, ped, tmp);
-        // the weighted mean as running blends: clip i enters with its share of the weights so far
-        float sum = l.weights[0];
-        for (int i = 1; i < l.n; i++) {
-            sum += l.weights[i];
-            if (l.weights[i] <= 0) continue;
-            part = base;
-            clips_.sample(l.clips[i], l.time, ped, part);
-            blendPose(tmp, part, l.weights[i] / sum);
-        }
-        blendPose(base, tmp, l.weight);
-    }
+void ClipPlayer::pose(PedComposer& composer, std::vector<BoneLocal>& base) const {
+    std::vector<PedComposer::Layer> layers;
+    for (const Layer& l : layers_)
+        layers.push_back({{l.clips[0], l.clips[1], l.clips[2]}, {l.weights[0], l.weights[1], l.weights[2]}, l.n, l.time, l.weight});
+    composer.pose(layers, base);
 }
 
 }  // namespace tse

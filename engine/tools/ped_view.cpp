@@ -7,11 +7,14 @@
 #include <string>
 
 #include "tse/anim.h"
+#include "tse/gta_image.h"
 #include "tse/renderer.h"
+#include "tse/simd.h"
 
 using namespace tse;
 
 int main(int argc, char** argv) {
+    simd::setcsr(kGtaMxcsr);
     if (argc < 8) fatal("usage: tse_ped_view <cache> <ipl_active.txt> x y z heading out.png [--dist m] [--cond HHMM_WEATHER] [--clip dict clip s] [--yaw deg]");
     std::string dir = argv[1];
     Cache cache(dir);
@@ -36,7 +39,10 @@ int main(int argc, char** argv) {
     std::vector<BoneLocal> pose = ped.restPose();
     if (!clip.empty()) {
         ClipSet clips(dir + "/clips.tsc");
-        clips.sample(clips.find(dict, clip), clipT, ped, pose);
+        PedComposer composer(ped, clips);
+        const uint32_t c = clips.find(dict, clip);
+        const PedComposer::Layer layer{{c, c, c}, {1, 0, 0}, 1, clipT, 1};
+        composer.pose({&layer, 1}, pose);
     }
     float h = heading * 3.14159265f / 180.0f, ch = std::cos(h), sh = std::sin(h);
     Mat34 toWorld{{ch, -sh, 0, pos.x, sh, ch, 0, pos.y, 0, 0, 1, pos.z}};

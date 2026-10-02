@@ -257,13 +257,13 @@ target_link_libraries(tse_compose_held tsrec tse_core)
 # compose_job_* capture.
 add_executable(tse_frame_layout tests/frame_layout_test.cpp)
 target_link_libraries(tse_frame_layout tsrec tse_core)
-# tse_compose_bridge: the engine's clip objects and track maps in a compose_job_* capture's tree, run by the lifted
-# job, against the captured ones.
+# tse_compose_bridge: the engine's clip objects, track maps, nodes, job objects and task trees against a
+# compose_job_* capture's, run by the lifted job.
 add_executable(tse_compose_bridge tests/compose_bridge.cpp)
 target_link_libraries(tse_compose_bridge tsrec tse_core)
 foreach(capture single xfade blend)
   add_test(NAME compose_bridge_${capture} COMMAND tse_compose_bridge
-           ${CMAKE_SOURCE_DIR}/data/recordings/gta/compose_job_scripted_${capture} ${CMAKE_SOURCE_DIR}/data/engine/cache/clips.tsc)
+           ${CMAKE_SOURCE_DIR}/data/recordings/gta/compose_job_scripted_${capture} ${CMAKE_SOURCE_DIR}/data/engine/cache)
 endforeach()
 # tse_ped_held_replay: the ped physics translations (src/physics/ped) and the original code on a held GTA call.
 add_executable(tse_ped_held_replay tests/ped_held_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp

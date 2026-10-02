@@ -1,14 +1,17 @@
 // Animation clips (clips.tsc) on the player ped, and a clip player that layers clips the way the GTA host drives
-// TASK_PLAY_ANIM: each play blends in over its blend time while every older layer blends out at the same speed.
+// TASK_PLAY_ANIM: each play blends in over its blend time while every older layer blends out at the same speed. The
+// layers are composed by GTA's motion-tree compose job (tse/motion_tree.h) on the ped's frame layout.
 #pragma once
 #include <array>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "tse/cache.h"
+#include "tse/motion_tree.h"
 #include "tse/ped.h"
 
 namespace tse {
@@ -49,9 +52,6 @@ public:
     uint32_t find(std::string_view dict, std::string_view clip) const;  // fatal if absent
     float duration(uint32_t clip) const { return clips_[clip].duration; }
     const char* name(uint32_t clip) const { return file_.str(clips_[clip].name); }
-    // Bone translation/rotation tracks of the clip at clip time t (seconds) written over pose; bones the clip does
-    // not animate keep their value.
-    void sample(uint32_t clip, float t, const PedModel& ped, std::vector<BoneLocal>& pose) const;
 
     std::span<const fmt::ClipAnim> anims() const { return anims_; }
     std::span<const fmt::Clip> clips() const { return clips_; }
@@ -97,8 +97,57 @@ private:
     std::vector<const uint8_t*> seqPtrs_;
 };
 
-// a = a + (b - a) * w per bone (translations lerp, rotations normalised lerp along the shorter arc).
-void blendPose(std::vector<BoneLocal>& a, const std::vector<BoneLocal>& b, float w);
+// A clip's track map in GTA's layout (clip node +0xd0): +4 the frame layout's signature, u32 +0x18 the body's bytes,
+// from +0x30 trackMapBody over the clip's animations.
+class TrackMap {
+public:
+    TrackMap(const ClipSet& clips, uint32_t clip, const FrameLayout& layout);
+    const uint8_t* data() const { return lines_.front().b; }
+
+private:
+    struct alignas(16) Line {
+        uint8_t b[16];
+    };
+    std::vector<Line> lines_;
+};
+
+// The ped's clip layers composed by GTA's compose job over its frame layout (pedFrameLayout), the trees as GTA's anim
+// tasks build them: the base pose as a Frame node, then per layer Blend(weight)[below, Blend(1, blending at full)
+// [a reference to below, the layer's clips]] (TASK_PLAY_ANIM, compose_job_scripted_xfade), without the outer Blend at
+// full weight (compose_job_scripted_blend's dive layer once blended in: a Blend at 1 is not exact); three clips are
+// Blend(w2 / (w0 + w1 + w2))[Blend(w1 / (w0 + w1))[clip 0, clip 1], clip 2] (TASK_SCRIPTED_ANIMATION,
+// compose_job_scripted_blend). The composed frame's bone DOFs are written back over the base, lane by valid lane.
+class PedComposer {
+public:
+    PedComposer(const PedModel& ped, const ClipSet& clips);
+    struct Layer {
+        uint32_t clips[3];
+        float weights[3];
+        int n;             // 1 or 3 clips
+        float time, weight;  // clip time in seconds
+    };
+    void pose(std::span<const Layer> layers, std::vector<BoneLocal>& base);
+    // The base pose as the Frame node's frame (bone DOFs; every other lane invalid), valid until the next call.
+    const uint8_t* frame(const std::vector<BoneLocal>& base);
+    // The valid bone lanes of a frame written over pose.
+    void read(const uint8_t* frame, std::vector<BoneLocal>& pose) const;
+    const FrameLayout& layout() const { return layout_; }
+
+private:
+    struct alignas(16) Lane4 {
+        float v[4];
+    };
+    const TrackMap& map(uint32_t clip);
+    const PedModel& ped_;
+    const ClipSet& clips_;
+    FrameLayout layout_;
+    mt::Composer composer_;
+    std::vector<Lane4> base_;
+    mt::Composer::FrameObject baseObject_;
+    std::vector<int> bone_;  // per layout DOF: the ped's bone, -1
+    std::unordered_map<uint32_t, TrackMap> maps_;
+    std::vector<mt::Node> nodes_;
+};
 
 class ClipPlayer {
 public:
@@ -115,7 +164,7 @@ public:
     void setRate(float rate);       // newest layer
     void update(float dt);
     // Poses the layers over base (the pose under them: rest or locomotion), oldest first.
-    void pose(const PedModel& ped, std::vector<BoneLocal>& base) const;
+    void pose(PedComposer& composer, std::vector<BoneLocal>& base) const;
     // The newest layer plays this clip and is not blending out.
     bool current(uint32_t clip) const { return !layers_.empty() && layers_.back().clips[0] == clip && !layers_.back().out; }
 
