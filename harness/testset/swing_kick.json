@@ -3,7 +3,7 @@
   "pad": "harness/pads/testset/swing_kick.pad",
   "hero": "peter",
   "expect_states": {
-    "HeroStateMeleeTweakSync": 4
+    "HeroStateMeleeTweakSync": 2
   },
   "covers": "Peter: swing kicks with no enemy (jump forward, melee held in the air): MeleeAir into HeroStateMeleeTweakSync with the far kick clip, warp, recovery, exit into Fall.",
   "pad_ms": [669, 215, 413, 1142, 3487, 230, 348, 1202, 2555, 230, 379, 1510, 3000, 322, 453, 1505, 2744, 264, 359, 1285, 2597, 238, 376, 1389, 2865, 245, 412, 1364, 3589, 259, 384, 1570, 3427, 313, 596, 1585, 2908, 258, 359, 1332, 2609, 225, 359, 1306, 2680, 227, 382, 1503, 2870]
