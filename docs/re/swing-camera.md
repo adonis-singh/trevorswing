@@ -1102,6 +1102,30 @@ state (not the air dive, air trick or melee windup). Not hosted yet: vf34 at the
 run's and wall crawl's own state changes, the wall run / crawl CameraEnterFlags and CameraPush. Hook ct_update (camera.spec) records the
 update's actor, mover and macro reads for a recorded check.
 
+## 5e. Slingshot camera (HeroStateSlingshotPlant, camera-port, 2026-10-02)
+
+The state's camera calls (Local OnEnter 0x1311330, aim 0x1312420, OnExit 0x1311690), on the host through
+`SlingshotCamera` (slingshot.h, ported.cpp `SlingshotCameraImpl`):
+- Hold 0x105c230 = 0x1063030(cm, 0, 1): returns at once unless the moving-surface handle cm+0x310 resolves
+  (0x28a8970); 0 on every frame of dev/camera-sling1 (hook cam_hold), and the host has no MSM2 platforms.
+- Blend-in 0x1311d50 (once, +0x175 guard) when HeroSlingshotConfig +0x1d4 names an asset: the asset is
+  `configs/camera/camera_slingshotplant_aimcontext.config` (CameraAimContextConfig; id 0x8c5f07bb7dfe21cb). Its block
+  read 0xf7dd50 is CamBlock_Copy (+0x30 FieldOfView 80, +0x34 PivotHeight 1.35, +0x38 side, +0xd0 LocalPitch -2.5,
+  +0x60 OffsetLevel, +0x90 OffsetDown, +0xc0 OffsetUp; checked on camera_beam_aimcontext against a recorded config);
+  then the three offset x are replaced by the controller's blend v[4], v[7], v[10]; 0xf7def0 sets e40 = {+0x1e0,
+  +0x1e4, 1/+0x1e8} = {-0.8, -8, 1/3} and e50; 0xf7ddf0 writes the block to +0x344 (mode_blocks[9], mode 0x1c) and
+  e68. The camera tuning (TCT5) holds the asset as `sling_cfg` (hook cam_aimblock).
+- Aim view: 0x105fce0 slot 0 with {aim, 1080, 540, 540, 3, 0, 0, 0, -1, 2, -1, flags 2, mode 0}, then 0x9ad7c0 on
+  the resolved TargetFacing each frame.
+- OnExit: release 0x105c380(cm, 0, 0); with +0x175 the blend-out 0xf7bf50(ctrl, +0x1ec, +0x1f0, 1/+0x1f4, 0.01) =
+  {-3, -10, 4} after 0.01 s (e58 / e5c, FollowController_Update ends the override); the target blender lead
+  0x3333f10(30, 0) and 0x3333eb0(3).
+- MSM2 (dev/camera-sling1, peter_slingshot): out FOV 61 -> 75 over the 136-frame plant, pitch 0 -> -1.9, then the
+  override ends at the launch (frame 599).
+- The other cuts of the test set: 0x104bc10 at AimModeIdle's entry and 0x104c84c a few frames before
+  SlingshotPlant and after WallCrawlPerch (zip_wall, point_launch, abilities_ground, dev/camera-sling1 frame 451);
+  both are HeroCameraManager functions reached from callbacks registered at 0x11c13a / 0x11c463. Not hosted.
+
 ## 6. Unresolved
 
 - Sign convention of the block Z offset in the mover (the block's consumer is the FollowController,

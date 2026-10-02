@@ -486,3 +486,15 @@ Both cut 0.8 m at the handback to tse_game's on-foot camera (frame 61; tse_game'
 camera). Sheet data/scratch/camera-port/sm_mine_sheet.jpg: Trevor runs at the unit, climbs, the camera rises with
 him, crouches and stands on top. wallcrawl_host segfaulted on head since 695f0162 (the crawl cut's controller update
 read a null tracker in the test's HeroCamera); the helper now holds a zero tracker image.
+
+## 2026-10-02 22:40 Slingshot plant camera (e2daef08)
+
+HeroStateSlingshotPlant's camera calls on the host (swing-camera.md 5e): blend-in of the aim-context block
+(camera_slingshotplant_aimcontext.config, TCT5 `sling_cfg`), aim view slot 0, release, blend-out after 0.01 s, the
+target blender lead; CameraHold is a no-op (cm+0x310 handle 0 on all 1011 cam_hold calls of dev/camera-sling1).
+New hooks in camera.spec: cam_hold, cam_aimblock, cam_e40, cam_aimpush, cam_e40out. tse_game sbs/peter_slingshot,
+branch vs head, same state sequence: during the plant the branch FOV holds 50.0-50.4 deg vertical (80 horizontal,
+the asset's FieldOfView) and the eye eases 4.11 -> 3.83 m with steps <= 0.013 m; head drops to its ground block
+(39.4 vertical) with steps up to 0.10 m. The FOV hardly moves because the GTA handover FOV is already ~79 deg
+horizontal; MSM2 starts from its aim camera at 61. Sheet data/scratch/camera-port/sl_mine_sheet.jpg: Trevor stands,
+crouches and pulls back with the camera steady behind, launches to the facade and drops down it.
