@@ -6,5 +6,6 @@
     "HeroStateZipToPointLaunch": 1,
     "HeroStateSwing": 1
   },
-  "covers": "Peter: the high_swings opening, a swing into a wall run, LT pulsed with RT held (point launch from the wall run), A through the launch window: the Peter point-launch side-by-side."
+  "covers": "Peter: the high_swings opening, a swing into a wall run, LT pulsed with RT held (point launch from the wall run), A through the launch window: the Peter point-launch side-by-side.",
+  "pad_ms": [410, 2039, 460, 256, 999, 2381, 226, 283, 280, 256, 289, 277, 276, 116, 253, 372, 229, 311, 218, 385, 246, 7767]
 }

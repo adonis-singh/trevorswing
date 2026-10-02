@@ -19,11 +19,11 @@ is continued by starting record_testset.py again: testset.new/spec_blobs.json ke
 sessions are kept, a session recorded but not checked is only checked. Delete testset.new to start over
 with the HEAD specs. Every session also captures video.mp4 with its frame map (harness/video.py).
 Session file:
-  {"save": <data/saves dir>, "pad": <pad script>, "hero": "miles"|"peter", "stall": "<period>:<ms>,...",
+  {"save": <data/saves dir>, "pad": <pad script>, "pad_ms": [<game ms of each pad line>] (harness/pad_ms.py),
+   "hero": "miles"|"peter", "stall": "<period>:<ms>,...",
    "expect_states": {<hero state class>: <minimum times entered>}, "covers": <text>}
 The run fails if a hook cannot be installed (the DLL exits the game; the error shows the hook log's FATAL
-line). A session that ran below MIN_FPS (the pads drift), whose hero enters a state fewer times than
-expected, or ends up swimming, is recorded again
+line). A session whose hero enters a state fewer times than expected, or ends up swimming, is recorded again
 (up to TRIES times in all, and TRIES more after all other sessions); if every try fails, the last one is
 kept in the set directory but left out of tests/testset.txt and listed under problems.sessions_failed (the pads are not
 deterministic; one bad session should not throw away the others). Hooks never called
@@ -83,7 +83,6 @@ def committed_specs_changed():
 
 TRIES = 3
 ROUNDS = 2  # sessions failing all TRIES are retaken once more after the others (load comes and goes)
-MIN_FPS = 25  # the game's time step varies with frame rate and the pads are per frame; at 11 fps they miss
 
 
 def record_session(name, union, sources):
@@ -126,8 +125,8 @@ def record_one(name, session_dir, union, sources, attempt=1, owner=OWNER):
             time.sleep(30)
         os.environ["MSM2_OWNER"] = owner
         try:
-            meta = msm2.record(session_dir, cfg["save"], REPO / cfg["pad"], [union], cfg.get("stall"), cfg["hero"],
-                               video=True)
+            meta = msm2.record(session_dir, cfg["save"], REPO / cfg["pad"], cfg["pad_ms"], [union], cfg.get("stall"),
+                               cfg["hero"], video=True)
         finally:
             if msm2.game_started():
                 msm2.stop()
@@ -140,9 +139,7 @@ def record_one(name, session_dir, union, sources, attempt=1, owner=OWNER):
     meta["hero_states"] = dict(counts.most_common())
     (REC / session_dir / "session.json").write_text(json.dumps(meta, indent=2) + "\n")
     short = {s: counts[s] for s, n in cfg["expect_states"].items() if counts[s] < n}
-    meta["check_failed"] = (f"the game ran at {meta['video']['fps']} fps, below {MIN_FPS}"
-                            if meta["video"]["fps"] < MIN_FPS
-                            else f"states entered fewer times than expected {cfg['expect_states']}: {short}" if short
+    meta["check_failed"] = (f"states entered fewer times than expected {cfg['expect_states']}: {short}" if short
                             else "the hero ended up in the water" if counts["HeroStateSwim"] else None)
     (REC / session_dir / "session.json").write_text(json.dumps(meta, indent=2) + "\n")
     print(f"{name}: {meta['check_failed'] or 'ok'}, states {dict(counts.most_common(8))}")

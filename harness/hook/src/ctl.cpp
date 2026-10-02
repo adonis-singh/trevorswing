@@ -4,7 +4,8 @@
 //   qpc                                   -> <QueryPerformanceCounter now>
 //   pad on|off                            -> ok               (own pad index 0 or pass through)
 //   live <buttons> <lt> <rt> <lx> <ly> <rx> <ry>  -> ok       (state used when no script runs)
-//   script <windows path>                 -> ok <frames> <start frame>
+//   script <windows path>                 -> ok <lines> <start frame>
+//   script_state                          -> running|done <frame>
 //   wait_script                           -> done <frame>     (blocks until the script ends)
 //   wait_frames <n>                       -> ok <frame>       (blocks until n more frames passed)
 //   rec_start <session>                   -> ok
@@ -55,13 +56,17 @@ static std::string handle(const std::string& line) {
         std::string path;
         std::getline(ls >> std::ws, path);
         int n = pad_load_script(path);
-        uint64_t end;
-        pad_script_running(&end);
-        return "ok " + std::to_string(n) + " " + std::to_string(end - n);
+        uint64_t start;
+        pad_script_running(&start);
+        return "ok " + std::to_string(n) + " " + std::to_string(start);
+    }
+    if (cmd == "script_state") {
+        uint64_t start;
+        return (pad_script_running(&start) ? "running " : "done ") + std::to_string((long long)g_frame);
     }
     if (cmd == "wait_script") {
-        uint64_t end;
-        while (pad_script_running(&end)) Sleep(5);
+        uint64_t start;
+        while (pad_script_running(&start)) Sleep(5);
         return "done " + std::to_string((long long)g_frame);
     }
     if (cmd == "wait_frames") {

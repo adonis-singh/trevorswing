@@ -5,5 +5,6 @@
   "expect_states": {
     "HeroStateSwing": 4
   },
-  "covers": "Miles: dives (LS while falling) into swings, which start loop-de-loops (+0x674, swing mode 2, loop completed) and swing jumps."
+  "covers": "Miles: dives (LS while falling) into swings, which start loop-de-loops (+0x674, swing mode 2, loop completed) and swing jumps.",
+  "pad_ms": [510, 200, 1030, 5206, 221, 11700, 2282, 165, 80, 645, 1776, 134, 66, 519, 1606, 144, 69, 673, 3867, 109, 8754, 2521, 278, 125, 863, 2562, 318, 153, 1323, 2967, 207, 108, 1139, 6540, 228, 13978, 4787, 337, 162, 1217, 3606, 380, 168, 1139, 3959, 430, 185, 1806, 5125, 141, 8600, 2660, 192, 91, 644, 2268, 190, 97, 591, 2042, 164, 66, 608, 3549, 90, 8200, 2401, 201, 108, 892, 2275, 214, 86, 593, 1895, 197, 76, 760, 4563, 119, 8561, 2090, 192, 99, 810, 3720, 453, 256, 1299, 3671, 412, 146, 1501]
 }

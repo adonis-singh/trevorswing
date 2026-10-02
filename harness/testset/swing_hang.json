@@ -5,5 +5,6 @@
   "expect_states": {
     "HeroStateSwing": 2
   },
-  "covers": "Miles: swings with RT held and the stick released so the swing reverses at its apex (swing animation stages 1 and 2, facing mode 1->0, swing mode 3), between swing jumps."
+  "covers": "Miles: swings with RT held and the stick released so the swing reverses at its apex (swing animation stages 1 and 2, facing mode 1->0, swing mode 3), between swing jumps.",
+  "pad_ms": [528, 241, 1242, 8051, 252, 15667, 2213, 190, 100, 789, 784, 10273, 226, 102, 784, 2461, 264, 96, 1149, 4640, 132, 8607, 2179, 186, 89, 623, 678, 9816, 180, 86, 776, 2174, 146, 66, 677, 3976, 111, 5699, 1573, 135, 67, 502, 531, 8442, 191, 95, 675, 2168, 188, 97, 980, 3868, 95, 6763, 1895, 178, 75, 527, 597, 10893, 200, 98, 758, 3479, 232, 110, 894, 3537, 87, 6822, 2125, 209, 89, 722, 696, 9588, 217, 108, 786, 2382, 241, 106, 951, 3412, 80, 7131, 2301, 200, 114, 692, 777, 13562, 184, 84, 623, 2358, 205, 105, 958]
 }

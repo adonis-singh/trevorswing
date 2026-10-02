@@ -96,7 +96,7 @@ entry value of a register (e.g. `@rcx+0x404`).
 | Type | Field |
 |---|---|
 | u64 | frame index |
-| u32 | source: 1 script, 0 live state |
+| u32 | source: 1 + pad script line index, 0 live state |
 | u16 | buttons (XINPUT_GAMEPAD bits) |
 | u8, u8 | left trigger, right trigger |
 | i16 x 4 | lx, ly, rx, ry |
@@ -112,7 +112,8 @@ This is the pad state the hook returns to the game for that frame.
 |---|---|
 | `rec.bin` | the recording |
 | `spec.spec` | the merged spec loaded for this recording (union of the `--spec` files, `msm2.merge_specs`) |
-| `session.json` | `save`, `hero`, `pad`, `pad_frames`, `script_start_frame` (frame index where the pad script began), `specs`, `stall`, `git_commit`, `harness_dirty`, `image_base`, `frames`, `boot_s`, `recorded_at`, `rec_bytes`, `hooks` (per hook: `calls` made during the recording, `records_pre`, `records_post`, `bytes` in rec.bin, `unreadable` dump counts by "phase label"), `uncalled_hooks`, `video` (with `--video`: `clock_sync`, `frames`, `fps`, `bytes`, `latency_ms`); test set sessions add `spec_blobs` (git blobs of the committed spec files), `covers` and `hero_states` (how often each hero state was entered) |
+| `script.pad` | the hook pad script played (`ms`, then `<ms> <buttons> ...` per line: the session pad's lines with its `pad_ms`) |
+| `session.json` | `save`, `hero`, `pad`, `pad_ms` (game ms of each pad line), `script_start_frame` (frame index where the pad script began), `specs`, `stall`, `git_commit`, `harness_dirty`, `image_base`, `frames`, `boot_s`, `recorded_at`, `rec_bytes`, `hooks` (per hook: `calls` made during the recording, `records_pre`, `records_post`, `bytes` in rec.bin, `unreadable` dump counts by "phase label"), `uncalled_hooks`, `video` (with `--video`: `clock_sync`, `frames`, `fps`, `bytes`, `latency_ms`); test set sessions add `spec_blobs` (git blobs of the committed spec files), `covers` and `hero_states` (how often each hero state was entered) |
 | `shots/NNN_f<frame>.jpg` | 960x540 screenshots every ~3 s, named by frame offset from the script start |
 | `video.mp4`, `video_frames.csv`, `video_map.csv` | with `--video`: the screen (H.264 1280x720, ~60 fps), each video frame's capture time, and the recording frame each video frame shows (`harness/video.py`) |
 

@@ -89,13 +89,18 @@ The game loads `xinput1_4.dll` itself and calls `XInputGetState` through `GetPro
 (`nx::Input::GamepadXInput`); it polls pad 0 once per frame on the main thread. The DLL hooks the
 export and, with `TS_PAD=on`, answers for pad 0 from either a running script or the live state.
 
-Pad script (`harness/pads/*.pad`), one line per step, held for `<frames>` frames:
+Hook pad script: the line `ms`, then one line per step, held for `<ms>` of game time:
 
-    <frames> <buttons> <lt> <rt> <lx> <ly> <rx> <ry>
+    <ms> <buttons> <lt> <rt> <lx> <ly> <rx> <ry>
 
 `buttons` is `-`, a hex mask, or names joined by `+` (`UP DOWN LEFT RIGHT START BACK LS RS LB RB A B X Y`).
-A script starts on the frame after `script` is received, so input is indexed by frame, not wall time.
-Swing controls: A jump, RT (255) swing, left stick move.
+A script starts on the frame after `script` is received. Each frame plays the line its start time falls in: the
+sum of the `frame_dt` values (f64 seconds, required) of the script's earlier frames. So the inputs keep their game
+time whatever the frame rate (MSM2's time step follows it: 18-52 ms in the test set). A frame never skips a
+line, so a line shorter than a frame still gets one frame. Pad records carry `1 + line index`.
+`msm2.py record` writes this script (`script.pad` in the recording) from a session's pad file
+(`harness/pads/**/*.pad`, `<frames> ...` per line, also read by tse_game and the GTA plugin) and its `pad_ms`
+(`harness/pad_ms.py`). Swing controls: A jump, RT (255) swing, left stick move.
 
 ## Control server (127.0.0.1:27150, one line per command)
 
@@ -104,7 +109,8 @@ Swing controls: A jump, RT (255) swing, left stick move.
     calls                        ok <hook>=<calls since install> ... (per-session call counts)
     pad on|off
     live <buttons> <lt> <rt> <lx> <ly> <rx> <ry>
-    script <windows path>        -> ok <frames> <start frame>
+    script <windows path>        -> ok <lines> <start frame>
+    script_state                 -> running|done <frame>
     wait_script | wait_frames <n>
     rec_start <session> | rec_stop
     load <windows path to spec>

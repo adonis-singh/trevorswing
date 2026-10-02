@@ -6,5 +6,6 @@
     "HeroStateSwing": 7,
     "HeroStateSwingJump": 5
   },
-  "covers": "Peter: long high swings between Midtown towers, starting from a skyscraper wall; swing jumps keep height."
+  "covers": "Peter: long high swings between Midtown towers, starting from a skyscraper wall; swing jumps keep height.",
+  "pad_ms": [343, 1104, 184, 146, 571, 3297, 132, 65, 369, 3053, 148, 80, 444, 3497, 139, 64, 464, 4752, 289, 174, 750, 4029, 202, 95, 457, 3612, 177, 74, 450, 3726, 182, 87, 539, 3874, 134, 70, 364, 3341, 142, 71, 428, 4162, 177, 75, 560, 3517, 187, 93, 471, 4607, 197, 91, 426, 3427, 149, 70, 396, 3837, 186, 106, 517, 4051, 159, 89, 460, 3343, 136, 68, 398, 562]
 }

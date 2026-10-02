@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Hero state sequence of a recording made with harness/hook/specs/testset/state.spec.
 
-  states.py data/recordings/<session>          one line per frame with state entries: frame, seconds, script
-                                               frame, pad script line (index:buttons lt rt lx ly +frame in it), classes
+  states.py data/recordings/<session>          one line per frame with state entries: frame, game seconds from the
+                                               script start, script frame, pad script line (index:buttons lt rt lx
+                                               ly +frame in it), classes
   states.py data/recordings/<session> --count  how often each hero state class was entered
 """
-import bisect
 import json
 import struct
 import sys
@@ -58,25 +58,31 @@ def main():
             print(f"{n:5d} {cls}")
         return
     meta = json.loads((Path(sys.argv[1]) / "session.json").read_text())
+    if "pad_ms" not in meta:
+        sys.exit("recorded before the pads played by game time: its pad records carry no line index")
     s0 = meta["script_start_frame"]
-    lines = [l.split() for l in (Path(__file__).resolve().parent.parent / meta["pad"]).read_text().splitlines()
-             if l.strip() and not l.startswith("#")]
-    starts = [0]
-    for l in lines:
-        starts.append(starts[-1] + int(l[0]))
+    lines = [l.split() for l in (Path(sys.argv[1]) / "script.pad").read_text().splitlines()[1:]]
+    line = {p.frame: p.source - 1 for p in rec.pads if p.source}
+    first = {}
+    for f, i in sorted(line.items()):
+        first.setdefault(i, f)
 
     def pad_at(f):
-        i = bisect.bisect_right(starts, f) - 1
-        return f"{i}:{' '.join(lines[i][1:6])} +{f - starts[i]}" if 0 <= i < len(lines) else ""
+        i = line.get(f)
+        return f"{i}:{' '.join(lines[i][1:6])} +{f - first[i]}" if i is not None else ""
 
     f0 = rec.frames[0].index
-    qpc = {f.index: f.qpc for f in rec.frames}
+    game_s, t = {}, 0.0
+    for fr in rec.frames:
+        game_s[fr.index] = t
+        if fr.index >= s0:
+            t += struct.unpack("<d", fr.dt[:8])[0]
     by_frame = {}
     for f, cls in states:
         by_frame.setdefault(f, []).append(cls.removeprefix("Hero::"))
     for f, cl in by_frame.items():
-        print(f"f{f - f0:5d} {(qpc[f] - rec.qpc_start) / rec.qpc_freq:6.2f}s  script {f - s0:5d}  "
-              f"pad {pad_at(f - s0):32s}  {' '.join(cl)}")
+        print(f"f{f - f0:5d} {game_s[f]:6.2f}s  script {f - s0:5d}  "
+              f"pad {pad_at(f):32s}  {' '.join(cl)}")
 
 
 if __name__ == "__main__":

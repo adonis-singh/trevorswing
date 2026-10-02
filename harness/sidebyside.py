@@ -297,7 +297,7 @@ def render(sdir, port_csv, out, f_from=None, f_to=None):
 def rt_seed(sdir):
     """The first scripted frame with RT pressed and the recorded hero state around it (fall handover seed)."""
     pads = recording.load(sdir, hooks=set()).pads
-    f = next(p.frame for p in pads if p.source == 1 and p.rt)
+    f = next(p.frame for p in pads if p.source and p.rt)
     tr = game_track(sdir)
     rows = {o: tr[f + o] for o in (0, 1, 2) if f + o in tr}
     return {"rt_frame": f, "script_frame": f - json.loads((sdir / "session.json").read_text())["script_start_frame"],

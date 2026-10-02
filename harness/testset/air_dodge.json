@@ -5,5 +5,6 @@
   "expect_states": {
     "HeroStateTraversalDodge": 3
   },
-  "covers": "Peter: traversal dodges (B while falling or right after a swing jump) with the stick neutral, right, left, forward, back and diagonal, between swings that regain height."
+  "covers": "Peter: traversal dodges (B while falling or right after a swing jump) with the stick neutral, right, left, forward, back and diagonal, between swings that regain height.",
+  "pad_ms": [443, 2126, 319, 207, 337, 2530, 212, 99, 126, 180, 137, 187, 120, 156, 124, 158, 112, 150, 905, 198, 364, 3845, 468, 182, 300, 414, 273, 361, 267, 427, 331, 276, 233, 242, 1515, 470, 617, 2573, 212, 108, 152, 187, 140, 184, 161, 243, 206, 280, 217, 262, 1443, 242, 441, 2327, 188, 85, 163, 272, 212, 270, 205, 256, 180, 240, 192, 241, 1217, 203, 355, 2424, 226, 112, 165, 240, 231, 245, 167, 302, 246, 266, 191, 253, 1262, 249, 481, 3372, 339, 137, 205, 253, 173, 261, 187, 221, 171, 233, 176, 227, 1455, 1865]
 }

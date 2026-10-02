@@ -6,5 +6,6 @@
     "HeroStateFall": 2,
     "HeroStateSwing": 1
   },
-  "covers": "Peter: the high_swings opening off the roof edge, then RT at script frame 140, 28 frames into the free fall: free fall into swing, for the Peter-only fall handover side-by-side."
+  "covers": "Peter: the high_swings opening off the roof edge, then RT at script frame 140, 28 frames into the free fall: free fall into swing, for the Peter-only fall handover side-by-side.",
+  "pad_ms": [435, 1619, 243, 168, 1017, 4829, 6816]
 }

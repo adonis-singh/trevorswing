@@ -1,10 +1,14 @@
 // Controller injection: the game loads xinput1_4.dll with LoadLibrary and polls XInputGetState through
 // GetProcAddress pointers (nx::Input::GamepadXInput). We hook the export itself and own pad index 0.
 //
-// Script file: one line per step, '#' comments:
-//   <frames> <buttons> <lt> <rt> <lx> <ly> <rx> <ry>
+// Script file: the line 'ms' first (a pad file of <frames> lines fails), then one line per step, '#' comments:
+//   <ms> <buttons> <lt> <rt> <lx> <ly> <rx> <ry>
 // buttons: '-' | hex (0x1000) | names joined with '+': UP DOWN LEFT RIGHT START BACK LS RS LB RB A B X Y
-// A script starts on the frame tick after it is loaded and holds each line's state for <frames> frames.
+// A script starts on the frame tick after it is loaded and holds each line's state for <ms> of game time: a
+// frame plays the line its start time (the sum of the frame dts before it, from frame_dt) falls in, so the
+// inputs keep their game time whatever the frame rate. A frame never skips a line (a line shorter than a frame
+// still gets one frame); the script ends at the first frame starting after the last line.
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -22,10 +26,16 @@ static GetStateFn g_real;
 static CRITICAL_SECTION g_cs;
 static bool g_enabled;
 static PadState g_live, g_cur, g_last_returned;
-static uint32_t g_source;  // 0 live, 1 script
+static uint32_t g_source;  // 0 live, 1 + line index while a script plays
 static DWORD g_packet;
-static std::vector<PadState> g_script;
-static uint64_t g_script_start, g_script_end;  // frames [start, end)
+struct ScriptLine {
+    PadState pad;
+    double end_s;  // game seconds from the script start
+};
+static std::vector<ScriptLine> g_script;
+static uint64_t g_script_start;  // first frame of the script
+static int g_line;               // line played on the previous frame, -1 before the first
+static double g_elapsed;         // game seconds of the script frames so far
 static bool g_script_on;
 static uint32_t g_polls;
 static uint64_t g_total_polls;
@@ -64,17 +74,27 @@ static DWORD WINAPI hk_get_state(DWORD idx, XState* st) {
     return ERROR_SUCCESS;
 }
 
-void pad_on_frame(uint64_t frame) {
+void pad_on_frame(uint64_t frame, const uint8_t* dt, uint32_t dt_len) {
     EnterCriticalSection(&g_cs);
     uint32_t polls = g_polls;
     g_polls = 0;
-    if (g_script_on && frame >= g_script_end) {
-        g_script_on = false;
-        log("pad script finished at frame %llu", frame);
+    if (g_script_on && frame >= g_script_start) {
+        if (dt_len != 8) fatal("pad scripts play by game time: the spec needs 'frame_dt <expr> 8' (f64 seconds)");
+        int n = (int)g_script.size(), target = 0;
+        while (target < n && g_script[target].end_s <= g_elapsed) target++;
+        if (target == n && g_line == n - 1) {
+            g_script_on = false;
+            log("pad script finished at frame %llu, %.3f s game time", frame, g_elapsed);
+        } else {
+            g_line = std::min(target, g_line + 1);
+            double d;
+            memcpy(&d, dt, 8);
+            g_elapsed += d;
+        }
     }
     if (g_script_on && frame >= g_script_start) {
-        g_cur = g_script[frame - g_script_start];
-        g_source = 1;
+        g_cur = g_script[g_line].pad;
+        g_source = 1 + g_line;
     } else {
         g_cur = g_live;
         g_source = 0;
@@ -112,35 +132,47 @@ void pad_set_enabled(bool on) {
 int pad_load_script(const std::string& path) {
     std::ifstream f(path);
     if (!f) fatal("cannot open pad script %s", path.c_str());
-    std::vector<PadState> s;
+    std::vector<ScriptLine> s;
     std::string line;
     int lineno = 0;
+    long total_ms = 0;
+    bool header = false;
     while (std::getline(f, line)) {
         lineno++;
         if (auto k = line.find('#'); k != std::string::npos) line.resize(k);
         std::istringstream ls(line);
-        long n, lt, rt, lx, ly, rx, ry;
+        if (!header) {
+            std::string w;
+            if (!(ls >> w)) continue;
+            if (w != "ms") fatal("%s: not a game-time pad script (first line 'ms'; harness/msm2.py timed_script)", path.c_str());
+            header = true;
+            continue;
+        }
+        long ms, lt, rt, lx, ly, rx, ry;
         std::string b;
-        if (!(ls >> n)) continue;
-        if (!(ls >> b >> lt >> rt >> lx >> ly >> rx >> ry)) fatal("%s:%d: bad pad line", path.c_str(), lineno);
-        PadState p{parse_buttons(b), (uint8_t)lt, (uint8_t)rt, (int16_t)lx, (int16_t)ly, (int16_t)rx, (int16_t)ry};
-        s.insert(s.end(), (size_t)n, p);
+        if (!(ls >> ms)) continue;
+        if (!(ls >> b >> lt >> rt >> lx >> ly >> rx >> ry) || ms <= 0) fatal("%s:%d: bad pad line", path.c_str(), lineno);
+        total_ms += ms;
+        s.push_back({{parse_buttons(b), (uint8_t)lt, (uint8_t)rt, (int16_t)lx, (int16_t)ly, (int16_t)rx, (int16_t)ry},
+                     total_ms / 1000.0});
     }
+    if (s.empty()) fatal("%s: empty pad script", path.c_str());
     EnterCriticalSection(&g_cs);
     g_script = std::move(s);
     g_script_start = (uint64_t)g_frame + 1;
-    g_script_end = g_script_start + g_script.size();
+    g_line = -1;
+    g_elapsed = 0;
     g_script_on = true;
     int n = (int)g_script.size();
     LeaveCriticalSection(&g_cs);
-    log("pad script %s: %d frames, frames [%llu, %llu)", path.c_str(), n, g_script_start, g_script_end);
+    log("pad script %s: %d lines, %ld ms game time from frame %llu", path.c_str(), n, total_ms, g_script_start);
     return n;
 }
 
-bool pad_script_running(uint64_t* end_frame) {
+bool pad_script_running(uint64_t* start_frame) {
     EnterCriticalSection(&g_cs);
     bool on = g_script_on;
-    *end_frame = g_script_end;
+    *start_frame = g_script_start;
     LeaveCriticalSection(&g_cs);
     return on;
 }

@@ -160,7 +160,7 @@ static bool has_post(const Hook* h) {
 void on_frame_tick(const uint8_t* dt, uint32_t dt_len) {
     uint64_t f = (uint64_t)InterlockedIncrement64(&g_frame);
     rec_frame(f, dt, dt_len);
-    pad_on_frame(f);
+    pad_on_frame(f, dt, dt_len);
     scan_on_frame();
     stall_on_frame(f);
 }

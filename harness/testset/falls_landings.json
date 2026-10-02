@@ -6,5 +6,6 @@
     "HeroStateFall": 6,
     "HeroStateJumpLand": 4
   },
-  "covers": "Miles: runs and jumps off roofs without swinging, falls onto lower roofs and streets, dives, lands."
+  "covers": "Miles: runs and jumps off roofs without swinging, falls onto lower roofs and streets, dives, lands.",
+  "pad_ms": [170, 163, 4472, 1452, 7522, 404, 7129, 1714, 2382, 219, 580, 204, 3111, 999, 202, 310, 2759, 202, 115, 945, 207, 3537, 3106, 282, 606, 267, 3214, 950, 195, 267, 2732, 209, 109, 1248, 211, 3493, 2370, 208, 537, 241, 3224, 1209, 238, 329, 4436, 248, 94, 1124, 218, 4205, 2645, 282, 543, 221, 4256, 1227, 227, 299, 3398, 184, 83, 1139, 287, 5278, 3259, 277, 717, 248, 4014, 1217, 264, 391, 4095, 255, 111, 1135, 248, 3781, 2257, 224, 551, 216, 3203, 938, 209, 276, 3296, 174, 94, 964, 172, 2902, 601]
 }

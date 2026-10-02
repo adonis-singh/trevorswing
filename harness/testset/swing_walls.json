@@ -5,5 +5,6 @@
   "expect_states": {
     "HeroStateSwing": 6
   },
-  "covers": "Miles: street-level swings steered hard sideways into walls, stick flicks, pull-backs and camera spins (pull-back damping, mover contact, entry blend)."
+  "covers": "Miles: street-level swings steered hard sideways into walls, stick flicks, pull-backs and camera spins (pull-back damping, mover contact, entry blend).",
+  "pad_ms": [419, 168, 939, 5472, 296, 304, 3673, 2082, 449, 359, 310, 308, 295, 274, 301, 260, 1098, 916, 226, 111, 1304, 329, 355, 3283, 1824, 254, 230, 251, 316, 257, 254, 276, 331, 1624, 1171, 220, 99, 1347, 232, 282, 2951, 1190, 238, 218, 225, 223, 233, 272, 255, 285, 1334, 850, 164, 76, 738, 170, 215, 2211, 1245, 248, 237, 220, 233, 221, 218, 237, 243, 1320, 941, 212, 94, 894]
 }

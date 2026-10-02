@@ -5,5 +5,6 @@
   "expect_states": {
     "HeroStateAirTrick2": 5
   },
-  "covers": "Miles: air tricks (X held in the air after swing jumps): chains picked by the first stick direction, chain tricks as the stick moves, a trick after a dive, a tap below the 0.07 s hold, and a trick with the stick centred."
+  "covers": "Miles: air tricks (X held in the air after swing jumps): chains picked by the first stick direction, chain tricks as the stick moves, a trick after a dive, a tap below the 0.07 s hold, and a trick with the stick centred.",
+  "pad_ms": [500, 135, 553, 1843, 153, 73, 148, 434, 458, 633, 577, 2589, 164, 71, 136, 547, 533, 641, 431, 2024, 158, 74, 158, 450, 414, 554, 335, 1802, 197, 67, 130, 468, 463, 621, 427, 2012, 133, 64, 185, 140, 347, 477, 717, 490, 2610, 153, 77, 139, 52, 549, 368, 1894, 131, 65, 131, 1485, 418, 2187, 162, 66, 160, 517, 1739, 567, 3253, 276, 132, 238, 851, 984, 948, 556, 2958, 223, 105, 226, 841, 697, 832, 577, 2702, 200, 117, 218, 925, 1041, 1424, 964, 4839, 473, 222, 393, 1123, 1202, 1304, 827, 3255, 167, 91, 230, 138, 381, 672, 758, 492, 2232, 173, 78, 141, 49, 785, 789, 3426, 178, 118, 178, 2119, 689, 3413, 308, 124, 205, 681, 1729, 573, 186, 234, 2282, 196, 85, 161, 196, 651, 2682, 1509, 220, 298, 3151, 183, 86, 161, 171, 1095, 2665, 1354, 198, 232, 2039, 167, 95, 187, 156, 1847, 3985, 1872, 260, 338, 2967, 212, 100, 197, 220, 2096, 2939, 1695, 824]
 }

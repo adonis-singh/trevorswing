@@ -80,11 +80,11 @@ struct PadState {  // XINPUT_GAMEPAD
 #pragma pack(pop)
 static_assert(sizeof(PadState) == 12);
 void pad_install();
-void pad_on_frame(uint64_t frame);
+void pad_on_frame(uint64_t frame, const uint8_t* dt, uint32_t dt_len);
 void pad_set_live(const PadState& p);
 void pad_set_enabled(bool on);
-int pad_load_script(const std::string& path);  // returns number of frames
-bool pad_script_running(uint64_t* end_frame);
+int pad_load_script(const std::string& path);  // returns number of lines
+bool pad_script_running(uint64_t* start_frame);
 std::string pad_status();
 std::string pad_probe();  // real XInputGetState for indices 0-3
 

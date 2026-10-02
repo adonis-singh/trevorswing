@@ -5,5 +5,6 @@
   "expect_states": {
     "HeroStateWebZip": 1
   },
-  "covers": "Miles in Midtown: air web zips with the left stick sideways and the camera turning, zip direction far from the camera forward: the driver fan probes 0x1396d00 (port-zip)."
+  "covers": "Miles in Midtown: air web zips with the left stick sideways and the camera turning, zip direction far from the camera forward: the driver fan probes 0x1396d00 (port-zip).",
+  "pad_ms": [455, 1529, 267, 206, 792, 208, 738, 194, 760, 220, 798, 2549, 204, 102, 418, 159, 636, 169, 661, 188, 762, 2218, 215, 80, 421, 159, 656, 178, 640, 155, 707, 1917, 237, 119, 573, 220, 812, 203, 734, 207, 771, 2517, 180, 85, 421, 186, 859, 239, 1263, 422, 1135, 2433, 208, 94, 460, 181, 915, 263, 1080, 297, 934, 3729, 323, 178, 763, 245, 1435, 266, 1208, 339, 1199, 3138, 268, 110, 754, 414, 1347, 412, 1717, 306, 1060, 2711, 250, 111, 452, 224, 946, 268, 1051, 259, 1068, 3020, 229, 97, 456, 170, 706, 160, 666, 161, 695, 3111, 336, 183, 876, 335, 1257, 297, 1150, 260, 961, 3808, 387, 169, 944, 328, 1433, 286, 1121, 302, 1074, 3779, 368, 168, 1017, 1401]
 }

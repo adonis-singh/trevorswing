@@ -6,5 +6,6 @@
     "HeroStateFall": 2,
     "HeroStateSwing": 1
   },
-  "covers": "Miles: rooftop drop (falls_landings opening), RT pressed at script frame 100 while falling (vertical velocity ~-8.2 m/s): free fall into swing, then release and landing (fall handover side-by-side)."
+  "covers": "Miles: rooftop drop (falls_landings opening), RT pressed at script frame 100 while falling (vertical velocity ~-8.2 m/s): free fall into swing, then release and landing (fall handover side-by-side).",
+  "pad_ms": [199, 163, 1924, 4852, 7043]
 }

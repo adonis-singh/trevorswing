@@ -3,7 +3,7 @@
 harness/hook/src/ctl.cpp.
 
   ctl.py ping | frame | stats | rec_stop | wait_script
-  ctl.py script harness/pads/swing.pad       (Linux paths are converted to Z:\\...)
+  ctl.py script data/recordings/S/script.pad  (a hook pad script, <ms> per line; Linux paths become Z:\\...)
   ctl.py load harness/hook/specs/foo.spec
   ctl.py rec_start <session>
   ctl.py live <buttons> <lt> <rt> <lx> <ly> <rx> <ry>

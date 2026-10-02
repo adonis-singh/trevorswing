@@ -5,5 +5,6 @@
   "expect_states": {
     "HeroStateWingsuitGlide": 4
   },
-  "covers": "Peter: web wings glides with the stick released (camera alignment), full reversals, stall, a long low glide (ground lift, impacts), Y again in the glide, LS dives out of it, and barrel rolls (B) neutral, right and left."
+  "covers": "Peter: web wings glides with the stick released (camera alignment), full reversals, stall, a long low glide (ground lift, impacts), Y again in the glide, LS dives out of it, and barrel rolls (B) neutral, right and left.",
+  "pad_ms": [647, 2445, 504, 225, 903, 4197, 299, 104, 422, 376, 1003, 439, 1482, 1168, 1682, 1194, 2394, 264, 1214, 2985, 183, 94, 590, 2766, 169, 98, 436, 250, 882, 290, 1151, 1088, 1206, 495, 3516, 1211, 226, 1074, 3577, 254, 133, 789, 3094, 210, 101, 532, 270, 1157, 314, 1879, 12916, 1822, 1251, 3346, 179, 116, 436, 190, 758, 198, 1471, 216, 1904, 1222, 3977, 255, 140, 490, 243, 998, 286, 1075, 247, 1302, 196, 1214, 194, 1231, 518, 194, 1495]
 }

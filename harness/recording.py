@@ -217,7 +217,7 @@ def summary(rec):
     if rec.pads:
         src = [p.source for p in rec.pads]
         polls = [p.polls_prev_frame for p in rec.pads[1:]]
-        print(f"pad records: script {src.count(1)}, live {src.count(0)}; "
+        print(f"pad records: script {len(src) - src.count(0)}, live {src.count(0)}; "
               f"polls per frame: min {min(polls, default=0)} max {max(polls, default=0)}")
 
 
