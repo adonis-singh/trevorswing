@@ -334,10 +334,10 @@ public:
         inputNow_ += dt;
         input_->frame(rawPad(pad), inputNow_, dt);
         setActor(pos_, forward_);
-        tmInput();
-        mount_.frame(mountFrameIn(), dt);
         moverFrame();
         trackerFrame();
+        tmInput();
+        mount_.frame(mountFrameIn(), dt);
         dropoff_.collect(xf_);
         hunterFrame(dt);
         wallHunterFrame();
@@ -495,12 +495,12 @@ public:
         cameraRemoveEffects();
         if (!entry) {
             setActorPos(pos_);
-            tmInput();
-            mount_.frame(mountFrameIn(), dt);
             moverFrame();
             pos_ = hostMover_.ActorPosition();
             setActorPos(pos_);
             trackerFrame();
+            tmInput();
+            mount_.frame(mountFrameIn(), dt);
         }
         if (!entry) {
             dropoff_.collect(xf_);
@@ -723,16 +723,18 @@ private:
     }
 
     // The HTM input update 0x113d250 (HostTmInput) writes the stick fields +0x760, +0x79c, +0x7d4, +0x7d8, +0x7e0,
-    // the lock mask +0x7c0..+0x7cf and the macro flags +0x7d0. STAND-IN for the writers of the fields it reads:
-    // +0x6e0 hero matrix (rows right, up, forward +0x700, position +0x710), +0x7a8 hero velocity. +0x720 is the
-    // camera matrix (forward +0x740), as HTM vf12 0x1102720 copies it from the camera's vf16.
+    // the lock mask +0x7c0..+0x7cf and the macro flags +0x7d0. Before it HTM vf12 0x1102720 writes the fields it
+    // reads: +0x6e0 the actor matrix (rows right, up, forward +0x700, position +0x710), +0x720 the camera matrix
+    // (forward +0x740, from the camera's vf16), +0x7a8 / +0x7b4 the mover's vf16 velocity with / without the platform,
+    // so after the last mover job and tracker update.
     void tmInput() {
         st::TransitionManager& t = tm();
         const float camYaw = std::atan2(cam_.r[2].x, cam_.r[2].z);
         camForward_ = {std::sin(camYaw), 0, std::cos(camYaw)};
         st::TmSet<Mat4>(t, 0x6e0, xf_);
         st::TmSet<Mat4>(t, 0x720, cam_);
-        t.heroVel = vel_;
+        t.heroVel = moverVel(false);
+        st::TmSet<Vec3>(t, 0x7b4, moverVel(true));
         // HTM vf12 0x1102720: +0x802 bit 3 (airborne, X is trick mode rather than melee) = tracker +0x76f bit 5 (set
         // by the tracker frame after a swing, ground jump or glide) && !bit 4 && !(+0x7d0 bit 14). STAND-IN: bit 4,
         // an enemy within melee range (the actor loop at 0x1102c20), is 0: the host has no enemies.
@@ -815,7 +817,8 @@ private:
     }
     Vec3 moverVel(bool excludePlatform) { return st::MoverVelocity(smover(), excludePlatform); }
 
-    // HeroTraversalTracker update 0xf2f120, run after the mover with the mover's dt. The HTM fields are tmInput's.
+    // HeroTraversalTracker update 0xf2f120, run after the mover with the mover's dt. The HTM fields are last frame's
+    // tmInput's: MSM2 runs it late in the frame, after the states and the mover job.
     void trackerFrame() {
         msm2::tracker::UpdateIn in{};
         in.dt = moverDt_;
