@@ -4,6 +4,9 @@
 # Usage: gta.sh start|stop|status|pid|display|socket|shot <out.png>|key <xdotool keys...>|keydown <k>|keyup <k>
 # start requires the instance's lock: gtalock.py lock <workstream> and GTA_OWNER=<workstream>.
 set -euo pipefail
+MAIN="$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")"
+# A worktree copy may be stale (the quiet wait): the main checkout's copy is the one that runs.
+[ "$0" -ef "$MAIN/gta/harness/gta.sh" ] || exec "$MAIN/gta/harness/gta.sh" "$@"
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 eval "$(python3 "$ROOT/gta/harness/gtalock.py" paths)"
