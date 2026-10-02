@@ -582,7 +582,16 @@ struct HostLaunch::Impl {
             *q = r.q;
             *t = r.t;
         }
-        bool IntroProbeHit(L::ZipToPointLaunch&) override { return false; }  // STAND-IN: intro probe not issued
+        // 0x2beead0(Probe[0]) (false for 0xffff), then Coll_GetResult of both, each releasing its handle.
+        bool IntroProbeHit(L::ZipToPointLaunch& p) override {
+            uint32_t h[2];
+            std::memcpy(h, p.Probe, sizeof h);
+            if (h[0] == 0xffff) return false;
+            const bool hit = (m.result(h[0]) != nullptr) | (m.result(h[1]) != nullptr);
+            const uint32_t none[2] = {0xffff, 0xffff};
+            std::memcpy(p.Probe, none, sizeof none);
+            return hit;
+        }
         float TimeInState() override { return m.timeInState(); }
         // Graph +0x54c is this frame's root translation (recorded equal to the frame's RootDelta step).
         Vec3 GraphRootVelocity() override { return m.frameRoot().t; }
@@ -637,6 +646,8 @@ struct HostLaunch::Impl {
         L::RootDelta GraphRoot(float t0, float t1) override { return m.rootDelta(layer0(), t0, t1); }
         Vec3 ActorPosition() override { return m.heroPos(); }
         void WallNormalSet(const Vec3&) override {}  // STAND-IN: hero component +0xea0 not on the host
+        uint32_t SlingSweep(const Vec3& a, const Vec3& b, float r) override { return m.sweep(a, b, r); }
+        void PhaseSounds() override {}  // STAND-IN: no sounds
     };
 
     struct PEnterQ final : L::EnterEngine {
@@ -883,6 +894,7 @@ void HostLaunch::batchB(const LaunchFrame& f, World& w) {
     if (!m.live) throw std::logic_error("HostLaunch: batchB without a launch");
     m.begin(f, nullptr, &w);
     L::BatchB(m.d, f.dt, m.batchQ);
+    L::ProcBatchB(m.p, f.dt, m.procQ, m.penterQ);
     m.end();
 }
 

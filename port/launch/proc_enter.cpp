@@ -404,4 +404,16 @@ void ProcOnEnter(ZipToPointLaunch& p, const PointLaunchTD& td, anim::AnimGraph& 
   e.HeroCompA0();
 }
 
+void ProcBatchB(ZipToPointLaunch& p, float dt, ProcEngine& pe, EnterEngine& e) {
+  if ((p.base1c[0x25 - 0x1c] & 3) != 1) return;
+  if (p.IntroMoved && !p.F511) AirSlingValidation(p, pe.HeroMatrix(), dt * p.TimeScale, pe);
+  if (p.Planted) {
+    pe.WindowDetach();
+    p.Planted = 0;
+  }
+  EntityRefs(p, e);
+  WorldRefresh(p);
+  pe.PhaseSounds();
+}
+
 }  // namespace msm2::launch

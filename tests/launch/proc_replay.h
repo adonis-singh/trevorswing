@@ -344,6 +344,8 @@ struct Replay : anim::AnimGraph, ProcEngine {
       chk->eq_f32(n.z, ts::at<float>(d, o + 8), "wall normal z", frame);
     }
   }
+  uint32_t SlingSweep(const Vec3&, const Vec3&, float) override { fail(frame, "batch B is not replayed"); }
+  void PhaseSounds() override { fail(frame, "batch B is not replayed"); }
   size_t nFace = 0;
   void GraphRootPose(Quat* q, Vec3* t) override {
     auto d = align->pre_dump("gpose");

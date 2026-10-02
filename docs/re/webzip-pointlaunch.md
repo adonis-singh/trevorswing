@@ -181,10 +181,33 @@ dispatcher), vf35 **0x139caf0(phase)** (anim blend parameters), vf34 **0x139c7c0
 an anim ends; calls vf41 0x139d2b0 / vf42 0x139d570, not read), vf35 again if the phase changed,
 then vf33 **0x139c5c0** (anim play rate).
 
-**Batch B 0x139e220** (medium): `0x13a00d0` IssueAirSlingValidation when `+0x438 && !+0x511`;
-`0x139e4c0` when `+0x439`; then vf26 0x139b260, vf27 0x139b4d0, vf36 0x139cf50.
+**Batch B 0x139e220** (ported: `ProcBatchB` in `port/launch/proc_enter.cpp`), per processor with `+0x25`
+bit 0 set and bit 1 clear: `0x13a00d0` IssueAirSlingValidation(dt * `+0x18`) when `+0x438 && !+0x511`;
+`0x139e4c0` when `+0x439`; then vf26 0x139b260, vf27 0x139b4d0, vf36 0x139cf50(p, 0).
 
-OnEnter 0x1399e70, OnExit 0x139a7a0 (not read in detail).
+IssueAirSlingValidation 0x13a00d0(p, dt) (ported: `AirSlingValidation`, `launch_proc_oracle`): H = hero
+position, v = `+0x404`; A = H + (0, 1, 0) + v * 2dt, B = the same with 4dt; T = vf+0xb0 row 3; d = T - A.
+When d.y > 0.2: c = -max(d.y / |d|, 0.5) (|d| through the max-component scaling), l2 = d.x² + d.z²;
+(X, Z) = l2 < 1e-15 ? (c, 0) : c / sqrt(l2) * (d.x, d.z); else (0, 0). E = (T.x + X, T.y + 1.1, T.z + Z).
+Two sphere sweeps of radius 0.4 (Coll_IssueSweep 0x2c00900 on 0x9f57530, kind 2, query 0x2bcdee0(q, 5) with
+the hero excluded 0x2bd6bc0) A -> E into `+0x456` and B -> E into `+0x45a`; IntroFly 0x13a2330 reads them and a
+hit zeroes the intro velocity and accelerations.
+
+vf36 0x139cf50(p, stop) with `+0x516` (1 from the constructor 0x1399c10, cleared by vf29 for a clip with range
+0x430d2232 and no event 0xc2b52c3b): sounds of `[cache+0x2e8]` (handles `+0x518` / `+0x51c` via 0xaac7a0,
+0xab5230 / 0xab5290, stop 0xab25e0 / 0x10ebec0) started when TimeInPhase passes `+0x520` / `+0x528` in phase
+`+0x524` / `+0x52c` (then 1e30), and the web line handle `+0x244` (0x14650b0 / 0x14650e0). Not ported.
+
+OnEnter 0x1399e70. OnExit 0x139a7a0(p, next class, arg), not ported: base 0x3674a80; with the mover
+`[[p+0xf0]+0xf8]`: `+0x154 &= ~1`, `+0x77c &= ~0x200`, 0x119e210 (hero mover component 0xc22b320 `+0x77c &=
+~0xa0`), `+0x50f`: `+0x154 |= 0x40000`, `+0x500`: the 0xc22b210 setters with 3.0, up = vf40 (base 0x139d2a0:
+(0, 1, 0)) into `+0x104` and 0x3509be0(`+0x5f4`), rider release 0x3533ce0(0x35139d0(mover), 0). Then the
+target's component 0xae9d900 0xba4280(hero id); 0x350cd30(HeroMoverManager): `+0xe20 = 0`, with `+0xe1c`
+0x3509a50(mover, 0); `+0x507`: tracker `+0x13a = 1` (0xf2f430); next HeroStateFall (0xb244ea0): graph
+Restart(0); `[cache+0x60]` vf+0x58 (1, 2) with `+0x517` and (0x27, 2); vf36(p, 1); web line `+0x244`
+0x1465100(1) / 0x1465110(0), `+0x244 = 0`; entity `+0x23c` to 0x2bd7300 on hero component 0xbe27550 `+0x3bc`;
+`[cache+0xa8]` vf+0x58(`+0x4f8`); `[cache+0x2a8]` `+0x88 |= 8`; 0x28ce990(g, 0x4548da6, 0xfe3ea8d6); with a
+next state message 0x7a29b704 (0x2a3eea0, list 0xbb51c20, hero id) with `+0x138` = `+0x100`, flags |= 0x200.
 
 Phases (anim hashes come from `td+0x60..0x7c`): `+0x480` current phase id; values are the offsets
 of per-phase records: `+0x484` intro, `+0x48c`, `+0x494`, `+0x4a0` flight, `+0x4b8`, `+0x4c4`
@@ -505,7 +528,7 @@ MaxRange, `+0x14` PreviewRange (reader not found).
 
 - 0x13aa320 (ZipToPointLaunchLocal Update, batch B): Ghidra fails; needs disassembly.
 - 0x1396590 (web-zip exit when `+0x30d`), 0x1396d00 UpdateFanProbes, 0x13ab030 UpdateExitProbe,
-  0x13a9b50 IssuePathClearTest, 0x13a00d0 IssueAirSlingValidation: not read.
+  0x13a9b50 IssuePathClearTest: not read.
 - Processor phase functions other than 0x13a4b10; vf41/vf42 arrival handlers 0x139d2b0/0x139d570.
 - Which of 0x107d340/390/3e0/430 returns Indoor/Outdoor/Ground/Combat WebZipSetupConfig.
 - Target scoring after IssueWebZipAttachCollision (0x11512e0) and IssueZipToPerchCollision 0x10c0f70.

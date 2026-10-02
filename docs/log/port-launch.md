@@ -336,3 +336,12 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   and swing jump 0.146 deg; zero in fall, air dive and gta frames. The swing-fail air dive is
   HeroStateAirDive, which does not set the dive flag (only the Fall sites 0x12d2e89 / 0x12d4e4e call
   0xf81160). The player dive (LS in the fall) aborts offline on the unhosted air dodge, in head too.
+
+- 04:50 Processor batch B 0x139e220 ported (`ProcBatchB`, proc_enter.cpp) with IssueAirSlingValidation 0x13a00d0
+  (`AirSlingValidation`, proc.cpp). The host ran only batch A, and IntroProbeHit was a STAND-IN false, so the
+  intro fly never stopped at an obstacle. `launch_proc_oracle` (new): the original with its query and sweep
+  calls patched to loggers vs the port, 300,000 random states (161,524 with the end pulled toward the hero),
+  0 mismatches; a mutation of the flat-XZ case gives 29,047 mismatches. HostLaunch::batchB runs ProcBatchB after
+  the driver's BatchB (order not measured; both read only the target and phase); SlingSweep = World::sweep;
+  IntroProbeHit reads both results and releases the handles. launch_host 1294/1294; offline swr80 timeline
+  unchanged. vf36 (sounds) is an engine call, empty on the host. OnExit 0x139a7a0 decoded in the RE doc.

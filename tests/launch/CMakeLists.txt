@@ -70,6 +70,11 @@ add_test(NAME launch_host COMMAND launch_host ${PROJECT_SOURCE_DIR}/data/gta/led
 add_executable(launch_wall_oracle wall_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(launch_wall_oracle PRIVATE msm2port)
 add_test(NAME launch_wall_oracle COMMAND launch_wall_oracle)
+# Oracle: processor batch B parts (IssueAirSlingValidation 0x13a00d0, port/launch/proc.cpp) against the originals
+# on random states (needs the game files).
+add_executable(launch_proc_oracle proc_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(launch_proc_oracle PRIVATE msm2port)
+add_test(NAME launch_proc_oracle COMMAND launch_proc_oracle)
 # Oracle: HTM vf131 0x111e330 ZipToWall request with its transition data builders (port/launch/wall_request.cpp)
 # against the original on random states (needs the game files).
 add_executable(launch_wall_request_oracle wall_request_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)

@@ -437,6 +437,12 @@ struct ProcEngine : QueryEngine {
   virtual RootDelta GraphRoot(float t0, float t1) = 0;   // 0x28cbd60(g, &out, t0, t1) on layer 0
   virtual Vec3 ActorPosition() = 0;         // Driver_ActorPosition 0x29ba760(p)
   virtual void WallNormalSet(const Vec3& n) = 0;  // 0x10bb390([[p+0xf0]+0xf0], &n, 1): its +0xeac and +0xea0
+  // Coll_IssueSweep 0x2c00900(0x9f57530, &h, q, &from, &to, radius, 2, "IssueAirSlingValidation") over the query
+  // 0x2bcdee0(q, 5), 0x2bd6cd0(q, 0), 0x2bd6bc0(q, hero), q +0x14 bit 0 cleared; returns h.
+  virtual uint32_t SlingSweep(const Vec3& from, const Vec3& to, float radius) = 0;
+  // vf36 0x139cf50(p, 0): with +0x516, the phase sounds of [cache+0x2e8] (+0x518 / +0x51c, timers +0x520 /
+  // +0x528 in phases +0x524 / +0x52c) and the web line handle +0x244. Not ported.
+  virtual void PhaseSounds() = 0;
 };
 
 // vf33 0x139c5c0: clip play rate of the current phase, through SetRate(rate, 0).
@@ -511,6 +517,11 @@ void PhaseChange(ZipToPointLaunch& p, const Mat4& hero, anim::AnimGraph& g, Proc
 // Batch A 0x139e0e0 for one processor (the caller runs it for +0x25 bit 0 set and bit 1 clear): vf32(dt *
 // TimeScale), vf35 ZipAnimVars(Phase), vf34, vf35 again when the phase changed, vf33 PlayRate, TargetNotify.
 void BatchStep(ZipToPointLaunch& p, float dt, anim::AnimGraph& g, ProcEngine& e);
+// 0x13a00d0 IssueAirSlingValidation(p, dt): sphere sweeps (radius 0.4) Probe[0] from A and Probe[1] from B to
+// E, which IntroFly reads. A and B = hero position + (0, 1, 0) + EntryVel * 2dt and * 4dt; E = target + (0, 1.1,
+// 0), moved toward the hero across XZ by max(d.y / |d|, 0.5) when the target is more than 0.2 above A (d = target
+// - A).
+void AirSlingValidation(ZipToPointLaunch& p, const Mat4& hero, float dt, ProcEngine& e);
 
 // ---- processor queries (called by the driver) -----------------------------------------------------
 

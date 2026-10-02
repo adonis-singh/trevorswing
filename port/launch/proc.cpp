@@ -594,4 +594,36 @@ void BatchStep(ZipToPointLaunch& p, float dt, anim::AnimGraph& g, ProcEngine& e)
   e.TargetNotify();
 }
 
+void AirSlingValidation(ZipToPointLaunch& p, const Mat4& hero, float dt, ProcEngine& e) {
+  const Vec4& h = hero.r[3];
+  const Vec3 v = p.EntryVel;
+  const float y1 = h.y + kOne;
+  const float k2 = dt + dt, k4 = dt * 4.0f;
+  const Vec3 a = {v.x * k2 + h.x, v.y * k2 + y1, h.z + v.z * k2};
+  const Vec3 b = {v.x * k4 + h.x, v.y * k4 + y1, h.z + v.z * k4};
+  const Vec3 t = TargetPos(p);
+  const float dx = t.x - a.x, dy = t.y - a.y, dz = t.z - a.z;
+  float ox = 0.0f, oz = 0.0f;
+  if (dy > 0.2f) {
+    float ny = dy;
+    const float m = fmax_sse(fabs_bits(dx), fmax_sse(fabs_bits(dz), fabs_bits(dy)));
+    if (m > 0.0f) {
+      const float k = kOne / m;
+      const float sz = k * dz, sy = k * dy, sx = k * dx;
+      ny = sy / std::sqrt((sx * sx + sy * sy) + sz * sz);
+    }
+    const float c = -fmax_sse(ny, 0.5f);
+    const float l2 = dx * dx + dz * dz;
+    const float s = c / std::sqrt(l2);
+    const bool flat = l2 < 1e-15f;
+    ox = flat ? c : s * dx;
+    oz = flat ? 0.0f : s * dz;
+  }
+  const Vec3 end = {ox + t.x, t.y + 1.1f, t.z + oz};
+  const uint32_t ha = e.SlingSweep(a, end, 0.4f);
+  std::memcpy(p.Probe[0], &ha, 4);
+  const uint32_t hb = e.SlingSweep(b, end, 0.4f);
+  std::memcpy(p.Probe[1], &hb, 4);
+}
+
 }  // namespace msm2::launch

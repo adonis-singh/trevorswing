@@ -86,6 +86,9 @@ void PlantTransform(ZipToPointLaunch& p);
 void TargetTransform(ZipToPointLaunch& p, ProcEngine& pe, EnterEngine& e);
 // vf27: WorldPoint, WorldFacing, Target, PlantedHero and ExitDir from the stored local values.
 void WorldRefresh(ZipToPointLaunch& p);
+// Batch B 0x139e220 for one processor, with +0x25 bit 0 set and bit 1 clear: AirSlingValidation(dt * TimeScale)
+// with IntroMoved and !F511, WindowDetach and Planted = 0 when planted, vf26 EntityRefs, vf27 WorldRefresh, vf36.
+void ProcBatchB(ZipToPointLaunch& p, float dt, ProcEngine& pe, EnterEngine& e);
 // vf29: event and range clip of one instance.
 void ClipEvents(ZipToPointLaunch& p, const ClipInst& c, EnterEngine& e);
 // 0x13a1060: request PhaseIntro and set the intro yaw and surface angle graph variables.
