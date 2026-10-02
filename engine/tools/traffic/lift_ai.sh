@@ -22,7 +22,7 @@ SITES=($(python3 engine/tools/traffic/icall_sites.py "$T.icalls"))
 lift() {  # rva name signature [lift.py args]
   local rva=$1 name=$2 sig=$3
   shift 3
-  python3 engine/tools/lift.py "$rva" "$name" "$sig" --follow --open-sites --gs gTeb --stack 0x10000 \
+  python3 engine/tools/lift.py "$rva" "$name" "$sig" --follow --open-sites --gs gTeb --rsp-arg \
     --executed "$T" "${LOCKS[@]}" "${HOST[@]}" "${SITES[@]}" "$@" > engine/src/traffic/lifted/$rva.inc
 }
 lift dd2140 liftedVehicleAI 'rcx:ptr,rdx:u64,xmm2:f32->void'

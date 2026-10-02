@@ -54,17 +54,19 @@ def fetch_snapshot(name, hold, rounds=40):
         want = set()
         hold.step()
         # the hooks' replays run in parallel (3.6 GB each), so a round takes about as long as one replay
+        # their output goes to files: the hold steps while they run, so nothing reads a pipe
+        logs = {hook: rec / f"replay_{hook}.txt" for hook in HOOKS}
         runs = {hook: subprocess.Popen([str(REPLAY), str(rec), str(DUMP), hook, "--calls", "400", "--missing",
                                         str(rec / f"missing_{hook}.txt")],
-                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
+                                       stdout=logs[hook].open("w"), stderr=subprocess.STDOUT)
                 for hook in HOOKS}
         for hook, p in runs.items():
             while p.poll() is None:
                 time.sleep(1)
                 hold.step()
-            out, err = p.communicate()
+            out = logs[hook].read_text(errors="replace")
             if p.returncode not in (0, 1):
-                sys.exit(f"snapshot round {r} {hook}: replay failed ({p.returncode}): {err.strip()[-2000:]}")
+                sys.exit(f"snapshot round {r} {hook}: replay failed ({p.returncode}): {out.strip()[-2000:]}")
             print(f"snapshot round {r} {hook}: {next(l for l in out.splitlines() if ' calls, ' in l)}", flush=True)
             want |= {int(x, 16) for x in (rec / f"missing_{hook}.txt").read_text().split()}
         want -= have

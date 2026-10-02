@@ -60,10 +60,16 @@ namespace {
 
 using namespace gd;
 
+// The stack both sides run on, zeroed before every run: the entry rsp (return address slot) is the same for the
+// original (invoke) and the translation, since GTA's code stores stack addresses into heap objects.
+constexpr uint64_t kStackSize = 1 << 20;
+uint64_t g_stack = 0;
+uint64_t entry_rsp() { return g_stack + kStackSize - 0x1000 - 8; }
+
 void lifted_veh_ai(uint64_t rcx, uint64_t rdx, uint64_t xmm2) {
   float dt;
   std::memcpy(&dt, &xmm2, 4);
-  tse::traffic::VehicleAIStep(rcx, rdx, dt);
+  tse::traffic::VehicleAIStep(entry_rsp(), rcx, rdx, dt);
 }
 
 // Hook name, entry RVA, translation (null: not translated yet).
@@ -197,9 +203,11 @@ void on_trap(int, siginfo_t*, void* ctx) {
 struct Args {
   uint64_t rcx, rdx, r8, r9;
   uint64_t fn, trace, xmm2;
+  uint64_t rsp = entry_rsp() + 8;  // rsp before the call
 };
 
-// ms_abi call with the recorded argument registers; with a->trace, EFLAGS.TF is set across the call.
+// ms_abi call with the recorded argument registers on the replay stack; with a->trace, EFLAGS.TF is set across the
+// call.
 __attribute__((noinline)) void invoke(Args* a) {
   asm volatile(
       "push %%rbx\n"
@@ -210,8 +218,7 @@ __attribute__((noinline)) void invoke(Args* a) {
       "mov 0x18(%%rbx), %%r9\n"
       "movq 0x30(%%rbx), %%xmm2\n"
       "mov %%rsp, %%r12\n"
-      "and $-16, %%rsp\n"
-      "sub $0x40, %%rsp\n"
+      "mov 0x38(%%rbx), %%rsp\n"
       "cmpq $0, 0x28(%%rbx)\n"
       "je 1f\n"
       "pushfq\n"
@@ -406,6 +413,7 @@ int main(int argc, char** argv) {
   for (auto& h : kHostServices) patch_jump(h.rva, h.fn);
   patch_jump(0x701cb0, (const void*)&exe_external_query);
   reset_arena();
+  g_stack = (uint64_t)mmap(nullptr, kStackSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   tse::traffic::gAlloc = &arena_alloc;
   const uint64_t rand_fn = (uint64_t)&exe_rand;
   std::memcpy((void*)g_exe.va(kRandSlot), &rand_fn, 8);
@@ -474,6 +482,7 @@ int main(int argc, char** argv) {
     auto prepare = [&] {
       thread_setup();
       reset_arena();
+      std::memset((void*)g_stack, 0, kStackSize);
       std::memcpy(&crtRandSeed, c.pre_dump("crt").data() + 0x1c, 4);
       for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
       auto heap = place_pre(c);
@@ -640,7 +649,7 @@ int main(int argc, char** argv) {
             std::memcpy(gTeb, g_teb, sizeof gTeb);
             if (paths) paths_in();
             entry->lifted(r.rcx, r.rdx, r.xmm_u(2));
-            tse::traffic::DeferredDrain();
+            tse::traffic::DeferredDrain(entry_rsp());
           } else {
             Args a = {r.rcx, r.rdx, r.r8, r.r9, g_exe.va(entry->rva), 0, r.xmm_u(2)};
             invoke(&a);

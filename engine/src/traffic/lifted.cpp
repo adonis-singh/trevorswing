@@ -28,10 +28,10 @@ namespace {
 
 }  // namespace
 
-void VehicleAIStep(uint64_t vehicle, uint64_t rdx, float dt) {
-    fdd2140::liftedVehicleAI(reinterpret_cast<const void*>(vehicle), rdx, dt);
+void VehicleAIStep(uint64_t rsp, uint64_t vehicle, uint64_t rdx, float dt) {
+    fdd2140::liftedVehicleAI(rsp, reinterpret_cast<const void*>(vehicle), rdx, dt);
 }
 
-void DeferredDrain() { ff7a350::liftedDeferredDrain(); }
+void DeferredDrain(uint64_t rsp) { ff7a350::liftedDeferredDrain(rsp); }
 
 }  // namespace tse::traffic

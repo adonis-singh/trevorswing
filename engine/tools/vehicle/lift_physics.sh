@@ -39,4 +39,4 @@ lift 1077ec0 liftedColliderJob 'rcx:ptr->void'
 lift dbbf90 liftedProcessControl 'rcx:ptr->void' \
   --icall '512292c=g[0] = static_cast<uint32_t>(crtRand());' --icall '512291c=g[0] = bsearchHash(g[1], g[2], g[8], g[9]);' \
   --call '141f70=g[0] = enqueueJob(g[1]);' --call '701cb0=g[0] = 0;' \
-  --call 'dd2140=tse::traffic::VehicleAIStep(g[1], g[2], lane0(x[2]));'
+  --call 'dd2140=tse::traffic::VehicleAIStep(g[4] - 8, g[1], g[2], lane0(x[2]));'
