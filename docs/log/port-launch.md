@@ -570,3 +570,12 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   acquired at 169 (first frame with t > EventTime), released at 194 (t 0.116 in the range clip). The host's
   ClipEvents gives the same EventTime and plays the intro at the same 1.65 rate (debug print, not committed).
   WebQ::RopeAsset now calls WebRopes::asset (its STAND-IN is webline's).
+10-02 23:40 Row 12, the rest of the per-hero tuning. Suited actors in the asset DAG: hero_spiderman.actor ->
+  uniqueheroconfigboxman, hero_milesmorales.actor -> hero_uniqueheroconfig_milesspiderman; neither has UniqueMotion
+  or OverrideFreeRunConfig (only the civilian basemiles/peterparker configs do), both reach hero_freerunconfig.
+  Tricks: data/gta/tuning/air_tricks.tstrick is Miles' (testset/air_tricks); its 60 clip name hashes (into-pose,
+  pose, 4 x name/loop per chain) are crc32_name of hero_trickconfig_miles' strings (name record: char*, u32 length,
+  u32 hash). Peter's config differs in ReverseFallChain (absent; peter.tsag has no Reverse_Trick_Mode or
+  Reversefall_to_Reverse_Trick_Mode class) and FastFallChain.TransitionIntoPose (''). What MSM2 stores for an empty
+  or absent name is not known from the config files, so Peter's snapshot comes from a recording: test set session
+  peter_air_tricks (3f3f832d).
