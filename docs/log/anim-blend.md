@@ -634,3 +634,14 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   Airpose entries at 16 ms frames step 38-42 (demo32 4794, 4868), land4 (before 2a40486f's forced anim update)
   26-37 at 12-20 ms: about the same degrees per ms, so the forced update does not double the first step.
 - Sheet data/scratch/anim-blend/demo32_4726.jpg: crouched upright in air_sling at 4726, tipped head first at 4727.
+
+## 10-02 16:45 sbs-20261002-155851 rt140_perch root 159 at 223 (sidebyside 16:24)
+
+- Not the blend: clip, phase and the x50_l50/x50_l25 weights are smooth. At row 224 (frame 47227) all 282 bones turn
+  the same 159 deg about world z and SKEL_ROOT sits 1.2 m lower; row 225 is back. 159 = the ped's heading (158.4),
+  so that frame's bones read as if the entity had heading 0 and ~1.4 m less z. The entity row (x, y, z, heading) is
+  smooth; drift_z (GET_ENTITY_COORDS at tick start minus the previous set) is 1.54 m there (0.15 around it).
+- On screen (GTA capture, 69.5 ms latency): video frame 272 shows Trevor a body length lower, turned, for one frame.
+  Sheet data/scratch/anim-blend/rt140p_224.jpg (scratch sbs_frames.py).
+- Scratch flips.py over the last 30 sessions: one-frame whole-body flips during hosted traversal only here (and
+  5 in sbs-20261002-003155, demo30 fall_land 5866-5874); the demo flips at host=gta are the segment teleports.
