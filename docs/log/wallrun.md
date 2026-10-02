@@ -434,3 +434,20 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   frame 3872 66 ms) from the swing kick (root pitched 55 deg) into WallRun_JumpOff_Horz, whose class blend is 0.1 s
   (about 3 GTA frames at 30 fps). Heading 142 -> 178 is the mover's facing turn at once (0x3511d80); MSM2 steps its
   wall run facing by up to 37 deg in a frame too (corners_turns 9823, wr_move).
+
+## 10-02 15:20 Wall-run camera calls on HostCamera (587e5c23, merged 128ef54b)
+- AnimTo, AnimEntry, TopMount, RangedEntry, CornerHook and CornerSling call the hero camera (camera-port's 14:50
+  map): target modes +0x80/+0x84 (targetMode), flags +0xd0, RangedEntry exit clearMode(1), SwingCam aim_height_on /
+  air_dist_ovr / aim_off (cm+0xe64), CornerHook / CornerSling CameraHint 0x105fce0 as a CameraSettleDesc on slot 0,
+  the +0x13c back hint and its +0x148 flag, target moves 0x1061090 through Ported's CameraTargetCalls (hero
+  refreshed first, as the air states do).
+- WallRunFrame carries heroCamera and cameraTarget. wallrun_host runs on the tuning camera (camera.tct4) over a
+  world with no hits and a zero mover: 104 checks, 0 mismatches.
+- Still stand-ins: AnimTo's camera curve (vf27 0x142d640, no curve registry) and CornerSling's 180 camera
+  [cache+0x180]. The base wall run's CameraEnterFlags (wallrun.cpp, swing-host's) is still empty.
+
+## 10-02 15:20 Wall-run reference candidates (user item 2)
+- Peter wall runs early in testset.1002-1507 (script frames): swing_launch up 122-140 (28.6 m, from the opening
+  fall), peter_zip_wings sideways 218-223 and 261-278 (10 m), peter_swing_jump_chain up 352-369.
+- dev/swing_launch's sideways run 185-214 is after a roof landing at 120 that the host hands back to GTA, and the
+  host jumps again only at 274 (tse_game head from the config spot), so it is not reached.
