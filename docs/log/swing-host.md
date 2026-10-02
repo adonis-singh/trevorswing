@@ -220,3 +220,11 @@
 - Jump type 9 on run.pad (offline, main 91e85fa9): the sprint mount and PivotDismount's jumpDown run on RT's first
   frame; sprint (slot 25, RT) hold 0 < 0.2 s, setting 0x59 0, TM +0x7d0 0x20 -> StepDown. MSM2's own rule; no
   recording has kind 9 (asked msm2-harness for a step-down dev session).
+- demo27 air_zip early release: demo23 and demo27 swings agree within 0.3 m to frame 108; demo27's release at 110
+  is collider_line_broken's lineBlockedTime > 0.1 s. Offline repro: tse_game 170 -835 60.2253 h200 --camera -8.321
+  -154, pad RT + stick (data/scratch/swing-host/airzip/rt.pad): anchor (204.0,-869.6), release 115 frames in; the
+  line hits prop_tree_eng_oak_01 branch capsules (bark, type 0x3c) 1.3 m above the hero (tse_ray). Yaw -150 misses.
+- Ground jump 150 m/s (gta-host exit4/6/7, the first jump of the session only; exit3/5 fine on the same pad): the
+  stand jump has no max speed (TSAIR standSpeed 8/0/-1), so the 150 is GTA's velocity clamp on a host |PlanarVelocity|
+  of ~220-280 m/s. Offline (stand-in walking at 1.86 m/s, also with a 34 m teleport before the walk) the jump leaves
+  at walk speed. The plugin's `log NAME` now writes NAME_answers.bin (c7897b16) to read the mover in GTA.
