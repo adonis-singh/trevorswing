@@ -195,6 +195,40 @@ void SolveChain(Slot& slot, const Mat4& invWorld, const IkChain& chain, const Ik
   WriteBack((slot.flags & 1) && ok, target, chain, joints, mats, pos, slot.weight);
 }
 
+void SolveActor(const uint8_t* rig, uint32_t mask, Slot* slots, const Mat4& world, Mat4* pose,
+                const uint16_t* descendants, const Globals& g) {
+  const RigHeader& h = *reinterpret_cast<const RigHeader*>(rig);
+  const auto* chains = reinterpret_cast<const IkChain*>(rig + h.chains);
+  const auto* joints = reinterpret_cast<const IkJoint*>(rig + h.joints);
+  const auto* bones = reinterpret_cast<const IkBone*>(rig + h.bones);
+  const auto* list = reinterpret_cast<const uint16_t*>(rig + h.jointList);
+  Mat4 buf[256];
+  for (int j = 0; j < h.jointCount; ++j) buf[j] = pose[list[j]];
+  const Mat4 invWorld = InverseAffine(world);
+  for (int c = 0; c < h.chainCount; ++c) {
+    if (!(mask & (1u << (c & 31)))) continue;
+    const IkChain& chain = chains[c];
+    SolveChain(slots[c], invWorld, chain, joints + chain.joint0, bones + chain.bone0, buf, g);
+  }
+  for (int j = 0; j < h.jointCount; ++j) {
+    const int k0 = list[j];
+    const Mat4& p = pose[k0];
+    Mat4& b = buf[j];
+    for (int r = 0; r < 3; ++r) {
+      const sf s = ScaledLen(p.r[r].x, p.r[r].y, p.r[r].z, MaxAbs(p.r[r].x, p.r[r].y, p.r[r].z));
+      const sf x = b.r[r].x, y = b.r[r].y, z = b.r[r].z;
+      const sf l2 = (x * x + y * y) + z * z;
+      const sf k = s / sqrt_ss(l2);
+      const bool degenerate = l2 < sf(FloatFromBits(0x26901d7d));  // 1e-15
+      b.r[r].x = float(degenerate ? s : x * k);
+      b.r[r].y = float(degenerate ? sf(0.0f) : y * k);
+      b.r[r].z = float(degenerate ? sf(0.0f) : z * k);
+    }
+    const Mat4 delta = Mul(InverseAffine(p), b);
+    for (int k = k0; k <= k0 + descendants[k0]; ++k) pose[k] = Mul(pose[k], delta);
+  }
+}
+
 void ConeLimit(Vec3& p, const IkJoint& joint, const IkChain& chain) {
   const sf x = p.x, y = p.y, z = p.z;
   const sf d = (x * chain.axis.x + y * chain.axis.y) + z * chain.axis.z;

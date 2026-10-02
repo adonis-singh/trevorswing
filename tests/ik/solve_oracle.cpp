@@ -182,6 +182,103 @@ void MakeCase(Rng& r, Case& c) {
   for (int i = 0; i < n; ++i) c.pos[i] = r.chance(10) ? Vec3{0.0f, 0.0f, 0.0f} : Vec3{r.f(0.8f), r.f(0.8f), r.f(0.8f)};
 }
 
+// A random skeleton in depth-first order (model space), and a rig section of 1-6 chains of 3-5 joints along its
+// branches, laid out like model section 0x9a434b29.
+struct Actor {
+  int n = 0;
+  Mat4 pose[64]{};
+  uint16_t desc[64]{};
+  alignas(16) uint8_t rig[0x1000]{};
+  Slot slots[8]{};
+  uint32_t mask = 0;
+  Mat4 world{};
+};
+
+void Grow(Rng& r, Actor& a, Vec3 p, int depth) {
+  const int i = a.n++;
+  a.pose[i] = Pose(r, p, r.chance(90) ? 1.0f : r.chance(70) ? r.uni(0.5f, 2.0f) : 1e-9f);
+  const int children = depth >= 6 ? 0 : int(r.next() % 4);
+  for (int c = 0; c < children && a.n < 60; ++c) {
+    const Vec3 d = r.unit();
+    const float len = r.uni(0.05f, 0.5f);
+    Grow(r, a, {p.x + d.x * len, p.y + d.y * len, p.z + d.z * len}, depth + 1);
+  }
+  a.desc[i] = uint16_t(a.n - i - 1);
+}
+
+void MakeActor(Rng& r, Actor& a) {
+  do {
+    a.n = 0;
+    Grow(r, a, r.v(2.0f), 0);
+  } while (a.n < 12);
+  a.world = Pose(r, r.v(100.0f), 1.0f);
+  int starts[6], lens[6], cc = 0;
+  for (int tries = 0; cc < 6 && tries < 40; ++tries) {
+    const int s = int(r.next() % a.n), len = r.chance(70) ? 3 : 3 + int(r.next() % 3);
+    int k = s, got = 1;
+    while (got < len && a.desc[k] > 0) ++k, ++got;
+    if (got == len) starts[cc] = s, lens[cc++] = len;
+  }
+  int jointCount = 0, boneCount = 0;
+  for (int c = 0; c < cc; ++c) jointCount += lens[c], boneCount += lens[c] - 1;
+  RigHeader& h = *reinterpret_cast<RigHeader*>(a.rig);
+  h.chains = 0x20;
+  h.joints = h.chains + cc * sizeof(IkChain);
+  h.bones = h.joints + jointCount * sizeof(IkJoint);
+  h.jointList = h.bones + boneCount * sizeof(IkBone);
+  h.size = h.jointList + jointCount * 2;
+  h.chainCount = uint8_t(cc);
+  h.jointCount = uint8_t(jointCount);
+  auto* chains = reinterpret_cast<IkChain*>(a.rig + h.chains);
+  auto* joints = reinterpret_cast<IkJoint*>(a.rig + h.joints);
+  auto* bones = reinterpret_cast<IkBone*>(a.rig + h.bones);
+  auto* list = reinterpret_cast<uint16_t*>(a.rig + h.jointList);
+  int j0 = 0, b0 = 0;
+  for (int c = 0; c < cc; ++c) {
+    IkChain& ch = chains[c];
+    ch.tolerance = r.chance(80) ? 0.005f : r.uni(0.0f, 0.1f);
+    ch.hash = r.chance(30) ? 0x6c8e2082u : r.chance(30) ? 0x96811de1u : (uint32_t)r.next();
+    ch.joint0 = uint16_t(j0);
+    ch.bone0 = uint16_t(b0);
+    ch.flags = (uint8_t)r.next();
+    ch.jointCount = uint8_t(lens[c]);
+    ch.boneCount = uint8_t(lens[c] - 1);
+    ch.endDir = r.unit();
+    ch.axis = r.chance(10) ? r.v(1.0f) : r.unit();
+    ch.pole = r.unit();
+    for (int i = 0; i < lens[c]; ++i) {
+      IkJoint& jt = joints[j0 + i];
+      jt.restDir = r.unit();
+      jt.bendDir = r.chance(10) ? r.v(1.0f) : r.unit();
+      jt.matrix = uint8_t(j0 + i);
+      jt.flags = uint8_t(r.chance(50) ? 1 : 0);
+      list[j0 + i] = uint16_t(starts[c] + i);
+    }
+    for (int i = 0; i + 1 < lens[c]; ++i) {
+      IkBone& b = bones[b0 + i];
+      b.a = uint8_t(i);
+      b.b = uint8_t(i + 1);
+      b.weightA = r.chance(50) ? 0.5f : r.uni(0.0f, 1.0f);
+      b.weightB = r.chance(50) ? 0.5f : r.uni(0.0f, 1.0f);
+    }
+    Slot& s = a.slots[c];
+    s.weight = r.chance(30) ? 1.0f : r.uni(0.0f, 1.0f);
+    s.flags = (uint8_t)r.next();
+    s.result = (uint8_t)r.next();
+    const Vec4 root = a.pose[starts[c]].r[3];
+    s.target = Mul(Pose(r, {root.x + r.f(1.2f), root.y + r.f(1.2f), root.z + r.f(1.2f)}, 1.0f), a.world);
+    j0 += lens[c];
+    b0 += lens[c] - 1;
+  }
+  a.mask = r.chance(20) ? (uint32_t)r.next() : 0xffffffffu;
+}
+
+// The objects 0x28eada0 reads: per-actor block (+0 handle, +4 chain mask, +0x50 slots, +0x58 joint buffer), the pose
+// object from the handle (0x2cf61a0; +0 world, +0x80 model, +0xd8 joint matrices), the model (+0x138 hierarchy with
+// 16-byte entries at +8, descendants at entry +4; +0x180 rig).
+alignas(16) uint8_t g_poseObj[0x100];
+MSABI void* o_resolvePose(void*) { return g_poseObj; }
+
 bool Same(const void* a, const void* b, size_t n) { return std::memcmp(a, b, n) == 0; }
 
 }  // namespace
@@ -208,8 +305,11 @@ int main(int argc, char** argv) {
   using SolveChainFn =
       MSABI void (*)(Slot*, const Mat4*, const void*, const IkChain*, const IkJoint*, const IkBone*, Mat4*);
   const auto solveChain = (SolveChainFn)RVA(0x28ea350);
+  using SolveActorFn = MSABI void (*)(void*);
+  const auto solveActor = (SolveActorFn)RVA(0x28eada0);
+  patch_entry(0x2cf61a0, (void*)&o_resolvePose);
 
-  uint64_t bad[5] = {}, converged = 0, limited = 0, oriented = 0, results[4] = {};
+  uint64_t bad[6] = {}, converged = 0, limited = 0, oriented = 0, results[4] = {}, actorChains = 0;
   Rng r(1);
   for (uint64_t i = 0; i < N; ++i) {
     Case c;
@@ -283,12 +383,55 @@ int main(int argc, char** argv) {
         std::printf("chain %llu differs: result %d %d, hash %x flags %x\n", (unsigned long long)i, so.result,
                     sp.result, c.chain.hash, c.chain.flags);
     }
+    if (i % 4 == 0) {
+      const Globals g{r.chance(80) ? 40 : int(r.next() % 6), r.chance(70)};
+      *(int*)RVA(0x9efc5d8) = g.iterations;
+      *(uint8_t*)RVA(0x9efc544) = g.limits;
+      static Actor a;
+      a = Actor{};
+      MakeActor(r, a);
+      const RigHeader& h = *reinterpret_cast<const RigHeader*>(a.rig);
+      actorChains += h.chainCount;
+      alignas(16) static uint8_t hier[64 * 16], hierObj[16], model[0x200], block[0x60];
+      static Mat4 exePose[64], buf[256];
+      static Slot exeSlots[8];
+      for (int k = 0; k < a.n; ++k) std::memcpy(hier + k * 16 + 4, &a.desc[k], 2);
+      const void* p = hier;
+      std::memcpy(hierObj + 8, &p, 8);
+      p = hierObj;
+      std::memcpy(model + 0x138, &p, 8);
+      p = a.rig;
+      std::memcpy(model + 0x180, &p, 8);
+      std::memcpy(exePose, a.pose, sizeof(Mat4) * a.n);
+      std::memcpy(exeSlots, a.slots, sizeof exeSlots);
+      std::memcpy(g_poseObj, &a.world, sizeof(Mat4));
+      p = model;
+      std::memcpy(g_poseObj + 0x80, &p, 8);
+      p = exePose;
+      std::memcpy(g_poseObj + 0xd8, &p, 8);
+      std::memset(block, 0, sizeof block);
+      std::memcpy(block + 4, &a.mask, 4);
+      p = exeSlots;
+      std::memcpy(block + 0x50, &p, 8);
+      p = buf;
+      std::memcpy(block + 0x58, &p, 8);
+      solveActor(block);
+      SolveActor(a.rig, a.mask, a.slots, a.world, a.pose, a.desc, g);
+      bool same = Same(exePose, a.pose, sizeof(Mat4) * a.n);
+      for (int c = 0; c < h.chainCount; ++c) same = same && exeSlots[c].result == a.slots[c].result;
+      if (!same && bad[5]++ < 5)
+        std::printf("actor %llu differs (%d joints, %d chains)\n", (unsigned long long)i, a.n, h.chainCount);
+    }
   }
   std::printf("ik_solve_oracle: %llu cases (relax converged %llu, limits on %llu, orient %llu, chain results 1/2/3 "
-              "%llu/%llu/%llu); mismatches cone %llu, relax %llu, setup %llu, writeback %llu, chain %llu\n",
+              "%llu/%llu/%llu, %llu actors with %llu chains); mismatches cone %llu, relax %llu, setup %llu, writeback "
+              "%llu, chain %llu, actor %llu\n",
               (unsigned long long)N, (unsigned long long)converged, (unsigned long long)limited,
               (unsigned long long)oriented, (unsigned long long)results[1], (unsigned long long)results[2],
-              (unsigned long long)results[3], (unsigned long long)bad[0], (unsigned long long)bad[1],
-              (unsigned long long)bad[2], (unsigned long long)bad[3], (unsigned long long)bad[4]);
-  return bad[0] || bad[1] || bad[2] || bad[3] || bad[4] ? 1 : 0;
+              (unsigned long long)results[3], (unsigned long long)((N + 3) / 4), (unsigned long long)actorChains,
+              (unsigned long long)bad[0], (unsigned long long)bad[1], (unsigned long long)bad[2],
+              (unsigned long long)bad[3], (unsigned long long)bad[4], (unsigned long long)bad[5]);
+  bool fail = false;
+  for (uint64_t b : bad) fail = fail || b;
+  return fail ? 1 : 0;
 }

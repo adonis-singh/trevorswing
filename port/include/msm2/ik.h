@@ -70,6 +70,14 @@ struct Globals {
   bool limits;          // -0x0c (0x9efc544) cone limits on
 };
 
+// 0x28eada0(block) on one actor: rig = model section 0x9a434b29 (model +0x180), chains whose bit (rotating, 1 << c)
+// is in mask solve on a copy of the rig joints' posed matrices; each solved matrix's rows are rescaled to the posed
+// rows' lengths ((s, 0, 0) below 1e-15 squared), and pose[j] and its descendants[j] following joints (depth-first
+// order, hierarchy entry +4) are multiplied by inverse(posed) * solved. pose: model-space joint matrices; world: the
+// actor's (pose object +0).
+void SolveActor(const uint8_t* rig, uint32_t mask, Slot* slots, const Mat4& world, Mat4* pose,
+                const uint16_t* descendants, const Globals& g);
+
 // 0x28ea350(slot, invWorld, -, chain, joints, bones, mats): Setup on the slot's target in the actor frame, rest
 // lengths = consecutive joint distances / scale, then Relax with end weights {0.5, 0} (arm chains 0x96811de1 /
 // 0x6c8e2082 two passes). Arm chains that fail, and chains with flags bit 1, restart from Setup's positions pushed
