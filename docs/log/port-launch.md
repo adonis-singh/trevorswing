@@ -452,14 +452,14 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   has no ledge where MSM2's is. sbs_spot.py gets a 'perch' check (GTA LedgePath point at MSM2's launch target)
   to place the launch side-by-side.
 
-10-02 13:35 Launch flight shake outlived the launch (user 13:05 item 12, 1f1387fc). The flight shake
+10-02 13:35 Launch flight shake outlived the launch (user 13:05 item 12; camera-port's 5b3cf6fa, merged first, does
+  the same stop with the camera manager's calls, so mine was dropped). The flight shake
   (ShakePointLaunchFlight, looping) is released in UpdateMotion only in the window phase with +0x3a8 bit 5,
   and by the driver OnExit 0x13a6ba0 through the camera manager: 0x1062330(cm, +0x37c, 0.25). The host's
   ExitFx said no camera manager, so a launch that ends in a perch (TmLedgePerch -> beam_idle) kept the shake until
   the hand-back reset. Offline, demo_video's launch segment (tse_game 170,-835,80 h200, demo_launch.pad):
   beam_idle, jump and fall had 0.047 deg/frame mean camera jitter (second difference of the forward vector),
-  as in demo30 (0.08 in GTA); now 0.008 over the 60 frames after beam_idle, then 0. The camera manager's own
-  writes in that OnExit stay STAND-INs (camera-port asked).
+  as in demo30 (0.08 in GTA); with the stop 0.008 over the 60 frames after beam_idle, then 0.
 
 10-02 13:43 StartFlying with td +0x82 bits 1/2 (from TM +0x7d0 bits 19/20, or TM flags 0x40) aborted tse_game
   ('LS has no BendableLine'), found by sbs_spot at 22.5,-1025.5 h241.9 (peter_swing_launch: point_launch 180,
