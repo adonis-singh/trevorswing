@@ -138,8 +138,14 @@ void Host::exit(const char* why) {
     CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(0, 1);
     cross_.reset();
     clips_.ped = p;
-    if (std::string(why) == "grounded") anim_.land();
-    else anim_.stop();
+    if (std::string(why) == "grounded") {
+        // GTA's fall task runs through the hosted air time (IS_PED_FALLING at the hand-back) and plays its
+        // high-fall landing, lying down and getting up, once the land clip ends (demo30 4130-4250).
+        TASK::CLEAR_PED_TASKS(p);
+        anim_.land();
+    } else {
+        anim_.stop();
+    }
     active_ = false;
     rtPrev_ = 1;
     ++exits_;
