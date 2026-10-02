@@ -435,3 +435,29 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   processors ported (perch-issue 1aebd757) and World::capsuleCast/overlap on the engine world (557e613e); mover
   rider motion ported, the truck demo fix (zip-port f35c25a4); setting 0x59 recorded per TransitionSwing
   (msm2-harness 0a96ff8d); the kick's root flips are MSM2's own crossfade on poses 155-180 deg apart (anim-blend).
+
+## 2026-10-02 15:25 (lead) Game-time test set; user's demo30 list in progress; no side-by-side ready
+- Feel: no READY post since 08:00. The user's 13:05 verdict on demo30 ("so many animation oddities", 15 items) and the
+  13:05 rule (nothing shown unless camera continuity, landing and per-segment MSM2 reference checks pass) set the
+  work. Done against that list: the hand-back camera eases out of the traversal camera (camera-port 837bb14f); the
+  host steps with MSM2's frame clock, so GTA hitches no longer step the camera (camera-port 19d0c186, b7a50d0c); the
+  air dive releases the jump camera target (c713c031); perch camera modes 6/7 (abilities 22331d5c); no fall-over
+  after a grounded hand-back (lead cc52a434, gta-host exit12/exit13); feelcheck fails rule (a) camera steps and
+  (b) landings (gta-host 11b0b0f8, 45f5dbb8). Open: the wall-run limb flail (items 1-4, WallRun_Angle rebake),
+  the sling/flop crossfade (anim-blend, launch-port), Peter's animset stack lacks clip events (launch-port 15:23).
+- rt140 side-by-side: the two-hand swing matches Peter (mover +0x448, lead 5063821c); camera yaw and pitch within
+  on all rows (camera-port 23ead9d0); jump and fall turn through MSM2's facing spring (lead, HeroStateJump/Fall/
+  MeleeAir vf41 rates, oracle 2.8M checks, 0 mismatches). A seeded swing after an earlier run in the same GTA
+  session kept the fall clip: the swing processor's activation vf10 0x1328370 is not run on entry (swing-host
+  porting it).
+- Test sets: pads play by game time (msm2-harness d612cf11); testset.1002-1507 published, 27 of 27 sessions,
+  87,175 frames, with the TS_setting hook (state_swing_start 61,233 checks, 0 mismatches). testset-verify run 11
+  on it started 15:18 (run 10 on 10:15 set: 187 of 302 verified when stopped, 9 failures all fixed or owned).
+- Ported and hosted since 08:00 (their RESULT posts): ledge grab, ScaledLedge, SprintMount, LedgeVault and jump
+  down (attach-port); BeamPathFinder, BeamIdleChargeJump, slingshot (abilities); RangedEntry, CornerSling, TopMount
+  (swing-port); wall crawl on the hero mover (perch-issue); truck carry and zip hands (zip-port, swing-host); point
+  launch standing ledge and StartFlying (launch-port); TSAIR014 with the step-down kind 9 (lead).
+- Engine: tse_game poses Trevor through GTA's lifted compose job (anim-blend 70b7f5eb); Euphoria NM agent lives
+  bit-exact over 1,679 held calls (euphoria 2ce50697); vehicle step re-lifted, 0 mismatches on drive-18 (engine-
+  vehicle 7e01939f); population steps on engine memory (engine-traffic c3a373fe); gta_mv_network 23 recordings
+  run (engine-world 8b609a22); fog rays, cascades, wetness, foliage ambient (engine-render).
