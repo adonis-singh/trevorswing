@@ -37,3 +37,12 @@ C++ loader for the materials and textures; engine draw; GTA DRAW_POLY overlay.
   influences x {u8 bone delta, u8 weight}: joint = running sum of the deltas (skeleton order, 233 joints),
   weights sum to 256. Check: weighted bind joint position vs vertex, median 0.10 m (raw indices: 0.38 m); vertex 0
   (left shoulder) = spine_B_helper2 .05, chest .41, LF_clavicle .27, LF_uparm_bind_1 .10, _2 .18. Suit -> body + mask models come from the suit item configs (Overstrike SuitsMenuInstaller_MSM2).
+
+## 10-02 21:15 HD textures, GDeflate
+
+- Texture HD mips are the asset's entry in the second toc span; their archive blocks are DSAR type 2, GDeflate
+  (DirectStorage tile streams, 64 KiB tiles, 32-lane Deflate64). port/assets/gdeflate.cpp decodes them.
+  Check (scratch gdeflate/cmp.cpp vs NVIDIA libdeflate gdeflate): tex_char_spid_c 1991 blocks 2.4 GB and
+  tex_char_misc 3016 blocks 3.3 GB, 0 bytes differ. msm2_assets_test PASS with Peter's leg albedo (2048^2 BC7,
+  9 mips) and body LOD0 + its 12 materials.
+- Host web drawer parked on branch webline-render-webdraw until the gta5b probe (queue after zip-port).
