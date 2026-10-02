@@ -119,7 +119,7 @@ Components 0xb220220, 0xb21fd70 (vf+0x80), 0xc20f1e0, the lane markup and 0x3967
 15/80/100 degrees and 10/65/150/165 degrees. 0x1429b30: component 0xb1f4dc0 values 0xf65690 (+0x36c) and
 0xf65680 (+0x370), volume angle 0x145e3e0, RotateAxisAngle.
 
-## Activation vf10 0x1420fe0(this) (ported, port/wallrun/enter.cpp Activate, exe oracle)
+## Activation vf10 0x1420fe0(this) and 0x141faa0 (ported, port/wallrun/enter.cpp, receive.cpp, exe oracle)
 
 The state machine calls vf10 each time the state becomes active, before OnEnter; the driver object persists across
 entries, so this is where its per-entry fields are reset. Base HeroStateLocal_InitDriver 0x119f2a0 (State_Activate
@@ -128,6 +128,15 @@ then the move's message ids, about 50 stores: +0x228 dword = 0x10000 (exit 0, di
 +0x290 = 100, +0x31c and +0x1fc = 1e30, +0x1ec = -1, +0x214 = 1, the clip ranges (-1, 0.25, -1), the rest 0. The
 anim state value +0x1d8 gets time source 8 with the actor's entity handle (0x29ba730) and is set to 0
 (0x3676910). Last, mover +0x154 bit 18 is moved into +0x459 (OnExit sets it back).
+
+The processor HeroStateWallRunMove vf10 0x141faa0 (port/wallrun/receive.cpp ActivateRemote, exe oracle): base
+0x1413780 (HeroState_InitProcessor 0x119deb0: State_Activate, +0xf8 = 0, cache +0xf0, message handler 0x29b9ef0;
++0xf8 |= 1; HeroMacroState [cache+0xa8] vf+0x50(4); +0x100 = 0; identity Mat4 at +0x104 and +0x144), then actor
+component flag 0x35206b0(actor, 1), speed 1, f1dc -101, anim_started/f1f6/f1e3 0, spring 1e30 (velocity 0), rate -1,
+anim_cur = anim_hash = the first dword of the graph's current instance (0x28d2480 + 0x28b6720; 0 without one),
+side_cur = side_left = graph int 0xbcb74ebf (0x28d2a10 mode 0), clip_phase 1e30, anim_first 0, then
+0xf12750(actor, 0, 1, -1) and the mover's 0x3512ef0. The other wall run states' vf10s are the bases (driver
+0x119f2a0, processor 0x1413780 or 0x119deb0); TopMount's driver 0x1218fb0 adds +0x140 = [cache+0x278]+0x48.
 
 ## OnEnter 0x14211e0(this, request) (ported, port/wallrun/enter.cpp)
 

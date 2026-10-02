@@ -205,9 +205,11 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         pw.actor = row(fr.hero, 3);
     }
     const msm2::state::TransitionManager& tm() const { return *f->tm; }
-    // HeroStateWallRunMove's processor OnEnter 0x141fbd0 (its base's mover flags), the driver's activation and
-    // OnEnter. The host has no entity handle for the anim stage clock; EntityClock ignores it.
+    // HeroStateWallRunMove's processor activation and OnEnter 0x141fbd0 (its base's mover flags), the driver's
+    // activation and OnEnter. The host has no entity handle for the anim stage clock; EntityClock ignores it.
     void enterMove() {
+        const ag::Instance* in = graph.Current(0);
+        wr::ActivateRemote(remote, in ? in->cls->hash() : 0, uint32_t(graph.VarInt(0xbcb74ebf)));
         wallRunMoverFlags(*f, true);
         wr::Activate(d, 0, mover.flags154, *this);
         wr::OnEnter(d, req, *this);

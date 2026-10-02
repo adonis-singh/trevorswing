@@ -356,6 +356,13 @@ void OnExit(const WallRunMove& d, bool has_next, WallRunExitCalls& x);
 // message).
 void Batch(WallRunMove& d, WallRunWorld& w);
 
+// 0x141faa0 (HeroStateWallRunMove vf10) with its base 0x1413780, on every activation before OnEnter: +0x100 = 0,
+// identity at +0x104 and in frame, the receiver's animation fields reset, anim_cur = anim_hash = clip (the graph's
+// current instance's first dword, its class hash; 0 without one), side_cur = side_left = side (graph int
+// 0xbcb74ebf). Not ported: the base's cache pointer and message handler (0x119deb0), HeroMacroState vf+0x50(4),
+// the actor component flag 0x35206b0(actor, 1), 0xf12750(actor, 0, 1, -1) and the mover's 0x3512ef0.
+void ActivateRemote(WallRunRemote& r, uint32_t clip, uint32_t side);
+
 // The engine side of the receiver 0x141fd10.
 struct WallRunRemoteCalls {
   virtual void SetF21c(uint8_t v) = 0;   // 0x28a42c0(actor, 0xc21b590, 0): component u32 +0x48 = v

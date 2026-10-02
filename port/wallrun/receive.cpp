@@ -1,9 +1,42 @@
-// HeroStateWallRunMove vf15 0x141fd10: the receiver of Motion's message.
+// HeroStateWallRunMove activation vf10 0x141faa0 and vf15 0x141fd10, the receiver of Motion's message.
 #include <cstring>
 
 #include "msm2/wallrun.h"
 
 namespace msm2::wallrun {
+
+template <class T>
+static void Put(WallRunRemote& r, uint32_t at, T v) {
+  std::memcpy(reinterpret_cast<uint8_t*>(&r) + at, &v, sizeof v);
+}
+
+void ActivateRemote(WallRunRemote& r, uint32_t clip, uint32_t side) {
+  // The stores of 0x141faa0, 0x1413780 and 0x119deb0 in their order and widths.
+  reinterpret_cast<uint8_t*>(&r)[0xe8] |= 2;
+  Put<uint32_t>(r, 0xf8, 1);
+  Put<uint64_t>(r, 0x104, 0x3f800000);
+  Put<uint32_t>(r, 0x100, 0);
+  for (uint32_t at : {0x10cu, 0x120u, 0x134u, 0x14cu, 0x160u, 0x174u}) {
+    Put<uint64_t>(r, at, 0);
+    Put<uint32_t>(r, at + 8, 0);
+  }
+  for (uint32_t at : {0x118u, 0x12cu}) Put<uint64_t>(r, at, 0x3f800000);
+  Put<uint32_t>(r, 0x140, 0x3f800000);
+  for (uint32_t at : {0x144u, 0x158u, 0x16cu}) Put<uint64_t>(r, at, 0x3f800000);
+  Put<uint32_t>(r, 0x180, 0x3f800000);
+  Put<uint32_t>(r, 0x1dc, 0xc2ca0000);
+  Put<uint32_t>(r, 0x1d8, 0x3f800000);
+  Put<uint16_t>(r, 0x1e0, 0);
+  Put<uint64_t>(r, 0x1e4, 0x7149f2ca);
+  Put<uint8_t>(r, 0x1e3, 0);
+  Put<uint32_t>(r, 0x1a4, 0xbf800000);
+  r.anim_cur = clip;
+  r.anim_hash = clip;
+  r.side_cur = side;
+  r.side_left = side;
+  Put<uint32_t>(r, 0x1a0, 0x7149f2ca);
+  Put<uint64_t>(r, 0x190, 0);
+}
 
 static Vec3 ThroughFrame(const Mat4& m, const Vec3& v) {
   sf x = v.x, y = v.y, z = v.z;

@@ -1133,6 +1133,33 @@ MSABI uint32_t* s_act_handle(void*, uint32_t* out) {
   return out;
 }
 
+// Processor activation 0x141faa0: the graph [cache+0x50], its current instance's first dword and int 0xbcb74ebf.
+struct {
+  bool has_clip = false, has_side = false;
+  uint32_t clip = 0, side = 0;
+  alignas(16) uint8_t graph[0x100] = {}, macro[0x10] = {};
+  const void* macro_vt[0x20] = {};
+} rm;
+void rm_need(bool ok) {
+  if (!ok) std::abort();
+}
+MSABI void s_rm_handler(void*, void*) {}
+MSABI void s_rm_macro(void* m, int bit) { rm_need(m == rm.macro && bit == 4); }
+MSABI void s_rm_comp(void* actor, uint32_t bit) { rm_need(actor == g_w.actor && bit == 1); }
+MSABI uint32_t* s_rm_handle_get(const uint8_t* p, uint32_t* out) {
+  rm_need(p == rm.graph + 0x70);
+  *out = 0x1234;
+  return out;
+}
+MSABI const uint32_t* s_rm_lookup(void*, uint32_t h) { return rm_need(h == 0x1234), rm.has_clip ? &rm.clip : nullptr; }
+MSABI bool s_rm_var(const uint8_t* p, uint32_t* out, uint32_t hash, uint32_t mode) {
+  rm_need(p == rm.graph + 0x70 && hash == 0xbcb74ebf && mode == 0);
+  if (rm.has_side) *out = rm.side;
+  return rm.has_side;
+}
+MSABI void s_rm_f12750(void* actor, uint32_t, float a, float b) { rm_need(actor == g_w.actor && a == 1.0f && b == -1.0f); }
+MSABI void s_rm_mover(void* m) { rm_need(m == act.mover); }
+
 int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Oracle& o = ts::Oracle::get();
@@ -2595,5 +2622,42 @@ int main(int argc, char** argv) {
     k.eq_bytes(span_of(&got_flags, 4), span_of(act.mover + 0x154, 4), "0x1420fe0 mover +0x154", i);
   }
   std::fprintf(stderr, "0x1420fe0: %d of %d with mover bit 18\n", n_f18, n);
+
+  // 0x141faa0 processor activation; 0x119deb0 and State_Activate run, with the hero cache above and the message
+  // handler registration 0x29b9ef0 stubbed.
+  {
+    const std::pair<uint32_t, const void*> patches[] = {
+        {0x29b9ef0, (const void*)&s_rm_handler},    {0x35206b0, (const void*)&s_rm_comp},
+        {0x28d2480, (const void*)&s_rm_handle_get}, {0x28b6720, (const void*)&s_rm_lookup},
+        {0x28d2a10, (const void*)&s_rm_var},        {0xf12750, (const void*)&s_rm_f12750},
+        {0x3512ef0, (const void*)&s_rm_mover},
+    };
+    for (auto [rva, fn] : patches) o.exe.patch_jump(rva, fn);
+  }
+  rm.macro_vt[0x50 / 8] = (const void*)&s_rm_macro;
+  {
+    const uint64_t vt = (uint64_t)rm.macro_vt, m = (uint64_t)rm.macro, g = (uint64_t)rm.graph;
+    std::memcpy(rm.macro, &vt, 8);
+    std::memcpy(act.cache + 0xa8, &m, 8);
+    std::memcpy(act.cache + 0x50, &g, 8);
+  }
+  auto o_activate_remote = o.fn<MSABI void (*)(void*)>(0x141faa0);
+  int n_clip = 0, n_rside = 0;
+  for (int i = 0; i < n; ++i) {
+    rm.has_clip = r.chance(70), rm.has_side = r.chance(70);
+    rm.clip = uint32_t(r.next()), rm.side = uint32_t(r.next());
+    const uint64_t mp = r.chance(80) ? (uint64_t)act.mover : 0;
+    std::memcpy(act.cache + 0xf8, &mp, 8);
+    alignas(16) WallRunRemote a, b;
+    for (auto& v : reinterpret_cast<uint8_t(&)[sizeof a]>(a)) v = uint8_t(r.next());
+    a.actor = (uint64_t)g_w.actor;
+    a.cache = (uint64_t)act.cache;
+    b = a;
+    o_activate_remote(&a);
+    ActivateRemote(b, rm.has_clip ? rm.clip : 0, rm.has_side ? rm.side : 0);
+    n_clip += rm.has_clip, n_rside += rm.has_side;
+    k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), "0x141faa0", i);
+  }
+  std::fprintf(stderr, "0x141faa0: %d of %d with a clip, %d with the side variable\n", n_clip, n, n_rside);
   return k.report();
 }
