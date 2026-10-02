@@ -38,6 +38,12 @@ public:
     Vec3 displacement() const { return msm2::surface::RiderDisplacement(rider_); }
     Vec3 velocity() const { return msm2::surface::RiderVelocity(rider_); }
     const msm2::surface::Rider& rider() const { return rider_; }
+    // 0x35135e0: the entity the rider is linked to (+0x88), or null.
+    const void* platform() { return Entity(rider_.link); }
+    // 0x28a8970(mover +0x1b0) among the vehicles; HostMover::cast's entity id is the GTA handle | 1 << 20.
+    const void* groundEntity(const msm2::mover::MoverStandard& m) {
+        return m.ground.entity ? Entity(m.ground.entity & 0xfffff) : nullptr;
+    }
 
     const void* Entity(uint32_t handle) override;
     msm2::surface::MovingSurface* Surface(const void* entity) override;

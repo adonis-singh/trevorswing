@@ -154,5 +154,16 @@ transform, after placing it there the first frame it is seen. HostMover::step ru
 mover fields), before its collect; HostMover::Velocity (Publish +0x304) is the rider's displacement. The zip's
 platform callbacks read the rider (ported.cpp RiderPlatform). GTA has no actor links, so Link / Unlink do nothing.
 `tests/host/surface_host`: a car at 10 m/s turning at 0.5 rad/s, 61 frames on it, one in the air (the rider keeps
-the car's motion), one on map ground (it drops): 310 checks, 0 mismatches. Not yet read by the air, swing and
-crawl states (their platform stand-ins in ported.cpp and air.cpp).
+the car's motion), one on map ground (it drops): 310 checks, 0 mismatches.
+
+Readers hosted over HostSurfaces: the zip platform, the swing's platform yaw and release 0x3533ce0, the swing
+processor's enter (no attach component: Drop), the jump's PlatformYaw / PlatformPoint, and the air motion's
+Platform 0x35135e0 (the linked entity), PlatformRef (the +0x1b0 ground entity), PlatformBody 0x3535590,
+PlatformUpdate 0x3512df0 (the same rider step as vf25), PlatformVel (Velocity) and PlatformRot (the rider's yaw).
+Not hosted: vf27 0x3510e30, which vf20 runs after the rider step and which adds the rider's displacement to the
+queued position +0x11c (and +0x134, its rest to +0x128) while +0x744 (the step's result) is set; the wall crawl's
+platform calls.
+
+The swing's 0x145d7f0 / 0x145e2e0 are not MovingSurfaces: they query MSM2's own platform volumes (.data
+0xb261c20 / 0xb261d10) and, with none around p0, return zero and the displacement unchanged (10,150 recorded test
+set calls each). GTA has none, so the host answers that.

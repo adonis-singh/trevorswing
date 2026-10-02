@@ -64,8 +64,7 @@ bool HostSurfaces::step(const msm2::mover::MoverStandard& m) {
     if (!ground && !Entity(rider_.attach)) return false;
     sfc::Contact c{};
     c.point = m.position;
-    // HostMover::cast's entity id: GTA handle | generation 1 << 20.
-    c.entity = ground && m.ground.entity ? Entity(m.ground.entity & 0xfffff) : nullptr;
+    c.entity = ground ? groundEntity(m) : nullptr;
     c.grounded = m.f5e4 < m.contactTime;
     c.near = m.pubValidB && 0.0f > m.heightB;
     c.part = m.ground.f9c;

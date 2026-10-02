@@ -201,11 +201,15 @@ public:
     void StickOverride(Vec3* dir) override;  // 0x145e9d0
     void Track(const Vec3&, Vec3*, float*) override {}  // 0xf31190: unchanged outside MSM2's traversal volumes
     void CameraAirVel(const Vec3&) override {}
-    uint64_t Platform() override { return 0; }
-    uint64_t PlatformRef() override { return 0; }
-    uint64_t PlatformBody(uint64_t) override { return 0; }
-    void PlatformUpdate() override {}
-    Vec3 PlatformVel(uint64_t) override;
+    uint64_t Platform() override { return reinterpret_cast<uint64_t>(f_.platform->platform()); }
+    uint64_t PlatformRef() override { return reinterpret_cast<uint64_t>(f_.platform->groundEntity(mover())); }
+    uint64_t PlatformBody(uint64_t p) override {
+        return reinterpret_cast<uint64_t>(f_.platform->Surface(reinterpret_cast<const void*>(p)));
+    }
+    void PlatformUpdate() override { f_.platform->step(mover()); }  // 0x3512df0: vf25's rider step
+    Vec3 PlatformVel(uint64_t body) override {
+        return msm2::surface::Velocity(*reinterpret_cast<const msm2::surface::MovingSurface*>(body));
+    }
     bool HasTarget367(uint32_t) override { return true; }
     void Target367(Vec3*) override {}  // STAND-IN: fall assist component 0xf14c70 (moves res on 3 test-set frames)
     bool TrackerGravityOn() override;
@@ -215,7 +219,7 @@ public:
     void MsgSet(uint32_t key, const void* v, uint32_t size) override;
     void MsgSend() override {}
     Vec3 MoverDisp() override;
-    msm2::Quat PlatformRot() override { return {0, 0, 0, 1}; }
+    msm2::Quat PlatformRot() override { return f_.platform->yaw(); }
     bool JumpButton() override { return f_.jumpHeld; }
     const msm2::state::AirCfg3& Cfg3(const msm2::state::AirCfg&) override { return k_.cfg3; }
     float TrackerSpeedScale() override { return 0.0f; }  // STAND-IN: traversal tracker not ported (0 on most calls)
@@ -241,6 +245,10 @@ public:
     float TmTurnScale() override;
 
 protected:
+    const msm2::mover::MoverStandard& mover() const {
+        return *reinterpret_cast<const msm2::mover::MoverStandard*>(f_.mover);
+    }
+
     const AirTuning& t_;
     const AirTuning::Kind& k_;
     const AirFrame& f_;
