@@ -3118,6 +3118,11 @@ private:
         std::memcpy(&v, tun_->trk + off, 4);
         return v;
     }
+    float cfgF(uint32_t off) {  // HeroSwingConfig
+        float v;
+        std::memcpy(&v, tun_->cfg + off, 4);
+        return v;
+    }
 
     // STAND-IN mover fields the glide reads and HostMover does not fill (the move vf24 is not ported): +0x444
     // ground distance (+0x278 valid) is the height above the ground point; no contact (+0x1a8 stays 0).
@@ -3231,13 +3236,22 @@ private:
     bool graphBlending() override { return false; }
     bool graphNearEnd(float) override { return false; }
     size_t clipVariant(uint32_t, std::span<const msm2::abilities::WingsFrameEnv::AnimClip>) override { return 0; }
-    // STAND-IN until the tracker port: no swing momentum to carry (0xf30120 reads tracker +0x338/+0x334), no
-    // handoff.
-    void swingCarry(float* a, float* b, float* rate) override {
-        *a = *b = 0.0f;
-        *rate = 1.0f;
+    void swingEnd() override {
+        msm2::tracker::SetFallMode(tracker(), trackerHost_, 1, 0, false);
+        msm2::tracker::MomentumFromFall(tracker(), trackerHost_, momentumCfg(), cfgF(0xf88), cfgF(0xf8c));
     }
-    void swingHandoff(float, bool) override {}
+    void swingCarry(float* a, float* b, float* rate) override {
+        const msm2::tracker::Carry c = msm2::tracker::SwingCarry(tracker(), trackerHost_, momentumCfg(), false);
+        *a = c.momentum;
+        *b = c.fallMomentum;
+        *rate = c.rate;
+    }
+    void swingHandoff(float carry, bool flag20) override {
+        tun_->trk[0x771] = (tun_->trk[0x771] & ~8) | 0x10;
+        msm2::tracker::SetF3dc(tun_->trk, timersHost_, carry);
+        if (flag20) msm2::tracker::SetStickAssist(tracker(), 0.5f, 1.25f);
+        else msm2::tracker::DefaultStickAssist(tracker(), cfgF(0x1098));
+    }
     bool landingEnabled() override { return false; }  // as the swing's LandingEnabled
     bool landingIdle(float, float) override { return false; }
     void landingPredict(float, float) override {}
@@ -3477,7 +3491,10 @@ private:
         c.lineFraction = -1.0f;
     }
     void TrackerSwingConfig() override {}  // 0xf2ed10: tracker not ported
-    void TrackerSwingEnter() override {}   // 0xf32690: tracker not ported
+    void TrackerSwingEnter() override {
+        msm2::tracker::MomentumFromFall(tracker(), trackerHost_, momentumCfg(), cfgF(0xf88), cfgF(0xf8c));
+        tun_->trk[0x76e] |= 0x10;
+    }
     const st::SwingMotionSpeedParams& SpeedParams() override {
         return *reinterpret_cast<const st::SwingMotionSpeedParams*>(tun_->trk + 0x480);
     }
@@ -3878,7 +3895,7 @@ private:
         bool ComboModes24() override { return false; }  // 0x1069280 gave 1 or 0 on every recorded call (as HostMount)
         // STAND-IN: TransitionJumpToCeilingCrawl 0x1126f70 is not hosted; MSM2 crawls up to a ceiling within 10.5 m.
         bool ChargeState() override { return false; }
-        void TrackerStickCone() override { unhosted("0xf330b0 tracker stick cone"); }
+        void TrackerStickAssist() override { msm2::tracker::DefaultStickAssist(o->tracker(), o->cfgF(0x1098)); }
         bool TrackerTarget() override { return false; }  // the host never sets tracker +0xfc
         int32_t TrackerMode() override { unhosted("0xf30360 tracker mode"); }
         bool RequestTrackerJump(const st::TrackerJumpRequest&) override { unhosted("tracker jump request"); }

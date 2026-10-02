@@ -76,8 +76,10 @@ public:
     // AnimGraph_Request 0x28c7080 resolves a requested clip to one of its variants (the snapshot's, in first-seen
     // order); the index of the one it picked.
     virtual size_t clipVariant(uint32_t clip, std::span<const msm2::abilities::WingsFrameEnv::AnimClip> variants) = 0;
-    // Swing component [actor comp +0x250]: 0xf30120 (+0x338, +0x334, rate) at OnEnter; at OnExit +0x771 =
-    // (x & ~8) | 0x10, 0xf33500(carry), then 0xf33090(0.5, 1.25) when flag20 else 0xf330b0.
+    // Swing component [actor comp +0x250]: 0xf329f0(1, 0, 0) and 0xf32690, then 0xf30120 (+0x338, +0x334, rate) at
+    // OnEnter; at OnExit +0x771 = (x & ~8) | 0x10, 0xf33500(carry), then 0xf33090(0.5, 1.25) when flag20 else
+    // 0xf330b0.
+    virtual void swingEnd() = 0;
     virtual void swingCarry(float* a, float* b, float* rate) = 0;
     virtual void swingHandoff(float carry, bool flag20) = 0;
     // Swing tracker landing prediction: 0xf30f70, 0xf37b80(t, x), 0xf2f010(t, x).

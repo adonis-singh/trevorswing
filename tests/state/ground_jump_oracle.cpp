@@ -49,7 +49,7 @@ float val(Rng& r, float a, float b) { return r.chance(5) ? ext(r) : r.uni(a, b);
 
 enum Call : uint32_t {
   kPressed, kBufLookup, kBufQuery, kAction, kActionDown, kChargeReady, kAlt, kTarget, kVolume, kVolumeEntry, kVf138,
-  kCombo280, kCombo210, kChargeState, kTrkCone, kTrkTarget, kTrkMode, kMotion, kStick, kTravAnim, kComp2a, kGrav,
+  kCombo280, kCombo210, kChargeState, kTrkAssist, kTrkTarget, kTrkMode, kMotion, kStick, kTravAnim, kComp2a, kGrav,
   kSpeed, kPlanar, kNormal, kVf78, kLaunch, kEvent, kRequest, kRelease, kF3d0, kF3d8, kF3f0, kConsume,
 };
 
@@ -186,7 +186,7 @@ struct Port final : GroundJumpEnv {
     return c.combo && c.combo280 == 2 && c.combo210 == 4;
   }
   bool ChargeState() override { return call(0, kChargeState), c.chargeState; }
-  void TrackerStickCone() override { call(0, kTrkCone); }
+  void TrackerStickAssist() override { call(0, kTrkAssist); }
   bool TrackerTarget() override { return call(0, kTrkTarget), c.trkTarget; }
   int32_t TrackerMode() override { return call(0, kTrkMode), c.trkMode; }
   bool RequestTrackerJump(const TrackerJumpRequest& r) override { return logTracker(0, &r), c.reqTracker; }
@@ -283,7 +283,7 @@ MSABI float* s_cone(float* out, const Vec3* dir, const Mat4* cam, float lim) {
   std::memcpy(out, &v, 12);
   return out;
 }
-MSABI void s_trkCone(void* trk) { need(trk == c.tracker), call(1, kTrkCone); }
+MSABI void s_trkAssist(void* trk) { need(trk == c.tracker), call(1, kTrkAssist); }
 MSABI int32_t s_trkMode(void* trk) { return need(trk == c.tracker), call(1, kTrkMode), c.trkMode; }
 MSABI float* s_planar(uint8_t* st, float* out, uint8_t a, uint8_t b) {
   need(st == c.mover + 0x2bc && a == 0 && b == 1);
@@ -461,7 +461,7 @@ int main(int argc, char** argv) {
       {0x29e1050, (const void*)&s_bufLookup},  {0x29df0e0, (const void*)&s_bufQuery}, {0x381260, (const void*)&s_action},
       {0x1056910, (const void*)&s_actionDown}, {0xf30f00, (const void*)&s_chargeReady}, {0x10569d0, (const void*)&s_alt},
       {0x1087f70, (const void*)&s_target},     {0xfaf800, (const void*)&s_volume},    {0x28a8970, (const void*)&s_handle},
-      {0x1069280, (const void*)&s_combo280},   {0x1069210, (const void*)&s_combo210}, {0xf330b0, (const void*)&s_trkCone},    {0x1457950, (const void*)&s_cone},
+      {0x1069280, (const void*)&s_combo280},   {0x1069210, (const void*)&s_combo210}, {0xf330b0, (const void*)&s_trkAssist},    {0x1457950, (const void*)&s_cone},
       {0xf30360, (const void*)&s_trkMode},     {0x1137960, (const void*)&s_planar},   {0x1137ac0, (const void*)&s_normal},
       {0x1135770, (const void*)&s_launch},     {0x29ba730, (const void*)&s_heroHandle}, {0x2a3eea0, (const void*)&s_event},
       {0xf33110, (const void*)&s_release},     {0xf332d0, (const void*)&s_f3d0},      {0xf32890, (const void*)&s_f3d8},

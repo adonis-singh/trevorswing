@@ -305,7 +305,7 @@ struct HostWings::Impl::EnterEnv final : ab::WingsEnterEnv {
         return it->second;
     }
     uint32_t SwingMode() override { return o.f->trackerState; }
-    void SwingEnd() override {}  // STAND-IN: swing component end calls 0xf329f0 / 0xf32690
+    void SwingEnd() override { o.host->swingEnd(); }
     void SwingCarry(float* a, float* b, float* rate) override { o.host->swingCarry(a, b, rate); }
     void DeployCameraShake() override {}       // STAND-IN
     void FastEntryEffect(float) override {}    // STAND-IN

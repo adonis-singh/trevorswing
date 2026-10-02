@@ -339,3 +339,13 @@
   wallprobe_oracle 2000 cases / 0), +0x78 the character (0x1069280 gave 0 or 1 on every recorded call; both are
   "low" there). The host now answers from its WallHunter (refreshed every ground frame) and 0. tse_game air_zip and
   street pads: identical to before; tse_game has no on-foot movement, so a ledge run-off needs a GTA session.
+- Tracker swing carry and stick assist (port/tracker momentum.cpp, timers.cpp): 0xf30120 SwingCarry (momentum
+  +0x338, fall momentum +0x334, rate = capHighLong when full, else the +0xc bonus cap 0xf30000), 0xf32690
+  MomentumFromFall (unless +0x338 >= +0x334: +0x338 = max(min(+0x334, +0xc cap), +0x338), +0x33c = max(+0x33c,
+  +0x334 > +8 cap ? cfg+0xf8c : cfg+0xf88)), 0xf33090 SetStickAssist (+0x310 = delay, +0x314 = +0x318 = max(delay,
+  time); +0x314 is the stick assist 0xf310d0 window), 0xf330b0 DefaultStickAssist (= SetStickAssist(max(c/2, 0.1), c),
+  c = cfg+0x1098) and 0xf33500 SetF3dc (+0x3dc = max(x, 1e-4); lock 0x3e once, +0x76f bit 1). tracker_carry_oracle:
+  the originals with a fake HeroSwingConfig and component list (bonus caps run as they are), 100000 cases, 264328
+  checks, 0 mismatches (cap8 -> capC mutation: 81 mismatches). Host: the glide OnEnter's SwingEnd (0xf329f0(1, 0, 0),
+  0xf32690) and SwingCarry, the glide OnExit's handoff, the swing entry (0xf32690, +0x76e |= 0x10) and the ground
+  jump's stick assist now run these; the four stand-ins are gone. TrackerStickCone renamed TrackerStickAssist.

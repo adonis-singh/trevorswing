@@ -189,6 +189,7 @@ struct RecHost final : msm2host::WingsHost {
   bool graphPending() override { return fe->GraphPending(); }
   bool graphBlending() override { return fe->GraphBlending(); }
   bool graphNearEnd(float w) override { return fe->GraphNearEnd(w); }
+  void swingEnd() override { ee->SwingEnd(); }
   void swingCarry(float* a, float* b, float* rate) override { ee->SwingCarry(a, b, rate); }
   void swingHandoff(float carry, bool) override {
     xfe->same_f("swing_carry", carry, xfe->frame_next("ww_swhand").pre_regs().xmm_f(1));

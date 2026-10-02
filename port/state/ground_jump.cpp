@@ -158,7 +158,7 @@ bool TransitionGroundJump(TransitionManager& tm, uint8_t type, uint32_t flags, c
   Vec3 d = tm.stick;
   if (((flags >> 15) & 1) && tm.fae7) {
     d = zip::StickCone(d, tm.cam, F(0x3f490fdb));
-    env.TrackerStickCone();
+    env.TrackerStickAssist();
   }
   if (w.stickMin > tm.f7d4) d = tm.facing;
   if (dir) {

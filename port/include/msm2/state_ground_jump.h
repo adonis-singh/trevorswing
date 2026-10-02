@@ -74,7 +74,7 @@ struct GroundJumpEnv : SwingJumpFillEnv {
   virtual bool VolumeJump() = 0;
   virtual bool ComboModes24() = 0;              // [HeroPointerCache+0x78]: 0x1069280 == 2 && 0x1069210 == 4
   virtual bool ChargeState() = 0;               // tm vf+0x5c0
-  virtual void TrackerStickCone() = 0;          // 0xf330b0(tracker)
+  virtual void TrackerStickAssist() = 0;         // 0xf330b0(tracker), tracker::DefaultStickAssist
   virtual bool TrackerTarget() = 0;             // 0xf310a0(tracker): handle +0xfc resolves
   virtual int32_t TrackerMode() = 0;            // 0xf30360(tracker): +0x100
   virtual bool RequestTrackerJump(const TrackerJumpRequest& r) = 0;  // [tm+0x50] vf+0x50(0xb249ee0, &r)
