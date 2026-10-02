@@ -675,3 +675,15 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   vf16's 0.001 nudge along the actor forward (up the wall) into the coping 0.46 m above the hero, which the standing
   capsule (ends 0.86 / 1.3 m, radius 0.4) starts inside; the push then repeats as ToJump's target returns to the face.
   No recording has a crawl exit under an overhang, so whether MSM2's cast reports that start overlap is open.
+
+## 10-02 13:40 wall crawl MSM2 reference for a side-by-side
+
+- Every Peter crawl in a recording sits 300-1200 script frames into a long chain (swing_launch 379/485, high_swings
+  1143, peter_zip_wings, web_wings), which the GTA side does not reproduce; Miles' (zip_wall 1212, falls_landings
+  1803) too, and the hero must match.
+- MSM2 goes WallRunMove -> WallRunToWallCrawl when RT is released during a wall run (high_swings 1143: rt 0, stick
+  14000/32767; RT again at 1176 -> WallCrawlToWallRun). Port: CheckTransitions' ledge_path (d.released) ->
+  LedgeCheck = TryWallCrawlTransition, wired on the host (wallrun.cpp, ported.cpp requestFromWallRun).
+- Dev pad data/scratch/perch-issue/crawl_dev.{pad,json}: high_swings' lines 1-9 (and its 02:56 pad_ms), the second RT
+  line cut at 2339 ms (the 02:56 take wall-runs from 8421 to 8977 ms game time), 2.5 s stick forward, 1.5 s
+  neutral, A, 3 s neutral. Take dev/perch-crawl1 waits for the msm2 lock (the test set records on msm2b).
