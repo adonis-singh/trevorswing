@@ -9,7 +9,10 @@
 # While data/locks/quiet exists (a quiet window for a measured game take) no waiter takes a slot; running jobs finish.
 # Builds do not belong here: ccache and ninja already bound them.
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+MAIN="$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")"
+# A worktree copy may be stale: the main checkout's copy is the one that runs.
+[ "$0" -ef "$MAIN/tools/heavy.sh" ] || exec "$MAIN/tools/heavy.sh" "$@"
+ROOT="$MAIN"
 MIN_GB="${HEAVY_MIN_GB:-12}"
 SLOTS="${HEAVY_SLOTS:-4}"
 SLICE=/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/swarm.slice
