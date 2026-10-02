@@ -241,6 +241,9 @@ inline void on_trap(int, siginfo_t*, void* ctx) {
 // pre.bin into memory: heap pages at their addresses (mapped once), .data pages into the mapped image, both rebased;
 // the rest of .data as the dump has it and PROT_NONE (a run that reads it faults it in as missing).
 inline std::vector<std::pair<uint64_t, uint64_t>> g_heapRuns;
+inline std::set<uint64_t> g_prePages;  // mapped pages of pre.bin
+// a (mapped) is on a page of pre.bin: Call.placed may write it without the run counting a missing page
+inline bool inPre(uint64_t a) { return g_prePages.count(a & ~0xfffull); }
 inline void place(const std::vector<Page>& pre) {
     if (g_heapRuns.empty()) {
         std::set<uint64_t> pages;
@@ -258,6 +261,7 @@ inline void place(const std::vector<Page>& pre) {
         }
         for (auto& p : pre)
             if (p.unreadable) g_unreadable.insert((uint64_t)mapped(p.live));
+            else g_prePages.insert((uint64_t)mapped(p.live));
     }
     std::memcpy((void*)(g_exe.base + kDataLo), g_dataPristine.data(), g_dataPristine.size());
     for (auto& p : pre) {

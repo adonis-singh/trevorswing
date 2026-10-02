@@ -23,7 +23,11 @@ constexpr uint64_t kTimeGetTimeSlot = 0x5121f0c, kTaskEnqueue = 0x141f70, kTaskR
 constexpr uint64_t kWakeAllConditionVariable = 0x2e97510;
 MSABI uint32_t timeFromGame() { return held::timeRead(); }
 MSABI void wakeNobody(void*) {}
-void placed() { *(uint64_t*)(gd::g_exe.base + kWakeAllConditionVariable) = (uint64_t)&wakeNobody; }
+// only a call that reads the pointer has its page
+void placed() {
+    const uint64_t a = gd::g_exe.base + kWakeAllConditionVariable;
+    if (held::inPre(a)) *(uint64_t*)a = (uint64_t)&wakeNobody;
+}
 
 MSABI void taskNow(uint64_t node) {
     const uint64_t task = *(uint64_t*)(node + 8);
