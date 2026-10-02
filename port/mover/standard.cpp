@@ -590,16 +590,6 @@ Vec3 ActorPos(MoverWorld& w) {
   return {a.r[3].x, a.r[3].y, a.r[3].z};
 }
 
-// 0x4dfa40
-Vec4 Normalize4(const Vec4& v) {
-  const float mm = std::fmax(std::fmax(std::fabs(v.w), std::fabs(v.z)), std::fmax(std::fabs(v.y), std::fabs(v.x)));
-  if (!(0.0f < mm)) return v;
-  const float s = 1.0f / mm;
-  const float w = v.w * s, y = v.y * s, x = v.x * s, z = v.z * s;
-  const float k = 1.0f / std::sqrt(w * w + z * z + y * y + x * x);
-  return {x * k, y * k, z * k, w * k};
-}
-
 // 0x8a2460: the rows of a times b, in its operand order (row 1 sums its x and z terms the other way round).
 Mat3 MulRows(const Mat3& a, const Mat3& b) {
   const Vec3 &b0 = b.r[0], &b1 = b.r[1], &b2 = b.r[2];

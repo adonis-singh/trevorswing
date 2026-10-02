@@ -260,6 +260,8 @@ Quat QuatSlerp(const Quat& a, const Quat& b, float t);
 Mat3 MatSlerp(const Mat3& a, const Mat3& b, float t);
 // 0x28c35d0: scale by 1/max|c| (true divisions), divide by sqrt(max((w²+z²)+(y²+x²), 0)); (0,0,0,1) if max|c| <= 0.
 Quat QuatNormalize(const Quat& q);
+// 0x4dfa40: scale by 1/max|c| (one division, then products), times 1/sqrt((w²+z²)+(y²+x²)); v unchanged if max|c| <= 0.
+Vec4 Normalize4(const Vec4& v);
 // 0x3124020 (a, b): shortest-arc quaternion from a to b (unit inputs), QuatNormalize'd.
 Quat QuatFromTo(const Vec3& a, const Vec3& b);
 // 0x3122820 (q, &axis, &angle): axis = q.xyz/(±|q.xyz|) (or (0,1,0)), angle = 2*Asin(|q.xyz|).

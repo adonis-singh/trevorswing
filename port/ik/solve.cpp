@@ -273,4 +273,19 @@ bool Relax(Vec3* pos, float tolerance, bool limits, const IkChain& chain, const 
   return sf(tolerance) > err;
 }
 
+void StoreMatrix(Slot& slot, const Mat4& endWorld, const Mat4& locWorld, const Mat4& target, float weight,
+                 uint8_t flag) {
+  const Mat4 t{{Normalize4(target.r[0]), Normalize4(target.r[1]), Normalize4(target.r[2]), target.r[3]}};
+  slot.target = Mul(Mul(endWorld, InverseAffine(locWorld)), t);
+  slot.result = 0;
+  slot.flags = uint8_t(flag * 2 | 1);
+  slot.weight = weight;
+}
+
+void StorePoint(Slot& slot, const Mat4& endWorld, const Mat4& locWorld, const Vec3& point, float weight,
+                uint8_t flag) {
+  StoreMatrix(slot, endWorld, locWorld, {{locWorld.r[0], locWorld.r[1], locWorld.r[2], {point.x, point.y, point.z, 1.0f}}},
+              weight, flag);
+}
+
 }  // namespace msm2::ik

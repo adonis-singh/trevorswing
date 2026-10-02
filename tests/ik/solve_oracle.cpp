@@ -281,6 +281,15 @@ MSABI void* o_resolvePose(void*) { return g_poseObj; }
 
 bool Same(const void* a, const void* b, size_t n) { return std::memcmp(a, b, n) == 0; }
 
+// The stores 0x28e90f0 / 0x28e92d0: the locator's model matrix (0x2b15fe0), and the actor's block found through the
+// service's handle map (0x2c049b0 none, 0x3093b20 index 0 into svc +0x50; 0x312b110 stubbed).
+Mat4 g_locModel;
+MSABI const Mat4* o_locator(void*, Mat4*, uint32_t) { return &g_locModel; }
+const int16_t g_blockIndex = 0;
+MSABI const int16_t* o_blockIndex(void*, uint32_t) { return &g_blockIndex; }
+using StoreMatrixFn = MSABI uint8_t (*)(void*, uint32_t, uint32_t, const Mat4*, float, uint8_t);
+using StorePointFn = MSABI uint8_t (*)(void*, uint32_t, uint32_t, const Vec3*, float, uint8_t);
+
 // IKManager (mgr +0x10 owner, +0x50 entries, +0x58 count, +0x5d snap); vf11 finds the animation component through
 // the owner (0x29bd860 / 0x29bea20, stubbed) and reads its outputs at +0x6a4.
 alignas(16) uint8_t g_animComp[0x6a4 + sizeof(AnimOutputs)];
@@ -391,12 +400,16 @@ int main(int argc, char** argv) {
   patch_entry(0x2cf61a0, (void*)&o_resolvePose);
   patch_entry(0x29bd860, (void*)&o_findComponent);
   patch_entry(0x29bea20, (void*)&o_findComponent);
+  patch_entry(0x2b15fe0, (void*)&o_locator);
+  patch_entry(0x2c049b0, (void*)&stub_zero);
+  patch_entry(0x3093b20, (void*)&o_blockIndex);
+  patch_entry(0x312b110, (void*)&stub_void);
   *(uint32_t*)RVA(0xc1e2284) = 0xbb15a07f;
   *(uint32_t*)RVA(0xc1e2288) = 0x1cd17317;
   *(uint32_t*)RVA(0xc1e228c) = 0xa8a6e397;
   *(uint32_t*)RVA(0xc1e2560) = 0x2b230901;
 
-  uint64_t bad[9] = {}, converged = 0, limited = 0, oriented = 0, results[4] = {}, actorChains = 0;
+  uint64_t bad[10] = {}, converged = 0, limited = 0, oriented = 0, results[4] = {}, actorChains = 0;
   Rng r(1);
   for (uint64_t i = 0; i < N; ++i) {
     ManagerCase(r, i, bad + 6);
@@ -509,17 +522,54 @@ int main(int argc, char** argv) {
       for (int c = 0; c < h.chainCount; ++c) same = same && exeSlots[c].result == a.slots[c].result;
       if (!same && bad[5]++ < 5)
         std::printf("actor %llu differs (%d joints, %d chains)\n", (unsigned long long)i, a.n, h.chainCount);
+      if (h.chainCount == 0) continue;
+
+      const auto* chains = reinterpret_cast<const IkChain*>(a.rig + h.chains);
+      const auto* joints = reinterpret_cast<const IkJoint*>(a.rig + h.joints);
+      const auto* list = reinterpret_cast<const uint16_t*>(a.rig + h.jointList);
+      int ci = int(r.next() % h.chainCount);
+      for (int k = 0; k < ci; ++k)
+        if (chains[k].hash == chains[ci].hash) ci = k;
+      const IkChain& ch = chains[ci];
+      const bool point = r.chance(50);
+      const float weight = PickFloat(r);
+      const uint8_t flag = r.chance(80) ? uint8_t(r.chance(50)) : (uint8_t)r.next();
+      g_locModel = Pose(r, r.v(1.0f), r.chance(80) ? 1.0f : r.uni(0.5f, 2.0f));
+      Mat4 target = Pose(r, r.v(100.0f), r.chance(50) ? 1.0f : r.uni(0.01f, 3.0f));
+      if (r.chance(5)) target.r[r.next() % 3] = {0.0f, 0.0f, 0.0f, 0.0f};
+      const Vec3 at = r.v(100.0f);
+      alignas(16) static uint8_t svc[0x60];
+      void* blocks[1] = {block};
+      p = blocks;
+      std::memcpy(svc + 0x50, &p, 8);
+      std::memset(block + 4, 0, 4);
+      Slot sp = exeSlots[ci];
+      if (point)
+        ((StorePointFn)RVA(0x28e92d0))(svc, 0, ch.hash, &at, weight, flag);
+      else
+        ((StoreMatrixFn)RVA(0x28e90f0))(svc, 0, ch.hash, &target, weight, flag);
+      const Mat4 endWorld = Mul(exePose[list[joints[ch.joint0 + ch.jointCount - 1].matrix]], a.world);
+      const Mat4 locWorld = Mul(g_locModel, a.world);
+      if (point)
+        StorePoint(sp, endWorld, locWorld, at, weight, flag);
+      else
+        StoreMatrix(sp, endWorld, locWorld, target, weight, flag);
+      uint32_t mask;
+      std::memcpy(&mask, block + 4, 4);
+      if ((!Same(&exeSlots[ci], &sp, sizeof sp) || mask != 1u << ci) && bad[9]++ < 5)
+        std::printf("store %llu differs (point %d, chain %d)\n", (unsigned long long)i, point, ci);
     }
   }
   std::printf("ik_solve_oracle: %llu cases (relax converged %llu, limits on %llu, orient %llu, chain results 1/2/3 "
               "%llu/%llu/%llu, %llu actors with %llu chains); mismatches cone %llu, relax %llu, setup %llu, writeback "
-              "%llu, chain %llu, actor %llu, output %llu, setters %llu, weights %llu\n",
+              "%llu, chain %llu, actor %llu, output %llu, setters %llu, weights %llu, store %llu\n",
               (unsigned long long)N, (unsigned long long)converged, (unsigned long long)limited,
               (unsigned long long)oriented, (unsigned long long)results[1], (unsigned long long)results[2],
               (unsigned long long)results[3], (unsigned long long)((N + 3) / 4), (unsigned long long)actorChains,
               (unsigned long long)bad[0], (unsigned long long)bad[1], (unsigned long long)bad[2],
               (unsigned long long)bad[3], (unsigned long long)bad[4], (unsigned long long)bad[5],
-              (unsigned long long)bad[6], (unsigned long long)bad[7], (unsigned long long)bad[8]);
+              (unsigned long long)bad[6], (unsigned long long)bad[7], (unsigned long long)bad[8],
+              (unsigned long long)bad[9]);
   bool fail = false;
   for (uint64_t b : bad) fail = fail || b;
   return fail ? 1 : 0;

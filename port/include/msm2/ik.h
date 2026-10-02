@@ -64,6 +64,16 @@ struct Slot {
 };
 static_assert(sizeof(Slot) == 0x48);
 
+// 0x28e90f0(svc, handle, hash, &target, weight, flag): the chain named hash (its bit set in the actor's mask by
+// 0x28e8f40) gets slot.target = endWorld * InverseAffine(locWorld) * target (target's rotation rows Normalize4'd), so
+// the locator named hash (world locWorld, via 0x2b15fe0) lands on target when the chain's end joint (world endWorld)
+// does on slot.target. flags = flag*2 | 1, result 0.
+void StoreMatrix(Slot& slot, const Mat4& endWorld, const Mat4& locWorld, const Mat4& target, float weight,
+                 uint8_t flag);
+// 0x28e92d0(svc, handle, hash, &point, weight, flag): StoreMatrix with the locator's rotation and point.
+void StorePoint(Slot& slot, const Mat4& endWorld, const Mat4& locWorld, const Vec3& point, float weight,
+                uint8_t flag);
+
 // IKManager entry (vtable 0x5419640, hero 0x54196b0: entries at +0x50, count +0x58), one per rig chain.
 struct Entry {
   int32_t kind;         // +0x00 -1 none, 0 world point, 1 world matrix, 2 / 3 point / matrix in an entity's frame,

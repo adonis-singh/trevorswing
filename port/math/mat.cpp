@@ -130,6 +130,15 @@ Quat QuatNormalize(const Quat& q_) {
   return Q4(x / n, y / n, z / n, w / n);
 }
 
+Vec4 Normalize4(const Vec4& v) {
+  const sf m = fmax_sse(fmax_sse(fabs_bits(sf(v.w)), fabs_bits(sf(v.z))), fmax_sse(fabs_bits(sf(v.y)), fabs_bits(sf(v.x))));
+  if (!(m > 0.0f)) return v;
+  const sf s = sf(1.0f) / m;
+  const sf x = sf(v.x) * s, y = sf(v.y) * s, z = sf(v.z) * s, w = sf(v.w) * s;
+  const sf k = sf(1.0f) / sqrt_ss((w * w + z * z) + (y * y + x * x));
+  return {float(x * k), float(y * k), float(z * k), float(w * k)};
+}
+
 Quat QuatFromTo(const Vec3& a_, const Vec3& b_) {
   V3s a = S(a_), b = S(b_);
   sf d = (b.x * a.x + b.y * a.y) + (b.z * a.z + 1.0f);
