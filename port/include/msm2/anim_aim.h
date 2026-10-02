@@ -86,7 +86,7 @@ void YawPitch(const Mat4& m, const Vec3& dir, float* yaw, float* pitch);
 
 void AimUpdate(AimGenerator& a, uint8_t snap, AimWorld& w);
 
-// The generator's frame step 0xf69ea0 (the rest is a debug draw): +0x1bc = 1 when [cache+0xa8] vf+0x60(0x4000)
+// The generator's frame step 0xf69ea0, inlined in its component batch 0xf67600 (the rest is a debug draw): +0x1bc = 1 when [cache+0xa8] vf+0x60(0x4000)
 // (`crawl`) and the hero's up ([cache+0xf8] +0x60c) is across world up (0x144eba0), else 0.
 void AimFrame(AimGenerator& a, bool crawl, const Vec3& up);
 

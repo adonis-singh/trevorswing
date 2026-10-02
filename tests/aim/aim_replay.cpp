@@ -1,8 +1,9 @@
-// port/anim/aim.cpp (AimAngleGeneratorLocal update 0xf68eb0) replayed on recordings made with re/specs/aim/aim.spec:
+// port/anim/aim.cpp (AimAngleGeneratorLocal update 0xf68eb0) replayed on recordings made with
+// harness/hook/specs/testset/aim.spec:
 // each update starts from the generator before the call; its inputs come from the dumps (dt from aim_dt, the look
 // origin's target from aim_ospring, the stick from aim_stick, actor and camera from the image after the call) and
 // the whole 0x1c0-byte image after the call must match. Sources other than the stick and the camera decline. The
-// frame step 0xf69ea0 (aim_wall) must give the recorded +0x1bc from the macro bits and the hero's up.
+// frame step (aim_wall, the batch 0xf67600) must give the recorded +0x1bc from the macro bits and the hero's up.
 #include <cstdio>
 #include <cstring>
 
@@ -91,7 +92,7 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
   for (const ts::Call& c : wall) {
     AimGenerator a{};
     msm2::anim::AimFrame(a, ts::at<uint32_t>(c.pre_dump("macro"), 0) & 0x4000, ts::at<Vec3>(c.pre_dump("up"), 0));
-    k.eq_u32(a.f1bc, ts::at<uint16_t>(c.post_dump("wall"), 0), "frame step +0x1bc", c.frame);
+    k.eq_u32(a.f1bc, ts::at<uint16_t>(c.pre_dump("wall"), 0), "frame step +0x1bc", c.frame);
   }
   std::printf("%s: %zu aim updates, %zu frame steps\n", dir.c_str(), upd.size(), wall.size());
   return k.checked - before;

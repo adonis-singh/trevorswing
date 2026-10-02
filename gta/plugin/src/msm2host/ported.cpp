@@ -580,6 +580,7 @@ public:
             wallHunterFrame();
             promptFrame();
             deliverEvents();
+            aimFrame();
         }
 
         const bool wasSwing = move_ == Move::Swing;
@@ -2860,6 +2861,13 @@ private:
 
     // ---- perch (HostBeam: TransitionPerch from the air checks, TransitionBeamIdle from the point launch,
     // HeroStatePerchEnter, HeroStateBeamIdle, HeroStateBeamIdleChargeJump and HeroStateBeamMove)
+
+    // AimAngleGeneratorLocal's component batches, the frame step 0xf67600 and the update 0xf67590, ahead of the states,
+    // which update it again (dev/aim-crawl2: the batch update came first in all 744 frames).
+    void aimFrame() {
+        aim_.frame((macro() & 0x4000) != 0, moverFull().refUp);
+        aim_.update({dt_, xf_, cam_, input_.get(), this});
+    }
 
     BeamFrame beamFrameIn() {
         const bool on = beam_.active();
