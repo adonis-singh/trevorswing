@@ -306,3 +306,15 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
 - Engine with ao = 1 in lighting.frag (gta_raycast_car/traffic): open floor changes < 1 % (car 1300 OVERCAST floorR
   .666 -> .669, GTA .627), so the engine's occlusion is not what makes the open floor brighter. GTA with
   SSAOType 0 is darker on the floor (.627 -> .515) and brighter on walls (+11 %): not AO = 1, no conclusion.
+
+## 10-02 foliage ambient
+
+- The overview's worst pixels were the trees (prop_tree_eng_oak_01, trees_normal_spec). Linear GTA / engine over
+  the right tree: mean 0.85 (1300 OVERCAST), 25th percentile 0.70, 90th 0.91; 1930 / RAIN 0.6-0.7. GTA's canopy
+  interior is darker; the tips match.
+- 09872 for gb3.a <= 0.5 (foliage, raytracingFlags.y >= 1): the occlusions skip SSAO, then the ambient is
+  multiplied by SSAO x max(x, (c + (b + a x) x) x), x = SSAO^4, a = 2.0404 alb - 0.3324, b = 0.6417 - 4.7951 alb,
+  c = 2.7552 alb + 0.6903 (alb = linear albedo). Ported in lighting.frag.
+- 36 shots (overview, traffic, car; both runs on a reflink copy of the 13:58 cache, foliage_ab.sh): mae .0336 ->
+  .0329, ssim .9095 -> .9123, bias +.0155 -> +.0130; overview 1300 RAIN .0445 -> .0396, 1930 OVERCAST .0401 -> .0359.
+  Sheet data/scratch/engine-render/foliage_sheet.jpg.
