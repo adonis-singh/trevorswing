@@ -60,17 +60,18 @@ public:
     msm2::Mat4 JointB(uint32_t) override { return identity(); }
     msm2::Mat4 JointAnim(uint32_t) override { return identity(); }
     void ChestOffset(const msm2::Mat4&) override {}
-    bool WebAttach(uint32_t& line, uint32_t) override {
-        line = 1;
-        return true;
-    }
-    void WebSetEnd(uint32_t, uint32_t, const msm2::Vec3&) override {}
-    void WebSetHand(uint32_t, uint32_t) override {}
-    void WebHandChanged(uint32_t) override {}
-    void WebTwoHand(uint32_t) override {}
-    void WebGrip(uint32_t, float) override {}
+    // The swing line's calls go to the traversal's web lines (Ported's SwingEngine), never to the animation.
+    bool WebAttach(uint32_t&, uint32_t) override { webs(); }
+    void WebSetEnd(uint32_t, uint32_t, const msm2::Vec3&) override { webs(); }
+    void WebSetHand(uint32_t, uint32_t) override { webs(); }
+    void WebHandChanged(uint32_t) override { webs(); }
+    void WebTwoHand(uint32_t) override { webs(); }
+    void WebGrip(uint32_t, float) override { webs(); }
 
 private:
+    [[noreturn]] static void webs() {
+        throw std::logic_error("stand-in swing animation: the swing line's calls belong to the traversal's web lines");
+    }
     static msm2::Mat4 identity() {
         msm2::Mat4 m{};
         m.r[0].x = m.r[1].y = m.r[2].z = m.r[3].w = 1;

@@ -113,20 +113,20 @@ private:
         msm2::Mat4 JointB(uint32_t hash) override { return JointA(hash); }
         // 0x28da620: the joint in layer 0's current instance at its time.
         msm2::Mat4 JointAnim(uint32_t hash) override;
-        // STAND-IN: the chest offset (0x1461840) and the web line object [cache+0x2e8] are visuals, not hosted; the
-        // line attaches as line 1.
+        // STAND-IN: the chest offset (0x1461840) is a visual, not hosted.
         void ChestOffset(const msm2::Mat4&) override {}
-        bool WebAttach(uint32_t& line, uint32_t) override {
-            line = 1;
-            return true;
-        }
-        void WebSetEnd(uint32_t, uint32_t, const msm2::Vec3&) override {}
-        void WebSetHand(uint32_t, uint32_t) override {}
-        void WebHandChanged(uint32_t) override {}
-        void WebTwoHand(uint32_t) override {}
-        void WebGrip(uint32_t, float) override {}
+        // The swing line's calls go to the traversal's web lines (Ported's SwingEngine), never to the graph.
+        bool WebAttach(uint32_t&, uint32_t) override { webs(); }
+        void WebSetEnd(uint32_t, uint32_t, const msm2::Vec3&) override { webs(); }
+        void WebSetHand(uint32_t, uint32_t) override { webs(); }
+        void WebHandChanged(uint32_t) override { webs(); }
+        void WebTwoHand(uint32_t) override { webs(); }
+        void WebGrip(uint32_t, float) override { webs(); }
 
     private:
+        [[noreturn]] static void webs() {
+            throw std::logic_error("GraphSwingAnim: the swing line's calls belong to the traversal's web lines");
+        }
         GraphSwingAnim& a_;
     };
     msm2::animgraph::Graph::JointSample jointSample(uint32_t joint) const;

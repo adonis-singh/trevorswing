@@ -267,40 +267,40 @@ struct ExitEnv final : SwingProcExitEnv, Rec {
   void PlatformF3533ce0() override {
     if (auto k = take("fn_3533ce0")) arg(k, k->pre_regs().rdx & 0xff, 1, "dl");
   }
-  void audio(const st::Node* k) { arg(k, k->pre_regs().rcx, ptr(0x2e8), "rcx"); }
-  void AudioF5170(uint32_t id) override {
+  void webs(const st::Node* k) { arg(k, k->pre_regs().rcx, ptr(0x2e8), "rcx"); }
+  void WebSlot(uint32_t id) override {
     auto k = take("fn_ab5170");
     if (!k) return;
-    audio(k);
+    webs(k);
     arg(k, k->pre_regs().rdx & 0xffffffff, id, "edx");
     arg(k, k->pre_regs().r8 & 0xffffffff, 0, "r8d");
   }
-  void AudioStop(uint32_t id) override {
+  void WebSingleHand(uint32_t id) override {
     auto k = take("fn_10ebd00");
     if (!k) return;
-    audio(k);
+    webs(k);
     arg(k, k->pre_regs().rdx & 0xffffffff, id, "edx");
   }
-  void AudioBlend(uint32_t* id, float t) override {
+  void WebReleaseAfter(uint32_t* id, float t) override {
     auto k = take("fn_ab2710");
     if (!k) return;
-    audio(k);
+    webs(k);
     arg(k, k->pre_regs().rdx, procAddr + 0x10c, "rdx");
     argf(k, 2, t, "xmm2");
     *id = st::load<uint32_t>(k->post_dump("id"));
   }
-  void AudioFade(uint32_t id) override {
+  void WebDelayRelease(uint32_t id) override {
     auto k = take("fn_10ebbc0");
     if (!k) return;
-    audio(k);
+    webs(k);
     arg(k, k->pre_regs().rdx & 0xffffffff, id, "edx");
     arg(k, k->pre_regs().r8 & 0xffffffff, 0, "r8d");
     argf(k, 3, 0.5f, "xmm3");
   }
-  void AudioStart(uint32_t* id) override {
+  void WebRelease(uint32_t* id) override {
     auto k = take("fn_ab25e0");
     if (!k) return;
-    audio(k);
+    webs(k);
     arg(k, k->pre_regs().rdx, procAddr + 0x10c, "rdx");
     arg(k, k->pre_regs().r8 & 0xffffffff, 0, "r8d");
     arg(k, k->pre_regs().r9 & 0xffffffff, 0, "r9d");
@@ -384,7 +384,7 @@ int main(int argc, char** argv) {
       SwingProcExitObjects o{};
       o.mover = mover.empty() ? nullptr : mover.data();
       o.component = env.findComponent();
-      o.audio = st::load<uint64_t>(cache, 0x2e8) != 0;
+      o.webs = st::load<uint64_t>(cache, 0x2e8) != 0;
       o.anim = st::load<uint64_t>(cache, 0x50) != 0;
       o.macro = st::load<uint64_t>(cache, 0xa8) != 0;
       const uint8_t n94 = env.ndata.empty() ? 0 : st::load<uint8_t>(env.ndata, 0x94);

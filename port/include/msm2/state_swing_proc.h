@@ -166,7 +166,7 @@ Vec3 SwingProcTangent(const SwingAnimProc& p, const Vec3& vel, bool fixDown);
 struct SwingProcExitObjects {
   uint8_t* mover;  // [cache+0xf8] or null: +0x154, +0x77c
   bool component;  // actor component ClassInfo 0xb262790
-  bool audio;      // [cache+0x2e8]
+  bool webs;       // [cache+0x2e8], the web lines
   bool anim;       // [cache+0x50]
   bool macro;      // [cache+0xa8]
 };
@@ -183,11 +183,12 @@ struct SwingProcExitEnv {
   virtual void AnimClipRelease(uint32_t clip) = 0;  // 0x28cc150([cache+0x50], clip)
   virtual void ActorF351fc80() = 0;     // 0x351fc80(actor, 1)
   virtual void PlatformF3533ce0() = 0;  // 0x3533ce0(mover +0x740 entity, 1)
-  virtual void AudioF5170(uint32_t id) = 0;             // 0xab5170(audio, id, 0)
-  virtual void AudioStop(uint32_t id) = 0;              // 0x10ebd00(audio, id)
-  virtual void AudioBlend(uint32_t* id, float t) = 0;   // 0xab2710(audio, &id, t)
-  virtual void AudioFade(uint32_t id) = 0;              // 0x10ebbc0(audio, id, 0, 0.5f)
-  virtual void AudioStart(uint32_t* id) = 0;            // 0xab25e0(audio, &id, 0, 0)
+  // The swing line on the web lines [cache+0x2e8] (msm2/webline.h).
+  virtual void WebSlot(uint32_t id) = 0;                    // 0xab5170(webs, id, 0): SetSlot, the left hand
+  virtual void WebSingleHand(uint32_t id) = 0;              // 0x10ebd00(webs, id): SingleHand
+  virtual void WebReleaseAfter(uint32_t* id, float t) = 0;  // 0xab2710(webs, &id, t): ReleaseAfter
+  virtual void WebDelayRelease(uint32_t id) = 0;            // 0x10ebbc0(webs, id, 0, 0.5f): DelayRelease
+  virtual void WebRelease(uint32_t* id) = 0;                // 0xab25e0(webs, &id, 0, 0): ReleaseHandle
   virtual void AnimRelease(uint32_t handle) = 0;        // 0x28cae60([cache+0x50], handle)
   virtual void MacroClear(uint32_t bits) = 0;           // HeroMacroState vf+0x58 0xf1b620
   virtual bool AttachEntity() = 0;      // 0x28a8970(proc +0x15c) != null
@@ -195,7 +196,7 @@ struct SwingProcExitEnv {
 };
 
 // 0x1328fd0 HeroStateSwing::OnExit(proc, next, nextData). The base 0x3674a80 calls vf+0x90, which is empty
-// for this class. nextData +0x94 bit 4 selects the audio blend.
+// for this class. nextData +0x94 bit 4 selects the swing line's timed release (WebReleaseAfter).
 void SwingProcOnExit(SwingAnimProc& p, uint8_t nextData94, const SwingProcExitObjects& o, SwingProcExitEnv& env);
 
 }  // namespace msm2::state

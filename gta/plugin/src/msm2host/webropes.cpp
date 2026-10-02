@@ -49,7 +49,6 @@ struct WebRopes::Impl final : wl::RopeCalls {
     Hand hands[2]{};
     Vec3 actor{}, move{};
     uint32_t bridge[2]{};
-    int32_t bridgeKind[2]{};
     Vec3 bridgeAnchor[2]{};
 
     Impl(const uint8_t* swingConfig, const std::string& path) : swing(swingConfig) {
@@ -195,16 +194,13 @@ void WebRopes::grabTime(uint32_t handle, float t) { wl::SetGrabTime(m_->m, handl
 void WebRopes::delayRelease(uint32_t h0, uint32_t h1, float t) { wl::DelayRelease(m_->m, h0, h1, t, *m_); }
 void WebRopes::releaseDelayed() { wl::ReleaseDelayed(m_->m, *m_); }
 
-void WebRopes::lines(const WebLine (&hands)[2], bool swing) {
-    const int32_t kind = swing ? 2 : 3;
+void WebRopes::lines(const WebLine (&hands)[2]) {
     for (int i = 0; i < 2; i++) {
         uint32_t& h = m_->bridge[i];
         const WebLine& l = hands[i];
-        const bool moved = length(l.anchor - m_->bridgeAnchor[i]) > 1.0f;
-        if (h != 0 && (!l.on || kind != m_->bridgeKind[i] || moved)) release(&h, false, false);
+        if (h != 0 && (!l.on || length(l.anchor - m_->bridgeAnchor[i]) > 1.0f)) release(&h, false, false);
         if (!l.on) continue;
-        if (!acquire(&h, kind, i, 0, 0, 0)) unreachable("a full rope pool");
-        m_->bridgeKind[i] = kind;
+        if (!acquire(&h, 3, i, 0, 0, 0)) unreachable("a full rope pool");
         m_->bridgeAnchor[i] = l.anchor;
         farPoint(h, l.anchor);
     }

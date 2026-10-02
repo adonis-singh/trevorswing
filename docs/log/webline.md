@@ -48,9 +48,11 @@ polyline, waves, sway, hand curve and strands. RE notes: `docs/re/webline.md`; s
 
 ## Handoff
 
-- STAND-IN WebRopes::lines (from Output::hands) until swing-port (wall run, corner), launch-port (point launch)
-  and the swing engine call WebRopes; the last mover deletes Output::hands and lines().
+- The swing line runs on WebRopes like MSM2's: Ported::SwingEngine sends the swing anim engine's web calls
+  (0x132ee00) to it, and the swing processor OnExit's web calls (0xab5170, 0x10ebd00, 0xab2710, 0x10ebbc0,
+  0xab25e0; were misnamed Audio*) go there too. GraphSwingAnim's web methods throw.
+- STAND-IN WebRopes::lines (kind 3 from Output::hands) until swing-port (wall run, corner) and launch-port
+  (point launch) call WebRopes; the last mover deletes Output::hands and lines().
 - Not hosted: entity far ends (Entity() throws), slots 2..5 (0x10eb680), the splat machine 0xab39a0 (far end
-  freeze at the impact point from state 3), effects, kind 7 0xaaea70. Hero 0x10ebd00 / 0x10ebae0 / 0x10ebb40 /
-  0x10ebbc0 (two-hand grab, slot2) not ported.
+  freeze at the impact point from state 3), effects, kind 7 0xaaea70.
 - Render not done: needs a GTA run (webline-render's probe on main shows it), contact sheet, check the locators.

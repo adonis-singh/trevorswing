@@ -285,6 +285,7 @@ public:
           sling_(zip_.slingshotConfig(), anim) {
         loadHeroMover(heroMoverPath, heroMover_);
         jumpEnv_.o = this;
+        swingEngine_.o = this;
         mountHost_.o = this;
         sprintMountHost_.o = this;
         sprintMountCam_.o = this;
@@ -642,7 +643,6 @@ public:
             o.lineAnchor = launch_.processor().WorldPoint;
             o.hands[1] = {true, o.lineAnchor};
         }
-        if (move_ == Move::Swing) o.hands[p().hand == 1] = {true, o.lineAnchor};
         // The zip's lines run from its attach sides to their points (processor +0x168 left, +0x174 right).
         if (move_ == Move::Zip) {
             const msm2::zip::WebZipProc& zp = zip_.processor();
@@ -656,7 +656,7 @@ public:
             o.hands[0] = {sp.linesFired != 0, sp.left};
             o.hands[1] = {sp.linesFired != 0, sp.right};
         }
-        webs_.lines(o.hands, move_ == Move::Swing);
+        webs_.lines(o.hands);
         webs_.hero(pos_, carry_ + disp_);
         o.webs = &webs_;
         o.camera = cam_;
@@ -1243,7 +1243,7 @@ private:
         disp_ = action_.disp;
         vel_ = disp_ * (1.0f / dt);
         forward_ = normalized(Vec3{action_.facing.x, 0, action_.facing.z});
-        an::SwingAnimUpdate(p(), dt, animIn(), anim_.graph(), anim_.engine());
+        an::SwingAnimUpdate(p(), dt, animIn(), anim_.graph(), swingEngine_);
         st::SwingUpdate(s(), now_, dt, *this);
     }
 
@@ -1267,7 +1267,7 @@ private:
         st::SwingExitObjects o{&cacheD0_, &obj258_, obj248_, reinterpret_cast<st::TraversalTrackerExit*>(tun_->trk),
                                camera_.managerBytes(), &tm(), false, false, false};
         st::SwingDriverOnExit(s(), o, *this);
-        st::SwingProcExitObjects po{mover_, false, false, false, false};
+        st::SwingProcExitObjects po{mover_, false, true, false, false};
         st::SwingProcOnExit(p(), 0, po, *this);
         if (glideStart_) {
             glideEnter();
@@ -3937,7 +3937,7 @@ private:
         anim_.graph().SetVar(hash, __builtin_bit_cast(float, value));
     }
     void AnimSwingVars() override {
-        an::SwingVars(p(), 0.0f, animIn(), anim_.graph(), anim_.engine());
+        an::SwingVars(p(), 0.0f, animIn(), anim_.graph(), swingEngine_);
     }
     void ProcInit() override {
         // STAND-IN: no chase or interiors in the host.
@@ -3996,11 +3996,11 @@ private:
     void AnimClipRelease(uint32_t) override {}
     void ActorF351fc80() override {}
     void PlatformF3533ce0() override { surfaces_.release(true); }
-    void AudioF5170(uint32_t) override {}
-    void AudioStop(uint32_t) override {}
-    void AudioBlend(uint32_t*, float) override {}
-    void AudioFade(uint32_t) override {}
-    void AudioStart(uint32_t*) override {}
+    void WebSlot(uint32_t id) override { webs_.slot(id, 0); }
+    void WebSingleHand(uint32_t id) override { webs_.singleHand(id); }
+    void WebReleaseAfter(uint32_t* id, float t) override { webs_.releaseAfter(id, t); }
+    void WebDelayRelease(uint32_t id) override { webs_.delayRelease(id, 0, 0.5f); }
+    void WebRelease(uint32_t* id) override { webs_.release(id, false, false); }
     void AnimRelease(uint32_t) override {}
     void MacroClear(uint32_t) override {}
 
@@ -4185,6 +4185,28 @@ private:
     HostBeam beam_;
     HostCharge charge_;
     WebRopes webs_;
+    // The swing processor's engine: the graph's joints (SwingAnim::engine) and the swing line on webs_.
+    struct SwingEngine final : an::SwingAnimEngine {
+        Ported* o = nullptr;
+        an::SwingAnimEngine& graph() { return o->anim_.engine(); }
+        Vec3 ToLocal(uint32_t attach, const Vec3& world) override { return graph().ToLocal(attach, world); }
+        Mat4 JointA(uint32_t hash) override { return graph().JointA(hash); }
+        Mat4 JointB(uint32_t hash) override { return graph().JointB(hash); }
+        Mat4 JointAnim(uint32_t hash) override { return graph().JointAnim(hash); }
+        void ChestOffset(const Mat4& m) override { graph().ChestOffset(m); }
+        bool WebAttach(uint32_t& line, uint32_t hand) override {
+            return o->webs_.acquire(&line, 2, int32_t(hand), 0, 0, 0);
+        }
+        // 0x132ef51: 0xab5290(webs, line, attach, &p, 0).
+        void WebSetEnd(uint32_t line, uint32_t attach, const Vec3& p) override {
+            o->webs_.farEntity(line, attach, p, false);
+        }
+        void WebSetHand(uint32_t line, uint32_t hand) override { o->webs_.slot(line, int32_t(hand)); }
+        void WebHandChanged(uint32_t line) override { o->webs_.singleHand(line); }
+        void WebTwoHand(uint32_t line) override { o->webs_.twoHands(line); }
+        void WebGrip(uint32_t line, float t) override { o->webs_.grabTime(line, t); }
+    };
+    SwingEngine swingEngine_;
     BeamHostImpl beamHost_;
     HostBeam::State beamState_ = HostBeam::State::None;  // the perch state the zip manager last saw
     enum class BeamNext { None, Jump, Fall, Zip, PointLaunch, Ground };  // the exit the perch state took

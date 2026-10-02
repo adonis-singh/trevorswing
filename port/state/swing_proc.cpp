@@ -190,9 +190,9 @@ void SwingProcOnExit(SwingAnimProc& p, uint8_t nextData94, const SwingProcExitOb
     env.ChestReset();
   }
   float blend = -1.0f;
-  bool audioBlend = false, jump = false;
+  bool releaseLater = false, jump = false;
   if (env.NextIsJump()) {
-    audioBlend = (nextData94 >> 4) & 1;
+    releaseLater = (nextData94 >> 4) & 1;
     jump = true;
     const uint32_t clip = env.AnimClip();
     env.ClipBlend(clip, &blend);
@@ -209,16 +209,16 @@ void SwingProcOnExit(SwingAnimProc& p, uint8_t nextData94, const SwingProcExitOb
     forceReturn = true;
     blend = 0.0f;
   }
-  if (o.audio) {
-    if (audioBlend && p.gripSwap && blend > 0.0f) {
-      env.AudioF5170(p.webLine);
-      env.AudioStop(p.webLine);
-      env.AudioBlend(&p.webLine, blend);
+  if (o.webs) {
+    if (releaseLater && p.gripSwap && blend > 0.0f) {
+      env.WebSlot(p.webLine);
+      env.WebSingleHand(p.webLine);
+      env.WebReleaseAfter(&p.webLine, blend);
     } else {
-      env.AudioStop(p.webLine);
-      if (blend > 0.0f) env.AudioBlend(&p.webLine, blend);
-      else if (forceReturn) env.AudioFade(p.webLine);
-      else env.AudioStart(&p.webLine);
+      env.WebSingleHand(p.webLine);
+      if (blend > 0.0f) env.WebReleaseAfter(&p.webLine, blend);
+      else if (forceReturn) env.WebDelayRelease(p.webLine);
+      else env.WebRelease(&p.webLine);
     }
   }
   if (o.anim) {
