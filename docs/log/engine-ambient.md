@@ -152,3 +152,27 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   them after the post read.
 - Euphoria and this tree share 171 functions: their 31 RAGE entry points are exported; the 11 NM functions this
   tree calls (0x2112cc0 .. 0x211b390, the activation 0x2114060) proposed as their exports.
+
+## 10-02 03:20
+
+- Recapture (gta5, 02:37-02:44) with the serial flags poked in the game (old values: counts 0x20, flags 01).
+  rag_step: 15,033 pages, 38 rounds; translation vs original 0 of 11,582 words; original vs game 148 -> 10.
+  The game stopped answering the poke that restored the flags after the step returned; the capture no longer
+  restores them (the session stops the game after the step).
+- The 10: nine words at 0xb0f8fe4 + 0x100 k are elapsed ticks of the step's profile timers (0x10789f2
+  `mov [rsi+0xe4], eax` after `call 0x12c8a0`, QueryPerformanceCounter): the replay's counter read 0. The tenth,
+  0x13e3edfc, is lane w of a matrix row the articulated body copies from the stack (0x1ca5fa3); its low 16 bits
+  are bits 32-47 of a return address pushed there earlier in the step (0x1ca3710), so 0x0001 with the image at
+  0x140000000 and 0x6fff in the game at 0x6ffff7470000.
+- The counter: ragdoll.spec hooks 0x12c8a0 on the step's thread (`keep step_thread [teb+0x48]` on sim_step,
+  `when [teb+0x48] in step_thread`), gta_held_step records <rec>/run from the release at the entry to the hold at
+  the return, and held_step.h gives the recorded values to both runs in order (Call.counter; --missing reads 0,
+  as the game has not run the call yet). simulatorStep takes a tse::timer::TimerHost.
+- rag_switch: the capture stopped at round 4 on "fault at rva 0x1cbe460, 0 missing pages": pre.bin had two
+  .text pages (0x1cbe000, 0x21e1000), placed read-write without exec. A run continues on the dump's .data for a
+  page it faults in, and the dump's pointers are live; reads through them mapped live .text addresses as heap
+  pages and asked the game for them. The run now stops on a live image address, and the capture raises when the
+  original stops with nothing missing. Recapture queued.
+- Audio clock watch (gta5, 03:09): 0x3fa02a0 is written by 0xa88e00 on the audio thread (< 0xa8895c < 0xa887f0 <
+  0x13871e), u32 ms then float 1.0; variable 0x8be286cd (0x3f508d8) by 0x1e203e3 (< 0x1e17db3 < 0x1e169ce <
+  0x9621ae < 0x957f03), float 0.001 in the high half.
