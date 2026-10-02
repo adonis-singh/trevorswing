@@ -76,7 +76,7 @@ def main():
     dumps = []
     for s in rec["shots"]:
         h, m = int(s["time"][:2]), int(s["time"][2:])
-        r = subprocess.run([str(TCDUMP), str(CACHE)], input=f"{s['weather']} {h} {m} 0 {s['region_weights'][1]} - 0 0 {days} 0\n",
+        r = subprocess.run([str(TCDUMP), str(CACHE)], input=f"{s['weather']} {h} {m} 0 {s['region_weights'][1]} - 0 100000 100000 0 {days} 0\n",
                            capture_output=True, text=True, check=True)
         dumps.append(json.loads(r.stdout.splitlines()[0]))
         dt = abs(days + (h + m / 60) / 24 - s["sky_before_shot"]["time"])

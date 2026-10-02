@@ -236,3 +236,12 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   psnr 27.47 -> 28.92, mae 0.0291 -> 0.0256; 40 better, 7 worse. milehigh 0800 EXTRASUNNY 0.0310 -> 0.0106, mazebank
   0800 EXTRASUNNY 0.0253 -> 0.0119, mazebank 1300 RAIN 0.0225 -> 0.0089. Worst: overview 0800 EXTRASUNNY 0.0366 ->
   0.0408 (uniform +0.01 brighter; 0.0371 with the splits alone). Sheet data/scratch/engine-render/csm_boxmods_sheet.jpg.
+
+## 10-02 live timecycle check
+- Night peek (street 2300 OVERCAST, mazebank 2300 EXTRASUNNY) -> data/gta/tc_live/night.json; csm peek -> day.json.
+- tse_tc_dump input takes cam_x cam_y and region `auto`; world boxes always apply. tc_check part 2 diffs the live
+  frames: 6 shots x 406 vars, 0 differences > 1e-4. Skipped: filmic set (GTA overwrites it, e.g. b/f 0.3 vs 0.29956,
+  exposure_dark 3) and lod_mult_* (fn_1c26750 overrides). The older postfx peek (street 1300/2300, from_south 0800)
+  had light_artificial_int_* = 0.918/0.792/0.416 x1.0, 0.961/0.875/0.769 x0.3 that the csm peek at the same camera
+  does not have: session state, so it is not in tc_live.
+- So the night street lift (GTA top of frame 0.147 grey vs engine 0.106 blue) is not the timecycle frame.

@@ -1,7 +1,8 @@
 // Prints the engine's timecycle frame and shader constants as one JSON line per input line, for the bit-exact
-// comparison with engine/tools/tc_constants.py (engine/tools/tc_check.py).
+// comparison with engine/tools/tc_constants.py and live GTA frames (engine/tools/tc_check.py).
 // Usage: tse_tc_dump <cache_dir> < conditions
-// Input line: <weather> <hh> <mm> <ss> <region 0..1> <next_weather|-> <weather_blend> <cam_z> <days_since_2000> <low_sun 0|1>
+// Input line: <weather> <hh> <mm> <ss> <region 0..1|auto> <next_weather|-> <weather_blend> <cam_x> <cam_y> <cam_z>
+// <days_since_2000> <low_sun 0|1>; region auto is urbanWeight at the camera. World box modifiers apply at the camera.
 #include <cstdio>
 #include <iostream>
 #include <sstream>
@@ -30,16 +31,21 @@ int main(int argc, char** argv) {
     if (argc != 2) tse::fatal("usage: tse_tc_dump <cache_dir> < conditions");
     tse::CacheFile file(std::string(argv[1]) + "/timecycle.tsc");
     tse::Timecycle tc(file);
+    tse::CacheFile world(std::string(argv[1]) + "/world.tsc");
+    auto boxes = world.get<tse::fmt::TcModBox>("tcmods");
     std::string line;
     while (std::getline(std::cin, line)) {
         std::istringstream in(line);
         tse::Conditions c;
-        std::string next;
+        std::string region, next;
+        float camX, camY;
         int lowSun;
-        in >> c.weather >> c.hour >> c.minute >> c.second >> c.region >> next >> c.weatherBlend >> c.camZ >> c.daysSince2000 >> lowSun;
+        in >> c.weather >> c.hour >> c.minute >> c.second >> region >> next >> c.weatherBlend >> camX >> camY >> c.camZ >> c.daysSince2000 >> lowSun;
         if (!in) tse::fatal("bad condition line: " + line);
+        c.region = region == "auto" ? tse::urbanWeight(camX, camY, c.camZ) : std::stof(region);
         c.nextWeather = next == "-" ? "" : next;
         c.lowSun = lowSun != 0;
+        c.boxWeights = tc.boxWeights(boxes, camX, camY, c.camZ, c);
         tse::TimecycleFrame f = tc.update(c);
         tse::LightingConstants L = tse::lightingConstants(tc, f, c);
         const tse::SunMoon& sm = f.sm;

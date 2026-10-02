@@ -152,12 +152,14 @@ timecycle exposure range), vignette off, the cascade boxes (bounding sphere of e
 table, the shadow map resolution, the blend that combines the shadow resolve with GB2.a (multiply).
 
 World box modifiers (step 1 of fn_1c25a80) are applied from the ymap boxes (world.tsc `tcmods`) with fn_cf72c0's box
-setup and fn_cf5db0's weights at the camera (Timecycle::boxWeights). They are outside tc_check (the reference takes
-box strengths by hand). The live timecycle frame at 4 cameras (gta_postfx_peek 10-02) agrees with the weights:
-dir_shadow_distance_multiplier 2.5 only at persp_mazebank_close (buildingTOP 1), water_reflection_far_clip 0 at
-street_level and overview (reducewaterREF 1), reflection_tweak_interior_amb 1.177 at overview (reflection_correct_ambient
-0.823), fog_haze_density 5.154 / 6.865 / 7.0 / 6.9 = lerp(4, 7, ReduceDrawDistanceMAP 0.385 / 0.955 / 1 / 0.966).
-The modifier order is the cache's (the timecycle_mods files'), assumed to be the game's index order.
+setup and fn_cf5db0's weights at the camera (Timecycle::boxWeights). tc_check's second part compares the engine's
+frame at the camera with GTA's live frame (gta_postfx_peek, data/gta/tc_live): 6 shots (milehigh, mazebank, street
+0800 EXTRASUNNY, overview 1300 EXTRASUNNY, street 2300 OVERCAST, mazebank 2300 EXTRASUNNY), 406 variables each,
+0 differences beyond 1e-4 relative (2026-10-02). These cover buildingTOP (dir_shadow_distance_multiplier 2.5),
+reducewaterREF, reflection_correct_ambient, ReduceDrawDistanceMAP at partial weights and lightpolution at night
+(ambient and fog colours, fog_hdr). Not compared: the filmic set, which GTA overwrites in the frame (unused while both
+overrides are 0), and lod_mult levels (fn_1c26750 overrides, applied by the renderer). The modifier order is the
+cache's (the timecycle_mods files'), assumed to be the game's index order.
 
 ## Not reproduced
 
