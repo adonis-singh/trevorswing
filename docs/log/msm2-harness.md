@@ -465,3 +465,13 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   I re-recorded with the full union (1,503 frames, 3.3 GB; TraversalDodge 6, AirDodge 4, DodgeToWall 2).
 - publish() keeps the 3 newest testset.* dirs. airtuning.py's kind 0xa / 9 sources moved to
   data/recordings/airtuning/swing_jump_chain_{0256,1015}. sbs configs that must keep a take pin testset.<MMDD-HHMM>.
+
+## 10-02 21:05 peter_street, peter_ground, quiet in try_lock
+
+- Save peter_street: Peter perched on a construction-fence pole over a Midtown street (peter_tower + slingshot
+  opening, then save_game). Session peter_ground (e358f073): drop to the street, walk, run, stops, 180/90 turns,
+  sprint, standing and running jumps, idle. Row 10's port is abilities' (Idle/Run) and zip-port's (landings).
+- Take 1 (full union, 21 fps): the stick alone keeps Peter perched (lines 2-10 did nothing); RT+forward jumped him
+  off and held RT swung. Fixed: 250 ms RT+forward. Idle, Run, JumpLand each entered once after the swing.
+- msm2.try_lock waits while data/locks/quiet exists unless its first line names the asking owner (perch-issue
+  21:02: a msm2b boot broke its quiet take). heavy.sh and gta.sh wait on any quiet file.
