@@ -141,10 +141,14 @@ static std::string handle(const std::string& line) {
         return buf;
     }
     if (cmd == "hold") {
-        std::string names, memory;
-        if (!(ls >> names)) return "err usage: hold <hook>[,<hook>...] [memory path]";
+        std::string names, memory, word, cond;
+        if (!(ls >> names)) return "err usage: hold <hook>[,<hook>...] [memory path] [if <expr>]";
         ls >> memory;
-        return hook_hold(names, memory);
+        if (memory == "if") memory.clear(), word = "if";
+        else ls >> word;
+        if (word == "if") std::getline(ls, cond);
+        else if (!word.empty()) return "err usage: hold <hook>[,<hook>...] [memory path] [if <expr>]";
+        return hook_hold(names, memory, cond);
     }
     if (cmd == "hold_return") return hook_hold_return();
     if (cmd == "freeze") return hook_freeze();

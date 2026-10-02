@@ -71,7 +71,7 @@ std::vector<Hook*> hooks_snapshot();
 // entry, after its pre dumps, until hook_release; hook_hold returns "ok <seq> <hook>" once that call waits (with
 // memory, the held thread first writes dump_memory there and the reply adds its). A call held at its return goes on
 // (with the frozen threads) only after the hold is set, so the hold gets the very next call.
-std::string hook_hold(const std::string& names, const std::string& memory);
+std::string hook_hold(const std::string& names, const std::string& memory, const std::string& cond);
 // The call held in its entry runs to its return and waits there, after its post dumps, until hook_release.
 std::string hook_hold_return();
 // While a call is held (in its entry or at its return): suspends the process's other threads (all but the held one

@@ -217,6 +217,7 @@ static volatile LONG g_holds;      // ... how many of g_hold are set, 0 when no 
 static Hook* volatile g_held;      // the hook of the waiting call
 static volatile LONG64 g_held_seq;  // seq of the waiting call, 0 when none
 static volatile DWORD g_held_tid;   // its thread
+static std::vector<Term>* volatile g_hold_if;  // hook_hold 'if': only a call where it evaluates at entry, nonzero
 static std::string g_hold_memory;        // hook_hold: the held call's thread writes dump_memory there at its entry
 static std::string g_hold_memory_reply;  // dump_memory's reply
 static std::vector<HANDLE> g_frozen;  // hook_freeze: the process's other threads, suspended until hook_release
@@ -236,6 +237,11 @@ static bool holding(Hook* h) {
     for (LONG i = 0; i < g_holds; i++)
         if (g_hold[i] == h) return true;
     return false;
+}
+
+static bool hold_if_holds(const Ctx& c) {
+    uint64_t v;
+    return !g_hold_if || (eval_expr(*g_hold_if, c, c, &v) && v);
 }
 
 void on_frame_tick(const uint8_t* dt, uint32_t dt_len) {
@@ -353,7 +359,7 @@ extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
     const bool record = active && !(h->sample && seq % h->sample) && take_slot(h);
     bool held = false;
     if (record) rec_call(*h, 0, seq, *c, *c);
-    if (holding(h) && (record || !active)) {
+    if (holding(h) && (record || !active) && hold_if_holds(*c)) {
         held = true;
         g_held = h;
         g_held_tid = GetCurrentThreadId();
@@ -614,7 +620,7 @@ std::vector<Hook*> hooks_snapshot() {
     return v;
 }
 
-std::string hook_hold(const std::string& names, const std::string& memory) {
+std::string hook_hold(const std::string& names, const std::string& memory, const std::string& cond) {
     std::vector<Hook*> hs;
     std::stringstream ss(names);
     for (std::string name; std::getline(ss, name, ',');) {
@@ -626,6 +632,7 @@ std::string hook_hold(const std::string& names, const std::string& memory) {
     }
     if (hs.empty() || hs.size() > 8) return "err hold takes 1 to 8 hooks";
     g_hold_memory = memory;
+    g_hold_if = cond.empty() ? nullptr : parse_expr(cond);
     auto arm = [&] {
         for (size_t i = 0; i < hs.size(); i++) g_hold[i] = hs[i];
         MemoryBarrier();

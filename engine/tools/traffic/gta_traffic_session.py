@@ -5,7 +5,7 @@ waits for the ambient population, records SECONDS of traffic with the pad neutra
 runs one held pass per stimulus: the stimulus (STIMULI: shot, explosion and fire first clear the vehicles within CLEAR m
 of the player, so the population creates vehicles in the calls held next; peds react to the event), CLEAR_WAIT frames,
 then it holds the main thread in the next recorded vehicle population call, then in the next ped population call,
-the next recorded ped AI update and the next vehicle creation (factory 0xed0680), then a job worker in the next
+the next recorded ped AI update of a ped with an event response task tree (REACTING) and the next vehicle creation (factory 0xed0680), then a job worker in the next
 recorded driving controls step (0xf79a50), each of which first writes the game's memory at its entry (the hook's hold
 with a path: dump_memory with every other thread suspended) to <name>/held/<hook>.<seq>.bin, which tse_traffic_replay
 runs the calls on, and lets the game run 5 s after each (GTA stops answering 40-70 s after its main thread stops; a
@@ -65,6 +65,7 @@ def road(ped, x, y, z):
 
 
 STIMULI = {"shot": shot, "explosion": explosion, "fire": fire, "road": road}
+REACTING = "if [[[rcx+0x10a0]+0x370]+0x30]"  # the ped's intelligence +0x370: task trees by priority, +0x30 event response
 
 
 def main(name, seconds, stimuli):
@@ -91,7 +92,7 @@ def main(name, seconds, stimuli):
             STIMULI[kind](ped, x, y, z)
             ctl.send("wait_frames", str(CLEAR_WAIT), timeout=60)
             for hook in ("veh_population", "ped_population", "ped_ai", "veh_create", "veh_controls"):
-                r = ctl.send("hold", hook, str(held / f"{hook}.bin"), timeout=600)
+                r = ctl.send("hold", hook, str(held / f"{hook}.bin"), *([REACTING] if hook == "ped_ai" else []), timeout=600)
                 print("hold", hook, r, flush=True)
                 (held / f"{hook}.bin").rename(held / f"{hook}.{r.split()[1]}.bin")
                 ctl.send("release")
