@@ -230,3 +230,13 @@ It compares the whole mover (0x3d8 bytes) after the call.
   pitch spring velocity, -2.6e-08 vs 0): the camera cut 0x105c0ba runs before the frame's update, and MSM2's cut
   runs the camera-system blend (0x29873f0, 0x35df670) after its snapped update, which moves the matrix the second
   update's mode 2 pitch reads; HostCamera::cut has no blend.
+- 08:55: the jump/fall camera held still in tse_game and GTA (sidebyside rt140: 9.9 m from Trevor at 126, 26 m at
+  410) because MSM2's per-frame jump camera callback 0x12ec730 / 0x12ec760 was not ported. Ported
+  (port/state/jump_camera.cpp; RE in swing-camera.md 5d) with SpringStepV 0x31137f0 and the target offset
+  0x105cee0. state_jump_camera_oracle: 1,000,000 calls, 6,942,492 checks, 0 mismatches; 4 of 6 one-line mutations
+  fail it (the two that pass are a float equality and a length guard under 3e-8). Hosted as
+  AirDriver::cameraCallback before targetFrame; CameraTargetCalls gives the vf36 matrix and cm+0x3e4. tse_game on
+  the sidebyside rt140 session (sbs-20261002-083821 start and pad): camera 2.6-4.9 m from Trevor through jump,
+  fall, swing, release and fall (2.65 m at 130, 3.83 m at 410); sheet data/scratch/camera-port/vf36/sheet_jc2.png.
+  camera_host full test set (main of 06:4x + mine): both passes 0 mismatches except gta_ctrl peter_zip_wings
+  4b8 (the cut blend above) and gta_upcheck swing_kick 6062 (up-check ray hit, open).

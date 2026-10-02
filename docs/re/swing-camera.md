@@ -1042,12 +1042,33 @@ every frame of testset.1002-0256):
   0x142d010 (1: 3).
 - HeroStateWebZipLocal vf21 0x1395370 (4: 1); the swim states 0x13264f0 / 0x1324310 (not part of traversal).
 
+The jump states move A every frame (port/state/jump_camera.cpp, `jump_camera.h`): the driver's vf10 0x12e7c20
+registers vf43 0x12ec730 for StateUpdateCameraCallbackEvent (.data 0xba5b4d0), which 0x10665a0 dispatches
+through 0x29ba890 (at 0x1066641) before 0x1064220 (at 0x1066947). vf43 calls vf44 0x12ec760 (vtable slot +0x160 of
+HeroStateJumpLocal 0x5446e00 and HeroStateFallLocal 0x5454e08), then clears driver +0x372 and +0x39d. vf44 starts
+from the vf36 matrix's translation minus 0x105cee0 (the offset +0x130, turned by that matrix with +0x149), or the
+driver's own matrix +0x208 while +0x39d is set. The floor is (mover pointB.y + 1.1) - cm+0x3e4 while +0x460 is
+set. The ceiling comes from the processor's landing predictor (+0x108: +0x394 ceilUp, +0x39c gap, +0x3a0 gap
+time), reset when it is under 0.75 m above the clamp plane or 40 m below the start. With driver +0x368 clear,
+the point rises with the landing toward the hero, is set (0x1061090 flags 0x19), and +0x368 is set once the
+hero leaves the view (0x2c6e280 over the camera entity's six planes, the hero and his bounding sphere), falls
+2.7 m below the start, or is under the point while falling. JumpOnEnter sets +0x368, so the usual branch is the
+other one: the hero's XZ move this frame (mover +0x2d4 - +0x3c4) and Y move spring toward the target (SpringStep
+-3, -20, 8 on +0x1fc z / y; XZ skipped with +0x372), the XZ part no longer than the hero's move, the height kept
+between capsule height - 2.5 (plus the radius under a low ceiling) and ceiling gap - 2.5, eased by MoveTowards
+and the gap time, at least -|mover +0x440| and the floor. The point goes through 0x1061090 flags 0x19 into
+driver +0x1c0, and +0x1fc into 0xb247100 (the carry the next Fall OnEnter reads). Test: state_jump_camera_oracle
+runs 0x12ec730 from the exe against the port on random drivers, predictors, movers and cameras (1,000,000 calls,
+both branches, view and bounds paths): 0 mismatches over the driver, the 0x1061090 calls and 0xb247100.
+
 On the host: `HostCamera::targetFrame` (before update(), as in 0x10665a0), `targetAt` (0x1061090), `targetEnd`
 (BatchC 0x105a760 keeps the matrix for the next velocity), `targetStateChange` (vf34's target part), `managerBytes`
 (what the hero states write); GtaCameraWorld::targetInputs reads the hero mover image, no platforms. The states
 reach the target through `CameraTargetCalls` (ported.cpp): vf34 before the air (AirDriver::begin), swing, zip,
 sling, ledge crest, point launch, wall run, kick and glide OnEnters; the Jump OnEnter's mode write and 0x1061090,
-the crest CameraHold, the zip's mode 3 and its exit's (ZipCamera::exit) mode 1. Not hosted yet: vf34 at the wall
+the crest CameraHold, the zip's mode 3 and its exit's (ZipCamera::exit) mode 1. The jump callback runs as
+`AirDriver::cameraCallback` in ported.cpp `cameraFrame` before targetFrame, while the hero is in a jump-family
+state (not the air dive, air trick or melee windup). Not hosted yet: vf34 at the wall
 run's and wall crawl's own state changes, the wall run / crawl CameraEnterFlags and CameraPush. Hook ct_update (camera.spec) records the
 update's actor, mover and macro reads for a recorded check.
 

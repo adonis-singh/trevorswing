@@ -301,6 +301,9 @@ public:
     Motion motion(const AirFrame& f);
     // HTM batch update 0x113cf10 after the states of the frame. airborne: the hero is in a state this driver runs.
     void tmUpdate(float dt, double now, uint8_t mover716, bool airborne);
+    // The jump states' camera callback 0x12ec730 (jump_camera.h), from HeroCameraManager::Update before the camera
+    // target update. hero: the actor's position; mover: the MoverStandard image.
+    void cameraCallback(float dt, const Vec3& hero, const uint8_t* mover, CameraTargetCalls& target);
     bool diving() const { return diving_; }
     bool tricking() const { return tricking_; }
     bool overLedge() const { return overLedge_; }

@@ -324,7 +324,8 @@ public:
     virtual cam::HeroCameraTarget& state() = 0;                 // cm+0x80, which the states also write directly
     virtual void stateChange() = 0;                             // HostCamera::targetStateChange
     virtual void at(const msm2::Vec3& p, uint32_t flags) = 0;  // 0x1061090(cm, 0, &p, flags)
-    virtual msm2::Vec3 position() = 0;  // vf36 0x1059a40 out +0x30: the CameraTargetManual matrix's translation
+    virtual msm2::Mat4 matrix() = 0;                            // vf36 0x1059a40: the CameraTargetManual matrix
+    virtual float height() = 0;                                 // cm+0x3e4: FollowController blend.v[1]
     virtual msm2::Vec3 last() = 0;                              // cm+0x1f0
 };
 

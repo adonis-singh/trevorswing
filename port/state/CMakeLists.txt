@@ -2,6 +2,7 @@ target_sources(msm2port PRIVATE release.cpp swing_exit.cpp swing_start.cpp swing
 target_sources(msm2port PRIVATE air_exit.cpp jump_exit.cpp)
 target_sources(msm2port PRIVATE swing_init_vel.cpp swing_onexit.cpp swing_proc.cpp)
 target_sources(msm2port PRIVATE fall_enter.cpp)
+target_sources(msm2port PRIVATE jump_camera.cpp)
 target_sources(msm2port PRIVATE fall_update.cpp fall_frame.cpp)
 target_sources(msm2port PRIVATE air_motion.cpp air_crest.cpp traversal_dodge.cpp transition_jump.cpp air_dodge.cpp jump_dodge.cpp jump_dismount.cpp ledge_vault.cpp pivot_dismount.cpp direction_tag.cpp scaled_ledge.cpp ledge_grab.cpp mount.cpp)
 target_sources(msm2port PRIVATE fall_proc.cpp fall_proc_enter.cpp)

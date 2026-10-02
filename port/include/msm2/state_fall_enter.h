@@ -139,7 +139,7 @@ struct FallDriver {
   Vec3 f1cc;            // +0x1cc 0
   float m1d8[9];        // +0x1d8 identity 3x3
   Vec3 f1fc;            // +0x1fc globals 0xb247100 for dive / air trick types
-  uint8_t pad208[0x248 - 0x208];
+  Mat4 camMatrix;       // +0x208 the camera callback's target matrix while camMatrixOn (0x12ec760)
   float f248;           // +0x248 data +0x74
   float gravity;        // +0x24c data +0x60
   float jumpGravity;    // +0x250 0x12dee40(data)
@@ -203,7 +203,9 @@ struct FallDriver {
   float f388;           // +0x388 max(f380 - mover horizontal speed, 0) / f384
   uint8_t pad38c[0x398 - 0x38c];
   float f398;           // +0x398 global 0xb247134 for dive / air trick types
-  uint8_t pad39c[4];
+  uint8_t pad39c;
+  uint8_t camMatrixOn;  // +0x39d cleared after every camera callback (0x12ec730)
+  uint8_t pad39e[2];
   // HeroStateFallLocal only.
   float diveTime;       // +0x3a0 0; OnExit: tracker dive update 0xf2d500 when > 0.0001
   uint32_t f3a4;        // +0x3a4 0
@@ -227,7 +229,8 @@ static_assert(offsetof(FallDriver, f1c) == 0x1c && offsetof(FallDriver, stateFla
               offsetof(FallDriver, dir) == 0x144 && offsetof(FallDriver, enterVel) == 0x15c &&
               offsetof(FallDriver, f180) == 0x180 && offsetof(FallDriver, f198) == 0x198 &&
               offsetof(FallDriver, f1c0) == 0x1c0 && offsetof(FallDriver, m1d8) == 0x1d8 &&
-              offsetof(FallDriver, f1fc) == 0x1fc && offsetof(FallDriver, f248) == 0x248 &&
+              offsetof(FallDriver, f1fc) == 0x1fc && offsetof(FallDriver, camMatrix) == 0x208 &&
+              offsetof(FallDriver, f248) == 0x248 && offsetof(FallDriver, camMatrixOn) == 0x39d &&
               offsetof(FallDriver, vy) == 0x25c && offsetof(FallDriver, f264) == 0x264 &&
               offsetof(FallDriver, f26c) == 0x26c && offsetof(FallDriver, f274) == 0x274 &&
               offsetof(FallDriver, f27c) == 0x27c && offsetof(FallDriver, f284) == 0x284 &&

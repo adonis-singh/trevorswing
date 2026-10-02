@@ -231,5 +231,7 @@ void HeroCameraTarget_Update(HeroCameraTarget& t, HeroCameraTargetYaw& y, Camera
 // snaps the blender.
 void HeroCameraTarget_At(HeroCameraTarget& t, CameraTargetManual& c, int slot, const Vec3& p, uint32_t flags,
                          const CameraTargetInputs& in, CameraTargetWorld& w);
+// 0x105cee0(cm, &out): the target offset, turned by m (vf36's matrix) with off_local.
+Vec3 HeroCameraTarget_Offset(const HeroCameraTarget& t, const Mat4& m);
 
 }  // namespace msm2::camera

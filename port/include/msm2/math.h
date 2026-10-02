@@ -196,6 +196,8 @@ Vec3 MoveTowardsV(const Vec3& a, const Vec3& b, float rate, float dt);
 float ExpDecay(float cur, float tgt, float c, float dt);
 // 0x3113210 critically-damped style spring (see docs/re/math.md). Updates *vel.
 float SpringStep(float cur, float tgt, float* vel, float c1, float c2, float maxRate, float dt);
+// 0x31137f0: d = tgt-cur; l = Len(d); s = SpringStep(0, l, vel, ...); k = (l != 0) ? s/l : 0; returns k*d + cur.
+Vec3 SpringStepV(const Vec3& cur, const Vec3& tgt, float* vel, float c1, float c2, float maxRate, float dt);
 
 // Easing, t in [0,1]; shape s selects sine (s<1), quadratic (1..2), cubic (2..3), quartic (3..4), quintic (4..5)
 // with linear blends between neighbours (port/math/ease.cpp).

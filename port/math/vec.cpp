@@ -91,6 +91,14 @@ Vec3 MoveTowardsV(const Vec3& a, const Vec3& b, float rate, float dt) {
   return V3(sf(d.x) * k + a.x, sf(d.y) * k + a.y, sf(d.z) * k + a.z);
 }
 
+Vec3 SpringStepV(const Vec3& cur, const Vec3& tgt, float* vel, float c1, float c2, float maxRate, float dt) {
+  Vec3 d = tgt - cur;
+  sf l = Len(d);
+  sf q = sf(SpringStep(0.0f, float(l), vel, c1, c2, maxRate, dt)) / l;
+  sf k = !(l == 0.0f) ? q : sf(0.0f);
+  return V3(k * d.x + cur.x, k * d.y + cur.y, k * d.z + cur.z);
+}
+
 float ExpDecay(float cur, float tgt, float c, float dt) {
   sf f = crt_expf(float(sf(c) * dt));
   return float((sf(1.0f) - f) * tgt + f * cur);

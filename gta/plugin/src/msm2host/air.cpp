@@ -11,6 +11,8 @@
 #include "coords.h"
 #include "msm2/airdive_motion.h"
 #include "msm2/animgraph.h"
+#include "msm2/camera_target.h"
+#include "msm2/jump_camera.h"
 #include "msm2/state_jump_exit.h"
 #include "msm2/tm_update.h"
 #include "msm2/tracker_timers.h"
@@ -318,7 +320,7 @@ public:
     WeaponD8Bytes& WeaponD8() override { return g_.d8; }
     uint32_t FrameValue() override { return __builtin_bit_cast(uint32_t, static_cast<float>(f_.now)); }
     float TrackerF154() override { return f_.terminal; }
-    Vec3 CameraVf36() override { return f_.camTarget->position(); }
+    Vec3 CameraVf36() override { return row(f_.camTarget->matrix(), 3); }
     uint32_t* CameraModes() override { return reinterpret_cast<uint32_t*>(&f_.camTarget->state().src.mode); }
     void Camera1061090(const Vec3& v) override { f_.camTarget->at(v, 0); }
     CameraEnterBytes& CameraBytes() override { return g_.camBytes; }
@@ -1110,6 +1112,39 @@ void AirDriver::tmUpdate(float dt, double now, uint8_t mover716, bool airborne) 
                                  : kStateJump,
                      airborne && !diving_);
     TmUpdate(tm_, dt, static_cast<float>(now), mover716, env);
+}
+
+namespace {
+
+// JumpOnEnter sets driver +0x368 and nothing clears it, so the callback never takes the branch that reads the
+// actor bounds and the camera's view.
+class JumpCameraHost final : public JumpCameraEnv {
+public:
+    JumpCameraHost(const Vec3& hero, CameraTargetCalls& target, Vec3& carry)
+        : hero_(hero), target_(target), carry_(carry), mat_(target.matrix()) {}
+
+    Mat4 CameraTarget() override { return mat_; }
+    Vec3 CameraTargetOffset() override { return msm2::camera::HeroCameraTarget_Offset(target_.state(), mat_); }
+    float CameraHeight() override { return target_.height(); }
+    void CameraAt(const Vec3& p) override { target_.at(p, 0x19); }
+    Vec3 Position() override { return hero_; }
+    const ActorBounds* Bounds() override { unhosted("jump camera: actor bounds (driver +0x368 clear)"); }
+    const ViewPlanes* View() override { unhosted("jump camera: camera view (driver +0x368 clear)"); }
+    Vec3& Carry() override { return carry_; }
+
+private:
+    Vec3 hero_;
+    CameraTargetCalls& target_;
+    Vec3& carry_;
+    Mat4 mat_;
+};
+
+}  // namespace
+
+void AirDriver::cameraCallback(float dt, const Vec3& hero, const uint8_t* mover, CameraTargetCalls& target) {
+    JumpCameraHost env(hero, target, obj_.carry);
+    JumpCamera_Callback(as<FallDriver>(), *reinterpret_cast<const msm2::predict::TrajectoryResult*>(proc_ + 0x108),
+                        *reinterpret_cast<const msm2::mover::MoverStandard*>(mover), dt, env);
 }
 
 AirDriver::Result AirDriver::checkTrick(const AirFrame& f, AirHooks& hooks) {

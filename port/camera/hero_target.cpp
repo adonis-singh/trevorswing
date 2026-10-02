@@ -259,4 +259,12 @@ void HeroCameraTarget_At(HeroCameraTarget& t, CameraTargetManual& c, int slot, c
   if (flags & 0x20) w.blenderSnap();
 }
 
+Vec3 HeroCameraTarget_Offset(const HeroCameraTarget& t, const Mat4& m) {
+  if (!t.off_local) return t.off;
+  const Vec3& o = t.off;
+  return {float((S(o.x) * m.r[0].x + S(o.y) * m.r[1].x) + S(o.z) * m.r[2].x),
+          float((S(o.x) * m.r[0].y + S(o.y) * m.r[1].y) + S(o.z) * m.r[2].y),
+          float((S(o.x) * m.r[0].z + S(o.y) * m.r[1].z) + S(o.z) * m.r[2].z)};
+}
+
 }  // namespace msm2::camera

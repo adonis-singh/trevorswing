@@ -615,6 +615,8 @@ private:
         }
         h.settingsSwing = h.swingState;
         camWorld_.frame(h, camera_);
+        if (h.jumpState && !air_.diving() && !air_.tricking() && !air_.windup())
+            air_.cameraCallback(dt, xyz(moved.r[3]), mover_, camTarget_);
         camera_.targetFrame(dt, camWorld_);
         camera_.update(camSnap_, camWorld_);
         camSnap_ = false;
@@ -1304,7 +1306,8 @@ private:
                                  o->macro());
             o->camera_.targetAt(0, p, flags, o->camWorld_);
         }
-        Vec3 position() override { return xyz(o->camera_.target().mat.r[3]); }
+        Mat4 matrix() override { return o->camera_.target().mat; }
+        float height() override { return o->camera_.controller().blend.v[1]; }
         Vec3 last() override { return o->camera_.targetLastPos(); }
     };
 
