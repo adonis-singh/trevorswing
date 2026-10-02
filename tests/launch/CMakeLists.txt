@@ -57,14 +57,16 @@ add_test(NAME perch_host COMMAND perch_host ${PROJECT_SOURCE_DIR}/data/gta/ledge
 # data/gta/tuning/launch.tpl (gta/plugin/tools/launch_tuning.py) and the hero graph.
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
 add_executable(launch_host launch_host_test.cpp ${TS_HOST}/launch.cpp ${TS_HOST}/camera_shake.cpp ${TS_HOST}/perch.cpp ${TS_HOST}/perks.cpp
-                           ${TS_HOST}/swing_anim_graph.cpp ${TS_HOST}/answers.cpp)
+                           ${TS_HOST}/swing_anim_graph.cpp ${TS_HOST}/answers.cpp ${TS_HOST}/webropes.cpp)
 target_link_libraries(launch_host PRIVATE msm2port tsrec)
 target_include_directories(launch_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 add_test(NAME launch_host COMMAND launch_host ${PROJECT_SOURCE_DIR}/data/gta/ledgepaths/gta_ledgepaths.tslp
                                               ${PROJECT_SOURCE_DIR}/data/gta/tuning/perch.tpt
                                               ${PROJECT_SOURCE_DIR}/data/gta/tuning/launch.tpl
                                               ${PROJECT_SOURCE_DIR}/data/anim/graph
-                                              ${PROJECT_SOURCE_DIR}/data/gta/tuning/camerashake.tcs)
+                                              ${PROJECT_SOURCE_DIR}/data/gta/tuning/camerashake.tcs
+                                              ${PROJECT_SOURCE_DIR}/data/gta/tuning/high_swings.tst
+                                              ${PROJECT_SOURCE_DIR}/data/gta/tuning/webline.tswl)
 
 # Oracle: HeroStateZipToWall processor and driver overrides (port/launch/wall.cpp) and the root motions 0x13a32d0 /
 # 0x13a3a90 (port/launch/proc.cpp) against the originals on random states (needs the game files).

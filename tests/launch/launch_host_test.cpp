@@ -10,12 +10,16 @@
 // pressed from the launch start: the first press sets processor +0x509, which keeps the window from ending
 // before CanLaunch; without a press the window ends on the ledge perch exit, which this host does not take.
 // HostShakes (camerashake.tcs, gta/plugin/tools/camera_shakes.py) runs after each frame on a camera behind the hero.
+// The web lines (vf36) go to a WebRopes (high_swings.tst's HeroSwingConfig, webline.tswl) updated after each frame
+// with both hands at the hero.
 // Checked: no host query throws; every started launch reaches the launch jump within 6 s, with a finite
 // velocity, the hero within 1.5 m of the target point; the mover image holds +0x77c 0xa0 and not +0x154 bit 18 on
 // every launch frame, and after the exit has its OnEnter flags back, reference up (0, 1, 0) and one rider release;
+// every launch holds a web line on some frame and none after the exit, and every drawn rope point is finite;
 // two runs give the same driver, processor and shaken camera bytes. Printed: scenarios, launches started, jumps, the largest hero-to-target distance at the jump, the frames
 // the flight shake rotated the camera.
-// Usage: launch_host <file.tslp> <perch.tpt> <launch.tpl> <data/anim/graph> <camerashake.tcs>
+// Usage: launch_host <file.tslp> <perch.tpt> <launch.tpl> <data/anim/graph> <camerashake.tcs> <high_swings.tst>
+//        <webline.tswl>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -29,6 +33,7 @@
 #include "ledgeworld.h"
 #include "msm2/animgraph.h"
 #include "swing_anim_graph.h"
+#include "webropes.h"
 #include "perch.h"
 #include "perks.h"
 #include "recording.h"
@@ -152,12 +157,12 @@ struct Host final : msm2host::LaunchHost {
 };
 
 struct Stats {
-  uint64_t scenarios = 0, started = 0, jumps = 0, locked = 0, shaken = 0;
+  uint64_t scenarios = 0, started = 0, jumps = 0, locked = 0, shaken = 0, lineFrames = 0, drawnFrames = 0;
   float worst = 0.0f;
 };
 
-Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, const char* shakeTcs,
-          tslp::LedgeWorld& world, std::vector<uint8_t>& out) {
+Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, const char* shakeTcs, const uint8_t* swing,
+          const char* tswl, tslp::LedgeWorld& world, std::vector<uint8_t>& out) {
   const tslp::View& v = world.view();
   msm2host::HostPerch perch(perchTpt, world);
   msm2host::GraphSwingAnim anim(graphDir);
@@ -165,6 +170,7 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
   uint32_t rng[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};
   msm2host::HostShakes shakes(shakeTcs, rng);
   msm2host::HostLaunch launch(launchTpl, world, perch, shakes, anim, perks);
+  msm2host::WebRopes webs(swing, tswl, world);
   ClearWorld cw;
   Stats st;
   uint32_t frame = 1000;
@@ -192,6 +198,7 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
       Vec3 target{};
       Vec3 vel{};  // hero velocity over the last frame (the mover's)
       uint8_t mover[0x780] = {};
+      bool heldLine = false;
       std::memcpy(mover + 0x154, &kMover154, 4);
       std::memcpy(mover + 0x77c, &kMover77c, 4);
       for (int f = 0; f < 200; f++, frame++, now += dt) {
@@ -209,6 +216,8 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
         lf.mover = mover;
         lf.tm = &tm;
         lf.input = input;
+        lf.webs = &webs;
+        Vec3 disp{};
         if (launch.active()) {
           h.press = true;
           if (launch.check(lf, h)) break;
@@ -224,6 +233,7 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
         if (launch.active()) {
           const msm2host::HostLaunch::Motion mo = launch.motion(lf, h, cw);
           hero = add(hero, mo.disp);
+          disp = mo.disp;
           vel = mul(mo.disp, 1.0f / dt);
           if (std::fabs(mo.facing.x) + std::fabs(mo.facing.z) > 1e-4f) fwd = mo.facing;
           if ((mover[0x77c] & 0xa0) != 0xa0 || (mover[0x156] & 4)) {
@@ -238,6 +248,25 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
         perch.update(pf, cw);
         perch.issue(pf, cw);
         if (launch.active()) launch.batchB(lf, cw);
+        if (launch.active() && (launch.processor().Lines[0] || launch.processor().Lines[1])) {
+          heldLine = true;
+          st.lineFrames++;
+        }
+        webs.hero(hero, disp);
+        const msm2host::WebRopes::Hand hand{add(hero, {0.0f, 1.4f, 0.0f}), add(hero, {0.0f, 1.4f, 0.1f}),
+                                           add(hero, {0.0f, 1.39f, 0.0f})};
+        const msm2host::WebRopes::Hand hands[2] = {hand, hand};
+        webs.update(hands, dt);
+        int drawn = 0;
+        webs.forEach([&](const Vec3* pts, uint32_t n) {
+          drawn++;
+          for (uint32_t k = 0; k < n; k++)
+            if (!std::isfinite(pts[k].x) || !std::isfinite(pts[k].y) || !std::isfinite(pts[k].z)) {
+              std::fprintf(stderr, "path %u side %+.0f: rope point not finite\n", i, side);
+              std::abort();
+            }
+        });
+        st.drawnFrames += drawn != 0;
         const Mat4 camera = heroMatrix(cam, fwd);
         Mat4 shaken = camera;
         shakes.update(dt, frame, shaken, 1.0f);
@@ -250,6 +279,12 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
       out.insert(out.end(), db, db + sizeof(ZipToPointLaunchLocal));
       out.insert(out.end(), pb, pb + sizeof(ZipToPointLaunch));
       if (st.started == st.jumps) continue;
+      if (!heldLine || launch.processor().Lines[0] || launch.processor().Lines[1]) {
+        std::fprintf(stderr, "path %u side %+.0f: web lines %s (handles %u %u after the exit)\n", i, side,
+                     heldLine ? "held after the exit" : "never acquired", launch.processor().Lines[0],
+                     launch.processor().Lines[1]);
+        std::abort();
+      }
       if (!h.jumped) {
         std::fprintf(stderr, "path %u side %+.0f: launch started but no jump (phase %#x)\n", i, side,
                      launch.processor().Phase);
@@ -291,22 +326,27 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 6) return 2;
+  if (argc != 8) return 2;
   ts::set_game_mxcsr();
   std::ifstream f(argv[1], std::ios::binary);
   const std::vector<char> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   tslp::LedgeWorld world(file.data());
+  std::ifstream t(argv[6], std::ios::binary);
+  const std::vector<uint8_t> tst((std::istreambuf_iterator<char>(t)), std::istreambuf_iterator<char>());
+  if (tst.size() < 8 + 0x780 + 0x10a0 || std::memcmp(tst.data(), "TSTUNE02", 8) != 0) return 2;
+  const uint8_t* swing = tst.data() + 8 + 0x780;  // HeroSwingConfig, after the magic and the tracker
   std::vector<uint8_t> a, b;
-  const Stats st = run(argv[2], argv[3], argv[4], argv[5], world, a);
-  run(argv[2], argv[3], argv[4], argv[5], world, b);
+  const Stats st = run(argv[2], argv[3], argv[4], argv[5], swing, argv[7], world, a);
+  run(argv[2], argv[3], argv[4], argv[5], swing, argv[7], world, b);
   if (a != b) {
     std::fprintf(stderr, "two runs differ\n");
     std::abort();
   }
   std::printf("launch_host: %llu scenarios, %llu launches started, %llu jumps (%llu took ability lock 0x25 and "
-              "released it), hero at most %.3f m from the target at the jump, %llu frames shaken, state bytes equal "
-              "over two runs\n",
+              "released it), hero at most %.3f m from the target at the jump, %llu frames shaken, %llu launch frames "
+              "holding web lines, %llu frames drawing ropes, state bytes equal over two runs\n",
               (unsigned long long)st.scenarios, (unsigned long long)st.started, (unsigned long long)st.jumps,
-              (unsigned long long)st.locked, st.worst, (unsigned long long)st.shaken);
+              (unsigned long long)st.locked, st.worst, (unsigned long long)st.shaken,
+              (unsigned long long)st.lineFrames, (unsigned long long)st.drawnFrames);
   return 0;
 }

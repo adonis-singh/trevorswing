@@ -46,6 +46,7 @@ class HostPerch;
 class HostShakes;
 class PerkSet;
 class SwingAnim;
+class WebRopes;
 
 // What the launch reads from the hero, the input and the HeroTransitionManager this frame.
 struct LaunchFrame {
@@ -70,6 +71,7 @@ struct LaunchFrame {
     // Input object +0xba80, 0x320 bytes: the button prompt slots the transition reads (slots 4 and 0xe hold the
     // id of the target they prompt for).
     const uint8_t* input;
+    WebRopes* webs;  // the hero's rope manager [cache+0x2e8], for the launch's web lines (vf36 0x139cf50)
 };
 
 // The host side the launch calls back into: the hero's input, the tracker and the transitions out. A transition

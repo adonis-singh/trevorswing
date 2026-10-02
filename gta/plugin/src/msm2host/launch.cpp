@@ -25,6 +25,7 @@
 #include "perks.h"
 #include "ported.h"
 #include "swing_anim_graph.h"
+#include "webropes.h"
 
 namespace msm2host {
 
@@ -455,8 +456,8 @@ struct HostLaunch::Impl {
     };
 
     // ---- processor OnExit ----------------------------------------------------------------------------------
-    // WebLines: no hero rope manager [cache+0x2e8] on the host yet (webline's host RopeManager), so only the
-    // timers move.
+    // WebLines on the hero's WebRopes. The far end is the target's LedgePath entity (or its point when the
+    // entity is 0 or not a LedgePath).
     struct WebQ final : L::WebLineEngine {
         Impl& m;
         explicit WebQ(Impl& i) : m(i) {}
@@ -464,12 +465,16 @@ struct HostLaunch::Impl {
         void ReserveSpace(uint32_t handle, const Vec3&) override {
             if (handle != 0) unreachable("ManualSpaceReservation 0xb262970");
         }
-        bool Ropes() override { return false; }  // STAND-IN: no hero rope manager
-        uint64_t RopeAsset(uint64_t) override { unreachable("hero rope manager"); }
-        void Acquire(uint32_t*, int32_t, int32_t, uint64_t) override { unreachable("hero rope manager"); }
-        void SetFarEntity(uint32_t, uint32_t, const Vec3&) override { unreachable("hero rope manager"); }
-        void ReleaseHandle(uint32_t*) override { unreachable("hero rope manager"); }
-        void ReleaseDelayed() override { unreachable("hero rope manager"); }
+        bool Ropes() override { return true; }
+        // STAND-IN until the RopeConfig assets are in the tuning (launch.spec lw_acquire records them): 0, kind 3's
+        // HeroSwingConfig +0x448, as MSM2 takes when 0x3093c20 finds no loaded asset.
+        uint64_t RopeAsset(uint64_t) override { return 0; }
+        void Acquire(uint32_t* h, int32_t kind, int32_t slot, uint64_t cfg) override {
+            m.f->webs->acquire(h, kind, slot, cfg, 0, 0);
+        }
+        void SetFarEntity(uint32_t h, uint32_t entity, const Vec3& p) override { m.f->webs->farEntity(h, entity, p, false); }
+        void ReleaseHandle(uint32_t* h) override { m.f->webs->release(h, false, false); }
+        void ReleaseDelayed() override { m.f->webs->releaseDelayed(); }
     };
 
     struct ProcExitQ final : L::ProcExitEngine {
