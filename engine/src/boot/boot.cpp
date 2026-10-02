@@ -36,7 +36,9 @@ std::vector<Thread> gThreads;
 
 uint64_t hostCounter() { return gTimer->counter(); }
 uint64_t hostFrequency() { return gFrequency; }
-uint32_t hostTimeGetTime() { return static_cast<uint32_t>(gTimer->counter() * 1000 / gFrequency); }
+// timeGetTime counts from Windows' start, so it is never 0 (0x145ad0 waits for a nonzero value to seed its random)
+constexpr uint32_t kUptimeMs = 3600000;
+uint32_t hostTimeGetTime() { return kUptimeMs + static_cast<uint32_t>(gTimer->counter() * 1000 / gFrequency); }
 
 // 0x149060, whose first 28 bytes the dump lost to two jump stubs, rebuilt from its tail and from 0x155390: the
 // config's pool sizes are an atMap<u32 hash, u32 size> at +8 (buckets, u16 slot count at +0x10, bucket hash % slots).
@@ -153,9 +155,33 @@ void hostSystemInfo(uint64_t p) {
     wr<uint32_t>(p + 0x24, 8664);
     wr<uint32_t>(p + 0x28, 0x10000);
 }
-
-// Files, read-only: GTA's working directory is the importer's files/ directory (engine/importer/Files.cs), and every
-// path GTA opens must be relative to it. Error codes are Win32's (GetLastError).
+// MEMORYSTATUSEX: physical memory of the machine the recordings come from (0x138c40 caches the total)
+uint64_t hostGlobalMemoryStatusEx(uint64_t p) {
+    constexpr uint64_t kPhysical = 0xf99449000ull, kVirtual = 0x7ffffffe0000ull;
+    wr<uint32_t>(p + 0x04, 0);
+    wr<uint64_t>(p + 0x08, kPhysical);
+    wr<uint64_t>(p + 0x10, kPhysical);
+    wr<uint64_t>(p + 0x18, kPhysical);
+    wr<uint64_t>(p + 0x20, kPhysical);
+    wr<uint64_t>(p + 0x28, kVirtual);
+    wr<uint64_t>(p + 0x30, kVirtual);
+    wr<uint64_t>(p + 0x38, 0);
+    return 1;
+}
+// OSVERSIONINFOA of Windows 10 22H2 (GTA's manifest declares Windows 10, so it is not shown 6.2)
+uint64_t hostGetVersionEx(uint64_t p) {
+    wr<uint32_t>(p + 0x04, 10);
+    wr<uint32_t>(p + 0x08, 0);
+    wr<uint32_t>(p + 0x0c, 19045);
+    wr<uint32_t>(p + 0x10, 2);
+    wr<uint8_t>(p + 0x14, 0);
+    return 1;
+}
+// Files, read-only: GTA's working directory is the importer's files/ directory (engine/importer/Files.cs), named
+// kGameDir in Win32 paths, and the local AppData folder is its appdata/ (empty: a fresh install); every path GTA
+// opens must be inside one of them. Error codes are Win32's (GetLastError).
+constexpr char kGameDir[] = "C:\\GTAV\\";
+constexpr char kLocalAppData[] = "C:\\Users\\tse\\AppData\\Local";
 std::filesystem::path gFilesRoot;
 std::map<uint64_t, std::FILE*> gFiles;
 uint32_t gLastError = 0;
@@ -163,16 +189,47 @@ constexpr uint64_t kInvalidHandle = ~0ull;
 constexpr uint32_t kFileNotFound = 2, kInvalidFileAttributes = 0xffffffff, kAttributeNormal = 0x80,
                    kAttributeDirectory = 0x10, kGenericWrite = 0x40000000, kOpenExisting = 3;
 
-std::filesystem::path hostPath(uint64_t wide) {
-    std::string p;
+std::string wideString(uint64_t wide) {
+    std::string s;
     for (uint64_t k = 0;; ++k) {
         const uint16_t c = rd<uint16_t>(wide + 2 * k);
-        if (!c) break;
+        if (!c) return s;
         if (c > 0x7f) fatal("boot: non-ASCII path");
-        p.push_back(c == '\\' ? '/' : static_cast<char>(c));
+        s.push_back(static_cast<char>(c));
     }
-    if (p.empty() || p[0] == '/' || p.find(':') != std::string::npos) fatal("boot: path outside the files directory: " + p);
+}
+std::filesystem::path hostPath(uint64_t wide) {
+    std::string p = wideString(wide);
+    if (p.rfind(kGameDir, 0) == 0) p.erase(0, sizeof kGameDir - 1);
+    if (p.rfind(kLocalAppData, 0) == 0) p = "appdata" + p.substr(sizeof kLocalAppData - 1);
+    for (char& c : p)
+        if (c == '\\') c = '/';
+    if (p.empty() || p[0] == '/' || p.find(':') != std::string::npos || p.find("..") != std::string::npos)
+        fatal("boot: path outside the files directory: " + p);
     return gFilesRoot / p;
+}
+// SHGetFolderPathW(window, CSIDL_LOCAL_APPDATA, token, flags, [rsp+0x20] path)
+uint32_t hostShGetFolderPath(uint64_t csidl, uint64_t rsp) {
+    if (csidl != 0x1c) fatal("boot: SHGetFolderPathW of another folder than local AppData");
+    const uint64_t out = rd<uint64_t>(rsp + 0x20);
+    for (size_t k = 0; k < sizeof kLocalAppData; ++k) wr<uint16_t>(out + 2 * k, kLocalAppData[k]);
+    return 0;
+}
+// GetFullPathNameW(name, size, buffer, filePart): a relative name is under kGameDir; '/' becomes '\\'
+uint32_t hostGetFullPathName(uint64_t name, uint32_t size, uint64_t buffer, uint64_t filePart) {
+    std::string p = wideString(name);
+    for (char& c : p)
+        if (c == '/') c = '\\';
+    if (p.empty() || p[0] == '\\') fatal("boot: GetFullPathNameW of a rooted name: " + p);
+    if (p.find(':') == std::string::npos) p = kGameDir + p;
+    if (p.find("\\.") != std::string::npos) fatal("boot: GetFullPathNameW with dot segments: " + p);
+    if (p.size() + 1 > size) return static_cast<uint32_t>(p.size() + 1);
+    for (size_t k = 0; k <= p.size(); ++k) wr<uint16_t>(buffer + 2 * k, k < p.size() ? p[k] : 0);
+    if (filePart) {
+        const size_t slash = p.rfind('\\');
+        wr<uint64_t>(filePart, slash + 1 == p.size() ? 0 : buffer + 2 * (slash + 1));
+    }
+    return static_cast<uint32_t>(p.size());
 }
 std::FILE* fileOf(uint64_t h) {
     const auto it = gFiles.find(h);
@@ -324,6 +381,34 @@ uint64_t hostMemchr(uint64_t p, uint64_t c, uint64_t n) {
         if (rd<uint8_t>(p + k) == static_cast<uint8_t>(c)) return p + k;
     return 0;
 }
+// strtok(s, delimiters) on GTA's memory, with the CRT's one saved position
+uint64_t hostStrtok(uint64_t s, uint64_t delimiters) {
+    static uint64_t next = 0;
+    const std::string d = readString(delimiters);
+    uint64_t p = s ? s : next;
+    if (!p) return 0;
+    while (rd<uint8_t>(p) && d.find(static_cast<char>(rd<uint8_t>(p))) != std::string::npos) ++p;
+    if (!rd<uint8_t>(p)) {
+        next = 0;
+        return 0;
+    }
+    uint64_t e = p;
+    while (rd<uint8_t>(e) && d.find(static_cast<char>(rd<uint8_t>(e))) == std::string::npos) ++e;
+    if (rd<uint8_t>(e)) {
+        wr<uint8_t>(e, 0);
+        next = e + 1;
+    } else {
+        next = 0;
+    }
+    return p;
+}
+// LoadLibraryA: the engine has no Direct3D; 0x1ecd390 skips its adapter query without D3D12.DLL and DXGI.DLL
+uint64_t hostLoadLibraryA(uint64_t name) {
+    const std::string n = readString(name);
+    if (n != "D3D12.DLL" && n != "DXGI.DLL") fatal("boot: LoadLibraryA " + n);
+    gLastError = 126;
+    return 0;
+}
 uint64_t hostIsspace(uint64_t c) { return c == ' ' || (c >= '\t' && c <= '\r') ? 8 : 0; }
 uint64_t hostAtoi(uint64_t s) { return result(std::atoi(readString(s).c_str())); }
 uint64_t hostStrtoul(uint64_t s, uint64_t end, uint64_t base) {
@@ -332,6 +417,20 @@ uint64_t hostStrtoul(uint64_t s, uint64_t end, uint64_t base) {
     const unsigned long v = std::strtoul(a.c_str(), &e, static_cast<int>(base));
     if (end) wr<uint64_t>(end, s + static_cast<uint64_t>(e - a.c_str()));
     return static_cast<uint32_t>(v);
+}
+uint64_t hostStrtoui64(uint64_t s, uint64_t end, uint64_t base) {
+    const std::string a = readString(s);
+    char* e = nullptr;
+    const unsigned long long v = std::strtoull(a.c_str(), &e, static_cast<int>(base));
+    if (end) wr<uint64_t>(end, s + static_cast<uint64_t>(e - a.c_str()));
+    return v;
+}
+double hostStrtod(uint64_t s, uint64_t end) {
+    const std::string a = readString(s);
+    char* e = nullptr;
+    const double v = std::strtod(a.c_str(), &e);
+    if (end) wr<uint64_t>(end, s + static_cast<uint64_t>(e - a.c_str()));
+    return v;
 }
 uint64_t hostWcslen(uint64_t s) { return wideLength(s); }
 
@@ -392,6 +491,21 @@ uint64_t hostMultiByteToWideChar(uint64_t, uint64_t, uint64_t s, uint64_t bytes,
     }
     return n;
 }
+// WideCharToMultiByte(codePage, flags, s, chars, [rsp+0x20] out, [rsp+0x28] outSize, defaultChar, usedDefault)
+uint64_t hostWideCharToMultiByte(uint64_t s, uint64_t chars, uint64_t rsp) {
+    const uint64_t out = rd<uint64_t>(rsp + 0x20);
+    const int32_t outSize = rd<int32_t>(rsp + 0x28);
+    const int32_t inSize = static_cast<int32_t>(chars);
+    const uint64_t n = inSize < 0 ? wideString(s).size() + 1 : static_cast<uint64_t>(inSize);
+    if (outSize == 0) return n;
+    if (n > static_cast<uint64_t>(outSize)) fatal("boot: WideCharToMultiByte buffer too small");
+    for (uint64_t k = 0; k < n; ++k) {
+        const uint16_t c = rd<uint16_t>(s + 2 * k);
+        if (c >= 0x80) fatal("boot: WideCharToMultiByte of a non-ASCII string");
+        wr<uint8_t>(out + k, static_cast<uint8_t>(c));
+    }
+    return n;
+}
 
 // __stdio_common_vsprintf(options, buffer, count, format, locale, va_list): the MSVC va_list is consecutive 8-byte
 // slots (doubles for %f / %g / %e)
@@ -447,6 +561,19 @@ uint64_t hostVsprintf(uint64_t, uint64_t buffer, uint64_t count, uint64_t format
     return out.size();
 }
 
+uint64_t hostStrcat(uint64_t d, uint64_t s) {
+    uint64_t at = d;
+    while (rd<uint8_t>(at)) ++at;
+    for (uint64_t k = 0;; ++k) {
+        const uint8_t c = rd<uint8_t>(s + k);
+        wr<uint8_t>(at + k, c);
+        if (!c) return d;
+    }
+}
+uint64_t hostStrspn(uint64_t s, uint64_t accept) {
+    const std::string a = readString(s), b = readString(accept);
+    return std::strspn(a.c_str(), b.c_str());
+}
 uint64_t hostStrncat(uint64_t d, uint64_t s, uint64_t n) {
     uint64_t at = d;
     while (rd<uint8_t>(at)) ++at;
@@ -460,7 +587,7 @@ uint64_t hostStrncat(uint64_t d, uint64_t s, uint64_t n) {
 }
 
 // GTA's static initializers run, from the table 0x28386f0 slot 3 on: through 0x5198f0 (the relative devices)
-constexpr int kStaticInits = 1022;
+constexpr int kStaticInits = 1171;  // GTA's initializers: table slots 3..1173 (then nulls and the CRT's)
 
 // GTA's stack for the translated code: the entry rsp is the return address slot, with GTA's shadow space above it
 alignas(16) uint8_t gStack[1 << 20];
@@ -480,17 +607,7 @@ void boot(const std::string& files, timer::TimerHost& timer, uint64_t frequency)
     gTlsBlock[0x638] = 1;
     using namespace f10460e0;
     for (int k = 0; k < kStaticInits; ++k) liftedCall(stackTop(), liftCode(rd<uint64_t>(G(0x28386f0) + 8ull * (3 + k))));
-    // 0x4f72f0: the relative device 0x3dd4318 on "common/", read-only, over the local device, mounted as common:/
-    static const char kCommon[] = "common/", kCommonMount[] = "common:/";
-    liftedRelativeInit(stackTop(), reinterpret_cast<const void*>(G(0x3dd4318)), kCommon, 1, nullptr, 0);
-    if (!liftedMountAs(stackTop(), reinterpret_cast<const void*>(G(0x3dd4318)), kCommonMount)) fatal("boot: mount common:/");
-    // 0x509bf0: the config object (0x20 bytes, vtable 0x25ef878) is [0x2e96fb0] before it loads
-    const uint64_t config = hostAlloc(0x20, 16);
-    liftedConfigConstruct(stackTop(), reinterpret_cast<const void*>(config));
-    wr<uint64_t>(config, G(0x25ef878));
-    wr<uint64_t>(G(0x2e96fb0), config);
-    static const char kGameConfig[] = "common:/data/gameconfig.xml";
-    liftedConfigLoad(stackTop(), reinterpret_cast<const void*>(config), kGameConfig);
+    liftedGameInit(stackTop(), nullptr);
     liftedPhysicsInit(stackTop());
     gTimer = nullptr;
 }

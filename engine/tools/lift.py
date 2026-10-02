@@ -4,8 +4,8 @@
   python3 engine/tools/lift.py <rva> <c++ name> <signature> [--call RVA=STMT ...] [--icall SLOT_RVA=STMT ...]
       [--global RVA=EXPR ...] [--site CALL_OR_JMP_INSN_RVA=STMT|@RVA,... ...] [--follow] [--check] [--open-sites] [--gs EXPR]
       [--stack BYTES | --rsp-arg] [--probe FUNC_RVA ...] [--executed FILE ...] [--qsort CMP_RVA ...]
-      [--entry RVA=NAME=SIGNATURE ...] [--vtables-global] [--rdata-global] [--taken RVA ...] [--export RVA ...]
-      [--root RVA ...] [--call-entry NAME] [--extern RVA ...] > out.inc
+      [--entry RVA=NAME=SIGNATURE ...] [--vtables-global] [--rdata-global] [--taken RVA ...] [--stop INSN ...]
+      [--export RVA ...] [--root RVA ...] [--call-entry NAME] [--extern RVA ...] > out.inc
 
 Every instruction reachable from the entry through jumps (so chunks the obfuscation scattered and chained with jmp,
 and its fake return / fake jump patterns, see function_insns) becomes one statement over a register file
@@ -48,6 +48,8 @@ into objects; its first function may be a leaf without .pdata) is the game's add
 --rdata-global: every .rdata address is the game's address G(rva) in the mapped player's exe (tse/gta_image.h), for
 trees whose static initializers store .rdata addresses next to the exe's own. An access to a range written at run time
 (RDATA_RUNTIME) does not translate.
+--stop INSN: the function returns at the instruction INSN (not run, nor what only it reaches), for an entry run up to
+a point; the frame is not popped, so its caller's rsp is not restored.
 --taken RVA: a function (a .pdata entry or a leaf outside every .pdata range) whose address the function at RVA
 takes with lea is lifted too, for liftDispatch (a function table RVA fills). liftDispatch runs a --call target's
 statement.
@@ -379,7 +381,7 @@ def jump_table(im, seen, jmp, dispatch):
     return mov.address - BASE, mm.index, cases, [add] + between + [jmp], between
 
 
-def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=False, dispatch=None):
+def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=False, dispatch=None, stops=()):
     """The function's instructions in address order: everything reachable from rva through jumps, so chunks that
     the obfuscation scattered and chained with jmp belong to the function. Returns (insns, pseudo, tails):
     pseudo maps the first instruction of a disguised transfer to ("ret",) for the fake return
@@ -399,6 +401,9 @@ def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=Fal
         while a not in seen:
             i = at(a)
             seen[a] = i
+            if a in stops:
+                pseudo[a] = ("ret",)
+                break
             if i.mnemonic == "lea" and i.op_str == "rsp, [rsp + 8]":
                 j = at(a + i.size)
                 if j.mnemonic == "jmp" and j.op_str == "qword ptr [rsp - 8]":
@@ -484,7 +489,7 @@ class Lifter:
         self.entry = rva
         self.insns, self.pseudo, self.skip, self.tails = function_insns(self.im, self.md, rva, prog.sites,
                                                                         prog.executed, set(prog.calls) | prog.externs,
-                                                                        prog.open_sites, prog.dispatch)
+                                                                        prog.open_sites, prog.dispatch, prog.stops)
         self.calls, self.icalls, self.globals, self.sites = prog.calls, prog.icalls, prog.globals, prog.sites
         self.out = []
         self.probe = rva in prog.probes
@@ -789,6 +794,10 @@ class Lifter:
             d, s = ops
             E(f"{self.xreg(d)} = simd::cvtpd_ps(simd::castps_pd({self.xsrc128(i, s)}));")
             return
+        if m == "cvttpd2dq":
+            d, s = ops
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::cvttpd_epi32(simd::castps_pd({self.xsrc128(i, s)})));")
+            return
         packed = {"mulps": "simd::mul_ps", "addps": "simd::add_ps", "subps": "simd::sub_ps", "xorps": "simd::xor_ps",
                   "andps": "simd::and_ps", "orps": "simd::or_ps", "andnps": "simd::andnot_ps", "divps": "simd::div_ps",
                   "minps": "simd::min_ps", "maxps": "simd::max_ps", "pxor": "simd::xor_ps", "cmpltps": "simd::cmplt_ps",
@@ -822,12 +831,13 @@ class Lifter:
                 "punpcklqdq": "simd::unpacklo_epi64", "punpckhqdq": "simd::unpackhi_epi64",
                 "punpcklbw": "simd::unpacklo_epi8", "punpckhbw": "simd::unpackhi_epi8",
                 "punpcklwd": "simd::unpacklo_epi16", "punpckhwd": "simd::unpackhi_epi16", "paddw": "simd::add_epi16",
+                "paddb": "simd::add_epi8", "psubb": "simd::sub_epi8",
                 "psubw": "simd::sub_epi16", "paddq": "simd::add_epi64", "psubq": "simd::sub_epi64",
                 "pcmpeqw": "simd::cmpeq_epi16", "pcmpgtw": "simd::cmpgt_epi16", "pmulld": "simd::mullo_epi32",
                 "pmuludq": "simd::mul_epu32", "pminsd": "simd::min_epi32", "pmaxsd": "simd::max_epi32",
                 "pminud": "simd::min_epu32", "pmaxud": "simd::max_epu32", "pminsw": "simd::min_epi16",
                 "pmaxsw": "simd::max_epi16",
-                "pminuw": "simd::min_epu16", "pmaxuw": "simd::max_epu16", "pcmpeqq": "simd::cmpeq_epi64",
+                "pminuw": "simd::min_epu16", "pmaxuw": "simd::max_epu16", "pmaxub": "simd::max_epu8", "pcmpeqq": "simd::cmpeq_epi64",
                 "packssdw": "simd::packs_epi32", "packsswb": "simd::packs_epi16", "packuswb": "simd::packus_epi16",
                 "packusdw": "simd::packus_epi32", "pcmpeqb": "simd::cmpeq_epi8", "pcmpgtb": "simd::cmpgt_epi8",
                 "pshufb": "simd::shuffle_epi8", "pmaddwd": "simd::madd_epi16", "psadbw": "simd::sad_epu8",
@@ -1326,7 +1336,7 @@ class Lifter:
                     E(st + " goto Lret;")
                 return
             if rva in self.tails and ops[0].type == x86.X86_OP_MEM and ops[0].mem.base == x86.X86_REG_RIP:
-                E(self.icall(i.address + i.size + ops[0].mem.disp - BASE, rva) + " goto Lret;")
+                E(self.icall(i.address + i.size + ops[0].mem.disp - BASE, rva, tail=True) + " goto Lret;")
                 return
             if rva in self.tails and ops[0].type != x86.X86_OP_IMM:
                 target = (f"rd<uint64_t>({self.addr(i, ops[0])})" if ops[0].type == x86.X86_OP_MEM
@@ -1438,11 +1448,25 @@ class Lifter:
         self.one(legacy)
         E(f"{self.xreg(d)} = vt; }}")
 
-    def icall(self, slot, rva):
-        """Call through an import slot: its --icall statement, or the engine's copy of the Wine ucrtbase function."""
+    def icall(self, slot, rva, tail=False):
+        """Call through an import slot: its --icall statement, or the engine's copy of the Wine ucrtbase function.
+        With --open-sites a function pointer in .data is called through liftDispatch."""
         if slot in self.icalls:
             return self.icalls[slot]
         name = imports().get(slot)
+        if name is None and self.im.section_of(slot) == ".00cfg":
+            # Control Flow Guard: the check pointer is a ret, the dispatch pointer a jmp rax
+            t = (self.im.u64(slot) - BASE) % 2**64
+            j = next(self.md.disasm(self.im.bytes(t, 16), BASE + t))
+            if j.mnemonic == "ret":
+                return "(void)0;"
+            if j.mnemonic == "jmp" and j.op_str == "rax" and self.prog.open_sites:
+                return (f"liftDispatch(c, {rva:#x}, liftCode(g[0]));" if tail
+                        else f"{{ uint64_t t = liftCode(g[0]); g[4] -= 8; liftDispatch(c, {rva:#x}, t); g[4] += 8; }}")
+        if name is None and self.prog.open_sites and self.im.section_of(slot) == ".data":
+            t = f"liftCode(rd<uint64_t>(G({slot:#x}ull)))"
+            return (f"liftDispatch(c, {rva:#x}, {t});" if tail
+                    else f"{{ uint64_t t = {t}; g[4] -= 8; liftDispatch(c, {rva:#x}, t); g[4] += 8; }}")
         if name == "qsort":
             if not self.prog.qsort_cmps:
                 raise SystemExit(f"qsort at 0x{rva:x} has no --qsort comparator")
@@ -1505,7 +1529,7 @@ def main():
             prog.executed = (prog.executed or set()) | {int(x, 16) for x in open(args[k + 1]).read().split()}
             k += 2
             continue
-        if flag in ("--export", "--extern", "--root", "--taken"):
+        if flag in ("--export", "--extern", "--root", "--taken", "--stop"):
             getattr(prog, flag[2:] + "s").add(int(args[k + 1], 16))
             k += 2
             continue
@@ -1679,6 +1703,7 @@ class Program:
         self.vtables_global = False  # --vtables-global: lea of a .rdata vtable is the game's address G(rva)
         self.rdata_global = False  # --rdata-global: every .rdata address is the game's address G(rva)
         self.takens = set()  # --taken: function rvas whose lea of a function's address lifts that function too
+        self.stops = set()  # --stop: instruction rvas where the function returns
         self.check = False  # --check: report every function that does not translate, then fail
         self.caller, self.current = {}, None
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Regenerates engine/src/boot/boot.inc, translated whole by engine/tools/lift.py: the GTA boot steps tse_game runs
-# (engine/src/boot/boot.h): the static initializers, the common:/ relative device (0x109b20, 0x109d80), the game config
-# (constructor 0x155e10, load 0x1554d0), CPhysics init 0x10460e0 and the simulator's add-object 0x107f1b0. The
-# statements call engine/src/boot/boot.cpp. One thread: locks are no-ops, the job counts are 0.
+# (engine/src/boot/boot.h): the static initializers, GTA's init 0x509bf0 up to the cut below, CPhysics init
+# 0x10460e0 and the simulator's add-object 0x107f1b0. The statements call engine/src/boot/boot.cpp. One thread:
+# locks are no-ops, the job counts are 0.
 # Usage: lift_boot.sh (regenerate) | lift_boot.sh check (what in the tree does not translate)
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
@@ -15,7 +15,8 @@ host=(
   --call '1381b0=(void)0;' --call '12c140=(void)0;' --call '141bc0=g[0]=0;'
   --icall '51227f4=g[0]=hostStricmp(g[1],g[2]);'
   --icall '512130c=g[0]=hostHandle();' --icall '5121324=g[0]=hostHandle();' --icall '5121784=g[0]=0;'
-  --icall '51212d4=g[0]=hostCloseHandle(g[1]);' --icall '5121654=g[0]=1;' --icall '5121374=(void)0;' --icall '51215ac=(void)0;'
+  --icall '51212d4=g[0]=hostCloseHandle(g[1]);' --icall '5121654=g[0]=1;' --icall '5121374=(void)0;'
+  --icall '51215ac=(void)0;'
   --icall '512157c=g[0]=1;' --icall '5121354=(void)0;'
   --icall '512292c=g[0]=static_cast<uint32_t>(crtRand());' --icall '5121f0c=g[0]=hostTimeGetTime();'
   --icall '512162c=wr<uint64_t>(g[1], hostCounter()); g[0] = 1;'
@@ -25,16 +26,26 @@ host=(
   --icall '512288c=g[0]=hostStrncmp(g[1],g[2],g[8]);' --icall '51223dc=g[0]=hostStrrchr(g[1],g[2]);'
   --icall '5122844=g[0]=hostIsspace(g[1]);' --icall '5122784=g[0]=hostAtoi(g[1]);'
   --icall '5122904=g[0]=hostWcsncpyS(g[1],g[2],g[8],g[9]);' --icall '51228f4=g[0]=hostWcsncatS(g[1],g[2],g[8],g[9]);'
-  --icall '512276c=g[0]=hostItowS(g[1],g[2],g[8],g[9]);' --icall '51215f4=g[0]=hostMultiByteToWideChar(g[1],g[2],g[8],g[9],g[4]);'
-  --icall '512244c=g[0]=hostVsprintf(g[1],g[2],g[8],g[9],g[4]);' --icall '512245c=__builtin_trap();' --icall '512171c=(void)0;'
-  --icall '5121c3c=__builtin_trap();' --icall '5121334=g[0]=hostCreateThread(g[8],g[9],g[4]);' --icall '481fb40=__builtin_trap();'
-  --icall '51216fc=g[0]=1;' --icall '512145c=__builtin_trap();' --icall '512282c=__builtin_trap();'
-  --icall '512148c=if (g[1]) __builtin_trap(); g[0]=G(0);' --icall '51217a4=__builtin_trap();' --icall '51228ec=g[0]=hostWcslen(g[1]);'
+  --icall '512276c=g[0]=hostItowS(g[1],g[2],g[8],g[9]);'
+  --icall '51215f4=g[0]=hostMultiByteToWideChar(g[1],g[2],g[8],g[9],g[4]);'
+  --icall '512244c=g[0]=hostVsprintf(g[1],g[2],g[8],g[9],g[4]);' --icall '512245c=__builtin_trap();'
+  --icall '512171c=(void)0;'
+  --icall '5121c3c=__builtin_trap();' --icall '5121334=g[0]=hostCreateThread(g[8],g[9],g[4]);'
+  --icall '481fb40=__builtin_trap();'
+  --icall '51216fc=g[0]=1;' --icall '512145c=g[0]=hostGetFullPathName(g[1],static_cast<uint32_t>(g[2]),g[8],g[9]);'
+  --icall '512282c=__builtin_trap();'
+  --icall '512148c=if (g[1]) __builtin_trap(); g[0]=G(0);'
+  --icall '51217a4=g[0]=hostWideCharToMultiByte(g[8],g[9],g[4]);' --icall '51228ec=g[0]=hostWcslen(g[1]);'
   --icall '51218fc=__builtin_trap();' --icall '5122584=__builtin_trap();' --icall '512234c=__builtin_trap();'
-  --icall '51214b4=g[0]=0;' --icall '512289c=g[0]=hostStrncpyS(g[1],g[2],g[8],g[9]);' --icall '51213f4=__builtin_trap();'
+  --icall '51214b4=g[0]=0;' --icall '512289c=g[0]=hostStrncpyS(g[1],g[2],g[8],g[9]);'
+  --icall '51213f4=__builtin_trap();'
+  --icall '512278c=x[0]=simd::castpd_ps(simd::set_sd(hostStrtod(g[1],g[2])));'
+  --icall '283dbf0=x[0]=simd::castpd_ps(simd::set_sd(hostStrtod(g[1],g[2])));'
+  --icall '5122774=g[0]=hostStrtoui64(g[1],g[2],g[8]);' --icall '283dbd8=g[0]=hostStrtoui64(g[1],g[2],g[8]);'
   --icall '512279c=g[0]=hostStrtoul(g[1],g[2],g[8]);' --icall '5121724=__builtin_trap();'
   --icall '512140c=g[0]=1;' --icall '51214fc=hostSystemInfo(g[1]);' --icall '5121604=g[0]=hostHandle();'
-  --icall '5121674=g[0]=1;' --icall '512173c=g[0]=1;' --icall '283c7e0=__builtin_trap();' --icall '512249c=__builtin_trap();'
+  --icall '5121674=g[0]=1;' --icall '512173c=g[0]=1;' --icall '283c7e0=__builtin_trap();'
+  --icall '512249c=__builtin_trap();'
   --icall '5122804=g[0]=hostStrnicmp(g[1],g[2],g[8]);'
   --icall '5121ae4=g[0]=2;' --icall '5121dc4=g[0]=0;' --icall '5121dcc=g[0]=0;' --icall '5121ddc=g[0]=0;'
   --icall '5121594=__builtin_trap();' --icall '5121afc=__builtin_trap();'
@@ -57,21 +68,41 @@ host=(
   --icall '5121e54=g[0]=hostGethostname(g[1],g[2]);' --icall '5121e44=g[0]=11001;' --icall '5121e3c=__builtin_trap();'
   --icall '5122874=g[0]=hostStrcspn(g[1],g[2]);' --icall '51223ac=g[0]=hostMemchr(g[1],g[2],g[8]);'
   --site '241a6ae=__builtin_trap();' --site '241a703=(void)0;'
+  --icall '51219fc=g[0]=hostShGetFolderPath(g[2],g[4]);' --icall '512155c=g[0]=hostGlobalMemoryStatusEx(g[1]);'
+  --icall '5121a3c=g[0]=0;' --icall '5121ab4=g[0]=0;' --icall '51215b4=g[0]=hostLoadLibraryA(g[1]);'
+  --icall '51228ac=g[0]=hostStrtok(g[1],g[2]);' --icall '5121534=g[0]=hostGetVersionEx(g[1]);'
+  --icall '5122854=g[0]=hostStrcat(g[1],g[2]);' --icall '51228a4=g[0]=hostStrspn(g[1],g[2]);'
+  --icall '5121adc=g[0]=2;' --icall '5121a44=g[0]=0;' --icall '512291c=__builtin_trap();'
+  --icall '512277c=x[0]=simd::castpd_ps(simd::set_sd(hostStrtod(g[1],0)));'
+  --icall '283dbe0=x[0]=simd::castpd_ps(simd::set_sd(hostStrtod(g[1],0)));'
+  --icall '51225f4=__builtin_trap();' --icall '512242c=__builtin_trap();' --icall '5121a9c=__builtin_trap();'
+  --icall '51219f4=__builtin_trap();' --icall '51218ac=__builtin_trap();' --icall '51213dc=__builtin_trap();'
+  --qsort 10f82f0 --qsort 158a090 --qsort 1d41ac0 --qsort 1d456e0
+  --icall '5121b74=__builtin_trap();' --icall '5121a94=__builtin_trap();' --icall '5121a2c=__builtin_trap();'
+  --icall '5121af4=__builtin_trap();' --icall '512243c=__builtin_trap();'
+  --icall '5121a6c=(void)0;' --icall '5121aac=__builtin_trap();' --icall '5121b34=__builtin_trap();'
+  --icall '5121a54=__builtin_trap();'
+  --icall '5121b44=__builtin_trap();' --icall '5121544=__builtin_trap();' --icall '51219d4=__builtin_trap();'
+  --icall '5121c44=__builtin_trap();'
+  --icall '5121b64=__builtin_trap();' --icall '51215cc=__builtin_trap();' --icall '5121a04=__builtin_trap();'
+  --icall '5121b5c=__builtin_trap();' --icall '51218cc=__builtin_trap();' --icall '5121e2c=__builtin_trap();'
+  --icall '5122124=g[0]=1;'
+  --icall '5121b1c=__builtin_trap();' --icall '5121b54=__builtin_trap();'
+  --icall '5121b2c=__builtin_trap();' --icall '5121b24=__builtin_trap();' --icall '5121b14=__builtin_trap();'
+  --icall '5121b0c=__builtin_trap();' --icall '51213d4=__builtin_trap();'
   --icall '51216ac=g[0]=1;' --icall '5121664=g[0]=1;' --icall '512178c=__builtin_trap();'
   --site '1ef23fb=@1f119c0' --site '1ed32f6=@1f118c0'
 )
+# 0x509bf0 runs up to the cut: it returns after the game config load (0x1554d0 at 0x509ec8)
 entries=(
+  --entry '509bf0=liftedGameInit=rcx:ptr->void' --stop 509ecd
   --entry '107f1b0=liftedAddFixedObject=rcx:ptr,rdx:ptr->eax'
-  --entry '109b20=liftedRelativeInit=rcx:ptr,rdx:ptr,r8:u64,r9:ptr,s28:u64->void'
-  --entry '109d80=liftedMountAs=rcx:ptr,rdx:ptr->al'
-  --entry '155e10=liftedConfigConstruct=rcx:ptr->void'
-  --entry '1554d0=liftedConfigLoad=rcx:ptr,rdx:ptr->void'
 )
 # vtables of objects the boot calls virtually (the local device 0x24892c0, the relative device 0x2489490, the
-# multi-allocator 0x248e3b0 and its allocators 0x248e050, ...). GTA has no RTTI: a vtable ends at a slot that is
-# not a .text address or at the next 8-aligned address the code references (gta-re/xref.py's riprel.npz); every
-# slot's function is a root.
-vtables=(24892c0 2489490 248e3b0 248e050)
+# multi-allocator 0x248e3b0 and its allocators 0x248e050, the config 0x25ef878, ...). GTA has no RTTI: a vtable
+# ends at a slot that is not a .text address or at the next 8-aligned address the code references
+# (gta-re/xref.py's riprel.npz); every slot's function is a root.
+vtables=(24892c0 2489490 248e3b0 248e050 25ef878)
 methods=$(python3 -c "
 import sys; sys.path.insert(0, 'gta-re')
 import numpy as np
@@ -95,9 +126,10 @@ import sys; sys.path.insert(0, 'gta-re')
 from gta5 import img, BASE
 im = img()
 print(' '.join(f'{im.u64(0x28386f0 + 8 * (3 + k)) - BASE:x}' for k in range($count)))")
+listed=$(python3 engine/tools/boot/init_list.py $inits)
 # 0xaa2f70 fills the allocator function table 0x41518b0
-roots=(--taken aa2f70)
-for f in $methods $inits; do roots+=(--root "$f"); done
+roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20)
+for f in $methods $inits $listed; do roots+=(--root "$f"); done
 args=(10460e0 liftedPhysicsInit '->void' --follow --gs gTeb --rsp-arg --vtables-global --rdata-global --open-sites
       --call-entry liftedCall "${entries[@]}" "${roots[@]}" "${host[@]}")
 if [ "${1:-}" = check ]; then

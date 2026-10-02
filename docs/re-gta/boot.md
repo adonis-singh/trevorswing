@@ -11,13 +11,16 @@ The CRT runs the 1176 functions of the initializer table 0x28386f0..0x283ac20 (`
 WinMain. The compiler merges the statics of a group of translation units into one function, which constructs them
 and registers their destructors with atexit 0x241a7cc. `tse_game` maps only the image's static data, so a static
 object exists only once its initializer has run. Slots 0-1 are null and slot 2 (0x2478f6c) is the CRT's own
-pre-C++ setup; GTA's initializers start at slot 3. The engine runs them in table order from slot 3 through 0x5198f0
-(the 1022nd: the relative devices, vtable 0x2489490, among them 0x3dd4318), the last one the boot below needs.
+pre-C++ setup; GTA's initializers are slots 3..1173 (1171 functions), then nulls and the CRT's own (0x2478ea4,
+0x2478f5c, 0x241a4ec) and the TLS callback 0x241a754. The engine runs all 1171 in table order: 0x5198f0 (the 1022nd)
+builds the relative devices (vtable 0x2489490, among them 0x3dd4318) the mount uses, and 0x1ec3490 (the 1134th)
+registers the parser structure 0x4ef0388 that the parser init in 0x509bf0 walks.
 Earlier ones set up what later code calls through: 0x12be8a0 (the 4th) fills the allocator table 0x41518b0 that
 0x118340 (the local file device, vtable 0x24892c0) and the device code allocate through. 0x1000 (the 1st) stores
 the `.rdata` range (0x2e1bfe0/0x2e1bfe8) it finds in the section table of GetModuleHandleA(NULL), so the image's
 header page is mapped too. A crypto library under 0xfbf60 uses `aesenc`, `pclmulqdq` and `pmovzxbq` (tse/simd.h).
-The prefix translates to about 2040 functions.
+The Bink initializer 0xbd80e0 starts Bink's async thread (BinkStartAsyncThread, result unused); the host returns
+success without a thread, since the engine plays no video.
 
 0x5198f0 also asks (0x1ed16f0, 0x242e92c, 0x242e950) whether an optional input library is installed, from the
 registry and its version resource (at least 8.58.102). The host answers not installed, as it is under Wine.
@@ -93,8 +96,13 @@ The level's add-object 0x1ec7110(level, inst, state, ...) is reached from the si
 
 ## In the engine
 
-One translated tree (lift.py `--open-sites --rdata-global`): the initializers (each a `--root`, run through
-`liftedCall`), the device functions (both vtables, as roots for lift.py's run-time dispatch), the mount, the config, CPhysics init and the add-fixed. The host gives heap blocks, handles, files and
-the CRT string and Win32 calls. On one thread the job counts are 0, so every simulator job runs inline. Not yet:
+One translated tree (lift.py `--open-sites --rdata-global`, about 4140 functions): the initializers (each a
+`--root`, run through `liftedCall`), the methods of the vtables the boot stores (device, config), the functions
+whose address the boot takes (`--taken`), 0x509bf0 cut at 0x509ecd after the config load (`--stop`), CPhysics init
+and the add-fixed. 0x509bf0's prefix before the config: 0x12e400, the parser [0x4152170] (0xac1ea0, 0xaf14c0),
+0xaa02e0, 0xac1fb0, 0x137f00, 0x12e9d0, the devices 0x4f8660, 0x509270, and 0x1dd0, which reads the physical
+memory size (GlobalMemoryStatusEx; the host reports the recording machine's). Calls through the `.00cfg` guard
+slots go to the target (0x5081008 is `jmp rax`; 0x5081000 is `ret`). The host gives heap blocks, handles, files
+and the CRT string and Win32 calls; COM, WMI, registry and windowing calls the boot does not reach trap. On one thread the job counts are 0, so every simulator job runs inline. Not yet:
 the ped and vehicle pools (CPhysics init reads their sizes), materials.dat and fragment.xml in the exported files,
 shaders, the created threads, and GTA's heap (blocks come from the host).

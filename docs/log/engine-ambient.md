@@ -284,3 +284,31 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   tse_simulator_replay. --poison seeds 11/21/31 on all 14 captures: 0 other words.
 - held_step 'game changed N words the original did not write' now requires both original runs to leave the word
   (rag_drop_0's 426 were w lanes the NaN-fill run writes).
+
+## 10-02 11:10 GTA boot in tse_game (engine/src/boot, docs/re-gta/boot.md)
+- Crash cause of CPhysics init in tse_game: it reads the ped pool +0x18 (pool 0x434a928, null). Plan: run GTA's
+  boot order: static initializers, common:/ files, game config, pools, CPhysics init.
+- Game config: 0x1554d0 parses common:/data/gameconfig.xml (importer exports it to cache/files). The pool size
+  lookup 0x149060 lost its first 28 bytes to the dump's jump stubs; rebuilt as hostPoolSize from its tail and
+  0x155390. Live map (08:52 dump) 146 entries: 145 from the xml in file order, 1 (0x9f0123e3 = -1) from 0x93f980.
+- Static initializers: 0x118340 / 0x5198f0 alone fail (the allocator table 0x41518b0 is filled by 0x12be8a0), so
+  boot runs GTA's table from slot 3 through 0x5198f0 (1022 functions) in order. 2043-function tree; needed
+  aesenc/aesenclast/pclmulqdq/pmovzxbq/byte shifts in simd.h (simd_test 2406 ops, 0 mismatches) and host statements
+  for registry, files, VirtualAlloc, crypto random, gethostname, getaddrinfo (fails, offline).
+- lift.py: --open-sites dispatches to any tree function (liftDispatch, --call statements included); --root,
+  --call-entry, --rdata-global (.rdata read in place, refuses the 9 ranges the player's exe differs from the dump:
+  protection-decrypted strings, IAT), --taken RVA (functions RVA takes the address of). --rdata-global took
+  boot.inc from 52 MB to 16 MB (1906 copied constants gone) and keeps .rdata pointers equal to the exe's own.
+- Lifting every vtable the tree stores reaches 15,425 functions (WinMain); every taken address 10,956. So the
+  boot adds vtables (lift_boot.sh vtables=) and --taken functions as runs reach them.
+- Run fixes so far: header page mapped (0x1020 reads GetModuleHandleA(NULL)'s section table); TLS block = copy of
+  .tls (0x15ce8 bytes, gTlsBlock was 0x1000), +0x638 = 1 as the TLS callback 0x241a759 (empty list 0x283abb0);
+  timeGetTime has an uptime base (0x145ad0 waits for nonzero).
+- 0x509bf0 lifted with --stop 0x509ecd (after the config load; lifting it whole pulled in all of GTA's init).
+  Its parser init segfaulted on the unregistered structure 0x4ef0388: registered by initializer 0x1ec3490 (slot
+  1136), so boot runs all 1171 initializers (slots 3..1173). Bink's 0xbd80e0 starts BinkStartAsyncThread (result
+  unused): host returns 1, no thread.
+- 0xac1fb0 calls a list [0x4152180] of {fn, next} .data nodes that 398 initializers push (lea fn is sometimes
+  stored after the push). engine/tools/boot/init_list.py finds them by following lea constants through registers
+  and rip-relative stores; they are roots. Tree 4864 functions, boot.inc 54 MB.
+- zsh does not split unquoted variables: loops over "$slots" in zsh produced one merged --icall; scripts run in bash.
