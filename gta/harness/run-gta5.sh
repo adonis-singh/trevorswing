@@ -10,4 +10,7 @@ export WINEDLLOVERRIDES="dinput8=n,b;xinput1_4=n,b;version=n,b"
 unset PROTON_LOG PROTON_LOG_DIR
 cd "$GTA_GAME"
 export DXVK_FILTER_DEVICE_NAME="RTX 5090" VKD3D_FILTER_DEVICE_NAME="RTX 5090"
+# Only the 5090 for every Vulkan client in the prefix, and no xalia: Wine's explorer.exe and xalia.exe starting made
+# NVRM NO_MEMORY bursts on both GPUs (18:39:27, docs/EFFICIENCY.md H1).
+export MESA_VK_DEVICE_SELECT=10de:2b85 MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1 PROTON_USE_XALIA=0
 exec systemd-run --user --scope --quiet --slice=games.slice gamescope --backend headless --prefer-vk-device 10de:2b85 -W 1920 -H 1080 -r 60 -- umu-run "$GTA_GAME/PlayGTAV.exe" -nobattleye -noBE "$@"
