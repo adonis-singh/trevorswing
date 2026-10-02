@@ -60,7 +60,7 @@ public:
     bool segment(Vec3 a, Vec3 b, const Probe& probe, CollisionHit& hit) const;
     // First contact of the capsule (axis a-b, radius r) moved by t * move, t in [0, 1]: hit.t = t, pos the obstacle's
     // point, normal from it toward the capsule. Both sides of triangles collide. A capsule touching at t = 0 and
-    // moving away does not hit, nor one whose axis starts inside a primitive (overlap finds those).
+    // moving away does not hit, nor one that starts overlapping a primitive (overlap finds those).
     bool capsule(Vec3 a, Vec3 b, float r, Vec3 move, const Probe& probe, CollisionHit& hit) const;
     // Every primitive closer than r to c: t = the distance to its surface (negative inside a sphere, capsule or
     // cylinder's radius), pos its closest point, normal from it toward c.

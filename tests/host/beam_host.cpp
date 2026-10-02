@@ -96,12 +96,12 @@ struct SideGround final : msm2host::World {
     return true;
   }
   // The capsule's lowest point (below its lower end) reaching the plane while moving down onto it; a capsule
-  // already touching and moving away does not hit.
+  // already touching and moving away does not hit, nor one that starts below the plane (CollisionWorld::capsule).
   bool capsuleCast(Vec3 a, Vec3 b, float radius, Vec3 move, msm2host::RayHit& hit) override {
     if (!on) return false;
     const Vec3 low = a.y < b.y ? a : b;
     const float gap = low.y - radius - point.y;
-    if (gap > 0.0f ? !(move.y < -gap) : !(move.y < 0.0f)) return false;
+    if (gap < -1e-5f || (gap > 0.0f ? !(move.y < -gap) : !(move.y < 0.0f))) return false;
     const float s = gap > 0.0f ? gap / -move.y : 0.0f;
     const Vec3 c{low.x + s * move.x, point.y, low.z + s * move.z};
     if (!((c.x - point.x) * side.x + (c.z - point.z) * side.z > 0.0f)) return false;

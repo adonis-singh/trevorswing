@@ -48,32 +48,23 @@ public:
   bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override {
     return cast(all(), all() + boxes.size(), a, b, r, hit);
   }
-  // CollisionWorld::capsule's rule over the capsule as 5 spheres along its axis: a box the capsule overlaps hits at 0
-  // while the move goes into it (the closest sphere's contact), else the earliest contact of the spheres swept along
-  // `move`. The crawl shapes (radius 0.75 from 0.3 m off the surface) always overlap the crawled face.
+  // CollisionWorld::capsule's rule over the capsule as 5 spheres along its axis: a box the capsule starts overlapping
+  // does not hit, else the earliest contact of the spheres swept along `move`.
   bool capsuleCast(Vec3 a, Vec3 b, float r, Vec3 move, RayHit& hit) override {
     bool found = false;
     for (const Box& x : boxes) {
       RayHit best{};
       bool any = false, inside = false;
-      for (int i = 0; i <= 4; i++) {
+      for (int i = 0; i <= 4 && !inside; i++) {
         const float t = i * 0.25f;
         const Vec3 p = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
         RayHit h{};
-        if (touch(x, p, r, h)) {
-          if (!inside || h.dist < best.dist) best = h;
+        if (touch(x, p, r, h))
           inside = true;
-        } else if (!inside && cast(&x, &x + 1, p, {p.x + move.x, p.y + move.y, p.z + move.z}, r, h) &&
-                   (!any || h.dist < best.dist)) {
+        else if (cast(&x, &x + 1, p, {p.x + move.x, p.y + move.y, p.z + move.z}, r, h) && (!any || h.dist < best.dist))
           best = h, any = true;
-        }
       }
-      if (inside) {
-        if (!(best.normal.x * move.x + best.normal.y * move.y + best.normal.z * move.z < 0.0f)) continue;
-        best.dist = 0.0f;
-      } else if (!any) {
-        continue;
-      }
+      if (inside || !any) continue;
       if (!found || best.dist < hit.dist) hit = best, found = true;
     }
     return found;

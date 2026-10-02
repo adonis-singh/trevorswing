@@ -40,7 +40,7 @@ constexpr uint32_t kBaseLocal = 0xb259fe0, kEnterLocal = 0xb25a4e0, kIdleLocal =
 constexpr uint32_t kCrawlBase = 0xb259ed0, kEnter = 0xb25a3d0, kIdle = 0xb25aa00, kMove = 0xb25ac30,
                    kToFall = 0xb25bea0, kToJump = 0xb25c0a0, kToStand = 0xb25c2a0, kToWallRun = 0xb25cda0,
                    kFromWallRun = 0xb25c8a0, kCorner = 0xb25a1d0;
-constexpr uint32_t kGraspLocal = 0xb24bf40, kGrasp = 0xb24be40;  // HeroStateWallGraspLocal, HeroStateWallGrasp
+constexpr uint32_t kGrasp = 0xb24be40;  // HeroStateWallGrasp
 // Next state of an exit the host takes over (air, ground): no crawl class is-a it.
 constexpr uint32_t kOutside = 1;
 constexpr uint32_t kClipVar = 0xddb2b88c;
@@ -1130,7 +1130,9 @@ struct ToWallRunW final : wc::ToWallRunCalls {
     void GraphRestart() override { m.graph.Restart(0); }
     void AnimRequest(uint32_t anim) override { m.graph.Request(anim, -1.0f); }
     void GraphVar(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
-    void HmmCrawlExit() override {}
+    // 0x350cf90(HMM) is the mover: +0x154 bit 26 skips the next body Begin's capsule morph. 0x10ba850 clears HMM
+    // +0xef8 and two bytes of its +0xdcc object, none of which the host has.
+    void HmmCrawlExit() override { m.mv().flags |= 0x4000000; }
     const msm2::WallRunProbe* ProbeComponent() override { return &m.h->wallRunProbe(); }
     void ProbeSetWallTimed(const Vec3&, const Vec3& normal, const Vec3& disp) override {
         m.h->probeWall(normal, disp, true);
