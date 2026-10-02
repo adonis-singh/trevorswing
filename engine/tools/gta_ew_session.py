@@ -14,6 +14,7 @@ data/engine/re/pedwatch.txt).
 import os
 import struct
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 import sys
 from pathlib import Path
 
@@ -42,29 +43,36 @@ UNTRANSLATED = ["pp_impacts", "nf_pair"]
 def fetch_snapshot(names, settled=16):
     """Pages the ped physics step needs beyond the recordings: run each recording's whole step (tse_ped_dump_trace
     --loop, the run ped_image.py captures from) and the untranslated hooks on the exe (UNTRANSLATED, per hook), read
-    every page they report missing from the live game with peek, repeat until a round asks for fewer than settled
-    new pages (from round 4 on, each round adds a few pages of zero-page walks, 03:02 board). Missing
-    pages are zero-filled while they are missing, so a round can ask
-    for pages a later round no longer needs (the free-list walk at 0x105c341 runs through zero pages). Heap
-    addresses are this game process's, so this runs in the session that recorded them."""
+    every page they report missing from the live game with peek (a round's tracer runs 8 at a time), repeat until a
+    round asks for fewer than settled new pages (from round 4 on, each round adds a few pages of zero-page walks,
+    03:02 board). Missing pages are zero-filled while they are missing, so a round can ask for pages a later round no
+    longer needs (the free-list walk at 0x105c341 runs through zero pages). Heap addresses are this game process's,
+    so this runs in the session that recorded them."""
     base = int(ctl.send("base").split()[1], 16)
     have = set()
     if SNAP.exists():
         SNAP.unlink()
     scratch = REPO / "data/scratch/engine-world"
     scratch.mkdir(parents=True, exist_ok=True)
-    miss, loop = scratch / "miss.txt", scratch / "loop.txt"
+    jobs = [(n, mode) for n in names for mode in ["--loop"] + UNTRANSLATED]
+
+    def run(job):
+        n, mode = job
+        miss = scratch / f"miss_{n}_{mode.strip('-')}.txt"
+        args = ["--loop", str(scratch / f"loop_{n}.txt")] if mode == "--loop" else ["--hook", mode]
+        p = subprocess.run([str(TRACER), str(REPO / f"data/recordings/gta/ew_{n}"), str(DUMP), "--snap", str(SNAP),
+                            *args, "--missing", str(miss)], capture_output=True, text=True, errors="replace",
+                           timeout=1800)
+        return n, mode, p, miss
+
     for r in range(40):
         want = set()
-        for n in names:
-            for mode in [["--loop", str(loop)]] + [["--hook", h] for h in UNTRANSLATED]:
-                p = subprocess.run([str(TRACER), str(REPO / f"data/recordings/gta/ew_{n}"), str(DUMP), "--snap",
-                                    str(SNAP), *mode, "--missing", str(miss)],
-                                   capture_output=True, text=True, errors="replace", timeout=1800)
+        with ThreadPoolExecutor(8) as pool:
+            for n, mode, p, miss in pool.map(run, jobs):
                 if p.returncode != 0:
-                    print(f"round {r} {n} {mode[1]}: tracer failed ({p.returncode}): {p.stderr.strip()}", flush=True)
+                    print(f"round {r} {n} {mode}: tracer failed ({p.returncode}): {p.stderr.strip()}", flush=True)
                     return
-                print(f"round {r} {n} {mode[1]}: {p.stdout.splitlines()[-1]}", flush=True)
+                print(f"round {r} {n} {mode}: {p.stdout.splitlines()[-1]}", flush=True)
                 want |= {int(x, 16) for x in miss.read_text().split()}
         want -= have
         if len(want) < settled:
