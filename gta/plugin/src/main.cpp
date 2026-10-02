@@ -97,11 +97,13 @@ struct ArmedJump {
 } g_armedJump;
 
 // padscript_camera: the gameplay camera yaw and pitch (GET_GAMEPLAY_CAM_ROT z, x) the next padscript sets on the
-// frame that reads `row` (-1: none).
+// frame that reads `row` (-1: none); the pitch is held from then until the traversal takes over (GTA pitches its
+// camera as the ped starts walking: -13 instead of -10 at the hand-over in sbs-20261002-104440).
 struct ArmedCamera {
     int row = -1;
     float yaw = 0.0f;
     float pitch = 0.0f;
+    bool holdPitch = false;
 } g_armedCamera;
 
 Hash g_trevor, g_michael, g_franklin;
@@ -766,9 +768,11 @@ void handle(long id, const std::vector<std::string>& a) {
                                if (g_armedCamera.row >= 0 && frame == msm2host::g_padScript.startFrame + g_armedCamera.row) {
                                    const float rel = g_armedCamera.yaw - ENTITY::GET_ENTITY_HEADING(PLAYER::PLAYER_PED_ID());
                                    CAMERA::SET_GAMEPLAY_CAM_RELATIVE_HEADING(std::fmod(rel + 540.0f, 360.0f) - 180.0f);
-                                   CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(g_armedCamera.pitch, 1.0f);
                                    g_armedCamera.row = -1;
+                                   g_armedCamera.holdPitch = true;
                                }
+                               if (g_armedCamera.holdPitch) g_armedCamera.holdPitch = !g_host.active() && !done;
+                               if (g_armedCamera.holdPitch) CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(g_armedCamera.pitch, 1.0f);
                                if (done && g_armedJump.row >= 0)
                                    throw std::runtime_error(fmt("swing_enter_jump: row %d past the script", g_armedJump.row));
                                if (done && g_armedCamera.row >= 0)
