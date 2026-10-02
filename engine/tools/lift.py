@@ -339,7 +339,8 @@ def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=Fal
             if i.group(capstone.CS_GRP_JUMP):
                 op = i.operands[0]
                 if (i.mnemonic == "jmp" and op.type == x86.X86_OP_MEM and op.mem.base == x86.X86_REG_RIP
-                        and im.section_of(i.address + i.size + op.mem.disp - BASE) == ".idata"):
+                        and (im.section_of(i.address + i.size + op.mem.disp - BASE) == ".idata"
+                             or i.address + i.size + op.mem.disp - BASE in imports())):
                     tails.add(a)
                     break
                 if i.mnemonic == "jmp" and op.type == x86.X86_OP_MEM and a in sites:
@@ -575,7 +576,8 @@ class Lifter:
             return
         shifts = {"pslld": "simd::slli_epi32", "psrld": "simd::srli_epi32", "psrad": "simd::srai_epi32",
                   "psllq": "simd::slli_epi64", "psrlq": "simd::srli_epi64", "psllw": "simd::slli_epi16",
-                  "psrlw": "simd::srli_epi16", "psraw": "simd::srai_epi16"}
+                  "psrlw": "simd::srli_epi16", "psraw": "simd::srai_epi16", "pslldq": "simd::slli_si128",
+                  "psrldq": "simd::srli_si128"}
         if m in shifts:
             d, s = ops
             if s.type != x86.X86_OP_IMM:
@@ -1085,7 +1087,19 @@ class Lifter:
                 d, s, k = ops
                 a, b = self.iread(i, s), f"static_cast<uint64_t>(static_cast<int64_t>({k.imm}))"
             else:
-                raise SystemExit(f"one-operand imul at 0x{rva:x}")
+                (s,) = ops
+                bits = s.size * 8
+                if bits == 64:
+                    E(f"{{ __int128 p = static_cast<__int128>(static_cast<int64_t>(g[0])) * "
+                      f"static_cast<int64_t>({self.iread(i, s)}); g[0] = static_cast<uint64_t>(p); "
+                      f"g[2] = static_cast<uint64_t>(static_cast<unsigned __int128>(p) >> 64); }}")
+                elif bits == 32:
+                    E(f"{{ int64_t p = static_cast<int64_t>(static_cast<int32_t>(g[0])) * "
+                      f"static_cast<int32_t>({self.iread(i, s)}); g[0] = static_cast<uint64_t>(p) & 0xffffffffull; "
+                      f"g[2] = (static_cast<uint64_t>(p) >> 32) & 0xffffffffull; }}")
+                else:
+                    raise SystemExit(f"one-operand imul {bits} at 0x{rva:x}")
+                return
             bits = d.size * 8
             E(self.iwrite(i, d, f"static_cast<uint64_t>(static_cast<{STYPE[bits]}>({a}) * static_cast<{STYPE[bits]}>({b}))"))
             return

@@ -5,7 +5,7 @@
 //   cloth_oracle [--frames N] [--trace FILE] [suit model path]
 //
 // --trace FILE: single-steps every exe call and writes the executed instruction RVAs (hex, one per line), for
-// re/lift_msm2.py --executed.
+// re/lift_msm2.py --executed, and to FILE.edges every non-sequential step "from to" (indirect call targets).
 #include <asm/prctl.h>
 #include <signal.h>
 #include <sys/syscall.h>
@@ -70,9 +70,14 @@ uint64_t g_exeBase;
 constexpr uint64_t kTextLo = 0x1000, kTextHi = 0x5298b1c;
 bool g_trace = false;
 std::set<uint64_t> g_executed;
+std::set<std::pair<uint64_t, uint64_t>> g_edges;
+uint64_t g_prev = 0;
 void onTrap(int, siginfo_t*, void* uc) {
   const uint64_t rva = uint64_t(reinterpret_cast<ucontext_t*>(uc)->uc_mcontext.gregs[REG_RIP]) - g_exeBase;
-  if (rva >= kTextLo && rva < kTextHi) g_executed.insert(rva);
+  if (rva < kTextLo || rva >= kTextHi) return;
+  g_executed.insert(rva);
+  if (rva - g_prev > 15) g_edges.insert({g_prev, rva});
+  g_prev = rva;
 }
 int g_tracedDepth = 0;
 struct Traced {
@@ -339,6 +344,9 @@ int main(int argc, char** argv) {
   if (!tracePath.empty()) {
     FILE* f = std::fopen(tracePath.c_str(), "w");
     for (uint64_t r : g_executed) std::fprintf(f, "%llx\n", (unsigned long long)r);
+    std::fclose(f);
+    f = std::fopen((tracePath + ".edges").c_str(), "w");
+    for (auto [a, b] : g_edges) std::fprintf(f, "%llx %llx\n", (unsigned long long)a, (unsigned long long)b);
     std::fclose(f);
     std::printf("%zu executed instructions -> %s\n", g_executed.size(), tracePath.c_str());
   }

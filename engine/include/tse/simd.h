@@ -680,6 +680,18 @@ inline i32x4 srli_epi64(i32x4 a) {
   return shift_epi<uint64_t, n>(a, false);
 }
 template <int n>
+inline i32x4 slli_si128(i32x4 a) {
+  i32x4 r{};
+  for (int i = n; i < 16; ++i) setlane<uint8_t>(r, i, lane<uint8_t>(a, i - n));
+  return r;
+}
+template <int n>
+inline i32x4 srli_si128(i32x4 a) {
+  i32x4 r{};
+  for (int i = 0; i + n < 16; ++i) setlane<uint8_t>(r, i, lane<uint8_t>(a, i + n));
+  return r;
+}
+template <int n>
 inline i32x4 srai_epi16(i32x4 a) {
   i32x4 r;
   for (int i = 0; i < 8; ++i) setlane<int16_t>(r, i, int16_t(lane<int16_t>(a, i) >> (n > 15 ? 15 : n)));
@@ -964,6 +976,8 @@ TSE_SIMD_I1(i32x4, slli_epi64, i32x4)
 TSE_SIMD_I1(i32x4, srli_epi16, i32x4)
 TSE_SIMD_I1(i32x4, srli_epi32, i32x4)
 TSE_SIMD_I1(i32x4, srli_epi64, i32x4)
+TSE_SIMD_I1(i32x4, slli_si128, i32x4)
+TSE_SIMD_I1(i32x4, srli_si128, i32x4)
 TSE_SIMD_I1(i32x4, srai_epi16, i32x4)
 TSE_SIMD_I1(i32x4, srai_epi32, i32x4)
 TSE_SIMD_2(i32x4, packs_epi16, i32x4, i32x4)

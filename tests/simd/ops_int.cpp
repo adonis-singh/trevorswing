@@ -38,6 +38,8 @@ void ops_int([[maybe_unused]] const std::vector<In>& ins, [[maybe_unused]] const
   OPI(0, 65, I, srli_epi32, I);
   OPI(0, 65, I, srli_epi64, I);
   OPI(0, 65, I, srai_epi32, I);
+  OPI(0, 17, I, slli_si128, I);
+  OPI(0, 17, I, srli_si128, I);
   OP(I, packs_epi16, I, I);
   OP(I, packs_epi32, I, I);
   OP(I, packus_epi16, I, I);
