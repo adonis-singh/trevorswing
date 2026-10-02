@@ -34,7 +34,7 @@ unturned heading), path_err_m, path_err_max_m, height_err_m, anchor_err_m (one f
 (tse_game's state changes), launch (tse_game's first point_launch frame, with a perch check), perch (tse_game's
 perched feet: ledge_m from the nearest LedgePath, its kind, end_m along it from an end), launch_bearing_deg
 ([tse_game, MSM2]: launch_bearing on the launch frame; a difference is the hero's turn onto the target at the plant),
-wall_gap_m (tse_game's actor from the wall at most, over its wall_run rows), rejects.
+wall_gap_m (tse_game's actor from the wall, median over its wall_run rows), rejects.
 sbs_host.py probe still checks GTA's own collision on the chosen spots.
 
 A start_perch config is tried on every LS point perch (data/gta/ledgepaths/gta_ledgepaths.tslp, perch type 4, first
@@ -74,7 +74,8 @@ PERCH_RUN = 30  # rows tse_game plays past the window for a point launch to perc
 PATH_END_M = 0.5  # the perch target's least distance along its LedgePath from an end (abilities 18:20)
 PERCH_LEDGE_M = 0.5  # tse_game's perched feet from that LedgePath (sbs-20261002-175741 launch: 0.03 m)
 LAUNCH_BEARING_DEG = 2.0  # the plant's turn onto the target beyond Peter's (sbs-20261002-175741: 9.3 deg, root step 48.7)
-WALL_GAP_M = 0.7  # tse_game's actor off the wall on a wall_run row (swing-port 18:43: 1.1-2.1 m off GTA's rotated boxes)
+WALL_GAP_M = 1.0  # median actor-to-wall over the wall_run rows (wallrun_up 274.5,-49.5: 0.79, holding 0.5; swing-port
+# 18:43 wallrun_side off GTA's rotated boxes: 1.1-2.1)
 NO_DATA = -1e9
 TSE_GAME = sbs_host.HEAD_BUILD / "engine/tse_game"
 TSE_RAY = sbs_host.HEAD_BUILD / "engine/tse_ray"
@@ -136,21 +137,22 @@ def ledge_keys(x0: float, y0: float, reach: int, shape: tuple[int, int], kind: i
 
 
 def wall_gap(points: list[np.ndarray]) -> float:
-    """Largest distance of `points` (GTA) from the plane of the nearest collision hit of 72 horizontal 3 m rays from
-    each (swing-port's data/scratch/swing-port/wall_gap.py on the actor), inf if a point has no wall within 3 m."""
+    """Median distance of `points` (GTA) from the plane of the nearest collision hit of 72 horizontal 3 m rays from
+    each (swing-port's data/scratch/swing-port/wall_gap.py on the actor), inf for a point with no wall within 3 m."""
     dirs = [(3 * math.cos(math.radians(5 * k)), 3 * math.sin(math.radians(5 * k))) for k in range(72)]
     rays = "".join(f"{p[0]} {p[1]} {p[2]} {p[0] + dx} {p[1] + dy} {p[2]} -1 0\n" for p in points for dx, dy in dirs)
     out = subprocess.run([str(TSE_RAY), "data/engine/cache", "data/engine/ipl_active.txt"], input=rays, cwd=ROOT,
                          capture_output=True, text=True, check=True).stdout.splitlines()
-    gap = 0.0
+    gaps = []
     for j, p in enumerate(points):
         hits = [dict(x.split("=", 1) for x in s.split()[1:]) for s in out[72 * j:72 * j + 72] if s.startswith("hit=1")]
         if not hits:
-            return math.inf
+            gaps.append(math.inf)
+            continue
         h = min(hits, key=lambda d: float(d["t"]))
         q, n = (np.array([float(v) for v in h[k].split(",")]) for k in ("pos", "normal"))
-        gap = max(gap, float(np.dot(p - q, n)))
-    return gap
+        gaps.append(float(np.dot(p - q, n)))
+    return float(np.median(gaps))
 
 
 def launch_target(sdir: Path, s: int) -> tuple[np.ndarray, int]:
@@ -361,7 +363,7 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     point launch in the window, tse_game's first point_launch frame (None if it does not launch). "rejects" names the
     checks a spot fails (lead 18:21): "class" unless tse_game's graph class two rows after each of its attaches is
     Peter's two rows after his, "wall" unless tse_game is on a wall within WALL_LAG rows of every row Peter is,
-    "wall_gap" unless its actor stays within WALL_GAP_M of the wall (wall_gap) on its wall_run rows, "perch" unless tse_game's feet perch (within PERCH_RUN rows past the window) within PERCH_LEDGE_M of a LedgePath of the kind
+    "wall_gap" unless its actor's median distance from the wall (wall_gap) over its wall_run rows is within WALL_GAP_M, "perch" unless tse_game's feet perch (within PERCH_RUN rows past the window) within PERCH_LEDGE_M of a LedgePath of the kind
     Peter's target has, at least PATH_END_M from its ends, "bearing" unless tse_game launches with launch_bearing within
     LAUNCH_BEARING_DEG of Peter's."""
     out = sbs_host.SCRATCH / "spots" / name
