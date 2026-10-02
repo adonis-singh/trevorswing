@@ -60,7 +60,7 @@ GtaCameraWorld::GtaCameraWorld(const CameraTuning& t, uint64_t image, CameraQuer
 
 HostCamera GtaCameraWorld::start(const CameraTuning& t) {
     return HostCamera(t.ctrl, t.mv, t.matrix, t.lens, t.coll, &t.assets[t.asset_start], t.blender, &t.sticks[t.stick_start],
-                      t.roll_fx, t.pitch_fx);
+                      t.roll_fx, t.pitch_fx, t.target, t.target_yaw, t.target_mat);
 }
 
 const cam::CamBlockConfig& GtaCameraWorld::config(uint64_t addr) const {
@@ -82,7 +82,7 @@ void GtaCameraWorld::controller(const cam::FollowController& c, bool, cam::Follo
     const CameraHero& h = h_;
     g.clock_dt = h.dt;
     g.time_scale = h.timeScale;
-    g.pos = row3(h.xform, 3);
+    g.pos = row3(cam_->target().mat, 3);
     cam::ModeSelectGame& s = g.sel;
     s.macro = h.macro;
     s.trk_3ec = 1e-4f < at<float>(h.tracker, 0x3ec);
@@ -152,13 +152,13 @@ void GtaCameraWorld::controller(const cam::FollowController& c, bool, cam::Follo
     }
     g.pivot.q = {0, 0, 0, 1};
     g.pivot.target = h.pivotUp;
-    g.pivot.cam = h.xform;
+    g.pivot.cam = cam_->target().mat;
     g.pivot.comp_pos = h.move[0];
     g.pivot.comp_a = h.move[1];
     g.pivot.comp_b = h.move[2];
     // Platform_TransformPoint 0x3533c10 without a platform: the point itself.
     g.pivot.e18_xf = c.pivot_e18;
-    g.pivot.out_cam = h.xform;
+    g.pivot.out_cam = cam_->target().mat;
     g.query_blend = g.query_out = true;
     g.m1_h = t_.m1_h;
     // The mode 1 component is the HeroTraversalTracker: charge jump charge +0x2fc while +0x76e bit 0 (0xf34cb0).
@@ -204,7 +204,7 @@ uint32_t GtaCameraWorld::UpChecks::upIssue(const msm2::Vec3& a, const msm2::Vec3
 void GtaCameraWorld::position(cam::MoverPosGame& g, bool collide) {
     g.hero = &cam_->controller();
     g.late.view = cam_->matrix();
-    g.late.out_cam = h_.xform;
+    g.late.out_cam = cam_->target().mat;
     g.late.query_blend = g.late.query_out = true;
     if (!collide) return;
     g.coll = &cam_->collision();
@@ -218,7 +218,7 @@ void GtaCameraWorld::position(cam::MoverPosGame& g, bool collide) {
 void GtaCameraWorld::frameA(const cam::FollowCameraMover&, cam::MoverFrameAGame& g) {
     g.clk = h_.frame;
     g.clkb = h_.frame + h_.frameGap;
-    g.cam_q = h_.targetTurn;
+    g.cam_q = cam_->target().turn;
     g.input.act_x = h_.stickX;
     g.input.act_y = h_.stickY;
     g.input.snap = t_.stick_snap != 0;
@@ -231,9 +231,9 @@ void GtaCameraWorld::frameB(const cam::FollowCameraMover& mv, cam::MoverFrameBGa
     s.curves = {curve(mv.stick_cfg.HorizontalSpeedCurve), curve(mv.stick_cfg.VerticalSpeedCurve),
                 curve(mv.stick_cfg.DiagonalSpeedCurve)};
     s.mods.camobj = t_.camobj;
-    s.mods.pivot = cam::FollowCameraMover_Pivot(mv, cam_->blender().pos, cam_->targetMatrix());
+    s.mods.pivot = cam::FollowCameraMover_Pivot(mv, cam_->blender().pos, cam_->target().mat);
     s.mods.frame = h_.frame + h_.frameGap;
-    s.mods.basis_q = h_.targetTurn;
+    s.mods.basis_q = cam_->target().turn;
     cam::TargetFacingGame tg{};
     tg.time = h_.time;
     tg.frame = h_.frame;
@@ -246,8 +246,8 @@ void GtaCameraWorld::frameB(const cam::FollowCameraMover& mv, cam::MoverFrameBGa
         f->g.cmp_on = true;
         f->g.time = h_.time;
         f->g.vel = h_.vel;
-        f->g.up = row3(h_.xform, 1);
-        f->g.cam = h_.xform;
+        f->g.up = cam_->target().up;
+        f->g.cam = cam_->target().mat;
         f->g.tgt[0] = {m.r[2].x, m.r[2].y, m.r[2].z, 0};
         f->g.tgt[1] = {m.r[3].x, m.r[3].y, m.r[3].z, 1};
         f->tg = tg;
@@ -312,12 +312,22 @@ void ZipCamera::exit(bool tweak) {
                                     1.5f, -8.0f, -25.0f, 8.0f});
 }
 
-void GtaCameraWorld::target(cam::CameraTargetGame& g) {
-    g.dt = h_.stateDt;
-    g.pos = row3(h_.xform, 3);
-    g.mat = h_.xform;
-    g.up = row3(h_.xform, 1);
-    g.vel = h_.vel;
+void GtaCameraWorld::targetInputs(cam::CameraTargetInputs& in) {
+    const cam::CameraTargetSource& s = cam_->targetState().src;
+    if (s.mode == 2 || s.mode_b == 2) unhosted("camera target mode 2 (animation value cm+0x384)");
+    const msm2::mover::MoverStandard& m = *h_.mover;
+    in.actor = h_.actor;
+    in.smooth_target = m.smoothTarget;
+    in.height_ground = m.heightGround;
+    in.height_c = m.heightC;
+    in.valid_b = m.pubValidB != 0;
+    in.point_b_y = m.pubPointB.y;
+    in.contact_time = m.contactTime;
+    in.contact = m.f1a8 != 0;
+    in.contact16c = m.contact16c;
+    // No MSM2 platforms: the surface turn (mover +0x72c) and rotation are identity, its velocity and id 0.
+    in.surface_turn = in.surface_rot = {0, 0, 0, 1};
+    in.lift = (h_.macro & 0x800) == 0;
 }
 
 }  // namespace msm2host

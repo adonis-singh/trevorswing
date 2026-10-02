@@ -548,7 +548,7 @@ private:
     float timeInState() { return static_cast<float>(now_ - s().enterTime); }
 
     msm2::SwingEnv swingEnv() {
-        return {this, &trk(), &cfg(), &mover(), reinterpret_cast<msm2::SwingCameraHint*>(camMgr_ + 0x14c),
+        return {this, &trk(), &cfg(), &mover(), reinterpret_cast<msm2::SwingCameraHint*>(camera_.managerBytes() + 0x14c),
                 reinterpret_cast<msm2::SwingProcessor*>(proc_), true, now_};
     }
 
@@ -560,7 +560,8 @@ private:
     }
 
     // STAND-IN for MSM2's camera placement at a mode entry (not ported): the camera tuning's starting state turned
-    // to GTA's camera direction, with its target blender on the hero and at rest; the first update snaps.
+    // to GTA's camera direction, with its target points and target blender on the hero and at rest; the first update
+    // snaps.
     void placeCamera(const Mat4& gta) {
         camera_ = GtaCameraWorld::start(*camTun_);
         const Vec3 f = xyz(gta.r[2]);
@@ -571,7 +572,11 @@ private:
         b.pos = pos_;
         b.delta = b.to_target = Vec3{};
         b.up_vel = b.left_vel = b.fwd_vel = 0.0f;
-        camera_.targetMatrix() = xf_;
+        msm2::camera::HeroCameraTarget& t = camera_.targetState();
+        t.src.out = t.src.a = t.src.b = t.from = pos_;
+        t.prev = t.src;
+        camera_.target().mat = xf_;
+        camera_.targetEnd();
         camera_.matrixState() = gta;
         fov_ = camera_.lensFov() * 57.2957795f;
         camSnap_ = true;
@@ -589,7 +594,8 @@ private:
         h.dt = dt;
         h.stateDt = dt;
         h.frame = frame_;
-        h.xform = h.actor = moved;
+        h.actor = moved;
+        h.mover = reinterpret_cast<const msm2::mover::MoverStandard*>(mover_);
         h.vel = vel_;
         h.macro = macro();
         h.glideState = move_ == Move::Glide;
@@ -611,6 +617,7 @@ private:
         }
         h.settingsSwing = h.swingState;
         camWorld_.frame(h, camera_);
+        camera_.targetFrame(dt, camWorld_);
         camera_.update(camSnap_, camWorld_);
         camSnap_ = false;
         camera_.targetUpdate(camWorld_);
@@ -618,6 +625,7 @@ private:
         camera_.frameB(dt, true, camWorld_);
         camera_.applyRoll(dt, true);
         camera_.applyPitch(dt, true);
+        camera_.targetEnd();
         camFx_ = true;
         cam_ = camera_.matrix();
         shakerFrame(dt, h);
@@ -997,7 +1005,7 @@ private:
 
     void exitSwing() {
         st::SwingExitObjects o{&cacheD0_, &obj258_, obj248_, reinterpret_cast<st::TraversalTrackerExit*>(tun_->trk),
-                               camMgr_, &tm(), false, false, false};
+                               camera_.managerBytes(), &tm(), false, false, false};
         st::SwingDriverOnExit(s(), o, *this);
         st::SwingProcExitObjects po{mover_, false, false, false, false};
         st::SwingProcOnExit(p(), 0, po, *this);
@@ -1597,7 +1605,7 @@ private:
                 move_ = Move::Jump;
                 zip_.stateChanged(overLedge_.kind() == HostOverLedge::Kind::TopCrest ? ZipState::TopCrest
                                                                                       : ZipState::JumpOverLedge);
-                air_.enterOverLedge(overLedge_, airFrame(), *ledges_, camera_, camMgr_);
+                air_.enterOverLedge(overLedge_, airFrame(), *ledges_, camera_, camera_.managerBytes());
                 airMotion();
                 return;
             case WallNext::Crawl:
@@ -2882,7 +2890,6 @@ private:
     HostSurfaces surfaces_;
     HostMover hostMover_;
     msm2::mover::History history_;
-    alignas(16) uint8_t camMgr_[0x160] = {};
     uint8_t obj248_[8] = {};
     uint32_t cacheD0_ = 0;
     float obj258_ = 0;

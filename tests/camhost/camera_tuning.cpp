@@ -82,7 +82,11 @@ struct Builder {
           break;
         }
       }
-      start_asset = ts::at<uint64_t>(cu.calls.front().pre_dump("cm"), 0x398);
+      auto cm = cu.calls.front().pre_dump("cm");
+      std::memcpy(&t.target, cm.data() + 0x80, sizeof t.target);
+      std::memcpy(&t.target_yaw, cm.data() + 0x2f0, sizeof t.target_yaw);
+      std::memcpy(&t.target_mat, cm.data() + 0x1c0, sizeof t.target_mat);
+      start_asset = ts::at<uint64_t>(cm, 0x398);
       start_stick = t.mv.src_cfg;
     }
     if (!sel.calls.empty() && need("assets", name)) {

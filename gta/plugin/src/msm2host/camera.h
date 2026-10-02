@@ -1,9 +1,10 @@
 // The ported MSM2 follow camera (port/camera) on the host: HeroCameraManager's FollowController (+0x3a8), the
 // FollowCameraMover of the camera actor, its camera matrix, lens FOV, collision component and Follower modifier,
-// run in MSM2's order. Each frame: update() (mover stick config choice 0x1062c30, camera settings choice 0x1062ef0,
-// FollowController::Update 0xf7ee30 and Output 0xf7be60, from HeroCameraManager::Update), after the hero update; then targetUpdate() (the camera's
-// CameraTargetBlender), frameA() (mover vf 0x68 0x9999c0) and frameB() (vf 0x70 0x999a50). CameraEnter 0x105ea30 (swing OnEnter) is enter(), inside the hero
-// update. Camera settings (FollowCameraUserConfig) are applied as 0x105def0 does when the choice changes.
+// run in MSM2's order. Each frame, after the hero update: targetFrame() and update() (HeroCameraManager::Update: the
+// camera target 0x1064220, mover stick config choice 0x1062c30, camera settings choice 0x1062ef0, FollowController::
+// Update 0xf7ee30 and Output 0xf7be60); then targetUpdate() (the camera's CameraTargetBlender), frameA() (mover vf
+// 0x68 0x9999c0), frameB() (vf 0x70 0x999a50) and targetEnd(). CameraEnter 0x105ea30 (swing OnEnter) is enter(),
+// inside the hero update. Camera settings (FollowCameraUserConfig) are applied as 0x105def0 does when the choice changes.
 // Engine reads come from a CameraWorld; the hero states call the HeroCameraManager API methods below and write
 // controller and mover fields through controller() and mover(). Everything is MSM2 space; call inside
 // GameMxcsr. Contract: docs/re/swing-camera.md "Host camera".
@@ -62,10 +63,14 @@ public:
     virtual const cam::CameraStickConfig* stickOverride() = 0;
     // State of a Follower component the settings apply 0x105def0 creates (0x9884b0) before applying to it.
     virtual cam::FollowModFollower newFollower() = 0;
-    // CameraTargetBlender update inputs of the camera's blender (batch 0x3333460): dt (State_Dt), hold_req
-    // (!0x3361940 of the camera actor) and the hero's CameraTarget component reads, vf 0x50 position, 0x58 matrix,
-    // 0x60 up, 0x98 offset, 0x68 velocity. The host sets actor (its camera matrix) and has_target.
+    // CameraTargetBlender update inputs of the camera's blender (batch 0x3333460): dt (State_Dt) and hold_req
+    // (!0x3361940 of the camera actor). The host sets the rest from its camera target component.
     virtual void target(cam::CameraTargetGame& g) = 0;
+    // Engine reads of the camera target update 0x1064220. The host sets cam_height and last_pos.
+    virtual void targetInputs(cam::CameraTargetInputs& in) = 0;
+    // 0x3533c10 of the hero's surface (0x35139d0 of the mover) and of the camera's surface ([[cm+0x78]+0x100]).
+    virtual msm2::Vec3 riderPoint(const msm2::Vec3& p) = 0;
+    virtual msm2::Vec3 cameraSurfacePoint(const msm2::Vec3& p) = 0;
 };
 
 // The camera's CameraCollisionLine query (vf 0x60, CameraCollision_Query) on the world's sphere sweeps; the world
@@ -94,14 +99,30 @@ public:
     static constexpr uint32_t kSwingCamOwner = 0x67f193d0;
 
     // settings: the asset applied at the start (cm+0x398); blender: the camera actor's CameraTargetBlender; stick:
-    // the mover's stick config at the start (+0x50); roll / pitch: the camera actor's effect components.
+    // the mover's stick config at the start (+0x50); roll / pitch: the camera actor's effect components; target /
+    // yaw: cm+0x80 / cm+0x2f0; target_mat: the target component's matrix of the last frame (cm+0x1c0).
     HostCamera(const cam::FollowController& c, const cam::FollowCameraMover& mv, const msm2::Mat4& matrix,
                float lensFov, const cam::CameraCollision& coll, const cam::FollowCameraUserConfig* settings,
                const cam::CameraTargetBlender& blender, const cam::CameraStickConfig* stick,
-               const cam::CameraRollEffect& roll, const cam::CameraPitchEffect& pitch);
+               const cam::CameraRollEffect& roll, const cam::CameraPitchEffect& pitch,
+               const cam::HeroCameraTarget& target, const cam::HeroCameraTargetYaw& yaw, const msm2::Mat4& target_mat);
 
-    // HeroCameraManager::Update: settings choice, then FollowController::Update (with Output).
+    // HeroCameraManager::Update: the camera target update 0x1064220 (targetFrame), then update(): stick and settings
+    // choices and FollowController::Update (with Output).
+    void targetFrame(float dt, CameraWorld& w);
     void update(bool snap, CameraWorld& w);
+    // 0x1061090(cm, slot, &p, flags), see HeroCameraTarget_At.
+    void targetAt(int slot, const msm2::Vec3& p, uint32_t flags, CameraWorld& w);
+    // HeroCameraManager_BatchC 0x105a760 at the end of the frame: the target matrix kept for the next velocity.
+    void targetEnd() { targetLast_ = target_.mat; }
+    // The HeroCameraManager bytes the hero states write directly: +0x80..+0x18c is the target (the velocity override
+    // +0x14c..+0x158 is SwingCameraHint).
+    uint8_t* managerBytes() { return mgr_; }
+    cam::HeroCameraTarget& targetState() { return *reinterpret_cast<cam::HeroCameraTarget*>(mgr_ + 0x80); }
+    cam::HeroCameraTargetYaw& targetYaw() { return yaw_; }
+    // The hero's CameraTargetManual (handle cm+0x1bc): vf 0x58 matrix (row 3 vf 0x50), 0x60 up, 0x68 velocity,
+    // 0x98 surface velocity, 0xa0 turn.
+    cam::CameraTargetManual& target() { return target_; }
     // CameraEnter 0x105ea30: FollowController::Update without snap, then the settings choice.
     void enter(CameraWorld& w);
     // Camera cut 0x105bf70 while the camera system's active camera is this one: FollowController::Update with snap
@@ -213,9 +234,20 @@ public:
     msm2::Mat4& matrixState() { return matrix_; }
     float& lensState() { return lens_; }
     cam::CameraTargetBlender& blender() { return blender_; }
-    msm2::Mat4& targetMatrix() { return targetMat_; }
 
 private:
+    struct TargetCalls final : cam::CameraTargetWorld {
+        HostCamera* c;
+        CameraWorld* w;
+        TargetCalls(HostCamera* c, CameraWorld* w) : c(c), w(w) {}
+        msm2::Vec3 riderPoint(const msm2::Vec3& p) override { return w->riderPoint(p); }
+        msm2::Vec3 cameraSurfacePoint(const msm2::Vec3& p) override { return w->cameraSurfacePoint(p); }
+        // cm+0x12b0 is 0 in every recorded frame.
+        bool joint(msm2::Mat4&) override { return false; }
+        void blenderSnap() override { cam::CameraTargetBlender_Snap(c->blender_, false); }
+    };
+    cam::CameraTargetInputs targetInputs(CameraWorld& w);
+
     struct SwingCalls final : cam::SwingCamCalls {
         HostCamera* c = nullptr;  // set by swingCalls()
         bool aimLive(uint32_t h) override { return c->settle(h) != nullptr; }
@@ -264,7 +296,10 @@ private:
     uint32_t applies_ = 0;
     const cam::FollowCameraUserConfig* lastApplied_ = nullptr;
     cam::CameraTargetBlender blender_;
-    msm2::Mat4 targetMat_{};
+    alignas(16) uint8_t mgr_[0x18c] = {};
+    cam::HeroCameraTargetYaw yaw_;
+    cam::CameraTargetManual target_{};
+    msm2::Mat4 targetLast_;
     const cam::CameraStickConfig* stick_;
 };
 

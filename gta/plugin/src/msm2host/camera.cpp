@@ -15,9 +15,34 @@ bool HostFollower::Update(cam::FollowModCtx& ctx, bool last) {
 HostCamera::HostCamera(const cam::FollowController& c, const cam::FollowCameraMover& mv, const msm2::Mat4& matrix,
                        float lensFov, const cam::CameraCollision& coll, const cam::FollowCameraUserConfig* settings,
                        const cam::CameraTargetBlender& blender, const cam::CameraStickConfig* stick,
-                       const cam::CameraRollEffect& roll, const cam::CameraPitchEffect& pitch)
+                       const cam::CameraRollEffect& roll, const cam::CameraPitchEffect& pitch,
+                       const cam::HeroCameraTarget& target, const cam::HeroCameraTargetYaw& yaw,
+                       const msm2::Mat4& target_mat)
     : ctrl_(c), mv_(mv), matrix_(matrix), lens_(lensFov), coll_(coll), rollFx_(roll), pitchFx_(pitch),
-      settings_(settings), blender_(blender), stick_(stick) {}
+      settings_(settings), blender_(blender), yaw_(yaw), targetLast_(target_mat), stick_(stick) {
+    targetState() = target;
+    target_.mat = target_mat;
+}
+
+cam::CameraTargetInputs HostCamera::targetInputs(CameraWorld& w) {
+    cam::CameraTargetInputs in{};
+    w.targetInputs(in);
+    in.cam_height = ctrl_.blend.v[1];
+    in.last_pos = {targetLast_.r[3].x, targetLast_.r[3].y, targetLast_.r[3].z};
+    return in;
+}
+
+void HostCamera::targetFrame(float dt, CameraWorld& w) {
+    const cam::CameraTargetInputs in = targetInputs(w);
+    TargetCalls calls(this, &w);
+    cam::HeroCameraTarget_Update(targetState(), yaw_, target_, dt, in, calls);
+}
+
+void HostCamera::targetAt(int slot, const msm2::Vec3& p, uint32_t flags, CameraWorld& w) {
+    const cam::CameraTargetInputs in = targetInputs(w);
+    TargetCalls calls(this, &w);
+    cam::HeroCameraTarget_At(targetState(), target_, slot, p, flags, in, calls);
+}
 
 void HostCamera::update(bool snap, CameraWorld& w) {
     stickSelect(w);
@@ -140,13 +165,17 @@ void HostCamera::targetUpdate(CameraWorld& w) {
     w.target(g);
     g.has_target = true;
     g.actor = matrix_;
+    g.pos = {target_.mat.r[3].x, target_.mat.r[3].y, target_.mat.r[3].z};
+    g.mat = target_.mat;
+    g.up = target_.up;
+    g.offset = target_.surface_vel;
+    g.vel = target_.vel;
     cam::CameraTargetBlender_Update(blender_, g);
-    targetMat_ = g.mat;
 }
 
 void HostCamera::bind(cam::MoverPosGame& g) {
     g.target = blender_.pos;
-    g.cam = targetMat_;
+    g.cam = target_.mat;
     if (g.hero) g.hero = &ctrl_;
     if (g.coll) g.coll = &coll_;
 }

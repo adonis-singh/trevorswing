@@ -9,6 +9,7 @@
 #include <string>
 
 #include "camera.h"
+#include "msm2/mover.h"
 #include "msm2/swing_layout.h"
 #include "traversal.h"
 
@@ -25,15 +26,8 @@ struct CameraHero {
     // The hero camera's CameraCollisionBase +0x74 (setter 0x105f890): HeroStateSprintMount clears it in vf11
     // 0x1318650 and sets it in vf13 0x1319690. Off, the line query makes no sweeps.
     bool collision = true;
-    // CameraTargetManual +0xc4 (vf 0xa0 0x986010): the turn the mover basis takes once per frame (0x3345320,
-    // 0x3347190). Identity in 17 of the 20 test-set sessions (abilities_ground: up to 0.0076 per axis); the
-    // writer is not found. The GTA host leaves it identity.
-    msm2::Quat targetTurn{0, 0, 0, 1};
-    // Camera target: CameraTargetManual (0xae71c80) +0x78, which HeroCameraManager vf 0x120 / 0x58 and CameraTarget
-    // return. Hero rotation with the world position of the hero joint "pitch_pivot" (written by 0x1486c00 /
-    // 0x1484820 after the hero update); MSM2's animation moves that joint up to ~0.02 above the actor origin.
-    msm2::Mat4 xform{};
-    msm2::Mat4 actor{};  // hero actor transform after the hero update (SwingCam actor_mat)
+    msm2::Mat4 actor{};  // hero actor transform after the hero update (SwingCam actor_mat, [[cm+0x10]])
+    const msm2::mover::MoverStandard* mover = nullptr;  // the hero's mover [[cm+0x78]+0xf8]
     // The hero rides a moving surface (0x35357e0 resolves its rider's surface): the camera's collision query then
     // also sweeps the surface alone (CameraCollision_Query, from the pivot: the hero's CameraTarget vf 0x98 offset
     // is zero). The host does not set it yet (no World filter).
@@ -80,7 +74,7 @@ struct CameraHero {
 // MSM2 camera data the host camera starts from and reads (tests/camhost/camera_tuning.cpp). Game addresses are the
 // recorded ones: configs live at the same addresses in every session; default_cfg is image-relative (rva).
 struct CameraTuning {
-    static constexpr uint32_t kMagic = 0x32544354;  // "TCT2"
+    static constexpr uint32_t kMagic = 0x33544354;  // "TCT3"
     static constexpr int kAssets = 8, kSticks = 7, kConfigs = 8, kBlends = 32, kCurves = 16, kCurvePoints = 16;
     static constexpr uint64_t kDefaultConfig = 1;  // config_addr of the static default config (image + default_rva)
     uint32_t magic;
@@ -148,6 +142,10 @@ struct CameraTuning {
     // The camera actor's effect components as their first recorded apply finds them.
     cam::CameraRollEffect roll_fx;
     cam::CameraPitchEffect pitch_fx;
+    // The camera target: cm+0x80, cm+0x2f0 and the target component's matrix cm+0x1c0.
+    cam::HeroCameraTarget target;
+    cam::HeroCameraTargetYaw target_yaw;
+    msm2::Mat4 target_mat;
 };
 
 // The camera's queries of the world: the collision line's sphere sweeps and the rays of camera mode 2's up-check
@@ -224,14 +222,18 @@ public:
 
     double time() override { return h_.time; }
     void controller(const cam::FollowController& c, bool snap, cam::FollowControllerGame& g) override;
-    msm2::Mat4 pivotCamera() override { return h_.xform; }
+    msm2::Mat4 pivotCamera() override { return cam_->target().mat; }
     void frameA(const cam::FollowCameraMover& mv, cam::MoverFrameAGame& g) override;
     void frameB(const cam::FollowCameraMover& mv, cam::MoverFrameBGame& g) override;
     void settings(cam::CameraSettingsSet& set, cam::CameraSettingsState& st) override;
     void moverConfig(cam::MoverConfigSet& set, cam::MoverConfigState& st) override;
     const cam::CameraStickConfig* stickOverride() override { return nullptr; }
     cam::FollowModFollower newFollower() override { return t_.follower; }
-    void target(cam::CameraTargetGame& g) override;
+    void target(cam::CameraTargetGame& g) override { g.dt = h_.stateDt; }
+    void targetInputs(cam::CameraTargetInputs& in) override;
+    // The host has no MSM2 platforms: 0x3533c10 without one is the point itself.
+    msm2::Vec3 riderPoint(const msm2::Vec3& p) override { return p; }
+    msm2::Vec3 cameraSurfacePoint(const msm2::Vec3& p) override { return p; }
 
 private:
     // Mode 2's up-check queries on the world's rays. A query is done by the next update that reads it.

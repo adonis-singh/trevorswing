@@ -289,6 +289,11 @@ struct RecordedWorld final : msm2host::CameraWorld {
       g.vel = camtest::load<Vec3>(inner(ctb_vel)->pre_dump("v"));
     }
   }
+  // The camera target update is not replayed (camera_target_oracle checks it): the test set has no hook on its reads.
+  [[noreturn]] static void no_target() { throw std::runtime_error("camera target update reads are not recorded"); }
+  void targetInputs(CameraTargetInputs&) override { no_target(); }
+  Vec3 riderPoint(const Vec3&) override { no_target(); }
+  Vec3 cameraSurfacePoint(const Vec3&) override { no_target(); }
   // The next Follower component of the recording, as its first update finds it.
   FollowModFollower newFollower() override {
     for (auto& k : mod_fol.calls) {
@@ -621,7 +626,9 @@ int main(int argc, char** argv) {
                     w.asset_of(ts::at<uint64_t>(cu.calls.front().pre_dump("cm"), 0x398)),
                     ctb_cam.empty() ? CameraTargetBlender{} : camtest::load<CameraTargetBlender>(ctb_cam.front().pre_dump("b")),
                     w.stick_of(camtest::load<FollowCameraMover>(fa.front().pre_dump("mv")).src_cfg), CameraRollEffect{},
-                    CameraPitchEffect{});
+                    CameraPitchEffect{}, camtest::load<HeroCameraTarget>(cu.calls.front().pre_dump("cm").subspan(0x80, sizeof(HeroCameraTarget))),
+                    camtest::load<HeroCameraTargetYaw>(cu.calls.front().pre_dump("cm").subspan(0x2f0, sizeof(HeroCameraTargetYaw))),
+                    camtest::load<Mat4>(cu.calls.front().pre_dump("cm").subspan(0x1c0, sizeof(Mat4))));
     // The effect components start from their first recorded apply.
     bool roll_synced = false, pitch_synced = false;
     uint64_t fx_moved = 0;  // effect calls whose transform was changed outside the camera (not hooked) first
@@ -655,7 +662,7 @@ int main(int argc, char** argv) {
       hero.time = w.time();
       hero.dt = g.clock_dt;
       hero.timeScale = g.time_scale;
-      hero.xform = w.pivotCamera();
+      host.target().mat = w.pivotCamera();
       hero.actor = g.swing.actor_mat;
       hero.vel = g.swing.vel;
       hero.macro = g.sel.macro;
@@ -849,13 +856,23 @@ int main(int argc, char** argv) {
         Mat4 am = camtest::load<Mat4>(c.pre_dump("am"));
         if (std::memcmp(&am, &host.matrix(), sizeof(Mat4))) cam_moved_ctb++;
         host.matrixState() = am;
+        // The target component as the blender read it (the GTA pass: its matrix and the hero velocity).
+        CameraTargetGame rg{};
+        w.target(rg);
+        CameraTargetManual& tc = host.target();
+        tc.mat = rg.mat;
         if (gta && hosted) {
-          CameraTargetGame rg{};
-          w.target(rg);
           hero.stateDt = rg.dt;
-          hero.xform = rg.mat;
           if (w.inner(w.ctb_vel)) hero.vel = rg.vel;
+          tc.up = {rg.mat.r[1].x, rg.mat.r[1].y, rg.mat.r[1].z};
+          tc.vel = hero.vel;
+          tc.surface_vel = {};
           gw.frame(hero, host);
+        } else {
+          if (w.inner(w.ctb_p)) tc.mat.r[3] = {rg.pos.x, rg.pos.y, rg.pos.z, 1.0f};
+          tc.up = rg.up;
+          tc.vel = rg.vel;
+          tc.surface_vel = rg.offset;
         }
         host.targetUpdate(world());
         camtest::eq_words(C(13), host.blender(), camtest::load<CameraTargetBlender>(c.post_dump("b")), "blender", c.frame);
@@ -968,7 +985,7 @@ int main(int argc, char** argv) {
       if (!has_ctb) {
         const ts::Call& p = w.pin.need(rec, c);
         host.blender().pos = camtest::load<Vec3>(p.pre_dump("tp"));
-        host.targetMatrix() = camtest::load<Mat4>(p.pre_dump("m"));
+        host.target().mat = camtest::load<Mat4>(p.pre_dump("m"));
       }
       auto fs = fov.n.all_inside(rec, c);
       if (a) {
@@ -980,8 +997,8 @@ int main(int argc, char** argv) {
           hero.frameGap = rg.clkb - rg.clk;
           hero.stickX = rg.input.act_x;
           hero.stickY = rg.input.act_y;
-          hero.targetTurn = rg.cam_q;
-          hero.xform = pin_m(c);
+          host.target().turn = rg.cam_q;
+          host.target().mat = pin_m(c);
           gw.frame(hero, host);
         }
         host.frameA(world());
@@ -999,7 +1016,7 @@ int main(int argc, char** argv) {
           if (const msm2host::HostFollower* f = host.follower()) hero.time = f->g.time;
           if (in.obj_vel) hero.vel = *in.obj_vel;
           if (rg.pos.coll) hero.dt = rg.pos.cg.gdt;
-          hero.xform = pin_m(c);
+          host.target().mat = pin_m(c);
           sweeps.rec.clear();
           sweeps.next = 0;
           hero.platform = false;

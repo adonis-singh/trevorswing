@@ -207,3 +207,11 @@ It compares the whole mover (0x3d8 bytes) after the call.
   the setter 0x1061090) in port/camera/hero_target.cpp; RE in swing-camera.md 5d. camera_target_oracle runs the
   exe's functions on random states: 1,000,000 updates and 250,000 setter calls, 0 mismatches over cm and the
   component (NaN sign included; the arithmetic uses sf in the original's operand order). Not yet in HostCamera.
+- 04:50: the target producer on the host: HostCamera owns cm+0x80..+0x18c (managerBytes(), where the hero states
+  write the velocity override), the yaw and the CameraTargetManual; targetFrame() runs before update() (0x10665a0
+  order), targetAt() is 0x1061090, targetEnd() is BatchC. GtaCameraWorld reads the hero mover image; CameraHero
+  xform / targetTurn removed (ported.cpp's stand-in `h.xform = h.actor`). Camera tuning TCT3 (+ target start;
+  data/scratch/camera-port/camera.tct, same sources as TCT2 plus point_launch, only the magic differs in the shared
+  part). camera_host on web_wings, high_swings, corners_turns: 0 mismatches in both passes (the test injects the
+  recorded component, as before). Hook ct_update (camera.spec) for a recorded check. Survey of cam_update
+  post-states and the fc_pivot_m check in swing-camera.md 5d / 5b.

@@ -6,6 +6,13 @@ hook cam_update 10665a0
   pre  regs
   pre  cm rcx 0x1430
   post cm @rcx 0x1430
+# Camera target update 0x1064220(cm, float dt /*xmm1*/), inside cam_update: the reads of its mode points 0x105d2e0,
+# the actor matrix [[cm+0x10]], the hero mover [[cm+0x78]+0xf8] and the HeroMacroState bits [[cm+0x78]+0xa8]+0x4c.
+hook ct_update 1064220
+  pre  regs
+  pre  actor [[rcx+0x10]] 0x40
+  pre  mover [[rcx+0x78]+0xf8] 0x780
+  pre  macro [[rcx+0x78]+0xa8]+0x4c 4
 # SwingCam::Update(m = cm+0xc98, float dt /*xmm1*/, bool active /*r8b*/, bool snap /*r9b*/).
 # Module is 0x308 bytes (FollowController +0x8f0..+0xbf8). *(m+0x30) = 13-float result block.
 hook swingcam f74650

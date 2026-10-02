@@ -823,13 +823,13 @@ world, then the GTA world on the calls of the hosted states (macro 0, 0x20, 0x40
 the glide 0x10000000 without an updraft), with `CameraHero` built from recorded hero values only.
 
 What the hero values are in MSM2:
-- Camera target matrix (`CameraHero::xform`): HeroCameraManager vf 0x120 0x1059a40 returns the matrix of the
-  hero's CameraTargetManual component (ClassInfo 0xae71c80, handle cm+0x1bc set in 0x1057dc0) through its vf
-  0x58 0x985f70 (+0x78). Hero code (0x1486c00, 0x1484820 after the aim pivots) writes it each frame: the actor
-  rotation with the world position of the hero joint `pitch_pivot` (0x2b15dc0 joint matrix times the actor).
-  The Output pivot (`fc_pivot_m`), the pivot blend's camera and the CameraTarget reads all see this matrix.
-  MSM2's animation moves the joint above the actor origin at a fall start (peak 0.02, decaying by ~0.888 per
-  frame in camera-set7); otherwise it is the actor position. A GTA host gives the actor position (or a ped bone).
+- Camera target matrix (`HostCamera::target`): HeroCameraManager vf 0x120 0x1059a40 returns the matrix of the
+  CameraTargetManual component (ClassInfo 0xae71c80, handle cm+0x1bc set in 0x1057dc0) through its vf 0x58
+  0x985f70 (+0x78). 0x1064220 (5d) writes it inside HeroCameraManager::Update: in camera-set7 the Output pivot
+  (`fc_pivot_m`) equals from + (out - from) w + offset of the same update's post-state on 3454 of 3491 updates.
+  The pivot blend's camera and the CameraTarget reads see the same matrix. (0x1486c00 writes a CameraTargetManual
+  of the hero actor from the joint `pitch_pivot`, 0x2b15dc0 times the actor; that is not the matrix the camera
+  reads.)
 - Actor matrix (`CameraHero::actor`): SwingCam's actor_mat (0xf74c1a, `[[0x28a8970(&m.h_actor)]]`) is the hero
   actor transform after the hero update (1720 / 1720 against the next hero_update's pre transform).
 - Settings choice swing flag (`CameraHero::settingsSwing`): 0x14b223c48 is the current state's class, written
@@ -1021,6 +1021,18 @@ turn. Field layout in `HeroCameraTarget` (cm+0x80..+0x18c), `HeroCameraTargetYaw
 Test: camera_target_oracle runs 0x1064220 and 0x1061090 from the exe against the port on random states
 (1,000,000 updates and 250,000 setter calls, every mode, blend, offset, push, joint and yaw spring path): 0
 mismatches over the whole HeroCameraManager and component.
+
+Writers of the target block: hero states write cm+0x14c..+0x158 (the velocity override, `SwingCameraHint`)
+directly through [[state+0x128]+0x108] (Swing_Physics 0x1335f04, the swing / glide / dodge exits); 0x1064c30 sets
+the offset (+0x130 / +0x13c); 0x1058d10, 0x105f5b0, 0x105f690, 0x105f740 and CameraEnter 0x105ea30 set the mode;
+0x105c590 sets w = 0, 0x1064d90 the delay. Test set 19:57 (cam_update post-states): modes 0, 1 and 3 only, blends
+rare, offsets on 4-40% of frames, the velocity override common (1126 of 3199 frames in web_wings); the joint
+cm+0x12b0, the turn / surface velocity overrides and the yaw spring never.
+
+On the host: `HostCamera::targetFrame` (before update(), as in 0x10665a0), `targetAt` (0x1061090), `targetEnd`
+(BatchC 0x105a760 keeps the matrix for the next velocity), `managerBytes` (what the hero states write);
+GtaCameraWorld::targetInputs reads the hero mover image, no platforms. Hook ct_update (camera.spec) records the
+update's actor, mover and macro reads for a recorded check.
 
 ## 6. Unresolved
 
