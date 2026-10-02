@@ -318,7 +318,8 @@ add_ps at the first/middle/last site: 0x22d6c00 1899/1256/1412 of 2000, 0x22d5b9
 
 Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +0x18 next sibling (type 0x15: child
 +0x50). A frame filter object f is passed as f+0x30 (its per-DOF weights), or null.
-- 4 clip: +0x58 crAnimation (null: invalidate), +0x48 time, +0x88, filter +0x80 -> sample emitter 0x22dc690.
+- 4 clip: +0x58 crAnimation (null: invalidate), +0x48 time, +0x88, +0x80 track map object (+0x30: u16 frame
+  offset per track, the sample record's +0x10) -> sample emitter 0x22dc690.
 - 5 blend / 6 add: +0x48 weight, +0x60, +0x40 filter; blend's flag +0x71 -> blend 0x22d4780 / add 0x22d34a0 on the
   two top frames.
 - 7 filter: +0x40 filter (null: nothing), +0x48 -> filter mask 0x22d5580.
@@ -332,8 +333,8 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   weights are normalised (sum clamped to 1, rest = 1 - sum unless above 0.999) and run as pairwise blends
   (0x3000107, flag +0x38 = 1); with any, 0x22dd240.
 - 0xf clip node: +0x40 crClip (u32 +0x10 kind: 1 animation (+0x50), 2 animation list (+0x50 entries of 0x18 bytes:
-  start, end, rate, animation; u16 +0x58 count), 3 expressions (+0x68)), +0x6c time, +0x78 delta, +0xd0 filter,
-  +0xd8.
+  start, end, rate, animation; u16 +0x58 count), 3 expressions (+0x68)), +0x6c time, +0x78 delta, +0xd0 track map
+  object, +0xd8.
 - Sample emitter 0x22dc690(ctx, animation, time, delta, start, end, +0x88, track map, chained): the sequence by
-  frame, record +0x10 track map = the clip node's filter +0x30, mover offsets from S+0xec/+0xee; a loop crossing
+  frame, record +0x10 the track map (node's object +0x30), mover offsets from S+0xec/+0xee; a loop crossing
   with the animation's mover flag (u16 +0x10 bit 4) adds an S+0xa8 callback record ([rec] = 0, times).
