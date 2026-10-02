@@ -59,15 +59,17 @@ void SetZipPoint(uint8_t (&zt)[0x64], const uint32_t handle[2], float t, bool b1
   Mat4 m;
   Vec3 p;
   if (!w.ZipPointFrame(handle, t, m, p)) return;
-  const sf px = p.x, py = p.y, pz = p.z;
-  const Vec3 o{float((py * m.r[1].x + px * m.r[0].x) + (pz * m.r[2].x + m.r[3].x)),
-               float((px * m.r[0].y + py * m.r[1].y) + (pz * m.r[2].y + m.r[3].y)),
-               float((px * m.r[0].z + py * m.r[1].z) + (pz * m.r[2].z + m.r[3].z))};
-  put(zt, 0x38, o);
+  put(zt, 0x38, ZipPointWorld(m, p));
 }
 
-bool BuildWebZipTD(const ZipTDInputs& in, ZipTDWorld& w, ZipTD& td) {
-  uint8_t zt[0x64];
+Vec3 ZipPointWorld(const Mat4& m, const Vec3& p) {
+  const sf px = p.x, py = p.y, pz = p.z;
+  return {float((py * m.r[1].x + px * m.r[0].x) + (pz * m.r[2].x + m.r[3].x)),
+          float((px * m.r[0].y + py * m.r[1].y) + (pz * m.r[2].y + m.r[3].y)),
+          float((px * m.r[0].z + py * m.r[1].z) + (pz * m.r[2].z + m.r[3].z))};
+}
+
+void ZipTargetBuild(const ZipTDInputs& in, uint8_t (&zt)[0x64]) {
   ZipTargetInit(zt);
   const uint32_t b = in.tm_7d0;
   uint32_t f = 0;
@@ -82,7 +84,12 @@ bool BuildWebZipTD(const ZipTDInputs& in, ZipTDWorld& w, ZipTD& td) {
   if (in.tm_801 & 4) f |= 1u << 11;
   put(zt, 0x60, f);
   if (f & 0x40) put(zt, 0x50, in.cache_d24);
+}
 
+bool BuildWebZipTD(const ZipTDInputs& in, ZipTDWorld& w, ZipTD& td) {
+  uint8_t zt[0x64];
+  ZipTargetBuild(in, zt);
+  const uint32_t b = in.tm_7d0;
   if (bit(in.flags, 1) || bit(in.flags, 3)) return false;
   if (!(FloatFromBits(0x38d1b717) > get<float>(in.rezip, 0x54 - 0x48))) return false;
   const uint8_t tracker_60 = in.rezip[0x60 - 0x48];

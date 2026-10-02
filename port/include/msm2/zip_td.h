@@ -62,7 +62,12 @@ void ZipTargetInit(uint8_t (&zt)[0x64]);
 // 0x1393920(zt, actor (unused), handle, t, b18): zip point handle, +0x60 |= 2, bit 18 = b18, +0x5c = t, and the
 // world point +0x38 when the handle's object is a zip point.
 void SetZipPoint(uint8_t (&zt)[0x64], const uint32_t handle[2], float t, bool b18, ZipTDWorld& w);
+// A zip point object's local point through its raw matrix (0x1393920, HeroStateSlingshotPlant 0x1310b20).
+Vec3 ZipPointWorld(const Mat4& m, const Vec3& local);
 
+// 0x111b85e: ZipTarget init and the flags from edx and HTM +0x7d0 / +0x801; the other transitions 0x111b670 tries
+// (+0x430, +0x440, +0x3e8 TransitionSlingshot) receive it too.
+void ZipTargetBuild(const ZipTDInputs& in, uint8_t (&zt)[0x64]);
 // From 0x111b85e (ZipTarget init and flags) and 0x111bac8 (the web-zip branch) to the request: false when
 // flags bit 1 or 3 is set, the re-zip tracker is not idle (+0x54 >= 1e-4) or there is no target entry.
 bool BuildWebZipTD(const ZipTDInputs& in, ZipTDWorld& w, ZipTD& td);

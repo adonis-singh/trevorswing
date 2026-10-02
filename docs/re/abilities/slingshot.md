@@ -1,7 +1,11 @@
 # Slingshot (charged web catapult)
 
-Status: charge, CheckTransitions and launch ported (`port/abilities/slingshot.cpp`), difftest
-`abilities_slingshot`; aim steering 0x1312420, OnEnter and the entry TM not ported. Spec:
+Status: all of it ported (`port/abilities/slingshot.cpp`): charge, CheckTransitions and launch (difftest
+`abilities_slingshot`); the entry TransitionSlingshot 0x111bd60, the driver OnEnter 0x1311330 / update 0x1312880
+(aim 0x1312420) / OnExit 0x1311690 and the processor OnEnter 0x130fab0 / update 0x1310b20 / OnExit 0x130ff80
+(exe oracle `abilities_slingshot_oracle`, random cases). Behind the env and stubbed in the oracle: the web line
+visuals 0x13111f0 / 0x1310fa0, the anchor bone follow 0x13106b0, and the line event lookup (0x3256dd0 always
+answers none there). Not hosted yet. Spec:
 `harness/hook/specs/testset/abilities_slingshot.spec`. Log: `docs/log/re-traversal.md`.
 
 The hero plants two web lines on the ground, pulls back while charging, and is launched forward. Player

@@ -24,3 +24,10 @@ target_include_directories(abilities_tminput_host PRIVATE ${TS_HOST})
 add_executable(abilities_air_tricks_oracle air_tricks_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(abilities_air_tricks_oracle PRIVATE msm2port)
 add_test(NAME abilities_air_tricks_oracle COMMAND abilities_air_tricks_oracle)
+
+# Oracle: the original slingshot driver OnEnter 0x1311330, update 0x1312880 (aim 0x1312420), OnExit 0x1311690, processor
+# OnEnter 0x130fab0, update 0x1310b20, OnExit 0x130ff80 and TransitionSlingshot 0x111bd60 vs
+# port/abilities/slingshot.cpp on random cases (needs the game files).
+add_executable(abilities_slingshot_oracle slingshot_oracle.cpp)
+target_link_libraries(abilities_slingshot_oracle PRIVATE msm2port swingoracle)
+add_test(NAME abilities_slingshot_oracle COMMAND abilities_slingshot_oracle)
