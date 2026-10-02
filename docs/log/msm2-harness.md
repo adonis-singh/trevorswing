@@ -475,3 +475,15 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   off and held RT swung. Fixed: 250 ms RT+forward. Idle, Run, JumpLand each entered once after the swing.
 - msm2.try_lock waits while data/locks/quiet exists unless its first line names the asking owner (perch-issue
   21:02: a msm2b boot broke its quiet take). heavy.sh and gta.sh wait on any quiet file.
+
+## 10-02 21:50 row 11 step 1: Wwise calls and game audio in takes
+
+- The exe exports AK::SoundEngine (PE export table): PostEvent(id) 0x4d5d620, SetSwitch(ids) 0x4d642f0, SetState(ids)
+  0x4d640e0, SetRTPCValue(id) 0x4d63b20, RegisterGameObj(obj, name) 0x4d60390 (the string overloads have 0-1 callers).
+  hero_audio.spec hooks them with regs dumps. dev/peter_ground: PostEvent 894, SetSwitch 1813, SetState 4, SetRTPC
+  147,452 (44k global, ~4.2k per hero object; 68 MB), RegisterGameObj 170 with names: five 'Spider-Man' objects,
+  87 hero PostEvents (76 on one object).
+- MSM2 opens three sink-inputs ('audio stream #1-3') and plays only into the newest (#1/#2 -91 dB). game_audio.Recorder
+  records it with parecord --monitor-stream; audio.wav.json start_raw_us is CLOCK_MONOTONIC_RAW of sample 0, the clock
+  of Wine's QPC (checked: video arrival - qpc*100 = 3,324 ms = MONOTONIC - RAW 3,335 ms minus ~11 ms capture delay).
+- Same take: zip-port's land_states.spec 45/59 hooks fire (no RollLand on a sidewalk).
