@@ -325,3 +325,15 @@ now have their config), new Jump 2: 23 host answers differ, all moving platform 
 three runs that stopped on type 2 now go sprint_mount -> jump@80 -> fall / wall_crawl / gta.
 Sheet data/scratch/attach-port/type2/render/sheet.png (p1940a): jump at a raised ledge, crouched on it at 64,
 parkour launch up the glass wall 76-112, falls back along the wall 124-148, lands at 156.
+
+## 2026-10-02 05:45 (attach-port)
+
+WallHunter clearance 0xf5f1a0 (`hunter_clearance`, read by TransitionJumpDownFromLedge) ported, d5b76be6 merged
+ceacf945: `wallprobe_oracle` hunter init 2000 clearance cases against the exe, 0 mismatches; `>=` in place of `>`
+gives 234 mismatches. Ground free-run hosting is swing-host's (their worktree); answers given to them:
+HeroStateJumpLandLocal vf12 0x12e61d0 calls, after the fn_115e000 gate and until one returns true, TM +0x1c0
+0x110aa60, +0xf8 0x11064e0(0), +0x1f8 0x110af30, +0x170 0x1108b50(0.2), +0xc8 0x11048d0(0.2, 0, 0), +0x330
+0x1114d00(0) (ground free run), +0x6f8 0x112eb90(0x85a6f299, 0), +0x700 0x112ede0 (swim), then more. vf102's
+first gate [[tm+0x658]+0x128]+0x68 is the abilities component field that is nonzero only during a ground
+slingshot aim (zip.h slingshotAim); the host has none, so 0. Open: ground() runs no dropoff collect/issue,
+hunterFrame or wallHunterFrame, so those are stale on GTA ground frames (step() runs them).
