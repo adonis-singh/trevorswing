@@ -93,6 +93,10 @@ target_link_libraries(tse_paths_live tse_traffic)
 # GTA's AI and population code on recorded calls; the translation vs the original (--lifted).
 add_executable(tse_traffic_replay tests/traffic_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_traffic_replay tse_traffic tsrec)
+# tse_traffic_host_replay: a held population call's translation on engine memory (mapGtaImage + tse::GtaCapture).
+add_executable(tse_traffic_host_replay tests/traffic_host_replay.cpp src/physics/gta_capture.cpp src/core/gta_image.cpp)
+target_include_directories(tse_traffic_host_replay PRIVATE include)
+target_link_libraries(tse_traffic_host_replay tse_traffic tsrec)
 
 # Game clock, weather, wind field, wanted level (src/ambient) vs the exe's code.
 add_library(tse_ambient STATIC src/ambient/clock.cpp src/ambient/weather.cpp src/ambient/weather_load.cpp src/ambient/ambient.cpp src/ambient/wanted.cpp

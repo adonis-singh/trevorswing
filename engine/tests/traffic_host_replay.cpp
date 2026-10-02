@@ -1,0 +1,158 @@
+// A held population call on engine memory: the player's GTA5_Enhanced.exe mapped by tse::mapGtaImage, the traffic
+// state the call reads loaded from a traffic_capture.py capture of its held dump (tse::GtaCapture), and the call's
+// translation (tse::traffic::VehiclePopulation / PedPopulation) run at the game's entry rsp, on stack pages at the
+// game's addresses holding the call's recorded stack (GTA's code stores stack addresses). No GTA code runs. The AI
+// queues are serial as in tse_traffic_replay (counts and worker counts 0), pool blocks come from a 0xcd arena, rand
+// is the lifted CRT's on the recorded seed. The call's .data post dumps are compared with the recording, word by
+// word; a word only one side changed is counted apart (the population job runs inline here, on a worker in GTA).
+//
+//   tse_traffic_host_replay <capture> <GTA dir> <recording dir> <hook> <seq>
+#include <signal.h>
+#include <sys/mman.h>
+#include <ucontext.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+
+#include "../../tests/common/recording.h"
+#include "../src/core/lifted/runtime.h"
+#include "../src/core/lifted/teb.h"
+#include "tse/gta_capture.h"
+#include "tse/gta_image.h"
+#include "tse/traffic.h"
+
+uint64_t G(uint64_t rva) { return tse::gtaAddr(rva); }
+uint64_t liftCode(uint64_t p) { return p - tse::kGtaImageBase; }
+void liftBadTarget(uint64_t site, uint64_t target) {
+  std::fprintf(stderr, "traffic: call at %#llx reached unlifted %#llx\n", (unsigned long long)site,
+               (unsigned long long)target);
+  std::abort();
+}
+void liftUnreached(uint64_t rva) {
+  std::fprintf(stderr, "traffic: reached 0x%llx, not executed in the trace the translation was made from\n",
+               (unsigned long long)rva);
+  std::abort();
+}
+
+namespace {
+
+constexpr uint64_t kQueues[] = {0x443beb8, 0x4440828, 0x4437478, 0x4445198};
+constexpr uint64_t kQueueCount = 0x3008, kQueueWorkers = 0x4968;
+constexpr uint64_t kStackBelow = 0x40000;  // stack pages mapped below the entry rsp
+constexpr uint64_t kArenaSize = 64 << 20;
+
+uint64_t g_arena = 0, g_arena_top = 0;
+uint64_t arena_alloc(uint64_t size) {
+  uint64_t p = g_arena_top;
+  g_arena_top += (size + 15) & ~15ull;
+  if (g_arena_top > g_arena + kArenaSize) {
+    std::fprintf(stderr, "arena full\n");
+    std::abort();
+  }
+  return p;
+}
+
+void on_segv(int, siginfo_t* si, void* ctx) {
+  std::fprintf(stderr, "fault at %p, rip %#llx\n", si->si_addr,
+               (unsigned long long)((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP]);
+  std::_Exit(3);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 6) {
+    std::fprintf(stderr, "usage: %s <capture> <GTA dir> <recording dir> <hook> <seq>\n", argv[0]);
+    return 2;
+  }
+  const std::string hook = argv[4];
+  void (*step)(uint64_t) = hook == "veh_population"   ? tse::traffic::VehiclePopulation
+                           : hook == "ped_population" ? tse::traffic::PedPopulation
+                                                      : nullptr;
+  if (!step) {
+    std::fprintf(stderr, "no translation for hook %s\n", hook.c_str());
+    return 2;
+  }
+  const uint64_t seq = std::strtoull(argv[5], nullptr, 0);
+  auto rec = ts::Recording::load(argv[3], {hook});
+  const ts::Call* call = nullptr;
+  auto calls = rec.calls(hook);
+  for (auto& c : calls)
+    if (c.seq == seq) call = &c;
+  if (!call) {
+    std::fprintf(stderr, "%s has no complete %s call %lu\n", argv[3], hook.c_str(), (unsigned long)seq);
+    return 2;
+  }
+
+  tse::mapGtaImage(argv[2]);
+  tse::GtaCapture cap(argv[1]);
+  const uint64_t live = rec.image_base;
+  for (uint64_t q : kQueues) {
+    std::memset((void*)G(q + kQueueCount), 0, 4);
+    std::memset((void*)G(q + kQueueWorkers), 0, 4);
+  }
+  g_arena = g_arena_top = (uint64_t)mmap(nullptr, kArenaSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  std::memset((void*)g_arena, 0xcd, kArenaSize);
+  tse::traffic::gAlloc = &arena_alloc;
+  std::memcpy(&crtRandSeed, call->pre_dump("crt").data() + 0x1c, 4);
+  useTls((uint64_t)gTlsBlock);
+
+  const uint64_t rsp = call->pre_regs().rsp;
+  auto blocks = cap.blockRanges();
+  for (uint64_t p = (rsp & ~0xfffull) - kStackBelow; p < ((rsp + 0x300 + 0xfff) & ~0xfffull); p += 0x1000) {
+    bool captured = false;
+    for (auto [lo, hi] : blocks) captured |= p >= lo && p < hi;
+    if (!captured && mmap((void*)p, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE,
+                          -1, 0) != (void*)p) {
+      std::fprintf(stderr, "stack page %#lx is taken\n", (unsigned long)p);
+      return 2;
+    }
+  }
+  auto stack = call->pre_dump("stack");
+  std::memcpy((void*)rsp, stack.data(), stack.size());
+
+  struct sigaction sa = {};
+  sa.sa_sigaction = on_segv;
+  sa.sa_flags = SA_SIGINFO;
+  sigaction(SIGSEGV, &sa, nullptr);
+  sigaction(SIGBUS, &sa, nullptr);
+  step(rsp);
+
+  // A recorded image dump compared at the mapped image, its qwords pointing into the game's image relocated.
+  auto in_live = [&](uint64_t v) { return v >= live && v < live + 0x6000000; };
+  ts::Checker vs_rec{hook + " translation on engine memory vs recording"};
+  std::map<std::string, uint64_t> one_sided;
+  for (auto& post : call->post->dumps) {
+    if (!post.ok || post.kind != 0 || !in_live(post.addr)) continue;
+    const ts::Dump* pre = nullptr;
+    for (auto& d : call->pre->dumps)
+      if (d.ok && d.kind == 0 && d.addr == post.addr && d.data.size() == post.data.size()) pre = &d;
+    if (!pre) continue;
+    std::vector<uint8_t> want(post.data.begin(), post.data.end()), in(pre->data.begin(), pre->data.end());
+    for (auto* v : {&want, &in})
+      for (size_t o = (8 - post.addr % 8) % 8; o + 8 <= v->size(); o += 8) {
+        uint64_t q;
+        std::memcpy(&q, v->data() + o, 8);
+        if (in_live(q)) q = q - live + tse::kGtaImageBase;
+        std::memcpy(v->data() + o, &q, 8);
+      }
+    const uint8_t* got = (const uint8_t*)G(post.addr - live);
+    std::string label;
+    for (auto& d : call->hook->dumps)
+      if (d.id == post.id) label = d.label;
+    for (size_t o = 0; o + 4 <= want.size(); o += 4) {
+      bool wrote = std::memcmp(got + o, &in[o], 4) != 0, changed = std::memcmp(&want[o], &in[o], 4) != 0;
+      if (std::memcmp(got + o, &want[o], 4) != 0 && wrote != changed) {
+        std::printf("  %s +%#zx changed on one side: input %08x, recorded %08x, translation %08x\n", label.c_str(), o,
+                    *(uint32_t*)&in[o], *(uint32_t*)&want[o], *(const uint32_t*)(got + o));
+        std::memcpy(&want[o], got + o, 4);
+        one_sided[label]++;
+      }
+    }
+    vs_rec.eq_bytes({got, want.size()}, want, label.c_str(), call->frame);
+  }
+  for (auto& [l, k] : one_sided) std::printf("  %s: %lu words changed on one side only\n", l.c_str(), (unsigned long)k);
+  return vs_rec.report();
+}
