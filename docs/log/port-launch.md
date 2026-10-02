@@ -562,7 +562,11 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 10-02 22:45 Launch line timing on the 22:22 union take of dev/peter_swing_launch (overwritten since; jump 89, fall
   109, no swing, launch 160, BeamIdle 210, BeamMove 211, a second launch 212 without lines): lw_acquire at 164
   (kind 3 slot 1 -> 0x10000, then slot 0 -> 0x10001), wl_release of both at 182. tse_game on the same pad
-  (head ffae2cac): launch 160, lines held 163-181, released 182. Release frame equal, acquire one frame early
-  (EventTime vs the host graph's layer time, to check on the re-take with pr_change/pr_tip). MSM2 takes the
-  second launch off BeamMove too, so the host's relaunch is not only a GTA world difference.
+  (head ffae2cac): launch 160, lines held 163-181, released 182. Not the same launch: that take's Peter launched
+  off the ground after JumpLand 150, the host off a swing. MSM2 takes the second launch off BeamMove too, so the
+  host's relaunch is not only a GTA world difference.
+10-02 23:15 Re-take 22:47 (launch 165 off the swing at 137): EventTime 0.133051 (clip 6b0e4660), RangeTime 0.1
+  (clip 9c31e260), LayerTime(0) = 1.65 x the frame's dt from the launch's first frame (pr_ltime, rec dt), lines
+  acquired at 169 (first frame with t > EventTime), released at 194 (t 0.116 in the range clip). The host's
+  ClipEvents gives the same EventTime and plays the intro at the same 1.65 rate (debug print, not committed).
   WebQ::RopeAsset now calls WebRopes::asset (its STAND-IN is webline's).
