@@ -62,11 +62,14 @@
 - Spot search rejects (sbs_spot engine_paths): abort, class, wall, perch, bearing, wall_gap (launch-port). The
   heightmap's perch check takes only LedgePaths of Peter's target kind, 0.5 m from their ends (b1a9e06a; kind 2 is
   4.9 of GTA's 127 km). `data/scratch/sidebyside/cfg_states.py <cfg> [rows]` plays tse_game at a config's own spot.
-- State (19:40): READY 175741 (launch, rt140) stands for rt140 only; the launch spot perches on a path end (kind 3)
-  and a new search runs (spot_launch.log). sbs-190509 rt140 (first take with the hold): GTA attached to a roof-height
-  anchor, tse_game to Peter's; rerun after gta-host's standing-tracker fix 61ceb43e (queued, watch_hold.log). Open:
-  peter_jump_zips (zip-port 70037687 merged, rerun), wallrun_up (anim-blend's InitAnim seed 54ced0b5, rerun),
-  wallrun_side (launch-port's search), rt140_perch (gta-host), crawl (perch-issue's crawl4 take).
+- Camera distance at the hand-over: the host's camera starts from GTA's, and GTA's standing camera is 4.6-4.7 m from
+  Trevor (sbs cam_dist 5.06 vs Peter 4.47 at 93 in 202927). 175741's 4.51 came from the lead pass (host enter/exit,
+  then a second place), not from a match. fac9df1e: `cam_orbit D` holds GTA's orbit distance until the traversal
+  takes over; place() calibrates D at the hand-over pitch to MSM2's `dist` at the hand-over row; run fails > 0.1 m.
+- State (21:20): rt140 HELD (lead 20:37); 202927 rt140 class/clip match from the attach to the release (305), fails
+  feelcheck swing_body_backward (gta-host) and cam_dist from 93. Launch at 486.5,-919.5: checks pass, attach 124 vs
+  123, class from 179, host relaunches at 227 (launch-port 21:11). Session rt140 + launch + zips with cam_orbit:
+  watch_orbit.log. Open: wallrun_up, wallrun_side, rt140_perch, crawl (perch-issue's crawl6).
 
 ## 2026-10-01 01:40 — Pipeline
 
