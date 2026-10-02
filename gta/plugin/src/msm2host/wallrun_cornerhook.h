@@ -7,7 +7,6 @@
 //   corner: check() [0x14165b0; true: back into the wall run through TransitionWallRun 0x1127070 (0, 0, 0, 0) or
 //           the jump (WallRunHost::jump, type 0x17), both OnExits ran] -> motion() [processor batch] -> batch()
 //           [driver camera batch]
-// STAND-INs: no web line system ([cache+0x2e8]: the line at the corner is never shot).
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
@@ -54,6 +53,7 @@ public:
     void motion(WallRunCornerHost& h);
     void batch(WallRunCornerHost& h);
     bool active() const;
+    WebLine line(int hand) const;  // the web line at the corner when it is in hand 0 (left) / 1 (right)
 
 private:
     struct Impl;

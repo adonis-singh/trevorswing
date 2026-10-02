@@ -42,6 +42,9 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
     Vec3 stick{};
     bool requested = false;
     bool on = false;
+    // The web line at the corner ([cache+0x2e8]): one at a time, so its id is 1; its hand and world end.
+    WebLine line{};
+    bool lineRight = false;
     bool scheduled = false;  // the driver's camera batch, until its Unschedule
 
     Impl(SwingAnim& a, const WallRunTuning& tuning) : anim(a), graph(a.heroGraph()), t(tuning) {}
@@ -101,12 +104,18 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
     Vec3 ActorPosition() override { return row(f().hero, 3); }
     bool HasGraph() override { return true; }
     float LayerTime() override { return graph.LayerTime(0); }
-    // STAND-IN: no web line system, so the line at the corner is never shot.
-    bool HasWebLines() override { return false; }
+    bool HasWebLines() override { return true; }
     bool HasCache80() override { return true; }
-    void LineStart(uint32_t*, bool) override { unreachable("web line start"); }
-    void LineTarget(uint32_t, uint32_t, const Vec3&) override { unreachable("web line target"); }
-    void LineRelease(uint32_t*) override { unreachable("web line release"); }
+    void LineStart(uint32_t* id, bool right) override {
+        *id = 1;
+        lineRight = right;
+        line = {};
+    }
+    void LineTarget(uint32_t, uint32_t, const Vec3& p) override { line = {true, p}; }
+    void LineRelease(uint32_t* id) override {
+        *id = 0;
+        line = {};
+    }
     const Mat4* ActorMatrix() override { return &f().hero; }
     Vec3 GraphVelocity() override { return anim.frameRoot(clip()).t; }
     uint8_t Facing(Vec3* fwd, const wr::FacingRequest& r) override {
@@ -150,6 +159,7 @@ void HostWallRunCornerSling::reset() {
     m.d = {};
     std::memcpy(&m.d, &m.t.jumpDrv, offsetof(wr::WallRunCornerSlingLocal, wall_handle));
     m.p = {};
+    m.line = {};
     std::memcpy(&m.p, &m.t.jumpProc, offsetof(wr::WallRunCornerSling, wall_handle));
     m.requested = false;
     m.on = false;
@@ -206,5 +216,7 @@ void HostWallRunCornerSling::batch(WallRunCornerHost& h) {
 }
 
 bool HostWallRunCornerSling::active() const { return m_->on; }
+
+WebLine HostWallRunCornerSling::line(int hand) const { return m_->lineRight == (hand == 1) ? m_->line : WebLine{}; }
 
 }  // namespace msm2host

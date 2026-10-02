@@ -7,8 +7,7 @@
 //   sling: check() [0x1343370; true: back into the wall run through TransitionWallRun 0x1127070 (0, 0, 0, 0) or
 //          the jump (WallRunHost::jump, type 0x14), both OnExits ran] -> motion() [processor motion batch] ->
 //          batch() [processor frames batch, driver camera batch]
-// STAND-INs: no MSM2 mover wall attach, no web line system ([cache+0x2e8]: the line at the corner is never
-// shot), no event system (0x2a3eea0).
+// STAND-INs: no MSM2 mover wall attach, no event system (0x2a3eea0).
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
@@ -40,6 +39,7 @@ public:
     void motion(WallRunCornerHost& h);
     void batch(WallRunCornerHost& h);
     bool active() const;
+    WebLine line(int hand) const;  // the web line at the corner when it is in hand 0 (left) / 1 (right)
 
 private:
     struct Impl;

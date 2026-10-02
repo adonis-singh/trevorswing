@@ -42,6 +42,9 @@ struct HostWallRunCornerHook::Impl final : wr::WallRunCornerHookCalls, wr::WallR
     wr::WallRunCornerHookData req{};
     bool requested = false;
     bool on = false;
+    // The web line at the corner ([cache+0x2e8]): one at a time, so its id is 1; its hand and world end.
+    WebLine line{};
+    bool lineRight = false;
     bool scheduled = false;  // the driver's camera batch, until its Unschedule
 
     Impl(SwingAnim& a, const WallRunTuning& tuning) : graph(a.heroGraph()), t(tuning) {}
@@ -73,11 +76,17 @@ struct HostWallRunCornerHook::Impl final : wr::WallRunCornerHookCalls, wr::WallR
     void BaseExit() override {}
     void Move(const Vec3& disp, const Vec3& facing) override { h->MoverMove(disp, facing); }
     bool HasCache80() override { return true; }
-    // STAND-IN: no web line system, so the line at the corner is never shot.
-    bool HasWebLines() override { return false; }
-    void LineStart(uint32_t*, bool) override { unreachable("web line start"); }
-    void LineTarget(uint32_t, const Vec3&) override { unreachable("web line target"); }
-    void LineRelease(uint32_t*) override { unreachable("web line release"); }
+    bool HasWebLines() override { return true; }
+    void LineStart(uint32_t* id, bool right) override {
+        *id = 1;
+        lineRight = right;
+        line = {};
+    }
+    void LineTarget(uint32_t, const Vec3& p) override { line = {true, p}; }
+    void LineRelease(uint32_t* id) override {
+        *id = 0;
+        line = {};
+    }
 
     // WallRunCornerHookLocalCalls
     bool TryWallRun() override { return h->WallRunFrom(0); }
@@ -107,6 +116,7 @@ void HostWallRunCornerHook::reset() {
     m.d = {};
     std::memcpy(&m.d, &m.t.jumpDrv, offsetof(wr::WallRunCornerHookLocal, tm) + sizeof m.d.tm);
     m.p = {};
+    m.line = {};
     std::memcpy(&m.p, &m.t.jumpProc, offsetof(wr::WallRunCornerHook, from_dir));
     m.requested = false;
     m.on = false;
@@ -163,5 +173,7 @@ void HostWallRunCornerHook::batch(WallRunCornerHost& h) {
 }
 
 bool HostWallRunCornerHook::active() const { return m_->on; }
+
+WebLine HostWallRunCornerHook::line(int hand) const { return m_->lineRight == (hand == 1) ? m_->line : WebLine{}; }
 
 }  // namespace msm2host
