@@ -2578,7 +2578,7 @@ private:
     // STAND-IN: no combat component (cache +0x78), clearance probe (cache +0x288) or [cache+0x128] +0x68 lock in the
     // host. The request type ids are unread by the pivot and dismount hosts.
     st::JumpDownWorld jumpDownWorld() {
-        return {false, false, true, 0, dropoff_.state().aheadDist, airTun_->stickMin, now_, 0, 0};
+        return {true, true, true, 0, dropoff_.state().aheadDist, airTun_->stickMin, now_, 0, 0};
     }
     // TM +0x320; a request sets downNext_ for downEnter(). The dive off a high drop is a ground jump request.
     bool jumpDownFromLedge(const st::JumpDownParams& p) {
@@ -3793,8 +3793,8 @@ private:
         uint32_t TraversalAnim(uint32_t offset) override { return o->groundEnv_.TraversalAnim(offset); }
         bool OverrideAnim(uint32_t* anim) override { return o->groundEnv_.OverrideAnim(anim); }
         float HeroGravity() override { return o->groundEnv_.HeroGravity(); }
-        int32_t CombatMode() override { throw std::logic_error("free-run launch: combat mode without cache +0x78"); }
-        float Clearance(const Vec3&) override { throw std::logic_error("free-run launch: clearance without +0x288"); }
+        int32_t CombatMode() override { return 0; }  // 0x1069280 gave 0 or 1 on every recorded call (charge-jump.md)
+        float Clearance(const Vec3& dir) override { return o->wallRun_->hunter().clearance(dir); }
         bool DownSweep(const Vec3& from, const Vec3& to, float* hitY) override {
             RayHit h;
             if (!o->world_->sweep(from, to, 0.2f, h)) return false;

@@ -333,3 +333,9 @@
   A release clip with a rate ramp still spans the swing by design: Kick_2RH_B (rateArc 180, rateTime 0.67) plays to
   0.67 s, then its phase ramps 0.436 -> 1 over arc 101 -> 180 (tse_game on rt140's pad, 2.4 s at ~31 deg/s, as
   MSM2's arc rate). tse_game rt140 (sbs engine side), air_zip and street pads: states and timings identical to head.
+- Ground free run: TransitionJumpDownFromLedge (TM vf100 0x1113f00) got [cache+0x78] and [cache+0x288] as null, so
+  the WallHunter clearance gate (clearance >= 0.75 m unless forced) and the reach clamp min(clearance - 0.1, reach)
+  never ran. Peter's cache has both: +0x288 is the WallHunter (0xf5f1a0 = hunter_clearance, attach-port d5b76be6,
+  wallprobe_oracle 2000 cases / 0), +0x78 the character (0x1069280 gave 0 or 1 on every recorded call; both are
+  "low" there). The host now answers from its WallHunter (refreshed every ground frame) and 0. tse_game air_zip and
+  street pads: identical to before; tse_game has no on-foot movement, so a ledge run-off needs a GTA session.

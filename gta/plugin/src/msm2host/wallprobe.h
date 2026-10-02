@@ -123,6 +123,8 @@ public:
     // 0xf5f140 / 0xf5f170.
     bool dir(Vec3* out) const { return msm2::wallprobe::hunter_dir(*h_, *out); }
     bool dir2(Vec3* out) const { return msm2::wallprobe::hunter_dir2(*h_, *out); }
+    // 0xf5f1a0.
+    float clearance(const Vec3& dir) const { return msm2::wallprobe::hunter_clearance(*h_, dir); }
     // ImmediateWallCrawlAttachTest 0xf60c40 / ValidatePointForWallCrawl 0xf64b70.
     bool crawlAttach(const Vec3& origin, const Vec3& dir, float range, Vec3* point, uint32_t* entity,
                      WallProbeWorld& w);
