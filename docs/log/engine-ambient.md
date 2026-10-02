@@ -351,3 +351,11 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
 - Game init creates C:\users\steamuser\Documents\Rockstar Games\GTAV Enhanced\ prefix by prefix: hostPath now maps
   C:\users to cache/files/users (steamuser/AppData/Local, steamuser/Documents).
 - Indirect targets added: exit file slot 0 0x1ff0, startup hook 0x1f00, packfile vtable 0x2488e90, zlib zcalloc/zcfree.
+- sscanf hosted (%d, %s only): version.txt and "1158.13" parsing.
+- With the startup run, 0x1dd0's GPU check failed (ERR_SYS_SYSREQ_GPU): the boot had failed LoadLibraryA D3D12.DLL.
+  Now the adapter query 0x1ecd390 is hosted call site by call site (CreateDXGIFactory2, EnumAdapterByGpuPreference,
+  GetDesc3, D3D12CreateDevice, GetNodeCount, 12 CheckFeatureSupport sites, 4 Release). Answers from
+  engine/tools/boot/d3d_probe.c run under umu-run + headless gamescope with run-gta5.sh's env (GAMEID umu-3240220,
+  RTX 5090 filters): desc3, LUID 0x3f3, every feature and all 119 format rows equal the reference's adapter table
+  0x2e89660 in ew_memory.bin (0 mismatches). Next run passed 0x1dd0 and reached gameconfig.xml's parser, which
+  needed the memory: device vtable 0x2489660.
