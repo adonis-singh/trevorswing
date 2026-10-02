@@ -359,3 +359,14 @@ not a camera read.
   (pad scripts keep MSM2's recorded dt). Same tse_game run with the clock's dts: 0.14 / 0.30 m.
 - demo.csv's cam_* (GET_FINAL_RENDERED_CAM_*, read in logTick after the host step) are the last rendered frame's
   camera, one row behind x/y/z: rt140 sbs cam_dist error vs MSM2 0.31 m with the same row, 0.15 m with the next.
+
+## 10-02 16:05 camera_host on testset.1002-1507, the shake on the camera actor matrix
+
+- zip_back and falls_landings (the 4b8 failures on the 10:15 set) pass every check on the 15:07 set (host_ctrl
+  4,305 / gta_ctrl 3,893 in zip_back). Full-set run: data/scratch/camera-port/full.out.
+- camera_host's fx_moved (effect calls whose transform changed outside the hooked camera): on swing_launch 232
+  frames, rotation only, mean 0.04 deg, max 0.19 deg, no translation, before fx_roll. The effects' m is the camera
+  actor's transform ([[c+0x10]]), so in MSM2 the camera-system shake (manager 0x2987820, Envelope on camera node
+  +0xc) rotates the actor matrix itself before the roll / pitch effects; the host shakes a copy after them
+  (Ported::cameraFrame, shakes_.update on cam_). Both passes sync the matrix there, so no check sees it; it is the
+  likely source of the take-dependent 1-3 ulp mode 2 reads (4b8).
