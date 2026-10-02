@@ -1356,7 +1356,7 @@ private:
         f.htm389b0 = (tmb[0x7ff] >> 2) & 1;
         f.htm38620 = !(0.0001f >= st::TmGet<float>(tm(), 0xaf8)) || tmb[0xb00] != 0;
         f.macro = macro();
-        f.moverMode = 2;
+        f.moverMode = moverMode716();
         f.swingState = move_ == Move::Swing;
         f.jumpState = move_ != Move::Swing && move_ != Move::Zip && move_ != Move::LaunchPull &&
                       move_ != Move::LedgeCrest && move_ != Move::WallRun && move_ != Move::WallCrawl &&
