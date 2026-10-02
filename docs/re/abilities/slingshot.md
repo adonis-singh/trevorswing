@@ -5,7 +5,8 @@ Status: all of it ported (`port/abilities/slingshot.cpp`): charge, CheckTransiti
 (aim 0x1312420) / OnExit 0x1311690 and the processor OnEnter 0x130fab0 / update 0x1310b20 / OnExit 0x130ff80
 (exe oracle `abilities_slingshot_oracle`, random cases). Behind the env and stubbed in the oracle: the web line
 visuals 0x13111f0 / 0x1310fa0, the anchor bone follow 0x13106b0, and the line event lookup (0x3256dd0 always
-answers none there). Not hosted yet. Spec:
+answers none there). Hosted from the ground (`gta/plugin/src/msm2host/slingshot.{h,cpp}`, Ported's ground check after
+the point launch, launch into the air driver's SwingJump type 0x12); STAND-INs listed in slingshot.h. Spec:
 `harness/hook/specs/testset/abilities_slingshot.spec`. Log: `docs/log/re-traversal.md`.
 
 The hero plants two web lines on the ground, pulls back while charging, and is launched forward. Player

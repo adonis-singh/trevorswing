@@ -422,6 +422,7 @@ struct HostZip::Impl final : z::FanWorld,
         return ok;
     }
     bool RequestSling(const uint8_t (&td)[0xb4]) override;
+    z::ZipTDInputs inputs(uint32_t flags, const ZipFrame& zf) const;
     void enterSlingTD(const uint8_t (&td)[0xb4]);
 
     // ---- StateClass (0x1162000)
@@ -539,6 +540,7 @@ void HostZip::stateChanged(ZipState s) {
         case ZipState::ScaledLedge: m.rva = 0xb238de0, m.base = 0; break;  // HeroStateScaledAnimToLedge
         case ZipState::ScaledLedgeJump: m.rva = 0xb238ee0, m.base = 0; break;  // its Jump variant
         case ZipState::LedgeVault: m.rva = 0xb2388e0, m.base = 0; break;   // HeroStateLedgeVault
+        case ZipState::Slingshot: m.rva = 0xb2492b0, m.base = 0; break;    // HeroStateSlingshotPlant
     }
     z::ManagerStateChange(m.mgr, m);
 }
@@ -597,6 +599,38 @@ const msm2::launch::PerchRecord* HostZip::nearPerchTarget() {
 
 void HostZip::skipTarget(uint32_t id, float time) { z::SkipTarget(m_->ctx, id, time); }
 
+z::ZipTDInputs HostZip::Impl::inputs(uint32_t flags, const ZipFrame& zf) const {
+    z::ZipTDInputs in{};
+    in.flags = flags;
+    in.tm_7d0 = zf.tm7d0;
+    in.tm_801 = zf.tm801;
+    in.tm_7b4 = zf.moverVel.x;
+    in.tm_7bc = zf.moverVel.z;
+    in.tm_a7c = zf.tmA7c;
+    in.tm_a8c = zf.tmA8c;
+    in.cache_d24 = zf.cacheD24;
+    in.cache_1c0 = false;
+    in.tracker_76f = zf.tracker76f;
+    in.rezip = reinterpret_cast<const uint8_t*>(&mgr);
+    in.anim = nullptr;
+    in.td_type = tun->tdType;
+    return in;
+}
+
+void HostZip::zipTarget(uint32_t flags, const ZipFrame& f, uint8_t (&zt)[0x64]) const {
+    z::ZipTargetBuild(m_->inputs(flags, f), zt);
+}
+
+z::ZipTDWorld& HostZip::tdWorld(const ZipFrame& f, World& w) {
+    m_->q.world = &w;
+    m_->f = &f;
+    return *m_;
+}
+
+const msm2::abilities::SlingshotConfig& HostZip::slingshotConfig() const {
+    return *reinterpret_cast<const msm2::abilities::SlingshotConfig*>(m_->tun->slingshot);
+}
+
 bool HostZip::start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& host, World& w) {
     Impl& m = *m_;
     m.q.world = &w;
@@ -605,22 +639,8 @@ bool HostZip::start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& h
     const bool input = z::ZipInputGate(flags, type, host);
     if (f.tm7c0 >> 28 & 1) return false;
     if (!input) return false;
-    z::ZipTDInputs in{};
-    in.flags = flags;
-    in.tm_7d0 = f.tm7d0;
-    in.tm_801 = f.tm801;
-    in.tm_7b4 = f.moverVel.x;
-    in.tm_7bc = f.moverVel.z;
-    in.tm_a7c = f.tmA7c;
-    in.tm_a8c = f.tmA8c;
-    in.cache_d24 = f.cacheD24;
-    in.cache_1c0 = false;
-    in.tracker_76f = f.tracker76f;
-    in.rezip = reinterpret_cast<const uint8_t*>(&m.mgr);
-    in.anim = nullptr;
-    in.td_type = m.tun->tdType;
     z::ZipTD td;
-    if (!z::BuildWebZipTD(in, m, td)) return false;
+    if (!z::BuildWebZipTD(m.inputs(flags, f), m, td)) return false;
     host.Consume(0xd69724b0);  // unless SyncStateMachine +0xe38 (the host has no synced state machine)
     uint8_t data[0x100] = {};
     std::memcpy(data, td.b, sizeof td.b);
@@ -731,6 +751,7 @@ Vec3 HostZip::motion(const ZipFrame& f, World& w) {
 }
 
 const z::TargetingCtx& HostZip::targeting() const { return m_->ctx; }
+const z::TargetingFlags& HostZip::targetingFlags() const { return m_->fl; }
 const z::WebZipDrv& HostZip::driver() const { return m_->d; }
 const z::WebZipProc& HostZip::processor() const { return m_->p; }
 const z::ZipEntry* HostZip::entry() const { return m_->entry.valid ? &m_->entry : nullptr; }

@@ -46,6 +46,7 @@
 #include "perch.h"
 #include "perks.h"
 #include "pivot_dismount.h"
+#include "slingshot.h"
 #include "sprintmount.h"
 #include "swingkick.h"
 #include "swing/arc.h"
@@ -276,7 +277,8 @@ public:
           freeRun_(freeRunPath),
           ledgeGrabTun_(loadLedgeGrabTuning(ledgeGrabPath)),
           beam_(beamPath, *ledges_, anim, rng_),
-          charge_(chargePath) {
+          charge_(chargePath),
+          sling_(zip_.slingshotConfig(), anim) {
         loadHeroMover(heroMoverPath, heroMover_);
         jumpEnv_.o = this;
         mountHost_.o = this;
@@ -302,6 +304,7 @@ public:
         crawlHost_.o = this;
         overLedgeHero_.o = this;
         beamHost_.o = this;
+        slingHost_.o = this;
         std::memcpy(drv_, tun_->drv, sizeof drv_);
         std::memcpy(proc_, tun_->proc, sizeof proc_);
         std::memcpy(counters_, tun_->counters, sizeof counters_);
@@ -346,16 +349,18 @@ public:
         hunterFrame(dt);
         wallHunterFrame();
         promptFrame();
-        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = false;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = false;
         downNext_ = DownNext::None;
-        if (!(groundLaunchReq_ = groundLaunchCheck())) groundJumpCheck();
+        if (!(groundLaunchReq_ = groundLaunchCheck()) && !groundSlingReq_) groundJumpCheck();
         // STAND-IN for MSM2's choice of ground state, as in groundJumpCheck: Run with the stick out of the dead zone.
         // Run's vf27 jump goes first; its vf28 0x1304730 calls TM vf102 before its other exits, and a launch there is
         // a mount or a ground jump.
-        if (!groundLaunchReq_ && !groundJumpReq_ && tm().f7d4 > airTun_->stickMin && groundFreeRunCheck())
+        if (!groundLaunchReq_ && !groundSlingReq_ && !groundJumpReq_ && tm().f7d4 > airTun_->stickMin &&
+            groundFreeRunCheck())
             groundMountReq_ = !groundJumpReq_ && downNext_ == DownNext::None;
         // MSM2 enters the requested state and runs it in the same frame: enter() and step() finish this one.
-        groundEntry_ = groundJumpReq_ || groundLaunchReq_ || groundMountReq_ || downNext_ != DownNext::None;
+        groundEntry_ =
+            groundJumpReq_ || groundLaunchReq_ || groundSlingReq_ || groundMountReq_ || downNext_ != DownNext::None;
         if (groundEntry_) return true;
         batchFrame(false);
         dropoff_.issue({xf_, (macro() & 0x14004) != 0, (macro() & 0x10001000) != 0, vel_}, *world_);
@@ -369,6 +374,15 @@ public:
     }
 
     void enter(const Seed& s, World& world) override {
+        if (groundSlingReq_) {
+            groundSlingReq_ = false;
+            placeCamera(s.camera, s.cameraFov);
+            sling_.enter(slingFrameIn());
+            move_ = Move::Slingshot;
+            slingEntry_ = true;
+            zip_.stateChanged(ZipState::Slingshot);
+            return;
+        }
         if (groundLaunchReq_) {
             groundLaunchReq_ = false;
             placeCamera(s.camera, s.cameraFov);
@@ -474,6 +488,8 @@ public:
         mountNext_ = MountNext::None;
         beam_.reset();
         beamNext_ = BeamNext::None;
+        sling_.reset();
+        slingNext_ = SlingNext::None;
         ledgeGrab_ = std::make_unique<HostLedgeGrab>(*ledgeGrabTun_, *ledges_, moverHeight);
         scaledLedge_ = std::make_unique<HostScaledLedge>(*ledgeGrabTun_, overLedgeTun_->typeId, tun_->heroGravity,
                                                          *ledges_, moverHeight, anim_);
@@ -546,6 +562,7 @@ public:
         else if (move_ == Move::Perch) perchFrame();
         else if (move_ == Move::ScaledLedge) scaledLedgeFrame();
         else if (move_ == Move::LedgeVault) ledgeVaultFrame();
+        else if (move_ == Move::Slingshot) slingFrame();
         else airFrame(dt);
         if (move_ != Move::WallCrawl) crawl_->hunterFrame(crawlFrameIn());
         msm2::wallprobe::WallBasis crawlBasis;
@@ -1183,6 +1200,7 @@ private:
             // STAND-IN: not recorded. The beam bits 0x80000 / 0x100000 select the camera's Beam mode 6/7 0xf71640,
             // which the camera host has no config for; the perch gets the air value.
             case Move::Perch: return 0x20;
+            case Move::Slingshot: return 0x2000;  // the processor's MacroSet(0x2000) on a ground state's 0
             default: return afterZip_ ? 0x2020 : 0x20;
         }
     }
@@ -2982,6 +3000,7 @@ private:
                 throw std::logic_error("perch move without a perch state");
             case Move::ScaledLedge: return "scaled_ledge";
             case Move::LedgeVault: return "ledge_vault";
+            case Move::Slingshot: return "slingshot";
             default: return "?";
         }
     }
@@ -3278,8 +3297,94 @@ private:
     bool groundLaunchCheck() {
         // STAND-IN for MSM2's choice of ground state, as in groundJumpCheck: Run (0x102) with the stick out of the
         // dead zone, else Idle (2).
-        return webZipLaunch(tm().f7d4 > airTun_->stickMin ? 0x102 : 0x2);
+        const uint32_t flags = tm().f7d4 > airTun_->stickMin ? 0x102 : 0x2;
+        if (webZipLaunch(flags)) return true;
+        groundSlingReq_ = slingshotCheck(flags);
+        return false;
     }
+
+    // ---- ground slingshot: 0x111b670 -> TransitionSlingshot +0x3e8 with its ZipTarget, after the point launch
+    // (HostSlingshot: HeroStateSlingshotPlant, launch into HeroStateSwingJump type 0x12)
+
+    // STAND-IN: the transitions between the point launch and +0x3e8 (+0x418, 0x1139300, +0x428, +0x410) are not
+    // run, as in webZipLaunch.
+    bool slingshotCheck(uint32_t flags) {
+        if (tm().f7d0 >> 24 & 1) return false;  // HTM +0x7d3 bit 0
+        if (tm().f7c0 >> 28 & 1) return false;
+        const ZipFrame zf = zipFrameIn();
+        uint8_t zt[0x64];
+        zip_.zipTarget(flags, zf, zt);
+        return sling_.request(slingFrameIn(), zt, zip_.tdWorld(zf, *world_));
+    }
+
+    SlingshotFrame slingFrameIn() {
+        SlingshotFrame f{};
+        f.dt = dt_;
+        f.hero = sling_.active() ? sling_.pose() : xf_;
+        f.tm = &tm();
+        f.input = input_.get();
+        f.tracker = &tracker();
+        f.trackerHost = &trackerHost_;
+        f.momentum = &momentumCfg();
+        std::memcpy(&f.aeroMeterMax, tun_->cfg + 0x1028, 4);
+        f.perks = &Perks();
+        f.zipComp = zip_.targetingFlags().zip_comp;
+        f.moverImage = mover_;
+        return f;
+    }
+
+    void slingFrame() {
+        jumpReq_ = nullptr;
+        slingNext_ = SlingNext::None;
+        const bool entry = slingEntry_;
+        slingEntry_ = false;
+        if (sling_.frame(slingFrameIn(), entry, slingHost_)) {
+            slingPose();
+            return;
+        }
+        const SlingNext next = slingNext_;
+        slingNext_ = SlingNext::None;
+        switch (next) {
+            case SlingNext::Jump:
+                if (!jumpReq_) throw std::logic_error("slingshot launch without its jump request");
+                air_.stateChanged(now_);
+                move_ = Move::SwingJump;
+                zip_.stateChanged(ZipState::SwingJump);
+                air_.enterSwingJump(*jumpReq_, airFrame());
+                airMotion();
+                return;
+            case SlingNext::Ground:
+                air_.stateChanged(now_);
+                grounded_ = true;
+                move_ = Move::Fall;
+                return;
+            case SlingNext::None: break;
+        }
+        throw std::runtime_error("slingshot left for a state the host does not run");
+    }
+
+    void slingPose() {
+        const Mat4& p = sling_.pose();
+        disp_ = xyz(p.r[3]) - pos_;
+        xf_ = p;
+        xf_.r[3] = {pos_.x, pos_.y, pos_.z, 1};
+        forward_ = pedForward(xf_);
+    }
+
+    struct SlingHostImpl final : SlingshotHost {
+        Ported* o = nullptr;
+        bool swingJump(const Vec3& vel, const st::SwingJumpData& d) override {
+            if (!st::TransitionSwingJump(o->tm(), vel, d, 0x12, 8, kUp, o->jumpEnv_)) return false;
+            o->slingNext_ = SlingNext::Jump;
+            return true;
+        }
+        void zipLockout(float t) override { o->zip_.lockout(t, false); }
+        // STAND-IN for TransitionIdle 0x1103080: GTA's ground takes the hero back.
+        bool idle() override {
+            o->slingNext_ = SlingNext::Ground;
+            return true;
+        }
+    };
 
     // ---- ground jump: HeroStateRun vf45 0x1305920 and HeroStateIdle vf20 0x1363bf0 -> TransitionGroundJump 0x110f620
 
@@ -3610,6 +3715,8 @@ private:
     st::FallData groundJump_{};   // TransitionGroundJump's HeroStateJump request
     bool groundJumpReq_ = false;  // ground() requested it this frame
     bool groundLaunchReq_ = false;  // ground() started a point launch this frame
+    bool groundSlingReq_ = false;   // ground() requested the slingshot this frame
+    bool slingEntry_ = false;       // the slingshot was entered this frame: no CheckTransitions in its first frame
     bool launchEntry_ = false;      // the launch was entered from the ground this frame: step() runs its motion only
     bool groundEntry_ = false;      // ground() requested a state this frame and ran the frame's start
     bool seedConsume_ = false;      // enter() took a seeded jump request: step() consumes the takeoff's kJump press
@@ -3700,6 +3807,10 @@ private:
     HostBeam::State beamState_ = HostBeam::State::None;  // the perch state the zip manager last saw
     enum class BeamNext { None, Jump, Fall, Zip, PointLaunch, Ground };  // the exit the perch state took
     BeamNext beamNext_ = BeamNext::None;
+    HostSlingshot sling_;
+    SlingHostImpl slingHost_;
+    enum class SlingNext { None, Jump, Ground };  // the exit the slingshot took
+    SlingNext slingNext_ = SlingNext::None;
     st::FallData beamJump_{};  // the perch jump's HeroStateJump request
     Vec3 beamFallVel_{};
     std::unique_ptr<HostLedgeGrab> ledgeGrab_;      // these three: fresh ones at every mode entry

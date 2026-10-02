@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "msm2/abilities_slingshot.h"
 #include "msm2/state.h"
 #include "msm2/tracker.h"
 #include "msm2/zip.h"
@@ -106,7 +107,7 @@ enum class ZipState {
     Jump, Fall, SwingJump, Swing, WebZip, Sling, Ground, Glide, AirDive, PointLaunch, LedgeCrest, WallRun, WallRunJump,
     WallCrawlEnter, WallCrawlIdle, WallCrawlMove, WallCrawlToJump, WallCrawlToFall, WallCrawlToStand, WallCrawlToWallRun,
     WallRunToWallCrawl, WallCrawlCorner, JumpOverLedge, TopCrest, SprintMount, PerchEnter, BeamIdle, BeamIdleChargeJump,
-    BeamMove, ScaledLedge, ScaledLedgeJump, LedgeVault
+    BeamMove, ScaledLedge, ScaledLedgeJump, LedgeVault, Slingshot
 };
 
 // HTM vf129 0x111d9d0's HTM fields (the rest come from ZipFrame).
@@ -284,6 +285,13 @@ public:
     //     and +0x3d8 decline
     //   ground states (Idle 0x1363bf0: (2, 0); Run 0x1304320, Strafe 0x1320370, JumpLand 0x12e61d0, ...)
     bool start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& host, World& w);
+    // 0x111b670's ZipTarget (0x111b85e) for the transitions it tries before the web zip, and the world they read
+    // through it (target entry 0x1148ac0 with the fallback target, zip points, attach handles): TransitionSlingshot
+    // +0x3e8.
+    void zipTarget(uint32_t flags, const ZipFrame& f, uint8_t (&zt)[0x64]) const;
+    msm2::zip::ZipTDWorld& tdWorld(const ZipFrame& f, World& w);
+    // HeroSlingshotConfig 0x107dc30 of the tuning snapshot.
+    const msm2::abilities::SlingshotConfig& slingshotConfig() const;
     // HTM vf129 0x111d9d0 (HTM +0x408): ledge crest or point launch through `ch`, or the AutoLaunchSling zip
     // (enterSling; then stateChanged(Sling) and motion()). Called by the swing CheckTransitions 0x1330070 (order
     // 3 with arg = early release, 19a with arg 0). Without a perch record: None.
@@ -302,6 +310,7 @@ public:
     Vec3 motion(const ZipFrame& f, World& w);
 
     const msm2::zip::TargetingCtx& targeting() const;
+    const msm2::zip::TargetingFlags& targetingFlags() const;  // targeting +0x15020
     const msm2::zip::WebZipDrv& driver() const;
     const msm2::zip::WebZipProc& processor() const;
     // The current target entry (targeting +0x14a30) when valid, else null.
