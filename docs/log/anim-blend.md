@@ -699,3 +699,14 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
 - Fix: GraphSwingAnim::current() is the newest layer-0 instance with weight > 0, whose blend has always run one
   frame (dt/T); tse_game's ClipPlayer then matches the graph with T, and GtaClipSink blends over T + dt (first frame
   2dt/(T+dt), 1 on the graph's last blend frame).
+
+## 10-02 Clip decoder (row 9 step 1, 9b37e404): oracle and mutants
+
+- `animclip_oracle` (tests/assets): every clip the two hero traversal animsets depend on (Dag), the exe's
+  AnimClip_Init 0x28b6a50 on a copy of the asset, dispatcher 0x28c5b40 vs `msm2::assets::AnimClip::Sample` at
+  every frame, half frames, 24 random times and the duration (non-looping also -1, -0, 1e9, NaN): 3560 clips,
+  379,392 samples, 84,016,417 joint samples, 1,138,176 checks (out bytes, mask, index map, arena mark), 0 mismatches.
+- Mutants of animclip.cpp: quaternion norm grouping 6,902 mismatches (40 clips per set); padding word3 = 0 2,237;
+  one override write dropped 6,660; loop wrap f1 = (f0 + 1) % n 17 on the full set (0 on 40 per set); B frame's
+  denominator in place of A's and mask records ignored 0 on the full set: no hero clip animates the denominator or
+  has mask records, so these two paths are unchecked by the data.
