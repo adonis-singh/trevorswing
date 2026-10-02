@@ -11,8 +11,10 @@
 // raised. The portable path needs the host in IEEE round-to-nearest without flush-to-zero, compiled without FMA
 // contraction (-ffp-contract=off).
 //
-// The scalar float/double overloads (add_ss(float, float), ...) are single strict instructions: the compiler can
-// neither swap their operands (NaN order) nor fold them.
+// The arithmetic (add, sub, mul, div and hadd, packed and scalar, float and double) is single strict instructions:
+// LLVM keeps no NaN payload through its own float operations, so the compiler must neither swap their operands
+// (NaN order) nor fold or rewrite them. {vex3} also stops LLVM's assembler from swapping the operands of add and
+// mul to reach the 2-byte VEX encoding.
 //
 // tests/simd runs both paths on x86 over random and special inputs in both MXCSR modes and requires equal bits.
 #pragma once
@@ -783,19 +785,10 @@ TSE_SIMD_1(i32x4, cvtsi64_si128, int64_t)
 TSE_SIMD_1(int, cvtsi128_si32, i32x4)
 TSE_SIMD_1(int64_t, cvtsi128_si64, i32x4)
 
-TSE_SIMD_2(f32x4, add_ps, f32x4, f32x4)
-TSE_SIMD_2(f32x4, sub_ps, f32x4, f32x4)
-TSE_SIMD_2(f32x4, mul_ps, f32x4, f32x4)
-TSE_SIMD_2(f32x4, div_ps, f32x4, f32x4)
 TSE_SIMD_2(f32x4, min_ps, f32x4, f32x4)
 TSE_SIMD_2(f32x4, max_ps, f32x4, f32x4)
-TSE_SIMD_2(f32x4, add_ss, f32x4, f32x4)
-TSE_SIMD_2(f32x4, sub_ss, f32x4, f32x4)
-TSE_SIMD_2(f32x4, mul_ss, f32x4, f32x4)
-TSE_SIMD_2(f32x4, div_ss, f32x4, f32x4)
 TSE_SIMD_2(f32x4, min_ss, f32x4, f32x4)
 TSE_SIMD_2(f32x4, max_ss, f32x4, f32x4)
-TSE_SIMD_2(f32x4, hadd_ps, f32x4, f32x4)
 TSE_SIMD_1(f32x4, sqrt_ps, f32x4)
 TSE_SIMD_1(f32x4, rcp_ps, f32x4)
 TSE_SIMD_1(f32x4, rsqrt_ps, f32x4)
@@ -803,13 +796,6 @@ TSE_SIMD_1(f32x4, sqrt_ss, f32x4)
 TSE_SIMD_1(f32x4, rcp_ss, f32x4)
 TSE_SIMD_1(f32x4, rsqrt_ss, f32x4)
 TSE_SIMD_2(f64x2, sqrt_sd, f64x2, f64x2)
-TSE_SIMD_2(f64x2, sub_pd, f64x2, f64x2)
-TSE_SIMD_2(f64x2, add_pd, f64x2, f64x2)
-TSE_SIMD_2(f64x2, mul_pd, f64x2, f64x2)
-TSE_SIMD_2(f64x2, add_sd, f64x2, f64x2)
-TSE_SIMD_2(f64x2, sub_sd, f64x2, f64x2)
-TSE_SIMD_2(f64x2, mul_sd, f64x2, f64x2)
-TSE_SIMD_2(f64x2, div_sd, f64x2, f64x2)
 TSE_SIMD_I1(f32x4, round_ps, f32x4)
 TSE_SIMD_I2(f32x4, round_ss, f32x4, f32x4)
 TSE_SIMD_I2(f64x2, round_sd, f64x2, f64x2)
@@ -948,7 +934,7 @@ TSE_SIMD_2(i32x4, sad_epu8, i32x4, i32x4)
 #define TSE_SIMD_STRICT(T, name, ins)                         \
   TSE_SIMD_INLINE T name(T a, T b) {                          \
     T r;                                                      \
-    __asm__(ins " %2, %1, %0" : "=x"(r) : "x"(a), "x"(b));    \
+    __asm__("%{vex3%} " ins " %2, %1, %0" : "=x"(r) : "x"(a), "x"(b)); \
     return r;                                                 \
   }
 TSE_SIMD_STRICT(float, add_ss, "vaddss")
@@ -959,6 +945,22 @@ TSE_SIMD_STRICT(double, add_sd, "vaddsd")
 TSE_SIMD_STRICT(double, sub_sd, "vsubsd")
 TSE_SIMD_STRICT(double, mul_sd, "vmulsd")
 TSE_SIMD_STRICT(double, div_sd, "vdivsd")
+TSE_SIMD_STRICT(f32x4, add_ps, "vaddps")
+TSE_SIMD_STRICT(f32x4, mul_ps, "vmulps")
+TSE_SIMD_STRICT(f32x4, add_ss, "vaddss")
+TSE_SIMD_STRICT(f32x4, mul_ss, "vmulss")
+TSE_SIMD_STRICT(f64x2, add_pd, "vaddpd")
+TSE_SIMD_STRICT(f64x2, mul_pd, "vmulpd")
+TSE_SIMD_STRICT(f64x2, add_sd, "vaddsd")
+TSE_SIMD_STRICT(f64x2, mul_sd, "vmulsd")
+TSE_SIMD_STRICT(f32x4, sub_ps, "vsubps")
+TSE_SIMD_STRICT(f32x4, div_ps, "vdivps")
+TSE_SIMD_STRICT(f32x4, sub_ss, "vsubss")
+TSE_SIMD_STRICT(f32x4, div_ss, "vdivss")
+TSE_SIMD_STRICT(f32x4, hadd_ps, "vhaddps")
+TSE_SIMD_STRICT(f64x2, sub_pd, "vsubpd")
+TSE_SIMD_STRICT(f64x2, sub_sd, "vsubsd")
+TSE_SIMD_STRICT(f64x2, div_sd, "vdivsd")
 #undef TSE_SIMD_STRICT
 TSE_SIMD_INLINE float sqrt_ss(float a) {
   float r;
