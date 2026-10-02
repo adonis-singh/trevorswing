@@ -4,7 +4,8 @@
 # held-call traces saw execute (tse_simulator_replay / tse_ragswitch_replay --trace, data/recordings/gta/rag_*), with
 # the virtual calls those traces saw (their .icalls, engine/tools/traffic/icall_sites.py). One thread: the locks are
 # no-ops, the thread-sync and thread-static paths trap. The profile timers' QueryPerformanceCounter is hostCounter()
-# (simulator.cpp), timeGetTime the program's liftTimeGetTime, rand the CRT's.
+# (simulator.cpp), timeGetTime the program's liftTimeGetTime, rand the CRT's, and WaitForSingleObject 0 (the poll
+# 0x137f20 of the buffer handoff 0x22de2f0, which ignores its result).
 # Functions shared with other translations are one copy (lift.py --export / --extern):
 #   the Euphoria functions the step calls are engine/src/euphoria's (engine/tools/euphoria/nm_exports.txt);
 #   the RAGE functions Euphoria calls are exported here (engine/tools/euphoria/rage_externs.txt), along its nm_* traces;
@@ -38,6 +39,6 @@ python3 engine/tools/lift.py 1080ae0 liftedSimulatorStep 'rcx:ptr,xmm1:f32,r8:u3
   --call '1388f0=(void)0;' --call '138920=(void)0;' --call '138150=(void)0;' --call '1381b0=(void)0;' \
   --icall '512162c=wr<uint64_t>(g[1], hostCounter()); g[0] = 1;' --icall '5121634=__builtin_trap();' \
   --icall '512292c=g[0]=static_cast<uint32_t>(crtRand());' --icall '5121f0c=g[0] = liftTimeGetTime();' \
-  --icall '5081008=(void)0;' --icall '5121374=(void)0;' --icall '51215ac=(void)0;' \
+  --icall '5081008=(void)0;' --icall '5121374=(void)0;' --icall '51215ac=(void)0;' --icall '5121784=g[0]=0;' \
   > engine/src/physics/simulator/1080ae0.inc
 wc -l engine/src/physics/simulator/1080ae0.inc
