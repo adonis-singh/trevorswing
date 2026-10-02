@@ -107,11 +107,20 @@ private:
 
 const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 3, -6, 1}}};
 
+// kCamera turned by `deg` about y, positive towards +x.
+Mat4 cameraYawed(float deg) {
+  const float a = deg * 0.017453292f, s = std::sin(a), c = std::cos(a);
+  Mat4 m = kCamera;
+  m.r[0] = {c, 0, -s, 0};
+  m.r[2] = {s, 0, c, 0};
+  return m;
+}
+
 struct InputHost final : TmInputHost {
+  Mat4 cam = kCamera;
   msm2::Mat3 camera() override {
-    return {{{kCamera.r[0].x, kCamera.r[0].y, kCamera.r[0].z},
-             {kCamera.r[1].x, kCamera.r[1].y, kCamera.r[1].z},
-             {kCamera.r[2].x, kCamera.r[2].y, kCamera.r[2].z}}};
+    return {{{cam.r[0].x, cam.r[0].y, cam.r[0].z}, {cam.r[1].x, cam.r[1].y, cam.r[1].z},
+             {cam.r[2].x, cam.r[2].y, cam.r[2].z}}};
   }
   msm2::Vec3 up() override { return {0, 1, 0}; }
   uint32_t macroFlags() override { return 0; }
@@ -274,6 +283,7 @@ struct Script {
   int pressA = 0, backFrom = -1, stickOff = -1, stickOn = 1 << 30, rtOff = -1, intoFrom = -1;
   Vec3 vel = {0.0f, 3.0f, 8.0f};
   float stickX = 0.0f;  // the stick's sideways part while pushed
+  float camYaw = 0.0f;  // the camera's turn off the face normal, degrees towards +x
 };
 
 std::vector<char> readFile(const char* path) {
@@ -287,6 +297,7 @@ std::vector<char> readFile(const char* path) {
 Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, Host& h, const Script& s,
         tslp::LedgeWorld& lw, msm2::ledge::Hunter& lh) {
   InputHost ih;
+  ih.cam = cameraYawed(s.camYaw);
   st::TransitionManager tm{};
   wr.reset();
   Vec3 pos = {0.0f, 6.0f, -5.0f}, vel = s.vel, fwd = {0, 0, 1};
@@ -310,7 +321,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
                 inputNow, dt);
     const Mat4 hero = heroMatrix(pos, fwd);
     std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x6e0, &hero, sizeof hero);
-    const Vec3 camFwd = {0, 0, 1};
+    const Vec3 camFwd = {ih.cam.r[2].x, ih.cam.r[2].y, ih.cam.r[2].z};
     std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x740, &camFwd, 12);
     tm.heroVel = vel;
     st::FrameClock clk{};
@@ -330,7 +341,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     wr.hunterFrame(hin, {});
     msm2::ledge::HunterFrame(lh, pos, fwd, lw, lw);
 
-    WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), kCamera, &tm, &input, &ih, &lh};
+    WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), ih.cam, &tm, &input, &ih, &lh};
     bool moving = false;
     const bool wasJumping = wr.jumping(), wasIdle = wr.idle(), wasAnimTo = wr.animToWallRun(), wasLeap = wr.leaping(),
                wasCorner = wr.cornerHook(), wasTopMount = wr.topMount(), wasAnimEntry = wr.animEntry(),
@@ -459,7 +470,7 @@ RangedRun ranged(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& i
     input.frame(RawPad{0, 0, 255, 0, 32767, 0, 0}, inputNow, dt);
     const Mat4 hero = heroMatrix(pos, fwd);
     std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x6e0, &hero, sizeof hero);
-    const Vec3 camFwd = {0, 0, 1};
+    const Vec3 camFwd = {ih.cam.r[2].x, ih.cam.r[2].y, ih.cam.r[2].z};
     std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x740, &camFwd, 12);
     tm.heroVel = vel;
     tm.pos = pos;
@@ -478,7 +489,7 @@ RangedRun ranged(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& i
     wr.hunterFrame(hin, {});
     msm2::ledge::HunterFrame(lh, pos, fwd, lw, lw);
 
-    WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), kCamera, &tm, &input, &ih, &lh};
+    WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), ih.cam, &tm, &input, &ih, &lh};
     bool moving = false;
     if (i == 0) {
       r.requested = wr.requestLedge(e, 0.35f, 1.0f, false, f, h);
@@ -552,7 +563,7 @@ CrawlRun crawl(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, t
     const Mat4 hero = r.entered ? heroMatrix(pos, {0, 0, 1})
                                 : Mat4{{{1, 0, 0, 0}, {0, 0, -1, 0}, {0, 1, 0, 0}, {pos.x, pos.y, pos.z, 1}}};
     std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x6e0, &hero, sizeof hero);
-    const Vec3 camFwd = {0, 0, 1};
+    const Vec3 camFwd = {ih.cam.r[2].x, ih.cam.r[2].y, ih.cam.r[2].z};
     std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x740, &camFwd, 12);
     tm.heroVel = vel;
     st::FrameClock clk{};
@@ -649,6 +660,17 @@ int main(int argc, char** argv) {
   k.eq_u32(a.clips.size() >= 2 && a.clips[0] != 0x3397cc6a && a.clips.back() == 0x3397cc6a, 1,
            "the graph plays an entry clip, then the loop clip", 0);
   k.eq_u32(a.loopFrames >= 3 && a.loopRateOff == 0, 1, "the loop clip runs at the mover speed's rate", 0);
+
+  // The run's direction follows the camera against the wall normal (demo30's runs: camera 64 deg off, sideways).
+  for (float yaw : {0.0f, 90.0f}) {
+    Host sw;
+    const Run g = fly(wr, anim, input, inputNow, sw, {.vel = {8.76f, 20.0f, 14.57f}, .camYaw = yaw}, ledges, lh);
+    std::printf("swing in (cam %.0f deg): started frame %d at y %.2f, %d wall frames, top y %.2f, exit (%.2f, %.2f, "
+                "%.2f) frame %d\n",
+                yaw, g.startFrame, g.startY, g.wallFrames, g.topY, g.exitPos.x, g.exitPos.y, g.exitPos.z, g.exitFrame);
+    const bool up = g.topY > g.startY + 10.0f, side = g.topY < g.startY + 0.5f && std::fabs(g.exitPos.x) > 5.0f;
+    k.eq_u32(yaw == 0.0f ? up : side, 1, yaw == 0.0f ? "camera on the normal: runs up" : "camera 90 deg off: runs sideways", 0);
+  }
 
   Host j;
   const Run b = fly(wr, anim, input, inputNow, j, {.pressA = 15, .backFrom = 10}, ledges, lh);
