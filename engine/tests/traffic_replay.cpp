@@ -185,8 +185,9 @@ uint64_t g_fault_rip = 0, g_fault_addr = 0;
 void on_segv(int, siginfo_t* si, void* ctx) {
   uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
   uint64_t a = (uint64_t)si->si_addr, page = a & ~0xfffull;
+  // the live image's pages are in the dump too, but the replay's image is at g_exe.base: a live image address faults
   if (si->si_code == SEGV_MAPERR && a >= 0x10000 && a < 0x800000000000ull && g_loaded.size() < kMaxLoaded &&
-      g_mem.has(page) &&
+      !in_live(page) && g_mem.has(page) &&
       mmap((void*)page, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) ==
           (void*)page) {
     g_mem.read(page, (uint8_t*)page);
@@ -658,8 +659,10 @@ int main(int argc, char** argv) {
       setitimer(ITIMER_REAL, &watchdog, nullptr);
       Args a = {r.rcx, r.rdx, r.r8, r.r9, g_exe.va(entry->rva), trace_out != nullptr, r.xmm_u(2)};
       invoke(&a);
-      for (size_t i = 0; i < posts.size(); i++)
-        gots[i].assign((const uint8_t*)posts[i]->addr, (const uint8_t*)posts[i]->addr + posts[i]->data.size());
+      for (size_t i = 0; i < posts.size(); i++) {
+        const uint64_t at = in_live(posts[i]->addr) ? g_exe.base + (posts[i]->addr - g_live) : posts[i]->addr;
+        gots[i].assign((const uint8_t*)at, (const uint8_t*)at + posts[i]->data.size());
+      }
       stepped = true;
       Args d = {0, 0, 0, 0, g_exe.va(kDrain), trace_out != nullptr, 0};
       invoke(&d);
@@ -683,6 +686,7 @@ int main(int argc, char** argv) {
     drain_faults += faulted;
     executed.insert(g_steps.begin(), g_steps.end());
     icalls.insert(g_icalls_call.begin(), g_icalls_call.end());
+    size_t one_sided_shown = 0;
     for (size_t i = 0; i < posts.size(); i++) {
       auto* post = posts[i];
       std::string label = label_of(c, post->id);
@@ -697,6 +701,10 @@ int main(int argc, char** argv) {
       for (size_t o = 0; pre && o + 4 <= want.size(); o += 4) {
         bool call_wrote = std::memcmp(&got[o], &in[o], 4) != 0, rec_changed = std::memcmp(&want[o], &in[o], 4) != 0;
         if (std::memcmp(&want[o], &got[o], 4) == 0 || call_wrote == rec_changed) continue;
+        if (one_sided_shown++ < 12)
+          std::printf("    frame %lu %s +%#zx changed on one side: recorded input %08x, recorded output %08x, replay %08x\n",
+                      (unsigned long)c.frame, label.c_str(), o, *(uint32_t*)&in[o], *(uint32_t*)&want[o],
+                      *(uint32_t*)&got[o]);
         one_sided[label][(uint32_t)o]++;
         std::memcpy(&want[o], &got[o], 4);
       }
