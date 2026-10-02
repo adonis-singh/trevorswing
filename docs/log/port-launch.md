@@ -466,3 +466,11 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   beam_idle 223; MSM2 181/230). 0xba40e0 goes to the tracker ledge entity's BendableLine component, which LS
   paths lack: no-op. 0xf32780(hero) = HeroTraversalTracker (0xb1f3990) +0x1bc = 0 (disassembly), now
   LaunchHost::TrackerF32780 (d684bd1e).
+10-02 14:50 peter_swing_launch at the json spot (-865.5,-217.5,60 h32.5), tse_game answers vs dev/peter_swing_launch:
+  PerchGather outer angles are ~10% wider on the host on 107/137 frames because SetupTargeting scales them by
+  max(view FOV / tuning FOV, 1) and the host's FOV is GTA's at the hand-over (79.3 vs 62 deg at 93): camera
+  input, not the gather. Host target (-883.6,48.1,190.1) seen from the eye: 3-7 deg lower and ~7 deg further
+  left than MSM2's beam (dist within 0.6-1.1 m); selected 94-102 a 3.4 m roof ledge, none 103-149, the beam
+  150-191 (MSM2 the beam 76-192). Launch 180 vs 181, dist at launch 15.3 vs 13.2 m.
+  Driver OnExit with camera mode 8 and +0x3a5 bit 0: 0xf329e0/0xf32d20 on [cache+0x250] are 1-store setters,
+  tracker +0x3ec = 0.1 and +0x3f0 = 0.66; LaunchHost::TrackerPerch (a1f9c9c6) replaces the stand-in.
