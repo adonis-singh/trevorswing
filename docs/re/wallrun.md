@@ -232,6 +232,10 @@ skips the gates. Returns 0 at once on tm +0x7c0 bit 22, and from a crawl while +
    wingsuit while +0x7d4 < 0.04), +0x68 !bit 4, +0x69 bit 5, +0x6b bit 11, +0x6c bit 9, +0x6d bit 8, +0x70 bit
    15; on success HeroButtonCache_Consume([tm+0x60], 0xd69724b0, 0, 0, 0) unless bit 14 or [tm+0x50]+0xe38.
 
+From the ground the wall run does not go through 0x1127070: Idle, Run and JumpLand call the ground wall engage
+0x112b6c0, whose vf201 0x112b700 builds the same request (0x14204d0, 0x14140a0, 0x14206e0, +0x68 = 1, +0x6b = 1)
+from its own attach test (docs/re/abilities/wall-crawl.md, Entry; port msm2::wallcrawl::GroundWallRun).
+
 ## ValidateWallRunPositionForSwing 0x113e080(tm, &P, &N, &v) (ported, port/wallrun/entry.cpp)
 
 TransitionWallRun's swing gate (bit 8, th > 0.9). Returns 1 unless the current state (0x29bd7b0 of
