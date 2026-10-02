@@ -1,11 +1,12 @@
 """Held-call capture for the held_step.h replays (engine/tests/held_step.h), inside a GTA session with the
 TrevorSwingRE hook and the hooks' spec loaded: holds the game's thread at the entry of `hook` and reads the pages the
 original code needs on it (the pages of the last capture in <rec>, then rounds of `<replay> <rec> --missing`, each
-with two levels of the heap pages the new pages point to), reads them all again into pre.bin (other threads write
-while the call is held), then holds the same call at its return and reads the same pages again (post.bin),
-recording <rec>/run from the release at the entry to the hold at the return. The replay's serial job flags
-(`<replay> --serial`, held_step.h Call.serial) are set in the game for the call, as the replay sets them, and stay
-set. <rec> also gets the recording of the held call. `trigger` (optional) runs on another thread once the hold is
+with two levels of the heap pages the new pages point to; once no page is missing, all the pages are read again into
+pre.bin, since other threads write while the call is held, and the rounds go on until a round on the re-read pages
+misses none), then holds the same call at its return and reads the same pages again (post.bin), recording <rec>/run
+from the release at the entry to the hold at the return. The replay's serial job flags (`<replay> --serial`,
+held_step.h Call.serial) are set in the game before the rounds, as the replay sets them, and stay set. <rec> also
+gets the recording of the held call. `trigger` (optional) runs on another thread once the hold is
 set, for a call that a command has to start and that blocks the command's reply until the release (a native)."""
 import struct
 import subprocess
@@ -50,8 +51,16 @@ def capture(rec, hook, replay, trigger=None):
     ctl.send("rec_stop")
     pre.unlink(missing_ok=True)
     post.unlink(missing_ok=True)
+    serial = rec / "serial.txt"
+    subprocess.run([str(replay), str(rec), "--serial", str(serial)], check=True, timeout=60)
+    old = []
+    for count, flag in (line.split() for line in serial.read_text().splitlines()):
+        for rva, value in ((count, "00000000"), (flag, "01")):
+            old.append(f"{rva}={ctl.send('poke', f'img+0x{rva}', value).split()[2]}")
+    print("serial", " ".join(old), flush=True)
     pre.touch()
     have = peek_pages(seed, set(), pre, 0)
+    reread = False
     for r in range(ROUNDS):
         p = subprocess.run([str(replay), str(rec), "--missing", str(miss)], capture_output=True, text=True, timeout=600)
         if p.returncode not in (0, 1):
@@ -60,20 +69,18 @@ def capture(rec, hook, replay, trigger=None):
         want = {int(x, 16) for x in miss.read_text().split()} - have
         if not want and p.returncode:
             raise RuntimeError(f"{hook}: the original stops with no pages missing: {p.stdout.strip().splitlines()[-2]}")
-        if not want:
+        if want:
+            have |= peek_pages(want, have, pre, DEPTH)
+            reread = False
+        elif reread:
             break
-        have |= peek_pages(want, have, pre, DEPTH)
+        else:
+            # other threads write while the call is held: all the pages again, and one more round on them
+            pre.write_bytes(b"")
+            peek_pages(have, set(), pre, 0)
+            reread = True
     else:
         raise RuntimeError(f"{hook} still needs pages after {ROUNDS} rounds")
-    serial = rec / "serial.txt"
-    subprocess.run([str(replay), str(rec), "--serial", str(serial)], check=True, timeout=60)
-    old = []
-    for count, flag in (line.split() for line in serial.read_text().splitlines()):
-        for rva, value in ((count, "00000000"), (flag, "01")):
-            old.append(f"{rva}={ctl.send('poke', f'img+0x{rva}', value).split()[2]}")
-    print("serial", " ".join(old), flush=True)
-    pre.write_bytes(b"")
-    peek_pages(have, set(), pre, 0)
     ctl.send("rec_start", f"{rec.name}/run")
     print("held", hook, "at its return", ctl.send("hold_return", timeout=120), flush=True)
     peek_pages(have, set(), post, 0)
