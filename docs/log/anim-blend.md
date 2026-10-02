@@ -406,3 +406,23 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   expression: 26 layout DOFs short of a source (bones 0x101e/0x844d, SKEL_Spine1 translation, tracks 7/8 0x2991/0xdb82,
   0x22, six 0x35, 0x86..0x8c id 0, 0xa1/0xb1 on the spine), 9 extra (other drawables' expressions). The 26 are neither
   code immediates nor .rdata/.data pairs: next a full memory dump of the creature (components and their vtables).
+
+## The player frame layout is skeleton + the creature's extra DOFs (10-02 08:50)
+
+- Memory dump of Trevor walking (scratch memory_session.py, gta5b, data/recordings/gta/compose_memory/memory.bin,
+  3.5 GB). Player ped [[img+0x434a958]+8] -> anim director (vt img+0x2654828, +8 the ped, components at +0x48:
+  creature component vt 0x2699da0, 3 x 0x2699d50 motion trees, 0x2699f70, 2 x 0x2699e60, 0x2699ed0, 0x2699e10).
+  Creature component +0x20 -> crCreature 0x11770510: +0 components by type (13 slots, sparse: type 1 skeleton
+  vt 0x270cca0, type 2 extra DOFs vt 0x270ce00 (ctor 0x1d44440; its frame data holder +0x28 vt 0x2699df0, +0x38
+  the extra layout), type 3 vt 0x270ceb0), +0x10 the present ones, +0x20 skeleton, +0x30 the frame layout, +0x50
+  the layout cache key 0x3b72ecf5. Layouts are cached by key (heap table {key, layout}): the extra layout's key is
+  its signature 0xecb5037d (the same in the walk capture's boot).
+- Frame layout 0x753c0d60 (743 DOFs) = the skeleton's DOFs (rotation for every bone, translation for TransXYZ, scale
+  for ScaleXYZ: 545) + the extra layout (197) + SKEL_Spine1 translation (bone flags 0x1007: not from the flags).
+- Extra layout (197) = mover (5/6 id 0) + the non-bone-track DOFs (tracks 0x16..0x1a, 0x21) of the p_m_two.yed
+  expressions of the drawables Trevor wears (161; the 5 of hand_001/3/4/5, hair_005/007, accs_015/016, uppr_009 are
+  absent: not worn) + 34 fixed: bone tags 0x101e/0x844d T+R, 7/8 0x2991/0xdb82, 0x22 0x2991, 0x32 0, 0x35 b2a5 b2a6
+  b2a7 bd05 bd06 78d1, 0x86..0x8c 0, 0xa1/0xb1 on root, Spine_Root, Spine0..3. The ids are eAnimBoneTag values
+  (parser enum table img+0x28f9c58, 130 {name hash, tag}); no code adds them as immediates (fn_1b840f0 reads 7/8
+  0xdb82 and the 0x35 floats from a frame: a consumer). The builder is not located; the bridge takes the 34 + Spine1
+  translation as a table with this source.
