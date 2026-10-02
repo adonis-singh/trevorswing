@@ -1,0 +1,72 @@
+// HeroStateRun / HeroStateRunLocal: walk, run and sprint on the ground (docs/re/abilities/ground-locomotion.md).
+// Processor 0xb248790 (0x188), driver RunLocal 0xb2488c0 (0x358).
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#include "msm2/math.h"
+
+namespace msm2::state {
+
+// SpeedIndex (+0x188, message member 8011f4c8).
+enum RunGait : int32_t { kGaitWalk = 0x17, kGaitRun = 0x18, kGaitSprint = 0x19 };
+
+struct RunDriver {
+  uint8_t base[0x144];
+  uint8_t phase;          // +0x144 phase timer (0x3676890 on it): the phase id; 2 start, 3 stop, 5, 6, 9 platform
+  uint8_t phaseTimer[0xb];
+  uint32_t flags150;      // +0x150
+  uint8_t f154;           // +0x154
+  uint8_t pad155[3];
+  Vec3 dir;               // +0x158 desired direction (vf32)
+  uint8_t pad164[0xc];
+  float stick;            // +0x170 stick magnitude
+  float startFade;        // +0x174 the start's speed fades out from 0.03 to 0.10
+  uint8_t pad178[8];
+  float walkTime;         // +0x180 time at walk after a faster gait (0.25 before walk is taken)
+  float slowTime;         // +0x184 time a slower gait was asked for in a start or stop
+  int32_t gait;           // +0x188 RunGait, -1 before the first frame
+  uint8_t pad18c[0x1c];
+  uint8_t gaitHold;       // +0x1a8 the gait does not change
+  uint8_t gaitHeld;       // +0x1a9 a change was held this frame
+  uint8_t pad1aa[0x5e];
+  float phase5Hold;       // +0x208 in phase 5 the gait holds until this time in phase
+  uint8_t pad20c[0xc];
+  uint8_t slowStop;       // +0x218
+  uint8_t quickStart;     // +0x219 a faster gait came within 0.15 s of the phase start
+  uint8_t pad21a[0xe];
+  float gaitHoldTime;     // +0x228 the gait holds while above 0.0001
+  uint8_t pad22c[0x10];
+  int32_t inputMode;      // +0x23c 1, 4, 5 analog stick; 3 with +0x240 run; 2
+  uint8_t runHeld;        // +0x240
+  uint8_t sprint;         // +0x241
+  uint8_t pad242[0x4e];
+  float forcedTime;       // +0x290 OnEnter data +0x33: the forced gait holds while above 0
+  int32_t forcedGait;     // +0x294 data +0x37
+  float forcedSprint;     // +0x298 data +0x3b: the sprint speed fraction while forced
+  uint8_t pad29c[0xbc];
+};
+static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stick) == 0x170 &&
+              offsetof(RunDriver, gait) == 0x188 && offsetof(RunDriver, gaitHold) == 0x1a8 &&
+              offsetof(RunDriver, phase5Hold) == 0x208 && offsetof(RunDriver, slowStop) == 0x218 &&
+              offsetof(RunDriver, gaitHoldTime) == 0x228 && offsetof(RunDriver, inputMode) == 0x23c &&
+              offsetof(RunDriver, sprint) == 0x241 && offsetof(RunDriver, forcedTime) == 0x290 &&
+              sizeof(RunDriver) == 0x358);
+
+// The frame's speed table (phase A input block, filled by vf40 / vf41 / vf20).
+struct RunSpeeds {
+  float walkMin, walkMax;      // +0x00
+  float runMin, runMax;        // +0x08
+  float sprintMin, sprintMax;  // +0x10
+  float walkStick;             // +0x18 stick magnitude where run starts
+};
+
+struct RunSpeedEnv {
+  virtual float TimeInPhase() = 0;     // State_TimeInPhase 0x3673d20(driver, 0)
+  virtual float PhaseTimerAge() = 0;   // 0x3676890(driver +0x144)
+};
+
+// 0x1307780(driver, dt, speeds): picks the gait (+0x188) and returns the target speed. stickMin: global 0x99c1820.
+float RunSpeed(RunDriver& d, float dt, const RunSpeeds& s, float stickMin, RunSpeedEnv& env);
+
+}  // namespace msm2::state
