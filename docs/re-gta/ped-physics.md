@@ -264,10 +264,22 @@ manifold) calls entity vf +0x3e8 per contact, then entity vf +0x3d8 with a copy 
 +0x1430, then the tail 0xb08590(ped +0xeb0, ped +0x340, up, ...). 0x1b56f90 reads each contact through the manifold
 (contact pointers at +0x60, insts +0xa0/+0xa8, contact count +0xfc, composite sub-manifolds through +0x90), takes the
 contact normal at +0x50 (negated when the ped is not inst +0xa0), and sets the ground in 0x1b60130. With a ground
-physical at ped +0x1578, 0x1b5f530 runs its own shape test against it and writes the same words. Recorded as
-`pp_impacts` from the next session; the engine needs the manifolds for the ped capsule against the map (the
-simulator's narrow phase, which of the contact adders 0x105cec0, 0x1060540, 0x107afc0, ... is found by the session's
-watchpoint on the manifold's contact count).
+physical at ped +0x1578, 0x1b5f530 runs its own shape test against it and writes the same words. The loop runs over
+list A [0, +0x2c) then list B [0, +0x30); a manifold with +0xfb > 0 is composite and its sub-manifolds are at
+[[m+0x90]+0xa8+8k]. Recorded as `pp_impacts`; translated (`1b53480.inc`, `tse::pedphys::impacts`).
+
+Who builds the manifolds (write watchpoints on the ground manifold's contact count +0xfc and its first contact's
+normal +0x50, 10-02 00:14 gta5b, `data/engine/re/pedwatch.txt`):
+- the narrow phase on the simulator's worker threads: pair 0x106f530(rcx, pair: +0x00..+0xbf matrices,
+  +0x100/+0x108 bounds, +0x110..+0x11c type/include masks, +0x120 the manifold) dispatches by bound type, for the map's
+  BVH to 0x10a4160 (ctx on its stack, contact points at ctx +0x61f0, stride 0x50), which hands them to 0x10a3ef0:
+  0x1071310 finds or creates the sub-manifold for the child pair (bounds +0xc0/+0xc8, components +0xf8/+0xf9, insts
+  copied from the composite), then 0x1074300 per point -> contact adder 0x105e7a0 (count at 0x105e9ab, normal at
+  0x105e962 / 0x105e8bc) or 0x105e610 via 0x1071416 (count 0x105e58c);
+- a refresh on the game thread in the simulator update 0x1080bf8 -> 0x107c88d -> 0x1066b07 (count 0x105d0b2,
+  normal 0x105d039) / 0x1066aef (normal 0x105f98e), and 0x1066e12 -> 0x1066f09 -> 0x10672b0 (count 0x105e33b);
+- the ped removing the contacts it consumed: 0x10734e9 from 0x1b5e5a9 under 0x1b53480.
+Hook `nf_pair` records 0x106f530 for pairs whose manifold holds the player's inst.
 | ped instance `[ped+0x30]` (at the write-back) | +0x20..+0x58 (matrix) | 4..24% | job runs outside a recorded `pj_job` (not run by the loop) or the simulator |
 
 Writers from `gta_ew_session.py watch` (15:32 session, `data/engine/re/pedwatch.txt`; a hardware watchpoint
