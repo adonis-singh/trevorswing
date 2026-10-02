@@ -169,16 +169,31 @@ Overrides 11 12 13 22 23 25 26 27 28 33 39 41 46 52 56 57 59 60 61 63 64 67 68 a
   control only with AllowSpeedModificationUsingStick. vf64: 0x10b7f30 or time in state >= 0.4. vf67 = vf68: true
   unless 0xf3c940(type) and time in state <= max(0x99e7ab4 (0.4) + 0.1, 0.5). vf23: 0xd69724b0. vf63: empty.
 - vf22 0x12e2960: with AllowSpeedModificationUsingStick (backward, neutral, max(MinForwardStickSpeed, forward)) x
-  +0x308 percentages, else neutral x3; and 0.7. vf52 0x12e2a40: the stick's alignment with vf49's displacement
-  picks a speed between backward and forward, and +0x3d8 counts the time on either side.
+  +0x308 percentages, else neutral x3; and 0.7. vf52 0x12e2a40 (mag > 0): w = 2 Sat((Norm(vf49) . stick + 0.707)
+  x 0.707) mag - 1 picks between neutral and forward (w >= 0) or backward, and +0x3d8 counts State_Dt on either
+  side (positive toward, negative away).
+- vf41 0x12e23b0: with +0x3b4 and AlignMotionJointWithTravelDirection, the layer's root translation (0x28ccad0)
+  in actor space gives +0x3a4 = QuatFromTo(it, stick); the actor forward rotated by it, flattened, becomes the
+  facing and the basis (BasisFromDirection with up). Then, while the clip time is before +0x3a0 and +0x3dc is
+  set, the graph's root block (+0x538: rotation +0x53c, displacement +0x54c) goes out as message 0x3678bf0
+  (0xcb86ef8f displacement in actor space, 0xb37847ee facing, 0x7a248ff0 1) instead of the JumpLocal motion.
+- vf56 calls the JumpLocal one; its target is vf59 0x12e2c70: the stick direction at |v|. vf57 0x12e2ee0: the
+  facing turns by the (x, z) angle from the mover velocity minus its +0x2e0 component to v (both above 1e-4).
+- vf60 0x12e2da0: removes the last lift from vy (+0x3d4 unless 1e30 or 0), JumpLocal vf60, adds the lift query
+  0x1053150([cache+0x228]) to y and lift/dt to vy and +0x3d4, then the CeilingCushioner (0xafa230) when present.
+- vf61 0x12e31c0: rate = Ramp(time in state, VelocityAccelTimeMin, Max), scaled with the stick by
+  (1 - MaxStickInputAtMinTime) Sat(|+0x3d8| / TimeForMaxStickInput) + MaxStickInputAtMinTime and mag, maps onto
+  VelocityAccelAccelMin..Max; MoveTowardsVec, then the length capped at cp.
 - vf28 0x12e34a0: TM vf+0x6d0(1), else HeroStateJumpDodgeLand (0xb2465b0) with the type, Norm(+0x15c), +0x3a4 and
   the clip's HeroParkourTransitionEvent.
 
-Port: the overrides outside the motion in port/state/jump_dodge.cpp (msm2/state_jump_dodge.h). state_jump_dodge_oracle
-runs OnEnter, OnExit, vf12, vf25, vf26, vf27, vf33, vf39, vf46, vf64, vf67 and vf68 from the exe (vf70 real) with
-logging stubs on random drivers, entries, requests and answers, and compares result, call log, driver bytes, the
-+0x1000c mark and the WAMTarget flag: 1M cases each, 60M checks, 0 mismatches. Not ported yet: the motion
-(vf22, vf41, vf52, vf56, vf57, vf59, vf60, vf61), vf28, the processor, HeroStateJumpDodgeLand.
+Port: port/state/jump_dodge.cpp (msm2/state_jump_dodge.h); the motion overrides run as the `jd` branch of
+air_motion.cpp. state_jump_dodge_oracle runs OnEnter, OnExit, vf12, vf22, vf25, vf26, vf27, vf33, vf39, vf41, vf46,
+vf52, vf57, vf59, vf60, vf61, vf64, vf67 and vf68 from the exe (vf70 and the math real) with logging stubs on
+random drivers, entries, movers, requests and answers, and compares result, call log, driver bytes, the +0x1000c
+mark and the WAMTarget flag: 1M cases each, 95M checks, 0 mismatches; mutations 32/32 and 48/49 (the survivor
+lets mover dt 0 through, which still gives no velocity). No recorded session enters HeroStateJumpDodge yet, so
+the `jd` wiring in air_motion.cpp has no recorded test. Not ported: vf28, the processor, HeroStateJumpDodgeLand.
 
 ## Facing toward a target: 0x12fb650
 

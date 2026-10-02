@@ -5,12 +5,19 @@
 
 namespace msm2::state {
 
+namespace {
+
+sf F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
+Vec3 Row(const Mat4& m, int i) { return {m.r[i].x, m.r[i].y, m.r[i].z}; }
+
+}  // namespace
+
 void JumpDodgeOnEnter(AirMotionDriver& d, JumpDodgeTail& t, const uint8_t* request, JumpDodgeEnterCalls& c) {
   const uint8_t rf = request[0xa4];
   t.data = c.DataOf(request[0x91]);
   c.JumpOnEnter();
   t.align = {0.0f, 0.0f, 0.0f, 1.0f};
-  t.alignPending = 1;
+  t.alignOn = 1;
   t.early = rf & 1;
   t.f3c1 = rf >> 1 & 1;
   t.f3c2 = rf >> 2 & 1;
@@ -72,6 +79,123 @@ bool JumpDodgeVf67(float minTime, JumpDodgeTimeCalls& c) {
   if (!c.TypeTimed()) return true;
   const sf limit = fmax_sse(sf(minTime) + sf(0.1f), sf(0.5f));
   return sf(c.TimeInState()) > limit;
+}
+
+bool JumpDodgeRootMotion(AirMotionDriver& d, JumpDodgeTail& t, const Mat4& xf, JumpDodgeMotionCalls& c) {
+  Mat3 rows{{Row(xf, 0), Row(xf, 1), Row(xf, 2)}};
+  Vec3 facing = rows.r[2];
+  if (t.alignOn && t.data->alignMotionJointWithTravelDirection) {
+    const Vec3 m = c.LayerRootTranslation();
+    const sf x = m.x, y = m.y, z = m.z;
+    const Vec3 w{float((y * rows.r[1].x + x * rows.r[0].x) + z * rows.r[2].x),
+                 float((y * rows.r[1].y + x * rows.r[0].y) + z * rows.r[2].y),
+                 float((y * rows.r[1].z + x * rows.r[0].z) + z * rows.r[2].z)};
+    if (fabs_bits(sf(w.x)) > sf(1e-4f) || fabs_bits(sf(w.y)) > sf(1e-4f) || fabs_bits(sf(w.z)) > sf(1e-4f)) {
+      t.align = QuatFromTo(Norm(w), d.stickDir);
+      const Vec3 v = Rotate(rows.r[2], t.align);
+      const sf my = fmax_sse(fmax_sse(fabs_bits(sf(v.z)), sf(0.0f)), fabs_bits(sf(v.x)));
+      if (my > sf(0.0f)) {
+        const sf k = sf(1.0f) / my;
+        const sf fy = k * 0.0f, fz = sf(v.z) * k, fx = sf(v.x) * k;
+        const sf inv = sf(1.0f) / sqrt_ss((fy * fy + fx * fx) + fz * fz);
+        facing = {float(inv * fx), float(inv * fy), float(inv * fz)};
+      } else {
+        facing = {v.x, 0.0f, v.z};
+      }
+      rows = BasisFromDir(facing, rows.r[1]);
+      d.facing = facing;
+      t.align = {0.0f, 0.0f, 0.0f, 1.0f};
+    }
+  }
+  if (sf(c.AnimTime()) >= sf(t.animEnd) || !t.rootMotion) return false;
+  const RootMotion root = c.GraphRoot();
+  const Vec3 f = Rotate(facing, root.rot);
+  const sf x = root.disp.x, y = root.disp.y, z = root.disp.z;
+  c.SendRootMotion({float((y * rows.r[1].x + x * rows.r[0].x) + z * rows.r[2].x),
+                    float((y * rows.r[1].y + x * rows.r[0].y) + z * rows.r[2].y),
+                    float((y * rows.r[1].z + x * rows.r[0].z) + z * rows.r[2].z)},
+                   f);
+  return true;
+}
+
+Speeds JumpDodgeVf22(const JumpDodgeTail& t, float f308) {
+  const DodgeJumpEntry& e = *t.data;
+  const sf v = f308;
+  const float neutral = float(sf(e.neutralStickSpeedPct) * v);
+  if (!e.allowSpeedModificationUsingStick) return {neutral, neutral, neutral, 0.7f};
+  return {float(sf(e.backwardStickSpeedPct) * v), neutral,
+          float(fmax_sse(sf(e.minForwardStickSpeed), sf(e.forwardStickSpeedPct) * v)), 0.7f};
+}
+
+void JumpDodgeLiftUndo(AirMotionDriver& d, JumpDodgeTail& t) {
+  const sf held = t.lift;
+  if ((held < sf(1e30f) || held > sf(1e30f)) && (held < sf(0.0f) || held > sf(0.0f))) {
+    d.vy = float(sf(d.vy) - held);
+    t.lift = 0.0f;
+  }
+}
+
+Vec3 JumpDodgeLiftAdd(AirMotionDriver& d, JumpDodgeTail& t, Vec3 r, float lift, float dt) {
+  r.y = float(sf(lift) + r.y);
+  const sf s = sf(dt) > sf(0.0f) ? sf(lift) / dt : sf(0.0f);
+  d.vy = float(s + d.vy);
+  t.lift = float(s);
+  return r;
+}
+
+float JumpDodgeSpeed(JumpDodgeTail& t, const Vec3& dir, float mag, float a, float b, float cc, const Vec3& v49,
+                     float stateDt) {
+  const Vec3 n = Norm(v49);
+  const sf dot = (sf(n.y) * dir.y + sf(n.x) * dir.x) + sf(n.z) * dir.z;
+  const sf u = Sat((dot - F(0xbf34fdf4)) * F(0x3f350bf3)) * mag;
+  const sf w = (u + u) - sf(1.0f);
+  const sf st = t.stickTime;
+  sf r;
+  if (w >= sf(0.0f)) {
+    r = (sf(cc) - b) * w;
+    t.stickTime = float(st > sf(0.0f) ? sf(stateDt) + st : sf(stateDt));
+  } else {
+    r = fabs_bits(w) * (sf(a) - b);
+    t.stickTime = float(st >= sf(0.0f) ? -sf(stateDt) : st - stateDt);
+  }
+  return float(r + b);
+}
+
+Vec3 JumpDodgeFacing(AirMotionDriver& d, const AirMotionMover& m, const Vec3& v) {
+  const sf inv = sf(0.0f) < sf(m.dt) ? sf(1.0f) / m.dt : sf(0.0f);
+  const sf vx = ((sf(m.pos.x) - m.prevPos.x) - m.platDisp.x) * inv;
+  const sf vy = ((sf(m.pos.y) - m.prevPos.y) - m.platDisp.y) * inv;
+  const sf vz = ((sf(m.pos.z) - m.prevPos.z) - m.platDisp.z) * inv;
+  const Vec3& n = m.f2e0;
+  const sf dot = (vy * n.y + vx * n.x) + vz * n.z;
+  const sf hx = vx - sf(n.x) * dot, hz = vz - sf(n.z) * dot;
+  const sf eps = 1e-4f;
+  if (!(fabs_bits(hx) > eps || fabs_bits(hz) > eps)) return d.facing;
+  if (!(fabs_bits(sf(v.x)) > eps || fabs_bits(sf(v.z)) > eps)) return d.facing;
+  const XZ from = NormXZ_MaxZ0X(hx, hz), to = NormXZ_MaxZ0X(v.x, v.z);
+  d.facing = Rotate(d.facing, QuatFromTo({float(from.x), 0.0f, float(from.z)}, {float(to.x), 0.0f, float(to.z)}));
+  return d.facing;
+}
+
+Vec3 JumpDodgeVf59(const AirMotionDriver& d, const Vec3& v) { return SetLen(d.stickDir, Len(v)); }
+
+Vec3 JumpDodgeVf61(const JumpDodgeTail& t, const Vec3& base, const Vec3& tv, float dt, float mag, float cp,
+                   float timeInState) {
+  const DodgeJumpEntry& e = *t.data;
+  sf a = Ramp(timeInState, e.velocityAccelTimeMin, e.velocityAccelTimeMax);
+  if (e.allowSpeedModificationUsingStick) {
+    const sf st = fabs_bits(sf(t.stickTime)), full = e.timeForMaxStickInput;
+    const sf s = fabs_bits(full) > sf(1e-4f) ? Sat(st / full) : sf(0.0f) < st ? sf(1.0f) : sf(0.5f);
+    const sf lo = e.maxStickInputAtMinTime;
+    a = (((sf(1.0f) - lo) * s + lo) * mag) * a;
+  }
+  const sf rate = (sf(e.velocityAccelAccelMax) - e.velocityAccelAccelMin) * a + e.velocityAccelAccelMin;
+  const Vec3 m = MoveTowardsV(base, tv, float(rate), dt);
+  const sf len = fmin_sse(sf(Len(m)), sf(cp));
+  const sf x = m.x, y = m.y, z = m.z, q = (y * y + x * x) + z * z;
+  if (q < F(0x26901d7d)) return {float(len), 0.0f, 0.0f};
+  const sf s = len / sqrt_ss(q);
+  return {float(x * s), float(y * s), float(z * s)};
 }
 
 }  // namespace msm2::state

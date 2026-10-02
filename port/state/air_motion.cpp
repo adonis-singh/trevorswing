@@ -1,6 +1,7 @@
 // HeroStateJumpLocal vf41 0x12eb300: air motion (docs/re/swing-state-machine.md, "Air motion vf41 0x12eb300").
 #include "msm2/state_air_motion.h"
 #include "msm2/state_air_dodge.h"
+#include "msm2/state_jump_dodge.h"
 
 namespace msm2::state {
 namespace {
@@ -23,6 +24,8 @@ struct Ctx {
   TraversalDodgeCalls* dc;
   AirDodgeTail* ad = nullptr;  // HeroStateAirDodgeLocal: vf22/vf52/vf56/vf57/vf60 overrides
   AirDodgeMotionCalls* adc = nullptr;
+  JumpDodgeTail* jd = nullptr;  // HeroStateJumpDodgeLocal: vf22/vf46/vf52/vf56/vf57/vf59/vf60/vf61 overrides
+  JumpDodgeMotionCalls* jdc = nullptr;
 };
 
 template <class R, class Fn>
@@ -33,9 +36,6 @@ R Traced(Ctx& c, uint32_t rva, Fn fn) {
   return r;
 }
 
-struct Speeds {
-  float a, b, c, d;
-};
 struct FacingFlag {
   Vec3 facing;
   bool flag;
@@ -58,12 +58,16 @@ bool AnyAbove(const Vec3& v, sf e) {
 }
 
 // vf46 0x12ed210: air control. The dodge's vf46 0x1388960 returns false.
-bool Vf46(Ctx& c) {
-  if (c.dodge) return Traced<bool>(c, 0x1388960, [] { return false; });
+bool Vf46Base(Ctx& c) {
   return Traced<bool>(c, 0x12ed210, [&] {
     const AirCfg& k = c.env.Cfg();
     return sf(c.g.airTime) >= sf(k.controlTime) && sf(0.0f) >= sf(c.d.f284);
   });
+}
+bool Vf46(Ctx& c) {
+  if (c.dodge) return Traced<bool>(c, 0x1388960, [] { return false; });
+  if (c.jd) return Traced<bool>(c, 0x12e31a0, [&] { return JumpDodgeVf46(*c.jd, [&] { return Vf46Base(c); }); });
+  return Vf46Base(c);
 }
 
 // vf58 0x12ee9f0: keep the facing of +0x144.
@@ -156,6 +160,7 @@ void Vf24(Ctx& c, float dt) {
 // vf22 0x12e9b10: speed limits (a, b, c, d).
 Speeds Vf22(Ctx& c, float dt) {
   if (c.ad) return Traced<Speeds>(c, 0x12bf5c0, [&] { return Speeds{c.d.f308, c.d.f308, c.d.f308, 1.0f}; });
+  if (c.jd) return Traced<Speeds>(c, 0x12e2960, [&] { return JumpDodgeVf22(*c.jd, c.d.f308); });
   return Traced<Speeds>(c, 0x12e9b10, [&] {
     AirMotionDriver& d = c.d;
     const AirCfg2& k = c.env.Cfg2();
@@ -187,8 +192,13 @@ Speeds Vf22(Ctx& c, float dt) {
 }
 
 // vf52 0x12ed4c0: target speed for the stick magnitude.
-float Vf52(Ctx& c, float mag, float a, float b, float cc, float dd) {
+float Vf52(Ctx& c, const Vec3& dir, float mag, float a, float b, float cc, float dd) {
   if (c.ad) return Traced<float>(c, 0x12bf5f0, [&] { return c.d.f308; });
+  if (c.jd) {
+    return Traced<float>(c, 0x12e2a40, [&] {
+      return JumpDodgeVf52(*c.jd, dir, mag, a, b, cc, [&] { return Vf49(c); }, *c.jdc);
+    });
+  }
   return Traced<float>(c, 0x12ed4c0, [&] {
     if (!(sf(mag) > sf(c.g.stickMin))) return 0.0f;
     if (!(sf(mag) >= sf(dd))) return float(Sat(sf(mag) / dd) * (sf(b) - a) + a);
@@ -248,6 +258,10 @@ float Vf53(Ctx& c, const Vec3& dir, float mag, float spd, const Vec3& disp, floa
 
 // vf61 0x12eee70: turn base toward v.
 Vec3 Vf61(Ctx& c, const Vec3& base, const Vec3& v, float dt, float mag, float cp) {
+  if (c.jd) {
+    return Traced<Vec3>(c, 0x12e31c0,
+                        [&] { return JumpDodgeVf61(*c.jd, base, v, dt, mag, cp, c.env.TimeInState()); });
+  }
   return Traced<Vec3>(c, 0x12eee70, [&] {
     AirMotionDriver& d = c.d;
     sf x8 = 0.0f;
@@ -362,6 +376,11 @@ Vec3 Vf60(Ctx& c, Vec3 fin, float dt) {
       return r;
     });
   }
+  if (c.jd) {
+    return Traced<Vec3>(c, 0x12e2da0, [&] {
+      return JumpDodgeVf60(c.d, *c.jd, dt, [&] { return Vf60Base(c, fin, dt); }, *c.jdc);
+    });
+  }
   if (!c.fall) return Vf60Base(c, fin, dt);
   return Traced<Vec3>(c, 0x12d34a0, [&] {
     AirMotionDriver& d = c.d;
@@ -415,6 +434,7 @@ Vec3 Vf56Base(Ctx& c, const Vec3& dir, float mag, const Vec3& disp, float spd, f
         base = p;
       } else {
         base = v;
+        if (c.jd) tv = Traced<Vec3>(c, 0x12e2c70, [&] { return JumpDodgeVf59(d, v); });
       }
     }
     const AirMotionMover& m = c.env.Mover();
@@ -517,6 +537,7 @@ Vec3 Vf56(Ctx& c, const Vec3& dir, float mag, const Vec3& disp, float spd, float
       return Vf60(c, AirDodgeDisplacement(c.d, *c.ad, dir, dt, c.adc->TimeInPhase()), dt);
     });
   }
+  if (c.jd) return Traced<Vec3>(c, 0x12e2c20, [&] { return Vf56Base(c, dir, mag, disp, spd, cp, dt); });
   if (!c.fall) return Vf56Base(c, dir, mag, disp, spd, cp, dt);
   return Traced<Vec3>(c, 0x12d3330, [&] {
     Vec3 r = Vf56Base(c, dir, mag, disp, spd, cp, dt);
@@ -737,7 +758,7 @@ void Motion(Ctx& c, float dt) {
   }
 
   env.Track(Row(xf, 3), &dir, &mag);
-  float spd = Vf52(c, mag, sp.a, sp.b, sp.c, sp.d);
+  float spd = Vf52(c, dir, mag, sp.a, sp.b, sp.c, sp.d);
   float out = 0.0f;
   float r53 = Vf53(c, dir, mag, spd, disp, dt, &out);
   sf cp = fmax_sse(fmax_sse(fmax_sse(sf(out), sf(sp.c)), sf(sp.b)), sf(sp.c));
@@ -751,6 +772,8 @@ void Motion(Ctx& c, float dt) {
     Vec3 v = V(inv * res.x, inv * res.y, inv * res.z);
     if (c.ad) {
       facing = Traced<Vec3>(c, 0x12bf600, [&] { return AirDodgeFacing(d, *c.ad, xf, &turned, *c.adc); });
+    } else if (c.jd) {
+      facing = Traced<Vec3>(c, 0x12e2ee0, [&] { return JumpDodgeFacing(d, c.env.Mover(), v); });
     } else {
       facing = c.ol ? Vf57OverLedge(c, dir, mag, v) : Vf57(c, dir, mag, v);
     }
@@ -914,6 +937,14 @@ void AirMotionAirDodge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGl
   AirDodgeTail& t = *reinterpret_cast<AirDodgeTail*>(reinterpret_cast<uint8_t*>(&d) + 0x3a0);
   AirDodgeAlign(d, t, xf, calls);
   Ctx c{d, false, xf, g, env, nullptr, nullptr, nullptr, nullptr, &t, &calls};
+  Motion(c, dt);
+}
+
+void AirMotionJumpDodge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env,
+                        JumpDodgeMotionCalls& calls) {
+  JumpDodgeTail& t = *reinterpret_cast<JumpDodgeTail*>(reinterpret_cast<uint8_t*>(&d) + 0x3a0);
+  if (JumpDodgeRootMotion(d, t, xf, calls)) return;
+  Ctx c{d, false, xf, g, env, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &t, &calls};
   Motion(c, dt);
 }
 

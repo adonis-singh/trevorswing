@@ -131,7 +131,7 @@ struct AirMotionMover {
   Vec3 f2bc;       // +0x2bc (vf56: scaled by 1/+0x450)
   uint8_t pad2c8[0x2d4 - 0x2c8];
   Vec3 pos;        // +0x2d4
-  uint8_t pad2e0[0x2ec - 0x2e0];
+  Vec3 f2e0;       // +0x2e0 HeroStateJumpDodgeLocal vf57 removes this axis from the mover's velocity
   Vec3 up;         // +0x2ec
   Vec3 f2f8;       // +0x2f8 vf17
   Vec3 platDisp;   // +0x304
@@ -221,6 +221,11 @@ struct AirMotionGlobals {
   float ceilMargin;     // 0x99e81d0
   double frameDt;       // 0xc10e6e8
   float facingBlend;    // 0xb247134
+};
+
+// vf22: the speeds vf52 maps the stick magnitude onto: a at no stick, b at magnitude d, c at full stick.
+struct Speeds {
+  float a, b, c, d;
 };
 
 // 0x425ee0(anim, &out): root motion sample.

@@ -15,15 +15,16 @@ namespace msm2::state {
 // The driver after its HeroStateJumpLocal record (+0x3a0). Set by OnEnter 0x12e1ff0.
 struct JumpDodgeTail {
   float animEnd;               // +0x3a0 actor value 0xf7b9026f (vf39): vf12 may leave and vf41 stops past this clip time
-  Quat align;                  // +0x3a4 rotation from the clip's root motion to the stick direction (vf41; to vf28)
-  uint8_t alignPending;        // +0x3b4 vf41 computes +0x3a4 once
+  Quat align;                  // +0x3a4 rotation from the clip's root motion to the stick direction (vf41, identity
+                               // after use; to vf28)
+  uint8_t alignOn;             // +0x3b4 vf41 aligns the facing each frame (never cleared by the driver)
   uint8_t pad3b5[3];
   const DodgeJumpEntry* data;  // +0x3b8 0x1086810([cache+0x168], request +0x91)
   uint8_t early;               // +0x3c0 request +0xa4 bit 0: vf25 holds the state for 0.35 s
   uint8_t f3c1;                // +0x3c1 request +0xa4 bit 1
   uint8_t f3c2;                // +0x3c2 request +0xa4 bit 2
   uint8_t pad3c3;
-  uint32_t target;             // +0x3c4 request +0x9c: entity handle vf57 turns toward
+  uint32_t target;             // +0x3c4 request +0x9c: entity handle (OnExit releases its WAMTarget)
   Vec3 f3c8;                   // +0x3c8 0x1086c10([cache+0x168]) +0x128
   float lift;                  // +0x3d4 vf60 (1e30 at entry)
   float stickTime;             // +0x3d8 vf52: time the stick pushed along (> 0) or against (< 0) the motion
@@ -118,5 +119,74 @@ bool JumpDodgeVf64(JumpDodgeTimeCalls& c);
 
 // vf67 0x12e3780 and vf68 0x12e37e0 (the same code). minTime: the tuning float at 0x99e7ab4.
 bool JumpDodgeVf67(float minTime, JumpDodgeTimeCalls& c);
+
+// What the JumpDodge overrides inside the air motion obtain beyond AirMotionEnv.
+struct JumpDodgeMotionCalls {
+  virtual Vec3 LayerRootTranslation() = 0;  // 0x28ccad0([cache+0x50], &out): out +0x14
+  virtual RootMotion GraphRoot() = 0;       // [cache+0x50] +0x538, the block 0x28ccad0 copies
+  virtual float AnimTime() = 0;             // 0x28cc750([cache+0x50], 0)
+  // The motion message (0x3133b60, 0x3505730, 0x3678bf0): 0xcb86ef8f disp, 0xb37847ee facing, 0x7a248ff0 1.
+  virtual void SendRootMotion(const Vec3& disp, const Vec3& facing) = 0;
+  virtual float StateDt() = 0;              // State_Dt 0x29ba820(drv)
+  virtual bool Lift(float* lift) = 0;       // 0x1053150([cache+0x228], &lift)
+  virtual Vec3 Cushion(const Vec3& disp, float dt) = 0;  // 0xafa230(the actor's CeilingCushioner 0xae90720, &out,
+                                                         // dt, &disp); disp when it has none
+};
+
+// vf41 0x12e23b0 before the base AirMotion 0x12eb300. While +0x3b4 and AlignMotionJointWithTravelDirection, with
+// root motion: +0x3a4 = the rotation from the clip's root motion (in the actor's rows) to +0x150, +0x144 = the
+// forward turned by it and flattened, then +0x3a4 = identity. Until the clip reaches animEnd while +0x3dc: sends
+// the root motion (displacement in the basis of +0x144, or the actor's rows; facing turned by the clip rotation)
+// instead of the base motion and returns true.
+bool JumpDodgeRootMotion(AirMotionDriver& d, JumpDodgeTail& t, const Mat4& xf, JumpDodgeMotionCalls& c);
+
+// vf22 0x12e2960: (backward, neutral, max(MinForwardStickSpeed, forward)) percentages of +0x308 with
+// AllowSpeedModificationUsingStick, else neutral for all three; d = 0.7.
+Speeds JumpDodgeVf22(const JumpDodgeTail& t, float f308);
+
+// vf52 0x12e2a40 for mag > 0: the stick's alignment with vf49's displacement v49 picks a speed from b toward cc
+// (along) or a (against); +0x3d8 counts the time on that side.
+float JumpDodgeSpeed(JumpDodgeTail& t, const Vec3& dir, float mag, float a, float b, float cc, const Vec3& v49,
+                     float stateDt);
+template <class V49>
+float JumpDodgeVf52(JumpDodgeTail& t, const Vec3& dir, float mag, float a, float b, float cc, V49 vf49,
+                    JumpDodgeMotionCalls& c) {
+  if (!(sf(mag) > sf(0.0f))) return b;
+  const Vec3 v = vf49();
+  const float stateDt = c.StateDt();
+  return JumpDodgeSpeed(t, dir, mag, a, b, cc, v, stateDt);
+}
+
+// vf60 0x12e2da0 around the base vf60 (base()): takes back the last frame's lift from +0x25c unless +0x3d4 is 0 or
+// 1e30, adds this frame's lift (0x1053150) to the displacement and +0x25c, then the ceiling cushion.
+void JumpDodgeLiftUndo(AirMotionDriver& d, JumpDodgeTail& t);
+Vec3 JumpDodgeLiftAdd(AirMotionDriver& d, JumpDodgeTail& t, Vec3 r, float lift, float dt);
+template <class Base>
+Vec3 JumpDodgeVf60(AirMotionDriver& d, JumpDodgeTail& t, float dt, Base base, JumpDodgeMotionCalls& c) {
+  float lift = 0.0f;
+  const bool lifted = c.Lift(&lift);
+  JumpDodgeLiftUndo(d, t);
+  Vec3 r = base();
+  if (lifted) r = JumpDodgeLiftAdd(d, t, r, lift, dt);
+  return c.Cushion(r, dt);
+}
+
+// vf57 0x12e2ee0: +0x144 turned by the rotation from the mover's velocity (without its +0x2e0 part) to v, both
+// flattened, when both are longer than 1e-4.
+Vec3 JumpDodgeFacing(AirMotionDriver& d, const AirMotionMover& m, const Vec3& v);
+
+// vf59 0x12e2c70 (the base returns v): +0x150 scaled to |v|.
+Vec3 JumpDodgeVf59(const AirMotionDriver& d, const Vec3& v);
+
+// vf61 0x12e31c0: base moved toward tv at the entry's VelocityAccelAccel rate for the time in state (scaled by the
+// stick with AllowSpeedModificationUsingStick), at most cp long.
+Vec3 JumpDodgeVf61(const JumpDodgeTail& t, const Vec3& base, const Vec3& tv, float dt, float mag, float cp,
+                   float timeInState);
+
+// vf41 0x12e23b0 of a HeroStateJumpDodgeLocal: `d` is the start of a 0x3e0-byte driver, its JumpDodgeTail at
+// +0x3a0. Overrides: vf22 0x12e2960, vf46 0x12e31a0, vf52 0x12e2a40, vf56 0x12e2c20 (the base), vf57 0x12e2ee0,
+// vf59 0x12e2c70, vf60 0x12e2da0, vf61 0x12e31c0.
+void AirMotionJumpDodge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env,
+                        JumpDodgeMotionCalls& calls);
 
 }  // namespace msm2::state

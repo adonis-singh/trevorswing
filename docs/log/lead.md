@@ -77,3 +77,9 @@
   checks, 0 mismatches; mutations 32/32 (data/scratch/lead/mut_jumpdodge.txt). Next: motion branch `jd` in
   air_motion.cpp (vf22, vf41 align + root message, vf52 speed (needs dir; exe passes the stick dir in rdx), vf56,
   vf57 target, vf59, vf60 lift, vf61), then vf28, processor, JumpDodgeLand.
+- 05:00 JumpDodge motion ported: vf22, vf41 (align + root-motion message), vf52 (JumpDodgeSpeed), vf57
+  (JumpDodgeFacing), vf59, vf60 (lift undo/add + cushion), vf61; air_motion.cpp `jd` branch (Speeds moved to
+  state_air_motion.h, mover +0x2e0 named). vf61's final SetLen is inline sf (shared SetLen's v*s let GCC flip a
+  NaN sign). Oracle 1M x 19 fns, 95M checks, 0 mismatches; mutations 48/49 (data/scratch/lead/mut_jdmotion.txt;
+  survivor `0 <= m.dt` equivalent). state_air_motion 26 sessions 3,170,192 checks 0 mismatches (no session has
+  JumpDodge frames: it is counted in kUnported, and nothing records its tail). Next: vf28, processor.
