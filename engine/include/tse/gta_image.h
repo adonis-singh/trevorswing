@@ -22,6 +22,12 @@ struct GtaImageRange {
 // when the range is taken.
 GtaImageRange mapGtaImage(const std::string& gtaDir);
 
+// Maps GTA's two code sections read-write as the running game has them (the exe on disk holds them encrypted; its
+// protection decrypts them at process start): GTA's obfuscated code reads its constants and keeps state there.
+// path: the sections as engine/tools/boot/lift_boot.sh exports them from the dump boot.inc is translated from,
+// records {u32 rva, u32 size, bytes}.
+void mapGtaCode(const std::string& path);
+
 inline uint64_t gtaAddr(uint64_t rva) { return kGtaImageBase + rva; }
 
 }  // namespace tse

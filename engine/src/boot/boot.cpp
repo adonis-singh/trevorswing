@@ -2,6 +2,8 @@
 // call: heap blocks, handles, files, the CRT string functions and the Win32 calls of the code they reach.
 #include "boot.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -39,6 +41,14 @@ uint64_t hostFrequency() { return gFrequency; }
 // timeGetTime counts from Windows' start, so it is never 0 (0x145ad0 waits for a nonzero value to seed its random)
 constexpr uint32_t kUptimeMs = 3600000;
 uint32_t hostTimeGetTime() { return kUptimeMs + static_cast<uint32_t>(gTimer->counter() * 1000 / gFrequency); }
+// rdtsc: GTA's protection times stretches of its own code with it. A 3 GHz count over the same uptime that also
+// advances kTscPerRead per read, as consecutive reads on one thread do
+constexpr uint64_t kTscHz = 3000000000, kTscPerRead = 100;
+uint64_t gTscReads = 0;
+uint64_t liftRdtsc() {
+    const unsigned __int128 ticks = static_cast<unsigned __int128>(gTimer->counter()) * kTscHz / gFrequency;
+    return kUptimeMs * (kTscHz / 1000) + static_cast<uint64_t>(ticks) + kTscPerRead * ++gTscReads;
+}
 
 // 0x149060, whose first 28 bytes the dump lost to two jump stubs, rebuilt from its tail and from 0x155390: the
 // config's pool sizes are an atMap<u32 hash, u32 size> at +8 (buckets, u16 slot count at +0x10, bucket hash % slots).
@@ -435,6 +445,13 @@ double hostStrtod(uint64_t s, uint64_t end) {
     if (end) wr<uint64_t>(end, s + static_cast<uint64_t>(e - a.c_str()));
     return v;
 }
+uint64_t hostStrtol(uint64_t s, uint64_t end, uint64_t base) {
+    const std::string a = readString(s);
+    char* e = nullptr;
+    const long v = std::strtol(a.c_str(), &e, static_cast<int>(base));
+    if (end) wr<uint64_t>(end, s + static_cast<uint64_t>(e - a.c_str()));
+    return static_cast<uint32_t>(std::clamp<long>(v, INT32_MIN, INT32_MAX));
+}
 uint64_t hostWcslen(uint64_t s) { return wideLength(s); }
 
 // strcpy_s / strncpy_s / wcsncpy_s / wcsncat_s: up to count characters of src at dst + at; a copy that does not
@@ -606,8 +623,7 @@ uint64_t hostStrncat(uint64_t d, uint64_t s, uint64_t n) {
     return d;
 }
 
-// GTA's static initializers run, from the table 0x28386f0 slot 3 on: through 0x5198f0 (the relative devices)
-constexpr int kStaticInits = 1171;  // GTA's initializers: table slots 3..1173 (then nulls and the CRT's)
+constexpr int kStaticInits = 1171;  // GTA's initializers: table 0x28386f0 slots 3..1173 (then nulls and the CRT's)
 
 // GTA's stack for the translated code: the entry rsp is the return address slot, with GTA's shadow space above it
 alignas(16) uint8_t gStack[1 << 20];
@@ -617,8 +633,9 @@ uint64_t stackTop() { return reinterpret_cast<uint64_t>(gStack) + sizeof gStack 
 
 }  // namespace
 
-void boot(const std::string& files, timer::TimerHost& timer, uint64_t frequency) {
-    gFilesRoot = files;
+void boot(const std::string& cacheDir, timer::TimerHost& timer, uint64_t frequency) {
+    mapGtaCode(cacheDir + "/gta_code.bin");
+    gFilesRoot = cacheDir + "/files";
     gTimer = &timer;
     gFrequency = frequency;
     // the main thread's TLS block starts as a copy of .tls; the TLS callback 0x241a759 then sets +0x638 and runs the

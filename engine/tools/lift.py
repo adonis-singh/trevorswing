@@ -48,6 +48,8 @@ into objects; its first function may be a leaf without .pdata) is the game's add
 --rdata-global: every .rdata address is the game's address G(rva) in the mapped player's exe (tse/gta_image.h), for
 trees whose static initializers store .rdata addresses next to the exe's own. An access to a range written at run time
 (RDATA_RUNTIME) does not translate.
+--return-rewrites: after each call of a lifted function (direct, or through liftDispatch), a return address the callee
+rewrote on the stack (GTA's protection guards) is popped and jumped to through liftDispatch, which ends the caller.
 --stop INSN: the function returns at the instruction INSN (not run, nor what only it reaches), for an entry run up to
 a point; the frame is not popped, so its caller's rsp is not restored.
 --taken RVA: a function (a .pdata entry or a leaf outside every .pdata range) whose address the function at RVA
@@ -1378,11 +1380,15 @@ class Lifter:
                 target = (f"rd<uint64_t>({self.addr(i, op)})" if op.type == x86.X86_OP_MEM
                           else self.iread(i, op))
                 E(f"{{ uint64_t t = liftCode({target}); g[4] -= 8; "
-                  f"wr<uint64_t>(g[4], G({i.address + i.size - BASE:#x}ull)); liftDispatch(c, {rva:#x}, t); g[4] += 8; }}")
+                  f"wr<uint64_t>(g[4], G({i.address + i.size - BASE:#x}ull)); liftDispatch(c, {rva:#x}, t); "
+                  f"{self.returned(i.address + i.size, rva)}g[4] += 8; }}")
                 return
             raise SystemExit(f"indirect call at 0x{rva:x} has no --site statement")
         if m == "ret":
             E("goto Lret;")
+            return
+        if m == "rdtsc":
+            E("{ const uint64_t t = liftRdtsc(); g[0] = t & 0xffffffffull; g[2] = t >> 32; }")
             return
         raise SystemExit(f"unsupported instruction at 0x{rva:x}: {m} {i.op_str}")
 
@@ -1496,7 +1502,15 @@ class Lifter:
             self.prog.need(t)
             fn = f"f{t:x}"
         return (f"{fn}(c); goto Lret;" if tail
-                else f"g[4] -= 8; wr<uint64_t>(g[4], G({ret - BASE:#x}ull)); {fn}(c); g[4] += 8;")
+                else f"g[4] -= 8; wr<uint64_t>(g[4], G({ret - BASE:#x}ull)); {fn}(c); {self.returned(ret, rva)}g[4] += 8;")
+
+    def returned(self, ret, rva):
+        """With --return-rewrites: the jump to a return address the callee rewrote (see the option); not for calls
+        without a return address of their own (ret 0: a qsort comparator)."""
+        if not self.prog.return_rewrites or not ret:
+            return ""
+        return (f"if (rd<uint64_t>(g[4]) != G({ret - BASE:#x}ull)) {{ const uint64_t t = liftCode(rd<uint64_t>(g[4])); "
+                f"g[4] += 8; liftDispatch(c, {rva:#x}, t); goto Lret; }} ")
 
     def cond(self, c, rva):
         table = {"e": "zf", "z": "zf", "ne": "!zf", "nz": "!zf", "be": "cf || zf", "a": "!cf && !zf", "b": "cf",
@@ -1517,7 +1531,7 @@ def main():
     k = 3
     while k < len(args):
         flag = args[k]
-        if flag in ("--follow", "--check", "--open-sites", "--vtables-global", "--rdata-global"):
+        if flag in ("--follow", "--check", "--open-sites", "--vtables-global", "--rdata-global", "--return-rewrites"):
             setattr(prog, flag[2:].replace("-", "_"), True)
             k += 1
             continue
@@ -1623,6 +1637,8 @@ def main():
         print(f'extern "C" void lift_{f:x}(Cpu& c) {{ f{f:x}(c); }}')
     for e in entries:
         emit_entry(prog, *e, stack, rsp_arg)
+    if prog.return_rewrites and not prog.open_sites:
+        raise SystemExit("--return-rewrites needs --open-sites")
     if prog.call_entry:
         if not prog.open_sites:
             raise SystemExit("--call-entry needs --open-sites")
@@ -1704,6 +1720,7 @@ class Program:
         self.rdata_global = False  # --rdata-global: every .rdata address is the game's address G(rva)
         self.takens = set()  # --taken: function rvas whose lea of a function's address lifts that function too
         self.stops = set()  # --stop: instruction rvas where the function returns
+        self.return_rewrites = False  # --return-rewrites: a call whose return address was rewritten jumps there
         self.check = False  # --check: report every function that does not translate, then fail
         self.caller, self.current = {}, None
 

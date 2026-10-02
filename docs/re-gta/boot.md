@@ -25,6 +25,16 @@ success without a thread, since the engine plays no video.
 0x5198f0 also asks (0x1ed16f0, 0x242e92c, 0x242e950) whether an optional input library is installed, from the
 registry and its version resource (at least 8.58.102). The host answers not installed, as it is under Wine.
 
+## Protected code
+
+Both code sections (`.text` 0x1000 and the protection's `.text` 0x5123000) are encrypted in the exe on disk (4 % of
+the bytes equal the dump); the protection decrypts them at process start. Part of GTA's code is obfuscated: the
+mount 0x4f72f0 starts with `jmp 0x1d07900; call 0x1d15c65; jmp 0xd6f743`, and that chain (0xb2f3a6, 0x532f277,
+0x571667f, scattered over both sections) reads constants from a pool in `.text` (0x14d6948 = the image base; slot
+indices; function pointers such as 0x141ec3859), fills a caller's function table with them and stores into
+`.text` (0x72b17a). So `tse_game` maps both code sections read-write with the decrypted bytes of the dump
+`boot.inc` is translated from (`gta_code.bin`, written by `lift_boot.sh`).
+
 ## Files
 
 0x4f72f0 mounts `common:/` from `common.rpf` (fiPackfile 0x3dd4ad0: init 0x10f210, mount 0x10f610) and, when the
@@ -33,7 +43,15 @@ packfile name [0x3dd6320] is not set, as the relative device 0x3dd4318 on the lo
 importer (`engine/importer/Files.cs`) writes the files GTA's boot reads, as the packfile device delivers them
 (decrypted, decompressed, `update.rpf` over `common.rpf`), under `data/engine/cache/files/common/`, and the host's
 Win32 file calls (CreateFileW, ReadFile, SetFilePointerEx, GetFileSizeEx, GetFileAttributes(Ex)W) read that
-directory as GTA's working directory. Writes, deletes and directory listings trap.
+directory as GTA's working directory. Writes, deletes and directory listings trap. SHGetFolderPathW gives local
+AppData (CSIDL 0x1c) and Documents (CSIDL 5) as `files/appdata` and `files/documents`; the reference prefix has
+`Documents/Rockstar Games/GTAV Enhanced/settings.xml`.
+
+0x4f8660 reads the BitLocker state of the game volume (0x113f10 -> 0x113cf0: SHCreateItemFromParsingName,
+PSGetPropertyKeyFromName("System.Volume.BitLockerProtection"), IShellItem2::GetProperty). Wine's property system
+does not know that name (GE-Proton 11-3's propsys.dll and shell32.dll do not contain it), so on the reference
+machine PSGetPropertyKeyFromName fails, 0x113cf0 returns 0 and 0x113dc0 / 0x1136b0 do not run; the host fails
+SHCreateItemFromParsingName (E_FAIL, null item), which leaves the same state.
 
 ## Game config
 

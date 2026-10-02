@@ -73,4 +73,18 @@ GtaImageRange mapGtaImage(const std::string& gtaDir) {
     return mapped;
 }
 
+void mapGtaCode(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) fatal("cannot open " + path);
+    uint32_t rec[2];
+    while (in.read(reinterpret_cast<char*>(rec), sizeof rec)) {
+        const uint64_t at = kGtaImageBase + rec[0], size = (rec[1] + 0xfffull) & ~0xfffull;
+        void* m = mmap(reinterpret_cast<void*>(at), size, PROT_READ | PROT_WRITE,
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        if (m != reinterpret_cast<void*>(at)) fatal("cannot map GTA code section " + std::to_string(rec[0]));
+        if (!in.read(static_cast<char*>(m), rec[1])) fatal(path + ": short read");
+    }
+    if (!in.eof() || in.gcount() != 0) fatal(path + ": truncated");
+}
+
 }  // namespace tse

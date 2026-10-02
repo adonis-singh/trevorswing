@@ -42,6 +42,7 @@ host=(
   --icall '512278c=x[0]=simd::castpd_ps(simd::set_sd(hostStrtod(g[1],g[2])));'
   --icall '283dbf0=x[0]=simd::castpd_ps(simd::set_sd(hostStrtod(g[1],g[2])));'
   --icall '5122774=g[0]=hostStrtoui64(g[1],g[2],g[8]);' --icall '283dbd8=g[0]=hostStrtoui64(g[1],g[2],g[8]);'
+  --icall '5122794=g[0]=hostStrtol(g[1],g[2],g[8]);' --icall '283dbf8=g[0]=hostStrtol(g[1],g[2],g[8]);'
   --icall '512279c=g[0]=hostStrtoul(g[1],g[2],g[8]);' --icall '5121724=__builtin_trap();'
   --icall '512140c=g[0]=1;' --icall '51214fc=hostSystemInfo(g[1]);' --icall '5121604=g[0]=hostHandle();'
   --icall '5121674=g[0]=1;' --icall '512173c=g[0]=1;' --icall '283c7e0=__builtin_trap();'
@@ -131,8 +132,11 @@ print(' '.join(f'{im.u64(0x28386f0 + 8 * (3 + k)) - BASE:x}' for k in range($cou
 listed=$(python3 engine/tools/boot/init_list.py $inits)
 # 0xaa2f70 fills the allocator function table 0x41518b0
 roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20)
+# return addresses the guard 0x571667f writes over the mount's (docs/re-gta/boot.md, Protected code)
+roots+=(--root 1f0af8a --root 1ec3859 --root 1343629)
 for f in $methods $inits $listed; do roots+=(--root "$f"); done
 args=(10460e0 liftedPhysicsInit '->void' --follow --gs gTeb --rsp-arg --vtables-global --rdata-global --open-sites
+      --return-rewrites
       --call-entry liftedCall "${entries[@]}" "${roots[@]}" "${host[@]}")
 if [ "${1:-}" = check ]; then
   python3 engine/tools/lift.py "${args[@]}" --check
@@ -140,3 +144,11 @@ if [ "${1:-}" = check ]; then
 fi
 python3 engine/tools/lift.py "${args[@]}" > engine/src/boot/boot.inc
 wc -l engine/src/boot/boot.inc
+# GTA's two code sections from the same dump, for tse::mapGtaCode: records {u32 rva, u32 size, bytes}
+python3 -c "
+import struct, sys; sys.path.insert(0, 'gta-re')
+from gta5 import img
+im = img()
+with open('data/engine/cache/gta_code.bin', 'wb') as f:
+    for rva, size in [(s[1], s[2]) for s in im.sections if s[0] == '.text']:
+        f.write(struct.pack('<II', rva, size) + im.bytes(rva, size))"

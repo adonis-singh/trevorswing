@@ -18,9 +18,10 @@
 
 namespace tse::boot {
 
-// files: the importer's files/ directory (engine/importer/Files.cs), GTA's working directory. QueryPerformanceCounter
-// is timer.counter() and QueryPerformanceFrequency `frequency`. gs is core/lifted/teb.h with its own TLS block.
-void boot(const std::string& files, timer::TimerHost& timer, uint64_t frequency);
+// cacheDir: the engine cache; its files/ (engine/importer/Files.cs) is GTA's working directory, and gta_code.bin
+// (lift_boot.sh) GTA's decrypted code sections (tse::mapGtaCode). QueryPerformanceCounter is timer.counter() and
+// QueryPerformanceFrequency `frequency`. gs is core/lifted/teb.h with its own TLS block.
+void boot(const std::string& cacheDir, timer::TimerHost& timer, uint64_t frequency);
 
 // 0x107f1b0(simulator, inst): adds a fixed instance to the level (state 2); returns its level index.
 uint32_t addFixedObject(uint64_t simulator, uint64_t inst);
