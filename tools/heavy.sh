@@ -6,6 +6,7 @@
 # oldest waits for a free slot data/locks/heavy.<n>.lock, then until swarm.slice has HEAVY_MIN_GB (default 12) of
 # headroom (memory.high minus the slice's anonymous memory; page cache is reclaimable), then leaves the queue and
 # runs the command while holding the slot. The slice is capped (MemoryHigh 40G); the kernel OOM-kills inside it.
+# While data/locks/quiet exists (a quiet window for a measured game take) no waiter takes a slot; running jobs finish.
 # Builds do not belong here: ccache and ninja already bound them.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -35,13 +36,14 @@ flock -u 7
 trap leave EXIT
 waited=0
 while :; do
-    if [ "$(first)" = "$$" ]; then
+    if [ ! -e "$ROOT/data/locks/quiet" ] && [ "$(first)" = "$$" ]; then
         for ((i = 0; i < SLOTS; i++)); do
             exec 9>"$ROOT/data/locks/heavy.$i.lock"
             flock -n 9 && break 2
             exec 9>&-
         done
     fi
+    [ "$waited" -eq 0 ] && [ -e "$ROOT/data/locks/quiet" ] && echo "heavy.sh: data/locks/quiet exists, waiting" >&2
     [ "$waited" -eq 0 ] && echo "heavy.sh: queued behind $(($(grep -c . "$Q") - 1)); slots: $(cat "$ROOT"/data/locks/heavy.*.owner 2>/dev/null | cut -c1-120 | tr '\n' ';')" >&2
     waited=1
     sleep 5
