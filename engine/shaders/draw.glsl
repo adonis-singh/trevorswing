@@ -14,7 +14,9 @@ struct DrawData {
     vec4 billboardNormal;         // trees_lod2: treeLod2Normal
     uint uv2;                     // DF_FUR_MASK: uv2s row of the draw's vertex 0, minus the draw's vertex offset
     float wetness;                // wetnessMultiplier (1 for effects without it)
-    uint pad[2];
+    uint detail;                  // DF_DETAIL: DetailSampler slot
+    uint pad;
+    vec4 detailSettings;          // DF_DETAIL: detailSettings (intensity, bump intensity, uv scale)
 };
 
 const uint DF_ALPHA_TEST = 1u, DF_DECAL = 2u, DF_TINT0 = 4u, DF_TINT1 = 8u, DF_CPV = 16u, DF_WATER = 32u;
@@ -26,6 +28,7 @@ const uint DF_TERRAIN = 4096u;    // terrain_cb_w_4lyr*: gbuffer.frag terrain()
 const uint DF_FUR = 8192u;        // grass_fur*: one draw per shell layer, gbuffer.frag fur()
 const uint DF_FUR_MASK = 16384u;  // grass_fur_mask: fur strength from furMaskSampler, albedo times diffuseHfSampler
 const uint DF_EMISSIVE_DECAL = 32768u;  // decal_emissive_only, decal_emissivenight_only: pDecalEmissive
+const uint DF_DETAIL = 1u << 27, DF_DETAIL_DIFFUSE_MASK = 1u << 28;  // *_detail effects; _DIFFUSE_MASK: normal_diffspec_detail*
 const uint NO_TEX = 0xFFFFFFFFu;
 
 // Per terrain material of the frame. Must match struct TerrainData in engine/src/render/renderer.cpp.

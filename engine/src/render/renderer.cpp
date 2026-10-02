@@ -145,9 +145,10 @@ struct DrawData {
     float billboard[4], billboardNormal[4];
     uint32_t uv2;
     float wetness;
-    uint32_t pad[2];
+    uint32_t detail, pad;
+    float detailSettings[4];
 };
-static_assert(sizeof(DrawData) == 176);
+static_assert(sizeof(DrawData) == 192);
 
 // engine/shaders/draw.glsl
 struct TerrainData {
@@ -190,7 +191,8 @@ static_assert(sizeof(HatDraw) == 448);
 
 namespace DF {
 constexpr uint32_t AlphaTest = 1, Decal = 2, Tint0 = 4, Tint1 = 8, Cpv = 16, SpecParams = 64, Emissive = 128, EmissiveNight = 256, Tree = 512, TreeLod = 1024,
-                   Billboard = 2048, Terrain = 4096, Fur = 8192, FurMask = 16384, EmissiveDecal = 32768;
+                   Billboard = 2048, Terrain = 4096, Fur = 8192, FurMask = 16384, EmissiveDecal = 32768,
+                   Detail = 1u << 27, DetailDiffuseMask = 1u << 28;
 }
 namespace TM {
 constexpr uint32_t Bump = 1, SpecMap = 2, LookupBlend = 4, Lookup = 8, Uv1 = 16, Parallax = 32;
@@ -286,6 +288,8 @@ struct MatInfo {
     float tree[4] = {0, 0, 0, 0};
     float billboard[4] = {0, 0, 0, 0}, billboardNormal[4] = {0, 0, 0, 0};
     float wetness = 1;  // wetnessMultiplier; effects without it (emissive*) apply the wetness unscaled
+    uint32_t detail = kNoTex;
+    float detailSettings[4] = {0, 0, 0, 0};
     uint32_t local = kNoTex;  // DF::Terrain: index into terrainMats, DF::Fur: into furMats
     MatClass cls = MatClass::Opaque;
 };
@@ -482,7 +486,7 @@ struct Renderer::Impl {
                        hBumpiness = joaat("bumpiness"), hEmissive = joaat("emissivemultiplier"), hSelfShadow = joaat("selfshadowing"),
                        hTreeNormals = joaat("usetreenormals"), hAlphaScale = joaat("alphascale"), hAlphaTest = joaat("alphatest"),
                        hShadowFalloff = joaat("shadowfalloff"), hLod2Params = joaat("treelod2params"), hLod2Normal = joaat("treelod2normal"),
-                       hWetness = joaat("wetnessmultiplier");
+                       hWetness = joaat("wetnessmultiplier"), hDetail = joaat("detailsampler"), hDetailSettings = joaat("detailsettings");
         mats.resize(materials.size());
         auto texOf = [](uint32_t t) { return (t == fmt::kTexNull || t == fmt::kTexUnresolved) ? kNoTex : t; };
         for (size_t m = 0; m < materials.size(); m++) {
@@ -500,6 +504,7 @@ struct Renderer::Impl {
                     else if (pa.hash == hBump) mi.bump = t;
                     else if (pa.hash == hSpec) mi.spec = t;
                     else if (pa.hash == hPalette) mi.palette = t;
+                    else if (pa.hash == hDetail) mi.detail = t;
                     continue;
                 }
                 const float* v = values[pa.valueStart].data();
@@ -517,6 +522,7 @@ struct Renderer::Impl {
                 else if (pa.hash == hLod2Params) std::copy(v, v + 4, mi.billboard);
                 else if (pa.hash == hLod2Normal) std::copy(v, v + 4, mi.billboardNormal);
                 else if (pa.hash == hWetness) mi.wetness = v[0];
+                else if (pa.hash == hDetailSettings) std::copy(v, v + 4, mi.detailSettings);
             }
             if (mi.diffuse == kNoTex) mi.diffuse = layer0;
             if (shader.starts_with("terrain_cb_w_4lyr")) classifyTerrain(ma, shader, mi);
@@ -535,6 +541,10 @@ struct Renderer::Impl {
             if (shader.starts_with("emissive") || shader.find("_emissive") != std::string::npos) mi.flags |= DF::Emissive;
             if (shader.find("emissivenight") != std::string::npos) mi.flags |= DF::EmissiveNight;
             if (shader == "decal_emissive_only" || shader == "decal_emissivenight_only") mi.flags |= DF::EmissiveDecal;
+            if (shader.find("_detail") != std::string::npos) {
+                if (mi.detail == kNoTex) fatal("material of " + shader + " has no detail map");
+                mi.flags |= shader.starts_with("normal_diffspec") ? DF::Detail | DF::DetailDiffuseMask : DF::Detail;
+            }
             switch (ma.renderBucket) {
                 case 0: mi.cls = MatClass::Opaque; break;
                 case 3: mi.cls = MatClass::Opaque; mi.flags |= shader.starts_with("trees") ? 0 : DF::AlphaTest; break;
@@ -1404,6 +1414,8 @@ struct Renderer::Impl {
                     dd.bump = slot(mat.bump);
                     dd.spec = slot(mat.spec);
                     dd.palette = slot(mat.palette);
+                    dd.detail = slot(mat.detail);
+                    std::memcpy(dd.detailSettings, mat.detailSettings, sizeof(dd.detailSettings));
                     dd.flags = mat.flags | (std::min(e.tint, 255u) << 16);
                     dd.alphaRef = mat.alphaRef;
                     std::memcpy(dd.specParams, mat.specParams, sizeof(dd.specParams));
@@ -1456,6 +1468,8 @@ struct Renderer::Impl {
             dd.bump = slot(mat.bump);
             dd.spec = slot(mat.spec);
             dd.palette = slot(mat.palette);
+            dd.detail = slot(mat.detail);
+            std::memcpy(dd.detailSettings, mat.detailSettings, sizeof(dd.detailSettings));
             dd.flags = mat.flags;
             dd.alphaRef = mat.alphaRef;
             std::memcpy(dd.specParams, mat.specParams, sizeof(dd.specParams));

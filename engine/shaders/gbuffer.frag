@@ -13,7 +13,7 @@
 // foliage lighting branch). Billboards (trees_lod2) follow PS_PropFoliageDeferredLod2 (06221, 06222): the same alpha
 // test, normal as interpolated, gb2 (0, 1, 0.4999, 1).
 // Wetness (gDynamicBakesAndWetness.z, rain) darkens albedo and raises specular as the programs above do; trees write
-// none. Not reproduced: the puddle mask in GBuffer1 alpha (no puddle pass), parallax, detail maps, tessellation, the
+// none. Not reproduced: the puddle mask in GBuffer1 alpha (no puddle pass), parallax, tessellation, the
 // GBuffer0 alpha flag bits, the +1 that PS_PropFoliageDeferredLod adds to albedo r and b.
 #include "globals.glsl"
 #include "draw.glsl"
@@ -202,9 +202,22 @@ void main() {
         return;
     }
 
+    // *_detail effects (03879 default_detail, 04221 normal_detail, 04926 normal_spec_detail, 04515
+    // normal_diffspec_detail_dpm_tnt): detail taps at detailSettings.zw and 3.17 times that, masked by the spec map
+    // alpha (diffuse alpha for diffspec, 1 without a spec map), scale albedo and spec intensity and add to the bump
+    float detailScale = 1.0;
+    vec2 detailBump = vec2(0.0);
+    if ((d.flags & DF_DETAIL) != 0u) {
+        float mask = (d.flags & DF_DETAIL_DIFFUSE_MASK) != 0u ? diffuse.a : d.spec != NO_TEX ? tex(d.spec).a : 1.0;
+        vec2 t = tex(d.detail, vUv * d.detailSettings.zw).xy - 1.0 + tex(d.detail, vUv * 3.17 * d.detailSettings.zw).xy;
+        detailScale = 1.0 - d.detailSettings.x * mask * t.x;
+        detailBump = d.detailSettings.y * mask * t;
+        albedo *= detailScale;
+    }
+
     vec3 n;
     if (d.bump != NO_TEX) {
-        vec2 b = tex(d.bump).xy * 2.0 - 1.0;
+        vec2 b = (tex(d.bump).xy + detailBump) * 2.0 - 1.0;
         float nz = sqrt(abs(1.0 - dot(b, b)));
         vec2 bb = max(0.001, d.specParams.w) * b;
         n = normalize(bb.y * vBinormal + nz * vNormal + bb.x * vTangent);
@@ -222,6 +235,7 @@ void main() {
             specInt = d.specParams.x;
             falloff = d.specParams.y * 0.001953125;
         }
+        specInt *= detailScale;
         fresnel = d.specParams.z;
     }
     float w = wetAmount(n.z, G.globalScalars.z * vCol.r), wm = w * d.wetness;
