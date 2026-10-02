@@ -31,6 +31,7 @@ C++ loader for the materials and textures; engine draw; GTA DRAW_POLY overlay.
   Cap 6000 polys/frame until the GTA probe measures the real budget.
 - End cone ab39a0 mapped (docs/re/webline-render.md): sweep + 4 leg rays, jointed cone; not ported.
 - Peter: recordings show the red/blue suit (hero_spiderman_body.model, 76 meshes, 8 LODs, LOD0 12 meshes
-  ~145k tris, 12 materials). Skinned mesh blob: 16 B vertices, 4 B/vertex stream at entry +0x20, second
-  4 B stream at +0x24 when flags bit 4, indices at entry +0xc (vertex bytes), skin weights +0x28, skin
-  batches +0x2c. Suit -> body + mask models come from the suit item configs (Overstrike SuitsMenuInstaller_MSM2).
+  ~145k tris, 12 materials). Skinned mesh blob: 16 B vertices, 4 B/vertex stream at entry +0x44, second
+  4 B stream at +0x48 when flags (+0x14) bit 4, indices at entry +0xc, skin weights +0x4c, skin batches +0x50:
+  one u32 per 32 vertices {u16 offset / 4, u8 bits 5-7 influences - 1, u8 vertex count}, then per vertex
+  influences x {u8 bone, u8 weight} (weights sum to 256). Suit -> body + mask models come from the suit item configs (Overstrike SuitsMenuInstaller_MSM2).

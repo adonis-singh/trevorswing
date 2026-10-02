@@ -266,8 +266,10 @@ Material LoadMaterial(const Archives& a, std::string_view path) {
 }
 
 // Model: Look 0x06EB7EFC, u16 {first mesh, count} per LOD of look 0; meshes 0x78D9CBDE, 128 bytes each: +0 index
-// count, +4 vertex count, +0x18 f32 position scale, +0x1c u16 material, +0x58 u32 offset into the geometry blob
-// 0xF4EA9E18, which holds the vertices (16 B) then the u16 indices (skin data after them for skinned meshes);
+// count, +4 vertex count, +0xc offset of the indices, +0x18 f32 position scale, +0x1c u16 material, +0x58 u32 offset
+// into the geometry blob 0xF4EA9E18, which holds the vertices (16 B), the extra per-vertex streams of skinned
+// meshes (4 B each at +0x44 and, with flags +0x14 bit 4, +0x48), the u16 indices, then skin weights (+0x4c) and
+// skin batches (+0x50);
 // materials 0x3250BB80 {u64 path string, u64 name string} each.
 Model LoadModel(const Archives& a, std::string_view path) {
   std::vector<uint8_t> b = a.Extract(path);
@@ -284,7 +286,7 @@ Model LoadModel(const Archives& a, std::string_view path) {
     const uint32_t ni = Get<uint32_t>(me), nv = Get<uint32_t>(me + 4);
     const uint8_t* v = geo + Get<uint32_t>(me + 0x58);
     ModelMesh mesh{Get<float>(me + 0x18), Get<uint16_t>(me + 0x1c), {v, v + 16 * size_t(nv)}, std::vector<uint16_t>(ni)};
-    std::memcpy(mesh.idx.data(), v + 16 * size_t(nv), 2 * size_t(ni));
+    std::memcpy(mesh.idx.data(), v + Get<uint32_t>(me + 0xc), 2 * size_t(ni));
     if (mesh.material >= nmat) Fail("mesh material out of range in", path);
     m.meshes.push_back(std::move(mesh));
   }
