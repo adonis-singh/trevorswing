@@ -3,12 +3,12 @@
   "pad": "harness/pads/testset/swing_jump_chain.pad",
   "hero": "peter",
   "spot": {
-    "x": 76.5,
-    "y": -599.5,
-    "z": 43.22,
-    "heading": 78.8
+    "x": -349.5,
+    "y": -175.5,
+    "z": 48.5,
+    "heading": 118.1
   },
-  "spot_source": "sbs_spot.py sbs/swing_jump_chain.json (best of the path match): the recording's path holds on the heightmap to script frame 345 with 3 misses, 102 of 189 checks within the tight tolerances",
+  "spot_source": "sbs_spot.py --top 40 rank 1 with 2 m air clearance (matched to 288, 3 misses, 69/189 tight); clear to the RT (sbs_host probe, probe-20261002-061042)",
   "clock": [
     14,
     0
