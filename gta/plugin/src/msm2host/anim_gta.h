@@ -10,6 +10,7 @@ namespace msm2host {
 class GtaClipSink final : public ClipSink {
 public:
     int ped = 0;  // set by the host every tick
+    bool forceStart = true;  // FORCE_PED_AI_AND_ANIMATION_UPDATE after a new task (the anim_force probe turns it off)
 
     void play(const char* dict, const char* clip, float blendIn, float blendOut, int flags) override;
     void playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3], float phase,

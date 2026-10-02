@@ -263,6 +263,21 @@ float g_holdPhase = 0;
 msm2host::GtaClipSink g_blendProbe;  // anim_blend: the host's blend sink held at a phase; ped 0 = off
 float g_blendWeights[3] = {}, g_blendPhase = 0;
 std::string g_blendClips[3];
+// bone_trace: SKEL_ROOT (bone 0) and pelvis (bone 1) world rotation at the start and the end of each script tick.
+FILE* g_trace = nullptr;
+int g_traceLeft = 0;
+
+void traceBones(const char* when) {
+    if (!g_trace) return;
+    Ped p = player();
+    V3 r0 = v3(ENTITY::GET_ENTITY_BONE_ROTATION(p, 0)), r1 = v3(ENTITY::GET_ENTITY_BONE_ROTATION(p, 1));
+    fprintf(g_trace, "%d,%s,%lld,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n", MISC::GET_FRAME_COUNT(), when, qpcMicros(), r0.x,
+            r0.y, r0.z, r1.x, r1.y, r1.z);
+    if (when[0] == 'e' && --g_traceLeft == 0) {
+        fclose(g_trace);
+        g_trace = nullptr;
+    }
+}
 
 void addLine(V3 a, V3 b, int r, int g, int bl) {
     g_lines.push_back({a, b, r, g, bl, MISC::GET_FRAME_COUNT() + 600});
@@ -593,6 +608,19 @@ void handle(long id, const std::vector<std::string>& a) {
                                reply(id, "ok", "playing");
                                return true;
                            }});
+    } else if (c == "anim_force") {
+        // anim_force 0|1: whether the anim_blend probe forces the ped's AI and animation update after a new task
+        g_blendProbe.forceStart = n(a, 1);
+        reply(id, "ok", "");
+    } else if (c == "bone_trace") {
+        // bone_trace FRAMES NAME: <NAME>_trace.csv, traceBones for the next FRAMES script ticks
+        if (g_trace) fclose(g_trace);
+        std::string path = g_dir + "\\" + a.at(2) + "_trace.csv";
+        g_trace = fopen(path.c_str(), "wb");
+        if (!g_trace) throw std::runtime_error("cannot open " + path);
+        fprintf(g_trace, "frame,when,qpc_us,r0x,r0y,r0z,r1x,r1y,r1z\n");
+        g_traceLeft = n(a, 1);
+        reply(id, "ok", path);
     } else if (c == "ik") {
         // ik index x y z | ik 0
         g_ikIndex = n(a, 1);
@@ -1189,6 +1217,7 @@ extern "C" __declspec(dllexport) void core_init() {
 // An exception must not leave the script fiber: it would abort GTA with no message.
 extern "C" __declspec(dllexport) int core_tick() {
     try {
+        traceBones("start");
         pollCommands();
         for (size_t i = 0; i < g_tasks.size();) {
             if (g_tasks[i].poll())
@@ -1206,6 +1235,7 @@ extern "C" __declspec(dllexport) int core_tick() {
         }
         freezeTick();
         logTick();
+        traceBones("end");
     } catch (const std::exception& e) {
         reply(0, "evt", fmt("fatal frame=%d %s", MISC::GET_FRAME_COUNT(), e.what()));
         flushLog();
