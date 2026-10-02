@@ -18,7 +18,7 @@ float RunSpeed(RunDriver& d, float dt, const RunSpeeds& s, float stickMin, RunSp
     }
   }
   uint8_t ph = d.phase;
-  if (!(0.0001f >= d.gaitHoldTime) || ph == 6) {
+  if (!(0.0001f >= d.reverseTime) || ph == 6) {
     want = d.gait;
   } else if (ph == 5) {
     const float t = env.TimeInPhase();
@@ -175,6 +175,122 @@ Vec3 RunFacing(RunDriver& d, const Vec3& dir, float mag, mover::MoverStandard& m
   return out;
 }
 
+static bool Small(const Vec3& v) {
+  return !(fabs_bits(sf(v.x)) > 0.0001f) && !(fabs_bits(sf(v.y)) > 0.0001f) && !(fabs_bits(sf(v.z)) > 0.0001f);
+}
+
+static bool Unset(float x) { return x == 0.0f || x != x; }
+
+void RunStick(RunDriver& d, float dt, const RunSpeeds& sp, const RunStickIn& in, RunStickEnv& env) {
+  d.rawStick = env.HasRawStickComponent();
+  d.dir = env.StickDir(float(fmin_sse(fmax_sse(sf(env.TimeInState()) - sf(0.02f), sf(0.0f)), sf(0.14f))));
+  Vec3 raw = env.StickDir(0.0f);
+  d.stick = env.StickMagnitude();
+  if (env.HalfStickZone()) d.stick = float(sf(d.stick) * sf(0.5f));
+  if (d.rawStick || d.phase == 3) d.dir = raw;
+  if (Small(d.dir) && !Small(raw)) d.dir = raw;
+  if (Small(d.dir) && !Small(d.prevDir)) d.dir = raw = d.prevDir;
+  if (Small(d.dir)) d.stick = 0.0f;
+  env.StickModify(&d.dir, &d.stick);
+  env.StickModify(&raw, &d.stick);
+  if (!(0.0f >= d.timer28c)) {
+    d.dir = raw = d.forcedDir;
+    d.stick = float(fmax_sse(sf(d.stick), sf(0.2f)));
+  }
+  d.startFade = d.stick >= in.stickMin ? 0.0f : float(sf(dt) + sf(d.startFade));
+  if (d.stick >= 0.01f) {
+    d.stickHeldTime = d.stick >= 0.7f ? float(sf(dt) + sf(d.stickHeldTime)) : 0.0f;
+  } else {
+    if (!(Unset(d.prevDir.x) && Unset(d.prevDir.y) && Unset(d.prevDir.z))) d.dir = d.prevDir;
+    d.stickHeldTime = 0.0f;
+  }
+
+  const Vec3 vel = env.MoverVelocity();
+  const uint8_t ph = d.phase;
+  const bool moving = ph == 1 || uint8_t(ph - 4) <= 3;
+  const Vec3 ref = ph == 3 ? d.startDir : d.prevDir;
+  const sf ax = fabs_bits(sf(vel.x)), az = fabs_bits(sf(vel.z));
+  const sf mx = fmax_sse(az, ax);
+  const sf inv = sf(1.0f) / mx;
+  const sf zs = sf(vel.z) * inv, xs = sf(vel.x) * inv;
+  const sf planar = sf(0.0f) < mx ? sqrt_ss(zs * zs + xs * xs) * mx : sf(0.0f);
+  Vec3 hv = d.prevDir;
+  if (planar > 0.01f) {
+    const sf m2 = fmax_sse(fmax_sse(sf(0.0f), az), ax);
+    if (m2 > 0.0f) {
+      const sf i = sf(1.0f) / m2;
+      const sf a = sf(vel.x) * i, b = i * sf(0.0f), c = sf(vel.z) * i;
+      const sf r = sf(1.0f) / sqrt_ss((b * b + a * a) + c * c);
+      hv = {float(a * r), float(b * r), float(c * r)};
+    } else {
+      hv = {vel.x, 0.0f, vel.z};
+    }
+  }
+  const sf dotRef = (sf(raw.y) * sf(ref.y) + sf(raw.x) * sf(ref.x)) + sf(raw.z) * sf(ref.z);
+  const sf dotVel = (sf(hv.y) * sf(raw.y) + sf(hv.x) * sf(raw.x)) + sf(raw.z) * sf(hv.z);
+  const Vec3 f = ActorForward(in.actorXf);
+  const sf dotFwd = (sf(f.y) * sf(raw.y) + sf(raw.x) * sf(f.x)) + sf(f.z) * sf(raw.z);
+
+  if (ph == 3 && 0.3f > d.stick) d.dir = d.startDir;
+  const float stick = d.stick;
+  const bool held = 0.3f >= d.stickHeldTime || !(0.0f >= d.reverseTime);
+  const Vec3& p = d.prevDir;
+  const bool back = stick > 0.5f && !((sf(raw.y) * sf(p.y) + sf(raw.x) * sf(p.x)) + sf(raw.z) * sf(p.z) >= -0.7f);
+  if ((held || back) && ph != 0 && (d.f34c & 0x10)) {
+    const sf x = ph != 3 && moving ? fmin_sse(fmin_sse(dotVel, dotRef), dotFwd) : dotRef;
+    if (x >= (ph == 3 ? -0.4f : -0.71f) || !(stick > 0.01f)) {
+      d.reverseTime = 0.0f;
+    } else {
+      if (!(d.f34c & 0x20)) d.reverseTime = ph != 3 ? float(sf(dt) + sf(d.reverseTime)) : 1.0f;
+      d.reverseDir = raw;
+      d.dir = ref;
+    }
+  }
+  if (!(dotRef >= -0.1f) && !(stick >= 0.8f)) {
+    d.backTime = float(sf(dt) + sf(d.backTime));
+    if (!(d.backTime >= 0.1f)) d.dir = d.prevDir;
+  } else {
+    d.backTime = 0.0f;
+  }
+  float s = stick;
+  if (!(stick >= sp.walkStick) && !(sp.walkStick >= d.prevStick) &&
+      !(sf(sp.walkStick) - sf(stick) >= sf(in.walkBand))) {
+    s = float(sf(stick) + sf(in.walkBand));
+    d.stick = s;
+  }
+  d.prevStick = s;
+  if (s >= 0.01f) d.prevDir = d.dir;
+
+  d.inputMode = env.InputMode();
+  const sf g = sf(float(in.frameDt));
+  const auto down = [&](float v) { return v > g || !(g >= 0.0f) ? float(sf(v) - g) : 0.0f; };
+  d.sprintCooldown = down(d.sprintCooldown);
+  d.sprintHold = down(d.sprintHold);
+  const uint8_t was = d.sprint;
+  if (!(d.sprintCooldown > 0.0001f)) {
+    const bool button = env.Vf150();
+    bool start = false;
+    if (d.sprintArmed && env.RunButton()) {
+      d.runHeld = 1;
+      start = button;
+    } else {
+      d.runHeld = 0;
+    }
+    if (!start) start = !(0.0f >= d.forcedTime) && d.forcedGait == kGaitSprint;
+    d.sprintArmed = 1;
+    if (start) {
+      d.sprint = 1;
+      d.sprintHold = 0.2f;
+    } else if (0.0001f > d.sprintHold) {
+      d.sprint = 0;
+    }
+  }
+  if (d.sprint != was) d.sprintCooldown = 0.5f;
+  const float tracker = env.TrackerStep();
+  d.prevF17c = d.f17c;
+  d.f17c = !(0.0001f >= tracker);
+}
+
 // 0x3129560(out, v, angle): v turned about +Y.
 static Vec3 RotateY(const Vec3& v, float angle) {
   float s, c;
@@ -199,7 +315,7 @@ void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn&
   d.f220 = float(ramp * sf(0.75f));
   if (!d.startDone && env.IsMaryJane()) d.f220 = 0.0f;
   d.startDone = uint8_t(d.phase - 2) <= 1 ? env.TimeInPhase() >= d.f204 : true;
-  env.Step1309840(dt, &sp);
+  RunStick(d, dt, sp, {in.actorXf, in.stickMin, in.walkBand, in.frameDt}, env);
 
   const sf inv = sf(0.0f) < sf(m.pubMoveTime) ? sf(1.0f) / sf(m.pubMoveTime) : sf(0.0f);
   const sf vx = ((sf(m.actorDelta.x) - sf(m.pub178.x)) - sf(m.velocity.x)) * inv;

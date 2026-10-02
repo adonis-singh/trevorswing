@@ -91,7 +91,7 @@ int main(int argc, char** argv) {
     d.phase5Hold = val(r, -0.5f, 1.5f);
     d.slowStop = r.chance(50) ? 0 : uint8_t(r.next());
     d.quickStart = r.chance(70) ? 0 : uint8_t(r.next());
-    d.gaitHoldTime = r.chance(70) ? 0.0f : val(r, -0.1f, 0.5f);
+    d.reverseTime = r.chance(70) ? 0.0f : val(r, -0.1f, 0.5f);
     d.inputMode = r.chance(95) ? int32_t(r.next() % 7) : int32_t(r.next());
     d.runHeld = r.chance(50) ? 0 : uint8_t(r.next());
     d.sprint = r.chance(60) ? 0 : uint8_t(r.next());

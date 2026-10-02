@@ -21,12 +21,13 @@ struct RunDriver {
   uint8_t f154;           // +0x154
   uint8_t pad155[3];
   Vec3 dir;               // +0x158 desired direction (vf32)
-  uint8_t pad164[0xc];
+  Vec3 prevDir;           // +0x164 dir of the last frame with the stick at 0.01 or more
   float stick;            // +0x170 stick magnitude
   float startFade;        // +0x174 the start's speed fades out from 0.03 to 0.10
-  uint8_t pad178[4];
+  float prevStick;        // +0x178 stick of the last frame
   uint8_t f17c;           // +0x17c message member cb342342 (with sprinting in the stop)
-  uint8_t pad17d[3];
+  uint8_t prevF17c;       // +0x17d
+  uint8_t pad17e[2];
   float walkTime;         // +0x180 time at walk after a faster gait (0.25 before walk is taken)
   float slowTime;         // +0x184 time a slower gait was asked for in a start or stop
   int32_t gait;           // +0x188 RunGait, -1 before the first frame
@@ -39,7 +40,8 @@ struct RunDriver {
   uint8_t pad1a4[4];
   uint8_t gaitHold;       // +0x1a8 the gait does not change
   uint8_t gaitHeld;       // +0x1a9 a change was held this frame
-  uint8_t pad1aa[0x1a];
+  uint8_t rawStick;       // +0x1aa the actor has component 0xb1f8110: dir is the unsmoothed stick
+  uint8_t pad1ab[0x19];
   Vec3 stopDir;           // +0x1c4 the stop's root motion direction
   Vec3 startStick;        // +0x1d0 the stick direction the start began with
   Vec3 startDir;          // +0x1dc the start's facing request direction
@@ -60,20 +62,24 @@ struct RunDriver {
   float f220;             // +0x220 0.75 x Sat((time in state - 0.1) / 0.9); 0 for Mary Jane
   uint8_t startDone;      // +0x224 the start's phase time passed +0x204
   uint8_t pad225[3];
-  float gaitHoldTime;     // +0x228 the gait holds while above 0.0001
-  uint8_t pad22c[0x10];
+  float reverseTime;      // +0x228 time the stick has pointed back against the run; the gait holds while above 0.0001
+  float stickHeldTime;    // +0x22c time with the stick at 0.7 or more
+  Vec3 reverseDir;        // +0x230 the stick direction while reversed
   int32_t inputMode;      // +0x23c 1, 4, 5 analog stick; 3 with +0x240 run; 2
   uint8_t runHeld;        // +0x240
   uint8_t sprint;         // +0x241
-  uint8_t pad242[0xa];
+  uint8_t sprintArmed;    // +0x242
+  uint8_t pad243;
+  float sprintCooldown;   // +0x244 0.5 after the sprint changes; it can change again below 0.0001
+  float sprintHold;       // +0x248 0.2 when the sprint starts; it stays on while above 0.0001
   Vec3 momentum;          // +0x24c sprint momentum along the motion, length 0..1
   uint8_t pad258[0x14];
   float f26c;             // +0x26c above 0.0001 the acceleration is 300 x the ramp (at least 0.05)
   uint8_t pad270[4];
   float cameraAngle;      // +0x274 stick angle in the camera-facing basis
-  uint8_t pad278[4];
+  float backTime;         // +0x278 time with the stick behind the run below 0.8 magnitude
   float twist;            // +0x27c message member Twist (31b78a49)
-  uint8_t pad280[0xc];
+  Vec3 forcedDir;         // +0x280 the stick direction while +0x28c runs
   float timer28c;         // +0x28c counts down by dt
   float forcedTime;       // +0x290 OnEnter data +0x33: the forced gait holds while above 0, counts down by dt
   int32_t forcedGait;     // +0x294 data +0x37
@@ -97,7 +103,7 @@ static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stic
               offsetof(RunDriver, startDir) == 0x1dc && offsetof(RunDriver, f1ec) == 0x1ec &&
               offsetof(RunDriver, startTurnEnd) == 0x200 && offsetof(RunDriver, cameraAngle) == 0x274 &&
               offsetof(RunDriver, phase5Hold) == 0x208 && offsetof(RunDriver, slowStop) == 0x218 &&
-              offsetof(RunDriver, gaitHoldTime) == 0x228 && offsetof(RunDriver, inputMode) == 0x23c &&
+              offsetof(RunDriver, reverseTime) == 0x228 && offsetof(RunDriver, inputMode) == 0x23c &&
               offsetof(RunDriver, sprint) == 0x241 && offsetof(RunDriver, forcedTime) == 0x290 &&
               offsetof(RunDriver, accel) == 0x1a0 && offsetof(RunDriver, startRootEnd) == 0x1fc &&
               offsetof(RunDriver, f21a) == 0x21a && offsetof(RunDriver, f26c) == 0x26c &&
@@ -107,7 +113,11 @@ static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stic
               offsetof(RunDriver, f1f4) == 0x1f4 && offsetof(RunDriver, startDone) == 0x224 &&
               offsetof(RunDriver, momentum) == 0x24c && offsetof(RunDriver, twist) == 0x27c &&
               offsetof(RunDriver, timer28c) == 0x28c && offsetof(RunDriver, liftFeet) == 0x29c &&
-              offsetof(RunDriver, f34f) == 0x34f &&
+              offsetof(RunDriver, f34f) == 0x34f && offsetof(RunDriver, prevDir) == 0x164 &&
+              offsetof(RunDriver, prevStick) == 0x178 && offsetof(RunDriver, prevF17c) == 0x17d &&
+              offsetof(RunDriver, rawStick) == 0x1aa && offsetof(RunDriver, reverseDir) == 0x230 &&
+              offsetof(RunDriver, sprintArmed) == 0x242 && offsetof(RunDriver, sprintHold) == 0x248 &&
+              offsetof(RunDriver, backTime) == 0x278 && offsetof(RunDriver, forcedDir) == 0x280 &&
               sizeof(RunDriver) == 0x358);
 
 // The frame's speed table (phase A input block, filled by vf40 / vf41 / vf20).
@@ -165,14 +175,39 @@ struct RunMotionIn {
   float graphSide;         // [cache+0x50] +0x54c phase 9 moves this far along the actor's side per frame
 };
 
-struct RunMotionEnv {
-  virtual float GraphTime() = 0;                     // 0x28cc750([cache+0x50], 0)
+struct RunStateEnv {
   virtual Vec3 MoverVelocity() = 0;                  // [cache+0xf8] vf+0x80(excludePlatform = 1)
   virtual float TimeInState() = 0;                   // State_TimeInState 0x3673d70(driver)
+};
+
+struct RunMotionEnv : virtual RunStateEnv {
+  virtual float GraphTime() = 0;                     // 0x28cc750([cache+0x50], 0)
   virtual const RunSpeedCfg& SpeedCfg(int32_t gait) = 0;
   virtual const RunSteerCfg& SteerCfg(int32_t gait, bool sprint) = 0;  // walk's, then sprint's when sprinting
   virtual Mat4 ActorXform() = 0;                     // 0x3967b0([driver+0x10])
 };
+
+// 0x1309840: the stick direction and magnitude, reversal and back-stick holds, input mode, sprint latch.
+struct RunStickIn {
+  const float* actorXf;    // [actor], null without one
+  float stickMin;          // global 0x99c1820
+  float walkBand;          // global 0x99e8174: a stick this far below walkStick is lifted to it
+  double frameDt;          // global 0xc10e6e8
+};
+
+struct RunStickEnv : virtual RunStateEnv {
+  virtual bool HasRawStickComponent() = 0;           // FindComponent(actor, 0xb1f8110) non-null
+  virtual Vec3 StickDir(float smoothTime) = 0;       // driver vf 0x120(&out, smoothTime)
+  virtual float StickMagnitude() = 0;                // 0x1136cb0([driver+0x110])
+  virtual bool HalfStickZone() = 0;                  // FindComponent(actor, 0xb1eff90)+0x50 handle, 0x29e1050, 0x29de910
+  virtual void StickModify(Vec3* dir, float* stick) = 0;  // 0xf31670(actor, dir, stick, 0, 0.7, 0, 0)
+  virtual int32_t InputMode() = 0;                   // 0x10bac40([cache+0xf0])
+  virtual bool Vf150() = 0;                          // driver vf 0x150
+  virtual bool RunButton() = 0;                      // TM_Bit802_6 0x1138aa0([driver+0x110])
+  virtual float TrackerStep() = 0;                   // 0xf33050([cache+0x250]), then its +0x2fc
+};
+
+void RunStick(RunDriver& d, float dt, const RunSpeeds& sp, const RunStickIn& in, RunStickEnv& env);
 
 // The Action message phase A sends (StateDriver_SendMessageA 0x3678bf0), members by crc32 key.
 struct RunAction {
@@ -204,16 +239,17 @@ struct RunFrameIn {
   const uint8_t* graphRoot;  // [cache+0x50] +0x5b0
   float graphSide;         // [cache+0x50] +0x54c
   float stickMin;          // global 0x99c1820
+  float walkBand;          // global 0x99e8174
+  double frameDt;          // global 0xc10e6e8
 };
 
-struct RunFrameEnv : RunSpeedEnv, RunFacingEnv, RunMotionEnv {
+struct RunFrameEnv : RunSpeedEnv, RunFacingEnv, RunMotionEnv, RunStickEnv {
   virtual void ComponentTick(float dt) = 0;           // 0x29ba030(driver, 0xb2488c0, 0, dt)
   virtual void LiftFeet(const Vec3& lift) = 0;        // HeroMoverManager_LiftFeet([cache+0xf0], &lift, 0, 2, 1, 0)
   virtual void Vf140() = 0;                           // 0x13055c0
   virtual void Vf148() = 0;                           // 0x13057d0
   virtual void Input(RunSpeeds* in, float dt) = 0;    // vf20 0x1302df0
   virtual bool IsMaryJane() = 0;                      // [cache+0x78] +0x98 == 0x1069310(it, crc32 "MaryJane")
-  virtual void Step1309840(float dt, RunSpeeds* in) = 0;
   virtual void Vf110(float dt) = 0;                   // 0x1304ca0
   virtual bool GotoActive() = 0;                      // 0x10981d0([cache+0x2c8]): +0x2d4 != 0
   virtual bool StickGate(const Vec3& dir) = 0;        // 0x144ec00([driver+0x10], &dir)
