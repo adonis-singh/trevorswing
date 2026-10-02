@@ -641,4 +641,90 @@ void BeamMoveOnExit(BeamMoveLocal& L, const BeamMoveLifeEnvs& env) {
   BeamMoveCamera(L, env.camera);
 }
 
+namespace {
+
+BeamIdleRequest IdleRequest(uint32_t typeId, const ledge::Entry& ref) {
+  BeamIdleRequest d{};
+  d.head.typeId = typeId;
+  d.head.size = 0x50;
+  d.head.handle = ref.handle;
+  d.head.extra = ref.extra;
+  d.head.t = ref.t;
+  d.head.flag = ref.flag != 0;
+  return d;
+}
+
+}  // namespace
+
+bool BeamMoveChargeJump(const ledge::Entry& ref, const BeamMoveTypeIds& ids, BeamMoveCheckEnv& env) {
+  float charge;
+  if (!env.TrackerCharge(&charge) || 0.0001f >= charge) return false;
+  const bool held = env.Macro100();
+  if (env.ChargeJumpBlocked() || held) return false;
+  BeamIdleRequest d = IdleRequest(ids.chargeJump, ref);
+  d.anim = 0x7fd82c63;
+  d.charge = 1;
+  return env.Request(0xb237940, d.head);
+}
+
+bool BeamMoveToIdle(const ledge::Entry& ref, const BeamMoveTypeIds& ids, BeamMoveCheckEnv& env) {
+  const BeamIdleRequest d = IdleRequest(ids.beamIdle, ref);
+  return env.Request(0xb237840, d.head);
+}
+
+bool BeamMoveCheckTransitions(BeamMoveLocal& L, const ledge::Entry& ref, const BeamMoveTypeIds& ids,
+                              BeamMoveCheckEnv& env) {
+  const bool ready = env.Ready();
+  env.Inputs(L.b.actorBlock, &L.b.stickDir, &L.b.stickMag);
+  env.RefreshSides();
+  if (!ready) return false;
+  if (env.Tm113b0d0() || env.Q1219210()) return true;
+  if ((L.f2af & 1) && env.Tm688()) return true;
+  if (env.Tm1c0() || env.Tm1f8() || env.Tm4c0() || env.Tm170(0.2f) || env.Tm260() || env.Tm278() || env.Tm3e0(8))
+    return true;
+  Vec3 dir;
+  const bool hasDir = env.JumpDir(&dir);
+  SwingJumpData jd;
+  float scale;
+  if (env.PathJumpScale(ref.t, &scale)) jd.f28 = __builtin_bit_cast(uint32_t, Sat(scale));
+  if (env.GroundJump(3, 0x106, hasDir ? &dir : nullptr, jd, 0.2f)) return true;
+  if (env.Jump(0.2f) || env.Tm728() || env.Tm113b9a0(L.phase.value == 3 ? 0 : 0xb693a96, false) || env.Q1204be0())
+    return true;
+  if (!env.NoSideExit()) {
+    if (!env.MoverF45d() && env.FinderPastEnd()) {
+      const float past = 0.05f + 0.25f;  // .data 0x99c18fc (0.25)
+      bool off = false;
+      if (env.FinderForward()) {
+        off = BeamStickAlong(L.b, ref, 91.0f, 0.2f, false) && past > L.b.finderAhead;
+      } else {
+        off = BeamStickAlong(L.b, ref, 91.0f, 0.2f, true) && past > L.b.finderBehind;
+      }
+      if (off && (env.TmF802Bit6() || !env.NearPoint(past + 1.5f, 5.0f))) {
+        const Vec3& T = ref.tangent;
+        const Vec3 d = (L.f2ad & 0x20) ? T : Vec3{-T.x, -T.y, -T.z};
+        if (env.Walkoff(d, L.gait)) return true;
+      }
+    }
+    const BeamWalkConfig cfg = env.Config();
+    float walkoff = 0.0f;
+    if (!(0.05f >= L.b.stickMag) && !(L.f2ac & 0x60) && env.HasActorPerch() &&
+        env.SideInput(L.b.stickDir, cfg.sideWalkoffInputAngle))
+      walkoff = float(env.FrameDt()) + L.walkoffTime;
+    L.walkoffTime = walkoff;
+    if (walkoff > cfg.sideWalkoffInputTime && env.Walkoff(L.b.stickDir, L.gait)) return true;
+  }
+  if (env.Tm650()) return true;
+  if (L.phase.value == 3) {
+    const float t = env.TimeInPhase();
+    bool idle = true;
+    if (L.clip != 0 && !env.ClipDone()) {
+      idle = false;
+      if (!(t > L.stopTime)) return env.Q12045f0();
+    }
+    if (BeamMoveChargeJump(ref, ids, env)) return true;
+    if (idle && BeamMoveToIdle(ref, ids, env)) return true;
+  }
+  return env.Q12045f0();
+}
+
 }  // namespace msm2::state

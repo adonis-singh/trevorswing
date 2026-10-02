@@ -225,7 +225,7 @@ struct RecordedEnv final : BeamIdleCheckEnv {
     return r;
   }
   bool Tm728() override { return tm("pc_tm728"); }
-  bool Tm113b9a0(bool chargeType) override { return tm("pc_b9a0", 0, chargeType, refAddr, ~0ull); }
+  bool Tm113b9a0(uint32_t clip, bool chargeType) override { return tm("pc_b9a0", clip, chargeType, refAddr, ~0ull); }
   bool Tm650() override { return tm("pc_tm650"); }
   bool PerchTarget() override {
     uint64_t comp = 0;

@@ -109,69 +109,73 @@ struct BeamIdleLocal {
 static_assert(offsetof(BeamIdleLocal, walkoffTime) == 0x1c8 && offsetof(BeamIdleLocal, lookHold) == 0x1d0 &&
               offsetof(BeamIdleLocal, jumped) == 0x1d5 && sizeof(BeamIdleLocal) == 0x1d8);
 
-// The calls of BeamIdleLocal::CheckTransitions 0x120a530, in the order it makes them. o = [cache+0xd8].
+// The calls the beam Locals' CheckTransitions (BeamIdle 0x120a530, BeamMove 0x120d250) share. o = [cache+0xd8].
 // Components: the actor's 0xb1f12f0, the perched entity's LedgePath 0xae9d900 and 0xb1f8b70.
-struct BeamIdleCheckEnv {
+struct BeamCheckEnv {
   virtual bool Ready() = 0;            // 0x115e000(o): o's actor component 0xb2639b0 missing, or +0x194 clear and 0x146f8c0
   // this vf+0x98 (BeamBaseLocal 0x1203a40): the actor block, tm 0x1136c70 (world stick direction) and 0x1136cb0
   // (stick magnitude).
   virtual void Inputs(uint8_t block[0x40], Vec3* stickDir, float* stickMag) = 0;
   virtual void RefreshSides() = 0;     // 0x1203c30(this)
-  virtual bool HasCombat() = 0;        // 0x115c720(o): o's actor component 0xb2639b0
-  virtual bool CombatMode12() = 0;     // 0x115c690(o): that component's +0x124 == 12
-  virtual float TimeInState() = 0;     // 0x3673d70(this)
   virtual bool Tm113b0d0() = 0;        // 0x113b0d0(tm)
   virtual bool Tm688() = 0;            // tm vf+0x688(0, 0, 0)
-  virtual bool Q115dd50() = 0;         // 0x115dd50(o)
   virtual bool Tm1c0() = 0;            // tm vf+0x1c0
   virtual bool Tm1f8() = 0;            // tm vf+0x1f8
   virtual bool Tm4c0() = 0;            // tm vf+0x4c0(ref, 0)
   virtual bool Tm170(float window) = 0;  // tm vf+0x170(window)
   virtual bool Tm260() = 0;            // tm vf+0x260(0, 1)
   virtual bool Tm278() = 0;            // tm vf+0x278(ref, 1)
-  virtual uint8_t ActorF2f7e0() = 0;   // 0xf2f7e0(actor): component 0xb1f3990 +0x1bc, 0 without
-  virtual const BeamIdleProc& Processor() = 0;  // 0x119f3f0(this)
-  virtual bool Proc1209050() = 0;      // 0x1209050(processor)
   virtual bool Tm3e0(uint32_t flags) = 0;  // tm vf+0x3e0(flags, 0, 0)
-  // 0x1203f70(this, &out, dist, along): the next beam within dist of the perched one's end.
-  virtual bool NextBeam(ledge::Entry* out, float dist, bool along) = 0;
   virtual bool JumpDir(Vec3* out) = 0;  // 0x1203da0(this, &out)
-  // MoverStandard +0x744 set and the perched entity's owner 0x35357e0 differs from the one of mover +0x1b0
-  // (0x28a8970): TransitionGroundJump flag 0x800.
-  virtual bool PlatformChanged() = 0;
   // 0xba4780(LedgePath component of the perched entity, ref t, 1); false without the entity or component.
   virtual bool PathJumpScale(float t, float* out) = 0;
   virtual bool GroundJump(uint8_t type, uint32_t flags, const Vec3* dir, const SwingJumpData& d, float window) = 0;  // tm vf+0x2a8
   virtual bool Jump(float window) = 0;  // tm vf+0xe0(window, 0, 1, 0, 0, 0, -1.0f, -1)
   virtual bool Tm728() = 0;            // tm vf+0x728
-  virtual bool Tm113b9a0(bool chargeType) = 0;  // 0x113b9a0(tm, 0, chargeType, ref)
+  virtual bool Tm113b9a0(uint32_t clip, bool chargeType) = 0;  // 0x113b9a0(tm, clip, chargeType, ref)
   virtual bool Tm650() = 0;            // tm vf+0x650
+  virtual bool Q1219210() = 0;         // 0x1219210(this)
+  virtual BeamWalkConfig Config() = 0;  // 0x107e070([cache+0x80]) +0x150
+  virtual bool HasActorPerch() = 0;    // actor component 0xb1f12f0
+  virtual bool SideInput(const Vec3& stick, float angle) = 0;  // 0xf116a0(component, &stick, angle)
+  // The perched entity resolves with component 0xb1f8b70 whose +0x78 bit 8 is set (no walk-off, no side exit).
+  virtual bool NoSideExit() = 0;
+  virtual bool Walkoff(const Vec3& stick, uint32_t type) = 0;  // 0x1204a40(this, &stick, type)
+  virtual bool Q12045f0() = 0;         // 0x12045f0(this, 0, 0, 0)
+  virtual bool Q1204be0() = 0;         // 0x1204be0(this)
+};
+
+// The rest of BeamIdleLocal::CheckTransitions 0x120a530's calls.
+struct BeamIdleCheckEnv : BeamCheckEnv {
+  virtual bool HasCombat() = 0;        // 0x115c720(o): o's actor component 0xb2639b0
+  virtual bool CombatMode12() = 0;     // 0x115c690(o): that component's +0x124 == 12
+  virtual float TimeInState() = 0;     // 0x3673d70(this)
+  virtual bool Q115dd50() = 0;         // 0x115dd50(o)
+  virtual uint8_t ActorF2f7e0() = 0;   // 0xf2f7e0(actor): component 0xb1f3990 +0x1bc, 0 without
+  virtual const BeamIdleProc& Processor() = 0;  // 0x119f3f0(this)
+  virtual bool Proc1209050() = 0;      // 0x1209050(processor)
+  // 0x1203f70(this, &out, dist, along): the next beam within dist of the perched one's end.
+  virtual bool NextBeam(ledge::Entry* out, float dist, bool along) = 0;
+  // MoverStandard +0x744 set and the perched entity's owner 0x35357e0 differs from the one of mover +0x1b0
+  // (0x28a8970): TransitionGroundJump flag 0x800.
+  virtual bool PlatformChanged() = 0;
   // 0xf11750(actor component 0xb1f12f0, &a, &b), then 0x1056720([tm+0x60], 0x10e38fe, window, 0, 0), then tm
   // vf+0x528(&a, &b); each step only when the one before is true.
   virtual bool PerchTarget() = 0;
   virtual bool Pressed(uint32_t action, float window) = 0;
   virtual bool Tm528() = 0;
-  virtual bool Q1219210() = 0;         // 0x1219210(this)
   // The perched entity is a type-4 transform whose curve is longer than 1.01 (0x310ec80) and has a LedgePath
   // component: tm vf+0xb0(&zero, 1, 0), then [cache+0x60] vf+0x50 (0xf / 0x21 / 0x20, 2, 0.5).
   virtual bool DropEligible() = 0;
   virtual bool Fall() = 0;
   virtual void LockActions() = 0;
-  virtual BeamWalkConfig Config() = 0;  // 0x107e070([cache+0x80]) +0x150
   virtual bool F93d70() = 0;           // 0xf93d70(0x29bd7b0(this+0x148), 1.25, 1) != null
-  virtual bool HasActorPerch() = 0;    // actor component 0xb1f12f0
-  virtual bool SideInput(const Vec3& stick, float angle) = 0;  // 0xf116a0(component, &stick, angle)
   // 0x1204860(this, angle, mode, ref, hash): the move along the beam (or onto ref).
   virtual bool Move(float angle, uint32_t mode, const ledge::Entry* ref, uint32_t hash) = 0;
   virtual bool OtherResolves() = 0;    // 0x34d2d20(processor +0x118 handle) non-null
   virtual double Dt() = 0;             // f64 .data 0xc10e700
-  // The perched entity resolves with component 0xb1f8b70 whose +0x78 bit 8 is set (no walk-off, no side exit).
-  virtual bool NoSideExit() = 0;
-  virtual bool Walkoff(const Vec3& stick, uint32_t type) = 0;  // 0x1204a40(this, &stick, type)
-  virtual bool Q12045f0() = 0;         // 0x12045f0(this, 0, 0, 0)
   virtual bool Tm340() = 0;            // tm vf+0x340(perched entity)
   virtual bool Tm318() = 0;            // tm vf+0x318
-  virtual bool Q1204be0() = 0;         // 0x1204be0(this)
   virtual bool LocalVfa0() = 0;        // this vf+0xa0 (0x120b040)
 };
 

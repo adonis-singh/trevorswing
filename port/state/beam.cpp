@@ -145,7 +145,7 @@ bool BeamIdleCheckTransitions(BeamIdleLocal& L, const ledge::Entry& ref, BeamIdl
     L.jumped = 1;
     return true;
   }
-  if (env.Jump(0.2f) || env.Tm728() || env.Tm113b9a0((P.flags >> 3) & 1) || env.Tm650()) return true;
+  if (env.Jump(0.2f) || env.Tm728() || env.Tm113b9a0(0, (P.flags >> 3) & 1) || env.Tm650()) return true;
   if ((env.Processor().flags & 8) && env.PerchTarget() && env.Pressed(0x10e38fe, 0.2f) && env.Tm528()) return true;
   if (env.Q1219210()) return true;
 

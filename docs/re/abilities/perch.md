@@ -314,10 +314,29 @@ batch B 11/11, lifecycle 25/27; the survivors are equivalent (a NaN turnTime, ph
 t = 0.5 which lies inside the 0.03..0.97 band). OnEnter's writes of +0x2ad bits 3 / 4 are left out: vf20's inputs
 overwrite them.
 
+CheckTransitions 0x120d250 (`BeamMoveCheckTransitions`, its env `BeamMoveCheckEnv` shares `BeamCheckEnv` with
+BeamIdle): Ready 0x115e000, vf+0x98 inputs, RefreshSides; then in order 0x113b0d0, 0x1219210, TM vf+0x688 (only with
++0x2af bit 0), vf+0x1c0, +0x1f8, +0x4c0(ref, 0), +0x170(0.2), +0x260(0, 1), +0x278(ref, 1), +0x3e0(8); the ground jump
+vf+0x2a8(3, 0x106, 0x1203da0's direction or null, jump data with +0x28 = Sat(0xba4780(LedgePath, t, 1)), 0.2); vf+0xe0
+jump(0.2); vf+0x728; 0x113b9a0(clip 0 in the stop phase, else 0xb693a96; 0; ref) after the unused processor lookup
+0x119f3f0; side exits 0x1204be0. Unless the perched entity's 0xb1f8b70 component has +0x78 bit 8: off the path's end
+(mover +0x45d clear, finder 0xf97850, 0xf93de0 picks the way) with the stick within 91 degrees of that way (0x12045e0 /
+0x12045d0, magnitude 0.2) and finderAhead / finderBehind below 0.3, the walk-off 0x1204a40 along +/- the tangent by
++0x2ad bit 5 with gait +0x278, when TM +0x802 bit 6 or no point of [cache+0xe8] within 1.8 m (0xf0bfe0, height 5); then
+the side walk-off: walkoffTime +0x2a4 += frameDt (f64 0xc10e6e8) while stickMag > 0.05 (NaN passes), +0x2ac bits 5 / 6
+clear, the actor has 0xb1f12f0 and 0xf116a0 at sideWalkoffInputAngle, else 0; above sideWalkoffInputTime the walk-off
+along the stick. Then TM vf+0x650; in the stop phase, once TimeInPhase > stopTime or the stop clip is done (clip 0 or
+0x3673dc0), the charge jump 0x1204780 (tracker [cache+0x250] +0x2fc above 0.0001, [cache+0xa8] vf+0x60(0x100) false,
+0x29ba530([0xb223c48], 0xb237a40) false: request 0xb237940 with anim 0x7fd82c63, +0x48 1, +0x4b 0) and, only with the
+clip done, BeamIdle 0x1204730 (request 0xb237840, +0x4b 0); last BeamHop 0x12045f0(this, 0, 0, 0).
+`state_beam_move_check_oracle` (exe vs port, 0x1204470 / 0x1138aa0 / 0x1204780 / 0x1204730 and the request ctors
+native): 1,000,000 cases, 615,426 taken, 20,359 path-end near tests, 86,718 side inputs, 80,122 charge-jump and 152,863
+idle requests, 0 mismatches. Mutations 30/30 (data/scratch/abilities/mut_check.py).
+
 ## Not ported
 
 NextBeam 0x1203f70 (Los Santos has no beam links, component 0xb1f8a50: the host answers false), the rest of the BeamIdle
 processor (OnExit 0x12088c0, vfa0 0x12089a0, the hand-pose ray in 0x1209580, vfb8 0x1208ab0: animation graph and IK), BeamMove
-(processor 0xb237d90: OnEnter 0x120b7f0, update 0x120ccd0, OnExit 0x120b820; Local CheckTransitions 0x120d250), HeroStateBeamHop (0xb237640, from 0x12045f0), the side exits
+(processor 0xb237d90: OnEnter 0x120b7f0, update 0x120ccd0, OnExit 0x120b820), HeroStateBeamHop (0xb237640, from 0x12045f0), the side exits
 0x1204be0 (TM vf102 TransitionGroundFreeRun) / TM vf104 0x1114df0 (vf105 free-run launch search) / vf99 0x1113e10 (vf100
 TransitionJumpDownFromLedge), BeamIdleChargeJump vf12.

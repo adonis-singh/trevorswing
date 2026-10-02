@@ -294,7 +294,7 @@ struct HostBeam::Impl {
         }
         bool Jump(float window) override { return m.h->jump(window); }
         bool Tm728() override { return false; }
-        bool Tm113b9a0(bool) override { return false; }
+        bool Tm113b9a0(uint32_t, bool) override { return false; }
         bool Tm650() override { return false; }
         bool PerchTarget() override { return false; }  // perch-to-perch launch not hosted
         bool Pressed(uint32_t action, float window) override { return m.f->input->pressed(action, window); }

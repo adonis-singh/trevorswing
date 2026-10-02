@@ -333,4 +333,45 @@ void BeamMoveOnEnter(BeamMoveLocal& L, const BeamMoveRequest& q, float inputMoti
 // 0x120d920: base OnExit, +0x2ac bit 4 cleared, camera alignment.
 void BeamMoveOnExit(BeamMoveLocal& L, const BeamMoveLifeEnvs& env);
 
+// ---- CheckTransitions 0x120d250 -----------------------------------------------------------------------------------
+
+struct BeamMoveTypeIds {
+  uint32_t beamIdle, chargeJump;  // u32 globals 0xb2378bc, 0xb2379bc
+};
+
+struct BeamMoveCheckEnv : BeamCheckEnv {
+  virtual bool TmF802Bit6() = 0;  // 0x1138aa0(tm): tm +0x802 bit 6
+  // 0xf0bfe0([cache+0xe8], dist, height): one of its points (+0x170, 12 bytes each) within dist of the actor in XZ
+  // and height above.
+  virtual bool NearPoint(float dist, float height) = 0;
+  virtual bool MoverF45d() = 0;   // [cache+0xf8] +0x45d
+  // The BeamPathFinder 0x29bd7b0(this+0x148): 0xf97850 (+0x239 clear, the length its way (+0x1dc forward, +0x1e0
+  // back) above 1 and +0x1e4 above 1.9) and 0xf93de0 (+0x1c0: forward).
+  virtual bool FinderPastEnd() = 0;
+  virtual bool FinderForward() = 0;
+  virtual double FrameDt() = 0;   // f64 .data 0xc10e6e8
+  virtual float TimeInPhase() = 0;  // State_TimeInPhase 0x3673d20(this, 0)
+  // 0x3673dc0(this, 0): the actor's component 0xba9e3a0 has bit 0 in +0xa0 and +0xa8 (true without it).
+  virtual bool ClipDone() = 0;
+  // 0x1204780.
+  virtual bool TrackerCharge(float* charge) = 0;  // [cache+0x250] (HeroTraversalTracker) +0x2fc; false without it
+  virtual bool Macro100() = 0;                    // [cache+0xa8] vf+0x60(0x100)
+  virtual bool ChargeJumpBlocked() = 0;           // 0x29ba530([0xb223c48], 0xb237a40), false while that is null
+  virtual bool Request(uint32_t classInfo, const LedgeRequestHead& d) = 0;  // 0x119fac0(this, classInfo, &d)
+};
+
+// 0x1204780: with tracker charge above 0.0001 (NaN too), Macro100 and ChargeJumpBlocked false, the
+// BeamIdleChargeJump request (0x1209f50) onto ref: anim 0x7fd82c63, charge 1.
+bool BeamMoveChargeJump(const ledge::Entry& ref, const BeamMoveTypeIds& ids, BeamMoveCheckEnv& env);
+// 0x1204730: the BeamIdle request (0x1209010) onto ref, +0x4b 0.
+bool BeamMoveToIdle(const ledge::Entry& ref, const BeamMoveTypeIds& ids, BeamMoveCheckEnv& env);
+
+// 0x120d250 (vf12): the TM transitions, the ground jump (type 3, flags 0x106, 0x1203da0's direction), 0x113b9a0
+// (clip 0xb693a96 outside the stop phase), the side exits; off the end of the path (FinderPastEnd, the stick within 91
+// degrees of the way the finder looks, 0.3 more than its length) the walk-off along the walk direction unless a
+// NearPoint is within 1.8 m; the side walk-off after sideWalkoffInputTime of side input (walkoffTime); Tm650; in the
+// stop phase after stopTime (or with the stop clip done) the charge jump and then BeamIdle; then 0x12045f0.
+bool BeamMoveCheckTransitions(BeamMoveLocal& L, const ledge::Entry& ref, const BeamMoveTypeIds& ids,
+                              BeamMoveCheckEnv& env);
+
 }  // namespace msm2::state
