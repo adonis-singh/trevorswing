@@ -757,6 +757,29 @@ it runs FollowController::Update with snap and dt 0.01, then the camera-system b
 Otherwise it writes the direction to component+0x234 and calls the reset 0x105f0e0. The host has the first
 case as `HostCamera::cut` (hook cam_cut; zip_wall's 8 restarts in dev/camera-set2 are these calls).
 
+The cut's camera-system blend (not ported; the host runs no cut):
+- Descriptor (0x80 bytes, init 0x2984ae0): +0x40 type 0, +0x48 direction, +0x54 blend time, +0x5c / +0x60 ease
+  shapes 0.2 / 0.2, +0x64 byte, +0x68, +0x6c distance limit (type 1), +0x70 flags (init bit 0). The cut sets
+  +0x48 = direction, +0x54 = time, flags |= 0x2180 (| 0x20 with r9b), 0x29873f0(desc, 1) sets bit 0 again, and
+  with cm+0x1270 a second 0x29873f0 call after time = 0. 0x35df670 sets bit 0 when bit 8 is set.
+- 0x2986790 (system 0x9efee10, layer, index, desc) pushes a blend node (pool param_1[1], stride 0x170) on top of
+  the layer's node: +0x148 from = a copy of the previous top node (its matrices +0xc / +0x4c, lens +0xcc..+0xf0,
+  +0xfc block), +0x150 to = the new camera's node, +0x158 elapsed 0, +0x15c duration = desc +0x54, +0x160 type,
+  +0x164 flags, +0x168 / +0x16c = desc +0x5c / +0x60 times 5. Before that the new camera's mover gets vf12
+  0x3344360(mover, previous camera, desc).
+- Blend update 0x2987f60(system, node, layer, parent): elapsed += node +0xf4 (dt); t = elapsed / duration clamped
+  to [0, 1] (1 when duration <= 1e-4); w = Ease 0x3114970(t, +0x168, +0x16c) (1, 1 by default). Flag 4: the from
+  matrix follows vf 0x98 / 0xa0 / 0x58 of the object node vf 0x10 returns; flag 0x20: its translation adds that
+  object's vf 0x88 vector (flag 0x40 becomes 0x20 once dt > 1e-4); flag 0x10000: from translation += dt * from
+  +0xdc. Then the node matrix = 0x311b520(from, to, w) (MatSlerp of the rotations with Sat(w), translation lerp by
+  w), or, when the forwards (+0x1c rows) are >= 3.04159 rad apart, a rotation by w * pi about an axis
+  (0x311c170) first; lens +0xcc..+0xf0 lerped by w, +0xfc by 0x2d40a60. At w = 1 the to node replaces the blend.
+- vf12 with the cut's flags (bit 0, bit 13, no look-at point): yaw +0x2cc / pitch +0x2d0 from the forward of the
+  system's current matrix 0x2985240(system, 0, 0, 1) in the mover basis +0x210 (|fwd.y| > 0.995 goes through the
+  up and a quaternion), +0x2d4 / +0x2d8 from the previous camera's component 0xc200760, mover reset vf 0xf0,
+  then rotation vf 0xb0 and the snapped position chain vf 0xb8(target, 0, 1, 1).
+- Open: the class of the node's vf 0x10 object (flag 0x20's vector), needed for the crawl Enter cut (r9b = 1).
+
 ### Collision query (CameraCollisionLine vf 0x58 0x334bcd0, port/camera/collision.cpp)
 
 CameraCollision_Update 0x3349f90 asks vf 0x60 0x334a440 (`CollisionQuery` in the port) for the target distance
