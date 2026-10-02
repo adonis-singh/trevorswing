@@ -64,9 +64,12 @@ def main() -> None:
         print("attachdb", x, y, z, r, q)
         assert q["query"] == q["brute"] and q["ordered"] == "1", q
 
-    # 3. mode switch: GTA -> MSM2 Jump -> (ported air CheckTransitions + TransitionSwing) -> Swing, then the
-    # release, reswing, swing jump, zip and landing, each with its clip
+    # 3. mode switch: GTA -> MSM2 Jump -> (ported air CheckTransitions + TransitionSwing) -> Swing, release and
+    # landing; then from the air swing, swing jump, zips and landing, each with its clip. The stick is camera-relative:
+    # gamecam 0 0 keeps every swing heading 200, off the hole in GTA's collision west of x 137 at y -851
+    # (rayhole2-20261002-023401).
     send("tp 170 -835 30.5 200", 60)
+    send("gamecam 0 0")
     frames(30)
     send("swing 1")
     send("log host_swing")
@@ -155,6 +158,7 @@ def main() -> None:
 
     # side view of the clip on the line
     send("tp 170 -835 30.5 200", 60)
+    send("gamecam 0 0")
     frames(30)
     send("pad ly=0.6 buttons=A")
     frames(3)
