@@ -23,6 +23,10 @@ hook cl_fill 2be2560
   pre  wind [[rcx+0xd0]+8] 0x1b8
   post wind [[@rcx+0xd0]+8] 0x1b8
   pre  siminst [[[[rcx+0xd0]]+0x40]] 0x300
+# the cloth config the setup 0x2bdc220 reads (model instance +0xd0: flags, two counts, the teleport distance) and the
+# .data mode word that halves or doubles its counts
+  pre  config [rdx+0xd0] 0x10
+  pre  gmode  img+0xc0b28e4 4
   pre  set [[[[rcx+0xd0]]+0x30]] 0x38
   pre  xf [[[[[rcx+0xd0]]+0x30]]+0x18] 10560
   post xf [[[[[@rcx+0xd0]]+0x30]]+0x18] 10560
