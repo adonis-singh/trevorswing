@@ -190,7 +190,7 @@ static_assert(sizeof(HatDraw) == 448);
 
 namespace DF {
 constexpr uint32_t AlphaTest = 1, Decal = 2, Tint0 = 4, Tint1 = 8, Cpv = 16, SpecParams = 64, Emissive = 128, EmissiveNight = 256, Tree = 512, TreeLod = 1024,
-                   Billboard = 2048, Terrain = 4096, Fur = 8192, FurMask = 16384;
+                   Billboard = 2048, Terrain = 4096, Fur = 8192, FurMask = 16384, EmissiveDecal = 32768;
 }
 namespace TM {
 constexpr uint32_t Bump = 1, SpecMap = 2, LookupBlend = 4, Lookup = 8, Uv1 = 16, Parallax = 32;
@@ -348,7 +348,7 @@ struct Renderer::Impl {
     VkDescriptorPool descPool = VK_NULL_HANDLE;
     VkDescriptorSet frameSet = VK_NULL_HANDLE, targetSet = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
-    VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE, pFogRays = VK_NULL_HANDLE,
+    VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pDecalEmissive = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE, pFogRays = VK_NULL_HANDLE,
                pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE,
                pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE, pCorona = VK_NULL_HANDLE, pPerlin = VK_NULL_HANDLE, pBloom = VK_NULL_HANDLE,
                pBloomAdd = VK_NULL_HANDLE, pHat = VK_NULL_HANDLE, pSkyDisc = VK_NULL_HANDLE, pGbufferTwoSided = VK_NULL_HANDLE,
@@ -445,7 +445,7 @@ struct Renderer::Impl {
 
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
-        for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pFogRays, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pCorona, pPerlin,
+        for (VkPipeline p : {pGbuffer, pDecal, pDecalEmissive, pLighting, pSky, pFog, pFogRays, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pCorona, pPerlin,
                              pBloom, pBloomAdd, pHat, pSkyDisc, pGbufferTwoSided, pBillboard, pBillboardShadow, pSsdoDownscale, pSsdo, pSsdoUpscale,
                              pTaa, pTaaResolve})
             vkDestroyPipeline(ctx.dev, p, nullptr);
@@ -471,12 +471,11 @@ struct Renderer::Impl {
     // Textures and parameters are the effect's own (see the deferred pixel shaders listed in gbuffer.frag): diffuse
     // (first terrain layer for terrain effects), bump, spec, tint palette; specularIntensityMult, specularFalloffMult,
     // specularFresnel, specMapIntMask, Bumpiness, emissiveMultiplier. Effects that write no albedo (shadow proxies,
-    // normal/spec/ambient/emissive-only decals), cables, distance maps and water are not drawn. Tree effects (cutout
+    // normal/spec/ambient-only decals), cables, distance maps and water are not drawn. Tree effects (cutout
     // bucket) clip in their own programs, not by gAlphaRefVec0.
     void classifyMaterials() {
         static const std::unordered_set<std::string> skip = {"trees_shadow_proxy", "decal_shadow_only", "decal_normal_only", "decal_spec_only",
-                                                             "decal_amb_only", "spec_decal", "decal_emissive_only", "decal_emissivenight_only",
-                                                             "distance_map", "cable"};
+                                                             "decal_amb_only", "spec_decal", "distance_map", "cable"};
         const uint32_t hDiffuse = joaat("diffusesampler"), hLayer0 = joaat("texturesampler_layer0"), hBump = joaat("bumpsampler"),
                        hSpec = joaat("specsampler"), hPalette = joaat("tintpalettesampler"), hSpecInt = joaat("specularintensitymult"),
                        hFalloff = joaat("specularfalloffmult"), hFresnel = joaat("specularfresnel"), hMask = joaat("specmapintmask"),
@@ -535,6 +534,7 @@ struct Renderer::Impl {
             else if (shader.starts_with("trees")) mi.flags |= shader.starts_with("trees_lod") ? DF::Tree | DF::TreeLod : DF::Tree;
             if (shader.starts_with("emissive") || shader.find("_emissive") != std::string::npos) mi.flags |= DF::Emissive;
             if (shader.find("emissivenight") != std::string::npos) mi.flags |= DF::EmissiveNight;
+            if (shader == "decal_emissive_only" || shader == "decal_emissivenight_only") mi.flags |= DF::EmissiveDecal;
             switch (ma.renderBucket) {
                 case 0: mi.cls = MatClass::Opaque; break;
                 case 3: mi.cls = MatClass::Opaque; mi.flags |= shader.starts_with("trees") ? 0 : DF::AlphaTest; break;
@@ -844,6 +844,10 @@ struct Renderer::Impl {
         over.alphaBlendOp = VK_BLEND_OP_ADD;
         over.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
         VkPipelineColorBlendAttachmentState none{};
+        // decal_emissive_only / decal_emissivenight_only blend state 0 (fxdb effect record): albedo rgb and GBuffer3 b
+        // (emissive) by source alpha, normal and specular untouched
+        VkPipelineColorBlendAttachmentState overEmissive = over;
+        overEmissive.colorWriteMask = VK_COLOR_COMPONENT_B_BIT;
         std::vector<VkFormat> gb(kGbufFormats, kGbufFormats + 4);
         // Rasterizer states of the fxdb effect records: none for the map effects (the default culls back faces), cull
         // none among the trees effects' records; trees are drawn two-sided (which record their deferred passes select
@@ -858,6 +862,8 @@ struct Renderer::Impl {
         PipeDesc dd{kGbufferVert, kGbufferFrag, sizeof(kGbufferVert), sizeof(kGbufferFrag), true, true, false, true, gb, {over, over, over, none}};
         dd.cullBack = true;
         pDecal = graphics(dd);
+        dd.blend = {over, none, none, overEmissive};
+        pDecalEmissive = graphics(dd);
         pLighting = graphics({kFullscreenVert, kLightingFrag, sizeof(kFullscreenVert), sizeof(kLightingFrag), false, false, false, false, {kHdr}, {opaque}});
         pSky = graphics({kSkyVert, kSkyFrag, sizeof(kSkyVert), sizeof(kSkyFrag), false, false, false, false, {kHdr}, {opaque}});
         // sky + 0x65c: colour src x dest alpha + dst, alpha src
@@ -1339,7 +1345,7 @@ struct Renderer::Impl {
             }
             return furOf[m];
         };
-        std::vector<VkDrawIndexedIndirectCommand> opaque, twoSided, billboard, decal;
+        std::vector<VkDrawIndexedIndirectCommand> opaque, twoSided, billboard, decal, emissiveDecal;
         std::vector<std::pair<float, VkDrawIndexedIndirectCommand>> alpha;  // drawn back to front after the decals
         std::vector<VkDrawIndexedIndirectCommand> shadow[kCascades], shadowBillboard[kCascades];
         auto visible = world.visibleEntities(cam.eye, lodScale);
@@ -1424,6 +1430,7 @@ struct Renderer::Impl {
                     if (drawView) {
                         if (mat.cls == MatClass::Alpha) alpha.push_back({dist, cmd});
                         else if (isBillboard) billboard.push_back(cmd);
+                        else if (mat.flags & DF::EmissiveDecal) emissiveDecal.push_back(cmd);
                         else (mat.cls == MatClass::Decal ? decal : (mat.flags & DF::Tree) ? twoSided : opaque).push_back(cmd);
                         tris += geo.indexCount / 3;
                     }
@@ -1480,7 +1487,8 @@ struct Renderer::Impl {
             allCmds.insert(allCmds.end(), l.begin(), l.end());
             return first;
         };
-        size_t opaqueFirst = put(opaque), twoSidedFirst = put(twoSided), billboardFirst = put(billboard), decalFirst = put(decal);
+        size_t opaqueFirst = put(opaque), twoSidedFirst = put(twoSided), billboardFirst = put(billboard), decalFirst = put(decal),
+               emissiveDecalFirst = put(emissiveDecal);
         size_t shadowFirst[kCascades], shadowBillboardFirst[kCascades];
         for (int i = 0; i < kCascades; i++) shadowFirst[i] = put(shadow[i]), shadowBillboardFirst[i] = put(shadowBillboard[i]);
         vk::Buffer cmdBuf = ctx.buffer(std::max<size_t>(cmdSize, allCmds.size() * cmdSize), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
@@ -1734,6 +1742,8 @@ struct Renderer::Impl {
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pDecal);
             drawList(decalFirst, decal);
             drawDyn(dynDecal);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pDecalEmissive);
+            drawList(emissiveDecalFirst, emissiveDecal);
             vkCmdEndRendering(cb);
 
             // shadow resolve into GBuffer2.a

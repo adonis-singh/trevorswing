@@ -25,6 +25,7 @@ const uint DF_BILLBOARD = 2048u;  // trees_lod2: billboard.vert, PS_PropFoliageD
 const uint DF_TERRAIN = 4096u;    // terrain_cb_w_4lyr*: gbuffer.frag terrain()
 const uint DF_FUR = 8192u;        // grass_fur*: one draw per shell layer, gbuffer.frag fur()
 const uint DF_FUR_MASK = 16384u;  // grass_fur_mask: fur strength from furMaskSampler, albedo times diffuseHfSampler
+const uint DF_EMISSIVE_DECAL = 32768u;  // decal_emissive_only, decal_emissivenight_only: pDecalEmissive
 const uint NO_TEX = 0xFFFFFFFFu;
 
 // Per terrain material of the frame. Must match struct TerrainData in engine/src/render/renderer.cpp.

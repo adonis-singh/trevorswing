@@ -1,7 +1,8 @@
 #version 460
 #extension GL_EXT_nonuniform_qualifier : require
 // G-buffer fragment shader, ported from GTA V Enhanced PS_DeferredTextured* (fxdb containers 03727 default,
-// 04580 normal_spec, 03969 normal, 05315 spec, 06580 decal, 05766 emissive, 05995 emissivenight). Layout:
+// 04580 normal_spec, 03969 normal, 05315 spec, 06580 decal, 05766 emissive, 05995 emissivenight, 06836
+// decal_emissive_only, 06872 decal_emissivenight_only). Layout:
 //   gb0 rgb albedo as sampled (gamma space; the lighting pass squares it), a decal alpha
 //   gb1 rgb world normal * 0.5 + 0.5
 //   gb2 r sqrt(specular intensity), g sqrt(specular exponent / 512), b fresnel, a shadow (1; cascades not yet)
@@ -155,6 +156,19 @@ void main() {
         return;
     }
     vec4 diffuse = d.diffuse != NO_TEX ? tex(d.diffuse) : vec4(1);
+    // PS_DeferredTextured of decal_emissive_only (06836) and decal_emissivenight_only (06872, alpha and emissive times
+    // the night switch); the pipeline keeps only gb0.rgb and gb3.b
+    if ((d.flags & DF_EMISSIVE_DECAL) != 0u) {
+        float night = (d.flags & DF_EMISSIVE_NIGHT) != 0u ? G.globalScalars2.y : 1.0;
+        float a = diffuse.a * vCol.a * G.globalScalars.x * night;
+        float wet = G.globalScalars.z * vCol.r * (1.0 - G.globalScalars2.z) * G.gDynamicBakesAndWetness.z;
+        gb0 = vec4((1.0 - wet * 0.5) * diffuse.rgb, a);
+        gb1 = vec4(0.0);
+        gb2 = vec4(sqrt(wet * 0.5), sqrt(wet * 0.48828125), 0.0, 0.0);
+        float lum = dot(diffuse.rgb, vec3(0.2125000059604644775390625, 0.7153999805450439453125, 0.07209999859333038330078125));
+        gb3 = vec4(0.0, 0.0, clamp(vCol.b * 0.0625 * diffuse.a * d.specMask.w * G.globalScalars.w * night * lum, 0.0, 1.0), a);
+        return;
+    }
     if ((d.flags & DF_ALPHA_TEST) != 0u && diffuse.a * G.globalScalars.x <= d.alphaRef) discard;  // gAlphaRefVec0.x
     vec3 albedo = (d.flags & DF_CPV) != 0u ? vCol.rgb : diffuse.rgb * vTint;
     if ((d.flags & DF_BILLBOARD) != 0u) {
