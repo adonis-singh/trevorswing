@@ -298,3 +298,17 @@ entries, frame times at the ends/whole frames/outside, mover loops >= 1 frame (o
 214/216. mul_ps -> add_ps at the first/middle/last site: 0x1d26050 117/4957/133 of 5000, 0x22d3db0 5/10/32.
 Independent random start/end/step (inverted or tiny loops) made 300 cases take minutes, the time in the translated
 0x22d3db0 (not examined further); the generator now draws loops as GTA's records hold them.
+
+## Compose skeleton commands 0x22d6c00 / 0x22d5b90 (10-02 02:15)
+
+Records from their emitters 0x22da850 / 0x22dd4c0 (ctx +0xfa8 = the skeleton object S, +0xfa0 = the frame layout; +0
+is a frame slot, u32 ctx[+0xa20 + 4*ctx[+0xb30]], which the runner resolves to the frame pointer):
+toSkeleton 0x22d6c00: +8 map (S+0xb0, +0x30), +0x10 hierarchy S+0x88, +0x18 default locals S+0x58, +0x20 matrices
+S+0x60, +0x28 bones S+0xe6, +0x30 hierarchy entries S+0xe8, +0x38 u8 0, +0x40 u8 the emitter's flag. Locals from the
+defaults unless +0x40, frame DOFs blended in on valid lanes (map: translation, rotation, scale counts), objects
+(after the locals) = local * parent object per {bone, parent} pair unless +0x38.
+fromMatrices 0x22d5b90: +8 map, +0x10 parents S+0x80 (u16 per bone), +0x18 matrices S+0x60, +0x20 bones, +0x28 u8 the
+emitter's flag (skip the local recompute), +0x30 u8 1 (keep the frame; 0 invalidates +0x70 bytes). Locals of bones
+bones-1..1 from object and parent object, then the map's DOFs out of the locals.
+compose_oracle: random bones (1-150), maps, hierarchies and parents: 20,000 cases each, 0 mismatches; mul_ps ->
+add_ps at the first/middle/last site: 0x22d6c00 1899/1256/1412 of 2000, 0x22d5b90 1490/685/1566.
