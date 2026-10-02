@@ -206,7 +206,7 @@ class Instance {
   std::unique_ptr<Inst> root_;
   uint64_t steppedIn_ = 0;  // a sub-network: the top-level update that last updated it
 
-  void step(float dt, float w);
+  void step(float dt, float w, bool leaving);
   friend struct Eval;
 };
 

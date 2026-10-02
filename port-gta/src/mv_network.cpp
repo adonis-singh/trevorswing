@@ -360,7 +360,9 @@ static bool g_settled = false;  // the last top-level update was settle(): the n
 struct Eval {
   Instance& I;
   const Network& net;
-  bool leaving = false;  // updating a state that a transition is leaving: its parameter inputs are not applied
+  // Updating a state that a transition is leaving: its parameter inputs are not applied. It holds into sub-networks
+  // (onfootaiming in pedmotion's 09a5b381 starts no e292ccf1 -> 9b3c998d at sync_strafe_armed 5332).
+  bool leaving = false;
 
   std::unique_ptr<Instance::Inst> make(int gid, Instance::Inst* state, Instance::Inst* inlined) {
     const Node& n = net.nodes[gid];
@@ -715,7 +717,7 @@ struct Eval {
             fail(m);
           }
           in.sub->steppedIn_ = g_update;
-          in.sub->step(dt, w);
+          in.sub->step(dt, w, leaving);
         }
         return;
       default:
@@ -860,23 +862,28 @@ struct Eval {
     endCollect(s);
   }
 
-  // A state whose root node is an inlined state machine.
-  bool inlinedRoot(const Instance::Inst& state) const {
+  // The inlined state machines from a state's root node down its fallbacks.
+  int inlinedChain(const Instance::Inst& state) const {
     const Node& st = net.nodes[state.node];
-    return st.type == NodeType::State && net.nodes[st.child].type == NodeType::InlinedStateMachine;
+    if (st.type != NodeType::State) return 0;
+    int k = 0;
+    for (int c = st.child; c >= 0 && net.nodes[c].type == NodeType::InlinedStateMachine; c = net.nodes[c].fallback) k++;
+    return k;
   }
 
   // Transition blend k: child 0 is the blend of layers 0..k-1, child 1 the state of layer k (0x1fc3a10 sets split).
-  // A direct child that is a state whose root is an inlined machine counts twice (GTA's weights: walk a9696a25 as the
-  // old side at sync_terrain 5812 and sync_turns 7555, as the new side at sync_terrain 5934; both sides of
-  // 279eb820->2ff5e9c0 at sync_sprint_stop 2094). Inside child 0 of k > 1 it counts once (a9696a25 at sync_terrain
-  // 5944). An inner layer whose transition has finished leaves the layers below it out, and child 0 then counts as
-  // direct (walk 83504c9c twice and runtowalk absent at gate_terrain 3291). The crmt cause is not located.
+  // A direct child that is a state counts once more for each inlined machine from its root down the fallbacks (GTA's
+  // weights: twice for walk a9696a25 as the old side at sync_terrain 5812 and sync_turns 7555, as the new side at
+  // sync_terrain 5934, and both sides of 279eb820->2ff5e9c0 at sync_sprint_stop 2094, each an inlined root over a
+  // BlendN; three times for pedmotion's 09a5b381, inlined 12f70601 over inlined 93c04fb5, at sync_strafe_armed 5326).
+  // Inside child 0 of k > 1 it counts once (a9696a25 at sync_terrain 5944). An inner layer whose transition has
+  // finished leaves the layers below it out, and child 0 then counts as direct (walk 83504c9c twice and runtowalk
+  // absent at gate_terrain 3291). The crmt cause is not located.
   void transitionSync(Instance::Inst& sm, size_t k) {
     Synchronizer& s = *sm.layers[k].sync;
     float ck = sm.layers[k].tPrev;
     beginCollect(s);
-    auto dbl = [&](size_t i) { return inlinedRoot(*sm.layers[i].state) ? 2.f : 1.f; };
+    auto dbl = [&](size_t i) { return float(1 + inlinedChain(*sm.layers[i].state)); };
     size_t first = 0;
     for (size_t j = k - 1; j > 0; j--)
       if (sm.layers[j].t >= 1.f) {
@@ -1385,7 +1392,7 @@ struct Eval {
       std::fprintf(stderr, "sync %p first=%d total=%g avg=%g\n", (void*)&s, firstEver, total, total > 0 ? sum / total : 0);
       for (size_t i = 0; i < N; i++) {
         auto& T = s.targets[i];
-        std::fprintf(stderr, "  %08x ph=%.5f adv=%.4f w=%.3f new=%d fresh=%d imm=%d frac=%g whole=%g min=%g max=%g node=%d dur=%.4f map",
+        std::fprintf(stderr, "  %08x ph=%.7f adv=%.7f w=%.5f new=%d fresh=%d imm=%d frac=%g whole=%g min=%g max=%g node=%d dur=%.4f map",
                      T.clip->clip.name, T.clip->time / T.clip->duration, T.clip->advance, wt[i], T.isNew, T.fresh, T.immutable,
                      frac[i], whole[i], T.min, T.max, T.clip->node, T.clip->duration);
         for (auto& [a, b] : T.map) std::fprintf(stderr, " %.3f:%.3f", a, b);
@@ -1532,20 +1539,20 @@ void Instance::setNetwork(uint32_t id, Instance* sub) { networks_[id] = sub; }
 
 void Instance::update(float dt) {
   ++g_update;
-  step(dt, 1.f);
+  step(dt, 1.f, false);
   g_settled = false;
 }
 
 void Instance::settle() {
   ++g_update;
-  step(0.f, 1.f);
+  step(0.f, 1.f, false);
   g_settled = true;
 }
 
-void Instance::step(float dt, float w) {
+void Instance::step(float dt, float w, bool leaving) {
   prevOutBools_ = outBools_;
   if (!g_settled) outFloats_.clear(), outBools_.clear();
-  Eval e{*this, net_};
+  Eval e{*this, net_, leaving};
   e.update(*root_, dt, w);
   triggers_ = 0;
   forced_.clear();
