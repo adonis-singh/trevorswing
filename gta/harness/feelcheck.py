@@ -4,10 +4,13 @@ On traversal frames a clip plays (anim_playing, read on frame + 1: it reports on
 least 90% and the root bone turns at most 60 deg per frame; a fall line (voice *FALL* while speech_any or pain) starts
 only in a fall (host_fall: the host's fall-task flag the voice uses, bc9d8faa; or GTA's own) and is not playing once
 Trevor is on the ground. From the user's 13:05 rule: for LANDING_S after a hand-back GTA's ped neither falls nor
-ragdolls and its root bone stays upright; and the camera's offset from Trevor and its view direction change per second
-no faster than MSM2's camera in that state on the test set (camlimits.py), on traversal frames and for LANDING_S after
-a hand-back (held to the handing-back state); on a frame where the state changes or hands back, no faster than the
-larger limit of the two states (no cut; GTA's side of a hand-back is a landing).
+ragdolls and its root bone stays upright; and the camera's offset from Trevor and its view direction change per frame
+no more than MSM2's camera in that state on the test set (camlimits.py), on traversal frames and for LANDING_S after
+a hand-back (held to the handing-back state), and on a frame where the state changes or hands back, no more than the
+larger limit of the two states (GTA's side of a hand-back is a landing). No cut at a hand-over or hand-back: there the
+camera's position changes its motion (cut_excess) no more than MSM2's 99th percentile in the states on either side
+(MSM2 has no camera hand-over, and its maxima include its own snaps: 2.5 m into JumpLand off a wingsuit, demo30's
+hand-back cuts 1.3-2.0 m).
 """
 import csv
 import json
@@ -20,7 +23,7 @@ ROOT_STEP_MAX = 60.0
 LANDING_S = 2.0
 UPRIGHT_MIN = 0.5  # root bone z axis . world up; crouch landing >= 0.85, lying after it <= 0.1 (demo30 4124: -0.13)
 CAM_LIMITS = Path(__file__).resolve().parents[2] / "data/gta/cam_limits.json"
-# host states that are a family of MSM2 states, held to the family's largest camera rates
+# host states that are a family of MSM2 states, held to the family's largest camera steps
 MSM2_FAMILY = {"wall_run": ("HeroStateWallRun", "HeroStateWallCrawlToWallRun"),
                "wall_crawl": ("HeroStateWallCrawl", "HeroStateWallRunToWallCrawl"),
                "point_launch": ("HeroStateZipToPointLaunch",), "air_trick": ("HeroStateAirTrick",)}
@@ -52,8 +55,8 @@ def load(log: Path, f0: int = 0) -> tuple[dict[int, dict], dict[int, Mat]]:
 
 
 def camera_limits() -> dict[str, tuple[float, float]]:
-    """Host state -> (offset m/s, view deg/s), the largest of its MSM2 states in cam_limits.json; "gta" after a
-    hand-back is a landing (HeroStateJumpLand*)."""
+    """Host state -> (offset m, view deg per frame, cut excess m), the largest of its MSM2 states in cam_limits.json;
+    "gta" after a hand-back is a landing (HeroStateJumpLand*)."""
     from sbs_diff import HOST_STATE  # sbs_diff imports sbs_host, which imports this module
     msm2 = json.loads(CAM_LIMITS.read_text())["states"]
     out = {}
@@ -61,7 +64,8 @@ def camera_limits() -> dict[str, tuple[float, float]]:
         family = MSM2_FAMILY.get(host, ("HeroStateJumpLand",) if host == "gta" else ())
         hits = [v for s, v in msm2.items() if s == HOST_STATE.get(host) or s.startswith(family or ("\0",))]
         if hits:
-            out[host] = (max(v["offset_mps"][0] for v in hits), max(v["view_dps"][0] for v in hits))
+            out[host] = (max(v["offset_m"][0] for v in hits), max(v["view_deg"][0] for v in hits),
+                         max(v["cut_p99_m"] for v in hits))
     return out
 
 
@@ -74,13 +78,20 @@ def camera_pose(rows: dict[int, dict], n: int) -> tuple[list[float], tuple[float
     return [float(r[f"{k}_{a}"]) for a in "xyz"], (-math.sin(rz) * math.cos(rx), math.cos(rz) * math.cos(rx), math.sin(rx))
 
 
-def camera_rates(rows: dict[int, dict], s: int) -> tuple[float, float]:
-    """From row s - 1 to s: the change of the camera's offset from the ped (m/s) and of its view (deg/s)."""
+def cut_excess(eye: list[list[float]], ped: list[list[float]]) -> float:
+    """Over three frames: how much more the camera's position changes its motion than the hero's does (m). Near 0 when
+    the camera follows (a landing stops both), large when it jumps while the hero moves on."""
+    acc = lambda p: math.dist([b - a for a, b in zip(p[0], p[1])], [b - a for a, b in zip(p[1], p[2])])  # noqa: E731
+    return acc(eye) - acc(ped)
+
+
+def camera_steps(rows: dict[int, dict], s: int) -> tuple[float, float]:
+    """From row s - 1 to s: the change of the camera's offset from the ped (m) and of its view (deg). Per frame, as the
+    user's rule: a collision pull-in is one frame at any frame rate (MSM2 runs ~38 fps, GTA 60)."""
     (ea, fa), (eb, fb) = camera_pose(rows, s - 1), camera_pose(rows, s)
     off = [eb[i] - float(rows[s][k]) - ea[i] + float(rows[s - 1][k]) for i, k in enumerate("xyz")]
     ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(fa, fb))))))
-    dt = float(rows[s]["host_dt" if rows[s]["host"] != "gta" else "dt"])  # host rows step with MSM2's frame clock
-    return math.hypot(*off) / dt, ang / dt
+    return math.hypot(*off), ang
 
 
 def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int]) -> dict:
@@ -116,10 +127,22 @@ def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int]) -> di
     over = []
     for s, hs in held.items():
         if hs <= limits.keys() and s + 1 in rows:
-            pos, ang = camera_rates(rows, s)
+            pos, ang = camera_steps(rows, s)
             lim = max(limits[h][0] for h in hs), max(limits[h][1] for h in hs)
             if pos > lim[0] or ang > lim[1]:
                 over.append([s, "/".join(sorted(hs)), round(pos, 1), round(ang), round(lim[0], 1), round(lim[1])])
+    for s in frames:
+        if s - 2 not in rows or s + 2 not in rows or (rows[s]["host"] == "gta") == (rows[s - 1]["host"] == "gta"):
+            continue
+        hs = {rows[s - 1]["host"], rows[s]["host"]} - ({"gta"} if rows[s - 1]["host"] == "gta" else set())
+        if not hs <= limits.keys():
+            continue
+        lim = max(limits[h][2] for h in hs)
+        for g in (s, s + 1):
+            eye = [camera_pose(rows, n)[0] for n in (g - 2, g - 1, g)]
+            ped = [[float(rows[n][k]) for k in "xyz"] for n in (g - 2, g - 1, g)]
+            if (x := cut_excess(eye, ped)) > lim:
+                over.append([g, "cut " + ">".join((rows[s - 1]["host"], rows[s]["host"])), round(x, 2), round(lim, 2)])
     c = {"anim_playing": f"{playing}/{len(trav)}", "root_step_max": [round(worst[0], 1), worst[1]],
          "fall_line_starts_outside_fall": bad_start, "fall_line_on_ground": landed[:1] + landed[-1:],
          "landing_falls": landing, "landing_window_short": short,

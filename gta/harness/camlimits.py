@@ -1,9 +1,10 @@
-"""Per MSM2 hero state, the largest change per second of the camera's offset from the hero (m/s) and of its view
-direction (deg/s) on the test set's recordings: the limits feelcheck's camera check holds the host to (user 10-02
-13:05: no camera step larger than MSM2's own for that state). The camera is the hero's FollowCameraMover eye
+"""Per MSM2 hero state, the largest per-frame change of the camera's offset from the hero (m) and of its view
+direction (deg) on the test set's recordings: the limits feelcheck's camera check holds the host to (user 10-02
+13:05: no camera step larger than MSM2's own for that state), and the 99th percentile of feelcheck.cut_excess per
+state, the limit at a hand-over or hand-back (no cut). The camera is the hero's FollowCameraMover eye
 (mover_frame_b post 'cam', camera.spec), the hero position and state are sidebyside.py's export.
 
-  camlimits.py                       every session in tests/testset.txt -> data/gta/cam_limits.json
+  camlimits.py <test set dir>        every session in tests/testset.txt -> data/gta/cam_limits.json
   camlimits.py one <session> <out>   one recording's per-frame camera (run through tools/heavy.sh)
 """
 import csv
@@ -16,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+import feelcheck
 import sbs_host
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,8 +47,9 @@ def one(sdir: Path, out: Path) -> None:
             f.write(f"{fr},{dt[fr]:.6f}," + ",".join(f"{x:.5f}" for x in (*m[3, :3], *fwd)) + "\n")
 
 
-def session_rates(sdir: Path) -> list[tuple[str, int, float, float]]:
-    """(state, frame, offset m/s, view deg/s) for each script frame whose camera and the one before it are known."""
+def session_steps(sdir: Path) -> list[tuple[str, int, float, float, float | None]]:
+    """(state, frame, offset step m, view step deg, feelcheck.cut_excess or None) for each script frame whose camera and
+    the one before it are known (the excess needs the two before)."""
     export, s0 = sbs_host.msm2_export(sdir)
     camf = sbs_host.SCRATCH / f"{export.stem.removesuffix('_game')}_camlimits.csv"
     if not camf.exists():
@@ -61,24 +64,32 @@ def session_rates(sdir: Path) -> list[tuple[str, int, float, float]]:
         off = [float(b[e]) - float(hb[p]) - (float(a[e]) - float(ha[p])) for e, p in zip("ex ey ez".split(), "px py pz".split())]
         fa, fb = [float(a[k]) for k in ("fx", "fy", "fz")], [float(b[k]) for k in ("fx", "fy", "fz")]
         ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(fa, fb))))))
-        dt = float(b["dt"])
-        out.append((hb["state"], f - s0, math.hypot(*off) / dt, ang / dt))
+        cut = None
+        if f - 2 in cam and f - 2 in hero:
+            eye = [[float(cam[g][k]) for k in ("ex", "ey", "ez")] for g in (f - 2, f - 1, f)]
+            ped = [[float(hero[g][k]) for k in ("px", "py", "pz")] for g in (f - 2, f - 1, f)]
+            cut = feelcheck.cut_excess(eye, ped)
+        out.append((hb["state"], f - s0, math.hypot(*off), ang, cut))
     return out
 
 
-def main() -> None:
+def main(testset: Path) -> None:
     sessions = [l.strip() for l in open(ROOT / "tests/testset.txt") if l.strip() and not l.startswith("#")]
-    testset = (ROOT / "data/recordings/testset").resolve().name
     limits: dict[str, dict] = {}
+    cuts: dict[str, list[float]] = {}
     for name in sessions:
-        for state, f, pos, ang in session_rates(ROOT / "data/recordings" / name):
-            lim = limits.setdefault(state, {"offset_mps": [0.0, None, 0], "view_dps": [0.0, None, 0], "frames": 0})
+        for state, f, pos, ang, cut in session_steps(testset / name.removeprefix("testset/")):
+            lim = limits.setdefault(state, {"offset_m": [0.0, None, 0], "view_deg": [0.0, None, 0], "frames": 0})
             lim["frames"] += 1
-            for k, v in (("offset_mps", pos), ("view_dps", ang)):
+            for k, v in (("offset_m", pos), ("view_deg", ang)):
                 if v > lim[k][0]:
                     lim[k] = [round(v, 3), name, f]
+            if cut is not None:
+                cuts.setdefault(state, []).append(cut)
         print(name, flush=True)
-    OUT.write_text(json.dumps({"testset": testset, "states": limits}, indent=1) + "\n")
+    for state, c in cuts.items():
+        limits[state]["cut_p99_m"] = round(float(np.percentile(c, 99)), 3)
+    OUT.write_text(json.dumps({"testset": testset.resolve().name, "states": limits}, indent=1) + "\n")
     print(f"wrote {OUT}: {len(limits)} states")
 
 
@@ -86,4 +97,4 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["one"]:
         one(Path(sys.argv[2]), Path(sys.argv[3]))
     else:
-        main()
+        main(Path(sys.argv[1]))
