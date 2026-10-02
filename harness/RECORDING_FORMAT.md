@@ -31,7 +31,7 @@ tail (the file is flushed after every FRAME record, so a recording still being w
 | u16 | number of dumps |
 | per dump: u16 | dump id (unique across all hooks in the process) |
 | u8 | phase: 0 pre (at entry), 1 post (at return) |
-| u8 | kind: 0 memory range, 1 full register context |
+| u8 | kind: 0 memory range, 1 full register context, 2 listed registers |
 | u32 | size in bytes |
 | str | label |
 | str | address expression as written in the spec (empty for `regs`) |
@@ -90,6 +90,9 @@ A register dump (kind 1) is 400 bytes, the context at that phase:
 256), `rflags` (u64, offset 384), 8 bytes padding. For a post dump, `rax`/`xmm0` hold the return
 value; `rsp` is the value after return. Post expressions can use `@reg` to address memory through the
 entry value of a register (e.g. `@rcx+0x404`).
+
+A listed-register dump (kind 2, spec expression `reg:rcx,rdx,xmm1`) is the listed registers' values in list
+order at that phase, 8 bytes per general register and 16 per xmm register; its address field is 0.
 
 ### 4 PAD: one per frame tick, after that frame's FRAME record
 

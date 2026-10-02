@@ -29,20 +29,27 @@ def hero_calls(rec):
     hook = {h.id: h.name for h in rec.hooks.values()}
     label = {d.id: d.label for h in rec.hooks.values() for d in h.dumps}
     dumps = [(c, hook[c.hook], {label[d.id]: d.data for d in c.dumps}) for c in rec.calls if hook[c.hook] in HOOKS]
-    hero = {R.regs(d["regs"])["rcx"] for _, h, d in dumps
+    hero = {struct.unpack("<Q", d["args"])[0] for _, h, d in dumps
             if h == "ak_register_obj" and d["name"].split(b"\0")[0] == b"Spider-Man"}
     assert hero, "no RegisterGameObj 'Spider-Man' in the recording"
     out = []
     for c, h, d in dumps:
-        r = R.regs(d["regs"])
-        if h == "ak_post_event" and r["rdx"] in hero:
-            out.append((c, "post", r["rdx"], [r["rcx"] & 0xffffffff], None))
-        elif h == "ak_set_switch" and r["r8"] in hero:
-            out.append((c, "switch", r["r8"], [r["rcx"] & 0xffffffff, r["rdx"] & 0xffffffff], None))
+        a = d["args"]
+        if h == "ak_post_event":
+            event, obj = struct.unpack("<QQ", a)
+            if obj in hero:
+                out.append((c, "post", obj, [event & 0xffffffff], None))
+        elif h == "ak_set_switch":
+            group, state, obj = struct.unpack("<QQQ", a)
+            if obj in hero:
+                out.append((c, "switch", obj, [group & 0xffffffff, state & 0xffffffff], None))
         elif h == "ak_set_state":
-            out.append((c, "state", None, [r["rcx"] & 0xffffffff, r["rdx"] & 0xffffffff], None))
-        elif h == "ak_set_rtpc" and r["r8"] in hero:
-            out.append((c, "rtpc", r["r8"], [r["rcx"] & 0xffffffff], struct.unpack_from("<f", r["xmm"][1])[0]))
+            group, state = struct.unpack("<QQ", a)
+            out.append((c, "state", None, [group & 0xffffffff, state & 0xffffffff], None))
+        elif h == "ak_set_rtpc":
+            rtpc, value, obj = struct.unpack("<Qf12xQ", a)
+            if obj in hero:
+                out.append((c, "rtpc", obj, [rtpc & 0xffffffff], value))
     return out
 
 

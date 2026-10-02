@@ -40,6 +40,8 @@ must treat the hooks of one address as one group.
       post regs                      full register context at return
       pre  <label> <expr> <size>     <size> bytes at <expr> at entry
       post <label> <expr> <size>     <size> bytes at <expr> at return
+      pre  <label> reg:<r>,<r>.. <size>  the listed registers' values (rcx 8 bytes, xmm1 16; size = their sum),
+                                     e.g. arguments: `pre args reg:rcx,rdx,r8 24`; also as post
       dt   <expr> <size>             (frame hooks only) dt bytes for the FRAME record
       max_calls_per_frame <n>        record only the first n calls per frame (1..65535), for
                                      high-frequency hooks such as leaf math functions

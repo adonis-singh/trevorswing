@@ -155,6 +155,14 @@ void rec_call(const Hook& h, uint8_t phase, uint64_t seq, const Ctx& cur, const 
                 put_bytes(&cur, sizeof(Ctx));
                 continue;
             }
+            if (d.kind == 2) {
+                put((uint8_t)1);
+                put((uint8_t)2);
+                put(d.size);
+                put((uint64_t)0);
+                for (auto& r : d.regs) put_bytes((const uint8_t*)&cur + r.first, r.second);
+                continue;
+            }
             uint64_t a = 0;
             bool ok = eval_expr(*d.expr, cur, entry, &a) && readable(a, d.size);
             put((uint8_t)ok);

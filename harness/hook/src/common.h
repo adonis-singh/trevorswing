@@ -26,10 +26,11 @@ struct Term;  // parsed address expression
 struct Dump {
     uint16_t id;
     uint8_t phase;  // 0 pre, 1 post
-    uint8_t kind;   // 0 memory range, 1 full register context
+    uint8_t kind;   // 0 memory range, 1 full register context, 2 listed registers
     uint32_t size;
     std::string label, expr_text;
     std::vector<Term>* expr;
+    std::vector<std::pair<uint16_t, uint8_t>> regs;  // kind 2: (offset in Ctx, bytes) per listed register
 };
 
 struct Hook {

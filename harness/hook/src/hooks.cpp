@@ -80,6 +80,25 @@ struct Parser {
     }
 };
 
+// "reg:rcx,rdx,xmm1": (offset in Ctx, bytes) per register, gprs 8 bytes and xmms 16, written in list order.
+static std::vector<std::pair<uint16_t, uint8_t>> parse_reg_list(const std::string& text) {
+    std::vector<std::pair<uint16_t, uint8_t>> out;
+    std::istringstream ss(text.substr(4));
+    for (std::string id; std::getline(ss, id, ',');) {
+        int r = -1;
+        for (int i = 0; i < 16; i++)
+            if (id == kRegs[i]) r = i;
+        if (r >= 0) {
+            out.push_back({(uint16_t)(offsetof(Ctx, gpr) + 8 * r), 8});
+        } else if (id.size() > 3 && id.compare(0, 3, "xmm") == 0 && atoi(id.c_str() + 3) < 16) {
+            out.push_back({(uint16_t)(offsetof(Ctx, xmm) + 16 * atoi(id.c_str() + 3)), 16});
+        } else {
+            fatal("bad register list '%s': unknown register %s", text.c_str(), id.c_str());
+        }
+    }
+    return out;
+}
+
 static std::vector<Term>* parse_expr(const std::string& text) {
     auto* out = new std::vector<Term>;
     Parser p{text.c_str(), text};
@@ -409,7 +428,16 @@ int load_spec(const std::string& path) {
                 d.label = tok[0];
                 d.size = (uint32_t)strtoul(tok.back().c_str(), nullptr, 0);
                 for (size_t i = 1; i + 1 < tok.size(); i++) d.expr_text += (i > 1 ? " " : "") + tok[i];
-                d.expr = parse_expr(d.expr_text);
+                if (d.expr_text.compare(0, 4, "reg:") == 0) {
+                    d.kind = 2;
+                    d.regs = parse_reg_list(d.expr_text);
+                    uint32_t total = 0;
+                    for (auto& r : d.regs) total += r.second;
+                    if (w == "dt" || total != d.size)
+                        fatal("%s:%d: register list is %u bytes, size says %u", path.c_str(), lineno, total, d.size);
+                } else {
+                    d.expr = parse_expr(d.expr_text);
+                }
                 if (w == "dt") {
                     if (!h->frame || d.size > 64) fatal("%s:%d: dt needs a frame hook and size <= 64", path.c_str(), lineno);
                     h->dt_dump = (int)h->dumps.size();
