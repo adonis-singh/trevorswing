@@ -247,3 +247,11 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   three-point curve (which does not read them), the max order inside the four-point curve (only inf - inf reaches
   it, giving the default NaN either way), the 1e-15 limit (below it r is 0 in both branches), and the ray
   velocity's x order (a NaN x makes every component NaN and the re-entry drops the direction).
+- Hosted (gta/plugin/src/msm2host/wallrun_animto.{h,cpp}, HostWallRunAnimTo over WallRunAnimToHost, which
+  HostWallRun's Impl implements; dispatch patch to swing-host). The first host run never reached it: the jump hunt
+  never held because the probe's clearance was never measured (clearFirst and clearPending stay 0 without the
+  macro-state activation 0xf53560, so clearRaw is 0 and the hunt's side rays sit on ray 0). With wp::macro_enter
+  from HostWallRun::enter, and ToLedge / Idle / AnimTo on 0xf56fe0's default basis (all three are wall-macro
+  states, none a basis component), wallrun_host's 49 earlier outputs are unchanged and the new storey run (face
+  1.5 m out from 12 m) enters AnimToWallRun on frame 19 (Wall_Run_Out_2m, 18 frames), re-enters the wall run at
+  (0, 12.35, -2.00) and runs up to 29.5 m: 57/57.

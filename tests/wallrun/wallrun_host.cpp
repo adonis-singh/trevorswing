@@ -11,7 +11,9 @@
 // the top, whose front edge is the ledge: the wall run's ToLedge exit (probe contour 2) climbs it in
 // HeroStateWallRunToLedge, on the hero graph's ToLedge clip, until the exit to JumpOverLedge. A fifth run crawls up
 // the face: the crawl's TransitionWallRun (flags 0x200) asks for HeroStateWallCrawlToWallRun, the probe runs on
-// that state's basis, and its vf22 re-enters the wall run.
+// that state's basis, and its vf22 re-enters the wall run. A sixth run goes up the face under an upper storey that
+// stands 1.5 m out from 12 m up: the probe's jump hunt finds the storey's face and HeroStateWallRunAnimToWallRun
+// (TransitionAnimToWallRun) takes the hero out onto it, back into the wall run.
 // Usage: wallrun_host <tuning .tswr5> <buttons .tbc> <box ledge .tslp> <overhang ledge .tslp> <hero graph dir>
 //        (the ledge files from tests/wallrun/gen_box_ledge.py, the graph from data/anim/graph)
 #include <stdexcept>
@@ -186,6 +188,14 @@ struct Run {
   // Loop clip 0x3397cc6a frames, and those whose layer 0 rate is not clamp(mover speed / the clip's root speed,
   // 0.15, 1.15) (0x1420730).
   int loopFrames = 0, loopRateOff = 0;
+  // HeroStateWallRunAnimToWallRun: first frame, frames in it, the clip it requested, whether it re-entered the
+  // wall run; the hero's position when it left.
+  int animToFrame = -1, animToFrames = 0;
+  uint32_t animToClip = 0;
+  bool animToReentered = false;
+  Vec3 animToExit{};
+  int huntOk = 0;  // frames with the probe's jump hunt ok
+  float clearMax = 0;  // the probe's clearance from the wall (clearRaw), largest over the run
 };
 
 // The pad over one flight, in frames from the wall run's start: A pressed at pressA (> 0), the stick pulled back
@@ -248,7 +258,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
 
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), kCamera, &tm, &input, &ih, &lh};
     bool moving = false;
-    const bool wasJumping = wr.jumping(), wasIdle = wr.idle();
+    const bool wasJumping = wr.jumping(), wasIdle = wr.idle(), wasAnimTo = wr.animToWallRun();
     if (!wr.active()) {
       if (r.exitFrame < 0 && wr.request(0x100, nullptr, 0, 0.0f, f, h)) {
         wr.enter(f, h);
@@ -267,6 +277,12 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     if (wr.jumping() && !wasJumping && r.jumpFrame < 0) r.jumpFrame = i, r.jumpY0 = pos.y;
     if (wasJumping && !wr.jumping()) r.jumpEnd = i, r.jumpY1 = pos.y, r.reentered = wr.active();
     if (wr.jumping()) r.jumpFar += pos.z < -1.5f || pos.z > 0.0f;
+    if (wr.animToWallRun() && !wasAnimTo && r.animToFrame < 0) {
+      r.animToFrame = i;
+      r.animToClip = anim.heroGraph().Current(0)->cls->hash();
+    }
+    if (wasAnimTo && !wr.animToWallRun()) r.animToReentered = wr.active(), r.animToExit = pos;
+    r.animToFrames += wr.animToWallRun();
     if (moving) {
       const HostWallRun::Motion m = wr.motion(f, h);
       wr.batch(f, h);
@@ -296,6 +312,8 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
       if (pos.y < 0.0f) pos.y = 0.0f, vel.y = 0.0f;
     }
     wr.probeFrame(f);
+    r.huntOk += wr.active() && wr.probe().state().hunt.ok;
+    if (wr.active()) r.clearMax = std::fmax(r.clearMax, wr.probe().state().clearRaw);
     const msm2::wallprobe::ContourResult& c1 = wr.probe().state().contour[1].result;
     if (wr.active() && c1.ok) {
       if (r.ledgeFrame < 0) r.ledgeFrame = i, r.ledgeHeroY = pos.y, r.ledgePos = c1.pos;
@@ -430,6 +448,7 @@ int main(int argc, char** argv) {
   k.eq_u32(a.maxZ < 0.0f && a.farFrames == 0, 1, "hero stays at the face", 0);
   k.eq_u32(a.exitFrame >= 0, 1, "wall run ends", 0);
   k.eq_u32(h.locks, 0, "ability lock released", 0);
+  k.eq_u32(a.clearMax == 4.0f, 1, "the probe measures 4 m clear behind the hero", 0);
   std::printf("ledge: contour 1 ok from frame %d (hero y %.2f) on %d frames, at (%.2f, %.2f, %.2f)\n", a.ledgeFrame,
               a.ledgeHeroY, a.ledgeFrames, a.ledgePos.x, a.ledgePos.y, a.ledgePos.z);
   k.eq_u32(a.ledgeFrame >= 0, 1, "contour 1 finds the roof edge", 0);
@@ -540,5 +559,26 @@ int main(int argc, char** argv) {
   k.eq_u32(std::fabs(e.wallTime - 9.0f / 30.0f) < 1e-3f, 1, "wallTime runs on the ToWallRun basis", 0);
   k.eq_u32(e.entered && e.wallFrames >= 20, 1, "ToWallRun's vf22 re-enters the wall run", 0);
   k.eq_u32(e.topY > e.startY + 3.0f && e.maxZ < 0.0f, 1, "the re-entered wall run goes up the face", 0);
+
+  BoxWorld storey;
+  storey.boxes = boxes.boxes;
+  storey.boxes.push_back({{-20.0f, 12.0f, -1.5f}, {20.0f, 27.0f, 4.0f}});
+  HostWallRun swr(argv[1], storey, ledges, anim);
+  Host s;
+  const Run n = fly(swr, anim, input, inputNow, s, {}, ledges, lh);
+  std::printf("anim to wall run: started frame %d, jump hunt ok on %d frames, AnimToWallRun frames %d..%d (clip "
+              "%08x), back in the wall run %d at (%.2f, %.2f, %.2f), top y %.2f, exit frame %d, jumps %d, falls %d, "
+              "locks %d\n",
+              n.startFrame, n.huntOk, n.animToFrame, n.animToFrame + n.animToFrames - 1, n.animToClip,
+              int(n.animToReentered), n.animToExit.x, n.animToExit.y, n.animToExit.z, n.topY, n.exitFrame, s.jumps,
+              s.falls, s.locks);
+  k.eq_u32(n.animToFrame >= 0, 1, "the jump hunt under the storey enters HeroStateWallRunAnimToWallRun", 0);
+  k.eq_u32(n.animToClip, 0x8f3b38a1, "within 2.66 m out: Wall_Run_Out_2m", 0);
+  k.eq_u32(n.animToFrames >= 5 && n.animToReentered, 1, "AnimToWallRun ends back in the wall run", 0);
+  k.eq_u32(n.animToExit.y > 12.0f && n.animToExit.z > -2.1f && n.animToExit.z < -1.5f, 1,
+           "the wall run resumes on the storey's face", 0);
+  k.eq_u32(n.topY > 20.0f, 1, "the resumed wall run goes up the storey", 0);
+  k.eq_u32(s.falls, 0, "no fall (anim to wall run)", 0);
+  k.eq_u32(s.locks, 0, "ability lock released (anim to wall run)", 0);
   return k.report();
 }

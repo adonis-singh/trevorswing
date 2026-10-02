@@ -11,6 +11,7 @@
 #include "msm2/animgraph.h"
 #include "msm2/wallrun_idle.h"
 #include "ported.h"
+#include "wallrun_animto.h"
 
 namespace msm2host {
 
@@ -117,7 +118,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
                                  wr::WallJumpCalls,
                                  wr::WallRunJumpCalls,
                                  wr::WallRunJumpLocalCalls,
-                                 wr::WallRunJumpRemoteCalls {
+                                 wr::WallRunJumpRemoteCalls,
+                                 WallRunAnimToHost {
     std::unique_ptr<WallRunTuning> t;
     SwingAnim& anim;
     ag::Graph& graph;
@@ -153,9 +155,10 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     // probeBasis() for the next probeFrame().
     bool otherBasis = false;
     msm2::wallprobe::WallBasis basis{};
+    HostWallRunAnimTo animTo;
 
     Impl(const std::string& path, World& world, tslp::LedgeWorld& ledges, SwingAnim& a)
-        : t(loadWallRunTuning(path)), anim(a), graph(a.heroGraph()), contour(ledges, t->mover.f70) {
+        : t(loadWallRunTuning(path)), anim(a), graph(a.heroGraph()), contour(ledges, t->mover.f70), animTo(a, *t) {
         pw.world = &world;
         pw.laneDir = [this](const Vec3& n, float a) { return wr::Lane(n, a, 0, *this); };
     }
@@ -308,7 +311,9 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         tl.requested = false;
         return wr::TransitionWallRunToLedge(normal, velDir, t->toLedgeTypeId, tl) && tl.requested;
     }
-    bool TryAnimToWallRun(const Vec3&, const Vec3&, uint32_t, float, float) override { return false; }
+    bool TryAnimToWallRun(const Vec3& normal, const Vec3& velDir, uint32_t handle, float speed, float) override {
+        return animTo.request(tmGet<Vec3>(tm(), 0x710), normal, velDir, handle, speed, *this);
+    }
     bool TryFallReact(const Vec3&, const Vec3&) override { return false; }
     bool TryTunnel() override { return false; }
     bool TryYankCollectible() override { return false; }
@@ -391,6 +396,24 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     void MoverMove(const Vec3& disp, const Vec3& facing) override {
         moved = {disp, facing};
         hasMove = true;
+    }
+
+    // WallRunAnimToHost (TimeInState, CacheActionHeld, StickWorld, ProbeSetWall, MoverMove, TryJump and
+    // RequestWallRun are the wall states')
+    const WallRunFrame& Frame() override { return *f; }
+    WallRunHost& Host() override { return *h; }
+    World& RayWorld() override { return *pw.world; }
+    const msm2::wallprobe::JumpHunt& Hunt() override {
+        probe.collect(pw);
+        syncProbe();
+        return probe.state().hunt;
+    }
+    const msm2::WallRunProbe& WallProbe() override { return wprobe; }
+    void MoverAnimFlag(bool set) override {
+        if (set)
+            mover.flags154 |= 1u;
+        else
+            mover.flags154 &= ~1u;
     }
 
     // WallRunEntryCalls
@@ -875,6 +898,7 @@ void HostWallRun::reset() {
     m.idl.p = {};
     std::memcpy(&m.idl.p, &m.t->jumpProc, offsetof(wr::WallRunIdleRemote, to_local) + sizeof(Mat4));
     m.idle = false;
+    m.animTo.reset();
     m.hunter.reset();
     m.probe.reset();
 }
@@ -946,6 +970,7 @@ void HostWallRun::enter(const WallRunFrame& f, WallRunHost& h) {
     m.bind(f, h);
     m.on = true;
     m.enterTime = f.now;
+    m.probe.macroEnter();
     m.syncProbe();
     wr::OnEnter(m.d, m.req, m);
 }
@@ -989,6 +1014,19 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         wr::OnEnter(m.d, m.req, m);
         return false;
     }
+    if (m.animTo.active()) {
+        m.requested = false;
+        const wr::WallRunReentryTm rt{tmGet<Vec3>(*f.tm, 0xb04), tmGet<float>(*f.tm, 0xb10)};
+        if (!m.animTo.check(rt, m)) return false;
+        if (!m.requested) {
+            m.on = false;
+            return true;
+        }
+        m.enterTime = f.now;
+        m.syncProbe();
+        wr::OnEnter(m.d, m.req, m);
+        return false;
+    }
     m.jumpRequested = false;
     m.tl.requested = false;
     m.idl.requested = false;
@@ -1004,6 +1042,12 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
     }
     if (m.idl.requested) {
         m.enterIdle();
+        return false;
+    }
+    if (m.animTo.requested()) {
+        m.enterTime = f.now;
+        m.syncProbe();
+        m.animTo.enter(m);
         return false;
     }
     m.on = false;
@@ -1026,7 +1070,9 @@ HostWallRun::Motion HostWallRun::motion(const WallRunFrame& f, WallRunHost& h) {
                  (r.t.x * x.z + r.t.y * y.z) + r.t.z * z.z},
                 msm2::Rotate(z, r.q)};
     }
-    if (m.idle)
+    if (m.animTo.active())
+        m.animTo.motion(m);
+    else if (m.idle)
         wr::IdleUpdate(m.idl.d, f.dt, m.idl);
     else if (m.jumping)
         wr::JumpUpdate(m.jd, f.dt, m);
@@ -1045,6 +1091,10 @@ void HostWallRun::batch(const WallRunFrame& f, WallRunHost& h) {
         m.tl.issued.clear();
         wr::ToLedgeUpdate(m.tl.d, m.tl);
         wr::ToLedgeEvent(m.tl.d, f.dt, m.tl);
+        return;
+    }
+    if (m.animTo.active()) {
+        m.animTo.batch(m);
         return;
     }
     if (m.idle) {
@@ -1068,17 +1118,18 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
     Impl& m = *m_;
     m.pw.actor = row(f.hero, 3);
     msm2::wallprobe::WallBasis b{};
-    b.active = m.on && !m.toLedge;  // STAND-IN: the probe's basis in HeroStateWallRunToLedge is not measured
+    // HeroMacroState bit 2, which every wall run state's vf10 0x1413780 holds.
+    b.active = m.on;
     if (m.otherBasis) {
         b = m.basis;
         m.otherBasis = false;
     } else if (m.jumping) {
         b.up = wr::JumpProbeUp(m.jp);
         b.rawNormal = -m.jp.grav_dir;
-    } else if (m.idle) {
-        // STAND-IN: the probe's basis in HeroStateWallRunIdle is not measured; Idle's wall and direction, no offset.
-        b.up = m.idl.d.vel_dir;
-        b.rawNormal = m.idl.d.normal;
+    } else if (m.toLedge || m.idle || m.animTo.active()) {
+        // Not among 0xf56fe0's basis components: up (0, 1, 0), no offset, the normal kept.
+        b.up = {0.0f, 1.0f, 0.0f};
+        b.rawNormal = m.probe.state().rawNormal;
     } else {
         b.up = m.on ? m.d.vel_dir : Vec3{0.0f, 1.0f, 0.0f};
         b.rawNormal = m.d.normal;
@@ -1107,6 +1158,7 @@ bool HostWallRun::active() const { return m_->on; }
 bool HostWallRun::jumping() const { return m_->jumping; }
 bool HostWallRun::toLedge() const { return m_->toLedge; }
 bool HostWallRun::idle() const { return m_->idle; }
+bool HostWallRun::animToWallRun() const { return m_->animTo.active(); }
 const WallRunMove& HostWallRun::driver() const { return m_->d; }
 const wr::WallRunJumpLocal& HostWallRun::jumpDriver() const { return m_->jd; }
 const HostWallHunter& HostWallRun::hunter() const { return m_->hunter; }

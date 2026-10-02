@@ -38,7 +38,7 @@ target_link_libraries(wallrun_contour_oracle PRIVATE swingoracle)
 target_include_directories(wallrun_contour_oracle PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 
 # GTA host wall run (gta/plugin/src/msm2host/wallrun.cpp) on Linux over a box world.
-add_executable(wallrun_host wallrun_host.cpp ${TS_HOST}/wallrun.cpp ${TS_HOST}/wallprobe.cpp ${TS_HOST}/tminput.cpp
+add_executable(wallrun_host wallrun_host.cpp ${TS_HOST}/wallrun.cpp ${TS_HOST}/wallrun_animto.cpp ${TS_HOST}/wallprobe.cpp ${TS_HOST}/tminput.cpp
                ${TS_HOST}/contour.cpp ${TS_HOST}/predict.cpp ${TS_HOST}/swing_anim_graph.cpp)
 target_link_libraries(wallrun_host PRIVATE msm2port tsrec)
 target_include_directories(wallrun_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)

@@ -1,0 +1,276 @@
+// HeroStateWallRunAnimToWallRun on the host: its processor, driver and entry calls over the wall run host and the
+// hero graph.
+#include "wallrun_animto.h"
+
+#include <cstring>
+#include <map>
+#include <stdexcept>
+#include <string>
+
+#include "coords.h"
+#include "msm2/animgraph.h"
+#include "ported.h"
+
+namespace msm2host {
+
+namespace ag = msm2::animgraph;
+namespace wr = msm2::wallrun;
+
+namespace {
+
+[[noreturn]] void unreachable(const char* what) {
+    throw std::logic_error(std::string("wall run anim to wall run: ") + what + " is not reached on the host");
+}
+
+constexpr uint32_t kSyncJoint = 0xbc899af4;
+
+}  // namespace
+
+struct HostWallRunAnimTo::Impl final : wr::WallRunAnimToTransitionCalls,
+                                       wr::WallRunAnimToCalls,
+                                       wr::WallRunAnimToLocalCalls {
+    SwingAnim& anim;
+    ag::Graph& graph;
+    const WallRunTuning& t;
+    WallRunAnimToHost* h = nullptr;
+    alignas(16) wr::WallRunAnimToLocal d{};
+    alignas(16) wr::WallRunAnimTo p{};
+    wr::WallRunAnimToRequest req{};
+    bool requested = false;
+    bool on = false;
+    // Rays of the last frame (read by this one) and of this one, by handle.
+    struct Line {
+        bool hit;
+        msm2host::RayHit h;
+    };
+    std::map<uint32_t, Line> read, issued;
+    uint32_t nextRay = 1;
+
+    Impl(SwingAnim& a, const WallRunTuning& tuning) : anim(a), graph(a.heroGraph()), t(tuning) {}
+
+    const WallRunFrame& f() { return h->Frame(); }
+    const ag::Instance& clip() const {
+        const ag::Instance* c = graph.Current(0);
+        if (!c) throw std::logic_error("wall run anim to wall run: layer 0 is empty");
+        return *c;
+    }
+    static const ag::Instance& instance(const void* c) { return *static_cast<const ag::Instance*>(c); }
+    float event(const ag::Instance& in, uint32_t type) const {
+        const auto e = graph.FirstEvent(in, type);
+        return e ? e->time : -1.0f;
+    }
+
+    // WallRunAnimToTransitionCalls. EntityHandle_FromEntity of a wall is its handle.
+    const msm2::wallprobe::JumpHunt& Hunt() override { return h->Hunt(); }
+    uint64_t EntityRef(uint32_t key) override { return key; }
+    Vec3 PointToEntity(const Vec3& v, uint32_t) override { return v; }
+    Vec3 DirToEntity(const Vec3& v, uint32_t) override { return v; }
+    Vec3 PointToRef(const Vec3& v, uint64_t) override { return v; }
+    Vec3 DirToRef(const Vec3& v, uint64_t) override { return v; }
+    bool Request(const wr::WallRunAnimToRequest& q) override {
+        req = q;
+        requested = true;
+        return true;
+    }
+
+    // WallRunAnimToCalls (ResolveHandle, WallTransform, RefTransform and BaseExit are the driver's too)
+    uint32_t ResolveHandle(uint64_t ref) override { return static_cast<uint32_t>(ref); }
+    bool WallTransform(uint32_t, Mat4*, Vec3*) override { return false; }
+    bool RefTransform(uint64_t, Mat4*, Vec3*) override { return false; }
+    void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach or flags on the host
+    void MoverFlagsSet() override {}
+    void BaseExit() override {}
+    void ExitA8() override {}
+    void MoverWallDetach() override {}
+    void MoverFlagsClear() override {}
+    void MoverAnimDriven(bool on_) override { h->MoverAnimFlag(on_); }
+    Vec3 ActorPosition() override { return row(f().hero, 3); }
+    const Mat4* ActorMatrix() override { return &f().hero; }
+    void WallInfo(const Vec3& n, const Vec3& v) override { h->Host().trackerWallInfo(n, v, nullptr); }
+    void AnimRequest(uint32_t a) override { graph.Request(a, -1.0f); }
+    void AnimRate(float rate) override { graph.SetRate(rate, 0); }
+    // 0x28cb150(graph, 0) is Restart(0).
+    void GraphVar(uint32_t hash, float v) override {
+        graph.Restart(0);
+        graph.SetVar(hash, v);
+    }
+    float AnimTime() override { return graph.LayerTime(0); }
+    // 0x28cc700: layer 0's instance rate, 1 without one.
+    float AnimSpeed() override {
+        const ag::Instance* in = graph.Current(0);
+        return in ? in->rate : 1.0f;
+    }
+    float AnimLength() override { return graph.LayerDuration(0); }
+    wr::WallRunAnimToRoot RootMotion(float from, float to) override {
+        const ag::Graph::RootPose r = anim.rootMotion(clip(), from, to);
+        return {0, r.q, r.t};
+    }
+    // Graph +0x538 record's translation +0x54c: layer 0's root motion over this frame's step. STAND-IN past a loop
+    // wrap: the two pieces' translations are summed.
+    Vec3 FrameDelta() override {
+        const ag::Instance& c = clip();
+        const float t0 = c.prevPhase * c.duration, t1 = c.Time();
+        if (t1 >= t0) return anim.rootMotion(c, t0, t1).t;
+        return anim.rootMotion(c, t0, c.duration).t + anim.rootMotion(c, 0.0f, t1).t;
+    }
+    bool Facing(Vec3*, const Vec3&) override { return false; }  // STAND-IN: the facing request 0x28c8f30 declines
+    // The clip is the probe instance (it lives until the next Graph::Advance).
+    const void* ClipFind(uint32_t a) override { return &graph.Probe(a); }
+    float ClipLength(const void* c) override { return instance(c).duration; }
+    float ConfigRange(const void* c, uint32_t hash) override { return event(instance(c), hash); }
+    Vec3 ClipTranslation(const void* c, float time) override { return anim.rootMotion(instance(c), 0.0f, time).t; }
+    void ClipRelease() override {}
+    const void* PlayingClip() override { return graph.Current(0); }
+    float ActorEvent(uint32_t hash) override { return event(clip(), hash); }
+    // 0x28da300 of the 'sync' joint: a root joint with no rotation or scale, so its model-space matrix is its
+    // translation, posed on a copy of the instance at time t.
+    Mat4 BoneMatrix(const void* c, float time) override {
+        ag::Instance in = instance(c);
+        in.phase = in.prevPhase = time / in.duration;
+        const Vec3 j = anim.jointPosition(in, kSyncJoint);
+        Mat4 m = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+        m.r[3] = {j.x, j.y, j.z, 1.0f};
+        return m;
+    }
+    // STAND-IN: no hand IK. Without a component the grab and release events (and their handler 0x142b8a0) do
+    // nothing that the host shows, so they are not registered.
+    void RegisterEvents() override {}
+    const void* IkCache() override { return nullptr; }
+    uint32_t IkComponentId(const void*) override { unreachable("IK component"); }
+    void IkPrepare(const void*) override { unreachable("IK component"); }
+    const void* IkById(uint32_t) override { return nullptr; }
+    void IkAcquire(const void*, uint32_t*, bool) override { unreachable("hand IK grab"); }
+    void IkTarget(const void*, uint32_t, const Vec3&) override { unreachable("hand IK grab"); }
+    void IkRelease(const void*, uint32_t*) override { unreachable("hand IK release"); }
+    float JointHeight(uint32_t) override { unreachable("hand IK grab"); }
+    bool RaysDone(const uint32_t* handles) override {
+        for (int i = 0; i < 3; ++i)
+            if (!read.count(handles[i])) return false;
+        return true;
+    }
+    const void* RayResult(const uint32_t* handle) override {
+        const Line& l = read.at(*handle);
+        return l.hit ? &l : nullptr;
+    }
+    Vec3 RayHit(const void* r) override { return static_cast<const Line*>(r)->h.pos; }
+    void IssueRays(const Vec3& from, const Vec3 (&to)[3], uint32_t (&handles)[3]) override {
+        for (int i = 0; i < 3; ++i) {
+            Line l{};
+            l.hit = h->RayWorld().ray(from, to[i], l.h);
+            handles[i] = nextRay;
+            nextRay = nextRay == 0xfffe ? 1 : nextRay + 1;
+            issued[handles[i]] = l;
+        }
+    }
+    const msm2::WallRunProbe& Probe() override { return h->WallProbe(); }
+    void Move(const Vec3& disp, const Vec3& facing, bool) override { h->MoverMove(disp, facing); }
+
+    // WallRunAnimToLocalCalls
+    bool RequestWallRun(const wr::WallRunReentry& q) override { return h->RequestWallRun(q); }
+    float TimeInState() override { return h->TimeInState(); }
+    bool CacheActionHeld(uint32_t hash) override { return h->CacheActionHeld(hash); }
+    Vec3 StickWorld(float* mag, float* angle) override { return h->StickWorld(mag, angle); }
+    void AbilityLock() override { h->Host().lock(true); }
+    void CameraEnterFlags() override {}
+    void ProbeSetWall(const Vec3& point, const Vec3& normal, const Vec3& disp) override {
+        h->ProbeSetWall(point, normal, disp);
+    }
+    void Cache2d8Enter() override {}
+    void AbilityUnlock() override { h->Host().lock(false); }
+    void Cache2d8Exit() override {}
+    uint32_t ProcessorId() override { return 1; }
+    // STAND-IN: no HeroCameraManager. The camera's position and pivot only feed the camera curve (vf27).
+    void CameraEnter() override {}
+    Vec3 CameraPosition() override { return row(f().camera, 3); }
+    Vec3 CameraPivot() override { return row(f().hero, 3); }
+    void CameraFollow(const Vec3&) override {}
+    void CameraHold() override {}
+    void RegisterEvent() override {}
+    void CameraBack(const Vec3&) override {}
+    void CameraExit() override {}
+    bool AnimNearEnd(float time) override { return graph.NearEnd(time, 0); }
+    const wr::WallRunAnimTo& Remote() override { return p; }
+    const wr::WallRunAnimTo& ProcessorById(uint32_t) override { return p; }
+    Vec3 Position() override { return row(f().hero, 3); }
+    bool TryJump(const Vec3& velDir, const Vec3& normal, bool a, bool b) override {
+        return h->TryJump(velDir, normal, a, b);
+    }
+    bool CameraCurveLive(uint32_t) override { unreachable("camera curve"); }
+    uint32_t CameraCurveNew(const Vec3*, uint32_t) override { unreachable("camera curve"); }
+    const msm2::ledge::CurveXform* CameraCurve(uint32_t) override { unreachable("camera curve"); }
+    bool ClipLayer(uint32_t, float*, float*) override { unreachable("camera curve"); }
+    void CameraMove(const Vec3&) override { unreachable("camera curve"); }
+};
+
+HostWallRunAnimTo::HostWallRunAnimTo(SwingAnim& anim, const WallRunTuning& tuning)
+    : m_(std::make_unique<Impl>(anim, tuning)) {
+    reset();
+}
+HostWallRunAnimTo::~HostWallRunAnimTo() = default;
+
+void HostWallRunAnimTo::reset() {
+    Impl& m = *m_;
+    // No recording enters the state: its driver and processor bases are the wall run jump's, which share the
+    // layout, and its own fields start at zero.
+    m.d = {};
+    std::memcpy(&m.d, &m.t.jumpDrv, offsetof(wr::WallRunAnimToLocal, proc_id));
+    m.p = {};
+    std::memcpy(&m.p, &m.t.jumpProc, offsetof(wr::WallRunAnimTo, to_local) + sizeof(Mat4));
+    m.requested = false;
+    m.on = false;
+    m.read.clear();
+    m.issued.clear();
+}
+
+bool HostWallRunAnimTo::request(const Vec3& tmPos, const Vec3& normal, const Vec3& velDir, uint32_t handle,
+                                float speed, WallRunAnimToHost& h) {
+    Impl& m = *m_;
+    if (m.on) throw std::logic_error("wall run anim to wall run: request while in the state");
+    m.h = &h;
+    m.requested = false;
+    return wr::TransitionAnimToWallRun(tmPos, normal, velDir, handle, speed, 0, m) && m.requested;
+}
+
+bool HostWallRunAnimTo::requested() const { return m_->requested; }
+
+void HostWallRunAnimTo::enter(WallRunAnimToHost& h) {
+    Impl& m = *m_;
+    if (!m.requested) throw std::logic_error("wall run anim to wall run: enter without a request");
+    m.h = &h;
+    m.requested = false;
+    m.on = true;
+    m.read.clear();
+    m.issued.clear();
+    wr::AnimToDriverOnEnter(m.d, m.req, m);
+    wr::AnimToOnEnter(m.p, m.req, m);
+}
+
+bool HostWallRunAnimTo::check(const wr::WallRunReentryTm& tm, WallRunAnimToHost& h) {
+    Impl& m = *m_;
+    if (!m.on) throw std::logic_error("wall run anim to wall run: check outside the state");
+    m.h = &h;
+    if (!wr::AnimToDriverCheckTransitions(m.d, h.WallProbe(), tm, m)) return false;
+    wr::AnimToDriverOnExit(m);
+    wr::AnimToOnExit(m.p, m);
+    m.on = false;
+    return true;
+}
+
+void HostWallRunAnimTo::motion(WallRunAnimToHost& h) {
+    Impl& m = *m_;
+    m.h = &h;
+    m.read = std::move(m.issued);
+    m.issued.clear();
+    wr::AnimToUpdate(m.p, h.Frame().dt, m);
+}
+
+void HostWallRunAnimTo::batch(WallRunAnimToHost& h) {
+    Impl& m = *m_;
+    m.h = &h;
+    wr::AnimToRefresh(m.p, m);
+    wr::AnimToDriverUpdate(m.d, m);
+}
+
+bool HostWallRunAnimTo::active() const { return m_->on; }
+
+}  // namespace msm2host

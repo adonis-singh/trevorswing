@@ -27,6 +27,8 @@
 //   Idle:          check() [0x14182d0; true: Jump, Fall or declined exits; the re-entry 0x1414610 enters the wall
 //                  run as the landing does] -> motion() [batch 0x1418790: motion 0x1419350, receiver 0x1417be0] ->
 //                  batch() [driver 0x1418800, processor 0x1417c30 (anims on the hero graph), 0x1417d00]
+// The jump up onto the wall the probe's jump hunt found (TransitionAnimToWallRun 0x112b2b0 from the wall run's
+// CheckTransitions) runs HeroStateWallRunAnimToWallRun (HostWallRunAnimTo, wallrun_animto.h) in Idle's order.
 // From a wall crawl (HostWallCrawl runs HeroStateWallCrawlToWallRun): requestFromCrawl() is the crawl's
 // TransitionWallRun, probeBasis() / probeWall() are that state's probe calls, reenter() is its vf22.
 // The hunter and the probe run every frame (hunterFrame() before the states, probeFrame() after them); their
@@ -211,10 +213,11 @@ public:
     // The probe as the wall states read it (WallRunProbe), current with the probe.
     const msm2::WallRunProbe& wallRunProbe();
 
-    bool active() const;   // in the wall run, its jump, ToLedge or Idle
+    bool active() const;   // in the wall run, its jump, ToLedge, Idle or AnimToWallRun
     bool jumping() const;  // in HeroStateWallRunJump
     bool toLedge() const;  // in HeroStateWallRunToLedge
     bool idle() const;     // in HeroStateWallRunIdle
+    bool animToWallRun() const;  // in HeroStateWallRunAnimToWallRun
     const msm2::WallRunMove& driver() const;
     const msm2::wallrun::WallRunJumpLocal& jumpDriver() const;
     const HostWallHunter& hunter() const;

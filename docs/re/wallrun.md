@@ -556,6 +556,17 @@ Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal
 distance, `+0x34` valid. Scalars: 0xf50990 = `W+0x19c8`, 0xf50b70 = constant 0.33. Fields `+0x11b0..+0x1200`,
 `+0x1c84` (read by 0x1414020).
 
+Activation: every wall run state's vf10 is HeroStateWallRunBase::vf10 0x1413780 (wall run, jump, ToLedge, Idle,
+AnimToWallRun, ...): HeroState_InitProcessor, 0x119e120(1), then HeroMacroState vf10 0xf1b350([cache+0xa8], 4).
+That vf10 ORs the bits into macro +0x4c (0x347fff0 returns the new ones); with bit 2 new it calls 0xf53560(W):
+`+0x1ca6` (the clearance's first-update flag) = (`+0x89` == 0), `+0x89` = 1, batch enables 0x29ba9f0(1, 8, 0x20).
+Per frame 0xf56fe0 sets `+0x89` from HeroMacroState vf 0x60(4) and reads the basis from whichever of these components the
+actor has: HeroStateWallRunMoveLocal 0xb25eed0, WallCrawlToWallRunLocal 0xb25cea0, WallCrawlToWallRun 0xb25cda0,
+WallRunSyncRelativeAnim 0xb25f3c0, WallRunAnimEntry 0xb25d0a0, WallRunJump 0xb25e260, WallRunLeap 0xb24c240; before
+them it sets up (0, 1, 0) and zeroes the offset (+0x74..+0x7c), so ToLedge, Idle and AnimToWallRun run the probe
+on that default with the normal kept. Without the activation the clearance (`+0x1c8c`) is never measured: the jump
+hunt's side rays sit on ray 0 and fan A (clearance > 2) is never issued.
+
 ## Recordings
 
 - `dev/wallrun-survey1` (re/specs/wallrun/survey.spec, swing_jump_chain pad): 373 Motion frames, 11 entries;
