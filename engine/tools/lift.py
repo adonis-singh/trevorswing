@@ -35,8 +35,9 @@ Repeated, the union of the files.
 lift_<rva>(LiftCpu&), for other translations' --extern.
 --root RVA: the function at RVA is lifted (a root of the tree) without an entry, for --open-sites' liftDispatch (a
 virtual function the tree's code calls through an object it builds).
---call-entry NAME: an entry NAME(..., uint64_t a_target) that runs the tree's function at the run-time RVA a_target
-(liftDispatch; with --open-sites), e.g. each function of an initializer table.
+--call-entry NAME: an entry NAME(..., uint64_t a_rcx, uint64_t a_target) that runs the tree's function at the
+run-time RVA a_target with rcx a_rcx (liftDispatch; with --open-sites), e.g. each function of an initializer table or
+a thread's start routine.
 --extern RVA: calls to RVA go to lift_<rva> of the translation that exports it (one copy of a function shared by
 several trees), which is not followed into. The exporter's --executed must include the importers' traces. An entry
 that is --extern gets only its C++ entry function, calling lift_<rva>.
@@ -1409,6 +1410,12 @@ class Lifter:
         if m == "cpuid":
             E("liftCpuid(g);")
             return
+        if m == "stmxcsr":
+            E(f"wr<uint32_t>({self.addr(i, i.operands[0])}, simd::getcsr());")
+            return
+        if m == "ldmxcsr":
+            E(f"simd::setcsr(rd<uint32_t>({self.addr(i, i.operands[0])}));")
+            return
         raise SystemExit(f"unsupported instruction at 0x{rva:x}: {m} {i.op_str}")
 
     def vex(self, i):
@@ -1662,7 +1669,7 @@ def main():
     if prog.call_entry:
         if not prog.open_sites:
             raise SystemExit("--call-entry needs --open-sites")
-        emit_entry(prog, None, prog.call_entry, "->void", stack, rsp_arg)
+        emit_entry(prog, None, prog.call_entry, "rcx:u64->void", stack, rsp_arg)
     print(f"}}  // namespace f{rva:x}")
 
 

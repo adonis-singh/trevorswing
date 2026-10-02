@@ -1,6 +1,6 @@
-// GTA's boot steps translated (boot.inc, engine/tools/boot/lift_boot.sh) and the host functions their statements
-// call: heap blocks, handles, files, the CRT string functions and the Win32 calls of the code they reach.
-#include "boot.h"
+// The host functions the statements of GTA's translated boot steps call (host.h, lifted.cpp): heap blocks, handles,
+// files, the CRT string functions and the Win32 calls of the code they reach.
+#include "host.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -11,29 +11,25 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../core/lifted/crt.h"
-#include "../core/lifted/teb.h"
 #include "tse/cache.h"
 #include "tse/gta_image.h"
 #include "tse/simd.h"
 
-namespace tse::boot {
-
-namespace {
+namespace tse::boot::host {
 
 #include "../core/lifted/runtime.h"
-#include "../ambient/lift_host.inc"
+
+uint64_t G(uint64_t rva) { return gtaAddr(rva); }
 
 timer::TimerHost* gTimer = nullptr;
 uint64_t gFrequency = 0;
 std::set<uint64_t> gBlocks;
 uint64_t gNextHandle = 0x1000;
 
-struct Thread {
-    uint64_t start, parameter;
-};
 std::vector<Thread> gThreads;
 
 uint64_t hostCounter() { return gTimer->counter(); }
@@ -56,7 +52,7 @@ constexpr CpuidLeaf kCpuid[] = {
     {0x80000003, 0x20443358, 0x432d3631, 0x2065726f, 0x636f7250},
     {0x80000004, 0x6f737365, 0x20202072, 0x20202020, 0x202020},
 };
-void liftCpuid(uint64_t* g) {
+void cpuid(uint64_t* g) {
     const uint32_t leaf = static_cast<uint32_t>(g[0]), sub = static_cast<uint32_t>(g[1]);
     if (leaf == 7 && sub != 0) fatal("boot: cpuid leaf 7 subleaf " + std::to_string(sub));
     for (const CpuidLeaf& l : kCpuid)
@@ -70,7 +66,7 @@ void liftCpuid(uint64_t* g) {
 // advances kTscPerRead per read, as consecutive reads on one thread do
 constexpr uint64_t kTscHz = 3000000000, kTscPerRead = 100;
 uint64_t gTscReads = 0;
-uint64_t liftRdtsc() {
+uint64_t rdtsc() {
     const unsigned __int128 ticks = static_cast<unsigned __int128>(gTimer->counter()) * kTscHz / gFrequency;
     return kUptimeMs * (kTscHz / 1000) + static_cast<uint64_t>(ticks) + kTscPerRead * ++gTscReads;
 }
@@ -177,6 +173,7 @@ uint64_t hostCreateThread(uint64_t start, uint64_t parameter, uint64_t rsp) {
     if (id) wr<uint32_t>(id, static_cast<uint32_t>(gThreads.size()));
     return hostHandle();
 }
+const std::vector<Thread>& threads() { return gThreads; }
 
 // SYSTEM_INFO of one processor (the engine runs GTA's code on one thread)
 void hostSystemInfo(uint64_t p) {
@@ -212,19 +209,35 @@ uint64_t hostGetVersionEx(uint64_t p) {
     wr<uint8_t>(p + 0x14, 0);
     return 1;
 }
-// Files, read-only: GTA's working directory is the importer's files/ directory (engine/importer/Files.cs), named
-// kGameDir in Win32 paths, and the local AppData and Documents folders are its appdata/ and documents/ (empty: a
-// fresh install); every path GTA opens must be inside one of them. Error codes are Win32's (GetLastError).
-constexpr char kGameDir[] = "C:\\GTAV\\";
-constexpr char kLocalAppData[] = "C:\\Users\\tse\\AppData\\Local";
-constexpr char kDocuments[] = "C:\\Users\\tse\\Documents";
-std::filesystem::path gFilesRoot;
-std::map<uint64_t, std::FILE*> gFiles;
+// Files: GTA's working directory is the player's GTA directory (--gta), named kGameDir in Win32 paths, read-only, and
+// the local AppData and Documents folders are the cache's files/appdata and files/documents (a fresh install: empty
+// until GTA creates directories); every path GTA opens must be inside one of them. Error codes are Win32's
+// (GetLastError). The names are the reference's: Proton maps X: to the home directory, and its user is steamuser.
+constexpr char kGameDir[] = "X:\\Games\\GTAV\\";
+constexpr char kExe[] = "GTA5_Enhanced.exe";
+constexpr char kLocalAppData[] = "C:\\users\\steamuser\\AppData\\Local";
+constexpr char kDocuments[] = "C:\\users\\steamuser\\Documents";
+constexpr char kGameDrive[] = "\\\\.\\X:";
+std::filesystem::path gGameDir, gUserDir;
+// An open file, directory (FILE_FLAG_BACKUP_SEMANTICS) or the game's drive: file is null for the last two; name is
+// the full Win32 path
+struct OpenHandle {
+    std::FILE* file;
+    std::string name;
+};
+std::map<uint64_t, OpenHandle> gHandles;
 uint32_t gLastError = 0;
 constexpr uint64_t kInvalidHandle = ~0ull;
-constexpr uint32_t kFileNotFound = 2, kInvalidFileAttributes = 0xffffffff, kAttributeNormal = 0x80,
-                   kAttributeDirectory = 0x10, kGenericWrite = 0x40000000, kOpenExisting = 3;
+constexpr uint32_t kFileNotFound = 2, kPathNotFound = 3, kAccessDenied = 5, kHandleEof = 38, kNotSupported = 50,
+                   kAlreadyExists = 183, kInvalidFileAttributes = 0xffffffff, kAttributeNormal = 0x80,
+                   kAttributeDirectory = 0x10, kGenericWrite = 0x40000000, kOpenExisting = 3,
+                   kFlagOverlapped = 0x40000000, kFlagBackupSemantics = 0x2000000;
 
+std::string readString(uint64_t s) {
+    std::string r;
+    for (uint8_t c; (c = rd<uint8_t>(s + r.size())) != 0;) r.push_back(static_cast<char>(c));
+    return r;
+}
 std::string wideString(uint64_t wide) {
     std::string s;
     for (uint64_t k = 0;; ++k) {
@@ -234,16 +247,28 @@ std::string wideString(uint64_t wide) {
         s.push_back(static_cast<char>(c));
     }
 }
+void writeWide(uint64_t out, const std::string& s) {
+    for (size_t k = 0; k <= s.size(); ++k) wr<uint16_t>(out + 2 * k, k < s.size() ? static_cast<uint8_t>(s[k]) : 0);
+}
 std::filesystem::path hostPath(uint64_t wide) {
     std::string p = wideString(wide);
+    std::filesystem::path root = gGameDir;
     if (p.rfind(kGameDir, 0) == 0) p.erase(0, sizeof kGameDir - 1);
-    if (p.rfind(kLocalAppData, 0) == 0) p = "appdata" + p.substr(sizeof kLocalAppData - 1);
-    if (p.rfind(kDocuments, 0) == 0) p = "documents" + p.substr(sizeof kDocuments - 1);
+    if (p.rfind(kLocalAppData, 0) == 0) p = "appdata" + p.substr(sizeof kLocalAppData - 1), root = gUserDir;
+    if (p.rfind(kDocuments, 0) == 0) p = "documents" + p.substr(sizeof kDocuments - 1), root = gUserDir;
     for (char& c : p)
         if (c == '\\') c = '/';
-    if (p.empty() || p[0] == '/' || p.find(':') != std::string::npos || p.find("..") != std::string::npos)
-        fatal("boot: path outside the files directory: " + p);
-    return gFilesRoot / p;
+    if ((!p.empty() && p[0] == '/') || p.find(':') != std::string::npos || p.find("..") != std::string::npos)
+        fatal("boot: path outside GTA's directory and user folders: " + p);
+    return root / p;
+}
+// The full Win32 path of a name GTA opens: relative names are in its working directory
+std::string fullName(uint64_t wide) {
+    std::string p = wideString(wide);
+    if (p.find(':') == std::string::npos) p = kGameDir + p;
+    for (char& c : p)
+        if (c == '/') c = '\\';
+    return p;
 }
 // SHGetFolderPathW(window, csidl, token, flags, [rsp+0x20] path): CSIDL_LOCAL_APPDATA (0x1c), CSIDL_PERSONAL (5)
 uint32_t hostShGetFolderPath(uint64_t csidl, uint64_t rsp) {
@@ -269,40 +294,109 @@ uint32_t hostGetFullPathName(uint64_t name, uint32_t size, uint64_t buffer, uint
     }
     return static_cast<uint32_t>(p.size());
 }
-std::FILE* fileOf(uint64_t h) {
-    const auto it = gFiles.find(h);
-    if (it == gFiles.end()) fatal("boot: not a file handle");
+const OpenHandle& handleOf(uint64_t h) {
+    const auto it = gHandles.find(h);
+    if (it == gHandles.end()) fatal("boot: not a file handle");
     return it->second;
 }
-// CreateFileW(name, access, share, security, [rsp+0x20] disposition, flags, template)
+std::FILE* fileOf(uint64_t h) {
+    std::FILE* f = handleOf(h).file;
+    if (!f) fatal("boot: file operation on a directory or drive handle");
+    return f;
+}
+uint64_t openHandle(std::FILE* file, const std::string& name) {
+    const uint64_t h = hostHandle();
+    gHandles[h] = {file, name};
+    return h;
+}
+// CreateFileW(name, access, share, security, [rsp+0x20] disposition, flags, template). A directory opens only with
+// FILE_FLAG_BACKUP_SEMANTICS; the game's drive \\.\X: opens as a volume.
 uint64_t hostCreateFile(uint64_t name, uint64_t access, uint64_t rsp) {
+    const uint32_t flags = rd<uint32_t>(rsp + 0x28);
     if ((access & kGenericWrite) || rd<uint32_t>(rsp + 0x20) != kOpenExisting) fatal("boot: CreateFileW for writing");
+    if (flags & kFlagOverlapped) fatal("boot: CreateFileW for asynchronous reads");
+    if (wideString(name) == kGameDrive) return openHandle(nullptr, kGameDrive);
     const std::filesystem::path path = hostPath(name);
+    if (std::filesystem::is_directory(path)) {
+        if (flags & kFlagBackupSemantics) return openHandle(nullptr, fullName(name));
+        gLastError = kAccessDenied;
+        return kInvalidHandle;
+    }
     std::FILE* f = std::filesystem::is_regular_file(path) ? std::fopen(path.c_str(), "rb") : nullptr;
     if (!f) {
         gLastError = kFileNotFound;
         return kInvalidHandle;
     }
-    const uint64_t h = hostHandle();
-    gFiles[h] = f;
-    return h;
+    return openHandle(f, fullName(name));
 }
 uint64_t hostCloseHandle(uint64_t h) {
-    const auto it = gFiles.find(h);
-    if (it != gFiles.end()) {
-        std::fclose(it->second);
-        gFiles.erase(it);
+    const auto it = gHandles.find(h);
+    if (it != gHandles.end()) {
+        if (it->second.file) std::fclose(it->second.file);
+        gHandles.erase(it);
     }
     return 1;
 }
-// ReadFile(handle, buffer, count, read, [rsp+0x20] overlapped)
+// GetFinalPathNameByHandleW(handle, buffer, size, FILE_NAME_NORMALIZED): \\?\ and the full path without a trailing
+// backslash (Wine: "\\?\X:\Games\GTAV" for X:\Games\GTAV\); the length without the null, or the size it needs
+uint64_t hostGetFinalPathNameByHandle(uint64_t h, uint64_t buffer, uint64_t size, uint64_t flags) {
+    if (flags) fatal("boot: GetFinalPathNameByHandleW flags");
+    std::string p = "\\\\?\\" + handleOf(h).name;
+    if (p.back() == '\\') p.pop_back();
+    if (p.size() + 1 > size) return p.size() + 1;
+    writeWide(buffer, p);
+    return p.size();
+}
+// DeviceIoControl(handle, code, in, in size, [rsp+0x20] out, out size, returned, overlapped): Wine's volume for a
+// drive that maps to a directory answers IOCTL_STORAGE_QUERY_PROPERTY with ERROR_NOT_SUPPORTED, buffers untouched
+uint64_t hostDeviceIoControl(uint64_t h, uint64_t code) {
+    if (handleOf(h).name != kGameDrive || code != 0x2d1400) fatal("boot: DeviceIoControl " + std::to_string(code));
+    gLastError = kNotSupported;
+    return 0;
+}
+// GetVolumeNameForVolumeMountPointW(name, volume, size): GTA asks for its directory, which is no mount point
+// (Wine: ERROR_INVALID_NAME)
+uint64_t hostGetVolumeNameForVolumeMountPoint(uint64_t name) {
+    if (wideString(name) + "\\" != kGameDir) fatal("boot: GetVolumeNameForVolumeMountPointW of " + wideString(name));
+    gLastError = 123;
+    return 0;
+}
+// CreateDirectoryW(name, security), in the user folders
+uint64_t hostCreateDirectory(uint64_t name) {
+    const std::filesystem::path path = hostPath(name);
+    if (std::filesystem::exists(path)) {
+        gLastError = kAlreadyExists;
+        return 0;
+    }
+    if (!std::filesystem::is_directory(path.parent_path())) {
+        gLastError = kPathNotFound;
+        return 0;
+    }
+    std::filesystem::create_directory(path);
+    return 1;
+}
+// ReadFile(handle, buffer, count, read, [rsp+0x20] overlapped). The handles are synchronous, so an OVERLAPPED
+// {Internal, InternalHigh, Offset, OffsetHigh, hEvent} reads at its offset, completes before returning (Internal
+// STATUS_SUCCESS, InternalHigh the count) and fails with ERROR_HANDLE_EOF at or past the end.
 uint64_t hostReadFile(uint64_t h, uint64_t buffer, uint64_t count, uint64_t read, uint64_t rsp) {
-    if (rd<uint64_t>(rsp + 0x20)) fatal("boot: overlapped ReadFile");
+    const uint64_t overlapped = rd<uint64_t>(rsp + 0x20);
     const uint32_t n = static_cast<uint32_t>(count);
     std::FILE* f = fileOf(h);
+    if (overlapped) {
+        const uint64_t offset = rd<uint32_t>(overlapped + 16) | uint64_t{rd<uint32_t>(overlapped + 20)} << 32;
+        if (std::fseek(f, static_cast<long>(offset), SEEK_SET) != 0) fatal("boot: seek failed");
+    }
     const size_t got = std::fread(reinterpret_cast<void*>(P(buffer, n)), 1, n, f);
     if (got < n && std::ferror(f)) fatal("boot: read failed");
     if (read) wr<uint32_t>(read, static_cast<uint32_t>(got));
+    if (overlapped) {
+        wr<uint64_t>(overlapped, 0);
+        wr<uint64_t>(overlapped + 8, got);
+        if (got == 0 && n > 0) {
+            gLastError = kHandleEof;
+            return 0;
+        }
+    }
     return 1;
 }
 // SetFilePointerEx(handle, distance, new position, method): FILE_BEGIN, FILE_CURRENT, FILE_END are SEEK_SET/CUR/END
@@ -320,6 +414,31 @@ uint64_t hostGetFileSizeEx(uint64_t h, uint64_t size) {
     wr<uint64_t>(size, static_cast<uint64_t>(std::ftell(f)));
     std::fseek(f, at, SEEK_SET);
     return 1;
+}
+std::string utf8(uint64_t wide) {
+    std::string s;
+    for (uint64_t k = 0;; ++k) {
+        const uint16_t c = rd<uint16_t>(wide + 2 * k);
+        if (!c) return s;
+        if (c < 0x80) {
+            s.push_back(static_cast<char>(c));
+        } else if (c < 0x800) {
+            s.push_back(static_cast<char>(0xc0 | c >> 6));
+            s.push_back(static_cast<char>(0x80 | (c & 0x3f)));
+        } else {
+            s.push_back(static_cast<char>(0xe0 | c >> 12));
+            s.push_back(static_cast<char>(0x80 | (c >> 6 & 0x3f)));
+            s.push_back(static_cast<char>(0x80 | (c & 0x3f)));
+        }
+    }
+}
+// MessageBoxW(window, text, caption, type): GTA's error report 0x100480 shows the error, then quits
+[[noreturn]] void hostMessageBox(uint64_t text, uint64_t caption) {
+    fatal("boot: GTA error box \"" + utf8(caption) + "\": " + utf8(text));
+}
+// _wassert(message, file, line): a failed assert in GTA's libraries
+[[noreturn]] void hostWassert(uint64_t message, uint64_t file, uint64_t line) {
+    fatal("boot: GTA assert " + utf8(file) + ":" + std::to_string(line) + ": " + utf8(message));
 }
 uint64_t hostGetFileAttributes(uint64_t name) {
     const std::filesystem::path path = hostPath(name);
@@ -347,17 +466,357 @@ uint64_t hostGetFileAttributesEx(uint64_t name, uint64_t level, uint64_t data) {
     return 1;
 }
 
-std::string readString(uint64_t s) {
-    std::string r;
-    for (uint8_t c; (c = rd<uint8_t>(s + r.size())) != 0;) r.push_back(static_cast<char>(c));
+// GetModuleFileNameW(module, buffer, size) of the exe
+uint64_t hostGetModuleFileName(uint64_t module, uint64_t buffer, uint64_t size) {
+    const std::string path = std::string(kGameDir) + kExe;
+    if (module) fatal("boot: GetModuleFileNameW of a DLL");
+    if (path.size() + 1 > size) fatal("boot: GetModuleFileNameW buffer");
+    writeWide(buffer, path);
+    return path.size();
+}
+// SetCurrentDirectoryW: GTA's own directory, which already is the working directory
+uint64_t hostSetCurrentDirectory(uint64_t path) {
+    const std::string p = wideString(path) + "\\";
+    if (p != kGameDir && p != std::string(kGameDir) + "\\") fatal("boot: SetCurrentDirectoryW to " + p);
+    return 1;
+}
+
+// The command line of the reference's GTA5_Enhanced.exe (PlayGTAV.exe -nobattleye -noBE starts it), as ucrtbase's
+// _configure_wide_argv splits it; __p___argv stays null, since GTA builds its UTF-8 argv itself (WinMain 0x1970).
+const std::vector<std::string> kArguments = {std::string(kGameDir) + kExe};
+int32_t gArgc = 0;
+uint64_t gArgv = 0, gWargv = 0;
+std::vector<std::vector<uint16_t>> gWideArguments;
+std::vector<uint64_t> gWargvArray;
+uint64_t hostArgc() { return reinterpret_cast<uint64_t>(&gArgc); }
+uint64_t hostArgv() { return reinterpret_cast<uint64_t>(&gArgv); }
+uint64_t hostWargv() { return reinterpret_cast<uint64_t>(&gWargv); }
+uint64_t hostConfigureWideArgv(uint64_t mode) {
+    if (mode != 1) fatal("boot: _configure_wide_argv mode " + std::to_string(mode));
+    for (const std::string& a : kArguments) {
+        gWideArguments.emplace_back(a.begin(), a.end());
+        gWideArguments.back().push_back(0);
+    }
+    for (std::vector<uint16_t>& a : gWideArguments) gWargvArray.push_back(reinterpret_cast<uint64_t>(a.data()));
+    gWargvArray.push_back(0);
+    gArgc = static_cast<int32_t>(kArguments.size());
+    gWargv = reinterpret_cast<uint64_t>(gWargvArray.data());
+    return 0;
+}
+
+// The RT_VERSION resource 1 of a PE file: kernelbase's GetFileVersionInfo(Size)ExW (GE-Proton 11-3) read the file's
+// (LoadLibraryEx as an image resource, FindResourceExW for 0x409, else any language)
+std::vector<uint8_t> versionResource(uint64_t name) {
+    const std::filesystem::path path = hostPath(name);
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) fatal("boot: version info of " + path.string());
+    auto read = [&](uint64_t offset, size_t n) {
+        std::vector<uint8_t> b(n);
+        if (std::fseek(f, static_cast<long>(offset), SEEK_SET) != 0 || std::fread(b.data(), 1, n, f) != n)
+            fatal("boot: truncated PE file " + path.string());
+        return b;
+    };
+    auto u16 = [](const std::vector<uint8_t>& b, size_t o) { return uint16_t(b[o] | b[o + 1] << 8); };
+    auto u32 = [&](const std::vector<uint8_t>& b, size_t o) { return uint32_t(u16(b, o) | u16(b, o + 2) << 16); };
+    const std::vector<uint8_t> head = read(0, 0x1000);
+    const uint32_t pe = u32(head, 0x3c), sections = pe + 24 + u16(head, pe + 20);
+    const uint32_t rsrc = u32(head, pe + 24 + 0x80);  // PE32+ data directory 2
+    auto offset = [&](uint32_t rva) {
+        for (uint16_t k = 0; k < u16(head, pe + 6); ++k) {
+            const uint32_t s = sections + 40 * k, va = u32(head, s + 12);
+            if (va <= rva && rva < va + u32(head, s + 8)) return uint64_t{u32(head, s + 20)} + rva - va;
+        }
+        fatal("boot: PE address outside the sections");
+    };
+    auto entry = [&](uint32_t dir, uint32_t id) {
+        const std::vector<uint8_t> h = read(offset(rsrc + dir), 16);
+        const uint16_t named = u16(h, 12), n = named + u16(h, 14);
+        const std::vector<uint8_t> e = read(offset(rsrc + dir + 16), 8 * n);
+        for (uint16_t k = named; k < n; ++k)
+            if (u32(e, 8 * k) == id) return u32(e, 8 * k + 4);
+        fatal("boot: no version resource in " + path.string());
+    };
+    const uint32_t names = entry(0, 16) & 0x7fffffff, languages = entry(names, 1) & 0x7fffffff;
+    const std::vector<uint8_t> h = read(offset(rsrc + languages), 16);
+    if (u16(h, 12) + u16(h, 14) != 1) fatal("boot: version resource in several languages");
+    const uint32_t leaf = u32(read(offset(rsrc + languages + 16), 8), 4);
+    const std::vector<uint8_t> data = read(offset(rsrc + leaf), 8);
+    std::vector<uint8_t> r = read(offset(u32(data, 0)), u32(data, 4));
+    std::fclose(f);
     return r;
 }
+// GetFileVersionInfoSizeW(name, handle): room for the ANSI strings VerQueryValueA converts, as Wine's
+uint64_t hostGetFileVersionInfoSize(uint64_t name, uint64_t handle) {
+    if (handle) wr<uint32_t>(handle, 0);
+    return 2 * versionResource(name).size() + 4;
+}
+// GetFileVersionInfoW(name, handle, length, data): the resource, then "FE2X" after the block where it fits
+uint64_t hostGetFileVersionInfo(uint64_t name, uint64_t length, uint64_t data) {
+    const std::vector<uint8_t> r = versionResource(name);
+    for (size_t k = 0; k < std::min<size_t>(r.size(), length); ++k) wr<uint8_t>(data + k, r[k]);
+    const uint32_t block = rd<uint16_t>(data);
+    if (length >= block + 4) wr<uint32_t>(data + block, 0x58324546);
+    return 1;
+}
+// VerQueryValueA(block, "\\", buffer, length): the root's value (VS_FIXEDFILEINFO), after its key and padding
+uint64_t hostVerQueryValue(uint64_t block, uint64_t subBlock, uint64_t buffer, uint64_t length) {
+    if (readString(subBlock) != "\\") fatal("boot: VerQueryValueA of " + readString(subBlock));
+    uint64_t key = block + 6;
+    while (rd<uint16_t>(key)) key += 2;
+    wr<uint64_t>(buffer, (key + 2 + 3) & ~3ull);
+    wr<uint32_t>(length, rd<uint16_t>(block + 2));
+    return 1;
+}
+
+// Winsock, as Wine's ws2_32: WSAStartup counts, WSACleanup without one fails with WSANOTINITIALISED
+int gWinsockStarts = 0;
+uint64_t hostWsaStartup(uint64_t version, uint64_t data) {
+    if ((version & 0xffff) != 2) fatal("boot: WSAStartup version " + std::to_string(version & 0xffff));
+    wr<uint16_t>(data, 2);
+    wr<uint16_t>(data + 2, 0x202);
+    wr<uint32_t>(data + 4, 0);
+    const char description[] = "WinSock 2.0", status[] = "Running";
+    for (size_t k = 0; k < sizeof description; ++k) wr<uint8_t>(data + 0x10 + k, description[k]);
+    for (size_t k = 0; k < sizeof status; ++k) wr<uint8_t>(data + 0x111 + k, status[k]);
+    ++gWinsockStarts;
+    return 0;
+}
+uint64_t hostWsaCleanup() {
+    if (gWinsockStarts) {
+        --gWinsockStarts;
+        return 0;
+    }
+    gLastError = 10093;
+    return 0xffffffff;
+}
+
+// The registry keys GTA opens and the values it reads, as GE-Proton 11-3 has them on the reference machine
+// (engine/tools/boot/wine_probe.c): wineboot builds HARDWARE from the CPU and SMBIOS (~MHz is the clock at
+// wineboot), CurrentVersion is the prefix's Windows 10. A key without values is absent.
+constexpr uint64_t kLocalMachine = 0xffffffff80000002;
+constexpr uint32_t kRegString = 1, kRegDword = 4, kMoreData = 234;
+struct RegValue {
+    const char* name;
+    const char* text;
+    uint32_t dword;
+};
+struct RegKey {
+    const char* name;
+    std::vector<RegValue> values;
+};
+const RegKey kRegistry[] = {
+    {"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
+     {{"Identifier", "AMD64 Family 26 Model 68 Stepping 0", 0},
+      {"ProcessorNameString", "AMD Ryzen 9 9950X3D 16-Core Processor", 0},
+      {"~MHz", nullptr, 4292}}},
+    {"HARDWARE\\DESCRIPTION\\System\\BIOS",
+     {{"BaseBoardManufacturer", "Gigabyte Technology Co., Ltd.", 0},
+      {"BaseBoardProduct", "X870 AORUS ELITE WIFI7", 0},
+      {"BIOSVendor", "American Megatrends International, LLC.", 0},
+      {"BIOSVersion", "F10", 0}}},
+    {"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+     {{"CurrentBuild", "19045", 0}, {"ReleaseId", "2009", 0}, {"DisplayVersion", "21H1", 0}, {"UBR", nullptr, 0x16a4}}},
+    {"SOFTWARE\\Classes\\CLSID\\{A6519E67-7632-4375-AFDF-CAA889744403}\\ServerBinary", {}},
+};
+std::map<uint64_t, const RegKey*> gKeys;
+int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+bool sameName(const std::string& a, const char* b) {
+    if (a.size() != std::strlen(b)) return false;
+    for (size_t k = 0; k < a.size(); ++k)
+        if (lower(a[k]) != lower(b[k])) return false;
+    return true;
+}
+// RegOpenKeyExA/W(root, name, options, access, [rsp+0x20] key)
+uint64_t openKey(uint64_t root, std::string name, uint64_t rsp) {
+    if (root != kLocalMachine) fatal("boot: registry root " + std::to_string(root));
+    while (!name.empty() && name.back() == '\\') name.pop_back();
+    for (const RegKey& k : kRegistry) {
+        if (!sameName(name, k.name)) continue;
+        if (k.values.empty()) return kFileNotFound;
+        const uint64_t h = hostHandle();
+        gKeys[h] = &k;
+        wr<uint64_t>(rd<uint64_t>(rsp + 0x20), h);
+        return 0;
+    }
+    fatal("boot: registry key not in the table: " + name);
+}
+uint64_t hostRegOpenKeyExA(uint64_t root, uint64_t name, uint64_t rsp) { return openKey(root, readString(name), rsp); }
+uint64_t hostRegOpenKeyExW(uint64_t root, uint64_t name, uint64_t rsp) { return openKey(root, wideString(name), rsp); }
+// RegQueryValueExA(key, name, reserved, type, [rsp+0x20] data, [rsp+0x28] size): the size alone without data;
+// ERROR_MORE_DATA and the size when it does not fit. Strings include their null.
+uint64_t hostRegQueryValueExA(uint64_t key, uint64_t name, uint64_t type, uint64_t rsp) {
+    const auto it = gKeys.find(key);
+    if (it == gKeys.end()) fatal("boot: not a registry key");
+    const std::string n = readString(name);
+    for (const RegValue& v : it->second->values) {
+        if (!sameName(n, v.name)) continue;
+        std::vector<uint8_t> bytes;
+        if (v.text) bytes.assign(v.text, v.text + std::strlen(v.text) + 1);
+        else for (int k = 0; k < 4; ++k) bytes.push_back(static_cast<uint8_t>(v.dword >> 8 * k));
+        const uint64_t data = rd<uint64_t>(rsp + 0x20), size = rd<uint64_t>(rsp + 0x28);
+        if (type) wr<uint32_t>(type, v.text ? kRegString : kRegDword);
+        if (!size) fatal("boot: RegQueryValueExA without a size");
+        const uint32_t room = rd<uint32_t>(size);
+        wr<uint32_t>(size, static_cast<uint32_t>(bytes.size()));
+        if (!data) return 0;
+        if (room < bytes.size()) return kMoreData;
+        for (size_t k = 0; k < bytes.size(); ++k) wr<uint8_t>(data + k, bytes[k]);
+        return 0;
+    }
+    fatal("boot: registry value not in the table: " + n);
+}
+uint64_t hostRegCloseKey(uint64_t key) {
+    if (!gKeys.erase(key)) fatal("boot: RegCloseKey of a key it did not open");
+    return 0;
+}
+
+// GTA's administrator check 0x113dc0 under Wine: the process token (OpenProcessToken(process, TOKEN_QUERY, token))
+// is a member of BUILTIN\Administrators
+uint64_t hostOpenProcessToken(uint64_t token) {
+    wr<uint64_t>(token, hostHandle());
+    return 1;
+}
+// CreateWellKnownSid(WinBuiltinAdministratorsSid, domain, sid, size): S-1-5-32-544
+uint64_t hostCreateWellKnownSid(uint64_t type, uint64_t domain, uint64_t sid, uint64_t size) {
+    constexpr uint8_t kAdministrators[] = {1, 2, 0, 0, 0, 0, 0, 5, 0x20, 0, 0, 0, 0x20, 2, 0, 0};
+    if (type != 0x1a || domain) fatal("boot: CreateWellKnownSid " + std::to_string(type));
+    if (rd<uint32_t>(size) < sizeof kAdministrators) fatal("boot: CreateWellKnownSid buffer");
+    for (size_t k = 0; k < sizeof kAdministrators; ++k) wr<uint8_t>(sid + k, kAdministrators[k]);
+    wr<uint32_t>(size, sizeof kAdministrators);
+    return 1;
+}
+// CheckTokenMembership(token, sid, member)
+uint64_t hostCheckTokenMembership(uint64_t member) {
+    wr<uint32_t>(member, 1);
+    return 1;
+}
+// GetProcessGroupAffinity(process, count, groups): Wine does not implement it (ERROR_CALL_NOT_IMPLEMENTED)
+uint64_t hostGetProcessGroupAffinity() {
+    gLastError = 120;
+    return 0;
+}
+// GetProcessAffinityMask(process, process mask, system mask): the reference runs GTA on all 32 CPUs
+uint64_t hostGetProcessAffinityMask(uint64_t processMask, uint64_t systemMask) {
+    wr<uint64_t>(processMask, 0xffffffff);
+    wr<uint64_t>(systemMask, 0xffffffff);
+    return 1;
+}
+// The DLLs GTA gets by name and the functions it looks up in them, at their addresses in a GE-Proton 11-3 process
+// (engine/tools/boot/wine_probe.c); GTA calls the functions through a register at call sites lift_boot.sh hosts
+struct ProcAddress {
+    const char* name;
+    uint64_t address;
+};
+struct Module {
+    const char* name;
+    uint64_t base;
+    std::vector<ProcAddress> exports;
+};
+const Module kModules[] = {
+    {"kernel32.dll",
+     0x6fffffe70000,
+     {{"GetLogicalProcessorInformation", 0x6fffffe7e6dc},
+      {"GetThreadGroupAffinity", 0x6fffffe7ee5c},
+      {"SetThreadGroupAffinity", 0x6fffffe80b84}}},
+    {"dbghelp.dll", 0x6ffffe600000, {{"MiniDumpWriteDump", 0x6ffffe6049d0}}},
+    {"rpcrt4.dll", 0x6fffff800000, {{"UuidCreate", 0x6fffff836ef0}}},
+};
+const Module& moduleNamed(const std::string& name) {
+    for (const Module& m : kModules)
+        if (sameName(name, m.name) || sameName(name + ".dll", m.name)) return m;
+    fatal("boot: no DLL " + name);
+}
+uint64_t hostGetModuleHandleA(uint64_t name) { return name ? moduleNamed(readString(name)).base : G(0); }
+uint64_t hostLoadLibraryW(uint64_t name) { return moduleNamed(wideString(name)).base; }
+uint64_t procAddress(const Module& module, const std::string& name) {
+    for (const ProcAddress& p : module.exports)
+        if (name == p.name) return p.address;
+    fatal("boot: no export " + name + " in " + module.name);
+}
+uint64_t hostGetProcAddress(uint64_t module, uint64_t name) {
+    for (const Module& m : kModules)
+        if (m.base == module) return procAddress(m, readString(name));
+    fatal("boot: GetProcAddress in an unknown module");
+}
+void checkTarget(uint64_t target, const char* module, const char* name) {
+    if (target != procAddress(moduleNamed(module), name)) fatal(std::string("boot: call meant for ") + name);
+}
+// UuidCreate(uuid) as Wine's rpcrt4: random bytes, then the version 4 and RFC 4122 variant bits
+uint64_t hostUuidCreate(uint64_t target, uint64_t uuid) {
+    checkTarget(target, "rpcrt4.dll", "UuidCreate");
+    hostGenRandom(uuid, 16);
+    wr<uint16_t>(uuid + 6, static_cast<uint16_t>((rd<uint16_t>(uuid + 6) & 0x0fff) | 0x4000));
+    wr<uint8_t>(uuid + 8, static_cast<uint8_t>((rd<uint8_t>(uuid + 8) & 0x3f) | 0x80));
+    return 0;
+}
+// SetUnhandledExceptionFilter and ucrtbase's _set_invalid_parameter_handler and _set_purecall_handler return the
+// handler set before (none at the start)
+uint64_t gExceptionFilter = 0, gInvalidParameterHandler = 0, gPurecallHandler = 0;
+uint64_t hostSetUnhandledExceptionFilter(uint64_t filter) { return std::exchange(gExceptionFilter, filter); }
+uint64_t hostSetInvalidParameterHandler(uint64_t handler) { return std::exchange(gInvalidParameterHandler, handler); }
+uint64_t hostSetPurecallHandler(uint64_t handler) { return std::exchange(gPurecallHandler, handler); }
+// GetLogicalProcessorInformation(buffer, length) as Wine builds it on the reference machine (a Ryzen 9 9950X3D: 16
+// cores of 2 threads, CPUs c and c + 16; 96 MB of L3 on cores 0-7, 32 MB on 8-15). SYSTEM_LOGICAL_PROCESSOR_INFORMATION
+// {mask, relationship, 16-byte union}: the package, per core the core (Wine leaves its index in the union's second
+// qword), L1d, L1i and L2, each L3 after its first core, then the NUMA node.
+std::vector<uint8_t> logicalProcessors() {
+    std::vector<uint8_t> b;
+    auto entry = [&](uint64_t mask, uint32_t relationship, uint64_t u0, uint64_t u1) {
+        for (const uint64_t v : {mask, uint64_t{relationship}, u0, u1})
+            for (int k = 0; k < 8; ++k) b.push_back(static_cast<uint8_t>(v >> 8 * k));
+    };
+    auto cache = [](uint64_t level, uint64_t associativity, uint64_t size) {
+        return level | associativity << 8 | 64 << 16 | size << 32;
+    };
+    constexpr uint32_t kCore = 0, kNumaNode = 1, kCache = 2, kPackage = 3, kUnified = 0, kInstruction = 1, kData = 2;
+    entry(0xffffffff, kPackage, 0, 0);
+    for (uint64_t c = 0; c < 16; ++c) {
+        const uint64_t mask = 1ull << c | 1ull << (c + 16);
+        entry(mask, kCore, 0, c);
+        entry(mask, kCache, cache(1, 12, 0xc000), kData);
+        entry(mask, kCache, cache(1, 8, 0x8000), kInstruction);
+        entry(mask, kCache, cache(2, 16, 0x100000), kUnified);
+        if (c == 0) entry(0x00ff00ff, kCache, cache(3, 16, 0x6000000), kUnified);
+        if (c == 8) entry(0xff00ff00, kCache, cache(3, 16, 0x2000000), kUnified);
+    }
+    entry(0xffffffff, kNumaNode, 0, 0);
+    return b;
+}
+uint64_t hostGetLogicalProcessorInformation(uint64_t target, uint64_t buffer, uint64_t length) {
+    checkTarget(target, "kernel32.dll", "GetLogicalProcessorInformation");
+    const std::vector<uint8_t> b = logicalProcessors();
+    const uint32_t room = rd<uint32_t>(length);
+    wr<uint32_t>(length, static_cast<uint32_t>(b.size()));
+    if (room < b.size()) {
+        gLastError = 122;
+        return 0;
+    }
+    for (size_t k = 0; k < b.size(); ++k) wr<uint8_t>(buffer + k, b[k]);
+    return 1;
+}
+// SHGetKnownFolderPath(FOLDERID_LocalAppData, flags, token, path): the path in memory CoTaskMemFree releases
+uint64_t hostShGetKnownFolderPath(uint64_t id, uint64_t flags, uint64_t path) {
+    constexpr uint8_t kLocalAppDataId[] = {0x85, 0x27, 0xb3, 0xf1, 0xba, 0x6f, 0xcf, 0x4f,
+                                           0x9d, 0x55, 0x7b, 0x8e, 0x7f, 0x15, 0x70, 0x91};
+    for (size_t k = 0; k < sizeof kLocalAppDataId; ++k)
+        if (rd<uint8_t>(id + k) != kLocalAppDataId[k]) fatal("boot: SHGetKnownFolderPath of another folder");
+    if (flags) fatal("boot: SHGetKnownFolderPath flags");
+    const uint64_t p = hostAlloc(2 * sizeof kLocalAppData, 16);
+    writeWide(p, kLocalAppData);
+    wr<uint64_t>(path, p);
+    return 0;
+}
+// getenv: GTA asks for the IncrediBuild job variable, which the reference's environment does not have
+uint64_t hostGetenv(uint64_t name) {
+    if (readString(name) != "xgJobID") fatal("boot: getenv(" + readString(name) + ")");
+    return 0;
+}
+
 uint64_t wideLength(uint64_t s) {
     uint64_t n = 0;
     while (rd<uint16_t>(s + 2 * n)) ++n;
     return n;
 }
-int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 uint64_t result(int r) { return static_cast<uint64_t>(static_cast<int64_t>(r)); }
 
 uint64_t hostStrcmp(uint64_t a, uint64_t b) { return result(std::strcmp(readString(a).c_str(), readString(b).c_str())); }
@@ -409,6 +868,27 @@ uint64_t hostWcsrchr(uint64_t s, uint64_t c) {
         if (x == static_cast<uint16_t>(c)) last = s + k;
         if (!x) return last;
     }
+}
+uint64_t hostWcschr(uint64_t s, uint64_t c) {
+    for (uint64_t k = 0;; k += 2) {
+        const uint16_t x = rd<uint16_t>(s + k);
+        if (x == static_cast<uint16_t>(c)) return s + k;
+        if (!x) return 0;
+    }
+}
+// _wcsnicmp and towupper as ucrtbase's in the C locale: only ASCII letters change case; the result is the
+// difference of the first differing lowered characters
+uint64_t hostWcsnicmp(uint64_t a, uint64_t b, uint64_t n) {
+    int x = 0, y = 0;
+    for (uint64_t k = 0; k < n; ++k) {
+        x = lower(rd<uint16_t>(a + 2 * k)), y = lower(rd<uint16_t>(b + 2 * k));
+        if (!x || x != y) break;
+    }
+    return result(x - y);
+}
+uint64_t hostTowupper(uint64_t c) {
+    const uint16_t w = static_cast<uint16_t>(c);
+    return w >= 'a' && w <= 'z' ? w - 32 : w;
 }
 uint64_t hostStrcspn(uint64_t s, uint64_t reject) {
     const std::string a = readString(s), b = readString(reject);
@@ -505,6 +985,9 @@ uint64_t hostStrncpyS(uint64_t dst, uint64_t size, uint64_t src, uint64_t count)
 }
 uint64_t hostWcsncpyS(uint64_t dst, uint64_t size, uint64_t src, uint64_t count) {
     return copyBounded(dst, size, 0, src, count, 2);
+}
+uint64_t hostWcscpyS(uint64_t dst, uint64_t size, uint64_t src) {
+    return copyBounded(dst, size, 0, src, wideLength(src), 2);
 }
 uint64_t hostWcsncatS(uint64_t dst, uint64_t size, uint64_t src, uint64_t count) {
     return copyBounded(dst, size, wideLength(dst), src, count, 2);
@@ -648,34 +1131,16 @@ uint64_t hostStrncat(uint64_t d, uint64_t s, uint64_t n) {
     return d;
 }
 
-constexpr int kStaticInits = 1171;  // GTA's initializers: table 0x28386f0 slots 3..1173 (then nulls and the CRT's)
+uint32_t hostGetLastError() { return gLastError; }
 
-// GTA's stack for the translated code: the entry rsp is the return address slot, with GTA's shadow space above it
-alignas(16) uint8_t gStack[1 << 20];
-uint64_t stackTop() { return reinterpret_cast<uint64_t>(gStack) + sizeof gStack - 0x8000 + 8; }
-
-#include "boot.inc"
-
-}  // namespace
-
-void boot(const std::string& cacheDir, timer::TimerHost& timer, uint64_t frequency) {
-    mapGtaCode(cacheDir + "/gta_code.bin");
-    gFilesRoot = cacheDir + "/files";
+void init(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHost& timer, uint64_t frequency) {
+    gGameDir = gtaDir;
+    gUserDir = cacheDir + "/files";
+    std::filesystem::create_directories(gUserDir / "appdata");
+    std::filesystem::create_directories(gUserDir / "documents");
     gTimer = &timer;
     gFrequency = frequency;
-    // the main thread's TLS block starts as a copy of .tls; the TLS callback 0x241a759 then sets +0x638 and runs the
-    // thread_local initializer list 0x283abb0, which is empty
-    std::memcpy(gTlsBlock, reinterpret_cast<const void*>(G(0x5083000)), 0x15ce8);
-    gTlsBlock[0x638] = 1;
-    using namespace f10460e0;
-    for (int k = 0; k < kStaticInits; ++k) liftedCall(stackTop(), liftCode(rd<uint64_t>(G(0x28386f0) + 8ull * (3 + k))));
-    liftedGameInit(stackTop(), nullptr);
-    liftedPhysicsInit(stackTop());
-    gTimer = nullptr;
 }
+void finish() { gTimer = nullptr; }
 
-uint32_t addFixedObject(uint64_t simulator, uint64_t inst) {
-    return f10460e0::liftedAddFixedObject(stackTop(), reinterpret_cast<const void*>(simulator), reinterpret_cast<const void*>(inst));
-}
-
-}  // namespace tse::boot
+}  // namespace tse::boot::host

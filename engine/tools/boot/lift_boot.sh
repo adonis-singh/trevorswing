@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regenerates engine/src/boot/boot.inc, translated whole by engine/tools/lift.py: the GTA boot steps tse_game runs
-# (engine/src/boot/boot.h): the static initializers, GTA's init 0x509bf0 up to the cut below, CPhysics init
-# 0x10460e0 and the simulator's add-object 0x107f1b0. The statements call engine/src/boot/boot.cpp. One thread:
+# (engine/src/boot/boot.h): the static initializers, WinMain and its main thread's startup, GTA's init 0x509bf0 up to
+# the cut below, CPhysics init 0x10460e0 and the simulator's add-object 0x107f1b0. The statements call engine/src/boot/boot.cpp. One thread:
 # locks are no-ops, the job counts are 0.
 # Usage: lift_boot.sh (regenerate) | lift_boot.sh check (what in the tree does not translate)
 set -euo pipefail
@@ -34,11 +34,11 @@ host=(
   --icall '481fb40=__builtin_trap();'
   --icall '51216fc=g[0]=1;' --icall '512145c=g[0]=hostGetFullPathName(g[1],static_cast<uint32_t>(g[2]),g[8],g[9]);'
   --icall '512282c=__builtin_trap();'
-  --icall '512148c=if (g[1]) __builtin_trap(); g[0]=G(0);'
+  --icall '512148c=g[0]=hostGetModuleHandleA(g[1]);'
   --icall '51217a4=g[0]=hostWideCharToMultiByte(g[8],g[9],g[4]);' --icall '51228ec=g[0]=hostWcslen(g[1]);'
-  --icall '51218fc=__builtin_trap();' --icall '5122584=__builtin_trap();' --icall '512234c=__builtin_trap();'
-  --icall '51214b4=g[0]=0;' --icall '512289c=g[0]=hostStrncpyS(g[1],g[2],g[8],g[9]);'
-  --icall '51213f4=__builtin_trap();'
+  --icall '51218fc=hostMessageBox(g[2],g[8]);' --icall '5122584=__builtin_trap();' --icall '512234c=__builtin_trap();'
+  --icall '51214b4=g[0]=hostGetProcAddress(g[1],g[2]);' --icall '512289c=g[0]=hostStrncpyS(g[1],g[2],g[8],g[9]);'
+  --icall '51213f4=g[0]=~0ull;'
   --icall '512278c=x[0]=simd::castpd_ps(simd::set_sd(hostStrtod(g[1],g[2])));'
   --icall '283dbf0=x[0]=simd::castpd_ps(simd::set_sd(hostStrtod(g[1],g[2])));'
   --icall '5122774=g[0]=hostStrtoui64(g[1],g[2],g[8]);' --icall '283dbd8=g[0]=hostStrtoui64(g[1],g[2],g[8]);'
@@ -48,16 +48,42 @@ host=(
   --icall '5121674=g[0]=1;' --icall '512173c=g[0]=1;' --icall '283c7e0=__builtin_trap();'
   --icall '512249c=__builtin_trap();'
   --icall '5122804=g[0]=hostStrnicmp(g[1],g[2],g[8]);'
-  --icall '5121ae4=g[0]=2;' --icall '5121dc4=g[0]=0;' --icall '5121dcc=g[0]=0;' --icall '5121ddc=g[0]=0;'
+  # not taken under the reference: GetLogicalProcessorInformationEx (GetProcessGroupAffinity fails), the DirectStorage
+  # device 0x107700 (only with -forceds, or on Windows 11 from an NVMe drive) and Breakpad's crash server client
+  # (GTA passes no pipe)
+  --icall '51228e4=g[0]=hostWcscpyS(g[1],g[2],g[8]);' --icall '5121574=(void)0;'
+  --icall '51214bc=g[0]=hostGetProcessAffinityMask(g[2],g[8]);' --icall '5121474=__builtin_trap();'
+  --icall '5121f34=__builtin_trap();' --icall '512132c=g[0]=hostHandle();'
+  --icall '51225bc=hostWassert(g[1],g[2],g[8]);' --icall '512170c=g[0]=hostSetUnhandledExceptionFilter(g[1]);'
+  --icall '51225b4=g[0]=hostSetInvalidParameterHandler(g[1]);' --icall '512239c=g[0]=hostSetPurecallHandler(g[1]);'
+  --icall '512246c=g[0]=hostVswprintf(g[1],g[2],g[8],g[9],g[4]);' --site '241e9ab=g[0]=hostUuidCreate(g[0],g[1]);'
+  --site '141a4f=g[0]=hostGetLogicalProcessorInformation(g[0],g[1],g[2]);'
+  --site '141b82=g[0]=hostGetLogicalProcessorInformation(g[7],g[1],g[2]);' --site '141b8c=g[0]=hostGetLastError();'
+  --call '107700=__builtin_trap();' --call '242e280=__builtin_trap();' --call '242e330=__builtin_trap();'
+  --call '242e400=__builtin_trap();'
+  --icall '5122824=g[0]=hostWcsnicmp(g[1],g[2],g[8]);' --icall '51228c4=g[0]=hostTowupper(g[1]);'
+  --icall '51223ec=g[0]=hostWcschr(g[1],g[2]);' --icall '5122964=g[0]=hostGetenv(g[1]);'
+  --icall '5121454=g[0]=hostGetFinalPathNameByHandle(g[1],g[2],g[8],g[9]);' --icall '5121abc=g[0]=hostRegCloseKey(g[1]);'
+  --icall '5121a64=hostFree(g[1]);' --icall '51214c4=g[0]=hostGetProcessGroupAffinity();'
+  --icall '512136c=g[0]=hostDeviceIoControl(g[1],g[2]);'
+  --icall '5121ae4=g[0]=hostRegOpenKeyExW(g[1],g[2],g[4]);' --icall '5121ddc=__builtin_trap();'
+  --icall '5121dc4=g[0]=hostGetFileVersionInfoSize(g[1],g[2]);'
+  --icall '5121dcc=g[0]=hostGetFileVersionInfo(g[1],g[8],g[9]);'
+  --icall '5121dd4=g[0]=hostVerQueryValue(g[1],g[2],g[8],g[9]);'
+  --icall '5122504=g[0]=hostWargv();' --icall '51224fc=g[0]=hostArgv();' --icall '51224f4=g[0]=hostArgc();'
+  --icall '5122524=g[0]=hostConfigureWideArgv(g[1]);' --icall '512179c=g[0]=0;'
+  --icall '5121484=g[0]=hostGetModuleFileName(g[1],g[2],g[8]);' --icall '5121694=g[0]=hostSetCurrentDirectory(g[1]);'
+  --icall '5121e0c=g[0]=hostWsaStartup(g[1],g[2]);' --icall '5121df4=g[0]=hostWsaCleanup();'
+  --icall '5121ef4=g[0]=0;'
   --icall '5121594=__builtin_trap();' --icall '5121afc=__builtin_trap();'
   --site '242edb2=__builtin_trap();' --call '242ea70=__builtin_trap();' --call '242da24=__builtin_trap();'
   --icall '5121304=g[0]=hostCreateFile(g[1],g[2],g[4]);' --icall '512163c=g[0]=hostReadFile(g[1],g[2],g[8],g[9],g[4]);'
   --icall '51216c4=g[0]=hostSetFilePointerEx(g[1],g[2],g[8],g[9]);' --icall '5121444=g[0]=hostGetFileSizeEx(g[1],g[2]);'
   --icall '512142c=g[0]=hostGetFileAttributesEx(g[1],g[2],g[8]);' --icall '5121434=g[0]=hostGetFileAttributes(g[1]);'
-  --icall '5121464=g[0]=gLastError;' --icall '5122884=g[0]=hostStrncat(g[1],g[2],g[8]);'
+  --icall '5121464=g[0]=hostGetLastError();' --icall '5122884=g[0]=hostStrncat(g[1],g[2],g[8]);'
   --icall '51216b4=__builtin_trap();' --icall '51213c4=__builtin_trap();' --icall '512139c=__builtin_trap();'
   --icall '5121364=__builtin_trap();' --icall '51217ac=__builtin_trap();' --icall '51213b4=__builtin_trap();'
-  --icall '512169c=__builtin_trap();' --icall '51215ec=__builtin_trap();' --icall '51212dc=__builtin_trap();'
+  --icall '512169c=__builtin_trap();' --icall '51215ec=__builtin_trap();' --icall '51212dc=g[0]=hostCreateDirectory(g[1]);'
   --icall '51228cc=g[0]=hostWcscmp(g[1],g[2]);' --icall '51223f4=g[0]=hostWcsrchr(g[1],g[2]);'
   --icall '512286c=g[0]=hostStrcpyS(g[1],g[2],g[8]);' --icall '51212e4=g[0]=hostHandle();'
   --icall '51216cc=__builtin_trap();' --icall '512165c=__builtin_trap();'
@@ -73,23 +99,23 @@ host=(
   --icall '5122874=g[0]=hostStrcspn(g[1],g[2]);' --icall '51223ac=g[0]=hostMemchr(g[1],g[2],g[8]);'
   --site '241a6ae=__builtin_trap();' --site '241a703=(void)0;'
   --icall '51219fc=g[0]=hostShGetFolderPath(g[2],g[4]);' --icall '512155c=g[0]=hostGlobalMemoryStatusEx(g[1]);'
-  --icall '5121a3c=g[0]=0;' --icall '5121ab4=g[0]=0;' --icall '51215b4=g[0]=hostLoadLibraryA(g[1]);'
+  --icall '5121a3c=g[0]=0;' --icall '5121ab4=g[0]=hostOpenProcessToken(g[8]);' --icall '51215b4=g[0]=hostLoadLibraryA(g[1]);'
   --icall '51228ac=g[0]=hostStrtok(g[1],g[2]);' --icall '5121534=g[0]=hostGetVersionEx(g[1]);'
   --icall '5122854=g[0]=hostStrcat(g[1],g[2]);' --icall '51228a4=g[0]=hostStrspn(g[1],g[2]);'
-  --icall '5121adc=g[0]=2;' --icall '5121a44=g[0]=0;' --icall '512291c=__builtin_trap();'
+  --icall '5121adc=g[0]=hostRegOpenKeyExA(g[1],g[2],g[4]);' --icall '5121a44=g[0]=0;' --icall '512291c=__builtin_trap();'
   --icall '512277c=x[0]=simd::castpd_ps(simd::set_sd(hostStrtod(g[1],0)));'
   --icall '283dbe0=x[0]=simd::castpd_ps(simd::set_sd(hostStrtod(g[1],0)));'
-  --icall '51225f4=__builtin_trap();' --icall '512242c=__builtin_trap();' --icall '5121a9c=__builtin_trap();'
+  --icall '51225f4=__builtin_trap();' --icall '512242c=__builtin_trap();' --icall '5121a9c=g[0]=hostCreateWellKnownSid(g[1],g[2],g[8],g[9]);'
   --icall '51219f4=wr<uint64_t>(g[9],0); g[0]=0x80004005;'
   --icall '51218ac=__builtin_trap();' --icall '51213dc=__builtin_trap();'
   --qsort 10f82f0 --qsort 158a090 --qsort 1d41ac0 --qsort 1d456e0
-  --icall '5121b74=__builtin_trap();' --icall '5121a94=__builtin_trap();' --icall '5121a2c=__builtin_trap();'
-  --icall '5121af4=__builtin_trap();' --icall '512243c=__builtin_trap();'
+  --icall '5121b74=__builtin_trap();' --icall '5121a94=g[0]=hostCheckTokenMembership(g[8]);' --icall '5121a2c=__builtin_trap();'
+  --icall '5121af4=g[0]=hostRegQueryValueExA(g[1],g[2],g[9],g[4]);' --icall '512243c=__builtin_trap();'
   --icall '5121a6c=(void)0;' --icall '5121aac=__builtin_trap();' --icall '5121b34=__builtin_trap();'
   --icall '5121a54=__builtin_trap();'
-  --icall '5121b44=__builtin_trap();' --icall '5121544=__builtin_trap();' --icall '51219d4=__builtin_trap();'
+  --icall '5121b44=__builtin_trap();' --icall '5121544=g[0]=hostGetVolumeNameForVolumeMountPoint(g[1]);' --icall '51219d4=__builtin_trap();'
   --icall '5121c44=__builtin_trap();'
-  --icall '5121b64=__builtin_trap();' --icall '51215cc=__builtin_trap();' --icall '5121a04=__builtin_trap();'
+  --icall '5121b64=__builtin_trap();' --icall '51215cc=g[0]=hostLoadLibraryW(g[1]);' --icall '5121a04=g[0]=hostShGetKnownFolderPath(g[1],g[2],g[9]);'
   --icall '5121b5c=__builtin_trap();' --icall '51218cc=__builtin_trap();' --icall '5121e2c=__builtin_trap();'
   --icall '5122124=g[0]=1;'
   --icall '5121b1c=__builtin_trap();' --icall '5121b54=__builtin_trap();'
@@ -98,8 +124,13 @@ host=(
   --icall '51216ac=g[0]=1;' --icall '5121664=g[0]=1;' --icall '512178c=__builtin_trap();'
   --site '1ef23fb=@1f119c0' --site '1ed32f6=@1f118c0'
 )
-# 0x509bf0 runs up to the cut: it returns after the game config load (0x1554d0 at 0x509ec8)
+# WinMain 0x1970 runs up to its main thread's start (0x12c930 at 0x1af6 creates it), that thread (GTA's thread
+# wrapper 0x138660 with the routine 0x1940) up to the game loop 0x1f90 (at 0x1003f0, after the startup 0xff7c0) and
+# the wrapper up to the routine's return (0x13871e, before the thread's teardown), 0x509bf0 up to the cut: it returns
+# after the game config load (0x1554d0 at 0x509ec8)
 entries=(
+  --entry '1970=liftedWinMain=rcx:ptr->void' --stop 1afb --taken 1970 --taken 12c930 --stop 1003f0
+  --taken 138660 --stop 13871e
   --entry '509bf0=liftedGameInit=rcx:ptr->void' --stop 509ecd
   --entry '107f1b0=liftedAddFixedObject=rcx:ptr,rdx:ptr->eax'
 )
@@ -124,8 +155,8 @@ for vt in (int(a, 16) for a in sys.argv[1:]):
         a += 8
 print(' '.join(f'{f:x}' for f in sorted(fs)))" "${vtables[@]}")
 # GTA's static initializers from the table 0x28386f0 slot 3 (after the CRT's pre_cpp_initialization), as many as
-# boot.cpp runs (kStaticInits)
-count=$(sed -n 's/^constexpr int kStaticInits = \([0-9]*\);.*/\1/p' engine/src/boot/boot.cpp)
+# lifted.cpp runs (kStaticInits)
+count=$(sed -n 's/^constexpr int kStaticInits = \([0-9]*\);.*/\1/p' engine/src/boot/lifted.cpp)
 inits=$(python3 -c "
 import sys; sys.path.insert(0, 'gta-re')
 from gta5 import img, BASE

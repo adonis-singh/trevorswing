@@ -195,7 +195,7 @@ target_include_directories(tse_traversal PUBLIC src/traversal ${TSE_MSM2HOST} ${
 target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)
 
 # GTA's own boot steps translated (src/boot/boot.h): static initializers, files, game config, CPhysics init.
-add_library(tse_boot STATIC src/boot/boot.cpp)
+add_library(tse_boot STATIC src/boot/boot.cpp src/boot/lifted.cpp)
 target_include_directories(tse_boot PUBLIC src/boot)
 target_link_libraries(tse_boot PUBLIC tse_core tse_winemath)
 # Runs once at startup: -O1 keeps the compile of the 60 MB translation in minutes.

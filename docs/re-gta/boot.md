@@ -1,7 +1,8 @@
 # GTA's boot: static initializers, files, game config, CPhysics init (GTA5_Enhanced 1.0.1158.13)
 
 What `tse_game` runs of GTA's own startup, translated (`engine/src/boot`, `engine/tools/boot/lift_boot.sh`), and
-what it has to know of the rest. GTA's startup is linear code: 0x23f0 calls 0x509bf0, which sets up the file
+what it has to know of the rest. GTA's startup is linear code: the static initializers, WinMain 0x1970, whose main
+thread runs the startup 0xff7c0 and then the game loop 0x1f90; its 0x23f0 calls 0x509bf0, which sets up the file
 system (0x4f72f0), the game config, then the game skeleton's registered systems (registered from protected code;
 CPhysics is 0x10478d0, whose mode 1 calls 0x10460e0).
 
@@ -24,6 +25,47 @@ success without a thread, since the engine plays no video.
 
 0x5198f0 also asks (0x1ed16f0, 0x242e92c, 0x242e950) whether an optional input library is installed, from the
 registry and its version resource (at least 8.58.102). The host answers not installed, as it is under Wine.
+
+## WinMain and the main thread's startup
+
+WinMain 0x1970 takes the wide argv (`__p___wargv`, `_configure_wide_argv(1)` when it is null), builds a UTF-8 argv
+itself (WideCharToMultiByte 0xfde9; `__p___argv` stays null), stores argc, argv and hInstance at 0x29a8300 /
+0x29a8308 / 0x29a8310, creates the main thread with 0x12c930(0x1940, 0, 0x400000 bytes of stack) and waits for it
+(0x138780). 0x12c930 starts every GTA thread in the wrapper 0x138660: it stores the thread's id and stack in its
+TLS, turns on flush-to-zero (0x1c47840: MXCSR 0x1f80, which every thread starts with, becomes 0x9f80,
+`kGtaMxcsr`), links the thread into GTA's list, calls the routine, and tears the thread down after it (0x12e280).
+The main thread's routine 0x1940 calls 0x1003d0(argc, argv), which runs the startup 0xff7c0 and then loops on
+0x1f90 with the app 0x2e1dc60. The engine runs WinMain up to the thread's creation, then the wrapper on its own TLS
+block and 4 MB stack, with the routine up to 0x1003f0 and the wrapper up to the routine's return, then 0x509bf0 on
+that thread; the engine's game loop runs on under its MXCSR.
+
+0xff7c0, in order of what reaches the host: WerSetFlags, GetModuleFileNameW, the exe's version resource
+(GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueA "\\"), whose file version 0xffb44 stores at
+0x286b720 / 0x286b724 (the rpf.cache check 0x111a60 compares its version dword with
+`[0x286b724] << 16 | [0x286b720]`, else error 0x3adbdbf3), SetCurrentDirectoryW to GTA's directory,
+timeBeginPeriod, Winsock (0x104080: WSACleanup, then WSAStartup(2)), and the argument scan 0x12cc70 (getenv
+"xgJobID", IncrediBuild's). Then:
+
+- The CPU topology 0x141bd0 -> 0x132580: GetProcessGroupAffinity is not implemented in Wine (error 120, not 122),
+  so GTA takes 0x141990: GetProcessAffinityMask (stored at 0x286b7c0), then GetLogicalProcessorInformation through
+  GetProcAddress, counting packages, cores and logical processors.
+- The system description from the registry: `HARDWARE\DESCRIPTION\System\CentralProcessor\0` (Identifier,
+  ProcessorNameString, ~MHz), `...\BIOS` (BaseBoardManufacturer, BaseBoardProduct, BIOSVendor, BIOSVersion) and
+  `SOFTWARE\Microsoft\Windows NT\CurrentVersion` (ReleaseId, DisplayVersion, UBR, CurrentBuild).
+- The file device choice 0x10c5a0: the win32 device unless `-forceds`, or, without `-forcewin32`, a CurrentBuild of
+  at least 22000 (Windows 11) and a game drive that answers IOCTL_STORAGE_QUERY_PROPERTY (0x107b60 -> 0x1ecb040).
+  Wine's CurrentBuild is 19045, so the DirectStorage device 0x107700 never runs.
+- 0x142fc0: SHGetKnownFolderPath(LocalAppData), the directories `Rockstar Games\GTAV Enhanced\CrashLogs`, and
+  Breakpad's exception handler 0x241d480 with that dump path and no crash server pipe: in-process (semaphores, a
+  handler thread, dbghelp's MiniDumpWriteDump, rpcrt4's UuidCreate for the next dump name, the exception filters).
+- The administrator check 0x113dc0 (OpenProcessToken, CreateWellKnownSid(BUILTIN\Administrators),
+  CheckTokenMembership): under Wine the user is a member.
+
+The Wine answers are from `engine/tools/boot/wine_probe.c`, built with mingw and run under GE-Proton 11-3 in a
+prefix with the reference's drive letters (X: is the home directory): the registry values (HARDWARE is built by wineboot from the
+CPU and SMBIOS, so it is not in `system.reg`), GetFinalPathNameByHandleW (`\\?\X:\Games\GTAV`),
+GetVolumeNameForVolumeMountPointW (error 123: the game directory is no mount point), `\\.\X:` (opens; the storage
+query fails with error 50), the 68 processor entries, and the DLL and function addresses GetProcAddress returns.
 
 ## Protected code
 
@@ -52,15 +94,18 @@ reference; the `aes*` instructions elsewhere go through tse/simd.h.
 
 ## Files
 
-0x4f72f0 mounts `common:/` from `common.rpf` (fiPackfile 0x3dd4ad0: init 0x10f210, mount 0x10f610) and, when the
-packfile name [0x3dd6320] is not set, as the relative device 0x3dd4318 on the loose directory `common/`
-(init 0x109b20(device, path, read-only, base device, 0), mount-as 0x109d80). The engine takes the loose path: the
-importer (`engine/importer/Files.cs`) writes the files GTA's boot reads, as the packfile device delivers them
-(decrypted, decompressed, `update.rpf` over `common.rpf`), under `data/engine/cache/files/common/`, and the host's
-Win32 file calls (CreateFileW, ReadFile, SetFilePointerEx, GetFileSizeEx, GetFileAttributes(Ex)W) read that
-directory as GTA's working directory. Writes, deletes and directory listings trap. SHGetFolderPathW gives local
-AppData (CSIDL 0x1c) and Documents (CSIDL 5) as `files/appdata` and `files/documents`; the reference prefix has
-`Documents/Rockstar Games/GTAV Enhanced/settings.xml`.
+0x4f72f0 mounts `common:/` from `common.rpf` (fiPackfile 0x3dd4ad0: init 0x10f210, mount 0x10f610); the relative
+device 0x3dd4318 on a loose `common/` (init 0x109b20, mount-as 0x109d80) is used only when the packfile name
+[0x3dd6320] is not set, and 0x4f7389 always sets it ("common.rpf", then "x64.rpf" [0x3dd6348] and
+"x64/audio/audio_rel.rpf" [0x3dd6370]). So GTA's working directory is the player's GTA directory (`--gta`): the
+host's Win32 file calls (CreateFileW, ReadFile, SetFilePointerEx, GetFileSizeEx, GetFileAttributes(Ex)W) read it,
+and GTA's own packfile code decrypts and decompresses. The local device's bulk read 0x10b680 passes an OVERLAPPED
+with the offset and no event on a synchronous handle, so the read completes at that offset. Directories open with
+FILE_FLAG_BACKUP_SEMANTICS, and CreateDirectoryW creates in the user folders; writes, deletes, directory listings
+and asynchronous handles trap. SHGetFolderPathW gives local AppData (CSIDL 0x1c) and Documents
+(CSIDL 5) as the cache's `files/appdata` and `files/documents`; the reference prefix has
+`Documents/Rockstar Games/GTAV Enhanced/settings.xml`. A failure GTA reports goes through 0x100480 to MessageBoxW,
+which the host turns into a fatal error with GTA's text.
 
 0x4f8660 reads the BitLocker state of the game volume (0x113f10 -> 0x113cf0: SHCreateItemFromParsingName,
 PSGetPropertyKeyFromName("System.Volume.BitLockerProtection"), IShellItem2::GetProperty). Wine's property system
@@ -129,14 +174,17 @@ The level's add-object 0x1ec7110(level, inst, state, ...) is reached from the si
 
 ## In the engine
 
-One translated tree (lift.py `--open-sites --rdata-global --return-rewrites --text-pool`, 6451 functions): the
-initializers (each a `--root`, run through `liftedCall`), the 2315 functions of the init list [0x4152180] that
+One translated tree (lift.py `--open-sites --rdata-global --return-rewrites --text-pool`, 6529 functions): the
+initializers (each a `--root`, run through `liftedCall`), WinMain and the main thread's start routine up to their
+`--stop`s, the 2315 functions of the init list [0x4152180] that
 0xac1fb0 calls (pushed by the initializers; `engine/tools/boot/init_list.py`), the methods of the vtables the boot stores (device, config), the functions
-whose address the boot takes (`--taken`), 0x509bf0 cut at 0x509ecd after the config load (`--stop`), CPhysics init
+whose address the boot takes (`--taken`), the guards' return targets, 0x509bf0 cut at 0x509ecd after the config load
+(`--stop`), CPhysics init
 and the add-fixed. 0x509bf0's prefix before the config: 0x12e400, the parser [0x4152170] (0xac1ea0, 0xaf14c0),
 0xaa02e0, 0xac1fb0, 0x137f00, 0x12e9d0, the devices 0x4f8660, 0x509270, and 0x1dd0, which reads the physical
 memory size (GlobalMemoryStatusEx; the host reports the recording machine's). Calls through the `.00cfg` guard
 slots go to the target (0x5081008 is `jmp rax`; 0x5081000 is `ret`). The host gives heap blocks, handles, files
-and the CRT string and Win32 calls; COM, WMI, registry and windowing calls the boot does not reach trap. On one thread the job counts are 0, so every simulator job runs inline. Not yet:
-the ped and vehicle pools (CPhysics init reads their sizes), materials.dat and fragment.xml in the exported files,
-shaders, the created threads, and GTA's heap (blocks come from the host).
+and the CRT string and Win32 calls, the registry keys GTA reads from a table; COM, WMI and windowing calls the boot
+does not reach trap, as do the imports on paths the reference does not take. On one thread the job counts are 0,
+so every simulator job runs inline. Not yet: the ped and vehicle pools (CPhysics init reads their sizes), shaders,
+the created threads, and GTA's heap (blocks come from the host).
