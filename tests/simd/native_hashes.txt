@@ -1,6 +1,7 @@
 6df6ce66a8c9ba25 add_epi16
 aa282364fcdd9ca5 add_epi32
 3b10f4ba0f2d4c6d add_epi64
+5ae2b49b1a22c98d add_epi8
 abea9f626973301c add_pd
 2e372c95bb3336bb add_ps
 f3f21c9386adc80e add_sd
@@ -410,8 +411,11 @@ a81473a86bfa932d cvtss_sd (all inputs)
 3b0d399637f07275 cvtss_si32
 ac0149d9f6f9198d cvtss_si32 (all inputs)
 c8b2f84c185b895 cvtss_si64
+ad9a1e52034c9f95 cvttpd_epi32
 1196fb22732116b5 cvttps_epi32
 6b86d7b0dc9adb85 cvttps_epi32 (all inputs)
+e16e840c5bb3d26d cvttsd_si32
+3f4b1935f653c875 cvttsd_si64
 71e0860100c978bd cvttss_si32
 4b0ff22b64f24a15 cvttss_si64
 78358abc4d935e5a div_ps
@@ -750,6 +754,7 @@ d3be2205f40cc105 madd_epi16
 34a01cf9667b35d max_epi32
 bb09b40478efa48d max_epu16
 b8106b5600e929a5 max_epu32
+cff74d4305af2ead max_epu8
 bce6f5d412ebb8a5 max_ps
 b64a1b2c71c54c8d max_sd
 6403f92d9adf0241 max_ss
@@ -2398,6 +2403,7 @@ efddf1f7e60d099d store_ss
 87c3d5b3dbee5915 sub_epi16
 73aaf15a6c73dbad sub_epi32
 d485db89ff4f0655 sub_epi64
+1f0db71a86fe027d sub_epi8
 dcbc12ae1cf69df sub_pd
 9751e76f0f53a075 sub_ps
 755e7a3913b6d334 sub_sd

@@ -471,6 +471,11 @@ inline int cvttsd_si32(f64x2 a) { return cvtt64<int32_t>(a.u[0]); }
 inline int64_t cvttsd_si64(f64x2 a) { return cvtt64<int64_t>(a.u[0]); }
 inline int cvtss_si32(f32x4 a) { return cvtn<int32_t>(a.u[0]); }
 inline int64_t cvtss_si64(f32x4 a) { return cvtn<int64_t>(a.u[0]); }
+inline int cvttsd_si32(f64x2 a) { return cvtt64<int32_t>(a.u[0]); }
+inline int64_t cvttsd_si64(f64x2 a) { return cvtt64<int64_t>(a.u[0]); }
+inline i32x4 cvttpd_epi32(f64x2 a) {
+  return {{uint32_t(cvtt64<int32_t>(a.u[0])), uint32_t(cvtt64<int32_t>(a.u[1])), 0, 0}};
+}
 inline i32x4 cvttps_epi32(f32x4 a) {
   return {{uint32_t(cvtt<int32_t>(a.u[0])), uint32_t(cvtt<int32_t>(a.u[1])), uint32_t(cvtt<int32_t>(a.u[2])),
            uint32_t(cvtt<int32_t>(a.u[3]))}};
@@ -642,6 +647,8 @@ inline i32x4 map_epi(i32x4 a, i32x4 b, F f) {
   for (int i = 0; i < int(16 / sizeof(T)); ++i) setlane<T>(r, i, T(f(lane<T>(a, i), lane<T>(b, i))));
   return r;
 }
+inline i32x4 add_epi8(i32x4 a, i32x4 b) { return map_epi<uint8_t>(a, b, [](uint8_t x, uint8_t y) { return x + y; }); }
+inline i32x4 sub_epi8(i32x4 a, i32x4 b) { return map_epi<uint8_t>(a, b, [](uint8_t x, uint8_t y) { return x - y; }); }
 inline i32x4 add_epi16(i32x4 a, i32x4 b) { return map_epi<uint16_t>(a, b, [](uint16_t x, uint16_t y) { return x + y; }); }
 inline i32x4 add_epi32(i32x4 a, i32x4 b) { return map_epi<uint32_t>(a, b, [](uint32_t x, uint32_t y) { return x + y; }); }
 inline i32x4 add_epi64(i32x4 a, i32x4 b) { return map_epi<uint64_t>(a, b, [](uint64_t x, uint64_t y) { return x + y; }); }
@@ -682,6 +689,7 @@ inline i32x4 min_epi16(i32x4 a, i32x4 b) { return min_epi<int16_t>(a, b); }
 inline i32x4 max_epi16(i32x4 a, i32x4 b) { return max_epi<int16_t>(a, b); }
 inline i32x4 min_epu16(i32x4 a, i32x4 b) { return min_epi<uint16_t>(a, b); }
 inline i32x4 max_epu16(i32x4 a, i32x4 b) { return max_epi<uint16_t>(a, b); }
+inline i32x4 max_epu8(i32x4 a, i32x4 b) { return max_epi<uint8_t>(a, b); }
 inline i32x4 min_epi32(i32x4 a, i32x4 b) { return min_epi<int32_t>(a, b); }
 inline i32x4 max_epi32(i32x4 a, i32x4 b) { return max_epi<int32_t>(a, b); }
 inline i32x4 min_epu32(i32x4 a, i32x4 b) { return min_epi<uint32_t>(a, b); }
@@ -1009,6 +1017,9 @@ TSE_SIMD_1(int, cvttsd_si32, f64x2)
 TSE_SIMD_1(int64_t, cvttsd_si64, f64x2)
 TSE_SIMD_1(int, cvtss_si32, f32x4)
 TSE_SIMD_1(int64_t, cvtss_si64, f32x4)
+TSE_SIMD_1(int, cvttsd_si32, f64x2)
+TSE_SIMD_1(int64_t, cvttsd_si64, f64x2)
+TSE_SIMD_1(i32x4, cvttpd_epi32, f64x2)
 TSE_SIMD_1(i32x4, cvttps_epi32, f32x4)
 TSE_SIMD_1(i32x4, cvtps_epi32, f32x4)
 TSE_SIMD_1(f32x4, cvtepi32_ps, i32x4)
@@ -1066,6 +1077,8 @@ TSE_SIMD_1(int, movemask_epi8, i32x4)
 TSE_SIMD_2(int, testz_si128, i32x4, i32x4)
 TSE_SIMD_2(int, testc_si128, i32x4, i32x4)
 
+TSE_SIMD_2(i32x4, add_epi8, i32x4, i32x4)
+TSE_SIMD_2(i32x4, sub_epi8, i32x4, i32x4)
 TSE_SIMD_2(i32x4, add_epi16, i32x4, i32x4)
 TSE_SIMD_2(i32x4, add_epi32, i32x4, i32x4)
 TSE_SIMD_2(i32x4, add_epi64, i32x4, i32x4)
@@ -1085,6 +1098,7 @@ TSE_SIMD_2(i32x4, min_epi16, i32x4, i32x4)
 TSE_SIMD_2(i32x4, max_epi16, i32x4, i32x4)
 TSE_SIMD_2(i32x4, min_epu16, i32x4, i32x4)
 TSE_SIMD_2(i32x4, max_epu16, i32x4, i32x4)
+TSE_SIMD_2(i32x4, max_epu8, i32x4, i32x4)
 TSE_SIMD_2(i32x4, min_epi32, i32x4, i32x4)
 TSE_SIMD_2(i32x4, max_epi32, i32x4, i32x4)
 TSE_SIMD_2(i32x4, min_epu32, i32x4, i32x4)

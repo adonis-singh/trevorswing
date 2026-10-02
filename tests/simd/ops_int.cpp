@@ -8,6 +8,8 @@ void ops_int([[maybe_unused]] const std::vector<In>& ins, [[maybe_unused]] const
   using D [[maybe_unused]] = N::f64x2;
   using I [[maybe_unused]] = N::i32x4;
 
+  OP(I, add_epi8, I, I);
+  OP(I, sub_epi8, I, I);
   OP(I, add_epi16, I, I);
   OP(I, add_epi32, I, I);
   OP(I, add_epi64, I, I);
@@ -27,6 +29,7 @@ void ops_int([[maybe_unused]] const std::vector<In>& ins, [[maybe_unused]] const
   OP(I, max_epi16, I, I);
   OP(I, min_epu16, I, I);
   OP(I, max_epu16, I, I);
+  OP(I, max_epu8, I, I);
   OP(I, min_epi32, I, I);
   OP(I, max_epi32, I, I);
   OP(I, min_epu32, I, I);
