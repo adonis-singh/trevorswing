@@ -164,6 +164,8 @@ FOLLOWMOVER = (0x3d8, [
     (0x50, "u64", "src_cfg", "source stick config (FOV scaling 0x33611f0; null skips Recenter)"),
     (0x70, "CameraStickConfig", "stick_cfg", "copy of the stick config (mover+0x50), speeds scaled by 0x3343200"),
     (0x210, "Mat3", "basis", "reference frame: yaw turns about row 1, pitch about row 0 (0x33433e0)"),
+    (0x234, "Vec3", "aim_pt", "look-at point of the activation vf12 0x3344360 (zero = none)"),
+    (0x240, "Vec3", "aim_dir", "view direction 0x1060790 requests; the activation turns to it and clears it"),
     (0x24c, "Vec3", "recenter", "recenter request of 0x3347250 (zero = none)"),
     (0x25c, "u32", "basis_frame", "frame counter (global 0x14c10e708) of the last basis update (0x3347190)"),
     (0x260, "f32", "speed_scale", "stick speed scale (0x3343200)"),

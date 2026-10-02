@@ -249,6 +249,9 @@ float AngleSpringStep(float x0, float x1, float* vel, float c1, float c2, float 
 
 // Which vf 0x98 (reset) the TargetFacing code dispatches to.
 enum class FollowModKind { TargetFacing, Follower, TargetSettle };
+// vf 0x98: TargetFacing 0x9ad6c0 zeroes the speeds and loading and sets the previous yaw / pitch to 1e30; the
+// Follower's also sets roll_time 100 and zeroes roll_src and yaw_offset_vel.
+void FollowModifier_Reset(FollowModTF& m, FollowModKind kind);
 
 // Game queries made by FollowModifierTargetFacing vf 0x50 (0x9ad3c0).
 struct TargetFacingGame {
@@ -448,6 +451,50 @@ void FollowCameraMover_FrameA(FollowCameraMover& mv, Mat4& cam, float& lens_fov,
 // position chain with dt and `collide`.
 void FollowCameraMover_FrameB(FollowCameraMover& mv, float dt, bool collide, Mat4& cam, float& lens_fov,
                               const MoverFrameBGame& g);
+// vf 0xb0 into cam, then vf 0xb8 with dt 0, snap and collision, as the activation 0x3344360 ends.
+void FollowCameraMover_Snap(FollowCameraMover& mv, Mat4& cam, float& lens_fov, const MoverPosGame& g);
+
+// The mover's own virtuals the activation calls.
+class MoverActivateCalls {
+ public:
+  virtual ~MoverActivateCalls() = default;
+  // vf 0xd8 0x3343c00 with the camera's target object (FollowCameraMover_Pivot).
+  virtual Vec3 pivot() = 0;
+  // vf 0xf8 0x99a060: the Follower's default_pitch (deg), 0 without a Follower.
+  virtual float defaultPitch() = 0;
+  // vf 0xf0 0x999f60, the mover reset; own: the previous camera is the mover's own camera component.
+  virtual void reset(bool own) = 0;
+  // FollowCameraMover_Snap with the camera's target object.
+  virtual void snap() = 0;
+};
+
+// Inputs of the activation: the camera system's activation desc and the cameras it reads.
+struct MoverActivateGame {
+  uint32_t flags;    // desc +0x70
+  float time;        // desc +0x54 blend time
+  Vec3 look;         // desc +0x48 look-at point (zero = none)
+  float blend;       // 0x29838f0 of the mover's camera component
+  bool prev;         // a previous camera component
+  bool prev_own;     // it is the mover's camera component (0x29bd7b0 of mv+0x48)
+  Mat4 prev_mat;     // its vf 0x58 matrix
+  // The LookCameraMover component of the previous camera's actor (null without one; &mv for the own camera): its
+  // turn speed is copied after the mover's own is cleared.
+  const FollowCameraMover* prev_mover;
+  Mat4 system_mat;   // 0x2985240(camera system, layer 0, 0, 1): the top node's matrix, read with flags bit 0
+  bool target;       // 0x2983930 of the mover's camera component is non-null
+  Mat4 target_mat;   // its vf 0x58 matrix
+  Mat4 actor_mat;    // [[mv+0x10]] (the identity when null), read with flags bit 4
+};
+
+// FollowCameraMover vf12 0x999960 -> LookCameraMover vf12 0x3344360, the camera system's activation of the mover's
+// camera: the basis (identity, kept with flags 0x2000, the target's with 0x800), a view direction (toward the
+// desc look-at point from the pivot, the stored aim_dir, the previous camera's (or with flags bit 0 the camera
+// system's) forward with its pitch limited near vertical, else the target's forward pitched by defaultPitch), yaw
+// and pitch from it in the basis, turn speed and acceleration cleared (or the previous mover's turn speed), the
+// reset, then the snap; up = (0, 1, 0) unless flags 0x2000 or 0x10. With a camera blend in (blend > 0, time > 1e-4,
+// flags bits 0 and 4 clear) yaw, pitch and the snap are left out. Throws on the look-at solve (aim_pt set and a
+// target).
+void FollowCameraMover_Activate(FollowCameraMover& mv, const MoverActivateGame& g, MoverActivateCalls& calls);
 
 // FollowController blocks. query_* are the HeroCameraManager camera queries of each blend
 // (0x105e270 || 0x105e100); both blends snap their weight to 1 when the query is false or snap is set.

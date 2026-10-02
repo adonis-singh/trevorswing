@@ -1,6 +1,7 @@
 // Concrete FollowCameraMover per-frame entry points: vf 0x68 0x9999c0 (0x99ab50, 0x3345320, camera FOV) and
 // vf 0x70 0x999a50 (0x33454b0). The camera transform object [[mv+0x10]] takes the rotation through 0x2cf64f0
-// (rows 0-2, w lanes kept) and the position through 0x2cf6a30 (row 3, w = 1).
+// (rows 0-2, w lanes kept) and the position through 0x2cf6a30 (row 3, w = 1). The activation's snap: vf 0xb0
+// 0x33433e0, vf 0xb8 0x3343510.
 #include <stdexcept>
 #include <cstdlib>
 #include <cstring>
@@ -20,11 +21,12 @@ void set_rotation(Mat4& cam, const Mat3& r) {
   }
 }
 
-void place(FollowCameraMover& mv, float dt, bool collide, Mat4& cam, float& lens_fov, const MoverPosGame& pg) {
+void place(FollowCameraMover& mv, float dt, bool snap, bool collide, Mat4& cam, float& lens_fov,
+           const MoverPosGame& pg) {
   MoverPosGame g = pg;
   g.look = cam;
   Vec3 pos;
-  if (!FollowCameraMover_Position(mv, dt, mv.pos_snap != 0, collide, g, lens_fov, &pos)) return;
+  if (!FollowCameraMover_Position(mv, dt, snap, collide, g, lens_fov, &pos)) return;
   cam.r[3] = Vec4{pos.x, pos.y, pos.z, F(0x3f800000)};
 }
 
@@ -50,7 +52,7 @@ void FollowCameraMover_FrameA(FollowCameraMover& mv, Mat4& cam, float& lens_fov,
     throw std::runtime_error("FollowCameraMover_FrameA: gyro input vf 0x90 0x3342920 not ported");
   }
   set_rotation(cam, FollowCameraMover_Rotation(mv));
-  place(mv, F(0x3a83126f), false, cam, lens_fov, g.pos);
+  place(mv, F(0x3a83126f), mv.pos_snap != 0, false, cam, lens_fov, g.pos);
   if (mv.fov_comp) {
     throw std::runtime_error("FollowCameraMover_FrameA: FOV component 0x9d3df0 not ported");
   }
@@ -60,10 +62,15 @@ void FollowCameraMover_FrameA(FollowCameraMover& mv, Mat4& cam, float& lens_fov,
 void FollowCameraMover_FrameB(FollowCameraMover& mv, float dt, bool collide, Mat4& cam, float& lens_fov,
                               const MoverFrameBGame& g) {
   set_rotation(cam, FollowCameraMover_Step(mv, dt, lens_fov, g.step));
-  place(mv, dt, collide, cam, lens_fov, g.pos);
+  place(mv, dt, mv.pos_snap != 0, collide, cam, lens_fov, g.pos);
   if (collide && mv.fov_comp) {
     throw std::runtime_error("FollowCameraMover_FrameB: FOV component matrix adjust 0x9d3e00 not ported");
   }
+}
+
+void FollowCameraMover_Snap(FollowCameraMover& mv, Mat4& cam, float& lens_fov, const MoverPosGame& g) {
+  set_rotation(cam, FollowCameraMover_Rotation(mv));
+  place(mv, 0.0f, true, true, cam, lens_fov, g);
 }
 
 }  // namespace msm2::camera

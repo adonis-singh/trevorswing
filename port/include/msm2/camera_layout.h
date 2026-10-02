@@ -319,7 +319,8 @@ struct FollowCameraMover {  // 0x3d8 bytes
   CameraStickConfig stick_cfg;  // +0x70 copy of the stick config (mover+0x50), speeds scaled by 0x3343200
   uint8_t pad_140[0xd0];
   Mat3 basis;  // +0x210 reference frame: yaw turns about row 1, pitch about row 0 (0x33433e0)
-  uint8_t pad_234[0x18];
+  Vec3 aim_pt;  // +0x234 look-at point of the activation vf12 0x3344360 (zero = none)
+  Vec3 aim_dir;  // +0x240 view direction 0x1060790 requests; the activation turns to it and clears it
   Vec3 recenter;  // +0x24c recenter request of 0x3347250 (zero = none)
   uint8_t pad_258[0x4];
   uint32_t basis_frame;  // +0x25c frame counter (global 0x14c10e708) of the last basis update (0x3347190)
@@ -404,6 +405,8 @@ static_assert(offsetof(FollowCameraMover, cam) == 0x10);
 static_assert(offsetof(FollowCameraMover, src_cfg) == 0x50);
 static_assert(offsetof(FollowCameraMover, stick_cfg) == 0x70);
 static_assert(offsetof(FollowCameraMover, basis) == 0x210);
+static_assert(offsetof(FollowCameraMover, aim_pt) == 0x234);
+static_assert(offsetof(FollowCameraMover, aim_dir) == 0x240);
 static_assert(offsetof(FollowCameraMover, recenter) == 0x24c);
 static_assert(offsetof(FollowCameraMover, basis_frame) == 0x25c);
 static_assert(offsetof(FollowCameraMover, speed_scale) == 0x260);

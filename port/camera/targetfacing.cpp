@@ -34,18 +34,6 @@ float DeadZone(float a, float b, float neg, float pos) {
 // (removed) set.
 void Remove(FollowModTF& m) { m.comp_flags = (m.comp_flags & 0xfe) | 2; }
 
-void Reset(FollowModTF& m, FollowModKind kind) {
-  m.vel_yaw = m.vel_pitch = 0.0f;
-  m.prev_yaw = m.prev_pitch = kBig;
-  m.loading = 0;
-  if (kind == FollowModKind::Follower) {
-    auto& f = reinterpret_cast<FollowModFollower&>(m);
-    f.roll_time = F(0x42c80000);
-    f.roll_src = 0.0f;
-    f.yaw_offset_vel = 0.0f;
-  }
-}
-
 float Conv(float v) { return v >= 0.0f ? v * kD2R : v; }
 
 // Inline length idiom: m is the site's max abs component; k = 1/m, sqrt(((k*y)^2 + (k*x)^2) + (k*z)^2)*m.
@@ -307,6 +295,18 @@ bool Move(FollowModTF& m, FollowModCtx& ctx, const TargetFacingGame& g) {
 
 }  // namespace
 
+void FollowModifier_Reset(FollowModTF& m, FollowModKind kind) {
+  m.vel_yaw = m.vel_pitch = 0.0f;
+  m.prev_yaw = m.prev_pitch = kBig;
+  m.loading = 0;
+  if (kind == FollowModKind::Follower) {
+    auto& f = reinterpret_cast<FollowModFollower&>(m);
+    f.roll_time = F(0x42c80000);
+    f.roll_src = 0.0f;
+    f.yaw_offset_vel = 0.0f;
+  }
+}
+
 float AngleProfileStep(float x0, float x1, float* vel, float acc, float dec, float vmax, float dt, float vEnd,
                        float* outT) {
   float d = WrapAngle(x1 - x0);
@@ -337,11 +337,11 @@ bool FollowModifierTargetFacing_Update(FollowModTF& m, FollowModKind kind, Follo
     if (m.destroy_on_input && m.input_time >= m.breakout_time) {
       Remove(m);
       if (!m.loading) {
-        Reset(m, kind);
+        FollowModifier_Reset(m, kind);
         return false;
       }
     } else if (!m.f1ba && !m.loading) {
-      Reset(m, kind);
+      FollowModifier_Reset(m, kind);
       return false;
     }
   } else {
@@ -349,7 +349,7 @@ bool FollowModifierTargetFacing_Update(FollowModTF& m, FollowModKind kind, Follo
   }
   float t = static_cast<float>(g.time);
   if (!(fmax_sse(t - m.start_time, zero) >= m.min_active)) {
-    Reset(m, kind);
+    FollowModifier_Reset(m, kind);
     return false;
   }
   bool result = Target(m, ctx, g);

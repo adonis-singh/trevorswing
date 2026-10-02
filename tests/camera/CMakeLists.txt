@@ -29,3 +29,7 @@ add_test(NAME camera_mode6_oracle COMMAND camera_mode6_oracle)
 add_executable(camera_blend_oracle camera_blend_oracle.cpp)
 target_link_libraries(camera_blend_oracle PRIVATE msm2port swingoracle)
 add_test(NAME camera_blend_oracle COMMAND camera_blend_oracle)
+# Follow camera activation vf12 0x999960 -> 0x3344360 (port/camera/activate.cpp) against the original on random cases.
+add_executable(camera_activate_oracle camera_activate_oracle.cpp)
+target_link_libraries(camera_activate_oracle PRIVATE msm2port swingoracle)
+add_test(NAME camera_activate_oracle COMMAND camera_activate_oracle)
