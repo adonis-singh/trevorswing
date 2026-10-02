@@ -195,3 +195,16 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
 - exit2-20261002-094805: the boot camera was at ~240 deg, so the same pad went the other way (exit1: 61.8).
   exit_gta.py now arms padscript_camera 0 61.8. Fall at 208.4,-855.1 at -30 m/s passed the ground (29.45) between
   3412 and 3414 and never landed; EngineWorld ray there hits 29.452 (data/scratch/gta-host/fallthru/ray.cpp).
+
+## 10-02 11:00 exit3-6, jump1, GtaWorld map rays
+- Pinned camera (padscript_camera 0 61.8 -11.6): exit3 and exit5 land within 1 m (50.5,-755.7 / 49.6,-755.4).
+  Half stick does not start GTA's walk (stick 16000 gives MBR 0, docs/re-gta/locomotion.md); full stick walks
+  1.85 m/s. Landings from ~30 m/s: Trevor lies flat ~1.5 s, then gets up (sheets exit3/exit5).
+- exit5: Y jacked a traffic car stopped beside him; its driver pulled him out. exit6 parks a tailgater at
+  45.9,-753.1 h150 from the start.
+- Ground-jump speed (exit4 5b6597d6, exit6 c72413ee): the jump's first frame has 150 m/s along the facing, the
+  velocity then turns at that speed; exit5 and jump1-20261002-103636 (standing and walking A) are normal.
+  Handed to swing-host / perch-issue. exit6 then swung to z -24 under the street. Sheets exit/exit4_sheet.jpg,
+  exit/exit6_sheet.jpg.
+- GtaWorld ray/sweep map part now tse::hostRay (EngineWorld::ray's function), GTA shape test vehicles only
+  (fefe7ada); exit2's fall-through came from GTA's map shape test.
