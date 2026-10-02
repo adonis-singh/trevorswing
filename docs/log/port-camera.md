@@ -387,5 +387,20 @@ not a camera read.
 - wallrun_host 104 checks, 0 mismatches (same output as main).
 - Full camera_host on testset.1002-1507 (head 1b2cc83e), 13 sessions so far: every host_* pass; gta_ctrl fails 1 frame
   in air_tricks (5439: the mode 2 block heights 0.75 vs 0.7514 and m2_w2 / m2_w2_vel). Mode 2's down weight needs
-  the camera pitch > 0 from HostCamera::matrix(); MSM2 reads it with the shake rotation the host does not put in
-  the actor matrix (entry above), so that is the same open item.
+  the camera pitch > 0 from HostCamera::matrix(). Cause (found later, not the shake): HeroStateWallCrawlEnter's
+  camera cut 0x105bf70 queues a camera-system activation (0x35df670); the mover's vf12 0x3344360 then levels the
+  camera matrix before the next FollowController update. camera_host gives that update the next mover pass's
+  matrix (bc274f1a); air_tricks and falls_landings then pass.
+
+## 10-02 16:30 the host camera's Follower at the start (abilities 16:03, dev/peter_slingshot jump/fall yaw)
+
+- tse_game's camera had no Follower all run: HostCamera creates it only in apply() (0x9884b0 with
+  VelocityFollowData.Enabled), and the start asset (camera.tct4 asset 0, Enabled 1) is never applied on the host.
+  GtaCameraWorld::start now creates it as that apply does (constructor input / block time 0, ApplySettings).
+- With it the Follower waited 4 s (post_input_delay) from the traversal start. MSM2's last camera input there is
+  at 122.40 s, the session starts at 148.48 s (26.08 s idle). Seed::cameraIdle (s since the right stick, the 1e-4
+  threshold of 0x9aa660) dates the Follower's input / block time at place(): GTA host from its pad, tse_game from
+  --camera-idle S plus its pad script.
+- Trial with --camera-idle 26.08: host camera yaw turns -23.9 deg over frames 108-216 (was 0); MSM2's turns -19.3
+  (120.03 -> 100.73), same shape. The host lands 2.1 m off MSM2, and camera_host's free run of the same code on
+  MSM2's inputs matches to 0.05 deg, so the rest is the trajectory. wallrun_host unchanged (104 checks, 0 mismatches).
