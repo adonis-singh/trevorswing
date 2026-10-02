@@ -90,8 +90,23 @@ frame's displacement.
 
 ## MovingSurface (the per-frame transform)
 
-Fields: +0x134 previous centre, +0x160 current centre, +0x188 conjugate of the previous orientation, +0x1a4 the
-current orientation, +0x114 / +0x1b4 the follow-mode part (flag +0x218 bit 5), +0x218 flags (see the config table).
+Fields (from Move 0x352f7a0 and vf0 0x352df80): +0x140 orientation, +0x150 its inverse, +0x160 centre; +0x114,
++0x124, +0x134 the same before the last Move; +0x16c / +0x17c a local turn and move applied since the last Move
+(identity / zero on all 3,070 recorded traffic updates), +0x188 / +0x198 their values at the last Move; +0x1a4 the
+last Move's world turn beyond +0x188, +0x1b4 its centre motion in the +0x114 frame, +0x1c0 its dt; +0x214 the frame
+counter (.data 0xc10e6f4) at the last Move; +0x218 flags (bit 0 moved this frame, the rest in the config table).
+
+- Move 0x352f7a0(s, &pos, &rot, ownerCall): +0x1b4 = Rotate(pos - (Rotate(+0x17c, +0x140) + +0x160), +0x150);
+  r = rot * inverse(+0x16c then +0x140) normalised by its largest |component| and then its length (identity when
+  that is 0) into +0x1a4; the current fields shift to the previous ones, (pos, rot, inverse(rot)) become current, the
+  local turn / move shift to +0x188 / +0x198 and reset; bit 0 set; +0x214 = the frame counter. Then the owner's
+  0x326cdc0 when argument 4 is set, and an attached body pose (0x2b85480 on +0x1e8) when +0x1f1 and +0x1ec < 0
+  (traffic: +0x1f1 = 1, +0x1ec = 0).
+- Batch 0x352eb00 (per active surface): +0x1c0 = dt * +0x18 (1 on the traffic), +0x1e4 (riders) = 0, then unless
+  bit 0 is already set the entity matrix 0x352f1a0, MatrixToQuat and Move(.., 1); bit 0 cleared.
+- vf0 0x352df80 places the surface at its entity's matrix: previous and current fields equal, turns identity, moves
+  zero, +0x214 = 0, +0x1c0 = 1 / the rate 0x2c82a80; it then sets the flags from the config and registers it.
+- Velocity 0x352f6f0: Rotate(+0x1b4, +0x114) * (1 / +0x1c0).
 
 - vf12 0x352e610(p): Rotate(Rotate(p - +0x134, +0x188), +0x1a4) + +0x160 - p (where p is now, minus p).
 - vf10 0x352e790(p) = p + vf12(p); vf14 0x352e760 = 0xf4c690(+0x188, +0x1a4); vf11 0x352e7f0(d) = Rotate(d, vf14).
@@ -125,12 +140,17 @@ handle, link / unlink, surface by handle) go through `RiderWorld`; the host maps
 `tests/surface/surface_oracle` runs the exe's functions against the port on random states with the lookups patched
 to one fake world: 200,000 cases each, 0 mismatches, for the 8 surface transforms (100,264 follow mode), Update
 (52,093 kept, 25,906 links, 74,221 unlinks, 41,562 rider registrations, 1,521 up tests), Attach, Release, reset,
-point, dir, yaw, displacement and velocity. 24 of 25 single-line mutations of the port fail it; the one that
-passes is the sign of a zero m02 in the yaw (negation vs 0 - m02), which does not reach the output.
+point, dir, yaw, displacement and velocity, Drop (0x3533c80 + 0x3533cd0), vf0's placement (the matrix, rate and
+registration calls patched; the transform fields compared), Move (with and without the owner call) and the surface
+velocity. 24 of 25 single-line mutations of the transforms and rider fail it; the one that passes is the sign of a
+zero m02 in the yaw (negation vs 0 - m02), which does not reach the output. Of 10 for Drop, Place, Move and
+Velocity, 9 fail; the one that passes swaps the operands of a vmaxss of two absolute values (they differ on NaN
+only). `tests/surface/surface_rec <recordings>`: Move on dev/surface-street-2's 5 cars, each of the 3,065 updates
+from the recorded state before it to the next one: 6,130 checks, 0 mismatches.
 
-GTA host: `gta/plugin/src/msm2host/surface.{h,cpp}` HostSurfaces. Every frame `frame()` builds a MovingSurface
-(flags 0xc0) for each vehicle volume World::gather finds within 30 m of the hero, from its transform this frame and
-last frame. HostMover::step runs `step()`, vf25's rider block on the mover (the gate above, the contact from the
+GTA host: `gta/plugin/src/msm2host/surface.{h,cpp}` HostSurfaces. Every frame `frame()` runs the batch's step on a
+MovingSurface (flags 0xc0) for each vehicle volume World::gather finds within 30 m of the hero: Move to its
+transform, after placing it there the first frame it is seen. HostMover::step runs `step()`, vf25's rider block on the mover (the gate above, the contact from the
 mover fields), before its collect; HostMover::Velocity (Publish +0x304) is the rider's displacement. The zip's
 platform callbacks read the rider (ported.cpp RiderPlatform). GTA has no actor links, so Link / Unlink do nothing.
 `tests/host/surface_host`: a car at 10 m/s turning at 0.5 rad/s, 61 frames on it, one in the air (the rider keeps

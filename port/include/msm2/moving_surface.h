@@ -14,33 +14,46 @@ struct MovingSurface {
   uint8_t pad08[0x14];
   uint32_t handle;         // +0x1c the rider's +0x8c
   uint8_t pad20[0xf4];
-  Quat followRot;          // +0x114 follow mode: rotates followOffset
-  uint8_t pad124[0x10];
-  Vec3 prevCentre;         // +0x134
-  uint8_t pad140[0x20];
+  Quat prevOrient;         // +0x114 orient before the last Move
+  Quat prevOrientInv;      // +0x124
+  Vec3 prevCentre;         // +0x134 centre before the last Move
+  Quat orient;             // +0x140
+  Quat orientInv;          // +0x150
   Vec3 centre;             // +0x160
-  uint8_t pad16c[0x1c];
-  Quat prevInv;            // +0x188 conjugate of the previous orientation
-  uint8_t pad198[0xc];
-  Quat rot;                // +0x1a4 current orientation
-  Vec3 followOffset;          // +0x1b4
-  uint8_t pad1c0[4];
+  Quat localTurn;          // +0x16c turn and move applied since the last Move (identity / zero on traffic)
+  Vec3 localMove;          // +0x17c
+  Quat lastLocalTurn;      // +0x188 localTurn / localMove at the last Move
+  Vec3 lastLocalMove;      // +0x198
+  Quat turn;               // +0x1a4 the last Move's world rotation beyond lastLocalTurn
+  Vec3 move;               // +0x1b4 the last Move's centre motion, in prevOrient's frame
+  float dt;                // +0x1c0 the last Move's dt (batch 0x352eb00: frame dt * +0x18)
   uint32_t riders[8];      // +0x1c4 owner ids registered by 0x352eee0
   uint32_t nRiders;        // +0x1e4
-  uint8_t pad1e8[0x30];
-  uint8_t flags;           // +0x218 bit 1 attached only, 2 if over, 3 in jumps, 4 momentum, 5 follow mode
+  uint8_t pad1e8[0x2c];
+  uint32_t time;           // +0x214 frame counter (.data 0xc10e6f4) at the last Move
+  uint8_t flags;           // +0x218 bit 0 moved this frame, 1 attached only, 2 if over, 3 in jumps, 4 momentum,
+                           // 5 follow mode
   uint8_t pad219[2];
   uint8_t updateRiderGravity;  // +0x21b MovingSurfacePrius UpdateRiderGravity (+0x28, set in 0x352e24c)
   uint8_t pad21c[4];
 };
-static_assert(offsetof(MovingSurface, handle) == 0x1c && offsetof(MovingSurface, followRot) == 0x114 &&
-              offsetof(MovingSurface, prevCentre) == 0x134 && offsetof(MovingSurface, centre) == 0x160 &&
-              offsetof(MovingSurface, prevInv) == 0x188 && offsetof(MovingSurface, rot) == 0x1a4 &&
-              offsetof(MovingSurface, followOffset) == 0x1b4 && offsetof(MovingSurface, riders) == 0x1c4 &&
-              offsetof(MovingSurface, nRiders) == 0x1e4 && offsetof(MovingSurface, flags) == 0x218);
+static_assert(offsetof(MovingSurface, handle) == 0x1c && offsetof(MovingSurface, prevOrient) == 0x114 &&
+              offsetof(MovingSurface, prevCentre) == 0x134 && offsetof(MovingSurface, orient) == 0x140 &&
+              offsetof(MovingSurface, centre) == 0x160 && offsetof(MovingSurface, localTurn) == 0x16c &&
+              offsetof(MovingSurface, lastLocalTurn) == 0x188 && offsetof(MovingSurface, turn) == 0x1a4 &&
+              offsetof(MovingSurface, move) == 0x1b4 && offsetof(MovingSurface, dt) == 0x1c0 &&
+              offsetof(MovingSurface, riders) == 0x1c4 && offsetof(MovingSurface, nRiders) == 0x1e4 &&
+              offsetof(MovingSurface, time) == 0x214 && offsetof(MovingSurface, flags) == 0x218);
 
 // 0xf4c690: the quaternion product the surface code uses (a then b).
 Quat QuatMul(const Quat& a, const Quat& b);
+// The transform fields vf0 0x352df80 sets: at (pos, rot) with no motion; dt = 1 / the rate 0x2c82a80.
+void Place(MovingSurface& s, const Vec3& pos, const Quat& rot, float dt);
+// 0x352f7a0: moves the surface to (pos, rot) at frame `time`. Not its owner call 0x326cdc0 (argument 4) or the
+// attached body pose (+0x1f1 with +0x1ec < 0; traffic vehicles have +0x1ec = 0).
+void Move(MovingSurface& s, const Vec3& pos, const Quat& rot, uint32_t time);
+// 0x352f6f0: the centre's velocity over the last Move.
+Vec3 Velocity(const MovingSurface& s);
 // vf12 0x352e610: where p is now, minus p.
 Vec3 Displacement(const MovingSurface& s, const Vec3& p);
 // vf10 0x352e790: p carried to this frame.
@@ -113,6 +126,8 @@ void Reset(Rider& r, RiderWorld& w);
 void Attach(Rider& r, uint32_t handle, bool a, bool b);
 // 0x3533ce0.
 void Release(Rider& r, bool keep, RiderWorld& w);
+// 0x3533c80 then 0x3533cd0 (surfaceId = 0).
+void Drop(Rider& r, RiderWorld& w);
 // 0x3534930: true while the rider is on a surface.
 bool Update(Rider& r, const Contact& c, RiderWorld& w);
 // 0x3533c10 / 0x3533ae0: carried by the surface the rider is on, unchanged without one.

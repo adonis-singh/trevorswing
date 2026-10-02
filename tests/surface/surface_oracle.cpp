@@ -1,6 +1,6 @@
 // Oracle test of MovingSurfaceRider and MovingSurface (port/moving_surface): runs the original surface transforms
 // vf10 / vf11 / vf12 / vf14 and 0x352f2c0 / 0x352f3e0 / 0x352f560 / 0x352f5b0, and the rider's Update 0x3534930,
-// Attach 0x3534390, Release 0x3533ce0, reset vf0 0x35339c0, point 0x3533c10, dir 0x3533ae0, yaw 0x3534300,
+// Attach 0x3534390, Release 0x3533ce0, drop 0x3533c80 + 0x3533cd0, reset vf0 0x35339c0, point 0x3533c10, dir 0x3533ae0, yaw 0x3534300,
 // displacement 0x3534250 and velocity 0x3534280 from Spider-Man2.exe (CRT imports bound to Wine's ucrtbase.dll)
 // against the port on the same random states. Patched: entity, surface, component, active, dt and link lookups,
 // served to both sides by one fake world. Compared: the rider bytes, the surfaces (rider lists), the link and
@@ -250,6 +250,17 @@ MSABI uint32_t* o_linkhandle(const MovingSurface* s, uint32_t* out) {
 MSABI void o_link(const void* owner, const uint32_t* link) { g_w.Link(owner, *link); }
 MSABI const MovingSurface* o_resolve(const uint32_t* h) { return g_w.Resolve(*h); }
 
+// vf0's engine calls: the entity matrix 0x352f1a0, the rate 0x2c82a80, the registration 0x2ce3f90.
+alignas(16) float g_mat[16];
+float g_rate;
+uint64_t g_ownerCalls;
+MSABI float* o_matrix(const MovingSurface*, float* out) {
+  std::memcpy(out, g_mat, sizeof g_mat);
+  return out;
+}
+MSABI float o_rate(const void*) { return g_rate; }
+MSABI void o_owner(const void*) { g_ownerCalls += 1; }
+
 int report(const char* name, uint64_t n, uint64_t bad) {
   std::printf("%s: %llu cases, %llu mismatches -> %s\n", name, (unsigned long long)n, (unsigned long long)bad,
               bad ? "FAIL" : "PASS");
@@ -262,12 +273,18 @@ void random_surface(Rng& g, MovingSurface& s, uint32_t handle) {
   g.fill(&s, sizeof s);
   s.vtable = (const void*)RVA(0x83cc780);
   s.handle = handle;
-  s.followRot = g.q();
+  s.prevOrient = g.q();
   s.prevCentre = g.v(50.0f);
   s.centre = g.n(4) == 0 ? s.prevCentre : s.prevCentre + g.v(2.0f);
-  s.prevInv = g.q();
-  s.rot = g.n(4) == 0 ? Quat{-s.prevInv.x, -s.prevInv.y, -s.prevInv.z, s.prevInv.w} : g.q();
-  s.followOffset = g.v(3.0f);
+  s.lastLocalTurn = g.q();
+  const Quat& l = s.lastLocalTurn;
+  s.turn = g.n(4) == 0 ? Quat{-l.x, -l.y, -l.z, l.w} : g.q();
+  s.move = g.v(3.0f);
+  s.orient = g.q();
+  s.orientInv = g.q();
+  s.localTurn = g.n(2) ? Quat{0.0f, 0.0f, 0.0f, 1.0f} : g.q();
+  s.localMove = g.n(2) ? Vec3{0.0f, 0.0f, 0.0f} : g.v(1.0f);
+  s.dt = g.f(0.05f);
   s.nRiders = g.n(10);
   s.flags = uint8_t(g.r());
 }
@@ -443,6 +460,7 @@ int main(int argc, char** argv) {
   {
     patch_call(0x3533cfb, (void*)&o_entity);
     patch_call(0x35339d6, (void*)&o_unlink);
+    patch_call(0x3533c96, (void*)&o_unlink);
     patch_call(0x3533c37, (void*)&o_resolve);
     patch_call(0x3533b0f, (void*)&o_resolve);
     using AttachFn = MSABI void (*)(Rider*, uint32_t, bool, bool);
@@ -455,13 +473,14 @@ int main(int argc, char** argv) {
     const AttachFn attach = (AttachFn)RVA(0x3534390);
     const ReleaseFn release = (ReleaseFn)RVA(0x3533ce0);
     const ResetFn reset = (ResetFn)RVA(0x35339c0);
+    const ResetFn unlink = (ResetFn)RVA(0x3533c80), clear_id = (ResetFn)RVA(0x3533cd0);
     const PointFn point = (PointFn)RVA(0x3533c10);
     const DirFn dir = (DirFn)RVA(0x3533ae0);
     const YawFn yaw = (YawFn)RVA(0x3534300);
     const OutFn disp = (OutFn)RVA(0x3534250), vel = (OutFn)RVA(0x3534280);
     Rng g;
     g.r.seed(3);
-    uint64_t bad[8] = {};
+    uint64_t bad[9] = {};
     alignas(16) Rider re, rp;
     for (uint64_t i = 0; i < N; ++i) {
       random_world(g);
@@ -510,9 +529,89 @@ int main(int argc, char** argv) {
       vel(&re, &e);
       o = RiderVelocity(re);
       bad[7] += !same(&e, &o, 12);
+
+      random_rider(g, re);
+      rp = re;
+      g_w.log.clear();
+      unlink(&re);
+      clear_id(&re);
+      const std::vector<Op> dropped = std::move(g_w.log);
+      g_w.log.clear();
+      Drop(rp, g_w);
+      bad[8] += !same(&re, &rp, sizeof re) || g_w.log != dropped;
     }
-    const char* names[8] = {"attach", "release", "reset", "point", "dir", "yaw", "displacement", "velocity"};
-    for (int k = 0; k < 8; ++k) fails += report((std::string("surface_oracle_") + names[k]).c_str(), N, bad[k]);
+    const char* names[9] = {"attach", "release", "reset", "point", "dir", "yaw", "displacement", "velocity", "drop"};
+    for (int k = 0; k < 9; ++k) fails += report((std::string("surface_oracle_") + names[k]).c_str(), N, bad[k]);
+  }
+
+  // ---- Place (vf0 0x352df80), Move 0x352f7a0, Velocity 0x352f6f0 ----
+  {
+    patch_call(0x352dfb0, (void*)&o_matrix);
+    patch_call(0x352e160, (void*)&o_rate);
+    patch_call(0x352e243, (void*)&stub_void);
+    patch_call(0x352fbed, (void*)&o_owner);
+    // vf0 reads [[[.data 0x9fdd560] + 0x28] + 0x108] for the registration.
+    alignas(16) static uint8_t reg[2][0x200] = {};
+    const uint8_t* r1 = reg[1];
+    std::memcpy(reg[0] + 0x28, &r1, 8);
+    const uint8_t* r0 = reg[0];
+    std::memcpy((void*)RVA(0x9fdd560), &r0, 8);
+    uint32_t* const frame = (uint32_t*)RVA(0xc10e6f4);
+    using InitFn = MSABI void (*)(MovingSurface*, const uint8_t*);
+    using MoveFn = MSABI void (*)(MovingSurface*, const Vec3*, const Quat*, bool);
+    using VelFn = MSABI Vec3* (*)(const MovingSurface*, Vec3*);
+    const InitFn init = (InitFn)RVA(0x352df80);
+    const MoveFn move = (MoveFn)RVA(0x352f7a0);
+    const VelFn vel = (VelFn)RVA(0x352f6f0);
+    constexpr size_t kPlaced = offsetof(MovingSurface, riders) - offsetof(MovingSurface, prevOrient);
+    Rng g;
+    g.r.seed(4);
+    uint64_t bad[3] = {}, flagged = 0, noTurn = 0;
+    alignas(16) MovingSurface se, sp;
+    alignas(16) uint8_t owner[0x100], cfg[0x60];
+    for (uint64_t i = 0; i < N; ++i) {
+      random_surface(g, se, 0);
+      g.fill(owner, sizeof owner);
+      const uint8_t* o = owner;
+      std::memcpy((uint8_t*)&se + 0x10, &o, 8);
+      g.fill(cfg, sizeof cfg);
+      std::memset(cfg + 0x50, 0, 4);
+      for (float& m : g_mat) m = g.f(1.5f);
+      const Vec3 at = g.v(50.0f);
+      std::memcpy(&g_mat[12], &at, 12);
+      g_rate = g.n(8) == 0 ? 0.0f : g.u(20.0f, 120.0f);
+      sp = se;
+      init(&se, cfg);
+      Place(sp, at, se.prevOrient, float(sf(1.0f) / g_rate));
+      bad[0] += !same(&se.prevOrient, &sp.prevOrient, kPlaced) || se.time != sp.time;
+
+      random_surface(g, se, 0);
+      std::memcpy((uint8_t*)&se + 0x10, &o, 8);
+      const int32_t body = int32_t(g.n(64));
+      std::memcpy((uint8_t*)&se + 0x1ec, &body, 4);
+      const Vec3 pos = g.n(8) == 0 ? se.centre : se.centre + g.v(2.0f);
+      const uint32_t k = g.n(8);
+      const Quat rot = k == 0 ? QuatMul(se.localTurn, se.orient) : k == 1 ? Quat{0.0f, 0.0f, 0.0f, 0.0f} : g.q();
+      noTurn += k == 0;
+      *frame = uint32_t(g.r());
+      const bool flag = g.n(2);
+      sp = se;
+      const uint64_t calls = g_ownerCalls;
+      move(&se, &pos, &rot, flag);
+      flagged += flag;
+      Move(sp, pos, rot, *frame);
+      bad[1] += !same(&se, &sp, sizeof se) || g_ownerCalls - calls != uint64_t(flag);
+
+      random_surface(g, se, 0);
+      Vec3 e;
+      vel(&se, &e);
+      const Vec3 v = Velocity(se);
+      bad[2] += !same(&e, &v, 12);
+    }
+    std::printf("(%llu with the owner call, %llu without a turn)\n", (unsigned long long)flagged,
+                (unsigned long long)noTurn);
+    const char* names[3] = {"place", "move", "velocity_surface"};
+    for (int k = 0; k < 3; ++k) fails += report((std::string("surface_oracle_") + names[k]).c_str(), N, bad[k]);
   }
   return fails;
 }
