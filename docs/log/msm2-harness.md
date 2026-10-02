@@ -432,3 +432,12 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   became MeleeSynced on an NPC. Expectation lowered to 2 with abilities (5fa7b4b0).
 - input_stick 2,793,385 checks / 0, input_pad 5,123,250 / 0 (27/27 each).
 - record_testset --dev NAME [SPEC...]: fall_rt150n with wallrun.spec recorded 11.5 MB (full union 962 MB).
+
+## 10-02 15:51 sbs pad rows from the recording
+
+- With game-time pads a pad line covers a different number of frames in each take, so expanding the pad file one
+  row per frame desyncs the host from MSM2. `sbs_host.pad_rows(cfg)` now reads the pad state MSM2 got on each
+  script frame from msm2rec's `_frames.csv` (PAD records); all six callers in sbs_host/sbs_spot/sbs_diff use it.
+- Check: frame-based take testset.1002-0256/peter_fall_rt140 changes state at 0/20/80/90/98/140/320 = the pad
+  file's cumulative lines; game-time dev/peter_slingshot gives 499 rows (503 frame times). Buttons are hex, which
+  padfile.cpp and the hook parse. Patch: data/scratch/harness/sbs_pad_rows.patch, waiting for sidebyside's OK.
