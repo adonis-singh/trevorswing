@@ -115,6 +115,22 @@ EVENT_TYPES = {
     # clips (MoveOutroAnim / IdleOutroAnim / PerchOutroAnim) and IsJumpLand / WaitForGround.
     0xF7B9026F,
     0x91A6E23C,
+    # Jump/Fall processor OnEnter 0x12db620 and driver vf39 0x12eac20 config events (port/state/fall_proc_enter.cpp,
+    # fall_update.cpp), BlendInTime 0xF02C7CD5, HeroReswingEvent 0xF1342EAC, JumpToWingsuitEvent 0x793A8E68.
+    0x30C3CDB8,
+    0x6D366ECC,
+    0x71677B99,
+    0x85074850,
+    0x9BAE7439,
+    0xA47E6834,
+    0xA47F1D9E,
+    0xAE16FACE,
+    0xBBDFD32D,
+    0xBDCDBCE5,
+    0xDE88296F,
+    0xF02C7CD5,
+    0xF1342EAC,
+    0x793A8E68,
 }
 S_EVENT_HEAD, S_EVENT_DATA = 0xDBF17DE9, 0x6962F7DE
 # Float members of the payload objects: the deserializer converts integer values to the member type.
