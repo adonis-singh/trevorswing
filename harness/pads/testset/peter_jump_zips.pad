@@ -1,0 +1,15 @@
+# Peter (save peter_tower): the high_swings opening (camera turn, A + stick at script frame 90 takes him off the
+# roof edge), then air web zips with A at 102 (in the Jump, before the lower roof he can land on from ~117), 140
+# and 178, then fall and land. The web-zip side-by-side session.
+# frames buttons lt rt lx ly rx ry
+20 - 0 0 0 0 0 0
+60 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+8 A 0 0 14000 32767 0 0
+4 - 0 0 14000 32767 0 0
+8 A 0 0 14000 32767 0 0
+30 - 0 0 14000 32767 0 0
+8 A 0 0 14000 32767 0 0
+30 - 0 0 14000 32767 0 0
+8 A 0 0 14000 32767 0 0
+240 - 0 0 14000 32767 0 0

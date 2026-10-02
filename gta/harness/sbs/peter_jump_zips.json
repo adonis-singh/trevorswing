@@ -1,6 +1,6 @@
 {
-  "msm2": "data/recordings/dev/peter_rt140_zip",
-  "pad": "harness/pads/testset/peter_rt140_zip.pad",
+  "msm2": "data/recordings/dev/peter_jump_zips",
+  "pad": "harness/pads/testset/peter_jump_zips.pad",
   "hero": "peter",
   "spot": {
     "x": 388.5,
