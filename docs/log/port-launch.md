@@ -542,3 +542,9 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   fakes), the rope calls 0xaac7a0/0xab5230/0xab5290/0xab25e0/0x10ebec0 logged in order. Mutations caught: `>=` on
   EventTime (1187 of 20k), `<= 0` on the asset ref (399 of 20k). Host: WebQ with Ropes() false (STAND-IN until
   webline's host RopeManager), the rope calls unreachable; batch B and OnExit run the ported function.
+10-02 21:55 peter_swing_launch second launch (sidebyside 20:43): a world difference. Peter's take: BeamIdle 230,
+  BeamMove 0x1204860 (mode 4) at 231 returns 0, SideInput 0xf116a0 returns 1 from 232 (stick -0.29,0,-0.96 toward a
+  clear side), walk-off 0x1204a40 type 0x18 at 248 into Run. tse_game on the config (head 76c9854d): beam_idle 225,
+  beam_move 226 on the same stick (the GTA ledge runs along it), point_launch 227 to a kind-3 perch 40.7 m ahead.
+  zipFrameIn's moverMode 2 -> +0x716 (MSM2 0 on the perch from 216) changes the gather answers from frame 21 but no
+  state; proposed to swing-host as a PATCH.
