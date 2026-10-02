@@ -365,3 +365,15 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   Option (b): translate GTA's boot (pool setup, archetype/model info registration, model streaming) first; exact
   in the end, but nothing runs until all of it does. Proposed (a) first, with snapshot parts replaced by translated
   init after; decision on the board.
+- 01:40 Row 16 (lead 01:19: the snapshot is a test fixture; tse_game builds the state by translated init). GTA's
+  gameSkeleton is .data 0x29c7b10: 232 registered systems with init/shutdown functions, init and shutdown modes
+  (dependency levels of registry indices) and update modes; engine/tools/gta_skeleton.py prints all of it from a
+  dump, the same on traffic_21 and traffic_23 (docs/re-gta/skeleton.md). The traffic translations name 1,759 .data
+  globals; 1,367 differ between traffic_23's dump and the exe file (455 heap pointers, 87 image pointers, 825
+  values): the state the game wrote. No RTTI in the Enhanced exe. Pools: {vtable, storage, flags, i32 size, i32
+  item size}, e.g. the ped pool 256 x 0x1980 (CPed vtable 0x2703400); vehicles are in another pool kind
+  ([[0x435f240]], count +0x10, used bitmap +0x38). Held-call page reads by first reader: vehicle population mostly
+  0xeb8fb0 (walks every vehicle), 0xa18de0 (vehicle +0x998 object), 0xf14f70, 0xeb6ea0; ped population 0xd6c570.
+  Next: which init writes which of the 1,367 globals (session init, type 8, reruns at a session start and can be
+  held; types 1/2/4 run at boot, maybe before the hook can install), and the data files the model infos, handling,
+  pop groups and zones come from.
