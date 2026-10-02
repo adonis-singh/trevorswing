@@ -22,7 +22,7 @@ target_include_directories(freerun_replay PRIVATE ${PROJECT_SOURCE_DIR}/tests/le
 # data/gta/tuning/freerun.tsfr (gta/plugin/tools/freerun_tuning.py) and perch.tpt.
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
 add_executable(freerun_host host_freerun.cpp ${TS_HOST}/freerun.cpp ${TS_HOST}/perch.cpp ${TS_HOST}/mount.cpp
-                            ${TS_HOST}/tminput.cpp)
+                            ${TS_HOST}/tminput.cpp ${TS_HOST}/answers.cpp)
 target_link_libraries(freerun_host PRIVATE msm2port tsrec)
 target_include_directories(freerun_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 add_test(NAME freerun_host COMMAND freerun_host ${PROJECT_SOURCE_DIR}/data/gta/ledgepaths/gta_ledgepaths.tslp
