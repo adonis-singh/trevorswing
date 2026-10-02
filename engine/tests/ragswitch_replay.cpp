@@ -15,12 +15,9 @@ namespace {
 constexpr uint64_t kTimeGetTimeSlot = 0x5121f0c;
 // the poll 0x137f20 of the buffer handoff 0x22de2f0, which ignores its result
 constexpr uint64_t kWaitForSingleObjectSlot = 0x5121784;
-// .data pointer the CRT resolves at startup; _Init_thread_notify 0x241a6e8 calls it
-constexpr uint64_t kWakeAllConditionVariable = 0x2e97510;
 
 MSABI uint32_t timeFromGame() { return held::timeRead(); }
 MSABI uint32_t signaled(void*, uint32_t) { return 0; }
-MSABI void wakeNobody(void*) {}
 
 // the articulated body the switch builds: [[[ped +0x30] +0x68] +0x190]
 held::Residue switchResidue(const std::function<uint64_t(uint64_t)>& q, const ts::Regs& r) {
@@ -40,7 +37,7 @@ int main(int argc, char** argv) {
                          },
                          0x1b44430,
                          [](const ts::Regs& r) { tse::physics::ragdollSwitch(r.rsp, r.rcx); },
-                         [] { *(uint64_t*)(gd::g_exe.base + kWakeAllConditionVariable) = (uint64_t)&wakeNobody; },
+                         held::placeWakeNobody,
                          nullptr,
                          switchResidue,
                          {},

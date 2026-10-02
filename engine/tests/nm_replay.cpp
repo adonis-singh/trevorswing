@@ -18,15 +18,7 @@ namespace {
 
 constexpr uint64_t kTimeGetTimeSlot = 0x5121f0c, kTaskEnqueue = 0x141f70, kTaskRun = 0x141e20,
                    kTaskRing = 0x2e6f6f0;
-// .data pointer the CRT resolves at startup; _Init_thread_notify 0x241a6e8 calls it
-constexpr uint64_t kWakeAllConditionVariable = 0x2e97510;
 MSABI uint32_t timeFromGame() { return held::timeRead(); }
-MSABI void wakeNobody(void*) {}
-// only a call that reads the pointer has its page
-void placed() {
-    const uint64_t a = gd::g_exe.base + kWakeAllConditionVariable;
-    if (held::inPre(a)) *(uint64_t*)a = (uint64_t)&wakeNobody;
-}
 
 MSABI void taskNow(uint64_t node) {
     const uint64_t task = *(uint64_t*)(node + 8);
@@ -127,14 +119,14 @@ bool taskWorkerWord(uint64_t a) {
 int main(int argc, char** argv) {
     const held::Call calls[] = {
         {"nm_activate", {}, setup, 0x2114060,
-         [](const ts::Regs& r) { tse::euphoria::nmActivate(r.rsp, r.rcx, r.rdx, r.r8, r.r9); }, placed, nullptr,
+         [](const ts::Regs& r) { tse::euphoria::nmActivate(r.rsp, r.rcx, r.rdx, r.r8, r.r9); }, held::placeWakeNobody, nullptr,
          activationResidue, {}, nullptr, false, true, "nm_time"},
         {"nm_prestep", {}, setup, 0x2116e00,
-         [](const ts::Regs& r) { tse::euphoria::nmPreStep(r.rsp, r.rcx, dtOf(r)); }, placed},
+         [](const ts::Regs& r) { tse::euphoria::nmPreStep(r.rsp, r.rcx, dtOf(r)); }, held::placeWakeNobody},
         {"nm_step", {}, setup, 0x2116fd0, [](const ts::Regs& r) { tse::euphoria::nmStep(r.rsp, r.rcx, dtOf(r)); },
-         placed, nullptr, stepResidue, taskWorkerWord},
+         held::placeWakeNobody, nullptr, stepResidue, taskWorkerWord},
         {"nm_post", {}, setup, 0x2112c50,
-         [](const ts::Regs& r) { tse::euphoria::nmPost(r.rsp, r.rcx, r.rdx, r.r8); }, placed},
+         [](const ts::Regs& r) { tse::euphoria::nmPost(r.rsp, r.rcx, r.rdx, r.r8); }, held::placeWakeNobody},
         sim_step::call(),
     };
     if (argc < 2) {

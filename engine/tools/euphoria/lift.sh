@@ -3,7 +3,7 @@
 # behaviour vtables, gta-re/nm_tables.py behaviours, at the scheduler's call 0x217f5ec), the pre-step 0x2116e00, the
 # message post 0x2112c50 and the activation 0x2114060, along the instructions their held-call traces saw execute
 # (tse_nm_replay --trace, unioned into data/recordings/gta/nm_*/trace.txt) and those of the simulator's traces
-# (rag_*, which call the Euphoria exports): the behaviours' feedback reaches GTA's NM tasks, whose other paths lead
+# (rag_*, and sim_step: the simulator steps of the NM lives; they call the Euphoria exports): the behaviours' feedback reaches GTA's NM tasks, whose other paths lead
 # into most of the game. Cut like the simulator step (engine/src/physics/simulator): the locks as no-ops (one
 # thread), the thread-sync paths as traps; a thread-safe static's first initialisation (injuredOnGround's first step)
 # runs the CRT's _Init_thread_header 0x241a5bc and _footer 0x241a624, whose wake-up of waiting threads (the tail jump
@@ -21,7 +21,8 @@ cd "$(dirname "$0")/../../.."
 R=data/recordings/gta
 executed=()
 for t in $R/nm_{activate,prestep,step,post}/trace.txt $R/rag_step/trace.txt $R/rag_step/trace_0715.txt \
-  $R/rag_step_{1..4}/trace.txt $R/rag_drop_{0..7}/trace.txt $R/rag_switch/trace.txt $R/rag_switch/trace_build.txt; do
+  $R/rag_step_{1..4}/trace.txt $R/rag_drop_{0..7}/trace.txt $R/rag_switch/trace.txt $R/rag_switch/trace_build.txt \
+  $R/sim_step/trace.txt; do
   executed+=(--executed "$t")
 done
 TICKS=$(python3 gta-re/nm_tables.py behaviours | awk '$3 != 0 {print $6}' | paste -sd,)

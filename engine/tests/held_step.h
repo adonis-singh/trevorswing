@@ -244,6 +244,14 @@ inline std::vector<std::pair<uint64_t, uint64_t>> g_heapRuns;
 inline std::set<uint64_t> g_prePages;  // mapped pages of pre.bin
 // a (mapped) is on a page of pre.bin: Call.placed may write it without the run counting a missing page
 inline bool inPre(uint64_t a) { return g_prePages.count(a & ~0xfffull); }
+// The CRT's WakeAllConditionVariable, a .data pointer it resolves at startup that _Init_thread_notify 0x241a6e8 calls
+// (a thread-safe static's first initialisation), wakes nobody: the replay runs one thread. A Call.placed; only a call
+// that reads the pointer has its page.
+MSABI inline void wakeNobody(void*) {}
+inline void placeWakeNobody() {
+    const uint64_t a = g_exe.base + 0x2e97510;
+    if (inPre(a)) *(uint64_t*)a = (uint64_t)&wakeNobody;
+}
 inline void place(const std::vector<Page>& pre) {
     if (g_heapRuns.empty()) {
         std::set<uint64_t> pages;

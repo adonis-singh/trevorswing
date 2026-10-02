@@ -57,7 +57,7 @@ inline held::Call call() {
                 RecordedTimer timer;
                 tse::physics::simulatorStep(r.rsp, r.rcx, dtOf(r), (uint32_t)r.r8, timer);
             },
-            {},
+            held::placeWakeNobody,
             "step_counter",
             residue,
             {},
