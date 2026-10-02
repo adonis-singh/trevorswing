@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """engine-world's GTA recording session with the TrevorSwingRE hook DLL (gta-re/session.py's start/reset/stop under
-the gta5 lock owner engine-world): loads frame, loco, phys, mover, clipeval and pedphys specs, records the locomotion
+the gta5 lock owner engine-world): loads frame, loco, phys, mover, clipeval, pedphys and pedtask specs, records the locomotion
 pads of gta-re/pads/testset as data/recordings/gta/ew_<pad> with the wanted level held at 0, dumps the game's memory
 (data/recordings/gta/ew_memory.bin), captures the held calls of HELD while Trevor runs the HELD_PAD pad
 (engine/tools/gta_held_step.py, for tse_ped_held_replay, into data/recordings/gta/ewh_<hook>[_<i>]), stops the game
@@ -42,7 +42,7 @@ import gta_rays  # noqa: E402
 import session  # noqa: E402
 
 OWNER = "engine-world"
-SPECS = ["frame", "loco", "phys", "mover", "clipeval", "pedphys", "bounds"]
+SPECS = ["frame", "loco", "phys", "mover", "clipeval", "pedphys", "pedtask", "bounds"]
 PADS = REPO / "gta-re/pads/testset"
 
 
@@ -62,8 +62,10 @@ BOUND_CALLS = 4
 DUMP_SPOTS = [("rayset1", "vespucci"), ("rayset2", "canals"), ("rayset2", "hawick"), ("rayset3", "u-13_-4")]
 BOUND_TP = "tp -1600 -1050 13.1"
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
-# pedphys.spec hooks the snapshot fetch also runs per call on the exe (states the --loop run does not reach)
-PER_CALL = ["pp_process", "pp_impacts", "nf_pair", "pp_mover"]
+# pedphys.spec and pedtask.spec hooks the snapshot fetch also runs per call on the exe (states the --loop run does not
+# reach)
+PER_CALL = ["pp_process", "pp_impacts", "nf_pair", "pp_mover", "tl_fsm", "tl_pre", "tl_post", "tl_signals", "tm_fsm",
+            "tm_pre", "tm_post", "tm_f0", "tm_signals"]
 
 
 def fetch_snapshot(names, settled=16):
