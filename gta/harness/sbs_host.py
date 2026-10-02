@@ -387,8 +387,10 @@ def run(cfg_path: Path) -> None:
         cam_yaw_want = (s["heading"] + cam_off + 540) % 360 - 180
         cam_pitch_want = msm2_cam(cfg, 0, "pitch")
         hand, msm2_m = 0, 0.0
-        cam_dist_want = msm2_cam(cfg, hand, "dist")
-        place(cam_rel, cam_pitch_want, cam_dist_want)
+        # the perch's own geometry holds GTA's camera in (sbs-20261002-232717: 3.5 m, Peter's 4.43), so its distance is
+        # left to sbs_diff's cam_dist over the compared rows
+        cam_dist_want = None
+        place(cam_rel, cam_pitch_want)
     else:
         place(0)
         y0 = cam_yaw()
@@ -450,7 +452,7 @@ def run(cfg_path: Path) -> None:
     gta_m = math.dist(*[(float(r["x"]), float(r["y"])) for r in (logged[int(start["frame"])], before_hand)])
     cam_err = (float(before_hand["cam_rz"]) - cam_yaw_want + 540) % 360 - 180
     pitch_err = float(before_hand["cam_rx"]) - cam_pitch_want
-    dist_err = cam_dist(before_hand) - cam_dist_want
+    dist_err = None if cam_dist_want is None else cam_dist(before_hand) - cam_dist_want
     core = ROOT / "gta/plugin/build/TrevorSwingCore.dll"
     plugin = {"core_sha1": hashlib.sha1(core.read_bytes()).hexdigest()[:12],
               "core_built": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(core.stat().st_mtime))}
@@ -470,7 +472,7 @@ def run(cfg_path: Path) -> None:
     print(json.dumps(meta, indent=1))
     if gta_m > TRAVEL_MAX_M:
         raise RuntimeError(f"Trevor moved {gta_m:.3f} m before the hand-over at {hand}")
-    if abs(cam_err) > 1 or abs(pitch_err) > 1 or abs(dist_err) > 0.1:
+    if abs(cam_err) > 1 or abs(pitch_err) > 1 or (dist_err is not None and abs(dist_err) > 0.1):
         raise RuntimeError(f"camera yaw {cam_err:.2f}, pitch {pitch_err:.2f} deg, distance {dist_err:.3f} m off at the "
                            f"hand-over (padscript_camera row {cam_row}, cam_orbit)")
 
