@@ -845,3 +845,13 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   src = [rsp+0x58], the previous instance's returned record; skip byte from the instance's +8 bit 1) and copies each
   returned record into slot +0x1c..+0x2f (0x28d4e69). So at a request the slot holds the newest instance's window from
   the last advance (the move clip's), and the new instance's first clock syncs to it.
+- Tried in the port (not merged; data/scratch/perch-issue/request_sync.diff): a per-layer slot record that Advance
+  sets to each clocked instance's window, and Request's first clock Node(root, 1, &slot) when slot.phase >= 0 and
+  the class lacks 0x200. animgraph on testset.1002-1507 vs head 3db9a1f2: swing queries 24545/24545, events
+  1250/1250, windows 1016/1016, root deltas 3777/3779 all unchanged; other callers 127356 -> 127349 exact (approx
+  135153 -> 134042). The 7 are zip_back frames 9235-9236, class 0x1605bdfa (Miles, flags 0) requested at 9233 from
+  0x1318ca8 after 0xafd5ec47 (9199, flags 0): MSM2's layer time runs from 0 (0.0655 at update 4, 0.0872 at 5), so
+  MSM2 did not sync it; the patch synced it near the clip end (0.0517 = duration). The layer advance fn_28d4b80 has
+  its own per-instance sync chain (src = previous instance's record, conditions on the previous instance's +8 bit 1,
+  class 0x200, graph +4 bit 8, a mode word at [rsp+0x118] and the slot's state at 0x28d4d9c..0x28d4e37). The port
+  does not model that chain, so the slot record and the request's sync need it ported as a whole.
