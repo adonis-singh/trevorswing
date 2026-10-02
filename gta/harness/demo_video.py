@@ -133,7 +133,8 @@ def launch() -> None:
     for cmd, n, _ in demo_launch.PULSE:
         pad("launch", cmd, n)
     # The launch lands on the plaza beam (183.82,-868.31,42.06) and perches (handplant_toperch, beam_idle); an A tap
-    # from the perch charges and jumps (BeamIdleChargeJump), and the fall lands on the plaza.
+    # from the perch with the stick forward jumps off it (perch_jump), and the fall lands on the plaza. Without the
+    # stick perch_jump goes straight up and lands back on the beam (demo28-20261002-115307).
     send("pad off")
     t = time.time()
     while (s := parse(send("swing"))["state"]) != "beam_idle":
@@ -143,7 +144,8 @@ def launch() -> None:
         time.sleep(0.02)
     seqs["launch"].append(s)
     frames(60)
-    pad("launch", "pad buttons=A", 8)
+    pad("launch", "pad ly=1 buttons=A", 8)
+    pad("launch", "pad ly=1", 30)
     until_grounded("launch", "pad off")
     frames(60)
     mark("launch_end")
