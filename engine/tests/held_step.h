@@ -17,7 +17,10 @@
 // read. --trace out: only the original run, single-stepped; executed RVAs to out,
 // indirect call targets in the image to out.icalls ("SITE rva TARGET", for engine/tools/traffic/icall_sites.py).
 // --serial out: the Call.serial pairs to out ("count flag", hex rvas). --poison seed: only the original, single-stepped
-// with every write of a Call.residue word replaced by a random value from seed, against the original.
+// with every write of a Call.residue word replaced by a random value from seed, against the original. --chain-out
+// file: the translation's memory after its run to file (mapped pages). --chain file:dir: the translation starts from
+// file (the --chain-out of dir's held call, an earlier call of the same session) in every word the game left alone
+// from dir's post.bin to this pre.bin, so consecutive calls run on the translation's own state.
 // One test per binary: it defines the lift.py runtime hooks (G, liftCode, liftBadTarget, liftUnreached).
 #pragma once
 #include <cerrno>
@@ -464,18 +467,21 @@ struct Call {
 inline int heldStepMain(int argc, char** argv, const Call& call) {
     if (argc < 2) {
         std::fprintf(stderr, "usage: %s <dir> [--missing out [--fetch ctl]] [--trace out] [--serial out] "
-                     "[--poison seed]\n", argv[0]);
+                     "[--poison seed] [--chain file:dir] [--chain-out file]\n", argv[0]);
         return 2;
     }
     setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string dir = argv[1];
-    const char *missingOut = nullptr, *traceOut = nullptr, *serialOut = nullptr, *poison = nullptr;
+    const char *missingOut = nullptr, *traceOut = nullptr, *serialOut = nullptr, *poison = nullptr, *chainIn = nullptr,
+               *chainOut = nullptr;
     for (int i = 2; i + 1 < argc; i += 2) {
         if (!std::strcmp(argv[i], "--missing")) missingOut = argv[i + 1];
         else if (!std::strcmp(argv[i], "--trace")) traceOut = argv[i + 1];
         else if (!std::strcmp(argv[i], "--serial")) serialOut = argv[i + 1];
         else if (!std::strcmp(argv[i], "--poison")) poison = argv[i + 1];
         else if (!std::strcmp(argv[i], "--fetch")) g_fetchCtl = argv[i + 1], g_preBin = dir + "/pre.bin";
+        else if (!std::strcmp(argv[i], "--chain")) chainIn = argv[i + 1];
+        else if (!std::strcmp(argv[i], "--chain-out")) chainOut = argv[i + 1];
         else {
             std::fprintf(stderr, "unknown option %s\n", argv[i]);
             return 2;
@@ -644,20 +650,63 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         std::printf("original on another stack fill: %s\n", stopReason(code).c_str());
         return 1;
     }
-    code = run(2, [&] { call.translation(entry); });
+    auto loadMemory = [](const std::string& path) {
+        Memory m;
+        for (const Page& p : loadPages(path)) {
+            if (p.unreadable) continue;
+            auto& v = m[(uint64_t)mapped(p.live)];
+            v.assign(p.data, p.data + 0x1000);
+            rebase(v.data(), 0x1000, p.live);
+        }
+        return m;
+    };
+    // --chain: the words the previous translation wrote, where the game left them from that call's return to this call
+    std::vector<std::pair<uint64_t, uint32_t>> chained;
+    if (chainIn) {
+        const std::string spec = chainIn;
+        const size_t colon = spec.find(':');
+        if (colon == std::string::npos) {
+            std::fprintf(stderr, "--chain wants file:dir\n");
+            return 2;
+        }
+        const Memory prevPre = loadMemory(spec.substr(colon + 1) + "/pre.bin");
+        const Memory prevPost = loadMemory(spec.substr(colon + 1) + "/post.bin");
+        for (const Page& p : loadPages(spec.substr(0, colon))) {
+            auto ib = before.find(p.live);
+            auto ia = prevPre.find(p.live);
+            auto ip = prevPost.find(p.live);
+            if (ib == before.end() || ia == prevPre.end() || ip == prevPost.end()) continue;
+            for (uint32_t o = 0; o < 0x1000; o += 4) {
+                uint32_t game, entry, prev, mine;
+                std::memcpy(&game, ib->second.data() + o, 4);
+                std::memcpy(&entry, ia->second.data() + o, 4);
+                std::memcpy(&prev, ip->second.data() + o, 4);
+                std::memcpy(&mine, p.data + o, 4);
+                if (!dead(p.live + o) && mine != entry && game == prev && mine != game)
+                    chained.push_back({p.live + o, mine});
+            }
+        }
+    }
+    code = run(2, [&] {
+        for (auto [a, v] : chained) *(uint32_t*)a = v;
+        call.translation(entry);
+    });
     Memory lifted = takeDown(pre);
     if (code) {
         std::printf("translation: %s\n", stopReason(code).c_str());
         return 1;
     }
-
-    Memory post;
-    for (const Page& p : loadPages(dir + "/post.bin")) {
-        if (p.unreadable) continue;
-        auto& v = post[(uint64_t)mapped(p.live)];
-        v.assign(p.data, p.data + 0x1000);
-        rebase(v.data(), 0x1000, p.live);
+    if (chainOut) {
+        FILE* f = std::fopen(chainOut, "wb");
+        for (auto& [p, bytes] : lifted) {
+            Page page{p, 0, {}};
+            std::memcpy(page.data, bytes.data(), 0x1000);
+            std::fwrite(&page, sizeof page, 1, f);
+        }
+        std::fclose(f);
     }
+
+    const Memory post = loadMemory(dir + "/post.bin");
     size_t written = diff("written", orig, before, nullptr, 0);
     size_t fromStack = diff("from the stack", orig, otherStack, nullptr, 0);
     size_t residue = 0;
@@ -677,6 +726,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
                 std::printf("  game, not written by the original %s: %08x -> %08x\n", where(p + o).c_str(), x, y);
             }
     }
+    if (chainIn) std::printf("%s: the translation started from %zu words of %s\n", call.hook, chained.size(), chainIn);
     std::printf("%s: original wrote %zu words, %zu of them from stack memory it had not written; translation differs "
                 "from the original in %zu (and in %zu of the %zu residue words left out), the original from the "
                 "game in %zu of its other writes; the game changed %zu words the original did not write\n",

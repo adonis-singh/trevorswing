@@ -2,14 +2,15 @@
 """Held Euphoria calls for tse_nm_replay (docs/re-gta/euphoria.md): under the gta5 lock, boots GTA with the
 TrevorSwingRE hook, loads the frame and euphoria specs, drops Trevor (invincible) 25.5 m over Legion Square (the drop
 that starts an NM agent, nm_fall_25.5m) with the activation 0x2114060 held, then, counting frames from the first
-active character, holds the pre-step 0x2116e00, the step 0x2116fd0 and the message post 0x2112c50 at the frames in
-STEPS, and captures each (engine/tools/gta_held_step.py) into data/recordings/gta/<name>. Then it stops the game.
+active character, holds the pre-step 0x2116e00, the step 0x2116fd0 (and the four step calls after it) and the message
+post 0x2112c50 at the frames in STEPS, and captures each (engine/tools/gta_held_step.py) into data/recordings/gta/<name>. Then it stops the game.
 
   python3 engine/tools/gta_nm_session.py <tse_nm_replay binary>
 
 Exit code 3 if another agent holds the lock.
 """
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -29,7 +30,10 @@ OWNER = "euphoria"
 # and bodyRollUp start within 25 frames). The step follows the pre-step in the same frame; GTA posts applyImpulse and
 # setCharacterHealth every frame for about 12 frames after the activation (nm_drop), then nothing.
 ACTIVATE = "nm_activate"
-STEPS = (("nm_prestep", "nm_prestep", 10), ("nm_step", "nm_step", 10), ("nm_post", "nm_post", 11))
+# nm_step_1.. are the step calls right after nm_step's, for the chained replay (each seeded with the one before)
+STEPS = (("nm_prestep", "nm_prestep", 10), ("nm_step", "nm_step", 10), ("nm_step_1", "nm_step", 10),
+         ("nm_step_2", "nm_step", 10), ("nm_step_3", "nm_step", 10), ("nm_step_4", "nm_step", 10),
+         ("nm_post", "nm_post", 11))
 DROP = 25.5
 ACTIVE = "[img+0x4f45dd8]+0x1b8"  # engine: active character count (u32)
 
@@ -59,11 +63,17 @@ def main(replay):
         else:
             raise RuntimeError("no active NM character within 600 frames of the drop")
         frame = 0
+        last = {}
         for name, hook, at in STEPS:
             if at > frame:
                 ctl.send("wait_frames", str(at - frame))
             frame = at
-            gta_held_step.capture(REPO / "data/recordings/gta" / name, hook, replay)
+            rec = REPO / "data/recordings/gta" / name
+            if hook in last:
+                rec.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(last[hook] / "pre.bin", rec / "pre.bin")
+            gta_held_step.capture(rec, hook, replay)
+            last[hook] = rec
         print("state:", gtactl.send("state")[:160], flush=True)
     finally:
         session.stop()
