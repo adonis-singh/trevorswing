@@ -19,6 +19,7 @@
 #include "msm2/abilities_slingshot.h"
 #include "msm2/abilities_swing_corner.h"
 #include "msm2/state_air.h"
+#include "msm2/tracker.h"
 #include "oracle.h"
 
 using namespace msm2;
@@ -499,8 +500,8 @@ MSABI const void* s_event(const void* actor, const void* inst, uint32_t tag) {
   return nullptr;
 }
 MSABI bool s_near(const void* g, float thr, uint64_t layer) {
-  if (g != g_graph || layer || thr != 0.05f) std::abort();
-  log(kNear);
+  if (g != g_graph || layer) std::abort();
+  log(kNear, 0, bits(thr));
   return g_a.near;
 }
 MSABI void s_setFloat(const void* g, uint32_t hash, float v) {
@@ -603,8 +604,8 @@ struct PortProcEnv final : SlingshotProcEnv {
     if (g_a.layerInst) log(kEventQ);
     return false;
   }
-  bool NearEnd(float) override {
-    log(kNear);
+  bool NearEnd(float thr) override {
+    log(kNear, 0, bits(thr));
     return g_a.near;
   }
   float LayerLength() override {
@@ -685,6 +686,23 @@ void procAnswers(Rng& r) {
   g_a.facingRet = uint8_t(r.next() & 1);
   g_a.zpLocal = {r.uni(-3, 3), r.uni(-3, 3), r.uni(-3, 3)};
   g_a.hasLines = r.chance(80);
+}
+
+// ---- tracker rewards of the launch: boost 0xf37bf0, aero 0xf2d830
+struct BonusHost final : tracker::TrackerHost {
+  float bonus = 0.0f;
+  void FallModeTag(uint32_t) override {}
+  void ReleaseEvent() override {}
+  float BonusSum(uint32_t off) override { return off == 8 ? bonus : bonus * 0.5f; }
+} g_bonus;
+tracker::MomentumConfig g_mcfg;
+alignas(16) uint8_t g_trkPlayer[0x100], g_swingCfg[0x1100];
+MSABI void s_fallMomentum(tracker::Tracker* t, float rate, float limit, float min) {
+  tracker::FallMomentum(*t, g_bonus, g_mcfg, rate, limit, min);
+}
+MSABI const uint8_t* s_swingCfg(const void* at) {
+  if (at != *reinterpret_cast<void* const*>(g_trkPlayer + 0x80)) std::abort();
+  return g_swingCfg;
 }
 
 bool sameLogs(const std::vector<Call>& a, const std::vector<Call>& b) { return a == b; }
@@ -796,6 +814,12 @@ int main(int argc, char** argv) {
   put(g_pcache + 0xa8, g_macroObj);
   put(g_pcache + 0x1f8, g_ik);
   put(g_beamComp + 0x390, g_beamRail);
+  o.exe.patch_jump(0xf2d8d0, (const void*)&s_fallMomentum);
+  o.exe.patch_jump(0x107dd00, (const void*)&s_swingCfg);
+  put(g_trkPlayer + 0x80, g_trkPlayer + 0x40);
+  const auto boostFn = o.fn<MSABI void (*)(void*, float, float, float, float)>(0xf37bf0);
+  const auto aeroFn = o.fn<MSABI void (*)(void*, float, float, float)>(0xf2d830);
+  long boosts = 0, rewardCases = 0;
   const auto pEnter = o.fn<MSABI void (*)(void*, const void*)>(0x130fab0);
   const auto pUpdate = o.fn<MSABI void (*)(void*, float)>(0x1310b20);
   const auto pExit = o.fn<MSABI void (*)(void*, const void*)>(0x130ff80);
@@ -809,7 +833,7 @@ int main(int argc, char** argv) {
   PortDrvEnv pe;
   PortTransitionEnv pt;
   PortProcEnv pp;
-  long pUpdates = 0, perchAnims = 0, pulls = 0, animJumps = 0, beamMoves = 0;
+  long pUpdates = 0, perchAnims = 0, pulls = 0, chargeIdles = 0, beamMoves = 0;
   for (long n = 0; n < cases && failed < 10; n++) {
     // ---- driver
     for (uint8_t& b : g_drv) b = uint8_t(r.next());
@@ -890,6 +914,46 @@ int main(int argc, char** argv) {
     SlingshotOnExit(pd, pe.next, g_cfg, pe);
     if (!check("OnExit")) continue;
 
+    // ---- tracker rewards
+    {
+      alignas(16) tracker::Tracker te, tp;
+      auto* tb = reinterpret_cast<uint8_t*>(&te);
+      for (size_t i = 0; i < sizeof te; i += 4) {
+        const float v = r.chance(10) ? -r.uni(0, 2) : r.uni(0, 3);
+        std::memcpy(tb + i, &v, 4);
+      }
+      put(tb + 0x48, g_trkPlayer);
+      if (r.chance(40)) te.boostWait = r.chance(50) ? 0.0f : r.chance(30) ? 0.0001f : r.uni(0, 0.0002f);
+      if (r.chance(30)) te.momentumWait = 0.0f;
+      auto* cb = reinterpret_cast<uint8_t*>(&g_mcfg);
+      for (size_t i = 0; i < sizeof g_mcfg; i += 4) {
+        const float v = r.uni(0.1f, 3);
+        std::memcpy(cb + i, &v, 4);
+      }
+      g_bonus.bonus = r.uni(-0.5f, 1.5f);
+      const float meterMax = r.uni(0, 3);
+      std::memcpy(g_swingCfg + 0x1028, &meterMax, 4);
+      std::memcpy(&tp, &te, sizeof te);
+      const float boost = r.chance(15) ? -r.uni(0, 1) : r.chance(5) ? 0.0f : r.uni(0, 2);
+      const float cap = r.uni(0, 4), decay = r.uni(0, 2), retrigger = r.uni(0, 2);
+      const float add = r.uni(0, 2), mx = r.uni(-1, 4), delay = r.uni(0, 3);
+      boostFn(&te, boost, cap, decay, retrigger);
+      tracker::MomentumBoost(tp, g_bonus, g_mcfg, boost, cap, decay, retrigger);
+      boosts += te.boostWait == retrigger;
+      aeroFn(&te, add, mx, delay);
+      tracker::AeroReward(tp, meterMax, add, mx, delay);
+      ++rewardCases;
+      if (std::memcmp(&te, &tp, sizeof te) != 0) {
+        if (++failed <= 10) {
+          std::printf("case %ld tracker rewards mismatch\n", n);
+          for (size_t i = 0; i < sizeof te; i++)
+            if (tb[i] != reinterpret_cast<uint8_t*>(&tp)[i])
+              std::printf("  +%zx exe %02x port %02x\n", i, tb[i], reinterpret_cast<uint8_t*>(&tp)[i]);
+        }
+        continue;
+      }
+    }
+
     // ---- processor
     {
       for (size_t i = 0x100; i < sizeof g_proc; i++) g_proc[i] = uint8_t(r.next());
@@ -962,7 +1026,12 @@ int main(int argc, char** argv) {
         std::memcpy(g_layerInstObj + 0x400, &g_a.layerLen, 4);
         put(g_pactor, g_a.hasHero ? g_heroMat : nullptr);
         if (r.chance(20)) pp2.faceOn = g_proc[0x164] = uint8_t(r.chance(50));
-        const float dt = r.chance(5) ? 0.0f : r.uni(0, 0.05f);
+        float dt = r.chance(5) ? 0.0f : r.uni(0, 0.05f);
+        if (r.chance(5)) {
+          dt = 0.03125f;
+          pp2.pullTime = 0.46875f;
+          std::memcpy(g_proc + 0x15c, &pp2.pullTime, 4);
+        }
         g_log.clear();
         pUpdate(g_proc, dt);
         el = g_log;
@@ -973,7 +1042,7 @@ int main(int argc, char** argv) {
         for (const Call& c : el) pulls += c.id == kSetFloat, beamMoves += c.id == kBeamComp || c.id == kCurve;
       }
       if (!ok) continue;
-      animJumps += pp2.anim == pp2.animJump;
+      chargeIdles += pp2.anim == pp2.animChargeIdle;
       procAnswers(r);
       put(g_pcache + 0x2e8, g_a.hasLines ? g_lineSys : nullptr);
       g_log.clear();
@@ -1099,9 +1168,9 @@ int main(int argc, char** argv) {
     for (const Call& c : exeLog) rumbles += c.id == kRumble;
   }
   std::printf("%ld cases, %ld failed; driver: %ld updates, %ld let go, %ld flattened; processor: %ld updates, %ld perch "
-              "anims, %ld Pull_Time, %ld at the jump clip, %ld beam points; transition: %ld requests (%ld zip-to-perch, "
-              "%ld zip point), %ld rumbles\n",
-              cases, failed, steps, letGo, flattened, pUpdates, perchAnims, pulls, animJumps, beamMoves, requests, supers,
-              zipPoints, rumbles);
+              "anims, %ld Pull_Time, %ld at the charge idle, %ld beam points; transition: %ld requests (%ld zip-to-perch, "
+              "%ld zip point), %ld rumbles; tracker: %ld boosts taken of %ld\n",
+              cases, failed, steps, letGo, flattened, pUpdates, perchAnims, pulls, chargeIdles, beamMoves, requests, supers,
+              zipPoints, rumbles, boosts, rewardCases);
   return failed ? 1 : 0;
 }

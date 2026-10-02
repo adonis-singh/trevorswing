@@ -1,5 +1,5 @@
 // HeroTraversalTracker ([cache+0x250]): fall mode 0xf329f0 / 0xf2fcd0, release blend 0xf33110, momentum
-// reward 0xf37ca0 and FallMomentum 0xf2d8d0. The fall speed update 0xf34660 is in tracker_fall.h.
+// reward 0xf37ca0 / boost 0xf37bf0, aero reward 0xf2d830 and FallMomentum 0xf2d8d0. The fall speed update 0xf34660 is in tracker_fall.h.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -32,7 +32,12 @@ struct Tracker {
   float momentum;        // +0x338
   float momentumMin;     // +0x33c
   float momentumWait;    // +0x340 the reward's FallMomentum runs while < 1e-4
-  uint8_t pad_344[0x78];
+  uint8_t pad_344[0x1c];
+  float boostWait;       // +0x360 MomentumBoost's FallMomentum runs while < 1e-4
+  uint8_t pad_364[0x34];
+  float aero;            // +0x398 aero meter
+  float aeroDelay;       // +0x39c
+  uint8_t pad_3a0[0x1c];
   float blend3bc;        // +0x3bc
   uint8_t pad_3c0[8];
   float blendMin;        // +0x3c8
@@ -50,6 +55,7 @@ struct Tracker {
 static_assert(sizeof(Tracker) == 0x780 && offsetof(Tracker, target) == 0x50 &&
               offsetof(Tracker, standLedge) == 0x54 && offsetof(Tracker, standTime) == 0x98 &&
               offsetof(Tracker, fallMode) == 0x130 && offsetof(Tracker, charge) == 0x2fc && offsetof(Tracker, momentum) == 0x338 &&
+              offsetof(Tracker, boostWait) == 0x360 && offsetof(Tracker, aero) == 0x398 &&
               offsetof(Tracker, blend3bc) == 0x3bc && offsetof(Tracker, blendMin) == 0x3c8 &&
               offsetof(Tracker, fall3e8) == 0x3e8 && offsetof(Tracker, flags76c) == 0x76c &&
               offsetof(Tracker, flags770) == 0x770 && offsetof(Tracker, pendingMode) == 0x13c &&
@@ -124,5 +130,12 @@ void SetReleaseBlend(Tracker& t, TrackerHost& h, float a, float b);
 void FallMomentum(Tracker& t, TrackerHost& h, const MomentumConfig& c, float rate, float limit, float min);
 // 0xf37ca0(trk, &vin, &vel): turn penalties from the entry/exit headings, else FallMomentum when +0x340 < 1e-4.
 void MomentumReward(Tracker& t, TrackerHost& h, const MomentumConfig& c, const Vec3& vin, const Vec3& vel);
+// 0xf37bf0(trk, boost, cap, decay, retrigger): FallMomentum(boost, cap, decay) while +0x360 < 1e-4 or with a
+// negative boost, then +0x360 = retrigger.
+void MomentumBoost(Tracker& t, TrackerHost& h, const MomentumConfig& c, float boost, float cap, float decay,
+                   float retrigger);
+// 0xf2d830(trk, add, max, delay): the aero meter +0x398 grows by at most add toward min(meterMax, max), +0x39c keeps
+// the longest delay. meterMax: HeroSwingConfig (0x107dd00) +0x1028.
+void AeroReward(Tracker& t, float meterMax, float add, float max, float delay);
 
 }  // namespace msm2::tracker

@@ -53,7 +53,7 @@ bool SlingshotLaunch(SlingshotLocal& d, const SlingshotConfig& cfg, SlingshotLau
   if (!env.RequestSwingJump(r.vel, jd)) return false;
   env.LaunchSound();
   d.launched = 1;
-  env.TrackerF33110(float(sf(r.ttp) * 0.5f));
+  env.ReleaseBlend(float(sf(r.ttp) * 0.5f), r.ttp);
   const MomentumMoveData& m = s.MomentumReward;
   const sf half = sf(m.DecayDelay) * 0.5f;
   env.MomentumReward(float(c * m.Boost), m.BoostCap, float((sf(m.DecayDelay) - half) * c + half), m.RetriggerDelay);
@@ -294,7 +294,7 @@ bool SlingshotCheckTransitions(SlingshotLocal& d, const SlingshotConfig& cfg, Sl
 
 namespace {
 
-// 0x1310950: look at the anchors' midpoint, and the graph float Pull_Time while the idle or jump clip plays.
+// 0x1310950: look at the anchors' midpoint, and the graph float Pull_Time while the charge or charge-idle clip plays.
 void SlingshotLookAt(SlingshotProc& p, float dt, bool reset, SlingshotProcEnv& env) {
   const sf half = 0.5f;
   const Vec3 mid{float((sf(p.right.x) + p.left.x) * half), float((sf(p.right.y) + p.left.y) * half),
@@ -303,7 +303,7 @@ void SlingshotLookAt(SlingshotProc& p, float dt, bool reset, SlingshotProcEnv& e
   env.LookAtLimits(-180.0f, 180.0f);
   env.LookAt(dt, mid);
   p.pull = 0.0f;
-  if (p.anim != p.animIdle && p.anim != p.animJump) return;
+  if (p.anim != p.animCharge && p.anim != p.animChargeIdle) return;
   const sf t = sf(dt) + p.pullTime;
   p.pullTime = float(t);
   sf w;
@@ -317,18 +317,18 @@ void SlingshotLookAt(SlingshotProc& p, float dt, bool reset, SlingshotProcEnv& e
   env.SetGraphFloat(0x17668e4e, p.pull);  // crc 0x307b620("Pull_Time", 0xedb88320)
 }
 
-// The anim sequence of 0x1310860 / 0x1310b20: charge, then idle, then the charge-to-jump clip, each when the
-// playing one is within 0.05 of its end.
+// The anim sequence of 0x1310860 / 0x1310b20: sling, then charge, then the charge idle, each when the playing one
+// is within 0.05 of its end.
 void SlingshotAnimStep(SlingshotProc& p, SlingshotProcEnv& env) {
   const bool near = env.NearEnd(0.05f);
-  if (p.anim == p.animCharge) {
+  if (p.anim == p.animSling) {
     if (!near) return;
-    env.RequestClip(p.animIdle, -1.0f);
-    p.anim = p.animIdle;
-  } else if (p.anim == p.animIdle) {
+    env.RequestClip(p.animCharge, -1.0f);
+    p.anim = p.animCharge;
+  } else if (p.anim == p.animCharge) {
     if (!near) return;
-    env.RequestClip(p.animJump, -1.0f);
-    p.anim = p.animJump;
+    env.RequestClip(p.animChargeIdle, -1.0f);
+    p.anim = p.animChargeIdle;
   }
 }
 
@@ -350,28 +350,28 @@ void SlingshotProcOnEnter(SlingshotProc& p, const SlingshotTD& td, SlingshotProc
   p.lineRight = p.lineLeft = 0;
   p.lineTime = -1.0f;
   p.linesFired = 0;
-  p.animCharge = 0x4c31f793;
-  p.animIdle = 0x836d639f;
-  p.animJump = 0x9b7468c7;
-  p.anim150 = 0x86909ff4;
+  p.animSling = 0x4c31f793;
+  p.animCharge = 0x836d639f;
+  p.animChargeIdle = 0x9b7468c7;
+  p.animToJump = 0x86909ff4;
   p.chargeTime = F(0x3eb33333);
   p.f158 = 1.0f;
   p.pullTime = 0.0f;
   p.faceOn = 1;
   p.pull = 0.0f;
   if (td.beam || td.perch) {
-    p.animCharge = 0x38a076ab;
-    p.animIdle = 0x40ed5c06;
-    p.animJump = 0xeea173d1;
-    p.anim150 = 0xbd4624c1;
+    p.animSling = 0x38a076ab;
+    p.animCharge = 0x40ed5c06;
+    p.animChargeIdle = 0xeea173d1;
+    p.animToJump = 0xbd4624c1;
     env.MoverFlags(false, false, true);
   }
   env.RiderAttach(p.beamId);
   env.GraphReset();
   SlingshotLookAt(p, 0.0f, true, env);
-  const uint64_t h = env.RequestClip(p.animCharge, -1.0f);
+  const uint64_t h = env.RequestClip(p.animSling, -1.0f);
   env.SetRate(float(sf(env.ClipLength(h)) / p.chargeTime));
-  p.anim = p.animCharge;
+  p.anim = p.animSling;
   env.GraphReset();
   p.lineTime = -1.0f;
   float t;

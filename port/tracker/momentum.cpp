@@ -1,4 +1,5 @@
-// HeroTraversalTracker momentum: FallMomentum 0xf2d8d0 (with 0xf2fe00 / 0xf30000) and the reward 0xf37ca0.
+// HeroTraversalTracker momentum: FallMomentum 0xf2d8d0 (with 0xf2fe00 / 0xf30000), the reward 0xf37ca0, the boost
+// 0xf37bf0 and the aero reward 0xf2d830.
 #include "msm2/tracker.h"
 
 namespace msm2::tracker {
@@ -53,6 +54,20 @@ void MomentumReward(Tracker& t, TrackerHost& h, const MomentumConfig& c, const V
   if (!(FloatFromBits(0x38d1b717) > t.momentumWait)) return;
   FallMomentum(t, h, c, c.rewardRate, c.rewardLimit, c.rewardMin);
   t.momentumWait = c.rewardWait;
+}
+
+void MomentumBoost(Tracker& t, TrackerHost& h, const MomentumConfig& c, float boost, float cap, float decay,
+                   float retrigger) {
+  if (!(FloatFromBits(0x38d1b717) > t.boostWait) && boost >= 0.0f) return;
+  FallMomentum(t, h, c, boost, cap, decay);
+  t.boostWait = retrigger;
+}
+
+void AeroReward(Tracker& t, float meterMax, float add, float max, float delay) {
+  const sf m = t.aero;
+  const sf room = fmax_sse(fmin_sse(sf(meterMax), sf(max)) - m, sf(0.0f));
+  t.aeroDelay = float(fmax_sse(sf(t.aeroDelay), sf(delay)));
+  t.aero = float(fmin_sse(room, sf(add)) + m);
 }
 
 }  // namespace msm2::tracker

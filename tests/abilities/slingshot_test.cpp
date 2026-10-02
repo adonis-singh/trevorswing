@@ -108,8 +108,11 @@ struct LaunchReplay {
     k.u32(c, (uint32_t)c->pre_regs().r9 & 0xff, 0x12, "jump id");
     return c->post_regs().rax & 0xff;
   }
-  void TrackerF33110(float t) {
-    if (auto* c = k.take("zip_airtime")) k.f32(c, t, c->pre_regs().xmm_f(1), "time");
+  void ReleaseBlend(float a, float b) {
+    if (auto* c = k.take("zip_airtime")) {
+      k.f32(c, a, c->pre_regs().xmm_f(1), "release blend a");
+      k.f32(c, b, c->pre_regs().xmm_f(2), "release blend b");
+    }
   }
   void MomentumReward(float boost, float cap, float decay, float retrigger) {
     if (auto* c = k.take("trk_momentum_reward")) {
@@ -151,7 +154,7 @@ struct LaunchEnv final : SlingshotLaunchEnv {
   void Lockout(float t) override { r.Lockout(t); }
   bool RequestSwingJump(const Vec3& v, const state::SwingJumpData& d) override { return r.RequestSwingJump(v, d); }
   void LaunchSound() override {}
-  void TrackerF33110(float t) override { r.TrackerF33110(t); }
+  void ReleaseBlend(float a, float b) override { r.ReleaseBlend(a, b); }
   void MomentumReward(float a, float b, float c, float d) override { r.MomentumReward(a, b, c, d); }
   void AeroReward(float a, float b, float c) override { r.AeroReward(a, b, c); }
 };
@@ -192,7 +195,7 @@ struct CheckEnv final : SlingshotCheckEnv {
   void Lockout(float t) override { L().Lockout(t); }
   bool RequestSwingJump(const Vec3& v, const state::SwingJumpData& d) override { return L().RequestSwingJump(v, d); }
   void LaunchSound() override {}
-  void TrackerF33110(float t) override { L().TrackerF33110(t); }
+  void ReleaseBlend(float a, float b) override { L().ReleaseBlend(a, b); }
   void MomentumReward(float a, float b, float c, float d) override { L().MomentumReward(a, b, c, d); }
   void AeroReward(float a, float b, float c) override { L().AeroReward(a, b, c); }
 };

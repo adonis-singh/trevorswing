@@ -241,3 +241,22 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
   geometry and Ported's output (obs + disp) carried the push. Fixed: HostMover::posed (crawl and perch seated without
   collision; STAND-IN), the processors' mover +0x154 bit 2 written (HostMover::ActorBody implemented for it).
 - mover_host on head 9d5f143a: 3 one-ulp mismatches (position +0x110, frames 7246 / 12308 / 8715), same on my branch.
+
+## 10-02 13:10 Slingshot: transition, driver, processor ported; host wiring
+
+- Ported with exe oracle `abilities_slingshot_oracle` (random cases against the mapped exe): TransitionSlingshot
+  0x111bd60, driver OnEnter 0x1311330 / update 0x1312880 (charge 0x13129f0, aim 0x1312420, drift > 8 along / > 4
+  across lets go) / OnExit 0x1311690, processor OnEnter 0x130fab0 / update 0x1310b20 / OnExit 0x130ff80, and the
+  tracker rewards of the launch: MomentumBoost 0xf37bf0 (FallMomentum gated by +0x360) and AeroReward 0xf2d830 (meter
+  +0x398, delay +0x39c, cap HeroSwingConfig +0x1028). 200,000 cases, 0 failed (driver 600k updates, processor 699k
+  updates, 30k requests incl. 12k zip-to-perch and 4k zip point). Stubbed on both sides: web line visuals
+  0x13111f0 / 0x1310fa0, anchor follow 0x13106b0, line event 0x3256dd0 (returns none).
+- 0x111b670 hands its ZipTarget (0x111b85e) to +0x3e8 after the point launch +0x400; TransitionSlingshot calls the
+  target entry 0x1148ac0 (fallback target, RNG) on every frame its early gates pass, so the host makes that call on
+  every ground frame too. Ground caller passes td type 0 (r8 of 0x111b670).
+- Processor clip names (peter_classes.tsv): +0x144 Stand_Pivot_ToSling_2H (rate = length / 0.35), +0x148
+  Slingshot_Charge_Ground, +0x14c Slingshot_Charge_Idle_Ground, +0x150 Slingshot_ChargeToJump_Ground (perch:
+  Slingshot_Sling_Perch, _Charge_Perch, _Charge_Idle_Perch, _ChargeToJump_Perch). Ready 0x1310850 = the sling clip
+  finished. Launch clip Slingshot_Jump_FromGround 0x4087addd. All ground ones are baked (trevorswing@class).
+- zip_td split: ZipTargetBuild (the ZipTarget init and flags of 0x111b85e) and ZipPointWorld out of BuildWebZipTD /
+  SetZipPoint (zip-port's files); zip_td and zip_host pass.

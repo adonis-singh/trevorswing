@@ -120,7 +120,7 @@ struct SlingshotLaunchEnv {
   virtual void Lockout(float t) = 0;   // 0x1162150([cache+0x260], t, 0)
   virtual bool RequestSwingJump(const Vec3& vel, const state::SwingJumpData& d) = 0;  // HTM +0x3c0(vel, d, 0x12, 8)
   virtual void LaunchSound() = 0;      // 0x2a3eea0(0xbb51c20, 0xb2d0c359, ...)
-  virtual void TrackerF33110(float t) = 0;
+  virtual void ReleaseBlend(float a, float b) = 0;  // 0xf33110(tracker, a, b)
   virtual void MomentumReward(float boost, float cap, float decay, float retrigger) = 0;  // 0xf37bf0
   virtual void AeroReward(float a, float max, float delay) = 0;                           // 0xf2d830
 };
@@ -203,11 +203,13 @@ struct SlingshotProc {
   uint32_t rightId, leftId; // +0x118, +0x11c 0x34d2e50 of the request's +0x30 / +0x38 handles
   Vec3 right, left;         // +0x120, +0x12c web anchors (request +0x58 / +0x4c), followed on their entities
   uint32_t rightBone, leftBone;  // +0x138, +0x13c bone the anchor follows (0x13106b0)
-  uint32_t anim;            // +0x140 playing: animCharge, animIdle or animJump
-  uint32_t animCharge, animIdle, animJump, anim150;  // +0x144..+0x150
-  float chargeTime;         // +0x154 0.35: the charge clip's rate makes it last this long
+  uint32_t anim;            // +0x140 playing: animSling, animCharge or animChargeIdle
+  // +0x144..+0x150 Stand_Pivot_ToSling_2H, Slingshot_Charge_Ground, Slingshot_Charge_Idle_Ground,
+  // Slingshot_ChargeToJump_Ground (perch: Slingshot_Sling_Perch, _Charge_Perch, _Charge_Idle_Perch, _ChargeToJump_Perch)
+  uint32_t animSling, animCharge, animChargeIdle, animToJump;
+  float chargeTime;         // +0x154 0.35: the sling clip's rate makes it last this long
   float f158;               // +0x158 1.0
-  float pullTime;           // +0x15c time in animIdle / animJump
+  float pullTime;           // +0x15c time in animCharge / animChargeIdle
   float pull;               // +0x160 graph float Pull_Time
   uint8_t faceOn;           // +0x164 facing request each update
   uint8_t pad165[3];
@@ -238,7 +240,7 @@ struct SlingshotProcEnv {
   virtual void RiderAttach(uint32_t id) = 0;
   virtual void RiderDetach() = 0;                // actor component 0xc22cdf0: 0x3533ce0(0)
   virtual void GraphReset() = 0;                 // 0x28cb150(graph, 0)
-  virtual uint64_t RequestClip(uint32_t anim, float rate) = 0;  // 0x28c7080(graph, &h, anim, 0, rate, 0)
+  virtual uint64_t RequestClip(uint32_t anim, float blend) = 0;  // 0x28c7080(graph, &h, anim, 0, blend, 0)
   virtual float ClipLength(uint64_t h) = 0;      // 0x28b6720 instance +0x400, 1.0 without one
   virtual void SetRate(float rate) = 0;          // 0x28ce590(graph, rate, 0)
   // 0x28d2480 layer 0 instance, its event 0xc2b52c3b (0x3256dd0): time and line asset. False without one.
@@ -271,6 +273,6 @@ void SlingshotProcUpdate(SlingshotProc& p, float dt, SlingshotProcEnv& env);
 // 0x130ff80.
 void SlingshotProcOnExit(SlingshotProc& p, SlingshotProcEnv& env);
 // 0x1310850, the driver's CheckTransitions gate: the charge clip has ended.
-inline bool SlingshotReady(const SlingshotProc& p) { return p.anim != p.animCharge; }
+inline bool SlingshotReady(const SlingshotProc& p) { return p.anim != p.animSling; }
 
 }  // namespace msm2::abilities
