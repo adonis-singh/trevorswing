@@ -12,6 +12,7 @@
 #include "msm2/animgraph.h"
 #include "msm2/wallrun_idle.h"
 #include "ported.h"
+#include "wallrun_animentry.h"
 #include "wallrun_animto.h"
 #include "wallrun_cornerhook.h"
 #include "wallrun_leap.h"
@@ -164,13 +165,14 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     bool otherBasis = false;
     msm2::wallprobe::WallBasis basis{};
     HostWallRunAnimTo animTo;
+    HostWallRunAnimEntry animEntry;
     HostWallRunLeap leap;
     HostWallRunCornerHook cornerHook;
     HostWallRunTopMount topMount;
 
     Impl(const std::string& path, World& world, tslp::LedgeWorld& ledges, SwingAnim& a)
         : t(loadWallRunTuning(path)), anim(a), graph(a.heroGraph()), contour(ledges, t->mover.f70), animTo(a, *t),
-          leap(a, *t), cornerHook(a, *t), topMount(a, ledges) {
+          animEntry(a, *t), leap(a, *t), cornerHook(a, *t), topMount(a, ledges) {
         pw.world = &world;
         pw.laneDir = [this](const Vec3& n, float a) { return wr::Lane(n, a, 0, *this); };
     }
@@ -747,7 +749,9 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         float AnimTime() override { return m.graph.LayerTime(0); }
         float AnimLength() override { return m.graph.LayerDuration(0); }
         bool TryAnimToVaultable(const Vec3&, const Vec3&, const uint32_t&, const Vec3&) override { return false; }
-        bool RequestAnimEntry(const Vec3&, const Vec3&, uint32_t) override { return false; }
+        bool RequestAnimEntry(const Vec3& point, const Vec3& normal, uint32_t handle) override {
+            return m.animEntry.request(point, normal, handle);
+        }
         bool TryJumpOverLedge(float speed, uint32_t handle, float t, uint8_t flag, uint32_t anim) override {
             return m.h->jumpOverLedge(speed, handle, t, flag != 0, anim);
         }
@@ -940,6 +944,7 @@ void HostWallRun::reset() {
     std::memcpy(&m.idl.p, &m.t->jumpProc, offsetof(wr::WallRunIdleRemote, to_local) + sizeof(Mat4));
     m.idle = false;
     m.animTo.reset();
+    m.animEntry.reset();
     m.leap.reset();
     m.cornerHook.reset();
     m.topMount.reset();
@@ -1051,8 +1056,27 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
     if (m.toLedge) {
         if (!wr::ToLedgeCheckTransitions(m.tl.d, m.tl)) return false;
         m.exitToLedge();
+        if (m.animEntry.requested()) {
+            m.enterTime = f.now;
+            m.syncProbe();
+            m.animEntry.enter(m);
+            return false;
+        }
         m.on = false;
         return true;
+    }
+    if (m.animEntry.active()) {
+        m.requested = false;
+        const wr::WallRunReentryTm rt{tmGet<Vec3>(*f.tm, 0xb04), tmGet<float>(*f.tm, 0xb10)};
+        if (!m.animEntry.check(rt, m)) return false;
+        if (!m.requested) {
+            m.on = false;
+            return true;
+        }
+        m.enterTime = f.now;
+        m.syncProbe();
+        wr::OnEnter(m.d, m.req, m);
+        return false;
     }
     if (m.idle) {
         m.requested = false;
@@ -1169,6 +1193,8 @@ HostWallRun::Motion HostWallRun::motion(const WallRunFrame& f, WallRunHost& h) {
     }
     if (m.animTo.active())
         m.animTo.motion(m);
+    else if (m.animEntry.active())
+        m.animEntry.motion(m);
     else if (m.leap.active())
         m.leap.motion(m);
     else if (m.cornerHook.active())
@@ -1198,6 +1224,10 @@ void HostWallRun::batch(const WallRunFrame& f, WallRunHost& h) {
     }
     if (m.animTo.active()) {
         m.animTo.batch(m);
+        return;
+    }
+    if (m.animEntry.active()) {
+        m.animEntry.batch(m);
         return;
     }
     if (m.leap.active()) {
@@ -1241,7 +1271,8 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
     } else if (m.jumping) {
         b.up = wr::JumpProbeUp(m.jp);
         b.rawNormal = -m.jp.grav_dir;
-    } else if (m.toLedge || m.idle || m.animTo.active() || m.cornerHook.active() || m.topMount.active()) {
+    } else if (m.toLedge || m.animEntry.active() || m.idle || m.animTo.active() || m.cornerHook.active() ||
+               m.topMount.active()) {
         // Not among 0xf56fe0's basis components: up (0, 1, 0), no offset, the normal kept.
         b.up = {0.0f, 1.0f, 0.0f};
         b.rawNormal = m.probe.state().rawNormal;
@@ -1277,6 +1308,7 @@ const msm2::WallRunProbe& HostWallRun::wallRunProbe() {
 bool HostWallRun::active() const { return m_->on; }
 bool HostWallRun::jumping() const { return m_->jumping; }
 bool HostWallRun::toLedge() const { return m_->toLedge; }
+bool HostWallRun::animEntry() const { return m_->animEntry.active(); }
 bool HostWallRun::idle() const { return m_->idle; }
 bool HostWallRun::animToWallRun() const { return m_->animTo.active(); }
 bool HostWallRun::leaping() const { return m_->leap.active(); }

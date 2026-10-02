@@ -209,6 +209,12 @@ struct Run {
   float jumpY0 = 0, jumpY1 = 0;
   bool reentered = false;  // the jump ended back in the wall run
   int toLedgeFrame = -1, toLedgeFrames = 0;
+  // HeroStateWallRunAnimEntry: first frame, frames in it, its layer 0 class, whether it re-entered the wall run, the
+  // hero's position when it left.
+  int animEntryFrame = -1, animEntryFrames = 0;
+  uint32_t animEntryClip = 0;
+  bool animEntryReentered = false;
+  Vec3 animEntryExit{};
   // HeroStateWallRunIdle: first frame and the frame it ended, hero height and depth range in it.
   int idleFrame = -1, idleEnd = -1;
   float idleY0 = 0, idleY1 = 0, idleMinZ = 1e30f, idleMaxZ = -1e30f;
@@ -313,7 +319,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), kCamera, &tm, &input, &ih, &lh};
     bool moving = false;
     const bool wasJumping = wr.jumping(), wasIdle = wr.idle(), wasAnimTo = wr.animToWallRun(), wasLeap = wr.leaping(),
-               wasCorner = wr.cornerHook(), wasTopMount = wr.topMount();
+               wasCorner = wr.cornerHook(), wasTopMount = wr.topMount(), wasAnimEntry = wr.animEntry();
     if (!wr.active()) {
       if (r.exitFrame < 0 && wr.request(0x100, nullptr, 0, 0.0f, f, h)) {
         wr.enter(f, h);
@@ -354,6 +360,10 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
       r.topMountFrame = i, r.topMountClip = anim.heroGraph().Current(0)->cls->hash();
     if (wasTopMount && !wr.topMount()) r.topMountExit = pos;
     r.topMountFrames += wr.topMount();
+    if (wr.animEntry() && !wasAnimEntry && r.animEntryFrame < 0)
+      r.animEntryFrame = i, r.animEntryClip = anim.heroGraph().Current(0)->cls->hash();
+    if (wasAnimEntry && !wr.animEntry()) r.animEntryReentered = wr.active(), r.animEntryExit = pos;
+    r.animEntryFrames += wr.animEntry();
     if (moving) {
       const HostWallRun::Motion m = wr.motion(f, h);
       wr.batch(f, h);
@@ -736,5 +746,30 @@ int main(int argc, char** argv) {
   k.eq_u32(lo.groundJumps == 1 && lo.runs == 1 && lo.idles == 0, 1, "the ground jump declined, the exit runs", 0);
   k.eq_u32(lo.overLedges + lo.mounts + lo.jumps + lo.falls, 0, "no other exit (top mount)", 0);
   k.eq_u32(lo.locks, 0, "ability lock released (top mount)", 0);
+
+  BoxWorld setback;
+  setback.boxes = over.boxes;
+  setback.boxes.push_back({{-20.0f, 31.0f, 0.5f}, {20.0f, 45.0f, 4.0f}});
+  static msm2::ledge::Hunter sh;
+  msm2::ledge::InitHunter(sh, {}, kWallClimbSearch);
+  HostWallRun bwr(argv[1], setback, overLedges, anim);
+  Host sb;
+  const Run ae = fly(bwr, anim, input, inputNow, sb, {}, overLedges, sh);
+  std::printf("anim entry: started frame %d, ToLedge frames %d..%d, AnimEntry frames %d..%d (class %08x), back in the "
+              "wall run %d at (%.2f, %.2f, %.2f), top y %.2f, exit frame %d at (%.2f, %.2f, %.2f), over ledge %d, "
+              "jumps %d, falls %d, locks %d\n",
+              ae.startFrame, ae.toLedgeFrame, ae.toLedgeFrame + ae.toLedgeFrames - 1, ae.animEntryFrame,
+              ae.animEntryFrame + ae.animEntryFrames - 1, ae.animEntryClip, int(ae.animEntryReentered),
+              ae.animEntryExit.x, ae.animEntryExit.y, ae.animEntryExit.z, ae.topY, ae.exitFrame, ae.exitPos.x,
+              ae.exitPos.y, ae.exitPos.z, sb.overLedges, sb.jumps, sb.falls, sb.locks);
+  k.eq_u32(ae.toLedgeFrame >= 0 && ae.animEntryFrame == ae.toLedgeFrame + ae.toLedgeFrames, 1,
+           "ToLedge's rays hit the setback face and it goes on as HeroStateWallRunAnimEntry", 0);
+  k.eq_u32(ae.animEntryClip, 0x2b2ad57, "AnimEntry plays its clip", 0);
+  k.eq_u32(ae.animEntryFrames >= 5 && ae.animEntryReentered, 1, "AnimEntry ends back in the wall run", 0);
+  k.eq_u32(std::fabs(ae.animEntryExit.y - 33.9f) < 0.2f && ae.animEntryExit.z > -0.2f && ae.animEntryExit.z < 0.5f,
+           1, "the wall run resumes on the setback face at ray 1's hit, 2.9 m over the ledge", 0);
+  k.eq_u32(ae.topY > 40.0f, 1, "the resumed wall run goes up the setback face", 0);
+  k.eq_u32(sb.overLedges + sb.falls, 0, "no jump over the ledge or fall (anim entry)", 0);
+  k.eq_u32(sb.locks, 0, "ability lock released (anim entry)", 0);
   return k.report();
 }

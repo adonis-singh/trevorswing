@@ -306,3 +306,20 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   limits {3, 1, 0.1, 12}. wallrun_host's ninth run goes up a 7 m face with a flat roof: contour 0 finds the edge at
   hero y 6.33 (height 0), TopMount plays 0x37f21edf for 9 frames and ends at (0, 7.00, 0.81) on the roof, the
   ground jump declined, Run: 81/81. The 30 m face's first run now leaves over the ledge (JumpOverLedge) at the top.
+
+## 2026-10-02 — HeroStateWallRunAnimEntry
+
+- ToLedge's exit when its rays find a wall above the overhang (5 entries in testset.1002-0256, all back to
+  WallRunMove). Ported in port/wallrun/animentry.cpp: the request 0x140ee00, the processor (OnEnter 0x140e870 with
+  the base's virtual vf20, vf20 0x140eac0, the motion 0x140f110 toward point + HandReach normal, both batches) and
+  the driver (OnEnter 0x140f740, CheckTransitions 0x140f960 into ReEnter or Fall, OnExit 0x140fad0, vf19 0x140fb20,
+  the camera event 0x1410100, both batches). RE in docs/re/wallrun.md.
+- wallrun_animentry_oracle (exe functions on the real vtables, engine calls stubbed, ReEnter 0x1414610 real):
+  50,000 cases, 2,100,000 checks, 0 mismatches. Mutations 56/64; the 8 survivors are equivalent (NaN cases with the
+  same branch or payload, ReEnter's unread forward). The run found two generator gaps (root steps of exactly
+  0.001, the camera event with exactly 0.001 left) and the oracle now covers them.
+- Hosted (gta/plugin/src/msm2host/wallrun_animentry.{h,cpp}, HostWallRunAnimEntry over the hero graph; ToLedge's
+  RequestAnimEntry, the dispatch and the re-entry as a patch to swing-host). wallrun_host's tenth run: the overhang
+  of the ToLedge run with a face 2 m back on top. ToLedge (frames 56..70) goes on as AnimEntry (71..82, clip
+  0x2b2ad57), which re-enters the wall run at (0, 33.86, 0.00), ray 1's hit 2.9 m over the ledge, and the run goes
+  up to 46.66: 88/88.

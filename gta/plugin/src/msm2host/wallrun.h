@@ -237,9 +237,11 @@ public:
     // The probe as the wall states read it (WallRunProbe), current with the probe.
     const msm2::WallRunProbe& wallRunProbe();
 
-    bool active() const;   // in the wall run, its jump, ToLedge, Idle, AnimToWallRun, Leap, CornerHook or TopMount
+    // In the wall run, its jump, ToLedge, AnimEntry, Idle, AnimToWallRun, Leap, CornerHook or TopMount.
+    bool active() const;
     bool jumping() const;  // in HeroStateWallRunJump
     bool toLedge() const;  // in HeroStateWallRunToLedge
+    bool animEntry() const;  // in HeroStateWallRunAnimEntry
     bool idle() const;     // in HeroStateWallRunIdle
     bool animToWallRun() const;  // in HeroStateWallRunAnimToWallRun
     bool leaping() const;        // in HeroStateWallRunLeap
