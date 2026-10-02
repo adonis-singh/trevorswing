@@ -48,8 +48,13 @@
 - Plugin faults: symbolize against the session's DLL copy with `x86_64-w64-mingw32-nm -C` (ImageBase + offset).
 - Spot ranking: `sbs_spot.py` plays its --top heightmap spots in tse_game (as `run` starts Trevor) and sorts by mean
   distance from Peter's path; rope_m is the rope at Peter's first Swing frame (tse_game, MSM2). Probe the best in GTA.
-- Next: rt140 (sbs-20261002-113101) passes the checks; sbs_diff before the attach split (141) is off only in camera
-  distance (a one-frame 2 m cut at 132; camera-port). peter_jump_zips (zip-port's) is the second config. The watcher is armed on port/camera and
+- Perched start: config key `start_perch` (instead of `seed_takeoff`): run places GTA's camera at MSM2's row-0 yaw
+  and pitch (place() reads the rest pitch), arms `swing_enter_perch 0`, no turn calibration or lead pass;
+  run_tse_game passes `--enter-perch 0`; sbs_spot tries the LS point perches standing on the heightmap for it.
+- Next: peter_fall_rt140_perch (sbs-20261002-123246) is the READY candidate without a stand-in: before 141 camera
+  distance from 0 and a 7 deg takeoff direction (abilities). Seeded rt140 (122358): camera distance and a GTA-only
+  Jump->Fall at 109. When the perched run is clean, it replaces peter_fall_rt140 (one config). peter_jump_zips
+  (zip-port's) is the second config. The watcher is armed on port/camera and
   camera_world.*; READY when a run shows no channel off before 141. peter_swing_launch config once msm2-harness takes
   launch-port's pad (rt140's with msm2 dev/peter_swing_launch, window 0-300). swing_jump_chain: the best tse_game spot is 10.7 m mean off Peter
   (heightmap matches only to 276 of 560); not a candidate as recorded.
@@ -413,3 +418,18 @@
 - 113101 (6fbe024c): camera_pitch_error 0.0; checks pass 243/253, root 20.7@329. sbs_diff before 141: cam_dist
   within 93-131, then host 5.65 -> 3.58 m in one frame at 132; Peter 5.2 to 135, then 4.87, 3.05, 1.96 at 140.
 - peter_jump_zips has no RT row; the lead pass length was the first RT. fda3c5b8: `entry_row` (seeded: takeoff row).
+
+## 2026-10-02 13:00 — release cause, perched start (sbs-20261002-122358, 123246)
+
+- rt140 release 322 vs 312: pad RT held to 319; the host lets go on the RT release. Peter's 312 is MSM2's
+  auto-release (SwingAutoRelease 0x1339930) at the arc top, line -5 deg above horizontal. Trevor stalls at 195 on a
+  street light at GTA (306.4,-79.1,75.0): commanded speed 25.4 -> 18.4 in 3 rows, 2 m/s by 284, hanging at -58 deg;
+  tse_game on the same start passes 1.5 m away at 24 m/s. He is 3.4 m below Peter there (the attach split at 141).
+- 122358 (core 12:24): camera yaw/pitch within tolerance on all rows (camera-port 5bb3f326/23ead9d0). New: host
+  Jump->Fall at 109 (vz +1.6, apex) vs MSM2 114; 113101 had 115, tse_game head 115; GTA only, rt140's spot only
+  (the perched run at another spot has 116).
+- Perched start: sbs_spot over 3551 standable point perches (heightmap cell within 1 m of the perch top; 7091 in
+  total); best (-795.22,-544.21,34.49) heading 76.9: tse_game path 1.87 m mean / 7.8 max over 0-420 (seeded rt140
+  spot 3.6). 123246: beam_idle 0 (ledgeperch_idle), jump 93, fall 116, swing 141, release 322, land 451; camera
+  yaw within 10 deg on all rows (10.6 vs 10.7 at the takeoff); takeoff direction 174 vs 166.9, steered to 166.9 by 100.
+- answer_diff on build-head 45559e0f failed until clips.tsc was re-imported (12:11; 00aed76a changed the Clip size).
