@@ -556,3 +556,6 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   Peter's video shows them about 180-198, the release timing gets checked on the 00:05 set's wl_* calls.
   Test set facts for host constants: 0x1464c50 (post filter space reservations) 106,415 calls, all true; chord
   gate 0x1139300 122,164 calls, debug binding 0, 0xbbc910 false, no InputMode 1 query.
+10-02 22:50 Row 12, launch part: launch.tpl and perch.tpt items are equal for Peter and Miles on testset.1002-1507
+  (launch_tuning.py on 2 Peter + 3 Miles launch sessions, swing_launch has no pl_obstacle; perch_tuning.py on 6
+  Peter + 13 Miles sessions); differences are heap pointers and driver runtime leftovers. docs/re/miles.md.

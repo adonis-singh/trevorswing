@@ -27,6 +27,12 @@ aim mode, the character switch, WAM and UniqueHeroConfig have per-hero files. So
 taken from Miles sessions (e.g. `high_swings.tst` from testset/high_swings via gta/plugin/tools/tuning.py), hold
 Peter's values too. Checked at runtime: HeroSwingConfig and the wall run configs recorded over testset.1002-1507 (8
 Peter, 18 Miles sessions) are equal between the heroes except pointer fields (swing-port, 10-02 21:45 and 22:06).
+The point launch and perch targeting snapshots too (launch-port, 10-02 22:50): launch_tuning.py per session on the
+6 sessions with a launch (Peter high_swings, peter_swing_jump_chain; Miles point_launch, swing_dive,
+swing_jump_chain) gives the same HeroPointLaunchConfig, ObstacleAdjust byte, exit data sets and momentum arrays;
+perch_tuning.py on 19 sessions the same scoring priority set, range and angle data per mode (only the configs'
+heap pointers differ). The driver image at the first OnEnter differs only in runtime leftovers (PathDist,
+World25c/Inv25c, StartPos).
 Perks may still differ; the host takes those from its perk set.
 
 The test set is mostly Miles (the sessions without a `peter_` prefix in tests/testset.txt).
