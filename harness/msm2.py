@@ -2,7 +2,8 @@
 """Control MSM2 running headless under its own gamescope in a tmux session named after the instance.
 
   msm2.py boot [SAVE]      restore data/saves/SAVE (default canonical; midtown), launch, CONTINUE, wait for gameplay
-  msm2.py start            launch (harness/run-msm2.sh) in tmux `<instance>`
+  msm2.py start            launch (harness/run-msm2.sh) in tmux `<instance>`; MSM2_ENV ('VAR=value ...', no spaces in
+                           values) is added to the game's environment (start, boot, record)
   msm2.py info             print our gamescope PID, Wayland socket and Xwayland display
   msm2.py shot FILE        screenshot of our gamescope
   msm2.py fps [SECS]       game frames per second over SECS (default 20) from the hook's frame counter; only on
@@ -257,7 +258,8 @@ def require_lock():
 def start(extra=()):
     require_lock()
     assert not session_exists(), f"tmux session {SESSION} already exists"
-    cmd = " ".join(["exec", "env", f"MSM2_INSTANCE={INSTANCE}", str(REPO / "harness/run-msm2.sh"), *extra])
+    game_env = os.environ.get("MSM2_ENV", "").split()
+    cmd = " ".join(["exec", "env", f"MSM2_INSTANCE={INSTANCE}", *game_env, str(REPO / "harness/run-msm2.sh"), *extra])
     sh("tmux", "new-session", "-d", "-s", SESSION, "-x", "200", "-y", "50", cmd)
     t = time.time()
     # The pane process execs into gamescope, so its PID is our gamescope's PID from the start.
