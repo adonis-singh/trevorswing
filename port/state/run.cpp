@@ -520,7 +520,7 @@ void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn&
   d.liftFeet = MoveTowards(d.liftFeet, d.sprint ? 0x1.333334p-3f : 0.0f, 2.0f, dt);
   env.LiftFeet({0.0f, 0.0f, d.liftFeet});
   env.Vf140();
-  env.Vf148();
+  d.f190 = env.GaitIndex();
   RunSpeeds sp;
   RunInput(d, sp, dt, m, env);
   const sf ramp = (d.f34c & 1) ? sf(1.0f)
@@ -569,10 +569,18 @@ void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn&
       motion = RunMotion(d, dir, cur, target, dt, m, min, env);
     }
   }
-  env.Vf198();
+  if (in.tm800) {
+    const bool fx = (*in.tm800 & 0xf) == 0xf && d.sprint && !env.SprintFxBlocked();
+    d.f34f = uint8_t((d.f34f & 0xfb) | (fx ? 4 : 0));
+  }
   RunAvoid(d, dt, &motion, target, in.actorXf, in.avoid, env);
   RunWall(d, &motion, m, in.actorXf, in.frameDt, env);
-  env.Vf24(&motion, dt);
+  const Vec3 drift = env.Drift();
+  if ((sf(drift.x) * sf(drift.x) + sf(drift.y) * sf(drift.y)) + sf(drift.z) * sf(drift.z) > sf(0.0001f)) {
+    const sf k = sf(0.15f) * sf(dt);
+    motion = {float(sf(drift.x) * k + sf(motion.x)), float(sf(drift.y) * k + sf(motion.y)),
+              float(k * sf(drift.z) + sf(motion.z))};
+  }
   Vec3 pushMotion = motion, pushFacing = facing, pushTarget{0.0f, 0.0f, 0.0f}, pushOffset{0.0f, 0.0f, 0.0f};
   if (env.ObstaclePush(&pushMotion, &pushFacing, &pushTarget, &pushOffset)) {
     const Vec3 pos = Row(xf, 3);

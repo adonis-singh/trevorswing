@@ -100,7 +100,7 @@ struct RunDriver {
   uint8_t f34c;           // +0x34c 1 the speed jumps to the target, 8 the start/stop drives the motion
   uint8_t f34d;           // +0x34d 2 the stop's direction, 8 no motion while the mover's pubMode is 1
   uint8_t f34e;           // +0x34e
-  uint8_t f34f;           // +0x34f 1 the [cache+0x1a0] effect is on, 4 message member 955047ae
+  uint8_t f34f;           // +0x34f 1 the [cache+0x1a0] effect is on, 4 message member 955047ae (vf 0x198)
   uint8_t pad350[8];
 };
 static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stick) == 0x170 &&
@@ -316,13 +316,14 @@ struct RunFrameIn {
   float walkBand;          // global 0x99e8174
   double frameDt;          // global 0xc10e6e8
   RunAvoidIn avoid;
+  const uint8_t* tm800;    // [cache+0xb8] +0x800, null without [cache+0xb8] or [cache+0x2c8]
 };
 
 struct RunFrameEnv : RunSpeedEnv, RunFacingEnv, RunMotionEnv, RunStickEnv, RunAvoidEnv, RunWallEnv, RunInputEnv {
   virtual void ComponentTick(float dt) = 0;           // 0x29ba030(driver, 0xb2488c0, 0, dt)
   virtual void LiftFeet(const Vec3& lift) = 0;        // HeroMoverManager_LiftFeet([cache+0xf0], &lift, 0, 2, 1, 0)
   virtual void Vf140() = 0;                           // 0x13055c0
-  virtual void Vf148() = 0;                           // 0x13057d0
+  virtual int32_t GaitIndex() = 0;                    // 0x30bcfd0([0x9e9ba70], 0x28cc260([cache+0x50], 0x6341694))
   virtual bool IsMaryJane() = 0;                      // [cache+0x78] +0x98 == 0x1069310(it, crc32 "MaryJane")
   virtual void Vf110(float dt) = 0;                   // 0x1304ca0
   virtual bool GotoActive() = 0;                      // 0x10981d0([cache+0x2c8]): +0x2d4 != 0
@@ -331,8 +332,8 @@ struct RunFrameEnv : RunSpeedEnv, RunFacingEnv, RunMotionEnv, RunStickEnv, RunAv
   virtual bool GotoEntity(const float** xf) = 0;
   virtual float GotoAngleMin() = 0;                   // 0x1097fd0([cache+0x2c8])
   virtual float GotoAngleMax() = 0;                   // 0x1097fc0([cache+0x2c8])
-  virtual void Vf198() = 0;                           // 0x13063d0
-  virtual void Vf24(Vec3* motion, float dt) = 0;      // 0x1304050(driver, &motion, 0.15, 6, dt)
+  virtual bool SprintFxBlocked() = 0;                 // 0x109c240([cache+0x2c8], 1)
+  virtual Vec3 Drift() = 0;                           // 0xf1d0f0(0x29bd7b0(driver +0x140), &out, 6)
   // 0xf31e30([driver+0x10], &motion, &facing, 0, &target, &offset, 1, 0.7, 0)
   virtual bool ObstaclePush(Vec3* motion, Vec3* facing, Vec3* target, Vec3* offset) = 0;
   virtual void SendAction(const RunAction& a) = 0;

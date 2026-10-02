@@ -84,10 +84,12 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   0x1306610 (RunWall: wall normal +0x260 from the mover contact or component 0xc22b880, timer +0x26c, powf blend),
   speed table vf 0x98 0x1302e50 (RunInput, via vf20 0x1302df0: table from the actor override 0x1452450, the
   mover manager 0x10bac20 or 0x107ca30 by speed index; run / sprint maxima blended by +0x258, which follows how
-  straight the actor faces mover +0x680 at rate +0x25c; tracker +0x32c sprint bonus; cut 0x10a7a00):
+  straight the actor faces mover +0x680 at rate +0x25c; tracker +0x32c sprint bonus; cut 0x10a7a00), and in RunFrame
+  vf148 0x13057d0 (+0x190 = speed index of graph tag 0x6341694), vf198 0x13063d0 (+0x34f bit 2 when transition
+  manager +0x800 has bits 0-3, sprinting, and not 0x109c240([cache+0x2c8], 1)), vf24 0x1304050 (motion += drift
+  0xf1d0f0(handle +0x140, 6) x 0.15 dt when its squared length > 0.0001):
   `port/state/run.cpp`, exe oracles state_run_{speed,facing,motion,frame,stick,avoid,wall,input}_oracle.
-  RunFrameEnv still stands for unported driver callees: vf110 0x1304ca0, vf140
-  0x13055c0, vf148 0x13057d0, vf198 0x13063d0, vf24 0x1304050, obstacle push 0xf31e30.
+  RunFrameEnv still stands for unported driver callees: vf110 0x1304ca0, vf140 0x13055c0, obstacle push 0xf31e30.
 
 ## Next
 

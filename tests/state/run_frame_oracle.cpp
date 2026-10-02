@@ -59,8 +59,8 @@ Vec3 unit(Rng& r) {
 }
 
 enum Ev : uint8_t {
-  eTick = 1, eLift, e140, e148, eInput, eTis, eMj, eTip, eAge, e110, eGoto, eGate, eEntity, eAngles, e198,
-  eBump, eWallComp, eWallOk, eWallPoint, eWallEnded, eVf24, ePush, eSend, eTrav, eForced, eTimers, eSprint, eWant, eEffect, eCam, eGraph, eReq, eVel,
+  eTick = 1, eLift, e140, eGaitVar, eGaitIdx, eInput, eTis, eMj, eTip, eAge, e110, eGoto, eGate, eEntity, eAngles, eFxBlocked,
+  eBump, eWallComp, eWallOk, eWallPoint, eWallEnded, eDrift, ePush, eSend, eTrav, eForced, eTimers, eSprint, eWant, eEffect, eCam, eGraph, eReq, eVel,
   eComp, eStick, eMag, eHalf, eMod, eMode, e150, eBtn, eTracker, eTblOverride, eTblMgr, eFull, eCut
 };
 
@@ -81,6 +81,7 @@ constexpr uint32_t kSizes[13] = {12, 12, 4, 4, 1, 4, 4, 1, 1, 1, 1, 4, 1};
 
 struct Ctx {
   uint8_t* drv = nullptr;
+  const void* graph = nullptr;
   Log log;
   Mat4 m{};
   alignas(16) RunSpeedTable tbl[3]{};
@@ -89,9 +90,10 @@ struct Ctx {
   float tis = 0, tip = 0, age = 0, gtime = 0, lo = 0, hi = 0, stickMin = 0;
   uint32_t mjId = 0;
   bool gotoActive = false, gate = false, entity = false, push = false, want = false, camOk = false, reqOk = false;
-  Vec3 cam{}, reqOut{}, vel{}, wallPoint{}, mVf24{}, pushFacing{}, pushTarget{}, pushOffset{};
+  Vec3 cam{}, reqOut{}, vel{}, wallPoint{}, drift{}, pushFacing{}, pushTarget{}, pushOffset{};
   int32_t f190 = 0;
-  uint8_t modStick = 0, modVf24 = 0;
+  uint8_t modStick = 0;
+  bool fxBlocked = false;
   bool wallComp = false, wallOk = false;
   alignas(16) uint8_t speedCfg[3][0x40]{}, steerCfg[3][0x40]{};
   RunMomentumCfg mom{};
@@ -109,6 +111,7 @@ uint8_t g_wallComp[0x40], g_wallEndObj[0x40];
 alignas(16) uint8_t g_tm[0x800];  // [driver+0x110]: the effect vtable, TM flags +0x7d0
 alignas(16) uint8_t g_rawComp[0x80], g_halfComp[0x80], g_tracker[0x400];
 uint8_t g_halfRes[8];
+alignas(16) uint8_t g_driftObj[0x40], g_tmB8[0x900];
 
 void modify(Log& l, Vec3* dir, float* stick) {
   const float a[4] = {dir->x, dir->y, dir->z, *stick};
@@ -133,9 +136,13 @@ MSABI void s_lift(void*, const Vec3* v, uint64_t z, float two, uint8_t one, uint
   c.log.add(eLift, *v);
 }
 MSABI void vt140(void*) { c.log.add(e140); }
-MSABI void vt148(uint8_t* d) {
-  c.log.add(e148);
-  std::memcpy(d + 0x190, &c.f190, 4);
+MSABI uint32_t s_graphVar(const void* g, uint32_t hash) {
+  if (hash != 0x6341694 || g != c.graph) std::abort();
+  return c.log.add(eGaitVar), 0x248b72be;
+}
+MSABI int32_t s_gaitIdx(const void*, uint32_t v) {
+  if (v != 0x248b72be) std::abort();
+  return c.log.add(eGaitIdx), c.f190;
 }
 MSABI const void* s_inputTbl(const void*) { return c.log.add(eInput), &c.tbl[2]; }
 MSABI const void* s_tblOverride(const void*) { return c.log.add(eTblOverride), c.tblOverride ? &c.tbl[0] : nullptr; }
@@ -189,7 +196,10 @@ MSABI void* s_entity(const uint32_t* h) {
 }
 MSABI float s_amin(const void*) { return c.log.add(eAngles), c.lo; }
 MSABI float s_amax(const void*) { return c.log.add(eAngles), c.hi; }
-MSABI void vt198(void*) { c.log.add(e198); }
+MSABI bool s_fxBlocked(const void*, uint32_t one) {
+  if (one != 1) std::abort();
+  return c.log.add(eFxBlocked), c.fxBlocked;
+}
 uint8_t g_bumpObj[0x40];
 float g_bumpValue = 0.375f;
 MSABI void s_bump(void*, uint32_t, uint32_t) { c.log.add(eBump); }
@@ -212,11 +222,13 @@ void thread_setup() {
     std::abort();
   }
 }
-MSABI void vtVf24(void*, Vec3* m, float a, float b, float dt) {
-  if (a != 0x1.333334p-3f || b != 6.0f) std::abort();
-  const float l[4] = {m->x, m->y, m->z, dt};
-  c.log.add(eVf24, l);
-  if (c.modVf24) *m = c.mVf24;
+MSABI const void* s_resolve(const void* h) {
+  if (h != c.drv + 0x140) std::abort();
+  return g_driftObj;
+}
+MSABI Vec3* s_drift(const void* obj, Vec3* out, float k) {
+  if (obj != g_driftObj || k != 6.0f) std::abort();
+  return c.log.add(eDrift), *out = c.drift, out;
 }
 void pushLog(Log& l, const Vec3* m, const Vec3* f) {
   const float a[6] = {m->x, m->y, m->z, f->x, f->y, f->z};
@@ -316,7 +328,7 @@ struct Env : RunFrameEnv {
   void ComponentTick(float dt) override { log.add(eTick, dt); }
   void LiftFeet(const Vec3& lift) override { log.add(eLift, lift); }
   void Vf140() override { log.add(e140); }
-  void Vf148() override { log.add(e148), d.f190 = c.f190; }
+  int32_t GaitIndex() override { return log.add(eGaitVar), log.add(eGaitIdx), c.f190; }
   const RunSpeedTable& SpeedTable() override {
     log.add(eInput), log.add(eTblOverride), log.add(eTblMgr);
     return c.tblOverride ? c.tbl[0] : c.tblMgr ? c.tbl[1] : c.tbl[2];
@@ -352,7 +364,7 @@ struct Env : RunFrameEnv {
   }
   float GotoAngleMin() override { return log.add(eAngles), c.lo; }
   float GotoAngleMax() override { return log.add(eAngles), c.hi; }
-  void Vf198() override { log.add(e198); }
+  bool SprintFxBlocked() override { return log.add(eFxBlocked), c.fxBlocked; }
   void AvoidBump() override { log.add(eBump); }
   bool WallComponent(Vec3* p) override {
     log.add(eWallComp);
@@ -368,11 +380,7 @@ struct Env : RunFrameEnv {
     std::memcpy(&f, g_tm + 0x7d0, 4);
     if (!(f >> 8 & 1)) log.add(eWallEnded, side);
   }
-  void Vf24(Vec3* m, float dt) override {
-    const float l[4] = {m->x, m->y, m->z, dt};
-    log.add(eVf24, l);
-    if (c.modVf24) *m = c.mVf24;
-  }
+  Vec3 Drift() override { return log.add(eDrift), c.drift; }
   bool ObstaclePush(Vec3* m, Vec3* f, Vec3* t, Vec3* o) override {
     pushLog(log, m, f);
     if (c.push) *f = c.pushFacing, *t = c.pushTarget, *o = c.pushOffset;
@@ -459,6 +467,11 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x28b6720, (const void*)&s_lookup);
   o.exe.patch_jump(0x107ddd0, (const void*)&s_root);
   o.exe.patch_jump(0x107ca30, (const void*)&s_inputTbl);
+  o.exe.patch_jump(0x28cc260, (const void*)&s_graphVar);
+  o.exe.patch_jump(0x30bcfd0, (const void*)&s_gaitIdx);
+  o.exe.patch_jump(0x109c240, (const void*)&s_fxBlocked);
+  o.exe.patch_jump(0x29bd7b0, (const void*)&s_resolve);
+  o.exe.patch_jump(0xf1d0f0, (const void*)&s_drift);
   o.exe.patch_jump(0x1452450, (const void*)&s_tblOverride);
   o.exe.patch_jump(0x10bac20, (const void*)&s_tblMgr);
   o.exe.patch_jump(0x10badb0, (const void*)&s_full);
@@ -484,12 +497,12 @@ int main(int argc, char** argv) {
   drvVt[0xa8 / 8] = (void*)&s_noop;
   drvVt[0xb0 / 8] = (void*)(o.exe.base + 0x13030c0);
   drvVt[0xb8 / 8] = (void*)(o.exe.base + 0x1303ab0);
-  drvVt[0xc0 / 8] = (void*)&vtVf24;
+  drvVt[0xc0 / 8] = (void*)(o.exe.base + 0x1304050);
   drvVt[0x100 / 8] = (void*)&s_noop;
   drvVt[0x110 / 8] = (void*)&vt110;
   drvVt[0x140 / 8] = (void*)&vt140;
-  drvVt[0x148 / 8] = (void*)&vt148;
-  drvVt[0x198 / 8] = (void*)&vt198;
+  drvVt[0x148 / 8] = (void*)(o.exe.base + 0x13057d0);
+  drvVt[0x198 / 8] = (void*)(o.exe.base + 0x13063d0);
   drvVt[0x120 / 8] = (void*)&vtStick;
   drvVt[0x150 / 8] = (void*)&vt150;
   static void* moverVt[0x20];
@@ -502,6 +515,7 @@ int main(int argc, char** argv) {
   alignas(16) static uint8_t graph[0x700], actorComp[0x100], cache[0x300], moverE[0x780], moverP[0x780], misc[0x100];
   alignas(16) static float xf[0x20];
   void* forcedObj[1] = {forcedVt};
+  c.graph = graph;
   {
     void* wv = wantVt;
     std::memcpy(g_tm, &wv, 8);
@@ -630,8 +644,20 @@ int main(int argc, char** argv) {
     d.sprintCooldown = r.chance(60) ? 0.0f : val(r, -0.01f, 0.6f);
     d.sprintHold = r.chance(50) ? 0.0f : val(r, -0.01f, 0.3f);
     c.cam = unit(r), c.reqOut = unit(r), c.vel = vec(r, 6);
-    c.modStick = r.chance(20), c.modVf24 = r.chance(20);
-    c.mVf24 = vec(r, 0.2f);
+    c.modStick = r.chance(20);
+    c.drift = r.chance(40) ? Vec3{0, 0, 0} : r.chance(10) ? Vec3{val(r, -1, 1), val(r, -1, 1), val(r, -1, 1)} : vec(r, 2);
+    bool infDrift = false;
+    switch (r.next() % 50) {
+      case 0: c.drift = {0.005f, 0.0f, 0.008f}; break;
+      case 1: c.drift = {0.01f, 0.0f, 0.0f}; break;
+      case 2: c.drift = {0x1.295de6p-8f, 0x1.e44b2ep-8f, 0x1.46636cp-8f}; break;
+      case 3: c.drift = {r.chance(50) ? INFINITY : -INFINITY, 0.0f, 1.0f}, infDrift = true; break;
+      default: break;
+    }
+    c.fxBlocked = r.chance(30);
+    const bool hasTm = r.chance(85);
+    put(cache, 0xb8, hasTm ? (void*)g_tmB8 : nullptr);
+    g_tmB8[0x800] = r.chance(60) ? uint8_t(0xf | r.next()) : uint8_t(r.next());
     c.wallComp = r.chance(30), c.wallOk = r.chance(60), c.wallPoint = unit(r);
     std::memcpy(g_tm + 0x7d0, &(const uint32_t&)uint32_t(r.chance(80) ? 0 : r.next()), 4);
     const int32_t avoidCount = r.chance(50) ? 0 : int32_t(r.next() % 7);
@@ -654,13 +680,16 @@ int main(int argc, char** argv) {
     if (r.chance(10)) c.m.r[0] = {0, 1, 0, 0};
     const float walkBand = r.chance(80) ? 0.05f : val(r, 0, 0.2f);
     const double frameDt = r.chance(80) ? 1.0 / 60 : double(val(r, -0.01f, 0.1f));
+    const float dt = infDrift && r.chance(50) ? 0.0f : r.chance(85) ? 1.0f / 60 : val(r, -0.01f, 0.1f);
     if (r.chance(20)) {
-      c.modVf24 = 1, c.push = false;
-      d.momentum = {c.mVf24.x * 3, c.mVf24.y * 3, c.mVf24.z * 3};
+      const Vec3 u = unit(r);
+      const float l = r.uni(100, 4000);
+      c.drift = {u.x * l, u.y * l, u.z * l}, c.push = false;
+      const float m = l * 0.15f * dt * r.uni(0.9f, 1.1f);
+      d.momentum = {u.x * m, u.y * m, u.z * m};
       c.mom.turnLo = r.uni(-0.002f, 0.0f), c.mom.turnHi = r.uni(0.5f, 2.0f);
       std::memcpy(g_trav + 0x1cc0, &c.mom, sizeof c.mom);
     }
-    const float dt = r.chance(85) ? 1.0f / 60 : val(r, -0.01f, 0.1f);
     if (r.chance(10) && g_entObj[0]) {
       alignas(16) RunDriver t = d;
       Env te(t);
@@ -684,7 +713,8 @@ int main(int argc, char** argv) {
     Env env(d);
     env.effect = hasEffect;
     const RunFrameIn in{hasXf ? xf : nullptr, c1c0, graph + 0x5b0, *reinterpret_cast<const float*>(graph + 0x54c),
-                        c.stickMin, walkBand, frameDt, {points, avoidCount, tuning, {slow[0], slow[1]}}};
+                        c.stickMin, walkBand, frameDt, {points, avoidCount, tuning, {slow[0], slow[1]}},
+                        hasTm ? g_tmB8 + 0x800 : nullptr};
     RunFrame(d, dt, *reinterpret_cast<mover::MoverStandard*>(moverP), in, env);
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&d), sizeof d}, {reinterpret_cast<const uint8_t*>(&e), sizeof e},
                "driver", i);
