@@ -120,6 +120,10 @@ hook pp_apply 1b610b0
 hook pp_process 1b67620
   when rcx == [[img+0x434a958]+8]
   pre regs
+  # tls_block (the TLS block's address) and crt (ProcessPhysics draws rand): tse_ped_held_replay
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
+  pre crt crt 0x40
+  post crt crt 0x40
   pre lvl_inst [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x30]+0x18] 0x30
   pre lvl_1430 [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x1430]+0x18] 0x30
   pre ped rcx 0x1a00
@@ -198,6 +202,7 @@ hook pp_process 1b67620
 hook pp_impacts 1b53480
   when rcx == [[img+0x434a958]+8]
   pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   pre lvl_inst [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x30]+0x18] 0x30
   pre lvl_1430 [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x1430]+0x18] 0x30
   pre ped rcx 0x1a00
@@ -356,6 +361,7 @@ hook pp_mover 1b49250
 hook pp_post 1b42d00
   when rcx == [[img+0x434a958]+8]
   pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   pre lvl_inst [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x30]+0x18] 0x30
   pre lvl_1430 [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x1430]+0x18] 0x30
   pre ped rcx 0x1a00
@@ -369,6 +375,7 @@ hook pp_post 1b42d00
 hook pp_ground 1b50640
   when rcx == [[img+0x434a958]+8]
   pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   pre lvl_inst [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x30]+0x18] 0x30
   pre lvl_1430 [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x1430]+0x18] 0x30
   pre ped rcx 0x1a00
@@ -491,6 +498,7 @@ hook nf_pair 106f530
   when [[rdx+0x120]+0xa0] == [[[img+0x434a958]+8]+0x30]
   when [[rdx+0x120]+0xa8] == [[[img+0x434a958]+8]+0x30]
   pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   pre pair rdx 0x140
   # the worker's scratch arena (pair +0x130): its bump allocator at +0x4000 (cur, fallback, end, chain; 0x1074860),
   # reset between frames, so the memory dump after the recording does not have it

@@ -248,8 +248,16 @@ target_compile_definitions(tse_compose_held PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_compose_held PRIVATE include)
 target_link_libraries(tse_compose_held tsrec tse_core)
+# tse_ped_held_replay: the ped physics translations (src/physics/ped) and the original code on a held GTA call.
+add_executable(tse_ped_held_replay tests/ped_held_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp
+                                   src/physics/ped/process_physics.cpp src/physics/ped/teb.cpp)
+target_compile_definitions(tse_ped_held_replay PRIVATE
+                           TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
+target_include_directories(tse_ped_held_replay PRIVATE include)
+target_link_libraries(tse_ped_held_replay tsrec tse_winemath)
 # held_step.h runs GTA code on the game's stack: a lazily bound host import would leave the resolver's frame there.
-foreach(t tse_simulator_replay tse_ragswitch_replay tse_nm_replay tse_camera_replay tse_wanted_step_replay tse_compose_held)
+foreach(t tse_simulator_replay tse_ragswitch_replay tse_nm_replay tse_camera_replay tse_wanted_step_replay tse_compose_held
+          tse_ped_held_replay)
     target_link_options(${t} PRIVATE -Wl,-z,now)
 endforeach()
 target_compile_options(tse_camera_replay PRIVATE -g)

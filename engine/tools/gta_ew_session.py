@@ -2,8 +2,10 @@
 """engine-world's GTA recording session with the TrevorSwingRE hook DLL (gta-re/session.py's start/reset/stop under
 the gta5 lock owner engine-world): loads frame, loco, phys, mover, clipeval and pedphys specs, records the locomotion
 pads of gta-re/pads/testset as data/recordings/gta/ew_<pad> with the wanted level held at 0, dumps the game's memory
-(data/recordings/gta/ew_memory.bin), stops the game and fetches the page snapshot from the dump; with --watch only
-the write watchpoints on the ped physics inputs (WATCH, into data/engine/re/pedwatch.txt).
+(data/recordings/gta/ew_memory.bin), captures the held calls of HELD while Trevor runs the HELD_PAD pad
+(engine/tools/gta_held_step.py, for tse_ped_held_replay, into data/recordings/gta/ewh_<hook>[_<i>]), stops the game
+and fetches the page snapshot from the dump; with --watch only the write watchpoints on the ped physics inputs (WATCH,
+into data/engine/re/pedwatch.txt).
 
   python3 engine/tools/gta_ew_session.py [pad ...] [rayset.json ...]
       pads default to walk_stop run_stop sprint_stop turns terrain; each rayset is fired after the recordings
@@ -28,6 +30,7 @@ sys.path.append(str(REPO / "harness"))
 import ctl  # noqa: E402
 from gta_memory import GtaMemory  # noqa: E402
 import gtactl  # noqa: E402
+import gta_held_step  # noqa: E402
 import gta_rays  # noqa: E402
 import session  # noqa: E402
 
@@ -39,6 +42,11 @@ PADS = REPO / "gta-re/pads/testset"
 SNAP = REPO / "data/recordings/gta/ew_snapshot.bin"
 MEMORY = REPO / "data/recordings/gta/ew_memory.bin"
 TRACER = REPO / "build/engine/tse_ped_dump_trace"
+HELD_REPLAY = REPO / "build/engine/tse_ped_held_replay"
+# held calls, in the order of one frame: the narrow phase's player pairs (three consecutive calls), ProcessPhysics,
+# the ground from the contacts, the write-back and the ground update
+HELD = ["nf_pair", "nf_pair", "nf_pair", "pp_process", "pp_impacts", "pp_post", "pp_ground"]
+HELD_PAD = "run_stop"
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
 # pedphys.spec hooks the snapshot fetch also runs per call on the exe (states the --loop run does not reach)
 PER_CALL = ["pp_process", "pp_impacts", "nf_pair"]
@@ -137,6 +145,28 @@ def watch(ms="1500"):
     ctl.send("wait_script", timeout=900)
 
 
+def start_pad(n):
+    session.reset()
+    print("  wanted 0 ->", gtactl.send("wanted 0"), flush=True)
+    setup = PADS / f"{n}.gtactl"
+    if setup.exists():
+        for line in setup.read_text().splitlines():
+            print(" ", line, "->", gtactl.send(line), flush=True)
+    ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
+    ctl.send("wait_frames", "30")
+
+
+def held_captures():
+    start_pad(HELD_PAD)
+    ctl.send("script", str(PADS / f"{HELD_PAD}.pad"))
+    ctl.send("wait_frames", "60")
+    for i, hook in enumerate(HELD):
+        name = f"ewh_{hook}_{HELD[:i].count(hook)}" if HELD.count(hook) > 1 else f"ewh_{hook}"
+        gta_held_step.capture(REPO / "data/recordings/gta" / name, hook, HELD_REPLAY,
+                              keep=i + 1 < len(HELD) and HELD[i + 1] == hook)
+    ctl.send("wait_script", timeout=600)
+
+
 def main():
     args = sys.argv[1:]
     rays = [Path(a) for a in args if a.endswith(".json")]
@@ -157,20 +187,14 @@ def main():
             print(s, ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec")), flush=True)
         print("maxwanted 0 ->", gtactl.send("maxwanted 0"), flush=True)
         for n in pads:
-            session.reset()
-            print("  wanted 0 ->", gtactl.send("wanted 0"), flush=True)
-            setup = PADS / f"{n}.gtactl"
-            if setup.exists():
-                for line in setup.read_text().splitlines():
-                    print(" ", line, "->", gtactl.send(line), flush=True)
-            ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
-            ctl.send("wait_frames", "30")
+            start_pad(n)
             ctl.send("rec_start", f"ew_{n}")
             ctl.send("script", str(PADS / f"{n}.pad"))
             ctl.send("wait_script", timeout=600)
             print(n, ctl.send("rec_stop"), flush=True)
         if pads:
             print("dump_memory", ctl.send("dump_memory", str(MEMORY), timeout=600), flush=True)
+            held_captures()
         for r in rays:
             out = REPO / "data/engine/rays" / f"{r.stem}_session"
             out.mkdir(parents=True, exist_ok=True)
