@@ -542,6 +542,8 @@ void HostZip::stateChanged(ZipState s) {
         case ZipState::ScaledLedgeJump: m.rva = 0xb238ee0, m.base = 0; break;  // its Jump variant
         case ZipState::LedgeVault: m.rva = 0xb2388e0, m.base = 0; break;   // HeroStateLedgeVault
         case ZipState::Slingshot: m.rva = 0xb2492b0, m.base = 0; break;    // HeroStateSlingshotPlant
+        case ZipState::VaultDismount: m.rva = 0xb24ba40, m.base = 0; break;  // HeroStateVaultDismount
+        case ZipState::SprintMountToVault: m.rva = 0xb24a4e0, m.base = 0; break;  // HeroStateSprintMountToVault
     }
     z::ManagerStateChange(m.mgr, m);
 }

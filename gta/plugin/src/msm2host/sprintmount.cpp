@@ -1,7 +1,6 @@
 #include "sprintmount.h"
 
 #include <cstring>
-#include <deque>
 #include <optional>
 #include <stdexcept>
 
@@ -21,11 +20,6 @@ namespace {
 constexpr uint32_t kJump = 0xd69724b0, kButtonB = 0x8eed688b, kSprint = 0x83646ce7;
 constexpr uint32_t kVaultTag = 0x6db5aa73;
 constexpr uint32_t kAnimVarsFirst = 0x22;  // animVars[0] is the table's index 0x22
-constexpr uint32_t kTransitionEvent = 0x91a6e23c;  // HeroParkourTransitionEvent
-// Its members (crc32_name): MoveOutroAnim +0x144, IdleOutroAnim +0x154, PerchOutroAnim +0x164, IsJumpLand +0x169,
-// WaitForGround +0x16a.
-constexpr uint32_t kMoveOutro = 0x44a445ff, kIdleOutro = 0xb9d61728, kPerchOutro = 0xffce0688,
-                   kIsJumpLand = 0xbea39efd, kWaitForGround = 0x5e635d96;
 constexpr msm2::stick::Args kStickArgs{true, 0.0f, 0.0f, nullptr, msm2::stick::kMoveX, msm2::stick::kMoveY,
                                        false, true, 0};
 
@@ -50,40 +44,19 @@ struct HostSprintMount::Impl {
     // on a button source is not located.
     std::optional<msm2::input::Track> jumpHist, bHist;
 
-    // The clip instances the port reads, copies of the graph's, until the end of the port call.
-    struct Clip {
-        st::AnimClip c;
-        const ag::Instance* in;
-    };
-    std::deque<Clip> clips;
+    HostClips clips;
 
     Impl(const LedgeGrabTuning& t, const uint32_t (&vars)[64], tslp::LedgeWorld& lw, float moverHeight,
          SwingAnim& a, HostFreeRun& fr)
         // The ScaledAnimToLedge exits that read heroGravity and the over-ledge type are not on this state's path.
         : b(t, 0, 0.0f, lw, moverHeight, a, p.s, Base(d)), animVars(vars), freeRun(fr), proc(*this), drv(*this) {}
 
-    // STAND-IN: the instance's phase window (+0x3d0 < 0, from = to = 1: phase 0, not forward), which the graph does
-    // not keep. 31 of 60 recorded entries had +0x3d0 < 0 with from = to = +-1.
-    st::AnimClip* clip(const ag::Instance* in) {
-        if (!in) return nullptr;
-        Clip& k = clips.emplace_back();
-        std::memset(&k.c, 0, sizeof k.c);
-        k.c.hash = in->cls->hash();
-        k.c.f3d0 = -1.0f;
-        k.c.from = k.c.to = 1.0f;
-        k.c.phase = in->phase;
-        k.c.duration = in->duration;
-        k.c.rate = in->rate;
-        k.in = in;
-        return &k.c;
-    }
-    static const ag::Instance& instance(const st::AnimClip* c) { return *reinterpret_cast<const Clip*>(c)->in; }
     // The rates the port set (flags bit 0) on layer 0's current instance go to the graph.
     void flush() {
         const ag::Instance* cur = b.graph.Current(0);
-        for (const Clip& k : clips)
+        for (const HostClips::Clip& k : clips.clips)
             if ((k.c.flags & 1) && k.in == cur) b.graph.SetRate(k.c.rate, 0);
-        clips.clear();
+        clips.clips.clear();
     }
 
     void begin(const SprintMountFrame& fr, SprintMountHost& host, SprintMountCamera& c) {
@@ -98,17 +71,6 @@ struct HostSprintMount::Impl {
     }
 
     Vec3 heroPos() const { return b.heroPos(); }
-    msm2::Mat4 sample(const st::AnimClip* c, float t, uint32_t bone) const {
-        ag::Instance in = instance(c);
-        in.phase = in.prevPhase = t / in.duration;
-        const Vec3 j = b.anim.jointPosition(in, bone);
-        return {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {j.x, j.y, j.z, 1}}};
-    }
-    const st::AnimClip* clipFor(uint32_t anim, uint32_t* handle) {
-        *handle = 0;
-        if (!b.graph.data().classes.count(anim)) return nullptr;
-        return clip(&b.graph.Probe(anim));
-    }
 
     struct ProcW final : st::SprintMountWorld {
         Impl& m;
@@ -132,15 +94,15 @@ struct HostSprintMount::Impl {
         bool CameraOption(uint32_t bit) override { return (m.f->inputHost->macroFlags() & bit) != 0; }
         double FrameTime() override { return m.f->frameDt; }
 
-        st::AnimClip* CurrentClip() override { return m.clip(b().graph.Current(0)); }
+        st::AnimClip* CurrentClip() override { return m.clips.clip(b().graph.Current(0)); }
         st::AnimClip* Request(uint32_t anim) override {
-            return m.clip(b().graph.ByHandle(b().graph.Request(anim, -1.0f)));
+            return m.clips.clip(b().graph.ByHandle(b().graph.Request(anim, -1.0f)));
         }
         void GraphReset() override { b().graph.Restart(0); }
         void GraphVar(uint32_t hash, float v) override { b().graph.SetVar(hash, v); }
         // 0x32d1340 as ScaledAnimToLedge's StartClip.
         void Warp(const st::AnimClip* c) override {
-            const ag::Instance& in = instance(c);
+            const ag::Instance& in = HostClips::instance(c);
             L::WarpInitArgs a{};
             a.Hero = 1;
             a.Comp = 1;
@@ -175,7 +137,7 @@ struct HostSprintMount::Impl {
             return {r.q, r.t};
         }
         L::RootDelta ClipRoot(const st::AnimClip* c, float t0, float t1) override {
-            return b().rootDelta(instance(c), t0, t1);
+            return b().rootDelta(HostClips::instance(c), t0, t1);
         }
 
         bool GroundRay(const Vec3& from, const Vec3& to, Vec3* hit) override {
@@ -189,9 +151,11 @@ struct HostSprintMount::Impl {
         void CameraTargetBlend(float) override { ScaledLedgeBase::unreachable("camera target blend"); }
         Vec3 CameraTargetOffset() override { ScaledLedgeBase::unreachable("camera target offset"); }
         void CameraCollision(bool on) override { m.cam->collision(on); }
-        const st::AnimClip* ClipFor(uint32_t anim, uint32_t* handle) override { return m.clipFor(anim, handle); }
+        const st::AnimClip* ClipFor(uint32_t anim, uint32_t* handle) override {
+            return m.clips.clipFor(b().graph, anim, handle);
+        }
         void ClipDone(uint32_t) override {}
-        Mat4 SampleBone(const st::AnimClip* c, float t, uint32_t bone) override { return m.sample(c, t, bone); }
+        Mat4 SampleBone(const st::AnimClip* c, float t, uint32_t bone) override { return HostClips::sample(b().anim, c, t, bone); }
         bool CameraSweep(const Vec3&, const Vec3&, float) override { ScaledLedgeBase::unreachable("camera sweep"); }
         int32_t SweepCount() override { ScaledLedgeBase::unreachable("camera sweep count"); }
         bool SweepHit(uint32_t, uint32_t*) override { ScaledLedgeBase::unreachable("camera sweep hit"); }
@@ -244,25 +208,16 @@ struct HostSprintMount::Impl {
         float TimeInPhase() override { return b().graph.LayerTime(0); }
         float TimeInState() override { return float(m.f->now - m.enterNow); }
         bool ClipEvent(st::SprintMountEvent* e) override {
-            const auto ev = b().graph.FirstEvent(b().layer0(), kTransitionEvent);
-            if (!ev) return false;
-            const auto field = [&](uint32_t name) {
-                const uint32_t* v = ev->ev->Field(name);
-                return v ? *v : 0u;
-            };
-            e->clipExit = field(kMoveOutro);
-            e->clipIdle = field(kIdleOutro);
-            e->clipPath = field(kPerchOutro);
-            e->land = field(kIsJumpLand) != 0;
-            e->noFall = field(kWaitForGround) != 0;
-            return true;
+            return TransitionEvent(b().graph, b().layer0(), e);
         }
 
         bool Graph() override { return true; }
-        const st::AnimClip* CurrentClip() override { return m.clip(b().graph.Current(0)); }
-        const st::AnimClip* ClipFor(uint32_t anim, uint32_t* handle) override { return m.clipFor(anim, handle); }
+        const st::AnimClip* CurrentClip() override { return m.clips.clip(b().graph.Current(0)); }
+        const st::AnimClip* ClipFor(uint32_t anim, uint32_t* handle) override {
+            return m.clips.clipFor(b().graph, anim, handle);
+        }
         void ClipDone(uint32_t) override {}
-        Mat4 SampleBone(const st::AnimClip* c, float t, uint32_t bone) override { return m.sample(c, t, bone); }
+        Mat4 SampleBone(const st::AnimClip* c, float t, uint32_t bone) override { return HostClips::sample(b().anim, c, t, bone); }
         float LayerTime() override { return b().graph.LayerTime(0); }
         float LayerDuration() override { return b().graph.LayerDuration(0); }
         bool LayerDone() override { return b().graph.NearEnd(0.0f, 0); }
@@ -358,7 +313,7 @@ struct HostSprintMount::Impl {
         }
         bool RequestJumpLand(uint32_t anim, float var, float speed) override { return m.h->jumpLand(anim, var, speed); }
         bool RequestVault(uint32_t anim, float f, uint8_t bits, const Vec3* dir) override {
-            return m.h->ledgeVault(anim, f, bits, dir);
+            return m.h->vaultDismount(anim, f, bits, dir);
         }
     } drv;
 
@@ -488,5 +443,7 @@ bool HostSprintMount::frame(const SprintMountFrame& f, SprintMountHost& h, Sprin
 }
 
 bool HostSprintMount::active() const { return m_->active; }
+
+bool HostSprintMount::toVault() const { return m_->vault; }
 
 }  // namespace msm2host

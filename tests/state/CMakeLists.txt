@@ -49,7 +49,8 @@ target_include_directories(pivot_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/v
 add_test(NAME pivot_host COMMAND pivot_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${PROJECT_SOURCE_DIR}/data/anim/graph)
 add_executable(sprint_mount_host sprint_mount_host.cpp ${TS_HOST}/sprintmount.cpp ${TS_HOST}/scaledledge.cpp
                                  ${TS_HOST}/ledgegrab.cpp ${TS_HOST}/contour.cpp ${TS_HOST}/tminput.cpp
-                                 ${TS_HOST}/swing_anim_graph.cpp ${TS_HOST}/freerun.cpp ${TS_HOST}/mount.cpp)
+                                 ${TS_HOST}/swing_anim_graph.cpp ${TS_HOST}/freerun.cpp ${TS_HOST}/mount.cpp
+                                 ${TS_HOST}/vaultdismount.cpp)
 target_link_libraries(sprint_mount_host PRIVATE msm2port tsrec)
 target_include_directories(sprint_mount_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 add_test(NAME sprint_mount_host COMMAND sprint_mount_host
@@ -109,6 +110,8 @@ difftest(state_sprint_mount_oracle sprint_mount_oracle.cpp)
 target_link_libraries(state_sprint_mount_oracle PRIVATE swingoracle)
 difftest(state_sprint_mount_driver_oracle sprint_mount_driver_oracle.cpp)
 target_link_libraries(state_sprint_mount_driver_oracle PRIVATE swingoracle)
+difftest(state_vault_dismount_oracle vault_dismount_oracle.cpp)
+target_link_libraries(state_vault_dismount_oracle PRIVATE swingoracle)
 difftest(state_sprint_mount sprint_mount_test.cpp)
 # Oracle: the PerchEnter and BeamIdle processor functions vs the port on random poses. Needs the game files.
 add_executable(state_beam_oracle beam_oracle.cpp)

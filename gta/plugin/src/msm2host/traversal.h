@@ -68,6 +68,7 @@ enum class Move {
     ScaledLedge,   // HeroStateScaledAnimToLedge: the ledge grab's clip onto the ledge
     LedgeVault,    // HeroStateLedgeVault: the vault up from a ledge grab onto a low ledge
     Slingshot,     // HeroStateSlingshotPlant: the ground slingshot's charge (then HeroStateSwingJump type 0x12)
+    VaultDismount,  // HeroStateVaultDismount: the drop down the far side of a wall after SprintMountToVault
 };
 
 struct AnimState {

@@ -11,8 +11,10 @@
 // either plane).
 // Checked: every run leaves through an exit within 6 s with no host query throwing; the hero ends within 2 m of the
 // ledge point; camera motion vf19 (request +0x66) aims the camera every run, within 10 m of the ledge point; a
-// BeamIdle exit (TM +0x6d8) is requested on the mounted path.
-// Printed: the exits per kind, the run lengths, the camera targets.
+// BeamIdle exit (TM +0x6d8) is requested on the mounted path. ToVault's exit runs HostVaultDismount
+// (vaultdismount.h) with the requested clip over one floor 1 m below the roof until it leaves (within 6 s), on that
+// floor (within 0.15 m) with the mover flags clear.
+// Printed: the exits per kind, the run lengths, the camera targets, the vault variant counts (VaultVariants).
 // Usage: sprint_mount_host <file.tslp> <ledgegrab.tslg> <freerun.tsfr> <buttons.tbc> <tuning.tst> <data/anim/graph>
 #include <cmath>
 #include <cstdio>
@@ -36,6 +38,7 @@
 #include "sprintmount.h"
 #include "swing_anim_graph.h"
 #include "tminput.h"
+#include "vaultdismount.h"
 
 using namespace msm2;
 namespace st = msm2::state;
@@ -167,7 +170,17 @@ struct Exits final : msm2host::SprintMountHost {
   bool jump(uint8_t, uint32_t, const Vec3&, const st::SwingJumpData*) override { taken = "Jump"; return true; }
   bool jumpDown(const st::JumpDownParams&) override { taken = "JumpDown"; return true; }
   bool jumpLand(uint32_t, float, float) override { taken = "JumpLand"; return true; }
-  bool ledgeVault(uint32_t, float, uint8_t, const Vec3*) override { taken = "LedgeVault"; return true; }
+  uint32_t vaultAnim = 0;
+  float vaultRadius = 0.0f;
+  uint8_t vaultBits = 0;
+  bool vaultDir = false;
+  Vec3 vaultDirV{};
+  bool vaultDismount(uint32_t anim, float radius, uint8_t bits, const Vec3* dir) override {
+    vaultAnim = anim, vaultRadius = radius, vaultBits = bits, vaultDir = dir != nullptr;
+    if (dir) vaultDirV = *dir;
+    taken = "VaultDismount";
+    return true;
+  }
   msm2host::HostMount* mount = nullptr;
   int launches = 0;
   bool freeRunLaunch(bool a, bool b) override {
@@ -183,6 +196,34 @@ struct Exits final : msm2host::SprintMountHost {
     taken = "BeamIdle";
     return true;
   }
+};
+
+struct DismountExits final : msm2host::VaultDismountHost {
+  std::string taken;
+  bool idle(uint32_t) override { taken = "Idle"; return true; }
+  bool move(uint8_t, uint32_t) override { taken = "Run"; return true; }
+  bool strafe(bool) override { return false; }
+  bool fall() override { taken = "Fall"; return true; }
+  bool landIdle(uint32_t, uint8_t) override { taken = "JumpLandIdle"; return true; }
+  bool land(uint32_t, uint8_t) override { taken = "JumpLand"; return true; }
+};
+
+struct DismountCamera final : msm2host::VaultDismountCamera {
+  Vec3 start{};
+  int targets = 0;
+  Vec3 target() override { return start; }
+  void enter() override {}
+  void targetAt(const Vec3&, bool) override { targets++; }
+  uint32_t handle() override { return 0; }
+  void release() override {}
+  bool facingUpdate(uint32_t, const Vec3&) override { return false; }
+  uint32_t facingCreate(const Vec3&) override { return 1; }
+};
+
+struct FallModeHost final : msm2::tracker::TrackerHost {
+  void FallModeTag(uint32_t) override {}
+  void ReleaseEvent() override { throw std::logic_error("tracker release event"); }
+  float BonusSum(uint32_t) override { throw std::logic_error("tracker bonus sum"); }
 };
 
 // MoverStandard +0x154 bit 0 and +0x77c bits 0xa0.
@@ -227,7 +268,13 @@ int main(int argc, char** argv) {
   double now = 100.0;
   uint32_t frame = 1000;
 
-  std::map<std::string, int> exits;
+  uint8_t sprintVariants[0x14], walkVariants[0x14];
+  const int nSprint = msm2host::VaultVariants(anim.heroGraph(), animVars, 0xb687045a, sprintVariants);
+  const int nWalk = msm2host::VaultVariants(anim.heroGraph(), animVars, 0x51afbda8, walkVariants);
+  std::map<std::string, int> exits, dismountExits;
+  int dismounts = 0, dismountFrames = 0;
+  float landErr = 0.0f, minDrop = 1e30f;
+  FallModeHost fallModeHost;
   int runs = 0, moverOn = 0, fails = 0, camTargets = 0, launches = 0, minFrames = 1 << 30, maxFrames = 0;
   float farthest = 0.0f, camFar = 0.0f;
   const uint32_t paths = ledges.view().header->path_count;
@@ -380,6 +427,55 @@ int main(int argc, char** argv) {
                            out.taken.empty() ? "none" : out.taken.c_str(), n, d, cam.targets, cam.far);
               fails++;
             }
+            if (out.taken != "VaultDismount") continue;
+            dismounts++;
+            pw.roofY = pw.groundY = pw.roofY - 1.0f;
+            msm2host::HostVaultDismount dismount(anim);
+            DismountExits dout;
+            DismountCamera dcam;
+            dcam.start = cam.start;
+            msm2host::VaultDismountFrame vf{};
+            auto vfill = [&] {
+              fill();
+              vf = {now, dt, frame, f.hero, f.camera, 0, &tm, &pw, mover, &trk, &fallModeHost};
+            };
+            int k = 0;
+            const Vec3 start = hero;
+            try {
+              vfill();
+              dismount.enter(out.vaultAnim, out.vaultRadius, out.vaultBits, out.vaultDir ? &out.vaultDirV : nullptr,
+                             vf, dcam);
+              msm2host::HostScaledLedge::Motion m = dismount.motion(vf, dcam);
+              for (k = 1; k <= 180; k++) {
+                prev = hero;
+                hero = add(hero, m.step);
+                if (m.facing.x != 0.0f || m.facing.z != 0.0f) facing = m.facing;
+                now += dt;
+                frame++;
+                input.frame(after, now, dt);
+                vfill();
+                if (dismount.check(vf, dout, dcam)) break;
+                anim.frameStart(dt);
+                m = dismount.motion(vf, dcam);
+              }
+            } catch (const std::exception& x) {
+              std::fprintf(stderr, "path %u flag %u dy %.1f dismount: %s\n", i + 1, flag, dy, x.what());
+              fails++;
+              continue;
+            }
+            dismountFrames = std::max(dismountFrames, k);
+            dismountExits[dout.taken.empty() ? "none" : dout.taken]++;
+            const float err = std::fabs(hero.y - pw.roofY);
+            if (!(err <= landErr)) landErr = err;
+            minDrop = std::min(minDrop, start.y - hero.y);
+            if (dout.taken.empty() || !(err < 0.15f) || dcam.targets == 0 ||
+                MoverFlags(mover) != std::pair<uint32_t, uint32_t>{0, 0}) {
+              std::fprintf(stderr, "path %u flag %u dy %.1f dismount: exit %s after %d frames, %.3f m from the floor, "
+                           "%d camera targets, mover flags %u/%x\n", i + 1, flag, dy,
+                           dout.taken.empty() ? "none" : dout.taken.c_str(), k, err, dcam.targets,
+                           MoverFlags(mover).first, MoverFlags(mover).second);
+              fails++;
+            }
           }
         }
       }
@@ -393,6 +489,11 @@ int main(int argc, char** argv) {
                camTargets, camFar, launches);
   std::fprintf(stderr, "mover flags: set after %d of %d OnEnters (a lead-in clip clears them), clear after every exit\n",
                moverOn, runs);
+  line.clear();
+  for (auto& [k, c] : dismountExits) line += " " + k + " " + std::to_string(c) + ";";
+  std::fprintf(stderr, "vault dismount: %d runs, up to %d frames; exits:%s drop at least %.3f m, at most %.3f m from "
+               "the floor\n", dismounts, dismountFrames, line.c_str(), minDrop, landErr);
+  std::fprintf(stderr, "vault variants: sprint 0xb687045a %d, walk 0x51afbda8 %d\n", nSprint, nWalk);
   std::fprintf(stderr, "%s: %d failures\n", fails ? "FAIL" : "PASS", fails);
   return fails ? 1 : 0;
 }

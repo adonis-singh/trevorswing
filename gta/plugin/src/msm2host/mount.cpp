@@ -73,6 +73,15 @@ struct HostMount::World final : st::MountWorld {
     bool RequestSprintMount(const st::SprintMountRequest& r) override { return m.host_.requestSprintMount(r); }
 };
 
+int VaultVariants(const msm2::animgraph::Graph& g, const uint32_t (&animVars)[64], uint32_t anim, uint8_t out[0x14]) {
+    int n = 0;
+    for (int i = 0; i < 0x14; ++i) {
+        out[i] = g.HasTag(anim, 0x6db5aa73, animVars[i]);
+        n += out[i];
+    }
+    return n;
+}
+
 HostMount::HostMount(HostFreeRun& freeRun, MountHost& host) : freeRun_(freeRun), host_(host) {}
 
 void HostMount::frame(const MountFrame& f, double inputDt) {

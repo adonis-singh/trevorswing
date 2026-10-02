@@ -97,7 +97,8 @@ struct AnimClip {
   uint8_t pad0c[0x3c4];
   float f3d0;             // +0x3d0 negative: not started
   float from, to, blend;  // +0x3d4 / +0x3d8 / +0x3dc
-  uint8_t pad3e0[0x14];
+  uint8_t pad3e0[0x10];
+  float prevPhase;        // +0x3f0 phase at the start of the frame
   float phase;            // +0x3f4
   uint8_t pad3f8[8];
   float duration;         // +0x400

@@ -184,6 +184,9 @@ class Graph final : public anim::AnimGraph {
   // A new instance of a class outside the layers (0x28ce180 / 0x28d3aa0), bound and clocked once; it lives
   // until the next Advance.
   const Instance& Probe(uint32_t cls);
+  // 0x28d1f00 (0x28d7de0): class cls has tag key with value (any value when 0) in a clip group entry of one of its
+  // clip nodes or in one of its tag bindings; false for a class not in the data.
+  bool HasTag(uint32_t cls, uint32_t key, uint32_t value) const;
   // The first event of a payload type over the whole instance (0x28d7820 from time 0 to the end), with its
   // instance time.
   struct Event {

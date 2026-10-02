@@ -63,7 +63,8 @@ HOST_STATE = {"jump": "HeroStateJump", "fall": "HeroStateFall", "swing": "HeroSt
               "beam_charge_jump": "HeroStateBeamIdleChargeJump", "zip": "HeroStateWebZip", "ledge_crest": "HeroStateLedgeCrest",
               "glide": "HeroStateWingsuitGlide", "sprint_mount": "HeroStateSprintMount", "airdive": "HeroStateAirDive",
               "air_trick": "HeroStateAirTrick", "ledge_vault": "HeroStateLedgeVault", "wall_run_jump": "HeroStateWallRunJump",
-              "point_launch": "HeroStateZipToPointLaunch"}
+              "point_launch": "HeroStateZipToPointLaunch",
+              "vault_dismount": "HeroStateVaultDismount", "sprint_mount_vault": "HeroStateSprintMountToVault"}
 HOST_VAR = {0x14049A0B: "graph_swing_angle", 0xF8D44865: "graph_lean", 0x31B78A49: "graph_twist",
             0xFC348363: "graph_flop", 0xE47DA57F: "graph_swing_time"}  # msm2/anim.h kVar*
 SWING_ANGLE, SWING_TIME = 0x14049A0B, 0xE47DA57F

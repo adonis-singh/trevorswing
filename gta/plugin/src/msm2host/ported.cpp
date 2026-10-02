@@ -54,6 +54,7 @@
 #include "swing/contact.h"
 #include "swing/motion.h"
 #include "tminput.h"
+#include "vaultdismount.h"
 #include "wallcrawl.h"
 #include "beam.h"
 #include "wallrun.h"
@@ -284,6 +285,8 @@ public:
         mountHost_.o = this;
         sprintMountHost_.o = this;
         sprintMountCam_.o = this;
+        vaultDismountHost_.o = this;
+        vaultDismountCam_.o = this;
         ledgeVaultExits_.o = this;
         ledgeVaultCam_.o = this;
         scaledLedgeExits_.o = this;
@@ -487,6 +490,7 @@ public:
         std::memcpy(&moverHeight, mover_ + 0x70, 4);
         sprintMount_ = std::make_unique<HostSprintMount>(*ledgeGrabTun_, tun_->animVars, *ledges_, moverHeight, anim_,
                                                          freeRun_);
+        vaultDismount_ = std::make_unique<HostVaultDismount>(anim_);
         mountNext_ = MountNext::None;
         beam_.reset();
         beamNext_ = BeamNext::None;
@@ -565,6 +569,7 @@ public:
         else if (move_ == Move::ScaledLedge) scaledLedgeFrame();
         else if (move_ == Move::LedgeVault) ledgeVaultFrame();
         else if (move_ == Move::Slingshot) slingFrame();
+        else if (move_ == Move::VaultDismount) vaultDismountFrame();
         else airFrame(dt);
         animAdvance();
         if (move_ != Move::WallCrawl) crawl_->hunterFrame(crawlFrameIn());
@@ -1283,7 +1288,7 @@ private:
         f.jumpState = move_ != Move::Swing && move_ != Move::Zip && move_ != Move::LaunchPull &&
                       move_ != Move::LedgeCrest && move_ != Move::WallRun && move_ != Move::WallCrawl &&
                       move_ != Move::SprintMount && move_ != Move::PivotDismount && move_ != Move::Perch &&
-                      move_ != Move::ScaledLedge && move_ != Move::LedgeVault;
+                      move_ != Move::ScaledLedge && move_ != Move::LedgeVault && move_ != Move::VaultDismount;
         if (f.swingState) {
             f.swingAttach = msm2::Swing_WorldAttachA(d());
             f.swingFloor = d().floor_h;
@@ -2203,9 +2208,14 @@ private:
         move_ = Move::SprintMount;
         afterZip_ = false;
         air_.stateChanged(now_);
-        zip_.stateChanged(ZipState::SprintMount);
         mountNext_ = MountNext::None;
         animAdvance();
+        if (sprintMountVault_) {
+            zip_.stateChanged(ZipState::SprintMountToVault);
+            ledgeMotion(sprintMount_->enter(vaultReq_, sprintMountFrameIn(), sprintMountHost_, sprintMountCam_));
+            return;
+        }
+        zip_.stateChanged(ZipState::SprintMount);
         ledgeMotion(sprintMount_->enter(sprintMountReq_, sprintMountFrameIn(), sprintMountHost_, sprintMountCam_));
     }
 
@@ -2216,6 +2226,35 @@ private:
             ledgeMotion(m);
             return;
         }
+        mountExit();
+    }
+
+    VaultDismountFrame vaultDismountFrameIn() {
+        return {now_, dt_, frame_, xf_, camera(), mover_[0x716], &tm(), world_, mover_, &tracker(), &trackerHost_};
+    }
+
+    void vaultDismountEnter() {
+        move_ = Move::VaultDismount;
+        zip_.stateChanged(ZipState::VaultDismount);
+        const VaultDismountReq& r = vaultDismountReq_;
+        const VaultDismountFrame f = vaultDismountFrameIn();
+        vaultDismount_->enter(r.anim, r.radius, r.bits, r.hasDir ? &r.dir : nullptr, f, vaultDismountCam_);
+        animAdvance();
+        ledgeMotion(vaultDismount_->motion(f, vaultDismountCam_));
+    }
+
+    void vaultDismountFrame() {
+        const VaultDismountFrame f = vaultDismountFrameIn();
+        if (!vaultDismount_->check(f, vaultDismountHost_, vaultDismountCam_)) {
+            animAdvance();
+            ledgeMotion(vaultDismount_->motion(f, vaultDismountCam_));
+            return;
+        }
+        mountExit();
+    }
+
+    // The exit SprintMount's or VaultDismount's CheckTransitions took.
+    void mountExit() {
         const MountNext next = mountNext_;
         mountNext_ = MountNext::None;
         air_.stateChanged(now_);
@@ -2252,9 +2291,12 @@ private:
                 beam_.requestedEntry(beamFrameIn(), beamHost_);
                 perchEntered();
                 return;
+            case MountNext::VaultDismount:
+                vaultDismountEnter();
+                return;
             case MountNext::None: break;
         }
-        throw std::runtime_error("sprint mount left for a state the host does not run");
+        throw std::runtime_error("mount left for a state the host does not run");
     }
 
     void ledgeMotion(const HostScaledLedge::Motion& m) {
@@ -2514,18 +2556,20 @@ private:
         bool jumpDown(const st::JumpDownParams& p) override { return o->jumpDownFromLedge(p); }
     };
 
-    // No markup components in LS: the vault needs the mount's b = 0, which no hosted caller passes.
     struct MountHostImpl final : MountHost {
         Ported* o = nullptr;
-        bool requestVault(const st::VaultRequest&) override {
-            throw std::logic_error("free run: vault request from a hosted caller");
+        bool requestVault(const st::VaultRequest& r) override {
+            o->vaultReq_ = r;
+            o->sprintMountVault_ = true;
+            return true;
         }
         bool requestSprintMount(const st::SprintMountRequest& r) override {
             o->sprintMountReq_ = r;
+            o->sprintMountVault_ = false;
             return true;
         }
-        int vaultVariants(uint32_t, uint8_t[0x14]) override {
-            throw std::logic_error("free run: vault variants from a hosted caller");
+        int vaultVariants(uint32_t anim, uint8_t out[0x14]) override {
+            return VaultVariants(o->anim_.heroGraph(), o->tun_->animVars, anim, out);
         }
     };
 
@@ -2573,7 +2617,11 @@ private:
             o->mountNext_ = MountNext::Ground;
             return true;
         }
-        bool ledgeVault(uint32_t, float, uint8_t, const Vec3*) override { return false; }  // STAND-IN: not hosted
+        bool vaultDismount(uint32_t anim, float radius, uint8_t bits, const Vec3* dir) override {
+            o->vaultDismountReq_ = {anim, radius, bits, dir != nullptr, dir ? *dir : Vec3{}};
+            o->mountNext_ = MountNext::VaultDismount;
+            return true;
+        }
         bool freeRunLaunch(bool a, bool b) override {
             if (!o->mount_.freeRunLaunch(false, a, b, true, false)) return false;
             o->mountNext_ = MountNext::Mount;
@@ -2603,6 +2651,37 @@ private:
         uint32_t handle() override { return 0; }
         void release() override {}
         void targetAt(const Vec3&) override {}
+        bool facingUpdate(uint32_t, const Vec3&) override { return false; }
+        uint32_t facingCreate(const Vec3&) override { return 0; }
+    };
+
+    // HeroStateVaultDismountLocal's exits as SprintMount's: the ground states (GTA's) or the fall.
+    struct VaultDismountHostImpl final : VaultDismountHost {
+        Ported* o = nullptr;
+        bool idle(uint32_t anim) override { return o->sprintMountHost_.idle(anim); }
+        bool move(uint8_t type, uint32_t anim) override { return o->sprintMountHost_.move(type, anim); }
+        bool strafe(bool) override { return false; }  // STAND-IN: HeroStateStrafeStand is not hosted
+        bool fall() override { return o->sprintMountHost_.fall({0.0f, 0.0f, 0.0f}, true); }
+        // HeroStateJumpLandIdle and HeroStateJumpLand land in the ground states.
+        bool landIdle(uint32_t, uint8_t) override {
+            o->mountNext_ = MountNext::Ground;
+            return true;
+        }
+        bool land(uint32_t, uint8_t) override {
+            o->mountNext_ = MountNext::Ground;
+            return true;
+        }
+    };
+
+    // STAND-IN for the HeroCameraManager calls of the state (target +0x30 of vf+0x120, modes +0x80 / +0x84, look-at
+    // 0x1061090, release 0x105c380, facing modifier 0x105fce0 / 0x29bd7b0): the host camera keeps following.
+    struct VaultDismountCameraImpl final : VaultDismountCamera {
+        Ported* o = nullptr;
+        Vec3 target() override { return xyz(o->cam_.r[3]); }
+        void enter() override {}
+        void targetAt(const Vec3&, bool) override {}
+        uint32_t handle() override { return 0; }
+        void release() override {}
         bool facingUpdate(uint32_t, const Vec3&) override { return false; }
         uint32_t facingCreate(const Vec3&) override { return 0; }
     };
@@ -3117,7 +3196,7 @@ private:
             case Move::WallRun: return wallRun_->jumping() ? "wall_run_jump" : "wall_run";
             case Move::WallCrawl: return "wall_crawl";
             case Move::SwingKick: return "swing_kick";
-            case Move::SprintMount: return "sprint_mount";
+            case Move::SprintMount: return sprintMount_->toVault() ? "sprint_mount_vault" : "sprint_mount";
             case Move::PivotDismount: return "pivot_dismount";
             case Move::Perch:
                 switch (beam_.state()) {
@@ -3131,6 +3210,7 @@ private:
             case Move::ScaledLedge: return "scaled_ledge";
             case Move::LedgeVault: return "ledge_vault";
             case Move::Slingshot: return "slingshot";
+            case Move::VaultDismount: return "vault_dismount";
             default: return "?";
         }
     }
@@ -3927,6 +4007,8 @@ private:
     SprintMountHostImpl sprintMountHost_;
     SprintMountCameraImpl sprintMountCam_;
     st::SprintMountRequest sprintMountReq_{};  // the mount's last SprintMount request
+    st::VaultRequest vaultReq_{};               // its last SprintMountToVault request
+    bool sprintMountVault_ = false;             // the last request was the vault
     enum class DownNext { None, Pivot, Dismount, DiveOff };  // the state TransitionJumpDownFromLedge requested
     DownNext downNext_ = DownNext::None;
     st::PivotDismountRequest pivotReq_{};
@@ -3935,9 +4017,21 @@ private:
     bool pivotEntry_ = false;  // the pivot was entered from the ground this frame: step() runs its motion only
     HostPivotDismount::Motion pivotEntryMotion_{};
     PivotDismountHostImpl pivotHost_;
-    enum class MountNext { None, Ground, Fall, Jump, Mount, PointLaunch, Down, Perch };  // the exit SprintMount's CheckTransitions took
+    // The exit SprintMount's or VaultDismount's CheckTransitions took.
+    enum class MountNext { None, Ground, Fall, Jump, Mount, PointLaunch, Down, Perch, VaultDismount };
     MountNext mountNext_ = MountNext::None;
     Vec3 mountFallVel_{};
+    std::unique_ptr<HostVaultDismount> vaultDismount_;  // a fresh one at every mode entry
+    VaultDismountHostImpl vaultDismountHost_;
+    VaultDismountCameraImpl vaultDismountCam_;
+    struct VaultDismountReq {
+        uint32_t anim;
+        float radius;
+        uint8_t bits;
+        bool hasDir;
+        Vec3 dir;
+    };
+    VaultDismountReq vaultDismountReq_{};  // SprintMountToVault's request
     HostBeam beam_;
     HostCharge charge_;
     BeamHostImpl beamHost_;

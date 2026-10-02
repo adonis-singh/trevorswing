@@ -197,6 +197,48 @@ root). The vault variant puts the camera target there and, with +0x2a2, updates 
 durations fill once (+0x25c zero), and the camera target moves to the target basis in xz at the bone height by
 dt / remaining time of the clip sequence (0 while a turn clip is pending in the lead-in or turn).
 
+## VaultDismount
+
+The drop down the far side of the wall after ToVault. Port: port/state/vault_dismount.cpp,
+msm2/state_vault_dismount.h. Oracle: tests/state/vault_dismount_oracle.cpp (all callees stubbed, Mat4_Mul and
+0x1134ec0 real; `state_vault_dismount_oracle`). Host: gta/plugin/src/msm2host/vaultdismount.cpp.
+
+| Class | ClassInfo | vtable | size | notes |
+|---|---|---|---|---|
+| HeroStateVaultDismount | 0xb24ba40 | 0x545b478 | 0x138 | data 0x133d560 (0x3c) |
+| HeroStateVaultDismountLocal (driver) | 0xb24bb50 | 0x545b580 | 0x180 | |
+
+Processor OnEnter 0x133cf90: request +0x30 clip (Request with -1), +0x34 sweep radius (0.2 when negative), the
+entry position as landing point, exit time event 0x3bff28c9 and release time event 0xaf644be4 (else the exit
+time) of the clip, 0x119e8f0(bit 0, 1, 1), flags bit 2 (sweeping), tracker fall mode 3, traversal enter,
+message 0x9d031696. OnExit 0x133d230: 0x119e8f0(0, 0, 0), traversal exit, message 0xb2bf1846.
+
+Batch 0x133d320 runs UpdateCollision 0x133d710, then moves by the frame's root step in the actor frame with its
+height scaled: step.y = (land.y - y) * |root step y| / |root y left to the release| (1 when that is under 0.001).
+UpdateCollision reads last frame's sweeps when the wall one is ready: a wall hit limits the forward distance to
+its distance along the actor forward minus 0.4; a ground hit becomes the landing point. Then the root motion
+from the frame's start to the release time (100 without one), the release (flags bit 1, 0x119e8f0(0, 0, 0),
+sweeping off) once the clip passes it, and while sweeping a 0.3 sweep from 1 m above the actor along the forward
+by the root's forward motion, and a radius sweep 10 m down from the point min(that, wall distance) ahead. The
+first ground hit sets graph variable 0xf6e5e8c1 to the drop height along actor up.
+
+Driver OnEnter 0x133de80: camera target (cm vf+0x120 +0x30), cm +0x80 = 3, +0x84 = 2, target at it without
+blend, camera direction, request bit 1 (camera facing) and dir, then ClipConfig 0x133e4f0: exit 0x3bff28c9 and
+idle 0x372bbe14 event times, move exit when the clip has the release event and its HeroParkourTransitionEvent
+is not a jump land; the event's move / idle outro clips. It registers the camera callback 0x133e700 (key
+StateUpdateCameraCallbackEvent [0xba5b4d0], flags 0x10101), which runs in the camera manager update.
+
+CheckTransitions 0x133e050, once the layer reaches the exit or idle time or is done: without move exit and with
+MoverStandard +0x716 clear, JumpLand (0xb246af0, move outro, stick above 0.02) or JumpLandIdle (0xb250bc0, idle
+outro), with +0x45 / +0x33 = 2 when the look component's hash 0x1097d70 is 0x248b72be, else 1; then fall (TM
++0xb0) when done. With move exit: TM +0x70 (type 2 with a move outro, else 1) at the exit time or done, TM
++0x6f0 strafe, TM +0x68 idle with the idle outro, TM +0xb0 when done. OnExit 0x133dfe0 releases the facing
+modifier when cm +0x220 still matches. Batch 0x133e410: TM +0x9c = max(0.2, time in state).
+
+Camera 0x133e700 (dt from +0x138): the target follows bone 0x6fa4c3e9 at the clip time in xz; after 0.1 s in
+the state its height eases to the landing height by dt / time left to the exit event. With the facing bit, the
+facing modifier is updated or created toward dir.
+
 ## Recordings
 
 harness/hook/specs/testset/sprint_mount.spec hooks the 11 state functions (sm_*) and every engine callee of both

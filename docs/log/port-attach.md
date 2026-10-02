@@ -466,3 +466,25 @@ releases everything after the mount: 8,856 runs, 432 rest into BeamIdle, all on 
 index + 1). tse_game (data/scratch/attach-port/plreq/rail.py, LS kind 4 perches within 40 m of high_swings, 3 m
 back, 0.3 m above): p10535_b sprint_mount 30, beam_idle 56-188 on the perch midpoint, 1 m above it; the other 41
 starts fall, swing or wall run. Sheet data/scratch/attach-port/plreq/perch_render/sheet.png.
+
+## 10-02 15:40 HeroStateVaultDismount: port, oracle, host
+
+SprintMountToVault's exit 0xb24ba40 was named LedgeVault in sprintmount.h and declined (STAND-IN). It is
+HeroStateVaultDismount (processor 0x138, driver 0x180; docs/re/abilities/sprint-mount.md "VaultDismount").
+Port port/state/vault_dismount.cpp; oracle tests/state/vault_dismount_oracle.cpp runs the binary's eight functions
+(OnEnter, OnExit, batch, UpdateCollision via the batch, driver OnEnter, CheckTransitions, OnExit, batch, camera
+0x133e710) against the port with every callee stubbed: 200,000 cases, 824,846 checks, 0 mismatches.
+AnimClip +0x3f0 is the previous phase (UpdateCollision and the camera read it).
+Host: HostVaultDismount (vaultdismount.cpp) with Ported Move::VaultDismount; SprintMount's vault exit enters it
+(MountNext::VaultDismount) and its exits reuse SprintMount's (ground, fall). The collision query store
+(HostSweeps), the clip copies (HostClips) and the HeroParkourTransitionEvent read moved to scaledledge_base.h,
+shared with HostSprintMount. sprint_mount_host runs it after its 4,428 ToVault exits over a floor 1 m below the
+roof: all leave through JumpLandIdle (stick released, no move exit) on the floor, 0.000 m off.
+The ToVault request: MountHostImpl::requestVault threw, assuming no hosted caller passes the mount's b = 0, but the
+ground free run (TransitionGroundFreeRun -> TransitionFreeRun(a, null, 2pi, 0, 0)) does. Now hosted: Ported enters
+SprintMount's vault variant (state name sprint_mount_vault, zip class 0xb24a4e0). Its variant counts are 0x32574a0:
+per TSTUNE animVars[i] (table index 0x22 + i), 0x28d1f00 -> 0x28d7de0 = the class has tag 0x6db5aa73 with that value
+in a clip node's group entry or a tag binding (Graph::HasTag; VaultVariants in mount.h). Peter's graph: sprint
+0xb687045a 1, walk 0x51afbda8 0. A 174-start rail sweep (before this) entered SprintMount 3 times, never ToVault.
+state_ledge_vault_oracle read its case count from argv[1], which ctest fills with the recordings path, so it ran
+0 cases and failed; it now reads argv[3]: 3,200,000 checks, 0 mismatches.

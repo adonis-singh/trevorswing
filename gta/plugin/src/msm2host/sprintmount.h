@@ -89,8 +89,9 @@ public:
     virtual bool jumpDown(const msm2::state::JumpDownParams& p) = 0;
     // RequestTransition HeroStateJumpLand 0xb246af0 (data 0x12e5f60: +0x48 anim, +0x4c var, +0x50 speed).
     virtual bool jumpLand(uint32_t anim, float var, float speed) = 0;
-    // RequestTransition HeroStateLedgeVault 0xb24ba40 (data 0x133d560: +0x30 anim, +0x34 f, +0x38 bits, +0x24 dir).
-    virtual bool ledgeVault(uint32_t anim, float f, uint8_t bits, const Vec3* dir) = 0;
+    // RequestTransition HeroStateVaultDismount 0xb24ba40 (data 0x133d560: +0x30 anim, +0x34 radius, +0x38 bits,
+    // +0x24 dir).
+    virtual bool vaultDismount(uint32_t anim, float radius, uint8_t bits, const Vec3* dir) = 0;
     // TM +0x348 (0, a, b, 1, ledge entity, 0), the chained mount: HostMount::freeRunLaunch(false, a, b, true,
     // false); its request enters this state again after the exit.
     virtual bool freeRunLaunch(bool a, bool b) = 0;
@@ -120,6 +121,7 @@ public:
     bool frame(const SprintMountFrame& f, SprintMountHost& h, SprintMountCamera& cam, HostScaledLedge::Motion* motion);
 
     bool active() const;
+    bool toVault() const;  // the active state is HeroStateSprintMountToVault
 
 private:
     struct Impl;

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -19,6 +20,7 @@
 #include "msm2/math.h"
 #include "msm2/state_ground_jump.h"
 #include "msm2/state_ledge_vault.h"
+#include "msm2/state_sprint_mount.h"
 #include "ported.h"
 #include "scaledledge.h"
 
@@ -41,7 +43,105 @@ inline void MoverProcFlags(uint8_t* mover, bool a, bool b, bool c) {
     std::memcpy(mover + 0x77c, &f77c, 4);
 }
 
-struct ScaledLedgeBase {
+// Collision queries as Coll_IssueSweep 0x2c00900 / Coll_GetResult 0x2beea10 see them: handle (never 0 or 0xffff)
+// -> result until read; results by id until clear().
+struct HostSweeps {
+    struct Line {
+        bool hit;
+        Vec3 pos;
+        uint32_t frame;
+    };
+    std::unordered_map<uint32_t, Line> lines;
+    std::unordered_map<uint64_t, Vec3> hits;
+    uint32_t nextHandle = 1;
+    uint64_t nextHit = 1;
+
+    uint32_t sweep(World& w, uint32_t frame, float radius, const Vec3& a, const Vec3& b) {
+        RayHit h{};
+        const bool hit = w.sweep(a, b, radius, h);
+        const uint32_t handle = nextHandle;
+        nextHandle = nextHandle == 0xfffe ? 1 : nextHandle + 1;
+        lines[handle] = {hit, h.pos, frame};
+        return handle;
+    }
+    // 0x2beead0: a live query whose result is in; here, one issued before `frame`.
+    bool ready(uint32_t h, uint32_t frame) const {
+        const auto it = lines.find(h);
+        return it != lines.end() && it->second.frame != frame;
+    }
+    // Coll_GetResult: a result only for a query that hit; the caller's handle is released.
+    uint64_t result(uint32_t* handle) {
+        const auto it = lines.find(*handle);
+        *handle = 0xffff;
+        if (it == lines.end()) return 0;
+        const Line l = it->second;
+        lines.erase(it);
+        if (!l.hit) return 0;
+        hits[nextHit] = l.pos;
+        return nextHit++;
+    }
+};
+
+// The clip instances a port reads (st::AnimClip), copies of the graph's ag::Instance, kept until the caller clears
+// them at the end of its port call.
+struct HostClips {
+    struct Clip {
+        st::AnimClip c;
+        const ag::Instance* in;
+    };
+    std::deque<Clip> clips;
+
+    // STAND-IN: the instance's phase window (+0x3d0 < 0, from = to = 1: phase 0, not forward), which the graph does
+    // not keep. 31 of 60 recorded SprintMount entries had +0x3d0 < 0 with from = to = +-1.
+    st::AnimClip* clip(const ag::Instance* in) {
+        if (!in) return nullptr;
+        Clip& k = clips.emplace_back();
+        std::memset(&k.c, 0, sizeof k.c);
+        k.c.hash = in->cls->hash();
+        k.c.f3d0 = -1.0f;
+        k.c.from = k.c.to = 1.0f;
+        k.c.prevPhase = in->prevPhase;
+        k.c.phase = in->phase;
+        k.c.duration = in->duration;
+        k.c.rate = in->rate;
+        k.in = in;
+        return &k.c;
+    }
+    static const ag::Instance& instance(const st::AnimClip* c) { return *reinterpret_cast<const Clip*>(c)->in; }
+    // 0x28ce180 and the lookup: the instance the graph would play for `anim` now; the handle is unused (0).
+    const st::AnimClip* clipFor(ag::Graph& g, uint32_t anim, uint32_t* handle) {
+        *handle = 0;
+        if (!g.data().classes.count(anim)) return nullptr;
+        return clip(&g.Probe(anim));
+    }
+    // 0x28da300: bone `bone` of the clip at time t, model space, as a translation.
+    static Mat4 sample(SwingAnim& anim, const st::AnimClip* c, float t, uint32_t bone) {
+        ag::Instance in = instance(c);
+        in.phase = in.prevPhase = t / in.duration;
+        const Vec3 j = anim.jointPosition(in, bone);
+        return {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {j.x, j.y, j.z, 1}}};
+    }
+};
+
+// The clip's HeroParkourTransitionEvent (0x3256dd0(actor, clip, 0x91a6e23c)); false without one. Its members
+// (crc32_name): MoveOutroAnim +0x144, IdleOutroAnim +0x154, PerchOutroAnim +0x164, IsJumpLand +0x169,
+// WaitForGround +0x16a.
+inline bool TransitionEvent(const ag::Graph& g, const ag::Instance& in, st::SprintMountEvent* e) {
+    const auto ev = g.FirstEvent(in, 0x91a6e23c);
+    if (!ev) return false;
+    const auto field = [&](uint32_t name) {
+        const uint32_t* v = ev->ev->Field(name);
+        return v ? *v : 0u;
+    };
+    e->clipExit = field(0x44a445ff);
+    e->clipIdle = field(0xb9d61728);
+    e->clipPath = field(0xffce0688);
+    e->land = field(0xbea39efd) != 0;
+    e->noFall = field(0x5e635d96) != 0;
+    return true;
+}
+
+struct ScaledLedgeBase : HostSweeps {
     static constexpr uint32_t kSyncBone = 0xbc899af4;
     static constexpr uint32_t kExitEvent = 0x3bff28c9;
     // MotionWarp::Window clip events, looked up by 0x32d1340 (0x3256e90).
@@ -92,17 +192,6 @@ struct ScaledLedgeBase {
     st::LedgeVaultData vault{};
     lg::CurveObject camCurve;  // vf19's camera curve, 0x29e86d0
     uint32_t camCurveHandle = 0, camCurveSerial = 0;
-
-    // Collision queries: handle (never 0 or 0xffff) -> result until read; results by id until the next frame.
-    struct Line {
-        bool hit;
-        Vec3 pos;
-        uint32_t frame;
-    };
-    std::unordered_map<uint32_t, Line> lines;
-    std::unordered_map<uint64_t, Vec3> hits;
-    uint32_t nextHandle = 1;
-    uint64_t nextHit = 1;
 
     ScaledLedgeBase(const LedgeGrabTuning& tuning, uint32_t type, float gravity, tslp::LedgeWorld& lw,
                     float moverHeight, SwingAnim& a, st::ScaledLedgeProc& sp, st::ScaledLedgeDriver& sd)
@@ -195,31 +284,11 @@ struct ScaledLedgeBase {
     }
 
     uint32_t sweep(float radius, const Vec3& a, const Vec3& b) {
-        RayHit h{};
-        const bool hit = f->world->sweep(a, b, radius, h);
-        const uint32_t handle = nextHandle;
-        nextHandle = nextHandle == 0xfffe ? 1 : nextHandle + 1;
-        lines[handle] = {hit, h.pos, f->frame};
-        return handle;
+        return HostSweeps::sweep(*f->world, f->frame, radius, a, b);
     }
-    // 0x2beead0: both queries resolved; here, issued on an earlier frame.
+    // 0x2beead0 on both queries.
     bool ready(const uint32_t (&h)[2]) const {
-        for (uint32_t x : h) {
-            const auto it = lines.find(x);
-            if (it == lines.end() || it->second.frame == f->frame) return false;
-        }
-        return true;
-    }
-    // Coll_GetResult: a result only for a query that hit; the caller's handle is released.
-    uint64_t result(uint32_t* handle) {
-        const auto it = lines.find(*handle);
-        *handle = 0xffff;
-        if (it == lines.end()) return 0;
-        const Line l = it->second;
-        lines.erase(it);
-        if (!l.hit) return 0;
-        hits[nextHit] = l.pos;
-        return nextHit++;
+        return HostSweeps::ready(h[0], f->frame) && HostSweeps::ready(h[1], f->frame);
     }
 
     struct WarpQ final : L::WarpEngine {

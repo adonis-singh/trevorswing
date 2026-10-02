@@ -2,7 +2,7 @@
 // OnEnter, batches A and B, CheckTransitions and OnExit) on random states, requests and callee answers. The
 // originals run from Spider-Man2.exe with BasisFromDirection 0x311d2f0 real; every other callee is a logging stub.
 // Compares call logs, results and the processor, driver, mover and camera bytes. Needs the game files.
-// Usage: state_ledge_vault_oracle [cases]
+// Usage: state_ledge_vault_oracle [recordings testset [cases]] (ctest passes the first two)
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -281,7 +281,7 @@ bool active(const uint8_t* p) { return !(p[0x25] & 2) && (p[0x25] & 1); }
 int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Oracle& o = ts::Oracle::get();
-  const int n = argc > 1 ? std::atoi(argv[1]) : 100000;
+  const int n = argc > 3 ? std::atoi(argv[3]) : 100000;
   ts::Checker k{"state_ledge_vault_oracle"};
   Rng r(1);
   c.base = &o.exe.ref<uint8_t>(0);

@@ -12,6 +12,7 @@
 
 #include "freerun.h"
 #include "ledgegrab.h"
+#include "msm2/animgraph.h"
 #include "msm2/dropoff.h"
 #include "msm2/input.h"
 #include "msm2/state_mount.h"
@@ -30,6 +31,10 @@ public:
     // [[0xa885c28]+0x20][0x22 + i]; returns the number set.
     virtual int vaultVariants(uint32_t anim, uint8_t out[0x14]) = 0;
 };
+
+// 0x32574a0 on the hero graph: out[i] = the anim has tag 0x6db5aa73 = animVars[i] (TSTUNE animVars, the table
+// [[0xa885c28]+0x20] from index 0x22); returns the number set.
+int VaultVariants(const msm2::animgraph::Graph& g, const uint32_t (&animVars)[64], uint32_t anim, uint8_t out[0x14]);
 
 // What the mount reads from the hero this frame.
 struct MountFrame {

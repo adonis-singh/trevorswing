@@ -55,6 +55,7 @@ T At(const std::vector<uint8_t>& b, uint32_t off) {
 // Node fields (byte offsets in the node).
 enum : uint32_t { kType = 4, kFlags = 5, kDur = 0xc, kSpeed = 0x10 };
 constexpr uint16_t kNone = 0xffff;
+constexpr uint8_t kNodeSize[] = {0, 104, 56, 56, 0, 60, 80, 56, 76, 52, 44, 44, 68};  // by type, .data 0x9efc4c0
 
 struct Reader {
   std::vector<uint8_t> d;
@@ -1070,6 +1071,11 @@ void Graph::Remove(uint32_t cls) {
   }
 }
 
+static uint32_t NodeSize(uint8_t type) {
+  if (type >= sizeof kNodeSize || !kNodeSize[type]) Fail("bad node type", type);
+  return kNodeSize[type];
+}
+
 std::unique_ptr<Instance> Graph::Make(const ClassDef& cls) {
   auto own = std::make_unique<Instance>();
   Instance& in = *own;
@@ -1083,14 +1089,40 @@ std::unique_ptr<Instance> Graph::Make(const ClassDef& cls) {
   in.layer = int(cls.layer());
   for (int i = 0; i < 4; ++i) in.words[size_t(i)] = cls.word(14 + i);
   uint32_t off = 0;
-  static const uint8_t kSize[] = {0, 104, 56, 56, 0, 60, 80, 56, 76, 52, 44, 44, 68};  // 0x9efc4c0
   for (uint32_t i = 0; i < cls.nodes(); ++i) {
-    uint8_t t = in.blob[off + kType];
-    if (t >= sizeof kSize || !kSize[t]) Fail("bad node type", t);
+    const uint8_t t = in.blob[off + kType];
     if (t == 7) At<uint16_t>(in.blob, off + 0x30) = kNone;
-    off += kSize[t];
+    off += NodeSize(t);
   }
   return own;
+}
+
+bool Graph::HasTag(uint32_t cls, uint32_t key, uint32_t value) const {
+  const auto ci = data_->classes.find(cls);
+  if (ci == data_->classes.end()) return false;
+  const ClassDef& c = ci->second;
+  const std::vector<uint8_t>& b = c.blob;
+  uint32_t off = 0;
+  for (uint32_t i = 0; i < c.nodes(); ++i) {
+    const uint8_t t = b[off + kType];
+    if (t == 1) {
+      const auto it = data_->clips.find(At<uint32_t>(b, off + 0x2c));
+      if (it != data_->clips.end())
+        for (const GroupEntry& e : it->second.group)
+          for (const auto& [k, v] : e.tags)
+            if (k == key && (value == 0 || v == value)) return true;
+    }
+    off += NodeSize(t);
+  }
+  for (uint32_t i = 0; i < c.tags(); ++i) {
+    const uint32_t e = c.tagOff() + 16 * i;
+    if (At<uint32_t>(b, e + 8) != key) continue;
+    if (value == 0) return true;
+    const uint16_t values = At<uint16_t>(b, e + 0xc);
+    for (uint32_t k = 0; k < At<uint8_t>(b, e + 7); ++k)
+      if (At<uint32_t>(b, (values + k) * 4u) == value) return true;
+  }
+  return false;
 }
 
 const Instance& Graph::Probe(uint32_t cls) {
