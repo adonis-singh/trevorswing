@@ -826,6 +826,7 @@ private:
     // ground record's found byte (+0x24c).
     void moverFrame() {
         msm2::mover::MoverStandard& m = moverFull();
+        hostMover_.posed = move_ == Move::Perch;
         if (move_ == Move::WallCrawl) {
             carry_ = {};
         } else {
@@ -834,7 +835,6 @@ private:
             setActorPos(surfaces_.carry(unlinked));
             carry_ = actorPos() - unlinked;
             hostMover_.actor = xf_;
-            hostMover_.posed = move_ == Move::Perch;
             hostMover_.step(moverDt_);
             std::memcpy(mover_ + 0x680, &forward_, 12);
         }
