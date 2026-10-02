@@ -18,6 +18,7 @@
 //
 // tests/simd runs both paths on x86 over random and special inputs in both MXCSR modes and requires equal bits.
 #pragma once
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -770,6 +771,83 @@ inline i32x4 cvtepi16_epi32(i32x4 a) { return widen_epi<int16_t, int32_t>(a); }
 inline i32x4 cvtepi32_epi64(i32x4 a) { return widen_epi<int32_t, int64_t>(a); }
 inline i32x4 cvtepu8_epi32(i32x4 a) { return widen_epi<uint8_t, int32_t>(a); }
 inline i32x4 cvtepu16_epi32(i32x4 a) { return widen_epi<uint16_t, int32_t>(a); }
+inline i32x4 cvtepu8_epi64(i32x4 a) { return widen_epi<uint8_t, int64_t>(a); }
+constexpr uint8_t gfMul(uint8_t a, uint8_t b) {
+  uint8_t r = 0;
+  for (; b; b >>= 1, a = uint8_t(a << 1 ^ (a & 0x80 ? 0x1b : 0)))
+    if (b & 1) r ^= a;
+  return r;
+}
+// AES S-box: the inverse in GF(2^8) (x^254), then the affine map
+constexpr std::array<uint8_t, 256> aesSbox() {
+  std::array<uint8_t, 256> s{};
+  for (int x = 0; x < 256; ++x) {
+    uint8_t inv = 1, p = uint8_t(x);
+    for (int e = 254; e; e >>= 1, p = gfMul(p, p))
+      if (e & 1) inv = gfMul(inv, p);
+    if (x == 0) inv = 0;
+    uint8_t r = 0x63;
+    for (int k = 0; k < 5; ++k) r ^= uint8_t(inv << k | inv >> (8 - k));
+    s[x] = r;
+  }
+  return s;
+}
+inline constexpr std::array<uint8_t, 256> kAesSbox = aesSbox();
+// ShiftRows and SubBytes of the AES state a (byte r + 4c = row r, column c)
+inline void aesShiftSub(i32x4 a, uint8_t* s) {
+  for (int r = 0; r < 4; ++r)
+    for (int c = 0; c < 4; ++c) s[r + 4 * c] = kAesSbox[lane<uint8_t>(a, r + 4 * ((c + r) & 3))];
+}
+// the last AES encryption round: ShiftRows, SubBytes, then the round key k
+inline i32x4 aesenclast_si128(i32x4 a, i32x4 k) {
+  uint8_t s[16];
+  aesShiftSub(a, s);
+  i32x4 out;
+  for (int i = 0; i < 16; ++i) setlane<uint8_t>(out, i, uint8_t(s[i] ^ lane<uint8_t>(k, i)));
+  return out;
+}
+// one AES encryption round: ShiftRows, SubBytes, MixColumns, then the round key k
+inline i32x4 aesenc_si128(i32x4 a, i32x4 k) {
+  uint8_t s[16];
+  aesShiftSub(a, s);
+  i32x4 out;
+  for (int c = 0; c < 4; ++c) {
+    const uint8_t* v = s + 4 * c;
+    for (int r = 0; r < 4; ++r) {
+      const uint8_t m = uint8_t(gfMul(v[r], 2) ^ gfMul(v[(r + 1) & 3], 3) ^ v[(r + 2) & 3] ^ v[(r + 3) & 3]);
+      setlane<uint8_t>(out, r + 4 * c, uint8_t(m ^ lane<uint8_t>(k, r + 4 * c)));
+    }
+  }
+  return out;
+}
+// byte shifts of the whole register (0 shifted in; 16 or more gives 0)
+template <int imm>
+inline i32x4 slli_si128(i32x4 a) {
+  i32x4 r;
+  for (int i = 0; i < 16; ++i) setlane<uint8_t>(r, i, i >= (imm & 0xff) ? lane<uint8_t>(a, i - (imm & 0xff)) : 0);
+  return r;
+}
+template <int imm>
+inline i32x4 srli_si128(i32x4 a) {
+  i32x4 r;
+  for (int i = 0; i < 16; ++i) setlane<uint8_t>(r, i, i + (imm & 0xff) < 16 ? lane<uint8_t>(a, i + (imm & 0xff)) : 0);
+  return r;
+}
+// carry-less product of the 64-bit lane imm & 1 of a and the lane imm >> 4 & 1 of b
+template <int imm>
+inline i32x4 clmulepi64_si128(i32x4 a, i32x4 b) {
+  const uint64_t x = lane<uint64_t>(a, imm & 1), y = lane<uint64_t>(b, imm >> 4 & 1);
+  uint64_t lo = 0, hi = 0;
+  for (int k = 0; k < 64; ++k)
+    if (y >> k & 1) {
+      lo ^= x << k;
+      if (k) hi ^= x >> (64 - k);
+    }
+  i32x4 r;
+  setlane<uint64_t>(r, 0, lo);
+  setlane<uint64_t>(r, 1, hi);
+  return r;
+}
 inline i32x4 madd_epi16(i32x4 a, i32x4 b) {
   i32x4 r;
   for (int i = 0; i < 4; ++i)
@@ -1021,6 +1099,8 @@ TSE_SIMD_I1(i32x4, slli_si128, i32x4)
 TSE_SIMD_I1(i32x4, srli_si128, i32x4)
 TSE_SIMD_I1(i32x4, srai_epi16, i32x4)
 TSE_SIMD_I1(i32x4, srai_epi32, i32x4)
+TSE_SIMD_I1(i32x4, slli_si128, i32x4)
+TSE_SIMD_I1(i32x4, srli_si128, i32x4)
 TSE_SIMD_2(i32x4, packs_epi16, i32x4, i32x4)
 TSE_SIMD_2(i32x4, packs_epi32, i32x4, i32x4)
 TSE_SIMD_2(i32x4, packus_epi16, i32x4, i32x4)
@@ -1030,8 +1110,15 @@ TSE_SIMD_1(i32x4, cvtepi16_epi32, i32x4)
 TSE_SIMD_1(i32x4, cvtepi32_epi64, i32x4)
 TSE_SIMD_1(i32x4, cvtepu8_epi32, i32x4)
 TSE_SIMD_1(i32x4, cvtepu16_epi32, i32x4)
+TSE_SIMD_1(i32x4, cvtepu8_epi64, i32x4)
 TSE_SIMD_2(i32x4, madd_epi16, i32x4, i32x4)
 TSE_SIMD_2(i32x4, sad_epu8, i32x4, i32x4)
+
+// AES-NI is not in the baseline the engine compiles for, so this one is a call, not inlined
+[[gnu::target("aes")]] inline i32x4 aesenc_si128(i32x4 a, i32x4 k) { return _mm_aesenc_si128(a, k); }
+[[gnu::target("aes")]] inline i32x4 aesenclast_si128(i32x4 a, i32x4 k) { return _mm_aesenclast_si128(a, k); }
+template <int imm>
+[[gnu::target("pclmul")]] inline i32x4 clmulepi64_si128(i32x4 a, i32x4 b) { return _mm_clmulepi64_si128(a, b, imm); }
 
 #undef TSE_SIMD_0
 #undef TSE_SIMD_1

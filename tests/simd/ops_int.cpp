@@ -34,6 +34,8 @@ void ops_int([[maybe_unused]] const std::vector<In>& ins, [[maybe_unused]] const
   OPI(0, 65, I, slli_epi16, I);
   OPI(0, 65, I, slli_epi32, I);
   OPI(0, 65, I, slli_epi64, I);
+  OPI(0, 18, I, slli_si128, I);
+  OPI(0, 18, I, srli_si128, I);
   OPI(0, 65, I, srli_epi16, I);
   OPI(0, 65, I, srli_epi32, I);
   OPI(0, 65, I, srli_epi64, I);
@@ -49,6 +51,10 @@ void ops_int([[maybe_unused]] const std::vector<In>& ins, [[maybe_unused]] const
   OP(I, cvtepi32_epi64, I);
   OP(I, cvtepu8_epi32, I);
   OP(I, cvtepu16_epi32, I);
+  OP(I, cvtepu8_epi64, I);
+  OP(I, aesenc_si128, I, I);
+  OP(I, aesenclast_si128, I, I);
+  OPI(0, 18, I, clmulepi64_si128, I, I);
   OP(I, madd_epi16, I, I);
   OP(I, sad_epu8, I, I);
   OP(tse::simd::Flags, comi_ss, F, F);

@@ -8,6 +8,8 @@ ec036c1d2d83b502 add_sd(double)
 54d577a3cc01fc91 add_ss
 572111a619293cfd add_ss(float)
 c738bf2b75f4cb02 addsub_ps
+2ebd9f99dcfac4f5 aesenc_si128
+c955bb441b1c177d aesenclast_si128
 ffe64ba9181cd075 alignr_epi8<0>
 ad8ef95af5636b2d alignr_epi8<10>
 99e1e4639a4a78fd alignr_epi8<11>
@@ -325,6 +327,25 @@ b84c97cd946b3c45 blendv_pd
 2b7e4b8b6a49ff75 castps_pd
 2b7e4b8b6a49ff75 castps_si128
 2b7e4b8b6a49ff75 castsi128_ps
+264a159e6a715cfd clmulepi64_si128<0>
+264a159e6a715cfd clmulepi64_si128<10>
+6944a1075c7bd91d clmulepi64_si128<11>
+264a159e6a715cfd clmulepi64_si128<12>
+6944a1075c7bd91d clmulepi64_si128<13>
+264a159e6a715cfd clmulepi64_si128<14>
+6944a1075c7bd91d clmulepi64_si128<15>
+2360ba9109a786d5 clmulepi64_si128<16>
+f7e7e6a71222ef25 clmulepi64_si128<17>
+2360ba9109a786d5 clmulepi64_si128<18>
+6944a1075c7bd91d clmulepi64_si128<1>
+264a159e6a715cfd clmulepi64_si128<2>
+6944a1075c7bd91d clmulepi64_si128<3>
+264a159e6a715cfd clmulepi64_si128<4>
+6944a1075c7bd91d clmulepi64_si128<5>
+264a159e6a715cfd clmulepi64_si128<6>
+6944a1075c7bd91d clmulepi64_si128<7>
+264a159e6a715cfd clmulepi64_si128<8>
+6944a1075c7bd91d clmulepi64_si128<9>
 9bcebf12a5263dc5 cmpeq_epi16
 b0c6aab67122af35 cmpeq_epi32
 2b5c5a4a524f2c05 cmpeq_epi64
@@ -366,6 +387,7 @@ d3dc07ce87e3a6e5 cvtepi32_ps
 d9feb15b96aa4a65 cvtepi8_epi32
 e5e80c74def314c5 cvtepu16_epi32
 a0b92e1e167d7be5 cvtepu8_epi32
+1e27833e21e09f25 cvtepu8_epi64
 237879fe6c811101 cvtpd_ps
 fabc91564b56dff5 cvtps_epi32
 87fb1061a23fb005 cvtps_epi32 (all inputs)
@@ -2068,6 +2090,7 @@ f18b7ed147f6f215 slli_si128<14>
 4fc94eaf630d7425 slli_si128<15>
 eb05052ea5b62325 slli_si128<16>
 eb05052ea5b62325 slli_si128<17>
+eb05052ea5b62325 slli_si128<18>
 906d6459236c1965 slli_si128<1>
 faa463c60996ba65 slli_si128<2>
 69f496e8ead50e65 slli_si128<3>
@@ -2356,6 +2379,7 @@ bde2fc3a547d1b8d srli_si128<14>
 a7e4db7df5b6a525 srli_si128<15>
 eb05052ea5b62325 srli_si128<16>
 eb05052ea5b62325 srli_si128<17>
+eb05052ea5b62325 srli_si128<18>
 adcd3eb8e8ddb475 srli_si128<1>
 eb3460d14de59465 srli_si128<2>
 bd036eff2df18465 srli_si128<3>
