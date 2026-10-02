@@ -7,8 +7,10 @@ air: from 80 m above Legion Square (170 -835, heading 200): RT press -> fall -> 
 (the chord gate 0x1139300: RT held + LT pressed within 0.33 s) -> HostLaunch TM -> point_launch -> launch_jump ->
 landing. The same inputs as the offline tse_game run of data/tmp/lp_tg/launch_pulse.pad.
 ground: standing in Legion Square at the same spot: LT+RT -> the ground TM_TransitionPointLaunch (Idle flags 2) ->
-point_launch, then A at the point -> launch_jump -> landing. The same inputs as data/tmp/lp_tg/ground_launch.pad.
-Asserts that the host went through point_launch and launch_jump and handed the ped back on the ground.
+point_launch onto the plaza railing beam (beam_idle at 183.8,-868.3,42.1, as offline), then A -> perch jump -> back
+onto the beam. The same inputs as data/tmp/lp_tg/ground_launch.pad.
+Asserts that point_launch is followed by the mode's next state (air: launch_jump, then the ped handed back on the
+ground; ground: beam_idle).
 """
 import csv
 import os
@@ -33,7 +35,7 @@ GROUND_START = "tp 170 -835 31.2 200"
 # data/tmp/lp_tg/ground_launch.pad, frame for frame
 GROUND_PULSE = [("pad off", 40, "stand"), ("pad rt=1 lt=1", 10, "chord"), ("pad off", 80, "zip"),
                 ("pad buttons=A", 8, "launch"), ("pad off", 200, "jump")]
-MODES = {"air": (START, PULSE), "ground": (GROUND_START, GROUND_PULSE)}
+MODES = {"air": (START, PULSE, "launch_jump"), "ground": (GROUND_START, GROUND_PULSE, "beam_idle")}
 
 
 def shot(name: str) -> None:
@@ -47,7 +49,7 @@ def frames(n: int) -> None:
 
 
 def main() -> None:
-    start, pulse = MODES[sys.argv[1]]
+    start, pulse, after = MODES[sys.argv[1]]
     send(start, 60)
     send("gamecam 0 0")  # tse_game's camera starts behind the ped along its heading
     send("swing 1")
@@ -83,9 +85,9 @@ def main() -> None:
     hosts = [r["host"] for r in rows]
     seq = [h for k, h in enumerate(hosts) if k == 0 or hosts[k - 1] != h]
     print("host sequence", " ".join(seq))
-    assert "point_launch" in seq and "launch_jump" in seq, seq
-    assert seq.index("launch_jump") == seq.index("point_launch") + 1, seq
-    assert s["active"] == "0" and s["last_exit"] == "grounded", s
+    assert "point_launch" in seq and seq[seq.index("point_launch") + 1] == after, seq
+    if after == "launch_jump":
+        assert s["active"] == "0" and s["last_exit"] == "grounded", s
 
 
 if __name__ == "__main__":

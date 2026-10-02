@@ -377,3 +377,12 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   offline once candidates exist; the GTA-only pre-entry difference is not dt (15-18 ms), the camera (in place from the
   first frame), the tuning (both high_swings.tst) or Ported::reset (runs on both sides). Gather reads no world, so it
   is among Gather's inputs: the zip targeting view (+0x14 Facing), the perch hunter's list 3, the hero position.
+
+10-02 09:20 Cause of the pre-entry ground miss: the plugin is enabled from boot, so ground()'s first frame (reset) runs at
+  the boot spot 195,-933 h150; demo_launch's tp freezes and moves the ped without an airborne frame, so no second
+  reset. reset()'s placeCamera sets camRendered_ (ZipFrame::cameraFinal, the zip targeting's rendered camera), and
+  on the ground only cameraFrame (air steps) updated it, so the targeting view stayed 100 m away. 02fac1bd: ground()
+  sets camRendered_ = s.camera each frame (walking far in GTA mode had the same staleness). launch14-20261002-091615,
+  plain demo_launch.py ground: perch Found 1 / Count 2 from the first logged frame, chord at 3151 -> point_launch ->
+  beam_idle 183.82,-868.31,42.06 (offline tse_game: 183.8,-868.3,42.1 at frame 132) -> perch jump -> fall ->
+  perch_enter -> beam_idle. demo_launch.py ground now asserts point_launch -> beam_idle.
