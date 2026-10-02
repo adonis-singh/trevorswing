@@ -5,10 +5,11 @@
                                  rename it to testset.<MMDD-HHMM>, point the data/recordings/testset symlink
                                  at it and rewrite tests/testset.txt (the 3 newest sets stay on disk, and
                                  older ones that a gta/harness/sbs config uses as its MSM2 reference)
-  MSM2_OWNER=<you> record_testset.py --dev NAME [SPEC...] [--as OUT] [--retake]
+  MSM2_OWNER=<you> record_testset.py --dev NAME [SPEC...] [--changed] [--as OUT] [--retake]
                                  record session NAME into data/recordings/dev/OUT (default NAME; no swap), for
                                  tuning; the MSM2 lock is taken as MSM2_OWNER. SPEC (e.g. wallrun.spec) limits
-                                 the union to those test set specs plus DEV_SPECS. A dev recording that a
+                                 the union to those test set specs plus DEV_SPECS; --changed adds every spec
+                                 committed since data/recordings/testset was recorded. A dev recording that a
                                  gta/harness/sbs config uses as its MSM2 reference is replaced only with --retake
   record_testset.py --check      fail if the committed specs do not merge; exit 1 if they differ from those
                                  the current test set used
@@ -210,8 +211,14 @@ def main():
         ap.add_argument("specs", nargs="*")
         ap.add_argument("--as", dest="out")
         ap.add_argument("--retake", action="store_true")
+        ap.add_argument("--changed", action="store_true")
         a = ap.parse_args(sys.argv[2:])
         out = a.out or a.session
+        if a.changed:
+            recorded = json.loads((REC / "testset/summary.json").read_text())["spec_blobs"]
+            a.specs += [Path(p).name for p, b in sources if recorded.get(p) != b]
+            assert a.specs, "no spec changed since data/recordings/testset was recorded"
+            print(f"specs changed since the test set: {a.specs}")
         if a.specs:
             missing = set(a.specs) - {Path(p).name for p, _ in sources}
             assert not missing, f"not committed test set specs: {sorted(missing)}"
