@@ -1,0 +1,842 @@
+// CS_SkinSSSBlur from Spider-Man2.exe, lifted from its DXIL by engine/tools/shaders/msm2_decompile.py (regenerate:
+// engine/tools/shaders/lift_msm2.sh). Bindings: CBV set 0, SRV set 1, sampler set 3, UAV set 5, binding = register.
+// cbuffer GlobalViewportCBuffer b0 size 608: m_ViewToWorldMat@0, m_CamWorldToClipMat@64, m_PrevCamWorldToClipMat@128, m_PrevViewToWorldMat@192, m_PrevScreenToViewA@256, m_PrevScreenToViewB@272, m_ImpostorLoDScale@288, m_HudAspectRatio@292, m_UnusedPadB@296, m_LayerZBias@300, m_ViewSpaceDelta@304, m_FrustumPlaneBottom@368, m_FrustumPlaneRight@384, m_FrustumPlaneLeft@400, m_FrustumPlaneTop@416, m_CustomClipPlane@432, m_NDCToFullScreen@448, m_TemporalIndex@456, m_MiscFlags@460, m_ViewToScreen@464, m_ViewToScreenPrev@480, m_ScreenToViewA@496, m_ScreenToViewB@512, m_LinearDepthConsts@520, m_Dimensions@528, m_TemporalPlusCycle@540, m_InvDimensions@544, m_2DScale@552, m_NearClip@560, m_FarClip@564, m_FrameRandom@568, m_ViewRandom@572, m_LodScale@576, m_RTSpreadAngle@580, m_WeatherBlockerBits@584, m_EmissiveBlockerBits@588, m_DofConsts@592
+// cbuffer GlobalWorldCBuffer b6 size 1184: m_MaterialLoDOffset@0, m_ShaderTimer@4, m_DeltaTime@8, m_TimeOfDay@12, m_WindVec@16, m_RealTimeFrameIndex@28, m_ScreenToLightLookup@32, m_LightLookupZBinScale@40, m_LightLookupWordCount@44, m_VFogAbsorption@48, m_VFogDensity@60, m_VFogGridZParams@64, m_VFogDimensions@80, m_VFogVolumeBounds@96, m_VFogPhase@112, m_ForceFieldsPosScale@128, m_FogKeyLightInfluence@132, m_FogDepthColorRange@136, m_FogDepthColorScale@140, m_FogConsts[5]@144, m_FogColor@224, m_SsaoSkinFactors@240, m_SsaoSunlightFactor@248, m_SsaoLocalLightFactor@252, m_ZBiasScale@256, m_TerrainWorldSpaceOffset@260, m_AdaptedLuminance@268, m_KeyLightColorLinear@272, m_KeyLightPenumbraRadius@284, m_KeyLightVec@288, m_ActualLuminance@300, m_KeyLightLodConsts@304, m_KeyLightFarLodConsts@320, m_KeyLightLodPlanesX@336, m_KeyLightLodPlanesY@352, m_KeyLightLodPlanesZ@368, m_KeyLightLodPlanesW@384, m_KeyLightWorldToLight0@400, m_KeyLightWorldToLight1@416, m_KeyLightWorldToLight2@432, m_KeyLightLodScale[8]@448, m_KeyLightLodBias[8]@576, m_KeyLightLodClamp[8]@704, m_KeylightGoboConsts@832, m_CloudShadowConsts@848, m_LightGridLookupCenter@864, m_LightGridOcclusionBias@876, m_LightGridColorModulation@880, m_LightGridBleedReduction@892, m_ProxyLightLookupCenter@896, m_ForceFieldsPosBias@908, m_ColorVolZBinScale@912, m_ColorVolLookupWordCount@916, m_LoDTransitionRate@920, m_SSRScale@924, m_FxLightingArraySize@928, m_PerformanceMode@932, m_TerrainQuadsPerMeter@936, m_WetCharacterWetness@940, m_EnvProbeColorModulation@944, m_EmissiveAutoScale@956, m_GlossReflParams@960, m_EnvProbeZBinScale@968, m_EnvProbeLookupWordCount@972, m_WetSurfaceWetness@976, m_WetSurfaceDensity@980, m_WetSurfaceRippleOffsetX@984, m_WetSurfaceRippleOffsetZ@988, m_WetSurfaceWindOffset@992, m_WeatherConstant@1004, m_ActiveViewCtxPos@1008, m_WeatherParticleDensity@1020, m_RippleBlockerLightVolId@1024, m_ToneMapAnchor@1028, m_VFogFadeInfo@1032, m_RayTracingLightVoxelRcp@1040, m_RayTracingLightOrigin@1044, m_RayTracingLightMask@1056, m_RayTracingDebug@1060, m_KeyLightImpostorLoD@1064, m_ToneMapHdrScale@1068, m_RTEnvProbeIndex0@1072, m_RTEnvProbeIndex1@1076, m_RTEnvProbeFade@1080, m_RTFlags@1084, m_RTTopBVHDesc@1088, m_Pad@1092, m_FxLightingBlur@1096, m_WindOrigin@1104, m_WindExtents@1120, m_ProxyExpandStart@1136, m_ProxyExpandDistRcp@1140, m_ProxyExpandCosScale@1144, m_KeyLightDiscTan@1148, m_KeyLightTapScale@1152, m_NormalLightTapScale@1156, m_RTAnyHitBounces@1160, m_FeatureFlags@1164, m_SSRPerformanceMode@1168, m_RTShadowsRadianceBoost@1172, m_RTInteriorsMultiSample@1176, m_RTInteriorsScale@1180
+// cbuffer SkinSSSCBuffer b2 size 16: m_KernelScale@0
+#version 460
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_spirv_intrinsics : require
+layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
+
+uint _201;
+uint _202;
+
+layout(set = 0, binding = 0, std140) uniform GlobalViewportCBufferBlock
+{
+    vec4 _m0[38];
+} GlobalViewportCBuffer;
+
+layout(set = 0, binding = 6, std140) uniform GlobalWorldCBufferBlock
+{
+    vec4 _m0[74];
+} GlobalWorldCBuffer;
+
+layout(set = 0, binding = 2, std140) uniform SkinSSSCBufferBlock
+{
+    vec4 _m0[1];
+} SkinSSSCBuffer;
+
+layout(set = 1, binding = 118) uniform utexture2D g_GlobalSrv_GBuffer0_118;
+layout(set = 1, binding = 119) uniform utexture2D g_GlobalSrv_GBuffer1_119;
+layout(set = 1, binding = 120) uniform utexture2D g_GlobalSrv_GBuffer2_120;
+layout(set = 1, binding = 107) uniform texture2DArray g_GlobalSrv_NoiseMap_107;
+layout(set = 1, binding = 66) uniform texture2D g_GlobalSrv_AoSsrBuffer_66;
+layout(set = 1, binding = 102) uniform usamplerBuffer g_GlobalSrv_MaterialView_102;
+layout(set = 1, binding = 88) uniform texture1D g_GlobalSrv_SkinProfiles_88;
+layout(set = 1, binding = 56) uniform usamplerBuffer g_GBufferApplyWorkBuffer;
+layout(set = 1, binding = 0) uniform texture2D g_SssColorTex;
+layout(set = 1, binding = 1) uniform texture2D g_SssDepthTex;
+layout(set = 1, binding = 3) uniform texture2D g_SssScaleTex;
+layout(set = 1, binding = 4) uniform texture2D g_SssSpecularTex;
+layout(set = 1, binding = 50) uniform texture2D g_SssHalfColorTex;
+layout(set = 1, binding = 51) uniform texture2D g_SssQrtColorTex;
+layout(set = 1, binding = 52) uniform texture2D g_SssEightColorTex;
+layout(set = 5, binding = 0) uniform writeonly image2D g_SssOutput;
+layout(set = 3, binding = 0) uniform sampler g_PointClampSampler;
+layout(set = 3, binding = 2) uniform sampler g_LinearClampSampler;
+
+spirv_instruction(set = "GLSL.std.450", id = 80) float spvNMax(float, float);
+spirv_instruction(set = "GLSL.std.450", id = 80) vec2 spvNMax(vec2, vec2);
+spirv_instruction(set = "GLSL.std.450", id = 80) vec3 spvNMax(vec3, vec3);
+spirv_instruction(set = "GLSL.std.450", id = 80) vec4 spvNMax(vec4, vec4);
+spirv_instruction(set = "GLSL.std.450", id = 81) float spvNClamp(float, float, float);
+spirv_instruction(set = "GLSL.std.450", id = 81) vec2 spvNClamp(vec2, vec2, vec2);
+spirv_instruction(set = "GLSL.std.450", id = 81) vec3 spvNClamp(vec3, vec3, vec3);
+spirv_instruction(set = "GLSL.std.450", id = 81) vec4 spvNClamp(vec4, vec4, vec4);
+
+void main()
+{
+    uint _68[2];
+    uint _69[2];
+    uint _70[2];
+    uint _71[2];
+    uint _72[2];
+    uint _73[2];
+    uint _92;
+    uint _93;
+    for (;;)
+    {
+        uvec4 _76 = texelFetch(g_GBufferApplyWorkBuffer, int(gl_WorkGroupID.x));
+        uint _77 = _76.x;
+        uint _78 = _77 >> 9u;
+        _92 = ((_77 << 3u) & 16376u) | (gl_LocalInvocationID.x & 7u);
+        _93 = ((_78 & 4u) + (gl_LocalInvocationID.x >> 3u)) + (_78 & 8184u);
+        if (texelFetch(g_SssScaleTex, ivec2(uvec2(_92, _93)), int(0u)).x > 0.5)
+        {
+            uvec4 _103 = texelFetch(g_GlobalSrv_GBuffer0_118, ivec2(uvec2(_92, _93)), int(0u));
+            uint _105 = _103.x;
+            uvec4 _108 = texelFetch(g_GlobalSrv_GBuffer1_119, ivec2(uvec2(_92, _93)), int(0u));
+            uint _110 = _108.x;
+            uint _111 = _108.y;
+            uvec4 _113 = texelFetch(g_GlobalSrv_GBuffer2_120, ivec2(uvec2(_92, _93)), int(0u));
+            uint _115 = _113.x;
+            uint _116 = _103.y >> 29u;
+            precise float _127 = float(_105 & 4095u) * 0.00069070258177816867828369140625;
+            precise float _129 = _127 + (-1.41421353816986083984375);
+            precise float _132 = float((_105 >> 12u) & 4095u) * 0.00069070258177816867828369140625;
+            precise float _133 = _132 + (-1.41421353816986083984375);
+            precise float _134 = dot(vec2(_129, _133), vec2(_129, _133));
+            precise float _138 = _134 * 0.25;
+            precise float _140 = 1.0 - _138;
+            float _143 = sqrt(_140);
+            precise float _144 = _143 * _129;
+            precise float _145 = _143 * _133;
+            precise float _146 = _134 * 0.5;
+            precise float _147 = 1.0 - _146;
+            precise float _148 = (-0.0) - _147;
+            float _150 = ((_105 & 16777216u) != 0u) ? _148 : _147;
+            precise float _154 = float(_110 & 255u) * 0.0039215688593685626983642578125;
+            precise float _160 = float((_110 >> 8u) & 255u) * 0.0039215688593685626983642578125;
+            precise float _166 = float((_110 >> 16u) & 127u) * 0.0078740157186985015869140625;
+            precise float _168 = _154 * _154;
+            precise float _169 = _160 * _160;
+            precise float _170 = _166 * _166;
+            uint _171 = _111 >> 16u;
+            uint _174 = (_171 == 65535u) ? 4294967295u : _171;
+            float _184;
+            if (int(_110) < int(0u))
+            {
+                precise float _181 = float((_110 >> 23u) & 255u) * 0.0039215688593685626983642578125;
+                precise float _182 = _181 * 0.60000002384185791015625;
+                _184 = _182;
+            }
+            else
+            {
+                _184 = 0.60000002384185791015625;
+            }
+            uint _185 = _111 & 65535u;
+            float _267;
+            float _269;
+            float _270;
+            float _271;
+            float _272;
+            float _273;
+            uint _274;
+            uint _275;
+            uint _276;
+            uint _277;
+            uint _278;
+            uint _279;
+            uint _280;
+            uint _281;
+            uint _282;
+            if (int(_174) > int(4294967295u))
+            {
+                uint _190 = (_174 * 24u) + 8u;
+                uvec2 _196 = uvec2(texelFetch(g_GlobalSrv_MaterialView_102, int(_190)).x, texelFetch(g_GlobalSrv_MaterialView_102, int(_190 + 1u)).x);
+                uint _197 = _196.x;
+                uint _198 = _196.y;
+                uint _200 = (_174 * 24u) + 12u;
+                uvec4 _209 = uvec4(_201, _202, texelFetch(g_GlobalSrv_MaterialView_102, int(_200 + 2u)).x, texelFetch(g_GlobalSrv_MaterialView_102, int(_200 + 3u)).x);
+                uint _211 = _209.w;
+                float _239 = float(texelFetch(g_GlobalSrv_MaterialView_102, int((_174 * 24u) + 16u)).x & 255u);
+                precise float _240 = _239 * _239;
+                precise float _241 = _240 * 6.1514809203799813985824584960938e-05;
+                precise float _246 = float((_211 >> 24u) & 31u) * 0.0322580635547637939453125;
+                float _249 = float(_209.z & 255u);
+                precise float _250 = _249 * _249;
+                precise float _251 = _250 * 0.000307574053294956684112548828125;
+                precise float _255 = float(_211 & 255u) * 0.0039215688593685626983642578125;
+                precise float _259 = float((_211 >> 8u) & 255u) * 0.0039215688593685626983642578125;
+                precise float _263 = float((_211 >> 16u) & 255u) * 0.0039215688593685626983642578125;
+                precise float _264 = _255 * _255;
+                precise float _265 = _259 * _259;
+                precise float _266 = _263 * _263;
+                _267 = _264;
+                _269 = _265;
+                _270 = _266;
+                _271 = _251;
+                _272 = _246;
+                _273 = _241;
+                _274 = (_197 >> 19u) & 31u;
+                _275 = (_198 >> 6u) & 15u;
+                _276 = (_198 >> 3u) & 7u;
+                _277 = _197 >> 28u;
+                _278 = _198 & 7u;
+                _279 = (_197 >> 15u) & 15u;
+                _280 = (_197 >> 10u) & 31u;
+                _281 = (_197 >> 5u) & 31u;
+                _282 = _197 & 31u;
+            }
+            else
+            {
+                _267 = 0.0;
+                _269 = 0.0;
+                _270 = 0.0;
+                _271 = 0.0;
+                _272 = 0.0;
+                _273 = 0.0;
+                _274 = 0u;
+                _275 = 0u;
+                _276 = 0u;
+                _277 = 0u;
+                _278 = 0u;
+                _279 = 0u;
+                _280 = 0u;
+                _281 = 0u;
+                _282 = 0u;
+            }
+            vec4 _284 = texelFetch(g_SssSpecularTex, ivec2(uvec2(_92, _93)), int(0u));
+            float _358;
+            float _360;
+            float _362;
+            float _364;
+            float _366;
+            float _368;
+            float _370;
+            float _372;
+            float _374;
+            float _376;
+            float _378;
+            float _380;
+            float _382;
+            float _384;
+            if (_116 == 1u)
+            {
+                precise float _302 = float((_115 >> 18u) & 127u) * 0.015748031437397003173828125;
+                precise float _304 = float(_115 >> 25u) * 0.015748031437397003173828125;
+                precise float _305 = _302 + (-1.0);
+                precise float _307 = _304 + (-1.0);
+                precise float _309 = 1.0 - abs(_305);
+                precise float _311 = _309 - abs(_307);
+                precise float _312 = (-0.0) - _311;
+                float _313 = spvNClamp(_312, 0.0, 1.0);
+                precise float _316 = (-0.0) - _313;
+                precise float _319 = ((_305 >= 0.0) ? _316 : _313) + _305;
+                precise float _320 = ((_307 >= 0.0) ? _316 : _313) + _307;
+                float _325 = inversesqrt(dot(vec3(_319, _311, _320), vec3(_319, _311, _320)));
+                precise float _326 = _319 * _325;
+                precise float _327 = _325 * _311;
+                precise float _328 = _320 * _325;
+                precise float _330 = exp2(float((_115 >> 15u) & 7u)) + (-1.0);
+                vec4 _334 = texelFetch(g_GlobalSrv_SkinProfiles_88, int(((_115 >> 5u) & 15u) | 64u), int(0u));
+                precise float _342 = _330 * 0.0007142857066355645656585693359375;
+                float _345 = (_328 >= 0.0) ? 1.0 : (-1.0);
+                precise float _346 = _345 + _328;
+                precise float _347 = (-1.0) / _346;
+                precise float _348 = _326 * _327;
+                precise float _349 = _326 * _326;
+                precise float _350 = _349 * _345;
+                precise float _351 = _350 * _347;
+                precise float _352 = _351 + 1.0;
+                precise float _353 = _348 * _345;
+                precise float _354 = _353 * _347;
+                precise float _355 = _326 * _345;
+                precise float _356 = (-0.0) - _355;
+                _358 = _168;
+                _360 = _169;
+                _362 = _170;
+                _364 = _352;
+                _366 = _354;
+                _368 = _356;
+                _370 = _342;
+                _372 = spvNMax(0.001000000047497451305389404296875, _334.x);
+                _374 = spvNMax(0.001000000047497451305389404296875, _334.y);
+                _376 = spvNMax(0.001000000047497451305389404296875, _334.z);
+                _378 = _326;
+                _380 = _327;
+                _382 = _328;
+                _384 = 1.0;
+            }
+            else
+            {
+                if (!(_116 == 6u))
+                {
+                    break;
+                }
+                bool _408 = _281 == 0u;
+                float _435;
+                float _436;
+                float _437;
+                if (_408)
+                {
+                    float _426 = (_150 >= 0.0) ? 1.0 : (-1.0);
+                    precise float _427 = _426 + _150;
+                    precise float _428 = (-1.0) / _427;
+                    precise float _429 = _144 * _145;
+                    precise float _430 = _429 * _428;
+                    precise float _431 = _145 * _145;
+                    precise float _432 = _431 * _428;
+                    precise float _433 = _432 + _426;
+                    precise float _434 = (-0.0) - _145;
+                    _435 = _430;
+                    _436 = _433;
+                    _437 = _434;
+                }
+                else
+                {
+                    _435 = _144;
+                    _436 = _145;
+                    _437 = _150;
+                }
+                float _379;
+                float _381;
+                float _383;
+                uint _562;
+                if (_282 == 0u)
+                {
+                    _379 = _144;
+                    _381 = _145;
+                    _383 = _150;
+                    _562 = 0u;
+                }
+                else
+                {
+                    _73[0u] = _115;
+                    _73[1u] = _185;
+                    uint _567 = (_282 + 4294967295u) >> 5u;
+                    uint _575 = (((_567 != 0u) ? _73[_567] : 0u) | _115) & ((1u << _282) + 4294967295u);
+                    uint _576 = _282 >> 1u;
+                    uint _579 = (1u << _576) + 4294967295u;
+                    precise float _583 = float(_575 & _579) / float(_579);
+                    uint _587 = (1u << ((_282 - _576) & 31u)) + 4294967295u;
+                    precise float _591 = float((_575 >> _576) & _587) / float(_587);
+                    precise float _592 = _583 * 2.0;
+                    precise float _594 = _591 * 2.0;
+                    precise float _595 = _592 + (-1.0);
+                    precise float _596 = _594 + (-1.0);
+                    precise float _598 = 1.0 - abs(_595);
+                    precise float _600 = _598 - abs(_596);
+                    precise float _601 = (-0.0) - _600;
+                    float _602 = spvNClamp(_601, 0.0, 1.0);
+                    precise float _605 = (-0.0) - _602;
+                    precise float _608 = ((_595 >= 0.0) ? _605 : _602) + _595;
+                    precise float _609 = ((_596 >= 0.0) ? _605 : _602) + _596;
+                    float _613 = inversesqrt(dot(vec3(_608, _600, _609), vec3(_608, _600, _609)));
+                    precise float _559 = _608 * _613;
+                    precise float _560 = _613 * _600;
+                    precise float _561 = _609 * _613;
+                    _379 = _559;
+                    _381 = _560;
+                    _383 = _561;
+                    _562 = _282;
+                }
+                float _365;
+                float _367;
+                float _369;
+                uint _685;
+                if (_408)
+                {
+                    _365 = _435;
+                    _367 = _436;
+                    _369 = _437;
+                    _685 = _562;
+                }
+                else
+                {
+                    _68[0u] = _115;
+                    _68[1u] = _185;
+                    uint _693 = _562 >> 5u;
+                    uint _696 = ((_281 + 4294967295u) + _562) >> 5u;
+                    uint _710 = (((_693 != _696) ? (_68[_696] << ((-_562) & 31u)) : 0u) | (_68[_693] >> (_562 & 31u))) & ((1u << _281) + 4294967295u);
+                    uint _711 = _281 >> 1u;
+                    uint _714 = (1u << _711) + 4294967295u;
+                    precise float _718 = float(_710 & _714) / float(_714);
+                    uint _722 = (1u << ((_281 - _711) & 31u)) + 4294967295u;
+                    precise float _726 = float((_710 >> _711) & _722) / float(_722);
+                    precise float _727 = _718 * 2.0;
+                    precise float _728 = _726 * 2.0;
+                    precise float _729 = _727 + (-1.0);
+                    precise float _730 = _728 + (-1.0);
+                    precise float _732 = 1.0 - abs(_729);
+                    precise float _734 = _732 - abs(_730);
+                    precise float _735 = (-0.0) - _734;
+                    float _736 = spvNClamp(_735, 0.0, 1.0);
+                    precise float _739 = (-0.0) - _736;
+                    precise float _742 = ((_729 >= 0.0) ? _739 : _736) + _729;
+                    precise float _743 = ((_730 >= 0.0) ? _739 : _736) + _730;
+                    float _747 = inversesqrt(dot(vec3(_742, _734, _743), vec3(_742, _734, _743)));
+                    precise float _682 = _742 * _747;
+                    precise float _683 = _747 * _734;
+                    precise float _684 = _743 * _747;
+                    _365 = _682;
+                    _367 = _683;
+                    _369 = _684;
+                    _685 = _562 + _281;
+                }
+                uint _688 = (_280 + _279) + _685;
+                float _812;
+                float _814;
+                float _816;
+                uint _818;
+                if (_274 == 0u)
+                {
+                    _812 = _267;
+                    _814 = _269;
+                    _816 = _270;
+                    _818 = _688;
+                }
+                else
+                {
+                    _69[0u] = _115;
+                    _69[1u] = _185;
+                    uint _824 = _688 >> 5u;
+                    uint _827 = ((_274 + 4294967295u) + _688) >> 5u;
+                    uint _841 = (((_824 != _827) ? (_69[_827] << ((-_688) & 31u)) : 0u) | (_69[_824] >> (_688 & 31u))) & ((1u << _274) + 4294967295u);
+                    uint _842 = _274 / 3u;
+                    uint _847 = (((_842 * 4294967293u) + _274) >> 1u) + _842;
+                    uint _848 = _274 - _842;
+                    uint _850 = _847 & 31u;
+                    uint _852 = (1u << _850) + 4294967295u;
+                    precise float _856 = float(_852 & _841) / float(_852);
+                    uint _860 = (1u << ((_848 - _847) & 31u)) + 4294967295u;
+                    precise float _864 = float(_860 & (_841 >> _850)) / float(_860);
+                    uint _868 = (1u << _842) + 4294967295u;
+                    precise float _872 = float((_841 >> (_848 & 31u)) & _868) / float(_868);
+                    precise float _813 = _856 * _856;
+                    precise float _815 = _864 * _864;
+                    precise float _817 = _872 * _872;
+                    _812 = _813;
+                    _814 = _815;
+                    _816 = _817;
+                    _818 = _688 + _274;
+                }
+                float _371;
+                uint _890;
+                if (_277 == 0u)
+                {
+                    _371 = _273;
+                    _890 = _818;
+                }
+                else
+                {
+                    _70[0u] = _115;
+                    _70[1u] = _185;
+                    uint _896 = _818 >> 5u;
+                    uint _899 = ((_277 + 4294967295u) + _818) >> 5u;
+                    uint _901 = (1u << _277) + 4294967295u;
+                    precise float _916 = float(_901 & (((_896 != _899) ? (_70[_899] << ((-_818) & 31u)) : 0u) | (_70[_896] >> (_818 & 31u)))) / float(_901);
+                    precise float _917 = _916 * _916;
+                    precise float _889 = _917 * 4.0;
+                    _371 = _889;
+                    _890 = _818 + _277;
+                }
+                float _385;
+                uint _944;
+                if (_278 == 0u)
+                {
+                    _385 = _272;
+                    _944 = _890;
+                }
+                else
+                {
+                    _71[0u] = _115;
+                    _71[1u] = _185;
+                    uint _951 = _890 >> 5u;
+                    uint _954 = ((_278 + 4294967295u) + _890) >> 5u;
+                    uint _956 = (1u << _278) + 4294967295u;
+                    precise float _943 = float(_956 & (((_951 != _954) ? (_71[_954] << ((-_890) & 31u)) : 0u) | (_71[_951] >> (_890 & 31u)))) / float(_956);
+                    _385 = _943;
+                    _944 = _890 + _278;
+                }
+                uint _946 = _944 + _276;
+                float _989;
+                if (_275 == 0u)
+                {
+                    _989 = _271;
+                }
+                else
+                {
+                    _72[0u] = _115;
+                    _72[1u] = _185;
+                    uint _1027 = _946 >> 5u;
+                    uint _1030 = ((_275 + 4294967295u) + _946) >> 5u;
+                    uint _1032 = (1u << _275) + 4294967295u;
+                    precise float _1047 = float(_1032 & (((_1027 != _1030) ? (_72[_1030] << ((-_946) & 31u)) : 0u) | (_72[_1027] >> (_946 & 31u)))) / float(_1032);
+                    precise float _1048 = _1047 * _1047;
+                    precise float _990 = _1048 * 20.0;
+                    _989 = _990;
+                }
+                precise float _991 = _989 * 10.0;
+                precise float _993 = _991 * _812;
+                precise float _994 = _991 * _814;
+                precise float _995 = _991 * _816;
+                precise float _999 = spvNMax(0.001000000047497451305389404296875, _993) * (-0.2885390222072601318359375);
+                precise float _1001 = spvNMax(0.001000000047497451305389404296875, _994) * (-0.2885390222072601318359375);
+                precise float _1002 = spvNMax(0.001000000047497451305389404296875, _995) * (-0.2885390222072601318359375);
+                precise float _1006 = 1.0 - _168;
+                precise float _1007 = 1.0 - _169;
+                precise float _1008 = 1.0 - _170;
+                precise float _1009 = exp2(_999) * _1006;
+                precise float _1010 = exp2(_1001) * _1007;
+                precise float _1011 = exp2(_1002) * _1008;
+                precise float _1012 = _168 + (-1.0);
+                precise float _1013 = _1012 + _1009;
+                precise float _1014 = _169 + (-1.0);
+                precise float _1015 = _1014 + _1010;
+                precise float _1016 = _170 + (-1.0);
+                precise float _1017 = _1016 + _1011;
+                precise float _1018 = _1013 * _385;
+                precise float _1019 = _1015 * _385;
+                precise float _1020 = _1017 * _385;
+                precise float _1021 = _1018 + 1.0;
+                precise float _1022 = _1019 + 1.0;
+                precise float _1023 = _1020 + 1.0;
+                precise float _359 = _168 / _1021;
+                precise float _361 = _169 / _1022;
+                precise float _363 = _170 / _1023;
+                _358 = _359;
+                _360 = _361;
+                _362 = _363;
+                _364 = _365;
+                _366 = _367;
+                _368 = _369;
+                _370 = _371;
+                _372 = spvNMax(0.001000000047497451305389404296875, _812);
+                _374 = spvNMax(0.001000000047497451305389404296875, _814);
+                _376 = spvNMax(0.001000000047497451305389404296875, _816);
+                _378 = _379;
+                _380 = _381;
+                _382 = _383;
+                _384 = _385;
+            }
+            precise float _386 = 1.0 / _376;
+            precise float _387 = 1.0 / _374;
+            precise float _388 = 1.0 / _372;
+            vec4 _390 = texelFetch(g_GlobalSrv_AoSsrBuffer_66, ivec2(uvec2(_92, _93)), int(0u));
+            float _392 = _390.x;
+            precise float _393 = _392 * _392;
+            precise float _394 = _393 * 2.5;
+            precise float _397 = _184 * spvNClamp(_394, 0.0, 1.0);
+            precise float _398 = _397 + 0.4000000059604644775390625;
+            precise float _400 = _398 * _370;
+            vec4 _402 = texelFetch(g_SssColorTex, ivec2(uvec2(_92, _93)), int(0u));
+            float _404 = _402.x;
+            float _405 = _402.y;
+            float _406 = _402.z;
+            float _410;
+            float _412;
+            float _414;
+            if (_384 > 0.0)
+            {
+                float _439;
+                float _441;
+                float _443;
+                if (_400 == 0.0)
+                {
+                    _439 = _404;
+                    _441 = _405;
+                    _443 = _406;
+                }
+                else
+                {
+                    precise float _453 = float(_92) + 0.5;
+                    precise float _454 = float(_93) + 0.5;
+                    precise float _461 = GlobalViewportCBuffer._m0[34u].x * _453;
+                    precise float _462 = GlobalViewportCBuffer._m0[34u].y * _454;
+                    vec4 _467 = textureLod(sampler2D(g_SssDepthTex, g_PointClampSampler), vec2(_461, _462), 0.0);
+                    float _469 = _467.x;
+                    precise float _470 = 1.0 / _469;
+                    precise float _486 = GlobalViewportCBuffer._m0[0u].x * _378;
+                    precise float _488 = fma(GlobalViewportCBuffer._m0[0u].z, _382, fma(GlobalViewportCBuffer._m0[0u].y, _380, _486));
+                    precise float _489 = GlobalViewportCBuffer._m0[1u].x * _378;
+                    precise float _491 = fma(GlobalViewportCBuffer._m0[1u].z, _382, fma(GlobalViewportCBuffer._m0[1u].y, _380, _489));
+                    precise float _492 = GlobalViewportCBuffer._m0[2u].x * _378;
+                    precise float _494 = fma(GlobalViewportCBuffer._m0[2u].z, _382, fma(GlobalViewportCBuffer._m0[2u].y, _380, _492));
+                    precise float _495 = GlobalViewportCBuffer._m0[0u].x * _364;
+                    precise float _497 = fma(GlobalViewportCBuffer._m0[0u].z, _368, fma(GlobalViewportCBuffer._m0[0u].y, _366, _495));
+                    precise float _498 = GlobalViewportCBuffer._m0[1u].x * _364;
+                    precise float _500 = fma(GlobalViewportCBuffer._m0[1u].z, _368, fma(GlobalViewportCBuffer._m0[1u].y, _366, _498));
+                    precise float _501 = GlobalViewportCBuffer._m0[2u].x * _364;
+                    precise float _503 = fma(GlobalViewportCBuffer._m0[2u].z, _368, fma(GlobalViewportCBuffer._m0[2u].y, _366, _501));
+                    precise float _504 = _503 * _491;
+                    precise float _505 = _500 * _494;
+                    precise float _506 = _504 - _505;
+                    precise float _507 = _497 * _494;
+                    precise float _508 = _503 * _488;
+                    precise float _509 = _507 - _508;
+                    precise float _510 = _500 * _488;
+                    precise float _511 = _497 * _491;
+                    precise float _512 = _510 - _511;
+                    float _516 = inversesqrt(dot(vec3(_506, _509, _512), vec3(_506, _509, _512)));
+                    precise float _517 = _506 * _516;
+                    precise float _518 = _509 * _516;
+                    precise float _523 = SkinSSSCBuffer._m0[0u].z * _470;
+                    precise float _524 = SkinSSSCBuffer._m0[0u].w * _470;
+                    precise float _530 = _523 * GlobalViewportCBuffer._m0[33u].x;
+                    precise float _531 = _524 * GlobalViewportCBuffer._m0[33u].y;
+                    precise float _532 = 1.0 / _400;
+                    vec4 _543 = texelFetch(g_GlobalSrv_NoiseMap_107, ivec3(uvec3(_92 & 127u, _93 & 127u, (floatBitsToUint(GlobalWorldCBuffer._m0[1u]).w & 63u) | 64u)), int(0u));
+                    float _545 = _543.x;
+                    precise float _546 = _545 * 412.598663330078125;
+                    precise float _548 = _546 + 0.809017002582550048828125;
+                    precise float _551 = fract(_548) * 0.111111111938953399658203125;
+                    precise float _553 = _545 * 6.258641719818115234375;
+                    precise float _555 = _553 + 0.012271846644580364227294921875;
+                    float _557 = sin(_555);
+                    float _558 = cos(_555);
+                    float _621;
+                    float _623;
+                    float _625;
+                    float _627;
+                    float _629;
+                    float _631;
+                    float _614 = _551;
+                    float _616 = _558;
+                    float _618 = _557;
+                    float _620 = 0.0;
+                    float _622 = 0.0;
+                    float _624 = 0.0;
+                    float _626 = 0.0;
+                    float _628 = 0.0;
+                    float _630 = 0.0;
+                    uint _632 = 0u;
+                    precise float _644;
+                    precise float _657;
+                    precise float _659;
+                    precise float _661;
+                    precise float _664;
+                    float _669;
+                    float _670;
+                    precise float _673;
+                    precise float _674;
+                    bool _681;
+                    for (;;)
+                    {
+                        precise float _634 = _616 * _497;
+                        precise float _635 = _616 * _500;
+                        precise float _636 = _517 * _618;
+                        precise float _637 = _518 * _618;
+                        precise float _638 = _636 + _634;
+                        precise float _639 = _637 + _635;
+                        precise float _640 = _614 * 2.8853900432586669921875;
+                        float _642 = exp2(_640);
+                        precise float _643 = _642 + (-1.0);
+                        _644 = _643 * 0.15651763975620269775390625;
+                        precise float _646 = _642 * 0.174911439418792724609375;
+                        precise float _648 = _646 + (-0.15651763975620269775390625);
+                        precise float _650 = _648 * _648;
+                        precise float _651 = _644 * _644;
+                        precise float _652 = _650 - _651;
+                        precise float _654 = _614 * 0.9900000095367431640625;
+                        precise float _656 = 1.0 - _654;
+                        _657 = abs(_652) * _656;
+                        precise float _658 = _638 * _400;
+                        _659 = _658 * _644;
+                        precise float _660 = _639 * _400;
+                        _661 = _660 * _644;
+                        precise float _662 = _530 * _659;
+                        precise float _663 = _531 * _661;
+                        _664 = dot(vec2(_662, _663), vec2(_662, _663));
+                        _669 = GlobalViewportCBuffer._m0[34u].x;
+                        _670 = GlobalViewportCBuffer._m0[34u].y;
+                        precise float _671 = _662 * _669;
+                        precise float _672 = _663 * _670;
+                        _673 = _671 + _461;
+                        _674 = _672 + _462;
+                        _681 = textureLod(sampler2D(g_SssScaleTex, g_PointClampSampler), vec2(_673, _674), 0.0).x > 0.0;
+                        float frontier_phi_23_pred;
+                        float frontier_phi_23_pred_1;
+                        float frontier_phi_23_pred_2;
+                        float frontier_phi_23_pred_3;
+                        float frontier_phi_23_pred_4;
+                        float frontier_phi_23_pred_5;
+                        if (_681)
+                        {
+                            precise float _753 = textureLod(sampler2D(g_SssDepthTex, g_PointClampSampler), vec2(_673, _674), 0.0).x - _469;
+                            precise float _754 = _753 * _644;
+                            precise float _755 = _659 * _659;
+                            precise float _756 = _661 * _661;
+                            precise float _757 = _755 + _756;
+                            precise float _758 = _754 * _754;
+                            precise float _759 = _757 + _758;
+                            precise float _761 = sqrt(_759) * _532;
+                            precise float _762 = _388 * 0.125;
+                            precise float _764 = _387 * 0.125;
+                            precise float _765 = _386 * 0.125;
+                            precise float _766 = _388 * (-1.44269502162933349609375);
+                            precise float _768 = _766 * _761;
+                            precise float _769 = _387 * (-1.44269502162933349609375);
+                            precise float _770 = _769 * _761;
+                            precise float _771 = _386 * (-1.44269502162933349609375);
+                            precise float _772 = _771 * _761;
+                            precise float _776 = _388 * (-0.4808983504772186279296875);
+                            precise float _778 = _776 * _761;
+                            precise float _779 = _387 * (-0.4808983504772186279296875);
+                            precise float _780 = _779 * _761;
+                            precise float _781 = _386 * (-0.4808983504772186279296875);
+                            precise float _782 = _781 * _761;
+                            precise float _786 = exp2(_778) + exp2(_768);
+                            precise float _787 = exp2(_780) + exp2(_770);
+                            precise float _788 = exp2(_782) + exp2(_772);
+                            precise float _789 = _762 * _657;
+                            precise float _790 = _789 * _786;
+                            precise float _791 = _764 * _657;
+                            precise float _792 = _791 * _787;
+                            precise float _793 = _765 * _657;
+                            precise float _794 = _793 * _788;
+                            float _918;
+                            float _922;
+                            float _926;
+                            if (_664 < 4.0)
+                            {
+                                vec4 _875 = textureLod(sampler2D(g_SssColorTex, g_LinearClampSampler), vec2(_673, _674), 0.0);
+                                _918 = _875.x;
+                                _922 = _875.y;
+                                _926 = _875.z;
+                            }
+                            else
+                            {
+                                float frontier_phi_31_27_ladder;
+                                float frontier_phi_31_27_ladder_1;
+                                float frontier_phi_31_27_ladder_2;
+                                if (_664 < 16.0)
+                                {
+                                    precise float _933 = _669 * 0.5;
+                                    precise float _934 = _670 * 0.5;
+                                    precise float _935 = _933 + _673;
+                                    precise float _936 = _934 + _674;
+                                    vec4 _939 = textureLod(sampler2D(g_SssHalfColorTex, g_LinearClampSampler), vec2(_935, _936), 0.0);
+                                    frontier_phi_31_27_ladder = _939.z;
+                                    frontier_phi_31_27_ladder_1 = _939.y;
+                                    frontier_phi_31_27_ladder_2 = _939.x;
+                                }
+                                else
+                                {
+                                    float frontier_phi_31_27_ladder_33_ladder;
+                                    float frontier_phi_31_27_ladder_33_ladder_1;
+                                    float frontier_phi_31_27_ladder_33_ladder_2;
+                                    if (_664 < 64.0)
+                                    {
+                                        precise float _971 = _669 * 1.5;
+                                        precise float _973 = _670 * 1.5;
+                                        precise float _974 = _971 + _673;
+                                        precise float _975 = _973 + _674;
+                                        vec4 _978 = textureLod(sampler2D(g_SssQrtColorTex, g_LinearClampSampler), vec2(_974, _975), 0.0);
+                                        frontier_phi_31_27_ladder_33_ladder = _978.z;
+                                        frontier_phi_31_27_ladder_33_ladder_1 = _978.y;
+                                        frontier_phi_31_27_ladder_33_ladder_2 = _978.x;
+                                    }
+                                    else
+                                    {
+                                        precise float _980 = _669 * 3.5;
+                                        precise float _982 = _670 * 3.5;
+                                        precise float _983 = _980 + _673;
+                                        precise float _984 = _982 + _674;
+                                        vec4 _987 = textureLod(sampler2D(g_SssEightColorTex, g_LinearClampSampler), vec2(_983, _984), 0.0);
+                                        frontier_phi_31_27_ladder_33_ladder = _987.z;
+                                        frontier_phi_31_27_ladder_33_ladder_1 = _987.y;
+                                        frontier_phi_31_27_ladder_33_ladder_2 = _987.x;
+                                    }
+                                    frontier_phi_31_27_ladder = frontier_phi_31_27_ladder_33_ladder;
+                                    frontier_phi_31_27_ladder_1 = frontier_phi_31_27_ladder_33_ladder_1;
+                                    frontier_phi_31_27_ladder_2 = frontier_phi_31_27_ladder_33_ladder_2;
+                                }
+                                _918 = frontier_phi_31_27_ladder_2;
+                                _922 = frontier_phi_31_27_ladder_1;
+                                _926 = frontier_phi_31_27_ladder;
+                            }
+                            precise float _930 = _918 * _790;
+                            precise float _931 = _922 * _792;
+                            precise float _932 = _926 * _794;
+                            precise float _801 = _930 + _626;
+                            precise float _802 = _931 + _628;
+                            precise float _803 = _932 + _630;
+                            precise float _798 = _790 + _620;
+                            precise float _799 = _792 + _622;
+                            precise float _800 = _794 + _624;
+                            frontier_phi_23_pred = _803;
+                            frontier_phi_23_pred_1 = _798;
+                            frontier_phi_23_pred_2 = _799;
+                            frontier_phi_23_pred_3 = _800;
+                            frontier_phi_23_pred_4 = _801;
+                            frontier_phi_23_pred_5 = _802;
+                        }
+                        else
+                        {
+                            frontier_phi_23_pred = _630;
+                            frontier_phi_23_pred_1 = _620;
+                            frontier_phi_23_pred_2 = _622;
+                            frontier_phi_23_pred_3 = _624;
+                            frontier_phi_23_pred_4 = _626;
+                            frontier_phi_23_pred_5 = _628;
+                        }
+                        _631 = frontier_phi_23_pred;
+                        _621 = frontier_phi_23_pred_1;
+                        _623 = frontier_phi_23_pred_2;
+                        _625 = frontier_phi_23_pred_3;
+                        _627 = frontier_phi_23_pred_4;
+                        _629 = frontier_phi_23_pred_5;
+                        precise float _804 = _616 * (-0.7373688220977783203125);
+                        precise float _806 = _618 * 0.67549037933349609375;
+                        precise float _617 = _804 - _806;
+                        precise float _808 = _616 * 0.67549037933349609375;
+                        precise float _809 = _618 * 0.7373688220977783203125;
+                        precise float _619 = _808 - _809;
+                        precise float _615 = _614 + 0.111111111938953399658203125;
+                        uint _633 = _632 + 1u;
+                        if (_633 == 9u)
+                        {
+                            break;
+                        }
+                        else
+                        {
+                            _614 = _615;
+                            _616 = _617;
+                            _618 = _619;
+                            _620 = _621;
+                            _622 = _623;
+                            _624 = _625;
+                            _626 = _627;
+                            _628 = _629;
+                            _630 = _631;
+                            _632 = _633;
+                            continue;
+                        }
+                    }
+                    precise float _886 = 1.0 / spvNMax(9.9999999747524270787835121154785e-07, _621);
+                    precise float _887 = 1.0 / spvNMax(9.9999999747524270787835121154785e-07, _623);
+                    precise float _888 = 1.0 / spvNMax(9.9999999747524270787835121154785e-07, _625);
+                    precise float _440 = _886 * _627;
+                    precise float _442 = _887 * _629;
+                    precise float _444 = _888 * _631;
+                    _439 = _440;
+                    _441 = _442;
+                    _443 = _444;
+                }
+                precise float _445 = _439 - _404;
+                precise float _446 = _441 - _405;
+                precise float _447 = _443 - _406;
+                precise float _448 = _445 * _384;
+                precise float _449 = _446 * _384;
+                precise float _450 = _447 * _384;
+                precise float _411 = _448 + _404;
+                precise float _413 = _449 + _405;
+                precise float _415 = _450 + _406;
+                _410 = _411;
+                _412 = _413;
+                _414 = _415;
+            }
+            else
+            {
+                _410 = _404;
+                _412 = _405;
+                _414 = _406;
+            }
+            precise float _416 = _410 * _358;
+            precise float _417 = _412 * _360;
+            precise float _418 = _414 * _362;
+            precise float _419 = _416 + _284.x;
+            precise float _420 = _417 + _284.y;
+            precise float _421 = _418 + _284.z;
+            imageStore(g_SssOutput, ivec2(uvec2(_92, _93)), vec4(_419, _420, _421, _419));
+            break;
+        }
+        else
+        {
+            break;
+        }
+    }
+}
+
+

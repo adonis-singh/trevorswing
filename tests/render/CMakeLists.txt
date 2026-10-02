@@ -14,8 +14,9 @@ add_custom_command(
   COMMENT "glslc msm2_gbuffer_test_varyings.frag")
 # Block-coverage copies of the lifted lighting programs, compiled for their test.
 set(LIGHTING_COVERAGE)
-foreach(model DualAniso Skin Hair Std)
-  set(p msm2_CS_ApplyGBufferLighting_${model})
+foreach(program CS_ApplyGBufferLighting_DualAniso CS_ApplyGBufferLighting_Skin CS_ApplyGBufferLighting_Hair
+        CS_ApplyGBufferLighting_Std CS_SkinSSSBlur)
+  set(p msm2_${program})
   add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${p}.coverage.comp.inc ${CMAKE_CURRENT_BINARY_DIR}/${p}.coverage.h
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/msm2_coverage.py ${CMAKE_SOURCE_DIR}/engine/shaders/${p}.comp

@@ -1,9 +1,10 @@
-// The lifted deferred lighting programs (engine/shaders/msm2_CS_ApplyGBufferLighting_*.comp) against MSM2's own
+// The lifted deferred lighting programs (engine/shaders/msm2_CS_ApplyGBufferLighting_*.comp and the skin blur
+// msm2_CS_SkinSSSBlur.comp after them) against MSM2's own
 // DXIL on the GPU (msm2_programs.h). A case lights a 128 x 64 G-buffer of random pixels in MSM2's encoding (normal,
 // roughness, specular, albedo, flags, material, the model's T4 word) under a camera, a key light with shadow
 // cascades into a depth atlas, cloud shadow and gobo, local lights and light volumes in the tiled light lookup, env
 // probes, the sparse light grid, proxy lights, SSR, SSGI (and its history), AO, BRDF lookup, skin profile, shadow
-// prepass and ray-traced shadow inputs, filled by their RDEF names; the scene binds the union of the programs'
+// prepass, ray-traced shadow and SSS blur inputs, filled by their RDEF names; the scene binds the union of the programs'
 // resources. Every word of every output must be equal. A coverage copy of each lifted program (msm2_coverage.py)
 // records which of its blocks the cases reach.
 #include <algorithm>
@@ -59,9 +60,18 @@ const std::vector<uint32_t> kCoverage = {
 };
 #include "msm2_CS_ApplyGBufferLighting_Std.coverage.h"
 }  // namespace std_model
+namespace sss {
+const std::vector<uint32_t> kLifted = {
+#include "msm2_CS_SkinSSSBlur.comp.inc"
+};
+const std::vector<uint32_t> kCoverage = {
+#include "msm2_CS_SkinSSSBlur.coverage.comp.inc"
+};
+#include "msm2_CS_SkinSSSBlur.coverage.h"
+}  // namespace sss
 
 struct Program {
-  const char* name;
+  const char* name;  // in Spider-Man2.exe's program table
   const std::vector<uint32_t>& lifted;
   const std::vector<uint32_t>& coverage;
   uint32_t blocks;
@@ -73,10 +83,11 @@ struct Program {
   float tolerance;
 };
 const Program kPrograms[] = {
-    {"DualAniso", dualaniso::kLifted, dualaniso::kCoverage, dualaniso::kBlocks, dualaniso::kBlockLines, 4, 0},
-    {"Skin", skin::kLifted, skin::kCoverage, skin::kBlocks, skin::kBlockLines, 1, 0},
-    {"Hair", hair::kLifted, hair::kCoverage, hair::kBlocks, hair::kBlockLines, 3, 0x1p-18f},
-    {"Std", std_model::kLifted, std_model::kCoverage, std_model::kBlocks, std_model::kBlockLines, 0, 0},
+    {"CS_ApplyGBufferLighting_DualAniso", dualaniso::kLifted, dualaniso::kCoverage, dualaniso::kBlocks, dualaniso::kBlockLines, 4, 0},
+    {"CS_ApplyGBufferLighting_Skin", skin::kLifted, skin::kCoverage, skin::kBlocks, skin::kBlockLines, 1, 0},
+    {"CS_ApplyGBufferLighting_Hair", hair::kLifted, hair::kCoverage, hair::kBlocks, hair::kBlockLines, 3, 0x1p-18f},
+    {"CS_ApplyGBufferLighting_Std", std_model::kLifted, std_model::kCoverage, std_model::kBlocks, std_model::kBlockLines, 0, 0},
+    {"CS_SkinSSSBlur", sss::kLifted, sss::kCoverage, sss::kBlocks, sss::kBlockLines, 1, 0},
 };
 
 constexpr uint32_t kW = 128, kH = 64, kTilesX = kW / 8, kTilesY = kH / 8;
@@ -113,16 +124,19 @@ struct Case {
   bool farPixels;       // half the pixels beyond the light grid's fine range
   float keyTaps = 1, normalTaps = 1;  // m_KeyLightTapScale, m_NormalLightTapScale: -1, -3, -5, -32 pick tap patterns
   uint32_t lightWords = kWords, probeWords = kWords;
-  uint32_t miscFlags = 0;  // viewport m_MiscFlags (2048: SSGI)
+  uint32_t miscFlags = 0;  // viewport m_MiscFlags (2048: SSGI, 32: Std's other key-light path)
   bool keyExtras = true;   // key light disc, cloud shadow and gobo
+  float keyBias = 0.5f;    // m_KeyLightLodBias[c].z: below 0 Skin's shadow reference falls under -bias (thick skin)
+  bool holes = false;      // half the depth texels 0 (Hair's history taps all miss)
 };
 
 struct Scene {
-  Words viewport{608}, world{1184};
+  Words viewport{608}, world{1184}, sssKernel{16};
   std::vector<uint32_t> work, depth, gb0, gb1, gb2, materials, lights, volumes, probes, gridLookup, gridData, proxyLookup,
       proxyArrays, lightLookup, probeLookup, rtShadows;
   std::vector<uint8_t> depthTex, gb0Tex, gb1Tex, gb2Tex, aoSsr, ssr, ssgi, noise, atlas, cloud, gobo, probeDefault, probeArray,
-      lightLookupTex, probeLookupTex, rtShadowsTex, brdf, skinProfiles, historyDepth, history, velocity, shadowPrepass;
+      lightLookupTex, probeLookupTex, rtShadowsTex, brdf, skinProfiles, historyDepth, history, velocity, shadowPrepass,
+      sssColor, sssDepth, sssScale, sssSpecular, sssEighth;
 };
 
 template <typename T>
@@ -187,7 +201,7 @@ Scene Build(const Case& c, uint32_t kind) {
   for (int i = 0; i < 8; ++i) {
     const float k = 0.25f / float(1 << i), x = 0.25f + 0.5f * float(i & 1), y = 0.25f + 0.5f * float(i >> 1 & 1);
     w.f(448 + 16 * i, {k, -k, -0.02f, (i & 1) ? 1.25f : 0.0005f});
-    w.f(576 + 16 * i, {x, y, 0.5f, 0});
+    w.f(576 + 16 * i, {x, y, c.keyBias, 0});
     w.f(704 + 16 * i, {x - 0.249f, y - 0.249f, x + 0.249f, y + 0.249f});
   }
   w.f(832, {0.1f, 0.1f, 0.5f, c.keyExtras ? 0.5f : 0});
@@ -218,6 +232,7 @@ Scene Build(const Case& c, uint32_t kind) {
   for (uint32_t p = 0; p < kW * kH; ++p) {
     const bool far = c.farPixels && (rng() & 1);
     s.depth[p] = Bits(far ? 300 + 4000 * u01(rng) : 0.5f + 30 * u01(rng));
+    if (c.holes && (rng() & 1)) s.depth[p] = 0;
     s.gb0[2 * p] = rng();
     const uint32_t pick = rng() % 16;
     s.gb0[2 * p + 1] = (rng() & 0x1fffffffu) | (pick < 13 ? kind << 29 : rng() & 0xe0000000u);
@@ -238,6 +253,20 @@ Scene Build(const Case& c, uint32_t kind) {
   s.materials.resize(4 * 24);
   for (uint32_t& x : s.materials) x = rng();
   for (uint32_t m = 0; m < 4; ++m) s.materials[m * 24 + 1] = uint32_t(Half(0.2f + 0.2f * float(m))) | uint32_t(Half(0.9f)) << 16;
+  // Words 8/9 hold the field widths of the 64-bit material stream in G-buffer words 0/1 (word 8 bits 0-4, 5-9,
+  // 10-14, 15-18, 19-23, 28-31, word 9 bits 0-2, 3-5, 6-9); CS_SkinSSSBlur indexes a two-word array with their
+  // running sum, so it stays within 64.
+  constexpr uint32_t kFields = 9, word[kFields] = {8, 8, 8, 8, 8, 8, 9, 9, 9},
+                     shift[kFields] = {0, 5, 10, 15, 19, 28, 0, 3, 6}, bits[kFields] = {5, 5, 5, 4, 5, 4, 3, 3, 4};
+  for (uint32_t m = 0; m < 4; ++m) {
+    uint32_t left = 64;
+    for (uint32_t f = 0; f < kFields; ++f) {
+      const uint32_t mask = (1u << bits[f]) - 1, w = rng() % (std::min({mask, left, left / (kFields - f) * 2}) + 1);
+      uint32_t& x = s.materials[m * 24 + word[f]];
+      x = (x & ~(mask << shift[f])) | w << shift[f];
+      left -= w;
+    }
+  }
 
   // Local lights near the visible surfaces, a bit per light in every tile's words.
   s.lights.resize(kLights * 32);
@@ -341,6 +370,19 @@ Scene Build(const Case& c, uint32_t kind) {
   std::vector<float> prepass(kW * kH);
   for (float& d : prepass) d = u01(rng);
   s.shadowPrepass = Bytes(prepass);
+  // SSS blur: the lit skin colour (u1-u5 of Skin in the game) at full and 1/8 size, view depth and blur scale.
+  s.sssKernel.f(0, {1, 1, 0.04f, 0.08f});
+  s.sssColor = Halves(rng, kW * kH * 4, 0, 1);
+  s.sssSpecular = Halves(rng, kW * kH * 4, 0, 1);
+  s.sssEighth = Halves(rng, kW / 8 * kH / 8 * 4, 0, 1);
+  std::vector<float> sssDepth(kW * kH), sssScale(kW * kH);
+  for (float& d : sssDepth) d = 0.5f + 30 * u01(rng);
+  for (float& x : sssScale) {
+    const float r = u01(rng);
+    x = r < 0.1f ? 0 : r < 0.2f ? 0.5f * u01(rng) : 0.5f + 0.5f * u01(rng);
+  }
+  s.sssDepth = Bytes(sssDepth);
+  s.sssScale = Bytes(sssScale);
   return s;
 }
 
@@ -349,6 +391,7 @@ VkOracle::Resources Bind(Scene& s, std::vector<uint32_t> (&out)[kOutputs], std::
   VkOracle::Resources r;
   r.buffers = {{{0, 0}, K::Uniform, &s.viewport.w},
                {{0, 6}, K::Uniform, &s.world.w},
+               {{0, 2}, K::Uniform, &s.sssKernel.w},
                {{1, 56}, K::UniformTexel, &s.work},
                {{1, 102}, K::UniformTexel, &s.materials},
                {{1, 73}, K::UniformTexel, &s.lights},
@@ -382,7 +425,12 @@ VkOracle::Resources Bind(Scene& s, std::vector<uint32_t> (&out)[kOutputs], std::
               im(49, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW / 2, kH / 2, 1, 1, &s.historyDepth),
               im(50, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW / 2, kH / 2, 1, 1, &s.history),
               im(51, VK_FORMAT_R16G16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW / 2, kH / 2, 1, 1, &s.velocity),
-              im(87, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.shadowPrepass)};
+              im(87, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.shadowPrepass),
+              im(0, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.sssColor),
+              im(1, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.sssDepth),
+              im(3, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.sssScale),
+              im(4, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.sssSpecular),
+              im(52, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW / 8, kH / 8, 1, 1, &s.sssEighth)};
   r.samplers = {{{3, 0}, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_COMPARE_OP_NEVER, 1},
                 {{3, 2}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_COMPARE_OP_NEVER, 1},
                 {{3, 4}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
@@ -411,11 +459,13 @@ int main() {
       {"no lists", 12, 0.3f, 0, 0, 0, false, 1, 1, 0, 0},
       {"ssgi", 13, 0.3f, 0, 64, 0, false, 0.1f, 0.1f, kWords, kWords, 2048},
       {"few taps", 14, 0.0f, 0, 64, 0, false, 0.5f, 0.5f, kWords, kWords, 0, false},
+      {"misc 32", 15, 0.3f, 0, 64, 0, true, 1, 1, kWords, kWords, 32 | 2048},
+      {"thick", 16, 0.3f, 0, 64, 0, false, 1, 1, kWords, kWords, 0, true, -0.2f},
+      {"holes", 17, 0.3f, 0, 0, 0, false, 1, 1, kWords, kWords, 0, true, 0.5f, true},
   };
   int failures = 0;
   for (const Program& p : kPrograms) {
-    const std::vector<uint32_t> ref =
-        msm2test::Precise(msm2test::Translate(msm2test::ExeProgram(install, (std::string("CS_ApplyGBufferLighting_") + p.name).c_str())));
+    const std::vector<uint32_t> ref = msm2test::Precise(msm2test::Translate(msm2test::ExeProgram(install, p.name)));
     const std::vector<uint32_t> lifted = msm2test::Precise(p.lifted), coverage = msm2test::Precise(p.coverage);
     std::vector<uint32_t> reached(p.blocks);
     std::vector<uint64_t> hashes;
@@ -445,7 +495,7 @@ int main() {
       for (uint32_t x : out[0]) written += x != 0, finite += std::isfinite(std::bit_cast<float>(x)), ++words;
       size_t blocks = 0;
       for (uint32_t k = 0; k < p.blocks; ++k) blocks += cov[k] != 0, reached[k] |= cov[k];
-      std::printf("%-9s %-10s %zu words, %zu non-zero, %zu finite, %zu differ (max %.2g of the pixel), %zu of %u blocks\n", p.name,
+      std::printf("%-33s %-10s %zu words, %zu non-zero, %zu finite, %zu differ (max %.2g of the pixel), %zu of %u blocks\n", p.name,
                   c.name, words, written, finite, differ, maxError, blocks, p.blocks);
       failures += maxError > p.tolerance || written < words / 2;
       if (std::find(hashes.begin(), hashes.end(), hash) != hashes.end()) std::printf("%s gives an earlier case's output\n", c.name), ++failures;
