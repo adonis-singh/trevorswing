@@ -229,3 +229,8 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
   5 swing/release cycles, a 150 m/s release at 3848, then under the street through an engine collision hole
   (x 105-140, y -845..-825: no hit z 60..-60). 4034: fall started 0.6 m above ground and passed it on a 67 ms frame;
   the engine capsule cast there hits at t = 0 also when started inside (fallthru/cap.cpp).
+
+## 14:45 land4, landing check
+
+- feelcheck landing check (user rule b) merged 647f758f: for 2 s after a hand-back no GTA falling/ragdoll flag and root bone z axis . up >= 0.5; a window that ends sooner fails. demo30 flags 4120, 5004, 5677; land2 launch passes.
+- land4-20261002-143108 (main 075ff7fb): street/air_zip/launch hand-backs at 4571, 5278, 6077, root up 0.84-1.0, flags 0, Trevor stands. Landing z = engine ground + 1 (inst 230 z 30.498, inst 634 z 28.23, fallthru/ray), so the fall-through tops were not on these paths. Street root step 91.8 at 4028 (wall_run -> jumpoff).
