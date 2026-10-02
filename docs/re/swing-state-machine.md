@@ -331,6 +331,16 @@ Driver virtuals shared by all six classes are stubs: +0xc8 (vf25) false, +0xf8 (
 +0x128. JumpDismount overrides +0x130 (0x12e0470: 12) and +0x200 (vf64 0x12e03e0: true when
 `0x10b7f30([cache+0x178])`, else time in state > 0.35 and processor vf28 > 0.1).
 
+HeroStateJumpDismount (the drop off a ledge, TransitionJumpDownFromLedge's FallData of 0xa4 bytes: +0x9c drop
+height, +0xa0 travel). Driver HeroStateJumpDismountLocal (vtable 0x5455e50, 0x3a8 bytes): OnEnter 0x12e02e0 is the
+JumpLocal OnEnter, macros 0x1f and 0x1c (kind 2, [drv+0x128]+0x60 vf +0x50, not null-checked), +0x3a4 = 1, +0x3a0 =
+0.25 and TM +0x9c = g 0x99e7aac (0x113a470); OnExit 0x12e0360 clears the macros when +0x3a4 is set. Processor
+(vtable 0x5455ca8, 0x498 bytes): activation vf10 0x12dff20 is HeroStateJump's plus +0x475 bit 0; OnEnter 0x12dff40
+sets graph variables 0x76830dab = travel and 0xf6e5e8c1 = -height, runs HeroStateJump OnEnter, then, with the
+actor's entity (0x28b6720), the clip rate min(max(+0x400 x +0x3f4 + t x +0x404 - +0x400, 0) / t, 1) for the frame
+value t (1 when t < 0.01) and 0xfbad30([cache+0x1f0]); OnExit 0x12e0070 is HeroStateJump's and 0xfbad50. vf22 1.0,
+vf24 0.1. Port `port/state/jump_dismount.cpp`, exe oracle `state_jump_dismount_oracle`.
+
 Prologue (every call): stick direction `0x144e060(&dir, actor, &mag, 0, 1, 0.02, g 0x99c1824)`, replaced
 by the actor forward (transform row 2) when `mag < 0.0001`; `0xf31670(actor, &dir, &mag, 0, 0.7, 0, 0)`;
 processor `0x119f3f0`; entity `E = 0x28b6720(registry 0xba9da60, 0x28d2480([cache+0x50]+0x70, 0))` (may be
