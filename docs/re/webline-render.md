@@ -79,3 +79,33 @@ sides 6, mode 3, flag 1; built only when the first and last points are finite. S
 n = floor(L*5)+1 samples, n*0x28 bytes. Job 2ddc4a0 writes per sample: position (vec3, 1), direction
 from 310f410 (vec3, 1), (arc/width or t, t). The camera-facing material expands it on the GPU.
 0.04 and 1.0 match SwingRopeConfig KnotRadius and KnotTiling.
+
+## Knot models (2b4a4c0, GenerateSplineKnots)
+
+The hero's ropes have no type-5 strip; their knots are model instances placed along the tube's spline.
+aaca50, after the tube builds, if rope +0x8a0 (knot count) is set and every model of the list
+(rope +0x8a8, manager +0x88 white / +0x130 black, loaded by vf 0x68 = aab270 from KnotListConfig) is in
+state 4, sets spline mesh +0x98 = rope +0x878. The spline mesh is 2b1c760's object (alloc tag
+`ModelInst::SetRenderSplineControlPoints`, reached as pool 0x14c0bd450 + inst +0x94 * 0xc0, record +0x48):
++0x18 control points, +0x88 spline, +0x90 second spline (count 0 for ropes).
+
+Knot block (rope +0x878): +0 flags (bit 1 mirror, bit 2 roll), +4 MinInterval, +8 MaxInterval, +0xc/+0x10
+ScaleXY min/max, +0x14/+0x18 ScaleZ min/max, +0x1c FadeDistance, +0x20 StartOffset, +0x24 EndOffset,
++0x28 model count, +0x30 models, +0x38 cumulative weights, +0x40 (ScaleXY, ScaleZ) per model. Hero:
+flags 3, [0.1, 0.35, 0.95, 1.2, 1.2, 2.8, 25, 0.5, 0], 7 models (RopeKnotList_Common).
+
+2b4a4c0(out, _, inst, view, ...): seed = inst address % 65535; length = spline arc table end (310ec80);
+s from StartOffset while s <= length - EndOffset, at most length / max(min(Min, Max), 1e-5) + 1 knots.
+Per knot: t = 310edf0(s) (table entry, bisection on 3109890 with 32 samples, then linear); position
+310f440, direction 310f410; random 307ec70 = table 0x14a018490[seed & 0xff] with seed incremented per
+draw: ScaleXY, mirror (bit 1: r > 0.5 ? 1 : -1), roll (bit 2: r*2pi - pi, else pi), ScaleZ, interval
+(seed + 1), seed += 2; model: weights ? xorshift128 seeded with crc32(seed, 0xedb88320) (307eb50) and an
+interpolation search (307f200) : seed % count, redrawn once (seed + 1) when equal to the previous; scales
+multiply; seed = int(r(seed) * seed + 65535); s += interval. Kept when |p - view +0x30|^2 <= Fade^2 and the
+bounding sphere (model +0xe0, radius +0xec * max scale) is in the frustum (2c6e280). Transform 3x3 =
+M * BasisFromDirection(dir, (0,1,0)) (8a2460), M rows (sxy c, sxy s, 0), (m sxy -s, m sxy c, 0), (0, 0, m sz)
+with (s, c) = SinCos(roll); translation p. Instance 0x140 B set up by 2b19ac0(inst, model, transform),
+copying the tube's dissolve +0xad, +0x96, +0xa0, colours +0xf0/+0xf6; +0x9e = max(0, int(Fade - 2.5)).
+
+Port: `BuildRopeKnots` in port/webmesh/spline_tube.cpp (no frustum cull), checked in spline_tube_oracle
+against the exe's 2b4a4c0 on the same random ropes (20000 cases, 664349 knots bit-exact).

@@ -1,5 +1,6 @@
 // msm2::assets against the install in ~/Games/MSM2: extracted bytes equal assets/msm2lib's extraction (FNV-1a 64 of
 // its output), and the web line's material and texture parse to the values in docs/re/webline-render.md.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -67,6 +68,24 @@ int main() {
   Check(t.width == 1024 && t.height == 512 && t.mips == 7 && t.dxgiFormat == 80 && t.data.size() == 349504, "height texture");
   Texture n = LoadTexture(a, m.slots[2].texture);
   Check(n.width == 1024 && n.height == 512 && n.mips == 7 && n.dxgiFormat == 83 && n.data.size() == 699008, "detail normal texture");
+
+  Model knot = LoadModel(a, "visualeffects/hero/web_line/web_line_rings/web_line_components/web_line_rings_01/"
+                            "webline_knots_ring/webline_knot1_ring/webline_knot1_ring.model");
+  Check(knot.materials.size() == 1 &&
+            knot.materials[0] == "material/visualeffects/global/equipment/gbl_webline_spline_core/webline_knot_rings.material",
+        "knot material");
+  Check(knot.meshes.size() == 1 && knot.meshes[0].verts.size() == 2140 * 16 && knot.meshes[0].idx.size() == 9126 &&
+            knot.meshes[0].positionScale == 1.0f / 4096.0f &&
+            *std::max_element(knot.meshes[0].idx.begin(), knot.meshes[0].idx.end()) == 2139,
+        "knot LOD 0 mesh");
+  Model cone = LoadModel(a, "characters/prop/prop_web_cone/prop_web_cone_spread_reduced.model");
+  Check(cone.materials.size() == 3 && cone.meshes.size() == 3, "cone LOD 0 meshes");
+  const uint32_t coneVerts[3] = {12937, 2390, 11675}, coneIdx[3] = {38988, 12306, 42459}, coneMat[3] = {2, 1, 0};
+  for (int i = 0; i < 3 && cone.meshes.size() == 3; ++i)
+    Check(cone.meshes[i].verts.size() == 16 * coneVerts[i] && cone.meshes[i].idx.size() == coneIdx[i] &&
+              cone.meshes[i].material == coneMat[i] &&
+              *std::max_element(cone.meshes[i].idx.begin(), cone.meshes[i].idx.end()) == coneVerts[i] - 1,
+          "cone mesh");
 
   std::printf("%s\n", failures ? "FAIL" : "PASS");
   return failures ? 1 : 0;

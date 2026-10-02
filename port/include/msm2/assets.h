@@ -68,4 +68,18 @@ struct Material {
 };
 Material LoadMaterial(const Archives& a, std::string_view path);
 
+// A .model's LOD 0 meshes. Vertices are 16 bytes in the spline tube's format (webmesh_tube.h) with position =
+// i16 * positionScale; idx is a triangle list.
+struct ModelMesh {
+  float positionScale;
+  uint32_t material;
+  std::vector<uint8_t> verts;
+  std::vector<uint16_t> idx;
+};
+struct Model {
+  std::vector<std::string> materials;
+  std::vector<ModelMesh> meshes;
+};
+Model LoadModel(const Archives& a, std::string_view path);
+
 }  // namespace msm2::assets
