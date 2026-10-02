@@ -3,6 +3,7 @@
 // shape test does not see (GTA's dummy traffic has no collision; a box is wrong for rays where the shape test works:
 // a flatbed's box is cab-high over the bed).
 #pragma once
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,9 @@ public:
     bool ray(Vec3 a, Vec3 b, RayHit& hit) override;
     // GTA's synchronous probe is a line: the map part ignores the radius; vehicle boxes are grown by it.
     bool sweep(Vec3 a, Vec3 b, float radius, RayHit& hit) override;
+    // No GTA query answers these (gta-host: tse::CollisionWorld over collision.tsc in the DLL); nothing calls them yet.
+    bool capsuleCast(Vec3, Vec3, float, Vec3, RayHit&) override { std::abort(); }
+    void overlap(Vec3, float, std::vector<RayHit>&) override { std::abort(); }
     Mat4 entityTransform(int entity) override;
     void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out) override;
 

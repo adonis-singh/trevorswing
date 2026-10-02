@@ -111,6 +111,8 @@ struct RecWorld final : msm2host::World {
   }
   bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return issue(a, b, 0.0f, false, hit); }
   bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override { return issue(a, b, r, true, hit); }
+  bool capsuleCast(msm2host::Vec3, msm2host::Vec3, float, msm2host::Vec3, msm2host::RayHit&) override { std::abort(); }
+  void overlap(msm2host::Vec3, float, std::vector<msm2host::RayHit>&) override { std::abort(); }
   void gather(Vec3, float, std::vector<msm2host::Volume>&) override { std::abort(); }
   Mat4 entityTransform(int) override { std::abort(); }
   void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override { std::abort(); }

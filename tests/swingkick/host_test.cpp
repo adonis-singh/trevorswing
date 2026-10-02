@@ -150,6 +150,8 @@ struct RecWorld final : msm2host::World {
     h.pos = s.pos;
     return s.hit;
   }
+  bool capsuleCast(msm2host::Vec3, msm2host::Vec3, float, msm2host::Vec3, msm2host::RayHit&) override { std::abort(); }
+  void overlap(msm2host::Vec3, float, std::vector<msm2host::RayHit>&) override { std::abort(); }
 };
 
 }  // namespace

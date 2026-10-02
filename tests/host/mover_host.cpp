@@ -37,6 +37,8 @@ struct RecordedGround final : msm2host::World {
     void gather(Vec3, float, std::vector<msm2host::Volume>&) override { std::abort(); }
     bool ray(Vec3, Vec3, msm2host::RayHit& hit) override { return answer(hit); }
     bool sweep(Vec3, Vec3, float, msm2host::RayHit& hit) override { return answer(hit); }
+    bool capsuleCast(msm2host::Vec3, msm2host::Vec3, float, msm2host::Vec3, msm2host::RayHit&) override { std::abort(); }
+    void overlap(msm2host::Vec3, float, std::vector<msm2host::RayHit>&) override { std::abort(); }
     msm2::Mat4 entityTransform(int) override { std::abort(); }
     void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override { std::abort(); }
     bool answer(msm2host::RayHit& hit) {

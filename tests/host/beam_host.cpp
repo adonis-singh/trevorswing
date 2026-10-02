@@ -75,6 +75,8 @@ struct SideGround final : msm2host::World {
     hit.dist = t * dist(a, b);
     return true;
   }
+  bool capsuleCast(msm2host::Vec3, msm2host::Vec3, float, msm2host::Vec3, msm2host::RayHit&) override { std::abort(); }
+  void overlap(msm2host::Vec3, float, std::vector<msm2host::RayHit>&) override { std::abort(); }
   Mat4 entityTransform(int) override { return msm2::BasisFromDirPos({}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f}); }
   void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override {}
 };

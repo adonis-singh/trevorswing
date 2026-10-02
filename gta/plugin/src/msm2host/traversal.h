@@ -106,6 +106,13 @@ public:
     virtual bool ray(Vec3 a, Vec3 b, RayHit& hit) = 0;
     // Nearest hit of a sphere of `radius` swept from a to b (map collision, ped ignored, and vehicle boxes).
     virtual bool sweep(Vec3 a, Vec3 b, float radius, RayHit& hit) = 0;
+    // First contact of the capsule (axis a-b, radius) moved along `move` (map collision and objects, ped ignored):
+    // dist the distance moved to it, pos the obstacle's point, normal from it toward the capsule. A capsule touching
+    // at the start and moving away does not hit.
+    virtual bool capsuleCast(Vec3 a, Vec3 b, float radius, Vec3 move, RayHit& hit) = 0;
+    // Every obstacle closer than radius to c: dist the distance to its surface, pos its closest point, normal from
+    // it toward c.
+    virtual void overlap(Vec3 c, float radius, std::vector<RayHit>& out) = 0;
     // World transform of a vehicle volume's entity this frame (static volumes do not move).
     virtual Mat4 entityTransform(int entity) = 0;
     // Volumes whose bounding sphere (center, radius) touches the sphere (c, r), static ones in file order, then

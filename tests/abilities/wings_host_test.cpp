@@ -117,6 +117,8 @@ struct RecWorld final : msm2host::World {
     hit = {r.pos, r.normal, 0.0f, 0, false};
     return true;
   }
+  bool capsuleCast(msm2host::Vec3, msm2host::Vec3, float, msm2host::Vec3, msm2host::RayHit&) override { std::abort(); }
+  void overlap(msm2host::Vec3, float, std::vector<msm2host::RayHit>&) override { std::abort(); }
 };
 
 // The WingsHost side answered from the recorded call being replayed.

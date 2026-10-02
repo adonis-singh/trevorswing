@@ -33,6 +33,8 @@ struct Slab final : World {
     }
     return false;
   }
+  bool capsuleCast(msm2host::Vec3, msm2host::Vec3, float, msm2host::Vec3, msm2host::RayHit&) override { std::abort(); }
+  void overlap(msm2host::Vec3, float, std::vector<msm2host::RayHit>&) override { std::abort(); }
 };
 
 }  // namespace

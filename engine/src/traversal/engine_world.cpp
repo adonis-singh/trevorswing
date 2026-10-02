@@ -17,6 +17,16 @@ Vec3 gta(msm2host::Vec3 m) {
 }
 msm2host::Vec3 msm2(Vec3 g) { return msm2host::toMsm2({g.x, g.y, g.z}); }
 
+// GtaWorld reports the entity for object hits (GTA instantiates props as objects) and 0 for map buildings.
+msm2host::RayHit hostHit(const CollisionHit& h, float dist) {
+    msm2host::RayHit r{};
+    r.pos = msm2(h.pos);
+    r.normal = msm2(h.normal);
+    r.dist = dist;
+    r.entity = h.entity >= 0 ? h.entity + 1 : 0;
+    return r;
+}
+
 }  // namespace
 
 EngineWorld::EngineWorld(const CollisionWorld& collision, const std::string& tsvolPath) : collision_(collision) {
@@ -36,13 +46,21 @@ bool EngineWorld::rayGta(Vec3 a, Vec3 b, CollisionHit& hit) const { return colli
 bool EngineWorld::ray(msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit) {
     CollisionHit h;
     if (!rayGta(gta(a), gta(b), h)) return false;
-    hit.pos = msm2(h.pos);
-    hit.normal = msm2(h.normal);
-    hit.dist = h.t * msm2host::length(b - a);
-    // GtaWorld reports the entity for object hits (GTA instantiates props as objects) and 0 for map buildings.
-    hit.entity = h.entity >= 0 ? h.entity + 1 : 0;
-    hit.vehicle = false;
+    hit = hostHit(h, h.t * msm2host::length(b - a));
     return true;
+}
+
+bool EngineWorld::capsuleCast(msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move, msm2host::RayHit& hit) {
+    CollisionHit h;
+    if (!collision_.capsule(gta(a), gta(b), radius, gta(move), kProbe, h)) return false;
+    hit = hostHit(h, h.t * msm2host::length(move));
+    return true;
+}
+
+void EngineWorld::overlap(msm2host::Vec3 c, float radius, std::vector<msm2host::RayHit>& out) {
+    collision_.overlap(gta(c), radius, kProbe, contacts_);
+    out.clear();
+    for (const CollisionHit& h : contacts_) out.push_back(hostHit(h, h.t));
 }
 
 msm2host::Mat4 EngineWorld::entityTransform(int entity) {

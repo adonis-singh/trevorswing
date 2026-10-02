@@ -48,6 +48,8 @@ struct RecWorld final : msm2host::World {
   void gather(Vec3, float, std::vector<msm2host::Volume>&) override { std::abort(); }
   Mat4 entityTransform(int) override { std::abort(); }
   bool sweep(Vec3 a, Vec3 b, float, RayHit& hit) override { return ray(a, b, hit); }
+  bool capsuleCast(msm2host::Vec3, msm2host::Vec3, float, msm2host::Vec3, msm2host::RayHit&) override { std::abort(); }
+  void overlap(msm2host::Vec3, float, std::vector<msm2host::RayHit>&) override { std::abort(); }
   bool ray(Vec3 a, Vec3 b, RayHit& hit) override {
     rays.push_back({a.x, a.y, a.z, b.x, b.y, b.z});
     const uint32_t h = seg_hash(a, b);

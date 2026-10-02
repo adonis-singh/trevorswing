@@ -37,6 +37,8 @@ struct Traffic final : msm2host::World {
     }
     bool ray(Vec3, Vec3, msm2host::RayHit&) override { __builtin_trap(); }
     bool sweep(Vec3, Vec3, float, msm2host::RayHit&) override { __builtin_trap(); }
+    bool capsuleCast(msm2host::Vec3, msm2host::Vec3, float, msm2host::Vec3, msm2host::RayHit&) override { std::abort(); }
+    void overlap(msm2host::Vec3, float, std::vector<msm2host::RayHit>&) override { std::abort(); }
     Mat4 entityTransform(int entity) override { return at(entity == kHandle ? frame : frame + 100); }
     void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override { __builtin_trap(); }
 };

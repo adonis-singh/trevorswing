@@ -19,6 +19,8 @@ public:
     bool ray(msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit) override;
     // Map LOS segment, radius ignored (as GtaWorld's map part) until the engine has a sphere sweep.
     bool sweep(msm2host::Vec3 a, msm2host::Vec3 b, float, msm2host::RayHit& hit) override { return ray(a, b, hit); }
+    bool capsuleCast(msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move, msm2host::RayHit& hit) override;
+    void overlap(msm2host::Vec3 c, float radius, std::vector<msm2host::RayHit>& out) override;
     msm2host::Mat4 entityTransform(int entity) override;
     void spheres(msm2host::Vec3 c, float r, std::vector<const tsvol::Record*>& out) override;
 
@@ -29,6 +31,7 @@ private:
     const CollisionWorld& collision_;
     msm2host::VolumeIndex volumes_;
     std::vector<const tsvol::Record*> found_;
+    std::vector<CollisionHit> contacts_;
 };
 
 }  // namespace tse

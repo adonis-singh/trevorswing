@@ -69,6 +69,8 @@ struct PlaneWorld final : msm2host::World {
   void gather(Vec3, float, std::vector<msm2host::Volume>&) override {}
   bool ray(Vec3 a, Vec3 b, msm2host::RayHit& h) override { return hit(a, b, h); }
   bool sweep(Vec3 a, Vec3 b, float, msm2host::RayHit& h) override { return hit(a, b, h); }
+  bool capsuleCast(msm2host::Vec3, msm2host::Vec3, float, msm2host::Vec3, msm2host::RayHit&) override { std::abort(); }
+  void overlap(msm2host::Vec3, float, std::vector<msm2host::RayHit>&) override { std::abort(); }
   msm2::Mat4 entityTransform(int) override { throw std::logic_error("no entities"); }
   void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override {}
 };

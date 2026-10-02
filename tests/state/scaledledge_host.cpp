@@ -162,6 +162,8 @@ struct ClearWorld final : msm2host::World {
   void gather(Vec3, float, std::vector<msm2host::Volume>&) override {}
   bool ray(Vec3, Vec3, msm2host::RayHit&) override { return false; }
   bool sweep(Vec3, Vec3, float, msm2host::RayHit&) override { return false; }
+  bool capsuleCast(msm2host::Vec3, msm2host::Vec3, float, msm2host::Vec3, msm2host::RayHit&) override { std::abort(); }
+  void overlap(msm2host::Vec3, float, std::vector<msm2host::RayHit>&) override { std::abort(); }
   Mat4 entityTransform(int) override { throw std::logic_error("no entities"); }
   void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override {}
 };
