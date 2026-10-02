@@ -8,9 +8,9 @@
   per GTA frame; A also presses GTA's INPUT_JUMP while GTA drives the ped; event `padscript_start frame=` is the GTA
   frame of row 0.
 - `gta/harness/sbs_spot.py sbs/<cfg>.json`: matches the recording's hero path on the GTA heightmap, prints `spot`.
-- `gta/harness/sbs_host.py run` (in session.py): camera calibration from the opening turn rows, then the rows before
-  the first RT played once to measure GTA's on-foot travel up to the first host frame; Trevor starts (MSM2 travel -
-  GTA travel) along the heading so both heroes are level at the hand-over. `render`: frames synced on the script
+- `gta/harness/sbs_host.py run` (in session.py): camera calibration from the opening turn rows; Trevor starts on
+  the spot and the plugin holds him there (swing_enter_jump freezes the ped up to the takeoff row, 73652f8e); the run
+  fails if Peter or Trevor moves > 1 cm before the hand-over. `render`: frames synced on the script
   frame, GTA display latency from the camera turn's phase-correlation shift (76-87 ms), refuses a capture with
   dropped frames; panels state, speed (both from position differences: the log's vx/vy/vz is the host's command,
   which GTA does not carry out), camera distance, host graph class/X/Lean. `engine` is the other agent's tse_game side.
@@ -59,10 +59,14 @@
 - Seeded start: Trevor is placed facing the seed's forward (start_facing, atan2(-fx, -fz)), so the takeoff frame
   has no heading step. Seeded roof takeoffs: GTA's roof edge pulls the camera in a few rows before Peter's (geometry,
   camera-port 72792a86); configs document it as the split.
-- State (17:30): READY posted 17:15 for peter_swing_launch and peter_fall_rt140 (sbs-20261002-164322). Open:
-  peter_jump_zips (velocity in zip 1, zip-port's hand fix), rt140_perch (place-linked drift at 222, gta-host),
-  peter_wallrun_up (171902: states match to 141, then the host stays on the taller GTA wall; split 91),
-  peter_wallrun_side (first run), crawl sbs when perch-issue sends the perch-crawl1 config.
+- Spot search rejects (sbs_spot engine_paths): abort, class, wall, perch, bearing, wall_gap (launch-port). The
+  heightmap's perch check takes only LedgePaths of Peter's target kind, 0.5 m from their ends (b1a9e06a; kind 2 is
+  4.9 of GTA's 127 km). `data/scratch/sidebyside/cfg_states.py <cfg> [rows]` plays tse_game at a config's own spot.
+- State (19:40): READY 175741 (launch, rt140) stands for rt140 only; the launch spot perches on a path end (kind 3)
+  and a new search runs (spot_launch.log). sbs-190509 rt140 (first take with the hold): GTA attached to a roof-height
+  anchor, tse_game to Peter's; rerun after gta-host's standing-tracker fix 61ceb43e (queued, watch_hold.log). Open:
+  peter_jump_zips (zip-port 70037687 merged, rerun), wallrun_up (anim-blend's InitAnim seed 54ced0b5, rerun),
+  wallrun_side (launch-port's search), rt140_perch (gta-host), crawl (perch-issue's crawl4 take).
 
 ## 2026-10-01 01:40 — Pipeline
 
