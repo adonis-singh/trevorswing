@@ -633,10 +633,10 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   rays) runs in every crawl state's frame between the corner hunter's two phases; ported's moverFrame skips its
   own step during WallCrawl. Crawl Enter sets +0x154 bit 2, so the ground record takes the actor's row 1:
   HostMover::ActorBody answers the hero pose's row 1, scale 1.
-- The crawl shape always overlaps the crawled face (0.75 radius from 0.3 m off it). The box test's capsule cast
-  skips boxes the capsule overlaps at the start; with sampled spheres the outer ones hit the face and held the hero
-  0.33 m off it through WallRunToWallCrawl, then popped 0.29 m in one frame. The engine's CollisionWorld::capsule
-  (castPrim) returns a t = 0 hit for an overlapping capsule moving in: to check in tse_game (crawl stalls against
-  the face when the move has a component into it).
+- The crawl shape always overlaps the crawled face (0.75 radius from 0.3 m off it). The box test's capsule cast now
+  follows CollisionWorld::capsule: an overlapping capsule hits at 0 only while it moves into the box. A first
+  version that swept 5 spheres and skipped only the spheres starting inside hit the face with the outer ones and
+  held the hero 0.33 m off it through WallRunToWallCrawl (then a 0.29 m pop into Move). With the engine's rule the
+  hand-over is on the face and ToWallRun's exit ends 0.40 m off the face (the root motion alone ended 0.08 m in).
 - wallcrawl_host (now with mover.cpp/surface.cpp, hero_mover.tmv as 4th argument, box world capsuleCast/overlap):
   40 checks, 0 mismatches. mover_host 985,302 checks, the 3 one-ulp +0x110 mismatches it had before this change.
