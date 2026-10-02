@@ -2122,6 +2122,9 @@ private:
             case MountNext::PointLaunch:
                 launchEnter();
                 return;
+            case MountNext::Down:
+                downEnter(true);
+                return;
             case MountNext::None: break;
         }
         throw std::runtime_error("sprint mount left for a state the host does not run");
@@ -2211,6 +2214,7 @@ private:
                 switch (ledgeNext_) {
                     case LedgeNext::WallRun: wallRunEnter(false); return;
                     case LedgeNext::Mount: sprintMountEnter(); return;
+                    case LedgeNext::Down: downEnter(true); return;
                     case LedgeNext::None: break;
                 }
                 break;
@@ -2232,8 +2236,11 @@ private:
             o->ledgeNext_ = LedgeNext::Mount;
             return true;
         }
-        // STAND-IN: TransitionJumpDownFromLedge is not hosted in Ported.
-        bool jumpDown(const st::JumpDownParams&) override { return false; }
+        bool jumpDown(const st::JumpDownParams& p) override {
+            if (!o->jumpDownFromLedge(p)) return false;
+            o->ledgeNext_ = LedgeNext::Down;
+            return true;
+        }
     };
 
     void ledgeVaultFrame() {
@@ -2296,6 +2303,21 @@ private:
 
     // ---- ledge drop: TransitionJumpDownFromLedge 0x1113f00's requests (HostPivotDismount, AirDriver::enterDismount)
 
+    // STAND-IN: no combat component (cache +0x78), clearance probe (cache +0x288) or [cache+0x128] +0x68 lock in the
+    // host. The request type ids are unread by the pivot and dismount hosts.
+    st::JumpDownWorld jumpDownWorld() {
+        return {false, false, true, 0, dropoff_.state().aheadDist, airTun_->stickMin, now_, 0, 0};
+    }
+    // TM +0x320; a request sets downNext_ for downEnter(). The dive off a high drop is a ground jump request.
+    bool jumpDownFromLedge(const st::JumpDownParams& p) {
+        if (!st::TransitionJumpDownFromLedge(tm(), p, jumpDownWorld(), freeRunLaunchEnv_)) return false;
+        if (groundJumpReq_) {
+            groundJumpReq_ = false;
+            downNext_ = DownNext::DiveOff;
+        }
+        return true;
+    }
+
     // inStep: false in enter(), whose step() runs the frame's motion.
     void downEnter(bool inStep) {
         const DownNext next = downNext_;
@@ -2305,9 +2327,13 @@ private:
             pivotEntry_ = !inStep;
             return;
         }
-        if (next != DownNext::Dismount) throw std::logic_error("ledge drop entry without a request");
         air_.stateChanged(now_);
-        air_.enterDismount(dismountReq_, airFrame(), lock_);
+        if (next == DownNext::Dismount)
+            air_.enterDismount(dismountReq_, airFrame(), lock_);
+        else if (next == DownNext::DiveOff)
+            air_.enterJumpData(groundJump_.type, groundJump_, airFrame());
+        else
+            throw std::logic_error("ledge drop entry without a request");
         move_ = Move::Jump;
         zip_.stateChanged(ZipState::Jump);
         if (inStep) airMotion();
@@ -2352,11 +2378,7 @@ private:
             src.release = 2;
         }
         void freeRunEnter() override { o->freeRun_.state().perched = 1; }
-        bool jumpDown(const st::JumpDownParams& p) override {
-            const st::JumpDownWorld w{false, false, true, 0, o->dropoff_.state().aheadDist, o->airTun_->stickMin,
-                                      o->now_, 0, 0};
-            return st::TransitionJumpDownFromLedge(o->tm(), p, w, o->freeRunLaunchEnv_);
-        }
+        bool jumpDown(const st::JumpDownParams& p) override { return o->jumpDownFromLedge(p); }
     };
 
     // No markup components in LS: the vault needs the mount's b = 0, which no hosted caller passes.
@@ -2406,6 +2428,11 @@ private:
             o->groundJumpReq_ = false;
             if (!taken) return false;
             o->mountNext_ = MountNext::Jump;
+            return true;
+        }
+        bool jumpDown(const st::JumpDownParams& p) override {
+            if (!o->jumpDownFromLedge(p)) return false;
+            o->mountNext_ = MountNext::Down;
             return true;
         }
         // HeroStateJumpLand lands in the ground states, which are GTA's.
@@ -3294,10 +3321,7 @@ private:
     // ---- free-run launch off the ground: TM vf102 0x1114d00 (vf98 0x1113b30, vf100 0x1113f00)
 
     bool groundFreeRunCheck() {
-        // STAND-IN: no combat component (cache +0x78), clearance probe (cache +0x288) or [cache+0x128] +0x68 lock in
-        // the host. The request type ids are unread: both requests decline below.
-        const st::JumpDownWorld w{false, false, true, 0, dropoff_.state().aheadDist, airTun_->stickMin, now_, 0, 0};
-        return st::TransitionGroundFreeRun(tm(), false, w, freeRunLaunchEnv_);
+        return st::TransitionGroundFreeRun(tm(), false, jumpDownWorld(), freeRunLaunchEnv_);
     }
 
     struct FreeRunLaunchEnvImpl final : st::FreeRunLaunchEnv {
@@ -3655,7 +3679,7 @@ private:
     SprintMountHostImpl sprintMountHost_;
     SprintMountCameraImpl sprintMountCam_;
     st::SprintMountRequest sprintMountReq_{};  // the mount's last SprintMount request
-    enum class DownNext { None, Pivot, Dismount };  // the state TransitionJumpDownFromLedge requested
+    enum class DownNext { None, Pivot, Dismount, DiveOff };  // the state TransitionJumpDownFromLedge requested
     DownNext downNext_ = DownNext::None;
     st::PivotDismountRequest pivotReq_{};
     st::FallData dismountReq_{};
@@ -3663,7 +3687,7 @@ private:
     bool pivotEntry_ = false;  // the pivot was entered from the ground this frame: step() runs its motion only
     HostPivotDismount::Motion pivotEntryMotion_{};
     PivotDismountHostImpl pivotHost_;
-    enum class MountNext { None, Ground, Fall, Jump, Mount, PointLaunch };  // the exit SprintMount's CheckTransitions took
+    enum class MountNext { None, Ground, Fall, Jump, Mount, PointLaunch, Down };  // the exit SprintMount's CheckTransitions took
     MountNext mountNext_ = MountNext::None;
     Vec3 mountFallVel_{};
     HostBeam beam_;
@@ -3684,7 +3708,7 @@ private:
     enum class VaultNext { None, GroundJump, Ground };  // the exit LedgeVault's CheckTransitions took
     VaultNext vaultNext_ = VaultNext::None;
     ScaledLedgeExitsImpl scaledLedgeExits_;
-    enum class LedgeNext { None, WallRun, Mount };  // the ScaledLedgeExits call that took ScaledAnimToLedge's exit
+    enum class LedgeNext { None, WallRun, Mount, Down };  // the ScaledLedgeExits call that took ScaledAnimToLedge's exit
     LedgeNext ledgeNext_ = LedgeNext::None;
 };
 

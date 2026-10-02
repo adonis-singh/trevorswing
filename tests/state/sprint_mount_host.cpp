@@ -163,6 +163,7 @@ struct Exits final : msm2host::SprintMountHost {
   bool move(uint32_t, uint32_t) override { taken = "Run"; return true; }
   bool fall(const Vec3&, bool) override { taken = "Fall"; return true; }
   bool jump(uint8_t, uint32_t, const Vec3&, const st::SwingJumpData*) override { taken = "Jump"; return true; }
+  bool jumpDown(const st::JumpDownParams&) override { taken = "JumpDown"; return true; }
   bool jumpLand(uint32_t, float, float) override { taken = "JumpLand"; return true; }
   bool ledgeVault(uint32_t, float, uint8_t, const Vec3*) override { taken = "LedgeVault"; return true; }
   msm2host::HostMount* mount = nullptr;

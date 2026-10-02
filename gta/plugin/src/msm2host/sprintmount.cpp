@@ -354,8 +354,9 @@ struct HostSprintMount::Impl {
         bool Tm6e8() override { return false; }
         bool Tm70(uint32_t type, uint32_t anim) override { return m.h->move(type, anim); }
         bool TmB0(const Vec3& v, bool a) override { return m.h->fall(v, a); }
-        // STAND-IN: TransitionJumpDownFromLedge (+0x320) is not hosted.
-        bool Tm320(const Vec3&, float, bool, bool) override { return false; }
+        bool Tm320(const Vec3& dir, float dist, bool b19, bool b1a) override {
+            return m.h->jumpDown({0, dir, 0, dist, 0, b19, b1a, 0});
+        }
         bool RequestJumpLand(uint32_t anim, float var, float speed) override { return m.h->jumpLand(anim, var, speed); }
         bool RequestVault(uint32_t anim, float f, uint8_t bits, const Vec3* dir) override {
             return m.h->ledgeVault(anim, f, bits, dir);

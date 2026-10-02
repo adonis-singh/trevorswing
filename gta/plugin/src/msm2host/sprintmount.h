@@ -85,6 +85,8 @@ public:
     virtual bool fall(const Vec3& vel, bool a) = 0;
     // TM +0x2a8 (a, b, &dir, jd, 0.2): the jump off the ledge.
     virtual bool jump(uint8_t a, uint32_t b, const Vec3& dir, const msm2::state::SwingJumpData* jd) = 0;
+    // TM +0x320 TransitionJumpDownFromLedge 0x1113f00(&p): the drop off the ledge.
+    virtual bool jumpDown(const msm2::state::JumpDownParams& p) = 0;
     // RequestTransition HeroStateJumpLand 0xb246af0 (data 0x12e5f60: +0x48 anim, +0x4c var, +0x50 speed).
     virtual bool jumpLand(uint32_t anim, float var, float speed) = 0;
     // RequestTransition HeroStateLedgeVault 0xb24ba40 (data 0x133d560: +0x30 anim, +0x34 f, +0x38 bits, +0x24 dir).
