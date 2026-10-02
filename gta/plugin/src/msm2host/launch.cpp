@@ -604,7 +604,11 @@ struct HostLaunch::Impl {
             a.Complete = false;
             L::WarpInit(m.p.Warp, a, warp);
         }
-        void TrackerLedge() override {}  // no tracker ledge reference on LS (the hero never stands on a LedgePath)
+        void TrackerLedge() override {
+            lg::Entry e{};
+            lg::SetRef(e, m.p.TargetHandle, m.p.LedgeT, 0, nullptr, m.ledges);
+            m.host->TrackerLedge(e);
+        }
         void GraphFlag() override { m.graph.SetVarInt(0x65df552d, 0); }  // 0x28ceaf0 bool variable
         void HeroF32780() override { unreachable("BendableLine"); }
         void ObjSetFlag(uint32_t, bool) override {}  // STAND-IN: no listener

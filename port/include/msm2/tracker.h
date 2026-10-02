@@ -4,13 +4,17 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "msm2/ledge.h"
 #include "msm2/math.h"
 
 namespace msm2::tracker {
 
 // Overlay of the tracker's 0x780 bytes (as TraversalTracker in swing_layout.h, which holds the swing parameters).
 struct Tracker {
-  uint8_t pad_0[0x130];
+  uint8_t pad_0[0x54];
+  ledge::Entry standLedge;  // +0x54 the hero's standing ledge, written only by SetLedge (the LedgePath states, StartFlying)
+  double standTime;         // +0x98 game time (0xc10e6e0) of the last SetLedge
+  uint8_t pad_a0[0x90];
   int32_t fallMode;      // +0x130 written only by SetFallMode (ctor 0xf2c980: -1), read by JumpState 0xf2fcd0
   int32_t fallArg;       // +0x134
   uint8_t fallFlip;      // +0x138
@@ -40,7 +44,8 @@ struct Tracker {
   uint8_t flags770;      // +0x770 bit 0
   uint8_t pad_771[0xf];
 };
-static_assert(sizeof(Tracker) == 0x780 && offsetof(Tracker, fallMode) == 0x130 && offsetof(Tracker, momentum) == 0x338 &&
+static_assert(sizeof(Tracker) == 0x780 && offsetof(Tracker, standLedge) == 0x54 && offsetof(Tracker, standTime) == 0x98 &&
+              offsetof(Tracker, fallMode) == 0x130 && offsetof(Tracker, momentum) == 0x338 &&
               offsetof(Tracker, blend3bc) == 0x3bc && offsetof(Tracker, blendMin) == 0x3c8 &&
               offsetof(Tracker, fall3e8) == 0x3e8 && offsetof(Tracker, flags76c) == 0x76c &&
               offsetof(Tracker, flags770) == 0x770 && offsetof(Tracker, pendingMode) == 0x13c &&
@@ -92,6 +97,11 @@ class TrackerHost {
   virtual float BonusSum(uint32_t off) = 0;
 };
 
+// 0xf32d30(trk, &ref).
+inline void SetLedge(Tracker& t, const ledge::Entry& ref, double now) {
+  t.standLedge = ref;
+  t.standTime = now;
+}
 inline int32_t JumpState(const Tracker& t) { return t.fallMode; }
 // 0xf2fcb0 and 0xf2fcc0 read only the low byte.
 inline uint8_t FallArg(const Tracker& t) { return static_cast<uint8_t>(t.fallArg); }

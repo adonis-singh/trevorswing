@@ -221,10 +221,12 @@ struct HostPerch::Impl {
             std::memcpy(raw, &e, sizeof e);
             return moved;
         }
-        lg::Entry StandingLedge() override { return lg::Entry{}; }   // the hero never stands on a LedgePath
-        bool OnLedge(const L::PerchRecord&, uint64_t handle) override {
-            if (handle != 0) unreachable("standing LedgePath");
-            return false;
+        lg::Entry StandingLedge() override { return m.f->standing; }
+        bool OnLedge(const L::PerchRecord& r, uint64_t handle) override {
+            lg::Entry e;
+            std::memcpy(&e, r.LedgeData, sizeof e);
+            SnapQ w(m);
+            return L::ReachesWalking(e, 0x81, handle, 4.0f, true, nullptr, w);
         }
         bool HeroBounds(Vec3* scale, float* radius) override {
             *scale = m.f->heroScale;

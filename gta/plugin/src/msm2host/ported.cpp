@@ -295,6 +295,9 @@ public:
         std::memcpy(drv_, tun_->drv, sizeof drv_);
         std::memcpy(proc_, tun_->proc, sizeof proc_);
         std::memcpy(counters_, tun_->counters, sizeof counters_);
+        // The snapshot's standing ledge is an MSM2 entity; the tracker constructor 0xf2c980 starts with none.
+        tracker().standLedge = {};
+        tracker().standTime = 0.0;
         xfp_ = &xf_;
         d().actor = &xfp_;
         d().cache = nullptr;
@@ -1491,7 +1494,8 @@ private:
     PerchFrame perchFrameIn(const Mat4& moved) const {
         const auto* view = reinterpret_cast<const msm2::launch::TargetingView*>(
             reinterpret_cast<const uint8_t*>(&zip_.targeting()) + 0x14);
-        return {view, xyz(moved.r[3]), vel_, {1, 1, 1}, 0.22f, dt_, frame_};
+        return {view, xyz(moved.r[3]), vel_, {1, 1, 1}, 0.22f, dt_, frame_,
+                reinterpret_cast<const msm2::tracker::Tracker*>(tun_->trk)->standLedge};
     }
 
     struct LaunchHostImpl final : LaunchHost, msm2::launch::GateQ {
@@ -1560,6 +1564,7 @@ private:
             o->tun_->trk[0x76e] &= 0xef;
         }
         void TrackerExit() override { o->tun_->trk[0x13a] = 1; }  // 0xf2f430(tracker)
+        void TrackerLedge(const msm2::ledge::Entry& ref) override { msm2::tracker::SetLedge(o->tracker(), ref, o->now_); }
         void AbilityLock(bool on) override {
             if (on)
                 o->lockAdd(0x25);

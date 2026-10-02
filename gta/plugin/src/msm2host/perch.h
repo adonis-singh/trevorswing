@@ -41,6 +41,7 @@ struct PerchFrame {
     float heroRadius;                         // hero transform +0x4c (post filter)
     float dt;                                 // frame dt (the targeting's +0x18 time scale is applied here)
     uint32_t frame;                           // frame counter 0xc10e708
+    msm2::ledge::Entry standing{};            // tracker +0x54, the standing ledge (post filter on the ground)
 };
 
 class HostPerch {
