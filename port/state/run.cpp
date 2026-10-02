@@ -1125,4 +1125,20 @@ void RunPhaseB(RunDriver& d, const RunPhaseBIn& in, RunPhaseBEnv& env) {
   if (env.TimeSinceMessage() > in.updateInterval || d.f1e8 != d.f1ec || d.f154) RunSendUpdate(d, env);
 }
 
+void RunRefresh(RunDriver& d, mover::MoverStandard& m, const RunFrameIn& in, RunFrameEnv& env) {
+  RunSpeeds sp;
+  RunInput(d, sp, 0.0f, m, env);
+  RunStick(d, 0.0f, sp, {in.actorXf, in.stickMin, in.walkBand, in.frameDt}, env);
+  RunSpeed(d, 0.0f, sp, in.stickMin, env);
+  RunPhaseStep(d, env);
+}
+
+void RunSyncProc(const RunDriver& d, RunProc& p) {
+  p.clip = d.f1e8;
+  p.direction = d.direction;
+  p.gait = d.gait;
+  p.sprinting = d.sprint;
+  p.motion = d.dir;
+}
+
 }  // namespace msm2::state

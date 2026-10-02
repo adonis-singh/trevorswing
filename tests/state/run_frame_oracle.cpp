@@ -275,6 +275,13 @@ MSABI void s_write(void*, uint64_t idx, const void* src, uint32_t size) {
   std::memcpy(c.msg[idx], src, size);
   c.msgSet[idx] = true;
 }
+MSABI bool s_read(void*, uint64_t idx, void* dst, uint64_t size) {
+  if (idx >= 13 || size != kSizes[idx] || !c.msgSet[idx]) std::abort();
+  std::memcpy(dst, c.msg[idx], size);
+  return true;
+}
+RunProc* g_proc = nullptr;
+MSABI RunProc* s_proc(void* drv) { return drv == c.drv ? g_proc : (std::abort(), nullptr); }
 MSABI void s_send(void*, void*) {
   for (bool b : c.msgSet)
     if (!b) std::abort();
@@ -598,6 +605,10 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x107cfe0, (const void*)&s_steerCfg<1>);
   o.exe.patch_jump(0x107ccc0, (const void*)&s_steerCfg<2>);
   auto o_frame = o.fn<MSABI void (*)(void*, float)>(0x1308910);
+  auto o_refresh = o.fn<MSABI void (*)(void*)>(0x1304100);
+  auto o_sync = o.fn<MSABI void (*)(void*)>(0x1304160);
+  o.exe.patch_jump(0x35051c0, (const void*)&s_read);
+  o.exe.patch_jump(0x119f3f0, (const void*)&s_proc);
   float& stickMinGlobal = o.exe.ref<float>(0x99c1820);
   float& walkBandGlobal = o.exe.ref<float>(0x99e8174);
   double& frameDtGlobal = o.exe.ref<double>(0xc10e6e8);
@@ -848,17 +859,36 @@ int main(int argc, char** argv) {
     walkBandGlobal = walkBand, frameDtGlobal = frameDt;
     std::memcpy(moverP, moverE, sizeof moverP);
 
+    enum Mode { kFrame, kRefresh, kSync } mode;
+    const int m10 = int(r.next() % 10);
+    mode = m10 < 7 ? kFrame : m10 < 9 ? kRefresh : kSync;
+    alignas(16) RunProc procE, procP;
+    for (size_t j = 0; j < sizeof procE; ++j) reinterpret_cast<uint8_t*>(&procE)[j] = uint8_t(r.next());
+    procP = procE;
+
     alignas(16) RunDriver e = d;
     c.drv = reinterpret_cast<uint8_t*>(&e);
+    g_proc = &procE;
     stickMinGlobal = c.stickMin;
-    o_frame(&e, dt);
+    switch (mode) {
+      case kFrame: o_frame(&e, dt); break;
+      case kRefresh: o_refresh(&e); break;
+      case kSync: o_sync(&e); break;
+    }
 
     Env env(d, *reinterpret_cast<mover::MoverStandard*>(moverP));
     env.effect = hasEffect;
     const RunFrameIn in{hasXf ? xf : nullptr, c1c0, graph + 0x5b0, *reinterpret_cast<const float*>(graph + 0x54c),
                         c.stickMin, walkBand, frameDt, {points, avoidCount, tuning, {slow[0], slow[1]}},
                         hasTm ? g_tmB8 + 0x800 : nullptr};
-    RunFrame(d, dt, *reinterpret_cast<mover::MoverStandard*>(moverP), in, env);
+    auto& mover = *reinterpret_cast<mover::MoverStandard*>(moverP);
+    switch (mode) {
+      case kFrame: RunFrame(d, dt, mover, in, env); break;
+      case kRefresh: RunRefresh(d, mover, in, env); break;
+      case kSync: RunSyncProc(d, procP); break;
+    }
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&procP), sizeof procP},
+               {reinterpret_cast<const uint8_t*>(&procE), sizeof procE}, "processor", i);
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&d), sizeof d}, {reinterpret_cast<const uint8_t*>(&e), sizeof e},
                "driver", i);
     k.eq_bytes({moverP, sizeof moverP}, {moverE, sizeof moverE}, "mover", i);

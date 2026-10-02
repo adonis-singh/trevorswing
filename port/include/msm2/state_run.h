@@ -677,6 +677,11 @@ void RunProcEvent(uint32_t layer, RunProcEnv& env);
 
 // RunLocal phase A 0x1308910(driver, dt): one Run frame up to the Action message, the momentum and the timers.
 void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn& in, RunFrameEnv& env);
+// Driver vf25 0x1304100: RunInput (vf20), RunStick, RunSpeed and RunPhaseStep (vf 0x110) with dt 0.
+void RunRefresh(RunDriver& d, mover::MoverStandard& m, const RunFrameIn& in, RunFrameEnv& env);
+// Driver vf26 0x1304160: the processor takes the driver's clip, direction, gait, sprint and direction (0x13021a0 on
+// a local Action message; its AnimRateScale member is written but not read).
+void RunSyncProc(const RunDriver& d, RunProc& p);
 
 // RunLocal vf22 0x13030c0(driver, &out, &dir, -, -, speed, target, dt): this frame's motion (Action member Motion).
 Vec3 RunMotion(RunDriver& d, const Vec3& dir, float speed, float target, float dt, const mover::MoverStandard& m,
