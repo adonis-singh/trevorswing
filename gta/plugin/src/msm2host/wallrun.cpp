@@ -14,6 +14,7 @@
 #include "msm2/animgraph.h"
 #include "msm2/wallrun_idle.h"
 #include "ported.h"
+#include "swing_anim_graph.h"
 #include "wallrun_animentry.h"
 #include "wallrun_animto.h"
 #include "wallrun_cornerhook.h"
@@ -32,6 +33,7 @@ using msm2::WallRunMove;
 namespace {
 
 constexpr uint32_t kJump = 0xd69724b0;
+constexpr uint32_t kStartWebLine = 0xc2b52c3b, kStopWebLine = 0x430d2232;
 constexpr uint32_t kRollButton = 0x5f911068;  // 0x1138710 / 0x1136bc0
 
 [[noreturn]] void unreachable(const char* what) {
@@ -151,6 +153,9 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     alignas(16) wr::WallRunJumpRemote jp{};
     bool on = false;
     bool jumping = false;
+    // HeroStateWallRunJump's effects [cache+0x2e8] are web lines: handle = variant (the hand) + 1.
+    WebLine jumpLines[2]{};
+    bool jumpEvents = false, jumpEventsLive = false;
     double enterTime = 0;
     // This call's frame and host.
     const WallRunFrame* f = nullptr;
@@ -676,7 +681,12 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     }
     float AnimLength() override { return graph.LayerDuration(0); }
     void SetAnimRate(float rate) override { graph.SetRate(rate, 0); }
-    void RegisterEvents() override {}  // STAND-IN: no anim graph events, so JumpEvent never runs
+    void RegisterEvents() override { jumpEvents = true; }
+    void deliverJumpEvents() {
+        for (const ag::Graph::Event& e : anim.events())
+            if (e.ev->type == kStartWebLine || e.ev->type == kStopWebLine)
+                wr::JumpEvent(jp, e.ev->type, WebLineHandOf(*e.ev));
+    }
     void Move(const Vec3& disp, const Vec3& forward) override { MoverMove(disp, forward); }
     float Dt() override { return f->dt; }
     float LandOffset() override {
@@ -690,13 +700,20 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         predictor.predict(*pw.world, predMover, a);
         r = predictor.result();
     }
-    bool HasEffects() override { return false; }
-    void StopEffect(uint32_t*) override { unreachable("landing effect"); }
-    void StartEffect(uint32_t*, uint8_t) override { unreachable("landing effect"); }
-    void PlaceEffect(uint32_t, uint32_t, const Vec3&) override { unreachable("landing effect"); }
+    bool HasEffects() override { return true; }
+    void StopEffect(uint32_t* h) override {
+        if (*h) jumpLines[*h - 1] = {};
+        *h = 0;
+    }
+    void StartEffect(uint32_t* h, uint8_t variant) override {
+        *h = uint32_t(variant) + 1;
+        jumpLines[variant] = {};
+    }
+    void PlaceEffect(uint32_t h, uint32_t, const Vec3& p) override { jumpLines[h - 1] = {true, p}; }
 
     void enterJump() {
         jumping = true;
+        jumpEvents = jumpEventsLive = false;
         enterTime = f->now;
         syncProbe();
         jd = t->jumpDrv;
@@ -709,6 +726,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         wr::JumpOnExit(*this);
         wr::JumpProcExit(jp, *this);
         jumping = false;
+        jumpEvents = jumpEventsLive = false;
     }
 
     // HeroStateWallRunToLedge: the calls of its processor, driver and entry. Ledge entities are the LS LedgePaths
@@ -1002,6 +1020,8 @@ void HostWallRun::reset() {
     m.mover = m.t->mover;
     m.on = false;
     m.jumping = false;
+    m.jumpLines[0] = m.jumpLines[1] = {};
+    m.jumpEvents = m.jumpEventsLive = false;
     m.toLedge = false;
     // No recording enters HeroStateWallRunIdle: its driver and processor bases (to +0x1d8 / +0x184) are the jump's,
     // which share the layout, and its own fields start at zero (the driver keeps stick_time across entries; its
@@ -1327,8 +1347,11 @@ HostWallRun::Motion HostWallRun::motion(const WallRunFrame& f, WallRunHost& h) {
         m.topMount.motion(m);
     else if (m.idle)
         wr::IdleUpdate(m.idl.d, f.dt, m.idl);
-    else if (m.jumping)
+    else if (m.jumping) {
+        if (m.jumpEventsLive) m.deliverJumpEvents();
+        m.jumpEventsLive = m.jumpEvents;
         wr::JumpUpdate(m.jd, f.dt, m);
+    }
     else
         wr::Motion(m.d, m.wprobe, m.mover, m.Configs(m.d.cfg_sel0, m.d.cfg_sel1), f.dt, m);
     // No message (Motion with the exit flag +0x228 set, the jump with batch flag 2 or without 1): MoverStandard_Move
@@ -1460,6 +1483,7 @@ WebLine HostWallRun::line(int hand) const {
     if (m.animTo.active()) return m.animTo.line(hand);
     if (m.leap.active()) return m.leap.line(hand);
     if (m.rangedEntry.active()) return m.rangedEntry.line(hand);
+    if (m.jumping) return m.jumpLines[hand];
     return {};
 }
 bool HostWallRun::topMount() const { return m_->topMount.active(); }

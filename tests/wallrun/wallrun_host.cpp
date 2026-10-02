@@ -743,10 +743,17 @@ int main(int argc, char** argv) {
               "wall run %d, exit frame %d, top y %.2f, falls %d, jumps %d, locks %d\n",
               c.startFrame, c.jumpFrame, c.jumpEnd, c.jumpY0, c.jumpY1, c.jumpFar, int(c.reentered), c.exitFrame,
               c.topY, u.falls, u.jumps, u.locks);
+  std::printf("wall run jump lines: left %d frames end (%.2f, %.2f, %.2f), right %d frames end (%.2f, %.2f, %.2f)\n",
+              c.lineFrames[0], c.lineEnd[0].x, c.lineEnd[0].y, c.lineEnd[0].z, c.lineFrames[1], c.lineEnd[1].x,
+              c.lineEnd[1].y, c.lineEnd[1].z);
   k.eq_u32(c.jumpFrame >= 0, 1, "A low on the face enters HeroStateWallRunJump", 0);
   k.eq_u32(c.jumpEnd > c.jumpFrame && c.reentered, 1, "the jump lands back in the wall run", 0);
   k.eq_u32(c.jumpY1 > c.jumpY0 + 3.0f, 1, "the jump goes up the face", 0);
   k.eq_u32(c.jumpFar, 0, "the jump stays at the face", 0);
+  k.eq_u32(c.lineFrames[0] > 0 && c.lineFrames[1] > 0 && c.lineFrames[0] < c.jumpEnd - c.jumpFrame &&
+               c.lineFrames[1] < c.jumpEnd - c.jumpFrame && std::fabs(c.lineEnd[0].y - c.jumpY1) < 1.5f &&
+               std::fabs(c.lineEnd[1].y - c.jumpY1) < 1.5f,
+           1, "the jump clip's StartWebLineEvents shoot both hands' lines at the predicted landing", 0);
   k.eq_u32(u.falls, 0, "no fall", 0);
   k.eq_u32(u.locks, 0, "ability lock released (wall run jump)", 0);
 

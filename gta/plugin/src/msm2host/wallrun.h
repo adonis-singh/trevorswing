@@ -48,8 +48,7 @@
 // +0xa0/+0xa8 1/0; the SSM byte +0xe38 0; the wall entity has no transform (the wall frame is the identity). Not
 // MSM2 here (each marked STAND-IN in wallrun.cpp): the steering assistant pull (its +0x364 is 0), the event
 // WallRunOnEvent 0xd6f66c29 (not posted), the in-phase test 0x3673dc0 (false), the HeroMoverManager velocity (zero),
-// the camera, sounds and the ability lock bookkeeping beyond WallRunHost::lock; in the jump the MSM2 mover attach,
-// the anim events and landing effects (none fire); in ToLedge the mover attach, the
+// the camera, sounds and the ability lock bookkeeping beyond WallRunHost::lock; in the jump the MSM2 mover attach; in ToLedge the mover attach, the
 // HeroMoverManager feet, the camera hint and the probe's basis (inactive); in Idle the same and the mover's first
 // bytes (the jump's base, zeros). The exits to states the host does not run (ledge, vault, anim to vaultable, wall run anim entry, corner sling, lane jumps, launch, vent, tunnel,
 // swim, run, fall react, yank) decline.
@@ -273,7 +272,7 @@ public:
     bool cornerSling() const;    // in HeroStateWallRunCornerSling
     bool topMount() const;       // in HeroStateWallRunTopMount
     bool rangedEntry() const;    // in HeroStateWallRunRangedEntry
-    WebLine line(int hand) const;  // the sub-state's web line from hand 0 (left) / 1 (right): corners, AnimTo, Leap, RangedEntry
+    WebLine line(int hand) const;  // the sub-state's web line from hand 0 (left) / 1 (right): corners, AnimTo, Leap, RangedEntry, the jump
     const msm2::WallRunMove& driver() const;
     const msm2::wallrun::WallRunJumpLocal& jumpDriver() const;
     const HostWallHunter& hunter() const;
