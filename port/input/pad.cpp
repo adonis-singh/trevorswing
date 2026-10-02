@@ -206,6 +206,23 @@ bool PressedIn(const History& h, const DtRing& dt, const float p[3]) {
   }
 }
 
+bool ReleasedIn(const History& h, const DtRing& dt, const float p[3]) {
+  const float thr = fabs_bits(p[0]);
+  Cursor c(h, dt, p);
+  if (c.start > 0.0f) c.advance();
+  if (c.done()) return false;
+  float newer = fabs_bits(c.value);
+  bool found = false;
+  for (;;) {
+    const bool clear = !(c.state & 1);
+    c.advance();
+    if (c.done()) return found;
+    const float v = fabs_bits(c.value);
+    if (clear && v > thr && !(newer > thr)) found = true;
+    newer = v;
+  }
+}
+
 void MoveStick(int16_t lx, int16_t ly, float* x, float* y) {
   float sx, sy;
   XInputStick(Stick::Left, lx, ly, true, true, 7849, &sx, &sy);
@@ -251,6 +268,11 @@ bool Track::heldAbove(const float p[3]) const {
 bool Track::pressedIn(const float p[3]) const {
   History h{value_, prev_, &ring_};
   return PressedIn(h, dt_, p);
+}
+
+bool Track::releasedIn(const float p[3]) const {
+  History h{value_, prev_, &ring_};
+  return ReleasedIn(h, dt_, p);
 }
 
 }  // namespace msm2::input

@@ -1,8 +1,9 @@
 // Oracle test of 0x29decf0 (an action's bound sources held above a threshold over a time window; the free-run
 // mount 0x1113130 asks it for kSprint with (0, 0.4, 0, 0.2, 0.2)) and 0x29deee0 (a press inside the window; the
-// sprint mount driver asks it with (0, window, 0, 0.2, 0.2)): the original machine code (Spider-Man2.exe at
+// sprint mount driver asks it with (0, window, 0, 0.2, 0.2)) and 0x29df0e0 (a release inside the window; the ground
+// jump asks it for kJump with (0, 0.05, 0, 0.2, 0.2) while charged): the original machine code (Spider-Man2.exe at
 // 0x140000000) with a stand-in input context (vf0 hands out the sources, +0x2e0 the frame-dt ring) against
-// msm2::input::HeldAbove and PressedIn per source on the same random histories, rings and parameters.
+// msm2::input::HeldAbove, PressedIn and ReleasedIn per source on the same random histories, rings and parameters.
 //
 //   input_held_oracle [cases]
 #include <asm/prctl.h>
@@ -115,11 +116,12 @@ int main(int argc, char** argv) {
   using Fn = MSABI bool (*)(void*, const void*, const float*);
   const Fn origHeld = (Fn)RVA(0x29decf0);
   const Fn origPressed = (Fn)RVA(0x29deee0);
+  const Fn origReleased = (Fn)RVA(0x29df0e0);
   const void* vt[1] = {(const void*)&s_sources};
   static Ctx ctx;
   ctx.vt = vt;
   Rng r(1);
-  uint64_t checked = 0, failed = 0, held = 0, pressed = 0, multi = 0;
+  uint64_t checked = 0, failed = 0, held = 0, pressed = 0, released = 0, multi = 0;
   std::vector<float> dts;
   std::vector<std::vector<float>> portRings(kMaxSources);
   for (long n = 0; n < cases; n++) {
@@ -171,8 +173,9 @@ int main(int argc, char** argv) {
       std::memcpy(gs.b + 0x18, &ringAddr, 8);
     }
     float p[5];
-    switch (r.below(4)) {
+    switch (r.below(5)) {
       case 0: p[0] = 0.0f, p[1] = 0.4f, p[2] = 0.0f; break;  // the mount's
+      case 4: p[0] = 0.0f, p[1] = 0.05f, p[2] = 0.0f; break;  // the ground jump's
       case 1: p[0] = r.uni(-1.0f, 1.0f), p[1] = r.uni(0.0f, 1.5f), p[2] = 0.0f; break;
       case 2: p[0] = r.uni(0.0f, 0.5f), p[1] = r.chance(30) ? 0.0f : r.uni(0.0f, 1.0f), p[2] = r.uni(0.0f, 0.6f); break;
       default: p[0] = 0.0f, p[1] = r.uni(0.0f, 0.2f), p[2] = r.chance(50) ? 0.0f : r.uni(-0.1f, 0.1f); break;
@@ -180,16 +183,22 @@ int main(int argc, char** argv) {
     p[3] = 0.2f, p[4] = 0.2f;
     g_case.binding = &dts;
     const DtRing dr{ctx.dtSize, ctx.dtHead, dts.data()};
-    bool wantHeld = false, wantPressed = false;
+    bool wantHeld = false, wantPressed = false, wantReleased = false;
     for (int s = 0; s < g_case.sources; s++) {
       wantHeld = wantHeld || HeldAbove(hs[s], dr, p);
       wantPressed = wantPressed || PressedIn(hs[s], dr, p);
+      wantReleased = wantReleased || ReleasedIn(hs[s], dr, p);
     }
     const bool gotHeld = origHeld(&ctx, g_case.binding, p);
     const bool gotPressed = origPressed(&ctx, g_case.binding, p);
-    checked += 2;
+    const bool gotReleased = origReleased(&ctx, g_case.binding, p);
+    checked += 3;
     held += gotHeld;
     pressed += gotPressed;
+    released += gotReleased;
+    if (gotReleased != wantReleased && failed++ < 10)
+      std::fprintf(stderr, "case %ld released: exe %d port %d (sources %d, p %a %a %a)\n", n, gotReleased,
+                   wantReleased, g_case.sources, p[0], p[1], p[2]);
     if (gotHeld != wantHeld && failed++ < 10)
       std::fprintf(stderr, "case %ld held: exe %d port %d (sources %d, p %a %a %a)\n", n, gotHeld, wantHeld,
                    g_case.sources, p[0], p[1], p[2]);
@@ -197,8 +206,9 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "case %ld pressed: exe %d port %d (sources %d, p %a %a %a)\n", n, gotPressed, wantPressed,
                    g_case.sources, p[0], p[1], p[2]);
   }
-  std::printf("%llu cases (%llu held, %llu pressed, %llu with several sources)\n", (unsigned long long)(checked / 2),
-              (unsigned long long)held, (unsigned long long)pressed, (unsigned long long)multi);
+  std::printf("%llu cases (%llu held, %llu pressed, %llu released, %llu with several sources)\n",
+              (unsigned long long)(checked / 3), (unsigned long long)held, (unsigned long long)pressed,
+              (unsigned long long)released, (unsigned long long)multi);
   std::printf("input_held_oracle: %llu checks, %llu mismatches -> %s\n", (unsigned long long)checked,
               (unsigned long long)failed, failed ? "FAIL" : "PASS");
   return failed ? 1 : 0;

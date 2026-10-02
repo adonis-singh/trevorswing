@@ -57,6 +57,9 @@ bool HeldAbove(const History& h, const DtRing& dt, const float p[3]);
 // 0x29deee0 per source (the action is pressed when any bound source is): walking the same window from the newest
 // entry back, an entry at or below |p[0]| with state bit 0 clear right after a newer one above it.
 bool PressedIn(const History& h, const DtRing& dt, const float p[3]);
+// 0x29df0e0 per source: walking the same window, an entry above |p[0]| right before a newer one at or below it whose
+// state bit 0 is clear (a release).
+bool ReleasedIn(const History& h, const DtRing& dt, const float p[3]);
 
 // The move stick as the game's input table holds it (sides 0 and 2): XInputStick with the device
 // settings every recording shows (dead zone and rescale on, radius 7849), x negated, then ShapeStick.
@@ -83,6 +86,7 @@ class Track {
   float read(float window) const;      // the source's value in Input_Axis
   bool heldAbove(const float p[3]) const;  // the source in 0x29decf0
   bool pressedIn(const float p[3]) const;  // the source in 0x29deee0 (states 0)
+  bool releasedIn(const float p[3]) const;  // the source in 0x29df0e0 (states 0)
   int32_t frames() const { return ring_.count; }
 
  private:
