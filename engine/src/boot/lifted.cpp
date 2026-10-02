@@ -35,6 +35,8 @@ uint64_t stackTop() { return reinterpret_cast<uint64_t>(gStack) + sizeof gStack 
 uint64_t mainThreadStackTop() {
     return reinterpret_cast<uint64_t>(gMainThreadStack) + sizeof gMainThreadStack - 0x8000 + 8;
 }
+// the main thread's return address slot in its game loop, below the frames of its startup, which stay live
+uint64_t gGameLoopRsp = 0;
 // the main thread's TLS block: a new thread's copy of .tls, +0x638 set by the TLS callback's thread attach
 alignas(16) uint8_t gMainThreadTls[sizeof gTlsBlock];
 
@@ -65,17 +67,22 @@ void boot(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHo
     const host::Thread mainThread = host::threads()[0];
     startTls(gMainThreadTls);
     simd::setcsr(kThreadStartMxcsr);
-    liftedCall(mainThreadStackTop(), mainThread.parameter, liftCode(mainThread.start));
+    try {
+        liftedCall(mainThreadStackTop(), mainThread.parameter, liftCode(mainThread.start));
+        fatal("boot: GTA's main thread ended before its game loop");
+    } catch (const host::GameLoop& loop) {
+        gGameLoopRsp = loop.rsp - 8;
+    }
     // GTA's thread wrapper 0x138660 turns on flush-to-zero (0x1c47840) on the main thread, which the engine's game
     // loop is
     if (simd::getcsr() != kGtaMxcsr) fatal("boot: GTA's startup left MXCSR " + std::to_string(simd::getcsr()));
-    liftedGameInit(mainThreadStackTop(), nullptr);
-    liftedPhysicsInit(mainThreadStackTop());
+    liftedGameInit(gGameLoopRsp, nullptr);
+    liftedPhysicsInit(gGameLoopRsp);
     host::finish();
 }
 
 uint32_t addFixedObject(uint64_t simulator, uint64_t inst) {
-    return f10460e0::liftedAddFixedObject(mainThreadStackTop(), reinterpret_cast<const void*>(simulator),
+    return f10460e0::liftedAddFixedObject(gGameLoopRsp, reinterpret_cast<const void*>(simulator),
                                           reinterpret_cast<const void*>(inst));
 }
 

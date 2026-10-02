@@ -132,12 +132,13 @@ host=(
   --site '1ef23fb=@1f119c0' --site '1ed32f6=@1f118c0'
 )
 # WinMain 0x1970 runs up to its main thread's start (0x12c930 at 0x1af6 creates it), that thread (GTA's thread
-# wrapper 0x138660, whose address 0x138370 passes to CreateThread, with the routine 0x1940) up to the game loop 0x1f90
-# (at 0x1003f0, after the startup 0xff7c0) and the wrapper up to the routine's return (0x13871e, before the thread's
-# teardown), 0x509bf0 up to the cut: it returns after the game config load (0x1554d0 at 0x509ec8)
+# wrapper 0x138660, whose address 0x138370 passes to CreateThread, with the routine 0x1940) up to its game loop: the
+# first call of the app's frame 0x1f90 (0x1003f3, after the startup 0xff7c0) unwinds to boot() (hostGameLoop); what
+# follows the loop and the routine (0x1003f8, 0x13871e: shutdown, the thread's teardown) is not lifted. 0x509bf0 runs
+# up to the cut: it returns after the game config load (0x1554d0 at 0x509ec8)
 entries=(
-  --entry '1970=liftedWinMain=rcx:ptr->void' --stop 1afb --taken 1970 --taken 12c930 --stop 1003f0
-  --taken 138370 --stop 13871e
+  --entry '1970=liftedWinMain=rcx:ptr->void' --stop 1afb --taken 1970 --taken 12c930
+  --site '1003f3=hostGameLoop(g[4]);' --stop 1003f8 --taken 138370 --stop 13871e
   --entry '509bf0=liftedGameInit=rcx:ptr->void' --stop 509ecd
   --entry '107f1b0=liftedAddFixedObject=rcx:ptr,rdx:ptr->eax'
 )

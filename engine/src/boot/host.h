@@ -21,6 +21,12 @@ struct Thread {
     uint64_t start, parameter;
 };
 const std::vector<Thread>& threads();
+// GTA's main thread entering its game loop, which the engine runs: thrown with the thread's rsp at the call of the
+// app's frame (lift_boot.sh)
+struct GameLoop {
+    uint64_t rsp;
+};
+[[noreturn]] void hostGameLoop(uint64_t rsp);
 
 uint64_t hostCounter();
 uint64_t hostFrequency();

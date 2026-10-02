@@ -37,31 +37,68 @@ uint64_t hostFrequency() { return gFrequency; }
 // timeGetTime counts from Windows' start, so it is never 0 (0x145ad0 waits for a nonzero value to seed its random)
 constexpr uint32_t kUptimeMs = 3600000;
 uint32_t hostTimeGetTime() { return kUptimeMs + static_cast<uint32_t>(gTimer->counter() * 1000 / gFrequency); }
-// cpuid: the recording machine's answers (AMD Ryzen 9 9950X3D; Wine passes the instruction through), captured on it
-// for the basic and extended leaves GTA reads; leaf 7 subleaf 0 only
+// cpuid: the recording machine's answers (AMD Ryzen 9 9950X3D; Wine passes the instruction through), captured on its
+// logical processor 8 (APIC id 0x10, which leaves 1, 0x8000001e and 0x80000026 report) for the leaves GTA reads. A
+// leaf with subleaves only for the subleaf GTA passes: 0x119d00 walks every extended leaf with the ECX the previous
+// cpuid left ("cAMD")
+constexpr uint32_t kAnySubleaf = ~0u;
 struct CpuidLeaf {
-    uint32_t leaf, a, b, c, d;
+    uint32_t leaf, subleaf, a, b, c, d;
 };
 constexpr CpuidLeaf kCpuid[] = {
-    {0, 0x10, 0x68747541, 0x444d4163, 0x69746e65},
-    {1, 0xb40f40, 0x10200800, 0x7ed8320b, 0x178bfbff},
-    {7, 0x1, 0xf1bf97ab, 0x19405fde, 0x10000110},
-    {0x80000000, 0x80000028, 0x68747541, 0x444d4163, 0x69746e65},
-    {0x80000001, 0xb40f40, 0, 0x75c237ff, 0x2fd3fbff},
-    {0x80000002, 0x20444d41, 0x657a7952, 0x2039206e, 0x30353939},
-    {0x80000003, 0x20443358, 0x432d3631, 0x2065726f, 0x636f7250},
-    {0x80000004, 0x6f737365, 0x20202072, 0x20202020, 0x202020},
-    {0x80000005, 0xff60ff40, 0xff60ff40, 0x300c0140, 0x20080140},
+    {0, kAnySubleaf, 0x10, 0x68747541, 0x444d4163, 0x69746e65},
+    {1, kAnySubleaf, 0xb40f40, 0x10200800, 0x7ed8320b, 0x178bfbff},
+    {7, 0, 0x1, 0xf1bf97ab, 0x19405fde, 0x10000110},
+    {0x80000000, kAnySubleaf, 0x80000028, 0x68747541, 0x444d4163, 0x69746e65},
+    {0x80000001, kAnySubleaf, 0xb40f40, 0, 0x75c237ff, 0x2fd3fbff},
+    {0x80000002, kAnySubleaf, 0x20444d41, 0x657a7952, 0x2039206e, 0x30353939},
+    {0x80000003, kAnySubleaf, 0x20443358, 0x432d3631, 0x2065726f, 0x636f7250},
+    {0x80000004, kAnySubleaf, 0x6f737365, 0x20202072, 0x20202020, 0x202020},
+    {0x80000005, kAnySubleaf, 0xff60ff40, 0xff60ff40, 0x300c0140, 0x20080140},
+    {0x80000006, kAnySubleaf, 0x40802040, 0x60804040, 0x4008140, 0x2009140},
+    {0x80000007, kAnySubleaf, 0, 0x3b, 0, 0x6799},
+    {0x80000008, kAnySubleaf, 0x3030, 0x791ef257, 0x501f, 0x10000},
+    {0x80000009, kAnySubleaf, 0, 0, 0, 0},
+    {0x8000000a, kAnySubleaf, 0x1, 0x8000, 0, 0xfebfbdff},
+    {0x8000000b, kAnySubleaf, 0, 0, 0, 0},
+    {0x8000000c, kAnySubleaf, 0, 0, 0, 0},
+    {0x8000000d, kAnySubleaf, 0, 0, 0, 0},
+    {0x8000000e, kAnySubleaf, 0, 0, 0, 0},
+    {0x8000000f, kAnySubleaf, 0, 0, 0, 0},
+    {0x80000010, kAnySubleaf, 0, 0, 0, 0},
+    {0x80000011, kAnySubleaf, 0, 0, 0, 0},
+    {0x80000012, kAnySubleaf, 0, 0, 0, 0},
+    {0x80000013, kAnySubleaf, 0, 0, 0, 0},
+    {0x80000014, kAnySubleaf, 0, 0, 0, 0},
+    {0x80000015, kAnySubleaf, 0, 0, 0, 0},
+    {0x80000016, kAnySubleaf, 0, 0, 0, 0},
+    {0x80000017, kAnySubleaf, 0, 0, 0, 0},
+    {0x80000018, kAnySubleaf, 0, 0, 0, 0},
+    {0x80000019, kAnySubleaf, 0xf060f040, 0x40200000, 0, 0},
+    {0x8000001a, kAnySubleaf, 0xa, 0, 0, 0},
+    {0x8000001b, kAnySubleaf, 0x81bff, 0, 0, 0},
+    {0x8000001c, kAnySubleaf, 0, 0, 0, 0},
+    {0x8000001d, 0x444d4163, 0, 0, 0, 0},
+    {0x8000001e, kAnySubleaf, 0x10, 0x108, 0, 0},
+    {0x8000001f, kAnySubleaf, 0x1, 0xb3, 0, 0},
+    {0x80000020, 0x444d4163, 0, 0, 0, 0},
+    {0x80000021, kAnySubleaf, 0x593fffcf, 0x80382, 0, 0},
+    {0x80000022, kAnySubleaf, 0x7, 0x84106, 0x3, 0},
+    {0x80000023, kAnySubleaf, 0, 0, 0, 0},
+    {0x80000024, kAnySubleaf, 0, 0, 0, 0},
+    {0x80000025, kAnySubleaf, 0, 0, 0, 0},
+    {0x80000026, 0x444d4163, 0, 0, 0x63, 0x10},
+    {0x80000027, kAnySubleaf, 0x3, 0, 0, 0},
+    {0x80000028, kAnySubleaf, 0, 0, 0, 0},
 };
 void cpuid(uint64_t* g) {
     const uint32_t leaf = static_cast<uint32_t>(g[0]), sub = static_cast<uint32_t>(g[1]);
-    if (leaf == 7 && sub != 0) fatal("boot: cpuid leaf 7 subleaf " + std::to_string(sub));
     for (const CpuidLeaf& l : kCpuid)
-        if (l.leaf == leaf) {
+        if (l.leaf == leaf && (l.subleaf == kAnySubleaf || l.subleaf == sub)) {
             g[0] = l.a, g[3] = l.b, g[1] = l.c, g[2] = l.d;
             return;
         }
-    fatal("boot: cpuid leaf " + std::to_string(leaf));
+    fatal("boot: cpuid leaf " + std::to_string(leaf) + " subleaf " + std::to_string(sub));
 }
 // rdtsc: GTA's protection times stretches of its own code with it. A 3 GHz count over the same uptime that also
 // advances kTscPerRead per read, as consecutive reads on one thread do
@@ -175,6 +212,7 @@ uint64_t hostCreateThread(uint64_t start, uint64_t parameter, uint64_t rsp) {
     return hostHandle();
 }
 const std::vector<Thread>& threads() { return gThreads; }
+void hostGameLoop(uint64_t rsp) { throw GameLoop{rsp}; }
 
 // SYSTEM_INFO of one processor (the engine runs GTA's code on one thread)
 void hostSystemInfo(uint64_t p) {
