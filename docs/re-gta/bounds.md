@@ -85,6 +85,33 @@ instance's matrix (rotation as the CMloInstanceDef stores it, not inverted), whe
 buildings' exterior collision. The importer places the interior .ybns of every MLO instance in the region at the
 instance (flag `BoundInterior`); which interiors GTA activates, and when, is not taken from the game yet.
 
+## Entity matrices
+
+`fn_fec600(entity, CEntityDef, archetype)` (a vtable slot of the entity classes) builds the matrix an entity and
+its physics instance use, from the definition's rotation q as stored (`+0x30` xyzw), position `+0x20`, scales
+`+0x40`/`+0x44`:
+
+- archetype animated (`+0x50` bit 1, set exactly for ytyp flag 0x200, and a clip dictionary: the component `+0x58`
+  has u16 `+0x20` != -1): the rotation of the conjugate (-x, -y, -z, w);
+- otherwise, |x| > 0.05 or |y| > 0.05, or CEntityDef flag 1 with x or y nonzero: the same;
+- otherwise upright: heading h = `acosf(w) * (z < 0 ? 2 : -2)` (0 when w = 1), axes (cos h, sin h, 0),
+  (-sin h, cos h, 0), (0, 0, 1).
+
+Against the level instances of the four 10-02 12:11 dumps (1,763 matched to entities by position): 1,427 upright,
+336 full; with CodeWalker's inverted orientation the 1,427 agree within 1e-3 rad. `entityMatrix` implements this.
+Example: the palm `prop_palm_fan_03_c` at canals#258 (q 0.016, 0.031, 0.068) stands upright in GTA; the full
+rotation put its trunk 0.7 m off at 10 m height.
+
+## Archetype bound flags
+
+`fn_132e3e0` (CBaseModelInfo vf 20, the archetype's physics set-up) gives the phArchetype its type and include
+flags (`+0x28`/`+0x2c`): dynamic archetypes (`+0x50` bit 4) `0x2000` / `0x7f33ec4` (`0x7f33ec0` when `+0x52` bit 3);
+otherwise model types 1 and 2 (`+0x9d` & 0x1f) with a non-composite bound `0x3e` / `0x7f3be40`; then when
+`(+0x50 >> 26) & 0x1f` is 11 or 13 `0x80000` / `0x5f33ec4`. For a dynamic archetype with a composite bound the
+per-child flags (`+0x90`, 8 bytes each) follow: all set to the archetype's when `+0x50` bit 19, else each child's
+type ORed with the archetype's and its include replaced (bits 0x210000 cleared for children of type 0x10). Not read
+in full yet; the engine's untyped-prop rule (physics.h `untypedProp`) approximates it.
+
 ## Verification
 
 `tse_bound_place_oracle`: the file's pages at the addresses GTA had them at in a memory dump
