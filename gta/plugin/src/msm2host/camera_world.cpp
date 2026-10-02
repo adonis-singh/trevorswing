@@ -47,6 +47,7 @@ void saveCameraTuning(const CameraTuning& t, const std::string& path) {
 GtaCameraWorld::GtaCameraWorld(const CameraTuning& t, uint64_t image, CameraQueries& world)
     : t_(t), defaultCfg_(image + t.default_rva), query_(t.line, world) {
     upChecks_.world = &world;
+    upChecks_.hero = &h_;
     blend_.gain = t.blend_gain;
     blend_.damp = t.blend_damp;
     blend_.speed = t.blend_speed;
@@ -205,7 +206,7 @@ void GtaCameraWorld::controller(const cam::FollowController& c, bool, cam::Follo
 
 bool GtaCameraWorld::UpChecks::upHit(uint32_t probe, const msm2::Vec3& a, const msm2::Vec3& b, msm2::Vec3& hit) {
     msm2::Vec3 from, to;
-    if (pending && probe == handle) {
+    if (pending && probe == handle && hero->frame == issueFrame + 1) {
         pending = false;
         cam::Mode2_UpCheckSegment(this->a, this->b, from, to);
     } else {
@@ -217,6 +218,7 @@ bool GtaCameraWorld::UpChecks::upHit(uint32_t probe, const msm2::Vec3& a, const 
 uint32_t GtaCameraWorld::UpChecks::upIssue(const msm2::Vec3& a, const msm2::Vec3& b) {
     this->a = a;
     this->b = b;
+    issueFrame = hero->frame;
     pending = true;
     return ++handle;
 }

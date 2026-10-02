@@ -247,10 +247,15 @@ public:
     msm2::Vec3 cameraSurfacePoint(const msm2::Vec3& p) override { return p; }
 
 private:
-    // Mode 2's up-check queries on the world's rays. A query is done by the next update that reads it.
+    // Mode 2's up-check queries on the world's rays. A query is live and done in the frame after its issue.
+    // STAND-IN for the collision pool's slot lifetime (0x2beead0 compares the handle's issue frame with its slot):
+    // the test set reads a query 1 frame after its issue from the query (150 reads) and 633 frames after from a
+    // new ray (swing_kick 6062); no read falls in between.
     struct UpChecks final : cam::Mode2Calls {
         CameraQueries* world;
+        const CameraHero* hero;
         uint32_t handle = 0;
+        uint32_t issueFrame = 0;
         bool pending = false;
         msm2::Vec3 a{}, b{};
         bool upHit(uint32_t probe, const msm2::Vec3& a, const msm2::Vec3& b, msm2::Vec3& hit) override;
