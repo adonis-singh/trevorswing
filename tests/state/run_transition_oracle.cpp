@@ -1,8 +1,10 @@
-// Oracle test of Run's exits (port/state/run.cpp): RunCheckTransitions vf 0xe0 0x1304730 and RunSendUpdate 0x1307c20,
-// from Spider-Man2.exe. The transition manager's slots (0x330, 0x5c8, 0x6e8, 0x6f0, 0x2a0, 0x88, 0x68) and 0x113b4e0,
-// State_TimeInPhase / TimeInState, the actor transform 0x3967b0, the look offsets ([cache+0x118] vf 0x58 / 0x50) and
-// the message calls (0x3536d00, 0x3678d40, 0x3678cb0, members 0x3093b20 / 0x3505730, send 0x3678e20) are stubs;
-// 0x1135fd0, 0x1134ec0, driver vf 0xf0 / 0xf8 and 0x3133b60 run as they are.
+// Oracle test of Run's exits and phase B (port/state/run.cpp): RunCheckTransitions vf 0xe0 0x1304730, RunSendUpdate
+// 0x1307c20 and RunPhaseB 0x130a1d0, from Spider-Man2.exe. The transition manager's slots (0x330, 0x5c8, 0x6e8, 0x6f0,
+// 0x2a0, 0x88, 0x68) and 0x113b4e0, State_TimeInPhase / TimeInState, the actor transform 0x3967b0, the look
+// ([cache+0x118] vf 0x58 / 0x50, 0xf68eb0), the event time 0x3256ed0, the graph update 0x28ce350,
+// TimeSinceMessage 0x3678de0 and the message calls (0x3536d00, 0x3678d40, 0x3678cb0, members 0x3093b20 / 0x3505730,
+// sends 0x3678e20 / 0x3678bf0) are stubs; 0x1135fd0, 0x1134ec0, 0x115ca20, driver vf 0xf0 / 0xf8 / 0x108 / 0x118 /
+// 0x130 / 0x138 and 0x3133b60 run as they are.
 // Compares the driver, the result and the stub calls.
 // Needs the game files. Usage: state_run_transition_oracle <recordings> <test set> [cases]
 #include <cmath>
@@ -41,7 +43,7 @@ float val(Rng& r, float a, float b) {
 }
 
 enum Ev : uint8_t { eTm330 = 1, eWallRun, eStrafe, eStrafeStand, eAim, eTm113, eTm88, eIdle, eTip, eTis, eXf, eLookYaw,
-                    eLookPitch, eSend, eNull };
+                    eLookPitch, eSend, eNull, eRefresh, eLook, eGraph, eEvent, eTsm };
 
 constexpr uint32_t kKeys[5] = {0x3cb31d7d, 0x3ecc7218, 0x8011f4c8, 0xc9a08f92, 0xbcb74ebf};
 constexpr uint32_t kSizes[5] = {4, 4, 1, 4, 4};
@@ -50,7 +52,7 @@ struct Ctx {
   std::vector<uint8_t> log;
   bool tm330 = false, wallRun = false, strafe = false, strafeStand = false, aim = false, tm113 = false, tm88 = false,
        idle = false;
-  float tip = 0, tis = 0, lookYaw = 0, lookPitch = 0;
+  float tip = 0, tis = 0, lookYaw = 0, lookPitch = 0, event = 0, tsm = 0;
   Mat4 xf{};
   bool msgInit = false, msgBase1 = false, msgBase2 = false;
   bool msgHasDir = false;
@@ -80,8 +82,8 @@ struct Ctx {
   }
 } c;
 
-alignas(16) uint8_t g_actor[0x40], g_cache[0x300], g_tm[0xb00], g_mover[0x700], g_alert[0x80], g_stance[0x60],
-    g_look[0x40];
+alignas(16) uint8_t g_actor[0x40], g_cache[0x300], g_tm[0xb00], g_mover[0x700], g_alert[0xca00], g_stance[0x60],
+    g_look[0x200], g_graph[0x60], g_combat[0x900];
 uint8_t* g_driver = nullptr;
 
 MSABI bool s_tm330(void* tm, uint64_t z) {
@@ -144,6 +146,22 @@ MSABI float s_lookPitch(void* l) {
   if (l != g_look) std::abort();
   return c.add(eLookPitch), c.lookPitch;
 }
+MSABI void s_refresh(void* l, uint8_t z) {
+  if (l != g_look || z != 0) std::abort();
+  c.add(eRefresh, g_look[0x1b4] >> 7);
+}
+MSABI float s_event(void* a, uint32_t hash, uint64_t z) {
+  if (a != g_actor || z != 0) std::abort();
+  return c.add(eEvent, hash), c.event;
+}
+MSABI void s_graph(void* g, uint8_t one) {
+  if (g != g_graph || one != 1 || !(g_graph[0x48] & 2)) std::abort();
+  c.add(eGraph);
+}
+MSABI float s_tsm(void* drv) {
+  if (drv != g_driver) std::abort();
+  return c.add(eTsm), c.tsm;
+}
 MSABI void s_msgInit(void*, void* actor, const Vec3* dir) {
   if (actor != g_actor || c.msgInit) std::abort();
   c.msgInit = true;
@@ -162,6 +180,13 @@ MSABI void s_msgBase2(void* drv, void*) {
   c.msgBase2 = true;
 }
 uint8_t g_keyIdx[5] = {0, 1, 2, 3, 4};
+MSABI void s_sendLook(void* drv, void*) {
+  if (drv != g_driver || !c.msgSet[0] || !c.msgSet[1] || c.msgSet[2] || c.msgSet[3] || c.msgSet[4]) std::abort();
+  float yaw, pitch;
+  std::memcpy(&yaw, c.msg[0], 4), std::memcpy(&pitch, c.msg[1], 4);
+  c.addf(eLook, yaw), c.addf(eLook, pitch);
+  c.msgSet[0] = c.msgSet[1] = false;
+}
 MSABI const uint8_t* s_member(const void*, uint32_t key) {
   for (int i = 0; i < 5; ++i)
     if (kKeys[i] == key) return &g_keyIdx[i];
@@ -183,7 +208,7 @@ MSABI void s_send(void* drv, void*) {
   c.sendLog(c.msgHasDir ? &c.msgDir : nullptr, u);
 }
 
-struct Env : RunTransitionEnv {
+struct Env : RunPhaseBEnv {
   double clock = 0;
   Vec3 MoverVelocity() override { std::abort(); }
   float TimeInState() override { return c.add(eTis), c.tis; }
@@ -221,11 +246,22 @@ struct Env : RunTransitionEnv {
     std::memcpy(&v, g_mover + 0x680, 12);
     return v;
   }
-  void LookOffsets(float* yaw, float* pitch) override {
-    *yaw = (c.add(eLookYaw), c.lookYaw);
-    *pitch = (c.add(eLookPitch), c.lookPitch);
+  float LookYaw() override { return c.add(eLookYaw), c.lookYaw; }
+  float LookPitch() override { return c.add(eLookPitch), c.lookPitch; }
+  void LookRefresh(bool bit7) override {
+    g_look[0x1b4] = uint8_t((g_look[0x1b4] & 0x7f) | (bit7 ? 0x80 : 0));
+    c.add(eRefresh, bit7);
   }
   void SendUpdate(const RunUpdate& u) override { c.sendLog(u.startDir, u); }
+  void SendLook(float yaw, float pitch) override { c.addf(eLook, yaw), c.addf(eLook, pitch); }
+  void GraphUpdate() override {
+    g_graph[0x48] &= uint8_t(~2);
+    c.add(eGraph);
+  }
+  float EventTime(uint32_t hash) override { return c.add(eEvent, hash), c.event; }
+  void SetCombatMode(uint8_t mode) override { g_combat[0x888] = mode; }
+  void SetTurning(bool on) override { g_alert[0xc9a6] = on; }
+  float TimeSinceMessage() override { return c.add(eTsm), c.tsm; }
 };
 
 }  // namespace
@@ -247,14 +283,25 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x3093b20, (const void*)&s_member);
   o.exe.patch_jump(0x3505730, (const void*)&s_write);
   o.exe.patch_jump(0x3678e20, (const void*)&s_send);
+  o.exe.patch_jump(0x3678bf0, (const void*)&s_sendLook);
+  o.exe.patch_jump(0xf68eb0, (const void*)&s_refresh);
+  o.exe.patch_jump(0x3256ed0, (const void*)&s_event);
+  o.exe.patch_jump(0x28ce350, (const void*)&s_graph);
+  o.exe.patch_jump(0x3678de0, (const void*)&s_tsm);
+  float& interval = o.exe.ref<float>(0x99e8170);
   double& clock = o.exe.ref<double>(0xc10e6e0);
   auto o_check = o.fn<MSABI bool (*)(void*)>(0x1304730);
   auto o_update = o.fn<MSABI void (*)(void*)>(0x1307c20);
+  auto o_phaseB = o.fn<MSABI void (*)(void*, float)>(0x130a1d0);
 
   static void* drvVt[0x60];
   for (auto& p : drvVt) p = (void*)&std::abort;
   drvVt[0xf0 / 8] = (void*)(o.exe.base + 0x1304ae0);
   drvVt[0xf8 / 8] = (void*)(o.exe.base + 0x1250280);
+  drvVt[0x108 / 8] = (void*)(o.exe.base + 0x1304ba0);
+  drvVt[0x118 / 8] = (void*)(o.exe.base + 0x13053c0);
+  drvVt[0x130 / 8] = (void*)(o.exe.base + 0x1305550);
+  drvVt[0x138 / 8] = (void*)(o.exe.base + 0x1305560);
   static void* tmVt[0x100];
   for (auto& p : tmVt) p = (void*)&std::abort;
   tmVt[0x330 / 8] = (void*)&s_tm330;
@@ -273,9 +320,11 @@ int main(int argc, char** argv) {
   put(g_look, 0, lookVt);
   put(g_cache, 0xf8, g_mover);
   put(g_cache, 0x118, g_look);
+  put(g_cache, 0x50, g_graph);
+  put(g_cache, 0xd8, g_combat);
 
   const float facing[] = {0.0f, 0.5f, 0.7071f, 1.0f};
-  int counts[2]{}, trues = 0;
+  int counts[3]{}, trues = 0;
   for (int i = 0; i < n; ++i) {
     alignas(16) RunDriver d;
     for (size_t j = 0; j < sizeof d; ++j) reinterpret_cast<uint8_t*>(&d)[j] = uint8_t(r.next());
@@ -322,12 +371,24 @@ int main(int argc, char** argv) {
     put(g_cache, 0x2a8, r.chance(20) ? nullptr : g_stance);
     const int32_t stance = r.chance(60) ? 2 : int32_t(r.next() % 4);
     std::memcpy(g_stance + 0x50, &stance, 4);
-    const double now = double(r.uni(0, 100));
+    const double now = double(r.uni(0, 100)) + 1e-9 * double(r.next() % 4000);
     const double tmT = r.chance(15) ? now : r.chance(50) ? now - 1.0 : now + 1.0;
     clock = now;
     std::memcpy(g_tm + 0xa80, &tmT, 8);
 
-    const int fn = r.chance(85) ? 0 : 1;
+    const int fn = r.chance(60) ? 0 : r.chance(30) ? 1 : 2;
+    if (fn == 2) put(g_cache, 0x128, g_alert);
+    d.lookUntil = r.chance(20) ? val(r, -1, 0) : r.chance(15) ? float(now) : float(now) + val(r, -2, 2);
+    d.f20c = r.chance(30) ? val(r, -1, 0) : val(r, 0, 2);
+    d.phaseAtStep = r.chance(50) ? d.phase : uint8_t(r.next());
+    if (r.chance(5)) d.phase = uint8_t(0x80 | r.next()), d.phaseAtStep = d.phase;
+    d.reverseTime = r.chance(30) ? (r.chance(50) ? 0.0f : -0.0f) : val(r, -0.1f, 0.3f);
+    c.event = val(r, -1, 2), c.tsm = r.chance(15) ? 0.1f : val(r, 0, 0.3f);
+    interval = r.chance(80) ? 0.1f : val(r, 0, 0.3f);
+    const RunPhaseBIn in{now, interval};
+    g_look[0x1b4] = uint8_t(r.next()), g_graph[0x48] = uint8_t(r.next()), g_combat[0x888] = uint8_t(r.next());
+    g_alert[0xc9a6] = uint8_t(r.next());
+    const uint8_t look0 = g_look[0x1b4], graph0 = g_graph[0x48], combat0 = g_combat[0x888], turn0 = g_alert[0xc9a6];
     alignas(16) RunDriver ex = d;
     g_driver = reinterpret_cast<uint8_t*>(&ex);
     bool exeRes = false, portRes = false;
@@ -339,9 +400,13 @@ int main(int argc, char** argv) {
     c.log.clear();
     if (fn == 0)
       exeRes = o_check(&ex);
-    else
+    else if (fn == 1)
       o_update(&ex);
+    else
+      o_phaseB(&ex, 0.0333f);
     const std::vector<uint8_t> exeLog = c.log;
+    const uint8_t exeBytes[4] = {g_look[0x1b4], g_graph[0x48], g_combat[0x888], g_alert[0xc9a6]};
+    g_look[0x1b4] = look0, g_graph[0x48] = graph0, g_combat[0x888] = combat0, g_alert[0xc9a6] = turn0;
 
     resetMsg();
     c.log.clear();
@@ -350,14 +415,18 @@ int main(int argc, char** argv) {
     env.clock = now;
     if (fn == 0)
       portRes = RunCheckTransitions(d, env);
-    else
+    else if (fn == 1)
       RunSendUpdate(d, env);
+    else
+      RunPhaseB(d, in, env);
+    const uint8_t portBytes[4] = {g_look[0x1b4], g_graph[0x48], g_combat[0x888], g_alert[0xc9a6]};
+    k.eq_bytes({portBytes, 4}, {exeBytes, 4}, "look / graph / combat / turning bytes", i);
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&d), sizeof d}, {reinterpret_cast<const uint8_t*>(&ex), sizeof ex},
                "driver", i);
     k.eq_u32(portRes, exeRes, "result", i);
     k.eq_bytes({c.log.data(), c.log.size()}, {exeLog.data(), exeLog.size()}, "call log", i);
     ++counts[fn], trues += exeRes;
   }
-  std::fprintf(stderr, "check %d, update %d, true %d\n", counts[0], counts[1], trues);
+  std::fprintf(stderr, "check %d, update %d, phase B %d, true %d\n", counts[0], counts[1], counts[2], trues);
   return k.report();
 }

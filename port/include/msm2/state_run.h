@@ -116,7 +116,8 @@ struct RunDriver {
   uint8_t f34e;           // +0x34e
   uint8_t f34f;           // +0x34f 1 the [cache+0x1a0] effect is on, 4 message member 955047ae (vf 0x198), 8 the
                           // AllowIdleTransition event's flag
-  uint8_t pad350[8];
+  float lookUntil;        // +0x350 phase B refreshes the look while the clock is before this (always when negative)
+  uint8_t pad354[4];
 };
 static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stick) == 0x170 &&
               offsetof(RunDriver, gait) == 0x188 && offsetof(RunDriver, direction) == 0x19c &&
@@ -145,6 +146,7 @@ static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stic
               offsetof(RunDriver, f21c) == 0x21c && offsetof(RunDriver, phaseStart) == 0x148 &&
               offsetof(RunDriver, f214) == 0x214 && offsetof(RunDriver, startSide) == 0x1ac &&
               offsetof(RunDriver, turnClip) == 0x2a4 && offsetof(RunDriver, startGaitIndex) == 0x198 &&
+              offsetof(RunDriver, idleDir) == 0x338 && offsetof(RunDriver, lookUntil) == 0x350 &&
               sizeof(RunDriver) == 0x358);
 
 // The frame's speed table (phase A input block, filled by vf40 / vf41 / vf20).
@@ -254,15 +256,34 @@ struct RunTransitionEnv : virtual RunStateEnv {
   virtual bool Alerted() = 0;                        // [cache+0x128] non-null with +0x68 != 0
   virtual bool CombatStance() = 0;                   // [cache+0x2a8] non-null with +0x50 == 2
   virtual Vec3 MoverFacing() = 0;                    // [cache+0xf8] +0x680
-  // Driver vf 0xf0 0x1304ae0(&yaw, &pitch, 0, 0): [cache+0x118] vf+0x58 and vf+0x50.
-  virtual void LookOffsets(float* yaw, float* pitch) = 0;
+  virtual float LookYaw() = 0;                       // [cache+0x118] vf+0x58
+  virtual float LookPitch() = 0;                     // [cache+0x118] vf+0x50
+  virtual void LookRefresh(bool bit7) = 0;           // [cache+0x118]: +0x1b4 bit 7 = bit7, then 0xf68eb0(it, 0)
   virtual void SendUpdate(const RunUpdate& u) = 0;
 };
 
-// 0x1307c20: the Update message sent when Run hands over.
+// 0x1307c20: the Update message, sent by phase B and when Run hands over.
 void RunSendUpdate(RunDriver& d, RunTransitionEnv& env);
 // Driver vf 0xe0 0x1304730 (CheckTransitions): Run's exits (strafe, aim, idle, wall run); true when one is taken.
 bool RunCheckTransitions(RunDriver& d, RunTransitionEnv& env);
+
+struct RunPhaseBIn {
+  double clock;            // global 0xc10e6e0
+  float updateInterval;    // global 0x99e8170: the Update is resent after this long without a message
+};
+
+struct RunPhaseBEnv : RunTransitionEnv {
+  virtual void SendLook(float yaw, float pitch) = 0;  // StateDriver_SendMessageA 0x3678bf0: 3cb31d7d, 3ecc7218
+  virtual void GraphUpdate() = 0;                     // [cache+0x50]: +0x48 |= 2, 0x28ce350(graph, 1), +0x48 &= ~2
+  virtual float EventTime(uint32_t hash) = 0;         // 0x3256ed0([driver+0x10], hash, 0)
+  virtual void SetCombatMode(uint8_t mode) = 0;       // 0x115ca20([cache+0xd8], mode): +0x888
+  virtual void SetTurning(bool on) = 0;               // [cache+0x128] +0xc9a6
+  virtual float TimeSinceMessage() = 0;               // StateDriver_TimeSinceMessage 0x3678de0(driver)
+};
+
+// RunLocal phase B 0x130a1d0: vf 0x108 0x1304ba0 (the look message, the graph update), vf 0x118 0x13053c0 (+0x20c from
+// event 0x12e34fa1 via vf 0x138 0x1305560, combat mode 3, the turning flag), then the Update when due.
+void RunPhaseB(RunDriver& d, const RunPhaseBIn& in, RunPhaseBEnv& env);
 
 // Driver vf 0x140 0x13055c0 with its tail 0x1307f40: the start / stop event times, read once per phase.
 void RunPhaseEvents(RunDriver& d, RunPhaseEventsEnv& env);

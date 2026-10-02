@@ -53,7 +53,9 @@ forward), 5becae87 to `+0x13c` (default -101), stick magnitude, then calls vf22 
 motion, except in the phases where vf22 takes the graph's root motion.
 
 Phase B 0x130a1d0: vf 0x108 0x1304ba0 (a look message with vf30's yaw / pitch, then 0x28ce350 on the graph),
-vf 0x118 0x13053c0 (power jump), then the Update message 0x1307c20 when the last message is older than global
+vf 0x118 0x13053c0 (vf 0x138 0x1305560: `+0x20c` = max(event 0x12e34fa1's time, 0) when negative or the phase
+changed since `+0x155`; [cache+0xd8] +0x888 = 3 (4 if vf 0x130 were false); [cache+0x128] +0xc9a6 = reversing
+(`+0x228` > 0) or phase 2 / 3), then the Update message 0x1307c20 when the last message is older than global
 0x99e8170 (0.1 s), `+0x1e8` changed since the last Update (`+0x1ec`) or `+0x154`. 0x1307c20: Yaw 3cb31d7d and
 Pitch 3ecc7218 (vf30's look offsets plus the actor's heading and pitch from its row 2, wrapped to +-pi),
 SpeedIndex, c9a08f92 (only when changed or `+0x154`), Direction; vf31 (+0xf8) adds nothing for Run. Run's exits
@@ -123,9 +125,11 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   while graph +0xa0 bit 0 runs; 8 / 9 hold +0x1f4 for 3 / 2 s. Ending a clip zeroes the mover's +0x69c.
 - CheckTransitions vf28 0x1304730 (RunCheckTransitions) and the Update message 0x1307c20 (RunSendUpdate):
   state_run_transition_oracle. The transition manager's requests stay env (RunTransitionEnv).
+- Phase B 0x130a1d0 (RunPhaseB) with vf 0x108, vf 0x118 / 0x130 / 0x138 and the look offsets vf 0xf0 0x1304ae0
+  (refresh while the clock is before `+0x350`, +0x1b4 bit 7 = not sprinting): same oracle.
 
 ## Next
 
 ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. Port the RunFrameEnv callees above,
-then phase B 0x130a1d0 (vf 0x108 look message, vf 0x118 power jump), the processor side (vf22 0x13002b0 turn params, vf23 0x1300360 graph variables, lean
+then the processor side (vf22 0x13002b0 turn params, vf23 0x1300360 graph variables, lean
 0x12ffdb0) and Idle; each with an exe oracle and a difftest on the test set.

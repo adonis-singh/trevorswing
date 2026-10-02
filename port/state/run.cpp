@@ -1047,11 +1047,19 @@ Vec3 RunMotion(RunDriver& d, const Vec3& dir, float speed, float target, float d
   return out;
 }
 
+// Driver vf 0xf0 0x1304ae0.
+static void LookOffsets(const RunDriver& d, bool refresh, double clock, float* yaw, float* pitch,
+                        RunTransitionEnv& env) {
+  if (refresh && !(d.lookUntil >= 0.0f && float(clock) >= d.lookUntil)) env.LookRefresh(!d.sprint);
+  *yaw = env.LookYaw();
+  *pitch = env.LookPitch();
+}
+
 void RunSendUpdate(RunDriver& d, RunTransitionEnv& env) {
   RunUpdate u{};
   u.startDir = d.f1e8 ? &d.startDir : nullptr;
   float yawOff, pitchOff;
-  env.LookOffsets(&yawOff, &pitchOff);
+  LookOffsets(d, false, 0.0, &yawOff, &pitchOff, env);
   const Vec3 f = Row(env.ActorXform(), 2);
   u.yaw = WrapPi(float(sf(Atan2(f.x, f.z)) + sf(yawOff)));
   u.pitch = WrapPi(float(sf(-Atan2(f.y, Len2(f))) + sf(pitchOff)));
@@ -1103,6 +1111,18 @@ bool RunCheckTransitions(RunDriver& d, RunTransitionEnv& env) {
     return true;
   }
   return false;
+}
+
+void RunPhaseB(RunDriver& d, const RunPhaseBIn& in, RunPhaseBEnv& env) {
+  float yaw, pitch;
+  LookOffsets(d, true, in.clock, &yaw, &pitch, env);
+  env.SendLook(yaw, pitch);
+  env.GraphUpdate();
+  if (0.0f > d.f20c || int32_t(int8_t(d.phase)) != int32_t(d.phaseAtStep))
+    d.f20c = float(fmax_sse(sf(env.EventTime(0x12e34fa1)), sf(0.0f)));
+  env.SetCombatMode(3);
+  env.SetTurning(!(0.0f >= d.reverseTime) || uint8_t(d.phase - 2) <= 1);
+  if (env.TimeSinceMessage() > in.updateInterval || d.f1e8 != d.f1ec || d.f154) RunSendUpdate(d, env);
 }
 
 }  // namespace msm2::state

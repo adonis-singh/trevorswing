@@ -16,7 +16,6 @@ So the path from the ground is always: ground state → airborne Jump/Fall state
 | From | How it leaves the ground | HTM slot |
 |---|---|---|
 | Idle (0xb2503d0), Run (0xb248790), Roll, JumpLand… | `kJump` release: TransitionGroundJump 0x110f620 → HeroStateJump (0xb245e90) | 85 (+0x2a8) |
-| Run | power/venom jump 0x1107910 (Run vf35 0x13053c0) → HeroStateJump | 38 (+0x130) |
 | Run, Idle | ground lost: TransitionFall 0x1103dc0 → HeroStateFall (0xb244ea0) | 22 (+0xb0) |
 | Run | wall ahead: TransitionWallRun 0x1127070 (Run vf28 0x1304730) | 185 (+0x5c8) |
 
