@@ -112,6 +112,12 @@ public:
     virtual void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out) = 0;
 };
 
+// Perch targeting's lock for the log (PerchTargeting +0xf9c Lock, +0xf9d LockReady, +0xfb9 Found, +0xdc8 Count).
+struct PerchLock {
+    bool lock, lockReady, found;
+    uint32_t count;
+};
+
 class Traversal {
 public:
     virtual ~Traversal() = default;
@@ -122,6 +128,7 @@ public:
     // A jump ground() requested, else the seed's jump request, else a fall from the seed.
     virtual void enter(const Seed& seed, World& world) = 0;
     virtual Output step(float dt, const Pad& pad, const Observed& obs, World& world) = 0;
+    virtual PerchLock perchLock() = 0;
 };
 
 }  // namespace msm2host

@@ -299,6 +299,10 @@ public:
     }
 
     const char* name() const override { return "msm2swing+msm2air"; }
+    PerchLock perchLock() override {
+        const msm2::launch::PerchTargeting& t = perch_.targeting();
+        return {t.Lock != 0, t.LockReady != 0, t.Found != 0, t.Count};
+    }
 
     bool ground(bool first, float dt, const Pad& pad, const Seed& s, World& world) override {
         if (first) reset(s, world);

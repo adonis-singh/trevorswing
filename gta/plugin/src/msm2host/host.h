@@ -48,6 +48,7 @@ public:
     bool active() const { return active_; }
     const Frame& last() const { return last_; }
     std::string status() const;
+    PerchLock perchLock() const { return trav_->perchLock(); }
     GtaWorld& world() { return world_; }
     const AnimDriver& anim() const { return anim_; }
     CrossGame& cross() { return cross_; }
