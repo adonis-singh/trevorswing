@@ -1,0 +1,47 @@
+# MSM2 suit catalogue (PENDING Phase 2 row 13)
+
+All from MSM2's configs as decoded by `assets/dump_configs.py` into `data/msm2/configs/<path>.values.json`.
+
+## The menu
+
+`configs/system/system_progression.config`, `SuitList.Suits`: the pause-menu suit list, 90 entries,
+45 Peter (`kSpiderManPeter`) and 45 Miles (`kSpiderManMiles`). Per entry:
+
+- `Name`, `DisplayName` (localization key, e.g. `SUIT_MILES_ANNIVERSARY_TITLE`), `Icon` (ui texture).
+- `Item`: a `VanityLoadoutItemConfig` in `configs/inventory/inv_reward_loadout_*.config`.
+- `VariantGroup` (58 entries): `Item` (`VanityVariantGroupItemConfig`), `Icon`, `Variants[]` with `Item` +
+ `Icon`. 174 variants: 72 Peter, 102 Miles.
+- Unlock data (`Costs`, `RequiredLevelIndex`, `MissionUnlocked`, `Hidden`, `Obscured`, ...): not needed,
+ the engine offers every suit.
+
+`ITSVSuits.Suits` (5) is a second list for the Spider-Verse suits, same entry layout.
+
+## A suit
+
+`VanityLoadoutItemConfig`: `ValidCharacters` (the hero), `DefaultLoadoutConfig`, `MasklessLoadoutConfig`,
+`DamagedLoadoutConfig`, `DamagedMasklessLoadoutConfig` (most empty), `DefaultMaskModel`,
+`DamagedMaskModel`, `DefaultIronArmsModel`/`DamagedIronArmsModel` (9 suits).
+
+The loadout (`ItemLoadoutConfig` in `configs/masteritemloadoutlist/`) lists three parts:
+
+- body `configs/VanityBodyType/VanityBody_SpiderMan.config` (Peter) or `VanityBody_MilesMorales.config`
+ (Miles): `PartType kTypeBodyActor`, the hero's body actor (Peter `actors/HRM_BDY_firstHero/Hero_SpiderMan.actor`),
+ `ShaderUpdater SkinShaderUpdaterPrius`.
+- head `configs/VanityHED/*`: `kTypeHeadActor`, e.g. `actors/HMA_HED_base/HMA_HED_base.actor`.
+- suit `configs/vanitytor1/*` (`VanityItemConfig`): `ModelList[].Model` (the suit mesh, e.g.
+ `characters/hero/hero_spiderman_ffh_stealth/hero_spiderman_ffh_stealth.model`, optional
+ `ModelInnerLayer`), `PartType` (`kTypeBareTorsoAndArms`), `ShaderUpdater`, `ConduitOverrideList`
+ (suit audio conduit), `SwitchGroupList` (Wwise switch `SpiderHero_Vanity` = suit value).
+
+## A colour variant
+
+Variant group: an `ItemLoadoutConfig` listing `configs/equipment/equip_*_var<N>.config`. Each is a
+`VanityVariantItemConfig` with `MaterialOverrides[]`: `MaterialMappingName` (the suit model's material
+slot) -> `Material` (a `.material` asset). A variant is the base suit model with those slots swapped.
+
+## For the engine
+
+The menu reads `SuitList` (+ `ITSVSuits`) from the install at run time, groups by `ValidCharacters`,
+and persists `(hero, suit Name, variant Name)`. Loading a suit = body actor + head actor + suit model
+(+ mask model), then the variant's material overrides by slot name. The assets themselves come through
+`msm2::assets` (row 8).
