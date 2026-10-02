@@ -571,3 +571,18 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   ped only gets the heading (host.cpp SET_ENTITY_HEADING), Output up/front (hero matrix in launch pull) is drawn by
   tse_game only. demo30 zip (air_sling -> webzip_jump_airpose): roots 48 deg apart at the start, the airpose root
   turns 45 deg in its first 0.1 s; milder, same blend.
+
+## 10-02 15:00 Sprint_Vault_LR/RL in the class bake
+
+- Sprint_Vault_LR/RL (0xf57f8c6e / 0xdb318ed2) are 1-D blends on Vault_Distance (0x76830dab) over
+  sprint_vault_fwd_{0m,2m,4m,6m,6m_a,8m}; slow_vault, sprint_mount and sprint_dismount blend on it too. The class
+  bake had no grid for it (all at 0.5), and bake_swing's duration_clip followed a 1-D blend's first child, so every
+  vault baked to the 0 m clip's 3 frames. Now X_GRID Vault_Distance 0..8 m (1 m steps) and duration_clip follows
+  the heavier active child (Graph.blend1d, shared with eval; 0x28dc4e0 interpolates the two durations, the baked
+  clip is played by phase so only the sample count follows it): sprint_vault 3/3/6/6/10/10/15/15/20 frames at
+  0..8 m. Other classes whose length changed (unbound blend input 0.5): beam_move_outro 57->67, crawl_move 27->26,
+  crawl_towallfall 18->11, crawl_webzip_2h_pivot 11->15, slingshot_charge_idle_ground, stand_pivot_tosling_2h,
+  water_slide.
+- The host's lookup: 0x28ce180 -> 0x28d3aa0 makes a probe bound to the graph's current variables (Graph::Probe).
+  SprintMountOnEnter runs it inside BaseOnEnter, before its Vault_Distance SetVar (port/state/sprint_mount.cpp:222):
+  attach-port is checking which distance MSM2's recorded lengths belong to.

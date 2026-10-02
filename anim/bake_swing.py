@@ -100,18 +100,33 @@ class Graph:
         return self.clips[name]
 
     def duration_clip(self, k, var):
-        """The clip whose timeline the node follows (BiBlend duration byte: 2 = branch A, 3 = branch B; a select its
-        selected child)."""
+        """The clip whose timeline the node follows (BiBlend duration byte: 2 = branch A, 3 = branch B; a 1-D blend
+        its heavier active child; a select its selected child)."""
         n = self.nodes[k]
         if n["type"] == 1:
             return self.clip(n["clip"])
         if n["type"] == 2:
             return self.duration_clip(n["a"] if n["sync"] == 2 else n["b"], var)
-        if n["type"] in (5, 7):
+        if n["type"] == 5:
+            return self.duration_clip(max(self.blend1d(k, var), key=lambda cw: cw[1])[0], var)
+        if n["type"] == 7:
             return self.duration_clip(n["children"][0], var)
         if n["type"] == 9:
             return self.duration_clip(self.selected(k, var), var)
         return self.duration_clip(n["child"], var)
+
+    def blend1d(self, k, var):
+        """A 1-D blend's active children and weights: the first range holding its input (clamped to the ranges), and
+        the next one if it overlaps there (0x28dc4e0)."""
+        n = self.nodes[k]
+        b = self.binding.get((k, 0x30))
+        lo, hi = zip(*n["ranges"])
+        x = min(hi[-1] - 1e-5, max(lo[0], var[b] if b else 0.0))
+        i = next(j for j in range(len(lo)) if lo[j] <= x < hi[j])
+        if i + 1 == len(lo) or not lo[i + 1] <= x < hi[i + 1]:
+            return [(n["children"][i], 1.0)]
+        u = (x - lo[i + 1]) / (hi[i] - lo[i + 1])
+        return [(n["children"][i], 1 - u), (n["children"][i + 1], u)]
 
     def selected(self, k, var):
         """A select node's child: its bound index variable (0 when unbound) clamped to the children (0x28dd240)."""
@@ -141,14 +156,11 @@ class Graph:
                 assert n["mode"] == "additive", n
             return Pose(nlerp(a.q, qmul(b.q, a.q), w), a.t + w * b.t)
         if n["type"] == 5:
-            b = self.binding.get((k, 0x30))
-            lo, hi = zip(*n["ranges"])
-            x = min(hi[-1] - 1e-5, max(lo[0], var[b] if b else 0.0))
-            i = next(j for j in range(len(lo)) if lo[j] <= x < hi[j])
-            if i + 1 == len(lo) or not lo[i + 1] <= x < hi[i + 1]:
-                return self.eval(n["children"][i], var)
-            u = (x - lo[i + 1]) / (hi[i] - lo[i + 1])
-            a, b = self.eval(n["children"][i], var), self.eval(n["children"][i + 1], var)
+            kids = self.blend1d(k, var)
+            if len(kids) == 1:
+                return self.eval(kids[0][0], var)
+            (ka, _), (kb, u) = kids
+            a, b = self.eval(ka, var), self.eval(kb, var)
             return Pose(nlerp(a.q, b.q, u), (1 - u) * a.t + u * b.t)
         if n["type"] == 9:
             return self.eval(self.selected(k, var), var)
@@ -166,7 +178,7 @@ def mirror(sk, p):
 
 def bake(g, node, var):
     """Evaluates node over the frames of its duration clip; phase-bound variables named 'phase' follow the frame."""
-    _, _, src = g.duration_clip(node, var)
+    _, _, src = g.duration_clip(node, {k: 0.0 if x == "phase" else x for k, x in var.items()})
     f = len(src["rot"])
     q = np.empty((f, len(g.sk.names), 4))
     t = np.empty((f, len(g.sk.names), 3))

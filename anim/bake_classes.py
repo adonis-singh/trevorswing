@@ -117,7 +117,7 @@ FRAME_VARS = ("Swing_Time", "Swing_Angle2")  # equal to the swing's phase (docs/
 # Grid values. Flop steps at 0.5 (the flop groups switch clips there), so both sides are baked.
 LEANS = (0.0, 0.25, 0.5, 0.75, 1.0)
 X_GRID = {"Twist": (0.0, 0.5, 1.0), "Swing_Angle": (0.0, 0.5, 1.0), "Flop": (0.0, 0.49, 0.5, 1.0),
-          "WallRun_Angle": (0.0, 0.25, 0.5, 0.75, 1.0),
+          "WallRun_Angle": (0.0, 0.25, 0.5, 0.75, 1.0), "Vault_Distance": tuple(float(m) for m in range(9)),
           "SwingRelease_Mirror": (0, 1), "AirPose_Mirror": (0, 1)}
 INDEX_VARS = {"SwingRelease_Mirror", "AirPose_Mirror"}  # int variables selecting a child (type 9), set by JumpOnEnter
 
