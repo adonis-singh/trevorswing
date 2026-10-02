@@ -1,0 +1,11 @@
+{
+  "save": "peter_tower",
+  "pad": "harness/pads/testset/peter_swing_launch.pad",
+  "hero": "peter",
+  "expect_states": {
+    "HeroStateZipToPointLaunch": 1,
+    "HeroStateSwing": 1
+  },
+  "covers": "Peter: peter_fall_rt140's opening with RT at script frame 120 in the free fall (swing before the lower roof), LT pulsed with RT held in the swing (point launch from the swing), A through the launch window: the Peter point-launch side-by-side.",
+  "pad_ms": [603, 1289, 209, 146, 396, 1093, 181, 167, 164, 177, 169, 195, 177, 71, 142, 209, 142, 200, 137, 3801]
+}
