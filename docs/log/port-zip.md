@@ -53,6 +53,24 @@
   a session riding a moving car; a side-by-side candidate for the crest. Uncovered tracker branches: the +0x76c fall-mode lock, FallMomentum's long branch
   (+0xc04/+0xc0c).
 
+## 2026-10-02 07:30 — demo24 truck NaN, web-zip side-by-side session
+
+- demo24 (gta-host, truck only): vx/vy/vz NaN on the first host frame after swing_drop. reset() sets moverDt_ = 0,
+  so the first step ran HostSurfaces::frame and HostMover with dt 0; the truck's surface velocity 0x352f6f0 is
+  move / dt = 0 * inf, and the air motion subtracts it when it links the truck on that frame. demo22 (before the
+  surface velocity) linked on the second frame and had no NaN. Fix 3ef24683 (ported.cpp, swing-host review): the
+  first step after reset() uses this frame's dt. tse_game rt140 (seeded jump entry) and launch_swing frames.csv
+  byte-identical to head 5ab6a308.
+- Web-zip side-by-side: GOAL's Peter/Miles rule rules out the zip test-set pads (all Miles) and peter_zip_wings
+  zips first at 641 after wall runs. dev/peter_rt140_zip (rt140 + swing jump + two zips) was recorded twice and
+  the takes differ from frame 117: the 60-frame camera turn ends at a different heading under load, so Peter
+  lands on the lower roof at 117 or 125 and RT at 140 is a ground sprint in one take. Deleted; the new pad
+  peter_jump_zips zips at 102 (inside the Jump, before any landing), 140 and 178. tse_game from rt140's spot:
+  jump 93, zip 105, swing_jump 117, zip 143, swing_jump 152, fall 154, ground 272 (no third zip).
+- tse_game on head: the host camera position is a few metres from the world origin in jump, fall and swing_jump
+  (rt140 f96 cam 4.40,-1.92,4.34 with the hero at 387.97,-7.28,108.27); swing and zip frames are right. Posted for
+  camera-port.
+
 ## 2026-10-02 06:35 — Truck carry (vf27), slingshot lockout, ReZipCount
 
 - demo22 truck: the air motion subtracts the new surface's velocity on attach (MSM2 does too); MSM2 then carries
