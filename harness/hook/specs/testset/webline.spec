@@ -38,6 +38,16 @@ hook wl_ent_matrix 60df50
   pre  regs
   post out    @rdx 0x40
 
+# Splat state machine (manager rcx, rope rdx): impact sweep and rays, captured far end (+0x8fc, +0x930).
+hook wl_splat ab39a0
+  pre  rope   rdx 0xa18
+  post rope   @rdx 0xa18
+
+# Slot refresh HeroRopeManager vf+0xb0 from the update (manager rcx), when the manager update has not run.
+hook wl_refresh 10eb680
+  callers aafef0-ab1f00
+  post mgr    @rcx 0x630
+
 # Hero velocity (component rcx, out rdx) for the sway spring.
 hook wl_velocity 3534250
   callers aaf1f0-aafef0
