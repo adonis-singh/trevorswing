@@ -972,7 +972,7 @@ struct Renderer::Impl {
         // the clouds techniques' blend state is not decoded; alpha over, as the pixel programs output unpremultiplied colour
         pHat = graphics({kCloudhatVert, kCloudhatFrag, sizeof(kCloudhatVert), sizeof(kCloudhatFrag), false, false, false, false, {kHdr}, {over}});
         pTonemap = graphics({kFullscreenVert, kTonemapFrag, sizeof(kFullscreenVert), sizeof(kTonemapFrag), false, false, false, false, {kLdr}, {opaque}});
-        // every bloom pass, PS_BloomComposite included, uses postfx blend state 0 (blending off; fxdb pass records)
+        // blending off for every bloom pass, PS_BloomComposite included (fn_2c3870 binds 0x2884dbe; postfx pass blend 0)
         pBloom = graphics({kFullscreenVert, kBloomFrag, sizeof(kFullscreenVert), sizeof(kBloomFrag), false, false, false, false, {kHdr}, {opaque}});
 
         auto compute = [&](const uint32_t* code, size_t bytes) {

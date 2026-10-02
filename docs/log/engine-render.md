@@ -393,8 +393,9 @@ At 2300 every oracle camera had engine pixels at level 64 and above 13-35 levels
 exposure (mazebank GTA EV 0.957, engine 0.95), fog colours and postfx constants. With bloom off the brights fell into
 line but the midtones went 6-20 levels too dark, so GTA's bloom is wider and flatter than the engine's additive sum.
 fn_2d5d70 sets no blend state for the 0x62 composites and the blit fn_2c5360 sets none either; the postfx effect's
-pass records (LIGHTING_CONSTANTS section 9, Pass states) give PS_BloomComposite blend state 0, blending off. Each
-composite now overwrites its target. Oracle (street, raycast_car, mazebank; 36 shots vs the head baseline): 12 better,
+pass records (LIGHTING_CONSTANTS section 9, Pass states) give PS_BloomComposite blend state 0, and the chain's code
+state is blending off (fn_2c3870 binds 0x2884dbe, created disabled in fn_2cf060). Each composite now overwrites its
+target. Oracle (street, raycast_car, mazebank; 36 shots vs the head baseline): 12 better,
 10 worse; 2300 MAE in levels mazebank 7.24 -> 5.04, 9.10 -> 7.35, 9.46 -> 8.67, raycast_car 8.67 -> 7.67,
 9.29 -> 8.62, 11.89 -> 11.82; street 7.26 -> 7.64, 9.63 -> 10.28, 13.07 -> 13.83: street midtones (32-64) are 9-12
 levels darker than GTA, which the stronger bloom had covered. Day shots change by less than 0.2 levels, 1930 RAIN

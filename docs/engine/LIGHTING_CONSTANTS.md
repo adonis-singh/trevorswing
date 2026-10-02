@@ -320,10 +320,14 @@ high; 0x7f is taken to be a copy.
 - **Pass states** (fxdb effect `postfx`, after the sampler records; the blit fn_2c5360 sets no state of its own): u32
   count + rasterizer records (1), depth-stencil records (2), blend records (4: u32, then 8 render targets x [enable,
   src, dst, op, srcA, dstA, opA, write mask] in D3D11 enum values; 0 off, 1 ONE+ONE, 2 DEST_COLOR x src, 3 SRC_ALPHA /
-  INV_SRC_ALPHA), samplers (15 x 44 bytes). Then one 24-byte record per pass: [u8 rasterizer, depth, blend, ?][12
-  bytes not decoded][u8 VS, PS index into the effect's program lists][6 x 0]. Technique t's pass is record t - 1 for
-  the low techniques (PS list position = program number - 9442). 0x62 PS_BloomComposite: (0, 1, 0), blending off;
-  the light streak blurs use blend 1, PS_Bloom_Min blend 3.
+  INV_SRC_ALPHA), samplers (u32 15, 36 bytes each), 4 x u32 not decoded, u32 pass count (157), then one 24-byte
+  record per pass: [u8 VS, PS index into the effect's program lists][6 x 0][u8 rasterizer, depth, blend, ?][12 bytes
+  not decoded]. Technique t is record t (PS list position = program number - 9442). 0x62 PS_BloomComposite and 0x7f:
+  blend 0; 0x63 BloomComposite_SeeThrough, the lens artefacts and light streaks: blend 1; PS_Bloom_Min: blend 3.
+  PS_DepthEffects (fog) also carries blend 0 though it must blend, so 0 may mean "keep the code's state". The bloom
+  chain's code state is blending off either way: fn_2d5d70 first calls fn_2c3870, which binds the blend state
+  0x2884dbe (created in fn_2cf060 @0x2cf8cb: render target 0 enable 0) with blend factor 1 and sample mask -1, and
+  no blit in the chain (fn_2d4940, fn_2d4fe0, fn_2c5360) changes it.
 - **Composite** (PS_Composite 09453 with VS_PassthroughComposite 02784): `hdr * globalScalars3.w + bloom * 0.25 *
   BloomParams.y / exposure` (VS TEXCOORD.w = 1/exposure), before the vignette and the exposure multiply; when y < 0 it
   blends towards `globalScalars3.w * bloom` by |y| instead (airy only).
