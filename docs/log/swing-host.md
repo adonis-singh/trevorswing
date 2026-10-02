@@ -313,3 +313,23 @@
   advance. anim/graph_data.py bakes 0xC9305508 (peter 3257 -> 3426 events). tse_game on demo35's pad
   (rows 3474-4170): before, f7c0 0x80000000 on all 226 ground frames after the landing; after, the lock is released
   14 frames into the last swing_jump and f7c0 is 0 on all 227 ground frames.
+- Swing anim processor never saw the swing's action (user FEEL 18:37 (1), demo34 air_zip 6390-6443: Trevor leans
+  forward with the web behind). HeroStateSwing::vf15 0x1328ec0 handles HeroStateSwingAction as UpdateMotion posts it
+  and copies vel 0x44d96bd9 -> proc +0x26c, yaw_rate 0x5becae87 -> +0x288, dir 0x25f068d0 -> +0x278 (arcVel), then
+  the base State handler 0x3674ba0. Ported::PostAction only kept the action, so arcVel stayed OnEnter's tangent: past
+  the bottom the arc angle mirrored (host Swing_Time 0.43 at the bottom, back to 0.18 while rising; anim_time ran the
+  2rh_a clip backward), and phase 3 never went on. MSM2 peter_fall_rt140: arcVel and +0x26c at frame N are within
+  0.5 deg of that frame's step (1.5 deg to the previous one), so the copy is synchronous; Swing_Time climbs to 0.9.
+  Fix: PostAction copies the three fields. tse_game on demo34's air_zip pad (rows 6233-6469): states identical to
+  head; Swing_Time now 0.505 at arc 91 and 0.654 at arc 118 (head: falls back to 0.18).
+  18:31 (street first swing faces the camera): the clip's own pose. MSM2 corners_turns 6454 plays the same
+  web_swing_kick_2rh_pull with Peter crouched facing the camera; MSM2 swings skim at constant height too
+  (falls_landings 5946-5959, kick_rh_b). The host's kick lasted 188 frames with its clip frozen at 0.535 because of
+  the same arcVel bug.
+- Swing phase 4 -> 5 and the motion's `hanging` read graph +0xa0/+0xa8 from the tuning snapshot (+0xa8 bit 0 never
+  set), so a release clip without a rate ramp would hold its last pose to the release. MSM2 peter_fall_rt140:
+  +0xa8 is 1 only at 4628, the frame layer 0's kick_rh_a (23 frames, rateArc -1) returns to web_swing_rh_a; proc phase
+  4 -> 5 there. Fix: CharacterByte(0xa0) = 1, (0xa8) = layer 0 NearEnd(0), as wallrun/wallcrawl/scaledledge/vf27 do.
+  A release clip with a rate ramp still spans the swing by design: Kick_2RH_B (rateArc 180, rateTime 0.67) plays to
+  0.67 s, then its phase ramps 0.436 -> 1 over arc 101 -> 180 (tse_game on rt140's pad, 2.4 s at ~31 deg/s, as
+  MSM2's arc rate). tse_game rt140 (sbs engine side), air_zip and street pads: states and timings identical to head.

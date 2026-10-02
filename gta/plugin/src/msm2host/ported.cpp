@@ -94,7 +94,6 @@ struct Tuning {
     uint32_t counters[11];
     uint32_t animVars[64];
     float trk730;
-    uint8_t graphA0[16];  // hero graph +0xa0..+0xaf
     uint8_t g81d8[16];    // globals 0x99e81d8..
     std::vector<uint8_t> decay[4], stages;  // HeroSwingConfig +0xc18..+0xc48 and +0xc58 records
     struct Setup {
@@ -146,7 +145,8 @@ std::unique_ptr<Tuning> loadTuning(const std::string& path) {
     take(t->counters, sizeof t->counters);
     take(t->animVars, sizeof t->animVars);
     take(&t->trk730, 4);
-    take(t->graphA0, 16);
+    uint8_t graphBytes[16];  // hero graph +0xa0..+0xaf at the snapshot; the host reads its own graph (CharacterByte)
+    take(graphBytes, 16);
     take(t->g81d8, 16);
     auto records = [&](std::vector<uint8_t>& v, const uint8_t* cfg, uint32_t countOff, uint32_t stride) {
         uint32_t n;
@@ -1233,8 +1233,8 @@ private:
         in.actorXf = &xf_;
         in.clock = {1.0f, {}, 0.0, 0.0};
         in.gameTime = in.gameTime2 = now_;
-        in.graphA0 = tun_->graphA0[0];
-        in.graphA8 = tun_->graphA0[8];
+        in.graphA0 = CharacterByte(0xa0);
+        in.graphA8 = CharacterByte(0xa8);
         in.webObj = true;
         in.phaseActor = true;
         in.leanDirect = tun_->g81d8[0];
@@ -3370,13 +3370,24 @@ private:
     bool CameraBlendRange(float*, float*, float*, float*) override { return false; }
     void SetCameraBlendRange(float, float) override {}
     void SetSteepUpswing(bool on) override { steep_ = on; }
-    uint8_t CharacterByte(uint32_t off) override { return tun_->graphA0[off - 0xa0]; }
+    // Hero graph +0xa0 bit 0 is set on the host; +0xa8 bit 0 is layer 0's clip ended (MSM2 peter_fall_rt140 4628: set
+    // on the frame the kick returns to web_swing_rh_a, swing processor phase 4 -> 5).
+    uint8_t CharacterByte(uint32_t off) override {
+        if (off == 0xa0) return 1;
+        if (off == 0xa8) return anim_.graph().NearEnd(0.0f, 0);
+        throw std::runtime_error("hero graph byte " + std::to_string(off));
+    }
     float StateClock(const msm2::SwingStateValue& sv) override {
         throw std::runtime_error("state value time source " + std::to_string(sv.flags));
     }
+    // HeroStateSwing::vf15 0x1328ec0, the HeroStateSwingAction handler, runs as the motion posts it (before the anim
+    // update): the processor takes vel (+0x26c), yaw_rate (+0x288) and dir (+0x278, the arc angles' velocity).
     void PostAction(const msm2::SwingAction& a) override {
         action_ = a;
         ++actions_;
+        p().vel = a.vel;
+        p().yaw = a.yaw_rate;
+        p().arcVel = a.dir;
     }
     void PostPitch(uint32_t) override {}
 
