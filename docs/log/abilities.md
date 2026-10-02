@@ -360,3 +360,12 @@ perpendicular wall's top, at z 48.23 over no support. Peter's target is kind 2 (
   crawls 3484-3658 (ik5 frame numbers differ by the boot). Script data/scratch/abilities/ik/ikpose.py: weighted
   |slot target - world * pose[end joint]|. Numbers in docs/re/ik.md. Sheet data/scratch/abilities/ik/ik5_sheet.jpg:
   Peter grasps the facade, crawls up, pushes off.
+
+## 10-02 18:50 perch mover bit 18 (HostBeam BaseInit / BaseExit stand-ins)
+
+- Mover +0x154 bit 18 (0x40000) is on in every recorded standing frame (0x2060010 / 0x3060010). Beam base init
+  0x1202d00 moves it into proc +0x161 and clears it; beam exit 0x1202e50 restores it (with &= ~0x800000, macro
+  0x100000 off, and 0x1203140 = foot IK off unless the next class is b237140 but not b237640/b237940). Launch
+  (0x139a271 / 0x139a803, F50f) and wall run (0x14211bc / 0x1422fbe, +0x459) keep it the same way; the only setter
+  outside these is the mover's 0x1804fd0. The host does not run the mover on the perch and leaves the bit on, which
+  is the state MSM2 restores at the exit, so the two stubs change nothing after the perch.
