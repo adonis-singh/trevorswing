@@ -154,3 +154,27 @@ Trevor swings in his underwear. That is the default outfit for the demo and the 
 ## Feel (added 2026-09-30 23:35)
 
 The user watched the 23:19 host session and judged the animation and feel not there yet. That session ran the stand-in controller with single clips at phase; it is not a measure of the port. The acceptance test for feel is a side-by-side video: the same input script in real MSM2 (left) and Trevor in the host build (right), with the ported physics driving the ped, MSM2 graph variables driving clip selection and blends, the ported swing camera, and Peter clips against Peter recordings (or Miles clips against the Miles test set; do not mix). Until that video exists, no traversal row is more than ported.
+
+## The player in the standalone engine is Peter Parker (added 2026-10-02 20:25)
+
+The user's decision: in the standalone engine (Phase 2) the player is MSM2's Peter Parker, exact, in the GTA
+world. The GTA host build (Phase 1) keeps Trevor until the engine has Peter; nothing in the host changes for this.
+
+- **Peter himself.** His mesh, skeleton, suit, skin, hair and eye materials and textures are read from the
+  player's own MSM2 install at run time (msm2::assets), never committed. He is drawn with MSM2's character
+  shaders, ported like GTA's: exact against frame captures of MSM2 at matched poses and lighting, with a
+  documented tolerance only for GPU shader output.
+- **Animation on his own skeleton.** MSM2's clips play natively on Peter's skeleton through the ported anim
+  graph and an exact port of MSM2's clip decoder; no retarget, no baked GTA clips. Hand, foot and pose
+  checks compare against MSM2 recordings bone for bone.
+- **Off the web he is MSM2's Peter too.** Ground movement (idle, walk, run, sprint, stops, turns, jumps,
+  landings, ledges) is MSM2's own locomotion, ported and verified like the traversal, replacing GTA's on-foot
+  ped movement for the player. His voice, efforts and footsteps are MSM2's (lines and rules from MSM2's audio
+  data and code), replacing Trevor's GTA speech rules for the player.
+- **Still GTA's world.** Everything around him stays GTA's: map, collision, traffic, peds, vehicles, police,
+  weather, ambient audio, and the GTA systems that react to the player (wanted, ped reactions, vehicle
+  impacts). Where a GTA system needs a CPed for the player (collision capsule, targeting, wanted), the player
+  is a CPed whose physics and animation are driven by MSM2's code, as the host does with Trevor today.
+- **Open, decide when reached:** driving (MSM2 has no driving; GTA's vehicle entry/exit on Peter needs GTA
+  clips retargeted or a ruling) and the player's ragdoll (Euphoria needs a character set for Peter's body).
+  Raise both on the board with options when the work gets there; do not approximate silently.
