@@ -34,6 +34,41 @@ const msm2::state::AirGlobals kCheckGlobals{0.12f, 2.2f, 0.2f, {{}, {}, -DBL_MAX
 
 [[noreturn]] void unhosted(const char* what) { throw std::runtime_error(std::string("air: not hosted: ") + what); }
 
+// Processor vf24, the landing rate floor: HeroStateJump 0x12dcd80, HeroStateJumpDismount 0x12e00c0 (0.1),
+// HeroStateJumpOverLedge 0x12f3160 (0.25).
+float LandMinRate(const FallProc& p, bool dismount, bool overLedge) {
+    return dismount ? 0.1f : overLedge ? 0.25f : JumpProcessorRate(p);
+}
+
+// HeroStateJump vf30 0x12dd030's calls: the hero graph's layer 0 and the processor's rate virtuals vf22-vf25 and
+// vf28 (HeroStateJumpDismount's vf22 0x12e00b0 is 1).
+class JumpRateCalls final : public JumpRateEnv {
+public:
+    JumpRateCalls(msm2::animgraph::Graph& g, const FallProc& p, float timeInState, bool dismount, bool overLedge)
+        : g_(g), p_(p), timeInState_(timeInState), dismount_(dismount), overLedge_(overLedge) {
+        const msm2::animgraph::Instance* in = g.Current(0);
+        clock_ = {in != nullptr, in ? in->flags : 0, in ? in->phase : 0, in ? in->duration : 0, in ? in->rate : 0};
+    }
+    const ClipClock& Clip() override { return clock_; }
+    float LayerTime() override { return g_.LayerTime(0); }
+    float LayerDuration() override { return g_.LayerDuration(0); }
+    float LayerRate() override { return clock_.present ? clock_.rate : 1.0f; }  // 0x28cc700: 1 without an instance
+    float TimeInState() override { return timeInState_; }
+    float TimeToLand() override { return JumpVf28(p_); }
+    float LandMinRate() override { return msm2host::LandMinRate(p_, dismount_, overLedge_); }
+    float LandMaxRate() override { return 5.0f; }
+    float MinRate() override { return dismount_ ? 1.0f : 0.5f; }
+    float MaxRate() override { return 1.2f; }
+    void SetRate(float r) override { g_.SetRate(r, 0); }
+
+private:
+    msm2::animgraph::Graph& g_;
+    const FallProc& p_;
+    ClipClock clock_;
+    float timeInState_;
+    bool dismount_, overLedge_;
+};
+
 // ---- CheckTransitions (AirExitEnv) and TransitionSwing (SwingStartEnv)
 
 class CheckEnv final : public AirExitEnv, public SwingStartEnv {
@@ -58,6 +93,7 @@ public:
     bool inTrick = false;
     bool fall = false;
     bool dismount = false;  // HeroStateJumpDismountLocal's vf38 and vf64
+    bool overLedge = false;
     const FrameClock* clk = nullptr;
     const AirTuning::Dive* dive = nullptr;
     std::optional<msm2::abilities::AirDiveRequest> diveRequest;
@@ -275,14 +311,16 @@ private:
             : o_(o),
               clock_{o.clip_ != nullptr, o.clip_ ? o.clip_->flags : 0, o.clip_ ? o.clip_->phase : 0,
                      o.clip_ ? o.clip_->duration : 0, o.clip_ ? o.clip_->rate : 0} {
-            h50_.fa0 = o.f_.heroA0[0];
-            h50_.fa8 = o.f_.heroA0[8];
+            // Graph +0xa0 bit 0 is set by every layer-0 request, +0xa8 bit 0 once that clip reached its end
+            // (docs/re/pointlaunch.md LayerDone); the host graph's layer-0 clip answers both.
+            h50_.fa0 = 1;
+            h50_.fa8 = msm2::state::ClipEndsWithin(clock_, 0.0f);
         }
         float TimeInState() override { return o_.TimeInState(); }
         const FallProc& Processor() override { return reinterpret_cast<const FallProc&>(o_.proc_); }
         float ClipTime() override { return msm2::state::ClipTime(clock_); }
         float ClipDuration() override { return msm2::state::ClipDuration(clock_); }
-        float ProcessorRate() override { return JumpProcessorRate(Processor()); }
+        float ProcessorRate() override { return LandMinRate(Processor(), o_.dismount, o_.overLedge); }
         bool ClipEndsWithin(float t) override { return msm2::state::ClipEndsWithin(clock_, t); }
         const HeroObj50& Hero50() override { return h50_; }
         float MoverVy() override { return reinterpret_cast<const MoverStandard*>(o_.f_.mover)->landProbe; }
@@ -1147,6 +1185,7 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     env.heroGravity = heroGravity_;
     env.fall = fall_;
     env.dismount = dismountLock_ != nullptr;
+    env.overLedge = overLedge_;
     bool taken;
     if (overLedge_)
         taken = HostOverLedge::check(as<FallDriver>().vy, overLedgeTail(), [&] {
@@ -1278,6 +1317,14 @@ bool AirDriver::transitionSwing(const AirFrame& f, AirHooks& hooks) {
     return taken;
 }
 
+void AirDriver::jumpRate(const FallProc& p, const AirFrame& f) {
+    msm2::animgraph::Graph& g = anim_.heroGraph();
+    if (tricking_) return g.SetRate(1.0f, 0);
+    if (windup_) return;
+    JumpRateCalls env(g, p, static_cast<float>(f.now - as<msm2::state::AirDriver>().enterTime), dismount(), overLedge_);
+    JumpVf30(p, env);
+}
+
 AirDriver::Motion AirDriver::motion(const AirFrame& f) {
     if (diving_) {
         // STAND-IN: the batch's anim time 0x28cc750 is the time in state; driver +0x18 is 1.
@@ -1305,6 +1352,7 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f) {
         fallProc_.update(p, f, tm_);
     } else {
         predict_.air(*f.world, f.mover, p, row(f.xf, 3), air.res, f.dt);
+        jumpRate(p, f);
     }
     if (tricking_) trick_.frame(proc_, tm_, trickFrame(f), trickAnim_);
     return {air.res, air.facing};

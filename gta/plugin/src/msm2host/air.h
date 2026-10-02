@@ -134,7 +134,6 @@ struct AirFrame {
     World* world;                         // the landing predictor's sweeps and rays
     msm2::camera::CameraTargetBlender* blender;  // the camera actor's blender (air trick lead)
     const uint8_t* swingCfg;              // HeroSwingConfig, 0x10a0 bytes
-    const uint8_t* heroA0;                // [cache+0x50] +0xa0..+0xaf (character bytes; vf27 reads +0xa0, +0xa8)
     const HostStickLock* stickLock;       // the hero's HeroInputWorldLockToAngle (HostZip::stickLock)
     HostSurfaces* platform;               // the mover's rider (0x35139d0: MoverStandard +0x740)
     CameraTargetCalls* camTarget;         // the hero camera target (state OnEnter calls)
@@ -344,6 +343,9 @@ private:
     T& as() { return *reinterpret_cast<T*>(drv_); }
     void begin(uint32_t type, bool fall, const AirFrame& f);
     void onEnter(const msm2::state::FallData& d, const AirFrame& f);
+    // The processor's vf30 in batch A 0x12df410: HeroStateAirTrick2 0x12c2760 sets layer 0's rate to 1,
+    // HeroStateMeleeAir 0x1243be0 does nothing, the jump processors run HeroStateJump's 0x12dd030.
+    void jumpRate(const msm2::state::FallProc& p, const AirFrame& f);
     // HeroStateJump OnEnter 0x12db620 as hosted: the jump clip and the landing predictor.
     void jumpProcEnter(const msm2::state::FallData& d, const AirFrame& f);
     // The fields vf39 0x12eac20 loads from the anim entity on the state's first Motion, as MSM2 loaded them.

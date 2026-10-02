@@ -913,7 +913,7 @@ private:
                 input_->value(kActSwing), input_->down(kActJump, true), mover_, trkF(0x154),
                 &tracker(), &trackerHost_, &momentumCfg(),
                 zip_.speedStacks(), false, &lock_, input_.get(), world_,
-                &camera_.blender(), tun_->cfg, tun_->graphA0, &zip_.stickLock(), &surfaces_, &camTarget_};
+                &camera_.blender(), tun_->cfg, &zip_.stickLock(), &surfaces_, &camTarget_};
     }
 
     void airFrame(float dt) {
