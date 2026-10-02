@@ -88,9 +88,9 @@ struct HostWallRunLeap::Impl final : wr::WallRunLeapTransitionCalls, wr::WallRun
         *m = f().hero;
         return true;
     }
-    void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach or flags on the host
-    void MoverFlagsSet() override {}
-    void MoverFlagsClear() override {}
+    void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach on the host
+    void MoverFlagsSet() override { wallRunMoverFlags(f(), true); }
+    void MoverFlagsClear() override { wallRunMoverFlags(f(), false); }
     void MoverWallDetach() override {}
     // W +0x88: nothing in the probe reads it.
     void ProbeLeap(bool) override {}

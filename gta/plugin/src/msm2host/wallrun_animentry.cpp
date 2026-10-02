@@ -63,11 +63,11 @@ struct HostWallRunAnimEntry::Impl final : wr::WallRunAnimEntryCalls, wr::WallRun
     const Mat4* ActorMatrix() override { return &f().hero; }
 
     // WallRunAnimEntryCalls
-    void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach or flags on the host
-    void MoverFlagsSet() override {}
+    void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach on the host
+    void MoverFlagsSet() override { wallRunMoverFlags(f(), true); }
     void ExitA8() override {}
     void MoverWallDetach() override {}
-    void MoverFlagsClear() override {}
+    void MoverFlagsClear() override { wallRunMoverFlags(f(), false); }
     float ActorScaleZ() override { return 1.0f; }  // the host's hero has no scale
     void WallInfo(const Vec3& n, const Vec3& v) override { h->Host().trackerWallInfo(n, v, nullptr); }
     void AnimRequest(uint32_t a) override { graph.Request(a, -1.0f); }

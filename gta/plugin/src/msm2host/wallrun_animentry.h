@@ -9,7 +9,7 @@
 //           0x1410100; their order is not measured]
 // The clip, its events, times and root motion are the hero graph's (SwingAnim). The host's walls are not entities,
 // so entity space is world space and the wall frames are the identity. Not MSM2 here (each marked STAND-IN in
-// wallrun_animentry.cpp): the HeroMoverManager feet and the MSM2 mover attach and flags. MSM2 space; call inside
+// wallrun_animentry.cpp): the HeroMoverManager feet and the MSM2 mover attach. MSM2 space; call inside
 // GameMxcsr.
 #pragma once
 #include <cstdint>

@@ -78,13 +78,13 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
     float TimeInState() override { return h->TimeInState(); }
 
     // WallRunCornerSlingCalls
-    void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach or flags on the host
+    void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach on the host
     void ArmAngle(float a) override { graph.SetVar(kArmAngle, a); }
     void AnimRequest(uint32_t a) override { graph.Request(a, -1.0f); }
     void AnimRate(float rate) override { graph.SetRate(rate, 0); }
     // HeroMacroState vf10 / vf11 with bit 2, which the wall run states hold on the host (HostWallRun::probeFrame).
     void A8Enter() override {}
-    void MoverFlagsSet() override {}
+    void MoverFlagsSet() override { wallRunMoverFlags(f(), true); }
     // GTA has no meter [cache+0x180].
     bool HasMeter() override { return false; }
     float MeterAmount() override { return 0.0f; }
@@ -116,7 +116,7 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
     void Move(const Vec3& disp, const Vec3& fwd, uint8_t) override { h->MoverMove(disp, fwd); }
     void BaseExit() override {}
     void A8Exit() override {}
-    void MoverFlagsClear() override {}
+    void MoverFlagsClear() override { wallRunMoverFlags(f(), false); }
     void MoverWallDetach() override {}
     // The processor entered with the driver.
     float TimeInPhase() override { return h->TimeInState(); }

@@ -123,9 +123,9 @@ struct HostWallRunRangedEntry::Impl final : wr::WallRunLedgeTransitionCalls,
 
     // WallRunRangedEntryCalls
     bool WallTransform(uint32_t, Mat4*, Vec3*) override { return false; }
-    void MoverFlagsSet() override {}  // STAND-IN: no MSM2 mover attach or flags on the host
-    void MoverFlagsClear() override {}
-    void MoverWallAttach(uint32_t) override {}
+    void MoverFlagsSet() override { wallRunMoverFlags(f(), true); }
+    void MoverFlagsClear() override { wallRunMoverFlags(f(), false); }
+    void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach on the host
     void MoverWallDetach() override {}
     void BaseExit() override {}
     bool ClipLength(uint32_t a, float* length) override {

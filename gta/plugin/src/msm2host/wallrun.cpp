@@ -200,6 +200,11 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         pw.actor = row(fr.hero, 3);
     }
     const msm2::state::TransitionManager& tm() const { return *f->tm; }
+    // HeroStateWallRunMove's processor OnEnter 0x141fbd0 (its base's mover flags) and the driver's.
+    void enterMove() {
+        wallRunMoverFlags(*f, true);
+        wr::OnEnter(d, req, *this);
+    }
     void syncProbe() { std::memcpy(&wprobe, &probe.state(), sizeof(msm2::wallprobe::WallContourProbe)); }
 
     // WallRunWorld
@@ -624,9 +629,9 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     }
 
     // WallRunJumpRemoteCalls
-    void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach or flags on the host
-    void MoverFlagsSet() override {}
-    void MoverFlagsClear() override {}
+    void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach on the host
+    void MoverFlagsSet() override { wallRunMoverFlags(*f, true); }
+    void MoverFlagsClear() override { wallRunMoverFlags(*f, false); }
     void MoverWallDetach() override {}
     void ExitA8() override {}
     void WallInfo(const Vec3& n, const Vec3& v) override { h->trackerWallInfo(n, v, nullptr); }
@@ -721,9 +726,9 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         // WallRunToLedgeRemoteCalls
         uint32_t ResolveHandle(uint64_t ref) override { return static_cast<uint32_t>(ref); }
         bool WallTransform(uint32_t, Mat4*, Vec3*) override { return false; }
-        void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach or flags on the host
-        void MoverFlagsSet() override {}
-        void MoverFlagsClear() override {}
+        void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach on the host
+        void MoverFlagsSet() override { wallRunMoverFlags(*m.f, true); }
+        void MoverFlagsClear() override { wallRunMoverFlags(*m.f, false); }
         void MoverWallDetach() override {}
         void ExitA8() override {}
         void AnimRequest(uint32_t anim) override { m.graph.Request(anim, -1.0f); }
@@ -922,9 +927,9 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         void SendUpdate(float) override {}  // the receiver moves only with both action fields
 
         // WallRunIdleRemoteCalls
-        void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach or flags on the host
-        void MoverFlagsSet() override {}
-        void MoverFlagsClear() override {}
+        void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach on the host
+        void MoverFlagsSet() override { wallRunMoverFlags(*m.f, true); }
+        void MoverFlagsClear() override { wallRunMoverFlags(*m.f, false); }
         void MoverWallDetach() override {}
         void ExitA8() override {}
         void AnimRequest(uint32_t anim) override { m.graph.Request(anim, -1.0f); }
@@ -1090,7 +1095,7 @@ void HostWallRun::enter(const WallRunFrame& f, WallRunHost& h) {
     m.enterTime = f.now;
     m.probe.macroEnter();
     m.syncProbe();
-    wr::OnEnter(m.d, m.req, m);
+    m.enterMove();
 }
 
 bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
@@ -1109,7 +1114,7 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         }
         m.enterTime = f.now;
         m.syncProbe();
-        wr::OnEnter(m.d, m.req, m);
+        m.enterMove();
         return false;
     }
     if (m.toLedge) {
@@ -1134,7 +1139,7 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         }
         m.enterTime = f.now;
         m.syncProbe();
-        wr::OnEnter(m.d, m.req, m);
+        m.enterMove();
         return false;
     }
     if (m.idle) {
@@ -1148,7 +1153,7 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         }
         m.enterTime = f.now;
         m.syncProbe();
-        wr::OnEnter(m.d, m.req, m);
+        m.enterMove();
         return false;
     }
     if (m.animTo.active()) {
@@ -1161,7 +1166,7 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         }
         m.enterTime = f.now;
         m.syncProbe();
-        wr::OnEnter(m.d, m.req, m);
+        m.enterMove();
         return false;
     }
     if (m.leap.active()) {
@@ -1173,7 +1178,7 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         }
         m.enterTime = f.now;
         m.syncProbe();
-        wr::OnEnter(m.d, m.req, m);
+        m.enterMove();
         return false;
     }
     if (m.topMount.active()) {
@@ -1190,7 +1195,7 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         }
         m.enterTime = f.now;
         m.syncProbe();
-        wr::OnEnter(m.d, m.req, m);
+        m.enterMove();
         return false;
     }
     if (m.cornerSling.active()) {
@@ -1202,7 +1207,7 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         }
         m.enterTime = f.now;
         m.syncProbe();
-        wr::OnEnter(m.d, m.req, m);
+        m.enterMove();
         return false;
     }
     if (m.rangedEntry.active()) {
@@ -1215,7 +1220,7 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         m.enterTime = f.now;
         m.probe.macroEnter();
         m.syncProbe();
-        wr::OnEnter(m.d, m.req, m);
+        m.enterMove();
         return false;
     }
     m.jumpRequested = false;
@@ -1223,6 +1228,7 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
     m.idl.requested = false;
     if (!wr::CheckTransitions(m.d, m.wprobe, m, m)) return false;
     wr::OnExit(m.d, true, m);
+    wallRunMoverFlags(*m.f, false);
     if (m.jumpRequested) {
         m.enterJump();
         return false;

@@ -49,8 +49,8 @@
 // MSM2 here (each marked STAND-IN in wallrun.cpp): the steering assistant pull (its +0x364 is 0), the event
 // WallRunOnEvent 0xd6f66c29 (not posted), the in-phase test 0x3673dc0 (false), the facing request
 // 0x28c8f30 (declined), ValidateWallRunPositionForSwing 0x113e080 (true), the HeroMoverManager velocity (zero),
-// the camera, sounds and the ability lock bookkeeping beyond WallRunHost::lock; in the jump the MSM2 mover attach
-// and flags, the anim events and landing effects (none fire); in ToLedge the mover attach and flags, the
+// the camera, sounds and the ability lock bookkeeping beyond WallRunHost::lock; in the jump the MSM2 mover attach,
+// the anim events and landing effects (none fire); in ToLedge the mover attach, the
 // HeroMoverManager feet, the camera hint and the probe's basis (inactive); in Idle the same, the mover's ground flag
 // (off) and its first bytes (the jump's base, zeros). The exits to states the host does not run (ledge, vault, anim to vaultable, wall run anim entry, corner sling, lane jumps, launch, vent, tunnel,
 // swim, run, fall react, yank) decline.
@@ -63,6 +63,7 @@
 #include <vector>
 
 #include "msm2/ledge.h"
+#include "msm2/mover.h"
 #include "msm2/state.h"
 #include "msm2/state_fall_enter.h"
 #include "msm2/state_mount.h"
@@ -141,7 +142,14 @@ struct WallRunFrame {
     HostCamera* heroCamera;   // [cache+0x108] HeroCameraManager
     CameraTargetCalls* cameraTarget;  // heroCamera's target
     CameraWorld* cameraWorld;  // heroCamera's world (its reset 0x105f0e0)
+    msm2::mover::MoverStandard* mover;  // the hero's MoverStandard ([cache+0xf8]); the states write its +0x77c
 };
+
+// 0x119e1c0 / 0x119e210: the hero mover's +0x77c 0xa0 (bit 5 stops its gravity vf22), set by the processor base
+// OnEnter 0x1413870 of every wall run state and cleared by its OnExit 0x14138d0.
+inline void wallRunMoverFlags(const WallRunFrame& f, bool on) {
+    f.mover->flags2 = on ? f.mover->flags2 | 0xa0u : f.mover->flags2 & ~0xa0u;
+}
 
 // The host side the wall run calls back into: the traversal tracker, the ability lock and the jump out.
 class WallRunHost {

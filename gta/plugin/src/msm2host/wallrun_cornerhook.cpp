@@ -68,8 +68,8 @@ struct HostWallRunCornerHook::Impl final : wr::WallRunCornerHookCalls, wr::WallR
     // HeroMacroState vf10 / vf11 with bit 2, which the wall run states hold on the host (HostWallRun::probeFrame).
     void A8Enter() override {}
     void A8Exit() override {}
-    void MoverFlagsSet() override {}  // STAND-IN: no MSM2 mover flags on the host
-    void MoverFlagsClear() override {}
+    void MoverFlagsSet() override { wallRunMoverFlags(f(), true); }
+    void MoverFlagsClear() override { wallRunMoverFlags(f(), false); }
     void BaseExit() override {}
     void Move(const Vec3& disp, const Vec3& facing) override { h->MoverMove(disp, facing); }
     bool HasCache80() override { return true; }

@@ -86,12 +86,12 @@ struct HostWallRunAnimTo::Impl final : wr::WallRunAnimToTransitionCalls,
     uint32_t ResolveHandle(uint64_t ref) override { return static_cast<uint32_t>(ref); }
     bool WallTransform(uint32_t, Mat4*, Vec3*) override { return false; }
     bool RefTransform(uint64_t, Mat4*, Vec3*) override { return false; }
-    void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach or flags on the host
-    void MoverFlagsSet() override {}
+    void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach on the host
+    void MoverFlagsSet() override { wallRunMoverFlags(f(), true); }
     void BaseExit() override {}
     void ExitA8() override {}
     void MoverWallDetach() override {}
-    void MoverFlagsClear() override {}
+    void MoverFlagsClear() override { wallRunMoverFlags(f(), false); }
     void MoverAnimDriven(bool on_) override { h->MoverAnimFlag(on_); }
     Vec3 ActorPosition() override { return row(f().hero, 3); }
     const Mat4* ActorMatrix() override { return &f().hero; }

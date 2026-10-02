@@ -355,7 +355,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
 
     heroCamera->hero = hero;
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), ih.cam, &tm, &input, &ih, &lh,
-                   &heroCamera->cam, heroCamera, &heroCamera->world};
+                   &heroCamera->cam, heroCamera, &heroCamera->world, &heroCamera->mover};
     bool moving = false;
     const bool wasJumping = wr.jumping(), wasIdle = wr.idle(), wasAnimTo = wr.animToWallRun(), wasLeap = wr.leaping(),
                wasCorner = wr.cornerHook(), wasTopMount = wr.topMount(), wasAnimEntry = wr.animEntry(),
@@ -517,7 +517,7 @@ RangedRun ranged(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& i
 
     heroCamera->hero = hero;
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), ih.cam, &tm, &input, &ih, &lh,
-                   &heroCamera->cam, heroCamera, &heroCamera->world};
+                   &heroCamera->cam, heroCamera, &heroCamera->world, &heroCamera->mover};
     bool moving = false;
     if (i == 0) {
       r.requested = wr.requestLedge(e, 0.35f, 1.0f, false, f, h);
@@ -610,7 +610,7 @@ CrawlRun crawl(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, t
     msm2::ledge::HunterFrame(lh, pos, {0, 1, 0}, lw, lw);
     heroCamera->hero = hero;
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, 8.0f, kCamera, &tm, &input, &ih, &lh, &heroCamera->cam, heroCamera,
-                   &heroCamera->world};
+                   &heroCamera->world, &heroCamera->mover};
 
     if (r.requestFrame < 0) {
       if (wr.requestFromCrawl({0, 0, 1}, corner, f, h, &r.q)) {

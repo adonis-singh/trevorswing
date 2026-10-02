@@ -11,7 +11,7 @@
 // The clip, its events, times, root motion and the 'sync' bone are the hero graph's (SwingAnim). The host's walls
 // are not entities, so entity space is world space and the wall and target frames are the identity. Not MSM2 here
 // (each marked STAND-IN in wallrun_animto.cpp): the hand IK and its grab and release events, and the MSM2 mover
-// attach and flags. MSM2 space; call inside GameMxcsr.
+// attach. MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
 #include <memory>

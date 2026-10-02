@@ -6,7 +6,7 @@
 //   Leap:   check() [0x1346430; true: back into the wall run through TransitionWallRun 0x1127070 (flags 0x4043,
 //           anim 0xf0be60c6) or Fall, OnExit ran] -> motion() [batch A] -> batch() [batch B, driver batch]
 // Frame A is the hero's matrix (the hero is the entity kHeroKey), frame B the target wall's, the identity for the
-// host's walls (not entities). STAND-INs: no MSM2 mover attach or flags, no HeroMoverManager feet, no hand IK (the
+// host's walls (not entities). STAND-INs: no MSM2 mover attach, no HeroMoverManager feet, no hand IK (the
 // acquisitions fail), no enter sound or launch rumble.
 // MSM2 space; call inside GameMxcsr.
 #pragma once
