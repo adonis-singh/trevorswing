@@ -80,9 +80,11 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   0x1308910 (RunFrame: lift feet, start ramp, planar mover speed, goto steering, obstacle push, the Action message,
   sprint momentum, timers, sprint FX), stick step 0x1309840 (RunStick: smoothed / raw stick, reversal hold +0x228,
   back-stick hold +0x278, walk-band lift, input mode, sprint latch +0x241 with cooldown +0x244 and hold +0x248):
-  `port/state/run.cpp`, exe oracles state_run_{speed,facing,motion,frame,stick}_oracle.
+  avoid-point steering 0x1306c60 (RunAvoid: [cache+0x2c0] points, push +0x32c, slow-down, twist +0x27c), wall slide
+  0x1306610 (RunWall: wall normal +0x260 from the mover contact or component 0xc22b880, timer +0x26c, powf blend):
+  `port/state/run.cpp`, exe oracles state_run_{speed,facing,motion,frame,stick,avoid,wall}_oracle.
   RunFrameEnv still stands for unported driver callees: vf20 input 0x1302df0, vf110 0x1304ca0, vf140
-  0x13055c0, vf148 0x13057d0, vf198 0x13063d0, 0x1306c60, 0x1306610, vf24 0x1304050, obstacle push 0xf31e30.
+  0x13055c0, vf148 0x13057d0, vf198 0x13063d0, vf24 0x1304050, obstacle push 0xf31e30.
 
 ## Next
 
