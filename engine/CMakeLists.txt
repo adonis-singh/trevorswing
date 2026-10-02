@@ -182,7 +182,7 @@ target_include_directories(tse_traversal PUBLIC src/traversal ${TSE_MSM2HOST} ${
                                                 ${CMAKE_CURRENT_SOURCE_DIR}/../port)
 target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)
 
-add_executable(tse_game src/game/main.cpp src/game/ped.cpp)
+add_executable(tse_game src/game/main.cpp src/game/game.cpp src/game/ped.cpp)
 target_link_libraries(tse_game tse_traversal tse_render tse_ambient tse_ambient_audio)
 
 # The player's gamepad (SDL3) as the traversal's pad.

@@ -1,0 +1,81 @@
+// The standalone engine's game: Los Santos from the cache, the player ped, the ported MSM2 traversal with its anim
+// graph, GTA's clock, weather, wind and ambient audio, stepped one 60 Hz frame at a time on a pad. tse_game drives it
+// from a pad script (main.cpp tells the frame's order).
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "ped.h"
+#include "traversal.h"
+#include "tse/ambient_audio.h"
+#include "tse/lighting.h"
+#include "tse/world.h"
+
+namespace tse {
+
+// GTA's follow camera stand-in: 4 m behind and 1 m above the ped origin, 50 degrees, looking along its heading or
+// along a fixed GTA camera rotation (pitch, yaw degrees).
+struct CameraAim {
+    bool fixed = false;
+    float pitch = 0, yaw = 0;
+};
+
+struct GameSetup {
+    std::string cache, iplActive, volumes;
+    std::string gtaDir;     // the player's GTA V Enhanced: its exe's data sections are mapped at boot (tse::mapGtaImage)
+    std::string tuning;     // gta/plugin/tools/tuning.py's .tst
+    std::string animGraph;  // data/anim/graph
+    std::string audioDir;   // an audiotool export (data/engine/audio/rel): GTA's ambient audio entity runs; empty: none
+    std::string zipHands, initAnimRng;  // the plugin's zip_hands and initanim_rng, or empty
+    Vec3 pos{};  // the ped origin, GTA space
+    float heading = 0;
+    Conditions cond;
+    CameraAim aim;
+    float cameraIdle = 0;  // seconds since the player last turned the camera before the first frame
+    bool render = false;   // load the renderer and the player's ped model
+};
+
+class Game {
+public:
+    explicit Game(const GameSetup& s);
+    ~Game();
+
+    // A scripted start of the traversal on this frame: a HeroStateJump request (0xb0 bytes, MSM2 space) with the hero
+    // facing `forward`, or HeroStateBeamIdle on the LS point perch closest to the ped.
+    struct Enter {
+        const uint8_t* jump = nullptr;
+        msm2host::Vec3 forward{};
+        bool perch = false;
+    };
+    // Frame `frame` (from 0) on `pad`; the traversal steps `dt`, everything else 1/60 s. On the ground the traversal's
+    // jump check hands the ped over, in the air a fresh RT press, unless `enter` starts it now or `armed` says a scripted
+    // start is still to come (then the ped makes no ground jump of its own). Grounded or cancelled hands it back.
+    // Returns whether the traversal started on this frame.
+    bool step(uint32_t frame, const msm2host::Pad& pad, float dt, const Enter* enter, bool armed);
+    // The frame drawn from the active camera into `png` at 1280x720 (setup.render), the ped posed by its clips; returns
+    // its bones' world matrices by skeleton index.
+    std::vector<Mat34> render(const std::string& png);
+
+    // After step:
+    const StandInPed& ped() const;
+    bool active() const;  // the traversal holds the ped
+    bool line() const;        // the hero hangs on a web line
+    Vec3 lineAnchor() const;  // its world end (the traversal's last step)
+    const char* host() const;  // the traversal's name, or "gta"
+    const char* state() const;  // the traversal state, or "gta"
+    Vec3 cameraEye() const;
+    Vec3 cameraForward() const;
+    float fov() const;
+    const Conditions& conditions() const;  // the clock and weather as the ported ambient left them
+    uint32_t graphClass() const;  // the hero graph's layer 0 instance class hash, 0 for none
+    std::span<const audio::EngineAudio::Event> audioEvents() const;  // the sounds this frame started and dropped
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace tse
