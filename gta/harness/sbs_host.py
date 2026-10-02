@@ -169,13 +169,18 @@ def path_block(send, parse, start: dict, path: list[tuple[int, np.ndarray]]) -> 
     return None
 
 
+def first_stick_row(rows: list) -> int:
+    """The script's first left-stick or button row (the rows before it are MSM2's camera turn)."""
+    return next(i for i, r in enumerate(rows) if r[0] != "-" or int(r[3]) or int(r[4]))
+
+
 def run(cfg_path: Path) -> None:
     import gtactl
     send, parse = gtactl.send, gtactl.parse
     sdir = Path(os.environ["TS_SESSION_DIR"])
     cfg = json.loads(cfg_path.read_text())
     rows = pad_rows(ROOT / cfg["pad"])
-    first = next(i for i, r in enumerate(rows) if r[0] != "-" or int(r[3]) or int(r[4]))
+    first = first_stick_row(rows)
     cam_off = msm2_cam_off(cfg, first)
     name = cfg_path.stem
     seed = takeoff_seed(cfg) if cfg.get("seed_takeoff") else None
@@ -465,13 +470,19 @@ def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
     out.mkdir()
     pad = out / "script.pad"
     write_pad(pad_rows(ROOT / meta["pad"])[:s_to], msm2_dts(cfg), pad)
+    run_tse_game([HEAVY, str(tse_game.resolve())], cfg, pad, out, [r0[k] for k in ("x", "y", "z", "heading")],
+                 (rh["cam_rx"], rh["cam_rz"]), ["--frames-every", "1"])
+
+
+def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, camera: tuple, extra: list[str]) -> None:
+    """tse_game (`cmd`) on `pad` from start (x, y, z, heading) with the plugin's volumes, tuning and anim graph, the
+    config's clock, weather and takeoff seed, and GTA's camera rotation (rx, rz) at the hand-over."""
     cond = f"{cfg['clock'][0]:02d}{cfg['clock'][1]:02d}_{cfg['weather']}"
     seed = ["--enter-jump", *map(str, takeoff_seed(cfg))] if cfg.get("seed_takeoff") else []
-    subprocess.run([HEAVY, str(tse_game.resolve()), "data/engine/cache", "data/engine/ipl_active.txt",
-                    "data/gta/volumes/gta_swing_volumes_v1.tsvol", str(pad), str(out), r0["x"], r0["y"], r0["z"], r0["heading"],
-                    "--gta", str(Path.home() / "Games/GTAV"), "--tuning", "data/gta/tuning/high_swings.tst",
-                    "--anim-graph", "data/anim/graph", "--frames-every", "1", "--cond", cond, *seed,
-                    "--camera", rh["cam_rx"], rh["cam_rz"]], check=True, cwd=ROOT)
+    subprocess.run([*cmd, "data/engine/cache", "data/engine/ipl_active.txt", "data/gta/volumes/gta_swing_volumes_v1.tsvol",
+                    str(pad), str(out), *map(str, start), "--gta", str(Path.home() / "Games/GTAV"),
+                    "--tuning", "data/gta/tuning/high_swings.tst", "--anim-graph", "data/anim/graph", "--cond", cond, *seed,
+                    "--camera", *map(str, camera), *extra], check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
 
 
 def engine_side(edir: Path) -> tuple[dict, dict]:
