@@ -159,9 +159,16 @@ def spot_ground(send, parse, sp: dict, d: float) -> dict:
 def start_facing(cfg: dict) -> float:
     """Trevor's heading on the spot: the path heading, less MSM2's takeoff angle from the hero's forward for a perched
     start (`perch_takeoff_deg`, answer_diff JumpEnter +0x34 msm2): the perch jump leaves along the perch tangent turned
-    toward the stick (JumpDir 0x1203da0, abilities 10-02 12:15), so Trevor faces along it as Peter did."""
+    toward the stick (JumpDir 0x1203da0, abilities 10-02 12:15), so Trevor faces along it as Peter did. With a takeoff
+    seed, the seed's forward (swing_enter_jump sets it on the takeoff frame: facing the spot heading until then turned
+    Trevor 71 deg in one frame, sbs-20261002-163023)."""
     h = cfg["spot"]["heading"]
-    return (h - cfg["perch_takeoff_deg"]) % 360 if cfg.get("start_perch") else h
+    if cfg.get("start_perch"):
+        return (h - cfg["perch_takeoff_deg"]) % 360
+    if cfg.get("seed_takeoff"):
+        fx, fz = takeoff_seed(cfg)[2:]
+        return math.degrees(math.atan2(-fx, -fz)) % 360  # MSM2 (x, z) is GTA (x, -y); GTA forward (-sin h, cos h)
+    return h
 
 
 def entry_row(cfg: dict) -> int:
