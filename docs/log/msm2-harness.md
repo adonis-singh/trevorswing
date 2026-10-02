@@ -441,3 +441,11 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
 - Check: frame-based take testset.1002-0256/peter_fall_rt140 changes state at 0/20/80/90/98/140/320 = the pad
   file's cumulative lines; game-time dev/peter_slingshot gives 499 rows (503 frame times). Buttons are hex, which
   padfile.cpp and the hook parse. Patch: data/scratch/harness/sbs_pad_rows.patch, waiting for sidebyside's OK.
+
+## 10-02 16:15 peter_sprint_edge (dropped)
+
+- For the lead's 11:42 ask (run.pad's RT + stick from standing at a roof edge, in MSM2): session peter_sprint_edge
+  pressed RT + full stick where peter_fall_rt140 presses A. Peter starts on the peter_tower spire perch and stays
+  perched (no state entered in 261 frames); his A jump lands in a street courtyard, so this save has no standing
+  roof edge. Not pursued: the 0 s sprint hold step-down is MSM2's rule (lead 11:42), TSAIR014 has kind 9 from
+  swing_jump_chain. Session and take deleted.
