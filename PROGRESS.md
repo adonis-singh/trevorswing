@@ -367,9 +367,9 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   one-ulp limit). The entry HTM vf33 0x1106930 (TransitionTraversalDodge) is ported too:
   state_dodge_transition_oracle 1M cases, 2M checks, 0 mismatches, 29 of 30 mutations fail (one equivalent).
   So is its caller, TM vf28 TransitionJump 0x1105420, the air dodge press that requests JumpDodge, AirDodge or
-  the traversal dodge (docs/re/abilities/dodge.md): state_transition_jump_oracle 1M cases, 3M checks,
-  0 mismatches, 49 of 50 mutations fail (one equivalent). Not hosted; the JumpDodge and AirDodge states are
-  not ported.
+  the traversal dodge, and its hand-over vf29 0x1105fe0 to SplineDodge (docs/re/abilities/dodge.md):
+  state_transition_jump_oracle 1M cases each, 5M checks, 0 mismatches, 54 of 56 mutations fail (two
+  equivalent). Not hosted; the JumpDodge, AirDodge and SplineDodge states are not ported.
 - Correction to the 00:35 entry: the Fall's vertical-speed gap at peter_fall_rt140 is the time base, not
   the Fall. MSM2 ran ~26 ms per pad row and GTA 16.7 ms (sidebyside 01:30); per second the two match. The
   side-by-side host will step each row with MSM2's recorded dt.

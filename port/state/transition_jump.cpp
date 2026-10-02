@@ -31,6 +31,20 @@ JumpDodgeRequest RequestOf(const FallData& j) {
 
 }  // namespace
 
+bool TransitionSplineDodge(const TransitionManager& tm, uint8_t kind, uint32_t flags, const SwingJumpData* data,
+                           const TransitionJumpWorld& w, SplineDodgeEnv& env) {
+  const int32_t type = env.DodgeType(kind, data, tm.f7d4, false);
+  if ((flags >> 9 & 1) || type != 0x2b || !w.hasTracker || !env.TrackerTarget() || env.TrackerMode() == 2) return false;
+  const SwingJumpData s = SwingJumpFill(0x2b, 0.0f, env);
+  TrackerJumpRequest r = TrackerJumpBase(w.trackerJumpTypeId);
+  r.f24 = tm.f76c.x;
+  r.f28 = tm.f76c.y;
+  r.f2c = tm.f76c.z;
+  if (s.anim) r.anim = s.anim;
+  r.f34 = s.hash08;
+  return env.RequestTrackerJump(r);
+}
+
 bool TransitionJump(TransitionManager& tm, float window, const Vec3* dir, uint8_t kind, uint32_t flags,
                     const SwingJumpData* data, const void* entity, float minTime, int32_t type,
                     const TransitionJumpWorld& w, TransitionJumpEnv& env) {
@@ -135,7 +149,7 @@ bool TransitionJump(TransitionManager& tm, float window, const Vec3* dir, uint8_
     return true;
   }
 
-  if (env.TrackerTarget() || env.EntryClass(*dd) != kHeroDodgeAir) return env.Fallback(kind, flags, data, entity, minTime);
+  if (env.TrackerTarget() || env.EntryClass(*dd) != kHeroDodgeAir) return TransitionSplineDodge(tm, kind, flags, data, w, env);
   if (!target && !entity && !(0.0f >= w.managerF1cf4) && !(w.managerFlags & 0x80)) return false;
   const Vec3 mv = env.MoverVelocity();
   if (!target && !entity && !(mv.y >= 0.0f) && !(w.moverF6e0 >= 0.5f)) return false;

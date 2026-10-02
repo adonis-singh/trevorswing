@@ -9,7 +9,7 @@ one of three states by the class of the type's entry:
 |---|---|---|---|
 | 0xc5043bf2 HeroDodgeJump | HeroStateJumpDodge | 0xb2464b0 | 0x12e10f0 (0xb24652c) |
 | 0xd92af381 HeroDodgeAir | HeroStateAirDodge, after the traversal dodge vf33 0x1106930 declines | 0xb2429f0 | 0x12beaa0 (0xb242a6c) |
-| anything else, or the tracker holds a target | TM vf29 0x1105fe0 (+0xe8) | | |
+| anything else, or the tracker holds a target | HeroStateSplineDodge through TM vf29 0x1105fe0 (+0xe8) | 0xb249ee0 | 0x1317c20 (0xb22e03c) |
 
 Both requests are the jump base (JumpData_Ctor 0x12dec80, +0x00..+0x9b) followed by 8 bytes at +0x9c and a flag
 byte at +0xa4, size 0xa5. The traversal dodge is in [traversal-dodge.md](traversal-dodge.md).
@@ -43,7 +43,11 @@ Arguments: `(tm, window, dir, kind, flags, data, entity, minTime, type)`. `type`
    the entity's id bits; +0xa4 = 1 | (flag bit 0 ? 5 : 3), | 0x18 with +0x9c = its +0x174 when the state machine's
    top is HeroStateJumpOffTarget, | 0x20 for types 0x2e and 0x30. With `data` (+0x0c != 0x3e): +0x40 the mover
    velocity, +0x92 its +0x0c.
-8. Not HeroDodgeJump: the tracker target or a class other than HeroDodgeAir hands over to vf29.
+8. Not HeroDodgeJump: the tracker target or a class other than HeroDodgeAir hands over to vf29
+   TransitionSplineDodge. It asks 0x1087060 again (bit 10 clear) and needs type 0x2b, flag bit 9 clear, a tracker
+   with a target (0xf310a0) and tracker mode (0xf30360) other than 2. The request (0x38 bytes, the same as
+   TransitionGroundJump's tracker jump): +0x24 = TM +0x76c, +0x30 the type 0x2b SwingJumpData anim, +0x34 its +0x08.
+   The result is vf29's.
 9. HeroDodgeAir without a volume target or `entity`: refused when 0x10882a0 holds (manager +0x1cf4 > 0, +0x1d96 bit
    7 clear) or when the mover is falling (vf+0x80 y < 0) with mover +0x6e0 < 0.5. TM vf244 0x11319b0 true ends with
    true. Flag bit 9 needs the volume target; without bit 9 and bit 11 the traversal dodge vf33 goes first. The
@@ -54,12 +58,14 @@ Arguments: `(tm, window, dir, kind, flags, data, entity, minTime, type)`. `type`
 
 ## Port
 
-`TransitionJump` in port/state/transition_jump.cpp (msm2/state_transition_jump.h). The manager predicates and the
-mover, tracker and global fields are read through `TransitionJumpWorld`; the calls go through
-`TransitionJumpEnv`. `NormOr` (math.h) is 0x4c1790; `SetJumpType` (state_ground_jump.h) is 0x12df2d0.
+`TransitionJump` and `TransitionSplineDodge` in port/state/transition_jump.cpp (msm2/state_transition_jump.h). The
+manager predicates and the mover, tracker and global fields are read through `TransitionJumpWorld`; the calls go
+through `TransitionJumpEnv`. `NormOr` (math.h) is 0x4c1790; `SetJumpType` and `TrackerJumpBase`
+(state_ground_jump.h) are 0x12df2d0 and 0x1317c20.
 
-state_transition_jump_oracle runs the original with logging stubs on random TM fields, flags, types, directions,
-entries, mover and tracker fields and answers: 1M cases, 3M checks (result, call log with the request bytes, the TM
-after), 0 mismatches. Mutations: 49 of 50 caught; the survivor (+0x92 written also when `data` +0x0c is 0x3e) is
-equivalent, since the request's default +0x92 is 0x3e. Not hosted: the GTA plugin's air states do not call it yet,
-and HeroStateJumpDodge and HeroStateAirDodge are not ported.
+state_transition_jump_oracle runs the originals with logging stubs on random TM fields, flags, types, directions,
+entries, mover and tracker fields and answers; vf29 runs real inside 0x1105420 and alone (also without a tracker):
+1M cases each, 5M checks (result, call log with the request bytes, the TM after), 0 mismatches. Mutations: 0x1105420
+49 of 50, vf29 5 of 6. Both survivors are equivalent: +0x92 is written also when `data` +0x0c is 0x3e, the
+request's default; and the type 0x2b anim is never 0. Not hosted: the GTA plugin's air states do not call it yet,
+and HeroStateJumpDodge, HeroStateAirDodge and HeroStateSplineDodge are not ported.

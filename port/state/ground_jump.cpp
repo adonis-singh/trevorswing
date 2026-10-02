@@ -81,6 +81,17 @@ FallData JumpDataBase(uint32_t typeId) {
   return d;
 }
 
+TrackerJumpRequest TrackerJumpBase(uint32_t typeId) {
+  TrackerJumpRequest r;
+  std::memset(&r, 0, sizeof r);
+  r.typeId = typeId;
+  r.size = 0x38;
+  r.f28 = 1.0f;
+  r.anim = 0x82c8c6a0;
+  r.f34 = 0xeef2044b;
+  return r;
+}
+
 void SetJumpType(FallData& d, uint32_t type) {
   if (type == 0x2a) {
     d.type = 3;
@@ -163,13 +174,8 @@ bool TransitionGroundJump(TransitionManager& tm, uint8_t type, uint32_t flags, c
     if (mode != 2 && mode != 1) {
       jt = 0x2b;
       const SwingJumpData t = SwingJumpFill(0x2b, height, env);
-      TrackerJumpRequest r;
-      std::memset(&r, 0, sizeof r);
-      r.typeId = w.trackerJumpTypeId;
-      r.size = 0x38;
-      r.f28 = 1.0f;
-      r.anim = t.anim ? t.anim : 0x82c8c6a0;
-      r.f34 = 0xeef2044b;
+      TrackerJumpRequest r = TrackerJumpBase(w.trackerJumpTypeId);
+      if (t.anim) r.anim = t.anim;
       if (env.RequestTrackerJump(r)) return true;
     }
   }

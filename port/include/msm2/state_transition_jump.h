@@ -1,7 +1,7 @@
 // HeroTransitionManager TransitionJump 0x1105420 (TM vf28, +0xe0): the jump button in the air. It picks a dodge type
 // from HeroDodgeManager ([HeroPointerCache+0x168]) and, by the type's class, requests HeroStateJumpDodge (0xb2464b0,
 // class hash 0xc5043bf2), HeroStateAirDodge (0xb2429f0, 0xd92af381) after the traversal dodge vf33 0x1106930 declines,
-// or hands over to vf29 0x1105fe0 (+0xe8).
+// or hands over to TransitionSplineDodge vf29 0x1105fe0 (+0xe8).
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -57,18 +57,30 @@ struct TransitionJumpWorld {
   uint32_t frameTime;    // global 0xc10e708 (bits)
   uint32_t jumpDodgeTypeId;  // global 0xb24652c
   uint32_t airDodgeTypeId;   // global 0xb242a6c
+  bool hasTracker;           // [HeroPointerCache+0x250] non-null
+  uint32_t trackerJumpTypeId;  // global 0xb22e03c
 };
 
-struct TransitionJumpEnv : SwingJumpFillEnv {
+struct SplineDodgeEnv : SwingJumpFillEnv {
+  virtual int32_t DodgeType(uint8_t kind, const SwingJumpData* data, float stick, bool bit10) = 0;  // 0x1087060
+  virtual bool TrackerTarget() = 0;                            // 0xf310a0(tracker)
+  virtual int32_t TrackerMode() = 0;                           // 0xf30360(tracker): +0x100
+  virtual bool RequestTrackerJump(const TrackerJumpRequest& r) = 0;  // [tm+0x50] vf+0x50(0xb249ee0, &r)
+};
+
+// TM vf29 0x1105fe0(tm, kind, flags, data, entity, minTime): dodge type 0x2b (0x1087060 without bit 10), flag bit 9
+// clear and a tracker target outside mode 2 request HeroState 0xb249ee0 with the type 0x2b SwingJumpData.
+bool TransitionSplineDodge(const TransitionManager& tm, uint8_t kind, uint32_t flags, const SwingJumpData* data,
+                           const TransitionJumpWorld& w, SplineDodgeEnv& env);
+
+struct TransitionJumpEnv : SplineDodgeEnv {
   virtual bool PressedAlt(uint32_t button, float window) = 0;  // 0x10569d0([tm+0x60], button, window, 0.35, 0, 0)
   virtual bool Held(uint32_t button) = 0;                      // 0x1056430([tm+0x60], button, 0.1, -1, 0, 0)
   virtual bool ActionDown(uint32_t action) = 0;                // 0x1056910([tm+0x60], action, 1)
   virtual bool Pressed(uint32_t button, float window) = 0;     // 0x1056720([tm+0x60], button, window, 0, 0)
   virtual bool InputQueued() = 0;                              // 0x11382a0(tm)
-  virtual int32_t DodgeType(uint8_t kind, const SwingJumpData* data, float stick, bool bit10) = 0;  // 0x1087060
   virtual const DodgeEntry& Entry(int32_t type) = 0;           // 0x10862e0
   virtual Vec3 DirectionHint() = 0;                            // 0x1087220(mgr, &out)
-  virtual bool TrackerTarget() = 0;                            // 0xf310a0(tracker)
   virtual uint64_t VolumeHandle() = 0;                         // 0xfae210([HeroPointerCache+0x1e8], &h, &zero)
   virtual const void* Resolve(uint64_t handle) = 0;            // 0x28a8970(&h)
   virtual Vec3 EntityPos(const void* entity) = 0;              // 0x378800(entity)
@@ -87,7 +99,6 @@ struct TransitionJumpEnv : SwingJumpFillEnv {
   virtual bool Request(uint32_t cls, const JumpDodgeRequest& r) = 0;  // [tm+0x50] vf+0x50(cls, &r)
   virtual bool InputHeld() = 0;                                // [tm+0x50] byte +0xe38
   virtual void Consume() = 0;                                  // 0x1056b90([tm+0x60], 0x5f911068, 0, 0, 0)
-  virtual bool Fallback(uint8_t kind, uint32_t flags, const SwingJumpData* data, const void* entity, float minTime) = 0;  // tm vf29 0x1105fe0
 };
 
 // 0x1105420(tm, window, dir, kind, flags, data, entity, minTime, type); type -1: the dodge manager picks it. Writes

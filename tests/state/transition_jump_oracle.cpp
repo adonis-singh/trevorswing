@@ -1,10 +1,11 @@
-// Oracle test of HeroTransitionManager vf28 TransitionJump 0x1105420 (port/state/transition_jump.cpp) on random
-// transition manager fields, flags, types, directions, dodge entries, mover and tracker fields and callee answers.
-// The original runs from Spider-Man2.exe with the dodge manager reads 0x1087f60 / 0x10882a0, 0x4c1790, the request
-// constructors 0x12e10f0 / 0x12beaa0, JumpData_SetDirection / SetType, SwingJumpData_Ctor and 0xf3ba60's anim switch
-// real; every other callee is a logging stub (input, the dodge manager, tracker, volume, path, entity handles, the
-// TM vcalls vf29 / vf33 / vf244, the state requests). Compares the result, the call logs (with the request bytes)
-// and the transition manager after the call. Needs the game files.
+// Oracle test of HeroTransitionManager vf28 TransitionJump 0x1105420 and vf29 TransitionSplineDodge 0x1105fe0
+// (port/state/transition_jump.cpp) on random transition manager fields, flags, types, directions, dodge entries, mover
+// and tracker fields and callee answers. The original runs from Spider-Man2.exe with vf29, the dodge manager reads
+// 0x1087f60 / 0x10882a0, 0x4c1790, the request constructors 0x12e10f0 / 0x12beaa0 / 0x1317c20, JumpData_SetDirection /
+// SetType, SwingJumpData_Ctor and 0xf3ba60's anim switch real; every other callee is a logging stub (input, the dodge
+// manager, tracker, volume, path, entity handles, the TM vcalls vf33 / vf244, the state requests). Compares the
+// result, the call logs (with the request bytes) and the transition manager after the call; then vf29 alone, also
+// without a tracker. Needs the game files.
 // Usage: state_transition_jump_oracle <recordings> <test set> [cases]
 #include <cmath>
 #include <cstdio>
@@ -45,7 +46,7 @@ float val(Rng& r, float a, float b) { return r.chance(5) ? ext(r) : r.uni(a, b);
 enum Call : uint32_t {
   kAlt, kHeld, kActionDown, kPressed, kQueued, kType, kEntry, kHint, kTrkTarget, kVolume, kResolve, kPos, kKind, kDir,
   kMotion, kStick, kTravAnim, kComp2a, kGrav, kClass, kPath, kPathParam, kTangent, kAssist, kTop, kLookup, kIsA,
-  kMoverVel, kBlocked, kTrav, kHandle, kRequest, kConsume, kFallback,
+  kMoverVel, kBlocked, kTrav, kHandle, kRequest, kConsume, kTrkMode,
 };
 
 struct Ctx {
@@ -54,9 +55,9 @@ struct Ctx {
   int cnt[64] = {};
   // Answers.
   bool alt, held, actionDown, pressed, queued, trk[3], resolve, pathOn, pathSet, assist, jot, jotIs, blocked, trav,
-      ok, fb, ovr;
+      ok, ovr;
   int trkN = 0, hintN = 0;
-  int32_t typeAnswer, kind, salt;
+  int32_t typeAnswer, kind, salt, trkMode;
   uint32_t cls[3], topHandle;
   uint64_t volHandle;
   float stick, grav, pathT;
@@ -113,6 +114,13 @@ void logRequest(int who, uint32_t cls, const void* d) {
   b[0x9a] &= 3;
   call(who, kRequest), val(who, cls), put_bytes(who, b, sizeof b);
 }
+void logTracker(int who, const void* d) {
+  uint8_t b[sizeof(TrackerJumpRequest)];
+  std::memcpy(b, d, sizeof b);
+  std::memset(b + 0x1d, 0, 4);
+  b[0x23] = 0;
+  call(who, kRequest), val(who, 0xb249ee0u), put_bytes(who, b, sizeof b);
+}
 const uint8_t* entryOf(int32_t type) { return c.entries[uint32_t(type + c.salt) % 3]; }
 uint32_t classOf(const void* e) { return c.cls[(static_cast<const uint8_t*>(e) - c.entries[0]) / 0xd0]; }
 uint64_t handleOf(const void* e) { return uint64_t(e) * 0x9e3779b97f4a7c15ull; }
@@ -150,6 +158,8 @@ struct Port final : TransitionJumpEnv {
   }
   Vec3 DirectionHint() override { return call(0, kHint), c.hint[c.hintN++ & 1]; }
   bool TrackerTarget() override { return call(0, kTrkTarget), c.trk[c.trkN++]; }
+  int32_t TrackerMode() override { return call(0, kTrkMode), c.trkMode; }
+  bool RequestTrackerJump(const TrackerJumpRequest& r) override { return logTracker(0, &r), c.ok; }
   uint64_t VolumeHandle() override { return call(0, kVolume), c.volHandle; }
   const void* Resolve(uint64_t h) override { return call(0, kResolve), val(0, h), c.resolve ? (const void*)c.ent : nullptr; }
   Vec3 EntityPos(const void* e) override { return call(0, kPos), val(0, uint64_t(e)), c.entPos; }
@@ -181,10 +191,6 @@ struct Port final : TransitionJumpEnv {
   bool Request(uint32_t cls, const JumpDodgeRequest& r) override { return logRequest(0, cls, &r), c.ok; }
   bool InputHeld() override { return c.ssm[0xe38]; }
   void Consume() override { call(0, kConsume), val(0, 0x5f911068u), val(0, 0.0f), val(0, 0u), val(0, uint8_t(0)); }
-  bool Fallback(uint8_t kind, uint32_t flags, const SwingJumpData* data, const void* e, float minTime) override {
-    call(0, kFallback), val(0, kind), val(0, flags), val(0, uint64_t(data)), val(0, uint64_t(e)), val(0, minTime);
-    return c.fb;
-  }
 };
 
 // The original's side.
@@ -236,6 +242,7 @@ MSABI float* s_hint(void* mgr, float* out) {
   return out;
 }
 MSABI bool s_trkTarget(void* trk) { return need(trk == c.tracker), call(1, kTrkTarget), c.trk[c.trkN++]; }
+MSABI int32_t s_trkMode(void* trk) { return need(trk == c.tracker), call(1, kTrkMode), c.trkMode; }
 MSABI void s_volume(void* v, uint64_t* out, const float* zero) {
   need(v == c.vol && zero[0] == 0 && zero[1] == 0 && zero[2] == 0);
   call(1, kVolume), *out = c.volHandle;
@@ -294,16 +301,13 @@ MSABI uint64_t* s_handle(uint64_t* out, const void* e) {
 }
 MSABI bool s_request(void* ssm, const void* cls, const void* d) {
   need(ssm == c.ssm);
-  return logRequest(1, uint32_t((const uint8_t*)cls - c.base), d), c.ok;
+  const uint32_t k = uint32_t((const uint8_t*)cls - c.base);
+  if (k == 0xb249ee0) return logTracker(1, d), c.ok;
+  return logRequest(1, k, d), c.ok;
 }
 MSABI void s_consume(void* bc, uint32_t hash, float t, uint32_t a, uint8_t b) {
   need(bc == c.buttons);
   call(1, kConsume), val(1, hash), val(1, t), val(1, a), val(1, b);
-}
-MSABI bool s_fallback(void* tm, uint8_t kind, uint32_t flags, const void* data, const void* e, float minTime) {
-  need(tm == c.tm);
-  call(1, kFallback), val(1, kind), val(1, flags), val(1, uint64_t(data)), val(1, uint64_t(e)), val(1, minTime);
-  return c.fb;
 }
 
 Vec3 rvec(Rng& r, float a) {
@@ -314,7 +318,7 @@ Vec3 rvec(Rng& r, float a) {
 Vec3 unit(Rng& r) { return Norm({r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)}); }
 
 int32_t randomType(Rng& r) {
-  static const int32_t k[] = {0x24, 0x24, 0x25, 0x26, 0x2a, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x22, 0x23};
+  static const int32_t k[] = {0x24, 0x24, 0x25, 0x26, 0x2a, 0x2b, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x22, 0x23};
   return r.chance(10) ? int32_t(r.next() % 0x40) : k[r.next() % (sizeof k / 4)];
 }
 uint32_t randomFlags(Rng& r) {
@@ -332,6 +336,7 @@ void randomize(Rng& r, ts::Oracle& o, SwingJumpData& data) {
   put(c.tm + 0x700, r.chance(90) ? unit(r) : rvec(r, 1));
   put(c.tm + 0x710, rvec(r, 100));
   put(c.tm + 0x760, r.chance(90) ? unit(r) : rvec(r, 1));
+  put(c.tm + 0x76c, rvec(r, 1));
   const float stickMin = o.exe.ref<float>(0x99c181c);
   put(c.tm + 0x7d4, r.chance(10) ? stickMin : r.chance(70) ? r.uni(0, 1) : r.chance(50) ? r.uni(0, 0.05f) : ext(r));
   o.exe.ref<uint8_t>(0x99e7a04) = uint8_t(r.chance(50));
@@ -383,7 +388,8 @@ void randomize(Rng& r, ts::Oracle& o, SwingJumpData& data) {
   c.jot = r.chance(40), c.jotIs = r.chance(60);
   put<uint32_t>(c.jotMem + 0x174, uint32_t(r.next()));
   c.mv = rvec(r, 20);
-  c.blocked = r.chance(20), c.trav = r.chance(30), c.ok = r.chance(70), c.fb = r.chance(50);
+  c.blocked = r.chance(20), c.trav = r.chance(30), c.ok = r.chance(70);
+  c.trkMode = int32_t(r.next() % 4);
   for (auto& b : c.entArg) b = uint8_t(r.next());
   // 0xf3ba60's inputs.
   for (auto& b : c.motion) b = uint8_t(r.next());
@@ -392,7 +398,7 @@ void randomize(Rng& r, ts::Oracle& o, SwingJumpData& data) {
   c.grav = r.chance(10) ? ext(r) : r.uni(-40, -5);
   c.stick = r.chance(10) ? ext(r) : r.uni(0, 1);
   c.ovr = r.chance(30);
-  put<uint32_t>(c.ovrComp + 0x48, uint32_t(r.next()));
+  put<uint32_t>(c.ovrComp + 0x48, r.chance(20) ? 0u : uint32_t(r.next()));
   for (auto& b : c.travanim) b = uint8_t(r.next());
   data = SwingJumpData{};
   data.f0c = r.chance(50) ? 0x3e : uint32_t(r.next() % 0x40);
@@ -419,6 +425,7 @@ int main(int argc, char** argv) {
       {0xf30350, (const void*)&s_path},      {0x29e7250, (const void*)&s_pathParam},  {0x429df0, (const void*)&s_tangent},
       {0x1138d30, (const void*)&s_assist},   {0x3674340, (const void*)&s_top},        {0x29bd7b0, (const void*)&s_lookup},
       {0x29ba530, (const void*)&s_isA},      {0x34d2b10, (const void*)&s_handle},     {0x1056b90, (const void*)&s_consume},
+      {0xf30360, (const void*)&s_trkMode},
   };
   for (auto [rva, fn] : patches) o.exe.patch_jump(rva, fn);
   // The ClassInfo global 0x1105420 tests before a dead IsA; null skips it.
@@ -427,6 +434,7 @@ int main(int argc, char** argv) {
   w.stickMin = o.exe.ref<float>(0x99c181c);
   w.jumpDodgeTypeId = o.exe.ref<uint32_t>(0xb24652c) = 0x5a5a0001;
   w.airDodgeTypeId = o.exe.ref<uint32_t>(0xb242a6c) = 0x5a5a0002;
+  w.trackerJumpTypeId = o.exe.ref<uint32_t>(0xb22e03c) = 0x5a5a0003;
 
   put64(c.comp + 0x80, c.owner);
   put64(c.tm, c.tmVt);
@@ -434,7 +442,7 @@ int main(int argc, char** argv) {
   put64(c.tm + 0x50, c.ssm);
   put64(c.tm + 0x60, c.buttons);
   put64(c.tm + 0x658, c.cache);
-  c.tmVt[0xe8 / 8] = (const void*)&s_fallback;
+  c.tmVt[0xe8 / 8] = c.base + 0x1105fe0;
   c.tmVt[0x108 / 8] = (const void*)&s_trav;
   c.tmVt[0x7a0 / 8] = (const void*)&s_blocked;
   c.ssmVt[0x50 / 8] = (const void*)&s_request;
@@ -474,6 +482,7 @@ int main(int argc, char** argv) {
     w.charge = get<float>(c.tracker + 0x2fc);
     w.assist = o.exe.ref<uint8_t>(0x99e7a04);
     w.frameTime = o.exe.ref<uint32_t>(0xc10e708);
+    w.hasTracker = true;
 
     alignas(16) uint8_t tmPort[sizeof c.tm];
     std::memcpy(tmPort, c.tm, sizeof c.tm);
@@ -490,8 +499,32 @@ int main(int argc, char** argv) {
     n_true += want;
   }
   std::fprintf(stderr, "0x1105420: %d cases, %d true; calls: %d entries, %d volume targets, %d ledge tangents, "
-               "%d requests, %d traversal dodges, %d fallbacks, %d consumes\n",
+               "%d requests, %d traversal dodges, %d tracker modes, %d consumes\n",
                n, n_true, c.cnt[kEntry], c.cnt[kKind], c.cnt[kTangent], c.cnt[kRequest], c.cnt[kTrav],
-               c.cnt[kFallback], c.cnt[kConsume]);
+               c.cnt[kTrkMode], c.cnt[kConsume]);
+
+  auto o_spline = o.fn<MSABI bool (*)(void*, uint8_t, uint32_t, const SwingJumpData*, const void*, float)>(0x1105fe0);
+  int n_spline = 0;
+  for (int i = 0; i < n; ++i) {
+    SwingJumpData data;
+    randomize(r, o, data);
+    if (r.chance(50)) c.typeAnswer = 0x2b;
+    const uint8_t kind = uint8_t(r.next() % 4);
+    const uint32_t flags = randomFlags(r);
+    const SwingJumpData* dp = r.chance(50) ? &data : nullptr;
+    w.hasTracker = r.chance(90);
+    put64(c.cache + 0x250, w.hasTracker ? c.tracker : nullptr);
+    for (int who = 0; who < 2; ++who) c.log[who].clear();
+    c.trkN = 0;
+    const bool want = o_spline(c.tm, kind, flags, dp, c.entArg, 0.5f);
+    c.trkN = 0;
+    static Port port;
+    const bool got = TransitionSplineDodge(*reinterpret_cast<const TransitionManager*>(c.tm), kind, flags, dp, w, port);
+    k.eq_u32(got, want, "0x1105fe0 result", i);
+    k.eq_bytes(c.log[0], c.log[1], "0x1105fe0 calls", i);
+    n_spline += want;
+  }
+  put64(c.cache + 0x250, c.tracker);
+  std::fprintf(stderr, "0x1105fe0: %d cases, %d requests granted\n", n, n_spline);
   return k.report();
 }

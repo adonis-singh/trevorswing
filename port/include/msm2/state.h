@@ -316,7 +316,7 @@ struct TransitionManager {
   uint8_t pad71c[0x720 - 0x71c];
   Mat4 cam;          // +0x720 camera matrix (TransitionGroundJump's stick cone)
   Vec3 stick;        // +0x760 stick direction in the world
-  uint8_t pad76c[0x778 - 0x76c];
+  Vec3 f76c;         // +0x76c TransitionSplineDodge request +0x24
   Vec3 camDir;       // +0x778 TransitionSwing: reference direction for the upward-speed limit
   uint8_t pad784[0x790 - 0x784];
   Vec3 dodgeInput;   // +0x790 TransitionTraversalDodge: the dodge's input direction, against the camera forward

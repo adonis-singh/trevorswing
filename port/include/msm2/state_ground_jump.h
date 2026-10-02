@@ -48,6 +48,8 @@ struct TrackerJumpRequest {
 };
 static_assert(offsetof(TrackerJumpRequest, f24) == 0x24 && offsetof(TrackerJumpRequest, anim) == 0x30 &&
               sizeof(TrackerJumpRequest) == 0x38);
+// 0x1317c20: the defaults above.
+TrackerJumpRequest TrackerJumpBase(uint32_t typeId);
 
 // Fields of the hero's other objects 0x110f620 reads directly.
 struct GroundJumpWorld {
