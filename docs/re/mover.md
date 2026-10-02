@@ -191,6 +191,22 @@ The hero has +0x624 0, +0x628 2, rates (-5, -15, 3.2) in every dump of falls_lan
 MSM2's traffic vehicles have UpdateRiderGravity 0 (dev/surface-street-2, 3070 updates), so on cars the rider turn does
 not reach refUp. Ported: port/mover/standard.cpp Orient; tests/mover/mover_oracle.cpp.
 
+## MoveSubmit component 0xc22b410 and the processors
+
+The mover's processors sit in three slots, each also stored in the actor's MoveSubmit component: body +0x75c
+(MoveSubmit +0x50, setter 0x3514bc0), ground +0x760 (+0x60, 0x3514cd0), ceiling +0x76c (+0x58, 0x3514c20).
+HeroMoverManager 0x10bb120 (crawl mode, when HMM +0xe9d) disables MoveProcessorBodyBase 0xc22bc80,
+MoveProcessorGroundBase 0xc22c470 and MoveProcessorCeilingBase 0xc22c080, then sets body = MoveProcessorBodyWallCrawl
+0xb6a8a60, ground = MoveProcessorGroundWallCrawl 0xb6a8850, ceiling = the 0xc22c080 component.
+
+MoveSubmit's update 0x3515f60, per mover (+0x48): vf20 0x350f1a0 (vf25 MoveSubmit, vf27, then the +0x774 component
+with +0x154 bit 10 / 11), vf14 0x3509060, then with a queued move (+0x150) the body processor's vf10(1).
+MoveProcessorBodyStandard vf10 0x35235b0: body +0x6c = position, +0x78 = queued, +0x60 = queued - position,
++0x84 = mover +0x4c, +0x95 = mover +0x89; with +0x154 & 0x2000003 == 0x2000000, not bit 26 and not 0x3513c10:
+0x3526940 (3.8 KB, collision requests 0x2bcdee0 / 0x2c006c0, helpers 0x3522bb0..0x3526400); +0x154 bit 26 cleared;
+vf16 (+0x80)(mover +0x4c, mover +0x4c, arg). The hero's +0x154 is 0x03060010, so 0x3526940 runs. Not ported.
+MoveProcessorBodyWallCrawl vf10 0x1530b40: 0x15317d0 (1.6 KB), then 0x35235b0.
+
 ## Move submit: vf25 0x350fb60 (after the states, before the job)
 
 MoveSubmit 0x3515f60 -> vf20 runs it after the states and before the mover job (dev/vf25-order-1).
