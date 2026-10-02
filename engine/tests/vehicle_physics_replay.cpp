@@ -393,7 +393,8 @@ std::vector<Writable> writable_sections(const std::string& exe) {
   return v;
 }
 
-// --loop out: the vehicle's physics step on persistent memory, in recorded order: ProcessPhysics, the integrator job,
+// --loop out: the vehicle's physics step on persistent memory, in recorded order: ProcessControl 0xdbbf90 (with its AI
+// step), ProcessPhysics, the integrator job,
 // probe prepare and consume, the collider integration of the vehicle's collider (0x1077ec0 modes 0 and 1 on a
 // one-collider copy of the job the recorded veh_vel ran in, compared with the job's post dumps after it), the wheel
 // contacts, the simulator's matrix copy 0x10767e0 and write-back SetMatrix 0xc435e0, and the post-simulation calls
@@ -516,7 +517,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
             const char* trace_out, const std::string& trace_hook, FILE* access_out) {
   auto idx = [&](const ts::CallRecord* r) { return (size_t)(r - rec.records.data()); };
   static const std::map<std::string, uint64_t> kHooks = {
-      {"veh_physics", 0xdb8a00}, {"veh_integrate", 0xf27cf0}, {"veh_probe_prep", 0xddd050}, {"veh_probe", 0xddd700},
+      {"veh_control", 0xdbbf90}, {"veh_physics", 0xdb8a00}, {"veh_integrate", 0xf27cf0}, {"veh_probe_prep", 0xddd050}, {"veh_probe", 0xddd700},
       {"veh_contact", 0xea58a0}, {"veh_vel", 0x1077ec0},      {"veh_post", 0xe0ad80},        {"veh_post2", 0xdf1920},
       {"veh_lastmat", 0x10767e0}, {"veh_setmat", 0xc435e0}};
   std::vector<ts::Call> events, jobs = rec.calls("veh_coljob");
@@ -910,7 +911,7 @@ int main(int argc, char** argv) {
   if (loop_out)
     return runLoop(rec, snap, iat, iat_bound, loop_out, lifted, watch, trace_out, hook,
                    access_out ? std::fopen(access_out, "w") : nullptr);
-  std::map<uint64_t, uint64_t> port_unreached;
+  std::map<uint64_t, uint64_t> port_unreached, port_faults;
   size_t calls_faulted = 0;
   uint64_t port_calls = 0;
   std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, concurrent;
@@ -1066,7 +1067,7 @@ int main(int argc, char** argv) {
       g_port_running = false;
       port_calls++;
       if (unreached) port_unreached[g_port_unreached]++;
-      if (port_faulted) port_unreached[~0ull]++;
+      if (port_faulted) port_faults[g_fault_addr]++;
       g_unresolved = nullptr;
       bool same = !unreached && !port_faulted;
       uint64_t entry_rsp = call_stack(c);
@@ -1094,10 +1095,9 @@ int main(int argc, char** argv) {
   if (port) {
     std::printf("translation ran on %lu calls\n", (unsigned long)port_calls);
     for (auto [rva_, k] : port_unreached)
-      if (rva_ == ~0ull)
-        std::printf("  translation faulted in %lu calls\n", (unsigned long)k);
-      else
-        std::printf("  translation reached untranslated %#lx in %lu calls\n", (unsigned long)rva_, (unsigned long)k);
+      std::printf("  translation reached untranslated %#lx in %lu calls\n", (unsigned long)rva_, (unsigned long)k);
+    for (auto [addr, k] : port_faults)
+      std::printf("  translation faulted at address %#lx in %lu calls\n", (unsigned long)addr, (unsigned long)k);
   }
   std::printf("%zu calls, %lu integrator jobs submitted, %lu calls touched %zu unrecorded heap pages, %zu .data pages "
               "not covered, %zu snapshot pages\n",
