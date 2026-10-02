@@ -105,7 +105,11 @@ void HostMover::queue(float dt) {
                 m.target.z - m.groundOffset.z - m.groundLift.z};
     m.active = 1;
     mv::Submit(m, *this);
+    const Vec3 q = m.queued;
     mv::RiderMotion(m, *this);
+    // MSM2's body step 0x35235b0 moves the hero to the queued position; the host's target is the actor's, so the
+    // rider's displacement vf27 queued reaches it here.
+    m.target = {m.target.x + (m.queued.x - q.x), m.target.y + (m.queued.y - q.y), m.target.z + (m.queued.z - q.z)};
 }
 
 void HostMover::job() {
