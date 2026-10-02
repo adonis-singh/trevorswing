@@ -252,3 +252,11 @@ It compares the whole mover (0x3d8 bytes) after the call.
   off_level/off_neg/off_pos (start values vs MSM2's blended ones), blender lag (0.45 m) and up_vel 2.43;
   controller blend block (65 / 1.35 / offsets 0 vs 62.2 / 1.26 / -0.92,-0.18,-4.04). The late gap is state the
   placement leaves different that a later state reads; not located.
+- 10:40: hand-over without the cut (user FEEL 09:57). place() puts the controller's blend on a block at GTA's pose
+  (GTA's FOV made horizontal, its offset from the pivot in GTA's frame as all three offsets), mode 0 and inited,
+  and the first update no longer snaps: mode selection runs 0xf7da10 and the mode's own gain/damp/speed carry the
+  camera to the swing block. tse_game on sbs-20261002-093906 rt140 (vf36/ho): camera-to-hero distance 4.12 (GTA)
+  -> 4.22 4.34 4.44 4.53 at 93-96, 4.85 by 114 (before: 4.12 -> 4.63 in one frame, FOV 50 -> 39.4 in one frame;
+  now 50 -> 39.7 over 22 frames); hero direction turn at 93 3.6 deg (before 9.4). The 2.1 m pull-in at 130 is on
+  both builds. camera_host place 4308: gap at 9910 0.10 m (before 1.12), 0.25 m at 9920, late 2.4 m at 10270
+  unchanged. Sheet vf36/sheet_ho.png.
