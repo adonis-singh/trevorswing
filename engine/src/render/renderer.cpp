@@ -1370,7 +1370,7 @@ struct Renderer::Impl {
         }
     }
 
-    RenderStats render(const Camera& cam, const Conditions& cond, const std::string& png, std::span<const SkinnedMesh> meshes) {
+    RenderStats render(const Camera& cam, const Conditions& cond, std::vector<uint8_t>& out, std::span<const SkinnedMesh> meshes) {
         uint32_t W = cam.width, H = cam.height;
         Conditions c = cond;
         c.camZ = cam.eye.z;
@@ -2199,10 +2199,9 @@ struct Renderer::Impl {
         vkCmdCopyImageToBuffer(cb, ldr.img.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.buf, 1, &rc);
         ctx.submitWait(cb);
 
-        std::vector<uint8_t> out(size_t(W) * H * 3);
+        out.resize(size_t(W) * H * 3);
         const uint8_t* px = static_cast<const uint8_t*>(readback.mapped);
         for (size_t i = 0; i < size_t(W) * H; i++) std::memcpy(&out[i * 3], &px[i * 4], 3);
-        if (!stbi_write_png(png.c_str(), W, H, 3, out.data(), W * 3)) fatal("cannot write " + png);
         const float* ex = static_cast<const float*>(exposureBuf.mapped);
 
         for (auto& t : gbuf) ctx.destroy(t.img);
@@ -2247,9 +2246,15 @@ struct Renderer::Impl {
 
 Renderer::Renderer(const Cache& cache, const std::unordered_set<std::string>& ipl) : impl_(std::make_unique<Impl>(cache, ipl)) {}
 Renderer::~Renderer() = default;
-RenderStats Renderer::render(const Camera& cam, const Conditions& cond, const std::string& png) { return impl_->render(cam, cond, png, {}); }
+RenderStats Renderer::render(const Camera& cam, const Conditions& cond, std::vector<uint8_t>& rgb, std::span<const SkinnedMesh> meshes) {
+    return impl_->render(cam, cond, rgb, meshes);
+}
+RenderStats Renderer::render(const Camera& cam, const Conditions& cond, const std::string& png) { return render(cam, cond, png, {}); }
 RenderStats Renderer::render(const Camera& cam, const Conditions& cond, const std::string& png, std::span<const SkinnedMesh> meshes) {
-    return impl_->render(cam, cond, png, meshes);
+    std::vector<uint8_t> rgb;
+    const RenderStats st = render(cam, cond, rgb, meshes);
+    if (!stbi_write_png(png.c_str(), cam.width, cam.height, 3, rgb.data(), cam.width * 3)) fatal("cannot write " + png);
+    return st;
 }
 
 }  // namespace tse

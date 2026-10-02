@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 #include <unordered_set>
+#include <vector>
 
 #include "tse/cache.h"
 #include "tse/lighting.h"
@@ -37,6 +38,8 @@ public:
     // Also draws world-space meshes (the posed player ped) with their drawables.tsc materials, into the view and
     // every shadow cascade.
     RenderStats render(const Camera& cam, const Conditions& cond, const std::string& pngPath, std::span<const SkinnedMesh> meshes);
+    // The frame into `rgb` (width x height x 3 bytes, rows top down) instead of a PNG.
+    RenderStats render(const Camera& cam, const Conditions& cond, std::vector<uint8_t>& rgb, std::span<const SkinnedMesh> meshes);
 
 private:
     struct Impl;
