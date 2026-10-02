@@ -4,9 +4,10 @@
   record_testset.py              record every harness/testset/*.json session into data/recordings/testset.new/,
                                  rename it to testset.<MMDD-HHMM>, point the data/recordings/testset symlink
                                  at it and rewrite tests/testset.txt (the 3 newest sets stay on disk)
-  MSM2_OWNER=<you> record_testset.py --dev NAME
+  MSM2_OWNER=<you> record_testset.py --dev NAME [SPEC...]
                                  record one session into data/recordings/dev/NAME (no swap), for tuning;
-                                 the MSM2 lock is taken as MSM2_OWNER
+                                 the MSM2 lock is taken as MSM2_OWNER. SPEC (e.g. wallrun.spec) limits the
+                                 union to those test set specs plus DEV_SPECS
   record_testset.py --check      fail if the committed specs do not merge; exit 1 if they differ from those
                                  the current test set used
   record_testset.py --loop       every 5 min: re-record the whole set if --check would exit 1 (runs in tmux
@@ -52,6 +53,9 @@ SESSIONS = REPO / "harness/testset"
 SPEC_DIR = REPO / "harness/hook/specs/testset"
 REC = msm2.RECORDINGS
 TESTSET_TXT = REPO / "tests/testset.txt"
+
+
+DEV_SPECS = ("frame.spec", "state.spec")  # frame_dt plays the pad; hero_update/state_enter feed the state check
 
 
 def spec_sources():
@@ -196,7 +200,11 @@ def main():
         print("committed specs changed since the test set was recorded" if changed else "test set is current")
         sys.exit(1 if changed else 0)
     if sys.argv[1:2] == ["--dev"]:
-        name = sys.argv[2]
+        name, only = sys.argv[2], sys.argv[3:]
+        if only:
+            missing = set(only) - {Path(p).name for p, _ in sources}
+            assert not missing, f"not committed test set specs: {sorted(missing)}"
+            sources = [(p, b) for p, b in sources if Path(p).name in {*only, *DEV_SPECS}]
         shutil.rmtree(REC / "dev" / name, ignore_errors=True)
         union = REC / "dev" / f"{name}.union.spec"
         union.unlink(missing_ok=True)
