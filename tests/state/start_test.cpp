@@ -12,17 +12,8 @@ namespace {
 struct Session {
   const ts::Recording& rec;
   std::map<uint64_t, uint8_t> rt;  // frame -> pad RT
-  int assist = -1;                 // game setting 0x59 == 1 (constant in a session)
-  explicit Session(const ts::Recording& r, const st::Tree& t) : rec(r) {
+  explicit Session(const ts::Recording& r) : rec(r) {
     for (auto& p : r.pads) rt[p.frame] = p.rt;
-    for (const st::Node* k : t.calls("fn_1138d30")) {
-      int v = (k->post_regs().rax & 0xff) != 0;
-      if (assist >= 0 && assist != v) {
-        std::fprintf(stderr, "game setting 0x59 changed during the session\n");
-        std::abort();
-      }
-      assist = v;
-    }
   }
 };
 
@@ -71,11 +62,10 @@ struct RecordedEnv final : SwingStartEnv {
     return true;
   }
   bool AssistSetting() override {
-    if (ses.assist < 0) {
-      std::fprintf(stderr, "session has no fn_1138d30 call to read game setting 0x59 from\n");
-      std::abort();
-    }
-    return ses.assist != 0;
+    auto k = take("TS_setting");
+    if (!k) return false;
+    chk.eq_u32(st::load<uint32_t>(k->pre_dump("id")), 0x59, "setting key", c.frame);
+    return al(k);
   }
   bool SwingPress(float* v) override {
     if (cur >= c.kids.size() || c.kids[cur]->name() != "fn_29de5d0") return false;
@@ -124,7 +114,7 @@ struct RecordedEnv final : SwingStartEnv {
 }  // namespace
 
 static const std::set<std::string> kHooks = {
-      "GetGameSetting", "SPH_CommitHistory", "SSM_RequestState", "TM_TransitionSwing", "fn_1138d30",
+      "GetGameSetting", "SPH_CommitHistory", "SSM_RequestState", "TM_TransitionSwing", "TS_setting", "fn_1138d30",
       "fn_29de5d0", "fn_f2fcb0", "fn_f2fcc0", "fn_f2fcd0", "fn_f30f70", "fn_f310d0", "fn_f47550"};
 
 int main(int argc, char** argv) {
@@ -135,7 +125,7 @@ int main(int argc, char** argv) {
     auto rec = ts::Recording::load(dir);
     ts::Checker chk{"state_swing_start"};
     st::Tree tree(rec, kHooks);
-    Session ses(rec, tree);
+    Session ses(rec);
     for (const st::Node* c : tree.calls("TM_TransitionSwing")) {
       TransitionManager tm = st::load<TransitionManager>(c->pre_dump("tm"));
       FrameClock clk = st::load<FrameClock>(c->pre_dump("clock"));
