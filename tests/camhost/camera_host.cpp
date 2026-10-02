@@ -17,6 +17,7 @@
 #include "camera.h"
 #include "camera_world.h"
 #include "inputs.h"
+#include "msm2/abilities_web_wings.h"
 
 using namespace msm2;
 using namespace msm2::camera;
@@ -514,7 +515,8 @@ int main(int argc, char** argv) {
          fx_rr = camtest::calls_if(rec, "fx_roll_rm"), fx_pr = camtest::calls_if(rec, "fx_pitch_rm");
     camtest::Hook fx_gate{rec, "fx_active"};
     // Override cameras 0x105fce0 (cm_ovr_ctx; the first stack word is the return address). The WebZip entry
-    // re-aim's (0x1395284) is hosted: the GTA pass creates the host's slot from the recorded description. SwingCam's
+    // re-aim's (0x1395284) is hosted: the GTA pass creates the host's slot from the recorded description. The glide's
+    // deploy leveling (0x143fdcd) is hosted from the host camera's matrix (WingsLevelingSettle). SwingCam's
     // wall-run aim context is the host camera's own call; it is made at the aim_new hook (0xf78368), so its return
     // address is the hook's and it is found by the aim_new call before it (same frame, same description). The other
     // callers are not ported: the GTA pass does not host their frames, from the call to the end of the TargetSettle
@@ -530,6 +532,7 @@ int main(int argc, char** argv) {
     auto ovr_ctx = camtest::calls_if(rec, "cm_ovr_ctx");
     auto ovr_from = [&](const ts::Call& c) { return ts::at<uint64_t>(c.pre_dump("stk"), 0) - rec.image_base; };
     auto zip_reaim = [&](const ts::Call& c) { return ovr_from(c) == 0x1395284; };
+    auto wings_leveling = [&](const ts::Call& c) { return ovr_from(c) == 0x143fdcd; };
     auto aim_new = camtest::calls_if(rec, "aim_new");
     auto wallrun_aim = [&](const ts::Call& c) {
       auto it = std::lower_bound(aim_new.begin(), aim_new.end(), c.seq,
@@ -544,7 +547,7 @@ int main(int argc, char** argv) {
       std::set<uint64_t> settle_frames;
       for (auto& c : camtest::calls_if(rec, "mod_tsettle")) settle_frames.insert(c.frame);
       for (auto& c : ovr_ctx)
-        if (!zip_reaim(c) && !wallrun_aim(c)) {
+        if (!zip_reaim(c) && !wings_leveling(c) && !wallrun_aim(c)) {
           uint64_t e = c.frame;
           while (settle_frames.count(e + 1)) e++;
           ovr_off.push_back({c.frame, e});
@@ -790,7 +793,7 @@ int main(int argc, char** argv) {
       }
       if (hn == "cm_ovr_ctx") {
         if (!gta || wallrun_aim(c)) continue;
-        if (!zip_reaim(c)) {
+        if (!zip_reaim(c) && !wings_leveling(c)) {
           host.foreignOverride(int(c.pre_regs().r8));
           continue;
         }
@@ -798,7 +801,10 @@ int main(int argc, char** argv) {
         if (nx == upd_idx.end()) continue;
         w.call = &upd[nx - upd_idx.begin()];
         CameraSettleDesc d;
-        std::memcpy(&d, c.pre_dump("desc").data(), sizeof d);
+        if (wings_leveling(c))
+          d = msm2::abilities::WingsLevelingSettle(host.matrix());
+        else
+          std::memcpy(&d, c.pre_dump("desc").data(), sizeof d);
         host.settleSlot(int(c.pre_regs().r8), d, w.time());
         continue;
       }

@@ -285,3 +285,13 @@ It compares the whole mover (0x3d8 bytes) after the call.
   block ran the jump callback on the driver image. MSM2's state is JumpLand by the camera update, so no jump
   callback runs on a landing frame; the callback now skips grounded_ frames, as batchFrame does. tse_game
   102.058,-839.029 and 158.174,-768.629 (attach-port run.pad): mount, GTA, jump, fall, no abort (were frame 73/94).
+- 13:10: host_camq on web_wings / peter_zip_wings (host's time since input 2.6 s, MSM2 134.6 s): the recorded
+  world replayed the Follower API's input-now and enable calls but not the input clear 0x1061950
+  (cam_api_inputclear). Its caller is the glide's deploy leveling in 0x143fbe0, 0.2 s after the deploy: TargetSettle
+  0x105fce0 slot 0 from the HeroCameraManager vf16 matrix, then 0x1061950, then the deploy shake 0x143dec0. camera_host
+  replays the clear: both sessions pass every check in both passes (host_camq 4416/0, gta_camq 3488/0).
+  WingsLevelingSettle (port/abilities/web_wings.cpp): the flattened camera forward pitched 8 deg about the camera's
+  right row, rates 1200/225/400 scaled by min(max(angle to the forward * 2/pi, 0.1), 1), tolerance 1, flags 0xc.
+  abilities_wings_leveling: the 3 recorded requests (web_wings 2, peter_zip_wings 1) byte-equal; a 1201 mutant fails.
+  Hosted: HostWings DeployLeveling -> WingsHost::cameraLeveling -> HostCamera settleSlot(0) + followerInputClear;
+  camera_host's GTA pass hosts the call from the host camera's matrix. The deploy shake stays a STAND-IN.
