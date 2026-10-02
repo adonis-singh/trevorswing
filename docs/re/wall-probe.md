@@ -111,9 +111,9 @@ collects itself (they are no-ops once collected).
 - wanted +0x246c: dirOverride while useDir; else wantedOverride +0x24d4 when any component compares unequal to 0
   (ucomiss, NaN counts as 0); else StickWorldDirection 0x144e060 (realign 1, window 0.02, deadzone 0, up
   (0,1,0), move axes, snap 1) when its magnitude >= 0.0001, else frame forward.
-  Writer of wantedOverride not found: the only store with displacement 0x24d4 is the reset 0xf5d140, so it is
-  written through another base. It runs on another thread and can land inside batch B (testset.new/low_swings
-  frame 8703, 0 -> (-1e-6, -0, -1)); it is nonzero in 209 batch calls of that session.
+  wantedOverride is written by 0xf640c0(hunter, dir), called from HeroStateWallGraspLocal OnEnter 0x1340f70 with
+  -normal (docs/re/abilities/wall-crawl.md, Wall grasp); the reset is 0xf5d140. It runs on another thread and can
+  land inside batch B (testset.new/low_swings frame 8703, 0 -> (-1e-6, -0, -1)).
 - vel +0x2478 / vel1 +0x2484 = MoverStandard vf 0x80(0) / (1); velDir +0x2490 = vel1 (x, 0, z) normalized when
   its flat length >= 0.001, else wanted.
 - tracker104 +0x249c / tracker110 +0x24a8 = [cache+0x250] +0x104 / +0x110; sideOn +0x24cf = its +0x76f bit 5.

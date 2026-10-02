@@ -723,6 +723,41 @@ Facts the host needed, beyond the states above:
   NextIsCrawl 0x13dc880 (drivers) tests the Local classes (BaseLocal 0xb259fe0, EnterLocal 0xb25a4e0, ...).
 - Peter's clips carry no 0x7eff416 event (Miles' carry 1), so Crawl ToJump's length is 1e30 for Peter.
 
+## Wall grasp (ported, `port/wallcrawl/grasp.cpp`, API `msm2/wallcrawl_grasp.h`; exe oracle `wallcrawl_grasp_oracle`)
+
+The air-to-wall plant that ends in a crawl (dev/perch-crawl1). Air CheckTransitions step 22 calls the driver's
+vf33 0x12ea880: false for type <= 2, type 0x33, or driver +0x36a; else HTM +0x668 (vf205, TransitionWallGrasp
+0x112c300) with (a, 0, -0.9, 0), a = LinearStep(t, 0.1, 0.35) for types 0x12 and 0x3b, else -1.
+
+TransitionWallGrasp(tm, a, p3, p4, p5) gates on tm+0x7c0 bit 27, the mover's contact (+0x1a8), a horizontal normal
+(|n.y| > 0.3 rejects), tm+0x7d4/+0x760, move direction . horizontal normal <= p4, and speed: hspeed >= minH and
+|vy| <= maxV (a < 0: 10 and 12; else s = clamp(a, 0.03, 1), minH = 10s, maxV = 20 - 8s). Then, in order: when
+tm+0x802 bit 7, 0xf31110(cache+0x250, 1) and TransitionWallRun(0x101, -h); LedgeGrab(6, 0); without flags bit 7,
+Fall(0, 0, null) and false unless flags bit 0; the ModifyWallStick 0xae918a0 / 0xb0e430 refusal; request 0xb24be40:
++0x24 entity, +0x2c point (contact.x, tm+0x714, contact.z) in entity space, +0x38 normal, +0x44 p5, +0x45 0,
++0x46 = !cache+0x1c0, +0x48 flags.
+
+HeroStateWallGrasp (shared, vtable 0x545b7d0). OnEnter 0x133fb70 copies the request, builds the entity rows
+(0x13402c0; 0x13418b0, a NaN scale gives 0) and transforms (0x1340660), [cache+0xa8] vf+0x50(0x20000), graph request
+0x2eb2f752 with var 0xddb2b88c = 0.5, mover +0x77c |= 0xa0 (0x119e1c0), facing rates (-8, -15, 4pi), +0x1c0 actor
+forward, +0x1d8 = max(hspeed, 8), effect 0xaa3f038b. Batch 0x1340c30 (from 0x13400d0, dt x processor +0x18):
+transforms; contact tests 0x1340900, three 0.4 m spheres 0.6 m along forward (or -n when +0x1de), at
++-0.15 right / 1.75 m up and center / 1.25 m, +0x1dd = all three hit; clips: clip 0 with (1dd || 1df) requests
+0xc98bffd8 (clip 1), clip 1 with 1dd and 0x28cb900(graph, 0.05, 0) requests 0x2773babe (clip 2); MoveTowardsVec(pos,
+point + 0.4n, speed, dt) then HeroState_Move(disp, facing -n); feet reach (mgr+0xd98 x 0.65 x n); 0xf2b370(cache+0x140,
+0.5n). The facing turn onto the wall comes from that Move and the mover's facing spring.
+
+HeroStateWallGraspLocal (vtable 0x545b8d0). OnEnter 0x1340f70: camera request, 0xf640c0(hunter, -n) (the writer of
+the wall probe's wantedOverride +0x24d4), tm+0x9c = 0.4, GroundFinder (n, 6). CheckTransitions 0x13411d0: hold 0.1,
+fallT = FallDelay (with 1a4: hold = max(melee + 0.05, 0.1), fallT = hold or max(fromDodge, melee) by flags & 0x280);
+stick > 0.1 picks crawl (dot(stick, n) > 0.7 cancels, else t > 0.65). Order: LedgeGrab(0, 0) after JumpDelay;
+WallRun(0x80); after MeleeDelay +0x1c0, +0x1f8, +0x170(0.2), +0x260(0, 1); crawl: +0x508(0xad8ebbfe, 0.24) (HTM vf161
+0x1122a00: 0xf5fd80 surface, then +0x500 TransitionEnter); after JumpDelay +0x2c8(n) or +0x158(n, 0x23, min(t, 0.2));
+buttons 0x775e96e1 / 0x2221b6d3 force a fall, 0x5f911068 falls at once; fall past FallDelay or a press, or past hold
+without hands, with velocity n x (hands ? 3 : -0.1), y - 0.01, anim hands ? 0xdca030dd : 0.
+
+The oracle runs all five functions in the exe with their callees patched to recorders (1M random cases, 0 mismatches).
+
 ## Not ported yet
 
 The other states (Perch, ToZip), MoveProcessorGroundStandard (parent; a STAND-IN on the host).

@@ -103,3 +103,10 @@ add_test(NAME wallcrawl_host COMMAND wallcrawl_host ${PROJECT_SOURCE_DIR}/data/g
 add_executable(wallcrawl_surfaceprobe_oracle surfaceprobe_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(wallcrawl_surfaceprobe_oracle PRIVATE msm2port)
 add_test(NAME wallcrawl_surfaceprobe_oracle COMMAND wallcrawl_surfaceprobe_oracle)
+
+# Oracle: the original wall grasp (TransitionWallGrasp 0x112c300, Jump vf33 0x12ea880, HTM vf161 0x1122a00, the
+# HeroStateWallGrasp batch 0x1340c30, HeroStateWallGraspLocal CheckTransitions 0x13411d0) vs port/wallcrawl/grasp.cpp
+# on random states (needs the game files).
+add_executable(wallcrawl_grasp_oracle grasp_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(wallcrawl_grasp_oracle PRIVATE msm2port)
+add_test(NAME wallcrawl_grasp_oracle COMMAND wallcrawl_grasp_oracle)
