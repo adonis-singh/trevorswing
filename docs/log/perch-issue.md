@@ -728,3 +728,17 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   (top head, bottom this: the hero stays at window height through crawl -> wall run, then over the cornice).
 - With kOverlap = 1 mm (merged): tse_game frames.csv byte-identical to head on peter_swing_launch, peter_fall_rt140,
   peter_jump_zips, peter_fall_rt140_perch and swing_jump_chain (the 738 hop divergence above was a < 1 mm overlap).
+
+## 10-02 17:50 wall crawl side-by-side (sbs/peter_wallcrawl.json)
+
+- dev/perch-crawl1 lacks zip.spec (zip_p_enter) and state-machine.spec (HeroStateJumpLocal_OnEnter) that sbs_host
+  msm2rec needs. dev/perch-crawl2 (same pad, + both specs): spire jump 81, fall 102, land 125, walk-off fall 136, air
+  zip 142, swing jump 157, fall 203, WallGrasp 221, crawl Enter 252, Move 277, Idle 319, ToJump 379, jump 385.
+- sbs_spot.py: WallCrawlEnter and WallCrawlToJump count as wall states. Best spots (window 0-400) pass the heightmap to
+  228-390, but tse_game is 13.6-15 m off MSM2's path: it lands at 125 and stands (the landing hands back to GTA's
+  ped, which keeps no momentum; Peter's JumpLand carries him 1.3 m over the roof edge, Fall 136), so the A at 141 is
+  a ground jump, not the air zip. A 6-frames-into-a-walk-off drop check in sbs_spot found other spots, same stand.
+- Next take, crawl_dev3.pad: the air zip A 0.33 s after the takeoff (before the roof), so nothing touches the ground
+  before the crawl.
+- ToWallRun host: MoverFlagsSet/Clear now set/clear mover flags2 0xa0 (0x119e1c0/0x119e210, gravity off), like
+  WallGrasp; wallcrawl_host 46/46, the box turn exits 0.56 m higher.

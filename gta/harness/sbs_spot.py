@@ -51,8 +51,9 @@ import sbs_host
 ROOT = sbs_host.ROOT
 GROUND = {"", "Idle", "Run", "SprintMount", "JumpLand", "JumpLandIdle", "BeamEnter", "BeamMove", "BeamIdleChargeJump",
           "AimModeIdle", "SlingshotPlant", "IdleChargeJump"}
-WALL = {"WallCrawlIdle", "WallCrawlMove", "WallCrawlToWallRun", "WallGrasp", "WallRunAnimToWallRun", "WallRunCornerHook",
-        "WallRunMove", "WallRunToWallCrawl", "WallRunTopCrest", "ScaledAnimToLedge"}
+WALL = {"WallCrawlEnter", "WallCrawlIdle", "WallCrawlMove", "WallCrawlToJump", "WallCrawlToWallRun", "WallGrasp",
+        "WallRunAnimToWallRun", "WallRunCornerHook", "WallRunMove", "WallRunToWallCrawl", "WallRunTopCrest",
+        "ScaledAnimToLedge"}
 AIR = {"Jump", "Fall", "AirDive", "JumpDismount", "JumpOverLedge", "ParkourPivotToDismountJump", "Swing", "SwingJump",
        "WallRunJump", "WallRunLeap", "WebZip", "ZipToPointLaunch", "ScaledAnimToLedgeJump"}
 KINDS = ("ground", "air", "wall", "attach", "perch")
