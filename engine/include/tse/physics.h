@@ -60,6 +60,13 @@ public:
 
     // Nearest hit of the segment a->b.
     bool segment(Vec3 a, Vec3 b, const Probe& probe, CollisionHit& hit) const;
+    // First contact of the capsule (axis a-b, radius r) moved by t * move, t in [0, 1]: hit.t = t, pos the obstacle's
+    // point, normal from it toward the capsule. Both sides of triangles collide. A capsule touching at t = 0 and
+    // moving away does not hit, nor one whose axis starts inside a primitive (overlap finds those).
+    bool capsule(Vec3 a, Vec3 b, float r, Vec3 move, const Probe& probe, CollisionHit& hit) const;
+    // Every primitive closer than r to c: t = the distance to its surface (negative inside a sphere, capsule or
+    // cylinder's radius), pos its closest point, normal from it toward c.
+    void overlap(Vec3 c, float r, const Probe& probe, std::vector<CollisionHit>& out) const;
 
     struct Instance {
         uint32_t bound;
@@ -93,6 +100,12 @@ private:
     uint32_t buildNodes(std::vector<Node>& nodes, std::vector<uint32_t>& order, const std::vector<float>& boxes, uint32_t start,
                         uint32_t count);
     bool segmentBound(const Instance& in, Vec3 a, Vec3 b, const Probe& probe, float& tBest, CollisionHit& hit) const;
+    // Instances whose world AABB meets the box, and an instance's primitives (passing the probe) whose node boxes
+    // meet a box in bound space.
+    template <class F>
+    void near(const float* mn, const float* mx, F&& visit) const;
+    template <class F>
+    void nearPrims(const Instance& in, const float* mn, const float* mx, const Probe& probe, F&& visit) const;
 
     const Cache& c_;
     std::vector<Prim> prims_;

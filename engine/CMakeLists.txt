@@ -45,6 +45,11 @@ add_executable(tse_hat_settings tools/hat_settings_check.cpp)
 target_link_libraries(tse_hat_settings tse_core)
 add_executable(tse_ray tools/ray.cpp)
 target_link_libraries(tse_ray tse_physics)
+# Capsule cast and sphere overlap against segment queries and sampling, downtown.
+add_executable(tse_collision_query tests/collision_query.cpp)
+target_link_libraries(tse_collision_query tse_physics)
+add_test(NAME collision_query COMMAND tse_collision_query ${CMAKE_SOURCE_DIR}/data/engine/cache
+         ${CMAKE_SOURCE_DIR}/data/engine/ipl_active.txt)
 add_executable(tse_untyped_props tools/untyped_props.cpp)
 target_link_libraries(tse_untyped_props tse_physics)
 add_executable(tse_render_views tools/render_views.cpp)

@@ -207,6 +207,226 @@ bool hitPrim(const CollisionWorld::Prim& p, V o, V dir, float tMax, float& t, V&
     return false;
 }
 
+// Closest-point queries run in double.
+struct D {
+    double x, y, z;
+};
+D dv(V a) { return {a.x, a.y, a.z}; }
+D operator+(D a, D b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+D operator-(D a, D b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+D operator*(D a, double s) { return {a.x * s, a.y * s, a.z * s}; }
+double dot(D a, D b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+D cross(D a, D b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+V fv(D a) { return {float(a.x), float(a.y), float(a.z)}; }
+Vec3 fv3(V a) { return {a.x, a.y, a.z}; }
+
+// Spheres and capsules are their centre point / axis grown by r; the other primitives have no radius.
+double coreRadius(const CollisionWorld::Prim& p) {
+    return p.type == CollisionWorld::Sphere || p.type == CollisionWorld::Capsule ? p.r : 0.0;
+}
+
+// The point of a primitive's core furthest along n.
+D support(const CollisionWorld::Prim& p, D n) {
+    const D a = dv(v(p.a)), b = dv(v(p.b)), c = dv(v(p.c)), d = dv(v(p.d));
+    switch (p.type) {
+        case CollisionWorld::Tri: {
+            const double da = dot(a, n), db = dot(b, n), dc = dot(c, n);
+            return da >= db && da >= dc ? a : db >= dc ? b : c;
+        }
+        case CollisionWorld::Sphere: return a;
+        case CollisionWorld::Capsule: return dot(b - a, n) > 0 ? b : a;
+        case CollisionWorld::Cylinder: {
+            const D ax = b - a;
+            const D end = dot(ax, n) > 0 ? b : a;
+            // n - ax (n.ax) / ax.ax keeps an error along ax as large as the rest when n is nearly along ax.
+            const D perp = cross(cross(ax, n), ax);
+            const double pl = std::sqrt(dot(perp, perp));
+            return pl > 0 ? end + perp * (p.r / pl) : end;
+        }
+        case CollisionWorld::Box:
+            return a + (dot(b, n) > 0 ? b : D{}) + (dot(c, n) > 0 ? c : D{}) + (dot(d, n) > 0 ? d : D{});
+    }
+    fatal("collision: prim type " + std::to_string(p.type));
+}
+
+// A vertex of the Minkowski difference segment - core: w = s - k.
+struct Mink {
+    D w, s, k;
+};
+
+// The point of the simplex closest to the origin (Ericson, Real-Time Collision Detection 5.1.5 / 9.5.2): the simplex
+// is reduced to the vertices that carry it, `lam` their weights.
+D closestSegment(Mink* m, int& n, double* lam) {
+    const D ab = m[1].w - m[0].w;
+    const double t = -dot(m[0].w, ab) / dot(ab, ab);
+    if (!(t > 0)) return n = 1, lam[0] = 1, m[0].w;
+    if (t >= 1) return m[0] = m[1], n = 1, lam[0] = 1, m[0].w;
+    return lam[0] = 1 - t, lam[1] = t, m[0].w + ab * t;
+}
+
+D closestTriangle(Mink* m, int& n, double* lam) {
+    const D a = m[0].w, b = m[1].w, c = m[2].w, ab = b - a, ac = c - a;
+    const double d1 = -dot(ab, a), d2 = -dot(ac, a);
+    if (d1 <= 0 && d2 <= 0) return n = 1, lam[0] = 1, a;
+    const double d3 = -dot(ab, b), d4 = -dot(ac, b);
+    if (d3 >= 0 && d4 <= d3) return m[0] = m[1], n = 1, lam[0] = 1, b;
+    const double vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+        const double t = d1 / (d1 - d3);
+        return n = 2, lam[0] = 1 - t, lam[1] = t, a + ab * t;
+    }
+    const double d5 = -dot(ab, c), d6 = -dot(ac, c);
+    if (d6 >= 0 && d5 <= d6) return m[0] = m[2], n = 1, lam[0] = 1, c;
+    const double vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+        const double t = d2 / (d2 - d6);
+        return m[1] = m[2], n = 2, lam[0] = 1 - t, lam[1] = t, a + ac * t;
+    }
+    const double va = d3 * d6 - d5 * d4;
+    if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+        const double t = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return m[0] = m[1], m[1] = m[2], n = 2, lam[0] = 1 - t, lam[1] = t, b + (c - b) * t;
+    }
+    const double den = 1 / (va + vb + vc), sv = vb * den, sw = vc * den;
+    return lam[0] = 1 - sv - sw, lam[1] = sv, lam[2] = sw, a + ab * sv + ac * sw;
+}
+
+// Tetrahedron: the closest of the faces the origin lies outside of; n stays 4 when it is inside.
+D closestTetrahedron(Mink* m, int& n, double* lam) {
+    static constexpr int kFace[4][4] = {{0, 1, 2, 3}, {0, 2, 3, 1}, {0, 3, 1, 2}, {1, 3, 2, 0}};
+    double best = INFINITY;
+    D v{};
+    Mink bestM[3];
+    int bestN = 0;
+    double bestLam[3];
+    for (const auto& f : kFace) {
+        const D a = m[f[0]].w, nrm = cross(m[f[1]].w - a, m[f[2]].w - a);
+        const double side = dot(m[f[3]].w - a, nrm);
+        if (side != 0 && dot(a * -1.0, nrm) * side > 0) continue;
+        Mink t[3] = {m[f[0]], m[f[1]], m[f[2]]};
+        int tn = 3;
+        double tl[3];
+        const D q = closestTriangle(t, tn, tl);
+        if (dot(q, q) < best) best = dot(q, q), v = q, bestN = tn, std::copy(t, t + 3, bestM), std::copy(tl, tl + 3, bestLam);
+    }
+    if (bestN == 0) {
+        // Inside: the origin's barycentric weights.
+        const D a = m[0].w, b = m[1].w, c = m[2].w, d = m[3].w;
+        const double vol = dot(b - a, cross(c - a, d - a));
+        lam[1] = dot(a * -1.0, cross(c - a, d - a)) / vol;
+        lam[2] = dot(b - a, cross(a * -1.0, d - a)) / vol;
+        lam[3] = dot(b - a, cross(c - a, a * -1.0)) / vol;
+        lam[0] = 1 - lam[1] - lam[2] - lam[3];
+        return {};
+    }
+    n = bestN;
+    std::copy(bestM, bestM + 3, m);
+    std::copy(bestLam, bestLam + 3, lam);
+    return v;
+}
+
+// Closest points of the segment s0-s1 and a primitive's core: GJK on their Minkowski difference. Returns the
+// distance, 0 when they intersect (onSeg and onCore then a common point).
+double closestCore(D s0, D s1, const CollisionWorld::Prim& p, D& onSeg, D& onCore) {
+    Mink m[4];
+    double lam[4] = {1};
+    int n = 1;
+    {
+        const D k = support(p, s0 - dv(v(p.a)));
+        m[0] = {s0 - k, s0, k};
+    }
+    D vv = m[0].w;
+    for (int it = 0; it < 64; it++) {
+        const double vl = dot(vv, vv);
+        if (vl < 1e-24) break;
+        const D s = dot(s1 - s0, vv) < 0 ? s1 : s0, k = support(p, vv);
+        const D w = s - k;
+        // |v| - distance <= (v.v - v.w) / |v|: stop within 1e-8 of the distance.
+        if (vl - dot(vv, w) <= 1e-8 * vl) break;
+        Mink keep[4];
+        double keepLam[4];
+        const int keepN = n;
+        std::copy(m, m + 4, keep);
+        std::copy(lam, lam + 4, keepLam);
+        m[n++] = {w, s, k};
+        const D nv = n == 2 ? closestSegment(m, n, lam) : n == 3 ? closestTriangle(m, n, lam) : closestTetrahedron(m, n, lam);
+        // Near the end the new vertex is nearly coplanar with the simplex; a step that gains nothing or a flat
+        // tetrahedron (whose inside test rounding decides) keeps the last simplex.
+        bool flat = false;
+        if (n == 4) {
+            const D e1 = m[1].w - m[0].w, e2 = m[2].w - m[0].w, e3 = m[3].w - m[0].w;
+            const double scale = std::max({dot(e1, e1), dot(e2, e2), dot(e3, e3)});
+            flat = std::fabs(dot(e1, cross(e2, e3))) <= 1e-9 * scale * std::sqrt(scale);
+        }
+        if (flat || (n < 4 && !(dot(nv, nv) < vl))) {
+            n = keepN;
+            std::copy(keep, keep + 4, m);
+            std::copy(keepLam, keepLam + 4, lam);
+            break;
+        }
+        vv = nv;
+        if (n == 4) {
+            vv = {};
+            break;
+        }
+    }
+    onSeg = onCore = {};
+    for (int i = 0; i < n; i++) onSeg = onSeg + m[i].s * lam[i], onCore = onCore + m[i].k * lam[i];
+    return std::sqrt(dot(vv, vv));
+}
+
+// The direction out of a primitive at a point on its core (closestCore returned 0): the triangle's normal facing
+// `toward`, else away from the primitive's centre.
+D insideNormal(const CollisionWorld::Prim& p, D at, D toward) {
+    const D a = dv(v(p.a)), b = dv(v(p.b)), c = dv(v(p.c)), d = dv(v(p.d));
+    D n;
+    switch (p.type) {
+        case CollisionWorld::Tri: n = cross(b - a, c - a), n = dot(n, toward) < 0 ? n * -1.0 : n; break;
+        case CollisionWorld::Sphere: n = at - a; break;
+        case CollisionWorld::Capsule:
+        case CollisionWorld::Cylinder: n = at - (a + b) * 0.5; break;
+        case CollisionWorld::Box: n = at - (a + (b + c + d) * 0.5); break;
+    }
+    return n * (1 / std::sqrt(dot(n, n)));
+}
+
+constexpr double kTouch = 1e-5;  // the cast stops this close to the primitive
+
+// First t in [0, tMax] at which the capsule s0-s1 of radius r moved by t * move touches the primitive, by
+// conservative advancement along the separating direction (van den Bergen's GJK ray cast; exact for convex shapes
+// under translation). A capsule touching at t = 0 and moving away does not hit; one whose axis starts inside the
+// primitive's core does not either (the overlap query finds it).
+bool castPrim(const CollisionWorld::Prim& p, D s0, D s1, double r, D move, double tMax, double& t, D& pos, D& normal) {
+    const double kr = coreRadius(p), rr = r + kr;
+    t = 0;
+    for (int it = 0; it < 64; it++) {
+        D a, k;
+        const double dist = closestCore(s0 + move * t, s1 + move * t, p, a, k);
+        if (dist == 0) return false;
+        const D n = (a - k) * (1 / dist);
+        const double gap = dist - rr, closing = -dot(move, n);
+        if (closing <= 0) return false;
+        if (gap <= kTouch) return pos = k + n * kr, normal = n, true;
+        t += gap / closing;
+        if (t > tMax) return false;
+    }
+    return false;
+}
+
+bool boxOverlap(const float* mn, const float* mx, const float* qmn, const float* qmx) {
+    return mn[0] <= qmx[0] && qmn[0] <= mx[0] && mn[1] <= qmx[1] && qmn[1] <= mx[1] && mn[2] <= qmx[2] && qmn[2] <= mx[2];
+}
+
+// The AABB of n points grown by r.
+void pointsBox(const V* pts, int n, float r, float* mn, float* mx) {
+    mn[0] = mn[1] = mn[2] = INFINITY;
+    mx[0] = mx[1] = mx[2] = -INFINITY;
+    for (int i = 0; i < n; i++) {
+        const float q[3] = {pts[i].x, pts[i].y, pts[i].z};
+        for (int k = 0; k < 3; k++) mn[k] = std::min(mn[k], q[k] - r), mx[k] = std::max(mx[k], q[k] + r);
+    }
+}
+
 std::string lower(std::string s) {
     for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     return s;
@@ -454,6 +674,95 @@ bool CollisionWorld::segment(Vec3 a, Vec3 b, const Probe& probe, CollisionHit& h
         }
     }
     return any;
+}
+
+template <class F>
+void CollisionWorld::near(const float* qmn, const float* qmx, F&& visit) const {
+    if (top_.empty()) return;
+    uint32_t stack[64];
+    int sp = 0;
+    stack[sp++] = 0;
+    while (sp) {
+        const Node& n = top_[stack[--sp]];
+        if (!boxOverlap(n.mn, n.mx, qmn, qmx)) continue;
+        if (n.count == 0) {
+            stack[sp++] = n.start;
+            stack[sp++] = n.start + 1;
+            continue;
+        }
+        for (uint32_t i = n.start; i < n.start + n.count; i++)
+            if (boxOverlap(inst_[topOrder_[i]].mn, inst_[topOrder_[i]].mx, qmn, qmx)) visit(topOrder_[i]);
+    }
+}
+
+template <class F>
+void CollisionWorld::nearPrims(const Instance& in, const float* lmn, const float* lmx, const Probe& probe, F&& visit) const {
+    uint32_t stack[64];
+    int sp = 0;
+    stack[sp++] = trees_[in.bound].node;
+    while (sp) {
+        const Node& n = nodes_[stack[--sp]];
+        if (!boxOverlap(n.mn, n.mx, lmn, lmx)) continue;
+        if (n.count == 0) {
+            stack[sp++] = n.start;
+            stack[sp++] = n.start + 1;
+            continue;
+        }
+        for (uint32_t i = n.start; i < n.start + n.count; i++) {
+            const Prim& p = prims_[i];
+            if (!(p.typeFlags & probe.typeMask) || !(p.includeFlags & probe.probeType) || (p.ignore & probe.options)) continue;
+            visit(p);
+        }
+    }
+}
+
+bool CollisionWorld::capsule(Vec3 a, Vec3 b, float r, Vec3 move, const Probe& probe, CollisionHit& hit) const {
+    const V wpts[4] = {v(a), v(b), v(a) + v(move), v(b) + v(move)};
+    float qmn[3], qmx[3];
+    pointsBox(wpts, 4, r, qmn, qmx);
+    double tBest = 1;
+    bool any = false;
+    near(qmn, qmx, [&](uint32_t ii) {
+        const Instance& in = inst_[ii];
+        const float* L = in.toLocal.m.data();
+        const V la = xpoint(L, v(a)), lb = xpoint(L, v(b)), lm = xdir(L, v(move));
+        const V lpts[4] = {la, lb, la + lm, lb + lm};
+        float lmn[3], lmx[3];
+        pointsBox(lpts, 4, r, lmn, lmx);
+        nearPrims(in, lmn, lmx, probe, [&](const Prim& p) {
+            double t;
+            D pos, n;
+            if (!castPrim(p, dv(la), dv(lb), r, dv(lm), tBest, t, pos, n)) return;
+            tBest = t;
+            any = true;
+            const float* W = in.toWorld.m.data();
+            hit = {float(t), fv3(xpoint(W, fv(pos))), fv3(xdir(W, fv(n))), ii, p.part, p.poly, p.material, in.entity};
+        });
+    });
+    return any;
+}
+
+void CollisionWorld::overlap(Vec3 c, float r, const Probe& probe, std::vector<CollisionHit>& out) const {
+    out.clear();
+    float qmn[3], qmx[3];
+    const V wc = v(c);
+    pointsBox(&wc, 1, r, qmn, qmx);
+    near(qmn, qmx, [&](uint32_t ii) {
+        const Instance& in = inst_[ii];
+        const V lc = xpoint(in.toLocal.m.data(), wc);
+        float lmn[3], lmx[3];
+        pointsBox(&lc, 1, r, lmn, lmx);
+        nearPrims(in, lmn, lmx, probe, [&](const Prim& p) {
+            D s, k;
+            const D pc = dv(lc);
+            const double dist = closestCore(pc, pc, p, s, k), kr = coreRadius(p);
+            if (!(dist - kr < r)) return;
+            const D n = dist > 0 ? (pc - k) * (1 / dist) : insideNormal(p, k, pc - dv(v(p.a)));
+            const float* W = in.toWorld.m.data();
+            out.push_back({float(dist - kr), fv3(xpoint(W, fv(k + n * kr))), fv3(xdir(W, fv(n))), ii, p.part, p.poly,
+                           p.material, in.entity});
+        });
+    });
 }
 
 const char* CollisionWorld::materialName(uint32_t m) const {
