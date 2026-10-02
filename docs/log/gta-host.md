@@ -325,3 +325,15 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
   (anim_swing_update xform row 2, msm2limits.py). sbs-202927 rt140 (94 rows over the old 90 deg) and launch pass.
 - Frozen capture: share of frames equal to one of the 6 before (160x90 grey, < 1 of 255), -fps_mode passthrough
   (without it ffmpeg duplicates frames to a constant rate and every video looks frozen). demo37 1.0, demo38 0.08-0.40.
+
+## 10-02 23:15 Driving on Peter (GOAL 20:25 open decision), what MSM2 has
+
+data/msm2/asset_list.txt, characters\*\animations\vehicle\*.animclip:
+- Peter (hero_spiderman) 1,318 vehicle clips: none seated or driving. They are vehicle combat and riding on the
+  outside: car/sedan/suv/apc/boxtruck/boat/jetski/heli takedowns, landing on a car (vehicle_land_front_suv),
+  idles and moves between roof slots (vehicle_car_idle_*, vehicle_car_front/rear/left, truck_rear_*), knocked
+  off, car ski stop, web the car to a building (vehicle_stopcar_webbuidling).
+- Seated and door clips exist only for NPCs: enm_thug_street 176 (carthugsarrive_* door enter/exit car front and
+  back, vehicle_car_driver_idle/pistolfire_thug, vehicle_car_driver_idle_civ_male, boxtruck_front_passenger_exit).
+  No steering loop (21 asset names contain "steer", none a driver clip), no bikes, no aircraft.
+Options posted on the board 23:15.
