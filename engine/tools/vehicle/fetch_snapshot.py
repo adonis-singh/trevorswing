@@ -35,7 +35,7 @@ have = {struct.unpack_from("<Q", old, o)[0] for o in range(0, len(old), 16 + 409
 for r in range(rounds):
     want = set()
     for hook, (rva, extra) in HOOKS.items():
-        p = subprocess.run([str(TRACER), str(rec), str(DUMP), "--hook", hook, "--rva", rva, "--missing", str(miss), *extra],
+        p = subprocess.run([str(REPO / "tools/heavy.sh"), str(TRACER), str(rec), str(DUMP), "--hook", hook, "--rva", rva, "--missing", str(miss), *extra],
                            capture_output=True, text=True, errors="replace")
         if p.returncode not in (0, 1):
             sys.exit(f"round {r} {hook}: replay failed ({p.returncode}): {p.stderr.strip()}")
