@@ -583,3 +583,18 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   angles, engage configs, wall jump and batch period are byte-equal between heroes except pointer fields.
 - hero_swing.py: HeroSwingConfig 0x10a0 (tuning.py's swing_physics dump) over the same set, 26 sessions (8 Peter):
   105 varying u32 offsets, all 8-aligned pointer low halves; no offset's Peter values are disjoint from Miles'.
+
+## 10-02 23:35 Wall run activation vf10s (9a6f132c, 7f86c4e6) and demo39 street
+- MSM2 runs each state's vf10 on every activation, before OnEnter; the host copied the driver and processor once
+  (HostWallRun::reset) and never ran them, so each WallRunMove entry kept the previous one's fields. Driver
+  0x1420fe0 (port Activate) resets ~50 fields; +0x228 dword 0x10000 clears dist_check, whose stale 1 forced TryJump
+  on the next entry's first frame. Processor 0x141faa0 (ActivateRemote) resets the receiver's anim fields
+  (anim_first, anim_started, spring, clip_phase, rate) and the frame. wallrun_oracle: both cases 200k, 0 mismatches.
+  The other wall run states' vf10s are the bases (0x119f2a0 / 0x1413780 / 0x119deb0; TopMount +0x140 a pointer).
+- street39.pad (demo39 frames 4838-5826, tse_game offline, data/scratch/swing-port/street_tse.py): head hops
+  wall_run/jump 13 times at one-frame entries 486-665; branch: one wall run 542-646 up 20 m, jump, gta 719.
+- The yaw step at the first wall run's corner (offline 346, +45.5 deg; GTA demo39 5184, +63) is AnimToWallRun's
+  entry: the jump hunt finds a ledge with normal (0.940, 0.342) while the wall run is on the bent part (0.415,
+  0.910); the near clip 0x8f3b38a1 has no root rotation, so 0x28c8f30 with f19 sets facing to the target in one
+  frame (port/anim/facing.cpp). The probe gets the current d.normal (probeFrame); hunt and transition are the
+  ported ones. MSM2's own code on this geometry; the test set's 9 AnimTo entries had targets within 8 deg.
