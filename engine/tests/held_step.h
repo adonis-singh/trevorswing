@@ -99,9 +99,7 @@ inline void on_segv(int, siginfo_t* si, void* ctx) {
         g_faultCaller = *(const uint64_t*)uc->uc_mcontext.gregs[REG_RSP];
         siglongjmp(g_callJmp, 4);
     }
-    // A live image address comes from a .data page the run has not been given yet (the dump's copy holds live
-    // pointers): the run stops there instead of asking the game for image pages.
-    bool heap = a >= 0x10000 && a < 0x800000000000ull && !in_image(a) && !in_live(a) && !g_unreadable.count(page);
+    bool heap = a >= 0x10000 && a < 0x800000000000ull && !in_image(a) && !g_unreadable.count(page);
     if (si->si_code == SEGV_MAPERR && heap &&
         mmap((void*)page, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) ==
             (void*)page) {
@@ -418,8 +416,9 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         for (const auto& c : run.calls(call.counter))
             if (c.pre->tid == calls.back().pre->tid) g_counter.push_back(c.post_regs().rax);
     }
-    load_images(TSE_GTA_DUMP);
+    // at the game's base: the dump's .data holds live pointers, and the stack keeps return addresses
     g_live = rec.image_base;
+    load_images(TSE_GTA_DUMP, g_live);
     std::vector<Page> pre = loadPages(dir + "/pre.bin");
     g_dataPristine.assign((const uint8_t*)(g_exe.base + kDataLo), (const uint8_t*)(g_exe.base + kDataHi));
 

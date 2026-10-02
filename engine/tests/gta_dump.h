@@ -1,7 +1,6 @@
 // Running GTA5_Enhanced's original code offline on recorded state: the dump exe and Wine's ucrtbase mapped with
 // pe::map, a worker-thread TEB, and the recording's pre dumps put back at their addresses (heap pages mapped
-// there, image globals written into the mapped image) with pointers into the live image rebased to the preferred
-// base.
+// there, image globals written into the mapped image) with pointers into the live image rebased to the mapped one.
 #pragma once
 #include <asm/prctl.h>
 #include <sys/mman.h>
@@ -54,7 +53,8 @@ inline MSABI int init_once_complete(uint64_t* once, uint32_t, uint64_t context) 
   return 1;
 }
 
-inline void load_images(const std::string& exe) {
+// The exe at `base` (0: its preferred base).
+inline void load_images(const std::string& exe, uint64_t base = 0) {
   std::string home = getenv("HOME");
   // ucrtbase away from its preferred 0x180000000, which the game's Wine heap can occupy
   g_ucrt = pe::map(home + "/Games/prefixes/gta5/pfx/drive_c/windows/system32/ucrtbase.dll", 0x5e0000000000);
@@ -66,7 +66,7 @@ inline void load_images(const std::string& exe) {
   });
   for (uint8_t* q = (uint8_t*)g_ucrt.base; q + 8 < (uint8_t*)(g_ucrt.base + g_ucrt.size); ++q)
     if (q[0] == 0xff && std::memcmp(q + 1, "msvcrt", 7) == 0) q[0] = 0;
-  g_exe = pe::map(exe);
+  g_exe = pe::map(exe, base);
   pe::bind_imports(g_exe, [](const std::string& dll, const std::string& n) -> uint64_t {
     if (dll == "vcruntime140.dll") {
       if (n == "memcpy") return (uint64_t)&vc_memcpy;
@@ -156,7 +156,7 @@ inline void rebase(uint8_t* p, size_t n, uint64_t addr) {
     uint64_t v;
     std::memcpy(&v, p + off, 8);
     if (in_live(v)) {
-      v = v - g_live + kPreferred;
+      v = v - g_live + g_exe.base;
       std::memcpy(p + off, &v, 8);
     }
   }
