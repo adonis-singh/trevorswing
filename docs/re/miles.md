@@ -38,7 +38,7 @@ heap pointers differ). The driver image at the first OnEnter differs only in run
 World25c/Inv25c, StartPos).
 The wall crawl snapshot too (perch-issue, 10-02 23:15): the TSWC0005 items from Miles testset/zip_wall,
 testset/abilities_ground and dev/swing_walls (air entry, CrawlConfig, SpeedConfig, steer mode, alternate clip byte,
-speed enum) are byte-equal to Peter's dev/perch-crawl6, and the actor crawl config override is null for both. The ground
+speed enum) are byte-equal to Peter's dev/peter_wallcrawl, and the actor crawl config override is null for both. The ground
 engage block (WallRunConfig +0x1a8) is inside the wall run config swing-port compared, and the grasp config is
 HeroTraversalConfig, which both heroes take from heroconfigshared (HeroTraversalConfigSunsetOverdrive; only Mary Jane's
 UniqueHeroConfig names its own). So wallcrawl.twc5 serves both heroes.

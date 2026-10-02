@@ -754,7 +754,7 @@ Facts the host needed, beyond the states above:
 
 ## Wall grasp (ported, `port/wallcrawl/grasp.cpp`, API `msm2/wallcrawl_grasp.h`; exe oracle `wallcrawl_grasp_oracle`)
 
-The air-to-wall plant that ends in a crawl (dev/perch-crawl6, out of a swing jump at 253). Air CheckTransitions step 22 calls the driver's
+The air-to-wall plant that ends in a crawl (dev/peter_wallcrawl: swing jump at 223, crawl from 249). Air CheckTransitions step 22 calls the driver's
 vf33 0x12ea880: false for type <= 2, type 0x33, or driver +0x36a; else HTM +0x668 (vf205, TransitionWallGrasp
 0x112c300) with (a, 0, -0.9, 0), a = LinearStep(t, 0.1, 0.35) for types 0x12 and 0x3b, else -1.
 

@@ -547,5 +547,5 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   (Havok Cloth in 21 of 103 suits, engine-world 5e78922d).
 - Also: world probes are sphere sweeps as in the exe (swing-port 65565330; wall run hop cycle gone); crawl Enter
   camera cut ported (camera-port 695f0162); 4 tracker stand-ins replaced (swing-host 76c9854d).
-- Reference takes: dev/perch-crawl6 is the first clean crawl take (p50 16.7 ms, 3/685 frames > 25 ms) after two
+- Reference takes: dev/peter_wallcrawl (the test set's peter_wallcrawl spec, same pad) replaced the first clean crawl take (p50 16.7 ms, 3/685 frames > 25 ms) after two
   takes ruined by load; quiet now blocks MSM2 boots (be20ba01) and pauses heavy.sh jobs (testset-verify quiet.sh).

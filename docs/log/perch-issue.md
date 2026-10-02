@@ -885,3 +885,9 @@ HeroTraversalConfigSunsetOverdrive; only hero_uniqueheroconfig_maryjane override
   origin; only point sources aim from it), the non-stick/camera sources decline. Air (swing-host) handed over.
 - wallcrawl_host 48/48, beam_host pass; tse_game on sbs/peter_wallcrawl: states and frames.csv unchanged (the angles
   only feed crawl Idle's look blend variables 0xb9381d66/0x9de5bef1/0x18f48f09/0x2be47be1).
+- 01:00 Joint tracks rebaked (anim/bake_joints.py, 11 joints: + aimTarget 0x78d9813a, head 0x37519912, a_body, wrists,
+  feet; peter 3000 / miles 4037 clips). SwingAnim::posedJoint = the layer-0 pose before frameStart's advance
+  (entityPose_, what Anim_JointMatrix 0x2b15dc0 reads). Crawl AimBone / Bone and HostAim's head origin and look joint
+  read it (0xd3491188 is on neither skeleton, so the origin is the head). tse_game crawl frames.csv equal to head.
+- 01:05 dev/perch-crawl6 replaced by dev/peter_wallcrawl in wallcrawl_tuning.py (wallcrawl.twc5 regenerates
+  byte-identical from testset/zip_wall dev/ground_jump dev/peter_wallcrawl) and the docs.
