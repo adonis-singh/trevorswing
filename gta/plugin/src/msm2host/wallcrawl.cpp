@@ -1635,8 +1635,9 @@ struct HostWallCrawl::Impl : Core {
         cameraEvent = CameraEvent::None;
     }
 
-    // Activation and OnEnter of the shared state, then of the driver.
+    // Activation and OnEnter of the shared state, then of the driver, after HTM 0x11396f0's HeroCameraManager vf34.
     void enter() {
+        f->cameraTarget->stateChange();
         st = pend.to;
         entity = pend.entity;
         enterTime = f->now;
