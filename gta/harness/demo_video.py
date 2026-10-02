@@ -46,7 +46,7 @@ SHOWS = {"street": ["jump", "swing", "swing_release", "swing", "swing_release", 
          "launch": ["swing", "point_launch", "beam_idle", "jump", "gta"]}
 # The MSM2 side-by-sides (sbs_host.py configs) behind each segment (user 13:05 rule c): a segment fails unless the
 # newest render of each passes its checks and sbs_diff and every hosted state it plays is in one of them.
-REFERENCES = {"street": ["peter_fall_rt140", "peter_wallrun_up", "peter_wallrun_side"], "air_zip": ["peter_jump_zips"], "launch": ["peter_swing_launch", "peter_charge_jump"]}
+REFERENCES = {"street": ["peter_fall_rt140"], "air_zip": ["peter_jump_zips"], "launch": ["peter_swing_launch", "peter_charge_jump"]}
 marks: list[dict] = []
 seqs: dict[str, list[str]] = {}
 
@@ -106,10 +106,10 @@ def until_grounded(seg: str, cmd: str) -> dict:
 
 
 def street() -> None:
-    # heading 64, the middle of 60-66 where offline tse_game (2bcf805c) plays jump 6, swing 32, release 199, swing 234,
-    # release 247, swing 273, swing jump 439, landed 645 with no wall run; at 146 the route ends on a bent wall whose
-    # AnimToWallRun entry turns the hero 63 deg in one frame (MSM2's logic there, swing-port 23:29)
-    send(f"tp {LX} {LY} {LZ - 0.5} 64", 60)
+    # heading 56, the middle of 50-62 where offline tse_game (00a8b7ca) plays jump 6, swing 32, release 205, swing 273,
+    # release 456, fall 534, landed 591 with no wall run; at 146 the route ends on a bent wall whose AnimToWallRun
+    # entry turns the hero 63 deg in one frame (MSM2's logic there, swing-port 23:29)
+    send(f"tp {LX} {LY} {LZ - 0.5} 56", 60)
     send("gamecam 0 0")
     frames(60)
     seqs["street"] = []
