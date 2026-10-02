@@ -342,9 +342,9 @@ cm = [cache+0x108]. Hosted, with the HostCamera call:
 - vf+0x80 0x1059030 HeroCameraManager_GetCurrentMatrix (CornerHook CameraMatrix): matrix().
 - cm+0xe64 (CornerHook / CornerSling CameraCorner) is SwingCam +0x1cc (cm+0xc98): controller().swingcam.aim_off = on
   (SwingCam's update skips the aim context with it).
-Not hosted: the 180 camera [cache+0x180], the AnimTo camera curve registry
-(0x2cf5d60 / 0x2cf5f70: curves, not the camera manager). CornerSling's CameraFov is the traversal config +0x1fb4,
-not a camera read.
+[cache+0x180] is a segmented meter 0x10ece70 (swing-port 17:30), not a camera. The AnimTo camera curve
+(0x2cf5d60 / 0x2cf5f70) is hosted by swing-port since 3423d8eb. CornerSling's CameraFov is the traversal config
++0x1fb4, not a camera read.
 
 ## 10-02 15:30 MSM2's frame clock on the host (user 13:05 item 5, in-traversal camera steps)
 
