@@ -275,3 +275,12 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   the replay's image, and a live image page faults. traffic_12 call 3582 --held: original vs recording 2/0
   (one-sided: job status +0x970, which the game still had pending on a worker), --twice 1/0, --lifted 1/0
   after re-lifting with the traffic_10 and traffic_12 traces (0xf03dec, the accumulator path).
+- 10:50 traffic_13 (3 held veh_population and 3 held ped_population calls), `verify_held.sh traffic_13 build`:
+  veh_population original vs recording 36/0, --twice 3/0, --lifted 3/0, host replay on the engine's memory
+  12/0 for each of 3519, 4122 and 4734. ped_population first stopped at 0xd6b505 (untraced). After re-lifting
+  with the traffic_13 held-call traces: original vs recording 21/0, --twice 3/0, --lifted 3/0, host replay 7/0
+  for each of 3820, 4423 and 5035. verify_held.sh now stops when a replay crashes instead of building captures
+  from empty touched lists.
+  veh_ai has no traffic_13 trace: the session waited 300 frames after the last held dump, so the last 400
+  veh_ai calls ran on a dump taken before them. The session now waits before each pass and stops right
+  after the last held call.
