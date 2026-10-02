@@ -1,6 +1,7 @@
 // MoverManager's lift channels: setters 0x350d190 / 0x350d2f0 / 0x350d4b0 / 0x350d030 and the update 0x350daf0.
 #include "msm2/mover_lift.h"
 
+#include <cmath>
 #include <cstring>
 
 #include "../math/sse.h"
@@ -91,6 +92,13 @@ void SetLift(Lift& c, Vec3& offset, uint8_t& flag, const Vec3& v, uint8_t world,
   c.cur = v;
   offset = c.cur;
   flag = c.world;
+}
+
+void JointLift(MoverLifts& l, MoverStandard& m, const Vec3& joint) {
+  if (std::fabs(joint.y) > 0.2f) return;
+  const Vec3 v{joint.x, 0.0f, joint.z};
+  SetLift(l.probe, m.offset, m.worldOffset, v, 0, 2.0f, 1);
+  SetCapsuleLift(l, m, v, 0, 2.0f, 1, 0);
 }
 
 void UpdateLifts(MoverLifts& l, MoverStandard& m, const LiftActor* actor, float dt) {

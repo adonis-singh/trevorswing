@@ -1,11 +1,10 @@
 # HeroMoverManager's lift channels for hosting port/mover/lift.cpp (msm2/mover_lift.h). The hero's manager batch
 # 0x10bbd60(mgr, dt): the joint lift (joint hash +0xf40 within 0.2 of the actor's ground plane: 0x350d2f0 and
 # 0x350d190 with its x, z at rate 2), then the base update 0x350daf0. Manager +0x10 is the actor, +0xe30 the hero
-# cache ([cache+0xf8] the MoverStandard).
+# cache ([cache+0xf8] the MoverStandard); mgr covers the lifts +0xd18, the body size request +0xe14 and +0xf40.
 hook hmm_upd 10bbd60
   pre  regs
-  pre  lifts  rcx+0xd18 0x9c
-  pre  joint  rcx+0xf40 4
+  pre  mgr    rcx+0xd18 0x230
   pre  actor  [[rcx+0x10]] 0x80
   pre  mv     [[rcx+0xe30]+0xf8] 0x780
   post lifts  @rcx+0xd18 0x9c

@@ -21,3 +21,7 @@ add_test(NAME body_oracle COMMAND body_oracle)
 add_executable(lift_oracle lift_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(lift_oracle PRIVATE msm2port)
 add_test(NAME lift_oracle COMMAND lift_oracle)
+
+# Replay: the hero manager batch 0x10bbd60's joint lift and update on mover_lift.spec recordings vs port/mover/lift.cpp.
+add_executable(lift_replay lift_replay.cpp)
+target_link_libraries(lift_replay PRIVATE msm2port tsrec)

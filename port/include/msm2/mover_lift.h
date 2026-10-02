@@ -55,6 +55,11 @@ void SetCapsuleLift(MoverLifts& l, MoverStandard& m, const Vec3& v, uint8_t worl
 // 0x350c7e0 (rate) are these with v = 0 and the current flags.
 void SetLift(Lift& c, Vec3& offset, uint8_t& flag, const Vec3& v, uint8_t world, float rate, uint8_t b1);
 
+// The hero manager batch 0x10bbd60's joint lift, while HeroAnimMovePillTracksJoint (0x10bad20) has set the joint
+// hash +0xf40: with the joint's position in actor space (row 3 of 0x2b15dc0 / 0x2b15fe0) within 0.2 of the ground
+// plane, the probe and then the capsule lift go to its x, z (actor space, rate 2, b1 1, no ceiling).
+void JointLift(MoverLifts& l, MoverStandard& m, const Vec3& joint);
+
 // The actor transform the ceiling clamp reads (the manager's +0x10 actor: rows +0x00..+0x3f, scales +0x70..+0x78);
 // null: the identity.
 struct LiftActor {
