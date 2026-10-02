@@ -327,8 +327,9 @@ struct Clip {
     uint32_t dictHash, dict, nameHash, name;
     float duration;  // seconds
     uint32_t animStart, animCount;
+    uint32_t kind;  // crClip +0x10: 1 one animation (crClipAnimation), 2 a list (crClipAnimations)
 };
-static_assert(sizeof(Clip) == 28);
+static_assert(sizeof(Clip) == 32);
 
 struct ClipAnim {
     float start, end, rate, duration;

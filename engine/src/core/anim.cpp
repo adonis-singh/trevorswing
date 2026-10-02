@@ -169,6 +169,35 @@ ClipSet::ClipSet(const std::string& path) : file_(path) {
         std::memcpy(b + 0x40, &arr, 8), std::memcpy(b + 0x48, &count, 2), std::memcpy(b + 0x4a, &count, 2);
         std::memcpy(b + 0x50, &trk, 8), std::memcpy(b + 0x58, &trackCount, 2), std::memcpy(b + 0x5a, &trackCount, 2);
     }
+    rageClips_.resize(clips_.size());
+    rageEntries_.resize(anims_.size());
+    for (size_t c = 0; c < clips_.size(); c++) {
+        const fmt::Clip& cl = clips_[c];
+        uint8_t* b = rageClips_[c].b;
+        std::memset(b, 0, sizeof rageClips_[c].b);
+        std::memcpy(b + 0x10, &cl.kind, 4);
+        if (cl.kind == 1) {
+            const fmt::ClipAnim& a = anims_[cl.animStart];
+            const uint8_t* anim = rage_[cl.animStart].b;
+            std::memcpy(b + 0x50, &anim, 8);
+            std::memcpy(b + 0x58, &a.start, 4), std::memcpy(b + 0x5c, &a.end, 4), std::memcpy(b + 0x60, &a.rate, 4);
+            continue;
+        }
+        if (cl.kind != 2) fatal(std::string(name(static_cast<uint32_t>(c))) + ": clip kind " + std::to_string(cl.kind));
+        for (uint32_t k = 0; k < cl.animCount; k++) {
+            const fmt::ClipAnim& a = anims_[cl.animStart + k];
+            uint8_t* e = rageEntries_[cl.animStart + k].b;
+            const uint8_t* anim = rage_[cl.animStart + k].b;
+            std::memset(e, 0, sizeof rageEntries_[0].b);
+            std::memcpy(e, &a.start, 4), std::memcpy(e + 4, &a.end, 4), std::memcpy(e + 8, &a.rate, 4);
+            std::memcpy(e + 0x10, &anim, 8);
+        }
+        const uint8_t* entries = rageEntries_[cl.animStart].b;
+        const uint16_t count = static_cast<uint16_t>(cl.animCount);
+        const uint32_t one = 1;  // the ycd's ClipAnimationList +0x64, 1 in every file (CodeWalker's Clip.cs)
+        std::memcpy(b + 0x50, &entries, 8), std::memcpy(b + 0x58, &count, 2), std::memcpy(b + 0x5a, &count, 2);
+        std::memcpy(b + 0x60, &cl.duration, 4), std::memcpy(b + 0x64, &one, 4);
+    }
 }
 
 std::vector<FrameDof> ClipSet::animDofs(uint32_t anim) const {

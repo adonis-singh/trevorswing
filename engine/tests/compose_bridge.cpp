@@ -1,0 +1,224 @@
+// tse_compose_bridge <compose_job capture> <clips.tsc>: the engine's clip objects in GTA's motion-tree compose job.
+// The held job's pages (pre.bin) are mapped at their addresses and tse::compose::runJob runs the job and its command
+// block in one thread, once as captured and once with every enabled clip node's clip (+0x40) and track map (+0xd0)
+// replaced by the engine's: ClipSet::rageClip of a clips.tsc clip whose animations have the captured ones' header and
+// sequence bytes, and a map over the job's frame layout (+4 its signature, +0x18 body bytes, tse::trackMapBody from
+// +0x30). Every word the two runs leave in the mapped pages must be equal, except the replaced node pointers and the
+// command records' pointers to the engine's sequences and maps.
+#include <sys/mman.h>
+
+#include <cstdio>
+#include <cstring>
+#include <set>
+#include <vector>
+
+#include "recording.h"
+#include "tse/anim.h"
+#include "tse/compose.h"
+#include "tse/frame_layout.h"
+#include "tse/gta_image.h"
+#include "tse/simd.h"
+
+namespace {
+
+struct Page {  // pre.bin record (held_step.h)
+    uint64_t live, unreadable;
+    uint8_t data[0x1000];
+};
+std::vector<Page> g_pages;
+std::set<uint64_t> g_mapped;
+
+bool have(uint64_t a, size_t n) {
+    for (uint64_t p = a & ~0xfffull; p < a + n; p += 0x1000)
+        if (!g_mapped.count(p)) return false;
+    return true;
+}
+template <class T>
+T at(uint64_t a) {
+    if (!have(a, sizeof(T))) tse::fatal("pre.bin lacks " + std::to_string(a));
+    T v;
+    std::memcpy(&v, reinterpret_cast<const void*>(a), sizeof v);
+    return v;
+}
+template <class T>
+void put(uint64_t a, T v) {
+    std::memcpy(reinterpret_cast<void*>(a), &v, sizeof v);
+}
+
+void restore() {
+    for (const Page& p : g_pages)
+        if (!p.unreadable) std::memcpy(reinterpret_cast<void*>(p.live), p.data, 0x1000);
+}
+
+// Enabled clip nodes (type 0xf) under `node`: +0xd type, +0xe disabled, children from +0x10 linked by +0x18; type 0x15
+// has its one child at +0x50.
+void clipNodes(uint64_t node, std::set<uint64_t>& out, std::set<uint64_t>& seen) {
+    if (!node || !have(node, 0x20) || !seen.insert(node).second) return;
+    if (at<uint8_t>(node + 0xe)) return;
+    const uint8_t type = at<uint8_t>(node + 0xd);
+    if (type == 0xf) out.insert(node);
+    if (type == 0x15) return clipNodes(at<uint64_t>(node + 0x50), out, seen);
+    for (uint64_t c = at<uint64_t>(node + 0x10); c; c = at<uint64_t>(c + 0x18)) clipNodes(c, out, seen);
+}
+
+std::vector<uint64_t> clipAnims(uint64_t clip) {
+    const uint32_t kind = at<uint32_t>(clip + 0x10);
+    if (kind == 1) return {at<uint64_t>(clip + 0x50)};
+    if (kind != 2) tse::fatal("clip " + std::to_string(clip) + ": kind " + std::to_string(kind));
+    std::vector<uint64_t> out;
+    for (uint16_t k = 0; k < at<uint16_t>(clip + 0x58); k++) out.push_back(at<uint64_t>(at<uint64_t>(clip + 0x50) + 0x18 * k + 0x10));
+    return out;
+}
+
+// Whether clips.tsc animation i has the captured one's flags, frames, duration, sequence and track counts and every
+// sequence byte the capture holds (the job reads no others).
+bool sameAnim(const tse::ClipSet& clips, uint32_t i, uint64_t anim) {
+    if (!have(anim + 0x10, 0x50)) tse::fatal("pre.bin lacks the animation at " + std::to_string(anim));
+    const uint8_t* r = clips.rage(i);
+    if (std::memcmp(r + 0x10, reinterpret_cast<const void*>(anim + 0x10), 0xc) ||
+        std::memcmp(r + 0x48, reinterpret_cast<const void*>(anim + 0x48), 2) ||
+        std::memcmp(r + 0x58, reinterpret_cast<const void*>(anim + 0x58), 2))
+        return false;
+    const tse::fmt::ClipAnim& a = clips.anims()[i];
+    for (uint32_t s = 0; s < a.seqCount; s++) {
+        const uint64_t seq = at<uint64_t>(at<uint64_t>(anim + 0x40) + 8 * s);
+        const uint8_t* ours = clips.seqData(a, s);
+        for (uint32_t b = 0; b < clips.seqSize(a, s); b++)
+            if (have(seq + b, 1) && ours[b] != *reinterpret_cast<const uint8_t*>(seq + b)) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc != 3) {
+        std::fprintf(stderr, "usage: tse_compose_bridge <compose_job capture> <clips.tsc>\n");
+        return 2;
+    }
+    setvbuf(stdout, nullptr, _IOLBF, 0);
+    const std::string dir = argv[1];
+    FILE* f = std::fopen((dir + "/pre.bin").c_str(), "rb");
+    if (!f) tse::fatal("no " + dir + "/pre.bin");
+    for (Page p; std::fread(&p, sizeof p, 1, f) == 1;) g_pages.push_back(p);
+    std::fclose(f);
+    for (const Page& p : g_pages) {
+        if (p.unreadable) continue;
+        void* m = mmap(reinterpret_cast<void*>(p.live), 0x1000, PROT_READ | PROT_WRITE,
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        if (m != reinterpret_cast<void*>(p.live)) tse::fatal("cannot map the capture's page " + std::to_string(p.live));
+        g_mapped.insert(p.live);
+    }
+    restore();
+
+    const auto rec = ts::Recording::load(dir);
+    const ts::HookDef* hook = rec.hook_by_name("ab_job");
+    if (!hook) tse::fatal(dir + ": no ab_job hook");
+    const ts::CallRecord* held = nullptr;
+    for (const auto& cr : rec.records)
+        if (cr.hook == hook->id && cr.phase == 0) held = &cr;
+    if (!held) tse::fatal(dir + ": no ab_job call");
+    const uint64_t job = ts::Call{hook, held->seq, held->frame, held, nullptr}.pre_regs().rcx;
+
+    tse::simd::setcsr(tse::kGtaMxcsr);
+    auto run = [&] {
+        tse::compose::runJob(reinterpret_cast<uint8_t*>(job));
+        std::vector<Page> out;
+        for (const Page& p : g_pages) {
+            if (p.unreadable) continue;
+            Page o{p.live, 0, {}};
+            std::memcpy(o.data, reinterpret_cast<const void*>(p.live), 0x1000);
+            out.push_back(o);
+        }
+        return out;
+    };
+    const std::vector<Page> reference = run();
+    size_t written = 0;
+    for (size_t i = 0, k = 0; i < g_pages.size(); i++)
+        if (!g_pages[i].unreadable) {
+            for (uint64_t o = 0; o < 0x1000; o += 8)
+                written += std::memcmp(g_pages[i].data + o, reference[k].data + o, 8) != 0;
+            k++;
+        }
+    if (!written) tse::fatal("the captured run wrote nothing");
+    restore();
+
+    // The job's frame layout (+0x10): +0 DOF records, +0xc signature, u32 +0x10 count, u16 +0x14..+0x1a counts, bytes
+    const uint64_t L = at<uint64_t>(job + 0x10);
+    tse::FrameLayout layout;
+    layout.dofs.resize(at<uint32_t>(L + 0x10));
+    std::memcpy(layout.dofs.data(), reinterpret_cast<const void*>(at<uint64_t>(L)), 6 * layout.dofs.size());
+    layout.signature = at<uint32_t>(L + 0xc);
+    layout.vectors = at<uint16_t>(L + 0x14), layout.quaternions = at<uint16_t>(L + 0x16);
+    layout.floats = at<uint16_t>(L + 0x18), layout.bytes = at<uint16_t>(L + 0x1a);
+
+    const tse::ClipSet clips(argv[2]);
+    std::set<uint64_t> nodes, seen;
+    clipNodes(at<uint64_t>(job + 0x20), nodes, seen);
+    std::set<uint64_t> replaced;  // the node words we write
+    std::set<uint64_t> ours;      // pointers to the engine's sequences and maps, as the records hold them
+    std::vector<std::vector<uint8_t>> maps;
+    maps.reserve(nodes.size());
+    for (uint64_t node : nodes) {
+        const uint64_t clip = at<uint64_t>(node + 0x40);
+        const std::vector<uint64_t> anims = clipAnims(clip);
+        // Clips whose animations agree on every byte the capture holds pose alike; count them, take the first.
+        int found = -1, candidates = 0;
+        for (uint32_t c = 0; c < clips.clips().size(); c++) {
+            const tse::fmt::Clip& cl = clips.clips()[c];
+            if (cl.kind != at<uint32_t>(clip + 0x10) || cl.animCount != anims.size() ||
+                std::memcmp(clips.rageClip(c) + 0x58, reinterpret_cast<const void*>(clip + 0x58), 0x10))
+                continue;
+            bool same = true;
+            for (size_t k = 0; k < anims.size() && same; k++) same = sameAnim(clips, cl.animStart + k, anims[k]);
+            if (!same) continue;
+            if (found < 0) found = static_cast<int>(c);
+            candidates++;
+        }
+        if (found < 0) {
+            std::printf("clip node %#lx: no clip in %s has its animations  MISMATCH\n", (unsigned long)node, argv[2]);
+            return 1;
+        }
+        const tse::fmt::Clip& cl = clips.clips()[found];
+        std::printf("clip node %#lx: %s/%s kind %u, %zu animations (%d candidates)\n", (unsigned long)node,
+                    clips.file().str(cl.dict), clips.name(found), cl.kind, anims.size(), candidates);
+
+        std::vector<std::vector<tse::FrameDof>> dofs;
+        for (uint32_t k = 0; k < cl.animCount; k++) {
+            dofs.push_back(clips.animDofs(cl.animStart + k));
+            for (uint32_t s = 0; s < clips.anims()[cl.animStart + k].seqCount; s++)
+                ours.insert(reinterpret_cast<uint64_t>(clips.seqData(clips.anims()[cl.animStart + k], s)));
+        }
+        const std::vector<uint16_t> body = tse::trackMapBody(layout, dofs);
+        std::vector<uint8_t>& map = maps.emplace_back(0x30 + 2 * body.size() + 0x10);
+        uint8_t* m = reinterpret_cast<uint8_t*>((reinterpret_cast<uint64_t>(map.data()) + 0xf) & ~0xfull);
+        const uint32_t bytes = static_cast<uint32_t>(2 * body.size());
+        std::memcpy(m + 4, &layout.signature, 4), std::memcpy(m + 0x18, &bytes, 4);
+        std::memcpy(m + 0x30, body.data(), bytes);
+        ours.insert(reinterpret_cast<uint64_t>(m + 0x30));
+        put(node + 0x40, reinterpret_cast<uint64_t>(clips.rageClip(found)));
+        put(node + 0xd0, reinterpret_cast<uint64_t>(m));
+        replaced.insert(node + 0x40), replaced.insert(node + 0xd0);
+    }
+    const std::vector<Page> engine = run();
+
+    size_t words = 0, pointers = 0, differ = 0;
+    for (size_t i = 0; i < reference.size(); i++)
+        for (uint64_t o = 0; o < 0x1000; o += 8) {
+            const uint64_t a = reference[i].live + o;
+            uint64_t r, e;
+            std::memcpy(&r, reference[i].data + o, 8), std::memcpy(&e, engine[i].data + o, 8);
+            if (replaced.count(a)) continue;
+            if (r != e && ours.count(e)) {
+                pointers++;
+                continue;
+            }
+            words++;
+            if (r != e && differ++ < 20)
+                std::printf("  %#lx: captured objects %016lx, engine's %016lx\n", (unsigned long)a, (unsigned long)r,
+                            (unsigned long)e);
+        }
+    std::printf("%zu clip nodes on the engine's clips and track maps: %zu of %zu words differ (the job writes %zu; %zu "
+                "record pointers to the engine's sequences and maps)\n", nodes.size(), differ, words, written, pointers);
+    return differ ? 1 : 0;
+}

@@ -56,15 +56,28 @@ public:
     std::span<const fmt::ClipAnim> anims() const { return anims_; }
     std::span<const fmt::Clip> clips() const { return clips_; }
     const uint8_t* seqData(const fmt::ClipAnim& a, uint32_t seq) const { return seqData_ + seqs_[a.seqStart + seq].offset; }
+    uint32_t seqSize(const fmt::ClipAnim& a, uint32_t seq) const { return seqs_[a.seqStart + seq].size; }
+    const CacheFile& file() const { return file_; }
     // Ops of track `track` (index into the animation's tracks) in sequence `seq`.
     std::span<const fmt::ClipOp> ops(const fmt::ClipAnim& a, uint32_t seq, uint32_t track) const;
     const uint8_t* rage(uint32_t anim) const { return rage_[anim].b; }
+    // The clip in GTA's layout (what a clip node +0x40 points at): +0x10 u32 kind; kind 1 +0x50 the animation, f32
+    // +0x58 start, +0x5c end, +0x60 rate; kind 2 +0x50 entries (0x18 bytes: f32 +0 start, +4 end, +8 rate, +0x10 the
+    // animation), u16 +0x58 count, f32 +0x60 duration.
+    const uint8_t* rageClip(uint32_t clip) const { return rageClips_[clip].b; }
     std::vector<FrameDof> animDofs(uint32_t anim) const;  // the animation's tracks in their order
 
 private:
     struct alignas(16) RageAnim {
         uint8_t b[0x60];
     };
+    struct alignas(16) RageClip {
+        uint8_t b[0x70];
+    };
+    struct alignas(8) RageClipEntry {
+        uint8_t b[0x18];
+    };
+    static_assert(sizeof(RageClipEntry) == 0x18);
     struct RageTrack {  // crAnimation +0x50 entry
         uint16_t id;
         uint8_t kind, track;
@@ -78,6 +91,8 @@ private:
     std::span<const fmt::ClipOp> ops_;
     const uint8_t* seqData_;
     std::vector<RageAnim> rage_;
+    std::vector<RageClip> rageClips_;
+    std::vector<RageClipEntry> rageEntries_;  // kind 2 clips' entries, one per animation
     std::vector<RageTrack> rageTracks_;
     std::vector<const uint8_t*> seqPtrs_;
 };

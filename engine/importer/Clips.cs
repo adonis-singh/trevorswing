@@ -22,7 +22,7 @@ sealed class ClipImport
     public ClipImport(string path)
     {
         cf = new CacheFile(path);
-        clips = cf.Add("clips", 28); anims = cf.Add("anims", 48); tracks = cf.Add("tracks", 12); seqs = cf.Add("seqs", 16);
+        clips = cf.Add("clips", 32); anims = cf.Add("anims", 48); tracks = cf.Add("tracks", 12); seqs = cf.Add("seqs", 16);
         trackOps = cf.Add("trackops", 8); ops = cf.Add("ops", 6); seqData = cf.Add("seqdata", 16);
     }
 
@@ -50,22 +50,25 @@ sealed class ClipImport
             var clip = kv.Value.Clip;
             string name = clip.ShortName;
             float duration;
+            uint kind;
             uint astart = (uint)anims.Count;
             string what = dictName + "/" + name;
             switch (clip)
             {
                 case ClipAnimation ca:
                     duration = (ca.EndTime - ca.StartTime) / ca.Rate;
+                    kind = 1;
                     WriteAnim(ca.Animation, ca.StartTime, ca.EndTime, ca.Rate, what);
                     break;
                 case ClipAnimationList cl:
                     duration = cl.Duration;
+                    kind = 2;
                     foreach (var e in cl.Animations.Data) WriteAnim(e.Animation, e.StartTime, e.EndTime, e.Rate, what);
                     break;
                 default: throw new Exception($"{what}: {clip.GetType().Name} clips are not supported");
             }
             clips.U(JenkHash.GenHash(dictName)); clips.U(S.Get(dictName)); clips.U(JenkHash.GenHash(name.ToLowerInvariant())); clips.U(S.Get(name));
-            clips.F(duration); clips.U(astart); clips.U((uint)anims.Count - astart);
+            clips.F(duration); clips.U(astart); clips.U((uint)anims.Count - astart); clips.U(kind);
             clips.End();
             n++;
         }

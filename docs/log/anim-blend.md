@@ -492,3 +492,34 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   kept. fastfall_kick_2rh_a 0.179 -> 0.088 m; test_hand_contact_keeps_the_grip (within 1 cm; straight arms stop a
   few mm short). Rebaked trevorswing@class (614 classes, 2009 clips, 676 s): 2RH kick classes direction max 14.7 deg
   on the upper arms, the rest 0.000.
+- tse_game rt140 (head, 172 line frames): hand gap 0.184 -> 0.089 m, left hand to the line 0.181 -> 0.082 m (the line
+  is drawn to the right hand). Shared data/engine/cache/clips.tsc replaced (10:56).
+
+## The tree GTA composes for the host's clips (10-02 11:40, row 3c bridge)
+
+- Captures (gta5b, scratch scripted_session.py): compose_job_scripted_xfade (TASK_PLAY_ANIM dive 3 frames in) and
+  compose_job_scripted_blend (TASK_SCRIPTED_ANIMATION, web_swing_kick_2rh_a_x0/x50/x100_l50 at 0.2/0.5/0.3, phase
+  0.4). tse_compose_held: 17,049 / 20,554 words, translation = GTA's handlers. (compose_job_scripted_single is idle
+  only: trevorswing@class has fall_cycle only with a fall-mode suffix, so TASK_PLAY_ANIM did nothing.)
+- Under the ped's network (the 0x13 expression nodes over the locomotion result n4), a played clip is
+  Blend 5 (+0x60 weight 0.75, +0x64 rate 8 = the task's blend-in speed) [ref n4, Add 6 (w 1) [Blend 5 (w 1, +0x71 = 1)
+  [ref n4, Filter 7 (no filter) [clip 0xf]], disabled Frame 9]]; TASK_SCRIPTED_ANIMATION adds one such Blend per
+  priority. Pass-through 0x1f nodes carry a 0x15 reference to their own first child.
+- Clip node: +0x40 clip, +0x6c time, +0x78 delta, +0x84 duration, +0xd0 track map. Clip objects: kind 1 +0x50 the
+  animation, f32 +0x58 start, +0x5c end, +0x60 rate; kind 2 +0x50 entries {f32 start, end, rate, +0x10 animation}.
+  trevorswing animations have +0x1c signature 0 in GTA (the ycd's; the job does not read it).
+- Frame state (job +8), fields by the commands that read them: +0x58 default locals and +0x60 the skeleton's matrices
+  (toSkeleton), +0x78 bone data 0x50 per bone (fromSkeleton), +0x80 parents, +0x88 hierarchy pairs, +0xb0 frame ->
+  skeleton map (body from +0x30: u16 201/282/63 translation/rotation/scale counts, then {offset, bone}), +0xb8 its
+  bytes, +0x50 the extra frame and +0xc0/+0xc8 the main -> extra map (copy 0x22da9e0), +0xd0 a third map, +0x98/+0xea
+  float outputs, +0x90/+0xe4/+0x70/+0xe0 spring, +0 bounds (0x22d7870), +0xe6 bones, +0xe8 hierarchy entries,
+  +0xf0..+0xf3 flags (toSkeleton's no-defaults, post commands, no finish, spring), +0x48 the output (+0x280 the
+  block, +0x248 the frame).
+- Bridge step 1 (tse_compose_bridge, ctests compose_bridge_{single,xfade,blend}): every enabled clip node's clip and
+  track map replaced by ClipSet::rageClip (kind 1 and 2 objects built from clips.tsc, which now records the kind) and
+  a trackMapBody map, the lifted job run against the captured objects: 0 differing words in the mapped pages (xfade 0
+  of 46,064 8-byte words, the job writes 9,013; blend 0 of 64,990, writes 10,900; single 0 of 34,806, writes 6,691).
+  Only the command records' sequence and map pointers differ, and they point at the engine's. The 0x70-byte clip
+  matched: dive, move_p_m_two/idle (kind 2, 2 animations), the kick clips (6 candidates each: the x0/x50/x100 l50
+  variants agree on every byte the capture holds). A clip start moved by 0.1 s gives 3,026 differing words.
+- The 06:43 idle/walk/run captures use clips from dictionaries the import does not have.
