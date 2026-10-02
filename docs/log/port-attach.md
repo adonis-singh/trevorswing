@@ -448,7 +448,7 @@ data/scratch/attach-port/jumpdown/sheet.jpg.
 TM_TransitionPointLaunch 0x111cb10 takes its ScaledLedge path (distXZ < 8.2, |dy| < 5) only inside the ledge branch,
 which needs TM +0x7ff bit 2 (indoors, 0x11389b0; set by the TM update 0x1102720 at 0x1102a50) with bit 4 clear, or
 LedgePath +0x78 bit 15. The host never sets +0x7ff (ported.cpp reads it and throws on bit 2) and no LS ledge path kind
-has bit 15 (gen_ledgepaths.py KIND). point_launch (10-02 set): 2,976 tm_pointlaunch calls, +0x7ff 0x1 or 0x3, never bit
+has bit 15 (gen_ledgepaths.py KIND). point_launch (10-02 set): 2,986 tm_pointlaunch calls, +0x7ff 0x1 or 0x3, never bit
 2. No recorded ScaledAnimToLedge OnEnter in the set has +0x60 set (the 80 non-LedgeGrab ones are free-run mount 0x8c
 and SprintMount 0xa0 requests; scaledledge_host mislabelled them "point launch"). Offline (tse_game, 60 air starts
 4 m from LS roof edges, LT held + RT): 53 point launches, all through the launch path, e.g. p1376 to a perch 4 m across
