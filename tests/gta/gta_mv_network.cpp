@@ -131,7 +131,7 @@ Clips loadClips(const std::string& clipinfo, const std::string& clipsets) {
 // motion task's onfoothuman, CTaskMotionAiming's onfootaiming and CTaskAimGunOnFoot's taskaimgunonfoot (pedmotion
 // SubNetworks), and the networks tasks play in the ped's task or secondary slot (ped.mrf b9fcbe75 / c9b4499c,
 // move_ped.h). A network player created before the recording started is an onfoothuman.
-constexpr uint32_t kOnFootHuman = 0x022cd5db, kPedMotion = 0x6cf8d7eb;
+constexpr uint32_t kOnFootHuman = 0x022cd5db;
 const std::map<uint32_t, const char*> kNetworks = {{kOnFootHuman, "onfoothuman"},
                                                    {0xf33d894a, "onfootaiming"},
                                                    {0x07467c0d, "taskaimgunonfoot"},
@@ -246,38 +246,32 @@ std::vector<In> inputs(const ts::Recording& rec) {
     for (auto& [i, n] : m) driven.insert(n);
   for (auto& c : rec.calls("mv_subnet"))
     if (driven.count(c.pre_regs().rdx)) pmHelpers.insert(c.pre_regs().rcx);
-  for (uint64_t h : pmHelpers) nps.erase(h);
-  // Another ped's CTaskMotionPed can reuse a freed helper's address, and its network player the address of one of
-  // the player's that the spec's `nps` still holds (ts_jump 840: helper b254d60, freed at 816, with the player's
-  // taskjump network player d662908). A pedmotion helper's SetFloat is the player's when its network player was
-  // created as a pedmotion, or before the recording.
-  auto pmFloat = [&](const ts::Call& c) {
-    if (!pmHelpers.count(c.pre_regs().rcx)) return false;
-    const uint32_t def = created(npo(c), ix(c)).second;
-    return def == 0 || def == kPedMotion;
-  };
   // The player's CMovePed is the one a player's pedmotion is set in, in a frame that pedmotion gets inputs; every
   // ped's calls are recorded and network players' addresses are reused across peds (gate_jump 153 and 413).
   std::map<uint64_t, std::map<uint64_t, uint64_t>> pmOfNp;  // network player -> frame -> CTaskMotionPed helper
   for (auto& c : rec.calls("mv_float"))
-    if (pmFloat(c)) pmOfNp[npo(c)][c.frame] = c.pre_regs().rcx;
+    if (pmHelpers.count(c.pre_regs().rcx)) pmOfNp[npo(c)][c.frame] = c.pre_regs().rcx;
   auto pmAt = [&](uint64_t n, uint64_t frame) -> uint64_t {
     auto it = pmOfNp.find(n);
     if (it == pmOfNp.end()) return 0;
     auto f = it->second.find(frame);
     return f == it->second.end() ? 0 : f->second;
   };
-  std::set<uint64_t> moves;
+  // The player's CMovePed takes the first of them; another ped's takes a helper only after the player's has left it.
+  uint64_t move = 0;
   for (auto& c : rec.calls("mv_motionnet"))
-    if (pmAt(c.pre_regs().rdx, c.frame)) moves.insert(c.pre_regs().rcx);
-  if (moves.size() != 1) {
-    std::fprintf(stderr, "%s: %zu player CMovePeds\n", rec.path.c_str(), moves.size());
+    if (pmAt(c.pre_regs().rdx, c.frame)) {
+      move = c.pre_regs().rcx;
+      break;
+    }
+  if (!move) {
+    std::fprintf(stderr, "%s: no player CMovePed\n", rec.path.c_str());
     std::abort();
   }
-  const uint64_t move = *moves.begin();
   // A pedmotion helper is the player's from the frame the player's CMovePed takes its pedmotion (the first one from
-  // the start) to the frame it takes another helper's; then its address is free for another ped's task (ts_jump 840:
-  // b254d60, replaced at 816, gets that ped's start states before its first SetFloat).
+  // the start) to the frame it takes another helper's; then another ped's CTaskMotionPed can get its address, with a
+  // network player at the address of one of the player's that the spec's `nps` still holds (ts_jump 840: b254d60,
+  // replaced at 816, with the player's taskjump network player d662908; gate_stick_sweep 1398).
   std::map<uint64_t, std::vector<std::pair<uint64_t, uint64_t>>> pmFrames;  // helper -> frame intervals
   {
     uint64_t cur = 0, from = 0;
@@ -290,16 +284,33 @@ std::vector<In> inputs(const ts::Recording& rec) {
     }
     if (cur) pmFrames[cur].push_back({from, ~0ull});
   }
-  auto pedmotion = [&](const ts::Call& c) {
-    auto h = pmFrames.find(c.pre_regs().rcx);
-    if (h == pmFrames.end()) return false;
-    for (auto [a, b] : h->second)
-      if (a <= c.frame && c.frame <= b) return true;
+  auto playerHelper = [&](uint64_t h, uint64_t frame) {
+    auto it = pmFrames.find(h);
+    if (it == pmFrames.end()) return false;
+    for (auto [a, b] : it->second)
+      if (a <= frame && frame <= b) return true;
     return false;
   };
-  auto other = [&](const ts::Call& c) { return !pedmotion(c) && !nps.count(c.pre_regs().rcx); };
+  for (auto& c : rec.calls("mv_motionnet"))
+    if (const uint64_t h = pmAt(c.pre_regs().rdx, c.frame); c.pre_regs().rcx != move && playerHelper(h, c.frame)) {
+      std::fprintf(stderr, "frame %llu: CMovePed %llx takes the player's pedmotion helper %llx\n",
+                   (unsigned long long)c.frame, (unsigned long long)c.pre_regs().rcx, (unsigned long long)h);
+      std::abort();
+    }
+  auto pedmotion = [&](const ts::Call& c) { return playerHelper(c.pre_regs().rcx, c.frame); };
+  // Outside those frames a helper address is a task's again (gate_stick_sweep 1387: the on-foot task's b0f2b70, a
+  // pedmotion helper before), unless CTaskMotionPed's code (0x1910000-0x1920000) sends: that is another ped's.
+  auto fromMotionPed = [&](const ts::Call& c) {
+    const uint64_t r = ts::at<uint64_t>(c.pre_dump("ret"), 0) - rec.image_base;
+    return r >= 0x1910000 && r < 0x1920000;
+  };
+  auto other = [&](const ts::Call& c) {
+    return !pedmotion(c) && (!nps.count(c.pre_regs().rcx) || fromMotionPed(c));
+  };
   auto pmh = [&](const ts::Call& c) { return pedmotion(c) ? c.pre_regs().rcx : 0; };
-  std::map<uint64_t, std::map<uint32_t, uint32_t>> bound;
+  // The bindings last sent per network player, by creation: an address reused by a new network player starts unbound
+  // (gate_stick_sweep 1387: d5f79c8 gets the bindings an earlier network player at that address had).
+  std::map<std::pair<uint64_t, size_t>, std::map<uint32_t, uint32_t>> bound;
   for (auto& c : rec.calls("mv_float")) {
     if (other(c)) continue;
     if (pedmotion(c)) {
@@ -307,8 +318,8 @@ std::vector<In> inputs(const ts::Recording& rec) {
       continue;
     }
     const uint64_t n = ofh(c);
-    if (auto b = bindings(c); !b.empty() && b != bound[n]) {
-      bound[n] = b;
+    if (auto b = bindings(c), &last = bound[{n, created(n, ix(c)).first}]; !b.empty() && b != last) {
+      last = b;
       for (auto [var, set] : b) v.push_back({ix(c), c.frame, 6, var, 0, false, set, false, n});
     }
     v.push_back({ix(c), c.frame, 0, id(c), c.pre_regs().xmm_f(2), false, 0, false, n});
@@ -328,8 +339,8 @@ std::vector<In> inputs(const ts::Recording& rec) {
   for (auto& c : rec.calls("mv_subnet")) {
     if (!pedmotion(c)) continue;
     const uint64_t n = c.pre_regs().rdx;
-    if (auto b = bindings(c); !b.empty() && b != bound[n]) {
-      bound[n] = b;
+    if (auto b = bindings(c), &last = bound[{n, created(n, ix(c)).first}]; !b.empty() && b != last) {
+      last = b;
       for (auto [var, set] : b) v.push_back({ix(c), c.frame, 6, var, 0, false, set, false, n});
     }
     v.push_back({ix(c), c.frame, 10, ts::at<uint32_t>(c.pre_dump("id"), 0), 0, false, 0, true, n, c.pre_regs().rcx});
