@@ -25,7 +25,12 @@ from Legion Square with the player invincible:
   wanted_step_crime   the same held 30 frames after REPORT_CRIME, no stars
   wanted_step_pending the same held on the frame after SET_PLAYER_WANTED_LEVEL 3 (without _NOW)
   wanted_step_report  the crime report 0x12cc6b0 (wanted_report) held inside REPORT_CRIME, no stars
-  wanted_step_raise   the level raise 0x12be1b0 (wanted_crime) held inside the plugin's `wanted 3`
+  wanted_step_raise   the level raise 0x12be1b0 (wanted_crime) held at its next call after the plugin's `wanted 3`
+                      (SET_PLAYER_WANTED_LEVEL does not call it; the caller finds the level reached)
+  wanted_step_set     the level set 0x12cca70 (wanted_set) held inside `wanted 3`, no stars
+  wanted_step_level   the level from points 0x12c89f0 (wanted_set_level) held inside `wanted 3`, no stars
+  wanted_step_drop    the same held inside `wanted 0` at 3 stars
+  wanted_step_spotted a cop's report 0x12cb8e0 (wanted_spotted) held at 3 stars, 15 s into the run pad
 
 into data/recordings/gta/<name>, then stops the game. Before the recordings it runs engine/tools/audio_peek.py.
 Exit code 3 if another agent holds the lock, 4 if the replays do not build (before taking the lock).
@@ -211,8 +216,33 @@ def wanted_step_report():
 
 
 def wanted_step_raise():
-    held_update("wanted_step_raise", "wanted_crime",
+    print("  wanted 3 ->", gtactl.send("wanted 3"), flush=True)
+    held_update("wanted_step_raise", "wanted_crime")
+
+
+def wanted_step_set():
+    held_update("wanted_step_set", "wanted_set",
                 lambda: print("  wanted 3 ->", gtactl.send("wanted 3", 600), flush=True))
+
+
+def wanted_step_level():
+    held_update("wanted_step_level", "wanted_set_level",
+                lambda: print("  wanted 3 ->", gtactl.send("wanted 3", 600), flush=True))
+
+
+def wanted_step_drop():
+    print("  wanted 3 ->", gtactl.send("wanted 3"), flush=True)
+    ctl.send("wait_frames", "300", timeout=60)
+    held_update("wanted_step_drop", "wanted_set_level",
+                lambda: print("  wanted 0 ->", gtactl.send("wanted 0", 600), flush=True))
+
+
+def wanted_step_spotted():
+    print("  wanted 3 ->", gtactl.send("wanted 3"), flush=True)
+    ctl.send("script", str(RUN))
+    ctl.send("wait_frames", "900", timeout=120)
+    held_update("wanted_step_spotted", "wanted_spotted")
+    ctl.send("wait_script", timeout=600)
 
 
 # name -> (wanted level, body, spec loaded before the recording, run after it while the game is up)
@@ -225,7 +255,9 @@ SCENARIOS = {"wanted_run1": (1, run_pad, None, None), "wanted_run3": (3, run_pad
 # name -> body that makes its own recording
 HELD = {"wanted_step": wanted_step, "wanted_step_chase": wanted_step_chase, "wanted_step_hidden": wanted_step_hidden,
         "wanted_step_crime": wanted_step_crime, "wanted_step_pending": wanted_step_pending,
-        "wanted_step_report": wanted_step_report, "wanted_step_raise": wanted_step_raise}
+        "wanted_step_report": wanted_step_report, "wanted_step_raise": wanted_step_raise,
+        "wanted_step_set": wanted_step_set, "wanted_step_level": wanted_step_level,
+        "wanted_step_drop": wanted_step_drop, "wanted_step_spotted": wanted_step_spotted}
 
 
 def main():
