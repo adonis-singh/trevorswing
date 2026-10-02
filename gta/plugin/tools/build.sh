@@ -14,7 +14,9 @@ flock 9
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 REV="$(git -C "$ROOT" rev-parse --short HEAD)"
-git -C "$ROOT" archive "$REV" CMakeLists.txt cmake engine/include port tests volumes/runtime gta/plugin | tar -x -C "$TMP"
+git -C "$ROOT" archive "$REV" CMakeLists.txt cmake engine/include engine/src/core/cache.cpp engine/src/core/world.cpp \
+  engine/src/physics/collision.cpp engine/src/traversal/engine_world.cpp engine/src/traversal/engine_world.h port tests \
+  volumes/runtime gta/plugin | tar -x -C "$TMP"
 rsync -rlpc --delete "$TMP/" "$SNAP/"  # no -t: changed files get a new mtime, so ninja rebuilds them
 cmake -S "$SNAP" -B "$OUT" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$SNAP/cmake/mingw.cmake" >/dev/null
 cmake --build "$OUT" --target TrevorSwing TrevorSwingCore
