@@ -48,3 +48,18 @@ hook veh_ai dd2140
   post sub [[[[@rcx+0xc10]+0x7c8]+0x20+0x8*w[[[@rcx+0xc10]+0x7c8]+0x10]]+0x20] 0x1b0
   post sub2 [[[[[@rcx+0xc10]+0x7c8]+0x20+0x8*w[[[@rcx+0xc10]+0x7c8]+0x10]]+0x20]+0x20] 0x110
   max_calls_per_frame 1
+
+# Ped AI update 0xd67610(rcx intelligence, dl) from the ped's 0x1b80e70 (ped, dl; intelligence = ped +0x10a0): with
+# dl = 1 or when 0xd67680(ped) asks, the task update 0xd66030(intelligence, dl, xmm2 = the dt accumulated at
+# intelligence +0x360, then cleared) runs the task tree 0xcd46e0 on the task manager at intelligence +0x368;
+# intelligence +0x358 is the ped. gta_traffic_session.py holds some calls (memory dumped at entry, as the population).
+hook ped_ai d67610
+  sample 31
+  pre regs
+  pre crt crt 0x40
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
+  pre stack rsp 0x400
+  post regs
+  post intel @rcx 0x1000
+  post ped [@rcx+0x358] 0x2000
+  max_calls_per_frame 1
