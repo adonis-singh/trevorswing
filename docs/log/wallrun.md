@@ -533,3 +533,14 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
 - wallrun_host 110/0: Leap both hands 10 frames at (+-0.15, 28.90, 0); AnimTo on Wall_Run_Out_2m no line (its only
   event is 0xafea2dde); RangedEntry hand 0 7 frames, hand 1 8, both at (0, 6, 0) = target + 1 m.
   wallrun_{animto,leap}_{oracle,replay} pass.
+
+## 10-02 20:05 ValidateWallRunPositionForSwing, wall run facing request
+- 0x113e080 ported next to TransitionWallRun (docs/re/wallrun.md has the steps). wallrun_swingvalid_oracle runs the
+  original with 0xfa29b0, 0x311dad0 and AngleBetween real, the rest stubbed: 1,000,000 cases, 2,000,000 checks, 0
+  mismatches; 15/17 mutants caught (0.8 one ulp lower, hm >= 0: NaN h clamps to the same 25 m).
+- Host: WallRunFrame carries swinging + Swing_WorldAttachA (ported.cpp wallRunFrameIn); query list 1 through
+  HostContourWorld, World::sweep. wallrun_host sets tm.pos (+0x710) in fly() now; 112/0 with two new checks.
+- tse_game: peter_wallrun_up never calls it (entry not head-on, th <= 0.9), still wall_run 117 vs MSM2 122;
+  peter_wallrun_side calls it twice, true. The 5-frame early entry has another cause.
+- Impl::RequestFacing calls msm2::anim::RequestFacing (facing_oracle) through GraphFacing; only keep-clip
+  re-entries reach it, peter_wallrun_up tse_game identical frame by frame.
