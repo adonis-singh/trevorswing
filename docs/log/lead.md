@@ -130,3 +130,10 @@
   swing_hang 4, air_tricks, hitches, peter_zip_wings, zip_fan): all leave through jumpDown in 5-8 frames with the
   request's parameters and face its direction. With a looping clip before the request the rate is 0 and the clip
   never ends: the pivot follows SprintMount's clip at its end. The three pivot clips have no baked root track.
+
+## 10-02 08:40 rt140 reel-in: GTA volumes lack anchorMode
+- MSM2 swing A1 -> A2 at frame 142 (sidebyside 08:20) is SwingHand 0x132ea40 writing proc+0x1ac (handLocal), which
+  Swing_UpdateMotion copies to driver attach A each frame; the line is clamped to the distance to A, so A2 pulls it in.
+- SwingHand blends from pointA = data.localP (hunter point) toward pointB = data.localA (hunter pivot). The host
+  sets pivot = selected.anchor only for volumes with anchorMode (source flag bit 3), else pivot = point
+  (port/attach/point.cpp:13). GTA volume #5875 at rt140 has flags 2, so no blend and no reel-in.
