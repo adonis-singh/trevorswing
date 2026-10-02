@@ -14,6 +14,7 @@ class GtaMemory:
         self.map = mmap.mmap(self.file.fileno(), 0, access=mmap.ACCESS_READ)
         if self.map[:8] != b"TSMEM001":
             raise ValueError(f"{path}: not a TSMEM001 memory dump")
+        self.image_base, self.image_size = struct.unpack_from("<QQ", self.map, 8)
         self.starts, self.chunks = [], []  # chunk start addresses (sorted), (start, size, file offset)
         o = 24
         while o < len(self.map):

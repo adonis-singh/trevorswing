@@ -64,7 +64,7 @@ def main(memory, cache, out):
         bound = q(arch + 0x20) if arch else None
         if bound and q(bound) is not None:
             level.append((read(bound + 0x20, 0x1C), bound))
-    candidates = []
+    found = 0
     for r in range(len(res)):
         f = bytes(data[int(res[r]["offset"]):int(res[r]["offset"] + res[r]["size"])])
         fq = lambda o: struct.unpack_from("<Q", f, o)[0]  # noqa: E731
@@ -85,7 +85,7 @@ def main(memory, cache, out):
                         live[a] = bound - (b - a)
         if not live:
             continue
-        # a page's address: the one most of the game's pointers into it say (the game changes a few after placement)
+        # a page's address: the one most of the game's pointers into it give (some file words in the pointer range are data)
         while True:
             votes = collections.defaultdict(collections.Counter)
             for a, s in pg:
@@ -114,20 +114,6 @@ def main(memory, cache, out):
         if undumped:
             print(f"resource {r} {name}: pages at {undumped} not in the dump")
             continue
-        spans = sorted((live[a], live[a] + s) for a, s in pg)
-        if any(lo < prev_hi for (_, prev_hi), (lo, _) in zip(spans, spans[1:])):
-            print(f"resource {r} {name}: its pages overlap in memory (the live bounds are another resource's)")
-            continue
-        same = sum(f[a + o:a + o + 8] == read(live[a] + o, 8) for a, s in pg for o in range(0, s, 8))
-        candidates.append((same / sum(s // 8 for _, s in pg), r, name, pg, live))
-    # resources with equal boxes (hei_ / hi@ variants of one area) match the same live bounds: the live pages go to
-    # the resource whose words they equal most
-    taken, found = set(), 0
-    for score, r, name, pg, live in sorted(candidates, key=lambda c: -c[0]):
-        if taken & set(live.values()):
-            print(f"resource {r} {name}: its live pages are another resource's (words equal {score:.3f})")
-            continue
-        taken |= set(live.values())
         with open(out / f"{r}.tsbp", "wb") as o:
             o.write(b"TSBP0001" + struct.pack("<QQQ", m.image_base, r, len(pg)))
             for a, s in pg:

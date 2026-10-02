@@ -70,19 +70,15 @@ enters the level, after the placement, and is counted apart.
 
 | date | dump | resources | words | differ |
 |---|---|---|---|---|
-| 10-02 08:52 | ewb_memory.bin (06:20 session, Legion Square) | dt1_13_0, hi@dt1_rd1_9 | 95,232 | 0 |
-| 10-02 10:00 | ew_memory.bin (08:52 session) | 59 (53 equal in every word) | 1,964,032 | 49 |
+| 10-02 10:55 | ewb_memory.bin (06:20 session, Legion Square) | 83 (every resource the dump holds) | 2,784,256 | 0 |
+| 10-02 10:50 | ew_memory.bin (08:52 session) | 76 (every resource the dump holds) | 2,524,160 | 0 |
 
 The resources come from the importer's collision.tsc (`ybnresources`, `ybndata`: each static .ybn's resource
-bytes). `bound_pages.py` takes a page's live address from most of the game's pointers into it, and leaves out
-resources whose root no longer holds a vtable (streamed out before the dump) and those whose pages would overlap
-(their boxes equal bounds of another resource: the importer holds the heist DLC's `hei_dt1_23_0`, `hei_dt1_03_0`,
-`hi@hei_dt1_12_0` and `hei_id2_14_0`, story mode had other files loaded there). The oracle counts apart the words
-the placement leaves as the file has them and the game holds otherwise: 8,810 words in 6 resources (dt1_15_0,
-lr_sc1_00b_0, hi@lr_sc1_rd_9, hi@hei_dt1_22_0, hi@hei_dt1_23_0, hi@lr_sc1_00b_0), all in BVH polygons (the area
-float and index bits rewritten after placement). In 2 of them (lr_sc1_00b_0, hi@lr_sc1_00b_0) pointers into one
-page also differ (47 of the 49 words), and in hi@hei_dt1_23_0 two pointers to the start of a page. Open: the code
-that edits placed polygons.
+bytes), imported from the RPFs story mode mounts (`engine/importer/StoryMode.cs`). `bound_pages.py` takes a page's
+live address from most of the game's pointers into it, and leaves out resources whose root no longer holds a
+vtable (streamed out before the dump). An import from CodeWalker's DLC set (every DLC's MP map change sets,
+patchday27ng left out) gave other files than the game's for 10 resources downtown (`hei_dt1_23_0`, `lr_sc1_00b_0`,
+patchday2ng's `dt1_15_0`, ...), so their words differed.
 
 `tse_bound_held_replay` on the held vf 44 calls (translation, original and game in every word the original
 wrote; the allocator 0x13cba0 -> 0x13a550 runs translated):

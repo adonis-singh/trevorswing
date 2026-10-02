@@ -48,7 +48,7 @@ std::vector<uint8_t> readFile(const std::string& path) {
 alignas(16) uint8_t g_stack[0x40000];
 
 struct Counts {
-    uint64_t equal = 0, image = 0, refcount = 0, data = 0, differ = 0;
+    uint64_t equal = 0, image = 0, refcount = 0, differ = 0;
 };
 
 Counts placeAndCompare(const tse::CacheFile& collision, const std::string& pagesPath) {
@@ -117,14 +117,9 @@ Counts placeAndCompare(const tse::CacheFile& collision, const std::string& pages
             uint64_t vt = 0;
             if (w >= 0x38) std::memcpy(&vt, got + w - 0x38, 8);
             const bool refWord = (uint32_t)a == (uint32_t)b && vt - gd::g_exe.base < gd::g_exe.size;
-            uint64_t file;
-            std::memcpy(&file, ybn.data() + (pages[i].file - 0x50000000) + w, 8);
-            // a word the placement leaves as the file has it (not a resource pointer, which it must fix)
-            const bool dataWord = a == file && !(file - 0x50000000 < ybn.size());
             if (a == b) c.equal++;
             else if (imageWord) c.image++;
             else if (refWord) c.refcount++;
-            else if (dataWord) c.data++;
             else {
                 c.differ++;
                 if (shown++ < 40)
@@ -134,10 +129,9 @@ Counts placeAndCompare(const tse::CacheFile& collision, const std::string& pages
         }
     }
     for (auto [lo, hi] : mapped) munmap(reinterpret_cast<void*>(lo), hi - lo);
-    std::printf("%s: %zu pages, words equal %lu, image addresses %lu, bound refcounts %lu, file data the game holds "
-                "otherwise %lu, differ %lu\n",
+    std::printf("%s: %zu pages, words equal %lu, image addresses %lu, bound refcounts %lu, differ %lu\n",
                 ybnPath.c_str(), pages.size(), (unsigned long)c.equal, (unsigned long)c.image,
-                (unsigned long)c.refcount, (unsigned long)c.data, (unsigned long)c.differ);
+                (unsigned long)c.refcount, (unsigned long)c.differ);
     return c;
 }
 
@@ -157,17 +151,15 @@ int main(int argc, char** argv) {
     for (const auto& e : std::filesystem::directory_iterator(argv[2]))
         if (e.path().extension() == ".tsbp") files.push_back(e.path().string());
     std::sort(files.begin(), files.end());
-    uint64_t differ = 0, words = 0, data = 0, clean = 0;
+    uint64_t differ = 0, words = 0, clean = 0;
     for (const std::string& f : files) {
         const Counts c = placeAndCompare(collision, f);
         differ += c.differ;
-        data += c.data;
-        clean += !c.data && !c.differ;
-        words += c.equal + c.image + c.refcount + c.data + c.differ;
+        clean += !c.differ;
+        words += c.equal + c.image + c.refcount + c.differ;
     }
-    // file data the game holds otherwise: another version of the file than the cache's, or edits after placement
-    std::printf("bound_place: %zu resources (%lu equal in every word), %lu words, %lu file data the game holds "
-                "otherwise, %lu differ -> %s\n", files.size(), (unsigned long)clean, (unsigned long)words,
-                (unsigned long)data, (unsigned long)differ, differ || files.empty() ? "FAIL" : "PASS");
+    std::printf("bound_place: %zu resources (%lu equal in every word), %lu words, %lu differ -> %s\n", files.size(),
+                (unsigned long)clean, (unsigned long)words, (unsigned long)differ,
+                differ || files.empty() ? "FAIL" : "PASS");
     return differ || files.empty() ? 1 : 0;
 }
