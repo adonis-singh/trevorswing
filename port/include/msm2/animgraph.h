@@ -57,6 +57,9 @@ struct ClipDef {
   uint32_t flags = 0;           // built header word 2 (0x40 additive)
   float fps = 0, duration = 0;  // runtime clip +0x40, +0x44
   uint32_t segments = 1;        // runtime clip +0x48 byte
+  uint32_t frames = 0;          // runtime clip +0x34
+  uint32_t motionFrames = 0;    // motion section u16 +0x44 (0 without one)
+  std::vector<int8_t> sync;     // phase sync track per motion record (flags 0x100), raw i8
   std::vector<ClipEvent> events;  // sorted by time
   uint32_t defaultEntry = 0xffff;
   std::vector<GroupEntry> group;
@@ -68,7 +71,7 @@ constexpr uint32_t kUnresolved = 0xffffffff;
 struct Data {
   std::unordered_map<uint32_t, ClassDef> classes;
   std::unordered_map<uint32_t, ClipDef> clips;
-  static std::shared_ptr<const Data> Load(const std::string& path);  // "TSAG0002"; aborts on a bad file
+  static std::shared_ptr<const Data> Load(const std::string& path);  // "TSAG0003"; aborts on a bad file
   const ClassDef& Class(uint32_t hash) const;  // aborts if absent
 };
 
@@ -87,6 +90,14 @@ enum : uint32_t {
   kFrozen = 0x2000000,    // Restart: bindings and tags no longer update
   kAutoOut = 0x8000000,   // blends out by itself word 16 seconds before the end
 };
+
+// A phase sync record (node +0x14, instance +0x3d0): the clip phase t / duration (negative: the clip has no sync
+// track), the track's values at the frames i, j around t (0x28b9760) and the fraction between them.
+struct SyncRecord {
+  float phase = 0, lo = -1, hi = -1, frac = 0;
+  uint16_t i = 0xffff, j = 0xffff;
+};
+static_assert(sizeof(SyncRecord) == 20);
 
 // One requested class (0x470-byte engine instance). Comments give the engine offsets.
 struct Instance {
@@ -113,9 +124,7 @@ struct Instance {
   float blendRate = 1;  // +0x408
   float blendElapsed = 0, weight = 0, blendSecs = 0, blendInv = 0;  // +0x40c..+0x418
   std::array<float, 4> words;  // +0x41c..+0x428 class words 14..17
-  // The engine would phase-sync a clip node to the previous animation here (0x28b9c30, needs the clips' sync
-  // tracks, not ported); the clip starts at 0 instead.
-  bool syncSkipped = false;
+  SyncRecord window;    // +0x3d0 the root node's record after the last clock (0x28db140)
   bool picked = false;    // a random choice was made (Pick)
   bool subClass = false;  // a clip node plays another class (nested graph, not ported): no clip, 1/30 s
 
@@ -286,11 +295,16 @@ class Graph final : public anim::AnimGraph {
   // in, else the heaviest blending out; nullptr when none is active.
   static Instance* PickCurrent(const std::vector<Instance*>& list);
   void StopInstance(Instance& in);  // 0x28d1a20(sub, in, 1.0, 0) and its 0x28d5610 on every layer
-  void Clock(Instance& in, float dt, bool sync);  // 0x28db140
+  // 0x28db140 in mode 1: the callers' sync source (request parameter +0x20 into the layer slot +0x1c) is never set
+  // by the hero's requests, so only the graph's own syncs (a clip node's new clip, a blend's new child) run.
+  void Clock(Instance& in, float dt);
   void Bind(Instance& in) const;                  // 0x28d4ac0
   void BindTags(Instance& in) const;              // 0x28d9da0 first loop
-  void Node(Instance& in, uint32_t off, bool sync, bool ref);  // 0x28da200
-  void ClipNode(Instance& in, uint32_t off, bool sync);         // 0x28dc900
+  // Durations and sync records, 0x28da200. sync bit 0: phase-sync a clip that starts to the record src (none: the
+  // sync fails, the clip starts at 0); bit 1: a second blend child, whose synced start is not stepped back.
+  void Node(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src);
+  void ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src);  // 0x28dc900
+  void Record(Instance& in, uint32_t off);  // the records of 0x28d75c0's evaluation, at the clocked phase
   const ClipDef* Resolve(const ClipDef& c, Instance& in) const;  // 0x28f87c0 / 0x28f70b0
 };
 

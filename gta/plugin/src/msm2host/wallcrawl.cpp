@@ -567,6 +567,7 @@ struct EntryW final : wc::CrawlEntryCalls {
 struct EnterW final : wc::EnterWorld {
     Core& m;
     TransW& tr;
+    wc::ClipPhase phase{};
     EnterW(Core& c, TransW& t) : m(c), tr(t) {}
     void SharedBaseOnEnter() override {}
     void SharedBaseOnExit() override {}
@@ -580,7 +581,12 @@ struct EnterW final : wc::EnterWorld {
     Vec3 WorldPoint(uint32_t, const Vec3& p) override { return p; }
     Vec3 WorldDir(uint32_t, const Vec3& d) override { return d; }
     void MoverFlags(bool set) override { m.moverFlags(set, 5); }
-    const wc::ClipPhase* CurrentClipPhase() override { return nullptr; }  // STAND-IN: instance +0x3d0
+    const wc::ClipPhase* CurrentClipPhase() override {
+        const ag::Instance* c = m.graph.Current(0);
+        if (!c) return nullptr;
+        phase = {c->window.phase, c->window.lo, c->window.hi, c->window.frac};
+        return &phase;
+    }
     bool SelectCurrentClip() override {
         m.clip = m.graph.Current(0);
         m.clipProbe = false;
@@ -774,7 +780,7 @@ struct SharedW final : wc::SharedWorld {
         const ag::Instance* c = m.controller();
         if (!c) return false;
         *a = c->cls->hash();
-        *f3d0 = {0, 0, 0};  // STAND-IN: instance +0x3d0
+        *f3d0 = {c->window.phase, c->window.lo, c->window.hi};
         return true;
     }
     void ControllerParam(uint32_t, float*) override {}  // STAND-IN: instance parameters 0x28d8c00 (absent)
@@ -908,7 +914,7 @@ struct MoveW final : wc::MoveWorld {
         const ag::Instance* c = m.controller();
         if (!c) return false;
         *hash = c->cls->hash();
-        *f3d0 = {0, 0, 0};  // STAND-IN: instance +0x3d0
+        *f3d0 = {c->window.phase, c->window.lo, c->window.hi};
         return true;
     }
     void ClipParam(uint32_t, float*) override {}  // STAND-IN: instance parameters 0x28d8c00 (absent)

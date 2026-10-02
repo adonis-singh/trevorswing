@@ -8,7 +8,7 @@
 // <recordings>/../anim/graph/swinganims.tsal) is compared with it. anim_initanim_graph runs each call again with
 // the host's env (msm2/animgraph_initanim.h over <recordings>/../anim/graph/<hero>.tsag) and compares the
 // processor, kick payload floats included. Calls that depend on what the port does not have (a random variant
-// pick, a probe without a recorded tag set, a bound variable with no recorded write, phase sync, a nested class)
+// pick, a probe without a recorded tag set, a bound variable with no recorded write, a nested class)
 // are only counted.
 #include <algorithm>
 #include <cstdio>
@@ -270,7 +270,7 @@ struct GraphEnv final : animgraph::GraphInitAnimEnv {
     bool ok = GraphInitAnimEnv::Instance(cls, duration);
     if (ok) {
       const animgraph::Instance& in = *made_.at(cls);
-      approx |= in.picked || in.syncSkipped || in.subClass;
+      approx |= in.picked || in.subClass;
     }
     return ok;
   }

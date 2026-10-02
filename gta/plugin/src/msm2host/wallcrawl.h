@@ -25,8 +25,8 @@
 //
 // The hero graph is SwingAnim::heroGraph() (advanced by the host before the states); its data must carry the crawl
 // classes and the event payload types the states query (anim/graph_data.py EVENT_TYPES). Root motion over a time range
-// is SwingAnim::rootMotion. Not MSM2 here (each marked STAND-IN in wallcrawl.cpp): the clip records at instance +0x3d0
-// and the instance parameters 0x28d8c00 (absent), the camera, IK, sounds, LOD and z bias calls (no-ops),
+// is SwingAnim::rootMotion. Not MSM2 here (each marked STAND-IN in wallcrawl.cpp): the instance parameters
+// 0x28d8c00 (absent), the camera, IK, sounds, LOD and z bias calls (no-ops),
 // WallCrawlTracker (+0x50 0, +0x58 kept), the body processor's +0x160 (0), HeroMoverManager's feet and velocity
 // (+0xd24: the mover's velocity), the HeroCameraManager (driver +0x118: the host camera's matrix;
 // mode and target requests dropped), the graph's +0x48 root hold flag of the facing request 0x28c8f30 (clear),

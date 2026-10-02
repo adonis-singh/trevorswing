@@ -9,10 +9,11 @@
 // state's request can change a layer unseen. The verified scope is therefore the swing processor's own queries
 // (return address 0x1329f00..0x132f400) while the layer's current instance is one the swing processor requested;
 // all other queries on layers with a seen request are reported as "other".
-// Queries on an instance whose duration depends on something not ported (phase sync to the previous animation,
-// a random choice, a nested class) are counted apart ("approx").
+// Queries on an instance whose duration depends on something not ported (a random choice, a nested class) are
+// counted apart ("approx").
 // Root deltas (RootDelta 0x28cbdd0, anim_root) of hero classes are compared with Graph::RootMotion on the
-// dumped instance (class, tags, node blob), within tolerances.
+// dumped instance (class, tags, node blob), within tolerances; the dumped instance's sync window (+0x3d0) is
+// compared with the port's live instance of that class on its layer.
 // Anim events: the port's LayerEvents of each advance against the handler calls of the next frame. The trick
 // processor's (at_evon/at_evoff/at_evfall, in its at_check frames) are keyed by type, generation frame (event
 // +0x28), class (+0x38) and time (+0x40); the tracker's fme_event dumps only the payload and is compared by count
@@ -159,12 +160,16 @@ struct JointError {
 struct Stats {
   Count swing, swingApprox, other, otherApprox;
   Count event, eventApprox;  // 0x3257000 first-event times
+  // Root delta instances' sync window (+0x3d0): phase, and when it is >= 0 the floats 0x28b9c30 and the states read;
+  // approx when the port instance's duration or bound variables differ from the recorded ones.
+  Count window, windowApprox;
   Count trick;               // trick handler events, each recorded or port event once
   Count fallMode;            // fall mode events, counted per generation frame
   Count root;                // 0x28cbdd0 root deltas of the hero's motion warp, within kRootTolT / kRootTolQ
   Count findLayer;           // 0x28cc1a0 found / not found, on layers with a seen request
   Count instanceTag;         // 0x28f3b50 targets and 0x3257000 times on the retagged 0x28ce180 instance
   uint64_t unknown = 0, requests = 0, missingClass = 0, eventUnknown = 0, rootUnknown = 0, findLayerUnknown = 0;
+  uint64_t windowUnknown = 0;  // no single port instance of the class on its layer
   float rootMaxT = 0, rootMaxQ = 0;
   JointError chestY, locator, locatorAnim;  // the swing's joint reads (a, b, anim), reported (not a pass criterion)
   uint64_t jointUnposed = 0;   // reads while layer 0 has no clip to pose
@@ -185,6 +190,22 @@ void ApplyTags(Graph& g, std::span<const uint8_t> set) {
   for (auto& [k, v] : g.Tags())
     if (!want.count(k)) g.SetTag(k, 0);
   for (auto& [k, v] : want) g.SetTag(k, v);
+}
+
+// Whether the instance's bound variables hold the values of a recorded node blob.
+bool SameBoundVars(const Instance& in, std::span<const uint8_t> blob) {
+  const ClassDef& c = *in.cls;
+  std::span<const uint8_t> table(c.blob);
+  for (uint32_t i = 0; i < c.vars(); ++i) {
+    const uint32_t e = c.varOff() + 12 * i;
+    const uint8_t flags = table[e + 8];
+    if (flags & 0x80) continue;
+    const uint16_t target = flags & 1 ? ts::at<uint16_t>(table, ts::at<uint16_t>(table, e + 6) * 4u)
+                                      : ts::at<uint16_t>(table, e + 6);
+    if (ts::at<uint32_t>(std::span<const uint8_t>(in.blob), target * 4u) != ts::at<uint32_t>(blob, target * 4u))
+      return false;
+  }
+  return true;
 }
 
 // The instance a RootDelta call evaluated: a probe of its class (+0) under its tag set (+0x58) and the variable
@@ -371,6 +392,30 @@ int main(int, char** argv) {
             ++s.rootUnknown;
             continue;
           }
+          const Instance* live = nullptr;
+          int same = 0;
+          for (const Instance* x : g.Layer(int(d.classes.at(cls).layer())))
+            if (x->cls->hash() == cls) live = x, ++same;
+          if (same != 1) {
+            ++s.windowUnknown;
+          } else {
+            const SyncRecord rw = ts::at<SyncRecord>(ent, 0x3d0);
+            const bool approx = live->picked || live->subClass ||
+                                bits(live->duration) != ts::at<uint32_t>(ent, 0x400) ||
+                                !SameBoundVars(*live, bl->data);
+            Count& w = approx ? s.windowApprox : s.window;
+            ++w.checked;
+            if (rw.phase < 0 ? !(live->window.phase < 0) : std::memcmp(&rw, &live->window, 16) != 0) {
+              ++w.failed;
+              if (!approx && w.failed <= 8)
+                std::fprintf(stderr,
+                             "  %s frame %llu window class %08x: port %g %g %g %g %u %u (update %u), recorded %g %g "
+                             "%g %g %u %u (update %u)\n",
+                             dir.c_str(), (unsigned long long)r.frame, cls, live->window.phase, live->window.lo,
+                             live->window.hi, live->window.frac, live->window.i, live->window.j, live->updates,
+                             rw.phase, rw.lo, rw.hi, rw.frac, rw.i, rw.j, ts::at<uint32_t>(ent, 0x3e4));
+            }
+          }
           pendingRoot.emplace(r.seq, std::make_pair(RecordedInstance(data[hero], ent, bl->data), &r));
           continue;
         }
@@ -547,7 +592,7 @@ int main(int, char** argv) {
         }
         auto ev = g.FirstEvent(*in, type);
         uint32_t got = ev ? bits(ev->time) : bits(-1.0f), want = R->xmm_u(0);
-        bool approx = in->syncSkipped || in->picked || in->subClass || bits(in->duration) != recDur;
+        bool approx = in->picked || in->subClass || bits(in->duration) != recDur;
         Count& c = approx ? s.eventApprox : s.event;
         ++c.checked;
         if (got != want) {
@@ -607,7 +652,7 @@ int main(int, char** argv) {
         want = R->xmm_u(0);
       }
       const Instance* cur = g.Current(layer);
-      bool approx = cur && (cur->syncSkipped || cur->picked || cur->subClass || GroupDurationsDiffer(d, *cur->cls));
+      bool approx = cur && (cur->picked || cur->subClass || GroupDurationsDiffer(d, *cur->cls));
       bool swing = fromSwing && bs->second;
       Count& c = swing ? (approx ? s.swingApprox : s.swing) : (approx ? s.otherApprox : s.other);
       ++c.checked;
@@ -673,6 +718,9 @@ int main(int, char** argv) {
     total.event.add(s.event);
     total.eventApprox.add(s.eventApprox);
     total.eventUnknown += s.eventUnknown;
+    total.window.add(s.window);
+    total.windowApprox.add(s.windowApprox);
+    total.windowUnknown += s.windowUnknown;
     total.trick.add(s.trick);
     total.fallMode.add(s.fallMode);
     total.chestY.add(s.chestY);
@@ -690,6 +738,10 @@ int main(int, char** argv) {
   std::printf("animgraph: event times %s match (%llu failed); approx %s; %llu on unknown instances\n",
               total.event.str().c_str(), (unsigned long long)total.event.failed, total.eventApprox.str().c_str(),
               (unsigned long long)total.eventUnknown);
+  std::printf("animgraph: sync windows of root delta instances %s match (%llu failed); approx %s; %llu without one "
+              "port instance\n",
+              total.window.str().c_str(), (unsigned long long)total.window.failed, total.windowApprox.str().c_str(),
+              (unsigned long long)total.windowUnknown);
   std::printf("animgraph: delivered trick events %s match (%llu failed); fall mode events %s (%llu failed)\n",
               total.trick.str().c_str(), (unsigned long long)total.trick.failed, total.fallMode.str().c_str(),
               (unsigned long long)total.fallMode.failed);
@@ -704,8 +756,8 @@ int main(int, char** argv) {
               total.findLayer.str().c_str(), (unsigned long long)total.findLayer.failed,
               (unsigned long long)total.findLayerUnknown, total.instanceTag.str().c_str(),
               (unsigned long long)total.instanceTag.failed);
-  return total.swing.failed || total.event.failed || total.trick.failed || total.fallMode.failed || total.root.failed ||
-                 total.findLayer.failed || total.instanceTag.failed
+  return total.swing.failed || total.event.failed || total.window.failed || total.trick.failed ||
+                 total.fallMode.failed || total.root.failed || total.findLayer.failed || total.instanceTag.failed
              ? 1
              : 0;
 }

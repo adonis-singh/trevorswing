@@ -38,7 +38,7 @@ def baked() -> dict[int, tuple[int, int]]:
 def layers() -> dict[int, int]:
     """class hash -> layer (class record words 0 and 12 in peter.tsag)."""
     b = (GRAPH / "peter.tsag").read_bytes()
-    assert b[:8] == b"TSAG0002", b[:8]
+    assert b[:8] == b"TSAG0003", b[:8]
     (n,) = struct.unpack_from("<I", b, 8)
     o, out = 12, {}
     for _ in range(n):

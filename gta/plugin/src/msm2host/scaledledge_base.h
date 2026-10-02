@@ -91,15 +91,15 @@ struct HostClips {
     };
     std::deque<Clip> clips;
 
-    // STAND-IN: the instance's phase window (+0x3d0 < 0, from = to = 1: phase 0, not forward), which the graph does
-    // not keep. 31 of 60 recorded SprintMount entries had +0x3d0 < 0 with from = to = +-1.
     st::AnimClip* clip(const ag::Instance* in) {
         if (!in) return nullptr;
         Clip& k = clips.emplace_back();
         std::memset(&k.c, 0, sizeof k.c);
         k.c.hash = in->cls->hash();
-        k.c.f3d0 = -1.0f;
-        k.c.from = k.c.to = 1.0f;
+        k.c.f3d0 = in->window.phase;
+        k.c.from = in->window.lo;
+        k.c.to = in->window.hi;
+        k.c.blend = in->window.frac;
         k.c.prevPhase = in->prevPhase;
         k.c.phase = in->phase;
         k.c.duration = in->duration;

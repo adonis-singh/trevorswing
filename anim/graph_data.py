@@ -7,11 +7,14 @@ The hero's graph reads a stack of animsets (STACKS): Miles' recorded requests in
 traversal animset has (Trick_Back_To_Back_ReSwing_*, Web_Swing_Kick_2RH_Pull) and fall classes from his base
 animset. A class or clip lookup key comes from the first animset in the stack that has it.
 
-File (little-endian), format "TSAG0002":
+File (little-endian), format "TSAG0003":
   u32 class count, per class: u32 words[20] (the animset's class record, section 0x66CA6C6F), u32 blob size,
       blob bytes (node blob from section 0x73CEE17F)
   u32 clip count, per clip-lookup key referenced by a clip node: u32 key, u32 kind (0 clip, 1 group), then
       clip:  u32 flags, f32 fps, f32 duration, u32 segments (built header 0x9DF23F77 words 2, 3, 4, byte 0x14),
+             u32 frames (built u16 +0x22, runtime clip +0x34), u32 motion frames (motion section 0xE08AA35F
+             u16 +0x44, 0 without one), u32 sync count, sync count x i8 padded to 4 bytes (the motion records'
+             scalar channel, the phase sync track 0x28b9760 / 0x28b9c30 read; only with flags 0x100), then
              u32 event count, per event of a payload type in EVENT_TYPES (in clip order, sorted by time):
              u32 payload type, u32 group, u16 time (clip fraction x 65535), u16 kind, u32 field count,
              field count x {u32 name hash, u32 value} (f32 bits, integer, or the crc32 of a string; the fields
@@ -180,7 +183,18 @@ def clip_header(t, asset_id):
     _, secs = read_dat1_sections(d)
     o, _ = secs[animclip.S_BUILT]
     flags, fps, dur = struct.unpack_from("<Iff", d, o + 8)
-    return flags, fps, dur, d[o + 0x14], clip_events(d, secs)
+    frames, = struct.unpack_from("<H", d, o + 0x22)
+    motion_frames, scalars = 0, b""
+    if animclip.S_MOTION in secs:
+        mo = secs[animclip.S_MOTION][0]
+        packing, tflags, records = struct.unpack_from("<BBH", d, mo)
+        motion_frames, = struct.unpack_from("<H", d, mo + 0x44)
+        if flags & 0x100:
+            assert tflags & 1, "sync flag without a scalar channel"
+            stride, at = (32, 0x14) if packing else (16, 0xF)
+            start = mo + 0x7C + struct.unpack_from("<i", d, mo + 0x3C)[0]
+            scalars = bytes(d[start + i * stride + at] for i in range(records))
+    return flags, fps, dur, d[o + 0x14], frames, motion_frames, scalars, clip_events(d, secs)
 
 
 def group_record(bl, k, e):
@@ -246,15 +260,17 @@ def main():
 
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "wb") as f:
-        f.write(b"TSAG0002")
+        f.write(b"TSAG0003")
         f.write(struct.pack("<I", len(classes)))
         for b, blob in classes.values():
             f.write(struct.pack("<20I", *b))
             f.write(struct.pack("<I", len(blob)))
             f.write(blob)
         f.write(struct.pack("<I", len(headers) + len(groups) + len(subclasses) + len(missing)))
-        for k, (flags, fps, dur, segs, events) in headers.items():
-            f.write(struct.pack("<IIIffII", k, 0, flags, fps, dur, segs, len(events)))
+        for k, (flags, fps, dur, segs, frames, motion_frames, scalars, events) in headers.items():
+            f.write(struct.pack("<IIIffIIII", k, 0, flags, fps, dur, segs, frames, motion_frames, len(scalars)))
+            f.write(scalars + b"\0" * (-len(scalars) % 4))
+            f.write(struct.pack("<I", len(events)))
             for typ, group, time, kind, fields in events:
                 f.write(struct.pack("<IIHHI", typ, group, time, kind, len(fields)))
                 for name, value in fields:
@@ -270,7 +286,7 @@ def main():
             f.write(struct.pack("<II", k, 2))
         for k in sorted(missing):
             f.write(struct.pack("<II", k, 3))
-    print(f"{out}: {len(classes)} classes, {len(headers)} clips ({sum(len(h[4]) for h in headers.values())} events), {len(groups)} groups, {len(subclasses)} sub-classes, {len(missing)} missing")
+    print(f"{out}: {len(classes)} classes, {len(headers)} clips ({sum(len(h[7]) for h in headers.values())} events), {len(groups)} groups, {len(subclasses)} sub-classes, {len(missing)} missing")
 
 
 if __name__ == "__main__":

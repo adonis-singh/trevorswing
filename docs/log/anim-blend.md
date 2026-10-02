@@ -48,8 +48,8 @@ duration with +0x28&0x10), loop length = duration/segments, non-loop length = se
 +0x28&0x40 and unchanged. 1-D blend: input clamped to [lo0, hi_last - 1e-5], the first range containing it and
 the next one if it also contains it, with the engine's A/B swap to keep the previous pair.
 
-Not ported: phase sync to the previous animation (0x28b9c30), nested class nodes (clip kind sub-class). The
-port marks such instances (`syncSkipped`, `subClass`); random choices go through the `Pick` callback (`picked`).
+Not ported: nested class nodes (clip kind sub-class). The port marks such instances (`subClass`); random
+choices go through the `Pick` callback (`picked`). Phase sync (0x28b9c30) is ported since 10-02 18:00 (see there).
 
 Graph +0x54c (the +0x538 record's translation) is this frame's root translation, not a velocity: on
 testset/point_launch (hook wp_root, frames 5051-5054) it is 0.0273, 0.0278, 0.0276, 0.0276 m, the per-frame
@@ -645,3 +645,23 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   Sheet data/scratch/anim-blend/rt140p_224.jpg (scratch sbs_frames.py).
 - Scratch flips.py over the last 30 sessions: one-frame whole-body flips during hosted traversal only here (and
   5 in sbs-20261002-003155, demo30 fall_land 5866-5874); the demo flips at host=gta are the segment teleports.
+
+## 10-02 18:00 phase sync ported (0x28b9c30, row 87)
+
+- .tsag TSAG0003 (anim/graph_data.py): per clip the built frame count (u16 +0x22), the motion frame count (motion
+  u16 +0x44) and the i8 sync track (motion object, flags 0x100: packing 1 stride 32 byte 0x14, packing 0 stride 16
+  byte 0xf, from mo + 0x7c + i32 [mo+0x3c]).
+- Duration pass: each node gets a sync flag byte and a source record. Clip 0x28dc900: a new clip on a clocked
+  instance (not +4 0x200 nosync) syncs to the instance's window +0x3d0; the hit start time goes to node +0x60, the
+  duration to the instance's. Bi-blend 0x28dc2d0: child B syncs to A's record. 1-D 0x28dc4e0: a newly active A syncs
+  to the source (else the window), B to A's record (flag 2: B does not consume the step). Random 0x28dd0a0: a new
+  pick syncs. Index 0x28dd240: a changed index syncs when there is a source. Mirror 0x28dcdf0: source and record
+  with lo, hi negated.
+- Evaluate pass (AnimNode_Dispatch 0x28d75c0, after the phase update): clip records 0x28b8830 at the node's time,
+  blends combine 0x28dd730 (i, j = 0xffff) or copy; Clock copies the root record to +0x3d0.
+- Requests in the test set never pass a sync source (request params +0x20 unset on all hero requests), so Clock has
+  no external sync. syncSkipped is removed.
+- Event queries (fn_3257000) run on instances before their first clock (+0x3e4 = 0 in all 126 of swing_launch and
+  peter_zip_wings), so the window is checked at RootDelta (anim_root): phase and floats exact on all; i, j differ
+  where MSM2 combined two children with equal records and the port copied one (peter_zip_wings 6902, class
+  d79d4d07's 1-D root; not followed up, no consumer reads i, j).
