@@ -1,7 +1,8 @@
-# MSM2's Wwise data and the Vorbis decoder (PENDING row 11 step 2)
+# MSM2's Wwise data and the Vorbis and Opus decoders (PENDING row 11 step 2)
 
 MSM2 runs Wwise 2022.1: soundbank BKHD version 145. Formats follow vgmstream (`src/meta/wwise.c`,
-`src/coding/vorbis_custom_utils_wwise.c`, both from hcs's ww2ogg); vgmstream-cli is built in `~/Games/tools/vgmstream`.
+`src/coding/vorbis_custom_utils_wwise.c`, both from hcs's ww2ogg); the vgmstream-cli built with FFmpeg is in
+`data/tools/vgmstream/build/cli`.
 
 ## Soundbanks and media
 
@@ -11,8 +12,9 @@ MSM2 runs Wwise 2022.1: soundbank BKHD version 145. Formats follow vgmstream (`s
   14 Attenuation, 16/17 Fx, 19/20/22 modulators).
 - A medium in `DATA` is either whole or a prefetch: its RIFF `data` chunk declares more bytes than are present. The
   full stream of a prefetched medium is the asset `0xE000000000000000 | media id` (in `d/wem_a/b/c`).
-- Codecs in the hero banks: `chr_playable_traversal_shared` 409 and `_spiderpete` 143 media, all Wwise Vorbis
-  (fmt 0xFFFF); `chr_playable_foley_shared` 298 Vorbis and 1071 Wwise Opus (fmt 0x3041, not decoded yet).
+- Codecs in the hero banks: the `chr_playable_traversal_` banks are all Wwise Vorbis (fmt 0xFFFF);
+  `chr_playable_foley_shared` has 298 Vorbis and 1071 Wwise Opus (fmt 0x3041) media; footsteps
+  (`chr_playable_vanity_foot_*`) are Opus.
 
 ## Wwise Vorbis (fmt 0xFFFF, 0x30 bytes of extradata)
 
@@ -27,9 +29,33 @@ MSM2 runs Wwise 2022.1: soundbank BKHD version 145. Formats follow vgmstream (`s
   With one mode (the 6-12 kHz media, short and long blocks both 512) every packet still starts with a 0 mode bit,
   while Vorbis I codes ilog(modes - 1) = 0 bits. vgmstream keeps the bit and its libvorbis decode matches ours with the
   bit dropped. With the bit kept, stb_vorbis and ffmpeg both decode silence and ffmpeg reports overreads.
-- `msm2::wwise::DecodeWem` (`port/wwise/vorbis.cpp`) rebuilds the id, comment and setup headers and every audio packet,
-  writes them one per Ogg page with exact granule positions (the last page at the header's sample count), and
-  decodes with stb_vorbis (`port/third_party/stb_vorbis.c`, v1.22, public domain).
+- `msm2::wwise::DecodeWem` (`port/wwise/wem.cpp`) reads the RIFF chunks and picks the codec by fmt tag. The Vorbis
+  path (`vorbis.cpp`) rebuilds the id, comment and setup headers and every audio packet, writes them one per Ogg page
+  with exact granule positions (the last page at the header's sample count), and decodes with stb_vorbis
+  (`port/third_party/stb_vorbis.c`, v1.22, public domain).
+
+## Wwise Opus (fmt 0x3041)
+
+- fmt chunk: u16 0x3041, u16 channels, u32 rate (48000); u32 samples at 0x18, u32 packet count at 0x1c, u16 pre-skip
+  at 0x20, u8 version (1) at 0x22, u8 channel mapping at 0x23 (0: mono or stereo; the hero media are all 0). The `seek`
+  chunk holds a u16 size per packet; `data` holds the raw Opus packets back to back.
+- MSM2 decodes them with its own libopus 1.2.1 (the `opus_strerror` table at file offset 0x8c0b7c0, "libopus 1.2.1"
+  at 0x8c0b870, next to the Vorbis codebooks). Wwise's Opus source creates a multistream decoder
+  (`opus_multistream_decoder_create` 0x4d206b0, called at 0x4d1db3f with 48000, channels, streams, coupled, mapping)
+  and decodes with `opus_multistream_decode_float` 0x4d20240 (called at 0x4d1c03a); 4028 (`OPUS_RESET_STATE`) at
+  0x4d1db0c reuses a decoder. Other entry points: `opus_multistream_decoder_get_size` 0x4d20b10, `_init` 0x4d20b80,
+  `opus_decoder_get_size` 0x4d23390, `opus_decoder_init` 0x4d233e0, `opus_decoder_create` 0x4d22ea0 (no callers),
+  `opus_decode_native` 0x4d21e50, `opus_decoder_ctl` 0x4d230c0.
+- MSM2's build has `ENABLE_UPDATE_DRAFT` (the RFC 8251 decoder changes, off by default in 1.2.1's configure and
+  win32 config): without it, hybrid packets decode with the old folding at band start+1 and differ by up to 0.4 of
+  full scale at 8-16 kHz for one or two packets.
+- `port/third_party/opus` is libopus 1.2.1's decoder subset (BSD, `COPYING`), built with OPUS_BUILD, USE_ALLOCA,
+  HAVE_LRINT(F) and ENABLE_UPDATE_DRAFT, no RTCD and no SIMD. Its only x86 intrinsic in this build is
+  `float_cast.h`'s `float2int` under `__GNUC__ && __SSE__` (cvtss2si, the same rounding as `lrintf`, which other
+  targets use). `DecodeOpus` (`port/wwise/opus.cpp`) decodes every packet, drops the pre-skip and keeps the header's
+  sample count, as vgmstream does.
+- FFmpeg's Opus decoder (which vgmstream uses) is not libopus: it differs from libopus by up to 0.8 of full scale on
+  transients, so it is a reference only for channels, rate and length.
 
 ## Bank reader
 
@@ -51,7 +77,11 @@ at its section size (383,000 objects; 87,526 events, the same count as a Python 
 writes 13 hero banks with one line of fields per object from wwiser's XML dump (prop values as the raw u32 at wwiser's
 offsets) to `data/audio/wwiser`. The test prints the same fields from its structs: 28,005 objects, 0 lines differ.
 
-`tests/wwise/vgmstream_refs.py` writes every Vorbis medium of the three hero banks above, whole, with vgmstream-cli's
-`-i` decode (loops ignored) to `data/audio/vgmstream`. `wwise_vorbis_test` decodes each and compares: 777 media,
-70,348,128 samples, same channels, rate and length, every 16-bit sample within 1 of vgmstream (stb_vorbis and
-libvorbis round floats differently).
+`tests/wwise/vgmstream_refs.py` writes every Vorbis and Opus medium of the hero traversal (shared, spiderpete,
+spidermiles), foley and footstep (spih, spim_classic) banks, whole, with vgmstream-cli's `-i` decode (loops ignored)
+to `data/audio/vgmstream` (7,842 media, 540 MB). `wwise_wem_test` decodes each: same channels, rate and length as
+vgmstream, and every 16-bit sample within 1 of vgmstream for Vorbis (830 media, 74,286,533 samples; stb_vorbis and
+libvorbis round floats differently) and within 4 of the exe's own libopus for Opus (7,012 media, 174,235,875 samples;
+6,920 within 1). The exe runs in the test process through `swingoracle`, with memset/memcpy/memmove bound and a TEB
+at gs whose stack limit is 0 for `__chkstk`; the remaining difference is the exe's SSE comb filter and inner products
+(RTCD), which sum in another order than the C ones.

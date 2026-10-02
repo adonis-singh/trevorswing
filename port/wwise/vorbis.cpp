@@ -1,8 +1,6 @@
 // Wwise Vorbis (v62+) to PCM: the packed setup and the modified audio packets are rebuilt into standard Vorbis
 // packets (vgmstream's vorbis_custom_utils_wwise.c, from ww2ogg), wrapped in an in-memory Ogg stream with exact
 // granule positions, and decoded by stb_vorbis.
-#include "msm2/wwise.h"
-
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -13,6 +11,7 @@
 #define STB_VORBIS_NO_STDIO
 #define STB_VORBIS_NO_PUSHDATA_API
 #include "../third_party/stb_vorbis.c"
+#include "wem.h"
 
 namespace msm2::wwise {
 
@@ -281,26 +280,12 @@ std::span<const uint8_t> Codebooks::Get(uint32_t id) const {
   return {table_[id], table_[id + 1]};
 }
 
-// RIFF chunks "fmt " {u16 0xFFFF, u16 channels, u32 rate, ..., u16 0x30 at 0x10; at 0x18 u32 samples, at 0x28 u32 setup
-// offset in data, u32 first audio packet offset in data, at 0x40 u8 short and long blocksize exponents} and "data"
-// (the setup and the audio packets, each after a u16 size).
-Pcm DecodeWem(std::span<const uint8_t> wem, const Codebooks& books) {
-  if (wem.size() < 12 || std::memcmp(wem.data(), "RIFF", 4) || std::memcmp(wem.data() + 8, "WAVE", 4))
-    Fail("not a RIFF WAVE");
-  std::span<const uint8_t> fmt, data;
-  for (size_t at = 12; at + 8 <= wem.size();) {
-    const uint32_t size = Get<uint32_t>(&wem[at + 4]);
-    if (size > wem.size() - at - 8) {
-      if (!std::memcmp(&wem[at], "data", 4)) Fail("prefetch wem: its data chunk is cut short");
-      Fail("RIFF chunk past the end");
-    }
-    if (!std::memcmp(&wem[at], "fmt ", 4)) fmt = wem.subspan(at + 8, size);
-    if (!std::memcmp(&wem[at], "data", 4)) data = wem.subspan(at + 8, size);
-    at += 8 + size + (size & 1);
-  }
-  if (fmt.size() != 0x42 || Get<uint16_t>(fmt.data()) != 0xFFFF || Get<uint16_t>(&fmt[0x10]) != 0x30)
-    Fail("not Wwise Vorbis with fmt extradata");
-  if (data.empty()) Fail("no data chunk");
+// fmt {u16 0xFFFF, u16 channels, u32 rate, ..., u16 0x30 at 0x10; at 0x18 u32 samples, at 0x28 u32 setup offset in
+// data, u32 first audio packet offset in data, at 0x40 u8 short and long blocksize exponents}; data: the setup and the
+// audio packets, each after a u16 size.
+Pcm DecodeVorbis(const WemChunks& c, const Codebooks& books) {
+  const auto fmt = c.fmt, data = c.data;
+  if (fmt.size() != 0x42 || Get<uint16_t>(&fmt[0x10]) != 0x30) Fail("not Wwise Vorbis with fmt extradata");
   const uint32_t channels = Get<uint16_t>(&fmt[2]), rate = Get<uint32_t>(&fmt[4]);
   const uint32_t samples = Get<uint32_t>(&fmt[0x18]);
   const uint32_t setupAt = Get<uint32_t>(&fmt[0x28]), audioAt = Get<uint32_t>(&fmt[0x2c]);

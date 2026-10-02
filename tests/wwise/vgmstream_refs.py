@@ -1,6 +1,7 @@
-"""Writes the reference set for wwise_vorbis_test: every Wwise Vorbis (fmt 0xFFFF) medium of the traversal and hero
-foley soundbanks, whole (the streamed asset
-0xE000000000000000 | media id when the bank holds only a prefetch, else the bank's copy), and vgmstream-cli's decode.
+"""Writes the reference set for wwise_wem_test: every Wwise Vorbis (fmt 0xFFFF) and Wwise Opus (0x3041) medium of the
+hero traversal, foley and footstep soundbanks, whole (the streamed asset
+0xE000000000000000 | media id when the bank holds only a prefetch, else the bank's copy), and the decode of a
+vgmstream-cli built with FFmpeg (its Opus decoder).
 data/venv/bin/python tests/wwise/vgmstream_refs.py  ->  data/audio/vgmstream/<media id>.wem, .wav"""
 import struct
 import subprocess
@@ -11,8 +12,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "assets"))
 from msm2lib.core import extract_by_name, toc  # noqa: E402
 
-BANKS = ["chr_playable_traversal_shared", "chr_playable_traversal_spiderpete", "chr_playable_foley_shared"]
-VGMSTREAM = Path.home() / "Games/tools/vgmstream/build/cli/vgmstream-cli"
+BANKS = ["chr_playable_traversal_shared", "chr_playable_traversal_spiderpete", "chr_playable_traversal_spidermiles",
+         "chr_playable_foley_shared", "chr_playable_vanity_foot_spih", "chr_playable_vanity_foot_spim_classic"]
+VGMSTREAM = ROOT / "data/tools/vgmstream/build/cli/vgmstream-cli"
 OUT = ROOT / "data/audio/vgmstream"
 
 
@@ -33,7 +35,7 @@ t = toc()
 media = {}
 for b in BANKS:
     media.update(bank_media(b))
-media = {i: e for i, e in media.items() if struct.unpack_from("<H", e, 0x14)[0] == 0xFFFF}
+media = {i: e for i, e in media.items() if struct.unpack_from("<H", e, 0x14)[0] in (0xFFFF, 0x3041)}
 streamed = 0
 for mid, embedded in sorted(media.items()):
     entry = t.find(0xE000000000000000 | mid)

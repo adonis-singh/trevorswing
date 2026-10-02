@@ -1,7 +1,8 @@
-# msm2::wwise against vgmstream-cli and the MSM2 install (needs the game files and the set from vgmstream_refs.py).
-add_executable(wwise_vorbis_test wwise_vorbis_test.cpp)
-target_link_libraries(wwise_vorbis_test PRIVATE msm2port)
-add_test(NAME wwise_vorbis_test COMMAND wwise_vorbis_test ${CMAKE_SOURCE_DIR}/data/audio/vgmstream)
+# msm2::wwise against vgmstream-cli, wwiser and Spider-Man2.exe's libopus (needs the game files and the sets from
+# vgmstream_refs.py and wwiser_refs.py).
+add_executable(wwise_wem_test wwise_wem_test.cpp)
+target_link_libraries(wwise_wem_test PRIVATE swingoracle)
+add_test(NAME wwise_wem_test COMMAND wwise_wem_test ${CMAKE_SOURCE_DIR}/data/audio/vgmstream)
 
 add_executable(wwise_bank_test wwise_bank_test.cpp)
 target_link_libraries(wwise_bank_test PRIVATE msm2port)

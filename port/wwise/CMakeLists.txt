@@ -1,4 +1,8 @@
-set(STB_VORBIS ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/stb_vorbis.c)
-target_sources(msm2port PRIVATE bank.cpp vorbis.cpp ${STB_VORBIS})
-set_source_files_properties(${STB_VORBIS} TARGET_DIRECTORY msm2port PROPERTIES
+set(TP ${CMAKE_CURRENT_SOURCE_DIR}/../third_party)
+file(GLOB OPUS_SOURCES CONFIGURE_DEPENDS ${TP}/opus/celt/*.c ${TP}/opus/silk/*.c ${TP}/opus/src/*.c)
+target_sources(msm2port PRIVATE bank.cpp opus.cpp vorbis.cpp wem.cpp ${TP}/stb_vorbis.c ${OPUS_SOURCES})
+set_source_files_properties(${TP}/stb_vorbis.c TARGET_DIRECTORY msm2port PROPERTIES
   COMPILE_DEFINITIONS "STB_VORBIS_NO_STDIO;STB_VORBIS_NO_PUSHDATA_API" COMPILE_OPTIONS "-w")
+set_source_files_properties(${OPUS_SOURCES} TARGET_DIRECTORY msm2port PROPERTIES
+  COMPILE_DEFINITIONS "OPUS_BUILD;USE_ALLOCA;HAVE_LRINTF;HAVE_LRINT;ENABLE_UPDATE_DRAFT" COMPILE_OPTIONS "-w"
+  INCLUDE_DIRECTORIES "${TP}/opus/include;${TP}/opus/celt;${TP}/opus/silk")
