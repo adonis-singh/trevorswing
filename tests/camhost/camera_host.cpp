@@ -505,7 +505,8 @@ int main(int argc, char** argv) {
       auto v = camtest::calls_if(rec, a);
       return v.empty() ? camtest::calls_if(rec, b) : v;
     };
-    auto inow = api("cam_api_inputnow", "cmapi_105f7f0"), fen = api("cam_api_enable", "cmapi_1060870");
+    auto inow = api("cam_api_inputnow", "cmapi_105f7f0"), fen = api("cam_api_enable", "cmapi_1060870"),
+         iclr = api("cam_api_inputclear", "cmapi_1061950");
     auto ctb = camtest::calls_if(rec, "ctb_update");
     auto resets = camtest::calls_if(rec, "cam_api_reset"), enters = camtest::calls_if(rec, "fn_105ea30");
     // Camera effects (fx_* hooks): the host applies / removes them in the recorded order.
@@ -602,7 +603,7 @@ int main(int argc, char** argv) {
         if (c.pre_regs().rcx == cam_blender) ctb_cam.push_back(c);
     for (auto* v : {&upd, &fa, &fb, &turn, &ctb_cam, &cu.calls, &enters, &resets, &fx_ra, &fx_pa, &fx_rr, &fx_pr, &ovr_ctx})
       for (auto& c : *v) seq.push_back({camtest::pre_index(rec, c), &c});
-    for (auto* v : {&inow, &fen})
+    for (auto* v : {&inow, &fen, &iclr})
       for (auto& c : *v)
         if (!in_upd.of(rec, c)) seq.push_back({camtest::pre_index(rec, c), &c});
     std::sort(seq.begin(), seq.end());
@@ -768,6 +769,10 @@ int main(int argc, char** argv) {
       if (gta && hn != "fc_update") (hosted ? n_hosted : n_off)++;
       if (hn == "swing_camturn") {
         host.followerRoll(c.pre_regs().xmm_f(1), c.pre_regs().xmm_f(2));
+        continue;
+      }
+      if (hn == "cam_api_inputclear" || hn == "cmapi_1061950") {
+        host.followerInputClear();
         continue;
       }
       if (hn == "cam_api_inputnow" || hn == "cmapi_105f7f0" || hn == "cam_api_enable" || hn == "cmapi_1060870") {
