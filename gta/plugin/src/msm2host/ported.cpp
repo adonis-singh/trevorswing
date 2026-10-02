@@ -480,6 +480,7 @@ public:
         o.camera = cam_;
         o.cameraFov = verticalFov(fov_);
         o.state = stateName();
+        o.freeFall = freeFall();
         float arc = move_ == Move::Swing ? d().arc : 0.0f;
         o.anim = {move_, std::fmin(1.0f, std::fmax(0.0f, arc / 180.0f)), p().hand == 1, kickStart_, landSoon()};
         return o;
@@ -2050,6 +2051,20 @@ private:
             case Move::WallCrawl: return "wall_crawl";
             case Move::SwingKick: return "swing_kick";
             default: return "?";
+        }
+    }
+
+    bool freeFall() const {
+        if (air_.diving() || air_.tricking()) return true;
+        if (air_.windup() || air_.overLedge()) return false;
+        switch (move_) {
+            case Move::Jump:
+            case Move::Fall:
+            case Move::SwingRelease:
+            case Move::SwingJump:
+            case Move::LaunchAir: return true;
+            case Move::WallRun: return wallRun_->jumping();
+            default: return false;
         }
     }
 

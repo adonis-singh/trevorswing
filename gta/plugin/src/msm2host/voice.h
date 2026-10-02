@@ -26,7 +26,7 @@ namespace msm2host {
 struct VoiceFrame {
     float z, vz;          // GTA space, metres and m/s
     float heightAbove;    // root above the ground (GET_ENTITY_HEIGHT_ABOVE_GROUND)
-    bool airborne;
+    bool falling;         // GTA mode: in the air; traversal: Output::freeFall until it lands
     bool line;            // on a web line
     bool landed;          // this frame ends the fall on the ground
     bool traversal;       // the traversal drives Trevor

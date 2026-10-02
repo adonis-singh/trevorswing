@@ -76,6 +76,7 @@ struct Output {
     bool line;       // a web line is attached; lineAnchor is its world end
     Vec3 lineAnchor;
     const char* state;  // name of the active traversal state (logging)
+    bool freeFall;      // a jump/fall-family state, held by no line, wall or wings: GTA's fall task for the voice
     AnimState anim;
 };
 

@@ -44,18 +44,18 @@ void Voice::blockPain(int ped, bool block) {
 }
 
 void Voice::frame(int ped, const VoiceFrame& f) {
-    if (f.line && !onLine_ && f.traversal) {
-        if (fired_) {
-            AUDIO::STOP_CURRENT_PLAYING_SPEECH(ped);
-            ++stops;
-            last_ = "stop_attach";
-        }
-        blockPain(ped, true);
-    }
+    if (f.line && !onLine_ && f.traversal) blockPain(ped, true);
     onLine_ = f.line;
     if (f.landed && f.traversal && startZ_ - f.z >= kGruntDrop) gruntIn_ = kGruntFrames;
-    bool fall = f.airborne && !f.line;
+    bool fall = f.falling && !f.line;
     if (!fall) {
+        // GTA's speech watcher stops a scream on the first frame the ped no longer free-falls (web attach, landing,
+        // wall, wings); GTA's own screams (GTA mode) are left to it.
+        if (fired_ && f.traversal) {
+            AUDIO::STOP_CURRENT_PLAYING_SPEECH(ped);
+            ++stops;
+            last_ = "stop_fall_end";
+        }
         fallFrames_ = -1;
         fired_ = false;
         startZ_ = f.z;
