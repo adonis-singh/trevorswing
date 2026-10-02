@@ -155,9 +155,10 @@ public:
     enum class State { None, Enter, Idle, Move, ToJump, ToFall, ToStand, ToWallRun, FromWallRun, Corner, Grasp };
 
     // hunter and probeWorld are the hero's (HostWallRun's): the crawl never resets or frames the hunter. mover is the
-    // hero's: while the crawl is active its actor is the hero's pose and the crawl runs its frames.
+    // hero's: while the crawl is active its actor is the hero's pose and the crawl runs its frames. rng: the engine
+    // RNG state (.data 0xc149df8, Xorshift128 0x307ec20) the host's other ports draw from.
     HostWallCrawl(const std::string& tuningPath, World& world, SwingAnim& anim, HostWallHunter& hunter,
-                  WallProbeWorld& probeWorld, HostMover& mover);
+                  WallProbeWorld& probeWorld, HostMover& mover, uint32_t (&rng)[4]);
     ~HostWallCrawl();
     // Mode entry: no crawl, the mover out of crawl mode.
     void reset();

@@ -218,7 +218,7 @@ struct Core {
     bool clipProbe = false;
     std::unordered_map<uint32_t, const ag::Instance*> probes;  // AnimHandle
 
-    uint32_t rng = 0x2545f491;
+    uint32_t (&rng)[4];
 
     const WallCrawlFrame* f = nullptr;
     WallCrawlHost* h = nullptr;
@@ -229,8 +229,9 @@ struct Core {
     HostCamera& cam() const { return *f->heroCamera; }
     msm2::camera::CameraTargetBlender& blender() const { return f->heroCamera->blender(); }
 
-    Core(const std::string& path, World& w, SwingAnim& a, HostWallHunter& hu, WallProbeWorld& p, HostMover& m)
-        : t(loadWallCrawlTuning(path)), world(w), anim(a), graph(a.heroGraph()), hunter(hu), pw(p), hm(m) {}
+    Core(const std::string& path, World& w, SwingAnim& a, HostWallHunter& hu, WallProbeWorld& p, HostMover& m,
+         uint32_t (&r)[4])
+        : t(loadWallCrawlTuning(path)), world(w), anim(a), graph(a.heroGraph()), hunter(hu), pw(p), hm(m), rng(r) {}
 
     msm2::state::TransitionManager& tm() { return *f->tm; }
     float timeInState() const { return float(f->now - enterTime); }
@@ -937,12 +938,7 @@ struct MoveW final : wc::MoveWorld {
     bool TrackerReady() override { return false; }  // 0xf310a0 false 20/20 (dev/wallcrawl-4)
     void TrackerSteer(Vec3*, float*, float, const Vec3&, float) override {}  // 0xf31670 unchanged 5537/5537
     Mat4 CameraXform() override { return m.f->camera; }
-    uint32_t Random() override {  // STAND-IN: 0x307ec20, here a xorshift32
-        m.rng ^= m.rng << 13;
-        m.rng ^= m.rng >> 17;
-        m.rng ^= m.rng << 5;
-        return m.rng;
-    }
+    uint32_t Random() override { return msm2::state::Xorshift128(m.rng); }
     bool AnimLayer(uint32_t hash) override { return m.findAnim(hash) != nullptr; }
     bool PhaseClip(uint32_t* hash, Vec3* f3d0) override {
         const ag::Instance* c = m.controller();
@@ -1960,8 +1956,8 @@ struct HostWallCrawl::Impl : Core {
 };
 
 HostWallCrawl::HostWallCrawl(const std::string& tuningPath, World& world, SwingAnim& anim, HostWallHunter& hunter,
-                             WallProbeWorld& probeWorld, HostMover& mover)
-    : m_(std::make_unique<Impl>(tuningPath, world, anim, hunter, probeWorld, mover)) {
+                             WallProbeWorld& probeWorld, HostMover& mover, uint32_t (&rng)[4])
+    : m_(std::make_unique<Impl>(tuningPath, world, anim, hunter, probeWorld, mover, rng)) {
     m_->enterW.sw = &m_->sharedW;
 }
 HostWallCrawl::~HostWallCrawl() = default;

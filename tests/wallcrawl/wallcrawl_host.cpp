@@ -526,7 +526,7 @@ int main(int argc, char** argv) {
   mover.world = &boxes;
   mover.mover = &moverState;
   mover.surfaces = &surfaces;
-  HostWallCrawl wc(argv[1], boxes, anim, hunter, pw, mover);
+  HostWallCrawl wc(argv[1], boxes, anim, hunter, pw, mover, rng);
   double inputNow = input.startTime();
 
   Host h;
