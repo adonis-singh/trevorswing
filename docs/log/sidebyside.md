@@ -21,6 +21,10 @@
   does not have. Config key `seed_takeoff` sends `swing_enter_jump <row> <hex>` (Peter's recorded Jump OnEnter
   FallData, 0xb0 bytes, dir turned onto the GTA heading); the plugin command is swing-host's. READY posts using it must
   say the shown segment starts at the takeoff with MSM2's recorded request.
+- Perched start (`start_perch`, `perch_takeoff_deg`): Trevor is put on a GTA point perch (`swing_enter_perch 0`) and
+  takes off by the pad, no seed. LS point perch tangents are +x, so sbs_spot tries tangent + MSM2's takeoff angle from
+  the hero's forward (72.9 for rt140, answer_diff JumpEnter +0x34) and Trevor faces heading - that angle.
+  `sbs/peter_fall_rt140_perch.json` replaces rt140's seed once its takeoff root snap is fixed.
 - MSM2 caches (data/scratch/sidebyside, keyed by session.json hash): export, `_cam.csv` + `_takeoff.txt` + `_dt.csv`
   (one `sbs_host.py msm2rec` load).
 - Time base: MSM2 recordings run at 35-55 fps (rt140 rows 93-189: 26 ms/row), GTA at 60. Every pad sbs plays carries
@@ -433,3 +437,15 @@
   spot 3.6). 123246: beam_idle 0 (ledgeperch_idle), jump 93, fall 116, swing 141, release 322, land 451; camera
   yaw within 10 deg on all rows (10.6 vs 10.7 at the takeoff); takeoff direction 174 vs 166.9, steered to 166.9 by 100.
 - answer_diff on build-head 45559e0f failed until clips.tsc was re-imported (12:11; 00aed76a changed the Clip size).
+
+## 2026-10-02 13:55 — perched takeoff at Peter's angle (sbs-20261002-133135, 133352, 135227)
+
+- 133135 (spot 100.44,-702.54 h162.9 from the tangent search): JumpEnter dir 72.99 deg from forward vs MSM2 72.91;
+  sbs_diff before 141 only cam_dist (4.99 vs 4.43 from row 0). Checks fail: root yaw 73.0 deg in one frame at 92,
+  beam_idle facing the tangent (89.9) -> jump at 162.9 (ledgeperch_leap_toair). Asked abilities / anim-blend how
+  MSM2 turns the hero there; the MSM2 export has no facing column.
+- 133352 (main 150f464c): rt140 seeded passes the checks (root 23 deg), the 109 Jump->Fall is gone (state first at
+  305), before 141 only cam_dist (3.77 vs 4.47 from 93). The perch run after it attached another line at 141 (rope
+  differs run to run: 42.1, 49.8 vs MSM2 47.9; same pose to 140), hit a wall at 151, handed back and died in tse
+  'air: no snapshot for jump type 9' (launch-port claimed it); zips never ran.
+- 135227 (perch alone, bfaa8797): swing 141 to release 322 and lands; capture dropped 30 frames, no mp4.
