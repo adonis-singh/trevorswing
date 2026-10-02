@@ -488,3 +488,13 @@ in a clip node's group entry or a tag binding (Graph::HasTag; VaultVariants in m
 0xb687045a 1, walk 0x51afbda8 0. A 174-start rail sweep (before this) entered SprintMount 3 times, never ToVault.
 state_ledge_vault_oracle read its case count from argv[1], which ctest fills with the recordings path, so it ran
 0 cases and failed; it now reads argv[3]: 3,200,000 checks, 0 mismatches.
+
+## 10-02 16:20 jump-down mount, vault search
+TransitionJumpDownFromLedge returns true when its env.Mount (mount_.freeRunLaunch) takes a SprintMount: no drop
+request is made, so downNext_ stayed None and downEnter threw 'ledge drop entry without a request' (swing-port's
+swing_launch repro, from a pivot dismount's jumpDown). jumpDownFromLedge now records DownNext::Mount and downEnter
+enters the SprintMount. The repro with the old 1 row/frame pad: pivot_dismount 130-133, sprint_mount 134, no abort.
+Vault search in tse_game: a 194-start sweep over prop ledges (PerchType 0) within 120 m of the start entered
+SprintMount 10 times and never ToVault. The step-up vault needs land[3] (the forward ray clear over 7 m and the land
+sweeps 0.5-1.5 m below the top) and land[0] cleared (a drop over 0.33 m within 1.6 m): rooftop HVAC units are too
+deep and the street props start in a fall.

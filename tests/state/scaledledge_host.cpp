@@ -3,7 +3,10 @@
 //    hero graph (GraphSwingAnim(data/anim/graph)): the clip exists, its length, the five config events (0x430d2232,
 //    0x4ca735f3, 0x3425fd39, 0x2bb08463, 0xafea2dde: event time, -1 without), the sync bone 0xbc899af4 at the
 //    sample times (translation) and the whole root translation 0x28cbd40. Checked for the TransitionLedgeGrab
-//    clips the host serves; the other requesters' clips (free-run mount 0x8c, SprintMount 0xa0) are printed.
+//    clips the host serves; the other requesters' clips (free-run mount 0x8c, SprintMount 0xa0) are printed. Their
+//    vault clips blend on Vault_Distance 0x76830dab, which SprintMount sets after these reads and which stays on the
+//    graph: the recorded SetVars (sprint_mount.spec smp_var, smd_var) are replayed in record order, 0 at each session
+//    start.
 // 2. Runs: every 97th LS LedgePath (data/gta/ledgepaths/gta_ledgepaths.tslp) at t = 0.5, both flags, the hero
 //    0.5 m out along the ledge normal facing the wall, at the height difference each TransitionLedgeGrab clip is
 //    picked for, the request built by LedgeGrabRequestData with the tuning snapshot's type id. Frames at 30 Hz:
@@ -49,6 +52,7 @@ namespace {
 
 constexpr uint32_t kSyncBone = 0xbc899af4;
 constexpr uint32_t kSampleEvent = 0x2bb08463;  // SyncedAnimConnectEvent
+constexpr uint32_t kVaultDistance = 0x76830dab;
 
 float len(Vec3 a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }
 Vec3 sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
@@ -246,11 +250,22 @@ int main(int argc, char** argv) {
   ClipReads served, other;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
-    std::set<std::string> keep = {"sal_penter", "sal_pclip"};
+    std::set<std::string> keep = {"sal_penter", "sal_pclip", "smp_var", "smd_var"};
     for (auto& [id, h] : rec.hooks)
       if (h.name.starts_with("sal_proc_")) keep.insert(h.name);
     st::Tree tree(rec, keep);
-    for (const st::Node* on : tree.calls("sal_penter")) clipReads(*on, anim, served, other);
+    std::vector<const st::Node*> seq = tree.calls("sal_penter");
+    for (const char* var : {"smp_var", "smd_var"})
+      for (const st::Node* v : tree.calls(var))
+        if (uint32_t(v->pre_regs().rdx) == kVaultDistance) seq.push_back(v);
+    std::sort(seq.begin(), seq.end());  // Tree::nodes is in record order
+    anim.heroGraph().SetVar(kVaultDistance, 0.0f);
+    for (const st::Node* n : seq) {
+      if (n->name() != "sal_penter")
+        anim.heroGraph().SetVar(kVaultDistance, n->pre_regs().xmm_f(2));
+      else
+        clipReads(*n, anim, served, other);
+    }
     anim.heroGraph().Advance(0.0f);
   }
   served.print("TransitionLedgeGrab clips");
