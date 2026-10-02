@@ -26,7 +26,8 @@ heading after which that turn leaves the camera as far from the spot heading as 
 path at that row (msm2_cam_off; a standing jump's direction is the snapped stick, not the stick). GTA turns its
 camera by rate x frame time, so the turn differs with the frame rate (sbs-20261002-091544: 121 deg in the run, 160
 in the dry run, Trevor jumped 39 deg off): the plugin also sets that yaw CAMERA_SET_ROWS rows before the first stick
-row (padscript_camera), and the run fails if the camera is more than 1 deg off at the hand-over. Until the traversal
+row (padscript_camera), with MSM2's camera pitch there (the traversal's camera starts from GTA's), and the run fails
+if the camera yaw or pitch is more than 1 deg off at the hand-over. Until the traversal
 takes over (the host's ground jump or RT), GTA moves Trevor, a different distance than the MSM2 hero moves; so the
 rows before the first RT row are played once from the spot, and Trevor then starts the difference at the hand-over
 frame (the first frame the host state is not "gta", else the RT row) further along the heading (on GTA's collision
@@ -267,10 +268,11 @@ def run(cfg_path: Path) -> None:
     if any(int(r[5]) or int(r[6]) for r in rows[cam_row:first]):
         raise RuntimeError(f"right stick in rows {cam_row}-{first - 1}, where the camera is set")
     cam_yaw_want = (s["heading"] + cam_off + 540) % 360 - 180
+    cam_pitch_want = msm2_cam_pitch(cfg, cam_row)
     lead_pad = sdir / f"lead_{name}.pad"
     write_pad(rows[:rt], dts, lead_pad)
     pos = gtactl.out_size()
-    send(f"padscript_camera {cam_row} {cam_yaw_want}")
+    send(f"padscript_camera {cam_row} {cam_yaw_want} {cam_pitch_want}")
     send(f"log sbs_{name}_lead")
     send(f"padscript {lead_pad}", rt / 30 + 60)
     frames(5)
@@ -297,7 +299,7 @@ def run(cfg_path: Path) -> None:
     frames(30)
     if seed:
         send(f"swing_enter_jump {seed[0]} {seed[1]}")
-    send(f"padscript_camera {cam_row} {cam_yaw_want}")
+    send(f"padscript_camera {cam_row} {cam_yaw_want} {cam_pitch_want}")
     pos = gtactl.out_size()
     crash = None
     try:
@@ -315,12 +317,13 @@ def run(cfg_path: Path) -> None:
         shutil.copy2(f, sdir / f.name)
     before_hand = next(r for r in csv.DictReader(open(sdir / log.name)) if int(r["frame"]) == int(start["frame"]) + hand - 1)
     cam_err = (float(before_hand["cam_rz"]) - cam_yaw_want + 540) % 360 - 180
+    pitch_err = float(before_hand["cam_rx"]) - cam_pitch_want
     core = ROOT / "gta/plugin/build/TrevorSwingCore.dll"
     plugin = {"core_sha1": hashlib.sha1(core.read_bytes()).hexdigest()[:12],
               "core_built": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(core.stat().st_mtime))}
     meta = {"config": str(cfg_path), **cfg, "plugin": plugin, "start": s, "handover_row": hand, "takeoff_seed_row": seed and seed[0], "msm2_travel_m": msm2_m,
             "gta_travel_m": gta_m, "turn_rows": first, "camera_turn_deg": turn, "msm2_camera_off_deg": cam_off,
-            "camera_relative_heading": cam_rel, "camera_set_row": cam_row, "camera_yaw_error": cam_err, "padscript_start": {k: int(v) for k, v in start.items()},
+            "camera_relative_heading": cam_rel, "camera_set_row": cam_row, "camera_yaw_error": cam_err, "camera_pitch_error": pitch_err, "padscript_start": {k: int(v) for k, v in start.items()},
             "clocks_mono_raw_ns": clocks}
     if crash:
         # the game died during the script: the rows logged up to then still render
@@ -332,8 +335,9 @@ def run(cfg_path: Path) -> None:
              "host": parse(send("swing"))}
     (sdir / f"sbs_{name}.json").write_text(json.dumps(meta, indent=1))
     print(json.dumps(meta, indent=1))
-    if abs(cam_err) > 1:
-        raise RuntimeError(f"camera yaw {cam_err:.2f} deg off at the hand-over (padscript_camera row {cam_row})")
+    if abs(cam_err) > 1 or abs(pitch_err) > 1:
+        raise RuntimeError(f"camera yaw {cam_err:.2f}, pitch {pitch_err:.2f} deg off at the hand-over (padscript_camera "
+                           f"row {cam_row})")
 
 
 # ---------------------------------------------------------------- render
@@ -410,7 +414,7 @@ def msm2_rec(sdir: Path) -> tuple[Path, Path, Path]:
 def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path) -> None:
     """camf, per recording frame: distance from MSM2's camera eye (mover_frame_b post 'cam' row 3 on the hero's
     FollowCameraMover) to the pitch_pivot joint the camera follows (fc_pivot_m pre 'm' row 3), camera.spec, and the
-    camera's yaw (degrees, atan2 in (x, z) of the same matrix's row 2, its forward).
+    camera's yaw (degrees, atan2 in (x, z) of the same matrix's row 2, its forward) and pitch (degrees up).
     takeoff: script frame and hex of the first HeroStateJumpLocal_OnEnter request (pre 'data', the FallData the
     Jump enters with, state-machine.spec) at or after script frame 0.
     dtf, per script frame from 0: the game's frame time (the recording's per-frame dt, seconds)."""
@@ -435,10 +439,11 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path) -> None:
         elif c.seq in follow:
             eye[c.frame] = m4(dumps[(1, "cam")].data)
     with open(camf, "w") as f:
-        f.write("frame,dist,yaw\n")
+        f.write("frame,dist,yaw,pitch\n")
         for fr in sorted(eye.keys() & piv.keys()):
             m = eye[fr]
-            f.write(f"{fr},{np.linalg.norm(m[3, :3] - piv[fr]):.4f},{math.degrees(math.atan2(m[2, 2], m[2, 0])):.3f}\n")
+            f.write(f"{fr},{np.linalg.norm(m[3, :3] - piv[fr]):.4f},{math.degrees(math.atan2(m[2, 2], m[2, 0])):.3f},"
+                    f"{math.degrees(math.asin(m[2, 1] / np.linalg.norm(m[2, :3]))):.3f}\n")
     if jump is None:
         raise RuntimeError(f"{sdir}: no HeroStateJumpLocal_OnEnter after script frame 0")
     takeoff.write_text(f"{jump[0]}\n{jump[1].hex()}\n")
@@ -465,6 +470,13 @@ def msm2_cam_off(cfg: dict, s: int) -> float:
     s0 = msm2_export(sdir)[1]
     yaw = {int(r["frame"]): float(r["yaw"]) for r in csv.DictReader(open(msm2_rec(sdir)[0]))}
     return (math.degrees(msm2_path_dir(sdir)) - yaw[s0 + s] + 540) % 360 - 180
+
+
+def msm2_cam_pitch(cfg: dict, s: int) -> float:
+    """MSM2's camera pitch at script frame s, degrees up."""
+    sdir = ROOT / cfg["msm2"]
+    s0 = msm2_export(sdir)[1]
+    return next(float(r["pitch"]) for r in csv.DictReader(open(msm2_rec(sdir)[0])) if int(r["frame"]) == s0 + s)
 
 
 def takeoff_seed(cfg: dict) -> tuple[int, str]:
@@ -714,8 +726,14 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
         info["bone_pose_diff_m"] = [[t, round(float(np.linalg.norm(eb[t] - gb[t], axis=1).max()), 3)]
                                     for t in ss[::30]]
     feelcheck.contact_sheet(out, len(ss), Path(info["sheet"]))
+    if left == "msm2":
+        import sbs_diff
+        info["sbs_diff"] = sbs_diff.report(gdir, name)
+        sbs_diff.sheet_band(Path(info["sheet"]), info["sbs_diff"])
     out.with_name(out.stem + "_render.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info))
+    if left == "msm2":
+        print("\n".join(sbs_diff.lines(info["sbs_diff"])))
     if not info["checks"]["pass"]:
         raise RuntimeError(f"checks failed: {json.dumps(info['checks'])}")
 

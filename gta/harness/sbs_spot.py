@@ -48,7 +48,6 @@ KINDS = ("ground", "air", "wall", "attach")
 NO_DATA = -1e9
 TSE_GAME = ROOT / "data/build-head/latest/build/engine/tse_game"
 TURNS_DEG = [2.5 * i for i in range(-6, 7) if i]
-CAM_PITCH = -3.0  # GTA's camera pitch after sbs_host.py place() (sbs-20261002-053840, the frame before the hand-over)
 
 
 def to_gta(m: np.ndarray) -> np.ndarray:
@@ -170,14 +169,16 @@ def engine_paths(cfg: dict, spots: list[dict]) -> list[dict]:
     rows = sbs_host.pad_rows(ROOT / cfg["pad"])
     pad = out / "script.pad"
     sbs_host.write_pad(rows[:cfg["window"][1]], sbs_host.msm2_dts(cfg), pad)
-    cam_off = sbs_host.msm2_cam_off(cfg, sbs_host.first_stick_row(rows))
+    first = sbs_host.first_stick_row(rows)
+    cam_off = sbs_host.msm2_cam_off(cfg, first)
+    cam_pitch = sbs_host.msm2_cam_pitch(cfg, first - sbs_host.CAMERA_SET_ROWS)
     for c in spots:
         sp, run = c["spot"], out / "run"
         cs = {**cfg, "spot": sp}
         ex, turn = sbs_host.gta_turn(cs)
         swing = next(s for s in range(*cfg["window"]) if ex[s]["state"] == "HeroStateSwing") + 1
         sbs_host.run_tse_game([str(TSE_GAME)], cs, pad, run, [sp["x"], sp["y"], sp["z"] + 1, sp["heading"]],
-                              (CAM_PITCH, sp["heading"] + cam_off), [])
+                              (cam_pitch, sp["heading"] + cam_off), [])
         q = {int(r["frame"]): r for r in csv.DictReader(open(run / "frames.csv"))}
         pos = lambda s, ks="xyz": np.array([float(q[s][k]) for k in ks])  # noqa: E731
         d = [pos(s) - pos(0) - o for s, o in sbs_host.gta_path(cs, cfg["window"][1] - 1)]

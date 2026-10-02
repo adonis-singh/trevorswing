@@ -96,11 +96,12 @@ struct ArmedJump {
     uint8_t req[0xb0];
 } g_armedJump;
 
-// padscript_camera: the gameplay camera yaw (GET_GAMEPLAY_CAM_ROT z) the next padscript sets on the frame that
-// reads `row` (-1: none).
+// padscript_camera: the gameplay camera yaw and pitch (GET_GAMEPLAY_CAM_ROT z, x) the next padscript sets on the
+// frame that reads `row` (-1: none).
 struct ArmedCamera {
     int row = -1;
     float yaw = 0.0f;
+    float pitch = 0.0f;
 } g_armedCamera;
 
 Hash g_trevor, g_michael, g_franklin;
@@ -152,6 +153,7 @@ void logTick() {
     const msm2host::GVec drift = g_host.active() ? hf.drift : msm2host::GVec{};
     const bool line = g_host.active() && hf.out.line;
     const msm2host::GVec anchor = line ? msm2host::toGta(hf.out.lineAnchor) : msm2host::GVec{};
+    const msm2host::GVec trav = g_host.active() ? msm2host::toGta(hf.out.pos) : msm2host::GVec{};  // where it set the ped
     const msm2host::AnimDriver& an = g_host.anim();
     const msm2host::PerchLock pl = g_host.perchLock();
     const char* clip = an.clip() ? an.clip() : "-";
@@ -168,10 +170,12 @@ void logTick() {
     Hash weatherFrom = 0, weatherTo = 0;
     float weatherMix = 0;
     MISC::GET_CURR_WEATHER_STATE(&weatherFrom, &weatherTo, &weatherMix);
+    const msm2::animgraph::Graph& graph = g_host.heroGraph();
+    const msm2::animgraph::Instance* layer0 = graph.Current(0);
     int frame = MISC::GET_FRAME_COUNT();
     fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%s,%.3f,%.3f,%.3f,%u,%d,"
                    "%.4f,%s,%d,%.4f,%d,%d,%d,%d,%d,%lld,%s,%d,%s,%s,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,0x%08X,"
-                   "0x%08X,%.4f,%.4f,%.4f,%.4f,%d,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%u\n",
+                   "0x%08X,%.4f,%.4f,%.4f,%.4f,%d,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%u,0x%08X,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",
             frame, MISC::GET_GAME_TIMER(), MISC::GET_FRAME_TIME(), pos.x, pos.y, pos.z, vel.x,
             vel.y, vel.z, ENTITY::GET_ENTITY_HEADING(p), rot.x, rot.y, rot.z, ENTITY::IS_ENTITY_IN_AIR(p),
             PED::IS_PED_RAGDOLL(p), PED::CAN_PED_RAGDOLL(p), ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p),
@@ -184,7 +188,9 @@ void logTick() {
             CAMERA::GET_FINAL_RENDERED_CAM_FOV(), CLOCK::GET_CLOCK_HOURS(), CLOCK::GET_CLOCK_MINUTES(),
             CLOCK::GET_CLOCK_SECONDS(), weatherFrom, weatherTo, weatherMix, drift.x, drift.y, drift.z,
             g_host.active() && hf.out.freeFall && !hf.out.grounded, anchor.x, anchor.y, anchor.z, hf.pad.lt, pl.lock,
-            pl.lockReady, pl.found, pl.count);
+            pl.lockReady, pl.found, pl.count, layer0 ? layer0->cls->hash() : 0u,
+            graph.Var(msm2::anim::kVarSwingAngle), graph.Var(msm2::anim::kVarLean), graph.Var(msm2::anim::kVarTwist),
+            graph.Var(msm2::anim::kVarFlop), graph.Var(msm2::anim::kVarSwingTime), trav.x, trav.y, trav.z);
 
     int bones = ENTITY::GET_ENTITY_BONE_COUNT(p);
     if (bones != g_boneCount) throw std::runtime_error(fmt("ped has %d bones, the log has %d", bones, g_boneCount));
@@ -509,7 +515,7 @@ void handle(long id, const std::vector<std::string>& a) {
             g_csv = open("");
             g_bones = open("_bones");
             g_world = open("_world");
-            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count\n");
+            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count,graph_class,graph_swing_angle,graph_lean,graph_twist,graph_flop,graph_swing_time,trav_x,trav_y,trav_z\n");
             g_boneCount = ENTITY::GET_ENTITY_BONE_COUNT(p);
             fprintf(g_bones, "frame");
             for (int i = 0; i < g_boneCount; ++i) fprintf(g_bones, ",b%d_x,b%d_y,b%d_z,b%d_rx,b%d_ry,b%d_rz", i, i, i, i, i, i);
@@ -761,6 +767,7 @@ void handle(long id, const std::vector<std::string>& a) {
                                if (g_armedCamera.row >= 0 && frame == msm2host::g_padScript.startFrame + g_armedCamera.row) {
                                    const float rel = g_armedCamera.yaw - ENTITY::GET_ENTITY_HEADING(PLAYER::PLAYER_PED_ID());
                                    CAMERA::SET_GAMEPLAY_CAM_RELATIVE_HEADING(std::fmod(rel + 540.0f, 360.0f) - 180.0f);
+                                   CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(g_armedCamera.pitch, 1.0f);
                                    g_armedCamera.row = -1;
                                }
                                if (done && g_armedJump.row >= 0)
@@ -795,12 +802,14 @@ void handle(long id, const std::vector<std::string>& a) {
         g_host.groundEntry = false;
         reply(id, "ok", fmt("armed row=%d", g_armedJump.row));
     } else if (c == "padscript_camera") {
-        // padscript_camera ROW YAW: for the next padscript, turn the gameplay camera to world yaw YAW (degrees, as
-        // GET_GAMEPLAY_CAM_ROT z) on the frame that reads ROW: GTA turns its camera by rate x frame time, so a stick
-        // turn in the script lands elsewhere at every frame rate (sbs-20261002-091544: 121 deg, 160 in its dry run)
+        // padscript_camera ROW YAW PITCH: for the next padscript, turn the gameplay camera to world yaw YAW and pitch
+        // PITCH (degrees, as GET_GAMEPLAY_CAM_ROT z, x) on the frame that reads ROW: GTA turns its camera by rate x
+        // frame time, so a stick turn in the script lands elsewhere at every frame rate (sbs-20261002-091544: 121
+        // deg, 160 in its dry run); the traversal's camera starts from this one
         g_armedCamera.row = n(a, 1);
         g_armedCamera.yaw = f(a, 2);
-        reply(id, "ok", fmt("armed row=%d yaw=%.2f", g_armedCamera.row, g_armedCamera.yaw));
+        g_armedCamera.pitch = f(a, 3);
+        reply(id, "ok", fmt("armed row=%d yaw=%.2f pitch=%.2f", g_armedCamera.row, g_armedCamera.yaw, g_armedCamera.pitch));
     } else if (c == "swing_drop") {
         // swing_drop e ox oy oz: put the player at an offset in entity e's frame and enter traversal mode with e's
         // velocity, in the same frame

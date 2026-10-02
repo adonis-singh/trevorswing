@@ -90,13 +90,16 @@ def pre_calls(sdir: Path, names: set[str]):
             o += ln
 
 
-def msm2(sdir: Path) -> dict[int, tuple[str, float | None, float | None]]:
-    """recording frame -> (class name lowercased, X or None, Lean or None), from the first layer-0 swing request on.
-    The class is the latest recorded layer-0 request on the swing's graph (the swing processor's, or another
-    state's entry request such as the jump OnEnter's release class); int variables (SwingRelease_Mirror) read
-    None."""
-    grid, layer = baked(), layers()
-    names = {int(h, 16): n.lower() for h, n in (l.rstrip("\n").split("\t") for l in open(GRAPH / "peter_classes.tsv"))}
+def class_names() -> dict[int, str]:
+    return {int(h, 16): n.lower() for h, n in (l.rstrip("\n").split("\t") for l in open(GRAPH / "peter_classes.tsv"))}
+
+
+def msm2_graph(sdir: Path) -> dict[int, tuple[int, dict[int, float]]]:
+    """recording frame -> (class hash, every variable set so far on the swing's graph: hash -> float value), from
+    the first layer-0 swing request on. The class is the latest recorded layer-0 request on the swing's graph (the
+    swing processor's, or another state's entry request such as the jump OnEnter's release class); int variables
+    (SwingRelease_Mirror) are absent."""
+    layer = layers()
     by_frame: dict[int, list] = {}
     for name, frame, r, ret in pre_calls(sdir, {"anim_request", "anim_setvar"}):
         by_frame.setdefault(frame, []).append((name, r, ret))
@@ -110,8 +113,15 @@ def msm2(sdir: Path) -> dict[int, tuple[str, float | None, float | None]]:
                     cls = r["r8"] & 0xFFFFFFFF
             elif n == "anim_setvar" and graph is not None and r["rcx"] == graph:
                 var[r["rdx"] & 0xFFFFFFFF] = struct.unpack_from("<f", r["xmm"][2])[0]
-        if cls is None:
-            continue
+        if cls is not None:
+            out[f] = (cls, dict(var))
+    return out
+
+
+def msm2(sdir: Path) -> dict[int, tuple[str, float | None, float | None]]:
+    """recording frame -> (class name lowercased, X or None, Lean or None) of msm2_graph's class and variables."""
+    grid, names, out = baked(), class_names(), {}
+    for f, (cls, var) in msm2_graph(sdir).items():
         xv, lv = grid.get(cls, (0, 0))
         out[f] = (names.get(cls, f"class {cls:08x}"), var.get(xv) if xv else None, var.get(lv) if lv else None)
     return out

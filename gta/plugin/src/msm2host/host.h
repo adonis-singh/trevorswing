@@ -52,6 +52,7 @@ public:
     PerchLock perchLock() const { return trav_->perchLock(); }
     GtaWorld& world() { return world_; }
     const AnimDriver& anim() const { return anim_; }
+    const msm2::animgraph::Graph& heroGraph() const { return swingAnim_->heroGraph(); }
     CrossGame& cross() { return cross_; }
     const Voice& voice() const { return voice_; }
 
