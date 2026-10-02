@@ -559,7 +559,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
   static uint16_t index;
   static uint64_t array;
   static uint8_t out_flag;
-  std::map<std::string, uint64_t> ran, stops;
+  std::map<std::string, uint64_t> ran, stops, stop_frame;  // stop_frame: a stop's first frame
   const itimerval watchdog = {{0, 0}, {trace_out || access_out ? 120 : 0, trace_out || access_out ? 0 : 300000}},
                   off = {};
   std::set<uint64_t> executed;
@@ -656,7 +656,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
       std::snprintf(k, sizeof k, "%s: fault at %#lx address %#lx", h.c_str(),
                     (unsigned long)(g_fault_rip >> 63 ? g_fault_rip : g_fault_rip - g_exe.base),
                     (unsigned long)g_fault_addr);
-    if (unreached || faulted) stops[k]++;
+    if (unreached || faulted) stops[k]++, stop_frame.emplace(k, c.frame);
     else ran[h + (port ? " (translation)" : " (original)")]++;
     g_unresolved = nullptr;
     if (job && !unreached && !faulted)
@@ -672,7 +672,11 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
     }
   }
   for (auto& [h, n] : ran) std::printf("ran %s: %lu calls\n", h.c_str(), (unsigned long)n);
-  for (auto& [h, n] : stops) std::printf("stopped %s: %lu calls\n", h.c_str(), (unsigned long)n);
+  for (auto& [h, n] : stops) {
+    auto f = stop_frame.find(h);
+    if (f == stop_frame.end()) std::printf("stopped %s: %lu calls\n", h.c_str(), (unsigned long)n);
+    else std::printf("stopped %s: %lu calls, first frame %lu\n", h.c_str(), (unsigned long)n, (unsigned long)f->second);
+  }
   std::vector<std::pair<std::string, Word>> diff;
   uint64_t compared = 0, differ = 0;
   for (auto& [k, w] : words) {
