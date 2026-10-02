@@ -702,3 +702,27 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   show on the frame, GTA stands him up within 0.5 s (GET_ENTITY_PITCH 0 after 2.5 s); the host sets it every frame.
 - tse_game A/B (same tree with/without): high_swings and peter_swing_launch frames.csv byte-identical.
 - anim-blend 4722 is not the hero frame: MSM2's hero up is (0, 1, 0) through peter_swing_launch's launch (172-240).
+
+## 10-02 17:30 street 3623 drop at crawl-to-wall-run: capsule cast starting overlaps
+
+- Cause (offline, street pad in tse_game): WallCrawlToWallRun's LeaveCrawl switches Move to the standing body
+  (capsule 0.86-1.3 along up, radius 0.4, 5 rounds). Its axis lies in the crawled face; a step with any closing
+  component hit at t = 0 in CollisionWorld::capsule, and body Slide -> SlidePush -> PushAlong pushed along the axis
+  (down) by r + skin = 0.403 m per round: 2.0 m in one frame. The box world never closes on its axis-aligned face.
+- MSM2: 14 testset WallCrawlToWallRun turns on faces tilted 2.4-6.6 deg move out 0.51-0.54 m with steps <= 0.143 m;
+  ToJump holds the face 6 frames (zip_wall 9384); the crawl body hit nothing in 501 crawl Move frames while its
+  shapes overlap the face. So the body cast (0x2c00830 -> hknp shape cast 0x2bf0670) does not report starting
+  overlaps. castPrim now returns no hit for a start more than kOverlap = 1 mm inside (below that it still touches:
+  float positions round by up to 1.2e-4 m within 4 km).
+- ToWallRun HmmCrawlExit: 0x350cf90(HMM) is the mover; OnEnter sets +0x154 bit 26 (body Begin skips its Morph
+  once). Ported; it alone did not cure the drop.
+- Street run (overhang_pen): no drop, no pop, wall run re-entered 0.59 m off the face. wallcrawl_host and beam_host
+  test worlds follow the rule (box ToWallRun 11 frames instead of 16, exit 0.35 m off; 46 checks pass).
+- tse_game A/B (head vs this, 7 configs): peter_swing_launch, peter_fall_rt140(_perch), peter_jump_zips same state
+  sequences (max step equal to 1 mm). swing_jump_chain diverges at a rooftop hop (738: old run deflected sideways in
+  the air by a starting overlap, 0.09 m at landing); high_swings / corners_turns diverge by mm in swings and then
+  chaotically. high_swings reaches an area without ground (z < 0 from frame 532 in both runs; both fall down through a
+  slab at z 22.5, old 1189, new 1242); the new run then falls forever. Pre-existing, not from the cast rule.
+- Street (start 125.5,-887.5,48.5 h160, overhang.pad, tse_game): head max one-frame step 2.042 m at 80 (crawl, drop
+  below the cornice band); this branch 0.240 m (a jump). Contact sheet data/scratch/perch-issue/street_crawl_sheet2.png
+  (top head, bottom this: the hero stays at window height through crawl -> wall run, then over the cornice).
