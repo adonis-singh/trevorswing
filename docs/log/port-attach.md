@@ -337,3 +337,32 @@ HeroStateJumpLandLocal vf12 0x12e61d0 calls, after the fn_115e000 gate and until
 first gate [[tm+0x658]+0x128]+0x68 is the abilities component field that is nonzero only during a ground
 slingshot aim (zip.h slingshotAim); the host has none, so 0. Open: ground() runs no dropoff collect/issue,
 hunterFrame or wallHunterFrame, so those are stale on GTA ground frames (step() runs them).
+
+## 2026-10-02 06:03 (attach-port)
+
+SprintMount's TM +0x3e0 (TransitionWebZip) is hosted: `SprintMountHost::webZip` -> Ported's `webZipLaunch`
+(the point launch +0x400, as the crawl host), exit MountNext::PointLaunch -> `launchEnter`. MSM2 binds A to
+both kJump and kZip (docs/re/abilities/buttons.md), so an A press within 0.5 s of the exit check sets mask bit 0
+(same target) and, with a perch target and its prompt slot held, launches without the LT+RT gate. tse_game
+against the head build (same tuning): launch_swing and p1537b/p1940a byte-equal; p1756a/p1673a/p1731a now go
+sprint_mount -> point_launch (~80) -> launch_jump. Sheet landmount/render/sheet.png (p1756a): crouched on the roof
+64-72, launch windup 80-96, leap at 104, up the wall 112, launch jump 128-144, falls along a facade 176-208.
+Recorded sessions never return true from +0x3e0 in SprintMount: 98 calls on 26 sessions, masks 2 and 6 only
+(no zip press during a mount); state_sprint_mount 120,742 checks, 0 mismatches. freerun_replay
+swing_kick: the 18 leftovers were the melee vault loop's dropped resolve 0x109e049; spec fixed b865ec1f.
+SprintMount still not hosted: +0x310 (vf98 launch to the next roof) and +0x320 (vf100 jump down), which need
+swing-host's FreeRunLaunchEnv.
+
+## 2026-10-02 07:05 (attach-port)
+
+HeroStateLedgeVault located and ported (docs/re/swing-state-machine.md "LedgeVault", port/state/ledge_vault.cpp):
+processor 0xb2388e0 (vtable 0x5446188: OnEnter 0x1219650, OnExit 0x1219810, batch 0x12198d0) and driver
+0xb2389e0 (vtable 0x5446260: OnEnter 0x121a030, batches 0x121a270 / 0x121a360, CheckTransitions 0x121a080,
+OnExit 0x121a200), request 0x1219c50 (0x48). It is the most common ScaledAnimToLedge exit on LS (scaledledge_host:
+LedgeVault 1,840, OverLedge 1,112 of 2,952; no BeamIdle or Fall). `state_ledge_vault_oracle` 1,000,000 cases,
+32M checks, 0 mismatches; first run had 343 in batch A: the exit-time test is vucomiss + jne, so a NaN exit
+re-reads the event (the vault-point zero test is the same). Mutations 16/17; the survivor swaps max(left, 0)
+operands, which differ only for NaN left, where dt is NaN and both give NaN. The 0.001 boundary needed a
+targeted case (zero root y, rest y = +-0.001). Host: HostLedgeVault (ledgevault.{h,cpp}) on the hero graph;
+HostScaledLedge::ledgeVault() gives the request (head from the driver's ledge ref, vault point). The frame-root
+helper is one function, Layer0FrameRoot (scaledledge_base.h).

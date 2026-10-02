@@ -1267,6 +1267,40 @@ config +0x40 range, bit 4 goes to TransitionWallRunLedge.
 Oracle: `state_ledge_grab_oracle` (1M random states, 3M checks: result, TM, ordered calls with query, ledge refs,
 capsules, mount and request data; axis-aligned cases for the exact front, 1e-15 and probe-distance boundaries).
 
+## LedgeVault
+
+HeroStateLedgeVault (processor ClassInfo 0xb2388e0, 0x128, vtable 0x5446188, ctor 0x1219c80, parent
+HeroStateLedgePathBase 0xb2385e0) and HeroStateLedgeVaultLocal (0xb2389e0, 0x150, vtable 0x5446260, ctor 0x121a3d0,
+parent HeroStateLedgePathBaseLocal 0xb2386e0). ScaledAnimToLedge's CheckTransitions requests it at the land read's
+vault point when the ledge is neither high enough for the over path nor for a second ScaledAnimToLedge; on the LS
+LedgePaths that is 1,840 of 2,952 `scaledledge_host` runs. Port: `port/state/ledge_vault.cpp`
+(msm2/state_ledge_vault.h).
+
+- Data 0x1219c50: LedgePath base 0x1218770, type id 0xb23895c, size 0x48, +0x3c vault point (zero by default).
+- Processor OnEnter vf11 0x1219650: base 0x12182b0 (ledge ref at +0x100). Target height +0x124 = vault y, or the
+  ledge point's y when all three vault components compare equal to 0 (vucomiss, so NaN counts as 0). Clip
+  0x8c7f1aae when `ledge y - target > 0.5`, else 0x49a6a98c (AnimGraph_Request(graph, anim, 0, -1, 0)). +0x120 exit
+  = event 0x3bff28c9, the layer 0 length when `!(>= 0)`; +0x118 = event 0xafea2dde, else +0x120; +0x11c = event
+  0x3425fd39 as read. Message 0x31c7a087 to 0xbb51c20 with the actor handle.
+- Processor OnExit vf13 0x1219810: base 0x12183f0, message 0xcaf0496d.
+- Batch 0x12198d0 (flags +0x25 as usual, dt = dt * +0x18): 0x29ba030(p, 0xb2388e0, 0, dt). Facing = ledge normal
+  * -1; B = BasisFromDirection(facing, up); step = graph +0x54c root step turned by B (`(y r1 + x r0) + z r2`).
+  With t = layer 0 time: when `t > +0x11c` and `!(t - dt >= +0x118)`, step y = `dy * step.y / (step.y + rest.y)`
+  with dy = target - actor y and rest = 0x28cbd60(graph, t, +0x118) out +0x14 (the clip's remaining root motion),
+  or `dy * dt / (+0x118 - max(t - dt, 0))` when `|step.y + rest.y| <= 0.001`; else mover +0x77c &= ~0xa0.
+  MoverStandard_Move(mover, step, facing, 0, 0).
+- Driver OnEnter vf11 0x121a030: base 0x1218fe0, camera +0xd0 |= 0xa0, +0x80 = 1, +0x84 = 2, exit +0x148 = 1e30.
+- Batch A 0x121a270: 0x1219370; while +0x148 compares equal to 1e30 (vucomiss: NaN too) it becomes event
+  0x3bff28c9, or 10000 when that is negative. Batch B 0x121a360: 0x12193c0.
+- CheckTransitions vf12 0x121a080: while layer 0 plays (+0xa0 bit 0 and not +0xa8 bit 0) nothing before
+  `t >= +0x148`. Then TM +0x2a8 TransitionGroundJump(0, 0, 0, 0, 0.2), TM +0x70 Run(1, ..., 0xccf0abb4,
+  0xbc424c14, 0x6c5e4010, ...); when the layer is done, Hero::Attitude [cache+0x2a8] 0xf09eb0(3.0, 0) and TM +0x68
+  Idle(1, 0, 0, 0, -1, 0, 1.0, ...).
+- Driver OnExit vf13 0x121a200: base 0x1219040, camera +0xd0 &= 0x5f when [cache+0x108].
+
+Oracle: `state_ledge_vault_oracle` (1M cases, 32M checks: the eight functions' call logs, result, processor, driver,
+mover and camera bytes).
+
 ## HeroStateFall processor
 
 Ports `port/state/fall_proc.cpp` (batches and virtuals) and `port/state/fall_proc_enter.cpp` (`FallActivate`,
