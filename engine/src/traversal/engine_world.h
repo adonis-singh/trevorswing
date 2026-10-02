@@ -25,8 +25,10 @@ public:
 
     void gather(msm2host::Vec3 center, float radius, std::vector<msm2host::Volume>& out) override;
     bool ray(msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit) override;
-    // Map LOS segment, radius ignored (as GtaWorld's map part) until the engine has a sphere sweep.
-    bool sweep(msm2host::Vec3 a, msm2host::Vec3 b, float, msm2host::RayHit& hit) override { return ray(a, b, hit); }
+    // A sphere sweep: the capsule cast with both ends at a, moved to b.
+    bool sweep(msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::RayHit& hit) override {
+        return hostCapsuleCast(collision_, a, a, radius, b - a, hit);
+    }
     bool capsuleCast(msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move, msm2host::RayHit& hit) override {
         return hostCapsuleCast(collision_, a, b, radius, move, hit);
     }

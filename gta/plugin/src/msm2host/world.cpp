@@ -252,7 +252,8 @@ void GtaWorld::overlap(Vec3 c, float radius, std::vector<RayHit>& out) {
 bool GtaWorld::probe(Vec3 a, Vec3 b, float grow, RayHit& hit) {
     HostMxcsr host;
     float segLen = length(b - a);
-    float best = tse::hostRay(*collision_, a, b, hit) ? hit.dist / segLen : 2.0f;
+    const bool map = grow > 0.0f ? tse::hostCapsuleCast(*collision_, a, a, grow, b - a, hit) : tse::hostRay(*collision_, a, b, hit);
+    float best = map ? hit.dist / segLen : 2.0f;
     LosHit l = los(toGta(a), toGta(b), kVehicleFlag, ignorePed_);
     if (l.any && l.entity && ENTITY::GET_ENTITY_TYPE(l.entity) == kEntityVehicle &&
         length(m(l.end) - a) / segLen < best) {
