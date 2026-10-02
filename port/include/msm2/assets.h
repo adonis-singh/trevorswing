@@ -68,8 +68,9 @@ struct Dat1 {
 // SD height, array size, u16, u32, u8 DXGI format, u8 flags, u8 SD mips, u8 HD mips}; the SD mips follow the DAT1, the
 // HD mips (the larger ones) are the asset's second toc entry.
 struct Texture {
-  uint32_t width, height, mips, dxgiFormat;
-  std::vector<uint8_t> data;  // mip 0 first, tightly packed blocks
+  uint32_t width, height, layers, mips, dxgiFormat;
+  // Tightly packed blocks: the HD mips of layer 0, 1, ..., then the SD mips of layer 0, 1, ... (one layer: mip 0 first).
+  std::vector<uint8_t> data;
 };
 Texture LoadTexture(const Archives& a, std::string_view path);
 
@@ -81,6 +82,7 @@ struct Material {
   std::vector<float> constants;
   struct Slot {
     uint32_t nameHash;
+    uint32_t unit;  // the programs' textureUnit<n>
     std::string texture;
   };
   std::vector<Slot> slots;

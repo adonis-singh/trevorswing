@@ -244,7 +244,7 @@ Texture LoadTexture(const Archives& a, std::string_view path) {
   Dat1 d(b);
   const uint8_t* h = d.Section(0x4EDE3593).data();
   const uint32_t sdLen = Get<uint32_t>(h), hdLen = Get<uint32_t>(h + 4);
-  Texture t{Get<uint16_t>(h + 8), Get<uint16_t>(h + 10), uint32_t(h[26]) + h[27], h[24], {}};
+  Texture t{Get<uint16_t>(h + 8), Get<uint16_t>(h + 10), Get<uint16_t>(h + 16), uint32_t(h[26]) + h[27], h[24], {}};
   const uint8_t* sd = d.base + d.size;
   if (sd + sdLen != b.data() + b.size()) Fail("texture size mismatch:", path);
   if (hdLen != 0) {
@@ -256,7 +256,7 @@ Texture LoadTexture(const Archives& a, std::string_view path) {
 }
 
 // Graph: 0x45C4F4C0 {u16 offset, u16 size, u32 name hash} into the defaults 0xA59F667B; 0x1CAFE804 {u32 path string,
-// u16, u16, u32 slot name hash, u32} per texture slot. Material 0xF5260180: u32 size, u32 count, u32 values offset,
+// u16, u16 texture unit, u32 slot name hash, u32} per texture slot. Material 0xF5260180: u32 size, u32 count, u32 values offset,
 // u32, u32, u32 texture count, u32 textures offset, u32 strings offset, then {u16 offset, u16 size, u32 hash} at +0x28;
 // textures {u32 string offset, u32 slot name hash}. The graph path is the string after "Material Built File".
 // Values merge as 0x2ae6a50: min(graph, material) size, word by word, NaN words keep the graph default.
@@ -290,7 +290,7 @@ Material LoadMaterial(const Archives& a, std::string_view path) {
   }
   auto tex = gd.Section(0x1CAFE804);
   for (size_t k = 0; k < tex.size(); k += 16)
-    m.slots.push_back({Get<uint32_t>(tex.data() + k + 8), Normalize(gd.String(Get<uint32_t>(tex.data() + k)))});
+    m.slots.push_back({Get<uint32_t>(tex.data() + k + 8), Get<uint16_t>(tex.data() + k + 6), Normalize(gd.String(Get<uint32_t>(tex.data() + k)))});
   const char* strings = reinterpret_cast<const char*>(p + Get<uint32_t>(p + 28));
   for (uint32_t i = 0, n = Get<uint32_t>(p + 20); i < n; ++i) {
     const uint8_t* e = p + Get<uint32_t>(p + 24) + 8 * i;
