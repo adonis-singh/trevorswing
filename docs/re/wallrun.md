@@ -534,8 +534,9 @@ ref +0x24, point and normal +0x2c / +0x38 in the wall frame, target ref +0x44, t
   +0x11fc). MoverStandard_Move.
 - Step 0x142c730 (batch 1 0x14129e0 with dt time_scale, then the rays 0x1412c50): world, motion, IK release on the
   0x430d2232 event, IK grab on 0xc2b52c3b with the higher hand joint (0xa8a6e397 vs 0xbb15a07f) at the hit point,
-  local. Rays: three Coll_IssueRay "UpdateRopeProbe" from 1.66 up and 0.5 out to 5, 3 and 1.5 ray_vel ahead; the
-  first result's hit point replaces hit. Batch 2 0x1412a70: the frames.
+  local. Rays: three Coll_IssueRay "UpdateRopeProbe" from 1.66 up and 0.5 out to 5, 3 and 1.5 ray_vel ahead; once
+  0x2beead0 says all three finished, Coll_GetResult 0x2beea10 on each in turn until one has a hit (each call sets
+  its handle to 0xffff, 0x2bf3110), whose hit point replaces hit. Batch 2 0x1412a70: the frames.
 - Driver frames vf19 0x142d490: the wall frame 0x14142d0, the target frame (as the processor's), then 0x142e400:
   target, dir and the camera start cam to world from the target frame, normal from the wall frame. Batch B
   0x14132c0 runs it.
