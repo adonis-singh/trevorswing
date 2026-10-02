@@ -233,6 +233,17 @@ def run(cfg_path: Path) -> None:
     def cam_yaw() -> float:
         return float(send("native GET_GAMEPLAY_CAM_ROT v3 i:2").split(",")[2])
 
+    def settled_yaw() -> float:
+        """The camera yaw once it stops moving: after a relative heading set GTA's camera keeps easing for ~2 s
+        (sbs-20261002-152047: 89.4 -> 92.2 deg over 100 frames)."""
+        y = cam_yaw()
+        for _ in range(30):
+            frames(10)
+            y, last = cam_yaw(), y
+            if abs((y - last + 540) % 360 - 180) < 0.02:
+                return y
+        raise RuntimeError(f"camera yaw still moving at {y:.2f} deg")
+
     def ahead(d: float) -> dict:
         return spot_ground(send, parse, cfg["spot"], d)
 
@@ -270,8 +281,7 @@ def run(cfg_path: Path) -> None:
         for _ in range(4):
             send(f"native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:{arg}")
             send("native SET_GAMEPLAY_CAM_RELATIVE_PITCH v f:0 f:1")
-            frames(30)
-            err = (cam_yaw() - want + 540) % 360 - 180
+            err = (settled_yaw() - want + 540) % 360 - 180
             print(f"camera yaw error {err:.2f} deg after relative heading {arg:.2f}", flush=True)
             if abs(err) < 1:
                 break
