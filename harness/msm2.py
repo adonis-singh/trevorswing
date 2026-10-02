@@ -12,11 +12,12 @@
   msm2.py hold KEY SECS    hold a key down for SECS seconds
   msm2.py press BTN...     tap pad buttons through the hook (A, B, BACK, UP, ...; 'wait:<s>' sleeps)
   msm2.py save NAME        manual save from the pause menu, stored as data/saves/NAME (bootable)
-  msm2.py record SESSION CONFIG [--spec F]... [--stall P:MS,MS] [--video]
+  msm2.py record SESSION CONFIG [--spec F]... [--stall P:MS,MS] [--video] [--from-load]
                            boot CONFIG's save (a harness/testset/*.json session), load specs, record
                            data/recordings/SESSION while its pad plays, stop, write session.json (with per-hook
                            call counts); --video also captures video.mp4 and its frame map (harness/video.py)
-                           and the game's audio.wav (harness/game_audio.py)
+                           and the game's audio.wav (harness/game_audio.py); --from-load records from the main
+                           menu on, so the save's load is in the recording
   msm2.py stop             kill the gamescope started under our lock (PID in data/locks/<instance>/gamescope)
                            and wineserver -k the instance's prefix (keeps the lock)
   msm2.py lock OWNER       take data/locks/<instance> (removes it first if stale: owner file > 45 min old, no game)
@@ -354,8 +355,9 @@ def restore_save(name):
         (SAVE_DIR / f).write_bytes((SAVES / name / f).read_bytes())
 
 
-def boot(save="canonical"):
-    """Start from data/saves/<save>/ and get into gameplay. Prints timings."""
+def boot(save="canonical", at_menu=None):
+    """Start from data/saves/<save>/ and get into gameplay. Prints timings. at_menu() runs once the main menu is
+    up, before CONTINUE loads the save."""
     require_lock()
     restore_save(save)
     if GAME_LOG.exists():
@@ -363,6 +365,8 @@ def boot(save="canonical"):
     t0 = start()
     wait_log("[Sound] Changing sound listening mode", 240)
     t_menu = time.time()
+    if at_menu:
+        at_menu()
     # The menu ignores input for a few seconds after it appears; pressing CONTINUE logs the slot load again.
     loads = lambda: sum("[Save] Loading Slot 1:" in l for l in log_lines())
     n0 = loads()
@@ -527,19 +531,22 @@ def timed_script(pad, pad_ms):
     return "ms\n" + "".join(f"{ms} {' '.join(l[1:])}\n" for l, ms in zip(lines, pad_ms))
 
 
-def record(session, save, pad, pad_ms, specs=(), stall=None, hero=None, video=False, shot_every=3.0):
+def record(session, save, pad, pad_ms, specs=(), stall=None, hero=None, video=False, shot_every=3.0,
+           from_load=False):
     """Boot from a save, load specs, record while a pad script plays by game time (timed_script), stop the game,
     write session.json.
     stall: "<period>:<ms>,<ms>,..." frame hitches during the recording (see ctl `stall`).
     video: capture the screen to video.mp4 with a frame map (harness/video.py) and the game's audio stream to
     audio.wav (harness/game_audio.py).
+    from_load: install the specs and start recording at the main menu, so the save's load (e.g. the suit's cloth
+    setup) is in the recording; frames before the pad script then precede script_start_frame.
     Fails with the hook log's FATAL line if the game exits (e.g. a hook that cannot be installed). On any
     failure, SIGTERM or SIGHUP the game is stopped (the lock stays held), so an abandoned lock goes stale."""
     import signal
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda n, _: sys.exit(128 + n))
     try:
-        return _record(session, save, pad, pad_ms, specs, stall, hero, video, shot_every)
+        return _record(session, save, pad, pad_ms, specs, stall, hero, video, shot_every, from_load)
     except BaseException as e:
         if game_started():
             stop()
@@ -549,7 +556,7 @@ def record(session, save, pad, pad_ms, specs=(), stall=None, hero=None, video=Fa
         raise
 
 
-def _record(session, save, pad, pad_ms, specs, stall, hero, video, shot_every):
+def _record(session, save, pad, pad_ms, specs, stall, hero, video, shot_every, from_load):
     import signal
     sys.path.insert(0, str(REPO / "harness"))
     import game_audio
@@ -563,10 +570,20 @@ def _record(session, save, pad, pad_ms, specs, stall, hero, video, shot_every):
     spec.write_text(merge_specs(specs))
     (out / "script.pad").write_text(timed_script(pad, pad_ms))
     n_hooks = sum(l.startswith("hook ") for l in spec.read_text().splitlines())
-    boot_s = boot(save)
+
+    def arm():
+        # the control server takes one client at a time: boot's presses need this connection closed
+        c = Ctl()
+        installed = int(c.cmd(f"load {winpath(spec)}").split()[1])
+        assert installed == n_hooks, f"{installed} of {n_hooks} hooks installed"
+        if from_load:
+            c.cmd("rec_start " + session.replace("/", "\\"))
+        c.s.close()
+
+    boot_s = boot(save, at_menu=arm if from_load else None)
+    if not from_load:
+        arm()
     c = Ctl()
-    installed = int(c.cmd(f"load {winpath(spec)}").split()[1])
-    assert installed == n_hooks, f"{installed} of {n_hooks} hooks installed"
     cap = aud = None
     if video:
         cap = subprocess.Popen([sys.executable, str(REPO / "harness/capture.py"), str(gamescope_pid()),
@@ -576,7 +593,7 @@ def _record(session, save, pad, pad_ms, specs, stall, hero, video, shot_every):
         syncs = [V.clock_sync(c)]
         aud = game_audio.Recorder(out / "audio.wav", PREFIX).start()
     try:
-        return _record_run(c, out, session, save, pad, pad_ms, specs, stall, hero, cap, aud,
+        return _record_run(c, out, session, save, pad, pad_ms, specs, stall, hero, cap, aud, from_load,
                            syncs if cap else None, shot_every, boot_s)
     finally:
         if cap and cap.poll() is None:
@@ -587,7 +604,8 @@ def _record(session, save, pad, pad_ms, specs, stall, hero, video, shot_every):
             aud.proc.wait(10)
 
 
-def _record_run(c, out, session, save, pad, pad_ms, specs, stall, hero, cap, aud, syncs, shot_every, boot_s):
+def _record_run(c, out, session, save, pad, pad_ms, specs, stall, hero, cap, aud, from_load, syncs, shot_every,
+                boot_s):
     import json
     import signal
     import recording
@@ -598,7 +616,10 @@ def _record_run(c, out, session, save, pad, pad_ms, specs, stall, hero, cap, aud
         period, ms = stall.split(":")
         c.cmd(f"stall {period} {ms}")
     calls0 = hook_calls(c)
-    c.cmd("rec_start " + session.replace("/", "\\"))
+    if from_load:
+        calls0 = dict.fromkeys(calls0, 0)
+    else:
+        c.cmd("rec_start " + session.replace("/", "\\"))
     start_frame = int(c.cmd(f"script {winpath(out / 'script.pad')}").split()[2])
     k = 0
     last, since = -1, time.monotonic()
@@ -635,7 +656,7 @@ def _record_run(c, out, session, save, pad, pad_ms, specs, stall, hero, cap, aud
     dirty = bool(sh("git", "-C", str(REPO), "status", "--porcelain", "--", "harness").strip())
     meta = {
         "session": session, "save": save, "hero": hero, "pad": str(Path(pad).absolute().relative_to(REPO)),
-        "pad_ms": pad_ms, "script_start_frame": start_frame,
+        "pad_ms": pad_ms, "script_start_frame": start_frame, "from_load": from_load,
         "specs": [str(Path(s).absolute().relative_to(REPO)) for s in specs], "stall": stall,
         "git_commit": commit, "harness_dirty": dirty,
         "image_base": f"{int.from_bytes(head[8:16], 'little'):#x}", "frames": frames,
@@ -742,9 +763,11 @@ def main():
         ap.add_argument("--spec", action="append", default=[])
         ap.add_argument("--stall")
         ap.add_argument("--video", action="store_true")
+        ap.add_argument("--from-load", action="store_true")
         a = ap.parse_args(args)
         cfg = json.loads(Path(a.config).read_text())
-        record(a.session, cfg["save"], REPO / cfg["pad"], cfg["pad_ms"], a.spec, a.stall, cfg["hero"], a.video)
+        record(a.session, cfg["save"], REPO / cfg["pad"], cfg["pad_ms"], a.spec, a.stall, cfg["hero"], a.video,
+               from_load=a.from_load)
     elif cmd == "lock":
         lock(args[0])
     elif cmd == "unlock":
