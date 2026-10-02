@@ -4,8 +4,8 @@
   with game_audio.Recorder(path, prefix) as rec: ...   records the game's sink-input to path (wav, 48 kHz stereo s16)
   rec = game_audio.Recorder(path, prefix).start(); ...; rec.stop()
 
-The game's sink-input is the one whose client process runs in the Wine prefix `prefix` (Proton's processes have
-WINEPREFIX=<prefix>/pfx). The sidecar <path>.json holds the stream index and `start_raw_us`: CLOCK_MONOTONIC_RAW time
+The game's sink-input is the newest one whose client process runs in the Wine prefix `prefix` (Proton's processes
+have WINEPREFIX=<prefix>/pfx). The sidecar <path>.json holds the stream index and `start_raw_us`: CLOCK_MONOTONIC_RAW time
 of sample 0, estimated from the file growth (each poll gives now - samples/rate; the minimum is the least delayed).
 Wine's QueryPerformanceCounter reads the same clock (100 ns ticks), so QPC stamps (hook frames, plugin qpc_us) index
 the wav directly; `mono_minus_raw_us` converts video_frames.csv (CLOCK_MONOTONIC) times.
@@ -28,6 +28,8 @@ def in_prefix(environ: list[bytes], prefix: Path) -> bool:
 
 
 def sink_input(prefix: Path) -> int:
+    """The newest sink-input of the prefix: MSM2 opens three ('audio stream #1-3') and plays only into the last
+    (msm2b 10-02 21:35: #1 and #2 at -91 dB, #3 the game mix)."""
     out = subprocess.run(["pactl", "-f", "json", "list", "sink-inputs"], check=True, capture_output=True).stdout
     found = []
     for s in json.loads(out):
@@ -40,8 +42,8 @@ def sink_input(prefix: Path) -> int:
             continue
         if in_prefix(env, prefix):
             found.append(s["index"])
-    assert len(found) == 1, f"sink-inputs in {prefix}: {found}"
-    return found[0]
+    assert found, f"no sink-input in {prefix}"
+    return max(found)
 
 
 class Recorder:
