@@ -2575,8 +2575,8 @@ private:
 
     // ---- ledge drop: TransitionJumpDownFromLedge 0x1113f00's requests (HostPivotDismount, AirDriver::enterDismount)
 
-    // STAND-IN: no combat component (cache +0x78), clearance probe (cache +0x288) or [cache+0x128] +0x68 lock in the
-    // host. The request type ids are unread by the pivot and dismount hosts.
+    // STAND-IN: no [cache+0x128] +0x68 lock in the host. The request type ids are unread by the pivot and dismount
+    // hosts.
     st::JumpDownWorld jumpDownWorld() {
         return {true, true, true, 0, dropoff_.state().aheadDist, airTun_->stickMin, now_, 0, 0};
     }
