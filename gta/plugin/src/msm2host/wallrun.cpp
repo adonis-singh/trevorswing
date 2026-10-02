@@ -1428,7 +1428,13 @@ bool HostWallRun::cornerHook() const { return m_->cornerHook.active(); }
 bool HostWallRun::cornerSling() const { return m_->cornerSling.active(); }
 bool HostWallRun::rangedEntry() const { return m_->rangedEntry.active(); }
 WebLine HostWallRun::line(int hand) const {
-    return m_->cornerSling.active() ? m_->cornerSling.line(hand) : m_->cornerHook.line(hand);
+    const Impl& m = *m_;
+    if (m.cornerSling.active()) return m.cornerSling.line(hand);
+    if (m.cornerHook.active()) return m.cornerHook.line(hand);
+    if (m.animTo.active()) return m.animTo.line(hand);
+    if (m.leap.active()) return m.leap.line(hand);
+    if (m.rangedEntry.active()) return m.rangedEntry.line(hand);
+    return {};
 }
 bool HostWallRun::topMount() const { return m_->topMount.active(); }
 const WallRunMove& HostWallRun::driver() const { return m_->d; }

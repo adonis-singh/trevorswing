@@ -38,6 +38,10 @@ msm2::abilities::TrickEvent TrickEventOf(const msm2::animgraph::ClipEvent& e);
 msm2::tracker::SetFallModeEvent FallModeEventOf(const msm2::animgraph::ClipEvent& e);
 // EnableSwingEvent 0xc9305508: EnableType (+0x138), kAll when the payload does not set it. Throws on another value.
 msm2::tracker::EnableType EnableTypeOf(const msm2::animgraph::ClipEvent& e);
+// StartWebLineEvent 0xc2b52c3b / StopWebLineEvent 0x430d2232 (one DDL, defaults vf 0x20f51e0): HandType (+0x138), the
+// index of its name hash in enum 0x1d9b2bb0 (table 0x9c7b250), 0 when the payload does not set it. Throws on another
+// value.
+uint8_t WebLineHandOf(const msm2::animgraph::ClipEvent& e);
 
 class GraphSwingAnim final : public SwingAnim, public TrickAnim {
 public:

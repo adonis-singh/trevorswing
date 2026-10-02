@@ -51,6 +51,9 @@ constexpr uint32_t kFallModeField = 0x912eee90, kFallIndex = 0xe37c8501, kMirror
 constexpr uint32_t kFallModeValues[] = {0x140d130f, 0xd8e7e9f3, 0x01c20c0d, 0x8a74fdaa, 0x28b1bb3e, 0x6fd027c1};
 constexpr uint32_t kIndexTwo = 0x6f92d090;
 constexpr uint32_t kEnableType = 0xb8f74eb3, kEnableAll = 0xa1d52ebf, kEnableRePressOnly = 0xf974541b;
+constexpr uint32_t kHandType = 0xe20806ea;
+constexpr uint32_t kHandNames[] = {0x5a5b5a9f, 0xcd169386, 0xeb643a7d, 0x3a04c160,
+                                   0x1dc10b11, 0x86c1a209, 0xe7ce3672, 0x7cce9f6a};
 
 uint32_t field(const ag::ClipEvent& e, uint32_t name) {
     const uint32_t* v = e.Field(name);
@@ -147,6 +150,14 @@ msm2::tracker::EnableType EnableTypeOf(const ag::ClipEvent& e) {
     if (!v || *v == kEnableAll) return msm2::tracker::EnableType::kAll;
     if (*v == kEnableRePressOnly) return msm2::tracker::EnableType::kRePressOnly;
     throw std::runtime_error("swing anim: enable swing event with an unknown EnableType");
+}
+
+uint8_t WebLineHandOf(const ag::ClipEvent& e) {
+    const uint32_t* v = e.Field(kHandType);
+    if (!v) return 0;
+    const auto it = std::find(std::begin(kHandNames), std::end(kHandNames), *v);
+    if (it == std::end(kHandNames)) throw std::runtime_error("swing anim: web line event HandType not in enum 0x1d9b2bb0");
+    return uint8_t(it - std::begin(kHandNames));
 }
 
 ag::Graph::RootPose GraphSwingAnim::rootMotion(const ag::Instance& in, float t0, float t1) const {

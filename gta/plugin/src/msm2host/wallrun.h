@@ -272,7 +272,7 @@ public:
     bool cornerSling() const;    // in HeroStateWallRunCornerSling
     bool topMount() const;       // in HeroStateWallRunTopMount
     bool rangedEntry() const;    // in HeroStateWallRunRangedEntry
-    WebLine line(int hand) const;  // CornerSling's or CornerHook's web line from hand 0 (left) / 1 (right)
+    WebLine line(int hand) const;  // the sub-state's web line from hand 0 (left) / 1 (right): corners, AnimTo, Leap, RangedEntry
     const msm2::WallRunMove& driver() const;
     const msm2::wallrun::WallRunJumpLocal& jumpDriver() const;
     const HostWallHunter& hunter() const;
