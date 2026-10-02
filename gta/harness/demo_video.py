@@ -6,7 +6,8 @@ all four); `demo_video.py render <session dir>` renders demo.mp4 again from demo
 Segments, each one continuous take:
   street      A on Legion Square, RT in the air: swing, release, reswing twice, landing
   air_zip     falling 30 m above the square: swing, swing jump, web zips (A taps), landing
-  launch      demo_launch.py's inputs from 80 m above the square: swing, RT + LT point launch, launch jump, landing
+  launch      demo_launch.py's inputs from 80 m above the square: swing, RT + LT point launch onto the plaza beam,
+              perch, A: charge jump off it, landing
   truck       a flatbed driving in GTA traffic; Trevor in traversal mode drops from 6 m onto the point its bed reaches
               when he lands, and rides it on GTA physics after the grounded handback
 The game's video (harness/capture.py on GTA's gamescope), audio (audio.py) and the plugin CSV run for the whole
@@ -129,6 +130,18 @@ def launch() -> None:
     mark("launch")
     for cmd, n, _ in demo_launch.PULSE:
         pad("launch", cmd, n)
+    # The launch lands on the plaza beam (183.82,-868.31,42.06) and perches (handplant_toperch, beam_idle); an A tap
+    # from the perch charges and jumps (BeamIdleChargeJump), and the fall lands on the plaza.
+    send("pad off")
+    t = time.time()
+    while (s := parse(send("swing"))["state"]) != "beam_idle":
+        if seqs["launch"][-1] != s:
+            seqs["launch"].append(s)
+        assert time.time() - t < 10, ("launch: no perch", seqs["launch"])
+        time.sleep(0.02)
+    seqs["launch"].append(s)
+    frames(60)
+    pad("launch", "pad buttons=A", 8)
     until_grounded("launch", "pad off")
     frames(60)
     mark("launch_end")
