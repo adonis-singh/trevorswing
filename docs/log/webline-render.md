@@ -114,3 +114,15 @@ C++ loader for the materials and textures; engine draw; GTA DRAW_POLY overlay.
   DISABLE_GAMESCOPE_WSI=1'; the Steam runtime container drops LD_PRELOAD, so captures are taken through RenderDoc's
   target control (port 38920+, the Spider-Man2.exe process). Under the layer MSM2 runs at 1-5 fps while loading;
   one loading-screen frame is a 4.1 GB .rdc (copied in 90 s).
+
+## 10-03 00:25 CS_SkinSSSBlur lifted; lighting coverage complete
+
+- CS_SkinSSSBlur (9 taps, full/half/quarter/eighth colour by tap radius 4/16/64) added to lift_msm2.sh and
+  msm2_lighting_test. Its first mismatch bisected to bit-field reads from a two-word local array indexed by the
+  running sum of the field widths in material words 8/9 (nine widths, bits 0-23 and 28-31 of word 8, 0-9 of word 9).
+  Random words put the sum past 64, an out-of-bounds read the driver resolves differently per module. The test now
+  draws widths that sum to at most 64, as real materials do; then every word is equal.
+- Coverage: kernel scale (b2.zw) 0.04/0.08 reaches the quarter-colour band, 80 % of SssScale above 0.5; misc 32
+  with far pixels reaches Std's cascade-blend line. 5 programs x 17 cases, every block reached.
+- Frame 14555 replay: Skin's lighting dispatch is eid 9023 (152 tiles), Hair's eid 8847 (120), Jaccard 1.0 of the
+  float constants; bindings.py (scratch) names the others and their bindings next.
