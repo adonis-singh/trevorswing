@@ -52,6 +52,7 @@ hook wanted_update 12c8eb0
 # Also called outside Update (natives, REPORT_CRIME), so these record their own inputs.
 hook wanted_set_level 12c89f0
   pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   pre wanted rcx 0x4f0
   pre pos rdx 0x10
   pre ped_pos [rcx+0x4e0]+0x90 0x10
@@ -72,6 +73,7 @@ hook wanted_set_level 12c89f0
 
 hook wanted_spotted 12cb8e0
   pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   pre args rsp+0x28 0x10
   pre wanted rcx 0x4f0
   pre pos r8 0x10
@@ -125,6 +127,7 @@ hook wanted_cb100 12cb100
 # The crime pipeline (raise to a level, set the level, report a crime), also entered from natives and ped events.
 hook wanted_crime 12be1b0
   pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   pre args rsp+0x28 0x18
   pre wanted rcx 0x4f0
   pre pos rdx 0x10
@@ -145,6 +148,7 @@ hook wanted_crime 12be1b0
   post witnesses [@rcx+0xd0] 0x900
 hook wanted_set 12cca70
   pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   pre args rsp+0x28 0x18
   pre wanted rcx 0x4f0
   pre pos rdx 0x10
@@ -166,6 +170,7 @@ hook wanted_set 12cca70
   post witnesses [@rcx+0xd0] 0x900
 hook wanted_report 12cc6b0
   pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   pre args rsp+0x28 0x20
   pre wanted rcx 0x4f0
   pre pos r8 0x10

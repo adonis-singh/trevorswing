@@ -23,6 +23,9 @@ from Legion Square with the player invincible:
   wanted_step_chase   the same held at 3 stars, 15 s into the run pad (the cops chasing)
   wanted_step_hidden  the same held at 1 star, 5 s after a teleport away from the cops (the evasion timer running)
   wanted_step_crime   the same held 30 frames after REPORT_CRIME, no stars
+  wanted_step_pending the same held on the frame after SET_PLAYER_WANTED_LEVEL 3 (without _NOW)
+  wanted_step_report  the crime report 0x12cc6b0 (wanted_report) held inside REPORT_CRIME, no stars
+  wanted_step_raise   the level raise 0x12be1b0 (wanted_crime) held inside the plugin's `wanted 3`
 
 into data/recordings/gta/<name>, then stops the game. Before the recordings it runs engine/tools/audio_peek.py.
 Exit code 3 if another agent holds the lock, 4 if the replays do not build (before taking the lock).
@@ -162,8 +165,8 @@ def fetch_snapshot(name, replay, args=(), rounds=40):
         print(f"snapshot round {r}: fetched {len(want)} pages, {len(have)} in the snapshot", flush=True)
 
 
-def held_update(name):
-    gta_held_step.capture(REPO / "data/recordings/gta" / name, "wanted_update", STEP_REPLAY)
+def held_update(name, hook="wanted_update", trigger=None):
+    gta_held_step.capture(REPO / "data/recordings/gta" / name, hook, STEP_REPLAY, trigger)
 
 
 def wanted_step():
@@ -195,6 +198,23 @@ def wanted_step_crime():
     held_update("wanted_step_crime")
 
 
+def wanted_step_pending():
+    print("  PLAYER_ID ->", gtactl.send("native PLAYER_ID i"), flush=True)
+    print("  SET_PLAYER_WANTED_LEVEL ->", gtactl.send("native SET_PLAYER_WANTED_LEVEL v l: i:3 b:0"), flush=True)
+    held_update("wanted_step_pending")
+
+
+def wanted_step_report():
+    print("  PLAYER_ID ->", gtactl.send("native PLAYER_ID i"), flush=True)
+    held_update("wanted_step_report", "wanted_report",
+                lambda: print("  REPORT_CRIME ->", gtactl.send("native REPORT_CRIME v l: i:8 i:0", 600), flush=True))
+
+
+def wanted_step_raise():
+    held_update("wanted_step_raise", "wanted_crime",
+                lambda: print("  wanted 3 ->", gtactl.send("wanted 3", 600), flush=True))
+
+
 # name -> (wanted level, body, spec loaded before the recording, run after it while the game is up)
 SCENARIOS = {"wanted_run1": (1, run_pad, None, None), "wanted_run3": (3, run_pad, None, None),
              "wanted_still": (2, still, None, None), "wanted_crime": (0, crime, None, None),
@@ -204,7 +224,8 @@ SCENARIOS = {"wanted_run1": (1, run_pad, None, None), "wanted_run3": (3, run_pad
              "wind_walk": (0, wind_walk, "wind", lambda n: fetch_snapshot(n, WIND_REPLAY))}
 # name -> body that makes its own recording
 HELD = {"wanted_step": wanted_step, "wanted_step_chase": wanted_step_chase, "wanted_step_hidden": wanted_step_hidden,
-        "wanted_step_crime": wanted_step_crime}
+        "wanted_step_crime": wanted_step_crime, "wanted_step_pending": wanted_step_pending,
+        "wanted_step_report": wanted_step_report, "wanted_step_raise": wanted_step_raise}
 
 
 def main():
