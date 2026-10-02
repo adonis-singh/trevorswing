@@ -14,7 +14,11 @@ All from MSM2's configs as decoded by `assets/dump_configs.py` into `data/msm2/c
 - Unlock data (`Costs`, `RequiredLevelIndex`, `MissionUnlocked`, `Hidden`, `Obscured`, ...): not needed,
  the engine offers every suit.
 
-`ITSVSuits.Suits` (5) is a second list for the Spider-Verse suits, same entry layout.
+`ITSVSuits` is not a second menu: its 5 suit items are all in `SuitList`, and owning them unlocks its `RewardItem`
+(`perk_Animate_on_twos`). 18 `SuitList` entries are `Hidden` until unlocked in the story; the catalogue keeps them.
+
+Engine side: `msm2::LoadSuitCatalogue` (port/include/msm2/suits.h) reads `SuitList` from the install;
+tests/assets/msm2_suits_test checks the counts above and that every loadout and variant loads.
 
 ## A suit
 
@@ -41,7 +45,7 @@ slot) -> `Material` (a `.material` asset). A variant is the base suit model with
 
 ## For the engine
 
-The menu reads `SuitList` (+ `ITSVSuits`) from the install at run time, groups by `ValidCharacters`,
+The menu reads `SuitList` from the install at run time, groups by `ValidCharacters`,
 and persists `(hero, suit Name, variant Name)`. Loading a suit = body actor + head actor + suit model
 (+ mask model), then the variant's material overrides by slot name. The assets themselves come through
 `msm2::assets` (row 8).
