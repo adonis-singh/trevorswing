@@ -15,6 +15,7 @@
 #include "msm2/animgraph.h"
 #include "msm2/camera_target.h"
 #include "msm2/jump_camera.h"
+#include "msm2/state_air_onexit.h"
 #include "msm2/state_jump_exit.h"
 #include "msm2/tm_update.h"
 #include "msm2/tracker_timers.h"
@@ -159,6 +160,7 @@ public:
 
     AirDriver::Result result = AirDriver::Result::None;
     std::function<AirDriver::Result()> land;  // AirDriver::land on this frame
+    bool sling = false;  // result Zip is vf129's AutoLaunchSling
     TransitionManager* tm = nullptr;
     HostAirTrick* trick = nullptr;
     float heroGravity = 0;
@@ -326,7 +328,10 @@ public:
             case AirHooks::Crest::None: return false;
             case AirHooks::Crest::LedgeCrest: result = AirDriver::Result::LedgeCrest; return true;
             case AirHooks::Crest::PointLaunch: result = AirDriver::Result::PointLaunch; return true;
-            case AirHooks::Crest::Sling: result = AirDriver::Result::Zip; return true;
+            case AirHooks::Crest::Sling:
+                result = AirDriver::Result::Zip;
+                sling = true;
+                return true;
         }
         throw std::logic_error("vf129 result");
     }
@@ -545,6 +550,69 @@ private:
     const AirFrame& f_;
     AirEnterObjects& g_;
     TransitionManager& tm_;
+};
+
+// ClassInfo RVAs of the states the air driver leaves into (data/re/classinfo.tsv).
+constexpr uint32_t kClassFallLocal = 0xb244fa0, kClassAirTrick2Local = 0xb243000, kClassMeleeAirLocal = 0xb23aea0,
+                   kClassJumpDismountLocal = 0xb2463b0, kClassJumpOverLedgeLocal = 0xb2476b0,
+                   kClassSwingJumpLocal = 0xb2545a0, kClassAirDiveLocal = 0xb2428f0, kClassJumpLandLocal = 0xb246c10,
+                   kClassJumpLandIdleLocal = 0xb250cc0, kClassRollLandLocal = 0xb248410,
+                   kClassAutoLaunchSlingLocal = 0xb253aa0, kClassZipToPointLaunchLocal = 0xb255cb0,
+                   kClassWallRunMoveLocal = 0xb25eed0, kClassWallCrawlEnterLocal = 0xb25a4e0,
+                   kClassPerchEnterLocal = 0xb24d280, kClassMeleeTweakSyncLocal = 0xb23c4d0,
+                   kClassSprintMountLocal = 0xb24a2e0, kClassScaledAnimToLedgeLocal = 0xb2390e0,
+                   kClassLedgeCrestLocal = 0xb2384e0;
+
+// IsA HeroStateJumpLocal 0xb247140 among those states: its C++ children in data/re/rtti.tsv (AirDive, LedgeCrest,
+// JumpLand and the rest are not). The testset's recorded 0x29ba530 calls agree for Fall and JumpLand.
+bool JumpChild(uint32_t cls) {
+    switch (cls) {
+        case kClassJumpLocal:
+        case kClassFallLocal:
+        case kClassAirTrick2Local:
+        case kClassMeleeAirLocal:
+        case kClassJumpDismountLocal:
+        case kClassJumpOverLedgeLocal:
+        case kClassSwingJumpLocal: return true;
+        default: return false;
+    }
+}
+
+// The Jump/Fall driver OnExit's objects outside the tracker and TM: the host has none of the components it finds
+// (move input lock, trick rewards, stuck-fall tracker, moving surface rider, wingsuit manager, camera shaker, dodge
+// manager) nor live handles, so it does what MSM2 does when they are missing.
+class DriverExitEnv final : public AirOnExitEnv {
+public:
+    DriverExitEnv(uint32_t next, const AirFrame& f) : next_(next), f_(f) {}
+    bool NextIsA(uint32_t cls) override { return cls == next_ || (cls == kClassJumpLocal && JumpChild(next_)); }
+    void DeactivateComponent(uint32_t) override {}
+    void TrickRewardExit() override {}
+    void Obj1b8Exit() override { unhosted("driver OnExit: [cache+0x1b8]"); }
+    double Now() override { return f_.now; }
+    void MoverManagerExit() override { unhosted("driver OnExit: HeroMoverManager"); }
+    void DeactivateHandle(uint32_t) override {}
+    bool MovingSurfaceRiderExit() override { return false; }
+    void WingsuitManagerExit() override {}
+    void CameraShakerExit(bool) override {}
+    // STAND-IN as FrameEnv::CameraPitchLimits: the host camera takes no pitch limits from the Fall.
+    void CameraPitchLimits(const uint8_t[0x38]) override {}
+    bool AbilityLocked(uint32_t id) override { return msm2::abilitylock::Locked(*f_.lock, id, f_.now); }
+    uint32_t Dodge1d30() override { return 0; }
+    void DodgeContinue() override { unhosted("air dodge"); }
+    void LandingEvent(uint32_t, const Mat4&) override { unhosted("driver OnExit: moving surface landing event"); }
+    SwingDiveExitConfig DiveExitConfig() override {
+        const auto g = [&](uint32_t off) {
+            float v;
+            std::memcpy(&v, f_.swingCfg + off, 4);
+            return v;
+        };
+        return {g(0x1028), g(0x1038), g(0x103c), g(0x1040), g(0x1044)};
+    }
+    void ReleaseHandle(uint32_t) override {}
+
+private:
+    uint32_t next_;
+    const AirFrame& f_;
 };
 
 class TrickFallEnv final : public msm2::abilities::AirTrickFallEnv {
@@ -1001,9 +1069,13 @@ void AirDriver::reset() {
     windup_ = false;
     inFall_ = false;
     inJump_ = false;
+    driverLive_ = false;
 }
 
-void AirDriver::stateChanged(double now) { tm_.stateTime = now; }
+void AirDriver::stateChanged(double now) {
+    if (driverLive_) throw std::logic_error("air: a state entered with the jump driver not left");
+    tm_.stateTime = now;
+}
 
 namespace {
 // MoverStandard +0x77c, which HeroStateJumpBase's OnEnter and vf13 write.
@@ -1036,6 +1108,18 @@ uint32_t jumpClass(uint32_t type) {
     }
 }
 
+// The driver ClassInfo of the jump types.
+uint32_t jumpLocalClass(uint32_t type) {
+    switch (jumpClass(type)) {
+        case kStateSwingJump: return kClassSwingJumpLocal;
+        case kStateJumpOverLedge: return kClassJumpOverLedgeLocal;
+        case kStateJumpDismount: return kClassJumpDismountLocal;
+        case kStateAirTrick2: return kClassAirTrick2Local;
+        case kStateMeleeAir: return kClassMeleeAirLocal;
+        default: return kClassJumpLocal;
+    }
+}
+
 const msm2::state::JumpClass& jumpProcClass(uint32_t type) {
     switch (jumpClass(type)) {
         case kStateAirTrick2: return msm2::state::kHeroStateAirTrick2;
@@ -1058,8 +1142,50 @@ void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFram
     inFall_ = false;
 }
 
+void AirDriver::exitDriver(uint32_t next, const AirFrame& f) {
+    if (!driverLive_) return;
+    driverLive_ = false;
+    DriverExitEnv env(next, f);
+    // STAND-IN: [cache+0xd0] +0x744, [cache+0xd8] +0x870 and HeroCameraManager +0x1302 are not modelled by the host
+    // (nothing it runs reads them); the moving-surface landing event has no listener.
+    const AirExitObjects o{nullptr, nullptr, &anim_.heroGraph().flags48, nullptr,
+                           reinterpret_cast<TraversalTrackerExit*>(f.tracker),
+                           reinterpret_cast<uint8_t*>(&tm_) + 0xae0, false, false, nullptr, &f.xf};
+    if (fall_)
+        FallDriverOnExit(as<FallDriver>(), next, o, env);
+    else
+        JumpDriverOnExit(as<FallDriver>(), next, o, env);
+    if (tricking_) exitTrick(f);
+    if (overLedge_) exitOverLedge();
+    if (dismountLock_) exitDismount();
+}
+
+uint32_t AirDriver::resultClass(Result r, bool sling) const {
+    switch (r) {
+        case Result::Swing: return kClassSwingLocal;
+        case Result::Land:
+            switch (landing_.data.index()) {
+                case 0: return kClassRollLandLocal;  // AnimMotionData
+                case 1: return kClassJumpLandLocal;
+                default: return kClassJumpLandIdleLocal;
+            }
+        case Result::Zip: return sling ? kClassAutoLaunchSlingLocal : kClassWebZipLocal;
+        case Result::Glide: return kClassWingsuitGlideLocal;
+        case Result::PointLaunch: return kClassZipToPointLaunchLocal;
+        case Result::LedgeCrest: return kClassLedgeCrestLocal;
+        case Result::WallRun: return kClassWallRunMoveLocal;
+        case Result::WallCrawl: return kClassWallCrawlEnterLocal;
+        case Result::Perch: return kClassPerchEnterLocal;
+        case Result::SwingKick: return kClassMeleeTweakSyncLocal;
+        case Result::SprintMount: return kClassSprintMountLocal;
+        case Result::LedgeGrab: return kClassScaledAnimToLedgeLocal;
+        case Result::None: break;
+    }
+    throw std::logic_error("air: no state for result None");
+}
+
 void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f) {
-    if (dismountLock_) throw std::logic_error("air: a state entered with HeroStateJumpDismount not left");
+    exitDriver(fall ? kClassFallLocal : jumpLocalClass(type), f);
     f.camTarget->stateChange();
     if (!fall) leaveFall(jumpClass(type), nullptr, f);
     kind_ = &t_.kind(type);
@@ -1072,6 +1198,7 @@ void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f) {
     tricking_ = false;
     overLedge_ = false;
     windup_ = false;
+    driverLive_ = true;
     tm_.stateTime = f.now;
 }
 
@@ -1188,7 +1315,6 @@ void AirDriver::exitDismount() {
 }
 
 void AirDriver::exitOverLedge() {
-    // STAND-IN: HeroStateJumpLocal OnExit 0x12e8050 is not hosted for any air state.
     HostOverLedge::exit(overLedgeTail(), camMgr_, [] {});
     overLedge_ = false;
 }
@@ -1236,12 +1362,14 @@ AirDriver::Result AirDriver::checkWindup(const AirFrame& f, AirHooks& hooks) {
     if (hooks.grounded()) {
         windup_ = false;
         const Result r = land(f, hooks);
+        exitDriver(resultClass(r, false), f);
         leaveFall(kStateOther, nullptr, f);
         return r;
     }
     if (f.now - as<msm2::state::AirDriver>().enterTime < kWindupTime) return Result::None;
     windup_ = false;
     if (hooks.meleeHeld()) {
+        exitDriver(resultClass(Result::SwingKick, false), f);
         leaveFall(kStateOther, nullptr, f);
         return Result::SwingKick;
     }
@@ -1250,7 +1378,6 @@ AirDriver::Result AirDriver::checkWindup(const AirFrame& f, AirHooks& hooks) {
 }
 
 void AirDriver::exitTrick(const AirFrame& f) {
-    // STAND-IN: HeroStateJumpLocal OnExit 0x12e8050 is not hosted for any air state.
     TrickExitEnv env(f, obj_, tm_);
     msm2::abilities::AirTrickExitTail(as<msm2::abilities::AirTrickLocal>(), env);
     tricking_ = false;
@@ -1348,9 +1475,6 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     else
         taken = fall_ ? FallCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env)
                       : AirCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env);
-    const bool left = taken || env.trickRequested || env.diveRequest || env.fallRequest;
-    if (overLedge_ && left) exitOverLedge();
-    if (dismountLock_ && left) exitDismount();
     if (env.trickRequested) {
         enterTrick(f);
         return Result::None;
@@ -1360,6 +1484,7 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
         return Result::None;
     }
     if (env.diveRequest) {
+        exitDriver(kClassAirDiveLocal, f);
         leaveFall(kStateAirDive, nullptr, f);
         f.camTarget->stateChange();
         msm2::abilities::AirDiveEnter(dive_, env.diveRequest->vel, env.diveRequest->anim, t_.airDive.exitTime);
@@ -1374,7 +1499,10 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
         return Result::None;
     }
     const Result r = taken ? env.result : Result::None;
-    if (r != Result::None) leaveFall(r == Result::LedgeCrest ? kStateJumpOverLedge : kStateOther, nullptr, f);
+    if (r != Result::None) {
+        exitDriver(resultClass(r, env.sling), f);
+        leaveFall(r == Result::LedgeCrest ? kStateJumpOverLedge : kStateOther, nullptr, f);
+    }
     if (env.swing) hooks.startSwing(*env.swing);
     return r;
 }
@@ -1449,7 +1577,6 @@ AirDriver::Result AirDriver::checkTrick(const AirFrame& f, AirHooks& hooks) {
     TrickFallEnv fall(f, heroGravity_);
     TrickCheckEnv env(jump, as<JumpLocal>(), as<msm2::abilities::AirTrickLocal>(), proc_, f, hooks, tm_, clk, fall);
     if (!msm2::abilities::AirTrickCheckTransitions(as<msm2::abilities::AirTrickLocal>(), env)) return Result::None;
-    exitTrick(f);
     if (jump.trickRequested) {
         enterTrick(f);
         return Result::None;
@@ -1459,6 +1586,7 @@ AirDriver::Result AirDriver::checkTrick(const AirFrame& f, AirHooks& hooks) {
         return Result::None;
     }
     if (jump.diveRequest) {
+        exitDriver(kClassAirDiveLocal, f);
         leaveFall(kStateAirDive, nullptr, f);
         f.camTarget->stateChange();
         msm2::abilities::AirDiveEnter(dive_, jump.diveRequest->vel, jump.diveRequest->anim, t_.airDive.exitTime);
@@ -1473,7 +1601,12 @@ AirDriver::Result AirDriver::checkTrick(const AirFrame& f, AirHooks& hooks) {
         enterFall(g, &fall.fall->second);
         return Result::None;
     }
-    if (jump.result != Result::None) leaveFall(kStateOther, nullptr, f);
+    if (jump.result == Result::None) {
+        exitTrick(f);
+        return Result::None;
+    }
+    exitDriver(resultClass(jump.result, jump.sling), f);
+    leaveFall(kStateOther, nullptr, f);
     if (jump.swing) hooks.startSwing(*jump.swing);
     return jump.result;
 }

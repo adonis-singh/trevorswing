@@ -402,6 +402,12 @@ private:
     void leaveFall(uint32_t next, const msm2::state::FallData* nextData, const AirFrame& f);
     // The driver's vf28 on the landing frame: Result::Land with landing_, or Result::Perch (JumpLanding's TM +0x6d0).
     Result land(const AirFrame& f, AirHooks& hooks);
+    // The jump driver's OnExit when the state is left for ClassInfo `next`: HeroStateJumpLocal 0x12e8050 or
+    // HeroStateFallLocal 0x12d2f60 (port/state/air_onexit.cpp), then the AirTrick2 / JumpOverLedge / JumpDismount
+    // tail. Once per driver entry.
+    void exitDriver(uint32_t next, const AirFrame& f);
+    // The ClassInfo of the state a check result enters (sling: vf129's AutoLaunchSling; Land: landing_'s state).
+    uint32_t resultClass(Result r, bool sling) const;
 
     const AirTuning& t_;
     float heroGravity_;
@@ -433,6 +439,7 @@ private:
     bool inFall_ = false;  // the Fall processor was entered and not exited
     bool inJump_ = false;  // a jump state's processor OnEnter mover writes ran and its vf13's did not
     LandRequest landing_;
+    bool driverLive_ = false;  // a Jump-derived driver was entered and its OnExit did not run
 };
 
 }  // namespace msm2host
