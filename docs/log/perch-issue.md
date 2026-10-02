@@ -687,3 +687,18 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - Dev pad data/scratch/perch-issue/crawl_dev.{pad,json}: high_swings' lines 1-9 (and its 02:56 pad_ms), the second RT
   line cut at 2339 ms (the 02:56 take wall-runs from 8421 to 8977 ms game time), 2.5 s stick forward, 1.5 s
   neutral, A, 3 s neutral. Take dev/perch-crawl1 waits for the msm2 lock (the test set records on msm2b).
+- 14:16 The host enters the crawl from a wall run only on the RT release (CheckTransitions ledge_path, needs timer220
+  = 0). OnEnter sets timer220 = 0.75 when the wall info is < 0.2 (a sideways entry), so the host's sideways run at
+  sbs/high_swings' spot (159-184, vel_dir.y 0) never crawls. MSM2 scan of 5 Peter sessions (wr_release.py): RT-release
+  crawls only from up-runs (high_swings 1142); most WallRunToWallCrawl entries have released 0 (another caller). The
+  reference pad now uses the air entry (0x112bed0, hosted): jump off the peter_tower roof's parapet into the facade.
+
+## 10-02 14:20 GTA ped rotation from Output up/front
+
+- host.cpp set only SET_ENTITY_HEADING, so a posed hero (crawl: up = wall normal) stood upright in GTA. Now
+  SET_ENTITY_QUATERNION from (front, up) (coords.h entityQuaternion; camRotation degenerates for a vertical front),
+  Output::pos = feet + up * kPedOrigin (tse_game draws the ped there), read back with the last frame's up (drawnUp_).
+- GTA probe pedrot-20261002-142824 (one-shot sets on Trevor standing): pitch 60, roll 90 and the 90 deg quaternion
+  show on the frame, GTA stands him up within 0.5 s (GET_ENTITY_PITCH 0 after 2.5 s); the host sets it every frame.
+- tse_game A/B (same tree with/without): high_swings and peter_swing_launch frames.csv byte-identical.
+- anim-blend 4722 is not the hero frame: MSM2's hero up is (0, 1, 0) through peter_swing_launch's launch (172-240).
