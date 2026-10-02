@@ -55,6 +55,11 @@ hook TM_TransitionSwing 1119d70
   pre  xform  [[rcx+0x10]] 64
   post regs
   post tm     @rcx 0xbc0
+# Game setting 0x59 (swing assist) as TransitionSwing reads it: 0x3603cd0(settings 0xb6c9270, &key) at 0x1119e81.
+hook TS_setting 3603cd0
+  callers 1119d70-111a4ab
+  pre  id     rdx 4
+  post regs
 hook TM_TransitionSwingJump 111a4b0
   pre  regs
   pre  tm     rcx 0xbc0
