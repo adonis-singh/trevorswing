@@ -5,11 +5,15 @@
 // and .data pages hold the dump's values, both listed as missing (--missing, live addresses, for the next snapshot
 // round). A fault outside that memory ends the call and is counted by RVA.
 //   tse_ped_dump_trace <recording dir> <GTA5_Enhanced.dump.exe> [--hook name (pp_process)] [--snap file]
-//                      [--missing out] [--trace out] [--calls N] [--lifted]
+//                      [--missing out] [--trace out] [--calls N] [--lifted] [--answers] [--translation]
 // --snap file: records {u64 live address, u64 1 if unreadable in the game, 4096 bytes}.
 // --trace out: single-steps the calls and writes one executed RVA per line; prints the indirect call targets.
 // --lifted: runs each call on the original code and on the translation of its hook (pp_process processPhysics, pp_post
-// postPhysics, pp_ground groundUpdate, pp_impacts impacts), compares.
+// postPhysics, pp_ground groundUpdate, pp_impacts impacts, the pedtask.spec motion-task methods), compares.
+// --answers: the MoVE helper calls (mvparams.spec) of the original and the translation are checked against the
+// recorded ones inside the call and GetFlag/GetFloat return the recorded results (the dump's network memory is the
+// snapshot's, not the call's). --translation: the per-call run takes the translation instead of the original, so
+// the post dumps compare it with the game.
 // --loop out [--access out] [--trace out]: the whole physics step on persistent memory (runLoop): which inputs other
 // GTA code writes; with --access also every call's first accesses and the pages they touch (accessEnd, for
 // ped_image.py); with --trace the original functions instead of the translations, single-stepped (the states the
@@ -44,6 +48,11 @@ uint64_t g_ring[64];
 uint32_t g_ringAt = 0;
 sigjmp_buf g_callJmp;
 uint64_t g_faultRip = 0, g_faultAddr = 0;
+// --answers: the recorded mv_* calls inside the current call, the next one's index, and why a helper call stopped
+std::vector<const ts::Call*> g_answers;
+size_t g_answerAt = 0;
+bool g_answering = false;
+std::string g_answerStop;
 
 constexpr uint64_t kColliderJob = 0x1077ec0;  // rage collider integration job (pj_vel runs inside it)
 
@@ -429,6 +438,34 @@ std::map<uint64_t, std::vector<uint8_t>> capture(const std::vector<std::pair<uin
     return st;
 }
 
+// The translation of hook `h` on the call's registers, at a fresh stack; its al.
+uint8_t translate(const std::string& h, const ts::Regs& r) {
+    float dt;
+    std::memcpy(&dt, r.xmm[1], 4);
+    if (h == "pp_process") return tse::pedphys::processPhysics(freshStack(), r.rcx, dt, r.r8, r.r9);
+    if (h == "pp_post") tse::pedphys::postPhysics(freshStack(), r.rcx, r.rdx, r.r8);
+    else if (h == "pp_ground") tse::pedphys::groundUpdate(freshStack(), r.rcx, r.rdx);
+    else if (h == "pp_impacts") tse::pedphys::impacts(freshStack(), r.rcx, r.rdx);
+    else if (h == "nf_pair") tse::pedphys::narrowPair(freshStack(), r.rdx);
+    else if (h == "pp_mover") tse::pedphys::mover(freshStack(), r.rcx, dt);
+    else if (h == "tl_post") return tse::pedtask::locoPost(freshStack(), r.rcx);
+    else if (h == "tl_signals") return tse::pedtask::locoSignals(freshStack(), r.rcx);
+    else if (h == "tm_pre") return tse::pedtask::motionPre(freshStack(), r.rcx);
+    else if (h == "tm_post") return tse::pedtask::motionPost(freshStack(), r.rcx);
+    else if (h == "tm_f0") tse::pedtask::motionF0(freshStack(), r.rcx);
+    else if (h == "tm_signals") return tse::pedtask::motionSignals(freshStack(), r.rcx);
+    else {
+        std::fprintf(stderr, "no translation of hook %s\n", h.c_str());
+        std::exit(2);
+    }
+    return 0;
+}
+// translations whose al the callers read
+bool hasAl(const std::string& h) {
+    return h == "pp_process" || h == "tl_post" || h == "tl_signals" || h == "tm_pre" || h == "tm_post" ||
+           h == "tm_signals";
+}
+
 // --lifted: each call on the original code, then on its hook's translation from the same memory
 // (snapshot, dumps, the dump's .data); compares al and every page either run can reach.
 int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, const std::vector<ts::Call>& nested,
@@ -442,8 +479,10 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
     for (auto& c : calls) {
         if (n++ == maxCalls) break;
         std::vector<const ts::Dump*> dumps;
+        g_answers.clear();
         for (auto& d : nested) {
             if (d.pre->tid != c.pre->tid || idx(d.pre) < idx(c.pre) || idx(d.pre) > idx(c.post)) continue;
+            if (d.hook->name.starts_with("mv_")) g_answers.push_back(&d);
             for (auto* x : memory_dumps(*d.pre)) dumps.push_back(x);
         }
         for (auto* x : memory_dumps(*c.pre)) dumps.push_back(x);
@@ -466,6 +505,7 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
         for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
         std::memcpy(a.xmmHi, r.xmm[4], sizeof a.xmmHi);
         const uint32_t seedBefore = wineRandSeed();
+        g_answerAt = 0;
         bool ok = sigsetjmp(g_callJmp, 1) == 0;
         if (ok) hangAfter(kCallMs), invoke(&a), hangAfter(0);
         const uint32_t seedWant = wineRandSeed();
@@ -477,27 +517,11 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
             continue;
         }
         setUp();
-        float dt;
-        std::memcpy(&dt, r.xmm[1], 4);
         uint8_t al = 0;
+        g_answerAt = 0;
         int code = sigsetjmp(g_callJmp, 1);
         const std::string& h = c.hook->name;
-        // translations whose al the comparison takes (the others return nothing the callers read)
-        const bool hasAl = h == "pp_process" || h == "tl_post" || h == "tl_signals" || h == "tm_pre" || h == "tm_post" ||
-                           h == "tm_signals";
-        if (code == 0) hangAfter(kCallMs);
-        if (code == 0 && h == "pp_post") tse::pedphys::postPhysics(freshStack(), r.rcx, r.rdx, r.r8);
-        if (code == 0 && h == "pp_ground") tse::pedphys::groundUpdate(freshStack(), r.rcx, r.rdx);
-        if (code == 0 && h == "pp_impacts") tse::pedphys::impacts(freshStack(), r.rcx, r.rdx);
-        if (code == 0 && h == "nf_pair") tse::pedphys::narrowPair(freshStack(), r.rdx);
-        if (code == 0 && h == "pp_mover") tse::pedphys::mover(freshStack(), r.rcx, dt);
-        if (code == 0 && h == "tl_post") al = tse::pedtask::locoPost(freshStack(), r.rcx);
-        if (code == 0 && h == "tl_signals") al = tse::pedtask::locoSignals(freshStack(), r.rcx);
-        if (code == 0 && h == "tm_pre") al = tse::pedtask::motionPre(freshStack(), r.rcx);
-        if (code == 0 && h == "tm_post") al = tse::pedtask::motionPost(freshStack(), r.rcx);
-        if (code == 0 && h == "tm_f0") tse::pedtask::motionF0(freshStack(), r.rcx);
-        if (code == 0 && h == "tm_signals") al = tse::pedtask::motionSignals(freshStack(), r.rcx);
-        if (code == 0 && h == "pp_process") al = tse::pedphys::processPhysics(freshStack(), r.rcx, dt, r.r8, r.r9);
+        if (code == 0) hangAfter(kCallMs), al = translate(h, r);
         hangAfter(0);
         auto got = code == 0 ? capture(m.runs, snapData) : decltype(capture(m.runs, snapData)){};
         tearDown();
@@ -512,11 +536,12 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
                 std::snprintf(k, sizeof k, "fault at %s+%#lx address %#lx", dl.dli_fname ? dl.dli_fname : "?",
                               (unsigned long)(g_faultRip - (uint64_t)dl.dli_fbase), (unsigned long)g_faultAddr);
             else if (code == 2) std::snprintf(k, sizeof k, "unreached %#lx", (unsigned long)g_liftSite);
+            else if (code == 4) std::snprintf(k, sizeof k, "helper call %s", g_answerStop.c_str());
             else std::snprintf(k, sizeof k, "bad target %#lx at %#lx", (unsigned long)g_liftTarget, (unsigned long)g_liftSite);
             liftStops[k]++;
             continue;
         }
-        bool eq = !hasAl || al == (uint8_t)a.ret;
+        bool eq = !hasAl(h) || al == (uint8_t)a.ret;
         if (!eq) diffWords["al"]++;
         if (crtRandSeed != seedWant) eq = false, diffWords["rand seed"]++;
         for (auto& [p, w] : want) {
@@ -888,21 +913,82 @@ void animAfterMover(uint64_t, float) {}
 
 }  // namespace tse::pedphys
 
-// The motion tasks' MoVE helper calls run the exe's helper functions, which take the id by address.
+// The motion tasks' MoVE helper calls run the exe's helper functions, which take the id by address. With --answers
+// they are the recorded mv_* calls inside the task call instead, in call order, for the translation and (through
+// the patched exe functions) the original: each helper call must be the next one (hook, helper, id, value) and
+// GetFlag/GetFloat return its recorded result. SetClipSet 0x1630a50 has no hook and runs the exe's either way.
+
 namespace tse::pedtask {
 
 template <class R, class... A>
 R exe(uint64_t rva, A... a) {
     return ((R(MSABI*)(A...))(g_exe.base + rva))(a...);
 }
-void mvSetFloat(uint64_t h, uint32_t id, float v) { exe<void>(0x162d380, h, &id, v); }
-void mvSetFlag(uint64_t h, uint32_t id, bool v) { exe<void>(0x162d430, h, (uint64_t)v, &id); }
-void mvSetBool(uint64_t h, uint32_t id, bool v) { exe<void>(0x1630be0, h, &id, (uint64_t)v); }
-void mvTrigger(uint64_t h, uint32_t id) { exe<void>(0x1615400, h, &id); }
-bool mvGetFlag(uint64_t h, uint32_t id) { return exe<uint8_t>(0x16156b0, h, &id); }
-float mvGetFloat(uint64_t h, uint32_t id) { return exe<float>(0x16157e0, h, &id); }
-void mvSetClip(uint64_t h, uint32_t id, uint64_t clip) { exe<void>(0x162d2c0, h, clip, &id); }
+
+[[noreturn]] void answerStop(const char* hook, uint32_t id, const char* why) {
+    char b[128];
+    std::snprintf(b, sizeof b, "%s %08x: %s", hook, id, why);
+    g_answerStop = b;
+    siglongjmp(g_callJmp, 4);
+}
+// The next recorded helper call, which must be `hook` on helper `h` with id `id`.
+const ts::Call& answer(const char* hook, uint64_t h, uint32_t id) {
+    if (g_answerAt == g_answers.size()) answerStop(hook, id, "not recorded");
+    const ts::Call& c = *g_answers[g_answerAt++];
+    uint32_t rid;
+    std::memcpy(&rid, c.pre_dump("id").data(), 4);
+    if (c.hook->name != hook || rid != id) answerStop(hook, id, ("recorded " + c.hook->name).c_str());
+    if (c.pre_regs().rcx != h) answerStop(hook, id, "other helper");
+    return c;
+}
+
+void mvSetFloat(uint64_t h, uint32_t id, float v) {
+    if (!g_answering) return exe<void>(0x162d380, h, &id, v);
+    if (answer("mv_float", h, id).pre_regs().xmm_u(2) != std::bit_cast<uint32_t>(v)) answerStop("mv_float", id, "value");
+}
+void mvSetFlag(uint64_t h, uint32_t id, bool v) {
+    if (!g_answering) return exe<void>(0x162d430, h, (uint64_t)v, &id);
+    if ((answer("mv_flag", h, id).pre_regs().rdx & 0xff) != v) answerStop("mv_flag", id, "value");
+}
+void mvSetBool(uint64_t h, uint32_t id, bool v) {
+    if (!g_answering) return exe<void>(0x1630be0, h, &id, (uint64_t)v);
+    if ((answer("mv_bool", h, id).pre_regs().r8 & 0xff) != v) answerStop("mv_bool", id, "value");
+}
+void mvTrigger(uint64_t h, uint32_t id) {
+    if (!g_answering) return exe<void>(0x1615400, h, &id);
+    answer("mv_trig", h, id);
+}
+bool mvGetFlag(uint64_t h, uint32_t id) {
+    if (!g_answering) return exe<uint8_t>(0x16156b0, h, &id);
+    return answer("mv_getflag", h, id).post_regs().rax & 0xff;
+}
+float mvGetFloat(uint64_t h, uint32_t id) {
+    if (!g_answering) return exe<float>(0x16157e0, h, &id);
+    return answer("mv_getfloat", h, id).post_regs().xmm_f(0);
+}
+void mvSetClip(uint64_t h, uint32_t id, uint64_t clip) {
+    if (!g_answering) return exe<void>(0x162d2c0, h, clip, &id);
+    if (answer("mv_clip", h, id).pre_regs().rdx != clip) answerStop("mv_clip", id, "clip");
+}
 void mvSetClipSet(uint64_t h, uint32_t var, uint32_t set) { exe<void>(0x1630a50, h, &set, &var); }
+
+// the exe's helper functions as answered by the hosts above (--answers)
+MSABI void exeSetFloat(uint64_t h, const uint32_t* id, float v) { mvSetFloat(h, *id, v); }
+MSABI void exeSetFlag(uint64_t h, uint64_t v, const uint32_t* id) { mvSetFlag(h, *id, v & 0xff); }
+MSABI void exeSetBool(uint64_t h, const uint32_t* id, uint64_t v) { mvSetBool(h, *id, v & 0xff); }
+MSABI void exeTrigger(uint64_t h, const uint32_t* id) { mvTrigger(h, *id); }
+MSABI uint64_t exeGetFlag(uint64_t h, const uint32_t* id) { return mvGetFlag(h, *id); }
+MSABI float exeGetFloat(uint64_t h, const uint32_t* id) { return mvGetFloat(h, *id); }
+MSABI void exeSetClip(uint64_t h, uint64_t clip, const uint32_t* id) { mvSetClip(h, *id, clip); }
+void patchAnswers() {
+    run::patch_jump(0x162d380, (const void*)&exeSetFloat);
+    run::patch_jump(0x162d430, (const void*)&exeSetFlag);
+    run::patch_jump(0x1630be0, (const void*)&exeSetBool);
+    run::patch_jump(0x1615400, (const void*)&exeTrigger);
+    run::patch_jump(0x16156b0, (const void*)&exeGetFlag);
+    run::patch_jump(0x16157e0, (const void*)&exeGetFloat);
+    run::patch_jump(0x162d2c0, (const void*)&exeSetClip);
+}
 
 }  // namespace tse::pedtask
 
@@ -910,7 +996,7 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         std::fprintf(stderr,
                      "usage: %s <recording dir> <GTA5_Enhanced.dump.exe> [--snap file] [--missing out] [--trace out] "
-                     "[--calls N] [--hook name] [--lifted] [--loop out [--access out]]\n",
+                     "[--calls N] [--hook name] [--lifted] [--answers] [--translation] [--loop out [--access out]]\n",
                      argv[0]);
         return 2;
     }
@@ -919,10 +1005,11 @@ int main(int argc, char** argv) {
     const char *snapPath = nullptr, *missingOut = nullptr, *traceOut = nullptr, *jobOut = nullptr, *accessOut = nullptr,
                *loopOut = nullptr;
     std::string hookName = "pp_process";
-    bool lifted = false;
+    bool lifted = false, answers = false, translation = false;
     for (int i = 3; i < argc; i += 2) {
-        if (!std::strcmp(argv[i], "--lifted")) {
-            lifted = true;
+        if (!std::strcmp(argv[i], "--lifted") || !std::strcmp(argv[i], "--answers") ||
+            !std::strcmp(argv[i], "--translation")) {
+            (argv[i][2] == 'l' ? lifted : argv[i][2] == 'a' ? answers : translation) = true;
             i--;
             continue;
         }
@@ -956,6 +1043,7 @@ int main(int argc, char** argv) {
     // 0x701cb0 asks vf +0x10 of the object at .data 0x3e0c630, which lives in another module (not in the memory
     // dump); false, as in the vehicle and traffic recordings (docs/re-gta/vehicles.md)
     run::patch_jump(0x701cb0, (const void*)&stub_zero);
+    if (answers) tse::pedtask::patchAnswers(), g_answering = true;
     std::vector<SnapPage> snap = snapPath ? loadSnap(snapPath) : std::vector<SnapPage>{};
     std::set<uint64_t> snapData;  // .data pages the snapshot holds (mapped addresses)
     for (auto& s : snap)
@@ -1024,14 +1112,17 @@ int main(int argc, char** argv) {
         std::map<uint32_t, std::array<uint32_t, 3>> first;  // word -> frame, traced value, recorded value
     };
     std::map<std::string, PostCmp> postCmp;  // returned calls: memory after the original code vs the post dumps
+    std::map<std::string, uint64_t> answerStops;  // --answers: calls a helper call or the translation stopped
     size_t n = 0, ran = 0;
     for (auto& c : calls) {
         if (n++ == maxCalls) break;
         std::vector<const ts::Dump*> dumps;
         std::set<std::string> inside;
+        g_answers.clear(), g_answerAt = 0;
         for (auto& d : nested) {
             if (d.pre->tid != c.pre->tid || idx(d.pre) < idx(c.pre) || idx(d.pre) > idx(c.post)) continue;
             inside.insert(d.hook->name);
+            if (d.hook->name.starts_with("mv_")) g_answers.push_back(&d);
             for (auto* x : memory_dumps(*d.pre)) dumps.push_back(x);
         }
         for (auto& s : inside) reached[s]++;
@@ -1045,10 +1136,18 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
         std::memcpy(a.xmmHi, r.xmm[4], sizeof a.xmmHi);
         g_prev = 0;
-        if (sigsetjmp(g_callJmp, 1) == 0) {
+        int code = sigsetjmp(g_callJmp, 1);
+        if (code == 0) {
             hangAfter(traceOut ? kTraceCallMs : kCallMs);
-            invoke(&a);
+            if (translation) translate(c.hook->name, r);
+            else invoke(&a);
             hangAfter(0);
+            if (g_answering && g_answerAt < g_answers.size()) {
+                auto& next = *g_answers[g_answerAt];
+                uint32_t id;
+                std::memcpy(&id, next.pre_dump("id").data(), 4);
+                tse::pedtask::answerStop(next.hook->name.c_str(), id, "recorded, not made");
+            }
             ran++;
             if (c.post)
                 for (auto* d : memory_dumps(*c.post)) {
@@ -1069,6 +1168,13 @@ int main(int argc, char** argv) {
                         }
                     if (!same) pc.differ++;
                 }
+        } else if (code == 4) {
+            answerStops[g_answerStop]++;
+        } else if (code != 1) {
+            char k[96];
+            std::snprintf(k, sizeof k, code == 2 ? "translation unreached %#lx" : "translation bad target at %#lx",
+                          (unsigned long)g_liftSite);
+            answerStops[k]++;
         } else {
             uint64_t rva = g_faultRip - g_exe.base;
             if (faults[{rva, g_faultAddr}]++ == 0)
@@ -1097,6 +1203,7 @@ int main(int argc, char** argv) {
             std::printf("  +0x%x first at frame %u: traced %08x recorded %08x\n", top[i].second, e[0], e[1], e[2]);
         }
     }
+    for (auto& [why, k] : answerStops) std::printf("stopped: %s in %lu calls\n", why.c_str(), (unsigned long)k);
     for (auto& [key, k] : faults)
         std::printf("fault at rva %#lx address %#lx in %lu calls\n", (unsigned long)key.first,
                     (unsigned long)key.second, (unsigned long)k);
