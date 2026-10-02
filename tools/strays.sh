@@ -11,10 +11,10 @@ while sleep 30; do
   tmux list-panes -a -F '#{session_name} #{pane_pid}' | while read -r s p; do
     case $s in swarm-*|lead|merge|qbt) continue ;; esac
     cg=$(cut -d: -f3 "/proc/$p/cgroup" 2>/dev/null) || continue
-    [[ $cg == */tmux-spawn-*.scope ]] && move "/sys/fs/cgroup$cg/cgroup.procs"
+    if [[ $cg == */tmux-spawn-*.scope ]]; then move "/sys/fs/cgroup$cg/cgroup.procs"; fi
   done
   for f in "$U"/app.slice/*/cgroup.procs; do
     p=$(head -1 "$f") && [ -n "$p" ] || continue
-    [[ $(readlink "/proc/$p/cwd" 2>/dev/null) == "$repo"* ]] && move "$f"
+    if [[ $(readlink "/proc/$p/cwd" 2>/dev/null) == "$repo"* ]]; then move "$f"; fi
   done
 done
