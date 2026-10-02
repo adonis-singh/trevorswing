@@ -20,6 +20,7 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "../state/tree.h"
@@ -446,6 +447,13 @@ void zipEnter(const ts::Recording& rec, uint64_t s0, const std::vector<an::Recor
     return v;
   };
   auto row = [](const msm2::Mat4& m, int r) { return msm2::Vec3{m.r[r].x, m.r[r].y, m.r[r].z}; };
+  // The attach point at td off + 8 in the hero's frame (x side, y up, z forward), zero when the flag is clear.
+  auto point = [&](const uint8_t* td, uint32_t off, uint32_t flag, const msm2::Mat4& hero) {
+    if (!(u32(td, 0x83) & flag)) return msm2::Vec3{};
+    const msm2::Vec3 d = vec(td, off + 8) - row(hero, 3);
+    auto dot = [&](int r) { return d.x * hero.r[r].x + d.y * hero.r[r].y + d.z * hero.r[r].z; };
+    return msm2::Vec3{dot(0), dot(1), dot(2)};
+  };
   Report rp;
   for (size_t i = 0; i < std::min(host.size(), calls.size()); i++) {
     const auto& [hf, h] = host[i];
@@ -461,6 +469,13 @@ void zipEnter(const ts::Recording& rec, uint64_t s0, const std::vector<an::Recor
     rp.u("td +0x23 zip point set", s, u64(h->td, 0x23) != 0, u64(m, 0x23) != 0);
     rp.u("td +0x33 left attached", s, u64(h->td, 0x33) != 0, u64(m, 0x33) != 0);
     rp.u("td +0x47 right attached", s, u64(h->td, 0x47) != 0, u64(m, 0x47) != 0);
+    for (const auto& [name, off, flag] : {std::tuple{"td +0x3b left point", 0x33u, 0x1000u},
+                                          std::tuple{"td +0x4f right point", 0x47u, 0x2000u}}) {
+      const msm2::Vec3 ph = point(h->td, off, flag, h->hero), pm = point(m, off, flag, mx);
+      rp.f(std::string(name) + " side", s, ph.x, pm.x);
+      rp.f(std::string(name) + " up", s, ph.y, pm.y);
+      rp.f(std::string(name) + " forward", s, ph.z, pm.z);
+    }
     rp.v("td +0x5b target - hero", s, vec(h->td, 0x5b) - row(h->hero, 3), vec(m, 0x5b) - row(mx, 3));
     rp.v("td +0x67 normal", s, vec(h->td, 0x67), vec(m, 0x67));
     rp.f("td +0x7f point parameter", s, msm2::FloatFromBits(u32(h->td, 0x7f)), msm2::FloatFromBits(u32(m, 0x7f)));

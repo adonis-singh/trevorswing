@@ -595,3 +595,17 @@ frames, no zip), `port-zip-5` (483 MB, 2983 frames, 2 zips, 3 slingshot launches
   takeoff facing -30.16 vs -30.13; zip 1 entry -41.3 vs -44.17; zip target relative to the facing -9.7 vs -17.3
   (LS geometry), the zip turns 7.9 of it (81 %) vs MSM2 14.1 (82 %); zip 2 +9.4 vs +11.1, turns 80 % vs 80 %.
   JumpEnter '+0x34 dir yaw from forward' at 93: 35.11 both (was 0 vs 35).
+
+## 2026-10-02 17:20 — Recorded zip hands in every hand draw
+
+- sbs-20261002-163023 peter_jump_zips: both GTA zips attached with the other hand than MSM2 (td +0x83 0x1000 vs
+  0x2000 at 105, 0x2000 vs 0x1000 at 150), offline tse_game matched. answer_diff now prints the attach points in
+  the hero's frame (td +0x3b / +0x4f minus hero position, on rows 0-2): GTA zip 1 had one point, side +37.5,
+  forward 43.6, taken by the left hand; MSM2 took a point at side +32.5, forward 104 with the right.
+- The fan's one-point cases pick the hand with their own RNG draws (0x114d3c0 forward probe: a random side;
+  0x114e8b0: one of two columns, or both above 15 deg), which drew from the RNG, not from zip_hands. FanQueries
+  gains SideRandom(); with recorded hands every hand draw returns MSM2's hand of the next zip (0 keeps right,
+  1 << 15 left). Cases where the geometry gives one side and no draw keep the geometry's hand.
+- Fail-fast: a host zip past the recorded count throws ("MSM2 zipped N times") at the entry.
+- Offline peter_jump_zips: hands RL same as before (td +0x83 same 2 of 2); forced LR: zip 1 stays R (one-sided,
+  no draw), zip 2 follows the seed (R).

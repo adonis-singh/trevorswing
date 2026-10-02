@@ -17,6 +17,7 @@ struct Replay : FanQueries {
   size_t ri = 0, ii = 0;
   uint32_t handles[38];
   std::vector<HitRecord> hits;
+  uint32_t rng[4];
   ts::Checker& chk;
   uint64_t frame;
 
@@ -43,6 +44,7 @@ struct Replay : FanQueries {
     }
     return ts::at<uint32_t>(ids[ii++]->post_dump("id"), 0);
   }
+  uint32_t SideRandom() override { return Rand(rng); }
 };
 
 // Queries issued inside one fan call, in order; each is checked against the port's arguments.
@@ -149,13 +151,12 @@ void check_fallback(const ts::Recording& rec, ts::Checker& chk, uint64_t& n, uin
     TargetingCtx t = zt::load<TargetingCtx>(c.pre_dump("tgt"));
     ZipEntry e = zt::load<ZipEntry>(c.pre_dump("fb"));
     TargetingFlags fl = zt::load<TargetingFlags>(c.pre_dump("flags"));
-    uint32_t rng[4];
-    std::memcpy(rng, c.pre_dump("rng").data(), sizeof rng);
     Replay q(rec, t, chk, c.frame);
+    std::memcpy(q.rng, c.pre_dump("rng").data(), sizeof q.rng);
     q.results = zt::inner_all(rec, results, c);
     q.ids = zt::inner_all(rec, ids, c);
     q.hits.resize(q.results.size());
-    FallbackTarget(t, e, fl, q, rng);
+    FallbackTarget(t, e, fl, q);
     chk.eq_u32((uint32_t)q.ri, (uint32_t)q.results.size(), "query results read", c.frame);
     chk.eq_u32((uint32_t)q.ii, (uint32_t)q.ids.size(), "hit ids read", c.frame);
     chk.eq_bytes({(const uint8_t*)&e, sizeof e}, c.post_dump("fb"), "fallback entry", c.frame);
@@ -164,12 +165,12 @@ void check_fallback(const ts::Recording& rec, ts::Checker& chk, uint64_t& n, uin
     // post state is the port's advanced by the other thread's draws.
     auto post = c.post_dump("rng");
     int extra = 0;
-    for (uint32_t s[4] = {rng[0], rng[1], rng[2], rng[3]}; std::memcmp(s, post.data(), sizeof s) && extra < 64;)
+    for (uint32_t s[4] = {q.rng[0], q.rng[1], q.rng[2], q.rng[3]}; std::memcmp(s, post.data(), sizeof s) && extra < 64;)
       msm2::state::Xorshift128(s), extra++;
     if (extra && extra < 64)
       nrng_other++;
     else
-      chk.eq_bytes({(const uint8_t*)rng, sizeof rng}, post, "rng", c.frame);
+      chk.eq_bytes({(const uint8_t*)q.rng, sizeof q.rng}, post, "rng", c.frame);
     n++;
     if (e.valid) nvalid++;
   }

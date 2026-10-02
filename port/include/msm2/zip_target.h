@@ -105,6 +105,8 @@ struct FanQueries {
   virtual const HitRecord* Result(int handle) = 0;
   // 0x2bf17e0: entity id of a hit (0 when none or excluded).
   virtual uint32_t HitId(const HitRecord& h) = 0;
+  // 0x307ec20 on the global state .data 0xc149df8: the hand draws of 0x114d3c0 and 0x114e8b0.
+  virtual uint32_t SideRandom() = 0;
 };
 
 // Zip point on the hero's perch entity (+0x246 mode): its attach points and orientation.
@@ -142,7 +144,7 @@ uint32_t Rand(uint32_t s[4]);
 
 // 0x114e8b0: builds the fallback web-zip target (entry +0x14a30) from the fan results. Runs only when
 // fan_pending. Reads the probes through 0x114d3c0 first.
-void FallbackTarget(const TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, FanQueries& q, uint32_t rng[4]);
+void FallbackTarget(const TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, FanQueries& q);
 
 // StickWorldDirection 0x144e060 outputs for the aim query (args 1, 0.02, 0.16, 0, 0x4453c00, 0x73420c96, 0, 1, 0).
 struct StickQuery {

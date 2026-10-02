@@ -173,15 +173,15 @@ uint32_t Rand(uint32_t s[4]) {
 
 namespace {
 
-uint8_t RandBitClear(uint32_t rng[4]) { return (~(Rand(rng) >> 15)) & 1; }
+uint8_t RandBitClear(FanQueries& q) { return (~(q.SideRandom() >> 15)) & 1; }
 
 // 0x114d3c0: a forward probe hit becomes one attach point (a random side; the right one in +0x246 mode).
-bool Probe(const TargetingCtx& t, ZipEntry& e, FanQueries& q, uint32_t rng[4], int handle) {
+bool Probe(const TargetingCtx& t, ZipEntry& e, FanQueries& q, int handle) {
   const HitRecord* h = q.Result(handle);
   if (!h) return false;
   if (h->flags & 0x100) return false;
   if (h->flags == 0) return false;
-  uint8_t r = t.f246 ? 1 : RandBitClear(rng);
+  uint8_t r = t.f246 ? 1 : RandBitClear(q);
   uint8_t l = t.f246 ? 0 : r ^ 1;
   Vec3 pos = h->pos;
   if (r) {
@@ -199,15 +199,15 @@ bool Probe(const TargetingCtx& t, ZipEntry& e, FanQueries& q, uint32_t rng[4], i
 
 }  // namespace
 
-void FallbackTarget(const TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, FanQueries& q, uint32_t rng[4]) {
+void FallbackTarget(const TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, FanQueries& q) {
   if (!fl.fan_pending) return;
   e.type = 0;
   fl.fan_pending = 0;
   e.has_l = 0;
   e.has_r = 0;
   e.valid = 0;
-  bool hit = Probe(t, e, q, rng, 36);
-  if (!hit) hit = Probe(t, e, q, rng, 37);
+  bool hit = Probe(t, e, q, 36);
+  if (!hit) hit = Probe(t, e, q, 37);
   const float step = fl.fan_mode == 0 ? FloatFromBits(0x413aaaab) : FloatFromBits(0x41155556);
   bool done = hit && !t.f246;
   Vec3 L = e.left, R = e.right;
@@ -254,7 +254,7 @@ void FallbackTarget(const TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, FanQ
         if (!hitB && !hitA) continue;
         uint8_t useB;
         if (ang > 15.0f && hitB && hitA) {
-          if (RandBitClear(rng)) {
+          if (RandBitClear(q)) {
             // 0x114ec21: the left id keeps its value (no idL = idA store on this path).
             R = B;
             idR = idB;
@@ -264,9 +264,9 @@ void FallbackTarget(const TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, FanQ
             done = true;
             continue;
           }
-          useB = RandBitClear(rng);
+          useB = RandBitClear(q);
         } else if (hitA && hitB) {
-          useB = RandBitClear(rng);
+          useB = RandBitClear(q);
         } else {
           useB = hitB;
         }

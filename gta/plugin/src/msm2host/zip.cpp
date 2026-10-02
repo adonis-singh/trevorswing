@@ -303,11 +303,18 @@ struct HostZip::Impl final : z::FanWorld,
     }
     // 0x2bf17e0: hits carry no entity, so the td attach points are world points (handle 0).
     uint32_t HitId(const z::HitRecord&) override { return 0; }
+    // With recorded hands every hand draw gives MSM2's hand of the next zip: (r >> 15) & 1 keeps the left hand.
+    // After the last recorded zip (the host throws at a further entry) the targeting draws from the RNG.
+    uint32_t SideRandom() override {
+        if (zips < hands.size() && hands[zips] == 'L') return 1u << 15;
+        if (zips < hands.size() && hands[zips] == 'R') return 0;
+        return z::Rand(rng);
+    }
 
     // ---- ZipTDWorld (0x111b670)
     // 0x1148ac0: the fallback builder, then the zip-point list (empty: no zip points on the host) or the entry.
     const z::ZipEntry* Target() override {
-        z::FallbackTarget(ctx, entry, fl, *this, rng);
+        z::FallbackTarget(ctx, entry, fl, *this);
         return entry.valid ? &entry : nullptr;
     }
     bool ZipPointEntity(const uint32_t[2]) override { return false; }
@@ -322,13 +329,19 @@ struct HostZip::Impl final : z::FanWorld,
     msm2::abilities::EntityTransform AttachEntity(uint32_t) override {
         throw std::runtime_error("attach entity transform on the host");
     }
-    // Only the two-sided hand pick draws here ((r >> 15) & 1 keeps the left hand).
+    // Only the two-sided hand pick draws here.
     uint32_t Random() override {
-        if (hands.empty()) return z::Rand(rng);
-        if (zips >= hands.size()) throw std::runtime_error("zip " + std::to_string(zips) + ": no recorded hand");
-        if (hands[zips] == 'L') return 1u << 15;
-        if (hands[zips] == 'R') return 0;
-        throw std::runtime_error("zip " + std::to_string(zips) + ": hand pick where MSM2 zipped with '" + hands[zips] + "'");
+        if (!hands.empty()) {
+            if (zips >= hands.size()) throw std::runtime_error("zip " + std::to_string(zips) + ": no recorded hand");
+            if (hands[zips] == '-')
+                throw std::runtime_error("zip " + std::to_string(zips) + ": hand pick where MSM2 zipped with neither or both");
+        }
+        return SideRandom();
+    }
+    void countZip() {
+        if (!hands.empty() && zips >= hands.size())
+            throw std::runtime_error("zip " + std::to_string(zips) + ": MSM2 zipped " + std::to_string(hands.size()) + " times");
+        ++zips;
     }
 
     // ---- EffectsWorld (0x1394c10) over the ZipCameraHost.
@@ -554,7 +567,7 @@ void HostZip::target(const ZipFrame& f, World& w, ZipPoints& points, const ZipLe
     m.q.world = &w;
     m.points = &points;
     m.f = &f;
-    z::FallbackTarget(m.ctx, m.entry, m.fl, m, m.rng);
+    z::FallbackTarget(m.ctx, m.entry, m.fl, m);
     z::ContextNumericInputs num{};
     num.hero = f.hero;
     num.cam = f.cameraFinal;
@@ -655,7 +668,7 @@ bool HostZip::start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& h
     z::EntryEffects(m.d, m);
     z::ProcInit(m.p, false);
     putEnter(data, f);
-    ++m.zips;
+    m.countZip();
     z::ProcEnter(m.p, data, f.hero, f.moverUp, f.moverVel);
     z::RequestAnim(m.p, data, m.anim->heroGraph());
     z::SetDuration(m.p, m.tun->sling);
@@ -683,7 +696,7 @@ void HostZip::Impl::enterSlingTD(const uint8_t (&td)[0xb4]) {
     z::EntryEffects(d, *this);
     z::ProcInit(p, true);
     putEnter(data, *f);
-    ++zips;
+    countZip();
     z::ProcEnter(p, data, f->hero, f->moverUp, f->moverVel);
     z::RequestAnim(p, data, anim->heroGraph());
     z::SetDurationAutoLaunchSling(p);
