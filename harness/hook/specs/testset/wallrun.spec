@@ -2004,3 +2004,135 @@ hook wrtml_exit 1436000
 hook wrtmx_lpdexit 1219040
   pre  regs
   callers 1436000-143602e
+
+# HeroStateWallRunAnimEntry (docs/re/wallrun.md): the processor (0x1e0 bytes) and driver (0x230 bytes) with each
+# function's state before and after, and the engine calls' arguments and results, for wallrun_animentry_replay. The
+# base functions answer from the wrtlx_ hooks, the re-entry from wrjx_rw_*. Ranges: processor OnEnter
+# 140e870-140eab4, vf20 140eac0-140ecd3 (it tail-jumps to 0xf331d0), frame batch 140ed90-140ee00, motion
+# 140f110-140f707; driver OnEnter 140f740-140f951, CheckTransitions 140f960-140facb with 140f0e0-140f101, OnExit
+# 140fad0-140fb15, update batch 140fd90-141002c, refresh batch 1410030-141009c, event 1410100-1410388.
+hook wrae_enter 140e870
+  pre  regs
+  pre  this   rcx 0x1e0
+  pre  req    rdx 0x4c
+  pre  am     [[rcx+0x10]] 0x7c
+  post this   @rcx 0x1e0
+hook wraex_winfo f331d0
+  pre  regs
+  pre  n      rdx 12
+  pre  v      r8 12
+  callers 140e870-140eab4 140ed90-140ee00
+hook wraex_animreq 28c7080
+  pre  regs
+  callers 140e870-140eab4
+hook wrae_motion 140f110
+  pre  regs
+  pre  this   rcx 0x1e0
+  pre  am     [[rcx+0x10]] 0x40
+  pre  froot  [[rcx+0xf0]+0x50]+0x53c 0x1c
+  post this   @rcx 0x1e0
+hook wraex_alen 28cc330
+  post regs
+  callers 140f110-140f707 140fd90-141002c 1410100-1410388
+hook wraex_aevent 3256ed0
+  pre  regs
+  post regs
+  callers 140f110-140f707 140fd90-141002c
+hook wraex_atime 28cc750
+  post regs
+  callers 140f110-140f707 1410100-1410388
+hook wraex_reach 1414080
+  post regs
+  callers 140f110-140f707 1410100-1410388
+hook wraex_clip 28b6720
+  post regs
+  post c      rax+0x3f0 0x14
+  callers 140f110-140f707
+hook wraex_root 28cbd60
+  pre  regs
+  post out    @rdx 0x20
+  callers 140f110-140f707
+hook wraex_move 119e880
+  pre  regs
+  pre  d      rdx 12
+  pre  f      r8 12
+  callers 140f110-140f707
+hook wrae_frame 140ed90
+  pre  regs
+  pre  proc   [rcx] 0x1e0
+  post regs
+  post proc   [@rcx] 0x1e0
+
+# Driver.
+hook wrael_enter 140f740
+  pre  regs
+  pre  this   rcx 0x230
+  pre  req    rdx 0x4c
+  pre  cptrs  [rcx+0x128]+0x50 0x2a0
+  pre  inobj  [[rcx+0x128]+0xa0]+0x50 8
+  pre  cam    [[rcx+0x128]+0x108]+0x80 0x60
+  pre  camb   [[rcx+0x128]+0x108]+0x13c 0x10
+  post this   @rcx 0x230
+  post cam    [[@rcx+0x128]+0x108]+0x80 0x60
+  post camb   [[@rcx+0x128]+0x108]+0x13c 0x10
+hook wraex_campt 1059a40
+  post m      rax 0x40
+  callers 140f740-140f951
+hook wraex_events 29b9ef0
+  pre  regs
+  pre  desc   rdx 0x30
+  callers 140f740-140f951
+hook wrael_ct 140f960
+  pre  regs
+  pre  this   rcx 0x230
+  pre  tmdir  [rcx+0x110]+0xb04 16
+  pre  wall   [[rcx+0x128]+0x290]+0x11b0 0x94
+  post regs
+  post this   @rcx 0x230
+hook wraex_comp 29bd860
+  post regs
+  post proc   rax 0x1e0
+  callers 140f960-140facb
+hook wraex_comp2 29bea20
+  post regs
+  post proc   rax 0x1e0
+  callers 140f960-140facb
+hook wraex_tip 3673d20
+  pre  regs
+  post regs
+  callers 140f0e0-140f101
+hook wraex_f7d4 1136cb0
+  post regs
+  callers 140f960-140facb
+hook wraex_fall 1103dc0
+  pre  regs
+  pre  v      rdx 12
+  post regs
+  callers 140f960-140facb
+hook wrael_exit 140fad0
+  pre  regs
+  pre  this   rcx 0x230
+  pre  cptrs  [rcx+0x128]+0x50 0x2a0
+  pre  camb   [[rcx+0x128]+0x108]+0x13c 0x10
+  post regs
+  post camb   [[@rcx+0x128]+0x108]+0x13c 0x10
+hook wrael_update 140fd90
+  pre  regs
+  pre  drv    [rcx] 0x230
+  pre  wall   [[[rcx]+0x128]+0x290]+0x11b0 0x94
+  post regs
+  post drv    [@rcx] 0x230
+hook wrael_refresh 1410030
+  pre  regs
+  pre  drv    [rcx] 0x230
+  post regs
+  post drv    [@rcx] 0x230
+hook wrael_event 1410100
+  pre  regs
+  pre  this   rcx 0x230
+  pre  am     [[rcx+0x10]] 0x40
+  post this   @rcx 0x230
+hook wraex_cammove 1061090
+  pre  regs
+  pre  t      r8 12
+  callers 1410100-1410388
