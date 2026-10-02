@@ -400,3 +400,20 @@ target. Oracle (street, raycast_car, mazebank; 36 shots vs the head baseline): 1
 9.29 -> 8.62, 11.89 -> 11.82; street 7.26 -> 7.64, 9.63 -> 10.28, 13.07 -> 13.83: street midtones (32-64) are 9-12
 levels darker than GTA, which the stronger bloom had covered. Day shots change by less than 0.2 levels, 1930 RAIN
 brights by 3. Sheet data/scratch/engine-render/bloom_sheet.jpg (GTA | before | after, 2300).
+
+## 10-02 19:40 night street-level sky haze: ruled out
+
+GTA's night sky at persp_street_level is grey (2300 OVERCAST 36,38,42 vs engine 19,25,39; GTA - engine +17 R, +13 G,
++3 B), with the veil also over the distant towers; day and the 250 m cameras match. Ruled out:
+- Distance fog on sky pixels: PS_DepthEffects has no sky skip and maps depth 0 to the finite dofProj.z / (1 +
+  dofProj.w), but fogging the engine's sky at fogEnd made all 24 shots worse and the night sky darker (GTA's night
+  fog colour is below the sky), so GTA does not fog the sky this way.
+- Lens artefacts (platform:/data/effects/lensartefacts.ymt, 8 ghosts; on in GTA, not ported): 7 of 8 ghost colours
+  are blue (ARGB ff1951fa, ff0e2eb0, ff000fb8, ff1932ff x3, ff0514ff; the 8th ff80a4ff), so their veil is blue, not
+  the warm haze. Their chain: fn_2e99f0 0x56 bloom buffer -> "Bloom Buffer Unfiltered" 0x2ed3010 (source), fn_309940
+  binds the level buffers (0x2ed3100 = bloom level 0, 4x/8x/16x 0x2ed3110/20/30) and the final buffer 0x2ed3170
+  (1/2 screen), fn_296960 draws (fn_296fc0 downsamples, fn_2972b0 per ghost with technique 0x73, fn_298010 streaks
+  0x75-0x77, combine 0x74), and the composite adds weight x final buffer with weight
+  (3 - 2.8 clamp((exposure + 3.5) / 8.5)) x 0.2 (live LensArtefactsParams0/1/2; TEXCOORD.z = exposure multiplier).
+- lightpolution (22-03 h over downtown) sets fog_col / fog_near_col orange, fog_hdr and fog_horizon_tint_scale 4;
+  the engine applies it and the live fog colours match. Still needs a GTA render-target capture.
