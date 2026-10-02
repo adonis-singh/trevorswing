@@ -59,6 +59,9 @@ struct Replay final : WallRunAnimEntryCalls, WallRunAnimEntryLocalCalls {
   uint8_t cam[0x60]{}, camb[0x10]{};
   const Mat4* am = nullptr;
   float scale_z = 0;
+  // vf20 0x140eac0 tail-jumps to 0xf331d0, so its wall info has the return address of vf20's caller: the base
+  // OnEnter's call (0x14138a7) is outside wraex_winfo's callers and not recorded.
+  bool unrecorded_winfo = false;
   std::deque<WallRunAnimEntry> remotes;
 
   Replay(ts::Checker& k, const ts::Call& o, uint64_t img) : k(k), outer(o), img(img) {}
@@ -141,6 +144,10 @@ struct Replay final : WallRunAnimEntryCalls, WallRunAnimEntryLocalCalls {
   void MoverFlagsClear() override {}
   float ActorScaleZ() override { return scale_z; }
   void WallInfo(const Vec3& n, const Vec3& v) override {
+    if (unrecorded_winfo) {
+      unrecorded_winfo = false;
+      return;
+    }
     const ts::Call& c = take("wraex_winfo");
     eq(&n, c.pre_dump("n"), 12, "wall info normal");
     eq(&v, c.pre_dump("v"), 12, "wall info dir");
@@ -336,6 +343,7 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
       in.fill(r, c);
       alignas(16) Mat4 m;
       actor(r, c, m);
+      r.unrecorded_winfo = true;
       WallRunAnimEntry p = state<WallRunAnimEntry>(c.pre_dump("this"));
       AnimEntryOnEnter(p, state<WallRunAnimEntryRequest>(c.pre_dump("req")), r);
       r.eq(&p, c.post_dump("this"), sizeof p, "processor OnEnter");
