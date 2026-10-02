@@ -71,7 +71,8 @@ def main(replay):
             rec = REPO / "data/recordings/gta" / name
             if hook in last:
                 rec.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(last[hook] / "pre.bin", rec / "pre.bin")
+                for f in ("pre.bin", "base.txt"):
+                    shutil.copyfile(last[hook] / f, rec / f)
             gta_held_step.capture(rec, hook, replay)
             last[hook] = rec
         print("state:", gtactl.send("state")[:160], flush=True)
