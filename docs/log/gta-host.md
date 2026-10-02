@@ -151,3 +151,17 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
   3929 vel 1.35,-0.24; 3930-3949 7.6,-2.4 (reversed: ~19 m/s backward relative to the truck). fall_land from 3937
   at 5.6 m above the road. 3950 vel flips again to -3.44,1.11. GTA lands on the road at 3968, relpos local
   0.16,-17.63,-0.06: "not on the truck". anim_playing 1 from the frame after each clip start.
+
+## 10-02 09:05 demo23's two hard cuts vs MSM2 (no host edits)
+- Visible change measured as the best rigid fit (Kabsch) of the 39 mapped body joints, frame to frame. GTA demo23:
+  4840 58 deg (root bone 80), 5301 99 + 5302 48 deg (root 112, 56). The retargeted clips give the same change at
+  those phases in Peter's source poses (web_zip_fwd@0.098 -> webzip_jump_airpose_lh@0.42: src 68 / tgt 60;
+  handplant_toperch@0.06 -> handspring@0: src 153 / tgt 141), so the bake is faithful; the clip pairs are the issue.
+- MSM2 actor (hero_update xform, testset web_zip): pitch 0, < 1 deg/frame at WebZip -> SwingJump, so no actor turn hides it.
+- Cut 1, MSM2 testset web_zip 5105/5141 (anim_request + anim_blendin, data/scratch/gta-host/cuts/requests.py):
+  the zip's clips are graph requests (0x3714320), and JumpOnEnter 0x12db620 requests WebZip_Jump_AirPose[_LH] with
+  blend 1 -> 0.050 s blend-in. Host: Move::Zip plays web_zip_fwd as a one-shot outside the graph (anim.cpp
+  entryClip, the last stand-in clip), so airEnter finds no layer-0 instance and requests with 0 -> cut.
+- Cut 2, MSM2 testset point_launch: Handspring (6836) follows HandPlant (0x139d2b0, 7-frame clip; HandPlant end ->
+  Handspring@0 25 deg) and is a 0 s cut there too. HandPlant_ToPerch (0x139d570) is followed by the perch
+  (5879, 6468). demo23 (3711a741) took HandPlant_ToPerch and then launch_jump handspring: 150 deg.
