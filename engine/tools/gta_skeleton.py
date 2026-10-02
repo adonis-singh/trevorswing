@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""GTA's gameSkeleton in a TSMEM001 memory dump (the hook's dump_memory): the registered systems with their init and
-shutdown functions, then the update tree of every update mode (what runs each frame, in order).
+"""GTA's gameSkeleton in a TSMEM001 memory dump (the hook's dump_memory): the registered systems, the order their
+init functions run in per init type, and the update tree of every update mode (what runs each frame, in order).
 
   python3 engine/tools/gta_skeleton.py <dump> [GTA5_Enhanced.dump.exe]
 
-Registered systems: array at [.data 0x29c7b28], u16 count at +8; 0x28-byte entries {init fn, shutdown fn, u32, u32,
-u32 init types, u32 shutdown types, u32 name hash}. Init types are RAGE's: 1 core, 2 before map loaded, 4 after map
-loaded, 8 session.
-Update nodes: group vtable rva 0x248fce0 (Update 0x15c260 runs the children in list order), element vtable 0x248fcc0
-(Update calls the function at +0x20). Both: +0x10 u32 name hash, +0x18 next sibling; a group's first child at +0x20.
-Each update mode is a heap record {u32 type, first node, link}; type 2 is the gameplay frame.
+The skeleton is .data 0x29c7b10 (vtable rva 0x248f760):
+  +0x18 registered systems: array, u16 count at +0x20; 0x28-byte entries {init fn, shutdown fn, u32, u32,
+        u32 init types, u32 shutdown types, u32 name hash}. Init types (RAGE): 1 core, 2 before map loaded,
+        4 after map loaded, 8 session.
+  +0x130 init modes, +0x138 shutdown modes: lists of {u32 type, dependency levels, next}; a level is
+        {u32 level, u32* registry indices, u16 count, next at +0x18}. Init runs the levels in list order, each
+        level's systems in index order, calling init(type).
+  +0x140 update modes: list of {u32 type, first node, next}; type 2 is the gameplay frame. Update nodes: group
+        vtable rva 0x248fce0 (Update 0x15c260 runs the children in list order), element vtable 0x248fcc0 (Update
+        calls the function at +0x20). Both: +0x10 u32 name hash, +0x18 next sibling; a group's first child at +0x20.
 Names: atStringHash (joaat of the lowercased name) of the exe's strings and of NAMES, with or without a leading 'C';
 unresolved names print as the hash.
 """
@@ -18,13 +22,11 @@ import struct
 import sys
 from pathlib import Path
 
-import numpy as np
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gta_memory import GtaMemory  # noqa: E402
 
-REGISTRY = 0x29c7b28
-GROUP_VT, ELEM_VT = 0x248fce0, 0x248fcc0
+SKELETON = 0x29c7b10
+GROUP_VT = 0x248fce0
 # System names the exe holds no string for, resolved against the dump's hashes.
 NAMES = """CVehiclePopulation CPedPopulation CPopZones CMapAreas CVehicleAILodManager CPedAILodManager
 CObjectPopulationNY CNetworkTelemetry CRandomEventManager CRoadBlock CScenarioManager CGameLogic CStuntJumpManager
@@ -62,12 +64,15 @@ def names(exe):
 
 def main(dump, exe):
     mem = GtaMemory(dump)
-    base, size = mem.image_base, mem.image_size
-    group, elem = base + GROUP_VT, base + ELEM_VT
+    base = mem.image_base
+    sk = base + SKELETON
     name = names(exe)
 
     def q(a):
         return struct.unpack_from("<Q", mem.page(a & ~0xfff), a & 0xfff)[0]
+
+    def u32(a):
+        return q(a) & 0xffffffff
 
     def label(h):
         return f"{name[h]} ({h:08x})" if h in name else f"{h:08x}"
@@ -75,39 +80,37 @@ def main(dump, exe):
     def fn(v):
         return f"0x{v - base:x}" if v else "-"
 
-    entries, count = q(base + REGISTRY), q(base + REGISTRY + 8) & 0xffff
+    def chain(a, nxt):
+        while a:
+            yield a
+            a = q(a + nxt)
+
+    entries, count = q(sk + 0x18), q(sk + 0x20) & 0xffff
+    system = [entries + 0x28 * k for k in range(count)]
     print(f"registered systems: {count}")
-    for k in range(count):
-        e = entries + 0x28 * k
-        types = q(e + 0x18)
-        print(f"  {label(q(e + 0x20) & 0xffffffff)} init {types & 0xffffffff:#x} {fn(q(e))} "
-              f"shutdown {types >> 32:#x} {fn(q(e + 8))}")
+    for e in system:
+        print(f"  {label(u32(e + 0x20))} init {u32(e + 0x18):#x} {fn(q(e))} shutdown {q(e + 0x18) >> 32:#x} {fn(q(e + 8))}")
 
-    def scan(pred):
-        for start, n, off in mem.chunks:
-            a = np.frombuffer(mem.map, dtype=np.uint64, count=n // 8, offset=off)
-            for i in np.nonzero(pred(a))[0]:
-                yield start + 8 * int(i), int(a[i])
-
-    nodes = {a for a, _ in scan(lambda a: (a == group) | (a == elem))}
-    nodes = {a for a in nodes if q(a + 0x18) == 0 or q(a + 0x18) in nodes}
-    linked = {q(a + 0x18) for a in nodes} | {q(a + 0x20) for a in nodes if q(a) == group}
-    roots = np.array(sorted(a for a in nodes if a not in linked), dtype=np.uint64)
-    modes = sorted((at, v) for at, v in scan(lambda a: np.isin(a, roots)))
+    for what, head, slot in (("init", 0x130, 0), ("shutdown", 0x138, 8)):
+        for mode in chain(q(sk + head), 0x10):
+            print(f"{what} type {u32(mode):#x}")
+            for lvl in chain(q(mode + 8), 0x18):
+                idx = [u32(q(lvl + 8) + 4 * i) for i in range(q(lvl + 0x10) & 0xffff)]
+                print(f"  level {u32(lvl)}: " + ", ".join(
+                    f"{label(u32(system[i] + 0x20))} {fn(q(system[i] + slot))}" for i in idx))
 
     def walk(a, depth):
-        while a:
-            h = q(a + 0x10) & 0xffffffff
-            if q(a) == group:
+        for node in chain(a, 0x18):
+            h = u32(node + 0x10)
+            if q(node) == base + GROUP_VT:
                 print(f"{'  ' * depth}{label(h)}")
-                walk(q(a + 0x20), depth + 1)
+                walk(q(node + 0x20), depth + 1)
             else:
-                print(f"{'  ' * depth}{label(h)} {fn(q(a + 0x20))}")
-            a = q(a + 0x18)
+                print(f"{'  ' * depth}{label(h)} {fn(q(node + 0x20))}")
 
-    for typ, root in sorted((q(at - 8) & 0xffffffff, root) for at, root in modes):
-        print(f"update mode {typ:#x}")
-        walk(root, 1)
+    for mode in sorted(chain(q(sk + 0x140), 0x10), key=u32):
+        print(f"update mode {u32(mode):#x}")
+        walk(q(mode + 8), 1)
 
 
 if __name__ == "__main__":

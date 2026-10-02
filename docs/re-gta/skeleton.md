@@ -5,40 +5,36 @@ What GTA initialises and what it runs each frame, in order, read from memory dum
 the same tree). Phase 2's frame loop runs the translated systems in this order, and its boot runs the translated
 init functions below.
 
-## Registered systems (init and shutdown)
+## Registered systems and init order
 
-[.data 0x29c7b28] is the array of registered systems, u16 count at +8 (232), capacity +0xa (240). Entry (0x28):
-{init fn, shutdown fn, u32, u32, u32 init types, u32 shutdown types, u32 name hash}. Init types (RAGE): 1 core,
-2 before map loaded, 4 after map loaded, 8 session. The functions take the init type. Those the traffic and ped
-translations depend on:
+The skeleton is .data 0x29c7b10 (vtable 0x248f760). +0x18 the registered systems (232; u16 count at +0x20): 0x28-byte
+entries {init fn, shutdown fn, u32, u32, u32 init types, u32 shutdown types, u32 name hash}. Init types (RAGE): 1 core,
+2 before map loaded, 4 after map loaded, 8 session, plus 0x10. +0x130 the init modes and +0x138 the shutdown modes:
+lists of {u32 type, dependency levels, next}; a level is {u32 level, u32* registry indices, u16 count, next +0x18}.
+Init of a type runs its levels in list order and each level's systems in index order, calling init(type). The tool
+prints all of it (97 of 232 names resolve); same on two boots.
 
-| System | init types | init | shutdown |
-|---|---|---|---|
-| CModelInfo | 0x2 | 0x1334ad0 | 0x1335960 |
-| CVehicleMetadataMgr | 0x2 | 0xf2f4a0 | 0xf2f5a0 |
-| CVehicleModelInfo | 0x4 | 0x1349a30 | 0x1349a70 |
-| CHandlingDataMgr | 0x6 | 0xe1f230 | 0xe1f610 |
-| CPopZones | 0x6 | 0xd90a30 | - |
-| CGameWorld | 0xa | 0xc4f210 | - |
-| CPopCycle | 0xc | 0xd8c8c0 | - |
-| CPED | 0xc | 0x1b3bc30 | 0x1b3bcb0 |
-| CVehiclePopulation | 0xd | 0xf02370 | 0xf03450 |
-| CStreaming | 0x8 | 0x4d9480 | 0x4d9790 |
-| CPathFind | 0x8 | 0xf64070 | 0xf64080 |
-| CPedPopulation | 0x8 | 0xd6a6d0 | 0xd6a880 |
-| CVehicleAILodManager | 0x8 | 0xf64ce0 | - |
-| CPopulationStreaming | 0x8 | 0x4d5170 | 0x4d51b0 |
-| CObjectPopulationNY | 0x9 | 0x1126910 | 0x1126920 |
-| CPedAILodManager | 0x9 | 0xd939c0 | 0xd93ba0 |
+The systems the traffic and ped translations depend on, by init type, level and position in the level:
 
-97 of the 232 names resolve; the order inside an init type (dependency levels) is not read yet.
+| Init type | Level (systems) | Position: system init |
+|---|---|---|
+| 1 core | 1 (57) | 20 CObjectPopulationNY 0x1126910, 50 CVehiclePopulation 0xf02370 |
+| 1 core | 2 (11) | 10 CPedAILodManager 0xd939c0 |
+| 2 before map | 1 (31) | 1 CGameWorld 0xc4f210, 3 CHandlingDataMgr 0xe1f230, 7 CModelInfo 0x1334ad0, 9 CPopZones 0xd90a30, 23 CVehicleMetadataMgr 0xf2f4a0 |
+| 4 after map | 1 (29) | 3 CHandlingDataMgr, 5 CPED 0x1b3bc30, 6 CPopCycle 0xd8c8c0, 7 CPopZones, 14 CVehicleModelInfo 0x1349a30, 15 CVehiclePopulation |
+| 8 session | 1 (5) | 1 CStreaming 0x4d9480 |
+| 8 session | 2 (84) | 16 CGameWorld, 23 CObjectPopulationNY, 24 CPathFind 0xf64070, 25 CPED, 27 CPedPopulation 0xd6a6d0, 29 CPedAILodManager, 30 CVehicleAILodManager 0xf64ce0, 36 CPopCycle, 57 CVehiclePopulation |
+| 8 session | 3 (18) | 7 CPopulationStreaming 0x4d5170 |
+
+Not read yet: what runs between the init types (the data files and DLC packs that fill the model infos, handling,
+pop groups and zones are loaded by the data file manager, not by these init functions alone).
 
 ## Update tree layout
 
 - Group: vtable 0x248fce0 (dtor 0x15c210, Update 0x15c260: runs each child's vf1 in list order). Element: vtable
   0x248fcc0, Update calls the function at +0x20 (no arguments). Both: +0x10 u32 name hash (atStringHash, joaat of
   the lowercased name), +0x18 next sibling; a group's first child at +0x20.
-- Update modes are heap records {u32 type, first node, link}: types 0x1, 0x2, 0x4, 0x10, 0x20. Type 2 is the
+- Update modes ([skeleton +0x140]) are a list of {u32 type, first node, next}: types 0x1, 0x2, 0x4, 0x10, 0x20. Type 2 is the
   gameplay frame (below). Type 1 (one group of 32: pause menu, profile settings, network, extra content,
   performance, save migration) and 4 (water, streaming, script, camera, timecycle, post FX, audio) run in other
   game states (not yet measured which); 0x10 and 0x20 are short front-end lists.
