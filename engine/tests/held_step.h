@@ -19,7 +19,7 @@
 // --serial out: the Call.serial pairs to out ("count flag", hex rvas). --poison seed: only the original, single-stepped
 // with every write of a Call.residue word replaced by a random value from seed, against the original. --chain-out
 // file: the translation's memory after its run to file (mapped pages; the words the original took from stack it had
-// not written hold post.bin's). --chain file:dir: the translation starts from
+// not written and the dead stack below the entry rsp hold post.bin's). --chain file:dir: the translation starts from
 // file (the --chain-out of dir's held call, an earlier call of the same session) in every word the game left alone
 // from dir's post.bin to this pre.bin, so consecutive calls run on the translation's own state.
 // One test per binary: it defines the lift.py runtime hooks (G, liftCode, liftBadTarget, liftUnreached).
@@ -480,8 +480,8 @@ struct Call {
     const char* counter = nullptr;
     // optional: the words (live addresses of 4 bytes) computed from stack bytes the calls the translation replaces
     // (the locks, ntdll, ucrt) left, each with its source, found from the held call's registers in the original's
-    // memory after its run (q reads a u64 of it): not game behaviour, so left out of the translation's diff; --poison
-    // shows that nothing reads them
+    // memory after its run (q reads a u64 of it): not game behaviour, so left out of both diffs (those outside the
+    // call's pages too: the call never touched them); --poison shows that nothing reads them
     std::function<Residue(const std::function<uint64_t(uint64_t)>& q, const ts::Regs& r)> residue = {};
     // optional: the words (mapped addresses) the game's other threads write between the call's return and post.bin
     // because the call handed them work (a job's commands): left out of the original vs game comparison
@@ -691,7 +691,11 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         std::memcpy(&v, io->second.data() + (a & 0xfff), 8);
         return v;
     };
-    const Residue residueWords = call.residue ? call.residue(readOrig, r) : Residue{};
+    // the residue words in the call's pages: a word the call never touched cannot differ
+    Residue residueWords;
+    if (call.residue)
+        for (const auto& w : call.residue(readOrig, r))
+            if (orig.count((uint64_t)mapped(w.first) & ~0xfffull)) residueWords.push_back(w);
     // a residue word as the original left it, into m
     auto keepResidue = [&](Memory& m, uint64_t live, const char* what) {
         uint64_t a = (uint64_t)mapped(live);
@@ -788,7 +792,8 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
 
     const Memory post = loadMemory(dir + "/post.bin");
     if (chainOut) {
-        // a word the original took from stack it had not written holds the game's stack bytes: the game's value
+        // a word the original took from stack it had not written holds the game's stack bytes, and the stack below the
+        // entry rsp is dead: the game's value
         FILE* f = std::fopen(chainOut, "wb");
         for (auto& [p, bytes] : lifted) {
             Page page{p, 0, {}};
@@ -796,7 +801,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
             auto io = orig.find(p), is = otherStack.find(p), ip = post.find(p);
             if (io != orig.end() && is != otherStack.end() && ip != post.end())
                 for (uint32_t o = 0; o < 0x1000; o += 4)
-                    if (std::memcmp(io->second.data() + o, is->second.data() + o, 4) != 0)
+                    if (dead(p + o) || std::memcmp(io->second.data() + o, is->second.data() + o, 4) != 0)
                         std::memcpy(page.data + o, ip->second.data() + o, 4);
             std::fwrite(&page, sizeof page, 1, f);
         }
@@ -807,9 +812,14 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     size_t residue = 0;
     for (auto [a, what] : residueWords) residue += keepResidue(lifted, a, what);
     size_t liftDiff = diff("translation vs original", lifted, orig, nullptr, 20);
+    std::set<uint64_t> residueAt;
+    for (auto [a, what] : residueWords) residueAt.insert((uint64_t)mapped(a));
+    const std::function<bool(uint64_t)> notGame = [&](uint64_t a) {
+        return residueAt.count(a) || (call.handedOff && call.handedOff(a));
+    };
     size_t gameDiff = !call.compareGame ? 0
                                         : diff("original vs game, written", orig, post, &before, 20, &otherStack,
-                                               call.handedOff ? &call.handedOff : nullptr);
+                                               &notGame);
     if (g_hasCrt) {
         // the held call's return: <dir>/run starts while the call is held, so it has the return record only
         const auto run = ts::Recording::load(dir + "/run");
