@@ -96,6 +96,9 @@ struct ArmedJump {
     uint8_t req[0xb0];
 } g_armedJump;
 
+// swing_enter_perch: the row of the next padscript on which the traversal starts perched (-1: none).
+int g_armedPerch = -1;
+
 // padscript_camera: the gameplay camera yaw and pitch (GET_GAMEPLAY_CAM_ROT z, x) the next padscript sets on the
 // frame that reads `row` (-1: none); the pitch is held from then until the traversal takes over (GTA pitches its
 // camera as the ped starts walking: -13 instead of -10 at the hand-over in sbs-20261002-104440).
@@ -766,6 +769,12 @@ void handle(long id, const std::vector<std::string>& a) {
                                    reply(0, "evt", fmt("enter_jump frame=%d row=%d", frame, g_armedJump.row));
                                    g_armedJump.row = -1;
                                }
+                               if (g_armedPerch >= 0 && frame == msm2host::g_padScript.startFrame + g_armedPerch) {
+                                   g_host.groundEntry = true;
+                                   g_host.forceEnter(nullptr, nullptr, true);
+                                   reply(0, "evt", fmt("enter_perch frame=%d row=%d", frame, g_armedPerch));
+                                   g_armedPerch = -1;
+                               }
                                if (g_armedCamera.row >= 0 && frame == msm2host::g_padScript.startFrame + g_armedCamera.row) {
                                    const float rel = g_armedCamera.yaw - ENTITY::GET_ENTITY_HEADING(PLAYER::PLAYER_PED_ID());
                                    CAMERA::SET_GAMEPLAY_CAM_RELATIVE_HEADING(std::fmod(rel + 540.0f, 360.0f) - 180.0f);
@@ -781,6 +790,8 @@ void handle(long id, const std::vector<std::string>& a) {
                                    CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(g_armedCamera.pitch - g_armedCamera.restPitch, 1.0f);
                                if (done && g_armedJump.row >= 0)
                                    throw std::runtime_error(fmt("swing_enter_jump: row %d past the script", g_armedJump.row));
+                               if (done && g_armedPerch >= 0)
+                                   throw std::runtime_error(fmt("swing_enter_perch: row %d past the script", g_armedPerch));
                                if (done && g_armedCamera.row >= 0)
                                    throw std::runtime_error(fmt("padscript_camera: row %d past the script", g_armedCamera.row));
                                if (done) reply(id, "ok", fmt("padscript_done frame=%d frames=%d", MISC::GET_FRAME_COUNT(), frames));
@@ -810,6 +821,13 @@ void handle(long id, const std::vector<std::string>& a) {
         g_armedJump.row = n(a, 1);
         g_host.groundEntry = false;
         reply(id, "ok", fmt("armed row=%d", g_armedJump.row));
+    } else if (c == "swing_enter_perch") {
+        // swing_enter_perch ROW: for the next padscript, enter traversal mode in HeroStateBeamIdle on the LS point
+        // perch nearest the ped (Seed::perch, at most 5 m) on the frame that reads row ROW; until then the host takes
+        // no ground jump of its own. The recorded openings start on a point perch.
+        g_armedPerch = n(a, 1);
+        g_host.groundEntry = false;
+        reply(id, "ok", fmt("armed perch row=%d", g_armedPerch));
     } else if (c == "padscript_camera") {
         // padscript_camera ROW YAW PITCH: for the next padscript, turn the gameplay camera to world yaw YAW and pitch
         // PITCH (degrees, as GET_GAMEPLAY_CAM_ROT z, x) on the frame that reads ROW: GTA turns its camera by rate x

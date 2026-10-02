@@ -38,8 +38,8 @@ public:
     void tick();
     void shutdown();
     // Enter traversal mode now (scripted start, as MSM2's 0x113f010), optionally seeding this velocity (GTA space),
-    // in HeroStateJump with `jump` (Seed::jump) when given, else in Fall.
-    void forceEnter(const float* velGta, const uint8_t* jump = nullptr);
+    // in HeroStateJump with `jump` (Seed::jump) when given, perched (Seed::perch) with `perch`, else in Fall.
+    void forceEnter(const float* velGta, const uint8_t* jump = nullptr, bool perch = false);
     // End traversal mode now and hand the ped back to GTA with the traversal's last velocity.
     void forceExit();
 
@@ -58,7 +58,7 @@ public:
 
 private:
     Seed seed(const float* velGta) const;
-    void enter(const float* velGta, const uint8_t* jump = nullptr);
+    void enter(const float* velGta, const uint8_t* jump = nullptr, bool perch = false);
     void exit(const char* why);
 
     GtaWorld world_;

@@ -70,9 +70,9 @@ void Host::init(const std::string& volumesPath, const std::string& tuningPath, c
     anim_.load();
 }
 
-void Host::forceEnter(const float* velGta, const uint8_t* jump) {
+void Host::forceEnter(const float* velGta, const uint8_t* jump, bool perch) {
     if (active_) throw std::runtime_error("traversal already active");
-    enter(velGta, jump);
+    enter(velGta, jump, perch);
 }
 
 void Host::forceExit() {
@@ -92,10 +92,11 @@ Seed Host::seed(const float* velGta) const {
     return s;
 }
 
-void Host::enter(const float* velGta, const uint8_t* jump) {
+void Host::enter(const float* velGta, const uint8_t* jump, bool perch) {
     Ped p = player();
     Seed s = seed(velGta);
     s.jump = jump;
+    s.perch = perch;
     fallHold_ = false;
     setRagdoll(p, false);
     // GTA's tasks keep driving the ped and override SET_ENTITY_VELOCITY: the skydive task, the fall task once it
