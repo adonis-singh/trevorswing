@@ -485,3 +485,25 @@ Fixes made while comparing:
   previous frame's anim joint QST, 0x2bdd210 "ComputePrevFrameAnimJointQstFromHavokCloth"), 0x2be1700, 0x2bdfea0,
   then 0x2bdbb00(sys+0x27228, world, dt = max(a*b, 1/60), ..): 0x454e660 sets the step up and 0x144799b90 submits
   it as Havok tasks ("TtCloth"). Reached from 0x2c08310 < 0x2af6620 < 0x2af6590 < 0x322dfa0.
+
+## 2026-10-02 22:40: row 14, MSM2's cloth step lifted (msm2::hcl), equal to the exe on all 21 suits
+
+- tests/cloth/cloth_oracle loads a suit's cloth tagfile (msm2::havok::Tagfile), builds an hclWorld (ctor 0x454bf50,
+  cinfo {1,1}), per cloth data createInstance 0x4552570, an Insomniac transform set (vtable 0x5d4f400, bind pose
+  under a moving root), ModelClothInstantiationUtil (vtable 0x5d4f188) through instantiate 0x454b1d0,
+  addClothInstance 0x454d750, setActive 0x4554670, then per 1/60 s hclWorld::step 0x454e660 and the tasks' process
+  (Full 0x461f0a0, Pre 0x46202b0, Post 0x46200a0 last, Branch 0x461fbe0). Host: heap, hkMemoryAllocator vcalls,
+  task queue 0x4798570, system clock 0x47c5140/0x47c5150 (0 ticks, 10 MHz), TEB/TLS/hkThread with a 64 MB lifo.
+- re/cloth/run.sh trace: executed RVAs of 8 frames per suit -> data/cloth/traces; re/cloth/lift.sh lifts them
+  (--rdata-global: every .rdata/.data address through G(rva)) into port/cloth/hcl.inc (99k lines).
+- msm2::loadImage (port/image): Spider-Man2.exe .rdata..end read into host memory, DIR64 relocations applied to the
+  new base; the lifted cloth runs on it, independent of the exe's mapped image.
+- re/cloth/run.sh lifted: exe world and lifted world stepped side by side, every instance buffer's positions (+0x18)
+  and normals (+0x40) compared bitwise each frame: 21/21 suits identical over 300 frames, 37.6M floats compared;
+  dt*1.0001 on the lifted side mismatches at frame 0.
+- lift.py: image-relative switch tables (mov r32,[base+i*4+tb]; add r,base; jmp r), labels only for executed jumps.
+- Insomniac glue found (not ported): per frame 0x2be1250 -> 0x2be2560(record, modelInst, root): for each transform
+  k, joint j = remap[k] from model section 0x5A39FAB7 ({u16 n, u16 812, ...} header of n*16 bytes, then u16 joint
+  per transform), transform = rows-normalized(jointMatrix[j] (modelInst +0xd8) * root), translation minus
+  0x4554c50(instance), then 0x4555340(set) (the inverse transposes). Setup 0x2bdc220 shares a transform set
+  between cloth datas with the same transform set name, util args {inst, ?, 1, 3x4 at +0x20, +0x68}.
