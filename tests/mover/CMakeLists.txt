@@ -10,3 +10,8 @@ add_test(NAME mover_oracle COMMAND mover_oracle)
 add_executable(history_oracle history_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(history_oracle PRIVATE msm2port)
 add_test(NAME history_oracle COMMAND history_oracle)
+
+# Oracle: MoveProcessorBodyStandard vf10 0x35235b0 with the capsule morph 0x3526940 vs port/mover/body.cpp.
+add_executable(body_oracle body_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(body_oracle PRIVATE msm2port)
+add_test(NAME body_oracle COMMAND body_oracle)

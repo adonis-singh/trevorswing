@@ -478,3 +478,14 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   dumps asked of msm2-harness (10-02 04:50).
 - Corner driver replay: the 10-02 set's union predates wc_cornerl_a / wccl_* (only wc_cornerl_on/check), so it
   waits for the next daily set.
+
+## 10-02 05:05 body processor vf10 + capsule morph ported
+
+- port/mover/body.cpp: BodyBegin (vf10 0x35235b0 up to its vf16 call) and BodyMorph (0x3526940 with 0x3525b30,
+  0x3522bb0, 0x3522e10, 0x3526300, 0x3526400); MoverStandard +0x4c Capsule, +0x67c bodyOff; BodyProc, BodyHistory,
+  BodyWorld in msm2/mover.h.
+- tests/mover/body_oracle: 200,000 cases, 108,584 morphs (65,638 shape changes, 53,338 up changes, 546,793
+  overlaps, 88,734 casts), 0 mismatches. Mutations 7/8 (the missed one is db <= da vs <, ties only).
+- Found: 0x3522bb0 sums (z*r2 + x*r0) + (y*r1 + p), not the decompile's left-to-right order; the moved test is
+  ja / jbe (NaN = not moved). The ends were swapped in my notes: 0x3526300 is the low end (0.86).
+- mover_oracle 200,000 cases still 0 mismatches.

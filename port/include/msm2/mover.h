@@ -66,9 +66,28 @@ struct SurfaceRecord {
 };
 static_assert(sizeof(SurfaceRecord) == 0x24);
 
+// The body processor's capsule, MoverStandard +0x4c. The hero's: ends 0.86 and 1.3 along up, radius 0.4, 5 rounds.
+struct Capsule {
+  Vec3 offset;          // +0x4c added to the position, actor space unless worldOffset
+  Vec3 localLow;        // +0x58 the ends in actor space with localEnds (0x3526300 / 0x3526400)
+  Vec3 localHigh;       // +0x64
+  float lowHeight;      // +0x70 else the ends along up
+  float highHeight;     // +0x74
+  float radius;         // +0x78
+  float pushSpeed;      // +0x7c
+  uint32_t filter;      // +0x80 request filter (0x2bcdee0)
+  uint32_t filter2;     // +0x84 request filter (0x2bce040)
+  uint8_t rounds;       // +0x88 depenetration rounds and slide steps
+  uint8_t worldOffset;  // +0x89
+  uint8_t localEnds;    // +0x8a
+  uint8_t pad8b;
+};
+static_assert(sizeof(Capsule) == 0x40);
+
 // MoverStandard (0x780 bytes, vtable 0x83cb718), the fields the ground processor uses.
 struct MoverStandard {
-  uint8_t pad0[0x8c];
+  uint8_t pad0[0x4c];
+  Capsule capsule;      // +0x4c
   Vec3 offset;          // +0x8c probe offset, actor space unless worldOffset
   Vec3 actorOffset;     // +0x98 second offset, actor space, when actorOffsetOn
   float radius;         // +0xa4 sweep radius
@@ -180,7 +199,9 @@ struct MoverStandard {
   uint32_t actorMode;   // +0x628
   uint8_t pad62c[8];
   uint32_t constraint;  // +0x634 handle of a component that adjusts the placed actor position (vf10), 0 for the hero
-  uint8_t pad638[0x68];
+  uint8_t pad638[0x44];
+  uint8_t bodyOff;      // +0x67c with +0x77c bit 29: no capsule morph (0x3513c10)
+  uint8_t pad67d[0x23];
   Vec3 smoothTarget;    // +0x6a0 target with its height above the ground eased out
   Vec3 smoothPrev;      // +0x6ac
   Vec3 smoothDelta;     // +0x6b8
@@ -228,7 +249,8 @@ static_assert(sizeof(MoverStandard) == 0x780 && offsetof(MoverStandard, ground) 
               offsetof(MoverStandard, pubSteep) == 0x462 && offsetof(MoverStandard, turnC1) == 0x5e8 &&
               offsetof(MoverStandard, turnVel) == 0x618 && offsetof(MoverStandard, actorMode) == 0x628 &&
               offsetof(MoverStandard, constraint) == 0x634 && offsetof(MoverStandard, turn) == 0x71c &&
-              offsetof(MoverStandard, yawTurn) == 0x72c);
+              offsetof(MoverStandard, yawTurn) == 0x72c && offsetof(MoverStandard, capsule) == 0x4c &&
+              offsetof(MoverStandard, offset) == 0x8c && offsetof(MoverStandard, bodyOff) == 0x67c);
 
 struct MoverWorld {
   virtual Mat4 ActorXform() = 0;         // 0x3967b0(proc +0x10)
@@ -302,6 +324,66 @@ struct MoverWorld {
   // without a rider, without +0x24d and an attach, or when Update is false.
   virtual bool RiderStep() = 0;
 };
+
+// MoveProcessorBodyStandard (ClassInfo 0xc22bf80), the fields its vf10 / vf16 / vf11 / vf13 use.
+struct BodyProc {
+  uint8_t pad0[0x50];
+  uint32_t castHandle;  // +0x50 async capsule cast (vf16)
+  uint8_t pad54[4];
+  uint64_t castResult;  // +0x58 sync capsule cast (vf16)
+  Vec3 move;            // +0x60 target - start
+  Vec3 start;           // +0x6c
+  Vec3 target;          // +0x78
+  Vec3 offset;          // +0x84 the capsule offset (mover +0x4c)
+  uint32_t steps;       // +0x90 slide steps this frame
+  uint8_t pending;      // +0x94 a move to collect (vf13)
+  uint8_t worldOffset;  // +0x95 mover +0x89
+  uint8_t hasOffset;    // +0x96 offset nonzero
+  uint8_t pad97[0x2d];
+  Vec3 delta;           // +0xc4 position change by the capsule morph
+};
+static_assert(offsetof(BodyProc, move) == 0x60 && offsetof(BodyProc, steps) == 0x90 &&
+              offsetof(BodyProc, delta) == 0xc4);
+
+// The body processor's +0xb8 component: the capsule of the last frame, written by vf13.
+struct BodyHistory {
+  uint8_t pad0[0x60];
+  Vec3 up;              // +0x60
+  Vec3 offset;          // +0x6c
+  Vec3 high;            // +0x78 0x3526400 end, relative to the position
+  Vec3 low;             // +0x84 0x3526300 end
+  float radius;         // +0x90
+  uint8_t worldOffset;  // +0x94
+  uint8_t pad95[3];
+  uint8_t frozen;       // +0x98 no capsule morph
+};
+static_assert(offsetof(BodyHistory, up) == 0x60 && offsetof(BodyHistory, frozen) == 0x98);
+
+struct BodyWorld {
+  virtual Mat4 ActorXform() = 0;         // 0x3967b0(proc +0x10)
+  virtual MoverStandard* Mover() = 0;    // 0x3522da0(proc)
+  virtual BodyHistory* History() = 0;    // 0x29bd7b0(proc +0xb8)
+  virtual bool MoverIsStandard() = 0;    // ClassInfo_IsA(mover vf9, MoverStandard 0xc22b320)
+  // 0x2bcdee0(req, filter), 0x2bd6cd0(req, 0x3522d10(proc)), 0x2bd6bc0(req, actor), req +0x14 &= ~1,
+  // 0x2bce040(req, filter2, 1), proc vf14 (+0x70)(req).
+  virtual void BodyRequest(uint32_t filter, uint32_t filter2) = 0;
+  virtual void BodyRequestEnd() = 0;     // 0x2bd6b90(req)
+  // Sphere overlap 0x2c006c0 and capsule cast 0x2c00830(a, b, radius, move) on [0x9f57530]; 0 without a hit.
+  virtual uint64_t Overlap(const Vec3& p, float radius) = 0;
+  virtual uint64_t CapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) = 0;
+  virtual Vec3 HitPos(uint64_t r) = 0;         // 0x2bf1a40(r, 0): the closest point of the first hit
+  virtual float HitFraction(uint64_t r) = 0;   // 0x2bf1a80(r, 0)
+};
+
+// MoveProcessorBodyStandard vf10 0x35235b0 up to its vf16 call: start = position, target = queued position, the
+// capsule offset; the capsule morph 0x3526940 when +0x154 & 0x2000003 == 0x2000000 without bit 26 and without
+// 0x3513c10; bit 26 cleared.
+void BodyBegin(BodyProc& b, BodyWorld& w);
+// 0x3526940: last frame's capsule (history) at the current position is turned into this frame's: when its shape
+// changed, both new ends are pushed out of overlaps (up to `rounds`) and the push moves the old capsule; when the up
+// changed, its centre sphere is pushed out and its ends turned onto the new up; then a capsule cast carries it to the
+// new ends. The position (start and mover +0x110) becomes its low end less the low end's offset.
+void BodyMorph(BodyProc& b, BodyWorld& w);
 
 // vf10 0x3529830(proc, async).
 void GroundIssue(GroundProc& p, bool async, MoverWorld& w);
