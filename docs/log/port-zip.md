@@ -53,6 +53,21 @@
   a session riding a moving car; a side-by-side candidate for the crest. Uncovered tracker branches: the +0x76c fall-mode lock, FallMomentum's long branch
   (+0xc04/+0xc0c).
 
+## 2026-10-02 12:50 — answer_diff ZipExit, the zip hand seed, class bake
+
+- answer_diff ZipExit: the host's SwingJump request from the zip (vel, SwingJumpData words, flags) against the
+  recorded TM_TransitionSwingJump calls whose return address is in the zip (0x1394750..0x1394ae3,
+  0x1395940..0x13959e8, 0x1380170..0x1380400). Offline peter_jump_zips: both requests equal (117, 164).
+- GTA sbs-20261002-114033 answer_diff: both zips' td equal to MSM2's except +0x83 (host 0x1000 left, MSM2 0x2000
+  right on zip 0, and the other hand on zip 1). Where both hands attach and tracker +0x60 is 0, BuildWebZipTD drops
+  one by `(Random() >> 15) & 1` from the game RNG 0x307ec20; the host draws from its own xorshift.
+- Hand seed (45094800): `HostZip::hands` (Seed::zipHands; plugin `zip_hands`, tse_game `--zip-hands`) makes the
+  n-th zip's draw keep MSM2's hand. sbs_host's msm2rec writes `_hands.txt` from zip_p_enter pre td +0x83 (peter_jump_zips:
+  `RL`) and every run arms it. Offline the draw never runs on peter_jump_zips (gdb: 29 BuildWebZipTD calls,
+  0 Random calls: one hand attachable each time), so offline both hands already equal MSM2's; the seed shows in GTA.
+- anim/bake_classes.py (12:12): 627 classes, 2022 clips, the 5 zip classes baked (webfire_perch,
+  jumpreleasehigh_sling_2h/_lh, webzip_sling_wingsuit_lh/_rh); anim-blend's clips.tsc import (12:11) carries them.
+
 ## 2026-10-02 11:45 — zip_enter on the zip_anim hooks, answer_diff ZipEnter
 
 - dev/peter_jump_zips (2 zips): zip_anim first gave layer duration 1/30 s vs MSM2 0.5 s (so rate 1 vs 1.4). The
