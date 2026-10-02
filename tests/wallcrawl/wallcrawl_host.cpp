@@ -216,6 +216,7 @@ struct Host final : WallCrawlHost {
   }
   bool webZip(uint32_t) override { return false; }
   bool wallRun(uint32_t, const Vec3*) override { return false; }
+  bool groundWallRun(const msm2::wallrun::WallRunEntryRequest&) override { return false; }
   bool ledgeGrab(uint32_t) override { return false; }
   // The face's wall point level with the hero, normal -z, running up.
   bool wallRunFromCrawl(const Vec3&, msm2::wallcorner::Hunter&, msm2::wallcrawl::ToWallRunRequest* q) override {

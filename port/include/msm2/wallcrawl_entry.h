@@ -1,10 +1,12 @@
-// MSM2 wall crawl entry: HeroTransitionManager TransitionWallCrawlEnter 0x1122ad0 (HTM slot +0x500) and the air
+// MSM2 wall crawl entry: HeroTransitionManager TransitionWallCrawlEnter 0x1122ad0 (HTM slot +0x500), the air
 // entry 0x112bed0 (slot +0x658, air CheckTransitions step 19) that finds the wall with the WallHunter and calls
-// it. RE notes: docs/re/abilities/wall-crawl.md.
+// it, and the ground wall engage 0x112b6c0 (slot +0x640, from Idle, Run and JumpLand): a wall run (0x112b700) or
+// a crawl (0x112baf0) toward the wall the stick points at. RE notes: docs/re/abilities/wall-crawl.md.
 #pragma once
 #include <cstdint>
 
 #include "msm2/math.h"
+#include "msm2/wallrun_entry.h"
 
 namespace msm2::wallcrawl {
 
@@ -17,14 +19,19 @@ struct VelSample {
 
 // HeroTransitionManager fields and globals the entry reads.
 struct CrawlEntryInput {
-  uint32_t f7c0, f7c8;    // +0x7c0 bit 30 with +0x7c8 bit 9: locked (no entry); bit 30 alone: 30 degree limit
+  uint32_t f7c0, f7c8;    // +0x7c0 bit 30 with +0x7c8 bit 9: locked (no entry); bit 30 alone: 30 degree limit;
+                          // +0x7c0 bit 22 blocks the ground wall run
   float f7d4;             // +0x7d4
-  uint8_t f7ff;           // +0x7ff, bit 5 skips the perch buttons
-  uint8_t f802;           // +0x802, bit 4 blocks the air entry
+  float f7f8;             // +0x7f8
+  uint8_t f7ff;           // +0x7ff, bit 5 skips the perch buttons, bit 6 crawls in place from the ground
+  uint8_t f802;           // +0x802, bit 4 blocks the air entry; bit 7 with option 0x59 allows the ground wall run
   Vec3 f700;              // +0x700, picks the sign of the cylinder tangent
   Vec3 pos;               // +0x710
   Vec3 f76c;              // +0x76c
-  float fa8c, faf0;       // +0xa8c, +0xaf0
+  Vec3 f784, f7a8;        // +0x784, +0x7a8: the ground wall run's attach test direction and velocity
+  float fa8c;             // +0xa8c
+  float faa4;             // +0xaa4 time the ground crawl has had its wall (0x113cf10 while +0xaa8)
+  float faf0;             // +0xaf0
   const VelSample* hist;  // +0xb0, 60 samples
   int32_t head;           // +0x650
   double now;             // f64 .data 0xc10e6f8
@@ -38,6 +45,16 @@ struct CrawlAirConfig {
   float minAf0;    // +0x1cc
   float maxVy;     // +0x1d0
   float minVy;     // +0x1d4
+};
+
+// The same config, +0x1a8..+0x1bc: the ground wall engage.
+struct CrawlGroundConfig {
+  float runMaxDist;   // +0x1a8 wall run: horizontal distance to the wall point
+  float runMaxAngle;  // +0x1ac degrees between +0x784 and the wall, and the history limit
+  float runHistTime;  // +0x1b0 seconds of history checked
+  float maxDist;      // +0x1b4 crawl: hunter radius and horizontal distance to the wall point
+  float maxAngle;     // +0x1b8 degrees between the stick, the way to the wall and the wall
+  float holdTime;     // +0x1bc seconds the wall has to hold (TM +0xaa4) without the sprint button
 };
 
 // HeroStateWallCrawlEnter request (0xb25a3d0, constructor 0x13e14b0, fill 0x13e22e0).
@@ -58,9 +75,21 @@ struct CrawlEnterRequest {
 // Engine calls of the entry. hunter = [cache+0x288], mover = [cache+0xf8], buttons = [tm+0x60].
 struct CrawlEntryCalls {
   virtual const CrawlAirConfig& AirConfig() = 0;
-  // 0xf5fd80(hunter, &point, &normal, &entity, 1, 2.0): the crawl surface the hunter's shape test found.
-  virtual bool HunterSurface(Vec3* point, Vec3* normal, uint32_t* entity) = 0;
+  virtual const CrawlGroundConfig& GroundConfig() = 0;
+  // 0xf5fd80(hunter, &point, &normal, &entity, 1, radius): the crawl surface the hunter's shape test found (radius
+  // 2.0 in the air, config +0x1b4 on the ground).
+  virtual bool HunterSurface(float radius, Vec3* point, Vec3* normal, uint32_t* entity) = 0;
   virtual void SetAf4() = 0;                                        // tm byte +0xaf4 = 1
+  virtual void SetAa8() = 0;                                        // tm byte +0xaa8 = 1
+  // tm vf+0x660(0) 0x112c1d0: the transitions onto the hunter's crawl cylinder (0xf5f120, then vf+0x550 / +0x540).
+  virtual bool CrawlCylinder() = 0;
+  virtual Vec3 ActorPosition() = 0;                                 // 0x29ba760(tm)
+  virtual bool Option59() = 0;                                      // 0x3603cd0(0xb6c9270, &0x59) == 1
+  // kWallRun 0x74465ea1 on the input object [[tm+0x48]+0x50]: 0x29e1050 finds the binding, 0x29decf0 reads it held.
+  virtual bool WallRunHeld() = 0;
+  // WallHunter::ImmediateWallRunAttachTest 0xf60490(hunter, &point, &normal, &handle, &dir, &vel, 3.0, 0).
+  virtual bool AttachTest(const Vec3& dir, const Vec3& vel, Vec3* point, Vec3* normal, uint32_t* handle) = 0;
+  virtual bool RequestWallRun(const wallrun::WallRunEntryRequest& q) = 0;  // RequestTransition(0xb25edc0, &q)
   virtual Vec3 Mover88() = 0;                                       // *mover vf+0x88()
   virtual bool NoCrawlVolume(const Vec3& point, const Vec3& normal) = 0;  // 0x146ad80(&point, &normal)
   virtual bool HasState() = 0;                                      // 0x36743a0([tm+0x50], 0) != null
@@ -71,7 +100,7 @@ struct CrawlEntryCalls {
   // [[tm+0x10]]: row 2 (+0x20) and +0x78; false without a transform.
   virtual bool ActorRow2(Vec3* r2, float* s78) = 0;
   virtual float PerchObjSpeed() = 0;                                // [cache+0x310] vf+0x50()
-  virtual bool Pressed(uint32_t hash) = 0;                          // 0x1056720(buttons, hash, 0.2, 0, 0)
+  virtual bool Pressed(uint32_t hash, float window) = 0;            // 0x1056720(buttons, hash, window, 0, 0)
   virtual void Consume(uint32_t hash) = 0;                          // 0x1056b90(buttons, hash, 0.0, 0, 0)
   virtual float MoverF6dc() = 0;                                    // mover f32 +0x6dc
   virtual Vec3 EntityPoint(uint32_t entity, const Vec3& p) = 0;     // 0x35361d0(&out, &p, 0x28a8970(&entity))
@@ -92,5 +121,14 @@ bool TransitionEnter(const CrawlEntryInput& in, const Vec3& point, const Vec3& n
 
 // 0x112bed0(tm, &vel).
 bool AirEntry(const CrawlEntryInput& in, const Vec3& vel, CrawlEntryCalls& c);
+
+// 0x112b700 (tm vf201): HeroStateWallRunMove from the ground.
+bool GroundWallRun(const CrawlEntryInput& in, CrawlEntryCalls& c);
+
+// 0x112baf0 (tm vf202): the crawl from the ground.
+bool GroundCrawl(const CrawlEntryInput& in, CrawlEntryCalls& c);
+
+// 0x112b6c0 (tm +0x640): GroundWallRun, else GroundCrawl.
+bool GroundEngage(const CrawlEntryInput& in, CrawlEntryCalls& c);
 
 }  // namespace msm2::wallcrawl

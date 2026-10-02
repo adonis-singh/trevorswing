@@ -1,4 +1,5 @@
-// Wall crawl entry: TransitionWallCrawlEnter 0x1122ad0, the air entry 0x112bed0 and the history check 0x1138ab0.
+// Wall crawl entry: TransitionWallCrawlEnter 0x1122ad0, the air entry 0x112bed0, the ground wall engage 0x112b6c0
+// (0x112b700, 0x112baf0) and the history check 0x1138ab0.
 #include "msm2/wallcrawl_entry.h"
 
 #include "util.h"
@@ -60,11 +61,11 @@ bool TransitionEnter(const CrawlEntryInput& in, const Vec3& point, const Vec3& n
         q.perchVel = {float(x * k), float(y * k), float(z * k)};
       }
       if (!(in.f7ff & 0x20)) {
-        if (c.Pressed(0xd69724b0)) {
+        if (c.Pressed(0xd69724b0, F(0x3e4ccccd))) {
           q.jump = 1;
           c.Consume(0xd69724b0);
         }
-        if (!(in.f7ff & 0x20) && c.Pressed(0x5f911068)) {
+        if (!(in.f7ff & 0x20) && c.Pressed(0x5f911068, F(0x3e4ccccd))) {
           q.zip = 1;
           c.Consume(0x5f911068);
         }
@@ -108,7 +109,7 @@ bool AirEntry(const CrawlEntryInput& in, const Vec3& vel, CrawlEntryCalls& c) {
   if (!(vel.y >= k.minVy)) return false;
   Vec3 P{}, N{};
   uint32_t h = 0;
-  if (!c.HunterSurface(&P, &N, &h)) return false;
+  if (!c.HunterSurface(2.0f, &P, &N, &h)) return false;
   sf dx = sf(P.x) - in.pos.x, dz = sf(P.z) - in.pos.z;
   sf m = fmax_sse(sf(Abs(float(dz))), sf(Abs(float(dx))));
   sf inv = sf(1.0f) / m;
@@ -125,5 +126,65 @@ bool AirEntry(const CrawlEntryInput& in, const Vec3& vel, CrawlEntryCalls& c) {
   if (!HistoryWithin(in, away, k.maxAngle, k.histTime, false)) return false;
   return TransitionEnter(in, P, N, h, {0.0f, 1.0f, 0.0f}, 0, -1.0f, c);
 }
+
+bool GroundWallRun(const CrawlEntryInput& in, CrawlEntryCalls& c) {
+  if ((in.f7c0 >> 22) & 1) return false;
+  const bool held = c.WallRunHeld() && !(F(0x3d4ccccd) >= in.f7d4);
+  if (c.Option59()) {
+    if (!(in.f802 & 0x80)) return false;
+    if (F(0x3ecccccd) > in.f7f8) return false;
+  } else if (!held) {
+    return false;
+  }
+  const CrawlGroundConfig& k = c.GroundConfig();
+  Vec3 P{}, N{};
+  uint32_t h = 0;
+  if (!c.AttachTest(in.f784, in.f7a8, &P, &N, &h)) return false;
+  sf dx = sf(P.x) - in.pos.x, dz = sf(P.z) - in.pos.z;
+  sf m = fmax_sse(sf(Abs(float(dz))), sf(Abs(float(dx))));
+  sf inv = sf(1.0f) / m;
+  sf xs = inv * dx, zs = inv * dz;
+  const Vec3 away = -N;
+  sf ang = AngleBetween(in.f784, away);
+  sf len = SqrtSS(zs * zs + xs * xs) * m;
+  float dist = sf(0.0f) < m ? float(len) : 0.0f;
+  if (dist > k.runMaxDist) return false;
+  if (float(ang * F(0x42652ee0)) > k.runMaxAngle) return false;
+  if (!HistoryWithin(in, away, k.runMaxAngle, k.runHistTime, false)) return false;
+  wallrun::WallRunEntryRequest q{};
+  q.point = P, q.normal = N, q.handle = h, q.up = {0.0f, 1.0f, 0.0f};
+  q.no_b4 = 1, q.b11 = 1;
+  return c.RequestWallRun(q);
+}
+
+bool GroundCrawl(const CrawlEntryInput& in, CrawlEntryCalls& c) {
+  if (((in.f7c0 >> 30) & 1) && ((in.f7c8 >> 9) & 1)) return false;
+  if (c.CrawlCylinder()) return true;
+  if (in.f7ff & 0x40) return TransitionEnter(in, c.ActorPosition(), {0.0f, 1.0f, 0.0f}, 0, {}, 0, -1.0f, c);
+  if (F(0x3d4ccccd) > in.f7d4) return false;
+  const CrawlGroundConfig& k = c.GroundConfig();
+  Vec3 P{}, N{};
+  uint32_t h = 0;
+  if (!c.HunterSurface(k.maxDist, &P, &N, &h)) return false;
+  sf dx = sf(P.x) - in.pos.x, dz = sf(P.z) - in.pos.z;
+  sf m = fmax_sse(fmax_sse(sf(Abs(float(dz))), sf(0.0f)), sf(Abs(float(dx))));
+  sf inv = sf(1.0f) / m;
+  sf xs = inv * dx, zs = inv * dz;
+  const Vec3 dir = Norm({float(dx), 0.0f, float(dz)});
+  const Vec3 away = -N;
+  const float lim = crt_cosf(float(sf(k.maxAngle) * F(0x3c8efa35)));
+  sf len = SqrtSS(zs * zs + xs * xs) * m;
+  float dist = sf(0.0f) < m ? float(len) : 0.0f;
+  if (dist > k.maxDist) return false;
+  if (!(D(away.y, dir.y, away.x, dir.x, away.z, dir.z) >= lim)) return false;
+  if (!(D(in.f76c.x, away.x, in.f76c.y, away.y, in.f76c.z, away.z) >= lim)) return false;
+  if (!(D(in.f76c.x, dir.x, in.f76c.y, dir.y, in.f76c.z, dir.z) >= lim)) return false;
+  c.SetAa8();
+  const bool sprint = c.Pressed(0x83646ce7, F(0x3dcccccd));
+  if (!sprint && k.holdTime > in.faa4) return false;
+  return TransitionEnter(in, P, N, h, {0.0f, 1.0f, 0.0f}, 0, -1.0f, c);
+}
+
+bool GroundEngage(const CrawlEntryInput& in, CrawlEntryCalls& c) { return GroundWallRun(in, c) || GroundCrawl(in, c); }
 
 }  // namespace msm2::wallcrawl

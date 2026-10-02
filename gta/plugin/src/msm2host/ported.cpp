@@ -357,17 +357,20 @@ public:
         promptFrame();
         deliverEvents();
         groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = false;
+        groundWall_ = GroundWall::None;
         downNext_ = DownNext::None;
         if (!(groundLaunchReq_ = groundLaunchCheck()) && !groundSlingReq_) groundJumpCheck();
+        if (!groundLaunchReq_ && !groundSlingReq_ && !groundJumpReq_) groundWallCheck();
         // STAND-IN for MSM2's choice of ground state, as in groundJumpCheck: Run with the stick out of the dead zone.
         // Run's vf27 jump goes first; its vf28 0x1304730 calls TM vf102 before its other exits, and a launch there is
         // a mount or a ground jump.
-        if (!groundLaunchReq_ && !groundSlingReq_ && !groundJumpReq_ && tm().f7d4 > airTun_->stickMin &&
-            groundFreeRunCheck())
+        if (!groundLaunchReq_ && !groundSlingReq_ && !groundJumpReq_ && groundWall_ == GroundWall::None &&
+            tm().f7d4 > airTun_->stickMin && groundFreeRunCheck())
             groundMountReq_ = !groundJumpReq_ && downNext_ == DownNext::None;
         // MSM2 enters the requested state and runs it in the same frame: enter() and step() finish this one.
         groundEntry_ =
-            groundJumpReq_ || groundLaunchReq_ || groundSlingReq_ || groundMountReq_ || downNext_ != DownNext::None;
+            groundJumpReq_ || groundLaunchReq_ || groundSlingReq_ || groundMountReq_ || groundWall_ != GroundWall::None ||
+            downNext_ != DownNext::None;
         if (groundEntry_) return true;
         batchFrame(false);
         dropoff_.issue({xf_, (macro() & 0x14004) != 0, (macro() & 0x10001000) != 0, vel_}, *world_);
@@ -401,6 +404,18 @@ public:
             placeCamera(s);
             if (downNext_ == DownNext::Mount) groundRunLayer();
             downEnter(false);
+            return;
+        }
+        if (groundWall_ != GroundWall::None) {
+            placeCamera(s);
+            if (groundWall_ == GroundWall::Crawl) {
+                move_ = Move::WallCrawl;
+                crawlEntry_ = true;
+            } else {
+                move_ = Move::WallRun;
+                wallRunEntry_ = true;
+            }
+            groundWall_ = GroundWall::None;
             return;
         }
         if (groundMountReq_) {
@@ -1920,6 +1935,11 @@ private:
     }
 
     void wallRunFrame() {
+        if (wallRunEntry_) {
+            wallRunEntry_ = false;
+            wallRunEnter(false);
+            return;
+        }
         wallNext_ = WallNext::None;
         const bool jumping = wallRun_->jumping();
         const WallRunFrame f = wallRunFrameIn();
@@ -2138,6 +2158,12 @@ private:
     }
 
     void crawlFrame() {
+        if (crawlEntry_) {
+            crawlEntry_ = false;
+            crawl_->enterGround(crawlFrameIn(), crawlHost_);
+            crawlEntered();
+            return;
+        }
         crawlNext_ = CrawlNext::None;
         if (crawl_->frame(crawlFrameIn(), crawlHost_)) {
             crawlPose();
@@ -3064,6 +3090,11 @@ private:
             o->crawlNext_ = CrawlNext::WallRunStart;
             return true;
         }
+        bool groundWallRun(const msm2::wallrun::WallRunEntryRequest& q) override {
+            o->wallRun_->requestGround(q, o->wallRunFrameIn(), o->wallRunHost_);
+            o->crawlNext_ = CrawlNext::WallRunStart;
+            return true;
+        }
         bool ledgeGrab(uint32_t flags) override {
             if (!o->ledgeGrab(flags)) return false;
             o->crawlNext_ = CrawlNext::LedgeGrab;
@@ -3706,6 +3737,15 @@ private:
         return 0;
     }
 
+    // Idle's and Run's TM +0x640 0x112b6c0 (Idle vf20 0x1363bf0 runs it last, Run vf27 0x1304320 before +0x250; both
+    // after the jump): the wall run 0x112b700 or the crawl 0x112baf0 toward the wall.
+    void groundWallCheck() {
+        crawlNext_ = CrawlNext::None;
+        if (!crawl_->groundEngage(crawlFrameIn(), crawlHost_)) return;
+        groundWall_ = crawlNext_ == CrawlNext::WallRunStart ? GroundWall::WallRun : GroundWall::Crawl;
+        crawlNext_ = CrawlNext::None;
+    }
+
     void groundJumpCheck() {
         float gap;
         std::memcpy(&gap, mover_ + 0x6dc, 4);
@@ -4033,6 +4073,11 @@ private:
     bool slingEntry_ = false;       // the slingshot was entered this frame: no CheckTransitions in its first frame
     bool launchEntry_ = false;      // the launch was entered from the ground this frame: step() runs its motion only
     bool groundEntry_ = false;      // ground() requested a state this frame and ran the frame's start
+    // The ground wall engage's request this frame (TM +0x640 0x112b6c0), entered by step() as the state's first frame.
+    enum class GroundWall { None, WallRun, Crawl };
+    GroundWall groundWall_ = GroundWall::None;
+    bool wallRunEntry_ = false;  // the wall run was requested from the ground: its first frame is enter() and motion
+    bool crawlEntry_ = false;    // the crawl's Enter was requested from the ground: its first frame is enterGround
     bool seedConsume_ = false;      // enter() took a seeded jump request: step() consumes the takeoff's kJump press
     Vec3 runMomentum_{};          // Run +0x24c
     bool afterZip_ = false;  // in the swing jump a zip ended with (macro 0x2020)
@@ -4167,7 +4212,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
                                     dir + "camera.tct4", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
                                     dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
-                                    dir + "wallrun.tswr7", dir + "wallcrawl.twc4", dir + "swing_kick.tssk",
+                                    dir + "wallrun.tswr7", dir + "wallcrawl.twc5", dir + "swing_kick.tssk",
                                     dir + "overledge.tsol", dir + "camerashake.tcs", dir + "freerun.tsfr",
                                     dir + "ledgegrab.tslg", dir + "hero_mover.tmv", dir + "beam.tsbm3", dir + "charge.tscj", anim);
 }

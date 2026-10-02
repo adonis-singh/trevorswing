@@ -262,10 +262,29 @@ normal, +0x54 type (0 / 3 / 6 / 4..5 / other choose the camera target 0x105ea80 
   no state: mover +0x6dc <= 0. When the hunter's +0x23e4 (nearest LedgePathCylinderCrawl) resolves to a curve
   shape (type +0x5f 4): closest point p 0x29e7250 and tangent n 0x429df0 at its t; +0x30 = Norm of point - p
   without its n component, +0x4c = n signed toward TM +0x700, +0x44 its handle.
-- Test: `wallcrawl_entry_oracle` runs the three originals with every engine call patched: 1M cases, 0 mismatches
-  (549k air, 29k of them reaching the request; 315k direct; 136k history; 259k requests compared field by field,
-  87k cylinder, 93k perch). mutate_entry.py 51/55; the misses are 3 equivalent mutations and the exact 30 deg
-  boundary.
+- Ground wall engage 0x112b6c0 (TM slot +0x640): vf201 0x112b700 (+0x648), else vf202 0x112baf0 (+0x650). Called
+  from Run vf27 0x1304320 (after +0x6b8, before +0x250), Idle vf20 0x1363bf0 (last, after +0x6b8) and 0x12e62ff
+  (JumpLand). In the test set ground to wall run 53 (Run 33, JumpLand 20), ground to crawl 32 (JumpLand 26, Run 6).
+  Config: the same 0x107dd60 block, +0x1a8..+0x1bc (CrawlGroundConfig; dumped by wallcrawl.spec wc_aircfg).
+- vf201, HeroStateWallRunMove from the ground: false on TM +0x7c0 bit 22. held = kWallRun 0x74465ea1 on the input
+  object [[tm+0x48]+0x50] (0x29e1050 finds the binding with key {obj, 0, 0, hash}, 0x29decf0 with query
+  {0, 0.4, 0, 0.2, 0.2}) and !(0.05 >= +0x7d4). With game option 0x59 (0x3603cd0(0xb6c9270, &0x59) == 1) it needs
+  +0x802 bit 7 and !(0.4 > +0x7f8) instead of held. AttachTest 0xf60490(hunter, &P, &N, &h = 0, &+0x784, &+0x7a8,
+  3.0, 0); horizontal distance to P as in the air entry <= +0x1a8; AngleBetween(+0x784, -N) in degrees <= +0x1ac;
+  history 0x1138ab0(-N, +0x1ac, +0x1b0, 0); request 0xb25edc0 (ctor 0x14204d0, 0x14140a0 point/normal/handle,
+  0x14206e0 up (0, 1, 0), +0x68 = 1, +0x6b = 1). The NaN cases pass (jae/jbe/ja).
+- vf202, the crawl from the ground: false on +0x7c0 bit 30 with +0x7c8 bit 9; true when vf+0x660(0) 0x112c1d0 takes a
+  crawl cylinder; with +0x7ff bit 6 slot +0x500 at the actor position 0x29ba760, normal (0, 1, 0), entity 0, up
+  (0, 0, 0), 0, -1.0. Else false when 0.05 > +0x7d4; hunter 0xf5fd80(..., 1, +0x1b4); m = max(max(|dz|, 0), |dx|),
+  distance <= +0x1b4; dir = Normalize 0x38a3d0(dx, 0, dz), lim = cosf 0x506fc9b(+0x1b8 * 0.0174533), and dot(-N, dir),
+  dot(+0x76c, -N), dot(+0x76c, dir) each >= lim (jb: NaN fails). Then TM +0xaa8 = 1 (0x113cf10 counts +0xaa4 while
+  it is set); unless sprint 0x83646ce7 was pressed within 0.1 s, +0x1bc > +0xaa4 fails; slot +0x500 with P, N, h,
+  up (0, 1, 0), 0, -1.0.
+- Test: `wallcrawl_entry_oracle` runs the originals with every engine call patched; 0x112b6c0 runs for real through
+  the fake TM's slots +0x648/+0x650 (+0x660 recorded). 1M cases per seed, 0 mismatches on seeds 1 and 2 (357k air,
+  204k direct, 88k history, 350k ground: 4.5k ground wall runs and 78k ground crawls taken; 246k crawl requests
+  compared field by field, 82k cylinder, 89k perch). mutate_entry.py 51/55 (before the ground modes); the misses
+  are 3 equivalent mutations and the exact 30 deg boundary.
 
 ## Enter state (ported, `port/wallcrawl/enterstate.cpp`, API `msm2/wallcrawl_enterstate.h`)
 

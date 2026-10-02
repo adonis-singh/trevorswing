@@ -230,6 +230,9 @@ public:
     // vf22 0x1414610 of a state outside the wall run (the crawl's ToWallRun): its HeroStateWallRunMove request,
     // then the wall run's OnEnter, after that state's OnExit.
     void reenter(const msm2::wallrun::WallRunReentry& q, const WallRunFrame& f, WallRunHost& h);
+    // The ground wall engage's request (0x112b700, built by msm2::wallcrawl::GroundWallRun): enter() runs its OnEnter
+    // after the ground state's OnExit.
+    void requestGround(const msm2::wallrun::WallRunEntryRequest& q, const WallRunFrame& f, WallRunHost& h);
     // TM +0x610 TransitionWallRunLedge(e, radius, height, b4) from the ledge grab's TransitionLedgeGrab (its hunter
     // entry). true: a request was taken; enterLedge() runs its OnEnter after the ledge grab's OnExit: the wall
     // run's for a WallRunMove request, else HeroStateWallRunRangedEntry's (then motion() and batch() this frame).

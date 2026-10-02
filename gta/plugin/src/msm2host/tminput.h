@@ -76,6 +76,8 @@ public:
     void block(uint32_t action, bool on);
     // 0x29df0e0 on the jump binding 0xd69724b0 (its button source; state words 0).
     bool jumpReleased(const float p[3]) const { return jump_.releasedIn(p); }
+    // 0x29decf0 on the wall run tag 0x74465ea1 (vf201 0x112b700, query {0, 0.4, 0}).
+    bool wallRunHeld(const float p[3]) const { return wallRun_.heldAbove(p); }
     // 0x29de7d0 on the action's binding: the sum of its sources' current values (stick axes: Input_Axis with window
     // 0; triggers: msm2::input::Trigger). Bindings with a button source throw.
     float value(uint32_t action) const;
@@ -105,7 +107,7 @@ private:
     RawPad pad_{}, prevPad_{};
     bool started_ = false;
     double now_ = 0.0;
-    msm2::input::Track moveX_, moveY_, camX_, camY_, jump_;
+    msm2::input::Track moveX_, moveY_, camX_, camY_, jump_, wallRun_;
     friend struct TmEnv;
     friend struct CacheEnv;
     friend struct StickSource;

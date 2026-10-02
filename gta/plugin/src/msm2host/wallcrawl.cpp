@@ -106,8 +106,9 @@ std::unique_ptr<WallCrawlTuning> loadWallCrawlTuning(const std::string& path) {
     fclose(f);
     auto t = std::make_unique<WallCrawlTuning>();
     constexpr size_t kSize =
-        8 + sizeof t->air + sizeof t->crawl + sizeof t->speed + 4 + 4 + 4 + 4 + sizeof t->speedEnum + sizeof t->grasp;
-    if (b.size() != kSize || std::memcmp(b.data(), "TSWC0004", 8) != 0)
+        8 + sizeof t->air + sizeof t->crawl + sizeof t->speed + 4 + 4 + 4 + 4 + sizeof t->speedEnum + sizeof t->grasp +
+        sizeof t->ground;
+    if (b.size() != kSize || std::memcmp(b.data(), "TSWC0005", 8) != 0)
         throw std::runtime_error("bad wall crawl tuning file " + path + " (gta/plugin/tools/wallcrawl_tuning.py)");
     size_t o = 8;
     auto take = [&](void* dst, size_t n) {
@@ -124,6 +125,7 @@ std::unique_ptr<WallCrawlTuning> loadWallCrawlTuning(const std::string& path) {
     take(&t->speedBefore, 4);
     take(t->speedEnum, sizeof t->speedEnum);
     take(&t->grasp, sizeof t->grasp);
+    take(&t->ground, sizeof t->ground);
     return t;
 }
 
@@ -314,18 +316,22 @@ struct Core {
                 m.facing,
                 tmGet<Vec3>(m, 0x710)};
     }
-    // What the crawl entry 0x1122ad0 reads from the HTM.
+    // What the crawl entries 0x1122ad0, 0x112bed0 and 0x112b6c0 read from the HTM.
     wc::CrawlEntryInput entryInput() {
         const auto& m = tm();
         return {uint32_t(m.f7c0),
                 tmGet<uint32_t>(m, 0x7c8),
                 m.f7d4,
+                tmGet<float>(m, 0x7f8),
                 m.f7ff,
                 m.f802,
                 m.facing,
                 tmGet<Vec3>(m, 0x710),
                 tmGet<Vec3>(m, 0x76c),
+                tmGet<Vec3>(m, 0x784),
+                tmGet<Vec3>(m, 0x7a8),
                 tmGet<float>(m, 0xa8c),
+                tmGet<float>(m, 0xaa4),
                 tmGet<float>(m, 0xaf0),
                 reinterpret_cast<const wc::VelSample*>(reinterpret_cast<const uint8_t*>(&m) + 0xb0),
                 tmGet<int32_t>(m, 0x650),
@@ -518,14 +524,17 @@ struct TransW final : wc::TransCalls {
     }
 };
 
-// The air entry 0x112bed0.
+// The air entry 0x112bed0 and the ground wall engage 0x112b6c0.
 struct EntryW final : wc::CrawlEntryCalls {
+    static constexpr float kWallRunHeld[3] = {0.0f, 0.4f, 0.0f};  // vf201's 0x29decf0 query
     Core& m;
     explicit EntryW(Core& c) : m(c) {}
     const wc::CrawlAirConfig& AirConfig() override { return m.t->air; }
-    bool HunterSurface(Vec3* point, Vec3* normal, uint32_t* entity) override {
+    const wc::CrawlGroundConfig& GroundConfig() override { return m.t->ground; }
+    bool HunterSurface(float radius, Vec3* point, Vec3* normal, uint32_t* entity) override {
         msm2::wallprobe::AttachHit hit{};
-        if (!m.hunter.crawlSurface(row(m.hm.actor, 1), uint8_t(m.f->inputHost->moverMode()), true, 2.0f, &hit, m.pw))
+        if (!m.hunter.crawlSurface(row(m.hm.actor, 1), uint8_t(m.f->inputHost->moverMode()), true, radius, &hit,
+                                   m.pw))
             return false;
         if (hit.entity) return false;  // STAND-IN: no crawling on vehicles (their transforms are not followed)
         *point = hit.point;
@@ -534,6 +543,20 @@ struct EntryW final : wc::CrawlEntryCalls {
         return true;
     }
     void SetAf4() override { tmSet<uint8_t>(m.tm(), 0xaf4, 1); }
+    void SetAa8() override { tmSet<uint8_t>(m.tm(), 0xaa8, 1); }
+    bool CrawlCylinder() override { return false; }  // no crawl cylinders in Los Santos
+    Vec3 ActorPosition() override { return m.actorPos(); }
+    bool Option59() override { return m.f->input->setting(0x59) == 1; }
+    bool WallRunHeld() override { return m.f->input->wallRunHeld(kWallRunHeld); }
+    bool AttachTest(const Vec3& dir, const Vec3& vel, Vec3* point, Vec3* normal, uint32_t* handle) override {
+        msm2::wallprobe::AttachHit hit{*point, *normal, *handle};
+        const bool ok = m.hunter.attach(dir, vel, 3.0f, false, &hit, m.pw);
+        *point = hit.point;
+        *normal = hit.normal;
+        *handle = hit.entity;
+        return ok;
+    }
+    bool RequestWallRun(const msm2::wallrun::WallRunEntryRequest& q) override { return m.h->groundWallRun(q); }
     Vec3 Mover88() override { return row(m.hm.actor, 1); }  // STAND-IN: mover vf+0x88 as the hero's up
     bool NoCrawlVolume(const Vec3&, const Vec3&) override { return false; }
     bool HasState() override { return true; }
@@ -544,7 +567,7 @@ struct EntryW final : wc::CrawlEntryCalls {
     bool HasPerchObj() override { unreachable("the perch entry"); }
     bool ActorRow2(Vec3*, float*) override { unreachable("the perch entry"); }
     float PerchObjSpeed() override { unreachable("the perch entry"); }
-    bool Pressed(uint32_t hash) override { return m.pressed(hash, 0.2f); }
+    bool Pressed(uint32_t hash, float window) override { return m.pressed(hash, window); }
     void Consume(uint32_t hash) override { m.consume(hash); }
     float MoverF6dc() override { return m.mv().contactTime; }
     Vec3 EntityPoint(uint32_t, const Vec3& p) override { return p; }
@@ -1462,7 +1485,7 @@ struct GraspW final : wc::GraspHunterCalls, wc::GraspBatchCalls, wc::GraspCheckC
     GraspW(Core& c, EntryW& e) : m(c), entry(e) {}
     // ---- HTM vf161
     bool HunterSurface(Vec3* point, Vec3* normal, uint32_t* entity) override {
-        return entry.HunterSurface(point, normal, entity);
+        return entry.HunterSurface(2.0f, point, normal, entity);
     }
     bool Enter(const Vec3& point, const Vec3& normal, uint32_t e, const Vec3& up, uint32_t u5c, float f58) override {
         return wc::TransitionEnter(m.entryInput(), point, normal, e, up, u5c, f58, entry);
@@ -1828,6 +1851,23 @@ struct HostWallCrawl::Impl : Core {
         return true;
     }
 
+    bool groundEngage(const WallCrawlFrame& fr, WallCrawlHost& host) {
+        if (st != State::None) unreachable("the ground engage while crawling");
+        hm.actor = fr.hero;
+        begin(fr, host);
+        return wc::GroundEngage(entryInput(), entry);
+    }
+
+    void enterGround(const WallCrawlFrame& fr, WallCrawlHost& host) {
+        if (pend.to != State::Enter) unreachable("a ground crawl entry without the enter request");
+        const Pending q = pend;
+        hm.actor = fr.hero;
+        begin(fr, host);
+        pend = q;
+        enter();
+        batches();
+    }
+
     bool airGrasp(const WallCrawlFrame& fr, WallCrawlHost& host, float a) {
         if (st != State::None) unreachable("the wall grasp while crawling");
         hm.actor = fr.hero;
@@ -1924,6 +1964,8 @@ bool HostWallCrawl::wallBasis(const WallCrawlFrame& f, WallCrawlHost& h, msm2::w
     return true;
 }
 bool HostWallCrawl::airEntry(const WallCrawlFrame& f, WallCrawlHost& h) { return m_->airEntry(f, h); }
+bool HostWallCrawl::groundEngage(const WallCrawlFrame& f, WallCrawlHost& h) { return m_->groundEngage(f, h); }
+void HostWallCrawl::enterGround(const WallCrawlFrame& f, WallCrawlHost& h) { m_->enterGround(f, h); }
 bool HostWallCrawl::airGrasp(const WallCrawlFrame& f, WallCrawlHost& h, float a) { return m_->airGrasp(f, h, a); }
 bool HostWallCrawl::requestFromWallRun(const WallCrawlFrame& f, WallCrawlHost& h, const Vec3& point, const Vec3& normal,
                                        uint32_t entity, const Vec3& dir) {

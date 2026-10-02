@@ -78,6 +78,7 @@ struct WallCrawlTuning {
     uint32_t speedBefore;                  // the word before the array, read as entry -1
     uint32_t speedEnum[32];                // [[0x9e9ba70] +0x20], the first 32 of speedCount
     msm2::wallcrawl::GraspConfig grasp;    // HeroTraversalConfig.WallGraspConfig +0x80
+    msm2::wallcrawl::CrawlGroundConfig ground;  // WallRunConfig +0x1a8
 };
 std::unique_ptr<WallCrawlTuning> loadWallCrawlTuning(const std::string& path);
 
@@ -125,6 +126,9 @@ public:
                                   msm2::wallcrawl::ToWallRunRequest* q) = 0;
     // ToWallRun's end: the HeroStateWallRunMove request vf22 0x1414610 built. true when the host took it.
     virtual bool reenterWallRun(const msm2::wallrun::WallRunReentry& q) = 0;
+    // The ground engage's HeroStateWallRunMove request (0x112b700: the hunter's attach point, up (0, 1, 0), +0x68 and
+    // +0x6b set). true when the host took it.
+    virtual bool groundWallRun(const msm2::wallrun::WallRunEntryRequest& q) = 0;
     // WallGrasp's TM +0x5c8 TransitionWallRun(flags, dir, 0, 0.0): 0x101 toward the wall from the air, 0x80 without
     // a direction from the state. true when it requested HeroStateWallRunMove.
     virtual bool wallRun(uint32_t flags, const Vec3* dir) = 0;
@@ -156,6 +160,12 @@ public:
     // Air CheckTransitions step 19 (0x112bed0 with the mover velocity). true: HeroStateWallCrawlEnter was requested
     // and entered, and its batches ran this frame; frame() runs the crawl from the next frame on.
     bool airEntry(const WallCrawlFrame& f, WallCrawlHost& h);
+    // Idle's, Run's and JumpLand's TM +0x640 0x112b6c0 on the ground: true when it requested the crawl's Enter
+    // (enterGround enters it) or, through `h` (groundWallRun), HeroStateWallRunMove.
+    bool groundEngage(const WallCrawlFrame& f, WallCrawlHost& h);
+    // Activation and OnEnter of the Enter state groundEngage requested, and its batches; frame() runs the crawl from
+    // the next frame on.
+    void enterGround(const WallCrawlFrame& f, WallCrawlHost& h);
     // Air CheckTransitions step 22: TransitionWallGrasp 0x112c300(a, 0, -0.9, 0) on the hero mover's body contact.
     // true when it requested a state: HeroStateWallGrasp (entered, its batches ran this frame; frame() runs it from
     // the next frame on), or the wall run or ledge grab through `h`.

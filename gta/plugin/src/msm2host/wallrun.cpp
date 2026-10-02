@@ -1113,6 +1113,13 @@ void HostWallRun::reenter(const wr::WallRunReentry& q, const WallRunFrame& f, Wa
     enter(f, h);
 }
 
+void HostWallRun::requestGround(const wr::WallRunEntryRequest& q, const WallRunFrame& f, WallRunHost& h) {
+    Impl& m = *m_;
+    if (m.on) throw std::logic_error("wall run: ground request while in the wall run");
+    m.bind(f, h);
+    m.RequestWallRun(q);
+}
+
 bool HostWallRun::requestLedge(const msm2::ledge::Entry& e, float radius, float height, bool b4, const WallRunFrame& f,
                                WallRunHost& h) {
     Impl& m = *m_;

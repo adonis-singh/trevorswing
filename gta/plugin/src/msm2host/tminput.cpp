@@ -19,7 +19,7 @@ namespace {
 
 constexpr uint32_t kCamX = 0x5404c1eb, kCamY = 0x2303f17d;  // the actions 0x1059910 reads
 constexpr uint32_t kMoveSlow = 0xcf8dea56;
-constexpr uint32_t kJump = 0xd69724b0;
+constexpr uint32_t kJump = 0xd69724b0, kWallRunTag = 0x74465ea1;
 constexpr float kLockLimit = 0.8f;                          // .data 0x99e83a0
 constexpr bool kRollHoldAlways = true;                      // .data 0x99e7a04 (1 in every recording)
 
@@ -178,6 +178,7 @@ void HostTmInput::frame(const RawPad& pad, double now, double inputDt) {
     camX_.frame(x, inputDt);
     camY_.frame(y, inputDt);
     jump_.frame(analogAbove(kJump, 0.0f) ? 1.0f : 0.0f, inputDt);
+    wallRun_.frame(value(kWallRunTag), inputDt);
     CacheEnv env(*this);
     in::ButtonCacheUpdate(cache_, now, inputDt, env);
 }
