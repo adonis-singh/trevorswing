@@ -550,7 +550,7 @@ private:
 
     msm2::SwingEnv swingEnv() {
         return {this, &trk(), &cfg(), &mover(), reinterpret_cast<msm2::SwingCameraHint*>(camMgr_ + 0x14c),
-                reinterpret_cast<msm2::SwingProcessor*>(proc_), false, now_};
+                reinterpret_cast<msm2::SwingProcessor*>(proc_), true, now_};
     }
 
     // ---- frame inputs
@@ -2386,8 +2386,10 @@ private:
     bool FloorPoint(const Vec3& a, Vec3* hit) override { return dropoff_.nearest(a, hit); }
     // 0x145eda0 returned -1e30 (none) on every swing Physics call of the test set.
     float GroundHeight(const Vec3&) override { return -1e30f; }
-    Vec3 PlatformVelocity(const Vec3&, const Vec3&) override { throw std::runtime_error("no moving platforms"); }
-    Vec3 PlatformDisplacement(const Vec3&, const Vec3&) override { throw std::runtime_error("no moving platforms"); }
+    // 0x145d7f0 / 0x145e2e0 query MSM2's platform volumes (.data 0xb261c20 / 0xb261d10), which GTA has none of:
+    // with no volume around p0 they return zero and the displacement unchanged.
+    Vec3 PlatformVelocity(const Vec3&, const Vec3&) override { return {0.0f, 0.0f, 0.0f}; }
+    Vec3 PlatformDisplacement(const Vec3&, const Vec3& disp) override { return disp; }
     float CameraTurn() override { return camera_.turn(); }
     void Impact(float, float) override {}
     Mat4 CameraMatrix() override { return cam_; }
@@ -2773,7 +2775,7 @@ private:
     void ActorF35206b0() override {}
     bool AttachComponent() override { return false; }
     void PlatformAttach() override {}
-    void PlatformDetach() override {}
+    void PlatformDetach() override { surfaces_.drop(); }
     void Obj2b0() override {}
     bool AttachEntity() override { return false; }
     void AttachEvent() override {}
