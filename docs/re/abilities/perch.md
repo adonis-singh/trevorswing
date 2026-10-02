@@ -249,7 +249,12 @@ ChargeJump switch state when a request was made even if CheckTransitions returns
 returns false). BeamIdle's and BeamMove's processor updates start with 0x1218f10: the host sets the tracker's
 standing ledge 0xf32d30 to the ref (the refresh 0xfaa060 and hand probe 0x1218a00 not run). TimeInPhase is LayerTime(0); SetPhase and the phase clock emulate 0x3676910 / 0x3676890 on the frame clock;
 Random draws from Ported's Xorshift128 state. STAND-INs: CameraBusy and 0xa8e4d0 false, 0x119e380 (fidget) not run;
-the combat stance throws (the host has no combat).
+the combat stance throws (the host has no combat). A perched start (`Seed::perch`, tse_game `--enter-perch ROW`) enters BeamIdle
+(TransitionBeamIdle, anim 0, flags 0) on the LS point perch (perch type 4) nearest the start, at most 5 m away: the
+recorded Peter openings (corners_turns, high_swings, peter_fall_rt140, peter_swing_jump_chain, swing_launch) take off
+with jump type 0x1c (FallData +0x91), gravity 32.65, up 11.43 m/s, horizontal 6.82-7 m/s and no ChargeJump before
+it, which is BeamIdle's jump on a point perch (the request's charge bit). tse_game on the swing_jump_chain pad from
+point perch 7882: jump on row 93 (MSM2 93), horizontal 6.82 m/s, heading +1.3 deg.
 HostBeam owns the BeamPathFinder (activated by BeamBase OnEnter's 0xf952b0; results pass after the collision
 results, update pass after the side sweeps) over the ledge world, hunter list 6 of HostPerch's LedgePathHunter, the
 mover radius (MoverStandard +0x78) and World::capsuleCast / sweep answered the next frame; its queries replace the

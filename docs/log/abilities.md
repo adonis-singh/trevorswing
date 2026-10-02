@@ -208,3 +208,15 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
 - beam_host crouch (260 frames, charge 40-74 and 100+, jump from 230): 2,932 of 2,942 enter ChargeJump twice, play
   0xbe7e406b, return to BeamIdle once, jump 0x1c / 0x104 (the ChargeJump request sets flags bit 3). Other kinds as
   before; pose bytes equal over two runs, ~130 s.
+
+## 10-02 11:25 Perched start; tracker standing ledge from the beam states
+
+- HostBeam batches: 0x1218f10 (start of BeamIdle 0x1209580 and BeamMove 0x120cc40 updates) -> tracker::SetLedge(ref,
+  now) (launch-port's handoff; 0x12065f0 = BeamEnterLocal OnEnter, 0x1206fe0 = BeamHop OnEnter, neither hosted).
+  BeamFrame carries the tracker; Tracker +0x2fc charge named. beam_host checks the stamp every BeamIdle / ChargeJump /
+  BeamMove frame.
+- Openings: the five Peter takeoff requests (data/scratch/sidebyside/*_takeoff.txt) are type 0x1c, gravity 32.65, vy
+  11.43, hspeed 6.82 (7.0 corners_turns), with no ChargeJump before them: BeamIdle's jump on a point perch.
+- Seed::perch / tse_game --enter-perch ROW: BeamIdle on the nearest LS point perch (HostBeam::nearestPointPerch, 5 m).
+  The swing_jump_chain spot has none within 5 m (nearest 13.7 m, path 7882; data/scratch/abilities/pointperch.py lists
+  them). From path 7882: jump row 93 (MSM2 93), hspeed 6.82, heading 270 -> 271.3, then fall 123, swing 130.
