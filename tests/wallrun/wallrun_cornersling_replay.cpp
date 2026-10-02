@@ -58,6 +58,7 @@ struct Replay final : WallRunCornerSlingCalls, WallRunCornerSlingLocalCalls {
   const Mat4* am = nullptr;
   Vec3 gvel{};
   uint8_t cam = 0;
+  uint8_t* drv = nullptr;  // the camera batch's driver, for the scheduler fields 0x29ba130 writes
 
   Replay(ts::Checker& k, const ts::Call& o, uint64_t img) : k(k), outer(o), img(img) {}
   [[noreturn]] static void no(const char* what) {
@@ -287,7 +288,13 @@ struct Replay final : WallRunCornerSlingCalls, WallRunCornerSlingLocalCalls {
     eq_u32(kHintName, ts::at<uint64_t>(d, 0x38) - img, "camera hint name");
     eq(&h.f40, d.subspan(0x40), 4, "camera hint +0x40");
   }
-  void Unschedule() override { eq_u32(1, uint16_t(take("wrcsx_unsched").pre_regs().rdx), "unschedule"); }
+  // 0x29ba130 takes the component out of its batch: the batch slot +0x28 and the phase bits +0x40.
+  void Unschedule() override {
+    eq_u32(1, uint16_t(take("wrcsx_unsched").pre_regs().rdx), "unschedule");
+    std::span<const uint8_t> post = outer.post_dump("drv");
+    std::memcpy(drv + 0x28, post.data() + 0x28, 4);
+    std::memcpy(drv + 0x40, post.data() + 0x40, 4);
+  }
 };
 
 struct Inner {
@@ -450,6 +457,7 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
       Replay r(k, c, img);
       in.fill(r, c);
       WallRunCornerSlingLocal d = state<WallRunCornerSlingLocal>(c.pre_dump("drv"));
+      r.drv = reinterpret_cast<uint8_t*>(&d);
       CornerSlingCamera(d, r);
       r.eq(&d, c.post_dump("drv"), sizeof d, "driver camera");
       r.unused();
