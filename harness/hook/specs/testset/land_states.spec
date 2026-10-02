@@ -168,7 +168,7 @@ hook rl_dvf23 12fc810
 hook ld_tm70 1103340
   pre  regs
   post regs
-  callers 12e61d0-12e68f0 1366330-13667d0
+  callers 12e61d0-12e68f0 1366330-13667d0 12c4ee0-12c53a0
 hook ld_tm78 11035c0
   pre  regs
   post regs
@@ -176,7 +176,7 @@ hook ld_tm78 11035c0
 hook ld_tmb0 1103dc0
   pre  regs
   post regs
-  callers 12e61d0-12e68f0 1366330-13667d0
+  callers 12e61d0-12e68f0 1366330-13667d0 12c4ee0-12c53a0
 hook ld_tmc8 11048d0
   pre  regs
   post regs
@@ -212,7 +212,7 @@ hook ld_tm270 110dd50
 hook ld_tm2a8 110f620
   pre  regs
   post regs
-  callers 12e6910-12e69f0 12fc710-12fc810 1366330-13667d0
+  callers 12e6910-12e69f0 12fc710-12fc810 1366330-13667d0 12c5620-12c5680
 hook ld_tm330 1114d00
   pre  regs
   post regs
@@ -248,7 +248,7 @@ hook ld_tm6e8 112e790
 hook ld_tm6f0 112e950
   pre  regs
   post regs
-  callers 12e61d0-12e68f0 1366840-1366870
+  callers 12e61d0-12e68f0 1366840-1366870 12c5680-12c57c0
 hook ld_tm6f8 112eb90
   pre  regs
   post regs
@@ -284,7 +284,7 @@ hook ld_range 3257000
 hook ld_tm68 1103080
   pre  regs
   post regs
-  callers 12e69f0-12e6a70 1366330-13667d0
+  callers 12e69f0-12e6a70 1366330-13667d0 12c5680-12c57c0 12fc810-12fc880
 hook ld_tis 3673d70
   pre  regs
   post regs
@@ -317,7 +317,7 @@ hook ld_vf20 1363bf0
 hook ld_movervel 350f0e0
   pre  regs
   post vel    @rdx 12
-  callers 12e61d0-12e68f0
+  callers 12e61d0-12e68f0 12c4ee0-12c53a0
 hook ld_clip 28b6720
   post regs
   post head   rax 4
@@ -327,3 +327,11 @@ hook ld_winreset 14563e0
   pre  regs
   post win    @rdx 0x20
   callers 1366330-13667d0
+hook ld_apos 29ba760
+  pre  regs
+  post pos    rax 12
+  callers 12c4ee0-12c53a0
+hook ld_indoors 11389b0
+  pre  regs
+  post regs
+  callers 12fc780-12fc810
