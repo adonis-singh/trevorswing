@@ -190,3 +190,18 @@
   212: vf27 0.739 -> exit). Order in MSM2: CheckTransitions, layer advance, batch A. The host advances the graph
   in frameStart before every state (ported.cpp 513), so host checks read one frame ahead.
 - air_host, airdive_host, airtrick_host, state_jump_exit_oracle pass.
+
+## 10-02 13:20 rt140 GTA-only Jump->Fall at 109 (sbs-20261002-122358)
+
+- GTA answers (data/gta/ctl/sbs_peter_fall_rt140_answers.bin, copied to data/scratch/lead/rt140) against the
+  session's offline tse_game answers: mover image equal on every frame 93-115 (+0x6dc contact time, +0x154),
+  tracker differs only in fallMode (+0x130: GTA 3 as MSM2, offline 0 from the seeded start) and +0x300 positions.
+  The Fall requests (JumpEnter kind 7) are equal but for vy and trk97: both come from vf27 -> vf29.
+- With mover, thresholds (cfg39 snapshot) and graph bits equal, vf27 can only exit earlier on a larger clip time.
+  GTA csv anim_time (layer-0 phase): 0.1891 at 94 in 122358, 0.0211 in 113101, then the same step per frame.
+- The lead pass (sbs_host 25990432, 11:38: runs to the traversal entry) now ends 7 frames into the jump with
+  ledgeperch_leap_toair at phase 0.131 (lead csv 4113). Host::exit keeps the GraphSwingAnim (made once in
+  Host::init), the main run's JumpOnEnter requests the same class, and Graph::Request clocks the new instance with
+  sync from the layer's existing one (Clock(in, 0, existed)). In 113101 the lead pass ran to Fall, so the leap
+  instance had been replaced.
+- Proposed: reset the hero graph (and the swing-anim select rng) in Host::enter, as tse_game starts each run.
