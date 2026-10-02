@@ -100,6 +100,8 @@ CRT["strncpy"] = "g[0] = liftStrncpy(g[1], g[2], g[8]);"
 CRT["strlen"] = "g[0] = liftStrlen(g[1]);"
 CRT["tolower"] = "g[0] = liftTolower(g[1]);"
 CRT["_stricmp"] = "g[0] = liftStricmp(g[1], g[2]);"
+CRT["strstr"] = "g[0] = liftStrstr(g[1], g[2]);"
+CRT["strcmp"] = "g[0] = liftStrcmp(g[1], g[2]);"
 CRT["__stdio_common_vsprintf"] = "g[0] = liftVsprintf(g[2], g[8], g[9], rd<uint64_t>(g[4] + 0x28));"
 
 _imports = None
@@ -238,7 +240,7 @@ def jump_table(im, seen, jmp, dispatch):
     mm = mov.operands[1].mem
     # between ja (which consumed the flags) and movsxd: the table base's lea, register moves, loads and leas into
     # registers other than the base and index (0xf7add2, 0x10541c2, movzx 0x1c57bde), register adds that leave the index
-    # alone, immediate adds to other registers (0x1054464) and anything writing an xmm register (0x2219e6a); without a lea there, the base is the
+    # alone, immediate adds and moves to other registers (0x1054464, 0x1a678ae) and anything writing an xmm register (0x2219e6a); without a lea there, the base is the
     # function's one lea of it
     # or, instead of cmp / ja, the index capped by 'mov I, N; cmovCC I, R' (0x183e5d): cases 0..N, others abort
     # or, instead of a bound, the index fetched as a byte (an interpreter's opcode, 'movzx I, byte ptr [P]; inc P'):
@@ -274,7 +276,7 @@ def jump_table(im, seen, jmp, dispatch):
                       and GPR[ja.reg_name(ops[0].reg)][0] not in (GPR[ja.reg_name(mm.base)][0],
                                                                    GPR[ja.reg_name(mm.index)][0]))
                   or (ja.mnemonic == "add" and all(o.type == x86.X86_OP_REG for o in ops) and ops[0].reg != mm.index)
-                  or (ja.mnemonic == "add" and ops[0].type == x86.X86_OP_REG and ops[1].type == x86.X86_OP_IMM
+                  or (ja.mnemonic in ("add", "mov") and ops[0].type == x86.X86_OP_REG and ops[1].type == x86.X86_OP_IMM
                       and GPR[ja.reg_name(ops[0].reg)][0] not in (GPR[ja.reg_name(mm.base)][0],
                                                                  GPR[ja.reg_name(mm.index)][0]))
                   or (ops and ops[0].type == x86.X86_OP_REG and ja.reg_name(ops[0].reg).startswith("xmm"))):

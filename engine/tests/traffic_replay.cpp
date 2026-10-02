@@ -269,6 +269,17 @@ MSABI uint64_t exe_qpc(uint64_t* counter) {
 // lookup), and the exe imports no setlocale.
 constexpr uint64_t kStricmpSlot = 0x51227f4;
 MSABI uint64_t exe_stricmp(uint64_t a, uint64_t b) { return liftStricmp(a, b); }
+// strstr (slot 0x51223e4, vcruntime140, which the replay does not load): the translation's liftStrstr.
+constexpr uint64_t kStrstrSlot = 0x51223e4;
+MSABI uint64_t exe_strstr(uint64_t haystack, uint64_t needle) { return liftStrstr(haystack, needle); }
+// __stdio_common_vsprintf (slot 0x512244c): the translation's liftVsprintf, on the host stack (its va_list is the
+// sixth argument, at the game's rsp + 0x30). ucrtbase's runs on the game's stack and leaves return addresses below rsp,
+// and 0x1354e82 hands 0x1a75d70 a vec3 at rsp+0x40 whose w lane (never written) is such a word: 0x6fff in the game, the
+// high half of an address in its ucrtbase.
+constexpr uint64_t kVsprintfSlot = 0x512244c;
+MSABI uint64_t exe_vsprintf(uint64_t, uint64_t buf, uint64_t count, uint64_t fmt) {
+  return liftVsprintf(buf, count, fmt, *(const uint64_t*)(tr_game_rsp + 0x30));
+}
 
 // The heap pages of a call's pre dumps, mapped once per call: the memory dump's bytes (0xcd where the game had nothing),
 // the dumps over them.
@@ -411,6 +422,10 @@ int main(int argc, char** argv) {
   std::memcpy((void*)g_exe.va(kQpcSlot), &qpc_fn, 8);
   const uint64_t stricmp_fn = (uint64_t)&exe_stricmp;
   std::memcpy((void*)g_exe.va(kStricmpSlot), &stricmp_fn, 8);
+  const uint64_t strstr_fn = (uint64_t)&exe_strstr;
+  std::memcpy((void*)g_exe.va(kStrstrSlot), &strstr_fn, 8);
+  const uint64_t vsprintf_fn = (uint64_t)&exe_vsprintf;
+  std::memcpy((void*)g_exe.va(kVsprintfSlot), &vsprintf_fn, 8);
   {
     auto [at, bound] = bound_iat(argv[2]);
     for (uint64_t slot = at; slot + 8 <= at + bound.size(); slot += 8) {

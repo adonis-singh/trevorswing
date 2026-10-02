@@ -104,6 +104,21 @@ inline uint64_t liftStricmp(uint64_t a, uint64_t b) {
     } while (c1 && c1 == c2);
     return static_cast<uint32_t>(c1 - c2);
 }
+// Wine ucrtbase strcmp: unsigned chars, -1, 0 or 1.
+inline uint64_t liftStrcmp(uint64_t a, uint64_t b) {
+    while (rd<uint8_t>(a) && rd<uint8_t>(a) == rd<uint8_t>(b)) a++, b++;
+    const uint8_t c1 = rd<uint8_t>(a), c2 = rd<uint8_t>(b);
+    return static_cast<uint32_t>(c1 > c2 ? 1 : c1 < c2 ? -1 : 0);
+}
+// strstr (vcruntime140): the address of needle's first occurrence in haystack, haystack for an empty needle, else 0.
+inline uint64_t liftStrstr(uint64_t haystack, uint64_t needle) {
+    for (;; haystack++) {
+        uint64_t i = 0;
+        while (rd<uint8_t>(needle + i) && rd<uint8_t>(haystack + i) == rd<uint8_t>(needle + i)) i++;
+        if (!rd<uint8_t>(needle + i)) return haystack;
+        if (!rd<uint8_t>(haystack)) return 0;
+    }
+}
 // Wine ucrtbase modff (musl's): the integer part truncated toward zero to *ip, the fraction x - trunc(x), which is
 // exact; a signed zero for integers and infinities, NaN in both for NaN.
 inline float liftModff(float x, uint64_t ip) {
@@ -113,14 +128,11 @@ inline float liftModff(float x, uint64_t ip) {
     const float f = x - i;
     return f == 0.0f ? std::copysign(0.0f, x) : f;
 }
-// ucrtbase __stdio_common_vsprintf(options, buf, count, fmt, locale, va) with count -1 (sprintf), on a Windows va_list
-// (8-byte slots): %c %s %d %i %u %x %X %o with flags, width and precision and the h, l, ll, I64 sizes, each formatted
-// by snprintf, which prints those as Wine does. Any other conversion aborts. The count of characters written.
+// ucrtbase __stdio_common_vsprintf(options, buf, count, fmt, locale, va) on a Windows va_list (8-byte slots): %c %s
+// %d %i %u %x %X %o with flags, width and precision and the h, l, ll, I64 sizes, each formatted by snprintf, which
+// prints those as Wine does. Any other conversion aborts, and so does output that does not fit in count (count -1 for
+// sprintf; Wine's truncation depends on the options). The count of characters written.
 inline uint64_t liftVsprintf(uint64_t buf, uint64_t count, uint64_t fmt, uint64_t va) {
-    if (count != ~0ull) {
-        std::fprintf(stderr, "liftVsprintf: count %#lx\n", (unsigned long)count);
-        std::abort();
-    }
     std::string out;
     char tmp[512];
     for (uint64_t p = fmt;;) {
@@ -175,6 +187,10 @@ inline uint64_t liftVsprintf(uint64_t buf, uint64_t count, uint64_t fmt, uint64_
             std::abort();
         }
         out.append(tmp, n);
+    }
+    if (out.size() >= count) {
+        std::fprintf(stderr, "liftVsprintf: %zu characters in count %#lx\n", out.size(), (unsigned long)count);
+        std::abort();
     }
     for (size_t k = 0; k < out.size(); k++) wr<char>(buf + k, out[k]);
     wr<char>(buf + out.size(), 0);
