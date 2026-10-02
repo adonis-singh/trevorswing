@@ -1,6 +1,6 @@
 # abilities: perch landing chain (MSM2 side)
 
-## Handoff (10-03 00:10)
+## Handoff (10-03 00:40)
 
 Row 10 ground locomotion (Run/Idle). Merged or queued: ground_move.spec, RunSpeed/RunFacing/RunMotion, RunFrame
 (phase A), RunStick 0x1309840, RunAvoid 0x1306c60, RunWall 0x1306610, RunInput (speed table vf98 0x1302e50, called
@@ -32,7 +32,14 @@ inside vf23: 1M/0, 57/57 non-equivalent mutants (equivalent: operand order of a 
 RunProcGraphVars) and one oracle, state_run_proc_oracle, running the exe vf15 with its real vf23. Then init vf10
 0x12ff520, OnEnter vf11 0x12ff7a0, OnExit vf13 0x12ff6f0 and the event handler 0x1301e60 (RunProcInit / Enter /
 Exit / Event) in the same oracle (six modes): 1M/0 (8M checks), 55/55 mutants. The Run processor is ported whole.
-Idle is zip-port's. Next: a Run difftest on the test set (ground_move.spec), then hosting.
+Then the Run driver's rest: refresh vf25 (RunRefresh), processor copy vf26 (RunSyncProc), activation vf10
+(RunActivate, RunRestart for the Run-to-Run momentum globals 0xb248891 / 0xb248898), OnEnter vf11 (RunEnter; one
+RunEnterData for the processor's and driver's OnEnter block) and OnExit vf13 (RunExit, RunNext): RunLifeEnv, modes
+in state_run_frame_oracle, 400k/0 (3.6M checks), 150/150 mutants (phaseFlags fully random in activation; vf170's current-clip
+path avoided in OnEnter as in the frame). Ground exits vf 0xd8 0x1304320 (RunGroundTransitions, RunGroundEnv; Run
+vf37 0x13054f0 and 0x1307bd0 inside) and vf12 0x1302b90 (RunTransitions): state_run_transition_oracle 1M/0 (4M
+checks), 42/42 mutants. The Run driver is ported whole. Idle is zip-port's. Next: a Run replay difftest on the test
+set (ground_move.spec), then hosting.
 
 ## State (10-02 00:30)
 
