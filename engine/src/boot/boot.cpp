@@ -51,6 +51,7 @@ constexpr CpuidLeaf kCpuid[] = {
     {0x80000002, 0x20444d41, 0x657a7952, 0x2039206e, 0x30353939},
     {0x80000003, 0x20443358, 0x432d3631, 0x2065726f, 0x636f7250},
     {0x80000004, 0x6f737365, 0x20202072, 0x20202020, 0x202020},
+    {0x80000005, 0xff60ff40, 0xff60ff40, 0x300c0140, 0x20080140},
 };
 void cpuid(uint64_t* g) {
     const uint32_t leaf = static_cast<uint32_t>(g[0]), sub = static_cast<uint32_t>(g[1]);
@@ -483,8 +484,11 @@ uint64_t hostSetCurrentDirectory(uint64_t path) {
 }
 
 // The command line of the reference's GTA5_Enhanced.exe (PlayGTAV.exe -nobattleye -noBE starts it), as ucrtbase's
-// _configure_wide_argv splits it; __p___argv stays null, since GTA builds its UTF-8 argv itself (WinMain 0x1970).
-const std::vector<std::string> kArguments = {std::string(kGameDir) + kExe};
+// _configure_wide_argv splits it: GTA's argc/argv [0x29a8300]/[0x29a8308] in the hook's dump_memory of two sessions
+// (argv[0] is the launcher's first argument under Wine). __p___argv stays null, since GTA builds its UTF-8 argv
+// itself (WinMain 0x1970).
+const std::vector<std::string> kArguments = {"-nobattleye", "-noBE", "-nobattleye", "-scOfflineOnly",
+                                             "-rglLanguage=en-US"};
 int32_t gArgc = 0;
 uint64_t gArgv = 0, gWargv = 0;
 std::vector<std::vector<uint16_t>> gWideArguments;
@@ -505,6 +509,57 @@ uint64_t hostConfigureWideArgv(uint64_t mode) {
     return 0;
 }
 
+// CRT streams GTA reads text through (the error code files): ucrtbase's text mode with ccs=UTF-8 decodes the file
+// to UTF-16 and turns CRLF into LF. The streams are read whole on open; a BOM, Ctrl-Z or a character outside the
+// BMP (whose handling these files never needed) is fatal
+std::map<uint64_t, std::pair<std::u16string, size_t>> gStreams;
+std::u16string utf8Text(const std::string& b, const std::string& name) {
+    if (b.rfind("\xef\xbb\xbf", 0) == 0 || b.find('\x1a') != std::string::npos) fatal("boot: BOM or Ctrl-Z in " + name);
+    std::u16string t;
+    for (size_t k = 0; k < b.size();) {
+        const uint8_t c = static_cast<uint8_t>(b[k]);
+        const size_t n = c < 0x80 ? 1 : (c & 0xe0) == 0xc0 ? 2 : (c & 0xf0) == 0xe0 ? 3 : 0;
+        if (!n || k + n > b.size()) fatal("boot: not UTF-8 in the BMP: " + name);
+        uint32_t u = n == 1 ? c : c & (0xff >> (n + 1));
+        for (size_t j = 1; j < n; ++j) {
+            if ((static_cast<uint8_t>(b[k + j]) & 0xc0) != 0x80) fatal("boot: not UTF-8: " + name);
+            u = u << 6 | (static_cast<uint8_t>(b[k + j]) & 0x3f);
+        }
+        k += n;
+        if (u == '\r' && k < b.size() && b[k] == '\n') continue;
+        t.push_back(static_cast<char16_t>(u));
+    }
+    return t;
+}
+uint64_t hostWfopen(uint64_t name, uint64_t mode) {
+    if (wideString(mode) != "r, ccs=UTF-8") fatal("boot: _wfopen mode " + wideString(mode));
+    const std::filesystem::path path = hostPath(name);
+    if (!std::filesystem::is_regular_file(path)) return 0;
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    std::string b(std::filesystem::file_size(path), '\0');
+    if (!f || std::fread(b.data(), 1, b.size(), f) != b.size()) fatal("boot: reading " + path.string());
+    std::fclose(f);
+    const uint64_t h = hostHandle();
+    gStreams[h] = {utf8Text(b, path.string()), 0};
+    return h;
+}
+// fgetws(buffer, count, stream): up to count - 1 characters, through the first LF
+uint64_t hostFgetws(uint64_t buffer, uint64_t count, uint64_t stream) {
+    auto& [text, at] = gStreams.at(stream);
+    if (at == text.size()) return 0;
+    uint64_t n = 0;
+    while (n + 1 < static_cast<uint32_t>(count) && at < text.size()) {
+        const char16_t c = text[at++];
+        wr<uint16_t>(buffer + 2 * n++, c);
+        if (c == u'\n') break;
+    }
+    wr<uint16_t>(buffer + 2 * n, 0);
+    return buffer;
+}
+uint64_t hostFclose(uint64_t stream) {
+    if (!gStreams.erase(stream)) fatal("boot: fclose of an unknown stream");
+    return 0;
+}
 // The RT_VERSION resource 1 of a PE file: kernelbase's GetFileVersionInfo(Size)ExW (GE-Proton 11-3) read the file's
 // (LoadLibraryEx as an image resource, FindResourceExW for 0x409, else any language)
 std::vector<uint8_t> versionResource(uint64_t name) {
@@ -920,6 +975,31 @@ uint64_t hostStrtok(uint64_t s, uint64_t delimiters) {
         next = 0;
     }
     return p;
+}
+// wcstok_s(s, delimiters, context): strtok with the position in *context
+uint64_t hostWcstokS(uint64_t s, uint64_t delimiters, uint64_t context) {
+    auto delimiter = [&](uint16_t c) { return c && hostWcschr(delimiters, c); };
+    uint64_t p = s ? s : rd<uint64_t>(context);
+    while (delimiter(rd<uint16_t>(p))) p += 2;
+    if (!rd<uint16_t>(p)) {
+        wr<uint64_t>(context, p);
+        return 0;
+    }
+    uint64_t e = p;
+    while (rd<uint16_t>(e) && !delimiter(rd<uint16_t>(e))) e += 2;
+    if (rd<uint16_t>(e)) {
+        wr<uint16_t>(e, 0);
+        e += 2;
+    }
+    wr<uint64_t>(context, e);
+    return p;
+}
+// wcstombs(dst, src, count) in the C locale for ASCII text that fits with its terminator (anything else is fatal)
+uint64_t hostWcstombs(uint64_t dst, uint64_t src, uint64_t count) {
+    const std::string s = wideString(src);
+    if (s.size() >= count) fatal("boot: wcstombs does not fit: " + s);
+    for (size_t k = 0; k <= s.size(); ++k) wr<uint8_t>(dst + k, k < s.size() ? static_cast<uint8_t>(s[k]) : 0);
+    return s.size();
 }
 // LoadLibraryA: the engine has no Direct3D; 0x1ecd390 skips its adapter query without D3D12.DLL and DXGI.DLL
 uint64_t hostLoadLibraryA(uint64_t name) {

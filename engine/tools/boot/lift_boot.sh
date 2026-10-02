@@ -54,6 +54,13 @@ host=(
   --icall '51228e4=g[0]=hostWcscpyS(g[1],g[2],g[8]);' --icall '5121574=(void)0;'
   --icall '51214bc=g[0]=hostGetProcessAffinityMask(g[2],g[8]);' --icall '5121474=__builtin_trap();'
   --icall '5121f34=__builtin_trap();' --icall '51213fc=__builtin_trap();' --icall '512132c=g[0]=hostHandle();'
+  # GetConsoleWindow: a GUI exe has no console under Wine (0, measured), so the startup hook does not ShowWindow it
+  --icall '51213ec=g[0]=0;' --icall '51219a4=__builtin_trap();'
+  --icall '512248c=g[0]=hostWfopen(g[1],g[2]);' --icall '51224b4=g[0]=hostFgetws(g[1],g[2],g[8]);'
+  --icall '5122494=g[0]=hostFclose(g[1]);' --icall '512290c=g[0]=hostWcstokS(g[1],g[2],g[8]);'
+  --icall '51227ac=g[0]=hostWcstombs(g[1],g[2],g[8]);'
+  # GetUserDefaultLocaleName and LocaleNameToLCID: the language comes from -rglLanguage (0x12f440)
+  --icall '5121524=__builtin_trap();' --icall '51215e4=__builtin_trap();'
   --icall '51225bc=hostWassert(g[1],g[2],g[8]);' --icall '512170c=g[0]=hostSetUnhandledExceptionFilter(g[1]);'
   --icall '51225b4=g[0]=hostSetInvalidParameterHandler(g[1]);' --icall '512239c=g[0]=hostSetPurecallHandler(g[1]);'
   --icall '512246c=g[0]=hostVswprintf(g[1],g[2],g[8],g[9],g[4]);' --site '241e9ab=g[0]=hostUuidCreate(g[0],g[1]);'
@@ -139,9 +146,10 @@ entries=(
 # ends at a slot that is not a .text address or at the next 8-aligned address the code references
 # (gta-re/xref.py's riprel.npz); every slot's function is a root.
 vtables=(24892c0 2489490 248e3b0 248e050 25ef878)
-# the exit file object 0x2e88f60 (vtable 0x247b010, static init 0x21c0): the crash handler setup 0x142fc0 calls its
-# slot 0, which formats the exit file's path; the other slots write the file when GTA exits
-virtuals=(1ff0)
+# functions the startup 0xff7c0 calls through pointers: slot 0 of the exit file object 0x2e88f60 (vtable 0x247b010,
+# static init 0x21c0), which formats the exit file's path (the other slots write the file when GTA exits), and the
+# hook 0x2b03e80 it calls last
+indirect=(1ff0 1f00)
 methods=$(python3 -c "
 import sys; sys.path.insert(0, 'gta-re')
 import numpy as np
@@ -171,7 +179,7 @@ roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20)
 # where the protection's guards return to: engine/tools/boot/guards.py boot.inc prints those not yet in the tree
 guarded=(599509 4d6be 522ca c33e5 142bf40 148ce60 1493b40 1522740 15d1700 15d78ca 15d7910 15d7918 15d79ec 15d7a60
   15d7a68 15d7af4 15d7b6a 15d7bb0 15d7bb8 15d7c8c 15d7cf0 53e72e4 56c2afd 571d903 59257df)
-for f in $methods "${virtuals[@]}" $inits $listed "${guarded[@]}"; do roots+=(--root "$f"); done
+for f in $methods "${indirect[@]}" $inits $listed "${guarded[@]}"; do roots+=(--root "$f"); done
 args=(10460e0 liftedPhysicsInit '->void' --follow --gs gTeb --rsp-arg --vtables-global --rdata-global --open-sites
       --return-rewrites --text-pool
       --call-entry liftedCall "${entries[@]}" "${roots[@]}" "${host[@]}")
