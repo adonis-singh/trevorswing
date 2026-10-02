@@ -2,13 +2,13 @@
 // AutoLaunchSling CheckTransitions request (zip_crest.h, zip.h LedgeCrestTD). A jump-base state: the processor
 // rises on a ballistic arc to a point above the ledge while pushing toward it, the clip is time-scaled to arrive
 // with it, and the driver hands over to HeroStateJump once the arc is done. RE notes: docs/re/webzip.md section 1.3.
-// Not ported: the clip event callbacks 0x1216fc0, the hand IK (0x1216670 tail) and the
-// camera calls of the driver OnEnter/OnExit ([cache+0x108] +0x80/+0x84, 0xf74520, 0xf73920).
+// Not ported: the camera calls of the driver OnEnter/OnExit ([cache+0x108] +0x80/+0x84, 0xf74520, 0xf73920).
 #pragma once
 #include <cstddef>
 #include <cstdint>
 
 #include "msm2/math.h"
+#include "msm2/webline.h"
 
 namespace msm2::zip {
 
@@ -26,8 +26,9 @@ struct LedgeCrestProc {
   float t_reach;         // +0x164 clip event 0xafea2dde time (0.25 without the clip)
   float t_168;           // +0x168 clip event 0x4ca735f3 time (0.5 without the clip)
   float rate;            // +0x16c clip playback rate
-  int32_t ik[2];         // +0x170 hand IK handles, -1
-  uint8_t ev178, ev179;  // +0x178/+0x179 clip event flags, 0xff
+  uint32_t lines[2];     // +0x170 web line handles, ~0 until the batch takes the delayed pair
+  uint8_t line_start;    // +0x178 the StartWebLineEvent's HandType still to shoot, 0xff none
+  uint8_t line_stop;     // +0x179 the StopWebLineEvent's HandType still to release, 0xff none
   uint8_t pad17a[2];
   Vec3 dir;              // +0x17c td+0x38, the facing passed to MoverStandard_Move
   float height;          // +0x188 td+0x44
@@ -85,6 +86,17 @@ void LedgeCrestProcEnter(LedgeCrestProc& p, const uint8_t (&td)[0x54], const Mat
 // displacement of MoverStandard_Move(mover, disp, p.dir, 0, 0). mover74/mover78: MoverStandard +0x74/+0x78.
 Vec3 LedgeCrestMotion(LedgeCrestProc& p, float dt, const Mat4& hero, float mover74, float mover78,
                       LedgeCrestWorld& w);
+// The clip event callback 0x1216fc0: a StartWebLineEvent 0xc2b52c3b's HandType (event +0x138) goes to line_start,
+// a StopWebLineEvent 0x430d2232's to line_stop.
+void LedgeCrestLineEvent(LedgeCrestProc& p, uint32_t type, uint8_t hands);
+// Batch 0x1216670 after the motion: the first time, the manager's delayed pair becomes lines (0x10ebfb0); line_stop
+// releases both; line_start shoots a kind-3 line (HandType 2: slot 0 on lines[1], else slot 1 on lines[0]) at the
+// ledge point (0x1216c80: BasisFromDirPos(point, dir, up)'s translation). The joint matrices it also computes
+// (0xa8a6e397, 0xbb15a07f) are not used.
+void LedgeCrestLines(LedgeCrestProc& p, LedgeCrestWorld& w, webline::StateLineCalls& c);
+// OnExit 0x1216580's line part: into a HeroStateJump 0xb245e90 both lines are released together after 0.5 s
+// (0x10ebbc0), into anything else (or none) at once.
+void LedgeCrestExitLines(LedgeCrestProc& p, bool toJump, webline::StateLineCalls& c);
 
 // Driver OnEnter 0x1217830 (after the base OnEnter 0x3678b70).
 void LedgeCrestDrvEnter(LedgeCrestDrv& d, const uint8_t (&td)[0x54]);

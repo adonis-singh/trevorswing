@@ -72,8 +72,8 @@ void LedgeCrestProcEnter(LedgeCrestProc& p, const uint8_t (&td)[0x54], const Mat
   p.hero0 = hero;
   p.t_168 = 0.5f;
   p.t_reach = 0.25f;
-  p.ik[0] = p.ik[1] = -1;
-  p.ev178 = p.ev179 = 0xff;
+  p.lines[0] = p.lines[1] = ~0u;
+  p.line_start = p.line_stop = 0xff;
   if (w.Clip(p.anim)) {
     float r = w.ClipRange(0x4ca735f3);
     if (!(r >= 0.0f)) r = w.ClipDuration() * 0.5f;
@@ -137,6 +137,36 @@ Vec3 LedgeCrestMotion(LedgeCrestProc& p, float dt, const Mat4& hero, float mover
     p.rate = 1.0f;
   }
   return {float(ox), float(rise + oy), float(oz)};
+}
+
+void LedgeCrestLineEvent(LedgeCrestProc& p, uint32_t type, uint8_t hands) {
+  if (type == 0xc2b52c3b) p.line_start = hands;
+  else if (type == 0x430d2232) p.line_stop = hands;
+}
+
+void LedgeCrestLines(LedgeCrestProc& p, LedgeCrestWorld& w, webline::StateLineCalls& c) {
+  if (p.lines[0] == ~0u) c.TakeDelayed(&p.lines[0], &p.lines[1]);
+  if (p.line_stop != 0xff) {
+    c.Release(&p.lines[0]);
+    c.Release(&p.lines[1]);
+    p.line_stop = 0xff;
+  }
+  if (p.line_start == 0xff) return;
+  const LedgeRef L = w.Ledge(p.ledge_h, p.ledge_t, p.ledge_flag != 0);
+  const Vec3 at = Pos(BasisFromDirPos(L.point, L.dir, {0.0f, 1.0f, 0.0f}));
+  uint32_t& h = p.line_start == 2 ? p.lines[1] : p.lines[0];
+  c.Acquire(&h, 3, p.line_start != 2, 0, 0, 0);
+  c.FarPoint(h, at);
+  p.line_start = 0xff;
+}
+
+void LedgeCrestExitLines(LedgeCrestProc& p, bool toJump, webline::StateLineCalls& c) {
+  if (toJump) {
+    c.DropTogether(p.lines[0], p.lines[1], 0.5f);
+    return;
+  }
+  c.Release(&p.lines[0]);
+  c.Release(&p.lines[1]);
 }
 
 void LedgeCrestDrvEnter(LedgeCrestDrv& d, const uint8_t (&td)[0x54]) {

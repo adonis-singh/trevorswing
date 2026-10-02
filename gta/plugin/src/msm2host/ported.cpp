@@ -678,6 +678,8 @@ private:
         for (const msm2::animgraph::Graph::Event& e : anim_.events())
             if (e.ev->type == 0xc9305508)  // EnableSwingEvent, the tracker's handler
                 msm2::tracker::OnEnableSwingEvent(tun_->trk, timersHost_, int32_t(EnableTypeOf(*e.ev)));
+            else if (move_ == Move::LedgeCrest && (e.ev->type == 0xc2b52c3b || e.ev->type == 0x430d2232))
+                ledgeCrest_.lineEvent(e.ev->type, WebLineHandOf(*e.ev));
     }
 
     // MSM2 runs the HTM batch update 0x113cf10, the stick lock's 0x145c210 and the tracker frame update 0xf348e0
@@ -1493,7 +1495,7 @@ private:
             ledgeCrestMotion();
             return;
         }
-        ledgeCrest_.exit(tracker(), trackerHost_);
+        ledgeCrest_.exit(true, tracker(), trackerHost_, stateLines_);
         move_ = Move::LaunchAir;
         zip_.stateChanged(ZipState::Jump);
         air_.enterJumpData(msm2::zip::kLedgeCrestJumpType, crestJump_, airFrame());
@@ -1506,6 +1508,7 @@ private:
         std::memcpy(&m74, mover_ + 0x74, 4);
         std::memcpy(&m78, mover_ + 0x78, 4);
         disp_ = ledgeCrest_.motion(dt_, xf_, m74, m78, crestHost_);
+        ledgeCrest_.lines(crestHost_, stateLines_);
         const Vec3 f = ledgeCrest_.facing();
         forward_ = normalized(Vec3{f.x, 0, f.z});
         setActor(pos_, forward_);
@@ -4294,7 +4297,7 @@ private:
         void WebGrip(uint32_t line, float t) override { o->webs_.grabTime(line, t); }
     };
     SwingEngine swingEngine_;
-    // The zip's and the slingshot's web lines on webs_.
+    // The zip's, the slingshot's and the ledge crest's web lines on webs_.
     struct StateLines final : msm2::webline::StateLineCalls {
         Ported* o = nullptr;
         bool Entity(uint32_t handle) override { return o->webs_.entity(handle); }
@@ -4311,6 +4314,7 @@ private:
         void FarPoint(uint32_t handle, const Vec3& p) override { o->webs_.farPoint(handle, p); }
         void Release(uint32_t* handle) override { o->webs_.release(handle, false, false); }
         void DropTogether(uint32_t h0, uint32_t h1, float t) override { o->webs_.delayRelease(h0, h1, t); }
+        void TakeDelayed(uint32_t* h0, uint32_t* h1) override { o->webs_.takeDelayed(h0, h1); }
     };
     StateLines stateLines_;
     BeamHostImpl beamHost_;

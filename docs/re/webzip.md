@@ -100,8 +100,8 @@ sling CheckTransitions.
 
 ### 1.3 HeroStateLedgeCrest (high; port `port/zip/ledge_crest.cpp`, `msm2/zip_ledge_crest.h`, tests `zip_oracle`, `zip_lcrest`)
 
-ClassInfo 0xb2383e0. Processor vt 0x5445eb0 (0x198): OnEnter vf11 0x12161a0, OnExit vf13 0x1216580 (hand IK
-cleanup), batch motion 0x1216670 (registered by lea in 0x13ba80; for each processor with `+0x25 & 1` and not
+ClassInfo 0xb2383e0. Processor vt 0x5445eb0 (0x198): OnEnter vf11 0x12161a0, OnExit vf13 0x1216580 (web
+lines), batch motion 0x1216670 (registered by lea in 0x13ba80; for each processor with `+0x25 & 1` and not
 `+0x25 & 2` it calls 0x12171e0(p, dt * p+0x18)). Driver HeroStateLedgeCrestLocal vt 0x5446020 (0x188): OnEnter vf11
 0x1217830, CheckTransitions vf12 0x12178f0, OnExit vf13 0x1217a50. 0x12169b0 repeats the OnEnter solve (no caller found).
 - Ledge reference 0xfa5300(out, handle, t, flag, 0): point `+4`, direction `+0x10` (LedgePath, 0xfa9d80 for entity
@@ -128,7 +128,15 @@ cleanup), batch motion 0x1216670 (registered by lea in 0x13ba80; for each proces
   else `+0x184` = 2v/g and HeroStateJump 0xb245e90 with JumpData (0x12dec80) dir `+0x34` = SetDirection(dir, up),
   type 0x2c, anim `+0x2c`, v `+0x58`, speed `+0x5c`, g `+0x60`, 22 `+0x64`, 1 `+0x74`, 0.2 `+0x78`. OnExit:
   HTT_SetReleaseBlend(0.7 * `+0x184`, `+0x184`), camera 0xf73920.
-- Not ported: the clip request and event callbacks, hand IK, the camera calls.
+- Web lines (port `LedgeCrestLines` / `LedgeCrestLineEvent` / `LedgeCrestExitLines`, test `webline_oracle` on the exe
+  batch and OnExit). Clip callback 0x1216fc0: StartWebLineEvent 0xc2b52c3b's HandType (event `+0x138`) → `+0x178`,
+  StopWebLineEvent 0x430d2232's → `+0x179`. Batch 0x1216670 after the motion: while `+0x170` is -1 it takes the
+  manager's delayed pair (0x10ebfb0: delayed[0..1] → `+0x170`/`+0x174`, cleared, timer -1); `+0x179` != 0xff
+  releases both; `+0x178` != 0xff acquires kind 3 (HandType 2: slot 0 into `+0x174`, else slot 1 into `+0x170`) with
+  the far point at the ledge point (0x1216c80, BasisFromDirPos translation). It also reads joints 0xa8a6e397 /
+  0xbb15a07f (0x2b15fe0) without using them. Processor OnExit 0x1216580 (after JumpBase_Deactivate 0x12dfb20): next
+  state IsA HeroStateJump 0xb245e90 → 0x10ebbc0(`+0x170`, `+0x174`, 0.5), else releases both.
+- Not ported: the clip request, hand IK, the camera calls.
 
 ## 2. Motion and exit
 

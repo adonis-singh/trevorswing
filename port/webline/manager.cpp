@@ -276,6 +276,13 @@ void ReleaseDelayed(RopeManager& m, RopeCalls& c) {
   m.delay_timer = -1;
 }
 
+void TakeDelayed(RopeManager& m, uint32_t* h0, uint32_t* h1) {
+  *h0 = m.delayed[0];
+  *h1 = m.delayed[1];
+  m.delayed[0] = m.delayed[1] = 0;
+  m.delay_timer = -1;
+}
+
 void UpdateManager(RopeManager& m, float dt_, RopeCalls& c) {
   const sf dt = dt_;
   for (int i = 0; i < 11; i++) m.prev_slot[i] = m.web_start[i];

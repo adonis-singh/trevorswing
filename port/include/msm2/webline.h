@@ -332,6 +332,8 @@ void SetGrabTime(RopeManager& m, uint32_t handle, float t, RopeCalls& c);
 void DelayRelease(RopeManager& m, uint32_t h0, uint32_t h1, float t, RopeCalls& c);
 // Hero 0x10ebec0(m): ReleaseHandle on both delayed handles now; delayed cleared, delay_timer -1.
 void ReleaseDelayed(RopeManager& m, RopeCalls& c);
+// Hero 0x10ebfb0(m, &h0, &h1): the delayed handles move to the caller, no longer released; delay_timer -1.
+void TakeDelayed(RopeManager& m, uint32_t* h0, uint32_t* h1);
 // Hero vf10 0x10e9550(m, dt) with the base vf10 0xaaad00: slots, up, every rope, the delayed release, slot velocities.
 void UpdateManager(RopeManager& m, float dt, RopeCalls& c);
 // 0xaafef0(m, r, dt).
@@ -357,7 +359,7 @@ void HandCurve(RopeManager& m, Rope& r, float dt, int* first, RopeCalls& c);
 void Strands(RopeManager& m, Rope& r, int first, const Vec3& up, const Vec3& side, RopeCalls& c);
 
 // A hero state's calls on the hero's rope manager [cache+0x2e8] and the two lookups they make (the zip vf27, the
-// slingshot 0x1310fa0).
+// slingshot 0x1310fa0, the ledge crest 0x1216670).
 struct StateLineCalls {
   virtual bool Entity(uint32_t handle) = 0;  // 0x28a8970(&handle) != 0
   // 0x3093c20(0x9f0c528, ref): the loaded asset's entry; its +0x30 when the entry is of kind 4 and +0x30 is a
@@ -370,6 +372,7 @@ struct StateLineCalls {
   virtual void FarPoint(uint32_t handle, const Vec3& p) = 0;                         // 0xab51d0
   virtual void Release(uint32_t* handle) = 0;                       // 0xab25e0(m, &handle, 0, 0)
   virtual void DropTogether(uint32_t h0, uint32_t h1, float t) = 0;  // Hero 0x10ebbc0
+  virtual void TakeDelayed(uint32_t* h0, uint32_t* h1) = 0;          // Hero 0x10ebfb0
 };
 
 static_assert(offsetof(RopeConfig, points) == 0x30);

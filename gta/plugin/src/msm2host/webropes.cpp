@@ -211,6 +211,7 @@ void WebRopes::twoHands(uint32_t handle) { wl::TwoHands(m_->m, handle, *m_); }
 void WebRopes::grabTime(uint32_t handle, float t) { wl::SetGrabTime(m_->m, handle, t, *m_); }
 void WebRopes::delayRelease(uint32_t h0, uint32_t h1, float t) { wl::DelayRelease(m_->m, h0, h1, t, *m_); }
 void WebRopes::releaseDelayed() { wl::ReleaseDelayed(m_->m, *m_); }
+void WebRopes::takeDelayed(uint32_t* h0, uint32_t* h1) { wl::TakeDelayed(m_->m, h0, h1); }
 
 void WebRopes::hero(const Vec3& actor, const Vec3& move) {
     m_->actor = actor;

@@ -73,6 +73,14 @@ polyline, waves, sway, hand curve and strands. RE notes: `docs/re/webline.md`; s
 - Jump web line (port/state/fall_proc.cpp JumpVf35: kind 1 slot 1 at the clip's StartWebLineEvent, far end
   vf36 0x12ddf90 = hero pos + 20 up + 5 forward, entity 0, then 0x10ebbc0(0, line, 0.5)): the host's FallProcEnv
   answers WebLine false; no test-set jump reached it. Next after the asset configs.
+- Ledge crest lines (port/zip/ledge_crest.cpp, RE docs/re/webzip.md 1.3): the zip's delayed pair becomes the
+  crest's lines (0x10ebfb0), StartWebLineEvent shoots a kind-3 line at the ledge point, StopWebLineEvent releases
+  both, OnExit 0x1216580 drops them together after 0.5 s into the Jump. LedgeCrestProc +0x170..+0x179 were named
+  ik/ev178/ev179; they are the line handles and event hand types. webline_oracle "ledge crest lines" (exe batch
+  0x1216670, joint matrix and ledge reference stubbed) and "ledge crest exit" (exe OnExit, IsA stubbed): 20,000
+  cases, 0 failed (3047 shots, 2054 delayed pairs taken, 1993 stops, 2081 drops); mutants (slot swapped, exit
+  handle order, take-delayed timer) each fail. Host: HostLedgeCrest::lines after the motion, lineEvent from
+  deliverEvents, exit(true, ...) into the jump. crest_host PASS, zip_host as head (start 126 / zip 1231).
 - Not hosted: slots 2..5 (0x10eb680), the splat machine 0xab39a0 (far end freeze at the impact point from
   state 3), effects, kind 7 0xaaea70.
 - Render main efbe84ea (session webline-lines-20261002-213556, checks pass): the swing line ends at the hand

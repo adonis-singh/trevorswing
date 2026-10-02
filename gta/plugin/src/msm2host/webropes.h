@@ -46,6 +46,7 @@ public:
     void grabTime(uint32_t handle, float t);                          // Hero 0x10ebb40
     void delayRelease(uint32_t h0, uint32_t h1, float t);             // Hero 0x10ebbc0
     void releaseDelayed();                                            // Hero 0x10ebec0
+    void takeDelayed(uint32_t* h0, uint32_t* h1);                     // Hero 0x10ebfb0
 
     // The hero this frame (MSM2 world): the actor position and the frame's displacement (the sway's vel_source,
     // 0x3534250: the component's +0x48 + +0x64).

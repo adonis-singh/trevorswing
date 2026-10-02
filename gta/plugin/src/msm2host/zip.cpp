@@ -830,7 +830,13 @@ Vec3 HostLedgeCrest::motion(float dt, const Mat4& hero, float mover74, float rad
     return z::LedgeCrestMotion(p_, dt, hero, mover74, radius, h);
 }
 
-void HostLedgeCrest::exit(msm2::tracker::Tracker& trk, msm2::tracker::TrackerHost& th) {
+void HostLedgeCrest::lines(LedgeCrestHost& h, msm2::webline::StateLineCalls& c) { z::LedgeCrestLines(p_, h, c); }
+
+void HostLedgeCrest::lineEvent(uint32_t type, uint8_t hands) { z::LedgeCrestLineEvent(p_, type, hands); }
+
+void HostLedgeCrest::exit(bool toJump, msm2::tracker::Tracker& trk, msm2::tracker::TrackerHost& th,
+                          msm2::webline::StateLineCalls& c) {
+    z::LedgeCrestExitLines(p_, toJump, c);
     msm2::tracker::SetReleaseBlend(trk, th, z::LedgeCrestExitBlend(d_), d_.blend);
 }
 

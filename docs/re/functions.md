@@ -324,7 +324,8 @@ Main entry points only; each ability file has the full list. All names are in `r
 | 0x137fee0 | AutoLaunchSlingProc_Init | processor vf10: 0x13904e0 then +0x1b6 = 1 | high |
 | 0x13904e0 | WebZipProc_Init | processor vf10: base init, +0x1b6/+0x1b7/+0x1be/+0x184 = 0 | high |
 | 0x12161a0 | LedgeCrestProc_OnEnter | HeroStateLedgeCrest processor vf11: td copy, clip event times, arc solve, clip rate | high |
-| 0x1216580 | LedgeCrestProc_OnExit | processor vf13: hand IK cleanup | high |
+| 0x1216580 | LedgeCrestProc_OnExit | processor vf13: web lines dropped into a jump or released | high |
+| 0x1216fc0 | LedgeCrestProc_OnClipEvent | Start/StopWebLineEvent HandType into +0x178 / +0x179 | high |
 | 0x1216670 | LedgeCrest_BatchMotion | batch: 0x12171e0(p, dt*p+0x18) for active processors | high |
 | 0x1216d30 | LedgeCrest_EndBasis | (p, out, flag): BasisFromDirPos(ledge point + 0.8 dir (+ yoff), p+0x17c, up) | high |
 | 0x1216e50 | LedgeCrest_TimeToEnd | time until the arc reaches the end height; 0 below it, FLT_MAX without a root | high |

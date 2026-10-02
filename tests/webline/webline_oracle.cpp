@@ -21,6 +21,7 @@
 #include "msm2/abilities_slingshot.h"
 #include "msm2/webline.h"
 #include "msm2/zip.h"
+#include "msm2/zip_ledge_crest.h"
 #include "oracle.h"
 #include "recording.h"
 
@@ -332,6 +333,52 @@ MSABI bool s_assetIsA(const void* self, uint32_t type) {
   return g_assetIsA;
 }
 
+// The ledge crest's lines (batch 0x1216670 with its motion 0x12171e0 stubbed): LedgeRef_Build 0xfa5300 answers
+// g_ledge for the processor's ledge; the unused joint matrices (Anim_JointMatrix 0x2b15fe0) read g_jointMat on the
+// actor entity g_crestActor (its +0x5f 0, so the batch keeps it).
+alignas(16) zip::LedgeCrestProc g_crest;
+alignas(16) uint8_t g_crestActor[0x80];
+alignas(16) Mat4 g_jointMat;
+void* g_crestActorSlot = g_crestActor;
+zip::LedgeRef g_ledge;
+bool g_crestJoints;
+
+MSABI void* s_ledgeRef(uint8_t* out, uint64_t handle, float t, bool flag, uint64_t z) {
+  uint64_t h;
+  std::memcpy(&h, g_crest.ledge_h, 8);
+  if (handle != h || __builtin_bit_cast(uint32_t, t) != __builtin_bit_cast(uint32_t, g_crest.ledge_t) ||
+      flag != (g_crest.ledge_flag != 0) || z != 0)
+    std::abort();
+  std::memcpy(out + 4, &g_ledge.point, 12);
+  std::memcpy(out + 0x10, &g_ledge.dir, 12);
+  return out;
+}
+MSABI const Mat4* s_jointMatrix(const void* ent, Mat4*, uint32_t joint) {
+  if (!g_crestJoints || ent != g_crestActor || (joint != 0xa8a6e397 && joint != 0xbb15a07f)) std::abort();
+  return &g_jointMat;
+}
+uint8_t g_nextClass[0x40];
+bool g_nextIsJump;
+const void* g_jumpClass;
+MSABI bool s_isA(const void* c, const void* base) {
+  if (c != g_nextClass || base != g_jumpClass) std::abort();
+  return g_nextIsJump;
+}
+
+struct CrestWorld final : zip::LedgeCrestWorld {
+  zip::LedgeRef Ledge(const uint32_t handle[2], float t, bool flag) override {
+    if (handle != g_crest.ledge_h || __builtin_bit_cast(uint32_t, t) != __builtin_bit_cast(uint32_t, g_crest.ledge_t) ||
+        flag != (g_crest.ledge_flag != 0))
+      std::abort();
+    return g_ledge;
+  }
+  bool Clip(uint32_t) override { std::abort(); }
+  float ClipRange(uint32_t) override { std::abort(); }
+  float ClipDuration() override { std::abort(); }
+  void Request(uint32_t) override { std::abort(); }
+  void ClipRate(float) override { std::abort(); }
+} g_crestWorld;
+
 struct StateCalls final : StateLineCalls {
   bool Entity(uint32_t handle) override { return handle - 0x101 < 3; }
   uint64_t RopeAsset(uint64_t ref) override {
@@ -348,6 +395,7 @@ struct StateCalls final : StateLineCalls {
   void FarPoint(uint32_t h, const Vec3& p) override { SetFarPoint(g_m, h, p); }
   void Release(uint32_t* h) override { ReleaseHandle(g_m, h, false, false, g_calls); }
   void DropTogether(uint32_t h0, uint32_t h1, float t) override { DelayRelease(g_m, h0, h1, t, g_calls); }
+  void TakeDelayed(uint32_t* h0, uint32_t* h1) override { webline::TakeDelayed(g_m, h0, h1); }
 } g_stateCalls;
 
 float wild(Rng& r, float a, float b) {
@@ -673,7 +721,13 @@ int main(int argc, char** argv) {
   o.exe.ref<uint64_t>(0x9f0c568) = sizeof g_assetEntry;
   g_assetVt[0x8 / 8] = (void*)&s_assetTypeId;
   g_assetVt[0x40 / 8] = (void*)&s_assetIsA;
-  for (uint64_t rva : {0x394bc0ull, 0x3108c00ull, 0x2b16f60ull, 0x2b16f20ull, 0x2b15fe0ull, 0x2cf5b80ull, 0x2cf66b0ull,
+  o.exe.patch_jump(0x2b15fe0, (const void*)&s_jointMatrix);
+  o.exe.patch_jump(0xfa5300, (const void*)&s_ledgeRef);
+  o.exe.patch_jump(0x12171e0, (const void*)&s_void);
+  o.exe.patch_jump(0x12dfb20, (const void*)&s_void);
+  o.exe.patch_jump(0x29ba530, (const void*)&s_isA);
+  g_jumpClass = &o.exe.ref<uint8_t>(0xb245e90);
+  for (uint64_t rva : {0x394bc0ull, 0x3108c00ull, 0x2b16f60ull, 0x2b16f20ull, 0x2cf5b80ull, 0x2cf66b0ull,
                        0x2cf6a30ull, 0x2b1aaa0ull, 0x2afb180ull, 0x2af35f0ull, 0x2af3660ull, 0x2af4490ull, 0x310b7f0ull,
                        0x310bcf0ull, 0x310c8d0ull, 0x310f440ull, 0xaaea70ull})
     o.exe.patch_jump(rva, (const void*)&s_unexpected);
@@ -700,11 +754,14 @@ int main(int argc, char** argv) {
   const auto releaseAfter = o.fn<void(MSABI*)(RopeManager*, const uint32_t*, float)>(0xab2710);
   const auto zipLines = o.fn<void(MSABI*)(zip::WebZipProc*)>(0x1392010);
   const auto slingLines = o.fn<void(MSABI*)(abilities::SlingshotProc*)>(0x1310fa0);
+  const auto crestBatch = o.fn<void(MSABI*)(zip::LedgeCrestProc* const*, int32_t, float)>(0x1216670);
+  const auto crestExit = o.fn<void(MSABI*)(zip::LedgeCrestProc*, const void*)>(0x1216580);
 
   long failed = 0, killed = 0, hand = 0, strandUpd = 0, swayed = 0, arrived = 0, fixed = 0, released = 0;
   long created = 0, reused = 0, acquiredNew = 0, fades = 0, dissolves = 0, callbacks = 0, delayed = 0;
   long zipShots = 0, zipLinesShot = 0, zipAsset = 0, slingShots = 0, slingJoints = 0;
-  long unitFailed[12] = {};
+  long crestShots = 0, crestTaken = 0, crestStops = 0, crestDrops = 0;
+  long unitFailed[14] = {};
   static Rope r0, rExe, pool0[kPool], poolExe[kPool];
   static RopeManager m0, mExe;
   static HeroRope rec0[kRecords], recExe[kRecords];
@@ -984,6 +1041,68 @@ int main(int argc, char** argv) {
     slingJoints += sExe.linesFired && !sStart.linesFired && (sStart.leftBone || sStart.rightBone);
     resetPool();
 
+    std::memset(&g_crest, 0, sizeof g_crest);
+    zip::LedgeCrestProc& lc = g_crest;
+    const uint64_t actor = reinterpret_cast<uint64_t>(&g_crestActorSlot);
+    const float dtScale = rng.uni(0.5f, 2.0f);
+    std::memcpy(lc.base + 0x10, &actor, 8);
+    std::memcpy(lc.base + 0x18, &dtScale, 4);
+    std::memcpy(lc.base + 0xf0, &cache, 8);
+    lc.base[0x25] = 1;
+    lc.ledge_h[0] = uint32_t(rng.next());
+    lc.ledge_h[1] = rng.chance(80) ? 0 : uint32_t(rng.next());
+    lc.ledge_t = rng.uni(0, 1);
+    lc.ledge_flag = uint8_t(rng.chance(50) ? 0 : rng.next());
+    if (rng.chance(50))
+      lc.lines[0] = lc.lines[1] = ~0u;
+    else
+      for (uint32_t& h : lc.lines) h = rng.chance(60) ? pool_handle(rng) : rng.chance(50) ? 0 : uint32_t(rng.next());
+    lc.line_start = rng.chance(40) ? 0xff : uint8_t(rng.chance(85) ? 1 + rng.next() % 3 : rng.next());
+    lc.line_stop = rng.chance(60) ? 0xff : uint8_t(rng.next() % 4);
+    for (uint32_t& h : g_m.delayed) h = rng.chance(60) ? pool_handle(rng) : 0;
+    g_m.delay_timer = rng.chance(30) ? -1.0f : rng.uni(0, 2);
+    g_ledge = {rng.vec(30), rng.chance(10) ? Vec3{0, 1, 0} : rng.dir()};
+    fill_floats(rng, g_crestActor, sizeof g_crestActor, 5);
+    g_crestActor[0x5f] = 0;
+    fill_floats(rng, &g_jointMat, sizeof g_jointMat, 2);
+    g_phaseOwner = &g_crest;
+    const float crestDt = rng.uni(0, 0.05f);
+    const bool crestPair = g_m.delayed[0] || g_m.delayed[1];
+    const zip::LedgeCrestProc cStart = lc;
+    static zip::LedgeCrestProc cExe;
+    zip::LedgeCrestProc* const crestList[2] = {&g_crest, &g_crest};
+    if (unitFailed[12] < 4 &&
+        (!check("ledge crest lines", n, true,
+                [&] {
+                  g_crest = cStart, g_crestJoints = true;
+                  crestBatch(crestList, 1, crestDt);
+                  g_crestJoints = false, cExe = g_crest;
+                },
+                [&] { g_crest = cStart, LedgeCrestLines(g_crest, g_crestWorld, g_stateCalls); }) ||
+         std::memcmp(&cExe, &g_crest, sizeof g_crest) != 0)) {
+      diff("crest", &cExe, &g_crest, sizeof g_crest, 8);
+      unitFailed[12]++;
+    }
+    crestShots += cStart.line_start != 0xff;
+    crestTaken += cStart.lines[0] == ~0u && crestPair;
+    crestStops += cStart.line_stop != 0xff;
+    resetPool();
+
+    const bool hasNext = rng.chance(85);
+    g_nextIsJump = rng.chance(50);
+    for (uint32_t& h : g_crest.lines) h = rng.chance(70) ? pool_handle(rng) : rng.chance(50) ? ~0u : 0;
+    const zip::LedgeCrestProc eStart = g_crest;
+    if (unitFailed[13] < 4 &&
+        (!check("ledge crest exit", n, true,
+                [&] { g_crest = eStart, crestExit(&g_crest, hasNext ? g_nextClass : nullptr), cExe = g_crest; },
+                [&] { g_crest = eStart, LedgeCrestExitLines(g_crest, hasNext && g_nextIsJump, g_stateCalls); }) ||
+         std::memcmp(&cExe, &g_crest, sizeof g_crest) != 0)) {
+      diff("crest exit", &cExe, &g_crest, sizeof g_crest, 8);
+      unitFailed[13]++;
+    }
+    crestDrops += hasNext && g_nextIsJump;
+    resetPool();
+
     if (unitFailed[7] < 4 && !check("manager update", n, true, [&] { updateManager(&g_m, dt); },
                                     [&] { UpdateManager(g_m, dt, g_calls); }))
       unitFailed[7]++;
@@ -1000,5 +1119,7 @@ int main(int argc, char** argv) {
   std::printf("zip lines: %ld shots, %ld new line handles, %ld shots on an asset config\n", zipShots, zipLinesShot,
               zipAsset);
   std::printf("sling lines: %ld shots, %ld with a joint far end\n", slingShots, slingJoints);
+  std::printf("ledge crest lines: %ld shots, %ld delayed pairs taken, %ld stops; exit: %ld drops into a jump\n", crestShots, crestTaken, crestStops,
+              crestDrops);
   return failed ? 1 : 0;
 }

@@ -376,9 +376,14 @@ public:
     // Batch motion 0x12171e0: the hero's displacement for MoverStandard_Move, with facing().
     // mover74: MoverStandard +0x74; radius: +0x78 (0.4 standing).
     Vec3 motion(float dt, const Mat4& hero, float mover74, float radius, LedgeCrestHost& h);
+    // The batch's web line part after the motion (0x1216670) and the clip event callback 0x1216fc0.
+    void lines(LedgeCrestHost& h, msm2::webline::StateLineCalls& c);
+    void lineEvent(uint32_t type, uint8_t hands);
     const Vec3& facing() const { return p_.dir; }
-    // OnExit 0x1217a50: HTT_SetReleaseBlend(0.7 * blend, blend).
-    void exit(msm2::tracker::Tracker& trk, msm2::tracker::TrackerHost& th);
+    // Processor OnExit 0x1216580's lines (toJump: the next state is a HeroStateJump) and driver OnExit 0x1217a50:
+    // HTT_SetReleaseBlend(0.7 * blend, blend).
+    void exit(bool toJump, msm2::tracker::Tracker& trk, msm2::tracker::TrackerHost& th,
+              msm2::webline::StateLineCalls& c);
     const msm2::zip::LedgeCrestProc& processor() const { return p_; }
     const msm2::zip::LedgeCrestDrv& driver() const { return d_; }
 
