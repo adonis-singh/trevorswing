@@ -365,3 +365,15 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   GtaWorld::beginFrame. Open: whether lt reaches the host on the ground and whether the perch target locks (gta-host
   adds lt / perch_lock to status and the log CSV). frameRoot's loop-wrap STAND-IN: no wrap in the offline swing ->
   wall run -> point launch run (31 launch frames); launch_host never calls frameRoot.
+
+10-02 08:45 GTA ground point launch, launch12-20261002-071506 and launch13-20261002-083317 (lt, perch_lock/ready/found/
+  count in launch.csv). The LT+RT chord reaches the host (lt 1). HostPerch's PerchTargeting has Count 0 on every
+  ground() frame before the host's first entry (launch13 3017-3172, launch12 3150-3293), whatever the camera pitch
+  (-0.1 to -12 deg); from the first air step frame on it has 2 (one Found), also on the ground frames after each
+  landing (Count 0 only on the reset frame). launch13 (data/scratch/launch-port/reground.py: chord, A hop, landing,
+  chord): first chord nothing, second chord point_launch@3360 -> beam_idle 183.8,-868.3,42.1 -> perch jump -> fall
+  -> perch_enter -> beam_idle. Offline tse_game (same ground_launch.pad, start z 31.2 and 32.2) runs ground() before
+  any step too and launches at frame 40 to the same beam_idle 183.8,-868.3,42.1 at frame 132. So the host matches
+  offline once candidates exist; the GTA-only pre-entry difference is not dt (15-18 ms), the camera (in place from the
+  first frame), the tuning (both high_swings.tst) or Ported::reset (runs on both sides). Gather reads no world, so it
+  is among Gather's inputs: the zip targeting view (+0x14 Facing), the perch hunter's list 3, the hero position.
