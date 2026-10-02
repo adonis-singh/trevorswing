@@ -108,3 +108,14 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
   550/568, 248/257; root fails in all three: mid-clip flips with one clip at weight 1 and the ped's rotation steady
   (web_swing_sling_high_2h 177.8 at 5212 and stays, web_swing_release_high_x0 91 at 3774), hard cuts at 4839 (zip ->
   webzip_jump_airpose_lh, 80) and 5300 (handspring entry, 112). Camera inside a bush at demo.mp4 8.4 s.
+
+## 10-02 05:35 demo23 root flips are kick cross-fades (clipflip-20261002-051554)
+- GTA alone (TASK_PLAY_ANIM, anim_hold at 0.0025 phase steps, heading 200): web_swing_sling_high_2h 0.15-0.26 turns at most
+  5.4 deg per step, web_swing_release_high_x0 0-0.06 at most 8.5. The clip data and GTA's decoding do not flip.
+- demo23 rigid fit of the whole skeleton (bone positions, residual 5 cm): 5212->5213 173.9 deg, 3774->3775 86.1, so the
+  pose really turns. Both frames sit inside the 0.25 s blend-in from a swing kick: 5206 kick_lh_spin_x50_l25 ->
+  sling_high_2h, 3769 kick_rh_side_x50_l100 -> release_high_x0 (pose matches the pure clip only ~7 frames in).
+- Outgoing kick root vs incoming clip root at the same ped heading: 165-178 deg (5205 vs sling 0.15-0.25),
+  157-175 (3768 vs release 0-0.04). The shortest-arc blend switches sides when the difference crosses 180: one ~175 jump.
+- Ped heading stays 200 through both kicks (host.cpp sets heading from o.forward only), so a kick's spin stays in the
+  root and the next clip starts ~180 deg off. Probe: data/scratch/gta-host/clip_flip.py.
