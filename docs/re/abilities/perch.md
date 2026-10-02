@@ -507,7 +507,10 @@ length's scale factor without |y|, 0xfa6410's own-path skip that 0xf9de30 alread
 ## Not ported
 
 NextBeam 0x1203f70 (Los Santos has no beam links, component 0xb1f8a50: the host answers false), the rest of the BeamIdle
-processor (vfa0 0x12089a0, the hand-pose ray in 0x1209580),
+processor (vfa0 0x12089a0: after BeamBase's 0x1202f20, which moves the ref to (entity, t) through 0x1218620 /
+0xfaa0a0 and sets up the hand IK, it re-reads the new path's perch mode into +0x1a4, sets or clears flags bit 3 and
+requests 0xee09575 (phase 4) or 0xf0d04aa7 (phase 1); no caller in the beam code, it runs when the ref moves onto
+another path, which needs beam links that Los Santos does not have; the hand-pose ray in 0x1209580),
 HeroStateBeamHop (0xb237640, from 0x12045f0), the side exits
 0x1204be0 (TM vf102 TransitionGroundFreeRun) / TM vf104 0x1114df0 (vf105 free-run launch search) / vf99 0x1113e10 (vf100
 TransitionJumpDownFromLedge).
