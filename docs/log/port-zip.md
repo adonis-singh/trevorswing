@@ -626,3 +626,16 @@ frames, no zip), `port-zip-5` (483 MB, 2983 frames, 2 zips, 3 slingshot launches
   applied at the zip's first motion).
 - Offline peter_jump_zips after: position steps equal MSM2's to 0.1 mm on every zip row of both zips (105-116,
   150-163); before: 2-66 mm short.
+
+## 2026-10-02 21:25 landing choice (row 10, 1dcdca65)
+
+- Ported HeroStateFallLocal vf28 0x12d3d70 with its landed step 0x12d4b40, and HeroStateJumpLocal vf28 0x12ea100,
+  as FallLanding / FallLanded / JumpLanding (port/state/landing.cpp, msm2/state_landing.h). They pick RollLand
+  (processor anim 0xa261b622), JumpLand (stick held ahead, soft landing, short drop) or JumpLandIdle and build
+  the transition data from the ctors 0x12c4920 / 0x12e5f60 / 0x1365e90.
+- state_landing_oracle runs the exe functions against the port on fake drivers: 200000 cases each, 1.2M checks,
+  0 mismatches. Requests of the original (RollLand/JumpLand/JumpLandIdle): fall 59898/4615/135487, jump
+  0/19122/150813. Unwritten ctor bytes masked: +0x1d..+0x20 all, RollLand +0x23 +0x82..83, JumpLand +0x3b..3e
+  +0x5b, Idle +0x3e..3f +0x52..53.
+- One finding from the oracle: Jump's run landing takes the parkour event's +0x144, its idle landing +0x154.
+- Not hosted yet: air.cpp Landing() still hands the landing to GTA.
