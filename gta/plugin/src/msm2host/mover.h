@@ -121,8 +121,8 @@ public:
     Mat4 actor{};
 
     HostBody body;
-    // The perch states pose the hero, so the body is seated at the actor instead of collided (HostBeam moves the hero
-    // itself; MSM2's BeamIdle mover collides). STAND-IN.
+    // The body is seated at the actor instead of collided: on GTA's ground frames (GTA moves the ped) and in the perch
+    // states, which pose the hero (HostBeam moves the hero itself; MSM2's BeamIdle mover collides: STAND-IN).
     bool posed = false;
     // HeroMoverManager's crawl mode (0x10bb120): body MoveProcessorBodyWallCrawl, ground MoveProcessorGroundWallCrawl
     // (the standard ground probes plus the surface probes, whose mean normal is +0x600, toward which vf24 turns refUp

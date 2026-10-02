@@ -588,8 +588,8 @@ public:
         Output o{};
         o.grounded = grounded_;
         o.cancelled = (pad.buttons & Pad::B) != 0;
-        o.pos = obs.pos + carry_ + disp_;
-        o.vel = (carry_ + disp_) * (1.0f / dt);
+        o.pos = pos_ + kUp * kPedOrigin + disp_;
+        o.vel = (o.pos - obs.pos) * (1.0f / dt);
         o.forward = forward_;
         const bool posed = move_ == Move::WallCrawl || move_ == Move::Perch || move_ == Move::LaunchPull;
         o.up = posed ? xyz(xf_.r[1]) : kUp;
@@ -831,7 +831,6 @@ private:
         hostMover_.world = world_;
         hostMover_.mover = &moverFull();
         surfaces_.reset();
-        carry_ = {};
         hostMover_.surfaces = &surfaces_;
         hostMover_.proc = {};
         hostMover_.place(pos_);
@@ -839,19 +838,18 @@ private:
     }
 
     // MSM2's mover frame (msm2host/mover.h) from the mover position to the hero's, then the last facing (+0x680).
-    // The crawl runs the mover job in its own frame, with its actor and facing (HostWallCrawl). groundAbove_ is the
+    // The crawl runs the mover job in its own frame, with its actor and facing (HostWallCrawl). On ground() frames GTA's
+    // locomotion and collision move the ped, so the body is seated at it (exit11: a mover collided toward a ped the
+    // teleport left in the road stayed under the street for the whole session). groundAbove_ is the
     // hero's height above the ground point (+0x440, 9999999 without ground within the 50 m probe), groundValid_ the
     // ground record's found byte (+0x24c).
     void moverFrame() {
         msm2::mover::MoverStandard& m = moverFull();
-        hostMover_.posed = move_ == Move::Perch;
-        if (move_ == Move::WallCrawl) {
-            carry_ = {};
-        } else {
+        hostMover_.posed = move_ == Move::Perch || onGround_;
+        if (move_ != Move::WallCrawl) {
             surfaces_.frame(*world_, m.position, moverDt_);
             hostMover_.actor = xf_;
             hostMover_.step(moverDt_);
-            carry_ = m.groundOffset + m.groundLift;
             std::memcpy(mover_ + 0x680, &forward_, 12);
         }
         // HeroMoverManager's frame update 0x350abc0 pushes the history after the mover job; HostMover queues a move
@@ -3704,7 +3702,6 @@ private:
     uint32_t frame_ = 0;
     float dt_ = 1.0f / 30.0f;
     Vec3 pos_{}, prevPos_{}, vel_{}, forward_{0, 0, 1}, disp_{};
-    Vec3 carry_{};  // the last mover frame's move of the hero by the surface it rides (vf27's ground offset and lift)
     float moverDt_ = 0.0f;  // dt of the step that moved the hero to pos_
     Vec3 stickDir_{}, camForward_{0, 0, 1};
     float stickMag_ = 0, groundAbove_ = 100.0f;

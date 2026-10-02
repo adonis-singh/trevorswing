@@ -4,8 +4,8 @@
 // leaving it (no ground entity, no attach) the rider is not updated and keeps the last frame's motion; on map
 // ground it holds nothing.
 // Then the hero mover (mover.cpp HostMover, the hero snapshot argv[1]) held still in the air above the vehicle's
-// deck at uneven frame times, the hero output moved by vf27's ground offset and lift as ported.cpp's moverFrame
-// moves it: its velocity without the platform (MoverVelocity, what the air states read) must stay 0 across the plane.
+// deck at uneven frame times, the hero output at the mover's placement as ported.cpp's step puts it: its velocity
+// without the platform (MoverVelocity, what the air states read) must stay 0 across the plane.
 #include <cmath>
 #include <cstdio>
 
@@ -124,8 +124,7 @@ int main(int argc, char** argv) {
             hs.frame(world, m.position, dt);
             host.actor.r[3] = {pos.x, pos.y, pos.z, 1};
             host.step(dt);
-            pos = {pos.x + m.groundOffset.x + m.groundLift.x, pos.y + m.groundOffset.y + m.groundLift.y,
-                   pos.z + m.groundOffset.z + m.groundLift.z};
+            pos = host.ActorPosition();
             if (k < 2) continue;
             const float inv = 1.0f / m.pubMoveTime;
             const float vx = (m.actorDelta.x - m.pub178.x - m.velocity.x) * inv,
