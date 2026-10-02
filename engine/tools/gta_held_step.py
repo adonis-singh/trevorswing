@@ -3,7 +3,8 @@ TrevorSwingRE hook and the hooks' spec loaded: holds the game's thread at the en
 original code needs on it into pre.bin: the pages of the last capture in <rec> if the game has the same image base
 (base.txt), then rounds of `<replay> <rec> --missing --fetch`, whose run reads each page it misses from the game when
 it reaches it (a page it still lists is read again with two levels of the heap pages it points to). Once a round
-misses no page, all the pages are read again, since other threads write while the call is held, and the rounds go on
+misses no page, the game's other threads are suspended until the release (hook freeze: they write and allocate while
+the call is held) and all the pages are read again, and the rounds go on
 until a round on the re-read pages misses none and the original returns. Then it holds the same call at its return
 and reads the same pages again (post.bin), recording <rec>/run from the release at the entry to the hold at the
 return. The replay's serial job flags (`<replay> --serial`, held_step.h Call.serial) are set in the game before the
@@ -72,7 +73,7 @@ def capture(rec, hook, replay, trigger=None):
     print("serial", " ".join(old), flush=True)
     pre.touch()
     have = peek_pages(seed, set(), pre, DEPTH if seed else 0)
-    reread = False
+    reread = frozen = False
     for r in range(ROUNDS):
         p = subprocess.run([str(replay), str(rec), "--missing", str(miss), "--fetch", str(ctl.CTL)],
                            capture_output=True, text=True, errors="replace", timeout=600)
@@ -90,8 +91,11 @@ def capture(rec, hook, replay, trigger=None):
                                    f"{p.stdout.strip().splitlines()[-2]}")
             break
         else:
-            # other threads write while the call is held (pages read in different rounds disagree): all the pages
-            # again, and one more round on them
+            # other threads write while the call is held (pages read in different rounds disagree): they stop until
+            # the release, then all the pages again, and one more round on them
+            if not frozen:
+                print("freeze", ctl.send("freeze"), flush=True)
+                frozen = True
             pre.write_bytes(b"")
             peek_pages(have, set(), pre, 0)
             reread = True

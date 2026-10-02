@@ -72,6 +72,10 @@ std::vector<Hook*> hooks_snapshot();
 std::string hook_hold(const std::string& name);
 // The call held in its entry runs to its return and waits there, after its post dumps, until hook_release.
 std::string hook_hold_return();
+// While a call is held in its entry: suspends the process's other threads (all but the held one and the control
+// thread) until hook_release, so no other thread writes memory or allocates between a capture's reads and the call.
+std::string hook_freeze();
+// Resumes the frozen threads; the held call continues.
 void hook_release();
 std::vector<Term>* parse_expr(const std::string& text);
 bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uint64_t* out);

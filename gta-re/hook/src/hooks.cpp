@@ -7,6 +7,8 @@
 #include "MinHook.h"
 #include "common.h"
 
+#include <tlhelp32.h>
+
 struct Term {
     enum Op : uint8_t { Reg, Img, Crt, Teb, Add, Deref, Index } op;
     uint8_t reg;
@@ -200,6 +202,8 @@ static bool has_post(const Hook* h) {
 static Hook* g_watch;  // pseudo-hook 'frame' (rva 0): its pre dumps are the 'watch' lines, read at every frame tick
 static Hook* volatile g_hold;      // hook whose next recorded call waits in ts_on_pre (hook_hold)
 static volatile LONG64 g_held_seq;  // seq of the waiting call, 0 when none
+static volatile DWORD g_held_tid;   // its thread
+static std::vector<HANDLE> g_frozen;  // hook_freeze: the process's other threads, suspended until hook_release
 static Hook* volatile g_hold_ret;          // hook_hold_return: the held call of this hook waits at its return
 static volatile LONG64 g_hold_ret_seq;     // ... the call with this seq
 static volatile LONG64 g_held_ret_seq;     // seq of the call waiting at its return, 0 when none
@@ -321,6 +325,7 @@ extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
     if (record) rec_call(*h, 0, seq, *c, *c);
     if (g_hold == h && (record || !active)) {
         held = true;
+        g_held_tid = GetCurrentThreadId();
         g_held_seq = seq;
         while (g_hold == h) Sleep(1);
         g_held_seq = 0;
@@ -599,7 +604,34 @@ std::string hook_hold_return() {
     return "ok " + std::to_string((long long)seq);
 }
 
+std::string hook_freeze() {
+    if (!g_held_seq) return "err no call held at its entry";
+    if (!g_frozen.empty()) return "err already frozen";
+    // no heap allocation while threads are suspended: one of them may hold the heap lock
+    g_frozen.reserve(4096);
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    THREADENTRY32 te{sizeof te};
+    for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te)) {
+        if (te.th32OwnerProcessID != GetCurrentProcessId() || te.th32ThreadID == GetCurrentThreadId() ||
+            te.th32ThreadID == g_held_tid)
+            continue;
+        if (g_frozen.size() == g_frozen.capacity()) fatal("freeze: more than %zu threads", g_frozen.capacity());
+        // a thread that exited since the snapshot has nothing to suspend
+        HANDLE t = OpenThread(THREAD_SUSPEND_RESUME, FALSE, te.th32ThreadID);
+        if (!t) continue;
+        if (SuspendThread(t) == (DWORD)-1) {
+            CloseHandle(t);
+            continue;
+        }
+        g_frozen.push_back(t);
+    }
+    CloseHandle(snap);
+    return "ok " + std::to_string(g_frozen.size());
+}
+
 void hook_release() {
+    for (HANDLE t : g_frozen) ResumeThread(t), CloseHandle(t);
+    g_frozen.clear();
     g_hold = nullptr;
     g_hold_ret = nullptr;
     while (g_held_seq || g_held_ret_seq) Sleep(1);

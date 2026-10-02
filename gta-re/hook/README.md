@@ -90,4 +90,5 @@ plus:
 | `polls` | `XInputGetState` calls per pad index, the polling thread, and the game call sites (return addresses in the image) |
 | `hold <hook>` | `ok <seq>` once the hook's next recorded call (its next call when no recording runs) waits in its entry, after its pre dumps; its thread stays there until `release`, so the memory that thread writes is fixed while `peek` fetches pages. A `hold` while a call is held lets that call go and holds the next one. GTA stops answering 40-70 s after its main thread stops (hold_test on gta5b), so hold the main thread for at most ~20 s at a time and step with `hold` |
 | `hold_return` | `ok <seq>` once the call held in its entry has run to its return and waits there, after its post dumps (the memory the call wrote, for a held-call capture: `engine/tools/gta_held_step.py`) |
-| `release` | `ok`; the held call continues |
+| `freeze` | `ok <n>` while a call is held in its entry: the process's n other threads (all but the held one and the control thread) are suspended until `release`, so nothing else writes or allocates between a held capture's last page reads and the call's return |
+| `release` | `ok`; the frozen threads resume and the held call continues |
