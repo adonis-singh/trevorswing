@@ -212,6 +212,17 @@ moved (0.001 / 1e-4), up to mover +0x88 rounds of the overlap query 0x2c006c0(wo
 mover +0x78) per end; each contact's closest point (0x2bf1a40(contact, 0)) pushes the end out along (closest point
 on the segment 0x30d4560 -> contact) by radius - distance + 0.001 (0x3525b30), and the pushes are summed. Hosting it
 needs a World query the host lacks: capsule overlap with the closest point on the obstacle.
+- Capsule ends: 0x3526400 (bottom) / 0x3526300 (top) = up +0x104 times mover +0x74 / +0x70, or with +0x8a the local
+  points +0x64 / +0x58 rotated by the actor (0x3967b0). 0x3522bb0 / 0x3522e10 add / remove the body offset (body
+  +0x84 = mover +0x4c..+0x54, or [body+0xb8] +0x6c) in world space with flag +0x95, else rotated by the actor.
+- Order: (1) when the capsule's radius changed (mover +0x78 vs [body+0xb8] +0x90, 0.001) or either end moved since
+  last frame (1e-4 squared): depenetrate both ends of last frame's capsule (sphere query 0x2c006c0 at each end, the
+  pushes summed into both). (2) When the up changed (+0x104 vs [body+0xb8] +0x60, 0.001): depenetrate the centre
+  sphere (radius half-length + mover +0x78) and rotate the ends about it by AngleBetween(old up, up) on old x new.
+  (3) Capsule cast 0x2c00830(old ends, radius, move = new - old): the ends advance by max(fraction 0x2bf1a80, 0)
+  of the move. (4) Body +0x6c = bottom end - offset; mover +0x110 (position) = it, body +0xc4 = its change.
+- vf16 0x3524b30 (500 decompiled lines, recursive): collide-and-slide with 0x2c00830 / 0x2c00720 / 0x2c00950 and
+  hit accessors 0x2bf1980; vf14 0x152ebc0 is empty; 0x3513c10 = +0x67c or +0x77c bit 29.
 
 ## Move submit: vf25 0x350fb60 (after the states, before the job)
 
