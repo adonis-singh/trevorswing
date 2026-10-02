@@ -3,8 +3,9 @@
 // consecutive frames k-1, k the host starts from frame k-1's mover, takes frame k's target as the actor position and,
 // after the queue, as the mover's target in place of the body processor's (body_oracle checks that), and frame k's
 // queued move, move time, up axis +0x104, probe offset +0x8c (the states set both, e.g. leaving a wall in
-// zip_wall) and ground offset +0x128, also after the queue with the lift +0x134 (vf27 writes both from the +0x740
-// rider, which the dump does not hold; MSM2 rides in falls_landings), plus +0x77c bit 28
+// zip_wall), probe length +0xac (written outside the job; swing_hang 12342 shrinks it by an ulp a frame, and an
+// airborne frame's height above is it) and ground offset +0x128, also after the queue with the lift +0x134 (vf27
+// writes both from the +0x740 rider, which the dump does not hold; MSM2 rides in falls_landings), plus +0x77c bit 28
 // when frame k has it (Jump/Fall batch A 0x12df410 sets it after its landing predictor call, which is the dump, so it
 // was set before frame k's job), and its world answers the probes (sweep, down ray, 8 side rays, in issue order)
 // with frame k's recorded ground: the sweep at its hit position with its normal, the rays 1 m below it (their hits are not
@@ -90,6 +91,7 @@ int main(int argc, char** argv) {
             m.groundOffset = want.groundOffset;
             m.up = want.up;
             m.offset = want.offset;
+            m.length = want.length;
             m.flags2 |= want.flags2 & 0x10000000;
             msm2host::HostSurfaces surfaces;
             msm2host::HostMover host;
