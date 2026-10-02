@@ -451,3 +451,15 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   fall), peter_zip_wings sideways 218-223 and 261-278 (10 m), peter_swing_jump_chain up 352-369.
 - dev/swing_launch's sideways run 185-214 is after a roof landing at 120 that the host hands back to GTA, and the
   host jumps again only at 274 (tse_game head from the config spot), so it is not reached.
+
+## 10-02 17:30 Wall-run side-by-side configs (user items 1-3), handed to sidebyside
+- Up run: data/scratch/swing-port/sbs/wr_swing_launch.json (testset.1002-1507/swing_launch, 0-160, spot
+  338.5,-877.5 h347.5). tse_game head: jump 65, fall 81, swing 98, wall_run 121 (Peter 65, 81, 98, 122; Peter
+  crests at 141). Climb per 5 frames from the entry: Peter 8.85 / 7.39 / 6.87 / 5.47 m (wr_move), host 7.35 /
+  5.99 / 5.10 / 4.25 m: the same decay, 17% slower entry (the swing's anchors differ by 4.4 m), and the host drifts
+  0.26 m/frame sideways against Peter's 0.05.
+- Sideways run: data/scratch/swing-port/sbs/wr_peter_zip_wings.json (testset.1002-1507/peter_zip_wings, 0-290,
+  spot -975.5,-1283.5 h275). Host wall_run 264-277 along the wall 5.7 m, jump 278; Peter WallRunMove 261-278
+  10 m, jump 279. Earlier the two differ (host 236-255 run and a jump; Peter 218 run then AnimToWallRun 224).
+- sbs_spot's tse_game abort 'ledge drop entry without a request' (swing_launch spot -507.5,-441.5) was the
+  jump-down's SprintMount path, fixed by attach-port (8ac550de).
