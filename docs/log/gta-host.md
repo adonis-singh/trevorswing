@@ -109,7 +109,7 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
   (web_swing_sling_high_2h 177.8 at 5212 and stays, web_swing_release_high_x0 91 at 3774), hard cuts at 4839 (zip ->
   webzip_jump_airpose_lh, 80) and 5300 (handspring entry, 112). Camera inside a bush at demo.mp4 8.4 s.
 
-## 10-02 05:35 demo23 root flips are kick cross-fades (clipflip-20261002-051554)
+## 10-02 05:24 demo23 root flips are kick cross-fades (clipflip-20261002-051554)
 - GTA alone (TASK_PLAY_ANIM, anim_hold at 0.0025 phase steps, heading 200): web_swing_sling_high_2h 0.15-0.26 turns at most
   5.4 deg per step, web_swing_release_high_x0 0-0.06 at most 8.5. The clip data and GTA's decoding do not flip.
 - demo23 rigid fit of the whole skeleton (bone positions, residual 5 cm): 5212->5213 173.9 deg, 3774->3775 86.1, so the
