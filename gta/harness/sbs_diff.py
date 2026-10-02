@@ -26,8 +26,11 @@ Channels and tolerances (TOL):
   cam_dist     camera eye to pitch_pivot (host: feet + 0.02 m, as sbs_host)
   cam_yaw      camera heading minus the hero path's heading (host: cam_rz - spot heading; MSM2: msm2_cam_off)
   cam_pitch    degrees up (host cam_rx; MSM2 the camera matrix's forward row)
+  swing_clip   more than RUN host swing rows in a row whose layer-0 clip is not a web_swing class (every class MSM2's
+               swing graph requests is one); over the whole window, not cut by the split
 `split` in the config ({"row", "why"}) is the documented physical split (where the city, not the port, parts the
-two); the report passes when no channel diverges before it (no split: the window end).
+two); the report passes when no channel but swing_clip diverges before it (no split: the window end) and swing_clip
+never does.
 
 Answers (lead's answer_diff): tse_game --answers from the GTA run's start and hand-over camera (as sbs_host engine,
 without frames) logs the env answers the host gives the ported code; tests/host/answer_diff diffs them against the
@@ -65,7 +68,7 @@ HOST_VAR = {0x14049A0B: "graph_swing_angle", 0xF8D44865: "graph_lean", 0x31B78A4
 SWING_ANGLE, SWING_TIME = 0x14049A0B, 0xE47DA57F
 PED_ORIGIN = 1.0
 CHANNELS = ["state", "class", "clip", "X", "Lean", "Swing_Angle", "Swing_Time", "position", "height", "velocity",
-            "energy", "rope", "cam_dist", "cam_yaw", "cam_pitch"]
+            "energy", "rope", "cam_dist", "cam_yaw", "cam_pitch", "swing_clip"]
 
 
 def wrap(a: float) -> float:
@@ -171,6 +174,8 @@ def report(gdir: Path, name: str) -> dict:
                     for s in (stepped if ch == "energy" else ss)]
     rows["cam_yaw"] = [(s, round(g[s]["cam_yaw"], 1), round(m[s]["cam_yaw"], 1),
                         abs(wrap(g[s]["cam_yaw"] - m[s]["cam_yaw"])) > TOL["cam_yaw"]) for s in ss]
+    rows["swing_clip"] = [(s, g[s]["clip"], "web_swing_*", not g[s]["clip"].startswith("web_swing"))
+                          for s in ss if g[s]["state"] == "HeroStateSwing"]
 
     def var_rows(ch, pick):
         out = []
@@ -200,9 +205,10 @@ def report(gdir: Path, name: str) -> dict:
     split = cfg.get("split", {"row": end, "why": "no split documented: the window end"})
     out = {"rows": [h, end], "split": split, "channels": {}}
     for ch in CHANNELS:
-        r = first_over(rows[ch], RUN if ch in ("state", "class", "clip", "rope") else 0)
+        r = first_over(rows[ch], RUN if ch in ("state", "class", "clip", "rope", "swing_clip") else 0)
         out["channels"][ch] = {"tol": TOL.get(ch, f"{RUN} rows"), "compared": len(rows[ch]), **r}
-    out["pass"] = all(c["first"] is None or c["first"] >= split["row"] for c in out["channels"].values())
+    out["pass"] = all(c["first"] is None or (c["first"] >= split["row"] and ch != "swing_clip")
+                      for ch, c in out["channels"].items())
     out["answers"] = answers(gdir, name)
     return out
 
