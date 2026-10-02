@@ -55,9 +55,10 @@ hook wl_velocity 3534250
   post out    @rdx 12
 
 # Rope API: acquire (mgr, &handle, kind, slot, config, flags, +0x984), far end on an entity, far end point,
-# release (mgr, &handle, _, keep), slot change, far end on an entity's joint.
+# release (mgr, &handle, _, keep), slot change, far end on an entity's joint. ret: the acquire's caller.
 hook wl_acquire aac7a0
   pre  regs
+  pre  ret    rsp 8
   pre  handle rdx 4
   pre  args   rsp+0x28 0x18
   post regs
