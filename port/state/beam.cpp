@@ -8,14 +8,6 @@
 
 namespace msm2::state {
 
-void BeamFinderSides(const ledge::Entry& ref, launch::SnapWorld& w, float* ahead, float* behind) {
-  const float maxAngle = FloatFromBits(0x3f490fdb);
-  const Vec3 T = ref.tangent, back{-T.x, -T.y, -T.z};
-  float first;
-  launch::AvailableLength(ref, 0, 0x80, 5.0f, false, ahead, &T, maxAngle, &first, true, w);
-  launch::AvailableLength(ref, 1, 0x80, 5.0f, false, behind, &back, maxAngle, &first, true, w);
-}
-
 void BeamRefreshSides(BeamBaseLocal& L, const ledge::Entry& ref, float finderAhead, float finderBehind,
                       launch::SnapWorld& w) {
   L.finderAhead = finderAhead;

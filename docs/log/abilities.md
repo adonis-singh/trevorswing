@@ -148,7 +148,7 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
   the path end, BeamIdle 15 frames after the release.
 - Checks: full build, ctest beam/perch/state_beam*/zip_perch* 13/13, mingw TrevorSwing + Core built.
 
-## 10-02 08:50 BeamPathFinder ported
+## 10-02 08:10 BeamPathFinder ported
 
 - Hero component 0xb1f87f0 (0x240 bytes) in `port/state/beam_finder.cpp` / `state_beam_finder.h`: activate 0xf95290,
   Inputs 0xf96a30, Entry 0xf95670, Distances 0xf937b0, Issue 0xf94030, Hop 0xf96cc0, Results 0xf953f0, results pass
@@ -160,3 +160,17 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
 - Not ported: 0xfa9840 (path reached walking 8 m: 0xfa9900 recursion over 0xfa5f60 connected ledges, dynamic search
   0xfa6410 with 0xf9de30); the hop filter needs it.
 - data/gta/tuning/beam.tsbm (TSBM0001) deleted; nothing read it.
+
+## 10-02 08:40 BeamPathFinder hosted in HostBeam
+
+- HostBeam owns the finder: activated by RefHandle (0xf952b0), results pass after BeamCollisionResults, update pass
+  after the side sweeps (perch and idle entries too). FinderQ answers from the ledge world, hunter list 6 of HostPerch's
+  hunter, MoverStandard +0x78 and World::capsuleCast / sweep through a 64-slot cast table read the next frame.
+- Replaced stand-ins: F93d70 (1.25), FinderAhead (3), FinderNext (0.66), FinderEnd (hop target 2), FinderPastEnd,
+  FinderForward; BeamFinderSides removed (RefreshSides takes the finder's sides). STAND-IN: Reaches (0xfa9840) false.
+- beam_host: 15 short-ledge drops (was 2), all with both finder sides <= 0.5 m. 13 are on nearly vertical paths: the
+  samples rise ~3 m over ~0.3 m horizontally and Distances is horizontal, so BeamBaseLocalBatchA's short timer runs.
+  The test now fails a drop with a side over 0.5 m. Move: 494 back in BeamIdle (91 turn onto the next entry), 634 walk
+  off the end (side ahead < 0.3 m), 389 short. Byte-identical over two runs, ~110 s.
+- state_beam_idle / state_perch_transition abort on the current test set ("pc_b0d0: no regs regs at frame 8484"),
+  same on head d67b1f35; not from this change.

@@ -137,8 +137,8 @@ caught (the survivor drops the max with 0 in the XZ normalize, which only matter
 
 Local +0x1b0 / +0x1b4 = +0x1c4 / +0x1c8 of the hero's BeamPathFinder component (0xb1f87f0; handle Local +0x148 from
 0xf952b0, which points the finder at the Local's ref and runs its refresh 0xf96a30; the component batch 0xf93640
-reruns it while +0x23a is set). 0xf96a30 sets them to 0xfa9740 / 0xfa9610 of that ref with d 5, static, turns up to
-45 degrees (0x3f490fdb), looping paths whole: `BeamFinderSides`. Recorded: 0.1094669 on both sides in all 80
+reruns it while +0x23a is set). They are the finder's walkable sides (AvailableLength clamped by its capsule
+distances, see BeamPathFinder below). Recorded: 0.1094669 on both sides in all 80
 calls of dev/abilities-perch1 / perch3 (a short perch). +0x1b8 / +0x1bc = the
 ledge available from the perch ref up to 5 m along / against its tangent: 0xfa9740 / 0xfa9610 are AvailableLength
 (0xfa9000 / 0xfa90f0 with the ref's tangent, negated for 0xfa9610, as the walk direction; looping paths give the
@@ -214,8 +214,11 @@ delivered when sent: batch A's graph message to the processor's vf16 (and throug
 LayerDone): Perch_Enter_AirPose_Over_Short has no 0x3bff28c9 event, so its hand-off waits for the clip's end. The
 hero takes the states' displacement and orientation at once (STAND-IN for the mover); the transitions to states the
 host does not run decline (BeamIdleChargeJump, DynamicSplineMove, side exits, beam hop, next beam, perch-to-perch).
-The BeamPathFinder queries of BeamMove are stand-ins (nothing 3 m ahead, never past the end; FinderForward reads the
-Local's walk direction, which the finder's refresh copies). The snapshot data/gta/tuning/beam.tsbm2 (`beam_tuning.py`,
+HostBeam owns the BeamPathFinder (activated by BeamBase OnEnter's 0xf952b0; results pass after the collision
+results, update pass after the side sweeps) over the ledge world, hunter list 6 of HostPerch's LedgePathHunter, the
+mover radius (MoverStandard +0x78) and World::capsuleCast / sweep answered the next frame; its queries replace the
+BeamIdle / BeamMove stand-ins (0xf93d70 1.25 / 3 / 0.66, the hop target, past the end, the walk direction). STAND-IN:
+the reach test 0xfa9840 answers false (no hop target is reachable by walking). The snapshot data/gta/tuning/beam.tsbm2 (`beam_tuning.py`,
 TSBM0002): BeamWalkConfig 1.25, 60, 1.5, 35, 1.35, 0.4, 0.3, the type ids 0xb7c20bd6 / 0x84d889bb / 0x33388a76
 (BeamMove / BeamIdle / PerchEnter), equal in every call of dev/abilities-perch1/3, and the kBeam HeroSpeedConfig
 0.9, 0.8, 1.5, 2, 3, 3, 6, 6, 6 (Peter has none of his own: the shared Motion.SpeedItemList of
@@ -240,17 +243,20 @@ OnExit (the air OnExit is not hosted; the launch's runs after).
 
 `beam_host` (tests/host): 1,417 air entries onto LS point perches (hero 0.4 m above, 0.3 m beside, falling at 5 m/s)
 all hand over to BeamIdle within 3 s; 2,942 direct BeamIdle entries; the hero stays on the perch point (0.0000 m)
-until the ground jump (4,357, type 3 or 0x1c on point perches, flags 0x106 / 0x104); 2 short-ledge drops to fall;
-byte-identical over two runs. PerchEnter's own jump (0x134e780): 1,417 shallow entries (0.2 m above, 0.45 m back, the
+until the ground jump (type 3 or 0x1c on point perches, flags 0x106 / 0x104); 15 short-ledge drops to fall over
+the idle and move scenarios, each with both finder sides at most 0.5 m (13 on nearly vertical paths, whose samples
+are horizontally short: BeamBaseLocalBatchA's timer); byte-identical over two runs. PerchEnter's own jump (0x134e780): 1,417 shallow entries (0.2 m above, 0.45 m back, the
 stick along the path) leave PerchEnter when it is ready (frame 34) with type 0x1e flags 5 when A was pressed on frames
 20-21, and with the charge jump 0x1c / 0x104 without a press. The gate 0x29deee0 reads a jump history that starts at
 PerchEnter's entry (its window TimeInState - 0.05, at most 0.75 s, never reaches further back); a press on frames 2-3
 is out of the window and also gives the charge jump. A hero starting below the point is snapped up to it by PerchEnterUpdate's height floor
 and the flight, aimed at a climb, overshoots: TransitionPerch's entries come from above.
 Move scenario: 1,525 line perches entered at curve parameter 0.5 with the stick along the path for 100 frames, then
-released. 1,134 walk (BeamIdle -> BeamMove: start clip, walk 0xc3cac8ca, stop clip 0xb693a96 at the end of the path or
-after the release) 0.05 to 5.12 m with the hero on the path point and back to BeamIdle by frame 200; 389 paths with at
-most 0.255 m of ledge on both sides stay in BeamIdle (0x1204860's rule); 2 drop (the short-ledge fall).
+released. 494 walk (BeamIdle -> BeamMove: start clip, walk 0xc3cac8ca, stop clip 0xb693a96 after the release) 0.30
+to 5.33 m with the hero on the path point (or, while BeamMove blends onto the finder's next entry, on the line to it;
+91 turn onto it) and back to BeamIdle by frame 200; 634 walk off the end while the stick is held (0xf97850, with the
+finder's side in the walking direction under 0.3 m); 389 paths with at most 0.255 m of ledge on both sides stay in
+BeamIdle (0x1204860's rule); 8 drop (the short-ledge fall).
 
 ## Walk-off (HeroBeamCollision 0xb1f12f0 and 0x1204a40)
 

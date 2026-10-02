@@ -9,6 +9,7 @@
 #include "ledgeworld.h"
 #include "msm2/anim_facing.h"
 #include "msm2/animgraph.h"
+#include "msm2/launch_gather.h"
 #include "msm2/launch_snap.h"
 #include "msm2/ledge.h"
 #include "msm2/state_beam_move_proc.h"
@@ -35,6 +36,8 @@ constexpr uint32_t kGaitTags[3] = {0x588b006a, 0xfee3bf73, 0x25270fc4};
 constexpr uint32_t kSprint = 0x83646ce7;
 constexpr uint32_t kGraphSync = 0x67421fec;  // TransitionBeamIdle's graph float
 constexpr uint32_t kJump = 0xd69724b0;
+constexpr uint32_t kMoveLocal = 1;  // the BeamMove Local's component handle while BeamMove runs
+constexpr float kQuarterPi = msm2::FloatFromBits(0x3f490fdb), kPi = msm2::FloatFromBits(0x40490fdb);
 
 Vec3 pos(const Mat4& m) { return {m.r[3].x, m.r[3].y, m.r[3].z}; }
 Vec3 row(const Mat4& m, int i) { return {m.r[i].x, m.r[i].y, m.r[i].z}; }
@@ -85,8 +88,8 @@ struct HostBeam::Impl {
     std::optional<msm2::input::Track> jump;
 
     Impl(std::unique_ptr<BeamTuning> t, tslp::LedgeWorld& lw, SwingAnim& a)
-        : tun(std::move(t)), ledges(lw), snap(lw), anim(a), graph(a.heroGraph()), path(*this), perchEnv(*this),
-          perchCheck(*this), idleEnter(*this), idleMotion(*this), idleCheck(*this), moveReq(*this), procEnv(*this),
+        : tun(std::move(t)), ledges(lw), snap(lw), anim(a), graph(a.heroGraph()), finderEnv(*this), path(*this),
+          perchEnv(*this), perchCheck(*this), idleEnter(*this), idleMotion(*this), idleCheck(*this), moveReq(*this), procEnv(*this),
           facing(*this), moveLocal(*this), moveCheck(*this), collEnv(*this), walkoff(*this), localEnv(*this),
           transPerch(*this), transIdle(*this) {}
 
@@ -122,11 +125,102 @@ struct HostBeam::Impl {
         const Vec3 dir = st::PerchEnterTargetDir(pose, point, normal, row(pp.start, 1), row(pp.start, 2));
         return st::PerchEnterAtTarget(pose, point, dir);
     }
-    void refreshSides() {
-        float ahead, behind;
-        st::BeamFinderSides(ref, snap, &ahead, &behind);
-        st::BeamRefreshSides(*local, ref, ahead, behind, snap);
+    void refreshSides() { st::BeamRefreshSides(*local, ref, finder.sideAhead, finder.sideBehind, snap); }
+
+    // ---- BeamPathFinder (hero component 0xb1f87f0) --------------------------------------------------------------
+    st::BeamPathFinder finder{};
+    // Casts run at issue; a handle (from 0x10000, never 0xffff) reads its hit until its slot is reused, then clear
+    // like the game's getter 0x2beea10.
+    struct Cast {
+        uint32_t handle;
+        bool hit;
+        Vec3 pos;
+    };
+    Cast casts[64] = {};
+    uint32_t nextCast = 0x10000;
+    uint32_t issueCast(bool hit, const Vec3& pos) {
+        if ((nextCast & 0xffff) == 0xffff) nextCast++;
+        const uint32_t h = nextCast++;
+        casts[h & 63] = {h, hit, pos};
+        return h;
     }
+    bool takeCast(uint32_t& handle, Vec3* pos) {
+        const Cast& c = casts[handle & 63];
+        const bool hit = handle != 0xffff && c.handle == handle && c.hit;
+        if (hit) *pos = c.pos;
+        handle = 0xffff;
+        return hit;
+    }
+    struct FinderQ final : st::BeamFinderEnv {
+        Impl& m;
+        explicit FinderQ(Impl& i) : m(i) {}
+        Mat4 ActorMatrix() override { return m.pose; }
+        Vec3 Stick(float* mag) override {
+            const msm2::stick::Args a{true, 0.02f, 0.0f, nullptr, msm2::stick::kMoveX, msm2::stick::kMoveY,
+                                      false, true, 0};
+            return m.f->input->stickWorld(a, mag, nullptr, *m.f->inputHost);
+        }
+        void AvailableLength(const lg::Entry& ref, int dir, float* avail, float* first) override {
+            const Vec3 T = ref.tangent, back{-T.x, -T.y, -T.z};
+            msm2::launch::AvailableLength(ref, dir, 0x80, 5.0f, false, avail, dir == 0 ? &T : &back, kQuarterPi,
+                                          first, true, m.snap);
+        }
+        const float* MoverRadius() override { return &m.f->moverRadius; }
+        bool MoveLocalByHandle(uint32_t handle, uint8_t* f2ad) override {
+            if (handle != kMoveLocal || m.state != State::BeamMove) return false;
+            *f2ad = m.ml.f2ad;
+            return true;
+        }
+        uint32_t ActorMoveLocal() override { return m.state == State::BeamMove ? kMoveLocal : 0; }
+        // HeroMacroState's perch bit 0x100000, assumed to hold in every perch state (as issueSides).
+        bool MacroState(bool* holds) override {
+            *holds = true;
+            return true;
+        }
+        void Assign(lg::Entry& dst, const lg::Entry& src) override { lg::AssignRef(dst, src, m.snap); }
+        void Refresh(lg::Entry& e) override { lg::UpdateRef(e, m.snap); }
+        void SetRef(lg::Entry& e, uint64_t handle, float t, bool flag) override {
+            lg::SetRef(e, handle, t, flag, nullptr, m.snap);
+        }
+        void Clear(lg::Entry& e) override { e = lg::Entry{}; }
+        void MoveRef(lg::Entry& e, float dist, const Vec3* dir, float maxAngle) override {
+            msm2::launch::MoveRef(e, 0, dist, true, dir, maxAngle, m.snap);
+        }
+        bool NextLedge(const lg::Entry& ref, int dir, lg::Entry* out, int32_t* outDir, const Vec3* dirOverride) override {
+            return msm2::launch::NextLedge(ref, dir, 0x80, out, outDir, dirOverride, true, kPi, m.snap);
+        }
+        bool Reaches(const lg::Entry&, uint64_t) override { return false; }  // STAND-IN: 0xfa9840 not ported
+        const lg::CurveXform* Path(uint64_t handle) override { return m.curve(handle); }
+        uint64_t EntityHandle(uint64_t handle) override { return handle; }
+        bool SameEntity(uint64_t a, uint64_t b) override { return a == b; }
+        bool PathFlags(uint64_t handle, uint64_t* flags) override {
+            const msm2::launch::LedgeWalkComp* c = m.snap.Component(handle);
+            if (c) *flags = c->Flags;
+            return c != nullptr;
+        }
+        Vec3 ControlPoint(const lg::CurveXform& x, int32_t i) override { return msm2::launch::ControlPointWorld(x, i); }
+        float SegmentParam(const lg::CurveXform& x, float s) override { return msm2::launch::SegmentParam(x.curve, s); }
+        Vec3 PointWorld(const lg::CurveXform& x, float t) override { return lg::PointWorld(x, t); }
+        Vec3 Closest(const lg::CurveXform& x, const Vec3& p, float* t) override {
+            return lg::ClosestSplineWorld(x, p, t, nullptr, 8);
+        }
+        const lg::Entry* HunterList(uint32_t* n) override {
+            *n = uint32_t(m.f->hunter->count[6]);
+            return m.f->hunter->lists[6];
+        }
+        Vec3 ActorPosition() override { return pos(m.pose); }
+        uint32_t Capsule(const Vec3& a, const Vec3& b, float radius, const Vec3& move) override {
+            RayHit h{};
+            const bool hit = m.f->world->capsuleCast(a, b, radius, move, h);
+            return m.issueCast(hit, h.pos);
+        }
+        uint32_t Sweep(const Vec3& from, const Vec3& to, float radius) override {
+            RayHit h{};
+            const bool hit = m.f->world->sweep(from, to, radius, h);
+            return m.issueCast(hit, h.pos);
+        }
+        bool Take(uint32_t& handle, Vec3* hit) override { return m.takeCast(handle, hit); }
+    } finderEnv;
 
     // ---- 0x1203420 / 0x1203340 ----------------------------------------------------------------------------------
     struct PathQ final : st::PerchPathEnv {
@@ -335,7 +429,7 @@ struct HostBeam::Impl {
         void LockActions() override {
             for (uint32_t index : {0xfu, 0x21u, 0x20u}) m.h->addLock(index, 2, 0.5f);
         }
-        bool F93d70() override { return false; }  // BeamPathFinder query 0xf93d70 not ported
+        bool F93d70() override { return st::BeamFinderAhead(m.finder, 1.25f, true) != nullptr; }
         bool Move(float angle, uint32_t mode, const lg::Entry* ref, uint32_t hash) override {
             return st::BeamMove(m.il.b, m.f->tm->f7c4, m.f->tm->f7d4, angle, mode, ref, hash, m.tun->ids.beamMove,
                                 m.moveReq);
@@ -521,8 +615,11 @@ struct HostBeam::Impl {
         void ActorBlock(uint8_t out[0x40]) override { std::memcpy(out, &m.pose, 0x40); }
         int32_t MoverMode() override { return m.f->inputHost->moverMode(); }
         bool Sprint() override { return m.f->input->analogAbove(kSprint, 0.0f); }
-        const lg::Entry* FinderAhead() override { return nullptr; }  // STAND-IN: BeamPathFinder 0xf93d70
-        bool FinderEnd() override { return false; }                  // STAND-IN: BeamPathFinder 0xf93c60
+        const lg::Entry* FinderAhead() override { return st::BeamFinderAhead(m.finder, 3.0f, true); }
+        bool FinderEnd() override {
+            lg::Entry hop{};
+            return st::BeamFinderHopTarget(m.finder, hop, 2.0f, m.finderEnv);
+        }
         float CameraYawDelta() override { return m.f->camTurnX; }
         bool EnvironmentAllows() override { return true; }
         // events
@@ -579,7 +676,7 @@ struct HostBeam::Impl {
         void CameraRelease() override { throw std::logic_error("HostBeam: camera release without a camera"); }
         // batch A
         void BaseBatchA(float dt) override { st::BeamBaseLocalBatchA(m.ml.b, dt, m.localEnv); }
-        const lg::Entry* FinderNext() override { return nullptr; }  // STAND-IN: BeamPathFinder 0xf93d70
+        const lg::Entry* FinderNext() override { return st::BeamFinderAhead(m.finder, 0.66f, true); }
         bool NextBeam(lg::Entry*) override { return false; }        // 0x1203f70 not ported
         void MoverMode(int32_t) override {}
         void CameraFlag(bool) override {}
@@ -625,9 +722,8 @@ struct HostBeam::Impl {
         bool TmF802Bit6() override { return (m.f->tm->f802 >> 6) & 1; }
         bool NearPoint(float, float) override { return false; }  // STAND-IN: [cache+0xe8] points not located
         bool MoverF45d() override { return false; }
-        bool FinderPastEnd() override { return false; }  // STAND-IN: BeamPathFinder
-        // 0xf93de0: the finder's +0x1c0, which its refresh takes from the Local's walk direction (+0x2ad bit 5).
-        bool FinderForward() override { return (m.ml.f2ad >> 5) & 1; }
+        bool FinderPastEnd() override { return st::BeamFinderPastEnd(m.finder); }
+        bool FinderForward() override { return st::BeamFinderForward(m.finder); }
         double FrameDt() override { return m.f->dt; }
         float TimeInPhase() override { return m.timeInState(); }
         bool ClipDone() override { return m.graph.NearEnd(0.0f, 0); }
@@ -682,7 +778,10 @@ struct HostBeam::Impl {
         void SetRef(uint64_t handle, const Vec3& extra, float t, bool flag) override {
             lg::SetRef(m.ref, handle, t, flag, &extra, m.ledges);
         }
-        uint32_t RefHandle() override { return 1; }  // the hero's BeamPathFinder; its sides are BeamFinderSides
+        uint32_t RefHandle() override {
+            st::BeamFinderActivate(m.finder, &m.ref, m.finderEnv);
+            return 1;
+        }
         const Mat4* ActorMatrix() override { return &m.pose; }
         Vec3 StickDir() override { return m.f->tm->stick; }
         float StickMag() override { return m.f->tm->f7d4; }
@@ -844,6 +943,7 @@ HostBeam::~HostBeam() = default;
 void HostBeam::reset() {
     m_->state = State::None;
     m_->coll = {};
+    m_->finder = {};
     m_->local = nullptr;
     m_->reqClass = 0;
 }
@@ -859,6 +959,7 @@ bool HostBeam::perchEntry(const BeamFrame& f, const msm2::launch::PerchRecord* r
     m.enterRequested();
     m.batches();
     m.issueSides();
+    st::BeamFinderUpdate(m.finder, m.finderEnv);
     return true;
 }
 
@@ -871,6 +972,7 @@ bool HostBeam::idleEntry(const BeamFrame& f, uint64_t entity, float t, uint32_t 
     m.enterRequested();
     m.batches();
     m.issueSides();
+    st::BeamFinderUpdate(m.finder, m.finderEnv);
     return true;
 }
 
@@ -879,6 +981,7 @@ bool HostBeam::frame(const BeamFrame& f, BeamHost& h) {
     m.begin(f, h);
     if (m.state == State::PerchEnter) m.jump->frame(f.input->analogAbove(kJump, 0.0f) ? 1.0f : 0.0f, f.inputDt);
     st::BeamCollisionResults(m.coll, m.tun->walk, m.collEnv);
+    st::BeamFinderResultsPass(m.finder, m.finderEnv);
     bool left;
     if (m.state == State::PerchEnter)
         left = st::PerchEnterCheckTransitions(m.pl, m.ref, m.perchCheck);
@@ -896,6 +999,7 @@ bool HostBeam::frame(const BeamFrame& f, BeamHost& h) {
     }
     m.batches();
     m.issueSides();
+    st::BeamFinderUpdate(m.finder, m.finderEnv);
     return true;
 }
 
@@ -904,5 +1008,7 @@ HostBeam::State HostBeam::state() const { return m_->state; }
 const Mat4& HostBeam::pose() const { return m_->pose; }
 Vec3 HostBeam::velocity() const { return m_->vel; }
 const msm2::ledge::Entry& HostBeam::ref() const { return m_->ref; }
+const st::BeamPathFinder& HostBeam::finder() const { return m_->finder; }
+const st::BeamMoveLocal& HostBeam::moveLocal() const { return m_->ml; }
 
 }  // namespace msm2host

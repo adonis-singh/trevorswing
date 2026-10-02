@@ -2101,6 +2101,8 @@ private:
         f.input = input_.get();
         f.inputHost = this;
         f.world = world_;
+        f.hunter = &perch_.hunter();
+        f.moverRadius = heroMover_.capsule.radius;
         return f;
     }
 

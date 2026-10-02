@@ -7,13 +7,15 @@
 // request 0x1204860 starts (processor state_beam_move_proc.h, Local state_beam_move.h). RE notes:
 // docs/re/abilities/perch.md.
 //
-// Frame order (assumed, as HostWallCrawl): HeroBeamCollision's results 0xf11e00 (its batch A); CheckTransitions of
+// Frame order (assumed, as HostWallCrawl): HeroBeamCollision's results 0xf11e00 (its batch A) and the hero
+// BeamPathFinder's results pass 0xf96510 (state_beam_finder.h); CheckTransitions of
 // the current state; a transition taken runs the old state's Local OnExit (then BeamMove's processor OnExit; the
 // other processor OnExits are not ported) and the new state's processor, then Local, OnEnter (BeamMove: the Local's
 // init 0x120cdf0 and the processor's 0x120b720 first); then the processor update and the Local batches (PerchEnter:
 // update, batch; BeamIdle: batch A, motion, batch B; BeamMove: batch A, processor update, batch B); then
-// HeroBeamCollision's side sweeps 0xf11820 from the ref (its batch B). The sweeps run at once on World and their hits
-// answer the next frame's results. BeamMove's messages reach its processor when sent (batch A's graph message: vf16
+// HeroBeamCollision's side sweeps 0xf11820 from the ref (its batch B) and the finder's update pass 0xf93640. The
+// sweeps and capsule casts run at once on World and their hits answer the next frame's results (the finder's hop
+// sweeps: the next 0xf93c60). BeamMove's messages reach its processor when sent (batch A's graph message: vf16
 // and the mover move; vf21's: 0x120c410).
 //
 // The hero graph is SwingAnim::heroGraph() (advanced by the host before the states); its data must carry the perch
@@ -23,8 +25,8 @@
 // mover or capsule; BeamMove's MoverStandard_Move turn flag is ignored), the camera's look-at layer floats, impact
 // effect and jump blend, the hand IK, sounds, the processor OnExits of PerchEnter / BeamIdle and vfa0 (hand pose),
 // the source state bit 0x29deee0 tests (0 here), HeroBeamCollision's charge-jump arc tests 0xf11bc0 / 0xf120d0, the
-// BeamIdle perch mode of [cache+0x278] (-1), BeamMove's BeamPathFinder queries (no link ahead 0xf93d70 / 0xf93c60,
-// never past the path's end 0xf97850), the [cache+0xe8] points (none near), its camera alignment (no camera
+// BeamIdle perch mode of [cache+0x278] (-1), the finder's reach test 0xfa9840 (false: hop candidates are not
+// checked against the paths walkable from the perch), the [cache+0xe8] points (none near), its camera alignment (no camera
 // manager), mover mode / camera flag writes, the actor events 0xf2f3e0 / 0xf328e0 and mover 0x3514aa0, the clip
 // variant variable of its clip start (not set), its driver batch 0x29ba030 and update message (stamped only), the
 // entity clock (0: the phase clock is the game clock) and the traversal tracker's charge (none: no charge jump from
@@ -41,6 +43,7 @@
 #include "msm2/launch_tm.h"
 #include "msm2/state.h"
 #include "msm2/state_beam.h"
+#include "msm2/state_beam_finder.h"
 #include "msm2/state_beam_move.h"
 #include "tminput.h"
 #include "traversal.h"
@@ -73,7 +76,9 @@ struct BeamFrame {
     msm2::state::TransitionManager* tm;  // after the HTM input update 0x113d250 of this frame
     HostTmInput* input;                  // after HostTmInput::frame of this frame
     TmInputHost* inputHost;              // StickWorldDirection's hero reads
-    World* world;                        // HeroBeamCollision's side sweeps
+    World* world;                        // HeroBeamCollision's side sweeps, the BeamPathFinder's casts
+    const msm2::ledge::Hunter* hunter;   // the hero's LedgePathHunter (list 6: the finder's hop candidates)
+    float moverRadius;                   // MoverStandard +0x78, the hero capsule's radius
 };
 
 // The host side: the transitions out of the perch states (true when the host took the transition and has left the
@@ -122,6 +127,8 @@ public:
     const Mat4& pose() const;   // hero world matrix while active
     Vec3 velocity() const;      // hero velocity of the last frame while active
     const msm2::ledge::Entry& ref() const;  // the perched LedgeRef while active
+    const msm2::state::BeamPathFinder& finder() const;
+    const msm2::state::BeamMoveLocal& moveLocal() const;  // the BeamMove Local while in BeamMove
 
 private:
     struct Impl;
