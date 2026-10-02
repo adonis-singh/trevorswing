@@ -267,9 +267,10 @@ void Host::tick() {
     CAMERA::SET_CAM_ROT(cam_, cr.x, cr.y, cr.z, 2);
     CAMERA::SET_CAM_FOV(cam_, o.cameraFov);
 
-    if (o.line) {
-        Vector3 hand = PED::GET_PED_BONE_COORDS(p, 57005, 0, 0, 0);  // SKEL_R_Hand
-        GVec a = toGta(o.lineAnchor);
+    for (int i = 0; i < 2; ++i) {
+        if (!o.hands[i].on) continue;
+        Vector3 hand = PED::GET_PED_BONE_COORDS(p, i ? 57005 : 18905, 0, 0, 0);  // SKEL_R_Hand, SKEL_L_Hand
+        GVec a = toGta(o.hands[i].anchor);
         GRAPHICS::DRAW_LINE(hand.x, hand.y, hand.z, a.x, a.y, a.z, 255, 255, 255, 255);
     }
     airPrev_ = !o.grounded;

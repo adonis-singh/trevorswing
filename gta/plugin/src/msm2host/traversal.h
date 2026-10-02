@@ -77,6 +77,11 @@ struct AnimState {
     bool kick;         // swing kick started this frame
 };
 
+struct WebLine {
+    bool on;
+    Vec3 anchor;  // world end
+};
+
 struct Output {
     Vec3 pos, vel;   // pos: where the traversal wants the ped (host sets velocity; GTA collides)
     Vec3 forward;    // facing, unit, horizontal: the GTA ped's heading
@@ -87,8 +92,9 @@ struct Output {
     float cameraFov;
     bool grounded;   // traversal reached a ground state: hand back to GTA locomotion
     bool cancelled;  // player cancelled traversal: hand back to GTA (falls under GTA's own control)
-    bool line;       // a web line is attached; lineAnchor is its world end
+    bool line;       // the hero hangs on a web line (swing, launch pull); lineAnchor is its world end
     Vec3 lineAnchor;
+    WebLine hands[2];  // the web lines drawn from the left [0] and right [1] hand (also the zip's)
     const char* state;  // name of the active traversal state (logging)
     bool freeFall;      // a jump/fall-family state, held by no line, wall or wings: GTA's fall task for the voice
     AnimState anim;

@@ -600,6 +600,14 @@ public:
         if (move_ == Move::LaunchPull && !msm2::launch::WindowPhase(launch_.processor())) {
             o.line = true;
             o.lineAnchor = launch_.processor().WorldPoint;
+            o.hands[1] = {true, o.lineAnchor};
+        }
+        if (move_ == Move::Swing) o.hands[p().hand == 1] = {true, o.lineAnchor};
+        // The zip's lines run from its attach sides to their points (processor +0x168 left, +0x174 right).
+        if (move_ == Move::Zip) {
+            const msm2::zip::WebZipProc& zp = zip_.processor();
+            o.hands[0] = {zp.has168 != 0, zp.p168};
+            o.hands[1] = {zp.has174 != 0, zp.p174};
         }
         o.camera = cam_;
         o.cameraFov = verticalFov(fov_);
