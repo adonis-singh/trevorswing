@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
 """The hero's Wwise calls in a recording (hook spec testset/hero_audio.spec), by name.
 
-  hero_audio.py <session dir>     one line per call on the hero's game objects: frame, audio.wav time (s), call,
-                                  object, names (data/msm2/wwise_names.tsv from assets/wwise_names.py)
+  hero_audio.py <session dir>             one line per call on the hero's game objects: frame, audio.wav time (s),
+                                          call, object, names (data/msm2/wwise_names.tsv from assets/wwise_names.py)
+  hero_audio.py <session dir> --objects   per game object: positioned calls, max distance to the hero, name
 
-The hero's objects are those RegisterGameObj names 'Spider-Man' during the recording. SetRTPCValue lines are left out
-(two per object per frame); hero_calls() returns them too.
+The hero's objects are the emitters whose position (objpos, at every PostEvent/SetSwitch on them, at least
+MIN_CALLS) stays within HERO_M of the hero's root (hero_update xform). SetRTPCValue lines are left out of the
+listing (two per object per frame); hero_calls() returns them too.
 """
 import json
 import struct
 import sys
 from pathlib import Path
 
+import numpy as np
+
 import recording as R
 
 REPO = Path(__file__).resolve().parent.parent
-HOOKS = {"ak_post_event", "ak_set_switch", "ak_set_state", "ak_set_rtpc", "ak_register_obj"}
+HOOKS = {"hero_update", "ak_post_event", "ak_set_switch", "ak_set_state", "ak_set_rtpc", "ak_register_obj"}
+HERO_M, MIN_CALLS = 2.5, 3
 
 
 def names():
@@ -24,17 +29,44 @@ def names():
         return {int(i, 16): n for i, n, _ in (line.rstrip("\n").split("\t") for line in f)}
 
 
-def hero_calls(rec):
-    """[(call, kind, obj, ids, rtpc value)] for the hero's objects, in call order. kind: post/switch/state/rtpc."""
+def _calls(rec):
     hook = {h.id: h.name for h in rec.hooks.values()}
     label = {d.id: d.label for h in rec.hooks.values() for d in h.dumps}
-    dumps = [(c, hook[c.hook], {label[d.id]: d.data for d in c.dumps}) for c in rec.calls if hook[c.hook] in HOOKS]
-    hero = {struct.unpack("<Q", d["args"])[0] for _, h, d in dumps
-            if h == "ak_register_obj" and d["name"].split(b"\0")[0] == b"Spider-Man"}
-    assert hero, "no RegisterGameObj 'Spider-Man' in the recording"
+    return [(c, hook[c.hook], {label[d.id]: d.data for d in c.dumps if d.ok}) for c in rec.calls
+            if hook[c.hook] in HOOKS]
+
+
+def objects(rec):
+    """{obj: (positioned calls, max distance to the hero root, registered name or '')}."""
+    calls = _calls(rec)
+    hero = {}
+    for c, h, d in calls:
+        if h == "hero_update":
+            hero[c.frame] = np.frombuffer(d["xform"], np.float32).reshape(4, 4)[3, :3].astype(float)
+    frames = np.array(sorted(hero))
+    reg, dist = {}, {}
+    for c, h, d in calls:
+        if h == "ak_register_obj":
+            reg[struct.unpack("<Q", d["args"])[0]] = d["name"].split(b"\0")[0].decode(errors="replace")
+        elif h in ("ak_post_event", "ak_set_switch") and "objpos" in d:
+            obj = struct.unpack_from("<Q", d["args"], 8 if h == "ak_post_event" else 16)[0]
+            f = frames[max(np.searchsorted(frames, c.frame, "right") - 1, 0)]
+            dist.setdefault(obj, []).append(float(np.linalg.norm(np.frombuffer(d["objpos"], np.float32) - hero[f])))
+    return {o: (len(v), max(v), reg.get(o, "")) for o, v in dist.items()}
+
+
+def hero_objects(rec):
+    hero = {o for o, (n, m, _) in objects(rec).items() if n >= MIN_CALLS and m <= HERO_M}
+    assert hero, "no game object stays on the hero"
+    return hero
+
+
+def hero_calls(rec):
+    """[(call, kind, obj, ids, rtpc value)] for the hero's objects, in call order. kind: post/switch/state/rtpc."""
+    hero = hero_objects(rec)
     out = []
-    for c, h, d in dumps:
-        a = d["args"]
+    for c, h, d in _calls(rec):
+        a = d.get("args")
         if h == "ak_post_event":
             event, obj = struct.unpack("<QQ", a)
             if obj in hero:
@@ -56,6 +88,10 @@ def hero_calls(rec):
 def main():
     sdir = Path(sys.argv[1])
     rec = R.load(sdir, HOOKS)
+    if "--objects" in sys.argv:
+        for o, (n, m, name) in sorted(objects(rec).items(), key=lambda kv: kv[1][1]):
+            print(f"{o:#x}  {n:5d} calls  max {m:8.2f} m  {name}")
+        return
     start_us = json.loads((sdir / "audio.wav.json").read_text())["start_raw_us"]
     nm = names()
     for c, kind, obj, ids, _ in hero_calls(rec):
