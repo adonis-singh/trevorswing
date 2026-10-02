@@ -246,6 +246,45 @@ void makeFromMatrices(Arena& t) {
     put32(t.b + 0x70, 16 * below(kFrameBytes / 16 + 1));
 }
 
+// Float outputs: frame at kDst, DOFs (6 bytes) at kMap, outputs (16 bytes, ids ascending) at kSrc. Ids from a small
+// range so that DOFs and outputs meet; DOF ids ascending in most cases, as a layout's are.
+void makeFloatOutputs(Arena& t) {
+    uint32_t dofs = below(200), outputs = below(120), id = 0;
+    bool sorted = below(4) != 0;
+    for (uint32_t i = 0; i < dofs; i++) {
+        uint8_t* d = t.b + kMap + 6 * i;
+        put16(d, static_cast<uint16_t>(4 * below(kFrameBytes / 4)));
+        id = sorted ? id + below(3) : below(160);
+        put16(d + 2, static_cast<uint16_t>(id));
+        d[5] = below(3) ? 0x17 : static_cast<uint8_t>(rnd());
+    }
+    id = 0;
+    for (uint32_t i = 0; i < outputs; i++) {
+        uint8_t* o = t.b + kSrc + 16 * i;
+        o[0] = below(4) == 0;
+        id += below(3);
+        put16(o + 2, static_cast<uint16_t>(id));
+    }
+    put32(t.b + 0x18, dofs);
+    put32(t.b + 0x20, outputs);
+}
+
+// 0x22d7b90: elements (0x150 bytes, bones u16 +0x140 and +0x142) at kSrc, locals at kBones, then the objects, the
+// matrix +0x18 at kMap; dt on the edges (1e-6, 1/30) or in between.
+constexpr uint32_t kSpringBones = (kTrackMap - kBones) / 0x80;
+void makeSpring(Arena& t) {
+    uint32_t elements = below(kFrameBytes / 0x150 + 1);
+    for (uint32_t i = 0; i < elements; i++) {
+        uint8_t* e = t.b + kSrc + 0x150 * i;
+        put16(e + 0x140, static_cast<uint16_t>(below(kSpringBones)));
+        put16(e + 0x142, static_cast<uint16_t>(below(kSpringBones)));
+        e[0x144] = below(2);
+    }
+    static const float edges[] = {0.0f, 1e-6f, 9.9e-7f, 0.033333335f, 0.0333f, 0.05f};
+    putFloat(t.b + 0x20, below(3) == 0 ? edges[below(6)] : 0.04f * static_cast<float>(rnd() >> 8) / 16777216.0f);
+    put32(t.b + 0x28, elements);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -287,6 +326,10 @@ int main(int argc, char** argv) {
          {{0, kDst}, {8, kMap}, {0x10, kTrackMap}, {0x18, kSrc}, {0x20, kBones}}},
         {"fromMatrices 0x22d5b90", 0x22d5b90, tse::compose::fromMatrices, makeFromMatrices,
          {{0, kDst}, {8, kMap}, {0x10, kTrackMap}, {0x18, kBones}}},
+        {"floatOutputs 0x22d9e10", 0x22d9e10, tse::compose::floatOutputs, makeFloatOutputs,
+         {{0, kDst}, {8, kMap}, {0x10, kSrc}}},
+        {"spring 0x22d7b90", 0x22d7b90, tse::compose::spring, makeSpring,
+         {{0, kSrc}, {8, kBones}, {0x10, kBones + 0x40 * kSpringBones}, {0x18, kMap}}},
     };
     auto* t = new Arena, *mine = new Arena, *theirs = new Arena;
     uint64_t total = 0, bad = 0;

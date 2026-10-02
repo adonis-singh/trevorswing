@@ -63,4 +63,21 @@ void expressions(const uint8_t* cmd);
 // +0x18 the two vector DOF counts, +0x20 the float DOF count.
 void filterMask(const uint8_t* cmd);
 
+// Solvers 0x22d5a10: +8 a list of 0x130-byte solvers (type u32 +8: 5, 6, 7 run 0x1d3e080, 0x1d3f270, 0x1d403b0), u32
+// +0x30 entries, +0x10 and +0x18 two objects, +0x20 matrices (0x40 bytes, the bone index at +0x28 of a solver).
+void solvers(const uint8_t* cmd);
+// Float outputs 0x22d9e10: +0 frame, +8 its layout's DOFs (6 bytes: u16 offset, u16 id, track type u8 +5), +0x10
+// outputs (16 bytes: u8 +0 set when the next output takes the same DOF, u16 +2 id, f32 +4 value; sorted by id), u32
+// +0x18 DOFs, u32 +0x20 outputs. Every valid float DOF (type 0x17) is written to the outputs of its id; the outputs
+// passed over and those after the last become 0.
+void floatOutputs(const uint8_t* cmd);
+// 0x22d7b90 (after the skeleton write): +0 0x150-byte elements (bone u16 +0x140), +8 the skeleton's matrices, +0x10
+// the same from a bone on, +0x18 a matrix, f32 +0x20 dt (at most 1/30; below 1e-6 nothing), u32 +0x28 elements.
+void spring(const uint8_t* cmd);
+
+// Compose job 0x22ddad0 on a job record in GTA's layout: +8 the tree's frame state, +0x10 the frame layout, +0x18 the
+// block allocator, +0x20 the root node, +0x50 the record that runs after it, u8 +0x92 the priority. Emits the tree's
+// commands (0x22dab30), lays them out in a block and runs them and every record after them (0x22d9f50).
+void runJob(uint8_t* job);
+
 }  // namespace tse::compose
