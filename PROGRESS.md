@@ -502,6 +502,30 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
 - Open: user 18:31 first-swing facing and 18:37 (1) forward lean (swing-host: vf15 0x1328ec0 not hosted);
   crawl reference take at full rate (two takes ran at 31 ms/frame under load; quiet lock in progress).
 
+## 2026-10-02 23:45 (lead) fall_rt140 READY for the user; tse_play runs with the suit menu; Peter's suit shading and cloth exact
+- Feel: READY fall_rt140 (sbs-20261002-215521, sidebyside 22:24): checks pass, sbs_diff PASS, lead review OK with
+  three notes for the viewer (GTA holds Trevor standing before the hand-over, rope 43.1 vs 47.9 m, landing clip in
+  the last 6 rows). Crawl sbs-223305 diagnostic: states equal 101-469, feelcheck FAIL on one camera step (2.6 m vs
+  MSM2's 1.9 at the crawl->jump, camera-port on it). The launch reference dev/peter_swing_launch was overwritten by
+  a union check and re-taken (beam_idle 216, was 230); record_testset now refuses to overwrite a session an sbs
+  config names (msm2-harness 1820ae94).
+- Peter (row 8): suit G-buffer VS ported (16 cases, 0 differing words, webline-render 29035689) and MSM2's
+  DualAniso lighting compute program lifted from its DXIL (14 cases, 0 of 32768 words differ, 9496a314).
+  Cloth (row 14): MSM2's Havok Cloth step lifted, 21 suits x 300 frames bitwise equal to the exe (engine-world
+  03b56ca7); Insomniac's transform fill lifted on top.
+- Ground movement (row 10): Run CheckTransitions, phase B and processor graph vars ported, each 1M exe-oracle cases
+  0 mismatches (abilities); AnimMotion/RollLand (zip-port), Idle claimed.
+- Miles (row 12): launch, perch and crawl tuning equal to Peter's (launch-port, perch-issue); one tuning set serves
+  both heroes.
+- Playable build (row 15, new): tse_play (e5a61d3b) = SDL window, the player's gamepad (LivePad, live_pad_test on
+  a virtual pad), tse::Game (tse_game's loop, byte-identical outputs on 5 runs), Renderer into a memory buffer
+  (a85db6f5). 45-90 ms per frame under load; real time is engine-render's next item. Suit menu (row 13) in it:
+  MSM2's 90 suits by their English names (msm2::Localization), colours, hero, choice saved per user.
+- GTA renderer: lens artefacts and light streaks (engine-render ffae2cac; 132 shots mae .0197 -> .0196).
+- Tooling: heavy.sh caps each job at 20 GB in its own scope after the user killed a 29.6 GB job; headcheck builds
+  the plugin snapshot (gta-host d6960b24) after a missing header broke GTA boots 22:25-23:20 (a86b7b9f).
+- Waiting on the user: driving as Peter (BLOCKED.md, gta-host's three options).
+
 ## 2026-10-02 22:00 (lead) MSM2 webs drawn in GTA; Peter's model and skinning read from the install; no side-by-side ready
 - Feel: no READY. sbs-202927 fall_rt140 has the same swing class as Peter from attach to release (the 18:14 hold) and
   passes the MSM2-relative facing check (gta-host d943f82c); sbs-213245 then attached a 29.0 m rope vs Peter's 47.9 and
