@@ -504,10 +504,11 @@ CustomActor; messages 0xd95f02d8 / 0x80ed63d4; LiftFeet with `+0x500`; vf30; `+0
   only does `+0xe8 |= 4`. CurveLength 0x310ec80 = `samples ? samples[n-1] : 0`.
 - Launch jump data: 0x12df2d0(data, 0x2c) sets the jump type `+0x91 = 0x2c` (type 0x2a would write 3 and
   `+0x94 |= 0x100`).
-- Hero difference: Peter's window clip 0xa3d840c8 has no 0x3bff28c9 event (Miles' has one at 0.2 s), so
-  WindowMinT = 0. WindowEnd 0x13a0fd0 is tested before CanLaunch 0x13a0500 and leads to the TM ledge perch
-  exit, so with Peter a launch needs a jump press before the window: the first press starts PressTimer,
-  which sets `+0x509` in UpdateMotion and keeps WindowEnd false.
+- Window clip 0xa3d840c8 (HandPlant_ToPerch): MSM2 with Peter reads WindowMinT 0.200 (dev/peter_swing_launch
+  pr_rate +0x4dc from the OnEnter at 180 on), the AllowEarlyTransition time of Miles' clip 0x96aaf654; the
+  extracted peter.tsag clips 0xd0a85eda / 0x86c51f75 carry no events, which gives 0. WindowEnd 0x13a0fd0 is
+  tested before CanLaunch 0x13a0500 and leads to the TM ledge perch exit once TimeInPhase >= WindowMinT
+  (or the layer is done) without a jump press (PressTimer sets `+0x509` in UpdateMotion and keeps it false).
 
 ## 6. Entry: TM_TransitionPointLaunch 0x111cb10 (ported: `port/launch/tm.cpp`, test `launch_tm`)
 
