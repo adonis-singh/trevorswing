@@ -51,8 +51,20 @@ polyline, waves, sway, hand curve and strands. RE notes: `docs/re/webline.md`; s
 - The swing line runs on WebRopes like MSM2's: Ported::SwingEngine sends the swing anim engine's web calls
   (0x132ee00) to it, and the swing processor OnExit's web calls (0xab5170, 0x10ebd00, 0xab2710, 0x10ebbc0,
   0xab25e0; were misnamed Audio*) go there too. GraphSwingAnim's web methods throw.
-- STAND-IN WebRopes::lines (kind 3 from Output::hands) until swing-port (wall run, corner) and launch-port
-  (point launch) call WebRopes; the last mover deletes Output::hands and lines().
-- Not hosted: entity far ends (Entity() throws), slots 2..5 (0x10eb680), the splat machine 0xab39a0 (far end
-  freeze at the impact point from state 3), effects, kind 7 0xaaea70.
-- Render not done: needs a GTA run (webline-render's probe on main shows it), contact sheet, check the locators.
+- The zip's lines run on WebRopes: vf27 0x1392010 (port/zip/webzip_lines.cpp ZipLines, webline_oracle "zip
+  lines" 200k/0, both mutants caught), OnEnter's StartWebLineEvent part (anim_time = event time, at least 0;
+  HandType; RopeConfig unless the target's point component 0xb261850 +0x48 gave one; a StopWebLineEvent alone
+  clears +0x1bb) and OnExit's release (0xab25e0 both, or Hero 0x10ebbc0 0.25 s when the next clip, the jump's
+  td +0x2c, has a StopWebLineEvent after 0). HostZip::lines / exitLines, Ported::ZipWebs.
+- StartWebLineEvent RopeConfigs (WebLineRopeOf): PerchToPerch on the point launch clips, wallruncrest on
+  WallRun_Up_Vault_Fwd and WebZip_Auto_Ledge_Swing_Launch (the sling zip), zip_fastfade on
+  Wall_Crack_Trans_Up_Start_To_Mid (three events). STAND-IN WebRopes::asset returns 0 (the kind's config) until
+  a webline.spec test set dumps the asset configs (pointers into MSM2 memory: sway block and its asset).
+- Not filled on the host: the zip's entity handles +0x10c/+0x110/+0x114 (AttachPoints 0x13928e0 via 0x34d2e50),
+  so zip far ends are world points.
+- STAND-IN WebRopes::lines (kind 3 from Output::hands) is left for the slingshot (0x1310fa0); the wall run
+  (swing-port) and the point launch (launch-port) call WebRopes. Its last user deletes Output::hands and lines().
+- Not hosted: slots 2..5 (0x10eb680), the splat machine 0xab39a0 (far end freeze at the impact point from
+  state 3), effects, kind 7 0xaaea70.
+- Render main efbe84ea (session webline-lines-20261002-213556, checks pass): the swing line ends at the hand
+  locator (frames/hand_crop.png, 2x crop mid-flip).

@@ -286,6 +286,7 @@ public:
         loadHeroMover(heroMoverPath, heroMover_);
         jumpEnv_.o = this;
         swingEngine_.o = this;
+        zipWebs_.o = this;
         mountHost_.o = this;
         sprintMountHost_.o = this;
         sprintMountCam_.o = this;
@@ -642,12 +643,6 @@ public:
             const msm2::launch::ZipToPointLaunch& lp = launch_.processor();
             o.line = lp.Lines[0] != 0 || lp.Lines[1] != 0;
             o.lineAnchor = lp.WorldPoint;
-        }
-        // The zip's lines run from its attach sides to their points (processor +0x168 left, +0x174 right).
-        if (move_ == Move::Zip) {
-            const msm2::zip::WebZipProc& zp = zip_.processor();
-            o.hands[0] = {zp.has168 != 0, zp.p168};
-            o.hands[1] = {zp.has174 != 0, zp.p174};
         }
         // The slingshot's two lines run to its ground anchors (processor +0x12c left, +0x120 right) once fired.
         if (move_ == Move::Slingshot) {
@@ -1414,6 +1409,7 @@ private:
         zip_.platformMoved(platform);
         if (zip_.check(zipFrameIn(), zipHost_)) {
             msm2::zip::ProcExitMover(moverFull());
+            zip_.exitLines(!crestReq_ && jumpReq_ ? jumpReq_->anim : 0, zipWebs_);
             if (crestReq_) {
                 ledgeCrestEnter();
                 return;
@@ -1430,7 +1426,8 @@ private:
     }
 
     // Batch A 0x1392450: the motion vf25, the mover up, then MoverStandard_Move with the facing vf26 (processor
-    // +0x150; +0x1bc, the snap, is never set), whose facing spring turns the hero toward the zip.
+    // +0x150; +0x1bc, the snap, is never set), whose facing spring turns the hero toward the zip, then the web
+    // lines vf27.
     void zipMotion() {
         if (zipEnterMover_) msm2::zip::ProcEnterMover(zip_.processor(), moverFull());
         zipEnterMover_ = false;
@@ -1439,6 +1436,7 @@ private:
         disp_ = zip_.motion(f, *world_);
         msm2::mover::SetUp(moverFull(), zip_.moverUp(f));
         moverFacing(zip_.processor().dir, false);
+        zip_.lines(zipWebs_);
     }
 
     // MoverStandard_Move 0x35145b0's facing part: `turn` sets +0x77c bit 0 (the facing at once), the facing, then its
@@ -4279,6 +4277,26 @@ private:
         void WebGrip(uint32_t line, float t) override { o->webs_.grabTime(line, t); }
     };
     SwingEngine swingEngine_;
+    // The zip's web lines on webs_.
+    struct ZipWebs final : msm2::zip::ZipLineCalls, msm2::zip::ZipExitCalls {
+        Ported* o = nullptr;
+        float TimeInPhase() override { return o->zip_.timeInState(o->now_); }
+        bool Entity(uint32_t handle) override { return o->webs_.entity(handle); }
+        uint64_t RopeAsset(uint64_t ref) override { return o->webs_.asset(ref); }
+        bool Acquire(uint32_t* handle, int32_t kind, int32_t slot, uint64_t cfg, uint32_t user, uint32_t f984) override {
+            return o->webs_.acquire(handle, kind, slot, cfg, user, f984);
+        }
+        void FarJoint(uint32_t handle, uint32_t entity, uint32_t joint) override {
+            o->webs_.farJoint(handle, entity, joint);
+        }
+        void FarEntity(uint32_t handle, uint32_t entity, const Vec3& p, bool local) override {
+            o->webs_.farEntity(handle, entity, p, local);
+        }
+        void FarPoint(uint32_t handle, const Vec3& p) override { o->webs_.farPoint(handle, p); }
+        void Release(uint32_t* handle) override { o->webs_.release(handle, false, false); }
+        void DropTogether(uint32_t h0, uint32_t h1, float t) override { o->webs_.delayRelease(h0, h1, t); }
+    };
+    ZipWebs zipWebs_;
     BeamHostImpl beamHost_;
     HostBeam::State beamState_ = HostBeam::State::None;  // the perch state the zip manager last saw
     enum class BeamNext { None, Jump, Fall, Zip, PointLaunch, Ground };  // the exit the perch state took

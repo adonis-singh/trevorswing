@@ -15,6 +15,7 @@
 #include "msm2/zip_td.h"
 #include "perks.h"
 #include "ported.h"
+#include "swing_anim_graph.h"
 
 namespace msm2host {
 
@@ -184,6 +185,22 @@ void putEnter(const uint8_t* td, const ZipFrame& f) {
     a.hero = f.hero;
     a.moverVel = f.moverVel;
     answers::put(answers::Kind::ZipEnter, &a, sizeof a);
+}
+
+// The host's zip targets carry no point component 0xb261850, so +0x100 is the event's RopeConfig.
+z::ZipLineEvent lineEvent(const msm2::animgraph::Graph& g) {
+    z::ZipLineEvent e{};
+    const msm2::animgraph::Instance* in = g.Current(0);
+    if (!in) return e;
+    if (const auto s = g.FirstEvent(*in, 0xc2b52c3b)) {
+        e.start = true;
+        e.time = s->time;
+        e.rope = WebLineRopeOf(*s->ev);
+        e.hands = WebLineHandOf(*s->ev);
+    } else {
+        e.stop = g.FirstEvent(*in, 0x430d2232).has_value();
+    }
+    return e;
 }
 
 }  // namespace
@@ -676,6 +693,7 @@ bool HostZip::start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& h
     m.countZip();
     z::ProcEnter(m.p, data, f.hero, f.moverUp, f.moverVel);
     z::RequestAnim(m.p, data, m.anim->heroGraph());
+    z::LineEvent(m.p, lineEvent(m.anim->heroGraph()));
     z::SetDuration(m.p, m.tun->sling);
     z::SetupMotion(m.p, m.tun->sling, hp);
     m.rates = z::FacingRates(m.p, z::AnimRate(m.p, data, m.tun->sling, m.anim->heroGraph()));
@@ -704,6 +722,7 @@ void HostZip::Impl::enterSlingTD(const uint8_t (&td)[0xb4]) {
     countZip();
     z::ProcEnter(p, data, f->hero, f->moverUp, f->moverVel);
     z::RequestAnim(p, data, anim->heroGraph());
+    z::LineEvent(p, lineEvent(anim->heroGraph()));
     z::SetDurationAutoLaunchSling(p);
     z::SetupMotion(p, tun->sling, hp);
     rates = z::FacingRates(p, z::AnimRate(p, data, tun->sling, anim->heroGraph()));
@@ -773,6 +792,20 @@ Vec3 HostZip::motion(const ZipFrame& f, World& w) {
 }
 
 Vec3 HostZip::moverUp(const ZipFrame& f) const { return z::BatchUp(m_->p, static_cast<float>(f.now - m_->enter)); }
+
+void HostZip::lines(z::ZipLineCalls& c) { z::ZipLines(m_->p, c); }
+
+void HostZip::exitLines(uint32_t nextAnim, z::ZipExitCalls& c) {
+    msm2::animgraph::Graph& g = m_->anim->heroGraph();
+    bool stopLater = false;
+    if (nextAnim != 0) {
+        const auto e = g.FirstEvent(g.Probe(nextAnim), 0x430d2232);
+        stopLater = e && e->time > 0.0f;
+    }
+    z::ExitLines(m_->p, stopLater, c);
+}
+
+float HostZip::timeInState(double now) const { return static_cast<float>(now - m_->enter); }
 
 const z::TargetingCtx& HostZip::targeting() const { return m_->ctx; }
 const z::TargetingFlags& HostZip::targetingFlags() const { return m_->fl; }

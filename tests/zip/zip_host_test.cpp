@@ -46,7 +46,8 @@ bool al(const ts::Call* c) { return (c->post_regs().rax & 0xff) != 0; }
 
 // Processor +0x128..+0x1c0. The processor is a new heap object on every entry and its constructor 0x1392b30
 // writes only the vtable and +0x108/+0x110, so the fields OnEnter, vf22 and vf23 leave alone hold old memory:
-// +0x128, anim_time and +0x184 (animation side), +0x1be/+0x1bf, and the attach point of a side that is not set.
+// +0x184 without a StartWebLineEvent, +0x1be/+0x1bf, and the attach point of a side that is not set. The line
+// handles +0x128/+0x12c are the rope manager's.
 // During the zip the attach events (animation side, not hosted) also set +0x12e and +0x1b8..+0x1ba. A side whose
 // recorded td attach handle (td +0x33 left, +0x47 right) is valid holds an entity-local point; host hits carry no
 // entity, so its point is the world point.
@@ -58,7 +59,7 @@ void eq_proc(ts::Checker& chk, const WebZipProc& got, std::span<const uint8_t> w
   WebZipProc g = got, w = zt::load<WebZipProc>(want);
   const bool l = got.has168 && !ea.l, r = got.has174 && !ea.r;
   for (WebZipProc* p : {&g, &w}) {
-    p->u128 = 0, p->anim_time = 0, p->u184 = 0, p->b1be = p->b1bf = 0;
+    p->lines[0] = p->lines[1] = 0, p->line_hands = 0, p->b1be = p->b1bf = 0;
     if (!l) p->p168 = {};
     if (!r) p->p174 = {};
     if (!entry) p->has168 = p->has174 = p->b1ba = 0;

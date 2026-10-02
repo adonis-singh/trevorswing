@@ -42,6 +42,10 @@ msm2::tracker::EnableType EnableTypeOf(const msm2::animgraph::ClipEvent& e);
 // index of its name hash in enum 0x1d9b2bb0 (table 0x9c7b250), 0 when the payload does not set it. Throws on another
 // value.
 uint8_t WebLineHandOf(const msm2::animgraph::ClipEvent& e);
+// StartWebLineEvent's RopeConfig: the asset id (+0x164, inside the +0x158 asset ref), 0 when the payload does not
+// set it. The graph data keeps the crc32_name of the config path; throws on a path not among the three of Peter's
+// and Miles' events.
+uint64_t WebLineRopeOf(const msm2::animgraph::ClipEvent& e);
 
 class GraphSwingAnim final : public SwingAnim, public TrickAnim {
 public:

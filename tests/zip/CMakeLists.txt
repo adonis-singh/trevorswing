@@ -34,7 +34,8 @@ set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
 difftest(zip_host zip_host_test.cpp ${TS_HOST}/zip.cpp ${TS_HOST}/answers.cpp ${TS_HOST}/perks.cpp
          ${TS_HOST}/swing_anim_graph.cpp)
 target_include_directories(zip_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
-difftest(zip_stick_lock zip_stick_lock_test.cpp ${TS_HOST}/zip.cpp ${TS_HOST}/answers.cpp ${TS_HOST}/perks.cpp)
+difftest(zip_stick_lock zip_stick_lock_test.cpp ${TS_HOST}/zip.cpp ${TS_HOST}/answers.cpp ${TS_HOST}/perks.cpp
+         ${TS_HOST}/swing_anim_graph.cpp)
 target_include_directories(zip_stick_lock PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 
 # GTA host ledge crest and AutoLaunchSling (zip.cpp's crest, the sling zip, HostLedgeCrest) over HostPerch's

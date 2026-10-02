@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "msm2/webline.h"
+#include "msm2/zip.h"
 #include "oracle.h"
 #include "recording.h"
 
@@ -295,6 +296,55 @@ struct Calls final : RopeCalls {
   void Arrived(const Rope&) override { g_n.arrived++; }
   void Effects(Rope&) override { g_n.effects++; }
 } g_calls;
+
+// The zip's lines (vf27 0x1392010): the processor's cache +0x2e8 is the manager. The asset table 0x9f0c528 resolves
+// g_assetRef to index g_assetIndex, whose entry (g_assetEntry) has its kind byte at +0 and at +0x30 the asset config
+// g_assetCfg (vtable g_assetVt: +8 its type id, +0x40 IsA); [0x9c3fef8] is g_ropeType (its id at +8).
+constexpr uint32_t kRopeTypeId = 0x0de76c9f;
+alignas(16) zip::WebZipProc g_zip;
+alignas(16) uint8_t g_zipCache[0x300];
+alignas(16) RopeConfig g_assetCfg;
+alignas(16) uint8_t g_assetEntry[0x40];
+alignas(16) uint8_t g_ropeType[0x10];
+void* g_assetVt[16];
+uint64_t g_assetRef;
+uint32_t g_assetIndex, g_assetTypeId;
+bool g_assetIsA;
+float g_zipTime;
+
+MSABI float s_timeInPhase(const void* p, uint32_t phase) {
+  if (p != &g_zip || phase != 0) std::abort();
+  return g_zipTime;
+}
+MSABI const uint32_t* s_assetLookup(const void* table, uint64_t ref) {
+  if (table != ts::Oracle::get().exe.at(0x9f0c528)) std::abort();
+  return ref == g_assetRef ? &g_assetIndex : nullptr;
+}
+MSABI uint32_t s_assetTypeId(const void* self) {
+  if (self != &g_assetCfg) std::abort();
+  return g_assetTypeId;
+}
+MSABI bool s_assetIsA(const void* self, uint32_t type) {
+  if (self != &g_assetCfg || type != kRopeTypeId) std::abort();
+  return g_assetIsA;
+}
+
+struct ZipCalls final : zip::ZipLineCalls {
+  float TimeInPhase() override { return g_zipTime; }
+  bool Entity(uint32_t handle) override { return handle - 0x101 < 3; }
+  uint64_t RopeAsset(uint64_t ref) override {
+    if (ref != g_assetRef || g_assetEntry[0] != 4) return 0;
+    return g_assetTypeId == kRopeTypeId || g_assetIsA ? reinterpret_cast<uint64_t>(&g_assetCfg) : 0;
+  }
+  bool Acquire(uint32_t* h, int32_t kind, int32_t slot, uint64_t cfg, uint32_t user, uint32_t f984) override {
+    return webline::Acquire(g_m, h, kind, slot, cfg, user, f984, g_calls);
+  }
+  void FarJoint(uint32_t h, uint32_t entity, uint32_t joint) override { SetFarJoint(g_m, h, entity, joint); }
+  void FarEntity(uint32_t h, uint32_t entity, const Vec3& p, bool local) override {
+    SetFarEntity(g_m, h, entity, p, local, g_calls);
+  }
+  void FarPoint(uint32_t h, const Vec3& p) override { SetFarPoint(g_m, h, p); }
+} g_zipCalls;
 
 float wild(Rng& r, float a, float b) {
   if (r.chance(1)) return r.chance(50) ? NAN : (r.chance(50) ? INFINITY : -INFINITY);
@@ -612,6 +662,13 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x2ddaad0, (const void*)&s_fade);
   o.exe.patch_jump(0x2aec170, (const void*)&s_dissolve);
   o.exe.patch_jump(0xaaca50, (const void*)&s_submit);
+  o.exe.patch_jump(0x3673d20, (const void*)&s_timeInPhase);
+  o.exe.patch_jump(0x3093c20, (const void*)&s_assetLookup);
+  std::memcpy(g_ropeType + 8, &kRopeTypeId, 4);
+  o.exe.ref<uint64_t>(0x9c3fef8) = reinterpret_cast<uint64_t>(g_ropeType);
+  o.exe.ref<uint64_t>(0x9f0c568) = sizeof g_assetEntry;
+  g_assetVt[0x8 / 8] = (void*)&s_assetTypeId;
+  g_assetVt[0x40 / 8] = (void*)&s_assetIsA;
   for (uint64_t rva : {0x394bc0ull, 0x3108c00ull, 0x2b16f60ull, 0x2b16f20ull, 0x2b15fe0ull, 0x2cf5b80ull, 0x2cf66b0ull,
                        0x2cf6a30ull, 0x2b1aaa0ull, 0x2afb180ull, 0x2af35f0ull, 0x2af3660ull, 0x2af4490ull, 0x310b7f0ull,
                        0x310bcf0ull, 0x310c8d0ull, 0x310f440ull, 0xaaea70ull})
@@ -637,10 +694,12 @@ int main(int argc, char** argv) {
   const auto setGrabTime = o.fn<void(MSABI*)(RopeManager*, uint32_t, float)>(0x10ebb40);
   const auto delayRelease = o.fn<void(MSABI*)(RopeManager*, uint32_t, uint32_t, float)>(0x10ebbc0);
   const auto releaseAfter = o.fn<void(MSABI*)(RopeManager*, const uint32_t*, float)>(0xab2710);
+  const auto zipLines = o.fn<void(MSABI*)(zip::WebZipProc*)>(0x1392010);
 
   long failed = 0, killed = 0, hand = 0, strandUpd = 0, swayed = 0, arrived = 0, fixed = 0, released = 0;
   long created = 0, reused = 0, acquiredNew = 0, fades = 0, dissolves = 0, callbacks = 0, delayed = 0;
-  long unitFailed[10] = {};
+  long zipShots = 0, zipLinesShot = 0, zipAsset = 0;
+  long unitFailed[11] = {};
   static Rope r0, rExe, pool0[kPool], poolExe[kPool];
   static RopeManager m0, mExe;
   static HeroRope rec0[kRecords], recExe[kRecords];
@@ -843,6 +902,52 @@ int main(int argc, char** argv) {
       unitFailed[9]++;
     resetPool();
 
+    std::memset(&g_zip, 0, sizeof g_zip);
+    zip::WebZipProc& z = g_zip;
+    const uint64_t cache = reinterpret_cast<uint64_t>(g_zipCache), mgr = reinterpret_cast<uint64_t>(&g_m);
+    std::memcpy(z.state_base + 0xf0, &cache, 8);
+    std::memcpy(g_zipCache + 0x2e8, &mgr, 8);
+    const auto assetRef = [&] { return uint64_t(0x80000000u | uint32_t(rng.next())) << 32 | uint32_t(rng.next()); };
+    g_assetRef = assetRef();
+    z.rope_ref = rng.chance(60) ? (rng.chance(80) ? g_assetRef : assetRef())
+                                : (rng.chance(50) ? 0 : rng.next() & 0x7fffffffffffffffull);
+    z.target_entity = kHandles[rng.next() % 5];
+    z.left_entity = kHandles[rng.next() % 5];
+    z.right_entity = kHandles[rng.next() % 5];
+    z.td_2b = rng.chance(40) ? uint32_t(rng.next()) | 1 : 0;
+    for (uint32_t& h : z.lines) h = rng.chance(50) ? pool_handle(rng) : rng.chance(50) ? 0 : uint32_t(rng.next());
+    z.p168 = rng.vec(20);
+    z.p174 = rng.vec(20);
+    z.anim_time = rng.uni(0, 1);
+    g_zipTime = rng.chance(5) ? NAN : rng.uni(0, 1.2f);
+    z.b1bb = uint8_t(rng.chance(85));
+    z.b1ba = uint8_t(rng.chance(15));
+    z.has168 = uint8_t(rng.chance(60));
+    z.has174 = uint8_t(rng.chance(60));
+    z.line_hands = uint32_t(rng.next() % 5);
+    g_assetCfg = g_cfg;
+    const uint64_t vt = reinterpret_cast<uint64_t>(g_assetVt), cfgp = reinterpret_cast<uint64_t>(&g_assetCfg);
+    std::memcpy(&g_assetCfg, &vt, 8);
+    g_assetEntry[0] = rng.chance(85) ? 4 : uint8_t(rng.next());
+    std::memcpy(g_assetEntry + 0x30, &cfgp, 8);
+    g_assetTypeId = rng.chance(50) ? kRopeTypeId : uint32_t(rng.next());
+    g_assetIsA = rng.chance(50);
+    g_assetIndex = uint32_t(rng.next() % 4);
+    o.exe.ref<uint64_t>(0x9f0c560) = reinterpret_cast<uint64_t>(g_assetEntry) - g_assetIndex * sizeof g_assetEntry;
+    const zip::WebZipProc zStart = z;
+    static zip::WebZipProc zExe;
+    if (unitFailed[10] < 4 &&
+        (!check("zip lines", n, true, [&] { g_zip = zStart, zipLines(&g_zip), zExe = g_zip; },
+                [&] { g_zip = zStart, ZipLines(g_zip, g_zipCalls); }) ||
+         std::memcmp(&zExe, &g_zip, sizeof g_zip) != 0)) {
+      diff("zip", &zExe, &g_zip, sizeof g_zip, 8);
+      unitFailed[10]++;
+    }
+    zipShots += zExe.b1ba && !zStart.b1ba;
+    zipLinesShot += (zExe.lines[0] != zStart.lines[0]) + (zExe.lines[1] != zStart.lines[1]);
+    zipAsset += g_zipCalls.RopeAsset(zStart.rope_ref) != 0 && zExe.b1ba && !zStart.b1ba;
+    resetPool();
+
     if (unitFailed[7] < 4 && !check("manager update", n, true, [&] { updateManager(&g_m, dt); },
                                     [&] { UpdateManager(g_m, dt, g_calls); }))
       unitFailed[7]++;
@@ -856,5 +961,7 @@ int main(int argc, char** argv) {
   std::printf("manager: %ld created (%ld reusing a released rope), %ld acquired new, %ld fades, %ld dissolve sounds, "
               "%ld callbacks, %ld delayed releases\n",
               created, reused, acquiredNew, fades, dissolves, callbacks, delayed);
+  std::printf("zip lines: %ld shots, %ld new line handles, %ld shots on an asset config\n", zipShots, zipLinesShot,
+              zipAsset);
   return failed ? 1 : 0;
 }

@@ -15,6 +15,7 @@
 #include <random>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace msm2host {
 namespace {
@@ -157,6 +158,21 @@ uint8_t WebLineHandOf(const ag::ClipEvent& e) {
     const auto it = std::find(std::begin(kHandNames), std::end(kHandNames), *v);
     if (it == std::end(kHandNames)) throw std::runtime_error("swing anim: web line event HandType not in enum 0x1d9b2bb0");
     return uint8_t(it - std::begin(kHandNames));
+}
+
+uint64_t WebLineRopeOf(const ag::ClipEvent& e) {
+    static constexpr uint32_t kRopeConfig = 0x5ee054a4;
+    // msm2lib crc64_path of the paths, all three in the game's TOC.
+    static constexpr std::pair<uint32_t, uint64_t> kRopes[] = {
+        {0xef706c62, 0x886d55d0161a3ea6},  // configs/other/RopeConfig_PerchToPerch.config
+        {0x19805fa9, 0x968ecc6ee4fc486b},  // configs/other/ropeconfig_zip_fastfade.config
+        {0x36bce315, 0x8509c9d4f574904d},  // configs/other/ropeconfig_wallruncrest.config
+    };
+    const uint32_t* v = e.Field(kRopeConfig);
+    if (!v) return 0;
+    const auto it = std::find_if(std::begin(kRopes), std::end(kRopes), [&](const auto& r) { return r.first == *v; });
+    if (it == std::end(kRopes)) throw std::runtime_error("swing anim: web line event RopeConfig path not in kRopes");
+    return it->second;
 }
 
 ag::Graph::RootPose GraphSwingAnim::rootMotion(const ag::Instance& in, float t0, float t1) const {

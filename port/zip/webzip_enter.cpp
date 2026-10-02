@@ -61,12 +61,12 @@ void ProcEnter(WebZipProc& p, const uint8_t* td, const Mat4& hero, const Vec3& m
   p.b1b3 = (f >> 15) & 1;
   p.b1b4 = (f >> 4) & 1;
   p.b1b5 = td[0xa7];
-  p.u128 = 0;
+  p.lines[0] = p.lines[1] = 0;
   p.b1ba = 0;
   p.b1bb = p.b1b5 == 0;
   p.anim_align = 0;
   p.root_motion = 0;
-  std::memset(p.u100, 0, 8);
+  p.rope_ref = 0;
   p.b1b2 = (td[0x83] & 0x30) != 0;
   Vec3 d{p.target.x - hero.r[3].x, 0.0f, p.target.z - hero.r[3].z};
   p.dir = Norm(d);

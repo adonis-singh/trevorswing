@@ -802,23 +802,12 @@ struct HostLaunch::Impl {
             *time = e->time;
             return true;
         }
-        // StartWebLineEvent (ctor 0x20defa0, defaults vf10 0x20f51e0): +0x138 HandType (WebLineHandOf); +0x164 is
-        // the asset id inside RopeConfig (+0x158 asset ref, zeroed by default). The graph data keeps the crc32_name
-        // of a RopeConfig path; kRopes maps the three paths of Peter's and Miles' StartWebLineEvents to their asset
-        // ids (msm2lib crc64_path, all three in the game's TOC).
+        // StartWebLineEvent (ctor 0x20defa0, defaults vf10 0x20f51e0): +0x138 HandType (WebLineHandOf); +0x164 the
+        // RopeConfig asset id (WebLineRopeOf, zeroed by default).
         L::ZipEventPayload ZipPayload() override {
-            static constexpr uint32_t kRopeConfig = 0x5ee054a4;
-            static constexpr std::pair<uint32_t, uint64_t> kRopes[] = {
-                {0xef706c62, 0x886d55d0161a3ea6},  // configs/other/RopeConfig_PerchToPerch.config
-                {0x19805fa9, 0x968ecc6ee4fc486b},  // configs/other/ropeconfig_zip_fastfade.config
-                {0x36bce315, 0x8509c9d4f574904d},  // configs/other/ropeconfig_wallruncrest.config
-            };
             L::ZipEventPayload r{};
-            if (const uint32_t* rope = last->Field(kRopeConfig)) {
-                const auto it = std::find_if(std::begin(kRopes), std::end(kRopes), [&](const auto& e) { return e.first == *rope; });
-                if (it == std::end(kRopes)) throw std::logic_error("HostLaunch: StartWebLineEvent RopeConfig path not in kRopes");
-                std::memcpy(r.Data, &it->second, sizeof r.Data);
-            }
+            const uint64_t rope = WebLineRopeOf(*last);
+            std::memcpy(r.Data, &rope, sizeof r.Data);
             r.Mode = WebLineHandOf(*last);
             return r;
         }

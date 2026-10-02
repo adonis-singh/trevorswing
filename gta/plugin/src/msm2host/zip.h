@@ -311,6 +311,13 @@ public:
     Vec3 motion(const ZipFrame& f, World& w);
     // Batch A's mover up this frame (BatchUp), set before the move.
     Vec3 moverUp(const ZipFrame& f) const;
+    // Zip frame, after the move: batch A's last call vf27 0x1392010, the web lines (ZipLines).
+    void lines(msm2::zip::ZipLineCalls& c);
+    // OnExit 0x1391040's web part, after check() ended the zip: nextAnim is the next state's clip (the jump's
+    // SwingJumpRequest anim), 0 for a state without one of the two clip types (the ledge crest).
+    void exitLines(uint32_t nextAnim, msm2::zip::ZipExitCalls& c);
+    // The zip's time in state at game time now (State_TimeInPhase 0x3673d20(p, 0)).
+    float timeInState(double now) const;
 
     const msm2::zip::TargetingCtx& targeting() const;
     const msm2::zip::TargetingFlags& targetingFlags() const;  // targeting +0x15020

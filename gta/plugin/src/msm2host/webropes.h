@@ -29,6 +29,10 @@ public:
 
     // A RopeConfig inside HeroSwingConfig, for acquire's config (e.g. +0x7d8 WallRunCornerRopeConfig).
     uint64_t config(uint32_t offset) const;
+    // 0x3093c20's HeroRopeConfig of a RopeConfig asset (WebLineRopeOf), for acquire's config.
+    uint64_t asset(uint64_t id) const;
+    // 0x28a8970(&handle) != 0: the handle is one of the far ends' entities.
+    bool entity(uint32_t handle) const;
     // MSM2's calls (msm2/webline.h). config 0: the kind's (Hero vf+0x80 0x10e99f0).
     bool acquire(uint32_t* handle, int32_t kind, int32_t slot, uint64_t config, uint32_t user, uint32_t f984);
     void farEntity(uint32_t handle, uint32_t entity, const Vec3& p, bool local);

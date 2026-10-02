@@ -186,6 +186,15 @@ uint64_t WebRopes::config(uint32_t offset) const {
     return reinterpret_cast<uint64_t>(m_->swing + offset);
 }
 
+// STAND-IN: webline.tswl has no asset RopeConfigs until a webline.spec test set records them (their sway blocks are
+// pointers into MSM2's memory); the line takes its kind's config.
+uint64_t WebRopes::asset(uint64_t) const { return 0; }
+
+bool WebRopes::entity(uint32_t handle) const {
+    Vec3 jointOffset;
+    return m_->entities.resolve(handle, &jointOffset) != nullptr;
+}
+
 bool WebRopes::acquire(uint32_t* handle, int32_t kind, int32_t slot, uint64_t config, uint32_t user, uint32_t f984) {
     return wl::Acquire(m_->m, handle, kind, slot, config, user, f984, *m_);
 }
