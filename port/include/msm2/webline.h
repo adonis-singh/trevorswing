@@ -67,12 +67,22 @@ struct RopeConfig {
   float release_wave_len;  // +0x118
   float release_wave_amp;  // +0x11c
   float release_wave_freq;  // +0x120
-  uint8_t pad_124[0x34];
+  uint8_t release_kills;  // +0x124 0xaae910: a release kills the rope at once
+  uint8_t pad_125[0xb];
+  float copied[9];  // +0x130 .. +0x150 copied to rope +0x87c .. +0x89c at the create
+  uint8_t pad_154[0x4];
   uint64_t sway;  // +0x158 the sway block (SwayBlock)
   uint64_t sway_asset;  // +0x160 the sway block's asset, its type at +8
-  uint8_t pad_168[0x18];
+  uint8_t pad_168[0xc];
+  uint8_t splat_on;  // +0x174 the create makes the splat instance (with the manager's splat asset)
+  uint8_t f175;  // +0x175 copied to rope +0x932
+  uint8_t pad_176[0xa];
   uint8_t f180;  // +0x180 Hero vf+0x88: the swing line starts with 8 hand points
-  uint8_t pad_181[0x2b];
+  uint8_t pad_181[0x17];
+  int32_t dissolve;  // +0x198 negative: the release plays the 'rope dissolve' sound (asset +0x188)
+  uint8_t pad_19c[0xc];
+  uint8_t strands;  // +0x1a8 Hero vf+0x70: the rope gets the three strand instances
+  uint8_t pad_1a9[0x3];
   float strand_width;  // +0x1ac
   uint8_t pad_1b0[0x4];
   float strand_amp;  // +0x1b4
@@ -101,7 +111,7 @@ struct Rope {  // 0xa18 bytes
   Vec3 far_world;  // +0x818 the far end this frame (0xab52f0)
   Vec3 frame_dir;  // +0x824 the wave frame's forward, rotated with the manager's up each frame
   uint32_t far_entity;  // +0x830 handle, 0 for a world point
-  uint8_t pad_834[0x4];
+  uint32_t f834;  // +0x834
   uint32_t far_joint;  // +0x838
   int32_t count;  // +0x83c
   uint32_t fixed_count;  // +0x840
@@ -116,7 +126,13 @@ struct Rope {  // 0xa18 bytes
   float width;  // +0x864
   float amp_hold;  // +0x868 the amplitude after amp_end
   float wave_scale;  // +0x86c
-  uint8_t pad_870[0x50];
+  float f870;  // +0x870 config +0x3c
+  uint8_t pad_874[0x4];
+  int32_t f878;  // +0x878 3 at the create
+  float copied[9];  // +0x87c .. +0x89c config +0x130 .. +0x150
+  uint32_t f8a0;  // +0x8a0 the manager block's +0xa0
+  uint8_t pad_8a4[0x4];
+  uint64_t block[3];  // +0x8a8 the manager's render block (+0x88, or +0x130 with the suit flag), +0x40, +0x60
   int32_t kind;  // +0x8c0 2 swing, 3 zip / point, 4, 5, 6, 7
   int32_t slot;  // +0x8c4 hand slot (0 left, 1 right), 0..10
   uint16_t index;  // +0x8c8 the hero record index
@@ -127,7 +143,7 @@ struct Rope {  // 0xa18 bytes
   uint8_t pad_8ce[0x2];
   uint32_t user;  // +0x8d0 acquire flags
   uint32_t entity;  // +0x8d4 the captured entity
-  uint8_t pad_8d8[0x4];
+  uint32_t f8d8;  // +0x8d8
   uint32_t splat;  // +0x8dc splat instance
   uint32_t f8e0;  // +0x8e0
   Vec3 far_end;  // +0x8e4 the far end the polyline ends at
@@ -144,7 +160,12 @@ struct Rope {  // 0xa18 bytes
   uint8_t f932;  // +0x932
   uint8_t pad_933[0x1];
   uint32_t rays[4];  // +0x934
-  uint8_t pad_944[0x50];
+  int32_t f944[4];  // +0x944 -1 with a splat instance
+  uint8_t pad_954[0x30];
+  uint32_t f984;  // +0x984 acquire argument
+  float f988;  // +0x988 the width at the create
+  float f98c;  // +0x98c -1 at the create
+  float f990;  // +0x990
   float timer_c;  // +0x994 the +0xc effect's timer
   float dur8;  // +0x998
   float timer8;  // +0x99c the +0x8 effect's timer
@@ -188,7 +209,9 @@ struct RopeManager {  // Hero::HeroRopeManager, 0x630 bytes
   uint64_t ropes;  // +0x50 Rope[count]
   uint32_t rope_count;  // +0x58
   int32_t live;  // +0x5c
-  uint8_t pad_60[0x228];
+  uint8_t pad_60[0x28];
+  uint8_t render_block[2][0xa8];  // +0x88, +0x130 with the suit flag: the ropes' render data (+0xa0 copied)
+  uint32_t joints[4][11];  // +0x1d8 the slot arrays' joint hashes (0xaab480)
   Vec3 web_start[11];  // +0x288 slot points (0xaad920)
   Vec3 gun_attach[11];  // +0x30c (0xaad440)
   Vec3 web_attach[11];  // +0x390 (0xaad3c0)
@@ -197,13 +220,25 @@ struct RopeManager {  // Hero::HeroRopeManager, 0x630 bytes
   Quat up_turn;  // +0x4a4 the rotation of up since last frame
   uint32_t up_source;  // +0x4b4
   uint32_t vel_source;  // +0x4b8 the component whose velocity the sway follows
-  uint8_t pad_4bc[0x8];
+  uint32_t release_handle;  // +0x4bc released when release_timer runs out
+  float release_timer;  // +0x4c0
   uint32_t stamp;  // +0x4c4 the frame the slots were refreshed
-  uint8_t pad_4c8[0x48];
+  // Asset references, loaded when negative (bit 63); [1] with the suit flag when it is loaded, else [0].
+  int64_t splat_asset[2];  // +0x4c8 the splat model (create, with config splat_on)
+  int64_t splat_material;  // +0x4d8
+  int64_t material[2];  // +0x4e0 the tube's material
+  int64_t cap_asset;  // +0x4f0 the +4 instance
+  int64_t sound_asset;  // +0x4f8
+  uint8_t pad_500[0x4];
+  uint8_t flags;  // +0x504 1 the suit flag at the last create, 2 refresh the slots without live ropes
+  uint8_t pad_505[0x3];
+  uint64_t hero;  // +0x508
   Vec3 prev_slot[11];  // +0x510
   Vec3 slot_vel[11];  // +0x594
   uint64_t records;  // +0x618 HeroRope[16]
-  uint8_t pad_620[0x10];
+  uint32_t delayed[2];  // +0x620 released together when delay_timer runs out
+  float delay_timer;  // +0x628
+  uint8_t pad_62c[0x4];
 };
 
 // An entity handle resolved by 0x28a8970: whether the handle's slot holds an entity, the entity's +0x5f and its
@@ -235,10 +270,29 @@ struct RopeCalls {
   virtual const SwayBlock& SwayDefault() = 0;  // 0xae8ae40
   virtual bool SwayAssetType(const RopeConfig& c, uint32_t* type) = 0;  // [[c+0x160]+8], false when [c+0x160] is 0
   virtual const SwayBlock& SwayAsset(const RopeConfig& c) = 0;  // [c+0x158]
-  virtual bool StrandWidth() = 0;  // Hero vf+0x58 0x10e9990
+  // Hero vf+0x58 0x10e9990: the suit flag (hero +0x508 state 0x42e14ae8 with its byte +0x24dd bit 4).
+  virtual bool SuitFlag() = 0;
+  virtual bool ForceStrands() = 0;  // u8 0xb223090, with the suit flag: the create's strand instances
+  virtual uint64_t KindConfig(int32_t kind) = 0;  // Hero vf+0x80 0x10e99f0: the kind's RopeConfig, 0 without
+  // The create's instances (render): the tube 0x2ce63b0 (+0), the cap 0xaabaf0 / 0x2ce7ab0 (+4), the splat
+  // 0x2ce6290 (+0x8dc), the sound entity 0x28a7760 / 0x2ce5240 (+0x8e0, 0 without the asset), and Hero vf+0x70's
+  // strand instances (record +0xc .. +0x14).
+  virtual uint32_t TubeInstance(const RopeManager& m) = 0;
+  virtual uint32_t CapInstance(const RopeManager& m) = 0;
+  virtual uint32_t SplatInstance(const RopeManager& m, int64_t asset) = 0;
+  virtual uint32_t SoundEntity(const RopeManager& m) = 0;
+  virtual uint32_t StrandInstance(const RopeManager& m) = 0;
+  // The splat model's joint 0x5a9bd765 (0x2b15dc0) translation; false without the instance's object.
+  virtual bool SplatJoint(uint32_t splat, Vec3* t) = 0;
+  virtual void Fade(uint32_t inst, float t) = 0;  // 0x2ddaad0 on the instance's object, when it has one
+  virtual uint64_t DissolveSound(const RopeConfig& c) = 0;  // 0x2aec170(.., 0x3098730(c+0x188), 0, "rope dissolve")
+  virtual bool UpSource(Vec3* up) = 0;  // 0x29bd7b0(m+0x4b4) +0x2ec, false without the object
+  virtual void Callback(RopeManager& m, Rope& r) = 0;  // [r+0xa00](object of r+0x9f8 + [r+0xa08], r, m)
+  // After the ropes: the render submission 0xaaca50 and the audio priority pass (vf+0xc0, 0x28a6300).
+  virtual void Submit(RopeManager& m) = 0;
   // Kill 0xaac940: the instances (0x2cf4620 on +0, +0x8dc, +4, +0xc, +8, +0x10; 0x28a8820 on +0x8e0), the sound
   // (0x29618e0), and Hero vf+0xa8 0x10eb5e0 on the record's strand instances.
-  virtual void Release(Rope& r, HeroRope& rec) = 0;
+  virtual void FreeInstances(Rope& r, HeroRope& rec) = 0;
   // The arrival sounds 0x2a3eea0 / 0x2a3f080, when the shot reaches the far end this frame.
   virtual void Arrived(const Rope& r) = 0;
   // After the polyline: the splat (+0x8dc) when flags bit 6, the shot sound, the +8 / +0xc instance transforms and
@@ -246,6 +300,27 @@ struct RopeCalls {
   virtual void Effects(Rope& r) = 0;
 };
 
+// The rope of a handle (index | generation << 16): live, generation equal and not 0; null otherwise.
+Rope* Lookup(RopeManager& m, uint32_t handle);
+// 0xaabd20(m, kind, slot, cfg): a free rope (kind 0), else the released one released longest; 0 when none is free or
+// without a config (cfg 0: Hero vf+0x80(kind)).
+uint32_t Create(RopeManager& m, int32_t kind, int32_t slot, uint64_t cfg, RopeCalls& c);
+// 0xaac7a0(m, &handle, kind, slot, cfg, user, f984): keeps a valid handle, else creates and shoots the rope.
+bool Acquire(RopeManager& m, uint32_t* handle, int32_t kind, int32_t slot, uint64_t cfg, uint32_t user, uint32_t f984,
+             RopeCalls& c);
+// 0xab5290(m, handle, entity, &p, local) / 0xab2800: the far end on an entity, p moved into the entity's frame
+// unless local.
+void SetFarEntity(RopeManager& m, uint32_t handle, uint32_t entity, const Vec3& p, bool local, RopeCalls& c);
+void SetFarPoint(RopeManager& m, uint32_t handle, const Vec3& p);  // 0xab51d0
+void SetFarJoint(RopeManager& m, uint32_t handle, uint32_t entity, uint32_t joint);  // 0xab5230
+// 0xab5170(m, handle, slot) with Hero vf+0x78 0x10eb640 (the hand curve's other hand follows).
+void SetSlot(RopeManager& m, uint32_t handle, int32_t slot, RopeCalls& c);
+// 0xaae910(m, r, now): fade the effects, then kill, retract or release.
+void Release(RopeManager& m, Rope& r, bool now, RopeCalls& c);
+// 0xab25e0(m, &handle, now, keep): Release on a valid handle; the handle is cleared unless keep.
+void ReleaseHandle(RopeManager& m, uint32_t* handle, bool now, bool keep, RopeCalls& c);
+// Hero vf10 0x10e9550(m, dt) with the base vf10 0xaaad00: slots, up, every rope, the delayed release, slot velocities.
+void UpdateManager(RopeManager& m, float dt, RopeCalls& c);
 // 0xaafef0(m, r, dt).
 void UpdateRope(RopeManager& m, Rope& r, float dt, RopeCalls& c);
 // 0xaad4c0(r, &out): the far end in world space.
@@ -276,7 +351,12 @@ static_assert(offsetof(RopeConfig, travel_slow) == 0xb0);
 static_assert(offsetof(RopeConfig, ripple_from) == 0xe0);
 static_assert(offsetof(RopeConfig, release_time) == 0x100);
 static_assert(offsetof(RopeConfig, release_wave_freq) == 0x120);
+static_assert(offsetof(RopeConfig, release_kills) == 0x124);
+static_assert(offsetof(RopeConfig, copied) == 0x130);
 static_assert(offsetof(RopeConfig, sway) == 0x158);
+static_assert(offsetof(RopeConfig, splat_on) == 0x174);
+static_assert(offsetof(RopeConfig, dissolve) == 0x198);
+static_assert(offsetof(RopeConfig, strands) == 0x1a8);
 static_assert(offsetof(RopeConfig, f180) == 0x180);
 static_assert(offsetof(RopeConfig, strand_width) == 0x1ac);
 static_assert(sizeof(RopeConfig) == 0x1c8);
@@ -290,6 +370,8 @@ static_assert(offsetof(Rope, frame_dir) == 0x824);
 static_assert(offsetof(Rope, count) == 0x83c);
 static_assert(offsetof(Rope, age) == 0x848);
 static_assert(offsetof(Rope, wave_scale) == 0x86c);
+static_assert(offsetof(Rope, copied) == 0x87c);
+static_assert(offsetof(Rope, block) == 0x8a8);
 static_assert(offsetof(Rope, kind) == 0x8c0);
 static_assert(offsetof(Rope, flags) == 0x8cc);
 static_assert(offsetof(Rope, user) == 0x8d0);
@@ -297,6 +379,9 @@ static_assert(offsetof(Rope, far_end) == 0x8e4);
 static_assert(offsetof(Rope, cap_normal) == 0x914);
 static_assert(offsetof(Rope, captured) == 0x930);
 static_assert(offsetof(Rope, rays) == 0x934);
+static_assert(offsetof(Rope, f944) == 0x944);
+static_assert(offsetof(Rope, f984) == 0x984);
+static_assert(offsetof(Rope, timer_c) == 0x994);
 static_assert(offsetof(Rope, timer8) == 0x99c);
 static_assert(offsetof(Rope, timer10) == 0x9a4);
 static_assert(offsetof(Rope, sway) == 0x9bc);
@@ -308,10 +393,18 @@ static_assert(offsetof(HeroRope, strand) == 0x24);
 static_assert(offsetof(HeroRope, strands_on) == 0x1224);
 static_assert(sizeof(HeroRope) == 0x1228);
 static_assert(offsetof(RopeManager, ropes) == 0x50);
+static_assert(offsetof(RopeManager, render_block) == 0x88);
+static_assert(offsetof(RopeManager, joints) == 0x1d8);
 static_assert(offsetof(RopeManager, web_start) == 0x288);
 static_assert(offsetof(RopeManager, web_end) == 0x414);
 static_assert(offsetof(RopeManager, up) == 0x498);
+static_assert(offsetof(RopeManager, release_handle) == 0x4bc);
 static_assert(offsetof(RopeManager, stamp) == 0x4c4);
+static_assert(offsetof(RopeManager, splat_asset) == 0x4c8);
+static_assert(offsetof(RopeManager, cap_asset) == 0x4f0);
+static_assert(offsetof(RopeManager, flags) == 0x504);
+static_assert(offsetof(RopeManager, hero) == 0x508);
+static_assert(offsetof(RopeManager, delayed) == 0x620);
 static_assert(offsetof(RopeManager, prev_slot) == 0x510);
 static_assert(offsetof(RopeManager, slot_vel) == 0x594);
 static_assert(offsetof(RopeManager, records) == 0x618);

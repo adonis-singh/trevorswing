@@ -163,7 +163,7 @@ void KillRope(RopeManager& m, Rope& r, RopeCalls& c) {
   m.live--;
   r.flags &= 0xfe;
   r.kind = 0;
-  c.Release(r, c.Record(m, r.index));
+  c.FreeInstances(r, c.Record(m, r.index));
   r.sound = 0;
   for (uint32_t& ray : r.rays) ray = 0xffff;
   r.cb = 0;

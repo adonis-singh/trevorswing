@@ -136,7 +136,7 @@ void HandCurve(RopeManager& m, Rope& r, float dt_, int* first, RopeCalls& c) {
 
 void Strands(RopeManager& m, Rope& r, int first, const Vec3& up, const Vec3& side, RopeCalls& c) {
   const RopeConfig& cfg = c.Config(r.cfg);
-  if (c.StrandWidth()) {
+  if (c.SuitFlag()) {
     const sf w = cfg.width;
     const sf h = kHalf * w;
     r.width = float((w - h) * r.amp + h);

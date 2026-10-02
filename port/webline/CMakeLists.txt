@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE rope.cpp hero.cpp)
+target_sources(msm2port PRIVATE rope.cpp hero.cpp manager.cpp)
