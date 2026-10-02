@@ -251,4 +251,65 @@ bool TransitionWallRun(const WallRunEntryInput& in, uint32_t flags, const Vec3* 
   return true;
 }
 
+namespace {
+
+// The length of (x, y, z) scaled by m = max(|x|, max(|z|, |y|)); NaN when m is 0.
+sf ScaledLen(sf x, sf y, sf z, sf* m) {
+  *m = fmax_sse(fabs_bits(x), fmax_sse(fabs_bits(z), fabs_bits(y)));
+  const sf s = k1 / *m;
+  const sf xs = s * x, ys = s * y, zs = s * z;
+  return sqrt_ss((xs * xs + ys * ys) + zs * zs) * *m;
+}
+
+}  // namespace
+
+bool ValidateWallRunPositionForSwing(const Vec3& hero, const Vec3& P, const Vec3& N, const Vec3& v,
+                                     SwingWallCheckCalls& c) {
+  Vec3 A;
+  if (!c.SwingAnchor(&A)) return true;
+  sf m1, m2;
+  const sf rope = ScaledLen(sf(A.x) - hero.x, sf(A.y) - (sf(hero.y) + F(0x3f000000)), sf(A.z) - hero.z, &m1);
+  const sf far = ScaledLen(sf(A.x) - (sf(N.x) + P.x), sf(A.y) - (sf(N.y) + P.y), sf(A.z) - (sf(N.z) + P.z), &m2);
+  const sf wall = k0 < m2 ? far : k0;
+  sf hx = v.x, hz = v.z;
+  const sf hm = fmax_sse(fabs_bits(hx), fmax_sse(fabs_bits(hz), k0));
+  if (hm > k0) {
+    const sf s = k1 / hm;
+    const sf zs = s * hz, xs = s * hx;
+    const sf r = k1 / sqrt_ss(xs * xs + zs * zs);
+    hx = r * xs, hz = r * zs;
+  }
+  const sf angle = AngleBetween(V(hx, k0, hz), -N);
+  const sf turn = fmin_sse(fmax_sse(angle * F(0x4012ad5c) - F(0x3f4ccccc), k0), k1) * F(0x41c80000);
+  const sf limit = k0 < m1 ? (turn + rope) + F(0x41a00000) : turn + F(0x41a00000);
+  if (!(limit >= wall)) return false;
+  if (!c.HasHunter()) return true;
+
+  const sf dx = sf(P.x) - hero.x, dy = sf(P.y) - hero.y, dz = sf(P.z) - hero.z;
+  const sf t = (sf(N.x) * dx + sf(N.y) * dy) + sf(N.z) * dz;
+  const Vec3 spot = V((sf(P.x) - (dx - sf(N.x) * t)) + N.x, (sf(P.y) - (dy - sf(N.y) * t)) + N.y,
+                      (sf(P.z) - (dz - sf(N.z) * t)) + N.z);
+  wallprobe::LedgeQuery q = wallprobe::default_query();
+  q.basis = BasisFromDirPos(spot, -N, {0.0f, 1.0f, 0.0f});
+  q.include |= 1;
+  q.maxAhead = 2.0f;
+  q.maxBehind = 1.5f;
+  q.maxLateral = 0.5f;
+  q.maxDy = 3.5f;
+  q.align0 = q.align1 = float(F(0x3f333333));
+  q.keepT = 1;
+  wallprobe::LedgeHit hit;
+  if (!c.HunterQuery(q, &hit)) return true;
+  ledge::Entry e;
+  c.FromHit(e, hit);
+  const Vec3 &p = e.point, &s = e.side;
+  const sf top = sf(p.y) + k1;
+  const Vec3 from = V(sf(p.x) + s.x, top + s.y, sf(p.z) + s.z);
+  const Vec3 to = V(sf(p.x) - sf(s.x) * 8.0f, top - sf(s.y) * 8.0f, sf(p.z) - sf(s.z) * 8.0f);
+  Vec3 h;
+  if (!c.Sweep(from, to, 0.25f, &h)) return false;
+  const sf behind = ((sf(h.y) - p.y) * s.y + (sf(h.x) - p.x) * s.x) + (sf(h.z) - p.z) * s.z;
+  return behind >= F(0xc0400000);
+}
+
 }  // namespace msm2::wallrun

@@ -298,6 +298,8 @@ struct Script {
   Vec3 vel = {0.0f, 3.0f, 8.0f};
   float stickX = 0.0f;  // the stick's sideways part while pushed
   float camYaw = 0.0f;  // the camera's turn off the face normal, degrees towards +x
+  bool swinging = false;  // the request comes from HeroStateSwing with its anchor at `anchor`
+  Vec3 anchor{};
 };
 
 std::vector<char> readFile(const char* path) {
@@ -339,6 +341,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     const Vec3 camFwd = {ih.cam.r[2].x, ih.cam.r[2].y, ih.cam.r[2].z};
     std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x740, &camFwd, 12);
     tm.heroVel = vel;
+    tm.pos = pos;
     st::FrameClock clk{};
     clk.now = now, clk.frameDt = dt, clk.inputDt = dt, clk.frameValue = float(i);
     input.update(tm, clk, ih);
@@ -358,7 +361,8 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
 
     heroCamera->hero = hero;
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), ih.cam, &tm, &input, &ih, &lh,
-                   &heroCamera->cam, heroCamera, &heroCamera->world, &heroCamera->mover};
+                   &heroCamera->cam, heroCamera, &heroCamera->world, &heroCamera->mover,
+                   s.swinging && r.startFrame < 0, s.anchor};
     bool moving = false;
     const bool wasJumping = wr.jumping(), wasIdle = wr.idle(), wasAnimTo = wr.animToWallRun(), wasLeap = wr.leaping(),
                wasCorner = wr.cornerHook(), wasTopMount = wr.topMount(), wasAnimEntry = wr.animEntry(),
@@ -524,7 +528,7 @@ RangedRun ranged(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& i
 
     heroCamera->hero = hero;
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), ih.cam, &tm, &input, &ih, &lh,
-                   &heroCamera->cam, heroCamera, &heroCamera->world, &heroCamera->mover};
+                   &heroCamera->cam, heroCamera, &heroCamera->world, &heroCamera->mover, false, {}};
     bool moving = false;
     if (i == 0) {
       r.requested = wr.requestLedge(e, 0.35f, 1.0f, false, f, h);
@@ -619,7 +623,7 @@ CrawlRun crawl(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, t
     msm2::ledge::HunterFrame(lh, pos, {0, 1, 0}, lw, lw);
     heroCamera->hero = hero;
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, 8.0f, kCamera, &tm, &input, &ih, &lh, &heroCamera->cam, heroCamera,
-                   &heroCamera->world, &heroCamera->mover};
+                   &heroCamera->world, &heroCamera->mover, false, {}};
 
     if (r.requestFrame < 0) {
       if (wr.requestFromCrawl({0, 0, 1}, corner, f, h, &r.q)) {
@@ -940,6 +944,25 @@ int main(int argc, char** argv) {
   k.eq_u32(lo.trackerLedges == 1 && std::fabs(lo.trackerLedgePoint.y - 7.0f) < 0.05f, 1,
            "TopMount's OnEnter sets the tracker's standing ledge to the roof edge", 0);
   k.eq_u32(lo.locks, 0, "ability lock released (top mount)", 0);
+  {
+    Script swing;
+    swing.swinging = true;
+    swing.anchor = {0.0f, 40.0f, -20.0f};
+    Host open;
+    const Run roof = fly(lwr, anim, input, inputNow, open, swing, lowLedges, loh);
+    BoxWorld stepped = low;
+    stepped.boxes.push_back({{-20.0f, 0.0f, 2.0f}, {20.0f, 12.0f, 4.0f}});
+    static msm2::ledge::Hunter steppedHunter;
+    msm2::ledge::InitHunter(steppedHunter, {}, kWallClimbSearch);
+    HostWallRun steppedRun(argv[1], stepped, lowLedges, anim);
+    Host behind;
+    const Run wall = fly(steppedRun, anim, input, inputNow, behind, swing, lowLedges, steppedHunter);
+    std::printf("swing into the 7 m face: wall run from frame %d (not swinging %d); with a wall 2 m behind its roof "
+                "edge: from frame %d\n", roof.startFrame, tm.startFrame, wall.startFrame);
+    k.eq_u32(roof.startFrame < 0 && tm.startFrame >= 0, 1,
+             "from a swing, ValidateWallRunPositionForSwing declines the wall run under an open roof edge", 0);
+    k.eq_u32(wall.startFrame, uint32_t(tm.startFrame), "a wall within 3 m behind the roof edge lets it start", 0);
+  }
 
   BoxWorld setback;
   setback.boxes = over.boxes;

@@ -47,12 +47,11 @@
 // no override volumes, lane markups, side-step records, character contacts or assist mode; the hero bytes
 // +0xa0/+0xa8 1/0; the SSM byte +0xe38 0; the wall entity has no transform (the wall frame is the identity). Not
 // MSM2 here (each marked STAND-IN in wallrun.cpp): the steering assistant pull (its +0x364 is 0), the event
-// WallRunOnEvent 0xd6f66c29 (not posted), the in-phase test 0x3673dc0 (false), the facing request
-// 0x28c8f30 (declined), ValidateWallRunPositionForSwing 0x113e080 (true), the HeroMoverManager velocity (zero),
+// WallRunOnEvent 0xd6f66c29 (not posted), the in-phase test 0x3673dc0 (false), the HeroMoverManager velocity (zero),
 // the camera, sounds and the ability lock bookkeeping beyond WallRunHost::lock; in the jump the MSM2 mover attach,
 // the anim events and landing effects (none fire); in ToLedge the mover attach, the
-// HeroMoverManager feet, the camera hint and the probe's basis (inactive); in Idle the same, the mover's ground flag
-// (off) and its first bytes (the jump's base, zeros). The exits to states the host does not run (ledge, vault, anim to vaultable, wall run anim entry, corner sling, lane jumps, launch, vent, tunnel,
+// HeroMoverManager feet, the camera hint and the probe's basis (inactive); in Idle the same and the mover's first
+// bytes (the jump's base, zeros). The exits to states the host does not run (ledge, vault, anim to vaultable, wall run anim entry, corner sling, lane jumps, launch, vent, tunnel,
 // swim, run, fall react, yank) decline.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
@@ -143,6 +142,8 @@ struct WallRunFrame {
     CameraTargetCalls* cameraTarget;  // heroCamera's target
     CameraWorld* cameraWorld;  // heroCamera's world (its reset 0x105f0e0)
     msm2::mover::MoverStandard* mover;  // the hero's MoverStandard ([cache+0xf8]); the states write its +0x77c
+    bool swinging;            // the hero's state is HeroStateSwing
+    Vec3 swingAnchor;         // its Swing_WorldAttachA 0x1339490 while swinging
 };
 
 // 0x119e1c0 / 0x119e210: the hero mover's +0x77c 0xa0 (bit 5 stops its gravity vf22), set by the processor base

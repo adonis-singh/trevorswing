@@ -1867,8 +1867,10 @@ private:
     WallRunFrame wallRunFrameIn() {
         float height;
         std::memcpy(&height, mover_ + 0x6e0, 4);
+        const bool swinging = move_ == Move::Swing;
         return {now_, dt_, frame_, xf_, moverVel(true), height, cam_, &tm(), input_.get(), this, &perch_.hunter(),
-                &camera_, &camTarget_, &camWorld_, &moverFull()};
+                &camera_, &camTarget_, &camWorld_, &moverFull(), swinging,
+                swinging ? msm2::Swing_WorldAttachA(d()) : Vec3{}};
     }
 
     // WallHunter input update 0xf5d900. STAND-IN: no [cache+0x108] object (the anim transform is the actor's),

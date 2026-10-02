@@ -9,6 +9,7 @@
 
 #include "camera.h"
 #include "contour.h"
+#include "graph_facing.h"
 #include "ledgeworld.h"
 #include "msm2/animgraph.h"
 #include "msm2/wallrun_idle.h"
@@ -249,8 +250,10 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     uint8_t HeroA0() override { return 1; }
     uint8_t HeroA8() override { return 0; }
     float AnimTime() override { return graph.LayerTime(0); }
-    // STAND-IN: the facing request is declined (the slerp toward the target runs instead).
-    bool RequestFacing(Vec3*, const wr::FacingRequest&) override { return false; }
+    bool RequestFacing(Vec3* facing, const wr::FacingRequest& r) override {
+        GraphFacing w{anim, graph, f->hero, f->dt};
+        return msm2::anim::RequestFacing(r, facing, w);
+    }
     float StateDt() override { return f->dt; }
     Vec3 RootMotion() override { unreachable("root motion 0x425ee0"); }
     float TimeInPhase() override { return graph.LayerTime(0); }
@@ -518,7 +521,30 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     // 0x1423c00's last argument (1 here, 0 in the wall run) is only read with a lane markup record, which the host
     // has none of (Markup()).
     Vec3 Lane(const Vec3& n, float angle, uint8_t sel) override { return wr::Lane(n, angle, sel, *this); }
-    bool ValidateForSwing(const Vec3&, const Vec3&, const Vec3&) override { return true; }  // STAND-IN: 0x113e080
+    struct SwingWallCheck final : wr::SwingWallCheckCalls {
+        Impl& m;
+        explicit SwingWallCheck(Impl& i) : m(i) {}
+        bool SwingAnchor(Vec3* anchor) override {
+            if (!m.f->swinging) return false;
+            *anchor = m.f->swingAnchor;
+            return true;
+        }
+        bool HasHunter() override { return m.f->ledgeHunter != nullptr; }
+        bool HunterQuery(const msm2::wallprobe::LedgeQuery& q, msm2::wallprobe::LedgeHit* hit) override {
+            m.contour.setHunter(m.f->ledgeHunter);
+            return msm2::wallprobe::query(q, 1, m.contour, nullptr, 0, hit);
+        }
+        void FromHit(msm2::ledge::Entry& e, const msm2::wallprobe::LedgeHit& h) override { m.contour.from_hit(e, h); }
+        bool Sweep(const Vec3& from, const Vec3& to, float radius, Vec3* hit) override {
+            RayHit r{};
+            if (!m.pw.world->sweep(from, to, radius, r)) return false;
+            *hit = r.pos;
+            return true;
+        }
+    } swingWall{*this};
+    bool ValidateForSwing(const Vec3& point, const Vec3& normal, const Vec3& vel) override {
+        return wr::ValidateWallRunPositionForSwing(tmGet<Vec3>(*f->tm, 0x710), point, normal, vel, swingWall);
+    }
     void StampA40() override { tmSet<uint32_t>(*f->tm, 0xa40, f->frame); }
     bool VolumeAllows() override { return false; }
     bool RequestCrawlToWallRun(const Vec3& point, const Vec3& normal, uint32_t handle, const Vec3& up) override {

@@ -5,7 +5,9 @@
 #pragma once
 #include <cstdint>
 
+#include "msm2/ledge.h"
 #include "msm2/math.h"
+#include "msm2/wallprobe_contour.h"
 
 namespace msm2::wallrun {
 
@@ -95,5 +97,27 @@ struct WallRunEntryCalls {
 // actor, 17 passed to the attach test, 18 skip the gates.
 bool TransitionWallRun(const WallRunEntryInput& in, uint32_t flags, const Vec3* dir_override, uint32_t anim,
                        float min_speed, WallRunEntryCalls& c);
+
+// The engine side of ValidateWallRunPositionForSwing.
+struct SwingWallCheckCalls {
+  // The current state 0x29bd7b0(&[0x36742d0([tm+0x50]) +0x1c]): when it IsA HeroStateSwing (ClassInfo 0xb24b850),
+  // its anchor Swing_WorldAttachA 0x1339490; false otherwise.
+  virtual bool SwingAnchor(Vec3* anchor) = 0;
+  virtual bool HasHunter() = 0;  // [[tm+0x658]+0x270]
+  // 0xf9ede0(hunter, 1, &q, &hit, 0, 0).
+  virtual bool HunterQuery(const wallprobe::LedgeQuery& q, wallprobe::LedgeHit* hit) = 0;
+  virtual void FromHit(ledge::Entry& e, const wallprobe::LedgeHit& h) = 0;  // 0xfa51b0
+  // sweepNow 0x2c00950([0x9f57530], &query(0xf, the actor left out), &from, &to, radius, name), then
+  // CollResult_HitPosition 0x2bf1a40(result, 0); false without a hit.
+  virtual bool Sweep(const Vec3& from, const Vec3& to, float radius, Vec3* hit) = 0;
+};
+
+// 0x113e080(tm, &point, &normal, &vel) with hero = tm +0x710. True outside a swing. In one, false when the wall
+// point 1 m out is farther from the anchor than the hero's chest (+0.5 m) is, by more than 20 m (up to 45 m as
+// the horizontal velocity turns 20..45 degrees away from -normal), or when the ledge query from the hero's spot on
+// the wall plane, 1 m out, facing -normal (2 m ahead, 1.5 m behind, 0.5 m aside, up to 3.5 m up) finds a ledge
+// whose top has no obstacle within 3 m behind its edge.
+bool ValidateWallRunPositionForSwing(const Vec3& hero, const Vec3& point, const Vec3& normal, const Vec3& vel,
+                                     SwingWallCheckCalls& c);
 
 }  // namespace msm2::wallrun

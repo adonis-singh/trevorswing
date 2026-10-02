@@ -232,6 +232,22 @@ skips the gates. Returns 0 at once on tm +0x7c0 bit 22, and from a crawl while +
    wingsuit while +0x7d4 < 0.04), +0x68 !bit 4, +0x69 bit 5, +0x6b bit 11, +0x6c bit 9, +0x6d bit 8, +0x70 bit
    15; on success HeroButtonCache_Consume([tm+0x60], 0xd69724b0, 0, 0, 0) unless bit 14 or [tm+0x50]+0xe38.
 
+## ValidateWallRunPositionForSwing 0x113e080(tm, &P, &N, &v) (ported, port/wallrun/entry.cpp)
+
+TransitionWallRun's swing gate (bit 8, th > 0.9). Returns 1 unless the current state (0x29bd7b0 of
+[0x36742d0([tm+0x50]) +0x1c]) IsA HeroStateSwing (0xb24b850). With A = its Swing_WorldAttachA 0x1339490:
+1. rope = |A - (tm+0x710 + (0, 0.5, 0))|, wall = |A - (P + N)| (both scaled by the max component; wall 0 when
+   that is 0), h = (v.x, 0, v.z) normalized when its max component is > 0. turn = clamp(AngleBetween(h, -N) *
+   2.291831 - 0.79999995, 0, 1) * 25 (0 below 20 degrees, 25 from 45). Returns 0 unless turn + 20 (+ rope when
+   the anchor is not at the chest) >= wall, NaN included. With P from the attach test (3 m) this only fails for
+   anchors far behind the hero.
+2. Returns 1 without a LedgePathHunter [[tm+0x658]+0x270]. Query (0xfa29b0, BasisFromDirectionPos(the hero
+   projected on the wall plane + N, -N, up), include |= 1, maxAhead 2, maxBehind 1.5, maxLateral 0.5, maxDy 3.5,
+   align 0.7/0.7, keepT) on list 1; none: 1. From its LedgeRef (point p, side s), a 0.25 m sweep (query 0xf
+   without the actor) from p + (0, 1, 0) + s to p + (0, 1, 0) - 8 s: 1 when it hits with (hit - p) . s >= -3,
+   else 0. So from a swing, no wall run up into a ledge within 3.5 m whose top is open for 3 m behind the edge
+   (wallrun_host: a 7 m roof edge declines it, a wall 2 m behind the edge lets it start).
+
 ## Lane jumps vf23 0x1414990 / vf24 0x1414cb0 (ported, port/wallrun/lane.cpp)
 
 HeroStateWallRunBaseLocal slots +0xb8 / +0xc0, called from CheckTransitions with (&stick_dir +0x3f8, &point
