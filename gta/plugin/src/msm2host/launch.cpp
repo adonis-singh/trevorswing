@@ -24,6 +24,7 @@
 #include "perch.h"
 #include "perks.h"
 #include "ported.h"
+#include "swing_anim_graph.h"
 
 namespace msm2host {
 
@@ -776,15 +777,12 @@ struct HostLaunch::Impl {
             *time = e->time;
             return true;
         }
-        // StartWebLineEvent (ctor 0x20defa0, defaults vf10 0x20f51e0): +0x138 HandType, enum 0x1d9b2bb0 whose
-        // value is the index of its name hash (table 0x9c7b250), 0 by default; +0x164 is the asset id inside
-        // RopeConfig (+0x158 asset ref, zeroed by default). The graph data keeps the crc32_name of a RopeConfig
-        // path; kRopes maps the three paths of Peter's and Miles' StartWebLineEvents to their asset ids
-        // (msm2lib crc64_path, all three in the game's TOC).
+        // StartWebLineEvent (ctor 0x20defa0, defaults vf10 0x20f51e0): +0x138 HandType (WebLineHandOf); +0x164 is
+        // the asset id inside RopeConfig (+0x158 asset ref, zeroed by default). The graph data keeps the crc32_name
+        // of a RopeConfig path; kRopes maps the three paths of Peter's and Miles' StartWebLineEvents to their asset
+        // ids (msm2lib crc64_path, all three in the game's TOC).
         L::ZipEventPayload ZipPayload() override {
-            static constexpr uint32_t kHandType = 0xe20806ea, kRopeConfig = 0x5ee054a4;
-            static constexpr uint32_t kHandNames[] = {0x5a5b5a9f, 0xcd169386, 0xeb643a7d, 0x3a04c160,
-                                                      0x1dc10b11, 0x86c1a209, 0xe7ce3672, 0x7cce9f6a};
+            static constexpr uint32_t kRopeConfig = 0x5ee054a4;
             static constexpr std::pair<uint32_t, uint64_t> kRopes[] = {
                 {0xef706c62, 0x886d55d0161a3ea6},  // configs/other/RopeConfig_PerchToPerch.config
                 {0x19805fa9, 0x968ecc6ee4fc486b},  // configs/other/ropeconfig_zip_fastfade.config
@@ -796,11 +794,7 @@ struct HostLaunch::Impl {
                 if (it == std::end(kRopes)) throw std::logic_error("HostLaunch: StartWebLineEvent RopeConfig path not in kRopes");
                 std::memcpy(r.Data, &it->second, sizeof r.Data);
             }
-            if (const uint32_t* h = last->Field(kHandType)) {
-                const auto it = std::find(std::begin(kHandNames), std::end(kHandNames), *h);
-                if (it == std::end(kHandNames)) throw std::logic_error("HostLaunch: StartWebLineEvent HandType not in enum 0x1d9b2bb0");
-                r.Mode = uint8_t(it - std::begin(kHandNames));
-            }
+            r.Mode = WebLineHandOf(*last);
             return r;
         }
         // Payload 0x23cb450 zeroes +0x138..+0x14f; no 0x9716c2cb event in the hero's data sets a member.
