@@ -63,7 +63,7 @@ void HostMover::moveBox(const Vec3& to) {
 void HostMover::place(const Vec3& pos) {
     mv::MoverStandard& m = *mover;
     moveBox(pos);
-    m.position = m.fixedGround = m.target = m.smoothTarget = pos;
+    m.position = m.queued = m.target = m.smoothTarget = pos;
 }
 
 void HostMover::step(const Vec3& move, float dt) {
@@ -79,7 +79,7 @@ void HostMover::queue(const Vec3& move, float dt) {
     m.move = move;
     m.moveTime = dt;
     m.target = ActorPosition();
-    m.fixedGround = {m.target.x - m.groundOffset.x - m.groundLift.x, m.target.y - m.groundOffset.y - m.groundLift.y,
+    m.queued = {m.target.x - m.groundOffset.x - m.groundLift.x, m.target.y - m.groundOffset.y - m.groundLift.y,
                      m.target.z - m.groundOffset.z - m.groundLift.z};
 }
 
@@ -91,9 +91,9 @@ void HostMover::job() {
     mv::GroundCollect(proc, *this);
     m.flags &= ~0x80u;
     m.active = 0;
-    const Vec3 base = {m.groundOffset.x + m.groundLift.x + m.fixedGround.x,
-                       m.groundOffset.y + m.groundLift.y + m.fixedGround.y,
-                       m.groundOffset.z + m.groundLift.z + m.fixedGround.z};
+    const Vec3 base = {m.groundOffset.x + m.groundLift.x + m.queued.x,
+                       m.groundOffset.y + m.groundLift.y + m.queued.y,
+                       m.groundOffset.z + m.groundLift.z + m.queued.z};
     m.targetDelta = {m.target.x - base.x, m.target.y - base.y, m.target.z - base.z};
     mv::GroundState(m, *this);
     const Vec3 placed = mv::Placement(m);

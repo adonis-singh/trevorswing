@@ -1,9 +1,10 @@
 # Hero mover: MoverStandard and its ground processors
 
-Owner: perch-issue. Ground probe (issue, aim, collect), movement mode, ground state, move end and publish ported
-(port/mover); the move vf24 0x350f4c0 and the proxy 0x3515440 are not. Host: gta/plugin/src/msm2host/mover.{h,cpp}
-HostMover runs the frame below over World::ray/sweep with the host's motion in place of vf24; tests/host/mover_host.cpp
-checks it on the recorded landing dumps; `ported.cpp` moverFrame() runs it. During the crawl HostWallCrawl's crawlMove
+Owner: perch-issue. Ground probe (issue, aim, collect), movement mode, ground state, placement, move end and publish
+ported (port/mover); the orientation vf24 0x350f4c0 and the mover's own gravity vf22 0x350f230 are not. Host:
+gta/plugin/src/msm2host/mover.{h,cpp} HostMover runs the frame below over World::ray/sweep, with the host states'
+motion (gravity included) as the queued position; tests/host/mover_host.cpp checks it on the recorded landing dumps;
+`ported.cpp` moverFrame() runs it and the traversal takes the placed position. During the crawl HostWallCrawl's crawlMove
 (displacement, RotToward to the surface normal, feet on a ray hit) stands in.
 
 ## Classes
@@ -44,7 +45,10 @@ motion.
 - Platform: with the 0xc22b980 component, 0x3521bc0(component, &rot, &target +0x2ac, &delta, +0x77c bit 25, &out,
   +0x1ac); +0x600 = component +0xb8 (12 bytes); the delta (+0x11c..+0x124 minus +0x110..+0x118) is rotated by it and
   written back.
-- +0x3b8/+0x3bc/+0x3c0 = target +0x2ac - (+0x128 + +0x134 + +0x11c) per axis.
+- +0x3b8/+0x3bc/+0x3c0 = target +0x2ac - (+0x128 + +0x134 + +0x11c) per axis. +0x11c is the queued position: the
+  teleport 0x35130e0 sets it with +0x110, +0x2ac and +0x6a0; vf22 0x350f230 adds the vertical speed +0x718 (gravity
+  +0x61c, floor +0x620) times dt along +0x600 (mode 1: along the ground plane) unless +0x77c & 0x30; vf27 0x3510e30
+  adds the +0x740 rider's motion.
 - vf26 0x350ff60, 0x3515440, vf24 0x350f4c0, vf23 0x350f490, 0x3513d10; then with the 0xc22b770 component
   0x3518880(component, +0x400); +0x77c &= ~3; +0x745 = 0.
 
@@ -150,6 +154,19 @@ dt = 0x29ba820(). mode = vf18 (+0x90) 0x350ec00: 0 standing, 1 unstandable conta
   +0x6ac, +0x6ac = +0x6a0.
 
 Ported: port/mover/standard.cpp GroundState; tests/mover/mover_oracle.cpp.
+
+## Placement: 0x3515440 (apply move, after vf26)
+
+The actor position P of the frame, written by 0x2cf6a30 (entity +0x30, [[m +0x10]]):
+- P = smoothed target +0x6a0 when vf19 0x350f070 (+0x716 != 2 and no +0x77c 0xc0).
+- Else with +0x77c bit 17: the ground point +0x1b4 when +0x24c and (ground point - target) . refUp +0x60c > 0.
+- Else with bit 28 (Jump/Fall batch A 0x12df410 sets it while not rising): the ground point when +0x24c, up . +0x110
+  > up . ground point - 1e-4 and !(up . target >= up . ground point), up = +0x104: the frame crossed the ground.
+- Else the target +0x2ac.
+- Then the +0x774 component (vf11 with position + ground offset) and the +0x634 component (vf10 maps P); both handles
+  are 0 in every hero dump of the test set (falls_landings, zip_wall, air_tricks: 2667 frames).
+
+Ported: port/mover/standard.cpp Placement (the handles abort); tests/mover/mover_oracle.cpp.
 
 ## Move end: vf23 0x350f490
 

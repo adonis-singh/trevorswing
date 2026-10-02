@@ -179,7 +179,7 @@ void GroundState(MoverStandard& m, MoverWorld& w) {
   const sf avg = (sf(m.heights[1]) + m.heights[0]) * sf(0.5f);
   if (!(fabs_bits(avg) >= kTiny)) m.settleRate = 0.25f;
 
-  const Vec3 &p = m.position, &f = m.fixedGround;
+  const Vec3 &p = m.position, &f = m.queued;
   const sf ex = sf(p.x) - f.x, ey = sf(p.y) - f.y, ez = sf(p.z) - f.z;
   const sf em = fmax_sse(fmax_sse(fabs_bits(ez), fabs_bits(ey)), fabs_bits(ex));
   const sf ek = kOne / em;

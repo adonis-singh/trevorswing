@@ -342,7 +342,7 @@ void GroundCollect(GroundProc& p, MoverWorld& w) {
   }
   if (!found) RecordClear(rec);
   if (m.flags & 4) {
-    rec.point = rec.hit = m.fixedGround;
+    rec.point = rec.hit = m.queued;
     Vec3 row;
     float scale;
     if (w.ActorBody(&row, &scale)) {

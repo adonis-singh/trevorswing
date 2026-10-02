@@ -81,7 +81,8 @@ struct MoverStandard {
   uint8_t padBA[0x4a];
   Vec3 up;              // +0x104
   Vec3 position;        // +0x110
-  Vec3 fixedGround;     // +0x11c ground point with flag 4
+  Vec3 queued;          // +0x11c queued position: the states' moves, gravity (vf22) and rider motion (vf27) add to
+                        // it; with +0x154 flag 4 the ground record takes it as its point
   Vec3 groundOffset;    // +0x128 added to the ground point (vf17)
   Vec3 groundLift;      // +0x134 its up part is added to the ground point (vf17)
   Vec3 snapDelta;       // +0x140 published as the actor delta with flag 0x20000000 when within 0.002 of it

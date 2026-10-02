@@ -1,7 +1,8 @@
 // Oracle test of port/mover: runs the original MoveProcessorGroundStandard probe issue vf10 0x3529830, aim vf13
 // 0x35296e0 and collect vf11 0x352a330 (vf10, vf16 0x3528cf0 and vf17 0x3528f10 through the processor's vtable), and
-// the MoverStandard movement mode vf18 0x350ec00, ground state vf26 0x350ff60 (vf18 through the mover's vtable), move
-// end vf23 0x350f490 and publish 0x3513d10 from Spider-Man2.exe (mapped at 0x140000000), with 0x352b260,
+// the MoverStandard movement mode vf18 0x350ec00, ground state vf26 0x350ff60 (vf18 through the mover's vtable),
+// placement 0x3515440 (vf19 0x350f070 through it; the actor position it sets is logged), move end vf23 0x350f490 and
+// publish 0x3513d10 from Spider-Man2.exe (mapped at 0x140000000), with 0x352b260,
 // RotateAxisAngle 0x3129160, AngleBetween 0x31272c0, Normalize 0x38a3d0, MoveTowards 0x3113c10, the record clear
 // 0x350a890 and ucrtbase cosf/powf real and every engine call patched to a recorder answering from the step's
 // answers; the port answers from the same answers. Each case runs a random sequence of these steps on one processor
