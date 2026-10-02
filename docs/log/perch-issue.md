@@ -564,3 +564,15 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - Checks: bones.csv from air.pad at 145.888,-1208.345,33.244 h1.7 identical to the previous build on gta, fall,
   wall_run and jump frames (1e-4, print rounding); sheet data/scratch/perch-issue/crawl_drawn.jpg: Trevor on the
   wall, back to the camera, climbing, frames 24-44. Plugin still sets heading only (gta-host).
+
+## 10-02 10:45 crawl mover in the test set (row 121, before hosting it)
+
+- wc_move_m (Move batch A, wallcrawl.spec) dumps the hero MoverStandard (0x620) and the actor matrix every crawl
+  Move frame: falls_landings 254 frames (the hook is defined twice in the file; read both ids). Tools:
+  data/scratch/perch-issue/dumpcalls.c (frame, size, bytes of one dump label), hookcount.c.
+- On these walls +0x104 up = +0x60c refUp = +0x600 normal. The actor position equals the target +0x2ac (median 0,
+  90 % 1.1 cm) and moves by the Move driver's displacement of the same frame (median 0, 90 % 1.7 cm), as the host's
+  crawlMove does; mover +0x110 trails the actor by one frame (the body processor's async cast).
+- The crawl Move's displacement reaches the mover through the processor's message handler: vf15 0x13e8ff0 first
+  calls 0x3674ba0, which reads 0xcb86ef8f (disp) and 0xb37847ee (facing) and calls MoverStandard_Move(mover, disp,
+  facing, 1, 0) (0x35144f0 with facing only, 0x3514aa0 with neither). 0x13e9680 only declares the message fields.
