@@ -7,7 +7,8 @@ using System.Xml;
 using CodeWalker.GameFiles;
 
 // Timecycle and weather data. Paths follow the game's "common:" resolution: update.rpf overrides common.rpf.
-// Parsed tables: time samples, per-weather keyframes [region][var][sample], timecycle modifiers, visualsettings.dat.
+// Parsed tables: time samples, per-weather keyframes [region][var][sample], timecycle modifiers, visualsettings.dat,
+// the lens artefacts (lensartefacts.ymt).
 // weather.xml and time.xml are also kept losslessly as flattened (path, text) pairs ("xmlkv") for later systems.
 // The game's own variable table ("tcvartable": code index order, default, modifier blend type) is read from a runtime
 // dump of GTA5_Enhanced.exe 1.0.1158.13, whose on-disk image is encrypted (docs/engine/LIGHTING_CONSTANTS.md).
@@ -15,6 +16,7 @@ sealed class TimecycleImport
 {
     const ulong ImageBase = 0x140000000;
     const uint VarTableRva = 0x293E7A0, VarCount = 0x1AD;
+    const string LensPath = "x64a.rpf\\data\\effects\\lensartefacts.ymt";
     readonly CacheFile f;
     readonly string exeDump;
     public TimecycleImport(string path, string exeDump) { f = new CacheFile(path); this.exeDump = exeDump; }
@@ -204,7 +206,28 @@ sealed class TimecycleImport
             foreach (var x in nums) { vv.F(x); vv.End(); }
         }
         rep.Count("timecycle", "visualsettings", vis.Count);
-        rep.Set("timecycle_sources", new Dictionary<string, object> { ["time"] = timePath, ["weather"] = weatherPath, ["visualsettings"] = visPath, ["mods"] = modFiles });
+
+        // lensartefacts.ymt (platform:/data/effects), big-endian PSO: PMAP lists the blocks, the root block holds the
+        // artefact array (pointer +0x08: block id low 12 bits, offset above; count u16 at +0x10), 0x40 bytes each.
+        // Field offsets from the live LensArtefactsParams of each ghost (gta_postfx_peek.py --lens, 10-02).
+        var lens = Program.Rpf.GetFileData(LensPath);
+        uint Be(int o) => (uint)(lens[o] << 24 | lens[o + 1] << 16 | lens[o + 2] << 8 | lens[o + 3]);
+        float Bf(int o) => BitConverter.Int32BitsToSingle((int)Be(o));
+        int pmap = (int)Be(4);
+        if (Be(0) != 0x5053494E || Be(pmap) != 0x504D4150) throw new Exception(LensPath + ": not a PSIN/PMAP file");
+        int Block(uint id) => (int)Be(pmap + 16 + 16 * ((int)id - 1) + 4);
+        int root = Block(Be(pmap + 8));
+        uint ptr = Be(root + 8);
+        int rec = Block(ptr & 0xFFF) + (int)(ptr >> 12), count = lens[root + 0x10] << 8 | lens[root + 0x11];
+        var la = f.Add("lensartefacts", 48);
+        for (int i = 0; i < count; i++, rec += 0x40)
+        {
+            la.U(Be(rec + 0x0C)); la.F(Bf(rec + 0x10)); la.F(Bf(rec + 0x14)); la.F(Bf(rec + 0x18)); la.F(Bf(rec + 0x1C));
+            la.U(Be(rec + 0x20)); la.F(Bf(rec + 0x24)); la.U(Be(rec + 0x28)); la.F(Bf(rec + 0x2C)); la.F(Bf(rec + 0x30));
+            la.U(Be(rec + 0x34)); la.U(lens[rec + 0x38]); la.End();
+        }
+        rep.Count("timecycle", "lensartefacts", count);
+        rep.Set("timecycle_sources", new Dictionary<string, object> { ["time"] = timePath, ["weather"] = weatherPath, ["visualsettings"] = visPath, ["lensartefacts"] = LensPath, ["mods"] = modFiles });
         f.Finish();
     }
 }

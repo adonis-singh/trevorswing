@@ -522,6 +522,12 @@ LightingConstants lightingConstants(const Timecycle& tc, const TimecycleFrame& f
     L.gDynamicBakesAndWetness = {0.0f, 0.0f, std::clamp(c.wetness, 0.0f, 1.0f), 0.0f};
     // fn_2e06b0 copies timecycle vars 197..200 (frame 0x14481bff4) to the postfx block +0x3c0, uploaded as DistortionParams.
     L.DistortionParams = {k("lens_dist_coeff"), k("lens_dist_cube_coeff"), k("chrom_aberration_coeff"), k("chrom_aberration_coeff2")};
+    // fn_2ebd10 @0x2f396f: (exposure min, 1 / (|max - min| + 1e-6), postfx block +0x3f4, +0x3f8); fn_2e06b0 @0x2e2821
+    // fills +0x3f0..+0x3f8 from vars 201..203 (frame 0x14481c004). Params2.w = +0x3f0.
+    float emin = k("postfx_exposure_min"), emax = k("postfx_exposure_max");
+    L.LensArtefactsParams0 = {emin, 1.0f / (std::fabs(emax - emin) + 1e-6f), k("lens_artefacts_min_exp_intensity"),
+                              k("lens_artefacts_max_exp_intensity")};
+    L.LensArtefactsParams2 = {0.0f, 0.0f, 0.0f, k("lens_artefacts_intensity")};
     // fn_2e7100 uploads globalFogRayParam = (postfx block +8, 0, +4, 0); +8 is fogray_intensity (live 0.914 at 08:00,
     // 0.948 at 13:00), +4 read 1. globalFogRayFadeParam = (+0x14, 1 / (+0x18 - +0x14), 1/300, -8/3): +0x14 and +0x18
     // are not traced; the values are the live ones, the same in every peeked shot (gta_postfx_peek recordings 10-02).

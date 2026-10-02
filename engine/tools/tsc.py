@@ -49,6 +49,8 @@ DTYPES = {
     "mods": [("name", u4), ("hash", u4), ("numMods", u4), ("userFlags", u4), ("valueStart", u4), ("valueCount", u4)],
     "modvalues": [("var", u4), ("v1", f4), ("v2", f4)],
     "visual": [("key", u4), ("valueStart", u4), ("valueCount", u4)], "visualvalues": [("v", f4)],
+    "lensartefacts": [("buffer", u4), ("scale", f4, 2), ("offset", f4, 2), ("argb", u4), ("intensity", f4), ("fadeAxis", u4),
+                      ("fadeStart", f4), ("fadeEnd", f4), ("streak", u4), ("enabled", u4)],
     "xmlkv": [("key", u4), ("value", u4)],
     "skyverts": [("pos", f4, 3), ("uv0", f4, 2), ("uv1", f4, 2)], "skyindices": [("i", u4)],
 }

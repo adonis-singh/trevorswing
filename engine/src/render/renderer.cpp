@@ -261,6 +261,7 @@ struct Globals {
     Vec4f DesaturateGamma;
     Vec4f BloomParams;
     Vec4f DistortionParams;
+    Vec4f LensArtefactsParams0, LensArtefactsParams2;
     Vec4f globalFogRayParam, globalFogRayFadeParam;
     Vec4f ExposureParams0, ExposureParams1, ExposureParams2, ExposureParams3;
     float shadowMat[4][16];
@@ -329,13 +330,19 @@ struct Target {
 // engine/shaders/bloom.frag push constants (offset 16)
 struct BloomPush {
     float texel[2], weight, pad;
-    uint32_t src, mode, pad2[2];
+    uint32_t src, mode, taps, pad2;
+    Vec4f a, b, c;
 };
 
-// Bloom chain targets, by output resolution (fn_2c9530): the bloom buffer and level 0 at 1/2, levels 1..3 at 1/4,
-// 1/8, 1/16; each level has a blur temporary of the same size.
-constexpr uint32_t kBloomTargets = 9;
-enum BloomTarget : uint32_t { kBloomBuffer, kBloomL0, kBloomT0, kBloomL1, kBloomT1, kBloomL2, kBloomT2, kBloomL3, kBloomT3 };
+// Bloom chain targets (fn_2c9530): the bloom buffer and level 0 at 1/2, levels 1..3 at 1/4, 1/8, 1/16, each level with
+// a blur temporary of the same size. Lens artefacts (fn_309940): the lens target 0x2ed3170 and the streak ghost's target
+// 0x2ed3100 at 1/2, the streak levels 0x2ed30d8 / e0 / e8 at 1/4, 1/8, 1/16.
+constexpr uint32_t kBloomTargets = 14;
+enum BloomTarget : uint32_t {
+    kBloomBuffer, kBloomL0, kBloomT0, kBloomL1, kBloomT1, kBloomL2, kBloomT2, kBloomL3, kBloomT3,
+    kLens, kLensGhost, kStreak1, kStreak2, kStreak3
+};
+constexpr uint32_t kBloomShift[kBloomTargets] = {1, 1, 1, 2, 2, 3, 3, 4, 4, 1, 1, 2, 3, 4};
 
 }  // namespace
 
@@ -387,7 +394,7 @@ struct Renderer::Impl {
     VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pDecalEmissive = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE, pFogRays = VK_NULL_HANDLE,
                pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE,
                pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE, pCorona = VK_NULL_HANDLE, pPerlin = VK_NULL_HANDLE, pBloom = VK_NULL_HANDLE,
-               pHat = VK_NULL_HANDLE, pSkyDisc = VK_NULL_HANDLE, pGbufferTwoSided = VK_NULL_HANDLE,
+               pLensAdd = VK_NULL_HANDLE, pHat = VK_NULL_HANDLE, pSkyDisc = VK_NULL_HANDLE, pGbufferTwoSided = VK_NULL_HANDLE,
                pBillboard = VK_NULL_HANDLE, pBillboardShadow = VK_NULL_HANDLE, pSsdoDownscale = VK_NULL_HANDLE, pSsdo = VK_NULL_HANDLE,
                pSsdoUpscale = VK_NULL_HANDLE, pTaa = VK_NULL_HANDLE, pTaaResolve = VK_NULL_HANDLE, pSkyCube = VK_NULL_HANDLE,
                pReflectionParab = VK_NULL_HANDLE, pReflectionBlur = VK_NULL_HANDLE, pReflectionGbuffer = VK_NULL_HANDLE,
@@ -485,7 +492,7 @@ struct Renderer::Impl {
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
         for (VkPipeline p : {pGbuffer, pDecal, pDecalEmissive, pLighting, pSky, pFog, pFogRays, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pCorona, pPerlin,
-                             pBloom, pHat, pSkyDisc, pGbufferTwoSided, pBillboard, pBillboardShadow, pSsdoDownscale, pSsdo, pSsdoUpscale,
+                             pBloom, pLensAdd, pHat, pSkyDisc, pGbufferTwoSided, pBillboard, pBillboardShadow, pSsdoDownscale, pSsdo, pSsdoUpscale,
                              pTaa, pTaaResolve, pSkyCube, pReflectionParab, pReflectionBlur, pReflectionGbuffer, pReflectionGbufferTwoSided,
                              pReflectionLight, pReflectionCorona})
             vkDestroyPipeline(ctx.dev, p, nullptr);
@@ -974,6 +981,9 @@ struct Renderer::Impl {
         pTonemap = graphics({kFullscreenVert, kTonemapFrag, sizeof(kFullscreenVert), sizeof(kTonemapFrag), false, false, false, false, {kLdr}, {opaque}});
         // blending off for every bloom pass, PS_BloomComposite included (fn_2c3870 binds 0x2884dbe; postfx pass blend 0)
         pBloom = graphics({kFullscreenVert, kBloomFrag, sizeof(kFullscreenVert), sizeof(kBloomFrag), false, false, false, false, {kHdr}, {opaque}});
+        // the ghosts and the streak composites add into their targets (fn_2972b0 binds the lens blend state for the
+        // ghost and its streak chain; inferred additive: seven ghosts share the lens target)
+        pLensAdd = graphics({kFullscreenVert, kBloomFrag, sizeof(kFullscreenVert), sizeof(kBloomFrag), false, false, false, false, {kHdr}, {add}});
 
         auto compute = [&](const uint32_t* code, size_t bytes) {
             VkShaderModule cs = ctx.shader(code, bytes);
@@ -1052,6 +1062,7 @@ struct Renderer::Impl {
         g.VignettingParams = L.VignettingParams, g.VignettingColor = L.VignettingColor;
         g.ColorCorrectHighLum = L.ColorCorrectHighLum, g.ColorShiftLowLum = L.ColorShiftLowLum, g.DesaturateGamma = L.DesaturateGamma;
         g.BloomParams = L.BloomParams, g.DistortionParams = L.DistortionParams;
+        g.LensArtefactsParams0 = L.LensArtefactsParams0, g.LensArtefactsParams2 = L.LensArtefactsParams2;
         g.globalFogRayParam = L.globalFogRayParam, g.globalFogRayFadeParam = L.globalFogRayFadeParam;
         g.ExposureParams0 = L.ExposureParams0, g.ExposureParams1 = L.ExposureParams1, g.ExposureParams2 = L.ExposureParams2, g.ExposureParams3 = L.ExposureParams3;
         g.azimuthEastColor = L.azimuthEastColor, g.azimuthWestColor = L.azimuthWestColor, g.azimuthTransitionColor = L.azimuthTransitionColor;
@@ -1650,8 +1661,7 @@ struct Renderer::Impl {
         VkExtent2D bloomSize[kBloomTargets];
         VkDescriptorImageInfo bi[kBloomTargets];
         for (uint32_t i = 0; i < kBloomTargets; i++) {
-            uint32_t shift = i < kBloomL1 ? 1 : (i + 1) / 2;
-            bloomSize[i] = {static_cast<uint32_t>(cam.width) >> shift, static_cast<uint32_t>(cam.height) >> shift};
+            bloomSize[i] = {static_cast<uint32_t>(cam.width) >> kBloomShift[i], static_cast<uint32_t>(cam.height) >> kBloomShift[i]};
             bloom[i].img = ctx.image(kHdr, bloomSize[i].width, bloomSize[i].height, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
             bi[i] = {VK_NULL_HANDLE, bloom[i].img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         }
@@ -2084,10 +2094,10 @@ struct Renderer::Impl {
         layoutTo(cb, hdr, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, COMPUTE | FRAG, SAMPLED);
 
         // bloom: bright pass, four blurred levels, each composite overwriting the next larger level (fn_2e99f0, fn_2d5d70)
-        auto bloomPass = [&](uint32_t dst, uint32_t src, uint32_t mode, float weight) {
+        auto beginPost = [&](uint32_t dst, VkAttachmentLoadOp load) {
             Target& t = bloom[dst];
             layoutTo(cb, t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, FRAG | COLOR_OUT, COLOR_W, COLOR_OUT, COLOR_W);
-            VkRenderingAttachmentInfo ba = attach(t, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+            VkRenderingAttachmentInfo ba = attach(t, load);
             VkRenderingInfo bri{VK_STRUCTURE_TYPE_RENDERING_INFO};
             bri.renderArea = {{0, 0}, bloomSize[dst]};
             bri.layerCount = 1;
@@ -2097,12 +2107,23 @@ struct Renderer::Impl {
             vkCmdSetViewport(cb, 0, 1, &bvp);
             vkCmdSetScissor(cb, 0, 1, &bri.renderArea);
             vkCmdBeginRendering(cb, &bri);
-            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pBloom);
-            BloomPush bp{{1.0f / cam.width, 1.0f / cam.height}, weight, 0.0f, src, mode, {0, 0}};
+        };
+        auto endPost = [&](uint32_t dst) {
+            vkCmdEndRendering(cb);
+            layoutTo(cb, bloom[dst], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
+        };
+        auto postPass = [&](uint32_t dst, BloomPush bp, VkPipeline pipe, VkAttachmentLoadOp load) {
+            beginPost(dst, load);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+            bp.texel[0] = 1.0f / cam.width, bp.texel[1] = 1.0f / cam.height;
             vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 16, sizeof(bp), &bp);
             vkCmdDraw(cb, 3, 1, 0, 0);
-            vkCmdEndRendering(cb);
-            layoutTo(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
+            endPost(dst);
+        };
+        auto bloomPass = [&](uint32_t dst, uint32_t src, uint32_t mode, float weight) {
+            BloomPush bp{};
+            bp.weight = weight, bp.src = src, bp.mode = mode;
+            postPass(dst, bp, pBloom, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
         };
         auto blur = [&](uint32_t level, uint32_t n) {
             for (uint32_t i = 0; i < n; i++) bloomPass(level + 1, level, 2, 0.0f), bloomPass(level, level + 1, 3, 0.0f);
@@ -2121,6 +2142,45 @@ struct Renderer::Impl {
         bloomPass(kBloomL0, kBloomL1, 4, timecycle.visual("bloom.blurblendmult.small"));
         blur(kBloomL0, 1);
         bloomPass(kBloomBuffer, kBloomL0, 4, timecycle.visual("bloom.blurblendmult.small"));
+
+        // lens artefacts (fn_296960): each enabled ghost of lensartefacts.ymt adds into the cleared lens target, except a
+        // streak ghost, which goes to its own target; per direction fn_29a660 blurs that down to 1/16 (Low 4, Med 16,
+        // High 96 taps, each pass reading the previous) and adds each level into the next larger one, the last into the
+        // lens target. Not ported (fatal): the paired PS_LensArtefactsCombined path (off in the live frame), streaks
+        // from bloom levels 1..3, diagonal streaks, fade axis enums above 1.
+        constexpr uint32_t kGhostSource[4] = {kBloomBuffer, kBloomL1, kBloomL2, kBloomL3};  // fn_2c9530 @0x2ca42e
+        constexpr uint32_t kStreakTaps[3] = {4, 16, 96};
+        beginPost(kLens, VK_ATTACHMENT_LOAD_OP_CLEAR);
+        endPost(kLens);
+        for (const fmt::LensArtefact& g : timecycle.lensArtefacts()) {
+            if (!g.enabled) continue;
+            if (g.buffer > 3 || g.fadeAxis > 1) fatal("lens artefact source level or fade axis not ported");
+            BloomPush bp{};
+            bp.src = kGhostSource[g.buffer], bp.mode = 5;
+            bp.a = {g.scale[0], g.scale[1], g.offset[0], g.offset[1]};
+            bp.b = {g.intensity, static_cast<float>(g.fadeAxis), g.fadeStart, g.fadeEnd};
+            bp.c = {((g.argb >> 16) & 0xff) / 255.0f, ((g.argb >> 8) & 0xff) / 255.0f, (g.argb & 0xff) / 255.0f, 1.0f};
+            if (g.streak == 4) {
+                postPass(kLens, bp, pLensAdd, VK_ATTACHMENT_LOAD_OP_LOAD);
+                continue;
+            }
+            if (g.buffer != 0 || g.streak > 1) fatal("lens streak from a smaller bloom level or diagonal not ported");
+            postPass(kLensGhost, bp, pBloom, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+            for (float s : {-1.0f, 1.0f}) {  // fn_298b90: (-1, 0) and (1, 0), or (0, -1) and (0, 1)
+                BloomPush sp{};
+                sp.mode = 6, sp.b = bp.b, sp.c = bp.c;
+                sp.a = g.streak == 0 ? Vec4f{s, 0.0f, 0.0f, 0.0f} : Vec4f{0.0f, s, 0.0f, 0.0f};
+                for (uint32_t l = 0; l < 3; l++) {
+                    sp.src = l == 0 ? kLensGhost : kStreak1 + l - 1, sp.taps = kStreakTaps[l];
+                    postPass(kStreak1 + l, sp, pBloom, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+                }
+                for (uint32_t l = 3; l-- > 0;) {
+                    BloomPush cp{};
+                    cp.weight = 1.0f, cp.src = kStreak1 + l, cp.mode = 4;
+                    postPass(l == 0 ? kLens : kStreak1 + l - 1, cp, pLensAdd, VK_ATTACHMENT_LOAD_OP_LOAD);
+                }
+            }
+        }
         vkCmdSetViewport(cb, 0, 1, &vpt);
         vkCmdSetScissor(cb, 0, 1, &sc);
 

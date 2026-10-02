@@ -386,7 +386,21 @@ struct TcMod { uint32_t name, hash, numMods, userFlags, valueStart, valueCount; 
 struct TcModValue { uint32_t var; float v1, v2; };
 struct TcVisual { uint32_t key; uint32_t valueStart, valueCount; };  // visualsettings.dat, floats in "visualvalues"
 struct TcVarDef { uint32_t name; float defaultValue; uint32_t blend; };  // game variable table, code index order
+// lensartefacts.ymt: a ghost samples bloom level `buffer` (0 the bloom buffer, 1..3 levels 1..3) at
+// (1 - offset) + (uv - offset) * scale; `fadeAxis` 0 fades along x, 1 along y; `streak` 4 draws the ghost into the lens
+// target, 0..3 into its own target and blurs it into the lens target as a light streak (0 horizontal, 1 vertical, 2, 3
+// diagonals).
+struct LensArtefact {
+    uint32_t buffer;
+    float scale[2], offset[2];
+    uint32_t argb;
+    float intensity;
+    uint32_t fadeAxis;
+    float fadeStart, fadeEnd;
+    uint32_t streak, enabled;
+};
 static_assert(sizeof(TcSample) == 16 && sizeof(TcWeather) == 24 && sizeof(TcField) == 8);
 static_assert(sizeof(TcMod) == 24 && sizeof(TcModValue) == 12 && sizeof(TcVisual) == 12 && sizeof(TcVarDef) == 12);
+static_assert(sizeof(LensArtefact) == 48);
 
 }  // namespace tse::fmt

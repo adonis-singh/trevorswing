@@ -61,6 +61,7 @@ public:
     const std::string& varName(uint32_t i) const { return names_[i]; }
     size_t varCount() const { return names_.size(); }
     const std::string& cloudSettings(std::string_view weather) const;  // weather.xml CloudSettingsName; fatal if unknown
+    std::span<const fmt::LensArtefact> lensArtefacts() const { return tc_.get<fmt::LensArtefact>("lensartefacts"); }
 
 private:
     struct TimePair {
@@ -112,6 +113,7 @@ struct LightingConstants {
     Vec4f DesaturateGamma;
     Vec4f BloomParams;
     Vec4f DistortionParams;
+    Vec4f LensArtefactsParams0, LensArtefactsParams2;  // the composite's lens artefact weight
     Vec4f globalFogRayParam, globalFogRayFadeParam;
     Vec4f ExposureParams0, ExposureParams1, ExposureParams2, ExposureParams3;
     Vec4f gAmbientOcclusionEffect;

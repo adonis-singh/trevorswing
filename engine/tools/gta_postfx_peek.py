@@ -3,7 +3,8 @@
 
 The post chain (fn_2ebd10 and the postfx helpers in 0x2c0000-0x310000) sets each effect variable by copying its value
 into the effect's per-context cbuffer memory with fn_2479f10(dst rcx, src rdx, size r8), and draws each pass with the
-full-screen quad fn_304240(effect, technique edx, pass r8d). The spec hooks both; the reader replays the copies in
+full-screen quad fn_304240(effect, technique edx, pass r8d). The lens artefacts (fn_296960, 0x296800-0x29b700) set
+theirs the same way but draw through the device; --lens prints those copies in call order. The spec hooks both; the reader replays the copies in
 call order and prints the cbuffer (field layout from the header of PS_CompositeMBHighDOFExtraFX, 09492) at every draw
 of postfx technique 1 pass 49 (09492 = 9443 + 49, docs/engine/LIGHTING_CONSTANTS.md). The cbuffer base is the
 destination of the DistortionParams copy (return 0x2f53f6) minus its offset 1104. Fields never copied in the recording
@@ -13,7 +14,8 @@ global variable setter fn_1c11170 where fn_426840 uploads the 16 vec4 gCSMShader
 uses them) and fn_3fd790 the lighting_globals ambients; the reader prints both per frame.
 
   gta_postfx_peek.py --out data/scratch/engine-render/postfx/peek.json [--shots persp_street_level:1300:EXTRASUNNY,...]
-  gta_postfx_peek.py --read <recording dir under data/recordings/gta>
+  gta_postfx_peek.py --read <recording dir under data/recordings/gta> [--passes 49,115] [--fields LensArtefacts,TexelSize] [--lens]
+(--passes: postfx technique 1 passes to print at, default the composite; --fields: name prefixes to print, default all)
 """
 import argparse
 import json
@@ -35,7 +37,7 @@ ANCHOR_RET, ANCHOR_OFFSET = 0x2f53f6, 1104
 CB_SIZE = 1520
 SPEC = """# written by engine/tools/gta_postfx_peek.py: postfx variable copies and full-screen quad draws
 hook pfx_set 2479f10
-  callers 2c0000-310000
+  callers 2c0000-310000 296800-29b700
   max_calls_per_frame 4096
   pre regs
   pre ret rsp 8
@@ -52,6 +54,7 @@ hook gvar_set 1c11170
   pre src rdx 0x100
 """
 CSM_RET = 0x426b31
+LENS_RETS = range(0x296800, 0x29b700)
 # fn_3fd790 uploads lighting_globals (gLightNaturalAmbient0/1, the artificial ambients, gDirectionalAmbientColour,
 # docs/engine/LIGHTING_CONSTANTS.md section 6) through the same setter: rdx source, r8 bytes, ecx variable handle
 LIGHTING_RETS = range(0x3fd790, 0x3fdc40)
@@ -103,7 +106,7 @@ def capture(shots, frames, out):
     send("freeze 0")
 
 
-def read(name):
+def read(name, passes, prefixes, lens):
     sys.path.insert(0, str(L.ROOT / "harness"))
     import recording as R
     rec = R.load(str(L.ROOT / "data/recordings/gta" / name), {"pfx_set", "quad", "gvar_set"})
@@ -121,6 +124,9 @@ def read(name):
             off, n = r["rcx"] - base, r["r8"] & 0xffffffff
             if 0 <= off < CB_SIZE:
                 cb[off:off + n] = src[:n]
+            if lens and LENS_RETS.start <= ret < LENS_RETS.stop:
+                name = next((f for f, o, k in layout if o <= off < o + k), "?")
+                print(f"frame {frame} lens ret {ret:#x} {name}@{off}", " ".join(f"{v:.7g}" for v in struct.unpack(f"<{n // 4}f", src[:n - n % 4])))
             continue
         if hook == "gvar_set":
             if ret == CSM_RET:
@@ -132,10 +138,12 @@ def read(name):
                 print(f"frame {frame} lighting_globals ret {ret:#x} var {r['rcx'] & 0xffffffff:#x}",
                       " ".join(f"{v:.7g}" for v in struct.unpack(f"<{n}f", src[:n * 4])))
             continue
-        if (r["rdx"] & 0xffffffff) != 1 or (r["r8"] & 0xffffffff) != COMPOSITE_PASS:
+        if (r["rdx"] & 0xffffffff) != 1 or (r["r8"] & 0xffffffff) not in passes:
             continue
-        print(f"frame {frame} composite draw ret {ret:#x}")
+        print(f"frame {frame} pass {r['r8'] & 0xffffffff} draw ret {ret:#x}")
         for field, off, n in layout:
+            if prefixes and not field.startswith(prefixes):
+                continue
             b = cb[off:off + n]
             if None in b:
                 print(f"  {field}@{off} None" if all(x is None for x in b) else f"  {field}@{off} partial")
@@ -153,9 +161,12 @@ def main():
                                        "persp_street_level:2300:EXTRASUNNY")
     ap.add_argument("--frames", type=int, default=3)
     ap.add_argument("--read")
+    ap.add_argument("--passes", default=str(COMPOSITE_PASS))
+    ap.add_argument("--fields", default="")
+    ap.add_argument("--lens", action="store_true")
     a = ap.parse_args()
     if a.read:
-        read(a.read)
+        read(a.read, {int(x) for x in a.passes.split(",")}, tuple(x for x in a.fields.split(",") if x), a.lens)
         return
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)

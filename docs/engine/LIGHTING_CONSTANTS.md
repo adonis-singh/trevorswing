@@ -322,8 +322,10 @@ high; 0x7f is taken to be a copy.
   src, dst, op, srcA, dstA, opA, write mask] in D3D11 enum values; 0 off, 1 ONE+ONE, 2 DEST_COLOR x src, 3 SRC_ALPHA /
   INV_SRC_ALPHA), samplers (u32 15, 36 bytes each), 4 x u32 not decoded, u32 pass count (157), then one 24-byte
   record per pass: [u8 VS, PS index into the effect's program lists][6 x 0][u8 rasterizer, depth, blend, ?][12 bytes
-  not decoded]. Technique t is record t (PS list position = program number - 9442). 0x62 PS_BloomComposite and 0x7f:
-  blend 0; 0x63 BloomComposite_SeeThrough, the lens artefacts and light streaks: blend 1; PS_Bloom_Min: blend 3.
+  not decoded]. Technique t is record t (PS list position = program number - 9442); records up to 112 hold PS
+  index t + 1, 113 reuses PS_DepthEffects, from 114 on record t holds index t (114 PS_LensDistortion, 115
+  PS_LensArtefacts, 116 PS_LensArtefactsCombined, 117-119 PS_LightStreaksBlurLow/Med/High). 0x62 PS_BloomComposite,
+  0x7f, 115, 118, 119: blend 0; 0x63 BloomComposite_SeeThrough, 116, 117: blend 1; PS_Bloom_Min: blend 3.
   PS_DepthEffects (fog) also carries blend 0 though it must blend, so 0 may mean "keep the code's state". The bloom
   chain's code state is blending off either way: fn_2d5d70 first calls fn_2c3870, which binds the blend state
   0x2884dbe (created in fn_2cf060 @0x2cf8cb: render target 0 enable 0) with blend factor 1 and sample mask -1, and
@@ -331,6 +333,25 @@ high; 0x7f is taken to be a copy.
 - **Composite** (PS_Composite 09453 with VS_PassthroughComposite 02784): `hdr * globalScalars3.w + bloom * 0.25 *
   BloomParams.y / exposure` (VS TEXCOORD.w = 1/exposure), before the vignette and the exposure multiply; when y < 0 it
   blends towards `globalScalars3.w * bloom` by |y| instead (airy only).
+- **Lens artefacts** (fn_296960, after the bloom chain; live constants from gta_postfx_peek.py --lens at three shots,
+  10-02): fn_309940 gives the lens object (global 0x2e9e9c8) its ghost sources +0xa0..+0xb8 = the bloom buffer
+  0x2ed3008 and levels 1..3 (fn_2c9530 @0x2ca42e), level targets +0xc0..+0xd8 (0x2ed3100.., 1/2..1/16), streak
+  targets +0xe0..+0xf8 (0x2ed30d0.., 1/2..1/16), the lens target +0x100 (0x2ed3170, 1/2) and its passes (+0x114 115,
+  +0x118 0x62, +0x11c 117 118 119 116; 120-122, the Half variants, when 0x2ed30c0 is set). fn_296960 clears the
+  lens target and calls fn_2972b0 per enabled ghost of lensartefacts.ymt (8 ghosts, imported into `lensartefacts`):
+  Params0 (scale, offset), Params1 (intensity, fade axis, fade start, end), Params2 (ARGB colour / 255), TexelSize of
+  the source; the target is the lens target when the ghost's streak field is 4, else its level target, after which
+  fn_298b90 picks the direction pair from the streak field (0 (-1, 0) / (1, 0), 1 vertical, 2, 3 diagonals) and
+  fn_29a660 runs per direction: LightStreaksColorShift0 = the ghost colour (fn_1ede470), LightStreaksBlurDir (dir, 4 /
+  32 / 64, 2), Params1 again; Low from the ghost target into +0xe8 (1/4), Med into +0xf0, High into +0xf8, then three
+  0x62 composites with BloomParams (0, 0, 0, 1) from 1/16 up to the lens target. Ghosts 0-6 (streak 4) are mirrored
+  ghosts in blue; ghost 7 (scale 1, buffer 0, streak 0) is a horizontal streak. The paired Combined path
+  (fn_298010, [lens + 0x1a2]) does not run. The blend of the ghost and streak draws is not decoded (fn_2972b0 binds
+  the lens object's state, fn_119c940 with +0x16a); the engine adds the ghosts and the composites and overwrites with
+  the blurs. Composite: `+ lens * mix(P0.z, P0.w, clamp((TEXCOORD.z - P0.x) * P0.y)) * P2.w` with TEXCOORD.z the
+  exposure multiplier, P0 = (postfx_exposure_min, 1 / (|max - min| + 1e-6), lens_artefacts_min_exp_intensity,
+  lens_artefacts_max_exp_intensity) and P2.w = lens_artefacts_intensity (fn_2ebd10 @0x2f396f; vars 201-203 via
+  postfx block +0x3f0..+0x3f8, fn_2e06b0 @0x2e2821); live P1.x = 1 (lens + 0x10, not traced).
 - The airy bloom struct at 0x2ecff50 (fn_307380: enable, downsampledInput, `bloom.airy.weight%d` x 8, colours) is
   disabled (enable 0 in visualsettings and the dump). Its colour keys are looked up as `bloom.airy.color%d.*` while
   visualsettings.dat spells them `colour`, so they never load.

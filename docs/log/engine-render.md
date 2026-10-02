@@ -463,3 +463,15 @@ GTA's night sky at persp_street_level is grey (2300 OVERCAST 36,38,42 vs engine 
   traffic road loses the uniform orange of HD + LOD light on the same lamp; GTA's pools remain.
 - gta_lights_peek.py's light count (0x3d39ecc) and list A count (0x3d38690) read 0 at random moments (reset during
   the frame); single counter peeks are not reliable.
+
+## 10-02 22:40 lens artefacts and light streaks
+
+- Traced fn_296960 / fn_2972b0 / fn_298b90 / fn_29a660 (LIGHTING_CONSTANTS section 9); live constants from
+  gta_postfx_peek.py --lens (range widened to 0x296800-0x29b700) at persp_from_east 1930, raycast_car 2300,
+  persp_from_south 0800: all 8 ghosts equal lensartefacts.ymt, now imported into timecycle.tsc `lensartefacts`.
+- 132-shot A/B vs lodhd: mae .01972 -> .01962, psnr 31.40 -> 31.46, ssim .9456 -> .9463, 34 better / 15 worse
+  (worst +0.10 levels gta_raycast_traffic 0800). Best: street_level 2300 OVERCAST, mazebank_close 2300 -0.45.
+- Sheets lens2_sheet.jpg (GTA / main / lens) and lens2_added.jpg ((lens - main) x 8): night adds a blue ghost of
+  the lit towers and their mirrored ghosts, up to 19 levels; dusk adds at most 11 levels.
+- The dusk sun glow GTA shows (round, ~300 px, washing out the nearby clouds; lens1_suncrop.jpg) is not a streak
+  and the lens chain does not make it: next is the sun disc's HDR value into the bloom bright pass.
