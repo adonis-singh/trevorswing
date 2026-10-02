@@ -7,11 +7,14 @@
 #include <vector>
 
 #include "msm2/launch_tm.h"
+#include "msm2/state.h"
 #include "msm2/tracker_update.h"
 
 namespace msm2host::answers {
 
-enum class Kind : uint32_t { TrackerUpdate = 1, InitAnim = 2, LaunchStart = 3, HunterInput = 4, ZipEnter = 5 };
+enum class Kind : uint32_t {
+    TrackerUpdate = 1, InitAnim = 2, LaunchStart = 3, HunterInput = 4, ZipEnter = 5, ZipExit = 6
+};
 
 constexpr uint32_t kSwingConfigSize = 0x10a0;  // HeroSwingConfig, tracker_update.spec swcfg0/1
 constexpr uint32_t kSetupSize = 0x3c0;         // SwingSetupConfig as dumped (psec8)
@@ -57,6 +60,14 @@ struct ZipEnter {
     uint8_t td[0xac];
     msm2::Mat4 hero;
     msm2::Vec3 moverVel;
+};
+
+// The web zip's swing jump request, TM_TransitionSwingJump 0x111a4b0(tm, vel, data, 0x12, flags) from the zip and
+// sling CheckTransitions (zip.spec TM_TransitionSwingJump: vel, data, stk +0x28).
+struct ZipExit {
+    msm2::Vec3 vel;
+    msm2::state::SwingJumpData data;
+    uint32_t flags;
 };
 
 void open(const std::string& path);

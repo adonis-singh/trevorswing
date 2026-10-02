@@ -5,7 +5,8 @@
 // update at the start of the next step, MSM2 late in the same frame). InitAnim 0x132b040: the n-th host call against the n-th recorded call from script
 // frame 0 (the swing may start a frame apart); chase, indoor and axis only where MSM2 asked. TM_TransitionPointLaunch
 // 0x111cb10: the recorded tm_pointlaunch call of the same script frame. WebZip OnEnter 0x1390520: the n-th host
-// zip against the n-th recorded zip_p_enter call. tse_game's world is
+// zip against the n-th recorded zip_p_enter call, and its swing jump request (TM_TransitionSwingJump from the zip).
+// tse_game's world is
 // GTA's, turned onto the MSM2 hero path, so vectors compare as (horizontal length, y). Prints per answer the first
 // script frame it differs on, both values and how many compared frames differ; the first line names the first
 // wiring difference.
@@ -397,6 +398,48 @@ void zipEnter(const ts::Recording& rec, uint64_t s0, const std::vector<an::Recor
   rp.print();
 }
 
+// The web zip's swing jump request: the n-th host request against the n-th recorded TM_TransitionSwingJump call
+// returning into the zip or sling CheckTransitions (0x1394750..0x1394ae3, 0x1395940..0x13959e8, 0x1380170..0x1380400).
+void zipExit(const ts::Recording& rec, uint64_t s0, const std::vector<an::Record>& log) {
+  std::vector<std::pair<uint32_t, const an::ZipExit*>> host;
+  for (auto& r : log)
+    if (r.kind == an::Kind::ZipExit) {
+      if (r.data.size() != sizeof(an::ZipExit)) tracker_rec::fail("zip exit answer size", r.frame);
+      host.push_back({r.frame, reinterpret_cast<const an::ZipExit*>(r.data.data())});
+    }
+  std::vector<ts::Call> calls;
+  for (auto& c : rec.calls("TM_TransitionSwingJump")) {
+    const uint64_t ret = ts::at<uint64_t>(c.pre_dump("stk"), 0) - rec.image_base;
+    if (c.frame >= s0 && ((ret >= 0x1394750 && ret < 0x1394ae3) || (ret >= 0x1395940 && ret < 0x13959e8) ||
+                          (ret >= 0x1380170 && ret < 0x1380400)))
+      calls.push_back(c);
+  }
+  std::printf("WebZip swing jump request 0x111a4b0: %zu host requests, %zu recorded from script frame 0\n",
+              host.size(), calls.size());
+  Report rp;
+  for (size_t i = 0; i < std::min(host.size(), calls.size()); i++) {
+    const auto& [hf, h] = host[i];
+    const ts::Call& c = calls[i];
+    const uint32_t s = uint32_t(c.frame - s0);
+    std::printf("  request %zu: host script frame %u, msm2 %u\n", i, hf, s);
+    msm2::Vec3 vel;
+    std::memcpy(&vel, c.pre_dump("vel").data(), sizeof vel);
+    msm2::state::SwingJumpData m;
+    std::memcpy(&m, c.pre_dump("data").data(), sizeof m);
+    rp.v("vel", s, h->vel, vel);
+    rp.u("anim", s, h->data.anim, m.anim);
+    rp.f("gravity", s, h->data.gravity, m.gravity);
+    rp.f("jump gravity", s, h->data.jumpGravity, m.jumpGravity);
+    rp.f("+0x20", s, h->data.f20, m.f20);
+    rp.f("blend", s, h->data.blend, m.blend);
+    rp.f("+0x30", s, h->data.f30, m.f30);
+    rp.u("flags", s, h->flags, ts::at<uint32_t>(c.pre_dump("stk"), 0x28));
+    rp.words("data (+0x00..+0x3c)", s, reinterpret_cast<const uint8_t*>(&h->data),
+             reinterpret_cast<const uint8_t*>(&m), 0x3c);
+  }
+  rp.print();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -409,7 +452,7 @@ int main(int argc, char** argv) {
   const std::vector<an::Record> log = an::read(argv[2]);
   const ts::Recording rec = ts::Recording::load(
       dir, {"trk_update", "fn_132b040", "anim_ia_chase", "anim_ia_indoor", "anim_ia_axis", "tm_pointlaunch", "sph_input",
-            "zip_p_enter"});
+            "zip_p_enter", "TM_TransitionSwingJump"});
   std::printf("answer_diff %s (script frame 0 = recording frame %llu), %zu answers\n", dir.c_str(),
               (unsigned long long)s0, log.size());
   tracker(rec, s0, log);
@@ -417,5 +460,6 @@ int main(int argc, char** argv) {
   launchStart(rec, s0, log);
   hunterInput(rec, s0, log);
   zipEnter(rec, s0, log);
+  zipExit(rec, s0, log);
   return 0;
 }

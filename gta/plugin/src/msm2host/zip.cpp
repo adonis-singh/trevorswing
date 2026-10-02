@@ -366,6 +366,8 @@ struct HostZip::Impl final : z::FanWorld,
     void SetZipLockout(float lockout) override { z::ManagerSetLockout(mgr, lockout, true); }
     void ZipLockoutF1162120() override { z::ManagerReZip4(mgr); }
     bool SwingJump(const Vec3& vel, const st::SwingJumpData& td, uint32_t flags) override {
+        const answers::ZipExit a{vel, td, flags};
+        answers::put(answers::Kind::ZipExit, &a, sizeof a);
         return host->SwingJump(vel, td, flags);
     }
     void ReleaseBlend(float a, float b) override { msm2::tracker::SetReleaseBlend(*trk, *trackerHost, a, b); }
