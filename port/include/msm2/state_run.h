@@ -504,20 +504,22 @@ struct RunProc {
   float headPitchMax;         // +0x128 [global 0x99c191c, 30 deg]
   float headYawMax;           // +0x12c [global 0x99c1918, 65 deg]
   float f130, f134;           // +0x130 [0]
-  float f138;                 // +0x138 [speed table +0x34]
+  float speed;                // +0x138 [speed table +0x34] the Action's +0x13c, else the mover's (vf23)
   float f13c;                 // +0x13c Action 5becae87 [-101, also without the member]
-  float f140;                 // +0x140 [0]
-  float f144;                 // +0x144 [0.5]
+  float gaitSwitchAt;         // +0x140 [0] clock before which graph 0xe2e03384 keeps its value
+  float minRate;              // +0x144 [0.5] the playback rate's floor
   float f148, f14c, f150, f154;  // +0x148 [0]
   uint8_t pad158[4];
-  float f15c;                 // +0x15c [1]
+  float requestBlend;        // +0x15c [1] vf31's blend for the clip request
   float twist;                // +0x160 Action 31b78a49 [0.5]
-  int32_t f164;               // +0x164 [0]
-  int8_t f168;                // +0x168 OnEnter data +0x45 [-1]
+  int32_t animGait;           // +0x164 [0] graph 0x6341694 as vf23 last saw it
+  int8_t animGaitSet;         // +0x168 OnEnter data +0x45 [-1] enum index vf23 sets 0x6341694 to
   uint8_t pad169[3];
   int32_t gait;               // +0x16c Action 8011f4c8 [-1]
-  int32_t f170, f174;         // +0x170 [-1]
-  uint8_t f178, f179;         // +0x178 [0]
+  int32_t variant;            // +0x170 [-1] the clip variant of shared config +0xd98
+  int32_t forcedVariant;      // +0x174 [-1]
+  uint8_t f178;               // +0x178 [0]
+  uint8_t requested;          // +0x179 [0] vf23 has requested the clip
   uint8_t f17a;               // +0x17a [1]
   uint8_t f17b;               // +0x17b [0]
   uint8_t footFxAllowed;      // +0x17c [1] the foot effect runs with this above walk
@@ -529,8 +531,8 @@ struct RunProc {
   uint8_t pad182[6];
 };
 static_assert(offsetof(RunProc, clip) == 0x100 && offsetof(RunProc, motion) == 0x114 &&
-              offsetof(RunProc, f13c) == 0x13c && offsetof(RunProc, f15c) == 0x15c &&
-              offsetof(RunProc, f168) == 0x168 && offsetof(RunProc, gait) == 0x16c &&
+              offsetof(RunProc, f13c) == 0x13c && offsetof(RunProc, requestBlend) == 0x15c &&
+              offsetof(RunProc, animGaitSet) == 0x168 && offsetof(RunProc, variant) == 0x170 && offsetof(RunProc, gait) == 0x16c &&
               offsetof(RunProc, footFxAllowed) == 0x17c && offsetof(RunProc, f181) == 0x181 &&
               sizeof(RunProc) == 0x188);
 
@@ -562,6 +564,60 @@ struct RunProcEnv {
 void RunProcMessage(RunProc& p, mover::MoverStandard& m, RunProcEnv& env);
 // Processor vf21 0x1300280: the idle anim, +0x108 or by the avoid list's +0x174 bit 1.
 uint32_t RunProcIdleAnim(const RunProc& p, uint32_t avoidFlags);
+
+// One clip variant of shared hero config +0xd98 (vf32 0x1301c40), 16 bytes (0x1eff7d0).
+struct RunVariant {
+  uint8_t pad0[8];
+  float weight;    // +0x8 pick weight
+  uint8_t repeat;  // +0xc may be picked twice in a row
+  uint8_t pad0d[3];
+};
+static_assert(sizeof(RunVariant) == 16 && offsetof(RunVariant, weight) == 8 && offsetof(RunVariant, repeat) == 0xc);
+
+// Callees of vf23; graph = [cache+0x50], inst = an anim graph instance (0x28b6720's result).
+struct RunProcGraphEnv {
+  virtual bool HasGraph() = 0;                       // graph non-null
+  virtual void PinLayerVars() = 0;                   // vf30 0x13019f0
+  virtual uint32_t GraphU(uint32_t hash) = 0;        // 0x28cc260(graph, hash)
+  virtual void GraphTag(uint32_t hash, uint32_t v) = 0;  // 0x28ce990(graph, hash, v)
+  virtual void GraphInt(uint32_t hash, int32_t v) = 0;   // 0x28ceaf0(graph, hash, v)
+  virtual void GraphFloat(uint32_t hash, float v) = 0;   // 0x28cebc0(graph, hash, v)
+  virtual uint32_t EnumHash(int32_t i) = 0;          // [[0x9e9ba70]+0x20][i]
+  virtual float Lean() = 0;                          // vf20 0x12ffdb0
+  // 0x28b6720(0xba9da60, Handle_Get(graph+0x70, 0)): the layer's instance; its first word is the clip.
+  virtual const uint32_t* LayerInstance() = 0;
+  virtual float Dt() = 0;                            // State_Dt 0x29ba820(proc)
+  virtual void BlendVars(float dt) = 0;              // vf26 0x1301140
+  virtual bool TurnVars(const Vec3* motion) = 0;     // vf29 0x1301740(proc, &proc+0x114)
+  virtual float LayerDuration() = 0;                 // 0x28cc330(graph, 0)
+  virtual float LayerTime() = 0;                     // 0x28cc750(graph, 0)
+  virtual bool GraphEvent() = 0;                     // 0x28cb8c0(graph, 0)
+  virtual float LayerPhase() = 0;                    // 0x28cc7a0(graph, 0)
+  virtual float LayerRootSpeed() = 0;                // 0x28cc530(graph)
+  virtual float TimeInState() = 0;                   // 0x3673d70(proc)
+  virtual uint32_t VariantCount() = 0;               // vf32 +0x10
+  virtual const RunVariant& Variant(uint32_t i) = 0;  // 0x1eff7d0(vf32, i)
+  virtual uint32_t Random() = 0;                     // Xorshift128 0x307ec20
+  virtual uint32_t AvoidFlags() = 0;                 // [cache+0x2c0] +0x174
+  virtual bool WeaponActive() = 0;                   // 0x115c6e0([cache+0xd0])
+  // Actor component 0xbae4b00's entity (0x28a8970(comp+0x50)), its component 0xba9e3a0: a second graph, or null.
+  virtual void* LinkedGraph() = 0;
+  virtual void* Instance(void* graph, uint32_t cls) = 0;  // 0x28cc1a0(graph, cls); graph null = [cache+0x50]
+  virtual void* Request(uint32_t clip, float blend) = 0;  // vf31 0x1301bf0(proc, clip, 0, blend, 0)
+  virtual void Pin(void* inst, uint32_t hash) = 0;   // 0x28daca0(inst, hash, 1)
+  virtual bool Looping(void* inst) = 0;              // inst +0x4 bit 2
+  virtual void SetClock(void* inst, uint16_t loops, float phase) = 0;  // +0x3fc, +0x3f4, +0x3f0, +0x8 |= 1
+  virtual void Release(void* inst) = 0;              // 0x28cadb0(graph, inst+0x42c, 1.0, 0)
+  virtual void ClipFx(uint32_t clip) = 0;            // actor component 0xb1f1820, when present: 0xf16470(it, clip)
+  virtual float ActorScale() = 0;                    // [[proc+0x10]] +0x78, 1.0 without the entity
+  virtual void RateScale(float* rate) = 0;           // vf25 0x1300fb0
+  virtual void SetRate(float rate, int layer) = 0;   // 0x28ce590(graph, rate, layer)
+};
+
+// Processor vf23 0x1300360(proc, force): the graph's gait variables, the speed (+0x138) from the mover or the
+// Action, the clip variant (+0x170) picked by weight, the clip request when it changed and the playback rate.
+// clock: global double 0xc10e6e0.
+void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, double clock, RunProcGraphEnv& env);
 
 // RunLocal phase A 0x1308910(driver, dt): one Run frame up to the Action message, the momentum and the timers.
 void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn& in, RunFrameEnv& env);

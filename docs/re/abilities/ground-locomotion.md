@@ -131,10 +131,16 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   with the facing rates vf22 0x13002b0, look variables vf28 0x1301570, foot effect vf24 0x1300e70, sprint sounds
   0x685bab4e / 0xe5c69711 and the idle anim vf21 0x1300280: state_run_proc_oracle. The Action fills the processor,
   moves the mover (MoverStandard_Move, turn = snap) and, unless beda8e97 / 5263ab89 say otherwise, runs vf23.
+- Processor vf23 0x1300360 (RunProcGraphVars): graph 0x6341694 from +0x168, 0xe2e03384 to the Action's gait at most
+  every 0.15 s (layer phase kept when the clip did not change), speed +0x138 = Action 5becae87 or the mover's last
+  move (actor delta - contact - platform, over the move time; 3D when 0x557e5c21 = 0x4655a8c0, else along the
+  surface), lean 0xf8d44865 only for clip 0 / 0xafd5ec47, direction 0xbcb74ebf (4 -> 2, 5..7 -> 0, 8 -> 3,
+  9..11 -> 1), the clip variant +0x170 by weight (Xorshift128 >> 8 x 2^-24; repeat only when the entry allows),
+  the clip request (vf31) with pins on it and the linked graph, rate clamp(speed / max(root speed, 0.1) x actor
+  scale, +0x144, 1.5) through vf25, Move_Twist 0xfe11281c / Twist 0x31b78a49 for clip 0 and gait 0x588b006a:
+  state_run_graph_vars_oracle 1M/0, 91/91 non-equivalent mutants.
 
 ## Next
 
-ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. Processor: vf23 0x1300360 graph
-variables (gait 0xe2e03384 every 0.15 s, clip variant pick by weight with Xorshift128 from shared config +0xd98,
-clip request vf31, the rate from the mover's speed over the layer's root speed, Move_Twist), lean vf20 0x12ffdb0,
+ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. Processor: lean vf20 0x12ffdb0,
 vf25 / 26 / 29 / 30, then init / OnEnter / OnExit (vf10 / 11 / 13); then Idle; difftest on the test set.
