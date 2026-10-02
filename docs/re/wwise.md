@@ -139,7 +139,10 @@ actions and RTPC curves, set/reset actions on buses, HDR (every hero sound reach
 3587590657: threshold 0, ratio 2, release 0.05 s), ducking, fade curves other than linear (applied at once),
 attenuation and positioning, effects. Node props with a range still use the mean of the range. The 0x00830402
 sounds name a CAkFxCustom with a 774-byte block of synthesis parameters (frequencies, gains, envelopes) and no
-media: the plugin's DSP is in the exe.
+media: Sony's Seismix synthesizer (company 64), registered in .data at 0xaab78f8 (create 0x4f08bc0, params
+0x4f08c20; allocations tagged `...\wws_gattaca\acx\sdk\plugins\akw2\factory\seismix_plugin.cpp`); 0x00840402 at
+0xaab7818 (create 0x4f087f0, params 0x4f08850) is its sibling from the same factory. SoundSeed Woosh 0x00780002
+registers at 0xaaaf718 (create 0x4e71ef0, params 0x4e73100).
 
 ## Tests
 
