@@ -7,6 +7,7 @@ testset/air_tricks
 testset/corners_turns
 testset/fall_rt100
 testset/fall_rt130
+testset/fall_rt150n
 testset/fall_rt170
 testset/falls_landings
 testset/high_swings
@@ -19,6 +20,7 @@ testset/point_launch
 testset/swing_dive
 testset/swing_hang
 testset/swing_jump_chain
+testset/swing_kick
 testset/swing_launch
 testset/swing_walls
 testset/web_wings
