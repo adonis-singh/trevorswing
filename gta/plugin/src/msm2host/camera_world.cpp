@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -61,6 +62,25 @@ GtaCameraWorld::GtaCameraWorld(const CameraTuning& t, uint64_t image, CameraQuer
 HostCamera GtaCameraWorld::start(const CameraTuning& t) {
     return HostCamera(t.ctrl, t.mv, t.matrix, t.lens, t.coll, &t.assets[t.asset_start], t.blender, &t.sticks[t.stick_start],
                       t.roll_fx, t.pitch_fx, t.target, t.target_yaw, t.target_mat);
+}
+
+HostCamera GtaCameraWorld::place(const CameraTuning& t, const msm2::Mat4& gta, const msm2::Mat4& actor) {
+    HostCamera c = start(t);
+    const msm2::Vec3 f = row3(gta, 2), p = row3(actor, 3);
+    cam::FollowCameraMover& mv = c.mover();
+    mv.yaw = std::atan2(f.x, f.z);
+    mv.pitch = -std::atan2(f.y, std::sqrt(f.x * f.x + f.z * f.z));
+    cam::CameraTargetBlender& b = c.blender();
+    b.pos = p;
+    b.delta = b.to_target = msm2::Vec3{};
+    b.up_vel = b.left_vel = b.fwd_vel = 0.0f;
+    cam::HeroCameraTarget& tg = c.targetState();
+    tg.src.out = tg.src.a = tg.src.b = tg.from = p;
+    tg.prev = tg.src;
+    c.target().mat = actor;
+    c.targetEnd();
+    c.matrixState() = gta;
+    return c;
 }
 
 const cam::CamBlockConfig& GtaCameraWorld::config(uint64_t addr) const {

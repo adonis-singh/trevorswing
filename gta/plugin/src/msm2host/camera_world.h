@@ -226,6 +226,10 @@ public:
     }
     // The tuning's starting state as a host camera.
     static HostCamera start(const CameraTuning& t);
+    // STAND-IN for MSM2's camera state at a ground-to-air entry (GOAL "Mode switch"): start() turned to the camera
+    // direction `gta`, its target points and target blender at rest on the hero `actor`; its first update snaps.
+    // On dev/peter_fall_rt140 it ends up to 2.4 m / 34 deg from MSM2's camera in the swing (camera_host place 0).
+    static HostCamera place(const CameraTuning& t, const msm2::Mat4& gta, const msm2::Mat4& actor);
 
     double time() override { return h_.time; }
     void controller(const cam::FollowController& c, bool snap, cam::FollowControllerGame& g) override;

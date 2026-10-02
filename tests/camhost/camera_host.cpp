@@ -31,8 +31,24 @@ struct CamObj {
 
 using Where = std::map<size_t, uint64_t>;
 
+// `free` / `place` runs: the GTA pass's host camera takes no state from the recording.
+bool g_free = false;
+
+// A placed state's words that point into the tuning session's HeroCameraManager (0x1430 bytes; it holds the
+// controller at +0x3a8 and its module blocks) are moved into the recording's.
+template <class T>
+void rebase_cm(T& placed, uint64_t from, uint64_t to) {
+  auto* p = reinterpret_cast<uint8_t*>(&placed);
+  for (size_t o = 0; o + 8 <= sizeof(T); o += 8) {
+    uint64_t v;
+    std::memcpy(&v, p + o, 8);
+    if (v >= from && v < from + 0x1430) v = to + (v - from), std::memcpy(p + o, &v, 8);
+  }
+}
+
 // Words of `cur` that differ from the recorded pre-state are counted and taken from it.
 void sync(void* cur, const void* rec_pre, size_t n, Where& where) {
+  if (g_free) return;
   auto* c = static_cast<uint8_t*>(cur);
   auto* p = static_cast<const uint8_t*>(rec_pre);
   for (size_t o = 0; o + 4 <= n; o += 4)
@@ -433,10 +449,16 @@ void report_where(const char* what, const Where& w) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 4) {
-    std::fprintf(stderr, "usage: camera_host <recordings dir> <session list> <camera tuning .tct>\n");
+  // free FRAME: from the first hosted controller update at FRAME or later the GTA pass's host camera runs on its own;
+  // place FRAME: it starts there from the hand-over placement (GtaCameraWorld::place on the recorded camera). Both
+  // print the host camera's distance and angle from the recorded one per frame.
+  const bool run_free = argc == 6 && (!std::strcmp(argv[4], "free") || !std::strcmp(argv[4], "place"));
+  if (argc != 4 && !run_free) {
+    std::fprintf(stderr, "usage: camera_host <recordings dir> <session list> <camera tuning .tct> [free|place FRAME]\n");
     return 2;
   }
+  const bool run_place = run_free && !std::strcmp(argv[4], "place");
+  const uint64_t free_from = run_free ? std::strtoull(argv[5], nullptr, 10) : UINT64_MAX;
   ts::set_game_mxcsr();
   std::string curves = std::string(argv[1]) + "/../msm2/configs/configs/followcamerastickconfig";
   const auto tun = std::make_unique<msm2host::CameraTuning>(msm2host::loadCameraTuning(argv[3]));
@@ -636,6 +658,11 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> trk(0x800), glide(0x838);
     SwingDriver drv{};
     bool hosted = false, last_swing = false;
+    g_free = false;
+    bool snap_next = false, free_done = false;
+    uint32_t gap_macro = 0;
+    uint64_t free_hit_sweeps = 0, gap_frame = 0;
+    float gap_max_d = 0, gap_max_a = 0;
     std::set<uint32_t> combat_aims;  // SwingCam's recorded aim handles (m.h_120) taken in combat frames
     // Hosted controller updates in the wall-run states (macro 4) and in camera mode 2 (wall crawl).
     uint64_t n_hosted = 0, n_off = 0, n_wall = 0, n_crawl = 0;
@@ -912,6 +939,11 @@ int main(int argc, char** argv) {
           (hosted ? n_hosted : n_off)++;
           n_wall += hosted && m == 4;
           n_crawl += hosted && want.mode == 2;
+          if (g_free && !hosted) {
+            g_free = false;
+            free_done = true;
+            std::printf("  free run ends at frame %llu: macro %#x not hosted\n", (unsigned long long)c.frame, m);
+          }
           queries.call = &c;
           if (hosted) {
             hero_update(c);
@@ -919,6 +951,20 @@ int main(int argc, char** argv) {
             hero.settingsComp = w.settingsComp();
             hero.stickF128 = w.stickF128();
             hero.stickComp = w.stickComp();
+            if (!g_free && !free_done && c.frame >= free_from) {
+              g_free = true;
+              if (run_place) {
+                // The camera target is the recording's here, so the hero is its matrix.
+                const uint64_t rec_cm = host.controller().cm;
+                host = msm2host::GtaCameraWorld::place(*tun, cam_rec, host.target().mat);
+                rebase_cm(host.controller(), tun->ctrl.cm, rec_cm);
+                rebase_cm(host.mover(), tun->ctrl.cm, rec_cm);
+                rebase_cm(host.blender(), tun->ctrl.cm, rec_cm);
+                rebase_cm(host.collision(), tun->ctrl.cm, rec_cm);
+              }
+              snap_next = run_place;
+              std::printf("  %s at frame %llu (macro %#x)\n", run_place ? "placed" : "free", (unsigned long long)c.frame, m);
+            }
             gw.frame(hero, host);
           }
           if (!en) last_swing = ci.g.swing.swing;
@@ -935,7 +981,8 @@ int main(int argc, char** argv) {
         else if (inactive)
           host.resetInactive((c.pre_regs().r8 & 0xff) != 0, world());
         else
-          host.update((c.pre_regs().r8 & 0xff) != 0, world());
+          host.update(snap_next || (c.pre_regs().r8 & 0xff) != 0, world());
+        snap_next = false;
         if (!(gta && hosted) && ci.m2calls.call == &c && ci.m2calls.issued) ci.m2calls.check(C(16));
         // The Follower reads of SwingCam against the recorded results. The recorded 0x105e120 result is also the
         // world part the host ANDs with its Follower test.
@@ -1015,6 +1062,8 @@ int main(int argc, char** argv) {
           hero.platform = false;
           if ((query = coll_query.in(rec, c))) {
             sweeps.load_query(rec, sweep_hooks, cq_line.n, *query);
+            if (g_free)
+              for (auto& s : sweeps.rec) free_hit_sweeps += !s.hits.empty();
             auto lines = cq_line.n.all_inside(rec, *query);
             hero.collision = lines.at(0).second->pre_dump("ext")[0] != 0;
             hero.platform = lines.size() == 2;
@@ -1037,6 +1086,19 @@ int main(int argc, char** argv) {
       }
       camtest::eq_words(C(k), host.mover(), mv_rec, "mv", c.frame);
       camtest::eq_words(C(k + 1), host.matrix(), cam_rec, "cam", c.frame);
+      if (gta && g_free && !a) {
+        const Mat4& hm = host.matrix();
+        const Vec3 dp{hm.r[3].x - cam_rec.r[3].x, hm.r[3].y - cam_rec.r[3].y, hm.r[3].z - cam_rec.r[3].z};
+        const float d = std::sqrt(dp.x * dp.x + dp.y * dp.y + dp.z * dp.z);
+        const float dot = hm.r[2].x * cam_rec.r[2].x + hm.r[2].y * cam_rec.r[2].y + hm.r[2].z * cam_rec.r[2].z;
+        const float ang = std::acos(std::fmin(1.0f, std::fmax(-1.0f, dot))) * 57.2957795f;
+        if (d > gap_max_d) gap_max_d = d;
+        if (ang > gap_max_a) gap_max_a = ang;
+        if (d > 0.01f || ang > 0.1f) gap_frame = c.frame;
+        if (c.frame % 10 == 0 || ci.g.sel.macro != gap_macro)
+          std::printf("  gap frame %llu: %.3f m, %.2f deg (macro %#x)\n", (unsigned long long)c.frame, d, ang, ci.g.sel.macro);
+        gap_macro = ci.g.sel.macro;
+      }
       if (!fs.empty()) camtest::eq_words(C(k + 2), host.lensFov(), lens_of(fs.back().second->post_dump("lens")), "fov", c.frame);
       if (!a) {
         w.mods_done(C(8), c.frame);
@@ -1074,6 +1136,9 @@ int main(int argc, char** argv) {
     if (roll_synced || pitch_synced)
       std::printf("  camera matrix changed outside the camera before %llu effect calls (synced to the recording)\n",
                   (unsigned long long)fx_moved);
+    if (gta && (g_free || free_done))
+      std::printf("  gap: max %.3f m, %.2f deg; over 1 cm or 0.1 deg until frame %llu; recorded sweeps with hits %llu\n",
+                  gap_max_d, gap_max_a, (unsigned long long)gap_frame, (unsigned long long)free_hit_sweeps);
     if (gta) {
       std::printf("  GTA world: %llu calls hosted (controller updates: %llu in the wall-run states, %llu in camera mode 2), "
                   "%llu on states it does not host\n",

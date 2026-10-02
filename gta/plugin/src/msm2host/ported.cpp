@@ -573,25 +573,8 @@ private:
         return 2.0f * std::atan(std::tan(deg * 0.5f * 0.0174532925f) * (9.0f / 16.0f)) * 57.2957795f;
     }
 
-    // STAND-IN for MSM2's camera placement at a mode entry (not ported): the camera tuning's starting state turned
-    // to GTA's camera direction, with its target points and target blender on the hero and at rest; the first update
-    // snaps.
     void placeCamera(const Mat4& gta) {
-        camera_ = GtaCameraWorld::start(*camTun_);
-        const Vec3 f = xyz(gta.r[2]);
-        msm2::camera::FollowCameraMover& mv = camera_.mover();
-        mv.yaw = std::atan2(f.x, f.z);
-        mv.pitch = -std::atan2(f.y, std::sqrt(f.x * f.x + f.z * f.z));
-        msm2::camera::CameraTargetBlender& b = camera_.blender();
-        b.pos = pos_;
-        b.delta = b.to_target = Vec3{};
-        b.up_vel = b.left_vel = b.fwd_vel = 0.0f;
-        msm2::camera::HeroCameraTarget& t = camera_.targetState();
-        t.src.out = t.src.a = t.src.b = t.from = pos_;
-        t.prev = t.src;
-        camera_.target().mat = xf_;
-        camera_.targetEnd();
-        camera_.matrixState() = gta;
+        camera_ = GtaCameraWorld::place(*camTun_, gta, xf_);
         fov_ = camera_.lensFov() * 57.2957795f;
         camSnap_ = true;
         camFx_ = false;
