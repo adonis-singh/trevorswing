@@ -44,6 +44,40 @@ int main() {
   Check(s.variants.size() == 3 && s.variants[0].name == "i30_Advanced_Suit_Var1" && s.variants[1].name == "i30_Advanced_Suit_Var3",
         "first suit variants");
 
+  int looks = 0, blackWebs = 0;
+  for (const Suit& x : suits) {
+    std::vector<const SuitVariant*> picks{nullptr};
+    for (const SuitVariant& v : x.variants) picks.push_back(&v);
+    for (const SuitVariant* v : picks) {
+      const SuitLook l = ResolveSuit(a, x, v);
+      ++looks;
+      Check(l.parts.size() >= 2 && l.parts[0].type == "kTypeBodyActor" && l.parts[0].model.ends_with(".actor"), "body part first");
+      for (const SuitPart& p : l.parts)
+        Check(p.model.ends_with(p.type == "kTypeBodyActor" || p.type == "kTypeHeadActor" ? ".actor" : ".model"), "part model kind");
+      if (v) Check(!l.materials.empty(), "variant overrides");
+      blackWebs += !v && l.forceBlackWebs;
+    }
+  }
+  std::printf("resolved %d looks, %d suits with black webs\n", looks, blackWebs);
+  Check(looks == 90 + 174, "look count");
+
+  const SuitLook adv = ResolveSuit(a, s, &s.variants[0]);
+  Check(adv.parts.size() == 3 && adv.parts[0].model == "actors/HRM_BDY_firstHero/Hero_SpiderMan.actor" &&
+            adv.parts[1].type == "kTypeHeadActor" && adv.parts[1].model == "actors/HMA_HED_base/HMA_HED_base.actor" &&
+            adv.parts[2].type == "kTypeBareTorsoAndArms" &&
+            adv.parts[2].model == "characters/hero/hero_spiderman_advanced/hero_spiderman_advanced.model",
+        "advanced suit parts");
+  Check(adv.materials.size() == 5 && adv.materials[0].slot == "hero_spiderman_advanced_blue_A" &&
+            adv.materials[0].material == "characters/hero/hero_spiderman_advanced/materials/var1/hero_spiderman_advanced_bluea_var1.material",
+        "advanced suit var1 overrides");
+  const assets::Model torso = assets::LoadModel(a, adv.parts[2].model);
+  Check(!torso.meshes.empty(), "advanced suit torso model loads");
+  for (const Suit& x : suits)
+    if (x.name == "SUIT_BLACK") {
+      const SuitLook b = ResolveSuit(a, x, nullptr);
+      Check(b.forceBlackWebs && b.forceTentacleTraversal && b.wingsuitLook == "spiderman_blacksuit", "black suit flags");
+    }
+
   std::printf(failures ? "msm2_suits_test FAILED\n" : "msm2_suits_test PASS\n");
   return failures ? 1 : 0;
 }

@@ -17,8 +17,14 @@ All from MSM2's configs as decoded by `assets/dump_configs.py` into `data/msm2/c
 `ITSVSuits` is not a second menu: its 5 suit items are all in `SuitList`, and owning them unlocks its `RewardItem`
 (`perk_Animate_on_twos`). 18 `SuitList` entries are `Hidden` until unlocked in the story; the catalogue keeps them.
 
-Engine side: `msm2::LoadSuitCatalogue` (port/include/msm2/suits.h) reads `SuitList` from the install;
-tests/assets/msm2_suits_test checks the counts above and that every loadout and variant loads.
+Engine side: `msm2::LoadSuitCatalogue` (port/include/msm2/suits.h) reads `SuitList` from the install, and
+`msm2::ResolveSuit(suit, variant)` gives the parts (PartType + model), the material overrides by slot and the parts'
+traversal flags: `ForceBlackWebs` (3 suits, e.g. SUIT_BLACK), `ForceTentacleTraversal`, `WingsuitLook`.
+tests/assets/msm2_suits_test checks the counts above and resolves all 264 suit/variant looks.
+
+Loadouts hold 2-4 parts: body actor (all 90), torso and arms (90), head actor (46), legs (43); 8 loadouts also carry
+a VanityVariantItemConfig (their default material overrides). Unused here: `WindDragOverride` (cloth, row 14),
+`RTPCList`, `WingsuitActor`.
 
 ## A suit
 

@@ -13,7 +13,40 @@ Hero HeroOf(const assets::ConfigNode& item) {
   throw std::runtime_error("suit for an unknown hero: " + c);
 }
 
+void Override(std::vector<MaterialOverride>& out, const assets::ConfigNode& variant) {
+  for (const assets::ConfigNode& o : variant.at("MaterialOverrides").items) {
+    MaterialOverride m{o.at("MaterialMappingName").text, o.at("Material").at("AssetPath").text};
+    bool replaced = false;
+    for (MaterialOverride& e : out)
+      if (e.slot == m.slot) e = m, replaced = true;
+    if (!replaced) out.push_back(std::move(m));
+  }
+}
+
 }  // namespace
+
+SuitLook ResolveSuit(const assets::Archives& a, const Suit& s, const SuitVariant* variant) {
+  SuitLook look;
+  const assets::Config loadout = assets::LoadConfig(a, s.loadout);
+  for (const assets::ConfigNode& list : loadout.content.at("Loadout").at("ItemLoadoutLists").items)
+    for (const assets::ConfigNode& entry : list.at("Items").items) {
+      const assets::Config item = assets::LoadConfig(a, entry.at("Item").text);
+      const assets::ConfigNode& c = item.content;
+      if (item.type == "VanityVariantItemConfig") {
+        Override(look.materials, c);
+        continue;
+      }
+      if (item.type != "VanityItemConfig") throw std::runtime_error("suit loadout item of type " + item.type);
+      const std::vector<assets::ConfigNode>& models = c.at("ModelList").items;
+      if (models.size() != 1) throw std::runtime_error("suit part with " + std::to_string(models.size()) + " models");
+      look.parts.push_back({c.at("PartType").text, models[0].at("Model").at("AssetPath").text});
+      if (const assets::ConfigNode* f = c.find("ForceBlackWebs")) look.forceBlackWebs |= f->number != 0;
+      if (const assets::ConfigNode* f = c.find("ForceTentacleTraversal")) look.forceTentacleTraversal |= f->number != 0;
+      if (const assets::ConfigNode* f = c.find("WingsuitLook")) look.wingsuitLook = f->text;
+    }
+  if (variant) Override(look.materials, assets::LoadConfig(a, variant->item).content);
+  return look;
+}
 
 std::vector<Suit> LoadSuitCatalogue(const assets::Archives& a) {
   const assets::Config prog = assets::LoadConfig(a, "configs/system/system_progression.config");

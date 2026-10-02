@@ -27,4 +27,22 @@ struct Suit {
 
 std::vector<Suit> LoadSuitCatalogue(const assets::Archives& a);
 
+// A suit as worn: the loadout's VanityItemConfig parts (PartType and its ModelList model: body and head are .actor,
+// torso/arms and legs .model), material overrides by slot (the loadout's own VanityVariantItemConfig first, then the
+// chosen variant's), and the parts' traversal flags.
+struct SuitPart {
+  std::string type, model;
+};
+struct MaterialOverride {
+  std::string slot, material;
+};
+struct SuitLook {
+  std::vector<SuitPart> parts;
+  std::vector<MaterialOverride> materials;
+  bool forceBlackWebs = false, forceTentacleTraversal = false;
+  std::string wingsuitLook;
+};
+
+SuitLook ResolveSuit(const assets::Archives& a, const Suit& s, const SuitVariant* variant);
+
 }  // namespace msm2
