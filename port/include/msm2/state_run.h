@@ -528,7 +528,7 @@ struct RunProc {
   uint8_t f178;               // +0x178 [0]
   uint8_t requested;          // +0x179 [0] vf23 has requested the clip
   uint8_t f17a;               // +0x17a [1]
-  uint8_t f17b;               // +0x17b [0]
+  uint8_t slopeInit;          // +0x17b [0] vf26 has run with time in state > 0
   uint8_t footFxAllowed;      // +0x17c [1] the foot effect runs with this above walk
   uint8_t footFx;             // +0x17d the foot effect is on [0]
   uint8_t sprinting;          // +0x17e Action f877c628 [0]
@@ -595,7 +595,6 @@ static_assert(offsetof(RunLayerInst, phase) == 0x3f4 && offsetof(RunLayerInst, d
 // Callees of vf23; graph = [cache+0x50], inst = an anim graph instance (0x28b6720's result).
 struct RunProcGraphEnv {
   virtual bool HasGraph() = 0;                       // graph non-null
-  virtual void PinLayerVars() = 0;                   // vf30 0x13019f0
   virtual uint32_t GraphU(uint32_t hash) = 0;        // 0x28cc260(graph, hash)
   virtual void GraphTag(uint32_t hash, uint32_t v) = 0;  // 0x28ce990(graph, hash, v)
   virtual void GraphInt(uint32_t hash, int32_t v) = 0;   // 0x28ceaf0(graph, hash, v)
@@ -608,10 +607,10 @@ struct RunProcGraphEnv {
   // [cache+0x80] steering config: 0x107ccc0 sprint, 0x107cfe0 walk, else 0x107c820.
   virtual const RunSteerCfg& SteerCfg(int32_t gait) = 0;
   virtual Mat4 ActorXform() = 0;                     // 0x3967b0([proc+0x10])
-  virtual const RunLayerInst* LayerInstance() = 0;   // 0x28b6720(0xba9da60, Handle_Get(graph+0x70, 0))
+  virtual RunLayerInst* LayerInstance() = 0;         // 0x28b6720(0xba9da60, Handle_Get(graph+0x70, 0))
   virtual float Dt() = 0;                            // State_Dt 0x29ba820(proc)
-  virtual void BlendVars(float dt) = 0;              // vf26 0x1301140
-  virtual bool TurnVars(const Vec3* motion) = 0;     // vf29 0x1301740(proc, &proc+0x114)
+  virtual float GraphVarF(uint32_t hash) = 0;        // 0x28d2a10(graph+0x70, &v, hash, 1) with v = 0 before: v
+  virtual float SlopeRate() = 0;                     // GetSharedHeroConfig 0x107df40([cache+0x80]) +0xd90
   virtual float LayerDuration() = 0;                 // 0x28cc330(graph, 0)
   virtual float LayerTime() = 0;                     // 0x28cc750(graph, 0)
   virtual bool GraphEvent() = 0;                     // 0x28cb8c0(graph, 0)
@@ -627,7 +626,8 @@ struct RunProcGraphEnv {
   virtual void* LinkedGraph() = 0;
   virtual void* Instance(void* graph, uint32_t cls) = 0;  // 0x28cc1a0(graph, cls); graph null = [cache+0x50]
   virtual void* Request(uint32_t clip, float blend) = 0;  // vf31 0x1301bf0(proc, clip, 0, blend, 0)
-  virtual void Pin(void* inst, uint32_t hash) = 0;   // 0x28daca0(inst, hash, 1)
+  virtual void PinTag(void* inst, uint32_t hash) = 0;    // 0x28daca0(inst, hash, 1)
+  virtual void PinValue(void* inst, uint32_t hash) = 0;  // 0x28db0d0(inst, hash, 1)
   virtual bool Looping(void* inst) = 0;              // inst +0x4 bit 2
   virtual void SetClock(void* inst, uint16_t loops, float phase) = 0;  // +0x3fc, +0x3f4, +0x3f0, +0x8 |= 1
   virtual void Release(void* inst) = 0;              // 0x28cadb0(graph, inst+0x42c, 1.0, 0)

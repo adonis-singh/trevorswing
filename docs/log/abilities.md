@@ -1,6 +1,6 @@
 # abilities: perch landing chain (MSM2 side)
 
-## Handoff (10-03 00:25)
+## Handoff (10-02 23:55)
 
 Row 10 ground locomotion (Run/Idle). Merged or queued: ground_move.spec, RunSpeed/RunFacing/RunMotion, RunFrame
 (phase A), RunStick 0x1309840, RunAvoid 0x1306c60, RunWall 0x1306610, RunInput (speed table vf98 0x1302e50, called
@@ -26,8 +26,11 @@ vf15 0x12ff8e0 (RunProcMessage, port/state/run_proc.cpp) with vf21 / vf22 / vf24
 Then vf23 0x1300360 (RunProcGraphVars) with lean vf20 and stop rate vf25: state_run_graph_vars_oracle 1M/0
 (exe vf23 with its real vf20 / vf21 / vf25), mutants 91 + 37 + 12, all non-equivalent caught. SpringStep's CRT
 exp / pow reach a missing error handler with non-finite spring constants or dt: keep those finite in oracles.
-Next: vf26 0x1301140 (+ vf27 0x1301250), vf29 0x1301740, vf30 0x13019f0 (asm in data/scratch/abilities/ground/
-p_*.asm), vf10/11/13; then RunProcMessage calls RunProcGraphVars (one env); Idle; Run difftest on the test set.
+Then vf26 / vf27 (slope), vf29 (turn, with AngleExpDecay 0x3113170 in port/math) and vf30 (pins), the exe's own
+inside vf23: 1M/0, 57/57 non-equivalent mutants (equivalent: operand order of a two-term sum). vf31 / vf32 stay env
+(AnimGraph_Request, shared config +0xd98). Next: one env (RunProcEnv : RunProcGraphEnv, RunProcMessage calls
+RunProcGraphVars), then vf10 0x12ff520 / vf11 0x12ff7a0 / vf13 0x12ff6f0 (asm in data/scratch/abilities/ground/
+p_*.asm); Idle; Run difftest on the test set.
 
 ## State (10-02 00:30)
 

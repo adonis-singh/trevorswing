@@ -194,6 +194,8 @@ float Approach(float cur, float tgt, float acc, float dec, float dt);
 Vec3 MoveTowardsV(const Vec3& a, const Vec3& b, float rate, float dt);
 // 0x3113120: f = crt_expf(c*dt); returns (1-f)*tgt + f*cur.
 float ExpDecay(float cur, float tgt, float c, float dt);
+// 0x3113170: angle form, WrapPi(WrapPi(tgt - cur) * (1 - crt_expf(c*dt)) + cur).
+float AngleExpDecay(float cur, float tgt, float c, float dt);
 // 0x3113210 critically-damped style spring (see docs/re/math.md). Updates *vel.
 float SpringStep(float cur, float tgt, float* vel, float c1, float c2, float maxRate, float dt);
 // 0x31137f0: d = tgt-cur; l = Len(d); s = SpringStep(0, l, vel, ...); k = (l != 0) ? s/l : 0; returns k*d + cur.

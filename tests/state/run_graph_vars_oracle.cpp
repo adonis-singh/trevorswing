@@ -1,8 +1,9 @@
 // Oracle test of the Run processor's graph variables (port/state/run_proc.cpp): RunProcGraphVars vf23 0x1300360 from
-// Spider-Man2.exe, with the real lean vf20 0x12ffdb0 (SpringStep, AngleXZ) and idle anim vf21 0x1300280. The
-// processor's vf26 / 29 / 30 / 31 / 32 (vf25 0x1300fb0 runs), the ride component's interface, 0xf8fe00, the steering configs (0x107ccc0,
+// Spider-Man2.exe, with the real lean vf20 0x12ffdb0 (SpringStep, AngleXZ), idle anim vf21 0x1300280, vf25 0x1300fb0,
+// vf26 0x1301140, vf27 0x1301250, vf29 0x1301740 (EngineAtan2, 0x3113170) and vf30 0x13019f0. The processor's vf31 /
+// 32, the ride component's interface, 0xf8fe00, the graph float read 0x28d2a10, GetSharedHeroConfig 0x107df40, the steering configs (0x107ccc0,
 // 0x107cfe0, 0x107c820), the actor matrix 0x3967b0, the graph calls (0x28cc260, 0x28ce990, 0x28ceaf0, 0x28cebc0, 0x28cc330, 0x28cc750, 0x28cb8c0, 0x28cc7a0, 0x28cc530,
-// 0x28ce590, 0x28cc1a0, 0x28daca0, 0x28cadb0), Handle_Get 0x28d2480, EntityRegistry_Lookup 0x28b6720, State_Dt
+// 0x28ce590, 0x28cc1a0, 0x28daca0, 0x28db0d0, 0x28cadb0), Handle_Get 0x28d2480, EntityRegistry_Lookup 0x28b6720, State_Dt
 // 0x29ba820, State_TimeInState 0x3673d70, the variant entry 0x1eff7d0, Xorshift128 0x307ec20, the component lookups
 // (0x29bd860, 0x29bea20, 0x28a8970), 0x115c6e0 and 0xf16470 are stubs. Compares the processor, the instances the
 // exe writes and the calls with side effects.
@@ -46,8 +47,8 @@ float val(Rng& r, float a, float b) {
   return r.chance(6) ? k[r.next() % std::size(k)] : r.uni(a, b);
 }
 
-enum Ev : uint8_t { eSteer = 1, ePinVars, eTag, eInt, eFloat, eBlend, eTurn, eRequest, ePin, eRelease, eClipFx,
-                    eRate, eRandom };
+enum Ev : uint8_t { eSteer = 1, eTag, eInt, eFloat, eRequest, ePinTag, ePinValue, eRelease, eClipFx, eRate, eRandom,
+                    eInstance };
 
 constexpr int kEnum = 64, kInst = 4, kInstSize = 0x470;
 uint32_t g_moveTwist = 0, g_twist = 0;
@@ -56,7 +57,7 @@ struct Ctx {
   std::vector<uint8_t> log;
   uint32_t animGaitVar = 0, modeVar = 0, gaitVar = 0;
   uint32_t layerHandle = 0;
-  bool hasLayer = false, event = false, weapon = false, turn = false;
+  bool hasLayer = false, event = false, weapon = false;
   bool compA = false, entity = false, linkedGraph = false, linkedInst = false, twistInst = false, fxComp = false;
   bool reqOk[3]{};
   int req = 0;
@@ -65,7 +66,8 @@ struct Ctx {
   Vec3 rideVel{};
   Mat4 xf{};
   alignas(16) uint8_t steer[3][0x48]{};
-  bool stopComp = false;
+  bool stopComp = false, hasSlopeVar = false, hasTurnVar = false;
+  float slopeVar = 0, slopeRate = 0, turnVar = 0;
   float stopDist = 0;
   float dt = 0, dur = 0, time = 0, phase = 0, rootSpeed = 0, tis = 0;
   uint32_t rand = 0, variants = 0;
@@ -94,6 +96,7 @@ uint32_t instIndex(const void* p) {
   for (int s = 0; s < 2; ++s)
     for (int i = 0; i < kInst; ++i)
       if (p == g_inst[s][i]) return uint32_t(i);
+  if (p == g_layerInst) return kInst;
   std::abort();
 }
 void* inst(int i) { return g_inst[g_side][i]; }
@@ -102,6 +105,12 @@ uint32_t graphU(uint32_t hash) {
   if (hash == 0x6341694) return c.animGaitVar;
   if (hash == 0x557e5c21) return c.modeVar;
   if (hash == 0xe2e03384) return c.gaitVar;
+  if (hash == 0x10a1907e) return 0;
+  std::abort();
+}
+float graphVarF(uint32_t hash) {
+  if (hash == 0xe656b7c) return c.hasSlopeVar ? c.slopeVar : 0.0f;
+  if (hash == 0x2960a194) return c.hasTurnVar ? c.turnVar : 0.0f;
   std::abort();
 }
 void* request(uint32_t clip, float blend) {
@@ -111,6 +120,7 @@ void* request(uint32_t clip, float blend) {
   return c.reqOk[k] ? inst(k < 2 ? k : 0) : nullptr;
 }
 void* instanceOf(bool linked, uint32_t cls) {
+  c.add(eInstance, cls);
   if (!linked) {
     if (cls != g_moveTwist) std::abort();
     return c.twistInst ? inst(2) : nullptr;
@@ -161,9 +171,13 @@ MSABI void* s_instance(void* g, uint32_t cls) {
   if (g != g_graph && g != g_linked) std::abort();
   return instanceOf(g == g_linked, cls);
 }
-MSABI void s_pin(void* in, uint32_t hash, uint8_t one) {
+MSABI void s_pinTag(void* in, uint32_t hash, uint8_t one) {
   if (one != 1) std::abort();
-  c.add(ePin, instIndex(in)), c.add(ePin, hash);
+  c.add(ePinTag, instIndex(in)), c.add(ePinTag, hash);
+}
+MSABI bool s_pinValue(void* in, uint32_t hash, uint8_t one) {
+  if (one != 1) std::abort();
+  return c.add(ePinValue, instIndex(in)), c.add(ePinValue, hash), true;
 }
 MSABI void s_release(void* g, uint32_t h, float blend, uint8_t z) {
   if (g != g_graph || blend != 1.0f || z) std::abort();
@@ -234,18 +248,13 @@ MSABI Mat4* s_xform(void* a, Mat4* out) {
   return *out = c.xf, out;
 }
 MSABI float s_stopDist(void* comp) { return comp == g_stopComp ? c.stopDist : (std::abort(), 0.0f); }
-MSABI void s_blend(void* p, float dt) {
-  if (p != g_proc) std::abort();
-  c.addf(eBlend, dt);
+MSABI float* s_varRead(void* h, float* out, uint32_t hash, uint8_t one) {
+  if (h != g_graph + 0x70 || one != 1 || *out != 0.0f) std::abort();
+  *out = graphVarF(hash);
+  return out;
 }
-MSABI bool s_turn(void* p, const Vec3* m) {
-  if (p != g_proc || (const uint8_t*)m != g_proc + 0x114) std::abort();
-  return c.add(eTurn), c.turn;
-}
-MSABI void s_pinVars(void* p) {
-  if (p != g_proc) std::abort();
-  c.add(ePinVars);
-}
+alignas(16) uint8_t g_shared[0xe00];
+MSABI void* s_shared(void* o) { return o == g_cfgRoot ? g_shared : (std::abort(), nullptr); }
 MSABI void* s_request(void* p, uint32_t clip, uint32_t flag, float blend, uint64_t z) {
   if (p != g_proc || flag || z) std::abort();
   return request(clip, blend);
@@ -258,7 +267,6 @@ struct Env : RunProcGraphEnv {
     std::memcpy(&g, g_cache + 0x50, 8);
     return g != nullptr;
   }
-  void PinLayerVars() override { c.add(ePinVars); }
   uint32_t GraphU(uint32_t hash) override { return graphU(hash); }
   void GraphTag(uint32_t hash, uint32_t v) override { c.add(eTag, hash), c.add(eTag, v); }
   void GraphInt(uint32_t hash, int32_t v) override { c.add(eInt, hash), c.add(eInt, uint32_t(v)); }
@@ -277,15 +285,12 @@ struct Env : RunProcGraphEnv {
     return *reinterpret_cast<const RunSteerCfg*>(c.steer[k]);
   }
   Mat4 ActorXform() override { return c.xf; }
-  const RunLayerInst* LayerInstance() override {
-    return c.hasLayer ? reinterpret_cast<const RunLayerInst*>(g_layerInst) : nullptr;
+  RunLayerInst* LayerInstance() override {
+    return c.hasLayer ? reinterpret_cast<RunLayerInst*>(g_layerInst) : nullptr;
   }
   float Dt() override { return c.dt; }
-  void BlendVars(float dt) override { c.addf(eBlend, dt); }
-  bool TurnVars(const Vec3* m) override {
-    if ((const uint8_t*)m != g_proc + 0x114) std::abort();
-    return c.add(eTurn), c.turn;
-  }
+  float GraphVarF(uint32_t hash) override { return graphVarF(hash); }
+  float SlopeRate() override { return c.slopeRate; }
   float LayerDuration() override { return c.dur; }
   float LayerTime() override { return c.time; }
   bool GraphEvent() override { return c.event; }
@@ -307,7 +312,8 @@ struct Env : RunProcGraphEnv {
     return instanceOf(g != nullptr, cls);
   }
   void* Request(uint32_t clip, float blend) override { return request(clip, blend); }
-  void Pin(void* in, uint32_t hash) override { c.add(ePin, instIndex(in)), c.add(ePin, hash); }
+  void PinTag(void* in, uint32_t hash) override { c.add(ePinTag, instIndex(in)), c.add(ePinTag, hash); }
+  void PinValue(void* in, uint32_t hash) override { c.add(ePinValue, instIndex(in)), c.add(ePinValue, hash); }
   bool Looping(void* in) override { return (static_cast<uint8_t*>(in)[4] & 4) != 0; }
   void SetClock(void* in, uint16_t loops, float phase) override {
     auto* b = static_cast<uint8_t*>(in);
@@ -381,7 +387,8 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x28cc530, (const void*)&s_rootSpeed);
   o.exe.patch_jump(0x28ce590, (const void*)&s_rate);
   o.exe.patch_jump(0x28cc1a0, (const void*)&s_instance);
-  o.exe.patch_jump(0x28daca0, (const void*)&s_pin);
+  o.exe.patch_jump(0x28daca0, (const void*)&s_pinTag);
+  o.exe.patch_jump(0x28db0d0, (const void*)&s_pinValue);
   o.exe.patch_jump(0x28cadb0, (const void*)&s_release);
   o.exe.patch_jump(0x1eff7d0, (const void*)&s_variant);
   o.exe.patch_jump(0x307ec20, (const void*)&s_random);
@@ -395,6 +402,8 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x107c820, (const void*)&s_steerRun);
   o.exe.patch_jump(0x3967b0, (const void*)&s_xform);
   o.exe.patch_jump(0xf8fe00, (const void*)&s_stopDist);
+  o.exe.patch_jump(0x28d2a10, (const void*)&s_varRead);
+  o.exe.patch_jump(0x107df40, (const void*)&s_shared);
   static void* rideVt[0x10];
   for (auto& f : rideVt) f = (void*)&std::abort;
   rideVt[0x68 / 8] = (void*)&s_rideVel;
@@ -409,9 +418,10 @@ int main(int argc, char** argv) {
   procVt[0xa0 / 8] = (void*)(o.exe.base + 0x12ffdb0);
   procVt[0xa8 / 8] = (void*)(o.exe.base + 0x1300280);
   procVt[0xc8 / 8] = (void*)(o.exe.base + 0x1300fb0);
-  procVt[0xd0 / 8] = (void*)&s_blend;
-  procVt[0xe8 / 8] = (void*)&s_turn;
-  procVt[0xf0 / 8] = (void*)&s_pinVars;
+  procVt[0xd0 / 8] = (void*)(o.exe.base + 0x1301140);
+  procVt[0xd8 / 8] = (void*)(o.exe.base + 0x1301250);
+  procVt[0xe8 / 8] = (void*)(o.exe.base + 0x1301740);
+  procVt[0xf0 / 8] = (void*)(o.exe.base + 0x13019f0);
   procVt[0xf8 / 8] = (void*)&s_request;
   procVt[0x100 / 8] = (void*)&s_cfg;
   auto put = [](uint8_t* b, size_t off, const void* p) { std::memcpy(b + off, &p, 8); };
@@ -471,7 +481,7 @@ int main(int argc, char** argv) {
     c.modeVar = r.chance(50) ? 0x4655a8c0 : uint32_t(r.next());
     c.gaitVar = pick(gaits);
     c.layerHandle = uint32_t(r.next());
-    c.hasLayer = r.chance(80), c.event = r.chance(50), c.weapon = r.chance(10), c.turn = r.chance(30);
+    c.hasLayer = r.chance(80), c.event = r.chance(50), c.weapon = r.chance(10);
     c.compA = r.chance(70), c.entity = r.chance(80), c.linkedGraph = r.chance(70), c.linkedInst = r.chance(70);
     c.twistInst = r.chance(50), c.fxComp = r.chance(70);
     for (bool& b : c.reqOk) b = r.chance(80);
@@ -503,6 +513,18 @@ int main(int argc, char** argv) {
     c.phase = r.chance(10) ? val(r, -1, 1) : r.uni(-0.5f, 5);
     c.rootSpeed = val(r, 0, 8), c.tis = r.chance(30) ? r.uni(0, 0.2f) : val(r, 0, 3);
     c.stopComp = r.chance(80), c.stopDist = val(r, 0, 5);
+    c.hasSlopeVar = r.chance(80), c.slopeVar = val(r, -60, 60), c.slopeRate = val(r, 0, 200);
+    std::memcpy(g_shared + 0xd90, &c.slopeRate, 4);
+    if (r.chance(50)) p.slopeInit = 0;
+    p.motion = r.chance(10) ? Vec3{r.uni(-0.005f, 0.005f), r.uni(-0.005f, 0.005f), r.uni(-0.005f, 0.005f)}
+                            : Vec3{val(r, -3, 3), val(r, -3, 3), val(r, -3, 3)};
+    c.hasTurnVar = r.chance(80), c.turnVar = r.chance(10) ? val(r, -1000, 1000) : r.uni(-180, 180);
+    for (int off : {0x2ec, 0x2f0, 0x2f4, 0x370, 0x374, 0x378}) {
+      const float v = val(r, -1, 1);
+      std::memcpy(g_mover + off, &v, 4);
+    }
+    g_mover[0x45f] = r.chance(50) ? 0 : uint8_t(r.next());
+    const bool alongNormal = r.chance(5);
     c.rand = uint32_t(r.next());
     if (r.chance(5)) {  // the draw lands one step past the first variant's weight
       const uint32_t m = 1 + uint32_t(r.next() % 1000);
@@ -534,12 +556,24 @@ int main(int argc, char** argv) {
     std::memcpy(g_layerInst + 0x400, &layerDur, 4);
     const uint32_t avoidFlags = uint32_t(r.next());
     std::memcpy(g_avoid + 0x174, &avoidFlags, 4);
+    const bool slow = r.chance(15);
     for (int off : {0x2d4, 0x2d8, 0x2dc, 0x2e0, 0x2e4, 0x2e8, 0x304, 0x308, 0x30c, 0x3c4, 0x3c8, 0x3cc}) {
-      const float v = val(r, -3, 3);
+      const float v = slow ? r.uni(-0.0006f, 0.0006f) : val(r, -3, 3);
       std::memcpy(g_mover + off, &v, 4);
     }
     const float mt = r.chance(10) ? 0.0f : val(r, 0, 0.05f);
     std::memcpy(g_mover + 0x44c, &mt, 4);
+    if (alongNormal && std::isfinite(mt) && mt > 0.0f) {  // the move nearly along the contact normal
+      const Vec3 u = Norm({r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)});
+      const float s = r.uni(0.02f, 1);
+      const Vec3 d{mt * (u.x * s + r.uni(-0.001f, 0.001f)), mt * (u.y * s + r.uni(-0.001f, 0.001f)),
+                   mt * (u.z * s + r.uni(-0.001f, 0.001f))};
+      std::memcpy(g_mover + 0x370, &u, 12);
+      std::memcpy(g_mover + 0x2d4, &d, 12);
+      std::memset(g_mover + 0x304, 0, 12);
+      std::memset(g_mover + 0x3c4, 0, 12);
+      g_mover[0x45f] = 1;
+    }
     for (int j = 0; j < kInst; ++j)
       for (int b = 0; b < kInstSize; ++b) g_inst[0][j][b] = g_inst[1][j][b] = uint8_t(r.next());
     const uint8_t force = r.chance(50) ? 0 : uint8_t(r.next());

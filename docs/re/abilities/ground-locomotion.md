@@ -146,8 +146,19 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   the cross product along the actor's up), mapped by +0x40..+0x44 to +-[0.0001, 0.9999]; the lean weight +0x14c
   springs to 1 (-4.25, -40) while |lean| > 0.2, +0x181 or 0.07 s after, else to 0 (-1.25, -60). Stop rate: while
   the stop anim +0x108 plays (not looping), rate = layer time left / (stop target distance / speed).
+- Slope vf26 0x1301140 with vf27 0x1301250, turn vf29 0x1301740 and pins vf30 0x13019f0, called by vf23 (same oracle,
+  the exe's own). Slope: graph 0xe656b7c = the last move's slope in degrees (atan2 of the move projected on the
+  contact normal +0x370 when 0x557e5c21 = 0x4655a8c0 and +0x45f, else the signed angle to the move without its
+  +0x2ec part; 0 under 0.01 per axis), after the first frame (+0x17b, set once time in state > 0) moved there at
+  shared config +0xd90 per second. Turn: graph 0x2960a194 = the Action motion's yaw in the actor frame; once the clip
+  is requested (+0x179) it decays there at -3 (0x3113170, AngleExpDecay), or on a graph event more than 135 degrees
+  off it snaps and pins; Twist = 0.5. Pins: 0x28db0d0 on bcb74ebf / 2960a194 / cb342342 / 89d4facb / bff41680 and
+  0x28daca0 on 6341694 / e2e03384 / 6db5aa73 / 5398d53b, on the layer instance and its linked-graph twin. vf31 is
+  Lookup(AnimGraph_Request 0x28c7080(graph, clip, 0, blend, 0)), vf32 shared config +0xd98. 57/57 non-equivalent
+  mutants.
 
 ## Next
 
-ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. Processor: vf26 0x1301140 (with vf27),
-vf29 0x1301740, vf30 0x13019f0, then init / OnEnter / OnExit (vf10 / 11 / 13); then Idle; difftest on the test set.
+ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. Processor: one env for vf15 and
+vf23, then init / OnEnter / OnExit (vf10 0x12ff520 / vf11 0x12ff7a0 / vf13 0x12ff6f0); then Idle; difftest on the
+test set.

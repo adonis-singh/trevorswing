@@ -104,6 +104,12 @@ float ExpDecay(float cur, float tgt, float c, float dt) {
   return float((sf(1.0f) - f) * tgt + f * cur);
 }
 
+float AngleExpDecay(float cur, float tgt, float c, float dt) {
+  const sf d = WrapPi(float(sf(tgt) - cur));
+  const sf f = crt_expf(float(sf(c) * dt));
+  return WrapPi(float(d * (sf(1.0f) - f) + cur));
+}
+
 // ucomiss followed by a lone je/jne: unordered compares as equal.
 static inline bool eq_zf(float a, float b) { return !(a < b || a > b); }
 

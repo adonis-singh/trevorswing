@@ -191,6 +191,106 @@ void StopRate(RunProc& p, float* rate, RunProcGraphEnv& env) {
   else *rate = float(sf(1e-10f) < fabs_bits(x) ? left / x : sf(0.0f));
 }
 
+// vf27 0x1301250: the slope (radians) of the mover's last move (as MoverSpeed's, scaled by the inverse time first):
+// with full and a found surface (+0x45f) the elevation of the move less its part along pubNormal; else the angle
+// between the move and its part off publishedUp, negative when the move goes down. 0 for moves within 0.01.
+float MoveSlope(const mover::MoverStandard& m, bool full) {
+  const sf t = m.pubMoveTime;
+  const sf inv = sf(0.0f) < t ? sf(1.0f) / t : sf(0.0f);
+  const sf vx = inv * (sf(m.actorDelta.x) - m.pub178.x - m.velocity.x);
+  const sf vy = inv * (sf(m.actorDelta.y) - m.pub178.y - m.velocity.y);
+  const sf vz = inv * (sf(m.actorDelta.z) - m.pub178.z - m.velocity.z);
+  const auto small = [](sf x, sf y, sf z) {
+    return !(fabs_bits(x) > sf(0.01f)) && !(fabs_bits(y) > sf(0.01f)) && !(fabs_bits(z) > sf(0.01f));
+  };
+  if (small(vx, vy, vz)) return 0.0f;
+  if (full && m.pubFound) {
+    const Vec3& u = m.pubNormal;
+    const sf dot = vx * u.x + vy * u.y + vz * u.z;
+    const sf px = vx - sf(u.x) * dot, py = vy - dot * u.y, pz = vz - sf(u.z) * dot;
+    const sf n = fmax_sse(fmax_sse(fabs_bits(pz), fabs_bits(py)), fabs_bits(px));
+    const sf r = sf(1.0f) / n;
+    const sf len = sqrt_ss((r * py) * (r * py) + (r * px) * (r * px) + (r * pz) * (r * pz));
+    if (!((sf(0.0f) < n ? len * n : sf(0.0f)) > sf(0.001f))) return 0.0f;
+    const Vec3 q = Norm({float(px), float(py), float(pz)});
+    const sf mm = fmax_sse(fabs_bits(sf(q.z)), fabs_bits(sf(q.x)));
+    const sf s = sf(1.0f) / mm;
+    const sf xz = sf(0.0f) < mm ? sqrt_ss((s * q.z) * (s * q.z) + (sf(q.x) * s) * (sf(q.x) * s)) * mm : sf(0.0f);
+    return Atan2(q.y, float(xz));
+  }
+  const Vec3& u = m.publishedUp;
+  const sf dot = vx * u.x + vy * u.y + vz * u.z;
+  const sf wx = vx - dot * u.x, wy = vy - dot * u.y, wz = vz - sf(u.z) * dot;
+  if (small(wx, wy, wz)) return 0.0f;
+  const float a = AngleBetweenUnnorm({float(vx), float(vy), float(vz)}, {float(wx), float(wy), float(wz)});
+  return vy >= sf(0.0f) ? a : float(-sf(a));
+}
+
+// vf26 0x1301140: graph 0xe656b7c = the move's slope in degrees, after the first frame moved there from the
+// variable's value at SlopeRate per second.
+void SlopeVar(RunProc& p, const mover::MoverStandard& m, float dt, RunProcGraphEnv& env) {
+  const float slope = float(sf(MoveSlope(m, env.GraphU(0x557e5c21) == 0x4655a8c0u)) * sf(57.295776f));
+  const float v = p.slopeInit ? MoveTowards(env.GraphVarF(0xe656b7c), slope, env.SlopeRate(), dt) : slope;
+  env.GraphFloat(0xe656b7c, v);
+  if (env.TimeInState() > 0.0f) p.slopeInit = 1;
+}
+
+void PinVars(RunProcGraphEnv& env, void* inst) {
+  for (const uint32_t h : {0xbcb74ebfu, 0x2960a194u, 0xcb342342u, 0x89d4facbu, 0xbff41680u}) env.PinValue(inst, h);
+  for (const uint32_t h : {kVarAnimGait, kVarGait, 0x6db5aa73u, 0x5398d53bu}) env.PinTag(inst, h);
+}
+
+// vf30 0x13019f0: pins the layer instance's direction, turn, lean and gait variables, and its twin's in the linked
+// graph.
+void PinLayerVars(RunProcGraphEnv& env) {
+  RunLayerInst* layer = env.LayerInstance();
+  if (!layer) return;
+  PinVars(env, layer);
+  void* linked = env.LinkedGraph();
+  if (!linked) return;
+  if (void* twin = env.Instance(linked, layer->clip)) PinVars(env, twin);
+}
+
+// vf29 0x1301740: graph 0x2960a194 = the Action motion's yaw in the actor frame (degrees). Once the clip is
+// requested it decays there from the variable's value, or snaps on a graph event when more than 135 degrees off
+// (pinning the layer variables; returns true). Twist = 0.5.
+bool TurnVars(RunProc& p, RunProcGraphEnv& env) {
+  const float cur = env.GraphVarF(0x2960a194);
+  float target = cur;
+  const Mat4 xf = env.ActorXform();
+  const Vec3& mv = p.motion;
+  sf lx = sf(mv.y) * xf.r[0].y + sf(mv.x) * xf.r[0].x + sf(mv.z) * xf.r[0].z;
+  const sf ly = sf(mv.y) * xf.r[1].y + sf(mv.x) * xf.r[1].x + sf(mv.z) * xf.r[1].z;
+  sf lz = sf(mv.y) * xf.r[2].y + sf(mv.x) * xf.r[2].x + sf(mv.z) * xf.r[2].z;
+  if (ly * ly + lx * lx + lz * lz > sf(0.0001f)) {
+    const sf n = fmax_sse(fmax_sse(fabs_bits(lz), fabs_bits(ly)), fabs_bits(lx));
+    if (n > sf(0.0f)) {
+      const sf r = sf(1.0f) / n;
+      const sf a = lx * r, b = ly * r, c = lz * r;
+      const sf k = sf(1.0f) / sqrt_ss(b * b + a * a + c * c);
+      lx = k * a;
+      lz = k * c;
+    }
+    target = float(sf(Atan2(float(lx), float(lz))) * sf(57.295776f));
+  }
+  bool snapped = false;
+  if (p.requested) {
+    const sf cr = sf(cur) * sf(0.017453292f), tr = sf(target) * sf(0.017453292f);
+    float v;
+    if (fabs_bits(sf(WrapPi(float(tr - cr)))) > sf(2.3561945f) && env.GraphEvent()) {
+      PinLayerVars(env);
+      snapped = true;
+      v = float(tr);
+    } else {
+      v = AngleExpDecay(float(cr), float(tr), -3.0f, env.Dt());
+    }
+    target = float(sf(v) * sf(57.295776f));
+  }
+  env.GraphFloat(0x2960a194, target);
+  env.GraphFloat(kTwist, 0.5f);
+  return snapped;
+}
+
 int32_t DirectionValue(int32_t direction) {
   switch (direction) {
     case 4: return 2;
@@ -227,19 +327,19 @@ void PickVariant(RunProc& p, RunProcGraphEnv& env) {
 
 void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, double clock, RunProcGraphEnv& env) {
   if (!env.HasGraph()) return;
-  if (!p.requested && p.f17a) env.PinLayerVars();
+  if (!p.requested && p.f17a) PinLayerVars(env);
   const int32_t clipIn = p.clip, prevIn = p.prevClip;
   if (clipIn != prevIn) {
     force = true;
     p.prevClip = clipIn;
     p.prevAnimRateScale = p.animRateScale;
-    env.PinLayerVars();
+    PinLayerVars(env);
   }
   uint32_t animGait = env.GraphU(kVarAnimGait);
   if (!p.animGait) p.animGait = int32_t(animGait);
   if (p.animGaitSet == -1) {
     if (animGait != uint32_t(p.animGait)) {
-      env.PinLayerVars();
+      PinLayerVars(env);
       if (!p.f17f) force = !LoopClip(p.prevClip);
       p.animGait = int32_t(animGait);
     }
@@ -268,8 +368,8 @@ void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, dou
   }
 
   const float dt = env.Dt();
-  env.BlendVars(dt);
-  bool restart = env.TurnVars(&p.motion) || force;
+  SlopeVar(p, m, dt, env);
+  bool restart = TurnVars(p, env) || force;
   const uint32_t gait = env.GraphU(kVarGait);
   const uint32_t gaitWant = p.gait == -1 ? gait : env.EnumHash(p.gait);
   const float now = float(clock);
@@ -278,7 +378,7 @@ void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, dou
   const bool event = env.GraphEvent();
   float startPhase = -1.0f;
   if ((!(env.TimeInState() >= 0.101f) || now > p.gaitSwitchAt) && gait != gaitWant) {
-    if (p.requested || p.f17a) env.PinLayerVars();
+    if (p.requested || p.f17a) PinLayerVars(env);
     env.GraphTag(kVarGait, gaitWant);
     p.gaitSwitchAt = float(sf(now) + sf(0.15f));
     restart = true;
@@ -302,9 +402,9 @@ void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, dou
     if (env.WeaponActive()) clip = RunProcIdleAnim(p, env.AvoidFlags());
     void* inst = env.Request(clip, p.requestBlend);
     if (inst && p.prevClip) {
-      env.Pin(inst, kVarGait);
+      env.PinTag(inst, kVarGait);
       if (linked)
-        if (void* li = env.Instance(linked, clip)) env.Pin(li, kVarGait);
+        if (void* li = env.Instance(linked, clip)) env.PinTag(li, kVarGait);
     }
     if (inst) {
       if (LoopClip(p.prevClip)) env.ClipFx(clip);
@@ -325,9 +425,9 @@ void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, dou
       p.variant = -1;
     }
     if (inst) {
-      env.Pin(inst, kVarAnimGait);
+      env.PinTag(inst, kVarAnimGait);
       if (linked)
-        if (void* li = env.Instance(linked, clip)) env.Pin(li, kVarAnimGait);
+        if (void* li = env.Instance(linked, clip)) env.PinTag(li, kVarAnimGait);
     }
     p.requested = 1;
   }
