@@ -161,3 +161,14 @@
   tmNoSpeedMomentum 0 vs 1 at the swing entry 141; InitAnim trackerState 0 vs 3 is the seeded run's: 0xf348e0
   (batchFrame) sets fall mode 3 after 0.05 s on the ground (mover +0x6dc), and --enter-jump skips ground(). Same:
   config, setups, mover716, moverHeight, tm760, tm7d4, tracker700, chase, indoors, axis.
+
+## 10-02 11:50 Ledge drop type 9 on swing-host's freerun run.pad
+
+- tse_game (main 7c074f56 + debug prints) on data/scratch/swing-host/freerun/run.pad (start -8.139, -748.442,
+  43.123, heading 160.1; 60 rows still, then RT + full stick): the ground free-run check (Run's TM vf102, run on
+  the stick's first frame by the ground-state STAND-IN) reaches TransitionJumpDownFromLedge on RT's first frame.
+  At RequestDismount: ActionPressed 0, Setting59 0, TM +0x802 0xe8, TM +0x7d0 0x20 (the host macro has no
+  0x180000). The sprint slot 0x83646ce7 (index 25) is not blocked and nothing consumes it (no consume call in the
+  run); down = now, hold 0, so ButtonHeld(0.2 s) is false and the type is 9. Air has no type-9 template, so it
+  throws. swing-host found the same (board 11:25) and asked msm2-harness for a walk-off dev take; I asked for
+  run.pad's own input too, to see whether MSM2 drops 9 there or mounts first.
