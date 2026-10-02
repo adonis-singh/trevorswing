@@ -1855,3 +1855,152 @@ hook wrip_frame 1417d00
   pre  proc   [rcx] 0x190
   post regs
   post proc   [@rcx] 0x190
+
+# HeroStateWallRunTopMount (docs/re/wallrun.md): the processor (0x1b8 bytes) and driver (0x150 bytes) with each
+# function's state before and after, and the engine calls' arguments and results, for wallrun_topmount_replay.
+# Ranges: processor OnEnter 1434970-1434c40, OnExit 1434c40-1434c78, the root on the basis 1435140-14352a7, motion
+# 14352b0-14359f8; driver OnEnter 1435dd0-1435e93, CheckTransitions 1435ea0-1435ff3, OnExit 1436000-143602e.
+hook wrtm_enter 1434970
+  pre  regs
+  pre  this   rcx 0x1b8
+  pre  req    rdx 0x3c
+  post this   @rcx 0x1b8
+  post ledge  [@rcx+0x100] 0x44
+hook wrtmx_lpenter 12182b0
+  pre  regs
+  post proc   @rcx 0x1b8
+  callers 1434970-1434c40
+hook wrtmx_procflags 119e120
+  pre  regs
+  callers 1434970-1434c40
+hook wrtmx_clipfind 28ce180
+  pre  regs
+  callers 1434970-1434c40 1435dd0-1435e93
+hook wrtmx_clip 28b6720
+  post regs
+  post len    rax+0x400 4
+  callers 1434970-1434c40 1435dd0-1435e93
+hook wrtmx_clipdone 28cc150
+  pre  regs
+  callers 1434970-1434c40 1435dd0-1435e93
+hook wrtmx_range 3257000
+  pre  regs
+  post regs
+  callers 1434970-1434c40 1435dd0-1435e93
+hook wrtmx_bone 28da300
+  pre  regs
+  pre  stk    rsp 0x38
+  post out    @rdx 64
+  callers 1434970-1434c40
+hook wrtmx_greset 28cb150
+  pre  regs
+  callers 1434970-1434c40
+hook wrtmx_gtag 28ce990
+  pre  regs
+  callers 1434970-1434c40
+hook wrtmx_animreq 28c7080
+  pre  regs
+  callers 1434970-1434c40
+
+hook wrtm_exit 1434c40
+  pre  regs
+  pre  this   rcx 0x1b8
+  post regs
+hook wrtmx_lpexit 12183f0
+  pre  regs
+  callers 1434c40-1434c78
+
+# The motion (batch 0x1434cc0 calls it per processor) and the basis batch 0x1434d30 (no calls).
+hook wrtm_motion 14352b0
+  pre  regs
+  pre  this   rcx 0x1b8
+  pre  am     [[rcx+0x10]] 0x40
+  pre  m154   [[rcx+0xf0]+0xf8]+0x154 4
+  pre  m77c   [[rcx+0xf0]+0xf8]+0x77c 4
+  post this   @rcx 0x1b8
+  post m154   [[@rcx+0xf0]+0xf8]+0x154 4
+  post m77c   [[@rcx+0xf0]+0xf8]+0x77c 4
+hook wrtmx_adv 29ba030
+  pre  regs
+  callers 14352b0-14359f8
+hook wrtmx_sready 2beead0
+  pre  h      rcx 4
+  post regs
+  callers 14352b0-14359f8
+hook wrtmx_sres 2beea10
+  pre  h      rcx 4
+  post regs
+  callers 14352b0-14359f8
+hook wrtmx_shit 2bf1a40
+  post p      rax 12
+  callers 14352b0-14359f8
+hook wrtmx_sweep 2c00900
+  pre  regs
+  pre  from   r9 12
+  pre  to     [rsp+0x28] 12
+  post h      @rdx 4
+  callers 14352b0-14359f8
+hook wrtmx_ltime 28cc750
+  post regs
+  callers 14352b0-14359f8 1435ea0-1435ff3
+hook wrtmx_rstep 425ee0
+  post out    @rdx 0x20
+  callers 14352b0-14359f8
+hook wrtmx_root 28cbd60
+  pre  regs
+  post out    @rdx 0x20
+  callers 1435140-14352a7 14352b0-14359f8
+hook wrtmx_pos 29ba760
+  post pos    rax 12
+  callers 14352b0-14359f8
+hook wrtmx_move 35145b0
+  pre  regs
+  pre  d      rdx 12
+  pre  f      r8 12
+  callers 14352b0-14359f8
+hook wrtm_basis 1434d30
+  pre  regs
+  pre  proc   [rcx] 0x1b8
+  pre  ledge  [[rcx]+0x100] 0x44
+  post regs
+  post proc   [@rcx] 0x1b8
+
+# Driver.
+hook wrtml_enter 1435dd0
+  pre  regs
+  pre  this   rcx 0x150
+  pre  req    rdx 0x3c
+  pre  cam    [[rcx+0x128]+0x108]+0x80 0x60
+  post this   @rcx 0x150
+  post cam    [[@rcx+0x128]+0x108]+0x80 0x60
+hook wrtmx_lpdenter 1218fe0
+  pre  regs
+  post drv    @rcx 0x150
+  callers 1435dd0-1435e93
+hook wrtml_ct 1435ea0
+  pre  regs
+  pre  this   rcx 0x150
+  pre  graph  [[rcx+0x128]+0x50]+0xa0 16
+  post regs
+hook wrtmx_gjump 110f620
+  pre  regs
+  post regs
+  callers 1435ea0-1435ff3
+hook wrtmx_run 1103340
+  pre  regs
+  post regs
+  callers 1435ea0-1435ff3
+hook wrtmx_idle 1103080
+  pre  regs
+  post regs
+  callers 1435ea0-1435ff3
+hook wrtml_exit 1436000
+  pre  regs
+  pre  this   rcx 0x150
+  pre  campt  [rcx+0x128]+0x108 8
+  pre  cam    [[rcx+0x128]+0x108]+0xd0 4
+  post regs
+  post cam    [[@rcx+0x128]+0x108]+0xd0 4
+hook wrtmx_lpdexit 1219040
+  pre  regs
+  callers 1436000-143602e
