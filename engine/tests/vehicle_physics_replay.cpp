@@ -37,6 +37,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <optional>
 #include <set>
 
 #include "gta_access.h"
@@ -51,6 +52,7 @@ namespace {
 
 bool g_port_running = false;
 uint64_t g_port_unreached = 0;
+std::optional<uint64_t> g_port_bad_target;  // with g_port_unreached the site: an indirect call to an untranslated target
 sigjmp_buf g_port_jmp;
 
 }  // namespace
@@ -59,12 +61,18 @@ uint64_t G(uint64_t rva) { return gd::g_exe.base + rva; }
 uint64_t liftCode(uint64_t p) { return p - gd::g_exe.base; }
 uint32_t liftTimeGetTime() { return 0; }
 void liftBadTarget(uint64_t site, uint64_t target) {
-  std::fprintf(stderr, "translation: call at %#lx to untranslated %#lx\n", (unsigned long)site, (unsigned long)target);
-  std::abort();
+  if (!g_port_running) {
+    std::fprintf(stderr, "translation: call at %#lx to untranslated %#lx\n", (unsigned long)site, (unsigned long)target);
+    std::abort();
+  }
+  g_port_unreached = site;
+  g_port_bad_target = target;
+  siglongjmp(g_port_jmp, 1);
 }
 void liftUnreached(uint64_t rva) {
   if (!g_port_running) std::abort();
   g_port_unreached = rva;
+  g_port_bad_target.reset();
   siglongjmp(g_port_jmp, 1);
 }
 
@@ -804,7 +812,10 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
       icalls.insert(g_icalls_call.begin(), g_icalls_call.end());
     }
     char k[128];
-    if (unreached) std::snprintf(k, sizeof k, "%s: translation reached %#lx", h.c_str(), (unsigned long)g_port_unreached);
+    if (unreached && g_port_bad_target)
+      std::snprintf(k, sizeof k, "%s: translation call at %#lx to untranslated %#lx", h.c_str(),
+                    (unsigned long)g_port_unreached, (unsigned long)*g_port_bad_target);
+    else if (unreached) std::snprintf(k, sizeof k, "%s: translation reached %#lx", h.c_str(), (unsigned long)g_port_unreached);
     else if (faulted && g_unresolved) std::snprintf(k, sizeof k, "%s: call to unresolved import %s", h.c_str(), g_unresolved);
     else if (faulted)
       std::snprintf(k, sizeof k, "%s: fault at %#lx address %#lx", h.c_str(),
@@ -988,6 +999,7 @@ int main(int argc, char** argv) {
     return runLoop(rec, snap, iat, iat_bound, loop_out, lifted, watch, trace_out, hook,
                    access_out ? std::fopen(access_out, "w") : nullptr);
   std::map<uint64_t, uint64_t> port_unreached, port_faults;
+  std::map<std::pair<uint64_t, uint64_t>, uint64_t> port_bad_targets;
   size_t calls_faulted = 0;
   uint64_t port_calls = 0;
   std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, concurrent;
@@ -1142,7 +1154,8 @@ int main(int argc, char** argv) {
       g_in_call = false;
       g_port_running = false;
       port_calls++;
-      if (unreached) port_unreached[g_port_unreached]++;
+      if (unreached && g_port_bad_target) port_bad_targets[{g_port_unreached, *g_port_bad_target}]++;
+      else if (unreached) port_unreached[g_port_unreached]++;
       if (port_faulted) port_faults[g_fault_addr]++;
       g_unresolved = nullptr;
       bool same = !unreached && !port_faulted;
@@ -1173,6 +1186,9 @@ int main(int argc, char** argv) {
     std::printf("translation ran on %lu calls\n", (unsigned long)port_calls);
     for (auto [rva_, k] : port_unreached)
       std::printf("  translation reached untranslated %#lx in %lu calls\n", (unsigned long)rva_, (unsigned long)k);
+    for (auto [st, k] : port_bad_targets)
+      std::printf("  translation called untranslated %#lx at %#lx in %lu calls\n", (unsigned long)st.second,
+                  (unsigned long)st.first, (unsigned long)k);
     for (auto [addr, k] : port_faults)
       std::printf("  translation faulted at address %#lx in %lu calls\n", (unsigned long)addr, (unsigned long)k);
   }
