@@ -62,8 +62,17 @@ polyline, waves, sway, hand curve and strands. RE notes: `docs/re/webline.md`; s
   a webline.spec test set dumps the asset configs (pointers into MSM2 memory: sway block and its asset).
 - Not filled on the host: the zip's entity handles +0x10c/+0x110/+0x114 (AttachPoints 0x13928e0 via 0x34d2e50),
   so zip far ends are world points.
-- STAND-IN WebRopes::lines (kind 3 from Output::hands) is left for the slingshot (0x1310fa0); the wall run
-  (swing-port) and the point launch (launch-port) call WebRopes. Its last user deletes Output::hands and lines().
+- The slingshot's lines run on WebRopes: 0x1310fa0 (port/abilities/slingshot.cpp SlingshotLinesFire behind the
+  env's WebLinesFire, webline_oracle "sling lines"), with the state's time in phase (dt summed after entry);
+  HasLineSystem true, LineRelease 0xab25e0(h, 0, 0). The env's WebLines(bool) 0x13111f0 is the anchored
+  entities' pull 0x1311150 (+0x160 Pull_Time), not lines. msm2::webline::StateLineCalls serves zip and slingshot.
+  Oracle 20000 cases 0 failed (2521 sling shots, 1574 joint far ends); mutants (right user 0x100 -> 0x10, right
+  far end tested on leftBone) each fail 4 of 3000.
+- STAND-IN WebRopes::lines (kind 3 from Output::hands) is left for the point launch until launch-port's patch
+  lands; then Output::hands and lines() go.
+- Jump web line (port/state/fall_proc.cpp JumpVf35: kind 1 slot 1 at the clip's StartWebLineEvent, far end
+  vf36 0x12ddf90 = hero pos + 20 up + 5 forward, entity 0, then 0x10ebbc0(0, line, 0.5)): the host's FallProcEnv
+  answers WebLine false; no test-set jump reached it. Next after the asset configs.
 - Not hosted: slots 2..5 (0x10eb680), the splat machine 0xab39a0 (far end freeze at the impact point from
   state 3), effects, kind 7 0xaaea70.
 - Render main efbe84ea (session webline-lines-20261002-213556, checks pass): the swing line ends at the hand
