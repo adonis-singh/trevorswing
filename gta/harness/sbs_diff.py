@@ -15,7 +15,8 @@ kPedOrigin (1 m) below the ped origin.
 
 Channels and tolerances (TOL):
   state        host traversal state (MSM2 name through HOST_STATE) != MSM2 HeroState for more than RUN rows (from
-               MSM2's first state_enter: a perched opening has none before the takeoff)
+               MSM2's first state_enter: a perched opening has none before the takeoff); MSM2's crawl states compare
+               as one (MSM2_GROUP), as the host logs one wall_crawl state
   class        layer-0 class of the host's hero graph (graph_class) != MSM2's latest layer-0 request on the swing's
                graph (graph_trace.msm2_graph) for more than RUN rows; from MSM2's first swing request
   clip         clip set the host plays (anim_blend, else anim_clip) != MSM2's layer-0 class name, same rows
@@ -65,8 +66,10 @@ HOST_STATE = {"jump": "HeroStateJump", "fall": "HeroStateFall", "swing": "HeroSt
               "glide": "HeroStateWingsuitGlide", "sprint_mount": "HeroStateSprintMount", "airdive": "HeroStateAirDive",
               "air_trick": "HeroStateAirTrick", "ledge_vault": "HeroStateLedgeVault", "wall_run_jump": "HeroStateWallRunJump",
               "point_launch": "HeroStateZipToPointLaunch", "wall_run": "HeroStateWallRunMove",
-              "over_ledge": "HeroStateJumpOverLedge",
+              "over_ledge": "HeroStateJumpOverLedge", "wall_crawl": "HeroStateWallCrawl",
               "vault_dismount": "HeroStateVaultDismount", "sprint_mount_vault": "HeroStateSprintMountToVault"}
+MSM2_GROUP = {s: "HeroStateWallCrawl" for s in ("HeroStateWallGrasp", "HeroStateWallCrawlEnter", "HeroStateWallCrawlIdle",
+                                             "HeroStateWallCrawlMove", "HeroStateWallCrawlToJump")}
 HOST_VAR = {0x14049A0B: "graph_swing_angle", 0xF8D44865: "graph_lean", 0x31B78A49: "graph_twist",
             0xFC348363: "graph_flop", 0xE47DA57F: "graph_swing_time"}  # msm2/anim.h kVar*
 SWING_ANGLE, SWING_TIME = 0x14049A0B, 0xE47DA57F
@@ -104,7 +107,7 @@ def sides(gdir: Path, name: str) -> tuple[dict, dict, int, int, dict]:
         er, hr = erows[s], hrows[s]
         mo, ho = turn(mp(s) - mp(h - 1)), hp(s) - hp(h - 1)
         mv, hv = turn(mp(s) - mp(s - 1)) / dts[s], (hp(s) - hp(s - 1)) / dts[s]
-        m[s] = {"state": er["state"], "pos": mo, "vel": mv, "energy": mv @ mv / 2 + G * mo[2],
+        m[s] = {"state": MSM2_GROUP.get(er["state"], er["state"]), "pos": mo, "vel": mv, "energy": mv @ mv / 2 + G * mo[2],
                 "rope": float(np.linalg.norm(sbs_host.gta_point(er, "a") - mp(s))) if er["ax"] else None,
                 "cam_dist": float(mcam[s]["dist"]), "cam_yaw": wrap(path_deg - float(mcam[s]["yaw"])),
                 "cam_pitch": float(mcam[s]["pitch"])}
