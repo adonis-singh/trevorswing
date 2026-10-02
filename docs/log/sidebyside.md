@@ -449,3 +449,18 @@
   differs run to run: 42.1, 49.8 vs MSM2 47.9; same pose to 140), hit a wall at 151, handed back and died in tse
   'air: no snapshot for jump type 9' (launch-port claimed it); zips never ran.
 - 135227 (perch alone, bfaa8797): swing 141 to release 322 and lands; capture dropped 30 frames, no mp4.
+
+## 2026-10-02 15:45 — seeded swing clip, perched takeoff spring, foliage (sbs-20261002-144240, 152047)
+
+- 144240: seeded rt140 and peter_swing_launch swing on the fall's clip throughout (fall_land / ledgeperch_leap_toair);
+  lead: Host::enter resets the graph but not the swing processor's p.anim, so a swing whose wanted class equals the
+  previous run's last class requests nothing (fix pending). sbs_diff swing_clip (f885b546) fails such rows over the
+  whole window. peter_swing_launch first GTA run: jump 93, swing 122, point_launch 180, beam_idle 217 (Peter 230).
+- sbs_diff pairs the host's camera with the next log row (642c2252; the plugin logs the last rendered camera); from
+  7260abba the host's follow camera is logged as hcam_* (no shake, no lag).
+- 152047 rt140_perch: the takeoff turns through the mover facing spring (lead ef204ca8), Jump->Fall 114 as MSM2;
+  sbs_diff before 141 only cam_dist at 137 (MSM2's camera meets its roof at 136). Fails feelcheck's camera limit in
+  beam_idle (the pad's right-stick turn; cam_limits.json has no perched turn) and the swing passes a roof garden
+  (camera in foliage 142-160). place() now waits for GTA's camera to stop easing (4e42517d: it eased 2.3 deg).
+- probe (421cb497) also lists the frames where foliage (shape test flag 256) is between MSM2's camera eye (_cam.csv
+  turned onto the spot) and the hero's chest.
