@@ -3,8 +3,10 @@
 // (HTM vf219 0x112e540, +0x6d8), HeroStatePerchEnter (processor OnEnter 0x134ca10 and update 0x134d700, Local
 // OnEnter / batch 0x134ea20 / OnExit and CheckTransitions 0x134e2e0), HeroStateBeamIdle (processor OnEnter
 // 0x1208350 and the motion 0x12099b0 of its update 0x1209580, Local OnEnter / batches 0x1204d00 and 0x120b370 /
-// OnExit and CheckTransitions 0x120a530) and HeroStateBeamMove, the walk along the perch that BeamIdle's move
-// request 0x1204860 starts (processor state_beam_move_proc.h, Local state_beam_move.h). RE notes:
+// OnExit and CheckTransitions 0x120a530), HeroStateBeamIdleChargeJump, BeamIdle crouched while the traversal
+// tracker charges a jump (requested by BeamIdle vfa0 0x120b040 and BeamMove through 0x1204780; processor OnEnter
+// 0x1209de0 and vf23 0x1209e10, CheckTransitions 0x120a0d0) and HeroStateBeamMove, the walk along the perch that
+// BeamIdle's move request 0x1204860 starts (processor state_beam_move_proc.h, Local state_beam_move.h). RE notes:
 // docs/re/abilities/perch.md.
 //
 // Frame order (assumed, as HostWallCrawl): HeroBeamCollision's results 0xf11e00 (its batch A) and the hero
@@ -12,7 +14,8 @@
 // the current state; a transition taken runs the old state's Local OnExit (then BeamMove's processor OnExit; the
 // other processor OnExits are not ported) and the new state's processor, then Local, OnEnter (BeamMove: the Local's
 // init 0x120cdf0 and the processor's 0x120b720 first); then the processor update and the Local batches (PerchEnter:
-// update, batch; BeamIdle: batch A, motion, batch B; BeamMove: batch A, processor update, batch B); then
+// update, batch; BeamIdle: batch A, motion, batch B; ChargeJump: batch A, motion, vf23, batch B; BeamMove: batch A,
+// processor update, batch B); then
 // HeroBeamCollision's side sweeps 0xf11820 from the ref (its batch B) and the finder's update pass 0xf93640. The
 // sweeps and capsule casts run at once on World and their hits answer the next frame's results (the finder's hop
 // sweeps: the next 0xf93c60). BeamMove's messages reach its processor when sent (batch A's graph message: vf16
@@ -28,9 +31,8 @@
 // BeamIdle perch mode of [cache+0x278] (-1), the [cache+0xe8] points (none near), its camera alignment (no camera
 // manager), mover mode / camera flag writes, the actor events 0xf2f3e0 / 0xf328e0 and mover 0x3514aa0, the clip
 // variant variable of its clip start (not set), its driver batch 0x29ba030 and update message (stamped only), the
-// entity clock (0: the phase clock is the game clock) and the traversal tracker's charge (none: no charge jump from
-// the walk). The transitions to states the host does not run
-// decline: BeamIdleChargeJump, DynamicSplineMove, the side exits to free run and jump-down (0x1204be0, TM +0x340 /
+// entity clock (0: the phase clock is the game clock). The transitions to states the host does not run
+// decline: DynamicSplineMove, the side exits to free run and jump-down (0x1204be0, TM +0x340 /
 // +0x318), the beam hop 0x12045f0, the next beam 0x1203f70, the perch-to-perch launch and the other TM slots. LS
 // ledges have no platform and no 0xae9d900 component.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
@@ -60,6 +62,7 @@ struct BeamTuning {
     msm2::state::BeamWalkConfig walk;    // HeroTraversalConfig.BeamWalkConfig
     msm2::state::PerchTypeIds ids;       // u32 globals 0xb237e0c, 0xb2378bc, 0xb24d1fc
     msm2::state::BeamMoveSpeeds speeds;  // the kBeam HeroSpeedConfig (0x107cb80([cache+0x80], 10))
+    uint32_t chargeJumpId;               // u32 global 0xb2379bc (HeroStateBeamIdleChargeJump)
 };
 std::unique_ptr<BeamTuning> loadBeamTuning(const std::string& path);
 
@@ -78,6 +81,7 @@ struct BeamFrame {
     World* world;                        // HeroBeamCollision's side sweeps, the BeamPathFinder's casts
     const msm2::ledge::Hunter* hunter;   // the hero's LedgePathHunter (list 6: the finder's hop candidates)
     float moverRadius;                   // MoverStandard +0x78, the hero capsule's radius
+    float charge;                        // HeroTraversalTracker +0x2fc, the charged jump's build-up (0..1)
 };
 
 // The host side: the transitions out of the perch states (true when the host took the transition and has left the
@@ -104,9 +108,10 @@ public:
 
 class HostBeam {
 public:
-    enum class State { None, PerchEnter, BeamIdle, BeamMove };
+    enum class State { None, PerchEnter, BeamIdle, ChargeJump, BeamMove };
 
-    HostBeam(const std::string& tuningPath, tslp::LedgeWorld& ledges, SwingAnim& anim);
+    // rng: the state of Xorshift128 0x307ec20 (image 0xc149df8), which BeamIdle's fidget timer draws from.
+    HostBeam(const std::string& tuningPath, tslp::LedgeWorld& ledges, SwingAnim& anim, uint32_t (&rng)[4]);
     ~HostBeam();
     // Mode entry: no perch.
     void reset();

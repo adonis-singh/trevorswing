@@ -11,6 +11,7 @@
 #include "answers.h"
 #include "camera_shake.h"
 #include "camera_world.h"
+#include "charge.h"
 #include "coords.h"
 #include "dropoff.h"
 #include "freerun.h"
@@ -249,8 +250,7 @@ public:
            const std::string& trickPath, const std::string& wallRunPath, const std::string& crawlPath,
            const std::string& kickPath, const std::string& overLedgePath, const std::string& shakePath,
            const std::string& freeRunPath, const std::string& ledgeGrabPath, const std::string& heroMoverPath,
-           const std::string& beamPath,
-           SwingAnim& anim)
+           const std::string& beamPath, const std::string& chargePath, SwingAnim& anim)
         : inputPath_(inputPath),
           wallRunPath_(wallRunPath),
           crawlPath_(crawlPath),
@@ -274,7 +274,8 @@ public:
           overLedge_(*overLedgeTun_),
           freeRun_(freeRunPath),
           ledgeGrabTun_(loadLedgeGrabTuning(ledgeGrabPath)),
-          beam_(beamPath, *ledges_, anim) {
+          beam_(beamPath, *ledges_, anim, rng_),
+          charge_(chargePath) {
         loadHeroMover(heroMoverPath, heroMover_);
         jumpEnv_.o = this;
         mountHost_.o = this;
@@ -319,6 +320,7 @@ public:
 
     bool ground(bool first, float dt, const Pad& pad, const Seed& s, World& world) override {
         if (first) reset(s, world);
+        onGround_ = true;
         world_ = &world;
         cq_.world = &world;
         dt_ = dt;
@@ -469,6 +471,7 @@ public:
         // After a ground() that requested this state, the frame's clock, input, mover, tracker and prompt ran there.
         const bool entry = groundEntry_;
         groundEntry_ = false;
+        onGround_ = false;
         if (!entry) {
             dt_ = dt;
             now_ += dt;
@@ -1410,7 +1413,7 @@ private:
     struct FrameHostImpl final : msm2::tracker::FrameHost {
         Ported* o = nullptr;
         void Effects(float) override {}    // speed lines, hand contrails and the screen effect are not drawn
-        void Charge(float) override {}     // STAND-IN: the charged jump is not hosted
+        void Charge(float dt) override { o->charge_.update(o->tun_->trk, o->tm(), o->chargeStates(), dt); }
         void WingsMesh(bool) override {}   // Trevor has no wings mesh
         // HeroStateBase: never HeroStateAirDrag or HeroStateAirTrick2, which the host does not have.
         uint32_t StateClass() override { return 0xb22dfc0; }
@@ -2329,7 +2332,7 @@ private:
     };
 
     // ---- perch (HostBeam: TransitionPerch from the air checks, TransitionBeamIdle from the point launch,
-    // HeroStatePerchEnter, HeroStateBeamIdle and HeroStateBeamMove)
+    // HeroStatePerchEnter, HeroStateBeamIdle, HeroStateBeamIdleChargeJump and HeroStateBeamMove)
 
     BeamFrame beamFrameIn() {
         const bool on = beam_.active();
@@ -2346,6 +2349,7 @@ private:
         f.world = world_;
         f.hunter = &perch_.hunter();
         f.moverRadius = heroMover_.capsule.radius;
+        f.charge = trkF(0x2fc);
         return f;
     }
 
@@ -2401,6 +2405,7 @@ private:
         if (st != beamState_) {
             zip_.stateChanged(st == HostBeam::State::PerchEnter ? ZipState::PerchEnter
                               : st == HostBeam::State::BeamIdle ? ZipState::BeamIdle
+                              : st == HostBeam::State::ChargeJump ? ZipState::BeamIdleChargeJump
                                                                 : ZipState::BeamMove);
             beamState_ = st;
         }
@@ -2816,6 +2821,7 @@ private:
                 switch (beam_.state()) {
                     case HostBeam::State::PerchEnter: return "perch_enter";
                     case HostBeam::State::BeamIdle: return "beam_idle";
+                    case HostBeam::State::ChargeJump: return "beam_charge_jump";
                     case HostBeam::State::BeamMove: return "beam_move";
                     case HostBeam::State::None: break;
                 }
@@ -3115,6 +3121,16 @@ private:
 
     // ---- ground jump: HeroStateRun vf45 0x1305920 and HeroStateIdle vf20 0x1363bf0 -> TransitionGroundJump 0x110f620
 
+    // The classes 0xf34cb0 tests the hero state against, a bit per ChargeJumpState: GTA's ground is Idle or Run
+    // (STAND-IN for MSM2's choice, as below), the perch states are HeroStateBeamBase.
+    uint32_t chargeStates() {
+        using CS = msm2::abilities::ChargeJumpState;
+        if (onGround_) return 1u << int(tm().f7d4 > airTun_->stickMin ? CS::Run : CS::Idle);
+        if (move_ == Move::Perch) return 1u << int(CS::BeamBase);
+        if (move_ == Move::SprintMount) return 1u << int(CS::SprintMount);
+        return 0;
+    }
+
     void groundJumpCheck() {
         float gap;
         std::memcpy(&gap, mover_ + 0x6dc, 4);
@@ -3222,17 +3238,21 @@ private:
         bool OverrideAnim(uint32_t*) override { unhosted("component 0xb1f3fb0 (type 0x2a)"); }
         float HeroGravity() override { return o->tun_->heroGravity; }
         bool JumpPressed(float window) override { return o->input_->pressed(kActJump, window); }
-        bool InputBuffered() override { return false; }  // [tm+0x48]+0x50 is null in the host
+        bool InputBuffered() override {
+            const float p[3] = {0.0f, 0.05f, 0.0f};
+            return o->input_->jumpReleased(p);
+        }
         int32_t DebugChargeAction() override { return 0; }
         bool ActionDown(uint32_t action) override { return o->input_->down(action, true); }
-        bool ChargeReady() override { unhosted("0xf30f00 charge ready"); }
+        bool ChargeReady() override { return o->charge_.ready(o->tun_->trk, o->tm()); }
         bool JumpPressedAlt() override { return o->input_->tapped(kActJump, 0.2f, 0.2f); }
         // STAND-IN: the target 0x1087f70 checks ([HeroPointerCache+0x168]) is not hosted; no recorded ground jump
         // has its type 0x3d.
         bool TargetInRange() override { return false; }
         bool VolumeJump() override { return false; }  // no jump volumes in LS
-        bool ComboModes24() override { unhosted("0x1069280 combo modes"); }
-        bool ChargeState() override { unhosted("tm vf+0x5c0 charge state"); }
+        bool ComboModes24() override { return false; }  // 0x1069280 gave 1 or 0 on every recorded call (as HostMount)
+        // STAND-IN: TransitionJumpToCeilingCrawl 0x1126f70 is not hosted; MSM2 crawls up to a ceiling within 10.5 m.
+        bool ChargeState() override { return false; }
         void TrackerStickCone() override { unhosted("0xf330b0 tracker stick cone"); }
         bool TrackerTarget() override { return false; }  // the host never sets tracker +0xfc
         int32_t TrackerMode() override { unhosted("0xf30360 tracker mode"); }
@@ -3247,7 +3267,9 @@ private:
         Vec3 PlanarVelocity() override { return st::MoverPlanarVelocity(o->smover()); }
         Vec3 NormalVelocity() override { unhosted("0x1137ac0 normal velocity"); }
         Vec3 MoverVf78() override { unhosted("mover vf+0x78"); }
-        bool ChargeLaunch(st::SwingJumpData&, float) override { unhosted("0x1135770 charge launch"); }
+        bool ChargeLaunch(st::SwingJumpData& d, float force) override {
+            return o->charge_.launch(d, o->tun_->trk, o->tm(), force);
+        }
         void Event(uint32_t) override {}  // audio and effect events: nothing in the host listens
         bool RequestJump(const st::FallData& d) override {
             if (o->move_ == Move::Perch) {
@@ -3400,6 +3422,7 @@ private:
     Vec3 stickDir_{}, camForward_{0, 0, 1};
     float stickMag_ = 0, groundAbove_ = 100.0f;
     bool grounded_ = false, steep_ = false, landReq_ = false;
+    bool onGround_ = false;  // ground() runs this frame: GTA's locomotion holds the hero
     msm2::SwingAction action_{};
     int actions_ = 0;
     st::SwingJumpRequest jumpStore_{};
@@ -3498,6 +3521,7 @@ private:
     MountNext mountNext_ = MountNext::None;
     Vec3 mountFallVel_{};
     HostBeam beam_;
+    HostCharge charge_;
     BeamHostImpl beamHost_;
     HostBeam::State beamState_ = HostBeam::State::None;  // the perch state the zip manager last saw
     enum class BeamNext { None, Jump, Fall, Zip, Ground };  // the exit the perch state took
@@ -3528,7 +3552,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
                                     dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
                                     dir + "wallrun.tswr6", dir + "wallcrawl.twc", dir + "swing_kick.tssk",
                                     dir + "overledge.tsol", dir + "camerashake.tcs", dir + "freerun.tsfr",
-                                    dir + "ledgegrab.tslg", dir + "hero_mover.tmv", dir + "beam.tsbm2", anim);
+                                    dir + "ledgegrab.tslg", dir + "hero_mover.tmv", dir + "beam.tsbm3", dir + "charge.tscj", anim);
 }
 
 }  // namespace msm2host

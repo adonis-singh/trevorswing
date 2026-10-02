@@ -168,6 +168,37 @@ the perch target's ([cache+0x278] +0x7c, component +0x87); modes 7 / 8 clear [ca
 0x28ce990(0x4548da6, 0xa3460509 / 0xc5de725a). Oracle `state_beam_enter_oracle` (every engine call stubbed into a call
 log): 1,000,000 cases, 0 mismatches; 23 of 24 mutations caught (the survivor drops a test the exe repeats).
 
+## BeamIdle anim phases 0x1208ab0 and BeamIdleChargeJump (ported, `BeamIdleAnimUpdate`, `BeamChargeJump*`)
+
+The update 0x1209580 tail-calls vf23 after the motion and the hand-pose ray: BeamIdle 0x1208ab0(proc, dt), ChargeJump
+0x1209e10. The phase tracker at +0x178 is a StateValue: 0x3676910(sv, id) stamps the clock (+2 bits 1..3 pick it; 0:
+the game clock 0xc10e6e0) at +4, sets +2 bit 0, keeps the old id at +1 when it changes and writes the id; 0x3676890 is
+max(clock - stamp, 0). 0x1208ab0 re-reads the id after its combat block, so a stance request goes to phase 6 at once.
+Phases (charge = flags bit 3): 0 plain loop 0xf0d04aa7; 1 plain intro, on PhaseDone the loop and phase 0; 2 charge loop
+0x90f34330 with a fidget timer +0x1a0 (Random(5, 8) 0x38b4f0 on entry; with flags bit 0 it runs down by dt and plays
+fidget 0xfdaae112 unless flags bit 1, [cache+0x60] vf+0x70(0x2c) or 0xa8e4d0(0x9937b60), then phase 5); 3 the alt
+loop 0x99e042eb, after 3 s 0x578c9dae and phase 4; 4 an intro or transition clip, done or past eventA: 0xee09575 again
+with flags bit 6 without 5 or 4, else on done the loop (phase 2 or 3); 5 fidget, on done the loop; 6 combat stance
+(0xc8a42f82 / charge 0x6ef065cd at rate 0), left without combat once 0x8fb2406f is gone or its instance word bit 21 is
+set. Flags bit 6 without bit 5 also sends phase 2 to 0xee09575. The intro test 0x1209050 (CheckTransitions' gate for
+the charge-jump request) is true outside phases 1 and 4, else once LayerTime(0) 0x3673d20 reaches eventA or eventEnd
+(NaN false); it calls 0x3673dc0 and drops the result.
+
+HeroStateBeamIdleChargeJump (processor 0xb237940, Local 0xb237a40) keeps BeamIdle's layouts and functions except
+processor vf11 0x1209de0 (BeamIdle's OnEnter, then flags bit 0 cleared), vf23 0x1209e10 (in phase 1 or 4, done or past
+eventA: the crouch loop 0xbe7e406b through 0x1209140 without the sync variable, phase 2) and the Local's vf12 0x120a0d0
+(BeamIdle's CheckTransitions; else, with the tracker charge +0x2fc spent, TransitionBeamIdle on ref with clip
+0x597a6fc5, flags 0x210, 0.1) and vf20 0x120a0c0 (false: no charge-jump request from ChargeJump). The BeamIdle Local's vf20
+0x1204780 requests it when the tracker charge is above 1e-4 and the intro test passes; its request sets flags bit 3,
+so the jump out of it is the charge jump 0x1c / 0x104. On a perch with charge the intro is 0x7fd82c63 (3.33 s), so
+the loop starts 3.33 s after the request.
+
+Oracles: `state_beam_enter_oracle` runs 0x1209050 and 0x1208ab0 after each OnEnter on a chosen phase (SetPhase
+stubs write the id), entry bit, flags, fidget timer, dt (NaN, negative, equal to the timer) and answers (combat,
+graph instances and word, camera, 0xa8e4d0, phase clock 3.0 / NaN, random): 1,000,000 cases, 0 mismatches
+(391,400 intros done in phase 1 or 4; 2,319 fidgets, 43,929 stance requests); mutations: 0x1209050 5/5, 0x1208ab0 8/8.
+`state_beam_move_check_oracle` covers 0x120a0d0: 1,000,000 cases, 573,430 taken, 106,212 back to BeamIdle, 0 mismatches.
+
 ## Local lifecycle (ported, `BeamBaseLocalEnter`, `BeamIdleLocal*`, `PerchEnterLocal*`)
 
 Both Locals start with HeroStateBeamBaseLocal (`BeamBaseLocal`, 0x1c8). Its OnEnter 0x12039b0: StateDriverBase vf11
@@ -207,20 +238,25 @@ of OnEnter / batches / OnExit with fresh answers per step): 1,000,000 cases, 0 m
 HostBeam runs TransitionPerch (on the record HostZip's near-ledge selection gives), TransitionBeamIdle, PerchEnter,
 BeamIdle and BeamMove over the LS LedgePaths and the hero graph. Per frame: CheckTransitions, then on a hand-off the old
 Local OnExit (BeamMove: then its processor OnExit) and the new processor and Local OnEnter (BeamMove: Local init
-0x120cdf0 and processor vf11 first), then PerchEnter's update and batch, BeamIdle's batch A, motion and batch B, or
+0x120cdf0 and processor vf11 first), then PerchEnter's update and batch, BeamIdle's (and ChargeJump's) batch A, motion, vf23 and batch B, or
 BeamMove's batch A, processor update and batch B (order assumed, as HostWallCrawl). BeamMove's two messages are
 delivered when sent: batch A's graph message to the processor's vf16 (and through it the mover move), vf21's to
 0x120c410. PhaseDone 0x3673dc0 is the anim component's layer-0 end test (HostLaunch's
 LayerDone): Perch_Enter_AirPose_Over_Short has no 0x3bff28c9 event, so its hand-off waits for the clip's end. The
 hero takes the states' displacement and orientation at once (STAND-IN for the mover); the transitions to states the
-host does not run decline (BeamIdleChargeJump, DynamicSplineMove, side exits, beam hop, next beam, perch-to-perch).
+host does not run decline (DynamicSplineMove, side exits, beam hop, next beam, perch-to-perch). BeamIdle and
+ChargeJump switch state when a request was made even if CheckTransitions returns false (Local vf20 requests and
+returns false). TimeInPhase is LayerTime(0); SetPhase and the phase clock emulate 0x3676910 / 0x3676890 on the frame clock;
+Random draws from Ported's Xorshift128 state. STAND-INs: CameraBusy and 0xa8e4d0 false, 0x119e380 (fidget) not run;
+the combat stance throws (the host has no combat).
 HostBeam owns the BeamPathFinder (activated by BeamBase OnEnter's 0xf952b0; results pass after the collision
 results, update pass after the side sweeps) over the ledge world, hunter list 6 of HostPerch's LedgePathHunter, the
 mover radius (MoverStandard +0x78) and World::capsuleCast / sweep answered the next frame; its queries replace the
 BeamIdle / BeamMove stand-ins (0xf93d70 1.25 / 3 / 0.66, the hop target, past the end, the walk direction); the hop
-filter's reach test is `launch::ReachesWalking` (0xfa9840, q 0, 8 m, dynamic). The snapshot data/gta/tuning/beam.tsbm2 (`beam_tuning.py`,
-TSBM0002): BeamWalkConfig 1.25, 60, 1.5, 35, 1.35, 0.4, 0.3, the type ids 0xb7c20bd6 / 0x84d889bb / 0x33388a76
-(BeamMove / BeamIdle / PerchEnter), equal in every call of dev/abilities-perch1/3, and the kBeam HeroSpeedConfig
+filter's reach test is `launch::ReachesWalking` (0xfa9840, q 0, 8 m, dynamic). The snapshot data/gta/tuning/beam.tsbm3 (`beam_tuning.py`,
+TSBM0003): BeamWalkConfig 1.25, 60, 1.5, 35, 1.35, 0.4, 0.3, the type ids 0xb7c20bd6 / 0x84d889bb / 0x33388a76
+(BeamMove / BeamIdle / PerchEnter) and ChargeJump's 0x82272a41 (global 0xb2379bc, from its OnEnter request in
+testset.1002-1015/swing_jump_chain), equal in every call of dev/abilities-perch1/3, and the kBeam HeroSpeedConfig
 0.9, 0.8, 1.5, 2, 3, 3, 6, 6, 6 (Peter has none of his own: the shared Motion.SpeedItemList of
 data/msm2/configs/core/traversal.txt). The gait pair takes [[0x9e9ba70]+0x20][gait] for walk / jog / run
 (0x588b006a / 0xfee3bf73 / 0x25270fc4, .data 0x9e9c6c0 entries 0x17..0x19); the processor's event kinds are the
@@ -455,7 +491,7 @@ length's scale factor without |y|, 0xfa6410's own-path skip that 0xf9de30 alread
 ## Not ported
 
 NextBeam 0x1203f70 (Los Santos has no beam links, component 0xb1f8a50: the host answers false), the rest of the BeamIdle
-processor (OnExit 0x12088c0, vfa0 0x12089a0, the hand-pose ray in 0x1209580, vfb8 0x1208ab0: animation graph and IK),
+processor (OnExit 0x12088c0, vfa0 0x12089a0, the hand-pose ray in 0x1209580),
 HeroStateBeamHop (0xb237640, from 0x12045f0), the side exits
 0x1204be0 (TM vf102 TransitionGroundFreeRun) / TM vf104 0x1114df0 (vf105 free-run launch search) / vf99 0x1113e10 (vf100
-TransitionJumpDownFromLedge), BeamIdleChargeJump vf12.
+TransitionJumpDownFromLedge).

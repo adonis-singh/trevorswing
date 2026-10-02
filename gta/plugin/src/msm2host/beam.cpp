@@ -26,8 +26,8 @@ namespace ag = msm2::animgraph;
 namespace {
 
 // ClassInfos of the requested processors (TM [tm+0x50] vf+0x50).
-constexpr uint32_t kPerchEnter = 0xb24d180, kBeamIdle = 0xb237840, kBeamMove = 0xb237d90;
-constexpr uint32_t kChargeJump = 0xb237940, kDynamicSplineMove = 0xb2380e0;  // not hosted
+constexpr uint32_t kPerchEnter = 0xb24d180, kBeamIdle = 0xb237840, kChargeJump = 0xb237940, kBeamMove = 0xb237d90;
+constexpr uint32_t kDynamicSplineMove = 0xb2380e0;  // not hosted
 // Event fields the BeamMove processor's iterators read: AllowIdleTransitionEvent 0x372bbe14 DriverName (+0x138
 // string, its hash +0x144) and HeroSetBeamModeEvent 0x305e5717 BeamAction (+0x138).
 constexpr uint32_t kStepEvent = 0x372bbe14, kDriverName = 0x7a8704f5, kBeamAction = 0xfcd883ee;
@@ -49,11 +49,12 @@ std::unique_ptr<BeamTuning> loadBeamTuning(const std::string& path) {
     if (!in) throw std::runtime_error("HostBeam: cannot open " + path);
     char magic[8];
     in.read(magic, 8);
-    if (!in || std::memcmp(magic, "TSBM0002", 8) != 0) throw std::runtime_error("HostBeam: not a TSBM0002 file: " + path);
+    if (!in || std::memcmp(magic, "TSBM0003", 8) != 0) throw std::runtime_error("HostBeam: not a TSBM0003 file: " + path);
     auto t = std::make_unique<BeamTuning>();
     in.read(reinterpret_cast<char*>(&t->walk), sizeof t->walk);
     in.read(reinterpret_cast<char*>(&t->ids), sizeof t->ids);
     in.read(reinterpret_cast<char*>(&t->speeds), sizeof t->speeds);
+    in.read(reinterpret_cast<char*>(&t->chargeJumpId), sizeof t->chargeJumpId);
     if (!in) throw std::runtime_error("HostBeam: truncated " + path);
     return t;
 }
@@ -64,6 +65,7 @@ struct HostBeam::Impl {
     LedgeSnapWorld snap;
     SwingAnim& anim;
     ag::Graph& graph;
+    uint32_t (&rng)[4];
 
     const BeamFrame* f = nullptr;
     BeamHost* h = nullptr;
@@ -87,9 +89,9 @@ struct HostBeam::Impl {
     // back before the entry, so it starts with the state. STAND-IN: the source state word is 0 (bit 0 not located).
     std::optional<msm2::input::Track> jump;
 
-    Impl(std::unique_ptr<BeamTuning> t, tslp::LedgeWorld& lw, SwingAnim& a)
-        : tun(std::move(t)), ledges(lw), snap(lw), anim(a), graph(a.heroGraph()), finderEnv(*this), path(*this),
-          perchEnv(*this), perchCheck(*this), idleEnter(*this), idleMotion(*this), idleCheck(*this), moveReq(*this), procEnv(*this),
+    Impl(std::unique_ptr<BeamTuning> t, tslp::LedgeWorld& lw, SwingAnim& a, uint32_t (&r)[4])
+        : tun(std::move(t)), ledges(lw), snap(lw), anim(a), graph(a.heroGraph()), rng(r), finderEnv(*this), path(*this),
+          perchEnv(*this), perchCheck(*this), idleEnter(*this), idleMotion(*this), idleCheck(*this), chargeCheck(*this), moveReq(*this), procEnv(*this),
           facing(*this), moveLocal(*this), moveCheck(*this), collEnv(*this), walkoff(*this), localEnv(*this),
           transPerch(*this), transIdle(*this) {}
 
@@ -310,8 +312,8 @@ struct HostBeam::Impl {
         }
     } perchCheck;
 
-    // ---- BeamIdle processor OnEnter and clip request ------------------------------------------------------------
-    struct IdleEnterQ final : st::BeamIdleEnterEnv {
+    // ---- BeamIdle processor OnEnter, clip request and vf23, BeamIdleChargeJump vf23 ------------------------------
+    struct IdleEnterQ final : st::BeamIdleUpdateEnv {
         Impl& m;
         explicit IdleEnterQ(Impl& i) : m(i) {}
         void BaseEnter() override {
@@ -335,7 +337,15 @@ struct HostBeam::Impl {
             m.graph.SetInstanceFlag(hash);
         }
         void GraphPair(uint32_t a, uint32_t b) override { m.graph.SetTag(a, b); }
-        void SetPhase(uint8_t id) override { m.ip.phase[0] = id; }
+        // 0x3676910 on the game clock (the tracker's clock bits 1..3 are clear).
+        void SetPhase(uint8_t id) override {
+            uint8_t* v = m.ip.phase;
+            if (v[0] != id) v[1] = v[0];
+            v[2] |= 1;
+            const float now = float(m.f->now);
+            std::memcpy(v + 4, &now, 4);
+            v[0] = id;
+        }
         void ActorF32780() override {}
         void SetGraphFloat(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
         float EventTime(uint64_t inst, uint32_t tag) override { return eventTime(m.graph, m.instance(inst), tag); }
@@ -355,6 +365,24 @@ struct HostBeam::Impl {
         bool HasCombat() override { return false; }
         bool Q115dd50() override { return false; }
         uint64_t RequestClip(uint32_t anim, float rate) override { return m.graph.Request(anim, rate); }
+        bool PhaseDone() override { return m.graph.NearEnd(0.0f, 0); }  // as PerchCheckQ's
+        float TimeInPhase() override { return m.graph.LayerTime(0); }  // 0x3673d20
+        uint64_t GraphInstance(uint32_t) override { throw std::logic_error("HostBeam: combat stance"); }
+        uint32_t InstanceWord(uint64_t) override { throw std::logic_error("HostBeam: combat stance"); }
+        void GraphRequest(uint32_t) override { throw std::logic_error("HostBeam: combat stance"); }
+        void SetAnimRate(float) override { throw std::logic_error("HostBeam: combat stance"); }
+        float PhaseClock() override {
+            float stamp;
+            std::memcpy(&stamp, m.ip.phase + 4, 4);
+            const float d = float(m.f->now) - stamp;
+            return d > 0.0f ? d : 0.0f;
+        }
+        float Random(float lo, float hi) override {
+            return lo + (hi - lo) * float(st::Xorshift128(m.rng) >> 8) * 0x1p-24f;
+        }
+        bool CameraBusy() override { return false; }  // STAND-IN: [cache+0x60] vf+0x70(0x2c), camera not hosted
+        bool Q0a8e4d0() override { return false; }    // STAND-IN: 0xa8e4d0(0x9937b60) not located
+        void Fidget(uint32_t) override {}             // STAND-IN: 0x119e380 (fidget bookkeeping) not hosted
     } idleEnter;
 
     struct IdleMotionQ final : st::BeamIdleMotionEnv {
@@ -409,15 +437,17 @@ struct HostBeam::Impl {
         bool Q12045f0() override { return false; }  // BeamHop 0x12045f0 not ported
         bool Q1204be0() override { return false; }  // side exits 0x1204be0 not ported
     };
-    struct IdleCheckQ final : CheckQ<st::BeamIdleCheckEnv> {
-        using CheckQ::CheckQ;
+    template <class Env>
+    struct IdleCheckBase : CheckQ<Env> {
+        using CheckQ<Env>::CheckQ;
+        using CheckQ<Env>::m;
         bool HasCombat() override { return false; }
         bool CombatMode12() override { return false; }
         float TimeInState() override { return m.timeInState(); }
         bool Q115dd50() override { return false; }
         uint8_t ActorF2f7e0() override { return 0; }
         const st::BeamIdleProc& Processor() override { return m.ip; }
-        bool Proc1209050() override { return false; }
+        bool Proc1209050() override { return st::BeamIdleIntroDone(m.ip, m.idleEnter); }
         bool NextBeam(lg::Entry*, float, bool) override { return false; }  // 0x1203f70 not ported
         bool PlatformChanged() override { return false; }
         bool PerchTarget() override { return false; }  // perch-to-perch launch not hosted
@@ -440,8 +470,26 @@ struct HostBeam::Impl {
         double Dt() override { return m.f->dt; }
         bool Tm340() override { return false; }
         bool Tm318() override { return false; }
-        bool LocalVfa0() override { return false; }
+    };
+    // vfa0 0x120b040: the charge-jump request 0x1204780 (moveCheck answers its reads), then false.
+    struct IdleCheckQ final : IdleCheckBase<st::BeamIdleCheckEnv> {
+        using IdleCheckBase::IdleCheckBase;
+        bool LocalVfa0() override {
+            st::BeamChargeJump(m.ref, m.tun->chargeJumpId, m.moveCheck);
+            return false;
+        }
     } idleCheck;
+    struct ChargeCheckQ final : IdleCheckBase<st::BeamChargeJumpCheckEnv> {
+        using IdleCheckBase::IdleCheckBase;
+        bool LocalVfa0() override { return false; }  // 0x120a0c0
+        bool TrackerCharge(float* charge) override {
+            *charge = m.f->charge;
+            return true;
+        }
+        bool BeamIdle(uint64_t handle, float t, uint32_t anim, uint32_t flags, float f40) override {
+            return m.transitionIdle(handle, t, anim, flags, f40);
+        }
+    } chargeCheck;
     struct MoveReqQ final : st::BeamMoveEnv {
         Impl& m;
         explicit MoveReqQ(Impl& i) : m(i) {}
@@ -729,13 +777,15 @@ struct HostBeam::Impl {
         double FrameDt() override { return m.f->dt; }
         float TimeInPhase() override { return m.timeInState(); }
         bool ClipDone() override { return m.graph.NearEnd(0.0f, 0); }
-        bool TrackerCharge(float*) override { return false; }  // no HeroTraversalTracker on the host
+        bool TrackerCharge(float* charge) override {
+            *charge = m.f->charge;
+            return true;
+        }
         bool Macro100() override { return false; }
         bool ChargeJumpBlocked() override { return false; }
         bool Request(uint32_t cls, const st::LedgeRequestHead& d) override { return m.request(cls, d); }
     } moveCheck;
-    // The charge jump is declined in request(), so its type id is never sent.
-    st::BeamMoveTypeIds moveIds() const { return {tun->ids.beamIdle, 0}; }
+    st::BeamMoveTypeIds moveIds() const { return {tun->ids.beamIdle, tun->chargeJumpId}; }
 
     // ---- HeroBeamCollision and the walk-off ---------------------------------------------------------------------
     st::BeamCollision coll{};
@@ -768,7 +818,7 @@ struct HostBeam::Impl {
     void issueSides() {
         coll.point = ref.point;
         coll.side = ref.side;
-        coll.charge = state == State::BeamIdle ? (ip.flags >> 3) & 1 : 0;
+        coll.charge = state == State::BeamIdle || state == State::ChargeJump ? (ip.flags >> 3) & 1 : 0;
         st::BeamCollisionIssue(coll, tun->walk, collEnv);
     }
 
@@ -830,8 +880,8 @@ struct HostBeam::Impl {
 
     // ---- transitions --------------------------------------------------------------------------------------------
     bool request(uint32_t cls, const st::LedgeRequestHead& d) {
-        if (cls == kChargeJump || cls == kDynamicSplineMove) return false;  // not hosted
-        if (cls != kPerchEnter && cls != kBeamIdle && cls != kBeamMove) throw std::logic_error("HostBeam: request class");
+        if (cls == kDynamicSplineMove) return false;  // not hosted
+        if (cls != kPerchEnter && cls != kBeamIdle && cls != kChargeJump && cls != kBeamMove) throw std::logic_error("HostBeam: request class");
         if (d.size > sizeof req) throw std::logic_error("HostBeam: request size");
         reqClass = cls;
         std::memcpy(req, &d, d.size);
@@ -879,15 +929,16 @@ struct HostBeam::Impl {
             local = &pl.b;
             st::PerchEnterOnEnter(pp, q, perchEnv);
             st::PerchEnterLocalOnEnter(pl, q, ref, localEnv);
-        } else if (cls == kBeamIdle) {
+        } else if (cls == kBeamIdle || cls == kChargeJump) {
             const auto q = *reinterpret_cast<const st::BeamIdleRequest*>(req);
-            state = State::BeamIdle;
+            state = cls == kBeamIdle ? State::BeamIdle : State::ChargeJump;
             ip = {};
             il = {};
             ip.ref = reinterpret_cast<uint64_t>(&ref);
             il.b.ref = reinterpret_cast<uint64_t>(&ref);
             local = &il.b;
-            st::BeamIdleOnEnter(ip, q, idleEnter);
+            if (cls == kBeamIdle) st::BeamIdleOnEnter(ip, q, idleEnter);
+            else st::BeamChargeJumpOnEnter(ip, q, idleEnter);
             st::BeamIdleLocalOnEnter(il, q, localEnv);
         } else if (cls == kBeamMove) {
             const auto q = *reinterpret_cast<const st::BeamMoveRequest*>(req);
@@ -909,9 +960,11 @@ struct HostBeam::Impl {
         if (state == State::PerchEnter) {
             st::PerchEnterUpdate(pp, f->dt, perchEnv);
             st::PerchEnterLocalBatch(pl, localEnv);
-        } else if (state == State::BeamIdle) {
+        } else if (state == State::BeamIdle || state == State::ChargeJump) {
             st::BeamBaseLocalBatchA(il.b, f->dt, localEnv);
             st::BeamIdleMotion(ip, ref, f->dt, idleMotion);
+            if (state == State::ChargeJump) st::BeamChargeJumpUpdate(ip, idleEnter);
+            else st::BeamIdleAnimUpdate(ip, f->dt, idleEnter);
             st::BeamIdleLocalBatchB(il, f->dt, localEnv);
         } else {
             st::BeamMoveBatchA(ml, f->dt, tun->walk.inputMotionAngle, f->tm->f7d4, tun->speeds, moveEnvs());
@@ -922,7 +975,7 @@ struct HostBeam::Impl {
     void exitState() {
         if (state == State::PerchEnter) {
             st::PerchEnterLocalOnExit(pl, localEnv);
-        } else if (state == State::BeamIdle) {
+        } else if (state == State::BeamIdle || state == State::ChargeJump) {
             st::BeamIdleLocalOnExit(il, localEnv);
         } else {
             st::BeamMoveOnExit(ml, lifeEnvs());
@@ -937,8 +990,8 @@ struct HostBeam::Impl {
     }
 };
 
-HostBeam::HostBeam(const std::string& tuningPath, tslp::LedgeWorld& ledges, SwingAnim& anim)
-    : m_(std::make_unique<Impl>(loadBeamTuning(tuningPath), ledges, anim)) {}
+HostBeam::HostBeam(const std::string& tuningPath, tslp::LedgeWorld& ledges, SwingAnim& anim, uint32_t (&rng)[4])
+    : m_(std::make_unique<Impl>(loadBeamTuning(tuningPath), ledges, anim, rng)) {}
 
 HostBeam::~HostBeam() = default;
 
@@ -989,9 +1042,13 @@ bool HostBeam::frame(const BeamFrame& f, BeamHost& h) {
         left = st::PerchEnterCheckTransitions(m.pl, m.ref, m.perchCheck);
     else if (m.state == State::BeamIdle)
         left = st::BeamIdleCheckTransitions(m.il, m.ref, m.idleCheck);
+    else if (m.state == State::ChargeJump)
+        left = st::BeamChargeJumpCheckTransitions(m.il, m.ref, m.chargeCheck);
     else
         left = st::BeamMoveCheckTransitions(m.ml, m.ref, m.moveIds(), m.moveCheck);
-    if (left) {
+    // A request (0x119fac0) switches the state even when CheckTransitions returns false, as the BeamIdle Local's vf20
+    // 0x1204780 does.
+    if (left || m.reqClass) {
         m.exitState();
         if (!m.reqClass) {
             m.coll.pending = m.coll.valid = 0;  // the next batch A consumes the sweeps, batch B clears valid

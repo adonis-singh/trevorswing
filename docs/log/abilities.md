@@ -186,3 +186,25 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
   connection and run for minutes; mut.py now has a 300 s timeout.
 - HostBeam's Reaches = ReachesWalking(ref, 0, handle, 8, dynamic): beam_host 495 moves (92 turns), 633 end
   walk-offs, 15 drops, byte-identical.
+
+## 10-02 11:00 BeamIdleChargeJump hosted; BeamIdle anim phases 0x1208ab0 and intro test 0x1209050 ported
+
+- Port: `BeamIdleIntroDone` (0x1209050) and `BeamIdleAnimUpdate` (0x1208ab0, BeamIdle vf23) in port/state/beam.cpp;
+  `BeamIdleUpdateEnv` replaces BeamChargeJumpUpdateEnv; +0x1a0 is the fidget timer.
+- state_beam_enter_oracle: after OnEnter, the intro test, ChargeJump's update and BeamIdle's vf23 on a random phase,
+  entry bit, flags, timer, dt and answers; SetPhase stubs write the id (0x1208ab0 re-reads it after the combat block).
+  1M cases, 0 mismatches; mutations 0x1209050 5/5, 0x1208ab0 8/8 (data/scratch/abilities/anim_mut.py).
+- HostCharge (msm2host/charge.{h,cpp}): 0xf34cb0 / 0xf30f00 / 0x1135770 on Ported's tracker and TM; setups from
+  data/gta/tuning/charge.tscj (charge_tuning.py, TSCJ0001, testset/abilities_ground). ported.cpp: charge_ member,
+  Charge(dt), chargeStates() (STAND-IN Idle/Run by stick on the ground, BeamBase perched, SprintMount), ground env
+  InputBuffered = TmInput::jumpReleased (0x29df0e0 on 0xd69724b0), ChargeReady / ChargeLaunch, ComboModes24 false,
+  ChargeState STAND-IN false; beamFrameIn charge = tracker +0x2fc; perchPose/stateName for ChargeJump.
+- HostBeam: ChargeJump state (enter, batches with 0x1209e10, CheckTransitions 0x120a0d0, back to BeamIdle);
+  BeamIdle runs 0x1208ab0 after the motion; a request switches state even when CheckTransitions returns false;
+  TimeInPhase = LayerTime(0); SetPhase / PhaseClock emulate the StateValue; Random on Ported's rng_ (new ctor arg).
+  STAND-INs: CameraBusy, 0xa8e4d0 false; Fidget 0x119e380 not run; combat stance throws.
+- beam.tsbm3 (TSBM0003): + ChargeJump type id 0x82272a41 (global 0xb2379bc) from testset.1002-1015/swing_jump_chain
+  (pc_bi_enter on ChargeJump's vtable, image-base relative). zip.*: ZipState::BeamIdleChargeJump (rva 0xb237940).
+- beam_host crouch (260 frames, charge 40-74 and 100+, jump from 230): 2,932 of 2,942 enter ChargeJump twice, play
+  0xbe7e406b, return to BeamIdle once, jump 0x1c / 0x104 (the ChargeJump request sets flags bit 3). Other kinds as
+  before; pose bytes equal over two runs, ~130 s.

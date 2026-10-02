@@ -40,6 +40,19 @@ HeroStateIdleChargeJump (processor 0xb2504c0, vtable 0x545f0a0; driver 0xb2505c0
 HeroStateIdle with a crouch pose: OnEnter 0x1362c10, phaseA 0x1362960, driver phaseA 0x1364850 (facing,
 HTM +0x6a8), driver vf22 0x1362f40 (HTM +0x68 back to Idle).
 
+## Host (`gta/plugin/src/msm2host/charge.{h,cpp}`, HostCharge)
+
+Ported's tracker frame runs `HostCharge::update` (0xf34cb0) on the tracker bytes (charge +0x2fc, timers, ready byte
++0x76e, HUD byte +0x76d), the TM input bits (+0x7c0) and the current state's class bits: Idle or Run while GTA's
+locomotion holds the hero (STAND-IN: Run when TM +0x7d4 is above the air tuning's stick minimum), BeamBase while
+perched, SprintMount. TransitionGroundJump's answers: InputBuffered = ReleasedIn 0x29df0e0 on the jump binding
+0xd69724b0 (window 0, 0.05, 0; `TmInput::jumpReleased`), ChargeReady = 0xf30f00, ChargeLaunch = 0x1135770; ComboModes24
+(0x1069280 == 2) is false (0 or 1 on every recorded call) and ChargeState (TransitionJumpToCeilingCrawl 0x1126f70) is
+a STAND-IN false. The setups come from data/gta/tuning/charge.tscj (`charge_tuning.py`, TSCJ0001: ChargeJumpStandard
+and Indoors, 0xa0 bytes each, from the cj_launch hook's `setups` dump, equal in every call of
+testset/abilities_ground). FastChargePerk and BoostPerk read the hero's perks. The perched charge feeds HostBeam's
+BeamIdle / ChargeJump (`perch.md`).
+
 ## Config
 
 HeroTraversalConfig (`configs/herotraversalconfigsunsetoverdrive/...`, getter 0x107e070):
