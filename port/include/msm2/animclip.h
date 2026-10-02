@@ -30,7 +30,7 @@ class AnimClip {
   std::span<const uint32_t> JointHashes() const { return hashes_; }
 
   // Pose at t seconds: out gets the joints rounded up to 4 (identity padding), mask one byte per out joint (0xff,
-  // the clip's mask value, 0 for padding).
+  // the clip's mask value, 0 for padding). A clip without joints gives none (0x28c5b40 writes only the index end).
   void Sample(float t, std::vector<JointPose>& out, std::vector<uint8_t>& mask) const;
 
  private:

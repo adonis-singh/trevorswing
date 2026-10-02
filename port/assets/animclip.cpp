@@ -72,7 +72,7 @@ AnimClip::AnimClip(std::vector<uint8_t> asset) : asset_(std::move(asset)) {
   if (!(flags & 1) || flags & 0x8000 || flags & 0x80000) Fail("codec other than 0x28c5340's");
   if (flags & 0x10000) Fail("frame remap table not ported");
   if (Get<uint32_t>(h + 0x44) != 0) Fail("second channel pass 0x28c4290 not ported");
-  if (joints == 0) Fail("no joints (0x28c5b40 writes no pose)");
+  if (joints == 0) return;
 
   hashes_ = As<uint32_t>(d.Section(0xA3B26640), joints);
   base_ = d.Section(0x2BB5BC8F);
@@ -112,6 +112,11 @@ AnimClip::AnimClip(std::vector<uint8_t> asset) : asset_(std::move(asset)) {
 
 void AnimClip::Sample(float t, std::vector<JointPose>& out, std::vector<uint8_t>& mask) const {
   const uint32_t n = joints, padded = (n + 3) & ~3u;
+  if (n == 0) {
+    out.clear();
+    mask.clear();
+    return;
+  }
 
   // 0x28b8c60 mode 0: frame pair and fraction.
   const sf x = sf(t) * sf(streamFps_);

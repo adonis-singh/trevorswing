@@ -2,6 +2,7 @@
 // init 0x28b6a50 and sample dispatcher 0x28c5b40 (Spider-Man2.exe mapped in-process) against msm2::assets::AnimClip,
 // at every frame, every half frame and random times (before the start and past the end for clips that do not loop).
 // Compares the 48-byte joints, the joint mask and the joint index map word for word. Needs the game files.
+// Usage: animclip_oracle [clips per animset]
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -56,7 +57,7 @@ const uint8_t* Dat1Start(const std::vector<uint8_t>& a) {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Oracle& o = ts::Oracle::get();
   o.exe.set_import("vcruntime140.dll!memset", (const void*)&MemSet);
@@ -70,12 +71,15 @@ int main() {
   static std::vector<uint8_t> scratch(64 << 20);
   Arena arena{scratch.data(), uint32_t(scratch.size()), 0, 0, 16, 0};
   Context ctx{nullptr, &arena};
+  const uint64_t limit = argc > 1 ? std::strtoull(argv[1], nullptr, 10) : UINT64_MAX;
   Rng r(1);
   uint64_t clips = 0, samples = 0, jointSamples = 0, sampleId = 0;
   for (const char* animset : {"characters\\hero\\hma_master\\spiderman_traversal.animset",
                               "characters\\hero\\hero_spiderman_milesmorales\\miles_spiderman_traversal.animset"}) {
+    uint64_t taken = 0;
     for (const std::string& path : dag.Dependencies(animset)) {
       if (!path.ends_with(".animclip")) continue;
+      if (taken++ == limit) break;
       std::vector<uint8_t> asset = archives.Extract(path);
       const msm2::assets::AnimClip port(asset);
 
