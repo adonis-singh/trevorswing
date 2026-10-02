@@ -162,3 +162,14 @@ skinning).
   T3 uvec2 {specular colour sqrt 8/8/7 bits, a fresnel-like 8-bit term, flags}, T4 uint {anisotropy tangent 9+9
   bits, 6-bit rotation angle, 7-bit anisotropy}. Only MSM2's deferred lighting decodes it, so the suit's look is
   PS 05 + MSM2's deferred BRDF; PS 15 is the same material lit forward and holds that BRDF and light loop.
+- Vertex decode (VS 09): the 16 B vertex is {i16 x, y; i16 z, w; u32 n; i16 u, v}: position i16 * the mesh's
+  position scale; normal = equal-area decode of n bits 0-9 / 10-19 (f = 2.828 c / 1023 - 1.414, xy = f sqrt(1 -
+  |f|^2 / 4), z = |1 - |f|^2 / 2| with the sign from n bits 30-31), tangent = the same from n bits 20-29 and w
+  bits 0-9, w bits 10-14 a per-vertex displacement, sign of w the bitangent sign. uv = i16 * 2^k / 16384, k = model
+  subset word 12 bits 0-3 (second uv: bits 8-11). Skinned meshes read positions/normals that a compute pass wrote
+  (SkinVBPosView / SkinVBNrmTanView, same quantization).
+- Global programs in Spider-Man2.exe (index = order of SM5 containers by file offset; scratch shaders/exeindex.py):
+  #770 CS skinning (g_SkinMatsView, g_MainVBSkinClusterView, g_ModelSkinning -> g_ModelStdVertexOutput, 185 KB);
+  #54/58/60/66 vertex morph / deform / smooth, #92-96 vertex tension (drives the wrinkle masks), #106 Ziva
+  deformer apply (zrtInputBuffer); #804/808/837/841 CS deferred lighting "GBufferApply" (BRDF lookup, lights,
+  probes, shadows, skin profiles, ray-traced shadows), #68 skin SSS, #70-74 skin fuzz.
