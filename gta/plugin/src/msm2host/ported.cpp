@@ -718,8 +718,9 @@ private:
         }
         h.settingsSwing = h.swingState;
         camWorld_.frame(h, camera_);
-        // A landing frame is JumpLand's by the camera update, which registers no callback.
-        if (h.jumpState && !grounded_ && !air_.diving() && !air_.tricking() && !air_.windup())
+        // A landing frame is JumpLand's by the camera update, which registers no callback; HeroStateAirDiveLocal's
+        // vf10 0x119f2a0 registers none either (AirTrick2 0x12c3b60 and MeleeAir run the Jump's 0x12e7c20).
+        if (h.jumpState && !grounded_ && !air_.diving())
             air_.cameraCallback(dt, xyz(moved.r[3]), mover_, camTarget_);
         camera_.targetFrame(dt, camWorld_);
         camera_.update(false, camWorld_);

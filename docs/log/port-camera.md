@@ -308,3 +308,6 @@ It compares the whole mover (0x3d8 bytes) after the call.
   Disassembled: 0xf73880 SwingCam +0x108 &= ~0xc; 0xf73920 SwingCam +0x220..+0x22c = 0; 0xf714b0 / 0xf71630
   module 0x4c0 +0xe7 / +0xeb = 0; +0x830..+0x83b is ctrl+0x488 m2_b_local. All on HostCamera through LaunchHost.
   0xf7e040 (+0x3a8 bit 2, the zip-to-wall driver's) throws; TrackerPerch (0xf329e0, 0xf32d20) is a STAND-IN.
+- falls_landings gta_ctrl 4b8 at 6637 / 6780 (mode 2 pitch spring velocity): the host camera matrix the mode 2
+  module copies (vf 0x78 0x1058fd0 = vf16 rows) differs from MSM2's by 1-3 ulps in 6-9 words on those frames (and
+  at 5835, where the spring does not show it). Open; the source of MSM2's last-ulp difference is not found.

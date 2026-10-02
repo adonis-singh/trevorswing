@@ -1207,6 +1207,7 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     }
     if (env.diveRequest) {
         leaveFall(kStateAirDive, nullptr, f);
+        f.camTarget->stateChange();
         msm2::abilities::AirDiveEnter(dive_, env.diveRequest->vel, env.diveRequest->anim, t_.airDive.exitTime);
         diving_ = true;
         diveEnter_ = f.now;
@@ -1290,6 +1291,7 @@ AirDriver::Result AirDriver::checkTrick(const AirFrame& f, AirHooks& hooks) {
     }
     if (jump.diveRequest) {
         leaveFall(kStateAirDive, nullptr, f);
+        f.camTarget->stateChange();
         msm2::abilities::AirDiveEnter(dive_, jump.diveRequest->vel, jump.diveRequest->anim, t_.airDive.exitTime);
         diving_ = true;
         diveEnter_ = f.now;
