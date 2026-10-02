@@ -43,9 +43,9 @@
 - Plugin faults: symbolize against the session's DLL copy with `x86_64-w64-mingw32-nm -C` (ImageBase + offset).
 - Spot ranking: `sbs_spot.py` plays its --top heightmap spots in tse_game (as `run` starts Trevor) and sorts by mean
   distance from Peter's path; rope_m is the rope at Peter's first Swing frame (tse_game, MSM2). Probe the best in GTA.
-- Next: rt140 (sbs-20261002-083821) passes the checks and its swing matches Peter's (energy, height, release 317 vs
-  312). The host camera holds in jump/fall/release (camera-port porting 0x12ec760); rerender when it lands
-  (watch.sh with FILES=<camera/air paths> fires only on those commits). Then READY, after the stand-in audit.
+- Next: rt140 (sbs-20261002-093906) passes and matches Peter's beats; READY waits on camera-port's placeCamera fix.
+  Rerun then (one.sh on main's config + render). swing_jump_chain: the best tse_game spot is 10.7 m mean off Peter
+  (heightmap matches only to 276 of 560); not a candidate as recorded.
   swing_launch (050931): the host hands back to GTA at the landing 120 and Trevor lies on the roof where Peter
   SprintMounts (asked attach-port/swing-host). high_swings' recording does not swing at the RT (msm2-harness);
   high_swings/corners_turns/swing_jump_chain spots predate the clearance rule and their recordings changed: re-search
@@ -347,3 +347,14 @@
   Trevor at 126, 26 m at 410 (Peter 4-5 m). Sheet: stands, leaps with the camera at the roof edge, swings and kicks
   over the street, releases, falls away small.
 - probe-20261002-083437: 274.5,-49.5 h222.5, 134.5,-837.5 h200.6, 398.5,-73.5 h296.2 clear to the RT.
+
+## 2026-10-02 09:55 — Camera yaw set by the plugin (15073c93; sbs-20261002-091544, 093906)
+
+- 091544 (main with camera-port's follow fix): the dry run measured a 160 deg opening turn, the run turned 121, so
+  GTA's camera was 39 deg off at the jump and Trevor steered after it (swing_jump 217, wall run 311). GTA turns its
+  camera by rate x frame time. padscript_camera ROW YAW (plugin) sets the yaw 3 rows before the first stick row;
+  run fails if the yaw is > 1 deg off at the hand-over.
+- 093906: yaw error 0.0001 deg; checks pass (anim 301/310, root 17.9 at 410); release 307 vs 312; E at 141/177/250/312
+  Trevor 115/197/288/365 vs Peter 138/181/250/362; camera 3.0-5.5 m from Trevor (Peter 3.0-5.2).
+- Stand-ins on rt140 0-420 (swing-host 06:45, camera-port 07:5x): placeCamera at the takeoff remains (camera-port);
+  the camera move answer is out of rt140; landing, moverUp and glide are not reached.
