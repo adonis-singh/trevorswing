@@ -552,8 +552,9 @@ Mat4 identity() {
 class FrameEnv final : public JumpMotionEnv, public FallFrameEnv {
 public:
     FrameEnv(msm2::state::AirDriver& d, bool fall, const AirFrame& f, TransitionManager& tm, uint8_t* proc,
-             AirMotionGlobals& ag, HostAirMotionEnv& air, const FallMomentumConfig& momentum, const FallDiveConfig& dive)
-        : d_(d), fall_(fall), f_(f), tm_(tm), proc_(proc), ag_(ag), air_(air), momentum_(momentum), dive_(dive) {
+             AirMotionGlobals& ag, HostAirMotionEnv& air, const FallMomentumConfig& momentum, const FallDiveConfig& dive,
+             const msm2::animgraph::Graph& g)
+        : d_(d), fall_(fall), f_(f), tm_(tm), proc_(proc), ag_(ag), air_(air), momentum_(momentum), dive_(dive), g_(g) {
         mover_.f70 = load<float>(0x70);
         mover_.f74 = load<float>(0x74);
         mover_.f78 = load<float>(0x78);
@@ -571,14 +572,48 @@ public:
     FallProcessor& Processor() override { return proc(); }
     float TimeInPhase() override { return timeInState(); }
     bool HasHero50() override { return true; }
-    const FallEntity* Entity() override { return nullptr; }  // STAND-IN: no anim entity (config from the snapshot)
-    bool EntityFlag() override { return false; }
-    void ConfigBegin(const FallEntity&) override { unhosted("vf39 config"); }
-    float Config(uint32_t) override { unhosted("vf39 config"); }
-    bool ReswingConfig(float*) override { unhosted("vf39 config"); }
-    const uint8_t* ReswingEvent() override { unhosted("vf39 config"); }
-    bool WingConfig(uint32_t*) override { unhosted("vf39 config"); }
-    const uint8_t* WingEvent() override { unhosted("vf39 config"); }
+    // The hero graph's layer-0 instance.
+    const FallEntity* Entity() override {
+        in_ = g_.Current(0);
+        if (!in_) return nullptr;
+        ent_.id = in_->cls->hash();
+        ent_.f3f4 = in_->phase;
+        ent_.f400 = in_->duration;
+        ent_.f404 = in_->rate;
+        return &ent_;
+    }
+    bool EntityFlag() override {
+        const msm2::animgraph::Instance* in = g_.Current(0);
+        return in && (in->flags >> 2 & 1);
+    }
+    void ConfigBegin(const FallEntity&) override {}
+    float Config(uint32_t hash) override { return eventTime(hash); }
+    bool ReswingConfig(float* f8) override {
+        const auto ev = g_.FirstEvent(*in_, kReswingEvent);
+        if (!ev) return false;
+        *f8 = ev->time;
+        // HeroReswingEvent from +0x140: the hashes of its 8 strings at +0x144 + 0x10 i, then 3 flags at +0x1b8.
+        static constexpr uint32_t kStrings[] = {0x4dc7f565, 0x66eaa6a6, 0x9217dc86, 0xb93a8f45,
+                                                0x1aaeefef, 0x1a5539a4, 0x91a6993c, 0xcc7beb91};
+        static constexpr uint32_t kFlags[] = {0x2ff6412b, 0xbe20c88d, 0x24d01274};
+        std::memset(event_, 0, sizeof event_);
+        for (int i = 0; i < 8; i++) put(event_ + 4 + 0x10 * i, ev->ev->Field(kStrings[i]));
+        for (int i = 0; i < 3; i++)
+            if (const uint32_t* v = ev->ev->Field(kFlags[i])) event_[0x78 + i] = static_cast<uint8_t>(*v);
+        return true;
+    }
+    const uint8_t* ReswingEvent() override { return event_; }
+    bool WingConfig(uint32_t* w8) override {
+        const auto ev = g_.FirstEvent(*in_, kWingsuitEvent);
+        if (!ev) return false;
+        *w8 = __builtin_bit_cast(uint32_t, ev->time);
+        // JumpToWingsuitEvent from +0x130: TransitionType +0x138, the IntroDriver string's hash +0x14c.
+        std::memset(event_, 0, sizeof event_);
+        put(event_ + 8, ev->ev->Field(0x125f2c3b));
+        put(event_ + 0x1c, ev->ev->Field(0x9b209c3d));
+        return true;
+    }
+    const uint8_t* WingEvent() override { return event_; }
     void Vf41(float dt) override {
         auto& d = *reinterpret_cast<AirMotionDriver*>(&d_);
         if (crest) AirMotionOverLedge(d, dt, f_.xf, ag_, air_, *crest);
@@ -608,7 +643,7 @@ public:
     float TrackerF308e0() override {
         return msm2::tracker::ZipLockTime(reinterpret_cast<const uint8_t*>(f_.tracker), *f_.lock);
     }
-    float EntityRange(const FallEntity&) override { unhosted("0x3257000 entity range"); }
+    float EntityRange(const FallEntity&) override { return eventTime(0xc9305508); }
     bool StateMachineBusy() override { return false; }
 
     // ---- FallFrameEnv
@@ -670,6 +705,14 @@ private:
     }
     FallProcessor& proc() { return *reinterpret_cast<FallProcessor*>(proc_); }
     uint32_t frameValue() const { return __builtin_bit_cast(uint32_t, static_cast<float>(f_.now)); }
+    float eventTime(uint32_t type) const {
+        const auto ev = g_.FirstEvent(*in_, type);
+        return ev ? ev->time : -1.0f;
+    }
+    static void put(uint8_t* at, const uint32_t* v) {
+        if (v) std::memcpy(at, v, 4);
+    }
+    static constexpr uint32_t kReswingEvent = 0xf1342eac, kWingsuitEvent = 0x793a8e68;
 
     msm2::state::AirDriver& d_;
     bool fall_;
@@ -682,6 +725,10 @@ private:
     const FallDiveConfig& dive_;
     MotionMover mover_{};
     ActorTransform xf_{};
+    const msm2::animgraph::Graph& g_;
+    const msm2::animgraph::Instance* in_ = nullptr;
+    FallEntity ent_{};
+    uint8_t event_[0x80];
 };
 
 class UpdateEnv final : public JumpUpdateEnv {
@@ -953,7 +1000,6 @@ void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f) {
     tm_.stateTime = f.now;
 }
 
-// OnEnter, then the fields vf39 0x12eac20 loads from the anim entity on the state's first Motion, as MSM2 loaded them.
 void AirDriver::onEnter(const FallData& d, const AirFrame& f) {
     putJumpEnter(d, f);
     JumpEnterGlobals eg{obj_.carry, ag_.airTime};
@@ -968,19 +1014,11 @@ void AirDriver::onEnter(const FallData& d, const AirFrame& f) {
     }
     obj_.carry = eg.carry;
     ag_.airTime = eg.lead;
-    loadCfg39();
 }
 
 void AirDriver::jumpProcEnter(const FallData& d, const AirFrame& f) {
     inJump_ = true;
     fallProc_.jumpEnter(*reinterpret_cast<FallProc*>(proc_), d, f, tm_, jumpProcClass(d.type));
-}
-
-void AirDriver::loadCfg39() {
-    static constexpr struct { uint32_t off, size; } kVf39[] = {{0x268, 4}, {0x270, 0xc}, {0x294, 0x44}, {0x2d8, 9}};
-    for (auto [off, size] : kVf39) std::memcpy(drv_ + off, kind_->cfg39 + (off - 0x268), size);
-    as<msm2::state::AirDriver>().entityId = kind_->entityId;
-    as<msm2::state::AirDriver>().cfgLoaded = 1;
 }
 
 void AirDriver::enterSwingJump(const SwingJumpRequest& r, const AirFrame& f) {
@@ -1042,7 +1080,6 @@ void AirDriver::enterDismount(const FallData& req, const AirFrame& f, msm2::abil
         [&] { JumpOnEnter(as<FallDriver>(), req, env); }, [&] { jumpProcEnter(req, f); });
     obj_.carry = eg.carry;
     ag_.airTime = eg.lead;
-    loadCfg39();
     dismountLock_ = &lock;
 }
 
@@ -1358,7 +1395,7 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f) {
     auto& d = as<msm2::state::AirDriver>();
     float dt = BatchDt(d, f.dt);
     HostAirMotionEnv air(t_, cfgKind(), f, tm_, proc_, d.enterTime, anim_);
-    FrameEnv env(d, fall_, f, tm_, proc_, ag_, air, momentum_, t_.dive);
+    FrameEnv env(d, fall_, f, tm_, proc_, ag_, air, momentum_, t_.dive, anim_.heroGraph());
     OverLedgeMotionCalls crest(row(f.xf, 3), camMgr_);
     if (overLedge_) env.crest = &crest;
     if (fall_) FallFrameA(d, dt, ag_.airTime, camFlag_, env);

@@ -356,10 +356,8 @@ private:
     // The processor's vf30 in batch A 0x12df410: HeroStateAirTrick2 0x12c2760 sets layer 0's rate to 1,
     // HeroStateMeleeAir 0x1243be0 does nothing, the jump processors run HeroStateJump's 0x12dd030.
     void jumpRate(const msm2::state::FallProc& p, const AirFrame& f);
-    // HeroStateJump OnEnter 0x12db620 as hosted: the jump clip and the landing predictor.
+    // The Jump state's processor OnEnter: HeroStateJump_OnEnter 0x12db620 with the state class's virtuals.
     void jumpProcEnter(const msm2::state::FallData& d, const AirFrame& f);
-    // The fields vf39 0x12eac20 loads from the anim entity on the state's first Motion, as MSM2 loaded them.
-    void loadCfg39();
     // HeroStateAirTrick2 from the vf32 slot's request: driver OnEnter 0x12c3ba0, processor OnEnter 0x12c2680.
     void enterTrick(const AirFrame& f);
     // HeroStateAirTrick2Local OnExit 0x12c3ee0's tail.
