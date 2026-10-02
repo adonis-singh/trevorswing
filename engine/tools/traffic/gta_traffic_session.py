@@ -66,9 +66,12 @@ def road(ped, x, y, z):
 
 
 def civilian(x, y, z):
-    """The civilian ped (type 4 or 5) nearest to x, y, z within 30 m of the player: (handle, x, y, z)."""
-    peds = [e.split(":") for e in gtactl.send("peds 30").split(";") if e]
-    peds = [(int(h), *map(float, p.split(","))) for h, t, p in peds if t in ("4", "5")]
+    """The ped nearest to x, y, z within 60 m of the player that is not a cop, SWAT, soldier or animal (ped types 6,
+    27, 29, 28): (handle, x, y, z)."""
+    r = gtactl.send("peds 60")
+    print("peds", r, flush=True)
+    peds = [e.split(":") for e in r.split(";") if e]
+    peds = [(int(h), *map(float, p.split(","))) for h, t, p in peds if t not in ("6", "27", "28", "29")]
     return min(peds, key=lambda p: (p[1] - x) ** 2 + (p[2] - y) ** 2 + (p[3] - z) ** 2)
 
 
