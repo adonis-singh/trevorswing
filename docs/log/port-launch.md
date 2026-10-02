@@ -589,3 +589,8 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   batch B) 0x13e8b70. Test set (peter_fall_rt140, peter_swing_jump_chain, swing_walls, zip_wall, point_launch;
   state-machine.spec g48): 171 Jump/Fall OnExits, bit 0 before and 1 after in every one. None of the clears is in
   the launch's code, so a launch entered from Jump or Fall should see it set: pr_motion gflags (00:05 set).
+10-03 00:35 0x28ccbe0 (67aa3c08): Mul(Mat(clip +0x628), InverseRigid(Mat(pose +0x5b0))) decomposed (MatToQuat,
+  row 3), then with arg 1 t + step.t (+0x54c) and QuatMul(q, step.q) (+0x53c). Cache refill 0x28cbe50(layer 0,
+  +0x628, 0, 1e6) when the instance id +0x3c8 differs from +0x6a0 (0 stored as -1); identity clip without an
+  instance. facing_oracle: 1M cases, 0 mismatches, seeds 1 and 7 (41 % refills, 10 % no clip). The launch's facing
+  requests leave F14 at 1e30, so with the bit set every launch facing request takes this path.
