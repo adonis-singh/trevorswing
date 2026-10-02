@@ -234,3 +234,21 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   matrices different) and the game wrote 2,936 words the original did not: different paths. Two inputs the replay
   did not have: rand at 0x116dcd8 (now Call.crt, ragdoll.spec crt) and other threads writing while the call runs
   (the freeze, 1895bcb1, covers the last pre.bin read). Recapture queued.
+
+## 10-02 08:10 ragdoll held calls on the 07:15 capture (freeze, crt, step_timer)
+- Both translations reached code no earlier trace had; retraced (rag_switch 30,076 instructions, rag_step 35,091),
+  re-lifted. rag_step then stopped at `call [qsort]` 0x105a67c with comparator 0x1059e20 (lift_simulator.sh --qsort).
+- rag_step: translation = original = game in all 16,425 written words; the counter reads match the game's count.
+- rag_switch: the return record of the held call is the only rag_switch record in <dir>/run (recording starts at the
+  hold), so the game's crt dump is read from that phase-1 record. rand seed 0fd26ff8 -> 06552edb in original,
+  translation and game. Original vs game 15,995 -> 53 words, all w lanes 0xffc00000 (original) vs 0xffffffff
+  (game) written by 0x1ca5fa3 from 0x1ca5850's stack array: garbage w lanes multiplied by 0 give 0 for any random
+  fill, then 0 * inf is the default NaN; the game's stack has NaNs (0xffffffff) there and propagates them. The second
+  original run (otherStack) now fills with quiet NaNs with random payloads (held_step fillStack): 50 of the 53 become
+  from-stack words. Translation vs original 12 words: joint 18 (rbx 0x13df03e0, r13 = 18) +0x11c/+0x15c/+0x16c
+  (0x1ca5850) and +0x1fc..+0x27c, +0x3bc..+0x40c (0x1cb46f0), the same joint and functions as euphoria's activation
+  residue; path [[[[ped+0x30]+0x68]+0x190]+0xc8+8*18] read after the run (the body is built by the switch).
+  --poison 7: 16 writes replaced, 0 other words differ.
+- The last 3 original-vs-game words are the NM agent's random generator (multiply-with-carry at +0x261c/+0x2620,
+  0x219ff3f), seeded at 0x2120eeb from timeGetTime (thunk 0x12c880), which the replay returned as 0. ragdoll.spec
+  switch_time (0x12c880 on the switch's thread) and held::Call.time serve the game's values to both runs; recapture.
