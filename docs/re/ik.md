@@ -76,6 +76,19 @@ comp +0x7c, normals 0x2bf1980), picks the closest point along the up vector with
 limits, rotates the target onto the surface normal (clamped by record +0x78 / +0x7c), smooths the offset (record
 +0x5c / +0x60 / +0x64, MoveTowards 0x3112660 at comp +0x74 per second) and returns the offset for the pelvis.
 
+0x325eba0(comp, record, &target, &reference) (ported, `GroundProbe`) fires the next frame's four ground queries
+(0x2c006d0 on the collision world 0x9f57530) into record +0..+0xc: at the foot and +-0.05 * (row0 + row2) from it
+with filter comp +0x6c, and at the foot with filter 6, each from probeUp (+0x68) above to probeDown (+0x6c) below.
+
+Measured (dev/abilities-ik2, comp dump `ik_comp` 0x3260a80, peter_swing_launch): JumpLand and Idle enable both leg
+records with useLocator (+0x86, igLoc_LF_foot_mJ 0x1b8547c2 / igLoc_RT_foot_mJ 0xa0d49c6e on Peter's LF/RT_foot_mJ
+joints, the probe reference); Idle also sets +0x88. Mode 0, filter 13 (JumpLand 6), probes 0.45 up and down, clamps
+0.47 / 0.70, comp rates 2 / 1, no provider answers, nothing latches. On the flat roofs the fitted offset stays 0 and
+the entry's target is the animated foot locator: 99 weighted leg frames, all within 1 mm except the 2-3 frames after
+a state exit, where the entry keeps last frame's target while its weight fades in 0.05 s (0.1-0.3 m).
+dev/abilities-ik3 (two JumpLandIdle landings, Idle): 520 weighted frames, largest 7 mm. So the leg IK changes the
+pose only on uneven ground; flat landings and idles look the same without it.
+
 ## Rig data (model section 0x9a434b29)
 
 Peter's hero_spiderman_body.model: header {u32 size 0x480, u32 chains 0x20, u32 joint params 0x1d0, u32 0x3e0 (8 x
