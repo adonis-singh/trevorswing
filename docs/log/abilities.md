@@ -1,6 +1,6 @@
 # abilities: perch landing chain (MSM2 side)
 
-## Handoff (10-03 01:15)
+## Handoff (10-03 02:10)
 
 Row 10 ground locomotion (Run/Idle). Merged or queued: ground_move.spec, RunSpeed/RunFacing/RunMotion, RunFrame
 (phase A), RunStick 0x1309840, RunAvoid 0x1306c60, RunWall 0x1306610, RunInput (speed table vf98 0x1302e50, called
@@ -48,16 +48,18 @@ checks, 0 mismatches; one call needs rn_movervel. The replay found that SteerCfg
 then sprint 0x107ccc0 (the port already used the right result). The rest needs a recording with the new spec
 (dev session after the set ends, or tomorrow's set). Then the processor's callees (40 more rn_* hooks; state_run
 replays run_paction / run_penter / run_pexit with ProcReplay). My own dev take was cancelled for the lead's combined
-take after the set (msm2-harness, ~05:00; I asked for the peter_ground pad). Next: run state_run on that take
-(expect call-order fixes in the replay env first), the run tuning snapshot tool, then HostRun
-(gta/plugin/src/msm2host/run.{h,cpp}) inside zip-port's GroundDriver, by the hosting map in
-docs/re/abilities/ground-locomotion.md. HostRun: run.h drafted (uncommitted until run.cpp and tests/host run_host
-use it); data/scratch/abilities/ground/run_env_map.txt lists each env call, its exe address and the host files
-that already answer it (42 of 180; most others are declining TM slots, host constants or effect STAND-INs).
-On the take, data/scratch/abilities/ground/rn_stats.py gives each rn_* hook's return distribution (al, eax,
-xmm0): constant answers become host constants with the count as evidence. The host graph lacks 0x28cadb0 (release
-by handle), 0x28db0d0 (pin a variable), 0x28dafe0 (instance enum) and 0x28d2a10 (float var read); run.cpp throws on
-them until the take shows they are reached on the ground.
+take after the set (msm2-harness, ~05:00; I asked for the peter_ground pad). The spec now also dumps the whole
+speed enum table (574 entries, 0x900) and its count (enumn).
+HostRun (10-03 02:10, bfee2dea): gta/plugin/src/msm2host/run.{h,cpp} runs the whole Run (driver + processor) on
+the host graph and mover; gta/plugin/tools/run_tuning.py writes data/gta/tuning/run.tsrn (TSRN0001) from a
+ground_move.spec recording; tests/host run_host (flat floor: forward, sprint, turn, stop; checks in its header)
+builds but has no add_test until run.tsrn exists (needs the take). Smoke run on a scratch tsrn (real gm_* configs,
+zero table): no host query throws, the turn ends facing the TM's world stick, the stop requests Idle 3 frames after
+the release, two runs equal. 0x28db0d0 was reached: PinValue = HandleInstance + SetInstanceFlag (the same exe
+function). Every RunHost exit is a TM request whose TM function checks its own conditions (TransitionFall unforced:
+-0.07 > mover +0x6dc; vf17 0x1103a90(1, 0): stick < 0.02 and TM +0x7c0 bit 4 clear); GroundHost has to apply them.
+Next on the take: state_run, rn_stats.py (replace the STAND-IN constants WalkStickFull, RunSpeedCut, TmBusy),
+run_tuning.py -> run.tsrn, add_test run_host, then hook HostRun into zip-port's HostGround.
 
 ## State (10-02 00:30)
 
