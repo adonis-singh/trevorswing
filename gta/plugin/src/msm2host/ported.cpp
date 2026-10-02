@@ -609,6 +609,12 @@ public:
             o.hands[0] = {zp.has168 != 0, zp.p168};
             o.hands[1] = {zp.has174 != 0, zp.p174};
         }
+        // The slingshot's two lines run to its ground anchors (processor +0x12c left, +0x120 right).
+        if (move_ == Move::Slingshot) {
+            const msm2::abilities::SlingshotProc& sp = sling_.processor();
+            o.hands[0] = {true, sp.left};
+            o.hands[1] = {true, sp.right};
+        }
         o.camera = cam_;
         o.cameraFov = verticalFov(fov_);
         o.state = stateName();
