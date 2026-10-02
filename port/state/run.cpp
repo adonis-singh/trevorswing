@@ -396,6 +396,80 @@ void RunAvoid(RunDriver& d, float dt, Vec3* motion, float target, const float* x
   d.twist = float((tc - sf(d.twist)) * (dts * sf(4.0f)) + sf(d.twist));
 }
 
+static Vec3 SetLenYX(const Vec3& v, sf L) {
+  const sf x = v.x, y = v.y, z = v.z;
+  const sf q = (y * y + x * x) + z * z;
+  const sf k = L / sqrt_ss(q);
+  if (q < 1e-15f) return {float(L), 0.0f, 0.0f};
+  return {float(x * k), float(y * k), float(z * k)};
+}
+
+static Vec3 Flatten(const Vec3& p, const Vec3& n) {
+  const sf dot = (sf(p.x) * sf(n.x) + sf(p.y) * sf(n.y)) + sf(p.z) * sf(n.z);
+  return {float(sf(p.x) - sf(n.x) * dot), float(sf(p.y) - dot * sf(n.y)), float(sf(p.z) - sf(n.z) * dot)};
+}
+
+void RunWall(RunDriver& d, Vec3* motion, const mover::MoverStandard& mv, const float* xf, double frameDt,
+             RunWallEnv& env) {
+  const sf g = sf(float(frameDt));
+  const float v = d.wallTime;
+  bool slide = v > g || !(g >= 0.0f);
+  d.wallTime = slide ? float(sf(v) - g) : 0.0f;
+  Vec3& mo = *motion;
+  float k = 0.6f;
+  const uint8_t contact = mv.f1a8;
+  if (contact) {
+    d.wallNormal = Norm(Flatten(mv.contact16c, mv.publishedUp));
+    const sf x = d.wallNormal.x, y = d.wallNormal.y, z = d.wallNormal.z;
+    const sf mx = fmax_sse(fmax_sse(fabs_bits(z), fabs_bits(y)), fabs_bits(x));
+    const sf i = sf(1.0f) / mx;
+    const sf a = i * y, b = i * z, c = i * x;
+    const sf len = sf(0.0f) < mx ? sqrt_ss((a * a + c * c) + b * b) * mx : sf(0.0f);
+    slide = false;
+    if (len > 0.1f && !((y * sf(mo.y) + x * sf(mo.x)) + z * sf(mo.z) >= 0.0f)) {
+      d.wallTime = 0.15f;
+      slide = true;
+    }
+    const float row0[3] = {xf ? xf[0] : 1.0f, xf ? xf[1] : 0.0f, xf ? xf[2] : 0.0f};
+    sf dx = sf(mv.contact160.x) - sf(xf ? xf[12] : 0.0f), dz = sf(mv.contact160.z) - sf(xf ? xf[14] : 0.0f);
+    const sf m2 = fmax_sse(fmax_sse(fabs_bits(dz), sf(0.0f)), fabs_bits(dx));
+    if (m2 > 0.0f) {
+      const sf i2 = sf(1.0f) / m2;
+      const sf zz = dz * i2, xx = dx * i2;
+      const sf r = sf(1.0f) / sqrt_ss(zz * zz + xx * xx);
+      dx = r * xx, dz = r * zz;
+    }
+    d.wallSide = (sf(row0[1]) * sf(0.0f) + sf(row0[0]) * dx) + sf(row0[2]) * dz > 0.0f;
+  } else {
+    Vec3 p;
+    if (env.WallComponent(&p)) {
+      d.wallNormal = Norm(Flatten(p, mv.publishedUp));
+      k = 0.7f;
+      d.wallTime = 0.15f;
+      slide = true;
+    }
+  }
+  if (slide) {
+    const Vec3 w = d.wallNormal;
+    const sf mx = mo.x, my = mo.y, mz = mo.z;
+    const sf dot = (sf(w.x) * mx + my * sf(w.y)) + mz * sf(w.z);
+    const Vec3 t{float(mx - sf(w.x) * dot), float(my - sf(w.y) * dot), float(mz - sf(w.z) * dot)};
+    const Vec3 n = Norm(mo);
+    const sf q = (sf(w.x) * sf(n.x) + sf(w.y) * sf(n.y)) + sf(w.z) * sf(n.z);
+    const sf s = fmin_sse(fmax_sse((q - sf(-0.6f)) * sf(0x1.aaaaaap+1f), sf(0.0f)), sf(1.0f));
+    if (s > 0.0001f) {
+      const sf L = Len(mo);
+      const sf tt = fmin_sse(fmax_sse(sf(crt_powf(float(s), 0.35f)), sf(0.45f)), sf(1.0f));
+      const sf a = fmin_sse(tt * (L * sf(k)), L);
+      const Vec3 pa = SetLenYX(t, a);
+      const Vec3 pb = SetLen(mo, float(L - a));
+      mo = {float(sf(pa.x) + sf(pb.x)), float(sf(pa.y) + sf(pb.y)), float(sf(pa.z) + sf(pb.z))};
+    }
+  }
+  if (!contact && d.prevWallContact) env.WallContactEnded(d.wallSide);
+  d.prevWallContact = contact;
+}
+
 // 0x3129560(out, v, angle): v turned about +Y.
 static Vec3 RotateY(const Vec3& v, float angle) {
   float s, c;
@@ -462,7 +536,7 @@ void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn&
   }
   env.Vf198();
   RunAvoid(d, dt, &motion, target, in.actorXf, in.avoid, env);
-  env.Step1306610(&motion, d.stick);
+  RunWall(d, &motion, m, in.actorXf, in.frameDt, env);
   env.Vf24(&motion, dt);
   Vec3 pushMotion = motion, pushFacing = facing, pushTarget{0.0f, 0.0f, 0.0f}, pushOffset{0.0f, 0.0f, 0.0f};
   if (env.ObstaclePush(&pushMotion, &pushFacing, &pushTarget, &pushOffset)) {
@@ -534,14 +608,6 @@ void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn&
   }
 }
 
-static Vec3 SetLenYX(const Vec3& v, sf L) {
-  const sf x = v.x, y = v.y, z = v.z;
-  const sf q = (y * y + x * x) + z * z;
-  const sf k = L / sqrt_ss(q);
-  if (q < 1e-15f) return {float(L), 0.0f, 0.0f};
-  return {float(x * k), float(y * k), float(z * k)};
-}
-
 Vec3 RunMotion(RunDriver& d, const Vec3& dir, float speed, float target, float dt, const mover::MoverStandard& m,
                const RunMotionIn& in, RunMotionEnv& env) {
   Vec3 v = dir;
@@ -576,7 +642,7 @@ Vec3 RunMotion(RunDriver& d, const Vec3& dir, float speed, float target, float d
   const sf t = (d.f34c & 1) ? sf(1.0f) : sf(Ramp(env.TimeInState(), c.rampStart, c.rampEnd));
   d.accel = float((sf(c.accelEnd) - sf(c.accelStart)) * t + sf(c.accelStart));
   sf acc = d.accel;
-  if (!(0.0001f >= d.f26c)) acc = fmax_sse(t, sf(0.05f)) * sf(300.0f);
+  if (!(0.0001f >= d.wallTime)) acc = fmax_sse(t, sf(0.05f)) * sf(300.0f);
   sf s = Approach(float(cur), target, float(acc), c.decel, dt);
   if (d.f34c & 1) {
     d.f34c &= 0xfe;

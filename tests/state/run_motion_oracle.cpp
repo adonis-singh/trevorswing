@@ -181,7 +181,7 @@ int main(int argc, char** argv) {
     d.startDir = vec(r, 1);
     d.stopDir = vec(r, 1);
     d.gait = r.chance(95) ? gaits[r.next() % 5] : int32_t(r.next());
-    d.f26c = r.chance(60) ? 0.0f : val(r, -0.1f, 1);
+    d.wallTime = r.chance(60) ? 0.0f : val(r, -0.1f, 1);
     d.turnMode = r.chance(95) ? int32_t(r.next() % 4) : int32_t(r.next());
     d.turnTime = r.chance(50) ? 0.0f : val(r, -0.01f, 0.01f);
     d.sprint = r.chance(60) ? 0 : uint8_t(r.next());

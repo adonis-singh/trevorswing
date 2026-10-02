@@ -73,9 +73,13 @@ struct RunDriver {
   float sprintCooldown;   // +0x244 0.5 after the sprint changes; it can change again below 0.0001
   float sprintHold;       // +0x248 0.2 when the sprint starts; it stays on while above 0.0001
   Vec3 momentum;          // +0x24c sprint momentum along the motion, length 0..1
-  uint8_t pad258[0x14];
-  float f26c;             // +0x26c above 0.0001 the acceleration is 300 x the ramp (at least 0.05)
-  uint8_t pad270[4];
+  uint8_t pad258[8];
+  Vec3 wallNormal;        // +0x260 the wall the motion slides along, flattened off the mover's up
+  float wallTime;         // +0x26c 0.15 when the motion pushes into a wall, counts down by the frame time; above
+                          // 0.0001 the acceleration is 300 x the ramp (at least 0.05)
+  uint8_t prevWallContact;  // +0x270 the mover's contact flag of the last frame
+  uint8_t wallSide;       // +0x271 the contact is on the actor's +x side
+  uint8_t pad272[2];
   float cameraAngle;      // +0x274 stick angle in the camera-facing basis
   float backTime;         // +0x278 time with the stick behind the run below 0.8 magnitude
   float twist;            // +0x27c message member Twist (31b78a49)
@@ -107,7 +111,7 @@ static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stic
               offsetof(RunDriver, reverseTime) == 0x228 && offsetof(RunDriver, inputMode) == 0x23c &&
               offsetof(RunDriver, sprint) == 0x241 && offsetof(RunDriver, forcedTime) == 0x290 &&
               offsetof(RunDriver, accel) == 0x1a0 && offsetof(RunDriver, startRootEnd) == 0x1fc &&
-              offsetof(RunDriver, f21a) == 0x21a && offsetof(RunDriver, f26c) == 0x26c &&
+              offsetof(RunDriver, f21a) == 0x21a && offsetof(RunDriver, wallTime) == 0x26c &&
               offsetof(RunDriver, rootRec) == 0x2ac && offsetof(RunDriver, turnMode) == 0x324 &&
               offsetof(RunDriver, platformTime) == 0x348 && offsetof(RunDriver, f34d) == 0x34d &&
               offsetof(RunDriver, f17c) == 0x17c && offsetof(RunDriver, prevF190) == 0x194 &&
@@ -119,7 +123,8 @@ static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stic
               offsetof(RunDriver, rawStick) == 0x1aa && offsetof(RunDriver, reverseDir) == 0x230 &&
               offsetof(RunDriver, sprintArmed) == 0x242 && offsetof(RunDriver, sprintHold) == 0x248 &&
               offsetof(RunDriver, backTime) == 0x278 && offsetof(RunDriver, forcedDir) == 0x280 &&
-              offsetof(RunDriver, avoidPush) == 0x32c &&
+              offsetof(RunDriver, avoidPush) == 0x32c && offsetof(RunDriver, wallNormal) == 0x260 &&
+              offsetof(RunDriver, wallSide) == 0x271 &&
               sizeof(RunDriver) == 0x358);
 
 // The frame's speed table (phase A input block, filled by vf40 / vf41 / vf20).
@@ -246,6 +251,15 @@ struct RunAvoidEnv {
 void RunAvoid(RunDriver& d, float dt, Vec3* motion, float target, const float* actorXf, const RunAvoidIn& in,
               RunAvoidEnv& env);
 
+// 0x1306610: the motion slides along a wall, from the mover's contact or a component's point.
+struct RunWallEnv {
+  virtual bool WallComponent(Vec3* point) = 0;      // FindComponent(actor, 0xc22b880), 0x351f0e0(it), 0x351f080(it, &point)
+  virtual void WallContactEnded(uint8_t side) = 0;  // unless [driver+0x110]+0x7d0 bit 8: 0x10917e0([cache+0x2b8], side)
+};
+
+void RunWall(RunDriver& d, Vec3* motion, const mover::MoverStandard& m, const float* actorXf, double frameDt,
+             RunWallEnv& env);
+
 // The Action message phase A sends (StateDriver_SendMessageA 0x3678bf0), members by crc32 key.
 struct RunAction {
   Vec3 motion;            // cb86ef8f Motion
@@ -281,7 +295,7 @@ struct RunFrameIn {
   RunAvoidIn avoid;
 };
 
-struct RunFrameEnv : RunSpeedEnv, RunFacingEnv, RunMotionEnv, RunStickEnv, RunAvoidEnv {
+struct RunFrameEnv : RunSpeedEnv, RunFacingEnv, RunMotionEnv, RunStickEnv, RunAvoidEnv, RunWallEnv {
   virtual void ComponentTick(float dt) = 0;           // 0x29ba030(driver, 0xb2488c0, 0, dt)
   virtual void LiftFeet(const Vec3& lift) = 0;        // HeroMoverManager_LiftFeet([cache+0xf0], &lift, 0, 2, 1, 0)
   virtual void Vf140() = 0;                           // 0x13055c0
@@ -296,7 +310,6 @@ struct RunFrameEnv : RunSpeedEnv, RunFacingEnv, RunMotionEnv, RunStickEnv, RunAv
   virtual float GotoAngleMin() = 0;                   // 0x1097fd0([cache+0x2c8])
   virtual float GotoAngleMax() = 0;                   // 0x1097fc0([cache+0x2c8])
   virtual void Vf198() = 0;                           // 0x13063d0
-  virtual void Step1306610(Vec3* motion, float stick) = 0;
   virtual void Vf24(Vec3* motion, float dt) = 0;      // 0x1304050(driver, &motion, 0.15, 6, dt)
   // 0xf31e30([driver+0x10], &motion, &facing, 0, &target, &offset, 1, 0.7, 0)
   virtual bool ObstaclePush(Vec3* motion, Vec3* facing, Vec3* target, Vec3* offset) = 0;

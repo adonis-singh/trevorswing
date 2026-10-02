@@ -1,9 +1,9 @@
 // Oracle test of HeroStateRunLocal phase A 0x1308910, one Run frame (port/state/run.cpp RunFrame), from
 // Spider-Man2.exe. The driver gets a vtable whose vf22 / vf23 are the exe's 0x13030c0 / 0x1303ab0 and whose other
 // slots are stubs; every other callee that reads game objects is patched to a stub (component tick, actor matrix,
-// LiftFeet, input, time in state / phase, Mary Jane check, goto, stick gate, avoid bump, 0x1306610, vf24,
+// LiftFeet, input, time in state / phase, Mary Jane check, goto, stick gate, avoid bump, wall component, wall contact end, vf24,
 // obstacle push, message members and send, traversal config, timer callbacks, sprinting, effect, and vf22/vf23's
-// own callees, 0x1309840's callees). RunSpeed, 0x1309840, 0x1306c60, the math and vf22/vf23 run as exe code; a
+// own callees, 0x1309840's callees). RunSpeed, 0x1309840, 0x1306c60, 0x1306610, the math and vf22/vf23 run as exe code; a
 // fake TEB marks the guarded statics as initialised. Compares the driver, the mover, the sent message
 // and an ordered log of every stub call with its arguments.
 // Needs the game files. Usage: state_run_frame_oracle <recordings> <test set> [cases]
@@ -59,7 +59,7 @@ Vec3 unit(Rng& r) {
 
 enum Ev : uint8_t {
   eTick = 1, eLift, e140, e148, eInput, eTis, eMj, eTip, eAge, e110, eGoto, eGate, eEntity, eAngles, e198,
-  eBump, e6610, eVf24, ePush, eSend, eTrav, eForced, eTimers, eSprint, eWant, eEffect, eCam, eGraph, eReq, eVel,
+  eBump, eWallComp, eWallOk, eWallPoint, eWallEnded, eVf24, ePush, eSend, eTrav, eForced, eTimers, eSprint, eWant, eEffect, eCam, eGraph, eReq, eVel,
   eComp, eStick, eMag, eHalf, eMod, eMode, e150, eBtn, eTracker
 };
 
@@ -86,28 +86,31 @@ struct Ctx {
   float tis = 0, tip = 0, age = 0, gtime = 0, lo = 0, hi = 0, stickMin = 0;
   uint32_t mjId = 0;
   bool gotoActive = false, gate = false, entity = false, push = false, want = false, camOk = false, reqOk = false;
-  Vec3 cam{}, reqOut{}, vel{}, m6610{}, mVf24{}, pushFacing{}, pushTarget{}, pushOffset{};
+  Vec3 cam{}, reqOut{}, vel{}, wallPoint{}, mVf24{}, pushFacing{}, pushTarget{}, pushOffset{};
   int32_t f190 = 0;
-  uint8_t mod6610 = 0, modVf24 = 0;
+  uint8_t modStick = 0, modVf24 = 0;
+  bool wallComp = false, wallOk = false;
   alignas(16) uint8_t speedCfg[3][0x40]{}, steerCfg[3][0x40]{};
   RunMomentumCfg mom{};
   uint8_t msg[13][12]{};
   bool msgSet[13]{};
   bool rawComp = false, half = false, vf150 = false, btn = false;
   Vec3 stick2[2]{}, modDir{};
-  float mag = 0, modStick = 0, tracker = 0;
+  float mag = 0, modStickMag = 0, tracker = 0;
   int32_t mode = 0;
   int stickCalls = 0;
 } c;
 
 uint64_t g_base = 0;
+uint8_t g_wallComp[0x40], g_wallEndObj[0x40];
+alignas(16) uint8_t g_tm[0x800];  // [driver+0x110]: the effect vtable, TM flags +0x7d0
 alignas(16) uint8_t g_rawComp[0x80], g_halfComp[0x80], g_tracker[0x400];
 uint8_t g_halfRes[8];
 
 void modify(Log& l, Vec3* dir, float* stick) {
   const float a[4] = {dir->x, dir->y, dir->z, *stick};
   l.add(eMod, a);
-  if (c.mod6610 & 1) *dir = c.modDir, *stick = c.modStick;
+  if (c.modStick) *dir = c.modDir, *stick = c.modStickMag;
 }
 
 void sendLog(Log& l, const uint8_t (&slots)[13][12]) {
@@ -145,8 +148,12 @@ MSABI float s_age(const void*) { return c.log.add(eAge), c.age; }
 MSABI void* s_findComp(void*, const void* cls) {
   if (uint64_t(cls) == g_base + 0xb1f8110) return c.log.add(eComp), c.rawComp ? (void*)g_rawComp : nullptr;
   if (uint64_t(cls) == g_base + 0xb1eff90) return g_halfComp;
+  if (uint64_t(cls) == g_base + 0xc22b880) return c.log.add(eWallComp), c.wallComp ? (void*)g_wallComp : nullptr;
   std::abort();
 }
+MSABI bool s_wallOk(void*) { return c.log.add(eWallOk), c.wallOk; }
+MSABI Vec3* s_wallPoint(void*, Vec3* out) { return c.log.add(eWallPoint), *out = c.wallPoint, out; }
+MSABI void s_wallEnded(void*, uint8_t side) { c.log.add(eWallEnded, side); }
 MSABI void* s_halfLookup(uint64_t, uint64_t*) { return g_halfRes; }
 MSABI bool s_halfTest(uint64_t, void*, uint32_t) { return c.log.add(eHalf), c.half; }
 MSABI Vec3* vtStick(void*, Vec3* out, float t) {
@@ -200,11 +207,6 @@ void thread_setup() {
     std::perror("arch_prctl");
     std::abort();
   }
-}
-MSABI void s_6610(void*, Vec3* m, float stick) {
-  const float a[4] = {m->x, m->y, m->z, stick};
-  c.log.add(e6610, a);
-  if (c.mod6610) *m = c.m6610;
 }
 MSABI void vtVf24(void*, Vec3* m, float a, float b, float dt) {
   if (a != 0x1.333334p-3f || b != 6.0f) std::abort();
@@ -338,10 +340,19 @@ struct Env : RunFrameEnv {
   float GotoAngleMax() override { return log.add(eAngles), c.hi; }
   void Vf198() override { log.add(e198); }
   void AvoidBump() override { log.add(eBump); }
-  void Step1306610(Vec3* m, float stick) override {
-    const float a[4] = {m->x, m->y, m->z, stick};
-    log.add(e6610, a);
-    if (c.mod6610) *m = c.m6610;
+  bool WallComponent(Vec3* p) override {
+    log.add(eWallComp);
+    if (!c.wallComp) return false;
+    log.add(eWallOk);
+    if (!c.wallOk) return false;
+    log.add(eWallPoint);
+    *p = c.wallPoint;
+    return true;
+  }
+  void WallContactEnded(uint8_t side) override {
+    uint32_t f;
+    std::memcpy(&f, g_tm + 0x7d0, 4);
+    if (!(f >> 8 & 1)) log.add(eWallEnded, side);
   }
   void Vf24(Vec3* m, float dt) override {
     const float l[4] = {m->x, m->y, m->z, dt};
@@ -414,7 +425,9 @@ int main(int argc, char** argv) {
     void* pp = points;
     std::memcpy(avoidList + 0x178, &pp, 8);
   }
-  o.exe.patch_jump(0x1306610, (const void*)&s_6610);
+  o.exe.patch_jump(0x351f0e0, (const void*)&s_wallOk);
+  o.exe.patch_jump(0x351f080, (const void*)&s_wallPoint);
+  o.exe.patch_jump(0x10917e0, (const void*)&s_wallEnded);
   o.exe.patch_jump(0xf31e30, (const void*)&s_push);
   o.exe.patch_jump(0x3093b20, (const void*)&s_member);
   o.exe.patch_jump(0x3505730, (const void*)&s_write);
@@ -469,7 +482,10 @@ int main(int argc, char** argv) {
   alignas(16) static uint8_t graph[0x700], actorComp[0x100], cache[0x300], moverE[0x780], moverP[0x780], misc[0x100];
   alignas(16) static float xf[0x20];
   void* forcedObj[1] = {forcedVt};
-  void* wantObj[1] = {wantVt};
+  {
+    void* wv = wantVt;
+    std::memcpy(g_tm, &wv, 8);
+  }
   void* moverVtp = moverVt;
   static const uint8_t phases[] = {0, 1, 2, 3, 5, 6, 9};
   static const int32_t gaits[] = {kGaitWalk, kGaitRun, kGaitSprint, -1};
@@ -503,6 +519,10 @@ int main(int argc, char** argv) {
     me.slopeScale = r.chance(70) ? 1.0f : val(r, 0, 1.5f);
     me.pubSurfaceNormal = r.chance(80) ? Vec3{0, 1, 0} : unit(r);
     me.facing = unit(r);
+    me.f1a8 = r.chance(50) ? 0 : 1;
+    me.publishedUp = r.chance(80) ? Vec3{0, 1, 0} : unit(r);
+    me.contact16c = unit(r);
+    me.contact160 = {xf[12] + r.uni(-2, 2), xf[13], xf[14] + r.uni(-2, 2)};
     me.pubMode = r.chance(80) ? 0 : int8_t(r.next() % 3);
 
     // driver
@@ -521,7 +541,7 @@ int main(int argc, char** argv) {
     d.startTurnEnd = val(r, -0.5f, 1.5f);
     d.startDir = unit(r), d.stopDir = unit(r), d.startStick = unit(r);
     d.f21a = r.chance(70) ? 0 : 1;
-    d.f26c = r.chance(70) ? 0.0f : val(r, 0, 1);
+    d.wallTime = r.chance(70) ? 0.0f : val(r, 0, 1);
     d.turnMode = int32_t(r.next() % 4);
     d.turnTime = val(r, 0, 0.002f);
     d.momentum = r.chance(30) ? Vec3{0, 0, 0} : vec(r, 1);
@@ -546,11 +566,12 @@ int main(int argc, char** argv) {
     put(cache, 0x250, g_tracker);
     put(cache, 0x2c0, avoidList);
     put(cache, 0x2b0, g_bumpObj);
+    put(cache, 0x2b8, g_wallEndObj);
     auto* db = reinterpret_cast<uint8_t*>(&d);
     put(db, 0, drvVt);
     put(db, 0x10, actorComp);
     put(db, 0xf8, misc);
-    put(db, 0x110, wantObj);
+    put(db, 0x110, g_tm);
     put(db, 0x128, cache);
 
     // case data
@@ -568,7 +589,7 @@ int main(int argc, char** argv) {
     c.stick2[1] = r.chance(70) ? c.stick2[0] : unit(r);
     c.mag = r.chance(20) ? 0.0f : val(r, 0, 1);
     c.rawComp = r.chance(20), c.half = r.chance(15), c.vf150 = r.chance(50), c.btn = r.chance(50);
-    c.modDir = unit(r), c.modStick = val(r, 0, 1), c.mode = int32_t(r.next() % 6);
+    c.modDir = unit(r), c.modStickMag = val(r, 0, 1), c.mode = int32_t(r.next() % 6);
     c.tracker = r.chance(50) ? 0.0f : val(r, -0.001f, 0.01f);
     d.prevDir = r.chance(10) ? Vec3{0, 0, 0} : unit(r);
     d.forcedDir = unit(r);
@@ -577,8 +598,10 @@ int main(int argc, char** argv) {
     d.sprintCooldown = r.chance(60) ? 0.0f : val(r, -0.01f, 0.6f);
     d.sprintHold = r.chance(50) ? 0.0f : val(r, -0.01f, 0.3f);
     c.cam = unit(r), c.reqOut = unit(r), c.vel = vec(r, 6);
-    c.mod6610 = r.chance(20), c.modVf24 = r.chance(20);
-    c.m6610 = vec(r, 0.2f), c.mVf24 = vec(r, 0.2f);
+    c.modStick = r.chance(20), c.modVf24 = r.chance(20);
+    c.mVf24 = vec(r, 0.2f);
+    c.wallComp = r.chance(30), c.wallOk = r.chance(60), c.wallPoint = unit(r);
+    std::memcpy(g_tm + 0x7d0, &(const uint32_t&)uint32_t(r.chance(80) ? 0 : r.next()), 4);
     const int32_t avoidCount = r.chance(50) ? 0 : int32_t(r.next() % 7);
     for (int j = 0; j < avoidCount; ++j) {
       AvoidPoint& p = points[j];
