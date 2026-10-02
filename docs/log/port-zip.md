@@ -655,3 +655,19 @@ frames, no zip), `port-zip-5` (483 MB, 2983 frames, 2 zips, 3 slingshot launches
 - GTA sbs-20261002-214403 peter_jump_zips (diagnostic): checks pass, sbs_diff fails: the host lands at 290 on the
   GTA street, Peter falls to 333; zip 2 takes the other attach point (td +0x83 0x2000 vs 0x1000).
 
+## 2026-10-02 22:40 HeroStateAnimMotion and RollLand (row 10, b3d2efb4)
+
+- RollLand overrides only the processor reset / exit and the driver reset / enter / exit / vf19..vf23; the work is
+  in HeroStateAnimMotion: processor enter 0x12c4760 (graph variables from the data, the anim request or rate 1,
+  mover flags), driver enter 0x12c4bc0 (the clip's variables, vf19 on it, camera mode, subscriptions), check
+  0x12c4ee0 (Death, Swim, vf21, JumpLand with the speed along the mover's up, Fall, vf22 jump, Run in mode 1/2/6,
+  then vf23 Idle / StrafeStand from the clip's 0x372bbe14 range), vf19 0x12c53a0 (the clip's end, run and idle
+  ranges with their AllowJump/AllowIdleTransitionEvent payloads). port/state/anim_motion.cpp,
+  msm2/state_anim_motion.h. RollLandData became AnimMotionData (the 0x12c4920 data is AnimMotion's).
+- state_anim_motion_oracle: 22 functions, 200k cases, 30.8M checks, 0 mismatches; stub constructors and decoders
+  give the clip events. Found by it: RollLand vf23 passes its own dl through to TM +0x68, TM +0x68's +0x176 byte is
+  raw (LandTmEnv::Tm68 takes bytes now), 0x1134e30 leaves +0x15..+0x17 and +0x99's high nibble unwritten. Mutants
+  5/8 fail; the 3 survivors (add and max order in the speed) only differ on NaNs, where the speed is 0.
+- land_states.spec: AnimMotion check callers on TM 70 / b0 / 68 / 2a8 / 6f0 and the mover velocity, hooks ld_apos
+  0x29ba760 and ld_indoors 0x11389b0, so a RollLand replay can run when a set has RollLand landings.
+
