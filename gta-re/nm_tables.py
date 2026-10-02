@@ -6,7 +6,8 @@
 Behaviour names: the 34 pointers at .data 0x29490c0 (indexed by behaviour id). Vtables: the per-agent behaviour
 constructor 0x217de40 stores each object's vtable, then the object into slot <id> of the agent's array (+8 + 8 id).
 Messages: the name pointers from .data 0x29261f0 to nmstring_end (0x2928b40); a message name is followed by an
-empty-string entry, then its parameter names. A message's script id (CREATE_NM_MESSAGE) is the index of its name in
+empty-string entry, or (catchFall, fallOverWall, highFall, pointGun, teeter) is a behaviour name followed by a second
+pointer to itself, then its parameter names; shot declares ftkReleasePointGun twice. A message's script id (CREATE_NM_MESSAGE) is the index of its name in
 that list: 0 stopAllBehaviours, 372 armsWindmill, 1151 staggerFall.
 """
 import os
@@ -67,11 +68,12 @@ def behaviours():
 def messages():
     im = img()
     ents = [im.cstr(im.ptr_rva(a)) for a in range(MESSAGES_BEGIN, MESSAGES_END, 8)]
+    names = set(behaviours()[0])
     msgs = []
     for i, s in enumerate(ents):
-        if s == "":
+        if s == "" or (i and ents[i - 1] == s and s in names):
             continue
-        if i + 1 < len(ents) and ents[i + 1] == "":
+        if i + 1 < len(ents) and (ents[i + 1] == "" or (ents[i + 1] == s and s in names)):
             msgs.append([i, s])
         else:
             msgs[-1].append(s)
