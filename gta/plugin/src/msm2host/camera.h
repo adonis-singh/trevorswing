@@ -10,6 +10,7 @@
 // GameMxcsr. Contract: docs/re/swing-camera.md "Host camera".
 #pragma once
 #include "msm2/camera.h"
+#include "msm2/camera_blend.h"
 #include "msm2/camera_target.h"
 #include "msm2/mover.h"
 
@@ -72,6 +73,8 @@ public:
     // 0x3533c10 of the hero's surface (0x35139d0 of the mover) and of the camera's surface ([[cm+0x78]+0x100]).
     virtual msm2::Vec3 riderPoint(const msm2::Vec3& p) = 0;
     virtual msm2::Vec3 cameraSurfacePoint(const msm2::Vec3& p) = 0;
+    // The position chain of the camera activation's snap (vf 0xb8 with dt 0 and collision).
+    virtual void activation(const cam::FollowCameraMover& mv, cam::MoverPosGame& g) = 0;
 };
 
 // The camera's CameraCollisionLine query (vf 0x60, CameraCollision_Query) on the world's sphere sweeps; the world
@@ -138,9 +141,22 @@ public:
     cam::CameraTargetManual& target() { return target_; }
     // CameraEnter 0x105ea30: FollowController::Update without snap, the settings choice, then target mode 1.
     void enter(CameraWorld& w);
-    // Camera cut 0x105bf70 while the camera system's active camera is this one: FollowController::Update with snap
-    // (the world supplies dt 0.01). The camera-system blend it starts is not part of the host camera.
+    // Camera cut 0x105bf70(cm, time, &zero, 0, 1) while the camera system's active camera is this one: cut() is its
+    // FollowController::Update with snap (the world supplies dt 0.01), cutPush() the rest, the camera system's push
+    // 0x2986790 (through 0x35df670) of its desc: flags 0x2181, type 1, ease 1 / 1, `time` (cm+0x1270, which zeroes
+    // it, is never set on the host), no look-at point, distance limit 0. The push runs the mover activation vf12
+    // 0x3344360 with this camera as the previous one (its reset vf 0xf0 0x999f60, then the snap), then puts a blend
+    // node from a copy of view() to this camera on top of the layer, the copy held relative to the camera's matrix
+    // after the activation. The push's system update 0x2987820 does not run (the same camera before and after).
     void cut(CameraWorld& w);
+    void cutPush(float time, CameraWorld& w);
+    // The camera system's update of this camera's layer (0x2987820) at the end of the frame: the camera's node takes
+    // matrix() and lensFov(); a blend node on top advances by dt (0x2987f60) and leaves at weight 1.
+    void systemUpdate(float dt);
+    // The layer's top node (0x2985240): the shown camera and its lens FOV (radians).
+    const msm2::Mat4& view() const { return blending_ ? blend_.m : node_.m; }
+    float viewFov() const { return blending_ ? blend_.fov : node_.fov; }
+    bool blending() const { return blending_; }
     // Camera reset 0x105f0e0 while the camera system's active camera is this one (hero states call it, also from
     // their camera callbacks inside HeroCameraManager::Update before update()): the settings in force applied
     // again (0x105def0), then the mover stick config choice. The world clears cm+0x1303 (moverConfig st.f1303).
@@ -291,6 +307,18 @@ private:
         bool resolves(uint32_t h) override { return c->settle(h) != nullptr; }
     };
 
+    struct ActivateCalls final : cam::MoverActivateCalls {
+        HostCamera* c;
+        CameraWorld* w;
+        ActivateCalls(HostCamera* c, CameraWorld* w) : c(c), w(w) {}
+        msm2::Vec3 pivot() override { return cam::FollowCameraMover_Pivot(c->mv_, c->blender_.pos, c->target_.mat); }
+        float defaultPitch() override { return c->hasFollower_ ? c->follower_.m.default_pitch : 0.0f; }
+        // 0x999f60: mod_w, the Follower's block time and every TargetFacing-class modifier's vf 0x98 (`own` gates
+        // only BossTargeting +0x1bf, which the host has none of).
+        void reset(bool own) override;
+        void snap() override;
+    };
+
     void bind(cam::MoverPosGame& g);
     void controllerUpdate(bool snap, CameraWorld& w);
     void select(CameraWorld& w);
@@ -328,6 +356,11 @@ private:
     cam::CameraTargetManual target_{};
     msm2::Mat4 targetLast_;
     const cam::CameraStickConfig* stick_;
+    // The camera system layer: this camera's node, and while a cut blends, the blend node on top with its from node.
+    cam::CameraNode node_{};
+    cam::CameraNode blend_{};
+    cam::CameraNode blendFrom_{};
+    bool blending_ = false;
 };
 
 // The hero states' calls of the hero camera target during the hero update (docs/re/swing-camera.md 5d), with the

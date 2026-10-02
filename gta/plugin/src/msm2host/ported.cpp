@@ -803,12 +803,13 @@ private:
         camera_.applyPitch(dt, true);
         camera_.targetEnd();
         camFx_ = true;
-        cam_ = camera_.matrix();
+        camera_.systemUpdate(dt);
+        cam_ = camera_.view();
         shakerFrame(dt, h);
         // The shakes rotate the viewport camera only; the hero reads the camera actor's matrix.
-        shakes_.update(dt, frame_, cam_, camera_.lensFov());
+        shakes_.update(dt, frame_, cam_, camera_.viewFov());
         camRendered_ = cam_;
-        fov_ = camera_.lensFov() * 57.2957795f;
+        fov_ = camera_.viewFov() * 57.2957795f;
     }
 
     // HeroTraversalCameraShaker batch 0xf80ee0 (port/camerashake/traversal_shaker.cpp). The dive flag +0x7c is set

@@ -2,6 +2,7 @@
 
 #include <bit>
 #include <cstdlib>
+#include <cstring>
 #include <stdexcept>
 
 namespace msm2host {
@@ -22,6 +23,8 @@ HostCamera::HostCamera(const cam::FollowController& c, const cam::FollowCameraMo
       settings_(settings), blender_(blender), yaw_(yaw), targetLast_(target_mat), stick_(stick) {
     targetState() = target;
     target_.mat = target_mat;
+    node_.m = matrix;
+    node_.fov = lensFov;
 }
 
 cam::CameraTargetInputs HostCamera::targetInputs(CameraWorld& w) {
@@ -64,6 +67,72 @@ void HostCamera::enter(CameraWorld& w) {
 }
 
 void HostCamera::cut(CameraWorld& w) { controllerUpdate(true, w); }
+
+void HostCamera::ActivateCalls::reset(bool) {
+    c->mv_.mod_w = 0.0f;
+    if (c->hasFollower_) {
+        c->follower_.m.block_until = static_cast<float>(w->time()) + std::bit_cast<float>(0x3a83126fu);
+        cam::FollowModifier_Reset(c->follower_.m.tf, cam::FollowModKind::Follower);
+    }
+    for (int i = 0; i < kOverrideSlots; i++)
+        if (c->live_[i]) cam::FollowModifier_Reset(c->ovr_[i].m.tf, cam::FollowModKind::TargetSettle);
+}
+
+void HostCamera::ActivateCalls::snap() {
+    cam::MoverPosGame g{};
+    w->activation(c->mv_, g);
+    c->bind(g);
+    cam::FollowCameraMover_Snap(c->mv_, c->matrix_, c->lens_, g);
+}
+
+void HostCamera::cutPush(float time, CameraWorld& w) {
+    const cam::CameraNode& top = blending_ ? blend_ : node_;
+    cam::MoverActivateGame g{};
+    g.flags = 0x2181;
+    g.time = time;
+    g.prev = true;
+    g.prev_own = true;
+    g.prev_mat = matrix_;
+    g.prev_mover = &mv_;
+    g.system_mat = top.m;
+    g.target = true;
+    g.target_mat = target_.mat;
+    g.actor_mat = matrix_;
+    ActivateCalls calls(this, &w);
+    cam::FollowCameraMover_Activate(mv_, g, calls);
+
+    // The top node's +0x4c is its +0xc of the last system update (dev/camera-cut1).
+    cam::CameraNode from{};
+    from.m = from.pose = top.m;
+    std::memcpy(from.lens, top.lens, sizeof from.lens);
+    from.vel = top.vel;
+    from.nearZ = top.nearZ;
+    from.farZ = top.farZ;
+    from.fov = top.fov;
+    from.local = msm2::Mul(from.pose, msm2::Inverse(matrix_));
+    cam::CameraNode b{};
+    b.m = b.pose = top.m;
+    b.nearZ = top.nearZ;
+    b.farZ = top.farZ;
+    b.fov = top.fov;
+    b.duration = time;
+    b.type = 1;
+    b.flags = 0x2181;
+    b.easeIn = b.easeOut = std::bit_cast<float>(0x40a00000u) * std::bit_cast<float>(0x3e4ccccdu);
+    blendFrom_ = from;
+    blend_ = b;
+    blending_ = true;
+}
+
+void HostCamera::systemUpdate(float dt) {
+    node_.m = matrix_;
+    node_.fov = lens_;
+    if (!blending_) return;
+    blend_.from = &blendFrom_;
+    blend_.to = &node_;
+    blend_.dt = dt;
+    if (cam::CameraBlend_Update(blend_)) blending_ = false;
+}
 
 void HostCamera::reset(CameraWorld& w) {
     if (!mv_.reset_done) throw std::runtime_error("HostCamera::reset: mover reset vf 0xf0 (mover +0x3d0 clear) is not ported");

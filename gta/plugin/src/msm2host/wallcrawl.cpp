@@ -677,14 +677,14 @@ struct EnterW final : wc::EnterWorld {
         return wc::TransitionIdle(m.transInput(), f58, ent, nullptr, 0, false, false, tr);
     }
     bool Pressed(uint32_t hash) override { return m.pressed(hash, 0.2f); }
-    // +0x830 = up and +0x83c = point have no reader in the hosted camera. STAND-IN: the cut 0x105bf70(cam, time,
-    // &zero, 0, 1) is not hosted: MSM2's camera system blends from the previous pose over `time` after the mover's
-    // activation vf12 0x3344360 resets it.
-    void CameraEnter(const Vec3& up, const Vec3& point, float) override {
+    // +0x830 = up and +0x83c = point have no reader in the hosted camera.
+    void CameraEnter(const Vec3& up, const Vec3& point, float time) override {
         m.cam().pivotUp(up, false);
         m.cam().targetMode(3, 2);
         m.f->cameraTarget->at(point, 0x24);
         m.cam().forceMode(2, 1);
+        m.cam().cut(*m.f->cameraWorld);
+        m.cam().cutPush(time, *m.f->cameraWorld);
     }
     void CameraCylinder() override { unreachable("the crawl cylinder transition"); }
     // +0x830..+0x847 and +0x308 (read by the unhosted 0x1063490) cleared.

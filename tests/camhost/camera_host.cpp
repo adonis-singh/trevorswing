@@ -311,6 +311,11 @@ struct RecordedWorld final : msm2host::CameraWorld {
   void targetInputs(CameraTargetInputs&) override { no_target(); }
   Vec3 riderPoint(const Vec3&) override { no_target(); }
   Vec3 cameraSurfacePoint(const Vec3&) override { no_target(); }
+  // The cut's activation (HostCamera::cutPush; camera_activate_oracle checks it) is not replayed: the test set has no
+  // hook on its collision query.
+  void activation(const FollowCameraMover&, MoverPosGame&) override {
+    throw std::runtime_error("the camera activation's reads are not recorded");
+  }
   // The next Follower component of the recording, as its first update finds it.
   FollowModFollower newFollower() override {
     for (auto& k : mod_fol.calls) {
@@ -651,8 +656,8 @@ int main(int argc, char** argv) {
     // The effect components start from their first recorded apply.
     bool roll_synced = false, pitch_synced = false;
     uint64_t fx_moved = 0;  // effect calls whose transform was changed outside the camera (not hooked) first
-    // The camera cut queues a camera-system activation; the mover's vf12 0x3344360 (not ported) then sets the camera
-    // matrix before the next FollowController update. That update gets the matrix of the next mover pass.
+    // The camera cut's push runs the mover's activation vf12 0x3344360 (HostCamera::cutPush, not replayed), which sets
+    // the camera matrix before the next FollowController update. That update gets the matrix of the next mover pass.
     bool cut_pending = false;
     uint64_t cut_moved = 0;
     w.host = &host;
@@ -1194,7 +1199,7 @@ int main(int argc, char** argv) {
       std::printf("  camera matrix changed outside the camera before %llu effect calls (synced to the recording)\n",
                   (unsigned long long)fx_moved);
     if (cut_moved)
-      std::printf("  camera matrix set by the cut's activation (mover vf12, not ported) before %llu updates (synced)\n",
+      std::printf("  camera matrix set by the cut's activation (mover vf12, not replayed) before %llu updates (synced)\n",
                   (unsigned long long)cut_moved);
     if (gta && (g_free || free_done))
       std::printf("  gap: max %.3f m, %.2f deg; over 1 cm or 0.1 deg until frame %llu; recorded sweeps with hits %llu\n",

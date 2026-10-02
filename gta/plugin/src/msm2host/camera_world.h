@@ -265,6 +265,7 @@ public:
     // The host has no MSM2 platforms: 0x3533c10 without one is the point itself.
     msm2::Vec3 riderPoint(const msm2::Vec3& p) override { return p; }
     msm2::Vec3 cameraSurfacePoint(const msm2::Vec3& p) override { return p; }
+    void activation(const cam::FollowCameraMover&, cam::MoverPosGame& g) override { position(g, true); }
 
 private:
     // Mode 2's up-check queries on the world's rays. A query is live and done in the frame after its issue.
