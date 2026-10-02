@@ -592,6 +592,41 @@ void BeamMoveBatchB(BeamMoveLocal& L, float dt, BeamMoveBatchBEnv& env) {
   env.DriverBatch(dt);
 }
 
+void BeamMoveLocalInit(BeamMoveLocal& L, BeamMoveInitEnv& env) {
+  env.BaseInit();
+  L.speed = 0.0f;
+  L.clip = 0;
+  L.anim = 0;
+  L.turnStart = 0;
+  L.variant = -1;
+  L.pitch = 0.0f;
+  L.stopTime = L.event1ec = L.event1f0 = L.startTime = L.event1f8 = -1.0f;
+  L.gait = -1;
+  L.gaitTime = 9.0f;
+  L.slowTime = 0.0f;
+  L.walkoffTime = L.cameraTurn = 0.0f;
+  L.idleTime = L.turnTime = 0.0f;
+  L.rootScale = 1.0f;
+  const Mat4 A = env.ActorTransform();
+  L.startFacing = {A.r[2].x, A.r[2].y, A.r[2].z};
+  L.graphFacing = L.startFacing;
+  L.f2af |= 1;
+  L.lastDir = {0.0f, 0.0f, 0.0f};
+  L.f294 = -1.0f;
+  L.accel = 0.0f;
+  L.nextBlend = 0.0f;
+  L.f2ac &= 0x40;
+  L.f2ad = uint8_t((L.f2ad & 0x39) | 1);
+  L.f2ae = uint8_t((L.f2ae & 0x50) | 9);
+  L.phase.clock = env.EntityClock();
+  L.phase.flags = uint8_t((L.phase.flags & 0xf9) | 8);
+  const float t = env.PhaseClock();
+  if (L.phase.value != 0) L.phase.prev = L.phase.value;
+  L.phase.flags |= 1;
+  L.phase.time = t;
+  L.phase.value = 0;
+}
+
 void BeamMoveProcMessage(const BeamMoveLocal& L, BeamMoveLifeEnv& env) {
   env.SendProcVars({L.speed, L.gait, L.clip, L.variant, uint8_t(!(L.f2ae & 0x80)), L.turnStart});
 }

@@ -72,7 +72,7 @@ enum Id {
   kMoverVel, kRoot, kClipT, kPlatform, kMoveRef, kTurn, kSetMatrix, kFacing, kCombat, kMode12, kPhaseClock, kNearEnd,
   kStopClip, kStance, kVariant, kStart, kGraphMsg, kAlign, kAlignDir, kAlignOn, kRelease, kReleaseDir, kBaseA, kNextBeam,
   kHeroMoverMode, kVar, kSend, kLook, kDriver, kHeader, kSendUpdate, kTis, kBaseEnter, kSetRef, kRefHandle, kSides,
-  kEnsure, kBaseExit, kPos, kLookupMsg, kProcSend
+  kEnsure, kBaseExit, kPos, kLookupMsg, kProcSend, kBaseInit, kClock
 };
 struct Call {
   int id;
@@ -105,6 +105,7 @@ struct Answers {
   uint32_t refHandle;
   Vec3 pos;
   bool has2d8;
+  uint32_t clock;
 } g_a;
 const uint32_t kEvents[4] = {0x3889fb34, 0x54638a5f, 0x372bbe14, 0xdaec0b0d};
 
@@ -315,6 +316,16 @@ MSABI bool s_mode12(const void* mgr) {
   need(mgr == g_mgr);
   log(kMode12);
   return g_a.mode12;
+}
+MSABI void s_baseInit(const void* self) {
+  need(self == g_loc);
+  log(kBaseInit);
+}
+MSABI uint32_t* s_clock(const void* self, uint32_t* out) {
+  need(self == g_loc);
+  log(kClock);
+  *out = g_a.clock;
+  return out;
 }
 MSABI void s_setPhase(uint8_t* sv, uint8_t v) {
   need(sv == g_loc + 0x1c8);
@@ -685,6 +696,19 @@ struct PortPhases final : BeamMovePhasesEnv {
   void GraphMessage() override { log(kGraphMsg); }
 };
 
+struct PortInit final : BeamMoveInitEnv {
+  void BaseInit() override { log(kBaseInit); }
+  Mat4 ActorTransform() override { return actorTransform(); }
+  uint32_t EntityClock() override {
+    log(kClock);
+    return g_a.clock;
+  }
+  float PhaseClock() override {
+    log(kPhaseClock);
+    return g_a.now;
+  }
+};
+
 struct PortFacing final : BeamMoveFacingEnv {
   bool PlatformTurn(uint64_t h, const Vec3& p, Quat* q) override {
     if (!g_a.platform) return false;
@@ -856,6 +880,8 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x115c720, (const void*)&s_combat);
   o.exe.patch_jump(0x115c690, (const void*)&s_mode12);
   o.exe.patch_jump(0x3676910, (const void*)&s_setPhase);
+  o.exe.patch_jump(0x1218fb0, (const void*)&s_baseInit);
+  o.exe.patch_jump(0x29ba730, (const void*)&s_clock);
   o.exe.patch_jump(0x28cb900, (const void*)&s_nearEnd);
   o.exe.patch_jump(0x119f3f0, (const void*)&s_proc);
   o.exe.patch_jump(0x120c230, (const void*)&s_stopClip);
@@ -900,6 +926,7 @@ int main(int argc, char** argv) {
   g_locVt[0x98 / 8] = o.exe.at(0x1203a40);
   g_locVt[0xa0 / 8] = o.exe.at(0x120d950);
   const auto enterFn = o.fn<MSABI void (*)(void*, const void*)>(0x120cf90);
+  const auto initFn = o.fn<MSABI void (*)(void*)>(0x120cdf0);
   const auto exitFn = o.fn<MSABI void (*)(void*)>(0x120d920);
   const auto procMsgFn = o.fn<MSABI void (*)(void*)>(0x120d990);
   o.exe.patch_jump(0x29ba030, (const void*)&s_driver);
@@ -924,7 +951,7 @@ int main(int argc, char** argv) {
   put(g_tm + 0x10, g_actor);
   BeamMoveLocal& L = *reinterpret_cast<BeamMoveLocal*>(g_loc);
   Rng r(1);
-  long failed = 0, stops = 0, turned = 0, aheadTurns = 0, gaits[3] = {}, locked = 0, eventReads = 0, blendsDone = 0, steered = 0, graphTurns = 0, phaseTo[4] = {}, restarts = 0, aligns = 0, releases = 0, batchFetches = 0, batchCalls = 0, updates = 0, lifeSteps[3] = {}, stickDirs = 0;
+  long failed = 0, stops = 0, turned = 0, aheadTurns = 0, gaits[3] = {}, locked = 0, eventReads = 0, blendsDone = 0, steered = 0, graphTurns = 0, phaseTo[4] = {}, restarts = 0, aligns = 0, releases = 0, batchFetches = 0, batchCalls = 0, updates = 0, lifeSteps[3] = {}, stickDirs = 0, inits = 0;
   for (long n = 0; n < cases; n++) {
     const long before = failed;
     for (uint8_t& x : g_loc) x = uint8_t(r.next());
@@ -1612,14 +1639,43 @@ int main(int argc, char** argv) {
       }
       for (const Call& c : g_log) updates += c.id == kSendUpdate;
     }
+    // ---- vf10 init
+    for (uint8_t& x : g_loc) x = uint8_t(r.next());
+    put(g_loc, g_locVt);
+    put(g_loc + 0x10, g_actor);
+    put(g_actor, r.chance(90) ? g_block : nullptr);
+    for (uint8_t& x : g_block) x = uint8_t(r.next());
+    L.phase.value = int8_t(r.chance(30) ? 0 : int(r.next() % 5));
+    g_a.clock = uint32_t(r.next());
+    g_a.now = r.chance(5) ? r.any(1) : r.uni(0, 1000);
+    std::memcpy(start, g_loc, sizeof start);
+    g_log.clear();
+    initFn(g_loc);
+    {
+      const std::vector<Call> exeLog = g_log;
+      std::memcpy(exeLoc, g_loc, sizeof exeLoc);
+      std::memcpy(g_loc, start, sizeof start);
+      g_log.clear();
+      PortInit pinit;
+      BeamMoveLocalInit(L, pinit);
+      if (g_log != exeLog || std::memcmp(exeLoc, g_loc, sizeof exeLoc)) {
+        if (failed++ < 5) {
+          std::fprintf(stderr, "case %ld: init %zu vs %zu calls;", n, exeLog.size(), g_log.size());
+          for (size_t i = 0; i < sizeof exeLoc; i++)
+            if (exeLoc[i] != g_loc[i]) std::fprintf(stderr, " +0x%zx %02x/%02x", i, exeLoc[i], g_loc[i]);
+          std::fprintf(stderr, "\n");
+        }
+      }
+      inits++;
+    }
     if (failed != before && failed > 50) break;
   }
   std::printf("state_beam_move_local_oracle: %ld cases; inputs: %ld stops, %ld turning, %ld turned toward a path "
               "point; events: %ld reads; speed: gaits walk %ld run %ld sprint %ld, %ld locked; motion: %ld blends "
               "finished; facing: %ld steered, %ld graph turns; phases: to 0 %ld 1 %ld 2 %ld 3 %ld, %ld restarts; camera: "
-              "%ld aligns, %ld releases; batch A: %ld fetches, %ld calls; batch B: %ld updates; OnEnter %ld (%ld by the stick), OnExit %ld, vf21 %ld; %ld mismatches\n",
+              "%ld aligns, %ld releases; batch A: %ld fetches, %ld calls; batch B: %ld updates; OnEnter %ld (%ld by the stick), OnExit %ld, vf21 %ld; init %ld; %ld mismatches\n",
               cases, stops, turned, aheadTurns, eventReads, gaits[0], gaits[1], gaits[2], locked, blendsDone, steered,
               graphTurns, phaseTo[0], phaseTo[1], phaseTo[2], phaseTo[3], restarts, aligns, releases, batchFetches,
-              batchCalls, updates, lifeSteps[0], stickDirs, lifeSteps[1], lifeSteps[2], failed);
+              batchCalls, updates, lifeSteps[0], stickDirs, lifeSteps[1], lifeSteps[2], inits, failed);
   return failed ? 1 : 0;
 }

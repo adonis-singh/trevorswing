@@ -70,6 +70,21 @@ static_assert(offsetof(BeamMoveLocal, clip) == 0x1d4 && offsetof(BeamMoveLocal, 
               offsetof(BeamMoveLocal, gait) == 0x278 && offsetof(BeamMoveLocal, speed) == 0x280 && offsetof(BeamMoveLocal, lastDir) == 0x288 &&
               offsetof(BeamMoveLocal, cameraTurn) == 0x2a8 && sizeof(BeamMoveLocal) == 0x2b0);
 
+// ---- vf10 0x120cdf0 -----------------------------------------------------------------------------------------------
+
+struct BeamMoveInitEnv {
+  virtual void BaseInit() = 0;        // LedgePath Local vf10 0x1218fb0: driver activation, +0x140 (b.ref) = [cache+0x278] + 0x48
+  virtual Mat4 ActorTransform() = 0;  // [[+0x10]] (.data 0xa019980 identity without one)
+  virtual uint32_t EntityClock() = 0;  // 0x29ba730: the actor's clock handle (+8 & 0x7ff) << 20 | (+0xc & 0xfffff)
+  virtual float PhaseClock() = 0;     // the clock StateValue_Set 0x3676910 stamps
+};
+
+// The Local's init before OnEnter: base init; speed, clip, anim, pitch, turnStart, accel, lastDir, nextBlend and the
+// side / idle / turn / camera timers 0; variant, gait, f294 and the five clip event times -1; gaitTime 9, rootScale 1;
+// both facings the actor's forward; +0x2ac & 0x40, +0x2ad & 0x39 | 1, +0x2ae & 0x50 | 9, +0x2af | 1; phase 0 on the
+// entity clock (clock source bits 4).
+void BeamMoveLocalInit(BeamMoveLocal& L, BeamMoveInitEnv& env);
+
 // ---- inputs 0x1210620 ----------------------------------------------------------------------------------------------
 
 // The phase clocks.
@@ -80,9 +95,9 @@ struct BeamMovePhaseEnv {
 
 // The engine calls of 0x1210620, in the order it makes them.
 struct BeamMoveInputEnv : BeamMovePhaseEnv {
-  // vf+0xb0 0x120db50: StickWorldDirection 0x144e060(actor, 0, 0, 1, deadZone, .data 0x99c1824, 0, kMoveX, kMoveY,
-  // 0, 1, 0).
-  virtual Vec3 Stick(float deadZone) = 0;
+  // vf+0xb0 0x120db50: StickWorldDirection 0x144e060 with stick::Args{realign 1, window, dead zone .data 0x99c1824
+  // (0.12), up null, kMoveX, kMoveY, 0, snap 1, 0}.
+  virtual Vec3 Stick(float window) = 0;
   virtual float StickMagnitude() = 0;  // InputQueryByHash 0x144da50(actor, 0, 0x4453c00, 0x73420c96, 0xcf8dea56)
   virtual void ActorBlock(uint8_t out[0x40]) = 0;  // the 0x40 bytes at the actor's [+0] (0xa019980 when null)
   virtual int32_t MoverMode() = 0;     // 0x10bac40([cache+0xf0])
@@ -96,7 +111,7 @@ struct BeamMoveInputEnv : BeamMovePhaseEnv {
   virtual bool EnvironmentAllows() = 0;  // 0x144ec00(actor, &tm +0x760), as BeamMoveEnv
 };
 
-// The stick (dead zone 0.14; the raw one when that is zero, then lastDir), its magnitude, the actor block, the walk
+// The stick (averaged over 0.14 s; the unaveraged one when that is zero, then lastDir), its magnitude, the actor block, the walk
 // direction bits (+0x2ad) from the stick within inputMotionAngle + 5 of the tangent, the next ref while blending, or a
 // path point up to 3 m ahead the stick turns toward, and the timers and stop bit (+0x2ae bit 4). tmStickMag is
 // TM +0x7d4 (the gate 0x1138380 in the stop phase).
@@ -241,7 +256,7 @@ struct BeamMoveGraphVars {
 
 // The calls batch A makes itself.
 struct BeamMoveBatchAEnv {
-  virtual void BaseBatchA(float dt) = 0;          // 0x1204d00 (BeamIdleLocalBatchA on the base Local)
+  virtual void BaseBatchA(float dt) = 0;          // 0x1204d00 (BeamBaseLocalBatchA)
   virtual const ledge::Entry* FinderNext() = 0;   // 0xf93d70(0x29bd7b0(+0x148), 0.66, 1)
   virtual bool NextBeam(ledge::Entry* out) = 0;   // 0x1203f70(this, out, 0.66, 0)
   virtual void MoverMode(int32_t mode) = 0;       // 0x115cb90([cache+0xd8], mode)
@@ -280,7 +295,7 @@ struct BeamMoveUpdate {
 };
 
 struct BeamMoveBatchBEnv {
-  virtual void Look(float dt) = 0;           // 0x1204d70 (BeamLook on the base Local)
+  virtual void Look(float dt) = 0;           // 0x1204d70 (BeamLook)
   virtual float SinceUpdate() = 0;           // 0x3678de0: clock - msgTime +0x108, 1e6 while msgTime is -1
   virtual float TimeInState() = 0;           // State_TimeInState 0x3673d70
   virtual void SendUpdate(const BeamMoveUpdate& u) = 0;  // 0x3678e20 sends it and stamps msgTime

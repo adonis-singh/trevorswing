@@ -551,7 +551,7 @@ int main(int argc, char** argv) {
         case kPerchBatch: PerchEnterLocalBatch(pl, env); break;
         case kPerchExit: PerchEnterLocalOnExit(pl, env); break;
         case kIdleEnter: BeamIdleLocalOnEnter(il, *reinterpret_cast<const BeamIdleRequest*>(g_req), env); break;
-        case kIdleA: BeamIdleLocalBatchA(il, dt, env); break;
+        case kIdleA: BeamBaseLocalBatchA(il.b, dt, env); break;
         case kIdleB: BeamIdleLocalBatchB(il, dt, env); break;
         case kIdleExit: BeamIdleLocalOnExit(il, env); break;
         case kSteps: break;

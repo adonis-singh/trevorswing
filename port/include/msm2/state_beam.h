@@ -627,13 +627,15 @@ void BeamBaseLocalEnter(BeamBaseLocal& L, const LedgeRequestHead& head, BeamLoca
 // 0x120a330(L, request): lookDelay 1.5 with request +0x44 or +0x4b, else -1. +0x44: the look blends go to the
 // graph; neither: they are read from it and the graph reset.
 void BeamIdleLocalOnEnter(BeamIdleLocal& L, const BeamIdleRequest& q, BeamLocalEnv& env);
-// 0x1204d00(L, dt): shortTime counts the time with neither finder side above 0.5 (0 when either is NaN); Inputs;
-// RefreshSides.
-void BeamIdleLocalBatchA(BeamIdleLocal& L, float dt, BeamLocalEnv& env);
+// 0x1204d00(L, dt), BeamIdle's batch A and the start of BeamMove's: shortTime counts the time with neither finder
+// side above 0.5 (0 when either is NaN); Inputs; RefreshSides.
+void BeamBaseLocalBatchA(BeamBaseLocal& L, float dt, BeamLocalEnv& env);
+// 0x1204d70(L, dt): the look blends follow the aim yaw / pitch (springs, snapped when they stop or in combat) into
+// the graph and the layer instance (yaw mirrored on clips 0xf0d04aa7 / 0xc8a42f82 / 0x6ef065cd with graph int
+// 0x65df552d).
+void BeamLook(BeamBaseLocal& L, float dt, BeamLocalEnv& env);
 // 0x120b370(L, dt): lookDelay 0 in combat; lookHold 0.5 s after camera input (processor flags bit 1); aim flag bit
-// 5 latched with anim phase 5 until camera input; once TimeInState >= lookDelay, 0x1204d70: the look blends
-// follow the aim yaw / pitch (springs, snapped when they stop or in combat) into the graph and the layer instance
-// (yaw mirrored on clips 0xf0d04aa7 / 0xc8a42f82 / 0x6ef065cd with graph int 0x65df552d).
+// 5 latched with anim phase 5 until camera input; once TimeInState >= lookDelay, BeamLook.
 void BeamIdleLocalBatchB(BeamIdleLocal& L, float dt, BeamLocalEnv& env);
 // 0x120afd0(L): base OnExit, aim flag bit 5 off, CameraJumpBlend after a ground jump.
 void BeamIdleLocalOnExit(BeamIdleLocal& L, BeamLocalEnv& env);

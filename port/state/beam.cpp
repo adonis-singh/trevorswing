@@ -777,19 +777,16 @@ void BeamIdleLocalOnEnter(BeamIdleLocal& L, const BeamIdleRequest& q, BeamLocalE
   }
 }
 
-void BeamIdleLocalBatchA(BeamIdleLocal& L, float dt, BeamLocalEnv& env) {
+void BeamBaseLocalBatchA(BeamBaseLocal& L, float dt, BeamLocalEnv& env) {
   env.BaseBatchA(dt);
-  if (0.5f >= L.b.finderAhead && 0.5f >= L.b.finderBehind)
-    L.b.shortTime = dt + L.b.shortTime;
+  if (0.5f >= L.finderAhead && 0.5f >= L.finderBehind)
+    L.shortTime = dt + L.shortTime;
   else
-    L.b.shortTime = 0.0f;
-  BeamInputs(L.b, env);
+    L.shortTime = 0.0f;
+  BeamInputs(L, env);
   env.RefreshSides();
 }
 
-namespace {
-
-// 0x1204d70(L, dt).
 void BeamLook(BeamBaseLocal& L, float dt, BeamLocalEnv& env) {
   env.AimUpdate();
   const float yaw = env.AimYaw(), pitch = env.AimPitch();
@@ -824,6 +821,8 @@ void BeamLook(BeamBaseLocal& L, float dt, BeamLocalEnv& env) {
   env.InstanceFloat(inst, 0x2be47be1, L.lookPitch);
   env.InstanceDone(inst);
 }
+
+namespace {
 
 // 0x134eaa0(L, force).
 void PerchEnterImpact(PerchEnterLocal& L, bool force, BeamLocalEnv& env) {
