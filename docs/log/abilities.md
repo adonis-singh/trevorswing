@@ -51,7 +51,9 @@ replays run_paction / run_penter / run_pexit with ProcReplay). My own dev take w
 take after the set (msm2-harness, ~05:00; I asked for the peter_ground pad). Next: run state_run on that take
 (expect call-order fixes in the replay env first), the run tuning snapshot tool, then HostRun
 (gta/plugin/src/msm2host/run.{h,cpp}) inside zip-port's GroundDriver, by the hosting map in
-docs/re/abilities/ground-locomotion.md.
+docs/re/abilities/ground-locomotion.md. HostRun: run.h drafted (uncommitted until run.cpp and tests/host run_host
+use it); data/scratch/abilities/ground/run_env_map.txt lists each env call, its exe address and the host files
+that already answer it (42 of 180; most others are declining TM slots, host constants or effect STAND-INs).
 
 ## State (10-02 00:30)
 
