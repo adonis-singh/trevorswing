@@ -283,3 +283,17 @@
   high_swings 10.6 / rt140 10.7 / swing_jump_chain -10.5 (stick +-23.1), point_launch 1.2 (stick 90).
 - sbs_spot: air states need every cell within 2 m at most 1 m above the feet, tight tier nothing within 3 m above
   them. rt140 rank 1: -135.5, -1075.5, z 41.24, heading 270 (0-420 matched, 0 misses, 138/142 tight).
+
+## 2026-10-02 03:40 — Collision on the path, new rt140 spot (sbs-20261002-025204, 032358; probe-20261002-031404)
+
+- 025204 (plugin 21131ffc, all 4 configs): the camera start works (rt140 Trevor leaves on 269.6 for spot 270, camera
+  280.2 for 280.7) and he follows Peter's path to the cm until row 112, where a roof-edge hoarding stops him: the
+  1 m heightmap has a 20 m drop there. Sheet: animated, hits the hoarding, swings. Checks fail on root yaw (176, 170,
+  179 deg) and fall lines starting outside falls (363, 325).
+- sbs_host 77054648: `run` refuses a spot whose MSM2 path (rays at 0.5 / 1.5 m above the feet, flags 19 like the
+  host's queries) cuts GTA's collision before the RT; `probe` checks sbs_spot candidates in one session. Probe of the
+  top 40: rank 1 cut at row 114 (the hoarding, z 44.14), rank 11 cut at 129, the rest clear. rt140 -> rank 2,
+  388.5, -7.5, z 106.38, heading 67.5.
+- 032358 (rt140 only, run from the worktree, so no plugin hash and no render): Jump 93/93, Fall 115/114, Swing
+  141/141, SwingJump 287/312, Fall 358/374; anim 319/327; fall lines start only in falls. Root yaw 150 deg out and
+  back at rows 249-250 inside web_swing_kick_2rh_a_x50_l50 (ped heading steady), 64 deg at the Fall entry 358.
