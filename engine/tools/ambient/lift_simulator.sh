@@ -31,7 +31,7 @@ shared=()
 for f in $(sort -u <(printf '%s\n' $VEHICLE) engine/tools/euphoria/rage_externs.txt); do shared+=(--export "$f"); done
 while read -r f; do shared+=(--extern "$f"); done < engine/tools/euphoria/nm_exports.txt
 python3 engine/tools/lift.py 1080ae0 liftedSimulatorStep 'rcx:ptr,xmm1:f32,r8:u32->void' --follow --open-sites \
-  --gs gTeb --rsp-arg --entry '1b44430=liftedRagdollSwitch=rcx:ptr->void' "${executed[@]}" "${sites[@]}" \
+  --gs gTeb --rsp-arg --vtables-global --entry '1b44430=liftedRagdollSwitch=rcx:ptr->void' "${executed[@]}" "${sites[@]}" \
   "${shared[@]}" --qsort 10a7db0 \
   --call '141e70=__builtin_trap();' --call '241a5bc=__builtin_trap();' --call '241a624=__builtin_trap();' \
   --call '142280=__builtin_trap();' --call '12fce0=__builtin_trap();' --call '137f40=__builtin_trap();' \

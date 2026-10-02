@@ -224,13 +224,13 @@ target_compile_definitions(tse_ragswitch_replay PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_ragswitch_replay PRIVATE include)
 target_link_libraries(tse_ragswitch_replay tsrec tse_simulator)
-# tse_nm_replay: the Euphoria translations (src/euphoria) and the original code on a held GTA call.
-add_executable(tse_nm_replay tests/nm_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp
-                             src/euphoria/nm.cpp)
+# tse_nm_replay: the Euphoria translations (src/euphoria, in tse_simulator with the RAGE functions they call) and the
+# original code on a held GTA call.
+add_executable(tse_nm_replay tests/nm_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_compile_definitions(tse_nm_replay PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_nm_replay PRIVATE include)
-target_link_libraries(tse_nm_replay tsrec tse_winemath)
+target_link_libraries(tse_nm_replay tsrec tse_simulator)
 target_compile_options(tse_nm_replay PRIVATE -g)
 # tse_camera_replay: the gameplay director's update and the original code on a held GTA call.
 add_executable(tse_camera_replay tests/camera_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)

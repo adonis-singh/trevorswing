@@ -1152,10 +1152,10 @@ class Lifter:
                 E(self.callee(op.imm - BASE, rva, ret=i.address + i.size))
                 return
             if op.type == x86.X86_OP_MEM and op.mem.base == x86.X86_REG_RIP:
-                E(self.icall(i.address + i.size + op.mem.disp - BASE, rva))
+                E(self.pushed(i) + self.icall(i.address + i.size + op.mem.disp - BASE, rva))
                 return
             if op.type == x86.X86_OP_REG and self.reg(op.reg) in self.slotregs:
-                E(self.icall(self.slotregs[self.reg(op.reg)], rva))
+                E(self.pushed(i) + self.icall(self.slotregs[self.reg(op.reg)], rva))
                 return
             if self.prog.open_sites:
                 target = (f"rd<uint64_t>({self.addr(i, op)})" if op.type == x86.X86_OP_MEM
@@ -1184,11 +1184,16 @@ class Lifter:
             raise SystemExit(f"call through import slot 0x{slot:x} ({name}) at 0x{rva:x} has no --icall statement")
         return CRT[name]
 
+    def pushed(self, i):
+        """The return address a call replaced by a statement leaves below the stack pointer, as the original's does."""
+        return f"wr<uint64_t>(g[4] - 8, G({i.address + i.size - BASE:#x}ull)); "
+
     def callee(self, t, rva, tail=False, ret=0):
         """Direct call (or tail jump) to t: its --call statement, or with --follow the lifted function on the
-        shared register file (the call pushes its return address ret, the exe's, the callee's ret pops it)."""
+        shared register file (the call pushes its return address ret, the exe's at its base G, the callee's ret pops
+        it; code reads it back as stale stack, e.g. the w lane of a vector it builds from three floats)."""
         if t in self.calls:
-            return self.calls[t] + (" goto Lret;" if tail else "")
+            return self.calls[t] + " goto Lret;" if tail else f"wr<uint64_t>(g[4] - 8, G({ret - BASE:#x}ull)); " + self.calls[t]
         if t in self.prog.externs:
             fn = f"lift_{t:x}"
         elif not self.prog.follow:
@@ -1197,7 +1202,7 @@ class Lifter:
             self.prog.need(t)
             fn = f"f{t:x}"
         return (f"{fn}(c); goto Lret;" if tail
-                else f"g[4] -= 8; wr<uint64_t>(g[4], {ret:#x}ull); {fn}(c); g[4] += 8;")
+                else f"g[4] -= 8; wr<uint64_t>(g[4], G({ret - BASE:#x}ull)); {fn}(c); g[4] += 8;")
 
     def cond(self, c, rva):
         table = {"e": "zf", "z": "zf", "ne": "!zf", "nz": "!zf", "be": "cf || zf", "a": "!cf && !zf", "b": "cf",
