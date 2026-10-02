@@ -128,7 +128,7 @@ bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uin
 }
 
 // ---- per-thread shadow stack of pending post-calls
-constexpr int kMaxPerAddress = 16;
+constexpr int kMaxPerAddress = 64;
 struct Pending {
     int n;
     Hook* hook[kMaxPerAddress];  // hooks at this address that recorded this call's pre and have post dumps
