@@ -18,6 +18,8 @@ Scenarios (Trevor invincible, wanted level off):
   fire   the pedestrian set on fire (START_ENTITY_FIRE)
   high   the pedestrian placed 40 m above the street
   armed  the pedestrian given a pistol, then shot in the thigh like shot
+  low    the pedestrian at 110 health, then shot in the thigh like shot
+  blast  a grenade explosion (damage scale 0.2) 5 m beyond the pedestrian
 
   python3 engine/tools/gta_nm_session.py <scenario> <tse_nm_replay binary>
 
@@ -92,10 +94,16 @@ def scenario(name):
         return lambda: post(f"native START_ENTITY_FIRE i i:{ped}")
     if name == "high":
         return lambda: post(f"native SET_ENTITY_COORDS v i:{ped} f:{ped_at[0]} f:{ped_at[1]} f:{z + 40} b:0 b:0 b:0 b:1")
+    if name == "blast":
+        at = (ped_at[0] + 5 * fwd[0], ped_at[1] + 5 * fwd[1], z)
+        return lambda: post(f"native ADD_EXPLOSION v f:{at[0]} f:{at[1]} f:{at[2]} i:0 f:0.2 b:1 b:0 f:0 b:0")
     if name == "armed":
         send(f"native GIVE_WEAPON_TO_PED v i:{ped} u:{PISTOL} i:50 b:0 b:1")
         ctl.send("wait_frames", "30")
-    if name in ("shot", "stun", "armed"):
+    if name == "low":
+        send(f"native SET_ENTITY_HEALTH v i:{ped} i:110 i:0")
+        ctl.send("wait_frames", "30")
+    if name in ("shot", "stun", "armed", "low"):
         hit = (ped_at[0], ped_at[1], z - 0.4)
         src = (hit[0] + 2 * right[0], hit[1] + 2 * right[1], hit[2])
         weapon, damage = (STUNGUN, 0) if name == "stun" else (PISTOL, 5)
