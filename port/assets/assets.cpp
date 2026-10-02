@@ -238,12 +238,17 @@ bool Dat1::Has(uint32_t tag) const {
   return false;
 }
 
-std::span<const uint8_t> Dat1::Section(uint32_t tag) const {
+std::span<const uint8_t> Dat1::Find(uint32_t tag) const {
   const uint16_t n = Get<uint16_t>(base + 12);
   for (uint16_t i = 0; i < n; ++i) {
     const uint8_t* s = base + 16 + 12 * i;
     if (Get<uint32_t>(s) == tag) return {base + Get<uint32_t>(s + 4), Get<uint32_t>(s + 8)};
   }
+  return {};
+}
+
+std::span<const uint8_t> Dat1::Section(uint32_t tag) const {
+  if (const auto s = Find(tag); s.data()) return s;
   char t[16];
   std::snprintf(t, sizeof t, "%08X", tag);
   Fail("no DAT1 section", t);

@@ -1,6 +1,6 @@
 // Oracle test of port/assets/animclip.cpp: every clip of Peter's and Miles's traversal animsets, the exe's AnimClip
-// init 0x28b6a50 and sample dispatcher 0x28c5b40 (Spider-Man2.exe mapped in-process) against msm2::assets::AnimClip,
-// at every frame, every half frame and random times (before the start and past the end for clips that do not loop).
+// init 0x28b6a50 and both samplers, the dispatcher 0x28c5b40 and the pose op's 0x28c4450 (Spider-Man2.exe mapped
+// in-process), against msm2::assets::AnimClip Sample and SampleSimd, at every frame, every half frame and random times (before the start and past the end for clips that do not loop).
 // Compares the 48-byte joints, the joint mask and the joint index map word for word. Needs the game files.
 // Usage: animclip_oracle [clips per animset]
 #include <cmath>
@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "msm2/animclip.h"
@@ -62,7 +63,11 @@ int main(int argc, char** argv) {
   ts::Oracle& o = ts::Oracle::get();
   o.exe.set_import("vcruntime140.dll!memset", (const void*)&MemSet);
   const auto init = o.fn<Init>(0x28b6a50);
-  const auto sample = o.fn<Sample>(0x28c5b40);
+  using PortSample = void (msm2::assets::AnimClip::*)(float, std::vector<msm2::assets::JointPose>&,
+                                                      std::vector<uint8_t>&) const;
+  const std::tuple<uint32_t, Sample, PortSample> samplers[] = {
+      {0x28c5b40, o.fn<Sample>(0x28c5b40), &msm2::assets::AnimClip::Sample},
+      {0x28c4450, o.fn<Sample>(0x28c4450), &msm2::assets::AnimClip::SampleSimd}};
   const std::string game = std::string(std::getenv("HOME")) + "/Games/MSM2";
   const msm2::assets::Archives archives(game);
   const msm2::assets::Dag dag(game);
@@ -113,24 +118,27 @@ int main(int argc, char** argv) {
 
       std::vector<msm2::assets::JointPose> got;
       std::vector<uint8_t> gotMask;
-      std::vector<uint8_t> want(padded * 48), wantMask(padded + 16);
+      std::vector<uint8_t> want(padded * 48 + 256), wantMask(padded + 16);
       std::vector<uint32_t> wantIndex(padded + 8);
       for (float t : times) {
-        std::memset(want.data(), 0xcd, want.size());
-        std::memset(wantMask.data(), 0xcd, wantMask.size());
-        sample(want.data(), wantMask.data(), wantIndex.data(), clip, t, nullptr, nullptr, 0.0f, &ctx);
-        port.Sample(t, got, gotMask);
-        ++sampleId;
-        k.eq_bytes({reinterpret_cast<const uint8_t*>(got.data()), got.size() * 48}, want, path.c_str(), sampleId);
-        k.eq_bytes(gotMask, {wantMask.data(), padded}, path.c_str(), sampleId);
         std::vector<uint32_t> index(port.JointHashes().begin(), port.JointHashes().end());
         index.push_back(0xffffffffu);
-        k.eq_bytes({reinterpret_cast<const uint8_t*>(index.data()), index.size() * 4},
-                   {reinterpret_cast<const uint8_t*>(wantIndex.data()), (n + 1) * 4}, path.c_str(), sampleId);
-        if (arena.mark != 0) {
-          std::printf("FAIL %s: 0x28c5b40 left the arena mark at %u\n", path.c_str(), arena.mark);
-          ++k.failed;
-          arena.mark = 0;
+        for (const auto& [rva, sample, portSample] : samplers) {
+          (port.*portSample)(t, got, gotMask);
+          std::memset(want.data(), 0xcd, want.size());
+          std::memset(wantMask.data(), 0xcd, wantMask.size());
+          sample(want.data(), wantMask.data(), wantIndex.data(), clip, t, nullptr, nullptr, 0.0f, &ctx);
+          ++sampleId;
+          k.eq_bytes({reinterpret_cast<const uint8_t*>(got.data()), got.size() * 48}, {want.data(), padded * 48}, path.c_str(),
+                     sampleId);
+          k.eq_bytes(gotMask, {wantMask.data(), padded}, path.c_str(), sampleId);
+          k.eq_bytes({reinterpret_cast<const uint8_t*>(index.data()), index.size() * 4},
+                     {reinterpret_cast<const uint8_t*>(wantIndex.data()), (n + 1) * 4}, path.c_str(), sampleId);
+          if (arena.mark != 0) {
+            std::printf("FAIL %s: %#x left the arena mark at %u\n", path.c_str(), rva, arena.mark);
+            ++k.failed;
+            arena.mark = 0;
+          }
         }
         ++samples;
         jointSamples += n;

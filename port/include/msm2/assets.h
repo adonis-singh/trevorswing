@@ -58,7 +58,8 @@ class Dag {
 // A DAT1 container inside an asset (located by its magic).
 struct Dat1 {
   explicit Dat1(std::span<const uint8_t> asset);
-  std::span<const uint8_t> Section(uint32_t tag) const;
+  std::span<const uint8_t> Section(uint32_t tag) const;  // fails on a missing section
+  std::span<const uint8_t> Find(uint32_t tag) const;     // empty for a missing section
   bool Has(uint32_t tag) const;
   const char* String(uint32_t offset) const { return reinterpret_cast<const char*>(base + offset); }
   const uint8_t* base;
