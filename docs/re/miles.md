@@ -20,6 +20,12 @@ The civilian configs (`hero_uniqueheroconfig_peterparker`, `_basemiles`) carry `
 speeds and, for Miles, `OverrideFreeRunConfig hero_freerunconfig_basemiles` (`StandardData` and `IndoorData`
 differ from `hero_freerunconfig`); whether the suited heroes read them is not yet checked.
 
-The test set is mostly Miles (18 of 23 sessions in tests/testset.txt), so the shared HeroState ports are already
-checked against Miles' recorded tuning. Still to locate: where per-hero traversal tuning (swing, zip, launch
-`.tst`/`.tpl` sources) comes from, and whether any of it differs between the two heroes.
+Traversal tuning is shared. `configs/hero/` has one HeroSwingConfig (`hero_swingconfig`, plus a `test/` copy), and
+the swing camera, swing setup, web zip, zip-to-perch, wall run, point launch and wingsuit configs come in several
+copies, but split by context (indoor, sandman, accessibility, venom, test), never by Peter or Miles. Only tricks,
+aim mode, the character switch, WAM and UniqueHeroConfig have per-hero files. So the host's `.tst`/`.tpl` snapshots,
+taken from Miles sessions (e.g. `high_swings.tst` from testset/high_swings via gta/plugin/tools/tuning.py), hold
+Peter's values too, unless the exe picks a different config by hero in code (not seen yet), or the perks differ (the
+host takes those from its perk set).
+
+The test set is mostly Miles (the sessions without a `peter_` prefix in tests/testset.txt).
