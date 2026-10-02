@@ -474,3 +474,9 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   150-191 (MSM2 the beam 76-192). Launch 180 vs 181, dist at launch 15.3 vs 13.2 m.
   Driver OnExit with camera mode 8 and +0x3a5 bit 0: 0xf329e0/0xf32d20 on [cache+0x250] are 1-store setters,
   tracker +0x3ec = 0.1 and +0x3f0 = 0.66; LaunchHost::TrackerPerch (a1f9c9c6) replaces the stand-in.
+10-02 15:20 sbs-20261002-144240 peter_swing_launch (GTA): flight frame for frame with Peter (fly phase 206, speed
+  24.4 vs 25.9 m/s, arrival 217), then the host enters beam_idle at 217, MSM2 at 230. MSM2 holds the window phase
+  (HandPlant_ToPerch 0xa3d840c8) for WindowMinT 0.200 (pr_rate +0x4dc from the OnEnter at 180); the host's
+  WindowClipRange finds no AllowEarlyTransition 0x3bff28c9 in peter.tsag's clips 0xd0a85eda / 0x86c51f75 (class
+  from MASTER; Miles' own 0x96aaf654 has it at 0.200), so WindowMinT = 0 and WindowEnd takes the ledge perch on
+  the first window frame. Forcing 0.2 offline: beam_idle 229. Handed to anim-blend (graph data).
