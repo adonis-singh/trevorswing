@@ -152,18 +152,25 @@ def spot_ground(send, parse, sp: dict, d: float) -> dict:
     return {"x": x, "y": y, "z": float(r["pos"].split(",")[2]), "heading": sp["heading"]}
 
 
+def entry_row(cfg: dict) -> int:
+    """Script frame the traversal takes over: MSM2's takeoff for a seed_takeoff config, else the first RT row."""
+    if cfg.get("seed_takeoff"):
+        return int(msm2_rec(ROOT / cfg["msm2"])[1].read_text().split()[0])
+    return next(i for i, r in enumerate(pad_rows(ROOT / cfg["pad"])) if float(r[2]))
+
+
 def probe(cfg_path: Path, spots: Path) -> None:
     """For each "spot" JSON line of `spots` (sbs_spot.py output): the first GTA collision on the hero path up to the
-    first RT row, or none."""
+    traversal's entry, or none."""
     import gtactl
     send, parse = gtactl.send, gtactl.parse
     cfg = json.loads(cfg_path.read_text())
-    rt = next(i for i, r in enumerate(pad_rows(ROOT / cfg["pad"])) if float(r[2]))
+    entry = entry_row(cfg)
     send("god 1")
     for line in open(spots):
         if line.startswith("{"):
             sp = json.loads(line)["spot"]
-            path = gta_path({**cfg, "spot": sp}, rt)
+            path = gta_path({**cfg, "spot": sp}, entry)
             print(json.dumps({"spot": sp, "block": path_block(send, parse, spot_ground(send, parse, sp, 0), path)}),
                   flush=True)
 
@@ -221,8 +228,8 @@ def run(cfg_path: Path) -> None:
 
     idle()
     s = ahead(0)
-    rt = next(i for i, r in enumerate(rows) if float(r[2]))
-    block = path_block(send, parse, s, gta_path(cfg, rt))
+    entry = entry_row(cfg)
+    block = path_block(send, parse, s, gta_path(cfg, entry))
     if block:
         raise RuntimeError(f"GTA collision on the hero path at script frame {block[0]} ({block[1]}); pick another spot "
                            f"(sbs_host.py probe)")
@@ -270,18 +277,18 @@ def run(cfg_path: Path) -> None:
     cam_yaw_want = (s["heading"] + cam_off + 540) % 360 - 180
     cam_pitch_want = msm2_cam_pitch(cfg, cam_row)
     lead_pad = sdir / f"lead_{name}.pad"
-    write_pad(rows[:rt], dts, lead_pad)
+    write_pad(rows[:entry + 1], dts, lead_pad)
     pos = gtactl.out_size()
     if seed:
         send(f"swing_enter_jump {seed[0]} {seed[1]}")
     send(f"padscript_camera {cam_row} {cam_yaw_want} {cam_pitch_want}")
     send(f"log sbs_{name}_lead")
-    send(f"padscript {lead_pad}", rt / 30 + 60)
+    send(f"padscript {lead_pad}", entry / 30 + 60)
     frames(5)
     send("log off")
     f0 = int(parse(gtactl.wait_event("padscript_start", pos, 5))["frame"])
     lead_log = {int(r["frame"]): r for r in csv.DictReader(open(gtactl.CTL / f"sbs_{name}_lead.csv"))}
-    hand = next((k for k in range(rt) if lead_log[f0 + k]["host"] != "gta"), rt)
+    hand = next((k for k in range(entry + 1) if lead_log[f0 + k]["host"] != "gta"), entry)
     gta_m = math.dist(*[(float(lead_log[f]["x"]), float(lead_log[f]["y"])) for f in (f0, f0 + hand)])
     export, s0 = msm2_export(ROOT / cfg["msm2"])
     ex = {int(r["frame"]) - s0: r for r in csv.DictReader(open(export))}
