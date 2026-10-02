@@ -6,6 +6,8 @@
 // +0x30). A third run also has every Blend and Add subtree rebuilt as engine nodes (tse/motion_tree.h: the header and
 // the fields of the node's type, nothing else). Every word the runs leave in the mapped pages must equal the first
 // run's, except the replaced links and the command records' pointers to the engine's sequences, maps and nodes.
+// Last, each subtree alone (its references out of it a Frame node of the first run's composed frame) composes the
+// same frame in the captured job as in tse::mt::Composer, the engine's job objects over the same layout.
 #include <sys/mman.h>
 
 #include <algorithm>
@@ -136,7 +138,18 @@ int main(int argc, char** argv) {
         }
         return out;
     };
+    // The composed frame of the last run ([[job+8]+0x48]+0x248), its layout's bytes.
+    auto composed = [&] {
+        const uint64_t frame = at<uint64_t>(at<uint64_t>(at<uint64_t>(job + 8) + 0x48) + 0x248);
+        const uint16_t bytes = at<uint16_t>(at<uint64_t>(job + 0x10) + 0x1a);
+        return std::vector<uint8_t>(reinterpret_cast<const uint8_t*>(frame), reinterpret_cast<const uint8_t*>(frame) + bytes);
+    };
     const std::vector<Page> reference = run();
+    struct alignas(16) Buffer {
+        uint8_t b[16];
+    };
+    std::vector<Buffer> pose(at<uint16_t>(at<uint64_t>(job + 0x10) + 0x1a) / 16);
+    std::memcpy(pose.data(), composed().data(), 16 * pose.size());
     size_t written = 0;
     for (size_t i = 0, k = 0; i < g_pages.size(); i++)
         if (!g_pages[i].unreadable) {
@@ -301,5 +314,47 @@ int main(int argc, char** argv) {
     const size_t differNodes = compare(run(), words, pointers);
     std::printf("%zu Blend/Add subtrees, %zu nodes, built by the engine: %zu of %zu words differ (%zu record pointers "
                 "to the engine's objects)\n", roots.size(), order.size(), differNodes, words, pointers);
-    return differClips || differNodes ? 1 : 0;
+
+    // Each subtree alone, its references out of it replaced by a Frame node of the captured composed frame, run by
+    // the captured job and by tse::mt::Composer (the engine's job objects over the same layout): equal frames.
+    tse::mt::Composer composer(layout);
+    const tse::mt::Composer::FrameObject base = composer.frameObject(pose.data()->b);
+    size_t differFrames = 0;
+    for (uint64_t r : roots) {
+        std::vector<tse::mt::Node> tree(built);
+        const uint64_t from = reinterpret_cast<uint64_t>(built.data()), to = reinterpret_cast<uint64_t>(tree.data());
+        auto inside = [&](uint64_t p) { return p >= from && p < from + built.size() * sizeof(tse::mt::Node); };
+        for (tse::mt::Node& e : tree) {
+            for (uint32_t f : {0x10u, 0x18u, 0x50u}) {
+                uint64_t p;
+                std::memcpy(&p, e.b + f, 8);
+                if (inside(p)) tse::mt::put(e, f, p - from + to);
+            }
+            uint64_t target;
+            std::memcpy(&target, e.b + 0x50, 8);
+            if (e.b[0xd] == tse::mt::kReference && !inside(target - to + from)) {
+                tse::mt::header(e, tse::mt::kFrame, e.b[0xa]);
+                tse::mt::frame(e, &base);
+            }
+        }
+        tse::mt::Node& root = tree[std::find(order.begin(), order.end(), r) - order.begin()];
+        tse::mt::put(root, 0x18, uint64_t{0});
+        restore();
+        apply();
+        put(job + 0x20, reinterpret_cast<uint64_t>(&root));
+        run();
+        const std::vector<uint8_t> captured = composed();
+        const uint8_t* ours = composer.run(root);
+        size_t differ = 0;
+        for (size_t b = 0; b < captured.size(); b += 4)
+            if (std::memcmp(captured.data() + b, ours + b, 4)) {
+                uint32_t c, o;
+                std::memcpy(&c, captured.data() + b, 4), std::memcpy(&o, ours + b, 4);
+                if (differ++ < 12) std::printf("  frame +%#zx: captured job %08x, engine's %08x\n", b, c, o);
+            }
+        std::printf("subtree %#lx alone: the engine's job objects compose %zu of %zu frame words differently\n",
+                    (unsigned long)r, differ, captured.size() / 4);
+        differFrames += differ;
+    }
+    return differClips || differNodes || differFrames ? 1 : 0;
 }

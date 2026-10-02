@@ -530,3 +530,12 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   words differ. Blend weights x0.9 gives 2,820 differing words. Walker (22dab30): silent nodes emit nothing,
   disabled ones an invalidate; flag 0x40 starts the walk at the second child (the 0x1f nodes' reference to their
   first), flag 2 keeps the output for references (0x22daf20 copies it when the target ran already).
+- Bridge step 3: tse::mt::Composer (motion_tree.h/.cpp), the job's objects built by the engine for a frame layout:
+  job record (staging 0xa000, +0x70 0xa000, priority 2), frame state with only +0x48 the output and +0xec/+0xee the
+  mover offsets (flags clear: no skeleton, bounds, float outputs; the finish record frees the block), layout header,
+  allocator (64 units of 1 << 13, one free-bit word), a no-op successor (0x12280). Probe of the captured job's reads:
+  job +0/+8/+0x10/+0x18/+0x20/+0x50, layout +0/+0x10/+0x18/+0x30, allocator +0/+8/+0x18/+0x20, state +0x48..+0xf0
+  (the skeleton fields only with +0xf1). compose_bridge: each Blend/Add subtree alone (outside references -> Frame
+  node of the captured composed frame) composes the same frame in the captured job and in Composer: 6 subtrees on 3
+  captures, 0 of 2612 words differ. Without +0xec/+0xee the locomotion subtree differed in 11 words (the mover
+  delta went to offset 0).
