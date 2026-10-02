@@ -214,8 +214,8 @@ struct SlingshotProc {
   uint8_t faceOn;           // +0x164 facing request each update
   uint8_t pad165[3];
   uint64_t lineAsset;       // +0x168 web line asset of the clip's line event
-  uint32_t lineRight, lineLeft;  // +0x170, +0x174 web line handles
-  float lineTime;           // +0x178 time in phase when the lines fire
+  uint32_t lineLeft, lineRight;  // +0x170, +0x174 web line handles (to left / right, 0x1310fa0)
+  float lineTime;           // +0x178 layer 0 time when the lines fire (the sling clip's event 0xc2b52c3b)
   uint8_t linesFired;       // +0x17c
   uint8_t pad17d[3];
   uint32_t macro;           // +0x180 HeroMacroState handle

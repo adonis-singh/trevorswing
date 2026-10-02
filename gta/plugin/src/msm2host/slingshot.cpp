@@ -135,6 +135,7 @@ struct HostSlingshot::Impl {
 
     struct Proc final : ab::SlingshotProcEnv {
         Impl& m;
+        uint64_t clip = 0;  // the last requested clip
         explicit Proc(Impl& i) : m(i) {}
         void BaseEnter() override {}  // STAND-IN: base processor OnEnter / OnExit
         void BaseExit() override {}
@@ -150,13 +151,20 @@ struct HostSlingshot::Impl {
         }
         void RiderDetach() override {}  // no rider component on the host's hero
         void GraphReset() override { m.graph.Restart(0); }
-        uint64_t RequestClip(uint32_t anim, float blend) override { return m.graph.Request(anim, blend); }
+        uint64_t RequestClip(uint32_t anim, float blend) override { return clip = m.graph.Request(anim, blend); }
         float ClipLength(uint64_t h) override {
             const ag::Instance* in = m.graph.ByHandle(uint32_t(h));
             return in ? in->duration : 1.0f;
         }
         void SetRate(float rate) override { m.graph.SetRate(rate, 0); }
-        bool LineEvent(float*, uint64_t*) override { return false; }  // STAND-IN: web lines not hosted
+        // The requested clip's event 0xc2b52c3b (0x3256dd0); the line asset stays 0 (the plugin draws plain lines).
+        bool LineEvent(float* t, uint64_t* asset) override {
+            const auto e = m.graph.FirstEvent(*m.graph.ByHandle(uint32_t(clip)), 0xc2b52c3b);
+            if (!e) return false;
+            *t = e->time;
+            *asset = 0;
+            return true;
+        }
         bool NearEnd(float thr) override { return m.graph.NearEnd(thr, 0); }
         float LayerLength() override { return m.graph.LayerDuration(0); }
         void SetGraphFloat(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
@@ -188,7 +196,10 @@ struct HostSlingshot::Impl {
             return false;
         }
         void WebLines(bool) override {}
-        void WebLinesFire(float) override {}
+        // 0x1310fa0: both lines fire once layer 0 reaches lineTime.
+        void WebLinesFire(float) override {
+            if (m.graph.LayerTime(0) >= m.p.lineTime && !m.p.linesFired) m.p.linesFired = 1;
+        }
         bool HasLineSystem() override { return false; }
         void LineRelease(uint32_t*) override {}
     } procEnv{*this};

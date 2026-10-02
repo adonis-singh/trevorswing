@@ -347,7 +347,7 @@ void SlingshotProcOnEnter(SlingshotProc& p, const SlingshotTD& td, SlingshotProc
   p.face = FlatNorm(p.dir.x, p.dir.z);
   p.macro = env.MacroSet(0x2000);
   p.lineAsset = 0;
-  p.lineRight = p.lineLeft = 0;
+  p.lineLeft = p.lineRight = 0;
   p.lineTime = -1.0f;
   p.linesFired = 0;
   p.animSling = 0x4c31f793;
@@ -412,8 +412,8 @@ void SlingshotProcOnExit(SlingshotProc& p, SlingshotProcEnv& env) {
   env.BaseExit();
   env.WebLines(true);
   if (env.HasLineSystem()) {
-    env.LineRelease(&p.lineRight);
     env.LineRelease(&p.lineLeft);
+    env.LineRelease(&p.lineRight);
   }
   if (p.macro) env.MacroClear(p.macro);
   env.RiderDetach();

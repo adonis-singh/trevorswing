@@ -11,8 +11,8 @@
 //
 // Not MSM2 here (STAND-IN in slingshot.cpp): the hero moves by the processor's displacement and takes its facing at
 // once (HeroState_Move 0x119e880 without the mover); no rumble, camera hold / blend / shake, aim view, sounds, look-at
-// IK, rider component, web lines (0x13111f0 / 0x1310fa0; the plugin draws the lines to the anchors), anchor bone
-// follow (LS anchors are world points), base state OnEnter / OnExit, combat component or macro state. The cancel
+// IK, rider component, web line visuals 0x13111f0 (the lines fire as 0x1310fa0 does, at the sling clip's event, and
+// the plugin draws them to the anchors), anchor bone follow (LS anchors are world points), base state OnEnter / OnExit, combat component or macro state. The cancel
 // TransitionIdle (aim released) hands the hero back to GTA's ground; the beam / perch slingshot (HTM +0x7d0 bits
 // 19 / 20, TransitionBeamIdle) is not reached from the ground.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
