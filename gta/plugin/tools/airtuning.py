@@ -18,7 +18,8 @@ HeroStateJumpLocal_OnEnter), the sprint jump (Jump type 1, testset/air_tricks), 
 Idle vf20 0x1363bf0, testset/abilities_ground), the perch jump (Jump type 0x1c, HeroStateBeamIdle vf12 0x120a530,
 testset/swing_jump_chain), the parkour launch (Jump type 2, HeroStateSprintMount 0x131b6a0, testset/air_tricks) and
 HeroStateJumpDismount's ledge jump down (Jump type 8, TransitionJumpDownFromLedge 0x1113f00, testset/high_swings;
-no recording has its step down 9 or hand-plant down 0xa) in that order:
+step down 9 is in no recording, hand-plant down 0xa only in testset.1002-0256/swing_jump_chain, not in this
+file) in that order:
   driver pre-state 0x3c0, transition data 0xb0,
   driver +0x268..+0x2e4 (0x7c) and +0x35c (u32) after the state's first Motion (vf39 entity config),
   vf20 config 0x70, vf21 config 0x28, 0xf3c540 config 0x60 at the first vf41 (Fall: driver +0x358 0x3e or 0xb)
