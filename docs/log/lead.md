@@ -106,7 +106,7 @@
 - 05:45 Where the ledge drops come from (SSM_RequestState scan, data/scratch/lead/find_states.py): every
   JumpDismount request in the test set follows HeroStateSprintMount (its +0x320 TransitionJumpDownFromLedge) or
   HeroStateJumpLand; types 8 (5x) and 10 (1x) in swing_jump_chain, 8 in corners_turns and peter_swing_jump_chain,
-  no type 9. The pivot is requested 4 times, all in corners_turns.
+  no type 9 (those 4 sessions only; the whole set has the pivot 11 times in 7 sessions, see 07:55).
 - 05:55 Pivot motion step 0x12f6b30 ported (the driver's only batch, ClassInfo +0x00 0x12f69a0): oracle extended,
   1M cases, 25M checks, 0 mismatches; mutations 14/14 (mut_pivot_motion.txt). Lock calls renamed (the driver's
   "macros" are HeroAbilityLock vf10/vf11 on [cache+0x60]).
@@ -122,3 +122,11 @@
   is exact per call on the test set (full driver state compared), so with the same world answers it is exact
   closed-loop too; the remedy is a spot whose anchor matches (sbs_spot --engine). A sphere fit to the swing path
   is no measure of the line: the arc is near planar and fits many spheres.
+- 07:55 HostPivotDismount (msm2host/pivot_dismount.{h,cpp}): driver OnEnter, processor OnEnter (mover +0x154 / +0x77c
+  flags on Ported's mover image, the request's clip on the hero graph at the rate GraphStateRate gives from the
+  previous clip), CheckTransitions (vf47 0x11097d0 is `xor al, al`; vf224 is Swim 0x112ede0; vf223 0x112eb90 a
+  STAND-IN false) and the motion step on the graph's layer 0 with the shared GraphFacing (graph_facing.h; wallcrawl's
+  FacingW and launch's FacingQ are the same code). pivot_host reads the test set's 11 pivot requests (corners_turns 3,
+  swing_hang 4, air_tricks, hitches, peter_zip_wings, zip_fan): all leave through jumpDown in 5-8 frames with the
+  request's parameters and face its direction. With a looping clip before the request the rate is 0 and the clip
+  never ends: the pivot follows SprintMount's clip at its end. The three pivot clips have no baked root track.
