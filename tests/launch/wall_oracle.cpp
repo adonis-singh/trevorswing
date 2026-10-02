@@ -351,7 +351,7 @@ struct PortProc final : anim::AnimGraph, ProcEngine {
   }
   Vec3 ActorPosition() override { return {g_heroM.r[3].x, g_heroM.r[3].y, g_heroM.r[3].z}; }
   NO(void WallNormalSet(const Vec3&)) NO(uint32_t SlingSweep(const Vec3&, const Vec3&, float))
-  NO(void PhaseSounds())
+  NO(void WebLines())
 };
 
 // Random processor bytes (every dword a float) with the ZipToWall vtable, actor and cache pointers.

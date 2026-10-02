@@ -455,6 +455,23 @@ struct HostLaunch::Impl {
     };
 
     // ---- processor OnExit ----------------------------------------------------------------------------------
+    // WebLines: no hero rope manager [cache+0x2e8] on the host yet (webline's host RopeManager), so only the
+    // timers move.
+    struct WebQ final : L::WebLineEngine {
+        Impl& m;
+        explicit WebQ(Impl& i) : m(i) {}
+        float TimeInPhase() override { return m.graph.LayerTime(0); }
+        void ReserveSpace(uint32_t handle, const Vec3&) override {
+            if (handle != 0) unreachable("ManualSpaceReservation 0xb262970");
+        }
+        bool Ropes() override { return false; }  // STAND-IN: no hero rope manager
+        uint64_t RopeAsset(uint64_t) override { unreachable("hero rope manager"); }
+        void Acquire(uint32_t*, int32_t, int32_t, uint64_t) override { unreachable("hero rope manager"); }
+        void SetFarEntity(uint32_t, uint32_t, const Vec3&) override { unreachable("hero rope manager"); }
+        void ReleaseHandle(uint32_t*) override { unreachable("hero rope manager"); }
+        void ReleaseDelayed() override { unreachable("hero rope manager"); }
+    };
+
     struct ProcExitQ final : L::ProcExitEngine {
         Impl& m;
         explicit ProcExitQ(Impl& i) : m(i) {}
@@ -469,8 +486,11 @@ struct HostLaunch::Impl {
         void TrackerExit() override { m.host->TrackerExit(); }
         void GraphRestart() override { m.graph.Restart(0); }
         void Signal(uint32_t) override {}  // STAND-IN: no listener
-        void PhaseSounds(bool) override {}  // STAND-IN: no sounds
-        bool WebLineRelease() override { return false; }  // vf36 is not ported, so +0x244 never holds a line
+        void WebLines(bool stop) override { L::WebLines(m.p, stop, m.webQ); }
+        bool ReservationRelease() override {
+            if (m.p.HeroComp1c != 0) unreachable("ManualSpaceReservation 0xb262970");
+            return false;
+        }
         void CustomActorExit() override {
             if (m.p.CustomActor != 0) unreachable("CustomPointLaunch actor");
         }
@@ -713,7 +733,7 @@ struct HostLaunch::Impl {
         Vec3 ActorPosition() override { return m.heroPos(); }
         void WallNormalSet(const Vec3&) override {}  // STAND-IN: hero component +0xea0 not on the host
         uint32_t SlingSweep(const Vec3& a, const Vec3& b, float r) override { return m.sweep(a, b, r); }
-        void PhaseSounds() override {}  // STAND-IN: no sounds
+        void WebLines() override { L::WebLines(m.p, false, m.webQ); }
     };
 
     struct PEnterQ final : L::EnterEngine {
@@ -809,6 +829,7 @@ struct HostLaunch::Impl {
     GraphQ graphQ{*this};
     EnterQ enterQ{*this};
     ExitFxQ exitFx{*this};
+    WebQ webQ{*this};
     ProcExitQ pexitQ{*this};
     BatchQ batchQ{*this, enterQ};
     MotionQ motionQ{*this};

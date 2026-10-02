@@ -678,13 +678,46 @@ void ProcOnExit(ZipToPointLaunch& p, ExitTo next, const Vec3& up, ProcExitEngine
   if (next == ExitTo::Fall) e.GraphRestart();
   if (p.F517) e.Signal(1);
   e.Signal(0x27);
-  e.PhaseSounds(true);
-  if (e.WebLineRelease()) p.HeroComp1c = 0;
+  e.WebLines(true);
+  if (e.ReservationRelease()) p.HeroComp1c = 0;
   e.CustomActorExit();
   e.ObjClear(p.ObjFlags);
   e.Flag2a8();
   e.GraphHash(0x4548da6, 0xfe3ea8d6);
   if (next != ExitTo::None) e.ExitMessage(p.TargetHandle);
+}
+
+void WebLines(ZipToPointLaunch& p, bool stop, WebLineEngine& e) {
+  if (!p.WebLinesOn) return;
+  const float t = e.TimeInPhase();
+  const Vec3 at{p.Target[3][0], p.Target[3][1], p.Target[3][2]};
+  e.ReserveSpace(p.HeroComp1c, at);
+  if (t > p.EventTime && p.Phase == p.EventClip && e.Ropes()) {
+    if (p.Lines[0] == 0) {
+      int64_t ref;
+      std::memcpy(&ref, p.EventData, sizeof ref);
+      const uint64_t cfg = ref < 0 ? e.RopeAsset(uint64_t(ref)) : 0;
+      int next = 0;
+      if (p.EventMode == 0 || p.EventMode == 1 || p.EventMode == 3) {
+        e.Acquire(&p.Lines[0], 3, 1, cfg);
+        next = 1;
+      }
+      if (p.EventMode == 2 || p.EventMode == 3) e.Acquire(&p.Lines[next], 3, 0, cfg);
+    }
+    for (const uint32_t h : p.Lines)
+      if (h) e.SetFarEntity(h, p.TargetHandle, at);
+  }
+  if (stop || (t > p.RangeTime && p.Phase == p.RangeClip)) {
+    if (e.Ropes()) {
+      if (p.Lines[0] == 0) {
+        e.ReleaseDelayed();
+      } else {
+        e.ReleaseHandle(&p.Lines[0]);
+        e.ReleaseHandle(&p.Lines[1]);
+      }
+    }
+    p.EventTime = p.RangeTime = FloatFromBits(0x7149f2ca);
+  }
 }
 
 }  // namespace msm2::launch

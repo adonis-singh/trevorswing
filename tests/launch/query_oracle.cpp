@@ -203,7 +203,7 @@ alignas(16) uint8_t g_proc[0x540];
 alignas(16) uint8_t g_drv[0x3b0];
 alignas(16) uint8_t g_tm[0xb00];
 alignas(16) uint8_t g_graph[0x600];
-alignas(16) uint8_t g_cache[0x200];
+alignas(16) uint8_t g_cache[0x300];
 alignas(16) uint8_t g_cfg[0x1100];
 void* g_procVt[0x40];
 void* g_moverVt[0x40];
@@ -322,6 +322,104 @@ MSABI uint32_t* o_sweep(void*, uint32_t* out, void*, const Vec3* from, const Vec
   *out = ++g_w.nextHandle;
   return out;
 }
+
+// WebLines vf36 0x139cf50: the reservation, rope asset and rope manager calls of both sides go to one log.
+struct WebWorld {
+  float tip;
+  bool ropes, reserve;
+  int asset;  // 0 no record, 1 a record of another type, 2 an object of the rope type, 3 vf+0x40 passes, 4 fails
+  bool got[2];  // whether the first and second Acquire get a rope
+  int acquires;
+  uint32_t next;
+  std::vector<Ev> log;
+} g_web;
+alignas(16) uint8_t g_ropes[0x630], g_rsv[0x100], g_assetRec[0x40], g_typeDesc[0x10];
+void* g_assetVt[0x10];
+VObj g_assetObj{g_assetVt};
+uint32_t g_assetIdx = 1;
+constexpr uint32_t kRopeType = 0x51a7e;
+
+uint64_t vec(const Vec3& v) { return bits(v.x) | uint64_t(bits(v.y)) << 32; }
+uint64_t lineOf(const uint32_t* h, const uint32_t* lines) {
+  const ptrdiff_t k = h - lines;
+  if (k != 0 && k != 1) std::abort();
+  return uint64_t(k);
+}
+const uint32_t* exeLines() { return reinterpret_cast<const uint32_t*>(g_proc + 0x518); }
+bool acquireGets() { return g_web.got[g_web.acquires++ & 1]; }
+
+MSABI float o_webtip(void*, int layer) {
+  if (layer != 0) std::abort();
+  return g_web.tip;
+}
+MSABI void* o_rsvobj(const uint32_t* h) {
+  if ((const uint8_t*)h != g_proc + 0x244) std::abort();
+  g_web.log.push_back({0x29bd7b0, *h, 0});
+  return g_web.reserve ? g_rsv : nullptr;
+}
+MSABI void o_rsvpos(void* r, const Vec3* p) { g_web.log.push_back({0x14650b0, vec(*p), bits(p->z) | uint64_t(r == g_rsv) << 32}); }
+MSABI void o_rsvweight(void* r, float w) { g_web.log.push_back({0x14650e0, r == g_rsv, bits(w)}); }
+MSABI const uint32_t* o_asset(void* table, uint64_t ref) {
+  if (table != (void*)RVA(0x9f0c528)) std::abort();
+  g_web.log.push_back({0x3093c20, ref, 0});
+  if (g_web.asset == 0) return nullptr;
+  g_assetRec[0] = g_web.asset == 1 ? 3 : 4;
+  return &g_assetIdx;
+}
+MSABI uint32_t o_assettype(void*) { return g_web.asset == 2 ? kRopeType : 0x777; }
+MSABI uint8_t o_assetisa(void*) { return g_web.asset == 3; }
+MSABI uint8_t o_acquire(void* m, uint32_t* h, int32_t kind, int32_t slot, uint64_t cfg, uint32_t user, uint32_t f984) {
+  if (m != g_ropes || user != 0 || f984 != 0) std::abort();
+  g_web.log.push_back({0xaac7a0, lineOf(h, exeLines()) | uint64_t(kind) << 8 | uint64_t(slot) << 16, cfg});
+  if (acquireGets()) *h = ++g_web.next;
+  return 1;
+}
+MSABI void o_farjoint(void* m, uint32_t h, uint32_t entity, uint32_t joint) {
+  g_web.log.push_back({0xab5230, h | uint64_t(m == g_ropes) << 32, entity | uint64_t(joint) << 32});
+}
+MSABI void o_farentity(void* m, uint32_t h, uint32_t entity, const Vec3* p, uint8_t local) {
+  if (m != g_ropes) std::abort();
+  g_web.log.push_back({0xab5290, h | uint64_t(entity) << 32, local});
+  g_web.log.push_back({0xab5291, vec(*p), bits(p->z)});
+}
+MSABI void o_relhandle(void* m, uint32_t* h, uint8_t now, uint8_t keep) {
+  if (m != g_ropes) std::abort();
+  g_web.log.push_back({0xab25e0, lineOf(h, exeLines()) | uint64_t(*h) << 32, now | uint64_t(keep) << 8});
+  if (!keep) *h = 0;
+}
+MSABI void o_reldelayed(void* m) { g_web.log.push_back({0x10ebec0, m == g_ropes, 0}); }
+
+struct PortWeb final : WebLineEngine {
+  WebWorld& w;
+  const ZipToPointLaunch& p;
+  std::vector<Ev> log;
+  PortWeb(WebWorld& world, const ZipToPointLaunch& proc) : w(world), p(proc) {}
+  float TimeInPhase() override { return w.tip; }
+  void ReserveSpace(uint32_t handle, const Vec3& at) override {
+    log.push_back({0x29bd7b0, handle, 0});
+    if (!w.reserve) return;
+    log.push_back({0x14650b0, vec(at), bits(at.z) | 1ull << 32});
+    log.push_back({0x14650e0, 1, bits(1.0f)});
+  }
+  bool Ropes() override { return w.ropes; }
+  uint64_t RopeAsset(uint64_t ref) override {
+    log.push_back({0x3093c20, ref, 0});
+    return w.asset == 2 || w.asset == 3 ? (uint64_t)&g_assetObj : 0;
+  }
+  void Acquire(uint32_t* handle, int32_t kind, int32_t slot, uint64_t cfg) override {
+    log.push_back({0xaac7a0, lineOf(handle, p.Lines) | uint64_t(kind) << 8 | uint64_t(slot) << 16, cfg});
+    if (acquireGets()) *handle = ++w.next;
+  }
+  void SetFarEntity(uint32_t handle, uint32_t entity, const Vec3& at) override {
+    log.push_back({0xab5290, handle | uint64_t(entity) << 32, 0});
+    log.push_back({0xab5291, vec(at), bits(at.z)});
+  }
+  void ReleaseHandle(uint32_t* handle) override {
+    log.push_back({0xab25e0, lineOf(handle, p.Lines) | uint64_t(*handle) << 32, 0});
+    *handle = 0;
+  }
+  void ReleaseDelayed() override { log.push_back({0x10ebec0, 1, 0}); }
+};
 
 struct PortEngine final : MotionWorld, QueryEngine {
   World& w;
@@ -788,6 +886,103 @@ int main(int argc, char** argv) {
                 "XZ velocity, %llu target forward), %llu mismatches -> %s\n",
                 (unsigned long long)N, (unsigned long long)nOn, (unsigned long long)nNear, (unsigned long long)nStill,
                 (unsigned long long)nFwd, (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  }
+
+  // WebLines vf36 0x139cf50 with the real vf37 0x1399030, vf38 0x1399040 and vf39 0x1399070
+  patch_call(0x139cf84, (void*)&o_webtip);
+  patch_call(0x139cfc8, (void*)&o_rsvobj);
+  patch_call(0x139cfdd, (void*)&o_rsvpos);
+  patch_call(0x139cfed, (void*)&o_rsvweight);
+  patch_call(0x139d07e, (void*)&o_asset);
+  for (uint64_t site : {0x139d11f, 0x139d155}) patch_call(site, (void*)&o_acquire);
+  for (uint64_t site : {0x139d18c, 0x139d1d3}) patch_call(site, (void*)&o_farjoint);
+  for (uint64_t site : {0x139d1b1, 0x139d1f8}) patch_call(site, (void*)&o_farentity);
+  patch_call(0x139d249, (void*)&o_reldelayed);
+  for (uint64_t site : {0x139d256, 0x139d26b}) patch_call(site, (void*)&o_relhandle);
+  g_procVt[0x128 / 8] = (void*)RVA(0x1399030);
+  g_procVt[0x130 / 8] = (void*)RVA(0x1399040);
+  g_procVt[0x138 / 8] = (void*)RVA(0x1399070);
+  // The asset table: record = [0x9f0c560] + index * [0x9f0c568]; the rope config type descriptor [0x9c3fef8].
+  *(uint64_t*)RVA(0x9f0c568) = sizeof g_assetRec;
+  *(uint64_t*)RVA(0x9f0c560) = (uint64_t)g_assetRec - g_assetIdx * sizeof g_assetRec;
+  setPtr(g_assetRec, 0x30, &g_assetObj);
+  g_assetVt[0x8 / 8] = (void*)&o_assettype;
+  g_assetVt[0x40 / 8] = (void*)&o_assetisa;
+  put(g_typeDesc, 8, kRopeType);
+  *(void**)RVA(0x9c3fef8) = g_typeDesc;
+  using WL = MSABI void (*)(void*, uint8_t);
+  auto webLines = (WL)RVA(0x139cf50);
+  {
+    Rng r(15);
+    uint64_t bad = 0, nOff = 0, nAcquire = 0, nFar = 0, nRelease = 0, nDelayed = 0, nAsset = 0;
+    for (uint64_t i = 0; i < N; i++) {
+      ZipToPointLaunch p;
+      randomProc(r, p);
+      WebWorld& w = g_web;
+      p.WebLinesOn = r.chance(90);
+      p.HeroComp1c = r.chance(30) ? 0 : (uint32_t)r.next();
+      p.TargetHandle = (uint32_t)r.next();
+      p.EventClip = r.chance(60) ? p.Phase : kPhases[r.next() % 6];
+      p.RangeClip = r.chance(60) ? p.Phase : kPhases[r.next() % 6];
+      w.tip = r.f(1.0f);
+      p.EventTime = r.chance(10) ? w.tip : r.chance(10) ? 1e30f : r.f(1.0f);
+      p.RangeTime = r.chance(10) ? w.tip : r.chance(10) ? 1e30f : r.f(1.0f);
+      p.EventMode = (uint8_t)(r.next() % 5);
+      const uint64_t ref = r.chance(60) ? r.next() | 1ull << 63 : r.chance(50) ? 0 : r.next() >> 1;
+      std::memcpy(p.EventData, &ref, sizeof ref);
+      for (uint32_t& h : p.Lines) h = r.chance(50) ? 0 : (uint32_t)r.next();
+      w.ropes = r.chance(85), w.reserve = r.chance(50), w.asset = (int)(r.next() % 5);
+      w.got[0] = r.chance(80), w.got[1] = r.chance(80);
+      const bool stop = r.chance(25);
+
+      std::memcpy(g_proc, &p, sizeof p);
+      setPtr(g_proc, 0, g_procVt);
+      setPtr(g_proc, 0xf0, g_cache);
+      setPtr(g_cache, 0x2e8, w.ropes ? g_ropes : nullptr);
+      w.log.clear(), w.acquires = 0, w.next = 0;
+      webLines(g_proc, stop);
+
+      ZipToPointLaunch pp = p;
+      w.acquires = 0, w.next = 0;
+      PortWeb e(w, pp);
+      WebLines(pp, stop, e);
+      uint64_t f = report_first(bad, "0x139cf50 processor", i, reinterpret_cast<uint8_t*>(&pp) + 0x100,
+                                g_proc + 0x100, sizeof pp - 0x100);
+      if (e.log != w.log) {
+        if (bad++ < 8) {
+          std::printf("0x139cf50 case %llu: engine calls differ (%zu/%zu)\n", (unsigned long long)i, e.log.size(),
+                      w.log.size());
+          for (size_t k = 0; k < std::max(e.log.size(), w.log.size()); k++) {
+            auto show = [](const std::vector<Ev>& l, size_t k) {
+              if (k < l.size())
+                std::printf(" %8llx %16llx %16llx", (unsigned long long)l[k].op, (unsigned long long)l[k].a,
+                            (unsigned long long)l[k].b);
+              else
+                std::printf(" %42s", "-");
+            };
+            show(e.log, k);
+            std::printf("  |");
+            show(w.log, k);
+            std::printf("\n");
+          }
+        }
+        f = 1;
+      }
+      fails += f;
+      nOff += !p.WebLinesOn;
+      for (const Ev& ev : w.log) {
+        nAcquire += ev.op == 0xaac7a0;
+        nFar += ev.op == 0xab5290;
+        nRelease += ev.op == 0xab25e0;
+        nDelayed += ev.op == 0x10ebec0;
+        nAsset += ev.op == 0x3093c20;
+      }
+    }
+    std::printf("query_oracle web lines 0x139cf50: %llu cases (%llu off; calls: %llu acquire, %llu far end, %llu "
+                "release, %llu delayed release, %llu asset lookups), %llu mismatches -> %s\n",
+                (unsigned long long)N, (unsigned long long)nOff, (unsigned long long)nAcquire,
+                (unsigned long long)nFar, (unsigned long long)nRelease, (unsigned long long)nDelayed,
+                (unsigned long long)nAsset, (unsigned long long)bad, bad ? "FAIL" : "PASS");
   }
   return fails ? 1 : 0;
 }

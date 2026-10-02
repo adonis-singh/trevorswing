@@ -263,7 +263,7 @@ struct PortProc final : ProcEngine {
   NO(bool WindowClipRange(uint32_t, float*)) NO(void FlightDoneMessage(uint32_t)) NO(WarpEngine& Warp())
   NO(void TargetNotify()) NO(void MoverTimeScales()) NO(Layer0Inst Layer0Instance()) NO(RootDelta ClipRootDelta())
   NO(RootDelta Layer0Root(float, float)) NO(RootDelta GraphRoot(float, float)) NO(Vec3 ActorPosition())
-  NO(void WallNormalSet(const Vec3&)) NO(void PhaseSounds())
+  NO(void WallNormalSet(const Vec3&)) NO(void WebLines())
   // The query 0x2bcdee0(q, 5), 0x2bd6cd0(q, 0), 0x2bd6bc0(q, hero) before the first sweep; the caller logs the
   // release 0x2bd6b90 after the last.
   uint32_t SlingSweep(const Vec3& a, const Vec3& b, float r) override {
@@ -397,8 +397,8 @@ struct PortExit final : ProcExitEngine {
   void Signal(uint32_t id) override {
     if (cache(0x60)) elog(0x60058, 1, id | 2ull << 32);
   }
-  void PhaseSounds(bool stop) override { elog(0x139cf50, stop); }
-  bool WebLineRelease() override {
+  void WebLines(bool stop) override { elog(0x139cf50, stop); }
+  bool ReservationRelease() override {
     if (webLine != 5) return false;
     elog(0x1465100, 1, 1);
     elog(0x1465110, 1, 0);

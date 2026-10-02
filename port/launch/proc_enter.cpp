@@ -165,7 +165,7 @@ void ClipEvents(ZipToPointLaunch& p, const ClipInst& c, EnterEngine& e) {
       p.EventClip = c.Id;
       p.EventMode = p.F515 ? 1 : pl.Mode;
     } else if (e.ClipEvent(c, 0x430d2232, &t)) {
-      p.F516 = 0;
+      p.WebLinesOn = 0;
     }
   }
   if (p.RangeClip == 0) {
@@ -413,7 +413,7 @@ void ProcBatchB(ZipToPointLaunch& p, float dt, ProcEngine& pe, EnterEngine& e) {
   }
   EntityRefs(p, e);
   WorldRefresh(p);
-  pe.PhaseSounds();
+  pe.WebLines();
 }
 
 }  // namespace msm2::launch

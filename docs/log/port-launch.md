@@ -531,3 +531,14 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   10.8 / 11.4; -767.5,-289.5,53.0 h78.8 15.6 / 16.1; 466.5,-63.5,87.86 h50.6 19.3 / 20.0; 274.5,-49.5,83.27 h258.8
   20.5 / 22.2. Class only: -59.5,-619.5,82.24 h50.6 3.0 / 3.9 (wall_run 221-279, jump 279); -493.5,-341.5,93.67
   h174.4 4.2 / 5.6. The spot in the config (-975.5,-1283.5 h275): wall_gap 2.1, wall.
+10-02 21:00 Launch web lines vf36 0x139cf50 ported (`WebLines`, port/launch/proc.cpp). What was called the phase
+  sounds is the launch's hand lines: vf37/38/39 give entity +0x100, Target row 3, joint 0 (so SetFarEntity only);
+  +0x244 is the hero's ManualSpaceReservation 0xb262970 (renamed WebLineRelease -> ReservationRelease in OnExit);
+  +0x516 WebLinesOn (1 at vf10 0x1399c10, the host's captured processor image has it), +0x518 Lines[2]. Acquire
+  kind 3: Lines[0] slot 1 for EventMode 0/1/3, the next slot 0 for 2/3, cfg from the RopeConfig asset ref +0x534
+  when negative. Stop: 0x10ebec0 = the manager's delayed pair release when Lines[0] is 0. launch_query_oracle runs
+  the real vf36 with the real vf37-39 against the port; patched: TimeInPhase, the reservation resolve and its two
+  setters, the asset lookup 0x3093c20 (record table globals 0x9f0c560/568, type descriptor 0x9c3fef8 pointed at
+  fakes), the rope calls 0xaac7a0/0xab5230/0xab5290/0xab25e0/0x10ebec0 logged in order. Mutations caught: `>=` on
+  EventTime (1187 of 20k), `<= 0` on the asset ref (399 of 20k). Host: WebQ with Ropes() false (STAND-IN until
+  webline's host RopeManager), the rope calls unreachable; batch B and OnExit run the ported function.

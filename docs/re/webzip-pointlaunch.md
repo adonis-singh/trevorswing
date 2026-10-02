@@ -193,10 +193,17 @@ Two sphere sweeps of radius 0.4 (Coll_IssueSweep 0x2c00900 on 0x9f57530, kind 2,
 the hero excluded 0x2bd6bc0) A -> E into `+0x456` and B -> E into `+0x45a`; IntroFly 0x13a2330 reads them and a
 hit zeroes the intro velocity and accelerations.
 
-vf36 0x139cf50(p, stop) with `+0x516` (1 from the constructor 0x1399c10, cleared by vf29 for a clip with range
-0x430d2232 and no event 0xc2b52c3b): sounds of `[cache+0x2e8]` (handles `+0x518` / `+0x51c` via 0xaac7a0,
-0xab5230 / 0xab5290, stop 0xab25e0 / 0x10ebec0) started when TimeInPhase passes `+0x520` / `+0x528` in phase
-`+0x524` / `+0x52c` (then 1e30), and the web line handle `+0x244` (0x14650b0 / 0x14650e0). Not ported.
+vf36 0x139cf50(p, stop), ported as WebLines (launch_query_oracle), runs with `+0x516` (1 from vf10 0x1399c10,
+cleared by vf29 for a clip with range 0x430d2232 and no event 0xc2b52c3b). It is the launch's web lines on the hero
+rope manager `[cache+0x2e8]`: the far end is vf37 0x1399030 (entity `+0x100`), vf38 0x1399040 (vf+0xb0 row 3, the
+Target position) and vf39 0x1399070 (joint 0, so always SetFarEntity). First `+0x244`, the hero's
+ManualSpaceReservation 0xb262970, gets the point (0x14650b0) and 1.0 (0x14650e0). When TimeInPhase > `+0x520` in
+phase `+0x524` with a manager: if `+0x518` is 0, the config is the asset `+0x534` (when negative, 0x3093c20 on
+0x9f0c528, record type 4 and an object of type `[0x9c3fef8]+8` or passing vf+0x40; else 0), and 0xaac7a0 kind 3
+gets `+0x518` slot 1 for mode `+0x530` 0, 1 or 3, then the next handle slot 0 for mode 2 or 3. Then each non-zero
+handle goes through 0xab5290 (local 0). With stop or TimeInPhase > `+0x528` in phase `+0x52c`: with a manager,
+0x10ebec0 (the manager's delayed pair `+0x620`/`+0x624` released, `+0x628 = -1`) when `+0x518` is 0, else 0xab25e0
+on both handles; then `+0x520` and `+0x528` = 1e30.
 
 OnEnter 0x1399e70. OnExit 0x139a7a0(p, next class, arg), ported as ProcOnExit (launch_proc_oracle): base 0x3674a80; with the mover
 `[[p+0xf0]+0xf8]`: `+0x154 &= ~1`, `+0x77c &= ~0x200`, 0x119e210 (hero mover component 0xc22b320 `+0x77c &=
@@ -204,7 +211,7 @@ OnEnter 0x1399e70. OnExit 0x139a7a0(p, next class, arg), ported as ProcOnExit (l
 (0, 1, 0)) into `+0x104` and 0x3509be0(`+0x5f4`), rider release 0x3533ce0(0x35139d0(mover), 0). Then the
 target's component 0xae9d900 0xba4280(hero id); 0x350cd30(HeroMoverManager): `+0xe20 = 0`, with `+0xe1c`
 0x3509a50(mover, 0); `+0x507`: tracker `+0x13a = 1` (0xf2f430); next HeroStateFall (0xb244ea0): graph
-Restart(0); `[cache+0x60]` vf+0x58 (1, 2) with `+0x517` and (0x27, 2); vf36(p, 1); web line `+0x244`
+Restart(0); `[cache+0x60]` vf+0x58 (1, 2) with `+0x517` and (0x27, 2); vf36(p, 1); the reservation `+0x244`
 0x1465100(1) / 0x1465110(0), `+0x244 = 0`; entity `+0x23c` to 0x2bd7300 on hero component 0xbe27550 `+0x3bc`;
 `[cache+0xa8]` vf+0x58(`+0x4f8`); `[cache+0x2a8]` `+0x88 |= 8`; 0x28ce990(g, 0x4548da6, 0xfe3ea8d6); with a
 next state message 0x7a29b704 (0x2a3eea0, list 0xbb51c20, hero id) with `+0x138` = `+0x100`, flags |= 0x200.

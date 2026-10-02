@@ -247,7 +247,7 @@ struct ZipToPointLaunch {
   float LedgeOffset;         // +0x238 td +0x5c: vf43 moves the ledge point this far along the exit direction
   uint32_t CustomActor;      // +0x23c CustomPointLaunch actor id (0xf981d0 of component 0xb1f88f0)
   int32_t Bone;              // +0x240 td +0x44: >= 0 locator index on component 0xc24ffc0
-  uint32_t HeroComp1c;       // +0x244 hero component 0xb262970 +0x1c
+  uint32_t HeroComp1c;       // +0x244 hero component 0xb262970 (ManualSpaceReservation) +0x1c
   MotionWarp Warp;           // +0x248
   uint32_t Substate;         // +0x2e8 1, 2: flight rate from distance (StartFlying)
   uint8_t pad2ec[0x2f8 - 0x2ec];
@@ -319,9 +319,10 @@ struct ZipToPointLaunch {
   uint8_t FaceTargetForward;  // +0x510 flight facing from target row 2; also folds the blend yaw
   uint8_t F511;
   uint8_t RootBackward;      // +0x512 FollowRoot in PhaseApproach2: back along the target forward
-  uint8_t F513, F514, F515, F516;  // +0x513..+0x516
-  uint8_t F517;                    // +0x517 OnExit also releases hero signal 1
-  uint8_t pad518[0x520 - 0x518];
+  uint8_t F513, F514, F515;  // +0x513..+0x515
+  uint8_t WebLinesOn;        // +0x516 1 at vf10 0x1399c10; 0 when the clip has the range but not the event
+  uint8_t F517;              // +0x517 OnExit also releases hero signal 1
+  uint32_t Lines[2];         // +0x518 web line handles of WebLines, 0 at vf10
   // Clip events (vf29 0x139b950, 0x139ed80).
   float EventTime;           // +0x520 event 0xc2b52c3b time (0.1)
   uint32_t EventClip;        // +0x524 instance id of the clip with that event
@@ -346,8 +347,9 @@ static_assert(offsetof(ZipToPointLaunch, TargetWorld) == 0x104 && offsetof(ZipTo
               offsetof(ZipToPointLaunch, TargetLocal) == 0x1b4 && offsetof(ZipToPointLaunch, HeroComp1c) == 0x244 &&
               offsetof(ZipToPointLaunch, PlantHandle) == 0x300 && offsetof(ZipToPointLaunch, PlantInv) == 0x344 &&
               offsetof(ZipToPointLaunch, PlantedHero) == 0x384 && offsetof(ZipToPointLaunch, F4e4) == 0x4e4 &&
-              offsetof(ZipToPointLaunch, F4d4) == 0x4d4 && offsetof(ZipToPointLaunch, F516) == 0x516 &&
-              offsetof(ZipToPointLaunch, EventTime) == 0x520 && offsetof(ZipToPointLaunch, EventData) == 0x534 &&
+              offsetof(ZipToPointLaunch, F4d4) == 0x4d4 && offsetof(ZipToPointLaunch, WebLinesOn) == 0x516 &&
+              offsetof(ZipToPointLaunch, Lines) == 0x518 && offsetof(ZipToPointLaunch, EventTime) == 0x520 &&
+              offsetof(ZipToPointLaunch, EventData) == 0x534 &&
               offsetof(ZipToPointLaunch, LedgeFacing) == 0x43c);
 static_assert(offsetof(ZipToPointLaunch, EntryVel) == 0x404 && offsetof(ZipToPointLaunch, Intercept) == 0x434 &&
               offsetof(ZipToPointLaunch, LocalOffset) == 0x448 && offsetof(ZipToPointLaunch, Phase) == 0x480 &&
@@ -441,10 +443,30 @@ struct ProcEngine : QueryEngine {
   // Coll_IssueSweep 0x2c00900(0x9f57530, &h, q, &from, &to, radius, 2, "IssueAirSlingValidation") over the query
   // 0x2bcdee0(q, 5), 0x2bd6cd0(q, 0), 0x2bd6bc0(q, hero), q +0x14 bit 0 cleared; returns h.
   virtual uint32_t SlingSweep(const Vec3& from, const Vec3& to, float radius) = 0;
-  // vf36 0x139cf50(p, 0): with +0x516, the phase sounds of [cache+0x2e8] (+0x518 / +0x51c, timers +0x520 /
-  // +0x528 in phases +0x524 / +0x52c) and the web line handle +0x244. Not ported.
-  virtual void PhaseSounds() = 0;
+  virtual void WebLines() = 0;  // vf36 0x139cf50(p, 0)
 };
+
+// Engine side of WebLines. The rope calls go to the hero rope manager [cache+0x2e8] (msm2/webline.h).
+struct WebLineEngine {
+  virtual float TimeInPhase() = 0;  // 0x3673d20(p, 0)
+  // 0x29bd7b0(+0x244), the hero's ManualSpaceReservation 0xb262970; when it resolves 0x14650b0(r, &p) and
+  // 0x14650e0(r, 1.0).
+  virtual void ReserveSpace(uint32_t handle, const Vec3& p) = 0;
+  virtual bool Ropes() = 0;  // [cache+0x2e8] is not null
+  // 0x3093c20(0x9f0c528, ref): the record's object +0x30 when the record has type 4 and the object's vf+8 is
+  // [0x9c3fef8]+8 or its vf+0x40 passes; 0 otherwise.
+  virtual uint64_t RopeAsset(uint64_t ref) = 0;
+  virtual void Acquire(uint32_t* handle, int32_t kind, int32_t slot, uint64_t cfg) = 0;  // 0xaac7a0(m, .., 0, 0)
+  virtual void SetFarEntity(uint32_t handle, uint32_t entity, const Vec3& p) = 0;  // 0xab5290(m, .., local 0)
+  virtual void ReleaseHandle(uint32_t* handle) = 0;  // 0xab25e0(m, handle, 0, 0)
+  virtual void ReleaseDelayed() = 0;  // 0x10ebec0(m): ReleaseHandle on m.delayed[0..1], both 0, delay_timer -1
+};
+// vf36 0x139cf50(p, stop), with WebLinesOn. After EventTime in phase EventClip, with ropes: when Lines[0] is 0,
+// Acquire kind 3 with the rope asset EventData (when negative, else cfg 0) into Lines[0] slot 1 (EventMode 0, 1,
+// 3), then into the next free of Lines slot 0 (EventMode 2, 3); then each live line's far end goes on TargetHandle
+// at Target row 3 (vf37 +0x100, vf38 Target, vf39 joint 0). With stop or after RangeTime in phase RangeClip: with
+// ropes ReleaseDelayed when Lines[0] is 0, else ReleaseHandle on both; EventTime and RangeTime = 1e30.
+void WebLines(ZipToPointLaunch& p, bool stop, WebLineEngine& e);
 
 // vf33 0x139c5c0: clip play rate of the current phase, through SetRate(rate, 0).
 void PlayRate(ZipToPointLaunch& p, anim::AnimGraph& g, ProcEngine& e);
@@ -543,8 +565,8 @@ struct ProcExitEngine {
   virtual void TrackerExit() = 0;       // 0xf2f430([cache+0x250]): +0x13a = 1
   virtual void GraphRestart() = 0;      // 0x28cb150([cache+0x50], 0)
   virtual void Signal(uint32_t id) = 0;  // [cache+0x60] vf+0x58(id, 2)
-  virtual void PhaseSounds(bool stop) = 0;  // vf36 0x139cf50
-  virtual bool WebLineRelease() = 0;    // 0x29bd7b0(+0x244) resolves: 0x1465100(h, 1), 0x1465110(h, 0); true then
+  virtual void WebLines(bool stop) = 0;  // vf36 0x139cf50
+  virtual bool ReservationRelease() = 0;  // 0x29bd7b0(+0x244) resolves: 0x1465100(h, 1), 0x1465110(h, 0), true
   virtual void CustomActorExit() = 0;   // +0x23c (0x28a8970): 0x2bd7300(hero component 0xbe27550 +0x3bc, entity)
   virtual void ObjClear(uint32_t flags) = 0;  // [cache+0xa8] vf+0x58(flags)
   virtual void Flag2a8() = 0;           // [cache+0x2a8] +0x88 |= 8
@@ -556,7 +578,7 @@ enum class ExitTo { None, Fall, Other };  // OnExit's next state: none, HeroStat
 // vf13 OnExit 0x139a7a0(p, next, arg). With a mover: +0x154 bit 0 and +0x77c bit 0x200 cleared, MoverFlagsClear,
 // F50f: +0x154 |= 0x40000, F500: MoverTimeScales, +0x104 = up (vf40; the base 0x139d2a0 gives (0, 1, 0)),
 // MoverUp, RiderRelease. Then TargetExit, MoverManagerExit, F507: TrackerExit, into a fall GraphRestart, F517:
-// Signal(1), Signal(0x27), PhaseSounds(stop), WebLineRelease (HeroComp1c = 0 when it resolved), CustomActorExit,
+// Signal(1), Signal(0x27), WebLines(stop), ReservationRelease (HeroComp1c = 0 when it resolved), CustomActorExit,
 // ObjClear(ObjFlags), Flag2a8, direction tag 0x4548da6 = any, and with a next state ExitMessage(TargetHandle).
 void ProcOnExit(ZipToPointLaunch& p, ExitTo next, const Vec3& up, ProcExitEngine& e);
 
