@@ -301,3 +301,15 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   4104, 4410 faulted at 0xa0144000. lift_ai.sh now uses --rdata-global (engine-ambient's option): --lifted 3/0.
   4410's fault: --touched recorded only pages first read by image code, and the original copies through
   ucrtbase's memcpy (0x100f680). It records every page now: engine memory 7/0 on all 3 ped calls.
+- 17:30 traffic_16-18 (gta5b): traffic_16's ped_ai hook 0xd67610 had no call in 10 min (deleted). Ambient ped AI is
+  0x1b64bf0(ped, dl, dt). traffic_17 clears 150 m of cars at legion before each held pass and holds veh_create
+  0xed0680 per pass. The held population calls now create cars (ed0680 in the trace; the translation first stopped
+  at the untraced 0xe124ae, then at the comparator 0x1d41ac0). veh_create faulted at 0xed0bbc: its fifth argument
+  (a matrix, [rsp+0x28]) was 0 on the zeroed replay stack. The replay copies the recorded stack's argument slots to
+  its entry rsp; a raw copy left a live image pointer (rva 0x4357cb0, fault at 0xc44173), so they are rebased.
+  veh_create 3/3 run, --twice 3/0, --lifted 3/0 (an --entry of the f03890 lift). traffic_17's ped_ai held calls
+  all had dl = 0: 0xd66030 returns before the task tree (577 instructions). The time slice returns `mov al, 1`
+  over a shifted field (rdx 0x800001), so the hook's expressions got byte registers and numbers and ped_ai
+  records `when dl == 1`. traffic_18: 5505 instructions per held call; original vs recording 6/0, --twice 3/0,
+  --lifted 3/0. tse_traffic_host_replay compares heap post dumps the capture holds (input: the memory before the
+  call), ped_ai engine memory 2/0 x3; veh_population 12/0 x3, ped_population 7/0 x3 on traffic_17.
