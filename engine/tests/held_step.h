@@ -143,8 +143,8 @@ inline bool fetchPage(uint64_t live, uint8_t* to) {
         f = std::fopen(replies.c_str(), "r");
         std::fseek(f, st.st_size, SEEK_SET);
         bool done = false;
-        while (std::fgets(line, sizeof line, f))
-            if (!std::strncmp(line, rid, std::strlen(rid))) done = true;
+        while (!done && std::fgets(line, sizeof line, f))
+            done = !std::strncmp(line, rid, std::strlen(rid)) && std::strchr(line, '\n');
         std::fclose(f);
         if (done) break;
     }
