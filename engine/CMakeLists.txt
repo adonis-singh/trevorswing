@@ -194,8 +194,13 @@ target_include_directories(tse_traversal PUBLIC src/traversal ${TSE_MSM2HOST} ${
                                                 ${CMAKE_CURRENT_SOURCE_DIR}/../port)
 target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)
 
+# GTA's own boot steps translated (src/boot/boot.h): static initializers, files, game config, CPhysics init.
+add_library(tse_boot STATIC src/boot/boot.cpp)
+target_include_directories(tse_boot PUBLIC src/boot)
+target_link_libraries(tse_boot PUBLIC tse_core tse_winemath)
+target_compile_options(tse_boot PRIVATE -g)
 add_executable(tse_game src/game/main.cpp src/game/game.cpp src/game/ped.cpp)
-target_link_libraries(tse_game tse_traversal tse_render tse_ambient tse_ambient_audio)
+target_link_libraries(tse_game tse_traversal tse_render tse_ambient tse_ambient_audio tse_boot)
 
 # The player's gamepad (SDL3) as the traversal's pad.
 find_package(SDL3 REQUIRED CONFIG)

@@ -57,6 +57,11 @@ GtaImageRange mapGtaImage(const std::string& gtaDir) {
     void* m = mmap(reinterpret_cast<void*>(lo), hi - lo, PROT_READ | PROT_WRITE,
                    MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (m != reinterpret_cast<void*>(lo)) fatal("cannot map the GTA image range");
+    // the header page: GTA's static initializer 0x1020 finds .rdata through GetModuleHandleA(NULL)'s section table
+    void* h = mmap(reinterpret_cast<void*>(kGtaImageBase), 0x1000, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (h != reinterpret_cast<void*>(kGtaImageBase)) fatal("cannot map the GTA header page");
+    std::memcpy(h, head.data(), head.size());
     for (const Section& s : secs) {
         if (s.va < rdata.va || s.va > idata.va) continue;
         if (s.flags & 0x20000000) fatal(path + ": code section inside the data range");

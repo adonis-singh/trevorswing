@@ -15,6 +15,7 @@ using SharpDX;
 //        tsimport --paths <gta_dir> <out_dir>                  (writes paths.tsc only)
 //        tsimport --heightmap <gta_dir> <out_dir>              (writes heightmap.tsc only)
 //        tsimport --fx-textures <gta_dir> <out_dir>            (writes fxtextures.tsc only)
+//        tsimport --files <gta_dir> <out_dir>                  (writes files/ only: what GTA's boot reads, Files.cs)
 static class Program
 {
     public static GameFileCache Gfc;
@@ -245,6 +246,12 @@ static class Program
             Log("cloud hats written");
             return 0;
         }
+        if (args[0] == "--files")
+        {
+            Init(args[1]);
+            FilesImport.Run(args[2]);
+            return 0;
+        }
         if (args[0] == "--sky")
         {
             Init(args[1]);
@@ -286,6 +293,8 @@ static class Program
 
         new FxTextureImport(Path.Combine(outDir, "fxtextures.tsc")).Run();
         Log("fx textures written");
+
+        FilesImport.Run(outDir);
 
         Rep.Set("region_xy", new[] { region.X0, region.X1, region.Y0, region.Y1 });
         Rep.Set("entity_margin", Region.Margin);

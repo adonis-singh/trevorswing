@@ -4,7 +4,8 @@
   python3 engine/tools/lift.py <rva> <c++ name> <signature> [--call RVA=STMT ...] [--icall SLOT_RVA=STMT ...]
       [--global RVA=EXPR ...] [--site CALL_OR_JMP_INSN_RVA=STMT|@RVA,... ...] [--follow] [--check] [--open-sites] [--gs EXPR]
       [--stack BYTES | --rsp-arg] [--probe FUNC_RVA ...] [--executed FILE ...] [--qsort CMP_RVA ...]
-      [--entry RVA=NAME=SIGNATURE ...] [--vtables-global] [--rdata-global] [--export RVA ...] [--extern RVA ...] > out.inc
+      [--entry RVA=NAME=SIGNATURE ...] [--vtables-global] [--rdata-global] [--taken RVA ...] [--export RVA ...]
+      [--root RVA ...] [--call-entry NAME] [--extern RVA ...] > out.inc
 
 Every instruction reachable from the entry through jumps (so chunks the obfuscation scattered and chained with jmp,
 and its fake return / fake jump patterns, see function_insns) becomes one statement over a register file
@@ -17,8 +18,9 @@ statement, or with --follow the lifted callee on the shared register file; calls
 statement or, as @RVA,RVA,..., to whichever of those lifted functions its target is at run time (liftCode of the
 loaded code pointer; any other target is fatal). Anything else (unmapped indirect calls, jump tables, unsupported
 instructions) aborts; --check lists every function of the tree that does not translate. --open-sites turns every
-unmapped indirect call, and every indirect jump that is not a jump table (a virtual tail call), into liftBadTarget,
-which names its run-time target and aborts: a replay then lists the targets to lift one at a time.
+unmapped indirect call, and every indirect jump that is not a jump table (a virtual tail call), into liftDispatch:
+the lifted function of the tree its run-time target is, or liftBadTarget, which names the target and aborts (a replay
+then lists the targets to add to the tree, e.g. with --site INSN=@RVA).
 
 --gs EXPR: gs-relative operands (TEB fields, e.g. the TLS array at gs:[0x58]) address EXPR + displacement.
 --stack: size of the translation's private stack (default 0x2000; entry rsp 0x1000 below its top, the top 0x1000
@@ -31,6 +33,10 @@ followed. For trees too large to translate whole: the translation covers the rec
 Repeated, the union of the files.
 --export RVA: the function at RVA is lifted (a root of the tree like an entry) and is also extern "C"
 lift_<rva>(LiftCpu&), for other translations' --extern.
+--root RVA: the function at RVA is lifted (a root of the tree) without an entry, for --open-sites' liftDispatch (a
+virtual function the tree's code calls through an object it builds).
+--call-entry NAME: an entry NAME(..., uint64_t a_target) that runs the tree's function at the run-time RVA a_target
+(liftDispatch; with --open-sites), e.g. each function of an initializer table.
 --extern RVA: calls to RVA go to lift_<rva> of the translation that exports it (one copy of a function shared by
 several trees), which is not followed into. The exporter's --executed must include the importers' traces. An entry
 that is --extern gets only its C++ entry function, calling lift_<rva>.
@@ -42,6 +48,9 @@ into objects; its first function may be a leaf without .pdata) is the game's add
 --rdata-global: every .rdata address is the game's address G(rva) in the mapped player's exe (tse/gta_image.h), for
 trees whose static initializers store .rdata addresses next to the exe's own. An access to a range written at run time
 (RDATA_RUNTIME) does not translate.
+--taken RVA: a function (a .pdata entry or a leaf outside every .pdata range) whose address the function at RVA
+takes with lea is lifted too, for liftDispatch (a function table RVA fills). liftDispatch runs a --call target's
+statement.
 --qsort CMP_RVA: a comparator the qsort import is passed (r9). Calls through the qsort import become liftQsort (Wine's
 algorithm, runtime.h) comparing with whichever of these lifted functions r9 is (any other is fatal).
 --dispatch TABLE_RVA=COUNT: an interpreter's opcode table (jumps through it with the index fetched as a byte and no
@@ -379,7 +388,10 @@ def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=Fal
     entry or to a cut (--call or --extern) function, which may be a leaf without one (tail calls)."""
 
     def at(a):
-        return next(md.disasm(im.bytes(a, 16), BASE + a))
+        i = next(md.disasm(im.bytes(a, 16), BASE + a), None)
+        if i is None:
+            raise SystemExit(f"undecodable bytes at 0x{a:x}")
+        return i
 
     seen, pseudo, skip, tails, todo = {}, {}, set(), set(), [rva]
     while todo:
@@ -490,6 +502,10 @@ class Lifter:
             target = i.address + i.size + m.disp - BASE
             if target in self.globals:
                 return f"reinterpret_cast<uint64_t>({self.globals[target]})"
+            if (taken and self.entry in self.prog.takens and self.im.section_of(target) == ".text"
+                    and (is_entry(self.im, target) or self.im.func_index(target) is None)
+                    and target not in self.calls and target not in self.prog.externs):
+                self.prog.need(target)
             if self.im.section_of(target) != ".rdata":
                 return f"G({target:#x}ull)"
             if taken and self.prog.vtables_global and self.im.section_of((self.im.u64(target) - BASE) % 2**64) == ".text":
@@ -571,6 +587,9 @@ class Lifter:
     def lift(self):
         targets = set()
         inside = {i.address - BASE for i in self.insns}
+        for i, n in zip(self.insns, self.insns[1:]):
+            if i.mnemonic == "push" and n.mnemonic == "ret" and n.address == i.address + i.size:
+                raise SystemExit(f"push; ret jump at 0x{i.address - BASE:x} (code overwritten in the dump, e.g. 0x149060)")
         for i in self.insns:
             a = i.address - BASE
             if a in self.skip or a in self.tails:
@@ -624,7 +643,10 @@ class Lifter:
         m, ops = i.mnemonic, i.operands
         E = self.emit
         rva = i.address - BASE
-        if m in ("nop",) or m.startswith("nop"):
+        if m == "int" and ops[0].imm == 0x29:  # __fastfail: the process ends
+            E("__builtin_trap();")
+            return
+        if m in ("nop", "pause") or m.startswith("nop"):
             return
         if m in ("int3", "ud2"):
             E("std::abort();")
@@ -705,6 +727,22 @@ class Lifter:
             q, v = 2 * (k.imm & 1), self.iread(i, s)
             E(f"{self.xreg(d)} = simd::castsi128_ps(simd::insert_epi32<{q + 1}>(simd::insert_epi32<{q}>("
               f"simd::castps_si128({self.xreg(d)}), static_cast<int>({v} & 0xffffffffull)), static_cast<int>({v} >> 32)));")
+            return
+        if m in ("pslldq", "psrldq"):
+            d, k = ops
+            fn = "simd::slli_si128" if m == "pslldq" else "simd::srli_si128"
+            E(f"{self.xreg(d)} = simd::castsi128_ps({fn}<{min(k.imm, 16)}>(simd::castps_si128({self.xreg(d)})));")
+            return
+        if m == "pclmulqdq":
+            d, s_, k = ops
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::clmulepi64_si128<{k.imm & 0x11}>(simd::castps_si128({self.xreg(d)}), "
+              f"simd::castps_si128({self.xsrc128(i, s_)})));")
+            return
+        if m == "pextrq":
+            d, s, k = ops
+            q, v = 2 * (k.imm & 1), f"simd::castps_si128({self.xreg(s)})"
+            E(self.iwrite(i, d, f"(static_cast<uint64_t>(static_cast<uint32_t>(simd::extract_epi32<{q + 1}>({v}))) << 32 | "
+                                f"static_cast<uint32_t>(simd::extract_epi32<{q}>({v})))"))
             return
         if m in ("pextrb", "pextrw", "pextrd"):
             d, s, k = ops
@@ -792,7 +830,8 @@ class Lifter:
                 "pminuw": "simd::min_epu16", "pmaxuw": "simd::max_epu16", "pcmpeqq": "simd::cmpeq_epi64",
                 "packssdw": "simd::packs_epi32", "packsswb": "simd::packs_epi16", "packuswb": "simd::packus_epi16",
                 "packusdw": "simd::packus_epi32", "pcmpeqb": "simd::cmpeq_epi8", "pcmpgtb": "simd::cmpgt_epi8",
-                "pshufb": "simd::shuffle_epi8", "pmaddwd": "simd::madd_epi16", "psadbw": "simd::sad_epu8"}
+                "pshufb": "simd::shuffle_epi8", "pmaddwd": "simd::madd_epi16", "psadbw": "simd::sad_epu8",
+                "aesenc": "simd::aesenc_si128", "aesenclast": "simd::aesenclast_si128"}
         if m in pint:
             d, s_ = ops
             fn = pint[m]
@@ -910,6 +949,12 @@ class Lifter:
             v = (f"simd::castps_si128({self.xreg(s)})" if s.type == x86.X86_OP_REG else
                  f"simd::loadl_epi64(reinterpret_cast<const void*>(P({self.addr(i, s)}, 8)))")
             E(f"{self.xreg(d)} = simd::castsi128_ps(simd::unpacklo_epi32({v}, simd::setzero_si128()));")
+            return
+        if m == "pmovzxbq":
+            d, s = ops
+            v = (f"simd::castps_si128({self.xreg(s)})" if s.type == x86.X86_OP_REG else
+                 f"simd::cvtsi32_si128(static_cast<int32_t>(rd<uint16_t>({self.addr(i, s)})))")
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::cvtepu8_epi64({v}));")
             return
         if m == "pmovzxbd":
             d, s = ops
@@ -1189,6 +1234,16 @@ class Lifter:
             elif len(ops) == 3:
                 d, s, k = ops
                 a, b = self.iread(i, s), f"static_cast<uint64_t>(static_cast<int64_t>({k.imm}))"
+            elif ops[0].size == 8:
+                E(f"{{ __int128 p = static_cast<__int128>(static_cast<int64_t>(g[0])) * "
+                  f"static_cast<int64_t>({self.iread(i, ops[0])}); g[0] = static_cast<uint64_t>(p); "
+                  "g[2] = static_cast<uint64_t>(p >> 64); cf = of = p != static_cast<int64_t>(g[0]); }")
+                return
+            elif ops[0].size == 4:
+                E(f"{{ int64_t p = static_cast<int64_t>(static_cast<int32_t>(g[0])) * "
+                  f"static_cast<int32_t>({self.iread(i, ops[0])}); g[0] = static_cast<uint64_t>(p) & 0xffffffffull; "
+                  "g[2] = static_cast<uint64_t>(p) >> 32; cf = of = p != static_cast<int32_t>(p); }")
+                return
             else:
                 (s,) = ops
                 bits = s.size * 8
@@ -1276,7 +1331,8 @@ class Lifter:
             if rva in self.tails and ops[0].type != x86.X86_OP_IMM:
                 target = (f"rd<uint64_t>({self.addr(i, ops[0])})" if ops[0].type == x86.X86_OP_MEM
                           else self.iread(i, ops[0]))
-                E(f"liftBadTarget({rva:#x}, liftCode({target}));")
+                E(f"liftDispatch(c, {rva:#x}, liftCode({target})); goto Lret;" if self.prog.open_sites
+                  else f"liftBadTarget({rva:#x}, liftCode({target}));")
                 return
             if rva in self.tails:
                 E(self.callee(ops[0].imm - BASE, rva, tail=True))
@@ -1311,7 +1367,8 @@ class Lifter:
             if self.prog.open_sites:
                 target = (f"rd<uint64_t>({self.addr(i, op)})" if op.type == x86.X86_OP_MEM
                           else self.iread(i, op))
-                E(f"liftBadTarget({rva:#x}, liftCode({target}));")
+                E(f"{{ uint64_t t = liftCode({target}); g[4] -= 8; "
+                  f"wr<uint64_t>(g[4], G({i.address + i.size - BASE:#x}ull)); liftDispatch(c, {rva:#x}, t); g[4] += 8; }}")
                 return
             raise SystemExit(f"indirect call at 0x{rva:x} has no --site statement")
         if m == "ret":
@@ -1448,7 +1505,7 @@ def main():
             prog.executed = (prog.executed or set()) | {int(x, 16) for x in open(args[k + 1]).read().split()}
             k += 2
             continue
-        if flag in ("--export", "--extern"):
+        if flag in ("--export", "--extern", "--root", "--taken"):
             getattr(prog, flag[2:] + "s").add(int(args[k + 1], 16))
             k += 2
             continue
@@ -1474,6 +1531,10 @@ def main():
             stack = int(args[k + 1], 0)
             k += 2
             continue
+        if flag == "--call-entry":
+            prog.call_entry = args[k + 1]
+            k += 2
+            continue
         if flag == "--rsp-arg":
             rsp_arg = True
             k += 1
@@ -1486,7 +1547,7 @@ def main():
         mapping[address] = stmt
         k += 2
     entries = [(rva, name, sig)] + entries
-    for e in [e for e, _, _ in entries] + sorted(prog.exports):
+    for e in [e for e, _, _ in entries] + sorted(prog.exports | prog.roots):
         if e not in prog.externs:
             prog.need(e)
     bodies = prog.lift_all()
@@ -1505,6 +1566,8 @@ def main():
         print(f"alignas(16) static const uint8_t {cname}[{size}] = {{{', '.join(f'0x{b:02x}' for b in data)}}};")
     for f in bodies:
         print(f"static void f{f:x}(Cpu& c);")
+    if prog.open_sites:
+        print("static void liftDispatch(Cpu& c, uint64_t site, uint64_t target);")
     for f, body in bodies.items():
         print(f"static void f{f:x}(Cpu& c) {{")
         print("    simd::f32x4* x = c.x;")
@@ -1517,10 +1580,29 @@ def main():
         print("Lret:")
         print("    (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;")
         print("}")
+    if prog.open_sites:
+        print("static void liftDispatch(Cpu& c, uint64_t site, uint64_t target) {")
+        print("    simd::f32x4* x = c.x;")
+        print("    uint64_t* g = c.g;")
+        print("    (void)x;")
+        print("    switch (target) {")
+        for f in bodies:
+            if f not in prog.calls:
+                print(f"    case {f:#x}: f{f:x}(c); return;")
+        # g[4] in a --call statement is the rsp at the call; here it points at the pushed return address
+        for f, stmt in sorted(prog.calls.items()):
+            print(f"    case {f:#x}: g[4] += 8; {stmt} g[4] -= 8; return;")
+        print("    default: liftBadTarget(site, target);")
+        print("    }")
+        print("}")
     for f in sorted(prog.exports):
         print(f'extern "C" void lift_{f:x}(Cpu& c) {{ f{f:x}(c); }}')
     for e in entries:
         emit_entry(prog, *e, stack, rsp_arg)
+    if prog.call_entry:
+        if not prog.open_sites:
+            raise SystemExit("--call-entry needs --open-sites")
+        emit_entry(prog, None, prog.call_entry, "->void", stack, rsp_arg)
     print(f"}}  // namespace f{rva:x}")
 
 
@@ -1544,6 +1626,8 @@ def emit_entry(prog, rva, name, sig, stack, rsp_arg):
     rty = {"al": "uint8_t", "eax": "uint32_t", "rax": "uint64_t", "xmm0": "float", "void": "void"}[ret]
     rexpr = {"al": "static_cast<uint8_t>(g[0])", "eax": "static_cast<uint32_t>(g[0])", "rax": "g[0]",
              "xmm0": "lane0(x[0])", "void": ""}[ret]
+    if rva is None:
+        plist.append("uint64_t a_target")
     print(f"{rty} {name}({', '.join((['uint64_t a_rsp'] if rsp_arg else []) + plist)}) {{")
     print("    Cpu c{};")
     print("    simd::f32x4* x = c.x;")
@@ -1562,7 +1646,10 @@ def emit_entry(prog, rva, name, sig, stack, rsp_arg):
         print(f"    g[4] = reinterpret_cast<uint64_t>(stack) + {stack - 0x1000:#x} + 8;  // entry rsp: return address slot")
     for s in init:
         print("    " + s)
-    print(f"    lift_{rva:x}(c);" if rva in prog.externs else f"    f{rva:x}(c);")
+    if rva is None:
+        print("    liftDispatch(c, 0, a_target);")
+    else:
+        print(f"    lift_{rva:x}(c);" if rva in prog.externs else f"    f{rva:x}(c);")
     print("    (void)x;")
     if ret != "void":
         print(f"    return {rexpr};")
@@ -1584,11 +1671,14 @@ class Program:
         self.qsort_cmps = []  # --qsort: comparator rvas
         self.dispatch = {}  # --dispatch: opcode table rva -> number of opcodes
         self.exports, self.externs = set(), set()  # --export / --extern: function rvas
+        self.roots = set()  # --root: function rvas lifted into the tree for liftDispatch
+        self.call_entry = None  # --call-entry: name of the entry that runs the tree function at a run-time rva
         self.executed = None  # --executed: instruction rvas seen executing
         self.todo, self.order = [], []
         self.open_sites = False  # --open-sites: unmapped indirect calls become liftBadTarget (fatal at run time)
         self.vtables_global = False  # --vtables-global: lea of a .rdata vtable is the game's address G(rva)
         self.rdata_global = False  # --rdata-global: every .rdata address is the game's address G(rva)
+        self.takens = set()  # --taken: function rvas whose lea of a function's address lifts that function too
         self.check = False  # --check: report every function that does not translate, then fail
         self.caller, self.current = {}, None
 

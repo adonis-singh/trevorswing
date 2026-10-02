@@ -7,8 +7,9 @@
 
 alignas(16) inline uint8_t gTeb[0x60];
 alignas(16) inline uint64_t gTlsSlots[1024];
-// The translations' own TLS block, for those that run without a captured one (src/ambient/lift_host.inc).
-alignas(16) inline uint8_t gTlsBlock[0x1000];
+// The translations' own TLS block, for those that run without a captured one (src/ambient/lift_host.inc); GTA's
+// .tls template (0x5083000) is 0x15ce8 bytes.
+alignas(16) inline uint8_t gTlsBlock[0x16000];
 
 inline void useTls(uint64_t block) {
     uint64_t slots = reinterpret_cast<uint64_t>(gTlsSlots);

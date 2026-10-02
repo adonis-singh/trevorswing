@@ -1,0 +1,100 @@
+# GTA's boot: static initializers, files, game config, CPhysics init (GTA5_Enhanced 1.0.1158.13)
+
+What `tse_game` runs of GTA's own startup, translated (`engine/src/boot`, `engine/tools/boot/lift_boot.sh`), and
+what it has to know of the rest. GTA's startup is linear code: 0x23f0 calls 0x509bf0, which sets up the file
+system (0x4f72f0), the game config, then the game skeleton's registered systems (registered from protected code;
+CPhysics is 0x10478d0, whose mode 1 calls 0x10460e0).
+
+## Static initializers
+
+The CRT runs the 1176 functions of the initializer table 0x28386f0..0x283ac20 (`.rdata`, one duplicate) before
+WinMain. The compiler merges the statics of a group of translation units into one function, which constructs them
+and registers their destructors with atexit 0x241a7cc. `tse_game` maps only the image's static data, so a static
+object exists only once its initializer has run. Slots 0-1 are null and slot 2 (0x2478f6c) is the CRT's own
+pre-C++ setup; GTA's initializers start at slot 3. The engine runs them in table order from slot 3 through 0x5198f0
+(the 1022nd: the relative devices, vtable 0x2489490, among them 0x3dd4318), the last one the boot below needs.
+Earlier ones set up what later code calls through: 0x12be8a0 (the 4th) fills the allocator table 0x41518b0 that
+0x118340 (the local file device, vtable 0x24892c0) and the device code allocate through. 0x1000 (the 1st) stores
+the `.rdata` range (0x2e1bfe0/0x2e1bfe8) it finds in the section table of GetModuleHandleA(NULL), so the image's
+header page is mapped too. A crypto library under 0xfbf60 uses `aesenc`, `pclmulqdq` and `pmovzxbq` (tse/simd.h).
+The prefix translates to about 2040 functions.
+
+0x5198f0 also asks (0x1ed16f0, 0x242e92c, 0x242e950) whether an optional input library is installed, from the
+registry and its version resource (at least 8.58.102). The host answers not installed, as it is under Wine.
+
+## Files
+
+0x4f72f0 mounts `common:/` from `common.rpf` (fiPackfile 0x3dd4ad0: init 0x10f210, mount 0x10f610) and, when the
+packfile name [0x3dd6320] is not set, as the relative device 0x3dd4318 on the loose directory `common/`
+(init 0x109b20(device, path, read-only, base device, 0), mount-as 0x109d80). The engine takes the loose path: the
+importer (`engine/importer/Files.cs`) writes the files GTA's boot reads, as the packfile device delivers them
+(decrypted, decompressed, `update.rpf` over `common.rpf`), under `data/engine/cache/files/common/`, and the host's
+Win32 file calls (CreateFileW, ReadFile, SetFilePointerEx, GetFileSizeEx, GetFileAttributes(Ex)W) read that
+directory as GTA's working directory. Writes, deletes and directory listings trap.
+
+## Game config
+
+0x509bf0 allocates the config (0x20 bytes, constructor 0x155e10, vtable 0x25ef878), stores it at [0x2e96fb0] and
+loads `common:/data/gameconfig.xml` with 0x1554d0: rage's parser 0xac6ff0 reads `fwAllConfigs` (structure
+0x2e96f20), each `ConfigArray` item whose build and platform match (0x1556e0; platform type [0x2e1db60] from
+0x241acd8, 1 = Windows desktop) is merged into the base config, and every `PoolSizes` entry is inserted by name hash
+(atStringHash 0x11a530) into the pool size map at config +8 with 0x155400.
+
+The pool size map is an atMap<u32, u32>: buckets +8, u16 slot count +0x10 (191), u16 used count +0x12; bucket
+`hash % slots`, entries {u32 hash, u32 size, next}. The live map has 146 entries; 145 are gameconfig.xml's base
+item (`Build` Any) and its x64 item, in file order, and the 146th (0x9f0123e3, size -1) is inserted by code
+(0x93f980 through 0x155390, which sets an entry to -1).
+
+The lookup 0x149060(config, hash, default) is damaged in the dump: its first 28 bytes were overwritten by two
+`movabs rax, X; push rax; ret` jumps out of the image (the only ones in `.text`), and the on-disk `.text` is
+encrypted. Its tail and 0x155390, which looks up the same map, give it whole: absent or -1 gives the default,
+otherwise the size, raised to the default while [0x2e96fa8] is set. The engine runs it as a host function, and
+lift.py refuses `push; ret`.
+
+## CPhysics init 0x10460e0, in order
+
+The physics world GTA's ped, vehicle and ragdoll code runs in: the level `[0x44696b8]` (also `[0x4ef0468]`,
+phLevelNew's active level) and the simulator `[0x44696c0]`. CPhysics init is the only writer of either pointer;
+the shutdown 0x1047580 clears them.
+
+1. Sizes: `iVar2` = [ped pool +0x18] (the ped pool pointer 0x434a928, created by 0xd4e7a0 from 0xd4ef80, is stored
+   xor-rotated with 0x434a930, valid when 0x434a920 & 1), `iVar3` = [[0x435f240] +0x10] (the vehicle pool manager,
+   0xecf8e0 from 0xed0620); their sum n is the object budget. Thread-safe statics: max level objects 0x44697b0 =
+   2n + 0x80, 0x44697b8 = 0xe4, 0x44697c0 = 2 * max, 0x44697c8 = half of it, 0x44697d0 the rest, 0x44697d8 = 4 *
+   that, 0x44697e0 = the three pool sizes (0x10472f0, 0x1047340, 0x1047390) + n + 0xa3, at most 0x7ffe.
+2. Three instance pools: 0x103c920 (default 0x8ba), 0x103ca50 (0x640), 0x103cb80 (size from 0xd4ea00 = [0x434ab4c]).
+   Each asks the pool size map for its hash (0x149060) and stores the pool pointer obfuscated like the ped pool's.
+3. The level: new 0x1d0, constructor 0x1ec61e0 (vtable 0x271a550), extents 0x1ec6c10 (-16000, -16000, -1700) to
+   (16000, 16000, 2700) (centre +0x30, half size +0x40), max objects 0x1ec6c00, +0xc = max level objects, +0x44 =
+   4000, 0x1ec6c60(0x708), 0x1ec6c80(0x108), the broadphase type +0x178 from the string "axisSweep3" compared with
+   "level" (2), "axisSweep1" / "axis1" (1), itself / "axis3" (0), then 0x1ec6c70(4 * max level objects) and the
+   level init 0x1ec6460: object array +0x50 (0x30 per object, state bits 3 = free), +0x58, +0x60 (0xff), +0x68
+   (free list), +0x70 (instance pointers), the octree nodes +0x88 (0x30 each) with their free list +0x170, +0x1a0,
+   +0x1b0 / +0x1b8, the deferred-update bitsets +0x100, +0x140, +0x150, and the broadphase 0x1ec6860 (+0x180).
+4. The simulator: 0x1079700, new 0x968, constructor 0x10786f0 (vtable 0x2658410), 0x10786e0, init 0x1078eb0(sim,
+   level, params): +8 the level, the managed colliders +0x868 (0x270 each, count +0x860), +0x878 / +0x880, the
+   deferred add lists +0x918 / +0x928 / +0x938, pools +0x18 / +0x20 (0xd0) / +0x28 (0x358), the manifold lists
+   +0x40 / +0x48 / +0x50 (0x105d1a0), the contact solver +0x10 (0x1f161b0), +0x30 (0x1066bb0), +0x38 (0x1079600).
+   Then the contact callbacks 0x1079800 / 0x1079820, gravity 9.8 (0x1080f80), the sleep thresholds 0x1081400 /
+   0x1081410 / 0x1081420 from the 30 Hz step, 0x1080fd0(1), 0x1080ff0(0.001), 0x1f16190(2), 0x1f161a0(2).
+5. The material manager `[0x4ef0ab8]` (0x268, constructor 0x1ecdcf0, vtable 0x2656ec0): 0x1045630 counts the
+   lines of `materials.dat` (asset folder "common:/data/materials", 0x1045120) and builds that many materials
+   (0x70 each, +0x240) plus the material names 0x1045230.
+6. Then 0x93a190 (the bounds store 0x3ed8d80, streaming module "BoundsStore"), the shape test scheduler 0x1047480
+   ("ShapeTestAsyncSched": a 0x7850 object at 0x4469998 / 0x4f46398 and its worker thread), the fragment manager
+   (0x3a28 at 0x3d73d60: 0x1004200, `common:/data/fragment.xml` 0x1004520, 0xd396c0), the rope manager
+   (0x44696d8 / 0x44696e0 / 0x44696e8 / 0x44696f0, shader "rope_default"), 0x1002c00 (0x380 at 0x44696c8 with its
+   callbacks), the 0xe0-byte objects at 0x44696f8, breakable glass ("breakableglass", 0x1ef6c10,
+   "glass_breakable_crack"), and the job counts: 0x4ef09b8 = 0x141bc0 (the worker count), the five others the
+   same or half, their inline flags 1.
+
+The level's add-object 0x1ec7110(level, inst, state, ...) is reached from the simulator's add-fixed 0x107f1b0
+(state 2; with 0x4469f33 set it also queues the instance at simulator +0x918 / +0x928).
+
+## In the engine
+
+One translated tree (lift.py `--open-sites --rdata-global`): the initializers (each a `--root`, run through
+`liftedCall`), the device functions (both vtables, as roots for lift.py's run-time dispatch), the mount, the config, CPhysics init and the add-fixed. The host gives heap blocks, handles, files and
+the CRT string and Win32 calls. On one thread the job counts are 0, so every simulator job runs inline. Not yet:
+the ped and vehicle pools (CPhysics init reads their sizes), materials.dat and fragment.xml in the exported files,
+shaders, the created threads, and GTA's heap (blocks come from the host).
