@@ -131,6 +131,52 @@ def is_entry(im, rva):
     return i is not None and int(im.pdata[i, 0]) == rva
 
 
+def image_relative_table(im, seen, jmp, add, before):
+    """Spider-Man2.exe's switch 'cmp I32, N; ja D; ...; mov R32, dword ptr [B + I*4 + tb]; add R, B; jmp R' with B
+    the image base (every 'lea B, [rip+d]' of the function points at the base; the entries are RVAs). Returns
+    jump_table's tuple, or None for another shape."""
+    a = jmp.address - BASE
+    jr = jmp.operands[0].reg
+    if not (add.mnemonic == "add" and add.operands[0].type == x86.X86_OP_REG and add.operands[0].reg == jr
+            and add.operands[1].type == x86.X86_OP_REG):
+        return None
+    mov = before(add)
+    if not (mov.mnemonic == "mov" and mov.operands[1].type == x86.X86_OP_MEM and mov.operands[0].size == 4):
+        return None
+    mm = mov.operands[1].mem
+    b = add.operands[1].reg
+    if not (mm.base == b and mm.scale == 4 and mm.disp > 0 and GPR[mov.reg_name(mov.operands[0].reg)][0] == GPR[
+            jmp.reg_name(jr)][0]):
+        return None
+    # the base's last lea before the mov, with no other write of it between them
+    leas = sorted((k for k in seen.values() if k.mnemonic == "lea" and k.operands[0].reg == b and k.address < mov.address),
+                  key=lambda k: k.address)
+    if not leas or leas[-1].operands[1].mem.base != x86.X86_REG_RIP or (
+            leas[-1].address + leas[-1].size + leas[-1].operands[1].mem.disp != BASE):
+        raise SystemExit(f"indirect jump at 0x{a:x}: image-relative table base {mov.reg_name(b)} is not the image base")
+    if any(leas[-1].address < k.address < mov.address and k.operands and k.operands[0].type == x86.X86_OP_REG
+           and GPR.get(k.reg_name(k.operands[0].reg), (None,))[0] == GPR[k.reg_name(b)][0]
+           and k.mnemonic not in ("cmp", "test", "push") for k in seen.values()):
+        raise SystemExit(f"indirect jump at 0x{a:x}: the image base register is written after its lea")
+    ja = before(mov)
+    while ja.mnemonic != "ja":
+        ops = ja.operands
+        if ja.mnemonic == "cdqe" and GPR[ja.reg_name(mm.index)][0] == 0:
+            ja = before(ja)
+            continue
+        if not (ja.mnemonic in ("mov", "movzx", "lea", "movsxd") and ops[0].type == x86.X86_OP_REG
+                and GPR[ja.reg_name(ops[0].reg)][0] not in (GPR[ja.reg_name(b)][0], GPR[ja.reg_name(mm.index)][0])
+                or ja.mnemonic == "lea" and ops[0].reg == b):
+            raise SystemExit(f"indirect jump at 0x{a:x} (image-relative table: 0x{ja.address - BASE:x} before it)")
+        ja = before(ja)
+    cmp = before(ja)
+    if not (cmp.mnemonic == "cmp" and cmp.operands[0].type == x86.X86_OP_REG and cmp.operands[1].type == x86.X86_OP_IMM
+            and GPR[cmp.reg_name(cmp.operands[0].reg)][0] == GPR[cmp.reg_name(mm.index)][0]):
+        raise SystemExit(f"indirect jump at 0x{a:x} (image-relative table without cmp I, N; ja)")
+    cases = [(k, struct.unpack("<I", im.bytes(mm.disp + 4 * k, 4))[0]) for k in range(cmp.operands[1].imm + 1)]
+    return mov.address - BASE, mm.index, cases, [add, jmp], []
+
+
 def jump_table(im, seen, jmp, dispatch):
     """MSVC's switch 'cmp I32, N; ja D; lea T, [rip+tb]; movsxd R, dword ptr [T + I*4]; add R, T; jmp R' (the
     already decoded instructions before jmp R), optionally with 'mov reg, imm' that do not write R, stores of other
@@ -152,6 +198,9 @@ def jump_table(im, seen, jmp, dispatch):
     add = before(jmp)
     between = []
     jr = jmp.operands[0].reg
+    image_table = image_relative_table(im, seen, jmp, add, before)
+    if image_table:
+        return image_table
 
     def reads_jr(x):
         names = [x.reg_name(r) for r in (x.operands[1].reg, x.operands[0].mem.base, x.operands[0].mem.index) if r]
@@ -490,6 +539,8 @@ class Lifter:
         for i in self.insns:
             a = i.address - BASE
             if a in self.skip or a in self.tails:
+                continue
+            if self.prog.executed is not None and a not in self.prog.executed:
                 continue
             if a in self.pseudo:
                 if self.pseudo[a][0] == "jmp":

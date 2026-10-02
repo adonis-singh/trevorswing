@@ -16,6 +16,7 @@ import lift  # noqa: E402
 
 lift.BASE = msm2.BASE
 lift.img = msm2.img
+lift.RDATA_RUNTIME = []
 _pe = msm2.pefile.PE(msm2.EXE, fast_load=True)
 _pe.parse_data_directories(directories=[msm2.pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
 lift._imports = {imp.address - _pe.OPTIONAL_HEADER.ImageBase: imp.name.decode()
