@@ -1,7 +1,8 @@
 // Oracle test of the HeroStateAirDodge processor overrides (port/state/air_dodge.cpp: OnEnter, OnExit, vf15, vf30,
 // vf37, vf38, the WebFX event handler) and DodgeTypeOfJump 0xf3c9d0 on random processors, HeroDodgeAir entries,
-// requests and callee answers. The originals run from Spider-Man2.exe with the direction tag 0x119ed90 / 0x119e950,
-// BasisFromDirection, EngineCos, vf30, vf39 0x12de120, 0xf3c9d0 and HeroStateJump's DodgeStart 0x12de090 and DodgeEnd
+// requests, target transforms and callee answers. The originals run from Spider-Man2.exe with the direction tag
+// 0x119ed90 / 0x119e950, the dodge facing 0x12fb650 and 0x12fb230 (0x378800 a stub of the same reads), BasisFromDirection, EngineCos, vf30, vf39
+// 0x12de120, 0xf3c9d0 and HeroStateJump's DodgeStart 0x12de090 and DodgeEnd
 // 0x12de0f0 real; every other callee is a logging stub. The target's DodgeCounterTarget lookup in vf37 finds nothing
 // (the port leaves it out: its result is unused). Compares call logs and the processor bytes after each call.
 // Needs the game files.
@@ -49,7 +50,7 @@ Vec3 unit(Rng& r) {
 }
 
 enum Call : uint32_t {
-  kAnimTime, kAnimDur, kSpeed, kHandleId, kDataOf, kCounter, kEntity, kFaceTarget, kSetTag, kJumpOnEnter, kMacroSet,
+  kAnimTime, kAnimDur, kSpeed, kHandleId, kDataOf, kCounter, kEntity, kSetTag, kJumpOnEnter, kMacroSet,
   kProcFlags, kActorValue, kFxStart, kInvuln, kPin, kCollision, kIgnore, kIsLocal, kLock, kNotify, kTrack, kGroup,
   kGraphTag, kGroupSet, kGroupTransition, kSound, kJumpOnExit, kFxStop, kCollScale, kRelease, kReleaseComp,
   kMacroClear, kUnignore, kChannel, kGroupReset, kGroupLeave, kC228Exit, kJumpVf15, kJumpAction, kDodgeStart,
@@ -66,7 +67,8 @@ struct Ctx {
   bool counterOk, collOk, isLocal, releaseOk, jumpAction;
   uint32_t invHandle, graphTag, stateId, lockedTarget;
   float vyNew, lockTime;
-  Vec3 faceBasis, faceDir;
+  float farPoint;  // 0x378800 without a transform: (.rdata 0x52f5aac) x3
+  int faced = 0;
   const void* procVt[0x40] = {};
   const void* fxVt[0x10] = {};
   const void* macroVt[0x10] = {};
@@ -75,7 +77,7 @@ struct Ctx {
                       lock[8] = {}, track[8] = {}, c300[8] = {}, c110[8] = {}, counterRec[0x90] = {}, invRec[0x20] = {},
                       entObj[0x100] = {}, groupObj[0x10] = {}, comp[8] = {}, inst[8] = {}, coll[8] = {},
                       lockRec[0x20] = {}, actorHolder[8] = {};
-  alignas(16) Mat4 xf;
+  alignas(16) Mat4 xf, targetXf;
   alignas(16) DodgeAirEntry entry;
   const void* jumpActionInfo = nullptr;  // 0x3505f00("HeroStateJumpAction")
   const uint8_t* base = nullptr;
@@ -141,10 +143,13 @@ MSABI void* s_counter(void*, uint32_t target) {
   return c.counterOk ? c.counterRec : nullptr;
 }
 MSABI void* s_entity(const uint32_t* h) { return logEntity(1, *h), entBit() ? c.entObj : nullptr; }
-MSABI void* s_faceTarget(void* a, Vec3*, Vec3* basis, Vec3* dir, void*, const Vec3* req, uint32_t kind, void* ent) {
-  call(1, kFaceTarget), val(1, *req), val(1, kind), val(1, ent);
-  *basis = c.faceBasis, *dir = c.faceDir;
-  return a;
+// 0x378800 without its thread-safe static: [holder] + 0x30, else the far point.
+MSABI const void* s_pos(const uint8_t* holder) {
+  static Vec3 far;
+  const uint8_t* m = get<const uint8_t*>(holder);
+  if (m) return m + 0x30;
+  far = {c.farPoint, c.farPoint, c.farPoint};
+  return &far;
 }
 MSABI void s_setTag(void*, uint32_t var, uint32_t tag) { call(1, kSetTag), val(1, var), val(1, tag); }
 MSABI void s_jumpOnEnter(uint8_t* proc, const void*) { call(1, kJumpOnEnter), put(proc + 0x3dc, c.vyNew); }
@@ -239,9 +244,15 @@ struct Port final : AirDodgeProcEnterCalls, AirDodgeProcExitCalls, AirDodgeVf15C
     return c.counterOk && (get<uint32_t>(c.counterRec + 0x88) >> 3 & 1);
   }
   uint64_t Entity(uint32_t h) override { return logEntity(0, h), entBit() ? (uint64_t)c.entObj : 0; }
-  void FaceTarget(Vec3& basisDir, Vec3& dir, const Vec3& req, uint32_t kind, uint64_t e) override {
-    call(0, kFaceTarget), val(0, req), val(0, kind), val(0, (const void*)e);
-    basisDir = c.faceBasis, dir = c.faceDir;
+  Vec3 Position() override {
+    const Mat4* m = get<const Mat4*>(c.actorHolder);
+    if (!m) return {c.farPoint, c.farPoint, c.farPoint};
+    return {m->r[3].x, m->r[3].y, m->r[3].z};
+  }
+  Vec3 EntityPos(uint64_t e) override {
+    c.faced++;
+    const Mat4* m = get<const Mat4*>(reinterpret_cast<const uint8_t*>(e));
+    return {m->r[3].x, m->r[3].y, m->r[3].z};
   }
   Mat3 ActorRows() override {
     const Mat4* m = get<const Mat4*>(c.actorHolder);
@@ -348,10 +359,12 @@ void randomWorld(Rng& r) {
   c.graphTag = r.chance(80) ? tags[r.next() % 4] : uint32_t(r.next());
   c.vyNew = val(r, -10, 10), c.lockTime = val(r, -1, 2);
   put(c.lockRec + 0x1c, c.lockTime);
-  c.faceBasis = r.chance(90) ? unit(r) : Vec3{val(r, -1, 1), val(r, -1, 1), val(r, -1, 1)};
-  c.faceDir = r.chance(90) ? unit(r) : Vec3{val(r, -1, 1), val(r, -1, 1), val(r, -1, 1)};
   for (uint32_t off = 0; off < sizeof c.entObj; off += 4) put(c.entObj + off, uint32_t(r.next()));
   randomXf(r);
+  c.targetXf = {};
+  c.targetXf.r[3] = {val(r, -100, 100), val(r, -10, 100), val(r, -100, 100), 1.0f};
+  if (r.chance(10)) c.targetXf.r[3].x = c.xf.r[3].x, c.targetXf.r[3].z = c.xf.r[3].z;
+  put64(c.entObj, &c.targetXf);
   put64(c.actorHolder, r.chance(10) ? nullptr : &c.xf);
   put64(c.cache + 0x50, r.chance(85) ? c.g : nullptr);
   put64(c.cache + 0xa8, c.macro);
@@ -408,6 +421,7 @@ int main(int argc, char** argv) {
   ts::Checker k{"state_air_dodge_proc_oracle"};
   Rng r(1);
   c.base = &o.exe.ref<uint8_t>(0);
+  c.farPoint = o.exe.ref<float>(0x52f5aac);
   c.jumpActionInfo = c.base + 0xb2464b0;
 
   auto o_type = o.fn<MSABI uint32_t (*)(uint32_t)>(0xf3c9d0);
@@ -421,7 +435,7 @@ int main(int argc, char** argv) {
       {0x28cc750, (const void*)&s_animTime},    {0x28cc330, (const void*)&s_animDur},
       {0x28ce590, (const void*)&s_speed},       {0x34d2e50, (const void*)&s_handleId},
       {0x10862b0, (const void*)&s_dataOf},      {0x1087740, (const void*)&s_counter},
-      {0x28a8970, (const void*)&s_entity},      {0x12fb650, (const void*)&s_faceTarget},
+      {0x28a8970, (const void*)&s_entity},      {0x378800, (const void*)&s_pos},
       {0x28ce990, (const void*)&s_setTag},      {0x12db620, (const void*)&s_jumpOnEnter},
       {0x119e120, (const void*)&s_procFlags},   {0x3256ed0, (const void*)&s_actorValue},
       {0xbdd8d0, (const void*)&s_invuln},       {0x28d2480, (const void*)&s_handleGet},
@@ -537,9 +551,9 @@ int main(int argc, char** argv) {
     }
   }
   std::fprintf(stderr,
-               "calls: %d face-target, %d tags, %d group transitions, %d rate sets, %d dodge starts, %d chains, "
+               "calls: %d faced targets, %d tags, %d group transitions, %d rate sets, %d dodge starts, %d chains, "
                "%d listens, %d lock sets, %d continues, %d fx fires\n",
-               c.cnt[kFaceTarget], c.cnt[kSetTag], c.cnt[kGroupTransition], c.cnt[kSpeed], c.cnt[kDodgeStart],
+               c.faced, c.cnt[kSetTag], c.cnt[kGroupTransition], c.cnt[kSpeed], c.cnt[kDodgeStart],
                c.cnt[kDodgeChain], c.cnt[kListen], c.cnt[kLockSet], c.cnt[kContinue], c.cnt[kFxFire]);
   return k.report();
 }

@@ -19,4 +19,16 @@ Vec3 DirectionLocal(const Vec3& dir, const Mat3& rows);
 // when backDiagonals), else East (x < 0) or West. North when |x| and |z| are both at most 1e-4.
 uint32_t DirectionTag(const Vec3& local, bool frontDiagonals, bool backDiagonals, float cosLimit);
 
+// 0x12fb650(&out0, &facing, &basis, &dir, actor, &requestDir, kind, target): a dodge's directions toward a target
+// entity, by dodge kind (DodgeTypeOfJump). Snap(v) (0x12fb230) is the row of BasisFromDir(requestDir, +y) closest
+// to v: +-r2 when |r2 . v| > cos 45 deg, else +-r0. Kinds 3, 0xa: facing = dir = -requestDir, basis = forward.
+// Kinds 2, 5, 6, 0xb: facing = basis = Snap of the (x, 0, z) direction to the target (forward when it is 0),
+// dir = requestDir. Others: facing = forward, basis = Snap(forward), dir = requestDir. out0 is basis.
+// forward, position: the actor transform's rows 2 and 3; targetPos: the target's row 3 (0x378800).
+struct DodgeFacing {
+  Vec3 facing, basis, dir;
+};
+DodgeFacing FaceTarget(const Vec3& forward, const Vec3& position, const Vec3& requestDir, uint32_t kind,
+                       const Vec3& targetPos);
+
 }  // namespace msm2::state

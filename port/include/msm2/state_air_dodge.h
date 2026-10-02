@@ -42,9 +42,9 @@ struct AirDodgeEnterCalls {
   virtual void JumpOnEnter() = 0;                        // HeroStateJumpLocal OnEnter 0x12e82d0(this, request)
   virtual const DodgeAirEntry* DataOf(uint32_t type) = 0;  // 0x10862b0([cache+0x168], type)
   virtual uint64_t Entity(uint32_t handle) = 0;          // 0x28a8970(&handle), 0 when gone
-  // 0x12fb650(&out, &facing, &tmp, &dir, actor, &stickDir, DodgeTypeOfJump(type), entity): faces the target.
-  virtual void FaceTarget(Vec3& facing, const Vec3& dir, const Vec3& stickDir, uint32_t kind, uint64_t entity) = 0;
   virtual Vec3 Forward() = 0;                            // actor transform row 2 (default 0xa019980)
+  virtual Vec3 Position() = 0;                           // 0x378800(actor): actor transform row 3
+  virtual Vec3 EntityPos(uint64_t entity) = 0;           // 0x378800(entity)
   virtual void Cache1e8Enter() = 0;                      // 0xfb7150([cache+0x1e8])
   virtual void TrackerFallMode0() = 0;                   // 0xf329f0([cache+0x250], 0, 0, 0)
   virtual void Cache208Enter() = 0;                      // 0xfc6630([cache+0x208], 1, 0, 0)
@@ -192,9 +192,9 @@ struct AirDodgeProcEnterCalls : AirDodgeRateCalls {
   virtual const DodgeAirEntry* DataOf(uint32_t type) = 0;  // 0x10862b0([cache+0x168], type)
   virtual bool CounterRecord(uint32_t target) = 0;         // 0x1087740([cache+0x168], target) has +0x88 bit 3
   virtual uint64_t Entity(uint32_t handle) = 0;            // 0x28a8970(&handle), 0 when gone
-  // 0x12fb650(&a, &b, &basisDir, &dir, actor, &requestDir, kind, entity), the driver's FaceTarget.
-  virtual void FaceTarget(Vec3& basisDir, Vec3& dir, const Vec3& requestDir, uint32_t kind, uint64_t entity) = 0;
   virtual Mat3 ActorRows() = 0;                            // rows of [[this+0x10]] (0xa019980 without a transform)
+  virtual Vec3 Position() = 0;                             // 0x378800([this+0x10]): actor transform row 3
+  virtual Vec3 EntityPos(uint64_t entity) = 0;             // 0x378800(entity)
   virtual void SetTag(uint32_t var, uint32_t tag) = 0;     // 0x28ce990([cache+0x50], var, tag)
   virtual void JumpOnEnter() = 0;                          // HeroStateJump OnEnter 0x12db620(this, request)
   virtual void MacroSet(uint32_t bits) = 0;                // [cache+0xa8] vf +0x50

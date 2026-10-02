@@ -105,8 +105,8 @@ velocity (request +0x40), +0x3d0 flags (bit 0 target, 1 align, 2 early exit, 3 T
   reports a turn (OR-ed into message 0x7a248ff0) with bit 0 or 1. vf60 = the traversal dodge's (floor clamp).
 
 Port: port/state/air_dodge.cpp (msm2/state_air_dodge.h); the motion overrides are the `ad` branches of
-port/state/air_motion.cpp, entered by `AirMotionAirDodge`. 0x12fb650 (facing toward the target) is a call
-(`FaceTarget`), not ported. state_air_dodge_oracle runs the 15 overrides from the exe on random drivers, entries,
+port/state/air_motion.cpp, entered by `AirMotionAirDodge`; 0x12fb650 is `FaceTarget` (below).
+state_air_dodge_oracle runs the 15 overrides from the exe on random drivers, entries,
 requests, transforms and answers (FallRequest bytes the constructor leaves unwritten masked) and compares result,
 call log and driver bytes: 1M cases each, 46M checks, 0 mismatches. Mutations 60 of 63; the three survivors are
 equivalent (the swapped addends of a dot product, the sign of a zero intro velocity, and the rise-rate branch at
@@ -143,4 +143,18 @@ Port: the `AirDodgeProc*` functions in port/state/air_dodge.cpp, `DodgeTypeOfJum
 state_air_dodge_proc_oracle runs vf30, OnEnter, OnExit, vf15, vf37, vf38 and 0x12bed60 from the exe (0xf3c9d0,
 vf30 and vf39 real inside) with about 50 logging stubs, and 0xf3c9d0 on 0..0x1ff: 1M cases, 14,001,512 checks, 0
 mismatches. Mutations 66 of 67; the survivor raises the 0x3f34fdf4 limit by one ulp, which random directions do not
-hit (the traversal dodge has the same survivor). Not ported: 0x12fb650 (`FaceTarget`).
+hit (the traversal dodge has the same survivor).
+
+## Facing toward a target: 0x12fb650
+
+Called by both AirDodge halves and by HeroStateRollLocal OnEnter 0x12fcac0 and 0x12fa4d0 with (out0, facing,
+basis, dir, actor, requestDir, dodge kind, target entity); the actor and the entity point at their transform
+(0x378800 reads row 3). Kinds 2, 5, 6, 0xb (jump table 0x12fb9a8): the (x, 0, z) direction to the target,
+normalized (the actor's forward when it is 0), snapped; facing = basis = it. Kinds 3, 0xa: facing = dir = -request,
+basis = forward. Others: facing = forward, basis = forward snapped. The snap 0x12fb230 builds BasisFromDirection
+(request, +y) and returns +-r2 when r2 . v is past +-cos 45 deg (NaN takes the negative side), else +-r0 by the sign
+of r0 . v. out0 is always basis. Port: `FaceTarget` in port/state/direction_tag.cpp (msm2/state_direction.h).
+state_direction_oracle runs 0x12fb650 from the exe on random transforms (NaN, inf, the target straight above),
+requests and kinds: 1M cases, 4 outputs each, 0 mismatches; both AirDodge oracles now run it real. Mutations 32 of
+33; the survivor regroups the dot products, which only matters for r2 (r0's y is exactly 0) at a cancellation that
+lands on the threshold.

@@ -1,7 +1,8 @@
 // Oracle test of the HeroStateAirDodgeLocal driver overrides (port/state/air_dodge.cpp, the AirDodge branches of
 // port/state/air_motion.cpp) on random drivers, HeroDodgeAir entries, requests, transforms and callee answers. The
 // originals run from Spider-Man2.exe with the math (QuatFromTo, RotateVector, BasisFromDirection, MoveTowards,
-// ExpLerpVec, LinearStep, ExpDecay, ucrtbase expf), 0x12dee60, 0xf3c9d0 and FallRequest_Ctor real; every other callee is a
+// ExpLerpVec, LinearStep, ExpDecay, ucrtbase expf), 0x12dee60, 0xf3c9d0, the dodge facing 0x12fb650 (on random target
+// transforms) and FallRequest_Ctor real; every other callee is a
 // logging stub: the hero graph clock and queries, State time, the base JumpLocal functions (OnEnter, OnExit,
 // CheckTransitions, vf26, AirMotion), actor values, entity handles, the HeroTransitionManager vcalls, the driver's
 // vf60 and the HeroPointerCache components. Compares results, call logs and the driver bytes after each call.
@@ -51,7 +52,7 @@ Vec3 unit(Rng& r) {
 
 enum Call : uint32_t {
   kAnimTime, kAnimDur, kTimeInState, kPhase, kBaseCheck, kTmVf26, kJumpVf26, kLoadCfg, kActorValue, kEntityId,
-  kFall, kLayerRoot, kBaseMotion, kFacing, kVf60, kHandleId, kJumpOnEnter, kDataOf, kEntity, kFaceTarget,
+  kFall, kLayerRoot, kBaseMotion, kFacing, kVf60, kHandleId, kJumpOnEnter, kDataOf, kEntity,
   k1e8Enter, kFallMode, k208Enter, k1e8Exit, k208Exit, k178Exit, kJumpOnExit, kB8, kCount
 };
 
@@ -69,8 +70,9 @@ struct Ctx {
   alignas(16) uint8_t tm[0x40] = {}, cache[0x300] = {}, g[0x200] = {}, mover[0x700] = {}, b8Obj[0x10] = {},
                       c178[0x10] = {}, c1e8[0x10] = {}, c208[0x10] = {}, c258[0x15040] = {}, tracker[0x10] = {},
                       mgr[0x10] = {}, ent[0x10] = {}, entObj[0x10] = {}, actorHolder[8] = {};
-  alignas(16) Mat4 xf;
+  alignas(16) Mat4 xf, targetXf;
   alignas(16) DodgeAirEntry entry;
+  int faced = 0;
   uint8_t* drvP = nullptr;  // the port's driver while the port runs
 } c;
 
@@ -115,11 +117,6 @@ void logFacing(int who, Vec3* f, const void* req) {
   call(who, kFacing), val(who, *f), put_bytes(who, req, 0x1b);
   f->x += 0.25f;
 }
-void faceTarget(int who, Vec3* facing, const Vec3& dir, const Vec3& stick, uint32_t kind, const void* ent) {
-  call(who, kFaceTarget), val(who, *facing), val(who, dir), val(who, stick), val(who, kind), val(who, ent);
-  facing->z += 0.5f;
-}
-
 // ---- stubs (the original's callees) ----
 MSABI float s_animTime(void*, int) { return call(1, kAnimTime), answer(kAnimTime); }
 MSABI float s_animDur(void*, int) { return call(1, kAnimDur), answer(kAnimDur); }
@@ -168,11 +165,6 @@ MSABI void* s_entity(const uint32_t* h) {
   call(1, kEntity), val(1, *h);
   return c.entityOk ? c.entObj : nullptr;
 }
-MSABI void* s_faceTarget(void* out, Vec3* facing, void*, const Vec3* dir, void*, const Vec3* stick, uint32_t kind,
-                         void* ent) {
-  faceTarget(1, facing, *dir, *stick, kind, ent);
-  return out;
-}
 MSABI void s_1e8Enter(void*) { call(1, k1e8Enter); }
 MSABI void s_fallMode(void*, int, int, int) { call(1, kFallMode); }
 MSABI void s_208Enter(void*, uint8_t, int, int) { call(1, k208Enter); }
@@ -203,10 +195,14 @@ struct Port final : AirDodgeEnterCalls, AirDodgeExitCalls, AirDodgeCheckCalls, A
     call(0, kEntity), val(0, h);
     return c.entityOk ? (uint64_t)c.entObj : 0;
   }
-  void FaceTarget(Vec3& facing, const Vec3& dir, const Vec3& stick, uint32_t kind, uint64_t ent) override {
-    faceTarget(0, &facing, dir, stick, kind, (const void*)ent);
-  }
   Vec3 Forward() override { return {xf().r[2].x, xf().r[2].y, xf().r[2].z}; }
+  Vec3 Position() override { return {xf().r[3].x, xf().r[3].y, xf().r[3].z}; }
+  Vec3 EntityPos(uint64_t e) override {
+    c.faced++;
+    const Mat4* m;
+    std::memcpy(&m, reinterpret_cast<const void*>(e), 8);
+    return {m->r[3].x, m->r[3].y, m->r[3].z};
+  }
   void Cache1e8Enter() override { call(0, k1e8Enter); }
   void TrackerFallMode0() override { call(0, kFallMode); }
   void Cache208Enter() override { call(0, k208Enter); }
@@ -314,6 +310,9 @@ void randomWorld(Rng& r) {
   c.root = r.chance(20) ? Vec3{val(r, -1e-4f, 1e-4f), val(r, -1, 1), val(r, -1e-4f, 1e-4f)} : rvec(r, 1);
   c.xf = randomXf(r);
   put64(c.actorHolder, r.chance(10) ? g_default : &c.xf);
+  c.targetXf = randomXf(r);
+  if (r.chance(10)) c.targetXf.r[3].x = Port::xf().r[3].x, c.targetXf.r[3].z = Port::xf().r[3].z;
+  put64(c.entObj, &c.targetXf);
   c.g[0xa0] = uint8_t(r.next()), c.g[0xa8] = uint8_t(r.next());
   put(c.mover + 0x2d4, rvec(r, 100));
   put(c.mover + 0x304, rvec(r, 0.1f));
@@ -366,7 +365,7 @@ int main(int argc, char** argv) {
       {0x28c8f30, (const void*)&s_facing},     {0x34d2e50, (const void*)&s_handleId},
       {0x12e82d0, (const void*)&s_jumpOnEnter}, {0x10862b0, (const void*)&s_dataOf},
       {0x28a8970, (const void*)&s_entity},
-      {0x12fb650, (const void*)&s_faceTarget}, {0xfb7150, (const void*)&s_1e8Enter},
+      {0xfb7150, (const void*)&s_1e8Enter},
       {0xf329f0, (const void*)&s_fallMode},    {0xfc6630, (const void*)&s_208Enter},
       {0xfb6360, (const void*)&s_1e8Exit},     {0xfc5da0, (const void*)&s_208Exit},
       {0x10b6c30, (const void*)&s_178Exit},    {0x12e8050, (const void*)&s_jumpOnExit},
@@ -540,7 +539,7 @@ int main(int argc, char** argv) {
     }
   }
   for (int f = 0; f < kFns; ++f) std::fprintf(stderr, "%-18s %d cases, %d true\n", names[f], n, trues[f]);
-  std::fprintf(stderr, "calls: %d face-target, %d facing requests, %d fall requests; vf56: %d drag decays (expf)\n",
-               c.cnt[kFaceTarget], c.cnt[kFacing], c.cnt[kFall], drags);
+  std::fprintf(stderr, "calls: %d faced targets, %d facing requests, %d fall requests; vf56: %d drag decays (expf)\n",
+               c.faced, c.cnt[kFacing], c.cnt[kFall], drags);
   return k.report();
 }

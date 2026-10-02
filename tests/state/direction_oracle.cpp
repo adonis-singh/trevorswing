@@ -2,7 +2,8 @@
 // 0x28ce990 patched to a stub, on random directions, flags, limits, actor transforms (or none: 0xa019980) and basis
 // directions: 0x119ed90 with 0x119e950 swapped for a stub (the local direction and arguments it passes, against
 // DirectionLocal), 0x119ed90 with BasisFromDirection 0x311d2f0 and 0x119e950 real (against DirectionLocal +
-// DirectionTag), and 0x119e950 alone on random local directions (against DirectionTag). Needs the game files.
+// DirectionTag), 0x119e950 alone on random local directions (against DirectionTag), and the dodge facing 0x12fb650
+// on random actor and target transforms, request directions and kinds (against FaceTarget). Needs the game files.
 // Usage: state_direction_oracle <recordings> <test set> [cases]
 #include <cmath>
 #include <cstdio>
@@ -41,8 +42,8 @@ float val(Rng& r) {
 }
 
 struct Ctx {
-  alignas(16) uint8_t proc[0x100] = {}, actor[0x10] = {}, cache[0x60] = {}, graph[0x10] = {};
-  alignas(16) float xf[16] = {};
+  alignas(16) uint8_t proc[0x100] = {}, actor[0x10] = {}, cache[0x60] = {}, graph[0x10] = {}, target[0x10] = {};
+  alignas(16) float xf[16] = {}, targetXf[16] = {};
   uint32_t var = 0, tag = 0;
   int calls = 0;
   float local[3] = {}, limit = 0;
@@ -81,8 +82,12 @@ int main(int argc, char** argv) {
   std::memcpy(c.proc + 0x10, &actor, 8);
   std::memcpy(c.proc + 0xf0, &cache, 8);
   std::memcpy(c.cache + 0x50, &graph, 8);
+  auto o_face = o.fn<MSABI void (*)(Vec3*, Vec3*, Vec3*, Vec3*, const void*, const Vec3*, uint32_t, const void*)>(
+      0x12fb650);
+  const uint64_t actor_xf = uint64_t(c.xf), target_xf = uint64_t(c.targetXf);
+  std::memcpy(c.target, &target_xf, 8);
 
-  std::map<uint32_t, int> tags;
+  std::map<uint32_t, int> tags, faceKinds;
   int n_basis = 0, n_noxf = 0;
   for (int i = 0; i < n; ++i) {
     const float dir[3] = {val(r), val(r), val(r)};
@@ -125,8 +130,30 @@ int main(int argc, char** argv) {
     k.eq_u32(DirectionTag({loc[0], loc[1], loc[2]}, front, back, limit), c.tag, "0x119e950 tag", i);
     n_basis += basis;
     n_noxf += !basis && !hasXf;
+
+    for (float& f : c.xf) f = val(r);
+    for (float& f : c.targetXf) f = val(r);
+    if (r.chance(10)) c.targetXf[12] = c.xf[12], c.targetXf[14] = c.xf[14];
+    if (r.chance(5)) c.targetXf[12] = c.xf[12];
+    std::memcpy(c.actor, &actor_xf, 8);
+    Vec3 req{val(r), val(r), val(r)};
+    if (r.chance(10)) req = {c.xf[8], c.xf[9], c.xf[10]};
+    const uint32_t kind = r.chance(90) ? uint32_t(r.next() % 0x10) : uint32_t(r.next());
+    Vec3 out[4];
+    o_face(&out[0], &out[1], &out[2], &out[3], c.actor, &req, kind, c.target);
+    const DodgeFacing f = FaceTarget({c.xf[8], c.xf[9], c.xf[10]}, {c.xf[12], c.xf[13], c.xf[14]}, req, kind,
+                                     {c.targetXf[12], c.targetXf[13], c.targetXf[14]});
+    auto bytes = [](const Vec3& v) { return std::span<const uint8_t>{reinterpret_cast<const uint8_t*>(&v), 12}; };
+    k.eq_bytes(bytes(f.basis), bytes(out[0]), "0x12fb650 out0", i);
+    k.eq_bytes(bytes(f.facing), bytes(out[1]), "0x12fb650 facing", i);
+    k.eq_bytes(bytes(f.basis), bytes(out[2]), "0x12fb650 basis", i);
+    k.eq_bytes(bytes(f.dir), bytes(out[3]), "0x12fb650 dir", i);
+    faceKinds[kind > 0xb ? 0xc : kind]++;
   }
   for (auto& [t, m] : tags) std::fprintf(stderr, "tag %#010x %d\n", t, m);
   std::fprintf(stderr, "%d with a basis direction, %d without a transform\n", n_basis, n_noxf);
+  std::fprintf(stderr, "0x12fb650 by kind (0xc = above 0xb):");
+  for (auto& [kd, m] : faceKinds) std::fprintf(stderr, " %#x:%d", kd, m);
+  std::fprintf(stderr, "\n");
   return k.report();
 }
