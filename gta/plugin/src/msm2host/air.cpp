@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "aim.h"
 #include "answers.h"
 #include "camera.h"
 #include "coords.h"
@@ -876,13 +877,15 @@ class UpdateEnv final : public JumpUpdateEnv {
 public:
     UpdateEnv(msm2::state::AirDriver& d, const AirFrame& f) : d_(d), f_(f) {}
 
-    void Vf42(float) override {}  // 0x12ec610: HeroStateJumpAimAction (combat aim)
+    // 0x12ec610: vf51 0x12ed460 = 0xf68eb0(aim, 0) and the angle reads, then the HeroStateJumpAimAction message and
+    // 0x28ce350(graph). STAND-IN: the message and the graph call are not run (the host sends no state messages).
+    void Vf42(float) override { f_.aim->update({f_.dt, f_.xf, f_.camera, f_.input, f_.inputHost}); }
     Quat PlatformYaw() override { return f_.platform->yaw(); }
     Vec3 PlatformPoint(const Vec3& p) override { return f_.platform->point(p); }
     float TimeInState() override { return static_cast<float>(f_.now - d_.enterTime); }
     const Mat4& Transform() override { return f_.xf; }
-    float AimYaw() override { return 0.0f; }
-    float AimPitch() override { return 0.0f; }
+    float AimYaw() override { return f_.aim->yaw(); }
+    float AimPitch() override { return f_.aim->pitch(); }
     void MessageField(uint32_t, const void*, uint32_t) override {}
     // 0x3678e20 stores the game time.
     void SendMessage() override { d_.messageTime = static_cast<float>(f_.now); }

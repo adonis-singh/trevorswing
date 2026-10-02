@@ -1043,7 +1043,7 @@ private:
                 &tracker(), &trackerHost_, &momentumCfg(),
                 zip_.speedStacks(), false, &lock_, input_.get(), world_,
                 &camera_.blender(), tun_->cfg, &zip_.stickLock(), &surfaces_, &camTarget_,
-                &stateLines_};
+                &stateLines_, &aim_, this};
     }
 
     void airFrame(float dt) {

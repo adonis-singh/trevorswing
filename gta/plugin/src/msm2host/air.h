@@ -111,6 +111,7 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path);
 // The fall request HeroStateAirDiveLocal CheckTransitions 0x12bd530 builds for TM +0xb0 TransitionFall.
 msm2::state::FallRequest airDiveFallRequest(const msm2::abilities::AirDiveFall& x);
 
+class HostAim;
 class HostStickLock;
 
 // What the host knows each airborne frame.
@@ -142,6 +143,8 @@ struct AirFrame {
     HostSurfaces* platform;               // the mover's rider (0x35139d0: MoverStandard +0x740)
     CameraTargetCalls* camTarget;         // the hero camera target (state OnEnter calls)
     msm2::webline::StateLineCalls* lines;  // the state web line calls on the hero's rope manager [cache+0x2e8]
+    HostAim* aim;                          // [cache+0x118] AimAngleGeneratorLocal
+    TmInputHost* inputHost;                // the aim update's stick
 };
 
 // What the swing side provides to the checks.
