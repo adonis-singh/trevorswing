@@ -60,7 +60,8 @@ held::Residue activationResidue(const std::function<uint64_t(uint64_t)>& q, cons
 // one wrote (0x218f912); in the game the task runs on a worker's stack. Each active character's five lists
 // [char +0x2160..] (entries of 0x28 bytes from +0x10, count +0x370; object +0x18, its size +0x20): the 0xd0-byte
 // objects 0x21aded0 adds (0x21af94b): the w lane of +0x20, copied from a stack vector (0x21afa55), and +0xac, from a
-// stack word 0x21aded0 does not always write (0x21af88e). An active dynamicBalancer's (behaviour 1 of the block [char +0x2648],
+// stack word 0x21aded0 does not always write (0x21af88e); the entries of the 0xc0-byte objects 0x21a02f0 adds
+// (0x21a1021, copied from a stack entry): +0x14 and the last two bytes of +0x24, which it never writes there. An active dynamicBalancer's (behaviour 1 of the block [char +0x2648],
 // active list +0x108, count +0x210) solve output [beh +0xef8 +8] (0x21b5680 r8): the w lane of +0x40, copied from a stack vector (0x21b7905).
 held::Residue stepResidue(const std::function<uint64_t(uint64_t)>& q, const ts::Regs& r) {
     const uint64_t pool = q(held::g_live + 0x4f46398);
@@ -74,12 +75,17 @@ held::Residue stepResidue(const std::function<uint64_t(uint64_t)>& q, const ts::
         const uint64_t character = q(r.rcx + 0xb8 + 8 * c);
         for (uint64_t l = 0; l < 5; l++) {
             const uint64_t list = q(character + 0x2160 + 8 * l);
-            for (uint64_t i = 0; i < (uint32_t)q(list + 0x370); i++)
-                if ((uint32_t)q(list + 0x10 + 0x28 * i + 0x20) == 0xd0) {
-                    const uint64_t probe = q(list + 0x10 + 0x28 * i + 0x18);
-                    words.push_back({probe + 0x2c, "probe w lane, 0x21afa55 stack"});
-                    words.push_back({probe + 0xac, "probe +0xac, 0x21af88e stack"});
+            for (uint64_t i = 0; i < (uint32_t)q(list + 0x370); i++) {
+                const uint64_t entry = list + 0x10 + 0x28 * i;
+                if ((uint32_t)q(entry + 0x20) == 0xd0) {
+                    words.push_back({q(entry + 0x18) + 0x2c, "probe w lane, 0x21afa55 stack"});
+                    words.push_back({q(entry + 0x18) + 0xac, "probe +0xac, 0x21af88e stack"});
                 }
+                if ((uint32_t)q(entry + 0x20) == 0xc0) {
+                    words.push_back({entry + 0x14, "list entry +0x14, 0x21a1021 stack"});
+                    words.push_back({entry + 0x24, "list entry +0x26, 0x21a1021 stack"});
+                }
+            }
         }
         const uint64_t block = q(character + 0x2648), balancer = q(block + 8 + 8 * 1);
         for (uint64_t i = 0; i < (uint32_t)q(block + 0x210); i++)
@@ -91,7 +97,11 @@ held::Residue stepResidue(const std::function<uint64_t(uint64_t)>& q, const ts::
 
 // The RAGE task slots (0x1f0 bytes; the free ring 0x2e6f6f0 lists all 0x200 at +0x808): the game's worker sets the
 // queue node's link +0x150 when it takes the task and the task's copy of it +0x80 (0x141e20); run inline, both stay 0.
+// The ring itself (head, sequence words +8, slots +0x808; 0x1808 bytes): the game's other threads take and free tasks
+// while the call runs thawed.
 bool taskWorkerWord(uint64_t a) {
+    const uint64_t ring = gd::g_exe.base + kTaskRing;
+    if (a >= ring && a < ring + 0x1808) return true;
     static const std::set<uint64_t> slots = [] {
         std::set<uint64_t> s;
         for (uint64_t i = 0; i < 0x200; i++)

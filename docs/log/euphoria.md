@@ -235,3 +235,11 @@ board 22:14).
   nm_* unions plus the simulator's rag_* traces): 601 functions; an untraced path aborts (liftUnreached), so a new
   behaviour needs a capture and a relift. Simulator tree regenerated on the same traces: rag_step, rag_step_1..4,
   rag_drop_0..7 and rag_switch translation = original = game.
+- Four more lives on gta5b (12:00-12:22): stun (stun gun, 274 calls: electrocute, pointGun, bodyRollUp and the
+  shot set), fire (START_ENTITY_FIRE, 332: onFire, armsWindmill, bodyWrithe, staggerFall, rollDownStairs), high
+  (placed 40 m up, 66: smartFall, armsWindmillAdaptive, pedalLegs, bodyFoetal, bodyWrithe; no highFall), armed (pistol
+  given, then shot, 145: like shot, pointGun 13 steps). 23 of 32 behaviours tick in the eight lives. Relift: 628
+  functions. Fire found two more words: the entries 0x21a02f0 adds to the character's lists (size 0xc0, copied
+  from a stack entry it fills partly: +0x14 and the last two bytes of +0x24 are never written) as residue, and the
+  task ring itself (0x2e6f6f0, 0x1808 bytes; the game's other threads take and free tasks while the call runs
+  thawed) as handedOff.
