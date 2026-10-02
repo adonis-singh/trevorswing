@@ -247,3 +247,31 @@ board 22:14).
   pedestrian; 195 calls; at scale 0.2 no NM agent starts) add no behaviour (no injuredOnGround, no upperBodyFlinch)
   but new paths: relift 636 functions. All ten lives chained: 1,679 calls, 1,387,914 written words, translation =
   original = game, 0 carried.
+- Script NM messages (14:05-15:56, gta5b): `msg_<message>` in gta_nm_session.py ragdolls the pedestrian under
+  script control (SET_PED_TO_RAGDOLL type 1, 4-5 s) and sends the message: CREATE_NM_MESSAGE(1, id),
+  GIVE_PED_NM_MESSAGE(ped). The id is the index of the message's name in the NM string list 0x29261f0
+  (gta-re/nm_tables.py messages prints it). catchFall, fallOverWall, highFall, pointGun and teeter are followed by a
+  second pointer to their name instead of the empty string, so teeter (1221) and highFall (715) do have messages;
+  shot declares ftkReleasePointGun twice. Nine lives of 307 calls each: injuredOnGround (with headLook, pedalLegs),
+  upperBodyFlinch (spineTwist, headLook), pointArm, teeter, highFall (armsWindmillAdaptive, pedalLegs, bodyFoetal,
+  spineTwist, catchFall, headLook), buoyancy, dangle (headLook), carried, yanked (dynamicBalancer, spineTwist,
+  catchFall); each message's behaviour ticks on all 152 steps. All 32 behaviours now tick in some life.
+- injuredOnGround's first step initialises a function-local static (0.4 at .data 0x4f58e54, guard 0x4f58e58):
+  _Init_thread_header 0x241a5bc and _footer 0x241a624, whose notify 0x241a6e8 tail-jumps through the guarded call
+  to the WakeAllConditionVariable pointer 0x2e97510. tse_nm_replay points it at a host no-op (Call.placed, only when
+  the call's pages hold it: held_step's .data outside pre.bin faults as missing). The lifts no longer trap the
+  header and footer; the tail jump 0x241a703 is `--site '241a703=(void)0;'` in both trees (since lift.py 0673b209
+  the recorded site became a switch on the host pointer, liftBadTarget; rag_switch failed with it). held_step leaves
+  the words Call.placed changes out of every comparison. The game's condition variable 0x2e974d0 (Wine's wake bumps
+  it) is the one word the game changes in that call that the original does not.
+- "the game changed N words the original did not write" on the thawed calls (armed 58 calls, fire 73) are other
+  threads' writes during the thaw (e.g. a 12-byte history array at 0x13e8e500 shifted by one slot), the same with
+  or without --chain; neither run writes them.
+- Relift along the nine lives: Euphoria 688 functions. Simulator tree regenerated on the same traces: rag_step,
+  rag_step_1..4, rag_drop_0..7 and rag_switch translation = original = game. --poison 1 on steps 003 and 151 of each
+  new life: 0 other words.
+- yanked's call 065 stopped at the switch 0x2219e6a (fn 0x2219be0): mulss / xorps into xmm registers sit between
+  its ja and the table load, which lift.py's jump-table match did not accept, so the jmp rax became liftBadTarget.
+  lift.py now accepts any instruction writing an xmm register there.
+- All 19 lives chained on 35224ebe: 4,442 calls, 2,912,326 written words, translation = original = game in every
+  written word, 0 carried, 0 stopped (scratch chain_sum.sh). PENDING row 5 updated.
