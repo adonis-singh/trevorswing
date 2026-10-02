@@ -1,0 +1,78 @@
+// MSM2 IK solver (docs/re/ik.md): the per-chain solve 0x28ea350 the IK service runs on posed world matrices after
+// the animation update. Rig data from the model section 0x9a434b29.
+#pragma once
+#include <cstdint>
+
+#include "msm2/math.h"
+
+namespace msm2::ik {
+
+// Model section 0x9a434b29 header.
+struct RigHeader {
+  uint32_t size;
+  uint32_t chains;  // offset of the IkChain array
+  uint32_t joints;  // offset of the IkJoint array
+  uint32_t bones;   // offset of the IkBone array
+  uint32_t jointList;  // offset of the u16 skeleton joint indices
+  uint8_t chainCount, jointCount;
+};
+
+struct IkChain {
+  float tolerance;      // +0x00 relax stops below this relative length error
+  uint32_t hash;        // +0x04 chain name (0x6c8e2082 / 0x96811de1 arms)
+  uint16_t joint0;      // +0x08 first IkJoint
+  uint16_t bone0;       // +0x0a first IkBone
+  uint8_t f0c;
+  uint8_t flags;        // +0x0d bit 1: no pole pass
+  uint8_t jointCount;   // +0x0e
+  uint8_t boneCount;    // +0x0f
+  uint8_t pad10[0x44];
+  Vec3 axis;            // +0x54 bend plane normal (cone limit)
+  Vec3 pole;            // +0x60 pole push direction
+};
+static_assert(sizeof(IkChain) == 0x6c);
+
+struct IkJoint {
+  uint8_t pad0[0x1c];
+  Vec3 bendDir;         // +0x1c in-plane direction the cone limit keeps the joint on
+  uint8_t matrix;       // +0x28 index into the chain's posed matrices
+  uint8_t f29;
+  uint8_t flags;        // +0x2a bit 0: cone limit
+  uint8_t f2b;
+};
+static_assert(sizeof(IkJoint) == 0x2c);
+
+struct IkBone {
+  uint8_t a, b;         // +0 / +1 IkJoint indices within the chain
+  uint8_t pad2[2];
+  float weightA;        // +4 share of the correction moving a
+  float weightB;        // +8 share moving b
+  uint8_t padc[4];
+};
+static_assert(sizeof(IkBone) == 0x10);
+
+// The IK service's globals (image 0x9efc550 block).
+struct Globals {
+  int iterations;       // +0x88 (0x9efc5d8) relax iterations per pass
+  bool limits;          // -0x0c (0x9efc544) cone limits on
+};
+
+// 0x28e9c60(target, flags, chain, joints, mats, pos): the chain's joints in the frame of its root joint (inverse of
+// mats[joints[0].matrix]), scaled by |target| / |end joint| and turned by QuatFromTo(end, target) so the end joint
+// points at the target at the target's distance; pos[0] = 0. flags bit 0 puts the last joint on the target.
+// Returns the scale.
+float Setup(const Mat4& target, uint32_t flags, const IkChain& chain, const IkJoint* joints, const Mat4* mats,
+            Vec3* pos);
+
+// 0x28e9ac0(p, joint, chain): p loses its part along chain.axis; a remainder longer than sqrt(9.3e-6) is turned onto
+// joint.bendDir with its length.
+void ConeLimit(Vec3& p, const IkJoint& joint, const IkChain& chain);
+
+// 0x28e9500(pos, tolerance, limits, chain, bones, joints, weights, rest, passes): passes * iterations sweeps over the
+// chain's bones, each moving both ends along the bone so its length becomes rest[i] (shares weights[i][0] / [1]),
+// cone limits after each bone when g.limits && limits; stops once the largest |length - rest| / length of a sweep is
+// at most tolerance. Returns that error < tolerance.
+bool Relax(Vec3* pos, float tolerance, bool limits, const IkChain& chain, const IkBone* bones, const IkJoint* joints,
+           const float (*weights)[2], const float* rest, int passes, const Globals& g);
+
+}  // namespace msm2::ik
