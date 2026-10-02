@@ -25,7 +25,7 @@ C++ loader for the materials and textures; engine draw; GTA DRAW_POLY overlay.
 
 - BuildRopeKnots (2b4a4c0) bit-exact: spline_tube_oracle 20000 ropes, 664349 knots (merged 4c3af284).
 - msm2::assets LoadModel / LoadConfig, LoadWebLook (merged 1a589723, 2f1c9e83); msm2_assets_test PASS.
-- Host drawer (033f5760, branch): tube + knots as DRAW_POLY, hand to anchor until webline's polylines.
+- Host drawer (7e7c5422, branch): tube + knots as DRAW_POLY on each WebRopes polyline (webline 823f468d).
   Native count (scratch look/budget.cpp): 5 m rope 22 knots 28k tris, 15 m 67 / 73k, 30 m 108 / 126k (front-
   facing about half); build 0.04-0.3 ms. Knot models 0-2 are 3-4k tris (LOD1 half), 3-6 are 230-340 tris.
   Cap 6000 polys/frame until the GTA probe measures the real budget.
