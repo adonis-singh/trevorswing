@@ -48,6 +48,17 @@ def test_directions_follow_source(rt):
     assert max(err.values()) < 0.01, err
 
 
+def test_hand_contact_keeps_the_grip(rt):
+    data, sp, _ = rt.clip("swing/web_swing_fastfall_kick_2rh_a_spiderman", False)
+    tp = rt.pose({(b, 1): q for b, q in data["rot"].items()} | {(0, 0): data["pos"][0]}, len(sp))
+    t, s = rt.tgt.idx, rt.src.idx
+    gap = tp[:, t["SKEL_L_Hand"]] - tp[:, t["SKEL_R_Hand"]]
+    want = rt.scale * (sp[:, s["LF_wrist"]] - sp[:, s["RT_wrist"]])
+    assert np.linalg.norm(gap - want, axis=1).max() < 0.01  # straight arms stop a few mm short
+    err = rt.direction_errors(tp, sp)
+    assert max(v for k, v in err.items() if "Arm" not in k and "Forearm" not in k) < 0.01, err
+
+
 def test_mirror_swaps_sides(rt):
     rh, _, _ = rt.clip(KEY[1], False)
     lh, _, _ = rt.clip(KEY[1], True)

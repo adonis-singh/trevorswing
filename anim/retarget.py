@@ -11,6 +11,8 @@ Method (per mapped bone, see anim/bonemap.tsv and docs/anim.md):
   4. Transfer: target world rotation = source world rotation * (source rest)^-1 * Q * target rest; locals follow.
   5. SKEL_ROOT translation = bind + leg-length-scaled a_body offset from its rest; the entity trajectory (root motion)
      is not put in the clip but written to data/anim/rootmotion/<clip>.json.
+  6. Hand contact: where Peter's wrists touch (both hands on the web), a two-bone arm IK gives Trevor's wrists
+     Peter's wrist-to-wrist offset (leg-scaled); step 4 alone leaves them apart by the shoulder-width difference.
 Outputs: data/anim/ycd/<dict>.ycd(.xml); data/anim/retarget/<clip>.npz (source and round-tripped target joint
 positions for renders, per-bone direction errors); data/anim/rootmotion/<clip>.json.
 Every dictionary is round-tripped (XML -> ycdtool import -> ycdtool xml -> read) and the target pose is rebuilt from
@@ -40,6 +42,9 @@ YCDTOOL = ["dotnet", os.path.join(REPO, "data/gta/ycdtool/ycdtool.dll")]
 M = np.array([[-1.0, 0, 0], [0, 0, 1], [0, 1, 0]])
 # MSM2 left/right mirror
 S = np.diag([-1.0, 1, 1])
+# Peter's wrists closer than this (m) hold one thing (the web in the 2-handed swing clips: 0.09 m); the contact
+# weight fades to 0 at CONTACT_NONE.
+CONTACT_FULL, CONTACT_NONE = 0.12, 0.2
 
 # dictionary -> [(clip name in GTA, MSM2 clip path under CLIPS without extension, mirrored)]
 DICTS = {
@@ -209,13 +214,14 @@ class Retargeter:
                     aim = self.tr0[j].T @ (self.tp0[tg.idx[r["gta_aim"]]] - self.tp0[j])
                     want = sp[:, sk.idx[r["msm2_aim"]]] - sp[:, si]
                     wr[:, j] = minimal_rotation(wr[:, j] @ aim, want) @ wr[:, j]
+        body = sk.idx["a_body"]
+        root_t = tg.t0[tg.idx["SKEL_ROOT"]] + self.scale * (sp[:, body] - sp0[0, body])
+        self.hand_contact(wr, root_t, sp)
         rot = {}
         for j in self.by_tgt:
             p = tg.parent[j]
             local = wr[:, j] if p < 0 else np.swapaxes(wr[:, p], 1, 2) @ wr[:, j]
             rot[tg.tags[j]] = quats(local)
-        body = sk.idx["a_body"]
-        root_t = tg.t0[tg.idx["SKEL_ROOT"]] + self.scale * (sp[:, body] - sp0[0, body])
         rr = npz["root_rot"].astype(np.float64)
         rt = npz["root_trans"].astype(np.float64)
         rm = mats(rr)
@@ -225,6 +231,53 @@ class Retargeter:
         motion = {"fps": float(npz["fps"]), "frames": f, "scale": self.scale,
                   "trans": (rt @ M.T).round(5).tolist(), "rot_xyzw": quats(M @ rm @ M.T).round(6).tolist()}
         return {"fps": float(npz["fps"]), "rot": rot, "pos": {0: root_t}}, sp, motion
+
+    def positions(self, wr, root_t):
+        """World positions from world rotations; translations are the rest locals except SKEL_ROOT's."""
+        tg = self.tgt
+        wp = np.empty(wr.shape[:2] + (3,))
+        for j, p in enumerate(tg.parent):
+            wp[:, j] = root_t if p < 0 else wp[:, p] + np.einsum("fij,j->fi", wr[:, p], tg.t0[j])
+        return wp
+
+    def hand_contact(self, wr, root_t, sp):
+        """Where Peter's wrists touch (closer than CONTACT_FULL, fading out by CONTACT_NONE), Trevor's wrists are
+        moved to Peter's wrist-to-wrist offset times the leg scale, each half way about their midpoint, by a two-bone
+        IK on upper arm and forearm (elbow kept on its side of the shoulder-wrist line). The hands keep their world
+        rotation; bones without a map entry follow their parents."""
+        tg, s = self.tgt, self.src.idx
+        d = np.linalg.norm(sp[:, s["LF_wrist"]] - sp[:, s["RT_wrist"]], axis=1)
+        w = np.clip((CONTACT_NONE - d) / (CONTACT_NONE - CONTACT_FULL), 0, 1)
+        if not w.any():
+            return
+        wp = self.positions(wr, root_t)
+        hand = {x: tg.idx[f"SKEL_{x}_Hand"] for x in "LR"}
+        off = self.scale * (sp[:, s["LF_wrist"]] - sp[:, s["RT_wrist"]])
+        mid = (wp[:, hand["L"]] + wp[:, hand["R"]]) / 2
+        goal = {"L": mid + off / 2, "R": mid - off / 2}
+        for x in "LR":
+            up, fore, h = tg.idx[f"SKEL_{x}_UpperArm"], tg.idx[f"SKEL_{x}_Forearm"], hand[x]
+            S, E, W = wp[:, up], wp[:, fore], wp[:, h]
+            T = W + w[:, None] * (goal[x] - W)
+            a, b = np.linalg.norm(E - S, axis=1), np.linalg.norm(W - E, axis=1)
+            st = T - S
+            dist = np.clip(np.linalg.norm(st, axis=1), np.abs(a - b) + 1e-4, a + b - 1e-4)
+            u = st / np.linalg.norm(st, axis=1)[:, None]
+            side = (E - S) - ((E - S) * u).sum(1)[:, None] * u
+            side /= np.linalg.norm(side, axis=1)[:, None]
+            ca = np.clip((a * a + dist * dist - b * b) / (2 * a * dist), -1, 1)
+            E2 = S + a[:, None] * (ca[:, None] * u + np.sqrt(1 - ca * ca)[:, None] * side)
+            r_up = minimal_rotation(E - S, E2 - S)
+            W1 = E2 + np.einsum("fij,fj->fi", r_up, W - E)
+            r_fore = minimal_rotation(W1 - E2, S + dist[:, None] * u - E2) @ r_up
+            keep = wr[:, h].copy()
+            wr[:, up] = r_up @ wr[:, up]
+            wr[:, fore] = r_fore @ wr[:, fore]
+            wr[:, h] = keep
+        rest_local = mats(tg.q0)
+        for j, p in enumerate(tg.parent):
+            if j not in self.by_tgt and p >= 0:
+                wr[:, j] = wr[:, p] @ rest_local[j]
 
     def pose(self, tracks, f):
         """Target world positions from (bone_id, track) arrays; bones without tracks keep their rest local."""

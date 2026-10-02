@@ -109,13 +109,19 @@ expressions, so the clips do not touch them.
    clip keeps the body offset relative to the entity (for swings the body hangs up to about 1 m above the ped
    origin); the entity trajectory (MSM2 root motion) is not baked in (no mover tracks) and goes to
    `data/anim/rootmotion/<clip>.json` (GTA ped axes, MSM2 metres, per frame translation and quaternion).
-6. Each dictionary is written as XML, imported with ycdtool, exported back with `ycdtool xml` and re-read; the
+6. Hand contact: where Peter's wrists are closer than 0.12 m (fading out at 0.2 m), Trevor's wrists get
+   Peter's wrist-to-wrist offset times s, each moved half way about their midpoint by a two-bone IK on
+   upper arm and forearm (elbow kept on its side, hand world rotation kept). In the 2-handed swing clips
+   Peter's wrists are 0.093 m apart side by side around the web; step 4 alone left Trevor's 0.16-0.19 m apart
+   (wider shoulders). MSM2 itself runs no hand IK in the swing: 0x132ee00 drives the web line, and the clips
+   never animate RT_/LF_wristIK.
+7. Each dictionary is written as XML, imported with ycdtool, exported back with `ycdtool xml` and re-read; the
    target pose used for checks and renders is rebuilt from that round-tripped data.
 
 Checks printed per clip: round trip max 0.02 degrees on every bone (rebuilding w from float x, y, z); max
-direction error between each aimed target bone and its source bone 0.003 degrees on all 11 clips. Foot heights over the ground match the scaled
-source within 3 cm on the landing clips, so no foot IK is applied. Hand positions follow the arm directions
-(Trevor's arms are proportionally shorter).
+direction error between each aimed target bone and its source bone 0.003 degrees, except the arms in hand-contact
+frames (up to 14 degrees). Foot heights over the ground match the scaled source within 3 cm on the landing clips,
+so no foot IK is applied. Other hand positions follow the arm directions (Trevor's arms are proportionally shorter).
 
 ### Dictionaries
 
@@ -305,7 +311,9 @@ works on top of a custom clip held with `SET_ENTITY_ANIM_CURRENT_TIME`. Sheet
 `data/screenshots/anim/ik_web_swing_rh_t50_l50.png`. Not measured numerically (the plugin has no bone query).
 
 MSM2 does not put the hand on the line by IK. The line is drawn from the hand joint to the attach end
-(0x132ee00: `0xab5290(line, attach, XfB(attachXf, pointB))` sets the far end, the near end follows the hand), and
+(0x132ee00, on the web-line system [cache+0x2e8]: 0.35 s after entry (+0x110, fn_1328600) 0xaac7a0 acquires
+line +0x10c from hand +0x114, `0xab5290(line, attach, XfB(attachXf, pointB))` sets the far end, the near end
+follows the hand), and
 the swing poses (`Swing_Angle`, `Direction_Pitch`/`Direction_Yaw`, `Pitch_Offset`, `Twist`, `Lean`) aim the arm up
 the rope. In the actor frame the rope direction changes with the phase (mean local direction (0.00, 0.57, 0.70) in
 the rise, (-0.23, 0.83, 0.25) in the release phase; lines are 21-64 m long). Trevor's arms are shorter and the
