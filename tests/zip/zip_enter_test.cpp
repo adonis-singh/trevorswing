@@ -1,6 +1,7 @@
 // HeroStateWebZip processor OnEnter (0x1390520): the fields that feed the motion, compared with the
 // recorded post-state (duration and motion setup, called inside OnEnter, are checked by zip_motion), and its
-// hero-graph calls: RequestAnim and AnimRate run on a fresh graph of the session's hero (data/anim/graph), compared
+// hero-graph calls: RequestAnim and AnimRate run on a fresh graph of the session's hero (data/anim/graph) carrying
+// the hero graph's tags recorded before the enter (anim_setvari 0x28ce990; the clip groups resolve on them), compared
 // with the class request (anim_request returning to 0x139153b on the enter frame) and, where recorded, the
 // zip_anim_* calls.
 #include <filesystem>
@@ -35,8 +36,9 @@ int main(int argc, char** argv) {
   const char* kAnimHooks[] = {"zip_anim_restart", "zip_anim_rezip", "zip_anim_ldur", "zip_anim_rate", "zip_anim_tag"};
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, enter, anim);
-    auto rec = ts::Recording::load(dir, {"zip_p_enter", "zip_setup", "anim_request", "zip_anim_restart",
-                                         "zip_anim_rezip", "zip_anim_ldur", "zip_anim_rate", "zip_anim_tag"});
+    auto rec = ts::Recording::load(dir, {"zip_p_enter", "zip_setup", "anim_request", "anim_setvari",
+                                         "zip_anim_restart", "zip_anim_rezip", "zip_anim_ldur", "zip_anim_rate",
+                                         "zip_anim_tag"});
     if (!rec.hook_by_name("zip_p_enter")) continue;
     const bool animHooks = rec.hook_by_name("zip_anim_tag") != nullptr;
     std::map<std::string, std::vector<ts::Call>> calls;
@@ -46,6 +48,7 @@ int main(int argc, char** argv) {
     for (auto& r : rec.calls("anim_request"))
       if (ts::at<uint64_t>(r.pre_dump("ret"), 0) == rec.image_base + 0x139153b) requests.push_back(r);
     const std::vector<ts::Call> setups = rec.calls("zip_setup");
+    const std::vector<ts::Call> tagWrites = rec.calls("anim_setvari");
     const auto& heroData = data.at(ts::session_hero(dir));
     for (auto& c : rec.calls("zip_p_enter")) {
       WebZipProc p = zt::load<WebZipProc>(c.pre_dump("proc"));
@@ -75,10 +78,14 @@ int main(int argc, char** argv) {
       enter.eq_u32(p.b1bb, w.b1bb, "b1bb", f);
       enter.eq_u32(p.root_motion, w.root_motion, "root_motion", f);
 
+      const ts::Call* req = on_frame(requests, f);
       animgraph::Graph graph(heroData, [](int) { return 0; });
+      if (req)
+        for (auto& t : tagWrites)
+          if (t.pre < c.pre && t.pre_regs().rcx == req->pre_regs().rcx)
+            graph.SetTag(uint32_t(t.pre_regs().rdx), uint32_t(t.pre_regs().r8));
       RequestAnim(p, td, graph);
       const std::vector<animgraph::Instance*>& layer = graph.Layer(0);
-      const ts::Call* req = on_frame(requests, f);
       anim.eq_u32(!layer.empty(), req != nullptr, "requested", f);
       if (req && !layer.empty()) {
         const ts::Regs& r = req->pre_regs();
