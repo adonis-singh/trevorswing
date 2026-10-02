@@ -161,3 +161,15 @@ its oracle (1M searches, 0 mismatches) are removed; the notes below are what the
   --held` runs each held call on its own dump. traffic_12 call 3582: original vs recording 2/0. The only
   one-sided word is the job status +0x970: 1 in the game (job still on a worker at the post dump), 0 in the replay
   (the job runs inline).
+- The job's results, which 0xf03640 reads (count 0x439d940, 0x3c-byte entries from 0x439d980), are dumped by the hook
+  `veh_population_results` when the main thread consumes them. traffic_14: equal to the inline job's on all 3 held
+  calls.
+- Creation and deletion run in the population call. The ped factory's create (0xd4f6c8 in 0xd4f030) frees through
+  the thread's current allocator, the vtable at TLS +0x5c0 (0x18d0; TLS block `[teb+0x58]+8*w[img+0x2e97518]`, flag
+  +0x638), so the population hooks dump `tls_block` and the replays point every TLS slot at the game thread's block.
+  A vehicle's destructor (0xdc9750, vtable 0x2641f60) takes the mutex [0x2fbc258] (0x388070) and the physics
+  process list's mutex [0x4469698] (0x1047e70, list 0x44696a0, count 0x44696a8) through RAGE's lock 0x138250
+  (WaitForSingleObject INFINITE) and unlock 0x1382a0 (ReleaseMutex). On one thread both succeed (true for a
+  handle). Ped creation formats variation names (`%s_%03d`, `%s_diff_%03d_%c`, sprintf 0x1c9a0), compares names
+  with _stricmp (0x15c5dff) and starts a timer 0x12d3c0 (QueryPerformanceCounter) in the job 0x94ec30, which the
+  ped population enqueues (call at 0x941604) and the engine runs inline like 0xf02a30.

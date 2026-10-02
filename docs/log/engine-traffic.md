@@ -284,3 +284,20 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   veh_ai has no traffic_13 trace: the session waited 300 frames after the last held dump, so the last 400
   veh_ai calls ran on a dump taken before them. The session now waits before each pass and stops right
   after the last held call.
+- 13:00 traffic_14/15 (tls_block): ped call 4068 of traffic_14 faulted at 0x1918 reading the replay's fake TLS
+  (creation frees through the allocator at TLS +0x5c0). The population hooks now dump the game thread's TLS block
+  and both replays point every TLS slot at it (traffic_15 on). Then, on traffic_15: WaitForSingleObject from RAGE's
+  mutex lock 0x138250 (vehicle destructor 0xdc9750 -> 0x388070 and the physics list removal 0x1047e70), hosted as
+  succeed-for-a-handle with unlock 0x1382a0; QueryPerformanceCounter from the timer start 0x12d3c0, 0 on both
+  sides; ucrt _stricmp crashed on the replay stack (locale), now liftStricmp on both sides; the lift needed
+  __stdio_common_vsprintf (variation names "%s_%03d", liftVsprintf), psraw, the .data function pointer slot
+  0x3ed99a0 (icall_sites.py gives it a --site), the ped job 0x94ec30 (call 0x941604, run inline), jump tables
+  at 0x94f659 (shufps and a base write between ja and movsxd, a second ja) and 0xe12c06 (a leaf without .pdata,
+  so icall_sites gave it a --site; jump tables now win, engine-vehicle's 8337f7dd hunk), and the qsort
+  comparator 0x10e0de0. The traffic_15 traces were redone with the TLS replay: the old ones took another path.
+  veh_population: original vs recording 36/0, --twice 3/0, --lifted 3/0, engine memory 12/0 on 3798, 4104
+  and 4410. ped_population: original vs recording 21/0, --twice 3/0, --lifted 3/1: call 4410 stores the .rdata
+  string 0x27fa11d ("Ped") and the translation stored its host copy's address; engine memory 7/0 on 3798 and
+  4104, 4410 faulted at 0xa0144000. lift_ai.sh now uses --rdata-global (engine-ambient's option): --lifted 3/0.
+  4410's fault: --touched recorded only pages first read by image code, and the original copies through
+  ucrtbase's memcpy (0x100f680). It records every page now: engine memory 7/0 on all 3 ped calls.
