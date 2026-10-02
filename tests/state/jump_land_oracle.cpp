@@ -1,9 +1,13 @@
-// Oracle test of HeroStateJumpLandLocal's transitions (port/state/jump_land.cpp): vf12 0x12e61d0 with the driver's
-// own vf52 0x12e69f0 and 0x1134ec0 real, on random driver bytes and callee answers. Every other callee is a
-// logging stub: the processor component and its anim, the clip lookup, ranges and release, the graph's handle,
+// Oracle test of HeroStateJumpLand (port/state/jump_land.cpp) on random object bytes and callee answers.
+// Driver: transitions vf12 0x12e61d0 with its own vf52 0x12e69f0 and 0x1134ec0 real; every other callee is a
+// logging stub (the processor component and its anim, the clip lookup, ranges and release, the graph's handle,
 // time and event, 0x115e000, the time in state, the mover velocity, driver vf37 and vf45, and the 24
-// HeroTransitionManager slots with their arguments. Compares the result, the call logs and the driver bytes.
+// HeroTransitionManager slots with their arguments). OnEnter 0x12e6080 and the event handler 0x12e6e70.
+// Processor: OnEnter 0x12e5cf0, reset 0x12e5cb0, OnExit 0x12e5e80, vf21 0x12e5ef0, vf25 0x12e5ec0, with the Run
+// base, the flag component, the combat check, the run-landing limits and the graph as logging stubs.
+// Compares the results, the call logs and the object bytes.
 // Needs the game files. Usage: state_jump_land_oracle <recordings dir> <test set file> [cases]
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -42,7 +46,8 @@ float near(Rng& r, float t, float w) { return r.chance(10) ? t : r.chance(5) ? e
 
 enum Call : uint32_t {
   kProcAnim, kClipLookup, kRange, kClipRelease, kGraphTime, kGraphEvent, kReady, kTis, kVel, kVf37, kJump, kTm,
-  kCount
+  kRunEnter, kRunReset, kRunExit, kRunAnim, kRunVf25, kFlag, kSetFlag, kClearFlag, kCombat, kLimits, kGraphVar,
+  kGraphHas, kCamBlend, kSubscribe, kCount
 };
 
 // The TM slots the check calls, in its order; the case's taker answers true.
@@ -67,6 +72,16 @@ struct Ctx {
   const void* procVt[0x20] = {};
   const void* tmVt[0x100] = {};
   const void* moverVt[0x20] = {};
+  // Processor and enter answers.
+  uint8_t runByte, flag, combat, graphHas, runVf25;
+  uint32_t runAnim, evType;
+  float limFall, limSpeed;
+  uint8_t* portObj;  // the port's copy, which its Run base stubs write
+  const void* flagsVt[0x10] = {};
+  const void* evVt[0x4] = {};
+  alignas(16) uint8_t lp[0x1a0] = {}, pcache[0x2e0] = {}, flags[0x10] = {}, comp2a8[0x60] = {}, d8b[0x10] = {},
+                      owner[0x10] = {}, o2d8[0x250] = {}, pgraph[0x10] = {}, data[0x5c] = {}, cam[0x790] = {},
+                      ev[0x150] = {};
   alignas(16) uint8_t drv[0x378] = {}, proc[0x10] = {}, actor[0x100] = {}, tm[0x10] = {}, cache[0x140] = {},
                       graph[0x100] = {}, mover[0x10] = {}, lock128[0x70] = {}, d8[0x10] = {}, clipInst[0x410] = {},
                       curInst[0x10] = {};
@@ -220,6 +235,50 @@ MSABI bool s_tm70(void* t, uint32_t mode, uint32_t b, uint32_t d, uint8_t e, uin
   return tm(1, 0x70);
 }
 
+// Processor and enter callees. The Run bases write runByte to +0x17f (processor) or +0x241 (driver), so the
+// order of the overrides' own reads against them shows.
+MSABI void s_runEnterP(uint8_t* p, const uint8_t* d) {
+  need(p == c.lp && d == c.data);
+  call(1, kRunEnter), p[0x17f] = c.runByte;
+}
+MSABI void s_runReset(uint8_t* p) { need(p == c.lp), call(1, kRunReset), p[0x17f] = c.runByte, p[0x197] = c.runByte; }
+MSABI void s_runExit(uint8_t* p) { need(p == c.lp), call(1, kRunExit); }
+MSABI uint32_t s_runAnim(uint8_t* p) { return need(p == c.lp), call(1, kRunAnim), c.runAnim; }
+MSABI bool s_runVf25(uint8_t* p, float* out) {
+  need(p == c.lp);
+  call(1, kRunVf25), val(1, out != nullptr);
+  return c.runVf25;
+}
+MSABI bool s_flag(void* f, uint32_t bit) { return need(f == c.flags), call(1, kFlag), val(1, bit), c.flag; }
+MSABI void s_setFlag(void* f, uint32_t bit) { need(f == c.flags), call(1, kSetFlag), val(1, bit); }
+MSABI void s_clearFlag(void* f, uint32_t bit) { need(f == c.flags), call(1, kClearFlag), val(1, bit); }
+MSABI bool s_combat(void* x) { return need(x == c.d8b), call(1, kCombat), c.combat; }
+MSABI void s_limits(void* o, float* fall, float* speed) {
+  need(o == c.owner && *fall == 0.0f && *speed == 0.0f);
+  call(1, kLimits);
+  *fall = c.limFall, *speed = c.limSpeed;
+}
+MSABI void s_graphVar(void* g, uint32_t name, uint32_t v) {
+  need(g == c.pgraph);
+  call(1, kGraphVar), val(1, name), val(1, v);
+}
+MSABI bool s_graphHas(void* g, uint32_t a) { return need(g == c.pgraph), call(1, kGraphHas), val(1, a), c.graphHas; }
+MSABI void s_runEnterD(uint8_t* d, const uint8_t* data) {
+  need(d == c.drv && data == c.data);
+  call(1, kRunEnter), d[0x241] = c.runByte;
+}
+MSABI void s_camBlend(uint8_t* at, float w) {
+  need(at == c.cam + 0x3a8);
+  call(1, kCamBlend), val(1, w);
+}
+MSABI void s_subscribe(uint8_t* d, const uint8_t* desc) {
+  need(d == c.drv);
+  call(1, kSubscribe);
+  val(1, get<uint64_t>(desc)), val(1, get<uint64_t>(desc + 0x8)), val(1, get<uint32_t>(desc + 0x10));
+  val(1, get<uint64_t>(desc + 0x18)), val(1, get<uint64_t>(desc + 0x20)), val(1, get<uint32_t>(desc + 0x28));
+}
+MSABI uint32_t s_evType(void*) { return c.evType; }
+
 // ---- the port's env: the same calls and answers ----
 struct Port final : JumpLandCheckEnv {
   uint32_t ProcAnim() override { return call(0, kProcAnim), c.procAnim; }
@@ -290,6 +349,87 @@ struct Port final : JumpLandCheckEnv {
   }
 };
 
+struct PortProc final : JumpLandProcEnv {
+  void RunOnEnter(const JumpLandData&) override { call(0, kRunEnter), c.portObj[0x17f] = c.runByte; }
+  void RunReset() override { call(0, kRunReset), c.portObj[0x17f] = c.runByte, c.portObj[0x197] = c.runByte; }
+  void RunOnExit() override { call(0, kRunExit); }
+  uint32_t RunAnim() override { return call(0, kRunAnim), c.runAnim; }
+  bool RunVf25(float* out) override { return call(0, kRunVf25), val(0, out != nullptr), c.runVf25; }
+  int32_t Mode2a8() override {
+    const uint8_t* w = get<uint8_t*>(c.pcache + 0x2a8);
+    return w ? get<int32_t>(w + 0x50) : 0;
+  }
+  bool Flag(uint32_t bit) override { return call(0, kFlag), val(0, bit), c.flag; }
+  void SetFlag(uint32_t bit) override { call(0, kSetFlag), val(0, bit); }
+  void ClearFlag(uint32_t bit) override { call(0, kClearFlag), val(0, bit); }
+  bool Combat() override { return get<void*>(c.pcache + 0xd8) && (call(0, kCombat), c.combat); }
+  void RunLandLimits(float* fall, float* speed) override { call(0, kLimits), *fall = c.limFall, *speed = c.limSpeed; }
+  void SetGraphVar(uint32_t name, uint32_t v) override { call(0, kGraphVar), val(0, name), val(0, v); }
+  bool GraphHas(uint32_t a) override { return call(0, kGraphHas), val(0, a), c.graphHas; }
+  void Clear2d8() override {
+    if (uint8_t* o = get<uint8_t*>(c.pcache + 0x2d8)) put(o + 0x240, 0u);
+  }
+};
+
+struct PortEnter final : JumpLandEnterEnv {
+  void RunOnEnter(const JumpLandData&) override { call(0, kRunEnter), c.portObj[0x241] = c.runByte; }
+  int32_t CameraMode() override {
+    const uint8_t* cam = get<uint8_t*>(c.cache + 0x108);
+    return cam ? get<int32_t>(cam + 0x788) : 0;
+  }
+  void CameraLandBlend() override { call(0, kCamBlend), val(0, 1.0f); }
+  void SubscribeEvents() override {
+    for (uint32_t key : {0xba80238u, 0xba80248u}) {
+      call(0, kSubscribe);
+      val(0, uint64_t(c.base + 0x12e6e70)), val(0, uint64_t(0)), val(0, 0u);
+      val(0, c.base ? get<uint64_t>(c.base + key) : 0), val(0, uint64_t(0)), val(0, 0x10101u);
+    }
+  }
+};
+
+void randomizeProc(Rng& r) {
+  for (auto& b : c.lp) b = uint8_t(r.next());
+  put64(c.lp + 0xf0, c.pcache);
+  for (auto& b : c.data) b = uint8_t(r.next());
+  put(c.data + 0x4c, val(r, 0, 20));
+  put(c.data + 0x54, val(r, 0, 15));
+  c.data[0x59] = r.chance(50) ? 0 : uint8_t(r.next());
+  if (r.chance(50)) put(c.lp + 0x188, 0u);
+  c.lp[0x194] = r.chance(50) ? 0 : uint8_t(r.next());
+  c.lp[0x197] = r.chance(50) ? 0 : uint8_t(r.next());
+  put64(c.pcache + 0x2a8, r.chance(80) ? c.comp2a8 : nullptr);
+  put<int32_t>(c.comp2a8 + 0x50, r.chance(80) ? int32_t(r.next() % 4) : int32_t(r.next()));
+  put64(c.pcache + 0xa8, c.flags);
+  put64(c.flags, c.flagsVt);
+  put64(c.pcache + 0xd8, r.chance(70) ? c.d8b : nullptr);
+  put64(c.pcache + 0x80, c.owner);
+  put64(c.pcache + 0x50, c.pgraph);
+  put64(c.pcache + 0x2d8, r.chance(60) ? c.o2d8 : nullptr);
+  put(c.o2d8 + 0x240, uint32_t(r.next()));
+  c.runByte = uint8_t(r.next()), c.flag = r.chance(30), c.combat = r.chance(30), c.graphHas = r.chance(50);
+  c.runVf25 = r.chance(50), c.runAnim = uint32_t(r.next());
+  const float fall = get<float>(c.data + 0x4c), speed = get<float>(c.data + 0x54);
+  c.limFall = near(r, fall, 2.0f), c.limSpeed = near(r, speed, 2.0f);
+}
+
+void randomizeEnter(Rng& r) {
+  for (auto& b : c.drv) b = uint8_t(r.next());
+  put64(c.drv, c.drvVt);
+  put64(c.drv + 0x128, c.cache);
+  for (auto& b : c.data) b = uint8_t(r.next());
+  c.data[0x58] = r.chance(30) ? 0xc : uint8_t(r.next() % 16);
+  c.data[0x59] = r.chance(50) ? 0 : uint8_t(r.next());
+  put64(c.cache + 0x108, r.chance(80) ? c.cam : nullptr);
+  put<int32_t>(c.cam + 0x788, r.chance(60) ? 8 : int32_t(r.next() % 10));
+  c.runByte = uint8_t(r.next());
+  // Event.
+  put64(c.ev, c.evVt);
+  c.evType = r.chance(50) ? 0x2d62526cu : uint32_t(r.next());
+  put(c.ev + 0x144, uint32_t(r.next()));
+  c.ev[0x138] = r.chance(50) ? 0 : uint8_t(r.next());
+  c.drv[0x371] = r.chance(70) ? uint8_t(1 + r.next() % 255) : 0;
+}
+
 void randomize(Rng& r) {
   for (auto& b : c.drv) b = uint8_t(r.next());
   put64(c.drv, c.drvVt);
@@ -348,6 +488,12 @@ int main(int argc, char** argv) {
       {0x28d2480, (const void*)&s_handleGet},  {0x28cc750, (const void*)&s_graphTime},
       {0x28cb8c0, (const void*)&s_graphEvent}, {0x115e000, (const void*)&s_ready},
       {0x3673d70, (const void*)&s_tis},
+      {0x12ff7a0, (const void*)&s_runEnterP},  {0x12ff520, (const void*)&s_runReset},
+      {0x12ff6f0, (const void*)&s_runExit},    {0x1300280, (const void*)&s_runAnim},
+      {0x1300fb0, (const void*)&s_runVf25},    {0x115dd50, (const void*)&s_combat},
+      {0x144c000, (const void*)&s_limits},     {0x28ce990, (const void*)&s_graphVar},
+      {0x28cd810, (const void*)&s_graphHas},   {0x13027c0, (const void*)&s_runEnterD},
+      {0xf7dec0, (const void*)&s_camBlend},    {0x29b9ef0, (const void*)&s_subscribe},
   };
   for (auto [rva, fn] : patches) o.exe.patch_jump(rva, fn);
   c.drvVt[0x128 / 8] = (const void*)&s_vf37;
@@ -355,6 +501,10 @@ int main(int argc, char** argv) {
   c.drvVt[0x1a0 / 8] = c.base + 0x12e69f0;
   c.procVt[0xa8 / 8] = (const void*)&s_procAnim;
   c.moverVt[0x80 / 8] = (const void*)&s_vel;
+  c.flagsVt[0x50 / 8] = (const void*)&s_setFlag;
+  c.flagsVt[0x58 / 8] = (const void*)&s_clearFlag;
+  c.flagsVt[0x60 / 8] = (const void*)&s_flag;
+  c.evVt[1] = (const void*)&s_evType;
   const std::pair<uint32_t, const void*> tms[] = {
       {0x1c0, (const void*)&s_tm1c0}, {0xf8, (const void*)&s_tmf8},   {0x1f8, (const void*)&s_tm1f8},
       {0x170, (const void*)&s_tm170}, {0xc8, (const void*)&s_tmc8},   {0x330, (const void*)&s_tm330},
@@ -384,6 +534,83 @@ int main(int argc, char** argv) {
     k.eq_bytes({drv, sizeof drv}, {c.drv, sizeof c.drv}, "0x12e61d0 driver", i);
     n_true += want;
   }
+  // Processor overrides and the driver's OnEnter / event handler.
+  auto o_penter = o.fn<MSABI void (*)(void*, void*)>(0x12e5cf0);
+  auto o_preset = o.fn<MSABI void (*)(void*)>(0x12e5cb0);
+  auto o_pexit = o.fn<MSABI void (*)(void*)>(0x12e5e80);
+  auto o_panim = o.fn<MSABI uint32_t (*)(void*)>(0x12e5ef0);
+  auto o_pvf25 = o.fn<MSABI bool (*)(void*, float*)>(0x12e5ec0);
+  auto o_denter = o.fn<MSABI void (*)(void*, void*)>(0x12e6080);
+  auto o_event = o.fn<MSABI void (*)(void*, void*)>(0x12e6e70);
+  static PortProc pp;
+  static PortEnter pe;
+  int n_soft = 0, n_anim = 0, n_cam = 0;
+  for (int i = 0; i < n; ++i) {
+    const char* names[] = {"0x12e5cf0", "0x12e5cb0", "0x12e5e80", "0x12e5ef0", "0x12e5ec0"};
+    for (int f = 0; f < 5; ++f) {
+      randomizeProc(r);
+      alignas(16) uint8_t lp0[sizeof c.lp], o2d80[sizeof c.o2d8];
+      std::memcpy(lp0, c.lp, sizeof lp0);
+      std::memcpy(o2d80, c.o2d8, sizeof o2d80);
+      for (auto& l : c.log) l.clear();
+      float outW = -7.0f, outG = -7.0f;
+      const bool withOut = r.chance(70);
+      uint32_t want = 0, got = 0;
+      if (f == 0) o_penter(c.lp, c.data);
+      if (f == 1) o_preset(c.lp);
+      if (f == 2) o_pexit(c.lp);
+      if (f == 3) want = o_panim(c.lp);
+      if (f == 4) want = o_pvf25(c.lp, withOut ? &outW : nullptr);
+      alignas(16) uint8_t lpW[sizeof c.lp], o2d8W[sizeof c.o2d8];
+      std::memcpy(lpW, c.lp, sizeof lpW);
+      std::memcpy(o2d8W, c.o2d8, sizeof o2d8W);
+      std::memcpy(c.lp, lp0, sizeof lp0);
+      std::memcpy(c.o2d8, o2d80, sizeof o2d80);
+      c.portObj = c.lp;
+      auto& p = *reinterpret_cast<JumpLandProc*>(c.lp);
+      if (f == 0) JumpLandProcOnEnter(p, *reinterpret_cast<const JumpLandData*>(c.data), pp);
+      if (f == 1) JumpLandProcReset(p, pp);
+      if (f == 2) JumpLandProcOnExit(pp);
+      if (f == 3) got = JumpLandProcAnim(p, pp);
+      if (f == 4) got = JumpLandProcVf25(withOut ? &outG : nullptr, pp);
+      char what[64];
+      std::snprintf(what, sizeof what, "%s result", names[f]);
+      k.eq_u32(got, want, what, i);
+      std::snprintf(what, sizeof what, "%s out", names[f]);
+      k.eq_u32(std::bit_cast<uint32_t>(outG), std::bit_cast<uint32_t>(outW), what, i);
+      std::snprintf(what, sizeof what, "%s calls", names[f]);
+      k.eq_bytes(c.log[0], c.log[1], what, i);
+      std::snprintf(what, sizeof what, "%s processor", names[f]);
+      k.eq_bytes({c.lp, sizeof c.lp}, {lpW, sizeof lpW}, what, i);
+      std::snprintf(what, sizeof what, "%s +0x2d8", names[f]);
+      k.eq_bytes({c.o2d8, sizeof c.o2d8}, {o2d8W, sizeof o2d8W}, what, i);
+      if (f == 0) n_soft += c.lp[0x198];
+      if (f == 3) n_anim += got != get<uint32_t>(lp0 + 0x188);
+    }
+
+    randomizeEnter(r);
+    alignas(16) uint8_t d0[sizeof c.drv];
+    std::memcpy(d0, c.drv, sizeof d0);
+    for (auto& l : c.log) l.clear();
+    o_denter(c.drv, c.data);
+    alignas(16) uint8_t dW[sizeof c.drv];
+    std::memcpy(dW, c.drv, sizeof dW);
+    std::memcpy(c.drv, d0, sizeof d0);
+    c.portObj = c.drv;
+    JumpLandDriverOnEnter(*reinterpret_cast<JumpLandDriver*>(c.drv), *reinterpret_cast<const JumpLandData*>(c.data),
+                          pe);
+    k.eq_bytes(c.log[0], c.log[1], "0x12e6080 calls", i);
+    k.eq_bytes({c.drv, sizeof c.drv}, {dW, sizeof dW}, "0x12e6080 driver", i);
+    n_cam += c.drv[0x374] != d0[0x374];
+    std::memcpy(c.drv, d0, sizeof d0);
+    o_event(c.drv, c.ev);
+    std::memcpy(dW, c.drv, sizeof dW);
+    std::memcpy(c.drv, d0, sizeof d0);
+    JumpLandEvent(*reinterpret_cast<JumpLandDriver*>(c.drv), c.evType, get<uint32_t>(c.ev + 0x144), c.ev[0x138]);
+    k.eq_bytes({c.drv, sizeof c.drv}, {dW, sizeof dW}, "0x12e6e70 driver", i);
+  }
+  std::fprintf(stderr, "processor: %d soft landings, %d anims chosen; driver: %d camera land blends\n", n_soft, n_anim,
+               n_cam);
   std::fprintf(stderr, "%d cases, %d true; original's calls: %d clip lookups, %d ranges, %d mover velocities, %d jumps\n",
                n, n_true, c.cnt[kClipLookup], c.cnt[kRange], c.cnt[kVel], c.cnt[kJump]);
   std::fprintf(stderr, "TM slots taken:");

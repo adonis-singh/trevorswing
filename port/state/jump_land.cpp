@@ -21,6 +21,84 @@ uint32_t RunClipAnim(const RunDriver& r) {
 
 }  // namespace
 
+void JumpLandProcOnEnter(JumpLandProc& p, const JumpLandData& d, JumpLandProcEnv& env) {
+  p.type = d.type;
+  p.fall = d.fallDist;
+  p.anim = d.anim;
+  p.strafe = d.f59 != 0;
+  const int32_t mode = env.Mode2a8();
+  const bool locked = env.Flag(0x100);
+  p.mode1 = mode == 1;
+  p.mode2 = mode == 2;
+  p.soft = 1;
+  const bool combat = env.Combat();
+  float fall = 0.0f, speed = 0.0f;
+  env.RunLandLimits(&fall, &speed);
+  uint32_t var = 0xbe49abbe;
+  if ((!(fall >= p.fall) || d.speed > speed) && !combat && !locked) {
+    var = 0x3b482ae0;
+    p.soft = 0;
+  }
+  env.SetGraphVar(0x7e41973b, var);
+  env.SetFlag(0x40);
+  env.RunOnEnter(d);
+}
+
+void JumpLandProcReset(JumpLandProc& p, JumpLandProcEnv& env) {
+  env.RunReset();
+  env.Clear2d8();
+  p.run[0x17f] = 1;
+  p.animRead = 0;
+}
+
+void JumpLandProcOnExit(JumpLandProcEnv& env) {
+  env.RunOnExit();
+  env.ClearFlag(0x40);
+}
+
+uint32_t JumpLandProcAnim(JumpLandProc& p, JumpLandProcEnv& env) {
+  if (p.anim) return p.anim;
+  uint32_t a = p.strafe ? 0x6c238546 : 0x98901568;
+  if (p.animRead) return a;
+  if (!env.GraphHas(a)) p.anim = a = env.RunAnim();
+  p.animRead = 1;
+  return a;
+}
+
+bool JumpLandProcVf25(float* out, JumpLandProcEnv& env) {
+  if (env.RunVf25(out)) return true;
+  if (!out) return false;
+  *out = 1.0f;
+  return true;
+}
+
+void JumpLandDriverOnEnter(JumpLandDriver& d, const JumpLandData& data, JumpLandEnterEnv& env) {
+  env.RunOnEnter(data);
+  d.type = data.type;
+  d.run.f34c |= 0x70;
+  d.vy = data.vy;
+  d.sprint = d.run.sprint;
+  d.clipEnd = kUnread;
+  d.strafe = data.f59 != 0;
+  d.noFall = data.f5a;
+  if (data.type != 0xc && env.CameraMode() == 8) {
+    env.CameraLandBlend();
+    d.camLand = 1;
+  }
+  env.SubscribeEvents();
+}
+
+void JumpLandEvent(JumpLandDriver& d, uint32_t type, uint32_t e144, uint8_t e138) {
+  if (!d.events) return;
+  if (type == 0x2d62526c) {
+    d.eventAnim = e144;
+    d.eventJump = 1;
+    return;
+  }
+  d.eventJump = 0;
+  d.events = e138 == 0;
+}
+
 bool JumpLandIdle(const JumpLandDriver& d, bool a, uint32_t anim, JumpLandCheckEnv& env) {
   return env.Tm68(a, (d.run.f34f >> 3) & 1, anim);
 }

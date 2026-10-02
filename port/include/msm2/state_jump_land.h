@@ -1,13 +1,54 @@
-// HeroStateJumpLandLocal: the running landing, Run with overrides (docs/re/abilities/landing.md).
-// Driver 0xb246c10 (0x378), vtable 0x544a738.
+// HeroStateJumpLand: the running landing, Run with overrides (docs/re/abilities/landing.md).
+// Processor 0xb246af0 (0x1a0), vtable 0x544a000; driver JumpLandLocal 0xb246c10 (0x378), vtable 0x544a738.
 #pragma once
 #include <cstddef>
 #include <cstdint>
 
 #include "msm2/math.h"
+#include "msm2/state_landing.h"
 #include "msm2/state_run.h"
 
 namespace msm2::state {
+
+struct JumpLandProc {
+  uint8_t run[0x188];  // HeroStateRun processor
+  uint32_t anim;       // +0x188 data +0x48; vf21's choice once read
+  uint32_t type;       // +0x18c data +0x58
+  float fall;          // +0x190 data +0x4c
+  uint8_t strafe;      // +0x194 data +0x59: the default anim is 0x6c238546, not 0x98901568
+  uint8_t mode2;       // +0x195 [cache+0x2a8] +0x50 == 2
+  uint8_t mode1;       // +0x196 [cache+0x2a8] +0x50 == 1
+  uint8_t animRead;    // +0x197 vf21 has looked the default anim up in the graph
+  uint8_t soft;        // +0x198 within the run-landing limits: graph 0x7e41973b = 0xbe49abbe, else 0x3b482ae0
+  uint8_t pad199[7];
+};
+static_assert(offsetof(JumpLandProc, anim) == 0x188 && offsetof(JumpLandProc, strafe) == 0x194 &&
+              offsetof(JumpLandProc, soft) == 0x198 && sizeof(JumpLandProc) == 0x1a0);
+
+// Callees of the processor overrides; [cache] is the processor's +0xf0.
+struct JumpLandProcEnv {
+  virtual void RunOnEnter(const JumpLandData& d) = 0;  // HeroStateRun 0x12ff7a0
+  virtual void RunReset() = 0;                         // 0x12ff520
+  virtual void RunOnExit() = 0;                        // 0x12ff6f0
+  virtual uint32_t RunAnim() = 0;                      // vf21 0x1300280
+  virtual bool RunVf25(float* out) = 0;                // 0x1300fb0
+  virtual int32_t Mode2a8() = 0;                       // [cache+0x2a8] +0x50, 0 without
+  // [cache+0xa8] flag component (OnEnter calls it unchecked, so it exists).
+  virtual bool Flag(uint32_t bit) = 0;                 // vf12 (+0x60)
+  virtual void SetFlag(uint32_t bit) = 0;              // vf10 (+0x50)
+  virtual void ClearFlag(uint32_t bit) = 0;            // vf11 (+0x58)
+  virtual bool Combat() = 0;                           // [cache+0xd8] and 0x115dd50 on it
+  virtual void RunLandLimits(float* fall, float* speed) = 0;  // 0x144c000([cache+0x80], fall, speed)
+  virtual void SetGraphVar(uint32_t name, uint32_t value) = 0;  // 0x28ce990(graph, name, value)
+  virtual bool GraphHas(uint32_t anim) = 0;            // 0x28cd810(graph, anim)
+  virtual void Clear2d8() = 0;                         // [cache+0x2d8] +0x240 = 0, when it exists
+};
+
+void JumpLandProcOnEnter(JumpLandProc& p, const JumpLandData& d, JumpLandProcEnv& env);  // vf11 0x12e5cf0
+void JumpLandProcReset(JumpLandProc& p, JumpLandProcEnv& env);                           // vf10 0x12e5cb0
+void JumpLandProcOnExit(JumpLandProcEnv& env);                                           // vf13 0x12e5e80
+uint32_t JumpLandProcAnim(JumpLandProc& p, JumpLandProcEnv& env);                        // vf21 0x12e5ef0
+bool JumpLandProcVf25(float* out, JumpLandProcEnv& env);                                 // vf25 0x12e5ec0
 
 struct JumpLandDriver {
   RunDriver run;
@@ -90,6 +131,18 @@ struct JumpLandCheckEnv {
   virtual bool Tm70(uint32_t mode) = 0;
 };
 
+struct JumpLandEnterEnv {
+  virtual void RunOnEnter(const JumpLandData& d) = 0;  // HeroStateRunLocal 0x13027c0
+  virtual int32_t CameraMode() = 0;                    // [cache+0x108] +0x788, 0 without the camera
+  virtual void CameraLandBlend() = 0;                  // 0xf7dec0(camera +0x3a8, 1.0)
+  // 0x29b9ef0 subscriptions of the event handler 0x12e6e70 (JumpLandEvent) to the keys at .data 0xba80238 and
+  // 0xba80248, flags 0x10101.
+  virtual void SubscribeEvents() = 0;
+};
+
+void JumpLandDriverOnEnter(JumpLandDriver& d, const JumpLandData& data, JumpLandEnterEnv& env);  // vf11 0x12e6080
+// 0x12e6e70: an event of `type` with its +0x144 and +0x138.
+void JumpLandEvent(JumpLandDriver& d, uint32_t type, uint32_t e144, uint8_t e138);
 bool JumpLandCheckTransitions(JumpLandDriver& d, JumpLandCheckEnv& env);  // vf12 0x12e61d0
 bool JumpLandIdle(const JumpLandDriver& d, bool a, uint32_t anim, JumpLandCheckEnv& env);  // vf52 0x12e69f0
 
