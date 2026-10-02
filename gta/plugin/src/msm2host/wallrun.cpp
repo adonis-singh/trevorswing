@@ -302,8 +302,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     float WallInfoF128() override { return h->trackerF128(); }
     void ImpactSound() override {}
     void Cache2d8Mode() override {}
-    // STAND-IN: no 0x1060790 direction request (the camera mover's +0x240, which mover vf12 0x999960 consumes; vf12
-    // is not ported).
+    // 0x1060790's direction request (camera mover +0x240) is read only by the mover's activation vf12 0x999960, which
+    // the host never runs (the hero camera stays active), and CameraExit clears it.
     Mat4 CameraEnter(const Vec3&) override { return f->camera; }
     void CameraSetE64() override { cam().controller().swingcam.aim_off = 1; }
     float EnterWallInfo(const Vec3& n, const Vec3& v) override { return h->trackerEnterWallInfo(n, v); }
@@ -399,7 +399,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     void MoverSetFlag(uint32_t bit) override { mover.flags154 |= bit; }
     void MoverClearFlag(uint32_t bit) override { mover.flags154 &= ~bit; }
     void ManagerExit(float) override {}
-    // 0x1060790(c, &zero) is the empty request: the host never makes one (CameraEnter).
+    // 0x1060790(c, &zero): see CameraEnter.
     void CameraExit() override {
         cam().targetState().src.flags &= 0x5f;
         cameraBackClear();
