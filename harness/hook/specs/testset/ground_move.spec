@@ -88,6 +88,11 @@ hook run_paction 12ff8e0
   pre  msg    rdx 0x420
   pre  actor  [[rcx+0x10]] 0x80
   pre  mover  [[rcx+0xf0]+0xf8] 0x780
+  pre  cache  [rcx+0xf0] 0x330
+  pre  enums  [[img+0x9e9ba70]+0x20] 0x100
+  pre  avoid  [[rcx+0xf0]+0x2c0]+0x174 4
+  pre  clock  img+0xc10e6e0 8
+  pre  fxkeep img+0xb1f1a20 1
   post regs
   post proc   @rcx 0x188
   post mover  [[@rcx+0xf0]+0xf8] 0x780
@@ -103,10 +108,18 @@ hook run_penter 12ff7a0
   pre  proc   rcx 0x188
   pre  data   rdx 0xa0
   pre  mover  [[rcx+0xf0]+0xf8] 0x780
+  pre  actor  [[rcx+0x10]] 0x80
+  pre  cache  [rcx+0xf0] 0x330
+  pre  enums  [[img+0x9e9ba70]+0x20] 0x100
+  pre  avoid  [[rcx+0xf0]+0x2c0]+0x174 4
+  pre  clock  img+0xc10e6e0 8
+  pre  fxkeep img+0xb1f1a20 1
   post proc   @rcx 0x188
+  post mover  [[@rcx+0xf0]+0xf8] 0x780
 hook run_pexit 12ff6f0
   pre  regs
   pre  proc   rcx 0x188
+  pre  cache  [rcx+0xf0] 0x330
   post proc   @rcx 0x188
 hook run_denter 13027c0
   pre  regs
@@ -379,7 +392,7 @@ hook rn_clipresolve 28ce180
 hook rn_cliplookup 28b6720
   callers 12ff6f0-130a500
   post regs
-  post head   rax 4
+  post inst   rax 0x408
 hook rn_cready 28d7b40
   callers 12ff6f0-130a500
   post regs
@@ -608,5 +621,143 @@ hook rn_htt4 f32890
   callers 12ff6f0-130a500
   pre  regs
 hook rn_mmexit 350c8e0
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_graphu 28cc260
+  callers 12ff6f0-130a500
+  pre  regs
+  post regs
+hook rn_graphtag 28ce990
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_graphint 28ceaf0
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_graphfloat 28cebc0
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_dt 29ba820
+  callers 12ff6f0-130a500
+  post regs
+hook rn_graphvarf 28d2a10
+  callers 12ff6f0-130a500
+  pre  regs
+  post v      @rdx 4
+hook rn_shared 107df40
+  callers 12ff6f0-130a500
+  post rate   rax+0xd90 4
+hook rn_layerdur 28cc330
+  callers 12ff6f0-130a500
+  post regs
+hook rn_layerphase 28cc7a0
+  callers 12ff6f0-130a500
+  post regs
+hook rn_rootspeed 28cc530
+  callers 12ff6f0-130a500
+  post regs
+hook rn_vf31 1301bf0
+  callers 12ff6f0-130a500
+  pre  regs
+  post regs
+  post inst   rax 0x408
+hook rn_vf32 1301c40
+  callers 12ff6f0-130a500
+  post regs
+  post vc     rax 0x18
+hook rn_variant 1eff7d0
+  callers 12ff6f0-130a500
+  pre  regs
+  post v      rax 0x10
+hook rn_random 307ec20
+  callers 12ff6f0-130a500
+  post regs
+hook rn_weapon 115c6e0
+  callers 12ff6f0-130a500
+  post regs
+hook rn_instance 28cc1a0
+  callers 12ff6f0-130a500
+  pre  regs
+  post regs
+  post inst   rax 0x408
+hook rn_pintag 28daca0
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_pinvalue 28db0d0
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_release 28cadb0
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_clipfx f16470
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_stopdist f8fe00
+  callers 12ff6f0-130a500
+  post regs
+hook rn_setrate 28ce590
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_read 35051c0
+  callers 12ff6f0-130a500
+  pre  regs
+  post regs
+  post v      @r8 0x10
+hook rn_movermove 35145b0
+  callers 12ff6f0-130a500
+  pre  regs
+  pre  disp   rdx 0xc
+  pre  facing r8 0xc
+  post mover  @rcx 0x780
+hook rn_local 28a5b60
+  callers 12ff6f0-130a500
+  post regs
+hook rn_headlook 1459690
+  callers 12ff6f0-130a500
+  pre  regs
+  pre  args   rsp+0x28 0x18
+  post y      [@rsp+0x30] 4
+  post p      [@rsp+0x38] 4
+hook rn_fxparam 325e780
+  callers 12ff6f0-130a500
+  pre  regs
+  pre  args   rsp+0x28 0x20
+hook rn_fxparamoff 325e720
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_fxbegin 32607e0
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_fxend 32607f0
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_sound 2a3eea0
+  callers 12ff6f0-130a500
+  pre  regs
+  pre  args   rsp+0x50 0x10
+hook rn_baseonenter 3673ab0
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_baseonenter2 3673f60
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_weapon2 115cb90
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_herograph fbb0a0
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_baseonexit 3674a80
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_fxstop1 325e710
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_fxstop2 325e700
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_releasecls 28cae60
+  callers 12ff6f0-130a500
+  pre  regs
+hook rn_restartlayer 28cb150
   callers 12ff6f0-130a500
   pre  regs

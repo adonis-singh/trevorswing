@@ -1,15 +1,17 @@
 // Differential test of the Run driver RunLocal (port/state/run.cpp) on recordings made with
 // harness/hook/specs/testset/ground_move.spec: RunMotion vf22 0x13030c0 (run_motion), RunFrame 0x1308910
 // (run_dmotion), RunTransitions vf12 0x1302b90 (run_dcheck), RunPhaseB 0x130a1d0 (run_dphaseb), RunEnter 0x13027c0
-// (run_denter) and RunExit 0x1302bf0 (run_dexit). Every recorded call is replayed from the driver's pre dump, the
+// (run_denter), RunExit 0x1302bf0 (run_dexit), and the processor's RunProcMessage vf15 0x12ff8e0 (run_paction),
+// RunProcEnter vf11 0x12ff7a0 (run_penter) and RunProcExit vf13 0x12ff6f0 (run_pexit). Every recorded call is replayed from the driver's pre dump, the
 // mover, the actor, the graph root block and the memory dumps of the call; the port's env answers from the
 // recorded engine callees (gm_* and rn_*), which must come in the recorded order. Run's own functions the port runs
-// inline (run_speed, run_facing, run_motion, run_daction, run_dupdate) are replaced by their calls. The driver, the
-// mover, the motion, the result and the restart globals after the call must match.
+// inline (run_speed, run_facing, run_motion, run_daction, run_dupdate, run_plean) are replaced by their calls. The
+// driver or processor, the mover, the motion, the result and the restart globals after the call must match.
 // Usage: state_run <recordings> <test set>
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 
@@ -32,12 +34,13 @@ std::optional<Span> opt_dump(const st::Node& n, const char* label) {
   return has_dump(n, 0, label) ? n.dump(0, label) : std::nullopt;
 }
 
-const std::set<std::string> kInline = {"run_speed", "run_facing", "run_motion", "run_daction", "run_dupdate"};
+const std::set<std::string> kInline = {"run_speed", "run_facing", "run_motion", "run_daction", "run_dupdate",
+                                        "run_plean"};
 
 // The message members 0x3093b20 resolves and 0x3505730 writes, by crc32 key, up to the send.
 using Message = std::map<uint32_t, std::vector<uint8_t>>;
 
-struct Replay final : RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
+struct Seq {
   const st::Node& on;
   ts::Checker& chk;
   const uint64_t base;
@@ -45,14 +48,15 @@ struct Replay final : RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
   size_t next = 0;
   bool desync = false;
   uint8_t* mover = nullptr;
-  std::optional<Span> cache, gflags, avoid, tracker, mj, tm7d0, crowd, alert, stance;
+  std::optional<Span> cache, gflags, avoid, tracker, mj, tm7d0, crowd, alert, stance, enums, fxkeep, actor;
   std::optional<Mat4> xform;
 
-  Replay(const st::Node& n, ts::Checker& c, uint64_t imageBase, bool flatten) : on(n), chk(c), base(imageBase) {
+  Seq(const st::Node& n, ts::Checker& c, uint64_t imageBase, bool flatten) : on(n), chk(c), base(imageBase) {
     add(n, flatten);
     cache = opt_dump(n, "cache"), gflags = opt_dump(n, "gflags"), avoid = opt_dump(n, "avoid");
     tracker = opt_dump(n, "tracker"), mj = opt_dump(n, "mj"), tm7d0 = opt_dump(n, "tm7d0");
     crowd = opt_dump(n, "crowd"), alert = opt_dump(n, "alert"), stance = opt_dump(n, "stance");
+    enums = opt_dump(n, "enums"), fxkeep = opt_dump(n, "fxkeep"), actor = opt_dump(n, "actor");
   }
   // rn_xform is the actor's transform, the same for every call of one state function; the port reads it from
   // the actor where the exe calls it, so it is answered out of order.
@@ -137,6 +141,11 @@ struct Replay final : RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
     chk.eq_bytes(it->second, {reinterpret_cast<const uint8_t*>(&v), sizeof v}, "message member", on.frame);
   }
 
+};
+
+struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
+  using Seq::Seq;
+
   // RunStateEnv
   Vec3 MoverVelocity() override { return vec(kid("rn_movervel"), "v"); }
   float TimeInState() override { return xmm0(kid("gm_timestate")); }
@@ -205,12 +214,14 @@ struct Replay final : RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
     return al(k);
   }
   int32_t GaitIndex() override {
+    const st::Node* v = kid("rn_graphu");
+    if (v) arg(v->pre_regs().rdx, 0x6341694, "gait variable");
     const st::Node* k = kid("rn_gaitidx");
     return k ? int32_t(k->post_regs().rax) : 0;
   }
   int32_t CurrentClipId() override {
     const st::Node* k = kid("rn_cliplookup");
-    return k ? st::load<int32_t>(k->post_dump("head")) : 0;
+    return k ? st::load<int32_t>(k->post_dump("inst")) : 0;
   }
   bool ClipAcquire(uint32_t hash) override {
     const st::Node* r = kid("rn_clipresolve");
@@ -310,7 +321,9 @@ struct Replay final : RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
   }
 
   // RunAvoidEnv, RunWallEnv
-  void AvoidBump() override { calls("rn_bump"); }
+  void AvoidBump() override {
+    if (slot(0x2b0)) calls("rn_bump"), calls("rn_sound");
+  }
   bool WallComponent(Vec3* point) override {
     const st::Node* c = comp();
     if (!c || !c->post_regs().rax) return false;
@@ -551,6 +564,239 @@ struct Replay final : RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
   float TimeSinceMessage() override { return xmm0(kid("rn_tsm")); }
 };
 
+// The processor's env. Graph instances are copies of their recorded dumps; the port hands them back by pointer, and
+// the calls taking them must get the recorded address.
+struct ProcReplay final : Seq, RunProcEnv {
+  using Seq::Seq;
+  std::map<const void*, uint64_t> insts;
+  std::vector<std::unique_ptr<uint8_t[]>> owned;
+
+  void* inst(const st::Node* k) {
+    if (!k || !k->post_regs().rax) return nullptr;
+    const Span d = k->post_dump("inst");
+    auto copy = std::make_unique<uint8_t[]>(d.size());
+    std::memcpy(copy.get(), d.data(), d.size());
+    void* p = copy.get();
+    owned.push_back(std::move(copy));
+    insts[p] = k->post_regs().rax;
+    return p;
+  }
+  uint64_t addr(const void* p) {
+    auto it = insts.find(p);
+    if (it == insts.end()) std::abort();
+    return it->second;
+  }
+
+  bool HasGraph() override { return slot(0x50) != 0; }
+  uint32_t GraphU(uint32_t hash) override {
+    const st::Node* k = kid("rn_graphu");
+    if (k) arg(k->pre_regs().rdx, hash, "graph var hash");
+    return k ? uint32_t(k->post_regs().rax) : 0;
+  }
+  void GraphTag(uint32_t hash, uint32_t v) override {
+    const st::Node* k = kid("rn_graphtag");
+    if (k) arg(k->pre_regs().rdx, hash, "graph tag hash"), arg(k->pre_regs().r8, v, "graph tag");
+  }
+  void GraphInt(uint32_t hash, int32_t v) override {
+    const st::Node* k = kid("rn_graphint");
+    if (k) arg(k->pre_regs().rdx, hash, "graph int hash"), arg(k->pre_regs().r8, uint32_t(v), "graph int");
+  }
+  void GraphFloat(uint32_t hash, float v) override {
+    const st::Node* k = kid("rn_graphfloat");
+    if (k) arg(k->pre_regs().rdx, hash, "graph float hash"), argf(k->pre_regs().xmm_f(2), v, "graph float");
+  }
+  uint32_t EnumHash(int32_t i) override { return mem<uint32_t>(enums, size_t(i) * 4, "enums"); }
+  bool Ride(float*, Vec3*, float*, float*) override {
+    const st::Node* c = comp();
+    if (c && c->post_regs().rax) fail("ride component not recorded");
+    return false;
+  }
+  float RideBank() override {
+    fail("ride component not recorded");
+    return 0.0f;
+  }
+  const RunSteerCfg& SteerCfg(int32_t gait) override {
+    static const RunSteerCfg none{};
+    const st::Node* k = kid(gait == kGaitSprint ? "gm_steersprint" : gait == kGaitWalk ? "gm_steerwalk" : "gm_steercfg");
+    return k ? *reinterpret_cast<const RunSteerCfg*>(k->post_dump("cfg").data()) : none;
+  }
+  Mat4 ActorXform() override {
+    if (!xform) fail("actor transform not recorded");
+    return xform.value_or(Mat4{});
+  }
+  RunLayerInst* LayerInstance() override { return static_cast<RunLayerInst*>(inst(kid("rn_cliplookup"))); }
+  float Dt() override { return xmm0(kid("rn_dt")); }
+  float GraphVarF(uint32_t hash) override {
+    const st::Node* k = kid("rn_graphvarf");
+    if (!k) return 0.0f;
+    arg(k->pre_regs().r8, hash, "graph float var hash");
+    return st::load<float>(k->post_dump("v"));
+  }
+  float SlopeRate() override {
+    const st::Node* k = kid("rn_shared");
+    return k ? st::load<float>(k->post_dump("rate")) : 0.0f;
+  }
+  float LayerDuration() override { return xmm0(kid("rn_layerdur")); }
+  float LayerTime() override { return xmm0(kid("gm_graphphase")); }
+  bool GraphEvent() override { return call("rn_gevent"); }
+  float LayerPhase() override { return xmm0(kid("rn_layerphase")); }
+  float LayerRootSpeed() override { return xmm0(kid("rn_rootspeed")); }
+  float TimeInState() override { return xmm0(kid("gm_timestate")); }
+  uint32_t VariantCount() override {
+    const st::Node* k = kid("rn_vf32");
+    return k ? st::load<uint32_t>(k->post_dump("vc"), 0x10) : 0;
+  }
+  const RunVariant& Variant(uint32_t i) override {
+    static const RunVariant none{};
+    const st::Node* k = kid("rn_variant");
+    if (!k) return none;
+    arg(k->pre_regs().rdx, i, "variant index");
+    return *reinterpret_cast<const RunVariant*>(k->post_dump("v").data());
+  }
+  uint32_t Random() override {
+    const st::Node* k = kid("rn_random");
+    return k ? uint32_t(k->post_regs().rax) : 0;
+  }
+  uint32_t AvoidFlags() override { return mem<uint32_t>(avoid, 0, "avoid"); }
+  bool WeaponActive() override { return call("rn_weapon"); }
+  void* LinkedGraph() override {
+    const st::Node* c = comp();
+    if (!c || !c->post_regs().rax) return nullptr;
+    const st::Node* e = kid("rn_entity");
+    if (!e || !e->post_regs().rax) return nullptr;
+    const st::Node* g = comp();
+    return g ? reinterpret_cast<void*>(g->post_regs().rax) : nullptr;
+  }
+  void* Instance(void* graph, uint32_t cls) override {
+    const st::Node* k = kid("rn_instance");
+    if (!k) return nullptr;
+    arg(k->pre_regs().rcx, graph ? uint64_t(graph) : slot(0x50), "instance graph");
+    arg(k->pre_regs().rdx, cls, "instance class");
+    return inst(k);
+  }
+  void* Request(uint32_t clip, float blend) override {
+    const st::Node* k = kid("rn_vf31");
+    if (!k) return nullptr;
+    arg(k->pre_regs().rdx, clip, "request clip");
+    argf(k->pre_regs().xmm_f(3), blend, "request blend");
+    return inst(k);
+  }
+  void PinTag(void* in, uint32_t hash) override {
+    const st::Node* k = kid("rn_pintag");
+    if (k) arg(k->pre_regs().rcx, addr(in), "pin tag instance"), arg(k->pre_regs().rdx, hash, "pin tag hash");
+  }
+  void PinValue(void* in, uint32_t hash) override {
+    const st::Node* k = kid("rn_pinvalue");
+    if (k) arg(k->pre_regs().rcx, addr(in), "pin value instance"), arg(k->pre_regs().rdx, hash, "pin value hash");
+  }
+  bool Looping(void* in) override { return static_cast<const uint8_t*>(in)[4] & 4; }
+  void SetClock(void*, uint16_t, float) override {}
+  void Release(void* in) override {
+    const st::Node* k = kid("rn_release");
+    if (k) arg(k->pre_regs().rdx, addr(in) + 0x42c, "release instance");
+  }
+  void ClipFx(uint32_t clip) override {
+    const st::Node* c = comp();
+    if (!c || !c->post_regs().rax) return;
+    const st::Node* k = kid("rn_clipfx");
+    if (k) arg(k->pre_regs().rdx, clip, "clip fx");
+  }
+  float ActorScale() override { return actor ? st::load<float>(*actor, 0x78) : 1.0f; }
+  bool HasStopTarget() override {
+    const st::Node* c = comp();
+    return c && c->post_regs().rax;
+  }
+  float StopDistance() override { return xmm0(kid("rn_stopdist")); }
+  void SetRate(float rate, int layer) override {
+    const st::Node* k = kid("rn_setrate");
+    if (k) argf(k->pre_regs().xmm_f(1), rate, "rate"), arg(k->pre_regs().r8, uint32_t(layer), "rate layer");
+  }
+
+  bool MessageField(uint32_t key, void* dst, uint32_t size) override {
+    const st::Node* m = kid("rn_member");
+    if (!m) return false;
+    arg(m->pre_regs().rdx, key, "message key");
+    if (!m->dump(1, "idx")) return false;
+    const st::Node* r = kid("rn_read");
+    if (!r) return false;
+    arg(r->pre_regs().r9, size, "message read size");
+    if (!al(r)) return false;
+    std::memcpy(dst, r->post_dump("v").data(), size);
+    return true;
+  }
+  void MoverMove(const Vec3& disp, const Vec3& facing, bool turn) override {
+    const st::Node* k = kid("rn_movermove");
+    if (!k) return;
+    argv(k->pre_dump("disp"), disp, "mover move");
+    argv(k->pre_dump("facing"), facing, "mover move facing");
+    arg(uint8_t(k->pre_regs().r9), turn, "mover move turn");
+    std::memcpy(mover, k->post_dump("mover").data(), 0x780);
+  }
+  bool LocalActor() override { return call("rn_local"); }
+  void HeadLook(float yaw, float pitch, float yawMax, float pitchMax, float* yawOut, float* pitchOut) override {
+    const st::Node* k = kid("rn_headlook");
+    if (!k) return;
+    argf(k->pre_regs().xmm_f(1), yaw, "head look yaw");
+    argf(k->pre_regs().xmm_f(2), pitch, "head look pitch");
+    argf(k->pre_regs().xmm_f(3), yawMax, "head look yaw max");
+    argf(st::load<float>(k->pre_dump("args")), pitchMax, "head look pitch max");
+    *yawOut = st::load<float>(k->post_dump("y"));
+    *pitchOut = st::load<float>(k->post_dump("p"));
+  }
+  bool HasFootFx() override { return slot(0x318) != 0; }
+  void FootFxParam(uint32_t param, uint32_t value) override {
+    const st::Node* k = kid("rn_fxparam");
+    if (k) arg(k->pre_regs().rdx, param, "foot fx param"), arg(st::load<uint32_t>(k->pre_dump("args"), 0x18), value, "foot fx value");
+  }
+  void FootFxParamOff(uint32_t param) override {
+    const st::Node* k = kid("rn_fxparamoff");
+    if (k) arg(k->pre_regs().rdx, param, "foot fx param off");
+  }
+  void FootFxBegin() override { calls("rn_fxbegin"); }
+  void FootFxEnd() override { calls("rn_fxend"); }
+  bool FootFxKeep() override { return mem<uint8_t>(fxkeep, 0, "fxkeep"); }
+  void Sound(uint32_t event, float a, float b) override {
+    const st::Node* k = kid("rn_sound");
+    if (!k) return;
+    arg(k->pre_regs().rdx, event, "sound event");
+    argf(st::load<float>(k->pre_dump("args")), a, "sound a");
+    argf(st::load<float>(k->pre_dump("args"), 8), b, "sound b");
+  }
+  void InitProcessor() override { std::abort(); }
+  void SetProcFlags(uint32_t) override { std::abort(); }
+  const RunSpeedTable& BaseSpeedTable() override {
+    static const RunSpeedTable none{};
+    const st::Node* k = kid("rn_tblbase");
+    return k ? *reinterpret_cast<const RunSpeedTable*>(k->post_dump("tbl").data()) : none;
+  }
+  void AbilityUnlock() override { std::abort(); }
+  void CameraHint(uint32_t) override { std::abort(); }
+  void StateTag(int32_t) override { std::abort(); }
+  void Subscribe() override { std::abort(); }
+  void BaseOnEnter() override { calls("rn_baseonenter"), calls("rn_baseonenter2"); }
+  void WeaponModes() override {
+    if (!slot(0xd0)) return;
+    const st::Node* a = kid("rn_setcombat");
+    if (a) arg(uint8_t(a->pre_regs().rdx), 3, "weapon mode");
+    const st::Node* b = kid("rn_weapon2");
+    if (b) arg(uint8_t(b->pre_regs().rdx), 2, "weapon mode 2");
+  }
+  void HeroGraphRequest(uint32_t hash) override {
+    const st::Node* k = kid("rn_herograph");
+    if (k) arg(k->pre_regs().rdx, hash, "hero graph request");
+  }
+  void BaseOnExit() override { calls("rn_baseonexit"); }
+  void FootFxStop() override { calls("rn_fxstop1"), calls("rn_fxstop2"); }
+  void ReleaseClass(uint32_t cls) override {
+    const st::Node* k = kid("rn_releasecls");
+    if (k) arg(k->pre_regs().rdx, cls, "release class");
+  }
+  void RestartLayer(uint32_t layer) override {
+    const st::Node* k = kid("rn_restartlayer");
+    if (k) arg(k->pre_regs().rdx, layer, "restart layer");
+  }
+};
+
 // The memory RunFrame and RunRefresh read, from the call's dumps.
 struct FrameIn {
   RunFrameIn in{};
@@ -604,6 +850,17 @@ RunEnterData enter_data(Span s, const Vec3& dir) {
   return e;
 }
 
+// OnEnter's forced direction (0x35365e0) is part of its data; the port gets it with the data block.
+Vec3 take_enter_dir(std::vector<const st::Node*>& kids) {
+  for (size_t i = 0; i < kids.size(); ++i)
+    if (kids[i]->name() == "rn_enterdir") {
+      const Vec3 dir = st::load<Vec3>(kids[i]->post_dump("v"));
+      kids.erase(kids.begin() + i);
+      return dir;
+    }
+  return {};
+}
+
 struct Count {
   int n = 0, skipped = 0;
 };
@@ -615,6 +872,7 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   st::SessionChecks all{"state_run"};
   std::set<std::string> keep = {"run_motion", "run_dmotion", "run_dcheck", "run_dphaseb", "run_denter", "run_dexit",
+                                "run_paction", "run_penter", "run_pexit",
                                 "gm_speedcfg", "gm_walkcfg", "gm_sprintcfg", "gm_steercfg", "gm_steerwalk",
                                 "gm_steersprint", "gm_timestate", "gm_timephase", "gm_graphphase", "gm_goto", "gm_push"};
   keep.insert(kInline.begin(), kInline.end());
@@ -688,19 +946,44 @@ int main(int argc, char** argv) {
       Mover mv(on.pre_dump("mover"));
       Replay env(on, chk, rec.image_base, true);
       env.mover = mv.b;
-      Vec3 dir{};
-      for (size_t i = 0; i < env.kids.size(); ++i)
-        if (env.kids[i]->name() == "rn_enterdir") {
-          dir = st::load<Vec3>(env.kids[i]->post_dump("v"));
-          env.kids.erase(env.kids.begin() + i);
-          break;
-        }
+      const Vec3 dir = take_enter_dir(env.kids);
       const FrameIn fin(on);
       RunProc proc{};
       RunEnter(d, proc, mv.m(), enter_data(on.pre_dump("data"), dir), fin.in, env);
       if (!env.done()) return false;
       chk.eq_bytes(bytes(d), on.post_dump("drv"), "enter driver", on.frame);
       chk.eq_bytes(mv.span(), on.post_dump("mover"), "enter mover", on.frame);
+      return true;
+    });
+    run("run_paction", [&](const st::Node& on) {
+      RunProc p = st::load<RunProc>(on.pre_dump("proc"));
+      Mover mv(on.pre_dump("mover"));
+      ProcReplay env(on, chk, rec.image_base, true);
+      env.mover = mv.b;
+      RunProcMessage(p, mv.m(), st::load<double>(on.pre_dump("clock")), env);
+      if (!env.done()) return false;
+      chk.eq_bytes({reinterpret_cast<const uint8_t*>(&p), sizeof p}, on.post_dump("proc"), "processor", on.frame);
+      chk.eq_bytes(mv.span(), on.post_dump("mover"), "processor mover", on.frame);
+      return true;
+    });
+    run("run_penter", [&](const st::Node& on) {
+      RunProc p = st::load<RunProc>(on.pre_dump("proc"));
+      Mover mv(on.pre_dump("mover"));
+      ProcReplay env(on, chk, rec.image_base, true);
+      env.mover = mv.b;
+      const Vec3 dir = take_enter_dir(env.kids);
+      RunProcEnter(p, mv.m(), st::load<double>(on.pre_dump("clock")), enter_data(on.pre_dump("data"), dir), env);
+      if (!env.done()) return false;
+      chk.eq_bytes({reinterpret_cast<const uint8_t*>(&p), sizeof p}, on.post_dump("proc"), "processor enter", on.frame);
+      chk.eq_bytes(mv.span(), on.post_dump("mover"), "processor enter mover", on.frame);
+      return true;
+    });
+    run("run_pexit", [&](const st::Node& on) {
+      const RunProc p = st::load<RunProc>(on.pre_dump("proc"));
+      ProcReplay env(on, chk, rec.image_base, true);
+      RunProcExit(p, env);
+      if (!env.done()) return false;
+      chk.eq_bytes({reinterpret_cast<const uint8_t*>(&p), sizeof p}, on.post_dump("proc"), "processor exit", on.frame);
       return true;
     });
     run("run_dexit", [&](const st::Node& on) {
