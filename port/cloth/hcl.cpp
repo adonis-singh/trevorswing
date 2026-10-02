@@ -131,6 +131,9 @@ void setActive(void* instance, bool on) { f461f0a0::clothSetActive(instance, on)
 void stepMemory(void* world, uint32_t threads, uint8_t* shared, uint32_t* size, void* instances) {
   f461f0a0::clothStepMemory(world, threads, shared, size, instances);
 }
+void fillTransforms(void* record, void* modelInstance, const float* root) {
+  f461f0a0::clothFillTransforms(record, modelInstance, root);
+}
 void worldStep(void* world, uint32_t threads, float dt, void* memory) {
   g_tasks.clear();
   f461f0a0::clothWorldStep(world, g_queue, threads, dt, memory);

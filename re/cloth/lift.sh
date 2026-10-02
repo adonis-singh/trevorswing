@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Regenerates port/cloth/hcl.inc: MSM2's Havok Cloth runtime (the functions msm2::hcl exposes, from hclWorld's ctor to
-# the cloth tasks' process) lifted by re/lift_msm2.py over the executed RVAs of data/cloth/traces (run.sh trace).
+# Regenerates port/cloth/hcl.inc: MSM2's Havok Cloth runtime and Insomniac's transform fill (the functions msm2::hcl
+# exposes) lifted by re/lift_msm2.py over the executed RVAs of data/cloth/traces (run.sh trace).
 # The Havok heap, hkMemoryAllocator calls, the task queue and the system clock are the host's (port/cloth/hcl.cpp);
 # every indirect call site gets the targets the traces saw (sites.py).
 set -euo pipefail
@@ -27,6 +27,7 @@ data/venv/bin/python re/lift_msm2.py 0x461f0a0 clothTaskProcess 'rcx:ptr->void' 
   --entry 0x46202b0=clothPreTaskProcess='rcx:ptr->void' \
   --entry 0x46200a0=clothPostTaskProcess='rcx:ptr->void' \
   --entry 0x461fbe0=clothBranchTaskProcess='rcx:ptr->void' \
+  --entry 0x2be2560=clothFillTransforms='rcx:ptr,rdx:ptr,r8:ptr->void' \
   --call 0x4783ce0='g[0] = clothAlloc(g[1]);' \
   --call 0x4783d80='clothFree(g[1]);' \
   --call 0x4798570='g[0] = clothAddTask(g[2], g[8]);' \

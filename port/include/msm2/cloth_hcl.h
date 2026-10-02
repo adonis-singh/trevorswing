@@ -24,6 +24,13 @@ void addInstance(void* world, void* instance);                                  
 void setActive(void* instance, bool on);                                            // 0x4554670
 // The step memory hclWorld::step needs for threads (out: shared flag, size), over the instances array (+0x18).
 void stepMemory(void* world, uint32_t threads, uint8_t* shared, uint32_t* size, void* instances);  // 0x454ca20
+// Insomniac's per-frame fill of a cloth record's transform sets from its model instance's joints (0x2be2560): each
+// transform k = the matrix of joint remap[k] times root, rows normalized, translation relative to the instance's
+// origin, then their inverse transposes. Record +0xb4 instance count, +0xd0 instances (0x18 apart, the instance
+// first); model instance +0x80 the model, +0x94 0xffff, +0xd8 joint matrices; model +0x138 the skeleton (u16 +2 joint
+// count), +0xc0 a block with the u16 transform list at +0x18 and its count at +0x3e, +0x168 the cloth joint remap
+// (model section 0x5A39FAB7). Instances sharing a set are consecutive.
+void fillTransforms(void* record, void* modelInstance, const float* root);        // 0x2be2560
 // hclWorld::step: assigns the memory and adds the frame's hkTasks (taken by the next runTasks).
 void worldStep(void* world, uint32_t threads, float dt, void* memory);             // 0x454e660
 // Processes the tasks the last worldStep added, Post tasks last, and releases them; returns how many ran.
