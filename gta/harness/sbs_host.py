@@ -465,11 +465,18 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, di
     latency_us = vt[onset] - q_turn
     if not 0 < latency_us < 150_000:  # measured 76-101 ms (sessions 232441, 235632)
         raise RuntimeError(f"GTA display latency {latency_us / 1000:.1f} ms out of range (shifts {sx})")
+    ss = [s for s in range(meta["padscript_done"]["frames"]) if f0 + s in rows]
+    q = np.array([int(rows[f0 + s]["qpc_us"]) for s in ss])
+    shown = int(np.sum((vt >= q[0] + latency_us) & (vt < q[-1] + latency_us)))
+    if shown < CAPTURE_SHOWN_MIN * len(ss):  # capture.py under load
+        raise RuntimeError(f"capture dropped frames: {shown} video frames for {len(ss)} rows")
+    # the onset is good to a frame; within it, the phase at which consecutive rows land on distinct video frames
+    # (at a frame boundary, presentation jitter puts pairs of rows on one frame and skips the next)
+    repeats = lambda lat: int(np.sum(np.diff(np.searchsorted(vt, q + lat)) == 0))
+    latency_us = min((latency_us + d for d in range(-8000, 8001, 500)), key=repeats)
     vmap, track = {}, {}
-    for s in range(meta["padscript_done"]["frames"]):
-        r = rows.get(f0 + s)
-        if r is None:
-            continue
+    for s in ss:
+        r = rows[f0 + s]
         t = int(r["qpc_us"]) + latency_us
         vmap[s] = int(vf[min(int(np.searchsorted(vt, t)), len(vf) - 1)][0])
         nxt = rows.get(f0 + s + 1)
@@ -485,15 +492,10 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, di
         pivot = [float(r["x"]), float(r["y"]), float(r["z"]) - 0.98]
         eye = [float(r[k]) for k in ("cam_x", "cam_y", "cam_z")]
         track[s] = (r["host"], speed, math.dist(eye, pivot), anim, pivot, eye, r["anim_playing"] == "1")
-    # a GTA frame the capture missed shows as two rows on one video frame (capture.py under load); GTA's own slow
-    # frames do not
-    repeats = sum(vmap[s] == vmap.get(s - 1) for s in vmap)
-    if repeats > CAPTURE_REPEATS_MAX * len(vmap):
-        raise RuntimeError(f"capture dropped frames: {repeats} of {len(vmap)} rows repeat the previous video frame")
     return vmap, track, latency_us / 1000
 
 
-CAPTURE_REPEATS_MAX = 0.05
+CAPTURE_SHOWN_MIN = 0.95  # video frames over the window's span per row
 ANIM_PLAYING_MIN = 0.9  # the user's failure checks (board 10-02 01:50)
 ROOT_YAW_STEP_MAX = 60.0
 
