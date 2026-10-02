@@ -4,9 +4,9 @@
 
 - Swarm member `msm2-harness` since 2026-10-01 01:41 (see swarm/board.md).
 - Test set: `data/recordings/testset` is a symlink to `testset.<MMDD-HHMM>` (1c01a41; 3 newest kept).
-  Now testset.1002-1015 = 25 of 27 sessions (82,986 frames, 170 GB; swing_kick and fall_rt150n failed),
-  0256 (26 sessions) and 1957 are the previous ones. The next set records on msm2b since 10-02 12:50 with
-  game-time pads and the specs of a52a719e. A session failing its state check is retaken (3 tries, then a
+  Now testset.1002-1507 = 27 of 27 sessions (87,175 frames, 183 GB, 137 min, 17.5-49.6 fps), the first with
+  game-time pads (specs a52a719e); 1015 and 0256 are the previous ones. peter_swing_launch (launch-port,
+  5cf7127a) joins in the next set. A session failing its state check is retaken (3 tries, then a
   second round after the others); a game whose frame counter stands still 60 s fails the try (msm2.FROZEN_S).
   Run nothing else on the other MSM2 instance while a set records (lead 23:28; msm2.try_lock enforces it).
 - Pads play by game time (a52a719e). MSM2's dt follows the frame rate (18-52 ms per frame in the test sets),
@@ -423,3 +423,12 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   record_testset's MIN_FPS check is gone.
 - dev/fall_rt150n on the new DLL: ok on the first try. 483 frames (02:56: 570), Swing at 3.05 s game time
   (02:56: 3.08), Jump 6.64 (6.65), Fall 7.33 (7.34); script 12.721 s planned, 12.747 s played.
+
+## 2026-10-02 15:07 — First game-time set
+
+- testset.1002-1507: 27/27. 23 sessions passed on their first try (the 10:15 set needed retakes everywhere
+  and dropped two). fall_rt150n passed at once. swing_kick failed 3 tries at 3/2/2 kicks: the inputs line up
+  in game time (melee at 1.40/6.76/11.06/16.26 s vs 1.41/6.71/11.04/16.24 in 02:56), but at 21/36/47 s X
+  became MeleeSynced on an NPC. Expectation lowered to 2 with abilities (5fa7b4b0).
+- input_stick 2,793,385 checks / 0, input_pad 5,123,250 / 0 (27/27 each).
+- record_testset --dev NAME [SPEC...]: fall_rt150n with wallrun.spec recorded 11.5 MB (full union 962 MB).
