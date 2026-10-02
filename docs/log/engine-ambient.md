@@ -359,3 +359,10 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   RTX 5090 filters): desc3, LUID 0x3f3, every feature and all 119 format rows equal the reference's adapter table
   0x2e89660 in ew_memory.bin (0 mismatches). Next run passed 0x1dd0 and reached gameconfig.xml's parser, which
   needed the memory: device vtable 0x2489660.
+- Game config load (0x1554d0, rage's parser 0xac6ff0): GTA's own operator new/delete now run on GTA's heap (the
+  parser frees blocks it allocated through them). Lifted: the parser's xml/rbf streams, visitors and format handlers
+  (every vtable the parser range 0xa90000-0xb20000 takes with lea), errno (_set_errno/_get_errno) and Wine's
+  strtol/strtoul/_strtoui64 semantics, and from engine/tools/boot/registrations.py: the parser callbacks of the 33
+  structure registrations under fwAllConfigs and CGameConfig (0x12bb4e0, joaat 0xfbc958e3 case-sensitive, the only
+  type gameconfig.xml names), the container factories of the static inits that list them (0x15d7d0, 0x137c590), and
+  the container vtables those factories build. All 2314 registrations' callbacks would add 10.7k functions.

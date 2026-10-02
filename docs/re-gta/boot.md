@@ -163,6 +163,24 @@ encrypted. Its tail and 0x155390, which looks up the same map, give it whole: ab
 otherwise the size, raised to the default while [0x2e96fa8] is set. The engine runs it as a host function, and
 lift.py refuses `push; ret`.
 
+The parser's structures: 2314 registration functions (each calls the structure constructor 0xae9640, sets new /
+placement new / delete with 0xae9720 and get-structure with 0xae9750, and registers its members' structures by
+calling their registrations) sit on the list [0x4152180] that the static initializers fill. gameconfig.xml needs
+fwAllConfigs' (taken by 0x15d7d0) and CGameConfig's (0x12bb4e0, 0x588 bytes, name hash 0xfbc958e3 = case-sensitive
+joaat; the only `type` the file names), 33 in all, plus the container factories of the two static initializers
+that list them (0x15d7d0, 0x137c590: 0x4f3420, 0x12bb4b0, ...). engine/tools/boot/registrations.py finds them.
+
+## From game init to CPhysics init
+
+After the config, 0x509bf0 sets pool sizes from it (0x76bc4f20 -> 0xfe9a10, 0x8da12117 -> 0xd516f0 = the ped pool
+size [0x434ab4c], 0x74b31be3 -> 0xebb720) and copies CGameConfig fields (+0x54c, +0x550, +0x558) to globals, then
+creates the window and render device (0x1c12400 at 0x50a05d). GTA's game state handler 0x23f0 (vtable 0x247b9f8)
+runs 0x509bf0 in one state and 0x2540 in the next; 0x2540 calls 0x3030, which creates the ped pool (0xd4ef80:
+0xd4e7a0 with [0x434ab4c]), the vehicle pool (0xed0620) and other managers, then runs the core init list
+0x156e00(0x29c7b10, 1). That list (gameSkeleton: per-mode lists at +0x130, {mode, dependency levels, next}; systems
+{masks, order, name hash, init, shutdown}, 0x28 bytes) holds CPhysics's init 0x10478d0 (hash 0xebfeb4c2, mode 1 ->
+0x10460e0, mode 2 -> 0x1ef6fb0).
+
 ## CPhysics init 0x10460e0, in order
 
 The physics world GTA's ped, vehicle and ragdoll code runs in: the level `[0x44696b8]` (also `[0x4ef0468]`,

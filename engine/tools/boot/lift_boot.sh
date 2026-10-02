@@ -157,19 +157,24 @@ host=(
 # wrapper 0x138660, whose address 0x138370 passes to CreateThread, with the routine 0x1940) up to its game loop: the
 # first call of the app's frame 0x1f90 (0x1003f3, after the startup 0xff7c0) unwinds to boot() (hostGameLoop); what
 # follows the loop and the routine (0x1003f8, 0x13871e: shutdown, the thread's teardown) is not lifted. 0x509bf0 runs
-# up to the cut: it returns after the game config load (0x1554d0 at 0x509ec8)
+# up to the cut: it returns after the game config load (0x1554d0) and the pool sizes it sets from the config
+# (0xfe9a10, 0xd516f0 the ped pool's, 0xebb720) and the config's copies, before 0x781c90 and the render device
+# (0x1c12400). Then, as 0x3030 does before the core init list (0x156e00(0x29c7b10, 1)) runs CPhysics init: the ped
+# pool 0xd4ef80 and the vehicle pool 0xed0620
 entries=(
   --entry '1970=liftedWinMain=rcx:ptr->void' --stop 1afb --taken 1970 --taken 12c930
   --site '1003f3=hostGameLoop(g[4]);' --stop 1003f8 --taken 138370 --stop 13871e
-  --entry '509bf0=liftedGameInit=rcx:ptr->void' --stop 509ecd
+  --entry '509bf0=liftedGameInit=rcx:ptr->void' --stop 509f9b
+  --entry 'd4ef80=liftedPedPoolInit=->void' --entry 'ed0620=liftedVehiclePoolInit=->void'
   --entry '107f1b0=liftedAddFixedObject=rcx:ptr,rdx:ptr->eax'
 )
 # vtables of objects the boot calls virtually (the local device 0x24892c0, the relative device 0x2489490, the
 # packfile 0x2488e90, the memory: device 0x2489660 the parser reads buffers with, the multi-allocator 0x248e3b0 and
-# its allocators 0x248e050, the config 0x25ef878, 0x25eef80 the parser's functions build). GTA has no RTTI: a
-# vtable ends at a slot that is not a .text address or at the next 8-aligned address the code references
+# its allocators 0x248e050, the config 0x25ef878, 0x25eef80 the parser's functions build, the pool allocator
+# 0x247cf90 of the constant .data object 0x286a310 that the pool constructor 0x15a490 allocates with). GTA has no
+# RTTI: a vtable ends at a slot that is not a .text address or at the next 8-aligned address the code references
 # (gta-re/xref.py's riprel.npz); every slot's function is a root.
-vtables=(24892c0 2489490 2488e90 2489660 248e3b0 248e050 25ef878 25eef80)
+vtables=(24892c0 2489490 2488e90 2489660 248e3b0 248e050 25ef878 25eef80 247cf90)
 # the game config load runs rage's parser (0xa90000-0xb20000), whose streams (xml 0x261ebf0, rbf 0x261ec80, ...),
 # instance visitors (0x261e420) and member handlers it calls virtually: every vtable that code takes with lea
 vtables+=($(python3 -c "
@@ -181,6 +186,21 @@ r = np.load(DATA + '/riprel.npz')
 t = np.unique(r['tgt'][(r['pos'] >= 0xa90000) & (r['pos'] < 0xb20000)])
 print(' '.join(f'{v:x}' for v in t if im.section_of(int(v)) == '.rdata'
                and im.section_of((im.u64(int(v)) - BASE) % 2**64) == '.text'))"))
+# GTA's static initializers from the table 0x28386f0 slot 3 (after the CRT's pre_cpp_initialization), as many as
+# lifted.cpp runs (kStaticInits)
+count=$(sed -n 's/^constexpr int kStaticInits = \([0-9]*\);.*/\1/p' engine/src/boot/lifted.cpp)
+inits=$(python3 -c "
+import sys; sys.path.insert(0, 'gta-re')
+from gta5 import img, BASE
+im = img()
+print(' '.join(f'{im.u64(0x28386f0 + 8 * (3 + k)) - BASE:x}' for k in range($count)))")
+listed=$(python3 engine/tools/boot/init_list.py $inits)
+# gameconfig.xml's structures: fwAllConfigs (registered by 0x15d7d0) and the one type its items name, CGameConfig
+# (0x12bb4e0, name hash 0xfbc958e3): their registrations, the static initializers that list them (and store their
+# members' container factories), and the container vtables those factories build
+{ read -r registrations; read -r config_inits; read -r config_vtables; } < <(
+  python3 engine/tools/boot/registrations.py 15d7d0 12bb4e0 --inits $inits)
+vtables+=($config_vtables)
 # functions the startup 0xff7c0 calls through pointers: slot 0 of the exit file object 0x2e88f60 (vtable 0x247b010,
 # static init 0x21c0), which formats the exit file's path (the other slots write the file when GTA exits), and the
 # hook 0x2b03e80 it calls last; the parser's format handlers 0xac20f0 registers (xml, rbf and pso readers and
@@ -202,21 +222,11 @@ for vt in (int(a, 16) for a in sys.argv[1:]):
         fs.add(im.u64(a) - BASE)
         a += 8
 print(' '.join(f'{f:x}' for f in sorted(fs)))" "${vtables[@]}")
-# GTA's static initializers from the table 0x28386f0 slot 3 (after the CRT's pre_cpp_initialization), as many as
-# lifted.cpp runs (kStaticInits)
-count=$(sed -n 's/^constexpr int kStaticInits = \([0-9]*\);.*/\1/p' engine/src/boot/lifted.cpp)
-inits=$(python3 -c "
-import sys; sys.path.insert(0, 'gta-re')
-from gta5 import img, BASE
-im = img()
-print(' '.join(f'{im.u64(0x28386f0 + 8 * (3 + k)) - BASE:x}' for k in range($count)))")
-listed=$(python3 engine/tools/boot/init_list.py $inits)
 # 0xaa2f70 fills the allocator function table 0x41518b0; zlib's inflateInit2_ 0x11f060 its stream's default
-# zalloc/zfree (0x11cbb0, 0x11cbc0) for the packfile's entries; 0x15d7d0 registers the game config's structures
-# (fwAllConfigs 0x2e96f20 and its members), each registration (0x154d80 ... 0x155230) takes the parser's callbacks
-# of one structure (new, placement new, delete, ...)
-roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20 --taken 11f060 --taken 15d7d0 --taken 154d80
-  --taken 154e50 --taken 154f50 --taken 155070 --taken 155100 --taken 155230)
+# zalloc/zfree (0x11cbb0, 0x11cbc0) for the packfile's entries; each config registration takes its structure's
+# parser callbacks (new, placement new, delete, get structure), each config static initializer the factories
+roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20 --taken 11f060)
+for f in $registrations $config_inits; do roots+=(--taken "$f"); done
 # where the protection's guards return to: engine/tools/boot/guards.py boot.inc prints those not yet in the tree
 guarded=(599509 4d6be 522ca c33e5 142bf40 148ce60 1493b40 1522740 15d1700 15d78ca 15d7910 15d7918 15d79ec 15d7a60
   15d7a68 15d7af4 15d7b6a 15d7bb0 15d7bb8 15d7c8c 15d7cf0 53e72e4 56c2afd 571d903 59257df)

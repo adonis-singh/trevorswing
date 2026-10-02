@@ -77,6 +77,8 @@ void boot(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHo
     // loop is
     if (simd::getcsr() != kGtaMxcsr) fatal("boot: GTA's startup left MXCSR " + std::to_string(simd::getcsr()));
     liftedGameInit(gGameLoopRsp, nullptr);
+    liftedPedPoolInit(gGameLoopRsp);
+    liftedVehiclePoolInit(gGameLoopRsp);
     liftedPhysicsInit(gGameLoopRsp);
     host::finish();
 }
