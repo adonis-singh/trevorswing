@@ -4,7 +4,7 @@ loads frame.spec, traffic_ai.spec and population.spec, teleports Trevor to Legio
 waits for the ambient population, records SECONDS of traffic with the pad neutral as data/recordings/gta/<name>, then
 HELD times clears the vehicles within CLEAR m of the player (so the population creates vehicles in the calls held
 next), waits CLEAR_WAIT frames and holds the main thread in the next recorded vehicle population call, then in the
-next ped population call and the next recorded ped AI update, each of which first writes the game's memory at its entry (the hook's hold with a path: dump_memory with every
+next ped population call, the next recorded ped AI update and the next vehicle creation (factory 0xed0680), each of which first writes the game's memory at its entry (the hook's hold with a path: dump_memory with every
 other thread suspended) to <name>/held/<hook>.<seq>.bin, which tse_traffic_replay runs the calls on, and lets the game
 run 5 s after each (GTA stops answering 40-70 s after its main thread stops; a dump holds it ~31 s). The recording
 stops after the last held call has returned (its post dumps).
@@ -52,7 +52,7 @@ def main(name, seconds):
             print("clear", gtactl.send(f"native CLEAR_AREA_OF_VEHICLES v f:{x} f:{y} f:{z} f:{CLEAR} b:0 b:0 b:0 b:0 b:0 "
                                        "b:0 i:0"), flush=True)
             ctl.send("wait_frames", str(CLEAR_WAIT), timeout=60)
-            for hook in ("veh_population", "ped_population", "ped_ai"):
+            for hook in ("veh_population", "ped_population", "ped_ai", "veh_create"):
                 r = ctl.send("hold", hook, str(held / f"{hook}.bin"), timeout=600)
                 print("hold", hook, r, flush=True)
                 (held / f"{hook}.bin").rename(held / f"{hook}.{r.split()[1]}.bin")

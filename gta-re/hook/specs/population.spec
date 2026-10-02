@@ -15,6 +15,8 @@
 # allocator at TLS +0x5c0 (0x18d0, from the ped factory create 0xd4f6c8 in traffic_14's held call 4068).
 hook veh_create ed0680
   pre regs
+  pre crt crt 0x40
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   pre stack rsp 0x400
   post regs
   max_calls_per_frame 4

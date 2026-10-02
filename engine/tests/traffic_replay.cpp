@@ -1,6 +1,7 @@
 // A hook's recorded calls of GTA's traffic and population code run on recorded state, as tse_vehphys_replay does
 // for ProcessPhysics. Hooks (kEntries): veh_ai, the vehicle AI update 0xdd2140 (traffic_ai.spec: intelligence
-// update 0xf68200 through vf 0x38); ped_ai, the ped AI update 0xd67610 (traffic_ai.spec; no translation yet);
+// update 0xf68200 through vf 0x38); ped_ai, the ped AI update 0x1b64bf0 (traffic_ai.spec) and
+// veh_create, the vehicle factory's create 0xed0680 (population.spec), not translated yet;
 // veh_population, the vehicle population process 0xf03890; ped_population, the ped population process 0xd6a9d0
 // (population.spec). Each call's memory is a memory dump of the game at the entry of a
 // held population call (<recording>/held/<hook>.<seq>.bin, the hook's hold with a path; gta_traffic_session.py): with
@@ -127,7 +128,7 @@ struct Entry {
   void (*lifted)(uint64_t rcx, uint64_t rdx, uint64_t xmm2);
 };
 constexpr Entry kEntries[] = {
-    {"veh_ai", 0xdd2140, lifted_veh_ai}, {"ped_ai", 0xd67610, nullptr},
+    {"veh_ai", 0xdd2140, lifted_veh_ai}, {"ped_ai", 0x1b64bf0, nullptr}, {"veh_create", 0xed0680, nullptr},
     {"veh_population", 0xf03890, lifted_veh_population}, {"ped_population", 0xd6a9d0, lifted_ped_population}};
 
 // veh_population_results 0xf03640 (population.spec): the pages of the population job's results once it has finished,
