@@ -6,7 +6,7 @@ endif()
 find_package(Vulkan REQUIRED)
 find_library(DXIL_SPIRV dxil-spirv-c-shared PATHS $ENV{HOME}/Games/tools/dxil-spirv/build NO_DEFAULT_PATH REQUIRED)
 
-add_executable(msm2_skin_test msm2_skin_test.cpp vk_compute.cpp)
+add_executable(msm2_skin_test msm2_skin_test.cpp vk_oracle.cpp)
 add_dependencies(msm2_skin_test tse_shaders)
 target_include_directories(msm2_skin_test PRIVATE ${CMAKE_BINARY_DIR}/engine/shaders $ENV{HOME}/Games/tools/dxil-spirv)
 # Vulkan create-info structs are initialised with only their sType.

@@ -15,11 +15,11 @@
 
 #include "dxil_spirv_c.h"
 #include "msm2/assets.h"
-#include "vk_compute.h"
+#include "vk_oracle.h"
 
 namespace {
 
-const uint32_t kPortSkin[] = {
+const std::vector<uint32_t> kPortSkin = {
 #include "msm2_skin.comp.inc"
 };
 
@@ -93,7 +93,7 @@ struct Case {
   bool offsets, remap;
 };
 
-int RunCase(VkCompute& gpu, const std::vector<uint32_t>& ref, const msm2::assets::Model& body, const Case& c) {
+int RunCase(VkOracle& gpu, const std::vector<uint32_t>& ref, const msm2::assets::Model& body, const Case& c) {
   std::mt19937 rng(c.seed);
   std::uniform_real_distribution<float> uni(-1, 1);
   std::vector<uint32_t> raw(1 << 20), skin, recs, subsets, verts;
@@ -149,9 +149,10 @@ int RunCase(VkCompute& gpu, const std::vector<uint32_t>& ref, const msm2::assets
   std::vector<uint32_t> out[2];
   for (int s = 0; s < 2; ++s) {
     out[s] = c.mode == Mode::Main ? std::vector<uint32_t>(verts.size()) : verts;
-    gpu.run(s == 0 ? ref.data() : kPortSkin, s == 0 ? ref.size() * 4 : sizeof kPortSkin, uint32_t(recs.size() / 8),
-            {{1, 97, false, &raw}, {1, 101, false, &subsets}, {0, 0, false, &matWords}, {0, 1, false, &skin},
-             {0, 2, false, &recs}, {2, 0, true, &out[s]}});
+    using K = VkOracle::BufferKind;
+    gpu.compute(s == 0 ? ref : kPortSkin, uint32_t(recs.size() / 8),
+                {{{{1, 97}, K::UniformTexel, &raw}, {{1, 101}, K::UniformTexel, &subsets}, {{0, 0}, K::UniformTexel, &matWords},
+                  {{0, 1}, K::UniformTexel, &skin}, {{0, 2}, K::UniformTexel, &recs}, {{2, 0}, K::StorageTexel, &out[s]}}});
   }
   size_t differ = 0, written = 0;
   const std::vector<uint32_t> before = c.mode == Mode::Main ? std::vector<uint32_t>(verts.size()) : verts;
@@ -208,7 +209,7 @@ int main() {
   msm2::assets::Archives a(install);
   const msm2::assets::Model body = msm2::assets::LoadModel(a, "characters/hero/hero_spiderman/hero_spiderman_body.model");
   const std::vector<uint32_t> ref = Translate(FindContainer(install + "/Spider-Man2.exe"));
-  VkCompute gpu;
+  VkOracle gpu;
   int failures = 0;
   for (const Case& c : {Case{1, Mode::Main, false, false}, Case{2, Mode::Main, true, true}, Case{3, Mode::InPlace, true, false},
                         Case{4, Mode::InPlace, false, true}, Case{5, Mode::Positions, true, true}, Case{6, Mode::Positions, false, false}})

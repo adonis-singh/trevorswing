@@ -1,0 +1,66 @@
+// Runs SPIR-V programs on the discrete GPU for the shader differential tests (Vulkan 1.3): a compute dispatch, or a
+// draw of a triangle list into colour targets with a depth test, using the buffers, images and samplers a test places
+// at (set, binding, array element). Storage texel buffers and colour targets are read back.
+#pragma once
+
+#include <vulkan/vulkan.h>
+
+#include <cstdint>
+#include <vector>
+
+class VkOracle {
+ public:
+  struct At {
+    uint32_t set, binding, element = 0;
+  };
+  enum class BufferKind { Uniform, UniformTexel, StorageTexel };  // texel buffers are R32_UINT, storage RGBA32_UINT
+  struct Buffer {
+    At at;
+    BufferKind kind;
+    std::vector<uint32_t>* data;
+  };
+  struct Image {  // sampled; data in D3D subresource order (each layer's mips, mip 0 first)
+    At at;
+    VkFormat format;
+    VkImageViewType view;
+    uint32_t width, height, depth, layers, mips;
+    const std::vector<uint8_t>* data;
+  };
+  struct Sampler {
+    At at;
+    VkFilter filter;
+    VkSamplerMipmapMode mipmap;
+    VkSamplerAddressMode address;
+    VkCompareOp compare;  // VK_COMPARE_OP_NEVER: no comparison
+    float anisotropy;     // 1: off
+  };
+  struct Resources {
+    std::vector<Buffer> buffers;
+    std::vector<Image> images;
+    std::vector<Sampler> samplers;
+  };
+  struct Target {  // colour attachment, cleared to 0, read back tightly packed
+    VkFormat format;
+    std::vector<uint32_t>* data;
+  };
+  struct Draw {
+    const std::vector<uint32_t>* vs;
+    const std::vector<uint32_t>* fs;
+    uint32_t vertices, width, height;
+    std::vector<Target> targets;
+  };
+
+  VkOracle();
+  ~VkOracle();
+  void compute(const std::vector<uint32_t>& spirv, uint32_t groups, const Resources& r);
+  void draw(const Draw& d, const Resources& r);
+
+ private:
+  struct Bound;
+  void run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups);
+  VkInstance instance_;
+  VkPhysicalDevice gpu_;
+  VkDevice device_;
+  VkQueue queue_;
+  uint32_t family_ = 0;
+};
