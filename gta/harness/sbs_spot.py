@@ -29,7 +29,9 @@ the rejects. JSON lines: "spot"
 for the config (x, y, roof z, heading), turned_deg, matched_to, misses, tight, checks (the heightmap's, at the
 unturned heading), path_err_m, path_err_max_m, height_err_m, anchor_err_m (one frame after the first attach), states
 (tse_game's state changes), launch (tse_game's first point_launch frame, with a perch check), perch (tse_game's
-perched feet: ledge_m from the nearest LedgePath, its kind, end_m along it from an end), rejects.
+perched feet: ledge_m from the nearest LedgePath, its kind, end_m along it from an end), launch_bearing_deg
+([tse_game, MSM2]: launch_bearing on the launch frame; a difference is the hero's turn onto the target at the plant),
+rejects.
 sbs_host.py probe still checks GTA's own collision on the chosen spots.
 
 A start_perch config is tried on every LS point perch (data/gta/ledgepaths/gta_ledgepaths.tslp, perch type 4, first
@@ -67,6 +69,7 @@ WALL_LAG = 3  # rows tse_game may reach or leave a wall before or after Peter
 PERCH_RUN = 30  # rows tse_game plays past the window for a point launch to perch
 PATH_END_M = 0.5  # the perch target's least distance along its LedgePath from an end (abilities 18:20)
 PERCH_LEDGE_M = 0.5  # tse_game's perched feet from that LedgePath (sbs-20261002-175741 launch: 0.03 m)
+LAUNCH_BEARING_DEG = 2.0  # the plant's turn onto the target beyond Peter's (sbs-20261002-175741: 9.3 deg, root step 48.7)
 NO_DATA = -1e9
 TSE_GAME = sbs_host.HEAD_BUILD / "engine/tse_game"
 TURNS_DEG = [2.5 * i for i in range(-6, 7) if i]
@@ -160,6 +163,25 @@ def path_checks(cfg: dict) -> list[tuple[int, str, np.ndarray]]:
         out.append((launch, "perch", to_gta(launch_target(ROOT / cfg["msm2"], launch - 1)[0] - p0)))
         out.sort(key=lambda c: c[0])
     return out
+
+
+def launch_bearing(track: dict[int, tuple[np.ndarray, np.ndarray]], s: int) -> float:
+    """Signed angle (deg, GTA axes) on launch frame s from the horizontal velocity to the horizontal direction to the
+    arrival point (the first later frame under 0.5 m/s, else the track's last). The launch faces that direction while
+    the intro carries the velocity, and the plant turns the hero onto the target in one frame (sbs-20261002-175741:
+    host 9.4 deg, a 48.7 deg root step at 217; Peter 0.2 deg, no turn)."""
+    p, v = track[s]
+    arrive = next((q for f, (q, u) in sorted(track.items()) if f > s and np.linalg.norm(u) < 0.5), track[max(track)][0])
+    d = arrive - p
+    return math.degrees(math.atan2(v[0] * d[1] - v[1] * d[0], v[0] * d[0] + v[1] * d[1]))
+
+
+def msm2_launch_bearing(cfg: dict, launch: int) -> float:
+    export, s0 = sbs_host.msm2_export(ROOT / cfg["msm2"])
+    vec = lambda r, ks: to_gta(np.array([float(r[k]) for k in ks]))  # noqa: E731
+    track = {int(r["frame"]) - s0: (vec(r, ("px", "py", "pz")), vec(r, ("vx", "vy", "vz")))
+             for r in csv.DictReader(open(export)) if launch <= int(r["frame"]) - s0 < cfg["window"][1]}
+    return launch_bearing(track, launch)
 
 
 def launch_frame(cfg: dict) -> int | None:
@@ -276,7 +298,7 @@ def main() -> None:
     for r in found:
         if not r["rejects"]:
             print(json.dumps(r), flush=True)
-    print("rejected", {k: sum(k in r["rejects"] for r in found) for k in ("class", "wall", "perch")},
+    print("rejected", {k: sum(k in r["rejects"] for r in found) for k in ("class", "wall", "perch", "bearing")},
           f"of {len(found)}", flush=True)
 
 
@@ -308,7 +330,8 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     checks a spot fails (lead 18:21): "class" unless tse_game's graph class two rows after each of its attaches is
     Peter's two rows after his, "wall" unless tse_game is on a wall within WALL_LAG rows of every row Peter is, "perch"
     unless tse_game's feet perch (within PERCH_RUN rows past the window) within PERCH_LEDGE_M of a LedgePath of the kind
-    Peter's target has, at least PATH_END_M from its ends."""
+    Peter's target has, at least PATH_END_M from its ends, "bearing" unless tse_game launches with launch_bearing within
+    LAUNCH_BEARING_DEG of Peter's."""
     out = sbs_host.SCRATCH / "spots" / name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
@@ -327,6 +350,7 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     yaw_row, pitch_row = (0, 0) if cfg.get("start_perch") else (first, first - sbs_host.CAMERA_SET_ROWS)
     cam_off = sbs_host.msm2_cam_off(cfg, yaw_row)
     cam_pitch = sbs_host.msm2_cam_pitch(cfg, pitch_row)
+    msm2_bearing = None if launch is None else round(msm2_launch_bearing(cfg, launch), 1)
     for c in spots:
         sp, run = c["spot"], out / "run"
         cs = {**cfg, "spot": sp}
@@ -358,6 +382,11 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
             if (not perch or c["perch"]["ledge_m"] > PERCH_LEDGE_M or c["perch"]["kind"] != m_kind
                     or c["perch"]["end_m"] < PATH_END_M):
                 rejects.append("perch")
+            c["launch_bearing_deg"] = None if c["launch"] is None else [
+                round(launch_bearing({s: (pos(s), pos(s, ("vx", "vy", "vz"))) for s in q if s >= c["launch"]},
+                                     c["launch"]), 1), msm2_bearing]
+            if c["launch"] is None or abs(c["launch_bearing_deg"][0] - msm2_bearing) > LAUNCH_BEARING_DEG:
+                rejects.append("bearing")
         c["rejects"] = rejects
     shutil.rmtree(out)
     return spots
