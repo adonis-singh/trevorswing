@@ -1,6 +1,6 @@
 {
-  "msm2": "data/recordings/dev/perch-crawl3",
-  "pad": "data/recordings/dev/perch-crawl3/script.pad",
+  "msm2": "data/recordings/dev/perch-crawl6",
+  "pad": "data/recordings/dev/perch-crawl6/script.pad",
   "hero": "peter",
   "spot": {
     "x": -903.5,
@@ -16,7 +16,7 @@
   "weather": "EXTRASUNNY",
   "window": [
     0,
-    270
+    470
   ],
   "seed_takeoff": true
 }

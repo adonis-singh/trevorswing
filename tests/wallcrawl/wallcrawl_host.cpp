@@ -331,6 +331,7 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
     st::FrameClock clk{};
     clk.now = now, clk.frameDt = dt, clk.inputDt = dt, clk.frameValue = float(i);
     ih.mode = wc.active() ? 0 : 2;
+    wc.trackerFrame(input, ih, dt);
     input.update(tm, clk, ih);
     h.advanced = false;
     if (!wc.active()) h.animAdvance();  // the air frame's own advance

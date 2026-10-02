@@ -784,3 +784,22 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   kWallRun tag 0x74465ea1 for 0x29decf0 (query {0, 0.4, 0}, the same as free-run's sprint test).
 - Config +0x1a8..+0x1bc: no hook dumped it. wallcrawl.spec wc_aircfg now covers 0x112b700-0x112bf50 with
   `post ground rax+0x1a8 0x18`; wallcrawl_tuning.py writes TSWC0005 (wallcrawl.twc5) once dev/perch-crawl5 exists.
+
+## 10-02 21:45 WallCrawlTracker 0xf5cff0, dev/perch-crawl6
+
+- The host answered WallCrawlTracker +0x50 with 0 (labelled STAND-IN in TransW::Tracker) and its lifecycle calls
+  (EnsureTracker, TrackerReset, TrackerStop, Tracker58, TrackerRelease) were empty. +0x50 is the time the move stick
+  held one direction (10 deg, magnitude 0.25); Move's request, OnEnter and motion branch on 0.2 s of it. RE in
+  docs/re/abilities/wall-crawl.md (OnEnter notes). Port wallcrawl::TrackerFrame/TrackerReset; host keeps the
+  component as std::optional on Core, its frame runs in tmInput() before the HTM input update (vf12 order).
+- wallcrawl_tracker_oracle: 0xf5cff0/0xf5cf40 for real, StickWorldDirection patched (all 9 arguments checked):
+  1M cases 9.05M checks 0 mismatches. Mutants: 0.25 >= mag, 10 deg +-1 ulp, > vs >=, Eq0 vs == 0, ref = mag: all
+  caught (the ulp ones after adding edge cases with ref 0).
+- wallcrawl_host 46/46. tse_game on sbs/peter_wallcrawl (now dev/perch-crawl6, window 0-470): head and tracker builds
+  identical within 1 cm.
+- dev/perch-crawl6 (crawl_dev3 pad, 60 fps take, frame step p50 16.7 ms, 3/685 > 25 ms): Jump 101, Fall 128, WebZip
+  155, SwingJump 171, WebZip 211, SwingJump 227, WallGrasp 253, Enter 293, Move 325, Idle 373, ToJump 442, Jump 450.
+  tse_game from the same spot: jump 101, fall 129, zip 154, swing_jump 170, zip 210, swing_jump 226, wall_crawl 252
+  (graph: grasp 253-291, Enter 292-323, Move 324-371, Idle 372), jump 450. Height/range from the start (path_cmp.py):
+  mean 0.68 m, max 1.51 m (the ped origin sits 1 m along the wall normal on the wall); feet about 0.4-0.6 m above
+  Peter's at the top, 0.25 m of it a rise after Idle starts (Peter 0.03 m).

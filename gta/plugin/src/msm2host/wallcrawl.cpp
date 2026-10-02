@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
@@ -23,6 +24,7 @@
 #include "msm2/wallcrawl_surface.h"
 #include "msm2/wallcrawl_tofall.h"
 #include "msm2/wallcrawl_tojump.h"
+#include "msm2/wallcrawl_tracker.h"
 #include "msm2/wallrun_base.h"
 #include "msm2/wallcrawl_transitions.h"
 #include "ported.h"
@@ -186,6 +188,7 @@ struct Core {
     } corners{*this};
     wc::SurfaceProbe probe = newProbe();
     uint32_t macro = 0;  // HeroMacroState bits: vf+0x50 sets, vf+0x58 clears
+    std::optional<wc::CrawlTracker> tracker;  // the actor's WallCrawlTracker component while it has one
 
     // The transition a request of this frame asked for.
     struct Pending {
@@ -359,7 +362,8 @@ struct Core {
         e.hasTracker = true;
         e.animA0 = true;
         e.animA8 = graphA8();
-        e.tracker50 = 0.0f;
+        // Read only by Move's OnEnter (when TrackerReset found one) and frame (after its shared OnEnter added one).
+        if (tracker) e.tracker50 = tracker->held;
         e.tm7c8 = tmGet<uint32_t>(m, 0x7c8);
         e.tm7ff = m.f7ff;
         e.mover460 = v.pubValidB != 0;
@@ -448,7 +452,8 @@ struct TransW final : wc::TransCalls {
     bool EntityMatrix(uint32_t, Mat4*) override { return false; }
     uint32_t ResolveHandle(uint32_t h) override { return h; }
     bool Tracker(float* f50) override {
-        *f50 = 0.0f;  // STAND-IN: WallCrawlTracker +0x50
+        if (!m.tracker) return false;
+        *f50 = m.tracker->held;
         return true;
     }
     Vec3 PlatformUp() override { return {0, 1, 0}; }
@@ -729,7 +734,10 @@ struct SharedW final : wc::SharedWorld {
     uint32_t HandleCopy(uint32_t h) override { return h; }
     Mat4 EntityMatrix(uint32_t) override { return kI4; }
     void Platform(uint32_t, bool) override {}
-    void EnsureTracker() override {}
+    void EnsureTracker() override {
+        if (m.tracker) return;
+        wc::TrackerReset(m.tracker.emplace());
+    }
     bool NextIsA(uint64_t cls) override { return isA(m.nextShared, cls); }
     void PointerCacheClear4000() override { m.macro &= ~0x4000u; }
     bool HasHmm() override { return true; }
@@ -898,7 +906,7 @@ struct MoveW final : wc::MoveWorld {
     // 0x105c2e0, the camera system's reactivation of the hero camera (mover vf12), is not hosted.
     void CameraExit() override { m.cam().pivotRelease(); }
     void ResetLook() override {}
-    void TrackerRelease() override {}
+    void TrackerRelease() override { m.tracker.reset(); }
     // MoveWorld
     Vec3 PlatformUp() override { return {0, 1, 0}; }
     Vec3 Stick(const msm2::stick::Args& a, float* mag, float* ang) override {
@@ -1025,9 +1033,17 @@ struct MoveW final : wc::MoveWorld {
     }
     void AnimActivate(uint32_t) override {}
     void ActionMessage(int32_t) override {}
-    bool TrackerReset() override { return true; }
+    bool TrackerReset() override {
+        if (!m.tracker) return false;
+        m.tracker->flags &= ~2;
+        return true;
+    }
     void ObjSetup(bool) override {}
-    void TrackerStop() override {}
+    void TrackerStop() override {
+        if (!m.tracker) return;
+        m.tracker->flags |= 2;
+        m.tracker->held = 0.0f;
+    }
     void GraphHold(bool) override {}
     void GraphUpdate() override {}
     void AimUpdate() override {}
@@ -1411,7 +1427,10 @@ struct CornerW final : wc::CornerWorld {
     void LeaveCrawl() override { wc::LeaveCrawl({false, 0, 0}, sw); }
     // ---- driver
     void DriverOnEnter() override { wc::BaseOnEnter(m.cornerD.b, mw); }
-    void Tracker58(bool) override {}
+    void Tracker58(bool set) override {
+        if (!m.tracker) return;
+        m.tracker->flags = set ? m.tracker->flags | 2 : m.tracker->flags & ~2;
+    }
     void CameraCallback() override { m.cameraEvent = Core::CameraEvent::Corner; }
     void CameraExit(bool inside) override {
         m.cam().pivotRelease(-1.0f, -30.0f, 1.5f);
@@ -1942,6 +1961,14 @@ void HostWallCrawl::reset() {
     m_->corner.reset();
     m_->probe = newProbe();
     m_->macro = 0;
+    m_->tracker.reset();
+}
+void HostWallCrawl::trackerFrame(HostTmInput& input, TmInputHost& host, float dt) {
+    if (!m_->tracker) return;
+    wc::CrawlTracker& t = *m_->tracker;
+    const msm2::stick::Args a{true, 0.02f, 0.0f, nullptr, msm2::stick::kMoveX, msm2::stick::kMoveY, false, true, 0};
+    input.stickWorld(a, &t.mag, &t.ang, host);
+    wc::TrackerFrame(t, dt);
 }
 void HostWallCrawl::hunterFrame(const WallCrawlFrame& f) {
     m_->f = &f;

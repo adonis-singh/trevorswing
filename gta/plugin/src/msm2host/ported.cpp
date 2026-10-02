@@ -878,6 +878,7 @@ private:
         const bool air = (reinterpret_cast<const uint8_t*>(&tracker())[0x76f] & 0x20) && !(f802 & 0x10) &&
                          !((t.f7d0 >> 14) & 1);
         f802 = static_cast<uint8_t>((f802 & 0xf7) | (air ? 8 : 0));
+        crawl_->trackerFrame(*input_, *this, dt_);
         st::FrameClock clk{};
         clk.now = now_;
         clk.frameDt = dt_;

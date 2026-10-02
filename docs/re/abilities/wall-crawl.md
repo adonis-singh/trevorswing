@@ -535,6 +535,16 @@ HeroStateWallCrawlBase (0x188, vtable 0x5442818, ClassInfo 0xb259ed0):
 - OnEnter 0x13da200: State_OnEnter; +0x100 = copy of request +0x24; refresh vf20 (entity matrix, Mat4_Inverse).
   Then the platform 0x3534390(0x35139d0(mover), h, 1, vf24) when 0x35357e0(entity) and a mover exist. When the
   actor has a HeroStateWallCrawlBaseLocal, 0x13dc9e0 adds a WallCrawlTracker if the actor has none.
+- WallCrawlTracker (ClassInfo 0xb1f4bb0, 0x60 bytes; port/wallcrawl/tracker.cpp): +0x50 = seconds the move stick
+  has held one direction. vf0 0xf5cf40 zeroes +0x48..+0x57 and sets +0x58 = 2 (paused). HTM vf12 runs its frame
+  0xf5cff0(t, (float)g_dt) every frame while the actor has one: StickWorldDirection (realign, window 0.02, dead zone
+  0, the actor's up, kMoveX/kMoveY, snap) writes magnitude +0x4c and angle +0x48; unless paused, +0x50 == 0 (or NaN)
+  starts the hold (+0x50 += dt, +0x54 = angle), else |WrapPi(angle - +0x54)| > 10 deg or magnitude < 0.25 zeroes
+  +0x50/+0x54, else +0x50 += dt. Move OnEnter clears the pause (and with +0x50 >= 0.2 sets +0x2a0 = 0x101), Move
+  OnExit pauses and zeroes +0x50 unless the next state is the Corner, Corner OnEnter / OnExit pause / resume. The
+  base OnExit 0x13dbd60 removes it (0x29ba570) unless the next state is a crawl state; ToJump/ToFall/ToStand/ToWallRun
+  Local OnExits do not call it, so the paused tracker stays on the actor after those exits. Oracle
+  wallcrawl_tracker_oracle 1M cases, 9.05M checks, 0 mismatches; 6/6 mutants caught.
 - OnExit 0x13da330: base exit; then 0x13da720 unless the next state is a crawl state, WallCrawlEnter,
   WebYankEnviroCrawl, InteractWallCrawl, ProximityPickup, PlayScriptedAnim, Observe with data +0x24 == 3 or
   GeneratorChargeDrain with data +0x30 set. Then camera manager vf+0x50(0x16, 2, 0.4) and 0x3533ce0(mover, 1).

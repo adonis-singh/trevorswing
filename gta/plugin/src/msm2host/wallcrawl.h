@@ -187,6 +187,9 @@ public:
     // WallCornerHunter's frame (all four phases), then WallCrawlSurfaceProbe's, in every frame in which neither
     // airEntry nor frame returned true; those run both within the crawl's frame. MSM2 runs both every frame.
     void hunterFrame(const WallCrawlFrame& f);
+    // WallCrawlTracker's frame 0xf5cff0, which HTM vf12 0x1102720 runs while the actor has one (from the first crawl
+    // on), before the HTM input update 0x113d250. input after HostTmInput::frame of this frame.
+    void trackerFrame(HostTmInput& input, TmInputHost& host, float dt);
     // The hero's WallCornerHunter: ToStand, the edge turn and the surface collect read it, and so does
     // TransitionWallRun (0x1127070: record +0x226 and +0x194).
     const HostWallCorner& corner() const;

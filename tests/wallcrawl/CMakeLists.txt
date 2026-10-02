@@ -18,6 +18,12 @@ add_executable(wallcrawl_entry_oracle entry_oracle.cpp ${PROJECT_SOURCE_DIR}/tes
 target_link_libraries(wallcrawl_entry_oracle PRIVATE msm2port)
 add_test(NAME wallcrawl_entry_oracle COMMAND wallcrawl_entry_oracle)
 
+# Oracle: the original WallCrawlTracker frame 0xf5cff0 and reset 0xf5cf40 vs port/wallcrawl/tracker.cpp on random
+# tracker states and stick runs (needs the game files).
+add_executable(wallcrawl_tracker_oracle tracker_oracle.cpp)
+target_link_libraries(wallcrawl_tracker_oracle PRIVATE msm2port tsrec swingoracle)
+add_test(NAME wallcrawl_tracker_oracle COMMAND wallcrawl_tracker_oracle 200000)
+
 # Oracle: the original wall crawl HTM transitions (Idle 0x1123360, Move 0x1123510, ToJump 0x1125ff0, ToFall
 # 0x1126250, ToStand 0x11266f0, FromWallRun 0x1123280, Corner 0x1124820) vs port/wallcrawl/transitions.cpp on random
 # states (needs the game files).
