@@ -138,7 +138,11 @@ public:
     bool Vf68() override { return true; }
     bool Pickup() override { return false; }
     bool Idle() override { return false; }
-    bool Tm308(const Vec3&, bool) override { return false; }
+    bool Tm308(const Vec3& fwd, bool apex) override {
+        if (!h_.freeRun(fwd, apex)) return false;
+        result = AirDriver::Result::SprintMount;
+        return true;
+    }
     bool WallVault(bool) override { return false; }
     bool Tm2b0(uint32_t, uint32_t) override { return false; }
     bool Jump(const SwingJumpData&) override { return false; }

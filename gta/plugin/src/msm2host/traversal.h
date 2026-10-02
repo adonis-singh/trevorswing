@@ -56,6 +56,7 @@ enum class Move {
     WallRun,       // HeroStateWallRunMove and its jump up the wall HeroStateWallRunJump
     WallCrawl,     // HeroStateWallCrawlEnter / Idle / Move / ToJump / ToFall
     SwingKick,     // HeroStateMeleeTweakSync: the swing kick
+    SprintMount,   // HeroStateSprintMount: the free-run mount onto a roof edge
 };
 
 struct AnimState {

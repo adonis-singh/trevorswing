@@ -494,6 +494,7 @@ void HostZip::stateChanged(ZipState s) {
         case ZipState::WallCrawlCorner: m.rva = 0xb25a1d0, m.base = 0; break;
         case ZipState::JumpOverLedge: m.rva = 0xb2475b0, m.base = z::kCiHeroStateJump; break;  // HeroStateJumpOverLedge
         case ZipState::TopCrest: m.rva = 0xb25f8c0, m.base = z::kCiHeroStateJump; break;  // HeroStateWallRunTopCrest
+        case ZipState::SprintMount: m.rva = 0xb24a1f0, m.base = 0; break;  // HeroStateSprintMount
     }
     z::ManagerStateChange(m.mgr, m);
 }

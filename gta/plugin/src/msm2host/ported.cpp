@@ -12,9 +12,12 @@
 #include "camera_world.h"
 #include "coords.h"
 #include "dropoff.h"
+#include "freerun.h"
 #include "hunter.h"
 #include "launch.h"
+#include "ledgegrab.h"
 #include "ledgeworld.h"
+#include "mount.h"
 #include "mover.h"
 #include "msm2/abilities_swing_corner.h"
 #include "msm2/abilities_web_wings.h"
@@ -38,6 +41,7 @@
 #include "msm2/zip_target.h"
 #include "perch.h"
 #include "perks.h"
+#include "sprintmount.h"
 #include "swingkick.h"
 #include "swing/arc.h"
 #include "swing/common.h"
@@ -241,7 +245,8 @@ public:
            const std::string& wingsPath, const std::string& cameraPath, const std::string& inputPath,
            const std::string& perchPath, const std::string& launchPath, const std::string& ledgePath,
            const std::string& trickPath, const std::string& wallRunPath, const std::string& crawlPath,
-           const std::string& kickPath, const std::string& overLedgePath, const std::string& shakePath, SwingAnim& anim)
+           const std::string& kickPath, const std::string& overLedgePath, const std::string& shakePath,
+           const std::string& freeRunPath, const std::string& ledgeGrabPath, SwingAnim& anim)
         : inputPath_(inputPath),
           wallRunPath_(wallRunPath),
           crawlPath_(crawlPath),
@@ -262,8 +267,13 @@ public:
           launch_(launchPath, *ledges_, perch_, shakes_, anim, Perks()),
           kick_(kickPath),
           overLedgeTun_(loadOverLedgeTuning(overLedgePath)),
-          overLedge_(*overLedgeTun_) {
+          overLedge_(*overLedgeTun_),
+          freeRun_(freeRunPath),
+          ledgeGrabTun_(loadLedgeGrabTuning(ledgeGrabPath)) {
         jumpEnv_.o = this;
+        mountHost_.o = this;
+        sprintMountHost_.o = this;
+        sprintMountCam_.o = this;
         groundEnv_.o = this;
         launchHost_.o = this;
         zipHost_.o = this;
@@ -305,6 +315,7 @@ public:
         input_->frame(rawPad(pad), inputNow_, dt);
         setActor(pos_, forward_);
         tmInput();
+        mount_.frame(mountFrameIn(), dt);
         moverFrame();
         trackerFrame();
         promptFrame();
@@ -317,6 +328,7 @@ public:
         batchFrame(false);
         const PerchFrame pf = perchFrameIn(xf_);
         perch_.update(pf, *world_);
+        freeRun_.frame(freeRunFrameIn(xf_), freeRunPaths_, *world_);
         zipTarget(xf_);
         perch_.issue(pf, *world_);
         moverDt_ = dt;
@@ -395,6 +407,12 @@ public:
             crawl_ = std::make_unique<HostWallCrawl>(crawlPath_, world, anim_, wallRun_->hunter(), wallRun_->probeWorld());
         crawl_->reset();
         crawlNext_ = CrawlNext::None;
+        freeRun_.reset();
+        float moverHeight;
+        std::memcpy(&moverHeight, mover_ + 0x70, 4);
+        sprintMount_ = std::make_unique<HostSprintMount>(*ledgeGrabTun_, tun_->animVars, *ledges_, moverHeight, anim_,
+                                                         freeRun_);
+        mountNext_ = MountNext::None;
         meleeHold_ = -1;
         st::TmSet<float>(tm(), 0xa8c, 1e30f);  // seconds since the last TransitionGroundJump: none
         runMomentum_ = {0.0f, 0.0f, 0.0f};
@@ -432,6 +450,7 @@ public:
         if (!entry) {
             setActorPos(pos_);
             tmInput();
+            mount_.frame(mountFrameIn(), dt);
             moverFrame();
             pos_ = hostMover_.ActorPosition();
             setActorPos(pos_);
@@ -451,6 +470,7 @@ public:
         else if (move_ == Move::WallRun) wallRunFrame();
         else if (move_ == Move::WallCrawl) crawlFrame();
         else if (move_ == Move::SwingKick) kickFrame();
+        else if (move_ == Move::SprintMount) sprintMountFrame();
         else airFrame(dt);
         if (move_ != Move::WallCrawl) crawl_->hunterFrame(crawlFrameIn());
         msm2::wallprobe::WallBasis crawlBasis;
@@ -467,6 +487,7 @@ public:
         if (move_ == Move::Glide) wings_.issue(moved, *world_);
         const PerchFrame pf = perchFrameIn(moved);
         perch_.update(pf, *world_);
+        freeRun_.frame(freeRunFrameIn(moved), freeRunPaths_, *world_);
         zipTarget(moved);
         perch_.issue(pf, *world_);
         if (move_ == Move::LaunchPull) launch_.batchB(launchIn_, *world_);
@@ -858,6 +879,10 @@ private:
             kickEnter();
             return;
         }
+        if (r == AirDriver::Result::SprintMount) {
+            sprintMountEnter();
+            return;
+        }
         airMotion();
     }
 
@@ -869,7 +894,9 @@ private:
     }
 
     bool landSoon() {
-        if (move_ == Move::Swing || move_ == Move::WallRun || move_ == Move::WallCrawl || vel_.y >= 0) return false;
+        if (move_ == Move::Swing || move_ == Move::WallRun || move_ == Move::WallCrawl || move_ == Move::SprintMount ||
+            vel_.y >= 0)
+            return false;
         return groundAbove_ < -vel_.y * kLandClip;
     }
 
@@ -888,6 +915,9 @@ private:
         WallCrawlFrame f = crawlFrameIn();
         f.moverVel = vel;
         return crawl_->airEntry(f, crawlHost_);
+    }
+    bool freeRun(const Vec3& fwd, bool apex) override {
+        return mount_.transitionFreeRun(false, &fwd, 0.785398f, true, apex);
     }
     // The recorded no-target windups start 3 or 4 frames (0.05..0.067 s) after the melee press.
     bool meleeWindup() override { return meleeHold_ >= 0.045f; }
@@ -1056,7 +1086,8 @@ private:
         f.moverMode = 2;
         f.swingState = move_ == Move::Swing;
         f.jumpState = move_ != Move::Swing && move_ != Move::Zip && move_ != Move::LaunchPull &&
-                      move_ != Move::LedgeCrest && move_ != Move::WallRun && move_ != Move::WallCrawl;
+                      move_ != Move::LedgeCrest && move_ != Move::WallRun && move_ != Move::WallCrawl &&
+                      move_ != Move::SprintMount;
         if (f.swingState) {
             f.swingAttach = msm2::Swing_WorldAttachA(d());
             f.swingFloor = d().floor_h;
@@ -1754,6 +1785,210 @@ private:
         throw std::runtime_error("wall crawl left for a state the host does not run");
     }
 
+    // ---- free run (HostFreeRun: the targeting batch after the hero's motion; HostMount: TransitionFreeRun from the
+    // air states' Tm308 and SprintMount's chained mount; HostSprintMount: HeroStateSprintMount until its exits)
+
+    FreeRunFrame freeRunFrameIn(const Mat4& hero) {
+        FreeRunFrame f{};
+        f.hero = hero;
+        f.camera = camera();
+        f.vel = moverVel(true);
+        f.tm7c4 = st::TmGet<uint32_t>(tm(), 0x7c4);
+        f.stick = input_->stickWorld(msm2::freerun::kStickArgs, &f.stickMag, nullptr, *this);
+        const msm2::ledge::Hunter& h = perch_.hunter();
+        f.paths = {h.lists[8], size_t(h.count[8])};
+        f.nearDropoff = msm2::abilities::WingsDropoffNear(dropoff_.state(), xyz(hero.r[3]), 7.0f, 5.0f);
+        f.indoor = false;  // STAND-IN: no interiors in the host (0x14543b0)
+        f.frame = frame_;
+        return f;
+    }
+
+    MountFrame mountFrameIn() {
+        st::TransitionManager& t = tm();
+        const uint8_t* tb = reinterpret_cast<const uint8_t*>(&t);
+        MountFrame f{};
+        f.in.pos = st::TmGet<Vec3>(t, 0x710);
+        f.in.f700 = st::TmGet<Vec3>(t, 0x700);
+        f.in.f7c0 = static_cast<uint32_t>(t.f7c0);
+        f.in.f7c4 = st::TmGet<uint32_t>(t, 0x7c4);
+        f.in.f7d4 = t.f7d4;
+        f.in.f7e8 = st::TmGet<float>(t, 0x7e8);
+        f.in.f7ff = tb[0x7ff];
+        f.in.f802 = tb[0x802];
+        f.in.fa0 = st::TmGet<double>(t, 0xa0);
+        f.in.now = now_;
+        f.in.g181c = airTun_->stickMin;
+        f.in.hunter = true;
+        f.in.f1c0 = cacheF1c0();
+        f.input = input_.get();
+        f.rng = rng_;
+        f.hero = xf_;
+        // STAND-IN: the host graph has no foot locators 0x6c8e2082 / 0x96811de1; both at the feet origin, so the
+        // free-run launch clip is always 0xf57f8c6e.
+        f.footL = f.footR = {0.0f, 0.0f, 0.0f};
+        f.dropoff = &dropoff_.state();
+        f.a98 = reinterpret_cast<float*>(reinterpret_cast<uint8_t*>(&t) + 0xa98);
+        return f;
+    }
+
+    SprintMountFrame sprintMountFrameIn() {
+        SprintMountFrame f{};
+        f.now = now_;
+        f.frameDt = dt_;
+        f.dt = dt_;
+        f.inputDt = dt_;
+        f.frame = frame_;
+        f.hero = xf_;
+        std::memcpy(&f.moverRadius, mover_ + 0x78, 4);
+        f.moverUp = kUp;  // STAND-IN for MoverStandard vf17: the host's movers stand upright
+        std::memcpy(&f.moverF6dc, mover_ + 0x6dc, 4);
+        std::memcpy(&f.mover.pos, mover_ + 0x2d4, 12);
+        std::memcpy(&f.mover.normal, mover_ + 0x2e0, 12);
+        std::memcpy(&f.mover.up, mover_ + 0x2ec, 12);
+        std::memcpy(&f.mover.offset, mover_ + 0x304, 12);
+        std::memcpy(&f.mover.prev, mover_ + 0x3c4, 12);
+        std::memcpy(&f.mover.dt, mover_ + 0x44c, 4);
+        f.mover.f716 = mover_[0x716];
+        f.camera = camera();
+        f.dropoff = &dropoff_.state();
+        f.tm = &tm();
+        f.input = input_.get();
+        f.inputHost = this;
+        f.world = world_;
+        return f;
+    }
+
+    // The request frame: the air OnExit is not hosted; SprintMount's OnEnters and batches run this frame.
+    void sprintMountEnter() {
+        move_ = Move::SprintMount;
+        afterZip_ = false;
+        air_.stateChanged(now_);
+        zip_.stateChanged(ZipState::SprintMount);
+        mountNext_ = MountNext::None;
+        sprintMountMotion(sprintMount_->enter(sprintMountReq_, sprintMountFrameIn(), sprintMountHost_, sprintMountCam_));
+    }
+
+    void sprintMountFrame() {
+        HostScaledLedge::Motion m;
+        if (sprintMount_->frame(sprintMountFrameIn(), sprintMountHost_, sprintMountCam_, &m)) {
+            sprintMountMotion(m);
+            return;
+        }
+        const MountNext next = mountNext_;
+        mountNext_ = MountNext::None;
+        air_.stateChanged(now_);
+        switch (next) {
+            case MountNext::Ground:
+                grounded_ = true;
+                move_ = Move::Fall;
+                return;
+            case MountNext::Fall: {
+                AirFrame af = airFrame();
+                af.vel = mountFallVel_;
+                air_.enterFall(af, nullptr);
+                move_ = Move::Fall;
+                zip_.stateChanged(ZipState::Fall);
+                airMotion();
+                return;
+            }
+            case MountNext::Jump:
+                move_ = Move::Jump;
+                zip_.stateChanged(ZipState::Jump);
+                air_.enterJumpData(groundJump_.type, groundJump_, airFrame());
+                airMotion();
+                return;
+            case MountNext::Mount:
+                sprintMountEnter();
+                return;
+            case MountNext::None: break;
+        }
+        throw std::runtime_error("sprint mount left for a state the host does not run");
+    }
+
+    void sprintMountMotion(const HostScaledLedge::Motion& m) {
+        disp_ = m.step;
+        if (m.facing.x != 0.0f || m.facing.z != 0.0f) forward_ = normalized(Vec3{m.facing.x, 0, m.facing.z});
+        setActor(pos_, forward_);
+    }
+
+    // No markup components in LS: the vault needs the mount's b = 0, which no hosted caller passes.
+    struct MountHostImpl final : MountHost {
+        Ported* o = nullptr;
+        bool requestVault(const st::VaultRequest&) override {
+            throw std::logic_error("free run: vault request from a hosted caller");
+        }
+        bool requestSprintMount(const st::SprintMountRequest& r) override {
+            o->sprintMountReq_ = r;
+            return true;
+        }
+        int vaultVariants(uint32_t, uint8_t[0x14]) override {
+            throw std::logic_error("free run: vault variants from a hosted caller");
+        }
+    };
+
+    struct SprintMountHostImpl final : SprintMountHost {
+        Ported* o = nullptr;
+        // TM +0x68 0x1103080 with a = 0 declines while 0x1138320 holds: !(0.02 >= TM +0x7d4) and 0x144ec00, which is
+        // true without a look component target (none in the host).
+        bool idle(uint32_t) override {
+            if (!(0.02f >= o->tm().f7d4)) return false;
+            o->mountNext_ = MountNext::Ground;
+            return true;
+        }
+        // STAND-IN: the ground states are GTA's; HeroStateRun (TM +0x70 0x1103340) is taken when asked.
+        bool move(uint32_t, uint32_t) override {
+            o->mountNext_ = MountNext::Ground;
+            return true;
+        }
+        // TM +0xb0 0x1103dc0: with a = 0 only when -0.07 > MoverStandard +0x6dc; the host's Fall entry is forced.
+        bool fall(const Vec3& vel, bool a) override {
+            float gap;
+            std::memcpy(&gap, o->mover_ + 0x6dc, 4);
+            if (!a && !(-0.07f > gap)) return false;
+            o->mountFallVel_ = vel;
+            o->mountNext_ = MountNext::Fall;
+            return true;
+        }
+        bool jump(uint8_t a, uint32_t b, const Vec3& dir, const st::SwingJumpData* jd) override {
+            float gap;
+            std::memcpy(&gap, o->mover_ + 0x6dc, 4);
+            const st::GroundJumpWorld w{false, o->mover_[0x45c] != 0, gap, o->trkF(0x2fc), o->airTun_->stickMin,
+                                        o->air_.jumpTemplate(kJumpGround).typeId, 0};
+            const bool taken = st::TransitionGroundJump(o->tm(), a, b, &dir, jd, 0.2f, w, o->groundEnv_);
+            o->groundJumpReq_ = false;
+            if (!taken) return false;
+            o->mountNext_ = MountNext::Jump;
+            return true;
+        }
+        // HeroStateJumpLand lands in the ground states, which are GTA's.
+        bool jumpLand(uint32_t, float, float) override {
+            o->mountNext_ = MountNext::Ground;
+            return true;
+        }
+        bool ledgeVault(uint32_t, float, uint8_t, const Vec3*) override { return false; }  // STAND-IN: not hosted
+        bool freeRunLaunch(bool a, bool b) override {
+            if (!o->mount_.freeRunLaunch(false, a, b, true, false)) return false;
+            o->mountNext_ = MountNext::Mount;
+            return true;
+        }
+    };
+
+    // STAND-IN for the HeroCameraManager calls of the state (look-at target 0x1061090, collision 0x105f890, release
+    // 0x105c380, facing modifier 0x105fce0 / 0x29bd7b0, modes +0x80 / +0x84): the host camera keeps following.
+    struct SprintMountCameraImpl final : SprintMountCamera {
+        Ported* o = nullptr;
+        Vec3 enter(bool) override { return xyz(o->cam_.r[3]); }
+        void blend(float) override {}
+        void exit() override {}
+        void move(const Vec3&) override {}
+        void collision(bool) override {}
+        uint32_t handle() override { return 0; }
+        void release() override {}
+        void targetAt(const Vec3&) override {}
+        bool facingUpdate(uint32_t, const Vec3&) override { return false; }
+        uint32_t facingCreate(const Vec3&) override { return 0; }
+    };
+
     // ---- swing kick (HeroStateMeleeTweakSync, HostSwingKick), entered from the AirDriver windup
 
     KickFrame kickFrameIn() {
@@ -2117,6 +2352,7 @@ private:
             case Move::WallRun: return wallRun_->jumping() ? "wall_run_jump" : "wall_run";
             case Move::WallCrawl: return "wall_crawl";
             case Move::SwingKick: return "swing_kick";
+            case Move::SprintMount: return "sprint_mount";
             default: return "?";
         }
     }
@@ -2705,6 +2941,18 @@ private:
     const st::FallRequest* crawlFallReq_ = nullptr;  // &crawlFall_, or null for ToWallRun's fall
     msm2::wallrun::WallRunReentry crawlReentry_{};
     Vec3 crawlFallVel_{};
+    HostFreeRun freeRun_;
+    TslpFreeRunPaths freeRunPaths_{*ledges_, perch_.components()};
+    MountHostImpl mountHost_;
+    HostMount mount_{freeRun_, mountHost_};
+    std::unique_ptr<LedgeGrabTuning> ledgeGrabTun_;
+    std::unique_ptr<HostSprintMount> sprintMount_;  // a fresh one at every mode entry
+    SprintMountHostImpl sprintMountHost_;
+    SprintMountCameraImpl sprintMountCam_;
+    st::SprintMountRequest sprintMountReq_{};  // the mount's last SprintMount request
+    enum class MountNext { None, Ground, Fall, Jump, Mount };  // the exit SprintMount's CheckTransitions took
+    MountNext mountNext_ = MountNext::None;
+    Vec3 mountFallVel_{};
 };
 
 }  // namespace
@@ -2717,7 +2965,8 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
                                     dir + "camera.tct", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
                                     dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
                                     dir + "wallrun.tswr5", dir + "wallcrawl.twc", dir + "swing_kick.tssk",
-                                    dir + "overledge.tsol", dir + "camerashake.tcs", anim);
+                                    dir + "overledge.tsol", dir + "camerashake.tcs", dir + "freerun.tsfr",
+                                    dir + "ledgegrab.tslg", anim);
 }
 
 }  // namespace msm2host
