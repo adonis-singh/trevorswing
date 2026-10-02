@@ -2,7 +2,8 @@
 // --rva RVA; a pre dump 'arg5' is the fifth argument, on the stack) run on recorded state: each call's memory is
 // the snapshot the session fetched after the drive (snap.bin, fetch_snapshot.py), the call's pre dumps over it, and
 // the image's writable sections restored to the dump's values before every call. The integrator job submission
-// 0x141f70 is a stub that records the job (the port runs the job itself). 0x701cb0 asks the object at .data 0x3e0c630,
+// 0x141f70 is a stub that records the job; every submitted job runs after the call, on both sides (prepare_jobs).
+// 0x701cb0 asks the object at .data 0x3e0c630,
 // which lives in another module of the game process (vtable 0x6ffff695e700 in veh-drive-5), through vf +0x10; it
 // returns false here (the CControl getter 0x4f0c30 then picks the player's CControl 0x3d7ec30). Pool allocation and regd
 // references are gta_dump.h's host services (kHostServices). Outputs (post dumps) are compared with the
@@ -255,6 +256,39 @@ std::vector<uint64_t> g_jobs;
 MSABI uint64_t stub_enqueue(uint64_t job) {
   g_jobs.push_back(job);
   return 0;
+}
+
+// The integrator job 0xf27cf0(job) the call submits (function at job +0x60, set at 0xddbcda) runs on a game worker,
+// which may have finished it (the lock dec of the pending count at job +0xa0, veh +0x1560), be partway through it, or
+// not have started it when the call returns and the post dumps are taken. Both sides run every submitted job after the
+// call, kJobStack below its entry rsp (dead stack in the compare, so the call's argument slots stay as it left them).
+// A recorded word then equals its value after the jobs or, while the recording shows a job still pending, before them.
+constexpr uint64_t kJobStack = 0x1000;
+bool g_job_pending;
+std::vector<std::vector<uint8_t>> g_before_jobs;  // each post dump's range before the jobs ran
+void prepare_jobs(const ts::Call& c) {
+  g_job_pending = false;
+  g_before_jobs.clear();
+  if (g_jobs.empty()) return;
+  for (uint64_t j : g_jobs) {
+    if (*(const uint64_t*)(j + 0x60) != g_exe.va(0xf27cf0)) {
+      std::fprintf(stderr, "frame %lu: job %#lx is not the integrator\n", (unsigned long)c.frame, (unsigned long)j);
+      _exit(2);
+    }
+    const ts::Dump* count = nullptr;
+    for (auto* post : memory_dumps(*c.post))
+      if (j + 0xa0 >= post->addr && j + 0xa4 <= post->addr + post->data.size()) count = post;
+    if (!count) {
+      std::fprintf(stderr, "frame %lu: no post dump holds job %#lx's pending count\n", (unsigned long)c.frame,
+                   (unsigned long)j);
+      _exit(2);
+    }
+    uint32_t recorded;
+    std::memcpy(&recorded, count->data.data() + (j + 0xa0 - count->addr), 4);
+    g_job_pending |= *(const uint32_t*)(j + 0xa0) != recorded + 1;
+  }
+  for (auto* post : memory_dumps(*c.post))
+    g_before_jobs.emplace_back((const uint8_t*)post->addr, (const uint8_t*)post->addr + post->data.size());
 }
 
 // Heap pages of the snapshot and of the dumps, mapped once per call: snapshot bytes first (with --memory, memory.bin's
@@ -844,7 +878,7 @@ int main(int argc, char** argv) {
   std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, concurrent;
   std::map<uint64_t, uint64_t> missing_pages;
   std::set<uint64_t> missing_data;
-  uint64_t calls_missing = 0, jobs = 0;
+  uint64_t calls_missing = 0, jobs = 0, calls_pending = 0, words_pending = 0;
   std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
   std::map<std::string, uint64_t> unresolved;                 // unbound import -> calls
   auto calls = rec.calls(hook);
@@ -889,6 +923,11 @@ int main(int argc, char** argv) {
     if (!faulted) {
       setitimer(ITIMER_REAL, &watchdog, nullptr);
       invoke(&a);
+      prepare_jobs(c);
+      for (uint64_t j : g_jobs) {
+        Args job = {j, 0, 0, 0, {}, g_exe.va(0xf27cf0), 0, 0, a.rsp - kJobStack};
+        invoke(&job);
+      }
     }
     setitimer(ITIMER_REAL, &off, nullptr);
     g_in_call = false;
@@ -916,6 +955,7 @@ int main(int argc, char** argv) {
       continue;
     }
     jobs += g_jobs.size();
+    calls_pending += g_job_pending;
     executed.insert(g_steps.begin(), g_steps.end());
     for (uint64_t p : snap_data_call) {
       auto& t = touched[p];
@@ -931,7 +971,9 @@ int main(int argc, char** argv) {
       }
     }
     icalls.insert(g_icalls_call.begin(), g_icalls_call.end());
+    size_t post_i = 0;
     for (auto* post : memory_dumps(*c.post)) {
+      size_t pi = post_i++;
       std::string label = label_of(c, post->id);
       std::vector<uint8_t> got((const uint8_t*)post->addr, (const uint8_t*)post->addr + post->data.size());
       if (label == "crt") std::memcpy(&got[0x1c], &wine_rand_seed(), 4);
@@ -953,6 +995,11 @@ int main(int argc, char** argv) {
                       *(uint32_t*)&got[o]);
         std::memcpy(&want[o], &got[o], 4);
       }
+      for (size_t o = 0; g_job_pending && o + 4 <= want.size(); o += 4)
+        if (std::memcmp(&want[o], &got[o], 4) && !std::memcmp(&want[o], &g_before_jobs[pi][o], 4)) {
+          words_pending++;
+          std::memcpy(&want[o], &got[o], 4);
+        }
       if (!pre) std::printf("    frame %lu %s: no pre dump\n", (unsigned long)c.frame, label.c_str());
       if (!vs_rec.eq_bytes({got.data(), got.size()}, want, label.c_str(), c.frame))
         for (size_t o = 0; o + 4 <= want.size(); o += 4)
@@ -989,7 +1036,11 @@ int main(int argc, char** argv) {
       g_in_call = true;
       volatile bool unreached = sigsetjmp(g_port_jmp, 1) != 0;
       volatile bool port_faulted = !unreached && sigsetjmp(g_call_jmp, 1) != 0;
-      if (!unreached && !port_faulted) kPorts.at(rva)(call_stack(c), r, a.arg5);
+      if (!unreached && !port_faulted) {
+        uint64_t rsp = call_stack(c);
+        kPorts.at(rva)(rsp, r, a.arg5);
+        for (uint64_t j : g_port_jobs) tse::veh::integrateJob(rsp - kJobStack, j);
+      }
       g_in_call = false;
       g_port_running = false;
       port_calls++;
@@ -1031,9 +1082,10 @@ int main(int argc, char** argv) {
     for (auto [addr, k] : port_faults)
       std::printf("  translation faulted at address %#lx in %lu calls\n", (unsigned long)addr, (unsigned long)k);
   }
-  std::printf("%zu calls, %lu integrator jobs submitted, %lu calls touched %zu unrecorded heap pages, %zu .data pages "
-              "not covered, %zu snapshot pages\n",
-              n, (unsigned long)jobs, (unsigned long)calls_missing, missing_pages.size(),
+  std::printf("%zu calls, %lu integrator jobs submitted (still pending in the recording in %lu calls, %lu words at their "
+              "value before the job), %lu calls touched %zu unrecorded heap pages, %zu .data pages not covered, %zu "
+              "snapshot pages\n",
+              n, (unsigned long)jobs, (unsigned long)calls_pending, (unsigned long)words_pending, (unsigned long)calls_missing, missing_pages.size(),
               missing_data.size(), snap.size());
   if (missing_out) {
     FILE* f = std::fopen(missing_out, "w");

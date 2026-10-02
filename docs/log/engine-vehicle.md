@@ -205,6 +205,13 @@ Done:
   --port was 16,632/3 (frames 215, 224: 0 written where the original writes 1 at +0x288 of a page), because the
   simulator's translation runs the regd set 0x33e90 as code (its replays run on the game's memory) and the vehicle
   translation and tse_vehphys_replay's exe host it as one write.
+- ProcessPhysics original vs recording: drive-19 36/17,310 -> 0, drive-18 302/16,590 -> 5. ProcessPhysics submits the
+  integrator job 0xf27cf0 (job veh +0x14c0, function at +0x60, pending count veh +0x1560); a game worker may finish it
+  (drive-19: 6 calls), be partway through it (drive-18 frame 174: wheel words written, count still 1) or not have
+  started it when the post dumps are taken. tse_vehphys_replay now runs every submitted job after the call on both
+  sides (0x1000 below the entry rsp); a recorded word must equal its value after the jobs or, while the recording's
+  count shows a job pending, before them. Translation vs original, now with the jobs: drive-19 5,193/0, drive-18
+  4,977/0. The integrator touches .data 0x6ffff9d3a000 (drive-19) the snapshot lacks: fetch_snapshot.py once merged.
 
 Next:
 - veh-drive-17: why the game stops (hook log); then all hooks vs recording, --port, --loop on it.
