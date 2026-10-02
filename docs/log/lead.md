@@ -138,3 +138,12 @@
   volume has anchorMode, gta-host 08:40), then pushes point along the face (<= 1 + 5 setting5b) and adds
   selected.lift. Peter rt140 OnEnter 4356: pointA (157.2, 126.46, -47.2), pointB (151.2, 122.0, -47.2): 6 m push,
   4.46 m lift. tse_game's A never moves, so its push and lift are 0 at that spot.
+
+## 10-02 09:45 rt140 one-hand side clips (user FEEL 09:15)
+- InitAnim 0x132b040 takes the side branch (one hand, web_swing_lh_side_intro 0x5b2a54e0, kick_lh_side 0xd76e4935)
+  when tracker +0x700 is set. 0xf37100 writes +0x700 from the setup byte +0x368: low/high 0, fixed 1 (both in
+  high_swings.tst and in Peter's rt140 trk_update dumps). The fixed setup applies when mover +0x448 (heightC) < 8.
+- Peter 4350-4356: +0x440 (ground) 9.08 -> 5.50, +0x448 9999999, tracker +0x700 0, InitAnim 96d8236f / ea6ee521 /
+  fd91b795. The host fed +0x440, so tse_game at sbs-20261002-083821's spot (ground 7.07) took the fixed setup.
+- 5063821c: trackerFrame passes moverFull().heightC. tse_game: 96d8236f web_swing_intro_2lh, ea6ee521
+  web_swing_2rh_a, release 6498e62f kick_2rh_a (Peter fd91b795 kick_2rh_b: the weighted pick, rng state).
