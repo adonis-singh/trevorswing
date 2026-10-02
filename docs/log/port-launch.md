@@ -386,3 +386,16 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   plain demo_launch.py ground: perch Found 1 / Count 2 from the first logged frame, chord at 3151 -> point_launch ->
   beam_idle 183.82,-868.31,42.06 (offline tse_game: 183.8,-868.3,42.1 at frame 132) -> perch jump -> fall ->
   perch_enter -> beam_idle. demo_launch.py ground now asserts point_launch -> beam_idle.
+
+10-02 10:05 Standing ledge (a596aa7e). 0xf32d30(trk, &ref): vmovups 0x44 bytes ref -> trk +0x54, f64 [0xc10e6e0] (game
+  time) -> trk +0x98; ctor 0xf2c980 empties +0x54 (0xfa5480) and zeroes +0x98. 13 call sites (re/rawcalls.py f32d30;
+  xref.py callers misses them), every one after a SetRef 0xfaa0a0, none clears it: StartFlying 0x13a12f0 step 4 and
+  its copy 0x13a0560 (no direct callers), LedgePath OnEnter 0x12182b0 / 0x1218690 / 0x1218f10 and 0x12065f0,
+  0x1206fe0, 0x1382e20, 0x1383430, 0x13b6ce0, 0x13b7950, 0x11ea330, 0x113ed30. Host: msm2::tracker::SetLedge;
+  HostLaunch TrackerLedge = SetRef(+0x100, +0x234, 0, null) then SetLedge; Ported's ctor empties the snapshot's
+  +0x54 (high_swings.tst holds MSM2 handle 0x81a4d01bafca211a at 182.0,93.7,-26.1); PerchFrame carries it to the
+  post filter, OnLedge = ReachesWalking(ref, 0x81, h, 4, true, null) (abilities b617c969). The post filter's
+  ground branch tests view +0x1e6 = targeting +0x23a = zip ctx f23a = macro bit 0x100000 (beam), which the host's
+  macro() never sets (Perch 0x20 STAND-IN), so the branch is not reached on the host yet. tse_game beam_chord.pad
+  (ground chord to the plaza beam, jump off, chord again): identical to main frame for frame; TrackerLedge fires
+  once (handle 7150, t 0.5).
