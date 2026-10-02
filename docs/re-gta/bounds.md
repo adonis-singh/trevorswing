@@ -58,12 +58,15 @@ through the phSimulator `[.data 0x44696c0]` (`0x107f1b0`) and makes the game ent
 (`0x1079980`) and releases the entity.
 
 Slots (ew_memory.bin, 08:52 session): 14,700 of 16 bytes (`+0` object, u32 `+8` name hash, u16 `+0xc`, u16
-`+0xe` flags; flag byte 0x81 free, 0x02 used), 9,532 used and contiguous. Slots 0..8710 are the .ybn names of the
-RPFs story mode mounts (all but 7 names in `v_int_43/69/70/75.rpf`; none from an RPF it does not mount), in each
-RPF's entry order, a name already registered keeping its slot. The RPFs come in an order that is not
-`images.meta`'s (`_prologue` first, then `scentral_01`, `downtown_01` starting with `fwy_01..04` and `dt1_tc`, ...,
-`interiors` last), then the 14 names only DLCs add (patchday27ng `dt_additions`, patchday26ng `vb_additions`,
-patchday3ng `dlc_replayeditor_casting`). Slots 8711..9531 have no .ybn file (registered at run time).
+`+0xe` flags; flag byte 0x81 free, 0x02 used), 9,532 used and contiguous, the same names in the same slots in
+both dumps (08:52 and 06:20 sessions). Slots 0..8710 are the .ybn names in each RPF's entry order, a name already
+registered keeping its slot, over these RPFs: first the `RPF_FILE_PRE_INSTALL` items of title update
+`images.meta` (`update.rpf\common\data\levels\gta5\images.meta`; the 35 `_prologue` ones), then its other items,
+each pass in the file's order (8,697 slots; `v_int_43/69/70/75.rpf`, which it does not list, register nothing);
+then the DLC RPFs story mode mounts, in the reverse of `StoryMode.cs`'s mount order (14 slots, from the three that
+add names: patchday27ng `dt_additions`, patchday26ng `vb_additions`, patchday3ng `dlc_replayeditor_casting`).
+Slots 8711..9531 match no .ybn, ymap or archetype name and carry flag bit 13 (`0x2000`); 29 of them hold one
+shared object (vtable `0x2613f80`, not a bound), the same 29 in both dumps.
 
 `engine/tools/bounds/lift.sh` translates vf 44 with the placement (one file, 51 functions; the factory call site
 `0x93b22e` has the one target `0x1055050`). `tse_bound_held_replay` runs it against GTA on a held call

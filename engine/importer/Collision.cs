@@ -17,8 +17,9 @@ sealed class CollisionImport
         matn = f.Add("materialnames", 4);
         mats = f.Add("collisionmaterials", 16);
         ybnRes = f.Add("ybnresources", 32); ybnBytes = f.Add("ybndata", 1);
+        slots = f.Add("boundslots", 8);
     }
-    readonly Section mats, ybnRes, ybnBytes;
+    readonly Section mats, ybnRes, ybnBytes, slots;
 
     // The static bound's .ybn as the game file holds it (decompressed body: system pages, then graphics pages), for
     // GTA's own placement in the engine (docs/re-gta/bounds.md).
@@ -152,10 +153,29 @@ sealed class CollisionImport
             if (world.GroupOfBound.TryGetValue(it.Name, out var g)) flags |= 2;
             if (entry.NameLower.StartsWith("hi@")) flags |= 4;
             if (entry.NameLower.StartsWith("ma@")) flags |= 8;
+            resourceOf[(uint)it.Name] = (uint)ybnRes.Count;
             Resource((uint)bnd.Count, entry);
             Bound(it.Name, entry.Name, entry.Path, 0, it.Layer, flags, g, ybn.Bounds);
             rep.Count("collision", "static_ybn");
         }
+        Slots();
+    }
+    readonly Dictionary<uint, uint> resourceOf = new Dictionary<uint, uint>();
+
+    // The static bounds store's file slots (docs/re-gta/bounds.md, Slots): each .ybn name the first time it occurs, in
+    // each RPF's entry order over StoryMode.ImageOrder; per slot the name hash and its ybnresources row (~0 if the
+    // region has none).
+    void Slots()
+    {
+        var registered = new HashSet<uint>();
+        foreach (var rpf in StoryMode.ImageOrder)
+            foreach (var e in rpf.AllEntries.OfType<RpfFileEntry>().Where(e => e.NameLower.EndsWith(".ybn")))
+            {
+                uint h = JenkHash.GenHash(e.NameLower[..^4]);
+                if (!registered.Add(h)) continue;
+                slots.U(h); slots.U(resourceOf.TryGetValue(h, out var r) ? r : ~0u); slots.End();
+            }
+        Program.Rep.Count("collision", "bound_slots", slots.Count);
     }
 
     public void Finish()

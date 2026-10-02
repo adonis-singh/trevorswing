@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Xml;
 using CodeWalker.GameFiles;
 
@@ -17,6 +18,11 @@ static class StoryMode
         "GROUP_UPDATE_DLC_METADATA", "GROUP_UPDATE_STREAMING", "GROUP_UPDATE_TEXT", "GROUP_UPDATE_WEAPON_PATCH",
         "GROUP_POST_DLC_PATCH" };
     static readonly HashSet<string> NotRun = new HashSet<string> { "GROUP_MAP", "GROUP_ON_DEMAND" };
+
+    // The RPFs in the order GTA registers their files with the streaming stores (docs/re-gta/bounds.md, Slots): title
+    // update images.meta's RPF_FILE_PRE_INSTALL items, then its other items, then the RPFs mounted from DLC packs in
+    // the reverse of their mount order.
+    public static List<RpfFile> ImageOrder;
 
     public static void Apply(GameFileCache gfc)
     {
@@ -95,11 +101,23 @@ static class StoryMode
             || f.Path.StartsWith("update\\update.rpf\\dlc_patch\\", StringComparison.OrdinalIgnoreCase);
         var all = gfc.AllRpfs.Where(f => !InPack(f)).ToList();
         var seen = new HashSet<RpfFile>(all);
-        void Add(RpfFile f) { if (!seen.Add(f)) return; all.Add(f); foreach (var c in f.Children ?? new List<RpfFile>()) Add(c); }
+        var mounted = new List<RpfFile>();
+        void Add(RpfFile f) { if (!seen.Add(f)) return; all.Add(f); mounted.Add(f); foreach (var c in f.Children ?? new List<RpfFile>()) Add(c); }
         foreach (var setup in gfc.DlcSetupFiles)
             foreach (var pack in new[] { setup.DlcFile }.Concat(setup.DlcSubpacks ?? new List<RpfFile>()))
                 if (seen.Add(pack)) all.Add(pack);
         foreach (var kv in active) Add(kv.Value);
+
+        var basePath = all.Where(f => Regex.IsMatch(f.Path, @"^x64[a-z]\.rpf\\", RegexOptions.IgnoreCase))
+            .ToLookup(f => f.Path.Substring(f.Path.IndexOf('\\') + 1).ToLowerInvariant());
+        var images = rpf.GetFileXml("update\\update.rpf\\common\\data\\levels\\gta5\\images.meta")
+            .SelectNodes("//Item").Cast<XmlNode>()
+            .Select(n => (file: n["filename"].InnerText, type: n["fileType"].InnerText)).ToList();
+        foreach (var im in images)
+            if (im.type != "RPF_FILE" && im.type != "RPF_FILE_PRE_INSTALL") throw new Exception($"images.meta {im.file}: fileType {im.type}");
+        RpfFile Image(string file) => basePath[file.Replace("platform:/", "").Replace('/', '\\').ToLowerInvariant()].Single();
+        ImageOrder = images.Where(im => im.type == "RPF_FILE_PRE_INSTALL").Concat(images.Where(im => im.type == "RPF_FILE"))
+            .Select(im => Image(im.file)).Concat(Enumerable.Reverse(mounted)).ToList();
 
         gfc.ActiveMapRpfFiles = active.ToDictionary(kv => kv.Key, kv => kv.Value);
         gfc.DlcCacheFileList = cacheFiles;

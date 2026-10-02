@@ -232,6 +232,13 @@ struct YbnResource {
 };
 static_assert(sizeof(YbnResource) == 32);
 
+// Section "boundslots", the static bounds store's file slots in GTA's order (docs/re-gta/bounds.md, Slots): the .ybn
+// name hash and its "ybnresources" row (~0u when the import's region has none).
+struct BoundSlot {
+    uint32_t hash, resource;
+};
+static_assert(sizeof(BoundSlot) == 8);
+
 enum PartType : uint32_t { PartGeometry = 0, PartBox = 1, PartSphere = 2, PartCapsule = 3, PartCylinder = 4, PartDisc = 5 };
 
 // Leaf of a flattened bound composite. xform: part-to-bound, row-major 3x4.

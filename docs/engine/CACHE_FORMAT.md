@@ -28,7 +28,7 @@ translation). World space is GTA's: metres, Z up, right-handed.
 | `textures.tsc` | `textures` (64), `texdata` (bytes) |
 | `fxtextures.tsc` | `textures` (64), `texdata` (bytes) |
 | `sky.tsc` | `skyverts` (28), `skyindices` (4, u32) |
-| `collision.tsc` | `bounds` (60), `parts` (116), `polys` (32), `verts` (12, float3), `materialnames` (4, string per BoundsMaterialType index), `collisionmaterials` (16), `ybnresources` (32: a static bound's .ybn and its page flags), `ybndata` (bytes) |
+| `collision.tsc` | `bounds` (60), `parts` (116), `polys` (32), `verts` (12, float3), `materialnames` (4, string per BoundsMaterialType index), `collisionmaterials` (16), `ybnresources` (32: a static bound's .ybn and its page flags), `ybndata` (bytes), `boundslots` (8: the static bounds store's file slots in GTA's order, name hash and `ybnresources` row) |
 | `timecycle.tsc` | `samples` (16), `regions` (4), `tcvars` (4), `weathers` (24), `weatherfields` (8), `tcvalues` (4), `mods` (24), `modvalues` (12), `visual` (12), `visualvalues` (4), `xmlkv` (8) |
 | `heightmap.tsc` | `grid` (32), `minheights` (1) |
 | `peds.tsc` | `ped` (24), `bones` (100), `components` (32), `skin` (12) |

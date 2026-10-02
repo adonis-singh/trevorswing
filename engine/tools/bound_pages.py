@@ -5,7 +5,8 @@ bytes each, +0x20 instance; instance +0x10 archetype, archetype +0x20 bound) who
 a bound of the resource (the root, or a child of a composite root: children +0x70, count u16 +0xa0), then its other
 pages from the pointers in the pages found. Writes <out>/<resource index>.tsbp for each resource with every page
 found: "TSBP0001", u64 live image base, u64 resource index, u64 page count, then per page in file order
-{u64 file address, u64 size, u64 live address, the live bytes}.
+{u64 file address, u64 size, u64 live address, the live bytes}. Then compares the static bounds store's slots with
+collision.tsc's "boundslots": the name hashes, and the slot holding each resource found.
 
   python3 engine/tools/bound_pages.py <memory.bin> <collision.tsc> <out dir>
 """
@@ -19,6 +20,7 @@ from gta_memory import GtaMemory  # noqa: E402
 import tsc  # noqa: E402
 
 LEVEL, OBJECTS, OBJECT_SIZE = 0x44696b8, 0x50, 0x30
+STORE = 0x3ed8d80  # the static bounds store (g_StaticBoundsStore)
 
 
 def pages(flags, file):
@@ -64,7 +66,7 @@ def main(memory, cache, out):
         bound = q(arch + 0x20) if arch else None
         if bound and q(bound) is not None:
             level.append((read(bound + 0x20, 0x1C), bound))
-    found = 0
+    found, roots = 0, {}
     for r in range(len(res)):
         f = bytes(data[int(res[r]["offset"]):int(res[r]["offset"] + res[r]["size"])])
         fq = lambda o: struct.unpack_from("<Q", f, o)[0]  # noqa: E731
@@ -119,7 +121,22 @@ def main(memory, cache, out):
             for a, s in pg:
                 o.write(struct.pack("<QQQ", 0x50000000 + a, s, live[a]) + read(live[a], s))
         found += 1
+        roots[r] = live[0]
     print(f"{found} of {len(res)} resources have their pages in {memory}")
+
+    # the static bounds store (docs/re-gta/bounds.md, Slots): slot pool +0x40, flag bytes +0x48, count u32 +0x50,
+    # stride u32 +0x54; slot +0 object, u32 +8 name hash; flag byte 0x81 free
+    store = m.image_base + STORE
+    pool, flags = q(store + 0x40), q(store + 0x48)
+    count, stride = struct.unpack_from("<II", read(store + 0x50, 8))
+    used = [i for i in range(count) if read(flags + i, 1)[0] != 0x81]
+    names = [struct.unpack_from("<I", read(pool + stride * i + 8, 4))[0] for i in used]
+    slots = col["boundslots"]
+    equal = sum(int(slots[i]["hash"]) == names[i] for i in range(min(len(slots), len(names))))
+    print(f"store slots: {len(used)} used, boundslots {len(slots)}, {equal} with the same name hash in the same slot")
+    slot_of = {int(slots[i]["resource"]): i for i in range(len(slots)) if int(slots[i]["resource"]) != 0xFFFFFFFF}
+    held = sum(r in slot_of and q(pool + stride * slot_of[r]) == root for r, root in roots.items())
+    print(f"{held} of {len(roots)} resources' roots are in the slot boundslots gives them")
 
 
 if __name__ == "__main__":
