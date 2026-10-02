@@ -3,6 +3,7 @@
 // and drops repeats, 0x1d381b0 assigns offsets and the signature that track maps and frames are checked against.
 #pragma once
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace tse {
@@ -30,9 +31,17 @@ struct FrameLayout {
 };
 static_assert(sizeof(FrameLayout::Entry) == 6);
 
+// Fletcher-32 over the words (track << 8 | kind | 0x80, id) per DOF, the sums folded every 180 DOFs (0x1d360e0): the
+// signature of a frame layout (DOFs in layout order) and of a crAnimation (+0x1c, its tracks in their order).
+uint32_t dofSignature(std::span<const FrameDof> dofs);
+
 // Vectors from offset 0, quaternions from 16 * round4(vectors), floats (4 bytes) from 16 * (round4(vectors) +
-// round4(quaternions)); bytes = round16(end of floats) + 0x20. Signature: Fletcher-32 over the words
-// (track << 8 | kind | 0x80, id) per DOF in (track, id) order, the sums folded every 180 DOFs.
+// round4(quaternions)); bytes = round16(end of floats) + 0x20.
 FrameLayout buildFrameLayout(std::vector<FrameDof> dofs);
+
+// Body of a clip's track map (clip node +0xd0, from +0x30; the header holds +4 the layout signature and +0x18 the
+// body bytes): per animation of the clip, its tracks' frame offsets in track order (scratch() for tracks the layout
+// lacks), then one scratch() entry; padded with scratch() to a multiple of 8 entries.
+std::vector<uint16_t> trackMapBody(const FrameLayout& layout, std::span<const std::vector<FrameDof>> anims);
 
 }  // namespace tse

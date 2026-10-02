@@ -79,7 +79,8 @@ sealed class ClipImport
         uint tstart = (uint)tracks.Count, sstart = (uint)seqs.Count;
         foreach (var bid in bones)
         {
-            tracks.U(bid.BoneId); tracks.U(bid.Track); tracks.U(bid.Unk0 == 1 ? 1u : 0u);
+            if (bid.Unk0 > 2) throw new Exception($"{what}: track {bid.Track}/{bid.BoneId} of type {bid.Unk0}");
+            tracks.U(bid.BoneId); tracks.U(bid.Track); tracks.U(bid.Unk0);
             tracks.End();
         }
         foreach (var s in a.Sequences.data_items)

@@ -26,8 +26,9 @@ struct AnimFrame {
     float alpha;
 };
 
-// The functions below take a crAnimation in GTA's in-memory layout (ClipSet::rage): +0x10/+0x11 flag bytes,
-// +0x14 u16 frames, +0x16 u16 frames per sequence, +0x18 duration, +0x40 sequence pointer array, +0x48 u16 count.
+// The functions below take a crAnimation in GTA's in-memory layout (ClipSet::rage, 0x60 bytes): +0x10/+0x11 flag
+// bytes, +0x14 u16 frames, +0x16 u16 frames per sequence, +0x18 duration, +0x1c track signature (dofSignature),
+// +0x40 sequence pointer array, +0x48 u16 count, +0x50 tracks ({u16 id, u8 kind, u8 track}), +0x58 u16 count.
 AnimFrame frameAt(const uint8_t* anim, float t);
 // Mover at animation time t, 0x1d379e0 (root motion refs path, flag 0x11 bit 0): out = rotation quaternion xyzw
 // (identity when absent), translation xyz_ (zero when absent). False when the sequence has no refs.
@@ -58,10 +59,15 @@ public:
     // Ops of track `track` (index into the animation's tracks) in sequence `seq`.
     std::span<const fmt::ClipOp> ops(const fmt::ClipAnim& a, uint32_t seq, uint32_t track) const;
     const uint8_t* rage(uint32_t anim) const { return rage_[anim].b; }
+    std::vector<FrameDof> animDofs(uint32_t anim) const;  // the animation's tracks in their order
 
 private:
     struct alignas(16) RageAnim {
-        uint8_t b[0x50];
+        uint8_t b[0x60];
+    };
+    struct RageTrack {  // crAnimation +0x50 entry
+        uint16_t id;
+        uint8_t kind, track;
     };
     CacheFile file_;
     std::span<const fmt::Clip> clips_;
@@ -72,6 +78,7 @@ private:
     std::span<const fmt::ClipOp> ops_;
     const uint8_t* seqData_;
     std::vector<RageAnim> rage_;
+    std::vector<RageTrack> rageTracks_;
     std::vector<const uint8_t*> seqPtrs_;
 };
 

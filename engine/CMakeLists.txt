@@ -252,7 +252,8 @@ target_compile_definitions(tse_compose_held PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_compose_held PRIVATE include)
 target_link_libraries(tse_compose_held tsrec tse_core)
-# tse_frame_layout: the player frame layout from peds.tsc against the one in a compose_job_* capture.
+# tse_frame_layout: the player frame layout from peds.tsc and the clip track maps from clips.tsc against the ones in a
+# compose_job_* capture.
 add_executable(tse_frame_layout tests/frame_layout_test.cpp)
 target_link_libraries(tse_frame_layout tsrec tse_core)
 # tse_ped_held_replay: the ped physics translations (src/physics/ped) and the original code on a held GTA call.

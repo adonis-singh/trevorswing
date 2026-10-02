@@ -149,6 +149,10 @@ ClipSet::ClipSet(const std::string& path) : file_(path) {
     seqData_ = file_.bytes("seqdata").data();
     seqPtrs_.resize(seqs_.size());
     for (size_t s = 0; s < seqs_.size(); s++) seqPtrs_[s] = seqData_ + seqs_[s].offset;
+    rageTracks_.resize(tracks_.size());
+    for (size_t t = 0; t < tracks_.size(); t++)
+        rageTracks_[t] = {static_cast<uint16_t>(tracks_[t].boneTag), static_cast<uint8_t>(tracks_[t].kind),
+                          static_cast<uint8_t>(tracks_[t].track)};
     rage_.resize(anims_.size());
     for (size_t i = 0; i < anims_.size(); i++) {
         const fmt::ClipAnim& a = anims_[i];
@@ -156,11 +160,22 @@ ClipSet::ClipSet(const std::string& path) : file_(path) {
         std::memset(b, 0, sizeof rage_[i].b);
         b[0x10] = static_cast<uint8_t>(a.flags), b[0x11] = static_cast<uint8_t>(a.flags >> 8);
         uint16_t frames = static_cast<uint16_t>(a.frames), limit = static_cast<uint16_t>(a.frameLimit),
-                 count = static_cast<uint16_t>(a.seqCount);
+                 count = static_cast<uint16_t>(a.seqCount), trackCount = static_cast<uint16_t>(a.trackCount);
         const uint8_t* const* arr = seqPtrs_.data() + a.seqStart;
+        const RageTrack* trk = rageTracks_.data() + a.trackStart;
+        const uint32_t sig = dofSignature(animDofs(static_cast<uint32_t>(i)));
         std::memcpy(b + 0x14, &frames, 2), std::memcpy(b + 0x16, &limit, 2), std::memcpy(b + 0x18, &a.duration, 4);
-        std::memcpy(b + 0x40, &arr, 8), std::memcpy(b + 0x48, &count, 2);
+        std::memcpy(b + 0x1c, &sig, 4);
+        std::memcpy(b + 0x40, &arr, 8), std::memcpy(b + 0x48, &count, 2), std::memcpy(b + 0x4a, &count, 2);
+        std::memcpy(b + 0x50, &trk, 8), std::memcpy(b + 0x58, &trackCount, 2), std::memcpy(b + 0x5a, &trackCount, 2);
     }
+}
+
+std::vector<FrameDof> ClipSet::animDofs(uint32_t anim) const {
+    const fmt::ClipAnim& a = anims_[anim];
+    std::vector<FrameDof> dofs;
+    for (const RageTrack& r : std::span(rageTracks_).subspan(a.trackStart, a.trackCount)) dofs.push_back({r.track, r.id, r.kind});
+    return dofs;
 }
 
 std::span<const fmt::ClipOp> ClipSet::ops(const fmt::ClipAnim& a, uint32_t seq, uint32_t track) const {

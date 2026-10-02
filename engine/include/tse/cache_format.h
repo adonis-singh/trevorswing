@@ -331,9 +331,10 @@ struct ClipAnim {
 };
 static_assert(sizeof(ClipAnim) == 48);
 
-// track: 0 bone translation, 1 bone rotation, 2 scale, 5/6 mover translation/rotation, others facial/IK
+// track: 0 bone translation, 1 bone rotation, 2 scale, 5/6 mover translation/rotation, others facial/IK;
+// kind: 0 vector, 1 quaternion, 2 float (the crAnimation track type, as in tse/frame_layout.h)
 struct ClipTrack {
-    uint32_t boneTag, track, quat;
+    uint32_t boneTag, track, kind;
 };
 static_assert(sizeof(ClipTrack) == 12);
 
