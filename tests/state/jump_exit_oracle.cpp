@@ -6,8 +6,10 @@
 // bytes and mover vertical speeds, against JumpVf27 with the calls logging the same way. Compares results, the
 // driver (0x3c0 bytes) and the call logs. Last vf29 0x12ea620 with the driver's vf50 and the HTM TransitionFall
 // +0xb0 stubbed (FallRequest_Ctor 0x1134e30 and vf30 0x1221530 real), against JumpVf29: result, velocity, flag and
-// request (without the bytes the constructor leaves as they were: +0x15..+0x17, +0x55..+0x57, +0x99 bits 4..7, +0x9a..+0x9f). Needs the game
-// files.
+// request (without the bytes the constructor leaves as they were: +0x15..+0x17, +0x55..+0x57, +0x99 bits 4..7, +0x9a..+0x9f). Then
+// HeroStateJump vf30 0x12dd030 with the layer queries 0x28cc750 / 0x28cc330 / 0x28cc700, State_TimeInState, the
+// processor's vf +0xb0/+0xb8/+0xc0/+0xc8/+0xe0 and its tail call 0x28ce590 stubbed, against JumpVf30: call logs
+// (the rate set included) and the processor. Needs the game files.
 // Usage: state_jump_exit_oracle <recordings> <test set> [cases]
 #include <cmath>
 #include <cstdio>
@@ -45,7 +47,8 @@ float ext(Rng& r) {
 }
 float val(Rng& r, float a, float b) { return r.chance(10) ? ext(r) : r.uni(a, b); }
 
-enum Call : uint32_t { kTime, kProc, kClipTime, kClipDur, kRate, kEnds, kVel, kFall };
+enum Call : uint32_t { kTime, kProc, kClipTime, kClipDur, kRate, kEnds, kVel, kFall, kLayerRate, kTtl, kLandMax, kMin,
+                       kMax, kSetRate };
 
 struct Ctx {
   std::vector<uint8_t> log[2];
@@ -59,6 +62,7 @@ struct Ctx {
   alignas(16) uint8_t ent[0x410] = {};
   bool present = false, ends = false;
   float tis = 0, time = 0, dur = 0, rate = 0;
+  float layerRate = 0, ttl = 0, landMax = 0, minRate = 0, maxRate = 0;
 } c;
 
 void put_bytes(int who, const void* p, size_t n) {
@@ -119,6 +123,42 @@ MSABI bool s_ends(void* obj, float t, uint32_t layer) {
   need(obj == c.obj);
   call(1, kEnds), val(1, t), val(1, layer);
   return c.ends;
+}
+
+// vf30's stubs.
+MSABI float s_tis_proc(void* proc) {
+  need(proc == c.proc);
+  call(1, kTime);
+  return c.tis;
+}
+MSABI float s_layer_rate(void* obj, uint32_t layer) {
+  need(obj == c.obj);
+  call(1, kLayerRate), val(1, layer);
+  return c.layerRate;
+}
+MSABI float s_ttl(void* proc) {
+  need(proc == c.proc);
+  call(1, kTtl);
+  return c.ttl;
+}
+MSABI float s_land_max(void* proc) {
+  need(proc == c.proc);
+  call(1, kLandMax);
+  return c.landMax;
+}
+MSABI float s_min(void* proc) {
+  need(proc == c.proc);
+  call(1, kMin);
+  return c.minRate;
+}
+MSABI float s_max(void* proc) {
+  need(proc == c.proc);
+  call(1, kMax);
+  return c.maxRate;
+}
+MSABI void s_set_rate(void* obj, float r, uint32_t layer) {
+  need(obj == c.obj);
+  call(1, kSetRate), val(1, r), val(1, layer);
 }
 
 MSABI Vec3* s_vel(void* drv, Vec3* out) {
@@ -189,6 +229,48 @@ struct Port final : JumpExitEnv {
     std::memcpy(&v, c.mover + 0x6dc, 4);
     return v;
   }
+};
+
+struct PortRate final : JumpRateEnv {
+  ClipClock clock{};
+  const ClipClock& Clip() override { return clock; }
+  float LayerTime() override {
+    call(0, kClipTime), val(0, 0u);
+    return c.time;
+  }
+  float LayerDuration() override {
+    call(0, kClipDur), val(0, 0u);
+    return c.dur;
+  }
+  float LayerRate() override {
+    call(0, kLayerRate), val(0, 0u);
+    return c.layerRate;
+  }
+  float TimeInState() override {
+    call(0, kTime);
+    return c.tis;
+  }
+  float TimeToLand() override {
+    call(0, kTtl);
+    return c.ttl;
+  }
+  float LandMinRate() override {
+    call(0, kRate);
+    return c.rate;
+  }
+  float LandMaxRate() override {
+    call(0, kLandMax);
+    return c.landMax;
+  }
+  float MinRate() override {
+    call(0, kMin);
+    return c.minRate;
+  }
+  float MaxRate() override {
+    call(0, kMax);
+    return c.maxRate;
+  }
+  void SetRate(float r) override { call(0, kSetRate), val(0, r), val(0, 0u); }
 };
 
 uint32_t U(float f) { return __builtin_bit_cast(uint32_t, f); }
@@ -324,6 +406,67 @@ int main(int argc, char** argv) {
     n_clipAnim += d.f36b && c.present;
     n_clamp += d.f374 && d.vy > -4.0f;
   }
+  // vf30.
+  o.exe.patch_jump(0x3673d70, (const void*)&s_tis_proc);
+  o.exe.patch_jump(0x28cc700, (const void*)&s_layer_rate);
+  o.exe.patch_jump(0x28ce590, (const void*)&s_set_rate);
+  c.procVtable[0xb0 / 8] = (const void*)&s_min;
+  c.procVtable[0xb8 / 8] = (const void*)&s_max;
+  c.procVtable[0xc8 / 8] = (const void*)&s_land_max;
+  c.procVtable[0xe0 / 8] = (const void*)&s_ttl;
+  auto o_vf30 = o.fn<MSABI void (*)(void*)>(0x12dd030);
+  alignas(16) uint8_t pstart[sizeof c.proc];
+  int n_r1 = 0, n_rise = 0, n_land = 0, n_fall = 0;
+  for (int i = 0; i < n; ++i) {
+    for (auto& b : c.proc) b = uint8_t(r.next());
+    put<uint64_t>(c.proc, uint64_t(c.procVtable));
+    put<uint64_t>(c.proc + 0xf0, uint64_t(c.cache));
+    FallProc& p = *reinterpret_cast<FallProc*>(c.proc);
+    p.vy = r.chance(40) ? val(r, 0, 12) : val(r, -12, 0);
+    p.f3b8 = val(r, 0, 30);
+    p.f3bc = r.chance(30) ? val(r, -1, 0) : val(r, 0, 1);
+    p.f3c0 = val(r, 0, 2);
+    p.f3c4 = r.chance(30) ? val(r, -1, 0) : val(r, 0, 3);
+    p.f3c8 = r.chance(50) ? val(r, -1, 0) : val(r, 0, 1);
+    p.phaseLimit = r.chance(50) ? -1.0f : val(r, 0, 0.5f);
+    p.f3d0 = r.chance(50) ? val(r, -1, 0) : val(r, 0, 0.5f);
+    p.f3d4 = r.chance(70) ? val(r, -1, 0) : val(r, 0, 1);
+    p.type = r.chance(10) ? 0xb : r.chance(5) ? uint32_t(r.next()) : 0x12;
+    if (r.chance(50)) p.flags474 &= ~0x40;
+    PortRate port;
+    port.clock.present = r.chance(90);
+    port.clock.flags = r.chance(80) ? uint32_t(r.next()) & ~4u : uint32_t(r.next());
+    port.clock.phase = val(r, 0, 1.2f);
+    port.clock.duration = val(r, 0, 3);
+    c.present = port.clock.present;
+    put(c.ent + 4, port.clock.flags);
+    put(c.ent + 0x3f4, port.clock.phase);
+    put(c.ent + 0x400, port.clock.duration);
+    c.time = val(r, 0, 2);
+    c.dur = val(r, 0, 3);
+    c.tis = val(r, 0, 1);
+    c.layerRate = val(r, 0, 2);
+    c.ttl = val(r, -0.5f, 2);
+    c.rate = r.chance(50) ? 0.5f : val(r, 0, 1);
+    c.landMax = r.chance(50) ? 5.0f : val(r, 0, 6);
+    c.minRate = r.chance(50) ? 0.5f : val(r, 0, 1);
+    c.maxRate = r.chance(50) ? 1.2f : val(r, 0.5f, 2);
+
+    for (int who = 0; who < 2; ++who) c.log[who].clear();
+    std::memcpy(pstart, c.proc, sizeof pstart);
+    o_vf30(c.proc);
+    k.eq_bytes({c.proc, sizeof pstart}, {pstart, sizeof pstart}, "0x12dd030 processor", i);
+    JumpVf30(p, port);
+    k.eq_bytes(c.log[0], c.log[1], "0x12dd030 calls", i);
+    float set;
+    std::memcpy(&set, c.log[1].data() + c.log[1].size() - 8, 4);
+    if (set == 1.0f) n_r1++;
+    else if (p.vy > 0.0f) n_rise++;
+    else if (p.flags474 & 0x40) n_land++;
+    else n_fall++;
+  }
+  std::fprintf(stderr, "0x12dd030: %d cases, %d rate 1, %d rising fits, %d landing fits, %d falling fits\n", n, n_r1,
+               n_rise, n_land, n_fall);
   std::fprintf(stderr, "0x12ea620: %d cases, %d falls, %d with the clip as the fall clip, %d with vy raised to -4\n", n,
                n_fell, n_clipAnim, n_clamp);
   std::fprintf(stderr, "clip queries: %d cases, %d without an entity, %d held (+4 bit 2), %d ending within t; "

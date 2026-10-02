@@ -49,4 +49,24 @@ float ClipTime(const ClipClock& c);
 float ClipDuration(const ClipClock& c);
 bool ClipEndsWithin(const ClipClock& c, float t);
 
+// HeroStateJump vf30 0x12dd030 (batch A 0x12df410), the layer-0 clip rate of a Jump processor: rising, the clip
+// time left to +0x3c0 over the time to the apex (vy / +0x3b8, at least +0x3bc - time in state when +0x3bc >= 0);
+// falling with the landing anim (+0x474 bit 6), the clip left over the time to land; falling without it, the clip
+// left to +0x3c0 over +0x3bc - time in state. Each clamped by the processor's rate virtuals, else 1. HeroStateFall
+// replaces it with FallVf30.
+struct JumpRateEnv {
+  virtual const ClipClock& Clip() = 0;  // layer-0 current instance (Handle_Get [cache+0x50]+0x70, 0x28b6720)
+  virtual float LayerTime() = 0;        // 0x28cc750([cache+0x50], 0)
+  virtual float LayerDuration() = 0;    // 0x28cc330([cache+0x50], 0)
+  virtual float LayerRate() = 0;        // 0x28cc700([cache+0x50], 0)
+  virtual float TimeInState() = 0;      // State_TimeInState 0x3673d70
+  virtual float TimeToLand() = 0;       // processor vf +0xe0 (HeroStateJump vf28 0x12dce10, JumpVf28)
+  virtual float LandMinRate() = 0;      // vf +0xc0 (vf24 0x12dcd80, JumpProcessorRate)
+  virtual float LandMaxRate() = 0;      // vf +0xc8 (vf25 0x12dcdc0: 5)
+  virtual float MinRate() = 0;          // vf +0xb0 (vf22 0x12dcd60: 0.5)
+  virtual float MaxRate() = 0;          // vf +0xb8 (vf23 0x12dcd70: 1.2)
+  virtual void SetRate(float r) = 0;    // 0x28ce590([cache+0x50], r, 0), the tail call
+};
+void JumpVf30(const FallProc& p, JumpRateEnv& env);
+
 }  // namespace msm2::state

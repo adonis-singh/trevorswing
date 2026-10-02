@@ -50,6 +50,37 @@ bool JumpVf29(const JumpLocal& d, JumpFallEnv& env) {
 
 float JumpProcessorRate(const FallProc& p) { return (p.flags474 & 0x40) ? 0.5f : 0.8f; }
 
+void JumpVf30(const FallProc& p, JumpRateEnv& env) {
+  const ClipClock& c = env.Clip();
+  const float t0 = ClipTime(c);
+  bool ok = c.present && !(c.flags & 4) && p.type != 0xb && env.LayerTime() > p.phaseLimit && 0.0f > p.f3d4 &&
+            env.LayerTime() >= p.f3d0;
+  float span, want;
+  if (p.vy > 0.0f) {
+    if (!(p.vy > 1e-4f) || !(p.f3b8 > 1e-4f) || !ok) return env.SetRate(1.0f);
+    const float apex = p.vy / p.f3b8;
+    span = fmax_sse(0.0f > p.f3bc ? apex : p.f3bc - env.TimeInState(), apex);
+    want = (p.f3c0 - t0) / span;
+  } else {
+    if (!ok) return env.SetRate(1.0f);
+    if (p.flags474 & 0x40) {
+      const float ttl = env.TimeToLand(), lo = env.LandMinRate(), hi = env.LandMaxRate();
+      const float end = p.f3c4 > 0.0f ? p.f3c4 : env.LayerDuration();
+      const float left = end - env.LayerTime();
+      const float fit = ttl > 1e-4f ? left / ttl : hi;
+      const float cur = env.LayerRate();
+      float r = fmin_sse(fmax_sse(0.01f < ttl ? fit : cur, lo), hi);
+      if (!(-1e-4f >= p.f3c8) && r <= fmax_sse(lo, 0.33f)) r = 1.0f;
+      return env.SetRate(r);
+    }
+    if (0.0f >= p.f3bc || env.TimeInState() >= p.f3bc || t0 >= p.f3c0) return env.SetRate(1.0f);
+    span = p.f3bc - env.TimeInState();
+    want = (p.f3c0 - t0) / span;
+  }
+  const float cur = env.LayerRate(), lo = env.MinRate(), hi = env.MaxRate();
+  env.SetRate(fmin_sse(hi, fmax_sse(0.01f < span ? want : cur, lo)));
+}
+
 float ClipTime(const ClipClock& c) { return c.present ? float(sf(c.duration) * c.phase) : 0.0f; }
 
 float ClipDuration(const ClipClock& c) { return c.present ? c.duration : 0.0f; }
