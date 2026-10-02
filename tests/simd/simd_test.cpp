@@ -180,9 +180,9 @@ void compare(const std::string& name, const std::vector<In>& ins, int size, int 
     batch(ins, on, fn);
     for (const Reg& r : on) h = fnv(h, r.data(), size);
     N::setcsr(0x1f80);
-    P::mxcsr = mode;
+    P::setcsr(mode);
     batch(ins, op, fp);
-    P::mxcsr = 0x1f80;
+    P::setcsr(0x1f80);
     for (size_t i = 0; i < ins.size(); ++i) {
       ++g_checks;
       if (std::memcmp(on[i].data(), op[i].data(), size) == 0) continue;
@@ -506,9 +506,9 @@ void high(const char* name, const std::vector<In>& ins, FN fn, FP fp) {
     N::setcsr(mode);
     live16<V>(ins.data(), groups, on.data(), fn);
     N::setcsr(0x1f80);
-    P::mxcsr = mode;
+    P::setcsr(mode);
     live16<ToP<V>>(ins.data(), groups, op.data(), fp);
-    P::mxcsr = 0x1f80;
+    P::setcsr(0x1f80);
     for (size_t i = 0; i < on.size(); ++i) {
       ++g_checks;
       if (on[i] == op[i]) continue;
@@ -562,6 +562,70 @@ void high_registers(const std::vector<In>& ins) {
 #undef HIGHS
 }
 
+// ---- plain float code under setcsr ----
+// Ordinary C++ float arithmetic follows the host FPU, which setcsr puts in DAZ / FTZ: it has to give the portable
+// ops' bits (the x86 results). Inputs with a NaN are left out: plain code does not fix the operand order.
+using Plain = std::array<uint64_t, 6>;  // add, sub, mul, div, sqrt, conversion to the other width
+
+template <class T>
+[[gnu::noinline]] void plain_host(const std::vector<In>& ins, std::vector<Plain>& outs) {
+  using W = std::conditional_t<sizeof(T) == 4, double, float>;
+  using B = std::conditional_t<sizeof(T) == 4, uint32_t, uint64_t>;
+  using BW = std::conditional_t<sizeof(T) == 4, uint64_t, uint32_t>;
+  for (size_t i = 0; i < ins.size(); ++i) {
+    const T x = arg<T>(ins[i].r[0]), y = arg<T>(ins[i].r[1]);
+    outs[i] = {P::bits<B>(T(x + y)), P::bits<B>(T(x - y)), P::bits<B>(T(x * y)), P::bits<B>(T(x / y)),
+               P::bits<B>(T(std::sqrt(x))), P::bits<BW>(W(x))};
+  }
+}
+
+[[gnu::noinline]] void plain_portable32(const std::vector<In>& ins, std::vector<Plain>& outs) {
+  for (size_t i = 0; i < ins.size(); ++i) {
+    const uint32_t x = arg<uint32_t>(ins[i].r[0]), y = arg<uint32_t>(ins[i].r[1]);
+    outs[i] = {P::add32(x, y), P::sub32(x, y), P::mul32(x, y), P::div32(x, y), P::sqrt32(x), P::widen32(x)};
+  }
+}
+
+[[gnu::noinline]] void plain_portable64(const std::vector<In>& ins, std::vector<Plain>& outs) {
+  for (size_t i = 0; i < ins.size(); ++i) {
+    const uint64_t x = arg<uint64_t>(ins[i].r[0]), y = arg<uint64_t>(ins[i].r[1]);
+    outs[i] = {P::arith64(x, y, P::kAdd), P::arith64(x, y, P::kSub), P::arith64(x, y, P::kMul),
+               P::arith64(x, y, P::kDiv), P::sqrt64(x), P::narrow64(x)};
+  }
+}
+
+template <class T>
+void plain(const char* name, const std::vector<In>& ins) {
+  std::vector<In> fin;
+  for (const In& in : ins) {
+    if constexpr (sizeof(T) == 4) {
+      if (!P::nan32(arg<uint32_t>(in.r[0])) && !P::nan32(arg<uint32_t>(in.r[1]))) fin.push_back(in);
+    } else if (!P::nan64(arg<uint64_t>(in.r[0])) && !P::nan64(arg<uint64_t>(in.r[1]))) {
+      fin.push_back(in);
+    }
+  }
+  std::vector<Plain> h(fin.size()), p(fin.size());
+  long fails = 0;
+  for (uint32_t mode : kModes) {
+    P::setcsr(mode);
+    plain_host<T>(fin, h);
+    if constexpr (sizeof(T) == 4) plain_portable32(fin, p);
+    else plain_portable64(fin, p);
+    P::setcsr(0x1f80);
+    for (size_t i = 0; i < fin.size(); ++i)
+      for (int k = 0; k < 6; ++k) {
+        ++g_checks;
+        if (h[i][k] == p[i][k]) continue;
+        if (fails++ < 3)
+          std::printf("  %s op %d mxcsr %04x: %s %s -> plain %llx portable %llx\n", name, k, mode,
+                      hex(fin[i].r[0], 16).c_str(), hex(fin[i].r[1], 16).c_str(), (unsigned long long)h[i][k],
+                      (unsigned long long)p[i][k]);
+      }
+  }
+  if (fails) std::printf("%s: %ld mismatches\n", name, fails);
+  g_fail += fails;
+}
+
 // ---- every float input for the unary ops ----
 // The compiler may move SSE operations across an inlined setcsr, so each side runs in its own non-inlined call.
 template <class T, class F>
@@ -582,9 +646,9 @@ long sweep(uint32_t mode, uint64_t begin, uint64_t end, FN fn, FP fp, uint32_t* 
     chunk<N::f32x4>(x, on.data(), fn);
     for (const Reg& r : on) *hash = fnv(*hash, r.data(), 16);
     N::setcsr(0x1f80);
-    P::mxcsr = mode;
+    P::setcsr(mode);
     chunk<P::f32x4>(x, op.data(), fp);
-    P::mxcsr = 0x1f80;
+    P::setcsr(0x1f80);
     for (int k = 0; k < 4096; ++k)
       if (on[k] != op[k] && fails++ == 0) *first = uint32_t(x + 4 * k);
   }
@@ -638,6 +702,8 @@ int main(int argc, char** argv) {
   for (In& in : few) in = gen.make();
   ops(ins, few);
   if (TSE_SIMD_NATIVE) high_registers(ins);
+  plain<float>("plain float", ins);
+  plain<double>("plain double", ins);
 
 #define ALL(name)                                                                     \
   exhaustive(#name, [](N::f32x4 a) { return N::name(a); }, [](P::f32x4 a) { return P::name(a); })

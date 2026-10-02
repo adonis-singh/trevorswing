@@ -8,8 +8,8 @@
 // returning src2 for NaN or two zeros, the integer indefinite 0x80000000 of out-of-range conversions, MXCSR DAZ and
 // FTZ, and rcpps / rsqrtps as measured on the Ryzen 9 9950X3D the recordings were made on (simd_tables.inc).
 // The portable MXCSR keeps DAZ, FTZ and the masks; only round-to-nearest is supported and exception flags are not
-// raised. The portable path needs the host in IEEE round-to-nearest without flush-to-zero, compiled without FMA
-// contraction (-ffp-contract=off).
+// raised. The portable path needs the host in round-to-nearest, compiled without FMA contraction
+// (-ffp-contract=off); setcsr puts DAZ and FTZ into the host FPU as well.
 //
 // The arithmetic (add, sub, mul, div and hadd, packed and scalar, float and double) is single strict instructions:
 // LLVM keeps no NaN payload through its own float operations, so the compiler must neither swap their operands
@@ -77,9 +77,25 @@ inline void setlane(V& v, int i, T t) {
 
 inline thread_local uint32_t mxcsr = 0x1f80;
 inline uint32_t getcsr() { return mxcsr; }
+// setcsr also puts DAZ and FTZ into the host FPU, so plain float code flushes as it does on x86. On aarch64 that is
+// FPCR FIZ (DAZ) and FZ (FTZ) with AH, which makes them flush after rounding like x86 and needs FEAT_AFP (Armv8.7,
+// probed by reading AH back). The portable ops give the same bits with or without the host flushing.
 inline void setcsr(uint32_t v) {
   if (v & 0x6000) std::abort();  // rounding control other than nearest
   mxcsr = v;
+#if defined(__x86_64__)
+  __builtin_ia32_ldmxcsr(v);
+#elif defined(__aarch64__)
+  const uint64_t ah = 1ull << 1, fiz = 1ull << 0, fz = 1ull << 24;
+  uint64_t fpcr;
+  __asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
+  fpcr = (fpcr & ~(ah | fiz | fz)) | ah | (v & 0x40 ? fiz : 0) | (v & 0x8000 ? fz : 0);
+  __asm__ volatile("msr fpcr, %0" ::"r"(fpcr));
+  __asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
+  if (!(fpcr & ah)) std::abort();  // no FEAT_AFP
+#else
+  if (v & 0x8040) std::abort();  // no host flush control
+#endif
 }
 
 constexpr uint32_t kIndef32 = 0xffc00000u;
