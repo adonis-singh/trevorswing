@@ -516,3 +516,6 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   keyboard/mouse input the pause menu took neither START nor Escape, but the game autosaved 1 s after the equip, so
   data/saves/peter_tower_arachknight is that slot1-autosave.save + prefs (peter_tower's spot, Arachknight). The
   record spec loads after the save is in gameplay, so cloth creation is never in a take that boots a cloth suit.
+- 01:30 msm2.py record --from-load (5724b225): the spec is installed and rec_start runs when the main menu appears,
+  before CONTINUE, so the save's load (cloth creation 0x2bdc220 for a cloth suit) is in rec.bin; session.json says
+  from_load and script_start_frame marks the pad start. Hook call counts in session.json then count from install.
