@@ -1,4 +1,4 @@
-# IK (hands and feet on perches, walls and landings)
+# IK (feet on perches and landings, hands and feet on walls)
 
 Status: solver ported (abilities, 10-02): `port/ik/solve.cpp`, `msm2/ik.h` (0x28eada0, 0x28ea350 and its leaves),
 ik_solve_oracle 1M random chains and 250k random skeletons, 0 mismatches. The service store, IKManager and the rig
@@ -15,11 +15,11 @@ the same callers clear. 53 call sites in 21 functions, among them:
 
 | caller | state |
 |---|---|
-| 0x12031f0, 0x1202f20 | perch hand IK (BeamBase OnEnter, BeamBase/BeamHop vf20): arm chains, blends 0.45 / 0.45 |
+| 0x12031f0, 0x1202f20 | perch feet (BeamBase OnEnter, BeamBase/BeamHop vf20): the leg chains, blends 0.45 / 0.45 |
 | 0x13db050 / 0x13db1c0, 0x13dd4f0, 0x13dece0, 0x13df640 | wall crawl (all four chains, `wall-crawl.md` 532) |
-| 0x1300e70 | JumpLand / JumpLandStrafe vf24 (feet on the landing ground) |
-| 0x1360a70 | AimModeIdle / AimModePreFire vf21 (slingshot plant) |
-| 0x13740d0 | StrafeStand / JumpLandStrafeStand vf34 |
+| 0x1300e70 | JumpLand / JumpLandStrafe vf24 (legs: feet on the landing ground) |
+| 0x1360a70 | AimModeIdle / AimModePreFire vf21 (legs: slingshot plant) |
+| 0x13740d0 | StrafeStand / JumpLandStrafeStand vf34 (legs) |
 | 0x12a4f70, 0x12b3f50, 0x11fa440, 0xfbd060 | web yank, vehicle takedown, melee parkour |
 
 Targets come from target components: CustomIKChainTargets 0x541b310, BeamWalkIKTarget 0x546e908 (perch),
@@ -46,17 +46,20 @@ WallCrawlCustomIKTargets 0x5427428 (+ perch variants), MeleeParkourCustomIKChain
    3 or more): copy the posed model-space matrices of the rig's IK joints (pose object +0xd8; its world matrix at
    +0), for every chain in the mask 0x28ea350 on the target brought into model space, then rescale the solved rows
    to the posed lengths and multiply each IK joint and its subtree by inverse(posed) * solved (0x2b12ab0).
-   0x28ea350: 0x28e9c60 (setup), 0x28e9500 (relax with end weights; the arm chains 0x6c8e2082 / 0x96811de1 retry
+   0x28ea350: 0x28e9c60 (setup), 0x28e9500 (relax with end weights; the leg chains 0x6c8e2082 / 0x96811de1 retry
    after a pole push), 0x28eb360 (write back). All ported (`msm2::ik::SolveActor`, `SolveChain`).
 
 ## Rig data (model section 0x9a434b29)
 
 Peter's hero_spiderman_body.model: header {u32 size 0x480, u32 chains 0x20, u32 joint params 0x1d0, u32 0x3e0 (8 x
 0x10), u32 joint list 0x460, u8 chains 4, u8 joints 12}. Chains (0x6c bytes, hash at +4): 0x6c8e2082 joints 161 /
-166 / 170 and 0x96811de1 190 / 205 / 207 (arms, under the chest joint 159), 0xbb15a07f 104 / 111 / 114 and
-0xa8a6e397 13 / 14 / 19 (legs). Layouts in `msm2/ik.h`: IkChain 0x6c (tolerance, first joint and bone, flags bit 1
-start with the pole push, end direction +0x44, bend axis +0x54, pole +0x60), IkJoint 0x2c (rest direction +0x10,
-bend direction +0x1c, matrix index +0x28, bit 0 of +0x2a cone limit), IkBone 0x10 (joint pair, end weights).
+166 / 170 and 0x96811de1 190 / 205 / 207 (legs: LF/RT upleg, loleg, foot under the pelvis 159), 0xbb15a07f 104 / 111 /
+114 and 0xa8a6e397 13 / 14 / 19 (arms: LF/RT uparm, loarm, wrist). Layouts in `msm2/ik.h`: IkChain 0x6c (tolerance, first joint and bone, flags bit 1
+start with the pole push, end direction +0x44 in the end joint's frame with the end offset length +0x50,
+root-to-end rest direction +0x54, pole +0x60, both in the root frame), IkJoint 0x2c (rest direction +0x10,
+bend direction +0x1c, matrix index +0x28, bit 0 of +0x2a cone limit), IkBone 0x10 (joint pair, end
+weights, rest length). Peter: bones run along +x; end weights {0, 1} then {0.25, 0.75}; bendDir is the axis turned 90
+degrees in the bend plane.
 
 ## Port size
 

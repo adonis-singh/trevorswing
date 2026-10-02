@@ -19,7 +19,7 @@ struct RigHeader {
 
 struct IkChain {
   float tolerance;      // +0x00 relax stops below this relative length error
-  uint32_t hash;        // +0x04 chain name (0x6c8e2082 / 0x96811de1 arms)
+  uint32_t hash;        // +0x04 chain name (Peter: 0x6c8e2082 / 0x96811de1 legs, 0xbb15a07f / 0xa8a6e397 arms)
   uint16_t joint0;      // +0x08 first IkJoint
   uint16_t bone0;       // +0x0a first IkBone
   uint8_t f0c;
@@ -27,9 +27,9 @@ struct IkChain {
   uint8_t jointCount;   // +0x0e
   uint8_t boneCount;    // +0x0f
   uint8_t pad10[0x34];
-  Vec3 endDir;          // +0x44 end joint's axis the point target turns toward the target
+  Vec3 endDir;          // +0x44 in the end joint's frame, turned toward a point target (foot: toward the ball)
   float f50;
-  Vec3 axis;            // +0x54 bend plane normal (cone limit)
+  Vec3 axis;            // +0x54 root-to-end rest direction in the root frame
   Vec3 pole;            // +0x60 pole push direction
 };
 static_assert(sizeof(IkChain) == 0x6c);
@@ -79,8 +79,8 @@ void SolveActor(const uint8_t* rig, uint32_t mask, Slot* slots, const Mat4& worl
                 const uint16_t* descendants, const Globals& g);
 
 // 0x28ea350(slot, invWorld, -, chain, joints, bones, mats): Setup on the slot's target in the actor frame, rest
-// lengths = consecutive joint distances / scale, then Relax with end weights {0.5, 0} (arm chains 0x96811de1 /
-// 0x6c8e2082 two passes). Arm chains that fail, and chains with flags bit 1, restart from Setup's positions pushed
+// lengths = consecutive joint distances / scale, then Relax with end weights {0.5, 0} (leg chains 0x96811de1 /
+// 0x6c8e2082 two passes). Leg chains that fail, and chains with flags bit 1, restart from Setup's positions pushed
 // along the pole (negated for 0x6c8e2082) and relax again; a failed relax retries with the rig's end weights.
 // WriteBack on mats with orient = slot bit 0 and the last relax converged. The pole push reads rest[1] on a 2-joint
 // chain, past the exe's buffer; every rig chain has 3 joints.
