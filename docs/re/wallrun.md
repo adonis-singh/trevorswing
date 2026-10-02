@@ -594,6 +594,36 @@ vel_dir +0x3c (1, 0, 0), cam_dir +0x48 (0, 0, 1), speed +0x54 (10); unwritten +0
   the camera's pitch), then out of the batch 0x29ba130(this, 1). Driver OnEnter / OnExit set and clear the camera
   manager's +0xe64.
 
+## HeroStateWallRunTopMount (ported, port/wallrun/topmount.cpp, exe oracle)
+
+The climb onto the top of a low wall from the wall run, requested by TryTopMount (TM +0x5f0 0x11295d0). 9 entries in
+testset.1002-0256. Processor Hero::HeroStateWallRunTopMount (ClassInfo 0xb25fac0, 0x1b8 bytes, vtable 0x546de38,
+parent HeroStateLedgePathBase), driver HeroStateWallRunTopMountLocal (ClassInfo 0xb25fbc0, 0x150 bytes, vtable
+0x546df60, parent LedgePathBaseLocal). Layout in msm2/wallrun_topmount.h. Request 0x3c bytes (ctor 0x1434e90 on
+0x1218770, type global 0xb25fb3c): ledge handle +0x23 and t +0x37 (0x1218970), flag +0x3b.
+
+- TryTopMount(tm, normal unused, &vel_dir, speed, low): the probe's ledge contour 0xf508d0 (W+0x1aac); false
+  unless ok. s = speed vel_dir.y. With s > 12 and neither blocked (tracker +0x128 < 0.15, tm+0x7ff bit 2, low) nor
+  the roll button 0x5f911068 (analog 0x29e1050 / 0x29df9b0 or pressed within 0.3 s), JumpOverLedge tm+0x600(s, id,
+  t, flag, 0x7a76da3b). Else with contour height < 0.6 the TopMount request ([tm+0x50] vf+0x50), tm+0xa80 = now +
+  1. Else Mount tm+0x300 {id, dir, pos, t, flag, u16 1}, then the grab button 0xd69724b0 consumed unless
+  [tm+0x50]+0xe38.
+- OnEnter 0x1434970: LedgePathBase OnEnter, [cache+0xa8] vf+0x50, the processor flags 0x119e120, basis =
+  BasisFromDirPos(ledge point, -ledge normal, up). Clip 0x37f21edf: t_start = range 0x2bb08463 (0.15 when
+  negative), t_end = range 0xafea2dde (clip length when not >= 0), bone_inv = inverse of the root bone at t_start;
+  without the clip 0.15 / 0.35. AnimGraph_Request 0x37f21edf; ground sweep handle 0xffff.
+- Root on the basis 0x1435140(t): M = bone_inv basis; the root delta from t_start to t, its translation through M,
+  facing = M row 2 rotated by its rotation.
+- Motion 0x14352b0 (batch 0x1434cc0, dt * time_scale): once, a 0.2 m sweep ("UpdateGroundQuery", type 6) 10 m
+  down from basis pos + forward + 1 up, the hit kept in basis coordinates. Before t_start: approach M's position
+  by the root step's share of the root motion left to t_start (horizontal and vertical separately, dt / (t_start -
+  t) when that motion is < 0.001), facing M row 2. From t_start to t_end: follow the root at the layer time, the
+  vertical step blended to the ground hit. After t_end: mover release 0x28cbd60 and no vertical step.
+  MoverStandard_Move.
+- Driver: OnEnter 0x1435dd0 sets the camera [cache+0x108] +0xd0 |= 0xa0, +0x80 = 1, +0x84 = 2 (OnExit 0x1436000
+  clears 0xa0), anim_end = range 0x3bff28c9 (1e30 when negative). CheckTransitions 0x1435ea0: once the layer stops
+  or reaches anim_end, GroundJump (+0x2a8, 0.2), Run (+0x70) or Idle (+0x68).
+
 ## Wall probe object W = cache+0x290
 
 Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`

@@ -287,3 +287,16 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   Follow loses the wall at the edge, CornerHook enters 6 frames in (0.2 s; low_swings: 0.26 s), plays 0xa46429be
   for 13 frames (0.41 s for the 90 degree turn), ends facing +z past the corner and jumps (type 0x17, vy 6.67,
   hspeed 15): 73/73. wallrun.spec gains the ch_/chl_/chx_ hooks for a replay on the next test set.
+
+## 2026-10-02 — HeroStateWallRunTopMount
+
+- The climb onto a low wall top from the wall run (9 entries in testset.1002-0256). Ported in
+  port/wallrun/topmount.cpp: TryTopMount 0x11295d0 (TM +0x5f0: JumpOverLedge above 12 m/s up without block or roll,
+  TopMount below 0.6 m contour height, Mount otherwise), the processor (OnEnter, OnExit, the root on the basis
+  0x1435140, the motion 0x14352b0 with its one ground sweep, both batches) and the driver (OnEnter with the camera
+  flags, CheckTransitions into GroundJump / Run / Idle, OnExit). RE in docs/re/wallrun.md.
+- wallrun_topmount_oracle (exe functions with engine calls stubbed, 34 stubs): 200,000 cases, 6,800,000 checks,
+  0 mismatches; covers 42k top mounts, 9k jumps over the ledge, 119k mounts, 67k sweeps, motions before / in /
+  after the clip window. Mutations 46/52; the 6 survivors are equivalent (two commutative swaps, three
+  exact-threshold > vs >= on continuous values, the driver OnExit order where CameraExit only writes memory).
+- Not hosted: its exits are the ground states (Run, Idle, GroundJump), which the GTA host does not run yet.
