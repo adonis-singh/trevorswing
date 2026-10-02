@@ -55,6 +55,9 @@ struct Replay final : WallRunRangedEntryCalls, WallRunRangedEntryLocalCalls {
   std::span<const uint8_t> cptrs, gbits, groot;
   uint64_t clip = 0, hunter = 0;
   uint8_t cam[8]{};
+  // A request restarts the layer: its root position (graph +0x5c4) reads 0 until the next graph update
+  // (swing_hang 10440: the clip 2 motion's scale is 0 on the request frame).
+  bool requested = false;
 
   Replay(ts::Checker& k, const ts::Call& o, uint64_t img) : k(k), outer(o), img(img) {}
   [[noreturn]] static void no(const char* what) {
@@ -143,6 +146,7 @@ struct Replay final : WallRunRangedEntryCalls, WallRunRangedEntryLocalCalls {
     const ts::Regs& r = take("wrrex_animreq").pre_regs();
     eq_u32(anim, r.r8, "anim request");
     eq_u32(0, r.r9, "anim request 4th");
+    requested = true;
   }
   void AnimRate(float rate) override {
     const ts::Regs& r = take("wrrex_rate").pre_regs();
@@ -178,7 +182,7 @@ struct Replay final : WallRunRangedEntryCalls, WallRunRangedEntryLocalCalls {
     eq_f(t1, c.pre_regs().xmm_f(3), "root t1");
     return post_at<Vec3>(c, "out", 0x14);
   }
-  Vec3 LayerRootPosition() override { return ts::at<Vec3>(groot, 0x5c4 - 0x54c); }
+  Vec3 LayerRootPosition() override { return requested ? Vec3{} : ts::at<Vec3>(groot, 0x5c4 - 0x54c); }
   Vec3 FrameRootTranslation() override { return ts::at<Vec3>(groot, 0); }
   void Move(const Vec3& disp, const Vec3& facing, bool warped) override {
     const ts::Call& c = take("wrrex_move");
@@ -210,11 +214,12 @@ struct Replay final : WallRunRangedEntryCalls, WallRunRangedEntryLocalCalls {
     eq(&point, c.pre_dump("p"), 12, "line target point");
     eq_u32(0, pre_at<uint8_t>(c, "stk"), "line target 5th");
   }
-  void ReleaseLine(uint32_t*) override {
+  void ReleaseLine(uint32_t* line) override {
     const ts::Call& c = take("wrrex_lrelease");
     eq_u32(uint32_t(cache_ptr(0x2e8)), c.pre_regs().rcx, "line release lines");
     eq_u32(0, c.pre_regs().r8, "line release 3rd");
     eq_u32(0, c.pre_regs().r9, "line release 4th");
+    *line = 0;  // 0xab25e0 with its 4th argument 0 clears the id
   }
 
   // WallRunRangedEntryLocalCalls.

@@ -134,7 +134,7 @@ struct WallRunRangedEntryCalls {
   virtual bool WebLines() = 0;  // [cache+0x50] and [cache+0x2e8] are set
   virtual void StartLine(uint32_t* line, int hand) = 0;  // 0xaac7a0(web, line, 3, hand, 0, 0, 0)
   virtual void AimLine(uint32_t line, uint32_t entity, const Vec3& point) = 0;  // 0xab5290(web, line, entity, &p, 0)
-  virtual void ReleaseLine(uint32_t* line) = 0;  // 0xab25e0(web, line, 0, 0)
+  virtual void ReleaseLine(uint32_t* line) = 0;  // 0xab25e0(web, line, 0, 0), which sets *line = 0
 };
 
 // The engine side of the driver.
