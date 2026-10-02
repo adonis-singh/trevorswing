@@ -19,7 +19,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../../.."
 T=data/engine/vehicles/exec
 ENTRIES=(dbbf90 ddd700 ddd050 ea58a0 e0ad80 df1920)
-args=(db8a00 liftedProcessPhysics 'rcx:ptr,xmm1:f32,r8:u64,r9:u64->void' --follow --open-sites --gs gTeb --rsp-arg
+args=(db8a00 liftedProcessPhysics 'rcx:ptr,xmm1:f32,r8:u64,r9:u64->void' --follow --open-sites --gs gTeb --rsp-arg --vtables-global
   --entry 'dbbf90=liftedProcessControl=rcx:ptr,rdx:u64,xmm2:f32->void'
   --entry 'ddd700=liftedProbeConsume=rcx:ptr,rdx:ptr,r8:ptr,r9:ptr,s28:f32->void'
   --entry 'ddd050=liftedProbePrep=rcx:ptr,rdx:u64->void'
