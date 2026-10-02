@@ -158,6 +158,9 @@ MSABI uint64_t stub_qpc(int64_t* t) {
 
 void bindWin32() {
     pe::bind_imports(g_exe, [](const std::string& dll, const std::string& n) -> uint64_t {
+        if (dll == "vcruntime140.dll")
+            return n == "memcpy" ? (uint64_t)&vc_memcpy : n == "memmove" ? (uint64_t)&vc_memmove
+                 : n == "memset" ? (uint64_t)&vc_memset : 0;
         if (dll.rfind("api-ms-win-crt-", 0) == 0 || dll == "ucrtbase.dll") {
             auto it = g_ucrt.exports.find(n);
             return it == g_ucrt.exports.end() ? 0 : it->second;

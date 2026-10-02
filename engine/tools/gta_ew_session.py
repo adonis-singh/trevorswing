@@ -43,8 +43,8 @@ PER_CALL = ["pp_process", "pp_impacts", "nf_pair"]
 def fetch_snapshot(names, settled=16):
     """Pages the ped physics step needs beyond the recordings: run each recording's whole step (tse_ped_dump_trace
     --loop, the run ped_image.py captures from) and the PER_CALL hooks on the exe one call at a time, read
-    every page they report missing from the live game with peek (a round's tracer runs 8 at a time), repeat until a
-    round asks for fewer than settled new pages (from round 4 on, each round adds a few pages of zero-page walks,
+    every page they report missing from the live game with peek (a round's tracer runs 8 at a time; a run that
+    fails is reported and left out of later rounds), repeat until a round asks for fewer than settled new pages (from round 4 on, each round adds a few pages of zero-page walks,
     03:02 board). Missing pages are zero-filled while they are missing, so a round can ask for pages a later round no
     longer needs (the free-list walk at 0x105c341 runs through zero pages). Heap addresses are this game process's,
     so this runs in the session that recorded them."""
@@ -68,10 +68,12 @@ def fetch_snapshot(names, settled=16):
     for r in range(40):
         want = set()
         with ThreadPoolExecutor(8) as pool:
-            for n, mode, p, miss in pool.map(run, jobs):
+            for n, mode, p, miss in pool.map(run, list(jobs)):
                 if p.returncode != 0:
-                    print(f"round {r} {n} {mode}: tracer failed ({p.returncode}): {p.stderr.strip()}", flush=True)
-                    return
+                    print(f"round {r} {n} {mode}: tracer failed ({p.returncode}), dropped: {p.stderr.strip()}",
+                          flush=True)
+                    jobs.remove((n, mode))
+                    continue
                 print(f"round {r} {n} {mode}: {p.stdout.splitlines()[-1]}", flush=True)
                 want |= {int(x, 16) for x in miss.read_text().split()}
         want -= have
