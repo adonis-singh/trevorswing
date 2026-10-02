@@ -12,8 +12,7 @@
 // instance the port reads (AnimClip) is a copy of the ag::Instance, and the rate the port writes to it goes to the
 // graph when that instance is layer 0's current one.
 // Not MSM2 here (each marked STAND-IN in sprintmount.cpp): the entry clip's phase window (+0x3d0..+0x3dc), the
-// button histories' state words, the transitions the host does not run (strafe, custom parkour exit, chain to wall
-// and 0x1113b30) decline, and the hero systems the host does not keep
+// transitions the host does not run (strafe, custom parkour exit, chain to wall and 0x1113b30) decline, and the hero systems the host does not keep
 // (traversal component, game events, ability lock, head look, collision ignore list, mover flags).
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
