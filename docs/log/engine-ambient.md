@@ -252,3 +252,9 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
 - The last 3 original-vs-game words are the NM agent's random generator (multiply-with-carry at +0x261c/+0x2620,
   0x219ff3f), seeded at 0x2120eeb from timeGetTime (thunk 0x12c880), which the replay returned as 0. ragdoll.spec
   switch_time (0x12c880 on the switch's thread) and held::Call.time serve the game's values to both runs; recapture.
+- 07:56 recapture (gta5, new image base, so no seeded pages: 424 pages fetched on demand; the earlier 10,698 were
+  mostly seeds of older captures). Path 29,645 instructions; the 07:15 trace is kept as rag_switch/trace_build.txt
+  in the lift. rag_switch: translation = original = game in all 30,875 written words, 12 residue words (--poison 3:
+  0 other words); the game changed img+0x2e974d0 (another thread's static init epoch) and the placed WakeAll slot.
+  rag_step unchanged (16,425 words, 0/0). nm_activate under the NaN fill: original vs game 424 -> 3, the same NM
+  random generator words (timeGetTime read 0).
