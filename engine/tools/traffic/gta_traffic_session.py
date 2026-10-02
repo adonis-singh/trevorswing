@@ -3,10 +3,11 @@
 loads frame.spec, traffic_ai.spec and population.spec, teleports Trevor to Legion Square with the wanted level held at 0,
 waits for the ambient population, records SECONDS of traffic with the pad neutral as data/recordings/gta/<name>, then
 holds the main thread in the last recorded vehicle population call (the hook's hold), so the pools and the objects in
-them stay fixed while it fetches the heap snapshot the calls of HOOKS need (tse_traffic_replay --missing on each, the
-pages read with the recorder's peek, appended to <name>/snap.bin, repeated until nothing new is missing), and stops
-the game. GTA stops answering 40-70 s into a hold of its main thread, so every HOLD_STEP seconds the hold moves to the
-next population call (one frame runs); the snapshot is the memory of the frames around the last recorded call.
+them stay fixed while it fetches the heap snapshot the last calls of HOOKS need (tse_traffic_replay --last 1 --missing
+on each; the missing pages and two levels of the pages they point to read by the hook's peek_pages, appended to
+<name>/snap.bin; repeated until nothing new is missing), and stops the game. GTA stops answering 40-70 s into a hold
+of its main thread, so every HOLD_STEP seconds the hold moves to the next population call (one frame runs, and the
+game may delete objects in it): the rounds should finish before that.
 
   python3 engine/tools/traffic/gta_traffic_session.py <name> [seconds (90)]
 """
@@ -27,7 +28,8 @@ import gtactl  # noqa: E402
 OWNER = "engine-traffic"
 REPLAY = (REPO / "data/build-head/latest").resolve() / "build/engine/tse_traffic_replay"
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
-HOOKS = ("veh_ai", "veh_population", "ped_population")
+HOOKS = ("veh_population", "ped_population")
+PEEK_DEPTH, PEEK_MAX = 2, 20000  # per round: pointer levels below the missing pages (the hook's peek_pages), cap
 HOLD_STEP = 15
 
 
@@ -47,16 +49,14 @@ class Hold:
 def fetch_snapshot(name, hold, rounds=40):
     rec = REPO / "data/recordings/gta" / name
     snap = rec / "snap.bin"
-    base = int(ctl.send("base").split()[1], 16)
     snap.write_bytes(b"")
     have = set()
     for r in range(rounds):
         want = set()
         hold.step()
-        # the hooks' replays run in parallel (3.6 GB each), so a round takes about as long as one replay
-        # their output goes to files: the hold steps while they run, so nothing reads a pipe
+        # the replays run in parallel; their output goes to files, since the hold steps while they run
         logs = {hook: rec / f"replay_{hook}.txt" for hook in HOOKS}
-        runs = {hook: subprocess.Popen([str(REPLAY), str(rec), str(DUMP), hook, "--calls", "400", "--missing",
+        runs = {hook: subprocess.Popen([str(REPLAY), str(rec), str(DUMP), hook, "--last", "1", "--missing",
                                         str(rec / f"missing_{hook}.txt")],
                                        stdout=logs[hook].open("w"), stderr=subprocess.STDOUT)
                 for hook in HOOKS}
@@ -72,19 +72,15 @@ def fetch_snapshot(name, hold, rounds=40):
         want -= have
         if not want:
             break
+        hold.step()
+        req, res = ctl.CTL / "peek_pages.in", ctl.CTL / "peek_pages.out"
+        req.write_text("".join(f"h {q:x}\n" for q in have) + "".join(f"w {q:x}\n" for q in want))
+        ctl.send("peek_pages", str(req), str(res), str(PEEK_DEPTH), str(len(want) + PEEK_MAX), timeout=300)
+        data = res.read_bytes()
         with snap.open("ab") as f:
-            for page in sorted(want):
-                hold.step()
-                d = page - base
-                try:
-                    data = bytes.fromhex(ctl.send("peek", f"img+{d:#x}" if d >= 0 else f"img-{-d:#x}", "4096").split()[2])
-                    f.write(struct.pack("<QQ", page, 0) + data)
-                except RuntimeError as e:
-                    if "unreadable" not in str(e):
-                        raise
-                    f.write(struct.pack("<QQ", page, 1) + bytes(4096))
-        have |= want
-        print(f"snapshot round {r}: fetched {len(want)} pages, {len(have)} in the snapshot, {hold.steps} frames run",
+            f.write(data)
+        have |= {struct.unpack_from("<Q", data, o)[0] for o in range(0, len(data), 16 + 4096)}
+        print(f"snapshot round {r}: {len(want)} missing, {len(have)} pages in the snapshot, {hold.steps} frames run",
               flush=True)
 
 
