@@ -149,6 +149,9 @@ class Graph final : public anim::AnimGraph {
   void SetVarInt(uint32_t hash, int32_t v);  // 0x28ceaf0 (0x28ce990 is the graph's SetTag)
   float Var(uint32_t hash) const;             // a float variable's value; 0 if never set
   int32_t VarInt(uint32_t hash) const;        // an int variable's value; 0 if never set
+  // The bits an instance's nodes hold for a variable: its binding's first target, last written by Bind (frozen once
+  // SetInstanceFlag or Restart stops the binding). Fails when the class has no such binding.
+  uint32_t BoundBits(const Instance& in, uint32_t hash) const;
 
   // 0x28ce660: the layer's current instance jumps to instance time t: u = clamp(t / duration, 0, 1) (maxss, minss);
   // a looping instance takes loops int(u) and phase u - floor(u), others loops 0 and phase u; previous phase =

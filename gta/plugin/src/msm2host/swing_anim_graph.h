@@ -81,7 +81,9 @@ private:
         bool xInt;          // X is an int variable (a select index)
         std::vector<uint32_t> fallModes;  // clip sets per kFallMode value; empty: one set
     };
-    void corners(const Baked& b, ClipPlay& out) const;
+    // The grid from the instance's bound variables: a Fall entry unbinds the mirrors and Lean from the playing
+    // instance (0x28db0d0) before it sets them for the next class.
+    void corners(const msm2::animgraph::Instance& in, const Baked& b, ClipPlay& out) const;
 
     // The swing's engine calls. The joints are positions from the graph's pose (SwingVars reads only the position
     // rows; the rotation rows are identity); the attach space is world space (no attach entities in the host).

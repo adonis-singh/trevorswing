@@ -5,6 +5,7 @@
 #include "msm2/state_fall_enter.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -219,7 +220,7 @@ std::pair<size_t, float> cell(const std::vector<float>& g, float v) {
 
 }  // namespace
 
-void GraphSwingAnim::corners(const Baked& b, ClipPlay& out) const {
+void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& out) const {
     std::string set = b.clip;
     if (!b.fallModes.empty()) {
         uint32_t mode = graph_.Tag(kFallMode);
@@ -241,7 +242,11 @@ void GraphSwingAnim::corners(const Baked& b, ClipPlay& out) const {
         out.weights[0] = 1, out.weights[1] = out.weights[2] = 0;
         return;
     }
-    auto [i, u] = b.xVar ? cell(b.xs, b.xInt ? float(graph_.VarInt(b.xVar)) : graph_.Var(b.xVar))
+    auto bound = [&](uint32_t var, bool isInt) {
+        const uint32_t bits = graph_.BoundBits(in, var);
+        return isInt ? float(int32_t(bits)) : std::bit_cast<float>(bits);
+    };
+    auto [i, u] = b.xVar ? cell(b.xs, bound(b.xVar, b.xInt))
                          : std::pair<size_t, float>{0, 0.0f};
     if (!b.leanVar) {
         out.clips[0] = name(i, 0);
@@ -249,7 +254,7 @@ void GraphSwingAnim::corners(const Baked& b, ClipPlay& out) const {
         out.weights[0] = 1 - u, out.weights[1] = u, out.weights[2] = 0;
         return;
     }
-    auto [j, v] = cell(b.leans, graph_.Var(b.leanVar));
+    auto [j, v] = cell(b.leans, bound(b.leanVar, false));
     if (!b.xVar) {
         out.clips[0] = name(0, j);
         out.clips[1] = out.clips[2] = name(0, j + 1);
@@ -276,7 +281,7 @@ ClipPlay GraphSwingAnim::current() const {
         throw std::runtime_error(m);
     }
     ClipPlay c{};
-    corners(it->second, c);
+    corners(in, it->second, c);
     c.phase = it->second.phaseVar ? graph_.Var(it->second.phaseVar) : in.phase;
     c.blendIn = in.blendSecs, c.handle = in.handle;
     return c;
