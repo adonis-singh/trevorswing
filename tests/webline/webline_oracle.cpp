@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -631,6 +632,10 @@ int main(int argc, char** argv) {
   const auto releaseHandle = o.fn<void(MSABI*)(RopeManager*, uint32_t*, bool, bool)>(0xab25e0);
   const auto updateManager = o.fn<void(MSABI*)(RopeManager*, float)>(0x10e9550);
   const auto releaseDelayed = o.fn<void(MSABI*)(RopeManager*)>(0x10ebec0);
+  const auto singleHand = o.fn<void(MSABI*)(RopeManager*, uint32_t)>(0x10ebd00);
+  const auto twoHands = o.fn<void(MSABI*)(RopeManager*, uint32_t)>(0x10ebae0);
+  const auto setGrabTime = o.fn<void(MSABI*)(RopeManager*, uint32_t, float)>(0x10ebb40);
+  const auto delayRelease = o.fn<void(MSABI*)(RopeManager*, uint32_t, uint32_t, float)>(0x10ebbc0);
 
   long failed = 0, killed = 0, hand = 0, strandUpd = 0, swayed = 0, arrived = 0, fixed = 0, released = 0;
   long created = 0, reused = 0, acquiredNew = 0, fades = 0, dissolves = 0, callbacks = 0, delayed = 0;
@@ -811,6 +816,28 @@ int main(int argc, char** argv) {
     if (unitFailed[8] < 4 && !check("release delayed", n, true, [&] { releaseDelayed(&g_m); },
                                     [&] { ReleaseDelayed(g_m, g_calls); }))
       unitFailed[8]++;
+    resetPool();
+
+    const uint32_t g1 = pool_handle(rng), g2 = pool_handle(rng), g3 = pool_handle(rng);
+    const float specials[4] = {0.0f, 5e-5f, -0.3f, std::numeric_limits<float>::quiet_NaN()};
+    const float gt = rng.chance(25) ? specials[rng.next() % 4] : rng.uni(0, 1);
+    const auto pick = [&] { return rng.chance(40) ? g_m.delayed[rng.next() % 2] : pool_handle(rng); };
+    const uint32_t d0 = pick(), d1 = pick();
+    const float dtime = rng.chance(20) ? specials[rng.next() % 4] : rng.uni(0, 4);
+    if (unitFailed[9] < 4 && !check("hand calls", n, true,
+                                    [&] {
+                                      singleHand(&g_m, g1);
+                                      twoHands(&g_m, g2);
+                                      setGrabTime(&g_m, g3, gt);
+                                      delayRelease(&g_m, d0, d1, dtime);
+                                    },
+                                    [&] {
+                                      SingleHand(g_m, g1, g_calls);
+                                      TwoHands(g_m, g2, g_calls);
+                                      SetGrabTime(g_m, g3, gt, g_calls);
+                                      DelayRelease(g_m, d0, d1, dtime, g_calls);
+                                    }))
+      unitFailed[9]++;
     resetPool();
 
     if (unitFailed[7] < 4 && !check("manager update", n, true, [&] { updateManager(&g_m, dt); },

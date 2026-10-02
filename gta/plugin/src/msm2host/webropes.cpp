@@ -188,6 +188,10 @@ void WebRopes::farJoint(uint32_t handle, uint32_t entity, uint32_t joint) {
 }
 void WebRopes::slot(uint32_t handle, int32_t slot) { wl::SetSlot(m_->m, handle, slot, *m_); }
 void WebRopes::release(uint32_t* handle, bool now, bool keep) { wl::ReleaseHandle(m_->m, handle, now, keep, *m_); }
+void WebRopes::singleHand(uint32_t handle) { wl::SingleHand(m_->m, handle, *m_); }
+void WebRopes::twoHands(uint32_t handle) { wl::TwoHands(m_->m, handle, *m_); }
+void WebRopes::grabTime(uint32_t handle, float t) { wl::SetGrabTime(m_->m, handle, t, *m_); }
+void WebRopes::delayRelease(uint32_t h0, uint32_t h1, float t) { wl::DelayRelease(m_->m, h0, h1, t, *m_); }
 void WebRopes::releaseDelayed() { wl::ReleaseDelayed(m_->m, *m_); }
 
 void WebRopes::lines(const WebLine (&hands)[2], bool swing) {

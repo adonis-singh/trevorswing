@@ -238,6 +238,32 @@ void ReleaseHandle(RopeManager& m, uint32_t* handle, bool now, bool keep, RopeCa
   if (!keep) *handle = 0;
 }
 
+void SingleHand(RopeManager& m, uint32_t handle, RopeCalls& c) {
+  if (Lookup(m, handle)) c.Record(m, uint16_t(handle)).slot2 = -1;
+}
+
+void TwoHands(RopeManager& m, uint32_t handle, RopeCalls& c) {
+  Rope* r = Lookup(m, handle);
+  if (!r) return;
+  HeroRope& rec = c.Record(m, uint16_t(handle));
+  if (r->slot == 0) rec.slot2 = 1;
+  else if (r->slot == 1) rec.slot2 = 0;
+}
+
+void SetGrabTime(RopeManager& m, uint32_t handle, float t, RopeCalls& c) {
+  Rope* r = Lookup(m, handle);
+  if (!r) return;
+  c.Record(m, r->index).grab_rate = t >= 1e-4f ? float(kOne / sf(t)) : 100000.0f;
+}
+
+void DelayRelease(RopeManager& m, uint32_t h0, uint32_t h1, float t, RopeCalls& c) {
+  if (m.delayed[0] != h0 && m.delayed[0] != h1) ReleaseHandle(m, &m.delayed[0], false, false, c);
+  if (m.delayed[1] != h0 && m.delayed[1] != h1) ReleaseHandle(m, &m.delayed[1], false, false, c);
+  m.delayed[0] = h0;
+  m.delayed[1] = h1;
+  m.delay_timer = fmin_sse(t, 2.0f);
+}
+
 void ReleaseDelayed(RopeManager& m, RopeCalls& c) {
   ReleaseHandle(m, &m.delayed[0], false, false, c);
   ReleaseHandle(m, &m.delayed[1], false, false, c);
