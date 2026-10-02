@@ -13,6 +13,15 @@ polyline, waves, sway, hand curve and strands. RE notes: `docs/re/webline.md`; s
   stubbed) against the port on the same memory, plus unit checks of strands, hand curve and sway.
   200,000 cases, 0 failed.
 
+- 192d64cd `port/webline/manager.cpp`: Create 0xaabd20 (with Hero vf+0x70), Acquire 0xaac7a0, SetFarEntity /
+  Point / Joint 0xab5290 / 0xab2800 / 0xab51d0 / 0xab5230, SetSlot 0xab5170, Release / ReleaseHandle 0xaae910 /
+  0xab25e0, UpdateManager 0x10e9550 / 0xaaad00; later ReleaseDelayed 0x10ebec0. The oracle runs each on a
+  16-rope pool: 200,000 cases, 0 failed.
+- ea556a29 GTA host: `msm2host/webropes.{h,cpp}` (WebRopes: the manager, 16 ropes, 16 records, the host's
+  RopeCalls), `Output::webs`, host.cpp feeds the hand locators, runs the update under GameMxcsr and draws with
+  webline-render's drawWeb. `gta/plugin/tools/webline_tuning.py` writes `data/gta/tuning/webline.tswl`.
+  `tests/host/webropes_host` PASS.
+
 ## Oracle setup that matters
 
 - 0xa019980 is the 4x4 identity only after the startup initialiser 0x294fa0 runs; FarEnd reads it for a slot
@@ -24,9 +33,24 @@ polyline, waves, sway, hand curve and strands. RE notes: `docs/re/webline.md`; s
   the 8 hand points) writes outside the record. Cases keep kind-2 configs at 13+ points.
 - The game runs with FTZ|DAZ (`ts::set_game_mxcsr()`).
 
+## Host facts (dev/webline-2, dev/webline-3)
+
+- Up is (0, 1, 0) and up_turn identity on all 469 manager updates; manager flags 0xfe (bit 1: refresh the slots
+  every frame); owner kind byte 0; no rope has strands (suit flag clear, 0xb223090 clear); f180 = 1 (swing lines
+  start with the 8-point tail); splat_state runs 2..6 in MSM2 (the splat model is loaded), 0 on the host.
+- The five rope configs (+0x280 / +0x448 / +0x610 / +0x7d8 / +0x9a0) share one sway type object (0xc5c00b23) and
+  point to consecutive 16-byte entries of one array: (1, 1), (1, 1), (1.25, 3), (1, 1), (1, 3). Type 0xc5c00b23
+  reads only those two floats; the recorded configs equal the .tst's bytes, pointers included.
+- The sway's "velocity" 0x3534250 is the component's frame displacement (+0x48 + +0x64); 0x3534280 divides by dt.
+  The host passes carry_ + disp_.
+- Locators in GTA's hand frame (anim/retarget.py rest alignment, x0.9507): webStart / webAttach (-0.009, 0.007,
+  +-0.030), gunAttach L (0.103, 0, 0.027), R (0.146, -0.002, -0.027). Not yet checked on a render.
+
 ## Handoff
 
-Next, in order: the API (acquire 0xaac7a0 / 0xaabd20 / 0xab2800, far end set 0xab5290, release 0xab51d0 /
-0xab25e0 / 0xab5230 / 0xab5170 / 0xaae910), the manager update 0x10e9550 / 0xaaad00 and slot refresh 0xaab420 /
-0xaab480 / 0x10eb680, splat 0xab39a0 and effect placement (+0x9a8 / +0x9ac); then Output polylines and strands
-for the renderer, replacing the host's 1-px DRAW_LINE stand-in (host.cpp), and the corner lines.
+- STAND-IN WebRopes::lines (from Output::hands) until swing-port (wall run, corner), launch-port (point launch)
+  and the swing engine call WebRopes; the last mover deletes Output::hands and lines().
+- Not hosted: entity far ends (Entity() throws), slots 2..5 (0x10eb680), the splat machine 0xab39a0 (far end
+  freeze at the impact point from state 3), effects, kind 7 0xaaea70. Hero 0x10ebd00 / 0x10ebae0 / 0x10ebb40 /
+  0x10ebbc0 (two-hand grab, slot2) not ported.
+- Render not done: needs a GTA run (webline-render's probe on main shows it), contact sheet, check the locators.
