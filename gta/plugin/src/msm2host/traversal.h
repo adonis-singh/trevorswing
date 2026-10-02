@@ -91,6 +91,8 @@ struct Output {
                      // (crawl, perch, launch pull: the crawl clips lie along front), else world up and forward; the
                      // GTA ped's rotation
     Mat4 camera;     // rows X, Y (up), Z (forward), translation
+    Mat4 cameraFollow;  // the follow camera after FollowCameraMover frame B, before the roll / pitch effects and the
+                        // shakes: what MSM2 recordings give as its camera (mover_frame_b post 'cam')
     float cameraFov;
     bool grounded;   // traversal reached a ground state: hand back to GTA locomotion
     bool cancelled;  // player cancelled traversal: hand back to GTA (falls under GTA's own control)

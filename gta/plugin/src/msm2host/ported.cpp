@@ -620,6 +620,7 @@ public:
             o.hands[1] = {sp.linesFired != 0, sp.right};
         }
         o.camera = cam_;
+        o.cameraFollow = camFollow_;
         o.cameraFov = verticalFov(fov_);
         o.state = stateName();
         o.freeFall = freeFall();
@@ -743,6 +744,7 @@ private:
         camera_.targetUpdate(camWorld_);
         camera_.frameA(camWorld_);
         camera_.frameB(dt, true, camWorld_);
+        camFollow_ = camera_.matrix();
         camera_.applyRoll(dt, true);
         camera_.applyPitch(dt, true);
         camera_.targetEnd();
@@ -3869,6 +3871,7 @@ private:
     HostCamera camera_;
     bool camFx_ = false;  // the roll and pitch effects are applied to camera_'s matrix
     Mat4 camRendered_{};  // the last rendered camera, with effects
+    Mat4 camFollow_{};    // Output::cameraFollow
     std::vector<uint8_t> ledgeFile_;
     std::unique_ptr<tslp::LedgeWorld> ledges_;
     HostPerch perch_;
