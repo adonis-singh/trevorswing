@@ -45,4 +45,19 @@ C++ loader for the materials and textures; engine draw; GTA DRAW_POLY overlay.
   Check (scratch gdeflate/cmp.cpp vs NVIDIA libdeflate gdeflate): tex_char_spid_c 1991 blocks 2.4 GB and
   tex_char_misc 3016 blocks 3.3 GB, 0 bytes differ. msm2_assets_test PASS with Peter's leg albedo (2048^2 BC7,
   9 mips) and body LOD0 + its 12 materials.
-- Host web drawer parked on branch webline-render-webdraw until the gta5b probe (queue after zip-port).
+
+## 10-02 21:55 Skinning port, web drawer probe
+
+- engine/shaders/msm2_skin.comp ports Spider-Man2.exe compute #770/#771 (MSM2's skinning). tests/render/
+  msm2_skin_test runs MSM2's own program (SM6.6 DXIL found in the exe by its DXBC digest, translated with the
+  dxil-spirv C API) and the port on the same buffers, Peter's body LOD0 (30 records, 92450 vertices), random scaled
+  rotations: main / in place / positions only, with and without subset offsets and a joint remap table, 0 words
+  differ in 6 cases; a CPU blend agrees within 0.5 quantization step. Not ported: 16-bit joint clusters (LoadModel
+  fails on them; Peter has none).
+- Web drawer probe gta5b web1-20261002-213411 (sbs_host peter_fall_rt140, main + f1a186bb): tube + knots drawn
+  from the hand to the anchor through the swing (web_sheet.png). GTA dt on web frames p50 16.6 / p90 20.2 ms vs
+  sbs-20261002-193927 17.0 / 19.0, frames without a web +1 ms as well (load 17-25). Render checks fail only
+  swing_body_backward (98 rows; sbs-202927 had 94 before the drawer).
+- Forward-lit PS 14 inputs in docs/re/webline-render.md. PS 15 (DXIL) translates to 7017 lines of GLSL; it reads
+  world CB vec4 0-27 and 52-73 plus dynamically indexed cascades, viewport CB vec4 0-3, 27-35, and a b15 CB (6
+  vec4) absent from the SM5 twin.
