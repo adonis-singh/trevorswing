@@ -69,7 +69,7 @@ struct Dat1 {
 // HD mips (the larger ones) are the asset's second toc entry.
 struct Texture {
   uint32_t width, height, layers, mips, dxgiFormat;
-  // Tightly packed blocks: the HD mips of layer 0, 1, ..., then the SD mips of layer 0, 1, ... (one layer: mip 0 first).
+  // Tightly packed blocks, layer 0's mips (mip 0 first), then layer 1's, ... (D3D subresource order).
   std::vector<uint8_t> data;
 };
 Texture LoadTexture(const Archives& a, std::string_view path);

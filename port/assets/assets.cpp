@@ -238,20 +238,39 @@ std::span<const uint8_t> Dat1::Section(uint32_t tag) const {
   Fail("no DAT1 section", t);
 }
 
-// Texture layout: assets.h. Full-size mip chain: the HD entry's mips, then the SD mips.
+// Bytes of one mip of one layer, for the DXGI formats MSM2's textures use.
+size_t MipBytes(uint32_t dxgi, uint32_t w, uint32_t h, std::string_view path) {
+  const size_t blocks = size_t((w + 3) / 4) * ((h + 3) / 4);
+  switch (dxgi) {
+    case 71: case 72: case 80: return blocks * 8;              // BC1, BC1 sRGB, BC4
+    case 83: case 98: case 99: return blocks * 16;             // BC5, BC7, BC7 sRGB
+    case 16: return size_t(w) * h * 8;                         // RG32 float
+    case 28: case 29: return size_t(w) * h * 4;                // RGBA8, RGBA8 sRGB
+  }
+  Fail("texture format not handled:", path);
+}
+
+// Texture layout: assets.h. The HD entry holds the larger mips and the SD part after the DAT1 the rest, each part
+// layer after layer; they are interleaved here into one full chain per layer.
 Texture LoadTexture(const Archives& a, std::string_view path) {
   std::vector<uint8_t> b = a.Extract(path);
   Dat1 d(b);
   const uint8_t* h = d.Section(0x4EDE3593).data();
-  const uint32_t sdLen = Get<uint32_t>(h), hdLen = Get<uint32_t>(h + 4);
-  Texture t{Get<uint16_t>(h + 8), Get<uint16_t>(h + 10), Get<uint16_t>(h + 16), uint32_t(h[26]) + h[27], h[24], {}};
+  const uint32_t sdLen = Get<uint32_t>(h), hdLen = Get<uint32_t>(h + 4), hdMips = h[27];
+  Texture t{Get<uint16_t>(h + 8), Get<uint16_t>(h + 10), Get<uint16_t>(h + 16), uint32_t(h[26]) + hdMips, h[24], {}};
   const uint8_t* sd = d.base + d.size;
   if (sd + sdLen != b.data() + b.size()) Fail("texture size mismatch:", path);
-  if (hdLen != 0) {
-    t.data = a.Extract(path, 1);
-    if (t.data.size() != hdLen) Fail("texture HD size mismatch:", path);
+  size_t hdLayer = 0, sdLayer = 0;
+  for (uint32_t m = 0; m < t.mips; ++m)
+    (m < hdMips ? hdLayer : sdLayer) += MipBytes(t.dxgiFormat, std::max(1u, t.width >> m), std::max(1u, t.height >> m), path);
+  if (hdLayer * t.layers != hdLen || sdLayer * t.layers != sdLen) Fail("texture mip sizes do not add up:", path);
+  const std::vector<uint8_t> hd = hdLen ? a.Extract(path, 1) : std::vector<uint8_t>{};
+  if (hd.size() != hdLen) Fail("texture HD size mismatch:", path);
+  t.data.reserve(hdLen + sdLen);
+  for (uint32_t l = 0; l < t.layers; ++l) {
+    t.data.insert(t.data.end(), hd.begin() + long(l * hdLayer), hd.begin() + long((l + 1) * hdLayer));
+    t.data.insert(t.data.end(), sd + l * sdLayer, sd + (l + 1) * sdLayer);
   }
-  t.data.insert(t.data.end(), sd, sd + sdLen);
   return t;
 }
 
