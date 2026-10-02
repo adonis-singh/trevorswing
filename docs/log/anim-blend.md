@@ -555,3 +555,19 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   running (AnimDriver::playBlend on a new handle). The nearest poses in demo28 are authored clip frames, not GTA's
   own fall pose. All other clip starts in both demos stay under 27 deg. Repro: plugin anim_blend takes blend in/out
   and starts a new blend over the running one (scratch overblend_session.py, gta5b).
+- Overblend repro (gta5b, 13:42, scratch overblend_session.py; plugin anim_blend 70b7f5eb): intro -> flop (0.525/0/0.475)
+  -> sling_high_2h, each started over the previous with blend in 0.25 s, phase held at 0. Bones log: the root turns
+  96 deg in one frame (3357) halfway through the sling's blend-in; the body relative to the root moves 4.5 deg there.
+  Held compose jobs (compose_job_overblend_{0,1,2}): GTA stacks the secondary-slot tasks, each new one as
+  Blend(w)[everything below, its task] with +0x64 the rate (4 = 1/0.25 s); the sling's first frame is the second
+  job of frame 477 (the forced update's), at w 0.059 over the flop at 0.659 over the intro.
+- Cause: the clip data. Root (SKEL_ROOT) at t=0 through PedComposer: sling_high_2h (0.976, 0.016, 0.005, 0.218),
+  pitched ~155 deg, 170 deg from the flop's (x0_l25 / x0_l50); it turns back to ~70 deg from the flop by its end
+  (16 frames). rootmotion/web_swing_sling_high_2h.json has no rotation. A linear quaternion blend of two rotations
+  170 deg apart turns 2 tan(85 deg) = 22.9 rad per unit weight at w 0.5: over a 15-frame blend-in ~87 deg in one
+  frame (the probe's 96), over demo28's short sling blend-in the 40/83 deg pair at 4722-4723.
+- MSM2 (dev/peter_swing_launch video frames 184-195, launch at 181): Peter stays upright through the sling (torso and
+  head up, arms from one up to both up). So the 155 deg is relative to a hero frame that is pitched there; GTA's
+  ped only gets the heading (host.cpp SET_ENTITY_HEADING), Output up/front (hero matrix in launch pull) is drawn by
+  tse_game only. demo30 zip (air_sling -> webzip_jump_airpose): roots 48 deg apart at the start, the airpose root
+  turns 45 deg in its first 0.1 s; milder, same blend.
