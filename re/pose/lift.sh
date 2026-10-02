@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Regenerates port/pose/vm.inc: MSM2's pose VM, AnimOps_Run 0x2921c50 with the compile 0x29292e0 and the ops it
+# dispatches, and the command emitters a graph builds the buffer with, lifted by re/lift_msm2.py. The scratch
+# allocator, the clip samplers and memcpy/memset are the host's (port/pose/pose.cpp); the paths the port does not
+# take yet abort through poseUnported: op 3 (cmd 8, its clip set lookup 0x28fa6d0), op 4, op 9, op 10, op 13
+# (callbacks), the pose modifiers of a nonzero op handle, the ctx flag pass 0x2929070, the skin 0x292c210 and the
+# entity's extra joints 0x292bff0/0x292c040.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+data/venv/bin/python re/lift_msm2.py 0x2921c50 animOpsRun \
+  'rcx:ptr,rdx:ptr,r8:ptr,r9:ptr,s28:ptr,s30:ptr,s38:ptr,s40:u32,s48:ptr,s50:ptr->rax' --follow --stack 0x10000 \
+  --entry 0x2920c00=cmdInit='rcx:ptr,edx:u32,r9:u32->rax' \
+  --entry 0x291fea0=cmdClip='rcx:ptr,rdx:ptr,r8:u32,xmm3:f32,s28:f32,s30:f32,s38:u32,s40:u32->rax' \
+  --entry 0x291f940=cmdBlend='rcx:ptr,xmm1:f32,r8:u32,r9:u32,s28:u32,s30:u32,s38:u32,s40:u32->rax' \
+  --entry 0x2920140=cmdMirror='rcx:ptr,rdx:u32,r8:u32->rax' \
+  --entry 0x291fac0=cmdEmpty='rcx:ptr,rdx:u32,r8:u32->rax' \
+  --entry 0x2920b00=cmdFinish='rcx:ptr->void' \
+  --global 0x9efcdf0=kCompact --global 0x9efcc70=kMirrorMasks --global 0xc10e6a0='&g_cmdTimeScale' \
+  --call 0x3132ba0='g[0] = poseAlloc(g[1], g[2], g[8]);' \
+  --call 0x3133720='g[0] = liftMemmove(g[1], g[2], g[8]);' --call 0x3133b60='g[0] = liftMemset(g[1], g[2], g[8]);' \
+  --call 0x28c4450='poseSample(c, true);' --call 0x28c5b40='poseSample(c, false);' \
+  --call 0x28b6680='g[0] = poseModifier(g[1]);' \
+  --call 0x2933f30='poseUnported(0x2933f30);' --call 0x28fa6d0='poseUnported(0x28fa6d0);' \
+  --call 0x2934420='poseUnported(0x2934420);' --call 0x2934870='poseUnported(0x2934870);' \
+  --call 0x2935330='poseUnported(0x2935330);' --call 0x2935c20='poseUnported(0x2935c20);' \
+  --call 0x2940780='poseUnported(0x2940780);' --call 0x2929070='poseUnported(0x2929070);' \
+  --call 0x292c210='poseUnported(0x292c210);' --call 0x292bff0='poseUnported(0x292bff0);' \
+  --call 0x292c040='poseUnported(0x292c040);' \
+  > port/pose/vm.inc

@@ -1,0 +1,221 @@
+// Oracle test of port/pose (msm2::pose, the lifted pose VM): random command trees over Peter's rig and traversal
+// clips, built by the exe's emitters and run by its AnimOps_Run 0x2921c50 (Spider-Man2.exe mapped in-process,
+// clips from its init 0x28b6a50, rig from 0x2afef60) against Commands + Run. Looping clips are sampled at t >= 0
+// (a negative frame of the modulo reads before the stream). Compares the local pose (joints,
+// mask, hashes, flags) and the model matrices word for word. Needs the game files.
+// Usage: pose_oracle [trees]
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "msm2/animclip.h"
+#include "msm2/assets.h"
+#include "msm2/pose.h"
+#include "oracle.h"
+
+#define MSABI __attribute__((ms_abi))
+
+namespace {
+
+using ClipInit = MSABI uint64_t (*)(void* clip, const void* header, void* dat1, void* bulk);
+using RigInit = MSABI uint64_t (*)(void** rig, void* dat1);
+using CmdInit = MSABI void* (*)(void* buf, int bytes, uint64_t unused, uint16_t stackDepth);
+using CmdClip = MSABI void* (*)(void* buf, void* clip, uint32_t handle, float t, float t1, float t0, uint32_t flags,
+                                uint8_t tag);
+using CmdBlend = MSABI void* (*)(void* buf, float weight, uint8_t mode, uint8_t tag, uint8_t d, uint8_t e, uint8_t f,
+                                 uint8_t bit3);
+using CmdMirror = MSABI void* (*)(void* buf, uint8_t axis, uint8_t tag);
+using CmdEmpty = MSABI void* (*)(void* buf, uint16_t kind, uint8_t tag);
+using CmdFinish = MSABI void (*)(void* buf);
+using OpsRun = MSABI uint8_t (*)(void* model, void* local, void* skin, const void* cmd, const void* rig, void* p6,
+                                 void* p7, uint32_t p8, void* entity, void* arena);
+
+// The scratch allocator 0x3132ba0 reads: base, capacity +8, mark +0xc, +0x10, minimum alignment +0x14, flags +0x18.
+struct Arena {
+  uint8_t* base;
+  uint32_t capacity, mark, reserved, align, flags;
+};
+
+struct Rng {
+  uint64_t s;
+  explicit Rng(uint64_t seed) : s(seed * 0x9e3779b97f4a7c15ull + 0x632be59bd9b4e019ull) {}
+  uint64_t next() {
+    uint64_t z = (s += 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+  }
+  uint32_t below(uint32_t n) { return uint32_t(next() % n); }
+  float uni(float a, float b) { return a + (b - a) * float((next() >> 40) * 0x1p-24); }
+};
+
+MSABI void* MemSet(void* d, int c, size_t n) { return std::memset(d, c, n); }
+MSABI void* MemCpy(void* d, const void* s, size_t n) { return std::memmove(d, s, n); }
+
+uint8_t* Dat1Start(std::vector<uint8_t>& a) {
+  uint32_t m;
+  std::memcpy(&m, a.data(), 4);
+  if (m == 0x44415431) return a.data();
+  uint16_t extra;
+  std::memcpy(&extra, a.data() + 6, 2);
+  return a.data() + 8 + a[5] * 8 + extra;
+}
+
+struct ClipPair {
+  std::unique_ptr<msm2::assets::AnimClip> clip;
+  std::unique_ptr<msm2::pose::Clip> port;
+  std::vector<uint8_t> exeAsset;
+  alignas(16) uint8_t header[0x60];
+  alignas(16) uint8_t exe[0xe0] = {};
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  ts::set_game_mxcsr();
+  ts::Oracle& o = ts::Oracle::get();
+  o.exe.set_import("vcruntime140.dll!memset", (const void*)&MemSet);
+  o.exe.set_import("vcruntime140.dll!memcpy", (const void*)&MemCpy);
+  o.exe.set_import("vcruntime140.dll!memmove", (const void*)&MemCpy);
+  const auto clipInit = o.fn<ClipInit>(0x28b6a50);
+  const auto rigInit = o.fn<RigInit>(0x2afef60);
+  const auto cmdInit = o.fn<CmdInit>(0x2920c00);
+  const auto cmdClip = o.fn<CmdClip>(0x291fea0);
+  const auto cmdBlend = o.fn<CmdBlend>(0x291f940);
+  const auto cmdMirror = o.fn<CmdMirror>(0x2920140);
+  const auto cmdEmpty = o.fn<CmdEmpty>(0x291fac0);
+  const auto cmdFinish = o.fn<CmdFinish>(0x2920b00);
+  const auto opsRun = o.fn<OpsRun>(0x2921c50);
+  const std::string game = std::string(std::getenv("HOME")) + "/Games/MSM2";
+  const msm2::assets::Archives archives(game);
+  const msm2::assets::Dag dag(game);
+  ts::Checker k{"pose_oracle"};
+  const uint64_t trees = argc > 1 ? std::strtoull(argv[1], nullptr, 10) : 2000;
+
+  const std::string body = "characters\\hero\\hero_spiderman\\hero_spiderman_body.model";
+  std::vector<uint8_t> rigAsset = archives.Extract(body);
+  const msm2::pose::Rig rig(rigAsset);
+  void* exeRig = nullptr;
+  if ((rigInit(&exeRig, Dat1Start(rigAsset)) & 0xff) == 0 || !exeRig) {
+    std::printf("FAIL 0x2afef60 rejected the rig\n");
+    return 1;
+  }
+  const uint16_t n = rig.Joints();
+
+  std::vector<std::unique_ptr<ClipPair>> clips;
+  for (const std::string& path : dag.Dependencies("characters\\hero\\hma_master\\spiderman_traversal.animset")) {
+    if (!path.ends_with(".animclip")) continue;
+    auto c = std::make_unique<ClipPair>();
+    std::vector<uint8_t> asset = archives.Extract(path);
+    c->clip = std::make_unique<msm2::assets::AnimClip>(asset);
+    if (!(c->clip->flags & 1) || c->clip->Header()[0x15] == 2) continue;
+    c->port = std::make_unique<msm2::pose::Clip>(*c->clip);
+    c->exeAsset = asset;
+    uint8_t* dat1 = Dat1Start(c->exeAsset);
+    uint32_t dat1Size;
+    std::memcpy(&dat1Size, dat1 + 8, 4);
+    uint8_t* bulk = dat1 + dat1Size < c->exeAsset.data() + c->exeAsset.size() ? dat1 + dat1Size : nullptr;
+    std::memcpy(c->header, msm2::assets::Dat1(c->exeAsset).Section(0x9DF23F77).data(), sizeof c->header);
+    if ((clipInit(c->exe, c->header, dat1, bulk) & 0xff) == 0) {
+      std::printf("FAIL %s: 0x28b6a50 rejected the clip\n", path.c_str());
+      ++k.failed;
+      continue;
+    }
+    clips.push_back(std::move(c));
+  }
+
+  static std::vector<uint8_t> scratch(64 << 20);
+  Arena arena{scratch.data(), uint32_t(scratch.size()), 0, 0, 16, 0};
+  Rng r(7);
+  msm2::pose::Matrix parent{};
+  for (int i = 0; i < 4; ++i) parent.m[i][i] = 1.0f;
+  uint64_t ran = 0, joints = 0;
+  for (uint64_t tree = 0; tree < trees; ++tree) {
+    constexpr uint32_t kBytes = 0x4000;
+    constexpr uint16_t kDepth = 16;
+    std::vector<uint8_t> exeCmd(kBytes);
+    cmdInit(exeCmd.data(), kBytes, 0, kDepth);
+    msm2::pose::Commands port(kBytes, kDepth);
+    const uint32_t leaves = 1 + r.below(5);
+    uint32_t pushed = 0, depth = 0;
+    while (pushed < leaves || depth > 1) {
+      if (pushed < leaves && (depth < 2 || r.below(2))) {
+        const uint8_t tag = uint8_t(r.below(256));
+        if (r.below(12) == 0) {
+          cmdEmpty(exeCmd.data(), 0, tag);
+          port.Empty(0, tag);
+        } else {
+          ClipPair& c = *clips[r.below(uint32_t(clips.size()))];
+          const float d = c.clip->duration;
+          const float t = r.below(8) == 0 ? (r.below(2) ? 0.0f : d)
+                          : r.uni(c.clip->flags & 0x20 ? 0.0f : -0.1f * d, 1.1f * d);
+          const float t1 = r.below(2) ? t : r.uni(0.0f, d), t0 = r.uni(0.0f, d);
+          const uint32_t flags = r.below(4) == 0 ? r.below(8) : 0;
+          cmdClip(exeCmd.data(), c.exe, 0, t, t1, t0, flags, tag);
+          port.Clip(*c.port, 0, t, t1, t0, flags, tag);
+        }
+        ++pushed;
+        ++depth;
+        if (r.below(6) == 0) {
+          const uint8_t axis = uint8_t(r.below(3)), tag2 = uint8_t(r.below(256));
+          cmdMirror(exeCmd.data(), axis, tag2);
+          port.Mirror(axis, tag2);
+        }
+      } else {
+        const uint32_t pick = r.below(10);
+        const float w = pick == 0 ? 0.0f : pick == 1 ? 1.0f : r.uni(0.0f, 1.0f);
+        const uint8_t mode = uint8_t(1 + r.below(4)), tag = uint8_t(r.below(256));
+        const uint8_t d = uint8_t(r.below(2)), e = uint8_t(r.below(2)), f = uint8_t(r.below(2));
+        const bool bit3 = r.below(4) == 0;
+        cmdBlend(exeCmd.data(), w, mode, tag, d, e, f, bit3);
+        port.Blend(w, mode, tag, d, e, f, bit3);
+        --depth;
+      }
+    }
+    cmdFinish(exeCmd.data());
+    port.Finish();
+    uint32_t err;
+    std::memcpy(&err, exeCmd.data(), 4);
+    if (err & 0xf0000) {
+      std::printf("FAIL tree %llu: exe buffer errors %#x\n", (unsigned long long)tree, err);
+      ++k.failed;
+      continue;
+    }
+
+    std::vector<msm2::pose::Joint> local(n);
+    std::vector<uint8_t> mask(n);
+    std::vector<uint32_t> hashes(n);
+    std::vector<msm2::pose::Matrix> model(n + 1u);
+    model[0] = parent;
+    alignas(16) uint8_t localOut[0x20] = {};
+    void* ptrs[3] = {local.data(), mask.data(), hashes.data()};
+    std::memcpy(localOut + 8, ptrs, sizeof ptrs);
+    opsRun(model.data() + 1, localOut, nullptr, exeCmd.data(), exeRig, nullptr, nullptr, 0, nullptr, &arena);
+    if (arena.mark != 0) {
+      std::printf("FAIL tree %llu: 0x2921c50 left the arena mark at %u\n", (unsigned long long)tree, arena.mark);
+      ++k.failed;
+      arena.mark = 0;
+    }
+    const msm2::pose::Pose got = Run(port, rig, parent);
+    auto bytes = [](const auto& v) {
+      return std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(v.data()), v.size() * sizeof v[0]);
+    };
+    const std::vector<msm2::pose::Matrix> wantModel(model.begin() + 1, model.end());
+    k.eq_bytes(bytes(got.local), bytes(local), "local joints", tree);
+    k.eq_bytes(got.mask, mask, "mask", tree);
+    k.eq_bytes(bytes(got.hashes), bytes(hashes), "hashes", tree);
+    k.eq_bytes(bytes(got.model), bytes(wantModel), "model matrices", tree);
+    uint16_t flags;
+    std::memcpy(&flags, localOut, 2);
+    k.eq_u32(got.flags, flags, "flags", tree);
+    ++ran;
+    joints += n;
+  }
+  std::printf("pose_oracle: %zu clips, %llu trees, %llu joints\n", clips.size(), (unsigned long long)ran,
+              (unsigned long long)joints);
+  return k.report();
+}

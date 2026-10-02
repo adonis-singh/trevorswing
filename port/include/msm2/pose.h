@@ -1,0 +1,86 @@
+// MSM2's pose VM: the command buffer an animation graph emits (emitters 0x2920c00..0x2920b00), compiled into ops
+// (0x29292e0) and run by AnimOps_Run 0x2921c50 into the local pose and the model matrices. The exe's own functions,
+// lifted by re/pose/lift.sh (port/pose/vm.inc); they work on the exe's layouts of the buffer, the rig and the clip
+// record. Clips are sampled by msm2::assets::AnimClip. Spider-Man2.exe v1.131.0.0; docs/re/anim.md (Pose VM).
+#pragma once
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "msm2/animclip.h"
+
+namespace msm2::pose {
+
+// A model's skeleton as 0x2afef60 builds it from the .model's DAT1: the header section 0x90CDB60C (u16 +2 joints,
+// +4 mirror pairs) with +8 joints (0x15DF9D3B, 16 B: i16 parent, u16 index, u16, u16 flags, u32 hash, u32 name),
+// +0x10 sorted {hash, index} (0xEE31971C, -1 ends), +0x18 local bind pose (0xDCC88A19, 48 B per joint), +0x20
+// (0x2C2CA205), +0x28 (0x0AD3A708), +0x30 mirror table (0xC5354B60), +0x38 (0xB7380E8C), +0x40 (0x7496D749) and
+// +0x48 the header's +0x10 word. Absent optional sections are null.
+class Rig {
+ public:
+  explicit Rig(std::vector<uint8_t> modelAsset);
+  Rig(const Rig&) = delete;
+  uint16_t Joints() const;
+  const void* Record() const { return record_; }
+
+ private:
+  std::vector<uint8_t> asset_;
+  alignas(16) uint8_t record_[0x50];
+};
+
+// A clip as the emitters and ops see it: 0x28b6a50's record (+0x30 flags, +0x44 duration, +0x80 joints, +0x90 base
+// records, +0xc2 header u16 +0x32, +0xc4 header byte +0x15), and the clip the sampler stubs run.
+struct Clip {
+  explicit Clip(const assets::AnimClip& clip);
+  Clip(const Clip&) = delete;
+  alignas(16) uint8_t record[0xe0] = {};
+  const assets::AnimClip& clip;
+};
+
+// The command buffer (0x2920c00 layout: 0x40-byte header, the node stack, the commands). Each call is the exe's
+// emitter; tag is the command's byte +1. A full buffer or a stack underflow sets the header's error bits (+0 bits
+// 16-19) and the call returns null; Run fails on them.
+class Commands {
+ public:
+  Commands(uint32_t bytes, uint16_t stackDepth);
+  Commands(const Commands&) = delete;
+  // 0x291fea0: pushes the clip at +8 t, +0xc t1, +0x10 t0, with a clip node's flags and handle (node +0x48). A clip
+  // with nothing to sample pushes Empty(2) instead and returns null.
+  uint8_t* Clip(const pose::Clip& clip, uint32_t handle, float t, float t1, float t0, uint32_t flags, uint8_t tag);
+  // 0x291f940: replaces the top two nodes by their blend: mode 1 lerp, 2 additive, 3 lerp B, 4 difference; d, e, f
+  // the command's bytes +0xd..+0xf, bit3 its flags bit 3.
+  uint8_t* Blend(float weight, uint8_t mode, uint8_t tag, uint8_t d, uint8_t e, uint8_t f, bool bit3);
+  // 0x2920140: replaces the top node by its mirror (axis 0 YZ, 1 XZ, 2 XY).
+  uint8_t* Mirror(uint8_t axis, uint8_t tag);
+  // 0x291fac0: pushes a node without a pose source (kind 0 the bind pose, 2 nothing).
+  uint8_t* Empty(uint16_t kind, uint8_t tag);
+  // 0x2920b00: fixes the root.
+  void Finish();
+  const uint8_t* Data() const { return buffer_.data(); }
+
+ private:
+  std::vector<uint8_t> buffer_;
+};
+
+// One joint of the local pose as the exe keeps it: scale (w unused), rotation quaternion xyzw, translation.
+struct Joint {
+  float scale[4], rot[4], trans[4];
+};
+// A model matrix: four rows, the translation in row 3.
+struct Matrix {
+  float m[4][4];
+};
+
+struct Pose {
+  std::vector<Joint> local;      // per rig joint; joints no clip wrote are the bind pose
+  std::vector<uint8_t> mask;     // per rig joint, the blended mask
+  std::vector<uint32_t> hashes;  // per rig joint, the joint hash
+  std::vector<Matrix> model;     // per rig joint, model space under parent
+  uint16_t flags;
+};
+
+// AnimOps_Run with the model matrices and the local pose out, no entity: commands finished, parent the matrix the
+// root's model matrix is relative to.
+Pose Run(const Commands& commands, const Rig& rig, const Matrix& parent);
+
+}  // namespace msm2::pose
