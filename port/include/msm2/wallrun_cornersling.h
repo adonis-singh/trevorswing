@@ -89,15 +89,6 @@ struct WallRunCornerSlingData {  // 0x50 bytes, ctor 0x1341f30 on 0x119e0f0
 };
 #pragma pack(pop)
 
-// HeroWallRunConfig (0x107dd60([cache+0x80])) CornerSlingData, WallRunCornerData at +0x138.
-struct WallRunCornerSlingJump {
-  float out_boost;  // +0x140 OutBoost
-  float out_boost_cap;  // +0x144 OutBoostCap
-  float out_floor;  // +0x148 OutFloor
-  float time_to_peak;  // +0x14c TimeToPeak
-  float jump_height;  // +0x150 JumpHeight
-};
-
 // The engine side of TransitionWallRunCornerSling 0x1128820.
 struct WallRunCornerSlingTransitionCalls {
   virtual bool Blocked() = 0;  // tm +0x7c0 bit 25
@@ -168,7 +159,7 @@ struct WallRunCornerSlingLocalCalls {
   virtual void CameraCorner(bool on) = 0;  // [cache+0x108] +0xe64 = on (OnEnter: not null-checked)
   virtual Vec3 MoverVelocity() = 0;  // [cache+0xf8] vf+0x80(mover, &v, 1)
   virtual bool TryWallRun() = 0;  // tm +0x5c8 (TransitionWallRun)(0, 0, 0, 0.0f)
-  virtual WallRunCornerSlingJump CornerJump() = 0;
+  virtual WallRunCornerData CornerJump() = 0;
   virtual float HeroGravity() = 0;  // 0xf2fcf0(actor)
   virtual bool PlatformVelocity(Vec3* v) = 0;  // 0xf3b8b0's lookup, as WallRunJumpCalls
   virtual bool RequestJump(const state::FallData& d) = 0;  // HeroState_RequestTransition 0x119fac0(this, 0xb245e90, &d)

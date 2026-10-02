@@ -269,7 +269,7 @@ bool CornerSlingCheckTransitions(const WallRunCornerSlingLocal& d, const WallRun
   if (!done) return false;
   const XZn n = FlatNormal(d.sling.x, d.sling.z);
   const Vec3 hd = {float(n.x), 0.0f, float(n.z)};
-  const WallRunCornerSlingJump j = c.CornerJump();
+  const WallRunCornerData j = c.CornerJump();
   const sf speed = d.speed;
   sf hs = fmax_sse(fmin_sse(fmax_sse(speed - j.out_boost_cap, sf(0.0f)), sf(j.out_boost)) + speed,
                    sf(j.out_floor));

@@ -374,6 +374,11 @@ struct WallBasis {
 };
 // 0xf56fe0: `normal` is rawNormal flattened (x, 0, z) and normalized.
 void set_wall(WallContourProbe& p, const WallBasis& b, float dt);
+// 0xf56fe0's up for WallRunSyncRelativeAnim 0xb25f3c0 and WallRunAnimEntry 0xb25d0a0 (rawNormal their +0x230 /
+// +0x1bc after vf20, no offset): the actor's forward (matrix row 2, [actor] +0x20) minus its part along the flat
+// normal, normalized (scaled by its largest |component| first, left as is when that is 0); (0, 1, 0) when it is
+// more than 0.8 along the normal.
+Vec3 state_up(const Vec3& actorForward, const Vec3& rawNormal);
 // One MSM2 frame of the component: phase 0 (0xf4f570: clearance + collect_all while active), then phase 3
 // (0xf4f620: set_wall + issue_frame). Phase 5 (0xf4f4f0) is issue_contours (msm2/wallprobe_contour.h).
 void frame(WallContourProbe& p, World& w, const WallBasis& b, float dt);

@@ -323,3 +323,30 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   of the ToLedge run with a face 2 m back on top. ToLedge (frames 56..70) goes on as AnimEntry (71..82, clip
   0x2b2ad57), which re-enters the wall run at (0, 33.86, 0.00), ray 1's hit 2.9 m over the ledge, and the run goes
   up to 46.66: 88/88.
+
+## 2026-10-02 — HeroStateWallRunCornerSling
+
+- The swing around an outside corner when the wall run loses the face after 0.5 s with the stick into it (or the
+  roll button). 1 entry in testset.1002-0256 (swing_walls f5225, 20 frames, then HeroStateJump). Ported in
+  port/wallrun/cornersling.cpp: TransitionWallRunCornerSling 0x1128820, the processor (OnEnter 0x1341a70, setup
+  0x1342010, motion 0x1342a50, arm 0x1342ea0, frames 0x1342e80, OnExit 0x1341db0) and the driver (OnEnter 0x13431b0,
+  CheckTransitions 0x1343370, OnExit 0x1343610, camera batch 0x13436e0). RE in docs/re/wallrun.md.
+- wallrun_cornersling_oracle (exe functions, engine calls stubbed, the platform carry 0xf3b8b0 real): 200,000
+  cases, 6,800,000 checks, 0 mismatches. Mutations 41/54, 13 equivalent. The run found the facing call's shape
+  (0x28c8f30 turns a copy of sling in place and Move gets that copy) and the 0.2 tie of the transition's dot gate.
+- CornerSlingData's OutBoost is not in the asset (the asset's OutBoostCap 32 and OutFloor 20 are stored as u8 and
+  read as floats, reflect.py), so wallrun.spec's wr_cfg_dd60 dumps the block ('corner', +0x138, 0x20) and
+  wallrun_tuning.py writes all five floats: TSWR0007 (wallrun.tswr7). CornerHook and CornerSling share
+  WallRunCornerData.
+- Hosted (msm2host/wallrun_cornersling.{h,cpp}, HostWallRunCornerSling; the dispatch as a patch to swing-host).
+  The frame root step (graph +0x54c) is taken in the root's frame at the step's start: swing_walls' sling moves
+  4.94 m along vel_dir and 5.46 m along sling, the gains' 5 m each, and the host's clip-space step gives -2.8 m and
+  1.9 m (backward along the run); rotated, 4.6 m and 4.6 m with the recorded per-frame profile. wallrun_host's
+  eleventh run: a face ending 8 m to the side, the run along it with the stick to the side and into the face from
+  frame 17; CornerSling frames 26..44 on 0xc492023, then the jump 0x14 along the sling.
+- The probe's basis in AnimEntry: 0xf56fe0 reads the WallRunAnimEntry component (and SyncRelativeAnim, not hosted)
+  after its vf20: raw normal = its normal, up = the actor's forward minus its part along the flat normal (matrix
+  row 2; docs/re/wall-probe.md calls it the actor's up). Ported as wp::state_up, HostWallRun's probeFrame uses it
+  in AnimEntry. wallrun_basis_oracle (0xf56fe0 itself, its lookups stubbed): 500,000 cases, 1,000,000 checks, 0
+  mismatches; mutations 4/10, 6 equivalent. wallrun_host 96/96 unchanged (the AnimEntry run's frames and re-entry
+  the same).

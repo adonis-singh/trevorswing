@@ -182,6 +182,13 @@ void HostWallRunAnimEntry::batch(WallRunAnimToHost& h) {
     wr::AnimEntryDriverEvent(m.d, h.Frame().dt, m);
 }
 
+Vec3 HostWallRunAnimEntry::probeNormal(WallRunAnimToHost& h) {
+    Impl& m = *m_;
+    m.h = &h;
+    wr::AnimEntryFrames(m.p, m);
+    return m.p.normal;
+}
+
 bool HostWallRunAnimEntry::active() const { return m_->on; }
 
 }  // namespace msm2host

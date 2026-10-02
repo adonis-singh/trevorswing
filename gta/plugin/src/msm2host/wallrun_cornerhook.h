@@ -22,10 +22,10 @@ namespace msm2host {
 
 class SwingAnim;
 
-// What CornerHook reads from the wall run host this frame.
-class WallRunCornerHookHost {
+// What CornerHook and CornerSling read from the wall run host this frame.
+class WallRunCornerHost {
 public:
-    virtual ~WallRunCornerHookHost() = default;
+    virtual ~WallRunCornerHost() = default;
     virtual const WallRunFrame& Frame() = 0;
     virtual WallRunHost& Host() = 0;
     virtual float TimeInState() = 0;
@@ -43,12 +43,12 @@ public:
     // OnExit.
     void request(const msm2::wallrun::WallRunCornerHookRequest& q);
     bool requested() const;
-    void enter(WallRunCornerHookHost& h);
+    void enter(WallRunCornerHost& h);
     // The driver's CheckTransitions. true: an exit was taken through `h` (CornerWallRun or WallRunHost::jump) and
     // both OnExits ran.
-    bool check(WallRunCornerHookHost& h);
-    void motion(WallRunCornerHookHost& h);
-    void batch(WallRunCornerHookHost& h);
+    bool check(WallRunCornerHost& h);
+    void motion(WallRunCornerHost& h);
+    void batch(WallRunCornerHost& h);
     bool active() const;
 
 private:

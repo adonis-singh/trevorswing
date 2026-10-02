@@ -3550,7 +3550,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
                                     dir + "camera.tct3", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
                                     dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
-                                    dir + "wallrun.tswr6", dir + "wallcrawl.twc", dir + "swing_kick.tssk",
+                                    dir + "wallrun.tswr7", dir + "wallcrawl.twc", dir + "swing_kick.tssk",
                                     dir + "overledge.tsol", dir + "camerashake.tcs", dir + "freerun.tsfr",
                                     dir + "ledgegrab.tslg", dir + "hero_mover.tmv", dir + "beam.tsbm3", dir + "charge.tscj", anim);
 }

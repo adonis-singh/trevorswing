@@ -344,9 +344,9 @@ struct LPort final : Common<WallRunCornerSlingLocalCalls> {
     call(0, kWallRun), val(0, 0u), val(0, 0u), val(0, 0u), val(0, 0.0f);
     return c.r_wallrun;
   }
-  WallRunCornerSlingJump CornerJump() override {
+  WallRunCornerData CornerJump() override {
     call(0, kConfig);
-    WallRunCornerSlingJump j;
+    WallRunCornerData j;
     std::memcpy(&j, c.wrcfg + 0x140, sizeof j);
     return j;
   }

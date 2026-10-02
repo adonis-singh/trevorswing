@@ -184,7 +184,7 @@ bool CornerHookCheckTransitions(const WallRunCornerHookLocal& d, const WallRunCo
   if (c.TryWallRun()) return true;
   if (!up) return false;
   const XZn n = FlatNormal(d.cam_dir.x, d.cam_dir.z);
-  const WallRunCornerJump j = c.CornerJump();
+  const WallRunCornerData j = c.CornerJump();
   const sf inv = sf(1.0f) / sf(j.time_to_peak);
   const sf vy = (sf(j.jump_height) + sf(j.jump_height)) * inv;
   const float grav = c.HeroGravity();

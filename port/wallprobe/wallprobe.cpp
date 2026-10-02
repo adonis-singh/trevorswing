@@ -1127,6 +1127,22 @@ void set_wall(WallContourProbe& p, const WallBasis& b, float dt) {
   }
 }
 
+Vec3 state_up(const Vec3& actorForward, const Vec3& rawNormal) {
+  const Vec3 n = flat_normal(rawNormal);
+  const sf ax = actorForward.x, ay = actorForward.y, az = actorForward.z, nx = n.x, ny = n.y, nz = n.z;
+  const sf d = (nx * ax + ay * ny) + az * nz;
+  sf ux = ax - nx * d, uy = ay - d * ny, uz = az - d * nz;
+  const sf m = fmax_sse(fmax_sse(fabs_bits(uz), fabs_bits(uy)), fabs_bits(ux));
+  if (m > sf(0.0f)) {
+    const sf inv = sf(1.0f) / m;
+    uy = uy * inv, uz = uz * inv, ux = ux * inv;
+    const sf r = sf(1.0f) / sqrt_ss((uy * uy + ux * ux) + uz * uz);
+    ux = r * ux, uy = r * uy, uz = r * uz;
+  }
+  if (fabs_bits((ny * uy + nx * ux) + uz * nz) > sf(0.8f)) return {0.0f, 1.0f, 0.0f};
+  return {float(ux), float(uy), float(uz)};
+}
+
 void frame(WallContourProbe& p, World& w, const WallBasis& b, float dt) {
   if (p.active) {
     update_clearance(p, w, dt);

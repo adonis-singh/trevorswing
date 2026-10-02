@@ -115,7 +115,7 @@ struct WallRunTuning {
     alignas(16) msm2::wallrun::WallRunToLedgeLocal toLedgeDrv;
     alignas(16) msm2::wallrun::WallRunToLedgeRemote toLedgeProc;
     uint32_t toLedgeTypeId;
-    msm2::wallrun::WallRunCornerJump cornerJump;  // HeroWallRunConfig CornerSlingData TimeToPeak, JumpHeight
+    msm2::wallrun::WallRunCornerData cornerSling;  // HeroWallRunConfig CornerSlingData +0x140..+0x150
     // The ToLedge clip's bone 0xbc899af4 ('sync', a root joint) per clip frame: translation only.
     float syncFps;
     std::vector<Vec3> sync;
@@ -237,7 +237,7 @@ public:
     // The probe as the wall states read it (WallRunProbe), current with the probe.
     const msm2::WallRunProbe& wallRunProbe();
 
-    // In the wall run, its jump, ToLedge, AnimEntry, Idle, AnimToWallRun, Leap, CornerHook or TopMount.
+    // In the wall run, its jump, ToLedge, AnimEntry, Idle, AnimToWallRun, Leap, CornerHook, CornerSling or TopMount.
     bool active() const;
     bool jumping() const;  // in HeroStateWallRunJump
     bool toLedge() const;  // in HeroStateWallRunToLedge
@@ -246,6 +246,7 @@ public:
     bool animToWallRun() const;  // in HeroStateWallRunAnimToWallRun
     bool leaping() const;        // in HeroStateWallRunLeap
     bool cornerHook() const;     // in HeroStateWallRunCornerHook
+    bool cornerSling() const;    // in HeroStateWallRunCornerSling
     bool topMount() const;       // in HeroStateWallRunTopMount
     const msm2::WallRunMove& driver() const;
     const msm2::wallrun::WallRunJumpLocal& jumpDriver() const;

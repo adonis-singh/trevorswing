@@ -714,8 +714,12 @@ That vf10 ORs the bits into macro +0x4c (0x347fff0 returns the new ones); with b
 Per frame 0xf56fe0 sets `+0x89` from HeroMacroState vf 0x60(4) and reads the basis from whichever of these components the
 actor has: HeroStateWallRunMoveLocal 0xb25eed0, WallCrawlToWallRunLocal 0xb25cea0, WallCrawlToWallRun 0xb25cda0,
 WallRunSyncRelativeAnim 0xb25f3c0, WallRunAnimEntry 0xb25d0a0, WallRunJump 0xb25e260, WallRunLeap 0xb24c240; before
-them it sets up (0, 1, 0) and zeroes the offset (+0x74..+0x7c), so ToLedge, Idle and AnimToWallRun run the probe
-on that default with the normal kept. Without the activation the clearance (`+0x1c8c`) is never measured: the jump
+them it sets up (0, 1, 0) and zeroes the offset (+0x74..+0x7c), so ToLedge, Idle, AnimToWallRun, CornerHook,
+CornerSling and TopMount run the probe on that default with the normal kept. SyncRelativeAnim and AnimEntry (vf20,
+then their normal +0x230 / +0x1bc; wp::state_up): up is the actor's forward ([actor] +0x20, matrix row 2, not its
+up) minus its part along the flat normal, normalized, and (0, 1, 0) when that is more than 0.8 along the normal.
+wallrun_basis_oracle (0xf56fe0 with one of the two or no component): 500,000 cases, 1,000,000 checks, 0
+mismatches; mutations 4/10, 6 equivalent (the 0.8 tie, NaN operand orders that one NaN input makes alike). Without the activation the clearance (`+0x1c8c`) is never measured: the jump
 hunt's side rays sit on ray 0 and fan A (clearance > 2) is never issued.
 
 ## Recordings

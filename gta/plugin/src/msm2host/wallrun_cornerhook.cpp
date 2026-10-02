@@ -24,7 +24,7 @@ namespace {
 struct HostWallRunCornerHook::Impl final : wr::WallRunCornerHookCalls, wr::WallRunCornerHookLocalCalls {
     ag::Graph& graph;
     const WallRunTuning& t;
-    WallRunCornerHookHost* h = nullptr;
+    WallRunCornerHost* h = nullptr;
     alignas(16) wr::WallRunCornerHookLocal d{};
     alignas(16) wr::WallRunCornerHook p{};
     wr::WallRunCornerHookData req{};
@@ -69,7 +69,7 @@ struct HostWallRunCornerHook::Impl final : wr::WallRunCornerHookCalls, wr::WallR
 
     // WallRunCornerHookLocalCalls
     bool TryWallRun() override { return h->CornerWallRun(); }
-    wr::WallRunCornerJump CornerJump() override { return t.cornerJump; }
+    wr::WallRunCornerData CornerJump() override { return t.cornerSling; }
     float HeroGravity() override { return h->Host().heroGravity(); }
     bool RequestJump(const msm2::state::FallData& jd) override { return h->Host().jump(jd); }
     void BaseLocalExit() override {}
@@ -113,7 +113,7 @@ void HostWallRunCornerHook::request(const wr::WallRunCornerHookRequest& q) {
 
 bool HostWallRunCornerHook::requested() const { return m_->requested; }
 
-void HostWallRunCornerHook::enter(WallRunCornerHookHost& h) {
+void HostWallRunCornerHook::enter(WallRunCornerHost& h) {
     Impl& m = *m_;
     if (!m.requested) throw std::logic_error("wall run corner hook: enter without a request");
     m.h = &h;
@@ -124,7 +124,7 @@ void HostWallRunCornerHook::enter(WallRunCornerHookHost& h) {
     wr::CornerHookOnEnter(m.p, m.req, m);
 }
 
-bool HostWallRunCornerHook::check(WallRunCornerHookHost& h) {
+bool HostWallRunCornerHook::check(WallRunCornerHost& h) {
     Impl& m = *m_;
     if (!m.on) throw std::logic_error("wall run corner hook: check outside the state");
     m.h = &h;
@@ -135,13 +135,13 @@ bool HostWallRunCornerHook::check(WallRunCornerHookHost& h) {
     return true;
 }
 
-void HostWallRunCornerHook::motion(WallRunCornerHookHost& h) {
+void HostWallRunCornerHook::motion(WallRunCornerHost& h) {
     Impl& m = *m_;
     m.h = &h;
     wr::CornerHookUpdate(m.p, h.Frame().dt, m);
 }
 
-void HostWallRunCornerHook::batch(WallRunCornerHookHost& h) {
+void HostWallRunCornerHook::batch(WallRunCornerHost& h) {
     Impl& m = *m_;
     m.h = &h;
     if (m.scheduled) wr::CornerHookCamera(m.d, m);

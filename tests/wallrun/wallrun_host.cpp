@@ -19,8 +19,11 @@
 // face that ends 1.5 m to the side head on, after a swing release, with the stick to the side: the wall run goes
 // along the face, loses it at the edge and HeroStateWallRunCornerHook turns the hero around the corner to the
 // camera's way, then jumps. A ninth run goes up a 7 m face with a flat roof: within 6 m of the top TryTopMount
-// takes the roof edge (probe contour 0) as HeroStateWallRunTopMount, which ends standing on the roof and runs.
-// Usage: wallrun_host <tuning .tswr6> <buttons .tbc> <box ledge .tslp> <overhang ledge .tslp> <low ledge .tslp>
+// takes the roof edge (probe contour 0) as HeroStateWallRunTopMount, which ends standing on the roof and runs. A
+// tenth run takes the ToLedge overhang with a face 2 m back above it: HeroStateWallRunAnimEntry climbs onto that face
+// and back into the wall run. An eleventh runs along a face to its side edge 8 m away and pushes the stick into the
+// face as the wall ends: HeroStateWallRunCornerSling swings the hero around the corner and jumps.
+// Usage: wallrun_host <tuning .tswr7> <buttons .tbc> <box ledge .tslp> <overhang ledge .tslp> <low ledge .tslp>
 //        <hero graph dir>
 //        (the ledge files from tests/wallrun/gen_box_ledge.py, the graph from data/anim/graph)
 #include <stdexcept>
@@ -243,6 +246,13 @@ struct Run {
   bool cornerReentered = false;
   Vec3 cornerFacing{};
   uint32_t cornerClip = 0;
+  // HeroStateWallRunCornerSling: first frame, frames in it, its layer 0 class, whether it re-entered the wall run,
+  // the hero's position and facing when it left.
+  int slingFrame = -1, slingFrames = 0;
+  uint32_t slingClip = 0;
+  bool slingReentered = false;
+  Vec3 slingEntry{}, slingExit{}, slingFacing{};
+  float slingSpeed = 0;  // the horizontal mover speed at its entry
   int huntOk = 0;  // frames with the probe's jump hunt ok
   // The probe's ledge contour 0 (TryTopMount's): frames ok in the wall run, the first one's hero height and height.
   int topContourFrame = -1, topContourFrames = 0;
@@ -255,10 +265,10 @@ struct Run {
 };
 
 // The pad over one flight, in frames from the wall run's start: A pressed at pressA (> 0), the stick pulled back
-// from backFrom, centred over [stickOff, stickOn), RT released from rtOff; -1 for never. Else the stick is pushed
-// forward (into the face) and RT held. vel: the hero's velocity at the start of the flight.
+// from backFrom, centred over [stickOff, stickOn), straight into the face from intoFrom, RT released from rtOff; -1
+// for never. Else the stick is pushed forward (into the face, stickX to the side) and RT held. vel: the hero's velocity at the start of the flight.
 struct Script {
-  int pressA = 0, backFrom = -1, stickOff = -1, stickOn = 1 << 30, rtOff = -1;
+  int pressA = 0, backFrom = -1, stickOff = -1, stickOn = 1 << 30, rtOff = -1, intoFrom = -1;
   Vec3 vel = {0.0f, 3.0f, 8.0f};
   float stickX = 0.0f;  // the stick's sideways part while pushed
 };
@@ -287,9 +297,10 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     const bool pressA = s.pressA > 0 && k == s.pressA;
     const bool back = s.backFrom >= 0 && k >= s.backFrom;
     const bool centred = s.stickOff >= 0 && k >= s.stickOff && k < s.stickOn;
+    const bool into = s.intoFrom >= 0 && k >= s.intoFrom;
     const bool rt = !(s.rtOff >= 0 && k >= s.rtOff);
-    const float stick = centred ? 0.0f : back ? -1.0f : std::sqrt(1.0f - s.stickX * s.stickX);
-    const float stickX = centred || back ? 0.0f : s.stickX;
+    const float stick = centred ? 0.0f : back ? -1.0f : into ? 1.0f : std::sqrt(1.0f - s.stickX * s.stickX);
+    const float stickX = centred || back || into ? 0.0f : s.stickX;
     h.wallTime = r.startFrame >= 0 ? float(k) * dt : 0.0f;
     input.frame(RawPad{uint16_t(pressA ? 0x1000 : 0), 0, uint8_t(rt ? 255 : 0), int16_t(stickX * 32767.0f),
                        int16_t(stick * 32767.0f), 0, 0},
@@ -319,7 +330,8 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), kCamera, &tm, &input, &ih, &lh};
     bool moving = false;
     const bool wasJumping = wr.jumping(), wasIdle = wr.idle(), wasAnimTo = wr.animToWallRun(), wasLeap = wr.leaping(),
-               wasCorner = wr.cornerHook(), wasTopMount = wr.topMount(), wasAnimEntry = wr.animEntry();
+               wasCorner = wr.cornerHook(), wasTopMount = wr.topMount(), wasAnimEntry = wr.animEntry(),
+               wasSling = wr.cornerSling();
     if (!wr.active()) {
       if (r.exitFrame < 0 && wr.request(0x100, nullptr, 0, 0.0f, f, h)) {
         wr.enter(f, h);
@@ -356,6 +368,11 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
       r.cornerFrame = i, r.cornerClip = anim.heroGraph().Current(0)->cls->hash();
     if (wasCorner && !wr.cornerHook()) r.cornerReentered = wr.active(), r.cornerFacing = fwd;
     r.cornerFrames += wr.cornerHook();
+    if (wr.cornerSling() && !wasSling && r.slingFrame < 0)
+      r.slingFrame = i, r.slingClip = anim.heroGraph().Current(0)->cls->hash(), r.slingEntry = pos,
+      r.slingSpeed = std::sqrt(vel.x * vel.x + vel.z * vel.z);
+    if (wasSling && !wr.cornerSling()) r.slingReentered = wr.active(), r.slingExit = pos, r.slingFacing = fwd;
+    r.slingFrames += wr.cornerSling();
     if (wr.topMount() && !wasTopMount && r.topMountFrame < 0)
       r.topMountFrame = i, r.topMountClip = anim.heroGraph().Current(0)->cls->hash();
     if (wasTopMount && !wr.topMount()) r.topMountExit = pos;
@@ -509,7 +526,7 @@ int main(int argc, char** argv) {
   BoxWorld boxes;
   boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, {{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
   if (argc != 7) {
-    std::fprintf(stderr, "usage: wallrun_host wallrun.tswr6 buttons.tbc box.tslp overhang.tslp low.tslp "
+    std::fprintf(stderr, "usage: wallrun_host wallrun.tswr7 buttons.tbc box.tslp overhang.tslp low.tslp "
                          "(tests/wallrun/gen_box_ledge.py) graph_dir\n");
     return 2;
   }
@@ -771,5 +788,36 @@ int main(int argc, char** argv) {
   k.eq_u32(ae.topY > 40.0f, 1, "the resumed wall run goes up the setback face", 0);
   k.eq_u32(sb.overLedges + sb.falls, 0, "no jump over the ledge or fall (anim entry)", 0);
   k.eq_u32(sb.locks, 0, "ability lock released (anim entry)", 0);
+
+  BoxWorld sling;
+  sling.boxes = {{{-8.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, boxes.boxes[1]};
+  HostWallRun cwr(argv[1], sling, ledges, anim);
+  Host so;
+  so.releaseBlend = 1.0f;
+  const Run sr = fly(cwr, anim, input, inputNow, so, {.intoFrom = 17, .vel = {-4.0f, 0.0f, 14.0f}, .stickX = 1.0f},
+                     ledges, lh);
+  const msm2::wallrun::WallRunCornerData& cd = loadWallRunTuning(argv[1])->cornerSling;
+  const float slingHs = std::fmax(sr.slingSpeed + std::fmin(std::fmax(sr.slingSpeed - cd.out_boost_cap, 0.0f), cd.out_boost),
+                                  cd.out_floor);
+  std::printf("corner sling: started frame %d, CornerSling frames %d..%d (class %08x) from (%.2f, %.2f, %.2f) at %.2f m/s, "
+              "back in the wall run %d, left at (%.2f, %.2f, %.2f) facing (%.2f, %.2f, %.2f), jumps %d (type %u, anim "
+              "%08x, dir %.2f %.2f %.2f, hspeed %.2f), falls %d, locks %d\n",
+              sr.startFrame, sr.slingFrame, sr.slingFrame + sr.slingFrames - 1, sr.slingClip, sr.slingEntry.x,
+              sr.slingEntry.y, sr.slingEntry.z, sr.slingSpeed, int(sr.slingReentered), sr.slingExit.x, sr.slingExit.y,
+              sr.slingExit.z, sr.slingFacing.x, sr.slingFacing.y, sr.slingFacing.z, so.jumps,
+              uint32_t(so.jumpData.type), so.jumpData.anim, so.jumpData.dir.x, so.jumpData.dir.y, so.jumpData.dir.z,
+              so.jumpData.hspeed, so.falls, so.locks);
+  k.eq_u32(sr.cornerFrame < 0 && sr.slingFrame > sr.startFrame + 15 && sr.slingEntry.x < -8.0f, 1,
+           "losing the face past its side edge after 0.5 s, the stick into it, enters HeroStateWallRunCornerSling", 0);
+  k.eq_u32(sr.slingClip, 0xc492023, "CornerSling plays WallRun_JumpOff_Corner", 0);
+  k.eq_u32(sr.slingEntry.x - sr.slingExit.x > 4.0f && sr.slingExit.z - sr.slingEntry.z > 4.0f, 1,
+           "the sling carries the hero on along the run and around the corner", 0);
+  k.eq_u32(sr.slingFacing.z > 0.99f, 1, "the hero faces the sling direction at the end", 0);
+  k.eq_u32(so.jumps == 1 && so.jumpData.type == 0x14 && so.jumpData.anim == 0x33c1afdd && !sr.slingReentered, 1,
+           "the clip's end with no wall jumps (HeroStateJump type 0x14)", 0);
+  k.eq_u32(so.jumpData.dir.z > 0.99f && std::fabs(so.jumpData.hspeed - slingHs) < 1e-4f, 1,
+           "the jump goes the sling's way at the CornerSlingData speed", 0);
+  k.eq_u32(so.falls, 0, "no fall (corner sling)", 0);
+  k.eq_u32(so.locks, 0, "ability lock released (corner sling)", 0);
   return k.report();
 }

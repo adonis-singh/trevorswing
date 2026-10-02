@@ -80,8 +80,11 @@ struct WallRunCornerHookData {  // 0x58 bytes, ctor 0x1415c90 on 0x119e0f0
 };
 #pragma pack(pop)
 
-// HeroWallRunConfig (0x107dd60([cache+0x80])) CornerSlingData (WallRunCornerData +0x138).
-struct WallRunCornerJump {
+// HeroWallRunConfig (0x107dd60([cache+0x80])) CornerSlingData, the reflected WallRunCornerData at +0x138 from its +8.
+struct WallRunCornerData {
+  float out_boost;  // +0x140 OutBoost
+  float out_boost_cap;  // +0x144 OutBoostCap
+  float out_floor;  // +0x148 OutFloor
   float time_to_peak;  // +0x14c TimeToPeak
   float jump_height;  // +0x150 JumpHeight
 };
@@ -127,7 +130,7 @@ struct WallRunCornerHookCalls {
 struct WallRunCornerHookLocalCalls {
   virtual float TimeInState() = 0;  // State_TimeInState 0x3673d70(this)
   virtual bool TryWallRun() = 0;  // tm +0x5c8 (TransitionWallRun)(0, 0, 0, 0.0f)
-  virtual WallRunCornerJump CornerJump() = 0;
+  virtual WallRunCornerData CornerJump() = 0;
   virtual float HeroGravity() = 0;  // 0xf2fcf0(actor)
   virtual bool RequestJump(const state::FallData& d) = 0;  // HeroState_RequestTransition 0x119fac0(this, 0xb245e90, &d)
   virtual void BaseLocalExit() = 0;  // HeroStateBaseLocal_OnExit 0x119f330

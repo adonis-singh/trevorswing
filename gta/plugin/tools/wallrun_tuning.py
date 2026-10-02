@@ -4,10 +4,10 @@ harness/hook/specs/testset/wallrun.spec and the ToLedge clip in the game files. 
 the sessions in the order given. Run with data/venv.
 
   wallrun_tuning.py <out> <session> [<session> ...]
-      e.g. data/gta/tuning/wallrun.tswr6 dev/wallrun-dev6 dev/wallrun-dev5 dev/wallrun-dev7 dev/wallrun-toledge-6
-           testset/abilities_ground
+      e.g. data/gta/tuning/wallrun.tswr7 dev/wallrun-dev6 dev/wallrun-dev5 dev/wallrun-dev7 dev/wallrun-toledge-6
+           testset/abilities_ground dev/swing_walls
 
-File (little endian): "TSWR0005", HeroStateWallRunMoveLocal 0x478 and its OnEnter request 0x78 before the first
+File (little endian): "TSWR0007", HeroStateWallRunMoveLocal 0x478 and its OnEnter request 0x78 before the first
 OnEnter 0x14211e0, HeroStateWallRunMove 0x1f0 before the first receive 0x141fd10, MoverStandard 0x460 at the first Motion 0x1428000, wall run config 0x100 (0x107dd60), u32 n +
 n x (u8 sel0, u8 sel1, 2 pad, speed pair 0x107c6f0 0x90, speed pair 0x107ce90 0x90) by selector, u32 n + n x (u8
 sel, 3 pad, angle config 0x107d060 0x6c) by selector, u32 n + n x (u8 which, 3 pad, engage config from +0x30
@@ -17,12 +17,11 @@ HeroStateWallRunJumpLocal 0x218 and its OnEnter request 0x60 before the first On
 0x480 before the first OnEnter 0x1419aa0, the first wall run re-entry request 0x78 (0x1414610 -> 0x119fac0), then
 HeroStateWallRunToLedgeLocal 0x240 before the first OnEnter 0x14325b0, HeroStateWallRunToLedge 0x1d8 before
 the first OnEnter 0x1431470, the request type id u32 .data 0xb25f73c (the first ToLedge request 0x3676d30), the
-HeroWallRunConfig CornerSlingData TimeToPeak and JumpHeight (f32 +0x14c, +0x150; the recordings dump only the first
-0x100 bytes, so from the asset configs/hero/hero_wallrunconfig.config as assets/dump_configs.py extracted it), and the
+HeroWallRunConfig CornerSlingData OutBoost, OutBoostCap, OutFloor, TimeToPeak, JumpHeight (f32 +0x140..+0x150, the
+config hook's 'corner' dump from +8; the asset leaves OutBoost at its default), and the
 ToLedge clip's bone 0xbc899af4 ('sync', a root joint) for 0x28da300: u32 frame count n, f32 fps, n x 3 f32 translation
 (clip space; its rotation is the identity and its scale 1 in every frame, which this tool checks).
 """
-import json
 import struct
 import sys
 from pathlib import Path
@@ -43,12 +42,6 @@ HOOKS = {"wr_onenter", "wr_motion", "wr_cfg_dd60", "wr_cfg_c6f0", "wr_cfg_ce90",
 # The one clip node of class Wall_Run_Up_ToOverhang 0xd26af11c (anim/animset_nodes.py --parse, both heroes).
 TOLEDGE_CLIP = r"characters\hero\hero_spiderman\animations\wall_run_up_tooverhang_spiderman.animclip"
 SYNC = 0xbc899af4
-WALLRUN_CONFIG = ROOT / "data/msm2/configs/configs/hero/hero_wallrunconfig.config.json"
-
-
-def corner_jump():
-    c = json.loads(WALLRUN_CONFIG.read_text())["Content"]["CornerSlingData"]["value"]
-    return struct.pack("<II", int(c["TimeToPeak"]["bits"], 16), int(c["JumpHeight"]["bits"], 16))
 
 
 def sync_track():
@@ -94,6 +87,7 @@ def main():
                 take("mover", "pre mover", 0x460)
             elif name == "wr_cfg_dd60" and phase == 1:
                 take("run", "post ret", 0x100)
+                take("corner", "post corner", 0x20)
             elif name == "wr_cfg_c6f0":
                 if phase == 0:
                     sel = (r["rdx"] & 0xff, r["r8"] & 0xff)
@@ -136,11 +130,11 @@ def main():
             elif name == "wrj_p_enter" and phase == 0:
                 take("jproc", "pre this", 0x480)
     need = ["drv", "req", "remote", "mover", "run", "jump", "assist", "period", "tid", "jdrv", "jreq", "jproc", "rreq",
-            "tldrv", "tlproc", "tltid"]
+            "tldrv", "tlproc", "tltid", "corner"]
     missing = [k for k in need if k not in found]
     if missing or not speed or not angle:
         raise SystemExit(f"not in the sessions: {missing} speed {len(speed)} angle {len(angle)}")
-    b = bytearray(b"TSWR0006")
+    b = bytearray(b"TSWR0007")
     for k in ["drv", "req", "remote", "mover", "run"]:
         b += found[k]
     b += struct.pack("<I", len(speed))
@@ -159,7 +153,7 @@ def main():
         b += found[k]
     for k in ["tldrv", "tlproc", "tltid"]:
         b += found[k]
-    b += corner_jump()
+    b += found["corner"][8:0x1c]
     b += sync_track()
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(bytes(b))

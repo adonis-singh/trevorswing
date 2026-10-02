@@ -15,6 +15,7 @@
 #include "wallrun_animentry.h"
 #include "wallrun_animto.h"
 #include "wallrun_cornerhook.h"
+#include "wallrun_cornersling.h"
 #include "wallrun_leap.h"
 #include "wallrun_topmount.h"
 
@@ -69,7 +70,7 @@ std::unique_ptr<WallRunTuning> loadWallRunTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSWR0006", 8) != 0) throw std::runtime_error("bad wall run tuning magic " + path);
+    if (std::memcmp(magic, "TSWR0007", 8) != 0) throw std::runtime_error("bad wall run tuning magic " + path);
     auto t = std::make_unique<WallRunTuning>();
     take(&t->drv, sizeof t->drv);
     take(&t->req, sizeof t->req);
@@ -104,7 +105,7 @@ std::unique_ptr<WallRunTuning> loadWallRunTuning(const std::string& path) {
     take(&t->toLedgeDrv, sizeof t->toLedgeDrv);
     take(&t->toLedgeProc, sizeof t->toLedgeProc);
     take(&t->toLedgeTypeId, 4);
-    take(&t->cornerJump, sizeof t->cornerJump);
+    take(&t->cornerSling, sizeof t->cornerSling);
     t->sync.resize(u32());
     take(&t->syncFps, 4);
     take(t->sync.data(), t->sync.size() * sizeof(Vec3));
@@ -127,7 +128,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
                                  wr::WallRunJumpRemoteCalls,
                                  WallRunAnimToHost,
                                  WallRunLeapHost,
-                                 WallRunCornerHookHost,
+                                 WallRunCornerHost,
                                  WallRunTopMountHost {
     std::unique_ptr<WallRunTuning> t;
     SwingAnim& anim;
@@ -168,11 +169,12 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     HostWallRunAnimEntry animEntry;
     HostWallRunLeap leap;
     HostWallRunCornerHook cornerHook;
+    HostWallRunCornerSling cornerSling;
     HostWallRunTopMount topMount;
 
     Impl(const std::string& path, World& world, tslp::LedgeWorld& ledges, SwingAnim& a)
         : t(loadWallRunTuning(path)), anim(a), graph(a.heroGraph()), contour(ledges, t->mover.f70), animTo(a, *t),
-          animEntry(a, *t), leap(a, *t), cornerHook(a, *t), topMount(a, ledges) {
+          animEntry(a, *t), leap(a, *t), cornerHook(a, *t), cornerSling(a, *t), topMount(a, ledges) {
         pw.world = &world;
         pw.laneDir = [this](const Vec3& n, float a) { return wr::Lane(n, a, 0, *this); };
     }
@@ -316,7 +318,9 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         return wr::TransitionJump(j, velDir, normal, a, b, t->jumpTypeId, *this);
     }
     bool TryAnimToVaultable(const Vec3&, const Vec3&, const uint32_t&, const Vec3&) override { return false; }
-    bool TryCornerSling(const Vec3&, const Vec3&, Vec3&) override { return false; }
+    bool TryCornerSling(const Vec3& velDir, const Vec3& dir, Vec3& sling) override {
+        return cornerSling.request(velDir, dir, sling, (tm().f7c0 >> 25) & 1, tmGet<Vec3>(tm(), 0x760), *this);
+    }
     bool TryRun() override { return false; }
     bool TryIdle() override { return false; }
     bool Try7a0(const Vec3&) override { return false; }
@@ -448,7 +452,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     }
     bool LeapWallRun() override;
 
-    // WallRunCornerHookHost (Frame, Host, TimeInState and MoverMove are the hosts' above)
+    // WallRunCornerHost (Frame, Host, TimeInState and MoverMove are the hosts' above)
     bool CornerWallRun() override;
 
     // WallRunTopMountHost (Frame, Host, RayWorld and MoverMove are the hosts' above)
@@ -947,6 +951,7 @@ void HostWallRun::reset() {
     m.animEntry.reset();
     m.leap.reset();
     m.cornerHook.reset();
+    m.cornerSling.reset();
     m.topMount.reset();
     m.hunter.reset();
     m.probe.reset();
@@ -1134,6 +1139,18 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         wr::OnEnter(m.d, m.req, m);
         return false;
     }
+    if (m.cornerSling.active()) {
+        m.requested = false;
+        if (!m.cornerSling.check(m)) return false;
+        if (!m.requested) {
+            m.on = false;
+            return true;
+        }
+        m.enterTime = f.now;
+        m.syncProbe();
+        wr::OnEnter(m.d, m.req, m);
+        return false;
+    }
     m.jumpRequested = false;
     m.tl.requested = false;
     m.idl.requested = false;
@@ -1164,6 +1181,11 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
     if (m.cornerHook.requested()) {
         m.enterTime = f.now;
         m.cornerHook.enter(m);
+        return false;
+    }
+    if (m.cornerSling.requested()) {
+        m.enterTime = f.now;
+        m.cornerSling.enter(m);
         return false;
     }
     if (m.topMount.requested()) {
@@ -1199,6 +1221,8 @@ HostWallRun::Motion HostWallRun::motion(const WallRunFrame& f, WallRunHost& h) {
         m.leap.motion(m);
     else if (m.cornerHook.active())
         m.cornerHook.motion(m);
+    else if (m.cornerSling.active())
+        m.cornerSling.motion(m);
     else if (m.topMount.active())
         m.topMount.motion(m);
     else if (m.idle)
@@ -1238,6 +1262,10 @@ void HostWallRun::batch(const WallRunFrame& f, WallRunHost& h) {
         m.cornerHook.batch(m);
         return;
     }
+    if (m.cornerSling.active()) {
+        m.cornerSling.batch(m);
+        return;
+    }
     if (m.topMount.active()) {
         m.topMount.batch(m);
         return;
@@ -1271,7 +1299,12 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
     } else if (m.jumping) {
         b.up = wr::JumpProbeUp(m.jp);
         b.rawNormal = -m.jp.grav_dir;
-    } else if (m.toLedge || m.animEntry.active() || m.idle || m.animTo.active() || m.cornerHook.active() ||
+    } else if (m.animEntry.active()) {
+        // 0xf56fe0's WallRunAnimEntry component: its normal, up from the actor's forward, no offset.
+        m.f = &f;
+        b.rawNormal = m.animEntry.probeNormal(m);
+        b.up = msm2::wallprobe::state_up(row(f.hero, 2), b.rawNormal);
+    } else if (m.toLedge || m.idle || m.animTo.active() || m.cornerHook.active() || m.cornerSling.active() ||
                m.topMount.active()) {
         // Not among 0xf56fe0's basis components: up (0, 1, 0), no offset, the normal kept.
         b.up = {0.0f, 1.0f, 0.0f};
@@ -1313,6 +1346,7 @@ bool HostWallRun::idle() const { return m_->idle; }
 bool HostWallRun::animToWallRun() const { return m_->animTo.active(); }
 bool HostWallRun::leaping() const { return m_->leap.active(); }
 bool HostWallRun::cornerHook() const { return m_->cornerHook.active(); }
+bool HostWallRun::cornerSling() const { return m_->cornerSling.active(); }
 bool HostWallRun::topMount() const { return m_->topMount.active(); }
 const WallRunMove& HostWallRun::driver() const { return m_->d; }
 const wr::WallRunJumpLocal& HostWallRun::jumpDriver() const { return m_->jd; }

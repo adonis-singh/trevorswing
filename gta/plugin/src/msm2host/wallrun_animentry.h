@@ -40,6 +40,8 @@ public:
     void motion(WallRunAnimToHost& h);
     // The driver's batch 1, both frames batches and the camera event.
     void batch(WallRunAnimToHost& h);
+    // 0xf56fe0's read: vf20, then the processor's normal (+0x1bc).
+    Vec3 probeNormal(WallRunAnimToHost& h);
     bool active() const;
 
 private:

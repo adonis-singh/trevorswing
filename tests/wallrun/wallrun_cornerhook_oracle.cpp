@@ -186,9 +186,11 @@ struct LocalPort final : WallRunCornerHookLocalCalls {
     call(0, kWallRun), val(0, 0u), val(0, 0u), val(0, 0u), val(0, 0.0f);
     return c.r_wallrun;
   }
-  WallRunCornerJump CornerJump() override {
+  WallRunCornerData CornerJump() override {
     call(0, kConfig);
-    return {get<float>(c.wrcfg + 0x14c), get<float>(c.wrcfg + 0x150)};
+    WallRunCornerData j;
+    std::memcpy(&j, c.wrcfg + 0x140, sizeof j);
+    return j;
   }
   float HeroGravity() override {
     call(0, kGravity);
