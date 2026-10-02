@@ -280,8 +280,8 @@ Material LoadMaterial(const Archives& a, std::string_view path) {
 // Model: Look 0x06EB7EFC, u16 {first mesh, count} per LOD of look 0; meshes 0x78D9CBDE, 128 bytes each: +0 index
 // count, +4 vertex count, +0xc offset of the indices, +0x18 f32 position scale, +0x1c u16 material, +0x58 u32 offset
 // into the geometry blob 0xF4EA9E18, which holds the vertices (16 B), the extra per-vertex streams of skinned
-// meshes (4 B each at +0x44 and, with flags +0x14 bit 4, +0x48), the u16 indices, then skin weights (+0x4c) and
-// skin batches (+0x50);
+// meshes (4 B each at +0x44 and, with flags +0x14 bit 4, +0x48), the u16 indices, then the skin's per-vertex
+// joint/weight bytes (+0x4c) and its cluster words (+0x50), which end the blob (size +0x5c);
 // materials 0x3250BB80 {u64 path string, u64 name string} each.
 Model LoadModel(const Archives& a, std::string_view path) {
   std::vector<uint8_t> b = a.Extract(path);
@@ -297,8 +297,19 @@ Model LoadModel(const Archives& a, std::string_view path) {
     const uint8_t* me = meshes.data() + 128 * i;
     const uint32_t ni = Get<uint32_t>(me), nv = Get<uint32_t>(me + 4);
     const uint8_t* v = geo + Get<uint32_t>(me + 0x58);
-    ModelMesh mesh{Get<float>(me + 0x18), Get<uint16_t>(me + 0x1c), {v, v + 16 * size_t(nv)}, std::vector<uint16_t>(ni)};
+    ModelMesh mesh{Get<float>(me + 0x18), Get<uint16_t>(me + 0x1c), Get<uint32_t>(me + 0x14), {v, v + 16 * size_t(nv)},
+                   std::vector<uint16_t>(ni), {}, 0};
     std::memcpy(mesh.idx.data(), v + Get<uint32_t>(me + 0xc), 2 * size_t(ni));
+    if (mesh.flags & 1) {
+      const uint32_t weights = Get<uint32_t>(me + 0x4c), clusters = Get<uint32_t>(me + 0x50);
+      mesh.skinClusters = (nv + 31) / 32;
+      if (clusters + 4 * mesh.skinClusters != Get<uint32_t>(me + 0x5c)) Fail("skin clusters do not end the mesh in", path);
+      mesh.skin.resize(mesh.skinClusters + (clusters - weights) / 4);
+      std::memcpy(mesh.skin.data(), v + clusters, 4 * size_t(mesh.skinClusters));
+      std::memcpy(mesh.skin.data() + mesh.skinClusters, v + weights, clusters - weights);
+      for (uint32_t c = 0; c < mesh.skinClusters; ++c)
+        if (mesh.skin[c] & 1u << 20) Fail("16-bit skin joints (not ported) in", path);
+    }
     if (mesh.material >= nmat) Fail("mesh material out of range in", path);
     m.meshes.push_back(std::move(mesh));
   }

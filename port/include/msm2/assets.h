@@ -72,12 +72,16 @@ struct Material {
 Material LoadMaterial(const Archives& a, std::string_view path);
 
 // A .model's LOD 0 meshes. Vertices are 16 bytes in the spline tube's format (webmesh_tube.h) with position =
-// i16 * positionScale; idx is a triangle list.
+// i16 * positionScale; idx is a triangle list. A skinned mesh (flags bit 0) has skin = its cluster words (one per 32
+// vertices), then the per-vertex joint/weight bytes, as engine/shaders/msm2_skin.comp reads them.
 struct ModelMesh {
   float positionScale;
   uint32_t material;
+  uint32_t flags;
   std::vector<uint8_t> verts;
   std::vector<uint16_t> idx;
+  std::vector<uint32_t> skin;
+  uint32_t skinClusters;
 };
 struct Model {
   std::vector<std::string> materials;

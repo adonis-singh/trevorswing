@@ -1,0 +1,149 @@
+#version 460
+// MSM2 vertex skinning, ported from Spider-Man2.exe's skinning compute program (SM5 container #770 / DXIL #771:
+// g_SkinMatsView, g_MainVBSkinClusterView, g_ModelSkinning -> g_ModelStdVertexOutput). One workgroup per skinning
+// record; a record's vertices go in clusters of 32, one vertex per invocation. A vertex (16 B) is {i16 x, y; i16 z,
+// w; u32 normal/tangent; u32 uv}, positions quantized by the subset's scale; normal and tangent equal-area 10-bit codes
+// (normal bits 0-19, tangent x bits 20-29, tangent y w bits 0-9, z signs bits 30-31); w bits 10-14 and sign are kept.
+layout(local_size_x = 32) in;
+
+// Raw global buffer: input vertices (u32 index = vertex * 4) and u16 joint remap tables.
+layout(set = 1, binding = 97) uniform usamplerBuffer globalRaw;
+// Model subsets, 16 u32 each: [7] flags (bit 4: position offset), [8..10] position offset (i16 * 256), [15] scale.
+layout(set = 1, binding = 101) uniform usamplerBuffer subsets;
+// Skin matrices, 16 u32 each: rows 0-3 as vec3 at 0, 4, 8, 12; p' = x row0 + y row1 + z row2 + row3.
+layout(set = 0, binding = 0) uniform usamplerBuffer skinMats;
+// The model's skin data: one cluster word per 32 vertices {bits 0-19 offset (u32), bit 20 u16 joints, bits 21-24
+// influences - 1, bits 25-28 joint base / 256}, then per vertex the influences' {u8 joint delta, u8 weight / 256}
+// (one influence: the u8 joint alone). Joints are running sums from the base.
+layout(set = 0, binding = 1) uniform usamplerBuffer clusters;
+// Skinning records, 8 u32: input vertex, output vertex, first cluster (bits 0-29; bit 30 re-skin the output in
+// place, bit 31 with bit 30 clear: in place, positions only), skin data base, matrix base, joint remap (u16 index into
+// globalRaw, ~0 none), vertex count (bits 0-11) | input subset << 12, output subset.
+layout(set = 0, binding = 2) uniform usamplerBuffer records;
+layout(set = 2, binding = 0, rgba32ui) uniform uimageBuffer outVerts;
+
+const float kEps = 9.5367431640625e-07;
+
+uint word(uint i) { return texelFetch(clusters, int(i)).x; }
+uint byteAt(uint base, uint b) { return (word(base + (b >> 2u)) >> ((b & 3u) << 3u)) & 255u; }
+
+vec3 row(uint m, uint r) {
+  const uint i = m * 16u + r * 4u;
+  return uintBitsToFloat(uvec3(texelFetch(skinMats, int(i)).x, texelFetch(skinMats, int(i + 1u)).x, texelFetch(skinMats, int(i + 2u)).x));
+}
+
+uint matrixIndex(uint joint, uint remap, uint base) {
+  if (remap != 0xffffffffu) {
+    const uint h = joint + remap;
+    const uint w = texelFetch(globalRaw, int(h >> 1u)).x;
+    joint = (h & 1u) == 0u ? (w & 65535u) : (w >> 16u);
+  }
+  return joint + base;
+}
+
+// The vertex's blended matrix (rows r[0..3]).
+void blend(uint cw, uint dataBase, uint lane, uint remap, uint matBase, out vec3 r[4]) {
+  const uint n = ((cw >> 21u) & 15u) + 1u;
+  const uint at = (cw & 1048575u) + dataBase;
+  uint joint = (cw >> 17u) & 3840u;
+  if (n == 1u) {
+    const uint m = matrixIndex(byteAt(at, lane) | joint, remap, matBase);
+    for (uint k = 0u; k < 4u; ++k) r[k] = row(m, k);
+    return;
+  }
+  for (uint k = 0u; k < 4u; ++k) r[k] = vec3(0.0);
+  for (uint i = 0u; i < n; ++i) {
+    const uint b = lane * n * 2u + i * 2u;
+    joint += byteAt(at, b);
+    const float w = float(byteAt(at, b + 1u)) * 0.00390625;
+    const uint m = matrixIndex(joint, remap, matBase);
+    for (uint k = 0u; k < 4u; ++k) r[k] = row(m, k) * w + r[k];
+  }
+}
+
+ivec3 posOffset(uint subset) {
+  const uint i = subset * 16u + 8u;
+  return ivec3(int(texelFetch(subsets, int(i)).x << 16u) >> 8, int(texelFetch(subsets, int(i + 1u)).x << 16u) >> 8,
+               int(texelFetch(subsets, int(i + 2u)).x << 16u) >> 8);
+}
+
+vec3 position(uvec2 v, ivec3 offset, float scale) {
+  return vec3(float((int(v.x << 16u) >> 16) + offset.x), float((int(v.x) >> 16) + offset.y), float((int(v.y << 16u) >> 16) + offset.z)) * scale;
+}
+
+uint quantize(float p, float off) { return uint(int(min(max(roundEven(p) - off, -32768.0), 32767.0))); }
+
+uvec2 skinPosition(vec3 p, vec3 r[4], float invScale, vec3 off, uint keepHigh) {
+  const float x = invScale * ((((p.y * r[1].x) + r[3].x) + (p.x * r[0].x)) + (p.z * r[2].x));
+  const float y = invScale * ((((p.y * r[1].y) + r[3].y) + (p.x * r[0].y)) + (p.z * r[2].y));
+  const float z = invScale * ((((p.y * r[1].z) + r[3].z) + (p.x * r[0].z)) + (p.z * r[2].z));
+  return uvec2((quantize(y, off.y) << 16u) | (quantize(x, off.x) & 65535u), (quantize(z, off.z) & 65535u) | keepHigh);
+}
+
+vec3 decodeDir(float a, float b, bool positive) {
+  const vec2 f = vec2(float(a) * 0.00276483595371246337890625 - 1.41421353816986083984375,
+                      float(b) * 0.00276483595371246337890625 - 1.41421353816986083984375);
+  const float d = dot(f, f);
+  const float s = sqrt(1.0 - d * 0.25);
+  const float z = abs(1.0 - d * 0.5);
+  return vec3(f.x * s, f.y * s, positive ? z : -z);
+}
+
+uint code(float c, float invLen, float k) { return min(max(uint(roundEven(((c * invLen) * k + 0.5) * 1023.0)), 0u), 1023u); }
+
+// Skins the vertex's normal and tangent; returns {normal/tangent word, new w}.
+uvec2 skinFrame(uint nt, uint w16, vec3 r[4]) {
+  const float signs = float(nt >> 30u);
+  const float nPos = clamp(signs - 1.0, 0.0, 1.0);
+  const int w = int(w16 << 16u) >> 16;
+  const uint aw = uint(abs(w));
+  const vec3 n = decodeDir(float(nt & 1023u), float((nt >> 10u) & 1023u), nPos >= 0.5);
+  const vec3 t = decodeDir(float((nt >> 20u) & 1023u), float(int(aw & 1023u)), signs - nPos * 2.0 >= 0.5);
+  const float d0 = r[0].x + kEps, d1 = r[1].y + kEps, d2 = r[2].z + kEps;
+  const vec3 sn = vec3(((n.y * r[1].x) + (n.z * r[2].x)) + (n.x * d0), ((n.z * r[2].y) + (n.x * r[0].y)) + (n.y * d1),
+                       ((n.y * r[1].z) + (n.x * r[0].z)) + (n.z * d2));
+  const vec3 st = vec3(((t.z * r[2].x) + (t.y * r[1].x)) + (t.x * d0), ((t.z * r[2].y) + (t.x * r[0].y)) + (t.y * d1),
+                       ((t.x * r[0].z) + (t.y * r[1].z)) + (t.z * d2));
+  const float nl = inversesqrt(dot(sn, sn)), tl = inversesqrt(dot(st, st));
+  const float nz = sn.z * nl, tz = tl * st.z;
+  const float nk = inversesqrt(abs(nz) * 4.0 + 4.0), tk = inversesqrt(abs(tz) * 4.0 + 4.0);
+  const uint ty = (aw & 31744u) | uint(min(max(roundEven(((tl * st.y) * tk + 0.5) * 1023.0), 0.0), 1023.0));
+  const uint s = min(max(uint(roundEven(((tz < 0.0 ? 0.0 : 0.3333333432674407958984375) + (nz < 0.0 ? 0.0 : 0.666666686534881591796875)) * 3.0)), 0u), 3u);
+  return uvec2(code(sn.x, nl, nk) | (code(sn.y, nl, nk) << 10u) | (code(st.x, tl, tk) << 20u) | (s << 30u), w >= 0 ? ty : -ty);
+}
+
+void main() {
+  uint rec[8];
+  for (uint i = 0u; i < 8u; ++i) rec[i] = texelFetch(records, int(gl_WorkGroupID.x * 8u + i)).x;
+  const uint first = rec[2] & 1073741823u, count = rec[6] & 4095u, nclusters = (count + 31u) >> 5u;
+  const uint outSubset = rec[7];
+  const float scale = uintBitsToFloat(texelFetch(subsets, int(outSubset * 16u + 15u)).x);
+  ivec3 inOffset = ivec3(0);
+  vec3 outOffset = vec3(0.0);
+  if ((texelFetch(subsets, int(outSubset * 16u + 7u)).x & 16u) != 0u) {
+    inOffset = posOffset(rec[6] >> 12u);
+    outOffset = vec3(posOffset(outSubset));
+  }
+  if (nclusters == 0u) return;
+  const bool inPlace = rec[2] >= 1073741824u, positionsOnly = (rec[2] & 1073741824u) == 0u;
+  for (uint c = 0u; c < nclusters; ++c) {
+    const uint v = gl_LocalInvocationID.x + 32u * c;
+    if (v >= count) continue;
+    vec3 r[4];
+    blend(word(first + c), rec[3], gl_LocalInvocationID.x, rec[5], rec[4], r);
+    uvec4 src;
+    if (inPlace) {
+      src = imageLoad(outVerts, int(v + rec[1]));
+    } else {
+      const uint i = (v + rec[0]) * 4u;
+      src = uvec4(texelFetch(globalRaw, int(i)).x, texelFetch(globalRaw, int(i + 1u)).x, texelFetch(globalRaw, int(i + 2u)).x, texelFetch(globalRaw, int(i + 3u)).x);
+    }
+    const vec3 p = position(src.xy, inOffset, scale);
+    if (inPlace && positionsOnly) {
+      imageStore(outVerts, int(v + rec[1]), uvec4(skinPosition(p, r, 1.0 / scale, outOffset, src.y & 4294901760u), src.zw));
+    } else {
+      const uvec2 f = skinFrame(src.z, src.y >> 16u, r);
+      imageStore(outVerts, int(v + rec[1]), uvec4(skinPosition(p, r, 1.0 / scale, outOffset, f.y << 16u), f.x, src.w));
+    }
+  }
+}
