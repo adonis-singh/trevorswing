@@ -497,8 +497,8 @@ int main(int argc, char** argv) {
     // callers are not ported: the GTA pass does not host their frames, from the call to the end of the TargetSettle
     // run (mod_tsettle on consecutive frames) that follows it, and the write drops the host's slot. 0x105fce0 puts the
     // override on the main camera cm+0x1a8 only while it is the active camera, else on cm+0x1ac (slots cm+0x238): a
-    // wall-run aim made in a combat frame is the combat camera's, and the GTA pass does not host the frames from it
-    // to SwingCam's release of it (m.h_120 changes).
+    // wall-run aim made in a combat frame is the combat camera's, and the GTA pass does not host the frames while
+    // SwingCam holds it (m.h_120); the host, without a combat camera, makes its own on the main camera.
     // Frames with a combat camera (a CombatCameraMover runs mover_step): the GTA host has none, the GTA pass does
     // not host them.
     std::set<uint64_t> combat_frames;
@@ -526,18 +526,6 @@ int main(int argc, char** argv) {
           while (settle_frames.count(e + 1)) e++;
           ovr_off.push_back({c.frame, e});
         }
-      for (auto& c : ovr_ctx) {
-        if (!combat_frames.count(c.frame) || !wallrun_aim(c)) continue;
-        uint64_t e = c.frame, h = 0;
-        for (auto& u : upd) {
-          if (u.frame < c.frame) continue;
-          const uint32_t now = ctrl_of(u, true).swingcam.h_120;
-          if (!h) h = now;
-          else if (now != h) break;
-          e = u.frame;
-        }
-        ovr_off.push_back({c.frame, e});
-      }
     }
     auto in_ovr_off = [&](uint64_t f) {
       for (auto& [a, b] : ovr_off)
@@ -648,6 +636,7 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> trk(0x800), glide(0x838);
     SwingDriver drv{};
     bool hosted = false, last_swing = false;
+    std::set<uint32_t> combat_aims;  // SwingCam's recorded aim handles (m.h_120) taken in combat frames
     // Hosted controller updates in the wall-run states (macro 4) and in camera mode 2 (wall crawl).
     uint64_t n_hosted = 0, n_off = 0, n_wall = 0, n_crawl = 0;
     Where d_ctrl, d_mv, d_coll, d_fol;  // GTA pass: words the hosted calls get wrong
@@ -881,6 +870,7 @@ int main(int argc, char** argv) {
       if (hn == "fc_update") {
         w.calls.gta = gta && !combat_frames.count(c.frame);
         FollowController pre = ctrl_of(c, false);
+        const uint32_t aim_pre = pre.swingcam.h_120;
         if (gta) keep_handles(pre, host.controller());
         sync(host.controller(), pre, w.w_ctrl);
         FollowController want = ctrl_of(c, true);
@@ -907,6 +897,9 @@ int main(int argc, char** argv) {
           if (i < idx) w.mvsel_call = k;
         if (inactive) w.mvsel_call = next_mvsel(idx);
         if (gta) {
+          const bool combat = combat_frames.count(c.frame);
+          if (combat && want.swingcam.h_120 && want.swingcam.h_120 != aim_pre) combat_aims.insert(want.swingcam.h_120);
+          const bool combat_aim = combat_aims.count(aim_pre) || combat_aims.count(want.swingcam.h_120);
           const uint32_t m = ci.g.sel.macro;
           // GtaCameraWorld has no module inputs for modes 6 / 7 and 0xf; the camera can hold such a mode into
           // hosted macro states (abilities_ground: mode 6 after a beam, macro 0x20).
@@ -915,7 +908,7 @@ int main(int argc, char** argv) {
           hosted = (m == 0 || m == 4 || m == 0x20 || m == 0x40 || m == 0x1000 || m == 0x2000 || m == 0x2020 ||
                     m == 0x4000 || m == 0x10000000) &&
                    !ci.g.swing.ws_flag && world_mode(host.controller().mode) && world_mode(want.mode) && !in_ovr_off(c.frame) &&
-                   !combat_frames.count(c.frame) && !other_target_frames.count(c.frame);
+                   !combat && !combat_aim && !other_target_frames.count(c.frame);
           (hosted ? n_hosted : n_off)++;
           n_wall += hosted && m == 4;
           n_crawl += hosted && want.mode == 2;
