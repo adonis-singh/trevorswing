@@ -365,6 +365,7 @@ struct HostSprintMount::Impl {
     }
 
     void batches(float dt) {
+        h->animAdvance();
         b.hits.clear();
         b.out = {{0.0f, 0.0f, 0.0f}, {f->hero.r[2].x, f->hero.r[2].y, f->hero.r[2].z}};
         st::SprintMountDriverUpdate(d, dt, drv);

@@ -334,6 +334,7 @@ public:
         dt_ = dt;
         now_ += dt;
         ++frame_;
+        animAdvanced_ = false;
         prevPos_ = pos_;
         pos_ = s.pos - kUp * kPedOrigin;
         drawnUp_ = kUp;
@@ -448,6 +449,7 @@ public:
         cq_.world = &world;
         now_ = s.airTime;
         frame_ = 0;
+        animAdvanced_ = true;  // a seeded enter() runs before the first frame
         pos_ = prevPos_ = s.pos - kUp * kPedOrigin;
         drawnUp_ = kUp;
         vel_ = s.vel;
@@ -518,6 +520,7 @@ public:
             dt_ = dt;
             now_ += dt;
             ++frame_;
+            animAdvanced_ = false;
             prevPos_ = pos_;
             pos_ = obs.pos - drawnUp_ * kPedOrigin;
             inputNow_ += dt;
@@ -532,7 +535,6 @@ public:
         kickStart_ = false;
         grounded_ = false;
         disp_ = {};
-        animAdvanced_ = false;
         zip_.frameStart(dt);
 
         cameraRemoveEffects();
@@ -2109,7 +2111,6 @@ private:
 
     void crawlFrame() {
         crawlNext_ = CrawlNext::None;
-        animAdvance();
         if (crawl_->frame(crawlFrameIn(), crawlHost_)) {
             crawlPose();
             return;
@@ -2246,6 +2247,8 @@ private:
         afterZip_ = false;
         air_.stateChanged(now_);
         mountNext_ = MountNext::None;
+        // STAND-IN: the host graph does not run on ground frames, so a sprint mount from the ground can find layer 0
+        // empty at its OnEnter; MSM2 advances after the OnEnters.
         animAdvance();
         if (sprintMountVault_) {
             zip_.stateChanged(ZipState::SprintMountToVault);
@@ -2258,7 +2261,6 @@ private:
 
     void sprintMountFrame() {
         HostScaledLedge::Motion m;
-        animAdvance();
         if (sprintMount_->frame(sprintMountFrameIn(), sprintMountHost_, sprintMountCam_, &m)) {
             ledgeMotion(m);
             return;
@@ -2562,13 +2564,11 @@ private:
         afterZip_ = false;
         air_.stateChanged(now_);
         pivot_ = std::make_unique<HostPivotDismount>(anim_);
-        animAdvance();
         pivotEntryMotion_ = pivot_->enter(pivotReq_, pivotFrameIn(), pivotHost_);
         pivotMotion(pivotEntryMotion_);
     }
 
     void pivotFrame() {
-        animAdvance();
         if (pivotEntry_) {
             pivotEntry_ = false;
             pivotMotion(pivotEntryMotion_);
@@ -2590,6 +2590,7 @@ private:
 
     struct PivotDismountHostImpl final : PivotDismountHost {
         Ported* o = nullptr;
+        void animAdvance() override { o->animAdvance(); }
         void cameraModes() override {
             msm2::camera::CameraTargetSource& src = o->camTarget_.state().src;
             src.mode = 1;
@@ -2618,6 +2619,7 @@ private:
 
     struct SprintMountHostImpl final : SprintMountHost {
         Ported* o = nullptr;
+        void animAdvance() override { o->animAdvance(); }
         // TM +0x68 0x1103080 with a = 0 declines while 0x1138320 holds: !(0.02 >= TM +0x7d4) and 0x144ec00, which is
         // true without a look component target (none in the host).
         bool idle(uint32_t) override {
@@ -2764,7 +2766,6 @@ private:
 
     void perchFrame() {
         beamNext_ = BeamNext::None;
-        animAdvance();
         if (beam_.frame(beamFrameIn(), beamHost_)) {
             perchPose();
             return;
@@ -2820,6 +2821,7 @@ private:
 
     struct BeamHostImpl final : BeamHost {
         Ported* o = nullptr;
+        void animAdvance() override { o->animAdvance(); }
         bool groundJump(uint8_t type, uint32_t flags, const Vec3* dir, const st::SwingJumpData* d,
                         float window) override {
             float gap;
@@ -2959,6 +2961,7 @@ private:
 
     struct CrawlHostImpl final : WallCrawlHost, st::WallAttachJumpEnv {
         Ported* o = nullptr;
+        void animAdvance() override { o->animAdvance(); }
         float heroGravity() override { return o->tun_->heroGravity; }
         void lock(bool on) override {
             if (on)
@@ -3602,7 +3605,6 @@ private:
         slingNext_ = SlingNext::None;
         const bool entry = slingEntry_;
         slingEntry_ = false;
-        animAdvance();
         if (sling_.frame(slingFrameIn(), entry, slingHost_)) {
             slingPose();
             return;
@@ -3638,6 +3640,7 @@ private:
 
     struct SlingHostImpl final : SlingshotHost {
         Ported* o = nullptr;
+        void animAdvance() override { o->animAdvance(); }
         bool swingJump(const Vec3& vel, const st::SwingJumpData& d) override {
             if (!st::TransitionSwingJump(o->tm(), vel, d, 0x12, 8, kUp, o->jumpEnv_)) return false;
             o->slingNext_ = SlingNext::Jump;
@@ -3963,7 +3966,7 @@ private:
     float stickMag_ = 0, groundAbove_ = 100.0f;
     bool grounded_ = false, steep_ = false, landReq_ = false;
     bool onGround_ = false;  // ground() runs this frame: GTA's locomotion holds the hero
-    bool animAdvanced_ = false;  // animAdvance ran this step
+    bool animAdvanced_ = false;  // animAdvance ran this frame (ground() or step() starts it)
     msm2::SwingAction action_{};
     int actions_ = 0;
     st::SwingJumpRequest jumpStore_{};

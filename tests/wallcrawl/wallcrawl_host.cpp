@@ -176,6 +176,14 @@ struct InputHost final : TmInputHost {
 };
 
 struct Host final : WallCrawlHost {
+  SwingAnim* anim = nullptr;
+  float dt = 0.0f;
+  bool advanced = false;  // the graph advanced this frame
+  void animAdvance() override {
+    if (advanced) return;
+    anim->frameStart(dt);
+    advanced = true;
+  }
   int locks = 0, jumps = 0, falls = 0, swingJumps = 0, grounds = 0, wallRuns = 0, reentries = 0, probeWalls = 0,
       wallInfos = 0;
   Vec3 jumpUp{}, jumpVel{};
@@ -289,6 +297,8 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
   mover.actor = hero;
   mover.place(pos);
   const float dt = 1.0f / 30.0f;
+  h.anim = &anim;
+  h.dt = dt;
   double now = 100.0;
   float a8c = 10.0f, af0 = 0.0f;
   Run r;
@@ -318,7 +328,8 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
     clk.now = now, clk.frameDt = dt, clk.inputDt = dt, clk.frameValue = float(i);
     ih.mode = wc.active() ? 0 : 2;
     input.update(tm, clk, ih);
-    anim.frameStart(dt);
+    h.advanced = false;
+    if (!wc.active()) h.animAdvance();  // the air frame's own advance
 
     msm2::wallprobe::HunterInput hin{};
     hin.actor = hero;

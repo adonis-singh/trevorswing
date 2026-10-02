@@ -3,7 +3,7 @@
 // GraphSwingAnim(data/anim/graph) after HeroStateSprintMount's clip Sprint_Mount_LR 0xfe51892e has played to its end
 // (the processor's clip rate is the part of the frame past the previous clip's end). The hero starts at the origin
 // facing the request's direction turned back by its pivot (pivot = turn / pi).
-// Frames at 30 Hz: enter() on the first, then graph frameStart and frame() until the state leaves or 6 s pass. The
+// Frames at 30 Hz: enter() on the first, then frame() (its graph advance through the host) until the state leaves or 6 s pass. The
 // hero moves by the motion's displacement and turns to its facing. The host's jumpDown takes the transition.
 // Checked: every run leaves through jumpDown before 6 s with the request's direction, distance, run and mount and
 // force set; the hero then faces within 10 deg of the request's direction; the camera modes and the free run enter
@@ -29,6 +29,8 @@ constexpr uint32_t kMountClass = 0xfe51892e;  // Sprint_Mount_LR, a one-shot
 constexpr float kDt = 1.0f / 30.0f;
 
 struct Host final : PivotDismountHost {
+    GraphSwingAnim* anim = nullptr;
+    void animAdvance() override { anim->frameStart(kDt); }
     int camera = 0, freeRun = 0, jumps = 0;
     st::JumpDownParams p{};
     void cameraModes() override { ++camera; }
@@ -91,6 +93,7 @@ int main(int argc, char** argv) {
             Vec3 pos{0, 0, 0};
             uint8_t mover[0x800] = {};
             Host h;
+            h.anim = &anim;
             PivotDismountFrame f{heroAt(pos, fwd), {0, 0, 0}, kDt, kDt, mover};
 
             HostPivotDismount pivot(anim);
@@ -102,7 +105,6 @@ int main(int argc, char** argv) {
                 if (m.facing.x != 0.0f || m.facing.z != 0.0f) fwd = m.facing;
                 f.hero = heroAt(pos, fwd);
                 if (frames * kDt > 6.0f) break;
-                anim.frameStart(kDt);
                 ++frames;
                 if (!pivot.frame(f, h, &m)) break;
                 if (!flagsOn(mover)) fail("mover flags cleared while running", r.anim);

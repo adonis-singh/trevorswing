@@ -1659,6 +1659,7 @@ struct HostWallCrawl::Impl : Core {
     // Driver batch A, the message into the shared state, shared batch A, moverPhase(), driver batch B, shared batch
     // B, hunter phase 3.
     void batches() {
+        h->animAdvance();
         switch (st) {
             case State::Enter:
                 wc::LocalFrame(enterD, enterS, enterW);

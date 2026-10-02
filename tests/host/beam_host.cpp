@@ -117,6 +117,8 @@ struct SideGround final : msm2host::World {
 };
 
 struct Host final : msm2host::BeamHost {
+  msm2host::GraphSwingAnim* anim = nullptr;
+  float dt = 0.0f;
   bool takeJump = false;
   int jumps = 0, falls = 0, runs = 0, skips = 0;
   st::BeamRunRequest runReq{};
@@ -150,6 +152,7 @@ struct Host final : msm2host::BeamHost {
   }
   // No mover here: the hero takes the facing at once.
   msm2::Mat3 turn(const Mat4&, const Vec3& facing, bool) override { return msm2::BasisFromDir(facing, {0.0f, 1.0f, 0.0f}); }
+  void animAdvance() override { anim->frameStart(dt); }
 };
 
 // The camera looks along cam; nothing else of the hero is asked for.
@@ -226,6 +229,8 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
       beam.reset();
       lg::InitHunter(*hunter, {}, {});  // lists 0 and 1 are not read
       Host h;
+      h.anim = &anim;
+      h.dt = dt;
       Pad pad;
       pad.cam = msm2::BasisFromDir(along, {0.0f, 1.0f, 0.0f});
       msm2host::HostTmInput input(buttons);
@@ -259,7 +264,7 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
       bool crouchLoop = false;
       float walk = 0.0f;
       msm2host::HostBeam::State last = msm2host::HostBeam::State::None;
-      const int frames = kind == Kind::Crouch ? 260 : 200;
+      const int frames = kind == Kind::Crouch ? 260 : kind == Kind::Move ? 230 : 200;
       for (int f = 0; f < frames; f++, now += dt) {
         inputNow += dt;
         const uint16_t a = kind == Kind::Jump && (f == 2 || f == 3) ? 0x1000 : 0;
@@ -267,7 +272,6 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
         tm.stick = push ? along : kind == Kind::Move ? Vec3{0.0f, 0.0f, 0.0f} : tm.stick;
         tm.f7d4 = push ? 1.0f : kind == Kind::Move ? 0.0f : tm.f7d4;
         input.frame(msm2host::RawPad{a, 0, 0, 0, int16_t(push ? 32767 : 0), 0, 0}, inputNow, dt);
-        anim.frameStart(dt);
         tm.pos = pos(H);
         lg::HunterFrame(*hunter, pos(H), {H.r[2].x, H.r[2].y, H.r[2].z}, world, world);
         msm2host::BeamFrame bf{};

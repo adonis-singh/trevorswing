@@ -75,6 +75,7 @@ HostPivotDismount::Motion HostPivotDismount::enter(const st::PivotDismountReques
     ProcCalls proc{anim_.heroGraph(), f};
     st::PivotDismountProcOnEnter(proc_, r, proc);
     active_ = true;
+    h.animAdvance();
     return motion(f);
 }
 
@@ -95,6 +96,7 @@ bool HostPivotDismount::frame(const PivotDismountFrame& f, PivotDismountHost& h,
         exit(f);
         return false;
     }
+    h.animAdvance();
     *m = motion(f);
     return true;
 }

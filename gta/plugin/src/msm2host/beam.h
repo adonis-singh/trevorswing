@@ -113,6 +113,8 @@ public:
     // bit 0, the facing at once; else the spring with the mover's +0x5c8 rates turns toward `facing`. The perch states
     // never set the rates (0x3514e50 has no caller in them). Returns the hero's rotation after.
     virtual msm2::Mat3 turn(const Mat4& hero, const Vec3& facing, bool snap) = 0;
+    // 0x28d4560, the graph advance: after the state's CheckTransitions and OnEnter, before its batches.
+    virtual void animAdvance() = 0;
 };
 
 class HostBeam {

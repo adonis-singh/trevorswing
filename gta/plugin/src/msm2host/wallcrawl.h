@@ -132,6 +132,8 @@ public:
     virtual const msm2::WallRunConfig& wallRunConfig() = 0;
     // 0xf331d0(actor, &normal, &dir, null): the traversal tracker's wall.
     virtual void trackerWallInfo(const Vec3& normal, const Vec3& dir) = 0;
+    // 0x28d4560, the graph advance: after the state's CheckTransitions and OnEnter, before its batches.
+    virtual void animAdvance() = 0;
 };
 
 class HostWallCrawl {

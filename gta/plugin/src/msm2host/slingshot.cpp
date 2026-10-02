@@ -247,6 +247,7 @@ bool HostSlingshot::frame(const SlingshotFrame& f, bool entry, SlingshotHost& h)
         m.leave(true);
         return false;
     }
+    h.animAdvance();
     ab::SlingshotStep(m.d, m.cfg, f.dt, m.stepEnv);
     ab::SlingshotProcUpdate(m.p, f.dt, m.procEnv);
     return true;

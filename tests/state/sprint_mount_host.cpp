@@ -5,7 +5,7 @@
 // frame ("rest"). The request is HostMount's: TransitionLedgeGrab's
 // mount (HostMount::mount(LedgeMountData)) on that ledge requests SprintMount; the same request as a vault (sprint
 // clips 0xb687045a / 0x1f511a29, variant 0x22, animVars from the tuning snapshot) enters ToVault. Frames at 30 Hz:
-// enter() on the first, then graph frameStart and frame() until the state leaves or 6 s pass. The test's host takes
+// enter() on the first, then frame() (its graph advance through the host) until the state leaves or 6 s pass. The test's host takes
 // every exit but Idle with the stick held. The hero moves by the step and turns to the facing. Collision: the ground
 // 0.02 m below the hero's start and the roof at the ledge height past the edge (rays and sweeps hit where they cross
 // either plane).
@@ -158,6 +158,9 @@ struct Camera final : msm2host::SprintMountCamera {
 // Takes every exit but Idle while the stick is held: TM +0x68 0x1103080 called with a = 0 fails when 0x1138320
 // (TM +0x7d4 stick magnitude above 0.02 and 0x144ec00) holds.
 struct Exits final : msm2host::SprintMountHost {
+  msm2host::SwingAnim* anim = nullptr;
+  float dt = 0.0f;
+  void animAdvance() override { anim->frameStart(dt); }
   std::string taken;
   bool stick = false;
   bool idle(uint32_t) override {
@@ -333,6 +336,8 @@ int main(int argc, char** argv) {
             cam.start = {hero.x + e.side.x * 3.0f, hero.y + 1.5f, hero.z + e.side.z * 3.0f};
             cam.ledge = e.point;
             Exits out;
+            out.anim = &anim;
+            out.dt = dt;
             out.stick = stick;
             out.mount = &mount;
             alignas(16) uint8_t mover[0x800] = {};
@@ -392,7 +397,6 @@ int main(int argc, char** argv) {
                 frame++;
                 input.frame(after, now, dt);
                 mountFrame();
-                anim.frameStart(dt);
                 fill();
                 if (!host.frame(f, out, cam, &m)) break;
               }

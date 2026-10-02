@@ -98,6 +98,8 @@ public:
     virtual bool webZip(uint32_t flags) = 0;
     // TM +0x6d8 TransitionBeamIdle 0x112e540(ledge entity, t, anim, 0x10, 0) on the mounted ledge.
     virtual bool beamIdle(uint64_t ledge, float t, uint32_t anim) = 0;
+    // 0x28d4560, the graph advance: after the state's CheckTransitions and OnEnter, before its batches.
+    virtual void animAdvance() = 0;
 };
 
 class HostSprintMount {

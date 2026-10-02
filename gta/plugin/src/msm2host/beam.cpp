@@ -980,6 +980,7 @@ struct HostBeam::Impl {
     // nothing), 0xf32d30 on the tracker, the hand probe 0x1218a00 (not hosted).
     void baseUpdate() { msm2::tracker::SetLedge(*f->tracker, ref, f->now); }
     void batches() {
+        h->animAdvance();
         if (state == State::PerchEnter) {
             st::PerchEnterUpdate(pp, f->dt, perchEnv);
             st::PerchEnterLocalBatch(pl, localEnv);

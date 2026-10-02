@@ -286,3 +286,15 @@
   tse_game vs head 0475cafb on rt140, jump_zips, swing_jump_chain, high_swings, corners_turns: state runs identical;
   last host frame before the hand-back vs the GTA frame: jump_zips -0.179 -> 0.000 m (vz -34), corners_turns -0.096
   -> 0.000 (vz -28); answer_diff 4-16 changed lines per config (counts +-1, perch target y up to 5 cm).
+- Graph advance in the combined states (perch/beam, slingshot, crawl, sprint mount, pivot). Ported advanced the graph
+  0x28d4560 before these states' CheckTransitions and OnEnter, so clip-time checks saw the frame's advanced phase. Each
+  host interface now has animAdvance(), called by the state after its checks and enters, before its batches/step/
+  motion (HostBeam::batches, HostSlingshot::frame, HostWallCrawl::batches, HostSprintMount::batches,
+  HostPivotDismount enter/frame). Ported's animAdvanced_ is now per frame: ground() or a non-entry step() starts it,
+  and reset() marks it done so a seeded enter() does not advance (the old per-step reset let a ground entry advance
+  twice, or skip with a stale flag). STAND-IN left: sprint mount enter still advances before its OnEnter, since
+  ground frames do not run the host graph and a first sprint mount from the ground would find layer 0 empty.
+  beam_host: the Move window is 230 frames (path 1585's stop clip ends one frame later, BeamIdle at f200); vs head
+  drops 25 -> 26 and moves back 495 -> 494, other counts equal. pivot_host, sprint_mount_host, wallcrawl_host pass.
+  tse_game vs head 2e01cb30: rt140_perch and charge_jump frames.csv bit-identical, slingshot state runs identical
+  (max 3 mm after frame 354), answer_diff 4 count lines.

@@ -32,6 +32,8 @@ public:
     virtual void freeRunEnter() = 0;  // 0x10a3140([cache+0x240])
     // TM +0x320 TransitionJumpDownFromLedge 0x1113f00 (force set): true when it requested a state.
     virtual bool jumpDown(const msm2::state::JumpDownParams& p) = 0;
+    // 0x28d4560, the graph advance: after the state's CheckTransitions and OnEnter, before its motion.
+    virtual void animAdvance() = 0;
 };
 
 class HostPivotDismount {

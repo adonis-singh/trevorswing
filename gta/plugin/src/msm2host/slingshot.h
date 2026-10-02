@@ -56,6 +56,8 @@ public:
     virtual void zipLockout(float t) = 0;
     // HTM +0x68 TransitionIdle: back on the ground.
     virtual bool idle() = 0;
+    // 0x28d4560, the graph advance: after the state's CheckTransitions, before its step.
+    virtual void animAdvance() = 0;
 };
 
 class HostSlingshot {
