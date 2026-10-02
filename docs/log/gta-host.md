@@ -278,3 +278,27 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
 - zip-port's air_zip 109: the CSV position is the host placement (logTick after the set); in the zip the host's step falls short of its own vz * host_dt by 2-16 mm per frame.
 - feelcheck swing_body_backward (user 18:31): chest facing (neck - pelvis) x (right hip + shoulder - left) vs horizontal velocity on swing frames, > 90 deg fails; skipped under 2 m/s or with the chest > 60 deg from horizontal (air_todive at the swing start, demo34 7936: 3 frames at 164). Bone indices from anim/retarget's player_two names, checked on demo34 6950. demo34 street 75 frames (4651-4725, max 179), demo36 street 54, demo33 none.
 - H1: NVRM NO_MEMORY bursts ~30-40 s after GTA boots (16:24, 17:24) on both GPUs (GPU1 36 lines in 24 h), from system_mem.c; no Vulkan errors in the sessions, which pass. data/scratch/gta-host/h1/watch.sh logs /dev/nvidia1 holders (unit gta-host-h1, 90 min); none since 18:08.
+
+## 10-02 18:55 H1 closed
+- Boot-only session h1boot-20261002-184344 with MESA_VK_DEVICE_SELECT=10de:2b85, FORCE_DEFAULT_DEVICE=1 and
+  PROTON_USE_XALIA=0: xalia did not start, but explorer.exe and GTA still opened /dev/nvidia1, and 8 NVRM NO_MEMORY
+  lines came at 18:44:04. MSM2's boot at 18:46:48 gave 8 more. The burst comes with every Wine game boot. Reverted the
+  env, EFFICIENCY H1 marked closed. Monitor unit gta-host-h1 stopped.
+- demo37 queued: waits for TSAG0003 peter.tsag (anim-blend regen after swing-host's 0xC9305508 events).
+
+## 10-02 19:45 demo37/38, GTA host leads tse_game (launch-port 18:50 (2))
+- demo37 (84a46de0): gamescope's PipeWire stream froze 8 s in (after "pipewire: out of buffers"); the mkv alternates
+  two stale buffers for 83 s while the game ran on (final.png fine). Checks on the log alone are meaningless there.
+- demo38 (73652f8e): street PASS, launch PASS, air_zip FAIL root_step 67.1 at 6380 (zip air_sling cut to
+  webzip_jump_airpose, anim_time -1 on the cut frame: anim-blend's zip snap). Video fine.
+- sbs-175741 peter_swing_launch: GTA leads tse_game from the first swing row (0.05 m/s at 122, 1.5 m at 180).
+  Ruled out with tse_game runs from GTA's start (data/scratch/gta-host/lead): FloorPoint off (identical), mover
+  contact (0 on all swing frames), camera (0.00 deg to 144, then follows the hero), dt/stick/RT (equal per row),
+  InitAnim RNG (changes the class only), 1 cm start shift (4 cm at 200).
+- Plugin answers (data/gta/ctl/sbs_peter_swing_launch_answers.bin) vs tse_game --answers: the tracker differs
+  before the take. Single-take session sbslaunch-20261002-191804: at row -41 (standing, GTA control) +0x76f is
+  0x30 (air + exertion), exertion time +0x400 24.9 s, +0x730 55 (tse 35), +0x334 8.5 (tse 0). tse_game with GTA's
+  0x780-byte tracker copied in at frame 93 follows GTA to 1.6 cm through 212 (fresh tracker: 1.7 m).
+- Cause: macro() fell through to 0x20 (Jump/Fall) on ground() frames. The tracker's air mask 0x10001020 and its
+  sticky exertion mask 0x10183024 both take 0x20, so a standing ped stayed in exertion. MSM2's Run/Idle macro is 0
+  (dropoff-hunter.md, dev/dropoff-1). Fix: macro() is 0 on ground() frames.
