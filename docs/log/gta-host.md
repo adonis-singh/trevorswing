@@ -252,3 +252,11 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
 - demo_video runs each segment once unmarked first (8700191c): demo33 air_zip frames > 30 ms 86 -> 3. demo33-20261002-162342: all 4 segments pass every check.
 - Camera check per frame, as the user's rule says (a4257293): MSM2 runs ~38 fps, GTA 60, so per-second rates scored a one-frame collision pull-in 1.6x higher (demo33 6847: 3.9 -> 1.3 m, 153 m/s vs 95). MSM2's state changes include its own camera snaps (into JumpLand 2.5 m off a wingsuit, into WallRunMove 4.5 m), so per-state and per-pair maxima cannot see demo30's 1.3-2.0 m hand-back cuts. Hand-over/back: cut_excess = |camera position second difference| - |hero's| over three frames, on the change frame and the next, <= MSM2's p99 of it in the states either side (Fall 0.96, JumpLand 0.69, Swing 0.23). demo30's four hand-backs 1.29-2.04 fail; demo33, truck2 pass.
 - camlimits.py takes the test set dir (pinned); data/gta/cam_limits.json is 1002-1015; the 1002-1507 run is unit gta-host-camlimits.
+
+## 10-02 17:30 rt140_perch row 222 drift (lead's item 4)
+- Plugin CSV: interior, room (deda31cd); collided, hit_material, hit_nx/ny/nz (6d1b3d92, merging).
+- perch2-20261002-170843 (head 6fa39be8): the path changed; closest to the spike point 6.25 m, no drift spike, root step max 33 deg; entity interior 0 on every row.
+- driftprobe-20261002-171331: at (87.76,-746.14,57.41) LOS probes with flags -1 on a 0.5 m grid (+-2 m, down and both sides) hit nothing, host World overlap r 2 empty; screenshots data/scratch/gta-host/probe/spot{0,1}.png: open air beside the FIB facade. GET_INTERIOR_AT_COORDS = 112386.
+- pathint-20261002-171701: GET_INTERIOR_AT_COORDS on every row 150-300 of 164322 and perch2 is 112386 throughout (perch2 leaves it at 242): no box crossing at the spike row.
+- Not a hitch: dt 0.017 at the spike in all three runs. Normal hosted rows: drift = v(s-1) * dt(s) to 1 mm (p50 residual 2.6 mm over 19.5k rows).
+- Residual > 0.3 m elsewhere is mostly contact (wall crawl, landings, height < 3.5 m). Free-air ones: rt140_perch 222 (h 12.9, +1.23 z) and demo32 3732 (h 10, +0.61 z); in both GTA reports in_air 0 while 10+ m up, and demo32 3732 is the frame in_air flips 1 -> 0. Suspect a ped-only (mover) bound that LOS probes miss; the collided/material columns will say on the next spike.
