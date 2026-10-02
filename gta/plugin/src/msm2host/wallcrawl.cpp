@@ -1146,10 +1146,10 @@ struct ToWallRunW final : wc::ToWallRunCalls {
     uint32_t ResolveHandle(uint64_t ref) override { return uint32_t(ref); }
     bool WallTransform(uint32_t, Mat4*, Vec3*) override { return false; }
     void MoverWallAttach(uint32_t) override {}  // the wall has no transform to follow
-    void MoverFlagsSet() override {}  // STAND-IN: no MSM2 mover attach or flags on the host
+    void MoverFlagsSet() override { m.mv().flags2 |= 0xa0; }  // 0x119e1c0
     void ExitA8() override {}
     void MoverWallDetach() override {}
-    void MoverFlagsClear() override {}
+    void MoverFlagsClear() override { m.mv().flags2 &= ~0xa0u; }  // 0x119e210
     float TimeInState() override { return m.timeInState(); }
     bool CacheActionHeld(uint32_t hash) override { return m.f->input->analogAbove(hash, 0.0f); }
     // 0x144e060 with the wall run's arguments.
