@@ -29,7 +29,8 @@ the caller owns, so stack contents the code reads without writing them are the c
 --trace); every other instruction becomes liftUnreached(rva), which the host defines as fatal, and its calls are not
 followed. For trees too large to translate whole: the translation covers the recorded paths and stops elsewhere.
 Repeated, the union of the files.
---export RVA: the lifted function at RVA is also extern "C" lift_<rva>(LiftCpu&), for other translations' --extern.
+--export RVA: the function at RVA is lifted (a root of the tree like an entry) and is also extern "C"
+lift_<rva>(LiftCpu&), for other translations' --extern.
 --extern RVA: calls to RVA go to lift_<rva> of the translation that exports it (one copy of a function shared by
 several trees), which is not followed into. The exporter's --executed must include the importers' traces. An entry
 that is --extern gets only its C++ entry function, calling lift_<rva>.
@@ -1193,7 +1194,7 @@ def main():
         {"--call": prog.calls, "--icall": prog.icalls, "--global": prog.globals, "--site": prog.sites}[flag][int(a, 16)] = stmt
         k += 2
     entries = [(rva, name, sig)] + entries
-    for e, _, _ in entries:
+    for e in [e for e, _, _ in entries] + sorted(prog.exports):
         if e not in prog.externs:
             prog.need(e)
     bodies = prog.lift_all()
@@ -1201,9 +1202,6 @@ def main():
     print(f"// python3 engine/tools/lift.py {shlex.join(sys.argv[1:])}")
     if prog.follow:
         print(f"// {len(bodies)} functions: {' '.join(f'{f:x}' for f in bodies)}")
-    missing = prog.exports - set(bodies)
-    if missing:
-        raise SystemExit(f"--export of functions not in the translation: {' '.join(f'{f:x}' for f in sorted(missing))}")
     print(f"namespace f{rva:x} {{")
     print("using Cpu = LiftCpu;")
     for f in sorted(prog.externs):
