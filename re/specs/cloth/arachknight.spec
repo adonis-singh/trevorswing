@@ -18,6 +18,11 @@ hook cl_fill 2be2560
   pre  listb [[[rdx+0x80]+0xc0]+0x18] 0x200
   pre  remap [[rdx+0x80]+0x168] 0x185
   pre  inst [[rcx+0xd0]] 0x180
+# the instance's IgWindAction (record instance entry +8, 0x1b8 bytes: its wind sources, which the game writes each
+# frame) and its first hclSimClothInstance (instance +0x40 array)
+  pre  wind [[rcx+0xd0]+8] 0x1b8
+  post wind [[@rcx+0xd0]+8] 0x1b8
+  pre  siminst [[[[rcx+0xd0]]+0x40]] 0x300
   pre  set [[[[rcx+0xd0]]+0x30]] 0x38
   pre  xf [[[[[rcx+0xd0]]+0x30]]+0x18] 10560
   post xf [[[[[@rcx+0xd0]]+0x30]]+0x18] 10560
