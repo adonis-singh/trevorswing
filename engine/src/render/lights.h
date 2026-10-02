@@ -22,8 +22,18 @@ struct DeferredLight {
 };
 static_assert(sizeof(DeferredLight) == 256);
 
+// A light of the reflection cube (fn_3face0's 15-word record, read by deferred_cube cs_directional_cube): a capsule's
+// segment start, 1 / falloff^2, direction, falloff exponent, colour x intensity, capsule length, the spot cone's
+// scale and offset, and the pixel classes it lights (bit 1 interior, bit 2 exterior).
+struct CubeLight {
+    float pos[3], invFalloff2, dir[3], falloffExp, colour[3], extent, spotScale, spotOffset;
+    uint32_t mask;
+};
+static_assert(sizeof(CubeLight) == 60);
+
 struct LightList {
     std::vector<DeferredLight> lights;  // entity lights, then LOD lights
+    std::vector<CubeLight> cube;        // the reflection phase's list 0 (fn_3ef140), at most 128 (fn_310220)
     uint32_t entity = 0, lod[3] = {};   // lod: point, spot, capsule
     std::vector<CoronaRecord> coronas;  // entity light coronas (fn_400100), then LOD light coronas (fn_2c15c0)
     uint32_t entityCoronas = 0;

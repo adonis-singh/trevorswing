@@ -210,6 +210,7 @@ LightList SceneLights::build(const WorldView& world, std::span<const VisibleEnti
                              Vec3 eye, const Conditions& cond, const LightTc& tc, const Frustum& frustum, const Occlusion& occlusion,
                              const CoronaSettings& cs) const {
     std::vector<std::pair<float, DeferredLight>> list;
+    std::vector<std::pair<float, CubeLight>> cube;
     LightList out;
     float lodSmall = kLodDistScale * kLodSmallRange * lodRangeScale(eye);
     for (const VisibleEntity& v : entities) {
@@ -319,6 +320,28 @@ LightList SceneLights::build(const WorldView& world, std::span<const VisibleEnti
             }
             if (!(flags & LF::NoOcclusion) && !occlusion.light(type, pos, dir, radius, cosOuter, extent)) continue;
 
+            // fn_3ef140 @0x3ef603: the reflection phase's list 0 takes the lights within 100 m of the camera of
+            // entities it draws (the cube draws the main view's), fn_3face0 packs them (up to 768, not flags 0x12000)
+            if (!(flags & 0x12000) && dot(sub(pos, eye), sub(pos, eye)) < 10000.0f && cube.size() < 768) {
+                CubeLight cl{};
+                float len = type == kCapsule ? extent : 0.0f;
+                cl.pos[0] = pos.x - 0.5f * len * dir.x, cl.pos[1] = pos.y - 0.5f * len * dir.y, cl.pos[2] = pos.z - 0.5f * len * dir.z;
+                cl.invFalloff2 = radius > 0.0f ? 1.0f / (radius * radius) : 0.0f;
+                cl.dir[0] = dir.x, cl.dir[1] = dir.y, cl.dir[2] = dir.z;
+                cl.falloffExp = falloffExp;
+                cl.colour[0] = colour.x * intensity, cl.colour[1] = colour.y * intensity, cl.colour[2] = colour.z * intensity;
+                cl.extent = len;
+                cl.spotScale = 0.0f, cl.spotOffset = 1.0f;
+                if (type == kSpot && cosOuter > 0.01f) {
+                    cl.spotScale = 1.0f / std::max(cosInner - cosOuter, 1e-6f);
+                    cl.spotOffset = -cosOuter * cl.spotScale;
+                }
+                uint32_t m = (flags & 1) ? 1u : 3u;
+                if (flags & LF::Exterior) m &= ~1u;
+                cl.mask = ((flags >> 4) & 4) | m;
+                cube.push_back({radius, cl});
+            }
+
             // fn_3820e0 + fn_3dca50: deferredLightParams
             DeferredLight dl{};
             auto& p = dl.params;
@@ -353,6 +376,16 @@ LightList SceneLights::build(const WorldView& world, std::span<const VisibleEnti
     }
     out.lights.reserve(list.size());
     for (auto& [d, l] : list) out.lights.push_back(l);
+    // fn_310220: above 128 the list keeps the largest falloff / distance from the camera (fn_4add90 sorts descending)
+    if (cube.size() > 128) {
+        for (auto& [k, l] : cube) {
+            float d = std::sqrt(dot(sub({l.pos[0], l.pos[1], l.pos[2]}, eye), sub({l.pos[0], l.pos[1], l.pos[2]}, eye)));
+            k = d > 0.0f ? k / d : 3.4028235e38f;
+        }
+        std::stable_sort(cube.begin(), cube.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
+        cube.resize(128);
+    }
+    for (auto& [k, l] : cube) out.cube.push_back(l);
     out.entity = static_cast<uint32_t>(out.lights.size());
     lodLights(world, eye, cond, tc, frustum, occlusion, out);
     out.entityCoronas = static_cast<uint32_t>(out.coronas.size());

@@ -372,3 +372,17 @@ persp_fib_iaa_close): mae/ssim unchanged at 4 decimals, 0 better 0 worse; daytim
 15.9 -> 10.9 levels. Sheet: data/scratch/engine-render/corona_sheet.jpg (night overcast/rain, GTA left, engine right).
 Night fog colours checked live (lg_peek, fn_c06200 upload ret 0xc062b1, street 2300 EXTRASUNNY): globalFogColor/E/N/Moon equal
 the engine's to 5 decimals, so the street-level night haze is not the fog colours.
+
+## 10-02 18:20 reflection map: local lights in the cube
+
+fn_3ef140 adds each culled entity light (after the main frustum / occlusion tests at 0x3ef465..0x3ef50c, which drop
+it before any list) to the main list (fn_3fa7b0) and to three side lists by render phase: list 0 for the reflection
+phase (.data 0x2e9e7a8, constructed by fn_449fa0 with vtable .rdata 0x25eb380) when within 100 m (d^2 < 10000) of the
+camera, lists 1, 2 for phases 0x3d6ac78 / 0x3d723f8. fn_3face0 packs the 15-word record (skips flags 0x12000, up to
+768, importance = falloff at +0x21c0c); fn_310220 keeps the top 128 by falloff / distance (fn_4add90 sorts
+descending). fn_451450 dispatches deferred_cube (fn_3de9a0: list 0, face, normal offset [2].z = 0). The shader adds
+per light: closest point on the capsule segment, a = clamp(1 - d^2 / r^2), a / (a (1 - k) + k), cone
+clamp(L.-dir x scale + offset), N.L, luminance clamp 200; interior texels get none.
+Oracle 36 shots against the corona run: 3 better 0 worse (gta_raycast_car 2300 x3, mae -0.0002..-0.0003); changed
+pixels (> 4 levels) of raycast_car 2300 RAIN 3247 px, error vs GTA 11.7 -> 10.8; OVERCAST 1163 px, 12.7 -> 8.3.
+Sheet data/scratch/engine-render/cubelights_sheet.jpg (GTA | before | after | diff x8).

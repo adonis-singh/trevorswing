@@ -698,7 +698,7 @@ struct Renderer::Impl {
         VK(vkCreateSampler(ctx.dev, &csi, nullptr, &trilinearWrapClampSampler));  // sdiTrilinearWrapClamp
 
         const VkShaderStageFlags all = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
-        VkDescriptorSetLayoutBinding fb[17] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
+        VkDescriptorSetLayoutBinding fb[18] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
                                               {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
                                               {2, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},
                                               {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
@@ -714,9 +714,10 @@ struct Renderer::Impl {
                                               {13, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},         // trilinear clamp
                                               {14, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // fur materials
                                               {15, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},         // trilinear wrap u, clamp v
-                                              {16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr}};  // grass_fur_mask uv2
+                                              {16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},   // grass_fur_mask uv2
+                                              {17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr}};  // reflection cube lights
         VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        lci.bindingCount = 17;
+        lci.bindingCount = 18;
         lci.pBindings = fb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &frameLayout));
         // G-buffer 0-3, depth, HDR, shadow atlas, perlin map, bloom chain; SSDO linear depth, packed result and AO
@@ -741,7 +742,7 @@ struct Renderer::Impl {
         lci.pNext = nullptr;
 
         VkDescriptorPoolSize sizes[5] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 11},
+                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 12},
                                          {VK_DESCRIPTOR_TYPE_SAMPLER, 5},
                                          {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 19 + kBloomTargets},
                                          {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6}};
@@ -1611,12 +1612,18 @@ struct Renderer::Impl {
         vk::Buffer furBuf = ctx.buffer(std::max<size_t>(sizeof(FurData), furs.size() * sizeof(FurData)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         std::memcpy(furBuf.mapped, furs.data(), furs.size() * sizeof(FurData));
+        // the light count, then the records (deferred_cube's light buffer)
+        vk::Buffer cubeLightBuf = ctx.buffer(4 + std::max<size_t>(1, lightList.cube.size()) * sizeof(CubeLight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        const uint32_t cubeLights = static_cast<uint32_t>(lightList.cube.size());
+        std::memcpy(cubeLightBuf.mapped, &cubeLights, 4);
+        std::memcpy(static_cast<char*>(cubeLightBuf.mapped) + 4, lightList.cube.data(), lightList.cube.size() * sizeof(CubeLight));
         VkDescriptorBufferInfo dbi{drawBuf.buf, 0, VK_WHOLE_SIZE}, lbi{lightBuf.buf, 0, VK_WHOLE_SIZE}, sbi{spriteBuf.buf, 0, VK_WHOLE_SIZE},
             hbi{hatBuf.buf, 0, VK_WHOLE_SIZE}, cbi{coronaBuf.buf, 0, VK_WHOLE_SIZE}, tbi{terrainBuf.buf, 0, VK_WHOLE_SIZE},
-            fbi{furBuf.buf, 0, VK_WHOLE_SIZE};
-        VkWriteDescriptorSet wd[7]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+            fbi{furBuf.buf, 0, VK_WHOLE_SIZE}, clbi{cubeLightBuf.buf, 0, VK_WHOLE_SIZE};
+        VkWriteDescriptorSet wd[8]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
                                    {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
-                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
         wd[0].dstSet = frameSet, wd[0].dstBinding = 1, wd[0].descriptorCount = 1, wd[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[0].pBufferInfo = &dbi;
         wd[1].dstSet = frameSet, wd[1].dstBinding = 5, wd[1].descriptorCount = 1, wd[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[1].pBufferInfo = &lbi;
         wd[2].dstSet = frameSet, wd[2].dstBinding = 6, wd[2].descriptorCount = 1, wd[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[2].pBufferInfo = &sbi;
@@ -1624,7 +1631,8 @@ struct Renderer::Impl {
         wd[4].dstSet = frameSet, wd[4].dstBinding = 11, wd[4].descriptorCount = 1, wd[4].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[4].pBufferInfo = &cbi;
         wd[5].dstSet = frameSet, wd[5].dstBinding = 12, wd[5].descriptorCount = 1, wd[5].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[5].pBufferInfo = &tbi;
         wd[6].dstSet = frameSet, wd[6].dstBinding = 14, wd[6].descriptorCount = 1, wd[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[6].pBufferInfo = &fbi;
-        vkUpdateDescriptorSets(ctx.dev, 7, wd, 0, nullptr);
+        wd[7].dstSet = frameSet, wd[7].dstBinding = 17, wd[7].descriptorCount = 1, wd[7].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[7].pBufferInfo = &clbi;
+        vkUpdateDescriptorSets(ctx.dev, 8, wd, 0, nullptr);
 
         // targets
         const VkImageUsageFlags rt = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -2149,6 +2157,7 @@ struct Renderer::Impl {
         ctx.destroy(readback);
         ctx.destroy(drawBuf);
         ctx.destroy(lightBuf);
+        ctx.destroy(cubeLightBuf);
         ctx.destroy(spriteBuf);
         ctx.destroy(hatBuf);
         ctx.destroy(coronaBuf);
