@@ -40,6 +40,12 @@ struct HostWallRunAnimTo::Impl final : wr::WallRunAnimToTransitionCalls,
     wr::WallRunAnimToRequest req{};
     bool requested = false;
     bool on = false;
+    // The camera event (key [0xba5b4d0], a HeroCameraManager::Update callback each frame) registered by OnEnter.
+    bool cameraEvent = false;
+    // One camera curve at a time (the driver holds one handle); curveHandle is 0 with none, else its high byte is
+    // nonzero.
+    msm2::ledge::CurveObject curve;
+    uint32_t curveHandle = 0, curveSerial = 0;
     // Rays of the last frame (read by this one) and of this one, by handle.
     struct Line {
         bool hit;
@@ -199,9 +205,7 @@ struct HostWallRunAnimTo::Impl final : wr::WallRunAnimToTransitionCalls,
         f().cameraTarget->at(p, 0x18);
     }
     void CameraHold() override { cam().targetMode(1, 2); }
-    // STAND-IN: no camera curve registry (0x2cf5d60 / 0x2cf5f70), so the camera event vf27 0x142d640 that moves the
-    // camera along the curve is not registered.
-    void RegisterEvent() override {}
+    void RegisterEvent() override { cameraEvent = true; }
     void CameraBack(const Vec3& back) override {
         const uint16_t on = 1;
         std::memcpy(cam().managerBytes() + 0x13c, &back, sizeof back);
@@ -220,11 +224,30 @@ struct HostWallRunAnimTo::Impl final : wr::WallRunAnimToTransitionCalls,
     bool TryJump(const Vec3& velDir, const Vec3& normal, bool a, bool b) override {
         return h->TryJump(velDir, normal, a, b);
     }
-    bool CameraCurveLive(uint32_t) override { unreachable("camera curve"); }
-    uint32_t CameraCurveNew(const Vec3*, uint32_t) override { unreachable("camera curve"); }
-    const msm2::ledge::CurveXform* CameraCurve(uint32_t) override { unreachable("camera curve"); }
-    bool ClipLayer(uint32_t, float*, float*) override { unreachable("camera curve"); }
-    void CameraMove(const Vec3&) override { unreachable("camera curve"); }
+    bool CameraCurveLive(uint32_t c) override { return curveHandle && c == curveHandle; }
+    uint32_t CameraCurveNew(const Vec3* pts, uint32_t n) override {
+        msm2::ledge::InitFromPoints(curve, pts, int(n), 0.0f);
+        curveSerial = (curveSerial + 1) & 0xffffff;
+        curveHandle = 0x01000000u | curveSerial;
+        return curveHandle;
+    }
+    const msm2::ledge::CurveXform* CameraCurve(uint32_t c) override { return CameraCurveLive(c) ? &curve.x : nullptr; }
+    bool ClipLayer(uint32_t cls, float* length, float* phase) override {
+        const auto it = graph.data().classes.find(cls);
+        if (it == graph.data().classes.end()) return false;
+        const auto& list = graph.Layer(int(it->second.layer()));
+        for (auto i = list.rbegin(); i != list.rend(); ++i)
+            if ((*i)->cls->hash() == cls) {
+                *length = (*i)->duration;
+                *phase = (*i)->phase;
+                return true;
+            }
+        return false;
+    }
+    void CameraMove(const Vec3& pos) override {
+        f().cameraTarget->at(pos, 0);
+        cam().reset(*f().cameraWorld);
+    }
 };
 
 HostWallRunAnimTo::HostWallRunAnimTo(SwingAnim& anim, const WallRunTuning& tuning)
@@ -243,6 +266,8 @@ void HostWallRunAnimTo::reset() {
     std::memcpy(&m.p, &m.t.jumpProc, offsetof(wr::WallRunAnimTo, to_local) + sizeof(Mat4));
     m.requested = false;
     m.on = false;
+    m.cameraEvent = false;
+    m.curveHandle = 0;
     m.read.clear();
     m.issued.clear();
 }
@@ -278,6 +303,7 @@ bool HostWallRunAnimTo::check(const wr::WallRunReentryTm& tm, WallRunAnimToHost&
     wr::AnimToDriverOnExit(m);
     wr::AnimToOnExit(m.p, m);
     m.on = false;
+    m.cameraEvent = false;
     return true;
 }
 
@@ -294,6 +320,7 @@ void HostWallRunAnimTo::batch(WallRunAnimToHost& h) {
     m.h = &h;
     wr::AnimToRefresh(m.p, m);
     wr::AnimToDriverUpdate(m.d, m);
+    if (m.cameraEvent) wr::AnimToDriverCamera(m.d, m);
 }
 
 bool HostWallRunAnimTo::active() const { return m_->on; }

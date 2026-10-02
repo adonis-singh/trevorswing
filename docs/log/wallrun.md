@@ -463,3 +463,13 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   10 m, jump 279. Earlier the two differ (host 236-255 run and a jump; Peter 218 run then AnimToWallRun 224).
 - sbs_spot's tse_game abort 'ledge drop entry without a request' (swing_launch spot -507.5,-441.5) was the
   jump-down's SprintMount path, fixed by attach-port (8ac550de).
+
+## 10-02 AnimTo camera curve hosted
+- HostWallRunAnimTo runs the driver's camera event vf27 0x142d640 (AnimToDriverCamera) each frame after OnEnter
+  registered it (key [0xba5b4d0], a HeroCameraManager::Update callback): its curve is one CurveObject built by
+  InitFromPoints, the clip length and phase come from the hero graph's layer, CameraMove is the target move
+  (flags 0) then HostCamera::reset 0x105f0e0 on the camera world. WallRunFrame gains cameraWorld (Ported's
+  &camWorld_, swing-host OK 14:58).
+- wallrun_host places the camera on the hero at each run start (GtaCameraWorld::place, as Ported::placeCamera).
+  AnimTo case: the target moves on 16 of 18 frames (the first two at the curve start) from (0, 6, -5) to 0.10 m
+  off the hero at (0, 12.12, -2.00). 105 checks, 0 mismatches.

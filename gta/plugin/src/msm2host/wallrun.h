@@ -87,6 +87,7 @@ class LedgeWorld;
 namespace msm2host {
 
 class CameraTargetCalls;
+class CameraWorld;
 class HostCamera;
 class SwingAnim;
 
@@ -139,6 +140,7 @@ struct WallRunFrame {
     const msm2::ledge::Hunter* ledgeHunter;  // the hero's LedgePathHunter (HostPerch's), null: none
     HostCamera* heroCamera;   // [cache+0x108] HeroCameraManager
     CameraTargetCalls* cameraTarget;  // heroCamera's target
+    CameraWorld* cameraWorld;  // heroCamera's world (its reset 0x105f0e0)
 };
 
 // The host side the wall run calls back into: the traversal tracker, the ability lock and the jump out.

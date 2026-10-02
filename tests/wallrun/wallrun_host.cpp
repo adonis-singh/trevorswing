@@ -124,7 +124,9 @@ struct HeroCamera final : CameraTargetCalls {
   HostCamera cam;
   msm2::mover::MoverStandard mover{};
   Mat4 hero{};
-  explicit HeroCamera(const CameraTuning& t) : world(t, 0x140000000, hits), cam(GtaCameraWorld::start(t)) {}
+  const CameraTuning& tuning;
+  explicit HeroCamera(const CameraTuning& t)
+      : world(t, 0x140000000, hits), cam(GtaCameraWorld::start(t)), tuning(t) {}
   msm2::camera::HeroCameraTarget& state() override { return cam.targetState(); }
   void stateChange() override { cam.targetStateChange(mover); }
   void at(const Vec3& p, uint32_t flags) override {
@@ -134,6 +136,10 @@ struct HeroCamera final : CameraTargetCalls {
   Mat4 matrix() override { return cam.target().mat; }
   float height() override { return cam.controller().blend.v[1]; }
   Vec3 last() override { return cam.targetLastPos(); }
+  // A run's start: the hand-over from the camera `gta` (60 deg) onto the hero `actor`, as Ported::placeCamera.
+  void place(const Mat4& gta, const Mat4& actor, double now) {
+    cam = GtaCameraWorld::place(tuning, gta, 60.0f, actor, float(now));
+  }
 };
 HeroCamera* heroCamera = nullptr;
 
@@ -275,6 +281,11 @@ struct Run {
   int animToFrame = -1, animToFrames = 0;
   uint32_t animToClip = 0;
   bool animToReentered = false;
+  // The hero camera's target point (HeroCameraTarget_At src.a) in it: frames it moved, its distance to the hero on
+  // the last frame.
+  int animToCamMoved = 0;
+  float animToCamGap = 0;
+  Vec3 animToCam{};
   Vec3 animToExit{};
   // HeroStateWallRunLeap: first frame, frames in it, the hero's height at its start and end and the most it went
   // off the face, whether it re-entered the wall run, the probe's fan A point it took, its layer 0 classes in order.
@@ -335,6 +346,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
   const float dt = 1.0f / 30.0f;
   double now = 100.0;
   Run r;
+  heroCamera->place(ih.cam, heroMatrix(pos, fwd), now);
   for (int i = 0; i < 600; i++) {
     now += dt, inputNow += dt;
     anim.frameStart(dt);
@@ -374,7 +386,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
 
     heroCamera->hero = hero;
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), ih.cam, &tm, &input, &ih, &lh,
-                   &heroCamera->cam, heroCamera};
+                   &heroCamera->cam, heroCamera, &heroCamera->world};
     bool moving = false;
     const bool wasJumping = wr.jumping(), wasIdle = wr.idle(), wasAnimTo = wr.animToWallRun(), wasLeap = wr.leaping(),
                wasCorner = wr.cornerHook(), wasTopMount = wr.topMount(), wasAnimEntry = wr.animEntry(),
@@ -403,6 +415,13 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     }
     if (wasAnimTo && !wr.animToWallRun()) r.animToReentered = wr.active(), r.animToExit = pos;
     r.animToFrames += wr.animToWallRun();
+    if (wr.animToWallRun()) {
+      const Vec3 a = heroCamera->cam.targetState().src.a;
+      r.animToCamMoved += r.animToFrames > 1 && (a.x != r.animToCam.x || a.y != r.animToCam.y || a.z != r.animToCam.z);
+      r.animToCam = a;
+      r.animToCamGap = std::sqrt((a.x - pos.x) * (a.x - pos.x) + (a.y - pos.y) * (a.y - pos.y) +
+                                 (a.z - pos.z) * (a.z - pos.z));
+    }
     if (wr.leaping() && !wasLeap && r.leapFrame < 0)
       r.leapFrame = i, r.leapY0 = pos.y, r.leapTarget = wr.probe().state().fanA.point;
     if (wasLeap && !wr.leaping()) r.leapY1 = pos.y, r.leapReentered = wr.active();
@@ -501,6 +520,7 @@ RangedRun ranged(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& i
   const float dt = 1.0f / 30.0f;
   double now = 100.0;
   RangedRun r;
+  heroCamera->place(ih.cam, heroMatrix(pos, fwd), now);
   for (int i = 0; i < 300 && (r.exitFrame < 0 || i < r.exitFrame + 10); i++) {
     now += dt, inputNow += dt;
     anim.frameStart(dt);
@@ -528,7 +548,7 @@ RangedRun ranged(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& i
 
     heroCamera->hero = hero;
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), ih.cam, &tm, &input, &ih, &lh,
-                   &heroCamera->cam, heroCamera};
+                   &heroCamera->cam, heroCamera, &heroCamera->world};
     bool moving = false;
     if (i == 0) {
       r.requested = wr.requestLedge(e, 0.35f, 1.0f, false, f, h);
@@ -595,6 +615,7 @@ CrawlRun crawl(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, t
   const float dt = 1.0f / 30.0f;
   double now = 200.0;
   CrawlRun r;
+  heroCamera->place(ih.cam, heroMatrix(pos, {0, 0, 1}), now);
   int toWallRun = 0;
   for (int i = 0; i < 120; i++) {
     now += dt, inputNow += dt;
@@ -619,7 +640,8 @@ CrawlRun crawl(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, t
     wr.hunterFrame(hin, {});
     msm2::ledge::HunterFrame(lh, pos, {0, 1, 0}, lw, lw);
     heroCamera->hero = hero;
-    WallRunFrame f{now, dt, uint32_t(i), hero, vel, 8.0f, kCamera, &tm, &input, &ih, &lh, &heroCamera->cam, heroCamera};
+    WallRunFrame f{now, dt, uint32_t(i), hero, vel, 8.0f, kCamera, &tm, &input, &ih, &lh, &heroCamera->cam, heroCamera,
+                   &heroCamera->world};
 
     if (r.requestFrame < 0) {
       if (wr.requestFromCrawl({0, 0, 1}, corner, f, h, &r.q)) {
@@ -829,16 +851,18 @@ int main(int argc, char** argv) {
   const Run n = fly(swr, anim, input, inputNow, s, {}, ledges, lh);
   std::printf("anim to wall run: started frame %d, jump hunt ok on %d frames, AnimToWallRun frames %d..%d (clip "
               "%08x), back in the wall run %d at (%.2f, %.2f, %.2f), top y %.2f, exit frame %d, jumps %d, falls %d, "
-              "locks %d\n",
+              "locks %d; camera target moved on %d frames, %.2f m off the hero at the end\n",
               n.startFrame, n.huntOk, n.animToFrame, n.animToFrame + n.animToFrames - 1, n.animToClip,
               int(n.animToReentered), n.animToExit.x, n.animToExit.y, n.animToExit.z, n.topY, n.exitFrame, s.jumps,
-              s.falls, s.locks);
+              s.falls, s.locks, n.animToCamMoved, n.animToCamGap);
   k.eq_u32(n.animToFrame >= 0, 1, "the jump hunt under the storey enters HeroStateWallRunAnimToWallRun", 0);
   k.eq_u32(n.animToClip, 0x8f3b38a1, "within 2.66 m out: Wall_Run_Out_2m", 0);
   k.eq_u32(n.animToFrames >= 5 && n.animToReentered, 1, "AnimToWallRun ends back in the wall run", 0);
   k.eq_u32(n.animToExit.y > 12.0f && n.animToExit.z > -2.1f && n.animToExit.z < -1.5f, 1,
            "the wall run resumes on the storey's face", 0);
   k.eq_u32(n.topY > 20.0f, 1, "the resumed wall run goes up the storey", 0);
+  k.eq_u32(n.animToCamMoved >= n.animToFrames - 2 && n.animToCamGap < 0.25f, 1,
+           "AnimToWallRun's camera event moves the camera target along its curve onto the hero", 0);
   k.eq_u32(s.falls, 0, "no fall (anim to wall run)", 0);
   k.eq_u32(s.locks, 0, "ability lock released (anim to wall run)", 0);
 

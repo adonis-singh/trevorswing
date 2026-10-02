@@ -6,12 +6,12 @@
 //           -> motion() -> batch()
 //   state:  check() [driver CheckTransitions 0x1413030; true: back into the wall run (vf22 0x1414610) or the wall
 //           jump, both OnExits ran] -> motion() [batch 1 0x14129e0: the step toward the target, the rays ahead]
-//           -> batch() [batch 2 0x1412a70, driver batch B 0x14132c0: the frames]
+//           -> batch() [batch 2 0x1412a70, driver batch B 0x14132c0: the frames; then, once OnEnter registered it,
+//           the camera event vf27 0x142d640 that HeroCameraManager::Update runs each frame]
 // The clip, its events, times, root motion and the 'sync' bone are the hero graph's (SwingAnim). The host's walls
 // are not entities, so entity space is world space and the wall and target frames are the identity. Not MSM2 here
-// (each marked STAND-IN in wallrun_animto.cpp): the camera curve (no curve registry, so the camera event vf27
-// 0x142d640 is not registered), the hand IK and its grab and release events, and the MSM2 mover attach and flags.
-// MSM2 space; call inside GameMxcsr.
+// (each marked STAND-IN in wallrun_animto.cpp): the hand IK and its grab and release events, and the MSM2 mover
+// attach and flags. MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
 #include <memory>
@@ -66,7 +66,7 @@ public:
     bool check(const msm2::wallrun::WallRunReentryTm& tm, WallRunAnimToHost& h);
     // Batch 1: the processor's step (MoverMove), then its rays (World::ray, read on the next frame).
     void motion(WallRunAnimToHost& h);
-    // Batch 2 and batch B: the processor's and the driver's frames.
+    // Batch 2 and batch B: the processor's and the driver's frames, then the camera event.
     void batch(WallRunAnimToHost& h);
     bool active() const;
 
