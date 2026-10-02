@@ -26,7 +26,9 @@ played again turned by up to 15 deg (2.5 deg steps). Every played spot goes to d
 the spots no check rejects (engine_paths: tse_game's swing class at each attach, its wall where Peter's is and its
 distance from it, its perch target and launch bearing, its camera within CAM_DIST_M of MSM2's distance on the
 first host row, as many point launches as Peter's over the played rows
-(a second launch from the perch: launch-port 21:45, 486.5,-919.5); "abort" where tse_game stops on code not ported yet) are
+(a second launch from the perch: launch-port 21:45, 486.5,-919.5), with zips in the played rows Peter's hand per zip
+(td +0x83, which also counts the zips) and his landing height after them within ZIP_LAND_M (lead 22:01); "abort"
+where tse_game stops on code not ported yet) are
 printed by mean height error: the city picks the swing anchors and how far the
 swing pulls in, and those set its height, energy and release (rt140: 1034 J/kg at the release, sbs-20261002-053840;
 Peter 362; at 274.5,-49.5 turning 225 -> 222.5 deg moves the release from 298 to 314, Peter 312). A last line counts
@@ -36,7 +38,8 @@ unturned heading), path_err_m, path_err_max_m, height_err_m, anchor_err_m (one f
 (tse_game's state changes), launch (tse_game's first point_launch frame, with a perch check), perch (tse_game's
 perched feet: ledge_m from the nearest LedgePath, its kind, end_m along it from an end), launch_bearing_deg
 ([tse_game, MSM2]: launch_bearing on the launch frame; a difference is the hero's turn onto the target at the plant), launches
-([tse_game, MSM2] point launches over the played rows),
+([tse_game, MSM2] point launches over the played rows), zip_hands ([tse_game, MSM2] hand letters per zip), land_z
+([tse_game, MSM2] feet height from frame 0 on the first landed row after the last zip),
 wall_gap_m (tse_game's actor from the wall, median over its wall_run rows), cam_dist_m ([tse_game, MSM2] camera
 to pivot on the first host row), rejects.
 sbs_host.py probe still checks GTA's own collision on the chosen spots.
@@ -82,6 +85,9 @@ CAM_DIST_M = 0.5  # tse_game's camera from the pivot vs MSM2's on the first host
 # sbs-20261002-232717 charge_jump perch: GTA's collision held the camera at 3.5 m, Peter's 4.43)
 WALL_GAP_M = 1.0  # median actor-to-wall over the wall_run rows (wallrun_up 274.5,-49.5: 0.79, holding 0.5; swing-port
 # 18:43 wallrun_side off GTA's rotated boxes: 1.1-2.1)
+ZIP_LAND_M = 0.5  # tse_game's landing after the zips, height from Peter's (lead 22:01: jump_zips' street 1.6 m higher)
+LAND = {"HeroStateJumpLand", "HeroStateJumpLandIdle", "HeroStateRollLand"}
+ZIP_ENTER = 5  # msm2host/answers.h Kind::ZipEnter
 NO_DATA = -1e9
 TSE_GAME = sbs_host.HEAD_BUILD / "engine/tse_game"
 TSE_RAY = sbs_host.HEAD_BUILD / "engine/tse_ray"
@@ -338,7 +344,8 @@ def main() -> None:
         if not r["rejects"]:
             print(json.dumps(r), flush=True)
     print("rejected", {k: sum(k in r["rejects"] for r in found)
-                       for k in ("abort", "class", "camera", "wall", "wall_gap", "perch", "bearing", "relaunch")},
+                       for k in ("abort", "class", "camera", "wall", "wall_gap", "perch", "bearing", "relaunch", "zip",
+                                 "land")},
           f"of {len(found)}", flush=True)
 
 
@@ -360,6 +367,18 @@ def path_spot(paths: list[tuple[int, np.ndarray]], p: np.ndarray) -> tuple[float
     return best
 
 
+def host_zip_hands(answers: Path) -> str:
+    """tse_game's hand per web zip from its answers log (ZipEnter td +0x83: 0x1000 L, 0x2000 R, else -), as
+    sbs_host.zip_hands reads Peter's."""
+    b, i, hands = answers.read_bytes(), 0, ""
+    while i < len(b):
+        kind, _, n = struct.unpack_from("<III", b, i)
+        if kind == ZIP_ENTER:
+            hands += {0x1000: "L", 0x2000: "R"}.get(struct.unpack_from("<I", b, i + 12 + 0x83)[0] & 0x3000, "-")
+        i += 12 + n
+    return hands
+
+
 def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) -> list[dict]:
     """Each heightmap spot with tse_game's path from it, started as sbs_host.py run starts Trevor (feet on the spot,
     camera at the spot heading plus MSM2's camera offset, the takeoff seed): mean and max distance from the MSM2 path
@@ -372,10 +391,14 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     gets onto one within WALL_LAG rows of each row Peter does,
     "wall_gap" unless its actor's median distance from the wall (wall_gap) over its wall_run rows is within WALL_GAP_M, "perch" unless tse_game's feet perch (within PERCH_RUN rows past the window) within PERCH_LEDGE_M of a LedgePath of the kind
     Peter's target has, at least PATH_END_M from its ends, "bearing" unless tse_game launches with launch_bearing within
-    LAUNCH_BEARING_DEG of Peter's."""
+    LAUNCH_BEARING_DEG of Peter's, "zip" unless its zips attach with Peter's hands (its answers log), "land" unless it
+    lands (hands back to GTA) after its last zip within ZIP_LAND_M of the height Peter lands at (first JumpLand,
+    JumpLandIdle or RollLand row after his last zip)."""
     out = sbs_host.SCRATCH / "spots" / name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
+    run = out / "run"
+    run.mkdir()
     rows = sbs_host.pad_rows(cfg)
     pad = out / "script.pad"
     sbs_host.write_pad(rows[:cfg["window"][1] + (PERCH_RUN if launch is not None else 0)], sbs_host.msm2_dts(cfg), pad)
@@ -397,14 +420,19 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     hand = 0 if cfg.get("start_perch") else sbs_host.entry_row(cfg)
     m_cam = sbs_host.msm2_cam(cfg, hand + 1, "dist")
     m_launches = sum(ex[s]["state"] == "HeroStateZipToPointLaunch" != ex[s - 1]["state"] for s in played)
+    m_zips = [s for s in played if ex[s]["state"] == "HeroStateWebZip" != ex[s - 1]["state"]]
+    m_hands = sbs_host.zip_hands(cfg)[:len(m_zips)]
+    m_land = next((s for s in played if m_zips and s > m_zips[-1] and ex[s]["state"] in LAND), None)
+    m_land_z = None if m_land is None else round(float(
+        sbs_host.gta_point(ex[m_land + 1], "p")[2] - sbs_host.gta_point(ex[0], "p")[2]), 2)
     for c in spots:
-        sp, run = c["spot"], out / "run"
+        sp = c["spot"]
         cs = {**cfg, "spot": sp}
         ex, turn = sbs_host.gta_turn(cs)
         swing = next((s + 1 for s in range(*cfg["window"]) if ex[s]["state"] == "HeroStateSwing"), None)
         try:
             sbs_host.run_tse_game([str(TSE_GAME)], cs, pad, run, [sp["x"], sp["y"], sp["z"] + 1, sbs_host.start_facing(cs)],
-                                  (cam_pitch, sp["heading"] + cam_off), [])
+                                  (cam_pitch, sp["heading"] + cam_off), ["--answers", str(run / "answers.bin")])
         except subprocess.CalledProcessError as e:
             print(f"abort {sp}: tse_game exit {e.returncode} (its message is above)", flush=True)
             c |= {"height_err_m": math.inf, "rejects": ["abort"]}
@@ -451,6 +479,15 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
             c["launches"] = [sum(q[s]["state"] == "point_launch" != q[s - 1]["state"] for s in played if s in q), m_launches]
             if c["launches"][0] != m_launches:
                 rejects.append("relaunch")
+        if m_zips:
+            c["zip_hands"] = [host_zip_hands(run / "answers.bin"), m_hands]
+            if c["zip_hands"][0] != m_hands:
+                rejects.append("zip")
+            h_zip = max((s for s in q if q[s]["state"] == "zip"), default=None)
+            h_land = next((s for s in sorted(q) if h_zip is not None and s > h_zip and q[s]["host"] == "gta"), None)
+            c["land_z"] = [None if h_land is None else round(float(pos(h_land)[2] - pos(0)[2]), 2), m_land_z]
+            if h_land is None or m_land_z is None or abs(c["land_z"][0] - m_land_z) > ZIP_LAND_M:
+                rejects.append("land")
         c["rejects"] = rejects
     shutil.rmtree(out)
     return spots
