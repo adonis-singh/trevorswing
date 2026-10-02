@@ -33,6 +33,13 @@ hook cl_fill 2be2560
   post itx [[[[[@rcx+0xd0]]+0x30]]+0x28] 10560
 hook cl_step 454e660
   pre  regs
+# the cloth system's frame 0x2bdec70(system): the record pool and its map (+0x1ea80), the task context (+0x27228),
+# the world (+0x277d8), the bitsets (+0x277e0, +0x27808, +0x27830, +0x27858; 0x28 bytes each), the frame scratch
+# (+0x27880) and the enable byte (+0x27888)
+hook cl_frame 2bdec70
+  pre  regs
+  pre  pool rcx+0x1ea80 0x300
+  pre  sys  rcx+0x27200 0x700
 # the cloth record's setup 0x2bdc220, once per suit model instance: a take whose first cl_fill follows it starts at
 # the cloth's creation, so a replay from the cloth data's initial state can be exact
 hook cl_setup 2bdc220
