@@ -41,10 +41,11 @@
   landing; the render fails otherwise and writes `sbs_<cfg>_sheet.png` (9 frames). Every RESULT names the checks and
   says what the sheet shows (look at it).
 - Plugin faults: symbolize against the session's DLL copy with `x86_64-w64-mingw32-nm -C` (ImageBase + offset).
-- Next: rt140 (sbs-20261002-045202, plugin e4ca5a96) passes anim and fall lines; fails one root turn of 77 deg at
-  278 (clip switch shows the new clip's time-0 pose for a frame; swing-host/anim-blend). Speed gap posted to
-  swing-host: Trevor keeps 21.8 m/s at the attach (Peter 17.9), builds to 30, releases at 283 with RT held (Peter
-  312) and jumps 26 -> 48 m/s. The watcher (CFGS, default rt140) renders on the next plugin commit.
+- Spot ranking: `sbs_spot.py` plays its --top heightmap spots in tse_game (as `run` starts Trevor) and sorts by mean
+  distance from Peter's path; rope_m is the rope at Peter's first Swing frame (tse_game, MSM2). Probe the best in GTA.
+- Next: rt140 (sbs-20261002-073221) passes the checks and its energy is near Peter's; the host camera sits at the world
+  origin on jump/fall/release frames (camera-port's fix to CameraVf36, zip-port 07:31); the watcher rerenders on the
+  next gta/plugin/src commit. Then the release: Peter lets go at 312 with RT held, the host only at RT-up (322).
   swing_launch (050931): the host hands back to GTA at the landing 120 and Trevor lies on the roof where Peter
   SprintMounts (asked attach-port/swing-host). high_swings' recording does not swing at the RT (msm2-harness);
   high_swings/corners_turns/swing_jump_chain spots predate the clearance rule and their recordings changed: re-search
@@ -320,3 +321,15 @@
 - Energy v^2/2 + g*h (J/kg, over the pad dt), 053840 rt140: at the attach Peter drops 24 -> 17.9 m/s, Trevor keeps
   21.6; rows 141-177 Trevor +288 vs Peter +97; 177-285 both +115/+120 (the pump matches); swing_jump 289 Trevor +655
   (26 -> 42 m/s), Peter's release about 0. Posted to swing-host/swing-port.
+
+## 2026-10-02 07:45 — Spots ranked by tse_game (362f1cf5, 198714be; sbs-20261002-073221)
+
+- sbs_spot top 40 for rt140 through tse_game: the 05:28 spot (388.5,-7.5) is 18.5 m mean (66 max) off Peter's path,
+  rope 51.7 vs 47.7 at the attach. Best: 274.5,-49.5 4.0 m (rope 40.4); 398.5,-73.5 5.2 m (47.2); -111.5,-1019.5
+  5.6 m (47.8, 0 misses); -271.5,-915.5 6.3 m (48.3). probe-20261002-071026: all four clear GTA collision to the RT.
+- 073221 at -111.5,-1019.5: checks pass (anim 303/310, root 27.2 deg at 408). E (v^2/2 + g h, J/kg) at 141/177/250/312:
+  Peter 138/181/250/362, Trevor 80/119/187/302 (old spot 149/446/495/1034). Host 141-312 within about 60 J/kg of
+  Peter. Release: host swing_release 322 (RT up at 320); Peter SwingJump 312 with RT held, 8 m higher (h 24.6 vs 16.7).
+- Camera: cam_x/y/z near (-3.5, 0.3, 1.6) on jump/fall 94-140 and release 330+, sky in the sheet; same bug as
+  attach-port 07:23 / zip-port 07:24-07:31 (FallEnter 0x1061090 with CameraVf36's unit forward as the target).
+- Sessions 070100 (watcher, no reply to 'state') and 072230 ('started' timeout) failed at boot; deleted.
