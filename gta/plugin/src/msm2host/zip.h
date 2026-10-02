@@ -14,8 +14,8 @@
 // HostLedgeCrest runs HeroStateLedgeCrest (port/zip/ledge_crest.cpp), the vault a granted CrestHost::LedgeCrest
 // starts, until it hands over to HeroStateJump.
 // Not MSM2 here (each marked STAND-IN in zip.cpp): the camera side of the entry effects (HeroCameraManager; its
-// modes come in through ZipFrame), root motion (+0x1bd zips move without the clip's displacement). Paths the host cannot take throw: the force-return dodge (+0x2fd), zip points and the zip-point
-// list, swimming.
+// modes come in through ZipFrame). Paths the host cannot take throw: the force-return dodge (+0x2fd), zip points
+// and the zip-point list, swimming.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>

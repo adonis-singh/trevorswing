@@ -709,7 +709,7 @@ Vec3 HostZip::motion(const ZipFrame& f, World& w) {
     z::ProbeInputs in{f.hero, static_cast<float>(f.now - m.enter), f.contactSet, f.contactHeight};
     z::UpdateProbes(m.d, in, m);
     const z::GroundClamp g{f.groundActive, f.groundHeight, f.hero.r[3].y};
-    // STAND-IN: no root motion (+0x1bd zips move without the clip's displacement).
+    // No root displacement: nothing in MSM2 sets +0x1bd (docs/re/webzip.md 2.1).
     return z::Motion(m.p, f.dt, &g, Vec3{0, 0, 0}, f.hero);
 }
 
