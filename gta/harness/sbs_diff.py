@@ -14,7 +14,8 @@ the hand-over row on GTA's physics, Peter stands on his perch); energy is v^2/2 
 kPedOrigin (1 m) below the ped origin.
 
 Channels and tolerances (TOL):
-  state        host traversal state (MSM2 name through HOST_STATE) != MSM2 HeroState for more than RUN rows
+  state        host traversal state (MSM2 name through HOST_STATE) != MSM2 HeroState for more than RUN rows (from
+               MSM2's first state_enter: a perched opening has none before the takeoff)
   class        layer-0 class of the host's hero graph (graph_class) != MSM2's latest layer-0 request on the swing's
                graph (graph_trace.msm2_graph) for more than RUN rows; from MSM2's first swing request
   clip         clip set the host plays (anim_blend, else anim_clip) != MSM2's layer-0 class name, same rows
@@ -150,7 +151,7 @@ def report(gdir: Path, name: str) -> dict:
     ss = range(h, end)
     stepped = range(h + 1, end)  # the hand-over row's step starts where GTA's walk left Trevor
     rows = {
-        "state": [(s, g[s]["state"], m[s]["state"], g[s]["state"] != m[s]["state"]) for s in ss],
+        "state": [(s, g[s]["state"], m[s]["state"], g[s]["state"] != m[s]["state"]) for s in ss if m[s]["state"]],
         "class": [(s, f"{g[s]['class']:08x}", f"{m[s]['class']:08x}", g[s]["class"] != m[s]["class"]) for s in ss
                   if "class" in m[s]],
         "clip": [(s, g[s]["clip"], m[s]["clip"], g[s]["clip"] != m[s]["clip"]) for s in ss if "clip" in m[s]],
