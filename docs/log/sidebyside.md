@@ -66,10 +66,13 @@
   Trevor (sbs cam_dist 5.06 vs Peter 4.47 at 93 in 202927). 175741's 4.51 came from the lead pass (host enter/exit,
   then a second place), not from a match. fac9df1e: `cam_orbit D` holds GTA's orbit distance until the traversal
   takes over; place() calibrates D at the hand-over pitch to MSM2's `dist` at the hand-over row; run fails > 0.1 m.
-- State (21:20): rt140 HELD (lead 20:37); 202927 rt140 class/clip match from the attach to the release (305), fails
-  feelcheck swing_body_backward (gta-host) and cam_dist from 93. Launch at 486.5,-919.5: checks pass, attach 124 vs
-  123, class from 179, host relaunches at 227 (launch-port 21:11). Session rt140 + launch + zips with cam_orbit:
-  watch_orbit.log. Open: wallrun_up, wallrun_side, rt140_perch, crawl (perch-issue's crawl6).
+- 213245 (plugin 21:33, before gta-host's 0d3f67bf tp reset): rt140 took a 29 m rope and died on the InitAnim
+  count; tse_game on the same head kept Peter's anchor, so GTA-only. place() had a shadowed `dist` (d93b1e85).
+- State (22:50): READY 22:24 rt140 sbs-215521 (lead OK 22:26, watcher next). zips 215521: cam_dist from 112, lands
+  290 vs 333 (zip spot rule from zip-port pending). launch: relaunch reject (cf8eb9b2), 0 of 216 spots; its MSM2
+  reference was overwritten at 22:20 (launch-port 22:42), wait for the re-take. crawl 223305: states equal 101-469
+  (MSM2_GROUP), velocity/cam_dist from zip 1 (153), camera step 2.6 m at 442; perch-crawl6 lacks trk_update, so
+  answer_diff aborts. settled_yaw failed once on the crawl spot (relative heading 127), passed on the rerun.
 
 ## 2026-10-01 01:40 — Pipeline
 
