@@ -18,18 +18,23 @@ public:
     msm2::mover::MoverStandard* mover = nullptr;
     HostSurfaces* surfaces = nullptr;  // the +0x740 rider, its vehicles already updated for this frame
     msm2::mover::GroundProc proc{};
-    Mat4 actor{};  // hero transform this frame, rows X, Y, Z, position
+    Mat4 actor{};  // hero transform this frame, rows X, Y, Z, position; step() moves the position to the placement
 
     // One frame for the hero moving from the mover position to the actor position, with the states' queued move
     // `move` (+0x2bc, over dt): the rider step of vf25 0x350fb60 on last frame's ground (MoveSubmit 0x3515f60 ->
     // vf20 runs it after the states and before the mover job, dev/vf25-order-1), the move is queued (target =
-    // actor position, probes issued from it by vf13), then the mover job: collect, ground state, move end, publish,
-    // snapshot. The recorded ground point lies under the frame's own target (868 of 868 grounded falls_landings
-    // frames), so the probes are read in the frame they are issued in. The host's motion stands in for the move
-    // vf24 0x350f4c0: the mover ends at the actor position.
-    void step(const Vec3& move, float dt);
-    // Puts the mover at `pos` with its box (+0x190..+0x1a4, the actor's bounds: position + (0, 0.86, 0) ..
-    // (0, 1.3, 0) in falls_landings) moved along.
+    // actor position, probes issued from it by vf13), then the mover job: collect, ground state, placement (the
+    // actor's new position), move end, publish, snapshot. The recorded ground point lies under the frame's own
+    // target (868 of 868 grounded falls_landings frames), so the probes are read in the frame they are issued in.
+    // The mover ends at the placed actor position. The states' motion holds all of the move, so the queued
+    // position +0x11c (MSM2 adds the states' moves, vf22's gravity and vf27's rider motion to it) is the actor
+    // position less the ground offset and lift.
+    void step(const Vec3& move, float dt);  // queue(), then job()
+    void queue(const Vec3& move, float dt);
+    void job();
+    // Puts the mover at `pos` as the teleport 0x35130e0 does (position, queued position, target and eased target),
+    // with its box (+0x190..+0x1a4, the actor's bounds: position + (0, 0.86, 0) .. (0, 1.3, 0) in falls_landings)
+    // moved along.
     void place(const Vec3& pos);
 
     Mat4 ActorXform() override { return actor; }

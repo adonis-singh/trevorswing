@@ -156,7 +156,7 @@ struct Rng {
 #define KINDS(X)                                                                                                  \
   X(Xform) X(Mover) X(Flag) X(ReqFilter) X(ReqReset) X(ReqOwner) X(ReqActor) X(ReqFilter2) X(ReqDone) X(IssueSet) \
   X(ISweep) X(IRay) X(Sweep) X(Ray) X(Filter) X(Ready) X(Result) X(SetPos) X(SetNormal) X(SetFlags) X(PathEntity) \
-  X(PathRelease) X(Platform) X(PlatformFind) X(MaskReq) X(MaskDone) X(Post) X(MsgXform)
+  X(PathRelease) X(Platform) X(PlatformFind) X(MaskReq) X(MaskDone) X(Post) X(MsgXform) X(Place)
 #define ENUM(n) k##n,
 #define NAME(n) #n,
 enum { KINDS(ENUM) };
@@ -454,6 +454,11 @@ MSABI void o_msgxform(void* p, const Mat4* xf, uint64_t one) {
                           rd<uint64_t>(g_msg, 8), rd<uint64_t>(g_msg, 0x18)));
 }
 
+MSABI void o_place(void* e, const Vec3* p) {
+  if (e != g_body) std::abort();
+  g_olog.add(kPlace, W(*p));
+}
+
 void install() {
   struct P {
     uint64_t site;
@@ -496,6 +501,8 @@ void install() {
       {0x3510402, (void*)&o_msgxform},
       // publish 0x3513d10
       {0x3513d57, (void*)&o_actorpos}, {0x35140d6, (void*)&o_velcomp}, {0x35140e8, (void*)&o_vel},
+      // placement 0x3515440
+      {0x35157eb, (void*)&o_place},
   };
   for (const P& p : patches) patch_call(p.site, p.fn);
   g_vtbl[10] = (void*)RVA(0x3529830);
@@ -504,6 +511,7 @@ void install() {
   g_vtbl[16] = (void*)RVA(0x3528cf0);
   g_vtbl[17] = (void*)RVA(0x3528f10);
   g_mvtbl[18] = (void*)RVA(0x350ec00);
+  g_mvtbl[19] = (void*)RVA(0x350f070);
   void* table = g_table;
   std::memcpy(g_tableobj + 0x20, &table, 8);
   void* tableobj = g_tableobj;
@@ -761,6 +769,17 @@ void make_state(Rng& r) {
   g_mover[0x714] = uint8_t(r.next() % 2);
   g_mover[0x715] = uint8_t(r.next() % 2);
   g_mover[0x745] = flagByte(r);
+  wr(g_mover, 0x634, 0u);
+  wr(g_mover, 0x774, 0u);
+  // placement edges: target level with the ground point beside it, position within 1e-4 under the ground plane
+  if (r.chance(10)) {
+    wr(g_mover, 0x60c, Vec3{0, 1, 0});
+    wr(g_mover, 0x2ac, Vec3{gp.x + r.f(1.0f), gp.y, gp.z + r.f(1.0f)});
+  }
+  if (r.chance(10)) {
+    const float d = r.uni(0.0f, 2e-4f);
+    wr(g_mover, 0x110, Vec3{gp.x - up.x * d, gp.y - up.y * d, gp.z - up.z * d});
+  }
   // publish inputs
   for (size_t rec : {0x250u, 0x27cu})
     wr(g_mover, rec + 0x08, r.chance(70) ? Vec3{tgt.x + r.f(3.0f), tgt.y + r.f(3.0f), tgt.z + r.f(3.0f)} : r.v(50.0f));
@@ -886,7 +905,7 @@ int main(int argc, char** argv) {
   for (uint32_t& t : g_table) t = 0;
   Rng r(seed);
   for (uint32_t& t : g_table) t = uint32_t(r.next());
-  long modes[3] = {}, publishes = 0, snapped = 0, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, aims = 0, ends = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0;
+  long modes[3] = {}, publishes = 0, snapped = 0, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, aims = 0, ends = 0, places = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0;
   mover::GroundProc ps;
   mover::MoverStandard pm;
   FakeResult pres[10];
@@ -905,7 +924,7 @@ int main(int argc, char** argv) {
       PortWorld pw(g_a, &pm, pres, &pcomp, ps.req);
       g_olog.calls.clear();
       const int pick = int(r.next() % 100);
-      const bool collect = pick < 35, aim = pick >= 55 && pick < 58, end = pick >= 58 && pick < 60, mode = pick >= 60 && pick < 72,
+      const bool collect = pick < 35, aim = pick >= 55 && pick < 58, end = pick == 58, place = pick >= 59 && pick < 62, mode = pick >= 62 && pick < 72,
                  state = pick >= 72 && pick < 90, publish = pick >= 90;
       const bool as = r.chance(60);
       int omode = 0, pmode = 0;
@@ -929,6 +948,11 @@ int main(int argc, char** argv) {
         ((MSABI void (*)(void*))RVA(0x350f490))(g_mover);
         mover::EndMove(pm);
         ++ends;
+      } else if (place) {
+        wr(g_actor, 0, (void*)g_body);
+        ((MSABI void (*)(void*))RVA(0x3515440))(g_mover);
+        pw.log.add(kPlace, W(mover::Placement(pm)));
+        ++places;
       } else if (aim) {
         ((MSABI void (*)(void*))RVA(0x35296e0))(g_P);
         mover::GroundAim(ps, pw);
@@ -954,7 +978,7 @@ int main(int argc, char** argv) {
         continue;
       ++bad;
       std::fprintf(stderr, "case %ld step %d (%s, async %d): calls %zu/%zu, comp %08x/%08x, mode %d/%d\n", i, k,
-                   collect ? "collect" : aim ? "aim" : end ? "end move" : publish ? "publish" : state ? "state" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
+                   collect ? "collect" : aim ? "aim" : end ? "end move" : place ? "place" : publish ? "publish" : state ? "state" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
                    rd<uint32_t>(g_comp, 0x24c), pcomp, omode, pmode);
       dump_diff("proc", g_P, (const uint8_t*)&ps, sizeof ps);
       dump_diff("mover", g_mover, (const uint8_t*)&pm, sizeof pm);
@@ -966,8 +990,8 @@ int main(int argc, char** argv) {
   }
   std::printf("mover_oracle: %ld cases, %ld issues, %ld aims, %ld collects (%ld found ground, %ld sweep normals replaced, "
               "%ld move target snaps, %ld platform finds), modes %ld standing %ld unstandable %ld airborne, "
-              "%ld ground states (%ld rollbacks, %ld eased), %ld move ends, %ld publishes (%ld snapped), %ld mismatches\n",
+              "%ld ground states (%ld rollbacks, %ld eased), %ld move ends, %ld placements, %ld publishes (%ld snapped), %ld mismatches\n",
               n, issues, aims, collects, found, normals, snaps, paths, modes[0], modes[1], modes[2], states, rollbacks, eased,
-              ends, publishes, snapped, bad);
+              ends, places, publishes, snapped, bad);
   return bad ? 1 : 0;
 }

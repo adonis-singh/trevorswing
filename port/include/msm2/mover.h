@@ -165,7 +165,9 @@ struct MoverStandard {
   uint8_t pad5e8[0x18];
   Vec3 surfaceNormal;   // +0x600
   Vec3 refUp;           // +0x60c reference up
-  uint8_t pad618[0x88];
+  uint8_t pad618[0x1c];
+  uint32_t constraint;  // +0x634 handle of a component that adjusts the placed actor position (vf10), 0 for the hero
+  uint8_t pad638[0x68];
   Vec3 smoothTarget;    // +0x6a0 target with its height above the ground eased out
   Vec3 smoothPrev;      // +0x6ac
   Vec3 smoothDelta;     // +0x6b8
@@ -190,7 +192,9 @@ struct MoverStandard {
   float vyLimit;        // +0x718
   uint8_t pad71c[0x29];
   uint8_t f745;
-  uint8_t pad746[0x36];
+  uint8_t pad746[0x2e];
+  uint32_t follower;    // +0x774 handle of a component told the placed position (vf11), 0 for the hero
+  uint8_t pad778[4];
   // +0x77c: 0xc0 no rollback and no easing, 0x2000 vertical speed check, 0x20000 ease only down to the ground,
   // 0x40000 airborne ease onto the ground point, 0x80000 settle speed at least 10, 0x400000 no standing,
   // 0x4000000 no easing this frame (cleared), 0x10000000 ease up from below the ground.
@@ -282,6 +286,11 @@ void GroundCollect(GroundProc& p, MoverWorld& w);
 int MovementMode(MoverStandard& m, MoverWorld& w);
 // MoverStandard vf26 0x350ff60: mode, contact time, height above the ground and the eased target.
 void GroundState(MoverStandard& m, MoverWorld& w);
+// MoverStandard 0x3515440 (apply move, after vf26): the actor position of the frame. The smoothed target when
+// vf19 0x350f070 (not airborne, no +0x77c 0xc0); else the ground point when +0x77c bit 17 and the target is below it
+// along refUp, or bit 28 and the frame crossed it along up; else the target.
+Vec3 Placement(const MoverStandard& m);
+
 // MoverStandard vf23 0x350f490: vyLimit = 0 unless off the ground (contact time < 0) without +0x77c bits 0x30.
 void EndMove(MoverStandard& m);
 // 0x3513d10: the frame record the states, hunters and camera read.

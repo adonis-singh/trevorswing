@@ -1,6 +1,7 @@
 // MoverStandard frame functions (docs/re/mover.md).
 #include "msm2/mover.h"
 
+#include <cstdlib>
 #include <cstring>
 
 namespace msm2::mover {
@@ -231,6 +232,27 @@ void GroundState(MoverStandard& m, MoverWorld& w) {
   m.smoothTarget = {float(sf(dir.x) * mv + m.target.x), float(sf(dir.y) * mv + m.target.y),
                     float(mv * dir.z + m.target.z)};
   SmoothMoved(m);
+}
+
+Vec3 Placement(const MoverStandard& m) {
+  if (m.constraint || m.follower) std::abort();
+  if (m.mode != 2 && !(m.flags2 & 0xc0)) return m.smoothTarget;
+  const Vec3& g = m.ground.point;
+  const Vec3& t = m.target;
+  if (m.flags2 & 0x20000) {
+    const Vec3& r = m.refUp;
+    if (m.ground.found && ((sf(g.y) - t.y) * r.y + (sf(g.x) - t.x) * r.x) + (sf(g.z) - t.z) * r.z > kZero) return g;
+  } else if (m.flags2 & 0x10000000) {
+    const Vec3& up = m.up;
+    const Vec3& p = m.position;
+    if (m.ground.found) {
+      const sf gd = (sf(up.y) * g.y + sf(up.x) * g.x) + sf(up.z) * g.z;
+      const sf pd = (sf(up.y) * p.y + sf(up.x) * p.x) + sf(up.z) * p.z;
+      const sf td = (sf(up.y) * t.y + sf(up.x) * t.x) + sf(up.z) * t.z;
+      if (pd > gd - kTiny && !(td >= gd)) return g;
+    }
+  }
+  return t;
 }
 
 void EndMove(MoverStandard& m) {

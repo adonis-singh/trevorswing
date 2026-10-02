@@ -428,6 +428,8 @@ public:
             setActorPos(pos_);
             tmInput();
             moverFrame();
+            pos_ = hostMover_.ActorPosition();
+            setActorPos(pos_);
             trackerFrame();
         }
         dropoff_.collect(xf_);

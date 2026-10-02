@@ -61,11 +61,17 @@ void HostMover::moveBox(const Vec3& to) {
 }
 
 void HostMover::place(const Vec3& pos) {
+    mv::MoverStandard& m = *mover;
     moveBox(pos);
-    mover->position = pos;
+    m.position = m.fixedGround = m.target = m.smoothTarget = pos;
 }
 
 void HostMover::step(const Vec3& move, float dt) {
+    queue(move, dt);
+    job();
+}
+
+void HostMover::queue(const Vec3& move, float dt) {
     mv::MoverStandard& m = *mover;
     dt_ = dt;
     ++frame_;
@@ -73,6 +79,12 @@ void HostMover::step(const Vec3& move, float dt) {
     m.move = move;
     m.moveTime = dt;
     m.target = ActorPosition();
+    m.fixedGround = {m.target.x - m.groundOffset.x - m.groundLift.x, m.target.y - m.groundOffset.y - m.groundLift.y,
+                     m.target.z - m.groundOffset.z - m.groundLift.z};
+}
+
+void HostMover::job() {
+    mv::MoverStandard& m = *mover;
     moveBox(m.target);
     m.active = 1;
     mv::GroundAim(proc, *this);
@@ -84,6 +96,8 @@ void HostMover::step(const Vec3& move, float dt) {
                        m.groundOffset.z + m.groundLift.z + m.fixedGround.z};
     m.targetDelta = {m.target.x - base.x, m.target.y - base.y, m.target.z - base.z};
     mv::GroundState(m, *this);
+    const Vec3 placed = mv::Placement(m);
+    actor.r[3] = {placed.x, placed.y, placed.z, 1.0f};
     mv::EndMove(m);
     mv::Publish(m, *this);
     m.flags2 &= ~3u;
