@@ -19,6 +19,9 @@ extern AllocFn gAlloc;
 void VehicleAIStep(uint64_t rsp, uint64_t vehicle, uint64_t rdx, float dt);
 // 0xf7a350: drains the AI queues serially, once per frame after every vehicle's step (world control pass).
 void DeferredDrain(uint64_t rsp);
+// 0xf79a50: the driving controls step of one queued CTaskVehicleGoToPointAutomobile (task, queue item {task,
+// vehicle, dt}), which the drain runs for queue 0x4440828: writes the vehicle's steer, throttle, brake, handbrake.
+void VehicleControls(uint64_t rsp, uint64_t task, uint64_t item);
 // 0xf03890: vehicle population process, once per frame. Its population job 0xf02a30 runs on the calling thread when
 // it is enqueued (0x141f70); the game waits for it later in the frame (0xf03510, world control pass).
 void VehiclePopulation(uint64_t rsp);

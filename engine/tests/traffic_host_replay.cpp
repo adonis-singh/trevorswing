@@ -1,9 +1,10 @@
-// A held population or ped AI call on engine memory: the player's GTA5_Enhanced.exe mapped by tse::mapGtaImage, the
-// traffic state the call reads loaded from a traffic_capture.py capture of its held dump (tse::GtaCapture), and the
-// call's translation (tse::traffic::VehiclePopulation / PedPopulation / PedAIStep) run at the game's entry rsp, on
-// stack pages at the game's addresses holding the call's recorded stack (GTA's code stores stack addresses). No GTA
-// code runs. The AI queues are serial as in tse_traffic_replay (counts and worker counts 0), pool blocks come from a
-// 0xcd arena, rand is the lifted CRT's on the recorded seed, the TLS slots point at the game thread's captured block.
+// A held population, ped AI or driving controls call on engine memory: the player's GTA5_Enhanced.exe mapped by
+// tse::mapGtaImage, the traffic state the call reads loaded from a traffic_capture.py capture of its held dump
+// (tse::GtaCapture), and the call's translation (tse::traffic::VehiclePopulation / PedPopulation / PedAIStep /
+// VehicleControls) run at the game's entry rsp, on stack pages at the game's addresses holding the call's recorded
+// stack (GTA's code stores stack addresses). No GTA code runs. The AI queues are serial as in tse_traffic_replay
+// (counts and worker counts 0), pool blocks come from a 0xcd arena, rand is the lifted CRT's on the recorded seed,
+// the TLS slots point at the game thread's captured block.
 // The call's post dumps of .data and of heap the capture holds are compared with the recording, word by word; a word
 // only one side changed is counted apart (the population job runs inline here, on a worker in GTA). The pages
 // veh_population_results 0xf03640 dumps (the finished job's results, later in the frame) are compared with that dump
@@ -75,6 +76,7 @@ int main(int argc, char** argv) {
   const std::map<std::string, Step> steps = {
       {"veh_population", [](uint64_t rsp, const ts::Regs&) { tse::traffic::VehiclePopulation(rsp); }},
       {"ped_population", [](uint64_t rsp, const ts::Regs&) { tse::traffic::PedPopulation(rsp); }},
+      {"veh_controls", [](uint64_t rsp, const ts::Regs& r) { tse::traffic::VehicleControls(rsp, r.rcx, r.rdx); }},
       {"ped_ai", [](uint64_t rsp, const ts::Regs& r) {
          float dt;
          std::memcpy(&dt, r.xmm[2], 4);
@@ -156,7 +158,10 @@ int main(int argc, char** argv) {
   sa.sa_flags = SA_SIGINFO;
   sigaction(SIGSEGV, &sa, nullptr);
   sigaction(SIGBUS, &sa, nullptr);
-  steps.at(hook)(rsp, call->pre_regs());
+  ts::Regs regs = call->pre_regs();
+  for (uint64_t* g : {&regs.rcx, &regs.rdx, &regs.r8, &regs.r9})  // arguments into the image (veh_controls' queue item)
+    if (in_live(*g)) *g = *g - live + tse::kGtaImageBase;
+  steps.at(hook)(rsp, regs);
 
   // A recorded dump's qwords pointing into the game's image relocated to the mapped image.
   ts::Checker vs_rec{hook + " translation on engine memory vs recording"};

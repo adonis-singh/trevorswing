@@ -66,3 +66,19 @@ hook ped_ai 1b64bf0
   post ped @rcx 0x2000
   post intel [@rcx+0x10a0] 0x1000
   max_calls_per_frame 1
+
+# Driving controls step 0xf79a50(rcx task, rdx queue item {task, vehicle, dt}) of CTaskVehicleGoToPointAutomobile
+# (0x1cb), from the deferred drain 0xf7a350 -> 0xf798b0 (queue 0x4440828, on a job worker in the game): heading
+# error, CalculateControls 0xfabbd0, HumaniseControls 0xfac350, which write vehicle +0x9dc steer, +0x9e4 throttle,
+# +0x9e8 brake, +0x9ec handbrake (+0x9f0 its time). gta_traffic_session.py holds some calls.
+hook veh_controls f79a50
+  sample 7
+  pre regs
+  pre crt crt 0x40
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
+  pre stack rsp 0x400
+  post regs
+  post task @rcx 0x200
+  post veh [@rdx+8] 0x2000
+  post intel [[@rdx+8]+0xc10] 0x1000
+  max_calls_per_frame 1

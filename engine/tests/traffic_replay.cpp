@@ -1,8 +1,9 @@
 // A hook's recorded calls of GTA's traffic and population code run on recorded state, as tse_vehphys_replay does
 // for ProcessPhysics. Hooks (kEntries): veh_ai, the vehicle AI update 0xdd2140 (traffic_ai.spec: intelligence
-// update 0xf68200 through vf 0x38); ped_ai, the ped AI update 0x1b64bf0 (traffic_ai.spec);
-// veh_create, the vehicle factory's create 0xed0680 (population.spec); veh_population, the vehicle population process 0xf03890; ped_population, the ped population process 0xd6a9d0
-// (population.spec). Each call's memory is a memory dump of the game at the entry of a
+// update 0xf68200 through vf 0x38); ped_ai, the ped AI update 0x1b64bf0 and veh_controls, the driving controls step
+// 0xf79a50 (traffic_ai.spec); veh_create, the vehicle factory's create 0xed0680, veh_population, the vehicle
+// population process 0xf03890, and ped_population, the ped population process 0xd6a9d0 (population.spec). Each
+// call's memory is a memory dump of the game at the entry of a
 // held population call (<recording>/held/<hook>.<seq>.bin, the hook's hold with a path; gta_traffic_session.py): with
 // --held each held call's own, else the newest; the call's pre dumps go over it:
 // the image's writable sections start from the dump's values, restored before every call, and a heap page is read
@@ -122,6 +123,7 @@ void lifted_ped_ai(const ts::Regs& r) {
   std::memcpy(&dt, r.xmm[2], 4);
   tse::traffic::PedAIStep(entry_rsp(), r.rcx, r.rdx, dt);
 }
+void lifted_veh_controls(const ts::Regs& r) { tse::traffic::VehicleControls(entry_rsp(), r.rcx, r.rdx); }
 void lifted_veh_create(const ts::Regs& r) { tse::traffic::VehicleCreate(entry_rsp(), r.rcx, r.rdx, r.r8, r.r9); }
 void lifted_veh_population(const ts::Regs&) { tse::traffic::VehiclePopulation(entry_rsp()); }
 void lifted_ped_population(const ts::Regs&) { tse::traffic::PedPopulation(entry_rsp()); }
@@ -134,6 +136,7 @@ struct Entry {
 };
 constexpr Entry kEntries[] = {
     {"veh_ai", 0xdd2140, lifted_veh_ai}, {"ped_ai", 0x1b64bf0, lifted_ped_ai}, {"veh_create", 0xed0680, lifted_veh_create},
+    {"veh_controls", 0xf79a50, lifted_veh_controls},
     {"veh_population", 0xf03890, lifted_veh_population}, {"ped_population", 0xd6a9d0, lifted_ped_population}};
 
 // veh_population_results 0xf03640 (population.spec): the pages of the population job's results once it has finished,
@@ -560,8 +563,10 @@ int main(int argc, char** argv) {
       swapped.clear();
     };
     g_touched_call.clear();
-    auto& r = c.pre_regs();
+    ts::Regs r = c.pre_regs();
     by_rdx[r.rdx]++;
+    for (uint64_t* g : {&r.rcx, &r.rdx, &r.r8, &r.r9})  // arguments into the image (veh_controls' queue item)
+      if (in_live(*g)) *g = *g - g_live + g_exe.base;
     auto posts = c.post ? memory_dumps(*c.post) : std::vector<const ts::Dump*>{};  // the population hooks have none
     std::vector<std::vector<uint8_t>> gots(posts.size());
     volatile bool stepped = false;

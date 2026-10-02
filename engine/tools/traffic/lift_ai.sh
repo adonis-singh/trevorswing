@@ -5,7 +5,8 @@
 # data/scratch/engine-traffic, and engine-vehicle's ProcessControl 0xdbbf90 trace with the player car's AI step) and
 # the indirect call targets they saw (<trace>.icalls, through icall_sites.py):
 #   0xdd2140 vehicle AI update(vehicle, dl full update, xmm2 dt), from the vehicle ProcessControl 0xdbbf90.
-#   0xf7a350 deferred-work drain of the four AI queues (serial, worker counts 0), from the world control pass.
+#   0xf7a350 deferred-work drain of the four AI queues (serial, worker counts 0), from the world control pass; its
+#     second entry 0xf79a50 is the driving controls step of one queued 0x1cb task (on a job worker in the game).
 #   0xf03890 vehicle population process, 0xd6a9d0 ped population process (population.spec).
 #   0xed0680 vehicle factory(factory, model id, r8d, r9d, [rsp+0x28] matrix) -> the vehicle, which the vehicle
 #     population calls: a second entry of 0xf03890's translation.
@@ -48,7 +49,7 @@ lift() {  # rva name signature [lift.py args]
     "${EXECUTED[@]}" "${LOCKS[@]}" "${HOST[@]}" "${SITES[@]}" "$@" > engine/src/traffic/lifted/$rva.inc
 }
 lift dd2140 liftedVehicleAI 'rcx:ptr,rdx:u64,xmm2:f32->void'
-lift f7a350 liftedDeferredDrain '->void'
+lift f7a350 liftedDeferredDrain '->void' --entry 'f79a50=liftedVehicleControls=rcx:ptr,rdx:ptr->void'
 lift f03890 liftedVehiclePopulation '->void' --qsort 12e1cc0 --qsort d8dc30 --qsort d8dbd0 --qsort 1d41ac0 \
   --entry 'ed0680=liftedVehicleCreate=rcx:ptr,rdx:ptr,r8:u64,r9:u64->rax'
 lift f02a30 liftedPopulationJob 'rcx:ptr->al'

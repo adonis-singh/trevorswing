@@ -50,6 +50,9 @@ void VehicleAIStep(uint64_t rsp, uint64_t vehicle, uint64_t rdx, float dt) {
 }
 
 void DeferredDrain(uint64_t rsp) { ff7a350::liftedDeferredDrain(rsp); }
+void VehicleControls(uint64_t rsp, uint64_t task, uint64_t item) {
+  ff7a350::liftedVehicleControls(rsp, reinterpret_cast<const void*>(task), reinterpret_cast<const void*>(item));
+}
 
 void VehiclePopulation(uint64_t rsp) { ff03890::liftedVehiclePopulation(rsp); }
 
