@@ -99,4 +99,77 @@ float RunSpeed(RunDriver& d, float dt, const RunSpeeds& s, float stickMin, RunSp
   return speed;
 }
 
+Vec3 ActorForward(const float* xf) {
+  if (!xf) return {0.0f, 0.0f, 1.0f};
+  const sf s = xf[0x1e] > 0.0f ? sf(1.0f) / sf(xf[0x1e]) : sf(0.0f);
+  return {float(s * sf(xf[8])), float(s * sf(xf[9])), float(s * sf(xf[10]))};
+}
+
+static sf DotDir(const Vec3& a, const Vec3& b) {
+  return (sf(a.x) * sf(b.x) + sf(a.y) * sf(b.y)) + sf(a.z) * sf(b.z);
+}
+
+Vec3 RunFacing(RunDriver& d, const Vec3& dir, float mag, const RunFacingIn& in, RunFacingEnv& env) {
+  Vec3 out = ActorForward(in.actorXf);
+  if (uint8_t(d.phase - 2) > 1) {
+    Vec3 t;
+    if (!env.CameraFacing(&t)) {
+      d.flags150 &= 0xffffffd3;
+      d.cameraAngle = 0.0f;
+      return mag > 0.01f ? dir : in.moverForward;
+    }
+    const Vec3& up = in.moverUp;
+    const sf dot = (sf(up.x) * sf(t.x) + sf(t.y) * sf(up.y)) + sf(up.z) * sf(t.z);
+    const Vec3 p = Norm({float(sf(t.x) - sf(up.x) * dot), float(sf(t.y) - dot * sf(up.y)),
+                         float(sf(t.z) - sf(up.z) * dot)});
+    const Mat3 b = BasisFromDir(p, up);
+    if (mag > 0.0001f) d.cameraAngle = Atan2(float(DotDir(dir, b.r[0])), float(DotDir(dir, b.r[2])));
+    d.flags150 &= 0xffffffd3;
+    return p;
+  }
+  if (d.flags150 & 1) {
+    d.flags150 &= ~2u;
+    return out;
+  }
+  const bool turning = !(env.GraphTime() >= d.startTurnEnd);
+  const Vec3& ss = d.startStick;
+  const sf toStart = (sf(ss.y) * sf(dir.y) + sf(dir.x) * sf(ss.x)) + sf(ss.z) * sf(dir.z);
+  uint32_t fl = d.flags150;
+  const bool away = !(toStart > 0.4f) && !turning;
+  if (away || (fl & 2)) {
+    if (away && d.f1e8 != 0) {
+      d.f1e8 = 0;
+      env.ClearMoverF69c();
+    }
+    if (mag > 0.01f) out = dir;
+    d.flags150 &= 0xffffffd3;
+    return out;
+  }
+  const Vec3& st = d.startDir;
+  const bool keepSide = uint32_t(d.direction - 0xd) <= 1 ||
+                        double(float((sf(st.y) * sf(out.y) + sf(st.x) * sf(out.x)) + sf(st.z) * sf(out.z))) > 0.1;
+  bool toStick = false;
+  if (toStart > 0.85f || (fl & 0x20)) {
+    d.flags150 = fl | 0x20;
+    toStick = true;
+  }
+  if (in.cache1c0 && !(toStart >= 0.75f)) {
+    d.flags150 &= ~0x20u;
+    toStick = false;
+  }
+  if (toStick) d.startDir = dir;
+  const wallrun::FacingRequest r{d.startDir, 100000.0f, 0.0f, 1e30f, keepSide, 1, 1};
+  fl = d.flags150;
+  if (turning && env.RequestFacing(&out, r))
+    fl |= 8;
+  else
+    fl = (fl | 2) & ~0xcu;
+  d.flags150 = fl;
+  const Vec3& s = d.startDir;
+  if (!(fabs_bits(sf(s.x) - sf(out.x)) > 0.001f) && !(fabs_bits(sf(s.y) - sf(out.y)) > 0.001f) &&
+      !(fabs_bits(sf(s.z) - sf(out.z)) > 0.001f))
+    d.flags150 = (fl | 2) & ~4u;
+  return out;
+}
+
 }  // namespace msm2::state

@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "msm2/math.h"
+#include "msm2/wallrun.h"
 
 namespace msm2::state {
 
@@ -26,10 +27,20 @@ struct RunDriver {
   float walkTime;         // +0x180 time at walk after a faster gait (0.25 before walk is taken)
   float slowTime;         // +0x184 time a slower gait was asked for in a start or stop
   int32_t gait;           // +0x188 RunGait, -1 before the first frame
-  uint8_t pad18c[0x1c];
+  uint8_t pad18c[0x10];
+  int32_t direction;      // +0x19c message member Direction (bcb74ebf); 0xd and 0xe keep the start's side
+  uint8_t pad1a0[8];
   uint8_t gaitHold;       // +0x1a8 the gait does not change
   uint8_t gaitHeld;       // +0x1a9 a change was held this frame
-  uint8_t pad1aa[0x5e];
+  uint8_t pad1aa[0x1a];
+  Vec3 stopDir;           // +0x1c4 the stop's root motion direction
+  Vec3 startStick;        // +0x1d0 the stick direction the start began with
+  Vec3 startDir;          // +0x1dc the start's facing request direction
+  int32_t f1e8;           // +0x1e8 message member c9a08f92
+  int32_t f1ec;           // +0x1ec f1e8 as last sent in the Update message
+  uint8_t pad1f0[0x10];
+  float startTurnEnd;     // +0x200 the start turns toward the stick until this graph time
+  float f204;             // +0x204
   float phase5Hold;       // +0x208 in phase 5 the gait holds until this time in phase
   uint8_t pad20c[0xc];
   uint8_t slowStop;       // +0x218
@@ -40,14 +51,19 @@ struct RunDriver {
   int32_t inputMode;      // +0x23c 1, 4, 5 analog stick; 3 with +0x240 run; 2
   uint8_t runHeld;        // +0x240
   uint8_t sprint;         // +0x241
-  uint8_t pad242[0x4e];
+  uint8_t pad242[0x32];
+  float cameraAngle;      // +0x274 stick angle in the camera-facing basis
+  uint8_t pad278[0x18];
   float forcedTime;       // +0x290 OnEnter data +0x33: the forced gait holds while above 0
   int32_t forcedGait;     // +0x294 data +0x37
   float forcedSprint;     // +0x298 data +0x3b: the sprint speed fraction while forced
   uint8_t pad29c[0xbc];
 };
 static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stick) == 0x170 &&
-              offsetof(RunDriver, gait) == 0x188 && offsetof(RunDriver, gaitHold) == 0x1a8 &&
+              offsetof(RunDriver, gait) == 0x188 && offsetof(RunDriver, direction) == 0x19c &&
+              offsetof(RunDriver, gaitHold) == 0x1a8 && offsetof(RunDriver, stopDir) == 0x1c4 &&
+              offsetof(RunDriver, startDir) == 0x1dc && offsetof(RunDriver, f1ec) == 0x1ec &&
+              offsetof(RunDriver, startTurnEnd) == 0x200 && offsetof(RunDriver, cameraAngle) == 0x274 &&
               offsetof(RunDriver, phase5Hold) == 0x208 && offsetof(RunDriver, slowStop) == 0x218 &&
               offsetof(RunDriver, gaitHoldTime) == 0x228 && offsetof(RunDriver, inputMode) == 0x23c &&
               offsetof(RunDriver, sprint) == 0x241 && offsetof(RunDriver, forcedTime) == 0x290 &&
@@ -68,5 +84,26 @@ struct RunSpeedEnv {
 
 // 0x1307780(driver, dt, speeds): picks the gait (+0x188) and returns the target speed. stickMin: global 0x99c1820.
 float RunSpeed(RunDriver& d, float dt, const RunSpeeds& s, float stickMin, RunSpeedEnv& env);
+
+// The actor's forward: [actor] row 2 (+0x20) over +0x78 (0 when not > 0), (0, 0, 1) without a transform.
+Vec3 ActorForward(const float* xf);
+
+struct RunFacingIn {
+  const float* actorXf;  // [actor], null without one
+  Vec3 moverUp;          // MoverStandard +0x2f8
+  Vec3 moverForward;     // MoverStandard +0x680
+  bool cache1c0;         // HeroPointerCache +0x1c0 non-null
+};
+
+struct RunFacingEnv {
+  // 0x144d8a0(actor, &dir): HeroCameraManager's direction while HeroMacroState is in a camera-facing mode.
+  virtual bool CameraFacing(Vec3* dir) = 0;
+  virtual float GraphTime() = 0;                   // 0x28cc750([cache+0x50], 0)
+  virtual void ClearMoverF69c() = 0;               // MoverStandard +0x69c = 0
+  virtual bool RequestFacing(Vec3* facing, const wallrun::FacingRequest& r) = 0;  // 0x28c8f30([cache+0x50], ...)
+};
+
+// RunLocal vf23 0x1303ab0(driver, &out, stick dir, stick magnitude): the facing.
+Vec3 RunFacing(RunDriver& d, const Vec3& dir, float mag, const RunFacingIn& in, RunFacingEnv& env);
 
 }  // namespace msm2::state
