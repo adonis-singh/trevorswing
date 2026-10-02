@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace msm2::assets {
@@ -36,6 +37,21 @@ class Archives {
   const uint8_t* headers_ = nullptr;
   std::vector<std::string> archiveNames_;
   mutable std::vector<std::unique_ptr<Archive>> archives_;
+};
+
+// The install's dag and dagstr (12-byte header, then a DAT1 each): asset paths (dagstr 0xD101A6CC, string offsets),
+// per asset the start of its dependency list (0xF958372E, -1 for none) in 0xBC91D1CC (asset indices, -1 ends a list).
+class Dag {
+ public:
+  explicit Dag(const std::string& gameDir);
+  // The paths the asset depends on, as stored; fails on a path not in the dag.
+  std::vector<std::string> Dependencies(std::string_view path) const;
+
+ private:
+  std::vector<uint8_t> dag_, str_;
+  std::vector<std::string> names_;
+  std::vector<std::pair<std::string, uint32_t>> byName_;  // normalized path, index; sorted
+  std::span<const int32_t> depIndex_, deps_;
 };
 
 // A DAT1 container inside an asset (located by its magic).

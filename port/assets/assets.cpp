@@ -193,6 +193,30 @@ std::vector<uint8_t> Archives::Extract(std::string_view path, uint32_t nth) cons
   Fail("not in toc:", path);
 }
 
+Dag::Dag(const std::string& gameDir) : dag_(ReadFile(gameDir + "/dag")), str_(ReadFile(gameDir + "/dagstr")) {
+  const Dat1 d(std::span<const uint8_t>(dag_).subspan(12)), s(std::span<const uint8_t>(str_).subspan(12));
+  auto ints = [](std::span<const uint8_t> b) {
+    return std::span<const int32_t>(reinterpret_cast<const int32_t*>(b.data()), b.size() / 4);
+  };
+  depIndex_ = ints(d.Section(0xF958372E));
+  deps_ = ints(d.Section(0xBC91D1CC));
+  auto offs = s.Section(0xD101A6CC);
+  for (size_t o = 0; o + 4 <= offs.size(); o += 4) names_.emplace_back(s.String(Get<uint32_t>(offs.data() + o)));
+  if (names_.size() != depIndex_.size()) Fail("dag names and dependency index differ in", gameDir);
+  for (uint32_t i = 0; i < names_.size(); ++i) byName_.emplace_back(Normalize(names_[i]), i);
+  std::sort(byName_.begin(), byName_.end());
+}
+
+std::vector<std::string> Dag::Dependencies(std::string_view path) const {
+  const std::string key = Normalize(path);
+  auto it = std::lower_bound(byName_.begin(), byName_.end(), key,
+                             [](const std::pair<std::string, uint32_t>& e, const std::string& k) { return e.first < k; });
+  if (it == byName_.end() || it->first != key) Fail("not in dag:", path);
+  std::vector<std::string> out;
+  for (int32_t j = depIndex_[it->second]; j >= 0 && deps_[size_t(j)] != -1; ++j) out.push_back(names_[size_t(deps_[size_t(j)])]);
+  return out;
+}
+
 // DAT1: u32 magic, u32 type, u32 size, u16 section count, u16 n; then {u32 tag, u32 offset, u32 size} per section,
 // n 8-byte entries, and the strings.
 Dat1::Dat1(std::span<const uint8_t> a) : asset(a) {
