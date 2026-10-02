@@ -5,7 +5,7 @@
 # recorded with their returns, callers limited to Idle code 0x1360230-0x1365000: the processor 0x119f3f0, the
 # transition manager's slots (vtable 0x542ebe0) and 0x113b030 / 0x113b8b0 / 0x113b4e0, graph tag / facing, stick,
 # message field index / set / send, HeroCameraManager stick vf 0x90 / 0x98, AimAngleGeneratorLocal vf 0x50 / 0x58,
-# mover turn and velocity, the Update message calls and the 0x1a0 toggles. Time in state / phase are
+# mover turn and velocity, the Update message calls, the 0x1a0 toggles and 0xa8e4d0(0x9937b60) (no fidgets when true). Time in state / phase are
 # ground_move.spec's gm_timestate / gm_timephase. idle_flavor / idle_flavorovr are the HeroFlavorAnimConfig blocks
 # (SharedHeroConfig +0xd60: FidgetData +0x8, LandData +0x20) and the hero's override that Idle's vf29 and the
 # run-landing limits 0x144c000 read. idle_pupdate is the processor's update vf20, for its place in the frame.
@@ -252,6 +252,10 @@ hook idle_gtag 28cc260
   post regs
   callers 1360230-1365000
 hook idle_stick f0c660
+  pre  regs
+  post regs
+  callers 1360230-1365000
+hook idle_global a8e4d0
   pre  regs
   post regs
   callers 1360230-1365000
