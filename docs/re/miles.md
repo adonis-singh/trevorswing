@@ -18,7 +18,10 @@ MSM2 runs both heroes through the same HeroState code; what differs is data. Con
 
 The civilian configs (`hero_uniqueheroconfig_peterparker`, `_basemiles`) carry `UniqueMotion` run/sprint
 speeds and, for Miles, `OverrideFreeRunConfig hero_freerunconfig_basemiles` (`StandardData` and `IndoorData`
-differ from `hero_freerunconfig`); whether the suited heroes read them is not yet checked.
+differ from `hero_freerunconfig`). The suited heroes do not read them: in the asset DAG (assets/msm2lib dag
+dependencies) `hero_spiderman.actor` references `uniqueheroconfigboxman` and `hero_milesmorales.actor`
+`hero_uniqueheroconfig_milesspiderman`, neither with UniqueMotion or a free run override, and both reach the same
+`hero_freerunconfig`.
 
 Traversal tuning is shared. `configs/hero/` has one HeroSwingConfig (`hero_swingconfig`, plus a `test/` copy), and
 the swing camera, swing setup, web zip, zip-to-perch, wall run, point launch and wingsuit configs come in several
