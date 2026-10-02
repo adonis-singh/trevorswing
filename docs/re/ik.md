@@ -9,13 +9,14 @@ landings.
 
 States enable chains on the hero's chain-target component at [HeroPointerCache+0x318] (0xd0-byte records at +0x50,
 count +0x58, keyed by chain hash at +0x80; +0x10 target matrix, +0x84/+0x85 enabled, +0x86/+0x88/+0x89 the call's
-flags, +0x68/+0x6c/+0x70 blend times, +0x8a target set) with 0x325e780(c, chain, a, b, c, blendIn, blendOut, x) and
+flags, +0x68/+0x6c probe distances up/down, +0x70 locator, +0x8a target set) with 0x325e780(c, chain, useLocator,
+align, driven, up, down, locator) and
 turn them off with 0x325e720(c, chain, b) (+0x85 = 0); [cache+0x310] 0x3260310(mgr, chain, x) is a second component
 the same callers clear. 53 call sites in 21 functions, among them:
 
 | caller | state |
 |---|---|
-| 0x12031f0, 0x1202f20 | perch feet (BeamBase OnEnter, BeamBase/BeamHop vf20): the leg chains, blends 0.45 / 0.45 |
+| 0x12031f0, 0x1202f20 | perch feet (BeamBase OnEnter, BeamBase/BeamHop vf20): the leg chains with locator 0 (the actor), align, probes 0.45 / 0.45 m; once per state (proc +0x160); 0x12031f0 also turns the pelvis state on (0x3260850: 0 to 1, 2/3/5/6 to 4) |
 | 0x13db050 / 0x13db1c0, 0x13dd4f0, 0x13dece0, 0x13df640 | wall crawl (all four chains, `wall-crawl.md` 532) |
 | 0x1300e70 | JumpLand / JumpLandStrafe vf24 (legs: feet on the landing ground) |
 | 0x1360a70 | AimModeIdle / AimModePreFire vf21 (legs: slingshot plant) |
