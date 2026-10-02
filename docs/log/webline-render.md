@@ -20,3 +20,17 @@ C++ loader for the materials and textures; engine draw; GTA DRAW_POLY overlay.
   20000 random ropes, 19976 built, 0 mismatches, 7.6 s.
   Fixes found by the oracle: bounds scale uses (k*e)^2; position grouping
   (f*c3*f + f*c2)*f + (f*c1 + p); rec[0] must point at a subset block; 2b15310 is the release path.
+
+## 10-02 20:45 knots, web look, host drawer, Peter map start
+
+- BuildRopeKnots (2b4a4c0) bit-exact: spline_tube_oracle 20000 ropes, 664349 knots (merged 4c3af284).
+- msm2::assets LoadModel / LoadConfig, LoadWebLook (merged 1a589723, 2f1c9e83); msm2_assets_test PASS.
+- Host drawer (033f5760, branch): tube + knots as DRAW_POLY, hand to anchor until webline's polylines.
+  Native count (scratch look/budget.cpp): 5 m rope 22 knots 28k tris, 15 m 67 / 73k, 30 m 108 / 126k (front-
+  facing about half); build 0.04-0.3 ms. Knot models 0-2 are 3-4k tris (LOD1 half), 3-6 are 230-340 tris.
+  Cap 6000 polys/frame until the GTA probe measures the real budget.
+- End cone ab39a0 mapped (docs/re/webline-render.md): sweep + 4 leg rays, jointed cone; not ported.
+- Peter: recordings show the red/blue suit (hero_spiderman_body.model, 76 meshes, 8 LODs, LOD0 12 meshes
+  ~145k tris, 12 materials). Skinned mesh blob: 16 B vertices, 4 B/vertex stream at entry +0x20, second
+  4 B stream at +0x24 when flags bit 4, indices at entry +0xc (vertex bytes), skin weights +0x28, skin
+  batches +0x2c. Suit -> body + mask models come from the suit item configs (Overstrike SuitsMenuInstaller_MSM2).
