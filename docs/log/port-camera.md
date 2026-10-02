@@ -404,3 +404,24 @@ not a camera read.
 - Trial with --camera-idle 26.08: host camera yaw turns -23.9 deg over frames 108-216 (was 0); MSM2's turns -19.3
   (120.03 -> 100.73), same shape. The host lands 2.1 m off MSM2, and camera_host's free run of the same code on
   MSM2's inputs matches to 0.05 deg, so the rest is the trajectory. wallrun_host unchanged (104 checks, 0 mismatches).
+
+## 10-02 17:35 wall crawl camera calls (perch-issue 16:25), FollowController pivot setters
+
+- Ported the pivot block setters (+0xdfc..+0xe3b): 0xf7de20 PivotUp, 0xf7e5f0 PivotPoint, 0xf7dfa0 / 0xf7e040
+  PivotRelease, 0xf7e220 PivotFromWorld (the world matrix is vf36 0x1059a40 with flag 1: the target matrix with the
+  camera actor's blender position as translation, 0x3333780); 0xf7dee0 freeze = +0xec1. Blender 0x33341a0 Hold /
+  0x33336a0 HoldRelease. camera_host check `pivot` replays each recorded call on the host camera and compares the
+  0x40 bytes from +0xdfc (+0xe40..+0xe50 are not written by the setters).
+- Wall crawl states call them as the exe does: Enter (pivot up, target mode 3/2, target at 0x24, force mode 2/1;
+  exit: follower on, pitch limits), Move/Base and CrawlExit (pivot release), ToStand, ToFall (pivot point, hold 0.33,
+  callback 0x1400480: snap, camera point capped at hero + config +0x34, pivot point; exit: hold release, catchup
+  0.1/1.0), ToJump (pivot point, freeze, snap, callback 0x14021a0 snap; exit: pivot from world, catchup 0.05/0.45),
+  ToWallRun (+0xd0 |= 0x80, mode 1/2, pivot from world), FromWallRun, Corner exit (release -1/-30/1.5, inside:
+  next blend 0.1 s). Callbacks run from Ported's camera frame before the target update (0x10665a0 order).
+- STAND-IN: Enter's cut 0x105bf70 (camera-system blend over the Enter length + mover vf12 0x3344360), 0x105c2e0
+  (camera-system reactivation), Corner's callback 0x13e0010 -> 0x13e0020.
+- 0x1060f20 (ToJump exit) only delays the camera choice 0x1065590, which the host does not run: hosted as nothing.
+- tse_game street pad (perch-issue overhang.pad, start 125.5,-887.5,48.5 h160, --camera 10.8 143.4), head vs this:
+  same states and hero positions; in the crawl the eye sits 2.85-3.0 m from the hero (head 2.5); MSM2
+  corners_turns 4231-4260 crawl from a wall run: 3.0 m. Entry frame eye step 0.36 m (head 0.18). Sheet
+  data/scratch/camera-port/crawl_cam_sheet.jpg. wallcrawl_host 46/0 (now with a hero camera), wallrun_host pass.
