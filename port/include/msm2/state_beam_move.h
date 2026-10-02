@@ -354,7 +354,19 @@ struct BeamMoveTypeIds {
   uint32_t beamIdle, chargeJump;  // u32 globals 0xb2378bc, 0xb2379bc
 };
 
-struct BeamMoveCheckEnv : BeamCheckEnv {
+// 0x1204780's calls (BeamMove's CheckTransitions and BeamIdle's Local vf20 0x120b040).
+struct BeamChargeEnv {
+  virtual bool TrackerCharge(float* charge) = 0;  // [cache+0x250] (HeroTraversalTracker) +0x2fc; false without it
+  virtual bool Macro100() = 0;                    // [cache+0xa8] vf+0x60(0x100)
+  virtual bool ChargeJumpBlocked() = 0;           // 0x29ba530([0xb223c48], 0xb237a40), false while that is null
+  virtual bool Request(uint32_t classInfo, const LedgeRequestHead& d) = 0;  // 0x119fac0(this, classInfo, &d)
+};
+
+// 0x1204780: with tracker charge above 0.0001 (NaN too), Macro100 and ChargeJumpBlocked false, the
+// BeamIdleChargeJump request (0x1209f50) onto ref: anim 0x7fd82c63, charge 1; typeId = u32 global 0xb2379bc.
+bool BeamChargeJump(const ledge::Entry& ref, uint32_t typeId, BeamChargeEnv& env);
+
+struct BeamMoveCheckEnv : BeamCheckEnv, BeamChargeEnv {
   virtual bool TmF802Bit6() = 0;  // 0x1138aa0(tm): tm +0x802 bit 6
   // 0xf0bfe0([cache+0xe8], dist, height): one of its points (+0x170, 12 bytes each) within dist of the actor in XZ
   // and height above.
@@ -368,16 +380,8 @@ struct BeamMoveCheckEnv : BeamCheckEnv {
   virtual float TimeInPhase() = 0;  // State_TimeInPhase 0x3673d20(this, 0)
   // 0x3673dc0(this, 0): the actor's component 0xba9e3a0 has bit 0 in +0xa0 and +0xa8 (true without it).
   virtual bool ClipDone() = 0;
-  // 0x1204780.
-  virtual bool TrackerCharge(float* charge) = 0;  // [cache+0x250] (HeroTraversalTracker) +0x2fc; false without it
-  virtual bool Macro100() = 0;                    // [cache+0xa8] vf+0x60(0x100)
-  virtual bool ChargeJumpBlocked() = 0;           // 0x29ba530([0xb223c48], 0xb237a40), false while that is null
-  virtual bool Request(uint32_t classInfo, const LedgeRequestHead& d) = 0;  // 0x119fac0(this, classInfo, &d)
 };
 
-// 0x1204780: with tracker charge above 0.0001 (NaN too), Macro100 and ChargeJumpBlocked false, the
-// BeamIdleChargeJump request (0x1209f50) onto ref: anim 0x7fd82c63, charge 1.
-bool BeamMoveChargeJump(const ledge::Entry& ref, const BeamMoveTypeIds& ids, BeamMoveCheckEnv& env);
 // 0x1204730: the BeamIdle request (0x1209010) onto ref, +0x4b 0.
 bool BeamMoveToIdle(const ledge::Entry& ref, const BeamMoveTypeIds& ids, BeamMoveCheckEnv& env);
 

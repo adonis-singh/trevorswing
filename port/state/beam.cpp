@@ -502,6 +502,29 @@ void BeamIdleOnEnter(BeamIdleProc& p, const BeamIdleRequest& q, BeamIdleEnterEnv
     env.GraphPair(0x4548da6, 0xa3460509);
 }
 
+void BeamChargeJumpOnEnter(BeamIdleProc& p, const BeamIdleRequest& q, BeamIdleEnterEnv& env) {
+  BeamIdleOnEnter(p, q, env);
+  p.flags &= ~1;
+}
+
+void BeamChargeJumpUpdate(BeamIdleProc& p, BeamChargeJumpUpdateEnv& env) {
+  const int8_t phase = int8_t(p.phase[0]);
+  if (phase != 1 && phase != 4) return;
+  const bool done = env.PhaseDone();
+  const float t = env.TimeInPhase();
+  if (!done && !(t > p.eventA)) return;
+  p.anim = 0xbe7e406b;
+  BeamIdleRequestClip(p, false, env);
+  env.SetPhase(2);
+}
+
+bool BeamChargeJumpCheckTransitions(BeamIdleLocal& L, const ledge::Entry& ref, BeamChargeJumpCheckEnv& env) {
+  if (BeamIdleCheckTransitions(L, ref, env)) return true;
+  float charge;
+  if (!env.TrackerCharge(&charge) || !(0.0f >= charge)) return false;
+  return env.BeamIdle(ref.handle, ref.t, 0x597a6fc5, 0x210, 0.1f);
+}
+
 void PerchPathFrame(uint64_t handle, float t, const Vec3& fwd, Vec3* point, Vec3* dir, Vec3* tangent, PerchPathEnv& env) {
   *point = {0.0f, 0.0f, 0.0f};
   *dir = fwd;

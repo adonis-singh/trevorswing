@@ -114,7 +114,8 @@ difftest(state_sprint_mount sprint_mount_test.cpp)
 add_executable(state_beam_oracle beam_oracle.cpp)
 target_link_libraries(state_beam_oracle PRIVATE msm2port swingoracle)
 add_test(NAME state_beam_oracle COMMAND state_beam_oracle)
-# Oracle: the BeamIdle processor OnEnter 0x1208350 and clip request 0x1209140 vs the port. Needs the game files.
+# Oracle: the BeamIdle processor OnEnter 0x1208350 and clip request 0x1209140, the BeamIdleChargeJump processor OnEnter
+# 0x1209de0 and update tail 0x1209e10 vs the port. Needs the game files.
 add_executable(state_beam_enter_oracle beam_enter_oracle.cpp)
 target_link_libraries(state_beam_enter_oracle PRIVATE msm2port swingoracle)
 add_test(NAME state_beam_enter_oracle COMMAND state_beam_enter_oracle)

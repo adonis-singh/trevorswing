@@ -426,6 +426,31 @@ void BeamIdleRequestClip(BeamIdleProc& p, bool syncVar, BeamIdleEnterEnv& env);
 // (0xf0d04aa7 plain; 0x90f34330 / 0x99e042eb charge), fallSpeed = min(mover vy, 0), mode -1 or the perch target's.
 void BeamIdleOnEnter(BeamIdleProc& p, const BeamIdleRequest& q, BeamIdleEnterEnv& env);
 
+// ---- HeroStateBeamIdleChargeJump (processor 0xb237940, 0x1b8; Local 0xb237a40, 0x1d8) ---------------------------
+// BeamIdle with the charge crouch: the processor and Local keep BeamIdle's layouts and functions except processor
+// OnEnter vf11, the end of its update (vf23, tail-called by 0x1209580) and the Local's vf12 and vf20 (0x120a0c0:
+// false, so BeamIdle's CheckTransitions makes no charge-jump request).
+
+// 0x1209de0 (vf11): BeamIdle's OnEnter, then flags bit 0 cleared.
+void BeamChargeJumpOnEnter(BeamIdleProc& p, const BeamIdleRequest& q, BeamIdleEnterEnv& env);
+
+struct BeamChargeJumpUpdateEnv : BeamIdleEnterEnv {
+  virtual bool PhaseDone() = 0;      // 0x3673dc0(proc, 0)
+  virtual float TimeInPhase() = 0;   // State_TimeInPhase 0x3673d20(proc, 0)
+};
+// 0x1209e10 (vf23): in anim phase 1 or 4, once the phase is done or its time is past eventA (NaN not), the crouch loop
+// 0xbe7e406b through 0x1209140 (no sync variable) and phase 2.
+void BeamChargeJumpUpdate(BeamIdleProc& p, BeamChargeJumpUpdateEnv& env);
+
+struct BeamChargeJumpCheckEnv : BeamIdleCheckEnv {
+  virtual bool TrackerCharge(float* charge) = 0;  // [cache+0x250] (HeroTraversalTracker) +0x2fc; false without it
+  // TransitionBeamIdle tm vf+0x6d8(EntityHandle_Resolve 0x34d2d20(&handle), t, anim, flags, f40).
+  virtual bool BeamIdle(uint64_t handle, float t, uint32_t anim, uint32_t flags, float f40) = 0;
+};
+// 0x120a0d0 (vf12): BeamIdle's CheckTransitions 0x120a530; else, with the tracker charge spent (0 >= charge, NaN
+// not), back to BeamIdle on ref (clip 0x597a6fc5, flags 0x210, 0.1).
+bool BeamChargeJumpCheckTransitions(BeamIdleLocal& L, const ledge::Entry& ref, BeamChargeJumpCheckEnv& env);
+
 // ---- HeroStatePerchEnter (processor 0xb24d180, 0x1e0; Local 0xb24d280, 0x1e0) -------------------------------
 
 struct PerchEnterLocal {

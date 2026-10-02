@@ -1,9 +1,12 @@
-// Oracle test of HeroStateBeamMoveLocal::CheckTransitions 0x120d250 (port/state/beam_move.cpp): the exe runs on a
-// fake Local, TM, cache and LedgeRef with 0x1204470, 0x1138aa0, 0x1204780 and 0x1204730 (with the request ctors)
-// native; its engine calls (Ready, the TM checks and vfuncs, the jump direction, the handle resolve and components,
-// the finder, the walk-off, the side input, State_TimeInPhase, 0x3673dc0, the request) go to stubs that answer and
-// append to a call log, and the port's env appends the same records. Per case: the result, the Local bytes and the
-// logs must match. Needs the game files.
+// Oracle test of HeroStateBeamMoveLocal::CheckTransitions 0x120d250 (port/state/beam_move.cpp) and
+// HeroStateBeamIdleChargeJumpLocal::CheckTransitions 0x120a0d0 (port/state/beam.cpp): the exe runs on a fake Local, TM,
+// cache and LedgeRef with 0x1204470, 0x1138aa0, 0x1204780 and 0x1204730 (with the request ctors) native; its engine
+// calls (Ready, the TM checks and vfuncs, the jump direction, the handle resolve and components, the finder, the
+// walk-off, the side input, State_TimeInPhase, 0x3673dc0, the request) go to stubs that answer and append to a call
+// log, and the port's env appends the same records. 0x120a0d0 runs BeamIdle's CheckTransitions 0x120a530 natively up
+// to its TM checks (Ready, combat 0x115c720 / 0x115c690 with the time in state, 0x113b0d0, tm vf+0x688: answered so
+// that it returns there), then the tracker charge and TransitionBeamIdle tm vf+0x6d8. Per case: the result, the Local
+// bytes and the logs must match. Needs the game files.
 //
 //   state_beam_move_check_oracle [cases]
 #include <immintrin.h>
@@ -62,7 +65,7 @@ Vec3 dir(Rng& r) {
 enum Id {
   kReady = 1, kInputs, kSides, kB0d0, kQ9210, kTm688, kTm1c0, kTm1f8, kTm4c0, kTm170, kTm260, kTm278, kTm3e0, kJumpDir,
   kResolve, kScale, kGround, kJump, kTm728, kB9a0, kBe0, kPastEnd, kForward, kNear, kWalkoff, kSideIn, kTm650, kPhaseT,
-  kClipDone, kMacro, kBlocked, kRequest, kHop
+  kClipDone, kMacro, kBlocked, kRequest, kHop, kCombat, kMode12, kStateT, kTm6d8, kTm6d8F40
 };
 struct Call {
   int id;
@@ -89,6 +92,8 @@ struct Answers {
   bool clipDone, tracker, macro, globSet, blocked, request[2], hop;
   float charge;
   int nWalk, nRequest;
+  bool combat, mode12, tm6d8;
+  float stateT;
 } g_a;
 
 alignas(16) uint8_t g_loc[0x2b0], g_tm[0x900], g_actor[0x100], g_cache[0x300], g_ref[0x44], g_ent[0x100],
@@ -317,13 +322,39 @@ MSABI bool s_request(const void* self, const void* cls, const void* d) {
   const uint32_t c = cls == exeAt(0xb237940) ? 0xb237940 : cls == exeAt(0xb237840) ? 0xb237840 : 0;
   return request(c, d);
 }
+MSABI bool s_combat(const void* o) {
+  need(o == g_mgr);
+  log(kCombat);
+  return g_a.combat;
+}
+MSABI bool s_mode12(const void* o) {
+  need(o == g_mgr);
+  log(kMode12);
+  return g_a.mode12;
+}
+MSABI float s_stateT(const void* self) {
+  need(self == g_loc);
+  log(kStateT);
+  return g_a.stateT;
+}
+bool tm6d8(bool ent, float t, uint32_t anim, uint32_t flags, float f40) {
+  log(kTm6d8, anim, flags | (ent ? 1u << 31 : 0u), t);
+  log(kTm6d8F40, 0, 0, f40);
+  return g_a.tm6d8;
+}
+MSABI bool s_tm6d8(const void* tm, const void* ent, float t, uint32_t anim, uint32_t flags, float f40) {
+  need(tm == g_tm && (!ent || ent == g_ent));
+  return tm6d8(ent != nullptr, t, anim, flags, f40);
+}
 MSABI bool s_hop(const void* self, uint64_t a, uint64_t b, uint64_t c) {
   need(self == g_loc && !uint8_t(a) && !uint8_t(b) && !uint8_t(c));
   log(kHop);
   return g_a.hop;
 }
 
-struct PortCheck final : BeamMoveCheckEnv {
+// The BeamCheckEnv answers both Locals' CheckTransitions share.
+template <class Base>
+struct PortBeamCheck : Base {
   bool Ready() override {
     log(kReady);
     return g_a.ready;
@@ -423,6 +454,9 @@ struct PortCheck final : BeamMoveCheckEnv {
     log(kBe0);
     return g_a.be0;
   }
+};
+
+struct PortCheck final : PortBeamCheck<BeamMoveCheckEnv> {
   bool TmF802Bit6() override { return (g_tm[0x802] >> 6) & 1; }
   bool NearPoint(float dist, float h) override {
     log(kNear, U(h), 0, dist);
@@ -461,6 +495,51 @@ struct PortCheck final : BeamMoveCheckEnv {
     return g_a.blocked;
   }
   bool Request(uint32_t classInfo, const LedgeRequestHead& d) override { return request(classInfo, &d); }
+};
+
+// 0x120a0d0's env: BeamIdle's CheckTransitions never gets past its TM checks here.
+struct PortChargeCheck final : PortBeamCheck<BeamChargeJumpCheckEnv> {
+  [[noreturn]] static void deeper() { std::abort(); }
+  bool HasCombat() override {
+    log(kCombat);
+    return g_a.combat;
+  }
+  bool CombatMode12() override {
+    log(kMode12);
+    return g_a.mode12;
+  }
+  float TimeInState() override {
+    log(kStateT);
+    return g_a.stateT;
+  }
+  bool Q115dd50() override { deeper(); }
+  uint8_t ActorF2f7e0() override { deeper(); }
+  const BeamIdleProc& Processor() override { deeper(); }
+  bool Proc1209050() override { deeper(); }
+  bool NextBeam(ledge::Entry*, float, bool) override { deeper(); }
+  bool PlatformChanged() override { deeper(); }
+  bool PerchTarget() override { deeper(); }
+  bool Pressed(uint32_t, float) override { deeper(); }
+  bool Tm528() override { deeper(); }
+  bool DropEligible() override { deeper(); }
+  bool Fall() override { deeper(); }
+  void LockActions() override { deeper(); }
+  bool F93d70() override { deeper(); }
+  bool Move(float, uint32_t, const ledge::Entry*, uint32_t) override { deeper(); }
+  bool OtherResolves() override { deeper(); }
+  double Dt() override { deeper(); }
+  bool Tm340() override { deeper(); }
+  bool Tm318() override { deeper(); }
+  bool LocalVfa0() override { deeper(); }
+  bool TrackerCharge(float* charge) override {
+    if (!g_a.tracker) return false;
+    *charge = g_a.charge;
+    return true;
+  }
+  bool BeamIdle(uint64_t handle, float t, uint32_t anim, uint32_t flags, float f40) override {
+    need(handle == ref().handle);
+    return tm6d8(resolve(), t, anim, flags, f40);
+  }
 };
 
 void put(uint8_t* at, const void* p) { std::memcpy(at, &p, 8); }
@@ -504,6 +583,9 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x29ba530, (const void*)&s_blocked);
   o.exe.patch_jump(0x119fac0, (const void*)&s_request);
   o.exe.patch_jump(0x12045f0, (const void*)&s_hop);
+  o.exe.patch_jump(0x115c720, (const void*)&s_combat);
+  o.exe.patch_jump(0x115c690, (const void*)&s_mode12);
+  o.exe.patch_jump(0x3673d70, (const void*)&s_stateT);
   g_locVt[0x98 / 8] = (void*)&s_inputs;
   g_tmVt[0x688 / 8] = (void*)&s_tm688;
   g_tmVt[0x1c0 / 8] = (void*)&s_tm1c0;
@@ -517,6 +599,7 @@ int main(int argc, char** argv) {
   g_tmVt[0xe0 / 8] = (void*)&s_jump;
   g_tmVt[0x728 / 8] = (void*)&s_tm728;
   g_tmVt[0x650 / 8] = (void*)&s_tm650;
+  g_tmVt[0x6d8 / 8] = (void*)&s_tm6d8;
   g_macroVt[0x60 / 8] = (void*)&s_macro;
   put(g_tm, g_tmVt);
   put(g_macro, g_macroVt);
@@ -526,13 +609,15 @@ int main(int argc, char** argv) {
   put(g_cache + 0xe8, g_points);
   put(g_cache + 0xf8, g_mover);
   const auto checkFn = o.fn<MSABI bool (*)(void*)>(0x120d250);
+  const auto chargeCheckFn = o.fn<MSABI bool (*)(void*)>(0x120a0d0);
   double& frameDt = o.exe.ref<double>(0xc10e6e8);
   void*& glob = o.exe.ref<void*>(0xb223c48);
   const BeamMoveTypeIds ids{o.exe.ref<uint32_t>(0xb2378bc), o.exe.ref<uint32_t>(0xb2379bc)};
   BeamMoveLocal& L = *reinterpret_cast<BeamMoveLocal*>(g_loc);
   uint8_t start[sizeof g_loc], exeLoc[sizeof g_loc];
   Rng r(1);
-  long failed = 0, taken = 0, offEnd = 0, side = 0, charges = 0, idles = 0, hops = 0;
+  long failed = 0, taken = 0, offEnd = 0, side = 0, charges = 0, idles = 0, hops = 0, chargeCases = 0, chargeTaken = 0,
+       backToIdle = 0;
   for (long n = 0; n < cases; n++) {
     for (uint8_t& x : g_loc) x = uint8_t(r.next());
     put(g_loc, g_locVt);
@@ -647,6 +732,7 @@ int main(int argc, char** argv) {
       if (failed > 50) break;
     }
     taken += go;
+
     for (const Call& c : g_log) {
       offEnd += c.id == kNear;
       side += c.id == kSideIn;
@@ -654,9 +740,47 @@ int main(int argc, char** argv) {
       idles += c.id == kRequest && c.a == 0xb237840;
       hops += c.id == kHop;
     }
+
+    // 0x120a0d0 on the same Local bytes as a BeamIdle Local; BeamIdle's CheckTransitions returns at its TM checks.
+    {
+      g_a.ready = r.chance(60);
+      g_a.combat = r.chance(50);
+      g_a.mode12 = r.chance(50);
+      g_a.stateT = r.chance(5) ? r.any(1) : r.chance(5) ? 0.35f : r.uni(0.0f, 0.7f);
+      const bool early = !g_a.ready || (g_a.combat && !g_a.mode12 && !(double(g_a.stateT) >= 0.35));
+      if (!early && !g_a.b0d0) g_a.tm688 = true;
+      g_a.tm6d8 = r.chance(50);
+      std::memcpy(g_loc, start, sizeof start);
+      g_log.clear();
+      const bool exeC = chargeCheckFn(g_loc);
+      const std::vector<Call> exeC_log = g_log;
+      std::memcpy(exeLoc, g_loc, sizeof exeLoc);
+      std::memcpy(g_loc, start, sizeof start);
+      g_log.clear();
+      PortChargeCheck cenv;
+      const bool portC = BeamChargeJumpCheckTransitions(*reinterpret_cast<BeamIdleLocal*>(g_loc), ref(), cenv);
+      chargeCases++;
+      chargeTaken += portC;
+      for (const Call& c : g_log) backToIdle += c.id == kTm6d8;
+      if (portC != exeC || g_log != exeC_log || std::memcmp(exeLoc, g_loc, sizeof exeLoc)) {
+        if (failed++ < 5) {
+          std::fprintf(stderr, "case %ld charge check: %d/%d, %zu vs %zu calls;", n, exeC, portC, exeC_log.size(),
+                       g_log.size());
+          for (size_t i = 0; i < std::min(exeC_log.size(), g_log.size()); i++)
+            if (!(exeC_log[i] == g_log[i])) {
+              std::fprintf(stderr, " call %zu id %d/%d a %x/%x b %x/%x f %g/%g", i, exeC_log[i].id, g_log[i].id,
+                           exeC_log[i].a, g_log[i].a, exeC_log[i].b, g_log[i].b, exeC_log[i].f, g_log[i].f);
+              break;
+            }
+          std::fprintf(stderr, "\n");
+        }
+        if (failed > 50) break;
+      }
+    }
   }
   std::printf("state_beam_move_check_oracle: %ld cases, %ld taken; %ld path-end near tests, %ld side inputs, %ld "
-              "charge-jump requests, %ld idle requests, %ld hop checks; %ld mismatches\n",
-              cases, taken, offEnd, side, charges, idles, hops, failed);
+              "charge-jump requests, %ld idle requests, %ld hop checks; charge-jump check %ld cases, %ld taken, %ld "
+              "back to BeamIdle; %ld mismatches\n",
+              cases, taken, offEnd, side, charges, idles, hops, chargeCases, chargeTaken, backToIdle, failed);
   return failed ? 1 : 0;
 }

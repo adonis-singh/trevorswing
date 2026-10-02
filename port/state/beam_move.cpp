@@ -691,12 +691,12 @@ BeamIdleRequest IdleRequest(uint32_t typeId, const ledge::Entry& ref) {
 
 }  // namespace
 
-bool BeamMoveChargeJump(const ledge::Entry& ref, const BeamMoveTypeIds& ids, BeamMoveCheckEnv& env) {
+bool BeamChargeJump(const ledge::Entry& ref, uint32_t typeId, BeamChargeEnv& env) {
   float charge;
   if (!env.TrackerCharge(&charge) || 0.0001f >= charge) return false;
   const bool held = env.Macro100();
   if (env.ChargeJumpBlocked() || held) return false;
-  BeamIdleRequest d = IdleRequest(ids.chargeJump, ref);
+  BeamIdleRequest d = IdleRequest(typeId, ref);
   d.anim = 0x7fd82c63;
   d.charge = 1;
   return env.Request(0xb237940, d.head);
@@ -756,7 +756,7 @@ bool BeamMoveCheckTransitions(BeamMoveLocal& L, const ledge::Entry& ref, const B
       idle = false;
       if (!(t > L.stopTime)) return env.Q12045f0();
     }
-    if (BeamMoveChargeJump(ref, ids, env)) return true;
+    if (BeamChargeJump(ref, ids.chargeJump, env)) return true;
     if (idle && BeamMoveToIdle(ref, ids, env)) return true;
   }
   return env.Q12045f0();
