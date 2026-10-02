@@ -35,7 +35,8 @@ never does.
 
 Answers (lead's answer_diff): tse_game --answers from the GTA run's start and hand-over camera (as sbs_host engine,
 without frames) logs the env answers the host gives the ported code; tests/host/answer_diff diffs them against the
-same calls in the MSM2 recording. The report keeps its lines, the sheet the differing ones.
+same calls in the MSM2 recording. The report keeps its lines, the sheet the differing ones. gta_answers: the same
+diff on the GTA host's own answers (the plugin's log, in script frames: sbs_<cfg>_answers.bin from sbs_host run).
 """
 import csv
 import json
@@ -150,9 +151,12 @@ def answers(gdir: Path, name: str) -> list[str]:
     sbs_host.run_tse_game([str(sbs_host.HEAD_BUILD / "engine/tse_game")], cfg, pad, out,
                           [r0[k] for k in ("x", "y", "z", "heading")], (rh["cam_rx"], rh["cam_rz"]),
                           ["--answers", str(out / "answers.bin")])
+    return answer_diff(cfg, out / "answers.bin")
+
+
+def answer_diff(cfg: dict, log: Path) -> list[str]:
     res = subprocess.run([sbs_host.HEAVY, str(sbs_host.HEAD_BUILD / "tests/host/answer_diff"),
-                          str(sbs_host.ROOT / cfg["msm2"]), str(out / "answers.bin")],
-                         check=True, capture_output=True, text=True)
+                          str(sbs_host.ROOT / cfg["msm2"]), str(log)], check=True, capture_output=True, text=True)
     return res.stdout.splitlines()
 
 
@@ -216,6 +220,7 @@ def report(gdir: Path, name: str) -> dict:
     out["pass"] = all(c["first"] is None or (c["first"] >= split["row"] and ch != "swing_clip")
                       for ch, c in out["channels"].items())
     out["answers"] = answers(gdir, name)
+    out["gta_answers"] = answer_diff(cfg, gdir / f"sbs_{name}_answers.bin")
     return out
 
 

@@ -402,6 +402,7 @@ def run(cfg_path: Path) -> None:
     log = gtactl.CTL / f"sbs_{name}.csv"
     for f in (log, gtactl.CTL / f"sbs_{name}_bones.csv", gtactl.CTL / f"sbs_{name}_world.csv"):
         shutil.copy2(f, sdir / f.name)
+    script_answers(gtactl.CTL / f"sbs_{name}_answers.bin", sdir / f"sbs_{name}_answers.bin", int(start["frame"]))
     logged = {int(r["frame"]): r for r in csv.DictReader(open(sdir / log.name))}
     before_hand = logged[int(start["frame"]) + hand - 1]
     gta_m = math.dist(*[(float(r["x"]), float(r["y"])) for r in (logged[int(start["frame"])], before_hand)])
@@ -602,6 +603,18 @@ def msm2_cam_pitch(cfg: dict, s: int) -> float:
 def zip_hands(cfg: dict) -> str:
     """MSM2's hand per web zip of the script (msm2rec handsf), which the host's zip hand pick keeps."""
     return msm2_rec(ROOT / cfg["msm2"])[3].read_text().strip()
+
+
+def script_answers(src: Path, dst: Path, start: int) -> None:
+    """The plugin's answers log (msm2host/answers.h records: kind, GTA frame count, size, data) from GTA frame `start`
+    on, with script frames, for tests/host/answer_diff."""
+    b, i, out = src.read_bytes(), 0, bytearray()
+    while i < len(b):
+        kind, frame, n = struct.unpack_from("<III", b, i)
+        if frame >= start:
+            out += struct.pack("<III", kind, frame - start, n) + b[i + 12:i + 12 + n]
+        i += 12 + n
+    dst.write_bytes(out)
 
 
 def initanim_rng(cfg: dict) -> str:
