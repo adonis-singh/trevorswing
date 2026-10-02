@@ -343,3 +343,20 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   maps the scales to entities, for when the computed ones matter.
 - Head 132-shot reference (foliage ambient included, cache of 15:08): mae .0210, ssim .9410, bias +.0062
   (day .0198, night .0222); data/scratch/engine-render/oracle_head.
+
+## 10-02 17:30 reflection map stage 2 (the world in the cube)
+
+- Per face: sky (stage 1), then the opaque visible entities into a 512 px face G-buffer (reflection_gbuffer.frag,
+  the reflection techniques 03744 / 03745 / 06114 / 06463), then cs_directional_cube (12224) as
+  reflection_light.frag over it (sun x nat^4, ambients x nat^2 / art^2, fog from the centre; sky texels kept).
+- RE: centre = cam + 0.1 forward (fn_44a980); face clip space is mirrored, so front faces are clockwise; near
+  0.05 (0x2888804) dither not ported; gReflectionTweaks (1,1,1,0) and its setter 0xc062c0 has no caller, so
+  emissive 0. reflection_lod_range / slod_range and the reflection_tweak_*_amb / emissive vars: no reader found
+  (byte scans of the timecycle frame offsets 0x600-0x61c), so the main view's list and ambients stand in.
+- Shared code: terrain.glsl (layer blend for gbuffer.frag and the cube), skyfog.glsl surfaceFog (fog.frag and
+  the cube).
+- 132 shots vs oracle_head: mae .0210 -> .0205, ssim .9410 -> .9453, psnr 30.95 -> 31.32, 65 better / 41
+  worse; street_level 12/12 better (-.0029, the glass now shows the next building), car 8/12 worse (+.0010,
+  uniform brighter floor; head's floor already +.027 over GTA). Stage 1 alone vs stage 2 on car: .0341 -> .0298.
+  Sheet data/scratch/engine-render/refl2_sheet.jpg; renders refl2_all.
+- Next: stage 3 local lights in the cube; the car-plaza floor brightness.
