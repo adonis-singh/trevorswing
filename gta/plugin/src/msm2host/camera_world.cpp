@@ -17,6 +17,7 @@ namespace msm2host {
 namespace {
 
 msm2::Vec3 row3(const msm2::Mat4& m, int i) { return {m.r[i].x, m.r[i].y, m.r[i].z}; }
+float dot(const msm2::Vec3& a, const msm2::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
 template <class T>
 T at(const uint8_t* p, size_t off) {
@@ -65,12 +66,13 @@ HostCamera GtaCameraWorld::start(const CameraTuning& t) {
                       t.roll_fx, t.pitch_fx, t.target, t.target_yaw, t.target_mat);
 }
 
-HostCamera GtaCameraWorld::place(const CameraTuning& t, const msm2::Mat4& gta, const msm2::Mat4& actor) {
+HostCamera GtaCameraWorld::place(const CameraTuning& t, const msm2::Mat4& gta, float fov, const msm2::Mat4& actor) {
     HostCamera c = start(t);
     const msm2::Vec3 f = row3(gta, 2), p = row3(actor, 3);
     cam::FollowCameraMover& mv = c.mover();
     mv.yaw = std::atan2(f.x, f.z);
     mv.pitch = -std::atan2(f.y, std::sqrt(f.x * f.x + f.z * f.z));
+    mv.turn_vx = mv.turn_vy = 0.0f;
     cam::CameraTargetBlender& b = c.blender();
     b.pos = p;
     b.delta = b.to_target = msm2::Vec3{};
@@ -80,7 +82,36 @@ HostCamera GtaCameraWorld::place(const CameraTuning& t, const msm2::Mat4& gta, c
     tg.prev = tg.src;
     c.target().mat = actor;
     c.targetEnd();
+
+    cam::FollowController& k = c.controller();
+    cam::CamBlock blk = k.out;
+    blk.v[0] = fov;
+    k.out = blk;
+    mv.pivot_off = cam::FollowController_Pivot(k, actor);
+    mv.pivot = cam::FollowCameraMover_Pivot(mv, p, actor);
+    const msm2::Vec3 d{gta.r[3].x - mv.pivot.x, gta.r[3].y - mv.pivot.y, gta.r[3].z - mv.pivot.z};
+    const msm2::Vec3 l{dot(d, row3(gta, 0)), dot(d, row3(gta, 1)), dot(d, row3(gta, 2))};
+    for (int i = 4; i < 13; i += 3) {
+        blk.v[i] = l.x / k.off_scale.x;
+        blk.v[i + 1] = l.y / k.off_scale.y;
+        blk.v[i + 2] = l.z / k.off_scale.z;
+    }
+    k.from = k.blend_raw = blk;
+    for (int i = 4; i < 13; i += 3) {
+        blk.v[i] = l.x;
+        blk.v[i + 1] = l.y;
+        blk.v[i + 2] = l.z;
+    }
+    k.blend = k.out = k.out_from = k.out_to = blk;
+    k.blend_w = k.out_w = 1.0f;
+    k.blend_vel = k.out_vel = 0.0f;
+    k.mode = 0;
+    k.inited = 1;
+    mv.off_level = mv.off_neg = mv.off_pos = mv.off_local = l;
+    mv.off_world = mv.offset = d;
+    mv.coll_scale = 1.0f;
     c.matrixState() = gta;
+    c.lensState() = fov * 0.0174532925f;
     return c;
 }
 

@@ -659,7 +659,7 @@ int main(int argc, char** argv) {
     SwingDriver drv{};
     bool hosted = false, last_swing = false;
     g_free = false;
-    bool snap_next = false, free_done = false;
+    bool free_done = false;
     uint32_t gap_macro = 0;
     uint64_t free_hit_sweeps = 0, gap_frame = 0;
     float gap_max_d = 0, gap_max_a = 0;
@@ -956,13 +956,12 @@ int main(int argc, char** argv) {
               if (run_place) {
                 // The camera target is the recording's here, so the hero is its matrix.
                 const uint64_t rec_cm = host.controller().cm;
-                host = msm2host::GtaCameraWorld::place(*tun, cam_rec, host.target().mat);
+                host = msm2host::GtaCameraWorld::place(*tun, cam_rec, host.lensFov() * 57.2957795f, host.target().mat);
                 rebase_cm(host.controller(), tun->ctrl.cm, rec_cm);
                 rebase_cm(host.mover(), tun->ctrl.cm, rec_cm);
                 rebase_cm(host.blender(), tun->ctrl.cm, rec_cm);
                 rebase_cm(host.collision(), tun->ctrl.cm, rec_cm);
               }
-              snap_next = run_place;
               std::printf("  %s at frame %llu (macro %#x)\n", run_place ? "placed" : "free", (unsigned long long)c.frame, m);
             }
             gw.frame(hero, host);
@@ -981,8 +980,7 @@ int main(int argc, char** argv) {
         else if (inactive)
           host.resetInactive((c.pre_regs().r8 & 0xff) != 0, world());
         else
-          host.update(snap_next || (c.pre_regs().r8 & 0xff) != 0, world());
-        snap_next = false;
+          host.update((c.pre_regs().r8 & 0xff) != 0, world());
         if (!(gta && hosted) && ci.m2calls.call == &c && ci.m2calls.issued) ci.m2calls.check(C(16));
         // The Follower reads of SwingCam against the recorded results. The recorded 0x105e120 result is also the
         // world part the host ANDs with its Follower test.

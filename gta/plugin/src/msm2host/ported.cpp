@@ -355,14 +355,14 @@ public:
     void enter(const Seed& s, World& world) override {
         if (groundLaunchReq_) {
             groundLaunchReq_ = false;
-            placeCamera(s.camera);
+            placeCamera(s.camera, s.cameraFov);
             launchStateEnter();
             launchEntry_ = true;
             return;
         }
         if (groundJumpReq_) {
             groundJumpReq_ = false;
-            placeCamera(s.camera);
+            placeCamera(s.camera, s.cameraFov);
             air_.enterJumpData(groundJump_.type, groundJump_, airFrame());
             move_ = Move::Jump;
             zip_.stateChanged(ZipState::Jump);
@@ -397,7 +397,7 @@ public:
         inputNow_ = input_->startTime();
         cam_ = s.camera;
         setActor(pos_, forward_);
-        placeCamera(s.camera);
+        placeCamera(s.camera, s.cameraFov);
         moverReset();
         moverDt_ = 0.0f;
         hunter_.reset();
@@ -590,10 +590,13 @@ private:
         return 2.0f * std::atan(std::tan(deg * 0.5f * 0.0174532925f) * (9.0f / 16.0f)) * 57.2957795f;
     }
 
-    void placeCamera(const Mat4& gta) {
-        camera_ = GtaCameraWorld::place(*camTun_, gta, xf_);
+    static float horizontalFov(float deg) {
+        return 2.0f * std::atan(std::tan(deg * 0.5f * 0.0174532925f) * (16.0f / 9.0f)) * 57.2957795f;
+    }
+
+    void placeCamera(const Mat4& gta, float gtaFov) {
+        camera_ = GtaCameraWorld::place(*camTun_, gta, horizontalFov(gtaFov), xf_);
         fov_ = camera_.lensFov() * 57.2957795f;
-        camSnap_ = true;
         camFx_ = false;
         camRendered_ = gta;
     }
@@ -634,8 +637,7 @@ private:
         if (h.jumpState && !air_.diving() && !air_.tricking() && !air_.windup())
             air_.cameraCallback(dt, xyz(moved.r[3]), mover_, camTarget_);
         camera_.targetFrame(dt, camWorld_);
-        camera_.update(camSnap_, camWorld_);
-        camSnap_ = false;
+        camera_.update(false, camWorld_);
         camera_.targetUpdate(camWorld_);
         camera_.frameA(camWorld_);
         camera_.frameB(dt, true, camWorld_);
@@ -3346,7 +3348,6 @@ private:
     WorldSweeps camSweeps_;
     GtaCameraWorld camWorld_;
     HostCamera camera_;
-    bool camSnap_ = true;
     bool camFx_ = false;  // the roll and pitch effects are applied to camera_'s matrix
     Mat4 camRendered_{};  // the last rendered camera, with effects
     std::vector<uint8_t> ledgeFile_;
