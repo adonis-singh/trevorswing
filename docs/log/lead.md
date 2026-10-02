@@ -233,3 +233,13 @@
   Host: airMotion = rates + moverFacing (zipMotion's lines). tse_game rt140_perch per-frame turn +1.62, 2.62, 3.11,
   3.29, 3.44 ... 0.84 vs MSM2 1.6, 2.7, 3.1, 3.3, 3.4 ... 0.9 (data/scratch/lead/facing/new3).
 - Item 6: CLEAR_PED_TASKS_IMMEDIATELY on grounded hand-backs (cc52a434), from gta-host's land2.
+
+## 10-02 15:00-15:21 seeded swing on the fall clip; setting 0x59
+
+- sbs-20261002-144240 rt140 (seeded) kept fall_land through the swing; its perched run, first in the session, ended
+  by a grounded hand-back mid-intro on 0x96D8236F. proc_ (+0x1f8, SwingRequest's last request) survives entries while
+  Host::enter resets the graph (b68f7f92), so the next swing's start 0x96D8236F was never requested. The snapshot's
+  +0x1f8 is 0; offline tse_game (one entry) plays intro 141. swing-host ports vf10 0x1328370 (it stores +0x1f8 at
+  0x132853a) on every entry.
+- state_swing_start reads 0x59 from TS_setting: testset.1002-1507, 27 sessions, 61,233 checks, 0 mismatches.
+- Deleted data/gta/tuning/high_swings.tsair13 (notice 14:33).
