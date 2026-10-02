@@ -10,6 +10,7 @@
 // skydisc.vert / skydisc.frag. Not reproduced: the sky plane.
 #include "globals.glsl"
 
+layout(constant_id = 0) const bool kReflectionCube = false;  // drawn over the whole face, no scene depth to test
 layout(set = 0, binding = 2) uniform sampler samp;
 layout(set = 1, binding = 0) uniform texture2D textures[];
 layout(set = 2, binding = 4) uniform texture2D depthTex;
@@ -26,7 +27,7 @@ layout(location = 7) in vec3 vMoonDir;
 layout(location = 0) out vec4 outColor;
 
 void main() {
-    if (texelFetch(depthTex, ivec2(gl_FragCoord.xy), 0).x != 0.0) discard;
+    if (!kReflectionCube && texelFetch(depthTex, ivec2(gl_FragCoord.xy), 0).x != 0.0) discard;
     uint detailTex = uint(G.skyTextures.y), ditherTex = uint(G.skyTextures.z);
     vec4 m0 = texture(sampler2D(perlinTex, samp), vUv.xy);
     vec4 m1 = texture(sampler2D(perlinTex, samp), vUv.zw);

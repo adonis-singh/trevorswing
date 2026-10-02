@@ -1,6 +1,7 @@
 #include "tse/renderer.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <unordered_set>
@@ -113,6 +114,12 @@ static const uint32_t kCloudhatVert[] = {
 static const uint32_t kCloudhatFrag[] = {
 #include "cloudhat.frag.inc"
 };
+static const uint32_t kReflectionParabFrag[] = {
+#include "reflection_parab.frag.inc"
+};
+static const uint32_t kReflectionBlurFrag[] = {
+#include "reflection_blur.frag.inc"
+};
 
 static uint32_t joaat(const char* s) {
     uint32_t h = 0;
@@ -210,6 +217,19 @@ constexpr uint32_t kSsdoFrames = 32;
 // fn_300010 cbuffer, gta_taa_peek)
 constexpr uint32_t kTaaFrames = 8;
 
+// REFLECTION_MAP_COLOUR (fn_2760c0 @0x276310..0x2763be) at settings ReflectionQuality 2: height S = the power of two
+// at or below sqrt(max(1, W / 2) * max(1, H / 2)), width 2 S; 6 mips below S = 1024, else 7 + log2(S / 1024). The
+// cube faces (REFLECTION_MAP_COLOUR_CUBE, fn_44a0d0 from @0x27647f) are S x S.
+struct ReflectionSize {
+    uint32_t s, mips;
+};
+ReflectionSize reflectionSize(uint32_t W, uint32_t H) {
+    uint32_t a = std::max(1u, W / 2), b = std::max(1u, H / 2);
+    uint32_t side = static_cast<uint32_t>(std::sqrt(static_cast<float>(a * b)));
+    uint32_t log2s = static_cast<uint32_t>(std::bit_width(side)) - 1;
+    return {1u << log2s, log2s < 10 ? 6u : 7u + (log2s - 10)};
+}
+
 float radicalInverse(uint32_t i, uint32_t base) {
     float f = 1.0f, r = 0.0f;
     for (; i; i /= base) f /= static_cast<float>(base), r += f * static_cast<float>(i % base);
@@ -255,6 +275,7 @@ struct Globals {
     Vec4f ssdoProjParams, gSSAOParams0, gSSAOParams5, ssdoResultSize, ssdoProj, ssdoParams;
     std::array<Vec4f, 3> viewInverse;
     uint32_t taaFrame[4];
+    Vec4f reflection;
 };
 
 // Opaque also covers alpha-clipped materials. ShadowProxy materials are drawn only into the shadow maps.
@@ -340,7 +361,7 @@ struct Renderer::Impl {
     uint32_t shadowDistanceMultVar;
     uint32_t spriteBrightnessVar, spriteTwinkleVar;
     uint32_t skySunHdrVar, skyMoonItenVar, skyStarsItenVar, skySunDiscSizeVar, skyMoonDiscSizeVar;
-    uint32_t lodMultVar, ssaoIntenVar;
+    uint32_t lodMultVar, ssaoIntenVar, reflectionHdrMultVar;
     std::array<uint32_t, 7> lodMultLevelVar;  // per rage::eLodType
     DistantHours distantHours;
 
@@ -357,7 +378,8 @@ struct Renderer::Impl {
                pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE, pCorona = VK_NULL_HANDLE, pPerlin = VK_NULL_HANDLE, pBloom = VK_NULL_HANDLE,
                pBloomAdd = VK_NULL_HANDLE, pHat = VK_NULL_HANDLE, pSkyDisc = VK_NULL_HANDLE, pGbufferTwoSided = VK_NULL_HANDLE,
                pBillboard = VK_NULL_HANDLE, pBillboardShadow = VK_NULL_HANDLE, pSsdoDownscale = VK_NULL_HANDLE, pSsdo = VK_NULL_HANDLE,
-               pSsdoUpscale = VK_NULL_HANDLE, pTaa = VK_NULL_HANDLE, pTaaResolve = VK_NULL_HANDLE;
+               pSsdoUpscale = VK_NULL_HANDLE, pTaa = VK_NULL_HANDLE, pTaaResolve = VK_NULL_HANDLE, pSkyCube = VK_NULL_HANDLE,
+               pReflectionParab = VK_NULL_HANDLE, pReflectionBlur = VK_NULL_HANDLE;
     vk::Image shadowAtlas, perlinMap;
     vk::Buffer globalsBuf, exposureBuf, skyBuf, hatMeshBuf, uv2Buf;
     uint32_t skyIndexCount = 0;
@@ -398,6 +420,7 @@ struct Renderer::Impl {
           skyMoonDiscSizeVar(timecycle.var("sky_moon_disc_size")),
           lodMultVar(timecycle.var("lod_mult")),
           ssaoIntenVar(timecycle.var("ssao_inten")),
+          reflectionHdrMultVar(timecycle.var("reflection_hdr_mult")),
           lodMultLevelVar{timecycle.var("lod_mult_hd"), timecycle.var("lod_mult_lod"), timecycle.var("lod_mult_slod1"),
                           timecycle.var("lod_mult_slod2"), timecycle.var("lod_mult_slod3"), timecycle.var("lod_mult_orphanhd"),
                           timecycle.var("lod_mult_slod4")},
@@ -451,7 +474,7 @@ struct Renderer::Impl {
         vkDeviceWaitIdle(ctx.dev);
         for (VkPipeline p : {pGbuffer, pDecal, pDecalEmissive, pLighting, pSky, pFog, pFogRays, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pCorona, pPerlin,
                              pBloom, pBloomAdd, pHat, pSkyDisc, pGbufferTwoSided, pBillboard, pBillboardShadow, pSsdoDownscale, pSsdo, pSsdoUpscale,
-                             pTaa, pTaaResolve})
+                             pTaa, pTaaResolve, pSkyCube, pReflectionParab, pReflectionBlur})
             vkDestroyPipeline(ctx.dev, p, nullptr);
         ctx.destroy(shadowAtlas);
         ctx.destroy(perlinMap);
@@ -685,20 +708,20 @@ struct Renderer::Impl {
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &frameLayout));
         // G-buffer 0-3, depth, HDR, shadow atlas, perlin map, bloom chain; SSDO linear depth, packed result and AO
         // sampled (9-11) and as storage images (12-14); the two SSDO histories sampled (15) and as storage (16); the
-        // TAA accumulator (17, storage); the fog rays (18)
-        VkDescriptorSetLayoutBinding tb[19];
-        for (uint32_t i = 0; i < 19; i++)
+        // TAA accumulator (17, storage); the fog rays (18); the reflection cube (19) and paraboloid map (20)
+        VkDescriptorSetLayoutBinding tb[21];
+        for (uint32_t i = 0; i < 21; i++)
             tb[i] = {i, (i >= 12 && i <= 14) || i == 16 || i == 17 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
                      i == 8 ? kBloomTargets : i == 15 || i == 16 ? 2u : 1u, all, nullptr};
         // the bloom chain is indexed by a push constant; partially bound so only the image a pass reads must be in
         // the shader-read layout
-        VkDescriptorBindingFlags tflags[19] = {};
+        VkDescriptorBindingFlags tflags[21] = {};
         tflags[8] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
         VkDescriptorSetLayoutBindingFlagsCreateInfo tfi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
-        tfi.bindingCount = 19;
+        tfi.bindingCount = 21;
         tfi.pBindingFlags = tflags;
         lci.pNext = &tfi;
-        lci.bindingCount = 19;
+        lci.bindingCount = 21;
         lci.pBindings = tb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &targetLayout));
         lci.pNext = nullptr;
@@ -706,7 +729,7 @@ struct Renderer::Impl {
         VkDescriptorPoolSize sizes[5] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 11},
                                          {VK_DESCRIPTOR_TYPE_SAMPLER, 5},
-                                         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 14 + kBloomTargets},
+                                         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 16 + kBloomTargets},
                                          {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         dpi.maxSets = 2;
@@ -765,13 +788,14 @@ struct Renderer::Impl {
         bool shadowDepth = false;  // standard depth (0 at the sun end), slope-scaled bias
         bool cullBack = false;
         bool billboard = false;  // col1 and tan read as one float each (trees_lod2 vertices, cache_format.h)
+        const VkSpecializationInfo* fsSpec = nullptr;
     };
 
     VkPipeline graphics(const PipeDesc& d) {
         VkShaderModule vs = ctx.shader(d.vs, d.vsBytes), fs = ctx.shader(d.fs, d.fsBytes);
         VkPipelineShaderStageCreateInfo st[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}, {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}};
         st[0].stage = VK_SHADER_STAGE_VERTEX_BIT, st[0].module = vs, st[0].pName = "main";
-        st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT, st[1].module = fs, st[1].pName = "main";
+        st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT, st[1].module = fs, st[1].pName = "main", st[1].pSpecializationInfo = d.fsSpec;
         VkVertexInputBindingDescription vb{0, sizeof(fmt::Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
         VkVertexInputAttributeDescription va[7] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(fmt::Vertex, pos)},
                                                    {1, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(fmt::Vertex, nrm)},
@@ -876,6 +900,16 @@ struct Renderer::Impl {
         pDecalEmissive = graphics(dd);
         pLighting = graphics({kFullscreenVert, kLightingFrag, sizeof(kFullscreenVert), sizeof(kLightingFrag), false, false, false, false, {kHdr}, {opaque}});
         pSky = graphics({kSkyVert, kSkyFrag, sizeof(kSkyVert), sizeof(kSkyFrag), false, false, false, false, {kHdr}, {opaque}});
+        const VkBool32 cubeSky = VK_TRUE;
+        const VkSpecializationMapEntry cubeEntry{0, 0, sizeof(cubeSky)};
+        const VkSpecializationInfo cubeSpec{1, &cubeEntry, sizeof(cubeSky), &cubeSky};
+        PipeDesc cd{kSkyVert, kSkyFrag, sizeof(kSkyVert), sizeof(kSkyFrag), false, false, false, false, {kHdr}, {opaque}};
+        cd.fsSpec = &cubeSpec;
+        pSkyCube = graphics(cd);
+        pReflectionParab = graphics({kFullscreenVert, kReflectionParabFrag, sizeof(kFullscreenVert), sizeof(kReflectionParabFrag), false, false, false,
+                                     false, {kHdr}, {opaque}});
+        pReflectionBlur = graphics({kFullscreenVert, kReflectionBlurFrag, sizeof(kFullscreenVert), sizeof(kReflectionBlurFrag), false, false, false,
+                                    false, {kHdr}, {opaque}});
         // sky + 0x65c: colour src x dest alpha + dst, alpha src
         VkPipelineColorBlendAttachmentState disc{};
         disc.blendEnable = VK_TRUE;
@@ -1325,6 +1359,8 @@ struct Renderer::Impl {
                           std::clamp(coronaSettings.screenEdgeMinDistForFade, 0.0f, 1.0f), static_cast<float>(streamer.fxTexture(kFxCorona))};
         g.coronaBase = {coronaSettings.baseValue[0], coronaSettings.baseValue[1], coronaSettings.baseValue[2], 0.0f};
         Cascades cs = fitCascades(g, L.gDirectionalLight, tf.kf[shadowDistanceMultVar]);
+        const ReflectionSize refl = reflectionSize(W, H);
+        g.reflection = {static_cast<float>(refl.mips), 0.0f, 0.0f, 0.0f};
         std::memcpy(globalsBuf.mapped, &g, sizeof(g));
         StreamStats before = streamer.stats();
 
@@ -1589,7 +1625,13 @@ struct Renderer::Impl {
         Target fogRays;
         fogRays.img = ctx.image(kFogRays, W / 2, H / 2, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
         VkDescriptorImageInfo fogRaysInfo{VK_NULL_HANDLE, fogRays.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet wt[12];
+        // the paraboloid map stays in the general layout: each blur pass renders one mip and samples the one above
+        Target reflCube, reflMap;
+        reflCube.img = ctx.image(kHdr, refl.s, refl.s, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT, {}, 6);
+        reflMap.img = ctx.image(kHdr, refl.s * 2, refl.s, refl.mips, rt, VK_IMAGE_ASPECT_COLOR_BIT);
+        VkDescriptorImageInfo reflInfo[2] = {{VK_NULL_HANDLE, reflCube.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+                                             {VK_NULL_HANDLE, reflMap.img.view, VK_IMAGE_LAYOUT_GENERAL}};
+        VkWriteDescriptorSet wt[13];
         for (auto& w : wt) w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, targetSet, 0, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE};
         wt[0].dstBinding = 0, wt[0].descriptorCount = 8, wt[0].pImageInfo = ti;
         wt[1].dstBinding = 8, wt[1].descriptorCount = kBloomTargets, wt[1].pImageInfo = bi;
@@ -1602,7 +1644,8 @@ struct Renderer::Impl {
         }
         wt[10].dstBinding = 17, wt[10].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, wt[10].pImageInfo = &accInfo;
         wt[11].dstBinding = 18, wt[11].pImageInfo = &fogRaysInfo;
-        vkUpdateDescriptorSets(ctx.dev, 12, wt, 0, nullptr);
+        wt[12].dstBinding = 19, wt[12].descriptorCount = 2, wt[12].pImageInfo = reflInfo;
+        vkUpdateDescriptorSets(ctx.dev, 13, wt, 0, nullptr);
 
         vk::Buffer readback = ctx.buffer(VkDeviceSize(W) * H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
@@ -1681,6 +1724,84 @@ struct Renderer::Impl {
         vkCmdDraw(cb, 3, 1, 0, 0);
         vkCmdEndRendering(cb);
         layoutTo(cb, perlin, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
+
+        // Reflection map (fn_44d110): the sky into the cube at the eye with the reflection pass's sky constants
+        // (fn_b75d00 pass 3: hdrIntensity and sky_sun_hdr times reflection_hdr_mult; fn_1c29910 likewise the fog
+        // colours), then paraboloid level 0 and the mip blur. Level i > 0 uses n x n taps, n = 2a - 1 with
+        // a = i + 5 - mips, at least 1 (a = i when mips < 6).
+        std::vector<VkImageView> reflViews;
+        auto uploadGlobals = [&](const Globals& v) {
+            VkMemoryBarrier2 ub{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+            ub.srcStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | FRAG, ub.dstStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+            ub.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            VkDependencyInfo ud{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+            ud.memoryBarrierCount = 1;
+            ud.pMemoryBarriers = &ub;
+            vkCmdPipelineBarrier2(cb, &ud);
+            vkCmdUpdateBuffer(cb, globalsBuf.buf, 0, sizeof(Globals), &v);
+            ub = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, nullptr, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | FRAG | COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT};
+            vkCmdPipelineBarrier2(cb, &ud);
+        };
+        auto renderTo = [&](VkImageView view, VkImageLayout layout, uint32_t w, uint32_t h, VkPipeline p, uint32_t vertices) {
+            VkRenderingAttachmentInfo a{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+            a.imageView = view;
+            a.imageLayout = layout;
+            a.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            a.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            VkRenderingInfo r{VK_STRUCTURE_TYPE_RENDERING_INFO};
+            r.renderArea = {{0, 0}, {w, h}};
+            r.layerCount = 1;
+            r.colorAttachmentCount = 1;
+            r.pColorAttachments = &a;
+            VkViewport v{0, 0, static_cast<float>(w), static_cast<float>(h), 0, 1};
+            vkCmdSetViewport(cb, 0, 1, &v);
+            vkCmdSetScissor(cb, 0, 1, &r.renderArea);
+            vkCmdBeginRendering(cb, &r);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+            vkCmdDraw(cb, vertices, 1, 0, 0);
+            vkCmdEndRendering(cb);
+        };
+        Globals rg = g;
+        float hdrMult = tf.kf[reflectionHdrMultVar];
+        rg.skyParams[0] *= hdrMult;
+        for (int i = 0; i < 3; i++) {
+            rg.sunColorHdr[i] *= hdrMult;
+            rg.globalFogColor[i] *= hdrMult, rg.globalFogColorE[i] *= hdrMult, rg.globalFogColorN[i] *= hdrMult, rg.globalFogColorMoon[i] *= hdrMult;
+        }
+        // face f: clip (sc, tc, near, ma) of P - eye, with Vulkan's cube face selection (sc, tc, ma per major axis)
+        const Vec3 faceAxes[6][3] = {{{0, 0, -1}, {0, -1, 0}, {1, 0, 0}},  {{0, 0, 1}, {0, -1, 0}, {-1, 0, 0}}, {{1, 0, 0}, {0, 0, 1}, {0, 1, 0}},
+                                     {{1, 0, 0}, {0, 0, -1}, {0, -1, 0}}, {{1, 0, 0}, {0, -1, 0}, {0, 0, 1}},  {{-1, 0, 0}, {0, -1, 0}, {0, 0, -1}}};
+        layoutTo(cb, reflCube, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, COLOR_OUT, COLOR_W);
+        for (uint32_t f = 0; f < 6; f++) {
+            auto row = [&](Vec3 a) { return std::array<float, 4>{a.x, a.y, a.z, -(a.x * cam.eye.x + a.y * cam.eye.y + a.z * cam.eye.z)}; };
+            std::array<float, 4> rows[4] = {row(faceAxes[f][0]), row(faceAxes[f][1]), {0, 0, 0, kNear}, row(faceAxes[f][2])};
+            for (int i = 0; i < 4; i++)
+                for (int j = 0; j < 4; j++) rg.viewProj[j * 4 + i] = rows[i][j];
+            uploadGlobals(rg);
+            reflViews.push_back(ctx.view(reflCube.img, 0, f));
+            renderTo(reflViews.back(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, refl.s, refl.s, pSkyCube, skyIndexCount);
+        }
+        uploadGlobals(g);
+        layoutTo(cb, reflCube, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
+        layoutTo(cb, reflMap, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_NONE, 0, COLOR_OUT, COLOR_W);
+        VkMemoryBarrier2 rb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, nullptr, COLOR_OUT, COLOR_W, FRAG | COLOR_OUT, SAMPLED | COLOR_W};
+        VkDependencyInfo rbd{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        rbd.memoryBarrierCount = 1;
+        rbd.pMemoryBarriers = &rb;
+        for (uint32_t i = 0; i < refl.mips; i++) {
+            reflViews.push_back(ctx.view(reflMap.img, i, 0));
+            if (i > 0) {
+                int32_t a = refl.mips < 6 ? static_cast<int32_t>(i) : std::max(1, static_cast<int32_t>(i) + 5 - static_cast<int32_t>(refl.mips));
+                struct {
+                    float params[4];
+                    uint32_t srcMip;
+                } bp{{0.0f, static_cast<float>(2 * a - 1), 1.0f, static_cast<float>(1u << i) / static_cast<float>(2 * refl.s)}, i - 1};
+                vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 16, sizeof(bp), &bp);
+            }
+            renderTo(reflViews.back(), VK_IMAGE_LAYOUT_GENERAL, (refl.s * 2) >> i, refl.s >> i, i == 0 ? pReflectionParab : pReflectionBlur, 3);
+            vkCmdPipelineBarrier2(cb, &rbd);
+        }
         vkCmdSetViewport(cb, 0, 1, &vpt);
         vkCmdSetScissor(cb, 0, 1, &sc);
 
@@ -1932,6 +2053,9 @@ struct Renderer::Impl {
         for (auto& t : gbuf) ctx.destroy(t.img);
         for (Target* t : {&depth, &hdr, &ldr, &ssdoDepth, &ssdoPacked, &ao, &ssdoHistory[0], &ssdoHistory[1], &taaAcc, &fogRays}) ctx.destroy(t->img);
         for (auto& t : bloom) ctx.destroy(t.img);
+        for (VkImageView v : reflViews) vkDestroyImageView(ctx.dev, v, nullptr);
+        ctx.destroy(reflCube.img);
+        ctx.destroy(reflMap.img);
         ctx.destroy(readback);
         ctx.destroy(drawBuf);
         ctx.destroy(lightBuf);

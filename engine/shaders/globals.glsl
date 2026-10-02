@@ -73,6 +73,7 @@ layout(std140, set = 0, binding = 0) uniform Globals {
     vec4 ssdoProjParams, gSSAOParams0, gSSAOParams5, ssdoResultSize, ssdoProj, ssdoParams;
     vec4 viewInverse[3];
     uvec4 taaFrame;  // x: the frame of the TAA jitter cycle, 1..8 (gTemporalFrameNumber)
+    vec4 reflection;  // x gReflectionMipCount (fn_362bf0: the reflection map's mip count)
 } G;
 
 // Exposure written by exposure.comp (PS_CalculateExposure): x = exp2(ev), y = ev, z = target ev, w = scene luminance.

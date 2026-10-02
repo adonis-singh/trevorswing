@@ -135,18 +135,19 @@ void Context::destroy(Buffer& b) {
 }
 
 Image Context::image(VkFormat format, uint32_t w, uint32_t h, uint32_t mips, VkImageUsageFlags usage, VkImageAspectFlags aspect,
-                     VkComponentMapping swizzle) {
+                     VkComponentMapping swizzle, uint32_t layers) {
     Image im;
     im.format = format;
     im.width = w;
     im.height = h;
     im.mips = mips;
     VkImageCreateInfo ic{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    if (layers == 6) ic.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
     ic.imageType = VK_IMAGE_TYPE_2D;
     ic.format = format;
     ic.extent = {w, h, 1};
     ic.mipLevels = mips;
-    ic.arrayLayers = 1;
+    ic.arrayLayers = layers;
     ic.samples = VK_SAMPLE_COUNT_1_BIT;
     ic.tiling = VK_IMAGE_TILING_OPTIMAL;
     ic.usage = usage;
@@ -162,12 +163,23 @@ Image Context::image(VkFormat format, uint32_t w, uint32_t h, uint32_t mips, VkI
     deviceLocalUsed_ += req.size;
     VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     vci.image = im.img;
-    vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vci.viewType = layers == 6 ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D;
     vci.format = format;
     vci.components = swizzle;
-    vci.subresourceRange = {aspect, 0, mips, 0, 1};
+    vci.subresourceRange = {aspect, 0, mips, 0, layers};
     VK(vkCreateImageView(dev, &vci, nullptr, &im.view));
     return im;
+}
+
+VkImageView Context::view(const Image& i, uint32_t mip, uint32_t layer) {
+    VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vci.image = i.img;
+    vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vci.format = i.format;
+    vci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, mip, 1, layer, 1};
+    VkImageView v;
+    VK(vkCreateImageView(dev, &vci, nullptr, &v));
+    return v;
 }
 
 void Context::destroy(Image& i) {

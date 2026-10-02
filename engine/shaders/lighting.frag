@@ -1,4 +1,5 @@
 #version 460
+#extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require
 // Deferred sun + ambient + emissive, ported from GTA V Enhanced PS_directional_standard (fxdb d9a02477 family, see
 // data/engine/shaders_glsl/*PS_directional_standard*). Inputs are the G-buffer targets written by gbuffer.frag.
@@ -6,17 +7,22 @@
 // natural / artificial ambient with the push/scale on N.z and the directional ambient term, emissive, the 4-tap
 // depth-aware shadow filter, the SSAO target (x) on both ambient occlusions when gb3.a > 0.5 (raytracingFlags.y 1),
 // and for gb3.a <= 0.5 (trees) the SSAO and its multi-bounce fit on the ambient instead.
-// Not reproduced (documented in docs/engine/RENDER_VERIFICATION.md): ray-traced
-// shadows/AO/reflections, indirect light, the reflection probe (paraboloid reflection map; black until it is
-// rendered), interiors (stencil bit 8).
+// The reflection is the non-ray-traced branch: the paraboloid reflection map along reflect(V, N), the mip from the
+// specular exponent, sampled one mip sharper with a half-texel blue-noise jitter from mip 1 (gUmGlobalPrevTimer.z,
+// the temporal dither flags, is non-zero live).
+// Not reproduced (documented in docs/engine/RENDER_VERIFICATION.md): ray-traced shadows/AO/reflections, indirect
+// light, interiors (stencil bit 8).
 #include "globals.glsl"
 
+layout(set = 0, binding = 13) uniform sampler trilinearClamp;
+layout(set = 1, binding = 0) uniform texture2D textures[];
 layout(set = 2, binding = 0) uniform texture2D gbuf0;
 layout(set = 2, binding = 1) uniform texture2D gbuf1;
 layout(set = 2, binding = 2) uniform texture2D gbuf2;
 layout(set = 2, binding = 3) uniform texture2D gbuf3;
 layout(set = 2, binding = 4) uniform texture2D depthTex;
 layout(set = 2, binding = 11) uniform texture2D aoTex;
+layout(set = 2, binding = 20) uniform texture2D reflMap;
 
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 outColor;
@@ -91,6 +97,20 @@ void main() {
     vec3 emissive = g3.z * 16.0 * NdotV * a2;
     vec3 direct = shadow * G.deferredLightParams3.xyz * (spec + diff * a2);
     float reflWeight = fresV * reflFlag * reflFlag * max(nat, art) * (clamp(expo * 0.001776199, 0.0, 1.0) * 0.6816901 + 0.3183099);
-    vec3 reflection = vec3(0.0) * reflWeight;
+    vec3 R = reflect(V, N);
+    float gloss = 1.0 - clamp(expo * 0.00066666666, 0.0, 1.0), mips = G.reflection.x;
+    float mip = gloss * mips < mips - 5.0 ? gloss * mips - 5.0 : gloss * gloss * 5.0 + (mips - 5.0);
+    float rz = abs(R.z) + 1.0;
+    vec2 ruv = vec2(R.z > 0.0 ? 0.75 - (R.x * -0.25) / rz : 0.25 - (R.x * 0.25) / rz, 0.5 - (R.y * 0.5) / rz);
+    vec3 refl;
+    if (mip >= 1.0) {
+        float lod = max(mip - 1.0, 0.0);
+        float noise = fract(texelFetch(textures[uint(G.ssdoProj.z)], p & 63, 0).x + float(G.taaFrame.x) * 1.618034) * 6.2831855;
+        vec2 size = vec2(textureSize(reflMap, int(lod)));
+        refl = textureLod(sampler2D(reflMap, trilinearClamp), vec2(sin(noise) * 0.5 / size.x + ruv.x, cos(noise) * 0.5 / size.y + ruv.y), lod).rgb;
+    } else {
+        refl = textureLod(sampler2D(reflMap, trilinearClamp), ruv, mip).rgb;
+    }
+    vec3 reflection = refl * reflWeight;
     outColor = vec4(G.globalScalars3.z * (direct + emissive + ambient + reflection), 1.0);
 }
