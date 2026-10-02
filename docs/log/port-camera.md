@@ -340,6 +340,8 @@ cm = [cache+0x108]. Hosted, with the HostCamera call:
   (CameraBack, CameraHintClear +0x13c..+0x147): managerBytes() at those offsets.
 - vf+0x120 0x1059a40 -> +0x30 (AnimEntry CameraPoint): row 3 of target().mat (the CameraTargetManual matrix).
 - vf+0x80 0x1059030 HeroCameraManager_GetCurrentMatrix (CornerHook CameraMatrix): matrix().
-Not hosted: cm+0xe64 (no reader found yet), the 180 camera [cache+0x180], the AnimTo camera curve registry
+- cm+0xe64 (CornerHook / CornerSling CameraCorner) is SwingCam +0x1cc (cm+0xc98): controller().swingcam.aim_off = on
+  (SwingCam's update skips the aim context with it).
+Not hosted: the 180 camera [cache+0x180], the AnimTo camera curve registry
 (0x2cf5d60 / 0x2cf5f70: curves, not the camera manager). CornerSling's CameraFov is the traversal config +0x1fb4,
 not a camera read.
