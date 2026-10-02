@@ -15,8 +15,8 @@ renderer exist and are verified for downtown (see "Current state" at the end).
                keys derived from GTA5_Enhanced.exe                                 mmap, no parsing
 ```
 
-- **Importer** (`engine/importer/`, C#): opens the install through CodeWalker.Core, resolves the active file of
-  every asset after all DLC overlays, converts each asset to the engine's layout and writes the cache. It is
+- **Importer** (`engine/importer/`, C#): opens the install through CodeWalker.Core, resolves the file story mode
+  streams for every asset (the RPFs story mode mounts, `StoryMode.cs`), converts each asset to the engine's layout and writes the cache. It is
   the only code that knows RPF, resource and gen9 formats.
 - **Cache** (`*.tsc`, format in `docs/engine/CACHE_FORMAT.md`): a small container of flat, typed arrays
   (sections). Every element struct is declared once in `engine/include/tse/cache_format.h` with a

@@ -87,11 +87,9 @@ translation). World space is GTA's: metres, Z up, right-handed.
 ## Collision
 
 - `Bound`: hash, name, source, kind (0 static ybn in world space, 1 archetype bound in archetype space),
-  layer, flags (1 interior, 2 map group, 4 `hi@` weapon-detail layer, 8 `ma@`, 16 base-game ybn kept because
-  the RPF replacing it exists only in `update.rpf\dlc_patch\<dlc>` and the DLC's own `content.xml` does not
-  list it), group, part range, box. Static bounds follow GTA's map change sets as built from each DLC's own
-  `dlc.rpf\content.xml`: ybns in patch-only RPFs (mpheist `kt1_08.rpf` with `hei_kt1_08_0.ybn`, ...) are not
-  imported.
+  layer, flags (1 interior, 2 map group, 4 `hi@` weapon-detail layer, 8 `ma@`), group, part range, box.
+  Static bounds, like every other file, come from the RPFs story mode mounts (`engine/importer/StoryMode.cs`:
+  setup2.xml change set groups without `GROUP_MAP`, the MP map).
 - `BoundPart`: a leaf of the flattened composite: part-to-bound transform, type (geometry, box, sphere,
   capsule, cylinder, disc), composite type and include flags, material, vertex and polygon ranges, and shape
   parameters `p[8]` (box min/max; sphere centre, radius; capsule and cylinder centre, half length along local

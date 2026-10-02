@@ -60,7 +60,7 @@ sealed class WorldImport
             foreach (var n in cf.AllMapNodes) cacheNodes.Add(n.Name);
         }
 
-        // Every active ymap (CodeWalker's YmapDict already resolves DLC overlays).
+        // Every ymap of the RPFs story mode mounts (StoryMode.Apply rebuilt YmapDict).
         var files = new Dictionary<uint, YmapFile>();
         foreach (var kv in Program.Gfc.YmapDict.OrderBy(k => k.Key))
         {

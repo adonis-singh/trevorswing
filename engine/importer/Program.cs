@@ -28,12 +28,13 @@ static class Program
     {
         GTA5Keys.GenerateV2(File.ReadAllBytes(Path.Combine(gta, "GTA5_Enhanced.exe")), null);
         GTA5Keys.LoadFromPath(gta, true, Convert.ToBase64String(GTA5Keys.PC_AES_KEY));
-        // A DLC name that is not in dlclist makes CodeWalker mount every DLC in order (same as volumes/cwextract).
+        // A DLC name that is not in dlclist makes InitDlc visit every DLC (and fill DlcSubpacks), which StoryMode needs.
         Gfc = new GameFileCache(8L * 1024 * 1024 * 1024, 3600, gta, true, "__all__", false, "");
         Gfc.LoadVehicles = false; Gfc.LoadPeds = true; Gfc.LoadAudio = false;
         var initErrors = new List<string>();
         Gfc.Init(s => { if (!s.Contains('\\')) Log(s); }, s => initErrors.Add(s));
         Gfc.SelectedDlc = Gfc.DlcNameList.Last();
+        StoryMode.Apply(Gfc);
         BoundsMaterialTypes.Init(Gfc);
         Rpf = Gfc.RpfMan;
         Rep.Set("init", new Dictionary<string, object> {
