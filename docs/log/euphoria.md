@@ -290,3 +290,6 @@ board 22:14).
   434 (110): each one chain, translation = original = game, 0 carried; the simulator residue is the ragdoll's
   body (Trevor's 1,147 words in fall, the pedestrian's 1,029 in car). --poison 1 on five simulator steps: 0 other
   words. rag_step*, rag_drop_*, rag_switch 0/0.
+- 19:25 relax's first held sim_step stopped at "fetch: page 0x76c48000: fetch.<pid>.315" without "ok": fetchPage
+  matched its reply id on a line the hook had not finished writing, and read on past the match. It now takes only
+  a complete line and stops there (05b2a2b2). The 17 other lives are re-recorded with sim_step held.
