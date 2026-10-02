@@ -738,6 +738,8 @@ private:
         h.frame = frame_;
         h.actor = moved;
         h.mover = reinterpret_cast<const msm2::mover::MoverStandard*>(mover_);
+        h.pivotUp = msm2::Norm(h.mover->refUp);
+        h.crawlNormal = h.mover->surfaceNormal;
         h.vel = vel_;
         h.macro = macro();
         h.glideState = move_ == Move::Glide;
