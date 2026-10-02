@@ -64,9 +64,11 @@ struct HostLedgeGrab::Impl::Calls final : st::LedgeGrabWorld {
     Impl& m;
     const LedgeGrabFrame& f;
     LedgeMount& mount;
+    LedgeWallRun& wallRun;
     std::vector<Vec3> hits;  // capsule hit positions by id - 1
 
-    Calls(Impl& m, const LedgeGrabFrame& f, LedgeMount& mount) : m(m), f(f), mount(mount) {}
+    Calls(Impl& m, const LedgeGrabFrame& f, LedgeMount& mount, LedgeWallRun& wallRun)
+        : m(m), f(f), mount(mount), wallRun(wallRun) {}
 
     bool InNoTraversalVolume() override { return false; }
     bool GrabPressed() override { return f.input->pressed(kActJump, 0.2f); }
@@ -82,7 +84,9 @@ struct HostLedgeGrab::Impl::Calls final : st::LedgeGrabWorld {
     bool PathFlag(const uint8_t* path, uint32_t bit) override { return (Load<uint64_t>(path, 0x78) >> bit) & 1; }
     bool StandingLedge(const lg::Entry&, float) override { return false; }
     bool HangValid(const Vec3&, const Vec3&) override { return true; }  // STAND-IN: no character volumes
-    bool WallRunLedge(const lg::Entry&, float, float, bool) override { return false; }
+    bool WallRunLedge(const lg::Entry& e, float radius, float height, bool b4) override {
+        return wallRun.wallRunLedge(e, radius, height, b4);
+    }
     int Capsule(const Vec3& from, const Vec3& to, float radius) override {
         RayHit h;
         if (!f.world->sweep(from, to, radius, h)) return 0;
@@ -110,7 +114,7 @@ HostLedgeGrab::HostLedgeGrab(const LedgeGrabTuning& tuning, tslp::LedgeWorld& le
 
 HostLedgeGrab::~HostLedgeGrab() = default;
 
-bool HostLedgeGrab::transition(uint32_t flags, const LedgeGrabFrame& f, LedgeMount& mount) {
+bool HostLedgeGrab::transition(uint32_t flags, const LedgeGrabFrame& f, LedgeMount& mount, LedgeWallRun& wallRun) {
     const auto* tm = reinterpret_cast<const uint8_t*>(f.tm);
     st::LedgeGrabInput in{};
     in.basis = Load<Mat4>(tm, 0x6e0);
@@ -121,7 +125,7 @@ bool HostLedgeGrab::transition(uint32_t flags, const LedgeGrabFrame& f, LedgeMou
     in.moverHeight = Load<float>(f.mover, 0x70), in.moverRadius = Load<float>(f.mover, 0x78);
     in.mover380 = Load<float>(f.mover, 0x380), in.mover45f = f.mover[0x45f];
     m_->contour.setHunter(f.hunter);
-    Impl::Calls c(*m_, f, mount);
+    Impl::Calls c(*m_, f, mount, wallRun);
     return st::TransitionLedgeGrab(flags, in, reinterpret_cast<uint8_t*>(f.tm)[0x7fe], m_->t->cfg, c);
 }
 

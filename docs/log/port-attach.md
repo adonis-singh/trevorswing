@@ -427,3 +427,7 @@ FreeRunTargeting +0x118 pointOverride: set by the ScaledLedge processor batch 0x
 sal_proc_tick never passes zero (9 point runs, frames 5317..7748); the fr_inputs/fr_search dumps show +0x118 change only
 between hunter calls, set on the first tick and back to 0 on the state change (Run, Jump, JumpDismount, SprintMount
 re-enter). 22 of 26 sessions have it set (scan.py over the set). Hosted through ScaledLedgeFrame::targeting.
+RangedEntry wiring: HostLedgeGrab::transition takes a LedgeWallRun (TM +0x610), Ported answers it with
+HostWallRun::requestLedge and enters through enterLedge (GrabExit::WallRun). TransitionLedgeGrab calls it only for
+paths with flag 9 (InteractType 4); no LS path kind sets it (gen_ledgepaths.py KIND flags), so LS never reaches it.
+tse_game rt140 421 frames byte-identical to head; mingw builds.

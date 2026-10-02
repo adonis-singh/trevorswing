@@ -952,7 +952,7 @@ private:
             return;
         }
         if (r == AirDriver::Result::WallRun) {
-            wallRunEnter();
+            wallRunEnter(false);
             return;
         }
         if (r == AirDriver::Result::WallCrawl) {
@@ -972,11 +972,12 @@ private:
             return;
         }
         if (r == AirDriver::Result::LedgeGrab) {
-            if (grabMounted_)
-                sprintMountEnter();
-            else
-                scaledLedgeEnter(ledgeGrab_->request(), ledgeGrab_->jump());
-            return;
+            switch (grabExit_) {
+                case GrabExit::ScaledLedge: scaledLedgeEnter(ledgeGrab_->request(), ledgeGrab_->jump()); return;
+                case GrabExit::Mount: sprintMountEnter(); return;
+                case GrabExit::WallRun: wallRunEnter(true); return;
+            }
+            throw std::logic_error("ledge grab exit");
         }
         airMotion();
     }
@@ -1014,17 +1015,26 @@ private:
     }
     bool perch() override { return beam_.perchEntry(beamFrameIn(), zip_.nearPerchTarget(), false, beamHost_); }
     // TransitionLedgeGrab over the perch hunter ([cache+0x270]); the mount it calls for ledges at hand height is
-    // HostMount's, whose SprintMount request then wins.
+    // HostMount's, whose SprintMount request then wins; TransitionWallRunLedge is HostWallRun's.
     bool ledgeGrab(uint32_t flags) override {
-        struct Mount final : LedgeMount {
-            HostMount& m;
-            bool mounted = false;
-            explicit Mount(HostMount& m) : m(m) {}
-            bool mount(const st::LedgeMountData& d) override { return mounted = m.mount(d); }
-        } mount{mount_};
-        if (!ledgeGrab_->transition(flags, {&tm(), mover_, &perch_.hunter(), input_.get(), world_}, mount))
+        struct Exits final : LedgeMount, LedgeWallRun {
+            Ported& o;
+            GrabExit exit = GrabExit::ScaledLedge;
+            explicit Exits(Ported& o) : o(o) {}
+            bool mount(const st::LedgeMountData& d) override {
+                if (!o.mount_.mount(d)) return false;
+                exit = GrabExit::Mount;
+                return true;
+            }
+            bool wallRunLedge(const msm2::ledge::Entry& e, float radius, float height, bool b4) override {
+                if (!o.wallRun_->requestLedge(e, radius, height, b4, o.wallRunFrameIn(), o.wallRunHost_)) return false;
+                exit = GrabExit::WallRun;
+                return true;
+            }
+        } exits{*this};
+        if (!ledgeGrab_->transition(flags, {&tm(), mover_, &perch_.hunter(), input_.get(), world_}, exits, exits))
             return false;
-        grabMounted_ = mount.mounted;
+        grabExit_ = exits.exit;
         return true;
     }
     // The recorded no-target windups start 3 or 4 frames (0.05..0.067 s) after the melee press.
@@ -1131,7 +1141,7 @@ private:
             return;
         }
         if (wallRunReq_) {
-            wallRunEnter();
+            wallRunEnter(false);
             return;
         }
         if (move_ == Move::Zip) {
@@ -1707,8 +1717,9 @@ private:
         wallRun_->hunterFrame(in, pose);
     }
 
-    // The old state's OnExit has run (swing) or is not hosted (air); OnEnter, Motion and the batch this frame.
-    void wallRunEnter() {
+    // The old state's OnExit has run (swing) or is not hosted (air); OnEnter, Motion and the batch this frame. ledge:
+    // the request is TransitionWallRunLedge's (HostWallRun::requestLedge).
+    void wallRunEnter(bool ledge) {
         wallRunReq_ = false;
         move_ = Move::WallRun;
         afterZip_ = false;
@@ -1716,7 +1727,10 @@ private:
         zip_.stateChanged(ZipState::WallRun);
         const WallRunFrame f = wallRunFrameIn();
         camTarget_.stateChange();
-        wallRun_->enter(f, wallRunHost_);
+        if (ledge)
+            wallRun_->enterLedge(f, wallRunHost_);
+        else
+            wallRun_->enter(f, wallRunHost_);
         wallRunMotion(f);
     }
 
@@ -2195,7 +2209,7 @@ private:
             }
             case ScaledLedgeExit::Taken:
                 switch (ledgeNext_) {
-                    case LedgeNext::WallRun: wallRunEnter(); return;
+                    case LedgeNext::WallRun: wallRunEnter(false); return;
                     case LedgeNext::Mount: sprintMountEnter(); return;
                     case LedgeNext::None: break;
                 }
@@ -3662,7 +3676,8 @@ private:
     std::unique_ptr<HostLedgeGrab> ledgeGrab_;      // these three: fresh ones at every mode entry
     std::unique_ptr<HostScaledLedge> scaledLedge_;
     std::unique_ptr<HostLedgeVault> ledgeVault_;
-    bool grabMounted_ = false;  // the last ledge grab went to the mount (SprintMount), not to ScaledAnimToLedge
+    enum class GrabExit { ScaledLedge, Mount, WallRun };
+    GrabExit grabExit_ = GrabExit::ScaledLedge;  // the state the last ledge grab requested
     LedgeVaultExitsImpl ledgeVaultExits_;
     LedgeVaultCameraImpl ledgeVaultCam_;
     enum class VaultNext { None, GroundJump, Ground };  // the exit LedgeVault's CheckTransitions took

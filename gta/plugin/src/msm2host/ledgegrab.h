@@ -5,7 +5,7 @@
 // Configs come from a snapshot of MSM2 recordings (tools/ledgegrab_tuning.py).
 // Not MSM2 here: LS has no NoTraversalVolume, the hero never stands on a LedgePath (0xfa9840 false), and there are
 // no character volumes for the hang test 0x10ba5a0 (CVCGatherer cylinders of other characters; STAND-IN: GTA peds
-// would be the honest answer). TransitionWallRunLedge (TM +0x610) is not ported: that exit declines.
+// would be the honest answer).
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
@@ -51,13 +51,21 @@ public:
     virtual bool mount(const msm2::state::LedgeMountData& d) = 0;
 };
 
+// TransitionWallRunLedge (TM +0x610), which TransitionLedgeGrab calls for paths with flag 9.
+class LedgeWallRun {
+public:
+    virtual ~LedgeWallRun() = default;
+    virtual bool wallRunLedge(const msm2::ledge::Entry& e, float radius, float height, bool b4) = 0;
+};
+
 class HostLedgeGrab {
 public:
     // moverHeight: MoverStandard +0x70 for the contour world (TransitionLedgeGrab reads the frame's mover).
     HostLedgeGrab(const LedgeGrabTuning& tuning, tslp::LedgeWorld& ledges, float moverHeight);
     ~HostLedgeGrab();
-    // TransitionLedgeGrab(tm, flags, actor); true when it requested the scaled ledge state (request()) or mounted.
-    bool transition(uint32_t flags, const LedgeGrabFrame& f, LedgeMount& mount);
+    // TransitionLedgeGrab(tm, flags, actor); true when it requested the scaled ledge state (request()), mounted or
+    // requested the wall run.
+    bool transition(uint32_t flags, const LedgeGrabFrame& f, LedgeMount& mount, LedgeWallRun& wallRun);
     // The last request: the Jump variant's 0x70 bytes, or the Local data's 0x6c.
     const msm2::state::ScaledLedgeJumpData& request() const;
     bool jump() const;
