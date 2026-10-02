@@ -29,6 +29,7 @@ public:
     // the ground entity +0x1b0 when +0x24d, grounded +0x5e4 < +0x6dc, near +0x460 && +0x444 < 0, part +0x248.
     // Without +0x24d and without an attach there is no update and the rider keeps its surface.
     bool step(const msm2::mover::MoverStandard& m);
+    void release(bool keep) { msm2::surface::Release(rider_, keep, *this); }  // 0x3533ce0
 
     Vec3 point(const Vec3& p) { return msm2::surface::RiderPoint(rider_, p, *this); }
     Vec3 dir(const Vec3& d) { return msm2::surface::RiderDir(rider_, d, *this); }

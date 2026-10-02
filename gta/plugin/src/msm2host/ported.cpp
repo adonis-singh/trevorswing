@@ -2308,7 +2308,7 @@ private:
     uint32_t WindowCount() override { return static_cast<uint32_t>(tun_->windows.size()); }
     const st::SwingJumpWindow& Window(uint32_t i) override { return tun_->windows.at(i); }
     void ColliderUpdate(float) override { msm2::attach::collider_issue(d().collider, colliderInput(), cq_); }
-    Quat PlatformYaw() override { return {0, 0, 0, 1}; }
+    Quat PlatformYaw() override { return surfaces_.yaw(); }
     void SendUpdate() override {}
 
     // ---- SwingJumpEnv (TransitionSwingJump 0x111a4b0)
@@ -2511,7 +2511,7 @@ private:
     bool ClipBlend(uint32_t, float*) override { return false; }
     void AnimClipRelease(uint32_t) override {}
     void ActorF351fc80() override {}
-    void PlatformF3533ce0() override {}
+    void PlatformF3533ce0() override { surfaces_.release(true); }
     void AudioF5170(uint32_t) override {}
     void AudioStop(uint32_t) override {}
     void AudioBlend(uint32_t*, float) override {}
