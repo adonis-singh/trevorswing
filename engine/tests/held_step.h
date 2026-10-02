@@ -36,6 +36,7 @@
 #include <unistd.h>
 
 #include "gta_dump.h"
+#include "../src/core/lifted/crt.h"
 
 namespace held {
 
@@ -95,6 +96,8 @@ inline uint64_t counter() {
     return g_counter[g_counterNext++];
 }
 inline uint64_t g_tlsBlock = 0;  // the held thread's TLS block, a live address
+inline bool g_hasCrt = false;  // Call.crt: the game thread's rand seed (crt dump +0x1c) for every run
+inline uint32_t g_crtSeed = 0;
 inline uint64_t g_faultCaller = 0;  // a call outside the image: its return address
 
 // --fetch <ctl dir>: a page the run misses is read from the held game through its control channel (gta-re/ctl.py,
@@ -471,6 +474,9 @@ struct Call {
     // optional: the hook in <dir>/run of the timer start 0x12d3c0, which reads QueryPerformanceCounter into [this]
     // itself; its post dump "timer" ([rax], 8 bytes) is a counter read too, in order with the counter hook's
     const char* timer = nullptr;
+    // the hook records 'crt' (Wine ucrtbase's thread data, recorder term crt) at entry and return: the call's path
+    // calls rand, which both runs then draw from the game thread's seed, and the seeds after it are compared
+    bool crt = false;
 };
 
 inline int heldStepMain(int argc, char** argv, const Call& call) {
@@ -520,6 +526,15 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         return 2;
     }
     std::memcpy(&g_tlsBlock, tls.data(), 8);
+    if (call.crt) {
+        const auto crt = heldCall.pre_dump("crt");
+        if (crt.size() != 0x40) {
+            std::fprintf(stderr, "%s: the %s call's crt dump is not 0x40 bytes\n", dir.c_str(), call.hook);
+            return 2;
+        }
+        g_hasCrt = true;
+        std::memcpy(&g_crtSeed, crt.data() + 0x1c, 4);
+    }
     g_serial = call.serial;
     g_counterZero = missingOut != nullptr;
     if (call.counter && !missingOut) {
@@ -577,6 +592,10 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         if (call.placed) call.placed();
         fillStack(seed);
         g_counterNext = 0;
+        if (g_hasCrt) {
+            std::memcpy(gd::g_thread_data + 0x1c, &g_crtSeed, 4);
+            crtRandSeed = g_crtSeed;
+        }
         int code = sigsetjmp(g_callJmp, 1);
         if (code == 0) {
             alarm(traceOut || poison || !g_fetchCtl.empty() ? kTraceCallSeconds : kCallSeconds);
@@ -602,6 +621,8 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     int code = run(2, original);
     if (code) std::printf("original: %s\n", stopReason(code).c_str());
     const Memory orig = takeDown(pre);
+    uint32_t origSeed;
+    std::memcpy(&origSeed, gd::g_thread_data + 0x1c, 4);
     if (missingOut) {
         FILE* f = std::fopen(missingOut, "w");
         for (uint64_t p : g_missing) std::fprintf(f, "%lx\n", (unsigned long)p);
@@ -721,6 +742,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         call.translation(entry);
     });
     Memory lifted = takeDown(pre);
+    const uint32_t liftSeed = crtRandSeed;
     if (code) {
         std::printf("translation: %s\n", stopReason(code).c_str());
         return 1;
@@ -743,6 +765,23 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     size_t liftDiff = diff("translation vs original", lifted, orig, nullptr, 20);
     size_t gameDiff = diff("original vs game, written", orig, post, &before, 20, &otherStack,
                            call.handedOff ? &call.handedOff : nullptr);
+    if (g_hasCrt) {
+        const ts::Call* game = nullptr;
+        const auto run = ts::Recording::load(dir + "/run");
+        for (const auto& c : run.calls(call.hook))
+            if (c.pre->tid == entryRecord->tid && !game) game = &c;
+        const std::span<const uint8_t> gameCrt = game ? game->post_dump("crt") : std::span<const uint8_t>{};
+        if (gameCrt.size() != 0x40) {
+            std::fprintf(stderr, "%s: <dir>/run has no %s return with a crt dump\n", dir.c_str(), call.hook);
+            return 2;
+        }
+        uint32_t gameSeed;
+        std::memcpy(&gameSeed, gameCrt.data() + 0x1c, 4);
+        std::printf("rand seed %08x -> original %08x, translation %08x, game %08x\n", g_crtSeed, origSeed, liftSeed,
+                    gameSeed);
+        liftDiff += liftSeed != origSeed;
+        gameDiff += origSeed != gameSeed;
+    }
     size_t elsewhere = 0;
     for (auto& [p, wb] : before) {
         auto io = orig.find(p);

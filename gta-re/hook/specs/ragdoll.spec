@@ -16,6 +16,8 @@ hook rag_switch 1b44430
   when rcx == [[img+0x434a958]+8]
   pre regs
   pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
+  pre crt crt 0x40
+  post crt crt 0x40
   pre stack rsp 0x400
   max_calls_per_frame 4
 # 0x1080ae0(simulator, dt, last slice): phSimulator::Update's step (vtable 0x2658410 vf1 0x1080dd0).

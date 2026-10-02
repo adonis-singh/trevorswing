@@ -1,7 +1,7 @@
 // The ragdoll switch 0x1b44430(ped) against GTA on a held call (held_step.h): engine/tools/gta_ragdoll_session.py
 // holds it (ragdoll.spec rag_switch) inside SET_PED_TO_RAGDOLL and at its return. timeGetTime reads 0 and
 // WaitForSingleObject returns 0 in both runs; the CRT's WakeAllConditionVariable (thread-safe static init) wakes
-// nobody, the replay runs one thread.
+// nobody, the replay runs one thread. rand (0x116dcd8) draws from the game thread's seed (ragdoll.spec crt).
 //   tse_ragswitch_replay <dir> [--missing out] [--trace out] [--serial out]
 #include "held_step.h"
 #include "../src/core/lifted/teb.h"
@@ -34,6 +34,12 @@ int main(int argc, char** argv) {
                          },
                          0x1b44430,
                          [](const ts::Regs& r) { tse::physics::ragdollSwitch(r.rsp, r.rcx); },
-                         [] { *(uint64_t*)(gd::g_exe.base + kWakeAllConditionVariable) = (uint64_t)&wakeNobody; }};
+                         [] { *(uint64_t*)(gd::g_exe.base + kWakeAllConditionVariable) = (uint64_t)&wakeNobody; },
+                         nullptr,
+                         {},
+                         0,
+                         {},
+                         nullptr,
+                         true};
     return held::heldStepMain(argc, argv, ragSwitch);
 }
