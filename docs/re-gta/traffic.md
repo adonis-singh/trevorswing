@@ -150,7 +150,13 @@ its oracle (1M searches, 0 mismatches) are removed; the notes below are what the
   0xd65400(intelligence, dl, dt) -> 0xd66030. With dl = 0, 0xd66030 returns before the task tree (577 instructions
   in traffic_17). With dl = 1 it runs the task tree 0xcd46e0 (the vehicle AI's too) on the task manager at
   intelligence +0x368 (5505 instructions in traffic_18). The time slice returns `mov al, 1` over a shifted field, so
-  only dl is meaningful: the hook selects full updates with `when dl == 1`.
+  only dl is meaningful. The hook selects full updates of ambient peds with `when dl+1*q[rcx+0x10a8] == 1`
+  (ped +0x10a8 is the player info, 0 for every ped but the player).
+- Task trees (task: +0x10 ped, +0x18 parent, +0x20 subtask, +0x34 u16 type): [intelligence +0x370] holds the
+  primary trees by priority, +0x30 the event response and +0x40 the default; [+0x380] +0x28/+0x30 the secondary
+  trees, [+0x388] +0x20 the motion tree. Held calls: default 0x78 > 0xdd (wander) > 0x23 > 0x26 (ambient clips),
+  or 0x78 > 0x76 (scenario); the player's 0x6 > 0xa. After a pistol shot owned by the player (traffic_21) the
+  event response tree is 0x160 > 0x1bd > 0xda > 0x23 > 0x26, or 0xda alone (smart flee, next to wander 0xdd).
 - 0xd67680 time-slices peds: it refuses when ped +0x1128 bit 6 is clear or one of +0x14c0 bit 5, +0x14b1 bit 2,
   +0x14a6 bit 1 is set, and otherwise needs the ped's address inside this frame's range [0x4353a90, 0x4353a98] (the
   range may wrap; byte 0x4353aa0) and ped +0x1098 << 18 >= 0x20000000.
