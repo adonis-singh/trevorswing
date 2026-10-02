@@ -5,7 +5,9 @@
 # Waiters queue first come, first served in data/locks/heavy.queue (one PID per line, dead PIDs pruned); the
 # oldest waits for a free slot data/locks/heavy.<n>.lock, then until swarm.slice has HEAVY_MIN_GB (default 12) of
 # headroom (memory.high minus the slice's anonymous memory; page cache is reclaimable), then leaves the queue and
-# runs the command while holding the slot. The slice is capped (MemoryHigh 40G); the kernel OOM-kills inside it.
+# runs the command while holding the slot, in its own systemd scope capped at HEAVY_MAX_GB (default 20, no swap): a
+# job past it is killed alone (exit 137) instead of starving the machine. The slice is capped too (MemoryHigh 40G).
+# A job that needs more than 20 GB says so on the board and sets HEAVY_MAX_GB.
 # While data/locks/quiet exists (a quiet window for a measured game take) no waiter takes a slot, and running jobs
 # hold still (tools/quiet.sh stops the job's process group until the lock is gone).
 # Builds do not belong here: ccache and ninja already bound them.
@@ -16,6 +18,7 @@ MAIN="$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --g
 ROOT="$MAIN"
 MIN_GB="${HEAVY_MIN_GB:-12}"
 SLOTS="${HEAVY_SLOTS:-4}"
+MAX_GB="${HEAVY_MAX_GB:-20}"
 SLICE=/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/swarm.slice
 Q="$ROOT/data/locks/heavy.queue"
 mkdir -p "$ROOT/data/locks"
@@ -64,4 +67,8 @@ leave
 exec 7>&-
 echo "$$ $(date +%H:%M:%S) $*" > "$ROOT/data/locks/heavy.$i.owner"
 trap 'rm -f "$ROOT/data/locks/heavy.$i.owner"' EXIT
-"$ROOT/tools/quiet.sh" "$@"
+status=0
+systemd-run --user --scope --quiet --slice=swarm.slice -p MemoryMax="${MAX_GB}G" -p MemorySwapMax=0 \
+    "$ROOT/tools/quiet.sh" "$@" || status=$?
+[ "$status" -eq 137 ] && echo "heavy.sh: killed (exit 137), most likely past HEAVY_MAX_GB=${MAX_GB}: $*" >&2
+exit "$status"
