@@ -24,7 +24,8 @@ nor a group are written with no payload: kind 2 a sub-class, kind 3 a key missin
 gives such a clip node no clip and a 1/30 s duration, 0x28dc900).
 
 Clip events: section 0xDBF17DE9 {u16 group count, u16 event count, u32 table offset}; section 0x6962F7DE holds
-group count x {u32 hash, u32 -1}, the payload objects, and at 8 x group count + table offset the events, 16 bytes
+group count u32 hashes and, when there are any, a u32 -1 (G bytes), the payload objects, and at G + table offset the
+events, 16 bytes
 {u32 hash, u32 group, u16 kind, u16 time, u32 payload offset / 4 from the section start}. A payload object is
 {u32 0, u32 type} followed, when the event has fields, by a serialized object (msm2lib.config layout).
 """
@@ -157,7 +158,7 @@ def clip_events(d, secs):
     o, z = secs[S_EVENT_DATA]
     out = []
     for i in range(ne):
-        _, group, kind, time, pl = struct.unpack_from("<IIHHI", d, o + 8 * ng + toff + 16 * i)
+        _, group, kind, time, pl = struct.unpack_from("<IIHHI", d, o + (4 * ng + 4 if ng else 0) + toff + 16 * i)
         p = o + pl * 4
         if p + 8 > o + z:
             continue
