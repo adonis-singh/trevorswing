@@ -24,7 +24,8 @@ GTA's collision, as the host plays them: within 3.6 m of the GTA run over rt140'
 compared with the MSM2 path. The --refine spots with the fewest rejects, then the smallest mean height error, are
 played again turned by up to 15 deg (2.5 deg steps). Every played spot goes to data/scratch/sidebyside/spots/<cfg>.jsonl;
 the spots no check rejects (engine_paths: tse_game's swing class at each attach, its wall where Peter's is and its
-distance from it, its perch target and launch bearing; "abort" where tse_game stops on code not ported yet) are
+distance from it, its perch target and launch bearing, as many point launches as Peter's over the played rows
+(a second launch from the perch: launch-port 21:45, 486.5,-919.5); "abort" where tse_game stops on code not ported yet) are
 printed by mean height error: the city picks the swing anchors and how far the
 swing pulls in, and those set its height, energy and release (rt140: 1034 J/kg at the release, sbs-20261002-053840;
 Peter 362; at 274.5,-49.5 turning 225 -> 222.5 deg moves the release from 298 to 314, Peter 312). A last line counts
@@ -33,7 +34,8 @@ for the config (x, y, roof z, heading), turned_deg, matched_to, misses, tight, c
 unturned heading), path_err_m, path_err_max_m, height_err_m, anchor_err_m (one frame after the first attach), states
 (tse_game's state changes), launch (tse_game's first point_launch frame, with a perch check), perch (tse_game's
 perched feet: ledge_m from the nearest LedgePath, its kind, end_m along it from an end), launch_bearing_deg
-([tse_game, MSM2]: launch_bearing on the launch frame; a difference is the hero's turn onto the target at the plant),
+([tse_game, MSM2]: launch_bearing on the launch frame; a difference is the hero's turn onto the target at the plant), launches
+([tse_game, MSM2] point launches over the played rows),
 wall_gap_m (tse_game's actor from the wall, median over its wall_run rows), rejects.
 sbs_host.py probe still checks GTA's own collision on the chosen spots.
 
@@ -332,7 +334,7 @@ def main() -> None:
         if not r["rejects"]:
             print(json.dumps(r), flush=True)
     print("rejected", {k: sum(k in r["rejects"] for r in found)
-                       for k in ("abort", "class", "wall", "wall_gap", "perch", "bearing")},
+                       for k in ("abort", "class", "wall", "wall_gap", "perch", "bearing", "relaunch")},
           f"of {len(found)}", flush=True)
 
 
@@ -387,6 +389,8 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     cam_off = sbs_host.msm2_cam_off(cfg, yaw_row)
     cam_pitch = sbs_host.msm2_cam(cfg, pitch_row, "pitch")
     msm2_bearing = None if launch is None else round(msm2_launch_bearing(cfg, launch), 1)
+    played = range(1, len(rows[:cfg["window"][1] + PERCH_RUN]))
+    m_launches = sum(ex[s]["state"] == "HeroStateZipToPointLaunch" != ex[s - 1]["state"] for s in played)
     for c in spots:
         sp, run = c["spot"], out / "run"
         cs = {**cfg, "spot": sp}
@@ -434,6 +438,9 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
                                      c["launch"]), 1), msm2_bearing]
             if c["launch"] is None or abs(c["launch_bearing_deg"][0] - msm2_bearing) > LAUNCH_BEARING_DEG:
                 rejects.append("bearing")
+            c["launches"] = [sum(q[s]["state"] == "point_launch" != q[s - 1]["state"] for s in played if s in q), m_launches]
+            if c["launches"][0] != m_launches:
+                rejects.append("relaunch")
         c["rejects"] = rejects
     shutil.rmtree(out)
     return spots
