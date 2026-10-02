@@ -132,3 +132,10 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
 - demo_video truck only. swing_drop onto flatbed 220698 (~19 m/s, 6 m above, -3.0 + 0.33 v ahead of the bed middle).
   Frame 3192, the first host step: vx/vy/vz NaN; drift NaN from 3193; the ped stays at 174.71,-813.12 sinking 37.25 -> 36.3
   over 800 frames in state fall; the scripted camera goes black. until_grounded asserts. Handed to zip-port.
+
+## 10-02 08:20 two sessions of one owner on gta5 (collq + demo25)
+- session.py kept a lock it found held by its own owner, so collq (worktree) ran while my demo25 waiter (main)
+  held gta5. demo25 released the lock at its end, engine-ambient took it, collq's commands went to engine-ambient's
+  game (main's DLL: "unknown command hostcapsule", prefix temp copy 18,200,228 bytes = main's build) and collq's
+  gta.sh stop killed its gamescope. demo25 itself timed out at the story menu.
+- Fix b5ecf21e: session.py exits 3 when the owner already holds the lock and the instance's game is running.
