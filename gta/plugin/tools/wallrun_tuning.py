@@ -4,7 +4,7 @@ harness/hook/specs/testset/wallrun.spec and the ToLedge clip in the game files. 
 the sessions in the order given. Run with data/venv.
 
   wallrun_tuning.py <out> <session> [<session> ...]
-      e.g. data/gta/tuning/wallrun.tswr5 dev/wallrun-dev6 dev/wallrun-dev5 dev/wallrun-dev7 dev/wallrun-toledge-6
+      e.g. data/gta/tuning/wallrun.tswr6 dev/wallrun-dev6 dev/wallrun-dev5 dev/wallrun-dev7 dev/wallrun-toledge-6
            testset/abilities_ground
 
 File (little endian): "TSWR0005", HeroStateWallRunMoveLocal 0x478 and its OnEnter request 0x78 before the first
@@ -16,10 +16,13 @@ batch refresh period f32 .data 0x99e8388, the jump data type id u32 .data 0xb245
 HeroStateWallRunJumpLocal 0x218 and its OnEnter request 0x60 before the first OnEnter 0x141afb0, HeroStateWallRunJump
 0x480 before the first OnEnter 0x1419aa0, the first wall run re-entry request 0x78 (0x1414610 -> 0x119fac0), then
 HeroStateWallRunToLedgeLocal 0x240 before the first OnEnter 0x14325b0, HeroStateWallRunToLedge 0x1d8 before
-the first OnEnter 0x1431470, the request type id u32 .data 0xb25f73c (the first ToLedge request 0x3676d30), and the
+the first OnEnter 0x1431470, the request type id u32 .data 0xb25f73c (the first ToLedge request 0x3676d30), the
+HeroWallRunConfig CornerSlingData TimeToPeak and JumpHeight (f32 +0x14c, +0x150; the recordings dump only the first
+0x100 bytes, so from the asset configs/hero/hero_wallrunconfig.config as assets/dump_configs.py extracted it), and the
 ToLedge clip's bone 0xbc899af4 ('sync', a root joint) for 0x28da300: u32 frame count n, f32 fps, n x 3 f32 translation
 (clip space; its rotation is the identity and its scale 1 in every frame, which this tool checks).
 """
+import json
 import struct
 import sys
 from pathlib import Path
@@ -40,6 +43,12 @@ HOOKS = {"wr_onenter", "wr_motion", "wr_cfg_dd60", "wr_cfg_c6f0", "wr_cfg_ce90",
 # The one clip node of class Wall_Run_Up_ToOverhang 0xd26af11c (anim/animset_nodes.py --parse, both heroes).
 TOLEDGE_CLIP = r"characters\hero\hero_spiderman\animations\wall_run_up_tooverhang_spiderman.animclip"
 SYNC = 0xbc899af4
+WALLRUN_CONFIG = ROOT / "data/msm2/configs/configs/hero/hero_wallrunconfig.config.json"
+
+
+def corner_jump():
+    c = json.loads(WALLRUN_CONFIG.read_text())["Content"]["CornerSlingData"]["value"]
+    return struct.pack("<II", int(c["TimeToPeak"]["bits"], 16), int(c["JumpHeight"]["bits"], 16))
 
 
 def sync_track():
@@ -131,7 +140,7 @@ def main():
     missing = [k for k in need if k not in found]
     if missing or not speed or not angle:
         raise SystemExit(f"not in the sessions: {missing} speed {len(speed)} angle {len(angle)}")
-    b = bytearray(b"TSWR0005")
+    b = bytearray(b"TSWR0006")
     for k in ["drv", "req", "remote", "mover", "run"]:
         b += found[k]
     b += struct.pack("<I", len(speed))
@@ -150,6 +159,7 @@ def main():
         b += found[k]
     for k in ["tldrv", "tlproc", "tltid"]:
         b += found[k]
+    b += corner_jump()
     b += sync_track()
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(bytes(b))

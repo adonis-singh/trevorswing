@@ -1,0 +1,59 @@
+// MSM2 HeroStateWallRunCornerHook on the host (msm2/wallrun_cornerhook.h, all port code): the request from the wall
+// run's CheckTransitions (WallRunCornerHookRequest), the processor (OnEnter 0x14158e0, OnExit 0x1415b40, batch
+// 0x1415c20 motion) and the driver (OnEnter 0x1416550, CheckTransitions 0x14165b0, OnExit 0x14167f0, camera batch
+// 0x1416860), run by HostWallRun in ToLedge's order:
+//   entry:  HostWallRun::check() [wall run CheckTransitions, OnExit, driver OnEnter, processor OnEnter] -> motion()
+//           -> batch()
+//   corner: check() [0x14165b0; true: back into the wall run through TransitionWallRun 0x1127070 (0, 0, 0, 0) or
+//           the jump (WallRunHost::jump, type 0x17), both OnExits ran] -> motion() [processor batch] -> batch()
+//           [driver camera batch]
+// STAND-INs: no MSM2 mover flags, no web line system ([cache+0x2e8]: the line at the corner is never shot), no
+// camera hint 0x105fce0 or corner flag (camera manager +0xe64).
+// MSM2 space; call inside GameMxcsr.
+#pragma once
+#include <cstdint>
+#include <memory>
+
+#include "msm2/wallrun.h"
+#include "msm2/wallrun_cornerhook.h"
+#include "wallrun.h"
+
+namespace msm2host {
+
+class SwingAnim;
+
+// What CornerHook reads from the wall run host this frame.
+class WallRunCornerHookHost {
+public:
+    virtual ~WallRunCornerHookHost() = default;
+    virtual const WallRunFrame& Frame() = 0;
+    virtual WallRunHost& Host() = 0;
+    virtual float TimeInState() = 0;
+    virtual void MoverMove(const Vec3& disp, const Vec3& facing) = 0;
+    // TM +0x5c8 TransitionWallRun(0, 0, 0, 0.0f): true when the wall run was requested.
+    virtual bool CornerWallRun() = 0;
+};
+
+class HostWallRunCornerHook {
+public:
+    HostWallRunCornerHook(SwingAnim& anim, const WallRunTuning& tuning);
+    ~HostWallRunCornerHook();
+    void reset();
+    // The request from the wall run's CheckTransitions (dist_check). enter() runs both OnEnters after the wall run's
+    // OnExit.
+    void request(const msm2::wallrun::WallRunCornerHookRequest& q);
+    bool requested() const;
+    void enter(WallRunCornerHookHost& h);
+    // The driver's CheckTransitions. true: an exit was taken through `h` (CornerWallRun or WallRunHost::jump) and
+    // both OnExits ran.
+    bool check(WallRunCornerHookHost& h);
+    void motion(WallRunCornerHookHost& h);
+    void batch(WallRunCornerHookHost& h);
+    bool active() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_;
+};
+
+}  // namespace msm2host

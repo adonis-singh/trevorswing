@@ -278,3 +278,12 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   the jump gravity, 15 from_dir), 0.03f for its bits, h + h for 2h, the x0.5 regrouping in the displacement,
   Ramp(t, 0, len) for Ramp0, OnEnter's speed_from (setup overwrites it), the rate set before setup, the NaN order
   of the turn clamp (AngleBetween clamps the dot first), and the 1e-4 ramp step (no ramp length gets near it).
+- Hosted (gta/plugin/src/msm2host/wallrun_cornerhook.{h,cpp}, HostWallRunCornerHook over WallRunCornerHookHost,
+  which HostWallRun's Impl implements; RequestCornerHook and the dispatch as a patch to swing-host). The jump's
+  CornerSling TimeToPeak 0.15 and JumpHeight 0.5 are not in any recording (the config hook dumps 0x100 bytes), so
+  wallrun_tuning.py reads them from the extracted asset hero_wallrunconfig.config: TSWR0006 (wallrun.tswr6), byte for
+  byte tswr5 with these 8 bytes inserted. wallrun_host's eighth run hits a face ending 1.5 m to the side head on
+  (14 m/s, release blend 1 so timer220 stays 0, stick to the side for a side-on run): the run goes along the face,
+  Follow loses the wall at the edge, CornerHook enters 6 frames in (0.2 s; low_swings: 0.26 s), plays 0xa46429be
+  for 13 frames (0.41 s for the 90 degree turn), ends facing +z past the corner and jumps (type 0x17, vy 6.67,
+  hspeed 15): 73/73. wallrun.spec gains the ch_/chl_/chx_ hooks for a replay on the next test set.

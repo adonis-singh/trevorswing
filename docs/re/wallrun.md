@@ -560,10 +560,13 @@ ref +0x24, point and normal +0x2c / +0x38 in the wall frame, target ref +0x44, t
   the ray velocity, speed when positive; failing that the jump (tm +0x2c0) along the ray velocity. OnExit 0x142d3b0:
   the base OnExit, then the camera manager's +0xd0 &= 0x5f, 0xf74590(+0xc98, 1), 0xf73960, +0x13c..+0x147 = 0.
 
-## HeroStateWallRunCornerHook (ported, port/wallrun/cornerhook.cpp, exe oracle)
+## HeroStateWallRunCornerHook (ported, port/wallrun/cornerhook.cpp, exe oracle; hosted, msm2host/wallrun_cornerhook.cpp)
 
-The turn around an outside corner when the wall run runs off the wall head on (CheckTransitions step 7); 8 entries
-in testset.1001-1957. Processor Hero::HeroStateWallRunCornerHook (ClassInfo 0xb25d9a0, 0x170 bytes, vtable
+The turn around an outside corner (CheckTransitions step 7): a wall run entered head on (HeadOn: the run direction
+at most 0.8 up, so a side-on run along the face) that loses the wall (Follow sets dist_check when the probe has no
+wall) within 0.5 s. 8 entries in testset.1001-1957; in testset.1002-0256 low_swings f2188, peter_swing_jump_chain
+f2412 and point_launch f1142, each 0.15-0.3 s into the wall run with the stick held, each ending in HeroStateJump
+(type 0x17) after 0.3-0.45 s. Processor Hero::HeroStateWallRunCornerHook (ClassInfo 0xb25d9a0, 0x170 bytes, vtable
 0x546c018), driver HeroStateWallRunCornerHookLocal (ClassInfo 0xb25daa0, 0x158 bytes, vtable 0x546c0e0). Layout
 in msm2/wallrun_cornerhook.h. Request 0x58 bytes (ctor 0x1415c90 on 0x119e0f0): point +0x24, wall normal +0x30,
 vel_dir +0x3c (1, 0, 0), cam_dir +0x48 (0, 0, 1), speed +0x54 (10); unwritten +0x1d..+0x20, +0x23.
@@ -616,7 +619,7 @@ hunt's side rays sit on ray 0 and fan A (clearance > 2) is never issued.
   0x1427500 and 0x1427620 not called.
 - `dev/wallrun-dev6` (wallrun.spec with the receiver hooks wr_recv, wr_ranim, wrx_c590, wrx_volfaces, wr_move;
   same pad): 3,960 frames, 538 Motion frames, 14 OnEnter calls, 11 entries, 391 TransitionJump calls (4 jumps).
-  The reference for wallrun_replay and the host snapshot data/gta/tuning/wallrun.tswr5.
+  The reference for wallrun_replay and the host snapshot data/gta/tuning/wallrun.tswr6.
 - `dev/wallrun-dev7` (wallrun.spec at f34868c with the wrj_* jump hooks): one HeroStateWallRunJump (26 frames, 123
   TransitionWallRunJump calls with the ledge ok, 3 top crest tries). The reference for wallrun_jump_replay and the
   jump part of the host snapshot (wallrun_tuning.py dev/wallrun-dev6 dev/wallrun-dev7; dev5's configs differ from

@@ -1,0 +1,152 @@
+// HeroStateWallRunCornerHook on the host: its processor and driver calls over the wall run host and the hero graph.
+#include "wallrun_cornerhook.h"
+
+#include <cstring>
+#include <stdexcept>
+#include <string>
+
+#include "msm2/animgraph.h"
+#include "ported.h"
+
+namespace msm2host {
+
+namespace ag = msm2::animgraph;
+namespace wr = msm2::wallrun;
+
+namespace {
+
+[[noreturn]] void unreachable(const char* what) {
+    throw std::logic_error(std::string("wall run corner hook: ") + what + " is not reached on the host");
+}
+
+}  // namespace
+
+struct HostWallRunCornerHook::Impl final : wr::WallRunCornerHookCalls, wr::WallRunCornerHookLocalCalls {
+    ag::Graph& graph;
+    const WallRunTuning& t;
+    WallRunCornerHookHost* h = nullptr;
+    alignas(16) wr::WallRunCornerHookLocal d{};
+    alignas(16) wr::WallRunCornerHook p{};
+    wr::WallRunCornerHookData req{};
+    bool requested = false;
+    bool on = false;
+    bool scheduled = false;  // the driver's camera batch, until its Unschedule
+
+    Impl(SwingAnim& a, const WallRunTuning& tuning) : graph(a.heroGraph()), t(tuning) {}
+
+    const WallRunFrame& f() { return h->Frame(); }
+    static const ag::Instance& instance(const void* c) { return *static_cast<const ag::Instance*>(c); }
+
+    // Both sides
+    float TimeInState() override { return h->TimeInState(); }
+
+    // WallRunCornerHookCalls
+    const Mat4* ActorMatrix() override { return &f().hero; }
+    // The clip is the probe instance (it lives until the next Graph::Advance).
+    const void* ClipFind(uint32_t a) override { return &graph.Probe(a); }
+    float ClipLength(const void* c) override { return instance(c).duration; }
+    float ConfigRange(const void* c, uint32_t hash) override {
+        const auto e = graph.FirstEvent(instance(c), hash);
+        return e ? e->time : -1.0f;
+    }
+    void AnimRequest(uint32_t a) override { graph.Request(a, -1.0f); }
+    void AnimRate(float rate) override { graph.SetRate(rate, 0); }
+    bool HasGraph() override { return true; }
+    float LayerTime() override { return graph.LayerTime(0); }
+    // HeroMacroState vf10 / vf11 with bit 2, which the wall run states hold on the host (HostWallRun::probeFrame).
+    void A8Enter() override {}
+    void A8Exit() override {}
+    void MoverFlagsSet() override {}  // STAND-IN: no MSM2 mover flags on the host
+    void MoverFlagsClear() override {}
+    void BaseExit() override {}
+    void Move(const Vec3& disp, const Vec3& facing) override { h->MoverMove(disp, facing); }
+    bool HasCache80() override { return true; }
+    // STAND-IN: no web line system, so the line at the corner is never shot.
+    bool HasWebLines() override { return false; }
+    void LineStart(uint32_t*, bool) override { unreachable("web line start"); }
+    void LineTarget(uint32_t, const Vec3&) override { unreachable("web line target"); }
+    void LineRelease(uint32_t*) override { unreachable("web line release"); }
+
+    // WallRunCornerHookLocalCalls
+    bool TryWallRun() override { return h->CornerWallRun(); }
+    wr::WallRunCornerJump CornerJump() override { return t.cornerJump; }
+    float HeroGravity() override { return h->Host().heroGravity(); }
+    bool RequestJump(const msm2::state::FallData& jd) override { return h->Host().jump(jd); }
+    void BaseLocalExit() override {}
+    void CameraCorner(bool) override {}  // STAND-IN: no camera manager +0xe64 or hint on the host
+    Mat4 CameraMatrix() override { return f().camera; }
+    void CameraHint(const wr::WallRunCornerCameraHint&) override {}
+    void Unschedule() override { scheduled = false; }
+};
+
+HostWallRunCornerHook::HostWallRunCornerHook(SwingAnim& anim, const WallRunTuning& tuning)
+    : m_(std::make_unique<Impl>(anim, tuning)) {
+    reset();
+}
+HostWallRunCornerHook::~HostWallRunCornerHook() = default;
+
+void HostWallRunCornerHook::reset() {
+    Impl& m = *m_;
+    // No snapshot has CornerHook's state: its driver and processor bases are the wall run jump's, which share the
+    // layout, and its own fields start at zero.
+    m.d = {};
+    std::memcpy(&m.d, &m.t.jumpDrv, offsetof(wr::WallRunCornerHookLocal, tm) + sizeof m.d.tm);
+    m.p = {};
+    std::memcpy(&m.p, &m.t.jumpProc, offsetof(wr::WallRunCornerHook, from_dir));
+    m.requested = false;
+    m.on = false;
+    m.scheduled = false;
+}
+
+void HostWallRunCornerHook::request(const wr::WallRunCornerHookRequest& q) {
+    Impl& m = *m_;
+    if (m.on) throw std::logic_error("wall run corner hook: request while in the state");
+    // The request's type id (u32 0xb25da1c) is not read on the host.
+    m.req = wr::NewCornerHookData(0);
+    m.req.point = q.point;
+    m.req.normal = q.dir;
+    m.req.vel_dir = q.vel_dir;
+    m.req.cam_dir = q.cam_dir;
+    m.req.speed = q.f54;
+    m.requested = true;
+}
+
+bool HostWallRunCornerHook::requested() const { return m_->requested; }
+
+void HostWallRunCornerHook::enter(WallRunCornerHookHost& h) {
+    Impl& m = *m_;
+    if (!m.requested) throw std::logic_error("wall run corner hook: enter without a request");
+    m.h = &h;
+    m.requested = false;
+    m.on = true;
+    m.scheduled = true;
+    wr::CornerHookLocalOnEnter(m.d, m.req, m);
+    wr::CornerHookOnEnter(m.p, m.req, m);
+}
+
+bool HostWallRunCornerHook::check(WallRunCornerHookHost& h) {
+    Impl& m = *m_;
+    if (!m.on) throw std::logic_error("wall run corner hook: check outside the state");
+    m.h = &h;
+    if (!wr::CornerHookCheckTransitions(m.d, m.p, m.t.jumpTypeId, m, m)) return false;
+    wr::CornerHookLocalOnExit(m.d, m);
+    wr::CornerHookOnExit(m.p, m);
+    m.on = false;
+    return true;
+}
+
+void HostWallRunCornerHook::motion(WallRunCornerHookHost& h) {
+    Impl& m = *m_;
+    m.h = &h;
+    wr::CornerHookUpdate(m.p, h.Frame().dt, m);
+}
+
+void HostWallRunCornerHook::batch(WallRunCornerHookHost& h) {
+    Impl& m = *m_;
+    m.h = &h;
+    if (m.scheduled) wr::CornerHookCamera(m.d, m);
+}
+
+bool HostWallRunCornerHook::active() const { return m_->on; }
+
+}  // namespace msm2host

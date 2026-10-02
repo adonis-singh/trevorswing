@@ -1331,6 +1331,102 @@ hook lpx_winfo f331d0
   pre  v      r8 12
   callers 1346520-13465f5
 
+# HeroStateWallRunCornerHook (docs/re/wallrun.md): the processor (0x170 bytes, vtable 0x546c018) and driver (0x158
+# bytes, vtable 0x546c0e0) with each function's state before and after, and the engine calls' arguments and results,
+# for wallrun_cornerhook_replay. All their code is in 14158e0-1416b40 (OnEnter 14158e0, OnExit 1415b40, motion
+# 14160a0, driver OnEnter 1416550, CheckTransitions 14165b0, OnExit 14167f0, camera batch 1416860).
+hook ch_enter 14158e0
+  pre  this   rcx 0x170
+  pre  req    rdx 0x58
+  pre  mat    [[rcx+0x10]] 0x40
+  post this   @rcx 0x170
+hook ch_exit 1415b40
+  pre  this   rcx 0x170
+  pre  lines  [rcx+0xf0]+0x2e8 8
+  post this   @rcx 0x170
+hook ch_motion 14160a0
+  pre  regs
+  pre  this   rcx 0x170
+  pre  c80    [rcx+0xf0]+0x80 8
+  pre  lines  [rcx+0xf0]+0x2e8 8
+  post this   @rcx 0x170
+hook chl_enter 1416550
+  pre  this   rcx 0x158
+  pre  req    rdx 0x58
+  post this   @rcx 0x158
+hook chl_ct 14165b0
+  pre  regs
+  pre  this   rcx 0x158
+  post regs
+hook chl_exit 14167f0
+  pre  this   rcx 0x158
+hook chl_batch 1416860
+  pre  regs
+  pre  drv    [rcx] 0x158
+hook chx_time 3673d70
+  post regs
+  callers 14158e0-1416b40
+hook chx_clip 28b6720
+  post regs
+  post len    rax+0x400 4
+  callers 14158e0-1416b40
+hook chx_range 3257000
+  pre  regs
+  post regs
+  callers 14158e0-1416b40
+hook chx_anim 28c7080
+  pre  regs
+  callers 14158e0-1416b40
+hook chx_rate 28ce590
+  pre  regs
+  callers 14158e0-1416b40
+hook chx_layer 28cc750
+  post regs
+  callers 14158e0-1416b40
+hook chx_move 119e880
+  pre  disp   rdx 12
+  pre  face   r8 12
+  callers 14158e0-1416b40
+hook chx_lstart aac7a0
+  pre  regs
+  post id     @rdx 4
+  callers 14158e0-1416b40
+hook chx_ltarget ab51d0
+  pre  regs
+  pre  p      r8 12
+  callers 14158e0-1416b40
+hook chx_lrelease ab25e0
+  pre  regs
+  callers 14158e0-1416b40
+hook chx_proc 119f3f0
+  post p      rax 0x170
+  callers 14158e0-1416b40
+hook chx_wallrun 1127070
+  pre  regs
+  post regs
+  callers 14158e0-1416b40
+hook chx_cfg 107dd60
+  post jump   rax+0x14c 8
+  callers 14158e0-1416b40
+hook chx_grav f2fcf0
+  post regs
+  callers 14158e0-1416b40
+hook chx_jump 119fac0
+  pre  regs
+  pre  data   r8 0xb0
+  post regs
+  callers 14158e0-1416b40
+hook chx_cammat 1059030
+  post m      @rdx 0x40
+  callers 14158e0-1416b40
+hook chx_cam 105fce0
+  pre  regs
+  pre  hint   r9 0x44
+  callers 14158e0-1416b40
+hook chx_unsched 29ba130
+  pre  regs
+  callers 14158e0-1416b40
+
 # HeroStateWallRunAnimToWallRun (docs/re/wallrun.md): TransitionAnimToWallRun with its request setters, the
 # processor's functions with the processor (0x340 bytes, vtable 0x546bd68) and each engine call's arguments and
 # results, for wallrun_animto_replay. Ranges: transition 112b2b0-112b5b3, setters 14140a0-1414135 /

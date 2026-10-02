@@ -30,7 +30,9 @@
 // The jump up onto the wall the probe's jump hunt found (TransitionAnimToWallRun 0x112b2b0 from the wall run's
 // CheckTransitions) runs HeroStateWallRunAnimToWallRun (HostWallRunAnimTo, wallrun_animto.h) in Idle's order, and
 // the jump across to the wall the probe's fan A found (TransitionWallRunLeap 0x1128640) runs HeroStateWallRunLeap
-// (HostWallRunLeap, wallrun_leap.h) in the same order.
+// (HostWallRunLeap, wallrun_leap.h) in the same order. The turn around an outside corner (the corner hook request
+// from the wall run's CheckTransitions) runs HeroStateWallRunCornerHook (HostWallRunCornerHook, wallrun_cornerhook.h)
+// in ToLedge's order.
 // From a wall crawl (HostWallCrawl runs HeroStateWallCrawlToWallRun): requestFromCrawl() is the crawl's
 // TransitionWallRun, probeBasis() / probeWall() are that state's probe calls, reenter() is its vf22.
 // The hunter and the probe run every frame (hunterFrame() before the states, probeFrame() after them); their
@@ -49,7 +51,7 @@
 // and flags, the anim events and landing effects (none fire); in ToLedge the mover attach and flags, the
 // HeroMoverManager feet, the camera hint and the probe's basis (inactive); in Idle the same, the mover's ground flag
 // (off) and its first bytes (the jump's base, zeros). The exits to states the host does not run (top mount,
-// ledge, vault, anim to vaultable, wall run anim entry, corner sling and hook, lane jumps, launch, vent, tunnel,
+// ledge, vault, anim to vaultable, wall run anim entry, corner sling, lane jumps, launch, vent, tunnel,
 // swim, run, fall react, yank) decline.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
@@ -65,6 +67,7 @@
 #include "msm2/wallcorner.h"
 #include "msm2/wallhunter.h"
 #include "msm2/wallrun.h"
+#include "msm2/wallrun_cornerhook.h"
 #include "msm2/wallrun_entry.h"
 #include "msm2/wallrun_jump.h"
 #include "msm2/wallrun_jumpstate.h"
@@ -110,6 +113,7 @@ struct WallRunTuning {
     alignas(16) msm2::wallrun::WallRunToLedgeLocal toLedgeDrv;
     alignas(16) msm2::wallrun::WallRunToLedgeRemote toLedgeProc;
     uint32_t toLedgeTypeId;
+    msm2::wallrun::WallRunCornerJump cornerJump;  // HeroWallRunConfig CornerSlingData TimeToPeak, JumpHeight
     // The ToLedge clip's bone 0xbc899af4 ('sync', a root joint) per clip frame: translation only.
     float syncFps;
     std::vector<Vec3> sync;
@@ -150,7 +154,8 @@ public:
     // Idle's OnExit: HeroAbilityLock vf10(0x16, 2, t), lock 0x16 of set 2 for t seconds.
     virtual void timedLock(float t) = 0;
     virtual float heroGravity() = 0;              // 0xf2fcf0(actor)
-    // HeroStateJump requested by TransitionJump with jump data `d` (type 0x14); true when the host took it.
+    // HeroStateJump requested with jump data `d`: TransitionJump's (type 0x14) or CornerHook's (type 0x17); true
+    // when the host took it.
     virtual bool jump(const msm2::state::FallData& d) = 0;
     // HeroStateFall requested by the CheckTransitions of the wall run jump and ToLedge (vel zero) or Idle (twice the
     // wall normal): HTM +0xb0 TransitionFall 0x1103dc0(tm, &vel, 1, 0); true when the host took it.
@@ -222,12 +227,13 @@ public:
     // The probe as the wall states read it (WallRunProbe), current with the probe.
     const msm2::WallRunProbe& wallRunProbe();
 
-    bool active() const;   // in the wall run, its jump, ToLedge, Idle, AnimToWallRun or Leap
+    bool active() const;   // in the wall run, its jump, ToLedge, Idle, AnimToWallRun, Leap or CornerHook
     bool jumping() const;  // in HeroStateWallRunJump
     bool toLedge() const;  // in HeroStateWallRunToLedge
     bool idle() const;     // in HeroStateWallRunIdle
     bool animToWallRun() const;  // in HeroStateWallRunAnimToWallRun
     bool leaping() const;        // in HeroStateWallRunLeap
+    bool cornerHook() const;     // in HeroStateWallRunCornerHook
     const msm2::WallRunMove& driver() const;
     const msm2::wallrun::WallRunJumpLocal& jumpDriver() const;
     const HostWallHunter& hunter() const;

@@ -1580,6 +1580,7 @@ private:
             case WallNext::Jump:
                 move_ = Move::Jump;
                 zip_.stateChanged(ZipState::Jump);
+                // STAND-IN: CornerHook's jump (type 0x17) runs on the wall jump's air kind until TSAIR has a 0x17 kind.
                 air_.enterJumpData(kJumpWall, wallJump_, airFrame());
                 airMotion();
                 return;
@@ -2970,7 +2971,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
                                     dir + "camera.tct", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
                                     dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
-                                    dir + "wallrun.tswr5", dir + "wallcrawl.twc", dir + "swing_kick.tssk",
+                                    dir + "wallrun.tswr6", dir + "wallcrawl.twc", dir + "swing_kick.tssk",
                                     dir + "overledge.tsol", dir + "camerashake.tcs", dir + "freerun.tsfr",
                                     dir + "ledgegrab.tslg", dir + "hero_mover.tmv", anim);
 }
