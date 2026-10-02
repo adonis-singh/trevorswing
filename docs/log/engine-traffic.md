@@ -225,3 +225,16 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
 - traffic_5: 1,985 checks, 0 mismatches, 0 slots swapped per run. traffic_5's snapshot has none of the 59 loaded
   regions' pages (0x305f0000..0x97088000): the calls that read regions are among the 445 with unrecorded pages, so
   the check needs traffic_8's complete snapshot.
+
+## 2026-10-02 06:05 — traffic_8: the stepped hold and a freed vehicle
+
+- traffic_8 (05:29): the session got through 29 fetch rounds with the hold stepping every 15 s (2,523 pages,
+  81 frames run, GTA answered throughout). veh_population: every call, the last (held) one included, calls vf +0x388
+  at 0xeb90b3 on 0x6c28cb0, whose first word is 0x6c28cb8 (itself + 8: a freed slot or an empty list), and
+  [+0x388] = 8. The early calls are minutes older than the snapshot, and in the 81 frames that ran the game can
+  delete a car.
+- The replay counts calls to addresses below 0x10000 at their return address and takes --last N.
+- /proc/<pid>/mem with the whole process stopped is not available: ptrace_scope is 1 and the game runs under the
+  tmux server, not under the session.
+- Next session (3dacd560): only the last call of each population hook, missing pages plus two pointer levels per
+  round through the hook's peek_pages (as gta_held_step.py), so the fetch should end before the first step.
