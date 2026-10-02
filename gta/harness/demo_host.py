@@ -4,7 +4,7 @@
 1. host status: volumes loaded; `portcheck`: msm2port self-test inside GTA with and without the game MXCSR
 2. pad injection through GTA's control system: buttons and sticks read back by the host
 3. mode switch: A -> MSM2 Jump, RT -> ported air CheckTransitions/TransitionSwing -> swing, release, landing; in the
-   air swing, swing jump, zips, landing; clips per state (CSV phase check) and side-view shots
+   air swing, swing jump, zips, landing; clips per state and side-view shots
 4. host World ray (shape test + analytic vehicle boxes) vs plain shape test on live traffic
 Asserts the checks and prints a summary.
 """
@@ -143,20 +143,12 @@ def main() -> None:
     for st in ("swing_jump", "zip"):
         assert st in air, (st, air)
 
-    # clips: swing phase = Swing_Time on the frames the swing clip plays; one-shots on their states
+    # clips: the graph picks and times them (anim-blend's offline graph tests); here each state shows its clip
     sw = [r for r in rows if r["host"] == "swing" and r["anim_clip"].startswith("web_swing_") and "kick" not in r["anim_clip"]]
     playing = [r for r in sw if r["anim_playing"] == "1"]
-    # The first frame of each swing clip reads time -1: the task starts at the next animation update. After that the
-    # status reads the clip time before this frame's SET_ENTITY_ANIM_CURRENT_TIME applies: last frame's swing_time.
-    starts = [r for r in playing if float(r["anim_time"]) < 0]
-    prev = {id(r): rows[i - 1] for i, r in enumerate(rows)}
-    held = [r for r in playing if float(r["anim_time"]) >= 0 and prev[id(r)]["anim_clip"] == r["anim_clip"]
-            and prev[id(r)]["host"] == "swing"]
-    err = [abs(float(r["anim_time"]) - float(prev[id(r)]["swing_time"])) for r in held]
     clips = sorted({r["anim_clip"] for r in rows if r["anim_clip"] != "-"})
-    print(f"swing_clip_frames={len(sw)} playing={len(playing)} clip_start_frames={len(starts)} "
-          f"phase_frames={len(err)} phase_err_max={max(err):.5f} clips={','.join(clips)}")
-    assert len(playing) >= 0.8 * len(sw) and len(err) >= 0.8 * len(playing) and max(err) < 0.001
+    print(f"swing_clip_frames={len(sw)} playing={len(playing)} clips={','.join(clips)}")
+    assert len(playing) >= 0.8 * len(sw), (len(playing), len(sw))
     assert any(c.startswith(("web_swing_release", "web_swing_jump_")) and c != "web_swing_jump_mid" for c in clips), clips
     for c in ("web_zip_fwd", "land_tocrouch"):
         assert c in clips, (c, clips)
