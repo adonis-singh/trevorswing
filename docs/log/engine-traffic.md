@@ -346,3 +346,22 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   traffic_21: veh_population 36/0, 3/0, 3/0, engine 12/0 x3; ped_population 21/0, 3/0, 3/0, engine 7/0 x3; ped_ai
   6/0, 3/0, 3/0, engine 2/0 x3; veh_controls 9/0, 3/0, 3/0, engine 3/0 x3; veh_create --lifted 3/0; veh_ai 373/0.
   traffic_19 deleted (covered by 20 and 21).
+- 22:45 traffic_22 (no-damage explosion, script fire, player on the road; one held pass each): the held ped AI
+  call is the next ambient one, and none of the three held peds reacted. The hook gets `hold <hooks> [path] if
+  <expr>` (hold only a call where expr is nonzero). traffic_22 stays for its road pass (drivers braking).
+- 23:40 traffic_23 (shot, explosion, fire; ped_ai held `if [[[rcx+0x10a0]+0x370]+0x30]`, the event response slot
+  of the intelligence's task trees): all 3 held peds react. Shot: 0x160 event response > 0x1bd threat response
+  (state 3); explosion and fire: 0x160 > 0x1bd (6) > 0xda smart flee > 0x23 > 0x26. Their main tree (+0x40) stays
+  0x78, the motion tree 0x109 > 0x10d. Every held hook passes (ped_ai 6/0, 3/0, 3/0, engine 2/0 x3; populations,
+  veh_controls, veh_create as traffic_21) on the lift before the rebase onto main's lift.py; re-lift running.
+  traffic_20 deleted (covered by 21 and 23). Next session traffic_24: aim at a civilian, shoot one in the legs, an
+  empty car passing 1.5 m from one (gta_traffic_session.py aim, hit, car).
+- 01:20 Traffic in tse_game. Every translation (population, ped AI, vehicle AI, controls, creation) runs on GTA's
+  memory: pools (vehicles, peds, tasks, events), model infos with loaded models (CVehicleModelInfo, fragType,
+  CPedModelInfo), the population's zone and ped/vehicle sets, path regions, the timers. tse_traffic_host_replay
+  gets them from held-call dumps. tse_game has none of it. Option (a): a world snapshot the player's own GTA writes
+  once (the hook's dump_memory at Legion, as engine-vehicle's drives do), tse_game maps it with the image and steps
+  the translations from it; checked frame by frame against a GTA recording that starts from the same snapshot.
+  Option (b): translate GTA's boot (pool setup, archetype/model info registration, model streaming) first; exact
+  in the end, but nothing runs until all of it does. Proposed (a) first, with snapshot parts replaced by translated
+  init after; decision on the board.
