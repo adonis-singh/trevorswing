@@ -126,3 +126,25 @@ C++ loader for the materials and textures; engine draw; GTA DRAW_POLY overlay.
   with far pixels reaches Std's cascade-blend line. 5 programs x 17 cases, every block reached.
 - Frame 14555 replay: Skin's lighting dispatch is eid 9023 (152 tiles), Hair's eid 8847 (120), Jaccard 1.0 of the
   float constants; bindings.py (scratch) names the others and their bindings next.
+
+## 10-03 01:40 Lighting lifts against MSM2 frame 14555
+
+- tests/render/capture/dump_dispatch.py replays the capture (RenderDoc python, via heavy.sh) and dumps each dispatch's
+  used descriptors (buffers as bound ranges, textures as the view's subresources, read-write images before and after);
+  capture_bindings.py maps vkd3d-proton heap indices onto the lifted program's bindings (global SRVs at 65200 +
+  register; per dispatch one base per class: CBVs, UAVs, local SRVs; the work list is the one non-global buffer).
+  msm2_lighting_test <dirs> runs MSM2's DXIL and the lifted program on the game's inputs from the game's
+  pre-dispatch images and compares with the game's post-dispatch images.
+- Frame 14555: Std eid 8810 (57306 half-tiles), Hair 8847, DualAniso 8892, Skin 9023, SSS 9250 (identified by
+  float-constant sets).
+- Found by the capture: the static samplers (RenderDoc's sampler state) are s0 point clamp, s2 anisotropic with
+  maximum 1, s4 comparison LESS with linear min/mag and point mips; the test had reversed Z (GREATER_OR_EQUAL).
+- Found by the capture: vkd3d-proton gives the driver the DXIL without NoContraction; the precise lift (and the
+  NoContraction test pass) differed from the game in 820 Std words. The lift is now plain dxil-spirv GLSL compiled
+  with glslc -O0 (spirv-opt rewrote (x*c)*(x*c) to (c*c)*(x*x)); the synthetic test still applies NoContraction to
+  both sides and is exact, Hair included (its old 2^-18 tolerance is gone).
+- Result: Skin u0-u5, DualAniso, SSS, Hair u0/u2 every word equal to the game (Skin u5: the two half-tile groups of
+  a tile race for the eighth-size texel; the game's value is one of the two halves', checked by running each half of
+  the work list). Std: 102 of 1,378,685 written words differ by one step of R11G11B10 (one by two); MSM2's DXIL
+  through our dxil-spirv differs from the game in 41. Skin u1: 1 word we write that the game does not. Next:
+  vkd3d's SPIR-V from the capture against ours.
