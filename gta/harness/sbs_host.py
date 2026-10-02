@@ -61,6 +61,7 @@ import struct
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -104,18 +105,27 @@ RAY_FLAGS = 19  # map, vehicles, objects: what the host's own queries test (msm2
 BODY_HEIGHTS = (0.5, 1.5)  # metres above the feet the path rays run at
 
 
-def gta_path(cfg: dict, s_to: int) -> list[tuple[int, np.ndarray]]:
-    """(script frame, GTA offset of the MSM2 hero's feet from frame 0) every 3rd frame up to s_to, turned onto the
-    spot heading as sbs_spot.py turns it."""
+def gta_point(r: dict, k: str) -> np.ndarray:
+    """Export point k ("p" feet, "a" swing attach) of row r in GTA axes (msm2host/coords.h toGta)."""
+    return np.array([float(r[k + "x"]), -float(r[k + "z"]), float(r[k + "y"])])
+
+
+def gta_turn(cfg: dict) -> tuple[dict[int, dict], Callable[[np.ndarray], np.ndarray]]:
+    """The MSM2 export rows by script frame, and the turn of an MSM2 offset (GTA axes) onto the spot heading, as
+    sbs_spot.py turns it: the hero's first 2 m of horizontal travel point along the heading."""
     export, s0 = msm2_export(ROOT / cfg["msm2"])
     rows = {int(r["frame"]) - s0: r for r in csv.DictReader(open(export))}
-    g = {s: np.array([float(rows[s]["px"]) - float(rows[0]["px"]), -(float(rows[s]["pz"]) - float(rows[0]["pz"])),
-                      float(rows[s]["py"]) - float(rows[0]["py"])]) for s in range(0, s_to + 1)}
-    u = next(v[:2] / np.linalg.norm(v[:2]) for v in g.values() if np.linalg.norm(v[:2]) > 2)
+    u = next(v[:2] / np.linalg.norm(v[:2]) for v in (gta_point(rows[s], "p") - gta_point(rows[0], "p")
+                                                     for s in sorted(rows) if s >= 0) if np.linalg.norm(v[:2]) > 2)
     h = math.radians(cfg["spot"]["heading"])
     f, r = np.array([-math.sin(h), math.cos(h)]), np.array([math.cos(h), math.sin(h)])
-    turn = lambda v: np.array([*((v[:2] @ u) * f + (v[:2] @ np.array([u[1], -u[0]])) * r), v[2]])
-    return [(s, turn(g[s])) for s in range(0, s_to + 1, 3)]
+    return rows, lambda v: np.array([*((v[:2] @ u) * f + (v[:2] @ np.array([u[1], -u[0]])) * r), v[2]])
+
+
+def gta_path(cfg: dict, s_to: int) -> list[tuple[int, np.ndarray]]:
+    """(script frame, GTA offset of the MSM2 hero's feet from frame 0) every 3rd frame up to s_to, on the spot heading."""
+    rows, turn = gta_turn(cfg)
+    return [(s, turn(gta_point(rows[s], "p") - gta_point(rows[0], "p"))) for s in range(0, s_to + 1, 3)]
 
 
 def wait_frames(send, parse, n: int) -> None:

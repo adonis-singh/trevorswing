@@ -18,10 +18,10 @@ The --top best spots by the script frame of their 3rd failed check (later is bet
 more checks passed with tight tolerances (ground: the hero's own cell within 0.5 m; air: nothing within 3 m above the
 feet; walls at least 3 m above the feet; attach height less 1 m within 1.5 m), are then played by tse_game (the port on
 GTA's collision, as the host plays them: within 3.6 m of the GTA run over rt140's 420 frames, gta-host 06:22) and
-ranked by its mean distance from the MSM2 path: the city picks the swing anchors, and a farther anchor reels in more
-rope and gains energy (sbs-20261002-053840 rt140: rope 51.7 m at the attach vs Peter's 47.7, both reeled to 43).
-Prints JSON lines: "spot" for the config (x, y, roof z, heading), matched_to, misses, tight, checks, path_err_m,
-path_err_max_m, rope_m (tse_game, MSM2). sbs_host.py probe still checks GTA's own collision on the chosen spots.
+ranked by its mean distance from the MSM2 path: the city picks the swing anchors, and the anchor sets the swing's
+height and energy (rt140: 1034 J/kg at the release from an anchor 18 m farther ahead than Peter's, sbs-20261002-053840;
+302 vs Peter's 362 from one 7 m less to his left, 073221). Prints JSON lines: "spot" for the config (x, y, roof z,
+heading), matched_to, misses, tight, checks, path_err_m, path_err_max_m, anchor_err_m (first swing). sbs_host.py probe still checks GTA's own collision on the chosen spots.
 """
 import argparse
 import csv
@@ -153,8 +153,8 @@ def main() -> None:
 def engine_paths(cfg: dict, spots: list[dict]) -> list[dict]:
     """Each heightmap spot with tse_game's path from it, started as sbs_host.py run starts Trevor (feet on the spot,
     camera at the spot heading plus MSM2's camera offset, the takeoff seed): mean and max distance from the MSM2 path
-    (every 3rd window frame, relative to frame 0) and the rope length at MSM2's first Swing frame, tse_game's and
-    MSM2's."""
+    (every 3rd window frame, relative to frame 0), and at MSM2's first Swing frame the distance between the two swing
+    anchors relative to the hero (None if tse_game is not swinging then)."""
     out = sbs_host.SCRATCH / "spots"
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
@@ -162,23 +162,20 @@ def engine_paths(cfg: dict, spots: list[dict]) -> list[dict]:
     pad = out / "script.pad"
     sbs_host.write_pad(rows[:cfg["window"][1]], sbs_host.msm2_dts(cfg), pad)
     cam_off = sbs_host.msm2_cam_off(cfg, sbs_host.first_stick_row(rows))
-    export, s0 = sbs_host.msm2_export(ROOT / cfg["msm2"])
-    ex = {int(r["frame"]) - s0: r for r in csv.DictReader(open(export))}
-    swing = next(s for s in range(*cfg["window"]) if ex[s]["state"] == "HeroStateSwing")
-    rope = lambda r, ks: math.dist([float(r[k]) for k in ks[:3]], [float(r[k]) for k in ks[3:]])
-    msm2_rope = rope(ex[swing], ("ax", "ay", "az", "px", "py", "pz"))
     for c in spots:
         sp, run = c["spot"], out / "run"
         cs = {**cfg, "spot": sp}
+        ex, turn = sbs_host.gta_turn(cs)
+        swing = next(s for s in range(*cfg["window"]) if ex[s]["state"] == "HeroStateSwing")
         sbs_host.run_tse_game([str(TSE_GAME)], cs, pad, run, [sp["x"], sp["y"], sp["z"] + 1, sp["heading"]],
                               (CAM_PITCH, sp["heading"] + cam_off), [])
         q = {int(r["frame"]): r for r in csv.DictReader(open(run / "frames.csv"))}
-        p0 = np.array([float(q[0][k]) for k in "xyz"])
-        err = [np.linalg.norm(np.array([float(q[s][k]) for k in "xyz"]) - p0 - o)
-               for s, o in sbs_host.gta_path(cs, cfg["window"][1] - 1)]
-        engine_rope = rope(q[swing], ("ax", "ay", "az", "x", "y", "z")) if q[swing]["state"] == "swing" else None
+        pos = lambda s, ks="xyz": np.array([float(q[s][k]) for k in ks])  # noqa: E731
+        err = [np.linalg.norm(pos(s) - pos(0) - o) for s, o in sbs_host.gta_path(cs, cfg["window"][1] - 1)]
+        anchor = turn(sbs_host.gta_point(ex[swing], "a") - sbs_host.gta_point(ex[swing], "p"))
         c |= {"path_err_m": round(float(np.mean(err)), 2), "path_err_max_m": round(float(np.max(err)), 2),
-              "rope_m": [engine_rope and round(engine_rope, 1), round(msm2_rope, 1)]}
+              "anchor_err_m": round(float(np.linalg.norm(pos(swing, ("ax", "ay", "az")) - pos(swing) - anchor)), 1)
+              if q[swing]["state"] == "swing" else None}
     shutil.rmtree(out)
     return spots
 
