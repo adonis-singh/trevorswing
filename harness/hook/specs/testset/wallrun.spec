@@ -155,6 +155,8 @@ hook wr_1414020 1414020
 hook wr_cfg_dd60 107dd60
   pre  regs
   post ret    rax 0x100
+  # CornerSlingData, WallRunCornerData (reflect.py: OutBoost +8 .. JumpHeight +0x18).
+  post corner rax+0x138 0x20
   callers 1413000-142c000
 hook wr_cfg_d060 107d060
   pre  regs

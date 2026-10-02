@@ -659,6 +659,48 @@ hit point, normal and entity, clip 0x2b2ad57, mode. Layout in msm2/wallrun_anime
   the same payload (to_local is a full inverse, so one NaN entry makes them all NaN), or ReEnter's forward, which it
   does not read with use_dir set.
 
+## HeroStateWallRunCornerSling (ported, port/wallrun/cornersling.cpp, exe oracle)
+
+The swing around an outside corner from a wall run, requested by TransitionWallRunCornerSling (HTM +0x5d8
+0x1128820, CheckTransitions step 7, force 0). 1 entry in testset.1002-0256 (swing_walls, WallRunMove ->
+CornerSling -> HeroStateJump). Processor Hero::HeroStateWallRunCornerSling (ClassInfo 0xb24c040, 0x200 bytes, vtable
+0x545b9a8), driver HeroStateWallRunCornerSlingLocal (ClassInfo 0xb24c140, 0x210 bytes, vtable 0x545ba90). Layout in
+msm2/wallrun_cornersling.h. Request 0x50 bytes (ctor 0x1341f30 on 0x119e0f0, type u32 0xb24c0bc): wall ref +0x24,
+vel_dir +0x2c, dir +0x38, sling +0x44, all in the wall entity's space (0x3535ac0).
+
+- Transition: not with tm +0x7c0 bit 25. sling = w3bc, or -dir when w3bc is zero (ucomiss: NaN counts as zero). The
+  stick (tm +0x760) . dir below -0.6, the roll button 0x5f911068 (analog or pressed within 0.3 s) or force; else
+  false. With dir . vel_dir >= 0.2, dir loses its part along flat vel_dir and is renormalised. Request
+  ([tm+0x50] vf+0x50), then the roll button consumed unless [tm+0x50] +0xe38.
+- Frames 0x1342e80: the wall frame 0x13423b0 (identity without the entity) and the world vectors 0x1342550.
+- OnEnter 0x1341a70: the request's local vectors, the frames, mover wall attach 0x119f190, Arm_Angle 0.5, clip
+  0xc492023 (WallRun_JumpOff_Corner) at rate 1 + 0.25 clamp((horizontal mover speed - 25) / 20), [cache+0xa8]
+  vf+0x50(4), mover flags 0x119e1c0. Setup 0x1342010: line_from / line_to = StartWebLineEvent / StopWebLineEvent
+  (0.2 / 0.8 of the clip length when negative), anim_end = AllowEarlyTransitionEvent (1e30 when negative); the clip
+  root translation in the BasisFromDir(vel_dir, up) frame gives gain_vel = min(5 / |root . vel_dir|, 5) and gain_dir
+  likewise; point = actor + 2.5 up - dir - vel_dir / 2. With the 180 camera [cache+0x180], 0x10ece70(-fov 0x1fb4,
+  0x1a, "Wall Run Corner"). Event 0x533f85e1 (HeroWallRunCornerSlingEvent).
+- Motion 0x1342a50 (batch 0x1341e40): the frame's root translation (graph +0x54c) to world; its part along dir,
+  scaled by gain_dir, is turned onto sling with the opposite sign of its dir component; plus its part along vel_dir
+  scaled by gain_vel. Facing: 0x28c8f30 turns a copy of sling toward {sling, 100000, 0, 1e30, 1, 1, 1}, and that
+  copy and the result go to MoverStandard_Move. Then the arm 0x1342ea0: the web line ([cache+0x2e8]) at point while
+  the layer time is in [line_from, line_to], right hand = !(dir.z vel_dir.x - vel_dir.z dir.x > 0); Arm_Angle =
+  clamp(0.5 - 2 atan2(up, horizontal) / pi, 0, 1) of the direction from 1.7 m above the actor to point.
+- Driver CheckTransitions 0x1343370: done = layer 0 within 1/45 s of its end (0x3673e50); with done or the processor's
+  time in phase >= anim_end, TransitionWallRun(0, 0, 0, 0); failing that and done, the jump 0xb245e90: type 0x14,
+  anim 0x33c1afdd, flat sling direction, hspeed = max(speed + min(max(speed - OutBoostCap, 0), OutBoost), OutFloor)
+  (speed: the horizontal mover speed at the driver's OnEnter), vy = 2h / T, gravity = vy / T, f74 = 1; a platform
+  carry 0xf3b8b0 adds its part along the direction (at least a quarter of hspeed kept) and the rest as f40.
+  HeroWallRunConfig CornerSlingData (+0x138): OutBoost +0x140, OutBoostCap +0x144, OutFloor +0x148, TimeToPeak +0x14c,
+  JumpHeight +0x150; the asset sets OutBoostCap 32, OutFloor 20, TimeToPeak 0.15, JumpHeight 0.5 and not OutBoost
+  (wallrun.spec wr_cfg_dd60 'corner' dumps the block).
+- Driver OnEnter 0x13431b0 sets camera manager +0xe64, speed; OnExit 0x1343610 clears it, event 0x9b03dc44
+  (HeroCornerSlingEvent). Camera batch 0x13436e0: once TimeInState > 0.05, the hint 0x105fce0 {sling, 2000, 450,
+  1200 times the layer phase, 3}, then out of the batch.
+- Mutants: 41 of 54 caught by the oracle (200000 cases). The 13 others are equivalent: operand swaps of one add or
+  multiply (they differ only when both operands are NaN), NaN payloads a min, max or compare drops, and ties with
+  the 1e-15 threshold that no unit vector reaches.
+
 ## Wall probe object W = cache+0x290
 
 Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`
