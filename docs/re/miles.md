@@ -25,7 +25,8 @@ the swing camera, swing setup, web zip, zip-to-perch, wall run, point launch and
 copies, but split by context (indoor, sandman, accessibility, venom, test), never by Peter or Miles. Only tricks,
 aim mode, the character switch, WAM and UniqueHeroConfig have per-hero files. So the host's `.tst`/`.tpl` snapshots,
 taken from Miles sessions (e.g. `high_swings.tst` from testset/high_swings via gta/plugin/tools/tuning.py), hold
-Peter's values too, unless the exe picks a different config by hero in code (not seen yet), or the perks differ (the
-host takes those from its perk set).
+Peter's values too. Checked at runtime: HeroSwingConfig and the wall run configs recorded over testset.1002-1507 (8
+Peter, 18 Miles sessions) are equal between the heroes except pointer fields (swing-port, 10-02 21:45 and 22:06).
+Perks may still differ; the host takes those from its perk set.
 
 The test set is mostly Miles (the sessions without a `peter_` prefix in tests/testset.txt).
