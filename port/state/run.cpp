@@ -186,7 +186,7 @@ void SetPhase(RunDriver& d, uint8_t phase, RunPhaseEnv& env) {
 }
 
 bool RunStopEnded(RunDriver& d, RunPhaseEnv& env) {
-  const bool ending = env.GraphEnding();
+  const bool ending = env.GraphNearEnd() && !env.GraphEvent();
   const float t = env.GraphTime();
   const bool event = d.phaseEventTime >= 0.0f && t > d.phaseEventTime;
   const bool timed = !(0.0f >= d.f214) && env.TimeInState() > d.f214;
@@ -209,8 +209,8 @@ bool RunGaitSwitch(RunDriver& d, RunPhaseEnv& env) {
   return false;
 }
 
-bool RunWalkRunSwitch(RunDriver& d, bool avoidBlocks, RunPhaseEnv& env) {
-  if (avoidBlocks) return false;
+bool RunWalkRunSwitch(RunDriver& d, RunPhaseEnv& env) {
+  if (env.AvoidHoldsGait()) return false;
   if (d.gait == kGaitRun && d.prevGait == kGaitWalk) return StartClip(d, 0x76742f5b, 5, env);
   if (d.gait == kGaitWalk && d.prevGait == kGaitRun) return StartClip(d, 0xf28a7c75, 5, env);
   return false;
@@ -286,6 +286,128 @@ bool RunTurnStart(RunDriver& d, RunPhaseEnv& env) {
   }
   env.ClipRelease();
   return ready;
+}
+
+// 0x3676890(driver +0x144)
+static float PhaseAge(const RunDriver& d, RunPhaseEnv& env) {
+  return fmax_sse(float(sf(env.PhaseClock()) - sf(d.phaseStart)), 0.0f);
+}
+
+static uint8_t StopPhase(const RunDriver& d) { return d.sprint && d.f243 ? 7 : 1; }
+
+static bool Reversed(const RunDriver& d) { return !(0.1f >= d.reverseTime); }
+
+static void EndClip(RunDriver& d, RunPhaseEnv& env) {
+  d.f1e8 = 0;
+  env.ClearMoverFacingSpeed();
+}
+
+static void ToRun(RunDriver& d, RunPhaseEnv& env) {
+  d.f1e8 = 0;
+  SetPhase(d, 1, env);
+}
+
+static void TimedClip(RunDriver& d, uint32_t clip, uint8_t phase, RunPhaseEnv& env) {
+  d.f1e8 = int32_t(clip);
+  d.phaseEventTime = d.phase5Hold = -1.0f;
+  SetPhase(d, phase, env);
+}
+
+// The start's end: the gait switch against the gait index the start began with.
+static void StartEnd(RunDriver& d, bool sprintStop, RunPhaseEnv& env) {
+  const int32_t prev = d.prevF190;
+  d.prevF190 = d.startGaitIndex;
+  if (!RunGaitSwitch(d, env)) SetPhase(d, sprintStop ? StopPhase(d) : 1, env);
+  d.prevF190 = prev;
+}
+
+void RunPhaseStep(RunDriver& d, RunPhaseEnv& env) {
+  const uint8_t phase = d.phase;
+  d.phaseAtStep = phase;
+  switch (phase) {
+    case 0:
+      if (d.f34c & 2) {
+        RunStart(d, env);
+        if (!(d.f34d & 4)) d.f34d &= ~0x20;
+      } else {
+        SetPhase(d, d.sprint && d.f243 && !(d.f34d & 0x20) ? 7 : 1, env);
+        d.f34d &= ~0x20;
+      }
+      return;
+    case 1: {
+      if (Reversed(d) && RunTurnStart(d, env)) return SetPhase(d, 3, env);
+      if (d.sprint && d.f243) return RunStopClip(d, env);
+      if (RunGaitSwitch(d, env) || RunWalkRunSwitch(d, env)) return;
+      const int32_t mode = env.CrowdMode();
+      if ((mode == 1 || mode == 2) && PhaseAge(d, env) > 3.0f) {
+        TimedClip(d, mode == 1 ? 0x74dfc17b : 0x61938555, mode == 1 ? 8 : 9, env);  // crc 'Crowd_Strafe' / 'StepAround_Rht'
+        d.f1f4 = 1;
+      }
+      return;
+    }
+    case 2:
+      if (d.f1e8 == 0) {
+        StartEnd(d, true, env);
+      } else {
+        const float t = env.GraphTime();
+        if (Reversed(d) && t > d.startTurnEnd) {
+          if (RunTurnStart(d, env)) SetPhase(d, 3, env);
+          d.flags150 |= 0x10;
+        } else if (RunStopEnded(d, env)) {
+          EndClip(d, env);
+          StartEnd(d, (d.f34d & 0x10) != 0, env);
+        }
+      }
+      if (d.phase != 2) {
+        d.f34d &= ~2;
+        d.f21a = 0;
+      }
+      return;
+    case 3: {
+      if (d.f1e8 == 0) return SetPhase(d, StopPhase(d), env);
+      const float t = env.GraphTime();
+      const bool held = d.slowStop && t >= d.phase5Hold;
+      const bool combat = d.f20c > 0.0f && t >= d.f20c && env.HasCombat();
+      if (Reversed(d) && t > fmax_sse(d.startTurnEnd, d.startRootEnd)) {
+        RunTurnStart(d, env);
+        d.flags150 |= 0x10;
+        return;
+      }
+      if (env.GraphNearEnd() || held || combat || (d.phaseEventTime >= 0.0f && t > d.phaseEventTime)) {
+        EndClip(d, env);
+        SetPhase(d, StopPhase(d), env);
+      }
+      return;
+    }
+    case 4:
+      if (Reversed(d) && RunTurnStart(d, env)) return SetPhase(d, 3, env);
+      if (!d.sprint) ToRun(d, env);
+      if (env.GraphRunning() && !(env.GraphTime() >= d.phaseEventTime)) return;
+      d.f1e8 = 0;
+      return SetPhase(d, 7, env);
+    case 5:
+    case 6:
+      if (Reversed(d) && RunTurnStart(d, env)) return SetPhase(d, 3, env);
+      if (d.sprint && d.f243) TimedClip(d, 0xafd5ec47, 4, env);
+      if (RunWalkRunSwitch(d, env)) return;
+      if (env.GraphRunning() && !(env.GraphTime() >= d.phaseEventTime)) return;
+      return ToRun(d, env);
+    case 7:
+      if (Reversed(d) && RunTurnStart(d, env)) return SetPhase(d, 3, env);
+      if (!d.sprint) return ToRun(d, env);
+      if (d.f17c && !d.prevF17c) TimedClip(d, 0xafd5ec47, 4, env);
+      return;
+    case 8:
+    case 9:
+      d.f1f4 = 0;
+      if (d.sprint && d.f243) return RunStopClip(d, env);
+      if (RunGaitSwitch(d, env) || RunWalkRunSwitch(d, env)) return;
+      if (PhaseAge(d, env) > (phase == 8 ? 3.0f : 2.0f)) return ToRun(d, env);
+      d.f1f4 = 1;
+      return;
+    default:
+      return;
+  }
 }
 
 // 0x1301da0

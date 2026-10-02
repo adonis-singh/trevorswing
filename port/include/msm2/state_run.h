@@ -23,7 +23,8 @@ struct RunDriver {
   uint8_t phaseClock[4];  // +0x14c the entity clock's handle (flag 8)
   uint32_t flags150;      // +0x150
   uint8_t f154;           // +0x154
-  uint8_t pad155[3];
+  uint8_t phaseAtStep;    // +0x155 the phase when vf110 last began
+  uint8_t pad156[2];
   Vec3 dir;               // +0x158 desired direction (vf32)
   Vec3 prevDir;           // +0x164 dir of the last frame with the stick at 0.01 or more
   float stick;            // +0x170 stick magnitude
@@ -188,7 +189,13 @@ struct RunPhaseEventsEnv : virtual RunStateEnv {
 struct RunPhaseEnv : virtual RunStateEnv {
   virtual float PhaseClock() = 0;                    // 0x3676910's clock, picked by +0x146
   virtual float GraphTime() = 0;                     // 0x28cc750([cache+0x50], 0)
-  virtual bool GraphEnding() = 0;                    // 0x28cb900(graph, 0.05, 0) && !0x28cb8c0(graph, 0)
+  virtual bool GraphNearEnd() = 0;                   // 0x28cb900(graph, 0.05, 0)
+  virtual bool GraphEvent() = 0;                     // 0x28cb8c0(graph, 0)
+  virtual bool GraphRunning() = 0;                   // graph +0xa0 bit 0 set and +0xa8 bit 0 clear
+  virtual bool AvoidHoldsGait() = 0;                 // [cache+0x2c0] +0x174 bit 1
+  virtual bool HasCombat() = 0;                      // 0x115c720([cache+0xd8])
+  virtual int32_t CrowdMode() = 0;                   // global 0xb2488a4
+  virtual void ClearMoverFacingSpeed() = 0;          // [cache+0xf8] +0x69c = 0
   virtual bool ClipAvailable(uint32_t hash) = 0;     // 0x32580f0([driver+0x10], hash, 1)
   virtual int32_t GaitIndex() = 0;                    // 0x30bcfd0([0x9e9ba70], 0x28cc260([cache+0x50], 0x6341694))
   virtual int32_t CurrentClipId() = 0;                // [0x28b6720(0xba9da60, Handle_Get([cache+0x50] +0x70))]
@@ -208,8 +215,8 @@ bool RunStopEnded(RunDriver& d, RunPhaseEnv& env);
 // 0x1308390: the run <-> walk gait index switch (+0x190 / +0x194 1 and 2) starts its clip in phase 6.
 bool RunGaitSwitch(RunDriver& d, RunPhaseEnv& env);
 // Driver vf 0x160 0x1305850 (vf 0x158 is 1 for Run): the walk <-> run gait switch starts its clip in phase 5, unless
-// the avoid list blocks it.
-bool RunWalkRunSwitch(RunDriver& d, bool avoidBlocks, RunPhaseEnv& env);
+// the avoid list holds the gait.
+bool RunWalkRunSwitch(RunDriver& d, RunPhaseEnv& env);
 // 0x1308250: phase 4 with clip 0xafd5ec47 when it is ready, else phase 7.
 void RunStopClip(RunDriver& d, RunPhaseEnv& env);
 // 0x13084c0: the turn-around clip +0x2a4 starts (direction 9 / 10 / 11 by the reversal +0x230 against the actor);
@@ -218,6 +225,9 @@ bool RunTurnStart(RunDriver& d, RunPhaseEnv& env);
 // Driver vf 0x170 0x1305c20: the start (phase 2) toward +0x158, direction 4 / 5 / 8 / 10 / 11; phase 4 or 1 when
 // its clip is not ready.
 void RunStart(RunDriver& d, RunPhaseEnv& env);
+// Driver vf 0x110 0x1304ca0: the phase machine. 0 idle, 1 run, 2 start, 3 turn-around, 4 sprint stop, 5 / 6 gait
+// switch, 7 stop, 8 / 9 crowd clips (CrowdMode 1 / 2 after 3 s of phase 1).
+void RunPhaseStep(RunDriver& d, RunPhaseEnv& env);
 
 // Driver vf 0x140 0x13055c0 with its tail 0x1307f40: the start / stop event times, read once per phase.
 void RunPhaseEvents(RunDriver& d, RunPhaseEventsEnv& env);

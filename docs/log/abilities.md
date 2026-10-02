@@ -15,8 +15,9 @@ vf110 0x1304ca0 is the Run phase machine (not crowd). Ported so far, state_run_p
 SetPhase 0x3676910, RunStopEnded vf190, RunGaitSwitch 0x1308390, RunWalkRunSwitch vf160, RunStopClip 0x1308250.
 Then turn-around start 0x13084c0 and start vf170 0x1305c20 (+ 0x1301da0), oracle 1M/0, 33/33 non-equivalent
 mutants (equivalent: exactly 45 deg is unreachable, Atan2 never returns float pi/4; |1-q| never equals 0.2f; NaN
-order in the dot products only feeds comparisons). Next: vf110 itself (game mode global 0xb2488a4, 0x307b620 crc names, 0x115c720),
-obstacle push 0xf31e30, phase B 0x1307c20, processor vf22/vf23/lean, Idle; then a Run difftest on the test set.
+order in the dot products only feeds comparisons). Then vf110 itself (RunPhaseStep): oracle 1M/0, 49/49
+non-equivalent mutants. Next: RunFrame calls RunPhaseStep (RunFrameEnv : RunPhaseEnv; frame oracle runs the real vf110),
+then obstacle push 0xf31e30, phase B 0x1307c20, processor vf22/vf23/lean, Idle; then a Run difftest on the test set.
 
 ## State (10-02 00:30)
 
