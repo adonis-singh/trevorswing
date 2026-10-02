@@ -37,6 +37,7 @@ struct Seed {
     float cameraFov;
     float airTime;  // seconds GTA's ped has been falling before the mode switch (0 when it was on the ground)
     const uint8_t* jump = nullptr;  // a HeroStateJump request (FallData, 0xb0 bytes, MSM2 space) to start, or none
+    bool perch = false;  // start in HeroStateBeamIdle on the LS point perch closest to pos (the perched openings)
 };
 
 // Per-frame observation of the ped after GTA's own collision resolved last frame's motion.

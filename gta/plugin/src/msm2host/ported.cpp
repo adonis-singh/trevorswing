@@ -399,6 +399,17 @@ public:
             return;
         }
         reset(s, world);
+        if (s.perch) {
+            const msm2::ledge::Entry e = beam_.nearestPointPerch(pos_);
+            pos_ = prevPos_ = e.point;
+            vel_ = {0.0f, 0.0f, 0.0f};
+            forward_ = normalized(Vec3{e.tangent.x, 0.0f, e.tangent.z});
+            setActor(pos_, forward_);
+            if (!beam_.idleEntry(beamFrameIn(), e.handle, e.t, 0, 0, 0.0f, beamHost_))
+                throw std::runtime_error("perched start: TransitionBeamIdle declined");
+            perchEntered();
+            return;
+        }
         if (s.jump) {
             st::FallData d;
             std::memcpy(&d, s.jump, sizeof d);

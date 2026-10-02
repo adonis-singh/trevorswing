@@ -1,12 +1,13 @@
 // tse_game: the standalone engine's game loop, headless and scripted for now.
 //   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --tuning <.tst>
 //            --anim-graph <data/anim/graph> [--frames-every N] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
-//            [--enter-jump ROW HEX] [--camera RX RZ] [--answers <file>]
+//            [--enter-jump ROW HEX] [--enter-perch ROW] [--camera RX RZ] [--answers <file>]
 // --gta is the player's GTA V Enhanced directory: its exe's data sections are mapped at boot (tse::mapGtaImage) for
 // the translated GTA systems, whose timers there (tse::timer) advance once per frame.
 // Replays a harness pad script (harness/pads/*.pad: frames buttons lt rt lx ly rx ry [dt]) at 60 Hz; the traversal
 // steps with the row's MSM2 dt when the script has one. --enter-jump is the plugin's swing_enter_jump: HeroStateJump
 // with this 0xb0-byte request (FallData, MSM2 space) on row ROW, and no ground jump of the ped's own before it.
+// --enter-perch starts HeroStateBeamIdle on row ROW on the LS point perch closest to the ped (the perched openings).
 // --camera points the follow camera stand-in along GTA's camera rotation (order 2) until the traversal's camera takes over. The player ped starts
 // at the GTA position (ped origin). As the GTA plugin's host does (gta/plugin/src/msm2host/host.cpp), on the ground
 // the ported traversal's ground jump check runs every frame and its jump hands the ped over (msm2host::makePorted,
@@ -108,10 +109,10 @@ int main(int argc, char** argv) {
     simd::setcsr(kGtaMxcsr);
     if (argc < 16)
         fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <dir> --tuning <.tst> "
-              "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX] [--camera RX RZ] "
-              "[--answers <file>]");
+              "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX] [--enter-perch ROW] "
+              "[--camera RX RZ] [--answers <file>]");
     std::string outDir = argv[5], gtaDir, tuning, animGraph, audioDir;
-    int every = 0, jumpRow = -1;
+    int every = 0, jumpRow = -1, perchRow = -1;
     uint8_t jumpReq[0xb0];
     CameraAim aim;
     Conditions cond;
@@ -124,6 +125,7 @@ int main(int argc, char** argv) {
         else if (k == "--frames-every") every = std::stoi(v);
         else if (k == "--audio") audioDir = v;
         else if (k == "--answers") mh::answers::open(v);
+        else if (k == "--enter-perch") perchRow = std::stoi(v);
         else if (k == "--cond") cond.hour = std::stoi(v.substr(0, 2)), cond.minute = std::stoi(v.substr(2, 2)), cond.weather = v.substr(5);
         else if (k == "--enter-jump") {
             if (i + 2 >= argc) fatal("--enter-jump ROW HEX");
@@ -185,6 +187,7 @@ int main(int argc, char** argv) {
     std::fprintf(csv, "frame,host,state,x,y,z,vx,vy,vz,heading,grounded,line,ax,ay,az,cx,cy,cz,fx,fy,fz,fov,rt,lx,ly,buttons\n");
 
     if (jumpRow >= static_cast<int>(pads.size())) fatal("--enter-jump: row past the script");
+    if (perchRow >= static_cast<int>(pads.size())) fatal("--enter-perch: row past the script");
     StandInPed ped;
     ped.pos = {std::stof(argv[6]), std::stof(argv[7]), std::stof(argv[8])};
     ped.heading = std::stof(argv[9]);
@@ -218,16 +221,18 @@ int main(int argc, char** argv) {
             rtPrev = pad.rt;
             mh::Seed s{m(ped.pos), m(ped.vel), mh::toMsm2(mh::forwardOfHeading(ped.heading)), cam, fov, airTime};
             mh::GameMxcsr game;
-            // An armed jump (the plugin's swing_enter_jump) enters on its row; until then no ground jump of its own.
+            // An armed jump (the plugin's swing_enter_jump) or perch enters on its row; until then no ground jump of its
+            // own.
             bool enter;
             if (static_cast<int>(f) == jumpRow) s.jump = jumpReq, enter = true;
-            else enter = ped.grounded ? jumpRow < 0 && trav->ground(!groundPrev, dt, pad, s, world) : press;
+            else if (static_cast<int>(f) == perchRow) s.perch = true, enter = true;
+            else enter = ped.grounded ? jumpRow < 0 && perchRow < 0 && trav->ground(!groundPrev, dt, pad, s, world) : press;
             groundPrev = ped.grounded && !enter;
             if (enter) {
                 trav->enter(s, world);
                 state = {s.pos, s.vel};
                 active = true;
-                jumpRow = -1;
+                jumpRow = perchRow = -1;
             }
         }
         const bool stepped = active;

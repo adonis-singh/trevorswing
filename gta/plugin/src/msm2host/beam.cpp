@@ -1071,6 +1071,26 @@ HostBeam::State HostBeam::state() const { return m_->state; }
 const Mat4& HostBeam::pose() const { return m_->pose; }
 Vec3 HostBeam::velocity() const { return m_->vel; }
 const msm2::ledge::Entry& HostBeam::ref() const { return m_->ref; }
+
+lg::Entry HostBeam::nearestPointPerch(Vec3 p) const {
+    const tslp::View& v = m_->ledges.view();
+    float best = 5.0f, bestT = 0.0f;
+    uint32_t bestPath = UINT32_MAX;
+    for (uint32_t i = 0; i < v.header->path_count; i++) {
+        if (v.paths[i].perch_type != 4 || v.paths[i].point_count < 2) continue;
+        const lg::CurveXform& x = m_->ledges.xform(i);
+        float t, d;
+        if (x.curve.ctype == 2)
+            lg::ClosestPolylineWorld(x, p, &t, &d);
+        else
+            lg::ClosestSplineWorld(x, p, &t, &d, 1);
+        if (d < best) best = d, bestT = t, bestPath = i;
+    }
+    if (bestPath == UINT32_MAX) throw std::runtime_error("HostBeam: no LS point perch within 5 m of the start");
+    lg::Entry e{};
+    lg::SetRef(e, bestPath + 1, bestT, 0, nullptr, m_->ledges);
+    return e;
+}
 const st::BeamPathFinder& HostBeam::finder() const { return m_->finder; }
 const st::BeamMoveLocal& HostBeam::moveLocal() const { return m_->ml; }
 
