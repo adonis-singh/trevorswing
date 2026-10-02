@@ -51,7 +51,12 @@ constexpr uint32_t kFallModeField = 0x912eee90, kFallIndex = 0xe37c8501, kMirror
                    kDeferred = 0x596555ea;
 // FallMode's values (0xaa49cc8): kAirPose kSkydive kFastFall kFall kReverseFall kReverseSkydive.
 constexpr uint32_t kFallModeValues[] = {0x140d130f, 0xd8e7e9f3, 0x01c20c0d, 0x8a74fdaa, 0x28b1bb3e, 0x6fd027c1};
-constexpr uint32_t kIndexTwo = 0x6f92d090;
+// The Index enum's names kIndexOne..kIndexThirty in value order (name table 0x9e9a090, indexed by the value).
+constexpr uint32_t kIndexValues[] = {
+    0x0434dc07, 0x6f92d090, 0xce444a83, 0x16638683, 0xba102c35, 0x3d4f7c0d, 0x1ed53f1a, 0xee8bacf0,
+    0xfdbf9c83, 0x606190d5, 0x30d1df7e, 0x08e7166f, 0x37bcd457, 0xb8911e6f, 0x72ff2105, 0x98c9bb8f,
+    0x0e12f4d2, 0xd100d1e1, 0xb375892a, 0x2d54fccc, 0xf1da4d56, 0x9a7c41c1, 0xeaec70aa, 0x0afa0970,
+    0xa689a3c6, 0xc8a1ed5c, 0x3a7d0533, 0xca2396d9, 0xe1261370, 0x900e1933};
 constexpr uint32_t kEnableType = 0xb8f74eb3, kEnableAll = 0xa1d52ebf, kEnableRePressOnly = 0xf974541b;
 constexpr uint32_t kHandType = 0xe20806ea;
 constexpr uint32_t kHandNames[] = {0x5a5b5a9f, 0xcd169386, 0xeb643a7d, 0x3a04c160,
@@ -78,9 +83,10 @@ msm2::tracker::SetFallModeEvent FallModeEventOf(const ag::ClipEvent& e) {
         out.mode = int32_t(it - std::begin(kFallModeValues));
     }
     if (const uint32_t* i = e.Field(kFallIndex)) {
-        if (*i != kIndexOne && *i != kIndexTwo)
-            throw std::runtime_error("swing anim: fall mode event with an unknown FallIndex");
-        out.arg = *i == kIndexTwo;
+        const uint32_t* end = std::end(kIndexValues);
+        const uint32_t* it = std::find(std::begin(kIndexValues), end, *i);
+        if (it == end) throw std::runtime_error("swing anim: fall mode event with an unknown FallIndex");
+        out.arg = int32_t(it - std::begin(kIndexValues));
     }
     return out;
 }
