@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Regenerates engine/src/traffic/lifted/{dd2140,f7a350,f03890,d6a9d0,f02a30,94ec30,1b64bf0}.inc, translated by engine/tools/lift.py
 # along the instructions tse_traffic_replay --trace saw execute (TRACES, default: ai_trace from traffic_3 and
-# traffic_4, traffic_9, 10, 12, 14, 15 and 17 veh_ai and population traces, traffic_13 population traces,
-# traffic_17 veh_create, traffic_18 ped_ai, traffic_19 all six hooks, all in data/scratch/engine-traffic, and
-# engine-vehicle's ProcessControl 0xdbbf90 trace with the player car's AI step) and
+# traffic_4 and every recording's t<n>_trace_<hook> in data/scratch/engine-traffic, and engine-vehicle's
+# ProcessControl 0xdbbf90 trace with the player car's AI step) and
 # the indirect call targets they saw (<trace>.icalls, through icall_sites.py):
 #   0xdd2140 vehicle AI update(vehicle, dl full update, xmm2 dt), from the vehicle ProcessControl 0xdbbf90.
 #   0xf7a350 deferred-work drain of the four AI queues (serial, worker counts 0), from the world control pass; its
@@ -21,22 +20,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 S=data/scratch/engine-traffic
-TRACES=(${TRACES:-$S/ai_trace $S/t9_trace_veh_ai $S/t9_trace_veh_population $S/t9_trace_ped_population
-  $S/t10_trace_veh_ai $S/t10_trace_veh_population $S/t10_trace_ped_population
-  $S/t12_trace_veh_ai $S/t12_trace_veh_population $S/t12_trace_ped_population
-  $S/t13_trace_veh_population $S/t13_trace_ped_population
-  $S/t14_trace_veh_ai $S/t14_trace_veh_population $S/t14_trace_ped_population
-  $S/t15_trace_veh_ai $S/t15_trace_veh_population $S/t15_trace_ped_population
-  $S/t17_trace_veh_ai $S/t17_trace_veh_population $S/t17_trace_ped_population $S/t17_trace_veh_create
-  $S/t18_trace_ped_ai
-  $S/t19_trace_veh_ai $S/t19_trace_veh_population $S/t19_trace_ped_population $S/t19_trace_ped_ai $S/t19_trace_veh_create
-  $S/t19_trace_veh_controls
-  $S/t21_trace_veh_ai $S/t21_trace_veh_population $S/t21_trace_ped_population $S/t21_trace_ped_ai $S/t21_trace_veh_create
-  $S/t21_trace_veh_controls
-  $S/t20_trace_veh_ai $S/t20_trace_veh_population $S/t20_trace_ped_population $S/t20_trace_ped_ai $S/t20_trace_veh_create
-  $S/t20_trace_veh_controls
-  $S/t21_trace_veh_ai $S/t21_trace_veh_population $S/t21_trace_ped_population $S/t21_trace_ped_ai $S/t21_trace_veh_create
-  $S/t21_trace_veh_controls
+TRACES=(${TRACES:-$S/ai_trace $(ls $S/t*_trace_* | grep -v "\.icalls$")
   data/engine/vehicles/exec/exec_dbbf90.txt})
 EXECUTED=()
 for t in "${TRACES[@]}"; do EXECUTED+=(--executed "$t"); done
