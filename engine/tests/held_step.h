@@ -8,11 +8,13 @@
 // differ between the two came from stack memory the call read before writing. Reported: the words where the
 // translation's memory differs from the original's on the same fill, and the original's other writes that differ
 // from post.bin.
-//   <test> <dir> [--missing out] [--trace out] [--serial out]
+//   <test> <dir> [--missing out [--fetch ctl]] [--trace out] [--serial out] [--poison seed]
 // <dir>: the recording (its last call of the hook is the held one), pre.bin and post.bin ({u64 live page, u64 1 if
 // unreadable in the game, 4096 bytes} each), and run/, the recording made while the game ran the held call (from
 // the release at its entry to the hold at its return). --missing out: only the original run; the pages it needed
-// outside pre.bin (live addresses) to out. --trace out: only the original run, single-stepped; executed RVAs to out,
+// outside pre.bin (live addresses) to out; with --fetch ctl (the held game's control directory) each page it misses
+// is read from the game when the run reaches it and appended to pre.bin, and out lists only what the game cannot
+// read. --trace out: only the original run, single-stepped; executed RVAs to out,
 // indirect call targets in the image to out.icalls ("SITE rva TARGET", for engine/tools/traffic/icall_sites.py).
 // --serial out: the Call.serial pairs to out ("count flag", hex rvas). --poison seed: only the original, single-stepped
 // with every write of a Call.residue word replaced by a random value from seed, against the original.
@@ -24,7 +26,10 @@
 #include <cstddef>
 #include <functional>
 #include <set>
+#include <string>
+#include <sys/stat.h>
 #include <ucontext.h>
+#include <unistd.h>
 
 #include "gta_dump.h"
 
@@ -88,13 +93,76 @@ inline uint64_t counter() {
 inline uint64_t g_tlsBlock = 0;  // the held thread's TLS block, a live address
 inline uint64_t g_faultCaller = 0;  // a call outside the image: its return address
 
+// --fetch <ctl dir>: a page the run misses is read from the held game through its control channel (gta-re/ctl.py,
+// the DLL's peek_pages) and appended to pre.bin, so one run reaches what rounds of --missing would.
+inline std::string g_fetchCtl, g_preBin;
+inline uint64_t g_fetchCount = 0;
+inline std::string winPath(const std::string& p) {
+    std::string w = "Z:" + p;
+    for (char& ch : w)
+        if (ch == '/') ch = '\\';
+    return w;
+}
+// The page at live address `live` into `to`; false if the game cannot read it.
+inline bool fetchPage(uint64_t live, uint8_t* to) {
+    const std::string in = g_fetchCtl + "/fetch.in", out = g_fetchCtl + "/fetch.out", replies = g_fetchCtl + "/out.txt";
+    FILE* f = std::fopen(in.c_str(), "w");
+    std::fprintf(f, "w %lx\n", (unsigned long)live);
+    std::fclose(f);
+    struct stat st;
+    stat(replies.c_str(), &st);
+    char rid[64];
+    std::snprintf(rid, sizeof rid, "fetch.%d.%lu ", getpid(), (unsigned long)++g_fetchCount);
+    f = std::fopen((g_fetchCtl + "/in.txt").c_str(), "a");
+    std::fprintf(f, "%speek_pages %s %s 0 1\n", rid, winPath(in).c_str(), winPath(out).c_str());
+    std::fclose(f);
+    char line[512];
+    for (int tries = 0;; tries++) {
+        if (tries == 10000) {
+            std::fprintf(stderr, "fetch: no reply for page %#lx\n", (unsigned long)live);
+            std::exit(2);
+        }
+        usleep(1000);
+        f = std::fopen(replies.c_str(), "r");
+        std::fseek(f, st.st_size, SEEK_SET);
+        bool done = false;
+        while (std::fgets(line, sizeof line, f))
+            if (!std::strncmp(line, rid, std::strlen(rid))) done = true;
+        std::fclose(f);
+        if (done) break;
+    }
+    if (std::strncmp(line + std::strlen(rid), "ok", 2)) {
+        std::fprintf(stderr, "fetch: page %#lx: %s", (unsigned long)live, line);
+        std::exit(2);
+    }
+    uint8_t rec[16 + 0x1000];
+    f = std::fopen(out.c_str(), "rb");
+    const size_t n = std::fread(rec, 1, sizeof rec, f);
+    std::fclose(f);
+    uint64_t page, unreadable;
+    std::memcpy(&page, rec, 8);
+    std::memcpy(&unreadable, rec + 8, 8);
+    if (n != sizeof rec || page != live) {
+        std::fprintf(stderr, "fetch: page %#lx: %zu bytes for %#lx\n", (unsigned long)live, n, (unsigned long)page);
+        std::exit(2);
+    }
+    f = std::fopen(g_preBin.c_str(), "ab");
+    std::fwrite(rec, 1, sizeof rec, f);
+    std::fclose(f);
+    if (unreadable) return false;
+    std::memcpy(to, rec + 16, 0x1000);
+    rebase(to, 0x1000, live);
+    return true;
+}
+
 inline void on_segv(int, siginfo_t* si, void* ctx) {
     auto* uc = (ucontext_t*)ctx;
     uint64_t a = (uint64_t)si->si_addr, page = a & ~0xfffull;
     if (in_data(a) && !g_unreadable.count(page)) {
         mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
-        g_missing.insert(page - g_exe.base + g_live);
         g_opened.insert(page);
+        if (g_fetchCtl.empty() || !fetchPage(page - g_exe.base + g_live, (uint8_t*)page))
+            g_missing.insert(page - g_exe.base + g_live);
         return;
     }
     const uint64_t rip = uc->uc_mcontext.gregs[REG_RIP];
@@ -108,9 +176,13 @@ inline void on_segv(int, siginfo_t* si, void* ctx) {
     if (si->si_code == SEGV_MAPERR && heap &&
         mmap((void*)page, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) ==
             (void*)page) {
-        g_missing.insert(page);
         g_extra.insert(page);
-        return;
+        if (g_fetchCtl.empty()) {
+            g_missing.insert(page);
+            return;
+        }
+        if (fetchPage(page, (uint8_t*)page)) return;
+        g_unreadable.insert(page);
     }
     g_faultRip = uc->uc_mcontext.gregs[REG_RIP];
     g_faultAddr = a;
@@ -391,7 +463,8 @@ struct Call {
 
 inline int heldStepMain(int argc, char** argv, const Call& call) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: %s <dir> [--missing out] [--trace out] [--serial out] [--poison seed]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s <dir> [--missing out [--fetch ctl]] [--trace out] [--serial out] "
+                     "[--poison seed]\n", argv[0]);
         return 2;
     }
     setvbuf(stdout, nullptr, _IOLBF, 0);
@@ -402,6 +475,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         else if (!std::strcmp(argv[i], "--trace")) traceOut = argv[i + 1];
         else if (!std::strcmp(argv[i], "--serial")) serialOut = argv[i + 1];
         else if (!std::strcmp(argv[i], "--poison")) poison = argv[i + 1];
+        else if (!std::strcmp(argv[i], "--fetch")) g_fetchCtl = argv[i + 1], g_preBin = dir + "/pre.bin";
         else {
             std::fprintf(stderr, "unknown option %s\n", argv[i]);
             return 2;
@@ -475,7 +549,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         g_counterNext = 0;
         int code = sigsetjmp(g_callJmp, 1);
         if (code == 0) {
-            alarm(traceOut || poison ? kTraceCallSeconds : kCallSeconds);
+            alarm(traceOut || poison || !g_fetchCtl.empty() ? kTraceCallSeconds : kCallSeconds);
             body();
         }
         alarm(0);

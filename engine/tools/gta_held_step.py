@@ -1,14 +1,15 @@
 """Held-call capture for the held_step.h replays (engine/tests/held_step.h), inside a GTA session with the
 TrevorSwingRE hook and the hooks' spec loaded: holds the game's thread at the entry of `hook` and reads the pages the
-original code needs on it (the pages of the last capture in <rec> if the game has the same image base, base.txt,
-then rounds of `<replay> <rec> --missing`, each with two levels of the heap pages the new pages point to; once a round
-misses no page, all the pages are read again into pre.bin, since other threads write while the call is held, and the
-rounds go on until a round on the re-read pages misses none and the original returns), then holds the same call at
-its return and reads the same pages again (post.bin), recording <rec>/run from the release at the entry to the hold
-at the return. The replay's serial job flags (`<replay> --serial`, held_step.h Call.serial) are set in the game
-before the rounds, as the replay sets them, and stay set. <rec> also gets the recording of the held call. `trigger`
-(optional) runs on another thread once the hold is set, for a call that a command has to start and that blocks the
-command's reply until the release (a native)."""
+original code needs on it into pre.bin: the pages of the last capture in <rec> if the game has the same image base
+(base.txt), then rounds of `<replay> <rec> --missing --fetch`, whose run reads each page it misses from the game when
+it reaches it (a page it still lists is read again with two levels of the heap pages it points to). Once a round
+misses no page, all the pages are read again, since other threads write while the call is held, and the rounds go on
+until a round on the re-read pages misses none and the original returns. Then it holds the same call at its return
+and reads the same pages again (post.bin), recording <rec>/run from the release at the entry to the hold at the
+return. The replay's serial job flags (`<replay> --serial`, held_step.h Call.serial) are set in the game before the
+rounds, as the replay sets them, and stay set. <rec> also gets the recording of the held call. `trigger` (optional)
+runs on another thread once the hold is set, for a call that a command has to start and that blocks the command's
+reply until the release (a native)."""
 import struct
 import subprocess
 import sys
@@ -33,6 +34,11 @@ def peek_pages(want, have, out, depth):
     data = res.read_bytes()
     with out.open("ab") as f:
         f.write(data)
+    return pages_in(data)
+
+
+def pages_in(data):
+    """The pages of {u64 page, u64 unreadable, 4096 bytes} records."""
     return {struct.unpack_from("<Q", data, o)[0] for o in range(0, len(data), 16 + 4096)}
 
 
@@ -45,7 +51,7 @@ def capture(rec, hook, replay, trigger=None):
     old = pre.read_bytes() if same_boot else b""
     rec.mkdir(parents=True, exist_ok=True)
     base_file.write_text(base + "\n")
-    seed = {struct.unpack_from("<Q", old, o)[0] for o in range(0, len(old), 16 + 4096)}
+    seed = pages_in(old)
     ctl.send("rec_start", rec.name)
     started = None
     if trigger:
@@ -68,8 +74,9 @@ def capture(rec, hook, replay, trigger=None):
     have = peek_pages(seed, set(), pre, DEPTH if seed else 0)
     reread = False
     for r in range(ROUNDS):
-        p = subprocess.run([str(replay), str(rec), "--missing", str(miss)], capture_output=True, text=True,
-                           errors="replace", timeout=600)
+        p = subprocess.run([str(replay), str(rec), "--missing", str(miss), "--fetch", str(ctl.CTL)],
+                           capture_output=True, text=True, errors="replace", timeout=600)
+        have |= pages_in(pre.read_bytes())
         if p.returncode not in (0, 1):
             raise RuntimeError(f"{replay.name} failed ({p.returncode}): {p.stdout[-2000:]} {p.stderr[-2000:]}")
         print(f"round {r} at {time.monotonic() - held:.1f} s: {' / '.join(p.stdout.strip().splitlines()[-2:])}", flush=True)
