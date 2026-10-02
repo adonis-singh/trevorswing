@@ -62,9 +62,9 @@ hook fr_ref faa060
 hook fr_joint f9bf20
   callers fa9e07-fa9e08
   post off    @rdx 0xc
-# Not from 0x109edc0: the step-up loop resolves each candidate and drops the result.
+# Not from 0x109e049 (melee vault) or 0x109edc0 (step-up): those loops resolve each candidate and drop the result.
 hook fr_resolve 34d2d20
-  callers 109c4f0-109edc5 109edc6-10a6370
+  callers 109c4f0-109e04e 109e04f-109edc5 109edc6-10a6370
   pre  h      rcx 8
   post ent    rax 0x10
 # Component lookups (ClassInfo in rdx): markup 0xb1f0c00 (+0x1c, +0x12e..+0x133), LedgePath 0xb1f8b70 (+0x78
