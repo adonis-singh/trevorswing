@@ -446,3 +446,13 @@ cm = [cache+0x108]. Hosted, with the HostCamera call:
   checks, 0 mismatches; ctest runs 200,000.
 - Host (`wallcrawl.cpp` CornerCameraW): current camera true, up0 from HostCamera's mover basis, no camera-up
   volumes in GTA, stick = HostTmInput::cameraStick (shared with TmEnv), rider through HostSurfaces::dir.
+
+## Crawl camera following the climb (perch-issue 18:25, sbs/peter_wallcrawl)
+
+- The crawl host never ran HeroCameraManager vf34 0x1058d10 (HTM 0x11396f0, before each new state's OnEnter):
+  release 2 kept Enter's mode 3 point A at the entry point. `Core::enter()` now calls `cameraTarget->stateChange()`.
+- `CameraHero::pivotUp` and `crawlNormal` were never set (always world up), so pivot mode 0 / 2 turned the pivot
+  to world up on the wall (0.83 m up). The camera frame now reads them from the mover: Norm(+0x60c), +0x600.
+- tse_game on peter_wallcrawl, crawl frames: pivot_vec (0, 0.75, 0), pivot - hero 0.75 along the wall normal,
+  |offset| 2.52, eye - hero 3.22 m (MSM2 perch-crawl3: 0.75 / 2.51 / 3.2). The csv's 2.29 m is from the ped
+  position, not the MSM2 hero. Sheet data/scratch/camera-port/wc_pivot_sheet.jpg.
