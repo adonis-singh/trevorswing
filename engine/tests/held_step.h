@@ -397,13 +397,18 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         return 0;
     }
     auto rec = ts::Recording::load(dir);
-    auto calls = rec.calls(call.hook);
-    if (calls.empty()) {
+    // the held call: the hook's last entry record (the recording stops while the call is held at its entry)
+    const ts::HookDef* hook = rec.hook_by_name(call.hook);
+    const ts::CallRecord* entryRecord = nullptr;
+    for (const auto& cr : rec.records)
+        if (hook && cr.hook == hook->id && cr.phase == 0) entryRecord = &cr;
+    if (!entryRecord) {
         std::fprintf(stderr, "%s: no %s call\n", dir.c_str(), call.hook);
         return 2;
     }
-    const ts::Regs r = calls.back().pre_regs();
-    const auto tls = calls.back().pre_dump("tls_block");
+    const ts::Call heldCall{hook, entryRecord->seq, entryRecord->frame, entryRecord, nullptr};
+    const ts::Regs r = heldCall.pre_regs();
+    const auto tls = heldCall.pre_dump("tls_block");
     if (tls.size() != 8) {
         std::fprintf(stderr, "%s: the %s call has no 8-byte tls_block dump\n", dir.c_str(), call.hook);
         return 2;
@@ -414,7 +419,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     if (call.counter && !missingOut) {
         const auto run = ts::Recording::load(dir + "/run");
         for (const auto& c : run.calls(call.counter))
-            if (c.pre->tid == calls.back().pre->tid) g_counter.push_back(c.post_regs().rax);
+            if (c.pre->tid == entryRecord->tid) g_counter.push_back(c.post_regs().rax);
     }
     // at the game's base: the dump's .data holds live pointers, and the stack keeps return addresses
     g_live = rec.image_base;
