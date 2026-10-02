@@ -22,7 +22,8 @@ feet; walls at least 3 m above the feet; attach height less 1 m within 1.5 m), a
 GTA's collision, as the host plays them: within 3.6 m of the GTA run over rt140's 420 frames, gta-host 06:22) and
 compared with the MSM2 path. The --refine spots of smallest mean height error are played again turned by up to 15 deg
 (2.5 deg steps), and the spots no check rejects (engine_paths: tse_game's swing class at each attach, its wall where
-Peter's is, its perch target; "abort" where tse_game stops on code not ported yet) are printed by mean height error: the city picks the swing anchors and how far the
+Peter's is and its distance from it, its perch target and launch bearing; "abort" where tse_game stops on code not
+ported yet) are printed by mean height error: the city picks the swing anchors and how far the
 swing pulls in, and those set its height, energy and release (rt140: 1034 J/kg at the release, sbs-20261002-053840;
 Peter 362; at 274.5,-49.5 turning 225 -> 222.5 deg moves the release from 298 to 314, Peter 312). A last line counts
 the rejects. JSON lines: "spot"
@@ -31,7 +32,7 @@ unturned heading), path_err_m, path_err_max_m, height_err_m, anchor_err_m (one f
 (tse_game's state changes), launch (tse_game's first point_launch frame, with a perch check), perch (tse_game's
 perched feet: ledge_m from the nearest LedgePath, its kind, end_m along it from an end), launch_bearing_deg
 ([tse_game, MSM2]: launch_bearing on the launch frame; a difference is the hero's turn onto the target at the plant),
-rejects.
+wall_gap_m (tse_game's actor from the wall at most, over its wall_run rows), rejects.
 sbs_host.py probe still checks GTA's own collision on the chosen spots.
 
 A start_perch config is tried on every LS point perch (data/gta/ledgepaths/gta_ledgepaths.tslp, perch type 4, first
@@ -71,8 +72,10 @@ PERCH_RUN = 30  # rows tse_game plays past the window for a point launch to perc
 PATH_END_M = 0.5  # the perch target's least distance along its LedgePath from an end (abilities 18:20)
 PERCH_LEDGE_M = 0.5  # tse_game's perched feet from that LedgePath (sbs-20261002-175741 launch: 0.03 m)
 LAUNCH_BEARING_DEG = 2.0  # the plant's turn onto the target beyond Peter's (sbs-20261002-175741: 9.3 deg, root step 48.7)
+WALL_GAP_M = 0.7  # tse_game's actor off the wall on a wall_run row (swing-port 18:43: 1.1-2.1 m off GTA's rotated boxes)
 NO_DATA = -1e9
 TSE_GAME = sbs_host.HEAD_BUILD / "engine/tse_game"
+TSE_RAY = sbs_host.HEAD_BUILD / "engine/tse_ray"
 TURNS_DEG = [2.5 * i for i in range(-6, 7) if i]
 
 
@@ -124,6 +127,24 @@ def ledge_keys(x0: float, y0: float, reach: int, shape: tuple[int, int]) -> np.n
     ix, iy, z = ix[inside], iy[inside], s[inside, 2]
     return np.unique(np.concatenate([ledge_key(iy + i, ix + j, z + 2 * k, shape[1])
                                      for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)]))
+
+
+def wall_gap(points: list[np.ndarray]) -> float:
+    """Largest distance of `points` (GTA) from the plane of the nearest collision hit of 72 horizontal 3 m rays from
+    each (swing-port's data/scratch/swing-port/wall_gap.py on the actor), inf if a point has no wall within 3 m."""
+    dirs = [(3 * math.cos(math.radians(5 * k)), 3 * math.sin(math.radians(5 * k))) for k in range(72)]
+    rays = "".join(f"{p[0]} {p[1]} {p[2]} {p[0] + dx} {p[1] + dy} {p[2]} -1 0\n" for p in points for dx, dy in dirs)
+    out = subprocess.run([str(TSE_RAY), "data/engine/cache", "data/engine/ipl_active.txt"], input=rays, cwd=ROOT,
+                         capture_output=True, text=True, check=True).stdout.splitlines()
+    gap = 0.0
+    for j, p in enumerate(points):
+        hits = [dict(x.split("=", 1) for x in s.split()[1:]) for s in out[72 * j:72 * j + 72] if s.startswith("hit=1")]
+        if not hits:
+            return math.inf
+        h = min(hits, key=lambda d: float(d["t"]))
+        q, n = (np.array([float(v) for v in h[k].split(",")]) for k in ("pos", "normal"))
+        gap = max(gap, float(np.dot(p - q, n)))
+    return gap
 
 
 def launch_target(sdir: Path, s: int) -> tuple[np.ndarray, int]:
@@ -299,7 +320,8 @@ def main() -> None:
     for r in found:
         if not r["rejects"]:
             print(json.dumps(r), flush=True)
-    print("rejected", {k: sum(k in r["rejects"] for r in found) for k in ("abort", "class", "wall", "perch", "bearing")},
+    print("rejected", {k: sum(k in r["rejects"] for r in found)
+                       for k in ("abort", "class", "wall", "wall_gap", "perch", "bearing")},
           f"of {len(found)}", flush=True)
 
 
@@ -329,8 +351,8 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     relative to the hero (None if tse_game is not swinging then); tse_game's state changes ([frame, state]); with a
     point launch in the window, tse_game's first point_launch frame (None if it does not launch). "rejects" names the
     checks a spot fails (lead 18:21): "class" unless tse_game's graph class two rows after each of its attaches is
-    Peter's two rows after his, "wall" unless tse_game is on a wall within WALL_LAG rows of every row Peter is, "perch"
-    unless tse_game's feet perch (within PERCH_RUN rows past the window) within PERCH_LEDGE_M of a LedgePath of the kind
+    Peter's two rows after his, "wall" unless tse_game is on a wall within WALL_LAG rows of every row Peter is,
+    "wall_gap" unless its actor stays within WALL_GAP_M of the wall (wall_gap) on its wall_run rows, "perch" unless tse_game's feet perch (within PERCH_RUN rows past the window) within PERCH_LEDGE_M of a LedgePath of the kind
     Peter's target has, at least PATH_END_M from its ends, "bearing" unless tse_game launches with launch_bearing within
     LAUNCH_BEARING_DEG of Peter's."""
     out = sbs_host.SCRATCH / "spots" / name
@@ -380,6 +402,10 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
         if any(all(q.get(t, {}).get("state") not in HOST_WALL for t in range(s - WALL_LAG, s + WALL_LAG + 1))
                for s in m_wall):
             rejects.append("wall")
+        run_rows = [s for s in sorted(q) if q[s]["state"] == "wall_run"]
+        c["wall_gap_m"] = round(wall_gap([pos(s) for s in run_rows]), 2) if run_rows else None
+        if run_rows and c["wall_gap_m"] > WALL_GAP_M:
+            rejects.append("wall_gap")
         if launch is not None:
             c["launch"] = next((s for s in sorted(q) if q[s]["state"] == "point_launch"), None)
             perch = next((s for s in sorted(q) if q[s]["state"] in HOST_PERCH), None)
