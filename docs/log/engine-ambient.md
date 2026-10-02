@@ -199,3 +199,14 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   come from icall_sites.py over the current traces only (the old list kept targets of earlier captures whose code
   is no longer executed). 1080ae0.inc: 371 functions, 150,950 lines (210,564 with the NM copies). tse_simulator
   builds src/euphoria/nm.cpp; timeGetTime is liftTimeGetTime (0 in the replays) on both sides.
+
+## 10-02 06:05
+
+- rag_step 05:52 (step only, gta5) died like the 05:28 one: broadphase 0x10854d0 found 1-7 pages per round, round 14
+  at 66 s faulted at 0x1085512 address 0x20, then the game stopped answering. Each round cost a full replay plus a
+  peek. held_step.h --fetch <ctl>: the run's fault handler writes "w <page>" to <ctl>/fetch.in, sends
+  `peek_pages fetch.in fetch.out 0 1` on the ctl channel, polls out.txt (1 ms, 10 s cap, exit 2), appends the record
+  to pre.bin and maps it. A page the game cannot read is listed in --missing as before. gta_held_step passes
+  --fetch every round and counts pre.bin's pages as read. Offline test: wanted_step_chase with every other page of
+  pre.bin dropped and a Python stand-in for the DLL serving the full pre.bin: 42 fetches, 2.1 s, original returned,
+  next run 0 diffs; without --fetch the same run lists 13 missing pages.
