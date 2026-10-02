@@ -33,8 +33,8 @@ difftest(state_perch_transition perch_transition_test.cpp)
 # GTA host ScaledAnimToLedge (gta/plugin/src/msm2host/scaledledge.cpp): recorded clip reads against the hero graph,
 # then runs on the LS LedgePaths.
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
-add_executable(scaledledge_host scaledledge_host.cpp ${TS_HOST}/scaledledge.cpp ${TS_HOST}/ledgegrab.cpp
-                                ${TS_HOST}/contour.cpp ${TS_HOST}/tminput.cpp ${TS_HOST}/swing_anim_graph.cpp)
+add_executable(scaledledge_host scaledledge_host.cpp ${TS_HOST}/scaledledge.cpp ${TS_HOST}/ledgevault.cpp
+                                ${TS_HOST}/ledgegrab.cpp ${TS_HOST}/contour.cpp ${TS_HOST}/tminput.cpp ${TS_HOST}/swing_anim_graph.cpp)
 target_link_libraries(scaledledge_host PRIVATE msm2port tsrec)
 target_include_directories(scaledledge_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 add_test(NAME scaledledge_host COMMAND scaledledge_host ${TS_RECORDINGS_DIR} ${TS_TESTSET}

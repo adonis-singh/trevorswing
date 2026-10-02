@@ -9,13 +9,17 @@
 //    picked for, the request built by LedgeGrabRequestData with the tuning snapshot's type id. Frames at 30 Hz:
 //    enter() and motion() on the first, then graph frameStart, check(), motion() (the hero moves by the step and
 //    turns to the facing). No collision
-//    (every sweep is clear).
+//    (every sweep is clear). A LedgeVault exit runs HostLedgeVault on the request: enter() and motion(), then
+//    frameStart, check(), motion(); the driver's GroundJump and Run decline, Idle takes the exit.
 // Checked: the clip reads (lengths and events exact, bone and root within 1 mm); every run leaves within 6 s with no
 // host query throwing; on clips with a sample time (SyncedAnimConnectEvent 0x2bb08463) the sync bone is within
 // 0.15 m of the ledge point on the first frame at or past it (the processor maps that bone onto the ledge); every
-// camera position vf19 sets (on a camera curve for the path5 picks, request +0x65) is within 10 m of the ledge point.
+// camera position vf19 sets (on a camera curve for the path5 picks, request +0x65) is within 10 m of the ledge point;
+// every LedgeVault leaves within 6 s with the hero within 1 mm of the vault height (the request's vault point, or
+// the ledge point's when that is zero).
 // Printed: entries, runs, the exits.
 // Usage: scaledledge_host <recordings> <test set> <file.tslp> <ledgegrab.tslg> <data/anim/graph>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -26,6 +30,7 @@
 #include <stdexcept>
 
 #include "ledgegrab.h"
+#include "ledgevault.h"
 #include "ledgeworld.h"
 #include "msm2/animgraph.h"
 #include "msm2/ledge.h"
@@ -194,6 +199,18 @@ const char* ExitName(msm2host::ScaledLedgeExit e) {
   return "?";
 }
 
+struct VaultExits final : msm2host::LedgeVaultExits {
+  const char* taken = nullptr;
+  bool groundJump() override { return false; }
+  bool run() override { return false; }
+  bool idle() override { return taken = "idle", true; }
+};
+
+struct VaultCamera final : msm2host::LedgeVaultCamera {
+  void enter() override {}
+  void exit() override {}
+};
+
 Mat4 Facing(Vec3 p, Vec3 f) {
   const float k = 1.0f / std::sqrt(f.x * f.x + f.z * f.z);
   f = {f.x * k, 0.0f, f.z * k};
@@ -229,7 +246,8 @@ int main(int argc, char** argv) {
   ClearWorld world;
   alignas(16) static TransitionManager tm;
   std::map<std::string, int> exits;
-  int runs = 0, sampled = 0, camMoves = 0, curveRuns = 0, lineRuns = 0;
+  int runs = 0, sampled = 0, camMoves = 0, curveRuns = 0, lineRuns = 0, vaults = 0, vaultFrames = 0;
+  float vaultWorst = 0.0f, vaultRise = 0.0f;
   float camFar = 0.0f;
   float worst = 0.0f;
   const uint32_t paths = ledges.view().header->path_count;
@@ -282,6 +300,34 @@ int main(int argc, char** argv) {
                          j.x * h.r[0].z + j.y * h.r[1].z + j.z * h.r[2].z + h.r[3].z};
             boneErr = len(sub(w, ledgePoint));
           }
+          if (exit == msm2host::ScaledLedgeExit::LedgeVault) {
+            const LedgeVaultData& vd = host.ledgeVault();
+            const bool zero = vd.vault.x == 0.0f && vd.vault.y == 0.0f && vd.vault.z == 0.0f;
+            const float target = zero ? ledgePoint.y : vd.vault.y;
+            vaultRise = std::max(vaultRise, target - hero.y);
+            msm2host::HostLedgeVault vault(ledges, anim);
+            VaultExits vx;
+            VaultCamera vc;
+            vault.enter(vd, vc);
+            int n = 0;
+            for (; n < 180; n++) {
+              if (n) {
+                anim.frameStart(dt);
+                if (vault.check(vx, vc)) break;
+              }
+              const auto m = vault.motion(dt, Facing(hero, facing));
+              hero = {hero.x + m.step.x, hero.y + m.step.y, hero.z + m.step.z};
+              if (m.facing.x != 0.0f || m.facing.z != 0.0f) facing = m.facing;
+            }
+            vaults++;
+            vaultFrames = std::max(vaultFrames, n);
+            vaultWorst = std::max(vaultWorst, std::fabs(hero.y - target));
+            if (!vx.taken || std::fabs(hero.y - target) > 1e-3f) {
+              std::fprintf(stderr, "path %u flag %u clip %08x: LedgeVault %s after %d frames, hero %.3f m from the vault "
+                           "height\n", i + 1, flag, pk.anim, vx.taken ? "left" : "did not leave", n, hero.y - target);
+              fails++;
+            }
+          }
         } catch (const std::exception& x) {
           std::fprintf(stderr, "path %u flag %u clip %08x: %s\n", i + 1, flag, pk.anim, x.what());
           fails++;
@@ -309,6 +355,8 @@ int main(int argc, char** argv) {
                runs, sampled, worst, line.c_str());
   std::fprintf(stderr, "camera motion vf19: %d moves, %d runs on a camera curve, %d on the straight line, camera at most %.2f m from the ledge point\n",
                camMoves, curveRuns, lineRuns, camFar);
+  std::fprintf(stderr, "LedgeVault: %d runs from up to %.2f m below the vault height, all left by frame %d, hero at "
+               "most %.3f m from the vault height there\n", vaults, vaultRise, vaultFrames, vaultWorst);
   std::fprintf(stderr, "%s: %d failures\n", fails ? "FAIL" : "PASS", fails);
   return fails ? 1 : 0;
 }
