@@ -43,7 +43,7 @@ def capture(rec, hook, replay, trigger=None):
     started = None
     if trigger:
         # the DLL polls its control file every 5 ms: the hold is set well before the trigger's command arrives
-        started = threading.Thread(target=lambda: (time.sleep(1), trigger()))
+        started = threading.Thread(target=lambda: (time.sleep(1), trigger()), daemon=True)
         started.start()
     print("held", hook, ctl.send("hold", hook, timeout=120), flush=True)
     held = time.monotonic()
