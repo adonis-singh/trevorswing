@@ -8,6 +8,10 @@
 #include "msm2/math.h"
 #include "msm2/state.h"
 
+namespace msm2::animgraph {
+class Graph;
+}
+
 namespace msm2::zip {
 
 // ---- config (reflection layouts; offsets from the struct start, 0x20-byte reflected header) ----------
@@ -112,9 +116,20 @@ inline void ProcInit(WebZipProc& p, bool auto_launch_sling) {
 }
 // Processor OnEnter 0x1390520, the part that feeds the motion: flags and fields from the transition data
 // (0x100 bytes as passed), the XZ direction to the target, attach points (0x13928e0), the mover up vector
-// (MoverStandard +0x600) and the entry velocity (MoverStandard vf16 with platform excluded). Animation
-// selection (vf20), anim_time and the input lock are not ported; SetDuration and SetupMotion follow.
+// (MoverStandard +0x600) and the entry velocity (MoverStandard vf16 with platform excluded). anim_time and the
+// input lock are not ported; RequestAnim, SetDuration, SetupMotion and AnimRate follow.
 void ProcEnter(WebZipProc& p, const uint8_t* td, const Mat4& hero, const Vec3& mover_up, const Vec3& mover_vel);
+// vf20 0x13913b0, which OnEnter calls after the attach points: the class it requests on the hero graph's layer 0.
+// The td's anim id +0x87, else by the td flags +0x83 (bits 7, 4, 3) and, for the other zips, the kind +0x93 and
+// the attach sides (+0x1b8 left, +0x1b9 right).
+uint32_t AnimClass(const WebZipProc& p, const uint8_t* td);
+// vf20's hero-graph calls: layer 0 restarted (0x28cb150), tag 0x3b8958d4 = the td's +0x9f when set (0xfbb0a0),
+// then unless +0x1b5 the AnimClass request at the graph's default blend (0x28c7080, blend -1). anim_align (+0x1bc,
+// set when the requested instance's transform 0x28ccad0 is not identity) is not ported: no recorded enter sets it.
+void RequestAnim(const WebZipProc& p, const uint8_t* td, animgraph::Graph& g);
+// OnEnter after vf23 (0x1390daf): with the sling data's ScaleAnim, layer 0 plays at max(min(its duration, 0.35)
+// / T, 1) (0x28ce590); tag 0xb7f0930d = 0x5d36fbe1 with td+0x83 bit 11, else 0xfac72791.
+void AnimRate(const WebZipProc& p, const uint8_t* td, const HeroSlingData& s, animgraph::Graph& g);
 
 // Ground clamp inputs of the per-frame motion: MoverStandard +0x460 (flag) and +0x398 (height), hero
 // position y. Absent when the hero has no MoverStandard.

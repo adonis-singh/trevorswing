@@ -1,24 +1,58 @@
 // HeroStateWebZip processor OnEnter (0x1390520): the fields that feed the motion, compared with the
-// recorded post-state (duration and motion setup, called inside OnEnter, are checked by zip_motion).
+// recorded post-state (duration and motion setup, called inside OnEnter, are checked by zip_motion), and its
+// hero-graph calls: RequestAnim and AnimRate run on a fresh graph of the session's hero (data/anim/graph), compared
+// with the class request (anim_request returning to 0x139153b on the enter frame) and, where recorded, the
+// zip_anim_* calls.
+#include <filesystem>
+#include <map>
+
+#include "msm2/animgraph.h"
 #include "zip_common.h"
 
 using namespace msm2;
 using namespace msm2::zip;
 
+namespace {
+
+// The hook's call on frame f (one zip enters per frame at most; seq counts per hook), or null.
+const ts::Call* on_frame(const std::vector<ts::Call>& calls, uint64_t f) {
+  for (auto& c : calls)
+    if (c.frame == f) return &c;
+  return nullptr;
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
-  ts::Checker enter{"zip_p_enter"};
-  uint64_t n = 0;
+  const std::filesystem::path graphDir = std::filesystem::path(argv[1]) / ".." / "anim" / "graph";
+  std::map<std::string, std::shared_ptr<const animgraph::Data>> data;
+  for (const char* hero : {"miles", "peter"})
+    data[hero] = animgraph::Data::Load((graphDir / (std::string(hero) + ".tsag")).string());
+  ts::Checker enter{"zip_p_enter"}, anim{"zip_anim"};
+  uint64_t n = 0, aligned = 0, rated = 0;
+  const char* kAnimHooks[] = {"zip_anim_restart", "zip_anim_rezip", "zip_anim_ldur", "zip_anim_rate", "zip_anim_tag"};
   for (auto& dir : ts::testset(argv[1], argv[2])) {
-    zt::SessionLines lines(dir, enter);
-    auto rec = ts::Recording::load(dir, {"zip_p_enter"});
+    zt::SessionLines lines(dir, enter, anim);
+    auto rec = ts::Recording::load(dir, {"zip_p_enter", "zip_setup", "anim_request", "zip_anim_restart",
+                                         "zip_anim_rezip", "zip_anim_ldur", "zip_anim_rate", "zip_anim_tag"});
     if (!rec.hook_by_name("zip_p_enter")) continue;
+    const bool animHooks = rec.hook_by_name("zip_anim_tag") != nullptr;
+    std::map<std::string, std::vector<ts::Call>> calls;
+    for (const char* h : kAnimHooks)
+      if (animHooks) calls[h] = rec.calls(h);
+    std::vector<ts::Call> requests;
+    for (auto& r : rec.calls("anim_request"))
+      if (ts::at<uint64_t>(r.pre_dump("ret"), 0) == rec.image_base + 0x139153b) requests.push_back(r);
+    const std::vector<ts::Call> setups = rec.calls("zip_setup");
+    const auto& heroData = data.at(ts::session_hero(dir));
     for (auto& c : rec.calls("zip_p_enter")) {
       WebZipProc p = zt::load<WebZipProc>(c.pre_dump("proc"));
       auto mv = c.pre_dump("mover");  // MoverStandard +0x2c0
       Vec3 vin = MoverVelocity(zt::mover_kin(mv.subspan(0x10)), true);
-      ProcEnter(p, c.pre_dump("td").data(), zt::load<Mat4>(c.pre_dump("xform")), zt::vec(mv, 0x600 - 0x2c0), vin);
+      const uint8_t* td = c.pre_dump("td").data();
+      ProcEnter(p, td, zt::load<Mat4>(c.pre_dump("xform")), zt::vec(mv, 0x600 - 0x2c0), vin);
       WebZipProc w = zt::load<WebZipProc>(c.post_dump("proc"));
       uint64_t f = c.frame;
       zt::eq_vec(enter, p.target, w.target, "target", f);
@@ -40,9 +74,43 @@ int main(int argc, char** argv) {
       enter.eq_u32(p.b1ba, w.b1ba, "b1ba", f);
       enter.eq_u32(p.b1bb, w.b1bb, "b1bb", f);
       enter.eq_u32(p.root_motion, w.root_motion, "root_motion", f);
+
+      animgraph::Graph graph(heroData, [](int) { return 0; });
+      RequestAnim(p, td, graph);
+      const std::vector<animgraph::Instance*>& layer = graph.Layer(0);
+      const ts::Call* req = on_frame(requests, f);
+      anim.eq_u32(!layer.empty(), req != nullptr, "requested", f);
+      if (req && !layer.empty()) {
+        const ts::Regs& r = req->pre_regs();
+        anim.eq_u32(layer.back()->cls->hash(), uint32_t(r.r8), "class", f);
+        anim.eq_u32(uint32_t(r.r9), 0, "r9", f);
+        anim.eq_u32(ts::at<uint32_t>(req->pre_dump("stk"), 0), 0xbf800000, "blend -1", f);
+      }
+      aligned += w.anim_align;
       n++;
+      if (!animHooks) continue;
+      const ts::Call* restart = on_frame(calls["zip_anim_restart"], f);
+      anim.eq_u32(restart != nullptr, 1, "restart", f);
+      if (restart) anim.eq_u32(uint32_t(restart->pre_regs().rdx), 0, "restart layer", f);
+      const ts::Call* rezip = on_frame(calls["zip_anim_rezip"], f);
+      const uint32_t rezipTag = graph.Tag(0x3b8958d4);
+      anim.eq_u32(rezipTag, rezip ? uint32_t(rezip->pre_regs().rdx) : 0, "rezip tag", f);
+      const ts::Call* setup = on_frame(setups, f);
+      if (!setup) __builtin_trap();
+      const HeroSlingData s = zt::load<HeroSlingData>(setup->pre_dump("sling"));
+      AnimRate(w, td, s, graph);
+      if (const ts::Call* ldur = on_frame(calls["zip_anim_ldur"], f))
+        anim.eq_f32(graph.LayerDuration(0), ldur->post_regs().xmm_f(0), "layer duration", f);
+      const ts::Call* rate = on_frame(calls["zip_anim_rate"], f);
+      anim.eq_u32(s.ScaleAnim, rate != nullptr, "rate set", f);
+      if (rate && !layer.empty()) anim.eq_f32(layer.back()->rate, rate->pre_regs().xmm_f(1), "rate", f);
+      rated += rate != nullptr;
+      const ts::Call* tag = on_frame(calls["zip_anim_tag"], f);
+      anim.eq_u32(tag != nullptr, 1, "tag", f);
+      if (tag) anim.eq_u32(graph.Tag(0xb7f0930d), uint32_t(tag->pre_regs().r8), "tag 0xb7f0930d", f);
     }
   }
-  std::printf("zip processor enters: %llu\n", (unsigned long long)n);
-  return enter.report();
+  std::printf("zip processor enters: %llu, anim_align set: %llu, rate set: %llu\n", (unsigned long long)n,
+              (unsigned long long)aligned, (unsigned long long)rated);
+  return enter.report() | anim.report();
 }

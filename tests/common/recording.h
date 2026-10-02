@@ -119,6 +119,8 @@ T at(std::span<const uint8_t> d, size_t off) {
 // Session directories listed in the test set file (one name per line, '#' comments), resolved against
 // the recordings directory.
 std::vector<std::string> testset(const std::string& recordings_dir, const std::string& testset_file);
+// The session's hero ("peter" or "miles", session.json "hero").
+std::string session_hero(const std::string& session_dir);
 
 // MSM2's engine threads run with FTZ|DAZ set in MXCSR (docs/re/log: OR 0x8040). Call before any port code.
 void set_game_mxcsr();

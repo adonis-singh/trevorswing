@@ -4,6 +4,8 @@
 #include <cstdlib>
 #include <fcntl.h>
 #include <fstream>
+#include <iterator>
+#include <regex>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -267,6 +269,14 @@ std::vector<std::string> testset(const std::string& recordings_dir, const std::s
   }
   if (out.empty()) die("test set " + testset_file + " is empty");
   return out;
+}
+
+std::string session_hero(const std::string& session_dir) {
+  std::ifstream f(session_dir + "/session.json");
+  const std::string json((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  std::smatch m;
+  if (!std::regex_search(json, m, std::regex("\"hero\": \"(\\w+)\""))) die(session_dir + "/session.json has no hero");
+  return m[1];
 }
 
 void set_game_mxcsr() { simd::setcsr(simd::getcsr() | 0x8040); }

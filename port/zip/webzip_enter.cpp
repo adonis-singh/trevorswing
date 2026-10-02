@@ -1,6 +1,7 @@
 // HeroStateWebZip (processor) OnEnter 0x1390520 and attach points 0x13928e0 (docs/re/webzip.md section 1).
 #include <cstring>
 
+#include "msm2/animgraph.h"
 #include "msm2/zip.h"
 
 namespace msm2::zip {
@@ -75,6 +76,31 @@ void ProcEnter(WebZipProc& p, const uint8_t* td, const Mat4& hero, const Vec3& m
   AttachPoints(p, td, hero);
   p.up0 = mover_up;
   p.vin = mover_vel;
+}
+
+uint32_t AnimClass(const WebZipProc& p, const uint8_t* td) {
+  if (uint32_t anim = rd<uint32_t>(td, 0x87)) return anim;
+  const uint32_t f = rd<uint32_t>(td, 0x83);
+  if ((f >> 7) & 1) return 0x12912906;
+  if ((f >> 4) & 1) return 0x88a34075;
+  if ((f >> 3) & 1) return 0xc4e9885e;
+  const uint32_t kind = rd<uint32_t>(td, 0x93);
+  if (p.has168 && p.has174) return kind == 1 ? 0xb5fcf75a : 0xb542d3d9;
+  if (kind == 5) return 0x3bea90e8;
+  if (p.has168) return kind == 1 ? 0x440a322 : kind == 4 ? 0xc8586e7e : 0x4fe87a1;
+  return kind == 1 ? 0xd0019cfd : kind == 4 ? 0x1c1951a1 : 0x78a6128;
+}
+
+void RequestAnim(const WebZipProc& p, const uint8_t* td, animgraph::Graph& g) {
+  g.Restart(0);
+  if (uint32_t rezip = rd<uint32_t>(td, 0x9f)) g.SetTag(0x3b8958d4, rezip);
+  if (!p.b1b5) g.Request(AnimClass(p, td), -1.0f);
+}
+
+void AnimRate(const WebZipProc& p, const uint8_t* td, const HeroSlingData& s, animgraph::Graph& g) {
+  const float dur = fmin_sse(g.LayerDuration(0), 0.35f);
+  if (s.ScaleAnim) g.SetRate(fmax_sse(dur / p.T, 1.0f), 0);
+  g.SetTag(0xb7f0930d, (rd<uint32_t>(td, 0x83) >> 11) & 1 ? 0x5d36fbe1 : 0xfac72791);
 }
 
 }  // namespace msm2::zip
