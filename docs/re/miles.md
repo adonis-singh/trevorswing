@@ -33,6 +33,12 @@ swing_jump_chain) gives the same HeroPointLaunchConfig, ObstacleAdjust byte, exi
 perch_tuning.py on 19 sessions the same scoring priority set, range and angle data per mode (only the configs'
 heap pointers differ). The driver image at the first OnEnter differs only in runtime leftovers (PathDist,
 World25c/Inv25c, StartPos).
+The wall crawl snapshot too (perch-issue, 10-02 23:15): the TSWC0005 items from Miles testset/zip_wall,
+testset/abilities_ground and dev/swing_walls (air entry, CrawlConfig, SpeedConfig, steer mode, alternate clip byte,
+speed enum) are byte-equal to Peter's dev/perch-crawl6, and the actor crawl config override is null for both. The ground
+engage block (WallRunConfig +0x1a8) is inside the wall run config swing-port compared, and the grasp config is
+HeroTraversalConfig, which both heroes take from heroconfigshared (HeroTraversalConfigSunsetOverdrive; only Mary Jane's
+UniqueHeroConfig names its own). So wallcrawl.twc5 serves both heroes.
 Perks may still differ; the host takes those from its perk set.
 
 The test set is mostly Miles (the sessions without a `peter_` prefix in tests/testset.txt).

@@ -855,3 +855,13 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   its own per-instance sync chain (src = previous instance's record, conditions on the previous instance's +8 bit 1,
   class 0x200, graph +4 bit 8, a mode word at [rsp+0x118] and the slot's state at 0x28d4d9c..0x28d4e37). The port
   does not model that chain, so the slot record and the request's sync need it ported as a whole.
+
+## 10-02 23:15 Crawl tuning per hero (row 12)
+
+data/scratch/perch-issue/crawl_cfg_hero.py (wallcrawl_tuning.calls, every distinct value per item) on Peter
+dev/perch-crawl6 and Miles testset/zip_wall, testset/abilities_ground, dev/swing_walls, testset/swing_walls,
+testset/fall_rt100: air c3f5283f0000a041..., crawl 0000c0bf000070c1..., speed 0000403f9a99193e..., mode 0, alt 1,
+speed enum 0x23e and the 0x84-byte table are one value each over all sessions; override rax 0 everywhere. Miles has
+no ground engage call in these (no crawl entry from the ground); WallRunConfig +0x1a8 lies in swing-port's 0x6c0-byte
+run config compare (board 10469). Grasp (HeroTraversalConfig +0x80) is static: heroconfigshared TraversalConfig =
+HeroTraversalConfigSunsetOverdrive; only hero_uniqueheroconfig_maryjane overrides TraversalConfig, Miles' does not.
