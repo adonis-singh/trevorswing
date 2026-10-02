@@ -99,3 +99,12 @@ board 22:14).
   link of both, harness of d7c0e5df: nm_prestep 303 words and nm_step 645 words, 0 diffs from the original and 0
   from the game. lift.py: an --export function is a root of its tree. Lands with engine-ambient's export commit
   (patch: data/scratch/euphoria/ext/extern.patch, also moves the tree to teb.h's gTeb and liftTimeGetTime).
+- 03:10 timeGetTime: the activation calls it (thunk 0x12c880, slot 0x5121f0c) when the u16 at inst+0xd8 is 0, the
+  NM seed on a first activation. The translation calls the program's liftTimeGetTime; tse_nm_replay defines it as 0
+  and binds the slot to a function returning 0 for the original. gTeb is teb.h's, with the held thread's TLS block
+  (useTls). The 02:51 nm_activate capture (7439 pages) then runs past timeGetTime and asks for 2 heap pages.
+- 03:15 the 11 nm_exports.txt functions are --export roots of the Euphoria tree (879 functions), with their sites
+  from rag_step/rag_switch .icalls and the three imports those roots reach as traps (ReleaseSemaphore 0x5121654,
+  WaitForSingleObject 0x5121784, _Xbad_function_call 0x5121c34). The 56 RAGE functions stay copies here until the
+  simulator tree exports them; the traces for its --executed come from the recapture (data/recordings/gta/
+  nm_{activate,prestep,step,post}/trace.txt).
