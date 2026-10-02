@@ -30,6 +30,8 @@ class Archives {
     uint32_t size, archive, offset;
     int32_t header;
   };
+  const Entry* Locate(uint64_t id, uint32_t nth) const;  // null when absent
+  std::vector<uint8_t> Read(const Entry& e) const;
   std::string dir_;
   std::vector<uint8_t> toc_;
   std::span<const uint64_t> ids_;

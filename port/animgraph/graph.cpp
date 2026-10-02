@@ -1,6 +1,7 @@
 // Hero animation graph runtime (0x28c7080 request, 0x28d5050 crossfades, 0x28db140 clock, 0x28d9da0 node
 // durations). docs/log/anim-blend.md.
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -551,7 +552,7 @@ void Graph::ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord*
     dur = Scaled(in.duration, At<float>(b, off + kSpeed));
   else if (setDur)
     dur = Scaled(len, At<float>(b, off + kSpeed));
-  ClipRecord(Rec(b, off), *clip, ClipTime(in, off, *clip, in.phase));
+  ClipRecord(Rec(b, off), *clip, ClipTime(in, off, *clip, in.phase, in.loops));
   if (hit && in.updates != 0 && !(sync & 2)) At<float>(b, off + 0x60) -= in.step;
 }
 
@@ -701,22 +702,54 @@ void Graph::Node(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src
   }
 }
 
-void Graph::Record(Instance& in, uint32_t off) {
+void Graph::Evaluate(Instance& in, uint32_t off, const Emit* emit) {
   std::vector<uint8_t>& b = in.blob;
+  pose::Commands* cmds = emit ? &emit->cmds : nullptr;
+  const uint8_t tag = uint8_t(in.layer);
+  auto child = [&](uint16_t w) {  // 0x28db880: true when the child pushed a node
+    const uint16_t before = cmds ? cmds->Nodes() : 0;
+    Evaluate(in, w * 4u, emit);
+    return cmds && cmds->Nodes() != before;
+  };
   switch (At<uint8_t>(b, off + kType)) {
-    case 1: {  // 0x28dddf0; nothing without a clip
+    case 1: {  // 0x28dddf0
       const ClipDef* c = in.clipOf[off / 4];
-      if (c) {
-        const uint16_t nflags = At<uint16_t>(b, off + 0x28);
-        float t;
-        if (nflags & 0x10)
-          t = in.phase * c->duration;
-        else if (At<uint8_t>(b, off + kFlags) & 1)
-          t = MinSS(MaxSS(At<float>(b, off + 8), 0.0f), 1.0f) * c->duration;
-        else if (nflags & 1)
-          t = float(At<int16_t>(b, off + 0x2a)) / c->fps;
-        else
-          t = ClipTime(in, off, *c, in.phase);
+      const uint16_t nflags = At<uint16_t>(b, off + 0x28);
+      if (!c) {
+        if (cmds) cmds->Empty(2, tag);
+      } else {
+        const float d = c->duration;
+        float t, t0;
+        uint8_t flags = 0;
+        if (!(At<uint8_t>(b, off + kFlags) & 1) && !(nflags & 0x11)) {
+          t = ClipTime(in, off, *c, in.phase, in.loops);
+          t0 = ClipTime(in, off, *c, in.prevPhase, in.prevLoops);
+          At<float>(b, off + 8) = (1.0f / d) * t;
+          At<float>(b, off + 0x58) = (1.0f / d) * t0;
+        } else if (!(nflags & 0x10)) {
+          float f;
+          if (!(At<uint8_t>(b, off + kFlags) & 1)) {
+            t = float(At<int16_t>(b, off + 0x2a)) / c->fps;
+            f = t / d;
+          } else {
+            f = MinSS(MaxSS(At<float>(b, off + 8), 0.0f), 1.0f);
+            t = f * d;
+          }
+          t0 = t;
+          At<float>(b, off + 8) = f;
+          At<float>(b, off + 0x58) = f;
+          flags = 4;
+        } else {
+          t = in.phase * d;
+          t0 = in.prevPhase * d;
+          At<float>(b, off + 8) = in.phase;
+          At<float>(b, off + 0x58) = in.prevPhase;
+        }
+        if (cmds) {
+          flags |= uint8_t((in.stepPhase < 0.0f ? 1 : 0) | (in.flags & kLoop ? 2 : 0));
+          if (in.flags & 0x10000000) Fail("clip node of an instance with flag 0x10000000 (0x291fba0, not ported)");
+          cmds->Clip(emit->clips.Get(c->key), At<uint32_t>(b, off + 0x48), t, t, t0, flags, tag);
+        }
         ClipRecord(Rec(b, off), *c, t);
       }
       At<uint16_t>(b, off + 0x28) |= 0x40;
@@ -724,9 +757,14 @@ void Graph::Record(Instance& in, uint32_t off) {
     }
     case 2: {  // 0x28ddaa0
       uint16_t a = At<uint16_t>(b, off + 0x28), c = At<uint16_t>(b, off + 0x2a);
-      if (a != kNone) Record(in, a * 4u);
-      if (c != kNone) Record(in, c * 4u);
-      BlendRecord(b, off, a, c, a != kNone ? (c != kNone ? At<uint8_t>(b, off + 0x2d) : 2) : (c != kNone ? 3 : 0));
+      const bool pa = a != kNone && child(a), pc = c != kNone && child(c);
+      uint8_t* cmd = nullptr;
+      if (pa && pc)
+        cmd = cmds->Blend(MinSS(MaxSS(At<float>(b, off + 0x34), 0.0f), 1.0f), At<uint8_t>(b, off + 0x2c), tag,
+                          At<uint8_t>(b, off + 0x2e), At<uint8_t>(b, off + 0x2f), At<uint8_t>(b, off + 0x30), false);
+      const uint8_t mode = a != kNone ? (c != kNone ? At<uint8_t>(b, off + 0x2d) : 2) : (c != kNone ? 3 : 0);
+      BlendRecord(b, off, a, c, mode);
+      if (cmd) cmd[0x10] = mode;
       return;
     }
     case 5: {  // 0x28ddc60
@@ -734,17 +772,27 @@ void Graph::Record(Instance& in, uint32_t off) {
       int8_t ia = At<int8_t>(b, off + 0x34), ib = At<int8_t>(b, off + 0x35);
       uint16_t a = ia != -1 ? At<uint16_t>(b, kids + 2u * uint32_t(ia)) : kNone;
       uint16_t c = ib != -1 ? At<uint16_t>(b, kids + 2u * uint32_t(ib)) : kNone;
-      if (a != kNone) Record(in, a * 4u);
-      if (c != kNone) Record(in, c * 4u);
-      if (a != kNone && c != kNone)
+      const bool pa = a != kNone && child(a), pc = c != kNone && child(c);
+      uint8_t* cmd = nullptr;
+      if (pa && pc)
+        cmd = cmds->Blend(At<float>(b, off + 0x38), uint8_t((At<uint8_t>(b, off + 0x28) & 1) * 2 | 1), tag, 1, 1, 1,
+                          false);
+      else if (cmds && a == kNone && c == kNone)
+        cmds->Empty(0x8000, tag);
+      uint8_t mode = 0;
+      if (a != kNone && c != kNone) {
         Combine(Rec(b, off), Rec(b, a * 4u), Rec(b, c * 4u), At<float>(b, off + 0x38));
-      else if (a != kNone || c != kNone)
+        mode = 1;
+      } else if (a != kNone || c != kNone) {
         Rec(b, off) = Rec(b, (a != kNone ? a : c) * 4u);
+        mode = a != kNone ? 2 : 3;
+      }
+      if (cmd) cmd[0x10] = mode;
       return;
     }
     case 7: {  // 0x28de8d0
       uint16_t cur = At<uint16_t>(b, off + 0x30);
-      Record(in, cur * 4u);
+      child(cur);
       Rec(b, off) = Rec(b, cur * 4u);
       return;
     }
@@ -752,13 +800,13 @@ void Graph::Record(Instance& in, uint32_t off) {
       uint16_t n = At<uint16_t>(b, off + 0x28);
       int32_t idx = std::min(std::max(At<int32_t>(b, off + 0x2c), 0), int32_t(n) - 1);
       uint16_t kid = At<uint16_t>(b, At<uint16_t>(b, off + 0x2a) * 4u + 2u * uint32_t(idx));
-      Record(in, kid * 4u);
+      child(kid);
       Rec(b, off) = Rec(b, kid * 4u);
       return;
     }
     case 10: {  // 0x28de4e0
       uint16_t kid = At<uint16_t>(b, off + 0x28);
-      Record(in, kid * 4u);
+      if (child(kid)) cmds->Mirror(At<uint8_t>(b, off + 0x2a), tag);
       SyncRecord r = Rec(b, kid * 4u);
       r.lo = -r.lo;
       r.hi = -r.hi;
@@ -772,13 +820,13 @@ void Graph::Record(Instance& in, uint32_t off) {
 
 // ---- events -----------------------------------------------------------------------------------------------
 
-float Graph::ClipTime(const Instance& in, uint32_t off, const ClipDef& c, float p) const {
+float Graph::ClipTime(const Instance& in, uint32_t off, const ClipDef& c, float p, uint16_t loops) const {
   const std::vector<uint8_t>& b = in.blob;
   const float d = c.duration, seg = d / float(c.segments);
   const float p0 = At<float>(b, off + 0x5c), from = At<float>(b, off + 0x60);
   if (At<uint16_t>(b, off + 0x28) & 0x10) return p * d;
   if (in.flags & kLoop) {
-    float x = (float(in.loops % c.segments) + (p - p0)) * seg + from;
+    float x = (float(loops % c.segments) + (p - p0)) * seg + from;
     x -= std::floor((1.0f / d) * x) * d;
     return x - std::floor((1.0f / d) * x) * d;
   }
@@ -828,7 +876,7 @@ bool Graph::NodeEvents(const Instance& in, uint32_t off, bool frame, float end, 
       if (frame) {
         uint16_t nflags = At<uint16_t>(b, off + 0x28);
         if ((At<uint8_t>(b, off + kFlags) & 1) || (nflags & 1)) return true;
-        float c0 = ClipTime(in, off, *c, in.prevPhase), c1 = ClipTime(in, off, *c, in.phase);
+        float c0 = ClipTime(in, off, *c, in.prevPhase, in.prevLoops), c1 = ClipTime(in, off, *c, in.phase, in.loops);
         lo = frac(c0), hi = frac(c1), wrap = c0 > c1;
       } else {
         hi = frac(end * speed);
@@ -1117,7 +1165,7 @@ std::optional<Vec3> Graph::NodeJoint(const Instance& in, uint32_t off, const Joi
       if (!c) return std::nullopt;
       if (At<uint8_t>(b, off + kFlags) & 1) return sample(c->key, At<float>(b, off + 8) * c->duration);
       if (At<uint16_t>(b, off + 0x28) & 1) Fail("joint position: clip node phase source not ported", off);
-      return sample(c->key, ClipTime(in, off, *c, in.phase));
+      return sample(c->key, ClipTime(in, off, *c, in.phase, in.loops));
     }
     case 2:
       return blend(At<uint16_t>(b, off + 0x28), At<uint16_t>(b, off + 0x2a), At<uint8_t>(b, off + 0x2c),
@@ -1177,6 +1225,7 @@ void Graph::Clock(Instance& in, float dt, const SyncRecord* src, bool sync) {
     if (!(in.flags & kLoop)) {
       p = MinSS(MaxSS(p, 0.0f), 1.0f);
     } else {
+      in.prevLoops = uint16_t(in.prevLoops + int(in.prevPhase + in.stepPhase));
       int whole = int(p);
       in.loops = uint16_t(in.loops + whole);
       in.flags = whole != 0 ? in.flags | kWrapped : in.flags & ~kWrapped;
@@ -1186,9 +1235,77 @@ void Graph::Clock(Instance& in, float dt, const SyncRecord* src, bool sync) {
     in.phase = p;
     in.stepPhase = d;
   }
-  Record(in, in.cls->root());
+  Evaluate(in, in.cls->root(), nullptr);
   in.window = Rec(in.blob, in.cls->root());
   ++in.updates;
+}
+
+pose::Pose Graph::InstancePose(const Instance& in, float t, const Clips& clips, const pose::Rig& rig) {
+  Instance c = in;
+  pose::Commands cmds(0x2000, 0x32, 0x20);
+  if (c.cls->nodes() == 0) {
+    cmds.Empty(1, uint8_t(c.layer));
+  } else {
+    BindTags(c);
+    Node(c, c.cls->root(), 0, nullptr);
+    const float dur = At<float>(c.blob, c.cls->root() + kDur);
+    const float end = dur - 1e-4f;
+    const float t1 = MinSS(end, t == FLT_MAX ? end : t), inv = 1.0f / dur;
+    if (dur <= 1e-5f) {
+      c.prevPhase = 0;
+      c.phase = 0;
+    } else {
+      c.prevPhase = inv * 0.0f;
+      c.phase = inv * t1;
+    }
+    c.step = std::fabs(t1);
+    c.loops = c.prevLoops = 0;
+    c.stepPhase = c.step * inv;
+    c.duration = dur;
+    const Emit emit{cmds, clips};
+    Evaluate(c, c.cls->root(), &emit);
+  }
+  cmds.Finish();
+  pose::Matrix identity{};
+  for (int i = 0; i < 4; ++i) identity.m[i][i] = 1.0f;
+  return pose::Run(cmds, rig, identity);
+}
+
+Clips::Clips(const assets::Archives& archives, std::span<const std::string> animsets) : archives_(archives) {
+  for (const std::string& path : animsets) {
+    const std::vector<uint8_t> asset = archives.Extract(path);
+    const auto lookup = assets::Dat1(asset).Section(0xB79CF1D7);
+    for (size_t o = 0; o + 24 <= lookup.size(); o += 24) {
+      uint32_t key, kind;
+      uint64_t id;
+      std::memcpy(&key, lookup.data() + o, 4);
+      std::memcpy(&kind, lookup.data() + o + 4, 4);
+      std::memcpy(&id, lookup.data() + o + 12, 8);
+      if (kind != 1) assets_.emplace(key, id);
+    }
+  }
+}
+
+const pose::Clip& Clips::Get(uint32_t key) const {
+  auto it = loaded_.find(key);
+  if (it == loaded_.end()) {
+    auto a = assets_.find(key);
+    if (a == assets_.end()) Fail("clip key in no animset of the stack", key);
+    Loaded l;
+    l.clip = std::make_unique<assets::AnimClip>(archives_.Extract(a->second));
+    l.record = std::make_unique<pose::Clip>(*l.clip);
+    it = loaded_.emplace(key, std::move(l)).first;
+  }
+  return *it->second.record;
+}
+
+std::vector<std::string> Animsets(std::string_view hero) {
+  const std::string master = R"(characters\hero\hma_master\spiderman_traversal.animset)";
+  if (hero == "peter") return {master, R"(characters\hero\hma_master\spiderman_base.animset)"};
+  if (hero == "miles")
+    return {R"(characters\hero\hero_spiderman_milesmorales\miles_spiderman_traversal.animset)", master,
+            R"(characters\hero\hma_master\miles_spiderman_base.animset)"};
+  Fail("no animset stack for this hero");
 }
 
 // ---- crossfades -------------------------------------------------------------------------------------------

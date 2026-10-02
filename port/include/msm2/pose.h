@@ -22,6 +22,13 @@ class Rig {
   Rig(const Rig&) = delete;
   uint16_t Joints() const;
   const void* Record() const { return record_; }
+  // A locator of the model (0x2afcb10: sorted {u32 hash, u32 index} 0x731CBC2E, 64-byte records 0x9F614FAB {u32
+  // hash, u32, i32 joint, u32, the offset from the joint as 4 rows of 3 floats}); fails when the model has none.
+  struct Locator {
+    uint32_t joint;
+    float offset[4][3];
+  };
+  Locator FindLocator(uint32_t hash) const;
 
  private:
   std::vector<uint8_t> asset_;
@@ -42,7 +49,8 @@ struct Clip {
 // 16-19) and the call returns null; Run fails on them.
 class Commands {
  public:
-  Commands(uint32_t bytes, uint16_t stackDepth);
+  // flags: OR-ed into header word 0 after the init.
+  Commands(uint32_t bytes, uint16_t stackDepth, uint32_t flags);
   Commands(const Commands&) = delete;
   // 0x291fea0: pushes the clip at +8 t, +0xc t1, +0x10 t0, with a clip node's flags and handle (node +0x48). A clip
   // with nothing to sample pushes Empty(2) instead and returns null.
@@ -57,6 +65,8 @@ class Commands {
   // 0x2920b00: fixes the root.
   void Finish();
   const uint8_t* Data() const { return buffer_.data(); }
+  // Header +0x18: the nodes pushed so far (0x28db880 compares it around a child's evaluation).
+  uint16_t Nodes() const;
 
  private:
   std::vector<uint8_t> buffer_;

@@ -164,6 +164,25 @@ Rig::Rig(std::vector<uint8_t> modelAsset) : asset_(std::move(modelAsset)) {
 
 uint16_t Rig::Joints() const { return Get<uint16_t>(record_ + 2); }
 
+Rig::Locator Rig::FindLocator(uint32_t hash) const {
+  const assets::Dat1 d(asset_);
+  const auto table = d.Section(0x731CBC2E), records = d.Section(0x9F614FAB);
+  uint32_t lo = 0, hi = uint32_t(table.size() / 8);
+  while (lo < hi) {
+    const uint32_t mid = (lo + hi) / 2;
+    if (Get<uint32_t>(table.data() + 8 * mid) < hash)
+      lo = mid + 1;
+    else
+      hi = mid;
+  }
+  if (lo == table.size() / 8 || Get<uint32_t>(table.data() + 8 * lo) != hash) Fail("no such locator");
+  const uint8_t* r = records.data() + 64 * Get<uint32_t>(table.data() + 8 * lo + 4);
+  Locator out;
+  out.joint = Get<uint32_t>(r + 8);
+  std::memcpy(out.offset, r + 0x10, sizeof out.offset);
+  return out;
+}
+
 Clip::Clip(const assets::AnimClip& c) : clip(c) {
   const auto h = c.Header();
   if (!(c.flags & 1) || h[0x15] == 2) Fail("clip record of a codec other than the bit-packed one");
@@ -175,9 +194,11 @@ Clip::Clip(const assets::AnimClip& c) : clip(c) {
   record[0xc4] = h[0x15];
 }
 
-Commands::Commands(uint32_t bytes, uint16_t stackDepth) : buffer_(bytes) {
+Commands::Commands(uint32_t bytes, uint16_t stackDepth, uint32_t flags) : buffer_(bytes) {
   if (cmdInit(buffer_.data(), bytes, stackDepth) == 0) Fail("command buffer size outside 0x2920c00's range");
+  Put<uint32_t>(buffer_.data(), Get<uint32_t>(buffer_.data()) | flags);
 }
+uint16_t Commands::Nodes() const { return Get<uint16_t>(buffer_.data() + 0x18); }
 uint8_t* Commands::Clip(const pose::Clip& clip, uint32_t handle, float t, float t1, float t0, uint32_t flags,
                         uint8_t tag) {
   return reinterpret_cast<uint8_t*>(cmdClip(buffer_.data(), &clip, handle, t, t1, t0, flags, tag));

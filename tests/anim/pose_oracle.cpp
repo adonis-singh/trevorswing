@@ -139,7 +139,7 @@ int main(int argc, char** argv) {
     constexpr uint16_t kDepth = 16;
     std::vector<uint8_t> exeCmd(kBytes);
     cmdInit(exeCmd.data(), kBytes, 0, kDepth);
-    msm2::pose::Commands port(kBytes, kDepth);
+    msm2::pose::Commands port(kBytes, kDepth, 0);
     const uint32_t leaves = 1 + r.below(5);
     uint32_t pushed = 0, depth = 0;
     while (pushed < leaves || depth > 1) {

@@ -7,11 +7,14 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "msm2/anim.h"
+#include "msm2/assets.h"
+#include "msm2/pose.h"
 
 namespace msm2::animgraph {
 
@@ -64,6 +67,26 @@ struct ClipDef {
   uint32_t defaultEntry = 0xffff;
   std::vector<GroupEntry> group;
 };
+
+// The hero's clips as the pose commands sample them: a clip lookup key resolves in the hero's animset stack (the
+// first animset whose lookup section 0xB79CF1D7 has it: 24-byte {u32 key, u32 kind, i32 -1, u64 asset id, u32 0},
+// sorted by key), its .animclip is decoded from the install on first use.
+class Clips {
+ public:
+  Clips(const assets::Archives& archives, std::span<const std::string> animsets);
+  const pose::Clip& Get(uint32_t key) const;  // fails on a key no animset has
+
+ private:
+  struct Loaded {
+    std::unique_ptr<assets::AnimClip> clip;
+    std::unique_ptr<pose::Clip> record;
+  };
+  const assets::Archives& archives_;
+  std::unordered_map<uint32_t, uint64_t> assets_;
+  mutable std::unordered_map<uint32_t, Loaded> loaded_;
+};
+// A hero's animset stack, in lookup order (anim/graph_data.py STACKS).
+std::vector<std::string> Animsets(std::string_view hero);
 
 constexpr uint32_t kTagAny = 0xfe3ea8d6;
 constexpr uint32_t kUnresolved = 0xffffffff;
@@ -119,6 +142,7 @@ struct Instance {
   float prevPhase = 0;  // +0x3f0
   float phase = 0;      // +0x3f4 normalised time
   uint16_t loops = 0;   // +0x3fc
+  uint16_t prevLoops = 0;  // +0x3fe the loops at the previous phase
   float duration = 0;   // +0x400
   float rate = 1;       // +0x404
   float blendRate = 1;  // +0x408
@@ -226,8 +250,7 @@ class Graph final : public anim::AnimGraph {
   // executor 0x2938e10 -> 0x293e8c0): per clip node from its clip time at the previous phase (+0x3f0) to the one at
   // the phase (+0x3f4), the clip command's times (0x28dddf0: 0x28dbc60, laps for loops, phase x duration for
   // node flag 0x10; nodes with a bound clip phase emit none), events at clip fractions lo <= f < hi as u16
-  // (wrapping when the start passes the end), blends kept as in NodeEvents. A looping clip's previous lap (+0x3fe)
-  // is taken as the current one (+0x3fc).
+  // (wrapping when the start passes the end), blends kept as in NodeEvents.
   std::vector<Event> Crossed(const Instance& in) const;
   // The events of a layer's last advance that the graph evaluation delivers (0x28d4b80): its instances' Crossed
   // events in slot order, each instance after the first blended onto the ones before it (AnimCmd_EmitBlend
@@ -253,6 +276,11 @@ class Graph final : public anim::AnimGraph {
   };
   using RootSample = std::function<RootPose(uint32_t key, float time)>;
   RootPose RootMotion(const Instance& in, float t0, float t1, const RootSample& sample) const;
+  // 0x28da330: the instance alone at instance time t (FLT_MAX: its end), as 0x28da620 and the motion warp evaluate
+  // it. 0x28db610 on a copy: durations without sync, the clock set to 0 .. min(t, duration - 1e-4), its pose
+  // commands (0x28d75c0) into a 0x2000-byte buffer of stack depth 0x32 (header flag 0x20), run on the rig under
+  // the identity.
+  pose::Pose InstancePose(const Instance& in, float t, const Clips& clips, const pose::Rig& rig);
   // Model-space position of one joint in the instance's pose at its phase (+0x3f4), over the clips' baked joint
   // positions (sample(clip key, clip time)): clip nodes take Crossed's clip time, or their bound phase (node +0x8,
   // node flag 1) times the clip duration; two-child blends lerp with NodeEvents' factors, additive blends (ops 2
@@ -309,8 +337,8 @@ class Graph final : public anim::AnimGraph {
   bool NodeEvents(const Instance& in, uint32_t off, bool frame, float end, std::vector<Event>& out) const;
   RootPose NodeMotion(const Instance& in, uint32_t off, float t0, float t1, const RootSample& sample) const;
   std::optional<Vec3> NodeJoint(const Instance& in, uint32_t off, const JointSample& sample) const;
-  // A clip node's clip time at instance phase p (0x28dddf0 without a bound phase).
-  float ClipTime(const Instance& in, uint32_t off, const ClipDef& c, float p) const;
+  // A clip node's clip time at instance phase p after `loops` laps (0x28dddf0 without a bound phase).
+  float ClipTime(const Instance& in, uint32_t off, const ClipDef& c, float p, uint16_t loops) const;
   void UpdateBlends(float dt, bool setCurrent);  // 0x28d5050
   // The layer's current (0x28d5610 per layer): its last active instance not blending, else the heaviest blending
   // in, else the heaviest blending out; nullptr when none is active.
@@ -325,7 +353,12 @@ class Graph final : public anim::AnimGraph {
   // sync fails, the clip starts at 0); bit 1: a second blend child, whose synced start is not stepped back.
   void Node(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src);
   void ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src);  // 0x28dc900
-  void Record(Instance& in, uint32_t off);  // the records of 0x28d75c0's evaluation, at the clocked phase
+  struct Emit {
+    pose::Commands& cmds;
+    const Clips& clips;
+  };
+  // 0x28d75c0's evaluation at the clocked phase: the nodes' sync records and, with emit, their pose commands.
+  void Evaluate(Instance& in, uint32_t off, const Emit* emit);
   const ClipDef* Resolve(const ClipDef& c, Instance& in) const;  // 0x28f87c0 / 0x28f70b0
 };
 

@@ -39,6 +39,9 @@
 #include <tuple>
 
 #include "msm2/animgraph.h"
+#include "msm2/assets.h"
+#include "msm2/math.h"
+#include "msm2/pose.h"
 #include "recording.h"
 
 using namespace msm2;
@@ -172,6 +175,7 @@ struct Stats {
   uint64_t windowUnknown = 0;  // no single port instance of the class on its layer
   float rootMaxT = 0, rootMaxQ = 0;
   JointError chestY, locator, locatorAnim;  // the swing's joint reads (a, b, anim), reported (not a pass criterion)
+  Count jointAnim;  // 0x28da620's 64-byte locator matrix against InstancePose, bit-exact
   uint64_t jointUnposed = 0;   // reads while layer 0 has no clip to pose
 };
 
@@ -253,7 +257,16 @@ int main(int, char** argv) {
   std::map<std::string, std::shared_ptr<const Data>> data;
   std::map<std::string, RootTracks> roots;
   std::map<std::string, JointTracks> joints;
+  const assets::Archives archives(std::string(std::getenv("HOME")) + "/Games/MSM2");
+  const std::map<std::string, std::string> kModels = {
+      {"peter", R"(characters\hero\hero_spiderman\hero_spiderman_body.model)"},
+      {"miles", R"(characters\hero\hero_spiderman_milesmorales\hero_spiderman_milesmorales.model)"}};
+  std::map<std::string, std::unique_ptr<pose::Rig>> rigs;
+  std::map<std::string, std::unique_ptr<Clips>> clips;
   for (const char* hero : {"miles", "peter"}) {
+    rigs.emplace(hero, std::make_unique<pose::Rig>(archives.Extract(kModels.at(hero))));
+    const std::vector<std::string> stack = Animsets(hero);
+    clips.emplace(hero, std::make_unique<Clips>(archives, stack));
     data[hero] = Data::Load((graphDir / (std::string(hero) + ".tsag")).string());
     roots.emplace(hero, RootTracks::Load((graphDir / (std::string(hero) + "_root.tsr")).string()));
     joints.emplace(hero, JointTracks::Load((graphDir / (std::string(hero) + "_joints.tsj")).string()));
@@ -279,6 +292,8 @@ int main(int, char** argv) {
     const Data& d = *data[hero];
     const RootTracks& rt = roots.at(hero);
     const JointTracks& jt = joints.at(hero);
+    const pose::Rig& rig = *rigs.at(hero);
+    const Clips& heroClips = *clips.at(hero);
     std::map<uint64_t, std::pair<Instance, const ts::CallRecord*>> pendingRoot;  // seq -> (recorded instance, pre)
     std::map<uint64_t, float> dt;
     for (auto& f : rec.frames)
@@ -621,6 +636,35 @@ int main(int, char** argv) {
         }
         const Vec3 p = *port;
         const Vec3 m = ts::at<Vec3>(std::span<const uint8_t>(dump(rec, r, "m")->data), 0x30);
+        if (anim) {
+          const pose::Pose pz = g.InstancePose(*g.Current(0), P->xmm_f(3), heroClips, rig);
+          const pose::Rig::Locator loc = rig.FindLocator(hash);
+          Mat4 offset{}, joint;
+          for (int i = 0; i < 4; ++i) offset.r[i] = {loc.offset[i][0], loc.offset[i][1], loc.offset[i][2], 0.0f};
+          offset.r[3].w = 1.0f;
+          std::memcpy(&joint, &pz.model[loc.joint], 64);
+          const Mat4 got = Mul(offset, joint);
+          ++s.jointAnim.checked;
+          if (std::memcmp(&got, dump(rec, r, "m")->data.data(), 64)) {
+            ++s.jointAnim.failed;
+            const float* gf = &got.r[0].x;
+            const auto want = std::span<const uint8_t>(dump(rec, r, "m")->data);
+            int worst = 0;
+            float diff = 0;
+            for (int i = 0; i < 16; ++i)
+              if (std::fabs(gf[i] - ts::at<float>(want, 4u * i)) >= diff) worst = i, diff = std::fabs(gf[i] - ts::at<float>(want, 4u * i));
+            if (printed++ < 8)
+              std::fprintf(stderr, "  %s frame %llu anim_joint_anim class %08x t %g: element %d port %a recorded %a\n",
+                           dir.c_str(), (unsigned long long)r.frame, g.Current(0)->cls->hash(), P->xmm_f(3), worst,
+                           gf[worst], ts::at<float>(want, 4u * worst));
+            if (s.jointAnim.failed <= 2) {
+              for (int i = 0; i < 16; ++i) std::fprintf(stderr, " %a/%a", gf[i], ts::at<float>(want, 4u * i));
+              std::fprintf(stderr, "\n  joint %u offset", loc.joint);
+              for (auto& row : loc.offset) std::fprintf(stderr, " %a %a %a", row[0], row[1], row[2]);
+              std::fprintf(stderr, "\n");
+            }
+          }
+        }
         if (name == "anim_joint_a") {
           s.chestY.add(std::fabs(p.y - m.y), std::fabs(m.y));
         } else {
@@ -727,6 +771,7 @@ int main(int, char** argv) {
     total.locator.add(s.locator);
     total.locatorAnim.add(s.locatorAnim);
     total.jointUnposed += s.jointUnposed;
+    total.jointAnim.add(s.jointAnim);
     if (s.chestY.n || s.locator.n)
       std::printf("%s: joints chest y %s; locator %s; instance locator %s; %llu unposed\n", dir.c_str(),
                   s.chestY.str().c_str(), s.locator.str().c_str(), s.locatorAnim.str().c_str(),
@@ -751,6 +796,8 @@ int main(int, char** argv) {
   std::printf("animgraph: swing joint reads: chest y %s; 0xe3a5e47f locator %s; in the instance %s; %llu unposed\n",
               total.chestY.str().c_str(), total.locator.str().c_str(), total.locatorAnim.str().c_str(),
               (unsigned long long)total.jointUnposed);
+  std::printf("animgraph: 0x28da620 locator matrices from InstancePose %s bit-exact (%llu failed)\n",
+              total.jointAnim.str().c_str(), (unsigned long long)total.jointAnim.failed);
   std::printf("animgraph: current of class (0x28cc1a0) %s match (%llu failed, %llu on unknown layers); retagged "
               "instance (0x28f3b50 + 0x28d7b40) %s (%llu failed)\n",
               total.findLayer.str().c_str(), (unsigned long long)total.findLayer.failed,

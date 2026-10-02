@@ -54,7 +54,40 @@ dispatcher in-process on every clip of both heroes' traversal animsets). Python 
 | 0x28b8c60 | AnimClip_FrameAt | x = t * fps, alpha = x - floor(x); mode 0: looping (flags bit 5) f0 = int(floor) % frames, f1 = f0 + 1 (the stream has a wrap frame), else f0 = clamp(int, 0, frames - 1), f1 = min(f0 + 1, frames - 1) | high |
 | 0x28c5e70 | AnimClip_BasePose | per joint 16 B: i16 x7 at words 4-10, words 0-3 = 1 << byte 14, word 11 = byte 15; 32-B overrides {u16 values, byte offsets at u16 6, 7, 14, 15}; mask 0xff per joint, {u16 index, u16 value} records, 0 for padding | high |
 | 0x28c4100 | AnimClip_Deltas | channel c: bits = (w & 15) + 1, shift w >> 4, u64 load at word bitpos >> 5, value << shift added to the pose word at byte offset offsets[c], into both frames | high |
-| 0x2933f30 | AnimCmd_SampleClip | command +2 bit 0: interpolating 0x28c5b40, else 0x28c4450; then 0x292f450 maps the clip's joints into the rig | high |
+| 0x2933f30 | AnimCmd_SampleClip | op +2 bit 0: 0x28c5b40, else 0x28c4450 (the compile 0x2921660 never sets the bit, so the VM samples with 0x28c4450); then 0x292f450 maps the clip's joints into the rig | high |
+| 0x28c4450 | AnimClip_SampleSimd | 0x28c5b40's dispatch (bit 15 0x28b8950, bit 19 0x28c4f20) with 0x28c4660 for the bit-packed codec | high |
+| 0x28c4660 | AnimClip_SampleBitpackSimd | 0x28c5340's frames and deltas on 0x28c5c40's base pose, then 4 joints at a time: scale (all 4 lanes) = r2 * fma(b - a, alpha, a) with r = rcpps(frame 0's denominator), r2 = (2 - d r) r; rotations transposed to SoA, each scaled by rsqrt(sum of squares, fma chain x, y, z, w), lerped by fma, scaled by one Newton step of rsqrt ((1.5 - 0.5 r r n) r); translation (all 4 lanes) like the scale with d = float(1 << k), 0 for k >= 32. Padding joints identity | high |
+| 0x28c5c40 | AnimClip_BasePoseSimd | 0x28c5e70 with vector loads, two joints per step: words 0-3 = 1 << byte 14 (0 for shifts >= 32), word 11 sign-extended byte 15, override values sign-extended i16 (0x28c5e70 zero-extends them); mask through 0x28c60a0 | high |
+
+## Pose VM
+
+The buffer a graph emits (0x2920c00 init, 0x291fea0 clip, 0x291f940 blend, 0x2920140 mirror, 0x291fac0 empty,
+0x2920b00 finish; byte +1 of each command is its tag) and AnimOps_Run 0x2921c50 (compile 0x29292e0, the ops, the
+bind pose fill 0x2928fa0/0x2928e40 from 0x292a520/0x292ab60, model matrices 0x2928670) are lifted whole by
+`re/pose/lift.sh` into `port/pose/vm.inc` (`msm2::pose`, `port/include/msm2/pose.h`). The host gives the scratch
+arena (0x3132ba0: {base, capacity u32 +8, mark +0xc, align +0x14}), the samplers (AnimClip::Sample, SampleSimd)
+and memcpy/memset. The rig record is 0x2afef60's (see pose.h). Paths the hero has not been seen to take abort
+through poseUnported: ops 3, 4, 9, 10, 13, pose modifiers of a nonzero handle, 0x2929070, the skin 0x292c210 and
+the entity joints 0x292bff0/0x292c040. Test `pose_oracle`: random command trees of 1-5 clips from Peter's
+traversal animset (all four blend modes, mirrors, empties, flags) on hero_spiderman_body, built and run by the
+exe's own functions in-process and by the port; local joints, mask, hashes, model matrices and flags compared.
+
+## Pose emission (ported in `ag::Graph::Evaluate` / `InstancePose`)
+
+| RVA | Name | Role | Confidence |
+|---|---|---|---|
+| 0x28da620 | AnimInstance_LocatorMatrix | (inst, out, entity, t xmm3, locator hash [stk+0x28], arena): locator 0x2afcb10 (model +0x148 sorted {hash, index} 0x731CBC2E, +0x140 64-B records 0x9F614FAB {hash, ?, i32 joint, ?, offset rows 0-3 xyz}), 0x28da520 -> 0x28da330 into out, then out = Mat4_Mul(offset, out) | high |
+| 0x28da330 | AnimInstance_Pose | buffer 0x2920c00(stack, 0x2000, ..., 0x32), header \|= 0x20; 0x28db610(inst, cmd, 0, 0, t, 0, 1, 1), finish; AnimOps_Run into an identity parent + the joints' matrices, rig model +0x138 | high |
+| 0x28db610 | AnimInstance_EvaluateAt | duration pass 0x28d9da0, t1 = min(dur - 1e-4, t (FLT_MAX -> dur - 1e-4)), prevPhase = t0 / dur, phase = t1 / dur (0 when dur <= 1e-5), +0x3e8 = \|t1 - t0\|, loops +0x3fc / +0x3fe = 0, stepPhase = +0x3e8 / dur, +0x400 = dur; dispatch 0x28d75c0; restores the instance | high |
+| 0x28db880 | AnimNode_EvalChild | dispatches a child; true when it pushed a node (buffer +0x18 grew) | high |
+| 0x28dddf0 | AnimNode_Clip | no clip: Empty(2). Unbound and !(flags & 0x11): t / t0 = clip times at phase / prevPhase (laps +0x3fc / +0x3fe), node +8 / +0x58 = t / d, t0 / d. Not 0x10: flag 1 -> i16 +0x2a / fps, bound -> clamp01(+8) * d, t0 = t, command flag 4. 0x10: phase * d, prevPhase * d. Command flags \|= (stepPhase < 0) \| loop 2; Clip(clip, +0x48, t, t, t0, flags, layer); instance flag 0x10000000 takes 0x291fba0 (not ported) | high |
+| 0x28ddaa0 | AnimNode_BiBlend | both children pushed: Blend(clamp01(+0x34), +0x2c, layer, +0x2e, +0x2f, +0x30, 0); command +0x10 = record mode (both +0x2d, 2 only A, 3 only B) | high |
+| 0x28ddc60 | AnimNode_Blend1D | both pushed: Blend(+0x38, (+0x28 & 1) * 2 \| 1, layer, 1, 1, 1, 0); no child index: Empty(0x8000); command +0x10 = 1 / 2 / 3 | high |
+| 0x28de4e0 | AnimNode_Mirror | child pushed: Mirror(+0x2a, layer). Types 7 and 9 pass through; the other types emit Empty(4) (not ported) | high |
+| 0x28d4b80 | AnimGraph_EmitLayers | per 0x28d5050 entry: clock 0x28db140; after the first entry that pushed, EmitBlend(w, additive ? 2 : ((flags >> 12) & 4) \| 1, 0x7f, 1, e, e, all events) with w the entry weight (slot +0x30 when the layer changes, non-additive), e = 1 on a change to layer 0x17 else 5; one additive entry: Empty(0x80, 0x7f) first | high |
+
+Test `animgraph`: the swing processor's 0x28da620 calls (anim_joint_anim) against `InstancePose` of layer 0's
+current instance at the recorded time, the locator and Mul, 64 bytes bit-exact.
 
 ## Variable table and drivers outside the swing state
 

@@ -170,32 +170,44 @@ Archives::Archives(const std::string& gameDir) : dir_(gameDir) {
 
 Archives::~Archives() = default;
 
-std::vector<uint8_t> Archives::Extract(std::string_view path, uint32_t nth) const {
-  return Extract(AssetId(path), nth);
-}
-
-std::vector<uint8_t> Archives::Extract(uint64_t id, uint32_t nth) const {
+const Archives::Entry* Archives::Locate(uint64_t id, uint32_t nth) const {
   for (const auto& [start, count] : spans_) {
     auto seg = ids_.subspan(start, count);
     auto it = std::lower_bound(seg.begin(), seg.end(), id);
     if (it == seg.end() || *it != id) continue;
-    if (nth-- != 0) continue;
-    const Entry& e = entries_[start + size_t(it - seg.begin())];
-    std::vector<uint8_t> out;
-    if (e.header != -1) {
-      const uint8_t* h = headers_ + e.header;
-      out.assign(h, h + 8 + h[5] * 8 + Get<uint16_t>(h + 6));
-    }
-    size_t at = out.size();
-    out.resize(at + e.size);
-    auto& ar = archives_[e.archive];
-    if (!ar) ar = std::make_unique<Archive>(dir_ + "/" + archiveNames_[e.archive]);
-    ar->Read(e.offset, out.data() + at, e.size);
-    return out;
+    if (nth-- == 0) return &entries_[start + size_t(it - seg.begin())];
   }
-  char hex[17];
-  std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(id));
-  Fail("not in toc:", hex);
+  return nullptr;
+}
+
+std::vector<uint8_t> Archives::Read(const Entry& e) const {
+  std::vector<uint8_t> out;
+  if (e.header != -1) {
+    const uint8_t* h = headers_ + e.header;
+    out.assign(h, h + 8 + h[5] * 8 + Get<uint16_t>(h + 6));
+  }
+  size_t at = out.size();
+  out.resize(at + e.size);
+  auto& ar = archives_[e.archive];
+  if (!ar) ar = std::make_unique<Archive>(dir_ + "/" + archiveNames_[e.archive]);
+  ar->Read(e.offset, out.data() + at, e.size);
+  return out;
+}
+
+std::vector<uint8_t> Archives::Extract(std::string_view path, uint32_t nth) const {
+  const Entry* e = Locate(AssetId(path), nth);
+  if (!e) Fail("not in toc:", path);
+  return Read(*e);
+}
+
+std::vector<uint8_t> Archives::Extract(uint64_t id, uint32_t nth) const {
+  const Entry* e = Locate(id, nth);
+  if (!e) {
+    char hex[24];
+    std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(id));
+    Fail("asset id not in toc:", hex);
+  }
+  return Read(*e);
 }
 
 Dag::Dag(const std::string& gameDir) : dag_(ReadFile(gameDir + "/dag")), str_(ReadFile(gameDir + "/dagstr")) {
