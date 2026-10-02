@@ -2133,3 +2133,183 @@ hook wraex_cammove 1061090
   pre  regs
   pre  t      r8 12
   callers 1410100-1410388
+
+# HeroStateWallRunCornerSling (docs/re/wallrun.md): the processor (0x200 bytes) and driver (0x210 bytes) with each
+# function's state before and after, and the engine calls' arguments and results, for wallrun_cornersling_replay.
+# All of the state's code is 1341a70-1343d36 (OnExit tail-jumps to 0x119e140, 0x13423a0 to 0x3673e50).
+hook wrcs_enter 1341a70
+  pre  regs
+  pre  this   rcx 0x200
+  pre  req    rdx 0x50
+  pre  am     [[rcx+0x10]] 0x40
+  pre  cptrs  [rcx+0xf0]+0x50 0x2a0
+  post this   @rcx 0x200
+hook wrcs_exit 1341db0
+  pre  regs
+  pre  this   rcx 0x200
+  pre  cptrs  [rcx+0xf0]+0x50 0x2a0
+  post regs
+  post this   @rcx 0x200
+hook wrcs_motion 1341e40
+  pre  regs
+  pre  proc   [rcx] 0x200
+  pre  am     [[[rcx]+0x10]] 0x40
+  pre  cptrs  [[rcx]+0xf0]+0x50 0x2a0
+  pre  gvel   [[[rcx]+0xf0]+0x50]+0x54c 12
+  post regs
+  post proc   [@rcx] 0x200
+hook wrcs_frame 1341eb0
+  pre  regs
+  pre  proc   [rcx] 0x200
+  post regs
+  post proc   [@rcx] 0x200
+hook wrcsl_enter 13431b0
+  pre  regs
+  pre  this   rcx 0x210
+  pre  req    rdx 0x50
+  pre  cam    [[rcx+0x128]+0x108]+0xe64 1
+  post this   @rcx 0x210
+  post cam    [[@rcx+0x128]+0x108]+0xe64 1
+hook wrcsl_ct 1343370
+  pre  regs
+  pre  this   rcx 0x210
+  post regs
+  post this   @rcx 0x210
+hook wrcsl_exit 1343610
+  pre  regs
+  pre  cam    [[rcx+0x128]+0x108]+0xe64 1
+  post regs
+  post cam    [[@rcx+0x128]+0x108]+0xe64 1
+hook wrcsl_cam 13436e0
+  pre  regs
+  pre  drv    [rcx] 0x210
+  post regs
+  post drv    [@rcx] 0x210
+hook wrcsx_resolve 34d2e50
+  pre  ref    rcx 8
+  post h      rax 4
+  callers 1341a70-1343d36
+hook wrcsx_ent 28a8970
+  pre  h      rcx 4
+  post regs
+  post xf     [rax] 0x7c
+  callers 1341a70-1343d36
+hook wrcsx_attach 119f190
+  pre  regs
+  callers 1341a70-1343d36
+hook wrcsx_arm 28cebc0
+  pre  regs
+  callers 1341a70-1343d36
+hook wrcsx_animreq 28c7080
+  pre  regs
+  callers 1341a70-1343d36
+hook wrcsx_mvel 350f0e0
+  pre  regs
+  post v      @rdx 12
+  callers 1341a70-1343d36
+hook wrcsx_rate 28ce590
+  pre  regs
+  callers 1341a70-1343d36
+hook wrcsx_trav 107e070
+  post fov    rax+0x1fb4 4
+  callers 1341a70-1343d36
+hook wrcsx_camc 10ece70
+  pre  regs
+  callers 1341a70-1343d36
+hook wrcsx_sound 2a3eea0
+  pre  regs
+  callers 1341a70-1343d36
+hook wrcsx_clip 28b6720
+  post regs
+  post len    rax+0x400 4
+  callers 1341a70-1343d36
+hook wrcsx_range 3257000
+  pre  regs
+  post regs
+  callers 1341a70-1343d36
+hook wrcsx_root 28ccad0
+  post out    @rdx 0x20
+  callers 1341a70-1343d36
+hook wrcsx_pos 29ba760
+  post pos    rax 12
+  callers 1341a70-1343d36
+hook wrcsx_layer 28cc750
+  pre  regs
+  post regs
+  callers 1341a70-1343d36
+hook wrcsx_lstart aac7a0
+  pre  regs
+  post id     @rdx 4
+  callers 1341a70-1343d36
+hook wrcsx_ltarget ab5290
+  pre  regs
+  pre  p      r9 12
+  callers 1341a70-1343d36
+hook wrcsx_lrelease ab25e0
+  pre  regs
+  callers 1341a70-1343d36
+hook wrcsx_facing 28c8f30
+  pre  regs
+  pre  req    r8 0x1c
+  pre  f      rdx 12
+  post regs
+  post f      @rdx 12
+  callers 1341a70-1343d36
+hook wrcsx_move 35145b0
+  pre  regs
+  pre  d      rdx 12
+  pre  f      r8 12
+  pre  stk    rsp+0x28 1
+  callers 1341a70-1343d36
+hook wrcsx_bexit 3674a80
+  pre  regs
+  callers 1341a70-1343d36
+hook wrcsx_tip 3673d20
+  pre  regs
+  post regs
+  callers 1341a70-1343d36
+hook wrcsx_nearend 3673e50
+  pre  regs
+  post regs
+  callers 1341a70-1343d36
+hook wrcsx_proc 119f3f0
+  post p      rax 0x200
+  callers 1341a70-1343d36
+hook wrcsx_wallrun 1127070
+  pre  regs
+  post regs
+  callers 1341a70-1343d36
+hook wrcsx_cfg 107dd60
+  post corner rax+0x140 0x14
+  callers 1341a70-1343d36
+hook wrcsx_grav f2fcf0
+  post regs
+  callers 1341a70-1343d36
+hook wrcsx_plat f3b8b0
+  pre  regs
+  pre  hs     r8 4
+  post hs     @r8 4
+  post carry  @r9 12
+  callers 1341a70-1343d36
+hook wrcsx_jump 119fac0
+  pre  regs
+  pre  data   r8 0xb0
+  post regs
+  callers 1341a70-1343d36
+hook wrcsx_blexit 119f330
+  pre  regs
+  callers 1341a70-1343d36
+hook wrcsx_tis 3673d70
+  post regs
+  callers 1341a70-1343d36
+hook wrcsx_phase 28cc700
+  pre  regs
+  post regs
+  callers 1341a70-1343d36
+hook wrcsx_hint 105fce0
+  pre  regs
+  pre  hint   r9 0x44
+  callers 1341a70-1343d36
+hook wrcsx_unsched 29ba130
+  pre  regs
+  callers 1341a70-1343d36
