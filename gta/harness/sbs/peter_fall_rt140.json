@@ -3,12 +3,12 @@
   "pad": "harness/pads/testset/peter_fall_rt140.pad",
   "hero": "peter",
   "spot": {
-    "x": -135.5,
-    "y": -1075.5,
-    "z": 41.24,
-    "heading": 270.0
+    "x": 388.5,
+    "y": -7.5,
+    "z": 106.38,
+    "heading": 67.5
   },
-  "spot_source": "sbs_spot.py --top 5 rank 1 with 2 m air clearance (10-02 02:50): whole window 0-420 matched, 0 misses, 138/142 tight",
+  "spot_source": "sbs_spot.py --top 40 rank 2 (2 m air clearance: 0-420 matched, 0 misses, 137/142 tight); rank 1 has a hoarding on the jump (sbs_host probe, probe-20261002-031404: clear to the RT)",
   "clock": [
     14,
     0
