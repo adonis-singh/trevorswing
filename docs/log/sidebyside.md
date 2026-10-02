@@ -14,8 +14,9 @@
   frame, GTA display latency from the camera turn's phase-correlation shift (76-87 ms), refuses a capture with
   dropped frames; panels state, speed (both from position differences: the log's vx/vy/vz is the host's command,
   which GTA does not carry out), camera distance, host graph class/X/Lean. `engine` is the other agent's tse_game side.
-- Configs (mine): `sbs/{peter_fall_rt140,high_swings,corners_turns,swing_jump_chain}.json`, all Peter (the host is
-  Peter-only); peter_fall_rt140 handed over by the lead 20:50. `sbs/swing_launch.json` (dev/swing_launch from launch-port 04:09: swing, wall run, point launch) replaced launch-port's Miles point_launch. Since the
+- Configs (mine): `sbs/{peter_fall_rt140,peter_swing_launch,peter_jump_zips,peter_fall_rt140_perch,
+  peter_wallrun_up,peter_wallrun_side,high_swings,corners_turns,swing_jump_chain}.json`, all Peter (the host is
+  Peter-only). Wall-run configs from swing-port (17:01/17:18), MSM2 takes pinned to testset.1002-1507. Since the
   user's 20:20 guidance I own all renders and READY FOR ACCEPTANCE candidates, with gta5 priority.
 - Takeoff seed (lead ruling 21:37): all openings start with Peter's perch jump (BeamIdle, type 0x1c), which the host
   does not have. Config key `seed_takeoff` sends `swing_enter_jump <row> <hex>` (Peter's recorded Jump OnEnter
@@ -55,17 +56,13 @@
 - Perched start: config key `start_perch` (instead of `seed_takeoff`): run places GTA's camera at MSM2's row-0 yaw
   and pitch (place() reads the rest pitch), arms `swing_enter_perch 0`, no turn calibration or lead pass;
   run_tse_game passes `--enter-perch 0`; sbs_spot tries the LS point perches standing on the heightmap for it.
-- Next: peter_fall_rt140_perch (sbs-20261002-123246) is the READY candidate without a stand-in: before 141 camera
-  distance from 0 and a 7 deg takeoff direction (abilities). Seeded rt140 (122358): camera distance and a GTA-only
-  Jump->Fall at 109. When the perched run is clean, it replaces peter_fall_rt140 (one config). peter_jump_zips
-  (zip-port's) is the second config. The watcher is armed on port/camera and
-  camera_world.*; READY when a run shows no channel off before 141. peter_swing_launch config once msm2-harness takes
-  launch-port's pad (rt140's with msm2 dev/peter_swing_launch, window 0-300). swing_jump_chain: the best tse_game spot is 10.7 m mean off Peter
-  (heightmap matches only to 276 of 560); not a candidate as recorded.
-  swing_launch (050931): the host hands back to GTA at the landing 120 and Trevor lies on the roof where Peter
-  SprintMounts (asked attach-port/swing-host). high_swings' recording does not swing at the RT (msm2-harness);
-  high_swings/corners_turns/swing_jump_chain spots predate the clearance rule and their recordings changed: re-search
-  and probe before using them.
+- Seeded start: Trevor is placed facing the seed's forward (start_facing, atan2(-fx, -fz)), so the takeoff frame
+  has no heading step. Seeded roof takeoffs: GTA's roof edge pulls the camera in a few rows before Peter's (geometry,
+  camera-port 72792a86); configs document it as the split.
+- State (17:30): READY posted 17:15 for peter_swing_launch and peter_fall_rt140 (sbs-20261002-164322). Open:
+  peter_jump_zips (velocity in zip 1, zip-port's hand fix), rt140_perch (place-linked drift at 222, gta-host),
+  peter_wallrun_up (171902: states match to 141, then the host stays on the taller GTA wall; split 91),
+  peter_wallrun_side (first run), crawl sbs when perch-issue sends the perch-crawl1 config.
 
 ## 2026-10-01 01:40 — Pipeline
 
@@ -464,3 +461,19 @@
   (camera in foliage 142-160). place() now waits for GTA's camera to stop easing (4e42517d: it eased 2.3 deg).
 - probe (421cb497) also lists the frames where foliage (shape test flag 256) is between MSM2's camera eye (_cam.csv
   turned onto the spot) and the hero's chest.
+
+## 2026-10-02 17:30 — Seeded facing, READY launch + rt140, wall-run references
+
+- 163023: the seed set Trevor's facing only on the takeoff frame, so the root turned 71.7 deg between rows 92 (GTA)
+  and 93 (host); feelcheck's root_step skipped that step (gta-host adds it). a0dbedd5 places Trevor facing the
+  seed's forward. 164322: root step 92->93 5.3 / 5.1 / 5.9 deg (swing_launch / rt140 / zips).
+- 164322 swing_launch: checks pass (anim 121/129, root 32.9 at 219); sbs_diff PASS with split 122 (host attaches
+  at 122, Peter 123); after it intro web_swing_intro_2lh vs lh, beam_idle 218 vs 230, so the pad's LT pulse at 220
+  starts Trevor's perch sling while Peter is still in the launch.
+- 164322 rt140: checks pass (anim 304/310, root 27.5 at 157); sbs_diff PASS with split 131: the rendered camera
+  goes 5.22 -> 2.96 m in one frame at 132 (GTA's roof edge), Peter's pulls in 136-139 to 1.95 m.
+- 164322 zips: checks pass; velocity off from 109 (vz 2.97 vs 3.60 in zip 1), host lands at 289, Peter 333.
+- 171902 peter_wallrun_up: render failed on graph_trace (MSM2 requests 0xd1efb282 on the swing graph at recording
+  frame 5540, no class in peter.tsag) and on sbs_diff's missing wall_run state; fixed a6f6a8b1. sbs_diff: states
+  match to 141 (Peter JumpOverLedge, host still on the wall), camera distance off from 91 (roof edge, Peter's at
+  95), velocity from 99 (attach at 98). Split 91.
