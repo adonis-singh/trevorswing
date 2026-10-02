@@ -145,10 +145,12 @@ MSABI const Vec3* s_hitpos(void* res, int k) {
   return &c.hitPos;
 }
 MSABI void* s_dummy() { return c.dummy; }
-MSABI uint32_t* s_sweep(void*, const float* radius, void*, const Vec3* from, const Vec3* to, float e, int two,
+// Coll_IssueSweep(mgr, u32* out, query, from, to, radius, kind, name): the caller's out slot first held its
+// probe offset, which is not the radius.
+MSABI uint32_t* s_sweep(void*, uint32_t*, void*, const Vec3* from, const Vec3* to, float radius, int two,
                         const char*) {
-  need(e == 0.05f && (two & 0xff) == 2);
-  call(1, kSweep), val(1, *radius), val(1, *from), val(1, *to);
+  need((two & 0xff) == 2);
+  call(1, kSweep), val(1, radius), val(1, *from), val(1, *to);
   return &c.sweepH[c.nSweep[1]++ & 1];
 }
 MSABI Mat4* s_movermat(void* mover, Mat4* out) {

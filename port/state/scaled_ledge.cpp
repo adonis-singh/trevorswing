@@ -194,16 +194,17 @@ void ScaledLedgeGrab(ScaledLedgeProc& p, ScaledLedgeFrameWorld& w) {
     p.grabDone = 1;
     return;
   }
-  const sf radius = p.f145 ? 0.5f : F(0x3d4ccccd), back = p.f145 ? 0.75f : 0.5f, half = 0.5f, lead = F(0x3dcccccd);
+  const sf drop = p.f145 ? 0.5f : F(0x3d4ccccd), back = p.f145 ? 0.75f : 0.5f, half = 0.5f, lead = F(0x3dcccccd);
   const Vec4 &up = b.r[1], &fwd = b.r[2], &pos = b.r[3];
   const sf bx = sf(pos.x) - back * fwd.x, by = sf(pos.y) - back * fwd.y, bz = sf(pos.z) - back * fwd.z;
   const Vec3 above{float(half * up.x + bx), float(by + half * up.y), float(bz + half * up.z)};
-  const sf rx = radius * up.x, ry = radius * up.y, rz = radius * up.z;
+  const sf rx = drop * up.x, ry = drop * up.y, rz = drop * up.z;
   const Vec3 below{float(bx - rx), float(by - ry), float(bz - rz)};
   const Vec3 front{float((lead * fwd.x + pos.x) - rx), float((sf(pos.y) + lead * fwd.y) - ry),
                    float((sf(pos.z) + lead * fwd.z) - rz)};
-  p.sweep[0] = w.Sweep(float(radius), above, below);
-  p.sweep[1] = w.Sweep(float(radius), below, front);
+  // +0x145 only moves the probes; both sweeps pass radius 0.05 (0x121d71a).
+  p.sweep[0] = w.Sweep(F(0x3d4ccccd), above, below);
+  p.sweep[1] = w.Sweep(F(0x3d4ccccd), below, front);
 }
 
 void ScaledLedgeEarly(ScaledLedgeProc& p, float dt, ScaledLedgeFrameWorld& w) {
