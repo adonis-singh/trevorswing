@@ -37,8 +37,8 @@ that is --extern gets only its C++ entry function, calling lift_<rva>.
 --probe FUNC_RVA: before every instruction of that lifted function, call extern "C" liftProbe(rva, g, x) with the
 register file (differential debugging against a single-stepped original; not for engine builds).
 --entry RVA=NAME=SIGNATURE: another entry of the same translation (its functions lifted once with the root's).
---vtables-global: an address taken with lea in .rdata whose first qword is a function entry (a vtable the code stores
-into objects) is the game's address G(rva), not a copy of the constant.
+--vtables-global: an address taken with lea in .rdata whose first qword points into .text (a vtable the code stores
+into objects; its first function may be a leaf without .pdata) is the game's address G(rva), not a copy of the constant.
 --qsort CMP_RVA: a comparator the qsort import is passed (r9). Calls through the qsort import become liftQsort (Wine's
 algorithm, runtime.h) comparing with whichever of these lifted functions r9 is (any other is fatal).
 --dispatch TABLE_RVA=COUNT: an interpreter's opcode table (jumps through it with the index fetched as a byte and no
@@ -124,8 +124,8 @@ def jump_table(im, seen, jmp, dispatch):
     """MSVC's switch 'cmp I32, N; ja D; lea T, [rip+tb]; movsxd R, dword ptr [T + I*4]; add R, T; jmp R' (the
     already decoded instructions before jmp R), optionally with 'mov reg, imm' that do not write R, stores of other
     registers to memory not addressed through R (0x1e03cef), moves between other registers (0x1c6c74a) or into them
-    from memory not addressed through R (0x1c6d5ab), inc / dec of them (0x1c6e0a6) and xmm
-    register moves (0xfb3ade) between add and jmp. dispatch: --dispatch, opcode table rva -> number of opcodes.
+    from memory not addressed through R (0x1c6d5ab), inc / dec of them (0x1c6e0a6), xor zeroing them (0x2121072) and
+    xmm register moves (0xfb3ade) between add and jmp. dispatch: --dispatch, opcode table rva -> number of opcodes.
     Returns (movsxd rva, index register, [(case, target rva)], [add, between..., jmp], [between...]): the movsxd
     becomes a switch on the index (read before the between
     instructions, which are emitted there); add, the between instructions and jmp are not emitted at their own
@@ -161,6 +161,8 @@ def jump_table(im, seen, jmp, dispatch):
                        if r and r != x86.X86_REG_RIP))
            or (add.mnemonic in ("inc", "dec") and add.operands[0].type == x86.X86_OP_REG
                and other_gpr(add, add.operands[0].reg))
+           or (add.mnemonic == "xor" and all(o.type == x86.X86_OP_REG for o in add.operands)
+               and add.operands[0].reg == add.operands[1].reg and other_gpr(add, add.operands[0].reg))
            or (add.mnemonic in ("movaps", "movups") and all(o.type == x86.X86_OP_REG for o in add.operands))):
         between.insert(0, add)
         add = before(add)
@@ -227,10 +229,20 @@ def jump_table(im, seen, jmp, dispatch):
         lea = leas[0]
         base = lea.operands[0].reg
     elif lea is None:
-        leas = [k for k in seen.values() if k.mnemonic == "lea" and k.operands[0].reg == base]
-        if len(leas) != 1:
-            raise SystemExit(f"indirect jump at 0x{a:x}: no unique lea of the table base")
+        leas = sorted((k for k in seen.values() if k.mnemonic == "lea" and k.operands[0].reg == base),
+                      key=lambda k: k.address)
+        if not leas:
+            raise SystemExit(f"indirect jump at 0x{a:x}: no lea of the table base")
         lea = leas[0]
+        if len(leas) > 1:
+            # several switches of one function hoist their bases into one register (0x2120fd4, 0x21210e5): the last
+            # lea before the jump, with no other write of the base between them
+            lea = [k for k in leas if k.address < jmp.address][-1]
+            if any(lea.address < k.address < mov.address and k.operands and k.operands[0].type == x86.X86_OP_REG
+                   and GPR.get(k.reg_name(k.operands[0].reg), (None,))[0] == GPR[k.reg_name(base)][0]
+                   and k.mnemonic not in ("cmp", "test") for k in seen.values()):
+                raise SystemExit(f"indirect jump at 0x{a:x}: the table base is written after its lea "
+                                 f"0x{lea.address - BASE:x}")
     if fetch:
         tb = lea.address + lea.size + lea.operands[1].mem.disp - BASE
         if tb not in dispatch:
@@ -380,7 +392,7 @@ class Lifter:
                 return f"reinterpret_cast<uint64_t>({self.globals[target]})"
             if self.im.section_of(target) != ".rdata":
                 return f"G({target:#x}ull)"
-            if taken and self.prog.vtables_global and is_entry(self.im, (self.im.u64(target) - BASE) % 2**64):
+            if taken and self.prog.vtables_global and self.im.section_of((self.im.u64(target) - BASE) % 2**64) == ".text":
                 return f"G({target:#x}ull)"
             # an address taken with lea is indexed (tables): copy the RDATA_WINDOW bytes from it, not the operand size
             size = min(RDATA_WINDOW, self.im.section_end(target) - target) if taken else op.size
