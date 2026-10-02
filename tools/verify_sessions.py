@@ -11,6 +11,7 @@ data/recordings/testset moves.
 Sessions are the outer loop, so each recording is read from disk once while every test runs on it. Other tests
 (oracle sweeps, the GTA set) run once with their registered command.
 
+No run starts while data/locks/quiet exists (an MSM2 take or render window; running ones finish).
 Sessions run smallest first. A per-session test runs without the lock in a systemd scope capped at LIGHT_MB,
 LIGHT_JOBS at a time. If the cap kills it, it runs again through tools/heavy.sh (one memory-heavy process on the
 machine at a time; a signal then shows as exit code 128 + signal), and on every later session too; the session
@@ -34,6 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HEAVY = Path(__file__).resolve().parent / "heavy.sh"
+QUIET = HEAVY.parent.parent / "data/locks/quiet"
 LIGHT_MB = 2048
 LIGHT_JOBS = 3
 CAPPED = ["systemd-run", "--user", "--scope", "--quiet", "--slice=swarm.slice",
@@ -74,8 +76,10 @@ def anon_kb(pid):
 
 
 def run(cmd, log, cwd, mode):
-    t = time.time()
     """One test run; None if the capped run went over the cap (then it needs heavy.sh)."""
+    while QUIET.exists():
+        time.sleep(10)
+    t = time.time()
     peak = 0
     with open(log, "w") as f:
         p = subprocess.Popen([*(CAPPED if mode == "capped" else [str(HEAVY)]), *cmd], stdout=f,
