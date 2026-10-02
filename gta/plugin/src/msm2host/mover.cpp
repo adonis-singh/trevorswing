@@ -5,6 +5,7 @@
 #include <cstring>
 #include <fstream>
 
+#include "coords.h"
 #include "wallprobe.h"
 
 namespace msm2host {
@@ -22,6 +23,80 @@ void loadHeroMover(const std::string& path, mv::MoverStandard& out) {
     }
 }
 
+namespace {
+
+// MSM2 entity id ((generation & 0x7ff) << 20) | index: GTA handle, generation 1.
+uint32_t entityId(int entity) { return entity ? (1u << 20 | (uint32_t(entity) & 0xfffff)) : 0; }
+
+}  // namespace
+
+uint32_t HostBody::put(bool any, const RayHit& h, float length) {
+    const uint32_t slot = next_;
+    next_ = (next_ + 1) % kSlots;
+    results_[slot].clear();
+    if (any)
+        results_[slot].push_back({h.dist / length, h.pos, h.normal, h.vehicle ? kVehicleHitFlags : kMapHitFlags,
+                                  entityId(h.entity)});
+    return slot;
+}
+
+uint64_t HostBody::Overlap(const Vec3& p, float radius) {
+    world->overlap(p, radius, contacts_);
+    const uint32_t slot = put(false, {}, 1.0f);
+    for (const RayHit& h : contacts_)
+        results_[slot].push_back({0.0f, h.pos, h.normal, h.vehicle ? kVehicleHitFlags : kMapHitFlags, entityId(h.entity)});
+    return results_[slot].empty() ? 0 : slot + 1;
+}
+
+uint64_t HostBody::CapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) {
+    uint32_t slot = IssueCapsuleCast(a, b, radius, move);
+    return Result(slot);
+}
+
+uint32_t HostBody::IssueCapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) {
+    RayHit h{};
+    const bool any = world->capsuleCast(a, b, radius, move, h);
+    return put(any, h, length(move));
+}
+
+uint64_t HostBody::Ray(const Vec3& from, const Vec3& to) {
+    RayHit h{};
+    const bool any = world->ray(from, to, h);
+    uint32_t slot = put(any, h, length(to - from));
+    return Result(slot);
+}
+
+uint64_t HostBody::Sweep(const Vec3& from, const Vec3& to, float radius) {
+    uint32_t slot = IssueSweep(from, to, radius);
+    return Result(slot);
+}
+
+uint32_t HostBody::IssueSweep(const Vec3& from, const Vec3& to, float radius) {
+    RayHit h{};
+    const bool any = world->sweep(from, to, radius, h);
+    return put(any, h, length(to - from));
+}
+
+uint64_t HostBody::Result(uint32_t& handle) {
+    const uint32_t slot = handle;
+    handle = 0xffff;
+    return slot < kSlots && !results_[slot].empty() ? slot + 1 : 0;
+}
+
+void HostBody::MoveClosestFirst(uint64_t r) {
+    std::vector<Hit>& hits = result(r);
+    auto best = hits.begin();
+    for (auto it = hits.begin(); it != hits.end(); ++it)
+        if (it->fraction < best->fraction) best = it;
+    std::swap(*hits.begin(), *best);
+}
+
+bool HostBody::ActorForward(Vec3* row, float* scale) {
+    *row = {actor->r[2].x, actor->r[2].y, actor->r[2].z};
+    *scale = 1.0f;
+    return true;
+}
+
 uint32_t HostMover::cast(const Vec3& from, const Vec3& to, float radius) {
     const uint32_t slot = next_;
     next_ = (next_ + 1) % kSlots;
@@ -31,8 +106,7 @@ uint32_t HostMover::cast(const Vec3& from, const Vec3& to, float radius) {
     out.pos = h.pos;
     out.normal = h.normal;
     out.flags = h.vehicle ? kVehicleHitFlags : kMapHitFlags;
-    // MSM2 entity id ((generation & 0x7ff) << 20) | index: GTA handle, generation 1.
-    out.entity = h.entity ? (1u << 20 | (uint32_t(h.entity) & 0xfffff)) : 0;
+    out.entity = entityId(h.entity);
     return slot;
 }
 
@@ -78,21 +152,22 @@ void HostMover::SetActorRotation(const msm2::Mat3& r) {
     for (int i = 0; i < 3; ++i) actor.r[i] = {r.r[i].x, r.r[i].y, r.r[i].z, actor.r[i].w};
 }
 
-void HostMover::moveBox(const Vec3& to) {
-    mv::MoverStandard& m = *mover;
-    const Vec3 d = {to.x - m.position.x, to.y - m.position.y, to.z - m.position.z};
-    m.bodyLow = {m.bodyLow.x + d.x, m.bodyLow.y + d.y, m.bodyLow.z + d.z};
-    m.bodyHigh = {m.bodyHigh.x + d.x, m.bodyHigh.y + d.y, m.bodyHigh.z + d.z};
-}
-
 void HostMover::place(const Vec3& pos) {
     mv::MoverStandard& m = *mover;
-    moveBox(pos);
     m.position = m.queued = m.target = m.smoothTarget = pos;
+    body.world = world;
+    body.mover = mover;
+    body.actor = &actor;
+    body.proc = {};
+    body.proc.offset = m.capsule.offset;
+    body.proc.worldOffset = m.capsule.worldOffset;
+    mv::BodyTargetEnds(body.proc, body);
+    mv::BodySave(body.proc, body);
 }
 
 void HostMover::step(float dt) {
     queue(dt);
+    collide();
     job();
 }
 
@@ -100,21 +175,21 @@ void HostMover::queue(float dt) {
     mv::MoverStandard& m = *mover;
     dt_ = dt;
     ++frame_;
-    m.target = ActorPosition();
-    m.queued = {m.target.x - m.groundOffset.x - m.groundLift.x, m.target.y - m.groundOffset.y - m.groundLift.y,
-                m.target.z - m.groundOffset.z - m.groundLift.z};
+    const Vec3 a = ActorPosition();
+    m.queued = {a.x - m.groundOffset.x - m.groundLift.x, a.y - m.groundOffset.y - m.groundLift.y,
+                a.z - m.groundOffset.z - m.groundLift.z};
     m.active = 1;
     mv::Submit(m, *this);
-    const Vec3 q = m.queued;
     mv::RiderMotion(m, *this);
-    // MSM2's body step 0x35235b0 moves the hero to the queued position; the host's target is the actor's, so the
-    // rider's displacement vf27 queued reaches it here.
-    m.target = {m.target.x + (m.queued.x - q.x), m.target.y + (m.queued.y - q.y), m.target.z + (m.queued.z - q.z)};
+}
+
+void HostMover::collide() {
+    mv::BodyBegin(body.proc, true, body);
+    mv::BodyCollect(body.proc, dt_, body);
 }
 
 void HostMover::job() {
     mv::MoverStandard& m = *mover;
-    moveBox(m.target);
     mv::GroundAim(proc, *this);
     mv::GroundCollect(proc, *this);
     m.flags &= ~0x80u;

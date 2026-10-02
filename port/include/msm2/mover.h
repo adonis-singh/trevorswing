@@ -493,6 +493,11 @@ bool BodySlide(BodyProc& b, float dt, BodyWorld& w);
 // vf13 0x3524970(proc, dt): with a move pending, slide steps while vf11 says so (counted in +0x90); the target and
 // the contact point move by the ground offset unless +0x154 bit 8 (0x3522fa0); the capsule is saved in the history.
 void BodyCollect(BodyProc& b, float dt, BodyWorld& w);
+// vf13's last step: the capsule (up, the body's offset, both ends, radius, worldOffset) saved in the history, frozen
+// cleared.
+void BodySave(const BodyProc& b, BodyWorld& w);
+// 0x3526510: the capsule ends at the mover's target into mover +0x190 / +0x19c (both the low end with +0x154 bit 9).
+void BodyTargetEnds(const BodyProc& b, BodyWorld& w);
 
 // The crawl's vf10 0x1530b40: with +0x170 bit 0, +0x154 & 3 == 0 and a queued move over 0.001 on an axis, the queued
 // position is pulled back from each valid corner record (0x15317d0) on the far side (not sameSide) whose angle is

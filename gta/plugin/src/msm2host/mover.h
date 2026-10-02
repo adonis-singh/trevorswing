@@ -1,9 +1,11 @@
-// The hero's MoverStandard and its ground processor (port/mover) on the GTA host: msm2::mover::MoverWorld over
-// World::ray and World::sweep, and one mover frame in MSM2's order (docs/re/mover.md "Frame"). Everything is MSM2
+// The hero's MoverStandard, its body processor and its ground processor (port/mover) on the GTA host:
+// msm2::mover::BodyWorld and MoverWorld over World's queries, and one mover frame in MSM2's order (docs/re/mover.md "Frame"). Everything is MSM2
 // space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
+#include <cstdlib>
 #include <string>
+#include <vector>
 
 #include "msm2/mover.h"
 #include "surface.h"
@@ -13,6 +15,77 @@ namespace msm2host {
 
 // The hero's whole MoverStandard from tools/movertuning.py ("TSMV0001" + 0x780 bytes).
 void loadHeroMover(const std::string& path, msm2::mover::MoverStandard& out);
+
+// The hero's MoveProcessorBodyStandard (port/mover/body.cpp) over World::capsuleCast, overlap, ray and sweep. Casts are
+// answered at issue time (nearest contact only), overlaps with every contact. A handle is a slot; a result is slot + 1.
+class HostBody final : public msm2::mover::BodyWorld {
+public:
+    World* world = nullptr;
+    msm2::mover::MoverStandard* mover = nullptr;
+    const Mat4* actor = nullptr;
+    msm2::mover::BodyProc proc{};
+    msm2::mover::BodyHistory history{};
+
+    Mat4 ActorXform() override { return *actor; }
+    msm2::mover::MoverStandard* Mover() override { return mover; }
+    msm2::mover::BodyHistory* History() override { return &history; }
+    bool MoverIsStandard() override { return true; }
+    // The request filters pick MSM2 collision layers; World's queries have GtaWorld's one probe.
+    void BodyRequest(uint32_t, uint32_t) override {}
+    void BodyRequestEnd() override {}
+    // The wall crawl's body (BodyCrawl) is not hosted.
+    void CrawlMask() override { std::abort(); }
+    void CrawlRequest(uint32_t) override { std::abort(); }
+    uint64_t CrawlCast(const Vec3&, const Vec3&, float, const Vec3&) override { std::abort(); }
+    uint32_t IssueCrawlCast(const Vec3&, const Vec3&, float, const Vec3&) override { std::abort(); }
+    bool ActorQuery() override { std::abort(); }
+    const msm2::wallcorner::Record& CornerRecord(int) override { std::abort(); }
+    float CornerMaxAngle() override { std::abort(); }
+    float FrameDt() override { std::abort(); }
+    uint64_t Overlap(const Vec3& p, float radius) override;
+    uint64_t CapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) override;
+    int HitCount(uint64_t r) override { return r ? int(result(r).size()) : 0; }
+    float HitFraction(uint64_t r, int i) override { return result(r)[i].fraction; }
+    Vec3 HitPos(uint64_t r, int i) override { return result(r)[i].pos; }
+    Vec3 HitNormal(uint64_t r, int i) override { return result(r)[i].normal; }
+    uint32_t HitFlags(uint64_t r, int i) override { return result(r)[i].flags; }
+    uint32_t HitValue(uint64_t, int) override { return 0; }
+    int32_t Hit38(uint64_t, int) override { return 0; }
+    int32_t HitMaterial(uint64_t, int) override { return 0; }
+    uint32_t HitEntity(uint64_t r, int i) override { return result(r)[i].entity; }
+    void MoveClosestFirst(uint64_t r) override;
+    // GTA's own physics pushes the entity: the plugin sets the ped to the host's position with its velocity.
+    void PushEntity(uint64_t, int) override {}
+    // The hero entity's scale is 1.
+    bool ActorForward(Vec3* row, float* scale) override;
+    bool Paused() override { return false; }
+    uint64_t Ray(const Vec3& from, const Vec3& to) override;
+    uint64_t Sweep(const Vec3& from, const Vec3& to, float radius) override;
+    uint32_t IssueCapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) override;
+    uint32_t IssueSweep(const Vec3& from, const Vec3& to, float radius) override;
+    bool Ready(uint32_t handle) override { return handle < kSlots; }
+    bool Valid(uint32_t handle) override { return handle < kSlots; }
+    uint64_t Result(uint32_t& handle) override;
+    uint64_t AsyncResult(uint32_t& handle) override { return Result(handle); }
+    // The +0x770 CVCResolver pushes MSM2 characters apart; GTA has none.
+    bool Resolver() override { return false; }
+    bool Resolve(const Vec3&, const Vec3&, const Vec3&, const Vec3&, bool) override { std::abort(); }
+
+private:
+    static constexpr uint32_t kSlots = 64;  // a frame uses at most 4 * rounds + 2 (22 for the hero)
+    struct Hit {
+        float fraction;
+        Vec3 pos, normal;
+        uint32_t flags, entity;
+    };
+    std::vector<Hit>& result(uint64_t r) { return results_[r - 1]; }
+    // A new result slot holding `hit` when `any`.
+    uint32_t put(bool any, const RayHit& hit, float length);
+
+    std::vector<Hit> results_[kSlots];
+    std::vector<RayHit> contacts_;
+    uint32_t next_ = 0;
+};
 
 // The hero's mover and ground processor. Probes are evaluated at issue time (nearest hit only). A handle is a
 // slot; a result is slot + 1.
@@ -26,22 +99,26 @@ public:
     // axis by vf24.
     Mat4 actor{};
 
-    // One frame for the hero moving from the mover position to the actor position over dt: the move is queued
-    // (target = actor position, probes issued from it by vf13), MoveSubmit vf25 0x350fb60 (MoveSubmit 0x3515f60 ->
-    // vf20 runs it after the states and before the mover job, dev/vf25-order-1: the rider step on last frame's
-    // ground, up = refUp, move = queued - position, the standing move bent onto the ground), then the mover job:
-    // collect, ground state, placement (the actor's new position), orientation (vf24: the reference up and the
-    // actor's up axis), move end, publish, snapshot. The recorded ground point lies under the frame's own target (868 of 868 grounded falls_landings
-    // frames), so the probes are read in the frame they are issued in.
+    HostBody body;
+    // One frame for the hero moving from the mover position toward the actor position over dt, in MoveSubmit
+    // 0x3515f60's order (after the states, before the mover job; dev/vf25-order-1): the move is queued, MoveSubmit
+    // vf25 0x350fb60 (the rider step on last frame's ground, up = refUp, move = queued - position, the standing move
+    // bent onto the ground) and the rider motion vf27; the body processor's vf10 (async) and vf13 carry the capsule
+    // from the position to the queued position through the world, sliding along what it meets (the mover's target);
+    // the ground processor's vf13 issues its probes from the target; then the mover job: collect, ground state,
+    // placement (the actor's new position), orientation (vf24: the reference up and the actor's up axis), move end,
+    // publish, snapshot. The recorded ground point lies under the frame's own target (868 of 868 grounded
+    // falls_landings frames), so the probes are read in the frame they are issued in.
     // The mover ends at the placed actor position. The states' motion holds all of the move, so the queued
     // position +0x11c (MSM2 adds the states' moves, vf22's gravity and vf27's rider motion to it) is the actor
-    // position less the ground offset and lift.
-    void step(float dt);  // queue(), then job()
+    // position less the ground offset and lift before vf25.
+    void step(float dt);  // queue(), collide(), job()
     void queue(float dt);
+    void collide();
     void job();
     // Puts the mover at `pos` as the teleport 0x35130e0 does (position, queued position, target and eased target),
-    // with its box (+0x190..+0x1a4, the actor's bounds: position + (0, 0.86, 0) .. (0, 1.3, 0) in falls_landings)
-    // moved along.
+    // with the capsule's ends there (+0x190..+0x1a4, 0x3526510) and saved in the body's history as a collected frame
+    // would leave them, so the next frame's body processor sees no change of shape.
     void place(const Vec3& pos);
 
     Mat4 ActorXform() override { return actor; }
@@ -100,7 +177,6 @@ private:
         bool any;
     };
     Hit& hit(uint64_t r) { return hits_[r - 1]; }
-    void moveBox(const Vec3& to);  // the box from the mover position to `to`
     uint32_t cast(const Vec3& from, const Vec3& to, float radius);
 
     Hit hits_[kSlots] = {};

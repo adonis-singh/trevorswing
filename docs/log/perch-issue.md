@@ -536,3 +536,19 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   three NaN operand orders and one equivalent (a NaN distance makes the pull's cap 0 either way).
 - Found: .data 0xa0199a0 (the crawl's default forward) and 0x99c187c (0.75) are only read; my ripscan.py had been
   decoding real references from the wrong start byte (now tries the longest prefix first).
+
+## 10-02 08:00 body processor hosted on HostMover (waits for GtaWorld)
+
+- tse::CollisionWorld::capsule (GJK ray cast, double) and ::overlap; World::capsuleCast / overlap; EngineWorld over
+  them (22b8e61e, fe24c66e, merged). collision_query: 1,500 and 8,000 places, 0 failures.
+- HostBody (gta/plugin/src/msm2host/mover.h) is the BodyWorld over World: sweeps and casts resolve at issue time,
+  results by handle; HostMover::step is queue (vf25, vf27), collide (BodyBegin, BodyCollect), job (ground, placement).
+  place() seeds the history with 0x3526510's ends and BodySave. moveBox is gone.
+- First run moved rt140 by up to 1.3 m from frame 142: the queued position sat 0.45 m below the actor. vf22 added
+  gravity because the hero swung with +0x77c 0x8000 (MSM2's recordings have 0x20 on every air frame). Cause 1:
+  RequestSwing ran SwingProcOnEnter (|= 0xa0) before the fall's OnExit (&= 0xefffff5f). Cause 2: jump states never
+  ran HeroStateJumpBase's processor OnEnter/vf13 mover writes (high_swings split at 286, 4.9 m). Patch for
+  swing-host: data/scratch/perch-issue/swing_after_fall_exit.patch. With it, tse_game with the body step is
+  identical to head on peter_fall_rt140, corners_turns, high_swings and swing_launch (data/scratch/perch-issue/body_paths.py).
+- Still not MSM2: the wall run's queued position gets vf22 gravity (no recording dumps the mover in a wall run; the
+  path does not depend on it today), and the jump processor's batch A writes (clear 0x80, set bit 28 when falling).

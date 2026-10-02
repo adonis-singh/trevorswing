@@ -609,6 +609,19 @@ bool Slide(B& b, float dt, BodyWorld& w) {
   return true;
 }
 
+// vf13's capsule save into the history.
+void Save(const BodyProc& b, BodyWorld& w) {
+  const MoverStandard& m = *w.Mover();
+  BodyHistory& h = *w.History();
+  h.up = m.up;
+  h.offset = b.offset;
+  h.high = EndHigh(w, m);
+  h.low = EndLow(w, m);
+  h.radius = m.capsule.radius;
+  h.worldOffset = b.worldOffset;
+  h.frozen = 0;
+}
+
 // vf13 0x3524970.
 template <class B>
 void Collect(B& b, float dt, BodyWorld& w) {
@@ -624,14 +637,7 @@ void Collect(B& b, float dt, BodyWorld& w) {
     if (m.f1a8) m.contact160 = V3(sf(g.x) + m.contact160.x, sf(g.y) + m.contact160.y, sf(m.contact160.z) + g.z);
   }
   if ((m.flags & 3) == 0 && m.constraint) std::abort();  // platform 0x3509670 vf10; the hero has none
-  BodyHistory& h = *w.History();
-  h.up = m.up;
-  h.offset = b.offset;
-  h.high = EndHigh(w, m);
-  h.low = EndLow(w, m);
-  h.radius = m.capsule.radius;
-  h.worldOffset = b.worldOffset;
-  h.frozen = 0;
+  Save(b, w);
   b.steps = 0;
   b.pending = 0;
   b.castResult = 0;
@@ -735,6 +741,8 @@ void BodyBegin(BodyProc& b, bool async, BodyWorld& w) { Begin(b, async, w); }
 void BodyIssue(BodyProc& b, bool async, BodyWorld& w) { Issue(b, async, w); }
 bool BodySlide(BodyProc& b, float dt, BodyWorld& w) { return Slide(b, dt, w); }
 void BodyCollect(BodyProc& b, float dt, BodyWorld& w) { Collect(b, dt, w); }
+void BodySave(const BodyProc& b, BodyWorld& w) { Save(b, w); }
+void BodyTargetEnds(const BodyProc& b, BodyWorld& w) { TargetEnds(b, w, *w.Mover()); }
 
 void BodyBegin(BodyCrawl& b, bool async, BodyWorld& w) {
   CornerPull(b, w);

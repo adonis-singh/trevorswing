@@ -1,7 +1,8 @@
 // The host's mover frame (gta/plugin/src/msm2host/mover.cpp) against MSM2's on the recorded landing predictor calls
 // 0x1455380 (landing.spec post dump 'mover': the hero's MoverStandard after the frame's mover job). For each pair of
-// consecutive frames k-1, k the host starts from frame k-1's mover, takes frame k's target as the actor position and
-// frame k's queued move, move time, up axis +0x104, probe offset +0x8c (the states set both, e.g. leaving a wall in
+// consecutive frames k-1, k the host starts from frame k-1's mover, takes frame k's target as the actor position and,
+// after the queue, as the mover's target in place of the body processor's (body_oracle checks that), and frame k's
+// queued move, move time, up axis +0x104, probe offset +0x8c (the states set both, e.g. leaving a wall in
 // zip_wall) and ground offset +0x128, also after the queue with the lift +0x134 (vf27 writes both from the +0x740
 // rider, which the dump does not hold; MSM2 rides in falls_landings), plus +0x77c bit 28
 // when frame k has it (Jump/Fall batch A 0x12df410 sets it after its landing predictor call, which is the dump, so it
@@ -11,8 +12,8 @@
 // ground normal and a side ray with its side normal when that is set. Mode,
 // contact time, heights, the ground record's geometry, the eased target, the placed actor position (frame record and
 // end position) must equal frame k's.
-// MSM2's queued position +0x11c carries its own gravity (vf22) and rider motion (vf27), which the host's states carry
-// instead (HostMover::queue); the job here starts from frame k-1's. Pairs whose frame start is not frame k-1's mover
+// MSM2's queued position +0x11c carries vf22's gravity and vf27's rider motion, which the dump does not separate;
+// the job here starts from frame k-1's. Pairs whose frame start is not frame k-1's mover
 // position (the states moved it after the dump) are skipped, and so are pairs whose target delta +0x3b8 differs (the
 // queued position moved after frame k-1's dump).
 //
@@ -103,6 +104,7 @@ int main(int argc, char** argv) {
             m.groundOffset = want.groundOffset;
             m.groundLift = want.groundLift;
             m.queued = prev.queued;
+            m.target = want.target;
             host.job();
             if (!same(m.targetDelta, want.targetDelta)) {
                 ++queued;
