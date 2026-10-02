@@ -15,6 +15,7 @@
                            boot CONFIG's save (a harness/testset/*.json session), load specs, record
                            data/recordings/SESSION while its pad plays, stop, write session.json (with per-hook
                            call counts); --video also captures video.mp4 and its frame map (harness/video.py)
+                           and the game's audio.wav (harness/game_audio.py)
   msm2.py stop             kill the gamescope started under our lock (PID in data/locks/<instance>/gamescope)
                            and wineserver -k the instance's prefix (keeps the lock)
   msm2.py lock OWNER       take data/locks/<instance> (removes it first if stale: owner file > 45 min old, no game)
@@ -519,7 +520,8 @@ def record(session, save, pad, pad_ms, specs=(), stall=None, hero=None, video=Fa
     """Boot from a save, load specs, record while a pad script plays by game time (timed_script), stop the game,
     write session.json.
     stall: "<period>:<ms>,<ms>,..." frame hitches during the recording (see ctl `stall`).
-    video: capture the screen to video.mp4 with a frame map (harness/video.py).
+    video: capture the screen to video.mp4 with a frame map (harness/video.py) and the game's audio stream to
+    audio.wav (harness/game_audio.py).
     Fails with the hook log's FATAL line if the game exits (e.g. a hook that cannot be installed). On any
     failure, SIGTERM or SIGHUP the game is stopped (the lock stays held), so an abandoned lock goes stale."""
     import signal
@@ -539,6 +541,7 @@ def record(session, save, pad, pad_ms, specs=(), stall=None, hero=None, video=Fa
 def _record(session, save, pad, pad_ms, specs, stall, hero, video, shot_every):
     import signal
     sys.path.insert(0, str(REPO / "harness"))
+    import game_audio
     import video as V
     from ctl import Ctl, winpath
     require_lock()
@@ -553,23 +556,27 @@ def _record(session, save, pad, pad_ms, specs, stall, hero, video, shot_every):
     c = Ctl()
     installed = int(c.cmd(f"load {winpath(spec)}").split()[1])
     assert installed == n_hooks, f"{installed} of {n_hooks} hooks installed"
-    cap = None
+    cap = aud = None
     if video:
         cap = subprocess.Popen([sys.executable, str(REPO / "harness/capture.py"), str(gamescope_pid()),
                                 str(out / "video.mkv"), str(out / "video_frames.csv")],
                                stdout=subprocess.PIPE, text=True)
         assert cap.stdout.readline().strip() == "capturing", "video capture did not start"
         syncs = [V.clock_sync(c)]
+        aud = game_audio.Recorder(out / "audio.wav", PREFIX).start()
     try:
-        return _record_run(c, out, session, save, pad, pad_ms, specs, stall, hero, cap, syncs if cap else None,
-                           shot_every, boot_s)
+        return _record_run(c, out, session, save, pad, pad_ms, specs, stall, hero, cap, aud,
+                           syncs if cap else None, shot_every, boot_s)
     finally:
         if cap and cap.poll() is None:
             cap.send_signal(signal.SIGINT)
             cap.wait(60)
+        if aud and aud.proc.poll() is None:
+            aud.proc.terminate()
+            aud.proc.wait(10)
 
 
-def _record_run(c, out, session, save, pad, pad_ms, specs, stall, hero, cap, syncs, shot_every, boot_s):
+def _record_run(c, out, session, save, pad, pad_ms, specs, stall, hero, cap, aud, syncs, shot_every, boot_s):
     import json
     import signal
     import recording
@@ -605,6 +612,7 @@ def _record_run(c, out, session, save, pad, pad_ms, specs, stall, hero, cap, syn
         cap.send_signal(signal.SIGINT)
         cap_out = cap.communicate(timeout=60)[0]
         assert cap.returncode == 0, f"video capture failed: {cap_out}"
+        aud.stop()
     stop()
     with open(out / "rec.bin", "rb") as f:
         head = f.read(32)
