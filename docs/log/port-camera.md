@@ -425,3 +425,24 @@ cm = [cache+0x108]. Hosted, with the HostCamera call:
   same states and hero positions; in the crawl the eye sits 2.85-3.0 m from the hero (head 2.5); MSM2
   corners_turns 4231-4260 crawl from a wall run: 3.0 m. Entry frame eye step 0.36 m (head 0.18). Sheet
   data/scratch/camera-port/crawl_cam_sheet.jpg. wallcrawl_host 46/0 (now with a hero camera), wallrun_host pass.
+
+## 10-02 Wall crawl Corner camera callback 0x13e0010 -> 0x13e0020
+
+- Port `port/wallcrawl/corner_camera.cpp` (msm2/wallcrawl_corner_camera.h). First call (driver +0x204 bit 1
+  clear): up0 = row 1 of the follow mover's basis (0x13dc6a0 -> 0x3346a40, mover +0x21c), up = (0,1,0) unless a
+  camera-up volume (0x13dfdd0, [cache+0x2f8]) at the target pose replaces it; inside: cm +0xcc = 0.05, mode (3, 2);
+  bit 3 when up0.up < 0.99; +0x1e8 = row 2 of the current camera matrix (cm vf 0x78 0x1058fd0 = 3x3 of vf16
+  0x1059030), so perch-issue's `camUp` is the first-call camera forward; bit 4 = 0x144eba0(target row 1, up);
+  +0x1f4 = the target row 2 or -row 1 flattened onto up (bit 6 for row 2); roof: 0xf7df50(ctrl, 1, 1).
+- Every call: bit 2 |= camera stick (cm vf 0xb0 0x1059910 = 0x348a6b0 on 0x5404c1eb / 0x2303f17d) >= 0.04, sticky;
+  both directions carried by the mover's rider (0x3533ae0); t = time / min(len, end +0x28c), eased 4t^3 / mirror;
+  inside: point A (0x1061090 flags 0) moves from the start to the target position, the part along the start up by
+  t^2; pivot up (0xf7de20) = SlerpDir(start row 1, target row 1); recenter request (0x1060da0 -> mover +0x24c) =
+  SlerpDir(+0x1e8, +0x1f4) when bit 3, or not bit 4, or (no stick and the hero camera not current).
+- NaN: five projection sites order their products, sums and k*u differently; the oracle compares bytes, so the
+  port spells each through `sf` (`Flat` flags) and two compares use !(x >= c) (vcomiss + jb / cmovb).
+- Oracle `wallcrawl_corner_camera_oracle` (0x13e0010 from the exe, callees stubbed, vf 0x78 / 0xb0 fake vtable):
+  1,000,000 cases (2,000,046 calls, 800,030 first calls, 1,000,533 CameraAt, 1,505,396 Recenter), 18,292,558
+  checks, 0 mismatches; ctest runs 200,000.
+- Host (`wallcrawl.cpp` CornerCameraW): current camera true, up0 from HostCamera's mover basis, no camera-up
+  volumes in GTA, stick = HostTmInput::cameraStick (shared with TmEnv), rider through HostSurfaces::dir.
