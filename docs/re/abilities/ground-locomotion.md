@@ -129,7 +129,8 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   (refresh while the clock is before `+0x350`, +0x1b4 bit 7 = not sprinting): same oracle.
 - Run processor 0xb248790 (vtable 0x544a238, 0x188 bytes, RunProc) message handler vf15 0x12ff8e0 (RunProcMessage)
   with the facing rates vf22 0x13002b0, look variables vf28 0x1301570, foot effect vf24 0x1300e70, sprint sounds
-  0x685bab4e / 0xe5c69711 and the idle anim vf21 0x1300280: state_run_proc_oracle. The Action fills the processor,
+  0x685bab4e / 0xe5c69711 and the idle anim vf21 0x1300280: state_run_proc_oracle (the exe's vf15 with its real
+  vf23 and everything below it; one env, RunProcEnv : RunProcGraphEnv). The Action fills the processor,
   moves the mover (MoverStandard_Move, turn = snap) and, unless beda8e97 / 5263ab89 say otherwise, runs vf23.
 - Processor vf23 0x1300360 (RunProcGraphVars): graph 0x6341694 from +0x168, 0xe2e03384 to the Action's gait at most
   every 0.15 s (layer phase kept when the clip did not change), speed +0x138 = Action 5becae87 or the mover's last
@@ -138,7 +139,7 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   9..11 -> 1), the clip variant +0x170 by weight (Xorshift128 >> 8 x 2^-24; repeat only when the entry allows),
   the clip request (vf31) with pins on it and the linked graph, rate clamp(speed / max(root speed, 0.1) x actor
   scale, +0x144, 1.5) through vf25, Move_Twist 0xfe11281c / Twist 0x31b78a49 for clip 0 and gait 0x588b006a:
-  state_run_graph_vars_oracle 1M/0, 91/91 non-equivalent mutants.
+  state_run_proc_oracle (vf23 on its own and inside vf15) 1M/0, 91/91 non-equivalent mutants.
 - Lean vf20 0x12ffdb0 and stop rate vf25 0x1300fb0, called by vf23 (same oracle, the exe's own vf20 / vf25 inside
   vf23; 37/37 and 12/12 mutants). Lean: on a ride (actor component 0xc2356e0) +0x148 eases to bank x -2/pi while the
   ride moves along its direction (> 0.8), at 2 dt unless already on the bank's side. Else +0x130 springs (steer config
@@ -159,6 +160,5 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
 
 ## Next
 
-ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. Processor: one env for vf15 and
-vf23, then init / OnEnter / OnExit (vf10 0x12ff520 / vf11 0x12ff7a0 / vf13 0x12ff6f0); then Idle; difftest on the
+ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. Processor: init / OnEnter / OnExit (vf10 0x12ff520 / vf11 0x12ff7a0 / vf13 0x12ff6f0); then Idle; difftest on the
 test set.

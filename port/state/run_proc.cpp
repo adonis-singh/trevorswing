@@ -46,7 +46,7 @@ static void FootFx(RunProc& p, RunProcEnv& env) {
   }
 }
 
-void RunProcMessage(RunProc& p, mover::MoverStandard& m, RunProcEnv& env) {
+void RunProcMessage(RunProc& p, mover::MoverStandard& m, double clock, RunProcEnv& env) {
   if (env.MessageField(0xcb86ef8f, &p.motion, 12)) {
     Vec3 facing = m.facing;
     env.MessageField(0xb37847ee, &facing, 12);
@@ -71,7 +71,7 @@ void RunProcMessage(RunProc& p, mover::MoverStandard& m, RunProcEnv& env) {
     if (!noGraph) {
       uint8_t force = 0;
       env.MessageField(0x5263ab89, &force, 1);
-      env.GraphVars(force != 0);
+      RunProcGraphVars(p, force != 0, m, clock, env);
     }
     env.MessageField(0x31b78a49, &p.twist, 4);
   }

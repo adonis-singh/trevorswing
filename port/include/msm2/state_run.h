@@ -544,33 +544,6 @@ static_assert(offsetof(RunProc, clip) == 0x100 && offsetof(RunProc, motion) == 0
               sizeof(RunProc) == 0x188);
 
 // Callees of the processor; [cache] is its +0xf0.
-struct RunProcEnv {
-  // 0x3093b20 + 0x35051c0 on the message being handled: false without the member or when the read fails.
-  virtual bool MessageField(uint32_t key, void* dst, uint32_t size) = 0;
-  virtual void MoverMove(const Vec3& disp, const Vec3& facing, bool turn) = 0;  // MoverStandard_Move 0x35145b0(.., 1)
-  virtual bool LocalActor() = 0;                     // 0x28a5b60([proc+0x10])
-  // [cache+0x80] steering config: 0x107ccc0 sprint, 0x107cfe0 walk, else 0x107c820.
-  virtual const RunSteerCfg& SteerCfg(int32_t gait) = 0;
-  virtual void GraphVars(bool force) = 0;            // vf23 0x1300360
-  virtual void GraphFloat(uint32_t var, float v) = 0;  // 0x28cebc0([cache+0x50], var, v)
-  // 0x1459690([proc+0x10], yaw, pitch, yawMax, pitchMax, &yawOut, &pitchOut), both outputs 0 before.
-  virtual void HeadLook(float yaw, float pitch, float yawMax, float pitchMax, float* yawOut, float* pitchOut) = 0;
-  virtual bool HasFootFx() = 0;                      // [cache+0x318] non-null
-  virtual void FootFxParam(uint32_t param, uint32_t value) = 0;  // 0x325e780(fx, param, 1, 0, 0, 0.45, 0.45, value)
-  virtual void FootFxParamOff(uint32_t param) = 0;   // 0x325e720(fx, param, 0)
-  virtual void FootFxBegin() = 0;                    // fx +0x78 = 0.5, 0x32607e0(fx, 6)
-  virtual void FootFxEnd() = 0;                      // 0x32607f0(fx)
-  virtual bool FootFxKeep() = 0;                     // global byte 0xb1f1a20: the start skips 0x32607f0
-  // 0x2a3eea0(0xbb51c20, event, actor id 0x29ba730(proc), 0, 0, 0, 0, 0, 1, a, b, 0, 0)
-  virtual void Sound(uint32_t event, float a, float b) = 0;
-};
-
-// Processor vf15 0x12ff8e0: a driver message. The Action (with Motion) sets the processor's copies, the mover's
-// facing rates (vf22 0x13002b0), moves the mover and updates the graph (vf23); every message then sets the look
-// graph variables (vf28 0x1301570), the foot effect (vf24 0x1300e70) and the sprint sounds. m: [cache+0xf8].
-void RunProcMessage(RunProc& p, mover::MoverStandard& m, RunProcEnv& env);
-// Processor vf21 0x1300280: the idle anim, +0x108 or by the avoid list's +0x174 bit 1.
-uint32_t RunProcIdleAnim(const RunProc& p, uint32_t avoidFlags);
 
 // One clip variant of shared hero config +0xd98 (vf32 0x1301c40), 16 bytes (0x1eff7d0).
 struct RunVariant {
@@ -625,7 +598,8 @@ struct RunProcGraphEnv {
   // Actor component 0xbae4b00's entity (0x28a8970(comp+0x50)), its component 0xba9e3a0: a second graph, or null.
   virtual void* LinkedGraph() = 0;
   virtual void* Instance(void* graph, uint32_t cls) = 0;  // 0x28cc1a0(graph, cls); graph null = [cache+0x50]
-  virtual void* Request(uint32_t clip, float blend) = 0;  // vf31 0x1301bf0(proc, clip, 0, blend, 0)
+  // vf31 0x1301bf0(proc, clip, 0, blend, 0): 0x28b6720(0xba9da60, AnimGraph_Request 0x28c7080(graph, clip, 0, blend, 0)).
+  virtual void* Request(uint32_t clip, float blend) = 0;
   virtual void PinTag(void* inst, uint32_t hash) = 0;    // 0x28daca0(inst, hash, 1)
   virtual void PinValue(void* inst, uint32_t hash) = 0;  // 0x28db0d0(inst, hash, 1)
   virtual bool Looping(void* inst) = 0;              // inst +0x4 bit 2
@@ -642,6 +616,31 @@ struct RunProcGraphEnv {
 // Action, the clip variant (+0x170) picked by weight, the clip request when it changed and the playback rate.
 // clock: global double 0xc10e6e0.
 void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, double clock, RunProcGraphEnv& env);
+
+struct RunProcEnv : RunProcGraphEnv {
+  // 0x3093b20 + 0x35051c0 on the message being handled: false without the member or when the read fails.
+  virtual bool MessageField(uint32_t key, void* dst, uint32_t size) = 0;
+  virtual void MoverMove(const Vec3& disp, const Vec3& facing, bool turn) = 0;  // MoverStandard_Move 0x35145b0(.., 1)
+  virtual bool LocalActor() = 0;                     // 0x28a5b60([proc+0x10])
+  // 0x1459690([proc+0x10], yaw, pitch, yawMax, pitchMax, &yawOut, &pitchOut), both outputs 0 before.
+  virtual void HeadLook(float yaw, float pitch, float yawMax, float pitchMax, float* yawOut, float* pitchOut) = 0;
+  virtual bool HasFootFx() = 0;                      // [cache+0x318] non-null
+  virtual void FootFxParam(uint32_t param, uint32_t value) = 0;  // 0x325e780(fx, param, 1, 0, 0, 0.45, 0.45, value)
+  virtual void FootFxParamOff(uint32_t param) = 0;   // 0x325e720(fx, param, 0)
+  virtual void FootFxBegin() = 0;                    // fx +0x78 = 0.5, 0x32607e0(fx, 6)
+  virtual void FootFxEnd() = 0;                      // 0x32607f0(fx)
+  virtual bool FootFxKeep() = 0;                     // global byte 0xb1f1a20: the start skips 0x32607f0
+  // 0x2a3eea0(0xbb51c20, event, actor id 0x29ba730(proc), 0, 0, 0, 0, 0, 1, a, b, 0, 0)
+  virtual void Sound(uint32_t event, float a, float b) = 0;
+};
+
+// Processor vf15 0x12ff8e0: a driver message. The Action (with Motion) sets the processor's copies, the mover's
+// facing rates (vf22 0x13002b0), moves the mover and updates the graph (vf23); every message then sets the look
+// graph variables (vf28 0x1301570), the foot effect (vf24 0x1300e70) and the sprint sounds. m: [cache+0xf8],
+// clock: global double 0xc10e6e0.
+void RunProcMessage(RunProc& p, mover::MoverStandard& m, double clock, RunProcEnv& env);
+// Processor vf21 0x1300280: the idle anim, +0x108 or by the avoid list's +0x174 bit 1.
+uint32_t RunProcIdleAnim(const RunProc& p, uint32_t avoidFlags);
 
 // RunLocal phase A 0x1308910(driver, dt): one Run frame up to the Action message, the momentum and the timers.
 void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn& in, RunFrameEnv& env);
