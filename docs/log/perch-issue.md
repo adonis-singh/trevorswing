@@ -445,3 +445,20 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - Mutations 15/16 (data/scratch/perch-issue/mut_orient.py); survivor: z*z + x*x order in the flatten (NaN only).
 - mover_host: 23,313 pairs, 1,002,459 checks, 0 mismatches (peter_fall_rt170 is gone from disk). tmux sessions from
   the agent shell do not start; long runs go in parallel foreground parts under timeout.
+
+## 10-02 04:30 move submit vf25 0x350fb60 hosted, gravity vf22 0x350f230
+
+- Port: `Submit`, `Gravity` (vf22), `Normalize` (0x38a3d0) in port/mover/standard.cpp. vf21 is Dt (0x29ba820).
+  Hero +0x61c -10, +0x620 -60. Off the ground (0 >= +0x6dc) the speed integrates; on the ground it is 0.
+- Oracle: g_mvtbl[21] = o_dt, 0x30 clear in 25 % of submits, +0x61c/+0x620/+0x718/+0x6dc/+0x716/+0x154&3/bit 21
+  varied. 2x1M: 0 mismatches. Mutations 8/8 (half-step mean, -5, the 0xc0 gate, >= vs >, bit 21, +0x154&3, vyMin,
+  normalise guard).
+- Host: tse_game aborted in Submit: flags2 0. The air tuning mover image is 0x690 bytes (airtuning.py), so
+  everything from +0x690 was 0 on the host (+0x77c, rates +0x6f8..+0x708, turn). New movertuning.py writes the whole
+  0x780 mover (first fn_1455380 dump of falls_landings, +0x77c 0x80a0) to data/gta/tuning/hero_mover.tmv;
+  moverReset loads it. `airTun_->mover` has no reader now (for swing-host to drop at the next TSAIR bump).
+- Then SwingProcOnExit cleared 0xa0 and nothing set it: HostFallProc kept a private FallMover copy, so FallOnEnter's
+  0xa0 and FallUpdateA's bit 28 / ~0x80 had no effect. swing-host's c5c3f78c makes it write the hero mover.
+- After the fall exits to GTA's ground, +0x77c is 0x8000, as MSM2 shows between states and around Idle/Run
+  (abilities_ground GetHeroPointerCache dumps), so vf22 runs; it was the abort before.
+- 0x77c writer scan: data/scratch/perch-issue/scan77c.py. Flags per state: flags_states.py.

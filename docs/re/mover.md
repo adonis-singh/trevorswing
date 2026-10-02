@@ -1,9 +1,10 @@
 # Hero mover: MoverStandard and its ground processors
 
-Owner: perch-issue. Ground probe (issue, aim, collect), movement mode, ground state, placement, orientation, move end
-and publish ported (port/mover); the mover's own gravity vf22 0x350f230 is not. Host:
+Owner: perch-issue. Ground probe (issue, aim, collect), movement mode, ground state, placement, orientation, move
+submit (with the mover's own gravity vf22), move end and publish ported (port/mover). Host:
 gta/plugin/src/msm2host/mover.{h,cpp} HostMover runs the frame below over World::ray/sweep, with the host states'
-motion (gravity included) as the queued position; tests/host/mover_host.cpp checks it on the recorded landing dumps;
+motion (gravity included) as the queued position, starting from the hero mover snapshot
+(gta/plugin/tools/movertuning.py, data/gta/tuning/hero_mover.tmv, the first fn_1455380 dump of falls_landings); tests/host/mover_host.cpp checks it on the recorded landing dumps;
 `ported.cpp` moverFrame() runs it and the traversal takes the placed position. During the crawl HostWallCrawl's crawlMove
 (displacement, RotToward to the surface normal, feet on a ray hit) stands in.
 
@@ -189,6 +190,31 @@ as identity; with +0x77c & 0x1000 nothing else happens. A = actor transform (0x3
 The hero has +0x624 0, +0x628 2, rates (-5, -15, 3.2) in every dump of falls_landings and zip_wall (1568 frames).
 MSM2's traffic vehicles have UpdateRiderGravity 0 (dev/surface-street-2, 3070 updates), so on cars the rider turn does
 not reach refUp. Ported: port/mover/standard.cpp Orient; tests/mover/mover_oracle.cpp.
+
+## Move submit: vf25 0x350fb60 (after the states, before the job)
+
+MoveSubmit 0x3515f60 -> vf20 runs it after the states and before the mover job (dev/vf25-order-1).
+- +0x77c bit 31: +0x2b8 = 0, return. Without a queued move (+0x150) the position is taken from the actor (0x29ba760,
+  0x3509a00); the port aborts there.
+- +0x77c bit 24: target +0x2ac = position. +0x744 = the rider step (0x352e1c0 on the +0x740 rider with the ground
+  found or an attach entity).
+- +0x77c bit 2: cleared; else up +0x104 = refUp +0x60c. +0x2ec = up, +0x450 = Dt, +0x2e0 = +0x2f8 = +0x600, move
+  +0x2bc = queued - position.
+- 0x3511840 when +0x77c & 0xc000 != 0xc000 and +0x73c is neither 0 nor NaN (not ported; +0x73c is 0 for the hero).
+- vf22 0x350f230, the mover's own fall: with +0x77c & 0x30, +0x718 = 0. Else (dt = vf21 0x29ba820) when 0 >= +0x6dc
+  (off the ground): n = max(dt * +0x61c + v, +0x620), v = (v + n) * 0.5, +0x718 = n (v = old +0x718). In mode 1
+  without +0x77c 0xc0 and +0x154 & 3: dir = Normalize 0x38a3d0(+0x2f8 - +0x370 (+0x2f8 . +0x370)), v = max(v, -5)
+  unless +0x77c bit 21; else dir = +0x600. queued += dir * v * dt. The hero has -10 and -60. On the ground v is 0
+  (vf23 clears it), so the queued position moves only off the ground and while sliding in mode 1.
+- 0x3511140, the standing move bent onto the ground: see port/mover/standard.cpp ShapeMove (+0x6e8, +0x14c).
+- +0x770 CVCResolver vf10/vf11 (MSM2 characters, not hosted).
+
++0x77c 0x20/0x80 belong to the states: SwingProcOnEnter and the fall processor's OnEnter set 0xa0, their OnExit
+clear it (0xffffff5f), FallUpdateA clears 0x80 and sets bit 28; the dumps show 0x8000 between states, also around
+Idle and Run, so on the ground vf22 runs (testset/abilities_ground, GetHeroPointerCache).
+
+Ported: port/mover/standard.cpp Submit, Gravity, ShapeMove; tests/mover/mover_oracle.cpp (8 of 8 Gravity mutations
+caught).
 
 ## Move end: vf23 0x350f490
 
