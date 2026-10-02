@@ -594,18 +594,27 @@ int main(int argc, char** argv) {
       skip--;
       continue;
     }
+    uint64_t tls = 0;  // a held call's TLS block, the game thread's (its pages are the memory dump's)
     if (held) {
       auto d = held_dumps.find({hook, c.seq});
       if (d == held_dumps.end()) continue;
       use_memory(d->second);
+      const auto t = c.pre_dump("tls_block");
+      if (t.size() != 8) {
+        std::fprintf(stderr, "--held: %s call %lu has no 8-byte tls_block dump\n", hook.c_str(), c.seq);
+        std::exit(2);
+      }
+      std::memcpy(&tls, t.data(), 8);
     }
     if (n == max_calls) break;
     n++;
     Memory m;
-    // The call's starting memory: a fresh TEB and TLS block, .data restored, the pre dumps, the bound IAT, empty
+    // The call's starting memory: a fresh TEB and TLS block (a held call's TLS slots: the game thread's block), .data restored, the pre dumps, the bound IAT, empty
     // serial queues, the pre dumps' heap pages, and the pages read from the memory dump so far reread.
     auto prepare = [&] {
       thread_setup();
+      if (tls)
+        for (auto& s : g_tls_slots) s = tls;
       reset_arena();
       std::memset((void*)g_stack, 0, kStackSize);
       std::memcpy(&crtRandSeed, c.pre_dump("crt").data() + 0x1c, 4);

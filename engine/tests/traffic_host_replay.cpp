@@ -3,7 +3,7 @@
 // translation (tse::traffic::VehiclePopulation / PedPopulation) run at the game's entry rsp, on stack pages at the
 // game's addresses holding the call's recorded stack (GTA's code stores stack addresses). No GTA code runs. The AI
 // queues are serial as in tse_traffic_replay (counts and worker counts 0), pool blocks come from a 0xcd arena, rand
-// is the lifted CRT's on the recorded seed. The call's .data post dumps are compared with the recording, word by
+// is the lifted CRT's on the recorded seed, the TLS slots point at the game thread's captured block. The call's .data post dumps are compared with the recording, word by
 // word; a word only one side changed is counted apart (the population job runs inline here, on a worker in GTA). The
 // pages veh_population_results 0xf03640 dumps (the finished job's results, later in the frame) are compared with that
 // dump instead.
@@ -105,7 +105,14 @@ int main(int argc, char** argv) {
   std::memset((void*)g_arena, 0xcd, kArenaSize);
   tse::traffic::gAlloc = &arena_alloc;
   std::memcpy(&crtRandSeed, call->pre_dump("crt").data() + 0x1c, 4);
-  useTls((uint64_t)gTlsBlock);
+  const auto tls = call->pre_dump("tls_block");  // the game thread's TLS block, in the capture's blocks
+  if (tls.size() != 8) {
+    std::fprintf(stderr, "%s call %lu has no 8-byte tls_block dump\n", hook.c_str(), (unsigned long)seq);
+    return 2;
+  }
+  uint64_t tls_block;
+  std::memcpy(&tls_block, tls.data(), 8);
+  useTls(tls_block);
 
   const uint64_t rsp = call->pre_regs().rsp;
   auto blocks = cap.blockRanges();
