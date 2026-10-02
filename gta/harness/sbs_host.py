@@ -15,7 +15,10 @@ Config (sbs/<cfg>.json): `msm2` session dir (recorded with video), `pad` (the se
 x, y, roof z, heading: where the hero path starts and the direction it leaves in, from sbs_spot.py), `clock`,
 `weather`, `window` (default script frame range of the render), `seed_takeoff` (true: the host enters
 HeroStateJump at the MSM2 hero's takeoff row with his recorded request, plugin `swing_enter_jump <row> <hex>`; lead
-ruling 10-01 21:37, for the perch jump the host does not have).
+ruling 10-01 21:37, for the perch jump the host does not have), or `start_perch` (true: the host starts in
+HeroStateBeamIdle on the GTA point perch at the spot from script frame 0, plugin `swing_enter_perch 0`; the spot is a
+perch from sbs_spot.py, and GTA's camera starts at MSM2's row-0 yaw and pitch: there is no turn calibration and no
+lead pass, the host plays the whole script).
 
 run: Trevor stands on the spot facing its heading (GTA turns a moving ped towards the stick direction gradually, so
 he must already face it). The MSM2 hero path up to the first RT row must be clear of GTA's collision there (rays at
@@ -153,8 +156,9 @@ def spot_ground(send, parse, sp: dict, d: float) -> dict:
 
 
 def entry_row(cfg: dict) -> int:
-    """Script frame the traversal takes over: MSM2's takeoff for a seed_takeoff config, else the first RT row."""
-    if cfg.get("seed_takeoff"):
+    """Script frame the hero's own motion starts: MSM2's takeoff for a seed_takeoff or start_perch config, else the
+    first RT row."""
+    if cfg.get("seed_takeoff") or cfg.get("start_perch"):
         return int(msm2_rec(ROOT / cfg["msm2"])[1].read_text().split()[0])
     return next(i for i, r in enumerate(pad_rows(ROOT / cfg["pad"])) if float(r[2]))
 
@@ -206,6 +210,7 @@ def run(cfg_path: Path) -> None:
     cam_off = msm2_cam_off(cfg, first)
     name = cfg_path.stem
     seed = takeoff_seed(cfg) if cfg.get("seed_takeoff") else None
+    perch = cfg.get("start_perch")
     dts = msm2_dts(cfg)
     turn_pad = sdir / f"turn_{name}.pad"
     write_pad(rows[:first], dts, turn_pad)
@@ -234,8 +239,9 @@ def run(cfg_path: Path) -> None:
         raise RuntimeError(f"GTA collision on the hero path at script frame {block[0]} ({block[1]}); pick another spot "
                            f"(sbs_host.py probe)")
 
-    def place(cam_rel: float) -> float:
-        """Trevor on the start, camera yaw at spot heading + cam_rel (read back and corrected). Returns the yaw error."""
+    def place(cam_rel: float, pitch: float | None = None) -> float:
+        """Trevor on the start, camera yaw at spot heading + cam_rel (read back and corrected), and the camera pitch
+        if given (relative pitch is added to GTA's rest pitch). Returns the yaw error."""
         send(f"tp {s['x']} {s['y']} {s['z'] + 1} {s['heading']}", 60)
         frames(90)
         for _ in range(21):  # the camera follows a long teleport over a few seconds
@@ -256,48 +262,65 @@ def run(cfg_path: Path) -> None:
             err = (cam_yaw() - want + 540) % 360 - 180
             print(f"camera yaw error {err:.2f} deg after relative heading {arg:.2f}", flush=True)
             if abs(err) < 1:
-                return err
+                break
             arg -= err
-        raise RuntimeError(f"camera yaw stays {err:.2f} deg off")
+        else:
+            raise RuntimeError(f"camera yaw stays {err:.2f} deg off")
+        if pitch is not None:
+            rest = float(send("native GET_GAMEPLAY_CAM_ROT v3 i:2").split(",")[0])
+            send(f"native SET_GAMEPLAY_CAM_RELATIVE_PITCH v f:{pitch - rest} f:1")
+            frames(30)
+            got = float(send("native GET_GAMEPLAY_CAM_ROT v3 i:2").split(",")[0])
+            if abs(got - pitch) > 1:
+                raise RuntimeError(f"camera pitch {got:.2f} deg, want {pitch:.2f} (rest {rest:.2f})")
+        return err
 
     for c in ("swing 1", "god 1", "wanted 0", "maxwanted 0", "hud 0", f"time {cfg['clock'][0]} {cfg['clock'][1]} 0 1",
               f"weather {cfg['weather']}"):
         send(c)
-    place(0)
-    y0 = cam_yaw()
-    send(f"padscript {turn_pad}", 60)
-    turn = (cam_yaw() - y0 + 540) % 360 - 180
-    cam_rel = (cam_off - turn + 540) % 360 - 180
-    print(f"camera turn over {first} rows: {turn:.2f} deg, MSM2 camera {cam_off:.2f} deg left of the path, camera relative heading "
-          f"{cam_rel:.2f}", flush=True)
-    place(cam_rel)
-    cam_row = first - CAMERA_SET_ROWS
-    if any(int(r[5]) or int(r[6]) for r in rows[cam_row:first]):
-        raise RuntimeError(f"right stick in rows {cam_row}-{first - 1}, where the camera is set")
-    cam_yaw_want = (s["heading"] + cam_off + 540) % 360 - 180
-    cam_pitch_want = msm2_cam_pitch(cfg, cam_row)
-    lead_pad = sdir / f"lead_{name}.pad"
-    write_pad(rows[:entry + 1], dts, lead_pad)
-    pos = gtactl.out_size()
-    if seed:
-        send(f"swing_enter_jump {seed[0]} {seed[1]}")
-    send(f"padscript_camera {cam_row} {cam_yaw_want} {cam_pitch_want}")
-    send(f"log sbs_{name}_lead")
-    send(f"padscript {lead_pad}", entry / 30 + 60)
-    frames(5)
-    send("log off")
-    f0 = int(parse(gtactl.wait_event("padscript_start", pos, 5))["frame"])
-    lead_log = {int(r["frame"]): r for r in csv.DictReader(open(gtactl.CTL / f"sbs_{name}_lead.csv"))}
-    hand = next((k for k in range(entry + 1) if lead_log[f0 + k]["host"] != "gta"), entry)
-    gta_m = math.dist(*[(float(lead_log[f]["x"]), float(lead_log[f]["y"])) for f in (f0, f0 + hand)])
-    export, s0 = msm2_export(ROOT / cfg["msm2"])
-    ex = {int(r["frame"]) - s0: r for r in csv.DictReader(open(export))}
-    msm2_m = math.dist(*[(float(ex[f]["px"]), float(ex[f]["pz"])) for f in (0, hand)])
-    idle()
-    s = ahead(msm2_m - gta_m)
-    print(f"hand-over at script frame {hand}: MSM2 hero {msm2_m:.2f} m, Trevor {gta_m:.2f} m from the spot; start {s}",
-          flush=True)
-    place(cam_rel)
+    if perch:
+        cam_row, cam_off, turn = 0, msm2_cam_off(cfg, 0), 0.0
+        cam_rel = cam_off
+        cam_yaw_want = (s["heading"] + cam_off + 540) % 360 - 180
+        cam_pitch_want = msm2_cam_pitch(cfg, 0)
+        hand, gta_m, msm2_m = 0, 0.0, 0.0
+        place(cam_rel, cam_pitch_want)
+    else:
+        place(0)
+        y0 = cam_yaw()
+        send(f"padscript {turn_pad}", 60)
+        turn = (cam_yaw() - y0 + 540) % 360 - 180
+        cam_rel = (cam_off - turn + 540) % 360 - 180
+        print(f"camera turn over {first} rows: {turn:.2f} deg, MSM2 camera {cam_off:.2f} deg left of the path, camera "
+              f"relative heading {cam_rel:.2f}", flush=True)
+        place(cam_rel)
+        cam_row = first - CAMERA_SET_ROWS
+        if any(int(r[5]) or int(r[6]) for r in rows[cam_row:first]):
+            raise RuntimeError(f"right stick in rows {cam_row}-{first - 1}, where the camera is set")
+        cam_yaw_want = (s["heading"] + cam_off + 540) % 360 - 180
+        cam_pitch_want = msm2_cam_pitch(cfg, cam_row)
+        lead_pad = sdir / f"lead_{name}.pad"
+        write_pad(rows[:entry + 1], dts, lead_pad)
+        pos = gtactl.out_size()
+        if seed:
+            send(f"swing_enter_jump {seed[0]} {seed[1]}")
+        send(f"padscript_camera {cam_row} {cam_yaw_want} {cam_pitch_want}")
+        send(f"log sbs_{name}_lead")
+        send(f"padscript {lead_pad}", entry / 30 + 60)
+        frames(5)
+        send("log off")
+        f0 = int(parse(gtactl.wait_event("padscript_start", pos, 5))["frame"])
+        lead_log = {int(r["frame"]): r for r in csv.DictReader(open(gtactl.CTL / f"sbs_{name}_lead.csv"))}
+        hand = next((k for k in range(entry + 1) if lead_log[f0 + k]["host"] != "gta"), entry)
+        gta_m = math.dist(*[(float(lead_log[f]["x"]), float(lead_log[f]["y"])) for f in (f0, f0 + hand)])
+        export, s0 = msm2_export(ROOT / cfg["msm2"])
+        ex = {int(r["frame"]) - s0: r for r in csv.DictReader(open(export))}
+        msm2_m = math.dist(*[(float(ex[f]["px"]), float(ex[f]["pz"])) for f in (0, hand)])
+        idle()
+        s = ahead(msm2_m - gta_m)
+        print(f"hand-over at script frame {hand}: MSM2 hero {msm2_m:.2f} m, Trevor {gta_m:.2f} m from the spot; start {s}",
+              flush=True)
+        place(cam_rel)
 
     gs = subprocess.run([str(ROOT / "gta/harness/gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
     cap = subprocess.Popen([sys.executable, str(ROOT / "harness/capture.py"), gs, str(sdir / f"sbs_{name}.mkv"),
@@ -306,9 +329,12 @@ def run(cfg_path: Path) -> None:
     clocks = [(time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW))]
     send(f"log sbs_{name}")
     frames(30)
-    if seed:
-        send(f"swing_enter_jump {seed[0]} {seed[1]}")
-    send(f"padscript_camera {cam_row} {cam_yaw_want} {cam_pitch_want}")
+    if perch:
+        send("swing_enter_perch 0")
+    else:
+        if seed:
+            send(f"swing_enter_jump {seed[0]} {seed[1]}")
+        send(f"padscript_camera {cam_row} {cam_yaw_want} {cam_pitch_want}")
     pos = gtactl.out_size()
     crash = None
     try:
@@ -522,9 +548,10 @@ def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
 
 def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, camera: tuple, extra: list[str]) -> None:
     """tse_game (`cmd`) on `pad` from start (x, y, z, heading) with the plugin's volumes, tuning and anim graph, the
-    config's clock, weather and takeoff seed, and GTA's camera rotation (rx, rz) at the hand-over."""
+    config's clock, weather and start (takeoff seed or perch), and GTA's camera rotation (rx, rz) at the hand-over."""
     cond = f"{cfg['clock'][0]:02d}{cfg['clock'][1]:02d}_{cfg['weather']}"
-    seed = ["--enter-jump", *map(str, takeoff_seed(cfg))] if cfg.get("seed_takeoff") else []
+    seed = ["--enter-jump", *map(str, takeoff_seed(cfg))] if cfg.get("seed_takeoff") else \
+        ["--enter-perch", "0"] if cfg.get("start_perch") else []
     subprocess.run([*cmd, "data/engine/cache", "data/engine/ipl_active.txt", "data/gta/volumes/gta_swing_volumes_v1.tsvol",
                     str(pad), str(out), *map(str, start), "--gta", str(Path.home() / "Games/GTAV"),
                     "--tuning", "data/gta/tuning/high_swings.tst", "--anim-graph", "data/anim/graph", "--cond", cond, *seed,

@@ -25,12 +25,17 @@ Peter 362; at 274.5,-49.5 turning 225 -> 222.5 deg moves the release from 298 to
 for the config (x, y, roof z, heading), turned_deg, matched_to, misses, tight, checks (the heightmap's, at the
 unturned heading), path_err_m, path_err_max_m, height_err_m, anchor_err_m (one frame after the first attach).
 sbs_host.py probe still checks GTA's own collision on the chosen spots.
+
+A start_perch config is tried on every LS point perch (data/gta/ledgepaths/gta_ledgepaths.tslp, perch type 4, first
+point, on a heightmap cell within 1 m of it) instead of the roof cells, without the ground checks before MSM2's takeoff (the hero is on the perch), and
+tse_game starts it perched (--enter-perch 0) with the camera at MSM2's row-0 pose.
 """
 import argparse
 import csv
 import json
 import math
 import shutil
+import struct
 from pathlib import Path
 
 import numpy as np
@@ -52,6 +57,22 @@ TURNS_DEG = [2.5 * i for i in range(-6, 7) if i]
 
 def to_gta(m: np.ndarray) -> np.ndarray:
     return np.array([m[0], -m[2], m[1]])
+
+
+def point_perches() -> np.ndarray:
+    """(n, 3) GTA positions of the first point of every LS point perch (perch type 4, at least 2 points); layout as
+    data/scratch/abilities/pointperch.py reads gta_ledgepaths.tslp (header, 3x4 GTA -> MSM2 transform at 36, path and
+    point offsets at 96, paths 56 bytes, points 24)."""
+    d = (ROOT / "data/gta/ledgepaths/gta_ledgepaths.tslp").read_bytes()
+    paths_n = struct.unpack_from("<8sIIII", d, 0)[3]
+    r = np.array(struct.unpack_from("<12f", d, 36)).reshape(3, 4)
+    po, pto = struct.unpack_from("<II", d, 96)
+    out = []
+    for i in range(paths_n):
+        _, _, fp, pc, _, _, pt = struct.unpack_from("<QQIIHBB", d, po + 56 * i)
+        if pt == 4 and pc >= 2:
+            out.append(np.linalg.solve(r[:, :3], np.array(struct.unpack_from("<3f", d, pto + 24 * fp)) - r[:, 3]))
+    return np.array(out)
 
 
 def path_checks(cfg: dict) -> list[tuple[int, str, np.ndarray]]:
@@ -95,6 +116,9 @@ def main() -> None:
     a = ap.parse_args()
     cfg = json.loads(Path(a.config).read_text())
     checks = path_checks(cfg)
+    if cfg.get("start_perch"):
+        takeoff = sbs_host.entry_row(cfg)
+        checks = [c for c in checks if c[0] >= takeoff or c[1] != "ground"]
     kind = np.array([KINDS.index(c[1]) for c in checks])
     frame = np.array([c[0] for c in checks])
     hm = np.load(ROOT / "data/gta/collision/heightmap_1m.npz")
@@ -107,11 +131,23 @@ def main() -> None:
     zmax3, zmax5, zmax7 = win(3).max(axis=(2, 3)), win(5).max(axis=(2, 3)), win(7).max(axis=(2, 3))
     near = [(i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
     w5 = win(5)
-    flat = (w5.max(axis=(2, 3)) - w5.min(axis=(2, 3)) < 0.3) & (zp > NO_DATA / 2)
-    cy, cx = np.nonzero(flat[reach:-reach:2, reach:-reach:2])
-    cy, cx = cy * 2 + reach, cx * 2 + reach
-    zc = zp[cy, cx]
-    print(f"{len(checks)} checks over script frames {cfg['window']}, {len(cy)} roof cells x 64 headings", flush=True)
+    if cfg.get("start_perch"):
+        pp = point_perches()
+        cx, cy = np.round(pp[:, 0] - x0).astype(int) + reach, np.round(pp[:, 1] - y0).astype(int) + reach
+        inside = (cx >= reach) & (cy >= reach) & (cx < zp.shape[1] - reach) & (cy < zp.shape[0] - reach)
+        cx, cy, pp = cx[inside], cy[inside], pp[inside]
+        stand = np.abs(zp[cy, cx] - pp[:, 2]) <= 1  # GTA keeps Trevor there until the script starts
+        cx, cy, start = cx[stand], cy[stand], pp[stand]
+        zc = start[:, 2]
+        where = "point perches"
+    else:
+        flat = (w5.max(axis=(2, 3)) - w5.min(axis=(2, 3)) < 0.3) & (zp > NO_DATA / 2)
+        cy, cx = np.nonzero(flat[reach:-reach:2, reach:-reach:2])
+        cy, cx = cy * 2 + reach, cx * 2 + reach
+        zc = zp[cy, cx]
+        start = np.column_stack([x0 + cx - reach, y0 + cy - reach, zc])
+        where = "roof cells"
+    print(f"{len(checks)} checks over script frames {cfg['window']}, {len(cy)} {where} x 64 headings", flush=True)
     best = []
     for k in range(64):
         heading = k * 360 / 64
@@ -138,15 +174,15 @@ def main() -> None:
             fail3[out] = fr
             alive = alive[misses[alive] < 3]
         order = np.lexsort((-tight, misses, -fail3))[:200]
-        best += [(int(fail3[i]), int(misses[i]), int(tight[i]), int(cy[i]), int(cx[i]), heading) for i in order]
+        best += [(int(fail3[i]), int(misses[i]), int(tight[i]), int(i), heading) for i in order]
     best.sort(key=lambda b: (-b[0], b[1], -b[2]))
     seen, spots = [], []
-    for f3, m, t, iy, ix, heading in best:
-        x, y = x0 + ix - reach, y0 + iy - reach
+    for f3, m, t, i, heading in best:
+        x, y, z = (round(float(v), 2) for v in start[i])
         if any(math.hypot(x - t[0], y - t[1]) < 40 for t in seen):
             continue
         seen.append((x, y))
-        spots.append({"spot": {"x": x, "y": y, "z": round(float(zp[iy, ix]), 2), "heading": round(heading, 1)},
+        spots.append({"spot": {"x": x, "y": y, "z": z, "heading": round(heading, 1)},
                       "turned_deg": 0, "matched_to": f3, "misses": m, "tight": t, "checks": len(checks)})
         if len(seen) >= a.top:
             break
@@ -170,8 +206,9 @@ def engine_paths(cfg: dict, spots: list[dict]) -> list[dict]:
     pad = out / "script.pad"
     sbs_host.write_pad(rows[:cfg["window"][1]], sbs_host.msm2_dts(cfg), pad)
     first = sbs_host.first_stick_row(rows)
-    cam_off = sbs_host.msm2_cam_off(cfg, first)
-    cam_pitch = sbs_host.msm2_cam_pitch(cfg, first - sbs_host.CAMERA_SET_ROWS)
+    yaw_row, pitch_row = (0, 0) if cfg.get("start_perch") else (first, first - sbs_host.CAMERA_SET_ROWS)
+    cam_off = sbs_host.msm2_cam_off(cfg, yaw_row)
+    cam_pitch = sbs_host.msm2_cam_pitch(cfg, pitch_row)
     for c in spots:
         sp, run = c["spot"], out / "run"
         cs = {**cfg, "spot": sp}
