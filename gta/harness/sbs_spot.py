@@ -2,7 +2,7 @@
 """GTA start spots for a side-by-side config (sbs_host.py, GOAL.md "Feel"): places the MSM2 hero path of the
 config's recording on GTA's 1 m collision heightmap (data/gta/collision/heightmap_1m.npz, volumes/).
 
-  sbs_spot.py sbs/<cfg>.json [--top 10]   (through tools/heavy.sh: it loads the recording's export)
+  sbs_spot.py sbs/<cfg>.json [--top 40] [--refine 16]   (through tools/heavy.sh: it loads the recording's export)
 
 The path (sidebyside.py export: feet position, state, swing attach point) over the config's window is taken relative
 to the hero's position at script frame 0, mapped to GTA axes (msm2host/coords.h toGta) and turned so that its first
@@ -18,10 +18,13 @@ The --top best spots by the script frame of their 3rd failed check (later is bet
 more checks passed with tight tolerances (ground: the hero's own cell within 0.5 m; air: nothing within 3 m above the
 feet; walls at least 3 m above the feet; attach height less 1 m within 1.5 m), are then played by tse_game (the port on
 GTA's collision, as the host plays them: within 3.6 m of the GTA run over rt140's 420 frames, gta-host 06:22) and
-ranked by its mean distance from the MSM2 path: the city picks the swing anchors, and the anchor sets the swing's
-height and energy (rt140: 1034 J/kg at the release from an anchor 18 m farther ahead than Peter's, sbs-20261002-053840;
-302 vs Peter's 362 from one 7 m less to his left, 073221). Prints JSON lines: "spot" for the config (x, y, roof z,
-heading), matched_to, misses, tight, checks, path_err_m, path_err_max_m, anchor_err_m (first swing). sbs_host.py probe still checks GTA's own collision on the chosen spots.
+compared with the MSM2 path. The --refine spots of smallest mean height error are played again turned by up to 15 deg
+(2.5 deg steps), and everything is printed by mean height error: the city picks the swing anchors and how far the
+swing pulls in, and those set its height, energy and release (rt140: 1034 J/kg at the release, sbs-20261002-053840;
+Peter 362; at 274.5,-49.5 turning 225 -> 222.5 deg moves the release from 298 to 314, Peter 312). JSON lines: "spot"
+for the config (x, y, roof z, heading), turned_deg, matched_to, misses, tight, checks (the heightmap's, at the
+unturned heading), path_err_m, path_err_max_m, height_err_m, anchor_err_m (one frame after the first attach).
+sbs_host.py probe still checks GTA's own collision on the chosen spots.
 """
 import argparse
 import csv
@@ -44,6 +47,7 @@ AIR = {"Jump", "Fall", "AirDive", "JumpDismount", "JumpOverLedge", "ParkourPivot
 KINDS = ("ground", "air", "wall", "attach")
 NO_DATA = -1e9
 TSE_GAME = ROOT / "data/build-head/latest/build/engine/tse_game"
+TURNS_DEG = [2.5 * i for i in range(-6, 7) if i]
 CAM_PITCH = -3.0  # GTA's camera pitch after sbs_host.py place() (sbs-20261002-053840, the frame before the hand-over)
 
 
@@ -87,7 +91,8 @@ def turned(checks: list, heading_deg: float) -> np.ndarray:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("config")
-    ap.add_argument("--top", type=int, default=10)
+    ap.add_argument("--top", type=int, default=40)
+    ap.add_argument("--refine", type=int, default=16)
     a = ap.parse_args()
     cfg = json.loads(Path(a.config).read_text())
     checks = path_checks(cfg)
@@ -143,18 +148,22 @@ def main() -> None:
             continue
         seen.append((x, y))
         spots.append({"spot": {"x": x, "y": y, "z": round(float(zp[iy, ix]), 2), "heading": round(heading, 1)},
-                      "matched_to": f3, "misses": m, "tight": t, "checks": len(checks)})
+                      "turned_deg": 0, "matched_to": f3, "misses": m, "tight": t, "checks": len(checks)})
         if len(seen) >= a.top:
             break
-    for r in sorted(engine_paths(cfg, spots), key=lambda r: r["path_err_m"]):
+    ranked = sorted(engine_paths(cfg, spots), key=lambda r: r["height_err_m"])
+    turned = [{**r, "spot": {**r["spot"], "heading": round((r["spot"]["heading"] + d) % 360, 1)}, "turned_deg": d}
+              for r in ranked[:a.refine] for d in TURNS_DEG]
+    for r in sorted(ranked + engine_paths(cfg, turned), key=lambda r: r["height_err_m"]):
         print(json.dumps(r), flush=True)
 
 
 def engine_paths(cfg: dict, spots: list[dict]) -> list[dict]:
     """Each heightmap spot with tse_game's path from it, started as sbs_host.py run starts Trevor (feet on the spot,
     camera at the spot heading plus MSM2's camera offset, the takeoff seed): mean and max distance from the MSM2 path
-    (every 3rd window frame, relative to frame 0), and at MSM2's first Swing frame the distance between the two swing
-    anchors relative to the hero (None if tse_game is not swinging then)."""
+    (every 3rd window frame, relative to frame 0) and of its height alone, and one frame after MSM2's first attach (the
+    export's anchor on the attach frame is the target, not the anchor) the distance between the two swing anchors
+    relative to the hero (None if tse_game is not swinging then)."""
     out = sbs_host.SCRATCH / "spots"
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
@@ -166,14 +175,16 @@ def engine_paths(cfg: dict, spots: list[dict]) -> list[dict]:
         sp, run = c["spot"], out / "run"
         cs = {**cfg, "spot": sp}
         ex, turn = sbs_host.gta_turn(cs)
-        swing = next(s for s in range(*cfg["window"]) if ex[s]["state"] == "HeroStateSwing")
+        swing = next(s for s in range(*cfg["window"]) if ex[s]["state"] == "HeroStateSwing") + 1
         sbs_host.run_tse_game([str(TSE_GAME)], cs, pad, run, [sp["x"], sp["y"], sp["z"] + 1, sp["heading"]],
                               (CAM_PITCH, sp["heading"] + cam_off), [])
         q = {int(r["frame"]): r for r in csv.DictReader(open(run / "frames.csv"))}
         pos = lambda s, ks="xyz": np.array([float(q[s][k]) for k in ks])  # noqa: E731
-        err = [np.linalg.norm(pos(s) - pos(0) - o) for s, o in sbs_host.gta_path(cs, cfg["window"][1] - 1)]
+        d = [pos(s) - pos(0) - o for s, o in sbs_host.gta_path(cs, cfg["window"][1] - 1)]
+        err = [np.linalg.norm(v) for v in d]
         anchor = turn(sbs_host.gta_point(ex[swing], "a") - sbs_host.gta_point(ex[swing], "p"))
         c |= {"path_err_m": round(float(np.mean(err)), 2), "path_err_max_m": round(float(np.max(err)), 2),
+              "height_err_m": round(float(np.mean([abs(v[2]) for v in d])), 2),
               "anchor_err_m": round(float(np.linalg.norm(pos(swing, ("ax", "ay", "az")) - pos(swing) - anchor)), 1)
               if q[swing]["state"] == "swing" else None}
     shutil.rmtree(out)
