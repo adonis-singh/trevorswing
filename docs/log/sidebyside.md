@@ -28,7 +28,12 @@
   caches before a GTA cycle: `python3 data/scratch/sidebyside/prep.py <cfgs>` (detached); otherwise run() waits for
   the heavy lock while holding gta5.
 - Camera start: GTA's camera is placed so that after the opening turn it sits as far from the spot heading as
-  MSM2's camera (FollowCameraMover row 2) is from Peter's path at the first stick row (`msm2_cam_off`, _cam.csv yaw).
+  MSM2's camera (FollowCameraMover row 2) is from Peter's path at the first stick row (`msm2_cam_off`, _cam.csv yaw);
+  `padscript_camera ROW YAW PITCH` then sets GTA's yaw and MSM2's pitch 3 rows before it (run fails if > 1 deg off).
+- `gta/harness/sbs_diff.py <session> <cfg>` (user 09:38; render runs it, JSON key `sbs_diff`, band on the sheet):
+  per pad row from the hand-over, the first row each channel leaves its tolerance (state, graph class, clip, X,
+  Lean, Swing_Angle, Swing_Time, position, height, velocity, energy, rope, camera distance/yaw/pitch). Needs the
+  plugin log's graph_* and trav_* columns (8589cb50). Config key `split` {"row", "why"} documents the physical split.
 - Spots: sbs_spot.py ranks on the 1 m heightmap (air states need 2 m clearance); the heightmap misses thin props, so
   `run` refuses a spot whose path up to the RT cuts GTA collision, and `sbs_host.py probe <cfg> <sbs_spot output>`
   (a session script) tests candidates. Run sessions from main's sbs_host (a worktree has no plugin DLL to hash).
@@ -358,3 +363,16 @@
   Trevor 115/197/288/365 vs Peter 138/181/250/362; camera 3.0-5.5 m from Trevor (Peter 3.0-5.2).
 - Stand-ins on rt140 0-420 (swing-host 06:45, camera-port 07:5x): placeCamera at the takeoff remains (camera-port);
   the camera move answer is out of rt140; landing, moverUp and glide are not reached.
+
+## 2026-10-02 10:10 — sbs_diff (8589cb50)
+
+- Dev run on a copy of 093906's csv (graph columns zeroed, so class/X/Lean/Swing_Angle are not meaningful there):
+  - The logged ped position is after GTA's physics step: about v x GTA frame time ahead (0.2 m at the takeoff); the
+    host's commanded vz equals Peter's to 0.01 m/s over rows 93-111. The plugin now logs the traversal position
+    (trav_*), which is where GTA draws the ped (host.cpp, renderprobe-20261002-035023).
+  - Host camera pitch (cam_rx) is -3.000 on every traversal frame. Peter's is -10 until the swing, then -11 to +28
+    (looking up at him on the upswing, checked on video frame 270) and -5 in the fall. The seed now matches (-10);
+    the ported camera holding its pitch is camera-port's.
+  - Clip: host plays web_swing_intro_flop_2lh from 147 and web_swing_kick_2rh_a from 184; Peter goes from
+    web_swing_intro_2lh to web_swing_kick_2rh_b at 161.
+  - Rope at the attach (141): host 42.9 m, Peter 47.7 m. Swing_Time at 141: 0.302 vs 0.344.
