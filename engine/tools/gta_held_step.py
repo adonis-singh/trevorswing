@@ -1,13 +1,12 @@
 """Held-call capture for the held_step.h replays (engine/tests/held_step.h), inside a GTA session with the
 TrevorSwingRE hook and the hooks' spec loaded: holds the game's thread at the entry of `hook` and reads the pages the
-original code needs on it (rounds of `<replay> <rec> --missing`, each with two levels of the heap pages the new
-pages point to), reads them all again into pre.bin (other threads write while the call is held), then holds the
-same call at its return and reads the same pages again (post.bin), recording <rec>/run from the release at the entry
-to the hold at the return. The replay's serial job flags (`<replay> --serial`,
-held_step.h Call.serial) are set in the game for the call, as the replay sets them, and stay set (the game stopped
-answering a poke after the step returned with them set, 10-02). <rec>
-also gets the recording of the held call. `trigger` (optional) runs on another thread once the hold is set, for a
-call that a command has to start and that blocks the command's reply until the release (a native)."""
+original code needs on it (the pages of the last capture in <rec>, then rounds of `<replay> <rec> --missing`, each
+with two levels of the heap pages the new pages point to), reads them all again into pre.bin (other threads write
+while the call is held), then holds the same call at its return and reads the same pages again (post.bin),
+recording <rec>/run from the release at the entry to the hold at the return. The replay's serial job flags
+(`<replay> --serial`, held_step.h Call.serial) are set in the game for the call, as the replay sets them, and stay
+set. <rec> also gets the recording of the held call. `trigger` (optional) runs on another thread once the hold is
+set, for a call that a command has to start and that blocks the command's reply until the release (a native)."""
 import struct
 import subprocess
 import sys
@@ -37,6 +36,9 @@ def peek_pages(want, have, out, depth):
 
 def capture(rec, hook, replay, trigger=None):
     pre, post, miss = rec / "pre.bin", rec / "post.bin", rec / "missing.txt"
+    # the game stops answering after a minute or two on a held main thread: the pages of the last capture first
+    old = pre.read_bytes() if pre.exists() else b""
+    seed = {struct.unpack_from("<Q", old, o)[0] for o in range(0, len(old), 16 + 4096)}
     ctl.send("rec_start", rec.name)
     started = None
     if trigger:
@@ -49,7 +51,7 @@ def capture(rec, hook, replay, trigger=None):
     pre.unlink(missing_ok=True)
     post.unlink(missing_ok=True)
     pre.touch()
-    have = set()
+    have = peek_pages(seed, set(), pre, 0)
     for r in range(ROUNDS):
         p = subprocess.run([str(replay), str(rec), "--missing", str(miss)], capture_output=True, text=True, timeout=600)
         if p.returncode not in (0, 1):
