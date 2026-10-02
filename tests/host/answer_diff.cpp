@@ -25,6 +25,8 @@
 #include "../state/tree.h"
 #include "../tracker/update_in.h"
 #include "answers.h"
+#include "msm2/launch_gather.h"
+#include "msm2/launch_select.h"
 #include "msm2/zip.h"
 
 namespace an = msm2host::answers;
@@ -340,6 +342,80 @@ void launchStart(const ts::Recording& rec, uint64_t s0, const std::vector<an::Re
   for (const Run& r : only) std::printf("  called by %s only: script frames %u-%u, flags 0x%x\n", r.side, r.from, r.to, r.flags);
 }
 
+// HeroPerchTargeting gather 0x10bfbd0: the host's answer of script frame s against the recorded gt_gather call of
+// frame s. View directions compare as vectors, the eye and the target relative to the view's angle origin; the
+// targeting's limits, lock and target fields as values.
+void perchGather(const ts::Recording& rec, uint64_t s0, const std::vector<an::Record>& log) {
+  namespace L = msm2::launch;
+  std::map<uint32_t, const an::PerchGather*> host;
+  for (auto& r : log)
+    if (r.kind == an::Kind::PerchGather) {
+      if (r.data.size() != sizeof(an::PerchGather)) tracker_rec::fail("perch gather answer size", r.frame);
+      host.emplace(r.frame, reinterpret_cast<const an::PerchGather*>(r.data.data()));
+    }
+  std::map<uint32_t, ts::Call> msm2;
+  for (auto& c : rec.calls("gt_gather"))
+    if (c.frame >= s0) msm2.emplace(uint32_t(c.frame - s0), c);
+  auto sub = [](const msm2::Vec3& a, const msm2::Vec3& b) { return msm2::Vec3{a.x - b.x, a.y - b.y, a.z - b.z}; };
+  Report rp;
+  uint32_t lo = UINT32_MAX, hi = 0;
+  for (auto& [s, c] : msm2) {
+    auto it = host.find(s);
+    if (it == host.end()) continue;
+    lo = std::min(lo, s), hi = std::max(hi, s);
+    const an::PerchGather& a = *it->second;
+    L::TargetingView hv, mv;
+    std::memcpy(&hv, a.view, sizeof hv);
+    std::memcpy(&mv, c.pre_dump("cfg").data(), sizeof mv);
+    static L::PerchTargeting ht, mt;
+    std::memcpy(reinterpret_cast<uint8_t*>(&ht) + 0xf28, a.tail, sizeof a.tail);
+    std::memcpy(reinterpret_cast<uint8_t*>(&mt) + 0xf28, c.pre_dump("ttail").data(), sizeof a.tail);
+    L::PerchRecord mr;
+    std::memcpy(&mr, c.post_dump("tgt").data(), sizeof mr);
+    const L::PerchRecord& hr = a.target;
+    rp.v("view aim", s, hv.AimDir, mv.AimDir);
+    rp.v("view forward", s, hv.Forward, mv.Forward);
+    rp.v("view facing", s, hv.Facing, mv.Facing);
+    rp.v("view normal", s, hv.Normal, mv.Normal);
+    rp.v("view eye - origin", s, sub(hv.Eye, hv.Origin), sub(mv.Eye, mv.Origin));
+    rp.f("view min height", s, hv.MinHeight, mv.MinHeight);
+    rp.f("view override angle", s, hv.OverrideAngle, mv.OverrideAngle);
+    const std::pair<uint32_t, const char*> kViewBytes[] = {
+        {0x1e1, "view +0x1e1"}, {0x1e3, "view +0x1e3"}, {0x1e4, "view +0x1e4"}, {0x1e6, "view ground +0x1e6"},
+        {0x1e7, "view ground +0x1e7"}, {0x1e8, "view ground +0x1e8"}, {0x1eb, "view lock hold"},
+        {0x1ee, "view traversing"}, {0x1ef, "view no priority bonus"}, {0x1f4, "view +0x1f4"},
+        {0x1fc, "view no gather"}, {0x1fd, "view no gather A"}, {0x1fe, "view no gather B"}};
+    for (auto [off, name] : kViewBytes) rp.u(name, s, a.view[off], c.pre_dump("cfg")[off]);
+    rp.f("range outer", s, ht.RangeOuter, mt.RangeOuter);
+    rp.f("horz outer", s, ht.HorzOuter, mt.HorzOuter);
+    rp.f("up outer", s, ht.UpOuter, mt.UpOuter);
+    rp.f("down outer", s, ht.DownOuter, mt.DownOuter);
+    rp.f("cull range", s, ht.CullRange, mt.CullRange);
+    rp.f("min aim angle", s, ht.MinAimAngle, mt.MinAimAngle);
+    rp.f("lock delay", s, ht.LockDelay, mt.LockDelay);
+    rp.u("lock", s, ht.Lock, mt.Lock);
+    rp.u("lock ready", s, ht.LockReady, mt.LockReady);
+    rp.u("only flag 22", s, ht.OnlyFlag22, mt.OnlyFlag22);
+    rp.u("alt builder", s, ht.AltBuilder, mt.AltBuilder);
+    rp.u("target selected", s, hr.Selected, mr.Selected);
+    if (hr.Selected && mr.Selected) {
+      rp.u("target type", s, hr.Type, mr.Type);
+      rp.u("target kind", s, hr.Kind, mr.Kind);
+      rp.v("target - origin", s, sub(hr.Target, hv.Origin), sub(mr.Target, mv.Origin));
+      rp.v("target normal", s, hr.Normal, mr.Normal);
+      rp.f("target dist", s, hr.Dist, mr.Dist);
+      rp.f("target score", s, hr.Score, mr.Score);
+    }
+  }
+  if (lo > hi) {
+    std::printf("perch gather 0x10bfbd0: no script frame with both a host answer and a recorded call\n");
+    return;
+  }
+  std::printf("perch gather 0x10bfbd0: script frames %u-%u (%zu host frames, %zu recorded)\n", lo, hi, host.size(),
+              msm2.size());
+  rp.print();
+}
+
 // HeroStateWebZip processor OnEnter 0x1390520: the n-th host zip against the n-th recorded zip_p_enter call from
 // script frame 0. The target point compares relative to the hero; the handles by whether they are set.
 void zipEnter(const ts::Recording& rec, uint64_t s0, const std::vector<an::Record>& log) {
@@ -540,12 +616,13 @@ int main(int argc, char** argv) {
   const std::vector<an::Record> log = an::read(argv[2]);
   const ts::Recording rec = ts::Recording::load(
       dir, {"trk_update", "fn_132b040", "anim_ia_chase", "anim_ia_indoor", "anim_ia_axis", "tm_pointlaunch", "sph_input",
-            "zip_p_enter", "TM_TransitionSwingJump", "HeroStateJumpLocal_OnEnter"});
+            "zip_p_enter", "TM_TransitionSwingJump", "HeroStateJumpLocal_OnEnter", "gt_gather"});
   std::printf("answer_diff %s (script frame 0 = recording frame %llu), %zu answers\n", dir.c_str(),
               (unsigned long long)s0, log.size());
   tracker(rec, s0, log);
   initAnim(rec, s0, log);
   launchStart(rec, s0, log);
+  perchGather(rec, s0, log);
   hunterInput(rec, s0, log);
   zipEnter(rec, s0, log);
   zipExit(rec, s0, log);

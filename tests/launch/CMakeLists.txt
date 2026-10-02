@@ -45,7 +45,8 @@ add_test(NAME launch_snap_oracle COMMAND launch_snap_oracle 20000 ${PROJECT_SOUR
 
 # GTA host perch targeting (gta/plugin/src/msm2host/perch.cpp) over the LS LedgePaths with the tuning snapshot
 # data/gta/tuning/perch.tpt (gta/plugin/tools/perch_tuning.py).
-add_executable(perch_host perch_host_test.cpp ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host/perch.cpp)
+add_executable(perch_host perch_host_test.cpp ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host/perch.cpp
+                          ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host/answers.cpp)
 target_link_libraries(perch_host PRIVATE msm2port tsrec)
 target_include_directories(perch_host PRIVATE ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host
                                               ${PROJECT_SOURCE_DIR}/volumes/runtime)
@@ -56,7 +57,7 @@ add_test(NAME perch_host COMMAND perch_host ${PROJECT_SOURCE_DIR}/data/gta/ledge
 # data/gta/tuning/launch.tpl (gta/plugin/tools/launch_tuning.py) and the hero graph.
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
 add_executable(launch_host launch_host_test.cpp ${TS_HOST}/launch.cpp ${TS_HOST}/camera_shake.cpp ${TS_HOST}/perch.cpp ${TS_HOST}/perks.cpp
-                           ${TS_HOST}/swing_anim_graph.cpp)
+                           ${TS_HOST}/swing_anim_graph.cpp ${TS_HOST}/answers.cpp)
 target_link_libraries(launch_host PRIVATE msm2port tsrec)
 target_include_directories(launch_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 add_test(NAME launch_host COMMAND launch_host ${PROJECT_SOURCE_DIR}/data/gta/ledgepaths/gta_ledgepaths.tslp

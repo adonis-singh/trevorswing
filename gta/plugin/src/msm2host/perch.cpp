@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "answers.h"
 #include "ledgeworld.h"
 #include "msm2/launch_gather.h"
 #include "msm2/launch_snap.h"
@@ -350,7 +351,15 @@ void HostPerch::issue(const PerchFrame& f, World& w) {
     L::SetupFrame(t, *f.view, m.dt, m.setupQ, m.markupQ);
     m.lines.clear();
     m.gen = m.gen == 0xffff ? 1 : m.gen + 1;
-    L::IssueFrame(t, *f.view, m.tun->set, m.tun->traverseGlobal != 0, f.frame, m.gatherQ, m.issueQ);
+    // IssueFrame with the gather's answer between its two calls (IssueSweeps clears the target's Selected).
+    const Vec3 origin = L::IssueOrigin(*f.view);
+    L::Gather(t, *f.view, m.tun->set, m.tun->traverseGlobal != 0, m.gatherQ);
+    answers::PerchGather a;
+    std::memcpy(a.view, f.view, sizeof a.view);
+    std::memcpy(a.tail, reinterpret_cast<const uint8_t*>(&t) + 0xf28, sizeof a.tail);
+    a.target = t.Target;
+    answers::put(answers::Kind::PerchGather, &a, sizeof a);
+    L::IssueSweeps(t, *f.view, origin, f.frame, m.issueQ);
     m.f = nullptr;
     m.world = nullptr;
 }

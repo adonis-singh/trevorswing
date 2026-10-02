@@ -13,7 +13,8 @@
 namespace msm2host::answers {
 
 enum class Kind : uint32_t {
-    TrackerUpdate = 1, InitAnim = 2, LaunchStart = 3, HunterInput = 4, ZipEnter = 5, ZipExit = 6, JumpEnter = 7
+    TrackerUpdate = 1, InitAnim = 2, LaunchStart = 3, HunterInput = 4, ZipEnter = 5, ZipExit = 6, JumpEnter = 7,
+    PerchGather = 8
 };
 
 constexpr uint32_t kSwingConfigSize = 0x10a0;  // HeroSwingConfig, tracker_update.spec swcfg0/1
@@ -52,6 +53,14 @@ struct LaunchStart {
     float trackerSpeed;         // tracker +0x328
     uint32_t frame;             // 0xc10e708
     uint8_t input[0x320];       // input +0xba80
+};
+
+// HeroPerchTargeting gather 0x10bfbd0's view and targeting tail, and the target it leaves (launch.spec gt_gather:
+// pre cfg [rcx+0xf28] 0x200, pre ttail rcx+0xf28 0x98, post tgt rcx+0x68 0x130).
+struct PerchGather {
+    uint8_t view[0x200];
+    uint8_t tail[0x98];
+    msm2::launch::PerchRecord target;
 };
 
 // HeroStateWebZip processor OnEnter 0x1390520's inputs (zip.spec zip_p_enter: td, xform; the mover velocity it
