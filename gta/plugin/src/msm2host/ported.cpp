@@ -981,7 +981,12 @@ private:
     bool hunterPoint() override { return hunter_.attachPoint(actorPos(), &point_); }
     bool grounded() override { return air_.vy() <= 0 && groundAbove_ < 0.3f; }
     float groundHeight() override { return groundAbove_; }
-    bool webZip(uint32_t flags, uint32_t type) override { return zipStart(flags, type); }
+    // TM +0x3e0 TransitionWebZip 0x111b670(flags, type): its point launch +0x400 (webZipLaunch), then the web-zip
+    // branch (HostZip::start: the input gate, HTM +0x7c0 bit 28, the zip).
+    WebZipResult webZip(uint32_t flags, uint32_t type) override {
+        if (webZipLaunch(flags)) return WebZipResult::PointLaunch;
+        return zipStart(flags, type) ? WebZipResult::Zip : WebZipResult::None;
+    }
     bool wingsuitGlide(uint32_t flags, const float* arg, uint32_t anim) override {
         const WingsFrame f = wingsFrame();
         return wings_.start(tm(), flags, arg, anim, f, *this);
@@ -2469,6 +2474,7 @@ private:
                 return;
             }
             case BeamNext::Zip: zipMotion(); return;
+            case BeamNext::PointLaunch: launchEnter(); return;
             case BeamNext::Ground:
                 air_.stateChanged(now_);
                 grounded_ = true;
@@ -2514,9 +2520,12 @@ private:
             return true;
         }
         bool webZip(uint32_t flags) override {
-            if (!o->zipStart(flags, 0)) return false;
-            o->beamNext_ = BeamNext::Zip;
-            return true;
+            switch (o->webZip(flags, 0)) {
+                case WebZipResult::None: return false;
+                case WebZipResult::Zip: o->beamNext_ = BeamNext::Zip; return true;
+                case WebZipResult::PointLaunch: o->beamNext_ = BeamNext::PointLaunch; return true;
+            }
+            throw std::logic_error("web zip result");
         }
         void addLock(uint32_t index, uint32_t set, float time) override { o->addLock(index, set, time); }
         // HeroStateRun: GTA's locomotion takes Trevor, facing the request's direction.
@@ -2759,6 +2768,9 @@ private:
             case GlideNext::Zip:
                 zipMotion();
                 return;
+            case GlideNext::PointLaunch:
+                launchEnter();
+                return;
             case GlideNext::Fall: {
                 AirFrame af = airFrame();
                 af.vel = glideFallVel_;
@@ -2832,9 +2844,12 @@ private:
         return false;
     }
     bool webZip(uint32_t flags) override {
-        if (!zipStart(flags, 0)) return false;
-        glideNext_ = GlideNext::Zip;
-        return true;
+        switch (webZip(flags, 0)) {
+            case WebZipResult::None: return false;
+            case WebZipResult::Zip: glideNext_ = GlideNext::Zip; return true;
+            case WebZipResult::PointLaunch: glideNext_ = GlideNext::PointLaunch; return true;
+        }
+        throw std::logic_error("web zip result");
     }
     bool fall(const Vec3& vel, uint32_t hash, uint32_t hashC, bool flag) override {
         glideFall_ = st::DefaultFallRequest();
@@ -3134,7 +3149,14 @@ private:
     bool Tm438() override { return false; }
     bool Tm448() override { return false; }
     bool WebZip() override { return false; }
-    bool WebZipEarly() override { return zipStart(0, 0); }
+    bool WebZipEarly() override {
+        switch (webZip(0, 0)) {
+            case WebZipResult::None: return false;
+            case WebZipResult::Zip: return true;
+            case WebZipResult::PointLaunch: launchReq_ = true; return true;
+        }
+        throw std::logic_error("web zip result");
+    }
     bool Swim() override { return false; }
     bool SwingJump(const Vec3* vel, const st::SwingJumpData& data, uint32_t flags) override {
         return st::TransitionSwingJump(tm(), *vel, data, 0xff, flags, kUp, jumpEnv_);
@@ -3185,12 +3207,13 @@ private:
     // -> TM_TransitionPointLaunch +0x400 (flags, 0) every frame, before the ground jump in vf20. 0x111b670's zip
     // input gate only sets a zip target flag; it decides nothing until the web-zip branch after +0x400.
 
-    // TM +0x3e0 TransitionWebZip 0x111b670(flags, 0, 0) up to its point launch +0x400.
+    // TM +0x3e0 TransitionWebZip 0x111b670(flags, 0, 0) up to its point launch +0x400; webZip() runs the rest.
     bool webZipLaunch(uint32_t flags) {
         if (tm().f7d0 >> 24 & 1) return false;  // HTM +0x7d3 bit 0
         // STAND-IN: the transitions 0x111b670 tries before +0x400 are not run: +0x450 tunnels (none in LS), +0x458
         // ZipToGround, +0x3d8 web zip, +0x430 VehicleAttach, +0x440 SyncedAnim, +0x3f8 vf127 (needs prompt slot 8,
-        // which the host never fills); nor the web zip branch after it.
+        // which the host never fills); nor those between it and the web-zip branch (+0x418, 0x1139300, +0x428,
+        // +0x410, +0x3e8). The ground, SprintMount and the crawl stop here: no web zip from them on the host.
         return launchStart(flags, 0);
     }
 
@@ -3539,7 +3562,7 @@ private:
     bool afterZip_ = false;  // in the swing jump a zip ended with (macro 0x2020)
     HostWings wings_;
     // The state the glide's CheckTransitions requested, entered after its OnExit.
-    enum class GlideNext { None, Swing, Zip, Fall, Land };
+    enum class GlideNext { None, Swing, Zip, PointLaunch, Fall, Land };
     GlideNext glideNext_ = GlideNext::None;
     bool glideStart_ = false;  // the swing's CheckTransitions requested the glide
     st::SwingStartData glideSwing_{};
@@ -3620,7 +3643,7 @@ private:
     HostCharge charge_;
     BeamHostImpl beamHost_;
     HostBeam::State beamState_ = HostBeam::State::None;  // the perch state the zip manager last saw
-    enum class BeamNext { None, Jump, Fall, Zip, Ground };  // the exit the perch state took
+    enum class BeamNext { None, Jump, Fall, Zip, PointLaunch, Ground };  // the exit the perch state took
     BeamNext beamNext_ = BeamNext::None;
     st::FallData beamJump_{};  // the perch jump's HeroStateJump request
     Vec3 beamFallVel_{};

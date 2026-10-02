@@ -148,8 +148,10 @@ public:
     virtual void startSwing(const msm2::state::SwingStartData& d) = 0;  // HeroStateSwing requested with that point
     virtual bool grounded() = 0;            // HeroStateJumpLocal vf26: landing detected
     virtual float groundHeight() = 0;       // MoverStandard +0x440: height of the hero above the ground
-    // Air driver vf36 0x12eab40: TM_TransitionWebZip(flags, jump type); true when HeroStateWebZip started.
-    virtual bool webZip(uint32_t flags, uint32_t type) = 0;
+    // Air driver vf36 0x12eab40: TM_TransitionWebZip(flags, jump type): HeroStateZipToPointLaunch requested by
+    // its point launch +0x400, or HeroStateWebZip started.
+    enum class WebZipResult { None, Zip, PointLaunch };
+    virtual WebZipResult webZip(uint32_t flags, uint32_t type) = 0;
     // HTM +0x468 TransitionWingsuitGlide(flags, 0, arg, anim); true when the glide was requested.
     virtual bool wingsuitGlide(uint32_t flags, const float* arg, uint32_t anim) = 0;
     // HTM +0x400 TM_TransitionPointLaunch(flags, 0); true when HeroStateZipToPointLaunch was requested.

@@ -133,10 +133,14 @@ public:
     bool Vf35() override { return false; }
     // HeroStateAirTrick2Local vf36 0x12c43d0 passes flags 0 and the anim id pair driver +0x3b0/+0x3b4, which the
     // host zip does not take.
-    bool Vf36() override {
-        if (!h_.webZip(inTrick ? 0 : AirZipFlags(d_.type, f_.tmAe0), d_.type)) return false;
-        result = AirDriver::Result::Zip;
-        return true;
+    bool Vf36() override { return webZip(inTrick ? 0 : AirZipFlags(d_.type, f_.tmAe0), d_.type); }
+    bool webZip(uint32_t flags, uint32_t type) {
+        switch (h_.webZip(flags, type)) {
+            case AirHooks::WebZipResult::None: return false;
+            case AirHooks::WebZipResult::Zip: result = AirDriver::Result::Zip; return true;
+            case AirHooks::WebZipResult::PointLaunch: result = AirDriver::Result::PointLaunch; return true;
+        }
+        throw std::logic_error("web zip result");
     }
     uint32_t Vf38() override { return dismount ? HostDismount::kVf38 : 4; }
     bool Vf64() override { return !dismount || HostDismount::vf64(TimeInState(), JumpVf28(reinterpret_cast<const FallProc&>(proc_))); }
@@ -452,11 +456,7 @@ public:
     bool Vf35() override { return jump_.Vf35(); }
     bool Chainable() override { return proc_[0x4e0] != 0; }  // 0x12c2ae0
     bool JumpChecks() override { return AirCheckTransitions(d_, tm_, clk_, kCheckGlobals, jump_); }
-    bool WebZip(uint32_t flags, uint32_t type) override {
-        if (!h_.webZip(flags, type)) return false;
-        jump_.result = AirDriver::Result::Zip;
-        return true;
-    }
+    bool WebZip(uint32_t flags, uint32_t type) override { return jump_.webZip(flags, type); }
     bool Tm130() override { return jump_.Tm130(); }
     bool Tm128() override { return jump_.Tm128(); }
     bool SwingCorner() override { return jump_.SwingCorner(); }
