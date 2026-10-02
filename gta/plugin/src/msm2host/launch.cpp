@@ -303,7 +303,9 @@ struct HostLaunch::Impl {
             requested = true;
             return true;
         }
-        bool RequestLedge(uint32_t, const L::PerchRecord&) override { return false; }  // ScaledAnimToLedge not hosted
+        // The TM's ledge branch needs TM +0x7ff bit 2 (indoors, 0x11389b0) or LedgePath +0x78 bit 15; the host is
+        // never indoors and no LS ledge path kind sets bit 15.
+        bool RequestLedge(uint32_t, const L::PerchRecord&) override { unreachable("ScaledAnimToLedge"); }
         void ClearTarget() override { L::LockTarget(m.perch.targeting()); }
         void SetTarget(uint32_t id) override { L::SetForcedId(m.perch.targeting(), id); }
         void SetTargetOwner() override { unreachable("ScaledAnimToLedge"); }

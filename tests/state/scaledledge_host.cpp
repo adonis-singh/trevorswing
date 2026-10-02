@@ -3,7 +3,7 @@
 //    hero graph (GraphSwingAnim(data/anim/graph)): the clip exists, its length, the five config events (0x430d2232,
 //    0x4ca735f3, 0x3425fd39, 0x2bb08463, 0xafea2dde: event time, -1 without), the sync bone 0xbc899af4 at the
 //    sample times (translation) and the whole root translation 0x28cbd40. Checked for the TransitionLedgeGrab
-//    clips the host serves; the point launch's clips (its ScaledAnimToLedge exit declines on the host) are printed.
+//    clips the host serves; the other requesters' clips (free-run mount 0x8c, SprintMount 0xa0) are printed.
 // 2. Runs: every 97th LS LedgePath (data/gta/ledgepaths/gta_ledgepaths.tslp) at t = 0.5, both flags, the hero
 //    0.5 m out along the ledge normal facing the wall, at the height difference each TransitionLedgeGrab clip is
 //    picked for, the request built by LedgeGrabRequestData with the tuning snapshot's type id. Frames at 30 Hz:
@@ -254,7 +254,7 @@ int main(int argc, char** argv) {
     anim.heroGraph().Advance(0.0f);
   }
   served.print("TransitionLedgeGrab clips");
-  other.print("other clips (point launch, not served)");
+  other.print("other clips (free-run mount, SprintMount)");
   fails += served.failures() + (served.entries == 0);
 
   std::ifstream f(argv[3], std::ios::binary);
