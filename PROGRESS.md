@@ -414,3 +414,20 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   (zip-port); body processor vf10/vf16 ported (perch-issue); wall-run top mount ported (swing-port); the host
   uses the port's velocity (swing-host). Feel: rt140 side-by-side 045202 not READY (root turn 77 deg at a clip
   switch); demo23's root flips come from the blend-in after a swing kick, not clip data (gta-host clipflip).
+
+## 2026-10-02 08:00 (lead) rt140 swing energy located; pivot hosted
+- rt140 swing energy (sidebyside, lead): at the old spot the host's web anchor was farther, and the swing reeled the
+  line in 8.9-10.5 m against Peter's 4.6 (line work ~255 vs ~86 J/kg over rows 141-180, the whole energy gap). The
+  swing physics is exact per call on the test set, so the gap was the city. sbs_spot now ranks spots by a tse_game
+  run of the host against Peter's path; at the new spot (sbs-20261002-073221, all automatic checks pass) release
+  energy is 302 vs 362 J/kg and speed 16.6 vs 15.5 m/s. Not READY: the host camera sits at the world origin in
+  jump/fall (zip-port's fix), and the best spots' anchors are still 8-11 m off Peter's.
+- tse_game follows the GTA run (gta-host 74b98337: seeded takeoff, pad-row dt): max 3.6 m over 420 frames on rt140.
+  The GTA log has the web anchor (anchor_x/y/z, 97797a5f).
+- Ledge drops (lead): PivotToDismount's motion step 0x12f6b30 ported (oracle 25M checks, 0 mismatches);
+  HostPivotDismount (5d54af95) on the test set's 11 pivot requests, `pivot_host` 11 runs, 0 failures; not in Ported
+  yet, and its clips have no baked root track. The JumpDismount host waits for swing-host's TSAIR012 (ETA 08:30).
+- Others since 05:30 (their RESULT posts): BeamMove ported and hosted (abilities 025459b6); wall crawl body
+  processors ported (perch-issue 1aebd757) and World::capsuleCast/overlap on the engine world (557e613e); mover
+  rider motion ported, the truck demo fix (zip-port f35c25a4); setting 0x59 recorded per TransitionSwing
+  (msm2-harness 0a96ff8d); the kick's root flips are MSM2's own crossfade on poses 155-180 deg apart (anim-blend).
