@@ -1339,7 +1339,8 @@ def emit_entry(prog, rva, name, sig, stack, rsp_arg):
     for crva, (cname, size) in sorted(prog.consts.items()):
         print(f"    liftHostRange({cname}, sizeof {cname});")
     for grva, expr in sorted(prog.globals.items()):
-        print(f"    liftHostRange({expr}, sizeof *({expr}));")
+        if not expr.startswith("G("):
+            print(f"    liftHostRange({expr}, sizeof *({expr}));")
     if rsp_arg:
         print("    g[4] = a_rsp;  // entry rsp: return address slot, on the caller's stack")
     else:

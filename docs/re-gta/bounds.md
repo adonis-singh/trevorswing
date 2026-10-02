@@ -71,3 +71,14 @@ enters the level, after the placement, and is counted apart.
 | date | dump | resources | words | differ |
 |---|---|---|---|---|
 | 10-02 08:52 | ewb_memory.bin (06:20 session, Legion Square) | dt1_13_0, hi@dt1_rd1_9 | 95,232 | 0 |
+
+`tse_bound_held_replay` on the held vf 44 calls (translation, original and game in every word the original
+wrote; the allocator 0x13cba0 -> 0x13a550 runs translated):
+
+| date | session | calls (store index) | words written | differ |
+|---|---|---|---|---|
+| 10-02 09:45 | ew-bounds, gta5b, tp to Del Perro (`ewh_sb_set_0..3`) | 1828, 1953, 1788, 1784 | 181, 192, 364, 126 | 0 |
+
+The three type names the factory stores at archetype `+0x18` ("Static" `0x27fbecb`, "Archetype" `0x27f18ee`,
+"Instanced" `0x27fa09f`) are GTA addresses (`--global` G(rva)), not copies of the constants. Not reached yet: the
+slot bit 13 path (`0x93b6e0`).
