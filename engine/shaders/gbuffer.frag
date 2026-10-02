@@ -23,8 +23,8 @@ layout(location = 3) in vec3 vTangent;
 layout(location = 4) in vec3 vBinormal;
 layout(location = 5) in vec3 vTint;
 layout(location = 6) flat in uint vDraw;
-layout(location = 7) in vec3 vTerrainUv;
-layout(location = 8) in vec4 vTerrain;
+layout(location = 7) in vec3 vUv1;
+layout(location = 8) in vec4 vLocal;
 
 layout(location = 0) out vec4 gb0;
 layout(location = 1) out vec4 gb1;
@@ -33,6 +33,7 @@ layout(location = 3) out vec4 gb3;
 
 layout(set = 0, binding = 2) uniform sampler samp;
 layout(set = 0, binding = 13) uniform sampler trilinearClamp;
+layout(set = 0, binding = 15) uniform sampler trilinearWrapClamp;  // sdiTrilinearWrapClamp: u repeats, v clamps
 layout(set = 1, binding = 0) uniform texture2D textures[];
 
 vec4 tex(uint slot) { return texture(sampler2D(textures[nonuniformEXT(slot)], samp), vUv); }
@@ -45,12 +46,12 @@ vec4 tex(uint slot, vec2 uv) { return texture(sampler2D(textures[nonuniformEXT(s
 // without). Dry: the wetness terms are 0 (gDynamicBakesAndWetness.z). Parallax (within 20 m of the parallax centre)
 // is not ported; the _pxm effects are as with POMFlags.x 1.
 void terrain(DrawData d) {
-    TerrainData t = terrains[d.terrain];
-    vec2 uv1 = vTerrainUv.xy;
-    vec3 c = vTerrain.rgb;
+    TerrainData t = terrains[d.local];
+    vec2 uv1 = vUv1.xy;
+    vec3 c = vLocal.rgb;
     if ((t.mode & (TM_LOOKUP | TM_LOOKUP_BLEND)) != 0u) {
         vec3 l = texture(sampler2D(textures[nonuniformEXT(t.lookup)], trilinearClamp), uv1).rgb;
-        c = (t.mode & TM_LOOKUP) != 0u ? l : mix(l, vTerrain.rgb, vCol.a);
+        c = (t.mode & TM_LOOKUP) != 0u ? l : mix(l, vLocal.rgb, vCol.a);
     }
     vec3 s = clamp(c, 0.0, 1.0);
     vec4 wa = vec4((1.0 - s.g) * (1.0 - s.b), (1.0 - s.g) * s.b, s.g * (1.0 - s.b), s.g * s.b) * (1.0 - s.r);
@@ -80,8 +81,8 @@ void terrain(DrawData d) {
         falloff = t.specMap.y * 0.001953125 * (q * t.specMap.w + 1.0);
     }
 
-    float shadow = clamp(vTerrain.w - 0.5 + dot(albedo, vec3(1.275, 4.2924, 0.4326)), 0.0, 1.0);
-    if ((t.mode & TM_PARALLAX) != 0u) shadow = mix(1.0, shadow, clamp((vTerrainUv.z * 0.05 - 0.8) * 5.0, 0.0, 1.0));
+    float shadow = clamp(vLocal.w - 0.5 + dot(albedo, vec3(1.275, 4.2924, 0.4326)), 0.0, 1.0);
+    if ((t.mode & TM_PARALLAX) != 0u) shadow = mix(1.0, shadow, clamp((vUv1.z * 0.05 - 0.8) * 5.0, 0.0, 1.0));
 
     gb0 = vec4(albedo * vTint, 1.0);
     gb1 = vec4(n * 0.5 + 0.5, 1.0);
@@ -89,10 +90,50 @@ void terrain(DrawData d) {
     gb3 = vec4(sqrt((G.gLightArtificialIntAmbient0.w + vCol.r) * 0.5), sqrt(vCol.g * 0.5), 0.0, 1.0);
 }
 
+// The temporal dither of PS_FurDeferredTextured with gTemporalDitherEnableFlags 0xbeefb (bits 19 and 9; read live at
+// 0x142ed26a4 by gta_lights_peek, uploaded by fn_c07680) and gStippleAlpha 0: interleaved gradient noise, offset per
+// TAA frame
+float furDither() {
+    float o = float(G.taaFrame.x & 63u) * 5.588237762451171875;
+    return fract(fract((o + gl_FragCoord.x) * 0.067110560834407806396484375 + (o + gl_FragCoord.y) * 0.005837149918079376220703125) * 52.98291778564453125);
+}
+
+// PS_FurDeferredTextured_Zero..Seven of grass_fur (06079..06086) and grass_fur_mask (06087..06094), one shell layer:
+// discarded by the distance fade (dithered from furAlphaDistance.x to .y, none beyond), clipped on its mask channel
+// against furAlphaClip, albedo darkened towards the base layers by furShadow. Dry, and the player's feet (gPlayerL/
+// RFootPos, uv push within 0.19 m) are not near the oracle cameras.
+void fur(DrawData d) {
+    FurData f = furs[d.local];
+    uint layer = (d.flags >> 24) & 7u;
+    float far2 = f.alphaDistance.y * f.alphaDistance.y, r = 1.0 / (far2 - f.alphaDistance.x * f.alphaDistance.x);
+    float fade = clamp(vUv1.z * -r + far2 * r, 0.0, 1.0);
+    if (furDither() > fade) discard;
+    float strength = vCol.a;
+    if ((d.flags & DF_FUR_MASK) != 0u) strength *= tex(f.furMask, vUv1.xy).x;
+    vec4 m = tex(f.mask[layer / 2u], vUv * f.uvScales.y);
+    if (strength * ((layer & 1u) != 0u ? m.a : m.g) < clamp(strength * 2.0, 0.0, 1.0) * (vLocal.w - 0.01) + 0.01) discard;
+
+    vec3 albedo = tex(d.diffuse, vUv * f.uvScales.x).rgb * ((vLocal.z - f.layerParams.w) * fade * strength + f.layerParams.w);
+    if ((d.flags & DF_FUR_MASK) != 0u) albedo *= tex(f.diffuseHf, vLocal.xy * f.uvScales.w).rgb;
+    vec2 b = texture(sampler2D(textures[nonuniformEXT(d.bump)], trilinearWrapClamp), vUv * f.uvScales.z).xy * 2.0 - 1.0;
+    vec2 bb = max(0.001, d.specParams.w) * b;
+    vec3 n = normalize(bb.y * vBinormal + sqrt(abs(1.0 - dot(b, b))) * vNormal + bb.x * vTangent);
+    vec4 s = texture(sampler2D(textures[nonuniformEXT(d.spec)], trilinearClamp), vUv * f.uvScales.x);
+
+    gb0 = vec4(albedo, 1.0);
+    gb1 = vec4(n * 0.5 + 0.5, clamp(vNormal.z * 128.0 - 127.0, 0.0, 1.0));
+    gb2 = vec4(sqrt(d.specParams.x * dot(vec3(s.r * s.r, s.g * s.g, s.b), d.specMask.xyz)), sqrt(s.a * 0.001953125 * d.specParams.y), d.specParams.z, 1.0);
+    gb3 = vec4(sqrt((G.gLightArtificialIntAmbient0.w + G.globalScalars.z * vCol.r) * 0.5), sqrt(vCol.g * 0.5 * G.globalScalars.y), 0.0, 1.0);
+}
+
 void main() {
     DrawData d = draws[vDraw];
     if ((d.flags & DF_TERRAIN) != 0u) {
         terrain(d);
+        return;
+    }
+    if ((d.flags & DF_FUR) != 0u) {
+        fur(d);
         return;
     }
     vec4 diffuse = d.diffuse != NO_TEX ? tex(d.diffuse) : vec4(1);

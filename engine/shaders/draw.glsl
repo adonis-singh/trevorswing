@@ -3,15 +3,17 @@
 struct DrawData {
     vec4 row[3];                  // object-to-world, row-major 3x4
     uint diffuse, bump, spec, palette;  // bindless texture slots, 0xFFFFFFFF = none
-    uint flags;                   // DF_* bits; tint palette row in bits 16..23
+    uint flags;                   // DF_* bits; tint palette row in bits 16..23, DF_FUR: the shell layer in bits 24..26
     float alphaRef;
     float shadowFalloff;          // trees: ShadowFalloff
-    uint terrain;                 // DF_TERRAIN: index into terrains
+    uint local;                   // DF_TERRAIN: index into terrains, DF_FUR: into furs
     vec4 specParams;              // specularIntensityMult, specularFalloffMult, specularFresnel, Bumpiness
     vec4 specMask;                // specMapIntMask.xyz, emissiveMultiplier
     vec4 tree;                    // trees: SelfShadowing, UseTreeNormals, AlphaScale, AlphaTest
     vec4 billboard;               // trees_lod2: treeLod2Params
     vec4 billboardNormal;         // trees_lod2: treeLod2Normal
+    uint uv2;                     // DF_FUR_MASK: uv2s row of the draw's vertex 0, minus the draw's vertex offset
+    uint pad[3];
 };
 
 const uint DF_ALPHA_TEST = 1u, DF_DECAL = 2u, DF_TINT0 = 4u, DF_TINT1 = 8u, DF_CPV = 16u, DF_WATER = 32u;
@@ -20,6 +22,8 @@ const uint DF_EMISSIVE = 128u, DF_EMISSIVE_NIGHT = 256u;
 const uint DF_TREE = 512u, DF_TREE_LOD = 1024u;  // PS_PropFoliageDeferred*; _LOD: ambient occlusion from vertex colour r/g
 const uint DF_BILLBOARD = 2048u;  // trees_lod2: billboard.vert, PS_PropFoliageDeferredLod2, PS_CascadeShadows_texture
 const uint DF_TERRAIN = 4096u;    // terrain_cb_w_4lyr*: gbuffer.frag terrain()
+const uint DF_FUR = 8192u;        // grass_fur*: one draw per shell layer, gbuffer.frag fur()
+const uint DF_FUR_MASK = 16384u;  // grass_fur_mask: fur strength from furMaskSampler, albedo times diffuseHfSampler
 const uint NO_TEX = 0xFFFFFFFFu;
 
 // Per terrain material of the frame. Must match struct TerrainData in engine/src/render/renderer.cpp.
@@ -38,5 +42,19 @@ const uint TM_LOOKUP = 8u;        // _cm: layer weights from the lookup map
 const uint TM_UV1 = 16u;          // _2tex: layers 1-3 at uv1
 const uint TM_PARALLAX = 32u;     // _pxm: self shadow 1 within 16 m of the parallax centre, as with parallax off
 
+// Per fur material of the frame (grass_fur_locals). Must match struct FurData in engine/src/render/renderer.cpp.
+struct FurData {
+    uint mask[4];         // fur_grass_rgba4_0..3: layers 2i and 2i+1 clip on mask i's green and alpha
+    uint furMask, diffuseHf;  // grass_fur_mask: furMaskSampler, diffuseHfSampler
+    uint pad[2];
+    vec4 layerParams;     // furLayerParams: x shell spacing along the normal, w albedo scale at full fade
+    vec4 uvScales;        // furUvScales: x diffuse and spec, y masks, z bump, w diffuseHf
+    vec4 alphaDistance;   // furAlphaDistance: the fade from x to y metres
+    vec4 alphaClip[2];    // furAlphaClip03, furAlphaClip47
+    vec4 shadow[2];       // furShadow03, furShadow47
+};
+
 layout(std430, set = 0, binding = 1) readonly buffer Draws { DrawData draws[]; };
 layout(std430, set = 0, binding = 12) readonly buffer Terrains { TerrainData terrains[]; };
+layout(std430, set = 0, binding = 14) readonly buffer Furs { FurData furs[]; };
+layout(std430, set = 0, binding = 16) readonly buffer Uv2s { vec2 uv2s[]; };  // drawables.tsc uv2

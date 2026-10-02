@@ -13,7 +13,8 @@ occlusion buffers, viewports and occluder lists (see occlusion), the lights
 state at [0x143d39ec0]+0x1000 (+0x1008, +0x100c scale LOD light distances) and the timecycle frame's
 light_falloff_mult / lodlight_range_mult ([0x14481c8c0]+0x68c). Once: lights.cutoff defaults 0x143d3ef70, the fade multipliers at
 [0x143d39ec0]+0x1410, globals 0x142888668..0x142888688, 0x14481c36c, 0x14481c3a0, 0x1447125b4, and the SSAO technique
-0x142886448 (the switch at 0x3473f0: 1 and 10 fn_347c90, 2 fn_348810, 3 fn_348d70, 4..6 fn_349480); the SSDO state
+0x142886448 (the switch at 0x3473f0: 1 and 10 fn_347c90, 2 fn_348810, 3 fn_348d70, 4..6 fn_349480); the TAA-on byte
+0x142ed24e8 and gTemporalDitherEnableFlags 0x142ed26a4 (fn_309700, uploaded by fn_c07680); the SSDO state
 0x142fa61e0 (resolution index, technique, flags, effect index at +0xc), its tunables 0x1428863e0 and the texture and
 resource headers of its targets (0x142fa5f10 linear depth, 0x142fa6200 DO result, ...; resource +0x18/+0x1a size).
 
@@ -247,8 +248,10 @@ def session(shots, out):
     send("freeze 1")
     record = {"globals": {}, "shots": []}
     g = record["globals"]
+    g["taa_on_2ed24e8"] = peek("img+0x2ed24e8", 1)[0]
+    g["temporal_dither_flags_2ed26a4"] = struct.unpack("<I", peek("img+0x2ed26a4", 4))[0]
     g["cutoff_3d3ef70"] = floats(peek("img+0x3d3ef70", 16))
-    g["fade_mult_heap_1410"] = floats(peek("[img+0x3d39ec0]+0x1410", 16))
+    g["fade_mult_heap_1410"] = floats(peek_settled("[img+0x3d39ec0]+0x1410", 16))
     g["g_2888668"] = floats(peek("img+0x2888668", 36))
     g["g_481c36c"] = floats(peek("img+0x481c36c", 4))
     g["g_481c3a0"] = floats(peek("img+0x481c3a0", 16))

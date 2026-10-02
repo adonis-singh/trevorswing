@@ -92,3 +92,27 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   gUseComputeShaderOutputBuffer, ...), grassbatch_instmtx gInstanceVars; VS 01106 reads m0[0..22] of the locals and
   an 8-entry rotation table. Import: CodeWalker YmapFile.GrassInstanceBatches; a full reimport rewrites the shared
   drawables/textures caches (coordinate on the board).
+
+## 10-02 04:30-05:50 fur grass (grass_fur, grass_fur_mask)
+
+- Programs: VS_FurTransformD_Zero..Seven 01118-01125 (_mask 01126-01133), PS_FurDeferredTextured 06079-06086 (_mask
+  06087-06094). Layer k: position + k furLayerParams.x NORMAL (as stored), furShadow[k] and furAlphaClip[k] passed
+  as TEXCOORD_1_1.xy, fade sat((far^2 - d^2) / (far^2 - near^2)) from furAlphaDistance, d from the unoffset position.
+  Masks: layers 0-1 fur_grass_rgba4_0 (binding 15), 2-3 _1, 4-5 _2, 6-7 _3; even layers clip on green, odd on alpha.
+  _mask: binding 19 furMaskSampler at uv1 (.x times vertex alpha = strength), 20 diffuseHfSampler at uv2 x
+  furUvScales.w (times albedo), stipple moves to 21. No shadow technique in the effect.
+- Dither: gTemporalDitherEnableFlags = misc_globals +360 (register of gUmGlobalPrevTimer +352, gTemporalFrameNumber
+  +356), uploaded by fn_c07680 from fn_309700 (0x142ed26a4 when TAA 0x142ed24e8 is on). fn_4b0d90 initialises it to
+  0xbeef9; live (gta_lights_peek, gta_raycast_car 1300): TAA 1, flags 0xbeefb. Bit 19 set -> temporal path, bit 9
+  set -> interleaved gradient noise offset by (frame & 63) x 5.588; the offset applies when gStippleAlpha (+392,
+  fn_c020c0 / fn_c02e70, 0 unless a stipple fade) is 0.
+- uv2 of grass_fur_mask is float2 in the game (1.42392, up to 321.5): a half in col1 would be off by 0.25 there, so
+  drawables.tsc has sections uv2 (79,524 float2) and uv2geoms (334), uploaded once, fetched by gl_VertexIndex +
+  DrawData.uv2. Re-import in data/scratch/engine-render/cache_fur: textures, world, peds, collision, vehmodels
+  byte-equal to data/engine/cache; drawables.tsc vertices byte-equal (the earlier col1 try changed only bytes 40-43
+  of exactly the 79,524 fur_mask vertices).
+- Oracle (oracle_fur4, 48 shots, against oracle_terrain): gta_raycast_car psnr 21.63 -> 21.86, overview 20.51 ->
+  20.62, traffic 21.47 -> 21.49, swing_roof unchanged. Sheet data/scratch/engine-render/fur/sheet.jpg, crop
+  lawn_crop.jpg: the Legion Square lawn goes from the pale flat shell texture to GTA's green (the shells are past
+  25 m, so only the base mesh shows, as in GTA).
+- Terrain (oracle_terrain, 132 shots against oracle_taa): unchanged except gta_raycast_overview psnr 20.46 -> 20.51.

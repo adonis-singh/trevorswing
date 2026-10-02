@@ -135,13 +135,14 @@ struct DrawData {
     uint32_t flags;
     float alphaRef;
     float shadowFalloff;
-    uint32_t terrain;
+    uint32_t local;
     float specParams[4];
     float specMask[4];
     float tree[4];
     float billboard[4], billboardNormal[4];
+    uint32_t uv2, pad[3];
 };
-static_assert(sizeof(DrawData) == 160);
+static_assert(sizeof(DrawData) == 176);
 
 // engine/shaders/draw.glsl
 struct TerrainData {
@@ -150,6 +151,18 @@ struct TerrainData {
     float params[4], specMap[4];
 };
 static_assert(sizeof(TerrainData) == 96);
+
+// engine/shaders/draw.glsl
+struct FurData {
+    uint32_t mask[4], furMask, diffuseHf, pad[2];
+    float layerParams[4], uvScales[4], alphaDistance[4], alphaClip[2][4], shadow[2][4];
+};
+static_assert(sizeof(FurData) == 144);
+constexpr uint32_t kFurLayers = 8;
+// drawables.tsc uv2geoms
+struct Uv2Geom {
+    uint32_t geom, row;
+};  // the passes of grass_fur's deferred technique (VS/PS _Zero.._Seven)
 
 // sky.tsc "skyverts" (engine/importer/Sky.cs)
 struct SkyVertex {
@@ -172,7 +185,7 @@ static_assert(sizeof(HatDraw) == 448);
 
 namespace DF {
 constexpr uint32_t AlphaTest = 1, Decal = 2, Tint0 = 4, Tint1 = 8, Cpv = 16, SpecParams = 64, Emissive = 128, EmissiveNight = 256, Tree = 512, TreeLod = 1024,
-                   Billboard = 2048, Terrain = 4096;
+                   Billboard = 2048, Terrain = 4096, Fur = 8192, FurMask = 16384;
 }
 namespace TM {
 constexpr uint32_t Bump = 1, SpecMap = 2, LookupBlend = 4, Lookup = 8, Uv1 = 16, Parallax = 32;
@@ -232,6 +245,7 @@ struct Globals {
     Vec4f coronaParams, coronaBase;
     Vec4f ssdoProjParams, gSSAOParams0, gSSAOParams5, ssdoResultSize, ssdoProj, ssdoParams;
     std::array<Vec4f, 3> viewInverse;
+    uint32_t taaFrame[4];
 };
 
 // Opaque also covers alpha-clipped materials. ShadowProxy materials are drawn only into the shadow maps.
@@ -264,7 +278,7 @@ struct MatInfo {
     float shadowFalloff = 0;
     float tree[4] = {0, 0, 0, 0};
     float billboard[4] = {0, 0, 0, 0}, billboardNormal[4] = {0, 0, 0, 0};
-    uint32_t terrain = kNoTex;  // DF::Terrain: index into terrainMats
+    uint32_t local = kNoTex;  // DF::Terrain: index into terrainMats, DF::Fur: into furMats
     MatClass cls = MatClass::Opaque;
 };
 
@@ -303,6 +317,8 @@ struct Renderer::Impl {
     std::span<const Vec4f> values;  // float4s
     std::vector<MatInfo> mats;
     std::vector<TerrainData> terrainMats;  // textures as textures.tsc indices
+    std::vector<FurData> furMats;          // textures as textures.tsc indices
+    std::unordered_map<uint32_t, uint32_t> geomUv2;  // grass_fur_mask geometry -> first drawables.tsc uv2 row
     SceneLights sceneLights;
     Occlusion occlusion;
     uint32_t lightFalloffVar, lodlightRangeVar;
@@ -315,7 +331,8 @@ struct Renderer::Impl {
 
     vk::Context ctx;
     Streamer streamer;
-    VkSampler sampler = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE, clampSampler = VK_NULL_HANDLE, trilinearClampSampler = VK_NULL_HANDLE;
+    VkSampler sampler = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE, clampSampler = VK_NULL_HANDLE, trilinearClampSampler = VK_NULL_HANDLE,
+              trilinearWrapClampSampler = VK_NULL_HANDLE;
     VkDescriptorSetLayout frameLayout = VK_NULL_HANDLE, targetLayout = VK_NULL_HANDLE;
     VkDescriptorPool descPool = VK_NULL_HANDLE;
     VkDescriptorSet frameSet = VK_NULL_HANDLE, targetSet = VK_NULL_HANDLE;
@@ -327,7 +344,7 @@ struct Renderer::Impl {
                pBillboard = VK_NULL_HANDLE, pBillboardShadow = VK_NULL_HANDLE, pSsdoDownscale = VK_NULL_HANDLE, pSsdo = VK_NULL_HANDLE,
                pSsdoUpscale = VK_NULL_HANDLE, pTaa = VK_NULL_HANDLE, pTaaResolve = VK_NULL_HANDLE;
     vk::Image shadowAtlas, perlinMap;
-    vk::Buffer globalsBuf, exposureBuf, skyBuf, hatMeshBuf;
+    vk::Buffer globalsBuf, exposureBuf, skyBuf, hatMeshBuf, uv2Buf;
     uint32_t skyIndexCount = 0;
     const fmt::HatManager& hatManager;
     std::span<const fmt::HatFrag> hatFrags;
@@ -404,6 +421,11 @@ struct Renderer::Impl {
         std::memcpy(hb, &hatIndexCount, 4);
         std::memcpy(hb + 4, hatIdx.data(), hatIdx.size_bytes());
         std::memcpy(hb + 4 + hatIdx.size_bytes(), hatVerts.data(), hatVerts.size_bytes());
+        auto uv2 = c.drawables.get<std::array<float, 2>>("uv2");
+        for (const Uv2Geom& u : c.drawables.get<Uv2Geom>("uv2geoms")) geomUv2[u.geom] = u.row;
+        uv2Buf = ctx.buffer(std::max<size_t>(8, uv2.size_bytes()), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        std::memcpy(uv2Buf.mapped, uv2.data(), uv2.size_bytes());
         createLayouts();
         createPipelines();
     }
@@ -418,9 +440,11 @@ struct Renderer::Impl {
         ctx.destroy(perlinMap);
         ctx.destroy(skyBuf);
         ctx.destroy(hatMeshBuf);
+        ctx.destroy(uv2Buf);
         vkDestroySampler(ctx.dev, shadowSampler, nullptr);
         vkDestroySampler(ctx.dev, clampSampler, nullptr);
         vkDestroySampler(ctx.dev, trilinearClampSampler, nullptr);
+        vkDestroySampler(ctx.dev, trilinearWrapClampSampler, nullptr);
         vkDestroyPipelineLayout(ctx.dev, layout, nullptr);
         vkDestroyDescriptorPool(ctx.dev, descPool, nullptr);
         vkDestroyDescriptorSetLayout(ctx.dev, frameLayout, nullptr);
@@ -482,6 +506,7 @@ struct Renderer::Impl {
             }
             if (mi.diffuse == kNoTex) mi.diffuse = layer0;
             if (shader.starts_with("terrain_cb_w_4lyr")) classifyTerrain(ma, shader, mi);
+            if (shader.starts_with("grass_fur")) classifyFur(ma, shader, mi);
             // terrain_cb_* and normal_diffspec* carry only part of the set; their own pixel programs are not ported yet
             if (hasInt) mi.flags |= DF::SpecParams;
             // ped and vehicle effects have no specMapIntMask; intensity from the spec map's red channel (inferred, their
@@ -504,8 +529,42 @@ struct Renderer::Impl {
             }
             if (skip.count(shader)) mi.cls = MatClass::Skip;
             if (shader == "trees_shadow_proxy") mi.cls = MatClass::ShadowProxy;
-            mi.castsShadow = mi.cls == MatClass::Opaque || mi.cls == MatClass::ShadowProxy;
+            // grass_fur has no shadow technique
+            mi.castsShadow = (mi.cls == MatClass::Opaque || mi.cls == MatClass::ShadowProxy) && !(mi.flags & DF::Fur);
         }
+    }
+
+    // grass_fur, grass_fur_mask: the textures and grass_fur_locals of PS_FurDeferredTextured (gbuffer.frag fur). The
+    // four layer masks are parameters 0x65E15377, 0xAEA56292, 0x958EB755, 0x533D9FB8 (fur_grass_rgba4_0..3 in every
+    // material; their names are not in the hash list).
+    void classifyFur(const fmt::Material& ma, const std::string& shader, MatInfo& mi) {
+        FurData f{};
+        f.furMask = f.diffuseHf = kNoTex;
+        bool masked = shader == "grass_fur_mask";
+        std::unordered_map<uint32_t, uint32_t*> texSlot = {{0x65E15377u, &f.mask[0]}, {0xAEA56292u, &f.mask[1]}, {0x958EB755u, &f.mask[2]},
+                                                           {0x533D9FB8u, &f.mask[3]}};
+        if (masked) texSlot[joaat("furmasksampler")] = &f.furMask, texSlot[joaat("diffusehfsampler")] = &f.diffuseHf;
+        std::unordered_map<uint32_t, float*> vecSlot = {{joaat("furlayerparams"), f.layerParams},    {joaat("furuvscales"), f.uvScales},
+                                                        {joaat("furalphadistance"), f.alphaDistance}, {joaat("furalphaclip03"), f.alphaClip[0]},
+                                                        {joaat("furalphaclip47"), f.alphaClip[1]},    {joaat("furshadow03"), f.shadow[0]},
+                                                        {joaat("furshadow47"), f.shadow[1]}};
+        size_t texFound = 0, vecFound = 0;
+        for (uint32_t p = ma.paramStart; p < ma.paramStart + ma.paramCount; p++) {
+            const auto& pa = params[p];
+            if (pa.type == fmt::ParamTexture) {
+                auto it = texSlot.find(pa.hash);
+                if (it == texSlot.end()) continue;
+                if (pa.texture == fmt::kTexNull || pa.texture == fmt::kTexUnresolved) fatal("material of " + shader + " has an unresolved fur texture");
+                *it->second = pa.texture, texFound++;
+            } else if (auto it = vecSlot.find(pa.hash); it != vecSlot.end()) {
+                std::copy_n(values[pa.valueStart].data(), 4, it->second), vecFound++;
+            }
+        }
+        if (texFound != texSlot.size() || vecFound != vecSlot.size() || mi.diffuse == kNoTex || mi.bump == kNoTex || mi.spec == kNoTex)
+            fatal("material of " + shader + " lacks a grass_fur parameter");
+        mi.flags |= DF::Fur | (masked ? DF::FurMask : 0);
+        mi.local = static_cast<uint32_t>(furMats.size());
+        furMats.push_back(f);
     }
 
     // terrain_cb_w_4lyr*: the textures and terrain_cb_common_locals of the effect's pixel program (gbuffer.frag terrain).
@@ -546,7 +605,7 @@ struct Renderer::Impl {
             if (t.diffuse[i] == kNoTex || ((t.mode & TM::Bump) && t.bump[i] == kNoTex) || ((t.mode & TM::SpecMap) && t.height[i] == kNoTex)) return;
         if ((t.mode & (TM::Lookup | TM::LookupBlend)) && t.lookup == kNoTex) return;
         mi.flags |= DF::Terrain;
-        mi.terrain = static_cast<uint32_t>(terrainMats.size());
+        mi.local = static_cast<uint32_t>(terrainMats.size());
         terrainMats.push_back(t);
     }
 
@@ -572,9 +631,11 @@ struct Renderer::Impl {
         csi.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
         csi.maxLod = VK_LOD_CLAMP_NONE;
         VK(vkCreateSampler(ctx.dev, &csi, nullptr, &trilinearClampSampler));  // sdiTrilinearClamp
+        csi.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        VK(vkCreateSampler(ctx.dev, &csi, nullptr, &trilinearWrapClampSampler));  // sdiTrilinearWrapClamp
 
         const VkShaderStageFlags all = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
-        VkDescriptorSetLayoutBinding fb[14] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
+        VkDescriptorSetLayoutBinding fb[17] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
                                               {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
                                               {2, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},
                                               {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
@@ -587,9 +648,12 @@ struct Renderer::Impl {
                                               {10, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // cloud hat draws
                                               {11, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // coronas
                                               {12, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // terrain materials
-                                              {13, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr}};        // trilinear clamp
+                                              {13, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},         // trilinear clamp
+                                              {14, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // fur materials
+                                              {15, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},         // trilinear wrap u, clamp v
+                                              {16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr}};  // grass_fur_mask uv2
         VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        lci.bindingCount = 14;
+        lci.bindingCount = 17;
         lci.pBindings = fb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &frameLayout));
         // G-buffer 0-3, depth, HDR, shadow atlas, perlin map, bloom chain; SSDO linear depth, packed result and AO
@@ -613,8 +677,8 @@ struct Renderer::Impl {
         lci.pNext = nullptr;
 
         VkDescriptorPoolSize sizes[5] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 9},
-                                         {VK_DESCRIPTOR_TYPE_SAMPLER, 4},
+                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 11},
+                                         {VK_DESCRIPTOR_TYPE_SAMPLER, 5},
                                          {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 13 + kBloomTargets},
                                          {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -633,12 +697,14 @@ struct Renderer::Impl {
         targetSet = sets[1];
 
         VkDescriptorBufferInfo gi{globalsBuf.buf, 0, VK_WHOLE_SIZE}, ei{exposureBuf.buf, 0, VK_WHOLE_SIZE}, ki{skyBuf.buf, 0, VK_WHOLE_SIZE},
-            hi{hatMeshBuf.buf, 0, VK_WHOLE_SIZE};
+            hi{hatMeshBuf.buf, 0, VK_WHOLE_SIZE}, ui{uv2Buf.buf, 0, VK_WHOLE_SIZE};
         VkDescriptorImageInfo si{sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}, ssi2{shadowSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
-            csi2{clampSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}, tsi{trilinearClampSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
-        VkWriteDescriptorSet w[8]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
-                                  {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
-                                  {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+            csi2{clampSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}, tsi{trilinearClampSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
+            twi{trilinearWrapClampSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+        VkWriteDescriptorSet w[10]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
         w[0].dstSet = frameSet, w[0].dstBinding = 0, w[0].descriptorCount = 1, w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, w[0].pBufferInfo = &gi;
         w[1].dstSet = frameSet, w[1].dstBinding = 2, w[1].descriptorCount = 1, w[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[1].pImageInfo = &si;
         w[2].dstSet = frameSet, w[2].dstBinding = 3, w[2].descriptorCount = 1, w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[2].pBufferInfo = &ei;
@@ -647,7 +713,9 @@ struct Renderer::Impl {
         w[5].dstSet = frameSet, w[5].dstBinding = 8, w[5].descriptorCount = 1, w[5].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[5].pImageInfo = &csi2;
         w[6].dstSet = frameSet, w[6].dstBinding = 9, w[6].descriptorCount = 1, w[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[6].pBufferInfo = &hi;
         w[7].dstSet = frameSet, w[7].dstBinding = 13, w[7].descriptorCount = 1, w[7].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[7].pImageInfo = &tsi;
-        vkUpdateDescriptorSets(ctx.dev, 8, w, 0, nullptr);
+        w[8].dstSet = frameSet, w[8].dstBinding = 15, w[8].descriptorCount = 1, w[8].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[8].pImageInfo = &twi;
+        w[9].dstSet = frameSet, w[9].dstBinding = 16, w[9].descriptorCount = 1, w[9].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[9].pBufferInfo = &ui;
+        vkUpdateDescriptorSets(ctx.dev, 10, w, 0, nullptr);
 
         VkDescriptorSetLayout all3[3] = {frameLayout, streamer.textureSetLayout(), targetLayout};
         VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -1230,6 +1298,18 @@ struct Renderer::Impl {
             }
             return terrainOf[m];
         };
+        std::vector<FurData> furs;
+        std::vector<uint32_t> furOf(furMats.size(), kNoTex);
+        auto frameFur = [&](uint32_t m) {
+            if (furOf[m] == kNoTex) {
+                FurData f = furMats[m];
+                for (uint32_t& t : f.mask) t = streamer.texture(t);
+                if (f.furMask != kNoTex) f.furMask = streamer.texture(f.furMask), f.diffuseHf = streamer.texture(f.diffuseHf);
+                furOf[m] = static_cast<uint32_t>(furs.size());
+                furs.push_back(f);
+            }
+            return furOf[m];
+        };
         std::vector<VkDrawIndexedIndirectCommand> opaque, twoSided, billboard, decal;
         std::vector<std::pair<float, VkDrawIndexedIndirectCommand>> alpha;  // drawn back to front after the decals
         std::vector<VkDrawIndexedIndirectCommand> shadow[kCascades], shadowBillboard[kCascades];
@@ -1297,7 +1377,18 @@ struct Renderer::Impl {
                     std::memcpy(dd.billboard, mat.billboard, sizeof(dd.billboard));
                     std::memcpy(dd.billboardNormal, mat.billboardNormal, sizeof(dd.billboardNormal));
                     dd.shadowFalloff = mat.shadowFalloff;
-                    if (mat.flags & DF::Terrain) dd.terrain = frameTerrain(mat.terrain);
+                    if (mat.flags & DF::Terrain) dd.local = frameTerrain(mat.local);
+                    if (mat.flags & DF::Fur) {
+                        dd.local = frameFur(mat.local);
+                        if (mat.flags & DF::FurMask) dd.uv2 = geomUv2.at(gi) - static_cast<uint32_t>(places[k].vertexOffset);
+                        for (uint32_t layer = 0; layer < kFurLayers; layer++) {
+                            opaque.push_back({geo.indexCount, 1, places[k].firstIndex, places[k].vertexOffset, static_cast<uint32_t>(draws.size())});
+                            draws.push_back(dd);
+                            draws.back().flags |= layer << 24;
+                        }
+                        tris += kFurLayers * geo.indexCount / 3;
+                        continue;
+                    }
                     VkDrawIndexedIndirectCommand cmd{geo.indexCount, 1, places[k].firstIndex, places[k].vertexOffset, static_cast<uint32_t>(draws.size())};
                     bool isBillboard = mat.flags & DF::Billboard;
                     if (drawView) {
@@ -1334,7 +1425,7 @@ struct Renderer::Impl {
             std::memcpy(dd.specMask, mat.specMask, sizeof(dd.specMask));
             std::memcpy(dd.tree, mat.tree, sizeof(dd.tree));
             dd.shadowFalloff = mat.shadowFalloff;
-            if (mat.flags & DF::Terrain) dd.terrain = frameTerrain(mat.terrain);
+            if (mat.flags & DF::Terrain) dd.local = frameTerrain(mat.local);
             VkDrawIndexedIndirectCommand cmd{static_cast<uint32_t>(sm.idx.size()), 1, static_cast<uint32_t>(dynIdx.size()),
                                              static_cast<int32_t>(dynVerts.size()), static_cast<uint32_t>(draws.size())};
             dynVerts.insert(dynVerts.end(), sm.verts.begin(), sm.verts.end());
@@ -1385,17 +1476,23 @@ struct Renderer::Impl {
         vk::Buffer terrainBuf = ctx.buffer(std::max<size_t>(sizeof(TerrainData), terrains.size() * sizeof(TerrainData)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         std::memcpy(terrainBuf.mapped, terrains.data(), terrains.size() * sizeof(TerrainData));
+        vk::Buffer furBuf = ctx.buffer(std::max<size_t>(sizeof(FurData), furs.size() * sizeof(FurData)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        std::memcpy(furBuf.mapped, furs.data(), furs.size() * sizeof(FurData));
         VkDescriptorBufferInfo dbi{drawBuf.buf, 0, VK_WHOLE_SIZE}, lbi{lightBuf.buf, 0, VK_WHOLE_SIZE}, sbi{spriteBuf.buf, 0, VK_WHOLE_SIZE},
-            hbi{hatBuf.buf, 0, VK_WHOLE_SIZE}, cbi{coronaBuf.buf, 0, VK_WHOLE_SIZE}, tbi{terrainBuf.buf, 0, VK_WHOLE_SIZE};
-        VkWriteDescriptorSet wd[6]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
-                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+            hbi{hatBuf.buf, 0, VK_WHOLE_SIZE}, cbi{coronaBuf.buf, 0, VK_WHOLE_SIZE}, tbi{terrainBuf.buf, 0, VK_WHOLE_SIZE},
+            fbi{furBuf.buf, 0, VK_WHOLE_SIZE};
+        VkWriteDescriptorSet wd[7]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
         wd[0].dstSet = frameSet, wd[0].dstBinding = 1, wd[0].descriptorCount = 1, wd[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[0].pBufferInfo = &dbi;
         wd[1].dstSet = frameSet, wd[1].dstBinding = 5, wd[1].descriptorCount = 1, wd[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[1].pBufferInfo = &lbi;
         wd[2].dstSet = frameSet, wd[2].dstBinding = 6, wd[2].descriptorCount = 1, wd[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[2].pBufferInfo = &sbi;
         wd[3].dstSet = frameSet, wd[3].dstBinding = 10, wd[3].descriptorCount = 1, wd[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[3].pBufferInfo = &hbi;
         wd[4].dstSet = frameSet, wd[4].dstBinding = 11, wd[4].descriptorCount = 1, wd[4].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[4].pBufferInfo = &cbi;
         wd[5].dstSet = frameSet, wd[5].dstBinding = 12, wd[5].descriptorCount = 1, wd[5].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[5].pBufferInfo = &tbi;
-        vkUpdateDescriptorSets(ctx.dev, 6, wd, 0, nullptr);
+        wd[6].dstSet = frameSet, wd[6].dstBinding = 14, wd[6].descriptorCount = 1, wd[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[6].pBufferInfo = &fbi;
+        vkUpdateDescriptorSets(ctx.dev, 7, wd, 0, nullptr);
 
         // targets
         const VkImageUsageFlags rt = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -1573,6 +1670,8 @@ struct Renderer::Impl {
             vkCmdPipelineBarrier2(cb, &ud);
             vkCmdUpdateBuffer(cb, globalsBuf.buf, offsetof(Globals, viewProj), sizeof(vp), vp);
             vkCmdUpdateBuffer(cb, globalsBuf.buf, offsetof(Globals, projParams), sizeof(pp), pp);
+            uint32_t frame[4] = {k + 1, 0, 0, 0};
+            vkCmdUpdateBuffer(cb, globalsBuf.buf, offsetof(Globals, taaFrame), sizeof(frame), frame);
             ub = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, nullptr, TRANSFER, VK_ACCESS_2_TRANSFER_WRITE_BIT, SHADERS, VK_ACCESS_2_UNIFORM_READ_BIT};
             vkCmdPipelineBarrier2(cb, &ud);
 
@@ -1764,6 +1863,7 @@ struct Renderer::Impl {
         ctx.destroy(hatBuf);
         ctx.destroy(coronaBuf);
         ctx.destroy(terrainBuf);
+        ctx.destroy(furBuf);
         ctx.destroy(cmdBuf);
         ctx.destroy(dynVB);
         ctx.destroy(dynIB);

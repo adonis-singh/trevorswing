@@ -7,7 +7,7 @@ using SharpDX;
 sealed class DrawableImport
 {
     readonly CacheFile df, tf;
-    readonly Section drw, mdl, geo, mat, par, val, vtx, idx, lit, tex, texdata;
+    readonly Section drw, mdl, geo, mat, par, val, vtx, idx, lit, uv2, uv2geo, tex, texdata;
     readonly Dictionary<string, uint> texIndex = new Dictionary<string, uint>();
     readonly Dictionary<uint, YddFile> ydds = new Dictionary<uint, YddFile>();
     readonly LinkedList<(uint, YtdFile)> ytdLru = new LinkedList<(uint, YtdFile)>();
@@ -22,6 +22,7 @@ sealed class DrawableImport
         drw = df.Add("drawables", 96); mdl = df.Add("models", 64); geo = df.Add("geoms", 48);
         mat = df.Add("materials", 32); par = df.Add("params", 28); val = df.Add("values", 16);
         vtx = df.Add("vertices", 48); idx = df.Add("indices", 2); lit = df.Add("lights", 216);
+        uv2 = df.Add("uv2", 8); uv2geo = df.Add("uv2geoms", 8);
         tf = new CacheFile(texturesPath);
         tex = tf.Add("textures", 64); texdata = tf.Add("texdata", 1);
     }
@@ -291,8 +292,10 @@ sealed class DrawableImport
     static sbyte Sn8(float v) => (sbyte)Math.Round(Math.Clamp(v, -1f, 1f) * 127f);
 
     // billboard (trees_lod2): uv0 holds the corner offset (uv0 - 0.5) * uv2, col1 the float bits of uv2.x and tan
-    // those of uv3.x, the inputs of VS_PropFoliageDeferredLod2 / VS_Cascade_PropFoliageLod2 (fxdb 01275, 01281)
-    bool WriteGeometry(DrawableGeometry g, uint material, bool billboard, string what)
+    // those of uv3.x, the inputs of VS_PropFoliageDeferredLod2 / VS_Cascade_PropFoliageLod2 (fxdb 01275, 01281).
+    // withUv2 (grass_fur_mask, VS_FurTransformD 01126): uv2 per vertex in the uv2 section, the geometry and its first
+    // row in uv2geoms
+    bool WriteGeometry(DrawableGeometry g, uint material, bool billboard, bool withUv2, string what)
     {
         var rep = Program.Rep;
         var vd = g.VertexData; var ib = g.IndexBuffer?.Indices;
@@ -301,6 +304,7 @@ sealed class DrawableImport
         bool Has(int s) => ((flags >> s) & 1) != 0;
         if (!Has(0)) { rep.Fail("geometry_no_position", what); return false; }
         if (billboard && !(Has(6) && Has(8) && Has(9))) throw new Exception($"trees_lod2 vertex flags {flags:x} in {what}");
+        if (withUv2 && !Has(8)) throw new Exception($"grass_fur_mask vertex flags {flags:x} in {what}");
         int stride = vd.VertexStride, n = vd.VertexCount;
         var b = vd.VertexBytes;
         int oP = info.GetComponentOffset(0), oN = info.GetComponentOffset(3), oC0 = info.GetComponentOffset(4), oC1 = info.GetComponentOffset(5);
@@ -349,6 +353,11 @@ sealed class DrawableImport
                 else vtx.U(0);
             }
             vtx.End();
+        }
+        if (withUv2)
+        {
+            uv2geo.U((uint)geo.Count); uv2geo.U((uint)uv2.Count); uv2geo.End();
+            for (int v = 0; v < n; v++) { uv2.F(Comp(b, v * stride + oT2, tT2, 0)); uv2.F(Comp(b, v * stride + oT2, tT2, 1)); uv2.End(); }
         }
         nVerts += (uint)n;
         int icount = (int)g.IndicesCount;
@@ -424,8 +433,8 @@ sealed class DrawableImport
                 foreach (var g in m.Geometries ?? Array.Empty<DrawableGeometry>())
                 {
                     if (g.ShaderID >= shaders.Length) { rep.Fail("geometry_bad_shader", $"{src} shader {g.ShaderID}/{shaders.Length}"); continue; }
-                    bool billboard = Program.Name(shaders[g.ShaderID].Name) == "trees_lod2";
-                    if (WriteGeometry(g, matStart + g.ShaderID, billboard, $"{src} lod{l} model{mi}")) geom?.Invoke(g);
+                    string effect = Program.Name(shaders[g.ShaderID].Name);
+                    if (WriteGeometry(g, matStart + g.ShaderID, effect == "trees_lod2", effect == "grass_fur_mask", $"{src} lod{l} model{mi}")) geom?.Invoke(g);
                     rep.Count("drawables", "geometries");
                 }
                 mdl.M34(xf[mi]); mdl.U(gstart); mdl.U((uint)geo.Count - gstart); mdl.U(m.RenderMaskFlags); mdl.U(m.HasSkin != 0 ? 1u : 0u);
