@@ -390,6 +390,46 @@ moves, 70,622 actor events, 0 mismatches. Mutations 35/38; the three survivors a
 time >= 0, the played clip vs the requested one after the play block, gait == -1 vs < 0 where the gait is -1 or a
 table index).
 
+## BeamPathFinder (ported, `port/state/beam_finder.cpp`, `state_beam_finder.h`)
+
+A hero component (ClassInfo 0xb1f87f0, 0x240 bytes; the beam Locals find it through 0x29bd7b0(Local +0x148)). 0xf952b0
+(from BeamBase OnEnter 0x12039ce) adds it if missing and activates it on the perched ref (0xf95290: ref +0x1e8,
+entryFound / entryAligned cleared, active, then Inputs). Two passes run it for components with flags +0x25 bit 0 set
+and bit 1 clear:
+- the update pass 0xf93640 (and the refresh 0xf97800), active finders only: Inputs 0xf96a30 (actor matrix, stick,
+  AvailableLength 0xfa9740 / 0xfa9610 both ways to 5 m with 45-degree turns into availAhead / availBehind and their
+  same-path lengths bendAhead / bendBehind, the mover radius, the walk direction: the BeamMove Local's +0x2ad bit 5,
+  else tangent . actor forward > 0), Entry 0xf95670, Distances 0xf937b0, Issue 0xf94030, Hop 0xf96cc0;
+- the results pass 0xf935d0 (0xf96510): active from the macro state's 0x100000 bit while the ref is set (the ref is
+  dropped otherwise), Inputs when active, Results 0xf953f0 (the sweep results, first hit per list), then Distances.
+
+Entry: on a linear path (ctype 2) the control points before and after the perch's segment are candidates when the path
+turns there by more than 45 degrees (a point 0.35 m past the corner, within 100 m on the walking side and 0.25 m on the
+other); then NextLedge both ways (the paths connected at the ends; the candidate is the closest point to the end
+offset 0.35 m sideways toward the stick), kept when it turns more than 45 degrees from the walk, lies within 0.4 m
+sideways and the limits. The candidate most along the stick wins; entryAligned when its stick dot > cos 70 degrees,
+with entryDist its distance along the walk. Issue: four samples each way at the radius + 0.4 m above the path (along
+the ledge with MoveRef when it bends before 4 m, else straight 1 / 2.5 / 5 m, held at the ledge's height), capsules
+of the radius + 0.02 between them and one 5 m sphere sweep along the walk. Distances: the horizontal length through
+the samples to the first blocked capsule (its hit's distance along that segment), the forward hit's distance along
+the tangent, sideAhead / sideBehind = min(max(dist - radius, 0), avail). Hop: hunter list 6 entries of another
+entity within 0.5 m height, 1.25 m across, -0.05..2.5 m along, not reachable by walking 8 m (0xfa9840), with
+LedgePath flags bit 7 set and bit 16 clear, beside (or moved 0.25 m toward the stick side) by at least 0.2 m, facing
+the stick within 70 degrees or along the hop within 0.8, and (unless the perch is within 5 % of its end) not more than
+0.8 along the walk; the lowest (dist^2 * max(1 - stick dot, 0.5)^2) wins, moved by 1.25 - |across| toward the stick;
+two sweeps test it (hero to the point at 1.25 m, and 0.5 m vertical at the point).
+Queries: 0xf93c60 (BeamHop) takes the hop sweeps when pending and gives the hop entry when clear and farther than
+dist; 0xf93d70 the stick's entry nearer than dist (BeamIdle strict 1.25: aligned with 0.4 m of samples past it;
+BeamMove 0.66: any found entry); 0xf97850 walking off the end (no entry, more than 1 m of samples ahead, nothing
+within 1.9 m forward); 0xf93de0 the walk direction.
+
+`state_beam_finder_oracle` (exe vs port on a fake finder, ledge world and hunter list; every LedgeRef, curve, entity,
+component and collision call stubbed into a call log, answers hashed from the arguments): 1,000,000 cases over the
+twelve functions (55,723 entries found, 26,210 on another path, 16,572 hops, 8,388 hop targets, 17,620 past-end),
+0 mismatches; mutations 59/61 (survivors equivalent: the capsule top's 1 + y vs y + 1, a sample's height on a path
+that the NaN check replaces anyway). Every caller passes strict 1 to 0xf93d70: BeamIdle 1.25 (0x120ac2a), BeamMove
+batch A 0.66 (0x1210151), BeamMove inputs 3 (0x1210b42).
+
 ## Not ported
 
 NextBeam 0x1203f70 (Los Santos has no beam links, component 0xb1f8a50: the host answers false), the rest of the BeamIdle

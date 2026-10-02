@@ -147,3 +147,16 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
   both sides, finder sides) stay; 2 drops. Path 2245 trace: start clip 0x3311fa8, walk 0xc3cac8ca, stop 0xb693a96 at
   the path end, BeamIdle 15 frames after the release.
 - Checks: full build, ctest beam/perch/state_beam*/zip_perch* 13/13, mingw TrevorSwing + Core built.
+
+## 10-02 08:50 BeamPathFinder ported
+
+- Hero component 0xb1f87f0 (0x240 bytes) in `port/state/beam_finder.cpp` / `state_beam_finder.h`: activate 0xf95290,
+  Inputs 0xf96a30, Entry 0xf95670, Distances 0xf937b0, Issue 0xf94030, Hop 0xf96cc0, Results 0xf953f0, results pass
+  0xf96510, update 0xf93640 / refresh 0xf97800, queries 0xf93c60 / 0xf93d70 / 0xf97850 / 0xf93de0.
+- `state_beam_finder_oracle`: 1M cases over the twelve functions, 0 mismatches; mutations 59/61 (2 equivalent).
+  Found by the oracle: vucomiss + je "first" tests treat NaN as equal (C++ != does not), and the previous control
+  point index wraps from INT_MIN (signed overflow folded by the compiler).
+- All 0xf93d70 callers pass strict 1 (BeamIdle 1.25, BeamMove batch A 0.66, inputs 3).
+- Not ported: 0xfa9840 (path reached walking 8 m: 0xfa9900 recursion over 0xfa5f60 connected ledges, dynamic search
+  0xfa6410 with 0xf9de30); the hop filter needs it.
+- data/gta/tuning/beam.tsbm (TSBM0001) deleted; nothing read it.

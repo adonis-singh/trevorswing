@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Perch tuning snapshot for the GTA host (HostBeam, msm2host/beam.h).
 
-  beam_tuning.py <out> <session> [<session> ...]   e.g. data/gta/tuning/beam.tsbm dev/abilities-perch1
+  beam_tuning.py <out> <session> [<session> ...]   e.g. data/gta/tuning/beam.tsbm2 dev/abilities-perch1
 
 HeroTraversalConfig.BeamWalkConfig (0x107e070([cache+0x80]) + 0x158..+0x173, hook pc_travcfg) and the transition
 data type ids of HeroStateBeamMove / BeamIdle / PerchEnter (u32 globals 0xb237e0c / 0xb2378bc / 0xb24d1fc, hook
