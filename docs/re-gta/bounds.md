@@ -65,8 +65,10 @@ registered keeping its slot, over these RPFs: first the `RPF_FILE_PRE_INSTALL` i
 each pass in the file's order (8,697 slots; `v_int_43/69/70/75.rpf`, which it does not list, register nothing);
 then the DLC RPFs story mode mounts, in the reverse of `StoryMode.cs`'s mount order (14 slots, from the three that
 add names: patchday27ng `dt_additions`, patchday26ng `vb_additions`, patchday3ng `dlc_replayeditor_casting`).
-Slots 8711..9531 match no .ybn, ymap or archetype name and carry flag bit 13 (`0x2000`); 29 of them hold one
-shared object (vtable `0x2613f80`, not a bound), the same 29 in both dumps.
+Slots 8711..9531 match no file name, ymap or archetype name and carry flag bit 13 (`0x2000`); 29 of them hold one
+shared object (vtable `0x2613f80`, not a bound), the same 29 in both dumps. `0x93b6e0(store, slot, .., out)`
+reads that bit and maps the slot through the store's maps at `+0x200` (slot -> id) and `+0x1f0` (id -> list);
+its callers (`0xa22353`, `0xb0bd94`, `0xc6e965`, `0x105511d`, ...) are the open lead to who registers them.
 
 `engine/tools/bounds/lift.sh` translates vf 44 with the placement (one file, 51 functions; the factory call site
 `0x93b22e` has the one target `0x1055050`). `tse_bound_held_replay` runs it against GTA on a held call
