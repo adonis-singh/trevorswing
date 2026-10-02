@@ -357,3 +357,11 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   0xfe3ea8d6), tracker +0x13a = 1 (new LaunchHost::TrackerExit, ported.cpp). STAND-IN: mover (the host makes
   none of the enter-side mover writes, so Mover() is null), listener signals, [cache+0xa8]/[cache+0x2a8], the
   exit message. launch_host 1294/1294.
+
+10-02 06:55 GTA ground point launch: launch10 (main f0fcf862) and launch11 (ped settled 120 frames, gamecam pitch +9 ->
+  cam_rx -3) give gta -> jump -> gta: the LT+RT chord takes no launch, A gives a stand jump. Offline tse_game at
+  170 -835 31.2 h200 with ground_launch.pad launches on the chord frame (target 184,-868.7,42.4), also with the
+  follow camera pitched 9 deg down (local build). Not the cause: camera pitch, ped settling, the ignored ped in
+  GtaWorld::beginFrame. Open: whether lt reaches the host on the ground and whether the perch target locks (gta-host
+  adds lt / perch_lock to status and the log CSV). frameRoot's loop-wrap STAND-IN: no wrap in the offline swing ->
+  wall run -> point launch run (31 launch frames); launch_host never calls frameRoot.
