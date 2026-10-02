@@ -12,7 +12,12 @@ Scenarios (Trevor invincible, wanted level off):
   car    the pedestrian hit by a driverless car pushed at 12 m/s from 7 m to its side (dynamicBalancer,
          braceForImpact, staggerFall, balancerCollisionsReaction, bodyRollUp, rollDownStairs, headLook, catchFall,
          spineTwist, fallOverWall, grab, smartFall)
-  shot   the pedestrian shot in the thigh with a pistol (5 damage) from 2 m
+  shot   the pedestrian shot in the thigh with a pistol (5 damage) from 2 m (dynamicBalancer, shot, bodyBalance,
+         armsWindmillAdaptive, balancerCollisionsReaction, headLook, spineTwist, catchFall, animPose)
+  stun   the pedestrian shot with the stun gun from 2 m
+  fire   the pedestrian set on fire (START_ENTITY_FIRE)
+  high   the pedestrian placed 40 m above the street
+  armed  the pedestrian given a pistol, then shot in the thigh like shot
 
   python3 engine/tools/gta_nm_session.py <scenario> <tse_nm_replay binary>
 
@@ -42,6 +47,7 @@ ACTIVE = "[img+0x4f45dd8]+0x1b8"  # engine: active character count (u32)
 PED_MODEL = "a_m_y_business_01"
 CAR_MODEL = "blista"
 PISTOL = 0x1B06D571
+STUNGUN = 0x3656C8C1
 
 
 def active_count():
@@ -82,11 +88,19 @@ def scenario(name):
         car = spawn("vehicle", CAR_MODEL, (ped_at[0] + 7 * right[0], ped_at[1] + 7 * right[1], z + 0.5), h + 90)
         ctl.send("wait_frames", "60")
         return lambda: post(f"native SET_VEHICLE_FORWARD_SPEED v i:{car} f:12")
-    if name == "shot":
+    if name == "fire":
+        return lambda: post(f"native START_ENTITY_FIRE i i:{ped}")
+    if name == "high":
+        return lambda: post(f"native SET_ENTITY_COORDS v i:{ped} f:{ped_at[0]} f:{ped_at[1]} f:{z + 40} b:0 b:0 b:0 b:1")
+    if name == "armed":
+        send(f"native GIVE_WEAPON_TO_PED v i:{ped} u:{PISTOL} i:50 b:0 b:1")
+        ctl.send("wait_frames", "30")
+    if name in ("shot", "stun", "armed"):
         hit = (ped_at[0], ped_at[1], z - 0.4)
         src = (hit[0] + 2 * right[0], hit[1] + 2 * right[1], hit[2])
+        weapon, damage = (STUNGUN, 0) if name == "stun" else (PISTOL, 5)
         return lambda: post(f"native SHOOT_SINGLE_BULLET_BETWEEN_COORDS v f:{src[0]} f:{src[1]} f:{src[2]} "
-                            f"f:{hit[0]} f:{hit[1]} f:{hit[2]} i:5 b:1 u:{PISTOL} i:0 b:1 b:0 f:-1")
+                            f"f:{hit[0]} f:{hit[1]} f:{hit[2]} i:{damage} b:1 u:{weapon} i:0 b:1 b:0 f:-1")
     raise SystemExit(f"unknown scenario {name}")
 
 
