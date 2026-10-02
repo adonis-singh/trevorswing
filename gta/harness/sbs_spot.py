@@ -49,7 +49,8 @@ from numpy.lib.stride_tricks import sliding_window_view
 import sbs_host
 
 ROOT = sbs_host.ROOT
-GROUND = {"", "Idle", "Run", "SprintMount", "JumpLand", "JumpLandIdle", "BeamEnter", "BeamMove", "BeamIdleChargeJump"}
+GROUND = {"", "Idle", "Run", "SprintMount", "JumpLand", "JumpLandIdle", "BeamEnter", "BeamMove", "BeamIdleChargeJump",
+          "AimModeIdle", "SlingshotPlant", "IdleChargeJump"}
 WALL = {"WallCrawlIdle", "WallCrawlMove", "WallCrawlToWallRun", "WallGrasp", "WallRunAnimToWallRun", "WallRunCornerHook",
         "WallRunMove", "WallRunToWallCrawl", "WallRunTopCrest", "ScaledAnimToLedge"}
 AIR = {"Jump", "Fall", "AirDive", "JumpDismount", "JumpOverLedge", "ParkourPivotToDismountJump", "Swing", "SwingJump",
@@ -256,22 +257,22 @@ def main() -> None:
         if len(seen) >= a.top:
             break
     launch = launch_frame(cfg)
-    ranked = sorted(engine_paths(cfg, spots, launch), key=lambda r: r["height_err_m"])
+    ranked = sorted(engine_paths(cfg, spots, launch, Path(a.config).stem), key=lambda r: r["height_err_m"])
     variants = [] if cfg.get("start_perch") else [  # a perched start's heading is set by the perch tangent
         {**r, "spot": {**r["spot"], "heading": round((r["spot"]["heading"] + d) % 360, 1)}, "turned_deg": d}
         for r in ranked[:a.refine] for d in TURNS_DEG]
-    for r in sorted(ranked + engine_paths(cfg, variants, launch), key=lambda r: r["height_err_m"]):
+    for r in sorted(ranked + engine_paths(cfg, variants, launch, Path(a.config).stem), key=lambda r: r["height_err_m"]):
         print(json.dumps(r), flush=True)
 
 
-def engine_paths(cfg: dict, spots: list[dict], launch: int | None) -> list[dict]:
+def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) -> list[dict]:
     """Each heightmap spot with tse_game's path from it, started as sbs_host.py run starts Trevor (feet on the spot,
     camera at the spot heading plus MSM2's camera offset, the takeoff seed): mean and max distance from the MSM2 path
     (every 3rd window frame, relative to frame 0) and of its height alone, and one frame after MSM2's first attach (the
     export's anchor on the attach frame is the target, not the anchor) the distance between the two swing anchors
     relative to the hero (None if tse_game is not swinging then); with a point launch in the window, tse_game's first
     point_launch frame (None if it does not launch)."""
-    out = sbs_host.SCRATCH / "spots"
+    out = sbs_host.SCRATCH / "spots" / name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     rows = sbs_host.pad_rows(ROOT / cfg["pad"])
@@ -285,18 +286,18 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None) -> list[dict]
         sp, run = c["spot"], out / "run"
         cs = {**cfg, "spot": sp}
         ex, turn = sbs_host.gta_turn(cs)
-        swing = next(s for s in range(*cfg["window"]) if ex[s]["state"] == "HeroStateSwing") + 1
+        swing = next((s + 1 for s in range(*cfg["window"]) if ex[s]["state"] == "HeroStateSwing"), None)
         sbs_host.run_tse_game([str(TSE_GAME)], cs, pad, run, [sp["x"], sp["y"], sp["z"] + 1, sbs_host.start_facing(cs)],
                               (cam_pitch, sp["heading"] + cam_off), [])
         q = {int(r["frame"]): r for r in csv.DictReader(open(run / "frames.csv"))}
         pos = lambda s, ks="xyz": np.array([float(q[s][k]) for k in ks])  # noqa: E731
         d = [pos(s) - pos(0) - o for s, o in sbs_host.gta_path(cs, cfg["window"][1] - 1)]
         err = [np.linalg.norm(v) for v in d]
-        anchor = turn(sbs_host.gta_point(ex[swing], "a") - sbs_host.gta_point(ex[swing], "p"))
+        anchor = turn(sbs_host.gta_point(ex[swing], "a") - sbs_host.gta_point(ex[swing], "p")) if swing else None
         c |= {"path_err_m": round(float(np.mean(err)), 2), "path_err_max_m": round(float(np.max(err)), 2),
               "height_err_m": round(float(np.mean([abs(v[2]) for v in d])), 2),
               "anchor_err_m": round(float(np.linalg.norm(pos(swing, ("ax", "ay", "az")) - pos(swing) - anchor)), 1)
-              if q[swing]["state"] == "swing" else None}
+              if swing and q[swing]["state"] == "swing" else None}
         if launch is not None:
             c["launch"] = next((s for s in sorted(q) if q[s]["state"] == "point_launch"), None)
     shutil.rmtree(out)
