@@ -9,12 +9,13 @@
 # Ped population: traffic_3's ped_create stacks reach the ped create 0xd6f0b0 from 0xd6a9d0 (through its callees
 # 0xd6e310, 0xd6e980, 0xd6e590; no static references, so called from obfuscated code too) and, for the drivers of
 # ambient cars, from the driver setup 0xe8a690 -> 0xe2db20 -> 0xd70120.
-# veh_create's stack is 0x1000: its caller 0xf09550 (0xf0ae98) has a 0xbe0-byte frame.
+# Vehicles are created in the vehicle population 0xf03890 (traffic_15: 228 of 298 through 0xf040cf -> 0xf06c10 ->
+# 0xf09550, 69 through 0xf04080 -> 0xe121a0 -> 0xe12410; 0xf09550's 0xbe0-byte frame hides the rest of its stack).
 # tls_block: the main thread's TLS block pointer; creation frees and allocates through the thread's current
 # allocator at TLS +0x5c0 (0x18d0, from the ped factory create 0xd4f6c8 in traffic_14's held call 4068).
 hook veh_create ed0680
   pre regs
-  pre stack rsp 0x1000
+  pre stack rsp 0x400
   post regs
   max_calls_per_frame 4
 
