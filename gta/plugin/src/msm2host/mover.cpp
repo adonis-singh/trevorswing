@@ -105,6 +105,7 @@ void HostMover::queue(float dt) {
                 m.target.z - m.groundOffset.z - m.groundLift.z};
     m.active = 1;
     mv::Submit(m, *this);
+    mv::RiderMotion(m, *this);
 }
 
 void HostMover::job() {

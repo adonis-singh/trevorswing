@@ -1,5 +1,6 @@
 // MoverStandard frame functions (docs/re/mover.md).
 #include "msm2/mover.h"
+#include "msm2/moving_surface.h"
 #include "msm2/stick.h"
 
 #include <cstdlib>
@@ -460,6 +461,23 @@ void Submit(MoverStandard& m, MoverWorld& w) {
   if ((m.flags2 & 0xc000) != 0xc000 && !ZeroOrNan(m.f73c)) std::abort();
   Gravity(m, w);
   ShapeMove(m);
+}
+
+void RiderMotion(MoverStandard& m, MoverWorld& w) {
+  m.groundOffset = m.groundLift = {0.0f, 0.0f, 0.0f};
+  m.flags &= ~0x100u;
+  if (!m.riding || (m.flags2 & 0x200)) return;
+  const surface::Rider* r = w.Rider();
+  if (!r) return;
+  const sf zero(0.0f);
+  if (m.flags2 & 0x400) {
+    m.flags |= 0x100;
+  } else {
+    const Vec3& d = r->disp;
+    m.queued = {float(sf(d.x) + m.queued.x), float(sf(d.y) + m.queued.y), float(sf(d.z) + m.queued.z)};
+    m.groundLift = {float(sf(d.x) + zero), float(sf(d.y) + zero), float(sf(d.z) + zero)};
+  }
+  m.groundOffset = {float(sf(r->rest.x) + zero), float(sf(r->rest.y) + zero), float(sf(r->rest.z) + zero)};
 }
 
 void EndMove(MoverStandard& m) {

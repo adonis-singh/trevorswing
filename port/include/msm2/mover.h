@@ -8,6 +8,10 @@
 
 #include "msm2/math.h"
 
+namespace msm2::surface {
+struct Rider;
+}
+
 namespace msm2::mover {
 
 // MoveProcessorGroundStandard. The request at +0x128 is engine data, only touched through MoverWorld.
@@ -326,6 +330,7 @@ struct MoverWorld {
   // ground entity +0x1b0 when +0x24d, grounded +0x5e4 < +0x6dc, near +0x460 && +0x444 < 0, part +0x248); false
   // without a rider, without +0x24d and an attach, or when Update is false.
   virtual bool RiderStep() = 0;
+  virtual const surface::Rider* Rider() = 0;  // 0x29bd7b0(&mover +0x740), null without one
 };
 
 // MoveProcessorBodyStandard (ClassInfo 0xc22bf80), the fields its vf10 / vf16 / vf11 / vf13 use.
@@ -481,6 +486,10 @@ void Orient(MoverStandard& m, MoverWorld& w);
 // queued position lifted along up by 35 % of the move's rise off the published ground plane, at most 0.15 (+0x14c).
 // Not here: 0x3511840 (aborts when it would run: +0x73c nonzero) and the +0x770 CVCResolver (MSM2 characters).
 void Submit(MoverStandard& m, MoverWorld& w);
+// MoverStandard vf27 0x3510e30 (after vf25): ground offset and lift cleared, +0x154 bit 8 cleared; when riding
+// (+0x744) without +0x77c bit 9: the rider's follow displacement is added to the queued position and becomes the
+// lift (with +0x77c bit 10 instead: +0x154 bit 8 set), and its rest displacement becomes the ground offset.
+void RiderMotion(MoverStandard& m, MoverWorld& w);
 // MoverStandard vf23 0x350f490: vyLimit = 0 unless off the ground (contact time < 0) without +0x77c bits 0x30.
 void EndMove(MoverStandard& m);
 // 0x3513d10: the frame record the states, hunters and camera read.

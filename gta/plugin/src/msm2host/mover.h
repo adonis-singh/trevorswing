@@ -90,6 +90,7 @@ public:
     // The hero entity's scale is 1.
     void SetActorRotation(const msm2::Mat3& r) override;
     bool RiderStep() override { return surfaces->step(*mover); }
+    const msm2::surface::Rider* Rider() override { return &surfaces->rider(); }
 
 private:
     static constexpr uint32_t kSlots = 32;  // 10 probes a frame

@@ -3,7 +3,8 @@
 // the MoverStandard movement mode vf18 0x350ec00, ground state vf26 0x350ff60 (vf18 through the mover's vtable),
 // placement 0x3515440 (vf19 0x350f070 through it; the actor position it sets is logged), submit vf25 0x350fb60 (with
 // 0x3511140 and vf22 0x350f230; the rider and 0x3511840 answered, no CVCResolver), orient vf24 0x350f4c0 (the
-// actor rotation it sets is logged; the rider's turn 0x35342e0 is an answer), move end vf23 0x350f490 and
+// actor rotation it sets is logged; the rider's turn 0x35342e0 is an answer), rider motion vf27 0x3510e30, move
+// end vf23 0x350f490 and
 // publish 0x3513d10 from Spider-Man2.exe (mapped at 0x140000000), with 0x352b260,
 // RotateAxisAngle 0x3129160, AngleBetween 0x31272c0, Normalize 0x38a3d0, MoveTowards 0x3113c10, the record clear
 // 0x350a890 and ucrtbase cosf/powf real and every engine call patched to a recorder answering from the step's
@@ -26,6 +27,7 @@
 
 #include "../math/pe.h"
 #include "msm2/mover.h"
+#include "msm2/moving_surface.h"
 
 using namespace msm2;
 
@@ -262,7 +264,7 @@ void* g_vtbl[18];
 void* g_mvtbl[27];  // MoverStandard vtable: vf18 the exe's
 alignas(16) uint8_t g_msg[0x140];
 alignas(16) uint8_t g_velcomp[0x10];
-alignas(16) uint8_t g_rider[0x90];
+alignas(16) uint8_t g_rider[sizeof(msm2::surface::Rider)];
 alignas(16) uint8_t g_surf[0x220];
 const uint32_t kHandle = 0x5a5a1234;
 const uint32_t kMsgUnset = 0xdeadbeef;
@@ -555,7 +557,7 @@ void install() {
       {0x350f61e, (void*)&o_riderturn}, {0x350f653, (void*)&o_riderturn}, {0x350f7fc, (void*)&o_dt},
       {0x350fb20, (void*)&o_setrot},
       // submit vf25 0x350fb60 (0x3511140 and vf22 0x350f230 real)
-      {0x350fc0b, (void*)&o_rider}, {0x350fc3b, (void*)&o_attachent}, {0x350fc60, (void*)&o_groundent},
+      {0x350fc0b, (void*)&o_rider}, {0x3510e7d, (void*)&o_rider}, {0x350fc3b, (void*)&o_attachent}, {0x350fc60, (void*)&o_groundent},
       {0x350fcb2, (void*)&o_update}, {0x350fd0d, (void*)&o_dt}, {0x350fd85, (void*)&o_slide},
       {0x350fda5, (void*)&o_cvc},
   };
@@ -720,6 +722,9 @@ struct PortWorld final : mover::MoverWorld {
     if (a.body) log.add(kSetRot, W(rows));
   }
   bool RiderStep() override { return a.rider && (m->ground.sweepValid || a.attachEnt) && a.update; }
+  const msm2::surface::Rider* Rider() override {
+    return a.rider ? reinterpret_cast<const msm2::surface::Rider*>(g_rider) : nullptr;
+  }
 };
 
 uint8_t flagByte(Rng& r) { return r.chance(60) ? 0 : r.chance(90) ? 1 : uint8_t(r.next()); }
@@ -1001,7 +1006,7 @@ int main(int argc, char** argv) {
   for (uint32_t& t : g_table) t = 0;
   Rng r(seed);
   for (uint32_t& t : g_table) t = uint32_t(r.next());
-  long modes[3] = {}, publishes = 0, snapped = 0, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, aims = 0, ends = 0, places = 0, submits = 0, fell = 0, shaped = 0, lifted = 0, orients = 0, turned = 0, rotations = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0;
+  long modes[3] = {}, publishes = 0, snapped = 0, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, aims = 0, ends = 0, places = 0, submits = 0, fell = 0, shaped = 0, lifted = 0, orients = 0, turned = 0, rotations = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0, rides = 0, carried = 0;
   mover::GroundProc ps;
   mover::MoverStandard pm;
   FakeResult pres[10];
@@ -1020,7 +1025,7 @@ int main(int argc, char** argv) {
       PortWorld pw(g_a, &pm, pres, &pcomp, ps.req);
       g_olog.calls.clear();
       const int pick = int(r.next() % 100);
-      const bool collect = pick < 35, aim = pick >= 55 && pick < 58, end = pick == 58, place = pick >= 59 && pick < 62, mode = pick >= 62 && pick < 67,
+      const bool collect = pick < 35, ride = pick >= 35 && pick < 40, aim = pick >= 55 && pick < 58, end = pick == 58, place = pick >= 59 && pick < 62, mode = pick >= 62 && pick < 67,
                  submit = pick >= 67 && pick < 72, orient = pick >= 72 && pick < 78, state = pick >= 78 && pick < 90, publish = pick >= 90;
       const bool as = r.chance(60);
       int omode = 0, pmode = 0;
@@ -1105,6 +1110,19 @@ int main(int argc, char** argv) {
         ++orients;
         turned += pm.turn.w != 1.0f;
         for (const Call& c : pw.log.calls) rotations += c.kind == kSetRot;
+      } else if (ride) {
+        uint8_t* M = g_mover;
+        M[0x744] = r.chance(70) ? 1 : uint8_t(r.chance(50) ? 0 : r.next());
+        uint32_t f2 = rd<uint32_t>(M, 0x77c) & ~0x600u;
+        if (r.chance(20)) f2 |= 0x200;
+        if (r.chance(20)) f2 |= 0x400;
+        wr(M, 0x77c, f2);
+        for (size_t o : {0x48u, 0x64u}) wr(g_rider, o, r.chance(10) ? Vec3{-0.0f, 0.0f, -0.0f} : Vec3{r.f(1.0f), r.f(1.0f), r.f(1.0f)});
+        std::memcpy(&pm, M, sizeof pm);
+        ((MSABI void (*)(void*))RVA(0x3510e30))(g_mover);
+        mover::RiderMotion(pm, pw);
+        ++rides;
+        carried += M[0x744] && !(f2 & 0x600) && g_a.rider;
       } else if (aim) {
         ((MSABI void (*)(void*))RVA(0x35296e0))(g_P);
         mover::GroundAim(ps, pw);
@@ -1130,7 +1148,7 @@ int main(int argc, char** argv) {
         continue;
       ++bad;
       std::fprintf(stderr, "case %ld step %d (%s, async %d): calls %zu/%zu, comp %08x/%08x, mode %d/%d\n", i, k,
-                   collect ? "collect" : aim ? "aim" : end ? "end move" : place ? "place" : submit ? "submit" : orient ? "orient" : publish ? "publish" : state ? "state" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
+                   collect ? "collect" : ride ? "rider motion" : aim ? "aim" : end ? "end move" : place ? "place" : submit ? "submit" : orient ? "orient" : publish ? "publish" : state ? "state" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
                    rd<uint32_t>(g_comp, 0x24c), pcomp, omode, pmode);
       dump_diff("proc", g_P, (const uint8_t*)&ps, sizeof ps);
       dump_diff("mover", g_mover, (const uint8_t*)&pm, sizeof pm);
@@ -1143,9 +1161,9 @@ int main(int argc, char** argv) {
   std::printf("mover_oracle: %ld cases, %ld issues, %ld aims, %ld collects (%ld found ground, %ld sweep normals replaced, "
               "%ld move target snaps, %ld platform finds), modes %ld standing %ld unstandable %ld airborne, "
               "%ld ground states (%ld rollbacks, %ld eased), %ld move ends, %ld placements, %ld submits (%ld with the mover's fall, %ld moves bent onto "
-              "the ground, %ld lifted), %ld orients (%ld turned, %ld actor rotations), %ld publishes (%ld snapped), "
-              "%ld mismatches\n",
+              "the ground, %ld lifted), %ld rider motions (%ld carried), %ld orients (%ld turned, %ld actor rotations), "
+              "%ld publishes (%ld snapped), %ld mismatches\n",
               n, issues, aims, collects, found, normals, snaps, paths, modes[0], modes[1], modes[2], states, rollbacks, eased,
-              ends, places, submits, fell, shaped, lifted, orients, turned, rotations, publishes, snapped, bad);
+              ends, places, submits, fell, shaped, lifted, rides, carried, orients, turned, rotations, publishes, snapped, bad);
   return bad ? 1 : 0;
 }
