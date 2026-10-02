@@ -3,7 +3,9 @@
 # 0x1080ae0 (ragdoll.spec sim_step) and the ragdoll switch 0x1b44430 (rag_switch), along the instructions their
 # held-call traces saw execute (tse_simulator_replay / tse_ragswitch_replay --trace, data/recordings/gta/rag_*), with
 # the virtual calls those traces saw (their .icalls, engine/tools/traffic/icall_sites.py). One thread: the locks are
-# no-ops, the thread-sync and thread-static paths trap. The profile timers' QueryPerformanceCounter is hostCounter()
+# no-ops and the thread-sync paths trap; a thread-safe static's first initialisation (the first ragdoll switch after
+# boot) runs the CRT's _Init_thread_header 0x241a5bc and _footer 0x241a624, whose wake-up of waiting threads goes
+# through the guarded call 0x5081008 (a no-op). The profile timers' QueryPerformanceCounter is hostCounter()
 # (simulator.cpp), timeGetTime the program's liftTimeGetTime, rand the CRT's, and WaitForSingleObject 0 (the poll
 # 0x137f20 of the buffer handoff 0x22de2f0, which ignores its result).
 # Functions shared with other translations are one copy (lift.py --export / --extern):
@@ -33,7 +35,7 @@ while read -r f; do shared+=(--extern "$f"); done < engine/tools/euphoria/nm_exp
 python3 engine/tools/lift.py 1080ae0 liftedSimulatorStep 'rcx:ptr,xmm1:f32,r8:u32->void' --follow --open-sites \
   --gs gTeb --rsp-arg --vtables-global --entry '1b44430=liftedRagdollSwitch=rcx:ptr->void' "${executed[@]}" "${sites[@]}" \
   "${shared[@]}" --qsort 10a7db0 \
-  --call '141e70=__builtin_trap();' --call '241a5bc=__builtin_trap();' --call '241a624=__builtin_trap();' \
+  --call '141e70=__builtin_trap();' \
   --call '142280=__builtin_trap();' --call '12fce0=__builtin_trap();' --call '137f40=__builtin_trap();' \
   --call '241a7bc=__builtin_trap();' \
   --call '1388f0=(void)0;' --call '138920=(void)0;' --call '138150=(void)0;' --call '1381b0=(void)0;' \
