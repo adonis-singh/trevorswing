@@ -245,3 +245,10 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
 - feelcheck camera (1b4b3c73): host rows use hcam_* (camera-port 7260abba, the follow camera without shake or row lag), GTA rows the rendered cam of row n+1; host rows' rates per host_dt (new CSV column, Host::last().dt = MSM2's frame clock; GTA's dt runs 7-10 ms after a 64 ms hitch while the host steps the 6-frame mean).
 - demo31 (dd70f924): street, launch pass; truck hung GTA. truck1 reproduced it: core stack core_tick > Host::tick > Ported::step > airMotion > mover::FacingTurn .cold, port/mover/standard.cpp:641 std::abort (riding without flags2 0x200). Lead took it.
 - demo32 (a2726c64): launch passes; street wall_crawl 3623 ped z -2.42 m in one frame (ry -90, same x,y); air_zip root 82.7 at 4727 on webzip_jump_airpose's first frame.
+
+## 16:50 truck fix, warm-up, demo33, per-frame camera check
+
+- truck2 (lead a9e4a4c5, FacingTurn riding branch): lands 0.06 m off the bed middle, rides, all checks pass.
+- demo_video runs each segment once unmarked first (8700191c): demo33 air_zip frames > 30 ms 86 -> 3. demo33-20261002-162342: all 4 segments pass every check.
+- Camera check per frame, as the user's rule says (a4257293): MSM2 runs ~38 fps, GTA 60, so per-second rates scored a one-frame collision pull-in 1.6x higher (demo33 6847: 3.9 -> 1.3 m, 153 m/s vs 95). MSM2's state changes include its own camera snaps (into JumpLand 2.5 m off a wingsuit, into WallRunMove 4.5 m), so per-state and per-pair maxima cannot see demo30's 1.3-2.0 m hand-back cuts. Hand-over/back: cut_excess = |camera position second difference| - |hero's| over three frames, on the change frame and the next, <= MSM2's p99 of it in the states either side (Fall 0.96, JumpLand 0.69, Swing 0.23). demo30's four hand-backs 1.29-2.04 fail; demo33, truck2 pass.
+- camlimits.py takes the test set dir (pinned); data/gta/cam_limits.json is 1002-1015; the 1002-1507 run is unit gta-host-camlimits.
