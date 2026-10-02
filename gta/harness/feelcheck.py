@@ -3,7 +3,8 @@
 On traversal frames a clip plays (anim_playing, read on frame + 1: it reports one tick late, anim-blend 14:59) on at
 least 90% and the root bone turns at most 60 deg per frame; a fall line (voice *FALL* while speech_any or pain) starts
 only in a fall (host_fall: the host's fall-task flag the voice uses, bc9d8faa; or GTA's own) and is not playing once
-Trevor is on the ground.
+Trevor is on the ground. From the user's 13:05 rule: for LANDING_S after a hand-back GTA's ped neither falls nor
+ragdolls and its root bone stays upright.
 """
 import csv
 import math
@@ -12,6 +13,8 @@ from pathlib import Path
 
 ANIM_PLAYING_MIN = 0.9
 ROOT_STEP_MAX = 60.0
+LANDING_S = 2.0
+UPRIGHT_MIN = 0.5  # root bone z axis . world up; crouch landing >= 0.85, lying after it <= 0.1 (demo30 4124: -0.13)
 
 Mat = tuple[tuple[float, float, float], ...]
 
@@ -50,10 +53,23 @@ def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int]) -> di
                  and not in_fall(rows[s])]
     landed = [s for s in frames if fall_line(rows[s]) and rows[s]["host"] == "gta" and rows[s]["in_air"] == "0"]
     worst = max(steps, default=(0.0, None))
+    ms = lambda s: int(rows[s]["game_ms"])  # noqa: E731
+    backs = [s for s in frames if s - 1 in rows and rows[s]["host"] == "gta" and rows[s - 1]["host"] != "gta"]
+    landing, short = [], []
+    for b in backs:
+        after = [s for s in frames if s >= b]
+        win = [s for s in after if ms(s) - ms(b) <= LANDING_S * 1000]
+        if ms(after[-1]) - ms(b) < LANDING_S * 1000:
+            short.append(b)
+        # the hand-back frame still has GTA's falling flag from the hosted fall (demo30 4078, 5896: 1, then 0)
+        fell = [s for s in win[1:] if "1" in (rows[s]["ragdoll"], rows[s]["falling"]) or root[s][2][2] < UPRIGHT_MIN]
+        if fell:
+            landing.append([b, fell[0]])
     c = {"anim_playing": f"{playing}/{len(trav)}", "root_step_max": [round(worst[0], 1), worst[1]],
-         "fall_line_starts_outside_fall": bad_start, "fall_line_on_ground": landed[:1] + landed[-1:]}
+         "fall_line_starts_outside_fall": bad_start, "fall_line_on_ground": landed[:1] + landed[-1:],
+         "landing_falls": landing, "landing_window_short": short}
     c["pass"] = (playing >= ANIM_PLAYING_MIN * len(trav) and worst[0] <= ROOT_STEP_MAX and not bad_start
-                 and not landed)
+                 and not landed and not landing and not short)
     return c
 
 

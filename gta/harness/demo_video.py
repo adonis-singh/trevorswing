@@ -77,6 +77,13 @@ def until_grounded(seg: str, cmd: str) -> dict:
         time.sleep(0.02)
     send("pad off")
     assert s["active"] == "0" and s["last_exit"] == "grounded", (seg, s)
+    # feelcheck's landing window: the segment runs on for LANDING_S after the hand-back
+    t = time.time()
+    while time.time() - t < feelcheck.LANDING_S + 0.2:
+        st = parse(send("swing"))["state"]
+        if seqs[seg][-1] != st:
+            seqs[seg].append(st)
+        time.sleep(0.02)
     return s
 
 
