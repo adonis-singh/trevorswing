@@ -10,7 +10,6 @@ calls after it) at the frames in STEPS, and captures each (engine/tools/gta_held
 Exit code 3 if another agent holds the lock.
 """
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -29,8 +28,7 @@ OWNER = "euphoria"
 # held calls: recording, hook, frames after the first active character (smartFall's start; catchFall, rollDownStairs
 # and bodyRollUp start within 25 frames). In nm_drop the agent is active for 13 frames; each frame GTA posts
 # applyImpulse and setCharacterHealth first, then runs the pre-step and one or two step calls. nm_post_2 is the
-# frame's second post; nm_step_1.. are the step calls right after nm_step's, for the chained replay (each seeded
-# with the one before).
+# frame's second post; nm_step_1.. are the step calls right after nm_step's, for the chained replay.
 ACTIVATE = "nm_activate"
 STEPS = (("nm_post", "nm_post", 1), ("nm_post_2", "nm_post", 1), ("nm_prestep", "nm_prestep", 2),
          ("nm_step", "nm_step", 2), ("nm_step_1", "nm_step", 2), ("nm_step_2", "nm_step", 2),
@@ -64,21 +62,15 @@ def main(replay):
         else:
             raise RuntimeError("no active NM character within 600 frames of the drop")
         frame = 0
-        last = {}
         for i, (name, hook, at) in enumerate(STEPS):
             if at > frame:
                 ctl.send("wait_frames", str(at - frame))
             frame = at
             rec = REPO / "data/recordings/gta" / name
-            if hook in last:
-                rec.mkdir(parents=True, exist_ok=True)
-                for f in ("pre.bin", "base.txt"):
-                    shutil.copyfile(last[hook] / f, rec / f)
             print(name, "active characters", active_count(), flush=True)
             # the captures of one frame are of consecutive calls: the game stays held between them
             keep = i + 1 < len(STEPS) and STEPS[i + 1][2] == at
             gta_held_step.capture(rec, hook, replay, keep=keep)
-            last[hook] = rec
         print("state:", gtactl.send("state")[:160], flush=True)
     finally:
         session.stop()
