@@ -280,6 +280,7 @@ public:
         zipHost_.o = this;
         zipCamera_.o = this;
         shakerWorld_.o = this;
+        camTarget_.o = this;
         crestHost_.o = this;
         trackerUpdateHost_.o = this;
         trackerHost_.o = this;
@@ -837,7 +838,7 @@ private:
                 input_->value(kActSwing), input_->down(kActJump, true), mover_, trkF(0x154),
                 &tracker(), &trackerHost_, &momentumCfg(),
                 zip_.speedStacks(), false, &lock_, input_.get(), world_,
-                &camera_.blender(), tun_->cfg, tun_->graphA0, &zip_.stickLock(), &surfaces_};
+                &camera_.blender(), tun_->cfg, tun_->graphA0, &zip_.stickLock(), &surfaces_, &camTarget_};
     }
 
     void airFrame(float dt) {
@@ -948,6 +949,7 @@ private:
         data.localA = point_.pivot;
         data.start = start;
         s().enterTime = now_;
+        camTarget_.stateChange();
         st::SwingOnEnter(s(), data, *this);
         p().enterTime = now_;
         st::SwingProcEnterObjects o{&xf_, mover_, tun_->trk730, tun_->g632[0], tun_->g632[1], counters_,
@@ -1101,8 +1103,9 @@ private:
         f.groundActive = mover_[0x460] != 0;
         std::memcpy(&f.groundHeight, mover_ + 0x398, 4);
         f.tracker76f = tun_->trk[0x76f];
-        // HeroCameraManager +0xd4 and its mode: 3 at every recorded web-zip entry.
-        f.camD4 = f.camMode = 3;
+        // HeroCameraManager +0xd4 (the target mode at the end of the last update) and 0x105cfe0(cm, 0) (+0x80).
+        f.camD4 = static_cast<uint32_t>(camera_.targetState().prev.mode);
+        f.camMode = static_cast<uint32_t>(camera_.targetState().src.mode);
         std::memcpy(f.trackerWall, tun_->trk + 0x104, sizeof f.trackerWall);
         // STAND-IN: HTM +0x801, +0xa7c (zip kind) and +0xae0 stay 0: the host does not model their state-change
         // writers.
@@ -1180,6 +1183,7 @@ private:
         afterZip_ = false;
         air_.stateChanged(now_);
         zip_.stateChanged(ZipState::LedgeCrest);
+        camTarget_.stateChange();
         ledgeCrest_.enter(crestHost_.td, xf_, crestHost_);
         ledgeCrestMotion();
     }
@@ -1254,6 +1258,11 @@ private:
         ZipCamera cam() { return ZipCamera(o->camera_, *o->camTun_); }
         void entry() override { cam().entry(); }
         bool active() override { return true; }
+        void zipMode() override {
+            o->camera_.targetMode(3, 2);
+            o->camTarget_.at(o->actorPos(), 0);
+        }
+        void stateChange() override { o->camTarget_.stateChange(); }
         msm2::zip::EffectsWorld::Reaim reaim(const Vec3& dir, bool toEntity, bool f305) override {
             const ZipCamera::Reaim r = cam().reaim(dir, toEntity, f305, o->now_);
             return {r.f310, r.called, r.handle};
@@ -1276,6 +1285,20 @@ private:
         }
         void Release(uint32_t handle, float fadeout) override { o->shakes_.stop(handle, fadeout); }
         void StopFlagged() override { throw std::logic_error("ShakerWorld: 0x2987760 with the hero camera"); }
+    };
+
+    struct CameraTargetImpl final : CameraTargetCalls {
+        Ported* o = nullptr;
+        msm2::camera::HeroCameraTarget& state() override { return o->camera_.targetState(); }
+        void stateChange() override {
+            o->camera_.targetStateChange(*reinterpret_cast<const msm2::mover::MoverStandard*>(o->mover_));
+        }
+        void at(const Vec3& p, uint32_t flags) override {
+            o->camWorld_.heroNow(o->camera_, o->xf_, reinterpret_cast<const msm2::mover::MoverStandard*>(o->mover_),
+                                 o->macro());
+            o->camera_.targetAt(0, p, flags, o->camWorld_);
+        }
+        Vec3 last() override { return o->camera_.targetLastPos(); }
     };
 
     void lockAdd(uint32_t index) { msm2::abilitylock::Add(lock_, index, 2, 0.0f, now_); }
@@ -1392,6 +1415,7 @@ private:
     // The OnEnters; the entry frame's update (motion, no CheckTransitions) follows.
     void launchStateEnter() {
         launchIn_ = launchFrameIn();
+        camTarget_.stateChange();
         launch_.enter(launchIn_, launchHost_);
         air_.stateChanged(now_);
         move_ = Move::LaunchPull;
@@ -1567,6 +1591,7 @@ private:
         air_.stateChanged(now_);
         zip_.stateChanged(ZipState::WallRun);
         const WallRunFrame f = wallRunFrameIn();
+        camTarget_.stateChange();
         wallRun_->enter(f, wallRunHost_);
         wallRunMotion(f);
     }
@@ -2062,6 +2087,7 @@ private:
         afterZip_ = false;
         air_.stateChanged(now_);
         kickStart_ = true;
+        camTarget_.stateChange();
         kick_.begin(kickFrameIn(), *world_);
         kickMotion();
     }
@@ -2245,6 +2271,7 @@ private:
         glideStart_ = false;
         air_.stateChanged(now_);
         const WingsFrame f = wingsFrame();
+        camTarget_.stateChange();
         wings_.enter(f, *this);
         move_ = Move::Glide;
         zip_.stateChanged(ZipState::Glide);
@@ -2925,6 +2952,7 @@ private:
     FrameHostImpl frameHost_;
     msm2::abilitylock::Lock lock_{};  // HeroAbilityLock [cache+0x60]
     ZipCameraImpl zipCamera_;
+    CameraTargetImpl camTarget_;
     HostZip zip_;
     ZipHostImpl zipHost_;
     NoZipPoints zipPoints_;
@@ -3019,7 +3047,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
     std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair11";
     std::string dir = tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1);
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
-                                    dir + "camera.tct", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
+                                    dir + "camera.tct3", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
                                     dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
                                     dir + "wallrun.tswr6", dir + "wallcrawl.twc", dir + "swing_kick.tssk",
                                     dir + "overledge.tsol", dir + "camerashake.tcs", dir + "freerun.tsfr",

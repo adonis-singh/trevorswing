@@ -215,3 +215,9 @@ It compares the whole mover (0x3d8 bytes) after the call.
   part). camera_host on web_wings, high_swings, corners_turns: 0 mismatches in both passes (the test injects the
   recorded component, as before). Hook ct_update (camera.spec) for a recorded check. Survey of cam_update
   post-states and the fc_pivot_m check in swing-camera.md 5d / 5b.
+- 06:10: writers of the target mode cm+0x80 from a hardware watch (dev/camwatch-mode, corners_turns, 223 writes):
+  HeroCameraManager vf34 0x1058d10 at every hero state change before the OnEnter (mode 0 / 1 by mover +0x45c), the
+  Jump OnEnter (3), CameraEnter (1), WallRunBase (1), the zip entry effects (3), the zip exit vf21 (1),
+  ScaledAnimToPoint (3). Hosted through CameraTargetCalls: vf34 before the air / swing / zip / sling / crest /
+  launch / wall run / kick / glide OnEnters, the Jump OnEnter's mode and 0x1061090, the crest CameraHold, the zip
+  mode 3 (the zip's cm+0xd4 / mode reads now come from the target) and exit mode 1, CameraEnter's mode 1.

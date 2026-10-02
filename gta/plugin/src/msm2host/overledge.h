@@ -22,6 +22,7 @@
 namespace msm2host {
 
 class HostCamera;
+class CameraTargetCalls;
 
 // tools/overledge_tuning.py snapshot (.tsol).
 struct OverLedgeTuning {
@@ -54,19 +55,21 @@ public:
 // The OnEnter tail's engine calls on the host. now: the frame's g_now (the camera settle's start time).
 class OverLedgeEnter final : public msm2::state::OverLedgeEnterCalls {
 public:
-    OverLedgeEnter(msm2::ledge::RefLookup& ledges, HostCamera& camera, uint8_t* camMgr, double now)
-        : ledges_(ledges), camera_(camera), camMgr_(camMgr), now_(now) {}
+    OverLedgeEnter(msm2::ledge::RefLookup& ledges, HostCamera& camera, CameraTargetCalls& target, uint8_t* camMgr,
+                   double now)
+        : ledges_(ledges), camera_(camera), target_(target), camMgr_(camMgr), now_(now) {}
 
     msm2::state::LedgeRef BuildLedgeRef(const uint8_t (&handle)[8], float t, bool flag) override;
     uint32_t ResolveHandle(const uint8_t (&handle)[8]) override;
     const msm2::state::EntityTransform* PlatformTransform(uint32_t platform) override;
-    void CameraHold() override {}  // 0x1061090 writes HeroCameraManager +0x94 / +0xd0, which no hosted code reads
+    void CameraHold() override;
     void CameraTopCrest() override;
     void CameraHintSet(const msm2::Vec3& v) override;
 
 private:
     msm2::ledge::RefLookup& ledges_;
     HostCamera& camera_;
+    CameraTargetCalls& target_;
     uint8_t* camMgr_;
     double now_;
     msm2::state::EntityTransform plat_{};

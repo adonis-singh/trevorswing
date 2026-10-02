@@ -299,13 +299,12 @@ struct HostZip::Impl final : z::FanWorld,
     }
     uint32_t Random() override { return z::Rand(rng); }
 
-    // ---- EffectsWorld (0x1394c10) over the ZipCameraHost. STAND-IN: the snapshot's camera modes, no zip camera
-    // mode switch 0x1061090 (neither is part of the host camera).
+    // ---- EffectsWorld (0x1394c10) over the ZipCameraHost.
     void CameraForcedMode() override { cam->entry(); }
     void CameraHold() override { throw std::runtime_error("web zip +0x304 camera call 0x105f970 is not hosted"); }
     uint32_t CameraModeD4() override { return f->camD4; }
     uint32_t CameraMode() override { return f->camMode; }
-    void CameraZipMode() override {}
+    void CameraZipMode() override { cam->zipMode(); }
     uint32_t EntityModifier(const z::WebZipDrv&) override {
         throw std::runtime_error("web zip entity camera modifier (+0x309) on the host");
     }
@@ -572,6 +571,7 @@ bool HostZip::start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& h
     uint8_t data[0x100] = {};
     std::memcpy(data, td.b, sizeof td.b);
     const Vec3 hp = pos(f.hero);
+    m.cam->stateChange();
     z::DriverConstruct(m.d);
     z::DriverEnter(m.d, data, hp, f.moverVel, static_cast<uint8_t>(m.tun->m744));
     z::EntryEffects(m.d, m);
@@ -594,6 +594,7 @@ void HostZip::Impl::enterSlingTD(const uint8_t (&td)[0xb4]) {
     uint8_t data[0x100] = {};
     std::memcpy(data, td, sizeof td);
     const Vec3 hp = pos(f->hero);
+    cam->stateChange();
     z::DriverConstruct(d);
     z::AutoLaunchSlingEnter(sd, data);
     z::DriverEnter(d, data, hp, f->moverVel, static_cast<uint8_t>(tun->m744));

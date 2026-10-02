@@ -307,6 +307,7 @@ ZipCamera::Reaim ZipCamera::reaim(const msm2::Vec3& dir, bool toEntity, bool f30
 }
 
 void ZipCamera::exit(bool tweak) {
+    cam_.targetMode(1, 2);
     cam_.clearMode(1);
     if (tweak) cam_.swingZOverride({std::bit_cast<float>(0x3fcccccdu), std::bit_cast<float>(0x3faa3d71u), -1.0f, -20.0f,
                                     1.5f, -8.0f, -25.0f, 8.0f});

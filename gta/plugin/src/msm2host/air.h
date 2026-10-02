@@ -131,6 +131,7 @@ struct AirFrame {
     const uint8_t* heroA0;                // [cache+0x50] +0xa0..+0xaf (character bytes; vf27 reads +0xa0, +0xa8)
     const HostStickLock* stickLock;       // the hero's HeroInputWorldLockToAngle (HostZip::stickLock)
     HostSurfaces* platform;               // the mover's rider (0x35139d0: MoverStandard +0x740)
+    CameraTargetCalls* camTarget;         // the hero camera target (state OnEnter calls)
 };
 
 // What the swing side provides to the checks.
@@ -169,7 +170,6 @@ struct AirEnterObjects {
     Vec3 carry{};  // 0xb247100
     uint32_t weapon744 = 0;
     msm2::state::WeaponD8Bytes d8{};
-    uint32_t camModes[2] = {3, 2};          // HeroCameraManager +0x80 (recorded 3, 2)
     msm2::state::CameraEnterBytes camBytes{};
     uint8_t shakerF7c = 0;
     uint8_t cameraCd8 = 0;  // HeroCameraManager +0xcd8 (air trick)

@@ -816,8 +816,8 @@ Remaining external writes (camera_host on the 01:36 set) cover:
 
 `msm2host::GtaCameraWorld` is the `CameraWorld` for GTA: it answers every engine read of the host camera from a
 `CameraHero` (what the camera reads of the hero each frame, in MSM2 space), the tuning file
-`data/gta/tuning/camera.tct` (made by `tests/camhost/camera_tuning` from dev/camera-set7, dev/camera-set8 and
-testset/web_wings, which has the wingsuit settings asset: settings assets, stick configs, curves, block configs,
+`data/gta/tuning/camera.tct3` (made by `tests/camhost/camera_tuning` from dev/camera-set7, dev/camera-set8,
+testset.1001-1957/web_wings, which has the wingsuit settings asset, and point_launch: settings assets, stick configs, curves, block configs,
 blend table) and GTA sphere sweeps (`CollisionSweeps`). camera_host runs every session twice: the recorded
 world, then the GTA world on the calls of the hosted states (macro 0, 0x20, 0x40, 0x1000, 0x2000, 0x2020, and
 the glide 0x10000000 without an updraft), with `CameraHero` built from recorded hero values only.
@@ -1029,9 +1029,26 @@ the offset (+0x130 / +0x13c); 0x1058d10, 0x105f5b0, 0x105f690, 0x105f740 and Cam
 rare, offsets on 4-40% of frames, the velocity override common (1126 of 3199 frames in web_wings); the joint
 cm+0x12b0, the turn / surface velocity overrides and the yaw spring never.
 
+Writers of the mode cm+0x80 (hardware watch, dev/camwatch-mode: corners_turns, 223 writes; release cm+0x84 is 2 in
+every frame of testset.1002-0256):
+- HeroCameraManager vf34 0x1058d10 (84): HTM 0x11396f0 calls it at every hero state change through the state
+  machine's change callback (0x36746af), before the new state's OnEnter (vf11, 0x36746db). With release 2: cm+0xd0
+  &= 0x5f, mode 0, or 1 while the mover's +0x45c is set. It also clears cm+0x1308 / +0x130c bit 1, runs the
+  +0x12a0 countdown (set in 4 of 10 sessions), calls FollowController 0xf7dec0 (+0xeb0 = 0.001, +0xebb = 1) when
+  +0x1263 is set and +0x1258 > 0 (a 0..1 ramp present in every session), clears +0x142d; 0xf7cab0 is `ret`.
+- OnEnters: HeroStateJumpLocal 0x12e82d0 (41: 3, then 0x1061090(cm, 0, p, 0)); CameraEnter 0x105ea30 (18: 1, after
+  the settings choice); WallRunBase 0x1414180 (13: +0xd0 |= 0x80, 1); web zip entry effects 0x1394c10 (4: 3 when
+  cm+0xd4 or 0x105cfe0(cm, 0) = cm+0x80 is 3, then 0x1061090 at Driver_ActorPosition); WallRunScaledAnimToPoint
+  0x142d010 (1: 3).
+- HeroStateWebZipLocal vf21 0x1395370 (4: 1); the swim states 0x13264f0 / 0x1324310 (not part of traversal).
+
 On the host: `HostCamera::targetFrame` (before update(), as in 0x10665a0), `targetAt` (0x1061090), `targetEnd`
-(BatchC 0x105a760 keeps the matrix for the next velocity), `managerBytes` (what the hero states write);
-GtaCameraWorld::targetInputs reads the hero mover image, no platforms. Hook ct_update (camera.spec) records the
+(BatchC 0x105a760 keeps the matrix for the next velocity), `targetStateChange` (vf34's target part), `managerBytes`
+(what the hero states write); GtaCameraWorld::targetInputs reads the hero mover image, no platforms. The states
+reach the target through `CameraTargetCalls` (ported.cpp): vf34 before the air (AirDriver::begin), swing, zip,
+sling, ledge crest, point launch, wall run, kick and glide OnEnters; the Jump OnEnter's mode write and 0x1061090,
+the crest CameraHold, the zip's mode 3 and its exit's (ZipCamera::exit) mode 1. Not hosted yet: vf34 at the wall
+run's and wall crawl's own state changes, the wall run / crawl CameraEnterFlags and CameraPush. Hook ct_update (camera.spec) records the
 update's actor, mover and macro reads for a recorded check.
 
 ## 6. Unresolved

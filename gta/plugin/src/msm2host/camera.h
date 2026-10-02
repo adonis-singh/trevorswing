@@ -11,6 +11,7 @@
 #pragma once
 #include "msm2/camera.h"
 #include "msm2/camera_target.h"
+#include "msm2/mover.h"
 
 namespace msm2host {
 
@@ -113,8 +114,20 @@ public:
     void update(bool snap, CameraWorld& w);
     // 0x1061090(cm, slot, &p, flags), see HeroCameraTarget_At.
     void targetAt(int slot, const msm2::Vec3& p, uint32_t flags, CameraWorld& w);
+    // The hero states' own writes of cm+0x80 (mode) and +0x84 (release).
+    void targetMode(int32_t mode, int32_t release) {
+        targetState().src.mode = mode;
+        targetState().src.release = release;
+    }
+    // HeroCameraManager vf34 0x1058d10, from HTM 0x11396f0 at every hero state change before the new state's
+    // OnEnter, its target part: with release 2, flags &= 0x5f and mode 0, or 1 while the mover's +0x45c is set.
+    // Not hosted: its cm+0x1308 / +0x130c bit 1, the +0x12a0 countdown, FollowController 0xf7dec0 (+0x1263 with
+    // +0x1258 > 0) and +0x142d.
+    void targetStateChange(const msm2::mover::MoverStandard& m);
     // HeroCameraManager_BatchC 0x105a760 at the end of the frame: the target matrix kept for the next velocity.
     void targetEnd() { targetLast_ = target_.mat; }
+    // cm+0x1f0: the target position BatchC kept.
+    msm2::Vec3 targetLastPos() const { return {targetLast_.r[3].x, targetLast_.r[3].y, targetLast_.r[3].z}; }
     // The HeroCameraManager bytes the hero states write directly: +0x80..+0x18c is the target (the velocity override
     // +0x14c..+0x158 is SwingCameraHint).
     uint8_t* managerBytes() { return mgr_; }
@@ -123,7 +136,7 @@ public:
     // The hero's CameraTargetManual (handle cm+0x1bc): vf 0x58 matrix (row 3 vf 0x50), 0x60 up, 0x68 velocity,
     // 0x98 surface velocity, 0xa0 turn.
     cam::CameraTargetManual& target() { return target_; }
-    // CameraEnter 0x105ea30: FollowController::Update without snap, then the settings choice.
+    // CameraEnter 0x105ea30: FollowController::Update without snap, the settings choice, then target mode 1.
     void enter(CameraWorld& w);
     // Camera cut 0x105bf70 while the camera system's active camera is this one: FollowController::Update with snap
     // (the world supplies dt 0.01). The camera-system blend it starts is not part of the host camera.
@@ -301,6 +314,17 @@ private:
     cam::CameraTargetManual target_{};
     msm2::Mat4 targetLast_;
     const cam::CameraStickConfig* stick_;
+};
+
+// The hero states' calls of the hero camera target during the hero update (docs/re/swing-camera.md 5d), with the
+// hero as it is at the call.
+class CameraTargetCalls {
+public:
+    virtual ~CameraTargetCalls() = default;
+    virtual cam::HeroCameraTarget& state() = 0;                 // cm+0x80, which the states also write directly
+    virtual void stateChange() = 0;                             // HostCamera::targetStateChange
+    virtual void at(const msm2::Vec3& p, uint32_t flags) = 0;  // 0x1061090(cm, 0, &p, flags)
+    virtual msm2::Vec3 last() = 0;                              // cm+0x1f0
 };
 
 }  // namespace msm2host

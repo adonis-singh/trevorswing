@@ -174,6 +174,8 @@ public:
     virtual ~ZipCameraHost() = default;
     virtual void entry() = 0;   // vf19 0xf7df50: ZipCamera::entry
     virtual bool active() = 0;  // 0x105e270(cm, 0)
+    virtual void zipMode() = 0;  // cm+0x80 = 3, +0x84 = 2, 0x1061090(cm, 0, actor position, 0)
+    virtual void stateChange() = 0;  // HeroCameraManager vf34 before the zip OnEnter (HostCamera::targetStateChange)
     // vf19's re-aim: ZipCamera::reaim (toEntity: +0x2fc / +0x2fd).
     virtual msm2::zip::EffectsWorld::Reaim reaim(const Vec3& dir, bool toEntity, bool f305) = 0;
     virtual uint32_t followMode() = 0;  // cm +0x788

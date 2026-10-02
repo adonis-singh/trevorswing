@@ -131,6 +131,8 @@ const st::EntityTransform* OverLedgeEnter::PlatformTransform(uint32_t platform) 
     return &plat_;
 }
 
+void OverLedgeEnter::CameraHold() { target_.at(target_.last(), 0x18); }
+
 void OverLedgeEnter::CameraTopCrest() { camera_.settleSlot(0, st::OverLedgeCameraSettle(camera_.matrix()), now_); }
 
 void OverLedgeEnter::CameraHintSet(const Vec3& v) {

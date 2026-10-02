@@ -220,6 +220,9 @@ struct RecCamera final : msm2host::ZipCameraHost {
   static inline uint64_t reaims = 0, exits = 0;
   void entry() override {}
   bool active() override { return matrix != nullptr; }
+  // The camera target is tests/camera's.
+  void zipMode() override {}
+  void stateChange() override {}
   EffectsWorld::Reaim reaim(const Vec3& dir, bool toEntity, bool) override {
     if (toEntity) fail("re-aim toward an entity target", frame);
     camera::WebZipReaimIn in{};

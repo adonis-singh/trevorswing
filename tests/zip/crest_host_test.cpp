@@ -190,6 +190,8 @@ struct Run {
   struct : msm2host::ZipCameraHost {
     void entry() override {}
     bool active() override { return false; }
+    void zipMode() override { __builtin_trap(); }
+    void stateChange() override {}
     msm2::zip::EffectsWorld::Reaim reaim(const msm2::Vec3&, bool, bool) override { __builtin_trap(); }
     uint32_t followMode() override { __builtin_trap(); }
     void exit(bool) override {}

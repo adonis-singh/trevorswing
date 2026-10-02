@@ -44,6 +44,13 @@ void HostCamera::targetAt(int slot, const msm2::Vec3& p, uint32_t flags, CameraW
     cam::HeroCameraTarget_At(targetState(), target_, slot, p, flags, in, calls);
 }
 
+void HostCamera::targetStateChange(const msm2::mover::MoverStandard& m) {
+    cam::CameraTargetSource& s = targetState().src;
+    if (s.release != 2) return;
+    s.flags &= 0x5f;
+    s.mode = m.pubMode != 0 ? 1 : 0;
+}
+
 void HostCamera::update(bool snap, CameraWorld& w) {
     stickSelect(w);
     select(w);
@@ -53,6 +60,7 @@ void HostCamera::update(bool snap, CameraWorld& w) {
 void HostCamera::enter(CameraWorld& w) {
     controllerUpdate(false, w);
     select(w);
+    targetMode(1, 2);
 }
 
 void HostCamera::cut(CameraWorld& w) { controllerUpdate(true, w); }

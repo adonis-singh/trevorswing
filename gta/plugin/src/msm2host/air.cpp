@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "camera.h"
 #include "coords.h"
 #include "msm2/airdive_motion.h"
 #include "msm2/animgraph.h"
@@ -314,8 +315,8 @@ public:
     uint32_t FrameValue() override { return __builtin_bit_cast(uint32_t, static_cast<float>(f_.now)); }
     float TrackerF154() override { return f_.terminal; }
     Vec3 CameraVf36() override { return f_.camForward; }
-    uint32_t* CameraModes() override { return g_.camModes; }
-    void Camera1061090(const Vec3&) override {}
+    uint32_t* CameraModes() override { return reinterpret_cast<uint32_t*>(&f_.camTarget->state().src.mode); }
+    void Camera1061090(const Vec3& v) override { f_.camTarget->at(v, 0); }
     CameraEnterBytes& CameraBytes() override { return g_.camBytes; }
     bool F3d150(uint32_t, bool) override { return false; }  // false on every call
     Vec3 MoverVelocity() override {
@@ -832,6 +833,7 @@ void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFram
 }
 
 void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f) {
+    f.camTarget->stateChange();
     if (!fall) leaveFall(jumpClass(type), nullptr, f);
     kind_ = &t_.kind(type);
     std::memcpy(drv_, kind_->drv, sizeof kind_->drv);
@@ -910,7 +912,7 @@ void AirDriver::enterOverLedge(const HostOverLedge& ol, const AirFrame& f, msm2:
     std::memcpy(&d, &req, sizeof d);
     begin(d.type, false, f);
     onEnter(d, f);
-    OverLedgeEnter calls(ledges, camera, camMgr, f.now);
+    OverLedgeEnter calls(ledges, camera, *f.camTarget, camMgr, f.now);
     msm2::state::OverLedgeEnterTail(as<FallDriver>(), overLedgeTail(), req, calls);
     if (ol.kind() == HostOverLedge::Kind::TopCrest)
         msm2::state::TopCrestEnterTail(overLedgeTail(), *reinterpret_cast<msm2::state::TopCrestTail*>(drv_ + 0x498));

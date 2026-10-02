@@ -198,7 +198,7 @@ public:
     // (0x105fce0), then, when the slot took it, SwingCam 0xf745e0 and 0x105f7f0 at `time`. Throws for +0x2fc / +0x2fd
     // (the direction to the entity target).
     Reaim reaim(const msm2::Vec3& dir, bool toEntity, bool f305, double time);
-    // vf21: 0xf7bfc0(FollowController, 1); with tweak (vf21's actor / driver / mode 8 test), SwingCam 0xf745f0
+    // vf21 0x1395370: target mode 1 (release 2), 0xf7bfc0(FollowController, 1); with tweak (vf21's actor / driver / mode 8 test), SwingCam 0xf745f0
     // {1.6, 1.33, -1, -20, 1.5, -8, -25, 8}.
     void exit(bool tweak);
 
@@ -216,6 +216,13 @@ public:
     void frame(const CameraHero& h, HostCamera& cam) {
         h_ = h;
         cam_ = &cam;
+    }
+    // The hero values a camera target call reads during the hero update.
+    void heroNow(HostCamera& cam, const msm2::Mat4& actor, const msm2::mover::MoverStandard* mover, uint32_t macro) {
+        cam_ = &cam;
+        h_.actor = actor;
+        h_.mover = mover;
+        h_.macro = macro;
     }
     // The tuning's starting state as a host camera.
     static HostCamera start(const CameraTuning& t);
