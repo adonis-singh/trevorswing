@@ -22,7 +22,7 @@ feet; walls at least 3 m above the feet; attach height less 1 m within 1.5 m), a
 GTA's collision, as the host plays them: within 3.6 m of the GTA run over rt140's 420 frames, gta-host 06:22) and
 compared with the MSM2 path. The --refine spots of smallest mean height error are played again turned by up to 15 deg
 (2.5 deg steps), and the spots no check rejects (engine_paths: tse_game's swing class at each attach, its wall where
-Peter's is, its perch target) are printed by mean height error: the city picks the swing anchors and how far the
+Peter's is, its perch target; "abort" where tse_game stops on code not ported yet) are printed by mean height error: the city picks the swing anchors and how far the
 swing pulls in, and those set its height, energy and release (rt140: 1034 J/kg at the release, sbs-20261002-053840;
 Peter 362; at 274.5,-49.5 turning 225 -> 222.5 deg moves the release from 298 to 314, Peter 312). A last line counts
 the rejects. JSON lines: "spot"
@@ -45,6 +45,7 @@ import json
 import math
 import shutil
 import struct
+import subprocess
 import sys
 from pathlib import Path
 
@@ -298,7 +299,7 @@ def main() -> None:
     for r in found:
         if not r["rejects"]:
             print(json.dumps(r), flush=True)
-    print("rejected", {k: sum(k in r["rejects"] for r in found) for k in ("class", "wall", "perch", "bearing")},
+    print("rejected", {k: sum(k in r["rejects"] for r in found) for k in ("abort", "class", "wall", "perch", "bearing")},
           f"of {len(found)}", flush=True)
 
 
@@ -356,8 +357,13 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
         cs = {**cfg, "spot": sp}
         ex, turn = sbs_host.gta_turn(cs)
         swing = next((s + 1 for s in range(*cfg["window"]) if ex[s]["state"] == "HeroStateSwing"), None)
-        sbs_host.run_tse_game([str(TSE_GAME)], cs, pad, run, [sp["x"], sp["y"], sp["z"] + 1, sbs_host.start_facing(cs)],
-                              (cam_pitch, sp["heading"] + cam_off), [])
+        try:
+            sbs_host.run_tse_game([str(TSE_GAME)], cs, pad, run, [sp["x"], sp["y"], sp["z"] + 1, sbs_host.start_facing(cs)],
+                                  (cam_pitch, sp["heading"] + cam_off), [])
+        except subprocess.CalledProcessError as e:
+            print(f"abort {sp}: tse_game exit {e.returncode} (its message is above)", flush=True)
+            c |= {"height_err_m": math.inf, "rejects": ["abort"]}
+            continue
         q = {int(r["frame"]): r for r in csv.DictReader(open(run / "frames.csv"))}
         pos = lambda s, ks="xyz": np.array([float(q[s][k]) for k in ks])  # noqa: E731
         d = [pos(s) - pos(0) - o for s, o in sbs_host.gta_path(cs, cfg["window"][1] - 1)]
