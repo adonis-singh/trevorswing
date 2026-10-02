@@ -18,7 +18,8 @@ ruling 10-01 21:37, for the perch jump the host does not have).
 run: Trevor stands on the spot facing its heading (GTA turns a moving ped towards the stick direction gradually, so
 he must already face it). The script's opening rows up to the first left-stick or button row (MSM2's camera turn) are
 played once with the camera behind him to measure GTA's camera yaw change; the camera then starts at the relative
-heading after which that turn leaves the first stick row's direction on the spot heading. Until the traversal
+heading after which that turn leaves the camera as far from the spot heading as MSM2's camera is from the hero
+path at that row (msm2_cam_off; a standing jump's direction is the snapped stick, not the stick). Until the traversal
 takes over (the host's ground jump or RT), GTA moves Trevor, a different distance than the MSM2 hero moves; so the
 rows before the first RT row are played once from the spot, and Trevor then starts the difference at the hand-over
 frame (the first frame the host state is not "gta", else the RT row) further along the heading (on GTA's collision
@@ -100,8 +101,7 @@ def run(cfg_path: Path) -> None:
     cfg = json.loads(cfg_path.read_text())
     rows = pad_rows(ROOT / cfg["pad"])
     first = next(i for i, r in enumerate(rows) if r[0] != "-" or int(r[3]) or int(r[4]))
-    lx, ly = int(rows[first][3]), int(rows[first][4])
-    stick_deg = math.degrees(math.atan2(lx, ly))  # right of the camera's forward
+    cam_off = msm2_cam_off(cfg, first)
     name = cfg_path.stem
     seed = takeoff_seed(cfg) if cfg.get("seed_takeoff") else None
     dts = msm2_dts(cfg)
@@ -174,8 +174,8 @@ def run(cfg_path: Path) -> None:
     y0 = cam_yaw()
     send(f"padscript {turn_pad}", 60)
     turn = (cam_yaw() - y0 + 540) % 360 - 180
-    cam_rel = (stick_deg - turn + 540) % 360 - 180
-    print(f"camera turn over {first} rows: {turn:.2f} deg, stick {stick_deg:.2f} deg right, camera relative heading "
+    cam_rel = (cam_off - turn + 540) % 360 - 180
+    print(f"camera turn over {first} rows: {turn:.2f} deg, MSM2 camera {cam_off:.2f} deg left of the path, camera relative heading "
           f"{cam_rel:.2f}", flush=True)
     rt = next(i for i, r in enumerate(rows) if float(r[2]))
     place(cam_rel)
@@ -227,7 +227,7 @@ def run(cfg_path: Path) -> None:
     plugin = {"core_sha1": hashlib.sha1(core.read_bytes()).hexdigest()[:12],
               "core_built": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(core.stat().st_mtime))}
     meta = {"config": str(cfg_path), **cfg, "plugin": plugin, "start": s, "handover_row": hand, "takeoff_seed_row": seed and seed[0], "msm2_travel_m": msm2_m,
-            "gta_travel_m": gta_m, "turn_rows": first, "camera_turn_deg": turn, "stick_deg": stick_deg,
+            "gta_travel_m": gta_m, "turn_rows": first, "camera_turn_deg": turn, "msm2_camera_off_deg": cam_off,
             "camera_relative_heading": cam_rel, "camera_yaw_error": cam_err, "padscript_start": {k: int(v) for k, v in start.items()},
             "clocks_mono_raw_ns": clocks}
     if crash:
@@ -315,7 +315,8 @@ def msm2_rec(sdir: Path) -> tuple[Path, Path, Path]:
 
 def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path) -> None:
     """camf, per recording frame: distance from MSM2's camera eye (mover_frame_b post 'cam' row 3 on the hero's
-    FollowCameraMover) to the pitch_pivot joint the camera follows (fc_pivot_m pre 'm' row 3), camera.spec.
+    FollowCameraMover) to the pitch_pivot joint the camera follows (fc_pivot_m pre 'm' row 3), camera.spec, and the
+    camera's yaw (degrees, atan2 in (x, z) of the same matrix's row 2, its forward).
     takeoff: script frame and hex of the first HeroStateJumpLocal_OnEnter request (pre 'data', the FallData the
     Jump enters with, state-machine.spec) at or after script frame 0.
     dtf, per script frame from 0: the game's frame time (the recording's per-frame dt, seconds)."""
@@ -324,13 +325,13 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path) -> None:
     s0 = json.loads((sdir / "session.json").read_text())["script_start_frame"]
     rec = recording.load(sdir, {"mover_frame_b", "fc_pivot_m", "HeroStateJumpLocal_OnEnter"})
     label = {d.id: (d.phase, d.label) for h in rec.hooks.values() for d in h.dumps}
-    row3 = lambda b: np.frombuffer(b[:64], np.float32).reshape(4, 4)[3, :3].astype(float)
+    m4 = lambda b: np.frombuffer(b[:64], np.float32).reshape(4, 4).astype(float)
     follow, eye, piv, jump = set(), {}, {}, None
     for c in rec.calls:
         dumps = {label[d.id]: d for d in c.dumps}
         hook = rec.hooks[c.hook].name
         if hook == "fc_pivot_m":
-            piv[c.frame] = row3(dumps[(0, "m")].data)
+            piv[c.frame] = m4(dumps[(0, "m")].data)[3, :3]
         elif hook == "HeroStateJumpLocal_OnEnter":
             if jump is None and c.phase == 0 and c.frame >= s0:
                 jump = (c.frame - s0, dumps[(0, "data")].data)
@@ -338,11 +339,12 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path) -> None:
             if struct.unpack_from("<Q", dumps[(0, "mv")].data)[0] - rec.image_base == FOLLOW_MOVER_VT:
                 follow.add(c.seq)
         elif c.seq in follow:
-            eye[c.frame] = row3(dumps[(1, "cam")].data)
+            eye[c.frame] = m4(dumps[(1, "cam")].data)
     with open(camf, "w") as f:
-        f.write("frame,dist\n")
+        f.write("frame,dist,yaw\n")
         for fr in sorted(eye.keys() & piv.keys()):
-            f.write(f"{fr},{np.linalg.norm(eye[fr] - piv[fr]):.4f}\n")
+            m = eye[fr]
+            f.write(f"{fr},{np.linalg.norm(m[3, :3] - piv[fr]):.4f},{math.degrees(math.atan2(m[2, 2], m[2, 0])):.3f}\n")
     if jump is None:
         raise RuntimeError(f"{sdir}: no HeroStateJumpLocal_OnEnter after script frame 0")
     takeoff.write_text(f"{jump[0]}\n{jump[1].hex()}\n")
@@ -353,16 +355,31 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path) -> None:
                 f.write(f"{fr.index - s0},{struct.unpack('<d', fr.dt)[0]:.6f}\n")
 
 
+def msm2_path_dir(sdir: Path) -> float:
+    """Angle (radians, atan2 in MSM2 (x, z)) of the hero's first 2 m of horizontal travel from script frame 0, the
+    direction sbs_spot.py turns onto the spot heading."""
+    export, s0 = msm2_export(sdir)
+    pos = [(float(r["px"]), float(r["pz"])) for r in csv.DictReader(open(export)) if int(r["frame"]) >= s0]
+    u = next((x - pos[0][0], z - pos[0][1]) for x, z in pos if math.dist((x, z), pos[0]) > 2)
+    return math.atan2(u[1], u[0])
+
+
+def msm2_cam_off(cfg: dict, s: int) -> float:
+    """MSM2's camera yaw at script frame s, degrees left of the hero path (GTA heading sense: MSM2 (x, z) maps to
+    GTA (x, -y), so its atan2 angles turn the other way)."""
+    sdir = ROOT / cfg["msm2"]
+    s0 = msm2_export(sdir)[1]
+    yaw = {int(r["frame"]): float(r["yaw"]) for r in csv.DictReader(open(msm2_rec(sdir)[0]))}
+    return (math.degrees(msm2_path_dir(sdir)) - yaw[s0 + s] + 540) % 360 - 180
+
+
 def takeoff_seed(cfg: dict) -> tuple[int, str]:
     """(script frame, request hex) of the MSM2 hero's takeoff with its direction turned about the up axis the way
     sbs_spot.py turns the path: its first 2 m of horizontal travel onto the spot heading."""
     sdir = ROOT / cfg["msm2"]
-    export, s0 = msm2_export(sdir)
     row, hexdata = msm2_rec(sdir)[1].read_text().split()
-    pos = [(float(r["px"]), float(r["pz"])) for r in csv.DictReader(open(export)) if int(r["frame"]) >= s0]
-    u = next((x - pos[0][0], z - pos[0][1]) for x, z in pos if math.dist((x, z), pos[0]) > 2)
     h = math.radians(cfg["spot"]["heading"])
-    a = math.atan2(-math.cos(h), -math.sin(h)) - math.atan2(u[1], u[0])  # GTA forward (-sin h, cos h) in MSM2 (x, z)
+    a = math.atan2(-math.cos(h), -math.sin(h)) - msm2_path_dir(sdir)  # GTA forward (-sin h, cos h) in MSM2 (x, z)
     b = bytearray.fromhex(hexdata)[:FALL_DATA_SIZE]
     for o in FALL_DATA_UNTURNED:
         if any(struct.unpack_from("<3f", b, o)):

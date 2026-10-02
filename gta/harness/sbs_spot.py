@@ -10,11 +10,12 @@ to the hero's position at script frame 0, mapped to GTA axes (msm2host/coords.h 
 on every flat roof cell (5x5 within 0.3 m, every 2 m) with 64 headings. Every 3rd frame is a check against the
 heightmap around the hero's cell:
   ground states   one of the 3x3 cells within 1 m of the feet
-  air states      the hero's cell at most 1 m above the feet (he is not inside a building) and in the heightmap
+  air states      every cell within 2 m (5x5) at most 1 m above the feet and the hero's cell in the heightmap: a
+                  wall that close starts the host's wall run (sbs-20261002-021649 rt140, 2 m off at the RT)
   wall states     one of the 3x3 cells at least 1 m above the feet
   attach points   a cell within 3 m (7x7) reaching the attach height less 2 m (first frame of each swing)
 Spots rank by the script frame of their 3rd failed check (later is better), then by fewer failed checks, then by
-more checks passed with tight tolerances (the hero's own cell: ground within 0.5 m, air at or below the feet; walls
+more checks passed with tight tolerances (ground: the hero's own cell within 0.5 m; air: nothing within 3 m above the feet; walls
 at least 3 m above the feet; attach height less 1 m within 1.5 m). Prints JSON lines: "spot" for the config (x, y, roof z, heading), matched_to, misses, checks.
 """
 import argparse
@@ -91,7 +92,7 @@ def main() -> None:
     reach = int(max(np.linalg.norm(c[2][:2]) for c in checks)) + 5
     zp = np.pad(z, reach, constant_values=NO_DATA)
     win = lambda n: sliding_window_view(np.pad(zp, n // 2, mode="edge"), (n, n))
-    zmax3, zmax7 = win(3).max(axis=(2, 3)), win(7).max(axis=(2, 3))
+    zmax3, zmax5, zmax7 = win(3).max(axis=(2, 3)), win(5).max(axis=(2, 3)), win(7).max(axis=(2, 3))
     near = [(i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
     w5 = win(5)
     flat = (w5.max(axis=(2, 3)) - w5.min(axis=(2, 3)) < 0.3) & (zp > NO_DATA / 2)
@@ -113,8 +114,8 @@ def main() -> None:
                 ok = np.any([np.abs(zp[iy + i, ix + j] - feet) <= 1 for i, j in near], axis=0)
                 tok = np.abs(zp[iy, ix] - feet) <= 0.5
             elif kd == 1:
-                cell = zp[iy, ix]
-                ok, tok = (cell > NO_DATA) & (cell <= feet + 1), (cell > NO_DATA) & (cell <= feet)
+                known = zp[iy, ix] > NO_DATA
+                ok, tok = known & (zmax5[iy, ix] <= feet + 1), known & (zmax7[iy, ix] <= feet)
             elif kd == 2:
                 ok, tok = zmax3[iy, ix] >= feet + 1, zmax3[iy, ix] >= feet + 3
             else:

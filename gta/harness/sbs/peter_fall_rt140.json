@@ -3,12 +3,12 @@
   "pad": "harness/pads/testset/peter_fall_rt140.pad",
   "hero": "peter",
   "spot": {
-    "x": -337.5,
-    "y": -809.5,
-    "z": 53.8,
-    "heading": 241.9
+    "x": -135.5,
+    "y": -1075.5,
+    "z": 41.24,
+    "heading": 270.0
   },
-  "spot_source": "high_swings' spot (same opening: camera turn, A + stick at script frame 90 off the roof edge); then free fall with RT at 170 (GOAL free fall into swing)",
+  "spot_source": "sbs_spot.py --top 5 rank 1 with 2 m air clearance (10-02 02:50): whole window 0-420 matched, 0 misses, 138/142 tight",
   "clock": [
     14,
     0
