@@ -1,0 +1,22 @@
+{
+  "msm2": "data/recordings/testset.1002-1507/peter_zip_wings",
+  "pad": "harness/pads/testset/peter_zip_wings.pad",
+  "hero": "peter",
+  "spot": {
+    "x": -975.5,
+    "y": -1283.5,
+    "z": 49.63,
+    "heading": 275.0
+  },
+  "spot_source": "sbs_spot.py --top 40 --refine 16, rank 1 (turned 5 deg): matched to 219, path 4.15 m mean (max 22.1), height 0.71 m; tse_game head: jump 115, fall 132, swing 152, wall_run 236-255 sideways 8.8 m, jump 256, wall_run 264-277 sideways 5.7 m, jump 278 (Peter: 115, 132, 153, WallRunMove 218 sideways 5 m, AnimToWallRun 224, WallRunMove 261-278 sideways 10 m, Jump 279). GTA collision not probed yet",
+  "clock": [
+    14,
+    0
+  ],
+  "weather": "EXTRASUNNY",
+  "window": [
+    0,
+    290
+  ],
+  "seed_takeoff": true
+}
