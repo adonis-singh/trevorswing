@@ -100,3 +100,18 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
 - state_beam_move_oracle 1M cases (721,863 stick tests true, 567,867 requests, 151,023 dynamic spline), 0 mismatches;
   mutations 12/14 via data/scratch/abilities/mut_move.sh (survivors: the m max order and the sum order, equivalent
   without two different NaN payloads). Queued alone: the branch was reordered so the HostBeam commits stay behind it.
+
+## 10-02 06:00 BeamMove Local complete except CheckTransitions (dd17a11e and before)
+
+- Batch A 0x12101d0 (`BeamMoveBatchA`), batch B driver 0x120dc70 (`BeamMoveBatchB`: BeamLook, the update message
+  0x120f370 when since > 0.1 s, time in state 0 / NaN or +0x2ae bit 3), OnEnter 0x120cf90, vf20 0x120d950, vf21
+  0x120d990, OnExit 0x120d920. OnEnter's facing branch inverts by the ref's flag ([r8+0x40] with r8 = ref), not the
+  request's +0x40; the oracle found it. BeamMoveRequest +0x42 / +0x43 named.
+- state_beam_move_local_oracle 1M cases, 0 mismatches in every section (batch A 33.0M engine calls, batch B 904,818
+  updates, OnEnter 188,196 stick directions). Mutations batch A 17/19, batch B 11/11, lifecycle 25/27 (equivalents:
+  NaN turnTime, exact 0.35 / -4 boundaries, t = 0.5 inside 0.03..0.97). Generator widened: config angle up to 180,
+  stick near +/- tangent, negative time in state, since exactly 0.1 / 100.
+- Rebased on main (TSAIR011 e8902e7c): HostBeam reads perchMotion / perchSpeed from AirTuning; beam.tsbm is TSBM0001
+  (walk config and type ids only). Conflicts with main's hero mover / parkour launch resolved by keeping both.
+- Next: CheckTransitions 0x120d250 (reuses BeamIdleCheckEnv; new: 0x1138aa0, 0xf0bfe0, mover +0x45d, finder 0xf97850 /
+  0xf93de0, 0x3673dc0, 0x1204780, 0x1204730), then the processor (0x120b7f0 / 0x120ccd0 / 0x120b820) and hosting.
