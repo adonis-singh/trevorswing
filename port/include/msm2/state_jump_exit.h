@@ -69,4 +69,12 @@ struct JumpRateEnv {
 };
 void JumpVf30(const FallProc& p, JumpRateEnv& env);
 
+// HeroStateJump vf41 0x12de4a0 (Jump, SwingJump, Dismount, OverLedge, AirTrick2, Fall), which the motion message
+// handler vf15 0x12dc5e0 calls before MoverStandard_Move: the hero mover's facing spring (MoverStandard +0x5c8,
+// Mover_SetF5c8 0x3514e50). (-1.2, -33, 5 pi / 2) after a swing jump (+0x43c 0x11, or 0xb with +0x440 0x11), else
+// (-1.18, -18, 10 pi / 3).
+Vec3 JumpFacingRates(const FallProc& p);
+// HeroStateMeleeAir vf41 0x1243c00: (-10, -50, 1440).
+Vec3 MeleeAirFacingRates();
+
 }  // namespace msm2::state

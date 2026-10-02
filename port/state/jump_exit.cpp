@@ -81,6 +81,14 @@ void JumpVf30(const FallProc& p, JumpRateEnv& env) {
   env.SetRate(fmin_sse(hi, fmax_sse(0.01f < span ? want : cur, lo)));
 }
 
+Vec3 JumpFacingRates(const FallProc& p) {
+  const bool swing = p.type == 0x11 || (p.type == 0xb && p.subtype == 0x11);
+  if (swing) return {FloatFromBits(0xbf99999a), -33.0f, FloatFromBits(0x40fb53d1)};
+  return {FloatFromBits(0xbf970a3d), -18.0f, FloatFromBits(0x41278d36)};
+}
+
+Vec3 MeleeAirFacingRates() { return {-10.0f, -50.0f, 1440.0f}; }
+
 float ClipTime(const ClipClock& c) { return c.present ? float(sf(c.duration) * c.phase) : 0.0f; }
 
 float ClipDuration(const ClipClock& c) { return c.present ? c.duration : 0.0f; }
