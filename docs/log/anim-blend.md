@@ -476,3 +476,19 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   clip node's map against the clip in clips.tsc with the same animation signatures: compose_job_walk walktorun_right
   103/103 entries and run 91/91 equal, compose_job_idle idle 91/91 equal; compose_job_run's two clips (fall_med and
   one whose name is not captured) are in dictionaries not imported. Layout signature and body size equal on all.
+
+## Hands on the web in the 2-handed swing (10-02 10:55, user FEEL 09:57 (1))
+
+- MSM2 runs no hand IK in the swing. 0x132ee00 is the web line: [cache+0x2e8] is the web-line system (lines of
+  0xa18 bytes at +0x50, count +0x58); 0.35 s after entry (+0x110 = 0x3eb33333 in fn_1328600) 0xaac7a0 acquires
+  line +0x10c (type 2, hand +0x114) and 0xab5290 attaches its far end to entity +0x15c at XfB(+0x160, +0x1c4).
+  0x132ea40 updates the web point +0x1ac (the hero-to-web direction), not a hand. The clips never animate
+  RT_/LF_wristIK (bind on every frame of every swing clip).
+- Peter's wrists in the 2-handed clips: 0.093 m apart, side by side (along the arm -0.015, across 0.092). The
+  rotation-transfer retarget put Trevor's 0.16-0.19 m apart (wider shoulders); GTA session 093906: left hand
+  0.18 m off the line (anchor -> right hand) through web_swing_kick_2rh_a.
+- anim/retarget.py hand contact (2a5bb808): where Peter's wrists are closer than 0.12 m (fade to 0.2 m), a two-bone
+  arm IK gives Trevor's wrists Peter's offset times the leg scale 0.9507 about their midpoint, hand world rotations
+  kept. fastfall_kick_2rh_a 0.179 -> 0.088 m; test_hand_contact_keeps_the_grip (within 1 cm; straight arms stop a
+  few mm short). Rebaked trevorswing@class (614 classes, 2009 clips, 676 s): 2RH kick classes direction max 14.7 deg
+  on the upper arms, the rest 0.000.
