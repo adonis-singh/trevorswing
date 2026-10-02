@@ -114,3 +114,11 @@
   HeroStateJump OnEnter with the dismount OnEnters (locks 0x1f/0x1c on the host's HeroAbilityLock, graph variables,
   clip rate from layer 0's instance, TM +0x9c), CheckEnv vf38 12 / vf64, OnExit releases the locks on every way out
   of the state (and on reset). Needs the type 8/10 kinds in TSAIR012 (swing-host). air_host passes, clang + mingw build.
+- 06:20 rt140 swing energy (sbs-20261002-053840). The host steps from its own state (`state_ = {o.pos, o.vel}`),
+  so GTA's drift (~v*dt, the physics step after the draw) does not feed back. Rope to the web anchor (tse_game's
+  ax/ay/az, data/scratch/lead/rt140_rope.py): Trevor 50.8 m at attach, reeled to 40.3 by row 200; Peter 47.7 to
+  43.1. Line work T*dr over rows 141-180 is ~255 J/kg for Trevor and ~86 for Peter, against energy gains of +253
+  and +69, so the gap is the reel-in from a farther anchor (sidebyside got the same at 06:36). The swing physics
+  is exact per call on the test set (full driver state compared), so with the same world answers it is exact
+  closed-loop too; the remedy is a spot whose anchor matches (sbs_spot --engine). A sphere fit to the swing path
+  is no measure of the line: the arc is near planar and fits many spheres.
