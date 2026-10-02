@@ -31,7 +31,25 @@ MSM2 runs Wwise 2022.1: soundbank BKHD version 145. Formats follow vgmstream (`s
   writes them one per Ogg page with exact granule positions (the last page at the header's sample count), and
   decodes with stb_vorbis (`port/third_party/stb_vorbis.c`, v1.22, public domain).
 
-## Test
+## Bank reader
+
+`msm2::wwise::ReadBank` (`port/wwise/bank.cpp`) reads BKHD, DIDX/DATA and the HIRC objects: State, Sound (source:
+plugin 0x00040001 Vorbis or 0x00050001 Opus, stream type, media id), Action (every version 145 type in wwiser's
+`CAkAction__Create` table), Event, RanSeq, Switch, ActorMixer, Layer, Attenuation and the LFO, Envelope and Time
+modulators. The node base follows `CAkParameterNodeBase__SetNodeBaseParams`: FX and metadata slots, bus, parent,
+props and ranges, positioning (an automation path unless the 3D position type is Emitter), aux, advanced settings,
+state chunk, RTPC curves. It does not read buses (8, 18, in Init and the master banks), effects (16, 17), music
+(10-13) or audio devices (21). The 94 hero events of dev/abilities_ground (Miles) are in 14 banks: the
+`chr_playable_` traversal (shared, spidermiles), foley, vanity (cloth_spih_tactical, foot_spim_classic, foot_spih,
+hand_default), design and finishers banks, `wpn_gdgt_webshooter`, `nv_switch_master_heroes`, `haptics_global`
+(controller), `amb_i20_city_global` and `phys_wood_tree`.
+
+## Tests
+
+`wwise_bank_test` reads all 3,018 soundbanks in the install (`data/msm2/asset_list.txt`): every object it reads ends
+at its section size (383,000 objects; 87,526 events, the same count as a Python HIRC scan). `tests/wwise/wwiser_refs.py`
+writes 13 hero banks with one line of fields per object from wwiser's XML dump (prop values as the raw u32 at wwiser's
+offsets) to `data/audio/wwiser`. The test prints the same fields from its structs: 28,005 objects, 0 lines differ.
 
 `tests/wwise/vgmstream_refs.py` writes every Vorbis medium of the three hero banks above, whole, with vgmstream-cli's
 `-i` decode (loops ignored) to `data/audio/vgmstream`. `wwise_vorbis_test` decodes each and compares: 777 media,
