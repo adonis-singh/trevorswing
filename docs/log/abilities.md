@@ -369,3 +369,18 @@ perpendicular wall's top, at z 48.23 over no support. Peter's target is kind 2 (
   (0x139a271 / 0x139a803, F50f) and wall run (0x14211bc / 0x1422fbe, +0x459) keep it the same way; the only setter
   outside these is the mover's 0x1804fd0. The host does not run the mover on the perch and leaves the bit on, which
   is the state MSM2 restores at the exit, so the two stubs change nothing after the perch.
+
+## 10-02 19:05 user FEEL 18:37 (2): upside down after the swing jump (demo34 air_zip)
+
+- demo34-20261002-172344 rows 6444-6556: swing_jump then fall on web_swing_jump_high_x0/x100 (x = SwingRelease_Mirror).
+  anim_time per frame 0.00266 in swing_jump, 0.00532 in fall: the swing jump plays the clip at 0.500. Sheet
+  data/scratch/abilities/feel/demo34_sj.jpg: Trevor head down, legs in a V, from +22 to +86 frames.
+- MSM2 (testset.1002-1507/peter_swing_jump_chain 7392-7446, anim_setrate from 0x12df7a8): 1.016 rising to 1.070 in
+  SwingJump, 1.0 in Fall. HeroStateJump_UpdateA proc dump: type 0x11, f3c0 1.333 (0x4ca735f3 of web_swing_jump_high),
+  f3b8 31.09, vy 40.8 -> apex 1.31 s, rate 1.333 / 1.31 = 1.016. Sheet data/scratch/abilities/feel/peter_sj_zoom.jpg:
+  tucked flip, upright with arms spread by +60 frames.
+- Host (tse_game on the demo air_zip pad, data/scratch/abilities/feel/airzip.pad; debug prints, reverted): every
+  SwingJump has f3c0 0.566658, f3b8 28.59 (vy 25.7 -> rate 0.61). AirDriver::begin copies kind_->proc (snapshot
+  processor) and jumpProcEnter does only mover flags + predictor, not HeroStateJump OnEnter 0x12db620 (port
+  st::JumpOnEnter, which HostFallProc runs for Fall only). 0.566658 is the 0x4ca735f3 time of a 1.1333 s clip
+  (web_swing_release_low, 35 frames) from the snapshot's take. loadCfg39 likewise copies the driver's entity config.
