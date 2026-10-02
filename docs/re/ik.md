@@ -45,7 +45,9 @@ WallCrawlCustomIKTargets 0x5427428 (+ perch variants), MeleeParkourCustomIKChain
 Peter's hero_spiderman_body.model: header {u32 size 0x480, u32 chains 0x20, u32 joint params 0x1d0, u32 0x3e0 (8 x
 0x10), u32 joint list 0x460, u8 chains 4, u8 joints 12}. Chains (0x6c bytes, hash at +4): 0x6c8e2082 joints 161 /
 166 / 170 and 0x96811de1 190 / 205 / 207 (arms, under the chest joint 159), 0xbb15a07f 104 / 111 / 114 and
-0xa8a6e397 13 / 14 / 19 (legs). Joint params 0x2c bytes per joint (limits, not decoded yet).
+0xa8a6e397 13 / 14 / 19 (legs). Layouts in `msm2/ik.h`: IkChain 0x6c (tolerance, first joint and bone, flags bit 1
+start with the pole push, end direction +0x44, bend axis +0x54, pole +0x60), IkJoint 0x2c (rest direction +0x10,
+bend direction +0x1c, matrix index +0x28, bit 0 of +0x2a cone limit), IkBone 0x10 (joint pair, end weights).
 
 ## Port size
 
