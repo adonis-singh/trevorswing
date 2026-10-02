@@ -20,6 +20,9 @@ from Legion Square with the player invincible:
                 0x8be286cd), writers with their callers into data/recordings/gta/audio_clock/watch.txt
   wanted_step   2 stars standing for 10 s, then CWanted::Update held (gta_held_step.capture, tse_wanted_step_replay;
                 its own recording)
+  wanted_step_chase   the same held at 3 stars, 15 s into the run pad (the cops chasing)
+  wanted_step_hidden  the same held at 1 star, 5 s after a teleport away from the cops (the evasion timer running)
+  wanted_step_crime   the same held 30 frames after REPORT_CRIME, no stars
 
 into data/recordings/gta/<name>, then stops the game. Before the recordings it runs engine/tools/audio_peek.py.
 Exit code 3 if another agent holds the lock, 4 if the replays do not build (before taking the lock).
@@ -159,10 +162,37 @@ def fetch_snapshot(name, replay, args=(), rounds=40):
         print(f"snapshot round {r}: fetched {len(want)} pages, {len(have)} in the snapshot", flush=True)
 
 
+def held_update(name):
+    gta_held_step.capture(REPO / "data/recordings/gta" / name, "wanted_update", STEP_REPLAY)
+
+
 def wanted_step():
     print("  wanted 2 ->", gtactl.send("wanted 2"), flush=True)
     ctl.send("wait_frames", "600", timeout=120)
-    gta_held_step.capture(REPO / "data/recordings/gta/wanted_step", "wanted_update", STEP_REPLAY)
+    held_update("wanted_step")
+
+
+def wanted_step_chase():
+    print("  wanted 3 ->", gtactl.send("wanted 3"), flush=True)
+    ctl.send("script", str(RUN))
+    ctl.send("wait_frames", "900", timeout=120)
+    held_update("wanted_step_chase")
+    ctl.send("wait_script", timeout=600)
+
+
+def wanted_step_hidden():
+    print("  wanted 1 ->", gtactl.send("wanted 1"), flush=True)
+    ctl.send("wait_frames", "300", timeout=60)
+    print("  tp pier ->", gtactl.send("tp -1850.1 -1231.8 13.0 140", 60), flush=True)
+    ctl.send("wait_frames", "300", timeout=60)
+    held_update("wanted_step_hidden")
+
+
+def wanted_step_crime():
+    print("  PLAYER_ID ->", gtactl.send("native PLAYER_ID i"), flush=True)
+    print("  REPORT_CRIME ->", gtactl.send("native REPORT_CRIME v l: i:8 i:0"), flush=True)
+    ctl.send("wait_frames", "30", timeout=60)
+    held_update("wanted_step_crime")
 
 
 # name -> (wanted level, body, spec loaded before the recording, run after it while the game is up)
@@ -173,7 +203,8 @@ SCENARIOS = {"wanted_run1": (1, run_pad, None, None), "wanted_run3": (3, run_pad
              "audio_walk": (0, audio_walk, "audio", lambda n: fetch_snapshot(n, AMBIENT_REPLAY, [HEIGHTMAP])),
              "wind_walk": (0, wind_walk, "wind", lambda n: fetch_snapshot(n, WIND_REPLAY))}
 # name -> body that makes its own recording
-HELD = {"wanted_step": wanted_step}
+HELD = {"wanted_step": wanted_step, "wanted_step_chase": wanted_step_chase, "wanted_step_hidden": wanted_step_hidden,
+        "wanted_step_crime": wanted_step_crime}
 
 
 def main():
