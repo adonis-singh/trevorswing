@@ -1,7 +1,11 @@
 // The GTA host's swing kick (gta/plugin/src/msm2host/swingkick.cpp) closed loop over every recorded no-target kick.
 // HeroStateMeleeTweakSync also plays other motion-warped attacks (testset/air_tricks: Miles'
-// aggro_wall_attack_5m_torpedo); a move is the kick when the move vf27 resolves (0xfbe2c0, +0xd0) is the snapshot's,
-// and the others are counted, not hosted.
+// aggro_wall_attack_5m_torpedo, and Miles' own swing kick clip with the kick's move, warp window 0.297..0.604 s); a
+// move is the kick when the move vf27 resolves (0xfbe2c0, +0xd0) and the warp window the OnEnter set (+0x578 end,
+// +0x57c start) are the snapshot's (Peter's clip), and the others are counted, not hosted.
+// The stick at the start is HTM +0x760 / +0x7d4 after the last input update 0x113d250 (ti_update) before vf27. The
+// live dev/swingkick-3/4 have no input update hook; there the stick is the direction MSM2 requested the kick with
+// (TransitionData +0x23 at the OnEnter, tws_enter) at full length.
 // one HostSwingKick carries its state from kick to kick (the first from the snapshot's template) and answers the
 // anim from the snapshot's clip tracks, the hero, mover and clock from each call's recorded dumps, and the sweeps
 // from the recorded sweep results (the k-th sweep of a call gets the result MSM2 read for its k-th sweep). The
@@ -21,6 +25,7 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <stdexcept>
 
 #include "../zip/zip_common.h"
 #include "swingkick.h"
@@ -31,7 +36,7 @@ using namespace msm2::swingkick;
 namespace {
 
 const char* kKeep[] = {"tws_update", "tws_motion", "tws_exit", "sk_sweep", "sk_sweephit", "sk_hitpos", "sk_movervel",
-                        "sk_move"};
+                        "sk_move", "ti_update", "tws_enter"};
 
 struct Err {
   double max = 0;
@@ -165,6 +170,8 @@ int main(int argc, char** argv) {
     const auto moveCalls = rec.calls("sk_move");
     const auto sweepCalls = rec.calls("sk_sweep"), hitCalls = rec.calls("sk_sweephit"), posCalls = rec.calls("sk_hitpos");
     const auto velCalls = rec.calls("sk_movervel");
+    const bool inputHook = rec.hook_by_name("ti_update") != nullptr;
+    const auto stickCalls = rec.calls(inputHook ? "ti_update" : "tws_enter");
     // Each sweep's result: the first sweephit on its handle after it (and the hit position read right after).
     std::map<const ts::Call*, Sweep> sweeps;
     {
@@ -213,9 +220,13 @@ int main(int argc, char** argv) {
       if (o.kind == 0) {
         const auto moves = zt::inner_all(rec, moveCalls, c);
         const uint32_t move = moves.empty() ? 0 : ts::at<uint32_t>(moves[0]->post_dump("m"), 0);
-        hosted = move == tun.move;
+        const auto entry = c.pre_dump("this");
+        const float end = ts::at<float>(entry, 0x578), start = ts::at<float>(entry, 0x57c);
+        const float kickEnd = ts::at<float>(tun.state, 0x578), kickStart = ts::at<float>(tun.state, 0x57c);
+        hosted = move == tun.move && end == kickEnd && start == kickStart;
         if (!hosted) {
-          std::printf("  frame %llu: move %08x, not the kick's %08x\n", (unsigned long long)c.frame, move, tun.move);
+          std::printf("  frame %llu: move %08x window %.4g..%.4g, not the kick's %08x %.4g..%.4g\n",
+                      (unsigned long long)c.frame, move, start, end, tun.move, kickStart, kickEnd);
           others++;
         }
       }
@@ -243,6 +254,18 @@ int main(int argc, char** argv) {
         f.moverVel = vel.empty() ? Vec3{NAN, NAN, NAN} : zt::vec(vel[0]->post_dump("v"));
       }
       if (o.kind == 0) {
+        const ts::Call* in = nullptr;
+        for (auto& s : stickCalls)
+          if (zt::idx(rec, s.pre) < zt::idx(rec, c.pre)) in = &s;
+        if (!in) throw std::runtime_error("no input update or OnEnter before the kick");
+        if (inputHook) {
+          const auto tm = in->post_dump("tm");
+          f.stick = zt::vec(tm, 0x760);
+          f.stickMag = ts::at<float>(tm, 0x7d4);
+        } else {
+          f.stick = zt::vec(in->pre_dump("td"), 0x23);
+          f.stickMag = 1.0f;
+        }
         host.begin(f, world);
         warped = host.state().phase != 0;
         eq_state(chk, host.state(), c.post_dump("this"), c.frame, true, warped);

@@ -11,8 +11,8 @@ add_test(NAME swingkick_motion_oracle COMMAND swingkick_motion_oracle)
 difftest(swingkick_replay replay_test.cpp)
 
 # The GTA host (gta/plugin/src/msm2host/swingkick.cpp) closed loop over the recorded no-target kicks: the
-# live-driven dev/swingkick-3/4 (tests/swingkick/sessions.txt) and the test set (no kick yet; testset/air_tricks
-# has two other TweakSync moves, which the test counts as not hosted).
+# live-driven dev/swingkick-3/4 (tests/swingkick/sessions.txt) and the test set (testset/swing_kick; the Miles
+# TweakSync moves in testset/air_tricks are counted, not hosted).
 set(SK_MSM2HOST ${CMAKE_SOURCE_DIR}/gta/plugin/src/msm2host)
 add_executable(swingkick_host host_test.cpp ${SK_MSM2HOST}/swingkick.cpp)
 target_include_directories(swingkick_host PRIVATE ${SK_MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)

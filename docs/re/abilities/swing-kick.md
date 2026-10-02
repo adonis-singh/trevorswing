@@ -107,7 +107,8 @@ in-process with every engine call patched to a recorder; 5 x 1M random cases, 0 
 ## The no-target kick (dev/swingkick-3/4, 10-01)
 
 All 11 kicks in dev/swingkick-3/4 have no target: object 0, mode 2 (target = hero + heading), f56c 3, hunter 1,
-endTime 0.7, startTime 0.336, scale 1, exitId 0x20. The heading is the hero matrix row 2 at OnEnter. They all play
+endTime 0.7, startTime 0.336, scale 1, exitId 0x20. The heading is the hero matrix row 2 at OnEnter (see "The
+heading" below: the stick was centred). They all play
 `characters\hero\hero_spiderman\animations\combat\aggro_melee_swingkick_far_spiderman.animclip` (61 frames at
 30 fps, 2.0 s, whole-clip root (-0.153, -0.357, 12.425)). The close variant `aggro_melee_swingkick_close_spiderman`
 is 2.07 s with a 10.69 m root. Clip events (time = u16 * duration / 65535): StartWebLineEvent 0.1 s,
@@ -127,6 +128,16 @@ What the engine answers, read off the recordings:
   never asks for rate bands.
 - The phase clock (StateValue +0x562 = 0x09, bit 3) is the hero actor's clock, equal to the game clock (double at
   0xc10e6e0) in every recording.
+
+### The heading (10-02)
+
+The melee base OnEnter `HeroStateMeleeBase::vf11` 0x1247170 copies TransitionData +0x23 (12 bytes, unaligned) to
+the heading +0x144 when a component is above 0.01 in magnitude, else the actor matrix row 2 divided by its scale
+(+0x78), else (0, 0, 1). The request comes from HTM vf45 0x1108c30 (the melee transition, branch 0x9643ec51 for
+TweakSync, TransitionData ctor 0x1257b30): the direction is the move's +0x14..+0x1c (0xfbe2c0), or when that is
+all zero, HTM +0x760 (stick, world) when HTM +0x7d4 > 0.01, else HTM +0x700 (facing, the hero matrix row 2), and is
+written back to the move. testset/air_tricks frame 11108 (Miles): stick (-0.138, 0, 0.990) at length 1.0 after the
+input update 0x113d250, facing (0.806, 0, 0.591); the heading is the stick.
 
 Writes to the state between the calls, by code outside the port: the base melee heading +0x144, +0x454 (bit 7
 cleared before the exit), vf35 0x1257890 (after the base vf35 0x1248540, with platform [[this+0xf0]+0x100]:

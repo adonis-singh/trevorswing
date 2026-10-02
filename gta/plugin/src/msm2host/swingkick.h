@@ -1,6 +1,6 @@
 // MSM2 swing kick on the host: HeroStateMeleeTweakSync's motion (port/abilities/swing_kick.cpp, docs/re/abilities/
-// swing-kick.md) for the no-target kick (target mode 2: hero position plus the heading, the hero's forward at the
-// start), the kick every recorded no-target kick plays. Frame order (dev/swingkick-3/4):
+// swing-kick.md) for the no-target kick (target mode 2: hero position plus the heading, the stick direction at the
+// start, or the hero's forward with the stick centred), the kick every recorded no-target kick plays. Frame order (dev/swingkick-3/4):
 //   kick frame:   begin() [melee OnEnter fields, vf27 0x1257030 at clip time 0], then step()
 //   later frames: exit() when transitionAllowed() (AllowHeroTransitionEvent, 1.7 s) or the hero lands, else step()
 // step() advances the clip clock by dt * the playback rate the previous step set (MSM2's anim update runs between
@@ -54,6 +54,8 @@ struct KickFrame {
     Mat4 hero;     // hero world matrix (feet origin)
     msm2::swingkick::MoverMotion mover;  // MoverStandard +0x2bc move, +0x450 dt, +0x2ec normal, +0x6dc height
     Vec3 moverVel;  // MoverStandard vf16(out, 1)
+    Vec3 stick;     // HTM +0x760 (world stick direction) after the input update 0x113d250
+    float stickMag;  // HTM +0x7d4
 };
 
 struct KickMotion {

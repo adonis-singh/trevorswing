@@ -2044,6 +2044,8 @@ private:
         std::memcpy(&f.mover.normal, mover_ + 0x2ec, sizeof f.mover.normal);
         std::memcpy(&f.mover.f6dc, mover_ + 0x6dc, 4);
         f.moverVel = moverVel(true);
+        f.stick = stickDir_;
+        f.stickMag = stickMag_;
         return f;
     }
 

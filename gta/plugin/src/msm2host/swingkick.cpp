@@ -307,7 +307,10 @@ void HostSwingKick::begin(const KickFrame& f, World& w) {
     for (size_t i = 0; i < sizeof m.s; ++i)
         if (m.tun->fresh[i]) st[i] = m.tun->state[i];
     if (m.s.mode != 2 || m.s.object != 0) throw std::logic_error("HostSwingKick: snapshot is not a no-target kick");
-    m.s.heading = row(f.hero, 2);
+    // HTM vf45 0x1108c30 requests TweakSync with the move's direction (+0x14), else the stick when HTM +0x7d4 > 0.01,
+    // else the facing (HTM +0x700, the hero's forward); the melee base OnEnter 0x1247170 stores it as the heading.
+    // STAND-IN: the move's direction is 0 (the stick-or-facing pick gives every recorded kick's heading).
+    m.s.heading = f.stickMag > 0.01f ? f.stick : row(f.hero, 2);
     m.time = m.prevTime = 0.0f;
     m.playRate = 1.0f;
     m.live = true;
