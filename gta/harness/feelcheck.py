@@ -65,11 +65,14 @@ def camera_limits() -> dict[str, tuple[float, float]]:
     return out
 
 
-def camera_rates(a: dict, b: dict) -> tuple[float, float]:
-    """From row a to the next row b: the change of the camera's offset from the ped (m/s) and of its view (deg/s)."""
-    off = [float(b[f"cam_{k}"]) - float(b[k]) - float(a[f"cam_{k}"]) + float(a[k]) for k in "xyz"]
+def camera_rates(rows: dict[int, dict], s: int) -> tuple[float, float]:
+    """From row s - 1 to s: the change of the camera's offset from the ped (m/s) and of its view (deg/s). A row's cam_*
+    is the frame before's rendered camera (GET_FINAL_RENDERED_CAM_* after the host step, camera-port 15:03), so the
+    ped of row n pairs with the camera of row n + 1."""
+    a, b, ca, cb = rows[s - 1], rows[s], rows[s], rows[s + 1]
+    off = [float(cb[f"cam_{k}"]) - float(b[k]) - float(ca[f"cam_{k}"]) + float(a[k]) for k in "xyz"]
     fwd = []
-    for r in (a, b):
+    for r in (ca, cb):
         rx, rz = math.radians(float(r["cam_rx"])), math.radians(float(r["cam_rz"]))
         fwd.append((-math.sin(rz) * math.cos(rx), math.cos(rz) * math.cos(rx), math.sin(rx)))
     ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(*fwd))))))
@@ -109,8 +112,8 @@ def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int]) -> di
     limits = camera_limits()
     over = []
     for s, hs in held.items():
-        if hs <= limits.keys():
-            pos, ang = camera_rates(rows[s - 1], rows[s])
+        if hs <= limits.keys() and s + 1 in rows:
+            pos, ang = camera_rates(rows, s)
             lim = max(limits[h][0] for h in hs), max(limits[h][1] for h in hs)
             if pos > lim[0] or ang > lim[1]:
                 over.append([s, "/".join(sorted(hs)), round(pos, 1), round(ang), round(lim[0], 1), round(lim[1])])
