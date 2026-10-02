@@ -248,6 +248,12 @@ public:
     // FollowController forced mode request slots: 0xf7df50, 0xf7bfc0.
     void forceMode(int32_t mode, int slot) { cam::FollowController_ForceMode(ctrl_, mode, slot); }
     void clearMode(int slot) { cam::FollowController_ClearMode(ctrl_, slot); }
+    // HeroStateSlingshotPlant 0x1311d50: the asset's block (0xf7dd50, CamBlock_Copy) with the offset x of the
+    // controller's blend, the blend spring 0xf7def0, then the block override 0xf7ddf0.
+    void blockIn(const cam::CamBlockConfig& asset, float gain, float damp, float speed);
+    void blockOut(float gain, float damp, float speed, float delay) {
+        cam::FollowController_PopBlock(ctrl_, gain, damp, speed, delay);
+    }
     // FollowController pivot requests 0xf7de20, 0xf7e5f0, 0xf7e040 / 0xf7dfa0 and 0xf7e220 (their camera object vf
     // 0x120 matrix is target().mat), and 0xf7dee0 (+0xec1).
     void pivotUp(const msm2::Vec3& up, bool b) { cam::FollowController_PivotUp(ctrl_, up, b); }

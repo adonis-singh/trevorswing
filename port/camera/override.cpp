@@ -106,6 +106,28 @@ void FollowController_ForceMode(FollowController& c, int32_t mode, int slot) {
 
 void FollowController_ClearMode(FollowController& c, int slot) { FollowController_ForceMode(c, -1, slot); }
 
+void FollowController_BlendSpring(FollowController& c, float gain, float damp, float speed) {
+  c.e40 = {gain, damp, speed};
+  c.e50 = 1;
+}
+
+void FollowController_PushBlock(FollowController& c, const CamBlock& b) {
+  c.mode_blocks[9] = b;
+  c.e68 = 1;
+}
+
+void FollowController_PopBlock(FollowController& c, float gain, float damp, float speed, float delay) {
+  if (!c.e68) return;
+  if (delay > 0.0f) {
+    c.e58 = delay;
+    c.e5c = {gain, damp, speed};
+    return;
+  }
+  c.e40 = {gain, damp, speed};
+  c.e68 = 0;
+  c.e50 = 1;
+}
+
 void SwingCam_SetZOverride(SwingCam& m, const float (&p)[8]) {
   m.ovr_flags |= 0x13;
   m.f230 = p[0];

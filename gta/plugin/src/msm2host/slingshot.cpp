@@ -1,5 +1,6 @@
 #include "slingshot.h"
 
+#include <cmath>
 #include <cstring>
 #include <stdexcept>
 
@@ -71,17 +72,27 @@ struct HostSlingshot::Impl {
         }
     } transition{*this};
 
-    // STAND-IN for the camera hold / blend, rumble, sound and the base state OnEnter.
+    // STAND-IN for the rumble, sound and the base state OnEnter.
     struct Enter final : ab::SlingshotEnterEnv {
         Impl& m;
         explicit Enter(Impl& i) : m(i) {}
         void BaseEnter() override {}
         Vec3 ActorPosition() override { return pos(m.pose); }
         void Rumble() override {}
+        // 0x1063030 returns at once without the camera's moving surface (cm+0x310): the host has no MSM2 platforms.
         void CameraHold() override {}
-        void CameraBlendIn(const ab::SlingshotConfig&) override {}
+        void CameraBlendIn(const ab::SlingshotConfig& c) override {
+            m.f->camera->blockIn(cameraFloat(c, 0x1e0), cameraFloat(c, 0x1e4), inverseTime(cameraFloat(c, 0x1e8)));
+        }
         void EnterSound() override {}
     } enterEnv{*this};
+
+    static float cameraFloat(const ab::SlingshotConfig& c, size_t off) {
+        float v;
+        std::memcpy(&v, reinterpret_cast<const uint8_t*>(&c) + off, 4);
+        return v;
+    }
+    static float inverseTime(float t) { return std::fabs(t) > 1e-10f ? 1.0f / t : 0.0f; }
 
     struct Step final : ab::SlingshotStepEnv {
         Impl& m;
@@ -90,8 +101,18 @@ struct HostSlingshot::Impl {
         const ab::PerkModifier* FastChargePerk() override { return m.f->perks->slingshotFastCharge(); }
         float Axis(uint32_t action) override { return m.f->input->value(action); }
         Vec3 ActorPosition() override { return pos(m.pose); }
-        uint32_t AimViewRequest(const Vec3&) override { return 0; }  // STAND-IN: no aim view (camera)
-        void AimViewUpdate(uint32_t, const Vec3&) override {}
+        uint32_t AimViewRequest(const Vec3& aim) override {
+            msm2::camera::CameraSettleDesc d{};
+            d.dir = aim;
+            d.acc = 1080.0f;
+            d.dec = d.vmax = 540.0f;
+            d.tolerance = 3.0f;
+            d.min_active = d.timer = -1.0f;
+            d.delay = 2.0f;
+            d.flags = 2;
+            return m.f->camera->settle(d);
+        }
+        void AimViewUpdate(uint32_t h, const Vec3& aim) override { m.f->camera->settleDir(h, aim); }
     } stepEnv{*this};
 
     struct Check final : ab::SlingshotCheckEnv {
@@ -122,18 +143,23 @@ struct HostSlingshot::Impl {
         bool TransitionIdle() override { return m.h->idle(); }
     } checkEnv{*this};
 
-    // STAND-IN for the base state OnExit, rumble, camera release / blend / shake and sound.
+    // STAND-IN for the base state OnExit, rumble and sound.
     struct Exit final : ab::SlingshotExitEnv {
+        Impl& m;
+        explicit Exit(Impl& i) : m(i) {}
         void BaseExit() override {}
         bool HasRumble() override { return false; }
         void RumbleStop() override {}
         void RumbleRelease() override {}
-        bool HasCamera() override { return false; }
-        void CameraRelease() override {}
-        void CameraBlendOut(const ab::SlingshotConfig&) override {}
-        void CameraShake() override {}
+        bool HasCamera() override { return true; }
+        void CameraRelease() override { m.f->camera->release(); }
+        void CameraBlendOut(const ab::SlingshotConfig& c) override {
+            m.f->camera->blockOut(cameraFloat(c, 0x1ec), cameraFloat(c, 0x1f0), inverseTime(cameraFloat(c, 0x1f4)),
+                                  0.01f);
+        }
+        void CameraShake() override { m.f->camera->shake(); }
         void CancelSound() override {}
-    } exitEnv;
+    } exitEnv{*this};
 
     struct Proc final : ab::SlingshotProcEnv {
         Impl& m;

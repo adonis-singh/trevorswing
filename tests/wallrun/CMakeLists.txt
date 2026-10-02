@@ -71,6 +71,6 @@ set_tests_properties(wallrun_box_ledge PROPERTIES FIXTURES_SETUP wallrun_box)
 add_test(NAME wallrun_host COMMAND wallrun_host ${PROJECT_SOURCE_DIR}/data/gta/tuning/wallrun.tswr7
          ${PROJECT_SOURCE_DIR}/data/gta/tuning/buttons.tbc ${CMAKE_CURRENT_BINARY_DIR}/wallrun_box.tslp
          ${CMAKE_CURRENT_BINARY_DIR}/wallrun_overhang.tslp ${CMAKE_CURRENT_BINARY_DIR}/wallrun_low.tslp
-         ${PROJECT_SOURCE_DIR}/data/anim/graph ${PROJECT_SOURCE_DIR}/data/gta/tuning/camera.tct4
+         ${PROJECT_SOURCE_DIR}/data/anim/graph ${PROJECT_SOURCE_DIR}/data/gta/tuning/camera.tct5
          ${PROJECT_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${PROJECT_SOURCE_DIR}/data/gta/tuning/webline.tswl)
 set_tests_properties(wallrun_host PROPERTIES FIXTURES_REQUIRED wallrun_box)

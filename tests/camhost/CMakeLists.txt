@@ -9,7 +9,7 @@ target_link_libraries(camera_host PRIVATE msm2port tsrec)
 target_include_directories(camera_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/port ${PROJECT_SOURCE_DIR}/volumes/runtime
                                                   ${CMAKE_SOURCE_DIR}/tests/camera)
 add_test(NAME camera_host COMMAND camera_host ${TS_RECORDINGS_DIR} ${TS_TESTSET}
-         ${CMAKE_SOURCE_DIR}/data/gta/tuning/camera.tct4)
+         ${CMAKE_SOURCE_DIR}/data/gta/tuning/camera.tct5)
 add_executable(camera_tuning camera_tuning.cpp ${TS_HOST}/camera.cpp ${TS_HOST}/camera_world.cpp)
 target_link_libraries(camera_tuning PRIVATE msm2port tsrec)
 target_include_directories(camera_tuning PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/port ${PROJECT_SOURCE_DIR}/volumes/runtime

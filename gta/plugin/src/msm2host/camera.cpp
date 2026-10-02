@@ -141,6 +141,15 @@ void HostCamera::systemUpdate(float dt, CameraWorld& w) {
     blendUpdate(dt);
 }
 
+void HostCamera::blockIn(const cam::CamBlockConfig& asset, float gain, float damp, float speed) {
+    cam::CamBlock b = cam::CamBlock_Copy(asset);
+    b.v[4] = ctrl_.blend.v[4];
+    b.v[7] = ctrl_.blend.v[7];
+    b.v[10] = ctrl_.blend.v[10];
+    cam::FollowController_BlendSpring(ctrl_, gain, damp, speed);
+    cam::FollowController_PushBlock(ctrl_, b);
+}
+
 void HostCamera::reset(CameraWorld& w) {
     const cam::FollowCameraUserConfig* now = slot();
     apply(now ? *now : *settings_, w);

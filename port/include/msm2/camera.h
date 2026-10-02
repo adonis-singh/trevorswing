@@ -817,6 +817,14 @@ inline float HeroCameraManager_vf20(const FollowCameraMover& active) { return ac
 void FollowController_ForceMode(FollowController& c, int32_t mode, int slot);
 void FollowController_ClearMode(FollowController& c, int slot);
 
+// FollowController block override (mode 0x1c, the aim-context camera of HeroStateSlingshotPlant 0x1311d50):
+// 0xf7def0 sets the blend spring e40 = {gain, damp, speed} and e50; 0xf7ddf0 sets mode_blocks[9] (+0x344) and e68.
+void FollowController_BlendSpring(FollowController& c, float gain, float damp, float speed);
+void FollowController_PushBlock(FollowController& c, const CamBlock& b);
+// 0xf7bf50: with the override on, after `delay` seconds (FollowController_Update's e58 timer) the spring becomes
+// {gain, damp, speed} and the override ends; delay <= 0 does it now.
+void FollowController_PopBlock(FollowController& c, float gain, float damp, float speed, float delay);
+
 // SwingCam 0xf745f0: Z override (ovr_flags |= 0x13) with the 8 floats p at +0x230..+0x24f; z_ovr = p[0], gain /
 // damp / speed = p[5..7], zo_state = 0, zo_timer = 0.
 void SwingCam_SetZOverride(SwingCam& m, const float (&p)[8]);

@@ -112,7 +112,7 @@ target_include_directories(wallcrawl_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DI
 add_test(NAME wallcrawl_host COMMAND wallcrawl_host ${PROJECT_SOURCE_DIR}/data/gta/tuning/wallcrawl.twc5
                                      ${PROJECT_SOURCE_DIR}/data/gta/tuning/buttons.tbc ${PROJECT_SOURCE_DIR}/data/anim/graph
                                      ${PROJECT_SOURCE_DIR}/data/gta/tuning/hero_mover.tmv
-                                     ${PROJECT_SOURCE_DIR}/data/gta/tuning/camera.tct4)
+                                     ${PROJECT_SOURCE_DIR}/data/gta/tuning/camera.tct5)
 
 # port/wallcrawl/surfaceprobe.cpp against the exe's WallCrawlSurfaceProbe update 0xf5bdf0 (needs the game files).
 add_executable(wallcrawl_surfaceprobe_oracle surfaceprobe_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)

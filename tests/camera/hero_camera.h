@@ -6,7 +6,6 @@
 
 #include "camera.h"
 #include "camera_world.h"
-#include "msm2/tracker_update.h"
 
 namespace msm2host {
 
@@ -25,16 +24,9 @@ struct HeroCamera final : CameraTargetCalls {
   HostCamera cam;
   msm2::mover::MoverStandard mover{};
   msm2::Mat4 hero{};
-  // A hero without traversal tracker state, read by a camera cut's controller update.
-  uint8_t tracker[msm2::tracker::kTrackerSize]{};
   const CameraTuning& tuning;
   explicit HeroCamera(const CameraTuning& t)
-      : world(t, 0x140000000, hits), cam(GtaCameraWorld::start(t)), tuning(t) {
-    CameraHero h;
-    h.dt = 1.0 / 60.0;
-    h.tracker = tracker;
-    world.frame(h, cam);
-  }
+      : world(t, 0x140000000, hits), cam(GtaCameraWorld::start(t)), tuning(t) {}
   msm2::camera::HeroCameraTarget& state() override { return cam.targetState(); }
   void stateChange() override { cam.targetStateChange(mover); }
   void at(const msm2::Vec3& p, uint32_t flags) override {

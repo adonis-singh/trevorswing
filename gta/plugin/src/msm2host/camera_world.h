@@ -78,7 +78,7 @@ struct CameraHero {
 // MSM2 camera data the host camera starts from and reads (tests/camhost/camera_tuning.cpp). Game addresses are the
 // recorded ones: configs live at the same addresses in every session; default_cfg is image-relative (rva).
 struct CameraTuning {
-    static constexpr uint32_t kMagic = 0x34544354;  // "TCT4"
+    static constexpr uint32_t kMagic = 0x35544354;  // "TCT5"
     static constexpr int kAssets = 8, kSticks = 7, kConfigs = 8, kBlends = 32, kCurves = 16, kCurvePoints = 16;
     static constexpr uint64_t kDefaultConfig = 1;  // config_addr of the static default config (image + default_rva)
     uint32_t magic;
@@ -131,6 +131,9 @@ struct CameraTuning {
     // Mode 7's block config 0x107daa0(comp)+0x4a8 ([HeroConfigManager+0x48]+0x900, outside the holder); mode 6's
     // (0x107d0c0) is the holder's +0xc80 config.
     cam::CamBlockConfig m7_cfg;
+    // The slingshot's aim-context camera asset (HeroSlingshotConfig +0x1d4, camera_slingshotplant_aimcontext) as
+    // its block read 0xf7dd50 finds it.
+    cam::CamBlockConfig sling_cfg;
     uint32_t m1_h;
     uint32_t anim;  // 0x28cc260 of the h_db8[0] component (not 0x248b72be: no mode 0x11 / 0x12)
     msm2::Vec3 air_cfg[3];  // SwingCam air camera config vectors (0x107d200 of m.h_cfg +0x40 / +0x70 / +0xa0)

@@ -492,7 +492,7 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Checker k{"wallcrawl host"};
   if (argc != 6) {
-    std::fprintf(stderr, "usage: wallcrawl_host wallcrawl.twc buttons.tbc data/anim/graph hero_mover.tmv camera.tct4\n");
+    std::fprintf(stderr, "usage: wallcrawl_host wallcrawl.twc buttons.tbc data/anim/graph hero_mover.tmv camera.tct5\n");
     return 2;
   }
   const CameraTuning camTuning = loadCameraTuning(argv[5]);

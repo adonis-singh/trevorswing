@@ -24,7 +24,7 @@
 // and back into the wall run. An eleventh runs along a face to its side edge 8 m away and pushes the stick into the
 // face as the wall ends: HeroStateWallRunCornerSling swings the hero around the corner and jumps.
 // Usage: wallrun_host <tuning .tswr7> <buttons .tbc> <box ledge .tslp> <overhang ledge .tslp> <low ledge .tslp>
-//        <hero graph dir> <camera .tct4> <high_swings.tst> <webline.tswl>
+//        <hero graph dir> <camera .tct5> <high_swings.tst> <webline.tswl>
 //        (the ledge files from tests/wallrun/gen_box_ledge.py, the graph from data/anim/graph)
 #include <stdexcept>
 #include <string>
@@ -694,7 +694,7 @@ int main(int argc, char** argv) {
   boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, {{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
   if (argc != 10) {
     std::fprintf(stderr, "usage: wallrun_host wallrun.tswr7 buttons.tbc box.tslp overhang.tslp low.tslp "
-                         "(tests/wallrun/gen_box_ledge.py) graph_dir camera.tct4 high_swings.tst webline.tswl\n");
+                         "(tests/wallrun/gen_box_ledge.py) graph_dir camera.tct5 high_swings.tst webline.tswl\n");
     return 2;
   }
   const std::vector<char> tst = readFile(argv[8]);

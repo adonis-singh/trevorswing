@@ -290,6 +290,7 @@ public:
         mountHost_.o = this;
         sprintMountHost_.o = this;
         sprintMountCam_.o = this;
+        slingCamera_.o = this;
         vaultDismountHost_.o = this;
         vaultDismountCam_.o = this;
         ledgeVaultExits_.o = this;
@@ -2780,6 +2781,23 @@ private:
         uint32_t facingCreate(const Vec3& dir) override { return o->cameraFacingCreate(dir); }
     };
 
+    struct SlingshotCameraImpl final : SlingshotCamera {
+        Ported* o = nullptr;
+        void blockIn(float gain, float damp, float speed) override {
+            o->camera_.blockIn(o->camTun_->sling_cfg, gain, damp, speed);
+        }
+        uint32_t settle(const msm2::camera::CameraSettleDesc& d) override { return o->camera_.settleSlot(0, d, o->now_); }
+        void settleDir(uint32_t h, const Vec3& dir) override { o->cameraFacingUpdate(h, dir); }
+        void release() override { o->camera_.clearSlot(0, false); }
+        void blockOut(float gain, float damp, float speed, float delay) override {
+            o->camera_.blockOut(gain, damp, speed, delay);
+        }
+        void shake() override {
+            msm2::camera::CameraTargetBlender_Lead(o->camera_.blender(), 30.0f, 0.0f);
+            msm2::camera::CameraTargetBlender_Lead(o->camera_.blender(), 12.0f, 3.0f);
+        }
+    };
+
     // 0x29bd7b0(h) resolves to a FollowModifierTargetFacing: 0x9ad7c0 (its direction).
     bool cameraFacingUpdate(uint32_t h, const Vec3& dir) {
         HostSettle* s = camera_.settle(h);
@@ -3738,6 +3756,7 @@ private:
         f.zipComp = zip_.targetingFlags().zip_comp;
         f.moverImage = mover_;
         f.lines = &stateLines_;
+        f.camera = &slingCamera_;
         return f;
     }
 
@@ -4222,6 +4241,7 @@ private:
     std::unique_ptr<HostSprintMount> sprintMount_;  // a fresh one at every mode entry
     SprintMountHostImpl sprintMountHost_;
     SprintMountCameraImpl sprintMountCam_;
+    SlingshotCameraImpl slingCamera_;
     st::SprintMountRequest sprintMountReq_{};  // the mount's last SprintMount request
     st::VaultRequest vaultReq_{};               // its last SprintMountToVault request
     bool sprintMountVault_ = false;             // the last request was the vault
@@ -4323,7 +4343,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
     std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair14";
     std::string dir = tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1);
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
-                                    dir + "camera.tct4", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
+                                    dir + "camera.tct5", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
                                     dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
                                     dir + "wallrun.tswr7", dir + "wallcrawl.twc5", dir + "swing_kick.tssk",
                                     dir + "overledge.tsol", dir + "camerashake.tcs", dir + "freerun.tsfr",

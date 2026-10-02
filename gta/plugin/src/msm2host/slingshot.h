@@ -10,10 +10,9 @@
 // processor, then the Local, OnEnter, then the frame's updates without CheckTransitions.
 //
 // Not MSM2 here (STAND-IN in slingshot.cpp): the hero moves by the processor's displacement and takes its facing at
-// once (HeroState_Move 0x119e880 without the mover); no rumble, camera hold / blend / shake, aim view, sounds, look-at
-// IK, rider component, the anchored entities' pull 0x13111f0, anchor bone follow (LS anchors are world points), base
-// state OnEnter / OnExit, combat component or macro state. The web lines 0x1310fa0 and their release run on
-// SlingshotFrame::lines. The cancel
+// once (HeroState_Move 0x119e880 without the mover); no rumble, sounds, look-at IK, rider component, the anchored
+// entities' pull 0x13111f0, anchor bone follow (LS anchors are world points), base state OnEnter / OnExit, combat
+// component or macro state. The web lines 0x1310fa0 and their release run on SlingshotFrame::lines. The cancel
 // TransitionIdle (aim released) hands the hero back to GTA's ground; the beam / perch slingshot (HTM +0x7d0 bits
 // 19 / 20, TransitionBeamIdle) is not reached from the ground.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
@@ -22,6 +21,7 @@
 #include <memory>
 
 #include "msm2/abilities_slingshot.h"
+#include "msm2/camera.h"
 #include "msm2/state.h"
 #include "msm2/tracker.h"
 #include "tminput.h"
@@ -31,6 +31,24 @@ namespace msm2host {
 
 class SwingAnim;
 class PerkSet;
+
+// The state's HeroCameraManager ([cache+0x108]) calls on the hero camera.
+class SlingshotCamera {
+public:
+    virtual ~SlingshotCamera() = default;
+    // 0x1311d50: the slingshot's aim-context camera asset as the controller's block override, blend spring
+    // {gain, damp, speed}.
+    virtual void blockIn(float gain, float damp, float speed) = 0;
+    // 0x105fce0(cm, &h, 0, d) into slot 0: the handle, 0 when refused.
+    virtual uint32_t settle(const msm2::camera::CameraSettleDesc& d) = 0;
+    // 0x29bd7b0(&h) resolving to a FollowModifierTargetFacing: 0x9ad7c0 (its direction).
+    virtual void settleDir(uint32_t h, const Vec3& dir) = 0;
+    virtual void release() = 0;  // 0x105c380(cm, 0, 0)
+    // 0xf7bf50(cm+0x3a8, gain, damp, speed, delay).
+    virtual void blockOut(float gain, float damp, float speed, float delay) = 0;
+    // The camera target's CameraTargetBlender (component 0xc1fe940 of [cm+0x1a8]): 0x3333f10(30, 0), 0x3333eb0(3).
+    virtual void shake() = 0;
+};
 
 // What the slingshot reads from the hero, the input and the HeroTransitionManager this frame.
 struct SlingshotFrame {
@@ -46,6 +64,7 @@ struct SlingshotFrame {
     uint8_t zipComp;                     // zip targeting [cache+0x258] +0x15041
     uint8_t* moverImage;                 // MoverStandard image: 0x119e8f0 writes +0x154 bit 0, +0x77c bits 7 and 5
     msm2::webline::StateLineCalls* lines;  // the hero's rope manager [cache+0x2e8]
+    SlingshotCamera* camera;
 };
 
 // The host side of the exits.

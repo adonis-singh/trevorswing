@@ -811,3 +811,19 @@ hook cm_ovr_4f0 10604f0
   pre  regs
   pre  stk rsp 0x200
   pre  desc r9 0x80
+# Slingshot camera (HeroStateSlingshotPlant OnEnter 0x1311330, OnExit 0x1311690): hold 0x105c230 -> 0x1063030
+# (cm+0x310 moving-surface handle), blend-in 0x1311d50: block read 0xf7dd50 (r8 = the aim-context asset object),
+# e40 setter 0xf7def0, block push 0xf7ddf0 (rdx = the block); blend-out 0xf7bf50 (delay [rsp+0x28]).
+hook cam_hold 1063030
+  pre  regs
+  pre  surf rcx+0x310 4
+hook cam_aimblock f7dd50
+  pre  cfg r8 0xe0
+hook cam_e40 f7def0
+  pre  regs
+hook cam_aimpush f7ddf0
+  pre  regs
+  pre  blk rdx 0x34
+hook cam_e40out f7bf50
+  pre  regs
+  pre  delay rsp+0x28 4
