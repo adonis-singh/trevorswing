@@ -427,7 +427,7 @@ struct HostLaunch::Impl {
             m.shakes.stop(shake, 0.25f);
         }
         uint32_t CameraMode() override { return uint32_t(m.host->CameraForcedMode1()); }
-        void TrackerPerch() override {}  // STAND-IN: tracker 0xf329e0(0.1) and 0xf32d20(0.66) are not ported
+        void TrackerPerch() override { m.host->TrackerPerch(); }
         void CameraF7bfc0() override { m.host->CameraClearMode1(); }
         // Bit 2 of +0x3a8 is the zip-to-wall driver's (docs/re/pointlaunch.md vf13 0x13b2f90).
         void CameraF7e040() override { throw std::logic_error("launch OnExit: 0xf7e040 pivot reset (+0x3a8 bit 2)"); }

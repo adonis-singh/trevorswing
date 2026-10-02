@@ -1764,6 +1764,11 @@ private:
         void RiderRelease() override { o->surfaces_.release(false); }
         void TrackerLedge(const msm2::ledge::Entry& ref) override { msm2::tracker::SetLedge(o->tracker(), ref, o->now_); }
         void TrackerF32780() override { o->tun_->trk[0x1bc] = 0; }  // 0xf32780(hero)
+        void TrackerPerch() override {
+            const float zip = 0.1f, f3f0 = 0.66f;
+            std::memcpy(o->tun_->trk + 0x3ec, &zip, 4);
+            std::memcpy(o->tun_->trk + 0x3f0, &f3f0, 4);
+        }
         void AbilityLock(bool on) override {
             if (on)
                 o->lockAdd(0x25);
