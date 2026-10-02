@@ -1,4 +1,5 @@
 // Ports of 0x2b1c760 / 0x2b1f420 and the spline they sample (0x310be30). See msm2/webmesh_tube.h.
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -346,6 +347,13 @@ SplineTube BuildSplineTube(const SplineTubeDesc& d) {
     }
   }
   return o;
+}
+
+SplineTube BuildRopeTube(const Vec3* points, uint32_t count, float innerRadius, float tileDistance, bool linear) {
+  count = std::min(count, 128u);
+  auto finite = [](const Vec3& p) { return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z); };
+  if (count < 2 || !finite(points[0]) || !finite(points[count - 1])) return {};
+  return BuildSplineTube({points, count, innerRadius, {1, 1, 1, 1}, tileDistance, -1.0f, 6, uint8_t(linear ? 2 : 3)});
 }
 
 }  // namespace msm2

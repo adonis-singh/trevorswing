@@ -41,4 +41,9 @@ struct SplineTube {
 // count >= 2. rings = 0 when 0x2b1f340 gives a single ring (the original draws nothing).
 SplineTube BuildSplineTube(const SplineTubeDesc& d);
 
+// 0xaaca50's core tube of a rope: points rope +0x2c (count +0x83c, at most 128 kept), radius +0x864 (HeroRopeConfig
+// InnerRadius), u tiling +0x870 (TileDistance), Catmull-Rom unless +0x840 is set, sides 6, scales 1, tile2 -1. Built
+// only with count >= 2 and finite first and last points; rings = 0 otherwise.
+SplineTube BuildRopeTube(const Vec3* points, uint32_t count, float innerRadius, float tileDistance, bool linear);
+
 }  // namespace msm2
