@@ -127,3 +127,8 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
   heading (67.5) where GTA's was at 83.7 (16 deg turns the camera-relative air stick).
 - d25f7029: --enter-jump ROW HEX, --camera RX RZ (GTA's camera on the frame before the hand-over), pad dt, Host placement.
   pivot_diff_m 0 to 120, 0.04 at 150, 1.09 at 210, 3.4 at 300, 1.66 at 390; camera_eye_diff 0.22-2.7 m after the hand-over.
+
+## 10-02 07:00 demo24 truck (zip-port's rider motion, main cfa6fba6)
+- demo_video truck only. swing_drop onto flatbed 220698 (~19 m/s, 6 m above, -3.0 + 0.33 v ahead of the bed middle).
+  Frame 3192, the first host step: vx/vy/vz NaN; drift NaN from 3193; the ped stays at 174.71,-813.12 sinking 37.25 -> 36.3
+  over 800 frames in state fall; the scripted camera goes black. until_grounded asserts. Handed to zip-port.
