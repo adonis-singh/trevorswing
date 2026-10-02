@@ -61,6 +61,24 @@ bend direction +0x1c, matrix index +0x28, bit 0 of +0x2a cone limit), IkBone 0x1
 weights, rest length). Peter: bones run along +x; end weights {0, 1} then {0.25, 0.75}; bendDir is the axis turned 90
 degrees in the bend plane.
 
+## Host plan (10-02)
+
+Trevor's rig: `anim/ik_rig.py` -> data/anim/ik/trevor.tsik (Peter's section rebuilt on player_two; joint list in
+player_two bone order, tags appended). What a visible result still needs, in order:
+
+1. Weights: the leg entries are driven by the anim output named by the chain hash (0x28cbff0: anim component +0x6a4
+   count, +0x6a8 hashes, +0x8ac 16-byte values), filled during the anim update from the clips; our .npz clips have
+   no float channels (asked anim-blend 17:2x).
+2. Targets: the chain-target component's records (perch: BeamWalkIKTarget 0x546e908; landing / strafe: their
+   states' vf24 / vf34) or the IKManager entry's own target by kind.
+3. Store: slot.target = E * inverse(H) * T with E the end joint's world matrix and H the model locator named by the
+   chain hash (Anim_JointMatrix 0x2b15fe0: locator record +8 parent joint, +0x10 3x4 offset; identity if absent);
+   for a point target T takes H's rotation rows normalised (0x4dfa40). Trevor needs Peter's locator offsets carried
+   like the rig vectors.
+4. Hook: tse_game after the composed pose (engine/src/game/main.cpp, anim-blend 17:12): locals -> model matrices,
+   SolveActor with trevor.tsik and the descendants from the parents (player_two is depth-first), the 12 joints back as
+   locals. GTA: a post-compose bone write in the plugin (anim-blend's offer, PENDING 3c).
+
 ## Port size
 
 Solver (0x28eada0, 0x28ea350, 0x28e9c60, 0x28e9500, 0x28eb360) plus the service's store (0x28e92d0, 0x28e90f0,
