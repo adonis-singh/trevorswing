@@ -1,6 +1,6 @@
 // Runs SPIR-V programs on the discrete GPU for the shader differential tests (Vulkan 1.3): a compute dispatch, or a
 // draw of a triangle list into colour targets with a depth test, using the buffers, images and samplers a test places
-// at (set, binding, array element). Storage texel buffers and colour targets are read back.
+// at (set, binding, array element). Storage texel buffers, storage images and colour targets are read back.
 #pragma once
 
 #include <vulkan/vulkan.h>
@@ -20,7 +20,7 @@ class VkOracle {
     std::vector<uint32_t>* data;
     VkFormat format = VK_FORMAT_R32_UINT;  // of a texel buffer's view
   };
-  struct Image {  // sampled; data in D3D subresource order (each layer's mips, mip 0 first)
+  struct Image {  // sampled (depth formats as depth); data in D3D subresource order (each layer's mips, mip 0 first)
     At at;
     VkFormat format;
     VkImageViewType view;
@@ -35,10 +35,17 @@ class VkOracle {
     VkCompareOp compare;  // VK_COMPARE_OP_NEVER: no comparison
     float anisotropy;     // 1: off
   };
+  struct StorageImage {  // 2D, cleared to 0, read back tightly packed
+    At at;
+    VkFormat format;
+    uint32_t width, height;
+    std::vector<uint32_t>* data;
+  };
   struct Resources {
     std::vector<Buffer> buffers;
     std::vector<Image> images;
     std::vector<Sampler> samplers;
+    std::vector<StorageImage> storageImages;
   };
   struct Target {  // colour attachment, cleared to 0, read back tightly packed
     VkFormat format;

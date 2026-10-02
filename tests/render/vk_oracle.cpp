@@ -29,7 +29,7 @@ FormatSize SizeOf(VkFormat f) {
     case VK_FORMAT_BC1_RGBA_UNORM_BLOCK: case VK_FORMAT_BC1_RGBA_SRGB_BLOCK: case VK_FORMAT_BC4_UNORM_BLOCK: return {8, true};
     case VK_FORMAT_BC5_UNORM_BLOCK: case VK_FORMAT_BC7_UNORM_BLOCK: case VK_FORMAT_BC7_SRGB_BLOCK: return {16, true};
     case VK_FORMAT_R8G8B8A8_UNORM: case VK_FORMAT_R8G8B8A8_SRGB: case VK_FORMAT_R32_UINT: case VK_FORMAT_R32_SFLOAT:
-    case VK_FORMAT_R16G16_SFLOAT: case VK_FORMAT_A2B10G10R10_UNORM_PACK32: return {4, false};
+    case VK_FORMAT_R16G16_SFLOAT: case VK_FORMAT_A2B10G10R10_UNORM_PACK32: case VK_FORMAT_D32_SFLOAT: return {4, false};
     case VK_FORMAT_R32G32_UINT: case VK_FORMAT_R32G32_SFLOAT: case VK_FORMAT_R16G16B16A16_SFLOAT: case VK_FORMAT_R16G16B16A16_SINT:
       return {8, false};
     case VK_FORMAT_R32G32B32A32_UINT: case VK_FORMAT_R32G32B32A32_SFLOAT: return {16, false};
@@ -41,6 +41,8 @@ size_t MipBytes(VkFormat f, uint32_t w, uint32_t h, uint32_t d) {
   const FormatSize s = SizeOf(f);
   return s.blocks ? size_t((w + 3) / 4) * ((h + 3) / 4) * d * s.bytes : size_t(w) * h * d * s.bytes;
 }
+
+VkImageAspectFlags AspectOf(VkFormat f) { return f == VK_FORMAT_D32_SFLOAT ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT; }
 
 VkDescriptorType TypeOf(VkOracle::BufferKind k) {
   switch (k) {
@@ -82,6 +84,7 @@ VkOracle::VkOracle() {
   qci.pQueuePriorities = &priority;
   VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
   f13.dynamicRendering = VK_TRUE;
+  f13.robustImageAccess = VK_TRUE;  // out-of-range image reads return 0, as in D3D12
   VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &f13};
   VkPhysicalDeviceVulkan11Features f11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, &f12};
   f11.shaderDrawParameters = VK_TRUE;
@@ -90,6 +93,7 @@ VkOracle::VkOracle() {
   f12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
   f12.shaderUniformTexelBufferArrayNonUniformIndexing = VK_TRUE;
   VkPhysicalDeviceFeatures2 f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &f11};
+  f.features.robustBufferAccess = VK_TRUE;  // out-of-range buffer reads return 0, as in D3D12
   f.features.shaderStorageImageReadWithoutFormat = VK_TRUE;
   f.features.shaderStorageImageWriteWithoutFormat = VK_TRUE;
   f.features.samplerAnisotropy = VK_TRUE;
@@ -204,6 +208,7 @@ void Barrier(VkCommandBuffer cb, VkImage im, VkImageAspectFlags aspect, VkImageL
 }  // namespace
 
 void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups) {
+  if (d && !r.storageImages.empty()) Fail("storage images are for compute");
   Bound bound{device_, {}, {}, {}, {}, {}, {}};
   vkGetPhysicalDeviceMemoryProperties(gpu_, &bound.mp);
 
@@ -217,6 +222,7 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   for (const Buffer& b : r.buffers) place(b.at, TypeOf(b.kind));
   for (const Image& i : r.images) place(i.at, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
   for (const Sampler& s : r.samplers) place(s.at, VK_DESCRIPTOR_TYPE_SAMPLER);
+  for (const StorageImage& s : r.storageImages) place(s.at, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
   const uint32_t nsets = layout.empty() ? 0 : layout.rbegin()->first + 1;
   std::vector<VkDescriptorSetLayout> setLayouts(nsets);
   std::map<VkDescriptorType, uint32_t> poolCounts;
@@ -318,19 +324,19 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     for (uint32_t l = 0; l < i.layers; ++l)
       for (uint32_t m = 0; m < i.mips; ++m) {
         const uint32_t w = std::max(1u, i.width >> m), h = std::max(1u, i.height >> m), dd = std::max(1u, i.depth >> m);
-        regions.push_back({at, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, m, l, 1}, {0, 0, 0}, {w, h, dd}});
+        regions.push_back({at, 0, 0, {AspectOf(i.format), m, l, 1}, {0, 0, 0}, {w, h, dd}});
         at += MipBytes(i.format, w, h, dd);
       }
     if (at != i.data->size()) Fail("image data size does not match its mips");
     const VkBuffer staging = bound.HostBuffer(i.data->data(), at, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-    Barrier(cb, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    Barrier(cb, im, AspectOf(i.format), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     vkCmdCopyBufferToImage(cb, staging, im, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(regions.size()), regions.data());
-    Barrier(cb, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    Barrier(cb, im, AspectOf(i.format), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     vci.image = im;
     vci.viewType = i.view;
     vci.format = i.format;
-    vci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, i.mips, 0, i.layers};
+    vci.subresourceRange = {AspectOf(i.format), 0, i.mips, 0, i.layers};
     VkImageView view;
     Check(vkCreateImageView(device_, &vci, nullptr, &view), "vkCreateImageView");
     bound.imageViews.push_back(view);
@@ -352,6 +358,35 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     bound.samplers.push_back(sampler);
     const VkDescriptorImageInfo ii{sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
     write(s.at, VK_DESCRIPTOR_TYPE_SAMPLER, &ii, nullptr, nullptr);
+  }
+
+  std::vector<VkImage> storageImages;
+  for (const StorageImage& s : r.storageImages) {
+    VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ici.imageType = VK_IMAGE_TYPE_2D;
+    ici.format = s.format;
+    ici.extent = {s.width, s.height, 1};
+    ici.mipLevels = ici.arrayLayers = 1;
+    ici.samples = VK_SAMPLE_COUNT_1_BIT;
+    ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ici.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    const VkImage im = bound.DeviceImage(ici);
+    storageImages.push_back(im);
+    Barrier(cb, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+    const VkClearColorValue zero{};
+    const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCmdClearColorImage(cb, im, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
+    Barrier(cb, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL);
+    VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vci.image = im;
+    vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vci.format = s.format;
+    vci.subresourceRange = range;
+    VkImageView view;
+    Check(vkCreateImageView(device_, &vci, nullptr, &view), "vkCreateImageView");
+    bound.imageViews.push_back(view);
+    const VkDescriptorImageInfo ii{VK_NULL_HANDLE, view, VK_IMAGE_LAYOUT_GENERAL};
+    write(s.at, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ii, nullptr, nullptr);
   }
 
   VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -381,6 +416,13 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     vkCmdBindPipeline(cb, point, pipeline);
     if (nsets) vkCmdBindDescriptorSets(cb, point, pipelineLayout, 0, nsets, sets.data(), 0, nullptr);
     vkCmdDispatch(cb, groups, 1, 1);
+    for (size_t k = 0; k < storageImages.size(); ++k) {
+      const StorageImage& s = r.storageImages[k];
+      readback.push_back(bound.HostBuffer(nullptr, MipBytes(s.format, s.width, s.height, 1), VK_BUFFER_USAGE_TRANSFER_DST_BIT));
+      Barrier(cb, storageImages[k], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+      const VkBufferImageCopy region{0, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {s.width, s.height, 1}};
+      vkCmdCopyImageToBuffer(cb, storageImages[k], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.back(), 1, &region);
+    }
   } else {
     modules.push_back(module(*d->vs));
     modules.push_back(module(*d->fs));
@@ -500,8 +542,9 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   for (size_t i = 0; i < r.buffers.size(); ++i)
     if (storage[i] != VK_NULL_HANDLE) bound.Read(storage[i], r.buffers[i].data->data(), r.buffers[i].data->size() * 4);
   for (size_t t = 0; t < readback.size(); ++t) {
-    std::vector<uint32_t>& out = *d->targets[t].data;
-    out.resize(MipBytes(d->targets[t].format, d->width, d->height, 1) / 4);
+    const VkFormat f = d ? d->targets[t].format : r.storageImages[t].format;
+    std::vector<uint32_t>& out = d ? *d->targets[t].data : *r.storageImages[t].data;
+    out.resize(d ? MipBytes(f, d->width, d->height, 1) / 4 : MipBytes(f, r.storageImages[t].width, r.storageImages[t].height, 1) / 4);
     bound.Read(readback[t], out.data(), out.size() * 4);
   }
   vkDestroyCommandPool(device_, commandPool, nullptr);

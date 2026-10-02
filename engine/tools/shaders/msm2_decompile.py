@@ -8,8 +8,15 @@ decompile.annotate rewrites each `_X._m0[Ku].c` access to `cbuffer.member.c` fro
 Program index = DXBC container order in the graph section or the exe (the SM5 half; the DXIL is index + 1), as in
 docs/re/webline-render.md. The exe names its programs in a .data table (exe_names).
 
+Lifting (as engine/tools/lift.py does CPU code): `lift <exe program name> <out.comp>` writes the program's DXIL as
+compilable GLSL for the engine: dxil-spirv --force-precise (every float op NoContraction, as MSM2's DXIL leaves
+no contraction to the driver), resources renamed to their RDEF names and bound at set LIFT_SETS[kind], binding =
+HLSL register. Constant buffers stay vec4 _m0[N] arrays (HLSL packing puts vectors where std140 cannot); the
+header lists their members by byte offset.
+
 Usage: msm2_decompile.py <material graph asset path | exe> <out_dir> [regex on the file stem]
        (run with data/venv/bin/python; writes <out_dir>/<index:04d>_<stage>[_<exe program name>].glsl)
+       msm2_decompile.py lift <exe program name> <out.comp>
 """
 import re
 import struct
@@ -27,6 +34,9 @@ GRAPH_PROGRAMS = 0xBBFC8900
 STAGES = ("ps", "vs", "gs", "hs", "ds", "cs")
 # RDEF scalar/vector members as decompile.py's fxdb type codes (float .. float4); matrices and structs are 0.
 VECTOR_TYPE = {1: 9, 2: 10, 3: 11, 4: 12}
+# RDEF resource types (D3D_SHADER_INPUT_TYPE) by binding kind, and the descriptor set of each kind in lifted code
+RDEF_KINDS = {"cbv": (0, 1), "srv": (2, 5, 7), "uav": (4, 6, 8, 9, 10, 11), "sampler": (3,)}
+LIFT_SETS = {"cbv": 0, "srv": 1, "sampler": 3, "uav": 5}
 
 
 def chunks(c):
@@ -129,7 +139,71 @@ def bindless(glsl, rdef):
     return re.sub(r"(_\d+)\[floatBitsToUint\(" + m.group(1) + r"\._m0\[(\d)u\]\)\.([xyzw]) (>> 16u|& 65535u)\]", sub, glsl)
 
 
+def exe_program(b, name):
+    """The SM5 container and the DXIL of the exe program called name."""
+    names = exe_names(b)
+    cs = containers(b)
+    i = next(i for i, (at, _) in enumerate(cs) if names.get(at) == name)
+    return cs[i][1], cs[i + 1][1]
+
+
+def lift(name, out):
+    b = (Path(core.GAME_DIR) / "Spider-Man2.exe").read_bytes()
+    sm5, dxil = exe_program(b, name)
+    rdef = chunks(sm5)["RDEF"]
+    ncb, cbo, nres, reso = struct.unpack_from("<IIII", rdef, 0)
+    names = {}
+    for i in range(nres):
+        rn, typ, _, _, _, bind = struct.unpack_from("<6I", rdef, reso + 32 * i)
+        kind = next(k for k, types in RDEF_KINDS.items() if typ in types)
+        names[(kind, bind)] = cstr(rdef, rn)
+    path = out.with_suffix(".dxil")
+    path.write_bytes(dxil)
+    glsl = subprocess.run([str(DXIL_SPIRV), str(path), "--glsl", "--force-precise", "--output", "/dev/stdout"],
+                          capture_output=True, text=True, check=True).stdout
+    path.unlink()
+
+    def kind(decl):
+        if "std140) uniform" in decl:
+            return "cbv"
+        if re.search(r"uniform (sampler|samplerShadow) ", decl):
+            return "sampler"
+        if re.search(r"uniform (\w+ )*[iu]?image\w+ ", decl):
+            return "uav"
+        if re.search(r"uniform [iu]?(texture\w+|samplerBuffer) ", decl):
+            return "srv"
+        sys.exit(f"{name}: no binding kind for {decl}")
+
+    renames = {}
+
+    def sub(m):
+        k, binding = kind(m.group(0)), int(m.group(2))
+        rname = names[(k, binding)]
+        renames[m.group(3)] = rname
+        decl = m.group(0).replace(f"set = {m.group(1)}", f"set = {LIFT_SETS[k]}", 1)
+        if k == "cbv":
+            return re.sub(r"uniform \w+(\s*\{[^}]*\})\s*_\d+;", rf"uniform {rname}Block\1 {rname};", decl)
+        return decl[:decl.rindex(m.group(3))] + rname + ";"
+
+    decls = r"layout\(set = (\d+), binding = (\d+)[^)]*\) uniform (?:[^;{]*?\{[^}]*\}\s*|[^;{]*? )(_\d+);"
+    if len(re.findall(decls, glsl)) != glsl.count("layout(set = "):
+        sys.exit(f"{name}: a declaration the lift does not know")
+    glsl = re.sub(decls, sub, glsl)
+    if len(renames) != len(names):
+        sys.exit(f"{name}: declarations not lifted ({len(renames)} of {len(names)} resources)")
+    glsl = re.sub(r"\b_\d+\b", lambda m: renames.get(m.group(0), m.group(0)), glsl)
+    hdr = (f"// {name} from Spider-Man2.exe, lifted from its DXIL by engine/tools/shaders/msm2_decompile.py (regenerate:\n"
+           "// engine/tools/shaders/lift_msm2.sh). Bindings: CBV set 0, SRV set 1, sampler set 3, UAV set 5, binding = register.\n")
+    hdr += "".join(f"// cbuffer {cb['name']} b{cb['register']} size {cb['size']}: "
+                   + ", ".join(f"{n}{f'[{e}]' if e else ''}@{o}" for _, o, n, e in cb["members"]) + "\n"
+                   for cb in cbuffers(rdef))
+    out.write_text(hdr + glsl)
+    print(f"{out}: {len(renames)} resources")
+
+
 def main():
+    if sys.argv[1] == "lift":
+        return lift(sys.argv[2], Path(sys.argv[3]))
     src, out = sys.argv[1], Path(sys.argv[2])
     pattern = re.compile(sys.argv[3] if len(sys.argv) > 3 else "")
     if src == "exe":
