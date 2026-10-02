@@ -46,4 +46,26 @@ SplineTube BuildSplineTube(const SplineTubeDesc& d);
 // only with count >= 2 and finite first and last points; rings = 0 otherwise.
 SplineTube BuildRopeTube(const Vec3* points, uint32_t count, float innerRadius, float tileDistance, bool linear);
 
+// The rope's knot block (rope +0x878..+0x8bf; aaca50 hangs it on the tube's spline mesh +0x98 when the knot models
+// are loaded): flags, RopeKnotData (MinInterval .. EndOffset), the knot list's model count, cumulative weights and
+// (ScaleXY, ScaleZ) per model (RopeKnotListConfig).
+struct RopeKnots {
+  uint32_t flags;  // bit 1: random mirror, bit 2: random roll (else pi)
+  float minInterval, maxInterval, minScaleXY, maxScaleXY, minScaleZ, maxScaleZ, fadeDistance, startOffset, endOffset;
+  uint32_t models;
+  const float* weights;  // models entries; null: the models in turn
+  const float* scales;   // two per model; null: 1
+};
+struct RopeKnot {
+  uint32_t model;
+  Mat4 transform;  // rows: model x, y (ring plane), z along the rope, then position
+};
+
+// 0x2b4a4c0 (GenerateSplineKnots) on BuildRopeTube's spline, for a rope whose tube was built: knots every
+// [minInterval, maxInterval] metres of arc between the offsets, kept within fadeDistance of eye. The original also
+// drops knots outside the view frustum (0x2c6e280 on the model's bounding sphere); this keeps them. seed: the
+// original's is the tube model instance's address % 65535.
+std::vector<RopeKnot> BuildRopeKnots(const Vec3* points, uint32_t count, bool linear, const RopeKnots& k, uint32_t seed,
+                                     const Vec3& eye);
+
 }  // namespace msm2

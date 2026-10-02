@@ -1,7 +1,9 @@
 // Oracle test of port/webmesh/spline_tube.cpp: runs the original spline tube builder 0x2b1c760 and its job 0x2b17040
 // (-> 0x2b1f420) from Spider-Man2.exe (mapped at 0x140000000) on random ropes, with the engine services it calls
 // stubbed (record and GPU buffer allocation, the job queue at 0x14c0bd6b0, scene registration), and compares the
-// GPU buffer (vertices, halves, second uv, indices), the bounds and the ring count with BuildSplineTube's.
+// GPU buffer (vertices, halves, second uv, indices), the bounds and the ring count with BuildSplineTube's. On each
+// built tube it then runs the knot generator 0x2b4a4c0 on the tube's spline mesh with a random knot block (frustum
+// test passing, instance setup 0x2b19ac0 recording the model and transform) and compares with BuildRopeKnots.
 // Needs the game files.
 #include <asm/prctl.h>
 #include <immintrin.h>
@@ -43,11 +45,26 @@ MSABI void* w_memset(void* d, int c, size_t n) { return std::memset(d, c, n); }
 MSABI void* w_memmove(void* d, const void* s, size_t n) { return std::memmove(d, s, n); }
 
 std::vector<void*> g_allocs;
-MSABI void* stub_alloc(uint64_t size, const void*, int) {
+uint8_t* g_splineMesh;
+MSABI void* stub_alloc(uint64_t size, const void* name, int) {
   void* p = std::aligned_alloc(64, (size + 63) & ~63ull);
   std::memset(p, 0xcd, size);
   g_allocs.push_back(p);
+  if (name == (const void*)RVA(0x5d45e80)) g_splineMesh = (uint8_t*)p;  // 'ModelInst::SetRenderSplineControlPoints'
   return p;
+}
+MSABI void* stub_scratch(void*, uint64_t size) { return stub_alloc(size, nullptr, 0); }
+MSABI uint64_t stub_one() { return 1; }
+struct ExeKnot {
+  const void* model;
+  uint8_t transform[64];
+};
+std::vector<ExeKnot> g_knots;
+MSABI uint64_t stub_knot(void*, const void* model, const uint8_t* transform, uint64_t, uint8_t) {
+  ExeKnot k{model, {}};
+  std::memcpy(k.transform, transform, 64);
+  g_knots.push_back(k);
+  return 1;
 }
 // 0x2c54a60's buffer handle: +0x08 base, +0x14 offset.
 struct alignas(16) GpuBuf {
@@ -137,6 +154,21 @@ void load_images() {
   patch_calls(b0, b1, 0x2b15310, (void*)&stub_void);
   patch_calls(b0, b1, 0x2a6e490, (void*)&stub_abort);
   patch_calls(j0, j1, 0x2a6d800, (void*)&stub_void);
+  const uint64_t k0 = 0x2b4a4c0, k1 = 0x2b4b04c;
+  patch_calls(k0, k1, 0x3132eb0, (void*)&stub_void);
+  patch_calls(k0, k1, 0x3132ed0, (void*)&stub_void);
+  patch_calls(k0, k1, 0x2c6e280, (void*)&stub_one);
+  patch_calls(k0, k1, 0x3132ba0, (void*)&stub_scratch);
+  patch_calls(k0, k1, 0x2b122f0, (void*)&stub_void);
+  patch_calls(k0, k1, 0x3116f10, (void*)&stub_zero);
+  patch_calls(k0, k1, 0x3133cd0, (void*)&stub_void);
+  patch_calls(k0, k1, 0x2b19ac0, (void*)&stub_knot);
+  patch_calls(k0, k1, 0x2cf6400, (void*)&stub_void);
+  patch_calls(k0, k1, 0x2c66940, (void*)&stub_abort);
+  patch_calls(k0, k1, 0x2cef190, (void*)&stub_zero);
+  patch_calls(k0, k1, 0x2b18450, (void*)&stub_void);
+  patch_calls(k0, k1, 0x2b178e0, (void*)&stub_void);
+  patch_calls(k0, k1, 0x2c71da0, (void*)&stub_void);
 }
 
 alignas(16) uint8_t g_teb[0x2000];
@@ -234,6 +266,65 @@ ExeOut RunExe(const SplineTubeDesc& d) {
   return o;
 }
 
+// The knot block as 0x2b4a4c0 reads it from the spline mesh +0x98 (rope +0x878).
+struct ExeKnotBlock {
+  uint32_t flags;
+  float data[9];
+  uint32_t models, pad;
+  const void* const* modelPtrs;
+  const float* weights;
+  const float* scales;
+};
+static_assert(sizeof(ExeKnotBlock) == 0x48);
+
+// Runs 0x2b4a4c0 on the spline mesh the last RunExe built, with the tube model instance at slot `slot` of a
+// 16-byte grid. Returns the seed the original takes from that address.
+uint32_t RunExeKnots(const RopeKnots& k, uint32_t slot, const Vec3& eye, const void* const* models) {
+  alignas(16) static uint8_t instArea[0x10200], pool[0xc0], view[0x100], bump[0x1000000];
+  static void* outArr[1 << 20];
+  const uintptr_t inst = (uintptr_t)instArea + 16 * (slot % 0x1000);
+  std::memset((void*)inst, 0, 0x200);
+  *(uint16_t*)(inst + 0x94) = 0;
+  ExeKnotBlock b{k.flags,
+                 {k.minInterval, k.maxInterval, k.minScaleXY, k.maxScaleXY, k.minScaleZ, k.maxScaleZ, k.fadeDistance,
+                  k.startOffset, k.endOffset},
+                 k.models, 0, models, k.weights, k.scales};
+  *(ExeKnotBlock**)(g_splineMesh + 0x98) = &b;
+  std::memset(pool, 0, sizeof pool);
+  *(uint8_t**)(pool + 0x48) = g_splineMesh;
+  *(uint8_t**)RVA(0xc0bd450) = pool;
+  std::memcpy(view + 0x30, &eye, 12);
+  uint8_t* bumpCursor[2] = {bump, bump + sizeof bump};
+  g_knots.clear();
+  using Gen = MSABI uint64_t (*)(void*, void*, uint64_t, void*, void*, void*, void*, void*);
+  ((Gen)RVA(0x2b4a4c0))(outArr, nullptr, inst, view, nullptr, nullptr, bumpCursor, nullptr);
+  return uint32_t(inst % 0xffff);
+}
+
+RopeKnots RandomKnots(Rng& r, std::vector<float>& weights, std::vector<float>& scales) {
+  RopeKnots k{};
+  k.flags = uint32_t(r.next() % 8);
+  k.minInterval = r.chance(70) ? r.uni(0.05f, 1.0f) : r.uni(0.0f, 4.0f);
+  k.maxInterval = r.chance(85) ? k.minInterval + r.uni(0.0f, 2.0f) : r.uni(0.0f, 4.0f);
+  k.minScaleXY = r.uni(0.2f, 2.0f), k.maxScaleXY = r.uni(0.2f, 2.0f);
+  k.minScaleZ = r.uni(0.2f, 3.0f), k.maxScaleZ = r.uni(0.2f, 3.0f);
+  k.fadeDistance = r.chance(30) ? 1e5f : r.uni(0.5f, 60.0f);
+  k.startOffset = r.chance(20) ? 0.0f : r.uni(0.0f, 3.0f);
+  k.endOffset = r.chance(20) ? 0.0f : r.uni(0.0f, 3.0f);
+  k.models = r.chance(5) ? 0 : 1 + uint32_t(r.next() % 8);
+  weights.clear();
+  scales.clear();
+  float acc = 0.0f;
+  for (uint32_t i = 0; i < k.models; ++i) {
+    weights.push_back(acc += r.uni(0.05f, 3.0f));
+    scales.push_back(r.uni(0.5f, 1.5f));
+    scales.push_back(r.uni(0.5f, 1.5f));
+  }
+  k.weights = r.chance(60) ? weights.data() : nullptr;
+  k.scales = r.chance(60) ? scales.data() : nullptr;
+  return k;
+}
+
 std::vector<Vec3> RandomRope(Rng& r) {
   const int n = r.chance(10) ? 2 + int(r.next() % 3) : 3 + int(r.next() % 78);
   const Vec3 a{r.uni(-3000, 3000), r.uni(0, 300), r.uni(-3000, 3000)};
@@ -259,10 +350,14 @@ int main(int argc, char** argv) {
   load_images();
   thread_setup();
   Rng r(0x7ebe11);
-  long bad = 0, built = 0;
+  long bad = 0, built = 0, knots = 0;
+  alignas(16) static uint8_t modelObjs[8][0x100];
+  const void* models[8];
+  for (int i = 0; i < 8; ++i) models[i] = modelObjs[i];
   for (long c = 0; c < cases; ++c) {
     for (void* q : g_allocs) std::free(q);
     g_allocs.clear();
+    g_splineMesh = nullptr;
     const std::vector<Vec3> pts = RandomRope(r);
     SplineTubeDesc d{};
     d.points = pts.data();
@@ -315,8 +410,34 @@ int main(int argc, char** argv) {
     if (!what.empty() && bad++ < 10)
       std::printf("case %ld (n %u mode %d sides %u tile %g tile2 %g): %s\n", c, d.count, d.mode, d.sides, d.tile,
                   d.tile2, what.c_str());
+
+    std::vector<float> weights, scales;
+    const RopeKnots k = RandomKnots(r, weights, scales);
+    const Vec3& at = pts[r.next() % pts.size()];
+    const Vec3 eye{at.x + r.uni(-40, 40), at.y + r.uni(-40, 40), at.z + r.uni(-40, 40)};
+    const uint32_t seed = RunExeKnots(k, uint32_t(c), eye, models);
+    const std::vector<RopeKnot> pk = BuildRopeKnots(pts.data(), d.count, d.mode == 2, k, seed, eye);
+    knots += long(g_knots.size());
+    what.clear();
+    if (pk.size() != g_knots.size()) what = "knot count " + std::to_string(pk.size()) + " exe " + std::to_string(g_knots.size());
+    for (size_t i = 0; what.empty() && i < pk.size(); ++i) {
+      if (models[pk[i].model] != g_knots[i].model) what = "knot " + std::to_string(i) + " model";
+      else if (std::memcmp(&pk[i].transform, g_knots[i].transform, 64)) {
+        float e[16];
+        std::memcpy(e, g_knots[i].transform, 64);
+        const float* p = &pk[i].transform.r[0].x;
+        char s[160];
+        int j = 0;
+        while (!std::memcmp(p + j, e + j, 4)) ++j;
+        std::snprintf(s, sizeof s, "knot %zu/%zu transform [%d] port %.9g exe %.9g", i, pk.size(), j, p[j], e[j]);
+        what = s;
+      }
+    }
+    if (!what.empty() && bad++ < 10)
+      std::printf("case %ld knots (flags %u models %u weights %d scales %d): %s\n", c, k.flags, k.models,
+                  k.weights != nullptr, k.scales != nullptr, what.c_str());
   }
-  std::printf("spline_tube_oracle: %ld cases, %ld built, %ld mismatches -> %s\n", cases, built, bad,
+  std::printf("spline_tube_oracle: %ld cases, %ld built, %ld knots, %ld mismatches -> %s\n", cases, built, knots, bad,
               bad ? "FAIL" : "PASS");
   return bad ? 1 : 0;
 }

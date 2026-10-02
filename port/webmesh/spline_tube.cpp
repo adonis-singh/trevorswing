@@ -356,4 +356,186 @@ SplineTube BuildRopeTube(const Vec3* points, uint32_t count, float innerRadius, 
   return BuildSplineTube({points, count, innerRadius, {1, 1, 1, 1}, tileDistance, -1.0f, 6, uint8_t(linear ? 2 : 3)});
 }
 
+namespace {
+
+float Clamp01(float x) { return std::fmin(std::fmax(x, 0.0f), 1.0f); }
+
+// 0x310edf0 (exact = 0, open spline): global t at arc length d. Table entry, then bisection on 0x3109890 (32 samples)
+// while the remaining span is >= 0.005, then linear in the last span.
+float ParamAt(const Spline& sp, float d) {
+  const int segs = sp.count - 1, n = int(sp.table.size()) - 1;
+  const float step = 1.0f / float(uint32_t(n) / uint32_t(segs));
+  int i = 0;
+  while (i < n && d >= sp.table[i + 1]) ++i;
+  if (i == n) return 1.0f;
+  float lo = float(i) * step, hi = lo + step, rem = d - sp.table[i], span = sp.table[i + 1] - sp.table[i];
+  if (sp.mode == 2) return Clamp01((Clamp01(rem / span) * step + lo) / float(segs));
+  bool stalled = false;
+  if (span >= 0.005f) {
+    float prev = FloatFromBits(0x7f7fffff);
+    for (;;) {
+      if (span >= prev) {
+        stalled = true;
+        break;
+      }
+      const float mid = (hi + lo) * 0.5f;
+      prev = span;
+      const float a = ArcBetween(sp, lo, mid, 32);
+      if (!(a >= span * 0.2f) && !(ArcBetween(sp, mid, hi, 32) + a >= span)) return Clamp01(mid / float(segs));
+      span = a > rem ? a : span - a;
+      if (rem < a) {
+        hi = mid;
+      } else {
+        lo = mid;
+        rem = rem - a;
+      }
+      if (!(span >= 0.005f)) break;
+    }
+  }
+  const float frac = stalled || span >= 0.0001f ? Clamp01(rem / span) : 0.0f;
+  return Clamp01(((hi - lo) * frac + lo) / float(segs));
+}
+
+// 0x307ec70: the 256 random floats at 0x14a018490, indexed by the low byte.
+constexpr uint32_t kRandBits[256] = {
+    0x3ef374bc, 0x3c96bb99, 0x3f7089a0, 0x3f627bb3, 0x3ef13405, 0x3f418937, 0x3ea09d49, 0x3eff7cee,
+    0x3f45dcc6, 0x3e977319, 0x3f18db8c, 0x3db95810, 0x3e73b646, 0x3f1212d7, 0x3f59eecc, 0x3f174bc7,
+    0x3f77bb30, 0x3f64bc6a, 0x3eade00d, 0x3f29ba5e, 0x3f191687, 0x3f0645a2, 0x3f3f8a09, 0x3f4460aa,
+    0x3f76dc5d, 0x3eb8793e, 0x3f3c779a, 0x3ec8ce70, 0x3ec985f0, 0x3f4089a0, 0x3f2faace, 0x3f7fdf3b,
+    0x3ec8240b, 0x3f1a233a, 0x3eb020c5, 0x3ea85879, 0x3f3dcc64, 0x3e20f909, 0x3f7eecc0, 0x3f63dd98,
+    0x3ce48e8a, 0x3f4fec57, 0x3ed4e3bd, 0x3eab9f56, 0x3ec44d01, 0x3f49a6b5, 0x3f5bac71, 0x3dc1205c,
+    0x3e875254, 0x3f43f141, 0x3e9e2824, 0x3ee63f14, 0x3d271de7, 0x3eae147b, 0x3f15bc02, 0x3f60068e,
+    0x3ed6c8b4, 0x3ebbb2ff, 0x3dc5a1cb, 0x3f450b0f, 0x3f173eab, 0x3ee0c49c, 0x3f7db22d, 0x3eb95810,
+    0x3e181062, 0x3f2b98c8, 0x3f4ded29, 0x3f4aacda, 0x3f7a5e35, 0x3f6bb98c, 0x3ef0e560, 0x3f6d288d,
+    0x3f74f766, 0x3f4e075f, 0x3d930be1, 0x3f4db8bb, 0x3f685f07, 0x3ccbfb16, 0x3d8ff972, 0x3dad7732,
+    0x3cf34d6a, 0x3d2f4f0e, 0x3dc6dc5d, 0x3ec1bda5, 0x3f2c0831, 0x3deb50b1, 0x3f661e4f, 0x3f0d9e84,
+    0x3de425af, 0x3eca161e, 0x3ece2eb2, 0x3e5f559b, 0x3d41bda5, 0x3dcb5dcc, 0x3f343958, 0x3e5d4952,
+    0x3f439c0f, 0x3f11f8a1, 0x3f17b4a2, 0x3e211340, 0x3e70f27c, 0x3edc01a3, 0x3eaacd9f, 0x3ea18937,
+    0x3f08f5c3, 0x3dbc6a7f, 0x3d521ff3, 0x3e906f69, 0x3951b717, 0x3e8978d5, 0x3ec0c49c, 0x3f141893,
+    0x3f639581, 0x3eabedfa, 0x3de69ad4, 0x3ea38866, 0x3cded289, 0x3f66f007, 0x3efc9eed, 0x3c51b717,
+    0x3f2fb15b, 0x3e70d845, 0x3e570a3d, 0x3e229c78, 0x3d9c779a, 0x3f0afb7f, 0x3f15aee6, 0x3f1a5e35,
+    0x3bb78034, 0x3ec19653, 0x3f149ba6, 0x3d3089a0, 0x3ef318fc, 0x3eb9e83e, 0x3d89374c, 0x3e07e282,
+    0x3e7c6a7f, 0x3f4a233a, 0x3f763f14, 0x3dff9724, 0x3f1b645a, 0x3e8a3055, 0x3ea3d70a, 0x3f52d0e5,
+    0x3efc84b6, 0x3f009d49, 0x3f151eb8, 0x3f4c2268, 0x3f32ca58, 0x3f5ff972, 0x3f38ce70, 0x3ec56d5d,
+    0x3f0f34d7, 0x3f03afb8, 0x3e8a9931, 0x3f0902de, 0x3f388ce7, 0x3f3eecc0, 0x3f18f5c3, 0x3f6e353f,
+    0x3e00346e, 0x3f6ccccd, 0x3f6d0e56, 0x3f2f9db2, 0x3f7b1c43, 0x3ecc63f1, 0x3f610cb3, 0x3f2dbf48,
+    0x3f070a3d, 0x3ee84b5e, 0x3f4cd9e8, 0x3f01bda5, 0x3ec978d5, 0x3e5d6388, 0x3e290ff9, 0x3eb9999a,
+    0x3f772474, 0x3ede2824, 0x3eca4a8c, 0x3ebde69b, 0x3f1d1b71, 0x3ef22d0e, 0x3bf27bb3, 0x3f4c2268,
+    0x3f32ca58, 0x3ecd0e56, 0x3ea339c1, 0x3f069446, 0x3d6bedfa, 0x3e224dd3, 0x3f34816f, 0x3f2a1cac,
+    0x3e9182aa, 0x3f66a7f0, 0x3eefaace, 0x3e7dd97f, 0x3eea233a, 0x3f47d567, 0x3de5fd8b, 0x3f6f3b64,
+    0x3cf9db23, 0x3ef46dc6, 0x3f131f8a, 0x3f224745, 0x3e089a02, 0x3f61f8a1, 0x3f0bac71, 0x3ec7ae14,
+    0x3eb837b5, 0x3db2ca58, 0x3f5075f7, 0x3c07fcb9, 0x3f3d4952, 0x3ee1cac1, 0x3e7318fc, 0x3f543958,
+    0x3d1e83e4, 0x3eb6f007, 0x3e8b0f28, 0x3e3a786c, 0x3d0f5c29, 0x3f07a0f9, 0x3f6c1bda, 0x3dd460aa,
+    0x3f3e6320, 0x3e741f21, 0x3e7be76d, 0x3ede00d2, 0x3f77f62b, 0x3f60be0e, 0x3dca57a8, 0x3ef97247,
+    0x3e0e075f, 0x3f473190, 0x3f0f1412, 0x3e0b0f28, 0x3d972474, 0x3ebd8adb, 0x3ebfd8ae, 0x3ea0b780,
+    0x3eb39c0f, 0x3e056d5d, 0x3d9c432d, 0x3f13fe5d, 0x3f27b4a2, 0x3ea5c91d, 0x3de38866, 0x3ecbd3c3,
+    0x3ec624dd, 0x3d178d50, 0x3ed6fd22, 0x3e87ae14, 0x3f36dc5d, 0x3ee18937, 0x3f76f007, 0x3d7837b5,
+};
+float Rand(int32_t i) { return FloatFromBits(kRandBits[uint32_t(i) & 0xff]); }
+
+// 0x307b370(x, c): CRC-32 (reflected 0xedb88320, table 0x1483783d0) of x's four bytes from c, no final xor.
+uint32_t Crc32Word(uint32_t x, uint32_t c) {
+  for (int b = 0; b < 4; ++b) {
+    uint32_t t = (c ^ (x >> (8 * b))) & 0xff;
+    for (int k = 0; k < 8; ++k) t = t & 1 ? (t >> 1) ^ 0xedb88320u : t >> 1;
+    c = (c >> 8) ^ t;
+  }
+  return c;
+}
+
+// 0x307eb50 / 0x307f630 seed, 0x307f200's xorshift128 step.
+struct XorShift {
+  uint32_t s[4];
+  explicit XorShift(int32_t seed) {
+    const uint32_t u = Crc32Word(uint32_t(seed), 0xedb88320u);
+    s[0] = u ^ 0x75bcd15u, s[1] = u ^ 0x159a55e5u, s[2] = u ^ 0x1f123bb5u, s[3] = u ^ 0x5491333u;
+  }
+  float Next() {
+    const uint32_t t = s[0] ^ (s[0] << 11), w = s[3] ^ ((s[3] >> 11 ^ t) >> 8) ^ t;
+    s[0] = s[1], s[1] = s[2], s[2] = s[3], s[3] = w;
+    return float(w >> 8) * 5.960465e-08f;
+  }
+};
+
+// 0x307f200 (stride 4): index of the first cumulative weight >= u * w[n - 1], by interpolation search.
+uint32_t PickWeighted(XorShift& r, const float* w, uint32_t n) {
+  uint32_t lo = 0, hi = n - 1;
+  const float f = r.Next() * w[hi];
+  while (lo < hi) {
+    const float wl = w[lo];
+    if (f <= wl) return lo;
+    const uint32_t mid = uint32_t(int64_t(float(hi - lo) / (w[hi] - wl) * (f - wl))) + lo;
+    const float wm = w[mid];
+    if (f <= wm) {
+      hi = mid;
+      if (wm <= f) return mid;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  return lo;
+}
+
+}  // namespace
+
+std::vector<RopeKnot> BuildRopeKnots(const Vec3* points, uint32_t count, bool linear, const RopeKnots& k, uint32_t seed,
+                                     const Vec3& eye) {
+  const Spline sp = FitSpline(points, int(std::min(count, 128u)), uint8_t(linear ? 2 : 3));
+  const float length = sp.table.back(), end = length - k.endOffset;
+  std::vector<RopeKnot> out;
+  if (k.models == 0 || !(0.0f < end)) return out;
+  const float fade2 = k.fadeDistance * k.fadeDistance, pi = FloatFromBits(0x40490fdb);
+  const float minStep = std::fmax(std::fmin(k.maxInterval, k.minInterval), 1e-5f);
+  const int64_t limit = int(length / minStep + 1.0f);
+  float s = k.startOffset;
+  if (!(s <= end)) return out;
+  int32_t r = int32_t(seed);
+  uint32_t prev = k.models;
+  do {
+    if (int64_t(out.size()) >= limit) break;
+    const float t = ParamAt(sp, s);
+    const Vec3 p = Position(sp, t), dir = Direction(sp, t);
+    float sxy = (k.maxScaleXY - k.minScaleXY) * Rand(++r) + k.minScaleXY;
+    const float mirror = k.flags >> 1 & 1 ? (0.5f < Rand(++r) ? 1.0f : -1.0f) : 1.0f;
+    const float roll = k.flags >> 2 & 1 ? Rand(++r) * 6.2831855f - pi : pi;
+    float sz = (k.maxScaleZ - k.minScaleZ) * Rand(++r) + k.minScaleZ;
+    const float interval = (k.maxInterval - k.minInterval) * Rand(r + 1) + k.minInterval;
+    r += 2;
+    uint32_t m;
+    if (k.weights) {
+      XorShift g(r);
+      m = PickWeighted(g, k.weights, k.models);
+      if (m == prev) {
+        XorShift g2(++r);
+        m = PickWeighted(g2, k.weights, k.models);
+      }
+    } else {
+      m = uint32_t(r) % k.models;
+      if (m == prev) m = uint32_t(++r) % k.models;
+    }
+    prev = m;
+    if (k.scales) {
+      sxy = sxy * k.scales[2 * m];
+      sz = sz * k.scales[2 * m + 1];
+    }
+    r = int32_t(Rand(r) * float(r) + 65535.0f);
+    s = s + interval;
+    const float dx = p.x - eye.x, dy = p.y - eye.y, dz = p.z - eye.z;
+    if (dx * dx + dy * dy + dz * dz > fade2) continue;
+    const Mat3 B = BasisFromDir(dir, {0.0f, 1.0f, 0.0f});
+    float sn, cs;
+    SinCos(&sn, &cs, roll);
+    const float ms = mirror * sxy;
+    const Vec3 M[3] = {{sxy * cs, sn * sxy, 0.0f}, {ms * -sn, ms * cs, 0.0f}, {0.0f, 0.0f, sz * mirror}};
+    RopeKnot knot{m, {}};
+    for (int i = 0; i < 3; ++i)
+      knot.transform.r[i] = {M[i].x * B.r[0].x + M[i].y * B.r[1].x + M[i].z * B.r[2].x,
+                             M[i].x * B.r[0].y + M[i].y * B.r[1].y + M[i].z * B.r[2].y,
+                             M[i].x * B.r[0].z + M[i].y * B.r[1].z + M[i].z * B.r[2].z, 0.0f};
+    knot.transform.r[3] = {p.x, p.y, p.z, 1.0f};
+    out.push_back(knot);
+  } while (s <= end);
+  return out;
+}
+
 }  // namespace msm2
