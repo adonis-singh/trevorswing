@@ -230,7 +230,13 @@ needs a World query the host lacks: capsule overlap with the closest point on th
   start and target (0x3526400 / 0x3526300, offset by 0x3522bb0 with +0x96), a reuse of last frame's async result
   when both ends are within 0.15 radius (+0xb4, 0x2beead0 / 0x2beeac0), else a capsule cast 0x2c00830 (sync) or
   0x2c007d0 (async, handle in +0x50), or with +0x154 bit 9 a sphere sweep 0x2c00950 / 0x2c00900; a zero move is
-  nudged by 0.001 along the actor body's direction. Result in +0x58. Its reader is not located yet.
+  nudged by 0.001 along the actor body's direction. Result in +0x58, read by vf11 0x3523740 (584 lines, the slide
+  step, which issues the next cast through vf16).
+- MoveSubmit's collect batch 0x3515d40 -> job 0x3516170 runs, per component, vf13 of the body (+0x50), ground (+0x60),
+  ceiling (+0x58) and +0x68 processors; it runs after the submit and before the mover job (the ground's vf13 is the
+  probe issue). Body vf13 0x3524970 (when +0x94): vf11 while it returns true (+0x90 counts the steps), 0x3522fa0,
+  the target +0x2ac mapped by the platform 0x3509670 vf10 when +0x154 & 3 == 0, then the capsule saved in [body+0xb8]
+  (up +0x60, offset +0x6c, ends +0x78 / +0x84, radius +0x90, +0x95 at +0x94); +0x94 = 0, +0x58 = 0.
   vf14 0x152ebc0 is empty; 0x3513c10 = +0x67c or +0x77c bit 29.
 
 ## Move submit: vf25 0x350fb60 (after the states, before the job)
