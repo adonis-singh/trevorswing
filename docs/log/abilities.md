@@ -77,3 +77,18 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
 - HostBeam: results before CheckTransitions, sweeps after the batches; BeamHost::run / skipPerched; BeamFrame::world.
   beam_host walk scenario 2,942 / 2,942.
 - BeamMove tree located (vtables, batches; ~2,650 decompiled lines): docs/re/abilities/perch.md "Not ported".
+
+## 10-02 03:40 HostBeam wired into the host (d230da12, on main 0403d6ca)
+- zip: ZipLedges + list 5, ZipLedgeWorld is a NearLedgeWorld (Handle = serial); target() clears the near counts and
+  the slot records as 0x114d500, then GatherNearLedges, IssueNearPerchSweeps, GatherPerches, IssueAltSweeps in one
+  PerchLines generation; nearPerchTarget() = SelectNearPerch. ZipState PerchEnter 0xb24d180 / BeamIdle 0xb237840.
+- air: AirHooks::perch (Tm6d0), Result::Perch. ported.cpp: Move::Perch, perchFrame (Jump / Fall / Zip / Ground exits),
+  LaunchHost::LedgePerch -> idleEntry on driver +0x1d4, BeamHostImpl, GroundEnvImpl types 0x1c (air perchMotion /
+  perchSpeed, from attach-port's TSAIR011) and 0x1e (stand, 0xf3c0d0/0xf3c610 default case), StickInput.
+- BeamHost::groundJump takes the jump data by pointer (null and zero differ: Override and the 0x4c direction).
+- Camera: beam macro bits select mode 6/7 0xf71640 (no config on the host) -> perch macro stays 0x20 (STAND-IN).
+- Checks: zip_host on testset.1001-1727 = main's (query 4,308,834 / start 104,053 / zip 52,672 / target 992,783, 0
+  mismatches); air_host 23 sessions 78,764 / 0; crest_host, launch_host, wallrun_host, beam_host pass; mingw DLL builds.
+  tse_game launch_swing / launch_pulse from (170, -835, 80) 200: the point launch now perches (beam_idle from frame
+  159 / 143 to the end; main took launch_jump) as MSM2 does without A (dev/swing-launch-1). Sheet
+  data/scratch/abilities/tg/render/sheet.jpg.
