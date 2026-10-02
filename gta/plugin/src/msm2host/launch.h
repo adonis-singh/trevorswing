@@ -19,7 +19,9 @@
 //
 // The flight shake, its fade and the exit shake run on HostShakes (msm2host/camera_shake.h).
 // Not MSM2 here (each marked STAND-IN in launch.cpp): the depth of field request, sounds, the hero signals and
-// messages, the hint 0x144c390, the intro probe, the plant entity (td +0x48), the graph +0x48 root hold. The payloads of
+// messages, the plant entity (td +0x48), the graph +0x48 root hold, hero component 0xc22b210 (mover time scales,
+// lifted feet) and HeroMoverManager's velocity offsets. The processor's mover writes go to the hero's MoverStandard
+// image (LaunchFrame::mover). The payloads of
 // the zip and planted clip events are not decoded and throw. LS targets are static LedgePaths: no CustomPointLaunch, BendableLine, bone
 // locators or moving target (TargetVelocity false, intercept 0); the paths that need them throw. The exits to
 // states the host does not run (PointLaunchTunnel, ScaledAnimToLedge) decline.
@@ -56,6 +58,8 @@ struct LaunchFrame {
     float moverSpeed;            // HeroMoverManager vf26 0x350bac0(0.2, 1, 0): average speed over the last 1 s
     float moverHeight;           // fmin(0x35139b0(mover), mover +0x6e0)
     float moverF6dc;             // mover +0x6dc
+    // MoverStandard image: the processor writes +0x104, +0x154 (bits 0, 18), +0x5f4..+0x617 and +0x77c (0xa0, 0x200).
+    uint8_t* mover;
     Vec3 stickDir;               // StickWorldDirection 0x144e060 (dead zone 0.02)
     float stickMag;
     msm2::launch::TmFields* tm;  // HTM +0x6e0..+0xa30: hero matrix, velocity, flags, the transition's frame
@@ -95,6 +99,7 @@ public:
     virtual void TrackerLaunch(float stick, float power) = 0;
     virtual void TrackerReset() = 0;                      // OnExit: 0xf32fd0(tracker, 0), tracker +0x76e &= 0xef
     virtual void TrackerExit() = 0;                       // processor OnExit with +0x507: 0xf2f430, tracker +0x13a = 1
+    virtual void RiderRelease() = 0;                      // processor OnExit: 0x3533ce0(0x35139d0(mover), 0)
     virtual void TrackerLedge(const msm2::ledge::Entry& ref) = 0;  // StartFlying: 0xf32d30(tracker, &ref)
     // 0x144c390 (on) / 0x144c5b0 (off): HeroAbilityLock vf10(0x25, 2, 0) / vf11(0x25, 2), and HeroAttackImmunity
     // +0x50 += 1 / -= 1 (floored at 0), which nothing on the host reads.

@@ -11,8 +11,9 @@
 // before CanLaunch; without a press the window ends on the ledge perch exit, which this host does not take.
 // HostShakes (camerashake.tcs, gta/plugin/tools/camera_shakes.py) runs after each frame on a camera behind the hero.
 // Checked: no host query throws; every started launch reaches the launch jump within 6 s, with a finite
-// velocity, the hero within 1.5 m of the target point; two runs give the same driver, processor and shaken camera
-// bytes. Printed: scenarios, launches started, jumps, the largest hero-to-target distance at the jump, the frames
+// velocity, the hero within 1.5 m of the target point; the mover image holds +0x77c 0xa0 and not +0x154 bit 18 on
+// every launch frame, and after the exit has its OnEnter flags back, reference up (0, 1, 0) and one rider release;
+// two runs give the same driver, processor and shaken camera bytes. Printed: scenarios, launches started, jumps, the largest hero-to-target distance at the jump, the frames
 // the flight shake rotated the camera.
 // Usage: launch_host <file.tslp> <perch.tpt> <launch.tpl> <data/anim/graph> <camerashake.tcs>
 #include <cmath>
@@ -90,6 +91,10 @@ TargetingView makeView(Vec3 hero, Vec3 heroFwd, Vec3 cam, Vec3 look) {
   return v;
 }
 
+// The hero's MoverStandard +0x154 and +0x77c at the processor OnEnter (pe_enter, testset.1002-1015/swing_launch;
+// +0x77c as the swing's OnExit leaves it).
+constexpr uint32_t kMover154 = 0x2060000, kMover77c = 0x8000;
+
 Mat4 heroMatrix(Vec3 p, Vec3 fwd) {
   const Vec3 f = norm({fwd.x, 0.0f, fwd.z});
   Mat4 m{};
@@ -129,6 +134,8 @@ struct Host final : msm2host::LaunchHost {
   void TrackerLaunch(float, float) override {}
   void TrackerReset() override {}
   void TrackerExit() override {}
+  int riderReleases = 0;
+  void RiderRelease() override { riderReleases++; }
   void TrackerLedge(const msm2::ledge::Entry&) override {}
   int locks = 0;
   bool locked = false;
@@ -182,6 +189,9 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
       input[6] = 1;  // input +0xba86: the transition's prompt test passes without a slot
       Vec3 target{};
       Vec3 vel{};  // hero velocity over the last frame (the mover's)
+      uint8_t mover[0x780] = {};
+      std::memcpy(mover + 0x154, &kMover154, 4);
+      std::memcpy(mover + 0x77c, &kMover77c, 4);
       for (int f = 0; f < 200; f++, frame++, now += dt) {
         anim.frameStart(dt);
         const Mat4 H = heroMatrix(hero, fwd);
@@ -194,6 +204,7 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
         lf.moverVel = vel;
         lf.moverVelPlatform = vel;
         lf.moverSpeed = len(vel);
+        lf.mover = mover;
         lf.tm = &tm;
         lf.input = input;
         if (launch.active()) {
@@ -213,6 +224,11 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
           hero = add(hero, mo.disp);
           vel = mul(mo.disp, 1.0f / dt);
           if (std::fabs(mo.facing.x) + std::fabs(mo.facing.z) > 1e-4f) fwd = mo.facing;
+          if ((mover[0x77c] & 0xa0) != 0xa0 || (mover[0x156] & 4)) {
+            std::fprintf(stderr, "path %u side %+.0f: launch frame without mover +0x77c 0xa0 or with +0x154 bit 18\n",
+                         i, side);
+            std::abort();
+          }
         }
         const Vec3 cam = add(sub(hero, mul(norm({fwd.x, 0.0f, fwd.z}), 3.0f)), {0.0f, 1.5f, 0.0f});
         const TargetingView view = makeView(hero, norm({fwd.x, 0.0f, fwd.z}), cam, p);
@@ -249,6 +265,17 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
       }
       if (h.locks != 0) {
         std::fprintf(stderr, "path %u side %+.0f: ability lock 0x25 held %d at the jump\n", i, side, h.locks);
+        std::abort();
+      }
+      uint32_t f154, f77c;
+      Vec3 refUp;
+      std::memcpy(&f154, mover + 0x154, 4);
+      std::memcpy(&f77c, mover + 0x77c, 4);
+      std::memcpy(&refUp, mover + 0x60c, 12);
+      if (f154 != kMover154 || f77c != kMover77c || refUp.x != 0.0f || refUp.y != 1.0f || refUp.z != 0.0f ||
+          h.riderReleases != 1) {
+        std::fprintf(stderr, "path %u side %+.0f: mover after the exit +0x154 %#x +0x77c %#x up (%g %g %g), %d rider "
+                     "releases\n", i, side, f154, f77c, refUp.x, refUp.y, refUp.z, h.riderReleases);
         std::abort();
       }
       st.locked += h.locked;

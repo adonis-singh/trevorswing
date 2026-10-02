@@ -109,6 +109,23 @@ Vec3 xformPoint(const Vec3& p, const Mat4& m) {
             p.x * m.r[0].z + p.y * m.r[1].z + p.z * m.r[2].z + m.r[3].z};
 }
 
+// The MoverStandard image's u32 at `off`: (v & keep) | set; returns the old value.
+uint32_t moverBits(uint8_t* mover, uint32_t off, uint32_t keep, uint32_t set) {
+    uint32_t v;
+    std::memcpy(&v, mover + off, 4);
+    const uint32_t r = (v & keep) | set;
+    std::memcpy(mover + off, &r, 4);
+    return v;
+}
+
+// 0x3509be0(mover + 0x5f4, &up): +0x5f4 = -up, surface normal +0x600 and reference up +0x60c = up.
+void moverUp(uint8_t* mover, const Vec3& up) {
+    const Vec3 neg = {-up.x, -up.y, -up.z};
+    std::memcpy(mover + 0x5f4, &neg, 12);
+    std::memcpy(mover + 0x600, &up, 12);
+    std::memcpy(mover + 0x60c, &up, 12);
+}
+
 constexpr uint32_t kJump = 0xd69724b0;
 constexpr uint64_t kBendableLine = 0xae9d900;  // ClassInfo the processor OnEnter asks for
 constexpr float k1e30 = 1e30f;
@@ -441,11 +458,11 @@ struct HostLaunch::Impl {
         Impl& m;
         explicit ProcExitQ(Impl& i) : m(i) {}
         void BaseExit() override {}
-        uint8_t* Mover() override { return nullptr; }  // STAND-IN: the host makes none of the enter-side mover writes
-        void MoverFlagsClear() override { unreachable("processor OnExit mover"); }
-        void MoverTimeScales() override { unreachable("processor OnExit mover"); }
-        void MoverUp(const Vec3&) override { unreachable("processor OnExit mover"); }
-        void RiderRelease() override { unreachable("processor OnExit mover"); }
+        uint8_t* Mover() override { return m.f->mover; }
+        void MoverFlagsClear() override { moverBits(m.f->mover, 0x77c, ~0xa0u, 0); }
+        void MoverTimeScales() override {}  // STAND-IN: hero component 0xc22b210 not on the host
+        void MoverUp(const Vec3& up) override { moverUp(m.f->mover, up); }
+        void RiderRelease() override { m.host->RiderRelease(); }
         void TargetExit() override {}        // STAND-IN: no target path component 0xae9d900
         void MoverManagerExit() override {}  // STAND-IN: HeroMoverManager velocity offsets not hosted
         void TrackerExit() override { m.host->TrackerExit(); }
@@ -575,7 +592,7 @@ struct HostLaunch::Impl {
             else
                 L::ZipSpeedSetup(m.p, m.tun->cfg, m.heroPos(), 0.0f);  // intercept 0x139e910 is 0 without a mover
         }
-        void IntroAttach() override {}  // STAND-IN: mover +0x154 bit 0
+        void IntroAttach() override { moverBits(m.f->mover, 0x154, ~0u, 1); }
         Vec3 MoverVelocity() override { return m.f->moverVel; }
         bool TrackerVelocity(Vec3* v) override {
             *v = m.f->trackerWallNormal;
@@ -641,6 +658,10 @@ struct HostLaunch::Impl {
             return msm2::anim::RequestFacing(req, fwd, facing);
         }
         void ApplyHold(const L::HoldStep& s) override {
+            if (s.SetUp) {
+                std::memcpy(m.f->mover + 0x104, &s.Up, 12);
+                moverUp(m.f->mover, s.Up);
+            }
             m.out.disp = s.Vel;
             m.out.facing = s.Basis.r[2];
             m.out.setUp = s.SetUp;
@@ -714,8 +735,8 @@ struct HostLaunch::Impl {
         uint64_t Mover(const L::Entity*) override { return 0; }
         void SetObjFlags(uint32_t) override {}  // STAND-IN: no listener
         void HeroSignal() override {}
-        void MoverFlags() override {}  // STAND-IN: mover +0x77c
-        bool TakeMoverBit18() override { return false; }
+        void MoverFlags() override { moverBits(m.f->mover, 0x77c, ~0u, 0xa0); }
+        bool TakeMoverBit18() override { return moverBits(m.f->mover, 0x154, ~0x40000u, 0) & 0x40000; }
         void TrackerFlag() override {}  // STAND-IN: tracker +0x76f bit 7
         bool CustomActor(const L::Entity*, uint32_t*) override { return false; }
         void Effect230() override {}

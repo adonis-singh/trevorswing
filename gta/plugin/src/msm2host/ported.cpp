@@ -1554,6 +1554,7 @@ private:
         f.moverSpeed = msm2::mover::AverageSpeed(history_, 1, false);
         std::memcpy(&f.moverHeight, mover_ + 0x6e0, 4);  // the host's probe is both 0x35139b0 and +0x6e0
         std::memcpy(&f.moverF6dc, mover_ + 0x6dc, 4);
+        f.mover = mover_;
         f.stickDir = stickDir_;
         f.stickMag = stickMag_;
         f.tm = reinterpret_cast<msm2::launch::TmFields*>(reinterpret_cast<uint8_t*>(&tm()) + 0x6e0);
@@ -1713,6 +1714,7 @@ private:
             o->tun_->trk[0x76e] &= 0xef;
         }
         void TrackerExit() override { o->tun_->trk[0x13a] = 1; }  // 0xf2f430(tracker)
+        void RiderRelease() override { o->surfaces_.release(false); }
         void TrackerLedge(const msm2::ledge::Entry& ref) override { msm2::tracker::SetLedge(o->tracker(), ref, o->now_); }
         void AbilityLock(bool on) override {
             if (on)
