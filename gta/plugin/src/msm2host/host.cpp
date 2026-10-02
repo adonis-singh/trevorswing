@@ -133,6 +133,11 @@ void Host::exit(const char* why) {
     Ped p = player();
     setRagdoll(p, true);
     voice_.exited(p);
+    const bool grounded = std::string(why) == "grounded";
+    // GTA's fall task runs through the hosted air time (IS_PED_FALLING at the hand-back) and plays its high-fall
+    // landing, lying down and getting up, once the land clip ends (demo30 4130-4250); the IMMEDIATELY variant ends
+    // it (land2-20261002-135753, upright 2.5 s).
+    if (grounded) TASK::CLEAR_PED_TASKS_IMMEDIATELY(p);
     GVec v = toGta(last_.out.vel);
     ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
     // GTA's camera starts at the traversal camera's last pose and eases to its own (MSM2 has no hand-back), aimed
@@ -146,14 +151,8 @@ void Host::exit(const char* why) {
     cam_ = 0;
     cross_.reset();
     clips_.ped = p;
-    if (std::string(why) == "grounded") {
-        // GTA's fall task runs through the hosted air time (IS_PED_FALLING at the hand-back) and plays its
-        // high-fall landing, lying down and getting up, once the land clip ends (demo30 4130-4250).
-        TASK::CLEAR_PED_TASKS(p);
-        anim_.land();
-    } else {
-        anim_.stop();
-    }
+    if (grounded) anim_.land();
+    else anim_.stop();
     active_ = false;
     rtPrev_ = 1;
     ++exits_;
