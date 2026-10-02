@@ -12,7 +12,9 @@
 # Functions shared with other translations are one copy (lift.py --export / --extern):
 #   the Euphoria functions the step calls are engine/src/euphoria's (engine/tools/euphoria/nm_exports.txt);
 #   the RAGE functions Euphoria calls are exported here (engine/tools/euphoria/rage_externs.txt), along its nm_* traces;
-#   so are the vehicle physics jobs and what engine/src/vehicle calls (VEHICLE), along its exec_* traces.
+#   so are the vehicle physics jobs and what engine/src/vehicle calls (VEHICLE), along its exec_* traces, the wheel
+#   contact's (exec_ea58a0.txt) and the held steps with the car driving (exec_sim_1080ae0.txt: veh-drive-18-sim and
+#   veh-drive-19-sim).
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 R=data/recordings/gta
@@ -23,7 +25,7 @@ VEHICLE="1077ec0 10768f0 10767e0 18a0 18b0 141920 ffce20 10079e0 105e7a0 1061d40
 traces=($R/rag_step/trace.txt $R/rag_step/trace_0715.txt $R/rag_step_{1..4}/trace.txt $R/rag_drop_{0..7}/trace.txt
         $R/rag_switch/trace.txt $R/rag_switch/trace_build.txt $R/nm_activate/trace.txt $R/nm_prestep/trace.txt
         $R/nm_step/trace.txt $R/nm_post/trace.txt $R/sim_step/trace.txt $V/exec_1077ec0.txt $V/exec_10768f0.txt
-        $V/exec_10767e0.txt)
+        $V/exec_10767e0.txt $V/exec_ea58a0.txt $V/exec_sim_1080ae0.txt)
 executed=()
 icalls=()
 for t in "${traces[@]}"; do

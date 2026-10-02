@@ -196,6 +196,15 @@ Done:
 - drive-19 --port (not lifted from before this round, then with its traces): ProcessPhysics 5,193/0, ProcessControl
   2,487/0, contact 16,632/0, probes 16,632/0; drive-18 ProcessControl 2,367/0. ProcessControl original vs recording
   929/6,632 (31 calls fault at 0xcd5110 on a non-canonical task-list link, the AI's [rax+0x20] chain).
+- The car in the simulator step: tse_simulator_replay --trace on veh-drive-19-sim (988 instructions the sim_step
+  trace lacks) and the drive-18-sim trace are exec/exec_sim_1080ae0.txt; lift_simulator.sh reads it and
+  exec_ea58a0.txt. veh-drive-19-sim: 12,748 words, 0 differ (main: unreached 0x1f1669a). rag_step(_1.._4),
+  rag_drop_0..7, rag_switch as on head 83d8d884 (0 differ). veh-drive-18-sim does not replay (recorded before
+  step_timer); sim_step holds only the trace.
+  The wheel contact 0xea58a0 stays two copies: shared (simulator --export, lift_physics --extern) drive-19 contact
+  --port was 16,632/3 (frames 215, 224: 0 written where the original writes 1 at +0x288 of a page), because the
+  simulator's translation runs the regd set 0x33e90 as code (its replays run on the game's memory) and the vehicle
+  translation and tse_vehphys_replay's exe host it as one write.
 
 Next:
 - veh-drive-17: why the game stops (hook log); then all hooks vs recording, --port, --loop on it.

@@ -9,7 +9,8 @@
 #   0xdbbf90 CAutomobile::ProcessControl(vehicle, flag dl, xmm2), once per frame; its AI step 0xdd2140 is engine-traffic's
 #     translation (tse::traffic::VehicleAIStep).
 #   0xddd700 / 0xddd050 per-wheel suspension probe consume(wheel, results, collider, matrix copy, 5*dt) / prepare(wheel, edx).
-#   0xea58a0 wheel contact(wheel, contact, results, matrix) from the simulator's collision step (0xdc2340).
+#   0xea58a0 wheel contact(wheel, contact, results, matrix) from the simulator's collision step (0xdc2340). Not shared
+#     with the simulator's translation: it calls the regd set 0x33e90, which that one runs as code and this one hosts.
 #   0xe0ad80 / 0xdf1920 CAutomobile vf +0x370 / +0x378 after the simulator update.
 #   0x1077ec0 collider job(job), its velocity update 0x10768f0(collider, dt vector) and the simulator update's last
 #     matrix 0x10767e0(collider, flag dl) are --extern: the simulator step's translation (engine/src/physics/simulator)
