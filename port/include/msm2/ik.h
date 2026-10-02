@@ -64,6 +64,51 @@ struct Slot {
 };
 static_assert(sizeof(Slot) == 0x48);
 
+// IKManager entry (vtable 0x5419640, hero 0x54196b0: entries at +0x50, count +0x58), one per rig chain.
+struct Entry {
+  int32_t kind;         // +0x00 -1 none, 0 world point, 1 world matrix, 2 / 3 point / matrix in an entity's frame,
+                        //       4 / 5 point / matrix at an entity joint
+  uint32_t hash;        // +0x04 chain hash
+  float weight;         // +0x08
+  float targetWeight;   // +0x0c
+  float rate;           // +0x10 weight change per second toward targetWeight
+  uint32_t entity;      // +0x14 handle
+  Mat4 target;          // +0x18 (a point target is its row 3)
+  uint32_t joint;       // +0x58 entity joint hash
+  uint8_t driven;       // +0x5c weight = the anim output named by hash
+  uint8_t f5d;
+  uint8_t flag;         // +0x5e the caller flag, slot flags bit 1
+  uint8_t f5f;
+};
+static_assert(sizeof(Entry) == 0x60);
+
+// The animation's named outputs (anim component +0x6a4).
+struct AnimOutputs {
+  uint32_t count;
+  uint32_t hash[129];
+  Vec4 value[129];
+};
+static_assert(sizeof(AnimOutputs) == 0xa18);
+
+// 0x28cbff0: the value of the first output named hash.
+bool Output(const AnimOutputs& out, uint32_t hash, Vec4& value);
+
+// 0x325e410: the first entry named hash becomes driven, weight 0 toward 1, rate 0.
+void Drive(Entry* entries, uint32_t count, uint32_t hash);
+// 0x325e620: every entry named hash becomes driven at weight 0 toward 0.
+void DriveZero(Entry* entries, uint32_t count, uint32_t hash);
+// 0x325e480: the first entry named hash stops being driven and moves toward weight in time seconds (time below 0.01
+// or NaN: at once).
+void BlendTo(Entry* entries, uint32_t count, uint32_t hash, float time, float weight);
+// 0x325e670: every entry named hash stops being driven and moves toward 0 in time seconds (as BlendTo).
+void BlendOff(Entry* entries, uint32_t count, uint32_t hash, float time);
+
+// IKManager vf11 0x325da60(mgr, dt): a driven entry takes the output named by its hash (igLoc_LF/RT_gunAttach_wide
+// fall back to igLoc_LF/RT_gunAttach) clamped to 0..1, or 0 without one, and stops being driven when its target weight
+// is 0 and the weight is below 1e-4 (or there is no output); the others move toward their target weight
+// (MoveTowards at rate), or jump to it when snap (manager +0x5d) is set. snap is cleared.
+void UpdateWeights(Entry* entries, uint32_t count, bool& snap, float dt, const AnimOutputs& out);
+
 // The IK service's globals (image 0x9efc550 block).
 struct Globals {
   int iterations;       // +0x88 (0x9efc5d8) relax iterations per pass

@@ -281,6 +281,87 @@ MSABI void* o_resolvePose(void*) { return g_poseObj; }
 
 bool Same(const void* a, const void* b, size_t n) { return std::memcmp(a, b, n) == 0; }
 
+// IKManager (mgr +0x10 owner, +0x50 entries, +0x58 count, +0x5d snap); vf11 finds the animation component through
+// the owner (0x29bd860 / 0x29bea20, stubbed) and reads its outputs at +0x6a4.
+alignas(16) uint8_t g_animComp[0x6a4 + sizeof(AnimOutputs)];
+MSABI void* o_findComponent(void*, void*) { return g_animComp; }
+
+const uint32_t kHashes[] = {0x1cd17317, 0xbb15a07f, 0x2b230901, 0xa8a6e397, 0x6c8e2082, 0x96811de1, 0x12345678};
+uint32_t PickHash(Rng& r) { return r.chance(90) ? kHashes[r.next() % 7] : (uint32_t)r.next(); }
+float PickFloat(Rng& r) {
+  switch (r.next() % 8) {
+    case 0: return 0.0f;
+    case 1: return -0.0f;
+    case 2: return 1.0f;
+    case 3: return __builtin_nanf("");
+    case 4: return r.uni(0.0f, 0.02f);
+    default: return r.f(2.0f);
+  }
+}
+
+// Checks Output 0x28cbff0, the setters 0x325e410 / 0x325e620 / 0x325e480 / 0x325e670 and UpdateWeights vf11
+// 0x325da60 on one random manager; bad[0..2] count the mismatches.
+void ManagerCase(Rng& r, uint64_t i, uint64_t* bad) {
+  using OutputFn = MSABI uint8_t (*)(void*, Vec4*, uint32_t);
+  using HashFn = MSABI void (*)(void*, uint32_t);
+  using BlendToFn = MSABI void (*)(void*, uint32_t, float, float);
+  using BlendOffFn = MSABI void (*)(void*, uint32_t, float);
+  using WeightsFn = MSABI void (*)(void*, float);
+  AnimOutputs& out = *reinterpret_cast<AnimOutputs*>(g_animComp + 0x6a4);
+  out.count = r.chance(10) ? 129 : uint32_t(r.next() % 6);
+  for (uint32_t k = 0; k < 129; ++k) {
+    out.hash[k] = PickHash(r);
+    out.value[k] = {PickFloat(r), r.f(1.0f), r.f(1.0f), r.f(1.0f)};
+  }
+  const uint32_t probe = PickHash(r);
+  Vec4 vo{}, vp{};
+  const uint8_t fo = ((OutputFn)RVA(0x28cbff0))(g_animComp, &vo, probe);
+  const bool fp = Output(out, probe, vp);
+  if ((fo != fp || !Same(&vo, &vp, sizeof vo)) && bad[0]++ < 5) std::printf("output %llu differs\n", (unsigned long long)i);
+
+  Entry entries[8], exeEntries[8];
+  const uint32_t count = uint32_t(r.next() % 9);
+  for (Entry& e : entries) {
+    for (size_t b = 0; b < sizeof e; ++b) reinterpret_cast<uint8_t*>(&e)[b] = (uint8_t)r.next();
+    e.hash = PickHash(r);
+    e.weight = PickFloat(r);
+    e.targetWeight = PickFloat(r);
+    e.rate = r.chance(80) ? r.uni(0.0f, 30.0f) : PickFloat(r);
+    e.driven = r.chance(50) ? 0 : (uint8_t)r.next();
+  }
+  std::memcpy(exeEntries, entries, sizeof entries);
+  alignas(16) uint8_t mgr[0x60] = {}, owner[0x100] = {};
+  void* p = owner;
+  std::memcpy(mgr + 0x10, &p, 8);
+  p = exeEntries;
+  std::memcpy(mgr + 0x50, &p, 8);
+  std::memcpy(mgr + 0x58, &count, 4);
+  const uint16_t ownerKind = r.chance(50) ? 0 : 1;
+  std::memcpy(owner + 0x88, &ownerKind, 2);
+
+  for (int step = 0; step < 4; ++step) {
+    const uint32_t hash = PickHash(r);
+    const float time = r.chance(70) ? r.uni(0.0f, 0.5f) : PickFloat(r), weight = PickFloat(r);
+    switch (r.next() % 4) {
+      case 0: ((HashFn)RVA(0x325e410))(mgr, hash); Drive(entries, count, hash); break;
+      case 1: ((HashFn)RVA(0x325e620))(mgr, hash); DriveZero(entries, count, hash); break;
+      case 2: ((BlendToFn)RVA(0x325e480))(mgr, hash, time, weight); BlendTo(entries, count, hash, time, weight); break;
+      default: ((BlendOffFn)RVA(0x325e670))(mgr, hash, time); BlendOff(entries, count, hash, time); break;
+    }
+  }
+  if (!Same(entries, exeEntries, sizeof entries) && bad[1]++ < 5)
+    std::printf("setters %llu differ\n", (unsigned long long)i);
+  std::memcpy(entries, exeEntries, sizeof entries);
+
+  bool snap = r.chance(30);
+  mgr[0x5d] = snap ? (uint8_t)(1 + r.next() % 255) : 0;
+  const float dt = r.chance(80) ? 1.0f / 30.0f : r.uni(0.0f, 0.1f);
+  ((WeightsFn)RVA(0x325da60))(mgr, dt);
+  UpdateWeights(entries, count, snap, dt, out);
+  if ((!Same(entries, exeEntries, sizeof entries) || mgr[0x5d] != snap) && bad[2]++ < 5)
+    std::printf("weights %llu differ\n", (unsigned long long)i);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -308,10 +389,17 @@ int main(int argc, char** argv) {
   using SolveActorFn = MSABI void (*)(void*);
   const auto solveActor = (SolveActorFn)RVA(0x28eada0);
   patch_entry(0x2cf61a0, (void*)&o_resolvePose);
+  patch_entry(0x29bd860, (void*)&o_findComponent);
+  patch_entry(0x29bea20, (void*)&o_findComponent);
+  *(uint32_t*)RVA(0xc1e2284) = 0xbb15a07f;
+  *(uint32_t*)RVA(0xc1e2288) = 0x1cd17317;
+  *(uint32_t*)RVA(0xc1e228c) = 0xa8a6e397;
+  *(uint32_t*)RVA(0xc1e2560) = 0x2b230901;
 
-  uint64_t bad[6] = {}, converged = 0, limited = 0, oriented = 0, results[4] = {}, actorChains = 0;
+  uint64_t bad[9] = {}, converged = 0, limited = 0, oriented = 0, results[4] = {}, actorChains = 0;
   Rng r(1);
   for (uint64_t i = 0; i < N; ++i) {
+    ManagerCase(r, i, bad + 6);
     Case c;
     MakeCase(r, c);
     const int n = c.chain.jointCount;
@@ -425,12 +513,13 @@ int main(int argc, char** argv) {
   }
   std::printf("ik_solve_oracle: %llu cases (relax converged %llu, limits on %llu, orient %llu, chain results 1/2/3 "
               "%llu/%llu/%llu, %llu actors with %llu chains); mismatches cone %llu, relax %llu, setup %llu, writeback "
-              "%llu, chain %llu, actor %llu\n",
+              "%llu, chain %llu, actor %llu, output %llu, setters %llu, weights %llu\n",
               (unsigned long long)N, (unsigned long long)converged, (unsigned long long)limited,
               (unsigned long long)oriented, (unsigned long long)results[1], (unsigned long long)results[2],
               (unsigned long long)results[3], (unsigned long long)((N + 3) / 4), (unsigned long long)actorChains,
               (unsigned long long)bad[0], (unsigned long long)bad[1], (unsigned long long)bad[2],
-              (unsigned long long)bad[3], (unsigned long long)bad[4], (unsigned long long)bad[5]);
+              (unsigned long long)bad[3], (unsigned long long)bad[4], (unsigned long long)bad[5],
+              (unsigned long long)bad[6], (unsigned long long)bad[7], (unsigned long long)bad[8]);
   bool fail = false;
   for (uint64_t b : bad) fail = fail || b;
   return fail ? 1 : 0;
