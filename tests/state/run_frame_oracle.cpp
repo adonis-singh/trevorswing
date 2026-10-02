@@ -522,7 +522,7 @@ struct Env : RunLifeEnv {
     return float(c.clock);
   }
   bool GraphNearEnd() override { return log.add(eEnd1), c.end1; }
-  bool GraphEvent() override { return log.add(eEnd2), c.end2; }
+  bool LayerLooping() override { return log.add(eEnd2), c.end2; }
   bool GraphRunning() override {
     const auto* g = static_cast<const uint8_t*>(c.graph);
     return (g[0xa0] & 1) && !(g[0xa8] & 1);

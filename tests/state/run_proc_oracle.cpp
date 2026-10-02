@@ -421,7 +421,7 @@ struct Env : RunProcEnv {
   float SlopeRate() override { return c.slopeRate; }
   float LayerDuration() override { return c.dur; }
   float LayerTime() override { return c.time; }
-  bool GraphEvent() override { return c.event; }
+  bool LayerLooping() override { return c.event; }
   float LayerPhase() override { return c.phase; }
   float LayerRootSpeed() override { return c.rootSpeed; }
   float TimeInState() override { return c.tis; }

@@ -186,7 +186,7 @@ void SetPhase(RunDriver& d, uint8_t phase, RunPhaseEnv& env) {
 }
 
 bool RunStopEnded(RunDriver& d, RunPhaseEnv& env) {
-  const bool ending = env.GraphNearEnd() && !env.GraphEvent();
+  const bool ending = env.GraphNearEnd() && !env.LayerLooping();
   const float t = env.GraphTime();
   const bool event = d.phaseEventTime >= 0.0f && t > d.phaseEventTime;
   const bool timed = !(0.0f >= d.f214) && env.TimeInState() > d.f214;

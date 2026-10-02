@@ -252,7 +252,7 @@ void PinLayerVars(RunProcGraphEnv& env) {
 }
 
 // vf29 0x1301740: graph 0x2960a194 = the Action motion's yaw in the actor frame (degrees). Once the clip is
-// requested it decays there from the variable's value, or snaps on a graph event when more than 135 degrees off
+// requested it decays there from the variable's value, or snaps on a looping clip when more than 135 degrees off
 // (pinning the layer variables; returns true). Twist = 0.5.
 bool TurnVars(RunProc& p, RunProcGraphEnv& env) {
   const float cur = env.GraphVarF(0x2960a194);
@@ -277,7 +277,7 @@ bool TurnVars(RunProc& p, RunProcGraphEnv& env) {
   if (p.requested) {
     const sf cr = sf(cur) * sf(0.017453292f), tr = sf(target) * sf(0.017453292f);
     float v;
-    if (fabs_bits(sf(WrapPi(float(tr - cr)))) > sf(2.3561945f) && env.GraphEvent()) {
+    if (fabs_bits(sf(WrapPi(float(tr - cr)))) > sf(2.3561945f) && env.LayerLooping()) {
       PinLayerVars(env);
       snapped = true;
       v = float(tr);
@@ -375,7 +375,7 @@ void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, dou
   const float now = float(clock);
   const float dur = env.LayerDuration();
   const bool nearEnd = sd(double(dt)) + sd(0.015) >= widen(sf(dur) - sf(env.LayerTime()));
-  const bool event = env.GraphEvent();
+  const bool looping = env.LayerLooping();
   float startPhase = -1.0f;
   if ((!(env.TimeInState() >= 0.101f) || now > p.gaitSwitchAt) && gait != gaitWant) {
     if (p.requested || p.f17a) PinLayerVars(env);
@@ -385,12 +385,12 @@ void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, dou
     if (p.prevClip != 0 && clipIn == prevIn) startPhase = env.LayerPhase();
   }
   const RunLayerInst* layer = env.LayerInstance();
-  if (event && layer) {
+  if (looping && layer) {
     const uint32_t cls = layer->clip;
     if (cls != RunProcIdleAnim(p, env.AvoidFlags()) && cls != uint32_t(p.prevClip)) restart = true;
   }
 
-  if (!p.requested || (event && (p.variant == -1 || nearEnd))) {
+  if (!p.requested || (looping && (p.variant == -1 || nearEnd))) {
     if (p.forcedVariant != -1) p.variant = p.forcedVariant;
     else PickVariant(p, env);
   }

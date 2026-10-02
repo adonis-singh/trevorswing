@@ -194,7 +194,7 @@ struct RunPhaseEnv : virtual RunStateEnv {
   virtual float PhaseClock() = 0;                    // 0x3676910's clock, picked by +0x146
   virtual float GraphTime() = 0;                     // 0x28cc750([cache+0x50], 0)
   virtual bool GraphNearEnd() = 0;                   // 0x28cb900(graph, 0.05, 0)
-  virtual bool GraphEvent() = 0;                     // 0x28cb8c0(graph, 0)
+  virtual bool LayerLooping() = 0;                    // 0x28cb8c0(graph, 0): the layer's current instance +0x4 bit 2
   virtual bool GraphRunning() = 0;                   // graph +0xa0 bit 0 set and +0xa8 bit 0 clear
   virtual bool AvoidHoldsGait() = 0;                 // [cache+0x2c0] +0x174 bit 1
   virtual bool HasCombat() = 0;                      // 0x115c720([cache+0xd8])
@@ -639,7 +639,7 @@ struct RunProcGraphEnv {
   virtual float SlopeRate() = 0;                     // GetSharedHeroConfig 0x107df40([cache+0x80]) +0xd90
   virtual float LayerDuration() = 0;                 // 0x28cc330(graph, 0)
   virtual float LayerTime() = 0;                     // 0x28cc750(graph, 0)
-  virtual bool GraphEvent() = 0;                     // 0x28cb8c0(graph, 0)
+  virtual bool LayerLooping() = 0;                    // 0x28cb8c0(graph, 0): the layer's current instance +0x4 bit 2
   virtual float LayerPhase() = 0;                    // 0x28cc7a0(graph, 0)
   virtual float LayerRootSpeed() = 0;                // 0x28cc530(graph)
   virtual float TimeInState() = 0;                   // 0x3673d70(proc)

@@ -197,7 +197,7 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
   }
   float GraphTime() override { return xmm0(kid("gm_graphphase")); }
   bool GraphNearEnd() override { return call("rn_nearend"); }
-  bool GraphEvent() override { return call("rn_gevent"); }
+  bool LayerLooping() override { return call("rn_gevent"); }
   bool GraphRunning() override {
     return (mem<uint8_t>(gflags, 0, "gflags") & 1) && !(mem<uint8_t>(gflags, 8, "gflags") & 1);
   }
@@ -638,7 +638,7 @@ struct ProcReplay final : Seq, RunProcEnv {
   }
   float LayerDuration() override { return xmm0(kid("rn_layerdur")); }
   float LayerTime() override { return xmm0(kid("gm_graphphase")); }
-  bool GraphEvent() override { return call("rn_gevent"); }
+  bool LayerLooping() override { return call("rn_gevent"); }
   float LayerPhase() override { return xmm0(kid("rn_layerphase")); }
   float LayerRootSpeed() override { return xmm0(kid("rn_rootspeed")); }
   float TimeInState() override { return xmm0(kid("gm_timestate")); }
