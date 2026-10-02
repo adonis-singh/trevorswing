@@ -99,6 +99,17 @@ void JumpLandEvent(JumpLandDriver& d, uint32_t type, uint32_t e144, uint8_t e138
   d.events = e138 == 0;
 }
 
+bool JumpLandJump(const JumpLandDriver& d, JumpLandJumpEnv& env) {
+  env.TmSetA58(d.events);
+  if (!d.events || env.Indoors()) return env.RunJump();
+  if (!d.eventJump) return false;
+  SwingJumpData j;
+  j.anim = d.eventAnim;
+  if (!env.Tm2a8(0x33, 0x8002 + (d.f373 != 0), j)) return false;
+  env.TrackerJumped();
+  return true;
+}
+
 bool JumpLandIdle(const JumpLandDriver& d, bool a, uint32_t anim, JumpLandCheckEnv& env) {
   return env.Tm68(a, (d.run.f34f >> 3) & 1, anim);
 }

@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "msm2/math.h"
+#include "msm2/state.h"
 #include "msm2/state_landing.h"
 #include "msm2/state_run.h"
 
@@ -144,6 +145,18 @@ void JumpLandDriverOnEnter(JumpLandDriver& d, const JumpLandData& data, JumpLand
 // 0x12e6e70: an event of `type` with its +0x144 and +0x138.
 void JumpLandEvent(JumpLandDriver& d, uint32_t type, uint32_t e144, uint8_t e138);
 bool JumpLandCheckTransitions(JumpLandDriver& d, JumpLandCheckEnv& env);  // vf12 0x12e61d0
+
+struct JumpLandJumpEnv {
+  virtual void TmSetA58(uint8_t events) = 0;  // 0x113a4d0: TM +0xa58 = events
+  virtual bool Indoors() = 0;                 // 0x11389b0(tm)
+  // TM +0x2a8 TransitionGroundJump 0x110f620(type, flags, no direction, &data, 0.2)
+  virtual bool Tm2a8(uint8_t type, uint32_t flags, const SwingJumpData& data) = 0;
+  virtual void TrackerJumped() = 0;           // 0xf32200([cache+0x250])
+  virtual bool RunJump() = 0;                 // HeroStateRunLocal vf45 0x1305920
+};
+
+// vf45 0x12e6910: while the clip's events are read, the jump is the 0x2d62526c event's anim (type 0x33).
+bool JumpLandJump(const JumpLandDriver& d, JumpLandJumpEnv& env);
 bool JumpLandIdle(const JumpLandDriver& d, bool a, uint32_t anim, JumpLandCheckEnv& env);  // vf52 0x12e69f0
 
 }  // namespace msm2::state

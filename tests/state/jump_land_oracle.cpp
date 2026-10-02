@@ -47,7 +47,7 @@ float near(Rng& r, float t, float w) { return r.chance(10) ? t : r.chance(5) ? e
 enum Call : uint32_t {
   kProcAnim, kClipLookup, kRange, kClipRelease, kGraphTime, kGraphEvent, kReady, kTis, kVel, kVf37, kJump, kTm,
   kRunEnter, kRunReset, kRunExit, kRunAnim, kRunVf25, kFlag, kSetFlag, kClearFlag, kCombat, kLimits, kGraphVar,
-  kGraphHas, kCamBlend, kSubscribe, kCount
+  kGraphHas, kCamBlend, kSubscribe, kSetA58, kIndoors, kTm2a8, kTrkJumped, kRunJump, kCount
 };
 
 // The TM slots the check calls, in its order; the case's taker answers true.
@@ -75,6 +75,7 @@ struct Ctx {
   // Processor and enter answers.
   uint8_t runByte, flag, combat, graphHas, runVf25;
   uint32_t runAnim, evType;
+  bool indoors, tm2a8, runJump;
   float limFall, limSpeed;
   uint8_t* portObj;  // the port's copy, which its Run base stubs write
   const void* flagsVt[0x10] = {};
@@ -82,7 +83,7 @@ struct Ctx {
   alignas(16) uint8_t lp[0x1a0] = {}, pcache[0x2e0] = {}, flags[0x10] = {}, comp2a8[0x60] = {}, d8b[0x10] = {},
                       owner[0x10] = {}, o2d8[0x250] = {}, pgraph[0x10] = {}, data[0x5c] = {}, cam[0x790] = {},
                       ev[0x150] = {};
-  alignas(16) uint8_t drv[0x378] = {}, proc[0x10] = {}, actor[0x100] = {}, tm[0x10] = {}, cache[0x140] = {},
+  alignas(16) uint8_t drv[0x378] = {}, proc[0x10] = {}, actor[0x100] = {}, tm[0x10] = {}, cache[0x260] = {}, trk[0x10] = {},
                       graph[0x100] = {}, mover[0x10] = {}, lock128[0x70] = {}, d8[0x10] = {}, clipInst[0x410] = {},
                       curInst[0x10] = {};
 } c;
@@ -278,6 +279,20 @@ MSABI void s_subscribe(uint8_t* d, const uint8_t* desc) {
   val(1, get<uint64_t>(desc + 0x18)), val(1, get<uint64_t>(desc + 0x20)), val(1, get<uint32_t>(desc + 0x28));
 }
 MSABI uint32_t s_evType(void*) { return c.evType; }
+MSABI void s_setA58(void* t, uint8_t b) { need(t == c.tm), call(1, kSetA58), val(1, b); }
+MSABI bool s_indoors(void* t) { return need(t == c.tm), call(1, kIndoors), c.indoors; }
+void logJumpData(int who, const SwingJumpData& j) {
+  SwingJumpData m = j;
+  m.pad3f = 0;
+  put_bytes(who, &m, sizeof m);
+}
+MSABI bool s_tm2a8(void* t, uint8_t type, uint32_t flags, const void* dir, const SwingJumpData* d, float w) {
+  need(t == c.tm);
+  call(1, kTm2a8), val(1, type), val(1, flags), val(1, dir != nullptr), logJumpData(1, *d), val(1, w);
+  return c.tm2a8;
+}
+MSABI void s_trkJumped(void* trk) { need(trk == c.trk), call(1, kTrkJumped); }
+MSABI bool s_runJump(void* d) { return need(d == c.drv), call(1, kRunJump), c.runJump; }
 
 // ---- the port's env: the same calls and answers ----
 struct Port final : JumpLandCheckEnv {
@@ -387,6 +402,17 @@ struct PortEnter final : JumpLandEnterEnv {
   }
 };
 
+struct PortJump final : JumpLandJumpEnv {
+  void TmSetA58(uint8_t b) override { call(0, kSetA58), val(0, b); }
+  bool Indoors() override { return call(0, kIndoors), c.indoors; }
+  bool Tm2a8(uint8_t type, uint32_t flags, const SwingJumpData& d) override {
+    call(0, kTm2a8), val(0, type), val(0, flags), val(0, false), logJumpData(0, d), val(0, 0.2f);
+    return c.tm2a8;
+  }
+  void TrackerJumped() override { call(0, kTrkJumped); }
+  bool RunJump() override { return call(0, kRunJump), c.runJump; }
+};
+
 void randomizeProc(Rng& r) {
   for (auto& b : c.lp) b = uint8_t(r.next());
   put64(c.lp + 0xf0, c.pcache);
@@ -428,6 +454,12 @@ void randomizeEnter(Rng& r) {
   put(c.ev + 0x144, uint32_t(r.next()));
   c.ev[0x138] = r.chance(50) ? 0 : uint8_t(r.next());
   c.drv[0x371] = r.chance(70) ? uint8_t(1 + r.next() % 255) : 0;
+  // Jump.
+  put64(c.drv + 0x110, c.tm);
+  put64(c.cache + 0x250, c.trk);
+  c.drv[0x370] = r.chance(50) ? 0 : uint8_t(r.next());
+  c.drv[0x373] = r.chance(50) ? 0 : uint8_t(r.next());
+  c.indoors = r.chance(30), c.tm2a8 = r.chance(50), c.runJump = r.chance(50);
 }
 
 void randomize(Rng& r) {
@@ -494,6 +526,8 @@ int main(int argc, char** argv) {
       {0x144c000, (const void*)&s_limits},     {0x28ce990, (const void*)&s_graphVar},
       {0x28cd810, (const void*)&s_graphHas},   {0x13027c0, (const void*)&s_runEnterD},
       {0xf7dec0, (const void*)&s_camBlend},    {0x29b9ef0, (const void*)&s_subscribe},
+      {0x113a4d0, (const void*)&s_setA58},     {0x11389b0, (const void*)&s_indoors},
+      {0xf32200, (const void*)&s_trkJumped},   {0x1305920, (const void*)&s_runJump},
   };
   for (auto [rva, fn] : patches) o.exe.patch_jump(rva, fn);
   c.drvVt[0x128 / 8] = (const void*)&s_vf37;
@@ -516,6 +550,7 @@ int main(int argc, char** argv) {
       {0x68, (const void*)&s_tm68},   {0x70, (const void*)&s_tm70},
   };
   for (auto [off, fn] : tms) c.tmVt[off / 8] = fn;
+  c.tmVt[0x2a8 / 8] = (const void*)&s_tm2a8;
 
   auto o_check = o.fn<MSABI bool (*)(void*)>(0x12e61d0);
   static Port port;
@@ -542,6 +577,8 @@ int main(int argc, char** argv) {
   auto o_pvf25 = o.fn<MSABI bool (*)(void*, float*)>(0x12e5ec0);
   auto o_denter = o.fn<MSABI void (*)(void*, void*)>(0x12e6080);
   auto o_event = o.fn<MSABI void (*)(void*, void*)>(0x12e6e70);
+  auto o_jump = o.fn<MSABI bool (*)(void*)>(0x12e6910);
+  static PortJump pj;
   static PortProc pp;
   static PortEnter pe;
   int n_soft = 0, n_anim = 0, n_cam = 0;
@@ -608,9 +645,16 @@ int main(int argc, char** argv) {
     std::memcpy(c.drv, d0, sizeof d0);
     JumpLandEvent(*reinterpret_cast<JumpLandDriver*>(c.drv), c.evType, get<uint32_t>(c.ev + 0x144), c.ev[0x138]);
     k.eq_bytes({c.drv, sizeof c.drv}, {dW, sizeof dW}, "0x12e6e70 driver", i);
+
+    std::memcpy(c.drv, d0, sizeof d0);
+    for (auto& l : c.log) l.clear();
+    const bool wantJ = o_jump(c.drv);
+    const bool gotJ = JumpLandJump(*reinterpret_cast<const JumpLandDriver*>(c.drv), pj);
+    k.eq_u32(gotJ, wantJ, "0x12e6910 result", i);
+    k.eq_bytes(c.log[0], c.log[1], "0x12e6910 calls", i);
   }
-  std::fprintf(stderr, "processor: %d soft landings, %d anims chosen; driver: %d camera land blends\n", n_soft, n_anim,
-               n_cam);
+  std::fprintf(stderr, "processor: %d soft landings, %d anims chosen; driver: %d camera land blends, %d event jumps\n",
+               n_soft, n_anim, n_cam, c.cnt[kTrkJumped]);
   std::fprintf(stderr, "%d cases, %d true; original's calls: %d clip lookups, %d ranges, %d mover velocities, %d jumps\n",
                n, n_true, c.cnt[kClipLookup], c.cnt[kRange], c.cnt[kVel], c.cnt[kJump]);
   std::fprintf(stderr, "TM slots taken:");
