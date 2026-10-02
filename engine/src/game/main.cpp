@@ -1,9 +1,13 @@
 // tse_game: the standalone engine's game loop, headless and scripted for now.
 //   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --tuning <.tst>
 //            --anim-graph <data/anim/graph> [--frames-every N] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
+//            [--enter-jump ROW HEX] [--camera RX RZ]
 // --gta is the player's GTA V Enhanced directory: its exe's data sections are mapped at boot (tse::mapGtaImage) for
 // the translated GTA systems, whose timers there (tse::timer) advance once per frame.
-// Replays a harness pad script (harness/pads/*.pad: frames buttons lt rt lx ly rx ry) at 60 Hz. The player ped starts
+// Replays a harness pad script (harness/pads/*.pad: frames buttons lt rt lx ly rx ry [dt]) at 60 Hz; the traversal
+// steps with the row's MSM2 dt when the script has one. --enter-jump is the plugin's swing_enter_jump: HeroStateJump
+// with this 0xb0-byte request (FallData, MSM2 space) on row ROW, and no ground jump of the ped's own before it.
+// --camera points the follow camera stand-in along GTA's camera rotation (order 2) until the traversal's camera takes over. The player ped starts
 // at the GTA position (ped origin). As the GTA plugin's host does (gta/plugin/src/msm2host/host.cpp), on the ground
 // the ported traversal's ground jump check runs every frame and its jump hands the ped over (msm2host::makePorted,
 // tuning from gta/plugin/tools/tuning.py); in the air a fresh RT press does; grounded or cancelled hands it back. Writes <out_dir>/frames.csv and, every N
@@ -52,10 +56,17 @@ Vec3 g(mh::Vec3 v) {
     return {r.x, r.y, r.z};
 }
 
-// GTA's follow camera stand-in: 4 m behind and 1 m above the ped origin, looking along its heading, 50 degrees.
-mh::Mat4 followCamera(const StandInPed& p) {
-    mh::GVec f = mh::forwardOfHeading(p.heading);
-    mh::Vec3 fz = mh::toMsm2(f), eye = mh::toMsm2({p.pos.x - f.x * 4, p.pos.y - f.y * 4, p.pos.z + 1});
+// GTA's follow camera stand-in: 4 m behind and 1 m above the ped origin, 50 degrees, looking along its heading or
+// along a fixed GTA camera rotation (pitch, yaw degrees; --camera).
+struct CameraAim {
+    bool fixed = false;
+    float pitch = 0, yaw = 0;
+};
+mh::Mat4 followCamera(const StandInPed& p, const CameraAim& aim) {
+    const float yaw = aim.fixed ? aim.yaw : p.heading, pitch = aim.fixed ? aim.pitch * mh::kDeg : 0.0f;
+    mh::GVec h = mh::forwardOfHeading(yaw);
+    mh::GVec f{h.x * std::cos(pitch), h.y * std::cos(pitch), std::sin(pitch)};
+    mh::Vec3 fz = mh::toMsm2(f), eye = mh::toMsm2({p.pos.x - h.x * 4, p.pos.y - h.y * 4, p.pos.z + 1});
     mh::Vec3 x = mh::normalized(mh::cross({0, 1, 0}, fz)), u = mh::cross(fz, x);
     mh::Mat4 c{};
     c.r[0] = {x.x, x.y, x.z, 0}, c.r[1] = {u.x, u.y, u.z, 0}, c.r[2] = {fz.x, fz.y, fz.z, 0}, c.r[3] = {eye.x, eye.y, eye.z, 1};
@@ -95,9 +106,11 @@ int main(int argc, char** argv) {
     simd::setcsr(kGtaMxcsr);
     if (argc < 16)
         fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <dir> --tuning <.tst> "
-              "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>]");
+              "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX] [--camera RX RZ]");
     std::string outDir = argv[5], gtaDir, tuning, animGraph, audioDir;
-    int every = 0;
+    int every = 0, jumpRow = -1;
+    uint8_t jumpReq[0xb0];
+    CameraAim aim;
     Conditions cond;
     cond.hour = 13, cond.minute = 0, cond.weather = "EXTRASUNNY";
     for (int i = 10; i + 1 < argc; i += 2) {
@@ -108,7 +121,18 @@ int main(int argc, char** argv) {
         else if (k == "--frames-every") every = std::stoi(v);
         else if (k == "--audio") audioDir = v;
         else if (k == "--cond") cond.hour = std::stoi(v.substr(0, 2)), cond.minute = std::stoi(v.substr(2, 2)), cond.weather = v.substr(5);
-        else fatal("unknown option " + k);
+        else if (k == "--enter-jump") {
+            if (i + 2 >= argc) fatal("--enter-jump ROW HEX");
+            const std::string h = argv[i + 2];
+            if (h.size() != 2 * sizeof jumpReq) fatal("--enter-jump: want 0xb0 bytes of hex");
+            for (size_t b = 0; b < sizeof jumpReq; b++) jumpReq[b] = uint8_t(std::stoul(h.substr(2 * b, 2), nullptr, 16));
+            jumpRow = std::stoi(v);
+            i++;
+        } else if (k == "--camera") {
+            if (i + 2 >= argc) fatal("--camera RX RZ");
+            aim = {true, std::stof(v), std::stof(argv[i + 2])};
+            i++;
+        } else fatal("unknown option " + k);
     }
     if (gtaDir.empty()) fatal("--gta is required");
     if (tuning.empty()) fatal("--tuning is required");
@@ -156,6 +180,7 @@ int main(int argc, char** argv) {
     if (!csv) fatal("cannot write " + outDir);
     std::fprintf(csv, "frame,host,state,x,y,z,vx,vy,vz,heading,grounded,line,ax,ay,az,cx,cy,cz,fx,fy,fz,fov,rt,lx,ly,buttons\n");
 
+    if (jumpRow >= static_cast<int>(pads.size())) fatal("--enter-jump: row past the script");
     StandInPed ped;
     ped.pos = {std::stof(argv[6]), std::stof(argv[7]), std::stof(argv[8])};
     ped.heading = std::stof(argv[9]);
@@ -170,48 +195,54 @@ int main(int argc, char** argv) {
     auto trav = mh::makePorted(tuning.c_str(), swingAnim);
     bool active = false, groundPrev = false;
     float rtPrev = 1, airTime = 0;
-    const float dt = 1.0f / 60.0f;
+    const float frameTime = 1.0f / 60.0f;
     mh::Output o{};
+    mh::Observed state{};
     for (size_t f = 0; f < pads.size(); f++) {
         const mh::Pad& pad = pads[f].pad;
+        // The traversal steps with the row's MSM2 dt, as the plugin's padScriptDt
+        const float dt = pads[f].dt > 0 ? pads[f].dt : frameTime;
         frameCounter.frame = f + 1;
         timer::timerUpdate(frameCounter);
-        mh::Mat4 cam = followCamera(ped);
+        mh::Mat4 cam = followCamera(ped, aim);
         float fov = 50.0f;
         if (!active) {
-            ped.step(world, dt, true);
-            airTime = ped.grounded ? 0 : airTime + dt;
+            ped.step(world, frameTime, true);
+            airTime = ped.grounded ? 0 : airTime + frameTime;
             bool press = pad.rt > 0.12f && rtPrev <= 0.12f;
             rtPrev = pad.rt;
             mh::Seed s{m(ped.pos), m(ped.vel), mh::toMsm2(mh::forwardOfHeading(ped.heading)), cam, fov, airTime};
             mh::GameMxcsr game;
-            bool enter = ped.grounded ? trav->ground(!groundPrev, dt, pad, s, world) : press;
+            // An armed jump (the plugin's swing_enter_jump) enters on its row; until then no ground jump of its own.
+            bool enter;
+            if (static_cast<int>(f) == jumpRow) s.jump = jumpReq, enter = true;
+            else enter = ped.grounded ? jumpRow < 0 && trav->ground(!groundPrev, dt, pad, s, world) : press;
             groundPrev = ped.grounded && !enter;
             if (enter) {
                 trav->enter(s, world);
+                state = {s.pos, s.vel};
                 active = true;
+                jumpRow = -1;
             }
         }
         if (active) {
-            mh::Observed obs{m(ped.pos), m(ped.vel)};
             {
                 mh::GameMxcsr game;
-                o = trav->step(dt, pad, obs, world);
+                o = trav->step(dt, pad, state, world);
             }
             anim.update(o.anim, swingAnim);
-            ped.vel = g((o.pos - obs.pos) * (1.0f / dt));
-            ped.step(world, dt, false);
+            state = {o.pos, o.vel};
+            ped.pos = g(o.pos), ped.vel = g(o.vel);
             ped.heading = mh::headingOf(mh::toGta(o.forward));
             cam = o.camera, fov = o.cameraFov;
             if (o.grounded || o.cancelled) {
                 if (o.grounded) anim.land();
                 else anim.stop();
-                ped.vel = g(o.vel);
                 active = false;
                 rtPrev = 1;
             }
         }
-        clipSink.player.update(dt);
+        clipSink.player.update(frameTime);
         Vec3 ce = g(mh::row(cam, 3)), cf = g(mh::row(cam, 2));
         player.set(&ped.pos.x, &ped.vel.x);
         ambient.step(ce.z, ped.pos.z);

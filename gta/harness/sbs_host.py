@@ -35,7 +35,8 @@ pairs. Several configs can run in one session (session.py `::`); each waits unti
 
 engine: tse_game (through tools/heavy.sh, with the plugin's volumes, tuning and anim graph) plays the script's rows up
 to the window end from Trevor's logged position and heading at script frame 0, at the config's clock and weather, and
-renders every frame (engine_<cfg>/frames.csv row = script frame, frames/NNNNN.png).
+renders every frame (engine_<cfg>/frames.csv row = script frame, frames/NNNNN.png). It takes the GTA run's takeoff
+seed (--enter-jump) and GTA's camera rotation on the frame before the hand-over (--camera).
 
 render: the MSM2 reference, hero and window come from the current config, so a GTA run renders against any MSM2
 recording of the same pad. MSM2 frames come from its video_map.csv (video frame -> script frame). GTA frames: the plugin
@@ -457,17 +458,20 @@ def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
     meta = json.loads((gdir / f"sbs_{name}.json").read_text())
     cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
     s_to = cfg["window"][1] if s_to is None else s_to
-    r0 = next(r for r in csv.DictReader(open(gdir / f"sbs_{name}.csv")) if int(r["frame"]) == meta["padscript_start"]["frame"])
+    rows = {int(r["frame"]) - meta["padscript_start"]["frame"]: r for r in csv.DictReader(open(gdir / f"sbs_{name}.csv"))}
+    r0, rh = rows[0], rows[meta["handover_row"] - 1]
     out = gdir / f"engine_{name}"
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir()
     pad = out / "script.pad"
     write_pad(pad_rows(ROOT / meta["pad"])[:s_to], msm2_dts(cfg), pad)
     cond = f"{cfg['clock'][0]:02d}{cfg['clock'][1]:02d}_{cfg['weather']}"
+    seed = ["--enter-jump", *map(str, takeoff_seed(cfg))] if cfg.get("seed_takeoff") else []
     subprocess.run([HEAVY, str(tse_game.resolve()), "data/engine/cache", "data/engine/ipl_active.txt",
                     "data/gta/volumes/gta_swing_volumes_v1.tsvol", str(pad), str(out), r0["x"], r0["y"], r0["z"], r0["heading"],
                     "--gta", str(Path.home() / "Games/GTAV"), "--tuning", "data/gta/tuning/high_swings.tst",
-                    "--anim-graph", "data/anim/graph", "--frames-every", "1", "--cond", cond], check=True, cwd=ROOT)
+                    "--anim-graph", "data/anim/graph", "--frames-every", "1", "--cond", cond, *seed,
+                    "--camera", rh["cam_rx"], rh["cam_rz"]], check=True, cwd=ROOT)
 
 
 def engine_side(edir: Path) -> tuple[dict, dict]:
