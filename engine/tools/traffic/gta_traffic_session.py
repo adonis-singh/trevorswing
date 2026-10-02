@@ -44,12 +44,12 @@ def main(name, seconds):
         held = REPO / f"data/recordings/gta/{name}/held"
         held.mkdir()
         for _ in range(HELD):
+            ctl.send("wait_frames", "300", timeout=120)
             for hook in ("veh_population", "ped_population"):
                 r = ctl.send("hold", hook, str(held / f"{hook}.bin"), timeout=600)
                 print("hold", hook, r, flush=True)
                 (held / f"{hook}.bin").rename(held / f"{hook}.{r.split()[1]}.bin")
                 ctl.send("release")
-                ctl.send("wait_frames", "300", timeout=120)
         print("rec_stop", ctl.send("rec_stop", timeout=300), flush=True)
         print("stats", ctl.send("stats"), flush=True)
     finally:

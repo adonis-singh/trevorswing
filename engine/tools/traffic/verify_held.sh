@@ -14,7 +14,10 @@ mkdir -p "$S"
 for hook in veh_population ped_population; do
   "$B/tse_traffic_replay" "$R" data/gta-re/GTA5_Enhanced.dump.exe $hook --held --twice --lifted \
     --touched "$S/$hook.touched" > "$S/$hook.txt" 2>&1
+  rc=$?
   grep -E "^$hook (original|translation) vs" "$S/$hook.txt"
+  # 1 is a failed check; anything else stopped the replay
+  if [ $rc -gt 1 ]; then tail -1 "$S/$hook.txt"; exit $rc; fi
   i=0
   for seq in $(ls "$R/held" | sed -n "s/^$hook\.\([0-9]*\)\.bin$/\1/p" | sort -n); do
     awk -v i=$i '$1 == i' "$S/$hook.touched" > "$S/$hook.$seq.touched"
