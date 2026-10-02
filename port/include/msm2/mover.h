@@ -111,16 +111,19 @@ struct MoverStandard {
   // +0x154: 4 fixed ground, 0x8000 no ray, 0x10000 long probe, 0x20000 side rays, 0x80000 snap on steep hits,
   // 0x200000 offset added to the hit, 0x8000000 proc material, 0x10000000 path lookup, 0x20000000 snap delta.
   uint32_t flags;
+  // The body processor's contact (0x3523060): hit value, entity, position, normal, the summed slide push, flags,
+  // the s16 at hit +0x38, material.
   uint32_t contactValue;    // +0x158
   uint32_t contactEntity;   // +0x15c
   Vec3 contact160;          // +0x160
   Vec3 contact16c;          // +0x16c
   Vec3 contact178;          // +0x178
-  uint8_t pad184[8];
+  uint32_t contactFlags;    // +0x184
+  int32_t contact188;       // +0x188
   uint32_t contactMaterial;  // +0x18c
-  Vec3 boxMin;          // +0x190
-  Vec3 boxMax;          // +0x19c
-  uint8_t f1a8;
+  Vec3 bodyLow;         // +0x190 the body capsule's ends at the target (0x3526510)
+  Vec3 bodyHigh;        // +0x19c
+  uint8_t f1a8;         // +0x1a8 the body touched something (vf11)
   uint8_t pad1a9[3];
   GroundRecord ground;  // +0x1ac
   SurfaceRecord recordB;  // +0x250
@@ -354,7 +357,9 @@ static_assert(offsetof(BodyProc, move) == 0x60 && offsetof(BodyProc, steps) == 0
 
 // The body processor's +0xb8 component: the capsule of the last frame, written by vf13.
 struct BodyHistory {
-  uint8_t pad0[0x60];
+  uint8_t pad0[0x48];
+  Vec3 last;            // +0x48 the start after the last slide step (vf11)
+  Vec3 prev;            // +0x54 the one before
   Vec3 up;              // +0x60
   Vec3 offset;          // +0x6c
   Vec3 high;            // +0x78 0x3526400 end, relative to the position
@@ -364,7 +369,8 @@ struct BodyHistory {
   uint8_t pad95[3];
   uint8_t frozen;       // +0x98 no capsule morph
 };
-static_assert(offsetof(BodyHistory, up) == 0x60 && offsetof(BodyHistory, frozen) == 0x98);
+static_assert(offsetof(BodyHistory, last) == 0x48 && offsetof(BodyHistory, up) == 0x60 &&
+              offsetof(BodyHistory, frozen) == 0x98);
 
 struct BodyWorld {
   virtual Mat4 ActorXform() = 0;         // 0x3967b0(proc +0x10)
@@ -378,8 +384,21 @@ struct BodyWorld {
   // Sphere overlap 0x2c006c0 and capsule cast 0x2c00830(a, b, radius, move) on [0x9f57530]; 0 without a hit.
   virtual uint64_t Overlap(const Vec3& p, float radius) = 0;
   virtual uint64_t CapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) = 0;
-  virtual Vec3 HitPos(uint64_t r) = 0;         // 0x2bf1a40(r, 0): the closest point of the first hit
-  virtual float HitFraction(uint64_t r) = 0;   // 0x2bf1a80(r, 0)
+  // Hits of a result (0x2bf18b0 count; by index 0x2bf1a80 fraction, 0x2bf1a40 position, 0x2bf1960 normal, 0x2bf1880
+  // flags, 0x2bf1a00 value, 0x2bf18c0 the s16 at +0x38, 0x2bf1920 material, 0x2bf1720 entity id, 0 without one).
+  virtual int HitCount(uint64_t r) = 0;
+  virtual float HitFraction(uint64_t r, int i) = 0;
+  virtual Vec3 HitPos(uint64_t r, int i) = 0;
+  virtual Vec3 HitNormal(uint64_t r, int i) = 0;
+  virtual uint32_t HitFlags(uint64_t r, int i) = 0;
+  virtual uint32_t HitValue(uint64_t r, int i) = 0;
+  virtual int32_t Hit38(uint64_t r, int i) = 0;
+  virtual int32_t HitMaterial(uint64_t r, int i) = 0;
+  virtual uint32_t HitEntity(uint64_t r, int i) = 0;
+  virtual void MoveClosestFirst(uint64_t r) = 0;  // proc vf12 0x3522ba0 -> 0x2bf1b90: lowest fraction to index 0
+  // 0x3523060 with a hit entity: the entity's 0xc225640 component velocity at the point (component flag 0x80) and its
+  // 0xbae9a10 component pushed (0x2a0aad0) by the mover's velocity (mover vf16).
+  virtual void PushEntity(uint64_t r, int i) = 0;
   // [actor]: forward row +0x20 and scale +0x78; false without the object.
   virtual bool ActorForward(Vec3* row, float* scale) = 0;
   virtual bool Paused() = 0;                   // .data 0xc10e6f0
@@ -392,8 +411,13 @@ struct BodyWorld {
   virtual bool Ready(uint32_t handle) = 0;     // 0x2beead0(&handle)
   virtual bool Valid(uint32_t handle) = 0;     // 0x2beeac0(&handle)
   virtual uint64_t Result(uint32_t& handle) = 0;  // Coll_GetResult 0x2beea10; handle = 0xffff
-  virtual int HitCount(uint64_t r) = 0;        // 0x2bf18b0
-  virtual Vec3 HitNormal(uint64_t r, int i) = 0;  // 0x2bf1610(ref, r, i), 0x2bf1980(ref)
+  // 0x2bff6f0([0x9f57530], &handle): the async cast's result, 0 without hits; handle = 0xffff.
+  virtual uint64_t AsyncResult(uint32_t& handle) = 0;
+  // The mover's +0x770 CVCResolver (0x29bd7b0) and its vf10 0x351e160(start, target, info): true when another
+  // character pushes the capsule (0x351f140). info: the capsule, the published surface normal (+0x2f8), the capsule
+  // offset (zero with +0x77c 0x10000, else rotated by the actor unless +0x89), +0x154 & 0xe0 == 0.
+  virtual bool Resolver() = 0;
+  virtual bool Resolve(const Vec3& start, const Vec3& target, const Vec3& normal, const Vec3& offset, bool free) = 0;
 };
 
 // MoveProcessorBodyStandard vf10 0x35235b0 up to its vf16 call: start = position, target = queued position, the
@@ -414,6 +438,18 @@ void BodyMorph(BodyProc& b, BodyWorld& w);
 // last frame when both low ends are within 0.15 radius of it, else a capsule cast (sync into +0x58, async into
 // +0x50), or a sphere sweep of the low end with +0x154 bit 9.
 void BodyIssue(BodyProc& b, bool async, BodyWorld& w);
+// vf11 0x3523740(proc, dt): one slide step on the cast (the async result when ready, else +0x58). Without a hit (or
+// with +0x154 & 3, or bit 22 and a hit facing against up) the move is done. Otherwise the capsule advances to the
+// contact less a skin (0.003, 0.002 with +0x154 & 0xe0), or, already touching, is pushed out by the skin; the rest
+// of the move slides along the hit normal (a move over 0.05 at more than 0.4 to up, or bit 4) or its horizontal
+// part (over 0.05); a slide back against the move stops; +0x7c * dt pushes away from the hit across up. The contact
+// goes to mover +0x158 (0x3523060). After `rounds` steps, when stopped, or when the CVCResolver has a push, the
+// move ends at the new start; else the next cast is issued (vf16, sync) and it returns true. The capsule ends at the
+// target go to mover +0x190 (0x3526510).
+bool BodySlide(BodyProc& b, float dt, BodyWorld& w);
+// vf13 0x3524970(proc, dt): with a move pending, slide steps while vf11 says so (counted in +0x90); the target and
+// the contact point move by the ground offset unless +0x154 bit 8 (0x3522fa0); the capsule is saved in the history.
+void BodyCollect(BodyProc& b, float dt, BodyWorld& w);
 
 // vf10 0x3529830(proc, async).
 void GroundIssue(GroundProc& p, bool async, MoverWorld& w);

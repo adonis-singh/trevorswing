@@ -145,9 +145,10 @@ struct Rng {
 };
 
 enum { kReqInit, kReqOwner, kReqActor, kReqFilter2, kReqDone, kReqEnd, kOverlap, kCast, kIsA, kRay, kSweep, kICast,
-       kISweep, kReady, kValid, kResult };
-const char* kNames[] = {"ReqInit", "ReqOwner", "ReqActor", "ReqFilter2", "ReqDone", "ReqEnd", "Overlap", "Cast",
-                        "IsA", "Ray", "Sweep", "ICast", "ISweep", "Ready", "Valid", "Result"};
+       kISweep, kReady, kValid, kResult, kAsync, kSort, kResolver, kResolve };
+const char* kNames[] = {"ReqInit", "ReqOwner", "ReqActor", "ReqFilter2", "ReqDone", "ReqEnd", "Overlap",
+                        "Cast",    "IsA",      "Ray",      "Sweep",      "ICast",   "ISweep", "Ready",
+                        "Valid",   "Result",   "Async",    "Sort",       "Resolver", "Resolve"};
 
 struct Call {
   int kind;
@@ -175,6 +176,34 @@ struct Log {
 };
 uint32_t fb(float f) { return __builtin_bit_cast(uint32_t, f); }
 
+// The exe's collision hit (0x2bf1a80 fraction, 0x2bf1880 flags, 0x2bf1a00 value, 0x2bf1960 normal, 0x2bf1a40
+// position, 0x2bf18c0 / 0x2bf1920 the s16s, 0x2bf1720 entity from byte 3 of the value).
+struct Hit {
+  float fraction;   // +0x00
+  uint32_t flags;   // +0x04
+  uint32_t value;   // +0x08
+  Vec3 normal;      // +0x0c
+  Vec3 pos;         // +0x18
+  uint8_t pad24[0x14];
+  int16_t s38;      // +0x38
+  int16_t material;  // +0x3a
+  uint8_t pad3c[4];
+};
+static_assert(sizeof(Hit) == 0x40);
+struct HitList {
+  bool null;
+  int count;
+  Hit hits[3];
+};
+// The exe's query result: the hits at +0, their count at +0xa (0x2bf18b0); the script's result number after it.
+struct FakeResult {
+  Hit* hits;
+  uint16_t pad8;
+  uint16_t count;
+  uint32_t index;
+  Hit store[3];
+};
+
 // The case's answers, used in call order by both sides.
 struct Script {
   Mat4 xform;
@@ -182,40 +211,55 @@ struct Script {
   std::vector<int> overlapHit;       // 0 miss, else hit
   std::vector<Vec3> overlapOffset;   // closest point = query + offset (or the raw value)
   std::vector<bool> overlapRaw;
-  std::vector<int> castHit;
-  std::vector<float> castFraction;
-  bool rayHit;
-  int rayCount;
-  Vec3 rayNormal;
-  bool sweepHit, ready, valid, paused, forward;
+  std::vector<HitList> casts, rays, sweeps, reused, async;
+  std::vector<bool> ready, valid, resolve;
+  bool paused, forward, resolver;
   Vec3 row;
-  float scale;
+  float scale, dt;
   uint32_t handle;
 };
 Script g_s;
 
-// One side's cursor into the script.
+// One side's cursor into the script and its results.
 struct Cursor {
-  size_t overlap = 0, cast = 0;
-  Vec3 points[64];
-  float fractions[64];
-  int npoints = 0, nfractions = 0;
-  // Ray, sweep and taken-over results: 1000 + kind.
-  static constexpr uint64_t kRayResult = 1001, kSweepResult = 1002, kReusedResult = 1003;
-  uint64_t overlapAt(const Vec3& p) {
-    const size_t k = overlap++ % g_s.overlapHit.size();
-    if (!g_s.overlapHit[k]) return 0;
-    const Vec3& o = g_s.overlapOffset[k];
-    points[npoints] = g_s.overlapRaw[k] ? o : Vec3{p.x + o.x, p.y + o.y, p.z + o.z};
-    return uint64_t(++npoints);
+  size_t overlap = 0, cast = 0, ray = 0, sweep = 0, reused = 0, async = 0, ready = 0, valid = 0, resolve = 0;
+  FakeResult pool[96];
+  uint32_t n = 0;
+  FakeResult* make(const HitList& l) {
+    if (l.null) return nullptr;
+    FakeResult& f = pool[n];
+    f = {};
+    f.hits = f.store;
+    f.count = uint16_t(l.count);
+    f.index = ++n;
+    std::memcpy(f.store, l.hits, sizeof l.hits);
+    return &f;
   }
-  uint64_t castNext() {
-    const size_t k = cast++ % g_s.castHit.size();
-    if (!g_s.castHit[k]) return 0;
-    fractions[nfractions] = g_s.castFraction[k];
-    return uint64_t(++nfractions);
+  static const HitList& at(const std::vector<HitList>& v, size_t& k) { return v[k++ % v.size()]; }
+  static bool at(const std::vector<bool>& v, size_t& k) { return v[k++ % v.size()]; }
+  FakeResult* overlapAt(const Vec3& p) {
+    const size_t k = overlap++ % g_s.overlapHit.size();
+    HitList l{};
+    l.null = !g_s.overlapHit[k];
+    l.count = 1;
+    const Vec3& o = g_s.overlapOffset[k];
+    l.hits[0].pos = g_s.overlapRaw[k] ? o : Vec3{p.x + o.x, p.y + o.y, p.z + o.z};
+    return make(l);
+  }
+  FakeResult* castNext() { return make(at(g_s.casts, cast)); }
+  FakeResult* rayNext() { return make(at(g_s.rays, ray)); }
+  FakeResult* sweepNext() { return make(at(g_s.sweeps, sweep)); }
+  FakeResult* reusedNext() { return make(at(g_s.reused, reused)); }
+  FakeResult* asyncNext() { return make(at(g_s.async, async)); }
+  bool readyNext() { return at(g_s.ready, ready); }
+  bool validNext() { return at(g_s.valid, valid); }
+  bool resolveNext() { return at(g_s.resolve, resolve); }
+  uint64_t number(const void* r) const {
+    const FakeResult* f = (const FakeResult*)r;
+    return f >= pool && f < pool + n ? f->index : (uint64_t)r;
   }
 };
+uint64_t num(const FakeResult* r) { return r ? r->index : 0; }
 
 Log g_olog;
 Cursor g_oc;
@@ -229,17 +273,8 @@ alignas(16) uint8_t g_classinfo[0x10];
 uint8_t g_owner;
 void* g_btbl[20];
 void* g_mvtbl[12];
-struct FakeResult {
-  uint64_t index;
-};
-FakeResult g_ores[128];
-int g_nores;
-
-FakeResult* oresult(uint64_t r) {
-  if (!r) return nullptr;
-  g_ores[g_nores].index = r;
-  return &g_ores[g_nores++];
-}
+void* g_rvtbl[12];
+void* g_resolver = g_rvtbl;
 
 MSABI void* o_mover(void* p) {
   if (p != g_body) std::abort();
@@ -283,41 +318,19 @@ MSABI void o_vf14(void* p, void*) {
 MSABI void o_reqend(void*) { g_olog.add(kReqEnd); }
 MSABI void* o_overlap(void*, void*, const Vec3* p, float radius, void*) {
   g_olog.add(kOverlap, W(*p, fb(radius)));
-  return oresult(g_oc.overlapAt(*p));
-}
-MSABI Vec3* o_hitpos(FakeResult* r, int i) {
-  if (i) std::abort();
-  return &g_oc.points[r->index - 1];
+  return g_oc.overlapAt(*p);
 }
 MSABI void* o_cast(void*, void*, const Vec3* a, const Vec3* b, float radius, const Vec3* d, void*) {
   g_olog.add(kCast, W(*a, *b, fb(radius), *d));
-  return oresult(g_oc.castNext());
+  return g_oc.castNext();
 }
-MSABI float o_frac(FakeResult* r, int i) {
-  if (i) std::abort();
-  return g_oc.fractions[r->index - 1];
-}
-FakeResult g_special[3] = {{Cursor::kRayResult}, {Cursor::kSweepResult}, {Cursor::kReusedResult}};
 MSABI void* o_ray(void*, void*, const Vec3* a, const Vec3* b, void*) {
   g_olog.add(kRay, W(*a, *b));
-  return g_s.rayHit ? &g_special[0] : nullptr;
-}
-MSABI int32_t o_count(FakeResult* r) {
-  if (r != &g_special[0]) std::abort();
-  return g_s.rayCount;
-}
-struct HitRef {
-  FakeResult* r;
-  int i;
-};
-MSABI void o_hitref(HitRef* ref, FakeResult* r, int i) { *ref = {r, i}; }
-MSABI Vec3* o_hitnormal(HitRef* ref) {
-  if (ref->r != &g_special[0] || ref->i != 0) std::abort();
-  return &g_s.rayNormal;
+  return g_oc.rayNext();
 }
 MSABI void* o_sweep(void*, void*, const Vec3* a, const Vec3* b, float radius, void*) {
   g_olog.add(kSweep, W(*a, *b, fb(radius)));
-  return g_s.sweepHit ? &g_special[1] : nullptr;
+  return g_oc.sweepNext();
 }
 MSABI uint32_t* o_icast(void*, uint32_t* out, void*, const Vec3* a, const Vec3* b, float radius, const Vec3* d,
                         uint64_t one, void*) {
@@ -333,16 +346,42 @@ MSABI uint32_t* o_isweep(void*, uint32_t* out, void*, const Vec3* a, const Vec3*
 }
 MSABI uint64_t o_ready(const uint32_t* h) {
   g_olog.add(kReady, W(*h));
-  return g_s.ready;
+  return g_oc.readyNext();
 }
 MSABI uint64_t o_valid(const uint32_t* h) {
   g_olog.add(kValid, W(*h));
-  return g_s.valid;
+  return g_oc.validNext();
 }
 MSABI void* o_result(uint32_t* h) {
   g_olog.add(kResult, W(*h));
   *h = 0xffff;
-  return &g_special[2];
+  return g_oc.reusedNext();
+}
+MSABI void* o_async(void*, uint32_t* h) {
+  g_olog.add(kAsync, W(*h));
+  *h = 0xffff;
+  return g_oc.asyncNext();
+}
+MSABI void o_vf12(void* p, FakeResult* r) {
+  if (p != g_body) std::abort();
+  if (!r) return;
+  g_olog.add(kSort, W(uint32_t(num(r))));
+  ((MSABI void (*)(FakeResult*))RVA(0x2bf1b90))(r);
+}
+MSABI void* o_resolver(const uint32_t* h) {
+  if (*h != *(const uint32_t*)(g_mover + 0x770)) std::abort();
+  g_olog.add(kResolver);
+  return g_s.resolver ? &g_resolver : nullptr;
+}
+// 0x351e4c0's info: the capsule, the surface normal, the offset, the 0xe0 flag.
+MSABI uint64_t o_resolve(void* r, const Vec3* start, const Vec3* target, const uint8_t* info) {
+  if (r != &g_resolver || *(void* const*)info != g_mover + 0x4c) std::abort();
+  g_olog.add(kResolve, W(*start, *target, *(const Vec3*)(info + 8), *(const Vec3*)(info + 0x14), uint32_t(info[0x20])));
+  return g_oc.resolveNext();
+}
+MSABI void* o_platform(void* m) {
+  if (m != g_mover || *(const uint32_t*)(g_mover + 0x634)) std::abort();
+  return nullptr;
 }
 
 void install() {
@@ -358,26 +397,33 @@ void install() {
       {0x35269e6, (void*)&o_owner}, {0x35269f6, (void*)&o_reqowner}, {0x3526a02, (void*)&o_reqactor},
       {0x3526a15, (void*)&o_reqfilter2}, {0x3526a2a, (void*)&o_mover}, {0x3526aab, (void*)&o_mover},
       {0x3526d39, (void*)&o_overlap}, {0x3526ead, (void*)&o_overlap}, {0x3527349, (void*)&o_overlap},
-      {0x3526d99, (void*)&o_hitpos}, {0x3526f14, (void*)&o_hitpos}, {0x352735f, (void*)&o_hitpos},
-      {0x35273ad, (void*)&o_hitpos}, {0x3527621, (void*)&o_cast}, {0x3527630, (void*)&o_frac},
-      {0x352779b, (void*)&o_reqend},
-      // vf16 0x3524b30, vf15 0x3524b00
+      {0x3527621, (void*)&o_cast}, {0x352779b, (void*)&o_reqend},
+      // vf16 0x3524b30
       {0x3524ba1, (void*)&o_mover}, {0x3524c49, (void*)&o_reqinit}, {0x3524c56, (void*)&o_owner},
       {0x3524c62, (void*)&o_reqowner}, {0x3524c6e, (void*)&o_reqactor}, {0x3524c82, (void*)&o_reqfilter2},
-      {0x3524d66, (void*)&o_mover}, {0x3524ec4, (void*)&o_ray}, {0x3524b0c, (void*)&o_count},
-      {0x3524eec, (void*)&o_hitref}, {0x3524ef5, (void*)&o_hitnormal}, {0x352578d, (void*)&o_ready},
+      {0x3524d66, (void*)&o_mover}, {0x3524ec4, (void*)&o_ray}, {0x352578d, (void*)&o_ready},
       {0x352579d, (void*)&o_valid}, {0x35257c6, (void*)&o_result}, {0x35258d8, (void*)&o_icast},
       {0x352592a, (void*)&o_cast}, {0x35259d8, (void*)&o_isweep}, {0x3525a1e, (void*)&o_sweep},
       {0x3525a33, (void*)&o_reqend},
+      // vf11 0x3523740
+      {0x3523762, (void*)&o_mover}, {0x352378f, (void*)&o_ready}, {0x35237a3, (void*)&o_async},
+      {0x35238a6, (void*)&o_hist}, {0x35246eb, (void*)&o_isa}, {0x352470d, (void*)&o_resolver},
+      {0x3524788, (void*)&o_xform},
+      // vf13 0x3524970, 0x3522fa0
+      {0x35249d2, (void*)&o_mover}, {0x35249ea, (void*)&o_platform}, {0x3524a26, (void*)&o_hist},
+      {0x3522fa4, (void*)&o_mover},
       // actor transform in 0x3522bb0, 0x3522e10, 0x3526300, 0x3526400
       {0x3522c27, (void*)&o_xform}, {0x3522e87, (void*)&o_xform}, {0x3526324, (void*)&o_xform},
       {0x3526424, (void*)&o_xform},
   };
   for (const P& p : patches) patch_call(p.site, p.fn);
+  g_btbl[11] = (void*)RVA(0x3523740);
+  g_btbl[12] = (void*)&o_vf12;
   g_btbl[14] = (void*)&o_vf14;
   g_btbl[15] = (void*)RVA(0x3524b00);
   g_btbl[16] = (void*)RVA(0x3524b30);
   g_mvtbl[9] = (void*)&o_ci;
+  g_rvtbl[10] = (void*)&o_resolve;
 }
 
 struct PortWorld final : BodyWorld {
@@ -385,6 +431,10 @@ struct PortWorld final : BodyWorld {
   Cursor c;
   MoverStandard* m;
   BodyHistory* h;
+  const Hit& hit(uint64_t r, int i) {
+    if (!r || r > c.n || i < 0 || i >= c.pool[r - 1].count) std::abort();
+    return c.pool[r - 1].hits[i];
+  }
   Mat4 ActorXform() override { return g_s.xform; }
   MoverStandard* Mover() override { return m; }
   BodyHistory* History() override { return h; }
@@ -402,14 +452,32 @@ struct PortWorld final : BodyWorld {
   void BodyRequestEnd() override { log.add(kReqEnd); }
   uint64_t Overlap(const Vec3& p, float radius) override {
     log.add(kOverlap, W(p, fb(radius)));
-    return c.overlapAt(p);
+    return num(c.overlapAt(p));
   }
   uint64_t CapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& d) override {
     log.add(kCast, W(a, b, fb(radius), d));
-    return c.castNext();
+    return num(c.castNext());
   }
-  Vec3 HitPos(uint64_t r) override { return c.points[r - 1]; }
-  float HitFraction(uint64_t r) override { return c.fractions[r - 1]; }
+  int HitCount(uint64_t r) override {
+    if (!r || r > c.n) std::abort();
+    return c.pool[r - 1].count;
+  }
+  float HitFraction(uint64_t r, int i) override { return hit(r, i).fraction; }
+  Vec3 HitPos(uint64_t r, int i) override { return hit(r, i).pos; }
+  Vec3 HitNormal(uint64_t r, int i) override { return hit(r, i).normal; }
+  uint32_t HitFlags(uint64_t r, int i) override { return hit(r, i).flags; }
+  uint32_t HitValue(uint64_t r, int i) override { return hit(r, i).value; }
+  int32_t Hit38(uint64_t r, int i) override { return hit(r, i).s38; }
+  int32_t HitMaterial(uint64_t r, int i) override { return hit(r, i).material; }
+  uint32_t HitEntity(uint64_t r, int i) override {
+    if (hit(r, i).value >> 24) std::abort();
+    return 0;
+  }
+  void MoveClosestFirst(uint64_t r) override {
+    log.add(kSort, W(uint32_t(r)));
+    ((MSABI void (*)(FakeResult*))RVA(0x2bf1b90))(&c.pool[r - 1]);
+  }
+  void PushEntity(uint64_t, int) override { std::abort(); }
   bool ActorForward(Vec3* row, float* scale) override {
     if (!g_s.forward) return false;
     *row = g_s.row;
@@ -419,11 +487,11 @@ struct PortWorld final : BodyWorld {
   bool Paused() override { return g_s.paused; }
   uint64_t Ray(const Vec3& a, const Vec3& b) override {
     log.add(kRay, W(a, b));
-    return g_s.rayHit ? Cursor::kRayResult : 0;
+    return num(c.rayNext());
   }
   uint64_t Sweep(const Vec3& a, const Vec3& b, float radius) override {
     log.add(kSweep, W(a, b, fb(radius)));
-    return g_s.sweepHit ? Cursor::kSweepResult : 0;
+    return num(c.sweepNext());
   }
   uint32_t IssueCapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& d) override {
     log.add(kICast, W(a, b, fb(radius), d, 1u));
@@ -433,26 +501,31 @@ struct PortWorld final : BodyWorld {
     log.add(kISweep, W(a, b, fb(radius), 1u));
     return g_s.handle;
   }
-  bool Ready(uint32_t h) override {
-    log.add(kReady, W(h));
-    return g_s.ready;
+  bool Ready(uint32_t hd) override {
+    log.add(kReady, W(hd));
+    return c.readyNext();
   }
-  bool Valid(uint32_t h) override {
-    log.add(kValid, W(h));
-    return g_s.valid;
+  bool Valid(uint32_t hd) override {
+    log.add(kValid, W(hd));
+    return c.validNext();
   }
-  uint64_t Result(uint32_t& h) override {
-    log.add(kResult, W(h));
-    h = 0xffff;
-    return Cursor::kReusedResult;
+  uint64_t Result(uint32_t& hd) override {
+    log.add(kResult, W(hd));
+    hd = 0xffff;
+    return num(c.reusedNext());
   }
-  int HitCount(uint64_t r) override {
-    if (r != Cursor::kRayResult) std::abort();
-    return g_s.rayCount;
+  uint64_t AsyncResult(uint32_t& hd) override {
+    log.add(kAsync, W(hd));
+    hd = 0xffff;
+    return num(c.asyncNext());
   }
-  Vec3 HitNormal(uint64_t r, int i) override {
-    if (r != Cursor::kRayResult || i) std::abort();
-    return g_s.rayNormal;
+  bool Resolver() override {
+    log.add(kResolver);
+    return g_s.resolver;
+  }
+  bool Resolve(const Vec3& start, const Vec3& target, const Vec3& normal, const Vec3& offset, bool free) override {
+    log.add(kResolve, W(start, target, normal, offset, uint32_t(free)));
+    return c.resolveNext();
   }
 };
 
@@ -497,17 +570,46 @@ void dump_log(const char* who, const Log& l) {
   std::fprintf(stderr, "\n");
 }
 
+// Hits near the capsule at p along up u: mostly ordinary, some touching (tiny fractions), some degenerate.
+HitList hits(Rng& r, const Vec3& p, const Vec3& u, int nullPct, int emptyPct) {
+  HitList l{};
+  l.null = r.chance(nullPct);
+  l.count = r.chance(emptyPct) ? 0 : 1 + int(r.next() % 3);
+  for (Hit& h : l.hits) {
+    h.fraction = r.chance(10) ? r.f(2.0f) : r.chance(30) ? r.uni(0.0f, 0.01f) : r.uni(-0.1f, 1.0f);
+    h.flags = r.chance(70) ? 0 : uint32_t(r.next());
+    h.value = uint32_t(r.next() & 0xffffff);
+    const Vec3 d = r.unit();
+    h.normal = r.chance(5)    ? r.v(1.0f)
+               : r.chance(20) ? u
+               : r.chance(10) ? Vec3{d.x, 0.0f, d.z}
+               : r.chance(30) ? Vec3{-d.x, -d.y, -d.z}
+                              : d;
+    const float k = r.uni(0.0f, 1.6f), e = r.uni(0.0f, 0.9f);
+    h.pos = r.chance(5) ? r.v(500.0f) : Vec3{p.x + u.x * k + d.x * e, p.y + u.y * k + d.y * e, p.z + u.z * k + d.z * e};
+    h.s38 = int16_t(r.next());
+    h.material = int16_t(r.next());
+  }
+  return l;
+}
+std::vector<bool> bools(Rng& r, int n, int pct) {
+  std::vector<bool> v;
+  for (int k = 0; k < n; ++k) v.push_back(r.chance(pct));
+  return v;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
   const long n = argc > 1 ? std::atol(argv[1]) : 200000;
   const uint64_t seed = argc > 2 ? std::strtoull(argv[2], nullptr, 0) : 1;
+  const long first = argc > 3 ? std::atol(argv[3]) : 0;
   load_images();
   thread_setup();
   install();
-  long bad = 0, requests = 0, cast = 0, pushed = 0, frozen = 0, rays = 0, sweeps = 0, icasts = 0,
-       reused = 0, bent = 0;
-  for (long i = 0; i < n; ++i) {
+  long bad = 0, requests = 0, cast = 0, pushed = 0, frozen = 0, rays = 0, sweeps = 0, icasts = 0, reused = 0,
+       bent = 0, slides = 0, sorts = 0, resolves = 0, contacts = 0;
+  for (long i = first; i < first + n; ++i) {
     Rng r(seed * 1000003 + i);
     g_s = {};
     g_s.xform = rotation(r);
@@ -517,21 +619,16 @@ int main(int argc, char** argv) {
       g_s.overlapRaw.push_back(r.chance(5));
       g_s.overlapOffset.push_back(r.chance(5) ? r.v(1.0f) : r.chance(5) ? Vec3{0, 0, 0} : r.near({0, 0, 0}, 0.6f));
     }
-    for (int k = 0; k < 4; ++k) {
-      g_s.castHit.push_back(r.chance(50));
-      g_s.castFraction.push_back(r.chance(10) ? r.f(2.0f) : r.uni(-0.1f, 1.0f));
-    }
-    g_s.rayHit = r.chance(70);
-    g_s.rayCount = r.chance(85) ? 1 + int(r.next() % 3) : 0;
-    g_s.rayNormal = r.chance(5) ? r.v(1.0f) : r.chance(50) ? Vec3{0, 1, 0} : r.unit();
-    g_s.sweepHit = r.chance(50);
-    g_s.ready = r.chance(70);
-    g_s.valid = r.chance(70);
+    g_s.ready = bools(r, 8, 50);
+    g_s.valid = bools(r, 8, 70);
+    g_s.resolve = bools(r, 4, 30);
+    g_s.resolver = r.chance(50);
     g_s.paused = r.chance(5);
     g_s.forward = r.chance(90);
     g_s.row = r.chance(5) ? r.v(2.0f) : r.unit();
     g_s.scale = r.chance(80) ? 1.0f : r.chance(50) ? r.uni(0.5f, 2.0f) : r.f(2.0f);
     g_s.handle = uint32_t(r.next());
+    g_s.dt = r.chance(70) ? 1.0f / 30 : r.chance(90) ? r.uni(0.0f, 0.1f) : r.f(1.0f);
 
     std::memset(g_body, 0, sizeof g_body);
     std::memset(g_mover, 0, sizeof g_mover);
@@ -555,15 +652,20 @@ int main(int argc, char** argv) {
     c.lowHeight = r.chance(70) ? 0.86f : r.f(2.0f);
     c.highHeight = r.chance(70) ? 1.3f : r.f(2.0f);
     c.radius = r.chance(70) ? 0.4f : r.chance(90) ? r.uni(0.05f, 1.0f) : r.f(1.0f);
+    c.pushSpeed = r.chance(50) ? 0.0f : r.chance(80) ? r.uni(0.0f, 5.0f) : r.f(5.0f);
     c.rounds = r.chance(70) ? 5 : uint8_t(r.next() % 8);
     c.worldOffset = r.chance(50) ? 0 : uint8_t(r.next() | 1);
     c.localEnds = r.chance(70) ? 0 : uint8_t(r.next() | 1);
     m0.up = r.chance(60) ? Vec3{0, 1, 0} : r.chance(90) ? r.unit() : r.v(1.0f);
     m0.position = r.chance(5) ? r.v(500.0f) : Vec3{r.uni(-500, 500), r.uni(-50, 50), r.uni(-500, 500)};
     m0.queued = r.chance(20) ? m0.position : r.chance(30) ? r.near(m0.position, 0.003f) : r.near(m0.position, 0.5f);
+    m0.groundOffset = r.chance(50) ? Vec3{0, 0, 0} : r.chance(90) ? r.near({0, 0, 0}, 0.1f) : r.v(1.0f);
+    m0.pubSurfaceNormal = r.chance(50) ? Vec3{0, 1, 0} : r.chance(90) ? r.unit() : r.v(1.0f);
+    m0.constraint = 0;
     uint32_t fl = 0x03060010u;
     if (r.chance(15)) fl ^= 1u << (r.next() % 2);
-    for (uint32_t bit : {0x100000u, 0x40000u, 0x20000u, 0x200u})
+    for (uint32_t bit : {0x100000u, 0x40000u, 0x20000u, 0x200u, 0x400000u, 0x4000u, 0x10u, 0x20u, 0x40u, 0x80u,
+                         0x100u, 0x800000u})
       if (r.chance(15)) fl ^= bit;
     m0.maxSlope = r.chance(80) ? 0.785398f : r.f(2.0f);
     m0.pubHasSides = r.chance(70) ? 1 : 0;
@@ -578,14 +680,19 @@ int main(int argc, char** argv) {
     if (r.chance(10)) fl |= 0x4000000u;
     m0.flags = fl;
     m0.flags2 = r.chance(90) ? m0.flags2 & ~0x20000000u : m0.flags2 | 0x20000000u;
+    m0.flags2 = r.chance(20) ? m0.flags2 | 0x10000u : m0.flags2 & ~0x10000u;
     m0.bodyOff = r.chance(90) ? 0 : uint8_t(r.next() | 1);
     std::memcpy(g_mover, &m0, sizeof m0);
     wr(g_mover, 0, (void*)g_mvtbl);
+    for (int k = 0; k < 6; ++k) g_s.casts.push_back(hits(r, m0.position, m0.up, 40, 0));
+    for (int k = 0; k < 4; ++k) g_s.rays.push_back(hits(r, m0.position, m0.up, 30, 15));
+    for (int k = 0; k < 4; ++k) g_s.sweeps.push_back(hits(r, m0.position, m0.up, 50, 0));
+    for (int k = 0; k < 3; ++k) g_s.reused.push_back(hits(r, m0.position, m0.up, 30, 0));
+    for (int k = 0; k < 4; ++k) g_s.async.push_back(hits(r, m0.position, m0.up, 40, 0));
 
     // The history: last frame's capsule, mostly this frame's shape and up.
     BodyHistory h0;
     for (size_t o = 0; o < sizeof h0; ++o) ((uint8_t*)&h0)[o] = uint8_t(r.next());
-    std::memset(&h0, 0, offsetof(BodyHistory, up));
     const bool sameShape = r.chance(40), sameUp = r.chance(50);
     const Vec3 u = m0.up;
     h0.up = sameUp ? (r.chance(80) ? u : r.near(u, 0.0008f)) : (r.chance(70) ? r.near(u, 0.5f) : r.unit());
@@ -599,6 +706,17 @@ int main(int argc, char** argv) {
     h0.frozen = r.chance(5) ? uint8_t(r.next() | 1) : 0;
     std::memcpy(g_hist, &h0, sizeof h0);
 
+    BodyProc& q = *(BodyProc*)g_body;
+    q.castResult = 0;
+    q.steps = r.chance(80) ? 0 : uint32_t(r.next() % 4);
+    if (r.chance(50)) {
+      // the async cast of last frame from near this frame's low ends
+      q.reuse = r.chance(80) ? 1 : 0;
+      const Vec3 lo2 = {m0.position.x + lo.x, m0.position.y + lo.y, m0.position.z + lo.z};
+      const Vec3 lt = {m0.queued.x + lo.x, m0.queued.y + lo.y, m0.queued.z + lo.z};
+      q.reuseFrom = r.near(lo2, c.radius * 0.2f);
+      q.reuseTo = r.near(lt, c.radius * 0.2f);
+    }
     BodyProc pb;
     std::memcpy(&pb, g_body, sizeof pb);
     MoverStandard pm = m0;
@@ -609,65 +727,56 @@ int main(int argc, char** argv) {
 
     g_olog = {};
     g_oc = {};
-    g_nores = 0;
     const uint64_t async = r.next() & 1;
-    if (r.chance(50)) {
-      // the async cast of last frame from near this frame's low ends
-      BodyProc& q = *(BodyProc*)g_body;
-      q.reuse = r.chance(80) ? 1 : 0;
-      const Vec3 lo2 = {m0.position.x + lo.x, m0.position.y + lo.y, m0.position.z + lo.z};
-      const Vec3 lt = {m0.queued.x + lo.x, m0.queued.y + lo.y, m0.queued.z + lo.z};
-      q.reuseFrom = r.near(lo2, c.radius * 0.2f);
-      q.reuseTo = r.near(lt, c.radius * 0.2f);
-      std::memcpy(&pb, g_body, sizeof pb);
-    }
     ((MSABI void (*)(void*, uint64_t))RVA(0x35235b0))(g_body, async);
     BodyBegin(pb, async, pw);
-    {
-      uint64_t res;
-      std::memcpy(&res, g_body + 0x58, 8);
-      const FakeResult* fr = (const FakeResult*)res;
-      if ((fr >= g_ores && fr < g_ores + 128) || (fr >= g_special && fr < g_special + 3)) res = fr->index;
-      std::memcpy(g_body + 0x58, &res, 8);
-    }
+    const size_t issued = g_olog.calls.size();
+    ((MSABI void (*)(void*, float))RVA(0x3524970))(g_body, g_s.dt);
+    BodyCollect(pb, g_s.dt, pw);
+    q.castResult = g_oc.number((const void*)q.castResult);
 
     frozen += h0.frozen != 0;
-    for (const Call& k : g_olog.calls) {
-      requests += k.kind == kReqInit;
-      cast += k.kind == kCast;
-      pushed += k.kind == kOverlap;
+    for (size_t k = 0; k < g_olog.calls.size(); ++k) {
+      const int kind = g_olog.calls[k].kind;
+      requests += kind == kReqInit;
+      cast += kind == kCast;
+      pushed += kind == kOverlap;
+      rays += kind == kRay;
+      sweeps += kind == kSweep || kind == kISweep;
+      icasts += kind == kICast;
+      reused += kind == kResult;
+      sorts += kind == kSort;
+      resolves += kind == kResolve;
+      slides += k >= issued && kind == kReqInit;
     }
-    for (const Call& k : g_olog.calls) {
-      rays += k.kind == kRay;
-      sweeps += k.kind == kSweep || k.kind == kISweep;
-      icasts += k.kind == kICast;
-      reused += k.kind == kResult;
-    }
+    contacts += *(const uint8_t*)(g_mover + 0x1a8) != m0.f1a8;
     bent += pb.target.x != pm.queued.x || pb.target.y != pm.queued.y || pb.target.z != pm.queued.z;
     if (g_olog.calls == pw.log.calls && !std::memcmp(g_body + 0x50, (uint8_t*)&pb + 0x50, 0x80) &&
         !std::memcmp(g_mover + 8, (uint8_t*)&pm + 8, sizeof pm - 8) && !std::memcmp(g_hist, &ph, sizeof ph))
       continue;
     if (++bad > 20) continue;
-    std::fprintf(stderr, "case %ld: calls %zu/%zu, rounds %d, world %d/%d, local %d, same shape %d up %d\n", i,
-                 g_olog.calls.size(), pw.log.calls.size(), c.rounds, c.worldOffset != 0, h0.worldOffset != 0,
-                 c.localEnds != 0, sameShape, sameUp);
-    std::fprintf(stderr, "  flags %08x found %d validC %d sides %d ray %d count %d n %g %g %g fwd %d paused %d\n", m0.flags,
-                 m0.pubFound, m0.pubValidC, m0.pubHasSides, g_s.rayHit, g_s.rayCount, g_s.rayNormal.x, g_s.rayNormal.y,
-                 g_s.rayNormal.z, g_s.forward, g_s.paused);
+    std::fprintf(stderr, "case %ld: calls %zu/%zu (issue %zu), rounds %d, world %d/%d, local %d, same shape %d up %d\n",
+                 i, g_olog.calls.size(), pw.log.calls.size(), issued, c.rounds, c.worldOffset != 0,
+                 h0.worldOffset != 0, c.localEnds != 0, sameShape, sameUp);
+    std::fprintf(stderr, "  flags %08x flags2 %08x dt %g push %g resolver %d fwd %d paused %d\n", m0.flags, m0.flags2,
+                 g_s.dt, c.pushSpeed, g_s.resolver, g_s.forward, g_s.paused);
     dump_diff("body", g_body + 0x50, (uint8_t*)&pb + 0x50, 0x80);
     dump_diff("mover", g_mover + 8, (uint8_t*)&pm + 8, sizeof pm - 8);
+    dump_diff("history", g_hist, (uint8_t*)&ph, sizeof ph);
     for (size_t k = 0; k < g_olog.calls.size() && k < pw.log.calls.size(); ++k)
       if (!(g_olog.calls[k] == pw.log.calls[k])) {
         Log a, b;
-        a.calls.push_back(g_olog.calls[k]);
-        b.calls.push_back(pw.log.calls[k]);
-        std::fprintf(stderr, "  first differing call %zu\n", k);
+        a.calls.assign(g_olog.calls.begin() + (k ? k - 1 : 0), g_olog.calls.begin() + k + 1);
+        b.calls.assign(pw.log.calls.begin() + (k ? k - 1 : 0), pw.log.calls.begin() + k + 1);
+        std::fprintf(stderr, "  first differing call %zu (and the one before)\n", k);
         dump_log("orig", a), dump_log("port", b);
         break;
       }
   }
   std::printf("body_oracle: %ld cases, %ld requests, %ld overlaps, %ld frozen histories, %ld slope rays, %ld targets "
-              "bent, %ld capsule casts, %ld async casts, %ld sphere sweeps, %ld taken over, %ld mismatches\n",
-              n, requests, pushed, frozen, rays, bent, cast, icasts, sweeps, reused, bad);
+              "bent, %ld capsule casts, %ld async casts, %ld sphere sweeps, %ld taken over, %ld slide casts, %ld "
+              "sorts, %ld resolves, %ld contacts, %ld mismatches\n",
+              n, requests, pushed, frozen, rays, bent, cast, icasts, sweeps, reused, slides, sorts, resolves,
+              contacts, bad);
   return bad ? 1 : 0;
 }

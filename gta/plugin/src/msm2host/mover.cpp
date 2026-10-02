@@ -81,8 +81,8 @@ void HostMover::SetActorRotation(const msm2::Mat3& r) {
 void HostMover::moveBox(const Vec3& to) {
     mv::MoverStandard& m = *mover;
     const Vec3 d = {to.x - m.position.x, to.y - m.position.y, to.z - m.position.z};
-    m.boxMin = {m.boxMin.x + d.x, m.boxMin.y + d.y, m.boxMin.z + d.z};
-    m.boxMax = {m.boxMax.x + d.x, m.boxMax.y + d.y, m.boxMax.z + d.z};
+    m.bodyLow = {m.bodyLow.x + d.x, m.bodyLow.y + d.y, m.bodyLow.z + d.z};
+    m.bodyHigh = {m.bodyHigh.x + d.x, m.bodyHigh.y + d.y, m.bodyHigh.z + d.z};
 }
 
 void HostMover::place(const Vec3& pos) {

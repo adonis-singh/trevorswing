@@ -49,14 +49,14 @@ void GroundIssue(GroundProc& p, bool async, MoverWorld& w) {
   Vec3 S{float(sf(P.x) + off.x + o.x), float(sf(P.y) + off.y + o.y), float(sf(P.z) + off.z + o.z)};
   // vucomiss + jne without the parity check: a NaN component counts as zero.
   auto nonzero = [](float v) { return v < 0.0f || v > 0.0f; };
-  if (nonzero(m.boxMin.x) || nonzero(m.boxMin.y) || nonzero(m.boxMin.z)) {
+  if (nonzero(m.bodyLow.x) || nonzero(m.bodyLow.y) || nonzero(m.bodyLow.z)) {
     const Vec3 b = p.base;
     sf sx = sf(S.x) - b.x, sy = sf(S.y) - b.y, sz = sf(S.z) - b.z;
     const sf d = sy * up.y + sx * up.x + sz * up.z;
     const sf half(0.5f);
-    const sf c = ((sf(m.boxMax.y) + m.boxMin.y) * half - b.y) * up.y +
-                 ((sf(m.boxMin.x) + m.boxMax.x) * half - b.x) * up.x +
-                 ((sf(m.boxMax.z) + m.boxMin.z) * half - b.z) * up.z;
+    const sf c = ((sf(m.bodyHigh.y) + m.bodyLow.y) * half - b.y) * up.y +
+                 ((sf(m.bodyLow.x) + m.bodyHigh.x) * half - b.x) * up.x +
+                 ((sf(m.bodyHigh.z) + m.bodyLow.z) * half - b.z) * up.z;
     if (float(c) < float(d) && !p.useAlt) {
       const sf k = c - d;
       sx = k * up.x + sx;

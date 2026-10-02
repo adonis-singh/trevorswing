@@ -501,3 +501,19 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - Found: every compare in vf16 is jae/jbe on the C-negated test, so NaN takes the other branch (bend, reuse, nudge);
   the forward scale is 0 unless scale > 0; the bit-20 early return uses ucomiss + jne (NaN counts as equal).
 - mover_oracle 200,000 cases still 0.
+
+## 10-02 06:15 body processor vf11 (slide step) + vf13 (collect) ported
+
+- port/mover/body.cpp BodySlide (vf11 0x3523740) and BodyCollect (vf13 0x3524970 with 0x3522fa0, 0x3523060,
+  0x3526510). mover.h: contact record +0x158..+0x1a8 (flags +0x184, s16 +0x188), bodyLow/bodyHigh +0x190/+0x19c
+  (were boxMin/boxMax), history last/prev +0x48/+0x54; BodyWorld reads hits by index (fraction, position, normal,
+  flags, value, s16s, entity), sorts (vf12 -> 0x2bf1b90), the async result (0x2bff6f0) and the CVCResolver.
+- tests/mover/body_oracle now runs the exe's vf10 then vf13 (vf11 per step, vf16 from it) on results in the exe's
+  layout (hits at +0, count +0xa), with the exe's own hit accessors and sort. 200,000 cases on seeds 1 / 7 / 11:
+  ~95,000 slide casts, ~147,000 sorts, ~37,000 resolves, ~69,000 contacts each, 0 mismatches. Mutations 20/29
+  detected at 20k; the rest are exact-boundary compares (1e-4, 0.002), equivalent forms (hlen, the unused hnx
+  fallback) and NaN-payload orders (run at 200k: see the board).
+- Found: vf11's inline copy of 0x3525b30 orders operands differently (vy^2 + vx^2, s * v vs v * s, push-out q
+  dx^2 + dy^2); 0x3526940's sphere centre x is lowO.x + highO.x (y, z the other way). Both only change NaN payloads.
+  .data 0xc22c070 (facing limit) and 0xa1911ac..b4 (skins 0.003 / 0.002, advance 0.002) have no writers.
+- mover_oracle 200,000 still 0.

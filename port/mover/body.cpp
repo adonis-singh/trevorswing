@@ -3,6 +3,7 @@
 #include "msm2/ledge.h"
 #include "msm2/mover.h"
 
+#include <cstdlib>
 #include <cstring>
 
 #include "../math/sse.h"
@@ -11,6 +12,7 @@ namespace msm2::mover {
 namespace {
 
 using detail::V3;
+using detail::S;
 using detail::V3s;
 
 const sf kZero = 0.0f;
@@ -53,28 +55,26 @@ Vec3 EndHigh(BodyWorld& w, const MoverStandard& m) { return End(w, m, m.capsule.
 Vec3 Add(const Vec3& a, const Vec3& b) { return V3(sf(a.x) + b.x, sf(a.y) + b.y, sf(a.z) + b.z); }
 Vec3 Sub(const Vec3& a, const Vec3& b) { return V3(sf(a.x) - b.x, sf(a.y) - b.y, sf(a.z) - b.z); }
 
-// 0x3525b30: the push that moves segment a-b out of contact point c by radius r (plus 0.001).
-Vec3 Push(const Vec3& a, const Vec3& b, sf r, const Vec3& c) {
-  float t;
-  const Vec3 p = ledge::ClosestOnSegment(a, b, c, nullptr, &t);
-  const sf dx = sf(p.x) - c.x, dy = sf(p.y) - c.y, dz = sf(p.z) - c.z;
-  const sf lim = 0.0001f, eps = 0.001f;
-  if (fabs_bits(dx) > lim || fabs_bits(dy) > lim || fabs_bits(dz) > lim) {
-    const sf mm = fmax_sse(fmax_sse(fabs_bits(dz), fabs_bits(dy)), fabs_bits(dx));
-    const sf k = sf(1.0f) / mm;
-    const sf ky = k * dy, kx = k * dx, kz = k * dz;
-    const sf len = kZero < mm ? sqrt_ss((ky * ky + kx * kx) + kz * kz) * mm : kZero;
-    const sf e = fmax_sse(r - len, kZero) + eps;
-    const sf q = (dy * dy + dx * dx) + dz * dz;
-    const sf s = e / sqrt_ss(q);
-    const bool tiny = q < kTiny;
-    return V3(tiny ? e : s * dx, tiny ? kZero : s * dy, tiny ? kZero : s * dz);
-  }
-  const sf re = r + eps;
+// The push of a sphere of radius r at offset d from a contact out to r plus eps.
+Vec3 PushOut(sf dx, sf dy, sf dz, sf r, sf eps) {
+  const sf mm = fmax_sse(fmax_sse(fabs_bits(dz), fabs_bits(dy)), fabs_bits(dx));
+  const sf k = sf(1.0f) / mm;
+  const sf ky = k * dy, kx = k * dx, kz = k * dz;
+  const sf len = kZero < mm ? sqrt_ss((ky * ky + kx * kx) + kz * kz) * mm : kZero;
+  const sf e = fmax_sse(r - len, kZero) + eps;
+  const sf q = (dy * dy + dx * dx) + dz * dz;
+  const sf s = e / sqrt_ss(q);
+  const bool tiny = q < kTiny;
+  return V3(tiny ? e : s * dx, tiny ? kZero : s * dy, tiny ? kZero : s * dz);
+}
+
+// Segment a-b touching contact c on its axis: the push along the axis that puts the nearer end re past c (jbe: a
+// NaN distance pushes from b).
+Vec3 PushAlong(const Vec3& a, const Vec3& b, const Vec3& c, sf re) {
   const sf cx = c.x, cy = c.y, cz = c.z;
   const sf db = ((sf(b.y) - cy) * (sf(b.y) - cy) + (sf(b.x) - cx) * (sf(b.x) - cx)) + (sf(b.z) - cz) * (sf(b.z) - cz);
   const sf da = ((sf(a.y) - cy) * (sf(a.y) - cy) + (sf(a.x) - cx) * (sf(a.x) - cx)) + (sf(a.z) - cz) * (sf(a.z) - cz);
-  if (db <= da) {
+  if (!(db > da)) {
     const sf vx = sf(a.x) - b.x, vy = sf(a.y) - b.y, vz = sf(a.z) - b.z;
     const sf q = (vx * vx + vy * vy) + vz * vz;
     const sf s = re / sqrt_ss(q);
@@ -88,6 +88,16 @@ Vec3 Push(const Vec3& a, const Vec3& b, sf r, const Vec3& c) {
   const bool tiny = q < kTiny;
   return V3((tiny ? re : vx * s) + (cx - a.x), (tiny ? kZero : s * vy) + (cy - a.y),
             (tiny ? kZero : s * vz) + (cz - a.z));
+}
+
+// 0x3525b30 (eps 0.001) and vf11's contact: the push that moves segment a-b out of contact c by radius r plus eps.
+Vec3 Push(const Vec3& a, const Vec3& b, sf r, const Vec3& c, sf eps) {
+  float t;
+  const Vec3 p = ledge::ClosestOnSegment(a, b, c, nullptr, &t);
+  const sf dx = sf(p.x) - c.x, dy = sf(p.y) - c.y, dz = sf(p.z) - c.z;
+  const sf lim = 0.0001f;
+  if (fabs_bits(dx) > lim || fabs_bits(dy) > lim || fabs_bits(dz) > lim) return PushOut(dx, dy, dz, r, eps);
+  return PushAlong(a, b, c, r + eps);
 }
 
 bool Moved(const Vec3& a, const Vec3& b, sf lim) {
@@ -119,7 +129,7 @@ void BodyMorph(BodyProc& b, BodyWorld& w) {
       const uint64_t r = w.Overlap(at, c.radius);
       if (!r) return false;
       Vec3 t = Sub(SubOffset(w, lowN, b.offset, bw), lowV);
-      const Vec3 d = Push(lowN, highN, c.radius, w.HitPos(r));
+      const Vec3 d = Push(lowN, highN, c.radius, w.HitPos(r, 0), sf(0.001f));
       t = Add(d, t);
       px = px + d.x, py = py + d.y, pz = pz + d.z;
       lowN = AddOffset(w, Add(t, lowV), b.offset, bw);
@@ -138,7 +148,7 @@ void BodyMorph(BodyProc& b, BodyWorld& w) {
   }
   if (fabs_bits(sf(h.up.x) - m.up.x) > eps || fabs_bits(sf(h.up.y) - m.up.y) > eps ||
       fabs_bits(sf(h.up.z) - m.up.z) > eps) {
-    V3s ctr = {(sf(highO.x) + lowO.x) * sf(0.5f), (sf(highO.y) + lowO.y) * sf(0.5f),
+    V3s ctr = {(sf(lowO.x) + highO.x) * sf(0.5f), (sf(highO.y) + lowO.y) * sf(0.5f),
                (sf(highO.z) + lowO.z) * sf(0.5f)};
     const sf dx = sf(highO.x) - lowO.x, dy = sf(highO.y) - lowO.y, dz = sf(highO.z) - lowO.z;
     const sf mm = fmax_sse(fabs_bits(dx), fmax_sse(fabs_bits(dz), fabs_bits(dy)));
@@ -151,11 +161,11 @@ void BodyMorph(BodyProc& b, BodyWorld& w) {
     for (uint32_t i = 0; i < c.rounds; ++i) {
       const uint64_t r = w.Overlap(V3(ctr), float(rad));
       if (!r) break;
-      Vec3 p = w.HitPos(r);
+      Vec3 p = w.HitPos(r, 0);
       const sf ez = ctr.z - p.z, ey = ctr.y - p.y, ex = ctr.x - p.x;
       const sf q = (ex * ex + ey * ey) + ez * ez;
       const sf s = (rad + eps) / sqrt_ss(q);
-      p = w.HitPos(r);
+      p = w.HitPos(r, 0);
       const bool tiny = q < kTiny;
       ctr = {(tiny ? rad + eps : s * ex) + p.x, (tiny ? kZero : s * ey) + p.y, (tiny ? kZero : s * ez) + p.z};
     }
@@ -170,7 +180,7 @@ void BodyMorph(BodyProc& b, BodyWorld& w) {
     Vec3 d = Sub(lowN, lowO);
     const uint64_t r = w.CapsuleCast(highO, lowO, c.radius, d);
     if (r) {
-      const sf f = fmax_sse(sf(w.HitFraction(r)), kZero);
+      const sf f = fmax_sse(sf(w.HitFraction(r, 0)), kZero);
       d = V3(f * d.x, f * d.y, f * d.z);
     }
     lowO = Add(d, lowO);
@@ -364,6 +374,247 @@ void BodyBegin(BodyProc& b, bool async, BodyWorld& w) {
   m.flags &= ~0x4000000u;
   BodyIssue(b, async, w);
   b.pending = 1;
+}
+
+namespace {
+
+// vf11's skins and advance threshold (.data 0xa1911ac / 0xa1911b0 / 0xa1911b4) and the facing limit .data 0xc22c070;
+// nothing in the exe writes them.
+const sf kSkin = FloatFromBits(0x3b449ba6), kSkinE0 = FloatFromBits(0x3b03126f);
+const sf kAdvanceMin = FloatFromBits(0x3b03126f);
+const sf kFacingLimit = 0.0f;
+
+// 0x3523060: hit 0 into the mover's contact record; `push` adds to the summed push.
+void Contact(BodyWorld& w, MoverStandard& m, uint64_t r, const V3s* push) {
+  m.f1a8 = 1;
+  m.contact160 = w.HitPos(r, 0);
+  m.contact16c = w.HitNormal(r, 0);
+  m.contactFlags = w.HitFlags(r, 0);
+  m.contact188 = w.Hit38(r, 0);
+  m.contactMaterial = uint32_t(w.HitMaterial(r, 0));
+  m.contactValue = w.HitValue(r, 0);
+  m.contactEntity = w.HitEntity(r, 0);
+  if (m.contactEntity) w.PushEntity(r, 0);
+  if (push)
+    m.contact178 = V3(sf(m.contact178.x) + push->x, push->y + sf(m.contact178.y), push->z + sf(m.contact178.z));
+}
+
+// vf11's inline copy of Push: the same steps in other operand orders, which show in NaN payloads.
+V3s SlidePushOut(sf dx, sf dy, sf dz, sf r, sf eps) {
+  const sf mm = fmax_sse(fmax_sse(fabs_bits(dz), fabs_bits(dy)), fabs_bits(dx));
+  const sf k = sf(1.0f) / mm;
+  const sf ky = k * dy, kx = k * dx, kz = k * dz;
+  const sf len = kZero < mm ? sqrt_ss((ky * ky + kx * kx) + kz * kz) * mm : kZero;
+  const sf e = fmax_sse(r - len, kZero) + eps;
+  const sf q = (dx * dx + dy * dy) + dz * dz;
+  const sf s = e / sqrt_ss(q);
+  const bool tiny = q < kTiny;
+  return {tiny ? e : s * dx, tiny ? kZero : s * dy, tiny ? kZero : s * dz};
+}
+V3s SlidePush(const Vec3& a, const Vec3& b, sf r, const Vec3& c, sf eps) {
+  float t;
+  const Vec3 p = ledge::ClosestOnSegment(a, b, c, nullptr, &t);
+  const sf dx = sf(p.x) - c.x, dy = sf(p.y) - c.y, dz = sf(p.z) - c.z;
+  const sf lim = 0.0001f;
+  if (fabs_bits(dx) > lim || fabs_bits(dy) > lim || fabs_bits(dz) > lim) return SlidePushOut(dx, dy, dz, r, eps);
+  const sf re = r + eps;
+  const sf cx = c.x, cy = c.y, cz = c.z;
+  const sf db = ((sf(b.y) - cy) * (sf(b.y) - cy) + (sf(b.x) - cx) * (sf(b.x) - cx)) + (sf(b.z) - cz) * (sf(b.z) - cz);
+  const sf da = ((sf(a.y) - cy) * (sf(a.y) - cy) + (sf(a.x) - cx) * (sf(a.x) - cx)) + (sf(a.z) - cz) * (sf(a.z) - cz);
+  if (!(db > da)) {
+    const sf vx = sf(a.x) - b.x, vy = sf(a.y) - b.y, vz = sf(a.z) - b.z;
+    const sf q = (vy * vy + vx * vx) + vz * vz;
+    const sf s = re / sqrt_ss(q);
+    const bool tiny = q < kTiny;
+    return {(tiny ? re : s * vx) + (cx - b.x), (tiny ? kZero : s * vy) + (cy - b.y), (tiny ? kZero : s * vz) + (cz - b.z)};
+  }
+  const sf vx = sf(b.x) - a.x, vy = sf(b.y) - a.y, vz = sf(b.z) - a.z;
+  const sf q = (vy * vy + vx * vx) + vz * vz;
+  const sf s = re / sqrt_ss(q);
+  const bool tiny = q < kTiny;
+  return {(tiny ? re : vx * s) + (cx - a.x), (tiny ? kZero : vy * s) + (cy - a.y), (tiny ? kZero : vz * s) + (cz - a.z)};
+}
+
+// 0x3526510: the capsule ends at the mover's target (both the low end with +0x154 bit 9).
+void TargetEnds(const BodyProc& b, BodyWorld& w, MoverStandard& m) {
+  m.bodyLow = AddOffset(w, Add(EndLow(w, m), m.target), b.offset, b.worldOffset);
+  m.bodyHigh = m.flags & 0x200 ? m.bodyLow : AddOffset(w, Add(EndHigh(w, m), m.target), b.offset, b.worldOffset);
+}
+
+}  // namespace
+
+bool BodySlide(BodyProc& b, float dt, BodyWorld& w) {
+  MoverStandard& m = *w.Mover();
+  const Capsule& c = m.capsule;
+  const Vec3 surface = m.pubSurfaceNormal;
+  const uint64_t r = w.Ready(b.castHandle) ? w.AsyncResult(b.castHandle) : b.castResult;
+  const bool hit = PickHit(w, r) != -1;
+  if (hit) w.MoveClosestFirst(r);
+  const sf ux = m.up.x, uy = m.up.y, uz = m.up.z;
+  bool done = (m.flags & 3) != 0;
+  if (hit && (m.flags >> 22 & 1)) {
+    const Vec3 n = w.HitNormal(r, 0);
+    if (-((ux * n.x + uy * n.y) + uz * n.z) > kFacingLimit) done = true;
+  }
+  BodyHistory& h = *w.History();
+  auto finish = [&](const Vec3 target) {
+    h.prev = h.last;
+    h.last = b.start;
+    m.target = target;
+    TargetEnds(b, w, m);
+    return false;
+  };
+  if (!hit || done) return finish(b.target);
+  m.f1a8 = 1;
+  const bool bw = b.worldOffset;
+  const Vec3 lowS = AddOffset(w, Add(EndLow(w, m), b.start), b.offset, bw);
+  const Vec3 highS = AddOffset(w, Add(EndHigh(w, m), b.start), b.offset, bw);
+  const Vec3 startO = AddOffset(w, b.start, b.offset, bw);
+
+  // The hit normal and its part across up.
+  const Vec3 n = Norm(w.HitNormal(r, 0));
+  const sf dn = (ux * n.x + uy * n.y) + uz * n.z;
+  const sf hy = sf(n.y) - uy * dn, hx = sf(n.x) - ux * dn, hz = sf(n.z) - uz * dn;
+  const sf hm = fmax_sse(fabs_bits(hx), fmax_sse(fabs_bits(hz), fabs_bits(hy)));
+  sf hnx = hx / hm, hny = hy / hm, hnz = hz / hm;
+  const sf hs = sqrt_ss((hny * hny + hnx * hnx) + hnz * hnz);
+  const sf hlen = kZero < hm ? hm * hs : kZero;
+  if (kZero < hm) {
+    const sf k = sf(1.0f) / hs;
+    hnx = hnx * k, hny = hny * k, hnz = hnz * k;
+  } else {
+    hnx = hx, hny = hy, hnz = hz;
+  }
+
+  // The move and its length.
+  const sf mx = sf(b.target.x) - b.start.x, my = sf(b.target.y) - b.start.y, mz = sf(b.target.z) - b.start.z;
+  const sf mm = fmax_sse(fmax_sse(fabs_bits(mz), fabs_bits(my)), fabs_bits(mx));
+  const sf qx = mx / mm, qy = my / mm, qz = mz / mm;
+  const sf ms = sqrt_ss((qx * qx + qy * qy) + qz * qz);
+  const sf mlen = kZero < mm ? mm * ms : kZero;
+
+  sf f = w.HitFraction(r, 0);
+  f = f >= sf(0.0001f) ? sf(w.HitFraction(r, 0)) : kZero;
+  const sf fl = f * mlen;
+  const uint32_t e0 = m.flags & 0xe0;
+  const sf skin = e0 == 0 ? kSkin : kSkinE0;
+  const Vec3 p = w.HitPos(r, 0);
+  V3s adv = {kZero, kZero, kZero}, push = {kZero, kZero, kZero};
+  if (fl >= kAdvanceMin) {
+    const sf a = fl - skin;
+    const sf q = (mx * mx + my * my) + mz * mz;
+    const sf s = a / sqrt_ss(q);
+    const bool tiny = q < kTiny;
+    adv = {tiny ? a : mx * s, tiny ? kZero : my * s, tiny ? kZero : mz * s};
+  } else {
+    sf rad = c.radius;
+    if (m.flags & 0x4000) {
+      sf dx = sf(lowS.x) - p.x, dy = sf(lowS.y) - p.y, dz = sf(lowS.z) - p.z;
+      const sf dd = (ux * dx + uy * dy) + uz * dz;
+      const sf nd = -dd;
+      if (!(nd >= sf(-0.001f))) rad = sqrt_ss(fmax_sse(rad * rad - nd * nd, kZero));
+      dx = dx - ux * dd, dy = dy - uy * dd, dz = dz - uz * dd;
+      push = SlidePushOut(dx, dy, dz, rad, skin);
+    } else {
+      push = SlidePush(lowS, highS, rad, p, skin);
+    }
+    f = kZero;
+  }
+
+  // The rest of the move slides along the hit.
+  sf rx = kZero, ry = kZero, rz = kZero;
+  bool stopped = false;
+  if (e0 == 0) {
+    sf dx = mx, dy = my, dz = mz;
+    if (kZero < mm) {
+      const sf k = sf(1.0f) / ms;
+      dx = k * qx, dy = k * qy, dz = k * qz;
+    }
+    const sf one = 1.0f;
+    auto slide = [&](sf nx, sf ny, sf nz) {
+      const sf t = fmin_sse(fmax_sse(one - f, kZero), one);
+      rx = mx * t, ry = my * t, rz = mz * t;
+      const sf d = (ny * ry + nx * rx) + nz * rz;
+      if (!(d >= kZero)) rx = rx - d * nx, rz = rz - d * nz, ry = ry - d * ny;
+    };
+    if ((sf(0.05f) < mlen && sf(0.4f) < fabs_bits((dy * uy + dx * ux) + dz * uz)) || (m.flags >> 4 & 1))
+      slide(n.x, n.y, n.z);
+    else if (sf(0.05f) < hlen)
+      slide(hnx, hny, hnz);
+    if (!((ry * b.move.y + rx * b.move.x) + rz * b.move.z >= kZero)) {
+      rx = ry = rz = kZero;
+      stopped = true;
+    }
+  }
+
+  // Away from the hit across up at +0x7c.
+  if (!(sf(0.0001f) >= c.pushSpeed)) {
+    const Vec3 q = w.HitPos(r, 0);
+    const sf dx = sf(m.position.x) - q.x, dy = sf(m.position.y) - q.y, dz = sf(m.position.z) - q.z;
+    const sf k = (ux * dx + uy * dy) + uz * dz;
+    const sf ax = dx - k * ux, ay = dy - k * uy, az = dz - k * uz;
+    const sf l2 = (ay * ay + ax * ax) + az * az;
+    if (l2 > sf(0.0001f)) {
+      const sf s = (sf(dt) * c.pushSpeed) / sqrt_ss(l2);
+      push = {s * ax + push.x, s * ay + push.y, s * az + push.z};
+    }
+  }
+
+  const V3s ns = {(adv.x + startO.x) + push.x, (adv.y + startO.y) + push.y, (adv.z + startO.z) + push.z};
+  if (c.rounds && b.steps >= c.rounds) {
+    h.prev = h.last;
+    h.last = SubOffset(w, V3(ns), b.offset, bw);
+    m.target = h.last;
+    m.contact178 = {0.0f, 0.0f, 0.0f};
+    Contact(w, m, r, nullptr);
+    TargetEnds(b, w, m);
+    return false;
+  }
+  b.target = SubOffset(w, V3(ns.x + rx, ns.y + ry, ns.z + rz), b.offset, bw);
+  b.start = SubOffset(w, V3(ns), b.offset, bw);
+  Contact(w, m, r, &push);
+  if (stopped || b.steps >= c.rounds) return finish(b.start);
+  if (w.MoverIsStandard() && w.Resolver() && !(m.flags & 0x800003)) {
+    Vec3 off = {0.0f, 0.0f, 0.0f};
+    if (!(m.flags2 & 0x10000)) {
+      off = c.offset;
+      if (!c.worldOffset) {
+        const Mat4 a = w.ActorXform();
+        const sf ox = off.x, oy = off.y, oz = off.z;
+        off = V3((oy * a.r[1].x + ox * a.r[0].x) + oz * a.r[2].x, (oy * a.r[1].y + ox * a.r[0].y) + oz * a.r[2].y,
+                 (oy * a.r[1].z + ox * a.r[0].z) + oz * a.r[2].z);
+      }
+    }
+    if (w.Resolve(b.start, b.target, surface, off, e0 == 0)) return finish(b.start);
+  }
+  BodyIssue(b, false, w);
+  return true;
+}
+
+void BodyCollect(BodyProc& b, float dt, BodyWorld& w) {
+  if (!b.pending) {
+    b.castResult = 0;
+    return;
+  }
+  while (BodySlide(b, dt, w)) ++b.steps;
+  MoverStandard& m = *w.Mover();
+  if (!(m.flags & 0x100)) {
+    const Vec3& g = m.groundOffset;
+    m.target = V3(sf(m.target.x) + g.x, sf(m.target.y) + g.y, sf(m.target.z) + g.z);
+    if (m.f1a8) m.contact160 = V3(sf(g.x) + m.contact160.x, sf(g.y) + m.contact160.y, sf(m.contact160.z) + g.z);
+  }
+  if ((m.flags & 3) == 0 && m.constraint) std::abort();  // platform 0x3509670 vf10; the hero has none
+  BodyHistory& h = *w.History();
+  h.up = m.up;
+  h.offset = b.offset;
+  h.high = EndHigh(w, m);
+  h.low = EndLow(w, m);
+  h.radius = m.capsule.radius;
+  h.worldOffset = b.worldOffset;
+  h.frozen = 0;
+  b.steps = 0;
+  b.pending = 0;
+  b.castResult = 0;
 }
 
 }  // namespace msm2::mover

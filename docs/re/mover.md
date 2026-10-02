@@ -204,7 +204,7 @@ with +0x154 bit 10 / 11), vf14 0x3509060, then with a queued move (+0x150) the b
 MoveProcessorBodyStandard vf10 0x35235b0: body +0x6c = position, +0x78 = queued, +0x60 = queued - position,
 +0x84 = mover +0x4c, +0x95 = mover +0x89; with +0x154 & 0x2000003 == 0x2000000, not bit 26 and not 0x3513c10:
 0x3526940 (3.8 KB, collision requests 0x2bcdee0 / 0x2c006c0, helpers 0x3522bb0..0x3526400); +0x154 bit 26 cleared;
-vf16 (+0x80)(mover +0x4c, mover +0x4c, arg). The hero's +0x154 is 0x03060010, so 0x3526940 runs. Not ported.
+vf16 (+0x80)(mover +0x4c, mover +0x4c, arg). The hero's +0x154 is 0x03060010, so 0x3526940 runs.
 MoveProcessorBodyWallCrawl vf10 0x1530b40: 0x15317d0 (1.6 KB), then 0x35235b0.
 0x3526940 is a capsule depenetration: the capsule's two end points (0x3526300 / 0x3526400 from mover +0x4c, plus
 body +0x6c, each mapped by 0x3522bb0) are compared with last frame's ([body+0xb8] +0x6c.., +0x90 radius); when they
@@ -214,7 +214,8 @@ on the segment 0x30d4560 -> contact) by radius - distance + 0.001 (0x3525b30), a
 needs a World query the host lacks: capsule overlap with the closest point on the obstacle.
 - Capsule ends: 0x3526300 (low) / 0x3526400 (high) = up +0x104 times mover +0x70 / +0x74 (hero 0.86 / 1.3, radius
   0.4, 5 rounds), or with +0x8a the local points +0x58 / +0x64 rotated by the actor (0x3967b0). Ported:
-  port/mover/body.cpp BodyBegin / BodyMorph / BodyIssue (vf10, 0x3526940, vf16), tests/mover/body_oracle. 0x3522bb0 / 0x3522e10 add / remove the body offset (body
+  port/mover/body.cpp BodyBegin / BodyMorph / BodyIssue / BodySlide / BodyCollect (vf10, 0x3526940, vf16, vf11,
+  vf13), tests/mover/body_oracle. 0x3522bb0 / 0x3522e10 add / remove the body offset (body
   +0x84 = mover +0x4c..+0x54, or [body+0xb8] +0x6c) in world space with flag +0x95, else rotated by the actor.
 - Order: (1) when the capsule's radius changed (mover +0x78 vs [body+0xb8] +0x90, 0.001) or either end moved since
   last frame (1e-4 squared): depenetrate both ends of last frame's capsule (sphere query 0x2c006c0 at each end, the
@@ -231,12 +232,27 @@ needs a World query the host lacks: capsule overlap with the closest point on th
   start and target (0x3526400 / 0x3526300, offset by 0x3522bb0 with +0x96), a reuse of last frame's async result
   when both ends are within 0.15 radius (+0xb4, 0x2beead0 / 0x2beeac0), else a capsule cast 0x2c00830 (sync) or
   0x2c007d0 (async, handle in +0x50), or with +0x154 bit 9 a sphere sweep 0x2c00950 / 0x2c00900; a zero move is
-  nudged by 0.001 along the actor body's direction. Result in +0x58, read by vf11 0x3523740 (584 lines, the slide
-  step, which issues the next cast through vf16).
+  nudged by 0.001 along the actor body's direction. Result in +0x58.
+- vf11 0x3523740(body, dt), one slide step: the result is the async one (0x2bff6f0) when +0x50 is ready, else +0x58;
+  vf15 0x3524b00 = hit 0 when it has hits, vf12 moves the lowest fraction to index 0 (0x2bf1b90). Without a hit, with
+  +0x154 & 3, or with bit 22 and -(up . normal) > .data 0xc22c070 (0, never written) the move ends at the target.
+  Else, from the start ends: f = fraction (0 below 1e-4); with f * |move| >= 0.002 the capsule advances by
+  f * |move| - skin (0.003, 0.002 with +0x154 & 0xe0; .data 0xa1911ac..b4, never written), else it is pushed out of
+  the hit position by the skin (with +0x4000 from the low end across up, the radius shrunk by the height above the
+  hit) and f = 0. Without 0xe0, the rest of the move (1 - f) slides along the normal (move over 0.05 at more than 0.4
+  to up, or bit 4) or its part across up (over 0.05); a slide against +0x60 stops. Capsule +0x7c * dt pushes away
+  from the hit across up. After `rounds` steps (+0x88, +0x90 counts) the history's +0x48 / +0x54 and the target take
+  the new start and the contact has no push; else start / target move, the contact (0x3523060: mover +0x158 value,
+  entity, position, normal, +0x178 summed push, flags, the two s16s, +0x1a8 = 1) is written, and the move ends when
+  stopped, at `rounds`, or when the +0x770 CVCResolver (0x351e160, MSM2 characters; not in GTA) has a push; else
+  vf16 (sync) issues the next cast and vf11 returns 1. The ends at the target go to mover +0x190 / +0x19c
+  (0x3526510). Its inline copy of 0x3525b30 orders operands differently (NaN payloads only).
 - MoveSubmit's collect batch 0x3515d40 -> job 0x3516170 runs, per component, vf13 of the body (+0x50), ground (+0x60),
   ceiling (+0x58) and +0x68 processors; it runs after the submit and before the mover job (the ground's vf13 is the
-  probe issue). Body vf13 0x3524970 (when +0x94): vf11 while it returns true (+0x90 counts the steps), 0x3522fa0,
-  the target +0x2ac mapped by the platform 0x3509670 vf10 when +0x154 & 3 == 0, then the capsule saved in [body+0xb8]
+  probe issue). Body vf13 0x3524970 (when +0x94): vf11 while it returns true (+0x90 counts the steps), 0x3522fa0
+  (unless +0x154 bit 8, the target and with +0x1a8 the contact point += ground offset +0x128), the target +0x2ac
+  mapped by the platform 0x3509670 vf10 when +0x154 & 3 == 0 (+0x634, 0 for the hero; the port aborts on a nonzero
+  one), then the capsule saved in [body+0xb8]
   (up +0x60, offset +0x6c, ends +0x78 / +0x84, radius +0x90, +0x95 at +0x94); +0x94 = 0, +0x58 = 0.
   vf14 0x152ebc0 is empty; 0x3513c10 = +0x67c or +0x77c bit 29.
 
