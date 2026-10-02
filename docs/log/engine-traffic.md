@@ -313,3 +313,10 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   records `when dl == 1`. traffic_18: 5505 instructions per held call; original vs recording 6/0, --twice 3/0,
   --lifted 3/0. tse_traffic_host_replay compares heap post dumps the capture holds (input: the memory before the
   call), ped_ai engine memory 2/0 x3; veh_population 12/0 x3, ped_population 7/0 x3 on traffic_17.
+- 18:15 relift on main's lift.py (a58256d8): veh_create --lifted 3/0, ped_ai 6/0, 3/0, 3/0, engine 2/0 x3,
+  veh_population 36/0, 3/0, 3/0, engine 12/0 x3, ped_population 21/0, 3/0, 3/0, engine 7/0 x3, veh_ai --lifted
+  392/0. Driving controls: every veh_ai trace since traffic_9 reaches 0xfabab0, 0xf79a50, 0xfabbd0, 0xfac350, so
+  they were already translated. traffic_19 holds 0xf79a50 (veh_controls, sample 7) on its job worker. The queue
+  item rdx is in .data (0x4440860): the replays rebase register arguments into the image (first run: fault at
+  0xf79a7b). Steer/throttle at entry vs after, e.g. 0.1121/0.0330 -> 0.1389/0.0359 (seq 71743). Original vs
+  recording 9/0, --twice 3/0, --lifted 3/0, engine memory 3/0 x3.

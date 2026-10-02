@@ -82,8 +82,11 @@ through the job 0xf79a40, which jumps to 0xf79a50.
   - It calls SwitchEngineOn 0xe0b060(vehicle, 0, 1, 0), then writes the vehicle controls: +0x9dc steer,
     +0x9e4 throttle, +0x9e8 brake, +0x9ec handbrake (+0x9f0 = game time when it goes on).
 - Vehicle +0xb60 is the velocity. Its w lane (+0xb6c) is sqrt(x² + y²), written with it.
-- The AI step 0xdd2140 did not reach these three in traffic_3 or traffic_4, so they are not in its translation
-  yet. The hand port that matched the exe on random fake objects (3M cases) is removed; git history has it.
+- The AI step's traces reach these three since traffic_9 (through the drain), so they are in its translation. In
+  the game the drain gives the queue to job workers; traffic_19 holds a worker in 0xf79a50 (hook veh_controls, the
+  queue item in .data, so the replays rebase register arguments into the image): the steer and throttle change in
+  each held call, original vs recording 9/0, --lifted 3/0, engine memory 3/0 on each of the 3 calls
+  (`tse::traffic::VehicleControls`, a second entry of the drain's translation).
 
 ### Route search: CPathNodeRouteSearchHelper (vtable 0x26a9550, 0x160 bytes)
 
