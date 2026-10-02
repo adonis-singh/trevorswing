@@ -103,7 +103,7 @@ struct Replay final : WallRunTopMountCalls, WallRunTopMountLocalCalls {
   const void* ClipFind(uint32_t anim) override {
     const ts::Call& f = take("wrtmx_clipfind");
     eq_u32(anim, f.pre_regs().r8, "clip find anim");
-    eq_u32(1, f.pre_regs().r9, "clip find 4th");
+    eq_u32(1, uint8_t(f.pre_regs().r9), "clip find 4th");
     const ts::Call& c = take("wrtmx_clip");
     return c.post_regs().rax ? &c : nullptr;
   }
@@ -127,7 +127,6 @@ struct Replay final : WallRunTopMountCalls, WallRunTopMountLocalCalls {
   void LedgePathOnExit() override { take(drv ? "wrtmx_lpdexit" : "wrtmx_lpexit"); }
   void A8Enter() override {}
   void A8Exit() override {}
-  void ProcFlags() override { eq_u32(1, uint8_t(take("wrtmx_procflags").pre_regs().rdx), "proc flags"); }
   float ClipLength(const void* clip) override { return post_at<float>(*static_cast<const ts::Call*>(clip), "len"); }
   Mat4 SampleBone(const void* clip, float t) override {
     const ts::Call& c = take("wrtmx_bone");
@@ -255,7 +254,7 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
 
   size_t enters = 0, exits = 0, motions = 0, bases = 0, d_enters = 0, cts = 0, ct_exits = 0, d_exits = 0;
   {
-    Inner in = inner(rec, {"wrtmx_lpenter", "wrtmx_procflags", "wrtmx_clipfind", "wrtmx_clip", "wrtmx_clipdone",
+    Inner in = inner(rec, {"wrtmx_lpenter", "wrtmx_clipfind", "wrtmx_clip", "wrtmx_clipdone",
                            "wrtmx_range", "wrtmx_bone", "wrtmx_greset", "wrtmx_gtag", "wrtmx_animreq"});
     for (const ts::Call& c : rec.calls("wrtm_enter")) {
       Replay r(k, c, img);

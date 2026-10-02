@@ -61,7 +61,7 @@ void TopMountBasis(WallRunTopMount& p) {
 void TopMountOnEnter(WallRunTopMount& p, const WallRunTopMountData& d, WallRunTopMountCalls& c) {
   c.LedgePathOnEnter(p, d);
   c.A8Enter();
-  c.ProcFlags();
+  p.proc_flags |= 1;
   TopMountBasis(p);
   p.t_start = FloatFromBits(0x3e19999a);
   p.t_end = FloatFromBits(0x3eb33333);

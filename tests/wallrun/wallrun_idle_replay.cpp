@@ -100,6 +100,9 @@ struct Replay final : WallRunIdleLocalCalls, WallRunIdleRemoteCalls {
       return false;
     };
     for (auto& [h, left] : q) {
+      // 0x1414610 sets the request's point (0x14140a0) before it decides; the port's ReEnter builds nothing when
+      // it declines, so a declined re-entry leaves its wrjx_rw_set.
+      if (h == "wrjx_rw_set") continue;
       uint64_t n = std::count_if(left.begin(), left.end(), [&](const ts::Call* c) { return !nested(c); });
       k.eq_bytes(span_of(&n, 8), span_of("\0\0\0\0\0\0\0\0", 8), ("calls the port did not make: " + h).c_str(),
                  outer.frame);

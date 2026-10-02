@@ -120,7 +120,6 @@ struct HostWallRunTopMount::Impl final : wr::WallRunTopMountTryCalls,
     // HeroMacroState vf10 / vf11 with bit 2, which the wall run states hold on the host (HostWallRun::probeFrame).
     void A8Enter() override {}
     void A8Exit() override {}
-    void ProcFlags() override {}  // STAND-IN: no MSM2 mover flags on the host
     float ClipLength(const void* c) override { return instance(c).duration; }
     // 0x28da300 of the 'sync' joint: a root joint with no rotation or scale, so its model-space matrix is its
     // translation, posed on a copy of the instance at time t.

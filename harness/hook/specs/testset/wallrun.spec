@@ -1838,9 +1838,9 @@ hook wrip_enter 1417a10
   pre  this   rcx 0x190
   pre  req    rdx 0x50
   post this   @rcx 0x190
+# No caller filter: processor OnEnter 0x1417a10 tail-jumps here, so the return address is in its caller.
 hook wrix_panim 3673ad0
   pre  regs
-  callers 1417a10-1417be0 1417c30-1417cff
 hook wrip_anim 1417c30
   pre  regs
   pre  proc   [rcx] 0x190
@@ -1869,9 +1869,6 @@ hook wrtm_enter 1434970
 hook wrtmx_lpenter 12182b0
   pre  regs
   post proc   @rcx 0x1b8
-  callers 1434970-1434c40
-hook wrtmx_procflags 119e120
-  pre  regs
   callers 1434970-1434c40
 hook wrtmx_clipfind 28ce180
   pre  regs

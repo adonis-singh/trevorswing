@@ -26,7 +26,8 @@ struct WallRunTopMount {  // 0x1b8 bytes
   uint8_t batch_flags;  // +0x25 the batches skip the processor unless bit 0 is set and bit 1 clear
   uint8_t pad_26[0xca];
   uint64_t cache;  // +0xf0 HeroPointerCache
-  uint8_t pad_f8[0x8];
+  uint32_t proc_flags;  // +0xf8 HeroState_SetProcFlags 0x119e120 ors bits in
+  uint8_t pad_fc[0x4];
   const state::LedgeRef* ledge;  // +0x100 HeroStateLedgePathBase OnEnter 0x12182b0 from the request's handle, t, flag
   uint8_t pad_108[0x10];
   uint32_t sweep;  // +0x118 ground sweep handle, 0xffff for none
@@ -105,7 +106,6 @@ struct WallRunTopMountCalls {
   virtual void LedgePathOnExit() = 0;  // 0x12183f0
   virtual void A8Enter() = 0;  // [cache+0xa8] vf+0x50(o, 4), not null-checked
   virtual void A8Exit() = 0;  // [cache+0xa8] vf+0x58(o, 4); nothing without
-  virtual void ProcFlags() = 0;  // HeroState_SetProcFlags 0x119e120(this, 1)
   // 0x28ce180(graph, &h, anim, 1), EntityRegistry_Lookup 0x28b6720(0xba9da60, h); null without. ClipDone
   // 0x28cc150(graph, h) follows either way.
   virtual const void* ClipFind(uint32_t anim) = 0;

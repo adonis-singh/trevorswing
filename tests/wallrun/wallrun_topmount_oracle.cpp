@@ -86,7 +86,7 @@ Quat rnd_quat(Rng& r) {
 
 enum Call : uint32_t {
   kProbe, kInputFind, kAnalog, kPressed, kOverLedge, kResolve, kHandle, kRequest, kMount, kConsume,
-  kLPEnter, kLPExit, kA8Enter, kA8Exit, kProcFlags, kClipFind, kClipDone, kRange, kAnimCtx, kBone, kGraphReset,
+  kLPEnter, kLPExit, kA8Enter, kA8Exit, kClipFind, kClipDone, kRange, kAnimCtx, kBone, kGraphReset,
   kGraphTag, kAnimReq, kAdvance, kReady, kResult, kHitPos, kQuery, kQuery0, kQueryActor, kSweep, kQueryEnd,
   kLayer, kActorPos, kRootStep, kRoot, kMove, kLPLocalEnter, kLPLocalExit, kGroundJump, kRun, kIdle
 };
@@ -208,7 +208,6 @@ struct Port final : WallRunTopMountCalls {
   void A8Exit() override {
     if (c.has_a8) call(0, kA8Exit), val(0, 4u);
   }
-  void ProcFlags() override { call(0, kProcFlags), val(0, 1u); }
   const void* ClipFind(uint32_t anim) override {
     log_clip_find(0, anim);
     return c.has_clip && anim == 0x37f21edfu ? c.clip : nullptr;
@@ -390,9 +389,9 @@ MSABI void s_a8_exit(const void* o, uint32_t v) {
   need(o == c.a8);
   call(1, kA8Exit), val(1, v);
 }
-MSABI void s_proc_flags(const void* p, uint32_t v) {
+MSABI void s_proc_flags(void* p, uint32_t v) {
   need(p == c.self);
-  call(1, kProcFlags), val(1, v);
+  static_cast<WallRunTopMount*>(p)->proc_flags |= v;
 }
 MSABI uint32_t* s_clip_probe(const void* g, uint32_t* out, uint32_t anim, uint8_t one) {
   need(g == c.graph);
