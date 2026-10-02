@@ -92,3 +92,10 @@ board 22:14).
   --export of the 31, linked by hand, harness of d7c0e5df): nm_prestep 303 words and nm_step 645 words, 0 diffs
   from the original and 0 from the game. Lands when the simulator tree exports them (handoff to engine-ambient);
   the simulator tree is limited to its traces (--executed), so Euphoria's traces must be among them.
+- 02:20 split with the simulator tree (engine-ambient's branch adds the ragdoll switch 0x1b44430 as an entry,
+  which calls 11 Euphoria functions): Euphoria exports those 11 (engine/tools/euphoria/nm_exports.txt; their sites
+  from rag_step/rag_switch traces) and imports 56 RAGE functions (rage_externs.txt: the 31, plus 25 the new roots
+  share with the switch path). Simulated both trees: 0 functions in common (Euphoria 773, simulator 419). Scratch
+  link of both, harness of d7c0e5df: nm_prestep 303 words and nm_step 645 words, 0 diffs from the original and 0
+  from the game. lift.py: an --export function is a root of its tree. Lands with engine-ambient's export commit
+  (patch: data/scratch/euphoria/ext/extern.patch, also moves the tree to teb.h's gTeb and liftTimeGetTime).
