@@ -242,7 +242,7 @@ add_executable(tse_compose_held tests/compose_held.cpp ${CMAKE_CURRENT_SOURCE_DI
 target_compile_definitions(tse_compose_held PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_compose_held PRIVATE include)
-target_link_libraries(tse_compose_held tsrec tse_winemath)
+target_link_libraries(tse_compose_held tsrec tse_core)
 # held_step.h runs GTA code on the game's stack: a lazily bound host import would leave the resolver's frame there.
 foreach(t tse_simulator_replay tse_ragswitch_replay tse_nm_replay tse_camera_replay tse_wanted_step_replay tse_compose_held)
     target_link_options(${t} PRIVATE -Wl,-z,now)
