@@ -4,7 +4,7 @@ session.py; files go to $TS_SESSION_DIR). `demo_video.py [segment...]` runs the 
 all four); `demo_video.py render <session dir>` renders demo.mp4 again from demo.json.
 
 Segments, each one continuous take:
-  street      A on Legion Square, RT in the air: swing, release, reswing twice, landing
+  street      A on Legion Square, RT in the air: swing, release, reswing, release, landing
   air_zip     falling 30 m above the square: swing, swing jump, web zips (A taps), landing
   launch      demo_launch.py's inputs from 80 m above the square: swing, RT + LT point launch onto the plaza beam,
               perch, A: charge jump off it, landing
@@ -16,7 +16,7 @@ The game's video (harness/capture.py on GTA's gamescope), audio (audio.py) and t
 session. demo.mp4 joins the segments with a title and the host state sequence each, GTA's audio, and a footer naming
 the commit the plugin DLL was built from and the traversal in use (plugin status 'traversal', e.g. msm2air+standin while the stand-in drives the swing). demo.json holds the
 marks, the host state sequence of each segment, the cut points and feelcheck's results per segment; the run
-fails if a segment fails them. demo_sheet.png is the contact sheet.
+fails if a segment fails them or misses a state it is there to show (SHOWS). demo_sheet.png is the contact sheet.
 """
 import csv
 import json
@@ -41,6 +41,10 @@ AUDIO_LAG_US = 180_000  # GTA's audio behind its frames (gta/NOTES.md "Trevor's 
 LATENCY_NS = 18_400_000  # capture latency on gamescope (docs/log/msm2-harness.md)
 TITLES = {"street": "Swing down the street", "air_zip": "From the air: swing, swing jump, A (web zip)",
           "launch": "RT + LT: point launch", "truck": "Landing on a truck in traffic"}
+# The host states each segment is there to show, in order (a subsequence of its state sequence).
+SHOWS = {"street": ["jump", "swing", "swing_release", "swing", "swing_release", "gta"],
+         "air_zip": ["swing", "swing_jump", "zip", "gta"],
+         "launch": ["swing", "point_launch", "beam_idle", "jump", "gta"], "truck": ["fall", "gta"]}
 marks: list[dict] = []
 seqs: dict[str, list[str]] = {}
 
@@ -281,6 +285,14 @@ def rerender(sdir: Path) -> None:
     by = {m["name"]: m["frame"] for m in meta["marks"]}
     meta["checks"] = {seg: feelcheck.checks(rows, yaw, [f for f in range(by[seg], by[seg + "_end"]) if f in rows])
                       for seg in meta["states"]}
+    for seg, c in meta["checks"].items():
+        seq, i, c["states_missing"] = meta["states"][seg], 0, []
+        for s in SHOWS[seg]:
+            if s in seq[i:]:
+                i += seq[i:].index(s) + 1
+            else:
+                c["states_missing"].append(s)
+        c["pass"] = c["pass"] and not c["states_missing"]
     (sdir / "demo.json").write_text(json.dumps(meta, indent=1))
     for seg, c in meta["checks"].items():
         print("checks", seg, json.dumps(c))
