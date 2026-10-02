@@ -498,3 +498,8 @@ Vault search in tse_game: a 194-start sweep over prop ledges (PerchType 0) withi
 SprintMount 10 times and never ToVault. The step-up vault needs land[3] (the forward ray clear over 7 m and the land
 sweeps 0.5-1.5 m below the top) and land[0] cleared (a drop over 0.33 m within 1.6 m): rooftop HVAC units are too
 deep and the street props start in a fall.
+scaledledge_host's other clips: Sprint_Vault_LR/RL blend on Vault_Distance 0x76830dab, set by SprintMount after the
+entry's reads and kept on the graph. The test replays the recorded SetVars (smp_var, smd_var) in record order, 0 at
+each session start: length mismatches 26 -> 3 of 29 entries with a clip (frames 6735, 5420, 5950; root at most 4.4 m
+there). The clip phase window (instance +0x3d0..+0x3e0, SprintMount's entry side) is copied by Clock 0x28db140 from
+the phase sync 0x28dc900 -> 0x28b9c30, which the graph port does not have.
