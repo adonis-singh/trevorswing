@@ -719,7 +719,7 @@ def engine_side(edir: Path) -> tuple[dict, dict]:
     tse_game (pivot as on the host side)."""
     track = {}
     for r in csv.DictReader(open(edir / "frames.csv")):
-        pivot = [float(r["x"]), float(r["y"]), float(r["z"]) - 0.98]
+        pivot = [float(r["x"]), float(r["y"]), float(r["z"]) + PIVOT_Z]
         eye = [float(r[k]) for k in ("cx", "cy", "cz")]
         track[int(r["frame"])] = (r["state"], math.hypot(*(float(r[k]) for k in ("vx", "vy", "vz"))), math.dist(eye, pivot),
                                   pivot, eye)
