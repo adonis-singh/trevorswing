@@ -13,8 +13,7 @@
 //
 // vf19's camera curve is built by ledge::InitFromPoints (0x29e86d0).
 // Not MSM2 here (each marked STAND-IN in scaledledge.cpp): the reswing web line effect and its fx handles, the
-// FreeRunTargeting tick, the indoor test 0x14543b0, and the exits to states the host does not run (WallRun,
-// SprintMount, JumpDown) decline.
+// FreeRunTargeting tick and the indoor test 0x14543b0.
 // LS ledges are static LedgePaths: no path component motion, activation or platform.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
@@ -22,6 +21,7 @@
 #include <memory>
 
 #include "msm2/state_air_crest.h"
+#include "msm2/state_jump_down.h"
 #include "msm2/state_ledge_vault.h"
 #include "msm2/state_scaled_ledge.h"
 #include "traversal.h"
@@ -58,9 +58,21 @@ public:
     virtual void move(const Vec3& pos) = 0;  // 0x1061090(cam, 0, &pos, 1), 0x105f0e0(cam, -1, 0)
 };
 
+// The transitions CheckTransitions 0x121f7b0 calls on the TM; true when that state was requested (the caller enters it
+// after check() returns Taken).
+class ScaledLedgeExits {
+public:
+    virtual ~ScaledLedgeExits() = default;
+    virtual bool wallRun() = 0;      // TM +0x5c8 TransitionWallRun(3, 0, 0, 0.0) on a path with flag 9
+    virtual bool sprintMount() = 0;  // TM +0x348, the free-run launch 0x1114e70(1, 0, 0, 0, null, 0)
+    // TM +0x320 TransitionJumpDownFromLedge 0x1113f00: {0, the actor's forward, 0, 0.0, 0, 0, 0}.
+    virtual bool jumpDown(const msm2::state::JumpDownParams& p) = 0;
+};
+
 // The state CheckTransitions requested; both OnExits have run.
 enum class ScaledLedgeExit {
     None,
+    Taken,        // a ScaledLedgeExits call requested its state
     BeamIdle,     // HeroStateBeamIdle 0xb237840 on the ledge: beamAnim(), beamTimed()
     LedgeVault,   // HeroStateLedgeVault 0xb2388e0 with ledgeVault()
     OverLedge,    // HeroStateJumpOverLedge 0xb2475b0 with overLedge()
@@ -86,7 +98,7 @@ public:
 
     // jump: the request is the Jump variant's (HostLedgeGrab::jump()).
     void enter(const msm2::state::ScaledLedgeJumpData& r, bool jump, const ScaledLedgeFrame& f, ScaledLedgeCamera& cam);
-    ScaledLedgeExit check(const ScaledLedgeFrame& f, ScaledLedgeCamera& cam);
+    ScaledLedgeExit check(const ScaledLedgeFrame& f, ScaledLedgeCamera& cam, ScaledLedgeExits& exits);
     // MoverStandard_Move of the processor: the displacement and facing of this frame.
     struct Motion {
         Vec3 step;

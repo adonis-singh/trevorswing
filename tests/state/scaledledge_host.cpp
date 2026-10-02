@@ -10,7 +10,8 @@
 //    enter() and motion() on the first, then graph frameStart, check(), motion() (the hero moves by the step and
 //    turns to the facing). No collision
 //    (every sweep is clear). A LedgeVault exit runs HostLedgeVault on the request: enter() and motion(), then
-//    frameStart, check(), motion(); the driver's GroundJump and Run decline, Idle takes the exit.
+//    frameStart, check(), motion(); the driver's GroundJump and Run decline, Idle takes the exit. The ScaledLedgeExits
+//    (wall run, free-run launch, jump down) decline and are counted.
 // Checked: the clip reads (lengths and events exact, bone and root within 1 mm); every run leaves within 6 s with no
 // host query throwing; on clips with a sample time (SyncedAnimConnectEvent 0x2bb08463) the sync bone is within
 // 0.15 m of the ledge point on the first frame at or past it (the processor maps that bone onto the ledge); every
@@ -199,6 +200,13 @@ const char* ExitName(msm2host::ScaledLedgeExit e) {
   return "?";
 }
 
+struct LedgeExits final : msm2host::ScaledLedgeExits {
+  int wallRuns = 0, sprintMounts = 0, jumpDowns = 0;
+  bool wallRun() override { return ++wallRuns, false; }
+  bool sprintMount() override { return ++sprintMounts, false; }
+  bool jumpDown(const JumpDownParams&) override { return ++jumpDowns, false; }
+};
+
 struct VaultExits final : msm2host::LedgeVaultExits {
   const char* taken = nullptr;
   bool groundJump() override { return false; }
@@ -244,6 +252,7 @@ int main(int argc, char** argv) {
   tslp::LedgeWorld ledges(file.data());
   const auto tuning = msm2host::loadLedgeGrabTuning(argv[4]);
   ClearWorld world;
+  LedgeExits ledgeExits;
   alignas(16) static TransitionManager tm;
   std::map<std::string, int> exits;
   int runs = 0, sampled = 0, camMoves = 0, curveRuns = 0, lineRuns = 0, vaults = 0, vaultFrames = 0;
@@ -283,7 +292,7 @@ int main(int argc, char** argv) {
               anim.frameStart(dt);
               fr.frame++;
               fr.hero = Facing(hero, facing);
-              exit = host.check(fr, cam);
+              exit = host.check(fr, cam, ledgeExits);
               if (exit != msm2host::ScaledLedgeExit::None) break;
             }
             const auto m = host.motion(fr, cam);
@@ -355,6 +364,8 @@ int main(int argc, char** argv) {
                runs, sampled, worst, line.c_str());
   std::fprintf(stderr, "camera motion vf19: %d moves, %d runs on a camera curve, %d on the straight line, camera at most %.2f m from the ledge point\n",
                camMoves, curveRuns, lineRuns, camFar);
+  std::fprintf(stderr, "declined exits: TransitionWallRun %d, free-run launch %d, TransitionJumpDownFromLedge %d\n",
+               ledgeExits.wallRuns, ledgeExits.sprintMounts, ledgeExits.jumpDowns);
   std::fprintf(stderr, "LedgeVault: %d runs from up to %.2f m below the vault height, all left by frame %d, hero at "
                "most %.3f m from the vault height there\n", vaults, vaultRise, vaultFrames, vaultWorst);
   std::fprintf(stderr, "%s: %d failures\n", fails ? "FAIL" : "PASS", fails);

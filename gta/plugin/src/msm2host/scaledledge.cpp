@@ -32,9 +32,10 @@ void HostScaledLedge::enter(const st::ScaledLedgeJumpData& r, bool jump, const S
     st::ScaledLedgeOnEnter(m.p, st::kScaledAnimToLedgeClass, r.d, m.proc);
 }
 
-ScaledLedgeExit HostScaledLedge::check(const ScaledLedgeFrame& f, ScaledLedgeCamera& cam) {
+ScaledLedgeExit HostScaledLedge::check(const ScaledLedgeFrame& f, ScaledLedgeCamera& cam, ScaledLedgeExits& exits) {
     ScaledLedgeBase& m = m_->b;
     m.frame(f, cam);
+    m.exits = &exits;
     m.exit = ScaledLedgeExit::None;
     const bool left = m.jump ? st::ScaledLedgeJumpCheckTransitions(m.d, m.overLedgeType, m.drv)
                              : st::ScaledLedgeCheckTransitions(m.d, m.overLedgeType, m.drv);

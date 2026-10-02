@@ -67,6 +67,7 @@ struct ScaledLedgeBase {
     bool jump = false;
     const ScaledLedgeFrame* f = nullptr;
     ScaledLedgeCamera* cam = nullptr;
+    ScaledLedgeExits* exits = nullptr;  // check()'s
     const ag::Instance* clip = nullptr;  // the processor clip lookup, Clip() .. ClipDone()
     HostScaledLedge::Motion out{};
 
@@ -101,6 +102,10 @@ struct ScaledLedgeBase {
     void frame(const ScaledLedgeFrame& fr, ScaledLedgeCamera& c) {
         f = &fr;
         cam = &c;
+    }
+    bool taken(bool requested) {
+        if (requested) exit = ScaledLedgeExit::Taken;
+        return requested;
     }
     // A fresh state: no collision queries, the processor and driver zeroed with the HeroStateBase time scale 1
     // and flags 1 (+0x18, +0x25), both pointing at the ledge ref.
@@ -404,9 +409,9 @@ struct ScaledLedgeBase {
             m.exit = ScaledLedgeExit::BeamIdle;
             return true;
         }
-        bool WallRun() override { return false; }      // STAND-IN: TransitionWallRun from a ledge is not hosted
-        bool SprintMount() override { return false; }  // STAND-IN: HeroStateSprintMount is not hosted
-        bool JumpDown(const Vec3&) override { return false; }  // STAND-IN: TransitionJumpDown is not hosted
+        bool WallRun() override { return m.taken(m.exits->wallRun()); }
+        bool SprintMount() override { return m.taken(m.exits->sprintMount()); }
+        bool JumpDown(const Vec3& facing) override { return m.taken(m.exits->jumpDown({0, facing, 0, 0.0f, 0, 0, 0, 0})); }
         st::SwingJumpData LedgeJump(float height) override {
             JumpFill env(m);
             return st::SwingJumpFill(7, height, env);
