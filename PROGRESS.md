@@ -425,8 +425,12 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
 - tse_game follows the GTA run (gta-host 74b98337: seeded takeoff, pad-row dt): max 3.6 m over 420 frames on rt140.
   The GTA log has the web anchor (anchor_x/y/z, 97797a5f).
 - Ledge drops (lead): PivotToDismount's motion step 0x12f6b30 ported (oracle 25M checks, 0 mismatches);
-  HostPivotDismount (5d54af95) on the test set's 11 pivot requests, `pivot_host` 11 runs, 0 failures; not in Ported
-  yet, and its clips have no baked root track. The JumpDismount host waits for swing-host's TSAIR012 (ETA 08:30).
+  HostPivotDismount on the test set's pivot requests, `pivot_host` 15 runs, 0 failures (its clips are in place).
+  Ported wiring (pivot entry, JumpDismount via AirDriver::enterDismount) is a patch on swing-host's 3a42f9e4:
+  air_host 90948/0, airdive_host 56744/0, sprint_mount_host pass; lands with his merge (TSAIR012).
+- answer_diff (lead 6bc08d41, user GUIDANCE 09:38): tse_game --answers logs Ported's answers, tests/host/answer_diff
+  compares them with the recorded inputs. rt140: the host's mover +0x2d4 is 0 on every frame (every MoverVelocity 0;
+  MSM2 6.8 m/s xz), the tracker dt lags a frame.
 - Others since 05:30 (their RESULT posts): BeamMove ported and hosted (abilities 025459b6); wall crawl body
   processors ported (perch-issue 1aebd757) and World::capsuleCast/overlap on the engine world (557e613e); mover
   rider motion ported, the truck demo fix (zip-port f35c25a4); setting 0x59 recorded per TransitionSwing
