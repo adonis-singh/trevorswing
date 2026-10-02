@@ -15,7 +15,7 @@
   dropped frames; panels state, speed (both from position differences: the log's vx/vy/vz is the host's command,
   which GTA does not carry out), camera distance, host graph class/X/Lean. `engine` is the other agent's tse_game side.
 - Configs (mine): `sbs/{peter_fall_rt140,high_swings,corners_turns,swing_jump_chain}.json`, all Peter (the host is
-  Peter-only); peter_fall_rt140 handed over by the lead 20:50. launch-port owns `sbs/point_launch.json`. Since the
+  Peter-only); peter_fall_rt140 handed over by the lead 20:50. `sbs/swing_launch.json` (dev/swing_launch from launch-port 04:09: swing, wall run, point launch) replaced launch-port's Miles point_launch. Since the
   user's 20:20 guidance I own all renders and READY FOR ACCEPTANCE candidates, with gta5 priority.
 - Takeoff seed (lead ruling 21:37): all openings start with Peter's perch jump (BeamIdle, type 0x1c), which the host
   does not have. Config key `seed_takeoff` sends `swing_enter_jump <row> <hex>` (Peter's recorded Jump OnEnter
@@ -44,7 +44,7 @@
 - Next: rt140 opening matches at its clear spot (032358: Jump/Fall/Swing 93/115/141 vs 93/114/141). Left before
   READY: swing-host's root yaw (one-frame 150 deg spike inside web_swing_kick at 249-250, 64 deg at the fall entry)
   and feelcheck's in_fall on host_fall (asked gta-host 03:50). The watcher renders all 4 on the next plugin commit.
-  high_swings' recording does not swing at the RT (msm2-harness); point_launch is launch-port's.
+  high_swings' recording does not swing at the RT (msm2-harness); swing_launch spot clear to the RT, first run pending.
 
 ## 2026-10-01 01:40 — Pipeline
 
