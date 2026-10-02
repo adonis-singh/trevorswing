@@ -305,7 +305,10 @@ ped +0x320..+0x328, or with +0x1092 bit 2 stores it and +0xc to +0x32c and clear
 0x1b49ae0 and 0xc15d50. ProcessPhysics turns +0x320 into the desired velocity. `pedphys.spec` hook `pp_mover`
 records it (from 56add769). `[ped+0x50]` +0x0 is written by the mover extraction 0x15c7340 (at 0x15c7429, from the
 animation update 0x15c6eab; ported exactly, PENDING 3a) and cleared by 0xc15d50 (0xc15de6) after vf +0x210 used it,
-so the engine host's physics input from animation is the extraction's output.
+so the engine host's physics input from animation is the extraction's output. `tse::pedphys::mover`
+(`mover.cpp`, `1b49250.inc`, 7 functions) is vf +0x210 translated up to 0xc15d50, which it hands to
+`animAfterMover`, the engine's anim side. `tse_ped_dump_trace --hook pp_mover --lifted` patches the exe's 0xc15d50 to
+return at once so both runs stop there: 10-02 08:52 ew_* recordings, 4,142 calls, all equal.
 
 The ground update's argument is not an input: 0x1049b30 copies the ped matrix +0x60..+0x9f to its stack just
 before the call (0x104aa0e) and passes that (+0x30 = position); +0x40/+0x44 are stale stack bytes a 16-byte load
