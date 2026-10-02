@@ -214,7 +214,7 @@ on the segment 0x30d4560 -> contact) by radius - distance + 0.001 (0x3525b30), a
 needs a World query the host lacks: capsule overlap with the closest point on the obstacle.
 - Capsule ends: 0x3526300 (low) / 0x3526400 (high) = up +0x104 times mover +0x70 / +0x74 (hero 0.86 / 1.3, radius
   0.4, 5 rounds), or with +0x8a the local points +0x58 / +0x64 rotated by the actor (0x3967b0). Ported:
-  port/mover/body.cpp BodyBegin / BodyMorph (vf10 up to vf16, 0x3526940), tests/mover/body_oracle. 0x3522bb0 / 0x3522e10 add / remove the body offset (body
+  port/mover/body.cpp BodyBegin / BodyMorph / BodyIssue (vf10, 0x3526940, vf16), tests/mover/body_oracle. 0x3522bb0 / 0x3522e10 add / remove the body offset (body
   +0x84 = mover +0x4c..+0x54, or [body+0xb8] +0x6c) in world space with flag +0x95, else rotated by the actor.
 - Order: (1) when the capsule's radius changed (mover +0x78 vs [body+0xb8] +0x90, 0.001) or either end moved since
   last frame (1e-4 squared): depenetrate both ends of last frame's capsule (sphere query 0x2c006c0 at each end, the

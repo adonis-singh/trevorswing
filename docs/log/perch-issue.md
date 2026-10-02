@@ -489,3 +489,15 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - Found: 0x3522bb0 sums (z*r2 + x*r0) + (y*r1 + p), not the decompile's left-to-right order; the moved test is
   ja / jbe (NaN = not moved). The ends were swapped in my notes: 0x3526300 is the low end (0.86).
 - mover_oracle 200,000 cases still 0 mismatches.
+
+## 10-02 06:10 body processor vf16 (next cast) ported
+
+- port/mover/body.cpp BodyIssue (vf16 0x3524b30): slope bend (ground side hits by octant, ray at +-0.35 up), step-up
+  limit, capsule ends, reuse of last frame's async result, capsule cast (sync/async) or sphere sweep, Paused; BodyBegin
+  now calls it. BodyProc reuse fields +0x98..+0xc0; BodyWorld cast/ray/sweep queries.
+- tests/mover/body_oracle runs the real vf16: 200,000 cases, 95,709 slope rays, 27,791 targets bent, 167,566 casts,
+  76,838 async, 28,311 sweeps, 1,254 reused, 0 mismatches. Mutations 12/15 (missed: i &= 7 and s1 >= 1 are
+  equivalent; the step limit's q < 1e-15 branch is never reached by random inputs).
+- Found: every compare in vf16 is jae/jbe on the C-negated test, so NaN takes the other branch (bend, reuse, nudge);
+  the forward scale is 0 unless scale > 0; the bit-20 early return uses ucomiss + jne (NaN counts as equal).
+- mover_oracle 200,000 cases still 0.

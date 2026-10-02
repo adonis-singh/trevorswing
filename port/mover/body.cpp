@@ -3,6 +3,8 @@
 #include "msm2/ledge.h"
 #include "msm2/mover.h"
 
+#include <cstring>
+
 #include "../math/sse.h"
 
 namespace msm2::mover {
@@ -183,7 +185,172 @@ void BodyMorph(BodyProc& b, BodyWorld& w) {
   w.BodyRequestEnd();
 }
 
-void BodyBegin(BodyProc& b, BodyWorld& w) {
+namespace {
+
+bool Finite(float x) { return (__builtin_bit_cast(uint32_t, x) & 0x7f800000u) != 0x7f800000u; }
+
+// vf15 0x3524b00: the first hit, -1 without one.
+int PickHit(BodyWorld& w, uint64_t r) { return r ? (w.HitCount(r) > 0 ? 0 : -1) : -1; }
+
+// Length by the largest component: m * |v / m| (0 when m <= 0).
+sf ScaledLen(sf x, sf y, sf z) {
+  const sf mm = fmax_sse(fabs_bits(x), fmax_sse(fabs_bits(z), fabs_bits(y)));
+  if (!(kZero < mm)) return kZero;
+  const sf k = sf(1.0f) / mm;
+  const sf a = x * k, b = y * k, c = z * k;
+  return mm * sqrt_ss((a * a + b * b) + c * c);
+}
+
+// Normalised through the largest component; unchanged when it is not above 0.
+V3s ScaledNorm(sf x, sf y, sf z) {
+  const sf mm = fmax_sse(fabs_bits(x), fmax_sse(fabs_bits(z), fabs_bits(y)));
+  if (!(kZero < mm)) return {x, y, z};
+  const sf k = sf(1.0f) / mm;
+  const sf a = x * k, b = y * k, c = z * k;
+  const sf r = sf(1.0f) / sqrt_ss((a * a + b * b) + c * c);
+  return {a * r, b * r, c * r};
+}
+
+}  // namespace
+
+void BodyIssue(BodyProc& b, bool async, BodyWorld& w) {
+  MoverStandard& m = *w.Mover();
+  sf fx = kZero, fy = kZero, fz = 1.0f;
+  Vec3 row;
+  float scale;
+  if (w.ActorForward(&row, &scale)) {
+    const sf k = kZero < sf(scale) ? sf(1.0f) / scale : kZero;
+    fz = k * row.z, fy = k * row.y, fx = k * row.x;
+  }
+  auto same = [](float p, float q) { return !(p < q || q < p); };
+  if ((m.flags & 0x100000) && same(b.target.x, b.start.x) && same(b.target.y, b.start.y) && same(b.target.z, b.start.z))
+    return;
+  const Capsule& c = m.capsule;
+  w.BodyRequest(c.filter, c.filter2);
+  sf dz = sf(b.target.z) - b.start.z, dy = sf(b.target.y) - b.start.y, dx = sf(b.target.x) - b.start.x;
+  const sf ux = m.up.x, uy = m.up.y, uz = m.up.z;
+  if ((m.flags & 3) == 0) {
+    if ((m.flags >> 18 & 1) && sf(0.0001f) < ScaledLen(dx, dy, dz)) {
+      const sf cosMax = Cos(m.maxSlope);
+      bool ontoSide = false;
+      if ((m.flags & 0x20000) && m.pubHasSides) {
+        const sf a = AngleBetweenUnnorm(V3(fx, fy, fz), V3(dx, dy, dz));
+        const int e = simd::cvttss_si32(simd::set_ss(detail::floor_ss(a * sf(1.2732395f)).v));
+        int i = (a - sf(float(e))) < sf(0.5f) ? e : e + 1;
+        i &= int(0x80000007u);
+        if (i < 0) i = ((i - 1) | ~7) + 1;
+        Vec3 side;
+        std::memcpy(&side, (const uint8_t*)&m + offsetof(MoverStandard, pubSides) + i * 0xc, sizeof side);
+        ontoSide = cosMax <= (sf(side.y) * uy + sf(side.x) * ux) + sf(side.z) * uz;
+      }
+      if (!ontoSide) {
+        const sf ox = ux * sf(0.35f), oy = uy * sf(0.35f), oz = uz * sf(0.35f);
+        const Vec3 from = V3(ox + b.target.x, oy + b.target.y, sf(b.target.z) + oz);
+        const Vec3 to = V3(sf(b.target.x) - ox, sf(b.target.y) - oy, sf(b.target.z) - oz);
+        const uint64_t r = w.Ray(from, to);
+        const int hi = PickHit(w, r);
+        if (hi != -1) {
+          const Vec3 n = w.HitNormal(r, hi);
+          if (Finite(n.x) && Finite(n.y) && Finite(n.z)) {
+            const sf d = (ux * n.x + uy * n.y) + uz * n.z;
+            if (!(d >= cosMax)) {
+              const sf tz = sf(n.z) - d * uz, ty = sf(n.y) - d * uy, tx = sf(n.x) - d * ux;
+              const sf mz = sf(b.target.z) - b.start.z, my = sf(b.target.y) - b.start.y;
+              const sf mx = sf(b.target.x) - b.start.x;
+              const sf q = (tx * tx + ty * ty) + tz * tz;
+              const sf k = kTiny < fabs_bits(q) ? ((tx * mx + ty * my) + mz * tz) / q : kZero;
+              const sf px = k * tx;
+              if (!((px * tx + k * ty * ty) + k * tz * tz >= kZero)) {
+                const sf nz = (mz - k * tz) + b.start.z, ny = (my - k * ty) + b.start.y;
+                b.target.x = float((mx - px) + b.start.x);
+                b.target.y = float(ny);
+                b.target.z = float(nz);
+                dz = nz - b.start.z, dy = ny - b.start.y, dx = sf(b.target.x) - b.start.x;
+              }
+            }
+          }
+        }
+      }
+    }
+    if (m.pubFound && m.pubValidC) {
+      const sf k = (ux * dx + uy * dy) + uz * dz;
+      const sf hz = dz - uz * k, hy = dy - uy * k, hx = dx - ux * k;
+      const sf hl = ScaledLen(hx, hy, hz);
+      const Vec3& n1 = m.pubNormal;
+      const sf t1 = (hx * n1.x + hy * n1.y) + hz * n1.z;
+      const sf az = hz - t1 * n1.z, ay = hy - t1 * n1.y, ax = hx - t1 * n1.x;
+      const V3s a = ScaledNorm(ax, ay, az);
+      const Vec3& n2 = m.pubNormalC;
+      const sf t2 = (hx * n2.x + hy * n2.y) + hz * n2.z;
+      const V3s e = ScaledNorm(hx - t2 * n2.x, hy - t2 * n2.y, hz - t2 * n2.z);
+      const sf s1 = (ux * a.x + uy * a.y) + uz * a.z;
+      const sf s2 = (ux * e.x + uy * e.y) + uz * e.z;
+      const sf one = 1.0f;
+      sf tans = kZero;
+      if (!(s1 >= one)) tans = s1 / sqrt_ss(fmax_sse(one - s1 * s1, kZero));
+      if (!(s2 >= one)) tans = tans - s2 / sqrt_ss(fmax_sse(one - s2 * s2, kZero));
+      if (sf(0.005f) < s1 && sf(0.0001f) < hl && sf(0.0001f) < tans) {
+        const Vec3& p1 = m.pubPoint;
+        const Vec3& p3 = m.pubPointC;
+        const sf rise = (((((sf(p3.x) - p1.x) * ux + uy * (sf(p3.y) - p1.y)) + uz * (sf(p3.z) - p1.z)) -
+                          c.highHeight) - c.radius) - sf(0.005f);
+        const sf lim = fmax_sse(rise / tans, kZero);
+        if (lim < hl) {
+          const sf q = (ax * ax + ay * ay) + az * az;
+          const sf kk = lim / sqrt_ss(q);
+          const bool tiny = q < kTiny;
+          const sf vx = tiny ? lim : kk * ax, vy = tiny ? kZero : kk * ay, vz = tiny ? kZero : kk * az;
+          const sf ev = (uy * vy + ux * vx) + uz * vz;
+          const sf uu = (ux * ux + uy * uy) + uz * uz;
+          const sf ku = kTiny < fabs_bits(uu) ? k / uu : kZero;
+          const sf nz = uz * ku + (vz - uz * ev), ny = uy * ku + (vy - uy * ev), nx = (vx - ux * ev) + ux * ku;
+          b.target = V3(nx + b.start.x, ny + b.start.y, nz + b.start.z);
+        }
+      }
+    }
+  }
+  const Vec3 hv = EndHigh(w, m), lv = EndLow(w, m);
+  Vec3 highS = Add(hv, b.start), highT = Add(hv, b.target), lowS = Add(lv, b.start), lowT = Add(lv, b.target);
+  if (b.hasOffset) {
+    const bool bw = b.worldOffset;
+    highS = AddOffset(w, highS, b.offset, bw);
+    highT = AddOffset(w, highT, b.offset, bw);
+    lowS = AddOffset(w, lowS, b.offset, bw);
+    lowT = AddOffset(w, lowT, b.offset, bw);
+  }
+  const sf r = c.radius;
+  uint64_t result = 0;
+  b.castHandle = 0xffff;
+  auto dist2 = [](const Vec3& p, const Vec3& q) {
+    const sf x = sf(p.x) - q.x, y = sf(p.y) - q.y, z = sf(p.z) - q.z;
+    return (x * x + y * y) + z * z;
+  };
+  const sf near = r * r * sf(0.0225f);
+  if (b.reuse && !(dist2(b.reuseFrom, lowS) >= near) && !(dist2(b.reuseTo, lowT) >= near) && w.Ready(b.reuseHandle) &&
+      w.Valid(b.reuseHandle)) {
+    ++b.reused;
+    result = w.Result(b.reuseHandle);
+  } else if (!(m.flags & 0x200)) {
+    Vec3 d = Sub(lowT, lowS);
+    if (!((sf(d.y) * d.y + sf(d.x) * d.x) + sf(d.z) * d.z >= sf(0.0001f)))
+      d = V3(fx * sf(0.001f) + d.x, fy * sf(0.001f) + d.y, fz * sf(0.001f) + d.z);
+    if (!w.Paused()) {
+      if (async) b.castHandle = w.IssueCapsuleCast(highS, lowS, c.radius, d);
+      else result = w.CapsuleCast(highS, lowS, c.radius, d);
+    }
+  } else {
+    if (!(dist2(lowS, lowT) >= sf(0.0001f)))
+      lowT = V3(sf(lowT.x) + fx * sf(0.001f), sf(lowT.y) + fy * sf(0.001f), sf(lowT.z) + fz * sf(0.001f));
+    if (!w.Paused()) {
+      if (async) b.castHandle = w.IssueSweep(lowS, lowT, c.radius);
+      else result = w.Sweep(lowS, lowT, c.radius);
+    }
+  }
+  b.castResult = result;
+  w.BodyRequestEnd();
+}
+
+void BodyBegin(BodyProc& b, bool async, BodyWorld& w) {
   MoverStandard& m = *w.Mover();
   b.start = m.position;
   b.target = m.queued;
@@ -195,6 +362,7 @@ void BodyBegin(BodyProc& b, BodyWorld& w) {
   b.delta = {0.0f, 0.0f, 0.0f};
   if (!(m.flags >> 26 & 1) && !off && (m.flags & 0x2000003) == 0x2000000) BodyMorph(b, w);
   m.flags &= ~0x4000000u;
+  BodyIssue(b, async, w);
   b.pending = 1;
 }
 

@@ -339,10 +339,17 @@ struct BodyProc {
   uint8_t pending;      // +0x94 a move to collect (vf13)
   uint8_t worldOffset;  // +0x95 mover +0x89
   uint8_t hasOffset;    // +0x96 offset nonzero
-  uint8_t pad97[0x2d];
-  Vec3 delta;           // +0xc4 position change by the capsule morph
+  uint8_t pad97;
+  uint32_t reuseHandle;  // +0x98 an async cast vf16 takes over when its low end ran from near reuseFrom to near
+  Vec3 reuseFrom;        // +0x9c reuseTo (0.15 radius)
+  Vec3 reuseTo;          // +0xa8
+  uint8_t reuse;         // +0xb4
+  uint8_t padb5[0xb];
+  int32_t reused;        // +0xc0 casts taken over
+  Vec3 delta;            // +0xc4 position change by the capsule morph
 };
 static_assert(offsetof(BodyProc, move) == 0x60 && offsetof(BodyProc, steps) == 0x90 &&
+              offsetof(BodyProc, reuseHandle) == 0x98 && offsetof(BodyProc, reused) == 0xc0 &&
               offsetof(BodyProc, delta) == 0xc4);
 
 // The body processor's +0xb8 component: the capsule of the last frame, written by vf13.
@@ -373,17 +380,40 @@ struct BodyWorld {
   virtual uint64_t CapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) = 0;
   virtual Vec3 HitPos(uint64_t r) = 0;         // 0x2bf1a40(r, 0): the closest point of the first hit
   virtual float HitFraction(uint64_t r) = 0;   // 0x2bf1a80(r, 0)
+  // [actor]: forward row +0x20 and scale +0x78; false without the object.
+  virtual bool ActorForward(Vec3* row, float* scale) = 0;
+  virtual bool Paused() = 0;                   // .data 0xc10e6f0
+  // Immediate ray 0x2c00720, sphere sweep 0x2c00950; async capsule cast 0x2c007d0 and sphere sweep 0x2c00900
+  // (handles).
+  virtual uint64_t Ray(const Vec3& from, const Vec3& to) = 0;
+  virtual uint64_t Sweep(const Vec3& from, const Vec3& to, float radius) = 0;
+  virtual uint32_t IssueCapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) = 0;
+  virtual uint32_t IssueSweep(const Vec3& from, const Vec3& to, float radius) = 0;
+  virtual bool Ready(uint32_t handle) = 0;     // 0x2beead0(&handle)
+  virtual bool Valid(uint32_t handle) = 0;     // 0x2beeac0(&handle)
+  virtual uint64_t Result(uint32_t& handle) = 0;  // Coll_GetResult 0x2beea10; handle = 0xffff
+  virtual int HitCount(uint64_t r) = 0;        // 0x2bf18b0
+  virtual Vec3 HitNormal(uint64_t r, int i) = 0;  // 0x2bf1610(ref, r, i), 0x2bf1980(ref)
 };
 
 // MoveProcessorBodyStandard vf10 0x35235b0 up to its vf16 call: start = position, target = queued position, the
 // capsule offset; the capsule morph 0x3526940 when +0x154 & 0x2000003 == 0x2000000 without bit 26 and without
 // 0x3513c10; bit 26 cleared.
-void BodyBegin(BodyProc& b, BodyWorld& w);
+void BodyBegin(BodyProc& b, bool async, BodyWorld& w);
 // 0x3526940: last frame's capsule (history) at the current position is turned into this frame's: when its shape
 // changed, both new ends are pushed out of overlaps (up to `rounds`) and the push moves the old capsule; when the up
 // changed, its centre sphere is pushed out and its ends turned onto the new up; then a capsule cast carries it to the
 // new ends. The position (start and mover +0x110) becomes its low end less the low end's offset.
 void BodyMorph(BodyProc& b, BodyWorld& w);
+// vf16 0x3524b30(proc, mover +0x4c, mover +0x4c, async): the cast of the capsule from start to target. Nothing with
+// +0x154 bit 20 and target == start. With +0x154 & 3 == 0 the target is first bent: with bit 18, a move over 1e-4
+// that does not run onto the published side hit of its octant (bit 17 and +0x45e; the octant comes from the angle to
+// the actor's forward) loses its part into a steeper face (maxSlope) a ray at the target +-0.35 up finds; with the
+// ground and record C published (+0x45f, +0x461) the rise between their planes caps the move. Then a cast from the
+// start ends along low end target - start (the actor's forward * 0.001 when shorter than 0.01): the async cast of
+// last frame when both low ends are within 0.15 radius of it, else a capsule cast (sync into +0x58, async into
+// +0x50), or a sphere sweep of the low end with +0x154 bit 9.
+void BodyIssue(BodyProc& b, bool async, BodyWorld& w);
 
 // vf10 0x3529830(proc, async).
 void GroundIssue(GroundProc& p, bool async, MoverWorld& w);
