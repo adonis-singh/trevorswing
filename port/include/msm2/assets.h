@@ -1,0 +1,71 @@
+// MSM2's own game files, read at run time from the player's install: the toc, the DSAR archives (LZ4 blocks), DAT1
+// containers, textures and materials. Formats as in Tkachov's ALERT (dat1lib); see docs/re/webline-render.md.
+#pragma once
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace msm2::assets {
+
+// Asset id of a path: CRC-64 (poly 0xC96C5795D7870F42) of the lower-cased, '/'-separated path, >> 2 | 1 << 63.
+uint64_t AssetId(std::string_view path);
+
+// The install's toc and archives. Extract returns the toc header followed by the asset body, as stored.
+class Archives {
+ public:
+  explicit Archives(const std::string& gameDir);
+  ~Archives();
+  std::vector<uint8_t> Extract(std::string_view path) const;
+
+ private:
+  struct Archive;
+  struct Entry {
+    uint32_t size, archive, offset;
+    int32_t header;
+  };
+  std::string dir_;
+  std::vector<uint8_t> toc_;
+  std::span<const uint64_t> ids_;
+  std::span<const Entry> entries_;
+  std::span<const std::array<uint32_t, 2>> spans_;
+  const uint8_t* headers_ = nullptr;
+  std::vector<std::string> archiveNames_;
+  mutable std::vector<std::unique_ptr<Archive>> archives_;
+};
+
+// A DAT1 container inside an asset (located by its magic).
+struct Dat1 {
+  explicit Dat1(std::span<const uint8_t> asset);
+  std::span<const uint8_t> Section(uint32_t tag) const;
+  const char* String(uint32_t offset) const { return reinterpret_cast<const char*>(base + offset); }
+  const uint8_t* base;
+  uint32_t size;
+  std::span<const uint8_t> asset;
+};
+
+// A .texture asset whose mips are all in the SD part (header section 0x4EDE3593, hd_len 0).
+struct Texture {
+  uint32_t width, height, mips, dxgiFormat;
+  std::vector<uint8_t> data;  // mip 0 first, tightly packed blocks
+};
+Texture LoadTexture(const Archives& a, std::string_view path);
+
+// A .material over its .materialgraph: the material constant buffer (graph defaults 0xA59F667B at the offsets of
+// 0x45C4F4C0, overridden by the material's 0xF5260180 values with the same name hash; names the graph lacks are
+// dropped) and the texture of each graph slot (0x1CAFE804, overridden by slot name hash).
+struct Material {
+  std::string graph;
+  std::vector<float> constants;
+  struct Slot {
+    uint32_t nameHash;
+    std::string texture;
+  };
+  std::vector<Slot> slots;
+};
+Material LoadMaterial(const Archives& a, std::string_view path);
+
+}  // namespace msm2::assets

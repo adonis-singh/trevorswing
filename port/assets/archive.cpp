@@ -1,0 +1,268 @@
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+
+#include "msm2/assets.h"
+
+namespace msm2::assets {
+
+namespace {
+
+[[noreturn]] void Fail(const char* what, std::string_view detail) {
+  std::fprintf(stderr, "msm2 assets: %s %.*s\n", what, int(detail.size()), detail.data());
+  std::abort();
+}
+
+template <class T>
+T Get(const uint8_t* p) {
+  T v;
+  std::memcpy(&v, p, sizeof v);
+  return v;
+}
+
+std::string Normalize(std::string_view path) {
+  std::string s;
+  for (char c : path) {
+    c = c == '\\' ? '/' : char(c >= 'A' && c <= 'Z' ? c + 32 : c);
+    if (c == '/' && !s.empty() && s.back() == '/') continue;
+    s += c;
+  }
+  return s;
+}
+
+std::vector<uint8_t> ReadFile(const std::string& path) {
+  std::ifstream f(path, std::ios::binary | std::ios::ate);
+  if (!f) Fail("cannot open", path);
+  std::vector<uint8_t> b(size_t(f.tellg()));
+  f.seekg(0);
+  if (!f.read(reinterpret_cast<char*>(b.data()), std::streamsize(b.size()))) Fail("short read", path);
+  return b;
+}
+
+// LZ4 block format (no frame): token, literals, 16-bit match offset, match length + 4.
+void Lz4Block(const uint8_t* s, size_t n, uint8_t* dst, size_t out) {
+  const uint8_t* se = s + n;
+  uint8_t* d = dst;
+  uint8_t* de = dst + out;
+  auto length = [&](size_t v) {
+    if (v == 15)
+      for (uint8_t b = 255; b == 255;) v += b = *s++;
+    return v;
+  };
+  for (;;) {
+    uint8_t tok = *s++;
+    size_t lit = length(tok >> 4);
+    if (size_t(de - d) < lit || size_t(se - s) < lit) Fail("lz4 literal overrun", "");
+    std::memcpy(d, s, lit);
+    d += lit;
+    s += lit;
+    if (s == se) break;
+    size_t off = size_t(s[0]) | size_t(s[1]) << 8;
+    s += 2;
+    size_t len = length(tok & 15) + 4;
+    if (off == 0 || off > size_t(d - dst) || size_t(de - d) < len) Fail("lz4 bad match", "");
+    for (const uint8_t* m = d - off; len--;) *d++ = *m++;
+  }
+  if (d != de) Fail("lz4 size mismatch", "");
+}
+
+}  // namespace
+
+uint64_t AssetId(std::string_view path) {
+  static const auto table = [] {
+    std::array<uint64_t, 256> t{};
+    for (uint32_t i = 0; i < 256; ++i) {
+      uint64_t c = i;
+      for (int k = 0; k < 8; ++k) c = c & 1 ? c >> 1 ^ 0xC96C5795D7870F42ull : c >> 1;
+      t[i] = c;
+    }
+    return t;
+  }();
+  uint64_t v = 0xC96C5795D7870F42ull;
+  for (unsigned char b : Normalize(path)) v = v >> 8 ^ table[(v ^ b) & 0xff];
+  return v >> 2 | 1ull << 63;
+}
+
+// A DSAR archive: 32-byte header (block count +8, header end +12), then 32-byte blocks {u64 real offset, u64 file
+// offset, u32 real size, u32 stored size, u8 type (3 = LZ4)}. Archives without the DSAR magic are stored raw.
+struct Archives::Archive {
+  struct Block {
+    uint64_t realOff, compOff;
+    uint32_t realSize, compSize;
+    uint8_t type, pad[7];
+  };
+  std::ifstream f;
+  std::string path;
+  std::vector<Block> blocks;
+  size_t cached = SIZE_MAX;
+  std::vector<uint8_t> cache;
+
+  explicit Archive(std::string p) : f(p, std::ios::binary), path(std::move(p)) {
+    if (!f) Fail("cannot open", path);
+    uint8_t head[32];
+    ReadRaw(0, head, 32);
+    if (Get<uint32_t>(head) != 0x52415344) return;
+    blocks.resize((Get<uint32_t>(head + 12) - 32) / sizeof(Block));
+    ReadRaw(32, reinterpret_cast<uint8_t*>(blocks.data()), blocks.size() * sizeof(Block));
+  }
+
+  void ReadRaw(uint64_t off, uint8_t* out, size_t n) {
+    f.seekg(std::streamoff(off));
+    if (!f.read(reinterpret_cast<char*>(out), std::streamsize(n))) Fail("short read", path);
+  }
+
+  const std::vector<uint8_t>& BlockData(size_t i) {
+    if (cached == i) return cache;
+    const Block& b = blocks[i];
+    if (b.type != 3) Fail("DSAR block type is not LZ4 in", path);
+    std::vector<uint8_t> comp(b.compSize);
+    ReadRaw(b.compOff, comp.data(), comp.size());
+    cache.resize(b.realSize);
+    Lz4Block(comp.data(), comp.size(), cache.data(), cache.size());
+    cached = i;
+    return cache;
+  }
+
+  void Read(uint64_t off, uint8_t* out, size_t n) {
+    if (blocks.empty()) return ReadRaw(off, out, n);
+    auto it = std::upper_bound(blocks.begin(), blocks.end(), off, [](uint64_t o, const Block& b) { return o < b.realOff; });
+    for (size_t i = size_t(it - blocks.begin()) - 1; n; ++i) {
+      const std::vector<uint8_t>& d = BlockData(i);
+      size_t at = size_t(off - blocks[i].realOff);
+      size_t take = std::min(n, d.size() - at);
+      std::memcpy(out, d.data() + at, take);
+      out += take;
+      off += take;
+      n -= take;
+    }
+  }
+};
+
+// toc: u32 magic 0x34E89035, u32 size, then a DAT1 with the sorted asset ids per span (0x506D7B8A), the entries
+// (0x65BCF461: size, archive, offset, header), the spans (0xEDE8ADA9: start, count), the asset headers (0x654BDED9)
+// and the archive names (0x398ABFF0, 66 bytes each, name in the first 40).
+Archives::Archives(const std::string& gameDir) : dir_(gameDir) {
+  toc_ = ReadFile(dir_ + "/toc");
+  if (Get<uint32_t>(toc_.data()) != 0x34E89035) Fail("bad toc magic in", dir_);
+  toc_.erase(toc_.begin(), toc_.begin() + 8);
+  Dat1 d(toc_);
+  auto ids = d.Section(0x506D7B8A);
+  ids_ = {reinterpret_cast<const uint64_t*>(ids.data()), ids.size() / 8};
+  auto ent = d.Section(0x65BCF461);
+  entries_ = {reinterpret_cast<const Entry*>(ent.data()), ent.size() / sizeof(Entry)};
+  auto sp = d.Section(0xEDE8ADA9);
+  spans_ = {reinterpret_cast<const std::array<uint32_t, 2>*>(sp.data()), sp.size() / 8};
+  headers_ = d.Section(0x654BDED9).data();
+  auto names = d.Section(0x398ABFF0);
+  for (size_t o = 0; o + 66 <= names.size(); o += 66) {
+    const char* n = reinterpret_cast<const char*>(names.data() + o);
+    archiveNames_.push_back(Normalize(std::string_view(n, strnlen(n, 40))));
+  }
+  archives_.resize(archiveNames_.size());
+}
+
+Archives::~Archives() = default;
+
+std::vector<uint8_t> Archives::Extract(std::string_view path) const {
+  const uint64_t id = AssetId(path);
+  for (const auto& [start, count] : spans_) {
+    auto seg = ids_.subspan(start, count);
+    auto it = std::lower_bound(seg.begin(), seg.end(), id);
+    if (it == seg.end() || *it != id) continue;
+    const Entry& e = entries_[start + size_t(it - seg.begin())];
+    std::vector<uint8_t> out;
+    if (e.header != -1) {
+      const uint8_t* h = headers_ + e.header;
+      out.assign(h, h + 8 + h[5] * 8 + Get<uint16_t>(h + 6));
+    }
+    size_t at = out.size();
+    out.resize(at + e.size);
+    auto& ar = archives_[e.archive];
+    if (!ar) ar = std::make_unique<Archive>(dir_ + "/" + archiveNames_[e.archive]);
+    ar->Read(e.offset, out.data() + at, e.size);
+    return out;
+  }
+  Fail("not in toc:", path);
+}
+
+// DAT1: u32 magic, u32 type, u32 size, u16 section count, u16 n; then {u32 tag, u32 offset, u32 size} per section,
+// n 8-byte entries, and the strings.
+Dat1::Dat1(std::span<const uint8_t> a) : asset(a) {
+  size_t at = 0;
+  if (Get<uint32_t>(a.data()) != 0x44415431) at = 8 + a[5] * 8 + Get<uint16_t>(a.data() + 6);
+  if (Get<uint32_t>(a.data() + at) != 0x44415431) Fail("no DAT1", "");
+  base = a.data() + at;
+  size = Get<uint32_t>(base + 8);
+}
+
+std::span<const uint8_t> Dat1::Section(uint32_t tag) const {
+  const uint16_t n = Get<uint16_t>(base + 12);
+  for (uint16_t i = 0; i < n; ++i) {
+    const uint8_t* s = base + 16 + 12 * i;
+    if (Get<uint32_t>(s) == tag) return {base + Get<uint32_t>(s + 4), Get<uint32_t>(s + 8)};
+  }
+  char t[16];
+  std::snprintf(t, sizeof t, "%08X", tag);
+  Fail("no DAT1 section", t);
+}
+
+// Texture header 0x4EDE3593: u32 sd_len, u32 hd_len, u16 hd w, h, u16 sd w, h, u16 array, u8, u8, u32, u16 DXGI
+// format (+24), u16 sd mips (+26). The SD mips follow the DAT1.
+Texture LoadTexture(const Archives& a, std::string_view path) {
+  std::vector<uint8_t> b = a.Extract(path);
+  Dat1 d(b);
+  const uint8_t* h = d.Section(0x4EDE3593).data();
+  if (Get<uint32_t>(h + 4) != 0) Fail("texture has an HD part:", path);
+  Texture t{Get<uint16_t>(h + 12), Get<uint16_t>(h + 14), Get<uint16_t>(h + 26), Get<uint16_t>(h + 24), {}};
+  const uint8_t* data = d.base + d.size;
+  const uint32_t len = Get<uint32_t>(h);
+  if (data + len != b.data() + b.size()) Fail("texture size mismatch:", path);
+  t.data.assign(data, data + len);
+  return t;
+}
+
+// Graph: 0x45C4F4C0 {u16 offset, u16 size, u32 name hash} into the defaults 0xA59F667B; 0x1CAFE804 {u32 path string,
+// u16, u16, u32 slot name hash, u32} per texture slot. Material 0xF5260180: u32 size, u32 count, u32 values offset,
+// u32, u32, u32 texture count, u32 textures offset, u32 strings offset, then {u16 offset, u16 size, u32 hash} at +0x28;
+// textures {u32 string offset, u32 slot name hash}. The graph path is the string after "Material Built File".
+Material LoadMaterial(const Archives& a, std::string_view path) {
+  std::vector<uint8_t> mb = a.Extract(path);
+  Dat1 md(mb);
+  const char* built = md.String(16 + 12 * Get<uint16_t>(md.base + 12) + 8 * Get<uint16_t>(md.base + 14));
+  if (std::strcmp(built, "Material Built File") != 0) Fail("unexpected material strings in", path);
+  Material m;
+  m.graph = Normalize(built + std::strlen(built) + 1);
+  std::vector<uint8_t> gb = a.Extract(m.graph);
+  Dat1 gd(gb);
+  auto defaults = gd.Section(0xA59F667B);
+  m.constants.resize(defaults.size() / 4);
+  std::memcpy(m.constants.data(), defaults.data(), defaults.size());
+  auto keys = gd.Section(0x45C4F4C0);
+  auto mp = md.Section(0xF5260180);
+  const uint8_t* p = mp.data();
+  for (uint32_t i = 0, n = Get<uint32_t>(p + 4); i < n; ++i) {
+    const uint8_t* e = p + 0x28 + 8 * i;
+    for (size_t k = 0; k < keys.size(); k += 8) {
+      if (Get<uint32_t>(keys.data() + k + 4) != Get<uint32_t>(e + 4)) continue;
+      const uint16_t size = Get<uint16_t>(e + 2);
+      if (Get<uint16_t>(keys.data() + k + 2) != size) Fail("parameter size differs from the graph in", path);
+      std::memcpy(reinterpret_cast<uint8_t*>(m.constants.data()) + Get<uint16_t>(keys.data() + k),
+                  p + Get<uint32_t>(p + 8) + Get<uint16_t>(e), size);
+    }
+  }
+  auto tex = gd.Section(0x1CAFE804);
+  for (size_t k = 0; k < tex.size(); k += 16)
+    m.slots.push_back({Get<uint32_t>(tex.data() + k + 8), Normalize(gd.String(Get<uint32_t>(tex.data() + k)))});
+  const char* strings = reinterpret_cast<const char*>(p + Get<uint32_t>(p + 28));
+  for (uint32_t i = 0, n = Get<uint32_t>(p + 20); i < n; ++i) {
+    const uint8_t* e = p + Get<uint32_t>(p + 24) + 8 * i;
+    auto s = std::find_if(m.slots.begin(), m.slots.end(), [&](const Material::Slot& x) { return x.nameHash == Get<uint32_t>(e + 4); });
+    if (s == m.slots.end()) Fail("material texture slot not in the graph:", path);
+    s->texture = Normalize(strings + Get<uint32_t>(e));
+  }
+  return m;
+}
+
+}  // namespace msm2::assets
