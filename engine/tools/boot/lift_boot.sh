@@ -45,6 +45,7 @@ host=(
   --icall '512279c=g[0]=hostStrtoul(g[1],g[2],g[8]);' --icall '5121724=__builtin_trap();'
   --icall '51225ac=g[0]=hostSetErrno(g[1]);' --icall '512254c=g[0]=hostGetErrno(g[1]);'
   --icall '51225c4=__builtin_trap();' --icall '283d7f8=__builtin_trap();'
+  --icall '5122384=__builtin_trap();' --icall '5121c34=__builtin_trap();'
   --icall '512140c=g[0]=1;' --icall '51214fc=hostSystemInfo(g[1]);' --icall '5121604=g[0]=hostHandle();'
   --icall '5121674=g[0]=1;' --icall '512173c=g[0]=1;' --icall '283c7e0=__builtin_trap();'
   --icall '512249c=__builtin_trap();'
@@ -171,10 +172,12 @@ entries=(
 # vtables of objects the boot calls virtually (the local device 0x24892c0, the relative device 0x2489490, the
 # packfile 0x2488e90, the memory: device 0x2489660 the parser reads buffers with, the multi-allocator 0x248e3b0 and
 # its allocators 0x248e050, the config 0x25ef878, 0x25eef80 the parser's functions build, the pool allocator
-# 0x247cf90 of the constant .data object 0x286a310 that the pool constructor 0x15a490 allocates with). GTA has no
-# RTTI: a vtable ends at a slot that is not a .text address or at the next 8-aligned address the code references
+# 0x247cf90 of the constant .data object 0x286a310 that the pool constructor 0x15a490 allocates with, and the
+# multi-allocator's allocator 5 0x248ec80, constructor 0x141560, it allocates from, the factory 0x2736960 of the
+# object 0x4f5eb40 = [0x294efd8], static init 0x22ca340, that the streaming init 0x1276b90 calls). GTA has no RTTI:
+# a vtable ends at a slot that is not a .text address or at the next 8-aligned address the code references
 # (gta-re/xref.py's riprel.npz); every slot's function is a root.
-vtables=(24892c0 2489490 2488e90 2489660 248e3b0 248e050 25ef878 25eef80 247cf90)
+vtables=(24892c0 2489490 2488e90 2489660 248e3b0 248e050 25ef878 25eef80 247cf90 248ec80 2736960)
 # the game config load runs rage's parser (0xa90000-0xb20000), whose streams (xml 0x261ebf0, rbf 0x261ec80, ...),
 # instance visitors (0x261e420) and member handlers it calls virtually: every vtable that code takes with lea
 vtables+=($(python3 -c "
@@ -197,10 +200,14 @@ print(' '.join(f'{im.u64(0x28386f0 + 8 * (3 + k)) - BASE:x}' for k in range($cou
 listed=$(python3 engine/tools/boot/init_list.py $inits)
 # gameconfig.xml's structures: fwAllConfigs (registered by 0x15d7d0) and the one type its items name, CGameConfig
 # (0x12bb4e0, name hash 0xfbc958e3): their registrations, the static initializers that list them (and store their
-# members' container factories), and the container vtables those factories build
-{ read -r registrations; read -r config_inits; read -r config_vtables; } < <(
+# members' container factories), the callbacks those take, and the vtables the callbacks build
+{ read -r config_taken; read -r config_vtables; } < <(
   python3 engine/tools/boot/registrations.py 15d7d0 12bb4e0 --inits $inits)
 vtables+=($config_vtables)
+# the objects CPhysics init builds (the level, its broadphase 0x2657eb0, the simulator, the material manager, ...)
+# and the globals the static init 0x5198f0 builds (the asset folder object 0x25ef2a0 the material manager reads
+# through, ...): the vtables their direct-call closures take
+vtables+=($(python3 engine/tools/boot/code_refs.py 10460e0 5198f0))
 # functions the startup 0xff7c0 calls through pointers: slot 0 of the exit file object 0x2e88f60 (vtable 0x247b010,
 # static init 0x21c0), which formats the exit file's path (the other slots write the file when GTA exits), and the
 # hook 0x2b03e80 it calls last; the parser's format handlers 0xac20f0 registers (xml, rbf and pso readers and
@@ -223,13 +230,14 @@ for vt in (int(a, 16) for a in sys.argv[1:]):
         a += 8
 print(' '.join(f'{f:x}' for f in sorted(fs)))" "${vtables[@]}")
 # 0xaa2f70 fills the allocator function table 0x41518b0; zlib's inflateInit2_ 0x11f060 its stream's default
-# zalloc/zfree (0x11cbb0, 0x11cbc0) for the packfile's entries; each config registration takes its structure's
-# parser callbacks (new, placement new, delete, get structure), each config static initializer the factories
-roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20 --taken 11f060)
-for f in $registrations $config_inits; do roots+=(--taken "$f"); done
+# zalloc/zfree (0x11cbb0, 0x11cbc0) for the packfile's entries, the streaming's 0x22ca100 and 0x22c9f20 theirs
+# (0x22ca330 ...); the config's registrations, static initializers and callbacks take the parser callbacks, the
+# container factories and what the constructors install
+roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20 --taken 11f060 --taken 22ca100 --taken 22c9f20)
+for f in $config_taken; do roots+=(--taken "$f"); done
 # where the protection's guards return to: engine/tools/boot/guards.py boot.inc prints those not yet in the tree
 guarded=(599509 4d6be 522ca c33e5 142bf40 148ce60 1493b40 1522740 15d1700 15d78ca 15d7910 15d7918 15d79ec 15d7a60
-  15d7a68 15d7af4 15d7b6a 15d7bb0 15d7bb8 15d7c8c 15d7cf0 53e72e4 56c2afd 571d903 59257df)
+  15d7a68 15d7af4 15d7b6a 15d7bb0 15d7bb8 15d7c8c 15d7cf0 53e72e4 56c2afd 571d903 59257df 4c8f4 543ab 543c9 54580)
 for f in $methods "${indirect[@]}" $inits $listed "${guarded[@]}"; do roots+=(--root "$f"); done
 args=(10460e0 liftedPhysicsInit '->void' --follow --gs gTeb --rsp-arg --vtables-global --rdata-global --open-sites
       --return-rewrites --text-pool
