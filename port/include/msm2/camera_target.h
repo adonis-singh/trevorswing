@@ -105,6 +105,12 @@ void CameraTargetBlender_SetSignedAxes(CameraTargetBlender& b, bool on);
 void CameraTargetBlender_Catchup(CameraTargetBlender& b, float hold, float time);
 // 0x3334000: the next update puts the position on the target; with vel, the axis velocities from that jump.
 void CameraTargetBlender_Snap(CameraTargetBlender& b, bool vel);
+// 0x33341a0(b, time): hold, with hold_offset decaying to 0 over `time` (rate -1 for time < 0, 1e30 under 1 ms). The
+// offset is first retaken in the frame of the camera actor's transform component 0xbae3190; the host's camera actor
+// has none, so it is kept.
+void CameraTargetBlender_Hold(CameraTargetBlender& b, float time);
+// 0x33336a0: hold and hold_offset_decay off.
+void CameraTargetBlender_HoldRelease(CameraTargetBlender& b);
 
 // ---- The hero camera's target: HeroCameraManager 0x1064220 (Update 0x10665a0) writes the CameraTargetManual
 // (ClassInfo 0xae71c80, handle cm+0x1bc) that the blender and the mover read. docs/re/swing-camera.md 5d.

@@ -165,6 +165,45 @@ void FollowController_PivotVec(FollowController& c, float dt, bool snap, const P
   c.pivot_reset = 0;
 }
 
+void FollowController_PivotUp(FollowController& c, const Vec3& up, bool b) {
+  c.pivot_vec = Norm(up);
+  c.pivot_mode = 3 + int32_t(b);
+}
+
+void FollowController_PivotPoint(FollowController& c, const Vec3& p, const Mat4& cam) {
+  c.pivot_mode = 5;
+  c.pivot_e18 = p;
+  c.pivot_vec = FollowController_Pivot(c, cam);
+}
+
+void FollowController_PivotRelease(FollowController& c, const Mat4& cam, float gain, float damp, float rate) {
+  c.pivot_from = FollowController_Pivot(c, cam);
+  c.pivot_vec = c.pivot_from;
+  c.pivot_gain = gain;
+  c.pivot_damp = damp;
+  c.pivot_rate = rate;
+  c.pivot_w_vel = c.pivot_w = 0.0f;
+  c.pivot_mode = 2;
+}
+
+void FollowController_PivotRelease(FollowController& c, const Mat4& cam) {
+  FollowController_PivotRelease(c, cam, F(0xbfb33333), F(0xc1f00000), F(0x40400000));
+}
+
+void FollowController_PivotFromWorld(FollowController& c, const Mat4& cam, const Mat4& world, bool follow) {
+  const Vec3 v = c.pivot_vec = FollowController_Pivot(c, cam);
+  const Mat4& m = world;
+  c.pivot_from = Vec3{((v.x * m.r[0].x + v.y * m.r[1].x) + v.z * m.r[2].x) + m.r[3].x,
+                      ((v.x * m.r[0].y + v.y * m.r[1].y) + v.z * m.r[2].y) + m.r[3].y,
+                      ((v.x * m.r[0].z + v.y * m.r[1].z) + v.z * m.r[2].z) + m.r[3].z};
+  c.pivot_from_follow = follow;
+  c.pivot_mode = 1;
+  c.pivot_w_vel = c.pivot_w = 0.0f;
+  c.pivot_gain = F(0xbfb33333);
+  c.pivot_damp = F(0xc1f00000);
+  c.pivot_rate = F(0x40400000);
+}
+
 Vec3 FollowController_Pivot(const FollowController& c, const Mat4& cam) {
   const Vec3& v = c.pivot_vec;
   switch (c.pivot_mode) {

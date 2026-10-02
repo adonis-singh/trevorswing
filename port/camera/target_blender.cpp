@@ -416,4 +416,29 @@ void CameraTargetBlender_Snap(CameraTargetBlender& b, bool vel) {
   b.snap_vel = vel;
 }
 
+void CameraTargetBlender_Hold(CameraTargetBlender& b, float time) {
+  b.hold = 1;
+  b.hold_offset_decay = 1;
+  const float zero = 0.0f;
+  if (!(time >= zero)) {
+    b.hold_offset_rate = F(0xbf800000);
+    return;
+  }
+  if (!(time >= F(0x3a83126f))) {
+    b.hold_offset_rate = F(0x7149f2ca);
+    return;
+  }
+  const Vec3& o = b.hold_offset;
+  const float m = fmax_sse(fmax_sse(fabs_bits(o.z), fabs_bits(o.y)), fabs_bits(o.x));
+  const float k = F(0x3f800000) / m;
+  const float x = o.x * k, y = o.y * k, z = o.z * k;
+  const float len = zero < m ? sqrt_ss((y * y + x * x) + z * z) * m : zero;
+  b.hold_offset_rate = len / time;
+}
+
+void CameraTargetBlender_HoldRelease(CameraTargetBlender& b) {
+  b.hold = 0;
+  b.hold_offset_decay = 0;
+}
+
 }  // namespace msm2::camera

@@ -473,6 +473,17 @@ struct PivotGame {
 void FollowController_PivotVec(FollowController& c, float dt, bool snap, const PivotGame& g);
 // 0xf7c1c0: mover pivot offset from pivot_vec by pivot_mode; cam = camera object vf 0x120 matrix.
 Vec3 FollowController_Pivot(const FollowController& c, const Mat4& cam);
+// The hero states' pivot requests; cam is the vf 0x120 matrix as for FollowController_Pivot.
+// 0xf7de20(c, &up, b): pivot mode 3 + b along Norm(up).
+void FollowController_PivotUp(FollowController& c, const Vec3& up, bool b);
+// 0xf7e5f0(c, &p): pivot mode 5 at the world point p.
+void FollowController_PivotPoint(FollowController& c, const Vec3& p, const Mat4& cam);
+// 0xf7dfa0(c, gain, damp, rate); 0xf7e040(c) with -1.4, -30, 3: pivot mode 2, blending from the current pivot.
+void FollowController_PivotRelease(FollowController& c, const Mat4& cam, float gain, float damp, float rate);
+void FollowController_PivotRelease(FollowController& c, const Mat4& cam);
+// 0xf7e220(c, follow): pivot mode 1, blending from the current pivot as a world point; world is vf 0x120 with
+// flag 1 (the matrix with the camera actor's CameraTargetBlender position as translation).
+void FollowController_PivotFromWorld(FollowController& c, const Mat4& cam, const Mat4& world, bool follow);
 // 0xf7be60: lens FOV = out FOV in radians (Camera_SetFov), mover off_level / off_neg / off_pos and pivot_off;
 // returns out.v[3], stored at camera object component +0x4c by 0x9bd8a0 (with -1 at +0x54/+0x58/+0x5c).
 float FollowController_Output(const FollowController& c, const Mat4& cam, float& lens_fov, FollowCameraMover& mv);

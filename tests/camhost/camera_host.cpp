@@ -464,7 +464,7 @@ int main(int argc, char** argv) {
   std::string curves = std::string(argv[1]) + "/../msm2/configs/configs/followcamerastickconfig";
   const auto tun = std::make_unique<msm2host::CameraTuning>(msm2host::loadCameraTuning(argv[3]));
   const char* names[] = {"ctrl",  "out_fov", "a_mv",   "a_cam",  "a_fov",         "b_mv",  "b_cam", "b_fov",
-                         "b_mods", "b_coll", "camq", "follow_active", "apply", "target", "stick", "fx", "upcheck"};
+                         "b_mods", "b_coll", "camq", "follow_active", "apply", "target", "stick", "fx", "upcheck", "pivot"};
   constexpr size_t N = std::size(names);
   std::vector<ts::Checker> total;
   for (const char* pfx : {"host_", "gta_"})
@@ -509,6 +509,10 @@ int main(int argc, char** argv) {
     auto inow = api("cam_api_inputnow", "cmapi_105f7f0"), fen = api("cam_api_enable", "cmapi_1060870"),
          iclr = api("cam_api_inputclear", "cmapi_1061950");
     auto ctb = camtest::calls_if(rec, "ctb_update");
+    // The hero states' pivot requests (fc_piv_*, post: FollowController +0xdfc..+0xe58).
+    std::vector<ts::Call> piv;
+    for (const char* h : {"fc_piv_de20", "fc_piv_dfa0", "fc_piv_e040", "fc_piv_e220", "fc_piv_e5f0"})
+      for (auto& c : camtest::calls_if(rec, h)) piv.push_back(c);
     auto resets = camtest::calls_if(rec, "cam_api_reset"), enters = camtest::calls_if(rec, "fn_105ea30");
     // Camera effects (fx_* hooks): the host applies / removes them in the recorded order.
     auto fx_ra = camtest::calls_if(rec, "fx_roll"), fx_pa = camtest::calls_if(rec, "fx_pitch"),
@@ -606,7 +610,7 @@ int main(int argc, char** argv) {
         if (c.pre_regs().rcx == cam_blender) ctb_cam.push_back(c);
     for (auto* v : {&upd, &fa, &fb, &turn, &ctb_cam, &cu.calls, &enters, &resets, &fx_ra, &fx_pa, &fx_rr, &fx_pr, &ovr_ctx})
       for (auto& c : *v) seq.push_back({camtest::pre_index(rec, c), &c});
-    for (auto* v : {&inow, &fen, &iclr})
+    for (auto* v : {&inow, &fen, &iclr, &piv})
       for (auto& c : *v)
         if (!in_upd.of(rec, c)) seq.push_back({camtest::pre_index(rec, c), &c});
     std::sort(seq.begin(), seq.end());
@@ -794,6 +798,36 @@ int main(int argc, char** argv) {
           host.followerInputNow(t);
         else
           host.followerEnable((r.rdx & 0xff) != 0, (r.r8 & 0xff) != 0, uint32_t(r.r9), t);
+        continue;
+      }
+      if (hn.starts_with("fc_piv_")) {
+        // The requests' vector arguments are not recorded: 0xf7de20's Norm(up) and 0xf7e5f0's point are taken from
+        // the post-state. They write +0xdfc..+0xe3b.
+        struct Pivot {
+          uint8_t b[0x40];
+        };
+        uint8_t* kp = reinterpret_cast<uint8_t*>(&host.controller()) + 0xdfc;
+        Pivot want;
+        std::memcpy(want.b, c.post_dump("p").data(), sizeof want);
+        FollowController post;
+        std::memcpy(reinterpret_cast<uint8_t*>(&post) + 0xdfc, want.b, sizeof want);
+        const ts::Regs& r = c.pre_regs();
+        if (hn == "fc_piv_de20") {
+          host.pivotUp(post.pivot_vec, (r.r8 & 0xff) != 0);
+          host.controller().pivot_vec = post.pivot_vec;
+        } else if (hn == "fc_piv_e5f0") {
+          host.pivotPoint(post.pivot_e18);
+        } else if (hn == "fc_piv_e040") {
+          host.pivotRelease();
+        } else if (hn == "fc_piv_dfa0") {
+          host.pivotRelease(r.xmm_f(1), r.xmm_f(2), r.xmm_f(3));
+        } else {
+          host.pivotFromWorld((r.rdx & 0xff) != 0);
+        }
+        Pivot got;
+        std::memcpy(got.b, kp, sizeof got);
+        camtest::eq_words(C(17), got, want, hn.c_str(), c.frame);
+        std::memcpy(kp, want.b, sizeof want);
         continue;
       }
       if (hn == "cm_ovr_ctx") {
