@@ -1,0 +1,22 @@
+{
+ "msm2": "data/recordings/dev/peter_fall_rt140",
+ "pad": "harness/pads/testset/peter_fall_rt140.pad",
+ "hero": "peter",
+ "spot": {
+  "x": -795.22,
+  "y": -544.21,
+  "z": 34.49,
+  "heading": 76.9
+ },
+ "spot_source": "perched start (abilities 0259a6fa): sbs_spot on 3551 standable LS point perches, tse_game path 1.87 m mean / 7.8 max from Peter over 0-420, height 1.07 (data/scratch/sidebyside/spot_perch.log); trial before it replaces peter_fall_rt140 seed_takeoff",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  0,
+  420
+ ],
+ "start_perch": true
+}
