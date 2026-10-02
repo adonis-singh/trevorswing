@@ -497,3 +497,9 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   (Miles' main object). The ids point at the game's 0x78-byte emitters (pool of 0x2d4ea40) that start with their
   position, so hero_audio.spec dumps objpos at PostEvent/SetSwitch and hero_audio.py keeps the objects within 3 m
   of the hero's root on every call (abilities_ground: 3 objects at max 0.36/1.99/2.16 m, next a ped at 4.53 m).
+- 22:19 Row 11 step 2 moved to swing-port (lead 22:09). Bank notes handed over: hero footstep media are Wwise Opus
+  (fmt 0x3041, mono 48 kHz, 2014/2038 wems in chr_playable_vanity_foot_spip_advanced), the rest Wwise Vorbis
+  (0xFFFF); HIRC parent id at node params +9 (sound body +23). vgmstream under data/tools rebuilt with FFmpeg.
+- 22:20 anim.spec anim_ia_wing 'pre blob [rdx+0x20] 0x340' (anim-blend 21:18), merged 6ab8fe48. Full-union check
+  dev/peter_swing_launch on main 6ab8fe48: 2494 hooks install, 2.04 MB/frame (same as testset.1002-1507), 47.9 fps.
+  lw_acquire's cfg/sway dumps are unreadable there: ref rbx+0x534 and [rsp+0x28] are 0 in both calls.
