@@ -465,6 +465,7 @@ FOLLOWCTRL = (0xed0, [
     (0x59c, "f32", "m6_sign_vel", "module 0x4c0 +0xdc"),
     (0x5a0, "f32", "m6_scale", "module 0x4c0 +0xe0: m6_sign * m6_side, scales the block offsets x"),
     (0x5a5, "u8", "m6_active", "module 0x4c0 +0xe5: cleared while inactive"),
+    (0x5a7, "u8", "m6_e7", "module 0x4c0 +0xe7: cleared by 0xf714b0 (point launch exit)"),
     (0x5a8, "u8", "m6_e8", "module 0x4c0 +0xe8: component flag (host); side 1 / sign 1"),
     (0x5a9, "u8", "m6_e9", "module 0x4c0 +0xe9: m6_e8 of the previous active update"),
     (0x5aa, "u8", "m6_ea", "module 0x4c0 +0xea: m6_e8 = 0 on the first active update"),

@@ -99,6 +99,14 @@ public:
     // 0x144c390 (on) / 0x144c5b0 (off): HeroAbilityLock vf10(0x25, 2, 0) / vf11(0x25, 2), and HeroAttackImmunity
     // +0x50 += 1 / -= 1 (floored at 0), which nothing on the host reads.
     virtual void AbilityLock(bool on) = 0;
+    // HeroCameraManager ([cache+0x108]) in OnExit 0x13a6ba0. The flight shake release 0x1062330 runs on HostShakes;
+    // +0x1261 = 1 is not written, nothing on the host reads it.
+    // SwingCam (cm+0xc98) 0xf73880 / 0xf73920, mode 6 module (cm+0x868) 0xf714b0 / 0xf71630, +0x830..+0x83b = 0,
+    // +0xd0 &= 0x5f.
+    virtual void CameraExitReset() = 0;
+    virtual int32_t CameraForcedMode1() = 0;  // cm +0x790: FollowController forced mode slot 1
+    virtual void CameraClearMode1() = 0;      // 0xf7bfc0(cm+0x3a8, 1)
+    virtual void CameraTargetMode() = 0;      // cm +0x80 = 1, +0x84 = 2
 };
 
 class HostLaunch {

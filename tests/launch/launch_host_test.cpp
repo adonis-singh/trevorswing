@@ -136,6 +136,10 @@ struct Host final : msm2host::LaunchHost {
     locks += on ? 1 : -1;
     locked |= on;
   }
+  void CameraExitReset() override {}
+  int32_t CameraForcedMode1() override { return -1; }
+  void CameraClearMode1() override {}
+  void CameraTargetMode() override {}
 };
 
 struct Stats {

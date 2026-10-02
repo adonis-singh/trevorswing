@@ -404,13 +404,18 @@ struct HostLaunch::Impl {
         explicit ExitFxQ(Impl& i) : m(i) {}
         void BaseExit() override {}
         void EndDepthOfField() override {}  // STAND-IN: no depth of field on the host
-        bool CameraManager() override { return false; }
-        void ResetCameraManager(uint32_t) override {}
-        uint32_t CameraMode() override { return 0; }
-        void TrackerPerch() override {}
-        void CameraF7bfc0() override {}
-        void CameraF7e040() override {}
-        void CameraSet80() override {}
+        bool CameraManager() override { return true; }
+        void ResetCameraManager(uint32_t shake) override {
+            m.host->CameraExitReset();
+            m.shakes.stop(shake, 0.25f);
+        }
+        uint32_t CameraMode() override { return uint32_t(m.host->CameraForcedMode1()); }
+        void TrackerPerch() override {}  // STAND-IN: tracker 0xf329e0(0.1) and 0xf32d20(0.66) are not ported
+        void CameraF7bfc0() override { m.host->CameraClearMode1(); }
+        // Bit 2 of +0x3a8 is the zip-to-wall driver's (docs/re/pointlaunch.md vf13 0x13b2f90).
+        void CameraF7e040() override { throw std::logic_error("launch OnExit: 0xf7e040 pivot reset (+0x3a8 bit 2)"); }
+        void CameraSet80() override { m.host->CameraTargetMode(); }
+        // cm +0x220 / +0x238 hold no target the launch set: the host never fills the camera target entity +0x1bc.
         uint32_t CameraTarget(int) override { return 0; }
         void ReleaseCameraTarget(int) override {}
         void DestroyEntity(uint32_t) override {}

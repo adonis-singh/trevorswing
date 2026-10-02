@@ -1699,6 +1699,19 @@ private:
             else
                 msm2::abilitylock::Release(o->lock_, 0x25, 2);
         }
+        void CameraExitReset() override {
+            msm2::camera::FollowController& c = o->camera_.controller();
+            c.swingcam.ovr_flags &= ~0xcu;  // 0xf73880
+            c.swingcam.vel_ovr = {};        // 0xf73920
+            c.swingcam.vel_ovr_on = 0;
+            c.m6_e7 = 0;  // 0xf714b0
+            c.m6_eb = 0;  // 0xf71630
+            c.m2_b_local = {};
+            o->camera_.targetState().src.flags &= 0x5f;
+        }
+        int32_t CameraForcedMode1() override { return o->camera_.controller().mode_req[1]; }
+        void CameraClearMode1() override { o->camera_.clearMode(1); }
+        void CameraTargetMode() override { o->camera_.targetMode(1, 2); }
     };
 
     // ---- wall run (HostWallRun: TransitionWallRun from the air and swing checks, HeroStateWallRunMove and

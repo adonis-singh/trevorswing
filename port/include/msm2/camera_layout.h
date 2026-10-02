@@ -889,7 +889,8 @@ struct FollowController {  // 0xed0 bytes
   float m6_scale;  // +0x5a0 module 0x4c0 +0xe0: m6_sign * m6_side, scales the block offsets x
   uint8_t pad_5a4[0x1];
   uint8_t m6_active;  // +0x5a5 module 0x4c0 +0xe5: cleared while inactive
-  uint8_t pad_5a6[0x2];
+  uint8_t pad_5a6[0x1];
+  uint8_t m6_e7;  // +0x5a7 module 0x4c0 +0xe7: cleared by 0xf714b0 (point launch exit)
   uint8_t m6_e8;  // +0x5a8 module 0x4c0 +0xe8: component flag (host); side 1 / sign 1
   uint8_t m6_e9;  // +0x5a9 module 0x4c0 +0xe9: m6_e8 of the previous active update
   uint8_t m6_ea;  // +0x5aa module 0x4c0 +0xea: m6_e8 = 0 on the first active update
@@ -1043,6 +1044,7 @@ static_assert(offsetof(FollowController, m6_sign) == 0x598);
 static_assert(offsetof(FollowController, m6_sign_vel) == 0x59c);
 static_assert(offsetof(FollowController, m6_scale) == 0x5a0);
 static_assert(offsetof(FollowController, m6_active) == 0x5a5);
+static_assert(offsetof(FollowController, m6_e7) == 0x5a7);
 static_assert(offsetof(FollowController, m6_e8) == 0x5a8);
 static_assert(offsetof(FollowController, m6_e9) == 0x5a9);
 static_assert(offsetof(FollowController, m6_ea) == 0x5aa);
