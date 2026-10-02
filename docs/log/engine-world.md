@@ -406,6 +406,8 @@ Fixes made while comparing:
 - **Tag gate (c893885c):** a timed layer's tag weight is (1 + inlined chain) * tPrev, 0 s layers 1; replaces the
   first-update silent rule. sync_run_stop 1315 and gate_terrain 3395 now match. Tried and worse: no state-machine
   restart (163), restart except under Blend/BlendN (136), plain tPrev with 0 s layers at 0 (29). 3 -> 2.
-- **Open:** sync_terrain 6627 (1c2b5199 want 1 got 0). Our candidates at update 6626 are walk_turn_l4 at phase
-  0.41 in the a9696a25 layer entered at 6624 (w 0.004); GTA's player syncs show walk_turn_l4 at phase 0.068 and
-  weight 0, walk_turn_l3 0.136. Not found yet which clip GTA reports from.
+- **Open:** sync_terrain 6627 (1c2b5199 want 1 got 0). Our phases equal GTA's to 1e-6 (d5d4708/d5d4308/d5d4788).
+  The only left heel crossed in that update is walk_turn_l4 c2f7f36c at 0.4225 (window 0.41230..0.42358) on node
+  251: BlendN 250 gate 0.0317 x layer a9696a25 (entered 6624, 0.5 s) 2 x tPrev 0.0638 = 0.0040; GTA must weigh it
+  >= 0.01 (the plain gate would). walk_turn_l3 (0.425) and walk (0.4225) are not crossed. The path is a9696a25 ->
+  BlendN 277 / inlined 8b9141b9 (171) -> BlendN 250; gate_terrain 3395 needs the 2 x tPrev on its path.
