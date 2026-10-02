@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerates engine/src/vehicle/db8a00.inc, one translation of the vehicle step's entries below by engine/tools/lift.py
-# (each function once), along the instructions tse_vehphys_replay --trace saw execute (data/scratch/engine-vehicle/
+# (each function once), along the instructions tse_vehphys_replay --trace saw execute (data/engine/vehicles/exec/
 # exec_<rva>.txt, the union over the recordings' per-call and --loop --hook traces) and the virtual call targets it saw
 # (exec_<rva>.txt.icalls):
 #   0xdb8a00 CAutomobile::ProcessPhysics(vehicle, dt, canPostpone, timeslice). The job enqueue 0x141f70 hands the
@@ -17,7 +17,7 @@
 #     and exec_10767e0.txt.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-T=data/scratch/engine-vehicle
+T=data/engine/vehicles/exec
 ENTRIES=(dbbf90 ddd700 ddd050 ea58a0 e0ad80 df1920)
 args=(db8a00 liftedProcessPhysics 'rcx:ptr,xmm1:f32,r8:u64,r9:u64->void' --follow --open-sites --gs gTeb --rsp-arg
   --entry 'dbbf90=liftedProcessControl=rcx:ptr,rdx:u64,xmm2:f32->void'

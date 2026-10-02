@@ -115,7 +115,7 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
 ## Engine port
 
 - Translated with lift.py along the instructions the recordings executed (lift.py --executed, liftUnreached
-  elsewhere; exec sets data/scratch/engine-vehicle/exec_<rva>.txt, the union of tse_vehphys_replay --trace per call
+  elsewhere; exec sets data/engine/vehicles/exec/exec_<rva>.txt, the union of tse_vehphys_replay --trace per call
   and --loop --hook H --trace on each recording): engine/tools/vehicle/lift_physics.sh, one translation with an
   entry per function (each callee once): ProcessPhysics 0xdb8a00 processPhysics, ProcessControl 0xdbbf90
   processControl (its AI step 0xdd2140 is tse::traffic::VehicleAIStep), probes 0xddd050/0xddd700
