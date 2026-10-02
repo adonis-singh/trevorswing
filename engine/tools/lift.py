@@ -41,6 +41,8 @@ register file (differential debugging against a single-stepped original; not for
 into objects) is the game's address G(rva), not a copy of the constant.
 --qsort CMP_RVA: a comparator the qsort import is passed (r9). Calls through the qsort import become liftQsort (Wine's
 algorithm, runtime.h) comparing with whichever of these lifted functions r9 is (any other is fatal).
+--dispatch TABLE_RVA=COUNT: an interpreter's opcode table (jumps through it with the index fetched as a byte and no
+bound, e.g. crExpressions 0x1c6c680: 0x1c6fa90=78); the opcodes are 0..COUNT-1.
 
 <signature>: comma-separated parameters and return, e.g. 'rcx:ptr,rdx:ptr,xmm2:f32,xmm3:f32,s28:f32,s30:f32,s38:ptr->al'
 (sNN: stack argument at [entry rsp + 0xNN]; return al, eax, rax, xmm0 or void).
@@ -78,7 +80,7 @@ STYPE = {8: "int8_t", 16: "int16_t", 32: "int32_t", 64: "int64_t"}
 
 # Wine builtin ucrtbase math (the reference runs under GE-Proton), as statements over the register file.
 CRT = {n: f"x[0] = simd::set_ss(crt{n[0].upper()}{n[1:]}(lane0(x[0])));"
-       for n in ("sinf", "cosf", "tanf", "tanhf", "atanf", "acosf", "asinf", "expf")}
+       for n in ("sinf", "cosf", "tanf", "tanhf", "sinhf", "coshf", "logf", "atanf", "acosf", "asinf", "expf")}
 CRT.update({n: f"x[0] = simd::set_ss(crt{n[0].upper()}{n[1:]}(lane0(x[0]), lane0(x[1])));" for n in ("atan2f", "powf")})
 CRT["fmodf"] = "x[0] = simd::set_ss(std::fmod(lane0(x[0]), lane0(x[1])));"
 CRT["sqrtf"] = "x[0] = simd::sqrt_ss(x[0]);"
@@ -118,10 +120,12 @@ def is_entry(im, rva):
     return i is not None and int(im.pdata[i, 0]) == rva
 
 
-def jump_table(im, seen, jmp):
+def jump_table(im, seen, jmp, dispatch):
     """MSVC's switch 'cmp I32, N; ja D; lea T, [rip+tb]; movsxd R, dword ptr [T + I*4]; add R, T; jmp R' (the
     already decoded instructions before jmp R), optionally with 'mov reg, imm' that do not write R, stores of other
-    registers to memory not addressed through R (0x1e03cef) and xmm register moves (0xfb3ade) between add and jmp.
+    registers to memory not addressed through R (0x1e03cef), moves between other registers (0x1c6c74a) or into them
+    from memory not addressed through R (0x1c6d5ab), inc / dec of them (0x1c6e0a6) and xmm
+    register moves (0xfb3ade) between add and jmp. dispatch: --dispatch, opcode table rva -> number of opcodes.
     Returns (movsxd rva, index register, [(case, target rva)], [add, between..., jmp], [between...]): the movsxd
     becomes a switch on the index (read before the between
     instructions, which are emitted there); add, the between instructions and jmp are not emitted at their own
@@ -142,14 +146,31 @@ def jump_table(im, seen, jmp):
         names = [x.reg_name(r) for r in (x.operands[1].reg, x.operands[0].mem.base, x.operands[0].mem.index) if r]
         return any(n not in GPR or GPR[n][0] == GPR[jmp.reg_name(jr)][0] for n in names)
 
+    def other_gpr(x, r):
+        return GPR[x.reg_name(r)][0] != GPR[jmp.reg_name(jr)][0]
+
     while ((add.mnemonic == "mov" and add.operands[1].type == x86.X86_OP_IMM and add.operands[0].type == x86.X86_OP_REG
             and add.operands[0].reg != jr)
            or (add.mnemonic == "mov" and add.operands[0].type == x86.X86_OP_MEM and add.operands[1].type == x86.X86_OP_REG
                and not reads_jr(add))
+           or (add.mnemonic == "mov" and all(o.type == x86.X86_OP_REG for o in add.operands)
+               and all(other_gpr(add, o.reg) for o in add.operands))
+           or (add.mnemonic in ("mov", "lea") and add.operands[0].type == x86.X86_OP_REG
+               and add.operands[1].type == x86.X86_OP_MEM and other_gpr(add, add.operands[0].reg)
+               and all(other_gpr(add, r) for r in (add.operands[1].mem.base, add.operands[1].mem.index)
+                       if r and r != x86.X86_REG_RIP))
+           or (add.mnemonic in ("inc", "dec") and add.operands[0].type == x86.X86_OP_REG
+               and other_gpr(add, add.operands[0].reg))
            or (add.mnemonic in ("movaps", "movups") and all(o.type == x86.X86_OP_REG for o in add.operands))):
         between.insert(0, add)
         add = before(add)
     mov = before(add)
+    relea = None
+    if (mov.mnemonic == "lea" and add.mnemonic == "add" and add.operands[1].type == x86.X86_OP_REG
+            and mov.operands[0].reg == add.operands[1].reg and mov.operands[1].mem.base == x86.X86_REG_RIP):
+        relea = mov  # the table base loaded again between movsxd and add (0x1c6c8fa)
+        between.insert(0, relea)
+        mov = before(mov)
     if mov.mnemonic != "movsxd" or mov.operands[1].type != x86.X86_OP_MEM:
         raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
     mm = mov.operands[1].mem
@@ -157,11 +178,22 @@ def jump_table(im, seen, jmp):
     # registers other than the base and index (0xf7add2, 0x10541c2, movzx 0x1c57bde), register adds that leave the index
     # alone and xmm loads; without a lea there, the base is the function's one lea of it
     # or, instead of cmp / ja, the index capped by 'mov I, N; cmovCC I, R' (0x183e5d): cases 0..N, others abort
+    # or, instead of a bound, the index fetched as a byte (an interpreter's opcode, 'movzx I, byte ptr [P]; inc P'):
+    # the cases are the --dispatch count of that table
     lea = None
     bound = None
+    fetch = False
     ja = before(mov)
     while ja.mnemonic != "ja":
         ops = ja.operands
+        if (ja.mnemonic == "movzx" and ops[1].type == x86.X86_OP_MEM and ops[1].size == 1
+                and GPR[ja.reg_name(ops[0].reg)][0] == GPR[ja.reg_name(mm.index)][0]):
+            fetch = True
+            break
+        if ja.mnemonic in ("inc", "dec") and ops[0].type == x86.X86_OP_REG and GPR[ja.reg_name(ops[0].reg)][0] not in (
+                GPR[ja.reg_name(mm.base)][0], GPR[ja.reg_name(mm.index)][0]):
+            ja = before(ja)
+            continue
         if ja.mnemonic.startswith("cmov") and GPR[ja.reg_name(ops[0].reg)][0] == GPR[ja.reg_name(mm.index)][0]:
             cap = before(ja)
             if not (cap.mnemonic == "mov" and cap.operands[0].reg == ops[0].reg
@@ -180,12 +212,31 @@ def jump_table(im, seen, jmp):
                       and ja.reg_name(ops[0].reg).startswith("xmm"))):
             raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
         ja = before(ja)
-    if lea is None:
-        leas = [k for k in seen.values() if k.mnemonic == "lea" and k.operands[0].reg == mm.base]
+    base = mm.base
+    if lea is None and fetch:
+        # an interpreter keeps the base in a register loaded by leas of its one table, directly or through a copy
+        # ('lea rcx, [rip+tb]; ...; mov r13, rcx'; 'lea r13, [rip+tb]')
+        def rip_leas(r):
+            return [k for k in seen.values() if k.mnemonic == "lea" and k.operands[0].reg == r
+                    and k.operands[1].mem.base == x86.X86_REG_RIP]
+        leas = rip_leas(base) + [k for c in seen.values() if c.mnemonic == "mov" and c.operands[0].type == x86.X86_OP_REG
+                                 and c.operands[0].reg == base and c.operands[1].type == x86.X86_OP_REG
+                                 for k in rip_leas(c.operands[1].reg)]
+        if len({k.address + k.size + k.operands[1].mem.disp for k in leas}) != 1:
+            raise SystemExit(f"indirect jump at 0x{a:x}: no unique table of the base register")
+        lea = leas[0]
+        base = lea.operands[0].reg
+    elif lea is None:
+        leas = [k for k in seen.values() if k.mnemonic == "lea" and k.operands[0].reg == base]
         if len(leas) != 1:
             raise SystemExit(f"indirect jump at 0x{a:x}: no unique lea of the table base")
         lea = leas[0]
-    if bound is None:
+    if fetch:
+        tb = lea.address + lea.size + lea.operands[1].mem.disp - BASE
+        if tb not in dispatch:
+            raise SystemExit(f"indirect jump at 0x{a:x}: opcode table 0x{tb:x} without --dispatch")
+        bound = dispatch[tb] - 1
+    elif bound is None:
         cmp = before(ja)
         while cmp.mnemonic == "mov":  # stores and moves between cmp and ja leave the flags alone
             cmp = before(cmp)
@@ -196,9 +247,11 @@ def jump_table(im, seen, jmp):
     if add.mnemonic != "add":
         raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
     if not (add.operands[0].reg == r and mov.operands[0].reg == r and lea.operands[1].mem.base == x86.X86_REG_RIP
-            and mm.base == lea.operands[0].reg and add.operands[1].reg == mm.base and mm.scale == 4 and not mm.disp):
+            and base == lea.operands[0].reg and add.operands[1].reg == mm.base and mm.scale == 4 and not mm.disp):
         raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
     tb = lea.address + lea.size + lea.operands[1].mem.disp - BASE
+    if relea is not None and relea.address + relea.size + relea.operands[1].mem.disp - BASE != tb:
+        raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
     cases = []
     for k in range(bound + 1):
         e = struct.unpack("<i", im.bytes(tb + 4 * k, 4))[0]
@@ -206,7 +259,7 @@ def jump_table(im, seen, jmp):
     return mov.address - BASE, mm.index, cases, [add] + between + [jmp], between
 
 
-def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=False):
+def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=False, dispatch=None):
     """The function's instructions in address order: everything reachable from rva through jumps, so chunks that
     the obfuscation scattered and chained with jmp belong to the function. Returns (insns, pseudo, tails):
     pseudo maps the first instruction of a disguised transfer to ("ret",) for the fake return
@@ -270,7 +323,7 @@ def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=Fal
                     break
                 if op.type == x86.X86_OP_REG and i.mnemonic == "jmp":
                     try:
-                        jt = jump_table(im, seen, i)
+                        jt = jump_table(im, seen, i, dispatch or {})
                     except SystemExit:
                         if not open_sites:
                             raise
@@ -307,7 +360,7 @@ class Lifter:
         self.entry = rva
         self.insns, self.pseudo, self.skip, self.tails = function_insns(self.im, self.md, rva, prog.sites,
                                                                         prog.executed, set(prog.calls) | prog.externs,
-                                                                        prog.open_sites)
+                                                                        prog.open_sites, prog.dispatch)
         self.calls, self.icalls, self.globals, self.sites = prog.calls, prog.icalls, prog.globals, prog.sites
         self.out = []
         self.probe = rva in prog.probes
@@ -853,7 +906,7 @@ class Lifter:
             if d.type == x86.X86_OP_REG:
                 self.slotregs.pop(self.reg(d.reg), None)
                 if (m == "mov" and s.type == x86.X86_OP_MEM and s.mem.base == x86.X86_REG_RIP
-                        and self.im.section_of(i.address + i.size + s.mem.disp - BASE) == ".idata"):
+                        and i.address + i.size + s.mem.disp - BASE in imports()):
                     self.slotregs[self.reg(d.reg)] = i.address + i.size + s.mem.disp - BASE
                 if m == "mov" and s.type == x86.X86_OP_REG and self.reg(s.reg) in self.slotregs:
                     self.slotregs[self.reg(d.reg)] = self.slotregs[self.reg(s.reg)]
@@ -1182,6 +1235,11 @@ def main():
             prog.qsort_cmps.append(int(args[k + 1], 16))
             k += 2
             continue
+        if flag == "--dispatch":
+            t, n = args[k + 1].split("=", 1)
+            prog.dispatch[int(t, 16)] = int(n, 0)
+            k += 2
+            continue
         if flag == "--stack":
             stack = int(args[k + 1], 0)
             k += 2
@@ -1287,6 +1345,7 @@ class Program:
         self.consts = {}  # rva -> (name, size)
         self.probes = set()  # --probe: function rvas
         self.qsort_cmps = []  # --qsort: comparator rvas
+        self.dispatch = {}  # --dispatch: opcode table rva -> number of opcodes
         self.exports, self.externs = set(), set()  # --export / --extern: function rvas
         self.executed = None  # --executed: instruction rvas seen executing
         self.todo, self.order = [], []

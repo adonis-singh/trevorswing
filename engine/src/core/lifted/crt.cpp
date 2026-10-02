@@ -5,6 +5,9 @@ float crtSinf(float x) { return msm2::crt_sinf(x); }
 float crtCosf(float x) { return msm2::crt_cosf(x); }
 float crtTanf(float x) { return msm2::crt_tanf(x); }
 float crtTanhf(float x) { return msm2::crt_tanhf(x); }
+float crtSinhf(float x) { return msm2::crt_sinhf(x); }
+float crtCoshf(float x) { return msm2::crt_coshf(x); }
+float crtLogf(float x) { return msm2::crt_logf(x); }
 float crtAtanf(float x) { return msm2::crt_atanf(x); }
 float crtAcosf(float x) { return msm2::crt_acosf(x); }
 float crtAsinf(float x) { return msm2::crt_asinf(x); }

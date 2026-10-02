@@ -14,6 +14,9 @@ float msm2_wine_cosf(float);
 float msm2_wine_sinf(float);
 float msm2_wine_tanf(float);
 float msm2_wine_tanhf(float);
+float msm2_wine_sinhf(float);
+float msm2_wine_coshf(float);
+float msm2_wine_logf(float);
 float msm2_wine_atanf(float);
 float msm2_wine_atan2f(float, float);
 float msm2_wine_acosf(float);
@@ -30,6 +33,9 @@ float crt_cosf(float x) { return msm2_wine_cosf(x); }
 float crt_sinf(float x) { return msm2_wine_sinf(x); }
 float crt_tanf(float x) { return msm2_wine_tanf(x); }
 float crt_tanhf(float x) { return msm2_wine_tanhf(x); }
+float crt_sinhf(float x) { return msm2_wine_sinhf(x); }
+float crt_coshf(float x) { return msm2_wine_coshf(x); }
+float crt_logf(float x) { return msm2_wine_logf(x); }
 float crt_atanf(float x) { return msm2_wine_atanf(x); }
 // musl's NaN case `return x+y`: Wine's build adds y into x, so x's NaN wins when both are NaN (the compiler is
 // free to commute the C addition).

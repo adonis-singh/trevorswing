@@ -11,6 +11,10 @@
 #define sinf msm2_wine_sinf
 #define tanf msm2_wine_tanf
 #define tanhf msm2_wine_tanhf
+#define sinhf msm2_wine_sinhf
+#define coshf msm2_wine_coshf
+#define logf msm2_wine_logf
+#define __logf_data msm2_wine___logf_data
 #define expm1f msm2_wine_expm1f
 #define atanf msm2_wine_atanf
 #define atan2f msm2_wine_atan2f

@@ -468,6 +468,34 @@ std::vector<Test> tests() {
       if (!same(a, b)) rep("x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
     });
   }});
+  t.push_back({"crt_tanhf", [] {
+    auto o = crt<F_f>("tanhf");
+    sweep_f32("crt_tanhf", [&](float x, auto& rep) {
+      float a = o(x), b = crt_tanhf(x);
+      if (!same(a, b)) rep("x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"crt_sinhf", [] {
+    auto o = crt<F_f>("sinhf");
+    sweep_f32("crt_sinhf", [&](float x, auto& rep) {
+      float a = o(x), b = crt_sinhf(x);
+      if (!same(a, b)) rep("x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"crt_coshf", [] {
+    auto o = crt<F_f>("coshf");
+    sweep_f32("crt_coshf", [&](float x, auto& rep) {
+      float a = o(x), b = crt_coshf(x);
+      if (!same(a, b)) rep("x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"crt_logf", [] {
+    auto o = crt<F_f>("logf");
+    sweep_f32("crt_logf", [&](float x, auto& rep) {
+      float a = o(x), b = crt_logf(x);
+      if (!same(a, b)) rep("x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
   t.push_back({"crt_atanf", [] {
     auto o = crt<F_f>("atanf");
     sweep_f32("crt_atanf", [&](float x, auto& rep) {
