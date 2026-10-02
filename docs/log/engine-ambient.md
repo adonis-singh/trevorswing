@@ -268,3 +268,19 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   13,338 / 8,976). --chain over steps 1..4 from the translation's --chain-out of the step before: 0 diffs, 0 words
   carried. rag_switch (30,875 words) and nm_activate/prestep/step/post still 0 diffs on the re-lift.
 - gta5 08:07 attempt lost its lock right after boot (gtalock 'not held'), game gone; retried 08:15 fine.
+
+## 10-02 08:55 drop landing steps, body residue
+- gta_ragdoll_session.py drop: Trevor dropped 25.5 m at Legion, the 8 sim_step calls from origin < ground + 1.5 m
+  held back to back (rag_drop_0..7, calls 518-525). New paths (0x1ca541d, 0x1caf8d5, call 0x1f1c870 from 0x10721f5);
+  traced, lifted (1080ae0.inc 219,110 lines). All 8 then translation = original = game; chained 0 diffs (step 3
+  carried 5 w lanes from step 2).
+- rag_drop_2: 31 translation-vs-original words, all w lanes of joints 14/15 (0x1ca5850's inertia blocks
+  +0xe0..+0x130 and rows computed from them) and links (+0xcc). Poisoning the inertia lanes of every joint shows the
+  closure: every changed word is a w lane of a link row (+0xac..+0xcc) or joint row (both kinds +0x5c..+0x16c; one
+  axis +0x1ac, +0x1cc; three axes +0x1cc..+0x27c, +0x2fc..+0x40c), never a four-lane row (axes +0x180..+0x1bc,
+  frames +0x290..+0x2e4, muscles +0x410.., one-axis muscle +0x1fc). With a NaN poison value the NaN reaches more of
+  these lanes than a number does (lanes the original already has as 0xffffffff), so the residue is all of them:
+  engine/tests/body_residue.h, 911 words for the player's 21-link body, shared by tse_ragswitch_replay and
+  tse_simulator_replay. --poison seeds 11/21/31 on all 14 captures: 0 other words.
+- held_step 'game changed N words the original did not write' now requires both original runs to leave the word
+  (rag_drop_0's 426 were w lanes the NaN-fill run writes).
