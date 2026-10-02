@@ -1071,6 +1071,43 @@ void RunSendUpdate(RunDriver& d, RunTransitionEnv& env) {
   env.SendUpdate(u);
 }
 
+// 0x1307bd0: in the start and the stop the idle is allowed from +0x204's phase time.
+static bool IdleAllowed(const RunDriver& d, RunStateEnv& env) {
+  if (uint8_t(d.phase - 2) > 1) return true;
+  return env.TimeInPhase() >= d.f204;
+}
+
+// Driver vf37 0x13054f0: the graph is past the stop's end +0x20c (not in phases 4 and 7).
+static bool PastStopEnd(const RunDriver& d, RunGroundEnv& env) {
+  if (d.phase == 7 || d.phase == 4 || 0.0f > d.f20c) return false;
+  return env.GraphTime() >= d.f20c;
+}
+
+bool RunGroundTransitions(const RunDriver& d, RunGroundEnv& env) {
+  if (env.TmBusy() || env.Death() || env.Swim() || env.Drag()) return true;
+  const bool force = !(d.platformTime <= 0.2f);
+  const Vec3 vel = env.FallVelocity();
+  if (env.Fall(vel, force, d.sprint & 1)) return true;
+  const uint32_t anim = env.CombatStance() ? 0x372c3dd7 : 0xc4a88e8a;
+  if (env.Captured(IdleAllowed(d, env), anim, d.f220)) return true;
+  const bool free = !(d.timer28c < 0.0f || d.timer28c > 0.0f);
+  if (free && (env.Run() || env.ProximityPickup() || env.Tm113b8b0(0xc4a88e8a) || env.PlaceCarryable() ||
+               env.PerchEnter() || env.Tm1c0() || env.Parry() || env.Tm1f8()))
+    return true;
+  if (env.BotStruggle()) return true;
+  if (free && (env.Tm170(0.2f) || (PastStopEnd(d, env) && env.Tm688()) || env.WebYank() ||
+               env.WebZip(d.gait == kGaitWalk ? 2 : 0x102) || env.WebLineFire() || env.RunJump() || env.Roll(0.2f)))
+    return true;
+  if (env.Tm98()) return true;
+  if (free && (env.Tm720() || env.BeamMove() || env.GroundWallEngage())) return true;
+  return env.YankCollectible();
+}
+
+bool RunTransitions(RunDriver& d, RunTransitionsEnv& env) {
+  if (!env.Ready()) return false;
+  return RunGroundTransitions(d, env) || RunCheckTransitions(d, env);
+}
+
 bool RunCheckTransitions(RunDriver& d, RunTransitionEnv& env) {
   if (env.Tm330()) return true;
   if (d.runHeld && env.TmTimePassed() && env.WallRun()) return true;
@@ -1139,6 +1176,133 @@ void RunSyncProc(const RunDriver& d, RunProc& p) {
   p.gait = d.gait;
   p.sprinting = d.sprint;
   p.motion = d.dir;
+}
+
+void RunActivate(RunDriver& d, RunRestart& restart, mover::MoverStandard& m, RunLifeEnv& env) {
+  env.InitDriver();
+  d.actionType = env.MessageType("HeroStateRunAction");
+  d.updateType = env.MessageType("HeroStateRunUpdate");
+  d.f34c &= 0x3a;
+  d.backTime = -1.0f;
+  d.wallTime = 0.0f;
+  d.turnMode = 2;
+  d.turnTime = 0.0f;
+  d.cameraAngle = 0.0f;
+  d.gait = d.prevGait = d.f190 = d.prevF190 = d.startGaitIndex = -1;
+  d.gaitHold = d.gaitHeld = 0;
+  d.walkTime = 9.0f;
+  d.slowTime = 0.0f;
+  d.runHeld = d.sprint = 0;
+  d.sprintArmed = 1;
+  d.sprintCooldown = d.sprintHold = 0.0f;
+  d.f17c = d.prevF17c = 0;
+  d.prevWallContact = 0;
+  const uint32_t clock = env.ClockHandle();
+  d.phaseFlags = (d.phaseFlags & 0xf9) | 8;
+  std::memcpy(d.phaseClock, &clock, 4);
+  d.prevDir = d.dir = d.startStick = d.startDir = {0, 0, 0};
+  d.startSide = {1, 0, 0};
+  d.startUp = {0, 1, 0};
+  d.stopDir = {0, 0, 1};
+  d.wallNormal = d.forcedDir = {0, 0, 0};
+  d.timer28c = 0.0f;
+  d.f34c |= 8;
+  d.f34d &= 0xe4;
+  d.stick = d.prevStick = -1.0f;
+  d.startFade = 0.0f;
+  d.direction = -1;
+  d.flags150 = 0;
+  d.f1f0 = -1;
+  d.f1e8 = d.f1ec = 0;
+  d.f1f4 = 0;
+  d.reverseTime = d.stickHeldTime = 0.0f;
+  d.f154 = d.phaseAtStep = 0;
+  d.straightBlend = 0.35f;
+  d.straightRate = 0.0f;
+  d.twist = 0.5f;
+  d.forcedTime = 0.0f;
+  d.forcedGait = -1;
+  d.liftFeet = 0.0f;
+  d.f220 = 1.0f;
+  d.startDone = 0;
+  d.f243 = 1;
+  d.f204 = d.startTurnEnd = -1.0f;
+  d.allowIdleValue = 0;
+  ResetRoot(d);
+  d.f34f = (d.f34f & 0xf9) | 8;
+  d.slowStop = d.quickStart = 0;
+  d.momentum = {0, 0, 0};
+  d.f20c = -1.0f;
+  d.f1a4 = 0.0f;
+  d.f21a = 0;
+  d.f344 = 0.0f;
+  d.lookUntil = d.f21c = -1.0f;
+  if (restart.pending) {
+    d.momentum = restart.momentum;
+    restart.pending = false;
+  }
+  env.SetRunActive(1);
+  d.inputMode = env.InputMode();
+  d.driftHandle = env.DriftHandle();
+  const float x = env.ForcedObj78();
+  d.f34c = uint8_t(((d.f34c & 0xfd) | (!(x <= 0.1f) ? 2 : 0) | 0x10) & 0xdf);
+  SetPhase(d, 0, env);
+  env.GraphJumpFlag(false);
+  if (env.MoverPinned()) m.flags2 |= 0x100000;
+  d.startClip = d.clip2a8 = 0xccf0abb4;
+  d.turnClip = 0x6c5e4010;
+  d.f214 = -1.0f;
+  d.avoidPush = {0, 0, 0};
+  env.SubscribeUpdate();
+}
+
+void RunEnter(RunDriver& d, RunProc& p, mover::MoverStandard& m, const RunEnterData& data, const RunFrameIn& in,
+              RunLifeEnv& env) {
+  env.BaseEnter();
+  d.rawStick = env.HasRawStickComponent();
+  d.startClip = data.startClip;
+  d.clip2a8 = data.clip2a8;
+  d.turnClip = data.turnClip;
+  const auto bit = [&](int b) { return uint8_t(data.flags >> b & 1); };
+  d.f34c = uint8_t((d.f34c & 0xf8) | ((d.f34c & 2) && bit(0) ? 2 : 0) | bit(2) << 2 | bit(6));
+  d.f34d = uint8_t((d.f34d & 0xc8) | (bit(5) | bit(4)) | bit(5) << 1 | bit(7) << 2 | bit(1) << 4 | bit(8) << 5);
+  d.f21a = bit(3);
+  d.forcedTime = data.forcedTime;
+  d.forcedGait = data.forcedGait;
+  d.forcedSprint = data.forcedSprint;
+  d.timer28c = data.timer;
+  d.forcedDir = data.dir;
+  d.f34f &= 0xfe;
+  d.f190 = d.prevF190 = data.gaitIndex;
+  if (!(0.0f >= d.forcedTime)) env.ForcedGaitStarted();
+  if (d.forcedTime > 0.0f && d.forcedGait == kGaitSprint) {
+    d.sprint = 1;
+    d.straightBlend = 1.0f;
+  }
+  if (fmax_sse(d.forcedTime, d.timer28c) > 0.0f) env.TimersStarted();
+  if (d.timer28c > 0.0f) env.TimerTag();
+  env.AimEnter(d.sprint != 0);
+  RunRefresh(d, m, in, env);
+  RunSyncProc(d, p);
+  env.SubscribeEnter();
+}
+
+void RunExit(const RunDriver& d, RunNext next, RunRestart& restart, RunLifeEnv& env) {
+  env.BaseExit();
+  env.SetRunActive(0);
+  env.ForcedGaitEnded();
+  env.ReleaseDrift();
+  env.GraphJumpFlag(true);
+  env.AimExit();
+  if (d.sprint && next != RunNext::kNone) {
+    if (next == RunNext::kJump)
+      env.SprintToJump();
+    else
+      env.SprintEnded();
+    if (next == RunNext::kRun) restart = {true, d.momentum};
+  }
+  env.MoverManagerExit();
+  if (d.f34f & 1) env.ExitEffect();
 }
 
 }  // namespace msm2::state

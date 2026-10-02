@@ -164,8 +164,29 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   layer at event +0x138). OnEnter: data +0x45 -> +0x168, +0x2f -> idle anim, +0x46 bit 7 keeps the clip (requested);
   vf22, weapon modes 3 / 2, hero graph 0xfbb0a0(0x28320e0e), vf23 forced unless requested, vf24. OnExit: foot effect
   params off and stopped, Move_Twist released (0x28cae60), graph 0x5357f7e0 = 0xe933da1c, sprint end sound.
+- Driver activation vf10 0x13022e0, OnEnter vf11 0x13027c0 and OnExit vf13 0x1302bf0 (RunActivate / RunEnter /
+  RunExit, RunLifeEnv), refresh vf25 0x1304100 (RunRefresh: RunInput, RunStick, RunSpeed, RunPhaseStep at dt 0) and
+  the processor copy vf26 0x1304160 (RunSyncProc: clip, direction, gait, sprint, motion through a local Action;
+  its AnimRateScale is not read back): state_run_frame_oracle, 139/139 mutants. Activation resets the driver to its
+  [n] values (gait -1, walk time 9, straight blend 0.35, twist 0.5, start / turn clips 0xccf0abb4 / 0x6c5e4010, the
+  phase clock on the actor's clock, phase 0), takes the momentum a Run left for the next Run (globals 0xb248891 /
+  0xb248898: RunRestart), sets [cache+0xd8] +0x870, clears graph +0x48 bit 1, sets mover +0x77c 0x100000 when
+  HeroMoverManager +0xf3d, `+0x34c` bit 1 = [cache+0xa8] +0x78 > 0.1, and subscribes 0x1307b90. OnEnter reads the
+  same data block as the processor (RunEnterData: clips +0x23 / +0x27 / +0x2b, forced gait +0x33 / +0x37 / +0x3b,
+  timer +0x3f, gait index +0x45, flags +0x46 into `+0x34c` / `+0x34d` / `+0x21a`), sprints when forced to 0x19, sets
+  the aim generator ([cache+0x118] +0x194 = 20, +0x1b4 bit 7 = not sprinting), then vf25, vf26 and three
+  subscriptions. OnExit undoes those, sets graph +0x48 bit 1, and on a sprint exit hands HTT the jump blends (to
+  HeroStateJumpLocal) or ends the sprint tracker (0xf33050), saving the momentum when the next state IsA RunLocal.
+- Ground exits vf 0xd8 0x1304320 (RunGroundTransitions, Run and 3 other classes) and vf12 0x1302b90 (RunTransitions:
+  with 0x115e000([cache+0xd8]), vf 0xd8 then CheckTransitions): state_run_transition_oracle. Order: 0x113b030,
+  Death, Swim, Drag, TransitionFall (horizontal mover velocity, force when `+0x348` > 0.2, request +0x98 bit 3 =
+  sprint), Captured +0x3b0 (idle allowed per 0x1307bd0, 0x372c3dd7 in combat stance else 0xc4a88e8a, `+0x220`);
+  while `+0x28c` is 0: Run, ProximityPickup, 0x113b8b0, PlaceCarryable, PerchEnter, +0x1c0, Parry, +0x1f8; BotStruggle;
+  while 0: +0x170(0.2), +0x688 once the graph is past the stop end `+0x20c` (vf37 0x13054f0), WebYank, WebZip (2 at
+  walk else 0x102), WebLineFire, the Run jump vf45, Roll(0.2); +0x98; while 0: +0x720, BeamMove, the ground wall
+  engage +0x640; YankCollectible.
 
 ## Next
 
-ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. The Run state and its processor
-are ported; next Idle, then a Run difftest on the test set and hosting.
+ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. The Run state, its driver and
+its processor are ported; next the Run replay difftest on the test set, then hosting (Idle is zip-port's).

@@ -14,7 +14,11 @@ namespace msm2::state {
 enum RunGait : int32_t { kGaitWalk = 0x17, kGaitRun = 0x18, kGaitSprint = 0x19 };
 
 struct RunDriver {
-  uint8_t base[0x144];
+  uint8_t base[0xf0];
+  const void* updateType; // +0xf0 message type HeroStateRunUpdate (0x3505f00)
+  const void* actionType; // +0xf8 message type HeroStateRunAction
+  uint8_t base100[0x40];
+  uint32_t driftHandle;   // +0x140 component 0xb1f2010's +0x1c (0x28a42c0); Drift resolves it, OnExit releases it
   uint8_t phase;          // +0x144 phase timer (0x3676890 on it): the phase id; 2 start, 3 stop, 5, 6, 9 platform
   uint8_t prevPhase;      // +0x145 the phase before the last change
   uint8_t phaseFlags;     // +0x146 1 set once; 2, 4, 8 pick the clock (0x3676910)
@@ -42,7 +46,7 @@ struct RunDriver {
   int32_t startGaitIndex; // +0x198 the gait index (graph enum 0x6341694) when the start began
   int32_t direction;      // +0x19c message member Direction (bcb74ebf); 0xd and 0xe keep the start's side
   float accel;           // +0x1a0 vf22's acceleration over the speed ramp
-  uint8_t pad1a4[4];
+  float f1a4;             // +0x1a4 [0]
   uint8_t gaitHold;       // +0x1a8 the gait does not change
   uint8_t gaitHeld;       // +0x1a9 a change was held this frame
   uint8_t rawStick;       // +0x1aa the actor has component 0xb1f8110: dir is the unsmoothed stick
@@ -54,7 +58,7 @@ struct RunDriver {
   Vec3 startDir;          // +0x1dc the start's facing request direction
   int32_t f1e8;           // +0x1e8 message member c9a08f92
   int32_t f1ec;           // +0x1ec f1e8 as last sent in the Update message
-  uint8_t pad1f0[4];
+  int32_t f1f0;           // +0x1f0 [-1]
   uint8_t f1f4;           // +0x1f4 message member AnimRateScale (c6d5613e)
   uint8_t pad1f5[3];
   float phaseEventTime;   // +0x1f8 next 0x3bff28c9 event time after the phase time (the last one without +0x34d bit 2)
@@ -103,13 +107,13 @@ struct RunDriver {
   float liftFeet;         // +0x29c moves toward 0.15 while sprinting, else 0, at 2 per second
   uint32_t startClip;     // +0x2a0 the start's clip
   uint32_t turnClip;      // +0x2a4 the turn-around's clip, also the start's with +0x34d bit 1
-  uint8_t pad2a8[4];
+  uint32_t clip2a8;       // +0x2a8 OnEnter data +0x27 [0xccf0abb4]
   uint8_t rootRec[0x78];  // +0x2ac last copy of the graph's root motion record (+0x5b0); +0x14 the root position
   int32_t turnMode;       // +0x324 0 the stick, 1 turn to the actor's forward, 2 the same scaled by the steering config
   float turnTime;         // +0x328
   Vec3 avoidPush;         // +0x32c velocity pushing the hero around avoid points, blended at 4 per second
   Vec3 idleDir;           // +0x338 with +0x34f bit 1 the idle transition's facing direction
-  uint8_t pad344[4];
+  float f344;             // +0x344 [0]
   float platformTime;     // +0x348 time with the mover's pubMode at 1
   uint8_t f34c;           // +0x34c 1 the speed jumps to the target, 8 the start/stop drives the motion
   uint8_t f34d;           // +0x34d 2 the stop's direction, 8 no motion while the mover's pubMode is 1
@@ -267,12 +271,58 @@ void RunSendUpdate(RunDriver& d, RunTransitionEnv& env);
 // Driver vf 0xe0 0x1304730 (CheckTransitions): Run's exits (strafe, aim, idle, wall run); true when one is taken.
 bool RunCheckTransitions(RunDriver& d, RunTransitionEnv& env);
 
+// HeroTransitionManager ([driver+0x110], vtable 0x542ebe0) requests of driver vf 0xd8 (vf27) 0x1304320, each true
+// when the transition is taken.
+struct RunGroundEnv : virtual RunStateEnv {
+  virtual bool TmBusy() = 0;                        // 0x113b030(tm)
+  virtual bool Death() = 0;                         // +0x6f8 0x112eb90(0x85a6f299, 0)
+  virtual bool Swim() = 0;                          // +0x700 0x112ede0(0, 0, 0)
+  virtual bool Drag() = 0;                          // +0x490 0x11210b0(1, 0, 0, 1, 0, 0)
+  virtual Vec3 FallVelocity() = 0;                  // 0x1137960(mover +0x2bc, &v, 0, 1): the horizontal mover velocity
+  // +0xb0 TransitionFall 0x1103dc0(&vel, force, &request): the 0x1134e30 default request with +0x98 bit 3 = sprint.
+  virtual bool Fall(const Vec3& vel, bool force, bool sprint) = 0;
+  virtual bool CombatStance() = 0;                  // [cache+0x2a8] non-null with +0x50 == 2
+  virtual bool Captured(bool allowIdle, uint32_t anim, float blend) = 0;  // +0x3b0 0x1119ae0
+  virtual bool Run() = 0;                           // +0x78 0x11035c0
+  virtual bool ProximityPickup() = 0;               // +0x728 0x112fb30
+  virtual bool Tm113b8b0(uint32_t anim) = 0;        // 0x113b8b0(tm, anim)
+  virtual bool PlaceCarryable() = 0;                // +0x740 0x1130920
+  virtual bool PerchEnter() = 0;                    // +0x6b0 0x112d740
+  virtual bool Tm1c0() = 0;                         // +0x1c0 0x110aa60
+  virtual bool Parry() = 0;                         // +0xf8 0x11064e0(0)
+  virtual bool Tm1f8() = 0;                         // +0x1f8 0x110af30
+  virtual bool BotStruggle() = 0;                   // +0x4b0 0x1121890
+  virtual bool Tm170(float t) = 0;                  // +0x170 0x1108b50(t)
+  virtual bool Tm688() = 0;                         // +0x688 0x112d0b0(0, 0, 0)
+  virtual bool WebYank() = 0;                       // +0x270 0x110dd50
+  virtual bool WebZip(uint32_t mode) = 0;           // +0x3e0 0x111b670(mode, 0, 0)
+  virtual bool WebLineFire() = 0;                   // +0x260 0x110c8a0(0, 1)
+  virtual bool RunJump() = 0;                       // driver vf45 0x1305920 (port/state/ground_jump.cpp)
+  virtual bool Roll(float t) = 0;                   // +0xc8 0x11048d0(t, 0, 0)
+  virtual bool Tm98() = 0;                          // +0x98 0x1103c90
+  virtual bool Tm720() = 0;                         // +0x720 0x112f8f0
+  virtual bool BeamMove() = 0;                      // +0x6b8 0x112d910(1)
+  virtual bool GroundWallEngage() = 0;              // +0x640 0x112b6c0
+  virtual bool YankCollectible() = 0;               // +0x250 0x110c770
+  virtual float GraphTime() = 0;                    // 0x28cc750([cache+0x50], 0)
+};
+
+// Driver vf 0xd8 0x1304320: the ground exits Run shares with 3 other classes (death, swim, drag, fall, the
+// requests in between, while +0x28c is 0 the ones that need a free hero); true when one is taken.
+bool RunGroundTransitions(const RunDriver& d, RunGroundEnv& env);
+
+struct RunTransitionsEnv : RunGroundEnv, virtual RunTransitionEnv {
+  virtual bool Ready() = 0;                         // 0x115e000([cache+0xd8])
+};
+// Driver vf12 0x1302b90: when Ready, vf 0xd8 then vf 0xe0 (RunCheckTransitions).
+bool RunTransitions(RunDriver& d, RunTransitionsEnv& env);
+
 struct RunPhaseBIn {
   double clock;            // global 0xc10e6e0
   float updateInterval;    // global 0x99e8170: the Update is resent after this long without a message
 };
 
-struct RunPhaseBEnv : RunTransitionEnv {
+struct RunPhaseBEnv : virtual RunTransitionEnv {
   virtual void SendLook(float yaw, float pitch) = 0;  // StateDriver_SendMessageA 0x3678bf0: 3cb31d7d, 3ecc7218
   virtual void GraphUpdate() = 0;                     // [cache+0x50]: +0x48 |= 2, 0x28ce350(graph, 1), +0x48 &= ~2
   virtual float EventTime(uint32_t hash) = 0;         // 0x3256ed0([driver+0x10], hash, 0)
@@ -649,11 +699,19 @@ struct RunProcEnv : RunProcGraphEnv {
   virtual void RestartLayer(uint32_t layer) = 0;     // 0x28cb150(graph, layer)
 };
 
-// The OnEnter data the processor reads.
-struct RunEnterIn {
+// The Run state's OnEnter data block, read by the processor's and the driver's vf11.
+struct RunEnterData {
+  uint32_t startClip;  // +0x23
+  uint32_t clip2a8;    // +0x27
+  uint32_t turnClip;   // +0x2b
   uint32_t idleAnim;   // +0x2f
-  int8_t animGaitSet;  // +0x45
-  bool keepClip;       // +0x46 bit 7: the clip counts as requested
+  float forcedTime;    // +0x33
+  int8_t forcedGait;   // +0x37
+  float forcedSprint;  // +0x3b
+  float timer;         // +0x3f
+  int8_t gaitIndex;    // +0x45 the processor's animGaitSet, the driver's f190
+  uint16_t flags;      // +0x46 bit 7: the processor's clip counts as requested
+  Vec3 dir;            // 0x35365e0(0x1301e00(block), 0x34d2c40(+0x11) ? *0x34d2e50(+0x11) : +0x19): the forced direction
 };
 
 // Processor vf15 0x12ff8e0: a driver message. The Action (with Motion) sets the processor's copies, the mover's
@@ -668,7 +726,7 @@ uint32_t RunProcIdleAnim(const RunProc& p, uint32_t avoidFlags);
 void RunProcInit(RunProc& p, RunProcEnv& env);
 // Processor vf11 0x12ff7a0: the OnEnter data, the facing rates (vf22), weapon modes, hero graph 0x28320e0e, the graph
 // variables (vf23, forced unless the clip counts as requested) and the foot effect (vf24).
-void RunProcEnter(RunProc& p, mover::MoverStandard& m, double clock, const RunEnterIn& in, RunProcEnv& env);
+void RunProcEnter(RunProc& p, mover::MoverStandard& m, double clock, const RunEnterData& in, RunProcEnv& env);
 // Processor vf13 0x12ff6f0: the foot effect off, Move_Twist released, graph 0x5357f7e0 = 0xe933da1c, the sprint end
 // sound.
 void RunProcExit(const RunProc& p, RunProcEnv& env);
@@ -677,6 +735,46 @@ void RunProcEvent(uint32_t layer, RunProcEnv& env);
 
 // RunLocal phase A 0x1308910(driver, dt): one Run frame up to the Action message, the momentum and the timers.
 void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn& in, RunFrameEnv& env);
+// Callees of the driver's lifecycle (vf10 0x13022e0, vf11 0x13027c0, vf13 0x1302bf0); [cache] is its +0x128.
+struct RunLifeEnv : RunFrameEnv {
+  virtual void InitDriver() = 0;                      // HeroStateLocal_InitDriver 0x119f2a0
+  virtual const void* MessageType(const char* name) = 0;  // 0x3505f00
+  virtual uint32_t ClockHandle() = 0;                 // *0x29ba730(driver)
+  virtual void SetRunActive(uint32_t on) = 0;         // [cache+0xd8] +0x870; OnExit skips a null one
+  virtual uint32_t DriftHandle() = 0;                 // 0x28a42c0([driver+0x10], 0xb1f2010, 0) +0x1c
+  virtual float ForcedObj78() = 0;                    // [cache+0xa8] +0x78
+  virtual void GraphJumpFlag(bool on) = 0;            // [cache+0x50] +0x48 bit 1; OnExit skips a null graph
+  virtual bool MoverPinned() = 0;                     // [cache+0xf0] HeroMoverManager +0xf3d
+  virtual void SubscribeUpdate() = 0;                 // 0x29b9ef0(driver, handler 0x1307b90, key [0xba46060], 0x10101)
+  virtual void BaseEnter() = 0;                       // StateDriverBase vf11 0x3678b70
+  virtual void ForcedGaitStarted() = 0;               // [cache+0xa8] vf+0x50(0x2000000)
+  virtual void TimersStarted() = 0;                   // 0x119f570(driver), 0x119f540(driver)
+  virtual void TimerTag() = 0;                        // 0xf1ec90([cache+0x2d8]) when non-null
+  virtual void AimEnter(bool sprint) = 0;             // aim [cache+0x118]: +0x194 = 20, +0x1b4 bit 7 = !sprint
+  // 0x29b9ef0 handlers 0x13065e8 / 0x13065f4 / 0x1306600 on keys [0xc2750c8] / [0xc267758] / [0xc267760].
+  virtual void SubscribeEnter() = 0;
+  virtual void BaseExit() = 0;                        // HeroStateBaseLocal::OnExit 0x119f330
+  virtual void ReleaseDrift() = 0;                    // 0x29bd730(driver +0x140)
+  virtual void AimExit() = 0;                         // aim when non-null: +0x1b4 bit 7 clear, +0x194 = 0
+  // HTT [cache+0x250] when non-null: SetReleaseBlend(0.5, 0.6), SetJumpBlend(0, 0.4), SetF3d0(0.5), SetF3d8(0.5).
+  virtual void SprintToJump() = 0;
+  virtual void SprintEnded() = 0;                     // 0xf33050(HTT, 0) when non-null
+  virtual void MoverManagerExit() = 0;                // 0x350c8e0([cache+0xf0], 0) when non-null
+  virtual void ExitEffect() = 0;                      // 0x10f7600(actor component 0xb223640, 1) when there is one
+};
+
+// The sprint momentum a Run hands to the next Run's activation (globals 0xb248891 / 0xb248898).
+struct RunRestart {
+  bool pending;
+  Vec3 momentum;
+};
+// The state OnExit goes to: none, HeroStateJumpLocal 0xb247140, IsA RunLocal 0xb2488c0, or another.
+enum class RunNext : uint8_t { kNone, kJump, kRun, kOther };
+
+void RunActivate(RunDriver& d, RunRestart& restart, mover::MoverStandard& m, RunLifeEnv& env);
+void RunEnter(RunDriver& d, RunProc& p, mover::MoverStandard& m, const RunEnterData& data, const RunFrameIn& in,
+              RunLifeEnv& env);
+void RunExit(const RunDriver& d, RunNext next, RunRestart& restart, RunLifeEnv& env);
 // Driver vf25 0x1304100: RunInput (vf20), RunStick, RunSpeed and RunPhaseStep (vf 0x110) with dt 0.
 void RunRefresh(RunDriver& d, mover::MoverStandard& m, const RunFrameIn& in, RunFrameEnv& env);
 // Driver vf26 0x1304160: the processor takes the driver's clip, direction, gait, sprint and direction (0x13021a0 on

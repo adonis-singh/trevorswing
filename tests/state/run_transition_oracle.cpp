@@ -1,5 +1,7 @@
 // Oracle test of Run's exits and phase B (port/state/run.cpp): RunCheckTransitions vf 0xe0 0x1304730, RunSendUpdate
-// 0x1307c20 and RunPhaseB 0x130a1d0, from Spider-Man2.exe. The transition manager's slots (0x330, 0x5c8, 0x6e8, 0x6f0,
+// 0x1307c20, RunPhaseB 0x130a1d0, RunGroundTransitions vf 0xd8 0x1304320 and RunTransitions vf12 0x1302b90, from
+// Spider-Man2.exe. vf 0xd8's transition manager slots, 0x113b030, 0x113b8b0, 0x1137960, the graph time 0x28cc750,
+// 0x115e000 and driver vf45 are stubs too; 0x1134e30, 0x1307bd0 and driver vf37 run as they are. The transition manager's slots (0x330, 0x5c8, 0x6e8, 0x6f0,
 // 0x2a0, 0x88, 0x68) and 0x113b4e0, State_TimeInPhase / TimeInState, the actor transform 0x3967b0, the look
 // ([cache+0x118] vf 0x58 / 0x50, 0xf68eb0), the event time 0x3256ed0, the graph update 0x28ce350,
 // TimeSinceMessage 0x3678de0 and the message calls (0x3536d00, 0x3678d40, 0x3678cb0, members 0x3093b20 / 0x3505730,
@@ -43,7 +45,12 @@ float val(Rng& r, float a, float b) {
 }
 
 enum Ev : uint8_t { eTm330 = 1, eWallRun, eStrafe, eStrafeStand, eAim, eTm113, eBlockedStop, eIdle, eTip, eTis, eXf, eLookYaw,
-                    eLookPitch, eSend, eNull, eRefresh, eLook, eGraph, eEvent, eTsm };
+                    eLookPitch, eSend, eNull, eRefresh, eLook, eGraph, eEvent, eTsm, eGround, eFallVel, eGraphTime, eReady };
+
+// vf 0xd8's requests in call order.
+enum Ground { kBusy, kDeath, kSwim, kDrag, kFall, kCaptured, kRun, kPickup, kTm113b8b0, kPlace, kPerch, kTm1c0, kParry,
+              kTm1f8, kBot, kTm170, kTm688, kYank, kZip, kLineFire, kJump, kRoll, kTm98, kTm720, kBeam, kWallEngage,
+              kYankCollectible, kGroundCount };
 
 constexpr uint32_t kKeys[5] = {0x3cb31d7d, 0x3ecc7218, 0x8011f4c8, 0xc9a08f92, 0xbcb74ebf};
 constexpr uint32_t kSizes[5] = {4, 4, 1, 4, 4};
@@ -52,7 +59,10 @@ struct Ctx {
   std::vector<uint8_t> log;
   bool tm330 = false, wallRun = false, strafe = false, strafeStand = false, aim = false, tm113 = false, blockedStop = false,
        idle = false;
-  float tip = 0, tis = 0, lookYaw = 0, lookPitch = 0, event = 0, tsm = 0;
+  float tip = 0, tis = 0, lookYaw = 0, lookPitch = 0, event = 0, tsm = 0, graphTime = 0;
+  bool take[kGroundCount]{};
+  bool ready = false;
+  Vec3 fallVel{};
   Mat4 xf{};
   bool msgInit = false, msgBase1 = false, msgBase2 = false;
   bool msgHasDir = false;
@@ -86,6 +96,85 @@ alignas(16) uint8_t g_actor[0x40], g_cache[0x300], g_tm[0xb00], g_mover[0x700], 
     g_look[0x200], g_graph[0x60], g_combat[0x900];
 uint8_t* g_driver = nullptr;
 
+bool ground(Ground s, uint32_t arg = 0) {
+  c.add(eGround, s), c.add(eGround, arg);
+  return c.take[s];
+}
+template <Ground S>
+MSABI bool s_ground(void* tm) {
+  if (tm != g_tm) std::abort();
+  return ground(S);
+}
+MSABI bool s_death(void* tm, uint32_t hash, uint64_t z) {
+  if (tm != g_tm || hash != 0x85a6f299 || z != 0) std::abort();
+  return ground(kDeath);
+}
+template <Ground S>
+MSABI bool s_ground000(void* tm, uint64_t a, uint64_t b, uint64_t z) {
+  if (tm != g_tm || a != 0 || b != 0 || z != 0) std::abort();
+  return ground(S);
+}
+MSABI bool s_drag(void* tm, uint8_t a, uint64_t b, uint64_t z, uint8_t d, uint8_t e, uint8_t f) {
+  if (tm != g_tm || a != 1 || b != 0 || z != 0 || d != 1 || e != 0 || f != 0) std::abort();
+  return ground(kDrag);
+}
+MSABI Vec3* s_fallVel(const void* mv, Vec3* out, uint64_t z, uint8_t one) {
+  if (mv != g_mover + 0x2bc || z != 0 || one != 1) std::abort();
+  c.add(eFallVel);
+  return *out = c.fallVel, out;
+}
+MSABI bool s_fall(void* tm, const Vec3* vel, uint8_t force, const uint8_t* req) {
+  if (tm != g_tm) std::abort();
+  c.addDir(eGround, vel), c.add(eGround, force), c.add(eGround, req[0x98]);
+  return ground(kFall);
+}
+MSABI bool s_captured(void* tm, uint8_t allow, uint32_t anim, float blend) {
+  if (tm != g_tm) std::abort();
+  c.add(eGround, allow), c.addf(eGround, blend);
+  return ground(kCaptured, anim);
+}
+MSABI bool s_tm113b8b0(void* tm, uint32_t anim) {
+  if (tm != g_tm) std::abort();
+  return ground(kTm113b8b0, anim);
+}
+MSABI bool s_parry(void* tm, uint8_t z) {
+  if (tm != g_tm || z != 0) std::abort();
+  return ground(kParry);
+}
+MSABI bool s_tm170(void* tm, float t) {
+  if (tm != g_tm) std::abort();
+  c.addf(eGround, t);
+  return ground(kTm170);
+}
+MSABI bool s_zip(void* tm, uint32_t mode, uint64_t a, uint64_t z) {
+  if (tm != g_tm || a != 0 || z != 0) std::abort();
+  return ground(kZip, mode);
+}
+MSABI bool s_lineFire(void* tm, uint8_t z, uint8_t one) {
+  if (tm != g_tm || z != 0 || one != 1) std::abort();
+  return ground(kLineFire);
+}
+MSABI bool s_jump(void* drv) {
+  if (drv != g_driver) std::abort();
+  return ground(kJump);
+}
+MSABI bool s_roll(void* tm, float t, uint64_t a, uint64_t z) {
+  if (tm != g_tm || a != 0 || z != 0) std::abort();
+  c.addf(eGround, t);
+  return ground(kRoll);
+}
+MSABI bool s_beam(void* tm, uint8_t one) {
+  if (tm != g_tm || one != 1) std::abort();
+  return ground(kBeam);
+}
+MSABI float s_graphTime(const void* g, uint32_t z) {
+  if (g != g_graph || z != 0) std::abort();
+  return c.add(eGraphTime), c.graphTime;
+}
+MSABI bool s_ready(const void* cm) {
+  if (cm != g_combat) std::abort();
+  return c.add(eReady), c.ready;
+}
 MSABI bool s_tm330(void* tm, uint64_t z) {
   if (tm != g_tm || z != 0) std::abort();
   return c.add(eTm330), c.tm330;
@@ -208,7 +297,7 @@ MSABI void s_send(void* drv, void*) {
   c.sendLog(c.msgHasDir ? &c.msgDir : nullptr, u);
 }
 
-struct Env : RunPhaseBEnv {
+struct Env : RunPhaseBEnv, RunTransitionsEnv {
   double clock = 0;
   Vec3 MoverVelocity() override { std::abort(); }
   float TimeInState() override { return c.add(eTis), c.tis; }
@@ -262,6 +351,42 @@ struct Env : RunPhaseBEnv {
   void SetCombatMode(uint8_t mode) override { g_combat[0x888] = mode; }
   void SetTurning(bool on) override { g_alert[0xc9a6] = on; }
   float TimeSinceMessage() override { return c.add(eTsm), c.tsm; }
+  bool TmBusy() override { return ground(kBusy); }
+  bool Death() override { return ground(kDeath); }
+  bool Swim() override { return ground(kSwim); }
+  bool Drag() override { return ground(kDrag); }
+  Vec3 FallVelocity() override { return c.add(eFallVel), c.fallVel; }
+  bool Fall(const Vec3& vel, bool force, bool sprint) override {
+    c.addDir(eGround, &vel), c.add(eGround, force), c.add(eGround, sprint ? 0xa : 2);
+    return ground(kFall);
+  }
+  bool Captured(bool allowIdle, uint32_t anim, float blend) override {
+    c.add(eGround, allowIdle), c.addf(eGround, blend);
+    return ground(kCaptured, anim);
+  }
+  bool Run() override { return ground(kRun); }
+  bool ProximityPickup() override { return ground(kPickup); }
+  bool Tm113b8b0(uint32_t anim) override { return ground(kTm113b8b0, anim); }
+  bool PlaceCarryable() override { return ground(kPlace); }
+  bool PerchEnter() override { return ground(kPerch); }
+  bool Tm1c0() override { return ground(kTm1c0); }
+  bool Parry() override { return ground(kParry); }
+  bool Tm1f8() override { return ground(kTm1f8); }
+  bool BotStruggle() override { return ground(kBot); }
+  bool Tm170(float t) override { return c.addf(eGround, t), ground(kTm170); }
+  bool Tm688() override { return ground(kTm688); }
+  bool WebYank() override { return ground(kYank); }
+  bool WebZip(uint32_t mode) override { return ground(kZip, mode); }
+  bool WebLineFire() override { return ground(kLineFire); }
+  bool RunJump() override { return ground(kJump); }
+  bool Roll(float t) override { return c.addf(eGround, t), ground(kRoll); }
+  bool Tm98() override { return ground(kTm98); }
+  bool Tm720() override { return ground(kTm720); }
+  bool BeamMove() override { return ground(kBeam); }
+  bool GroundWallEngage() override { return ground(kWallEngage); }
+  bool YankCollectible() override { return ground(kYankCollectible); }
+  float GraphTime() override { return c.add(eGraphTime), c.graphTime; }
+  bool Ready() override { return c.add(eReady), c.ready; }
 };
 
 }  // namespace
@@ -288,6 +413,13 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x3256ed0, (const void*)&s_event);
   o.exe.patch_jump(0x28ce350, (const void*)&s_graph);
   o.exe.patch_jump(0x3678de0, (const void*)&s_tsm);
+  o.exe.patch_jump(0x113b030, (const void*)&s_ground<kBusy>);
+  o.exe.patch_jump(0x113b8b0, (const void*)&s_tm113b8b0);
+  o.exe.patch_jump(0x1137960, (const void*)&s_fallVel);
+  o.exe.patch_jump(0x28cc750, (const void*)&s_graphTime);
+  o.exe.patch_jump(0x115e000, (const void*)&s_ready);
+  auto o_ground = o.fn<MSABI bool (*)(void*)>(0x1304320);
+  auto o_transitions = o.fn<MSABI bool (*)(void*)>(0x1302b90);
   float& interval = o.exe.ref<float>(0x99e8170);
   double& clock = o.exe.ref<double>(0xc10e6e0);
   auto o_check = o.fn<MSABI bool (*)(void*)>(0x1304730);
@@ -302,6 +434,10 @@ int main(int argc, char** argv) {
   drvVt[0x118 / 8] = (void*)(o.exe.base + 0x13053c0);
   drvVt[0x130 / 8] = (void*)(o.exe.base + 0x1305550);
   drvVt[0x138 / 8] = (void*)(o.exe.base + 0x1305560);
+  drvVt[0xd8 / 8] = (void*)(o.exe.base + 0x1304320);
+  drvVt[0xe0 / 8] = (void*)(o.exe.base + 0x1304730);
+  drvVt[0x128 / 8] = (void*)(o.exe.base + 0x13054f0);
+  drvVt[0x168 / 8] = (void*)&s_jump;
   static void* tmVt[0x100];
   for (auto& p : tmVt) p = (void*)&std::abort;
   tmVt[0x330 / 8] = (void*)&s_tm330;
@@ -311,6 +447,30 @@ int main(int argc, char** argv) {
   tmVt[0x2a0 / 8] = (void*)&s_aim;
   tmVt[0x88 / 8] = (void*)&s_blockedStop;
   tmVt[0x68 / 8] = (void*)&s_idle;
+  tmVt[0x6f8 / 8] = (void*)&s_death;
+  tmVt[0x700 / 8] = (void*)&s_ground000<kSwim>;
+  tmVt[0x490 / 8] = (void*)&s_drag;
+  tmVt[0xb0 / 8] = (void*)&s_fall;
+  tmVt[0x3b0 / 8] = (void*)&s_captured;
+  tmVt[0x78 / 8] = (void*)&s_ground<kRun>;
+  tmVt[0x728 / 8] = (void*)&s_ground<kPickup>;
+  tmVt[0x740 / 8] = (void*)&s_ground<kPlace>;
+  tmVt[0x6b0 / 8] = (void*)&s_ground<kPerch>;
+  tmVt[0x1c0 / 8] = (void*)&s_ground<kTm1c0>;
+  tmVt[0xf8 / 8] = (void*)&s_parry;
+  tmVt[0x1f8 / 8] = (void*)&s_ground<kTm1f8>;
+  tmVt[0x4b0 / 8] = (void*)&s_ground<kBot>;
+  tmVt[0x170 / 8] = (void*)&s_tm170;
+  tmVt[0x688 / 8] = (void*)&s_ground000<kTm688>;
+  tmVt[0x270 / 8] = (void*)&s_ground<kYank>;
+  tmVt[0x3e0 / 8] = (void*)&s_zip;
+  tmVt[0x260 / 8] = (void*)&s_lineFire;
+  tmVt[0xc8 / 8] = (void*)&s_roll;
+  tmVt[0x98 / 8] = (void*)&s_ground<kTm98>;
+  tmVt[0x720 / 8] = (void*)&s_ground<kTm720>;
+  tmVt[0x6b8 / 8] = (void*)&s_beam;
+  tmVt[0x640 / 8] = (void*)&s_ground<kWallEngage>;
+  tmVt[0x250 / 8] = (void*)&s_ground<kYankCollectible>;
   static void* lookVt[0x10];
   for (auto& p : lookVt) p = (void*)&std::abort;
   lookVt[0x58 / 8] = (void*)&s_lookYaw;
@@ -324,7 +484,7 @@ int main(int argc, char** argv) {
   put(g_cache, 0xd8, g_combat);
 
   const float facing[] = {0.0f, 0.5f, 0.7071f, 1.0f};
-  int counts[3]{}, trues = 0;
+  int counts[5]{}, trues = 0;
   for (int i = 0; i < n; ++i) {
     alignas(16) RunDriver d;
     for (size_t j = 0; j < sizeof d; ++j) reinterpret_cast<uint8_t*>(&d)[j] = uint8_t(r.next());
@@ -376,10 +536,16 @@ int main(int argc, char** argv) {
     clock = now;
     std::memcpy(g_tm + 0xa80, &tmT, 8);
 
-    const int fn = r.chance(60) ? 0 : r.chance(30) ? 1 : 2;
+    const int fn = r.chance(40) ? 0 : r.chance(20) ? 1 : r.chance(30) ? 2 : r.chance(60) ? 3 : 4;
+    for (bool& t : c.take) t = r.chance(8);
+    c.take[kBusy] = r.chance(3), c.ready = r.chance(80);
+    c.fallVel = {val(r, -6, 6), 0.0f, val(r, -6, 6)};
+    d.platformTime = r.chance(20) ? 0.2f : val(r, 0, 0.5f);
+    d.sprint = uint8_t(r.next());
     if (fn == 2) put(g_cache, 0x128, g_alert);
     d.lookUntil = r.chance(20) ? val(r, -1, 0) : r.chance(15) ? float(now) : float(now) + val(r, -2, 2);
     d.f20c = r.chance(30) ? val(r, -1, 0) : val(r, 0, 2);
+    c.graphTime = r.chance(15) ? d.f20c : val(r, -0.5f, 2);
     d.phaseAtStep = r.chance(50) ? d.phase : uint8_t(r.next());
     if (r.chance(5)) d.phase = uint8_t(0x80 | r.next()), d.phaseAtStep = d.phase;
     d.reverseTime = r.chance(30) ? (r.chance(50) ? 0.0f : -0.0f) : val(r, -0.1f, 0.3f);
@@ -402,8 +568,12 @@ int main(int argc, char** argv) {
       exeRes = o_check(&ex);
     else if (fn == 1)
       o_update(&ex);
-    else
+    else if (fn == 2)
       o_phaseB(&ex, 0.0333f);
+    else if (fn == 3)
+      exeRes = o_ground(&ex);
+    else
+      exeRes = o_transitions(&ex);
     const std::vector<uint8_t> exeLog = c.log;
     const uint8_t exeBytes[4] = {g_look[0x1b4], g_graph[0x48], g_combat[0x888], g_alert[0xc9a6]};
     g_look[0x1b4] = look0, g_graph[0x48] = graph0, g_combat[0x888] = combat0, g_alert[0xc9a6] = turn0;
@@ -417,8 +587,12 @@ int main(int argc, char** argv) {
       portRes = RunCheckTransitions(d, env);
     else if (fn == 1)
       RunSendUpdate(d, env);
-    else
+    else if (fn == 2)
       RunPhaseB(d, in, env);
+    else if (fn == 3)
+      portRes = RunGroundTransitions(d, env);
+    else
+      portRes = RunTransitions(d, env);
     const uint8_t portBytes[4] = {g_look[0x1b4], g_graph[0x48], g_combat[0x888], g_alert[0xc9a6]};
     k.eq_bytes({portBytes, 4}, {exeBytes, 4}, "look / graph / combat / turning bytes", i);
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&d), sizeof d}, {reinterpret_cast<const uint8_t*>(&ex), sizeof ex},
@@ -427,6 +601,7 @@ int main(int argc, char** argv) {
     k.eq_bytes({c.log.data(), c.log.size()}, {exeLog.data(), exeLog.size()}, "call log", i);
     ++counts[fn], trues += exeRes;
   }
-  std::fprintf(stderr, "check %d, update %d, phase B %d, true %d\n", counts[0], counts[1], counts[2], trues);
+  std::fprintf(stderr, "check %d, update %d, phase B %d, ground %d, vf12 %d, true %d\n", counts[0], counts[1], counts[2],
+               counts[3], counts[4], trues);
   return k.report();
 }

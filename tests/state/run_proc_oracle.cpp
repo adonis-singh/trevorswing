@@ -873,10 +873,10 @@ int main(int argc, char** argv) {
       case kGraph: RunProcGraphVars(p, force != 0, mover, clock, env); break;
       case kInit: RunProcInit(p, env); break;
       case kEnter: {
-        RunEnterIn in;
+        RunEnterData in{};
         std::memcpy(&in.idleAnim, g_data + 0x2f, 4);
-        in.animGaitSet = int8_t(g_data[0x45]);
-        in.keepClip = (g_data[0x46] & 0x80) != 0;
+        in.gaitIndex = int8_t(g_data[0x45]);
+        std::memcpy(&in.flags, g_data + 0x46, 2);
         RunProcEnter(p, mover, clock, in, env);
         break;
       }

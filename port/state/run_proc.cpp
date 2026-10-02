@@ -483,11 +483,11 @@ void RunProcInit(RunProc& p, RunProcEnv& env) {
   env.Subscribe();
 }
 
-void RunProcEnter(RunProc& p, mover::MoverStandard& m, double clock, const RunEnterIn& in, RunProcEnv& env) {
+void RunProcEnter(RunProc& p, mover::MoverStandard& m, double clock, const RunEnterData& in, RunProcEnv& env) {
   env.BaseOnEnter();
-  p.animGaitSet = in.animGaitSet;
+  p.animGaitSet = in.gaitIndex;
   FacingRates(p, m, env);
-  if (in.keepClip) {
+  if (in.flags & 0x80) {
     p.prevClip = p.clip;
     p.prevAnimRateScale = p.animRateScale;
     p.requested = 1;
