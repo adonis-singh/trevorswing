@@ -565,12 +565,12 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   (head ffae2cac): launch 160, lines held 163-181, released 182. Not the same launch: that take's Peter launched
   off the ground after JumpLand 150, the host off a swing. MSM2 takes the second launch off BeamMove too, so the
   host's relaunch is not only a GTA world difference.
-10-02 23:15 Re-take 22:47 (launch 165 off the swing at 137): EventTime 0.133051 (clip 6b0e4660), RangeTime 0.1
+10-02 23:00 Re-take 22:47 (launch 165 off the swing at 137): EventTime 0.133051 (clip 6b0e4660), RangeTime 0.1
   (clip 9c31e260), LayerTime(0) = 1.65 x the frame's dt from the launch's first frame (pr_ltime, rec dt), lines
   acquired at 169 (first frame with t > EventTime), released at 194 (t 0.116 in the range clip). The host's
   ClipEvents gives the same EventTime and plays the intro at the same 1.65 rate (debug print, not committed).
   WebQ::RopeAsset now calls WebRopes::asset (its STAND-IN is webline's).
-10-02 23:40 Row 12, the rest of the per-hero tuning. Suited actors in the asset DAG: hero_spiderman.actor ->
+10-02 23:20 Row 12, the rest of the per-hero tuning. Suited actors in the asset DAG: hero_spiderman.actor ->
   uniqueheroconfigboxman, hero_milesmorales.actor -> hero_uniqueheroconfig_milesspiderman; neither has UniqueMotion
   or OverrideFreeRunConfig (only the civilian basemiles/peterparker configs do), both reach hero_freerunconfig.
   Tricks: data/gta/tuning/air_tricks.tstrick is Miles' (testset/air_tricks); its 60 clip name hashes (into-pose,
