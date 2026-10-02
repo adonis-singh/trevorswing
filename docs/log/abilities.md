@@ -173,4 +173,4 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
   The test now fails a drop with a side over 0.5 m. Move: 494 back in BeamIdle (91 turn onto the next entry), 634 walk
   off the end (side ahead < 0.3 m), 389 short. Byte-identical over two runs, ~110 s.
 - state_beam_idle / state_perch_transition abort on the current test set ("pc_b0d0: no regs regs at frame 8484"),
-  same on head d67b1f35; not from this change.
+  same on head d67b1f35: the 02:56 set predates perch.spec's dumps (testset-verify, board 10-02 run 9).
