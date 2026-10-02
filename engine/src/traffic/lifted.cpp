@@ -26,13 +26,15 @@ namespace {
 uint64_t runJob(uint64_t rsp, uint64_t job);
 
 #include "lifted/f02a30.inc"
+#include "lifted/94ec30.inc"
 
 // 0x141f70(job), the job enqueue: the job runs on the calling thread, entered as the job worker 0x1427f0 calls it
 // ([job+0x60](job)) with the enqueue's entry rsp (lift_ai.sh binds the tail jump 0xf07988 of 0xf07670).
 uint64_t runJob(uint64_t rsp, uint64_t job) {
     const uint64_t fn = liftCode(rd<uint64_t>(job + 0x60));
-    if (fn != 0xf02a30) liftBadTarget(0x141f70, fn);
-    return ff02a30::liftedPopulationJob(rsp, reinterpret_cast<const void*>(job));
+    if (fn == 0xf02a30) return ff02a30::liftedPopulationJob(rsp, reinterpret_cast<const void*>(job));
+    if (fn == 0x94ec30) return f94ec30::liftedPedJob(rsp, reinterpret_cast<const void*>(job));
+    liftBadTarget(0x141f70, fn);
 }
 
 #include "lifted/dd2140.inc"

@@ -2,8 +2,8 @@
 """lift.py --site arguments from a traced call's indirect calls and jumps (tse_traffic_replay --trace out ->
 out.icalls, lines "SITE rva TARGET" or "SITE ADDRESS" for targets outside the image). One argument per site,
 dispatching on the observed targets: --site SITE=@T1,T2,... Jumps whose targets are all inside the site's own
-function are jump tables and calls through [rip+slot] are imports or image slots; lift.py handles both itself, so
-they are left out. Targets outside the image (the replay's
+function are jump tables and calls through [rip+slot] with no target in the image are imports; lift.py handles
+both itself, so they are left out (a [rip+slot] call to image code, a .data function pointer, gets its --site). Targets outside the image (the replay's
 stubs, ucrtbase) are printed to stderr; the caller decides what those sites become.
 
   python3 engine/tools/traffic/icall_sites.py <out.icalls> ...  (the union of the files)
@@ -25,7 +25,7 @@ def kind(im, site):
 
 
 def through_slot(im, site):
-    """call/jmp [rip+disp]: an import or image slot, which lift.py resolves itself (--icall, CRT)."""
+    """call/jmp [rip+disp]: an import slot (lift.py resolves those itself: --icall, CRT) or a .data function pointer."""
     b = im.bytes(site, 3)
     p = 1 if b[0] & 0xF0 == 0x40 else 0
     return b[p + 1] & 0xC7 == 0x05
@@ -44,7 +44,7 @@ def main(paths):
         else:
             outside[site].add(int(f[1], 16))
     for site in sorted(set(targets) | set(outside)):
-        if through_slot(im, site):
+        if through_slot(im, site) and not targets[site]:
             continue
         if outside[site]:
             print(f"site {site:#x} ({kind(im, site)}): targets outside the image "
