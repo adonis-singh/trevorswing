@@ -17,8 +17,8 @@
 #include <string>
 #include <vector>
 
-#include "dxil_spirv_c.h"
 #include "msm2/assets.h"
+#include "msm2_programs.h"
 #include "vk_oracle.h"
 
 namespace {
@@ -38,84 +38,11 @@ constexpr uint32_t kW = 512, kH = 768;
 // Record indices of the draw: subset, material, scene object (non-zero so the indexing is exercised).
 constexpr uint32_t kSubset = 3, kMaterial = 5, kObject = 2;
 
-[[noreturn]] void Fail(const char* what) {
-  std::fprintf(stderr, "msm2_gbuffer_test: %s\n", what);
-  std::abort();
-}
+using msm2test::Fail;
+using msm2test::Precise;
+using msm2test::Translate;
 
-// DXBC container `index` of the graph's programs (section 0xBBFC8900).
-std::vector<uint8_t> Program(const msm2::assets::Archives& a, uint32_t index) {
-  const std::vector<uint8_t> g = a.Extract(kGraph);
-  const std::span<const uint8_t> s = msm2::assets::Dat1(g).Section(0xBBFC8900);
-  uint32_t n = 0;
-  for (size_t i = 0; i + 32 < s.size(); ++i) {
-    if (std::memcmp(&s[i], "DXBC", 4) != 0) continue;
-    uint32_t size;
-    std::memcpy(&size, &s[i + 24], 4);
-    if (n++ == index) return {s.begin() + long(i), s.begin() + long(i + size)};
-    i += size - 1;
-  }
-  Fail("program not in the material graph");
-}
-
-// Constant buffers at (set 0, binding = register), SRVs at (set 1, binding = register), the SM6.6 resource heap at
-// set 2 binding 0 and the sampler heap at set 4 binding 0, other samplers at (set 3, binding = register).
-bool Heap(const dxil_spv_d3d_binding* d) { return d->register_index == UINT32_MAX && d->register_space == UINT32_MAX; }
-dxil_spv_bool RemapSrv(void*, const dxil_spv_d3d_binding* d, dxil_spv_srv_vulkan_binding* v) {
-  *v = {};
-  v->buffer_binding.bindless.use_heap = Heap(d);
-  v->buffer_binding.set = Heap(d) ? 2 : 1;
-  v->buffer_binding.binding = Heap(d) ? 0 : d->register_index;
-  return DXIL_SPV_TRUE;
-}
-dxil_spv_bool RemapSampler(void*, const dxil_spv_d3d_binding* d, dxil_spv_vulkan_binding* v) {
-  *v = {};
-  v->bindless.use_heap = Heap(d);
-  v->set = Heap(d) ? 4 : 3;
-  v->binding = Heap(d) ? 0 : d->register_index;
-  return DXIL_SPV_TRUE;
-}
-dxil_spv_bool RemapCbv(void*, const dxil_spv_d3d_binding* d, dxil_spv_cbv_vulkan_binding* v) {
-  *v = {};
-  v->vulkan.uniform_binding.set = 0;
-  v->vulkan.uniform_binding.binding = d->register_index;
-  return DXIL_SPV_TRUE;
-}
-
-std::vector<uint32_t> Translate(const std::vector<uint8_t>& dxbc) {
-  dxil_spv_parsed_blob blob;
-  if (dxil_spv_parse_dxil_blob(dxbc.data(), dxbc.size(), &blob) != DXIL_SPV_SUCCESS) Fail("dxil-spirv cannot parse");
-  dxil_spv_converter conv;
-  if (dxil_spv_create_converter(blob, &conv) != DXIL_SPV_SUCCESS) Fail("dxil-spirv converter");
-  dxil_spv_converter_set_srv_remapper(conv, RemapSrv, nullptr);
-  dxil_spv_converter_set_sampler_remapper(conv, RemapSampler, nullptr);
-  dxil_spv_converter_set_cbv_remapper(conv, RemapCbv, nullptr);
-  if (dxil_spv_converter_run(conv) != DXIL_SPV_SUCCESS) Fail("dxil-spirv cannot translate");
-  dxil_spv_compiled_spirv spv;
-  dxil_spv_converter_get_compiled_spirv(conv, &spv);
-  std::vector<uint32_t> out(spv.size / 4);
-  std::memcpy(out.data(), spv.data, spv.size);
-  dxil_spv_converter_free(conv);
-  dxil_spv_parsed_blob_free(blob);
-  return out;
-}
-
-// Every float add, subtract, multiply, divide and dot product decorated NoContraction, so the driver evaluates both
-// programs operation by operation instead of fusing different multiply-add pairs in the two code shapes.
-std::vector<uint32_t> Precise(std::vector<uint32_t> m) {
-  std::vector<uint32_t> ids;
-  size_t annotations = 0;
-  for (size_t i = 5; i < m.size(); i += m[i] >> 16) {
-    const uint32_t op = m[i] & 0xffff;
-    if (op == 71 || op == 72) annotations = i + (m[i] >> 16);                    // OpDecorate, OpMemberDecorate
-    if (op == 129 || op == 131 || op == 133 || op == 136 || op == 142 || op == 148) ids.push_back(m[i + 2]);
-  }
-  if (annotations == 0) Fail("SPIR-V module without decorations");
-  std::vector<uint32_t> d;
-  for (uint32_t id : ids) d.insert(d.end(), {3u << 16 | 71u, id, 42u});      // OpDecorate id NoContraction
-  m.insert(m.begin() + long(annotations), d.begin(), d.end());
-  return m;
-}
+std::vector<uint8_t> Program(const msm2::assets::Archives& a, uint32_t index) { return msm2test::GraphProgram(a, kGraph, index); }
 
 VkFormat FormatOf(uint32_t dxgi) {
   switch (dxgi) {

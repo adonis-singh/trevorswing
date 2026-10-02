@@ -1,5 +1,5 @@
 #version 460
-// MSM2 vertex skinning, ported from Spider-Man2.exe's skinning compute program (SM5 container #770 / DXIL #771:
+// MSM2 vertex skinning, ported from Spider-Man2.exe's CS_ModelSkinning (SM5 container #770 / DXIL #771:
 // g_SkinMatsView, g_MainVBSkinClusterView, g_ModelSkinning -> g_ModelStdVertexOutput). One workgroup per skinning
 // record; a record's vertices go in clusters of 32, one vertex per invocation. A vertex (16 B) is {i16 x, y; i16 z,
 // w; u32 normal/tangent; u32 uv}, positions quantized by the subset's scale; normal and tangent equal-area 10-bit codes
@@ -11,16 +11,16 @@ layout(set = 1, binding = 97) uniform usamplerBuffer globalRaw;
 // Model subsets, 16 u32 each: [7] flags (bit 4: position offset), [8..10] position offset (i16 * 256), [15] scale.
 layout(set = 1, binding = 101) uniform usamplerBuffer subsets;
 // Skin matrices, 16 u32 each: rows 0-3 as vec3 at 0, 4, 8, 12; p' = x row0 + y row1 + z row2 + row3.
-layout(set = 0, binding = 0) uniform usamplerBuffer skinMats;
+layout(set = 1, binding = 0) uniform usamplerBuffer skinMats;
 // The model's skin data: one cluster word per 32 vertices {bits 0-19 offset (u32), bit 20 u16 joints, bits 21-24
 // influences - 1, bits 25-28 joint base / 256}, then per vertex the influences' {u8 joint delta, u8 weight / 256}
 // (one influence: the u8 joint alone). Joints are running sums from the base.
-layout(set = 0, binding = 1) uniform usamplerBuffer clusters;
+layout(set = 1, binding = 1) uniform usamplerBuffer clusters;
 // Skinning records, 8 u32: input vertex, output vertex, first cluster (bits 0-29; bit 30 re-skin the output in
 // place, bit 31 with bit 30 clear: in place, positions only), skin data base, matrix base, joint remap (u16 index into
 // globalRaw, ~0 none), vertex count (bits 0-11) | input subset << 12, output subset.
-layout(set = 0, binding = 2) uniform usamplerBuffer records;
-layout(set = 2, binding = 0, rgba32ui) uniform uimageBuffer outVerts;
+layout(set = 1, binding = 2) uniform usamplerBuffer records;
+layout(set = 5, binding = 0, rgba32ui) uniform uimageBuffer outVerts;
 
 const float kEps = 9.5367431640625e-07;
 

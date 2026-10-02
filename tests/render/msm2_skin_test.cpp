@@ -1,5 +1,4 @@
-// engine/shaders/msm2_skin.comp against MSM2's own skinning program on the GPU: the DXIL container (digest kSkinDigest)
-// is read from the install's Spider-Man2.exe and translated to SPIR-V with dxil-spirv, as vkd3d-proton runs it. Both
+// engine/shaders/msm2_skin.comp against MSM2's own skinning program CS_ModelSkinning on the GPU (msm2_programs.h). Both
 // skin Peter's LOD 0 meshes with random joint matrices in the three modes (from the main vertices, in place, in place
 // positions only), with and without position offsets and a joint remap table; every output word must be equal. The
 // positions MSM2 writes are also checked against a CPU blend of the same joints and weights (within half a step).
@@ -8,13 +7,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <random>
 #include <string>
 #include <vector>
 
-#include "dxil_spirv_c.h"
 #include "msm2/assets.h"
+#include "msm2_programs.h"
 #include "vk_oracle.h"
 
 namespace {
@@ -22,60 +20,6 @@ namespace {
 const std::vector<uint32_t> kPortSkin = {
 #include "msm2_skin.comp.inc"
 };
-
-// DXBC container digest of Spider-Man2.exe v1.131's skinning program (DXIL twin of SM5 container #770).
-const uint8_t kSkinDigest[16] = {0xb4, 0x08, 0x29, 0x2b, 0xbd, 0x15, 0xdd, 0x12, 0x88, 0x71, 0xe4, 0xe1, 0xd8, 0xfe, 0x51, 0xea};
-
-[[noreturn]] void Fail(const char* what) {
-  std::fprintf(stderr, "msm2_skin_test: %s\n", what);
-  std::abort();
-}
-
-std::vector<uint8_t> FindContainer(const std::string& exe) {
-  std::ifstream f(exe, std::ios::binary);
-  if (!f) Fail("cannot open Spider-Man2.exe");
-  const std::vector<uint8_t> b{std::istreambuf_iterator<char>(f), {}};
-  for (size_t i = 0; i + 32 < b.size(); ++i) {
-    if (std::memcmp(&b[i], "DXBC", 4) != 0 || std::memcmp(&b[i + 4], kSkinDigest, 16) != 0) continue;
-    uint32_t size;
-    std::memcpy(&size, &b[i + 24], 4);
-    return {b.begin() + long(i), b.begin() + long(i + size)};
-  }
-  Fail("skinning program not found in Spider-Man2.exe");
-}
-
-// SRVs at (set = space, binding = register), UAVs at (set 2, binding = register), as the port declares them.
-dxil_spv_bool RemapSrv(void*, const dxil_spv_d3d_binding* d, dxil_spv_srv_vulkan_binding* v) {
-  *v = {};
-  v->buffer_binding.set = d->register_space;
-  v->buffer_binding.binding = d->register_index;
-  return DXIL_SPV_TRUE;
-}
-dxil_spv_bool RemapUav(void*, const dxil_spv_uav_d3d_binding* d, dxil_spv_uav_vulkan_binding* v) {
-  *v = {};
-  v->buffer_binding.set = 2;
-  v->buffer_binding.binding = d->d3d_binding.register_index;
-  return DXIL_SPV_TRUE;
-}
-
-std::vector<uint32_t> Translate(const std::vector<uint8_t>& dxbc) {
-  dxil_spv_parsed_blob blob;
-  if (dxil_spv_parse_dxil_blob(dxbc.data(), dxbc.size(), &blob) != DXIL_SPV_SUCCESS) Fail("dxil-spirv cannot parse");
-  dxil_spv_converter conv;
-  if (dxil_spv_create_converter(blob, &conv) != DXIL_SPV_SUCCESS) Fail("dxil-spirv converter");
-  dxil_spv_converter_set_srv_remapper(conv, RemapSrv, nullptr);
-  dxil_spv_converter_set_uav_remapper(conv, RemapUav, nullptr);
-  const dxil_spv_option_typed_uav_read_without_format typed{{DXIL_SPV_OPTION_TYPED_UAV_READ_WITHOUT_FORMAT}, DXIL_SPV_TRUE};
-  dxil_spv_converter_add_option(conv, &typed.base);
-  if (dxil_spv_converter_run(conv) != DXIL_SPV_SUCCESS) Fail("dxil-spirv cannot translate");
-  dxil_spv_compiled_spirv spv;
-  dxil_spv_converter_get_compiled_spirv(conv, &spv);
-  std::vector<uint32_t> out(spv.size / 4);
-  std::memcpy(out.data(), spv.data, spv.size);
-  dxil_spv_converter_free(conv);
-  dxil_spv_parsed_blob_free(blob);
-  return out;
-}
 
 uint32_t Bits(float f) {
   uint32_t u;
@@ -151,8 +95,8 @@ int RunCase(VkOracle& gpu, const std::vector<uint32_t>& ref, const msm2::assets:
     out[s] = c.mode == Mode::Main ? std::vector<uint32_t>(verts.size()) : verts;
     using K = VkOracle::BufferKind;
     gpu.compute(s == 0 ? ref : kPortSkin, uint32_t(recs.size() / 8),
-                {{{{1, 97}, K::UniformTexel, &raw}, {{1, 101}, K::UniformTexel, &subsets}, {{0, 0}, K::UniformTexel, &matWords},
-                  {{0, 1}, K::UniformTexel, &skin}, {{0, 2}, K::UniformTexel, &recs}, {{2, 0}, K::StorageTexel, &out[s], VK_FORMAT_R32G32B32A32_UINT}}});
+                {{{{1, 97}, K::UniformTexel, &raw}, {{1, 101}, K::UniformTexel, &subsets}, {{1, 0}, K::UniformTexel, &matWords},
+                  {{1, 1}, K::UniformTexel, &skin}, {{1, 2}, K::UniformTexel, &recs}, {{5, 0}, K::StorageTexel, &out[s], VK_FORMAT_R32G32B32A32_UINT}}});
   }
   size_t differ = 0, written = 0;
   const std::vector<uint32_t> before = c.mode == Mode::Main ? std::vector<uint32_t>(verts.size()) : verts;
@@ -208,7 +152,7 @@ int main() {
   const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
   msm2::assets::Archives a(install);
   const msm2::assets::Model body = msm2::assets::LoadModel(a, "characters/hero/hero_spiderman/hero_spiderman_body.model");
-  const std::vector<uint32_t> ref = Translate(FindContainer(install + "/Spider-Man2.exe"));
+  const std::vector<uint32_t> ref = msm2test::Translate(msm2test::ExeProgram(install, "CS_ModelSkinning"));
   VkOracle gpu;
   int failures = 0;
   for (const Case& c : {Case{1, Mode::Main, false, false}, Case{2, Mode::Main, true, true}, Case{3, Mode::InPlace, true, false},

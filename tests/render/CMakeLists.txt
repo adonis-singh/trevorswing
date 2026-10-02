@@ -13,7 +13,7 @@ add_custom_command(
   DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/msm2_gbuffer_test_varyings.frag
   COMMENT "glslc msm2_gbuffer_test_varyings.frag")
 foreach(t msm2_skin_test msm2_gbuffer_test)
-  add_executable(${t} ${t}.cpp vk_oracle.cpp)
+  add_executable(${t} ${t}.cpp msm2_programs.cpp vk_oracle.cpp)
   add_dependencies(${t} tse_shaders)
   target_include_directories(${t} PRIVATE ${CMAKE_BINARY_DIR}/engine/shaders ${CMAKE_CURRENT_BINARY_DIR} $ENV{HOME}/Games/tools/dxil-spirv)
   # Vulkan create-info structs are initialised with only their sType.
