@@ -173,6 +173,12 @@ Done:
   recorded calls; the pool headers are in no dump. From there the translation takes untraced paths (0x6d812c ...), so
   drive-18's loop is no check of ProcessControl until the loop restores those pools. A call to an untranslated
   target (liftBadTarget) now stops that call under --port/--loop instead of aborting the run.
+- 376db117: the exe runner both replays had copies of (GameMemory, bound_iat, patch_jump, invoke/Args, trace_step)
+  is in engine/tests/gta_dump.h. Checks: drive-18 veh_post 4,191/0, veh_control 2,367/0, --memory --missing and
+  --trace as before; traffic_15 veh_ai output same as head with and without --lifted (only a host fault address).
+- veh-drive-19 (14:31, spec engine-vehicle-spec 889032cf: veh_control +56 .data pages, 137 dumps) hung right after
+  rec_start: frame counter frozen at 6994, ctl no reply, hook.log ends at wait_frames 92. The spec commit stays off
+  the branch until a drive with the drive-18 spec tells whether the spec or a hook change since 07:04 does it.
 
 Next:
 - veh-drive-17: why the game stops (hook log); then all hooks vs recording, --port, --loop on it.
