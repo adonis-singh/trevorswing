@@ -614,6 +614,16 @@ Mat3 MulRows(const Mat3& a, const Mat3& b) {
   return o;
 }
 
+// 0x35137d0: the rider's platform turn this frame, its yaw (0x3534300) unless upMode is 0 or 1 and RiderTurn gives
+// the whole turn; identity without a rider.
+Quat RiderRotation(const MoverStandard& m, MoverWorld& w) {
+  const surface::Rider* r = w.Rider();
+  if (!r) return {0.0f, 0.0f, 0.0f, 1.0f};
+  Quat q = surface::RiderYaw(*r);
+  if (m.upMode <= 1) w.RiderTurn(m.upMode == 1, &q);
+  return q;
+}
+
 }  // namespace
 
 void SetUp(MoverStandard& m, const Vec3& up) {
@@ -635,10 +645,17 @@ void QueueMove(MoverStandard& m, const Vec3& p) {
 
 void FacingTurn(MoverStandard& m, bool force, MoverWorld& w) {
   if ((m.flags2 & 2) || ((m.flags2 >> 11 & 1) && !force)) return;
-  const Mat4 a = w.ActorXform();
+  Mat4 a = w.ActorXform();
   Vec3 up{a.r[1].x, a.r[1].y, a.r[1].z};
   if (0.999f < up.y * m.refUp.y + up.x * m.refUp.x + up.z * m.refUp.z) up = m.refUp;
-  if (m.riding && !(m.flags2 & 0x200)) std::abort();
+  if (m.riding && !(m.flags2 & 0x200)) {
+    // The platform's turn carries the facing and the actor rows the turn starts from (not set on the actor here).
+    const Quat q = RiderRotation(m, w);
+    m.facing = Rotate(m.facing, q);
+    const Mat3 rows{{{a.r[0].x, a.r[0].y, a.r[0].z}, {a.r[1].x, a.r[1].y, a.r[1].z}, {a.r[2].x, a.r[2].y, a.r[2].z}}};
+    const Mat3 turned = stick::Orthonormalize(MulRows(QuatToMat(q), rows));
+    for (int i = 0; i < 3; ++i) a.r[i] = {turned.r[i].x, turned.r[i].y, turned.r[i].z, a.r[i].w};
+  }
   const Vec3& f = m.facing;
   const float k = up.x * f.x + up.y * f.y + up.z * f.z;
   float dx = f.x - up.x * k, dy = f.y - up.y * k;

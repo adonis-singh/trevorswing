@@ -4,7 +4,7 @@
 // placement 0x3515440 (vf19 0x350f070 through it; the actor position it sets is logged), submit vf25 0x350fb60 (with
 // 0x3511140 and vf22 0x350f230; the rider and 0x3511840 answered, no CVCResolver), orient vf24 0x350f4c0 (the
 // actor rotation it sets is logged; the rider's turn 0x35342e0 is an answer), rider motion vf27 0x3510e30, move
-// end vf23 0x350f490, the facing turn 0x3511d80 (snap and spring; the actor rotation it sets is logged) and
+// end vf23 0x350f490, the facing turn 0x3511d80 (snap, spring and the rider's turn 0x35137d0; the actor rotation it sets is logged) and
 // publish 0x3513d10 from Spider-Man2.exe (mapped at 0x140000000), with 0x352b260,
 // RotateAxisAngle 0x3129160, AngleBetween 0x31272c0, Normalize 0x38a3d0, MoveTowards 0x3113c10, the record clear
 // 0x350a890 and ucrtbase cosf/powf real and every engine call patched to a recorder answering from the step's
@@ -572,6 +572,8 @@ void install() {
       // facing turn 0x3511d80
       {0x3511e21, (void*)&o_xform}, {0x3512355, (void*)&o_dt}, {0x3512473, (void*)&o_setxform},
       {0x351249d, (void*)&o_setxform},
+      // its rider turn 0x35137d0 (0x3534300 real on the rider's +0x54/+0x70)
+      {0x35137fb, (void*)&o_rider}, {0x351383b, (void*)&o_ridersurf}, {0x351385f, (void*)&o_riderturn},
   };
   for (const P& p : patches) patch_call(p.site, p.fn);
   g_vtbl[10] = (void*)RVA(0x3529830);
@@ -1018,7 +1020,7 @@ int main(int argc, char** argv) {
   for (uint32_t& t : g_table) t = 0;
   Rng r(seed);
   for (uint32_t& t : g_table) t = uint32_t(r.next());
-  long modes[3] = {}, publishes = 0, snapped = 0, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, aims = 0, ends = 0, places = 0, submits = 0, fell = 0, shaped = 0, lifted = 0, orients = 0, turned = 0, rotations = 0, facings = 0, springs = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0, rides = 0, carried = 0, clears = 0;
+  long modes[3] = {}, publishes = 0, snapped = 0, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, aims = 0, ends = 0, places = 0, submits = 0, fell = 0, shaped = 0, lifted = 0, orients = 0, turned = 0, rotations = 0, facings = 0, springs = 0, ridden = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0, rides = 0, carried = 0, clears = 0;
   mover::GroundProc ps;
   mover::MoverStandard pm;
   FakeResult pres[10];
@@ -1137,11 +1139,18 @@ int main(int argc, char** argv) {
         carried += M[0x744] && !(f2 & 0x600) && g_a.rider;
       } else if (facing) {
         uint8_t* M = g_mover;
-        M[0x744] = 0;
-        uint32_t f2 = rd<uint32_t>(M, 0x77c) & ~0x803u;
+        M[0x744] = r.chance(50) ? 0 : 1;
+        uint32_t f2 = rd<uint32_t>(M, 0x77c) & ~0xa03u;
         if (r.chance(20)) f2 |= 1;
         if (r.chance(5)) f2 |= 2;
         if (r.chance(10)) f2 |= 0x800;
+        if (r.chance(20)) f2 |= 0x200;
+        wr(M, 0x624, r.chance(80) ? uint32_t(r.next() % 3) : uint32_t(r.next()));
+        for (size_t o : {0x54u, 0x70u}) {  // the rider's FollowRotation and orient (0x3534300's QuatMul)
+          const Vec3 ax = r.unit();
+          const float h = r.chance(10) ? r.f(4.0f) : r.uni(-0.2f, 0.2f);
+          wr(g_rider, o, Quat{ax.x * std::sin(h), ax.y * std::sin(h), ax.z * std::sin(h), std::cos(h)});
+        }
         wr(M, 0x77c, f2);
         if (r.chance(80)) {  // an orthonormal actor, up the reference up or not
           const Vec3 u = r.chance(60) ? pm.refUp : r.unit(), v = r.unit();
@@ -1172,6 +1181,7 @@ int main(int argc, char** argv) {
         mover::FacingTurn(pm, force, pw);
         ++facings;
         springs += pm.facingTurned != 0.0f;
+        ridden += M[0x744] && !(f2 & 0x202) && g_a.rider;
       } else if (clear) {
         ((MSABI void (*)(void*))RVA(0x3509060))(g_mover);
         mover::ClearRecords(pm);
@@ -1214,9 +1224,9 @@ int main(int argc, char** argv) {
   std::printf("mover_oracle: %ld cases, %ld issues, %ld aims, %ld collects (%ld found ground, %ld sweep normals replaced, "
               "%ld move target snaps, %ld platform finds), modes %ld standing %ld unstandable %ld airborne, "
               "%ld ground states (%ld rollbacks, %ld eased), %ld move ends, %ld placements, %ld submits (%ld with the mover's fall, %ld moves bent onto "
-              "the ground, %ld lifted), %ld rider motions (%ld carried), %ld orients (%ld turned, %ld actor rotations), %ld facing turns (%ld sprung), "
+              "the ground, %ld lifted), %ld rider motions (%ld carried), %ld orients (%ld turned, %ld actor rotations), %ld facing turns (%ld sprung, %ld ridden), "
               "%ld publishes (%ld snapped), %ld record clears, %ld mismatches\n",
               n, issues, aims, collects, found, normals, snaps, paths, modes[0], modes[1], modes[2], states, rollbacks, eased,
-              ends, places, submits, fell, shaped, lifted, rides, carried, orients, turned, rotations, facings, springs, publishes, snapped, clears, bad);
+              ends, places, submits, fell, shaped, lifted, rides, carried, orients, turned, rotations, facings, springs, ridden, publishes, snapped, clears, bad);
   return bad ? 1 : 0;
 }
