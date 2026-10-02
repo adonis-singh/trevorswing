@@ -416,3 +416,14 @@ SprintMount and LedgeVault hosts do the same (frame tracker/now, HostLedgeVault:
 LedgePath update 0x1218f10 also calls it, but only the beam/perch batches call that (0x1203040..0x12126c0).
 scaledledge_host on testset.1002-0256: tracker set by all 2,952 ScaledLedge and 1,840 LedgeVault OnEnters; the served
 clip check now fails at 0.19 m on 8cc14d2c / 8fd9a45b (new in this set, sync bone at phase 0.2006), sent to anim-blend.
+
+## 10-02 11:50 tracker target, free-run pointOverride
+
+d67f9712 (merged adb9593f): SprintMount OnEnter/OnExit call 0xf2edb0 (tracker +0x50 = 0, Tracker::target);
+TrackerTarget 0xf32bb0 needs the markup component 0xb1f0c00, which no LS entity has.
+FreeRunTargeting +0x118 pointOverride: set by the ScaledLedge processor batch 0x121c300 and the SprintMount base update
+0x121d320 through 0x10a4a60 (the ledge ref point [proc+0x100]+4), cleared by the processor OnExit's 0x109d720
+(xor; +0x118 qword, +0x120 dword), which fieldrefs did not list (leaf without .pdata). testset.1002-1015/high_swings:
+sal_proc_tick never passes zero (9 point runs, frames 5317..7748); the fr_inputs/fr_search dumps show +0x118 change only
+between hunter calls, set on the first tick and back to 0 on the state change (Run, Jump, JumpDismount, SprintMount
+re-enter). 22 of 26 sessions have it set (scan.py over the set). Hosted through ScaledLedgeFrame::targeting.

@@ -2133,6 +2133,7 @@ private:
         f.moverImage = mover_;
         f.tracker = &tracker();
         f.now = now_;
+        f.targeting = &freeRun_.state();
         return f;
     }
 

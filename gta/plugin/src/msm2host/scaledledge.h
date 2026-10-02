@@ -12,14 +12,15 @@
 // time over World::sweep and are read on a later frame, as in MSM2.
 //
 // vf19's camera curve is built by ledge::InitFromPoints (0x29e86d0).
-// Not MSM2 here (each marked STAND-IN in scaledledge.cpp): the reswing web line effect and its fx handles, the
-// FreeRunTargeting tick and the indoor test 0x14543b0.
+// Not MSM2 here (each marked STAND-IN in scaledledge.cpp): the reswing web line effect and its fx handles and the
+// indoor test 0x14543b0.
 // LS ledges are static LedgePaths: no path component motion, activation or platform.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
 #include <memory>
 
+#include "msm2/freerun.h"
 #include "msm2/state_air_crest.h"
 #include "msm2/state_jump_down.h"
 #include "msm2/state_ledge_vault.h"
@@ -48,6 +49,9 @@ struct ScaledLedgeFrame {
     uint8_t* moverImage;                 // MoverStandard image; the processor writes +0x154 and +0x77c
     msm2::tracker::Tracker* tracker;     // [cache+0x250]: the processor OnEnter sets its standing ledge
     double now;                          // game clock 0xc10e6e0
+    // [cache+0x240]: the processor batch sets pointOverride to the ledge point (0x10a4a60), its OnExit clears it
+    // (0x109d720).
+    msm2::freerun::FreeRunTargeting* targeting;
 };
 
 // The HeroCameraManager calls of the driver.

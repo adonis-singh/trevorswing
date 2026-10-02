@@ -27,6 +27,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -291,7 +292,10 @@ int main(int argc, char** argv) {
         const float dt = 1.0f / 30.0f;
         alignas(16) uint8_t mover[0x800] = {};
         msm2::tracker::Tracker trk{};
-        msm2host::ScaledLedgeFrame fr{dt, 1, Facing(hero, facing), 0.35f, &tm, false, &world, mover, &trk, 1.5};
+        const auto targeting = std::make_unique<msm2::freerun::FreeRunTargeting>();
+        msm2host::ScaledLedgeFrame fr{dt, 1, Facing(hero, facing), 0.35f, &tm, false, &world, mover, &trk, 1.5,
+                                      targeting.get()};
+        float overrideErr = 0.0f;
         msm2host::ScaledLedgeExit exit = msm2host::ScaledLedgeExit::None;
         const Vec3 ledgePoint = e.point;
         float boneErr = -1.0f;
@@ -315,6 +319,7 @@ int main(int argc, char** argv) {
               if (exit != msm2host::ScaledLedgeExit::None) break;
             }
             const auto m = host.motion(fr, cam);
+            overrideErr = std::max(overrideErr, len(sub(targeting->pointOverride, ledgePoint)));
             hero = {hero.x + m.step.x, hero.y + m.step.y, hero.z + m.step.z};
             if (m.facing.x != 0.0f || m.facing.z != 0.0f) facing = m.facing;
             const ag::Instance* c = anim.heroGraph().Current(0);
@@ -331,6 +336,13 @@ int main(int argc, char** argv) {
           if (!moverOn || (exit != msm2host::ScaledLedgeExit::None && MoverFlags(mover) != std::pair<uint32_t, uint32_t>{0, 0})) {
             std::fprintf(stderr, "path %u flag %u clip %08x: mover +0x154/+0x77c flags %s\n", i + 1, flag, pk.anim,
                          moverOn ? "still set after the exit" : "not set by the OnEnter");
+            fails++;
+          }
+          const Vec3& po = targeting->pointOverride;
+          const bool overrideClear = po.x == 0.0f && po.y == 0.0f && po.z == 0.0f;
+          if (!(overrideErr < 1e-3f) || (exit != msm2host::ScaledLedgeExit::None && !overrideClear)) {
+            std::fprintf(stderr, "path %u flag %u clip %08x: free-run pointOverride %.3f m from the ledge, %s\n", i + 1,
+                         flag, pk.anim, overrideErr, overrideClear ? "cleared" : "not cleared by the OnExit");
             fails++;
           }
           moverRuns += exit != msm2host::ScaledLedgeExit::None;
@@ -397,6 +409,8 @@ int main(int argc, char** argv) {
   std::fprintf(stderr, "declined exits: TransitionWallRun %d, free-run launch %d, TransitionJumpDownFromLedge %d\n",
                ledgeExits.wallRuns, ledgeExits.sprintMounts, ledgeExits.jumpDowns);
   std::fprintf(stderr, "mover flags: set by every OnEnter, clear after all %d exits\n", moverRuns);
+  std::fprintf(stderr, "free-run pointOverride: the ledge point on every processor tick, clear after all %d exits\n",
+               moverRuns);
   std::fprintf(stderr, "tracker standing ledge: set to the grabbed ledge by all %d OnEnters\n", standRuns);
   std::fprintf(stderr, "LedgeVault: %d runs from up to %.2f m below the vault height, all left by frame %d, hero at "
                "most %.3f m from the vault height there\n", vaults, vaultRise, vaultFrames, vaultWorst);

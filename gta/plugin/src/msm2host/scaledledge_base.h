@@ -308,7 +308,7 @@ struct ScaledLedgeBase {
         void Callbacks() override {}
         void Advance(float) override {}
         float TimeInPhase() override { return m.graph.LayerTime(0); }  // State_TimeInPhase is 0x28cc750(graph, 0)
-        void LedgeTick(const Vec3&) override {}  // STAND-IN: FreeRunTargeting is not hosted with this state
+        void LedgeTick(const Vec3& point) override { m.f->targeting->pointOverride = point; }
         bool SweepReady() override { return m.ready(m.p.sweep); }
         uint64_t SweepResult(uint32_t* h) override { return m.result(h); }
         Vec3 SweepHitPosition(uint64_t r) override { return m.hits.at(r); }
@@ -346,7 +346,8 @@ struct ScaledLedgeBase {
         void LedgePathOnExit() override {}
         void MoverExit() override { MoverProcFlags(m.f->moverImage, false, false, false); }
         void Deactivate() override {}
-        void ExitEvents() override {}
+        // STAND-IN: the exit message 0x4e13b3de; no message list 0xbb51c20.
+        void ExitEvents() override { m.f->targeting->pointOverride = {}; }
     } proc;
 
     struct JumpFill final : st::SwingJumpFillEnv {
