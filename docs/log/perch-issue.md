@@ -865,3 +865,23 @@ speed enum 0x23e and the 0x84-byte table are one value each over all sessions; o
 no ground engage call in these (no crawl entry from the ground); WallRunConfig +0x1a8 lies in swing-port's 0x6c0-byte
 run config compare (board 10469). Grasp (HeroTraversalConfig +0x80) is static: heroconfigshared TraversalConfig =
 HeroTraversalConfigSunsetOverdrive; only hero_uniqueheroconfig_maryjane overrides TraversalConfig, Miles' does not.
+
+## 10-03 00:45 AimAngleGeneratorLocal (head look) ported and hosted
+
+- Port: port/anim/aim.cpp (update 0xf68eb0 with prelude 0xf699f0, stick source 0xf684c0, camera source 0xf68080,
+  YawPitch 0xf67810; frame step AimFrame = 0xf69ea0, inlined in the component batch 0xf67600). Init per vf0 0xf67330:
+  source 8, mask 0, flags 8, springs -1.35/-35/360, origin (0, 1.5, 0), +0x174 -1, +0x1ac/+0x1b0 0x7149f2ca.
+- tests/aim/aim_replay: dev/aim-crawl2 (harness/hook/specs/testset/aim.spec + state/frame/input/stick/camera, the
+  peter_wallcrawl pad on msm2b in a set gap) 1329/1329 updates, whole 0x1c0 image byte-exact (dt from State_Dt,
+  the look origin's spring target from SpringStepV). dev/aim-crawl1 (no dt/origin hooks) 1224/1224 with the origin
+  fields masked; mutation c1 -1.35 -> -1.36 fails 1224/1224.
+- Callers by return address (aim-crawl2): the batch 0xf67590 (ret 0xf675e5) every frame in every state, first; then
+  the air helper 0x12ed470 (Jump/Fall/SwingJump, 341 frames), crawl Idle batch B 0x13e8960 (71), JumpLandIdle/Idle
+  0x1364b3c (76), pre-script 0x1204dcc (97). Traversal sources: only stick (0x10) and camera (8). +0x1bc = 1 only in
+  WallCrawlMove/Idle; flags bit 5 only before the script.
+- Host: msm2host/aim.{h,cpp} HostAim, one per hero in ported.cpp; aimFrame() runs the batch (frame step from macro
+  0x4000 and mover refUp, update over xf_, cam_, the stick) before the states; HostWallCrawl Idle and HostBeam's look
+  update it again and read yaw/pitch; beam's AimFlag sets bit 5. STAND-INs: no head/body joint read (origin = hero
+  origin; only point sources aim from it), the non-stick/camera sources decline. Air (swing-host) handed over.
+- wallcrawl_host 48/48, beam_host pass; tse_game on sbs/peter_wallcrawl: states and frames.csv unchanged (the angles
+  only feed crawl Idle's look blend variables 0xb9381d66/0x9de5bef1/0x18f48f09/0x2be47be1).
