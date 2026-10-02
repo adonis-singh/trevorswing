@@ -287,3 +287,16 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   neutral), vertical facades neutral or darker. Next: the live lighting_globals (gta_postfx_peek now also records
   the fn_3fd790 uploads through fn_1c11170) against the engine's.
 - Sheet data/scratch/engine-render/detail_sheet.jpg.
+- Live lighting_globals (gta_postfx_peek, fn_3fd790 uploads, car 0800 OVERCAST): gLightNaturalAmbient0/1,
+  gLightArtificialExtAmbient0/1, gDirectionalAmbientColour equal the engine's tc_dump to 5 digits (interior
+  ambient differs; unused outdoors). deferredRaytracedAOBakePower (lighting_locals +376, the exponent on GB3.x in
+  09872) is 1: fn_3d5d00 stores 1.0 at 0x3d5e1d (1 - x only when fn_318230 and a flag hold). Variable table of the
+  deferred lighting locals at .data 0x28884c0 (index = edx of the fn_3d79c0 setter: 19 AOBakePower, 20
+  raytracingFlags, 21 deferredIndirectLightParam).
+- The Legion Square excess is local, not a lighting constant: on gta_raycast_car the floor next to the yellow wall
+  matches in every condition, the open floor (same dt1_13_build1 normal_spec_tnt, dt1_13_rsn_mc_groundz_tint) is
+  +6 % sRGB in every condition (1930 all shaded too), uniform over red bands and tiles (blue +7 %). The open-floor
+  ambient or occlusion differs; GTA's exposure equals the engine's.
+- RenderDoc capture of GTA (layer enabled per session through tmux update-environment): the layer loads in the game,
+  which then stops with "Failed to initialize thread. Please reboot and restart the game." (device creation under
+  the layer). Parked; needs vkd3d-proton options that avoid what the layer does not support.
