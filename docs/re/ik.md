@@ -1,7 +1,9 @@
 # IK (hands and feet on perches, walls and landings)
 
-Status: located (abilities, 10-02). Nothing ported; the host poses without IK, so hands and feet keep the clip's
-placement on perches, walls and uneven landings.
+Status: solver ported (abilities, 10-02): `port/ik/solve.cpp`, `msm2/ik.h` (0x28ea350 and its four leaves),
+ik_solve_oracle 1M random chains, 0 mismatches. The actor pass 0x28eada0, the service store, IKManager and the rig
+loader are not; the host poses without IK, so hands and feet keep the clip's placement on perches, walls and uneven
+landings.
 
 ## Who turns chains on
 
