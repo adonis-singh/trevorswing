@@ -57,7 +57,7 @@ BOUND_CALLS = 4
 BOUND_TP = "tp -1600 -1050 13.1"
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
 # pedphys.spec hooks the snapshot fetch also runs per call on the exe (states the --loop run does not reach)
-PER_CALL = ["pp_process", "pp_impacts", "nf_pair"]
+PER_CALL = ["pp_process", "pp_impacts", "nf_pair", "pp_mover"]
 
 
 def fetch_snapshot(names, settled=16):

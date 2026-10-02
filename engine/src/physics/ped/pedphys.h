@@ -31,10 +31,17 @@ void impacts(uint64_t rsp, uint64_t ped, uint64_t iterator);
 // +0x00..+0xbf the two matrices, +0x100/+0x108 the bounds, +0x110..+0x11c type/include masks, +0x120 the manifold;
 // BVH 0x10a4160, composite 0x1070030/0x1070380 and convex 0x1c50460/0x1c52250 paths add the contacts (0x105e7a0).
 void narrowPair(uint64_t rsp, uint64_t pair);
+// CPed vf +0x210 0x1b49250(ped, dt), tail of the per-entity frame update 0xc7f370 after the animation update: adds
+// the mover delta [ped+0x50] +0x0..+0x8 to ped +0x320..+0x328 (ProcessPhysics' desired velocity), then 0x1b49430,
+// 0x1b49ae0 and animAfterMover.
+void mover(uint64_t rsp, uint64_t ped, float dt);
 
 // Called by the translations (addresses are GTA-layout object addresses as the machine code sees them).
 simd::f32x4 cameraHeading(uint64_t ped);  // 0x15f120: heading of the camera that follows the ped (xmm0)
 simd::f32x4 cameraPitch(uint64_t ped);    // 0x15f480: pitch of that camera (asin of its forward z)
+// 0xc15d50(ped, dt), vf +0x210's tail: the anim director's update after the mover delta was used (clears it at
+// 0xc15de6, vf +0x20 of each director component); the engine's anim side.
+void animAfterMover(uint64_t ped, float dt);
 
 // Windows TEB stand-in for gs:[0x58] (TLS array): every slot's init epoch (+0x634) is INT32_MAX, so the
 // function-local statics of the translations count as initialised and their values come from G().

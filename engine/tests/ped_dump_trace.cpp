@@ -467,6 +467,7 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
         if (code == 0 && h == "pp_ground") tse::pedphys::groundUpdate(freshStack(), r.rcx, r.rdx);
         if (code == 0 && h == "pp_impacts") tse::pedphys::impacts(freshStack(), r.rcx, r.rdx);
         if (code == 0 && h == "nf_pair") tse::pedphys::narrowPair(freshStack(), r.rdx);
+        if (code == 0 && h == "pp_mover") tse::pedphys::mover(freshStack(), r.rcx, dt);
         if (code == 0 && !post) al = tse::pedphys::processPhysics(freshStack(), r.rcx, dt, r.r8, r.r9);
         alarm(0);
         auto got = code == 0 ? capture(m.runs, snapData) : decltype(capture(m.runs, snapData)){};
@@ -853,6 +854,8 @@ typedef simd::f32x4(MSABI* CameraAngle)(uint64_t);
 
 simd::f32x4 cameraHeading(uint64_t ped) { return ((CameraAngle)(g_exe.base + 0x15f120))(ped); }
 simd::f32x4 cameraPitch(uint64_t ped) { return ((CameraAngle)(g_exe.base + 0x15f480))(ped); }
+// the original runs with 0xc15d50 returning at once (main), so neither run does the anim side
+void animAfterMover(uint64_t, float) {}
 
 }  // namespace tse::pedphys
 
@@ -897,6 +900,12 @@ int main(int argc, char** argv) {
     load_images(argv[2]);
     bindWin32();
     g_live = rec.image_base;
+    if (hookName == "pp_mover") {
+        // vf +0x210's tail 0xc15d50 is the engine's anim side (tse::pedphys::animAfterMover): return at once
+        uint8_t* p = (uint8_t*)(g_exe.base + 0xc15d50);
+        mprotect((void*)((uint64_t)p & ~0xfffull), 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC);
+        *p = 0xc3;
+    }
     std::vector<SnapPage> snap = snapPath ? loadSnap(snapPath) : std::vector<SnapPage>{};
     std::set<uint64_t> snapData;  // .data pages the snapshot holds (mapped addresses)
     for (auto& s : snap)
