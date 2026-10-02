@@ -415,7 +415,6 @@ void handle(long id, const std::vector<std::string>& a) {
         ENTITY::FREEZE_ENTITY_POSITION(p, true);
         ENTITY::SET_ENTITY_COORDS(p, t.x, t.y, t.z, false, false, false, false);
         if (a.size() > 4) ENTITY::SET_ENTITY_HEADING(p, f(a, 4));
-        g_host.teleported();
         STREAMING::NEW_LOAD_SCENE_START_SPHERE(t.x, t.y, t.z, 200.0f, 0);
         int start = MISC::GET_FRAME_COUNT();
         g_tasks.push_back({id, [id, start]() {
