@@ -28,8 +28,7 @@
 // at the engine's region, its nodes' route-search distances (+0x18) copied from the game's; after the run the
 // slots are restored and the distances copied back before the comparison.
 // --touched out: per call (index in the recording, faulted or not), the heap pages it read from the memory dump (no
-// pre dump of the call covers them): "call page first-instruction-RVA faulted" lines, for
-// snap_paths.py.
+// pre dump of the call covers them): "call page first-instruction faulted" lines, for traffic_capture.py.
 // --last N: only the hook's last N calls.
 // --held: only the held calls, each on its own dump: the calls whose memory is the game's at their entry, so the
 // ones the original vs recording check is exact for.
@@ -188,7 +187,8 @@ struct Writable {
 
 std::vector<uint64_t> g_loaded;               // heap pages read from the memory dump in this call (reserved, kMaxLoaded)
 constexpr size_t kMaxLoaded = 1 << 16;
-std::map<uint64_t, uint64_t> g_touched_call;  // --touched: such page -> RVA of the first image instruction to access it
+// --touched: such page -> the first instruction to access it (an RVA in the image, else its address: ucrtbase's memcpy)
+std::map<uint64_t, uint64_t> g_touched_call;
 bool g_touch = false;
 sigjmp_buf g_call_jmp;
 bool g_in_call = false;
@@ -203,7 +203,7 @@ void on_segv(int, siginfo_t* si, void* ctx) {
           (void*)page) {
     g_mem.read(page, (uint8_t*)page);
     g_loaded.push_back(page);
-    if (g_touch && rip >= g_exe.base && rip < g_exe.base + g_exe.size) g_touched_call.emplace(page, rip - g_exe.base);
+    if (g_touch) g_touched_call.emplace(page, rip >= g_exe.base && rip < g_exe.base + g_exe.size ? rip - g_exe.base : rip);
     return;
   }
   if (g_in_call) {
@@ -235,6 +235,21 @@ void on_insn_fault(int sig, siginfo_t*, void* ctx) {
   g_fault_rip = rip;
   g_fault_addr = ~(uint64_t)sig;
   siglongjmp(g_call_jmp, 1);
+}
+
+// A host function (through host_thunk) stops the call: a fault at the game's call to it (the return address at the
+// game rsp the thunk saved).
+[[noreturn]] void stop_call(uint64_t addr) {
+  g_fault_rip = *(const uint64_t*)tr_game_rsp;
+  g_fault_addr = addr;
+  siglongjmp(g_call_jmp, 1);
+}
+const char* g_unresolved = nullptr;  // the unbound import the faulted call reached
+// pe's stub for an unbound import: inside a call, a fault of that call, address ~2.
+void on_unresolved(const char* import) {
+  if (!g_in_call) return;
+  g_unresolved = import;
+  stop_call(~2ull);
 }
 
 std::vector<uint64_t> g_steps;                          // image RVAs single-stepped in this call
@@ -342,6 +357,20 @@ MSABI uint64_t exe_rand() {
   s = s * 214013u + 2531011u;
   return s >> 16 & 0x7fff;
 }
+// RAGE's mutex lock 0x138250 (WaitForSingleObject INFINITE on the handle in rcx) and unlock 0x1382a0 (ReleaseMutex):
+// true for a handle, as on one thread.
+constexpr uint64_t kMutexLock = 0x138250, kMutexUnlock = 0x1382a0;
+MSABI uint64_t exe_mutex(uint64_t handle) { return handle != 0; }
+// QueryPerformanceCounter (slot 0x512162c; the timer start 0x12d3c0 reads it): 0, as in the translation.
+constexpr uint64_t kQpcSlot = 0x512162c;
+MSABI uint64_t exe_qpc(uint64_t* counter) {
+  *counter = 0;
+  return 1;
+}
+// _stricmp (slot 0x51227f4): the translation's liftStricmp. ucrtbase's own faults on the replay's thread (its locale
+// lookup), and the exe imports no setlocale.
+constexpr uint64_t kStricmpSlot = 0x51227f4;
+MSABI uint64_t exe_stricmp(uint64_t a, uint64_t b) { return liftStricmp(a, b); }
 
 void patch_jump(uint64_t rva, const void* to) {
   g_patched_jumps.insert(rva + 10);
@@ -468,7 +497,6 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
-  auto rec = ts::Recording::load(argv[1], {entry->hook, kResultsHook});
   FILE* touched_file = touched_out ? std::fopen(touched_out, "w") : nullptr;
   load_images(argv[2]);
   if (lifted && !entry->lifted) {
@@ -487,25 +515,47 @@ int main(int argc, char** argv) {
   std::unique_ptr<tse::paths::PathFind> paths;
   if (paths_tsc) paths = std::make_unique<tse::paths::PathFind>(paths_tsc);
   uint64_t paths_swapped = 0, paths_runs = 0;
-  g_live = rec.image_base;
   std::map<std::pair<std::string, uint64_t>, std::filesystem::path> held_dumps;  // (hook, seq) -> dump
   std::filesystem::path newest;
+  std::pair<std::string, uint64_t> newest_call;
   for (auto& f : std::filesystem::directory_iterator(std::string(argv[1]) + "/held")) {
     const std::string stem = f.path().stem();
     const size_t dot = stem.rfind('.');
-    held_dumps[{stem.substr(0, dot), std::stoull(stem.substr(dot + 1))}] = f.path();
-    if (newest.empty() || f.last_write_time() > std::filesystem::last_write_time(newest)) newest = f.path();
+    const std::pair<std::string, uint64_t> k{stem.substr(0, dot), std::stoull(stem.substr(dot + 1))};
+    held_dumps[k] = f.path();
+    if (newest.empty() || f.last_write_time() > std::filesystem::last_write_time(newest)) newest = f.path(), newest_call = k;
   }
   if (newest.empty()) {
     std::fprintf(stderr, "%s/held has no memory dumps\n", argv[1]);
     return 2;
   }
+  auto rec = ts::Recording::load(argv[1], {entry->hook, kResultsHook, newest_call.first});
+  // The held call's TLS block: the main thread's, which every hook here runs on.
+  auto tls_of = [&](const std::string& h, uint64_t seq) {
+    for (auto& c : rec.calls(h))
+      if (c.seq == seq) {
+        const auto t = c.pre_dump("tls_block");
+        if (t.size() != 8) {
+          std::fprintf(stderr, "%s call %lu has no 8-byte tls_block dump\n", h.c_str(), (unsigned long)seq);
+          std::exit(2);
+        }
+        uint64_t v;
+        std::memcpy(&v, t.data(), 8);
+        return v;
+      }
+    std::fprintf(stderr, "the recording has no complete %s call %lu\n", h.c_str(), (unsigned long)seq);
+    std::exit(2);
+  };
+  const uint64_t newest_tls = tls_of(newest_call.first, newest_call.second);
+  g_live = rec.image_base;
   g_loaded.reserve(kMaxLoaded);
   g_touch = touched_out != nullptr;
   patch_jump(kJobCreate, (const void*)&stub_job);
   patch_jump(kJobEnqueue, (const void*)&exe_enqueue);
   for (auto& h : kHostServices) patch_jump(h.rva, (const void*)host_thunk((uint64_t)h.fn));
   patch_jump(0x701cb0, (const void*)host_thunk((uint64_t)&exe_external_query));
+  patch_jump(kMutexLock, (const void*)host_thunk((uint64_t)&exe_mutex));
+  patch_jump(kMutexUnlock, (const void*)host_thunk((uint64_t)&exe_mutex));
   reset_arena();
   g_stack = (uint64_t)mmap(nullptr, kStackSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   tr_host_rsp = (uint64_t)mmap(nullptr, kStackSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) +
@@ -513,6 +563,10 @@ int main(int argc, char** argv) {
   tse::traffic::gAlloc = &arena_alloc;
   const uint64_t rand_fn = (uint64_t)&exe_rand;
   std::memcpy((void*)g_exe.va(kRandSlot), &rand_fn, 8);
+  const uint64_t qpc_fn = (uint64_t)&exe_qpc;
+  std::memcpy((void*)g_exe.va(kQpcSlot), &qpc_fn, 8);
+  const uint64_t stricmp_fn = (uint64_t)&exe_stricmp;
+  std::memcpy((void*)g_exe.va(kStricmpSlot), &stricmp_fn, 8);
   {
     auto [at, bound] = bound_iat(argv[2]);
     for (uint64_t slot = at; slot + 8 <= at + bound.size(); slot += 8) {
@@ -567,6 +621,7 @@ int main(int argc, char** argv) {
   sal.sa_sigaction = on_alarm;
   sal.sa_flags = SA_SIGINFO | SA_ONSTACK;
   sigaction(SIGALRM, &sal, nullptr);
+  pe::on_unresolved = on_unresolved;
   const itimerval watchdog = {{0, 0}, {trace_out ? 120 : 5, 0}}, off = {};
   thread_setup();
   std::set<uint64_t> executed;
@@ -579,6 +634,7 @@ int main(int argc, char** argv) {
   std::set<uint64_t> loaded;
   uint64_t complete = 0, drain_faults = 0;
   std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
+  std::map<uint64_t, std::string> unresolved_at;               // return rva of a fault at address ~2 -> the import
   auto calls = rec.calls(hook);
   const auto results = finished_results(rec, hook);
   std::map<uint64_t, uint64_t> by_rdx;  // veh_ai: 0xdd2140's edx, full intelligence update (0xf68200 bl) or not
@@ -594,27 +650,21 @@ int main(int argc, char** argv) {
       skip--;
       continue;
     }
-    uint64_t tls = 0;  // a held call's TLS block, the game thread's (its pages are the memory dump's)
+    uint64_t tls = newest_tls;  // the TLS block of the held call whose dump is the memory (its pages are the dump's)
     if (held) {
       auto d = held_dumps.find({hook, c.seq});
       if (d == held_dumps.end()) continue;
       use_memory(d->second);
-      const auto t = c.pre_dump("tls_block");
-      if (t.size() != 8) {
-        std::fprintf(stderr, "--held: %s call %lu has no 8-byte tls_block dump\n", hook.c_str(), c.seq);
-        std::exit(2);
-      }
-      std::memcpy(&tls, t.data(), 8);
+      tls = tls_of(hook, c.seq);
     }
     if (n == max_calls) break;
     n++;
     Memory m;
-    // The call's starting memory: a fresh TEB and TLS block (a held call's TLS slots: the game thread's block), .data restored, the pre dumps, the bound IAT, empty
+    // The call's starting memory: a fresh TEB whose TLS slots point at the game thread's block, .data restored, the pre dumps, the bound IAT, empty
     // serial queues, the pre dumps' heap pages, and the pages read from the memory dump so far reread.
     auto prepare = [&] {
       thread_setup();
-      if (tls)
-        for (auto& s : g_tls_slots) s = tls;
+      for (auto& s : g_tls_slots) s = tls;
       reset_arena();
       std::memset((void*)g_stack, 0, kStackSize);
       std::memcpy(&crtRandSeed, c.pre_dump("crt").data() + 0x1c, 4);
@@ -695,6 +745,8 @@ int main(int argc, char** argv) {
     loaded.insert(g_loaded.begin(), g_loaded.end());
     if (faulted) {
       faults[{g_fault_rip - g_exe.base, g_fault_addr}]++;
+      if (g_unresolved) unresolved_at[g_fault_rip - g_exe.base] = g_unresolved;
+      g_unresolved = nullptr;
       thread_setup();
     }
     if (faulted && !stepped) {
@@ -821,8 +873,12 @@ int main(int argc, char** argv) {
                 trace_out);
   }
   for (auto& [key, k] : faults)
-    std::printf("  fault at rva %#lx address %#lx in %lu calls\n", (unsigned long)key.first, (unsigned long)key.second,
-                (unsigned long)k);
+    if (key.second == ~2ull)
+      std::printf("  call to unresolved import %s returning to rva %#lx in %lu calls\n", unresolved_at[key.first].c_str(),
+                  (unsigned long)key.first, (unsigned long)k);
+    else
+      std::printf("  fault at rva %#lx address %#lx in %lu calls\n", (unsigned long)key.first,
+                  (unsigned long)key.second, (unsigned long)k);
   for (auto& [l, ws] : bad_words) {
     std::printf("  original vs recording %s words:", l.c_str());
     for (auto& [o, k] : ws) std::printf(" +%#x:%lu", o, (unsigned long)k);
