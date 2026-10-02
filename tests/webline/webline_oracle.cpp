@@ -630,6 +630,7 @@ int main(int argc, char** argv) {
   const auto setSlot = o.fn<void(MSABI*)(RopeManager*, uint32_t, int32_t)>(0xab5170);
   const auto releaseHandle = o.fn<void(MSABI*)(RopeManager*, uint32_t*, bool, bool)>(0xab25e0);
   const auto updateManager = o.fn<void(MSABI*)(RopeManager*, float)>(0x10e9550);
+  const auto releaseDelayed = o.fn<void(MSABI*)(RopeManager*)>(0x10ebec0);
 
   long failed = 0, killed = 0, hand = 0, strandUpd = 0, swayed = 0, arrived = 0, fixed = 0, released = 0;
   long created = 0, reused = 0, acquiredNew = 0, fades = 0, dissolves = 0, callbacks = 0, delayed = 0;
@@ -805,6 +806,11 @@ int main(int argc, char** argv) {
     fades += g_n.fade > 0;
     dissolves += g_n.dissolve > 0;
     g_fadeOn = false;
+    resetPool();
+
+    if (unitFailed[8] < 4 && !check("release delayed", n, true, [&] { releaseDelayed(&g_m); },
+                                    [&] { ReleaseDelayed(g_m, g_calls); }))
+      unitFailed[8]++;
     resetPool();
 
     if (unitFailed[7] < 4 && !check("manager update", n, true, [&] { updateManager(&g_m, dt); },

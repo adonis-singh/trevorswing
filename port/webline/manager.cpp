@@ -238,17 +238,18 @@ void ReleaseHandle(RopeManager& m, uint32_t* handle, bool now, bool keep, RopeCa
   if (!keep) *handle = 0;
 }
 
+void ReleaseDelayed(RopeManager& m, RopeCalls& c) {
+  ReleaseHandle(m, &m.delayed[0], false, false, c);
+  ReleaseHandle(m, &m.delayed[1], false, false, c);
+  m.delayed[0] = m.delayed[1] = 0;
+  m.delay_timer = -1;
+}
+
 void UpdateManager(RopeManager& m, float dt_, RopeCalls& c) {
   const sf dt = dt_;
   for (int i = 0; i < 11; i++) m.prev_slot[i] = m.web_start[i];
   UpdateBase(m, dt, c);
-  if (sf(m.delay_timer) > kZero && RunOut(&m.delay_timer, dt)) {
-    m.delay_timer = 0;
-    ReleaseHandle(m, &m.delayed[0], false, false, c);
-    ReleaseHandle(m, &m.delayed[1], false, false, c);
-    m.delayed[0] = m.delayed[1] = 0;
-    m.delay_timer = -1;
-  }
+  if (sf(m.delay_timer) > kZero && RunOut(&m.delay_timer, dt)) ReleaseDelayed(m, c);
   const sf inv = kOne / dt;
   for (int i = 0; i < 11; i++) {
     const Vec3 &a = m.web_start[i], &b = m.prev_slot[i];

@@ -319,6 +319,8 @@ void SetSlot(RopeManager& m, uint32_t handle, int32_t slot, RopeCalls& c);
 void Release(RopeManager& m, Rope& r, bool now, RopeCalls& c);
 // 0xab25e0(m, &handle, now, keep): Release on a valid handle; the handle is cleared unless keep.
 void ReleaseHandle(RopeManager& m, uint32_t* handle, bool now, bool keep, RopeCalls& c);
+// Hero 0x10ebec0(m): ReleaseHandle on both delayed handles now; delayed cleared, delay_timer -1.
+void ReleaseDelayed(RopeManager& m, RopeCalls& c);
 // Hero vf10 0x10e9550(m, dt) with the base vf10 0xaaad00: slots, up, every rope, the delayed release, slot velocities.
 void UpdateManager(RopeManager& m, float dt, RopeCalls& c);
 // 0xaafef0(m, r, dt).

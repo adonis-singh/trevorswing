@@ -31,6 +31,7 @@ public:
     void farJoint(uint32_t handle, uint32_t entity, uint32_t joint);
     void slot(uint32_t handle, int32_t slot);
     void release(uint32_t* handle, bool now, bool keep);
+    void releaseDelayed();  // Hero 0x10ebec0
 
     // STAND-IN until the states make the calls above: one line per hand from Output::hands, kind 2 on the swing
     // and 3 otherwise; a hand's line is shot again when its kind changes or its anchor moves more than 1 m.
