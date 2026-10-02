@@ -13,6 +13,8 @@ struct HostLedgeVault::Impl final : st::LedgeVaultWorld, st::LedgeVaultDriverWor
     st::LedgeRef ref{};
     LedgeVaultCamera* cam = nullptr;
     LedgeVaultExits* exits = nullptr;
+    msm2::tracker::Tracker* tracker = nullptr;  // enter()'s
+    double now = 0.0;
     Mat4 hero{};
     uint8_t* mover = nullptr;
     HostScaledLedge::Motion out{};
@@ -36,6 +38,7 @@ struct HostLedgeVault::Impl final : st::LedgeVaultWorld, st::LedgeVaultDriverWor
         static_assert(sizeof e == sizeof ref);
         std::memcpy(&ref, &e, sizeof ref);
         p.ledge = &ref;
+        msm2::tracker::SetLedge(*tracker, e, now);
     }
     void Request(uint32_t anim) override {
         if (!graph.data().classes.count(anim)) throw std::logic_error("HostLedgeVault: clip not in the hero graph");
@@ -80,9 +83,12 @@ HostLedgeVault::HostLedgeVault(tslp::LedgeWorld& ledges, SwingAnim& anim)
 
 HostLedgeVault::~HostLedgeVault() = default;
 
-void HostLedgeVault::enter(const st::LedgeVaultData& q, LedgeVaultCamera& cam) {
+void HostLedgeVault::enter(const st::LedgeVaultData& q, LedgeVaultCamera& cam, msm2::tracker::Tracker& tracker,
+                           double now) {
     Impl& m = *m_;
     m.cam = &cam;
+    m.tracker = &tracker;
+    m.now = now;
     std::memset(&m.p, 0, sizeof m.p);
     std::memset(&m.d, 0, sizeof m.d);
     st::LedgeVaultDriverOnEnter(m.d, m);

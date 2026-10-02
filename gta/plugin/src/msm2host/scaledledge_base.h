@@ -152,6 +152,13 @@ struct ScaledLedgeBase {
         return r;
     }
     void setRef(const st::ScaledLedgeData& r) { ref = buildRef(Handle(r.handle), r.t, r.flag, &r.offset); }
+    // 0x12182b0's 0xf32d30(trk, ref) after the ref is set.
+    void trackerLedge(msm2::tracker::Tracker& trk, double now) const {
+        lg::Entry e;
+        static_assert(sizeof e == sizeof ref);
+        std::memcpy(&e, &ref, sizeof e);
+        msm2::tracker::SetLedge(trk, e, now);
+    }
     // 0x121cb40 on an LS path: BasisFromDirPos(ref point, ref normal, up) of the data's ledge parameter.
     Mat4 ledgeFrame(uint64_t handle, float t, uint8_t flag) {
         const st::LedgeRef l = buildRef(handle, t, flag != 0, nullptr);
@@ -254,7 +261,10 @@ struct ScaledLedgeBase {
             *flag9 = m.pathFlag(9);
             *adjust = false;
         }
-        void LedgePathOnEnter(const st::ScaledLedgeData& d) override { m.setRef(d); }
+        void LedgePathOnEnter(const st::ScaledLedgeData& d) override {
+            m.setRef(d);
+            m.trackerLedge(*m.f->tracker, m.f->now);
+        }
         bool Clip(uint32_t anim) override {
             if (!m.graph.data().classes.count(anim)) return false;
             m.clip = &m.graph.Probe(anim);

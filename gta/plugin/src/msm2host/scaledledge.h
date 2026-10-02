@@ -24,6 +24,7 @@
 #include "msm2/state_jump_down.h"
 #include "msm2/state_ledge_vault.h"
 #include "msm2/state_scaled_ledge.h"
+#include "msm2/tracker.h"
 #include "traversal.h"
 
 namespace tslp {
@@ -45,6 +46,8 @@ struct ScaledLedgeFrame {
     bool sprint;                         // Input_AnalogAbove 0x29df9b0(input, kSprint 0x83646ce7, 0)
     World* world;
     uint8_t* moverImage;                 // MoverStandard image; the processor writes +0x154 and +0x77c
+    msm2::tracker::Tracker* tracker;     // [cache+0x250]: the processor OnEnter sets its standing ledge
+    double now;                          // game clock 0xc10e6e0
 };
 
 // The HeroCameraManager calls of the driver.

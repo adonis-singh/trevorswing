@@ -264,7 +264,7 @@ int main(int argc, char** argv) {
   LedgeExits ledgeExits;
   alignas(16) static TransitionManager tm;
   std::map<std::string, int> exits;
-  int runs = 0, moverRuns = 0, sampled = 0, camMoves = 0, curveRuns = 0, lineRuns = 0, vaults = 0, vaultFrames = 0;
+  int runs = 0, moverRuns = 0, standRuns = 0, sampled = 0, camMoves = 0, curveRuns = 0, lineRuns = 0, vaults = 0, vaultFrames = 0;
   float vaultWorst = 0.0f, vaultRise = 0.0f;
   float camFar = 0.0f;
   float worst = 0.0f;
@@ -290,7 +290,8 @@ int main(int argc, char** argv) {
         std::memset(static_cast<void*>(&tm), 0, sizeof tm);
         const float dt = 1.0f / 30.0f;
         alignas(16) uint8_t mover[0x800] = {};
-        msm2host::ScaledLedgeFrame fr{dt, 1, Facing(hero, facing), 0.35f, &tm, false, &world, mover};
+        msm2::tracker::Tracker trk{};
+        msm2host::ScaledLedgeFrame fr{dt, 1, Facing(hero, facing), 0.35f, &tm, false, &world, mover, &trk, 1.5};
         msm2host::ScaledLedgeExit exit = msm2host::ScaledLedgeExit::None;
         const Vec3 ledgePoint = e.point;
         float boneErr = -1.0f;
@@ -298,6 +299,13 @@ int main(int argc, char** argv) {
         try {
           host.enter(req, pk.jump, fr, cam);
           const bool moverOn = MoverFlags(mover) == std::pair<uint32_t, uint32_t>{1, 0xa0};
+          const float standErr = len(sub(trk.standLedge.point, e.point));
+          if (trk.standTime != 1.5 || !(standErr < 1e-3f)) {
+            std::fprintf(stderr, "path %u flag %u clip %08x: tracker standing ledge %.3f m from the grabbed ledge, time %g\n",
+                         i + 1, flag, pk.anim, standErr, trk.standTime);
+            fails++;
+          }
+          standRuns++;
           for (int n = 0; n < 180; n++) {
             if (n) {
               anim.frameStart(dt);
@@ -334,7 +342,12 @@ int main(int argc, char** argv) {
             msm2host::HostLedgeVault vault(ledges, anim);
             VaultExits vx;
             VaultCamera vc;
-            vault.enter(vd, vc);
+            vault.enter(vd, vc, trk, 2.5);
+            if (trk.standTime != 2.5) {
+              std::fprintf(stderr, "path %u flag %u clip %08x: LedgeVault OnEnter did not set the tracker's ledge\n", i + 1,
+                           flag, pk.anim);
+              fails++;
+            }
             int n = 0;
             for (; n < 180; n++) {
               if (n) {
@@ -384,6 +397,7 @@ int main(int argc, char** argv) {
   std::fprintf(stderr, "declined exits: TransitionWallRun %d, free-run launch %d, TransitionJumpDownFromLedge %d\n",
                ledgeExits.wallRuns, ledgeExits.sprintMounts, ledgeExits.jumpDowns);
   std::fprintf(stderr, "mover flags: set by every OnEnter, clear after all %d exits\n", moverRuns);
+  std::fprintf(stderr, "tracker standing ledge: set to the grabbed ledge by all %d OnEnters\n", standRuns);
   std::fprintf(stderr, "LedgeVault: %d runs from up to %.2f m below the vault height, all left by frame %d, hero at "
                "most %.3f m from the vault height there\n", vaults, vaultRise, vaultFrames, vaultWorst);
   std::fprintf(stderr, "%s: %d failures\n", fails ? "FAIL" : "PASS", fails);

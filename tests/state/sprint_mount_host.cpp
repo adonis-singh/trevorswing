@@ -280,6 +280,8 @@ int main(int argc, char** argv) {
             alignas(16) uint8_t mover[0x800] = {};
             msm2host::SprintMountFrame f{};
             f.moverImage = mover;
+            msm2::tracker::Tracker trk{};
+            f.tracker = &trk;
             f.dt = dt;
             f.frameDt = dt;
             f.inputDt = dt;
@@ -318,6 +320,11 @@ int main(int argc, char** argv) {
                 m = host.enter(requests.r, f, out, cam);
               }
               moverOn += MoverFlags(mover) == std::pair<uint32_t, uint32_t>{1, 0xa0};
+              if (trk.standTime != now) {
+                std::fprintf(stderr, "path %u flag %u dy %.1f %s: OnEnter did not set the tracker's standing ledge\n",
+                             i + 1, flag, dy, vault ? "vault" : "mount");
+                fails++;
+              }
               for (n = 1; n <= 180; n++) {
                 prev = hero;
                 hero = add(hero, m.step);

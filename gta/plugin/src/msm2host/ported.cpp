@@ -1998,6 +1998,7 @@ private:
         f.inputHost = this;
         f.world = world_;
         f.moverImage = mover_;
+        f.tracker = &tracker();
         return f;
     }
 
@@ -2069,6 +2070,8 @@ private:
         f.sprint = input_->analogAbove(kActSprint, 0.0f);
         f.world = world_;
         f.moverImage = mover_;
+        f.tracker = &tracker();
+        f.now = now_;
         return f;
     }
 
@@ -2116,7 +2119,7 @@ private:
                 zip_.stateChanged(ZipState::LedgeVault);
                 camTarget_.stateChange();
                 vaultNext_ = VaultNext::None;
-                ledgeVault_->enter(scaledLedge_->ledgeVault(), ledgeVaultCam_);
+                ledgeVault_->enter(scaledLedge_->ledgeVault(), ledgeVaultCam_, tracker(), now_);
                 ledgeMotion(ledgeVault_->motion(dt_, xf_, mover_));
                 return;
             case ScaledLedgeExit::Fall: {

@@ -58,6 +58,7 @@ struct SprintMountFrame {
     TmInputHost* inputHost;
     World* world;
     uint8_t* moverImage;                          // MoverStandard image; the processor writes +0x154 and +0x77c
+    msm2::tracker::Tracker* tracker;              // [cache+0x250]: the processor OnEnter sets its standing ledge
 };
 
 // The HeroCameraManager calls of the state beyond the ScaledAnimToLedge driver's.

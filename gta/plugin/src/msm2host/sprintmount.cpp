@@ -91,7 +91,7 @@ struct HostSprintMount::Impl {
         h = &host;
         cam = &c;
         lf = {fr.dt, fr.frame, fr.hero, fr.moverRadius, fr.tm, fr.input->analogAbove(kSprint, 0.0f), fr.world,
-              fr.moverImage};
+              fr.moverImage, fr.tracker, fr.now};
         b.frame(lf, c);
         jumpHist->frame(fr.input->analogAbove(kJump, 0.0f) ? 1.0f : 0.0f, fr.inputDt);
         bHist->frame(fr.input->analogAbove(kButtonB, 0.0f) ? 1.0f : 0.0f, fr.inputDt);
