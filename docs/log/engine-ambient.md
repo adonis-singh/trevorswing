@@ -210,3 +210,27 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   --fetch every round and counts pre.bin's pages as read. Offline test: wanted_step_chase with every other page of
   pre.bin dropped and a Python stand-in for the DLL serving the full pre.bin: 42 fetches, 2.1 s, original returned,
   next run 0 diffs; without --fetch the same run lists 13 missing pages.
+
+## 10-02 07:30
+
+- With --fetch, held captures converge in one or two rounds: rag_switch 424 pages in 4.9 s, sim_step 565 pages in
+  5.0 s, the five new CWanted calls 3-7 s each (gta5b 06:26-06:34).
+- CWanted: wanted_step_set (0x12cca70 inside `wanted 3`), wanted_step_level / wanted_step_drop (0x12c89f0 inside
+  `wanted 3` from 0 and `wanted 0` from 3), wanted_step_spotted (0x12cb8e0 at 3 stars on the run pad),
+  wanted_step_raise (the next 0x12be1b0 after `wanted 3`: SET_PLAYER_WANTED_LEVEL does not call it, and its caller
+  finds the level reached, 0x12be1de). Re-lift fixes: --vtables-global (a vtable stored into an object was the host's
+  copy, the drop's one word), Enter/LeaveCriticalSection no-ops (0x33e90), the scanner's
+  POLICE_SCANNER_IN_DIRECTION_%s vsprintf (0x9983b2), lift.py jump tables with `add rsi, 0x140` between ja and the
+  table lea (0x1054464). 12c8eb0.inc 119 functions, 40,976 lines. All 11 held calls: translation vs original 0;
+  original vs game 0 except wanted_step_spotted's audio words (police scanner lines 0x3f5989c..0x3f59c28, time stamps
+  0x3f5fb88 / 0x3f79bf0, audio RNG 0x3fa337c), which the audio thread writes during the call (Call.handedOff).
+- sim_step: the original reads QueryPerformanceCounter 9 times, the game's recorded 8: the timer start 0x12d3c0
+  reads it without the wrapper 0x12c8a0. ragdoll.spec step_timer (post timer [rax] 8), held::Call.timer.
+- rag_switch: the first switch after boot initialises a thread-safe static (guard 0x47d4524): the CRT's
+  _Init_thread_header 0x241a5bc / _footer 0x241a624 are translated now instead of trapping. Translation vs original
+  13 words: w lanes of a stack vector at 0x1ca5d0f ([rdx+0x4c]) that Wine ucrtbase's float math left on the game's
+  stack in the original (high dword of a ucrtbase address); the translation's crt* math runs on the host stack.
+  They become Call.residue on the next capture. Original vs game 15,995 words (9,252 in the body at 0x13d3xxxx, whole
+  matrices different) and the game wrote 2,936 words the original did not: different paths. Two inputs the replay
+  did not have: rand at 0x116dcd8 (now Call.crt, ragdoll.spec crt) and other threads writing while the call runs
+  (the freeze, 1895bcb1, covers the last pre.bin read). Recapture queued.
