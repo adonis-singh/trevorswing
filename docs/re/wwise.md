@@ -60,7 +60,7 @@ MSM2 runs Wwise 2022.1: soundbank BKHD version 145. Formats follow vgmstream (`s
 ## Bank reader
 
 `msm2::wwise::ReadBank` (`port/wwise/bank.cpp`) reads BKHD, DIDX/DATA and the HIRC objects: State, Sound (source:
-plugin 0x00040001 Vorbis or 0x00050001 Opus, stream type, media id), Action (every version 145 type in wwiser's
+plugin 0x00040001 Vorbis or 0x00140001 Opus, stream type, media id), Action (every version 145 type in wwiser's
 `CAkAction__Create` table), Event, RanSeq, Switch, ActorMixer, Layer, Attenuation and the LFO, Envelope and Time
 modulators. The node base follows `CAkParameterNodeBase__SetNodeBaseParams`: FX and metadata slots, bus, parent,
 props and ranges, positioning (an automation path unless the 3D position type is Emitter), aux, advanced settings,
@@ -69,6 +69,17 @@ state chunk, RTPC curves. It does not read buses (8, 18, in Init and the master 
 `chr_playable_` traversal (shared, spidermiles), foley, vanity (cloth_spih_tactical, foot_spim_classic, foot_spih,
 hand_default), design and finishers banks, `wpn_gdgt_webshooter`, `nv_switch_master_heroes`, `haptics_global`
 (controller), `amb_i20_city_global` and `phys_wood_tree`.
+
+## Event resolver
+
+`msm2::wwise::EventVoices` (`port/wwise/player.cpp`) lists the sounds one event can start, with the switches and
+states given, over a `Hierarchy` of loaded banks. It follows Play (0x0403) actions to their target and PlayEvent
+(0x2103) actions to another event, adding the action's DelayTime (AkPropID 0x0f, ms) and each node's InitialDelay
+(0x3b, s). A random/sequence container yields every playlist child, a layer every child, a switch the children of
+the package for the current state or switch value (its default switch when unset). Each voice's volume is the sum
+of Volume (0x00) and MakeUpGain (0x06) over the node and its parents plus the props of their current states (RTPC
+parameter ids 0 and 7); a ranged prop counts as its value plus the mean of the range. A sound loops by its Loop
+prop (0x3a, 0 forever); a continuous container (bit 3 of its flags) loops by its sLoopCount, a step container never.
 
 ## Tests
 
@@ -85,3 +96,8 @@ libvorbis round floats differently) and within 4 of the exe's own libopus for Op
 6,920 within 1). The exe runs in the test process through `swingoracle`, with memset/memcpy/memmove bound and a TEB
 at gs whose stack limit is 0 for `__chkstk`; the remaining difference is the exe's SSE comb filter and inner products
 (RTCD), which sum in another order than the C ones.
+
+`wwiser_refs.py` also writes wwiser's TXTPs for the 13 banks (`-g -gv=0dB -gwd`: one file per event and switch or
+state combination, 1,710). `wwise_player_test` resolves each TXTP's event with its gamesyncs and compares the
+leaves (media or plugin, volume to 0.01 dB, delay to the ms, loop count): 19,745 leaves, 0 differ. wwiser plays
+nothing for a switch group a TXTP does not set, so the test sets such groups to 0.

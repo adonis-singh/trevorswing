@@ -137,7 +137,7 @@ struct Action {
   uint16_t type;  // AkActionType (0x0403 play, 0x0102/0x0103 stop, 0x1204 set state, 0x1901 set switch, ...)
   uint32_t target;
   uint8_t targetBits;  // bit 0: the target is a bus
-  Props props;         // AkPropID 0x0e delay (ms), 0x0f transition time (ms), ...
+  Props props;         // AkPropID 0x0f delay (ms), 0x10 transition time (ms), 0x11 probability (%)
   uint8_t fade;        // AkCurveInterpolation
   uint32_t bank, bankType;                      // play
   uint8_t specific;                             // stop, pause, resume flags

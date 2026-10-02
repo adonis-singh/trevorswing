@@ -1,6 +1,7 @@
-"""Writes the field reference for wwise_bank_test: the hero's soundbanks (from BKHD on) and, per HIRC object, one line
-of its fields as wwiser (~/Games/tools/wwiser) parses them; prop values are the raw u32 at wwiser's field offset.
-data/venv/bin/python tests/wwise/wwiser_refs.py  ->  data/audio/wwiser/<bank>.bnk, <bank>.txt"""
+"""Writes the references for wwise_bank_test and wwise_player_test: the hero's soundbanks (from BKHD on); per HIRC
+object, one line of its fields as wwiser (~/Games/tools/wwiser) parses them (prop values are the raw u32 at wwiser's
+field offset); and wwiser's TXTPs of every event.
+data/venv/bin/python tests/wwise/wwiser_refs.py  ->  data/audio/wwiser/<bank>.bnk, <bank>.txt, txtp/*.txtp"""
 import struct
 import subprocess
 import sys
@@ -114,3 +115,8 @@ for bank in BANKS:
     (OUT / f"{bank}.txt").write_text("\n".join(sorted(lines)) + "\n")
     (OUT / f"{bank}.xml").unlink()
     print(bank, len(lines))
+# One TXTP per event and gamesync combination over all the banks loaded together (no master volume normalisation,
+# the first node's delay kept).
+subprocess.run([sys.executable, str(WWISER), "-g", "-gv=0dB", "-gwd", "-go", str(OUT / "txtp"),
+                *(f"{b}.bnk" for b in BANKS)], check=True, capture_output=True, cwd=OUT)
+print("txtp", len(list((OUT / "txtp").glob("*.txtp"))))
