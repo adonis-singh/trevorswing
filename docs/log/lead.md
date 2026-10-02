@@ -172,3 +172,21 @@
   run); down = now, hold 0, so ButtonHeld(0.2 s) is false and the type is 9. Air has no type-9 template, so it
   throws. swing-host found the same (board 11:25) and asked msm2-harness for a walk-off dev take; I asked for
   run.pad's own input too, to see whether MSM2 drops 9 there or mounts first.
+
+## 10-02 12:55 peter_jump_zips: SwingJump -> Fall at 200 (host) vs 212 (MSM2)
+
+- Both sides request clip 0x19541c34 at 164 and JumpVf27 0x12e9f30 waits for clip time 0.733. MSM2 plays it at
+  rate 0.685 from 164 to 199, then 1.0 (anim_setrate from batch A 0x12df410, ret 0x12df7a8): HeroStateJump vf30
+  0x12dd030 fits the clip to the apex while rising and to the landing on the way down. The host ran no vf30.
+- Ported as JumpVf30 (state_jump_exit.h, oracle 0x12dd030 1M cases / 0). Hosted in AirDriver::jumpRate after the
+  prediction, per processor class (vtables read from the TSAIR013 snapshots, image base per kind):
+  Jump/SwingJump 0x5446ac8/0x5462b00 (vf22 0.5, vf24 JumpProcessorRate), Dismount 0x5455ca8 (vf22 1.0, vf24 0.1),
+  OverLedge 0x5457660 (vf24 0.25), AirTrick2 0x5453038 (vf30 0x12c2760: rate 1), MeleeAir 0x5448fb0 (vf30 ret).
+  ExitEnv's vf24 now uses the same per-class answer. vf27's graph bits come from the host graph (+0xa0 bit 0 set,
+  +0xa8 bit 0 = layer-0 clip ended) instead of the snapshot.
+- Offline run (run.py, main + this): host rates 0.6847 164-199, 1.0 from 200, clip time equal to MSM2's to 3
+  decimals through 210 (0.714). Fall request now at 211, MSM2 212.
+- The frame left: MSM2 reads layer time in vf27 before the frame's advance (211: vf27 0.714, then vf30 0.739;
+  212: vf27 0.739 -> exit). Order in MSM2: CheckTransitions, layer advance, batch A. The host advances the graph
+  in frameStart before every state (ported.cpp 513), so host checks read one frame ahead.
+- air_host, airdive_host, airtrick_host, state_jump_exit_oracle pass.
