@@ -21,6 +21,8 @@ layout(location = 3) out vec3 vTangent;
 layout(location = 4) out vec3 vBinormal;
 layout(location = 5) out vec3 vTint;
 layout(location = 6) flat out uint vDraw;
+layout(location = 7) out vec3 vTerrainUv;
+layout(location = 8) out vec4 vTerrain;
 
 void main() {
     DrawData d = draws[gl_InstanceIndex];
@@ -38,5 +40,7 @@ void main() {
     vBinormal = vec3(0);
     vCol = inCol0;
     vUv = inUv1;
+    vTerrainUv = vec3(0);
+    vTerrain = vec4(0);
     vTint = vec3(1);
 }

@@ -23,6 +23,8 @@ layout(location = 3) in vec3 vTangent;
 layout(location = 4) in vec3 vBinormal;
 layout(location = 5) in vec3 vTint;
 layout(location = 6) flat in uint vDraw;
+layout(location = 7) in vec3 vTerrainUv;
+layout(location = 8) in vec4 vTerrain;
 
 layout(location = 0) out vec4 gb0;
 layout(location = 1) out vec4 gb1;
@@ -30,12 +32,69 @@ layout(location = 2) out vec4 gb2;
 layout(location = 3) out vec4 gb3;
 
 layout(set = 0, binding = 2) uniform sampler samp;
+layout(set = 0, binding = 13) uniform sampler trilinearClamp;
 layout(set = 1, binding = 0) uniform texture2D textures[];
 
 vec4 tex(uint slot) { return texture(sampler2D(textures[nonuniformEXT(slot)], samp), vUv); }
+vec4 tex(uint slot, vec2 uv) { return texture(sampler2D(textures[nonuniformEXT(slot)], samp), uv); }
+
+// PS_TexturedDeferred of the terrain_cb_w_4lyr effects (pass 0): 06456 (4lyr, _spec), 06471 (_lod), 06475 (_2tex),
+// 06485 (_2tex_blend), 06529 (_2tex_blend_lod), 06533 (_cm), 06554 (_cm_tnt), 06461 (_pxm, _spec_pxm), 06466
+// (_pxm_spm), 06503 (_2tex_blend_pxm), 06511 (_2tex_blend_pxm_spm), 06546 (_cm_pxm_tnt). Four layers weighted by the
+// blend colour c: (1-g)(1-b), (1-g)b, g(1-b), gb, all times 1-r (albedo with c saturated, normals and spec maps
+// without). Dry: the wetness terms are 0 (gDynamicBakesAndWetness.z). Parallax (within 20 m of the parallax centre)
+// is not ported; the _pxm effects are as with POMFlags.x 1.
+void terrain(DrawData d) {
+    TerrainData t = terrains[d.terrain];
+    vec2 uv1 = vTerrainUv.xy;
+    vec3 c = vTerrain.rgb;
+    if ((t.mode & (TM_LOOKUP | TM_LOOKUP_BLEND)) != 0u) {
+        vec3 l = texture(sampler2D(textures[nonuniformEXT(t.lookup)], trilinearClamp), uv1).rgb;
+        c = (t.mode & TM_LOOKUP) != 0u ? l : mix(l, vTerrain.rgb, vCol.a);
+    }
+    vec3 s = clamp(c, 0.0, 1.0);
+    vec4 wa = vec4((1.0 - s.g) * (1.0 - s.b), (1.0 - s.g) * s.b, s.g * (1.0 - s.b), s.g * s.b) * (1.0 - s.r);
+    vec4 wu = vec4((1.0 - c.g) * (1.0 - c.b), (1.0 - c.g) * c.b, c.g * (1.0 - c.b), c.g * c.b) * (1.0 - c.r);
+    vec2 uvl = (t.mode & TM_UV1) != 0u ? uv1 : vUv;
+    vec2 uv[4] = vec2[4](vUv, uvl, uvl, uvl);
+
+    vec3 albedo = vec3(0.0);
+    for (int i = 0; i < 4; i++) albedo += wa[i] * tex(t.diffuse[i], uv[i]).rgb;
+
+    vec3 n = vNormal;
+    if ((t.mode & TM_BUMP) != 0u) {
+        vec2 b = vec2(0.0);
+        for (int i = 0; i < 4; i++) b += wu[i] * tex(t.bump[i], uv[i]).xy;
+        b = b * 2.0 - 1.0;
+        float nz = sqrt(abs(1.0 - dot(b, b)));
+        vec2 bb = b * max(0.001, t.params.z);
+        n = normalize(bb.y * vBinormal + nz * vNormal + bb.x * vTangent);
+    }
+
+    float specInt = t.params.x * t.params.x, falloff = t.params.y * 0.001953125;
+    if ((t.mode & TM_SPEC_MAP) != 0u) {
+        float h = 0.0;
+        for (int i = 0; i < 4; i++) h += wu[i] * tex(t.height[i], uv[i]).y;
+        float q = h * h - 1.0;
+        specInt = (q * t.specMap.z + 1.0) * t.specMap.x;
+        falloff = t.specMap.y * 0.001953125 * (q * t.specMap.w + 1.0);
+    }
+
+    float shadow = clamp(vTerrain.w - 0.5 + dot(albedo, vec3(1.275, 4.2924, 0.4326)), 0.0, 1.0);
+    if ((t.mode & TM_PARALLAX) != 0u) shadow = mix(1.0, shadow, clamp((vTerrainUv.z * 0.05 - 0.8) * 5.0, 0.0, 1.0));
+
+    gb0 = vec4(albedo * vTint, 1.0);
+    gb1 = vec4(n * 0.5 + 0.5, 1.0);
+    gb2 = vec4(sqrt(specInt), sqrt(falloff), 0.98, shadow);
+    gb3 = vec4(sqrt((G.gLightArtificialIntAmbient0.w + vCol.r) * 0.5), sqrt(vCol.g * 0.5), 0.0, 1.0);
+}
 
 void main() {
     DrawData d = draws[vDraw];
+    if ((d.flags & DF_TERRAIN) != 0u) {
+        terrain(d);
+        return;
+    }
     vec4 diffuse = d.diffuse != NO_TEX ? tex(d.diffuse) : vec4(1);
     if ((d.flags & DF_ALPHA_TEST) != 0u && diffuse.a * G.globalScalars.x <= d.alphaRef) discard;  // gAlphaRefVec0.x
     vec3 albedo = (d.flags & DF_CPV) != 0u ? vCol.rgb : diffuse.rgb * vTint;

@@ -135,13 +135,21 @@ struct DrawData {
     uint32_t flags;
     float alphaRef;
     float shadowFalloff;
-    uint32_t pad1;
+    uint32_t terrain;
     float specParams[4];
     float specMask[4];
     float tree[4];
     float billboard[4], billboardNormal[4];
 };
 static_assert(sizeof(DrawData) == 160);
+
+// engine/shaders/draw.glsl
+struct TerrainData {
+    uint32_t diffuse[4], bump[4], height[4];
+    uint32_t lookup, mode, pad[2];
+    float params[4], specMap[4];
+};
+static_assert(sizeof(TerrainData) == 96);
 
 // sky.tsc "skyverts" (engine/importer/Sky.cs)
 struct SkyVertex {
@@ -164,7 +172,10 @@ static_assert(sizeof(HatDraw) == 448);
 
 namespace DF {
 constexpr uint32_t AlphaTest = 1, Decal = 2, Tint0 = 4, Tint1 = 8, Cpv = 16, SpecParams = 64, Emissive = 128, EmissiveNight = 256, Tree = 512, TreeLod = 1024,
-                   Billboard = 2048;
+                   Billboard = 2048, Terrain = 4096;
+}
+namespace TM {
+constexpr uint32_t Bump = 1, SpecMap = 2, LookupBlend = 4, Lookup = 8, Uv1 = 16, Parallax = 32;
 }
 constexpr uint32_t kNoTex = 0xFFFFFFFFu;
 // fxtextures.tsc order (engine/importer/FxTextures.cs)
@@ -253,6 +264,7 @@ struct MatInfo {
     float shadowFalloff = 0;
     float tree[4] = {0, 0, 0, 0};
     float billboard[4] = {0, 0, 0, 0}, billboardNormal[4] = {0, 0, 0, 0};
+    uint32_t terrain = kNoTex;  // DF::Terrain: index into terrainMats
     MatClass cls = MatClass::Opaque;
 };
 
@@ -290,6 +302,7 @@ struct Renderer::Impl {
     std::span<const fmt::Param> params;
     std::span<const Vec4f> values;  // float4s
     std::vector<MatInfo> mats;
+    std::vector<TerrainData> terrainMats;  // textures as textures.tsc indices
     SceneLights sceneLights;
     Occlusion occlusion;
     uint32_t lightFalloffVar, lodlightRangeVar;
@@ -302,7 +315,7 @@ struct Renderer::Impl {
 
     vk::Context ctx;
     Streamer streamer;
-    VkSampler sampler = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE, clampSampler = VK_NULL_HANDLE;
+    VkSampler sampler = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE, clampSampler = VK_NULL_HANDLE, trilinearClampSampler = VK_NULL_HANDLE;
     VkDescriptorSetLayout frameLayout = VK_NULL_HANDLE, targetLayout = VK_NULL_HANDLE;
     VkDescriptorPool descPool = VK_NULL_HANDLE;
     VkDescriptorSet frameSet = VK_NULL_HANDLE, targetSet = VK_NULL_HANDLE;
@@ -407,6 +420,7 @@ struct Renderer::Impl {
         ctx.destroy(hatMeshBuf);
         vkDestroySampler(ctx.dev, shadowSampler, nullptr);
         vkDestroySampler(ctx.dev, clampSampler, nullptr);
+        vkDestroySampler(ctx.dev, trilinearClampSampler, nullptr);
         vkDestroyPipelineLayout(ctx.dev, layout, nullptr);
         vkDestroyDescriptorPool(ctx.dev, descPool, nullptr);
         vkDestroyDescriptorSetLayout(ctx.dev, frameLayout, nullptr);
@@ -467,6 +481,7 @@ struct Renderer::Impl {
                 else if (pa.hash == hLod2Normal) std::copy(v, v + 4, mi.billboardNormal);
             }
             if (mi.diffuse == kNoTex) mi.diffuse = layer0;
+            if (shader.starts_with("terrain_cb_w_4lyr")) classifyTerrain(ma, shader, mi);
             // terrain_cb_* and normal_diffspec* carry only part of the set; their own pixel programs are not ported yet
             if (hasInt) mi.flags |= DF::SpecParams;
             // ped and vehicle effects have no specMapIntMask; intensity from the spec map's red channel (inferred, their
@@ -493,6 +508,48 @@ struct Renderer::Impl {
         }
     }
 
+    // terrain_cb_w_4lyr*: the textures and terrain_cb_common_locals of the effect's pixel program (gbuffer.frag terrain).
+    // A material missing a texture its program samples (10 in the import, unresolved dictionaries) stays untextured.
+    void classifyTerrain(const fmt::Material& ma, const std::string& shader, MatInfo& mi) {
+        TerrainData t{};
+        for (int i = 0; i < 4; i++) t.diffuse[i] = t.bump[i] = t.height[i] = kNoTex;
+        t.lookup = kNoTex;
+        bool lod = shader.ends_with("_lod");
+        t.mode = (lod ? 0 : TM::Bump) | (shader.ends_with("_spm") ? TM::SpecMap : 0) | (shader.find("_2tex_blend") != std::string::npos ? TM::LookupBlend : 0) |
+                 (shader.find("_2tex") != std::string::npos && shader.find("_2tex_blend") == std::string::npos ? TM::Uv1 : 0) |
+                 (shader.find("_cm") != std::string::npos ? TM::Lookup : 0) | (shader.find("_pxm") != std::string::npos ? TM::Parallax : 0);
+        std::unordered_map<uint32_t, uint32_t*> texSlot = {{joaat("lookupsampler"), &t.lookup}};
+        for (int i = 0; i < 4; i++) {
+            std::string n = std::to_string(i);
+            texSlot[joaat(("texturesampler_layer" + n).c_str())] = &t.diffuse[i];
+            texSlot[joaat(("bumpsampler_layer" + n).c_str())] = &t.bump[i];
+            texSlot[joaat(("heightmapsamplerlayer" + n).c_str())] = &t.height[i];
+        }
+        const char* floatNames[8] = {"specularintensitymult", "specularfalloffmult", "bumpiness", "bumpselfshadowamount",
+                                     "specularintensitymultspecmap", "specularfalloffmultspecmap", "specintensityadjust", "specfalloffadjust"};
+        bool needed[8] = {true, true, !lod, true, false, false, false, false};
+        if (t.mode & TM::SpecMap) needed[0] = needed[1] = false, std::fill_n(needed + 4, 4, true);
+        float* floats[8] = {&t.params[0], &t.params[1], &t.params[2], &t.params[3], &t.specMap[0], &t.specMap[1], &t.specMap[2], &t.specMap[3]};
+        bool found[8] = {};
+        for (uint32_t p = ma.paramStart; p < ma.paramStart + ma.paramCount; p++) {
+            const auto& pa = params[p];
+            if (pa.type == fmt::ParamTexture) {
+                if (auto it = texSlot.find(pa.hash); it != texSlot.end() && pa.texture != fmt::kTexNull && pa.texture != fmt::kTexUnresolved) *it->second = pa.texture;
+                continue;
+            }
+            for (int i = 0; i < 8; i++)
+                if (pa.hash == joaat(floatNames[i])) *floats[i] = values[pa.valueStart][0], found[i] = true;
+        }
+        for (int i = 0; i < 8; i++)
+            if (needed[i] && !found[i]) fatal("material of " + shader + " has no " + floatNames[i]);
+        for (int i = 0; i < 4; i++)
+            if (t.diffuse[i] == kNoTex || ((t.mode & TM::Bump) && t.bump[i] == kNoTex) || ((t.mode & TM::SpecMap) && t.height[i] == kNoTex)) return;
+        if ((t.mode & (TM::Lookup | TM::LookupBlend)) && t.lookup == kNoTex) return;
+        mi.flags |= DF::Terrain;
+        mi.terrain = static_cast<uint32_t>(terrainMats.size());
+        terrainMats.push_back(t);
+    }
+
     void createLayouts() {
         VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
         sci.magFilter = sci.minFilter = VK_FILTER_LINEAR;
@@ -512,9 +569,12 @@ struct Renderer::Impl {
         csi.magFilter = csi.minFilter = VK_FILTER_LINEAR;
         csi.addressModeU = csi.addressModeV = csi.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         VK(vkCreateSampler(ctx.dev, &csi, nullptr, &clampSampler));
+        csi.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+        csi.maxLod = VK_LOD_CLAMP_NONE;
+        VK(vkCreateSampler(ctx.dev, &csi, nullptr, &trilinearClampSampler));  // sdiTrilinearClamp
 
         const VkShaderStageFlags all = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
-        VkDescriptorSetLayoutBinding fb[12] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
+        VkDescriptorSetLayoutBinding fb[14] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
                                               {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
                                               {2, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},
                                               {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
@@ -525,9 +585,11 @@ struct Renderer::Impl {
                                               {8, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},         // bilinear clamp
                                               {9, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // cloud hat meshes
                                               {10, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // cloud hat draws
-                                              {11, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr}};  // coronas
+                                              {11, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // coronas
+                                              {12, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // terrain materials
+                                              {13, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr}};        // trilinear clamp
         VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        lci.bindingCount = 12;
+        lci.bindingCount = 14;
         lci.pBindings = fb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &frameLayout));
         // G-buffer 0-3, depth, HDR, shadow atlas, perlin map, bloom chain; SSDO linear depth, packed result and AO
@@ -551,8 +613,8 @@ struct Renderer::Impl {
         lci.pNext = nullptr;
 
         VkDescriptorPoolSize sizes[5] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 8},
-                                         {VK_DESCRIPTOR_TYPE_SAMPLER, 3},
+                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 9},
+                                         {VK_DESCRIPTOR_TYPE_SAMPLER, 4},
                                          {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 13 + kBloomTargets},
                                          {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -573,10 +635,10 @@ struct Renderer::Impl {
         VkDescriptorBufferInfo gi{globalsBuf.buf, 0, VK_WHOLE_SIZE}, ei{exposureBuf.buf, 0, VK_WHOLE_SIZE}, ki{skyBuf.buf, 0, VK_WHOLE_SIZE},
             hi{hatMeshBuf.buf, 0, VK_WHOLE_SIZE};
         VkDescriptorImageInfo si{sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}, ssi2{shadowSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
-            csi2{clampSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
-        VkWriteDescriptorSet w[7]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+            csi2{clampSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}, tsi{trilinearClampSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+        VkWriteDescriptorSet w[8]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
-                                  {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+                                  {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
         w[0].dstSet = frameSet, w[0].dstBinding = 0, w[0].descriptorCount = 1, w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, w[0].pBufferInfo = &gi;
         w[1].dstSet = frameSet, w[1].dstBinding = 2, w[1].descriptorCount = 1, w[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[1].pImageInfo = &si;
         w[2].dstSet = frameSet, w[2].dstBinding = 3, w[2].descriptorCount = 1, w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[2].pBufferInfo = &ei;
@@ -584,7 +646,8 @@ struct Renderer::Impl {
         w[4].dstSet = frameSet, w[4].dstBinding = 7, w[4].descriptorCount = 1, w[4].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[4].pBufferInfo = &ki;
         w[5].dstSet = frameSet, w[5].dstBinding = 8, w[5].descriptorCount = 1, w[5].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[5].pImageInfo = &csi2;
         w[6].dstSet = frameSet, w[6].dstBinding = 9, w[6].descriptorCount = 1, w[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[6].pBufferInfo = &hi;
-        vkUpdateDescriptorSets(ctx.dev, 7, w, 0, nullptr);
+        w[7].dstSet = frameSet, w[7].dstBinding = 13, w[7].descriptorCount = 1, w[7].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[7].pImageInfo = &tsi;
+        vkUpdateDescriptorSets(ctx.dev, 8, w, 0, nullptr);
 
         VkDescriptorSetLayout all3[3] = {frameLayout, streamer.textureSetLayout(), targetLayout};
         VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -1154,6 +1217,19 @@ struct Renderer::Impl {
 
         // draw list: LOD walk, frustum cull, stream in what the frame uses
         std::vector<DrawData> draws;
+        std::vector<TerrainData> terrains;
+        std::vector<uint32_t> terrainOf(terrainMats.size(), kNoTex);
+        auto frameTerrain = [&](uint32_t m) {
+            if (terrainOf[m] == kNoTex) {
+                TerrainData t = terrainMats[m];
+                for (uint32_t* s : {&t.diffuse[0], &t.diffuse[1], &t.diffuse[2], &t.diffuse[3], &t.bump[0], &t.bump[1], &t.bump[2], &t.bump[3], &t.height[0],
+                                    &t.height[1], &t.height[2], &t.height[3], &t.lookup})
+                    if (*s != kNoTex) *s = streamer.texture(*s);
+                terrainOf[m] = static_cast<uint32_t>(terrains.size());
+                terrains.push_back(t);
+            }
+            return terrainOf[m];
+        };
         std::vector<VkDrawIndexedIndirectCommand> opaque, twoSided, billboard, decal;
         std::vector<std::pair<float, VkDrawIndexedIndirectCommand>> alpha;  // drawn back to front after the decals
         std::vector<VkDrawIndexedIndirectCommand> shadow[kCascades], shadowBillboard[kCascades];
@@ -1221,6 +1297,7 @@ struct Renderer::Impl {
                     std::memcpy(dd.billboard, mat.billboard, sizeof(dd.billboard));
                     std::memcpy(dd.billboardNormal, mat.billboardNormal, sizeof(dd.billboardNormal));
                     dd.shadowFalloff = mat.shadowFalloff;
+                    if (mat.flags & DF::Terrain) dd.terrain = frameTerrain(mat.terrain);
                     VkDrawIndexedIndirectCommand cmd{geo.indexCount, 1, places[k].firstIndex, places[k].vertexOffset, static_cast<uint32_t>(draws.size())};
                     bool isBillboard = mat.flags & DF::Billboard;
                     if (drawView) {
@@ -1257,6 +1334,7 @@ struct Renderer::Impl {
             std::memcpy(dd.specMask, mat.specMask, sizeof(dd.specMask));
             std::memcpy(dd.tree, mat.tree, sizeof(dd.tree));
             dd.shadowFalloff = mat.shadowFalloff;
+            if (mat.flags & DF::Terrain) dd.terrain = frameTerrain(mat.terrain);
             VkDrawIndexedIndirectCommand cmd{static_cast<uint32_t>(sm.idx.size()), 1, static_cast<uint32_t>(dynIdx.size()),
                                              static_cast<int32_t>(dynVerts.size()), static_cast<uint32_t>(draws.size())};
             dynVerts.insert(dynVerts.end(), sm.verts.begin(), sm.verts.end());
@@ -1304,16 +1382,20 @@ struct Renderer::Impl {
         vk::Buffer coronaBuf = ctx.buffer(std::max<size_t>(sizeof(CoronaQuad), coronas.size() * sizeof(CoronaQuad)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         std::memcpy(coronaBuf.mapped, coronas.data(), coronas.size() * sizeof(CoronaQuad));
+        vk::Buffer terrainBuf = ctx.buffer(std::max<size_t>(sizeof(TerrainData), terrains.size() * sizeof(TerrainData)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        std::memcpy(terrainBuf.mapped, terrains.data(), terrains.size() * sizeof(TerrainData));
         VkDescriptorBufferInfo dbi{drawBuf.buf, 0, VK_WHOLE_SIZE}, lbi{lightBuf.buf, 0, VK_WHOLE_SIZE}, sbi{spriteBuf.buf, 0, VK_WHOLE_SIZE},
-            hbi{hatBuf.buf, 0, VK_WHOLE_SIZE}, cbi{coronaBuf.buf, 0, VK_WHOLE_SIZE};
-        VkWriteDescriptorSet wd[5]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
-                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+            hbi{hatBuf.buf, 0, VK_WHOLE_SIZE}, cbi{coronaBuf.buf, 0, VK_WHOLE_SIZE}, tbi{terrainBuf.buf, 0, VK_WHOLE_SIZE};
+        VkWriteDescriptorSet wd[6]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
         wd[0].dstSet = frameSet, wd[0].dstBinding = 1, wd[0].descriptorCount = 1, wd[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[0].pBufferInfo = &dbi;
         wd[1].dstSet = frameSet, wd[1].dstBinding = 5, wd[1].descriptorCount = 1, wd[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[1].pBufferInfo = &lbi;
         wd[2].dstSet = frameSet, wd[2].dstBinding = 6, wd[2].descriptorCount = 1, wd[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[2].pBufferInfo = &sbi;
         wd[3].dstSet = frameSet, wd[3].dstBinding = 10, wd[3].descriptorCount = 1, wd[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[3].pBufferInfo = &hbi;
         wd[4].dstSet = frameSet, wd[4].dstBinding = 11, wd[4].descriptorCount = 1, wd[4].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[4].pBufferInfo = &cbi;
-        vkUpdateDescriptorSets(ctx.dev, 5, wd, 0, nullptr);
+        wd[5].dstSet = frameSet, wd[5].dstBinding = 12, wd[5].descriptorCount = 1, wd[5].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[5].pBufferInfo = &tbi;
+        vkUpdateDescriptorSets(ctx.dev, 6, wd, 0, nullptr);
 
         // targets
         const VkImageUsageFlags rt = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -1681,6 +1763,7 @@ struct Renderer::Impl {
         ctx.destroy(spriteBuf);
         ctx.destroy(hatBuf);
         ctx.destroy(coronaBuf);
+        ctx.destroy(terrainBuf);
         ctx.destroy(cmdBuf);
         ctx.destroy(dynVB);
         ctx.destroy(dynIB);

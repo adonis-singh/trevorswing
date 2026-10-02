@@ -23,6 +23,8 @@ layout(location = 3) out vec3 vTangent;  // TEXCOORD_4
 layout(location = 4) out vec3 vBinormal; // TEXCOORD_5
 layout(location = 5) out vec3 vTint;     // palette colour (COLOR_1_1 of the _tnt vertex shaders), 1 without a palette
 layout(location = 6) flat out uint vDraw;
+layout(location = 7) out vec3 vTerrainUv;  // terrain: uv1, z the distance from 8 m ahead of the eye (TEXCOORD_8)
+layout(location = 8) out vec4 vTerrain;  // terrain: colour 1 rgb (COLOR_2), w the self-shadow term (TEXCOORD_2.w)
 
 layout(set = 1, binding = 0) uniform texture2D textures[];
 
@@ -50,6 +52,12 @@ void main() {
     vCol.a = inCol0.a;
     if ((d.flags & DF_TREE) != 0u) vCol.rg = (d.flags & DF_TREE_LOD) != 0u ? inCol0.rg : inCol0.aa;
     vUv = inUv0;
+    vTerrainUv = vec3(inUv1, distance(G.camPos.xyz + 8.0 * G.camForward.xyz, wp));
+    // VS_TransformDeferred of the terrain_cb_w_4lyr effects (01440, 01491): layer weights from colour 1, the self
+    // shadow (saturate(n . -L) - bumpSelfShadowAmount) x 9
+    vTerrain = vec4(0);
+    if ((d.flags & DF_TERRAIN) != 0u)
+        vTerrain = vec4(inCol1.rgb, (clamp(dot(wn, -G.gDirectionalLight.xyz), 0.0, 1.0) - terrains[d.terrain].params.w) * 9.0);
 
     vTint = vec3(1);
     if ((d.flags & (DF_TINT0 | DF_TINT1)) != 0u) {

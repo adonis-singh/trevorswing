@@ -70,3 +70,25 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   tier 2 72 -> 73. Largest gains gta_raycast_traffic +0.054, raycast_overview +0.030, raycast_car +0.026. Per-shot
   time 0.25-1.3 s as before. Contact sheet taa/contact.jpg (GTA / supersampled / TAA, 4 shots) and 1:1 crops
   taa/crop.png: TAA edges are softer than the supersampled ones, as GTA's are.
+
+## 10-02 03:xx-04:xx terrain layer blending (uncommitted, in the worktree)
+- TAA merged to main as 2aac05fc.
+- terrain_cb_w_4lyr*: 16 effects, 12 pass-0 pixel programs (06456 06461 06466 06471 06475 06485 06503 06511 06529
+  06533 06546 06554). Textures in declaration order diffuseTexture_layer0-3, lookupTexture (fxdb variable list);
+  HD programs interleave diffuse/bump(/height) per layer. Weights from colour 1 (VS COLOR_2), _2tex_blend lerps the
+  lookup map to colour 1 by colour 0 alpha, _cm uses the lookup map only, _2tex samples layers 1-3 at uv1; _spm spec
+  from the height maps' green ((s^2-1) adj + 1) x mult; GB2.a = sat(selfShadow - 0.5 + albedo . (1.275, 4.2924,
+  0.4326)), selfShadow = (sat(n . -L) - bumpSelfShadowAmount) x 9 in the VS; _pxm: 1 within 16 m of the point 8 m
+  ahead of the eye (TEXCOORD_8), as with POM off. Parallax not ported (POM runs within 20 m, ShaderQuality 2).
+- Engine: TerrainData per material (frame set binding 12, resolved slots per frame), trilinear clamp sampler (13),
+  gbuffer.frag terrain(), vTerrainUv / vTerrain outputs in gbuffer.vert and billboard.vert. 10 materials with
+  unresolved textures stay untextured.
+- 4 street cameras (data/scratch/engine-render/oracle_terrain4): ssim 0.7083 -> 0.7087, unchanged; their lawns are
+  GTA's grass batches over another material (terrain/sheet1.jpg). Full oracle data/scratch/engine-render/oracle_terrain
+  queued behind the heavy slots (04:00).
+- Next: grass batches (claimed 03:5x). fxdb names: grassbatchlocals (vecBatchAabbMin, vecBatchAabbDelta, vecPlayerPos,
+  _vecCollParams, _vecVehColl0-3 B/M/R, fadeAlphaDistUmTimer, uMovementParams, _fakedGrassNormal, gScaleRange,
+  gWindBendingGlobals, gWindBendScaleVar, gAlphaTest, gAlphaToCoverageScale, gLodFadeInstRange,
+  gUseComputeShaderOutputBuffer, ...), grassbatch_instmtx gInstanceVars; VS 01106 reads m0[0..22] of the locals and
+  an 8-entry rotation table. Import: CodeWalker YmapFile.GrassInstanceBatches; a full reimport rewrites the shared
+  drawables/textures caches (coordinate on the board).
