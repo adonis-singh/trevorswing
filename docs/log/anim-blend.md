@@ -620,3 +620,6 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
 - Video mapping: demo.csv qpc_us is CLOCK_MONOTONIC_RAW, demo_frames.csv mono_ns is CLOCK_MONOTONIC; map with
   demo.json clocks_mono_raw_ns + 18.4 ms as demo_video.py does (scratch sheet.py). A raw qpc -> mono_ns match lands
   seconds off (my first sheet showed an unrelated head-down fall).
+- MSM2 blend-ins (testset.1002-1015/web_zip, anim_blendin 0x28dab40 xmm1, scratch blendins.py): Air_Sling 10521
+  0.17 s, WebZip_Jump_AirPose 10530 0.05 s. The host's 4-frame airpose blend and the 5035 snap (6 frames = weight
+  ~0.6 of 0.17 s, nlerp over a 140 deg pose gap) follow them.
