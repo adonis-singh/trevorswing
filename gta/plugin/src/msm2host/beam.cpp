@@ -5,6 +5,7 @@
 #include <optional>
 #include <stdexcept>
 
+#include "aim.h"
 #include "camera_shake.h"
 #include "ledgesnap.h"
 #include "ledgeworld.h"
@@ -874,11 +875,13 @@ struct HostBeam::Impl {
         void ProcHold(bool on) override { m.ip.flags = uint8_t((m.ip.flags & ~2) | (on ? 2 : 0)); }
         float CameraTurnX() override { return m.f->camTurnX; }
         float CameraTurnY() override { return m.f->camTurnY; }
-        void AimFlag(bool) override {}
+        void AimFlag(bool on) override { m.f->aim->flag(on); }
         float TimeInState() override { return m.timeInState(); }
-        void AimUpdate() override {}
-        float AimYaw() override { return m.f->aimYaw; }
-        float AimPitch() override { return m.f->aimPitch; }
+        void AimUpdate() override {
+            m.f->aim->update({m.f->dt, m.f->hero, m.f->cameraMatrix, m.f->input, m.f->inputHost});
+        }
+        float AimYaw() override { return m.f->aim->yaw(); }
+        float AimPitch() override { return m.f->aim->pitch(); }
         int32_t GraphInt(uint32_t hash) override { return m.graph.VarInt(hash); }
         uint64_t LayerInstance() override {
             const ag::Instance* in = m.graph.Current(0);

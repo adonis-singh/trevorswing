@@ -103,7 +103,7 @@ target_link_libraries(wallcrawl_towallrun_oracle PRIVATE swingoracle)
 # GTA host wall crawl (gta/plugin/src/msm2host/wallcrawl.cpp) on Linux over a box world, with the snapshot
 # data/gta/tuning/wallcrawl.twc5 (gta/plugin/tools/wallcrawl_tuning.py), the hero graph and the hero mover snapshot.
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
-add_executable(wallcrawl_host wallcrawl_host.cpp ${TS_HOST}/wallcrawl.cpp ${TS_HOST}/wallcorner.cpp ${TS_HOST}/wallprobe.cpp ${TS_HOST}/tminput.cpp
+add_executable(wallcrawl_host wallcrawl_host.cpp ${TS_HOST}/aim.cpp ${TS_HOST}/wallcrawl.cpp ${TS_HOST}/wallcorner.cpp ${TS_HOST}/wallprobe.cpp ${TS_HOST}/tminput.cpp
                ${TS_HOST}/swing_anim_graph.cpp ${TS_HOST}/mover.cpp ${TS_HOST}/surface.cpp ${TS_HOST}/camera.cpp
                ${TS_HOST}/camera_world.cpp ${TS_HOST}/camera_shake.cpp)
 target_link_libraries(wallcrawl_host PRIVATE msm2port tsrec)

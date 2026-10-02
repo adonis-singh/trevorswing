@@ -1,8 +1,9 @@
 // AimAngleGeneratorLocal update 0xf68eb0 with its prelude 0xf699f0, the stick source 0xf684c0, the camera source
-// 0xf68080 and the frame conversion 0xf67810.
+// 0xf68080, the frame conversion 0xf67810 and the frame step 0xf69ea0.
 #include <cstdlib>
 
 #include "msm2/anim_aim.h"
+#include "msm2/wallcrawl_transitions.h"
 
 namespace msm2::anim {
 namespace {
@@ -252,6 +253,10 @@ void AimUpdate(AimGenerator& a, uint8_t snap, AimWorld& w) {
     a.pitch = a.targetPitch;
     a.yaw = float(goal);
   }
+}
+
+void AimFrame(AimGenerator& a, bool crawl, const Vec3& up) {
+  a.f1bc = crawl && wallcrawl::Across(up, {0.0f, 1.0f, 0.0f});
 }
 
 }  // namespace msm2::anim

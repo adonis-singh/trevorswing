@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "aim.h"
 #include "air.h"
 #include "answers.h"
 #include "camera_shake.h"
@@ -2162,7 +2163,7 @@ private:
     WallCrawlFrame crawlFrameIn() {
         const bool on = crawl_->active();
         return {now_, dt_, frame_, on ? crawl_->pose() : xf_, moverVel(true), cam_, &tm(), input_.get(), this,
-                &camera_, &camWorld_, &camTarget_, &shakes_};
+                &camera_, &camWorld_, &camTarget_, &shakes_, &aim_};
     }
 
     // The air entry ran Enter's OnEnter and batches this frame (the air OnExit is not hosted).
@@ -2868,7 +2869,9 @@ private:
         f.inputDt = dt_;
         f.hero = on ? beam_.pose() : xf_;
         f.moverVel = on ? beam_.velocity() : moverVel(true);
-        // STAND-IN: HeroCameraManager vf+0x90 / +0x98 and the AimAngleGenerator angles (the BeamIdle look) are 0.
+        // STAND-IN: HeroCameraManager vf+0x90 / +0x98 are 0.
+        f.cameraMatrix = cam_;
+        f.aim = &aim_;
         f.tm = &tm();
         f.input = input_.get();
         f.inputHost = this;
@@ -4209,6 +4212,7 @@ private:
     bool crestReq_ = false;   // vf129 or the sling requested HeroStateLedgeCrest (td in crestHost_)
     st::FallData crestJump_{};  // the ledge crest's HeroStateJump request
     HostShakes shakes_;
+    HostAim aim_;
     msm2::camerashake::Shaker shaker_{};
     ShakerWorldImpl shakerWorld_;
     HostLaunch launch_;

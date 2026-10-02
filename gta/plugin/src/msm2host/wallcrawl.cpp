@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "aim.h"
 #include "camera.h"
 #include "camera_shake.h"
 #include "camera_world.h"
@@ -1049,9 +1050,9 @@ struct MoveW final : wc::MoveWorld {
     }
     void GraphHold(bool) override {}
     void GraphUpdate() override {}
-    void AimUpdate() override {}
-    float AimYaw() override { return 0.0f; }    // STAND-IN: AimAngleGeneratorLocal
-    float AimPitch() override { return 0.0f; }  // STAND-IN: AimAngleGeneratorLocal
+    void AimUpdate() override { m.f->aim->update({m.f->dt, m.f->hero, m.f->camera, m.f->input, m.f->inputHost}); }
+    float AimYaw() override { return m.f->aim->yaw(); }
+    float AimPitch() override { return m.f->aim->pitch(); }
     int32_t ActionBusy() override { return 0; }
     bool Tm70() override { return m.hostExit(m.h->ground()); }
     bool Tm660() override { return false; }

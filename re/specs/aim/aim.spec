@@ -4,6 +4,7 @@
 # +0x1b4 bit 4 disables), yaw/pitch targets +0x184/+0x188 springed into +0x17c/+0x180.
 hook aim_upd f68eb0
   pre  regs
+  pre  ret    rsp 8
   pre  aim    rcx 0x1c0
   pre  clock  img+0xc10e6e0 0x30
   pre  cache  [rcx+0x48] 0x130
@@ -29,3 +30,10 @@ hook aim_cam f68080
   pre  regs
   post regs
   post dir    @rdx 12
+# The generator's frame step 0xf69ea0: +0x1bc = 1 when [cache+0xa8] vf+0x60(0x4000) and the up at
+# [cache+0xf8]+0x60c is off vertical (0x144eba0 against (0, 1, 0)), else 0.
+hook aim_wall f69ea0
+  pre  ret    rsp 8
+  pre  up     [[rcx+0x48]+0xf8]+0x60c 12
+  pre  macro  [[rcx+0x48]+0xa8]+0x4c 4
+  post wall   @rcx+0x1bc 2

@@ -64,6 +64,7 @@ namespace msm2host {
 
 class CameraTargetCalls;
 class GtaCameraWorld;
+class HostAim;
 class HostCamera;
 class HostShakes;
 class SwingAnim;
@@ -98,6 +99,7 @@ struct WallCrawlFrame {
     GtaCameraWorld* cameraWorld;      // heroCamera's world
     CameraTargetCalls* cameraTarget;  // heroCamera's target
     HostShakes* shakes;               // the camera shake manager heroCamera vf+0xc0 spawns on
+    HostAim* aim;                     // [cache+0x118] AimAngleGeneratorLocal
 };
 
 // The host side: hero gravity, the ability lock and the exits out of the crawl.

@@ -57,6 +57,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "aim.h"
 #include "beam.h"
 #include "camera_shake.h"
 #include "ledgeworld.h"
@@ -270,6 +271,7 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
       bool crouchLoop = false;
       float walk = 0.0f;
       msm2host::HostBeam::State last = msm2host::HostBeam::State::None;
+      msm2host::HostAim aim;
       const int frames = kind == Kind::Crouch ? 260 : kind == Kind::Move ? 230 : 200;
       for (int f = 0; f < frames; f++, now += dt) {
         inputNow += dt;
@@ -296,6 +298,8 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
         bf.moverImage = mover;
         bf.camera = camera.get();
         bf.shakes = &shakes;
+        bf.cameraMatrix = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+        bf.aim = &aim;
         trk.charge = kind != Kind::Crouch     ? 0.0f
                      : f >= 100              ? std::fmin(float(f - 99) / 30.0f, 1.0f)
                      : f >= 40 && f < 75     ? std::fmin(float(f - 39) / 30.0f, 1.0f)

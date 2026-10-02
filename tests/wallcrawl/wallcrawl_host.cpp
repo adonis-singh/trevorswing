@@ -27,6 +27,7 @@
 #include <string>
 #include <vector>
 
+#include "aim.h"
 #include "camera_shake.h"
 #include "hero_camera.h"
 #include "recording.h"
@@ -296,6 +297,7 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
   InputHost ih;
   ih.cam = &cam;
   st::TransitionManager tm{};
+  HostAim aim;
   wc.reset();
   hunter.reset();
   shakes->reset();
@@ -364,7 +366,7 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
     ch.actor = hero, ch.mover = mover.mover, ch.vel = vel, ch.tracker = kTracker.data();
     heroCamera->world.frame(ch, heroCamera->cam);
     WallCrawlFrame f{now, dt, uint32_t(i), hero, vel, cam, &tm, &input, &ih, &heroCamera->cam, &heroCamera->world,
-                     heroCamera, shakes};
+                     heroCamera, shakes, &aim};
     bool crawling = false;
     if (fromWallRun && i == 0) {
       // TryWallCrawlTransition's wall point 0.5 m above the hero on the face, the run direction up.

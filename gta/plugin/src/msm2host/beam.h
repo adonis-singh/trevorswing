@@ -57,6 +57,7 @@ class LedgeWorld;
 namespace msm2host {
 
 class SwingAnim;
+class HostAim;
 class HostShakes;
 
 // tools/beam_tuning.py snapshot.
@@ -76,7 +77,8 @@ struct BeamFrame {
     Mat4 hero;        // hero world matrix (feet origin); while a perch state is active, its pose()
     Vec3 moverVel;    // MoverStandard vf+0x80(m, &v, 0); while a perch state is active, its velocity()
     float camTurnX, camTurnY;   // HeroCameraManager vf+0x90 / vf+0x98
-    float aimYaw, aimPitch;     // AimAngleGeneratorLocal vf+0x58 / vf+0x50
+    Mat4 cameraMatrix;          // [cache+0x108] vf+0x80
+    HostAim* aim;               // [cache+0x118] AimAngleGeneratorLocal
     msm2::state::TransitionManager* tm;  // after the HTM input update 0x113d250 of this frame
     HostTmInput* input;                  // after HostTmInput::frame of this frame
     TmInputHost* inputHost;              // StickWorldDirection's hero reads
