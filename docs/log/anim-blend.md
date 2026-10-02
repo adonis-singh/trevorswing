@@ -313,3 +313,27 @@ emitter's flag (skip the local recompute), +0x30 u8 1 (keep the frame; 0 invalid
 bones-1..1 from object and parent object, then the map's DOFs out of the locals.
 compose_oracle: random bones (1-150), maps, hierarchies and parents: 20,000 cases each, 0 mismatches; mul_ps ->
 add_ps at the first/middle/last site: 0x22d6c00 1899/1256/1412 of 2000, 0x22d5b90 1490/685/1566.
+
+## crmt nodes as the emitter reads them (node switch 0x22db0f0, static read 10-02 03:55)
+
+Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +0x18 next sibling (type 0x15: child
++0x50). A frame filter object f is passed as f+0x30 (its per-DOF weights), or null.
+- 4 clip: +0x58 crAnimation (null: invalidate), +0x48 time, +0x88, filter +0x80 -> sample emitter 0x22dc690.
+- 5 blend / 6 add: +0x48 weight, +0x60, +0x40 filter; blend's flag +0x71 -> blend 0x22d4780 / add 0x22d34a0 on the
+  two top frames.
+- 7 filter: +0x40 filter (null: nothing), +0x48 -> filter mask 0x22d5580.
+- 8 and 0x11 (0x11 needs +0x40): a record running the frame state's callback S+0xa8, [rec] = 2 / 1, +0x10 S+0x48,
+  +0x18 the node.
+- 9 frame: +0x50 frame object (+0x1c signature against the layout's +0xc, +0x20 u16 bytes), +0x40 filter -> copy
+  0x22d56b0.
+- 10 skeleton: +0x40 object (+0xf0 solver count) -> skeleton write 0x22da850, solvers 0x22dd380, fromMatrices.
+- 0xd / 0x16 / 0x1a N-way (blend / add / merge): children +0x10 + 0x18 i, weights +0x40 + 0x10 i, filters
+  +0x48 + 0x10 i, count +0xcc, +0xc8 flag (0: an invalidated base frame first), +0xc0 filter. Without filters the
+  weights are normalised (sum clamped to 1, rest = 1 - sum unless above 0.999) and run as pairwise blends
+  (0x3000107, flag +0x38 = 1); with any, 0x22dd240.
+- 0xf clip node: +0x40 crClip (u32 +0x10 kind: 1 animation (+0x50), 2 animation list (+0x50 entries of 0x18 bytes:
+  start, end, rate, animation; u16 +0x58 count), 3 expressions (+0x68)), +0x6c time, +0x78 delta, +0xd0 filter,
+  +0xd8.
+- Sample emitter 0x22dc690(ctx, animation, time, delta, start, end, +0x88, track map, chained): the sequence by
+  frame, record +0x10 track map = the clip node's filter +0x30, mover offsets from S+0xec/+0xee; a loop crossing
+  with the animation's mover flag (u16 +0x10 bit 4) adds an S+0xa8 callback record ([rec] = 0, times).
