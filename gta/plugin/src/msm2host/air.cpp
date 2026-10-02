@@ -685,7 +685,6 @@ const AirTuning::Kind& AirTuning::kind(uint32_t type) const {
         case kJumpPerch: return perchJump;
         case kJumpParkourLaunch: return parkourLaunch;
         case kJumpLedgeDown: return ledgeDown;
-        case kJumpLedgeHandPlant: return ledgeHandPlant;
         default: throw std::runtime_error("air: no snapshot for jump type " + std::to_string(type));
     }
 }
@@ -722,7 +721,7 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     for (AirTuning::Kind* k :
          {&t->swingJump, &t->jump, &t->fall, &t->launchJump, &t->pointLaunchJump, &t->airTrick, &t->wallJump,
           &t->overLedge, &t->wallAttach, &t->meleeAir, &t->sprintJump, &t->standJump, &t->perchJump,
-          &t->parkourLaunch, &t->ledgeDown, &t->ledgeHandPlant}) {
+          &t->parkourLaunch, &t->ledgeDown}) {
         take(k->drv, sizeof k->drv);
         take(k->data, sizeof k->data);
         take(k->cfg39, sizeof k->cfg39);

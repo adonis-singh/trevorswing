@@ -77,7 +77,7 @@ struct AirTuning {
         alignas(16) uint8_t proc[0x4e8];
     };
     Kind swingJump, jump, fall, launchJump, pointLaunchJump, airTrick, wallJump, overLedge, wallAttach, meleeAir,
-        sprintJump, standJump, perchJump, parkourLaunch, ledgeDown, ledgeHandPlant;
+        sprintJump, standJump, perchJump, parkourLaunch, ledgeDown;
     float stickMin, stickDeadzone, ceilMargin, cfg1fe0;
     msm2::state::FallDiveConfig dive;
     float divePad;

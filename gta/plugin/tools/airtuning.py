@@ -3,9 +3,9 @@
 dumps). Per hosted jump type the host starts each state from the driver and transition data MSM2 had at that
 state's first OnEnter, and answers the config calls with what MSM2 returned in that state.
 
-  airtuning.py <out> <session>...   each part from the first listed session that has it
+  airtuning.py <out> <session>...   each part from the first listed session that has it; one process per session
   e.g. data/gta/tuning/high_swings.tsair12 testset/high_swings testset/falls_landings testset/point_launch
-  testset/air_tricks dev/ground_jump testset/swing_jump_chain (dev/ground_jump has the HeroTraversalConfig dump)
+  testset/air_tricks dev/ground_jump (dev/ground_jump has the HeroTraversalConfig dump)
 
 File (little endian): "TSAIR012", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
 HeroStateJumpLocal_OnEnter), Fall (type 0xb, HeroStateFallLocal_OnEnter), the web zip's exit jump (SwingJump
@@ -17,8 +17,8 @@ kick's windup HeroStateMeleeAirLocal (type 0x39, dev/swingkick-1; its OnEnter 0x
 HeroStateJumpLocal_OnEnter), the sprint jump (Jump type 1, testset/air_tricks), the standing jump (Jump type 3,
 Idle vf20 0x1363bf0, testset/abilities_ground), the perch jump (Jump type 0x1c, HeroStateBeamIdle vf12 0x120a530,
 testset/swing_jump_chain), the parkour launch (Jump type 2, HeroStateSprintMount 0x131b6a0, testset/air_tricks) and
-HeroStateJumpDismount's ledge jump down and hand-plant down (Jump types 8 and 0xa, TransitionJumpDownFromLedge
-0x1113f00, testset/swing_jump_chain) in that order:
+HeroStateJumpDismount's ledge jump down (Jump type 8, TransitionJumpDownFromLedge 0x1113f00, testset/high_swings;
+no recording has its step down 9 or hand-plant down 0xa) in that order:
   driver pre-state 0x3c0, transition data 0xb0,
   driver +0x268..+0x2e4 (0x7c) and +0x35c (u32) after the state's first Motion (vf39 entity config),
   vf20 config 0x70, vf21 config 0x28, 0xf3c540 config 0x60 at the first vf41 (Fall: driver +0x358 0x3e or 0xb)
@@ -32,6 +32,7 @@ the class defaults, which the extracted data/msm2/configs/core/traversal.txt lac
 import struct
 import sys
 from collections import Counter
+from multiprocessing import Pool
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -61,7 +62,7 @@ KINDS = [(0x11, "HeroStateJumpLocal_OnEnter", 0x5462ca8), (0, "HeroStateJumpLoca
          (0x18, "HeroStateJumpLocal_OnEnter", 0x5446e00), (0x39, "HeroStateJumpLocal_OnEnter", 0x5449158),
          (1, "HeroStateJumpLocal_OnEnter", 0x5446e00), (3, "HeroStateJumpLocal_OnEnter", 0x5446e00),
          (0x1c, "HeroStateJumpLocal_OnEnter", 0x5446e00), (2, "HeroStateJumpLocal_OnEnter", 0x5446e00),
-         (8, "HeroStateJumpLocal_OnEnter", 0x5455e50), (0xa, "HeroStateJumpLocal_OnEnter", 0x5455e50)]
+         (8, "HeroStateJumpLocal_OnEnter", 0x5455e50)]
 # Fall (0xb) runs with the config of jump type driver +0x358 (vf20 0x12e99e0, vf21 0x12e9a80); +0x358 == 0x3e
 # (TransitionFall's default request) and +0x358 == 0xb (the swing-fail dive's fall) both select the Fall config.
 FALL_OWN_CONFIG = (0x3e, 0xb)
@@ -69,10 +70,11 @@ VF41_CFG = {"JumpLocal_vf20": ("post cfg", 0x70), "JumpLocal_vf21": ("post cfg",
             "fn_f3c540": ("post cfg", 0x60), "fd_proc": ("post proc", 0x4e8)}
 
 
-def scan(src, entry, cfgblock, vf41, first41, glob):
+def scan(src):
+    """One session's parts, as if it were listed first; main() merges the sessions in order."""
+    entry, cfgblock, vf41, first41, glob = {}, {}, {}, {}, {}
     hooks, labels = {}, {}
     stacks = {}  # tid -> [(name, seq, pre dumps)]
-    have = set(entry)
     with open(src / "rec.bin", "rb") as f:
         (base,) = struct.unpack_from("<Q", f.read(16), 8)
     for typ, p in records(src):
@@ -109,7 +111,6 @@ def scan(src, entry, cfgblock, vf41, first41, glob):
                 vt = struct.unpack_from("<Q", d["pre drv"], 0)[0] - base
                 if (t, name, vt) in KINDS and t not in entry:
                     entry[t] = (d["pre drv"][:0x3c0], d["pre data"][:0xb0])
-                    print(f"  type {t:#x} entry from {src}")
             if name == "gj_cfg":
                 glob.setdefault("travcfg", d["pre cfg"])
             if name == "JumpLocal_vf41":
@@ -128,11 +129,11 @@ def scan(src, entry, cfgblock, vf41, first41, glob):
         if name == "HeroStateJumpLocal_Motion":
             t = struct.unpack_from("<I", pre["pre drv"], 0x354)[0]
             post = d["post drv"]
-            if t in entry and t not in have and t not in cfgblock and post[0x360] == 1:
+            if t in entry and t not in cfgblock and post[0x360] == 1:
                 cfgblock[t] = post[0x268:0x2e4] + post[0x35c:0x360]
         elif name in VF41_CFG and enclosing41 is not None:
             t, sub = struct.unpack_from("<II", enclosing41[2]["pre drv"], 0x354)
-            if t in have or (t == 0xb and sub not in FALL_OWN_CONFIG):
+            if t == 0xb and sub not in FALL_OWN_CONFIG:
                 continue
             label, size = VF41_CFG[name]
             v = d[label][:size]
@@ -140,6 +141,7 @@ def scan(src, entry, cfgblock, vf41, first41, glob):
             first41.setdefault(t, {}).setdefault(name, v)
         elif name == "fn_f3c610" and st and st[-1][0] == "TM_TransitionFall":
             glob.setdefault("f3c610", d["post cfg"][0x10:0x14])
+    return src, entry, cfgblock, vf41, first41, glob
 
 
 def fields(cfg, spans):
@@ -148,10 +150,25 @@ def fields(cfg, spans):
 
 def main():
     out = Path(sys.argv[1])
+    srcs = [s if s.is_absolute() else ROOT / "data/recordings" / s for s in map(Path, sys.argv[2:])]
     entry, cfgblock, vf41, first41, glob = {}, {}, {}, {}, {}
-    for session in sys.argv[2:]:
-        s = Path(session)
-        scan(s if s.is_absolute() else ROOT / "data/recordings" / s, entry, cfgblock, vf41, first41, glob)
+    with Pool(len(srcs)) as pool:
+        scans = pool.map(scan, srcs)
+    # A type's vf41 configs come from the sessions up to its entry's, its vf39 config from its entry's.
+    for src, s_entry, s_cfgblock, s_vf41, s_first41, s_glob in scans:
+        have = set(entry)
+        for t, e in s_entry.items():
+            if t not in have:
+                entry[t] = e
+                print(f"  type {t:#x} entry from {src}")
+                if t in s_cfgblock:
+                    cfgblock[t] = s_cfgblock[t]
+        for t in s_first41.keys() - have:
+            for n, v in s_first41[t].items():
+                first41.setdefault(t, {}).setdefault(n, v)
+                vf41.setdefault(t, {}).setdefault(n, Counter()).update(s_vf41[t][n])
+        for k, v in s_glob.items():
+            glob.setdefault(k, v)
     missing = [f"{part} {t:#x}" for t, _, _ in KINDS for part, have in
                (("entry", entry), ("vf39 config", cfgblock), ("vf41 configs", first41)) if t not in have]
     need = ["mover", "gk", "g81d0", "travcfg", "f3c610"]
