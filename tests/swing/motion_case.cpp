@@ -123,12 +123,17 @@ std::vector<MotionCase> motion_cases(const Recording& rec) {
       bool has_post = false;
       for (auto& d : h.dumps) has_post |= d.phase == 1;
       if (r.phase == 1) {
-        if (open.empty() || open.back()->hook != r.hook || open.back()->seq != r.seq) {
+        // Hooks on one function (swing_stickovr and zip.spec's stk_read, 0x145e9d0) post in the order they pre'd.
+        size_t m = open.size();
+        while (m > 0 && !(open[m - 1]->hook == r.hook && open[m - 1]->seq == r.seq) &&
+               rec.hooks.at(open[m - 1]->hook).rva == h.rva)
+          m--;
+        if (m == 0 || open[m - 1]->hook != r.hook || open[m - 1]->seq != r.seq) {
           std::fprintf(stderr, "motion_case: %s: unbalanced %s post at frame %llu\n", rec.path.c_str(),
                        h.name.c_str(), (unsigned long long)r.frame);
           std::abort();
         }
-        open.pop_back();
+        open.erase(open.begin() + (m - 1));
       }
       bool inside_opaque = false;
       for (auto* o : open) inside_opaque |= opaque.count(o->hook) != 0;
