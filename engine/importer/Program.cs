@@ -85,13 +85,15 @@ static class Program
         }
         if (args[0] == "--list")
         {
-            // Diagnostic: every archive entry whose path contains the substring, with its size.
+            // Diagnostic: every archive entry whose path contains the substring, with its size (resources: and their
+            // system / graphics page flags).
             Init(args[1]);
             var sub = args[2].ToLowerInvariant();
             foreach (var r in Rpf.AllRpfs)
                 foreach (var e in r.AllEntries)
                     if (e is RpfFileEntry fe && e.Path.ToLowerInvariant().Contains(sub))
-                        Console.WriteLine($"{e.Path}\t{fe.FileSize}\t{fe.GetType().Name}");
+                        Console.WriteLine($"{e.Path}\t{fe.FileSize}\t{fe.GetType().Name}" + (fe is RpfResourceFileEntry re
+                            ? $"\tsystem {re.SystemFlags.Value:x8} {re.SystemSize}\tgraphics {re.GraphicsFlags.Value:x8} {re.GraphicsSize}" : ""));
             return 0;
         }
         if (args[0] == "--extract")
