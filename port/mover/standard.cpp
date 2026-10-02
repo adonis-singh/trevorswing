@@ -333,6 +333,135 @@ void Orient(MoverStandard& m, MoverWorld& w) {
   w.SetActorRotation(stick::Orthonormalize(BasisFromDirY(g, Norm(fwd))));
 }
 
+namespace {
+
+// 0x3511140.
+void ShapeMove(MoverStandard& m) {
+  m.slopeScale = 1.0f;
+  if ((m.flags2 & 0x100) || m.pubMode != 0) return;
+  const Vec3& p = m.position;
+  Vec3& q = m.queued;
+  sf dx = sf(q.x) - p.x, dy = sf(q.y) - p.y, dz = sf(q.z) - p.z;
+  bool snap = false;
+  if (m.flags & 0x20000000) {
+    const sf lim(FloatFromBits(0x3b03126f));  // 0.002
+    const Vec3& s = m.snapDelta;
+    if (!(fabs_bits((sf(p.x) + s.x) - q.x) > lim) && !(fabs_bits((sf(p.y) + s.y) - q.y) > lim) &&
+        !(fabs_bits((sf(p.z) + s.z) - q.z) > lim)) {
+      dx = s.x, dy = s.y, dz = s.z;
+      snap = true;
+    }
+  }
+  const sf mm = fmax_sse(fmax_sse(fabs_bits(dz), fabs_bits(dy)), fabs_bits(dx));
+  const sf k = kOne / mm;
+  const sf ky = dy * k, kz = dz * k, kx = dx * k;
+  const sf len = kZero < mm ? sqrt_ss((ky * ky + kx * kx) + kz * kz) * mm : kZero;
+  if (len > kTiny && (m.flags2 & 0x100000)) {
+    const sf half(0.5f), twoThirds(FloatFromBits(0x3f2aaaab));
+    const Vec3 &n0 = m.normals[0], &n1 = m.normals[1];
+    sf nx = (half * n1.x + n0.x) * twoThirds, ny = (half * n1.y + n0.y) * twoThirds,
+       nz = (half * n1.z + n0.z) * twoThirds;
+    const sf nm = fmax_sse(fmax_sse(fabs_bits(nz), fabs_bits(ny)), fabs_bits(nx));
+    if (nm > kZero) {
+      const sf kn = kOne / nm;
+      const sf z = kn * nz, x = nx * kn, y = ny * kn;
+      const sf inv = kOne / sqrt_ss((y * y + x * x) + z * z);
+      nx = inv * x, nz = inv * z, ny = inv * y;
+    }
+    const Vec3& u = m.up;
+    const sf nu = (nx * u.x + ny * u.y) + nz * u.z;
+    const sf du = (dx * u.x + dy * u.y) + dz * u.z;
+    const sf hx = dx - sf(u.x) * du, hy = dy - sf(u.y) * du, hz = dz - sf(u.z) * du;
+    if (!(ZeroOrNan(float(hx)) && ZeroOrNan(float(hy)) && ZeroOrNan(float(hz)))) {
+      const sf hm = fmax_sse(fmax_sse(fabs_bits(hz), fabs_bits(hy)), fabs_bits(hx));
+      const sf kh = kOne / hm;
+      const sf y = kh * hy, z = kh * hz, x = kh * hx;
+      const sf hl = kZero < hm ? sqrt_ss((y * y + x * x) + z * z) * hm : kZero;
+      const sf inv = kOne / hl;
+      const sf along = hl * nu;
+      const sf sy = (inv * hy) * along, sx = (inv * hx) * along, sz = (inv * hz) * along;
+      const sf ry = dy - hy, rx = dx - hx, rz = dz - hz;
+      q = {float((sx + p.x) + rx), float((sy + p.y) + ry), float((sz + p.z) + rz)};
+      if (snap) m.snapDelta = {float(sx + rx), float(sy + ry), float(sz + rz)};
+      dy = sf(q.y) - p.y, dx = sf(q.x) - p.x, dz = sf(q.z) - p.z;
+      m.slopeScale = float(inv * along);
+    }
+  }
+  m.settleCap = 0.0f;
+  if ((m.flags2 & 0xc0) || !m.ground.sweepValid) return;
+  const Vec3& n = m.pubNormal;
+  const Vec3& u = m.up;
+  const sf t = (sf(n.x) * dx + sf(n.y) * dy) + sf(n.z) * dz;
+  const sf e = ((dx - sf(n.x) * t) * u.x + (dy - sf(n.y) * t) * u.y) + (dz - sf(n.z) * t) * u.z;
+  const sf c = fmin_sse(fabs_bits(e) * sf(FloatFromBits(0x3eb33333)), sf(FloatFromBits(0x3e19999a)));  // 0.35, 0.15
+  const sf s = kZero <= e ? c : -c;
+  q = {float(sf(u.x) * s + q.x), float(sf(u.y) * s + q.y), float(sf(u.z) * s + q.z)};
+  if (snap) {
+    Vec3& d = m.snapDelta;
+    d = {float(s * u.x + d.x), float(s * u.y + d.y), float(s * u.z + d.z)};
+  }
+  m.settleCap = float(s);
+}
+
+// 0x38a3d0
+Vec3 Normalize(sf x, sf y, sf z) {
+  const sf mm = fmax_sse(fmax_sse(fabs_bits(z), fabs_bits(y)), fabs_bits(x));
+  if (!(mm > kZero)) return {float(x), float(y), float(z)};
+  const sf s = kOne / mm;
+  y = y * s, z = z * s, x = x * s;
+  const sf k = kOne / sqrt_ss((y * y + x * x) + z * z);
+  return {float(k * x), float(k * y), float(k * z)};
+}
+
+// vf22 0x350f230: the mover's own fall, when no state owns the vertical move (+0x77c 0x30 clear).
+void Gravity(MoverStandard& m, MoverWorld& w) {
+  if (m.flags2 & 0x30) {
+    m.vyLimit = 0.0f;
+    return;
+  }
+  const sf dt(w.Dt());
+  sf v(m.vyLimit);
+  if (kZero >= sf(m.contactTime)) {
+    const sf n = fmax_sse(dt * sf(m.gravity) + v, sf(m.vyMin));
+    v = (v + n) * sf(0.5f);
+    m.vyLimit = float(n);
+  }
+  Vec3 dir = m.surfaceNormal;
+  if (m.mode == 1 && !(m.flags2 & 0xc0) && !(m.flags & 3)) {
+    const Vec3& a = m.pubSurfaceNormal;
+    const Vec3& b = m.pubNormal;
+    const sf t = (sf(a.x) * b.x + sf(a.y) * b.y) + sf(a.z) * b.z;
+    dir = Normalize(sf(a.x) - sf(b.x) * t, sf(a.y) - t * b.y, sf(a.z) - sf(b.z) * t);
+    if (!(m.flags2 & 0x200000)) v = fmax_sse(v, sf(-5.0f));
+  }
+  const sf s = v * dt;
+  m.queued = {float(s * dir.x + m.queued.x), float(s * dir.y + m.queued.y), float(s * dir.z + m.queued.z)};
+}
+
+}  // namespace
+
+void Submit(MoverStandard& m, MoverWorld& w) {
+  if (m.flags2 & 0x80000000u) {
+    m.moveQueued = 0;
+    return;
+  }
+  if (!m.active) std::abort();
+  if (m.flags2 & 0x1000000) m.target = m.position;
+  m.riding = w.RiderStep();
+  if (m.flags2 & 4)
+    m.flags2 &= ~4u;
+  else
+    m.up = m.refUp;
+  m.publishedUp = m.up;
+  m.moveTime = w.Dt();
+  m.moveNormal = m.pubSurfaceNormal = m.surfaceNormal;
+  m.move = {float(sf(m.queued.x) - m.position.x), float(sf(m.queued.y) - m.position.y),
+            float(sf(m.queued.z) - m.position.z)};
+  if ((m.flags2 & 0xc000) != 0xc000 && !ZeroOrNan(m.f73c)) std::abort();
+  Gravity(m, w);
+  ShapeMove(m);
+}
+
 void EndMove(MoverStandard& m) {
   if (!(0.0f > m.contactTime) || (m.flags2 & 0x30)) m.vyLimit = 0.0f;
 }

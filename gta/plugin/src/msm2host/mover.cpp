@@ -1,13 +1,26 @@
 #include "mover.h"
 
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 
 #include "wallprobe.h"
 
 namespace msm2host {
 
 namespace mv = msm2::mover;
+
+void loadHeroMover(const std::string& path, mv::MoverStandard& out) {
+    std::ifstream in(path, std::ios::binary);
+    char magic[8];
+    in.read(magic, 8);
+    in.read(reinterpret_cast<char*>(&out), sizeof out);
+    if (!in || std::memcmp(magic, "TSMV0001", 8) != 0 || in.peek() != EOF) {
+        std::fprintf(stderr, "mover: bad hero mover file %s\n", path.c_str());
+        std::abort();
+    }
+}
 
 uint32_t HostMover::cast(const Vec3& from, const Vec3& to, float radius) {
     const uint32_t slot = next_;
@@ -78,27 +91,25 @@ void HostMover::place(const Vec3& pos) {
     m.position = m.queued = m.target = m.smoothTarget = pos;
 }
 
-void HostMover::step(const Vec3& move, float dt) {
-    queue(move, dt);
+void HostMover::step(float dt) {
+    queue(dt);
     job();
 }
 
-void HostMover::queue(const Vec3& move, float dt) {
+void HostMover::queue(float dt) {
     mv::MoverStandard& m = *mover;
     dt_ = dt;
     ++frame_;
-    surfaces->step(m);
-    m.move = move;
-    m.moveTime = dt;
     m.target = ActorPosition();
     m.queued = {m.target.x - m.groundOffset.x - m.groundLift.x, m.target.y - m.groundOffset.y - m.groundLift.y,
-                     m.target.z - m.groundOffset.z - m.groundLift.z};
+                m.target.z - m.groundOffset.z - m.groundLift.z};
+    m.active = 1;
+    mv::Submit(m, *this);
 }
 
 void HostMover::job() {
     mv::MoverStandard& m = *mover;
     moveBox(m.target);
-    m.active = 1;
     mv::GroundAim(proc, *this);
     mv::GroundCollect(proc, *this);
     m.flags &= ~0x80u;

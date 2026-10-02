@@ -96,7 +96,7 @@ int main(int argc, char** argv) {
             host.actor.r[1] = {0, 1, 0, 0};
             host.actor.r[2] = {0, 0, 1, 0};
             host.actor.r[3] = {want.target.x, want.target.y, want.target.z, 1};
-            host.queue(want.move, want.moveTime);
+            host.queue(want.moveTime);
             m.queued = prev.queued;
             host.job();
             if (!same(m.targetDelta, want.targetDelta)) {

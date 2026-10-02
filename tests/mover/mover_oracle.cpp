@@ -1,7 +1,8 @@
 // Oracle test of port/mover: runs the original MoveProcessorGroundStandard probe issue vf10 0x3529830, aim vf13
 // 0x35296e0 and collect vf11 0x352a330 (vf10, vf16 0x3528cf0 and vf17 0x3528f10 through the processor's vtable), and
 // the MoverStandard movement mode vf18 0x350ec00, ground state vf26 0x350ff60 (vf18 through the mover's vtable),
-// placement 0x3515440 (vf19 0x350f070 through it; the actor position it sets is logged), orient vf24 0x350f4c0 (the
+// placement 0x3515440 (vf19 0x350f070 through it; the actor position it sets is logged), submit vf25 0x350fb60 (with
+// 0x3511140 and vf22 0x350f230; the rider and 0x3511840 answered, no CVCResolver), orient vf24 0x350f4c0 (the
 // actor rotation it sets is logged; the rider's turn 0x35342e0 is an answer), move end vf23 0x350f490 and
 // publish 0x3513d10 from Spider-Man2.exe (mapped at 0x140000000), with 0x352b260,
 // RotateAxisAngle 0x3129160, AngleBetween 0x31272c0, Normalize 0x38a3d0, MoveTowards 0x3113c10, the record clear
@@ -239,6 +240,7 @@ struct Ans {
   bool rider, riderSurf;  // mover +0x740 and the rider's +0x8c resolve
   uint8_t surfByte;       // surface +0x21b
   Quat riderQ;            // 0x35342e0(rider)
+  bool attachEnt, update;  // 0x28a8970(rider +0x90), Update 0x3534930
 };
 
 Ans g_a;
@@ -478,6 +480,27 @@ MSABI Quat* o_riderturn(void* c, Quat* out) {
   *out = g_a.riderQ;
   return out;
 }
+MSABI void* o_attachent(void* h) {
+  if (h != g_rider + 0x90) std::abort();
+  return g_a.attachEnt ? g_pathent : nullptr;
+}
+MSABI void* o_groundent(void* h) {
+  if (h != g_mover + 0x1b0) std::abort();
+  return g_pathent;
+}
+MSABI uint64_t o_update(void* rider, void*) {
+  if (rider != g_rider) std::abort();
+  return g_a.update;
+}
+MSABI void o_slide(uint8_t* m) {
+  if (m != g_mover) std::abort();
+  const float f = rd<float>(m, 0x73c);
+  if ((rd<uint32_t>(m, 0x77c) & 0xc000) != 0xc000 && (f < 0.0f || f > 0.0f)) std::abort();
+}
+MSABI void* o_cvc(void* h) {
+  if (h != g_mover + 0x770) std::abort();
+  return nullptr;
+}
 MSABI void o_setrot(void* e, const Mat3* rows) {
   if (e != g_body) std::abort();
   g_olog.add(kSetRot, W(*rows));
@@ -531,6 +554,10 @@ void install() {
       {0x350f535, (void*)&o_xform}, {0x350f5e3, (void*)&o_rider}, {0x350f5fb, (void*)&o_ridersurf},
       {0x350f61e, (void*)&o_riderturn}, {0x350f653, (void*)&o_riderturn}, {0x350f7fc, (void*)&o_dt},
       {0x350fb20, (void*)&o_setrot},
+      // submit vf25 0x350fb60 (0x3511140 and vf22 0x350f230 real)
+      {0x350fc0b, (void*)&o_rider}, {0x350fc3b, (void*)&o_attachent}, {0x350fc60, (void*)&o_groundent},
+      {0x350fcb2, (void*)&o_update}, {0x350fd0d, (void*)&o_dt}, {0x350fd85, (void*)&o_slide},
+      {0x350fda5, (void*)&o_cvc},
   };
   for (const P& p : patches) patch_call(p.site, p.fn);
   g_vtbl[10] = (void*)RVA(0x3529830);
@@ -540,6 +567,8 @@ void install() {
   g_vtbl[17] = (void*)RVA(0x3528f10);
   g_mvtbl[18] = (void*)RVA(0x350ec00);
   g_mvtbl[19] = (void*)RVA(0x350f070);
+  g_mvtbl[21] = (void*)&o_dt;
+  g_mvtbl[22] = (void*)RVA(0x350f230);
   void* table = g_table;
   std::memcpy(g_tableobj + 0x20, &table, 8);
   void* tableobj = g_tableobj;
@@ -690,6 +719,7 @@ struct PortWorld final : mover::MoverWorld {
   void SetActorRotation(const Mat3& rows) override {
     if (a.body) log.add(kSetRot, W(rows));
   }
+  bool RiderStep() override { return a.rider && (m->ground.sweepValid || a.attachEnt) && a.update; }
 };
 
 uint8_t flagByte(Rng& r) { return r.chance(60) ? 0 : r.chance(90) ? 1 : uint8_t(r.next()); }
@@ -921,6 +951,8 @@ void make_ans(Rng& r, Ans& a) {
   a.rider = r.chance(50);
   a.riderSurf = r.chance(70);
   a.surfByte = r.chance(50) ? 0 : uint8_t(r.next());
+  a.attachEnt = r.chance(50);
+  a.update = r.chance(60);
   if (r.chance(20)) {
     a.riderQ = {r.f(1.0f), r.f(1.0f), r.f(1.0f), r.f(1.0f)};
   } else {
@@ -969,7 +1001,7 @@ int main(int argc, char** argv) {
   for (uint32_t& t : g_table) t = 0;
   Rng r(seed);
   for (uint32_t& t : g_table) t = uint32_t(r.next());
-  long modes[3] = {}, publishes = 0, snapped = 0, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, aims = 0, ends = 0, places = 0, orients = 0, turned = 0, rotations = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0;
+  long modes[3] = {}, publishes = 0, snapped = 0, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, aims = 0, ends = 0, places = 0, submits = 0, fell = 0, shaped = 0, lifted = 0, orients = 0, turned = 0, rotations = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0;
   mover::GroundProc ps;
   mover::MoverStandard pm;
   FakeResult pres[10];
@@ -988,8 +1020,8 @@ int main(int argc, char** argv) {
       PortWorld pw(g_a, &pm, pres, &pcomp, ps.req);
       g_olog.calls.clear();
       const int pick = int(r.next() % 100);
-      const bool collect = pick < 35, aim = pick >= 55 && pick < 58, end = pick == 58, place = pick >= 59 && pick < 62, mode = pick >= 62 && pick < 72,
-                 orient = pick >= 72 && pick < 78, state = pick >= 78 && pick < 90, publish = pick >= 90;
+      const bool collect = pick < 35, aim = pick >= 55 && pick < 58, end = pick == 58, place = pick >= 59 && pick < 62, mode = pick >= 62 && pick < 67,
+                 submit = pick >= 67 && pick < 72, orient = pick >= 72 && pick < 78, state = pick >= 78 && pick < 90, publish = pick >= 90;
       const bool as = r.chance(60);
       int omode = 0, pmode = 0;
       if (collect) {
@@ -1017,6 +1049,49 @@ int main(int argc, char** argv) {
         ((MSABI void (*)(void*))RVA(0x3515440))(g_mover);
         pw.log.add(kPlace, W(mover::Placement(pm)));
         ++places;
+      } else if (submit) {
+        // a move queued, 0x3511840 off (+0x73c 0 or +0x77c 0xc000)
+        uint8_t* M = g_mover;
+        M[0x150] = r.chance(80) ? 1 : uint8_t(r.next() | 1);
+        uint32_t f2 = rd<uint32_t>(M, 0x77c) & ~0x80300134u;
+        if (r.chance(75)) f2 |= r.chance(50) ? 0x10u : 0x20u;
+        for (uint32_t bit : {0x80000000u, 0x4u, 0x100000u, 0x100u, 0x200000u})
+          if (r.chance(bit == 0x100000u ? 70 : bit == 0x80000000u ? 5 : 20)) f2 |= bit;
+        wr(M, 0x61c, r.chance(80) ? -10.0f : r.f(20.0f));
+        wr(M, 0x620, r.chance(80) ? -60.0f : r.f(60.0f));
+        wr(M, 0x718, r.chance(20) ? 0.0f : r.f(40.0f));
+        wr(M, 0x6dc, r.chance(20) ? 0.0f : r.f(2.0f));
+        M[0x716] = uint8_t(r.next() % 3);
+        if (r.chance(70)) f2 &= ~0xc0u;
+        if (r.chance(30)) {
+          f2 |= 0xc000;
+          wr(M, 0x73c, r.f(2.0f));
+        } else {
+          wr(M, 0x73c, 0.0f);
+        }
+        wr(M, 0x77c, f2);
+        M[0x45c] = r.chance(70) ? 0 : uint8_t(r.next() % 3);
+        uint32_t fl = rd<uint32_t>(M, 0x154);
+        fl = r.chance(50) ? fl | 0x20000000u : fl & ~0x20000000u;
+        fl = (fl & ~3u) | (r.chance(70) ? 0u : uint32_t(r.next() % 4));
+        wr(M, 0x154, fl);
+        const Vec3 p = rd<Vec3>(M, 0x110), u = rd<Vec3>(M, 0x104);
+        switch (r.next() % 4) {
+          case 0: { const float d = r.f(0.3f); wr(M, 0x11c, Vec3{p.x + u.x * d, p.y + u.y * d, p.z + u.z * d}); break; }
+          case 1: wr(M, 0x11c, p); break;
+          default: wr(M, 0x11c, Vec3{p.x + r.f(0.3f), p.y + r.f(0.3f), p.z + r.f(0.3f)}); break;
+        }
+        const Vec3 q = rd<Vec3>(M, 0x11c);
+        if (r.chance(60)) wr(M, 0x140, Vec3{q.x - p.x + r.uni(-3e-3f, 3e-3f), q.y - p.y + r.uni(-3e-3f, 3e-3f), q.z - p.z + r.uni(-3e-3f, 3e-3f)});
+        for (size_t o : {0x6c4u, 0x6d0u, 0x370u})
+          wr(M, o, r.chance(70) ? Vec3{u.x + r.uni(-0.3f, 0.3f), u.y + r.uni(-0.3f, 0.3f), u.z + r.uni(-0.3f, 0.3f)} : r.dir());
+        std::memcpy(&pm, M, sizeof pm);
+        ((MSABI void (*)(void*))RVA(0x350fb60))(g_mover);
+        mover::Submit(pm, pw);
+        ++submits;
+        fell += !(f2 & 0x30);
+        shaped += pm.slopeScale != 1.0f;
+        lifted += pm.settleCap != 0.0f;
       } else if (orient) {
         const Vec3 ru = pm.refUp, sn = pm.surfaceNormal;
         if (r.chance(20)) g_a.xform.r[2] = {ru.x + r.uni(-0.2f, 0.2f), ru.y + r.uni(-0.2f, 0.2f), ru.z + r.uni(-0.2f, 0.2f), 0.0f};
@@ -1055,7 +1130,7 @@ int main(int argc, char** argv) {
         continue;
       ++bad;
       std::fprintf(stderr, "case %ld step %d (%s, async %d): calls %zu/%zu, comp %08x/%08x, mode %d/%d\n", i, k,
-                   collect ? "collect" : aim ? "aim" : end ? "end move" : place ? "place" : orient ? "orient" : publish ? "publish" : state ? "state" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
+                   collect ? "collect" : aim ? "aim" : end ? "end move" : place ? "place" : submit ? "submit" : orient ? "orient" : publish ? "publish" : state ? "state" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
                    rd<uint32_t>(g_comp, 0x24c), pcomp, omode, pmode);
       dump_diff("proc", g_P, (const uint8_t*)&ps, sizeof ps);
       dump_diff("mover", g_mover, (const uint8_t*)&pm, sizeof pm);
@@ -1067,9 +1142,10 @@ int main(int argc, char** argv) {
   }
   std::printf("mover_oracle: %ld cases, %ld issues, %ld aims, %ld collects (%ld found ground, %ld sweep normals replaced, "
               "%ld move target snaps, %ld platform finds), modes %ld standing %ld unstandable %ld airborne, "
-              "%ld ground states (%ld rollbacks, %ld eased), %ld move ends, %ld placements, %ld orients (%ld turned, %ld "
-              "actor rotations), %ld publishes (%ld snapped), %ld mismatches\n",
+              "%ld ground states (%ld rollbacks, %ld eased), %ld move ends, %ld placements, %ld submits (%ld with the mover's fall, %ld moves bent onto "
+              "the ground, %ld lifted), %ld orients (%ld turned, %ld actor rotations), %ld publishes (%ld snapped), "
+              "%ld mismatches\n",
               n, issues, aims, collects, found, normals, snaps, paths, modes[0], modes[1], modes[2], states, rollbacks, eased,
-              ends, places, orients, turned, rotations, publishes, snapped, bad);
+              ends, places, submits, fell, shaped, lifted, orients, turned, rotations, publishes, snapped, bad);
   return bad ? 1 : 0;
 }

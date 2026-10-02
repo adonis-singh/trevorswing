@@ -3,12 +3,16 @@
 // space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
+#include <string>
 
 #include "msm2/mover.h"
 #include "surface.h"
 #include "traversal.h"
 
 namespace msm2host {
+
+// The hero's whole MoverStandard from tools/movertuning.py ("TSMV0001" + 0x780 bytes).
+void loadHeroMover(const std::string& path, msm2::mover::MoverStandard& out);
 
 // The hero's mover and ground processor. Probes are evaluated at issue time (nearest hit only). A handle is a
 // slot; a result is slot + 1.
@@ -22,18 +26,18 @@ public:
     // axis by vf24.
     Mat4 actor{};
 
-    // One frame for the hero moving from the mover position to the actor position, with the states' queued move
-    // `move` (+0x2bc, over dt): the rider step of vf25 0x350fb60 on last frame's ground (MoveSubmit 0x3515f60 ->
-    // vf20 runs it after the states and before the mover job, dev/vf25-order-1), the move is queued (target =
-    // actor position, probes issued from it by vf13), then the mover job: collect, ground state, placement (the
-    // actor's new position), orientation (vf24: the reference up and the actor's up axis), move end, publish,
-    // snapshot. The recorded ground point lies under the frame's own target (868 of 868 grounded falls_landings
+    // One frame for the hero moving from the mover position to the actor position over dt: the move is queued
+    // (target = actor position, probes issued from it by vf13), MoveSubmit vf25 0x350fb60 (MoveSubmit 0x3515f60 ->
+    // vf20 runs it after the states and before the mover job, dev/vf25-order-1: the rider step on last frame's
+    // ground, up = refUp, move = queued - position, the standing move bent onto the ground), then the mover job:
+    // collect, ground state, placement (the actor's new position), orientation (vf24: the reference up and the
+    // actor's up axis), move end, publish, snapshot. The recorded ground point lies under the frame's own target (868 of 868 grounded falls_landings
     // frames), so the probes are read in the frame they are issued in.
     // The mover ends at the placed actor position. The states' motion holds all of the move, so the queued
     // position +0x11c (MSM2 adds the states' moves, vf22's gravity and vf27's rider motion to it) is the actor
     // position less the ground offset and lift.
-    void step(const Vec3& move, float dt);  // queue(), then job()
-    void queue(const Vec3& move, float dt);
+    void step(float dt);  // queue(), then job()
+    void queue(float dt);
     void job();
     // Puts the mover at `pos` as the teleport 0x35130e0 does (position, queued position, target and eased target),
     // with its box (+0x190..+0x1a4, the actor's bounds: position + (0, 0.86, 0) .. (0, 1.3, 0) in falls_landings)
@@ -85,6 +89,7 @@ public:
     bool RiderTurn(bool any, msm2::Quat* q) override;
     // The hero entity's scale is 1.
     void SetActorRotation(const msm2::Mat3& r) override;
+    bool RiderStep() override { return surfaces->step(*mover); }
 
 private:
     static constexpr uint32_t kSlots = 32;  // 10 probes a frame

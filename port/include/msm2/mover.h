@@ -113,12 +113,13 @@ struct MoverStandard {
   uint8_t validC;       // +0x2a8
   uint8_t pad2a9[3];
   Vec3 target;          // +0x2ac move target
-  uint8_t pad2b8[4];
+  uint8_t moveQueued;   // +0x2b8 cleared by vf25 with +0x77c bit 31
+  uint8_t pad2b9[3];
   Vec3 move;            // +0x2bc move over moveTime
   // Frame record, written by publish 0x3513d10 except targetDelta and moveTime.
   Vec3 frameMove;       // +0x2c8 target - position
   Vec3 actorDelta;      // +0x2d4 actor position - position
-  uint8_t pad2e0[0xc];
+  Vec3 moveNormal;      // +0x2e0 surface normal at the submit (vf25)
   Vec3 publishedUp;     // +0x2ec
   Vec3 pubSurfaceNormal;  // +0x2f8
   Vec3 velocity;        // +0x304
@@ -170,7 +171,8 @@ struct MoverStandard {
   Vec3 surfaceNormal;   // +0x600
   Vec3 refUp;           // +0x60c reference up
   float turnVel;        // +0x618 angular speed of the reference up's turn
-  uint8_t pad61c[8];
+  float gravity;        // +0x61c vertical acceleration of the mover's own fall (vf22)
+  float vyMin;          // +0x620 lowest vertical speed of that fall
   // What the reference up turns toward (vf24): 0 and 1 the surface normal, carried along by the rider's turn (1
   // always, 0 when the surface allows it), 2 itself, 3 world up, 4 no turn.
   uint32_t upMode;      // +0x624
@@ -186,7 +188,7 @@ struct MoverStandard {
   float contactTime;    // +0x6dc > 0 time on the ground, < 0 time off it
   float heightAbove;    // +0x6e0
   float unstandableTime;  // +0x6e4
-  uint8_t pad6e8[4];
+  float slopeScale;     // +0x6e8 length ratio of the standing move bent onto the ground (0x3511140), else 1
   float slopeCached;    // +0x6ec maxSlope the cosine was taken of
   float slopeCos;       // +0x6f0
   float settleRate;     // +0x6f4 rate the height above the ground eases out at
@@ -203,7 +205,9 @@ struct MoverStandard {
   float vyLimit;        // +0x718
   Quat turn;            // +0x71c the reference up's turn this frame
   Quat yawTurn;         // +0x72c its part about world up
-  uint8_t pad73c[9];
+  float f73c;           // +0x73c 0x3511840 runs when nonzero; 0 for the hero
+  uint32_t rider;       // +0x740 MovingSurfaceRider handle
+  uint8_t riding;       // +0x744 the rider's Update result (vf25)
   uint8_t f745;
   uint8_t pad746[0x2e];
   uint32_t follower;    // +0x774 handle of a component told the placed position (vf11), 0 for the hero
@@ -293,6 +297,10 @@ struct MoverWorld {
   virtual bool RiderTurn(bool any, Quat* q) = 0;
   // 0x2cf6900([[mover +0x10]], rows): the actor entity's rotation (rows scaled by its +0x70 scale), when it exists.
   virtual void SetActorRotation(const Mat3& r) = 0;
+  // vf25's rider step: the +0x740 rider (0x29bd7b0) updated (0x3534930) with the last job's contact (point +0x110,
+  // ground entity +0x1b0 when +0x24d, grounded +0x5e4 < +0x6dc, near +0x460 && +0x444 < 0, part +0x248); false
+  // without a rider, without +0x24d and an attach, or when Update is false.
+  virtual bool RiderStep() = 0;
 };
 
 // vf10 0x3529830(proc, async).
@@ -316,6 +324,15 @@ Vec3 Placement(const MoverStandard& m);
 // up axis is set to its goal (actorMode), keeping its forward. Nothing with +0x77c 0x1000.
 void Orient(MoverStandard& m, MoverWorld& w);
 
+// MoverStandard vf25 0x350fb60 (MoveSubmit, before the job), with a move queued (+0x150; aborts without): target =
+// position with +0x77c bit 24, the rider step, up +0x104 = refUp unless +0x77c bit 2 (cleared), published up, move
+// time, +0x2e0 / +0x2f8 = surface normal, move = queued - position, vf22 (with +0x77c 0x30: vyLimit = 0; without,
+// off the ground the vertical speed falls by +0x61c to +0x620 and the queued position moves by its mean times dt
+// along the surface normal, or in mode 1 down the slope at least 5 m/s unless +0x77c bit 21), then 0x3511140: while
+// standing, the move bent onto the averaged ground normals (+0x77c bit 20) and the
+// queued position lifted along up by 35 % of the move's rise off the published ground plane, at most 0.15 (+0x14c).
+// Not here: 0x3511840 (aborts when it would run: +0x73c nonzero) and the +0x770 CVCResolver (MSM2 characters).
+void Submit(MoverStandard& m, MoverWorld& w);
 // MoverStandard vf23 0x350f490: vyLimit = 0 unless off the ground (contact time < 0) without +0x77c bits 0x30.
 void EndMove(MoverStandard& m);
 // 0x3513d10: the frame record the states, hunters and camera read.

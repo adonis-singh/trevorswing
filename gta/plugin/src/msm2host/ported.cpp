@@ -246,7 +246,8 @@ public:
            const std::string& perchPath, const std::string& launchPath, const std::string& ledgePath,
            const std::string& trickPath, const std::string& wallRunPath, const std::string& crawlPath,
            const std::string& kickPath, const std::string& overLedgePath, const std::string& shakePath,
-           const std::string& freeRunPath, const std::string& ledgeGrabPath, SwingAnim& anim)
+           const std::string& freeRunPath, const std::string& ledgeGrabPath, const std::string& heroMoverPath,
+           SwingAnim& anim)
         : inputPath_(inputPath),
           wallRunPath_(wallRunPath),
           crawlPath_(crawlPath),
@@ -270,6 +271,7 @@ public:
           overLedge_(*overLedgeTun_),
           freeRun_(freeRunPath),
           ledgeGrabTun_(loadLedgeGrabTuning(ledgeGrabPath)) {
+        loadHeroMover(heroMoverPath, heroMover_);
         jumpEnv_.o = this;
         mountHost_.o = this;
         sprintMountHost_.o = this;
@@ -732,10 +734,9 @@ private:
     void setActorPos(Vec3 pos) { xf_.r[3] = {pos.x, pos.y, pos.z, 1}; }
     Vec3 actorPos() const { return xyz(xf_.r[3]); }
 
-    // MSM2's MoverStandard at a swing jump (airtuning.py), at the hero's position, run by HostMover.
+    // MSM2's hero MoverStandard (movertuning.py), at the hero's position, run by HostMover.
     void moverReset() {
-        std::memset(mover_, 0, sizeof mover_);
-        std::memcpy(mover_, airTun_->mover, sizeof airTun_->mover);
+        std::memcpy(mover_, &heroMover_, sizeof mover_);
         hostMover_.world = world_;
         hostMover_.mover = &moverFull();
         surfaces_.reset();
@@ -752,7 +753,7 @@ private:
         msm2::mover::MoverStandard& m = moverFull();
         surfaces_.frame(*world_, m.position, moverDt_);
         hostMover_.actor = xf_;
-        hostMover_.step(pos_ - m.position, moverDt_);
+        hostMover_.step(moverDt_);
         // HeroMoverManager's frame update 0x350abc0 pushes the history after the mover job; HostMover queues a move
         // every frame (+0x2b8).
         msm2::mover::Push(history_, m.position, true, m.actorDelta, m.pub178, m.velocity, moverDt_);
@@ -2838,6 +2839,7 @@ private:
     alignas(16) uint8_t drv_[0x730];
     alignas(16) uint8_t proc_[0x2f0];
     alignas(16) uint8_t mover_[0x780] = {};
+    msm2::mover::MoverStandard heroMover_{};
     HostSurfaces surfaces_;
     HostMover hostMover_;
     msm2::mover::History history_;
@@ -2975,7 +2977,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
                                     dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
                                     dir + "wallrun.tswr5", dir + "wallcrawl.twc", dir + "swing_kick.tssk",
                                     dir + "overledge.tsol", dir + "camerashake.tcs", dir + "freerun.tsfr",
-                                    dir + "ledgegrab.tslg", anim);
+                                    dir + "ledgegrab.tslg", dir + "hero_mover.tmv", anim);
 }
 
 }  // namespace msm2host
