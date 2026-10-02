@@ -53,3 +53,20 @@ fall_swing: legion_drop/high/short, roof_jump swing; gta_drop and trav_drop land
 (frame 16455), host stays in Fall with vz -100 and never exits. terminal then starts with the host still active:
 its 300 m tp is overridden by coords mode, wait_below returns at once, RT gives fall -> airdive -> fall and the
 assert fails. Root cause is the missing swept landing (swing-host's area).
+
+## 10-02 01:38-02:20 demo20, demo_host, clips.tsc
+
+- demo20-20261002-013850 (main 012291b0, HostMover from bc84ea75): demo_video 4/4; fall_swing all 6 swing,
+  heli_bail lands (gta), terminal fall swing wall_run jump fall gta. perch-issue: MSM2's mover probes from
+  min(target + 1 m, box centre), never from the old position; Peter lands at 1.3-2.4 m per frame.
+- demo_host's air step was timed for a ped that moved less than commanded. With the real velocity: host20 wall-ran
+  into a 41 m roof (GTA cam faced 140 after the tp; stick is camera-relative), host21 (cam behind) ended in glide
+  for 20 s (Y in the air is now the wingsuit glide), host22 landed before the swing jump (30 m of altitude leaves
+  no room for release + reswing). a34277e7: the air step uses demo_video's air_zip inputs (gamecam 0 0, RT 3 s, A
+  with RT, two A taps); release is checked on the ground step. host23 passes it: fall swing swing_jump zip
+  swing_jump fall gta.
+- host23's Swing_Time clip phase check failed on 245/248 frames: the graph blends up to 3 clips and times them
+  itself (371a60fe). Removed (a24f4a43); clip presence checks stay.
+- data/engine/cache/clips.tsc re-imported 01:55 (data/engine/bin/tsimport --clips, move_m@generic,
+  move_p_m_two, move_p_m_two_idles@generic and the 10 data/anim/ycd/trevorswing@*.ycd): 88.4 MB. The 19:39 one
+  lacked 371a60fe's classes; tse_game aborted on trevorswing@class/webzip_jump_autolaunch.
