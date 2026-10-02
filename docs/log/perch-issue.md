@@ -587,3 +587,11 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - TM +0x720..+0x75f is the camera matrix: HTM vf12 0x1102720 copies 64 bytes from vf16 of [tm+0x658]+0x108 (store at
   0x11027c2). +0x740 is its forward with pitch (MSM2 rt140: xz 0.985, y -0.175), not a horizontal forward. Ported
   tmInput now writes cam_ there; host tm740.y -0.052 (the start pitch the run takes from GTA's hand-over row).
+- HTM vf12 0x1102720 (start of MSM2's frame) writes +0x6e0 actor matrix, +0x720 camera matrix, +0x7a8 / +0x7b4
+  = MoverStandard vf16 velocity (r8 0 / 1), +0x7e4 dt and the macro flags +0x7d0 (0x110304e, its only writer). In
+  frame 4310 of dev/peter_fall_rt140 the order is ti_update, the jump's CheckTransitions/Motion, trk_update, the
+  jump's Update. Ported now runs moverFrame and trackerFrame before tmInput, which writes the mover velocities.
+  answer_diff (tracker answers at frame-1): tm7a8 same to 109 (was off from 93), tm802b5 same on all frames (2 off);
+  tmNoSpeedMomentum now off at 141-142: the host's macro (from move_) sets the swing bit 0x1000 a frame after MSM2.
+  First host frame of a seeded run: TM fields 0 (no tmInput before it). rt140 tse_game path: same to 145, 0.69 m
+  apart at 419, path error mean 3.59 -> 3.69 m.
