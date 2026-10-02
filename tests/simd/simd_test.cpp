@@ -1,7 +1,8 @@
 // engine/include/tse/simd.h: the portable path against the x86 instructions, bit for bit. Every op runs on random
 // and special inputs (NaN payloads, signalling NaNs, denormals, +-0, inf, results near the smallest normal,
 // out-of-range integers) in the four MXCSR modes default 0x1f80, FTZ 0x9f80, DAZ 0x1fc0 and the game's FTZ|DAZ
-// 0x9fc0; the unary float ops also run on every one of the 2^32 inputs.
+// 0x9fc0; the unary float ops also run on every one of the 2^32 inputs. On x86 the arithmetic also runs with 16
+// vectors live (live16), where the compiler and assembler would swap commutative operands if they could.
 // Each op's outputs are hashed. On x86, --write FILE stores the native hashes (tests/simd/native_hashes.txt); built
 // without the native path (another architecture, or -DTSE_SIMD_PORTABLE), the test checks the portable hashes against
 // that file with --check FILE. The inputs come from a fixed-seed generator, the same on every platform.
@@ -478,6 +479,89 @@ void ops(const std::vector<In>& ins, const std::vector<In>& few) {
                      [](double a) { return P::cvtsd_ss(a); });
 }
 
+// ---- operands in xmm8-15 and in memory ----
+// In real code the compiler and the assembler may swap a commutative op's operands (clang's assembler does it to
+// reach the 2-byte VEX prefix when src2 is xmm8-15), which changes which NaN comes out. Each kernel keeps 16
+// vectors live and combines them pairwise both ways round, so operands land in the high registers and in memory.
+template <class V, class F>
+[[gnu::noinline]] void live16(const In* in, size_t groups, Reg* outs, F f) {
+  for (size_t g = 0; g < groups; ++g, in += 4, outs += 32) {
+    V v[16];
+    for (int k = 0; k < 16; ++k) v[k] = arg<V>(in[k / 4].r[k % 4]);
+    V r[32];
+    for (int k = 0; k < 16; ++k) {
+      r[k] = f(v[k], v[(k + 7) % 16]);
+      r[16 + k] = f(v[(k + 7) % 16], v[k]);
+    }
+    for (int k = 0; k < 32; ++k) outs[k] = out(r[k]);
+  }
+}
+
+template <class V, class FN, class FP>
+void high(const char* name, const std::vector<In>& ins, FN fn, FP fp) {
+  const size_t groups = ins.size() / 4;
+  std::vector<Reg> on(groups * 32), op(groups * 32);
+  long fails = 0;
+  for (uint32_t mode : kModes) {
+    N::setcsr(mode);
+    live16<V>(ins.data(), groups, on.data(), fn);
+    N::setcsr(0x1f80);
+    P::mxcsr = mode;
+    live16<ToP<V>>(ins.data(), groups, op.data(), fp);
+    P::mxcsr = 0x1f80;
+    for (size_t i = 0; i < on.size(); ++i) {
+      ++g_checks;
+      if (on[i] == op[i]) continue;
+      if (fails++ < 3)
+        std::printf("  %s (live16) mxcsr %04x: native %s portable %s\n", name, mode, hex(on[i], 16).c_str(),
+                    hex(op[i], 16).c_str());
+    }
+  }
+  if (fails) std::printf("%s (live16): %ld mismatches\n", name, fails);
+  g_fail += fails;
+}
+
+void high_registers(const std::vector<In>& ins) {
+#define HIGH(V, name) \
+  high<V>(#name, ins, [](auto a, auto b) { return N::name(a, b); }, [](auto a, auto b) { return P::name(a, b); })
+  HIGH(N::f32x4, add_ps);
+  HIGH(N::f32x4, sub_ps);
+  HIGH(N::f32x4, mul_ps);
+  HIGH(N::f32x4, div_ps);
+  HIGH(N::f32x4, min_ps);
+  HIGH(N::f32x4, max_ps);
+  HIGH(N::f32x4, add_ss);
+  HIGH(N::f32x4, sub_ss);
+  HIGH(N::f32x4, mul_ss);
+  HIGH(N::f32x4, div_ss);
+  HIGH(N::f32x4, min_ss);
+  HIGH(N::f32x4, max_ss);
+  HIGH(N::f32x4, hadd_ps);
+  HIGH(N::f32x4, and_ps);
+  HIGH(N::f32x4, or_ps);
+  HIGH(N::f32x4, xor_ps);
+  HIGH(N::f32x4, andnot_ps);
+  HIGH(N::f64x2, add_pd);
+  HIGH(N::f64x2, sub_pd);
+  HIGH(N::f64x2, mul_pd);
+  HIGH(N::f64x2, add_sd);
+  HIGH(N::f64x2, sub_sd);
+  HIGH(N::f64x2, mul_sd);
+  HIGH(N::f64x2, div_sd);
+#undef HIGH
+#define HIGHS(T, name) \
+  high<T>(#name "(" #T ")", ins, [](T a, T b) { return N::name(a, b); }, [](T a, T b) { return P::name(a, b); })
+  HIGHS(float, add_ss);
+  HIGHS(float, sub_ss);
+  HIGHS(float, mul_ss);
+  HIGHS(float, div_ss);
+  HIGHS(double, add_sd);
+  HIGHS(double, sub_sd);
+  HIGHS(double, mul_sd);
+  HIGHS(double, div_sd);
+#undef HIGHS
+}
+
 // ---- every float input for the unary ops ----
 // The compiler may move SSE operations across an inlined setcsr, so each side runs in its own non-inlined call.
 template <class T, class F>
@@ -553,6 +637,7 @@ int main(int argc, char** argv) {
   for (In& in : ins) in = gen.make();
   for (In& in : few) in = gen.make();
   ops(ins, few);
+  if (TSE_SIMD_NATIVE) high_registers(ins);
 
 #define ALL(name)                                                                     \
   exhaustive(#name, [](N::f32x4 a) { return N::name(a); }, [](P::f32x4 a) { return P::name(a); })
