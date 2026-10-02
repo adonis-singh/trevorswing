@@ -170,6 +170,7 @@ struct Exits final : msm2host::SprintMountHost {
     taken = "SprintMount";
     return true;
   }
+  bool webZip(uint32_t) override { return false; }
 };
 
 Mat4 Facing(Vec3 p, Vec3 f) {

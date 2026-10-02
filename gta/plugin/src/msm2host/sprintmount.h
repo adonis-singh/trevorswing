@@ -90,6 +90,8 @@ public:
     // TM +0x348 (0, a, b, 1, ledge entity, 0), the chained mount: HostMount::freeRunLaunch(false, a, b, true,
     // false); its request enters this state again after the exit.
     virtual bool freeRunLaunch(bool a, bool b) = 0;
+    // TM +0x3e0 TransitionWebZip 0x111b670(flags, 0, 0).
+    virtual bool webZip(uint32_t flags) = 0;
 };
 
 class HostSprintMount {

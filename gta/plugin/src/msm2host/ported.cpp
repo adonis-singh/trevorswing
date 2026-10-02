@@ -1976,6 +1976,9 @@ private:
             case MountNext::Mount:
                 sprintMountEnter();
                 return;
+            case MountNext::PointLaunch:
+                launchEnter();
+                return;
             case MountNext::None: break;
         }
         throw std::runtime_error("sprint mount left for a state the host does not run");
@@ -2045,6 +2048,11 @@ private:
         bool freeRunLaunch(bool a, bool b) override {
             if (!o->mount_.freeRunLaunch(false, a, b, true, false)) return false;
             o->mountNext_ = MountNext::Mount;
+            return true;
+        }
+        bool webZip(uint32_t flags) override {
+            if (!o->webZipLaunch(flags)) return false;
+            o->mountNext_ = MountNext::PointLaunch;
             return true;
         }
     };
@@ -3035,7 +3043,7 @@ private:
     SprintMountHostImpl sprintMountHost_;
     SprintMountCameraImpl sprintMountCam_;
     st::SprintMountRequest sprintMountReq_{};  // the mount's last SprintMount request
-    enum class MountNext { None, Ground, Fall, Jump, Mount };  // the exit SprintMount's CheckTransitions took
+    enum class MountNext { None, Ground, Fall, Jump, Mount, PointLaunch };  // the exit SprintMount's CheckTransitions took
     MountNext mountNext_ = MountNext::None;
     Vec3 mountFallVel_{};
 };

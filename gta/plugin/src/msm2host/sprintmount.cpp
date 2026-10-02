@@ -337,8 +337,7 @@ struct HostSprintMount::Impl {
         bool Tm2a8(uint8_t a, uint32_t b, const Vec3& dir, const st::SwingJumpData* jd) override {
             return m.h->jump(a, b, dir, jd);
         }
-        // STAND-IN: TransitionWebZip (+0x3e0) from this state is not hosted.
-        bool Tm3e0(uint32_t) override { return false; }
+        bool Tm3e0(uint32_t flags) override { return m.h->webZip(flags); }
         // STAND-IN: HeroStateBeamIdle (+0x6d8) is not hosted with this state.
         bool Tm6d8(float, uint32_t) override { return false; }
         // STAND-IN: HeroStateStrafeStand (+0x6f0) and HeroStateStrafe (+0x6e8) are not hosted.
