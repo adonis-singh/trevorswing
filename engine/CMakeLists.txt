@@ -66,12 +66,6 @@ add_executable(tse_compose_oracle tests/compose_oracle.cpp ${CMAKE_CURRENT_SOURC
 target_link_libraries(tse_compose_oracle tse_core)
 add_test(NAME compose_oracle COMMAND tse_compose_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe
          ${CMAKE_SOURCE_DIR}/data/engine/cache/clips.tsc)
-# The expression command 0x22d4f60 replayed on recorded calls (memory mapped to the recorded dumps).
-add_executable(tse_compose_expr_replay tests/compose_expr_replay.cpp tests/lift_replay.cpp)
-target_compile_definitions(tse_compose_expr_replay PRIVATE TSE_LIFT_REPLAY
-                           TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
-target_link_libraries(tse_compose_expr_replay tsrec tse_winemath)
-target_include_directories(tse_compose_expr_replay PRIVATE include)
 
 add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/physics.cpp src/vehicle/model.cpp)
 target_link_libraries(tse_vehicle PUBLIC tse_core tse_winemath tse_traffic tse_simulator msm2port)

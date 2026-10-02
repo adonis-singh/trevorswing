@@ -18,3 +18,11 @@ hook ab_job 22ddad0
   when [rcx+8] in ab_trees
   pre regs
   pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
+# Commands of the compose job's block, run by GTA's workers (the record +0 onwards as engine/include/tse/compose.h).
+# Expressions 0x22d4f60(rcx = record) and solvers 0x22d5a10(rcx = record), any ped's.
+hook ab_expr 22d4f60
+  pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
+hook ab_solver 22d5a10
+  pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8

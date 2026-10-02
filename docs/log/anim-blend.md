@@ -338,3 +338,18 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
 - Sample emitter 0x22dc690(ctx, animation, time, delta, start, end, +0x88, track map, chained): the sequence by
   frame, record +0x10 the track map (node's object +0x30), mover offsets from S+0xec/+0xee; a loop crossing
   with the animation's mover flag (u16 +0x10 bit 4) adds an S+0xa8 callback record ([rec] = 0, times).
+
+## Compose job on held GTA calls (10-02 06:30)
+
+- The hook replay of the job (ab_compose_cmds, deleted) compared only 28 of 503 runner calls and no emitter call:
+  the node graph was never fully in the dumps, and the post dump of the block was taken after GTA's workers had run
+  the commands, freed the block and (twice) handed it to another job (7 and 29 commands where the call wrote 21 and
+  36). Its 26 complete runner calls were equal.
+- `tse_compose_held` holds the call (held_step.h) and runs the original with the submit 0x142c40 as `ret` and the
+  translation on the same pages. Job captures (compose_job_idle/walk/run): 798 / 1,024 / 1,013 words, 0 differences;
+  original vs game 0 once the workers' writes are left out (`held::Call::handedOff`): the pending counts +0x68 of the
+  block's commands and of the job's finish record [job+0x50], and the block's bitmap word. Expressions
+  (compose_expr_idle, 8 words) and solvers (compose_solver_idle, 816 words) 0 differences.
+- Mutant: the emitter's record flags 0x1000106 / 0x3000107 changed: 4 words differ on compose_job_walk.
+- ab_spring (0x22d7b90 for the player) never ran in the 06:22 session: the runner appends it only with S+0xf3 and
+  S+0xe4; the oracle covers it.

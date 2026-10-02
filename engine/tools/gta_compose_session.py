@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """anim-blend's GTA capture of the player's motion-tree compose job for tse_compose_held: under the lock of
 GTA_INSTANCE, boots GTA with the TrevorSwingRE hook, loads the frame and compose specs, puts Trevor (invincible) at
-Legion Square, runs gta-re/pads/loco_basic.pad and captures one held ab_job call standing, walking and running:
-data/recordings/gta/compose_{idle,walk,run} (the recording with the held call, pre.bin, post.bin at the call's
-return). Then it stops the game.
+Legion Square, runs gta-re/pads/loco_basic.pad and captures held calls of the compose job standing, walking and
+running and of the expression and solver commands standing: data/recordings/gta/compose_<what>_<when> (CAPTURES; the
+recording with the held call, pre.bin, post.bin at the call's return). Then it stops the game.
 
   python3 engine/tools/gta_compose_session.py <tse_compose_held>
 
@@ -24,8 +24,10 @@ import gta_held_step  # noqa: E402
 import gtactl  # noqa: E402
 
 OWNER = "anim-blend"
-# frames to wait before each capture, from the pad's start: idle 0-90, half stick 90-210, walk 210-360, run 360-510
-CAPTURES = (("compose_idle", 60), ("compose_walk", 220), ("compose_run", 140))
+# (directory, hook, frames to wait before) from the pad's start: idle 0-90, half stick 90-210, walk 210-360, run
+# 360-510
+CAPTURES = (("compose_job_idle", "ab_job", 60), ("compose_expr_idle", "ab_expr", 5), ("compose_solver_idle", "ab_solver", 5),
+            ("compose_job_walk", "ab_job", 200), ("compose_job_run", "ab_job", 150))
 
 
 def main(replay):
@@ -39,9 +41,9 @@ def main(replay):
         gtactl.send("god 1")
         ctl.send("wait_frames", "60")
         print("script", ctl.send("script", str(REPO / "gta-re/pads/loco_basic.pad")), flush=True)
-        for name, frames in CAPTURES:
+        for name, hook, frames in CAPTURES:
             ctl.send("wait_frames", str(frames))
-            gta_held_step.capture(REPO / "data/recordings/gta" / name, "ab_job", replay)
+            gta_held_step.capture(REPO / "data/recordings/gta" / name, hook, replay)
         print("wait_script", ctl.send("wait_script", timeout=120), flush=True)
     finally:
         session.stop()
