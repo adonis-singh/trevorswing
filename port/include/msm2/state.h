@@ -59,6 +59,13 @@ Vec3 MoverVelocity(const MoverStandard& m, bool excludePlatform);
 // 0x1137960(mover +0x2bc, &v, 0, 1): MoverVelocity without the platform, less its component along the ground normal.
 Vec3 MoverPlanarVelocity(const MoverStandard& m);
 
+// TransitionData_InitBase 0x3674cd0 into the first 0x23 bytes (+0x1d..+0x20 left as they are).
+inline void TransitionDataInitBase(uint8_t* b) {
+  for (int i = 0; i < 0x1d; i++) b[i] = 0;
+  b[4] = 0x23;
+  b[0x21] = b[0x22] = 0;
+}
+
 // ---- config ------------------------------------------------------------------------------------------
 
 // SwingReleaseParamSet (reflection, 0x30).

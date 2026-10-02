@@ -671,3 +671,14 @@ frames, no zip), `port-zip-5` (483 MB, 2983 frames, 2 zips, 3 slingshot launches
 - land_states.spec: AnimMotion check callers on TM 70 / b0 / 68 / 2a8 / 6f0 and the mover velocity, hooks ld_apos
   0x29ba760 and ld_indoors 0x11389b0, so a RollLand replay can run when a set has RollLand landings.
 
+
+## 2026-10-03 00:50 HeroStateIdle processor and driver (row 10)
+
+- Processor 0xb2503d0 (port/state/idle.cpp) and driver 0xb2507c0 (port/state/idle_driver.cpp), msm2/state_idle.h.
+  IdleData is the shared base of JumpLandIdleData (TransitionDataInitBase in msm2/state.h).
+- state_idle_oracle 100k cases 13.3M checks, state_idle_driver_oracle 100k cases 7.7M checks, 0 mismatches.
+  Found by them: vf23 is a tail call to SetGraphFloat (Ghidra had inlined 0x28cebc0's body), OnEnter calls vf32,
+  played = played || ok (a byte), and three NaN compares (setbe in 0x1361d70, setae in vf31, cmovb in phase A).
+  vf19's facing normalize multiplies v*k: NormVK_MaxZYX, math_oracle idiom 16.7M/0.
+- Mutants 16/17 at 20k cases; the Norm order one needs an inf and a NaN component (found at case 76,890).
+- sbs_spot zip and land rejects (a9544f01, queued 00:20).

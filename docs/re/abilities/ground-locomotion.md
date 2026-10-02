@@ -185,6 +185,21 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   while 0: +0x170(0.2), +0x688 once the graph is past the stop end `+0x20c` (vf37 0x13054f0), WebYank, WebZip (2 at
   walk else 0x102), WebLineFire, the Run jump vf45, Roll(0.2); +0x98; while 0: +0x720, BeamMove, the ground wall
   engage +0x640; YankCollectible.
+- HeroStateIdle processor 0xb2503d0 (vtable 0x5442e18, IdleProc) vf10..vf31, turn, clip pick, tick and the clip
+  event: `port/state/idle.cpp`, state_idle_oracle 100,000 cases (13.3M checks), 0 mismatches. vf23 is
+  SetGraphFloat(0xb26c1350, vf24(dir)) (Ghidra inlines 0x28cebc0); OnEnter calls vf32 (+0x100, empty). Its data
+  (IdleData, 0x3e bytes) is the base of JumpLandIdle's.
+- HeroStateIdleLocal driver 0xb2507c0 (vtable 0x5443050, IdleDriver): init vf10, OnEnter vf11, vf12, OnExit vf13,
+  Motion vf19 (graph root x actor scale along the facing, capped at speed x dt, crouch 0.1), transitions vf20, run
+  exit vf21 (TM +0x70 run 2 - hold once the clip allows, +0x88 run facing, 0x113b4e0, then vf22), stance vf22 (TM
+  +0x68 idle to the stance clip), vf23 strafe stand (+0x6f0), phase A 0x1364850 and phase B 0x13649f0 (look message
+  eased in over +0x16c, Update every 0.1 s): `port/state/idle_driver.cpp`, state_idle_driver_oracle 100,000 cases
+  (7.7M checks), 0 mismatches; 16/17 mutants at 20,000 cases (the Norm operand order needs an inf and a NaN
+  component: math_oracle idiom_NormVK_MaxZYX). vf19's facing is NormVK_MaxZYX (v*k). vf20's TM
+  slots in order, with their arguments: 0x113b030; +0xb0(&{0,0,0}, 0, 0); +0x3b0(0, -1, 1.0); +0x490(1, 0, 0, 1, 0,
+  0); +0x728; 0x113b8b0(0); +0x78; +0x1c0; +0xf8(0); +0x1f8; +0x688(0, 0, 0); +0x98; +0x270; +0x3e0(2, 0, 0); +0x6b0;
+  +0x740; +0x170(0.2); +0x260(0, 1); +0x4b0; +0x2a8(3, 0x22, 0, 0, 0.2); +0xc8(0.2, 0, 0); +0x720; +0x2a0(0x1622dd14);
+  +0x298(0x1622dd14, 0); +0x250; +0x6b8(0); +0x640; then vf23.
 
 ## Next
 

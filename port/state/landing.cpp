@@ -15,13 +15,6 @@ constexpr float kNoTransform = -1048576.0f;
 // 0xa019980 at run time.
 constexpr Mat4 kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 
-// TransitionData_InitBase 0x3674cd0 into the first 0x23 bytes (+0x1d..+0x20 left as they are).
-void InitBase(uint8_t* b) {
-  std::memset(b, 0, 0x1d);
-  b[4] = 0x23;
-  std::memset(b + 0x21, 0, 2);
-}
-
 // HeroStateFall processor vf27 0x12d17e0, vf49 0x12d17f0, vf50 0x12d1800, vf51 0x12d1830.
 bool ProcVf27(const FallProc& p) { return p.b4d0; }
 bool ProcVf49(const FallProc& p) { return p.b4d3; }
@@ -64,7 +57,7 @@ bool PastRunLandFall(float fall, LandingEnv& env) { return env.HasCache1c0() && 
 
 AnimMotionData MakeAnimMotionData(uint32_t typeId) {
   AnimMotionData d{};
-  InitBase(reinterpret_cast<uint8_t*>(&d));
+  TransitionDataInitBase(reinterpret_cast<uint8_t*>(&d));
   d.typeId = typeId;
   d.size = 0x84;
   d.f68.z = 1.0f;
@@ -74,7 +67,7 @@ AnimMotionData MakeAnimMotionData(uint32_t typeId) {
 JumpLandData MakeJumpLandData(uint32_t typeId) {
   JumpLandData d{};
   uint8_t* b = reinterpret_cast<uint8_t*>(&d);
-  InitBase(b);
+  TransitionDataInitBase(b);
   const uint32_t lo = 0xccf0abb4, hi = 0x6c5e4010, none = 0xffffffff;
   std::memcpy(b + 0x23, &lo, 4);
   std::memcpy(b + 0x27, &lo, 4);
@@ -88,13 +81,8 @@ JumpLandData MakeJumpLandData(uint32_t typeId) {
 
 JumpLandIdleData MakeJumpLandIdleData(uint32_t typeId) {
   JumpLandIdleData d{};
-  uint8_t* b = reinterpret_cast<uint8_t*>(&d);
-  InitBase(b);
-  const float one = 1.0f;
-  b[0x33] = 0xff;
-  std::memcpy(b + 0x36, &one, 4);
-  d.typeId = typeId;
-  d.size = 0x54;
+  d.idle = MakeIdleData(typeId);
+  d.idle.size = 0x54;
   return d;
 }
 
@@ -160,7 +148,7 @@ bool FallLanding(JumpLocal& d, FallLocalTail& t, const FallProc& p, const LandGl
   q.f51 = t.hardLand;
   const uint32_t hash = t.hardLand ? 0x31097f85u : swingMode ? 0x8eefe4cfu : mode == 2 ? 0x41553f1fu : 0u;
   q.anim = t.landAnim ? t.landAnim : hash;
-  JumpLandIdleF33(q) = uint8_t(env.TmF800() + 1);
+  q.idle.stance = int8_t(env.TmF800() + 1);
   if (t.faceVelocity) {
     const sf lim = F(0x3c23d70a);  // 0.01
     const bool still = !(fabs_bits(sf(d.v144.x)) > lim) && !(fabs_bits(sf(d.v144.y)) > lim) &&
@@ -232,7 +220,7 @@ bool JumpLanding(const JumpLocal& d, const LandGlobals& g, LandingEnv& env) {
   q.type = uint8_t(d.type);
   q.f4d = vf27;
   q.f4e = timed || pastFall;
-  JumpLandIdleF33(q) = uint8_t(env.TmF800() + 1);
+  q.idle.stance = int8_t(env.TmF800() + 1);
   if (const uint32_t clip = env.ParkourClip(0x154)) q.anim = clip;
   return env.RequestJumpLandIdle(q);
 }

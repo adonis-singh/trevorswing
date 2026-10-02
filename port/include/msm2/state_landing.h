@@ -8,6 +8,7 @@
 
 #include "msm2/state_air.h"
 #include "msm2/state_fall_proc.h"
+#include "msm2/state_idle.h"
 
 namespace msm2::state {
 
@@ -89,9 +90,7 @@ inline uint8_t& JumpLandF45(JumpLandData& d) { return d.run05[0x45 - 5]; }
 
 // HeroStateJumpLandIdle data (0x54): 0x1365e90 on the HeroStateIdle data 0x1361be0 on TransitionData_InitBase.
 struct JumpLandIdleData {
-  uint32_t typeId;       // +0x00
-  uint8_t size;          // +0x04 0x54
-  uint8_t idle05[0x3b];  // +0x05 the Idle data; +0x1d..+0x20 and +0x3e..+0x3f not written
+  IdleData idle;         // +0x00 size 0x54; +0x33 the landings set to TM +0x800 bit 0 plus 1
   float vy;              // +0x40 driver +0x25c
   float fallDist;        // +0x44
   uint32_t anim;         // +0x48
@@ -103,8 +102,6 @@ struct JumpLandIdleData {
 static_assert(sizeof(JumpLandIdleData) == 0x54 && offsetof(JumpLandIdleData, vy) == 0x40 &&
               offsetof(JumpLandIdleData, type) == 0x4c && offsetof(JumpLandIdleData, f51) == 0x51);
 JumpLandIdleData MakeJumpLandIdleData(uint32_t typeId);
-// The Idle data's +0x33 byte, which the landings set to TM +0x800 bit 0 plus 1.
-inline uint8_t& JumpLandIdleF33(JumpLandIdleData& d) { return d.idle05[0x33 - 5]; }
 
 struct LandingEnv {
   // [actor] (the drivers use the identity 0xa019980 and the height -1048576 without one).

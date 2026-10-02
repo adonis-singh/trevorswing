@@ -42,6 +42,12 @@ speed enum) are byte-equal to Peter's dev/perch-crawl6, and the actor crawl conf
 engage block (WallRunConfig +0x1a8) is inside the wall run config swing-port compared, and the grasp config is
 HeroTraversalConfig, which both heroes take from heroconfigshared (HeroTraversalConfigSunsetOverdrive; only Mary Jane's
 UniqueHeroConfig names its own). So wallcrawl.twc5 serves both heroes.
+The zip snapshots too (zip-port, 10-03 00:55): zip_tuning.py's items on 7 Peter sessions (peter_zip_wings,
+peter_swing_jump_chain, peter_fall_rt140, high_swings, corners_turns, web_wings, swing_launch) and 4 Miles sessions
+(web_zip, zip_wall, zip_fan, zip_back): the air zip config (0x430 post, 0xf0 bytes), the re-zip fall data (0x60),
+the zip sling data (0x78), the zip context's +0x22c..+0x234 and the web zip transition data type are equal except heap
+pointers. The ground zip config (0x390) and the slingshot zip config occur only in Miles sessions (zip_back, zip_wall),
+so they are not compared, but come from the same shared config files.
 Perks may still differ; the host takes those from its perk set.
 
 The test set is mostly Miles (the sessions without a `peter_` prefix in tests/testset.txt).

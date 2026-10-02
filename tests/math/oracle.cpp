@@ -1116,6 +1116,20 @@ std::vector<Test> tests() {
       if (!same(a, b)) rep("v=" + hx(v) + " orig " + hx(a) + " port " + hx(b));
     });
   }});
+  t.push_back({"idiom_NormVK_MaxZYX", [] {
+    site::Patch p(RVA(0x1363869));
+    sweep("idiom_NormVK_MaxZYX", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v();
+      site::Ctx c = site::fresh(), o;
+      std::memcpy(site::scratch(0x680), &v, 12);  // rcx: the mover's +0x680
+      fill(c, 7, ABS_MASK);
+      c.xmm[10][0] = 1.0f;
+      site::run(RVA(0x13637cf), c, o);
+      Vec3 a, b = NormVK_MaxZYX(v);
+      std::memcpy(&a, site::scratch(0x30), 12);
+      if (!same(a, b)) rep("v=" + hx(v) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
   t.push_back({"idiom_Len_MaxZYX", [] {
     site::Patch p(RVA(0x13a083a));
     sweep("idiom_Len_MaxZYX", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {

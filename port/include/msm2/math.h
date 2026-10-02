@@ -170,6 +170,8 @@ sf Len_MaxYZX(const Vec3& v);
 sf LenDiv_MaxYZX(const Vec3& v);
 // 0x1334edb (Swing physics): k = 1/sqrt(((s*y)^2 + (s*x)^2) + (s*z)^2); (k*(s*x), k*(s*y), k*(s*z)).
 Vec3 Norm_MaxYZX(const Vec3& v);
+// 0x13637cf (HeroStateIdleLocal vf19): Norm with the v*k operand order: ((x*s)*k, (y*s)*k, (z*s)*k).
+Vec3 NormVK_MaxZYX(const Vec3& v);
 // 0x13a6adb (point launch): sqrt((s*z)^2 + (s*x)^2)*m.
 sf LenXZ_MaxZX(sf x, sf z);
 // 0x13a6591 (point launch): sqrt((s*z)^2 + (s*x)^2)*m with m = vmaxss(vmaxss(|z|,0),|x|).
