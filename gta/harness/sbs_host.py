@@ -5,6 +5,8 @@ the left side is the standalone engine (tse_game) on the same pad (GOAL.md Phase
 
   session.py --owner O --name sbs sbs_host.py run sbs/<cfg>.json [:: sbs_host.py run sbs/<cfg2>.json ...]
                                                                            GTA side, needs the gta5 lock
+  session.py --owner O --name probe sbs_host.py probe sbs/<cfg>.json <sbs_spot.py output>
+                                     GTA collision on each spot's hero path up to the RT (run refuses a cut path)
   sbs_host.py engine <tse_game> <gta session dir> <cfg> [--to S]           engine side -> <session>/engine_<cfg>/
   sbs_host.py render <gta session dir> <cfg> [--left msm2|engine] [--from S] [--to S] [--out FILE]
                                                 composite -> <session>/sbs_<cfg>.mp4 (engine: sbs_<cfg>_engine.mp4)
@@ -16,7 +18,9 @@ HeroStateJump at the MSM2 hero's takeoff row with his recorded request, plugin `
 ruling 10-01 21:37, for the perch jump the host does not have).
 
 run: Trevor stands on the spot facing its heading (GTA turns a moving ped towards the stick direction gradually, so
-he must already face it). The script's opening rows up to the first left-stick or button row (MSM2's camera turn) are
+he must already face it). The MSM2 hero path up to the first RT row must be clear of GTA's collision there (rays at
+0.5 and 1.5 m above the feet; the 1 m heightmap sbs_spot.py uses misses thin props: a hoarding at the roof edge cut
+the rt140 jump in sbs-20261002-025204). The script's opening rows up to the first left-stick or button row (MSM2's camera turn) are
 played once with the camera behind him to measure GTA's camera yaw change; the camera then starts at the relative
 heading after which that turn leaves the camera as far from the spot heading as MSM2's camera is from the hero
 path at that row (msm2_cam_off; a standing jump's direction is the snapped stick, not the stick). Until the traversal
@@ -94,6 +98,75 @@ def msm2_dts(cfg: dict) -> list[float]:
 
 # ---------------------------------------------------------------- run (inside session.py)
 
+RAY_FLAGS = 19  # map, vehicles, objects: what the host's own queries test (msm2host/world.cpp kRayFlags)
+BODY_HEIGHTS = (0.5, 1.5)  # metres above the feet the path rays run at
+
+
+def gta_path(cfg: dict, s_to: int) -> list[tuple[int, np.ndarray]]:
+    """(script frame, GTA offset of the MSM2 hero's feet from frame 0) every 3rd frame up to s_to, turned onto the
+    spot heading as sbs_spot.py turns it."""
+    export, s0 = msm2_export(ROOT / cfg["msm2"])
+    rows = {int(r["frame"]) - s0: r for r in csv.DictReader(open(export))}
+    g = {s: np.array([float(rows[s]["px"]) - float(rows[0]["px"]), -(float(rows[s]["pz"]) - float(rows[0]["pz"])),
+                      float(rows[s]["py"]) - float(rows[0]["py"])]) for s in range(0, s_to + 1)}
+    u = next(v[:2] / np.linalg.norm(v[:2]) for v in g.values() if np.linalg.norm(v[:2]) > 2)
+    h = math.radians(cfg["spot"]["heading"])
+    f, r = np.array([-math.sin(h), math.cos(h)]), np.array([math.cos(h), math.sin(h)])
+    turn = lambda v: np.array([*((v[:2] @ u) * f + (v[:2] @ np.array([u[1], -u[0]])) * r), v[2]])
+    return [(s, turn(g[s])) for s in range(0, s_to + 1, 3)]
+
+
+def wait_frames(send, parse, n: int) -> None:
+    start = int(parse(send("ping"))["frame"])
+    while int(parse(send("ping"))["frame"]) < start + n:
+        time.sleep(0.01)
+
+
+def spot_ground(send, parse, sp: dict, d: float) -> dict:
+    """Trevor on the spot moved d m along its heading, on GTA's collision there (a downward ray, so parapets count)."""
+    h = math.radians(sp["heading"])
+    x, y = sp["x"] - math.sin(h) * d, sp["y"] + math.cos(h) * d
+    send(f"tp {x} {y} {sp['z'] + 1} {sp['heading']}", 60)
+    wait_frames(send, parse, 90)
+    r = parse(send(f"ray {x} {y} {sp['z'] + 8} {x} {y} {sp['z'] - 40}"))
+    send("clear_lines")
+    if r["hit"] != "1":
+        raise RuntimeError(f"no ground {d:.2f} m ahead of the spot {sp}")
+    return {"x": x, "y": y, "z": float(r["pos"].split(",")[2]), "heading": sp["heading"]}
+
+
+def probe(cfg_path: Path, spots: Path) -> None:
+    """For each "spot" JSON line of `spots` (sbs_spot.py output): the first GTA collision on the hero path up to the
+    first RT row, or none."""
+    import gtactl
+    send, parse = gtactl.send, gtactl.parse
+    cfg = json.loads(cfg_path.read_text())
+    rt = next(i for i, r in enumerate(pad_rows(ROOT / cfg["pad"])) if float(r[2]))
+    send("god 1")
+    for line in open(spots):
+        if line.startswith("{"):
+            sp = json.loads(line)["spot"]
+            path = gta_path({**cfg, "spot": sp}, rt)
+            print(json.dumps({"spot": sp, "block": path_block(send, parse, spot_ground(send, parse, sp, 0), path)}),
+                  flush=True)
+
+
+def path_block(send, parse, start: dict, path: list[tuple[int, np.ndarray]]) -> tuple[int, str] | None:
+    """First (script frame, hit position) where GTA's collision cuts the hero path from `start` (feet), else None."""
+    p0 = np.array([start["x"], start["y"], start["z"]])
+    for (_, a), (s, b) in zip(path, path[1:]):
+        if np.linalg.norm(b - a) < 0.05:
+            continue
+        for dz in BODY_HEIGHTS:
+            pa, pb = p0 + a + (0, 0, dz), p0 + b + (0, 0, dz)
+            r = parse(send(f"ray {' '.join(f'{v:.3f}' for v in (*pa, *pb))} {RAY_FLAGS}"))
+            if r["hit"] == "1":
+                send("clear_lines")
+                return s, r["pos"]
+    send("clear_lines")
+    return None
+
+
 def run(cfg_path: Path) -> None:
     import gtactl
     send, parse = gtactl.send, gtactl.parse
@@ -110,27 +183,13 @@ def run(cfg_path: Path) -> None:
     play_pad = sdir / f"play_{name}.pad"
     write_pad(rows[:cfg["window"][1]], dts, play_pad)
 
-    def frames(n: int) -> None:
-        start = int(parse(send("ping"))["frame"])
-        while int(parse(send("ping"))["frame"]) < start + n:
-            time.sleep(0.01)
+    frames = lambda n: wait_frames(send, parse, n)
 
     def cam_yaw() -> float:
         return float(send("native GET_GAMEPLAY_CAM_ROT v3 i:2").split(",")[2])
 
-    sp = cfg["spot"]
-    fx, fy = -math.sin(math.radians(sp["heading"])), math.cos(math.radians(sp["heading"]))
-
     def ahead(d: float) -> dict:
-        """The spot moved d m along its heading, on GTA's collision there (a downward ray, so parapets count)."""
-        x, y = sp["x"] + fx * d, sp["y"] + fy * d
-        send(f"tp {x} {y} {sp['z'] + 1} {sp['heading']}", 60)
-        frames(90)
-        r = parse(send(f"ray {x} {y} {sp['z'] + 8} {x} {y} {sp['z'] - 40}"))
-        send("clear_lines")
-        if r["hit"] != "1":
-            raise RuntimeError(f"no ground {d:.2f} m ahead of the spot")
-        return {"x": x, "y": y, "z": float(r["pos"].split(",")[2]), "heading": sp["heading"]}
+        return spot_ground(send, parse, cfg["spot"], d)
 
     def idle() -> None:  # a config can end in a state that lasts without input (wall crawl)
         send("swing_exit")
@@ -140,6 +199,11 @@ def run(cfg_path: Path) -> None:
 
     idle()
     s = ahead(0)
+    rt = next(i for i, r in enumerate(rows) if float(r[2]))
+    block = path_block(send, parse, s, gta_path(cfg, rt))
+    if block:
+        raise RuntimeError(f"GTA collision on the hero path at script frame {block[0]} ({block[1]}); pick another spot "
+                           f"(sbs_host.py probe)")
 
     def place(cam_rel: float) -> float:
         """Trevor on the start, camera yaw at spot heading + cam_rel (read back and corrected). Returns the yaw error."""
@@ -177,7 +241,6 @@ def run(cfg_path: Path) -> None:
     cam_rel = (cam_off - turn + 540) % 360 - 180
     print(f"camera turn over {first} rows: {turn:.2f} deg, MSM2 camera {cam_off:.2f} deg left of the path, camera relative heading "
           f"{cam_rel:.2f}", flush=True)
-    rt = next(i for i, r in enumerate(rows) if float(r[2]))
     place(cam_rel)
     lead_pad = sdir / f"lead_{name}.pad"
     write_pad(rows[:rt], dts, lead_pad)
@@ -664,6 +727,9 @@ def main() -> None:
     v.add_argument("--from", dest="s_from", type=int)
     v.add_argument("--to", dest="s_to", type=int)
     v.add_argument("--out", type=Path)
+    p = sub.add_parser("probe", help="GTA collision on the hero path for sbs_spot.py's spots (a session script)")
+    p.add_argument("config")
+    p.add_argument("spots", type=Path)
     c = sub.add_parser("msm2rec", help="MSM2 camera distance, takeoff request and frame times (msm2_rec runs it via "
                                        "tools/heavy.sh)")
     c.add_argument("session")
@@ -673,6 +739,8 @@ def main() -> None:
     a = ap.parse_args()
     if a.cmd == "run":
         run(Path(a.config).resolve())
+    elif a.cmd == "probe":
+        probe(Path(a.config).resolve(), a.spots.resolve())
     elif a.cmd == "msm2rec":
         msm2rec(Path(a.session).resolve(), a.cam, a.takeoff, a.dt)
     elif a.cmd == "engine":
