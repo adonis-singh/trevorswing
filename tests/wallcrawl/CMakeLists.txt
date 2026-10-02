@@ -82,6 +82,12 @@ add_executable(wallcrawl_corner_oracle corner_oracle.cpp ${PROJECT_SOURCE_DIR}/t
 target_link_libraries(wallcrawl_corner_oracle PRIVATE msm2port)
 add_test(NAME wallcrawl_corner_oracle COMMAND wallcrawl_corner_oracle)
 
+# Oracle: the original Corner camera callback 0x13e0010 -> 0x13e0020 vs port/wallcrawl/corner_camera.cpp on random
+# drivers and shared states (needs the game files).
+add_executable(wallcrawl_corner_camera_oracle corner_camera_oracle.cpp)
+target_link_libraries(wallcrawl_corner_camera_oracle PRIVATE msm2port tsrec swingoracle)
+add_test(NAME wallcrawl_corner_camera_oracle COMMAND wallcrawl_corner_camera_oracle 200000)
+
 # Oracle: the original HeroStateWallCrawlToWallRun (OnEnter 0x140b630, OnExit 0x140bbf0, batches 0x140bde0 /
 # 0x140be80) and HeroStateWallCrawlToWallRunLocal (OnEnter, CheckTransitions, OnExit, batches) vs
 # port/wallcrawl/towallrun.cpp on random states (needs the game files).
