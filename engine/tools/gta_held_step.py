@@ -1,5 +1,6 @@
 """Held-call capture for the held_step.h replays (engine/tests/held_step.h), inside a GTA session with the
-TrevorSwingRE hook and the hooks' spec loaded: holds the game's thread at the entry of `hook` and reads the pages the
+TrevorSwingRE hook and the hooks' spec loaded: holds the game's thread at the entry of `hook` (comma-separated hooks:
+the next call of any of them; capture returns the held one's name) and reads the pages the
 original code needs on it into pre.bin: the pages of the last capture in <rec> if the game has the same image base
 (base.txt), then rounds of `<replay> <rec> --missing --fetch`, whose run reads each page it misses from the game when
 it reaches it (a page it still lists is read again with two levels of the heap pages it points to), until a round
@@ -22,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "gta-re"))
 import ctl  # noqa: E402
 
 ROUNDS = 200
+RECORDINGS = Path(__file__).resolve().parents[2] / "data/recordings/gta"  # the hook's rec_start root
 DEPTH, MAX_PAGES = 2, 10000  # per round: the pointer levels below the missing pages, and the cap on the pages they add
 
 
@@ -53,13 +55,16 @@ def capture(rec, hook, replay, trigger=None, keep=False):
     rec.mkdir(parents=True, exist_ok=True)
     base_file.write_text(base + "\n")
     seed = pages_in(old)
-    ctl.send("rec_start", rec.name)
+    name = rec.resolve().relative_to(RECORDINGS.resolve()).as_posix()
+    ctl.send("rec_start", name)
     started = None
     if trigger:
         # the DLL polls its control file every 5 ms: the hold is set well before the trigger's command arrives
         started = threading.Thread(target=lambda: (time.sleep(1), trigger()), daemon=True)
         started.start()
-    print("held", hook, ctl.send("hold", hook, timeout=120), flush=True)
+    reply = ctl.send("hold", hook, timeout=120)
+    print("held", reply, flush=True)
+    held_hook = reply.split()[2]
     print("freeze", ctl.send("freeze"), flush=True)
     held = time.monotonic()
     ctl.send("rec_stop")
@@ -84,18 +89,19 @@ def capture(rec, hook, replay, trigger=None, keep=False):
         want = {int(x, 16) for x in miss.read_text().split()} - have
         if not want:
             if p.returncode:
-                raise RuntimeError(f"{hook}: the original stops with no pages missing: "
+                raise RuntimeError(f"{held_hook}: the original stops with no pages missing: "
                                    f"{p.stdout.strip().splitlines()[-2]}")
             break
         have |= peek_pages(want, have, pre, DEPTH)
     else:
-        raise RuntimeError(f"{hook} still needs pages after {ROUNDS} rounds")
-    ctl.send("rec_start", f"{rec.name}/run")
-    print("held", hook, "at its return", ctl.send("hold_return", timeout=120), flush=True)
+        raise RuntimeError(f"{held_hook} still needs pages after {ROUNDS} rounds")
+    ctl.send("rec_start", f"{name}/run")
+    print("held", held_hook, "at its return", ctl.send("hold_return", timeout=120), flush=True)
     peek_pages(have, set(), post, 0)
     ctl.send("rec_stop")
     if not keep:
         ctl.send("release")
     if started:
         started.join()
-    print(f"{hook}: {len(have)} pages, held {time.monotonic() - held:.1f} s", flush=True)
+    print(f"{held_hook}: {len(have)} pages, held {time.monotonic() - held:.1f} s", flush=True)
+    return held_hook

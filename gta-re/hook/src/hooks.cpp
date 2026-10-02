@@ -200,7 +200,9 @@ static bool has_post(const Hook* h) {
 }
 
 static Hook* g_watch;  // pseudo-hook 'frame' (rva 0): its pre dumps are the 'watch' lines, read at every frame tick
-static Hook* volatile g_hold;      // hook whose next recorded call waits in ts_on_pre (hook_hold)
+static Hook* volatile g_hold[8];  // hooks whose next recorded call (of any of them) waits in ts_on_pre (hook_hold)
+static volatile LONG g_holds;      // ... how many of g_hold are set, 0 when no hold is set
+static Hook* volatile g_held;      // the hook of the waiting call
 static volatile LONG64 g_held_seq;  // seq of the waiting call, 0 when none
 static volatile DWORD g_held_tid;   // its thread
 static std::string g_hold_memory;        // hook_hold: the held call's thread writes dump_memory there at its entry
@@ -209,6 +211,12 @@ static std::vector<HANDLE> g_frozen;  // hook_freeze: the process's other thread
 static Hook* volatile g_hold_ret;          // hook_hold_return: the held call of this hook waits at its return
 static volatile LONG64 g_hold_ret_seq;     // ... the call with this seq
 static volatile LONG64 g_held_ret_seq;     // seq of the call waiting at its return, 0 when none
+
+static bool holding(Hook* h) {
+    for (LONG i = 0; i < g_holds; i++)
+        if (g_hold[i] == h) return true;
+    return false;
+}
 
 void on_frame_tick(const uint8_t* dt, uint32_t dt_len) {
     uint64_t f = (uint64_t)InterlockedIncrement64(&g_frame);
@@ -325,12 +333,13 @@ extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
     const bool record = active && !(h->sample && seq % h->sample) && take_slot(h);
     bool held = false;
     if (record) rec_call(*h, 0, seq, *c, *c);
-    if (g_hold == h && (record || !active)) {
+    if (holding(h) && (record || !active)) {
         held = true;
+        g_held = h;
         g_held_tid = GetCurrentThreadId();
         if (!g_hold_memory.empty()) g_hold_memory_reply = dump_memory(g_hold_memory);
         g_held_seq = seq;
-        while (g_hold == h) Sleep(1);
+        while (holding(h)) Sleep(1);
         g_held_seq = 0;
     }
     if ((record && has_post(h)) || !h->keep_post.empty() || held) {
@@ -585,38 +594,48 @@ std::vector<Hook*> hooks_snapshot() {
     return v;
 }
 
-std::string hook_hold(const std::string& name, const std::string& memory) {
-    for (Hook* h : hooks_snapshot())
-        if (h->name == name) {
-            g_hold_memory = memory;
-            MemoryBarrier();
-            if (g_hold_ret) {
-                // armed before the call held at its return goes on: the next call of h is held, however soon
-                g_hold = h;
-                for (HANDLE t : g_frozen) ResumeThread(t), CloseHandle(t);
-                g_frozen.clear();
-                g_hold_ret = nullptr;
-                while (g_held_ret_seq) Sleep(1);
-            } else {
-                hook_release();
-                g_hold = h;
-            }
-            while (!g_held_seq) Sleep(1);
-            std::string r = "ok " + std::to_string((long long)g_held_seq);
-            if (!g_hold_memory.empty()) r += " " + g_hold_memory_reply;
-            g_hold_memory.clear();
-            return r;
-        }
-    return "err no hook " + name;
+std::string hook_hold(const std::string& names, const std::string& memory) {
+    std::vector<Hook*> hs;
+    std::stringstream ss(names);
+    for (std::string name; std::getline(ss, name, ',');) {
+        Hook* found = nullptr;
+        for (Hook* h : hooks_snapshot())
+            if (h->name == name) found = h;
+        if (!found) return "err no hook " + name;
+        hs.push_back(found);
+    }
+    if (hs.empty() || hs.size() > 8) return "err hold takes 1 to 8 hooks";
+    g_hold_memory = memory;
+    auto arm = [&] {
+        for (size_t i = 0; i < hs.size(); i++) g_hold[i] = hs[i];
+        MemoryBarrier();
+        g_holds = (LONG)hs.size();
+    };
+    if (g_hold_ret) {
+        // armed before the call held at its return goes on: the next call of the hooks is held, however soon
+        arm();
+        for (HANDLE t : g_frozen) ResumeThread(t), CloseHandle(t);
+        g_frozen.clear();
+        g_hold_ret = nullptr;
+        while (g_held_ret_seq) Sleep(1);
+    } else {
+        hook_release();
+        arm();
+    }
+    while (!g_held_seq) Sleep(1);
+    std::string r = "ok " + std::to_string((long long)g_held_seq) + " " + g_held->name;
+    if (!g_hold_memory.empty()) r += " " + g_hold_memory_reply;
+    g_hold_memory.clear();
+    return r;
 }
 
 std::string hook_hold_return() {
-    Hook* h = g_hold;
+    Hook* h = g_held;
     const LONG64 seq = g_held_seq;
-    if (!h || !seq) return "err no call held at its entry";
+    if (!g_holds || !seq) return "err no call held at its entry";
     g_hold_ret_seq = seq;
     g_hold_ret = h;
-    g_hold = nullptr;
+    g_holds = 0;
     while (!g_held_ret_seq) Sleep(1);
     return "ok " + std::to_string((long long)seq);
 }
@@ -649,7 +668,7 @@ std::string hook_freeze() {
 void hook_release() {
     for (HANDLE t : g_frozen) ResumeThread(t), CloseHandle(t);
     g_frozen.clear();
-    g_hold = nullptr;
+    g_holds = 0;
     g_hold_ret = nullptr;
     while (g_held_seq || g_held_ret_seq) Sleep(1);
 }
