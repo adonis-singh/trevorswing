@@ -1951,6 +1951,7 @@ private:
         f.input = input_.get();
         f.inputHost = this;
         f.world = world_;
+        f.moverImage = mover_;
         return f;
     }
 
