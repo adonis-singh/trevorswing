@@ -337,3 +337,15 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
 - ik.spec dev take dev/abilities-ik1 (peter_swing_launch): no IK on the roof-edge BeamIdle perch; legs in Run, Idle
   and 11 frames after JumpLand entry, undriven kind 1, on in 0.15 s, off in 0.05 s. Reader
   data/scratch/abilities/ik/ikrec.py.
+
+## 10-02 launch perch hands (sbs-20261002-175741)
+
+MSM2 runs no IK on this perch (dev/abilities-ik1 8450-69), so the floating hands are geometry, not a missing IK.
+Host end (rows 270-300, beam_idle, clip handplant_toperch, bones b0/b4/b14/b40/b71 of player_two): feet at
+(-883.6, -190.1, 48.30), within 3 cm of the start vertex of roof-edge path 3661 (gta_ledgepaths.npz: (-883.58,
+-190.08, 48.10) -> (-881.68, -190.84), 2.05 m). Path 3654 seg 1 runs parallel 0.32 m away (the parapet's other
+side). Trevor faces off that end of the path (hands - feet = (-0.13, +0.20), path direction (+0.93, -0.37)); the
+clip puts the hands 0.2 m ahead of the feet, so they sit 0.16-0.21 m past the end vertex, outside the
+perpendicular wall's top, at z 48.23 over no support. Peter's target is kind 2 (a railing), the host's kind 3
+(answer_diff perch gather: target kind host 3, msm2 2 from row 94). Spot fix: the host's perch target at least
+~0.5 m from both ends of its ledge path, and the same kind as MSM2's.
