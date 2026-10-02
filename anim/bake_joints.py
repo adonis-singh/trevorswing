@@ -28,6 +28,7 @@ from animset_nodes import Blobs  # noqa: E402
 from extract_anims import F_ADDITIVE, HEROES  # noqa: E402
 from graph_data import STACKS  # noqa: E402
 from msm2lib.animclip import AnimClip  # noqa: E402
+from msm2lib.animset import KIND_CLASS  # noqa: E402
 from msm2lib.core import crc64_path, dag, extract_by_name, read_dat1_sections  # noqa: E402
 from msm2lib.model import Skeleton, quat_to_mat  # noqa: E402
 
@@ -88,7 +89,7 @@ def main():
     for animset in STACKS[hero]:
         paths = {crc64_path(d.names[j]): d.names[j] for j in d.dependencies(d.index_of(animset))}
         for key, e in Blobs(animset).set.lookup.items():
-            if e[1] != 0 or key in out:
+            if e[1] == KIND_CLASS or key in out:
                 continue
             c = AnimClip(extract_by_name(paths[e[3]]))
             if c.flags & F_ADDITIVE:

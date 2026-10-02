@@ -3,7 +3,7 @@ msm2::animgraph::Graph::RootMotion, hosted by gta/plugin/src/msm2host/swing_anim
 
 Usage: data/venv/bin/python anim/bake_root.py <peter|miles>
 
-Every clip lookup entry (kind 0) of anim/graph_data.py's stack of the hero gets the clip's root motion relative to
+Every clip lookup entry (kind 0 or 0x8000, not a class) of anim/graph_data.py's stack of the hero gets the clip's root motion relative to
 its start, decoded from the animclip (msm2lib AnimClip.root_motion, 0x28b9150): hero space, x = hero row 0, y up,
 z forward, one sample per root record (frame count, +1 for loop clips); in-place clips get identity per stream frame.
 
@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from animset_nodes import Blobs  # noqa: E402
 from graph_data import STACKS  # noqa: E402
 from msm2lib.animclip import AnimClip  # noqa: E402
+from msm2lib.animset import KIND_CLASS  # noqa: E402
 from msm2lib.core import crc64_path, dag, extract_by_name  # noqa: E402
 
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -32,7 +33,7 @@ def main():
     for animset in STACKS[hero]:
         paths = {crc64_path(d.names[j]): d.names[j] for j in d.dependencies(d.index_of(animset))}
         for key, e in Blobs(animset).set.lookup.items():
-            if e[1] != 0 or key in out:
+            if e[1] == KIND_CLASS or key in out:
                 continue
             c = AnimClip(extract_by_name(paths[e[3]]))
             motion = c.root_motion()
@@ -41,10 +42,11 @@ def main():
             else:
                 out[key] = (motion[1], motion[0])
     path = os.path.join(REPO, f"data/anim/graph/{hero}_root.tsr")
-    with open(path, "wb") as f:
+    with open(path + ".tmp", "wb") as f:  # renamed into place: running hosts and tests read the file
         f.write(b"TSROOT02" + struct.pack("<I", len(out)))
         for key, (t, q) in sorted(out.items()):
             f.write(struct.pack("<II", key, len(t)) + t.astype("<f4").tobytes() + q.astype("<f4").tobytes())
+    os.replace(path + ".tmp", path)
     print(f"{path}: {len(out)} clips")
 
 
