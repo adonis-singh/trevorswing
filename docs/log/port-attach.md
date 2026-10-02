@@ -442,3 +442,16 @@ roof-edge starts, RT held, head 430aabb2 vs branch): same results apart from p15
 missing jump type 9 and the branch's SprintMount leaves at 112 in a run jump (8.5 m/s forward, 5.8 up) and lands
 at 145. Both builds abort on p1785_b/p2063_b (jump camera +0x368) and on four type 9 starts. Sheet
 data/scratch/attach-port/jumpdown/sheet.jpg.
+
+## 10-02 13:50 point launch -> ScaledAnimToLedge: unreachable on LS
+
+TM_TransitionPointLaunch 0x111cb10 takes its ScaledLedge path (distXZ < 8.2, |dy| < 5) only inside the ledge branch,
+which needs TM +0x7ff bit 2 (indoors, 0x11389b0; set by the TM update 0x1102720 at 0x1102a50) with bit 4 clear, or
+LedgePath +0x78 bit 15. The host never sets +0x7ff (ported.cpp reads it and throws on bit 2) and no LS ledge path kind
+has bit 15 (gen_ledgepaths.py KIND). point_launch (10-02 set): 2,976 tm_pointlaunch calls, +0x7ff 0x1 or 0x3, never bit
+2. No recorded ScaledAnimToLedge OnEnter in the set has +0x60 set (the 80 non-LedgeGrab ones are free-run mount 0x8c
+and SprintMount 0xa0 requests; scaledledge_host mislabelled them "point launch"). Offline (tse_game, 60 air starts
+4 m from LS roof edges, LT held + RT): 53 point launches, all through the launch path, e.g. p1376 to a perch 4 m across
+and 1.2 m up. Only this request sets ScaledLedgeData +0x60 (ledgeBasis), so ScaledLedge's BeamIdle exit is
+unreachable too. I had ported both (request data 0x121c460 + 0x12189b0; BeamIdle data 0x1209010) and dropped them
+unmerged; launch.cpp RequestLedge now fails fast instead of declining.
