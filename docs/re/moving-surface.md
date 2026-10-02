@@ -73,6 +73,21 @@ displacement and the rotation delta (0x3967b0, 0xf4c690, RotateVector, BasisFrom
    +0x54 / +0x70 keep the previous frame's values. Then link the owner to +0x88 (0x28a6300, unless flag 8) and
    register the owner's id with the surface (0x352eee0: up to 8 ids at ms+0x1c4, count ms+0x1e4). Return true.
 
+## Frame order
+
+vf25 is not in the mover job: the "MoveSubmit" update (registered by 0x2e1080, job 0x3515a10 -> 0x3515f60 over the
+movers) calls vf20 0x350f1a0 = vf25, then vf27, then the +0x774 component. vf25 also writes the move inputs: +0x450
+dt, +0x2bc = target +0x11c - position +0x110, then 0x3511840, vf22, 0x3511140 and the +0x770 processor's vf10. With
+no move queued (+0x150 clear) it first sets +0x110 to the actor position.
+
+dev/vf25-order-1 (data/scratch/port-zip/vf25.spec, Miles on a street, 2,142 frames, 3 movers): in every frame, by
+time stamp, the rider batch 0x3533a70 (0x3534670 per rider, nothing without an attach), MoveSubmit (vf20 -> vf25 ->
+Update, per mover), the tracker frame 0xf348e0, the mover job 0x3509870 (vf11 -> Publish 0x3513d10, which reads the
+displacement 0x3534250 into +0x304), then the readers: point 0x3533c10 from 0x1064344, the displacement from
+0x35136cf and the yaw 0x3534300 from 0x3513815. So the states read the rider of the last MoveSubmit, MoveSubmit
+uses the ground record, contact time and published +0x444 / +0x460 of the last mover job, and Publish reads this
+frame's displacement.
+
 ## MovingSurface (the per-frame transform)
 
 Fields: +0x134 previous centre, +0x160 current centre, +0x188 conjugate of the previous orientation, +0x1a4 the
@@ -112,3 +127,12 @@ to one fake world: 200,000 cases each, 0 mismatches, for the 8 surface transform
 (52,093 kept, 25,906 links, 74,221 unlinks, 41,562 rider registrations, 1,521 up tests), Attach, Release, reset,
 point, dir, yaw, displacement and velocity. 24 of 25 single-line mutations of the port fail it; the one that
 passes is the sign of a zero m02 in the yaw (negation vs 0 - m02), which does not reach the output.
+
+GTA host: `gta/plugin/src/msm2host/surface.{h,cpp}` HostSurfaces. Every frame `frame()` builds a MovingSurface
+(flags 0xc0) for each vehicle volume World::gather finds within 30 m of the hero, from its transform this frame and
+last frame. HostMover::step runs `step()`, vf25's rider block on the mover (the gate above, the contact from the
+mover fields), before its collect; HostMover::Velocity (Publish +0x304) is the rider's displacement. The zip's
+platform callbacks read the rider (ported.cpp RiderPlatform). GTA has no actor links, so Link / Unlink do nothing.
+`tests/host/surface_host`: a car at 10 m/s turning at 0.5 rad/s, 61 frames on it, one in the air (the rider keeps
+the car's motion), one on map ground (it drops): 310 checks, 0 mismatches. Not yet read by the air, swing and
+crawl states (their platform stand-ins in ported.cpp and air.cpp).
