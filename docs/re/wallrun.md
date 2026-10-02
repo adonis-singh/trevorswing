@@ -670,7 +670,7 @@ vel_dir +0x2c, dir +0x38, sling +0x44, all in the wall entity's space (0x3535ac0
 
 - Transition: not with tm +0x7c0 bit 25. sling = w3bc, or -dir when w3bc is zero (ucomiss: NaN counts as zero). The
   stick (tm +0x760) . dir below -0.6, the roll button 0x5f911068 (analog or pressed within 0.3 s) or force; else
-  false. With dir . vel_dir >= 0.2, dir loses its part along flat vel_dir and is renormalised. Request
+  false. With dir . vel_dir > 0.2, dir loses its part along flat vel_dir and is renormalised. Request
   ([tm+0x50] vf+0x50), then the roll button consumed unless [tm+0x50] +0xe38.
 - Frames 0x1342e80: the wall frame 0x13423b0 (identity without the entity) and the world vectors 0x1342550.
 - OnEnter 0x1341a70: the request's local vectors, the frames, mover wall attach 0x119f190, Arm_Angle 0.5, clip

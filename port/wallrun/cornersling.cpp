@@ -62,7 +62,7 @@ bool TransitionCornerSling(const Vec3& vel_dir, const Vec3& dir, const Vec3& w3b
   q.wall_ref = c.WallRef(handle);
   sf bx = dir.x, by = dir.y, bz = dir.z;
   const sf vx = vel_dir.x, vy = vel_dir.y, vz = vel_dir.z;
-  if ((by * vy + vx * bx) + vz * bz >= F(0x3e4ccccd)) {
+  if ((by * vy + vx * bx) + vz * bz > F(0x3e4ccccd)) {
     const XZn h = FlatNormal(vx, vz);
     const sf k = h.x * bx + bz * h.z;
     bz = bz - k * h.z;
