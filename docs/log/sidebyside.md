@@ -43,9 +43,9 @@
 - Plugin faults: symbolize against the session's DLL copy with `x86_64-w64-mingw32-nm -C` (ImageBase + offset).
 - Spot ranking: `sbs_spot.py` plays its --top heightmap spots in tse_game (as `run` starts Trevor) and sorts by mean
   distance from Peter's path; rope_m is the rope at Peter's first Swing frame (tse_game, MSM2). Probe the best in GTA.
-- Next: rt140 (sbs-20261002-073221) passes the checks and its energy is near Peter's; the host camera sits at the world
-  origin on jump/fall/release frames (camera-port's fix to CameraVf36, zip-port 07:31); the watcher rerenders on the
-  next gta/plugin/src commit. Then the release: Peter lets go at 312 with RT held, the host only at RT-up (322).
+- Next: rt140 (sbs-20261002-083821) passes the checks and its swing matches Peter's (energy, height, release 317 vs
+  312). The host camera holds in jump/fall/release (camera-port porting 0x12ec760); rerender when it lands
+  (watch.sh with FILES=<camera/air paths> fires only on those commits). Then READY, after the stand-in audit.
   swing_launch (050931): the host hands back to GTA at the landing 120 and Trevor lies on the roof where Peter
   SprintMounts (asked attach-port/swing-host). high_swings' recording does not swing at the RT (msm2-harness);
   high_swings/corners_turns/swing_jump_chain spots predate the clearance rule and their recordings changed: re-search
@@ -333,3 +333,17 @@
 - Camera: cam_x/y/z near (-3.5, 0.3, 1.6) on jump/fall 94-140 and release 330+, sky in the sheet; same bug as
   attach-port 07:23 / zip-port 07:24-07:31 (FallEnter 0x1061090 with CameraVf36's unit forward as the target).
 - Sessions 070100 (watcher, no reply to 'state') and 072230 ('started' timeout) failed at boot; deleted.
+
+## 2026-10-02 08:50 — Heading refinement, swing matches (59b5f14e, d9ca24b7; sbs-20261002-083821)
+
+- The attach is not set by the city alone at the attach frame: MSM2's swing_motion attach moves A1 -> A2 between
+  frames 141 and 142 (6 m ahead, 4.4 m lower); tse_game keeps A1. The lead's anchorMode idea does not hold (MSM2's
+  baked volumes never have bit 3, assets/ATTACH_DATA.md); asked attach-port about the hunter's pick on 140-143.
+- Searching around that: heading turns of the top spots (2.5 deg steps) moved the release 298 -> 314 at 274.5,-49.5.
+  sbs_spot now refines the --refine best by height error over +-15 deg and sorts by height error.
+- 083821 at 274.5,-49.5 h222.5: checks pass (anim 303/310, root 45.4 deg at 418). E (J/kg) at 141/177/250/312:
+  Peter 138/181/250/362, Trevor 108/183/270/389; h at 312 25.1 vs 24.6. Release 317 vs 312, fall 348 vs 374.
+- Camera (plugin a0f0e032 has a9b9d244): not at the origin any more, but holds the jump/fall entry point: 9.9 m from
+  Trevor at 126, 26 m at 410 (Peter 4-5 m). Sheet: stands, leaps with the camera at the roof edge, swings and kicks
+  over the street, releases, falls away small.
+- probe-20261002-083437: 274.5,-49.5 h222.5, 134.5,-837.5 h200.6, 398.5,-73.5 h296.2 clear to the RT.
