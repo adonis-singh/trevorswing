@@ -224,6 +224,16 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   and driver CheckTransitions against recorded calls; hooks in data/scratch/swing-port/leap.spec (50 hooks,
   handed to msm2-harness). dev/wallrun-leap-5 (high_swings pad, 3 leaps): 354 transitions, 134 motions,
   9,118 checks, 0 mismatches. corners_turns and air_tricks re-recordings had no leap (runs differ).
+- Hosted (2026-10-02, gta/plugin/src/msm2host/wallrun_leap.{h,cpp}, HostWallRunLeap over WallRunLeapHost, run by
+  HostWallRun in Idle's order). The probe's target 0xf50c70 is wp::leap_target (wallprobe_oracle case, 22.3M
+  random checks, 0 mismatches, a >= mutation at the 30 m limit caught); the contact 0xf508b0 is contour 1's
+  result. 0x2c82a80 is MSM2's frame rate (30 on all 134 lpx_fps calls of dev/wallrun-leap-5 and on wrjx_ct_scale
+  in dev/wallrun-dev7); the wall run jump host answered it with 1 (its one-frame landing lead was 1 s), now 30
+  for both, and the port's TimeScale is renamed FrameRate. The stick test is into the wall (the tracker normal
+  points out of it), not away. wallrun_host's seventh run (a 70 m face, A at 9 frames with the stick in): the
+  Leap from frame 24 for 31 frames to fan A's point 20 m up (y 8.61 -> 28.95, target 28.90, at most 1.61 m off
+  the face), clips 370fd02e 8fa5cff3 e1561370 6f4eda9f, back in the wall run up to the top: 64/64, the other runs'
+  outputs unchanged.
 
 ## 2026-10-02 — HeroStateWallRunAnimToWallRun
 
@@ -255,3 +265,16 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   states, none a basis component), wallrun_host's 49 earlier outputs are unchanged and the new storey run (face
   1.5 m out from 12 m) enters AnimToWallRun on frame 19 (Wall_Run_Out_2m, 18 frames), re-enters the wall run at
   (0, 12.35, -2.00) and runs up to 29.5 m: 57/57.
+
+## 2026-10-02 — HeroStateWallRunCornerHook
+
+- Ported the processor (setup 0x1415d70, OnEnter 0x14158e0, OnExit 0x1415b40, line 0x1416310, motion 0x14160a0,
+  batch 0x1415c20, TimeUp 0x1416060, AnimDone 0x1415ce0) and the driver (OnEnter 0x1416550, CheckTransitions
+  0x14165b0, OnExit 0x14167f0, camera batch 0x1416860) to port/wallrun/cornerhook.cpp. wallrun_cornerhook_oracle
+  runs both on the exe with the engine calls stubbed: 200,000 cases (170,261 clip lookups, 17,382 web lines,
+  26,427 line releases, 40,658 time ups, 104,857 anim ends, 41,821 wall runs, 24,491 jumps, 138,940 camera hints),
+  5,400,000 checks, 0 mismatches. The jump data's +0x9a bits 2..7 are not written by JumpData_Ctor and are masked.
+- Mutations 46/59. The 13 survivors are equivalent: operand swaps of sums and products (the angle, the timings,
+  the jump gravity, 15 from_dir), 0.03f for its bits, h + h for 2h, the x0.5 regrouping in the displacement,
+  Ramp(t, 0, len) for Ramp0, OnEnter's speed_from (setup overwrites it), the rate set before setup, the NaN order
+  of the turn clamp (AngleBetween clamps the dot first), and the 1e-4 ramp step (no ramp length gets near it).

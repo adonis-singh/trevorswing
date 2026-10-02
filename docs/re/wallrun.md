@@ -451,7 +451,7 @@ the wall entity's frame.
   of its end (0x3673e50 = the anim component's 0x28cb900(graph, 0.05, 0), true without it); 0x1417d00 is vf20;
   the receiver 0x1417be0 is the generic 0x3674ba0 (MoverStandard_Move with both fields).
 
-## HeroStateWallRunLeap (ported, port/wallrun/leap.cpp, exe oracle)
+## HeroStateWallRunLeap (ported, port/wallrun/leap.cpp, exe oracle; hosted, msm2host/wallrun_leap.cpp)
 
 The jump from a wall run across to the wall the probe found; 21 entries in testset.1001-1957 (13 sessions).
 Processor Hero::HeroStateWallRunLeap (ClassInfo 0xb24c240, 0x2f0 bytes, vtable 0x545bb60), driver
@@ -460,10 +460,19 @@ bytes (ctor 0x1344650): hero ref +0x24, from_normal +0x2c in the hero's frame, w
 normal +0x4c in the wall's frame. TransitionData_InitBase 0x3674cd0 leaves +0x1d..+0x20 and +0x23 unwritten.
 
 - TransitionWallRunLeap 0x1128640 (HTM vf186, TM +0x5d0): not with tm +0x7c0 bit 23; the leap button 0xd69724b0
-  (window 0.2) and either the stick away from the wall (-(n.y s.y + n.x s.x) >= 0.5, n from 0xf30780 = the
-  component 0xb1f3990 +0x104, (0, 0, 1) without it) or stick magnitude <= 0.02; the probe target 0xf50c70; not
-  while the 0xf508b0 contact is active and not done. The request goes to the SSM (vf+0x50, class 0xb24c240); the
-  button is consumed (0x11396c0) unless SSM +0xe38.
+  (the jump button, window 0.2) and either the stick into the wall (-(n.y s.y + n.x s.x) >= 0.5, n from 0xf30780
+  = the component 0xb1f3990 +0x104, the wall run's normal out of the wall, (0, 0, 1) without it) or stick
+  magnitude <= 0.02; the probe target 0xf50c70; not while the 0xf508b0 contact is active and not done. The request
+  goes to the SSM (vf+0x50, class 0xb24c240); the button is consumed (0x11396c0) unless SSM +0xe38. The wall run's
+  CheckTransitions asks only while running up (vel_dir.y > 0.5) and after TransitionWallRunJump, which needs a
+  ledge in contour 1, so the Leap is the A press up a face with no ledge in reach.
+- Target 0xf50c70(W, &point, &normal, &entity): the collect 0xf4fd90, false when capHit and 30 > capDist (the
+  capsule reach; NaN passes), else fan A's okA (+0x15d4), point (+0x15a0), normal (+0x15ac) and entity (+0x158c).
+  Fan A is cast into the hero's own wall from 20 m above the hero, so the target is the face 20 m up (okA needs
+  the hit within 5 m and wall flags on rays 3, 4, 7, 8). Contact 0xf508b0(W): the collect, then W+0x1b74 = contour
+  1's result (active = ok +0x30, done = ok2 +0x31).
+- While in the Leap, 0xf56fe0 takes the probe's basis from the processor: 0x1344d50 and 0x13452c0 on it, then
+  rawNormal = its normal (+0x27c), up (0, 1, 0), no offset.
 - Frames 0x1344d50: A = the hero entity's world matrix (0x3967b0), B = the target wall's, each with its inverse
   (Mat4_Inverse 0x3118560), the identity without the entity. 0x13452c0 local to world, 0x1344e70 world to local;
   each component sums its products in its own order (msm2/wallrun_base.h MulDir orders per call site).
@@ -484,11 +493,12 @@ normal +0x4c in the wall's frame. TransitionData_InitBase 0x3674cd0 leaves +0x1d
   flight time is <= land_len.
 - Hands 0x13460a0: placed in phase 0 after grab_time, in phase 1 until release_time; targets the target point
   -/+ 0.15 x the horizontal side (n.z, -n.x) - normal x HandReach (0x1414080), on the wall entity.
-- Driver: CheckTransitions 0x1346430 when 1 / fps > flight_time - elapsed: the wall run (TM +0x5c8 with 0x4043, 0,
+- Driver: CheckTransitions 0x1346430 when 1 / fps > flight_time - elapsed (fps 0x2c82a80(0xc0b28b0): 30, 20, 24,
+  40, 60, 90, 75, 120, 144 or 240 by its mode +0x2c, 30 for mode 0 in every recording): the wall run (TM +0x5c8 with 0x4043, 0,
   0xf0be60c6, 0) or Fall(0) (TM +0xb0); batch 0x1346520: 0xf331d0(actor, &normal, &(0, 1, 0), null).
 - OnExit 0x1344460: base, a8 exit, mover flags and wall attach cleared, IK released, probe leap flag off.
 
-## HeroStateWallRunAnimToWallRun (ported, port/wallrun/animto.cpp, exe oracles)
+## HeroStateWallRunAnimToWallRun (ported, port/wallrun/animto.cpp, exe oracles; hosted, msm2host/wallrun_animto.cpp)
 
 The jump from a wall run up onto the ledge or ladder top the jump hunt found; 9 entries in testset.1001-1957.
 Processor Hero::HeroStateWallRunAnimToWallRun (ClassInfo 0xb25d4a0, 0x340 bytes, vtable 0x546bd68, base
@@ -549,6 +559,37 @@ ref +0x24, point and normal +0x2c / +0x38 in the wall frame, target ref +0x44, t
   onto the plane through B with the ray normal, 0.5 out, anim anim2, keep_clip when anim2 is the clip, direction
   the ray velocity, speed when positive; failing that the jump (tm +0x2c0) along the ray velocity. OnExit 0x142d3b0:
   the base OnExit, then the camera manager's +0xd0 &= 0x5f, 0xf74590(+0xc98, 1), 0xf73960, +0x13c..+0x147 = 0.
+
+## HeroStateWallRunCornerHook (ported, port/wallrun/cornerhook.cpp, exe oracle)
+
+The turn around an outside corner when the wall run runs off the wall head on (CheckTransitions step 7); 8 entries
+in testset.1001-1957. Processor Hero::HeroStateWallRunCornerHook (ClassInfo 0xb25d9a0, 0x170 bytes, vtable
+0x546c018), driver HeroStateWallRunCornerHookLocal (ClassInfo 0xb25daa0, 0x158 bytes, vtable 0x546c0e0). Layout
+in msm2/wallrun_cornerhook.h. Request 0x58 bytes (ctor 0x1415c90 on 0x119e0f0): point +0x24, wall normal +0x30,
+vel_dir +0x3c (1, 0, 0), cam_dir +0x48 (0, 0, 1), speed +0x54 (10); unwritten +0x1d..+0x20, +0x23.
+
+- OnEnter 0x14158e0: State::OnEnter, the request's fields (speed_from = speed_to = speed, from_dir = vel_dir,
+  to_dir = cam_dir), facing = actor matrix row 2, then the setup 0x1415d70: lead 0.03, tail 0.15, speed_from 15,
+  from_dir and to_dir flattened (FlatNormal), vel = 15 from_dir, turn = 0.13 + 0.1 clamp(angle * 6 / pi - 1). Clip
+  0xa46429be: anim_end, line_from, line_to = EntityConfig_Range 0x3bff28c9 / 0xc2b52c3b / 0x430d2232 (1e30 when
+  negative or without the clip), rate = length / ((turn + lead) + tail), else 1. AnimGraph_Request, the rate,
+  [cache+0xa8] vf+0x50(4) (not null-checked), mover flags 0x119e1c0.
+- Motion 0x14160a0 (batch 0x1415c20, dt * time_scale): three ramps clamp((t - start) / len) (a step to 0, 0.5, 1
+  when |len| <= 1e-4): u over the turn, w over lead + turn + tail, the facing ramp over min((tail + lead) / 2,
+  0.3). dir = SlerpDir(from_dir, to_dir, u); speed = lerp(speed_from, speed_to, w); disp = ((speed dir + vel) / 2)
+  dt, vel = speed dir; facing SlerpDir(entry facing, dir, ramp). HeroState_Move 0x119e880, then the line.
+- Line 0x1416310: with [cache+0x80] and the web line system [cache+0x2e8], while the layer time is in [line_from,
+  line_to]: start a line once (0xaac7a0, swing config 0x107dd00 +0x7d8, right hand = !(n.z f.x - n.x f.z > 0))
+  and aim it at (point - normal) - 0.5 from_dir, 1.25 up (0xab51d0); outside the window or on release 0xab25e0.
+- Done: TimeUp 0x1416060 = TimeInState >= lead + turn + tail; AnimDone 0x1415ce0 = TimeUp or layer time >
+  anim_end (without the graph only TimeUp).
+- Driver CheckTransitions 0x14165b0: when AnimDone, tm +0x5c8 TransitionWallRun(0, 0, 0, 0); failing that, once
+  TimeUp, the jump 0xb245e90: type 0x17, anim 0xcf0bc855, dir = JumpDataDirection(flat cam_dir), vy = 2h / T,
+  gravity = vy / T, hspeed = speed, f74 = 1, jumpGravity = 0xf2fcf0. T, h: HeroWallRunConfig CornerSlingData
+  (+0x138) TimeToPeak +0x14c, JumpHeight +0x150.
+- Driver camera batch 0x1416860: once TimeInState > 0.02, the hint 0x105fce0 with FromYawNegPitch(yaw of cam_dir,
+  the camera's pitch), then out of the batch 0x29ba130(this, 1). Driver OnEnter / OnExit set and clear the camera
+  manager's +0xe64.
 
 ## Wall probe object W = cache+0x290
 
