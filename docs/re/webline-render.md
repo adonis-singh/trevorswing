@@ -109,3 +109,25 @@ copying the tube's dissolve +0xad, +0x96, +0xa0, colours +0xf0/+0xf6; +0x9e = ma
 
 Port: `BuildRopeKnots` in port/webmesh/spline_tube.cpp (no frustum cull), checked in spline_tube_oracle
 against the exe's 2b4a4c0 on the same random ropes (20000 cases, 664349 knots bit-exact).
+
+## Assets read from the MSM2 install (port/assets/assets.cpp)
+
+Model (DAT1): meshes section 0x78D9CBDE, 128 B per mesh: +0 index count, +4 vertex count, +0xc vertex bytes,
++0x18 position scale (1/4096 for the knots), +0x1c u16 material, +0x54 first vertex, +0x58 blob offset, +0x5c
+size, +0x66 LOD mask. Section 0xF4EA9E18 holds the vertices (16 B, the tube's format with centre 0) and then the
+u16 triangle-list indices. Look section 0x06EB7EFC: u16 {first mesh, count} per LOD; `LoadModel` takes look 0
+LOD 0. Materials 0x3250BB80: {u64 path, u64 name} string offsets per material.
+
+Config (DAT1): 0x4A128222 the type name, 0xE501186F the serialized object (msm2lib/config.py): type codes
+0x00-0x09 numbers, 0x0f bool, 0x0a string (16 B header, padded), 0x0d object, 0x11 id, 0x13 null. Missing
+fields take the class default from the type's vtable vf10 (vtable +0x50). Defaults: RopeKnotData Min 0.1, Max
+0.14, Fade 35, ScaleXY 2.25-3.5, ScaleZ 1.25-2.25, Start 0.5, End 0; RopeKnot ScaleXY/ScaleZ/Weight 1 (aab270
+skips Weight < 0.0001 and accumulates the rest); HeroRopeConfig InnerRadius 0.008, TileDistance 1.
+
+Hero web look (`LoadWebLook`): configs/hero/hero_swingconfig.config, SwingRopeConfig (InnerRadius 0.0075,
+KnotData) and RopeManagerData (KnotListConfig configs/other/RopeKnotList_Common.config, WebConeEndModel
+prop_web_cone_spread_reduced.model, InnerMaterial gbl_webline_spline_core.material). Equal to the rope dump of
+dev/webline-3 (rope +0x870..+0x8a8).
+
+GTA host (gta/plugin/src/msm2host/webdraw.cpp): tube + knots as DRAW_POLY (one-sided, depth tested, unlit),
+each triangle turned outwards by its vertex normals and culled against the camera, white at alpha 168.
