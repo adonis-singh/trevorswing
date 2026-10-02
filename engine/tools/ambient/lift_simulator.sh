@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Regenerates engine/src/physics/simulator/1080ae0.inc, translated by engine/tools/lift.py: the simulator step
-# 0x1080ae0 (ragdoll.spec sim_step) and the ragdoll switch 0x1b44430 (rag_switch), along the instructions their
-# held-call traces saw execute (tse_simulator_replay / tse_ragswitch_replay --trace, data/recordings/gta/rag_*), with
+# 0x1080ae0 (ragdoll.spec sim_step) and the ragdoll switch 0x1b44430 (rag_switch; trace_build.txt the first switch
+# after boot), along the instructions their held-call traces saw execute (tse_simulator_replay / tse_ragswitch_replay
+# --trace, data/recordings/gta/rag_*), with
 # the virtual calls those traces saw (their .icalls, engine/tools/traffic/icall_sites.py). One thread: the locks are
 # no-ops and the thread-sync paths trap; a thread-safe static's first initialisation (the first ragdoll switch after
 # boot) runs the CRT's _Init_thread_header 0x241a5bc and _footer 0x241a624, whose wake-up of waiting threads goes
@@ -19,7 +20,7 @@ V=data/engine/vehicles/exec
 VEHICLE="1077ec0 10768f0 10767e0 18a0 18b0 141920 ffce20 10079e0 105e7a0 1061d40 1072aa0 1075af0 1075b10 1076ce0
          127bb30 1c4c0f0 1ca0920 1ca2eb0 1ca3120 1ca3430 1ca4040 1ca5850 1cab320 1cac050 1caf520 1cb32e0 1cb5460
          1cb9fd0 1cbb4b0 1cc1f20 241aa30 2479f10 2479f20 2479f30"
-traces=($R/rag_step/trace.txt $R/rag_switch/trace.txt $R/nm_activate/trace.txt $R/nm_prestep/trace.txt
+traces=($R/rag_step/trace.txt $R/rag_switch/trace.txt $R/rag_switch/trace_build.txt $R/nm_activate/trace.txt $R/nm_prestep/trace.txt
         $R/nm_step/trace.txt $R/nm_post/trace.txt $V/exec_1077ec0.txt $V/exec_10768f0.txt $V/exec_10767e0.txt)
 executed=()
 icalls=()
