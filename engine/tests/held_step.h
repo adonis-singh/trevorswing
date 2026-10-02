@@ -462,6 +462,7 @@ struct Call {
     // translation replaces (the locks, ntdll, ucrt) left, each with its source: not game behaviour, so left out of the
     // translation's diff; --poison shows that nothing reads them
     std::vector<std::pair<uint64_t, const char*>> residue = {};
+    uint64_t residueRcx = 0;  // the capture those words are of: its held call's rcx
 };
 
 inline int heldStepMain(int argc, char** argv, const Call& call) {
@@ -603,6 +604,11 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     if (code || !g_missing.empty()) {
         std::printf("the original needs %zu pages outside pre.bin\n", g_missing.size());
         return 1;
+    }
+    if (!call.residue.empty() && r.rcx != call.residueRcx) {
+        std::fprintf(stderr, "%s: Call.residue is of the capture with rcx %#lx, this one has %#lx\n", call.hook,
+                     (unsigned long)call.residueRcx, (unsigned long)r.rcx);
+        return 2;
     }
     // a residue word as the original left it, into m
     auto keepResidue = [&](Memory& m, uint64_t live, const char* what) {

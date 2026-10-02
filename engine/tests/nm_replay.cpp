@@ -41,22 +41,13 @@ const std::vector<std::pair<uint64_t, const char*>> kActivationResidue = {
     {0x13e9a4dc, "link +0x40c, 0x1cb46f0 +0x160 copy"},
 };
 
-void setupActivation(const ts::Regs& r) {
-    if (r.rcx != kActivationInst) {
-        std::fprintf(stderr, "kActivationResidue is for the capture of instance %#lx, this one is %#lx\n",
-                     (unsigned long)kActivationInst, (unsigned long)r.rcx);
-        std::exit(2);
-    }
-    setup(r);
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
     const held::Call calls[] = {
-        {"nm_activate", {}, setupActivation, 0x2114060,
+        {"nm_activate", {}, setup, 0x2114060,
          [](const ts::Regs& r) { tse::euphoria::nmActivate(r.rsp, r.rcx, r.rdx, r.r8, r.r9); }, {}, nullptr,
-         kActivationResidue},
+         kActivationResidue, kActivationInst},
         {"nm_prestep", {}, setup, 0x2116e00,
          [](const ts::Regs& r) { tse::euphoria::nmPreStep(r.rsp, r.rcx, dtOf(r)); }},
         {"nm_step", {}, setup, 0x2116fd0, [](const ts::Regs& r) { tse::euphoria::nmStep(r.rsp, r.rcx, dtOf(r)); }},
