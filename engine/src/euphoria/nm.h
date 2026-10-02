@@ -4,9 +4,6 @@
 
 namespace tse::euphoria {
 
-// The TEB the translations read through gs (the __chkstk stack limit); the host sets it.
-extern const uint8_t* gTeb;
-
 // 0x2116e00(engine [0x4f45dd8], dt): the pre-step (dt at +0x304, max(dt, 1/60) at +0x308, 0x2130ba0, 0x2126550).
 void nmPreStep(uint64_t engine, float dt);
 // 0x2116fd0(engine, dt): the step of the active characters (behaviour scheduler 0x217f440, character step

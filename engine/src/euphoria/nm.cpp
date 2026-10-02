@@ -6,10 +6,9 @@
 #include <cstring>
 
 #include "../core/lifted/runtime.h"
+#include "../core/lifted/teb.h"
 
 namespace tse::euphoria {
-
-const uint8_t* gTeb = nullptr;
 
 namespace {
 

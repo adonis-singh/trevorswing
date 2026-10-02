@@ -35,6 +35,7 @@ struct LiftCpu {
 };
 
 [[noreturn]] void liftBadTarget(uint64_t site, uint64_t target);
+uint32_t liftTimeGetTime();  // the timeGetTime import (milliseconds), defined by the program
 [[noreturn]] void liftUnreached(uint64_t rva);  // lift.py --executed: an instruction no trace saw execute
 
 template <class T>

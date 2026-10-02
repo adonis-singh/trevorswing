@@ -3,8 +3,8 @@
 # behaviour vtables, gta-re/nm_tables.py behaviours, at the scheduler's call 0x217f5ec), the pre-step 0x2116e00, the
 # message post 0x2112c50 and the activation 0x2114060. Cut like the simulator step (engine/src/physics/simulator):
 # the locks as no-ops (one thread), the thread-sync and thread-static paths as traps; braceForImpact's qsort compares
-# with 0x2190230. The other imports the activation reaches (worker thread start 0x138500, timeGetTime 0x12c880, the
-# name compares) trap.
+# with 0x2190230. timeGetTime (the inst's NM seed +0xd8 on its first activation) is the program's liftTimeGetTime;
+# the other imports the activation reaches (worker thread start 0x138500, the name compares) trap.
 set -eu
 cd "$(dirname "$0")/../../.."
 TICKS=$(python3 gta-re/nm_tables.py behaviours | awk '$3 != 0 {print $6}' | paste -sd,)
@@ -16,7 +16,7 @@ while read -r flag site; do
   case $site in 54dbda4=* | 216abc9=* | 217f5ec=*) ;; *) sites+=("$flag" "$site") ;; esac
 done < <(python3 engine/tools/traffic/icall_sites.py <(sort -u engine/tools/euphoria/traces/*.icalls))
 traps=()
-for slot in 5121f0c 512157c 5121324 5121334 512171c 51216fc 512148c 51214b4 512279c 5121674 5122804 51227f4 51223d4; do
+for slot in 512157c 5121324 5121334 512171c 51216fc 512148c 51214b4 512279c 5121674 5122804 51227f4 51223d4; do
   traps+=(--icall "$slot=__builtin_trap();")
 done
 python3 engine/tools/lift.py 2116fd0 liftedNmStep 'rcx:ptr,xmm1:f32->void' --follow --open-sites --gs gTeb \
@@ -26,5 +26,5 @@ python3 engine/tools/lift.py 2116fd0 liftedNmStep 'rcx:ptr,xmm1:f32->void' --fol
   --call '141e70=__builtin_trap();' --call '142280=__builtin_trap();' --call '142360=__builtin_trap();' \
   --call '241a5bc=__builtin_trap();' --call '241a624=__builtin_trap();' --call '241a7bc=__builtin_trap();' \
   --call '1388f0=(void)0;' --call '138920=(void)0;' --call '138150=(void)0;' --call '1381b0=(void)0;' \
-  --icall '5121374=(void)0;' --icall '51215ac=(void)0;' "${traps[@]}" \
+  --icall '5121374=(void)0;' --icall '51215ac=(void)0;' --icall '5121f0c=g[0] = liftTimeGetTime();' "${traps[@]}" \
   > engine/src/euphoria/2116fd0.inc

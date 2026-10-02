@@ -2,13 +2,20 @@
 // 0x2114060, the pre-step 0x2116e00, the step 0x2116fd0 and the message post 0x2112c50.
 // engine/tools/gta_nm_session.py holds euphoria.spec's nm_activate in the drop, then nm_prestep, nm_step and nm_post
 // while the agent is active, each with its return, into a directory whose name starts with the hook's.
+// timeGetTime (the activation's NM seed) reads 0 in both runs.
 //   tse_nm_replay <dir> [--missing out] [--trace out]
 #include "held_step.h"
+#include "../src/core/lifted/teb.h"
 #include "../src/euphoria/nm.h"
 
 #include <filesystem>
 
+uint32_t liftTimeGetTime() { return 0; }
+
 namespace {
+
+constexpr uint64_t kTimeGetTimeSlot = 0x5121f0c;
+MSABI uint32_t timeZero() { return 0; }
 
 float dtOf(const ts::Regs& r) {
     float dt;
@@ -17,7 +24,8 @@ float dtOf(const ts::Regs& r) {
 }
 
 void setup(const ts::Regs& r) {
-    tse::euphoria::gTeb = gd::g_teb;
+    useTls(held::g_tlsBlock);
+    *(uint64_t*)(gd::g_exe.base + kTimeGetTimeSlot) = (uint64_t)&timeZero;
     std::printf("rcx %#lx rdx %#lx r8 %#lx r9 %#lx dt %g\n", (unsigned long)r.rcx, (unsigned long)r.rdx,
                 (unsigned long)r.r8, (unsigned long)r.r9, dtOf(r));
 }
