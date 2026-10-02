@@ -503,3 +503,10 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
 - 22:20 anim.spec anim_ia_wing 'pre blob [rdx+0x20] 0x340' (anim-blend 21:18), merged 6ab8fe48. Full-union check
   dev/peter_swing_launch on main 6ab8fe48: 2494 hooks install, 2.04 MB/frame (same as testset.1002-1507), 47.9 fps.
   lw_acquire's cfg/sway dumps are unreadable there: ref rbx+0x534 and [rsp+0x28] are 0 in both calls.
+- 22:42 The 22:20 union check went to dev/peter_swing_launch, the launch sbs config's MSM2 reference, and replaced
+  its 14:05 take. Re-taken (try 1 of 4 kept): script frames jump 95, fall 115, swing 137, launch 165, beam_idle 216
+  (old 93/118/123/180/230); a second take at the same fps swung at 143, takes at 35/19 fps (load 29) diverged more.
+  Fix 1820ae94: --dev refuses a recording an sbs config names unless --retake, --as OUT picks the output name, and
+  the set rotation keeps old sets an sbs config names. recording.py summary uses scan(): 120 s -> 3 s on 1 GB.
+- 23:05 Deleted 65 dev recordings (31.8 GB) older than 24 h that no file in main or a branch named (dev/anim* kept:
+  the anim tests glob it).
