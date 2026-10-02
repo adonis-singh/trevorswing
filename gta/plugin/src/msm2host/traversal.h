@@ -83,7 +83,8 @@ struct WebLine {
 };
 
 struct Output {
-    Vec3 pos, vel;   // pos: where the traversal wants the ped (host sets velocity; GTA collides)
+    Vec3 pos, vel;   // pos: the mover's placement plus the state's move (the host sets the ped there); vel: the
+                     // state's move plus the ridden surface's carry per second (GTA gets it at the hand-back)
     Vec3 forward;    // facing, unit, horizontal: the GTA ped's heading
     Vec3 up, front;  // the drawn body's up axis and facing, orthonormal: the hero matrix's in the states that pose it
                      // (crawl, perch, launch pull: the crawl clips lie along front), else world up and forward.
