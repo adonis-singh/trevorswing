@@ -13,7 +13,7 @@
 // dump_memory) every heap and .data page the snapshot lacks holds FILE's bytes under the dumps, and the ones a call
 // used are listed, so a snapshot of what one run lists gives the same run.
 // --trace out: every call (with --loop: every event of --hook) is single-stepped; the image instructions (RVAs,
-// lift.py --executed) and the targets of indirect calls and memory-indirect jumps of the calls that ran to the end are
+// lift.py --executed) and the targets of indirect calls and jumps of the calls that ran to the end are
 // written to out and out.icalls.
 // --touched out: heap and .data pages the calls that ran to the end accessed: page (live address), calls, first
 // instruction RVA, source (snapshot, snapshot-data, or the pre dump label). Pages from the snapshot are later than the
@@ -274,10 +274,12 @@ uint64_t g_prev = 0;
 bool g_tracing = false;  // the current call is single-stepped for --trace
 
 // call through a register or memory, or jmp through memory (virtual tail calls)
+std::set<uint64_t> g_patched_jumps;  // the jmp rax of each patch_jump (RVA), not the game's code
+
 bool indirect_call(uint64_t at) {
   const uint8_t* p = (const uint8_t*)at;
   if ((p[0] & 0xf0) == 0x40) p++;
-  return p[0] == 0xff && (((p[1] >> 3) & 7) == 2 || (((p[1] >> 3) & 7) == 4 && p[1] >> 6 != 3));
+  return p[0] == 0xff && (((p[1] >> 3) & 7) == 2 || ((p[1] >> 3) & 7) == 4);  // call / jmp through r/m
 }
 
 void on_trap(int, siginfo_t*, void* ctx) {
@@ -289,7 +291,8 @@ void on_trap(int, siginfo_t*, void* ctx) {
   uint64_t rip = gr[REG_RIP];
   bool in = rip >= g_exe.base && rip < g_exe.base + g_exe.size;
   if (in) g_steps.push_back(rip - g_exe.base);
-  if (g_prev && indirect_call(g_prev)) g_icalls_call.insert({g_prev - g_exe.base, rip});
+  if (g_prev && indirect_call(g_prev) && !g_patched_jumps.count(g_prev - g_exe.base))
+    g_icalls_call.insert({g_prev - g_exe.base, rip});
   g_prev = in ? rip : 0;
 }
 
@@ -299,12 +302,19 @@ struct Args {
   uint64_t fn, trace, arg5, rsp;
 };
 
+uint64_t g_host_rsp = 0, g_call_target = 0;
+
 // ms_abi call with the recorded argument registers on the stack at a->rsp (the callee's entry rsp, arg5 at
-// [rsp+0x28]); with a->trace, EFLAGS.TF is set across the call.
+// [rsp+0x28]) and every other register zero, as a translation's entry starts (Cpu c{}); with a->trace, EFLAGS.TF is
+// set across the call.
 __attribute__((noinline)) void invoke(Args* a) {
+  g_call_target = a->fn;
   asm volatile(
       "push %%rbx\n"
+      "push %%rbp\n"
+      "mov %%rsp, %1\n"
       "mov %0, %%rbx\n"
+      "vzeroall\n"
       "movdqu 0x20(%%rbx), %%xmm0\n"
       "movdqu 0x30(%%rbx), %%xmm1\n"
       "movdqu 0x40(%%rbx), %%xmm2\n"
@@ -313,7 +323,6 @@ __attribute__((noinline)) void invoke(Args* a) {
       "mov 0x08(%%rbx), %%rdx\n"
       "mov 0x10(%%rbx), %%r8\n"
       "mov 0x18(%%rbx), %%r9\n"
-      "mov %%rsp, %%r12\n"
       "mov 0x78(%%rbx), %%rsp\n"
       "add $8, %%rsp\n"
       "mov 0x70(%%rbx), %%rax\n"
@@ -324,14 +333,26 @@ __attribute__((noinline)) void invoke(Args* a) {
       "orq $0x100, (%%rsp)\n"
       "popfq\n"
       "1:\n"
-      "call *0x60(%%rbx)\n"
+      "xor %%eax, %%eax\n"
+      "xor %%ebx, %%ebx\n"
+      "xor %%esi, %%esi\n"
+      "xor %%edi, %%edi\n"
+      "xor %%ebp, %%ebp\n"
+      "xor %%r10d, %%r10d\n"
+      "xor %%r11d, %%r11d\n"
+      "xor %%r12d, %%r12d\n"
+      "xor %%r13d, %%r13d\n"
+      "xor %%r14d, %%r14d\n"
+      "xor %%r15d, %%r15d\n"
+      "call *%2\n"
       "pushfq\n"
       "andq $-0x101, (%%rsp)\n"
       "popfq\n"
-      "mov %%r12, %%rsp\n"
+      "mov %1, %%rsp\n"
+      "pop %%rbp\n"
       "pop %%rbx\n"
       :
-      : "r"(a)
+      : "r"(a), "m"(g_host_rsp), "m"(g_call_target)
       : "rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", "xmm0", "xmm1",
         "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
         "xmm15", "memory", "cc");
@@ -344,6 +365,7 @@ MSABI uint64_t stub_enqueue(uint64_t job) {
 }
 
 void patch_jump(uint64_t rva, const void* to) {
+  g_patched_jumps.insert(rva + 10);
   uint8_t* p = (uint8_t*)(g_exe.base + rva);
   mprotect((void*)((uint64_t)p & ~0xfffull), 0x2000, PROT_READ | PROT_WRITE | PROT_EXEC);
   p[0] = 0x48;
@@ -1124,14 +1146,15 @@ int main(int argc, char** argv) {
       if (port_faulted) port_faults[g_fault_addr]++;
       g_unresolved = nullptr;
       bool same = !unreached && !port_faulted;
-      uint64_t entry_rsp = call_stack(c);
+      uint64_t entry_rsp = a.rsp;
       for (auto& [lo, bytes] : after) {
         if (!same || !std::memcmp((const void*)lo, bytes.data(), bytes.size())) continue;
         for (size_t o = 0; o < bytes.size(); o++) {
-          bool dead = lo + o < entry_rsp + 8 && lo + o >= entry_rsp - 0x4000;  // return address and the stack below it
+          // the return address and the stack below it, down to the exe's SizeOfStackReserve (0x100000)
+          bool dead = lo + o < entry_rsp + 8 && lo + o >= entry_rsp - 0x100000;
           if (dead || ((const uint8_t*)lo)[o] == bytes[o]) continue;
-          std::printf("    frame %lu translation differs at %#lx (%#zx into %#lx)\n", (unsigned long)c.frame,
-                      (unsigned long)(lo + o), o, (unsigned long)lo);
+          std::printf("    frame %lu translation differs at %#lx (%#zx into %#lx, entry rsp %#lx)\n", (unsigned long)c.frame,
+                      (unsigned long)(lo + o), o, (unsigned long)lo, (unsigned long)entry_rsp);
           same = false;
           break;
         }

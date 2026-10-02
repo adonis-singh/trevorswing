@@ -37,12 +37,11 @@ args=(db8a00 liftedProcessPhysics 'rcx:ptr,xmm1:f32,r8:u64,r9:u64->void' --follo
   --call '8ba40=wr<uint16_t>(g[1],rd<uint16_t>(g[2]));wr<uint64_t>(g[1]+8,rd<uint64_t>(g[2]+8));g[0]=g[1];'
   --call '33580=(void)0;'
   --icall '512292c=g[0] = static_cast<uint32_t>(crtRand());' --icall '512291c=g[0] = bsearchHash(g[1], g[2], g[8], g[9]);'
+  --icall '5121564=g[0] = initOnceBegin(g[1], g[2], g[8], g[9]);' --icall '512156c=g[0] = initOnceComplete(g[1], g[8]);'
   --call '141f70=g[0] = enqueueJob(g[1]);' --call '701cb0=g[0] = 0;'
   # the AI step on this stack, called as from its one call site 0xdbc2d7 (return address 0x140dbc2dc)
   --call 'dd2140=g[4] -= 8; wr<uint64_t>(g[4], 0x140dbc2dcull); tse::traffic::VehicleAIStep(g[4], g[1], g[2], lane0(x[2])); g[4] += 8;'
   --executed $T/exec_db8a00.txt)
 for e in "${ENTRIES[@]}"; do args+=(--executed $T/exec_$e.txt); done
-while read -r site targets; do args+=(--site "$site=@$targets"); done < <(
-  for e in db8a00 "${ENTRIES[@]}"; do command cat $T/exec_$e.txt.icalls; done |
-    awk '$2 == "rva" && !seen[$1 " " $3]++ { t[$1] = t[$1] ? t[$1] "," $3 : $3 } END { for (s in t) print s, t[s] }')
+args+=($(python3 engine/tools/traffic/icall_sites.py $T/exec_db8a00.txt.icalls $(printf "$T/exec_%s.txt.icalls " "${ENTRIES[@]}")))
 python3 engine/tools/lift.py "${args[@]}" > engine/src/vehicle/db8a00.inc

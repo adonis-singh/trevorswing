@@ -40,6 +40,26 @@ uint64_t bsearchHash(uint64_t key, uint64_t base, uint64_t n, uint64_t width) {
     return 0;
 }
 
+// kernel32 InitOnceBeginInitialize / InitOnceComplete (import slots 0x5121564 / 0x512156c) on one thread, as the
+// replays bind them (gta_dump.h init_once_begin / init_once_complete).
+uint64_t initOnceBegin(uint64_t once, uint64_t flags, uint64_t pending, uint64_t context) {
+    uint64_t v = rd<uint64_t>(once);
+    if ((v & 3) == 2) {
+        wr<uint32_t>(pending, 0);
+        if (context) wr<uint64_t>(context, v & ~3ull);
+        return 1;
+    }
+    if (flags & 1) return 0;
+    wr<uint64_t>(once, 1);
+    wr<uint32_t>(pending, 1);
+    return 1;
+}
+
+uint64_t initOnceComplete(uint64_t once, uint64_t context) {
+    wr<uint64_t>(once, context | 2);
+    return 1;
+}
+
 #include "db8a00.inc"
 
 }  // namespace

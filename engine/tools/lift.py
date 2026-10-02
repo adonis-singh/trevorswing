@@ -329,7 +329,7 @@ def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=Fal
                         and im.section_of(i.address + i.size + op.mem.disp - BASE) == ".idata"):
                     tails.add(a)
                     break
-                if i.mnemonic == "jmp" and op.type in (x86.X86_OP_MEM, x86.X86_OP_REG) and a in sites:
+                if i.mnemonic == "jmp" and op.type == x86.X86_OP_MEM and a in sites:
                     tails.add(a)
                     break
                 if op.type != x86.X86_OP_IMM and executed is not None and a not in executed:
@@ -340,10 +340,10 @@ def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=Fal
                 if op.type == x86.X86_OP_REG and i.mnemonic == "jmp":
                     try:
                         jt = jump_table(im, seen, i, dispatch or {})
-                    except SystemExit:
-                        if not open_sites:
+                    except SystemExit:  # not a jump table: the --site's targets, else liftBadTarget
+                        if not open_sites and a not in sites:
                             raise
-                        tails.add(a)  # an indirect tail call: liftBadTarget
+                        tails.add(a)
                         break
                     pseudo[jt[0]] = ("switch",) + jt[1:]
                     for k in jt[3]:

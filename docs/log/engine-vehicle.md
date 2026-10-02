@@ -147,6 +147,22 @@ Done:
 - Re-lift with drive-17's traces of veh_physics, veh_control, veh_contact (t17, unioned into data/engine/vehicles/exec):
   ProcessControl 3,201 -> 7,807 instructions, db8a00.inc 220 -> 536 functions. 23 functions are also in
   engine-traffic's dd2140.inc and 24 in the simulator's 1080ae0.inc (small helpers; to share by --export/--extern).
+- veh-drive-18 (07:04, 3.5 GB memory.bin): the offline pointer-following fetch took 8,919 pages in 9 rounds
+  (2 h 20 min) and still grew (veh_control touched ~6 new pages per round). 750734a1 --memory: every heap page a
+  call's dumps cover in part, and every .data page outside the snapshot, holds memory.bin's bytes under the dumps;
+  the ones a call used go to --missing. Filling only faulted pages was not enough: a page under a call's dump held
+  0xcd around it in the fill run and snapshot bytes after another call listed it (veh_physics 346 vs 1,383
+  integrator jobs). Now: 961 pages in one run, the second run lists nothing new (only 1 page memory.bin lacks).
+- drive-18 --port on that snapshot, translation vs original 0 mismatches: contact 16,695, probes 16,800 each,
+  vf+0x370 4,191, vf+0x378 8,391, collider velocity 8,400, last matrix 4,200, integrator 4,200; original vs recording
+  0 on all of these but contact (169/22,260). ProcessPhysics reached 0xdd8a69 untranslated in 2 calls, ProcessControl
+  stops in VehicleAIStep (0xf67f01 735 calls, 0xf68f5b 2, 0xf73c34 52).
+- Re-lift with drive-18's traces (ProcessControl 7,807 -> 15,033 instructions): db8a00.inc 268 -> 381 functions
+  (the "536" posted before counted two lines per function). New: kernel32 InitOnceBegin/Complete (0x15b8f70) as
+  initOnceBegin/initOnceComplete in physics.cpp. The tracer now records register jumps too (0xbc6a38 jmp rax ->
+  0x10473e0 was liftBadTarget) and skips the replay's own patch_jump stubs; lift_physics.sh takes its --site list from
+  engine/tools/traffic/icall_sites.py (same 216 sites as its awk); lift.py decodes a register jmp as a jump table
+  before using its --site (0x4f9ff8 is a table in a leaf function, which icall_sites.py cannot tell without .pdata).
 
 Next:
 - veh-drive-17: why the game stops (hook log); then all hooks vs recording, --port, --loop on it.
