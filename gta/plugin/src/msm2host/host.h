@@ -21,6 +21,7 @@
 #include "swing_anim_graph.h"
 #include "traversal.h"
 #include "voice.h"
+#include "webdraw.h"
 #include "world.h"
 
 namespace msm2host {
@@ -41,7 +42,7 @@ struct JumpSeed {
 class Host {
 public:
     void init(const std::string& volumesPath, const std::string& tuningPath, const std::string& animGraphDir,
-              const std::string& engineCacheDir, const std::string& iplActive);
+              const std::string& engineCacheDir, const std::string& iplActive, const std::string& msm2Dir);
     void tick();
     void shutdown();
     // Enter traversal mode now (scripted start, as MSM2's 0x113f010), optionally seeding this velocity (GTA space),
@@ -88,6 +89,7 @@ private:
     Observed state_{};
     std::unique_ptr<GraphSwingAnim> swingAnim_;
     std::unique_ptr<Traversal> trav_;
+    std::unique_ptr<WebDrawer> web_;
     bool active_ = false;
     float rtPrev_ = 1;  // RT last frame: entry needs a fresh press
     float airTime_ = 0;  // seconds GTA's ped has been falling (GTA mode)

@@ -9,7 +9,6 @@
 #include "mxcsr.h"
 #include "natives.h"
 #include "padscript.h"
-#include "webdraw.h"
 #include "webropes.h"
 
 namespace msm2host {
@@ -81,13 +80,14 @@ WebRopes::Hand handLocators(Ped p, int i) {
 }  // namespace
 
 void Host::init(const std::string& volumesPath, const std::string& tuningPath, const std::string& animGraphDir,
-                const std::string& engineCacheDir, const std::string& iplActive) {
+                const std::string& engineCacheDir, const std::string& iplActive, const std::string& msm2Dir) {
     g_hostMxcsr = simd::getcsr();
     world_.load(volumesPath);
     world_.loadCollision(engineCacheDir, iplActive);
     swingAnim_ = std::make_unique<GraphSwingAnim>(animGraphDir);
     trav_ = makePorted(tuningPath, *swingAnim_);
     anim_.load();
+    web_ = std::make_unique<WebDrawer>(msm2Dir);
 }
 
 void Host::forceEnter(const float* velGta, const JumpSeed* jump, bool perch) {
@@ -293,8 +293,12 @@ void Host::tick() {
     {
         GameMxcsr game;
         o.webs->update(hands, dt);
+        web_->beginFrame();
+        // MSM2 seeds a rope's knots with its tube instance's address % 65535; the host's per-rope object is the points.
+        o.webs->forEach([&](const Vec3* points, uint32_t count) {
+            web_->draw(points, count, uint32_t(reinterpret_cast<uintptr_t>(points) % 65535), cp);
+        });
     }
-    o.webs->forEach([&](const Vec3* points, uint32_t count) { drawWeb(points, count, cp); });
     airPrev_ = !o.grounded;
     if (o.grounded) exit("grounded");
     else if (o.cancelled) exit("cancelled");
