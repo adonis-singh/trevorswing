@@ -848,11 +848,9 @@ private:
             carry_ = {};
         } else {
             surfaces_.frame(*world_, m.position, moverDt_);
-            const Vec3 unlinked = actorPos();
-            setActorPos(surfaces_.carry(unlinked));
-            carry_ = actorPos() - unlinked;
             hostMover_.actor = xf_;
             hostMover_.step(moverDt_);
+            carry_ = m.groundOffset + m.groundLift;
             std::memcpy(mover_ + 0x680, &forward_, 12);
         }
         // HeroMoverManager's frame update 0x350abc0 pushes the history after the mover job; HostMover queues a move
@@ -3688,7 +3686,7 @@ private:
     uint32_t frame_ = 0;
     float dt_ = 1.0f / 30.0f;
     Vec3 pos_{}, prevPos_{}, vel_{}, forward_{0, 0, 1}, disp_{};
-    Vec3 carry_{};  // the last mover frame's move of the hero by the vehicle it is linked to
+    Vec3 carry_{};  // the last mover frame's move of the hero by the surface it rides (vf27's ground offset and lift)
     float moverDt_ = 0.0f;  // dt of the step that moved the hero to pos_
     Vec3 stickDir_{}, camForward_{0, 0, 1};
     float stickMag_ = 0, groundAbove_ = 100.0f;

@@ -148,9 +148,9 @@ public:
     // publish, snapshot. The recorded ground point lies under the frame's own target (868 of 868 grounded
     // falls_landings frames), so the probes are read in the frame they are issued in.
     // The mover ends at the placed actor position. A state that queued its move through the mover (Move, MovePose:
-    // +0x150 set) keeps it; for the others the motion holds all of the move, so the queued position +0x11c (MSM2
-    // adds the states' moves, vf22's gravity and vf27's rider motion to it) is the actor position less the ground
-    // offset and lift before vf25.
+    // +0x150 set) keeps it; for the others the motion holds all of the move, so the queued position +0x11c (MSM2's
+    // mover position plus the states' moves and vf22's gravity) is the actor position; vf27 then carries it by the
+    // surface it rides (ground offset and lift).
     void step(float dt);  // queue(), collide() (seat() at the actor while posed), job()
     void queue(float dt);
     void collide();

@@ -63,11 +63,6 @@ void HostSurfaces::vehicle(World& w, int handle) {
     vehicles_.push_back(v);
 }
 
-Vec3 HostSurfaces::carry(const Vec3& hero) {
-    const sfc::MovingSurface* s = Resolve(parent_);
-    return s ? sfc::CarryPoint(*s, hero) : hero;
-}
-
 bool HostSurfaces::step(const msm2::mover::MoverStandard& m) {
     const bool ground = m.ground.sweepValid;
     if (!ground && !Entity(rider_.attach)) return false;

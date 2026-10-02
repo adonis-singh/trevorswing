@@ -274,9 +274,7 @@ void HostMover::queue(float dt) {
     dt_ = dt;
     ++frame_;
     if (!m.active) {
-        const Vec3 a = ActorPosition();
-        m.queued = {a.x - m.groundOffset.x - m.groundLift.x, a.y - m.groundOffset.y - m.groundLift.y,
-                    a.z - m.groundOffset.z - m.groundLift.z};
+        m.queued = ActorPosition();
         m.active = 1;
     }
     mv::Submit(m, *this);
