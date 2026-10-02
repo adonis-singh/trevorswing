@@ -595,3 +595,27 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   tmNoSpeedMomentum now off at 141-142: the host's macro (from move_) sets the swing bit 0x1000 a frame after MSM2.
   First host frame of a seeded run: TM fields 0 (no tmInput before it). rt140 tse_game path: same to 145, 0.69 m
   apart at 419, path error mean 3.59 -> 3.69 m.
+
+## 10-02 11:20 crawl mover (row 121): what MSM2 sets while crawling
+
+- Move: MoverStandard_Move 0x35145b0(mover, disp, facing, 1, 0): +0x77c |= 1 (not read by the ported mover),
+  facing 0x3514d60 (+0x680 = Normalize(facing) unless all components <= 0.001), +0x110 = actor position, 0x3511d80
+  (unless +0x77c bit 1, or bit 11 without the arg: the actor's forward turned to +0x680 within the plane of its up,
+  refUp when they are within 0.999), then 0x3509a00 queues actor + disp. HostMover's queue (queued = actor) is
+  the same move.
+- Up: the crawl activation 0x13dae60 sets mover +0x624 = 1, so Orient (vf24) turns refUp +0x60c toward the
+  surface normal +0x600 with the +0x5e8 spring; the actor's up follows (+0x628 = 2). The stand-in's RotToward with
+  +0x5c8..+0x5d0 is the facing turn of the Move driver (step 7), not the up.
+- BodyCrawl init vf0 0x1530980: timer +0x160 = 0.5, +0x170 = (old & 0xf9) | 1 (corner pull on), handles 0xffff,
+  +0x158 = hero cache; with config record r = 0x107c610([cache+0x80], 6) (r+8 = 0.3, wall-probe.md): shapes
+  {low, high, radius, forward offset} [0] {r8, r12, 0.75, 0}, [1] {r8, 0.8, 0.75, 0}, [2] {r8, 1.8, 0.75, 0},
+  [3] = [4] = {r8, r12, 0.75, 0}, blend from +0x120 {r8, r8 + 0.2, 0.1, 0} (+0x130 copy). Shape 0 needs
+  0x14541f0(actor) (the host's corner hunter answers false); bit 1 is never set; bit 2 only by 0x1531310 /
+  0x15316a0 / 0x1531710, whose only reference is a registration in 0x183620 (script). So the hero crawls with
+  shapes 1 (walls) and 2; r12 is not needed and is not recorded (wh_shapecfg never fires in the test set).
+- Crawl mover settings in wc_move_m (falls_landings, 254 frames) against hero_mover.tmv: capsule +0x70 0.3, +0x74
+  0.775, +0x78 0.025 (ulp noise frame to frame: recomputed), probe radius +0xa4 / +0xc8 / +0xec 0.0125, +0xa8 0.3,
+  +0xf4 -0.775, +0x88 5 rounds with +0x89 1 (body offset in world space), +0xb8 1 (probe offset in world space),
+  +0x100 1, +0x154 0x2060000, rates +0x5c8..+0x5d0 (-1.5, -15, 5.236), +0x5f8 -0. HMM 0x350b270 is a capsule
+  setter of this shape (+0x70, +0x74 * scale, +0x78, +0xac, +0xa4 = min(r/2, cap), +0x88 = 5); its crawl caller
+  is not found yet. HMM 0x10bb120 (crawl mode) swaps the processors and adds WallCrawlPerchClearanceChecker.
