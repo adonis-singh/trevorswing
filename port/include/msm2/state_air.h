@@ -34,7 +34,9 @@ struct JumpLocal {
   float dtScale;     // +0x18 0x29ba820: driver dt = (float)frame dt * dtScale
   uint8_t pad1c[0xe0 - 0x1c];
   double enterTime;  // +0xe0 State: actor time at OnEnter
-  uint8_t pade8[0x180 - 0xe8];
+  uint8_t pade8[0x144 - 0xe8];
+  Vec3 v144;         // +0x144 velocity (HeroStateFallLocal's landing may turn the hero to it)
+  uint8_t pad150[0x180 - 0x150];
   Vec3 f180;         // +0x180 vf29: fall request +0x74
   uint8_t pad18c[0x24c - 0x18c];
   float gravity;     // +0x24c
@@ -72,7 +74,8 @@ struct JumpLocal {
   uint32_t anim344[2];  // +0x344 8-byte reference resolved by 0x34d2e50 -> TM +0x2b0 third argument
   uint8_t pad34c[0x354 - 0x34c];
   uint32_t type;     // +0x354 jump type (0xb/0xc dive, 0x11/0x12 swing jump, 0x27 no re-jump, 0x38 air trick)
-  uint8_t pad358[0x364 - 0x358];
+  uint32_t type358;  // +0x358 jump type the Fall landing passes once the processor's anim changed (its vf50)
+  uint8_t pad35c[0x364 - 0x35c];
   uint8_t f364;      // +0x364 vf29: bit 0 -> fall request +0x98 bit 1
   uint8_t f365;      // +0x365 mover +0x461 / +0x448 gate on the apex test
   uint8_t pad366[0x36b - 0x366];
