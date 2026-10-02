@@ -1,10 +1,11 @@
 // The ped physics step on an engine-built ped: the player's GTA5_Enhanced.exe mapped by tse::mapGtaImage, the ped's
-// object graph loaded from a ped_image.py capture (tse::GtaCapture), and the four translations (ProcessPhysics, the
-// collider job, the write-back, the ground update) run in recorded order on that memory, as tse_ped_dump_trace --loop
-// does on the dump, with its rules: bytes no dump covers go back to the capture before each call; the call's memory
-// is compared with its pre dumps (4-byte words at the mapped addresses), then the dumps --loop applies are applied
-// (the collider job only its image dumps, ProcessPhysics also those of the hooks inside it): all their words, or with
-// --inputs only the words listed in the inputs file (lines "label +offset", --loop labels).
+// object graph loaded from a ped_image.py capture (tse::GtaCapture), and the five translations (ProcessPhysics, the
+// collider job, the ground from the contacts, the write-back, the ground update) run in recorded order on that
+// memory, as tse_ped_dump_trace --loop does on the dump, with its rules: bytes no dump covers go back to the capture
+// before each call; the call's memory is compared with its pre dumps (4-byte words at the mapped addresses), then the
+// dumps --loop applies are applied (the collider job only its image dumps, ProcessPhysics also those of the hooks
+// inside it): all their words, or with --inputs only the words listed in the inputs file (lines "label +offset",
+// --loop labels).
 //
 //   tse_ped_host_replay <capture> <GTA dir> <out> [--inputs file] [--access out] <recording dir>...
 // <out> gets the differing words as --loop writes them; --access the first accesses of each call (writeAccess). Camera heading and pitch (the engine camera's input) are
@@ -233,7 +234,7 @@ int main(int argc, char** argv) {
         g_keepBase = true;
         auto idx = [&](const ts::CallRecord* r) { return static_cast<size_t>(r - rec.records.data()); };
         std::vector<ts::Call> events, nested, camera, jobs = rec.calls("pj_job");
-        for (const char* h : {"pp_process", "pj_vel", "pp_post", "pp_ground"})
+        for (const char* h : {"pp_process", "pj_vel", "pp_impacts", "pp_post", "pp_ground"})
             for (auto& c : rec.calls(h))
                 if (c.pre && c.post) events.push_back(c);
         for (const char* h : {"pp_prestep", "pp_angvel", "pp_desvel", "pp_apply"})
@@ -385,6 +386,7 @@ int main(int argc, char** argv) {
             if (code == 0) {
                 if (h == "pp_process") tse::pedphys::processPhysics(rcx, r.xmm_f(1), r.r8, r.r9);
                 else if (h == "pp_post") tse::pedphys::postPhysics(rcx, pedp->map(r.rdx), r.r8);
+                else if (h == "pp_impacts") tse::pedphys::impacts(rcx, pedp->map(r.rdx));
                 else if (h == "pp_ground") {
                     std::memcpy(groundArg, reinterpret_cast<const void*>(rcx + 0x60), 0x40);
                     tse::pedphys::groundUpdate(rcx, reinterpret_cast<uint64_t>(groundArg));

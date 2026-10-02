@@ -10,8 +10,10 @@
 // --trace out: single-steps the calls and writes one executed RVA per line; prints the indirect call targets.
 // --lifted: runs each call on the original code and on the translation of its hook (pp_process processPhysics, pp_post
 // postPhysics, pp_ground groundUpdate, pp_impacts impacts), compares.
-// --loop out [--access out]: the whole physics step on persistent memory (runLoop): which inputs other GTA code
-// writes; with --access also every call's first accesses and the pages they touch (accessEnd, for ped_image.py).
+// --loop out [--access out] [--trace out]: the whole physics step on persistent memory (runLoop): which inputs other
+// GTA code writes; with --access also every call's first accesses and the pages they touch (accessEnd, for
+// ped_image.py); with --trace the original functions instead of the translations, single-stepped (the states the
+// loop reaches that the per-call traces do not).
 #include <algorithm>
 #include <array>
 #include <csetjmp>
@@ -39,6 +41,8 @@ uint64_t g_ring[64];
 uint32_t g_ringAt = 0;
 sigjmp_buf g_callJmp;
 uint64_t g_faultRip = 0, g_faultAddr = 0;
+
+constexpr uint64_t kColliderJob = 0x1077ec0;  // rage collider integration job (pj_vel runs inside it)
 
 bool in_image(uint64_t a) { return a >= g_exe.base && a < g_exe.base + g_exe.size; }
 
@@ -318,7 +322,7 @@ int runJobs(const ts::Recording& rec, const char* out) {
             bool sleep = false;
             for (auto& d : v.hook->dumps) sleep |= d.label == "sleep";
             if (!sleep) put(0xd0, 0, 1);  // the sleep tracker update 0x1076270 needs [collider+0x20]
-            Args a = {(uint64_t)jobCopy, 0, 0, 0, {}, g_exe.base + 0x1077ec0, 0, 0};
+            Args a = {(uint64_t)jobCopy, 0, 0, 0, {}, g_exe.base + kColliderJob, 0, 0};
             if (sigsetjmp(g_callJmp, 1) == 0) {
                 invoke(&a);
                 std::memcpy(col, (void*)c, sizeof col);
@@ -556,10 +560,10 @@ void accessEnd(FILE* f, size_t n, const ts::Call& c, const std::vector<const ts:
 
 // --loop out: the player's physics step on persistent memory, in recorded order: ProcessPhysics (translation), the
 // integration job for the player's collider (translation, on a one-collider copy of the job pj_vel ran in), the
-// write-back and the ground update 0x1b50640 (translations). Before each call, memory is compared with
-// the call's pre dumps (4-byte words), then the dumps are applied. A word that differs was written outside these
-// four functions between the calls: an input the engine's host must produce. Writes per word: hook label +offset
-// calls differing, calls compared, first (previous-step value, recorded value).
+// ground from the contacts 0x1b53480, the write-back and the ground update 0x1b50640 (translations). Before each
+// call, memory is compared with the call's pre dumps (4-byte words), then the dumps are applied. A word that differs
+// was written outside these five functions between the calls: an input the engine's host must produce. Writes per
+// word: hook label +offset calls differing, calls compared, first (previous-step value, recorded value).
 void writeMissing(const char* path) {
     if (!path) return;
     FILE* f = std::fopen(path, "w");
@@ -567,10 +571,30 @@ void writeMissing(const char* path) {
     std::fclose(f);
 }
 
-int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const char* out, FILE* accessFile) {
+// --trace: one executed RVA per line, then the indirect call targets seen
+void writeTrace(const char* path) {
+    FILE* f = std::fopen(path, "w");
+    uint64_t count = 0;
+    for (uint64_t r = 0; r < g_exe.size; r++)
+        if (g_trace[r >> 3] & (1 << (r & 7))) {
+            std::fprintf(f, "%lx\n", (unsigned long)r);
+            count++;
+        }
+    std::fclose(f);
+    std::printf("trace: %lu distinct instructions -> %s\n", (unsigned long)count, path);
+    for (auto& [site, ts] : g_icalls)
+        for (uint64_t t : ts) {
+            bool img = in_image(t);
+            std::printf("icall %#lx -> %s%#lx\n", (unsigned long)site, img ? "rva " : "",
+                        (unsigned long)(img ? t - g_exe.base : t));
+        }
+}
+
+int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const char* out, FILE* accessFile,
+            bool original) {
     auto idx = [&](const ts::CallRecord* r) { return static_cast<size_t>(r - rec.records.data()); };
     std::vector<ts::Call> events, nested, jobs = rec.calls("pj_job");
-    for (const char* h : {"pp_process", "pj_vel", "pp_post", "pp_ground"})
+    for (const char* h : {"pp_process", "pj_vel", "pp_impacts", "pp_post", "pp_ground"})
         for (auto& c : rec.calls(h))
             if (c.pre && c.post) events.push_back(c);
     for (const char* h : {"pp_prestep", "pp_angvel", "pp_desvel", "pp_apply"})
@@ -705,19 +729,27 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const c
         }
         int code = sigsetjmp(g_callJmp, 1);
         if (code == 0) {
-            alarm(kCallSeconds);
-            if (h == "pp_process") tse::pedphys::processPhysics(r.rcx, dt, r.r8, r.r9);
-            else if (h == "pp_post") tse::pedphys::postPhysics(r.rcx, r.rdx, r.r8);
-            else if (h == "pp_ground") tse::pedphys::groundUpdate(r.rcx, r.rdx);
-            else {
+            alarm(original ? kTraceCallSeconds : kCallSeconds);
+            if (h == "pj_vel") {
                 counter = 0, index = 0, array = r.rcx, outFlag = 0;
                 auto jb = job->pre_dump("job");
                 std::memcpy(jobCopy, jb.data(), sizeof jobCopy);
                 auto put = [](size_t o, uint64_t val, size_t n) { std::memcpy(jobCopy + o, &val, n); };
                 put(0x90, (uint64_t)&counter, 8), put(0x98, 1, 4), put(0xa0, (uint64_t)&index, 8);
                 put(0xa8, (uint64_t)&array, 8), put(0xe0, (uint64_t)&outFlag, 8);
-                tse::pedphys::colliderJob((uint64_t)jobCopy);
             }
+            if (original) {
+                Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.base + c.hook->rva, 1, 0};
+                for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
+                std::memcpy(a.xmmHi, r.xmm[4], sizeof a.xmmHi);
+                if (h == "pj_vel") a.rcx = (uint64_t)jobCopy, a.fn = g_exe.base + kColliderJob;
+                g_prev = 0;
+                invoke(&a);
+            } else if (h == "pp_process") tse::pedphys::processPhysics(r.rcx, dt, r.r8, r.r9);
+            else if (h == "pp_post") tse::pedphys::postPhysics(r.rcx, r.rdx, r.r8);
+            else if (h == "pp_ground") tse::pedphys::groundUpdate(r.rcx, r.rdx);
+            else if (h == "pp_impacts") tse::pedphys::impacts(r.rcx, r.rdx);
+            else tse::pedphys::colliderJob((uint64_t)jobCopy);
             alarm(0);
             ran[h]++;
         } else {
@@ -874,8 +906,9 @@ int main(int argc, char** argv) {
 
     if (jobOut) return runJobs(rec, jobOut);
     if (loopOut) {
-        int rc = runLoop(rec, snap, loopOut, accessOut ? std::fopen(accessOut, "w") : nullptr);
+        int rc = runLoop(rec, snap, loopOut, accessOut ? std::fopen(accessOut, "w") : nullptr, traceOut != nullptr);
         writeMissing(missingOut);
+        if (traceOut) writeTrace(traceOut);
         return rc;
     }
     auto calls = rec.calls(hookName);
@@ -968,26 +1001,12 @@ int main(int argc, char** argv) {
                     (unsigned long)key.second, (unsigned long)k);
     writeMissing(missingOut);
     if (traceOut) {
-        FILE* f = std::fopen(traceOut, "w");
-        uint64_t count = 0;
-        for (uint64_t r = 0; r < g_exe.size; r++)
-            if (g_trace[r >> 3] & (1 << (r & 7))) {
-                std::fprintf(f, "%lx\n", (unsigned long)r);
-                count++;
-            }
-        std::fclose(f);
-        std::printf("trace: %lu distinct instructions -> %s\n", (unsigned long)count, traceOut);
         for (auto& [rva, ring] : faultRing) {
             std::printf("last instructions before the fault at %#lx:", (unsigned long)rva);
             for (uint64_t x : ring) std::printf(" %lx", (unsigned long)x);
             std::printf("\n");
         }
-        for (auto& [site, ts] : g_icalls)
-            for (uint64_t t : ts) {
-                bool img = in_image(t);
-                std::printf("icall %#lx -> %s%#lx\n", (unsigned long)site, img ? "rva " : "",
-                            (unsigned long)(img ? t - g_exe.base : t));
-            }
+        writeTrace(traceOut);
     }
     return 0;
 }
