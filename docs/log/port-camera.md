@@ -240,3 +240,15 @@ It compares the whole mover (0x3d8 bytes) after the call.
   fall, swing, release and fall (2.65 m at 130, 3.83 m at 410); sheet data/scratch/camera-port/vf36/sheet_jc2.png.
   camera_host full test set (main of 06:4x + mine): both passes 0 mismatches except gta_ctrl peter_zip_wings
   4b8 (the cut blend above) and gta_upcheck swing_kick 6062 (up-check ray hit, open).
+- 09:55: swing_kick gta_upcheck 6062 fixed. Mode 2 resumed there after 633 frames; MSM2's handle from 5429 was no
+  longer live (0x2beead0: the handle's word +2 is the issue frame 0xc10e6f4, compared with the slot in the pool
+  .data 0xbea84d0; slot +0xa == 3 is done), so it cast a new ray at this frame's A, while the host read the old
+  query at 5429's A. Test set (18 sessions with mode 2): every read 1 frame after its issue uses the query (150),
+  the one at 633 frames a new ray, none in between. GtaCameraWorld keeps a query for the next frame only (STAND-IN
+  for the pool's slot lifetime). camera_host swing_kick + peter_zip_wings: gta_upcheck 151/0.
+- 09:55: hand-over placement on testset/peter_fall_rt140 (place 4308: first hosted frame 9910): gap 1.12 m at the
+  placement, 5 cm by 9950, then 0.59 m at 10170 and the maximum 2.4 m / 4.0 deg at 10265-10280 in the jump after
+  the release, 350 frames later. Placed vs recorded at 9910: mover +0x2c8, yaw/pitch (< 0.002 rad), pivot_off,
+  off_level/off_neg/off_pos (start values vs MSM2's blended ones), blender lag (0.45 m) and up_vel 2.43;
+  controller blend block (65 / 1.35 / offsets 0 vs 62.2 / 1.26 / -0.92,-0.18,-4.04). The late gap is state the
+  placement leaves different that a later state reads; not located.
