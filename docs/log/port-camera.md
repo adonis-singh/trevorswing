@@ -345,3 +345,17 @@ cm = [cache+0x108]. Hosted, with the HostCamera call:
 Not hosted: the 180 camera [cache+0x180], the AnimTo camera curve registry
 (0x2cf5d60 / 0x2cf5f70: curves, not the camera manager). CornerSling's CameraFov is the traversal config +0x1fb4,
 not a camera read.
+
+## 10-02 15:30 MSM2's frame clock on the host (user 13:05 item 5, in-traversal camera steps)
+
+- land4-20261002-143108: the 30 large camera-to-hero offset steps sit on GTA frame-time hitches (dt 0.018 ->
+  0.0667 -> 0.020). The hero moves v * 0.0667 that frame; the camera's vertical follow in the fall
+  (JumpCamera_Update: the mover's frame displacement actorDelta - pub178, which the host's mover step at the start
+  of the frame wrote with the last frame's dt, then a spring for the rest) moves by the last frame's, and catches
+  up the next frame. tse_game with 66.7 ms rows at 60/100/140 (dive/run_hitch.py): offset steps 0.84 / 1.67 m.
+- MSM2 never feeds that: its game dt (0xc10e6e8) is its frame clock 0x315af50, the mean of the last 6 QPC frame
+  intervals capped at 1/15 s (testset/high_swings: a 424 ms stall moves dt 0.0342 -> 0.0385; largest dt change
+  0.008 per frame; n = 6 fits to 0.1 ms). frameclock.h ports it and Host::tick steps the traversal with it
+  (pad scripts keep MSM2's recorded dt). Same tse_game run with the clock's dts: 0.14 / 0.30 m.
+- demo.csv's cam_* (GET_FINAL_RENDERED_CAM_*, read in logTick after the host step) are the last rendered frame's
+  camera, one row behind x/y/z: rt140 sbs cam_dist error vs MSM2 0.31 m with the same row, 0.15 m with the next.

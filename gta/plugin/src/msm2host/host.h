@@ -16,6 +16,7 @@
 #include "anim.h"
 #include "anim_gta.h"
 #include "crossgame.h"
+#include "frameclock.h"
 #include "ported.h"
 #include "swing_anim_graph.h"
 #include "traversal.h"
@@ -68,6 +69,7 @@ private:
     GtaClipSink clips_;
     AnimDriver anim_{clips_};
     Voice voice_;
+    FrameClock clock_;
     GVec cmdPrev_{};  // velocity set on the ped last traversal frame
     // The traversal's own position and velocity, never read back from the ped: GTA's physics step after the host's
     // coords + velocity set falls about 0.5 m/s short horizontally while the ped is on foot (IS_ENTITY_IN_AIR 0),

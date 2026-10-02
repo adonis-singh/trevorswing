@@ -164,7 +164,7 @@ void Host::tick() {
     cross_.frame();
     Ped p = player();
     const float frameTime = MISC::GET_FRAME_TIME();
-    const float dt = padScriptDt(MISC::GET_FRAME_COUNT(), frameTime);
+    const float dt = padScriptDt(MISC::GET_FRAME_COUNT(), clock_.step(frameTime));
     if (easeCam_ && (easeLeft_ -= frameTime) <= 0) endEase();
     bool dead = ENTITY::IS_ENTITY_DEAD(p, false);
     if (PED::GET_PED_PARACHUTE_STATE(p) == -1) {
