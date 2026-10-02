@@ -7,6 +7,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <stdexcept>
 #include <string>
 
 #include "camera_world.h"
@@ -66,6 +67,16 @@ struct Builder {
 
     if (need("start", name)) {
       t.ctrl = ctrl_of(upd.front());
+      // The swing module as MSM2 leaves it when it first goes inactive: at the start it has never run (its timers
+      // and swing vectors are NaN), and the host camera starts on a hero that has played.
+      const ts::Call* off = nullptr;
+      for (auto& c : upd)
+        if (ctrl_of(c).swingcam.was_active && !camtest::load<FollowController>(c.post_dump("ctrl")).swingcam.was_active) {
+          off = &c;
+          break;
+        }
+      if (!off) throw std::runtime_error(name + ": the swing camera module never goes inactive");
+      t.ctrl.swingcam = camtest::load<FollowController>(off->post_dump("ctrl")).swingcam;
       t.mv = camtest::load<FollowCameraMover>(fa.front().pre_dump("mv"));
       t.matrix = camtest::load<CamObj>(fa.front().pre_dump("cam")).m;
       t.lens = ts::at<float>(fov.need(rec, outh.need(rec, upd.front())).pre_dump("lens"), 0x74);
