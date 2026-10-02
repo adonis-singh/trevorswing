@@ -472,6 +472,11 @@ public:
         o.forward = forward_;
         o.line = move_ == Move::Swing;
         if (o.line) o.lineAnchor = attachWorld(p().handLocal);
+        // The point launch's web lines run from the intro's shot to the plant (testset point_launch video 668-680).
+        if (move_ == Move::LaunchPull && !msm2::launch::WindowPhase(launch_.processor())) {
+            o.line = true;
+            o.lineAnchor = launch_.processor().WorldPoint;
+        }
         o.camera = cam_;
         o.cameraFov = verticalFov(fov_);
         o.state = stateName();
