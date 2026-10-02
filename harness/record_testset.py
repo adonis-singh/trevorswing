@@ -24,8 +24,8 @@ Session file:
 The run fails if a hook cannot be installed (the DLL exits the game; the error shows the hook log's FATAL
 line). A session that ran below MIN_FPS (the pads drift), whose hero enters a state fewer times than
 expected, or ends up swimming, is recorded again
-(up to TRIES times in all); if every try fails, the last one is kept in the
-set directory but left out of tests/testset.txt and listed under problems.sessions_failed (the pads are not
+(up to TRIES times in all, and TRIES more after all other sessions); if every try fails, the last one is
+kept in the set directory but left out of tests/testset.txt and listed under problems.sessions_failed (the pads are not
 deterministic; one bad session should not throw away the others). Hooks never called
 in any session and dumps unreadable in every call are listed under "problems" in summary.json and printed.
 The MSM2 lock is taken for each recording and released after it, so other workstreams can get in between;
@@ -82,6 +82,7 @@ def committed_specs_changed():
 
 
 TRIES = 3
+ROUNDS = 2  # sessions failing all TRIES are retaken once more after the others (load comes and goes)
 MIN_FPS = 25  # the game's time step varies with frame rate and the pads are per frame; at 11 fps they miss
 
 
@@ -266,6 +267,14 @@ def record_set(sources):
         blobs.write_text(json.dumps(dict(sources), indent=2) + "\n")
     t0 = time.time()
     metas = {name: record_session(name, union, sources) for name in names}
+    for _ in range(ROUNDS - 1):
+        failed = [n for n in names if metas[n]["check_failed"]]
+        if not failed:
+            break
+        print(f"retaking the sessions that failed every try: {failed}", flush=True)
+        for n in failed:
+            shutil.rmtree(new / n)
+            metas[n] = record_session(n, union, sources)
     hooks, problems = check_set(metas)
     problems["sessions_failed"] = {n: m["check_failed"] for n, m in metas.items() if m["check_failed"]}
     passed = [n for n in names if not metas[n]["check_failed"]]
