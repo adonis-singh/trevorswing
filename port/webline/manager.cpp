@@ -238,6 +238,11 @@ void ReleaseHandle(RopeManager& m, uint32_t* handle, bool now, bool keep, RopeCa
   if (!keep) *handle = 0;
 }
 
+void ReleaseAfter(RopeManager& m, const uint32_t* handle, float t) {
+  m.release_timer = t;
+  m.release_handle = *handle;
+}
+
 void SingleHand(RopeManager& m, uint32_t handle, RopeCalls& c) {
   if (Lookup(m, handle)) c.Record(m, uint16_t(handle)).slot2 = -1;
 }

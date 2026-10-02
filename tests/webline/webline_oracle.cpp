@@ -636,6 +636,7 @@ int main(int argc, char** argv) {
   const auto twoHands = o.fn<void(MSABI*)(RopeManager*, uint32_t)>(0x10ebae0);
   const auto setGrabTime = o.fn<void(MSABI*)(RopeManager*, uint32_t, float)>(0x10ebb40);
   const auto delayRelease = o.fn<void(MSABI*)(RopeManager*, uint32_t, uint32_t, float)>(0x10ebbc0);
+  const auto releaseAfter = o.fn<void(MSABI*)(RopeManager*, const uint32_t*, float)>(0xab2710);
 
   long failed = 0, killed = 0, hand = 0, strandUpd = 0, swayed = 0, arrived = 0, fixed = 0, released = 0;
   long created = 0, reused = 0, acquiredNew = 0, fades = 0, dissolves = 0, callbacks = 0, delayed = 0;
@@ -830,12 +831,14 @@ int main(int argc, char** argv) {
                                       twoHands(&g_m, g2);
                                       setGrabTime(&g_m, g3, gt);
                                       delayRelease(&g_m, d0, d1, dtime);
+                                      releaseAfter(&g_m, &g1, gt);
                                     },
                                     [&] {
                                       SingleHand(g_m, g1, g_calls);
                                       TwoHands(g_m, g2, g_calls);
                                       SetGrabTime(g_m, g3, gt, g_calls);
                                       DelayRelease(g_m, d0, d1, dtime, g_calls);
+                                      ReleaseAfter(g_m, &g1, gt);
                                     }))
       unitFailed[9]++;
     resetPool();

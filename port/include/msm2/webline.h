@@ -319,6 +319,8 @@ void SetSlot(RopeManager& m, uint32_t handle, int32_t slot, RopeCalls& c);
 void Release(RopeManager& m, Rope& r, bool now, RopeCalls& c);
 // 0xab25e0(m, &handle, now, keep): Release on a valid handle; the handle is cleared unless keep.
 void ReleaseHandle(RopeManager& m, uint32_t* handle, bool now, bool keep, RopeCalls& c);
+// 0xab2710(m, &handle, t): release the handle when t runs out (UpdateManager); the handle is kept.
+void ReleaseAfter(RopeManager& m, const uint32_t* handle, float t);
 // Hero 0x10ebd00(m, handle): the hand curve follows one hand (record slot2 -1).
 void SingleHand(RopeManager& m, uint32_t handle, RopeCalls& c);
 // Hero 0x10ebae0(m, handle): the other hand joins the hand curve (slot2 = 1 for slot 0, 0 for slot 1).
