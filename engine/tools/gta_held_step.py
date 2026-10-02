@@ -37,7 +37,8 @@ def peek_pages(want, have, out, depth):
 
 def capture(rec, hook, replay, trigger=None):
     pre, post, miss = rec / "pre.bin", rec / "post.bin", rec / "missing.txt"
-    # the game stops answering after a minute or two on a held main thread: the pages of the last capture first
+    # the game stops answering after a minute or two on a held main thread: the pages of the last capture first,
+    # with the pages they point to now (objects moved or added since)
     old = pre.read_bytes() if pre.exists() else b""
     seed = {struct.unpack_from("<Q", old, o)[0] for o in range(0, len(old), 16 + 4096)}
     ctl.send("rec_start", rec.name)
@@ -59,7 +60,7 @@ def capture(rec, hook, replay, trigger=None):
             old.append(f"{rva}={ctl.send('poke', f'img+0x{rva}', value).split()[2]}")
     print("serial", " ".join(old), flush=True)
     pre.touch()
-    have = peek_pages(seed, set(), pre, 0)
+    have = peek_pages(seed, set(), pre, DEPTH if seed else 0)
     reread = False
     for r in range(ROUNDS):
         p = subprocess.run([str(replay), str(rec), "--missing", str(miss)], capture_output=True, text=True,
