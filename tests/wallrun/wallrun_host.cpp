@@ -239,6 +239,7 @@ struct Run {
   // Loop clip 0x3397cc6a frames, and those whose layer 0 rate is not clamp(mover speed / the clip's root speed,
   // 0.15, 1.15) (0x1420730).
   int loopFrames = 0, loopRateOff = 0;
+  float angleMin = 1.0f, angleMax = 0.0f;  // WallRun_Angle bound to Wall_Run and Wall_Run_Intro_L/R
   // HeroStateWallRunAnimToWallRun: first frame, frames in it, the clip it requested, whether it re-entered the
   // wall run; the hero's position when it left.
   int animToFrame = -1, animToFrames = 0;
@@ -412,6 +413,10 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
           const float root = Len(anim.rootMotion(*in, 0.0f, in->duration - 1e-4f).t) / in->duration;
           r.loopFrames++;
           r.loopRateOff += std::fabs(in->rate - std::fmin(std::fmax(Len(f.moverVel) / root, 0.15f), 1.15f)) > 1e-4f;
+        }
+        if (const uint32_t c = in->cls->hash(); c == 0x3397cc6a || c == 0x0fb9fcee || c == 0xf5b6c18d) {
+          const float angle = std::bit_cast<float>(anim.heroGraph().BoundBits(*in, 0x4c4ff823));
+          r.angleMin = std::fmin(r.angleMin, angle), r.angleMax = std::fmax(r.angleMax, angle);
         }
       }
       if (wr.idle()) r.idleMinZ = std::fmin(r.idleMinZ, pos.z), r.idleMaxZ = std::fmax(r.idleMaxZ, pos.z);
@@ -666,10 +671,17 @@ int main(int argc, char** argv) {
     Host sw;
     const Run g = fly(wr, anim, input, inputNow, sw, {.vel = {8.76f, 20.0f, 14.57f}, .camYaw = yaw}, ledges, lh);
     std::printf("swing in (cam %.0f deg): started frame %d at y %.2f, %d wall frames, top y %.2f, exit (%.2f, %.2f, "
-                "%.2f) frame %d\n",
-                yaw, g.startFrame, g.startY, g.wallFrames, g.topY, g.exitPos.x, g.exitPos.y, g.exitPos.z, g.exitFrame);
-    const bool up = g.topY > g.startY + 10.0f, side = g.topY < g.startY + 0.5f && std::fabs(g.exitPos.x) > 5.0f;
-    k.eq_u32(yaw == 0.0f ? up : side, 1, yaw == 0.0f ? "camera on the normal: runs up" : "camera 90 deg off: runs sideways", 0);
+                "%.2f) frame %d, WallRun_Angle %.2f..%.2f\n",
+                yaw, g.startFrame, g.startY, g.wallFrames, g.topY, g.exitPos.x, g.exitPos.y, g.exitPos.z, g.exitFrame,
+                g.angleMin, g.angleMax);
+    // WallRun_Angle picks the loop clip: 0.5 wall_run_up, 0 / 1 the sideways wall_run (mirrored at 1).
+    const bool sampled = g.angleMin <= g.angleMax,
+               up = sampled && g.topY > g.startY + 10.0f && g.angleMin > 0.4f && g.angleMax < 0.6f,
+               side = sampled && g.topY < g.startY + 0.5f && std::fabs(g.exitPos.x) > 5.0f &&
+                      (g.angleMax < 0.1f || g.angleMin > 0.9f);
+    k.eq_u32(yaw == 0.0f ? up : side, 1,
+             yaw == 0.0f ? "camera on the normal: runs up on wall_run_up" : "camera 90 deg off: runs sideways on wall_run",
+             0);
   }
 
   Host j;
