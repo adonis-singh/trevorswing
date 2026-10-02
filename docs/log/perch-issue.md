@@ -462,3 +462,19 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - After the fall exits to GTA's ground, +0x77c is 0x8000, as MSM2 shows between states and around Idle/Run
   (abilities_ground GetHeroPointerCache dumps), so vf22 runs; it was the abort before.
 - 0x77c writer scan: data/scratch/perch-issue/scan77c.py. Flags per state: flags_states.py.
+
+## 10-02 05:00 body processor located (next: port), crawl on HostMover plan
+
+- MoveSubmit 0x3515f60 runs, per mover: vf20 (vf25, vf27, +0x774), vf14 0x3509060, then the body processor's
+  vf10(1) when queued. MoveProcessorBodyStandard vf10 0x35235b0 -> 0x3526940 (body sweep) for +0x154 & 0x2000003 ==
+  0x2000000 (the hero). Decompiles: data/re/decomp/{3526940,35235b0,3525b30,3522bb0,3522e10,3526300,3526400,
+  3522d10,3522da0}.c. 0x3526940 builds a collision request (0x2bcdee0, 0x2bd6cd0/0x2bd6bc0, 0x2bce040 with mover
+  +0x84) and the processor's vf14; samples four points (0x3526300 / 0x3526400 offsets from mover +0x4c plus body
+  +0x6c, each through 0x3522bb0) and compares them with last frame's (MoveSubmit-side object [proc+0xb8] +0x6c..).
+- Crawl on HostMover, in order: (1) port the body processor (standard, then BodyWallCrawl 0x15317d0); (2) HostMover
+  slots for body/ground processors, crawl mode 0x10bb120 swapping in GroundWallCrawl (= GroundProc + SurfaceProc,
+  both ported) and BodyWallCrawl; (3) the crawl's mover writes (+0x624 = 1 at activation 0x13dae60, up (0,1,0) and
+  +0x624 = 0 on leaving 0x13da720) go to the hero mover; (4) delete Core::Mover / crawlMove. wc_move_m full mover
+  dumps asked of msm2-harness (10-02 04:50).
+- Corner driver replay: the 10-02 set's union predates wc_cornerl_a / wccl_* (only wc_cornerl_on/check), so it
+  waits for the next daily set.
