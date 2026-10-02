@@ -32,7 +32,10 @@ WallCrawlCustomIKTargets 0x5427428 (+ perch variants), MeleeParkourCustomIKChain
    (point = its +0x48 row), +0x58 joint hash, +0x5c driven, +0x5e caller flag) updates weights in vf11
    0x325da60(mgr, dt): an undriven entry moves toward its target weight (MoveTowards, or snaps when mgr +0x5d); a
    driven one reads the animation graph float named by the chain hash (0x28cbff0, two fallback hashes) clamped to
-   0..1, and stops being driven once the float is gone or below 1e-4 with target weight 0.
+   0..1, and stops being driven once the float is gone or below 1e-4 with target weight 0. 0x325e410(mgr, hash)
+   makes an entry driven (target weight 1, weight 0, rate 0); 0x325e670 undoes it. Callers: BeamWalkIKTarget vf7
+   0x1445e00 (both legs, manager [cache+0x310]), 0xf3ac40 / 0xf3af20 / 0xf3ce40 (vtable 0x541b1d0: both arms and
+   0x1cd17317 / 0x2b230901, chains Peter's rig does not have).
 2. vf12 0x325dc70(mgr, actor, .., targets, i) per entry: weight (< 1e-4: skip) times a global scale (0x4a03e8ac); the
    chain-target component's record for the chain wins when its +0x8a is set (matrix target), else the entry's own
    target by kind (0 world point, 1 world matrix, 2 point in an entity's frame, 3 matrix in an entity's frame, 4
@@ -67,8 +70,11 @@ Trevor's rig: `anim/ik_rig.py` -> data/anim/ik/trevor.tsik (Peter's section rebu
 player_two bone order, tags appended). What a visible result still needs, in order:
 
 1. Weights: the leg entries are driven by the anim output named by the chain hash (0x28cbff0: anim component +0x6a4
-   count, +0x6a8 hashes, +0x8ac 16-byte values), filled during the anim update from the clips; our .npz clips have
-   no float channels (asked anim-blend 17:2x).
+   count, up to 129 hashes at +0x6a8, 16-byte values at +0x8ac). The chain hashes are crc32 of locator names
+   (0x6c8e2082 igLoc_foot_l, 0x96811de1 igLoc_foot_r, 0xbb15a07f igLoc_LF_gunAttach, 0xa8a6e397
+   igLoc_RT_gunAttach). No clip or animset of Peter's stack has a channel with those names: they occur only as the
+   TriggerLocator of sound events (event types 0x3609711f / 0xf786c9b6) in 38 clips. What the perch weight is in
+   game is measured by `ik.spec` (dev take abilities-ik1).
 2. Targets: the chain-target component's records (perch: BeamWalkIKTarget 0x546e908; landing / strafe: their
    states' vf24 / vf34) or the IKManager entry's own target by kind.
 3. Store: slot.target = E * inverse(H) * T with E the end joint's world matrix and H the model locator named by the
