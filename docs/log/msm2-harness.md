@@ -449,3 +449,10 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   perched (no state entered in 261 frames); his A jump lands in a street courtyard, so this save has no standing
   roof edge. Not pursued: the 0 s sprint hold step-down is MSM2's rule (lead 11:42), TSAIR014 has kind 9 from
   swing_jump_chain. Session and take deleted.
+
+## 10-02 17:06 next test set scheduled
+
+- tmux harness-rec sleeps until 00:05, then runs record_testset on msm2b (5 tries) into data/scratch/harness/testset.log:
+  30 sessions, adding peter_swing_launch, peter_slingshot, peter_charge_jump (no camera turn, abilities' 15:47/15:55
+  pads). Specs and jsons come from main at 00:05. After publish: copy tests/testset.txt to the worktree, merge.
+- testset.1002-0256 deleted 16:56 except swing_jump_chain (airtuning.py source).
