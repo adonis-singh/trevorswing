@@ -3,12 +3,12 @@
   "pad": "harness/pads/testset/peter_fall_rt140.pad",
   "hero": "peter",
   "spot": {
-    "x": -111.5,
-    "y": -1019.5,
-    "z": 53.26,
-    "heading": 253.1
+    "x": 274.5,
+    "y": -49.5,
+    "z": 83.27,
+    "heading": 222.5
   },
-  "spot_source": "sbs_spot.py --top 40 tse_game rank 3: path 5.6 m mean (17 max) from Peter's over 0-420, rope at attach 47.8 m vs 47.7, 0 heightmap misses (the old spot: 18.5 m, rope 51.7); GTA collision clear (probe-20261002-071026)",
+  "spot_source": "sbs_spot.py --top 150 then heading refinement: 225 turned -2.5 deg; tse_game height 1.21 m mean from Peter's over 0-420 (path 3.6 m), height at 310 24.5 vs 24.1, release 314 vs 312; GTA collision clear (probe-20261002-083437)",
   "clock": [
     14,
     0
