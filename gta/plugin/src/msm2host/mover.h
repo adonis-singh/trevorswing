@@ -100,6 +100,9 @@ public:
     Mat4 actor{};
 
     HostBody body;
+    // HeroMoverManager's crawl mode (0x10bb120): the body processor is MoveProcessorBodyWallCrawl, whose frame
+    // HostWallCrawl's crawlMove stands in for (STAND-IN), so the body is seated at the actor instead of collided.
+    bool crawling = false;
     // One frame for the hero moving from the mover position toward the actor position over dt, in MoveSubmit
     // 0x3515f60's order (after the states, before the mover job; dev/vf25-order-1): the move is queued, MoveSubmit
     // vf25 0x350fb60 (the rider step on last frame's ground, up = refUp, move = queued - position, the standing move
@@ -112,13 +115,15 @@ public:
     // The mover ends at the placed actor position. The states' motion holds all of the move, so the queued
     // position +0x11c (MSM2 adds the states' moves, vf22's gravity and vf27's rider motion to it) is the actor
     // position less the ground offset and lift before vf25.
-    void step(float dt);  // queue(), collide(), job()
+    void step(float dt);  // queue(), collide() (seat() at the actor while crawling), job()
     void queue(float dt);
     void collide();
     void job();
+    // The body as a collected frame at `pos` leaves it: the target there, the capsule's ends (+0x190..+0x1a4,
+    // 0x3526510) and the body's history, so the next frame's body processor sees no change of shape.
+    void seat(const Vec3& pos);
     // Puts the mover at `pos` as the teleport 0x35130e0 does (position, queued position, target and eased target),
-    // with the capsule's ends there (+0x190..+0x1a4, 0x3526510) and saved in the body's history as a collected frame
-    // would leave them, so the next frame's body processor sees no change of shape.
+    // with the body seated there.
     void place(const Vec3& pos);
 
     Mat4 ActorXform() override { return actor; }

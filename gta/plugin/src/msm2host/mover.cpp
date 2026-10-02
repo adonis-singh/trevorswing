@@ -154,10 +154,16 @@ void HostMover::SetActorRotation(const msm2::Mat3& r) {
 
 void HostMover::place(const Vec3& pos) {
     mv::MoverStandard& m = *mover;
-    m.position = m.queued = m.target = m.smoothTarget = pos;
+    m.position = m.queued = m.smoothTarget = pos;
     body.world = world;
     body.mover = mover;
     body.actor = &actor;
+    seat(pos);
+}
+
+void HostMover::seat(const Vec3& pos) {
+    mv::MoverStandard& m = *mover;
+    m.target = pos;
     body.proc = {};
     body.proc.offset = m.capsule.offset;
     body.proc.worldOffset = m.capsule.worldOffset;
@@ -167,7 +173,10 @@ void HostMover::place(const Vec3& pos) {
 
 void HostMover::step(float dt) {
     queue(dt);
-    collide();
+    if (crawling)
+        seat(ActorPosition());
+    else
+        collide();
     job();
 }
 
