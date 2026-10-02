@@ -389,7 +389,8 @@ struct RunMotionIn {
 struct RunMotionEnv : virtual RunStateEnv {
   virtual float GraphTime() = 0;                     // 0x28cc750([cache+0x50], 0)
   virtual const RunSpeedCfg& SpeedCfg(int32_t gait) = 0;
-  virtual const RunSteerCfg& SteerCfg(int32_t gait, bool sprint) = 0;  // walk's, then sprint's when sprinting
+  // 0x107c820, then 0x107cfe0 for walk, then 0x107ccc0 when sprinting; the last one counts.
+  virtual const RunSteerCfg& SteerCfg(int32_t gait, bool sprint) = 0;
 };
 
 // Driver vf 0x98 0x1302e50 (vf20 0x1302df0 passes 0x107ca30([cache+0x80]), the table for the speed index): the

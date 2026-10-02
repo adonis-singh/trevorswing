@@ -32,6 +32,15 @@ hook run_dmotion 1308910
   post regs
   post drv    @rcx 0x358
   post mover  [[@rcx+0x128]+0xf8] 0x780
+hook run_dphaseb 130a1d0
+  pre  regs
+  pre  drv    rcx 0x358
+  pre  actor  [[rcx+0x10]] 0x80
+  pre  mover  [[rcx+0x128]+0xf8] 0x780
+  pre  clock  img+0xc10e6e0 8
+  pre  interval img+0x99e8170 4
+  post drv    @rcx 0x358
+  post turning [[@rcx+0x128]+0x128]+0xc9a6 1
 hook run_dupdate 1307c20
   pre  regs
   pre  drv    rcx 0x358
@@ -105,11 +114,20 @@ hook run_denter 13027c0
   pre  data   rdx 0xa0
   pre  mover  [[rcx+0x128]+0xf8] 0x780
   pre  actor  [[rcx+0x10]] 0x80
+  pre  groot  [[rcx+0x128]+0x50]+0x540 0xf0
+  pre  ft     img+0xc10e6e8 8
   pre  cache  [rcx+0x128] 0x330
+  pre  gflags [[rcx+0x128]+0x50]+0xa0 0x10
+  pre  avoid  [[rcx+0x128]+0x2c0]+0x174 0x14
+  pre  points [[[rcx+0x128]+0x2c0]+0x178] 0x240
+  pre  tm800  [[rcx+0x128]+0xb8]+0x800 1
   pre  tracker [[rcx+0x128]+0x250]+0x2fc 0x34
+  pre  mj     [[rcx+0x128]+0x78]+0x98 4
+  pre  tm7d0  [rcx+0x110]+0x7d0 4
   pre  stickmin img+0x99c1820 4
   pre  tuning img+0x99e8174 0x1c
-  pre  ft     img+0xc10e6e8 8
+  pre  slow   img+0x99fd418 8
+  pre  crowd  img+0xb2488a4 4
   post drv    @rcx 0x358
   post mover  [[@rcx+0x128]+0xf8] 0x780
 hook run_dcheck 1302b90
@@ -129,7 +147,9 @@ hook run_dexit 1302bf0
   pre  regs
   pre  drv    rcx 0x358
   pre  cache  [rcx+0x128] 0x330
+  pre  restart img+0xb248890 0x14
   post drv    @rcx 0x358
+  post restart img+0xb248890 0x14
   post mover  [[@rcx+0x128]+0xf8] 0x780
 hook gm_speedcfg 107c810
   callers 12ff6f0-130a500 1360320-1365000
@@ -425,6 +445,10 @@ hook rn_tmrun 11035c0
 hook rn_pickup 112fb30
   callers 12ff6f0-130a500
   post regs
+hook rn_tm113b8b0 113b8b0
+  callers 12ff6f0-130a500
+  pre  regs
+  post regs
 hook rn_place 1130920
   callers 12ff6f0-130a500
   post regs
@@ -562,6 +586,9 @@ hook rn_timerson2 119f540
 hook rn_timertag f1ec90
   callers 12ff6f0-130a500
   pre  regs
+hook rn_isa 29ba530
+  callers 12ff6f0-130a500
+  post regs
 hook rn_baseexit 119f330
   callers 12ff6f0-130a500
   pre  regs
