@@ -333,10 +333,47 @@ clip done, BeamIdle 0x1204730 (request 0xb237840, +0x4b 0); last BeamHop 0x12045
 native): 1,000,000 cases, 615,426 taken, 20,359 path-end near tests, 86,718 side inputs, 80,122 charge-jump and 152,863
 idle requests, 0 mismatches. Mutations 30/30 (data/scratch/abilities/mut_check.py).
 
+## BeamMove processor (ported, `port/state/beam_move_proc.cpp`, `state_beam_move_proc.h`)
+
+Vtable 0x5445858 (vf11 +0x58 0x120b720, OnEnter +0x60 0x120b7f0, OnExit +0x70 0x120b820, vf16 +0x80 0x120b8c0,
+vf24 +0xc0 0x120bb00); update 0x120cc40 (batch driver 0x120bc60, dt times +0x18).
+- vf11: base 0x1202d00; events -1 / 1e30, played 0, gaitHold 0, clip 0, rate 1, rateNow -1, started 0; mover +0x154
+  |= 4; 0x115ca20([cache+0xd0], 1); camera hint [cache+0x98]+0x6c = 0x78d96fd9. OnEnter: base 0x1202d90, hand IK
+  0x12031f0 unless request +0x42. OnExit: mover +0x154 &= ~4, hint 0, 0x28cae60 on 0x184c2554 / 0x6908b4a, base
+  0x1202e50.
+- vf16 receives the Local's graph message (batch A): move (0xcb86ef8f) with facing (default mover +0x680) and graph
+  turn to MoverStandard_Move 0x35145b0(mover, &move, &facing, turn, 0); gait, clip, variant, pitch, turnStart, speed
+  (+0x1ac); then the clip play 0x120c860(proc, 0). 0x120c410 receives the Local's processor message (vf21): the
+  playing clip (layer 0 class) and variant (graph int 0xbcb74ebf), speed 0 unless sent, the vars and 0x5263ab89
+  (walking) as the restart argument; started = 1.
+- Clip play 0x120c860: clip 0 means the walk 0xc3cac8ca; variant < 0 keeps the playing one. The gait pair 0xe2e03384
+  goes from graph var 0xe2e03384 to [[0x9e9ba70]+0x20][gait] (0x28ce990) when they differ, the gait is not -1, the
+  clip is not 0x38f6e792 / 0x3311fa8, and the state is under 0.101 s old (NaN too) or the clock passed gaitHold
+  (then +0.15 s once started); that restarts the clip from the playing one's time when it is the same clip. A new clip
+  or restart: rate 0 for 0x3311fa8 -> 0x89e39b11 or 0x3311fa8 with variant 1; with turnStart the actor event 0xf2f3e0
+  when the anim time lies in [turnFrom, turnTo); 0xf328e0; AnimGraph_Request(clip, -1); with an instance a graph
+  reset, its events 0x120bec0 (0x305e5717 kinds 0/1/2 into landTime / turnFrom / turnTo, 0x372bbe14 in order into
+  +0x174 / +0x17c) and the start time (looping clips: whole loops into +0x3fc and the fraction; else clamped to 0..1).
+  Rate: |speed| / root speed (0x28cc530, 1 under 0.01 or NaN) in [0.1, 2], toward it at 8/s (MoveTowards 0x3113c10)
+  unless rateNow < 0; 1 off the walk clip; 0x28ce590.
+- Rates 0x120ccd0: anims 0x184c2554 / 0x6908b4a (0x28cc1a0) at |speed| / 3, at least 0.5 once the first one's
+  length x phase is above 0.4, clamped to +/-20 when finite (+8 |= 1, +0x404). Update 0x120cc40: base 0x1218f10(dt),
+  mover 0x3514aa0 unless mover +0x150, hand IK after 0.2 s unless +0x160, rates, 0xf2f3e0 once the phase time reaches
+  landTime (>= 0) and landTime = 1e30. vf24: layer 0 instance vars 0x65df552d, 0xbcb74ebf, 0xb9381d66, 0x9de5bef1,
+  0x18f48f09, 0x2be47be1 and flags 0x6341694, 0xe2e03384.
+- Stop clip 0x120c230 (BeamMove Local's phases ask it through 0x119f3f0): stepKinds[1] once the phase time reaches
+  steps[1], else stepKinds[0] (NaN: [0]). The 0x372bbe14 events are the walk's foot steps.
+
+`state_beam_move_proc_oracle` (exe vs port; the event iterators 0x23cbe90 / 0x20dd3e0 stubbed, so 0x120bec0's fold
+runs in the exe): 1,000,000 cases over the ten functions, 253,452 clip requests, 74,339 gait changes, 76,498 mover
+moves, 70,622 actor events, 0 mismatches. Mutations 35/38; the three survivors are equivalent (floor vs trunc of a
+time >= 0, the played clip vs the requested one after the play block, gait == -1 vs < 0 where the gait is -1 or a
+table index).
+
 ## Not ported
 
 NextBeam 0x1203f70 (Los Santos has no beam links, component 0xb1f8a50: the host answers false), the rest of the BeamIdle
-processor (OnExit 0x12088c0, vfa0 0x12089a0, the hand-pose ray in 0x1209580, vfb8 0x1208ab0: animation graph and IK), BeamMove
-(processor 0xb237d90: OnEnter 0x120b7f0, update 0x120ccd0, OnExit 0x120b820), HeroStateBeamHop (0xb237640, from 0x12045f0), the side exits
+processor (OnExit 0x12088c0, vfa0 0x12089a0, the hand-pose ray in 0x1209580, vfb8 0x1208ab0: animation graph and IK),
+HeroStateBeamHop (0xb237640, from 0x12045f0), the side exits
 0x1204be0 (TM vf102 TransitionGroundFreeRun) / TM vf104 0x1114df0 (vf105 free-run launch search) / vf99 0x1113e10 (vf100
 TransitionJumpDownFromLedge), BeamIdleChargeJump vf12.

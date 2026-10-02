@@ -115,3 +115,19 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
   (walk config and type ids only). Conflicts with main's hero mover / parkour launch resolved by keeping both.
 - Next: CheckTransitions 0x120d250 (reuses BeamIdleCheckEnv; new: 0x1138aa0, 0xf0bfe0, mover +0x45d, finder 0xf97850 /
   0xf93de0, 0x3673dc0, 0x1204780, 0x1204730), then the processor (0x120b7f0 / 0x120ccd0 / 0x120b820) and hosting.
+
+## 10-02 06:40 BeamMove CheckTransitions and processor ported (15cd7662 and after)
+
+- CheckTransitions 0x120d250 (`BeamMoveCheckTransitions`); BeamIdle's env split into `BeamCheckEnv` (shared calls,
+  Tm113b9a0 now takes the clip) and `BeamIdleCheckEnv`. The charge jump 0x1204780 and BeamIdle 0x1204730 requests
+  are ported (`BeamMoveChargeJump`, `BeamMoveToIdle`). state_beam_move_check_oracle 1M cases, 0 mismatches,
+  mutations 30/30 (two survivors of the first run fixed by generating finderAhead = 0.3 and a frame dt with bits
+  below float). state_beam_idle after the split: dev/abilities-perch1+3 2,441 checks, 0 mismatches.
+- Processor (`state_beam_move_proc.h`): vf11, OnEnter, OnExit, vf16 (graph message: the Local's move vector to
+  MoverStandard_Move 0x35145b0), 0x120c410 (the Local's processor message), clip play 0x120c860 with the event fold
+  0x120bec0, rates 0x120ccd0, update 0x120cc40, vf24, stop clip 0x120c230 (by foot step). state_beam_move_proc_oracle
+  1M cases, 0 mismatches; mutations 35/38 (3 equivalent; the first run's 4 generator gaps fixed: gaitHold == clock,
+  +inf anim time, instance time exactly 0.4, layer clip equal to the message clip so the walking restart shows).
+- Host checks on the rebased branch: zip_host counts equal to head (start 2 mismatches on both), beam_host passes,
+  mingw DLL builds.
+- Next: host BeamMove in HostBeam (Local batches, CheckTransitions, processor; the mover move as HostBeam's move()).
