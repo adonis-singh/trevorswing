@@ -1,0 +1,44 @@
+// The web line's tube: MSM2's spline tube builder 0x2b1c760 (bounds 0x2b1fdd0, spline fit 0x310be30, ring count
+// 0x2b1f340) and its job 0x2b17040 -> 0x2b1f420, which writes the tube into a GPU buffer in MSM2's packed vertex
+// format. The rope render update 0xaaca50 calls it every frame with the rope points. Notes: docs/re/webline-render.md.
+#pragma once
+#include <cstdint>
+#include <vector>
+
+#include "msm2/math.h"
+
+namespace msm2 {
+
+// 0x2b1c760's descriptor (aaca50 fills it): points, count, radius (+0xc), four vertex scales (+0x10, as halves
+// per vertex), u tiling (+0x20: > 0 metres per u, else u = t), second tiling (+0x24, -1 for ropes), sides (+0x28),
+// spline mode (+0x2c: 2 linear, 3 Catmull-Rom).
+struct SplineTubeDesc {
+  const Vec3* points;
+  uint32_t count;
+  float radius;
+  float scale[4];
+  float tile;
+  float tile2;
+  uint32_t sides;
+  uint8_t mode;
+};
+
+// 0x2b1f420's output, one vertex per (ring, side) with side = 0..sides (the seam vertex repeats side 0).
+// Vertex (16 bytes): i16 x, y, z (position = center + v * scale); u16 tangent y (10 bits) | 0x4000; u32 normal x | y
+// << 10 | tangent x << 20 | tangent z sign << 30 | normal z sign << 31 (10-bit hemisphere code xy / sqrt(4|z| + 4)
+// + 0.5); i16 u, v (u * uvScale[0]).
+struct SplineTube {
+  Vec3 center, extent;
+  float scale;
+  float uvScale[2];
+  uint32_t rings, sides;
+  std::vector<uint8_t> verts;
+  std::vector<uint16_t> color;  // four halves per vertex (desc scale)
+  std::vector<int16_t> uv1;     // u, v per vertex (uv1 * uvScale[1])
+  std::vector<uint16_t> idx;    // triangle list
+};
+
+// count >= 2. rings = 0 when 0x2b1f340 gives a single ring (the original draws nothing).
+SplineTube BuildSplineTube(const SplineTubeDesc& d);
+
+}  // namespace msm2
