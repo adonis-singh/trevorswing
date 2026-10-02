@@ -495,3 +495,14 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
 - The up crest: MSM2 leaves through TryTopMount (wrx_tm_top) at 141 into JumpOverLedge. On GTA the roof edge
   (LedgePath 1828, z 66.55, in hunter list 1) is 3-5 m above the hero then (contour 0 allows 2.25), and ToLedge
   starts at 144 and takes its AnimEntry exit onto the brick structure 3 m behind the roof (up to 71.6).
+
+## 10-02 18:35 Corner web line, TopMount mover release (34c7a036, cd925bcf)
+- CornerSling and CornerHook hosts implement LineStart/LineTarget/LineRelease ([cache+0x2e8] 0xaac7a0 / 0xab5290 /
+  0xab51d0 / 0xab25e0) as one line: its hand and world end. HostWallRun::line(hand) reports the active state's;
+  Ported puts it in Output.hands on Move::WallRun.
+- wallrun_host 107/107: the CornerSling run (face ends at x -8, run -x) draws the left hand's line for 11 of its 19
+  frames, end (-8.90, 7.85, 0.50); the CornerHook run (face ends at x 1.5, run +x) the right hand's for 8 of 13,
+  end (0.98, 7.39, 0.50).
+- TopMount is a LedgePath state (OnEnter 0x1434970: 0x12182b0, vf+0x50, 0x119e120 = the state's own +0xf8 flags),
+  so the wall run's OnExit has cleared 0xa0 before it; its MoverRelease at t_end (+0x77c &= ~0xa0, +0x154 &= ~1)
+  now writes the hero mover.
