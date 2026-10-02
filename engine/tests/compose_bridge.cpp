@@ -3,12 +3,15 @@
 // block in one thread, once as captured and once with every enabled clip node's clip (+0x40) and track map (+0xd0)
 // replaced by the engine's: ClipSet::rageClip of a clips.tsc clip whose animations have the captured ones' header and
 // sequence bytes, and a map over the job's frame layout (+4 its signature, +0x18 body bytes, tse::trackMapBody from
-// +0x30). Every word the two runs leave in the mapped pages must be equal, except the replaced node pointers and the
-// command records' pointers to the engine's sequences and maps.
+// +0x30). A third run also has every Blend and Add subtree rebuilt as engine nodes (tse/motion_tree.h: the header and
+// the fields of the node's type, nothing else). Every word the runs leave in the mapped pages must equal the first
+// run's, except the replaced links and the command records' pointers to the engine's sequences, maps and nodes.
 #include <sys/mman.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <set>
 #include <vector>
 
@@ -17,6 +20,7 @@
 #include "tse/compose.h"
 #include "tse/frame_layout.h"
 #include "tse/gta_image.h"
+#include "tse/motion_tree.h"
 #include "tse/simd.h"
 
 namespace {
@@ -155,8 +159,15 @@ int main(int argc, char** argv) {
     const tse::ClipSet clips(argv[2]);
     std::set<uint64_t> nodes, seen;
     clipNodes(at<uint64_t>(job + 0x20), nodes, seen);
-    std::set<uint64_t> replaced;  // the node words we write
-    std::set<uint64_t> ours;      // pointers to the engine's sequences and maps, as the records hold them
+    std::vector<std::pair<uint64_t, uint64_t>> writes;  // the captured words we replace
+    std::set<uint64_t> seqs;                             // the engine's sequences and track map bodies
+    std::vector<std::pair<uint64_t, uint64_t>> nodeRanges;  // the engine's nodes
+    auto ours = [&](uint64_t p) {
+        if (seqs.count(p)) return true;
+        for (auto [a, n] : nodeRanges)
+            if (p >= a && p < a + n) return true;
+        return false;
+    };
     std::vector<std::vector<uint8_t>> maps;
     maps.reserve(nodes.size());
     for (uint64_t node : nodes) {
@@ -187,7 +198,7 @@ int main(int argc, char** argv) {
         for (uint32_t k = 0; k < cl.animCount; k++) {
             dofs.push_back(clips.animDofs(cl.animStart + k));
             for (uint32_t s = 0; s < clips.anims()[cl.animStart + k].seqCount; s++)
-                ours.insert(reinterpret_cast<uint64_t>(clips.seqData(clips.anims()[cl.animStart + k], s)));
+                seqs.insert(reinterpret_cast<uint64_t>(clips.seqData(clips.anims()[cl.animStart + k], s)));
         }
         const std::vector<uint16_t> body = tse::trackMapBody(layout, dofs);
         std::vector<uint8_t>& map = maps.emplace_back(0x30 + 2 * body.size() + 0x10);
@@ -195,30 +206,100 @@ int main(int argc, char** argv) {
         const uint32_t bytes = static_cast<uint32_t>(2 * body.size());
         std::memcpy(m + 4, &layout.signature, 4), std::memcpy(m + 0x18, &bytes, 4);
         std::memcpy(m + 0x30, body.data(), bytes);
-        ours.insert(reinterpret_cast<uint64_t>(m + 0x30));
-        put(node + 0x40, reinterpret_cast<uint64_t>(clips.rageClip(found)));
-        put(node + 0xd0, reinterpret_cast<uint64_t>(m));
-        replaced.insert(node + 0x40), replaced.insert(node + 0xd0);
+        seqs.insert(reinterpret_cast<uint64_t>(m + 0x30));
+        writes.push_back({node + 0x40, reinterpret_cast<uint64_t>(clips.rageClip(found))});
+        writes.push_back({node + 0xd0, reinterpret_cast<uint64_t>(m)});
     }
-    const std::vector<Page> engine = run();
-
-    size_t words = 0, pointers = 0, differ = 0;
-    for (size_t i = 0; i < reference.size(); i++)
-        for (uint64_t o = 0; o < 0x1000; o += 8) {
-            const uint64_t a = reference[i].live + o;
-            uint64_t r, e;
-            std::memcpy(&r, reference[i].data + o, 8), std::memcpy(&e, engine[i].data + o, 8);
-            if (replaced.count(a)) continue;
-            if (r != e && ours.count(e)) {
-                pointers++;
-                continue;
+    auto apply = [&] {
+        for (auto [a, v] : writes) put(a, v);
+    };
+    auto compare = [&](const std::vector<Page>& engine, size_t& words, size_t& pointers) {
+        std::set<uint64_t> replaced;
+        for (auto [a, v] : writes) replaced.insert(a);
+        size_t differ = 0;
+        words = pointers = 0;
+        for (size_t i = 0; i < reference.size(); i++)
+            for (uint64_t o = 0; o < 0x1000; o += 8) {
+                const uint64_t a = reference[i].live + o;
+                uint64_t r, e;
+                std::memcpy(&r, reference[i].data + o, 8), std::memcpy(&e, engine[i].data + o, 8);
+                if (replaced.count(a)) continue;
+                if (r != e && ours(e)) {
+                    pointers++;
+                    continue;
+                }
+                words++;
+                if (r != e && differ++ < 20)
+                    std::printf("  %#lx: captured %016lx, engine's %016lx\n", (unsigned long)a, (unsigned long)r,
+                                (unsigned long)e);
             }
-            words++;
-            if (r != e && differ++ < 20)
-                std::printf("  %#lx: captured objects %016lx, engine's %016lx\n", (unsigned long)a, (unsigned long)r,
-                            (unsigned long)e);
-        }
+        return differ;
+    };
+    apply();
+    size_t words, pointers;
+    const size_t differClips = compare(run(), words, pointers);
     std::printf("%zu clip nodes on the engine's clips and track maps: %zu of %zu words differ (the job writes %zu; %zu "
-                "record pointers to the engine's sequences and maps)\n", nodes.size(), differ, words, written, pointers);
-    return differ ? 1 : 0;
+                "record pointers to the engine's sequences and maps)\n", nodes.size(), differClips, words, written,
+                pointers);
+
+    // Every Blend and Add subtree as engine nodes (tse/motion_tree.h) with only the header and the fields its type
+    // reads; the captured links into them retargeted.
+    restore();
+    apply();
+    std::vector<uint64_t> roots, order;  // order: every node of the subtrees, parents first
+    std::set<uint64_t> walked;           // the captured nodes outside them
+    auto collect = [&](auto& self, uint64_t n) -> void {
+        order.push_back(n);
+        for (uint64_t c = at<uint64_t>(n + 0x10); c; c = at<uint64_t>(c + 0x18)) self(self, c);
+    };
+    auto findRoots = [&](auto& self, uint64_t n) -> void {
+        if (!n || walked.count(n) || std::find(order.begin(), order.end(), n) != order.end()) return;
+        const uint8_t type = at<uint8_t>(n + 0xd);
+        if (type == tse::mt::kBlend || type == tse::mt::kAdd) {
+            roots.push_back(n);
+            return collect(collect, n);
+        }
+        walked.insert(n);
+        if (type == tse::mt::kReference) return self(self, at<uint64_t>(n + 0x50));
+        for (uint64_t c = at<uint64_t>(n + 0x10); c; c = at<uint64_t>(c + 0x18)) self(self, c);
+    };
+    findRoots(findRoots, at<uint64_t>(job + 0x20));
+    std::vector<tse::mt::Node> built(order.size());
+    std::map<uint64_t, uint64_t> copyOf;
+    for (size_t i = 0; i < order.size(); i++) copyOf[order[i]] = reinterpret_cast<uint64_t>(&built[i]);
+    auto mapped = [&](uint64_t p) { return copyOf.count(p) ? copyOf[p] : p; };
+    for (size_t i = 0; i < order.size(); i++) {
+        const uint64_t n = order[i];
+        tse::mt::Node& e = built[i];
+        const uint8_t type = at<uint8_t>(n + 0xd);
+        const bool disabled = at<uint8_t>(n + 0xe), silent = at<uint8_t>(n + 0xf);
+        tse::mt::header(e, type, at<uint8_t>(n + 0xa), disabled, silent);
+        tse::mt::put(e, 0x10, mapped(at<uint64_t>(n + 0x10)));
+        tse::mt::put(e, 0x18, mapped(at<uint64_t>(n + 0x18)));
+        if (type == tse::mt::kBlend || type == tse::mt::kAdd) {
+            tse::mt::blend(e, type, at<float>(n + 0x60), at<uint8_t>(n + 0x71), reinterpret_cast<const void*>(at<uint64_t>(n + 0x40)));
+            tse::mt::put(e, 0x48, at<float>(n + 0x48));
+        } else if (type == tse::mt::kClip) {
+            tse::mt::clip(e, reinterpret_cast<const uint8_t*>(at<uint64_t>(n + 0x40)), reinterpret_cast<const uint8_t*>(at<uint64_t>(n + 0xd0)),
+                          at<float>(n + 0x6c), at<float>(n + 0x78), at<uint32_t>(n + 0xd8));
+        } else if (type == tse::mt::kReference) {
+            tse::mt::reference(e, reinterpret_cast<const void*>(mapped(at<uint64_t>(n + 0x50))));
+        } else if (type == tse::mt::kFilter) {
+            tse::mt::put(e, 0x40, at<uint64_t>(n + 0x40)), tse::mt::put(e, 0x48, at<float>(n + 0x48));
+        } else if (!(type >= 0x1e && type <= 0x20) && !(disabled && silent)) {
+            tse::fatal("node " + std::to_string(n) + " of type " + std::to_string(type) + " inside a Blend or Add subtree");
+        }
+    }
+    for (uint64_t n : walked) {
+        if (copyOf.count(n)) continue;
+        std::vector<uint32_t> links{0x10, 0x18};
+        if (at<uint8_t>(n + 0xd) == tse::mt::kReference) links.push_back(0x50);
+        for (uint32_t f : links)
+            if (const uint64_t p = at<uint64_t>(n + f); p != mapped(p)) writes.push_back({n + f, mapped(p)}), put(n + f, mapped(p));
+    }
+    for (const tse::mt::Node& e : built) nodeRanges.push_back({reinterpret_cast<uint64_t>(&e), sizeof e});
+    const size_t differNodes = compare(run(), words, pointers);
+    std::printf("%zu Blend/Add subtrees, %zu nodes, built by the engine: %zu of %zu words differ (%zu record pointers "
+                "to the engine's objects)\n", roots.size(), order.size(), differNodes, words, pointers);
+    return differClips || differNodes ? 1 : 0;
 }

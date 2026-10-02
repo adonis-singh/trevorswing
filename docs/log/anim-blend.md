@@ -523,3 +523,10 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   matched: dive, move_p_m_two/idle (kind 2, 2 animations), the kick clips (6 candidates each: the x0/x50/x100 l50
   variants agree on every byte the capture holds). A clip start moved by 0.1 s gives 3,026 differing words.
 - The 06:43 idle/walk/run captures use clips from dictionaries the import does not have.
+- Bridge step 2 (same ctests): every Blend/Add subtree rebuilt as tse::mt nodes (tse/motion_tree.h) holding only
+  the header (+0xa flags, +0xd type, +0xe disabled, +0xf silent, links) and its type's fields (decomp 22db0f0, the
+  word probe agrees: Blend/Add +0x40 weights, +0x48, +0x60 weight, +0x71; Clip +0x40, +0x6c, +0x78, +0xd0, +0xd8;
+  Filter +0x40, +0x48; Reference +0x50): single 20 nodes 0/34,805, xfade 37 nodes 0/46,062, blend 54 nodes 0/64,986
+  words differ. Blend weights x0.9 gives 2,820 differing words. Walker (22dab30): silent nodes emit nothing,
+  disabled ones an invalidate; flag 0x40 starts the walk at the second child (the 0x1f nodes' reference to their
+  first), flag 2 keeps the output for references (0x22daf20 copies it when the target ran already).
