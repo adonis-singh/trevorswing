@@ -109,18 +109,12 @@ def calibrate(sdir):
     sdir = Path(sdir)
     meta = json.loads((sdir / "session.json").read_text())
     to_qpc = mono_to_qpc(meta["video"]["clock_sync"])
-    pad = Path(__file__).resolve().parent.parent / meta["pad"]
-    lines = [l.split() for l in pad.read_text().splitlines() if l.strip() and not l.startswith("#")]
-    k = 0
-    for n, btn, lt, rt, lx, ly, rx, ry in lines:
-        if int(rx) != 0:
-            break
-        k += int(n)
-    else:
+    turn = next((p.frame for p in recording.load(str(sdir), set()).pads if p.source and p.rx), None)
+    if turn is None:
         raise ValueError("pad script has no camera turn")
     # The camera consumes the stick one frame late: in dev/high_swings the pad record has rx on frame N, but
     # HeroCameraManager (cam_update post) first changes on N+1. So the first turned image is frame N+1's.
-    turn_frame = meta["script_start_frame"] + k + 1
+    turn_frame = turn + 1
     fq = dict(recording.scan(sdir)["frames"])
     t_turn = fq[turn_frame]
     vq = [to_qpc(m) for _, m in video_frames(sdir)]
