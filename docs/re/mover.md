@@ -2,8 +2,9 @@
 
 Owner: perch-issue. Ground probe (issue, aim, collect), movement mode, ground state, placement, orientation, move
 submit (with the mover's own gravity vf22), move end and publish ported (port/mover). Host:
-gta/plugin/src/msm2host/mover.{h,cpp} HostMover runs the frame below over World::ray/sweep, with the host states'
-motion (gravity included) as the queued position, starting from the hero mover snapshot
+gta/plugin/src/msm2host/mover.{h,cpp} HostMover runs the frame below over World::ray/sweep/capsuleCast/overlap, with
+the host states' motion (gravity included) as the queued position, in MoveSubmit's order (vf25, vf27, the body
+processor's vf10 and vf13 through HostBody, then the ground processor and the job), starting from the hero mover snapshot
 (gta/plugin/tools/movertuning.py, data/gta/tuning/hero_mover.tmv, the first fn_1455380 dump of falls_landings); tests/host/mover_host.cpp checks it on the recorded landing dumps;
 `ported.cpp` moverFrame() runs it and the traversal takes the placed position. During the crawl HostWallCrawl's crawlMove
 (displacement, RotToward to the surface normal, feet on a ray hit) stands in.
@@ -210,8 +211,8 @@ MoveProcessorBodyWallCrawl vf10 0x1530b40: 0x15317d0 (1.6 KB), then 0x35235b0.
 body +0x6c, each mapped by 0x3522bb0) are compared with last frame's ([body+0xb8] +0x6c.., +0x90 radius); when they
 moved (0.001 / 1e-4), up to mover +0x88 rounds of the overlap query 0x2c006c0(world, request, segment, radius
 mover +0x78) per end; each contact's closest point (0x2bf1a40(contact, 0)) pushes the end out along (closest point
-on the segment 0x30d4560 -> contact) by radius - distance + 0.001 (0x3525b30), and the pushes are summed. Hosting it
-needs a World query the host lacks: capsule overlap with the closest point on the obstacle.
+on the segment 0x30d4560 -> contact) by radius - distance + 0.001 (0x3525b30), and the pushes are summed. The host's
+overlap is World::overlap (tse::CollisionWorld::overlap: each primitive's closest point within the radius).
 - Capsule ends: 0x3526300 (low) / 0x3526400 (high) = up +0x104 times mover +0x70 / +0x74 (hero 0.86 / 1.3, radius
   0.4, 5 rounds), or with +0x8a the local points +0x58 / +0x64 rotated by the actor (0x3967b0). Ported:
   port/mover/body.cpp BodyBegin (vf10 with 0x3526940) / BodyIssue / BodySlide / BodyCollect (vf16, vf11, vf13),
@@ -307,7 +308,9 @@ MoveSubmit 0x3515f60 -> vf20 runs it after the states and before the mover job (
 
 +0x77c 0x20/0x80 belong to the states: SwingProcOnEnter and the fall processor's OnEnter set 0xa0, their OnExit
 clear it (0xffffff5f), FallUpdateA clears 0x80 and sets bit 28; the dumps show 0x8000 between states, also around
-Idle and Run, so on the ground vf22 runs (testset/abilities_ground, GetHeroPointerCache).
+Idle and Run, so on the ground vf22 runs (testset/abilities_ground, GetHeroPointerCache). The jump states' processors
+(HeroStateJumpBase OnEnter / vf13) do the same. On the host the order matters: the old state's OnExit before the new
+one's OnEnter, or the swing runs with 0x8000 and vf22 drops the queued position each air frame.
 
 Ported: port/mover/standard.cpp Submit, Gravity, ShapeMove; tests/mover/mover_oracle.cpp (8 of 8 Gravity mutations
 caught).
