@@ -175,8 +175,9 @@ from gta5 import img, BASE
 im = img()
 print(' '.join(f'{im.u64(0x28386f0 + 8 * (3 + k)) - BASE:x}' for k in range($count)))")
 listed=$(python3 engine/tools/boot/init_list.py $inits)
-# 0xaa2f70 fills the allocator function table 0x41518b0
-roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20)
+# 0xaa2f70 fills the allocator function table 0x41518b0; zlib's inflateInit2_ 0x11f060 its stream's default
+# zalloc/zfree (0x11cbb0, 0x11cbc0) for the packfile's entries
+roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20 --taken 11f060)
 # where the protection's guards return to: engine/tools/boot/guards.py boot.inc prints those not yet in the tree
 guarded=(599509 4d6be 522ca c33e5 142bf40 148ce60 1493b40 1522740 15d1700 15d78ca 15d7910 15d7918 15d79ec 15d7a60
   15d7a68 15d7af4 15d7b6a 15d7bb0 15d7bb8 15d7c8c 15d7cf0 53e72e4 56c2afd 571d903 59257df)
