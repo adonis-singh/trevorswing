@@ -145,3 +145,20 @@ cone's joint 0xb11bab9 along the 4 leg directions (table 0x149939dd0: leg joint 
 puts its leg joint (2b1aaa0) at the hit, scaled by cfg +0x170; misses keep the bind pose. 5/6: the cone follows the
 end (2cf6a30) and, on an entity, its legs follow the hit bones. Not ported yet (needs GTA shape tests and the cone's
 skinning).
+
+## Character shaders (Peter's suit, hero_spiderman_suit_aniso.materialgraph)
+
+- The material graph's section 0xbbfc8900 holds its programs: IGSH records, each an SM5 DXBC container (with
+  RDEF reflection: cbuffer, member and resource names) followed by the same program as SM6.6 DXIL, plus one DXIL
+  library (ray tracing). MSM2's global passes (deferred lighting, post) are not assets: Spider-Man2.exe embeds
+  2056 DXBC containers (1004 IGSH records).
+- Passes of suit_aniso (index = container order): VS 08 + PS 04/05 G-buffer (5 targets); VS 00 + PS 06/07
+  voxelization (UAV writes, GlobalVoxelizationState); VS 10 + PS 14/15 forward lit (env probes, clustered
+  lights, shadow atlas, AO/SSR; render target array index); VS 02 + PS 16/17 fog/volumetric (2 targets); GS 12/13.
+  Vertex data come from bindless views (SkinVBPosView, SkinVBNrmTanView, MainVBPosView, ModelSubsetView,
+  MaterialView), per-draw g_MaterialDraw_Insts; material constants in MultiCustomMaterialCB.
+- G-buffer encoding (PS 05 via dxil-spirv): T0 float, T1 vec2 (screen-space velocity), T2 uvec2 {normal
+  octahedral 12+12 bits (scale 5791.2), sign bit 24, roughness 7 bits << 25; albedo sqrt 8/7/7 bits, flags},
+  T3 uvec2 {specular colour sqrt 8/8/7 bits, a fresnel-like 8-bit term, flags}, T4 uint {anisotropy tangent 9+9
+  bits, 6-bit rotation angle, 7-bit anisotropy}. Only MSM2's deferred lighting decodes it, so the suit's look is
+  PS 05 + MSM2's deferred BRDF; PS 15 is the same material lit forward and holds that BRDF and light loop.
