@@ -60,24 +60,28 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
 
 ## vf22 0x13030c0: Motion
 
-- Moving platform (mover +0x45c == 1) with `+0x34d` bit 3: zero.
-- Start / stop phases (`+0x144` 2 or 3) with `+0x34c` bit 3: the graph's root motion block (graph +0x5b0..+0x624,
-  copied to `+0x2ac..+0x320`); its translation since the last frame along `+0x1dc` (the start direction), or along
-  `+0x1c4` in the stop phase; phase 3 returns it as is.
-- Otherwise: speed config by SpeedIndex (0x107cfb0 walk, 0x107ccb0 sprint, 0x107c810 run): `+0x1a0` = lerp(+0x20,
-  +0x24, LinearStep(time in state, +0x28, +0x2c)); the speed moves toward the target (0x1307780's) by 0x3113e30 with
-  acceleration `+0x1a0` (300 x ramp when `+0x26c` > 0), the config's +0x34 and dt; Motion = speed x dt along the
-  facing, or for `+0x324` 1 / 2 slerped from the facing to the actor forward over 0.001 s; phase 9 adds the
-  platform's velocity (graph +0x54c) along the actor axes.
+- Mover +0x45c == 1 with `+0x34d` bit 3: zero (`+0x348` counts the time at 1).
+- Start / stop phases (`+0x144` 2 or 3) with `+0x34c` bit 3: in the stop with `+0x150` bit 0, the mover velocity x dt.
+  Before graph time `+0x1fc`: the root position moved by L since the last copy of the graph's root record (graph
+  +0x5b0, 0x78 bytes, kept at `+0x2ac`); L along the stop direction `+0x1c4` when stopping (phase 3, `+0x34d` bit 1
+  or `+0x21a`) and the root moved forward (z > 0), else phase 3 returns L along the start direction `+0x1dc` and
+  phase 2 moves along `+0x1dc` at the computed speed. Before `+0x200` the direction is `+0x1dc`.
+- Speed config by SpeedIndex (0x107cfb0 walk, 0x107ccb0 sprint, 0x107c810 run): `+0x1a0` = lerp(+0x20, +0x24,
+  LinearStep(time in state, +0x28, +0x2c)), 300 x max(ramp, 0.05) when `+0x26c` > 0.0001; speed = Approach(max(+0x30,
+  current speed), target, that, +0x34, dt), the target itself when `+0x34c` bit 0. Motion = speed x dt along the
+  stick direction; `+0x324` 1 / 2 (unless `+0x150` bit 2 and not sprinting) slerp the stick direction toward the actor
+  forward by LinearStep(`+0x328`, 0, 0.001) (x steering +0x2c for 2). Phase 9 adds graph +0x54c x the actor's side axis.
 
 ## Ported so far
 
 - TransitionGroundJump 0x110f620 and Run vf45 0x1305920 (RunJumpRequest), SprintMomentum: `port/state/ground_jump.cpp`.
 - MoverStandard (Move 0x35145b0, ground probe, placement, orientation, body): `port/mover/` (perch-issue).
+- Run speed 0x1307780 (RunSpeed), facing vf23 0x1303ab0 (RunFacing), Motion vf22 0x13030c0 (RunMotion):
+  `port/state/run.cpp`, exe oracles state_run_speed_oracle / state_run_facing_oracle / state_run_motion_oracle.
 
 ## Next
 
 Hooks for the test set (ground_move.spec): Run phase A 0x1308910 and B 0x1307c20, Idle phase B 0x13649f0, both
 drivers' OnEnter / OnExit / CheckTransitions, the processors' message handlers, with the driver, processor and
-mover dumps. Then the port in this order: 0x1307780 speed, vf23 facing, vf22 Motion, the Action handler and lean,
-phase B, Idle; each with an exe oracle and a difftest on the test set.
+mover dumps. Then the port in this order: the Action handler 0x12ff8e0 and lean 0x12ffdb0, phase A 0x1308910, phase
+B 0x1307c20, Idle; each with an exe oracle and a difftest on the test set.
