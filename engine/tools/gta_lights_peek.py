@@ -20,6 +20,7 @@ resource headers of its targets (0x142fa5f10 linear depth, 0x142fa6200 DO result
 Usage: gta_lights_peek.py --out data/engine/oracle/lights_peek.json [--shots persp_street_level:2300:EXTRASUNNY,...]
 """
 import argparse
+import contextlib
 import json
 import os
 import struct
@@ -69,13 +70,6 @@ def decode_light(b):
     return {"pos": f[0:3], "colour": f[4:7], "dir": f[8:11], "tangent": f[12:15], "type": u[0x18], "flags": hex(u[0x19]),
             "intensity": f[0x1a], "time_flags": hex(u[0x1b]), "radius": f[0x26], "falloff_exp": f[0x27], "plane": f[0x28:0x2c],
             "cos_inner": f[0x2c], "cos_outer": f[0x2d], "fade_bytes": list(b[0xd0:0xd4]), "hex": b.hex()}
-
-
-def composite_window():
-    """QuadTexCoords of the post composite fn_2dd0b0: the source window 0.5 -+ 0.5 s, s a float2 at
-    0x142e98100 + 0xe0 * viewport, viewport = [0x143ed60f0 + 4 k] (k = 1 when render flags 0x590 & 6)."""
-    vps = struct.unpack("<2i", peek("img+0x3ed60f0", 8))
-    return {"viewport": vps, "s": [floats(peek(f"img+{hex(0x2e98100 + v * 0xe0)}", 8)) for v in vps]}
 
 
 def lod_lights():
@@ -295,12 +289,12 @@ def session(shots, out):
         shot = {"camera": name, "time": hhmm, "weather": w, "clock": clock, "oracle_cam": r, "visscan_recording": vis_rec,
                 "region_weights": floats(peek("img+0x4819f80", 8)), "region_boxes": struct.unpack("<i", peek("img+0x4819f80+0x870", 4))[0],
                 "timer_ms": struct.unpack("<I", peek("img+0x2a7dd30", 4))[0], "light_count": n, "lights": lights,
-                "horizon_level_41526a4": floats(peek("img+0x41526a4", 4))[0], "composite_window": composite_window(),
+                "horizon_level_41526a4": floats(peek("img+0x41526a4", 4))[0],
                 "lod_lights": lod_lights(), "coronas": coronas(), "occlusion": occlusion(), "sun": sun_csm(), "sun_track_0.1_1_4s": track,
                 "sky_before_shot": sky_before, "sky_after_shot": sky_after,
                 "hats_before_shot": hats_before, "hats_after_shot": hats_after}
         print(f"{s}: {n} lights, lod lights {shot['lod_lights']['counts']}, coronas {shot['coronas']['count']}, "
-              f"lod scale {shot['coronas']['lodscale'][0xd]}, composite {shot['composite_window']}, region {shot['region_weights']}, "
+              f"lod scale {shot['coronas']['lodscale'][0xd]}, region {shot['region_weights']}, "
               f"boxes {shot['region_boxes']}, occluder maps {len(shot['occlusion']['boxes'])} box / "
               f"{len(shot['occlusion']['models'])} model", flush=True)
         record["shots"].append(shot)
@@ -309,13 +303,9 @@ def session(shots, out):
     send("freeze 0")
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--shots", default=DEFAULT_SHOTS)
-    a = ap.parse_args()
-    out = Path(a.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
+@contextlib.contextmanager
+def game():
+    """The gta5 lock as engine-render, TrevorSwingRE.asi installed, booted; IMG set. Stops and unlocks on exit."""
     while subprocess.run([sys.executable, str(HARNESS / "gtalock.py"), "lock", OWNER]).returncode != 0:
         time.sleep(10)
     try:
@@ -330,14 +320,25 @@ def main():
         base = ctl.send("base", timeout=60)
         print("TrevorSwingRE:", base, flush=True)
         IMG[0] = int(base.split()[1], 16)
-        for spec in ("frame", "visscan", "quad"):
-            ctl.send("load", str(ROOT / f"gta-re/hook/specs/{spec}.spec"))
-        session(a.shots.split(","), out)
+        yield
     finally:
         subprocess.run([str(HARNESS / "gta.sh"), "stop"], env=ENV)
         for f in ("TrevorSwingRE.asi", "TrevorSwingRE.ini"):
             (gtalock.GAME / f).unlink(missing_ok=True)
         subprocess.run([sys.executable, str(HARNESS / "gtalock.py"), "unlock"], env=ENV)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--shots", default=DEFAULT_SHOTS)
+    a = ap.parse_args()
+    out = Path(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with game():
+        for spec in ("frame", "visscan", "quad"):
+            ctl.send("load", str(ROOT / f"gta-re/hook/specs/{spec}.spec"))
+        session(a.shots.split(","), out)
 
 
 if __name__ == "__main__":
