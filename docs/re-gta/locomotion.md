@@ -406,10 +406,13 @@ checks against GTA's outputs:
   at +0x24; tag start/end at record +0x40/+0x44): a tag is hit when its start or end is in [p0, p1) or it spans
   p0 or p1; a wrapping tag (start > end) gets +1 on its end, and on the range when needed; p1 == 1 with p0 == 0
   takes every tag.
-- BlendN normalises its child weights. Transition modifier 0 (CodeWalker's "SlowInSlowOut", 835 of 838
-  transitions) is linear: GTA's synchronizer weights of a 0.4 s walk start go 0.999 → 0.002 in equal steps over 24
-  frames. The other curves are guesses: SlowIn = t², SlowOut = 1 − (1 − t)². Raw value 3 (CodeWalker's "None")
-  is only on ped.mrf's ragdoll exit; its curve is not located.
+- BlendN normalises its child weights. A transition blend's weight rises linearly at 1/duration (0x1fcda90 ->
+  0x22df990); the transition's modifier (flags bits 24-26) only eases it in the pose, through the object
+  0x1fce350 makes, evaluated by 0x1d3dab0 (t clamped to [0, 1]): 0 SlowInSlowOut (1 − cos πt) / 2, 1 SlowOut
+  sin(πt/2), 2 SlowIn 1 − cos(πt/2), 3 None no object (linear). Synchronizers and tag weights take the linear
+  weight: GTA's synchronizer weights of a 0.4 s SlowInSlowOut walk start go 0.999 → 0.002 in equal steps over 24
+  frames, and those of onfootaiming's 0.25 s SlowOut 9b3c998d -> f7191549 at sync_strafe_armed 5145 are t
+  (0.069, 0.138).
 - Timing (synchronizer calls, `mvsync.spec`): the network update that consumes the parameters sent in frame f runs
   in frame f+1 and advances by the dt of FRAME record f+2 (a FRAME record's dt is read at the pad poll, before that
   frame's timer step).

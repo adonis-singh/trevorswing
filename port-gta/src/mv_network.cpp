@@ -132,10 +132,10 @@ Network Network::load(const std::string& path) {
       tr.to = std::stoi(t[2]);
       tr.duration = std::stof(t[3]);
       tr.duration_param = t[4] == "-" ? 0 : hex(t[4]);
-      if (t[5] == "SlowInSlowOut") tr.modifier = Modifier::Linear;
+      if (t[5] == "SlowInSlowOut") tr.modifier = Modifier::SlowInSlowOut;
       else if (t[5] == "SlowIn") tr.modifier = Modifier::SlowIn;
       else if (t[5] == "SlowOut") tr.modifier = Modifier::SlowOut;
-      else if (t[5] == "None") tr.modifier = Modifier::Modifier3;
+      else if (t[5] == "None") tr.modifier = Modifier::None;
       else fail("modifier " + t[5]);
       tr.sync = sync(t[6]);
       tr.tag_flags = std::stoul(t[7]);
@@ -334,7 +334,7 @@ struct Instance::Inst {
     float time = 0;  // time in state
     float t = 0, duration = 0;
     float tPrev = 0;  // t before this update's advance
-    Modifier modifier = Modifier::Linear;
+    Modifier modifier = Modifier::None;
     std::unique_ptr<Synchronizer> sync;  // transition with Tag sync
   };
   std::vector<Layer> layers;
@@ -613,7 +613,7 @@ struct Eval {
           // a92d8deb's new layer is silent; 5863: a5d0de6f's new layer reports from its inner machines).
           const bool silent = i > 0 && in.layers[i].duration > 0 && in.layers[i].tPrev == 0;
           const float base = n.type == NodeType::StateMachine ? 1.f : w;
-          const float lw = silent ? 0.f : base * (i > 0 ? curve(in.layers[i].modifier, in.layers[i].t) : 1.f);
+          const float lw = silent ? 0.f : base * (i > 0 ? in.layers[i].t : 1.f);
           const bool was = leaving;
           leaving = was || i + 1 < in.layers.size();
           update(*in.layers[i].state, dt, lw);
@@ -741,12 +741,18 @@ struct Eval {
     }
   }
 
+  // 0x1d3dab0, the modifier object 0x1fce350 makes for a transition blend (none for None). It eases the blend's
+  // weight in the pose only; synchronizers and tag weights take the linear weight (GTA's synchronizer weights go in
+  // equal steps for SlowInSlowOut and SlowOut transitions: a 0.4 s walk start, onfootaiming 9b3c998d -> f7191549 at
+  // sync_strafe_armed 5145).
   static float curve(Modifier m, float t) {
+    constexpr float pi = 3.14159265f;
+    if (t <= 0 || t >= 1) return t;
     switch (m) {
-      case Modifier::Linear: return t;
-      case Modifier::SlowIn: return t * t;
-      case Modifier::SlowOut: return 1 - (1 - t) * (1 - t);
-      case Modifier::Modifier3: fail("transition modifier 3");
+      case Modifier::SlowInSlowOut: return (1 - std::cos(t * pi)) * 0.5f;
+      case Modifier::SlowIn: return 1 - std::cos(t * pi * 0.5f);
+      case Modifier::SlowOut: return std::sin(t * pi * 0.5f);
+      case Modifier::None: return t;
     }
     return t;
   }
@@ -802,8 +808,8 @@ struct Eval {
         size_t L = in.layers.size();
         for (size_t i = 0; i < L; i++) {
           float lw = w;
-          for (size_t j = L - 1; j > i; j--) lw = (1.f - curve(in.layers[j].modifier, in.layers[j].t)) * lw;
-          if (i > 0) lw = curve(in.layers[i].modifier, in.layers[i].t) * lw;
+          for (size_t j = L - 1; j > i; j--) lw = (1.f - in.layers[j].t) * lw;
+          if (i > 0) lw = in.layers[i].t * lw;
           collect(s, *in.layers[i].state, lw, f);
         }
         return;
@@ -868,19 +874,19 @@ struct Eval {
   // direct (walk 83504c9c twice and runtowalk absent at gate_terrain 3291). The crmt cause is not located.
   void transitionSync(Instance::Inst& sm, size_t k) {
     Synchronizer& s = *sm.layers[k].sync;
-    float ck = curve(sm.layers[k].modifier, sm.layers[k].tPrev);
+    float ck = sm.layers[k].tPrev;
     beginCollect(s);
     auto dbl = [&](size_t i) { return inlinedRoot(*sm.layers[i].state) ? 2.f : 1.f; };
     size_t first = 0;
     for (size_t j = k - 1; j > 0; j--)
-      if (curve(sm.layers[j].modifier, sm.layers[j].t) >= 1.f) {
+      if (sm.layers[j].t >= 1.f) {
         first = j;
         break;
       }
     for (size_t i = first; i < k; i++) {
       float lw = (k - first == 1 ? dbl(i) : 1.f) * (1.f - ck);
-      for (size_t j = k - 1; j > i; j--) lw = (1.f - curve(sm.layers[j].modifier, sm.layers[j].t)) * lw;
-      if (i > 0) lw = curve(sm.layers[i].modifier, sm.layers[i].t) * lw;
+      for (size_t j = k - 1; j > i; j--) lw = (1.f - sm.layers[j].t) * lw;
+      if (i > 0) lw = sm.layers[i].t * lw;
       collect(s, *sm.layers[i].state, lw, {s.synced, true, false, false});
     }
     collect(s, *sm.layers[k].state, dbl(k) * ck, {s.synced || s.split, true, false, s.split});
