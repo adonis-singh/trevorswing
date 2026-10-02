@@ -172,13 +172,14 @@ void logTick() {
         const float* w = an.blendWeights();
         snprintf(weights, sizeof weights, "%.3f|%.3f|%.3f", w[0], w[1], w[2]);
     }
-    // The host's follow camera for this row's ped (GET_FINAL_RENDERED_CAM_* is the last rendered frame's, with shakes).
-    char hostCam[96] = ",,,,";
+    // The host's follow camera for this row's ped (GET_FINAL_RENDERED_CAM_* is the last rendered frame's, with shakes)
+    // and the host's step (MSM2's frame clock, not GET_FRAME_TIME).
+    char hostRow[112] = ",,,,,";
     if (g_host.active()) {
         const msm2host::GVec hp = msm2host::toGta(msm2host::row(hf.out.cameraFollow, 3));
         const msm2host::GVec hr = msm2host::camRotation(msm2host::toGta(msm2host::row(hf.out.cameraFollow, 2)),
                                                         msm2host::toGta(msm2host::row(hf.out.cameraFollow, 1)));
-        snprintf(hostCam, sizeof hostCam, "%.4f,%.4f,%.4f,%.3f,%.3f", hp.x, hp.y, hp.z, hr.x, hr.z);
+        snprintf(hostRow, sizeof hostRow, "%.4f,%.4f,%.4f,%.3f,%.3f,%.6f", hp.x, hp.y, hp.z, hr.x, hr.z, hf.dt);
     }
     V3 cam = v3(CAMERA::GET_FINAL_RENDERED_CAM_COORD());
     V3 camRot = v3(CAMERA::GET_FINAL_RENDERED_CAM_ROT(2));
@@ -205,7 +206,7 @@ void logTick() {
             g_host.active() && hf.out.freeFall && !hf.out.grounded, anchor.x, anchor.y, anchor.z, hf.pad.lt, pl.lock,
             pl.lockReady, pl.found, pl.count, layer0 ? layer0->cls->hash() : 0u,
             graph.Var(msm2::anim::kVarSwingAngle), graph.Var(msm2::anim::kVarLean), graph.Var(msm2::anim::kVarTwist),
-            graph.Var(msm2::anim::kVarFlop), graph.Var(msm2::anim::kVarSwingTime), hostCam);
+            graph.Var(msm2::anim::kVarFlop), graph.Var(msm2::anim::kVarSwingTime), hostRow);
 
     int bones = ENTITY::GET_ENTITY_BONE_COUNT(p);
     if (bones != g_boneCount) throw std::runtime_error(fmt("ped has %d bones, the log has %d", bones, g_boneCount));
@@ -532,7 +533,7 @@ void handle(long id, const std::vector<std::string>& a) {
             g_bones = open("_bones");
             g_world = open("_world");
             msm2host::answers::open(g_dir + "\\" + a[1] + "_answers.bin");
-            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count,graph_class,graph_swing_angle,graph_lean,graph_twist,graph_flop,graph_swing_time,hcam_x,hcam_y,hcam_z,hcam_rx,hcam_rz\n");
+            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count,graph_class,graph_swing_angle,graph_lean,graph_twist,graph_flop,graph_swing_time,hcam_x,hcam_y,hcam_z,hcam_rx,hcam_rz,host_dt\n");
             g_boneCount = ENTITY::GET_ENTITY_BONE_COUNT(p);
             fprintf(g_bones, "frame");
             for (int i = 0; i < g_boneCount; ++i) fprintf(g_bones, ",b%d_x,b%d_y,b%d_z,b%d_rx,b%d_ry,b%d_rz", i, i, i, i, i, i);

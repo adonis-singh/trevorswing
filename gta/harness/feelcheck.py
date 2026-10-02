@@ -65,18 +65,21 @@ def camera_limits() -> dict[str, tuple[float, float]]:
     return out
 
 
+def camera_pose(rows: dict[int, dict], n: int) -> tuple[list[float], tuple[float, float, float]]:
+    """The camera for row n's ped: on host rows the host's follow camera (hcam_*, no viewport shake: MSM2's reference
+    camera has none), on GTA rows the rendered camera, which is the next row's cam_* (GET_FINAL_RENDERED_CAM_* is read
+    after the host step, camera-port 15:03)."""
+    r, k = (rows[n], "hcam") if rows[n]["host"] != "gta" else (rows[n + 1], "cam")
+    rx, rz = math.radians(float(r[f"{k}_rx"])), math.radians(float(r[f"{k}_rz"]))
+    return [float(r[f"{k}_{a}"]) for a in "xyz"], (-math.sin(rz) * math.cos(rx), math.cos(rz) * math.cos(rx), math.sin(rx))
+
+
 def camera_rates(rows: dict[int, dict], s: int) -> tuple[float, float]:
-    """From row s - 1 to s: the change of the camera's offset from the ped (m/s) and of its view (deg/s). A row's cam_*
-    is the frame before's rendered camera (GET_FINAL_RENDERED_CAM_* after the host step, camera-port 15:03), so the
-    ped of row n pairs with the camera of row n + 1."""
-    a, b, ca, cb = rows[s - 1], rows[s], rows[s], rows[s + 1]
-    off = [float(cb[f"cam_{k}"]) - float(b[k]) - float(ca[f"cam_{k}"]) + float(a[k]) for k in "xyz"]
-    fwd = []
-    for r in (ca, cb):
-        rx, rz = math.radians(float(r["cam_rx"])), math.radians(float(r["cam_rz"]))
-        fwd.append((-math.sin(rz) * math.cos(rx), math.cos(rz) * math.cos(rx), math.sin(rx)))
-    ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(*fwd))))))
-    dt = float(b["dt"])
+    """From row s - 1 to s: the change of the camera's offset from the ped (m/s) and of its view (deg/s)."""
+    (ea, fa), (eb, fb) = camera_pose(rows, s - 1), camera_pose(rows, s)
+    off = [eb[i] - float(rows[s][k]) - ea[i] + float(rows[s - 1][k]) for i, k in enumerate("xyz")]
+    ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(fa, fb))))))
+    dt = float(rows[s]["host_dt" if rows[s]["host"] != "gta" else "dt"])  # host rows step with MSM2's frame clock
     return math.hypot(*off) / dt, ang / dt
 
 
