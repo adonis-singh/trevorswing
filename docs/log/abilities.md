@@ -1,18 +1,12 @@
 # abilities: perch landing chain (MSM2 side)
 
-## Handoff (10-02 21:10)
+## Handoff (10-02 21:40)
 
-Working on row 10 ground locomotion, Run/Idle (RE map docs/re/abilities/ground-locomotion.md). Branch abilities,
-not merged: ground_move.spec (34 Run/Idle hooks) and the Run ports in `port/state/run.cpp`:
-- RunSpeed 0x1307780: state_run_speed_oracle 200k cases, 800k checks, 0 mismatches, 3/4 mutants (survivor equivalent).
-- RunFacing vf23 0x1303ab0: state_run_facing_oracle 200k cases, 1.2M checks, 0 mismatches, 11/11 mutants.
-- RunMotion vf22 0x13030c0: state_run_motion_oracle 200k cases, 1.8M checks, 0 mismatches, 12/13 mutants (survivor
-  swaps a commutative add).
-Dev take dev/falls_landings with ground_move.spec queued on msm2b (tmux abilities-dev, script and log in
-data/scratch/abilities/ground/dev_ground.*): if every hook installs and fires, merge the branch so the spec is in the
-00:05 test set. Next: phase A 0x1308910 (disassembly data/scratch/abilities/ground/phaseA.asm) as RunFrame, with an
-env for the unported callees (input vf20, desired direction vf 0x100, 0x1309840, crowd vf 0x110, goto 0x10981d0
-block, 0x1306c60, 0x1306610, vf24, obstacle push 0xf31e30, vf 0xa8 message extras).
+Row 10 ground locomotion (Run/Idle). Merged 963dc725: ground_move.spec + RunSpeed/RunFacing/RunMotion. Dev take
+dev/falls_landings (4764 frames, Run 16x) fired all 34 hooks, 0 uncalled, 0 unreadable. Phase A 0x1308910 ported as
+RunFrame (state_run_frame_oracle 1M cases, 3M checks, 0 mismatches, 19/19 mutants caught after boundary cases).
+Next: RunFrameEnv callees (0x1309840, 0x1306c60, 0x1306610, vf20/110/140/148/198/24, 0xf31e30), phase B 0x1307c20,
+processor vf22/vf23/lean, Idle; then a difftest of the whole Run frame on the test set.
 
 ## State (10-02 00:30)
 
