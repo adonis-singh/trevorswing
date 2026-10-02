@@ -2,15 +2,14 @@
 TrevorSwingRE hook and the hooks' spec loaded: holds the game's thread at the entry of `hook` and reads the pages the
 original code needs on it into pre.bin: the pages of the last capture in <rec> if the game has the same image base
 (base.txt), then rounds of `<replay> <rec> --missing --fetch`, whose run reads each page it misses from the game when
-it reaches it (a page it still lists is read again with two levels of the heap pages it points to). Once a round
-misses no page, the game's other threads are suspended until the release (hook freeze: they write and allocate while
-the call is held) and all the pages are read again, and the rounds go on
-until a round on the re-read pages misses none and the original returns. Then it holds the same call at its return
-and reads the same pages again (post.bin), recording <rec>/run from the release at the entry to the hold at the
-return. The replay's serial job flags (`<replay> --serial`, held_step.h Call.serial) are set in the game before the
-rounds, as the replay sets them, and stay set. <rec> also gets the recording of the held call. `trigger` (optional)
-runs on another thread once the hold is set, for a call that a command has to start and that blocks the command's
-reply until the release (a native)."""
+it reaches it (a page it still lists is read again with two levels of the heap pages it points to), until a round
+misses none and the original returns. The game's other threads are suspended from the hold at the entry to the
+release (hook freeze: they write, allocate and run the game's frames while the call is held). Then it holds the same
+call at its return and reads the same pages again (post.bin), recording <rec>/run from the release at the entry to
+the hold at the return. The replay's serial job flags (`<replay> --serial`, held_step.h Call.serial) are set in the
+game before the rounds, as the replay sets them, and stay set. <rec> also gets the recording of the held call.
+`trigger` (optional) runs on another thread once the hold is set, for a call that a command has to start and that
+blocks the command's reply until the release (a native)."""
 import struct
 import subprocess
 import sys
@@ -60,6 +59,7 @@ def capture(rec, hook, replay, trigger=None):
         started = threading.Thread(target=lambda: (time.sleep(1), trigger()), daemon=True)
         started.start()
     print("held", hook, ctl.send("hold", hook, timeout=120), flush=True)
+    print("freeze", ctl.send("freeze"), flush=True)
     held = time.monotonic()
     ctl.send("rec_stop")
     pre.unlink(missing_ok=True)
@@ -73,7 +73,6 @@ def capture(rec, hook, replay, trigger=None):
     print("serial", " ".join(old), flush=True)
     pre.touch()
     have = peek_pages(seed, set(), pre, DEPTH if seed else 0)
-    reread = frozen = False
     for r in range(ROUNDS):
         p = subprocess.run([str(replay), str(rec), "--missing", str(miss), "--fetch", str(ctl.CTL)],
                            capture_output=True, text=True, errors="replace", timeout=600)
@@ -82,23 +81,12 @@ def capture(rec, hook, replay, trigger=None):
             raise RuntimeError(f"{replay.name} failed ({p.returncode}): {p.stdout[-2000:]} {p.stderr[-2000:]}")
         print(f"round {r} at {time.monotonic() - held:.1f} s: {' / '.join(p.stdout.strip().splitlines()[-2:])}", flush=True)
         want = {int(x, 16) for x in miss.read_text().split()} - have
-        if want:
-            have |= peek_pages(want, have, pre, DEPTH)
-            reread = False
-        elif reread:
+        if not want:
             if p.returncode:
                 raise RuntimeError(f"{hook}: the original stops with no pages missing: "
                                    f"{p.stdout.strip().splitlines()[-2]}")
             break
-        else:
-            # other threads write while the call is held (pages read in different rounds disagree): they stop until
-            # the release, then all the pages again, and one more round on them
-            if not frozen:
-                print("freeze", ctl.send("freeze"), flush=True)
-                frozen = True
-            pre.write_bytes(b"")
-            peek_pages(have, set(), pre, 0)
-            reread = True
+        have |= peek_pages(want, have, pre, DEPTH)
     else:
         raise RuntimeError(f"{hook} still needs pages after {ROUNDS} rounds")
     ctl.send("rec_start", f"{rec.name}/run")
