@@ -313,3 +313,15 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
   only a swing entering mode 3 clears the bit. trkprobe-20261002-195456: already 8.5/1.0/0x10 on the first logged
   frame after boot, all velocities 0; neither sbs-style `tp` changes it. So a fast downward GTA velocity during boot
   (switch or streaming teleport) pins it for the session; tse_game never sees one.
+- Teleports reached the tracker as motion. trkprobe2-20261002-202313 (core reloaded: 0/0): on the frame after a
+  `tp` the mover speed is distance/dt (~1e5 m/s) because the ped stays grounded and ground() never restarts; a
+  short tp set +0x338 1.0, a downward one +0x334 8.5 (held by the snapshot's +0x76e 0x10). Fixes: `tp` calls
+  Host::teleported() (729e0bf9), and no ground frames while IS_PLAYER_SWITCH_IN_PROGRESS (0d3f67bf): sbslaunch5 had
+  tp and ped-swap hooks and still 8.5, the boot's sky-cam switch moves the peds. A distance threshold (2803660f) was
+  replaced at the lead's request (explicit paths only).
+- sbslaunch7-20261002-214004: hand-over tracker fresh; tse_game from the same start within 1-5 cm to 228, same states.
+- feelcheck swing facing: MSM2's test set has no chest poses; the chest's turn from the actor is the clip's (equal on
+  both sides), so the host's entity facing vs velocity is held to MSM2's actor's per swing class and Swing_Time tenth
+  (anim_swing_update xform row 2, msm2limits.py). sbs-202927 rt140 (94 rows over the old 90 deg) and launch pass.
+- Frozen capture: share of frames equal to one of the 6 before (160x90 grey, < 1 of 255), -fps_mode passthrough
+  (without it ffmpeg duplicates frames to a constant rate and every video looks frozen). demo37 1.0, demo38 0.08-0.40.
