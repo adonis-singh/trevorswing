@@ -499,3 +499,13 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   at 218-229: it is in beam_idle there (the old tsag's early exit).
   TrackerFlag (0xf32d80) also sets HeroMoverManager +0xf12 = 1 (0x10baf20); the only reader of it and of tracker
   +0x76f bit 7 is HeroMoverManager 0x10bb420 (from 0x10bbd60), not on the host, so the stand-in has no effect.
+10-02 18:35 sbs-20261002-175741 peter_swing_launch (main, new tsag): host in the launch through 229 as Peter. Root
+  step 48.7 deg at 217 (feelcheck max; entity heading -13 -> 35 at the window phase start). Cause: the hero faces
+  the target direction from its position (FaceTargetForward 0 in MSM2's take too), the intro carries the swing
+  velocity, and the plant takes the target orientation. Peter's velocity at the launch points 0.2 deg from his
+  target (pr_rate +0x1f4 row 3), so his yaw stays -163 from 180 to 229 (pl_motion xform). Host: 2.4 deg off in
+  tse_game, 9.4 deg off in GTA (its swing comes in 1.5 m and 4.5 deg off tse_game's), growing to -23.6 by 198, and
+  the plant turns it back in one frame (tse_game 20.5 -> 34.1, GTA -13 -> 35). Test set point_launch: MSM2 turns
+  to the target in the intro / approach phases and holds 0 through fly and window on all 6 launches
+  (data/scratch/launch-port/yaw_phases.py). So the step is the spot (GTA ledge off the swing's line) and the
+  swing's direction, not the launch port.
