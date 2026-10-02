@@ -52,6 +52,16 @@ hook veh_population f03890
   post d4717000 img+0x4717000 0x1000
   max_calls_per_frame 1
 
+# The population job's results once it has finished: the world control pass's 0xf03510 waits for the job status
+# 0x43df970 and then calls 0xf03640, which reads the result count 0x439d940 and the 0x3c-byte entries from 0x439d980.
+# The job runs on a worker, so veh_population's post dumps of these pages are taken while it may still run.
+hook veh_population_results f03640
+  pre d439d000 img+0x439d000 0x1000
+  pre d439e000 img+0x439e000 0x1000
+  pre d439f000 img+0x439f000 0x1000
+  pre d43a0000 img+0x43a0000 0x1000
+  max_calls_per_frame 1
+
 hook ped_population d6a9d0
   pre regs
   pre crt crt 0x40
