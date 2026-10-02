@@ -197,6 +197,7 @@ public:
 
     Vec3 res{}, facing{};  // message 0xcb86ef8f (displacement this frame) and 0xb37847ee
     uint8_t turn = 0;      // message 0x7a248ff0: MoverStandard_Move's turn (the facing at once)
+    float rateScale = 1.0f;  // message 0x71e819a6: HeroStateFall vf41's x
 
     void Enter(uint32_t) override {}
     void Leave(uint32_t, const void*, uint32_t) override {}

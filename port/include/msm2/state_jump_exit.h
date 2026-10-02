@@ -74,6 +74,9 @@ void JumpVf30(const FallProc& p, JumpRateEnv& env);
 // Mover_SetF5c8 0x3514e50). (-1.2, -33, 5 pi / 2) after a swing jump (+0x43c 0x11, or 0xb with +0x440 0x11), else
 // (-1.18, -18, 10 pi / 3).
 Vec3 JumpFacingRates(const FallProc& p);
+// HeroStateFall vf41 0x12d2510(p, facing, x), x the message's 0x71e819a6 (1 without it; HeroStateFall vf15 0x12d1840
+// ends in vf15 0x12dc5e0): while diving (+0x4d6) k = max(x, 0.1), (-0.35 k, -40 k, 1.2217 k), else JumpFacingRates.
+Vec3 FallFacingRates(const FallProc& p, float x);
 // HeroStateMeleeAir vf41 0x1243c00: (-10, -50, 1440).
 Vec3 MeleeAirFacingRates();
 

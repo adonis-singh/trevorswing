@@ -837,6 +837,7 @@ void HostAirMotionEnv::MsgSet(uint32_t key, const void* v, uint32_t size) {
     if (key == 0xcb86ef8f) std::memcpy(&res, v, size);
     if (key == 0xb37847ee) std::memcpy(&facing, v, size);
     if (key == 0x7a248ff0) std::memcpy(&turn, v, size);
+    if (key == 0x71e819a6) std::memcpy(&rateScale, v, size);
 }
 
 Vec3 HostAirMotionEnv::MoverDisp() {
@@ -1361,7 +1362,8 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f) {
         jumpRate(p, f);
     }
     if (tricking_) trick_.frame(proc_, tm_, trickFrame(f), trickAnim_);
-    return {air.res, air.facing, air.turn != 0, windup_ ? MeleeAirFacingRates() : JumpFacingRates(p)};
+    const Vec3 rates = windup_ ? MeleeAirFacingRates() : fall_ ? FallFacingRates(p, air.rateScale) : JumpFacingRates(p);
+    return {air.res, air.facing, air.turn != 0, rates};
 }
 
 }  // namespace msm2host

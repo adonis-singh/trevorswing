@@ -9,8 +9,9 @@
 // request (without the bytes the constructor leaves as they were: +0x15..+0x17, +0x55..+0x57, +0x99 bits 4..7, +0x9a..+0x9f). Then
 // HeroStateJump vf30 0x12dd030 with the layer queries 0x28cc750 / 0x28cc330 / 0x28cc700, State_TimeInState, the
 // processor's vf +0xb0/+0xb8/+0xc0/+0xc8/+0xe0 and its tail call 0x28ce590 stubbed, against JumpVf30: call logs
-// (the rate set included) and the processor. Last vf41 0x12de4a0 and HeroStateMeleeAir vf41 0x1243c00 against
-// JumpFacingRates / MeleeAirFacingRates: the mover +0x5c8 they write. Needs the game files.
+// (the rate set included) and the processor. Last vf41 0x12de4a0, HeroStateFall vf41 0x12d2510 and HeroStateMeleeAir
+// vf41 0x1243c00 against JumpFacingRates / FallFacingRates / MeleeAirFacingRates: the mover +0x5c8 they write.
+// Needs the game files.
 // Usage: state_jump_exit_oracle <recordings> <test set> [cases]
 #include <cmath>
 #include <cstdio>
@@ -483,10 +484,27 @@ int main(int argc, char** argv) {
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&got), 12}, {c.mover + 0x5c8, 12}, "0x12de4a0 rates", i);
     n_swing += got.y == -33.0f;
   }
+  auto o_fall41 = o.fn<MSABI void (*)(void*, float)>(0x12d2510);  // x in xmm1: the second slot
+  int n_dive = 0;
+  for (int i = 0; i < n; ++i) {
+    for (auto& b : c.proc) b = uint8_t(r.next());
+    put<uint64_t>(c.proc + 0xf0, uint64_t(c.cache));
+    FallProc& p = *reinterpret_cast<FallProc*>(c.proc);
+    p.type = r.chance(30) ? 0x11 : r.chance(30) ? 0xb : uint32_t(r.next() % 0x40);
+    p.subtype = r.chance(50) ? 0x11 : uint32_t(r.next() % 0x40);
+    p.b4d6 = r.chance(50) ? 0 : uint8_t(r.next());
+    const float x = r.chance(20) ? 1.0f : val(r, -1, 3);
+    for (auto& b : c.mover) b = uint8_t(r.next());
+    o_fall41(c.proc, x);
+    const Vec3 got = FallFacingRates(p, x);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&got), 12}, {c.mover + 0x5c8, 12}, "0x12d2510 rates", i);
+    n_dive += p.b4d6 != 0;
+  }
   o_melee41(c.proc);
   const Vec3 melee = MeleeAirFacingRates();
   k.eq_bytes({reinterpret_cast<const uint8_t*>(&melee), 12}, {c.mover + 0x5c8, 12}, "0x1243c00 rates", 0);
-  std::fprintf(stderr, "0x12de4a0: %d cases, %d swing rates; 0x1243c00: 1 case\n", n, n_swing);
+  std::fprintf(stderr, "0x12de4a0: %d cases, %d swing rates; 0x12d2510: %d cases, %d diving; 0x1243c00: 1 case\n", n,
+               n_swing, n, n_dive);
   std::fprintf(stderr, "0x12dd030: %d cases, %d rate 1, %d rising fits, %d landing fits, %d falling fits\n", n, n_r1,
                n_rise, n_land, n_fall);
   std::fprintf(stderr, "0x12ea620: %d cases, %d falls, %d with the clip as the fall clip, %d with vy raised to -4\n", n,

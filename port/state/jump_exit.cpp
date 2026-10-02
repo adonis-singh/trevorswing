@@ -87,6 +87,12 @@ Vec3 JumpFacingRates(const FallProc& p) {
   return {FloatFromBits(0xbf970a3d), -18.0f, FloatFromBits(0x41278d36)};
 }
 
+Vec3 FallFacingRates(const FallProc& p, float x) {
+  if (!p.b4d6) return JumpFacingRates(p);
+  const float k = fmax_sse(x, FloatFromBits(0x3dcccccd));
+  return {k * FloatFromBits(0xbeb33333), k * -40.0f, k * FloatFromBits(0x3f9c61aa)};
+}
+
 Vec3 MeleeAirFacingRates() { return {-10.0f, -50.0f, 1440.0f}; }
 
 float ClipTime(const ClipClock& c) { return c.present ? float(sf(c.duration) * c.phase) : 0.0f; }
