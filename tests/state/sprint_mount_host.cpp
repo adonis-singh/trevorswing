@@ -19,6 +19,7 @@
 #include <iterator>
 #include <map>
 #include <stdexcept>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -175,6 +176,14 @@ struct Exits final : msm2host::SprintMountHost {
   bool webZip(uint32_t) override { return false; }
 };
 
+// MoverStandard +0x154 bit 0 and +0x77c bits 0xa0.
+std::pair<uint32_t, uint32_t> MoverFlags(const uint8_t* mover) {
+  uint32_t a, b;
+  std::memcpy(&a, mover + 0x154, 4);
+  std::memcpy(&b, mover + 0x77c, 4);
+  return {a & 1u, b & 0xa0u};
+}
+
 Mat4 Facing(Vec3 p, Vec3 f) {
   const float k = 1.0f / std::sqrt(f.x * f.x + f.z * f.z);
   f = {f.x * k, 0.0f, f.z * k};
@@ -210,7 +219,7 @@ int main(int argc, char** argv) {
   uint32_t frame = 1000;
 
   std::map<std::string, int> exits;
-  int runs = 0, fails = 0, camTargets = 0, launches = 0, minFrames = 1 << 30, maxFrames = 0;
+  int runs = 0, moverOn = 0, fails = 0, camTargets = 0, launches = 0, minFrames = 1 << 30, maxFrames = 0;
   float farthest = 0.0f, camFar = 0.0f;
   const uint32_t paths = ledges.view().header->path_count;
   for (uint32_t i = 0; i < paths; i += 97) {
@@ -268,7 +277,9 @@ int main(int argc, char** argv) {
             Exits out;
             out.stick = stick;
             out.mount = &mount;
+            alignas(16) uint8_t mover[0x800] = {};
             msm2host::SprintMountFrame f{};
+            f.moverImage = mover;
             f.dt = dt;
             f.frameDt = dt;
             f.inputDt = dt;
@@ -306,6 +317,7 @@ int main(int argc, char** argv) {
               } else {
                 m = host.enter(requests.r, f, out, cam);
               }
+              moverOn += MoverFlags(mover) == std::pair<uint32_t, uint32_t>{1, 0xa0};
               for (n = 1; n <= 180; n++) {
                 prev = hero;
                 hero = add(hero, m.step);
@@ -333,6 +345,11 @@ int main(int argc, char** argv) {
             maxFrames = std::max(maxFrames, n);
             exits[std::string(vault ? "vault" : "mount") + (stick ? " stick " : " ") +
                   (out.taken.empty() ? "none" : out.taken)]++;
+            if (MoverFlags(mover) != std::pair<uint32_t, uint32_t>{0, 0}) {
+              std::fprintf(stderr, "path %u flag %u dy %.1f %s: mover +0x154/+0x77c flags still set after the exit\n",
+                           i + 1, flag, dy, vault ? "vault" : "mount");
+              fails++;
+            }
             if (out.taken.empty() || !(d < 2.0f) || cam.targets == 0 || !(cam.far < 10.0f)) {
               std::fprintf(stderr, "path %u flag %u dy %.1f %s: exit %s after %d frames, hero %.2f m from the ledge, "
                            "%d camera targets up to %.2f m from it\n", i + 1, flag, dy, vault ? "vault" : "mount",
@@ -350,6 +367,8 @@ int main(int argc, char** argv) {
                maxFrames, line.c_str(), farthest);
   std::fprintf(stderr, "camera motion: %d targets, at most %.2f m from the ledge point; chained mount tries %d\n",
                camTargets, camFar, launches);
+  std::fprintf(stderr, "mover flags: set after %d of %d OnEnters (a lead-in clip clears them), clear after every exit\n",
+               moverOn, runs);
   std::fprintf(stderr, "%s: %d failures\n", fails ? "FAIL" : "PASS", fails);
   return fails ? 1 : 0;
 }

@@ -29,6 +29,7 @@
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <utility>
 
 #include "ledgegrab.h"
 #include "ledgevault.h"
@@ -219,6 +220,14 @@ struct VaultCamera final : msm2host::LedgeVaultCamera {
   void exit() override {}
 };
 
+// MoverStandard +0x154 bit 0 and +0x77c bits 0xa0.
+std::pair<uint32_t, uint32_t> MoverFlags(const uint8_t* mover) {
+  uint32_t a, b;
+  std::memcpy(&a, mover + 0x154, 4);
+  std::memcpy(&b, mover + 0x77c, 4);
+  return {a & 1u, b & 0xa0u};
+}
+
 Mat4 Facing(Vec3 p, Vec3 f) {
   const float k = 1.0f / std::sqrt(f.x * f.x + f.z * f.z);
   f = {f.x * k, 0.0f, f.z * k};
@@ -255,7 +264,7 @@ int main(int argc, char** argv) {
   LedgeExits ledgeExits;
   alignas(16) static TransitionManager tm;
   std::map<std::string, int> exits;
-  int runs = 0, sampled = 0, camMoves = 0, curveRuns = 0, lineRuns = 0, vaults = 0, vaultFrames = 0;
+  int runs = 0, moverRuns = 0, sampled = 0, camMoves = 0, curveRuns = 0, lineRuns = 0, vaults = 0, vaultFrames = 0;
   float vaultWorst = 0.0f, vaultRise = 0.0f;
   float camFar = 0.0f;
   float worst = 0.0f;
@@ -280,13 +289,15 @@ int main(int argc, char** argv) {
         cam.ledge = e.point;
         std::memset(static_cast<void*>(&tm), 0, sizeof tm);
         const float dt = 1.0f / 30.0f;
-        msm2host::ScaledLedgeFrame fr{dt, 1, Facing(hero, facing), 0.35f, &tm, false, &world};
+        alignas(16) uint8_t mover[0x800] = {};
+        msm2host::ScaledLedgeFrame fr{dt, 1, Facing(hero, facing), 0.35f, &tm, false, &world, mover};
         msm2host::ScaledLedgeExit exit = msm2host::ScaledLedgeExit::None;
         const Vec3 ledgePoint = e.point;
         float boneErr = -1.0f;
         runs++;
         try {
           host.enter(req, pk.jump, fr, cam);
+          const bool moverOn = MoverFlags(mover) == std::pair<uint32_t, uint32_t>{1, 0xa0};
           for (int n = 0; n < 180; n++) {
             if (n) {
               anim.frameStart(dt);
@@ -309,6 +320,12 @@ int main(int argc, char** argv) {
                          j.x * h.r[0].z + j.y * h.r[1].z + j.z * h.r[2].z + h.r[3].z};
             boneErr = len(sub(w, ledgePoint));
           }
+          if (!moverOn || (exit != msm2host::ScaledLedgeExit::None && MoverFlags(mover) != std::pair<uint32_t, uint32_t>{0, 0})) {
+            std::fprintf(stderr, "path %u flag %u clip %08x: mover +0x154/+0x77c flags %s\n", i + 1, flag, pk.anim,
+                         moverOn ? "still set after the exit" : "not set by the OnEnter");
+            fails++;
+          }
+          moverRuns += exit != msm2host::ScaledLedgeExit::None;
           if (exit == msm2host::ScaledLedgeExit::LedgeVault) {
             const LedgeVaultData& vd = host.ledgeVault();
             const bool zero = vd.vault.x == 0.0f && vd.vault.y == 0.0f && vd.vault.z == 0.0f;
@@ -324,7 +341,7 @@ int main(int argc, char** argv) {
                 anim.frameStart(dt);
                 if (vault.check(vx, vc)) break;
               }
-              const auto m = vault.motion(dt, Facing(hero, facing));
+              const auto m = vault.motion(dt, Facing(hero, facing), mover);
               hero = {hero.x + m.step.x, hero.y + m.step.y, hero.z + m.step.z};
               if (m.facing.x != 0.0f || m.facing.z != 0.0f) facing = m.facing;
             }
@@ -366,6 +383,7 @@ int main(int argc, char** argv) {
                camMoves, curveRuns, lineRuns, camFar);
   std::fprintf(stderr, "declined exits: TransitionWallRun %d, free-run launch %d, TransitionJumpDownFromLedge %d\n",
                ledgeExits.wallRuns, ledgeExits.sprintMounts, ledgeExits.jumpDowns);
+  std::fprintf(stderr, "mover flags: set by every OnEnter, clear after all %d exits\n", moverRuns);
   std::fprintf(stderr, "LedgeVault: %d runs from up to %.2f m below the vault height, all left by frame %d, hero at "
                "most %.3f m from the vault height there\n", vaults, vaultRise, vaultFrames, vaultWorst);
   std::fprintf(stderr, "%s: %d failures\n", fails ? "FAIL" : "PASS", fails);

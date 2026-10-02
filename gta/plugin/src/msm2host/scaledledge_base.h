@@ -29,6 +29,18 @@ namespace lg = msm2::ledge;
 namespace ag = msm2::animgraph;
 namespace L = msm2::launch;
 
+// 0x119e8f0(state, a, b, c) on the hero's MoverStandard: +0x154 bit 0 = a, +0x77c bit 7 = b, +0x77c bit 5 = c.
+inline void MoverProcFlags(uint8_t* mover, bool a, bool b, bool c) {
+    uint32_t f154, f77c;
+    std::memcpy(&f154, mover + 0x154, 4);
+    std::memcpy(&f77c, mover + 0x77c, 4);
+    f154 = a ? f154 | 1u : f154 & ~1u;
+    f77c = b ? f77c | 0x80u : f77c & ~0x80u;
+    f77c = c ? f77c | 0x20u : f77c & ~0x20u;
+    std::memcpy(mover + 0x154, &f154, 4);
+    std::memcpy(mover + 0x77c, &f77c, 4);
+}
+
 struct ScaledLedgeBase {
     static constexpr uint32_t kSyncBone = 0xbc899af4;
     static constexpr uint32_t kExitEvent = 0x3bff28c9;
@@ -276,7 +288,13 @@ struct ScaledLedgeBase {
             L::WarpInit(m.p.warp, a, warp);
             m.graph.SetRate(rate, 0);
         }
-        void Enter() override {}
+        void Enter() override {
+            uint32_t v;
+            std::memcpy(&v, m.p.base + 0xf8, 4);
+            v |= 1u;  // HeroState_SetProcFlags 0x119e120(1)
+            std::memcpy(m.p.base + 0xf8, &v, 4);
+            MoverProcFlags(m.f->moverImage, true, true, true);
+        }
         void Callbacks() override {}
         void Advance(float) override {}
         float TimeInPhase() override { return m.graph.LayerTime(0); }  // State_TimeInPhase is 0x28cc750(graph, 0)
@@ -316,7 +334,7 @@ struct ScaledLedgeBase {
         void FxClear(uint32_t*) override {}
         bool HasFx() override { return false; }
         void LedgePathOnExit() override {}
-        void MoverExit() override {}  // mover +0x154 / +0x77c flags: the host keeps no mover image
+        void MoverExit() override { MoverProcFlags(m.f->moverImage, false, false, false); }
         void Deactivate() override {}
         void ExitEvents() override {}
     } proc;

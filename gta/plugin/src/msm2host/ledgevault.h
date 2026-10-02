@@ -46,8 +46,8 @@ public:
 
     void enter(const msm2::state::LedgeVaultData& d, LedgeVaultCamera& cam);
     bool check(LedgeVaultExits& exits, LedgeVaultCamera& cam);
-    // hero: the hero world matrix (feet origin) of this frame.
-    HostScaledLedge::Motion motion(float dt, const Mat4& hero);
+    // hero: the hero world matrix (feet origin) of this frame; mover: the MoverStandard image (+0x77c).
+    HostScaledLedge::Motion motion(float dt, const Mat4& hero, uint8_t* mover);
 
 private:
     struct Impl;

@@ -90,7 +90,8 @@ struct HostSprintMount::Impl {
         f = &fr;
         h = &host;
         cam = &c;
-        lf = {fr.dt, fr.frame, fr.hero, fr.moverRadius, fr.tm, fr.input->analogAbove(kSprint, 0.0f), fr.world};
+        lf = {fr.dt, fr.frame, fr.hero, fr.moverRadius, fr.tm, fr.input->analogAbove(kSprint, 0.0f), fr.world,
+              fr.moverImage};
         b.frame(lf, c);
         jumpHist->frame(fr.input->analogAbove(kJump, 0.0f) ? 1.0f : 0.0f, fr.inputDt);
         bHist->frame(fr.input->analogAbove(kButtonB, 0.0f) ? 1.0f : 0.0f, fr.inputDt);
@@ -166,7 +167,7 @@ struct HostSprintMount::Impl {
             v |= uint32_t(flags);
             std::memcpy(m.p.s.base + 0xf8, &v, 4);
         }
-        void ProcFlags2(bool, bool, bool) override {}  // mover +0x154 / +0x77c flags: the host keeps no mover image
+        void ProcFlags2(bool a, bool b, bool c) override { MoverProcFlags(m.f->moverImage, a, b, c); }
         // STAND-IN: MoverStandard_Move's fourth argument is not modelled by the host mover.
         void Move(const Vec3& step, const Vec3& dir, bool) override { b().out = {step, dir}; }
         L::RootDelta GraphRoot() override {

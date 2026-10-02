@@ -14,6 +14,7 @@ struct HostLedgeVault::Impl final : st::LedgeVaultWorld, st::LedgeVaultDriverWor
     LedgeVaultCamera* cam = nullptr;
     LedgeVaultExits* exits = nullptr;
     Mat4 hero{};
+    uint8_t* mover = nullptr;
     HostScaledLedge::Motion out{};
 
     Impl(tslp::LedgeWorld& lw, SwingAnim& a) : ledges(lw), anim(a), graph(a.heroGraph()) {}
@@ -49,7 +50,12 @@ struct HostLedgeVault::Impl final : st::LedgeVaultWorld, st::LedgeVaultDriverWor
     Vec3 RootStep() override { return Layer0FrameRoot(anim, graph).t; }
     float LayerTime() override { return graph.LayerTime(0); }
     Vec3 RootDelta(float t0, float t1) override { return anim.rootMotion(layer0(), t0, t1).t; }
-    void MoverRelease() override {}  // mover +0x77c flags: the host keeps no mover image
+    void MoverRelease() override {
+        uint32_t v;
+        std::memcpy(&v, mover + 0x77c, 4);
+        v &= ~0xa0u;
+        std::memcpy(mover + 0x77c, &v, 4);
+    }
     void Move(const Vec3& step, const Vec3& facing) override { out = {step, facing}; }
 
     // Driver.
@@ -93,9 +99,10 @@ bool HostLedgeVault::check(LedgeVaultExits& exits, LedgeVaultCamera& cam) {
     return true;
 }
 
-HostScaledLedge::Motion HostLedgeVault::motion(float dt, const Mat4& hero) {
+HostScaledLedge::Motion HostLedgeVault::motion(float dt, const Mat4& hero, uint8_t* mover) {
     Impl& m = *m_;
     m.hero = hero;
+    m.mover = mover;
     m.out = {{0.0f, 0.0f, 0.0f}, {hero.r[2].x, hero.r[2].y, hero.r[2].z}};
     st::LedgeVaultDriverUpdateA(m.d, dt, m);
     st::LedgeVaultUpdate(m.p, dt, m);

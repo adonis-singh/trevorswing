@@ -44,6 +44,7 @@ struct ScaledLedgeFrame {
     msm2::state::TransitionManager* tm;  // +0xa88 written by the over-ledge exit
     bool sprint;                         // Input_AnalogAbove 0x29df9b0(input, kSprint 0x83646ce7, 0)
     World* world;
+    uint8_t* moverImage;                 // MoverStandard image; the processor writes +0x154 and +0x77c
 };
 
 // The HeroCameraManager calls of the driver.
