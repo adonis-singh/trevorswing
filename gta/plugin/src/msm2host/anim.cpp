@@ -68,7 +68,7 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
 }
 
 void AnimDriver::land() {
-    play("trevorswing@land", "land_tocrouch", kBlend, 0);
+    play("trevorswing@land", "land_tocrouch", 0.0f, 0);
     handle_ = 0;
 }
 

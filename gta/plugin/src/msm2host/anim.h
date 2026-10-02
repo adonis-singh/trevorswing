@@ -42,7 +42,8 @@ public:
     // While swinging and in the Jump / Fall states, plays swing.current(); other states keep GTA-side one-shots and
     // never read the graph clips.
     void update(const AnimState& a, const GraphSwingAnim& swing);
-    // Grounded handback: land_tocrouch, then GTA locomotion takes over when it ends.
+    // Grounded handback: land_tocrouch cut in (the hand-back cleared GTA's tasks, so GTA's idle pose is all there is to
+    // blend from; the clip starts at the impact), then GTA locomotion takes over when it ends.
     void land();
     // Any other handback: stop the traversal clip.
     void stop();
