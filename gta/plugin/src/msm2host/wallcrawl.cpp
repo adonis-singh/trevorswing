@@ -276,16 +276,11 @@ struct Core {
         const auto e = graph.FirstEvent(in, ev);
         return e ? e->time : -1.0f;
     }
-    // Root motion of the current layer 0 instance over this frame's time step (graph +0x538 record: rotation
-    // +0x53c, translation +0x54c), hero space. STAND-IN past a loop wrap: the two pieces' translations are summed
-    // and the rotation is the second piece's.
+    // Graph +0x538 record of the current layer 0 instance (SwingAnim::frameRoot).
     ag::Graph::RootPose frameRoot() const {
         const ag::Instance* c = graph.Current(0);
         if (!c) return {{0, 0, 0, 1}, {0, 0, 0}};
-        const float t0 = c->prevPhase * c->duration, t1 = c->Time();
-        if (t1 >= t0) return anim.rootMotion(*c, t0, t1);
-        const ag::Graph::RootPose a = anim.rootMotion(*c, t0, c->duration), b = anim.rootMotion(*c, 0.0f, t1);
-        return {b.q, a.t + b.t};
+        return anim.frameRoot(*c);
     }
     // Graph +0x5b0: root motion of the current clip from its start to now.
     wc::RootMotion clipSoFar() const {

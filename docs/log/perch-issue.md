@@ -751,3 +751,18 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   height 0.44. tse_game: the same state frames as Peter (61/75/86/94/112/119/130/246), grasp +5.43 m above the start
   (Peter +5.27), crawl end +8.98 (+8.88). Sheet data/scratch/perch-issue/wc_tse_sheet.jpg (looked: roof, jump to a
   glass tower, zips, plant, crawl up; at 200 the camera shows the facade without Trevor).
+
+## 10-02 19:00 ToWallRun out-motion: graph +0x54c in the root frame
+
+- MSM2 (testset exports, 54 turns): WallCrawlToWallRun moves out 0.537 m from the face in all but 4, whatever the
+  turn length (7-22 frames): the out-motion is linear (0.05-0.15 m/frame with the clip rate) and stops dead at 0.537,
+  the ProbeStep clamp to the target 0.5 * side out (Hover = config +0xb0 = 0.5 on a vertical face, side 1). Hero
+  xform (hero_update, web_zip 7369-7378, air_tricks 5338-5342): up turns 0 -> 90 deg during the out-motion while
+  the world step stays along the normal.
+- Host (box world) moved out 0.35 m: the step is A * gv * side, gv = graph +0x54c. The ToWallRun clip's root pitches
+  90 deg (gq x 0 -> 0.707 by the blend); wallcrawl.cpp's own frameRoot returned the step in clip space, so A
+  (rotating with the root) bent it upward (across part 0.090, 0.084, 0.073, 0.057, 0.035, 0.010). SwingAnim::frameRoot
+  (ported.h) gives it in the root's frame at the step's start (+0x54c). wallcrawl.cpp now uses that one; box turn
+  0.090 m/frame out, clamps at -0.537, then up (MSM2: 0.537).
+- graph_facing.h Layer0FrameRoot (pivot dismount, ledge vault, vault dismount, scaled ledge) is a third copy in clip
+  space; same for any clip whose root rotates.
