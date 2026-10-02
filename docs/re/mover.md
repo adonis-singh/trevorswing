@@ -221,8 +221,17 @@ needs a World query the host lacks: capsule overlap with the closest point on th
   sphere (radius half-length + mover +0x78) and rotate the ends about it by AngleBetween(old up, up) on old x new.
   (3) Capsule cast 0x2c00830(old ends, radius, move = new - old): the ends advance by max(fraction 0x2bf1a80, 0)
   of the move. (4) Body +0x6c = bottom end - offset; mover +0x110 (position) = it, body +0xc4 = its change.
-- vf16 0x3524b30 (500 decompiled lines, recursive): collide-and-slide with 0x2c00830 / 0x2c00720 / 0x2c00950 and
-  hit accessors 0x2bf1980; vf14 0x152ebc0 is empty; 0x3513c10 = +0x67c or +0x77c bit 29.
+- vf16 0x3524b30(body, mover, mover, async) issues the next cast; it returns early with +0x154 bit 20 when the
+  target end +0x78 equals the start +0x6c. With +0x154 & 3 == 0 it first bends the move d = +0x78 - +0x6c: with
+  bit 18 and |d| > 1e-4, steep ground (cos of +0x5e0) ahead (the ground processor's side hit +0x2bc row chosen by
+  the move's octant, with bit 17 and +0x45e) or a ray 0x2c00720 from +-0.35 up whose normal (0x2bf1980) is steeper
+  than +0x5e0 removes the part of d into that face; with +0x45f and +0x461 the step-up limit along the ground
+  normals +0x370 / +0x3a0 (heights +0x37c / +0x3ac, mover +0x28 / +0x2c) caps the rise. Then the capsule ends at
+  start and target (0x3526400 / 0x3526300, offset by 0x3522bb0 with +0x96), a reuse of last frame's async result
+  when both ends are within 0.15 radius (+0xb4, 0x2beead0 / 0x2beeac0), else a capsule cast 0x2c00830 (sync) or
+  0x2c007d0 (async, handle in +0x50), or with +0x154 bit 9 a sphere sweep 0x2c00950 / 0x2c00900; a zero move is
+  nudged by 0.001 along the actor body's direction. Result in +0x58. Its reader is not located yet.
+  vf14 0x152ebc0 is empty; 0x3513c10 = +0x67c or +0x77c bit 29.
 
 ## Move submit: vf25 0x350fb60 (after the states, before the job)
 
