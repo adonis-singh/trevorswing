@@ -1,0 +1,22 @@
+{
+  "msm2": "data/recordings/dev/peter_rt140_zip",
+  "pad": "harness/pads/testset/peter_rt140_zip.pad",
+  "hero": "peter",
+  "spot": {
+    "x": 388.5,
+    "y": -7.5,
+    "z": 106.38,
+    "heading": 67.5
+  },
+  "spot_source": "peter_fall_rt140's spot (same opening)",
+  "clock": [
+    14,
+    0
+  ],
+  "weather": "EXTRASUNNY",
+  "window": [
+    0,
+    480
+  ],
+  "seed_takeoff": true
+}

@@ -440,7 +440,9 @@ public:
         if (!entry) {
             dt_ = dt;
             now_ += dt;
-            ++frame_;
+            // A seeded entry has no host step before it; the surfaces and the mover divide by their dt (surface
+            // velocity 0x352f6f0), so the first steps with this frame's.
+            if (++frame_ == 1) moverDt_ = dt;
             prevPos_ = pos_;
             pos_ = obs.pos - kUp * kPedOrigin;
             inputNow_ += dt;
