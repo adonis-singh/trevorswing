@@ -4,8 +4,8 @@ plugin's graph playback (gta/plugin/src/msm2host/anim.cpp).
 Usage: data/venv/bin/python anim/bake_classes.py
 
 Each class is evaluated from its root node with anim/bake_swing.py's evaluator over the frames of its duration
-clip, on a grid over Lean (when the class binds it) and the class's other variable X (Twist, Swing_Angle or Flop
-blending, or the SwingRelease_Mirror / AirPose_Mirror select index, when it has one): one clip per grid point.
+clip, on a grid over Lean (when the class binds it) and the class's other variable X (Twist, Swing_Angle, Flop or
+WallRun_Angle blending, or the SwingRelease_Mirror / AirPose_Mirror select index, when it has one): one clip per grid point.
 Swing_Time and Swing_Angle2 follow the frame (as in trevorswing@swingvar); every other variable is 0.5. The plugin blends the three clips of the grid triangle holding the graph's (X, Lean)
 with barycentric weights; for classes whose clips follow Swing_Time it plays them at that graph variable, for the
 others at the layer phase. Clip groups pick the entry whose tags all match the actor tags (kAny matches
@@ -117,6 +117,7 @@ FRAME_VARS = ("Swing_Time", "Swing_Angle2")  # equal to the swing's phase (docs/
 # Grid values. Flop steps at 0.5 (the flop groups switch clips there), so both sides are baked.
 LEANS = (0.0, 0.25, 0.5, 0.75, 1.0)
 X_GRID = {"Twist": (0.0, 0.5, 1.0), "Swing_Angle": (0.0, 0.5, 1.0), "Flop": (0.0, 0.49, 0.5, 1.0),
+          "WallRun_Angle": (0.0, 0.25, 0.5, 0.75, 1.0),
           "SwingRelease_Mirror": (0, 1), "AirPose_Mirror": (0, 1)}
 INDEX_VARS = {"SwingRelease_Mirror", "AirPose_Mirror"}  # int variables selecting a child (type 9), set by JumpOnEnter
 
