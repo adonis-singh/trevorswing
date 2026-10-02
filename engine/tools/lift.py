@@ -1299,6 +1299,10 @@ class Lifter:
         if m in ("div", "idiv"):
             (s,) = ops
             bits = s.size * 8
+            if m == "div" and bits == 8:
+                E(f"{{ uint32_t n = static_cast<uint32_t>(g[0] & 0xffffull), dv = static_cast<uint32_t>({self.iread(i, s)});"
+                  f" g[0] = (g[0] & ~0xffffull) | (n % dv) << 8 | ((n / dv) & 0xffull); }}")
+                return
             if m == "div" and bits == 16:
                 E(f"{{ uint32_t n = static_cast<uint32_t>((g[2] & 0xffffull) << 16 | (g[0] & 0xffffull)), dv = "
                   f"static_cast<uint32_t>({self.iread(i, s)}); g[0] = (g[0] & ~0xffffull) | ((n / dv) & 0xffffull);"

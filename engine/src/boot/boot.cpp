@@ -1180,6 +1180,14 @@ uint64_t hostMemchr(uint64_t p, uint64_t c, uint64_t n) {
         if (rd<uint8_t>(p + k) == static_cast<uint8_t>(c)) return p + k;
     return 0;
 }
+// memcmp as Wine's ucrtbase: 1 or -1 at the first differing byte
+uint64_t hostMemcmp(uint64_t a, uint64_t b, uint64_t n) {
+    for (uint64_t k = 0; k < n; ++k) {
+        const uint8_t x = rd<uint8_t>(a + k), y = rd<uint8_t>(b + k);
+        if (x != y) return result(x > y ? 1 : -1);
+    }
+    return 0;
+}
 // strtok(s, delimiters) on GTA's memory, with the CRT's one saved position
 uint64_t hostStrtok(uint64_t s, uint64_t delimiters) {
     static uint64_t next = 0;
@@ -1228,19 +1236,89 @@ uint64_t hostWcstombs(uint64_t dst, uint64_t src, uint64_t count) {
 }
 uint64_t hostIsspace(uint64_t c) { return c == ' ' || (c >= '\t' && c <= '\r') ? 8 : 0; }
 uint64_t hostAtoi(uint64_t s) { return result(std::atoi(readString(s).c_str())); }
-uint64_t hostStrtoul(uint64_t s, uint64_t end, uint64_t base) {
-    const std::string a = readString(s);
-    char* e = nullptr;
-    const unsigned long v = std::strtoul(a.c_str(), &e, static_cast<int>(base));
-    if (end) wr<uint64_t>(end, s + static_cast<uint64_t>(e - a.c_str()));
-    return static_cast<uint32_t>(v);
+// the CRT's errno, which GTA sets and reads around the number parsers (_set_errno, _get_errno)
+int32_t gErrno = 0;
+constexpr int32_t kErange = 34;
+uint64_t hostSetErrno(uint64_t value) {
+    gErrno = static_cast<int32_t>(value);
+    return 0;
+}
+uint64_t hostGetErrno(uint64_t value) {
+    wr<int32_t>(value, gErrno);
+    return 0;
+}
+// The integer parsers as Wine's msvcrt (_strtoi64_l, _strtoui64_l) in the C locale: spaces, a sign, for base 0 or 16
+// a 0x prefix, then digits; overflow saturates with ERANGE; end is s when no digit was read
+struct Digits {
+    uint64_t at;
+    int base;
+    bool negative;
+};
+Digits digitsOf(uint64_t s, uint64_t base) {
+    if (base == 1 || base > 36) fatal("boot: strtol base " + std::to_string(base));
+    Digits d{s, static_cast<int>(base), false};
+    while (hostIsspace(rd<uint8_t>(d.at))) ++d.at;
+    if (rd<uint8_t>(d.at) == '-' || rd<uint8_t>(d.at) == '+') d.negative = rd<uint8_t>(d.at++) == '-';
+    if ((d.base == 0 || d.base == 16) && rd<uint8_t>(d.at) == '0' && lower(rd<uint8_t>(d.at + 1)) == 'x') {
+        d.base = 16;
+        d.at += 2;
+    }
+    if (d.base == 0) d.base = rd<uint8_t>(d.at) == '0' ? 8 : 10;
+    return d;
+}
+int digitValue(int c, int base) {
+    c = lower(c);
+    if (c >= '0' && c <= '9') return c < '0' + base ? c - '0' : -1;
+    return c >= 'a' && c < 'a' + base - 10 ? c - 'a' + 10 : -1;
+}
+int64_t strtoi64(uint64_t s, uint64_t end, uint64_t base) {
+    Digits d = digitsOf(s, base);
+    const int64_t b = d.base;
+    int64_t r = 0;
+    bool digit = false;
+    for (int v; (v = digitValue(rd<uint8_t>(d.at), d.base)) >= 0; ++d.at) {
+        digit = true;
+        if (d.negative) v = -v;
+        if (!d.negative && (r > INT64_MAX / b || r * b > INT64_MAX - v)) {
+            r = INT64_MAX;
+            gErrno = kErange;
+        } else if (d.negative && (r < INT64_MIN / b || r * b < INT64_MIN - v)) {
+            r = INT64_MIN;
+            gErrno = kErange;
+        } else {
+            r = r * b + v;
+        }
+    }
+    if (end) wr<uint64_t>(end, digit ? d.at : s);
+    return r;
 }
 uint64_t hostStrtoui64(uint64_t s, uint64_t end, uint64_t base) {
-    const std::string a = readString(s);
-    char* e = nullptr;
-    const unsigned long long v = std::strtoull(a.c_str(), &e, static_cast<int>(base));
-    if (end) wr<uint64_t>(end, s + static_cast<uint64_t>(e - a.c_str()));
-    return v;
+    Digits d = digitsOf(s, base);
+    const uint64_t b = static_cast<uint64_t>(d.base);
+    uint64_t r = 0;
+    bool digit = false;
+    for (int v; (v = digitValue(rd<uint8_t>(d.at), d.base)) >= 0; ++d.at) {
+        digit = true;
+        if (r > UINT64_MAX / b || r * b > UINT64_MAX - static_cast<uint64_t>(v)) {
+            r = UINT64_MAX;
+            gErrno = kErange;
+        } else {
+            r = r * b + static_cast<uint64_t>(v);
+        }
+    }
+    if (end) wr<uint64_t>(end, digit ? d.at : s);
+    return d.negative ? 0 - r : r;
+}
+uint64_t hostStrtoul(uint64_t s, uint64_t end, uint64_t base) {
+    int64_t r = strtoi64(s, end, base);
+    if (r > int64_t{UINT32_MAX}) {
+        r = UINT32_MAX;
+        gErrno = kErange;
+    } else if (r < -int64_t{UINT32_MAX}) {
+        r = 1;
+        gErrno = kErange;
+    }
+    return static_cast<uint32_t>(r);
 }
 double hostStrtod(uint64_t s, uint64_t end) {
     const std::string a = readString(s);
@@ -1250,11 +1328,12 @@ double hostStrtod(uint64_t s, uint64_t end) {
     return v;
 }
 uint64_t hostStrtol(uint64_t s, uint64_t end, uint64_t base) {
-    const std::string a = readString(s);
-    char* e = nullptr;
-    const long v = std::strtol(a.c_str(), &e, static_cast<int>(base));
-    if (end) wr<uint64_t>(end, s + static_cast<uint64_t>(e - a.c_str()));
-    return static_cast<uint32_t>(std::clamp<long>(v, INT32_MIN, INT32_MAX));
+    int64_t r = strtoi64(s, end, base);
+    if (r > INT32_MAX || r < INT32_MIN) {
+        r = r > INT32_MAX ? INT32_MAX : INT32_MIN;
+        gErrno = kErange;
+    }
+    return static_cast<uint32_t>(r);
 }
 uint64_t hostWcslen(uint64_t s) { return wideLength(s); }
 

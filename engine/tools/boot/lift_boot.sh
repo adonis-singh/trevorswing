@@ -7,7 +7,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 host=(
-  --call '18b0=g[0]=hostAlloc(g[1],g[2]);' --call '18a0=g[0]=hostAlloc(g[1],16);' --call '18d0=hostFree(g[1]);'
   --call '241acd8=g[0]=1;' --call '1ed32f0=g[0]=0;'
   --call '149060=g[0]=hostPoolSize(g[1],static_cast<uint32_t>(g[2]),static_cast<int32_t>(g[8]));'
   --call '241a7cc=g[0]=0;' --call '241a7bc=__builtin_trap();'
@@ -44,6 +43,8 @@ host=(
   --icall '5122774=g[0]=hostStrtoui64(g[1],g[2],g[8]);' --icall '283dbd8=g[0]=hostStrtoui64(g[1],g[2],g[8]);'
   --icall '5122794=g[0]=hostStrtol(g[1],g[2],g[8]);' --icall '283dbf8=g[0]=hostStrtol(g[1],g[2],g[8]);'
   --icall '512279c=g[0]=hostStrtoul(g[1],g[2],g[8]);' --icall '5121724=__builtin_trap();'
+  --icall '51225ac=g[0]=hostSetErrno(g[1]);' --icall '512254c=g[0]=hostGetErrno(g[1]);'
+  --icall '51225c4=__builtin_trap();' --icall '283d7f8=__builtin_trap();'
   --icall '512140c=g[0]=1;' --icall '51214fc=hostSystemInfo(g[1]);' --icall '5121604=g[0]=hostHandle();'
   --icall '5121674=g[0]=1;' --icall '512173c=g[0]=1;' --icall '283c7e0=__builtin_trap();'
   --icall '512249c=__builtin_trap();'
@@ -104,6 +105,7 @@ host=(
   --icall '512176c=wr<uint32_t>(g[9],4); g[0]=1;' --icall '5122084=hostGenRandom(g[1],16); g[0]=0;'
   --icall '5121e54=g[0]=hostGethostname(g[1],g[2]);' --icall '5121e44=g[0]=11001;' --icall '5121e3c=__builtin_trap();'
   --icall '5122874=g[0]=hostStrcspn(g[1],g[2]);' --icall '51223ac=g[0]=hostMemchr(g[1],g[2],g[8]);'
+  --icall '51223b4=g[0]=hostMemcmp(g[1],g[2],g[8]);'
   --site '241a6ae=__builtin_trap();' --site '241a703=(void)0;'
   --icall '51219fc=g[0]=hostShGetFolderPath(g[2],g[4]);' --icall '512155c=g[0]=hostGlobalMemoryStatusEx(g[1]);'
   --icall '5121a3c=g[0]=0;' --icall '5121ab4=g[0]=hostOpenProcessToken(g[8]);' --icall '51215b4=g[0]=hostLoadLibraryA(g[1]);'
@@ -164,14 +166,27 @@ entries=(
 )
 # vtables of objects the boot calls virtually (the local device 0x24892c0, the relative device 0x2489490, the
 # packfile 0x2488e90, the memory: device 0x2489660 the parser reads buffers with, the multi-allocator 0x248e3b0 and
-# its allocators 0x248e050, the config 0x25ef878, ...). GTA has
-# no RTTI: a vtable ends at a slot that is not a .text address or at the next 8-aligned address the code references
+# its allocators 0x248e050, the config 0x25ef878, 0x25eef80 the parser's functions build). GTA has no RTTI: a
+# vtable ends at a slot that is not a .text address or at the next 8-aligned address the code references
 # (gta-re/xref.py's riprel.npz); every slot's function is a root.
-vtables=(24892c0 2489490 2488e90 2489660 248e3b0 248e050 25ef878)
+vtables=(24892c0 2489490 2488e90 2489660 248e3b0 248e050 25ef878 25eef80)
+# the game config load runs rage's parser (0xa90000-0xb20000), whose streams (xml 0x261ebf0, rbf 0x261ec80, ...),
+# instance visitors (0x261e420) and member handlers it calls virtually: every vtable that code takes with lea
+vtables+=($(python3 -c "
+import sys; sys.path.insert(0, 'gta-re')
+import numpy as np
+from gta5 import img, BASE, DATA
+im = img()
+r = np.load(DATA + '/riprel.npz')
+t = np.unique(r['tgt'][(r['pos'] >= 0xa90000) & (r['pos'] < 0xb20000)])
+print(' '.join(f'{v:x}' for v in t if im.section_of(int(v)) == '.rdata'
+               and im.section_of((im.u64(int(v)) - BASE) % 2**64) == '.text'))"))
 # functions the startup 0xff7c0 calls through pointers: slot 0 of the exit file object 0x2e88f60 (vtable 0x247b010,
 # static init 0x21c0), which formats the exit file's path (the other slots write the file when GTA exits), and the
-# hook 0x2b03e80 it calls last
-indirect=(1ff0 1f00)
+# hook 0x2b03e80 it calls last; the parser's format handlers 0xac20f0 registers (xml, rbf and pso readers and
+# writers) and the callbacks the parser's functions take with lea (0xac37c0, 0xaeeee0 and 0x101720 store them)
+indirect=(1ff0 1f00 ac3730 ac37c0 ac3940 ac3a30 ac3a80 ac3af0 ac3b00 ac3ba0 ac3d00 ac3d60 ac3de0 ac8530 ac8710
+  ac8730 acb590 acb630 acb7a0 103bc0)
 methods=$(python3 -c "
 import sys; sys.path.insert(0, 'gta-re')
 import numpy as np
@@ -197,8 +212,11 @@ im = img()
 print(' '.join(f'{im.u64(0x28386f0 + 8 * (3 + k)) - BASE:x}' for k in range($count)))")
 listed=$(python3 engine/tools/boot/init_list.py $inits)
 # 0xaa2f70 fills the allocator function table 0x41518b0; zlib's inflateInit2_ 0x11f060 its stream's default
-# zalloc/zfree (0x11cbb0, 0x11cbc0) for the packfile's entries
-roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20 --taken 11f060)
+# zalloc/zfree (0x11cbb0, 0x11cbc0) for the packfile's entries; 0x15d7d0 registers the game config's structures
+# (fwAllConfigs 0x2e96f20 and its members), each registration (0x154d80 ... 0x155230) takes the parser's callbacks
+# of one structure (new, placement new, delete, ...)
+roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20 --taken 11f060 --taken 15d7d0 --taken 154d80
+  --taken 154e50 --taken 154f50 --taken 155070 --taken 155100 --taken 155230)
 # where the protection's guards return to: engine/tools/boot/guards.py boot.inc prints those not yet in the tree
 guarded=(599509 4d6be 522ca c33e5 142bf40 148ce60 1493b40 1522740 15d1700 15d78ca 15d7910 15d7918 15d79ec 15d7a60
   15d7a68 15d7af4 15d7b6a 15d7bb0 15d7bb8 15d7c8c 15d7cf0 53e72e4 56c2afd 571d903 59257df)
