@@ -100,6 +100,11 @@ static std::string handle(const std::string& line) {
         std::getline(ls >> std::ws, path);
         return dump_image(path);
     }
+    if (cmd == "dump_memory") {
+        std::string path;
+        std::getline(ls >> std::ws, path);
+        return dump_memory(path);
+    }
     if (cmd == "natives") {
         std::string rva, in, out;
         if (!(ls >> rva >> in >> out)) return "err usage: natives <rva> <hash file> <out file>";

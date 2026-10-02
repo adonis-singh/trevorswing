@@ -18,7 +18,7 @@ sys.path.append(str(REPO / "gta/harness"))
 import gtalock  # noqa: E402
 
 CTL = gtalock.RE / "ctl"
-PATH_ARGS = {"dump": [1], "load": [1], "script": [1], "natives": [2, 3], "peek_pages": [1, 2]}
+PATH_ARGS = {"dump": [1], "dump_memory": [1], "load": [1], "script": [1], "natives": [2, 3], "peek_pages": [1, 2]}
 
 
 def winpath(p):

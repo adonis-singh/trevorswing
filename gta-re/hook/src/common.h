@@ -118,6 +118,7 @@ std::string pad_poll_stats();  // XInputGetState calls per pad index and caller 
 
 // ---- tools.cpp (static analysis support from inside the process)
 std::string dump_image(const std::string& path);  // writes the mapped image, returns a summary
+std::string dump_memory(const std::string& path);  // writes every committed readable region, returns a summary
 std::string init_natives(uint64_t rva, const std::string& in, const std::string& out);
 std::string crc_range(uint64_t rva, uint64_t size);
 std::string peek(const std::string& expr, uint32_t size);

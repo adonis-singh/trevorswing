@@ -3,7 +3,7 @@
 
   python3 engine/tools/vehicle/record_drive.py <session name> [pad]   (default pad engine/tools/vehicle/pads/drive1.pad)
 Spawns a Sultan, seats Trevor, puts the car on the road node near (260,-990), then records the pad script into
-data/recordings/gta/<session name>/.
+data/recordings/gta/<session name>/ and dumps the game's memory right after it (memory.bin, for fetch_snapshot.py).
 """
 import sys
 import time
@@ -35,3 +35,4 @@ print(re(f"rec_start {name}"))
 print(re(f"script {pad}"))
 re("wait_script", timeout=600)
 print(re("rec_stop"))
+print("dump_memory", re(f"dump_memory {REPO}/data/recordings/gta/{name}/memory.bin", timeout=600))

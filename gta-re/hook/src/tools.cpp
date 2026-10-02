@@ -46,6 +46,54 @@ std::string dump_image(const std::string& path) {
     return buf + holes;
 }
 
+// File layout: "TSMEM001", u64 image base, u64 image size, then per chunk {u64 address, u64 size, size bytes}: every committed readable private
+// region and the game image (no other DLLs, no file mappings, no write-combined GPU memory), read with
+// ReadProcessMemory in 1 MB chunks so a region freed by another thread during the dump is left out, not a fault.
+std::string dump_memory(const std::string& path) {
+    HANDLE f = CreateFileA(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return "err cannot create " + path;
+    auto put = [&](const void* p, DWORD n) {
+        DWORD w;
+        if (!WriteFile(f, p, n, &w, nullptr) || w != n) fatal("dump_memory: write to %s failed", path.c_str());
+    };
+    put("TSMEM001", 8);
+    const uint64_t image[2] = {g_image_base, g_image_size};
+    put(image, 16);
+    constexpr uint64_t kChunk = 1 << 20;
+    std::vector<uint8_t> buf(kChunk);
+    uint64_t regions = 0, bytes = 0, skipped = 0;
+    const DWORD t0 = GetTickCount();
+    for (uint64_t a = 0x10000; a < 0x800000000000ull;) {
+        MEMORY_BASIC_INFORMATION mbi;
+        if (!VirtualQuery((void*)a, &mbi, sizeof mbi)) break;
+        const uint64_t lo = (uint64_t)mbi.BaseAddress, hi = lo + mbi.RegionSize;
+        const bool game = lo >= g_image_base && lo < g_image_base + g_image_size;
+        const bool ok = mbi.State == MEM_COMMIT && (mbi.Type == MEM_PRIVATE || (mbi.Type == MEM_IMAGE && game)) &&
+                        !(mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD | PAGE_WRITECOMBINE | PAGE_NOCACHE)) &&
+                        mbi.Protect != 0;
+        for (uint64_t c = lo; ok && c < hi; c += kChunk) {
+            const uint64_t n = std::min(kChunk, hi - c);
+            SIZE_T got = 0;
+            if (!ReadProcessMemory(GetCurrentProcess(), (void*)c, buf.data(), n, &got) || got != n) {
+                skipped += n;
+                continue;
+            }
+            const uint64_t head[2] = {c, n};
+            put(head, 16);
+            put(buf.data(), (DWORD)n);
+            regions++;
+            bytes += n;
+        }
+        a = hi;
+    }
+    CloseHandle(f);
+    char r[128];
+    snprintf(r, sizeof r, "ok %llu %llu %llu %lu", (unsigned long long)regions, (unsigned long long)bytes,
+             (unsigned long long)skipped, (unsigned long)(GetTickCount() - t0));
+    log("dumped memory to %s: chunks bytes skipped ms = %s", path.c_str(), r + 3);
+    return r;
+}
+
 // rage::scrProgram fields used by InitNativeTables (YimMenuV2 src/types/script/scrProgram.hpp):
 // +0x2C u32 native count, +0x40 u64* native entry points (hashes in, handler pointers out).
 std::string init_natives(uint64_t rva, const std::string& in, const std::string& out) {
