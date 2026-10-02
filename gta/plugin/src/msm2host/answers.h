@@ -11,7 +11,7 @@
 
 namespace msm2host::answers {
 
-enum class Kind : uint32_t { TrackerUpdate = 1, InitAnim = 2, LaunchStart = 3 };
+enum class Kind : uint32_t { TrackerUpdate = 1, InitAnim = 2, LaunchStart = 3, HunterInput = 4 };
 
 constexpr uint32_t kSwingConfigSize = 0x10a0;  // HeroSwingConfig, tracker_update.spec swcfg0/1
 constexpr uint32_t kSetupSize = 0x3c0;         // SwingSetupConfig as dumped (psec8)
@@ -36,6 +36,11 @@ struct InitAnim {
     uint8_t tracker700, chase, indoors;
     float inputAxis;
 };
+
+// The swing point hunter after its frame (SelectBest, UpdateInputState 0xf41830, ...): bytes +0xf960..+0x10278 as
+// attach.spec's sph_input post dump (input state, flags and the selected attach point).
+constexpr uint32_t kHunterInputOffset = 0xf960;
+constexpr uint32_t kHunterInputSize = 0x918;
 
 // TM_TransitionPointLaunch 0x111cb10's inputs (launch.spec tm_pointlaunch: rdx, r8, tm, trk, frame, inp).
 struct LaunchStart {

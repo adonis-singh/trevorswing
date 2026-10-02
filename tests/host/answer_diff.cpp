@@ -186,6 +186,86 @@ void initAnim(const ts::Recording& rec, uint64_t s0, const std::vector<an::Recor
   rp.print();
 }
 
+// The swing point hunter (attach.spec sph_input, post dump of UpdateInputState 0xf41830 at +0xf960): the host's
+// hunter after its frame of script frame s + 1 (it runs after the mover, as the tracker update) against the first
+// recorded call of frame s. Horizontal directions compare as the signed yaw from the hero's forward in degrees (0.5
+// apart counts as different), points as offsets from the hero position, floor heights from the hero's.
+void hunterInput(const ts::Recording& rec, uint64_t s0, const std::vector<an::Record>& log) {
+  std::map<uint32_t, const uint8_t*> host;
+  for (auto& r : log)
+    if (r.kind == an::Kind::HunterInput) {
+      if (r.data.size() != an::kHunterInputSize) tracker_rec::fail("hunter answer size", r.frame);
+      host.emplace(r.frame, r.data.data());
+    }
+  std::map<uint32_t, ts::Call> msm2;
+  uint32_t extra = 0;
+  for (auto& c : rec.calls("sph_input"))
+    if (c.frame >= s0) extra += !msm2.emplace(uint32_t(c.frame - s0), c).second;
+  auto vec = [](const uint8_t* p, uint32_t off) {
+    msm2::Vec3 v;
+    std::memcpy(&v, p + off - an::kHunterInputOffset, 12);
+    return v;
+  };
+  auto flt = [](const uint8_t* p, uint32_t off) {
+    float v;
+    std::memcpy(&v, p + off - an::kHunterInputOffset, 4);
+    return v;
+  };
+  auto byte = [](const uint8_t* p, uint32_t off) { return uint32_t(p[off - an::kHunterInputOffset]); };
+  constexpr uint32_t kHero = 0xfa88, kCam = 0xfac8, kSel = 0xfbcc;
+  auto yaw = [&](const uint8_t* p, uint32_t off) {
+    const msm2::Vec3 f = vec(p, kHero + 32), d = vec(p, off);
+    return float(std::atan2(f.z * d.x - f.x * d.z, f.x * d.x + f.z * d.z) * 180.0 / M_PI);
+  };
+  auto rel = [&](const uint8_t* p, uint32_t off) {
+    const msm2::Vec3 a = vec(p, off), h = vec(p, kHero + 48);
+    return msm2::Vec3{a.x - h.x, a.y - h.y, a.z - h.z};
+  };
+  Report rp;
+  uint32_t lo = UINT32_MAX, hi = 0;
+  for (auto& [s, c] : msm2) {
+    auto it = host.find(s + 1);
+    if (it == host.end()) continue;
+    lo = std::min(lo, s), hi = std::max(hi, s);
+    const uint8_t* h = it->second;
+    const auto st = c.post_dump("st");
+    const uint8_t* m = st.data();
+    auto deg = [&](const std::string& name, uint32_t off) {
+      const float a = yaw(h, off), b = yaw(m, off);
+      rp.cmp(name, s, std::fabs(std::remainder(a - b, 360.0f)) <= 0.5f, std::to_string(a), std::to_string(b));
+    };
+    rp.f("hero forward.y", s, vec(h, kHero + 32).y, vec(m, kHero + 32).y);
+    rp.v("camera - hero", s, rel(h, kCam + 48), rel(m, kCam + 48));
+    rp.f("camera forward.y", s, vec(h, kCam + 32).y, vec(m, kCam + 32).y);
+    deg("camera forward yaw", 0xfb08);
+    deg("stick yaw", 0xfb14);
+    rp.f("stick magnitude", s, flt(h, 0xfb68), flt(m, 0xfb68));
+    deg("ideal yaw", 0xfb20);
+    rp.v("velocity", s, vec(h, 0xfb5c), vec(m, 0xfb5c));
+    deg("velocity yaw", 0xfb44);
+    rp.f("W", s, flt(h, 0xfb70), flt(m, 0xfb70));
+    rp.f("floor - hero.y", s, flt(h, 0xfb74) - vec(h, kHero + 48).y, flt(m, 0xfb74) - vec(m, kHero + 48).y);
+    rp.f("height above floor", s, flt(h, 0xfb78), flt(m, 0xfb78));
+    rp.f("min dy", s, flt(h, 0xfb80), flt(m, 0xfb80));
+    rp.f("camera turn blend", s, flt(h, 0xfb84), flt(m, 0xfb84));
+    const char* flags[] = {"noNearVolume", "syncHunt", "flagC6", "stickReversed", "dive", "fastFall", "disabled"};
+    for (uint32_t i = 0; i < 7; i++) rp.u(flags[i], s, byte(h, 0xfbc4 + i), byte(m, 0xfbc4 + i));
+    rp.u("selected valid", s, byte(h, kSel + 0x60), byte(m, kSel + 0x60));
+    if (byte(h, kSel + 0x60) && byte(m, kSel + 0x60)) {
+      rp.v("selected point - hero", s, rel(h, kSel + 0x28), rel(m, kSel + 0x28));
+      rp.f("selected lift", s, flt(h, kSel + 0x58), flt(m, kSel + 0x58));
+      rp.u("selected anchorMode", s, byte(h, kSel + 0x61), byte(m, kSel + 0x61));
+    }
+  }
+  if (lo > hi) {
+    std::printf("hunter 0xf41830: no script frame with both a host answer and a recorded call\n");
+    return;
+  }
+  std::printf("hunter 0xf41830: script frames %u-%u (%zu host frames, %u extra recorded calls skipped)\n", lo, hi,
+              host.size(), extra);
+  rp.print();
+}
+
 // TM_TransitionPointLaunch 0x111cb10: the first host call of each script frame against the recorded tm_pointlaunch
 // call of that frame, over the script frames both runs cover; `called` compares which frames have a call. The hero
 // matrix rows compare as vectors (the position is the world's); the frame counters as the frames since TM +0xa28;
@@ -267,11 +347,12 @@ int main(int argc, char** argv) {
   const uint64_t s0 = scriptStart(dir);
   const std::vector<an::Record> log = an::read(argv[2]);
   const ts::Recording rec = ts::Recording::load(
-      dir, {"trk_update", "fn_132b040", "anim_ia_chase", "anim_ia_indoor", "anim_ia_axis", "tm_pointlaunch"});
+      dir, {"trk_update", "fn_132b040", "anim_ia_chase", "anim_ia_indoor", "anim_ia_axis", "tm_pointlaunch", "sph_input"});
   std::printf("answer_diff %s (script frame 0 = recording frame %llu), %zu answers\n", dir.c_str(),
               (unsigned long long)s0, log.size());
   tracker(rec, s0, log);
   initAnim(rec, s0, log);
   launchStart(rec, s0, log);
+  hunterInput(rec, s0, log);
   return 0;
 }

@@ -887,6 +887,9 @@ private:
         f.camTurnRate = mv.turn_vx;
         f.dive = move_ == Move::Fall && air_.image()[0x3a8] != 0;
         hunter_.frame(dt, f, *world_);
+        answers::put(answers::Kind::HunterInput,
+                     reinterpret_cast<const uint8_t*>(&hunter_.state()) + answers::kHunterInputOffset,
+                     answers::kHunterInputSize);
     }
 
     // ---- airborne (states Jump / Fall / SwingJump: ported OnEnter, CheckTransitions, Motion and Update)
