@@ -129,6 +129,17 @@ constexpr Entry kEntries[] = {
     {"veh_ai", 0xdd2140, lifted_veh_ai}, {"veh_population", 0xf03890, lifted_veh_population},
     {"ped_population", 0xd6a9d0, lifted_ped_population}};
 
+// veh_population_results 0xf03640 (population.spec): the pages of the population job's results once it has finished,
+// later in the frame. veh_population's posts of those pages are compared with them: in GTA the job is still on a
+// worker when veh_population returns, here it runs inline. Recordings before traffic_14 have no such hook.
+constexpr const char* kResultsHook = "veh_population_results";
+std::map<uint64_t, ts::Call> finished_results(const ts::Recording& rec, const std::string& hook) {
+  std::map<uint64_t, ts::Call> by_frame;
+  if (hook == "veh_population" && rec.hook_by_name(kResultsHook))
+    for (auto& c : rec.calls(kResultsHook)) by_frame.emplace(c.frame, c);
+  return by_frame;
+}
+
 constexpr uint64_t kPathRegions = 0x4426e10 + 0x1640;  // CPathFind's region slots (tse/paths.h)
 constexpr uint64_t kDrain = 0xf7a350, kJobCreate = 0x141e70, kJobEnqueue = 0x141f70;
 constexpr uint64_t kQueues[] = {0x443beb8, 0x4440828, 0x4437478, 0x4445198};
@@ -457,7 +468,7 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
-  auto rec = ts::Recording::load(argv[1], {entry->hook});
+  auto rec = ts::Recording::load(argv[1], {entry->hook, kResultsHook});
   FILE* touched_file = touched_out ? std::fopen(touched_out, "w") : nullptr;
   load_images(argv[2]);
   if (lifted && !entry->lifted) {
@@ -569,6 +580,7 @@ int main(int argc, char** argv) {
   uint64_t complete = 0, drain_faults = 0;
   std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
   auto calls = rec.calls(hook);
+  const auto results = finished_results(rec, hook);
   std::map<uint64_t, uint64_t> by_rdx;  // veh_ai: 0xdd2140's edx, full intelligence update (0xf68200 bl) or not
   size_t n = 0, skip = last_calls && last_calls < calls.size() ? calls.size() - last_calls : 0;
   if (held)
@@ -691,7 +703,11 @@ int main(int argc, char** argv) {
       auto* post = posts[i];
       std::string label = label_of(c, post->id);
       const std::vector<uint8_t>& got = gots[i];
-      std::vector<uint8_t> want(post->data.begin(), post->data.end());
+      const ts::Dump* expect = post;
+      if (auto r = results.find(c.frame); r != results.end())
+        for (auto* d : memory_dumps(*r->second.pre))
+          if (d->addr == post->addr && d->data.size() == post->data.size()) expect = d;
+      std::vector<uint8_t> want(expect->data.begin(), expect->data.end());
       rebase(want.data(), want.size(), post->addr);
       const ts::Dump* pre = nullptr;
       for (auto* d : memory_dumps(*c.pre))

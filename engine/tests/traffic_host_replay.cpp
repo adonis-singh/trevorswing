@@ -4,7 +4,9 @@
 // game's addresses holding the call's recorded stack (GTA's code stores stack addresses). No GTA code runs. The AI
 // queues are serial as in tse_traffic_replay (counts and worker counts 0), pool blocks come from a 0xcd arena, rand
 // is the lifted CRT's on the recorded seed. The call's .data post dumps are compared with the recording, word by
-// word; a word only one side changed is counted apart (the population job runs inline here, on a worker in GTA).
+// word; a word only one side changed is counted apart (the population job runs inline here, on a worker in GTA). The
+// pages veh_population_results 0xf03640 dumps (the finished job's results, later in the frame) are compared with that
+// dump instead.
 //
 //   tse_traffic_host_replay <capture> <GTA dir> <recording dir> <hook> <seq>
 #include <signal.h>
@@ -76,7 +78,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   const uint64_t seq = std::strtoull(argv[5], nullptr, 0);
-  auto rec = ts::Recording::load(argv[3], {hook});
+  auto rec = ts::Recording::load(argv[3], {hook, "veh_population_results"});
   const ts::Call* call = nullptr;
   auto calls = rec.calls(hook);
   for (auto& c : calls)
@@ -85,6 +87,12 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "%s has no complete %s call %lu\n", argv[3], hook.c_str(), (unsigned long)seq);
     return 2;
   }
+
+  const ts::Call* results = nullptr;
+  std::vector<ts::Call> finished;
+  if (hook == "veh_population" && rec.hook_by_name("veh_population_results")) finished = rec.calls("veh_population_results");
+  for (auto& r : finished)
+    if (r.frame == call->frame) results = &r;
 
   tse::mapGtaImage(argv[2]);
   tse::GtaCapture cap(argv[1]);
@@ -130,7 +138,11 @@ int main(int argc, char** argv) {
     for (auto& d : call->pre->dumps)
       if (d.ok && d.kind == 0 && d.addr == post.addr && d.data.size() == post.data.size()) pre = &d;
     if (!pre) continue;
-    std::vector<uint8_t> want(post.data.begin(), post.data.end()), in(pre->data.begin(), pre->data.end());
+    const ts::Dump* expect = &post;
+    if (results)
+      for (auto& d : results->pre->dumps)
+        if (d.ok && d.kind == 0 && d.addr == post.addr && d.data.size() == post.data.size()) expect = &d;
+    std::vector<uint8_t> want(expect->data.begin(), expect->data.end()), in(pre->data.begin(), pre->data.end());
     for (auto* v : {&want, &in})
       for (size_t o = (8 - post.addr % 8) % 8; o + 8 <= v->size(); o += 8) {
         uint64_t q;
