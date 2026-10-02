@@ -501,3 +501,26 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   at runtime (776e48a4). Not yet drawn in either game.
 - Open: user 18:31 first-swing facing and 18:37 (1) forward lean (swing-host: vf15 0x1328ec0 not hosted);
   crawl reference take at full rate (two takes ran at 31 ms/frame under load; quiet lock in progress).
+
+## 2026-10-02 22:00 (lead) MSM2 webs drawn in GTA; Peter's model and skinning read from the install; no side-by-side ready
+- Feel: no READY. sbs-202927 fall_rt140 has the same swing class as Peter from attach to release (the 18:14 hold) and
+  passes the MSM2-relative facing check (gta-host d943f82c); sbs-213245 then attached a 29.0 m rope vs Peter's 47.9 and
+  stopped on an InitAnim count (sidebyside rerunning on the current plugin). Launch spot 486.5,-919.5 launches twice
+  where Peter walks off (GTA ledge geometry, launch-port); sbs_spot now rejects unequal launch counts (cf8eb9b2).
+- GTA host no longer leads tse_game on the launch: 1-5 cm from the same start, was 1.5 m (gta-host 0d3f67bf: no
+  ground() frames during GTA's boot character switch; sbslaunch7-20261002-214004).
+- Webs (user 18:37 item 3): GTA host runs the ported HeroRopeManager (webline ea556a29, 887f6c4f); swing, wall run
+  (c2b309dd) and launch (0f9ef435, 1M cases 0 mismatches) lines are on it; zip lines posted. GTA draws each rope as
+  MSM2's tube + knots with the install's web look (webline-render f1a186bb, web1-20261002-213411, diagnostic;
+  close-up vs MSM2 requested).
+- Peter (GOAL 20:25): msm2::assets loads hero_spiderman_body.model (12 meshes, 135,759 tris, 233 joints; bind pose
+  rendered); MSM2 skinning ported, 0 words differ from MSM2's own DXIL on 92,450 vertices (webline-render 96e7c1d6).
+  Ground movement (row 10): 8 Run pieces ported, each 1M exe-oracle cases 0 mismatches (abilities), landing choice and
+  JumpLand/JumpLandIdle (zip-port 1dcdca65, 50c98a3f); ground_move.spec and land_states.spec fire in dev takes.
+- Located: suit catalogue (docs/re/suits.md, 90 suits, 174 variants), hero audio (docs/re/hero-audio.md; Wwise hooks
+  and audio.wav in takes, msm2-harness 0b254ae5), Miles (docs/re/miles.md; traversal tuning shared), suit cloth
+  (Havok Cloth in 21 of 103 suits, engine-world 5e78922d).
+- Also: world probes are sphere sweeps as in the exe (swing-port 65565330; wall run hop cycle gone); crawl Enter
+  camera cut ported (camera-port 695f0162); 4 tracker stand-ins replaced (swing-host 76c9854d).
+- Reference takes: dev/perch-crawl6 is the first clean crawl take (p50 16.7 ms, 3/685 frames > 25 ms) after two
+  takes ruined by load; quiet now blocks MSM2 boots (be20ba01) and pauses heavy.sh jobs (testset-verify quiet.sh).
