@@ -503,3 +503,7 @@ entry's reads and kept on the graph. The test replays the recorded SetVars (smp_
 each session start: length mismatches 26 -> 3 of 29 entries with a clip (frames 6735, 5420, 5950; root at most 4.4 m
 there). The clip phase window (instance +0x3d0..+0x3e0, SprintMount's entry side) is copied by Clock 0x28db140 from
 the phase sync 0x28dc900 -> 0x28b9c30, which the graph port does not have.
+The 3 left: HeroStateJumpDismount's OnEnter 0x12dff40 also sets Vault_Distance (its travel). peter_swing_jump_chain
+6735: SprintMount 6695 set 3.439, the host reads 3.438 m of root, MSM2 5.934; peter_zip_wings 5420: 1.114 set at
+4965, MSM2 1.033. No test-set spec hooks the dismount's SetVar, so the test cannot replay it; the host runs it
+(port/state/jump_dismount.cpp).
