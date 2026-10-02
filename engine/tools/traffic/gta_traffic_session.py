@@ -2,7 +2,7 @@
 """engine-traffic's GTA recording session (gta-re/session.py start/reset/stop under the gta5 lock owner engine-traffic):
 loads frame.spec, traffic_ai.spec and population.spec, teleports Trevor to Legion Square with the wanted level held at 0,
 waits for the ambient population, records SECONDS of traffic with the pad neutral as data/recordings/gta/<name>, then
-runs one held pass per stimulus: the stimulus (STIMULI: shot, explosion and fire first clear the vehicles within CLEAR m
+runs one held pass per stimulus: the stimulus (STIMULI: all but road first clear the vehicles within CLEAR m
 of the player, so the population creates vehicles in the calls held next; peds react to the event), CLEAR_WAIT frames,
 then it holds the main thread in the next recorded vehicle population call, then in the next ped population call,
 the next recorded ped AI update of a ped with an event response task tree (REACTING) and the next vehicle creation (factory 0xed0680), then a job worker in the next
@@ -13,6 +13,7 @@ dump holds it ~31 s). The recording stops after the last held call has returned 
 
   python3 engine/tools/traffic/gta_traffic_session.py <name> [seconds (90)] [stimuli (shot,shot,shot)]
 """
+import math
 import os
 import subprocess
 import sys
@@ -64,7 +65,41 @@ def road(ped, x, y, z):
     ctl.send("wait_frames", "60", timeout=60)
 
 
-STIMULI = {"shot": shot, "explosion": explosion, "fire": fire, "road": road}
+def civilian(x, y, z):
+    """The civilian ped (type 4 or 5) nearest to x, y, z within 30 m of the player: (handle, x, y, z)."""
+    peds = [e.split(":") for e in gtactl.send("peds 30").split(";") if e]
+    peds = [(int(h), *map(float, p.split(","))) for h, t, p in peds if t in ("4", "5")]
+    return min(peds, key=lambda p: (p[1] - x) ** 2 + (p[2] - y) ** 2 + (p[3] - z) ** 2)
+
+
+def aim(ped, x, y, z):
+    """The player aims a pistol at the nearest civilian for 5 s."""
+    clear(x, y, z)
+    t = civilian(x, y, z)
+    print("aim", t, gtactl.send(f"native GIVE_WEAPON_TO_PED v i:{ped} u:{PISTOL} i:50 b:0 b:1"),
+          gtactl.send(f"native TASK_AIM_GUN_AT_ENTITY v i:{ped} i:{t[0]} i:5000 b:0"), flush=True)
+
+
+def hit(ped, x, y, z):
+    """The player shoots the nearest civilian in the legs (10 damage)."""
+    clear(x, y, z)
+    h, tx, ty, tz = civilian(x, y, z)
+    print("hit", h, gtactl.send(f"native SHOOT_SINGLE_BULLET_BETWEEN_COORDS v f:{tx + 1} f:{ty} f:{tz - 0.3} f:{tx} "
+                                f"f:{ty} f:{tz - 0.6} i:10 b:1 u:{PISTOL} i:{ped} b:1 b:0 f:-1"), flush=True)
+
+
+def car(ped, x, y, z):
+    """An empty Sultan at 15 m/s on a line passing 1.5 m beside the nearest civilian, from 25 m away."""
+    clear(x, y, z)
+    h, tx, ty, tz = civilian(x, y, z)
+    d = math.atan2(ty - y, tx - x) + math.pi / 2  # across the player-to-ped line
+    dx, dy = math.cos(d), math.sin(d)
+    sx, sy = tx - 25 * dx - 1.5 * dy, ty - 25 * dy + 1.5 * dx
+    v = gtactl.send(f"spawn_vehicle sultan {sx} {sy} {tz} {math.degrees(math.atan2(-dx, dy))}", timeout=60)
+    print("car", h, v, gtactl.send(f"native SET_VEHICLE_FORWARD_SPEED v i:{v.split('=')[1]} f:15"), flush=True)
+
+
+STIMULI = {"shot": shot, "explosion": explosion, "fire": fire, "road": road, "aim": aim, "hit": hit, "car": car}
 REACTING = "if [[[rcx+0x10a0]+0x370]+0x30]"  # the ped's intelligence +0x370: task trees by priority, +0x30 event response
 
 
