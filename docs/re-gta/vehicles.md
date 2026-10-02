@@ -32,6 +32,12 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
   +0x880 gear (short), +0x88c gear ratios, +0x982 bit 7 handbrake, +0x9ec/+0x9f0 handbrake timer, +0xc28 vehicle type,
   +0xc9c. Entity +0x50 dynamic component, whose +0x50 is the phCollider (+0x70 position, +0x80 velocity,
   +0x40..+0x6c orientation). Player ped [[img+0x434a958]+8], ped +0xd10 its vehicle.
+- Entity +0x8: head of its known-reference list. 0x33f90(entity, holder) adds a 16-byte node {holder, u16 next index
+  0xffff, u16 at +0xa} from a fixed pool (pointer encrypted at .data 0x2e97460 with key 0x2e97468, flag 0x2e97458;
+  pool alloc 0x1e700f0 pops [pool+0x28], count +0x18, capacity +0x20; free 0x1e70120); 0x33e90(slot, entity) sets a
+  reference and adds it; 0x33580 unregisters. ProcessControl (0xdd4d12) and the AI call 0x33f90 directly.
+- .data 0x4811c58: object allocated on first use by 0x1b028f0 (ProcessControl path), 32 entity slots at +8, head
+  +0x10c, count +0x110; each slot's vf +0x48 is called.
 - CWheel: +0x108 id, +0x10f linked wheel index, +0x120 CHandlingData*, +0x160..+0x168 compression, +0x16c, +0x174,
   +0x178, +0x1a0 (per-substep values), +0x1b8/+0x1bc/+0x1c0, +0x1d4, +0x1d8, +0x1ec tyre health, +0x200/+0x204 flags.
 
