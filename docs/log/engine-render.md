@@ -325,3 +325,21 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   12 times, all 1.0 from fn_b6a2d0. Not the floor's G-buffer program: 04715 PS_DeferredTextured (normal_spec_tnt)
   writes what gbuffer.frag writes (spec, fresnel, gb3 = sqrt((ArtIntAmb0.w + gs.z COLOR.r) / 2), sqrt(COLOR.g / 2),
   0, 1.00188). Left: GTA's SSAO value on open shaded ground (engine ~1 there) or an unported pass; needs a capture.
+- Not the SSDO constants: live hook (ssdo_peek) on the cbuffer copy fn_2479f10 from fn_34e540 / fn_34f620 /
+  fn_346e30 at car and traffic 1300 OVERCAST: gSSAOParams0 (1, 8, .02, .1), gSSAOParams5 (.25, 1, .05, .5),
+  projParams, upscale dither 4 and the temporal set equal renderer.cpp's ssdoConstants.
+- Not the tone curve: the live composite cbuffer (car 1300 OVERCAST) has Filmic0/1 = A .22 B .3 C .1 D .2 E .01
+  F .3 W 4 with EV -1.808, the engine's Bright/Dark set and EV. Engine and GTA EV agree, so the HDR mean agrees.
+- Not 09872's indirect path: GTA settings.xml has every RT option off, and the live lighting_locals setter fn_3d79c0
+  (car 1300 OVERCAST, overview 1930 OVERCAST) sets raytracingFlags (var 20) 0 and deferredIndirectLightParam
+  (var 21) 0; AOBakePower (var 19) 1.
+- Per-draw ambient scales: fn_c01550 (reached by pointer) writes globalScalars.z = natural, .y = artificial from
+  u8 indices into the i/255 table .data 0x28b1370; the draw executor fn_3bfad0 passes draw command +0x1f / +0x2c
+  (command word +0x1c indexes the entity pool [0x444af90], stride 8). Live, ~780 draws per frame: ~64 % carry a
+  ymap value (ambientOcclusionMultiplier, artificialAmbientOcclusion; LOD entities mostly artificial 0), ~10 %
+  ymap x 223/255, the rest other values (computed). Exterior artificial ambient is 0 by day, so not the Legion
+  excess. Engine A/B with the ymap values per draw (132 shots, frozen cache): mae .0210 -> .0210, no shot moves
+  1e-4 (night street_level: 0.4 % of pixels > 2/255). Not kept. data/scratch/engine-render/amb/entamb_peek.py
+  maps the scales to entities, for when the computed ones matter.
+- Head 132-shot reference (foliage ambient included, cache of 15:08): mae .0210, ssim .9410, bias +.0062
+  (day .0198, night .0222); data/scratch/engine-render/oracle_head.
