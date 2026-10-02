@@ -396,8 +396,8 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   weights/filters), +0xc0, +0xc8, +0xcc count; 0xf Clip +0x40 clip, +0x6c time, +0x78 delta, +0xd0 track map, +0xd8;
   0x13 Expression +0x40, +0x70..+0xb0; 0x14 +0x40, +0x48, +0x50; 0x15 +0x50 (no +0x10); 0x18 +0x40. MoVE pass-through
   types 0x1e/0x1f/0x20 only their links.
-- Track map (clip node +0xd0): u32 +0 the layout signature (0x6627c27f), u32 +4, +8 pointer, from +0x30 one u16 frame
-  offset per animation track; tracks the layout lacks point at 0x28c0, a scratch slot after the float DOFs.
+- Track map (clip node +0xd0): from +0x30 one u16 frame offset per animation track; tracks the layout lacks point at
+  0x28c0, a scratch slot after the float DOFs. Header corrected in "Track maps from the frame layout" below.
 - Player frame layout (job +0x10) sources, from the game files (scratch layout/: CodeWalker dump): the yft skeleton
   (282 bones: rotation for every bone, translation for 201 with TransX|Y|Z flags, scale for 63 with ScaleX|Y|Z), the
   mover (tracks 5/6 id 0), the outfit's expressions from p_m_two.yed (peds.meta ExpressionDictionaryName p_m_two; one
@@ -458,3 +458,21 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
 - tse_frame_layout <capture> <peds.tsc>, on a --ped import (save outfit without the glasses prop: props are not
   imported and add no DOFs): compose_job_walk, compose_job_idle, compose_job_run all 743 of 743 DOF records equal,
   signature 0x6627c27f, 303/316/124 vectors/quaternions/floats, 0x28d0 bytes.
+
+## Track maps from the frame layout (10-02 10:00, commit 13109ed0)
+
+- crAnimation is 0x60 bytes: besides +0x10..+0x48, +0x1c is the Fletcher signature (the layout's algorithm) over its
+  tracks in their order (track, id, kind), +0x50 the tracks {u16 id, u8 kind, u8 track} (the ycd's AnimationBoneId),
+  +0x58 u16 track count. clips.tsc's ClipTrack now stores the kind (0/1/2; before only a quaternion flag), so the
+  engine's signatures equal GTA's (walktorun_right 0xfffef031/0x32e47806, run 0x9d98141d/0x32e47806).
+- Track map (clip node +0xd0): +0 a cache key (0xcd9c60f9 walktorun_right, 0xfeee76c8 run; not reproduced), +4 the
+  layout signature, +8 a pointer, +0x10/+0x14 u32s, +0x18 body bytes; body from +0x30: per animation of the clip its
+  tracks' frame offsets in track order (0x28c0 when absent), then one 0x28c0 entry, padded to 8 entries (padding is
+  uninitialised). Clips whose animations have the same tracks share one map (idle and run).
+- The lifted compose job reads no track map bytes (emit_reads over compose_memory): it reads the clip (+0x10 kind,
+  +0x50 entries, +0x58 count) and each animation's +0x10..+0x18, +0x40, +0x48 and +0x58 (the track count, from which
+  the emitter derives each animation's start in the map). So the key is not needed.
+- tse::trackMapBody (frame_layout.h); tse_frame_layout <capture> <peds.tsc> <clips.tsc> also checks every enabled
+  clip node's map against the clip in clips.tsc with the same animation signatures: compose_job_walk walktorun_right
+  103/103 entries and run 91/91 equal, compose_job_idle idle 91/91 equal; compose_job_run's two clips (fall_med and
+  one whose name is not captured) are in dictionaries not imported. Layout signature and body size equal on all.
