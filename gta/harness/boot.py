@@ -129,8 +129,8 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
     """Start GTA and bring Trevor to `location` in free roam; returns the boot time in seconds."""
     gtalock.require()
     install()
-    t0 = time.time()
     print(sh("start"), flush=True)
+    t0 = time.time()
     tmp = gtalock.RUN / "boot_probe.png"
 
     # Menus. The plugin's "started" event only means scripts run; the world is up once state answers with control.
