@@ -84,6 +84,7 @@ struct HostBeam::Impl {
     Vec3 vel{};
     const ag::Instance* probe = nullptr;  // PerchEnter's ProbeClip instance (lives until the next Advance)
     uint32_t reqClass = 0;                // the processor the transition in progress requested, 0 none
+    bool toPointLaunch = false;           // the transition in progress requested HeroStateZipToPointLaunch
     uint8_t req[std::max({sizeof(st::PerchEnterRequest), sizeof(st::BeamIdleRequest), sizeof(st::BeamMoveRequest)})] = {};
     // The jump history PerchEnter's 0x29deee0 reads. Its window (TimeInState - 0.05, at most 0.75) never reaches
     // back before the entry, so it starts with the state. STAND-IN: the source state word is 0 (bit 0 not located).
@@ -290,7 +291,7 @@ struct HostBeam::Impl {
         bool AtTarget(uint64_t) override { return m.perchAtTarget(); }
         float TimeInPhase() override { return m.timeInState(); }
         bool Tm4c0() override { return false; }
-        bool Tm3e0() override { return m.h->webZip(8); }
+        bool Tm3e0() override { return m.webZip(8); }
         bool Tm2f0() override { return false; }
         float TimeInState() override { return m.timeInState(); }
         Vec3 StickDir() override { return m.f->tm->stick; }
@@ -313,7 +314,7 @@ struct HostBeam::Impl {
     } perchCheck;
 
     // ---- BeamIdle processor OnEnter, clip request and vf23, BeamIdleChargeJump vf23 ------------------------------
-    struct IdleEnterQ final : st::BeamIdleUpdateEnv {
+    struct IdleEnterQ final : st::BeamIdleUpdateEnv, st::BeamIdleExitEnv {
         Impl& m;
         explicit IdleEnterQ(Impl& i) : m(i) {}
         void BaseEnter() override {
@@ -337,6 +338,11 @@ struct HostBeam::Impl {
             m.graph.SetInstanceFlag(hash);
         }
         void GraphPair(uint32_t a, uint32_t b) override { m.graph.SetTag(a, b); }
+        void BaseExit() override {}              // STAND-IN: 0x1202e50 (mover flags, HeroMacroState 0x100000)
+        void MoverClear(uint32_t) override {}    // STAND-IN: no mover flags on the host
+        void MacroClear(uint32_t) override {}    // STAND-IN: HeroMacroState not hosted
+        void SetCrawlFlag() override {}          // STAND-IN: [cache+0x2a8] not hosted
+        void Q115b440() override {}              // STAND-IN: combat [cache+0xd0] not hosted
         // 0x3676910 on the game clock (the tracker's clock bits 1..3 are clear).
         void SetPhase(uint8_t id) override {
             uint8_t* v = m.ip.phase;
@@ -417,7 +423,7 @@ struct HostBeam::Impl {
         bool Tm170(float) override { return false; }
         bool Tm260() override { return false; }
         bool Tm278() override { return false; }
-        bool Tm3e0(uint32_t flags) override { return m.h->webZip(flags); }
+        bool Tm3e0(uint32_t flags) override { return m.webZip(flags); }
         bool JumpDir(Vec3* out) override { return st::BeamJumpDir(*m.local, m.ref, out); }
         bool PathJumpScale(float, float*) override { return false; }  // no 0xae9d900 component on LS
         bool GroundJump(uint8_t type, uint32_t flags, const Vec3* dir, const st::SwingJumpData& d,
@@ -981,12 +987,19 @@ struct HostBeam::Impl {
             st::PerchEnterLocalOnExit(pl, localEnv);
         } else if (state == State::BeamIdle || state == State::ChargeJump) {
             st::BeamIdleLocalOnExit(il, localEnv);
+            st::BeamIdleOnExit(ip, toPointLaunch, idleEnter);
         } else {
             st::BeamMoveOnExit(ml, lifeEnvs());
             st::BeamMoveProcExit(mp, procEnv);
         }
         state = State::None;
         local = nullptr;
+        toPointLaunch = false;
+    }
+    bool webZip(uint32_t flags) {
+        const BeamHost::Zip z = h->webZip(flags);
+        toPointLaunch = z == BeamHost::Zip::PointLaunch;
+        return z != BeamHost::Zip::None;
     }
     void begin(const BeamFrame& fr, BeamHost& host) {
         f = &fr;

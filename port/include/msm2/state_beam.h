@@ -458,6 +458,21 @@ struct BeamIdleUpdateEnv : BeamIdleEnterEnv, BeamIdlePhaseEnv {
 // cleared, phase 4 (charge) or 1.
 void BeamIdleAnimUpdate(BeamIdleProc& p, float dt, BeamIdleUpdateEnv& env);
 
+// The engine calls of the processor OnExit 0x12088c0 (ChargeJump's vf13 0x1209e00 jumps to it), in its order.
+struct BeamIdleExitEnv {
+  virtual void BaseExit() = 0;                  // HeroStateBeamBase OnExit 0x1202e50(proc, next class)
+  virtual void MoverClear(uint32_t bits) = 0;   // mover +0x154 &= ~bits (when present)
+  virtual void CameraHint(uint32_t hash) = 0;   // [cache+0x98] +0x6c = hash (when present)
+  virtual void MacroClear(uint32_t bits) = 0;   // HeroMacroState [cache+0xa8] vf+0x58(bits) (when present)
+  virtual void SetCrawlFlag() = 0;              // [cache+0x2a8] +0x88 |= 8 (when present)
+  virtual void Q115b440() = 0;                  // 0x115b440([cache+0xd0]) (when present)
+  virtual void GraphPair(uint32_t a, uint32_t b) = 0;  // 0x28ce990(graph, a, b) (when there is a graph)
+};
+// 0x12088c0(proc, next class): the base OnExit, mover bit 2 and the camera hint cleared, HeroMacroState's 0x80000
+// cleared after a charge entry (flags bit 3), the crawl flag set, 0x115b440, and the graph tag 0x4548da6 back to
+// 0xfe3ea8d6 unless the next state is HeroStateZipToPointLaunch (class 0xb255bb0).
+void BeamIdleOnExit(const BeamIdleProc& p, bool toPointLaunch, BeamIdleExitEnv& env);
+
 // ---- HeroStateBeamIdleChargeJump (processor 0xb237940, 0x1b8; Local 0xb237a40, 0x1d8) ---------------------------
 // BeamIdle with the charge crouch: the processor and Local keep BeamIdle's layouts and functions except processor
 // OnEnter vf11, the end of its update (vf23, tail-called by 0x1209580) and the Local's vf12 and vf20 (0x120a0c0:

@@ -135,7 +135,7 @@ struct Host final : msm2host::BeamHost {
     falls++;
     return true;
   }
-  bool webZip(uint32_t) override { return false; }
+  Zip webZip(uint32_t) override { return Zip::None; }
   void addLock(uint32_t, uint32_t, float) override {}
   bool run(const st::BeamRunRequest& r) override {
     runs++;

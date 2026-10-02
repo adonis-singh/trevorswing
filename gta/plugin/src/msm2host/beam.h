@@ -97,8 +97,10 @@ public:
     virtual bool jump(float window) = 0;
     // TransitionFall tm vf+0xb0(&vel, 1, 0).
     virtual bool fall(const Vec3& vel) = 0;
-    // TransitionWebZip tm vf+0x3e0(flags, 0, 0).
-    virtual bool webZip(uint32_t flags) = 0;
+    // TransitionWebZip tm vf+0x3e0(flags, 0, 0): HeroStateZipToPointLaunch requested by the point launch +0x400,
+    // HeroStateWebZip started, or neither.
+    enum class Zip { None, Web, PointLaunch };
+    virtual Zip webZip(uint32_t flags) = 0;
     // HeroAbilityLock [cache+0x60] vf+0x50(index, set, time).
     virtual void addLock(uint32_t index, uint32_t set, float time) = 0;
     // The walk-off 0x1204a40's HeroStateRun request: the hero leaves the perch on foot.

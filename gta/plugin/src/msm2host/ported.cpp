@@ -2530,11 +2530,11 @@ private:
             o->beamNext_ = BeamNext::Fall;
             return true;
         }
-        bool webZip(uint32_t flags) override {
+        Zip webZip(uint32_t flags) override {
             switch (o->webZip(flags, 0)) {
-                case WebZipResult::None: return false;
-                case WebZipResult::Zip: o->beamNext_ = BeamNext::Zip; return true;
-                case WebZipResult::PointLaunch: o->beamNext_ = BeamNext::PointLaunch; return true;
+                case WebZipResult::None: return Zip::None;
+                case WebZipResult::Zip: o->beamNext_ = BeamNext::Zip; return Zip::Web;
+                case WebZipResult::PointLaunch: o->beamNext_ = BeamNext::PointLaunch; return Zip::PointLaunch;
             }
             throw std::logic_error("web zip result");
         }

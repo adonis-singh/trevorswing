@@ -510,6 +510,16 @@ bool BeamIdleIntroDone(const BeamIdleProc& p, BeamIdlePhaseEnv& env) {
   return t >= p.eventA || t >= p.eventEnd;
 }
 
+void BeamIdleOnExit(const BeamIdleProc& p, bool toPointLaunch, BeamIdleExitEnv& env) {
+  env.BaseExit();
+  env.MoverClear(4);
+  env.CameraHint(0);
+  if (p.flags & 8) env.MacroClear(0x80000);
+  env.SetCrawlFlag();
+  env.Q115b440();
+  if (!toPointLaunch) env.GraphPair(0x4548da6, 0xfe3ea8d6);
+}
+
 void BeamIdleAnimUpdate(BeamIdleProc& p, float dt, BeamIdleUpdateEnv& env) {
   const uint32_t kStance = 0xc8a42f82, kStanceCharge = 0x6ef065cd, kLoop = 0x90f34330, kAlert = 0xee09575;
   const uint32_t kFidget = 0xfdaae112;

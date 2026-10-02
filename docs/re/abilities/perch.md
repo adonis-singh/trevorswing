@@ -197,6 +197,14 @@ Oracles: `state_beam_enter_oracle` runs 0x1209050 and 0x1208ab0 after each OnEnt
 stubs write the id), entry bit, flags, fidget timer, dt (NaN, negative, equal to the timer) and answers (combat,
 graph instances and word, camera, 0xa8e4d0, phase clock 3.0 / NaN, random): 1,000,000 cases, 0 mismatches
 (391,400 intros done in phase 1 or 4; 2,319 fidgets, 43,929 stance requests); mutations: 0x1209050 5/5, 0x1208ab0 8/8.
+
+OnExit 0x12088c0 (`BeamIdleOnExit`; ChargeJump's vf13 0x1209e00 jumps to it), args (proc, next state's ClassInfo):
+HeroStateBeamBase OnExit 0x1202e50, mover +0x154 &= ~4, [cache+0x98] +0x6c = 0, with flags bit 3 (charge entry)
+HeroMacroState [cache+0xa8] vf+0x58(0x80000) (clear), [cache+0x2a8] +0x88 |= 8, 0x115b440([cache+0xd0]), and unless
+the next class is HeroStateZipToPointLaunch 0xb255bb0, 0x28ce990(graph, 0x4548da6, 0xfe3ea8d6). Each object is
+tested for null. The oracle step runs it last in each `state_beam_enter_oracle` case (next class PointLaunch or
+ChargeJump's, cache objects present or not, flags bit 3 toggled): 1,000,000 cases, 700,112 tag resets, 399,295
+macro clears, 0 mismatches; mutations 7/7 (`data/scratch/abilities/exit_mut.py`).
 `state_beam_move_check_oracle` covers 0x120a0d0: 1,000,000 cases, 573,430 taken, 106,212 back to BeamIdle, 0 mismatches.
 
 ## Local lifecycle (ported, `BeamBaseLocalEnter`, `BeamIdleLocal*`, `PerchEnterLocal*`)
@@ -237,7 +245,8 @@ of OnEnter / batches / OnExit with fresh answers per step): 1,000,000 cases, 0 m
 
 HostBeam runs TransitionPerch (on the record HostZip's near-ledge selection gives), TransitionBeamIdle, PerchEnter,
 BeamIdle and BeamMove over the LS LedgePaths and the hero graph. Per frame: CheckTransitions, then on a hand-off the old
-Local OnExit (BeamMove: then its processor OnExit) and the new processor and Local OnEnter (BeamMove: Local init
+Local OnExit, then its processor OnExit (BeamIdle / ChargeJump 0x12088c0 with the next class PointLaunch when the
+web zip requested it), and the new processor and Local OnEnter (BeamMove: Local init
 0x120cdf0 and processor vf11 first), then PerchEnter's update and batch, BeamIdle's (and ChargeJump's) batch A, motion, vf23 and batch B, or
 BeamMove's batch A, processor update and batch B (order assumed, as HostWallCrawl). BeamMove's two messages are
 delivered when sent: batch A's graph message to the processor's vf16 (and through it the mover move), vf21's to
@@ -249,6 +258,7 @@ ChargeJump switch state when a request was made even if CheckTransitions returns
 returns false). BeamIdle's and BeamMove's processor updates start with 0x1218f10: the host sets the tracker's
 standing ledge 0xf32d30 to the ref (the refresh 0xfaa060 and hand probe 0x1218a00 not run). TimeInPhase is LayerTime(0); SetPhase and the phase clock emulate 0x3676910 / 0x3676890 on the frame clock;
 Random draws from Ported's Xorshift128 state. STAND-INs: CameraBusy and 0xa8e4d0 false, 0x119e380 (fidget) not run;
+OnExit's base 0x1202e50, mover, HeroMacroState, crawl flag and 0x115b440 not run (only its graph tag is hosted);
 the combat stance throws (the host has no combat). A perched start (`Seed::perch`, tse_game `--enter-perch ROW`) enters BeamIdle
 (TransitionBeamIdle, anim 0, flags 0) on the LS point perch (perch type 4) nearest the start, at most 5 m away: the
 recorded Peter openings (corners_turns, high_swings, peter_fall_rt140, peter_swing_jump_chain, swing_launch) take off
@@ -497,7 +507,7 @@ length's scale factor without |y|, 0xfa6410's own-path skip that 0xf9de30 alread
 ## Not ported
 
 NextBeam 0x1203f70 (Los Santos has no beam links, component 0xb1f8a50: the host answers false), the rest of the BeamIdle
-processor (OnExit 0x12088c0, vfa0 0x12089a0, the hand-pose ray in 0x1209580),
+processor (vfa0 0x12089a0, the hand-pose ray in 0x1209580),
 HeroStateBeamHop (0xb237640, from 0x12045f0), the side exits
 0x1204be0 (TM vf102 TransitionGroundFreeRun) / TM vf104 0x1114df0 (vf105 free-run launch search) / vf99 0x1113e10 (vf100
 TransitionJumpDownFromLedge).
