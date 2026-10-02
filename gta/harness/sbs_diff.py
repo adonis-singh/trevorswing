@@ -23,7 +23,7 @@ Channels and tolerances (TOL):
   Swing_Angle, Swing_Time (the swing clips' phase): graph variables, while MSM2 has set them
   position, height, velocity, energy
   rope         line end to feet, while both have a line; a line on one side only for more than RUN rows diverges
-  cam_dist     camera eye to pitch_pivot (host: feet + 0.02 m, as sbs_host)
+  cam_dist     camera eye to pitch_pivot (host: feet + 0.02 m, as sbs_host; the camera from log row s + 1)
   cam_yaw      camera heading minus the hero path's heading (host: cam_rz - spot heading; MSM2: msm2_cam_off)
   cam_pitch    degrees up (host cam_rx; MSM2 the camera matrix's forward row)
   swing_clip   more than RUN host swing rows in a row whose layer-0 clip is not a web_swing class (every class MSM2's
@@ -106,12 +106,13 @@ def sides(gdir: Path, name: str) -> tuple[dict, dict, int, int, dict]:
                 "cam_pitch": float(mcam[s]["pitch"])}
         line = hr["line"] == "1"
         anchor = np.array([float(hr[k]) for k in ("anchor_x", "anchor_y", "anchor_z")])
-        cam = np.array([float(hr[k]) for k in ("cam_x", "cam_y", "cam_z")])
+        cr = hrows[s + 1]  # the plugin logs the last rendered camera, which is the previous row's (camera-port 15:03)
+        cam = np.array([float(cr[k]) for k in ("cam_x", "cam_y", "cam_z")])
         blend = graph_trace.gta(hr)
         g[s] = {"state": HOST_STATE[hr["host"]] if hr["host"] != "gta" else "gta", "pos": ho, "vel": hv,
                 "energy": hv @ hv / 2 + G * ho[2], "rope": float(np.linalg.norm(anchor - hp(s))) if line else None,
-                "cam_dist": float(np.linalg.norm(cam - hp(s) - [0, 0, 0.02])), "cam_yaw": wrap(float(hr["cam_rz"]) - heading),
-                "cam_pitch": float(hr["cam_rx"]), "class": int(hr["graph_class"], 16),
+                "cam_dist": float(np.linalg.norm(cam - hp(s) - [0, 0, 0.02])), "cam_yaw": wrap(float(cr["cam_rz"]) - heading),
+                "cam_pitch": float(cr["cam_rx"]), "class": int(hr["graph_class"], 16),
                 "clip": blend[0] if blend else hr["anim_clip"].lower(),
                 "vars": {k: float(hr[c]) for k, c in HOST_VAR.items()}}
         if s in graph:
