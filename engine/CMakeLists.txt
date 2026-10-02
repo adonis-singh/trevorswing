@@ -21,9 +21,16 @@ foreach(s gbuffer.vert gbuffer.frag fullscreen.vert lighting.frag sky.frag fog.f
     reflection_gbuffer.frag reflection_light.frag msm2_skin.comp msm2_suit_aniso_gbuffer.vert msm2_suit_aniso_gbuffer.frag
     msm2_CS_ApplyGBufferLighting_DualAniso.comp msm2_CS_ApplyGBufferLighting_Skin.comp msm2_CS_ApplyGBufferLighting_Hair.comp
     msm2_CS_ApplyGBufferLighting_Std.comp msm2_CS_SkinSSSBlur.comp)
+  # MSM2's lifted programs reach the driver unoptimised, as vkd3d-proton's do: spirv-opt reassociates float multiplies
+  # ((x*c)*(x*c) to (c*c)*(x*x)), which MSM2's frame captures do not show.
+  if(s MATCHES "^msm2_CS_")
+    set(opt -O0)
+  else()
+    set(opt -O)
+  endif()
   add_custom_command(
     OUTPUT ${TSE_SHADER_DIR}/${s}.inc
-    COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num -I ${CMAKE_CURRENT_SOURCE_DIR}/shaders -o ${TSE_SHADER_DIR}/${s}.inc ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${s}
+    COMMAND ${GLSLC} --target-env=vulkan1.3 ${opt} -mfmt=num -I ${CMAKE_CURRENT_SOURCE_DIR}/shaders -o ${TSE_SHADER_DIR}/${s}.inc ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${s}
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${s} ${TSE_SHADER_HEADERS}
     COMMENT "glslc ${s}")
   list(APPEND TSE_SHADER_INCS ${TSE_SHADER_DIR}/${s}.inc)

@@ -356,7 +356,7 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     sci.magFilter = sci.minFilter = s.filter;
     sci.mipmapMode = s.mipmap;
     sci.addressModeU = sci.addressModeV = sci.addressModeW = s.address;
-    sci.anisotropyEnable = s.anisotropy > 1;
+    sci.anisotropyEnable = s.anisotropy > 0;
     sci.maxAnisotropy = s.anisotropy;
     sci.compareEnable = s.compare != VK_COMPARE_OP_NEVER;
     sci.compareOp = s.compare;

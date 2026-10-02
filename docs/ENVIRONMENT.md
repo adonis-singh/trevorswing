@@ -54,7 +54,10 @@ API (`libdxil-spirv-c-shared.so`) to run MSM2's own programs as the oracle for p
 
 RenderDoc 1.45: the pacman package (`renderdoc`) supplies the capture layer (`ENABLE_VULKAN_RENDERDOC_CAPTURE=1`);
 its python module is built from the v1.45 tag in `~/Games/tools/renderdoc/build/lib` (`-DENABLE_PYRENDERDOC=ON
--DENABLE_QRENDERDOC=OFF`, GL off). tests/render/capture/msm2_capture.py takes MSM2 frame captures with it.
+-DENABLE_QRENDERDOC=OFF`, GL off). tests/render/capture/msm2_capture.py takes MSM2 frame captures with it;
+dump_dispatch.py replays one (run it through tools/heavy.sh, HEAVY_MAX_GB=24) and dumps dispatches into
+data/render/captures/<frame>/<eid>, capture_bindings.py maps them onto a lifted program's bindings, and
+`msm2_lighting_test <dirs>` checks the programs against the game's output.
 
 Community tools for Insomniac's formats, not installed: Overstrike and its Modding Tool
 (github.com/Tkachov/Overstrike), ALERT (github.com/Tkachov/ALERT, Python, reads models, animation and

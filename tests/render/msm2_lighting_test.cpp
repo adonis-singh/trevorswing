@@ -7,6 +7,8 @@
 // prepass, ray-traced shadow and SSS blur inputs, filled by their RDEF names; the scene binds the union of the programs'
 // resources. Every word of every output must be equal. A coverage copy of each lifted program (msm2_coverage.py)
 // records which of its blocks the cases reach.
+// With arguments, each is a dispatch dumped from an MSM2 frame capture (tests/render/capture): both programs run on
+// the game's inputs and must give the game's own output images.
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -78,17 +80,13 @@ struct Program {
   uint32_t blocks;
   const uint32_t* blockLines;
   uint32_t kind;  // GBuffer0.y >> 29 of the pixels it lights
-  // Largest output difference allowed, over the pixel's largest channel (0: every bit equal). Hair: the GPU compiles
-  // the same SPIR-V ops for one clamped dot product (_554) differently in the lifted module: its inputs are equal,
-  // and storing it to memory makes the outputs equal. Measured up to 1.5e-6; 2^-18 is 1/128 of a half-float step.
-  float tolerance;
 };
 const Program kPrograms[] = {
-    {"CS_ApplyGBufferLighting_DualAniso", dualaniso::kLifted, dualaniso::kCoverage, dualaniso::kBlocks, dualaniso::kBlockLines, 4, 0},
-    {"CS_ApplyGBufferLighting_Skin", skin::kLifted, skin::kCoverage, skin::kBlocks, skin::kBlockLines, 1, 0},
-    {"CS_ApplyGBufferLighting_Hair", hair::kLifted, hair::kCoverage, hair::kBlocks, hair::kBlockLines, 3, 0x1p-18f},
-    {"CS_ApplyGBufferLighting_Std", std_model::kLifted, std_model::kCoverage, std_model::kBlocks, std_model::kBlockLines, 0, 0},
-    {"CS_SkinSSSBlur", sss::kLifted, sss::kCoverage, sss::kBlocks, sss::kBlockLines, 1, 0},
+    {"CS_ApplyGBufferLighting_DualAniso", dualaniso::kLifted, dualaniso::kCoverage, dualaniso::kBlocks, dualaniso::kBlockLines, 4},
+    {"CS_ApplyGBufferLighting_Skin", skin::kLifted, skin::kCoverage, skin::kBlocks, skin::kBlockLines, 1},
+    {"CS_ApplyGBufferLighting_Hair", hair::kLifted, hair::kCoverage, hair::kBlocks, hair::kBlockLines, 3},
+    {"CS_ApplyGBufferLighting_Std", std_model::kLifted, std_model::kCoverage, std_model::kBlocks, std_model::kBlockLines, 0},
+    {"CS_SkinSSSBlur", sss::kLifted, sss::kCoverage, sss::kBlocks, sss::kBlockLines, 1},
 };
 
 constexpr uint32_t kW = 128, kH = 64, kTilesX = kW / 8, kTilesY = kH / 8;
@@ -350,7 +348,7 @@ Scene Build(const Case& c, uint32_t kind) {
   s.ssgi = Halves(rng, kW * kH * 4, 0, 1);
   s.noise = Random8(rng, 128 * 128 * 128);  // the programs read layers 64-127
   std::vector<float> atlas(kShadow * kShadow);
-  for (float& d : atlas) d = u01(rng) < c.keyShadow ? 0.0f : 1.0f - 0.3f * u01(rng);  // conventional Z, LESS_OR_EQUAL
+  for (float& d : atlas) d = u01(rng) < c.keyShadow ? 0.0f : 1.0f - 0.3f * u01(rng);  // conventional Z (compare LESS)
   s.atlas = Bytes(atlas);
   s.cloud = Halves(rng, 64 * 64 * 4, 0, 1);
   s.gobo = Random8(rng, 64 * 64 * 4);
@@ -387,12 +385,13 @@ Scene Build(const Case& c, uint32_t kind) {
   return s;
 }
 
-// The programs' static samplers: s0 point clamp, s2 linear clamp, s4 the shadow comparison.
+// The programs' static samplers as vkd3d-proton creates them (frame 14555): s0 point clamp, s2 anisotropic (maximum 1)
+// clamp, s4 the shadow comparison, linear with point mips, LESS.
 std::vector<VkOracle::Sampler> Samplers() {
-  return {{{3, 0}, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_COMPARE_OP_NEVER, 1},
+  return {{{3, 0}, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_COMPARE_OP_NEVER, 0},
           {{3, 2}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_COMPARE_OP_NEVER, 1},
           {{3, 4}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-           VK_COMPARE_OP_LESS_OR_EQUAL, 1}};
+           VK_COMPARE_OP_LESS, 0}};
 }
 
 VkOracle::Resources Bind(Scene& s, std::vector<uint32_t> (&out)[kOutputs], std::vector<uint32_t>* coverage) {
@@ -551,8 +550,9 @@ int CaptureMode(VkOracle& gpu, const std::string& install, int n, char** dirs) {
     for (const Program& q : kPrograms)
       if (c.program == q.name) p = &q;
     if (!p) Fail(("capture program " + c.program).c_str());
-    const std::vector<uint32_t> ref = msm2test::Precise(msm2test::Translate(msm2test::ExeProgram(install, p->name)));
-    const std::vector<uint32_t> lifted = msm2test::Precise(p->lifted);
+    // As the game and the engine run them: no NoContraction pass, the driver contracts as it does for the game.
+    const std::vector<uint32_t> ref = msm2test::Translate(msm2test::ExeProgram(install, p->name));
+    const std::vector<uint32_t>& lifted = p->lifted;
     c.resources.samplers = Samplers();
     // The work list holds each 8x8 tile twice, a 32-thread group per half (bit 11); both halves store the tile's
     // texel in the lower-resolution outputs, so there the game keeps whichever group ran last. Runs 2 and 3 give each
@@ -667,7 +667,7 @@ int main(int argc, char** argv) {
       for (uint32_t k = 0; k < p.blocks; ++k) blocks += cov[k] != 0, reached[k] |= cov[k];
       std::printf("%-33s %-10s %zu words, %zu non-zero, %zu finite, %zu differ (max %.2g of the pixel), %zu of %u blocks\n", p.name,
                   c.name, words, written, finite, differ, maxError, blocks, p.blocks);
-      failures += maxError > p.tolerance || written < words / 2;
+      failures += differ != 0 || written < words / 2;
       if (std::find(hashes.begin(), hashes.end(), hash) != hashes.end()) std::printf("%s gives an earlier case's output\n", c.name), ++failures;
       hashes.push_back(hash);
     }

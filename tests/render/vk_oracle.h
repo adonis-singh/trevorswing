@@ -33,7 +33,7 @@ class VkOracle {
     VkSamplerMipmapMode mipmap;
     VkSamplerAddressMode address;
     VkCompareOp compare;  // VK_COMPARE_OP_NEVER: no comparison
-    float anisotropy;     // 1: off
+    float anisotropy;     // 0: off; else anisotropic filtering up to this (D3D12 ANISOTROPIC filters, MaxAnisotropy 1 too)
   };
   struct StorageImage {  // 2D, cleared to 0 or filled from initial (tightly packed), read back tightly packed
     At at;

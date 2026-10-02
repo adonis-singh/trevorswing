@@ -21,7 +21,7 @@ foreach(program CS_ApplyGBufferLighting_DualAniso CS_ApplyGBufferLighting_Skin C
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${p}.coverage.comp.inc ${CMAKE_CURRENT_BINARY_DIR}/${p}.coverage.h
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/msm2_coverage.py ${CMAKE_SOURCE_DIR}/engine/shaders/${p}.comp
             ${CMAKE_CURRENT_BINARY_DIR}/${p}.coverage.comp ${CMAKE_CURRENT_BINARY_DIR}/${p}.coverage.h
-    COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num -o ${CMAKE_CURRENT_BINARY_DIR}/${p}.coverage.comp.inc
+    COMMAND ${GLSLC} --target-env=vulkan1.3 -O0 -mfmt=num -o ${CMAKE_CURRENT_BINARY_DIR}/${p}.coverage.comp.inc
             ${CMAKE_CURRENT_BINARY_DIR}/${p}.coverage.comp
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/msm2_coverage.py ${CMAKE_SOURCE_DIR}/engine/shaders/${p}.comp
     COMMENT "coverage copy of ${p}")

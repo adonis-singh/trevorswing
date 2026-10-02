@@ -264,13 +264,14 @@ bool RunCase(VkOracle& gpu, const std::vector<uint32_t> (&ref)[2], const std::ve
     r.images.push_back({{2, 0, s.unit}, FormatOf(tex.dxgiFormat), VK_IMAGE_VIEW_TYPE_2D_ARRAY, tex.width, tex.height, 1, tex.layers, tex.mips,
                         &u.textures.back()});
   }
-  // Sampler register n at (3, n) and, as SM6.6 reads every sampler, heap element n; s0, s2 and s3 are the globals.
+  // Sampler register n at (3, n) and, as SM6.6 reads every sampler, heap element n; s0, s2 and s3 are the globals
+  // (s0 point clamp, s2 anisotropic 1 clamp as in frame captures).
   const VkSamplerAddressMode wrap = VK_SAMPLER_ADDRESS_MODE_REPEAT, clamp = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
   for (uint32_t k = 0; k < 16; ++k) {
-    VkOracle::Sampler s{{3, k}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, wrap, VK_COMPARE_OP_NEVER, k % 2 ? 8.f : 1.f};
-    if (k == 0) s.filter = VK_FILTER_NEAREST, s.mipmap = VK_SAMPLER_MIPMAP_MODE_NEAREST, s.address = clamp, s.anisotropy = 1;
+    VkOracle::Sampler s{{3, k}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, wrap, VK_COMPARE_OP_NEVER, k % 2 ? 8.f : 0.f};
+    if (k == 0) s.filter = VK_FILTER_NEAREST, s.mipmap = VK_SAMPLER_MIPMAP_MODE_NEAREST, s.address = clamp, s.anisotropy = 0;
     if (k == 2) s.address = clamp, s.anisotropy = 1;
-    if (k == 3) s.anisotropy = 1;
+    if (k == 3) s.anisotropy = 0;
     r.samplers.push_back(s);
     s.at = {4, 0, k};
     r.samplers.push_back(s);
