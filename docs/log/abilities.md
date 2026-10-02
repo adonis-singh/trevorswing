@@ -260,3 +260,20 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
   finished. Launch clip Slingshot_Jump_FromGround 0x4087addd. All ground ones are baked (trevorswing@class).
 - zip_td split: ZipTargetBuild (the ZipTarget init and flags of 0x111b85e) and ZipPointWorld out of BuildWebZipTD /
   SetZipPoint (zip-port's files); zip_td and zip_host pass.
+
+## 10-02 14:10 camera modes 6/7 (beam/perch camera), user 13:05 item 11-15 perch part (e0755966)
+
+- `cam::Mode6_Queries` (port/camera/mode6.cpp) = the module inputs of FollowController +0x4c0 0xf71640 (v68, v74,
+  target, camera matrix, e8): actor row 2 / -row 0, tracker standLedge (+0x88) tangent +0x70 / side +0x64,
+  BendableLine 0xae9d900 direction (+0x138 - +0xf8, signed by the tangent), the setters 0xf715e0 (+0x98/+0xa4, e6)
+  and 0xf715c0 (+0xb0, e7), BeamMoveLocal +0x2ad bit 5 flips v68, e8 from BeamBase/BeamIdle +0x1a8 bit 3/BeamEnter.
+  camera_mode6_oracle 1M cases, 0 failed; mutations 11/12 killed (survivor: dot product sum order).
+- Mode6Game::cfg[2]: mode 6 = holder +0xc80 (0x107d0c0), mode 7 = [HeroConfigManager +0x48] +0x900 +0x4a8
+  (0x107daa0). Tuning TCT4 = TCT3 + m7_cfg (224 bytes, from testset.1001-1957/point_launch); data/gta/tuning/
+  camera.tct4 differs from camera.tct3 only in the magic and that block.
+- Host: BeamMoveCamera writes the controller (m6_set_* and ebd/m6_active, 0x120fde0) instead of the stand-in note;
+  perch macro 0x100002, 0x180002 while BeamIdle/ChargeJump has proc flags bit 3 (0x80000, BeamIdle proc), in place
+  of macro 0x20. camera-port's m6_e7 (launch OnExit 0xf714b0) is m6_set_68_on.
+- tse_game launch_swing (170,-835,80) 200: perches at 167 (same as head); perch camera eases back to 4.1 m, 0.6 m
+  above the hero (head's stand-in closes to 2.8 m). MSM2 point_launch 5350: 3.97 m. Sheet
+  data/scratch/abilities/cam/sheet.jpg. camera_host still skips mode 6/7 frames (world_mode).
