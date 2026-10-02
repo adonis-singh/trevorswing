@@ -277,3 +277,21 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
 - tse_game launch_swing (170,-835,80) 200: perches at 167 (same as head); perch camera eases back to 4.1 m, 0.6 m
   above the hero (head's stand-in closes to 2.8 m). MSM2 point_launch 5350: 3.97 m. Sheet
   data/scratch/abilities/cam/sheet.jpg. camera_host still skips mode 6/7 frames (world_mode).
+
+## 10-02 14:45 facing: perch leap, slingshot, perch states; slingshot lines; Peter takes
+
+- Perch leap (sbs rt140_perch 73 deg root step at 92): Peter's hero_update xform holds 120.1 to Jump enter (93), then
+  turns 3.3 deg/frame easing to 0.8 (+60 by 125): the mover facing spring 0x3511d80. Host airMotion snaps forward_.
+  lead routes the air facing through zip-port's FacingTurn spring. data/scratch/abilities/leap/yaw.txt.
+- Slingshot: HeroState_Move 0x119e880 = MoverStandard_Move 0x35145b0(disp, facing, turn = face, snap 0). The
+  processor's faceOn (+0x164) is set to 1 in OnEnter and never cleared, so MSM2 snaps to RequestFacing's facing each
+  frame as the host does; no change.
+- BeamIdle motion 0x12099b0 calls 0x119e880 with face 0 (0x1209d6d), so MSM2's perched hero turns by the spring
+  toward the beam facing; BeamMove passes the graph's turn flag (0x7a248ff0). No perch state sets the rates
+  (+0x5c8 setter 0x3514e50 has 36 call sites, none in 0x1202000-0x1211000 or PerchEnter 0x134c000-0x134f000): the
+  perch turns with the previous state's rates. HostBeam still snaps (STAND-IN); the launch-to-perch arrival in
+  tse_game turns over 4 frames before BeamIdle, so it is not visible there.
+- Slingshot web lines: Output::hands = processor +0x12c left / +0x120 right anchors while Move::Slingshot (f7f19877).
+  The line fire time (LineEvent on the sling clip) is not hosted: the lines show from the state's first frame.
+- Peter dev takes queued (msm2 waits for the test set to publish): dev/peter_slingshot, dev/peter_charge_jump (rt140
+  opening without RT onto the lower roof, then the ability). Pads/json untracked in this worktree until they pass.
