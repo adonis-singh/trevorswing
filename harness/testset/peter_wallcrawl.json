@@ -1,0 +1,14 @@
+{
+  "save": "peter_tower",
+  "pad": "harness/pads/testset/peter_wallcrawl.pad",
+  "hero": "peter",
+  "expect_states": {
+    "HeroStateWallGrasp": 1,
+    "HeroStateWallCrawlEnter": 1,
+    "HeroStateWallCrawlMove": 1,
+    "HeroStateWallCrawlIdle": 1,
+    "HeroStateWallCrawlToJump": 1
+  },
+  "covers": "Peter: off the spire, air zip, swing jump into the gray tower's facade with a second air zip (WallGrasp, WallCrawlEnter), crawl up, idle, jump off: the Peter wall crawl side-by-side.",
+  "pad_ms": [343, 1104, 184, 146, 750, 146, 500, 146, 520, 2330, 1165, 146, 2330]
+}

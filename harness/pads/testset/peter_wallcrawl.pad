@@ -1,0 +1,16 @@
+# Peter (save peter_tower): jump off the spire towards the gray tower, air zip (A) 2.5 m above the roof below, swing jump
+# into the facade with a second air zip near its apex (WallGrasp -> WallCrawlEnter), crawl up, idle, A off. No ground state before the crawl.
+# frames buttons lt rt lx ly rx ry
+20 - 0 0 0 0 0 0
+60 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+8 A 0 0 0 32767 0 0
+45 - 0 0 0 32767 0 0
+8 A 0 0 7000 32767 0 0
+30 - 0 0 7000 32767 0 0
+8 A 0 0 7000 32767 0 0
+30 - 0 0 7000 32767 0 0
+120 - 0 0 0 32767 0 0
+60 - 0 0 0 0 0 0
+8 A 0 0 0 0 0 0
+120 - 0 0 0 0 0 0
