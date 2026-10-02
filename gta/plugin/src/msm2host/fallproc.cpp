@@ -51,15 +51,13 @@ bool typeF3c920(uint32_t t) { return t >= 0x20 && t <= 0x27 && t != 0x23; }
 class HostFallProc::Env final : public st::FallProcEnv {
 public:
     Env(HostFallProc& o, st::FallProc& p, const AirFrame& f, const st::TransitionManager& tm)
-        : o_(o), p_(p), f_(f), tm_(tm) {
-        std::memcpy(&mover_, f.mover, sizeof mover_);
-    }
+        : o_(o), p_(p), f_(f), tm_(tm), mover_(*reinterpret_cast<st::FallMover*>(f.mover)) {}
 
     const Mat4& Transform() override { return f_.xf; }
     // The hero actor is unscaled.
     float TransformScale() override { return 1.0f; }
     float TransformScaleZ() override { return 1.0f; }
-    // The host's movement is not MoverStandard: the processor reads the image and its flag writes have no reader.
+    // The mover placement (HostMover) reads +0x77c bit 28, which batch A sets on a fall frame (0x12df76b).
     st::FallMover& Mover() override { return mover_; }
     float TimeInState() override { return static_cast<float>(f_.now - p_.enterTime); }
     float TimeInPhase() override { return g().LayerTime(0); }
@@ -290,7 +288,7 @@ private:
     st::FallProc& p_;
     const AirFrame& f_;
     const st::TransitionManager& tm_;
-    st::FallMover mover_;
+    st::FallMover& mover_;
     std::deque<std::pair<FallAnimInstance, uint32_t>> views_;
     const ag::Instance* cfg_ = nullptr;
     std::optional<ag::Graph::Event> cfgEvent_;

@@ -114,7 +114,7 @@ struct AirFrame {
     float stick;      // InputQueryByHash 0x144da50: left stick magnitude
     float trigger;    // RT
     bool jumpHeld;    // A
-    const uint8_t* mover;  // MoverStandard image
+    uint8_t* mover;        // MoverStandard image; the fall processor writes its flags (+0x154, +0x77c)
     float terminal;        // HeroTraversalTracker +0x154 (0xf34660)
     msm2::tracker::Tracker* tracker;          // the same tracker: JumpState 0xf2fcd0, FallMomentum 0xf2d8d0
     msm2::tracker::TrackerHost* trackerHost;
