@@ -385,7 +385,7 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     first = sbs_host.first_stick_row(rows)
     yaw_row, pitch_row = (0, 0) if cfg.get("start_perch") else (first, first - sbs_host.CAMERA_SET_ROWS)
     cam_off = sbs_host.msm2_cam_off(cfg, yaw_row)
-    cam_pitch = sbs_host.msm2_cam_pitch(cfg, pitch_row)
+    cam_pitch = sbs_host.msm2_cam(cfg, pitch_row, "pitch")
     msm2_bearing = None if launch is None else round(msm2_launch_bearing(cfg, launch), 1)
     for c in spots:
         sp, run = c["spot"], out / "run"
