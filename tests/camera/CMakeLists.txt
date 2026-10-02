@@ -25,3 +25,7 @@ add_test(NAME camera_target_oracle COMMAND camera_target_oracle)
 add_executable(camera_mode6_oracle camera_mode6_oracle.cpp)
 target_link_libraries(camera_mode6_oracle PRIVATE msm2port swingoracle)
 add_test(NAME camera_mode6_oracle COMMAND camera_mode6_oracle)
+# Camera system blend node update 0x2987f60 (port/camera/blend.cpp) against the original on random blend nodes.
+add_executable(camera_blend_oracle camera_blend_oracle.cpp)
+target_link_libraries(camera_blend_oracle PRIVATE msm2port swingoracle)
+add_test(NAME camera_blend_oracle COMMAND camera_blend_oracle)
