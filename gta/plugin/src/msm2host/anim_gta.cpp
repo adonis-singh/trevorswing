@@ -40,76 +40,50 @@ void priorityWeights(const float (&w)[3], float (&out)[3]) {
 void GtaClipSink::play(const char* dict, const char* clip, float blendIn, float blendOut, int flags) {
     TASK::TASK_PLAY_ANIM(ped, dict, clip, speed(blendIn), -speed(blendOut), -1, flags, 0.0f, false, false, false);
     startNow(ped);
-    pending_.frame = -1;
     dict_ = dict;
     clip_ = clip;
     blend_ = false;
 }
 
-// After startNow a task's blend-in shows two frames in: weight 2 dt / T on its first frame, then + dt / T per frame
-// (blendprobe-20261002-203735: 0.1 s gives 0.344, 0.506, 0.667, 0.848, 1). A new graph instance has weight 0 on its
-// request frame and dt / T on the next, so the task starts on the next frame over T + dt and reaches 1 on the
-// graph's frame; a cut starts on the next frame too.
+// After startNow a task's blend-in shows two frames in: weight 2 dt / blend on its first frame, then + dt / blend per frame
+// (blendprobe-20261002-203735: 0.1 s gives 0.344, 0.506, 0.667, 0.848, 1). The instance AnimDriver starts has had one
+// frame of its blend (weight dt / T), so T + dt ends the task's blend on the instance's last blend frame.
 void GtaClipSink::playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3], float phase,
                             float blendIn, float blendOut, int flags) {
-    pending_.frame = MISC::GET_FRAME_COUNT();
-    pending_.dict = dict;
-    for (int c = 0; c < 3; c++) {
-        pending_.clips[c] = clips[c];
-        pending_.weights[c] = weights[c];
-    }
-    pending_.phase = phase;
-    pending_.blendIn = blendIn;
-    pending_.blendOut = blendOut;
-    pending_.flags = flags;
-}
-
-bool GtaClipSink::live() {
-    if (pending_.frame < 0) return true;
-    if (MISC::GET_FRAME_COUNT() == pending_.frame) return false;
-    start();
-    return true;
-}
-
-void GtaClipSink::start() {
-    const Pending& p = pending_;
-    blendDict_ = p.dict;
-    const float blendIn = p.blendIn > 0.0f ? p.blendIn + MISC::GET_FRAME_TIME() : 0.0f;
+    const float blend = blendIn > 0.0f ? blendIn + MISC::GET_FRAME_TIME() : 0.0f;
+    blendDict_ = dict;
     float pw[3];
-    priorityWeights(p.weights, pw);
+    priorityWeights(weights, pw);
     AnimData data[3];
     for (int c = 0; c < 3; c++) {
-        blendClips_[c] = p.clips[c];
+        blendClips_[c] = clips[c];
         AnimData& d = data[c];
         d.i(0, kSingle);
         d.s(1, blendDict_.c_str());
         d.s(2, blendClips_[c].c_str());
-        d.f(3, p.phase);
+        d.f(3, phase);
         d.f(4, 0.0f);
         d.f(5, pw[c]);
-        d.f(17, blendIn);
-        d.f(18, p.blendOut);
+        d.f(17, blend);
+        d.f(18, blendOut);
         d.i(19, -1);
-        d.i(20, p.flags);
+        d.i(20, flags);
     }
     TASK::TASK_SCRIPTED_ANIMATION(ped, reinterpret_cast<int*>(data[0].slot), reinterpret_cast<int*>(data[1].slot),
-                                  reinterpret_cast<int*>(data[2].slot), blendIn, p.blendOut);
+                                  reinterpret_cast<int*>(data[2].slot), blend, blendOut);
     startNow(ped);
-    pending_.frame = -1;
     dict_ = blendDict_.c_str();
     clip_ = blendClips_[0].c_str();
     blend_ = true;
 }
 
 void GtaClipSink::setWeights(const float (&weights)[3]) {
-    if (!live()) return;
     float pw[3];
     priorityWeights(weights, pw);
     for (int c = 0; c < 3; c++) TASK::SET_ANIM_WEIGHT(ped, pw[c], c, 0, true);
 }
 
 void GtaClipSink::setTime(float phase) {
-    if (!live()) return;
     if (!blend_) {
         ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(ped, dict_, clip_, phase);
         return;
@@ -118,7 +92,6 @@ void GtaClipSink::setTime(float phase) {
 }
 
 void GtaClipSink::setRate(float rate) {
-    if (!live()) return;
     if (!blend_) {
         ENTITY::SET_ENTITY_ANIM_SPEED(ped, dict_, clip_, rate);
         return;
@@ -132,7 +105,6 @@ void GtaClipSink::stop(float blendOut) {
     else TASK::STOP_ANIM_TASK(ped, dict_, clip_, -speed(blendOut));
     dict_ = clip_ = nullptr;
     blend_ = false;
-    pending_.frame = -1;
 }
 
 bool GtaClipSink::load(const char* dict) {

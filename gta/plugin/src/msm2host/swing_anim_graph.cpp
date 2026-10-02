@@ -302,7 +302,9 @@ void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& o
 ClipPlay GraphSwingAnim::current() const {
     const std::vector<ag::Instance*>& list = graph_.Layer(0);
     if (list.empty()) throw std::runtime_error("swing anim: no graph instance on layer 0");
-    const ag::Instance& in = *list.back();
+    // A request made after this frame's advance (in the motion) has weight 0 until the next advance.
+    auto shown = std::find_if(list.rbegin(), std::prev(list.rend()), [](const ag::Instance* i) { return i->weight > 0; });
+    const ag::Instance& in = **shown;
     auto it = baked_.find(in.cls->hash());
     if (it == baked_.end()) {
         char m[80];

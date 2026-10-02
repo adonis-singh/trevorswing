@@ -67,7 +67,7 @@ public:
     msm2::animgraph::Graph& heroGraph() override { return graph_; }
 
     const msm2::animgraph::Graph& hero() const { return graph_; }
-    // The newest layer-0 instance (the current request). Throws when layer 0 is empty, on a class with no baked clip
+    // The newest layer-0 instance with weight above 0 (the oldest while none has): what the graph shows. Throws when layer 0 is empty, on a class with no baked clip
     // or on a fall mode the class's clip groups have no entry for. Read in the swing and the Jump / Fall states;
     // other states' classes (zip, wall run, ...) have no baked clips.
     ClipPlay current() const;

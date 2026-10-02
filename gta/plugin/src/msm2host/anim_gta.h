@@ -22,16 +22,6 @@ public:
     std::string status() const;
 
 private:
-    struct Pending {
-        int frame = -1;  // GET_FRAME_COUNT of the playBlend call; -1: none
-        std::string dict, clips[3];
-        float weights[3] = {}, phase = 0, blendIn = 0, blendOut = 0;
-        int flags = 0;
-    };
-    bool live();  // starts the pending blend once its frame has passed; false while it waits
-    void start();
-
-    Pending pending_;
     const char* dict_ = nullptr;
     const char* clip_ = nullptr;
     bool blend_ = false;  // a TASK_SCRIPTED_ANIMATION blend plays (secondary task, one clip per priority)
