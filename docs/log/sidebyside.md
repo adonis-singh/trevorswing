@@ -273,3 +273,13 @@
   swing_jump_chain screams on the ground over rows 0-92 (carried over from corners_turns). Sheets: Trevor animated.
 - Fault: `git stash` is shared by all worktrees; with nothing to stash, `stash pop` applied another agent's stash
   (kept, since it conflicted). Reset my worktree; never use stash in a worktree.
+
+## 2026-10-02 02:52 — Camera start from the recording (ab21b454)
+
+- swing-host 02:35: MSM2 snaps the air stick toward the axes (23.1 -> 11.5 deg), so the host steers right for its
+  camera; the gap was the camera. Peter's camera (FollowCameraMover matrix row 2) at script row 90 is 10.7 deg left
+  of his path; sbs_host had put GTA's camera 23.1 deg left (stick on the spot heading). Now `msm2_cam_off` places it
+  from the recording (_cam.csv gains a yaw column). Offsets at the first stick row: corners_turns 0.0 (stick 0),
+  high_swings 10.6 / rt140 10.7 / swing_jump_chain -10.5 (stick +-23.1), point_launch 1.2 (stick 90).
+- sbs_spot: air states need every cell within 2 m at most 1 m above the feet, tight tier nothing within 3 m above
+  them. rt140 rank 1: -135.5, -1075.5, z 41.24, heading 270 (0-420 matched, 0 misses, 138/142 tight).
