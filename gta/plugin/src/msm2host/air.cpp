@@ -550,8 +550,8 @@ public:
     bool AbilityLocked(uint32_t id) override { return msm2::abilitylock::Locked(*f_.lock, id, f_.now); }
     uint32_t DodgeCount() override { return 0; }
     void DodgeContinue() override { unhosted("air dodge"); }
-    bool ButtonPressed(uint32_t, float) override { unhosted("air dodge button"); }
-    void ButtonConsume(uint32_t) override { unhosted("air dodge button"); }
+    bool ButtonPressed(uint32_t id, float window) override { return f_.input->pressed(id, window); }
+    void ButtonConsume(uint32_t id) override { f_.input->consume(id, 0.0f, 0, false); }
     float Axis(uint32_t, float) override { unhosted("air dodge axis"); }
     msm2::Mat3 CameraBasis() override { unhosted("air dodge camera"); }
     void Dodge(const Vec3&) override { unhosted("air dodge"); }

@@ -122,7 +122,7 @@ struct AirFrame {
     uint32_t speedStacks;  // HeroWebZipManager 0x1161fd0: re-zip count
     bool tmAe0;            // HTM +0xae0 != 0 (air driver vf36 zip flag 0x8000)
     const msm2::abilitylock::Lock* lock;  // HeroAbilityLock [cache+0x60]
-    const HostTmInput* input;             // HeroButtonCache [TM+0x60] and the input clock
+    HostTmInput* input;                   // HeroButtonCache [TM+0x60] and the input clock
     World* world;                         // the landing predictor's sweeps and rays
     msm2::camera::CameraTargetBlender* blender;  // the camera actor's blender (air trick lead)
     const uint8_t* swingCfg;              // HeroSwingConfig, 0x10a0 bytes
