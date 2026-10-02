@@ -65,7 +65,7 @@ bool JumpCheckTransitions(WallRunJumpLocal& d, const WallRunProbe& W, const Wall
     const sf k = sp / sqrt_ss(l2);
     const bool tiny = l2 < sf(F(0x26901d7d));
     const sf wx = tiny ? sp : k * vx, wy = tiny ? sf(0.0f) : k * vy, wz = tiny ? sf(0.0f) : k * vz;
-    const sf it = sf(1.0f) / sf(c.TimeScale());
+    const sf it = sf(1.0f) / sf(c.FrameRate());
     px = (it * wx) + px;
     py = (it * wy) + py;
     pz = (it * wz) + pz;

@@ -13,7 +13,9 @@
 // the face: the crawl's TransitionWallRun (flags 0x200) asks for HeroStateWallCrawlToWallRun, the probe runs on
 // that state's basis, and its vf22 re-enters the wall run. A sixth run goes up the face under an upper storey that
 // stands 1.5 m out from 12 m up: the probe's jump hunt finds the storey's face and HeroStateWallRunAnimToWallRun
-// (TransitionAnimToWallRun) takes the hero out onto it, back into the wall run.
+// (TransitionAnimToWallRun) takes the hero out onto it, back into the wall run. A seventh run goes up a 70 m face
+// and presses A with the stick into it and no ledge above: the probe's fan A finds the face 20 m up and
+// HeroStateWallRunLeap (TransitionWallRunLeap) carries the hero there, back into the wall run.
 // Usage: wallrun_host <tuning .tswr5> <buttons .tbc> <box ledge .tslp> <overhang ledge .tslp> <hero graph dir>
 //        (the ledge files from tests/wallrun/gen_box_ledge.py, the graph from data/anim/graph)
 #include <stdexcept>
@@ -126,6 +128,7 @@ struct Host final : WallRunHost {
     info104 = n, info110 = v;
     if (d) info11c = *d;
   }
+  Vec3 trackerWallNormal() override { return info104; }
   float trackerEnterWallInfo(const Vec3& n, const Vec3& v) override {
     info104 = n, info110 = v;
     return 0.0f;
@@ -194,6 +197,13 @@ struct Run {
   uint32_t animToClip = 0;
   bool animToReentered = false;
   Vec3 animToExit{};
+  // HeroStateWallRunLeap: first frame, frames in it, the hero's height at its start and end and the most it went
+  // off the face, whether it re-entered the wall run, the probe's fan A point it took, its layer 0 classes in order.
+  int leapFrame = -1, leapFrames = 0;
+  float leapY0 = 0, leapY1 = 0, leapMinZ = 1e30f;
+  bool leapReentered = false;
+  Vec3 leapTarget{};
+  std::vector<uint32_t> leapClips;
   int huntOk = 0;  // frames with the probe's jump hunt ok
   float clearMax = 0;  // the probe's clearance from the wall (clearRaw), largest over the run
 };
@@ -258,7 +268,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
 
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), kCamera, &tm, &input, &ih, &lh};
     bool moving = false;
-    const bool wasJumping = wr.jumping(), wasIdle = wr.idle(), wasAnimTo = wr.animToWallRun();
+    const bool wasJumping = wr.jumping(), wasIdle = wr.idle(), wasAnimTo = wr.animToWallRun(), wasLeap = wr.leaping();
     if (!wr.active()) {
       if (r.exitFrame < 0 && wr.request(0x100, nullptr, 0, 0.0f, f, h)) {
         wr.enter(f, h);
@@ -283,6 +293,14 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     }
     if (wasAnimTo && !wr.animToWallRun()) r.animToReentered = wr.active(), r.animToExit = pos;
     r.animToFrames += wr.animToWallRun();
+    if (wr.leaping() && !wasLeap && r.leapFrame < 0)
+      r.leapFrame = i, r.leapY0 = pos.y, r.leapTarget = wr.probe().state().fanA.point;
+    if (wasLeap && !wr.leaping()) r.leapY1 = pos.y, r.leapReentered = wr.active();
+    if (wr.leaping()) {
+      r.leapFrames++, r.leapMinZ = std::fmin(r.leapMinZ, pos.z);
+      const uint32_t c = anim.heroGraph().Current(0)->cls->hash();
+      if (r.leapClips.empty() || r.leapClips.back() != c) r.leapClips.push_back(c);
+    }
     if (moving) {
       const HostWallRun::Motion m = wr.motion(f, h);
       wr.batch(f, h);
@@ -580,5 +598,28 @@ int main(int argc, char** argv) {
   k.eq_u32(n.topY > 20.0f, 1, "the resumed wall run goes up the storey", 0);
   k.eq_u32(s.falls, 0, "no fall (anim to wall run)", 0);
   k.eq_u32(s.locks, 0, "ability lock released (anim to wall run)", 0);
+
+  BoxWorld tall;
+  tall.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 70.0f, 4.0f}}, boxes.boxes[1]};
+  HostWallRun twr(argv[1], tall, ledges, anim);
+  Host t;
+  const Run p = fly(twr, anim, input, inputNow, t, {.pressA = 9}, ledges, lh);
+  std::printf("leap: started frame %d, Leap frames %d..%d to (%.2f, %.2f, %.2f), y %.2f -> %.2f, min z %.2f, classes",
+              p.startFrame, p.leapFrame, p.leapFrame + p.leapFrames - 1, p.leapTarget.x, p.leapTarget.y,
+              p.leapTarget.z, p.leapY0, p.leapY1, p.leapMinZ);
+  for (uint32_t c : p.leapClips) std::printf(" %08x", c);
+  std::printf(", back in the wall run %d, top y %.2f, exit frame %d, jumps %d, falls %d, locks %d\n",
+              int(p.leapReentered), p.topY, p.exitFrame, t.jumps, t.falls, t.locks);
+  k.eq_u32(p.leapFrame >= p.startFrame + 9 && p.leapFrame <= p.startFrame + 12, 1,
+           "A with the stick into the face and no ledge above enters HeroStateWallRunLeap", 0);
+  k.eq_u32(p.leapTarget.y > p.leapY0 + 18.0f && p.leapTarget.y < p.leapY0 + 22.0f && std::fabs(p.leapTarget.z) < 0.05f, 1,
+           "the target is fan A's point on the face 20 m up", 0);
+  const std::vector<uint32_t> leapClips = {0x370fd02e, 0x8fa5cff3, 0xe1561370, 0x6f4eda9f};
+  k.eq_u32(p.leapClips == leapClips, 1, "the Leap plays the launch, flight, flight end and landing clips", 0);
+  k.eq_u32(std::fabs(p.leapY1 - p.leapTarget.y) < 0.5f && p.leapMinZ > -2.0f, 1,
+           "the Leap lands at the target's height within 2 m of the face", 0);
+  k.eq_u32(p.leapReentered && p.topY > p.leapY1 + 3.0f, 1, "the Leap lands back in the wall run, which goes on up", 0);
+  k.eq_u32(t.falls, 0, "no fall (leap)", 0);
+  k.eq_u32(t.locks, 0, "ability lock released (leap)", 0);
   return k.report();
 }

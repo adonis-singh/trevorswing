@@ -329,6 +329,10 @@ struct World {
 
 void activate(WallContourProbe& p);           // vtable slot 0 0xf4f3f0 (after the cache link)
 void reset(WallContourProbe& p);              // 0xf535b0
+// 0xf53560 from HeroMacroState vf10 0xf1b350 when the hero macro state gains bit 2: active, and the next
+// clearance update sweeps at once when the probe was inactive (the batch enables 0x29ba9f0 1, 8, 0x20 are the
+// component's).
+void macro_enter(WallContourProbe& p);
 void issue_taps(WallContourProbe& p, World& w);    // 0xf53160 IssueProbeTapTest
 void collect_taps(WallContourProbe& p, World& w);  // 0xf55ae0
 void issue_ground(WallContourProbe& p, World& w);  // 0xf51430 IssueGroundTest
@@ -382,6 +386,9 @@ void set_wall_normal(WallContourProbe& p, const Vec3& normal, const Vec3& offset
 // walk stops above reach - 0.01. True when the wall point has flag 0x200 or a tap was taken; false when a tap
 // below the stop fails the checks.
 bool ledge_point(WallContourProbe& p, World& w, Vec3& out);
+// 0xf50c70, the wall run Leap's target: collect_all, then fan A's point, normal and entity when okA and the
+// capsule reach is not under 30 m (capHit with 30 > capDist; a NaN capDist passes).
+bool leap_target(WallContourProbe& p, World& w, Vec3& point, Vec3& normal, uint32_t& entity);
 // 0xf50bd0, read by SwingCam's wall-run aim 0xf77ad0: the start height (start.y) of the first column 2 tap that
 // missed or whose dist fell below the previous tap's by more than hero config +0xb0 + +0xc8 (the first tap compares
 // with 0); 1e30 when all 24 pass. hc: World::heroConfig.

@@ -115,7 +115,7 @@ struct WallRunJumpLocalCalls : WallRunReentryCalls {
   virtual bool WallTransform(uint32_t handle, Mat4* m, Vec3* scale) = 0;
   virtual const Mat4* ActorMatrix() = 0;  // **(this+0x10); null: the identity 0x14a019980
   virtual Vec3 MoverVelocity() = 0;  // [cache+0xf8] vf+0x80(m, &v, 0)
-  virtual float TimeScale() = 0;  // 0x2c82a80(0x14c0b28b0)
+  virtual float FrameRate() = 0;  // 0x2c82a80(0xc0b28b0): the frame rate of mode +0x2c (30 for mode 0)
   virtual bool InPhase() = 0;  // 0x3673dc0(this, 0)
   virtual bool Fall() = 0;  // [this+0x110] vf+0xb0 (TransitionFall 0x1103dc0)(tm, &zero3, 1, 0)
   // Base OnEnter 0x1414180 and input 0x1414470, as in WallRunWorld.

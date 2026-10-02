@@ -129,6 +129,8 @@ void HostWallProbe::reset() {
     wp::activate(*p_);
 }
 
+void HostWallProbe::macroEnter() { wp::macro_enter(*p_); }
+
 void HostWallProbe::frame(const wp::WallBasis& b, float dt, WallProbeWorld& w) { wp::frame(*p_, w, b, dt); }
 
 void HostWallProbe::contours(WallProbeWorld& w, wp::ContourWorld& c) { wp::issue_contours(*p_, w, c); }
@@ -140,6 +142,9 @@ void HostWallProbe::setWall(const Vec3& normal, const Vec3& offset, bool timed) 
 void HostWallProbe::collect(WallProbeWorld& w) { wp::collect_all(*p_, w); }
 
 bool HostWallProbe::ledgePoint(WallProbeWorld& w, Vec3* out) { return wp::ledge_point(*p_, w, *out); }
+bool HostWallProbe::leapTarget(WallProbeWorld& w, Vec3* point, Vec3* normal, uint32_t* entity) {
+    return wp::leap_target(*p_, w, *point, *normal, *entity);
+}
 
 HostWallHunter::HostWallHunter() : h_(std::make_unique<wp::WallHunter>()) { reset(); }
 

@@ -1605,6 +1605,11 @@ private:
             std::memcpy(trk() + 0x110, &velDir, 12);
             if (dir) std::memcpy(trk() + 0x11c, dir, 12);
         }
+        Vec3 trackerWallNormal() override {
+            Vec3 n;
+            std::memcpy(&n, trk() + 0x104, 12);
+            return n;
+        }
         float trackerEnterWallInfo(const Vec3& normal, const Vec3& velDir) override {
             std::memcpy(trk() + 0x104, &normal, 12);
             std::memcpy(trk() + 0x110, &velDir, 12);

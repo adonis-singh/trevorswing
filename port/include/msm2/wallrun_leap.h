@@ -168,7 +168,7 @@ struct WallRunLeapCalls {
   virtual bool IkAcquire(uint32_t* id, uint32_t hand) = 0;  // 0xaac7a0(ik, id, 3, hand, 0, 0, 0)
   virtual void IkTarget(uint32_t id, uint32_t entity, const Vec3& p) = 0;  // 0xab5290(ik, id, entity, &p, 0)
   virtual void IkRelease(uint32_t* id) = 0;  // 0xab25e0(ik, id, 0, 0)
-  virtual float FrameRate() = 0;  // 0x2c82a80(0xc0b28b0)
+  virtual float FrameRate() = 0;  // 0x2c82a80(0xc0b28b0): the frame rate of mode +0x2c (30 for mode 0)
 };
 
 // The engine side of the driver.
@@ -178,8 +178,9 @@ struct WallRunLeapLocalCalls {
   virtual void WallInfo(const Vec3& normal, const Vec3& vel_dir) = 0;  // 0xf331d0(actor, &normal, &vel_dir, null)
 };
 
-// TransitionWallRunLeap 0x1128640: on the leap button with the stick away from the wall (-(normal . stick) >= 0.5)
-// or idle (magnitude at most 0.02), toward the probe's target unless its contact is active and not done.
+// TransitionWallRunLeap 0x1128640: on the leap button with the stick into the wall (-(normal . stick) >= 0.5, the
+// tracker normal pointing out of the wall) or idle (magnitude at most 0.02), toward the probe's target unless its
+// contact is active and not done.
 bool TransitionWallRunLeap(const WallRunLeapTm& tm, uint32_t type_id, WallRunLeapTransitionCalls& c);
 // The ctor 0x1344650: type, size 0x58, both normals (0, 0, 1), the rest zero.
 WallRunLeapRequest NewLeapRequest(uint32_t type_id);

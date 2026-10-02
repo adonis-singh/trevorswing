@@ -88,6 +88,8 @@ public:
     HostWallProbe();
     // vf0 0xf4f3f0: call when the hero enters the host.
     void reset();
+    // 0xf53560 on the hero's entry into a wall state from outside them (HeroMacroState bit 2).
+    void macroEnter();
     // One MSM2 frame: clearance + collect while active, then the wall state and the issue.
     void frame(const msm2::wallprobe::WallBasis& b, float dt, WallProbeWorld& w);
     // Phase 5 0xf4f4f0 after frame(): the three ledge contour searches (0xf55ff0) while active.
@@ -98,6 +100,8 @@ public:
     void collect(WallProbeWorld& w);
     // TryWallCrawlTransition 0xf509c0.
     bool ledgePoint(WallProbeWorld& w, Vec3* out);
+    // TransitionWallRunLeap's target 0xf50c70.
+    bool leapTarget(WallProbeWorld& w, Vec3* point, Vec3* normal, uint32_t* entity);
     const msm2::wallprobe::WallContourProbe& state() const { return *p_; }
 
 private:

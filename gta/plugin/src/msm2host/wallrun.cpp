@@ -12,6 +12,7 @@
 #include "msm2/wallrun_idle.h"
 #include "ported.h"
 #include "wallrun_animto.h"
+#include "wallrun_leap.h"
 
 namespace msm2host {
 
@@ -119,7 +120,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
                                  wr::WallRunJumpCalls,
                                  wr::WallRunJumpLocalCalls,
                                  wr::WallRunJumpRemoteCalls,
-                                 WallRunAnimToHost {
+                                 WallRunAnimToHost,
+                                 WallRunLeapHost {
     std::unique_ptr<WallRunTuning> t;
     SwingAnim& anim;
     ag::Graph& graph;
@@ -156,9 +158,10 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     bool otherBasis = false;
     msm2::wallprobe::WallBasis basis{};
     HostWallRunAnimTo animTo;
+    HostWallRunLeap leap;
 
     Impl(const std::string& path, World& world, tslp::LedgeWorld& ledges, SwingAnim& a)
-        : t(loadWallRunTuning(path)), anim(a), graph(a.heroGraph()), contour(ledges, t->mover.f70), animTo(a, *t) {
+        : t(loadWallRunTuning(path)), anim(a), graph(a.heroGraph()), contour(ledges, t->mover.f70), animTo(a, *t), leap(a, *t) {
         pw.world = &world;
         pw.laneDir = [this](const Vec3& n, float a) { return wr::Lane(n, a, 0, *this); };
     }
@@ -292,7 +295,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
                                   tmGet<uint8_t>(m, 0xb1e)};
         return wr::TransitionWallRunJump(j, normal, velDir, speed, *this);
     }
-    bool TryWallRunLeap() override { return false; }
+    bool TryWallRunLeap() override { return leap.request(*this); }
     bool TryPointLaunch() override { return false; }
     bool TryVent(const Vec3&) override { return false; }
     bool TryJump(const Vec3& velDir, const Vec3& normal, bool a, bool b) override {
@@ -416,6 +419,19 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
             mover.flags154 &= ~1u;
     }
 
+    // WallRunLeapHost (Frame, Host, LedgeContour and MoverMove are the AnimToWallRun host's and the jump's)
+    wr::WallRunLeapTm LeapTm() override {
+        return {static_cast<uint32_t>(tm().f7c0), tmGet<Vec3>(tm(), 0x760), tm().f7d4};
+    }
+    bool LeapPressed() override { return f->input->pressed(kJump, 0.2f); }
+    void LeapConsume() override { f->input->consume(kJump, 0.0f, 0, false); }
+    bool LeapTarget(Vec3* point, Vec3* normal, uint32_t* handle) override {
+        const bool ok = probe.leapTarget(pw, point, normal, handle);
+        syncProbe();
+        return ok;
+    }
+    bool LeapWallRun() override;
+
     // WallRunEntryCalls
     const wr::WallRunEngageConfig& Config(int which) override {
         auto it = t->engage.find(which);
@@ -516,7 +532,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     // WallRunJumpLocalCalls
     const wr::WallRunJumpRemote& Remote() override { return jp; }
     const wr::WallRunJumpRemote& RemoteComponent() override { return jp; }
-    float TimeScale() override { return 1.0f; }
+    float FrameRate() override { return kMsm2FrameRate; }
     bool InPhase() override { return false; }  // STAND-IN: 0x3673dc0(this, 0), false on every recorded call
     bool Fall() override { return h->fall({0.0f, 0.0f, 0.0f}); }
     void CameraJumpEnter() override {}
@@ -899,6 +915,7 @@ void HostWallRun::reset() {
     std::memcpy(&m.idl.p, &m.t->jumpProc, offsetof(wr::WallRunIdleRemote, to_local) + sizeof(Mat4));
     m.idle = false;
     m.animTo.reset();
+    m.leap.reset();
     m.hunter.reset();
     m.probe.reset();
 }
@@ -934,6 +951,11 @@ bool transitionWallRun(uint32_t flags, const Vec3* dir, uint32_t anim, float min
 }
 
 }  // namespace
+
+bool HostWallRun::Impl::LeapWallRun() {
+    requested = false;
+    return transitionWallRun(0x4043, nullptr, 0xf0be60c6, 0.0f, *f, *this) && requested;
+}
 
 bool HostWallRun::request(uint32_t flags, const Vec3* dir, uint32_t anim, float minSpeed, const WallRunFrame& f,
                           WallRunHost& h) {
@@ -1027,6 +1049,18 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         wr::OnEnter(m.d, m.req, m);
         return false;
     }
+    if (m.leap.active()) {
+        m.requested = false;
+        if (!m.leap.check(m)) return false;
+        if (!m.requested) {
+            m.on = false;
+            return true;
+        }
+        m.enterTime = f.now;
+        m.syncProbe();
+        wr::OnEnter(m.d, m.req, m);
+        return false;
+    }
     m.jumpRequested = false;
     m.tl.requested = false;
     m.idl.requested = false;
@@ -1048,6 +1082,10 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         m.enterTime = f.now;
         m.syncProbe();
         m.animTo.enter(m);
+        return false;
+    }
+    if (m.leap.requested()) {
+        m.leap.enter(m);
         return false;
     }
     m.on = false;
@@ -1072,6 +1110,8 @@ HostWallRun::Motion HostWallRun::motion(const WallRunFrame& f, WallRunHost& h) {
     }
     if (m.animTo.active())
         m.animTo.motion(m);
+    else if (m.leap.active())
+        m.leap.motion(m);
     else if (m.idle)
         wr::IdleUpdate(m.idl.d, f.dt, m.idl);
     else if (m.jumping)
@@ -1095,6 +1135,10 @@ void HostWallRun::batch(const WallRunFrame& f, WallRunHost& h) {
     }
     if (m.animTo.active()) {
         m.animTo.batch(m);
+        return;
+    }
+    if (m.leap.active()) {
+        m.leap.batch(m);
         return;
     }
     if (m.idle) {
@@ -1130,6 +1174,11 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
         // Not among 0xf56fe0's basis components: up (0, 1, 0), no offset, the normal kept.
         b.up = {0.0f, 1.0f, 0.0f};
         b.rawNormal = m.probe.state().rawNormal;
+    } else if (m.leap.active()) {
+        // 0xf56fe0's WallRunLeap component: up (0, 1, 0), no offset, the target wall normal.
+        m.f = &f;
+        b.up = {0.0f, 1.0f, 0.0f};
+        b.rawNormal = m.leap.probeNormal(m);
     } else {
         b.up = m.on ? m.d.vel_dir : Vec3{0.0f, 1.0f, 0.0f};
         b.rawNormal = m.d.normal;
@@ -1159,6 +1208,7 @@ bool HostWallRun::jumping() const { return m_->jumping; }
 bool HostWallRun::toLedge() const { return m_->toLedge; }
 bool HostWallRun::idle() const { return m_->idle; }
 bool HostWallRun::animToWallRun() const { return m_->animTo.active(); }
+bool HostWallRun::leaping() const { return m_->leap.active(); }
 const WallRunMove& HostWallRun::driver() const { return m_->d; }
 const wr::WallRunJumpLocal& HostWallRun::jumpDriver() const { return m_->jd; }
 const HostWallHunter& HostWallRun::hunter() const { return m_->hunter; }

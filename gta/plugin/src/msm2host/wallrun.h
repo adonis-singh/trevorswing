@@ -28,7 +28,9 @@
 //                  run as the landing does] -> motion() [batch 0x1418790: motion 0x1419350, receiver 0x1417be0] ->
 //                  batch() [driver 0x1418800, processor 0x1417c30 (anims on the hero graph), 0x1417d00]
 // The jump up onto the wall the probe's jump hunt found (TransitionAnimToWallRun 0x112b2b0 from the wall run's
-// CheckTransitions) runs HeroStateWallRunAnimToWallRun (HostWallRunAnimTo, wallrun_animto.h) in Idle's order.
+// CheckTransitions) runs HeroStateWallRunAnimToWallRun (HostWallRunAnimTo, wallrun_animto.h) in Idle's order, and
+// the jump across to the wall the probe's fan A found (TransitionWallRunLeap 0x1128640) runs HeroStateWallRunLeap
+// (HostWallRunLeap, wallrun_leap.h) in the same order.
 // From a wall crawl (HostWallCrawl runs HeroStateWallCrawlToWallRun): requestFromCrawl() is the crawl's
 // TransitionWallRun, probeBasis() / probeWall() are that state's probe calls, reenter() is its vf22.
 // The hunter and the probe run every frame (hunterFrame() before the states, probeFrame() after them); their
@@ -46,7 +48,7 @@
 // the camera, sounds and the ability lock bookkeeping beyond WallRunHost::lock; in the jump the MSM2 mover attach
 // and flags, the anim events and landing effects (none fire); in ToLedge the mover attach and flags, the
 // HeroMoverManager feet, the camera hint and the probe's basis (inactive); in Idle the same, the mover's ground flag
-// (off) and its first bytes (the jump's base, zeros). The exits to states the host does not run (leap, top mount,
+// (off) and its first bytes (the jump's base, zeros). The exits to states the host does not run (top mount,
 // ledge, vault, anim to vaultable, wall run anim entry, corner sling and hook, lane jumps, launch, vent, tunnel,
 // swim, run, fall react, yank) decline.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
@@ -80,6 +82,9 @@ class LedgeWorld;
 namespace msm2host {
 
 class SwingAnim;
+
+// 0x2c82a80(0xc0b28b0): MSM2's frame rate for its mode +0x2c, which is 0 (30 fps) in every recording.
+constexpr float kMsm2FrameRate = 30.0f;
 
 // tools/wallrun_tuning.py snapshot.
 struct WallRunTuning {
@@ -133,6 +138,7 @@ public:
     virtual bool trackerF3e4() = 0;  // 0xf31010: HeroTraversalTracker +0x3e4 > 0
     // 0xf331d0: tracker +0x104 = normal, +0x110 = velDir, +0x11c = *dir (unchanged when dir is null).
     virtual void trackerWallInfo(const Vec3& normal, const Vec3& velDir, const Vec3* dir) = 0;
+    virtual Vec3 trackerWallNormal() = 0;  // 0xf30780: tracker +0x104
     // OnEnter: tracker +0x104 = normal, +0x110 = velDir; returns tracker +0x3bc.
     virtual float trackerEnterWallInfo(const Vec3& normal, const Vec3& velDir) = 0;
     virtual float trackerF128() = 0;              // tracker +0x128
@@ -213,11 +219,12 @@ public:
     // The probe as the wall states read it (WallRunProbe), current with the probe.
     const msm2::WallRunProbe& wallRunProbe();
 
-    bool active() const;   // in the wall run, its jump, ToLedge, Idle or AnimToWallRun
+    bool active() const;   // in the wall run, its jump, ToLedge, Idle, AnimToWallRun or Leap
     bool jumping() const;  // in HeroStateWallRunJump
     bool toLedge() const;  // in HeroStateWallRunToLedge
     bool idle() const;     // in HeroStateWallRunIdle
     bool animToWallRun() const;  // in HeroStateWallRunAnimToWallRun
+    bool leaping() const;        // in HeroStateWallRunLeap
     const msm2::WallRunMove& driver() const;
     const msm2::wallrun::WallRunJumpLocal& jumpDriver() const;
     const HostWallHunter& hunter() const;

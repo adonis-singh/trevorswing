@@ -165,7 +165,7 @@ add_library(tse_traversal STATIC src/traversal/engine_world.cpp ${TSE_MSM2HOST}/
                                  ${TSE_MSM2HOST}/zip.cpp ${TSE_MSM2HOST}/wings.cpp ${TSE_MSM2HOST}/perks.cpp
                                  ${TSE_MSM2HOST}/camera.cpp ${TSE_MSM2HOST}/camera_shake.cpp ${TSE_MSM2HOST}/camera_world.cpp ${TSE_MSM2HOST}/tminput.cpp
                                  ${TSE_MSM2HOST}/launch.cpp ${TSE_MSM2HOST}/perch.cpp ${TSE_MSM2HOST}/swing_anim_graph.cpp
-                                 ${TSE_MSM2HOST}/wallrun.cpp ${TSE_MSM2HOST}/wallrun_animto.cpp
+                                 ${TSE_MSM2HOST}/wallrun.cpp ${TSE_MSM2HOST}/wallrun_animto.cpp ${TSE_MSM2HOST}/wallrun_leap.cpp
                                  ${TSE_MSM2HOST}/wallprobe.cpp ${TSE_MSM2HOST}/contour.cpp
                                  ${TSE_MSM2HOST}/wallcrawl.cpp ${TSE_MSM2HOST}/wallcorner.cpp ${TSE_MSM2HOST}/overledge.cpp
                                  ${TSE_MSM2HOST}/swingkick.cpp ${TSE_MSM2HOST}/anim.cpp ${TSE_MSM2HOST}/mover.cpp

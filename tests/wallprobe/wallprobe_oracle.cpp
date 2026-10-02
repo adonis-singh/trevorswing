@@ -822,7 +822,7 @@ void compare_ops(ts::Checker& k, const std::vector<Op>& a, const std::vector<Op>
 
 struct Stats {
   uint64_t cases = 0, rays = 0, sweeps = 0, hits = 0, multi = 0, ledgeTrue = 0, ledgeMoved = 0, contourOk = 0,
-           contourOk2 = 0;
+           contourOk2 = 0, leapTrue = 0;
 };
 
 using Fn = MSABI void (*)(void*);
@@ -1134,6 +1134,23 @@ int test_random(Runner& run) {
       k.eq_bytes(span_of(&lb, sizeof lb), span_of(&la, sizeof la), "ledge point outputs", i);
       run.st.ledgeTrue += la.ok;
       run.st.ledgeMoved += std::memcmp(&la.out, &run.a->point, 12) != 0;
+      // The 30 m reach limit on both sides, NaN, and fan A's ok flag.
+      p->capHit = uint8_t(r.chance(50));
+      const int pick = int(r.next() % 4);
+      p->capDist = pick == 0 ? 30.0f : pick == 1 ? std::nextafter(30.0f, 0.0f) : pick == 2 ? NAN : r.uni(0.0f, 60.0f);
+      p->fanA.okA = uint8_t(r.chance(60));
+      struct Leap {
+        Vec3 point, normal;
+        uint32_t entity, ok;
+      } ta, tb;
+      for (Leap* l : {&ta, &tb}) std::memset(l, 0xcd, sizeof *l);
+      run.run_with(k, *p, wc, seed, [&](WallContourProbe* q) {
+        ta.ok = ((MSABI uint8_t (*)(void*, Vec3*, Vec3*, uint32_t*))RVA(0xf50c70))(q, &ta.point, &ta.normal,
+                                                                                  &ta.entity);
+      }, [&](WallContourProbe& q, World& x) { tb.ok = leap_target(q, x, tb.point, tb.normal, tb.entity); },
+          "leap target 0xf50c70", i);
+      k.eq_bytes(span_of(&tb, sizeof tb), span_of(&ta, sizeof ta), "leap target outputs", i);
+      run.st.leapTrue += ta.ok;
     }
     {
       Vec3 n = r.chance(70) ? rdir(r) : r.chance(30) ? Vec3{} : r.chance(50) ? Vec3{-0.0f, 1.0f, 0.0f} : rdir(r);
@@ -1176,11 +1193,11 @@ int test_random(Runner& run) {
             "reset 0xf535b0", i);
   }
   std::printf("random: %llu cases, %llu rays, %llu sweeps, %llu results with hits (%llu with several); ledge point "
-              "%llu true, %llu moved up the taps; contour collect ok %llu, ok2 %llu\n",
+              "%llu true, %llu moved up the taps; contour collect ok %llu, ok2 %llu; leap target %llu true\n",
               (unsigned long long)run.st.cases, (unsigned long long)run.st.rays, (unsigned long long)run.st.sweeps,
               (unsigned long long)run.st.hits, (unsigned long long)run.st.multi, (unsigned long long)run.st.ledgeTrue,
               (unsigned long long)run.st.ledgeMoved, (unsigned long long)run.st.contourOk,
-              (unsigned long long)run.st.contourOk2);
+              (unsigned long long)run.st.contourOk2, (unsigned long long)run.st.leapTrue);
   return k.report();
 }
 

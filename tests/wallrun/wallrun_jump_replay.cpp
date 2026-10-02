@@ -117,7 +117,7 @@ struct Replay final : WallRunJumpLocalCalls, WallRunJumpCalls, WallRunJumpRemote
   bool WallTransform(uint32_t, Mat4*, Vec3*) override { return false; }
   const Mat4* ActorMatrix() override { return has_xform ? &xform : nullptr; }
   Vec3 MoverVelocity() override { return post_at<Vec3>(take("wrx_movervel"), "v"); }
-  float TimeScale() override { return take("wrjx_ct_scale").post_regs().xmm_f(0); }
+  float FrameRate() override { return take("wrjx_ct_scale").post_regs().xmm_f(0); }
   bool InPhase() override { return uint8_t(take("wrjx_ct_phase").post_regs().rax); }
   bool Fall() override { return uint8_t(take("wrjx_ct_fall").post_regs().rax); }
   bool RequestWallRun(const WallRunReentry& r) override {

@@ -109,7 +109,7 @@ Boundary find_boundary() {
 }
 
 enum Call : uint32_t {
-  kRemote, kConfig, kPosition, kEntity, kRemoteComp, kPhase, kFall, kMoverVel, kTimeScale, kRequest,
+  kRemote, kConfig, kPosition, kEntity, kRemoteComp, kPhase, kFall, kMoverVel, kFrameRate, kRequest,
   kTis, kStick, kLock, kUnlock, kResolve, kProbeSet, kC2d8Enter, kC2d8Exit, kCamF74, kCam105, kDesc, kBaseExit,
   kParam, kSend, kAttach, kFlagsSet, kFlagsClear, kDetach, kA8, kWallInfo, kClip, kRange, kAnimReq, kEvents, kMove,
   kDt, kPredict, kAnimTime, kAnimRate, kAnimLen, kSetRate, kFxStop, kFxStart, kFxPlace
@@ -299,8 +299,8 @@ struct Port final : WallRunJumpLocalCalls {
     call(0, kMoverVel), val(0, 0u);
     return c.mvel;
   }
-  float TimeScale() override {
-    call(0, kTimeScale);
+  float FrameRate() override {
+    call(0, kFrameRate);
     return c.ts;
   }
   bool InPhase() override {
@@ -422,7 +422,7 @@ MSABI Vec3* s_mvel(const void* m, Vec3* out, uint32_t flag) {
 }
 MSABI float s_ts(const uint8_t* p) {
   need(p == c.base + 0xc0b28b0);
-  call(1, kTimeScale);
+  call(1, kFrameRate);
   return c.ts;
 }
 MSABI void* s_setpn(void* q, const Vec3* p, const Vec3* n, uint32_t h) {

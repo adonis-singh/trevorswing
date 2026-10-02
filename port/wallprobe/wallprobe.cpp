@@ -84,6 +84,11 @@ void activate(WallContourProbe& p) {
   reset(p);
 }
 
+void macro_enter(WallContourProbe& p) {
+  p.clearFirst = !p.active;
+  p.active = 1;
+}
+
 void reset(WallContourProbe& p) {
   p.fanAPending = 0;
   p.fanBPending = 0;
@@ -1092,6 +1097,16 @@ bool ledge_point(WallContourProbe& p, World& w, Vec3& out) {
     }
   }
   return ok;
+}
+
+bool leap_target(WallContourProbe& p, World& w, Vec3& point, Vec3& normal, uint32_t& entity) {
+  collect_all(p, w);
+  if (p.capHit && sf(30.0f) > sf(p.capDist)) return false;
+  if (!p.fanA.okA) return false;
+  point = p.fanA.point;
+  normal = p.fanA.normal;
+  entity = p.fanA.entity;
+  return true;
 }
 
 void set_wall(WallContourProbe& p, const WallBasis& b, float dt) {
