@@ -1,0 +1,23 @@
+{
+ "msm2": "data/recordings/dev/peter_slingshot",
+ "pad": "harness/pads/testset/peter_slingshot.pad",
+ "hero": "peter",
+ "spot": {
+  "x": 39.65,
+  "y": -907.5,
+  "z": 123.08,
+  "heading": 342.9
+ },
+ "spot_source": "sbs_spot.py (game-time pad rows, msm2_pad_rows) on LS point perches at tangent + perch_takeoff_deg 72.9: tse_game path 5.03 m mean / 29.8 max from Peter over 0-420, height 1.5; the best-height spot (7.82,-939.58) hits a wall 16 m into the launch",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  284,
+  400
+ ],
+ "start_perch": true,
+ "perch_takeoff_deg": 72.9
+}

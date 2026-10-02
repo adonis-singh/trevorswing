@@ -1,0 +1,23 @@
+{
+ "msm2": "data/recordings/dev/peter_charge_jump",
+ "pad": "harness/pads/testset/peter_charge_jump.pad",
+ "hero": "peter",
+ "spot": {
+  "x": 7.82,
+  "y": -939.58,
+  "z": 120.61,
+  "heading": 162.9
+ },
+ "spot_source": "sbs_spot.py (game-time pad rows) on LS point perches at tangent + perch_takeoff_deg 72.9: tse_game matched to frame 360, path 2.97 m mean / 9.64 max from Peter over 0-360, height 1.94",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  170,
+  360
+ ],
+ "start_perch": true,
+ "perch_takeoff_deg": 72.9
+}
