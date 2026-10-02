@@ -1,0 +1,68 @@
+// The hero's web lines: MSM2's Hero::HeroRopeManager ([cache+0x2e8], port/webline, msm2/webline.h) with its 16
+// ropes and hero records, on the host. The traversal states make MSM2's calls on it (acquire, far end, slot,
+// release); once per frame the host gives it the hands' locator points and runs the manager update, then draws each
+// live rope's polyline. The rope configs are HeroSwingConfig's (the .tst), their sway blocks come from
+// data/gta/tuning/webline.tswl (gta/plugin/tools/webline_tuning.py). Up is MSM2's fixed (0, 1, 0) (dev/webline-3:
+// 469 frames), no suit flag and no forced strands (no strands in any recorded rope). Render and sound are not hosted:
+// no instances, no splat model, so the splat state machine 0xab39a0 returns at once (MSM2 runs it from state 2 and
+// freezes the far end at its impact point from state 3), no effects, no sounds.
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include "msm2/webline.h"
+#include "traversal.h"
+
+namespace msm2host {
+
+class WebRopes {
+public:
+    // swingConfig: HeroSwingConfig, 0x10a0 bytes, outliving this.
+    WebRopes(const uint8_t* swingConfig, const std::string& tuningPath);
+    ~WebRopes();
+
+    // A RopeConfig inside HeroSwingConfig, for acquire's config (e.g. +0x7d8 WallRunCornerRopeConfig).
+    uint64_t config(uint32_t offset) const;
+    // MSM2's calls (msm2/webline.h). config 0: the kind's (Hero vf+0x80 0x10e99f0).
+    bool acquire(uint32_t* handle, int32_t kind, int32_t slot, uint64_t config, uint32_t user, uint32_t f984);
+    void farEntity(uint32_t handle, uint32_t entity, const Vec3& p, bool local);
+    void farPoint(uint32_t handle, const Vec3& p);
+    void farJoint(uint32_t handle, uint32_t entity, uint32_t joint);
+    void slot(uint32_t handle, int32_t slot);
+    void release(uint32_t* handle, bool now, bool keep);
+
+    // STAND-IN until the states make the calls above: one line per hand from Output::hands, kind 2 on the swing
+    // and 3 otherwise; a hand's line is shot again when its kind changes or its anchor moves more than 1 m.
+    void lines(const WebLine (&hands)[2], bool swing);
+
+    // The hero this frame (MSM2 world): the actor position and the frame's displacement (the sway's vel_source,
+    // 0x3534250: the component's +0x48 + +0x64).
+    void hero(const Vec3& actor, const Vec3& move);
+    // The hand slots' locators (MSM2 world), [0] left, [1] right: webStart (the near end), gunAttach (the aim and
+    // the hand curve's end), webAttach (the hand curve's start).
+    struct Hand {
+        Vec3 webStart, gunAttach, webAttach;
+    };
+    // Hero vf10 0x10e9550: the manager update, after the frame's calls.
+    void update(const Hand (&hands)[2], float dt);
+    // f(points, count) for each live rope's polyline (MSM2 world).
+    template <class F>
+    void forEach(F&& f) const {
+        for (const msm2::webline::Rope& r : ropes())
+            if ((r.flags & 1) && r.kind != 0 && r.count >= 2) f(r.pts, uint32_t(r.count));
+    }
+
+private:
+    struct Impl;
+    struct Span {
+        const msm2::webline::Rope* b;
+        const msm2::webline::Rope* e;
+        const msm2::webline::Rope* begin() const { return b; }
+        const msm2::webline::Rope* end() const { return e; }
+    };
+    Span ropes() const;
+    std::unique_ptr<Impl> m_;
+};
+
+}  // namespace msm2host

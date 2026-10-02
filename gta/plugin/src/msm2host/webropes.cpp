@@ -1,0 +1,221 @@
+#include "webropes.h"
+
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+#include <vector>
+
+#include "coords.h"
+
+namespace msm2host {
+
+namespace wl = msm2::webline;
+
+namespace {
+
+constexpr uint32_t kRopes = 16;
+constexpr uint32_t kSwingConfig = 0x10a0;
+
+[[noreturn]] void unreachable(const char* what) {
+    throw std::logic_error(std::string("web ropes: ") + what + " is not reached on the host");
+}
+
+std::vector<uint8_t> readFile(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) throw std::runtime_error("cannot open " + path);
+    std::vector<uint8_t> b;
+    uint8_t chunk[4096];
+    for (size_t n; (n = fread(chunk, 1, sizeof chunk, f)) > 0;) b.insert(b.end(), chunk, chunk + n);
+    fclose(f);
+    return b;
+}
+
+}  // namespace
+
+struct WebRopes::Impl final : wl::RopeCalls {
+    struct Sway {
+        uint32_t offset, type;
+        wl::SwayBlock block;
+    };
+
+    const uint8_t* swing;
+    bool swayOn = false;
+    wl::SwayBlock swayDefault{};
+    std::vector<Sway> sways;
+    wl::RopeManager m{};
+    wl::Rope ropes[kRopes]{};
+    wl::HeroRope records[kRopes]{};
+    uint32_t frame = 0;
+    Hand hands[2]{};
+    Vec3 actor{}, move{};
+    uint32_t bridge[2]{};
+    int32_t bridgeKind[2]{};
+    Vec3 bridgeAnchor[2]{};
+
+    Impl(const uint8_t* swingConfig, const std::string& path) : swing(swingConfig) {
+        const std::vector<uint8_t> b = readFile(path);
+        size_t o = 0;
+        auto take = [&](void* dst, size_t n) {
+            if (o + n > b.size()) throw std::runtime_error("short web rope tuning " + path);
+            std::memcpy(dst, b.data() + o, n);
+            o += n;
+        };
+        char magic[8];
+        take(magic, 8);
+        if (std::memcmp(magic, "TSWL0001", 8) != 0) throw std::runtime_error("bad web rope tuning magic " + path);
+        uint8_t head[4];
+        take(head, 4);
+        swayOn = head[0] != 0;
+        take(&swayDefault, sizeof swayDefault);
+        uint32_t n;
+        take(&n, 4);
+        sways.resize(n);
+        for (Sway& s : sways) {
+            take(&s.offset, 4);
+            take(&s.type, 4);
+            take(&s.block, sizeof s.block);
+        }
+        if (o != b.size()) throw std::runtime_error("trailing bytes in web rope tuning " + path);
+
+        m.ropes = reinterpret_cast<uint64_t>(ropes);
+        m.rope_count = kRopes;
+        m.records = reinterpret_cast<uint64_t>(records);
+        m.flags = 0xfe;  // dev/webline-3: bit 1 refreshes the slots every frame, bit 0 (the suit flag) clear
+        m.up = {0, 1, 0};
+        m.up_turn = {0, 0, 0, 1};
+        m.delay_timer = -1;
+    }
+
+    uint32_t offsetOf(const wl::RopeConfig& c) const {
+        const auto* p = reinterpret_cast<const uint8_t*>(&c);
+        if (p < swing || p + sizeof(wl::RopeConfig) > swing + kSwingConfig) unreachable("a rope config outside HeroSwingConfig");
+        return uint32_t(p - swing);
+    }
+    const Sway& sway(const wl::RopeConfig& c) const {
+        const uint32_t off = offsetOf(c);
+        for (const Sway& s : sways)
+            if (s.offset == off) return s;
+        char buf[96];
+        snprintf(buf, sizeof buf, "webline.tswl has no sway for HeroSwingConfig +0x%x (record it)", off);
+        throw std::runtime_error(buf);
+    }
+
+    const wl::RopeConfig& Config(uint64_t cfg) override { return *reinterpret_cast<const wl::RopeConfig*>(cfg); }
+    wl::HeroRope& Record(const wl::RopeManager&, uint16_t index) override {
+        if (index >= kRopes) unreachable("a rope index past the pool");
+        return records[index];
+    }
+    uint32_t FrameClock() override { return frame; }
+    void RefreshSlots(wl::RopeManager& mgr) override {
+        mgr.stamp = frame;
+        for (int i = 0; i < 2; i++) {
+            mgr.web_start[i] = hands[i].webStart;
+            mgr.gun_attach[i] = hands[i].gunAttach;
+            mgr.web_attach[i] = hands[i].webAttach;
+        }
+    }
+    uint8_t OwnerKind() override { return 0; }  // dev/webline-3: [[mgr+0x10]]+0x5f is 0 on every rope update
+    bool Entity(uint32_t handle, wl::EntityRef*) override {
+        if (handle != 0) unreachable("a far end on an entity");
+        return false;
+    }
+    void Splat(wl::RopeManager&, wl::Rope&, float) override {}
+    bool Instance(uint32_t) override { return false; }
+    void PlaceEffect(wl::Rope&) override { unreachable("the +0x10 effect"); }
+    bool Velocity(Vec3* v) override {
+        *v = move;
+        return true;
+    }
+    Vec3 ActorPosition() override { return actor; }
+    bool SwayOn() override { return swayOn; }
+    const wl::SwayBlock* SwayGlobal() override { return nullptr; }
+    const wl::SwayBlock& SwayDefault() override { return swayDefault; }
+    bool SwayAssetType(const wl::RopeConfig& c, uint32_t* type) override {
+        *type = sway(c).type;
+        return true;
+    }
+    const wl::SwayBlock& SwayAsset(const wl::RopeConfig& c) override { return sway(c).block; }
+    bool SuitFlag() override { return false; }
+    bool ForceStrands() override { return false; }
+    uint64_t KindConfig(int32_t kind) override {
+        switch (kind) {
+            case 2: return reinterpret_cast<uint64_t>(swing + 0x280);
+            case 3:
+            case 4: return reinterpret_cast<uint64_t>(swing + 0x448);
+            case 5: return reinterpret_cast<uint64_t>(swing + 0x610);
+            case 6: return reinterpret_cast<uint64_t>(swing + 0x9a0);
+            default: unreachable("a rope kind picked by the hero state flags 0x200 / 0x400");
+        }
+    }
+    uint32_t TubeInstance(const wl::RopeManager&) override { return 0; }
+    uint32_t CapInstance(const wl::RopeManager&) override { unreachable("the cap asset"); }
+    uint32_t SplatInstance(const wl::RopeManager&, int64_t) override { unreachable("the splat asset"); }
+    uint32_t SoundEntity(const wl::RopeManager&) override { return 0; }
+    uint32_t StrandInstance(const wl::RopeManager&) override { unreachable("the strands"); }
+    bool SplatJoint(uint32_t, Vec3*) override { unreachable("the splat model"); }
+    void Fade(uint32_t, float) override { unreachable("an effect instance"); }
+    uint64_t DissolveSound(const wl::RopeConfig&) override { return 0; }
+    bool UpSource(Vec3* up) override {
+        *up = {0, 1, 0};
+        return true;
+    }
+    void Callback(wl::RopeManager&, wl::Rope&) override { unreachable("a rope callback"); }
+    void Submit(wl::RopeManager&) override {}
+    void FreeInstances(wl::Rope&, wl::HeroRope&) override {}
+    void Arrived(const wl::Rope&) override {}
+    void Effects(wl::Rope&) override {}
+};
+
+WebRopes::WebRopes(const uint8_t* swingConfig, const std::string& tuningPath)
+    : m_(std::make_unique<Impl>(swingConfig, tuningPath)) {}
+
+WebRopes::~WebRopes() = default;
+
+uint64_t WebRopes::config(uint32_t offset) const {
+    if (offset + sizeof(wl::RopeConfig) > kSwingConfig) unreachable("a rope config outside HeroSwingConfig");
+    return reinterpret_cast<uint64_t>(m_->swing + offset);
+}
+
+bool WebRopes::acquire(uint32_t* handle, int32_t kind, int32_t slot, uint64_t config, uint32_t user, uint32_t f984) {
+    return wl::Acquire(m_->m, handle, kind, slot, config, user, f984, *m_);
+}
+void WebRopes::farEntity(uint32_t handle, uint32_t entity, const Vec3& p, bool local) {
+    wl::SetFarEntity(m_->m, handle, entity, p, local, *m_);
+}
+void WebRopes::farPoint(uint32_t handle, const Vec3& p) { wl::SetFarPoint(m_->m, handle, p); }
+void WebRopes::farJoint(uint32_t handle, uint32_t entity, uint32_t joint) {
+    wl::SetFarJoint(m_->m, handle, entity, joint);
+}
+void WebRopes::slot(uint32_t handle, int32_t slot) { wl::SetSlot(m_->m, handle, slot, *m_); }
+void WebRopes::release(uint32_t* handle, bool now, bool keep) { wl::ReleaseHandle(m_->m, handle, now, keep, *m_); }
+
+void WebRopes::lines(const WebLine (&hands)[2], bool swing) {
+    const int32_t kind = swing ? 2 : 3;
+    for (int i = 0; i < 2; i++) {
+        uint32_t& h = m_->bridge[i];
+        const WebLine& l = hands[i];
+        const bool moved = length(l.anchor - m_->bridgeAnchor[i]) > 1.0f;
+        if (h != 0 && (!l.on || kind != m_->bridgeKind[i] || moved)) release(&h, false, false);
+        if (!l.on) continue;
+        if (!acquire(&h, kind, i, 0, 0, 0)) unreachable("a full rope pool");
+        m_->bridgeKind[i] = kind;
+        m_->bridgeAnchor[i] = l.anchor;
+        farPoint(h, l.anchor);
+    }
+}
+
+void WebRopes::hero(const Vec3& actor, const Vec3& move) {
+    m_->actor = actor;
+    m_->move = move;
+}
+
+void WebRopes::update(const Hand (&hands)[2], float dt) {
+    m_->hands[0] = hands[0];
+    m_->hands[1] = hands[1];
+    ++m_->frame;
+    wl::UpdateManager(m_->m, dt, *m_);
+}
+
+WebRopes::Span WebRopes::ropes() const { return {m_->ropes, m_->ropes + kRopes}; }
+
+}  // namespace msm2host

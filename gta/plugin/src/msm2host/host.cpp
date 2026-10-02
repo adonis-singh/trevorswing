@@ -9,6 +9,8 @@
 #include "mxcsr.h"
 #include "natives.h"
 #include "padscript.h"
+#include "webdraw.h"
+#include "webropes.h"
 
 namespace msm2host {
 
@@ -61,6 +63,20 @@ constexpr float kHoldLead = 0.1f;
 
 // RENDER_SCRIPT_CAMS ease from the traversal camera to GTA's at the hand-back.
 constexpr int kHandBackEaseMs = 1000;
+
+// MSM2's web locators webStart, gunAttach, webAttach (data/msm2/skeleton/peter_spiderman.json, LF_ / RT_ on the
+// wrist and the forearm's bind_5) at rest, in SKEL_L_Hand / SKEL_R_Hand's frame through anim/retarget.py's rest
+// alignment of the wrist, times its leg scale 0.9507.
+constexpr float kLocators[2][3][3] = {
+    {{-0.0089f, 0.0073f, 0.0299f}, {0.1028f, 0.0f, 0.0271f}, {-0.0089f, 0.0071f, 0.0300f}},
+    {{-0.0089f, 0.0073f, -0.0299f}, {0.1457f, -0.0024f, -0.0274f}, {-0.0089f, 0.0071f, -0.0300f}},
+};
+
+WebRopes::Hand handLocators(Ped p, int i) {
+    const int bone = i ? 57005 : 18905;  // SKEL_R_Hand, SKEL_L_Hand
+    auto at = [&](const float* l) { return toMsm2(g(PED::GET_PED_BONE_COORDS(p, bone, l[0], l[1], l[2]))); };
+    return {at(kLocators[i][0]), at(kLocators[i][1]), at(kLocators[i][2])};
+}
 
 }  // namespace
 
@@ -270,12 +286,13 @@ void Host::tick() {
     CAMERA::SET_CAM_ROT(cam_, cr.x, cr.y, cr.z, 2);
     CAMERA::SET_CAM_FOV(cam_, o.cameraFov);
 
-    for (int i = 0; i < 2; ++i) {
-        if (!o.hands[i].on) continue;
-        Vector3 hand = PED::GET_PED_BONE_COORDS(p, i ? 57005 : 18905, 0, 0, 0);  // SKEL_R_Hand, SKEL_L_Hand
-        GVec a = toGta(o.hands[i].anchor);
-        GRAPHICS::DRAW_LINE(hand.x, hand.y, hand.z, a.x, a.y, a.z, 255, 255, 255, 255);
+    WebRopes::Hand hands[2];
+    for (int i = 0; i < 2; ++i) hands[i] = handLocators(p, i);
+    {
+        GameMxcsr game;
+        o.webs->update(hands, dt);
     }
+    o.webs->forEach([&](const Vec3* points, uint32_t count) { drawWeb(points, count, cp); });
     airPrev_ = !o.grounded;
     if (o.grounded) exit("grounded");
     else if (o.cancelled) exit("cancelled");

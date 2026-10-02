@@ -44,6 +44,14 @@ add_test(NAME beam_host COMMAND beam_host ${CMAKE_SOURCE_DIR}/data/gta/ledgepath
                                           ${CMAKE_SOURCE_DIR}/data/gta/tuning/beam.tsbm3
                                           ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc ${CMAKE_SOURCE_DIR}/data/anim/graph)
 
+# GTA host web lines (gta/plugin/src/msm2host/webropes.cpp) on the host's HeroSwingConfig and
+# data/gta/tuning/webline.tswl (gta/plugin/tools/webline_tuning.py).
+add_executable(webropes_host webropes_host.cpp ${MSM2HOST}/webropes.cpp)
+target_include_directories(webropes_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
+target_link_libraries(webropes_host PRIVATE msm2port)
+add_test(NAME webropes_host COMMAND webropes_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst
+                                                  ${CMAKE_SOURCE_DIR}/data/gta/tuning/webline.tswl)
+
 # The answers tse_game --answers logged against an MSM2 recording of the same pad (a tool, not a test).
 add_executable(answer_diff answer_diff.cpp ${MSM2HOST}/answers.cpp)
 target_include_directories(answer_diff PRIVATE ${MSM2HOST})

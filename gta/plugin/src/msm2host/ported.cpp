@@ -59,6 +59,7 @@
 #include "wallcrawl.h"
 #include "beam.h"
 #include "wallrun.h"
+#include "webropes.h"
 #include "wings.h"
 #include "zip.h"
 
@@ -254,7 +255,7 @@ public:
            const std::string& trickPath, const std::string& wallRunPath, const std::string& crawlPath,
            const std::string& kickPath, const std::string& overLedgePath, const std::string& shakePath,
            const std::string& freeRunPath, const std::string& ledgeGrabPath, const std::string& heroMoverPath,
-           const std::string& beamPath, const std::string& chargePath, SwingAnim& anim)
+           const std::string& beamPath, const std::string& chargePath, const std::string& weblinePath, SwingAnim& anim)
         : inputPath_(inputPath),
           wallRunPath_(wallRunPath),
           crawlPath_(crawlPath),
@@ -280,6 +281,7 @@ public:
           ledgeGrabTun_(loadLedgeGrabTuning(ledgeGrabPath)),
           beam_(beamPath, *ledges_, anim, rng_),
           charge_(chargePath),
+          webs_(tun_->cfg, weblinePath),
           sling_(zip_.slingshotConfig(), anim) {
         loadHeroMover(heroMoverPath, heroMover_);
         jumpEnv_.o = this;
@@ -654,6 +656,9 @@ public:
             o.hands[0] = {sp.linesFired != 0, sp.left};
             o.hands[1] = {sp.linesFired != 0, sp.right};
         }
+        webs_.lines(o.hands, move_ == Move::Swing);
+        webs_.hero(pos_, carry_ + disp_);
+        o.webs = &webs_;
         o.camera = cam_;
         o.cameraFollow = camFollow_;
         o.cameraFov = verticalFov(fov_);
@@ -4179,6 +4184,7 @@ private:
     VaultDismountReq vaultDismountReq_{};  // SprintMountToVault's request
     HostBeam beam_;
     HostCharge charge_;
+    WebRopes webs_;
     BeamHostImpl beamHost_;
     HostBeam::State beamState_ = HostBeam::State::None;  // the perch state the zip manager last saw
     enum class BeamNext { None, Jump, Fall, Zip, PointLaunch, Ground };  // the exit the perch state took
@@ -4214,7 +4220,8 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
                                     dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
                                     dir + "wallrun.tswr7", dir + "wallcrawl.twc5", dir + "swing_kick.tssk",
                                     dir + "overledge.tsol", dir + "camerashake.tcs", dir + "freerun.tsfr",
-                                    dir + "ledgegrab.tslg", dir + "hero_mover.tmv", dir + "beam.tsbm3", dir + "charge.tscj", anim);
+                                    dir + "ledgegrab.tslg", dir + "hero_mover.tmv", dir + "beam.tsbm3", dir + "charge.tscj",
+                                    dir + "webline.tswl", anim);
 }
 
 }  // namespace msm2host

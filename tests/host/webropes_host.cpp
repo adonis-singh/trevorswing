@@ -1,0 +1,106 @@
+// The GTA host's web lines (gta/plugin/src/msm2host/webropes.cpp) on the host's tuning: a swing line (kind 2,
+// HeroSwingConfig +0x280) and a zip line (kind 3, +0x448) shot from a moving hand at a fixed point reach it, stay
+// finite and leave the hand; released, they die; a config without a recorded sway block fails.
+//   webropes_host <high_swings.tst> <webline.tswl>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "coords.h"
+#include "webropes.h"
+
+using namespace msm2host;
+
+namespace {
+
+int g_fail = 0;
+
+void check(bool ok, const char* what, int frame) {
+    if (ok) return;
+    std::printf("FAIL %s (frame %d)\n", what, frame);
+    ++g_fail;
+}
+
+WebRopes::Hand handAt(Vec3 p) { return {p, p + Vec3{0.1f, 0, 0}, p + Vec3{0, 0.01f, 0}}; }
+
+struct Live {
+    int ropes = 0;
+    bool finite = true;
+    Vec3 first{}, last{};
+};
+
+Live live(const WebRopes& w) {
+    Live l;
+    w.forEach([&](const Vec3* pts, uint32_t n) {
+        ++l.ropes;
+        for (uint32_t i = 0; i < n; i++) l.finite &= std::isfinite(pts[i].x) && std::isfinite(pts[i].y) && std::isfinite(pts[i].z);
+        l.first = pts[0];
+        l.last = pts[n - 1];
+    });
+    return l;
+}
+
+// One hand's line to `anchor` for `on` frames, then released for 3 s.
+void line(WebRopes& w, bool swing, int hand, Vec3 anchor, int on) {
+    const float dt = 1.0f / 30.0f;
+    const Vec3 move{0, 0, 0.3f};
+    Vec3 p{0.3f, 1.5f, 0};
+    int arrived = -1;
+    for (int f = 0; f < on + 90; f++) {
+        WebLine lines[2]{};
+        lines[hand] = {f < on, anchor};
+        w.lines(lines, swing);
+        p = p + move;
+        w.hero(p, move);
+        WebRopes::Hand h[2] = {handAt(p + Vec3{-0.6f, 0, 0}), handAt(p)};
+        w.update(h, dt);
+        const Live l = live(w);
+        check(l.finite, "finite polyline", f);
+        if (f < on) {
+            check(l.ropes == 1, "one live rope while shot", f);
+            check(length(l.first - h[hand].webStart) < 1.0f, "near end at the hand", f);
+            if (arrived < 0 && length(l.last - anchor) < 0.01f) arrived = f;
+        }
+        if (f >= on + 75) check(l.ropes == 0, "released rope dies (release_time 2 s, 2.25 s)", f);
+    }
+    check(arrived >= 0 && arrived < 30, "far end reaches the anchor within 1 s", arrived);
+    std::printf("%s line: far end at the anchor from frame %d\n", swing ? "swing" : "zip", arrived);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc != 3) {
+        std::fprintf(stderr, "usage: webropes_host <high_swings.tst> <webline.tswl>\n");
+        return 2;
+    }
+    std::ifstream f(argv[1], std::ios::binary);
+    const std::vector<uint8_t> tst((std::istreambuf_iterator<char>(f)), {});
+    if (tst.size() < 8 + 0x780 + 0x10a0 || std::memcmp(tst.data(), "TSTUNE02", 8) != 0)
+        throw std::runtime_error(std::string("not a TSTUNE02 tuning file: ") + argv[1]);
+    const uint8_t* swing = tst.data() + 8 + 0x780;  // HeroSwingConfig, after the magic and the tracker
+
+    WebRopes w(swing, argv[2]);
+    line(w, true, 1, {4, 30, 12}, 60);
+    line(w, false, 0, {-6, 3, 25}, 40);
+
+    uint32_t h = 0;
+    const WebRopes::Hand hands[2] = {handAt({0, 1, 0}), handAt({0.6f, 1, 0})};
+    w.acquire(&h, 1, 1, w.config(0x7d8), 0, 0);
+    w.farPoint(h, {0, 5, 5});
+    bool threw = false;
+    try {
+        w.update(hands, 1.0f / 30.0f);
+    } catch (const std::runtime_error& e) {
+        threw = std::strstr(e.what(), "+0x7d8") != nullptr;
+    }
+    check(threw, "an unrecorded config (+0x7d8) fails", 0);
+
+    std::printf(g_fail ? "FAIL %d checks\n" : "PASS\n", g_fail);
+    return g_fail ? 1 : 0;
+}
