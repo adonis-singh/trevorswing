@@ -637,11 +637,11 @@ public:
         drawnUp_ = o.up;
         o.line = move_ == Move::Swing;
         if (o.line) o.lineAnchor = attachWorld(p().handLocal);
-        // The point launch's web lines run from the intro's shot to the plant (testset point_launch video 668-680).
-        if (move_ == Move::LaunchPull && !msm2::launch::WindowPhase(launch_.processor())) {
-            o.line = true;
-            o.lineAnchor = launch_.processor().WorldPoint;
-            o.hands[1] = {true, o.lineAnchor};
+        // The point launch hangs on its web lines (processor +0x518) while it holds them.
+        if (move_ == Move::LaunchPull) {
+            const msm2::launch::ZipToPointLaunch& lp = launch_.processor();
+            o.line = lp.Lines[0] != 0 || lp.Lines[1] != 0;
+            o.lineAnchor = lp.WorldPoint;
         }
         // The zip's lines run from its attach sides to their points (processor +0x168 left, +0x174 right).
         if (move_ == Move::Zip) {
@@ -1706,6 +1706,7 @@ private:
         std::memcpy(&f.trackerWallNormal, tun_->trk + 0x104, 12);
         f.trackerLedge = tracker().standLedge;
         f.input = prompt_;
+        f.webs = &webs_;
         return f;
     }
 
@@ -1798,8 +1799,8 @@ private:
         bool Pressed(uint32_t action, float window) override { return o->input_->pressed(action, window); }
         void Consume(uint32_t action) override { o->input_->consume(action, 0.0f, 0, false); }
         bool Gate() override { return msm2::launch::Gate(*this, false); }
-        // GateQ (0x1139300). STAND-IN until launch_gate runs on dev/launch-21: the debug binding 0x381260(0xac3d400,
-        // 0xc) unbound and game setting 0x53 (not in the input snapshot) not 1; InputMode 0 as in wings.cpp.
+        // GateQ (0x1139300) with MSM2's default settings: the debug binding 0x381260(0xac3d400, 0xc) unbound, game
+        // setting 0x53 (0xbbc910) off, InputMode 0 (testset.1002-1507: 122,164 calls, all three every time).
         uint32_t DebugAction() override { return 0; }
         bool Down(uint32_t action) override { return o->input_->down(action, true); }
         bool Bbc910() override { return false; }
