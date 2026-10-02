@@ -25,6 +25,7 @@ struct Conditions {
     float region = 0.0f;              // urban blend: 0 GLOBAL, 1 URBAN (the renderer sets it from the camera)
     int daysSince2000 = 4018;         // game clock date, days since 2000-01-01 (2011-01-01 is the value in the dump)
     float camZ = 0.0f;                // camera height: fog height terms and the visualsettings height multipliers
+    float wetness = 0.0f;             // CWeather +0x1b00 (0x1447125d8), the ground wetness the weather update accumulates
     bool lowSun = false;              // settings byte 0x481c940: minimum light z 0.03 instead of 0.33
     uint32_t timerMs = 0;             // game timer (global 0x142a7dd30, ms): light flashiness patterns
     std::array<float, 2> noisePhase{};  // sky table noisePhase (+0x450), the wind-driven offset fn_b77b80 accumulates

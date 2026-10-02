@@ -140,7 +140,9 @@ struct DrawData {
     float specMask[4];
     float tree[4];
     float billboard[4], billboardNormal[4];
-    uint32_t uv2, pad[3];
+    uint32_t uv2;
+    float wetness;
+    uint32_t pad[2];
 };
 static_assert(sizeof(DrawData) == 176);
 
@@ -148,9 +150,9 @@ static_assert(sizeof(DrawData) == 176);
 struct TerrainData {
     uint32_t diffuse[4], bump[4], height[4];
     uint32_t lookup, mode, pad[2];
-    float params[4], specMap[4];
+    float params[4], specMap[4], wetness[4];
 };
-static_assert(sizeof(TerrainData) == 96);
+static_assert(sizeof(TerrainData) == 112);
 
 // engine/shaders/draw.glsl
 struct FurData {
@@ -279,6 +281,7 @@ struct MatInfo {
     float shadowFalloff = 0;
     float tree[4] = {0, 0, 0, 0};
     float billboard[4] = {0, 0, 0, 0}, billboardNormal[4] = {0, 0, 0, 0};
+    float wetness = 1;  // wetnessMultiplier; effects without it (emissive*) apply the wetness unscaled
     uint32_t local = kNoTex;  // DF::Terrain: index into terrainMats, DF::Fur: into furMats
     MatClass cls = MatClass::Opaque;
 };
@@ -470,7 +473,8 @@ struct Renderer::Impl {
                        hFalloff = joaat("specularfalloffmult"), hFresnel = joaat("specularfresnel"), hMask = joaat("specmapintmask"),
                        hBumpiness = joaat("bumpiness"), hEmissive = joaat("emissivemultiplier"), hSelfShadow = joaat("selfshadowing"),
                        hTreeNormals = joaat("usetreenormals"), hAlphaScale = joaat("alphascale"), hAlphaTest = joaat("alphatest"),
-                       hShadowFalloff = joaat("shadowfalloff"), hLod2Params = joaat("treelod2params"), hLod2Normal = joaat("treelod2normal");
+                       hShadowFalloff = joaat("shadowfalloff"), hLod2Params = joaat("treelod2params"), hLod2Normal = joaat("treelod2normal"),
+                       hWetness = joaat("wetnessmultiplier");
         mats.resize(materials.size());
         auto texOf = [](uint32_t t) { return (t == fmt::kTexNull || t == fmt::kTexUnresolved) ? kNoTex : t; };
         for (size_t m = 0; m < materials.size(); m++) {
@@ -504,6 +508,7 @@ struct Renderer::Impl {
                 else if (pa.hash == hShadowFalloff) mi.shadowFalloff = v[0];
                 else if (pa.hash == hLod2Params) std::copy(v, v + 4, mi.billboard);
                 else if (pa.hash == hLod2Normal) std::copy(v, v + 4, mi.billboardNormal);
+                else if (pa.hash == hWetness) mi.wetness = v[0];
             }
             if (mi.diffuse == kNoTex) mi.diffuse = layer0;
             if (shader.starts_with("terrain_cb_w_4lyr")) classifyTerrain(ma, shader, mi);
@@ -590,7 +595,7 @@ struct Renderer::Impl {
         bool needed[8] = {true, true, !lod, true, false, false, false, false};
         if (t.mode & TM::SpecMap) needed[0] = needed[1] = false, std::fill_n(needed + 4, 4, true);
         float* floats[8] = {&t.params[0], &t.params[1], &t.params[2], &t.params[3], &t.specMap[0], &t.specMap[1], &t.specMap[2], &t.specMap[3]};
-        bool found[8] = {};
+        bool found[8] = {}, wet = false;
         for (uint32_t p = ma.paramStart; p < ma.paramStart + ma.paramCount; p++) {
             const auto& pa = params[p];
             if (pa.type == fmt::ParamTexture) {
@@ -599,9 +604,11 @@ struct Renderer::Impl {
             }
             for (int i = 0; i < 8; i++)
                 if (pa.hash == joaat(floatNames[i])) *floats[i] = values[pa.valueStart][0], found[i] = true;
+            if (pa.hash == joaat("materialwetnessmultiplier")) std::copy_n(values[pa.valueStart].data(), 4, t.wetness), wet = true;
         }
         for (int i = 0; i < 8; i++)
             if (needed[i] && !found[i]) fatal("material of " + shader + " has no " + floatNames[i]);
+        if (!wet) fatal("material of " + shader + " has no materialWetnessMultiplier");
         for (int i = 0; i < 4; i++)
             if (t.diffuse[i] == kNoTex || ((t.mode & TM::Bump) && t.bump[i] == kNoTex) || ((t.mode & TM::SpecMap) && t.height[i] == kNoTex)) return;
         if ((t.mode & (TM::Lookup | TM::LookupBlend)) && t.lookup == kNoTex) return;
@@ -1378,6 +1385,7 @@ struct Renderer::Impl {
                     std::memcpy(dd.billboard, mat.billboard, sizeof(dd.billboard));
                     std::memcpy(dd.billboardNormal, mat.billboardNormal, sizeof(dd.billboardNormal));
                     dd.shadowFalloff = mat.shadowFalloff;
+                    dd.wetness = mat.wetness;
                     if (mat.flags & DF::Terrain) dd.local = frameTerrain(mat.local);
                     if (mat.flags & DF::Fur) {
                         dd.local = frameFur(mat.local);
@@ -1426,6 +1434,7 @@ struct Renderer::Impl {
             std::memcpy(dd.specMask, mat.specMask, sizeof(dd.specMask));
             std::memcpy(dd.tree, mat.tree, sizeof(dd.tree));
             dd.shadowFalloff = mat.shadowFalloff;
+            dd.wetness = mat.wetness;
             if (mat.flags & DF::Terrain) dd.local = frameTerrain(mat.local);
             VkDrawIndexedIndirectCommand cmd{static_cast<uint32_t>(sm.idx.size()), 1, static_cast<uint32_t>(dynIdx.size()),
                                              static_cast<int32_t>(dynVerts.size()), static_cast<uint32_t>(draws.size())};

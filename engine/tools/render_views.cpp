@@ -1,11 +1,13 @@
 // Renders the imported world from a list of cameras to PNGs, once per time of day and weather.
-// Usage: tse_render_views [--sky sky.txt] [--hats hats.txt] [--days N] <cache_dir> <ipl_active.txt> <cameras.txt> <out_dir> <HHMM_WEATHER,...> [name...]
+// Usage: tse_render_views [--sky sky.txt] [--hats hats.txt] [--wet wet.txt] [--days N] <cache_dir> <ipl_active.txt> <cameras.txt> <out_dir> <HHMM_WEATHER,...> [name...]
 // cameras.txt lines: name ex ey ez tx ty tz vfov width height [reference]   ('#' comments)
 // sky.txt lines: name HHMM_WEATHER noisePhaseX noisePhaseY, the sky cloud state GTA had at that shot
 // (engine/tools/gta_lights_peek.py sky_state); with --sky every rendered shot must have a line.
 // hats.txt lines: name HHMM_WEATHER, the frag count, per frag active angle[3] uv[6], the layer count, per layer alpha:
 // GTA's cloud hat state at that shot (gta_lights_peek.py hat_state, decoded by cloud_oracle.py); with --hats every
 // rendered shot must have a line.
+// wet.txt lines: name HHMM_WEATHER wetness, CWeather's ground wetness at that shot; with --wet every rendered shot must
+// have a line.
 // --days: the game clock date as days since 2000-01-01 (the moon orbit, cloud scroll and lunar phase depend on it;
 // default Conditions::daysSince2000).
 // Output: <out_dir>/<name>/<HHMM>_<WEATHER>.png, the layout of data/gta/oracle_shots.
@@ -25,7 +27,8 @@
 int main(int argc, char** argv) {
     std::map<std::string, std::array<float, 2>> sky;
     std::map<std::string, tse::CloudHatState> hats;
-    bool haveSky = false, haveHats = false;
+    std::map<std::string, float> wet;
+    bool haveSky = false, haveHats = false, haveWet = false;
     int days = tse::Conditions{}.daysSince2000;
     auto readLines = [](const char* path, auto&& each) {
         std::ifstream f(path);
@@ -38,9 +41,18 @@ int main(int argc, char** argv) {
             each(name + " " + tag, ss, line);
         }
     };
-    while (argc > 2 && (std::strcmp(argv[1], "--sky") == 0 || std::strcmp(argv[1], "--hats") == 0 || std::strcmp(argv[1], "--days") == 0)) {
+    while (argc > 2 && (std::strcmp(argv[1], "--sky") == 0 || std::strcmp(argv[1], "--hats") == 0 || std::strcmp(argv[1], "--wet") == 0 ||
+                        std::strcmp(argv[1], "--days") == 0)) {
         if (std::strcmp(argv[1], "--days") == 0) {
             days = std::stoi(argv[2]);
+        } else if (std::strcmp(argv[1], "--wet") == 0) {
+            haveWet = true;
+            readLines(argv[2], [&](const std::string& key, std::istringstream& ss, const std::string& line) {
+                float v;
+                ss >> v;
+                if (!ss) tse::fatal("bad wet line: " + line);
+                wet[key] = v;
+            });
         } else if (std::strcmp(argv[1], "--sky") == 0) {
             haveSky = true;
             readLines(argv[2], [&](const std::string& key, std::istringstream& ss, const std::string& line) {
@@ -110,6 +122,11 @@ int main(int argc, char** argv) {
                 auto it = hats.find(name + " " + tag);
                 if (it == hats.end()) tse::fatal("no hats line for " + name + " " + tag);
                 cond.hats = it->second;
+            }
+            if (haveWet) {
+                auto it = wet.find(name + " " + tag);
+                if (it == wet.end()) tse::fatal("no wet line for " + name + " " + tag);
+                cond.wetness = it->second;
             }
             auto t0 = std::chrono::steady_clock::now();
             std::string out = std::string(argv[4]) + "/" + name + "/" + tag + ".png";

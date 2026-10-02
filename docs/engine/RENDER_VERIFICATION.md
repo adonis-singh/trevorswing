@@ -172,7 +172,7 @@ combines the shadow resolve with GB2.a (multiply).
 | Car light streams (distantlights.carlight*, CDistantLights) | none |
 | Lit windows of LOD buildings at night | darker far towers than GTA |
 | Transparent objects (alpha bucket) | blended into the G-buffer instead of forward lit |
-| Wetness (rain), puddles, rain particles | dry surfaces |
+| Puddles (the GBuffer1 alpha mask), reflections on wet ground, rain particles | wetness darkens and raises specular as GTA's G-buffer programs do; no puddles, ripples or rain streaks |
 | Depth of field, lens effects, light rays, dithering | none |
 | TAA history clip, sharpening and the mask paths | the history's variance clip (TemporalAAParams5, gamma 1.25) is not applied: the engine outputs the mean of the cycle, while GTA's last frame weights recent frames more (by frame time) and clips the history, so edges differ by the jitter phase of the captured frame. The stencil (_15), entity mask and velocity (_14) paths, the depth-dependent history weight and TemporalAAParams3/4/6 are not ported. The SharpenParams handle of the TAA object (word +0x32, fn_2d20d0) is read by nothing, so no sharpen is applied (an LDR sharpen of the engine renders lowered ssim) |
 | Bloom: the composite's blend state and the bright-pass source | inferred (additive; full-resolution HDR at 1 / screen texel offsets; docs/engine/LIGHTING_CONSTANTS.md section 9) |

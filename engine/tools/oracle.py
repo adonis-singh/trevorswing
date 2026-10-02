@@ -3,7 +3,8 @@
 Reads data/gta/oracle_shots/oracle_shots.json (gta/harness/oracle_shots.py). The engine camera is the one the game
 reports it rendered (GET_FINAL_RENDERED_CAM_COORD / ROT / FOV), not the requested one. A capture made with --peek
 renders every shot with GTA's sky cloud state and cloud hat state (as cloud_oracle.py) and GTA's clock date
-(tse_render_views --sky / --hats / --days; sky.txt, hats.txt next to cameras.txt).
+(tse_render_views --sky / --hats / --days; sky.txt, hats.txt next to cameras.txt), and the ground wetness from the
+shot's rain level (--wet, wet.txt).
 
 Writes data/engine/oracle/cameras.txt, the renders data/engine/oracle/renders/<camera>/<HHMM>_<WEATHER>.png, the
 diff manifest and the diffs with summary.md in data/engine/oracle/diff/.
@@ -57,7 +58,7 @@ def main():
         from cloud_oracle import hat_lines
         d = rec["clock_date"]
         days = (datetime.date(d["year"], d["month"] + 1, d["day_of_month"]) - datetime.date(2000, 1, 1)).days
-        sky, hats = [], []
+        sky, hats, wet = [], [], []
         for c in cams:
             for s in c["shots"]:
                 tag = f"{s['time']}_{s['weather']}"
@@ -68,9 +69,14 @@ def main():
                 px, py = ((b["noisePhase"][i] + f["noisePhase"][i]) / 2 for i in range(2))
                 sky.append(f"{c['name']} {tag} {px:.6f} {py:.6f}")
                 hats.append(hat_lines(c["name"], tag, s["peek_before"]["hats"], s["peek_after"]["hats"])[0])
+                # weatherUpdate (engine/src/ambient/weather.cpp): wetness rises by rain * 0.075 per second up to
+                # min(1, 1.5 rain), from dry over the soak before the weather's first shot
+                r = float(s["rain_level"])
+                wet.append(f"{c['name']} {tag} {min(1.0, 1.5 * r, 0.075 * r * rec['soak_seconds']):.6f}")
         (out / "sky.txt").write_text("\n".join(sky) + "\n")
         (out / "hats.txt").write_text("\n".join(hats) + "\n")
-        peeked = ["--days", str(days), "--sky", str(out / "sky.txt"), "--hats", str(out / "hats.txt")]
+        (out / "wet.txt").write_text("\n".join(wet) + "\n")
+        peeked = ["--days", str(days), "--sky", str(out / "sky.txt"), "--hats", str(out / "hats.txt"), "--wet", str(out / "wet.txt")]
     if not a.skip_render:
         subprocess.run([a.bin] + peeked + [a.cache, "data/engine/ipl_active.txt", str(out / "cameras.txt"), str(out / "renders"),
                         ",".join(conds)] + [c["name"] for c in cams], cwd=ROOT, check=True)

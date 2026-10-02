@@ -132,3 +132,21 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   bloom cbuffer values equal tc_constants.py's.
 - Experiment with fitted k (-0.034, -0.029) on 3 cameras x 12 (oracle_dist vs oracle_fur): every shot better,
   mean psnr +2.22, ssim +0.100, grad_corr +0.277.
+- Full oracle (oracle_gamma, 132 shots, against oracle_fur): ssim 0.790 -> 0.910, psnr 24.26 -> 27.36, grad_corr
+  0.529 -> 0.796; every camera better, 0/132 lower ssim. Sheet data/scratch/engine-render/composite/sheet.jpg.
+
+## 10-02 wetness
+
+- gDynamicBakesAndWetness: handle .data 0x42e265c (registered in fn_bff6d0 @0xc001f3), set by fn_c06330. fn_3fc2c0
+  @0x3fc3e5: z = clamp([0x1447125d8], 0, 1) = CWeather (0x4710ad8) +0x1b00 wetness, 0 when the phase flag
+  0x2fa8b78[i] is set; x = 0.7 - 0.4 t, y = 1, t = clamp((2 - [[0x481c8c0] + 0xdc]) / 4) (only ped programs read x, y).
+- G-buffer programs (03727, 03969, 04580, 05315, 06580, 05766, 06456, 06079): w = (1 - globalScalars2.z) *
+  natural * clamp((n.z - 0.35) * 1.538) * wetness; albedo *= 1 - (0.5 - spec / 4) w; with spec params spec +=
+  w M max(0, clamp(spec + 0.4) / 2 - spec) (falloff the same with 0.48828125), fresnel += max(0, 0.97 - F) w M;
+  without: spec = w M / 2. Terrain: M = dot(materialWetnessMultiplier, unsaturated layer weights), albedo factor
+  (1 - M). Fur: M = 0.6 + 1e-6 wetnessMultiplier, albedo factor 0.4 - 1e-6 wetnessMultiplier. Trees write none.
+  wetnessMultiplier is on all or none of an effect's materials (98,423 of 218,796).
+- Oracle shots: wetness = min(1, 1.5 rain, 0.075 rain soak) from GET_RAIN_LEVEL (0.745-0.752) and the 30 s soak = 1.
+  oracle_wet (4 cameras, 48 shots, against oracle_gamma): RAIN psnr +3.90, ssim +0.049, grad_corr +0.060, 16/16
+  better; dry shots identical. Sheet data/scratch/engine-render/wet/sheet.jpg. GTA's wet ground also mirrors the sky
+  (reflections), and has puddles; neither is ported.

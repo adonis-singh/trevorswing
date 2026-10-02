@@ -70,6 +70,7 @@ void Ambient::fill(Conditions& c) const {
     c.weather = names[weather.prev];
     c.nextWeather = weather.next == weather.prev ? std::string() : names[weather.next];
     c.weatherBlend = weather.next == weather.prev ? 0.0f : weather.interp;
+    c.wetness = weather.wetness;
     c.daysSince2000 = daysSince2000(clock);
     c.timerMs = image<uint32_t>(0x2e97268);
 }

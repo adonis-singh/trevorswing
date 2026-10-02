@@ -481,6 +481,9 @@ LightingConstants lightingConstants(const Timecycle& tc, const TimecycleFrame& f
     L.ColorShiftLowLum = rgb("postfx_shift_col", 1.0f, k("postfx_shift_cutoff"));
     // fn_2e06b0 @0x2e2616 writes 1 / [.data 0x2884d84] (2.36) to postfx block +0x94, uploaded as Gamma (live 0.42373).
     L.DesaturateGamma = {k("postfx_desaturation"), 1.0f / 2.36f, 0.0f, 0.0f};
+    // fn_3fc2c0 uploads gDynamicBakesAndWetness.z = clamp(CWeather wetness, 0, 1) (0 in interiors); .xy, the dynamic
+    // bake range the ped programs read, are not traced.
+    L.gDynamicBakesAndWetness = {0.0f, 0.0f, std::clamp(c.wetness, 0.0f, 1.0f), 0.0f};
     // fn_2e06b0 copies timecycle vars 197..200 (frame 0x14481bff4) to the postfx block +0x3c0, uploaded as DistortionParams.
     L.DistortionParams = {k("lens_dist_coeff"), k("lens_dist_cube_coeff"), k("chrom_aberration_coeff"), k("chrom_aberration_coeff2")};
     // fn_2c8530: (x, z) maps the bright pass threshold +- width / 2 to 0..1; y is the composite's bloom intensity

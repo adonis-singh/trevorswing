@@ -13,7 +13,8 @@ struct DrawData {
     vec4 billboard;               // trees_lod2: treeLod2Params
     vec4 billboardNormal;         // trees_lod2: treeLod2Normal
     uint uv2;                     // DF_FUR_MASK: uv2s row of the draw's vertex 0, minus the draw's vertex offset
-    uint pad[3];
+    float wetness;                // wetnessMultiplier (1 for effects without it)
+    uint pad[2];
 };
 
 const uint DF_ALPHA_TEST = 1u, DF_DECAL = 2u, DF_TINT0 = 4u, DF_TINT1 = 8u, DF_CPV = 16u, DF_WATER = 32u;
@@ -34,6 +35,7 @@ struct TerrainData {
     uint pad[2];
     vec4 params;   // specularIntensityMult, specularFalloffMult, Bumpiness, bumpSelfShadowAmount
     vec4 specMap;  // _spm: specularIntensityMultSpecMap, specularFalloffMultSpecMap, specIntensityAdjust, specFalloffAdjust
+    vec4 wetness;  // materialWetnessMultiplier, per layer
 };
 const uint TM_BUMP = 1u;          // bump maps (every effect but the _lod ones)
 const uint TM_SPEC_MAP = 2u;      // _spm: specular from the height maps' green

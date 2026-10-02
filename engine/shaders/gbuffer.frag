@@ -11,8 +11,9 @@
 // gb2.a SelfShadowing (the shadow resolve multiplies into it), gb3.a ShadowFalloff * 0.496 (< 0.5 selects the
 // foliage lighting branch). Billboards (trees_lod2) follow PS_PropFoliageDeferredLod2 (06221, 06222): the same alpha
 // test, normal as interpolated, gb2 (0, 1, 0.4999, 1).
-// Not reproduced: wetness (rain), parallax, detail maps, tessellation, the GBuffer0 alpha flag bits, the +1 that
-// PS_PropFoliageDeferredLod adds to albedo r and b.
+// Wetness (gDynamicBakesAndWetness.z, rain) darkens albedo and raises specular as the programs above do; trees write
+// none. Not reproduced: the puddle mask in GBuffer1 alpha (no puddle pass), parallax, detail maps, tessellation, the
+// GBuffer0 alpha flag bits, the +1 that PS_PropFoliageDeferredLod adds to albedo r and b.
 #include "globals.glsl"
 #include "draw.glsl"
 
@@ -39,11 +40,17 @@ layout(set = 1, binding = 0) uniform texture2D textures[];
 vec4 tex(uint slot) { return texture(sampler2D(textures[nonuniformEXT(slot)], samp), vUv); }
 vec4 tex(uint slot, vec2 uv) { return texture(sampler2D(textures[nonuniformEXT(slot)], samp), uv); }
 
+// The wetness every deferred program computes: the rain wetness on surfaces facing up (normal z above 0.35), times
+// the natural ambient scale and 1 - globalScalars2.z.
+float wetAmount(float nz, float natural) {
+    return (1.0 - G.globalScalars2.z) * natural * clamp((nz - 0.35) * 1.53846156597137451171875, 0.0, 1.0) * G.gDynamicBakesAndWetness.z;
+}
+
 // PS_TexturedDeferred of the terrain_cb_w_4lyr effects (pass 0): 06456 (4lyr, _spec), 06471 (_lod), 06475 (_2tex),
 // 06485 (_2tex_blend), 06529 (_2tex_blend_lod), 06533 (_cm), 06554 (_cm_tnt), 06461 (_pxm, _spec_pxm), 06466
 // (_pxm_spm), 06503 (_2tex_blend_pxm), 06511 (_2tex_blend_pxm_spm), 06546 (_cm_pxm_tnt). Four layers weighted by the
 // blend colour c: (1-g)(1-b), (1-g)b, g(1-b), gb, all times 1-r (albedo with c saturated, normals and spec maps
-// without). Dry: the wetness terms are 0 (gDynamicBakesAndWetness.z). Parallax (within 20 m of the parallax centre)
+// without); wetness per layer from materialWetnessMultiplier with the unsaturated weights. Parallax (within 20 m of the parallax centre)
 // is not ported; the _pxm effects are as with POMFlags.x 1.
 void terrain(DrawData d) {
     TerrainData t = terrains[d.local];
@@ -84,6 +91,11 @@ void terrain(DrawData d) {
     float shadow = clamp(vLocal.w - 0.5 + dot(albedo, vec3(1.275, 4.2924, 0.4326)), 0.0, 1.0);
     if ((t.mode & TM_PARALLAX) != 0u) shadow = mix(1.0, shadow, clamp((vUv1.z * 0.05 - 0.8) * 5.0, 0.0, 1.0));
 
+    float w = wetAmount(normalize(n).z, vCol.r), mw = dot(t.wetness, wu);
+    albedo *= 1.0 - (0.5 - specInt * 0.25) * (1.0 - mw) * w;
+    specInt += w * mw * max(0.0, 0.5 - specInt);
+    falloff += w * mw * max(0.0, 0.48828125 - falloff);
+
     gb0 = vec4(albedo * vTint, 1.0);
     gb1 = vec4(n * 0.5 + 0.5, 1.0);
     gb2 = vec4(sqrt(specInt), sqrt(falloff), 0.98, shadow);
@@ -100,7 +112,7 @@ float furDither() {
 
 // PS_FurDeferredTextured_Zero..Seven of grass_fur (06079..06086) and grass_fur_mask (06087..06094), one shell layer:
 // discarded by the distance fade (dithered from furAlphaDistance.x to .y, none beyond), clipped on its mask channel
-// against furAlphaClip, albedo darkened towards the base layers by furShadow. Dry, and the player's feet (gPlayerL/
+// against furAlphaClip, albedo darkened towards the base layers by furShadow. The player's feet (gPlayerL/
 // RFootPos, uv push within 0.19 m) are not near the oracle cameras.
 void fur(DrawData d) {
     FurData f = furs[d.local];
@@ -119,10 +131,16 @@ void fur(DrawData d) {
     vec2 bb = max(0.001, d.specParams.w) * b;
     vec3 n = normalize(bb.y * vBinormal + sqrt(abs(1.0 - dot(b, b))) * vNormal + bb.x * vTangent);
     vec4 s = texture(sampler2D(textures[nonuniformEXT(d.spec)], trilinearClamp), vUv * f.uvScales.x);
+    float specInt = d.specParams.x * dot(vec3(s.r * s.r, s.g * s.g, s.b), d.specMask.xyz), falloff = s.a * 0.001953125 * d.specParams.y;
+
+    float w = wetAmount(n.z, G.globalScalars.z * vCol.r), mw = d.wetness * 9.9999999747524270787835121154785e-07;
+    float wm = w * (mw + 0.60000002384185791015625), c = clamp(specInt + 0.4, 0.0, 1.0);
+    albedo *= 1.0 - (0.5 - specInt * 0.25) * (0.39999997615814208984375 - mw) * w;
 
     gb0 = vec4(albedo, 1.0);
     gb1 = vec4(n * 0.5 + 0.5, clamp(vNormal.z * 128.0 - 127.0, 0.0, 1.0));
-    gb2 = vec4(sqrt(d.specParams.x * dot(vec3(s.r * s.r, s.g * s.g, s.b), d.specMask.xyz)), sqrt(s.a * 0.001953125 * d.specParams.y), d.specParams.z, 1.0);
+    gb2 = vec4(sqrt(wm * max(0.0, c * 0.5 - specInt) + specInt), sqrt(wm * max(0.0, c * 0.48828125 - falloff) + falloff),
+               max(0.0, 0.97 - d.specParams.z) * wm + d.specParams.z, 1.0);
     gb3 = vec4(sqrt((G.gLightArtificialIntAmbient0.w + G.globalScalars.z * vCol.r) * 0.5), sqrt(vCol.g * 0.5 * G.globalScalars.y), 0.0, 1.0);
 }
 
@@ -191,6 +209,17 @@ void main() {
             falloff = d.specParams.y * 0.001953125;
         }
         fresnel = d.specParams.z;
+    }
+    float w = wetAmount(n.z, G.globalScalars.z * vCol.r), wm = w * d.wetness;
+    albedo *= 1.0 - (0.5 - specInt * 0.25) * w;
+    if ((d.flags & DF_SPEC_PARAMS) != 0u) {
+        float c = clamp(specInt + 0.4, 0.0, 1.0);
+        specInt += wm * max(0.0, c * 0.5 - specInt);
+        falloff += wm * max(0.0, c * 0.48828125 - falloff);
+        fresnel += max(0.0, 0.97 - fresnel) * wm;
+    } else {
+        specInt = wm * 0.5;
+        falloff = wm * 0.48828125;
     }
 
     float alpha = (d.flags & DF_DECAL) != 0u ? diffuse.a * vCol.a * G.globalScalars.x : 1.0;
