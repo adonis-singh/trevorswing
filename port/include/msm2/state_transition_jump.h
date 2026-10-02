@@ -1,0 +1,99 @@
+// HeroTransitionManager TransitionJump 0x1105420 (TM vf28, +0xe0): the jump button in the air. It picks a dodge type
+// from HeroDodgeManager ([HeroPointerCache+0x168]) and, by the type's class, requests HeroStateJumpDodge (0xb2464b0,
+// class hash 0xc5043bf2), HeroStateAirDodge (0xb2429f0, 0xd92af381) after the traversal dodge vf33 0x1106930 declines,
+// or hands over to vf29 0x1105fe0 (+0xe8).
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#include "msm2/state.h"
+#include "msm2/state_ground_jump.h"
+
+namespace msm2::state {
+
+// HeroDodgeManager entry 0x10862e0(mgr, type).
+struct DodgeEntry {
+  void* vtable;              // vf1 (+0x08): the class name hash
+  uint8_t valid;             // +0x08 zero: no dodge
+  uint8_t pad09[0x18 - 0x09];
+  uint8_t backward;          // +0x18 the default direction is -facing
+  uint8_t pad19[0x44 - 0x19];
+  float f44, f48;            // +0x44 JumpDodge: max(f44, 0) + max(f48, 0) is the duration when fb4 <= 0
+  uint8_t pad4c[0x98 - 0x4c];
+  float maxJumpGravity;      // +0x98 >= 0: the request's jump gravity is at most |this|
+  uint8_t pad9c[0xb4 - 0x9c];
+  float fb4;                 // +0xb4 JumpDodge duration
+  float fb8;                 // +0xb8 JumpDodge: max(this, caller's minimum) / duration is the request's +0x5c
+  uint8_t padbc[0xc4 - 0xbc];
+  float airSpeed;            // +0xc4 AirDodge request +0x5c
+};
+static_assert(offsetof(DodgeEntry, backward) == 0x18 && offsetof(DodgeEntry, f44) == 0x44 &&
+              offsetof(DodgeEntry, maxJumpGravity) == 0x98 && offsetof(DodgeEntry, fb4) == 0xb4 &&
+              offsetof(DodgeEntry, airSpeed) == 0xc4);
+
+// The JumpDodge (0x12e10f0, type id global 0xb24652c) and AirDodge (0x12beaa0, global 0xb242a6c, +0x9a |= 1) requests:
+// JumpData_Ctor 0x12dec80, size 0xa5.
+struct JumpDodgeRequest {
+  uint8_t jump[0x9c];  // FallData +0x00..+0x9b
+  // +0x9c JumpDodge: u32 the JumpOffTarget state's +0x174, u32 +0xa0 the entity's id bits ((u16 +8 & 0x7ff) << 20 |
+  // (u32 +0xc & 0xfffff)); AirDodge: the entity handle 0x34d2b10.
+  uint8_t handle[8];
+  uint8_t flags;  // +0xa4
+};
+static_assert(offsetof(JumpDodgeRequest, flags) == 0xa4 && sizeof(JumpDodgeRequest) == 0xa5);
+
+// Fields of the hero's other objects 0x1105420 reads directly.
+struct TransitionJumpWorld {
+  uint8_t managerFlags;  // HeroDodgeManager +0x1d96: bit 6 (0x1087f60) takes the plain press; bit 7 clear with
+  float managerF1cf4;    // +0x1cf4 > 0 (0x10882a0) refuses AirDodge without a target
+  Vec3 moverPos;         // MoverStandard +0x2d4
+  Vec3 moverPlatform;    // +0x304
+  Vec3 moverPrev;        // +0x3c4
+  float moverDt;         // +0x44c
+  float moverF6e0;       // +0x6e0 AirDodge without a target needs >= 0.5 while falling
+  float charge;          // HeroTraversalTracker +0x2fc
+  float stickMin;        // global 0x99c181c
+  uint8_t assist;        // global byte 0x99e7a04
+  uint32_t frameTime;    // global 0xc10e708 (bits)
+  uint32_t jumpDodgeTypeId;  // global 0xb24652c
+  uint32_t airDodgeTypeId;   // global 0xb242a6c
+};
+
+struct TransitionJumpEnv : SwingJumpFillEnv {
+  virtual bool PressedAlt(uint32_t button, float window) = 0;  // 0x10569d0([tm+0x60], button, window, 0.35, 0, 0)
+  virtual bool Held(uint32_t button) = 0;                      // 0x1056430([tm+0x60], button, 0.1, -1, 0, 0)
+  virtual bool ActionDown(uint32_t action) = 0;                // 0x1056910([tm+0x60], action, 1)
+  virtual bool Pressed(uint32_t button, float window) = 0;     // 0x1056720([tm+0x60], button, window, 0, 0)
+  virtual bool InputQueued() = 0;                              // 0x11382a0(tm)
+  virtual int32_t DodgeType(uint8_t kind, const SwingJumpData* data, float stick, bool bit10) = 0;  // 0x1087060
+  virtual const DodgeEntry& Entry(int32_t type) = 0;           // 0x10862e0
+  virtual Vec3 DirectionHint() = 0;                            // 0x1087220(mgr, &out)
+  virtual bool TrackerTarget() = 0;                            // 0xf310a0(tracker)
+  virtual uint64_t VolumeHandle() = 0;                         // 0xfae210([HeroPointerCache+0x1e8], &h, &zero)
+  virtual const void* Resolve(uint64_t handle) = 0;            // 0x28a8970(&h)
+  virtual Vec3 EntityPos(const void* entity) = 0;              // 0x378800(entity)
+  virtual int32_t TargetKind(const void* entity, const Vec3& dir) = 0;  // 0x10863e0(mgr, entity, &dir)
+  virtual Vec3 DodgeDirection(const Vec3& dir) = 0;            // 0x1085810(mgr, &out, &dir)
+  virtual uint32_t EntryClass(const DodgeEntry& e) = 0;        // e vf1
+  // 0xf30350(tracker) -> path with +0x5f == 4: 0x29e7250(path, &p, 0x378800(actor), &t, 0, 8), 0x429df0(path, &out, t).
+  virtual bool LedgeTangent(Vec3& tangent) = 0;
+  virtual bool AssistMode() = 0;                               // 0x1138d30(tm)
+  // 0x29bd7b0(&[0x3674340([tm+0x50])+0x1c]) when its class is HeroStateJumpOffTarget 0xb2472b0: its +0x174.
+  virtual bool JumpOffTarget(uint32_t& f174) = 0;
+  virtual Vec3 MoverVelocity() = 0;                            // [HeroPointerCache+0xf8] vf+0x80(&v, 1)
+  virtual bool AirDodgeBlocked() = 0;                          // tm vf244 0x11319b0(0, &zero)
+  virtual bool TraversalDodge(const void* entity) = 0;         // tm vf33 0x1106930
+  virtual uint64_t EntityHandle(const void* entity) = 0;       // 0x34d2b10(&out, entity)
+  virtual bool Request(uint32_t cls, const JumpDodgeRequest& r) = 0;  // [tm+0x50] vf+0x50(cls, &r)
+  virtual bool InputHeld() = 0;                                // [tm+0x50] byte +0xe38
+  virtual void Consume() = 0;                                  // 0x1056b90([tm+0x60], 0x5f911068, 0, 0, 0)
+  virtual bool Fallback(uint8_t kind, uint32_t flags, const SwingJumpData* data, const void* entity, float minTime) = 0;  // tm vf29 0x1105fe0
+};
+
+// 0x1105420(tm, window, dir, kind, flags, data, entity, minTime, type); type -1: the dodge manager picks it. Writes
+// tm +0xb64 only.
+bool TransitionJump(TransitionManager& tm, float window, const Vec3* dir, uint8_t kind, uint32_t flags,
+                    const SwingJumpData* data, const void* entity, float minTime, int32_t type,
+                    const TransitionJumpWorld& w, TransitionJumpEnv& env);
+
+}  // namespace msm2::state

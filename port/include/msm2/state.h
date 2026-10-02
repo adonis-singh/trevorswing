@@ -353,7 +353,9 @@ struct TransitionManager {
   uint64_t fb48;     // +0xb48 cleared by TransitionSwingJump
   uint8_t padb50[0xb58 - 0xb50];
   float hunterDelay;  // +0xb58 0.001 after a swing start, >= 2 after a failed one
-  uint8_t padb5c[0xb78 - 0xb5c];
+  uint8_t padb5c[0xb64 - 0xb5c];
+  uint32_t jumpTime;  // +0xb64 frame value 0xc10e708 (bits) when TransitionJump passed its gate
+  uint8_t padb68[0xb78 - 0xb68];
   float hunterHitTime;   // +0xb78 frame value 0xc10e708 when the hunter had a point
   float swingPressTime;  // +0xb7c frame value 0xc10e708 when the hold passed
   uint8_t padb80[0xb98 - 0xb80];

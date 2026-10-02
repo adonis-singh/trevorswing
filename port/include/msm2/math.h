@@ -140,6 +140,8 @@ float Len2(const Vec3& v);
 float Dist(const Vec3& a, const Vec3& b);
 // 0x38a3d0 Normalize: if max abs component > 0: v *= 1/m; v *= 1/sqrt((y^2 + x^2) + z^2); else v unchanged.
 Vec3 Norm(const Vec3& v);
+// 0x4c1790: Norm(v), or the fallback when max abs component is not > 0.
+Vec3 NormOr(const Vec3& v, const Vec3& fallback);
 // Inline SetLen idiom: q = (x*x + y*y) + z*z; q < 1e-15 ? (L,0,0) : v*(L/sqrt(q)). Inline sites may use a
 // different sum order; check per site.
 Vec3 SetLen(const Vec3& v, float L);

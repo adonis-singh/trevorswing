@@ -33,6 +33,11 @@ Vec3 Norm(const Vec3& v) {
   return V3(k * x, k * y, k * z);
 }
 
+Vec3 NormOr(const Vec3& v, const Vec3& fallback) {
+  sf m = fmax_sse(fmax_sse(fabs_bits(sf(v.z)), fabs_bits(sf(v.y))), fabs_bits(sf(v.x)));
+  return m > 0.0f ? Norm(v) : fallback;
+}
+
 Vec3 SetLen(const Vec3& v, float L) {
   sf x = v.x, y = v.y, z = v.z;
   sf q = (x * x + y * y) + z * z;

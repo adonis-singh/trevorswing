@@ -15,6 +15,8 @@ namespace msm2::state {
 
 // 0x12dec80 JumpData_Ctor on 0x3674cd0: the HeroStateJump request defaults (typeId: global 0xb245f0c).
 FallData JumpDataBase(uint32_t typeId);
+// 0x12df2d0 JumpData_SetType: type 0x2a is stored as 3 with flag 0x100.
+void SetJumpType(FallData& d, uint32_t type);
 
 // The calls of 0xf3ba60 besides the motion part (JumpSwingData).
 struct SwingJumpFillEnv {

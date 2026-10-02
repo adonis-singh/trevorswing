@@ -81,6 +81,15 @@ FallData JumpDataBase(uint32_t typeId) {
   return d;
 }
 
+void SetJumpType(FallData& d, uint32_t type) {
+  if (type == 0x2a) {
+    d.type = 3;
+    d.flags |= 0x100;
+  } else {
+    d.type = uint8_t(type);
+  }
+}
+
 SwingJumpData SwingJumpFill(uint32_t type, float height, SwingJumpFillEnv& env) {
   SwingJumpData d;
   const JumpMotionConfig mc = env.MotionConfig(type);
@@ -188,12 +197,7 @@ bool TransitionGroundJump(TransitionManager& tm, uint8_t type, uint32_t flags, c
   FallData jd = JumpDataBase(w.typeId);
   jd.dir = abilities::JumpDataDirection(d, {0.0f, 1.0f, 0.0f});
   jd.f74 = tm.f7d4;
-  if (jt == 0x2a) {  // 0x12df2d0
-    jd.type = 3;
-    jd.flags |= 0x100;
-  } else {
-    jd.type = uint8_t(jt);
-  }
+  SetJumpType(jd, jt);
   jd.anim = s.anim;
   jd.f40 = v40;
   jd.vy = s.f14;

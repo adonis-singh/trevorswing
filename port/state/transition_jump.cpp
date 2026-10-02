@@ -1,0 +1,183 @@
+// HeroTransitionManager TransitionJump 0x1105420 (docs/re/abilities/dodge.md).
+#include "msm2/state_transition_jump.h"
+
+#include <cstring>
+
+#include "msm2/abilities_swing_corner.h"
+
+namespace msm2::state {
+
+namespace {
+
+constexpr uint32_t kHeroDodgeJump = 0xc5043bf2, kHeroDodgeAir = 0xd92af381;  // DodgeEntry vf1
+constexpr uint32_t kJumpButton = 0xd69724b0, kDodgeButton = 0x5f911068;
+
+// ucomiss with 0: NaN compares equal.
+bool NonZero(float f) { return f < 0.0f || f > 0.0f; }
+
+uint32_t EntityIdBits(const void* e) {
+  uint16_t a;
+  uint32_t b;
+  std::memcpy(&a, static_cast<const uint8_t*>(e) + 8, sizeof a);
+  std::memcpy(&b, static_cast<const uint8_t*>(e) + 0xc, sizeof b);
+  return uint32_t(a & 0x7ff) << 20 | (b & 0xfffff);
+}
+
+JumpDodgeRequest RequestOf(const FallData& j) {
+  JumpDodgeRequest r{};
+  std::memcpy(r.jump, &j, sizeof r.jump);
+  return r;
+}
+
+}  // namespace
+
+bool TransitionJump(TransitionManager& tm, float window, const Vec3* dir, uint8_t kind, uint32_t flags,
+                    const SwingJumpData* data, const void* entity, float minTime, int32_t type,
+                    const TransitionJumpWorld& w, TransitionJumpEnv& env) {
+  if ((tm.f7c0 >> 10 & 1) || (tm.f7c0 >> 5 & 1) || (tm.f7c0 >> 14 & 1)) return false;
+  tm.jumpTime = w.frameTime;
+  const bool jumpButton = flags >> 5 & 1;
+  const uint32_t button = jumpButton ? kJumpButton : kDodgeButton;
+  const bool noVolume = (flags & 0x10) || (tm.f7c4 >> 23 & 1);
+  const bool needTarget = flags >> 9 & 1;
+
+  bool press;
+  if (!jumpButton && !(w.managerFlags >> 6 & 1)) {
+    const bool tap = env.PressedAlt(button, window);
+    const bool held = env.Held(button);
+    const bool blocked = env.ActionDown(0xcd07a28);
+    press = tap || (held && !blocked && (w.assist == 0 || !(tm.f802 & 8)));
+  } else {
+    press = env.Pressed(button, window);
+  }
+  if (!press && !jumpButton) press = env.InputQueued();
+  if (!(flags & 1) && !press) return false;
+
+  if (type == -1) type = env.DodgeType(kind, data, tm.f7d4, flags >> 10 & 1);
+  const DodgeEntry* dd = &env.Entry(type);
+  if (!dd->valid) return false;
+
+  Vec3 d = dd->backward ? -tm.facing : tm.facing;
+  if (dir) {
+    d = *dir;
+  } else {
+    const Vec3 h = env.DirectionHint();
+    if (NonZero(h.x) || NonZero(h.y) || NonZero(h.z)) d = env.DirectionHint();
+  }
+  const bool stickOn = tm.f7d4 >= w.stickMin;
+  const bool stick = stickOn && !(flags & 2);
+  if (stick) d = tm.stick;
+  if (flags >> 12 & 1) {
+    if (!stickOn) return false;
+    if ((sf(d.y) * tm.facing.y + sf(d.x) * tm.facing.x) + sf(d.z) * tm.facing.z > -0.75f) return false;
+  }
+
+  const void* target = nullptr;
+  if (!noVolume && type == 0x24 && !env.TrackerTarget()) {
+    const uint64_t h = env.VolumeHandle();
+    if ((h >> 33 & 1) && (target = env.Resolve(h))) {
+      if (!stick) {
+        const Vec3 p = env.EntityPos(target);
+        d = NormOr({float(sf(tm.pos.x) - p.x), -0.0f, float(sf(tm.pos.z) - p.z)}, -tm.facing);
+      }
+      const int32_t k = env.TargetKind(target, d);
+      if (k == 0xb) type = 0x26;
+      else if (k == 0xa) type = 0x25;
+      dd = &env.Entry(type);
+    }
+  }
+
+  d = env.DodgeDirection(d);
+  SwingJumpData s = SwingJumpFill(uint32_t(type), 0.0f, env);
+  if (dd->maxJumpGravity >= 0.0f)
+    s.jumpGravity = float(fmin_sse(fabs_bits(sf(dd->maxJumpGravity)), sf(s.jumpGravity)));
+  const sf inv = sf(0.0f) < w.moverDt ? sf(1.0f) / w.moverDt : sf(0.0f);
+  const Vec3 vel{float(((sf(w.moverPos.x) - w.moverPrev.x) - w.moverPlatform.x) * inv),
+                 float(((sf(w.moverPos.y) - w.moverPrev.y) - w.moverPlatform.y) * inv),
+                 float(((sf(w.moverPos.z) - w.moverPrev.z) - w.moverPlatform.z) * inv)};
+  const Vec3 up{0.0f, 1.0f, 0.0f};
+
+  if (env.EntryClass(*dd) == kHeroDodgeJump) {
+    if (needTarget) return false;
+    if (!(tm.f7c4 >> 14 & 1) && !(0.0001f >= w.charge)) return false;
+    const sf time = sf(0.0f) < dd->fb4 ? sf(dd->fb4) : fmax_sse(sf(dd->f48), sf(0.0f)) + fmax_sse(sf(dd->f44), sf(0.0f));
+    const sf rate = fmax_sse(sf(dd->fb8), sf(minTime)) / time;
+    FallData j = JumpDataBase(w.jumpDodgeTypeId);
+    j.size = 0xa5;
+    j.flags |= 1;
+    Vec3 t;
+    if (env.TrackerTarget() && env.LedgeTangent(t)) d = -t;
+    j.dir = abilities::JumpDataDirection(d, up);
+    j.f74 = 1.0f;
+    SetJumpType(j, uint32_t(type));
+    j.vy = s.f14;
+    j.hspeed = (flags & 4) ? 0.0f : float(rate);
+    j.gravity = s.gravity;
+    j.jumpGravity = s.jumpGravity;
+    j.anim = s.anim;
+    if (env.AssistMode()) j.flags |= 0x40;
+    uint8_t rf = 1;
+    const uint32_t fa0 = entity ? EntityIdBits(entity) : 0;
+    rf |= (flags & 1) ? 5 : 3;
+    uint32_t f9c = 0;
+    if (env.JumpOffTarget(f9c)) rf |= 0x18;
+    if (type == 0x2e || type == 0x30) rf |= 0x20;
+    if (data && data->f0c != 0x3e) {
+      j.f40 = vel;
+      j.f92 = uint8_t(data->f0c);
+    }
+    JumpDodgeRequest r = RequestOf(j);
+    std::memcpy(r.handle, &f9c, 4);
+    std::memcpy(r.handle + 4, &fa0, 4);
+    r.flags = rf;
+    if (!env.Request(0xb2464b0, r)) return false;
+    if (!env.InputHeld()) env.Consume();
+    return true;
+  }
+
+  if (env.TrackerTarget() || env.EntryClass(*dd) != kHeroDodgeAir) return env.Fallback(kind, flags, data, entity, minTime);
+  if (!target && !entity && !(0.0f >= w.managerF1cf4) && !(w.managerFlags & 0x80)) return false;
+  const Vec3 mv = env.MoverVelocity();
+  if (!target && !entity && !(mv.y >= 0.0f) && !(w.moverF6e0 >= 0.5f)) return false;
+  if (env.AirDodgeBlocked()) return true;
+  if (needTarget) {
+    if (!target) return false;
+  } else if (!(flags >> 11 & 1) && env.TraversalDodge(entity)) {
+    return true;
+  }
+
+  FallData j = JumpDataBase(w.airDodgeTypeId);
+  j.size = 0xa5;
+  j.f9a |= 1;
+  j.flags |= 1;
+  j.dir = abilities::JumpDataDirection(d, up);
+  j.f74 = 1.0f;
+  SetJumpType(j, uint32_t(type));
+  j.vy = s.f14;
+  j.hspeed = dd->airSpeed;
+  j.gravity = s.gravity;
+  j.jumpGravity = s.jumpGravity;
+  j.f40 = vel;
+  j.anim = s.anim;
+  if (env.AssistMode()) j.flags |= 0x40;
+  uint64_t handle = 0;
+  uint8_t rf = 0;
+  if (target) {
+    handle = env.EntityHandle(target);
+    rf |= 4;
+  } else if (entity) {
+    handle = env.EntityHandle(entity);
+    rf |= 2;
+  }
+  if (flags & 0x80) rf |= 8;
+  rf |= 1;
+  if (data && data->f0c != 0x3e) j.f92 = uint8_t(data->f0c);
+  JumpDodgeRequest r = RequestOf(j);
+  std::memcpy(r.handle, &handle, sizeof handle);
+  r.flags = rf;
+  if (!env.Request(0xb2429f0, r)) return false;
+  if (!env.InputHeld()) env.Consume();
+  return true;
+}
+
+}  // namespace msm2::state
