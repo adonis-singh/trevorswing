@@ -841,3 +841,7 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   So a new instance syncs to the layer slot's record whenever it holds a phase. Open: where slot +0x1c is written
   (the layer's current window each frame?). 0x28d03af writes the previous current instance's phase into the new
   instance +0x3f8 (the 0.3295 at 4051).
+- Slot +0x1c's writer: the layer advance fn_28d4b80 clocks the layer's instances in order (fn_28db140 at 0x28d4e57,
+  src = [rsp+0x58], the previous instance's returned record; skip byte from the instance's +8 bit 1) and copies each
+  returned record into slot +0x1c..+0x2f (0x28d4e69). So at a request the slot holds the newest instance's window from
+  the last advance (the move clip's), and the new instance's first clock syncs to it.
