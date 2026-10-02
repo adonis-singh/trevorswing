@@ -244,10 +244,11 @@ class word 16 (the blend-out time).
   flags = (flags & ~0x380000) | 0x1000000, 0x28d5050, layer update; else if 0x200000 (already blending out) -> 0,
   else AnimInstance_BlendOut(in, scale * word16, 1) (port BlendOut(in, secs, true)), 0x28d5610, slots +4 |= 0x24.
 - 0x28caf40(graph, layer): 0x28d1a20 on the layer's current (scale 1, immediate 0), then every listener in the
-  bitmask +0xcd0 (slots +0xcd4) gets vf+0x58(layer). From Remove the second blend-out is a no-op.
-- FindLayer 0x28cc1a0(graph, hash): every live handle in slot order (0x28d28a0: bitmask slots+0x30, handles
-  slots+0xe0), the first whose instance has class hash, else null. That includes instances that are blending out,
-  and is not limited to the current one.
+  bitmask +0xcd0 (slots +0xcd4) gets vf+0x58(layer). From Remove it blends out the layer's current as 0x28d5610
+  (inside the first 0x28d1a20) re-picked it, so a second instance can go.
+- FindLayer 0x28cc1a0(graph, hash): the layers' current handles in layer order (0x28d28a0: bitmask slots+0x30,
+  table slots+0xe0, the table Handle_Get 0x28d2480 reads), the first whose instance has class hash, else null.
+  Instances blending out are not seen. (Corrected 10-02 03:40 after swing-host's 9982938b; graph_test 724/724.)
 
 ## Phase 2 row 3, frame half: GTA's motion-tree compose (located 10-02 01:00)
 
