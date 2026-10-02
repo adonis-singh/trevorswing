@@ -320,6 +320,7 @@ public:
         vel_ = s.vel;
         forward_ = s.forward;
         cam_ = s.camera;
+        camRendered_ = s.camera;
         pad_ = pad;
         inputNow_ += dt;
         input_->frame(rawPad(pad), inputNow_, dt);
