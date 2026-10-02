@@ -226,6 +226,21 @@ port/state/direction_tag.cpp. state_jump_dodge_proc_oracle runs OnEnter, OnExit,
 from the exe (the direction tags and HeroStateJump vf28 real): 1M cases each, 14M checks, 0 mismatches; mutations
 54/55 (the survivor drops a max with 0 under fabs).
 
+## Not ported: HeroStateJumpDodgeLand and HeroStateSplineDodge
+
+HeroStateJumpDodgeLand (processor vtable 0x5456250, driver 0x5456378) derives from HeroStateIdle/IdleLocal, a
+ground state. Under GOAL's mode switch a grounded state returns the ped to GTA, so JumpDodge vf28's land request
+(0x6c bytes, above) is where the host hands over.
+
+HeroStateSplineDodge (processor vtable 0x5459b10, driver 0x5459be0) is entered only from vf29, which needs a
+tracker target (0xf310a0). The host never sets one. The state is an animation-driven dodge around that target:
+OnEnter 0x1317690 takes the direction from the request +0x24; when it is zero, the tag is request +0x34 and the
+direction an actor transform row by that tag (0x13eb3383 row 0, 0x3444af63 row 2, 0xa97bead5 -row 2, else -row 0),
+otherwise macro 0x20 when its y >= 0.5, else the 0x119ed90 tag (0.707) and macro 0x400. Then mover +0x77c |= 0xa0,
+AnimGraph_Request of request +0x30 (-1.0), and HeroDodgeManager_Start kind 8 with the direction; vf20/vf21 hold and release a lock on the target while +0x100 (actor value
+0x838a94f1) is > 0. The driver's vf12 0x1317d00 is its CheckTransitions (clip time against +0x140, then the TM
+transitions).
+
 ## Facing toward a target: 0x12fb650
 
 Called by both AirDodge halves and by HeroStateRollLocal OnEnter 0x12fcac0 and 0x12fa4d0 with (out0, facing,
