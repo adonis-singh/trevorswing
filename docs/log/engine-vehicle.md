@@ -163,6 +163,16 @@ Done:
   0x10473e0 was liftBadTarget) and skips the replay's own patch_jump stubs; lift_physics.sh takes its --site list from
   engine/tools/traffic/icall_sites.py (same 216 sites as its awk); lift.py decodes a register jmp as a jump table
   before using its --site (0x4f9ff8 is a table in a leaf function, which icall_sites.py cannot tell without .pdata).
+- After the re-lift, drive-18 translation vs original: ProcessPhysics 4,977/0, ProcessControl 2,367/0 (AI step
+  included, with the dbbf90 trace added to lift_ai.sh, PATCH to engine-traffic), contact 16,695/0. The control mismatches
+  came from the replay: the stack the call can still write reaches past the 0x4000 dump (dead window is now the exe's
+  1 MB stack reserve), and invoke left host registers in rbx/rsi/rdi/r10-r15 (now zeroed, like the translation's Cpu).
+- --loop on drive-13: original and translation byte-identical. On drive-18 (the first recording with veh_control
+  in the loop) the original itself faults in 469 of 763 ProcessControl calls: a pool's free list at 0x1e70111
+  (+0x28 head, +0x18 count) runs dry, since the AI step allocates tasks there and the game frees them outside the
+  recorded calls; the pool headers are in no dump. From there the translation takes untraced paths (0x6d812c ...), so
+  drive-18's loop is no check of ProcessControl until the loop restores those pools. A call to an untranslated
+  target (liftBadTarget) now stops that call under --port/--loop instead of aborting the run.
 
 Next:
 - veh-drive-17: why the game stops (hook log); then all hooks vs recording, --port, --loop on it.
