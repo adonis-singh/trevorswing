@@ -8,8 +8,8 @@
 // Checked: every run leaves through jumpDown before 6 s with the request's direction, distance, run and mount and
 // force set; the hero then faces within 10 deg of the request's direction; the camera modes and the free run enter
 // are set once on entry; the mover flags (+0x154 bit 0, +0x77c 0xa0) are on while the state runs and off after it.
-// Printed: per request the clip, frames, the hero's travel (0 until anim/bake_root.py bakes the Sprint_Vault_Plant /
-// Pivot classes' root tracks) and the facing error.
+// Printed: per request the clip, frames, the hero's travel (about 0: the Sprint_Vault_Plant / Pivot clips are in place)
+// and the facing error.
 // Usage: pivot_host <recordings> <test set> <data/anim/graph>
 #include <cmath>
 #include <cstdio>
