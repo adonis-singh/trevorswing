@@ -243,3 +243,15 @@
   0x132853a) on every entry.
 - state_swing_start reads 0x59 from TS_setting: testset.1002-1507, 27 sessions, 61,233 checks, 0 mismatches.
 - Deleted data/gta/tuning/high_swings.tsair13 (notice 14:33).
+
+## 10-02 15:30-15:35 clip event table with two groups
+
+- launch-port 15:16: HandPlant_ToPerch leaves the launch 13 frames early on the host; peter.tsag has no events for
+  its clips 0xd0a85eda / 0x86c51f75. Only spiderman_traversal.animset exists for Peter's traversal (asset_list), so
+  no set is missing from the stack. Both clips have 9 events; the reader started the table 4 bytes late.
+- Event section 0x6962F7DE: the group hashes, then one -1 when there are groups, so the table starts at
+  toff + 4 x groups + 4 (0 groups: toff). Over Peter's stack (data/scratch/lead/handplant/survey.py): 0 groups
+  1,409 of 1,424 clips parse with either start, 1 group 1,025 of 1,050 both, 2 groups 0 of 40 old, 40 of 40 new.
+  The 40 regain 37 AllowEarlyTransition, 21 0xafea2dde, 5 StopWebLine, 0xc2b52c3b and others.
+- 0x86c51f75: AllowEarlyTransition 0x3bff28c9 at 4681 (Miles' 0x96aaf654 the same, 0.200 s in MSM2).
+- peter.tsag 3,186 -> 3,257 events; the installed file equals main's output.
