@@ -1,10 +1,39 @@
-# GTA's frame: the gameSkeleton update tree
+# GTA's frame and init: the gameSkeleton
 
-What GTA runs each frame, in order, read from memory dumps with `engine/tools/gta_skeleton.py <dump>` (the hook's
-dump_memory; traffic_21 and traffic_23 held dumps, two boots, give the same tree). Phase 2's frame loop runs the
-translated systems in this order.
+What GTA initialises and what it runs each frame, in order, read from memory dumps with
+`engine/tools/gta_skeleton.py <dump>` (the hook's dump_memory; traffic_21 and traffic_23 held dumps, two boots, give
+the same tree). Phase 2's frame loop runs the translated systems in this order, and its boot runs the translated
+init functions below.
 
-## Layout (RAGE gameSkeleton)
+## Registered systems (init and shutdown)
+
+[.data 0x29c7b28] is the array of registered systems, u16 count at +8 (232), capacity +0xa (240). Entry (0x28):
+{init fn, shutdown fn, u32, u32, u32 init types, u32 shutdown types, u32 name hash}. Init types (RAGE): 1 core,
+2 before map loaded, 4 after map loaded, 8 session. The functions take the init type. Those the traffic and ped
+translations depend on:
+
+| System | init types | init | shutdown |
+|---|---|---|---|
+| CModelInfo | 0x2 | 0x1334ad0 | 0x1335960 |
+| CVehicleMetadataMgr | 0x2 | 0xf2f4a0 | 0xf2f5a0 |
+| CVehicleModelInfo | 0x4 | 0x1349a30 | 0x1349a70 |
+| CHandlingDataMgr | 0x6 | 0xe1f230 | 0xe1f610 |
+| CPopZones | 0x6 | 0xd90a30 | - |
+| CGameWorld | 0xa | 0xc4f210 | - |
+| CPopCycle | 0xc | 0xd8c8c0 | - |
+| CPED | 0xc | 0x1b3bc30 | 0x1b3bcb0 |
+| CVehiclePopulation | 0xd | 0xf02370 | 0xf03450 |
+| CStreaming | 0x8 | 0x4d9480 | 0x4d9790 |
+| CPathFind | 0x8 | 0xf64070 | 0xf64080 |
+| CPedPopulation | 0x8 | 0xd6a6d0 | 0xd6a880 |
+| CVehicleAILodManager | 0x8 | 0xf64ce0 | - |
+| CPopulationStreaming | 0x8 | 0x4d5170 | 0x4d51b0 |
+| CObjectPopulationNY | 0x9 | 0x1126910 | 0x1126920 |
+| CPedAILodManager | 0x9 | 0xd939c0 | 0xd93ba0 |
+
+97 of the 232 names resolve; the order inside an init type (dependency levels) is not read yet.
+
+## Update tree layout
 
 - Group: vtable 0x248fce0 (dtor 0x15c210, Update 0x15c260: runs each child's vf1 in list order). Element: vtable
   0x248fcc0, Update calls the function at +0x20 (no arguments). Both: +0x10 u32 name hash (atStringHash, joaat of

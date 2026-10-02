@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""GTA's per-frame update order: the gameSkeleton update tree in a TSMEM001 memory dump (the hook's dump_memory).
+"""GTA's gameSkeleton in a TSMEM001 memory dump (the hook's dump_memory): the registered systems with their init and
+shutdown functions, then the update tree of every update mode (what runs each frame, in order).
 
   python3 engine/tools/gta_skeleton.py <dump> [GTA5_Enhanced.dump.exe]
 
-Update nodes (RAGE gameSkeleton): group vtable rva 0x248fce0 (Update 0x15c260 runs the children in list order),
-element vtable 0x248fcc0 (Update calls the function at +0x20). Both: +0x10 u32 name hash, +0x18 next sibling; a
-group's first child at +0x20. Each update mode is a heap record {u32 type, first node, link}; type 2 is the
-gameplay frame. Names: atStringHash (joaat of the lowercased name) of the exe's strings and of NAMES, with or without a
-leading 'C'; unresolved names print as the hash.
+Registered systems: array at [.data 0x29c7b28], u16 count at +8; 0x28-byte entries {init fn, shutdown fn, u32, u32,
+u32 init types, u32 shutdown types, u32 name hash}. Init types are RAGE's: 1 core, 2 before map loaded, 4 after map
+loaded, 8 session.
+Update nodes: group vtable rva 0x248fce0 (Update 0x15c260 runs the children in list order), element vtable 0x248fcc0
+(Update calls the function at +0x20). Both: +0x10 u32 name hash, +0x18 next sibling; a group's first child at +0x20.
+Each update mode is a heap record {u32 type, first node, link}; type 2 is the gameplay frame.
+Names: atStringHash (joaat of the lowercased name) of the exe's strings and of NAMES, with or without a leading 'C';
+unresolved names print as the hash.
 """
 import re
 import struct
@@ -19,12 +23,20 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gta_memory import GtaMemory  # noqa: E402
 
+REGISTRY = 0x29c7b28
 GROUP_VT, ELEM_VT = 0x248fce0, 0x248fcc0
 # System names the exe holds no string for, resolved against the dump's hashes.
 NAMES = """CVehiclePopulation CPedPopulation CPopZones CMapAreas CVehicleAILodManager CPedAILodManager
 CObjectPopulationNY CNetworkTelemetry CRandomEventManager CRoadBlock CScenarioManager CGameLogic CStuntJumpManager
 CJunctions CPhoneMgr CTask CTheScripts camManager CLODLightManager CVehicleDeformation CVisualEffects CLoadingScreens
-CCheat PedHeadshotManager""".split()
+CCheat PedHeadshotManager CPopCycle CVehicleChaseDirector CAnimSceneManager CScriptPeds CTacticalAnalysis CGameWorld
+CProcObjectMan CIplCullBox CGtaAnimManager CAmbientModelSetManager CLadderMetadataManager CScriptEntities CPostScan
+CThePopMultiplierAreas CVehicleMetadataMgr CWater CShaderLib CAgitatedManager CPopulationStreaming CPathFind
+CGameWorldHeightMap CPrioritizedClipSetRequestManager CBusySpinner CVehicleModelInfo CWorldPoints
+CClipDictionaryStoreInterface CFocusEntityMgr CFrontendStatsMgr CRiots CHandlingDataMgr CReplayMgr CGestureManager
+CCombatInfoMgr CStatsMgr CCoverFinder CTexLod CCullZones CInstanceStore CDLCScript CAnimBlackboard
+CTaskClassInfoManager CControlMgr CRestart CDispatchData CVehicleCombatAvoidanceArea CRenderer CPatrolRoutes
+CAssistedMovementRouteStore CPortalTracker CVehicleRecordingMgr""".split()
 
 
 def joaat(s):
@@ -52,9 +64,24 @@ def main(dump, exe):
     mem = GtaMemory(dump)
     base, size = mem.image_base, mem.image_size
     group, elem = base + GROUP_VT, base + ELEM_VT
+    name = names(exe)
 
     def q(a):
         return struct.unpack_from("<Q", mem.page(a & ~0xfff), a & 0xfff)[0]
+
+    def label(h):
+        return f"{name[h]} ({h:08x})" if h in name else f"{h:08x}"
+
+    def fn(v):
+        return f"0x{v - base:x}" if v else "-"
+
+    entries, count = q(base + REGISTRY), q(base + REGISTRY + 8) & 0xffff
+    print(f"registered systems: {count}")
+    for k in range(count):
+        e = entries + 0x28 * k
+        types = q(e + 0x18)
+        print(f"  {label(q(e + 0x20) & 0xffffffff)} init {types & 0xffffffff:#x} {fn(q(e))} "
+              f"shutdown {types >> 32:#x} {fn(q(e + 8))}")
 
     def scan(pred):
         for start, n, off in mem.chunks:
@@ -67,10 +94,6 @@ def main(dump, exe):
     linked = {q(a + 0x18) for a in nodes} | {q(a + 0x20) for a in nodes if q(a) == group}
     roots = np.array(sorted(a for a in nodes if a not in linked), dtype=np.uint64)
     modes = sorted((at, v) for at, v in scan(lambda a: np.isin(a, roots)))
-    name = names(exe)
-
-    def label(h):
-        return f"{name[h]} ({h:08x})" if h in name else f"{h:08x}"
 
     def walk(a, depth):
         while a:
@@ -79,7 +102,7 @@ def main(dump, exe):
                 print(f"{'  ' * depth}{label(h)}")
                 walk(q(a + 0x20), depth + 1)
             else:
-                print(f"{'  ' * depth}{label(h)} 0x{q(a + 0x20) - base:x}")
+                print(f"{'  ' * depth}{label(h)} {fn(q(a + 0x20))}")
             a = q(a + 0x18)
 
     for typ, root in sorted((q(at - 8) & 0xffffffff, root) for at, root in modes):
