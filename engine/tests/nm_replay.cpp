@@ -6,7 +6,8 @@
 // timeGetTime (the agent's random seed on its first activation, 0x2120eeb) reads the game's values (euphoria.spec
 // nm_time). RAGE tasks (dynamicBalancer's NmRsCBU_DBMBalanceSolve) run when they are queued, on the calling thread: the
 // enqueue 0x141f70(task +0x150) runs the worker's 0x141e20 instead, so the call's own waits 0x142280 and 0x142360 find
-// them done; the words the game's worker writes in the task slots are left out of the game diff.
+// them done; the words the game's worker writes in the task slots are left out of the game diff. The CRT's
+// WakeAllConditionVariable (thread-safe static init, injuredOnGround's first step) wakes nobody, the replay runs one thread.
 //   tse_nm_replay <dir> [--missing out] [--trace out] [--poison seed]
 #include "body_residue.h"
 #include "../src/core/lifted/teb.h"
@@ -18,7 +19,11 @@ namespace {
 
 constexpr uint64_t kTimeGetTimeSlot = 0x5121f0c, kTaskEnqueue = 0x141f70, kTaskRun = 0x141e20,
                    kTaskRing = 0x2e6f6f0;
+// .data pointer the CRT resolves at startup; _Init_thread_notify 0x241a6e8 calls it
+constexpr uint64_t kWakeAllConditionVariable = 0x2e97510;
 MSABI uint32_t timeFromGame() { return held::timeRead(); }
+MSABI void wakeNobody(void*) {}
+void placed() { *(uint64_t*)(gd::g_exe.base + kWakeAllConditionVariable) = (uint64_t)&wakeNobody; }
 
 MSABI void taskNow(uint64_t node) {
     const uint64_t task = *(uint64_t*)(node + 8);
@@ -119,14 +124,14 @@ bool taskWorkerWord(uint64_t a) {
 int main(int argc, char** argv) {
     const held::Call calls[] = {
         {"nm_activate", {}, setup, 0x2114060,
-         [](const ts::Regs& r) { tse::euphoria::nmActivate(r.rsp, r.rcx, r.rdx, r.r8, r.r9); }, {}, nullptr,
+         [](const ts::Regs& r) { tse::euphoria::nmActivate(r.rsp, r.rcx, r.rdx, r.r8, r.r9); }, placed, nullptr,
          activationResidue, {}, nullptr, false, true, "nm_time"},
         {"nm_prestep", {}, setup, 0x2116e00,
-         [](const ts::Regs& r) { tse::euphoria::nmPreStep(r.rsp, r.rcx, dtOf(r)); }},
-        {"nm_step", {}, setup, 0x2116fd0, [](const ts::Regs& r) { tse::euphoria::nmStep(r.rsp, r.rcx, dtOf(r)); }, {},
-         nullptr, stepResidue, taskWorkerWord},
+         [](const ts::Regs& r) { tse::euphoria::nmPreStep(r.rsp, r.rcx, dtOf(r)); }, placed},
+        {"nm_step", {}, setup, 0x2116fd0, [](const ts::Regs& r) { tse::euphoria::nmStep(r.rsp, r.rcx, dtOf(r)); },
+         placed, nullptr, stepResidue, taskWorkerWord},
         {"nm_post", {}, setup, 0x2112c50,
-         [](const ts::Regs& r) { tse::euphoria::nmPost(r.rsp, r.rcx, r.rdx, r.r8); }},
+         [](const ts::Regs& r) { tse::euphoria::nmPost(r.rsp, r.rcx, r.rdx, r.r8); }, placed},
     };
     if (argc < 2) {
         std::fprintf(stderr, "usage: %s <dir> [--missing out] [--trace out] [--poison seed]\n", argv[0]);
