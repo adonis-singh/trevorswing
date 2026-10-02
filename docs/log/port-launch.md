@@ -489,4 +489,4 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   data/scratch/launch-port/peter_swing_intro_launch.*): Web_Swing_Intro_2LH requested at 7615, pl_enter at 7618
   with Web_Swing_Sling_Mid_2H on the same frame. So MSM2 also starts the sling over the intro. Video sheet
   (data/scratch/launch-port/sheet/sheet.jpg, frames 7600-7690): arms-spread fall at 7614/7616, upright arms-up
-  sling pose at 7618, knees tucked 7622-7625, flight from 7640: a 2-frame pose change in MSM2 as well.
+  sling pose at 7618, knees tucked 7622-7625, flight from 7640. The take ran at ~21 fps (48 ms frames at 7616-7618), so the pose change takes ~0.1 s.
