@@ -18,5 +18,9 @@
     0,
     160
   ],
-  "seed_takeoff": true
+  "seed_takeoff": true,
+  "split": {
+    "row": 91,
+    "why": "the take-off roof edge comes between camera and hero at 91 (GTA's roof; Peter's at 95), then the swing attach at 98 picks the line end from GTA's buildings (rope 42.3 vs 42.0 m, sbs-20261002-171902)"
+  }
 }
