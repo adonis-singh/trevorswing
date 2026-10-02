@@ -1,0 +1,10 @@
+{
+  "save": "peter_tower",
+  "pad": "harness/pads/testset/swing_launch.pad",
+  "hero": "peter",
+  "expect_states": {
+    "HeroStateZipToPointLaunch": 1,
+    "HeroStateSwing": 1
+  },
+  "covers": "Peter: the high_swings opening, a swing into a wall run, LT pulsed with RT held (point launch from the wall run), A through the launch window: the Peter point-launch side-by-side."
+}
