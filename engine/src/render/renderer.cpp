@@ -330,8 +330,10 @@ struct Renderer::Impl {
     std::unordered_map<uint32_t, uint32_t> geomUv2;  // grass_fur_mask geometry -> first drawables.tsc uv2 row
     SceneLights sceneLights;
     Occlusion occlusion;
+    std::span<const fmt::TcModBox> tcBoxes;
     uint32_t lightFalloffVar, lodlightRangeVar;
     uint32_t cloudDensityVar, cloudSoftnessVar, cloudOpacityVar, fogShadowAmountVar, fogShadowFalloffVar, fogShadowBaseVar;
+    uint32_t shadowDistanceMultVar;
     uint32_t spriteBrightnessVar, spriteTwinkleVar;
     uint32_t skySunHdrVar, skyMoonItenVar, skyStarsItenVar, skySunDiscSizeVar, skyMoonDiscSizeVar;
     uint32_t lodMultVar, ssaoIntenVar;
@@ -373,6 +375,7 @@ struct Renderer::Impl {
           values(c.drawables.get<Vec4f>("values")),
           sceneLights(c),
           occlusion(c),
+          tcBoxes(c.world.get<fmt::TcModBox>("tcmods")),
           lightFalloffVar(timecycle.var("light_falloff_mult")),
           lodlightRangeVar(timecycle.var("lodlight_range_mult")),
           cloudDensityVar(timecycle.var("cloud_shadow_density")),
@@ -381,6 +384,7 @@ struct Renderer::Impl {
           fogShadowAmountVar(timecycle.var("fog_shadow_amount")),
           fogShadowFalloffVar(timecycle.var("fog_shadow_falloff")),
           fogShadowBaseVar(timecycle.var("fog_shadow_base_height")),
+          shadowDistanceMultVar(timecycle.var("dir_shadow_distance_multiplier")),
           spriteBrightnessVar(timecycle.var("sprite_brightness")),
           spriteTwinkleVar(timecycle.var("sprite_distant_light_twinkle")),
           skySunHdrVar(timecycle.var("sky_sun_hdr")),
@@ -982,13 +986,17 @@ struct Renderer::Impl {
         return g;
     }
 
-    // Cascade fit: split distances blend logarithmic and uniform splits up to kShadowFar, each cascade is the bounding
-    // sphere of its frustum slice as an orthographic box snapped to whole texels. Depth runs from casterExtent beyond the
-    // sphere towards the sun down to the plane z = kGroundFloor across the whole box: the resolve picks a cascade by
-    // shadow-space x and y only (as PS_ShadowRender_CSM does), so every receiver in a cascade's column must be inside its
-    // depth range. Writes shadowMat / shadowParams into g. (inferred; to be replaced by the game's cascade setup)
-    static Cascades fitCascades(Globals& g, const Vec4f& lightDir) {
-        constexpr float kShadowFar = 800.0f, kLambda = 0.9f, kCasterExtent = 600.0f, kGroundFloor = -100.0f;
+    // Cascade fit. The split distances are fn_42a270's: the CSM table +0xe20..+0xe60 times dir_shadow_distance_multiplier
+    // (+0xee8), as distances along the frustum corner ray, turned into view depth with 1 / sqrt(1 + tanH^2 + tanV^2).
+    // The live table (gta_postfx_peek, 4 cameras) is 0.93 log + 0.07 uniform splits from 0.5 to 256 m, 0.93 being the
+    // setting Shadow_SplitZStart; its writer is not located. The distance fade is the uploaded gCSMShaderVars_shared
+    // rows 0.w / 1.w: view depth F/2 to F, F the last split (0x42c137). Inferred: each cascade is the bounding sphere of
+    // its frustum slice (the live cascades 1-3 are 3-6 % smaller; cascade 0 is a fixed 4.98 m box placed elsewhere), as an
+    // orthographic box snapped to whole texels. Depth runs from casterExtent beyond the sphere towards the sun down to
+    // the plane z = kGroundFloor across the whole box: the resolve picks a cascade by shadow-space x and y only (as
+    // PS_ShadowRender_CSM does), so every receiver in a cascade's column must be inside its depth range.
+    static Cascades fitCascades(Globals& g, const Vec4f& lightDir, float distanceMult) {
+        constexpr float kCasterExtent = 600.0f, kGroundFloor = -100.0f;
         Cascades cs{};
         auto norm = [](Vec3 v) {
             float l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
@@ -1001,11 +1009,16 @@ struct Renderer::Impl {
         cs.ly = cross(cs.lz, cs.lx);
         Vec3 e{g.camPos[0], g.camPos[1], g.camPos[2]}, f{g.camForward[0], g.camForward[1], g.camForward[2]};
         Vec3 r{g.camRight[0], g.camRight[1], g.camRight[2]}, u{g.camUp[0], g.camUp[1], g.camUp[2]};  // scaled by tan(fov/2)
+        constexpr float kSplitNear = 0.5f, kSplitFar = 256.0f, kSplitLog = 0.93f;
+        float cornerZ = 1.0f / std::sqrt(1.0f + g.camRight[0] * g.camRight[0] + g.camRight[1] * g.camRight[1] + g.camRight[2] * g.camRight[2] +
+                                         g.camUp[0] * g.camUp[0] + g.camUp[1] * g.camUp[1] + g.camUp[2] * g.camUp[2]);
         float split[kCascades + 1];
         for (int i = 0; i <= kCascades; i++) {
             float t = static_cast<float>(i) / kCascades;
-            split[i] = kLambda * kNear * std::pow(kShadowFar / kNear, t) + (1 - kLambda) * (kNear + (kShadowFar - kNear) * t);
+            float d = kSplitLog * kSplitNear * std::pow(kSplitFar / kSplitNear, t) + (1 - kSplitLog) * (kSplitNear + (kSplitFar - kSplitNear) * t);
+            split[i] = d * distanceMult * cornerZ;
         }
+        const float shadowFar = kSplitFar * distanceMult;
         auto dot = [](Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
         for (int i = 0; i < kCascades; i++) {
             Vec3 corners[8];
@@ -1040,8 +1053,8 @@ struct Renderer::Impl {
         }
         g.shadowParams[0] = 1.0f / kShadowRes;
         g.shadowParams[1] = 1.4f;
-        g.shadowParams[2] = kShadowFar * 0.8f;
-        g.shadowParams[3] = kShadowFar;
+        g.shadowParams[2] = shadowFar * 0.5f;
+        g.shadowParams[3] = shadowFar;
         return cs;
     }
 
@@ -1274,6 +1287,7 @@ struct Renderer::Impl {
         Conditions c = cond;
         c.camZ = cam.eye.z;
         c.region = urbanWeight(cam.eye.x, cam.eye.y, cam.eye.z);
+        c.boxWeights = timecycle.boxWeights(tcBoxes, cam.eye.x, cam.eye.y, cam.eye.z, c);
         TimecycleFrame tf = timecycle.update(c);
         // fn_1c26750: the per-level overrides replace the frame's lod_mult_* (-1 keeps the timecycle value)
         for (int k = 0; k < 7; k++)
@@ -1294,7 +1308,7 @@ struct Renderer::Impl {
         g.coronaParams = {coronaSettings.occlusionSizeScale, coronaSettings.occlusionSizeMax * 2.0f / static_cast<float>(cam.width),
                           std::clamp(coronaSettings.screenEdgeMinDistForFade, 0.0f, 1.0f), static_cast<float>(streamer.fxTexture(kFxCorona))};
         g.coronaBase = {coronaSettings.baseValue[0], coronaSettings.baseValue[1], coronaSettings.baseValue[2], 0.0f};
-        Cascades cs = fitCascades(g, L.gDirectionalLight);
+        Cascades cs = fitCascades(g, L.gDirectionalLight, tf.kf[shadowDistanceMultVar]);
         std::memcpy(globalsBuf.mapped, &g, sizeof(g));
         StreamStats before = streamer.stats();
 

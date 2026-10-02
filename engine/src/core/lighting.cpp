@@ -78,7 +78,8 @@ Timecycle::Timecycle(const CacheFile& tc) : tc_(tc) {
     for (const auto& m : tc.get<fmt::TcMod>("mods")) {
         std::string name = tc.str(m.name);
         std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) { return std::tolower(ch); });
-        mods_[name] = modValues.subspan(m.valueStart, m.valueCount);
+        modByName_[name] = modByHash_[m.hash] = static_cast<uint32_t>(mods_.size());
+        mods_.push_back({m.hash, m.userFlags, modValues.subspan(m.valueStart, m.valueCount)});
     }
 
     // keyframes, section 2: table defaults, then the weather file's values by variable name
@@ -185,13 +186,17 @@ std::vector<float> Timecycle::blend(const Conditions& c) const {
     return out;
 }
 
+const Timecycle::Mod& Timecycle::mod(std::string_view name) const {
+    auto it = modByName_.find(std::string(name));
+    if (it == modByName_.end()) fatal("unknown timecycle modifier " + std::string(name));
+    return mods_[it->second];
+}
+
 // fn_cf88c0
-void Timecycle::applyMod(std::vector<float>& kf, std::string_view name, float st) const {
-    auto it = mods_.find(std::string(name));
-    if (it == mods_.end()) fatal("unknown timecycle modifier " + std::string(name));
+void Timecycle::applyMod(std::vector<float>& kf, const Mod& m, float st) const {
     if (!(st > 0.0f)) return;
     float inv = 1.0f - st;
-    for (const auto& e : it->second) {
+    for (const auto& e : m.values) {
         uint32_t i = var(tc_.str(e.var));
         float x = kf[i], v1 = e.v1, v2 = e.v2;
         switch (blendType_[i]) {
@@ -288,15 +293,46 @@ SunMoon Timecycle::sunMoon(const std::vector<float>& kf, const Conditions& c) co
     return r;
 }
 
-// Section 4: fn_1c25a80 in order (no box, interior, cutscene or script modifiers), then fn_1c28fd0
+// fn_c59ab0 adds each ymap box through fn_cf72c0: percentage * 0.01 (+0x24), 1 / range or 1 for range 0 (+0x2c), the
+// start hour (+0x30), end hour + 1 mod 24 or the start hour when they are equal (+0x34); boxes of StreetLighting,
+// StreetLightingtraffic and StreetLightingJunction (0xa502c509, 0x77f1bf19, 0x2d909e01) and of unknown modifiers are
+// not added. fn_cf5db0 weighs a box by its distance to the camera and the clock; each modifier keeps its largest weight.
+std::vector<float> Timecycle::boxWeights(std::span<const fmt::TcModBox> boxes, float x, float y, float z, const Conditions& c) const {
+    std::vector<float> w(mods_.size(), 0.0f);
+    const float p[3] = {x, y, z};
+    int next = (c.hour + 1) % 24;
+    float frac = static_cast<float>(c.minute * 60 + c.second) / 3600.0f;
+    for (const auto& b : boxes) {
+        if (b.hash == 0xa502c509u || b.hash == 0x77f1bf19u || b.hash == 0x2d909e01u) continue;
+        auto it = modByHash_.find(b.hash);
+        if (it == modByHash_.end()) continue;
+        int s = static_cast<int>(b.startHour), e = b.endHour == b.startHour ? s : static_cast<int>((b.endHour + 1) % 24);
+        float t = s == e          ? 1.0f
+                  : next == s     ? frac
+                  : e == c.hour   ? 1.0f - frac
+                  : s < e         ? (s <= c.hour && c.hour <= e ? 1.0f : 0.0f)
+                                  : (s <= c.hour || e > c.hour ? 1.0f : 0.0f);
+        float d[3];
+        for (int i = 0; i < 3; i++) d[i] = std::max(0.0f, std::fabs(p[i] - (b.min[i] + b.max[i]) * 0.5f) + (b.max[i] - b.min[i]) * -0.5f);
+        float invRange = b.range == 0.0f ? 1.0f : 1.0f / b.range;
+        float v = (1.0f - std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) * invRange) * t * (b.percentage * 0.01f);
+        if (v > 0.0f) w[it->second] = std::max(w[it->second], v);
+    }
+    return w;
+}
+
+// Section 4: fn_1c25a80 in order (no interior, cutscene or script modifiers), then fn_1c28fd0
 TimecycleFrame Timecycle::update(const Conditions& c) const {
     TimecycleFrame f;
     f.kf = blend(c);
+    // step 1, world box modifiers in modifier order, skipping those with userFlags & 3 (0x1c2609b..0x1c260d0)
+    for (size_t i = 0; i < c.boxWeights.size(); i++)
+        if (!(mods_[i].userFlags & 3)) applyMod(f.kf, mods_[i], c.boxWeights[i]);
     f.sm = sunMoon(f.kf, c);
     TimePair tp = timePair(c);
     float h0 = samples_[tp.a].first, h1 = tp.a != 0 && tp.b == 0 ? 24.0f : samples_[tp.b].first;
     f.cloudTime = h0 + (h1 - h0) * tp.t;
-    applyMod(f.kf, "nextgen", visual("misc.NextGenModifier"));
+    applyMod(f.kf, mod("nextgen"), visual("misc.NextGenModifier"));
     auto& kf = f.kf;
     auto K = [&](const char* n) -> float& { return kf[var(n)]; };
     float hs = visual("misc.Multiplier.heightStart"), he = visual("misc.Multiplier.heightEnd");

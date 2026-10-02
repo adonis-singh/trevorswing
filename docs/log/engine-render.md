@@ -164,6 +164,8 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   (VS/PS_ReflectionGBuffer per material, ps_sky_plane_cubemap) and lit by deferred_cube:cs_directional_cube (12224;
   pixel version 09854 with named cbuffers). Settings: Reflection_MipBlur true, DeferredCubeReflectionsComputeEnabled.
   Timecycle reflection_lod_range_start/end, reflection_slod_range_start/end (vars 384..387) pick its LOD levels.
+- fn_2760c0 @0x2763c8: REFLECTION_MAP_COLOUR is (2 S) x S (r9 = 2 << log2 S, height ebp = S), both paraboloids
+  side by side; mip count byte [rsp+0xa9] = 6 for S < 1024 (+1 per halving above 1024). _NEAR is S/2 x S/4.
 - Not found yet: the cube -> paraboloid conversion and the mip blur (not quad draws through fn_304240; no program
   in the dump samples a cube or a 2D array into a 2D target; cs_directional_cube writes slice 0 per dispatch, one
   facet at a time, and reads a textureCube only for sky texels).
@@ -188,3 +190,49 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   0.9047 -> 0.9086, psnr 27.17 -> 27.96, mae 0.0338 -> 0.0286, bias 0.0138 -> 0.0069; 17 better, 5 worse (<= 0.0006
   mae). street_level 0800 EXTRASUNNY mae 0.0869 -> 0.0296 (bias +0.076 -> -0.005), overview 1930 OVERCAST 0.0705 ->
   0.0407, car 1930 OVERCAST 0.0591 -> 0.0290. Sheet data/scratch/engine-render/fograys_sheet.jpg.
+- Full 132 shots after merge: ssim 0.9202 -> 0.9214, psnr 28.52 -> 28.81, mae 0.0278 -> 0.0257 (27 better, 25
+  worse). Aerial 0800 shots got darker than GTA: the engine's inferred cascades (bounding spheres to 800 m) shadowed
+  the fog rays over the distant city where GTA's do not.
+
+## 10-02 GTA cascade splits and world box modifiers
+
+- fn_426db0 (CSM init) sets the split table +0xe20..+0xe60 to 0.5, 8.578, 23.007, 67.648, 256 and the multiplier
+  +0xee8 = 1; live (gta_postfx_peek peeks CSM 0x3aa70b0 +0xe20) the table is 0.5, 6.7182, 19.4994, 63.4994, 256.002 at
+  all 4 cameras = 0.93 log + 0.07 uniform splits from 0.5 to 256 (0.93 = Shadow_SplitZStart); writer not located (only
+  copy constructors store +0xe20). +0xee8 is dir_shadow_distance_multiplier: 2.5 at persp_mazebank_close, 1 elsewhere.
+- fn_42a270: splits = table * mult, view depth = split * rsqrt(1 + tanH^2 + tanV^2) (viewport +0x408 / +0x40c);
+  mode +0xef4 (only fn_426db0 writes it, 0) picks a 7000 m last split for modes 1-2. Uploaded rows 0.w / 1.w
+  (0x42c137): 1 / (0.5 F - F), 2 with F the last split -> fade clamp(2 z / F - 1). Live shared block: cascade 0 is a
+  fixed 4.98 m box with its own offset (placed elsewhere), cascades 1-3 3-6 % smaller than slice bounding spheres.
+- The 2.5 comes from world box modifier buildingTOP. Box weights: fn_cf5ba0 -> fn_cf5db0 (camera position, clock),
+  box setup fn_cf72c0 from fn_c59ab0 (spec in LIGHTING_CONSTANTS.md section 4). Ported in Timecycle::boxWeights; the
+  renderer fills Conditions::boxWeights from world.tsc tcmods. Active at the 4 cameras: buildingTOP (mazebank),
+  ReduceDrawDistanceMAP (fog_haze_density 7), reducewaterREF, reflection_correct_ambient, NoAmbientmult, lightpolution
+  (22-03 h, orange ambient and fog over downtown).
+- 48 shots (milehigh_close, mazebank_close, street_level, overview) vs oracle_fograys_all: ssim 0.9035 -> 0.9083,
+  psnr 27.47 -> 28.92, mae 0.0291 -> 0.0256; 40 better, 7 worse. milehigh 0800 EXTRASUNNY 0.0310 -> 0.0106, mazebank
+  0800 EXTRASUNNY 0.0253 -> 0.0119, mazebank 1300 RAIN 0.0225 -> 0.0089. Worst: overview 0800 EXTRASUNNY 0.0366 ->
+  0.0408 (uniform +0.01 brighter; 0.0371 with the splits alone). Sheet data/scratch/engine-render/csm_boxmods_sheet.jpg.
+- Full 132 shots after merge: ssim 0.9202 -> 0.9214, psnr 28.52 -> 28.81, mae 0.0278 -> 0.0257 (27 better, 25
+  worse). Aerial 0800 shots got darker than GTA: the engine's inferred cascades (bounding spheres to 800 m) shadowed
+  the fog rays over the distant city where GTA's do not.
+
+## 10-02 GTA cascade splits and world box modifiers
+
+- fn_426db0 (CSM init) sets the split table +0xe20..+0xe60 to 0.5, 8.578, 23.007, 67.648, 256 and the multiplier
+  +0xee8 = 1; live (gta_postfx_peek peeks CSM 0x3aa70b0 +0xe20) the table is 0.5, 6.7182, 19.4994, 63.4994, 256.002 at
+  all 4 cameras = 0.93 log + 0.07 uniform splits from 0.5 to 256 (0.93 = Shadow_SplitZStart); writer not located (only
+  copy constructors store +0xe20). +0xee8 is dir_shadow_distance_multiplier: 2.5 at persp_mazebank_close, 1 elsewhere.
+- fn_42a270: splits = table * mult, view depth = split * rsqrt(1 + tanH^2 + tanV^2) (viewport +0x408 / +0x40c);
+  mode +0xef4 (only fn_426db0 writes it, 0) picks a 7000 m last split for modes 1-2. Uploaded rows 0.w / 1.w
+  (0x42c137): 1 / (0.5 F - F), 2 with F the last split -> fade clamp(2 z / F - 1). Live shared block: cascade 0 is a
+  fixed 4.98 m box with its own offset (placed elsewhere), cascades 1-3 3-6 % smaller than slice bounding spheres.
+- The 2.5 comes from world box modifier buildingTOP. Box weights: fn_cf5ba0 -> fn_cf5db0 (camera position, clock),
+  box setup fn_cf72c0 from fn_c59ab0 (spec in LIGHTING_CONSTANTS.md section 4). Ported in Timecycle::boxWeights; the
+  renderer fills Conditions::boxWeights from world.tsc tcmods. Active at the 4 cameras: buildingTOP (mazebank),
+  ReduceDrawDistanceMAP (fog_haze_density 7), reducewaterREF, reflection_correct_ambient, NoAmbientmult, lightpolution
+  (22-03 h, orange ambient and fog over downtown).
+- 48 shots (milehigh_close, mazebank_close, street_level, overview) vs oracle_fograys_all: ssim 0.9035 -> 0.9083,
+  psnr 27.47 -> 28.92, mae 0.0291 -> 0.0256; 40 better, 7 worse. milehigh 0800 EXTRASUNNY 0.0310 -> 0.0106, mazebank
+  0800 EXTRASUNNY 0.0253 -> 0.0119, mazebank 1300 RAIN 0.0225 -> 0.0089. Worst: overview 0800 EXTRASUNNY 0.0366 ->
+  0.0408 (uniform +0.01 brighter; 0.0371 with the splits alone). Sheet data/scratch/engine-render/csm_boxmods_sheet.jpg.

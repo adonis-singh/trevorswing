@@ -25,6 +25,7 @@ struct Conditions {
     float region = 0.0f;              // urban blend: 0 GLOBAL, 1 URBAN (the renderer sets it from the camera)
     int daysSince2000 = 4018;         // game clock date, days since 2000-01-01 (2011-01-01 is the value in the dump)
     float camZ = 0.0f;                // camera height: fog height terms and the visualsettings height multipliers
+    std::vector<float> boxWeights;    // world box modifier weight per timecycle modifier (Timecycle::boxWeights); empty: none
     float wetness = 0.0f;             // CWeather +0x1b00 (0x1447125d8), the ground wetness the weather update accumulates
     bool lowSun = false;              // settings byte 0x481c940: minimum light z 0.03 instead of 0.33
     uint32_t timerMs = 0;             // game timer (global 0x142a7dd30, ms): light flashiness patterns
@@ -52,7 +53,9 @@ struct TimecycleFrame {
 class Timecycle {
 public:
     explicit Timecycle(const CacheFile& tc);
-    TimecycleFrame update(const Conditions& c) const;  // fn_1c25a80 without box, interior and script modifiers
+    TimecycleFrame update(const Conditions& c) const;  // fn_1c25a80 without interior and script modifiers
+    // fn_cf5db0: the weight of each modifier from the ymap boxes at a camera position and the clock of c
+    std::vector<float> boxWeights(std::span<const fmt::TcModBox> boxes, float x, float y, float z, const Conditions& c) const;
     uint32_t var(std::string_view name) const;         // code index; fatal if unknown
     float visual(std::string_view key) const;          // visualsettings.dat scalar; fatal if unknown
     const std::string& varName(uint32_t i) const { return names_[i]; }
@@ -67,7 +70,12 @@ private:
     TimePair timePair(const Conditions& c) const;  // fn_cf60f0
     std::vector<float> blend(const Conditions& c) const;
     SunMoon sunMoon(const std::vector<float>& kf, const Conditions& c) const;
-    void applyMod(std::vector<float>& kf, std::string_view name, float strength) const;
+    struct Mod {
+        uint32_t hash, userFlags;
+        std::span<const fmt::TcModValue> values;
+    };
+    const Mod& mod(std::string_view name) const;  // fatal if unknown
+    void applyMod(std::vector<float>& kf, const Mod& m, float strength) const;
     const float* keyframe(uint32_t weather, int region, int sample) const;
     uint32_t weather(std::string_view name) const;
 
@@ -81,7 +89,9 @@ private:
     std::unordered_map<std::string, float> visual_;
     std::unordered_map<std::string, std::string> timeXml_;
     std::unordered_map<std::string, std::string> cloudSettings_;  // upper-case weather name -> CloudSettingsName
-    std::unordered_map<std::string, std::span<const fmt::TcModValue>> mods_;
+    std::vector<Mod> mods_;                                    // in the cache's order (the timecycle_mods files')
+    std::unordered_map<std::string, uint32_t> modByName_;      // lower-case name -> mods_ index
+    std::unordered_map<uint32_t, uint32_t> modByHash_;         // name hash -> mods_ index
 };
 
 // Shader constants, named after the game's shader variables (members of lighting_globals, misc_globals,

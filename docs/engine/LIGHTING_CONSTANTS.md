@@ -84,6 +84,15 @@ date at 0x4712874; Gregorian day difference, **inferred** from its structure), a
 kf3 * (NV ? kf152 : F+0x700))`. Then, in order:
 
 1. World box modifiers: for each box with weight > 0 and `(flags & 3) == 0`, fn_cf88c0(mod, F, weight).
+   The weights (`this+8`, one per modifier, count `this+0x48`) come from fn_cf5ba0, which computes the region
+   blend and tail-jumps to fn_cf5db0(this, camPos, hour, minute, second): weights cleared, fn_cf78d0 queries up
+   to 32 boxes, and each box gives `w = (1 - |d| * invRange) * timeFactor * pct` with `d = max(0, |p - centre| -
+   half)` per axis (a sphere of radius half.x / sqrt 3 when byte +0x3c is set; ymap boxes have it clear);
+   `weights[mod] = max(weights[mod], w)` for w > 0. Box setup, fn_cf72c0 (called by fn_c59ab0 for each ymap
+   CTimeCycleModifier): `pct = percentage * 0.01`, `invRange = range == 0 ? 1 : 1 / range`, start hour s, end
+   e = `(endHour + 1) % 24`, or s when the two hours are equal; boxes of StreetLighting, StreetLightingtraffic and
+   StreetLightingJunction are not added. Time factor: 1 if s == e; the fraction of the hour if hour + 1 == s; 1
+   minus it if hour == e; otherwise `s <= hour <= e` (s < e) or `hour >= s || hour < e` (s > e).
 2. Interior modifiers (fn_1c27020 / fn_1c272c0, interiors only).
 3. fn_1c28510 -> fn_1c2b4a0: sun, moon and light direction (section 5).
 4. fn_b9a940(0x1441a3db0, F): replaces F+0x6f0 / scales F+0x700 when a cutscene light override is active.
