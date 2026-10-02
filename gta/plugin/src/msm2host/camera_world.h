@@ -241,7 +241,13 @@ public:
     void settings(cam::CameraSettingsSet& set, cam::CameraSettingsState& st) override;
     void moverConfig(cam::MoverConfigSet& set, cam::MoverConfigState& st) override;
     const cam::CameraStickConfig* stickOverride() override { return nullptr; }
-    cam::FollowModFollower newFollower() override { return t_.follower; }
+    // The settings apply 0x9884b0 creates it with the constructor 0x9aa400, which zeroes the input time +0x4f8 and
+    // block time +0x4fc; the tuning's copy holds the recording's mover reset 0x999f60 time there.
+    cam::FollowModFollower newFollower() override {
+        cam::FollowModFollower f = t_.follower;
+        f.input_time = f.block_until = 0.0f;
+        return f;
+    }
     void target(cam::CameraTargetGame& g) override { g.dt = h_.stateDt; }
     void targetInputs(cam::CameraTargetInputs& in) override;
     // The host has no MSM2 platforms: 0x3533c10 without one is the point itself.
