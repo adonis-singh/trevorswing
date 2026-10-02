@@ -53,6 +53,18 @@
   a session riding a moving car; a side-by-side candidate for the crest. Uncovered tracker branches: the +0x76c fall-mode lock, FallMomentum's long branch
   (+0xc04/+0xc0c).
 
+## 2026-10-02 11:45 — zip_enter on the zip_anim hooks, answer_diff ZipEnter
+
+- dev/peter_jump_zips (2 zips): zip_anim first gave layer duration 1/30 s vs MSM2 0.5 s (so rate 1 vs 1.4). The
+  Air_Sling clip nodes are groups keyed on the fall-mode tag 0xcf48f8a7 (c2b934e1 / 0e53ce1d / 46a67755, 0.5 or
+  0.33 s clips); the fresh test graph had no tags, so they resolved to no clip. The tracker sets the tag to AirPose
+  at frame 9070, 8 frames before the first zip. zip_enter now applies the anim_setvari writes on the hero graph
+  recorded before each enter: dev 24/0; whole set (testset.1002-1015) zip_p_enter 3467/0, zip_anim 532/0.
+- answer_diff kind ZipEnter (5): HostZip logs the td, hero xform and mover velocity before ProcEnter; answer_diff
+  compares the n-th host zip with the n-th zip_p_enter (target relative to the hero, handles by set/unset).
+  Offline tse_game from the sbs spot (no GTA hand-over camera) vs dev/peter_jump_zips: zips at script 105 and 150
+  on both sides, all td fields same, entry speed 6.9994 vs 7.0001 m/s on the first.
+
 ## 2026-10-02 11:00 — Ledge crest class request; Zip and LedgeCrest play from the graph
 
 - RE: HeroStateLedgeCrest processor OnEnter 0x12161a0 requests its class unconditionally after the clip probe:
