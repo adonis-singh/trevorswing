@@ -421,3 +421,22 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   26.6 m in 84 frames to its roof edge (0.33 vs 0.32 m per frame); the host's 24-frame hold before launch_jump is
   the launch window waiting for A. testset.1002-1015 has swing_launch (wall-run launch, ZipToPointLaunch at 218,
   BeamIdle 258); dev/swing_launch from the same pad took another path (launch at 258, Jump 289).
+
+10-02 12:40 demo28's 83.5 deg root step at swing -> point_launch (frame 4722, @gta-host): one frame. b0 rx -18.5
+  (4721) -> -56.3 (4722, web_swing_sling_high_2h at t 0.0, weights 1|0|0) -> +26.1 (4723), then 3-6 deg per frame.
+  The baked class clip's root track (trevorswing@class.ycd.xml) turns 14-27 deg per clip frame over frames 0-4,
+  and the class comes from the ported processor OnEnter. demo29, the same transition 3 frames into the flop's
+  blend: 21.7. So the spike is GTA's playback on the new clip's first frame while the previous blend runs.
+
+10-02 12:45 Processor mover writes on the host (1c568588). MSM2's hero mover at the processor OnEnter (pe_enter
+  m154, testset.1002-1015/swing_launch and dev/peter_swing_launch): +0x154 0x2060000, so 0x119e1c0's +0x77c |= 0xa0
+  and TakeMoverBit18 (+0x50f = 1, bit 18 cleared for the flight) both act. The host's swing OnExit clears +0x77c
+  0xa0 (SwingProcOnExit And32 0xffffff5f) and HostLaunch wrote nothing, so the flight ran with 0x8000: vf22's own
+  fall and the placement's easing were on, and bit 18 bent moves on steep faces. Now LaunchFrame::mover carries the
+  image: OnEnter MoverFlags / TakeMoverBit18, IntroAttach (+0x154 |= 1, F504 && F4ff), the hold's SetUp (+0x104
+  and 0x3509be0: +0x5f4 = -up, +0x600 and +0x60c = up, from its disassembly), OnExit with the mover (bit 0, 0x200,
+  0xa0 cleared, bit 18 restored, up, MoverUp, rider release 0x3533ce0(.., 0) = HostSurfaces::release(false)).
+  MoverTimeScales stays a STAND-IN (hero component 0xc22b210). launch_host 1294/1294 with the image checked on
+  every launch frame and after the exit. tse_game swing_launch spot (sl.pad, seeded): same state timeline as head
+  (point_launch 250, launch_jump 331), z up to 0.19 m off head in the flight (318), 0.03 m after; psl.pad (no
+  launch) byte-identical.
