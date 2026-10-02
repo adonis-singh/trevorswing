@@ -29,6 +29,7 @@
 #include "msm2/tracker.h"
 #include "msm2/zip.h"
 #include "msm2/zip_ledge_crest.h"
+#include "msm2/zip_near_ledge.h"
 #include "msm2/zip_perch.h"
 #include "msm2/zip_stick_lock.h"
 #include "msm2/zip_target.h"
@@ -99,7 +100,7 @@ struct ZipFrame {
 enum class ZipState {
     Jump, Fall, SwingJump, Swing, WebZip, Sling, Ground, Glide, AirDive, PointLaunch, LedgeCrest, WallRun, WallRunJump,
     WallCrawlEnter, WallCrawlIdle, WallCrawlMove, WallCrawlToJump, WallCrawlToFall, WallCrawlToStand, WallCrawlToWallRun,
-    WallRunToWallCrawl, WallCrawlCorner, JumpOverLedge, TopCrest, SprintMount
+    WallRunToWallCrawl, WallCrawlCorner, JumpOverLedge, TopCrest, SprintMount, PerchEnter, BeamIdle
 };
 
 // HTM vf129 0x111d9d0's HTM fields (the rest come from ZipFrame).
@@ -196,7 +197,7 @@ public:
 // The perch candidates' world over the LS LedgePaths (entity handle = path index + 1) and their LedgePath
 // components (by handle - 1, HostPerch's). Entities carry index 0 and serial = handle, so a record's Id
 // (0x114f6c0: index << 20 | serial) is the path handle. The hero never stands on a LedgePath.
-class ZipLedgeWorld final : public msm2::zip::PerchWorld {
+class ZipLedgeWorld final : public msm2::zip::NearLedgeWorld {
 public:
     ZipLedgeWorld(tslp::LedgeWorld& paths, const msm2::launch::LedgePathComponent* comps);
     const msm2::zip::PerchEntity* Standing() override;
@@ -204,6 +205,7 @@ public:
     const msm2::ledge::CurveXform* resolve(uint64_t h, Vec3* joint) override;
     uint64_t PathHandle(const msm2::ledge::CurveXform& x) override;
     const msm2::ledge::CurveXform* Path(uint64_t h, const msm2::launch::LedgePathComponent** comp) override;
+    uint64_t Handle(const msm2::zip::PerchEntity& e) override;
 
 private:
     tslp::LedgeWorld& paths_;
@@ -217,7 +219,9 @@ private:
 struct ZipLedges {
     const msm2::ledge::Entry* list;
     uint32_t count;
-    msm2::zip::PerchWorld* world;
+    msm2::zip::NearLedgeWorld* world;
+    const msm2::ledge::Entry* nearList;  // list 5, the near-ledge gather 0x11429c0
+    uint32_t nearCount;
 };
 
 // Air driver vf36 0x12eab40's TM_TransitionWebZip flags.
@@ -254,6 +258,9 @@ public:
     // 0x1148210: the type-2 perch record whose sweeps from the last target() came back clear, or null. Collects the
     // sweeps once per issue (the next call returns the same record); the GTA host's CrestHost::PerchTarget.
     const msm2::launch::PerchRecord* perchTarget();
+    // 0x11486e0: the type-3 near-ledge record whose sweeps from the last target() came back clear, or null; HTM
+    // vf218 TransitionPerch's target.
+    const msm2::launch::PerchRecord* nearPerchTarget();
     // 0x114f520: the perch gather skips entity id for `time` seconds (0x1204a40, leaving a beam: the perched
     // entity, 1.25).
     void skipTarget(uint32_t id, float time);

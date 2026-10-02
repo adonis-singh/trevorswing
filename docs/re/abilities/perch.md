@@ -210,9 +210,23 @@ OnExit and the new processor and Local OnEnter, then PerchEnter's update and bat
 batch B (order assumed, as HostWallCrawl). PhaseDone 0x3673dc0 is the anim component's layer-0 end test (HostLaunch's
 LayerDone): Perch_Enter_AirPose_Over_Short has no 0x3bff28c9 event, so its hand-off waits for the clip's end. The
 hero takes the states' displacement and orientation at once (STAND-IN for the mover); the transitions to states the
-host does not run decline (BeamMove, walk-off, side exits, next beam, perch-to-perch). The snapshot
+host does not run decline (BeamMove, side exits, next beam, perch-to-perch). The snapshot
 data/gta/tuning/beam.tsbm (`beam_tuning.py`): BeamWalkConfig 1.25, 60, 1.5, 35, 1.35, 0.4, 0.3 and the type ids
-0xb7c20bd6 / 0x84d889bb / 0x33388a76 (BeamMove / BeamIdle / PerchEnter), equal in every call of dev/abilities-perch1/3.
+0xb7c20bd6 / 0x84d889bb / 0x33388a76 (BeamMove / BeamIdle / PerchEnter), equal in every call of dev/abilities-perch1/3;
+the perch jump's (type 0x1c) JumpMotionConfig 2, 0.35, 0.3 (0xf3c0d0 case 0x1c: HeroTraversalConfig +0x14d8 + 8, the
+config at +0x28 = +0x1500) and GroundJumpSpeed 7, 0, -1 (0xf3c610 case 0x1c: +0x1ae0 + 8, fields +0x1af8 / +0x1b10)
+from dev/ground_jump's whole config. The recorded type-0x1c jump (high_swings.tsair) has rise gravity 32.653 = 2 * 2 /
+0.35^2 and fall gravity 44.444 = 2 * 2 / 0.3^2. PerchEnter's type 0x1e takes 0xf3c0d0's and 0xf3c610's default case
+(the stand jump's).
+
+Ported (msm2host/ported.cpp): the Fall CheckTransitions step 10 (AirHooks::perch, HTM +0x6d0) enters on
+HostZip::nearPerchTarget(); the point launch's TmLedgePerch (HTM +0x6d8) enters BeamIdle on the launch target entity
+(driver +0x1d4). Move::Perch runs HostBeam::frame; its exits: TransitionGroundJump (GroundEnvImpl, types 0x1c / 0x1e)
+to the air driver's Jump, TransitionFall to Fall, TransitionWebZip to HostZip, and the walk-off's HeroStateRun to GTA's
+ground (Output::grounded, facing the request). The air tuning has no type-0x1e kind, so PerchEnter's own jump stops
+the host ("air: no snapshot for jump type 30"). STAND-INs: macro 0x20 (not recorded; the beam bits 0x80000 / 0x100000 select camera mode 6/7, not hosted), camera turn and aim angles 0,
+TransitionJump declines; the perch state's OnEnter runs inside the old state's CheckTransitions, before that state's
+OnExit (the air OnExit is not hosted; the launch's runs after).
 
 `beam_host` (tests/host): 1,417 air entries onto LS point perches (hero 0.4 m above, 0.3 m beside, falling at 5 m/s)
 all hand over to BeamIdle within 3 s; 2,942 direct BeamIdle entries; the hero stays on the perch point (0.0000 m)

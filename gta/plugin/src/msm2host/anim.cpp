@@ -25,11 +25,11 @@ const Clip* entryClip(Move m) {
 
 // The moves whose ported states request their classes on the hero graph's layer 0: the swing, the Jump and Fall
 // states of the air driver (SwingAnim::airEnter), the point launch (HostLaunch), the wall run (HostWallRun) and
-// the wall crawl (HostWallCrawl) and the sprint mount (HostSprintMount).
+// the wall crawl (HostWallCrawl), the sprint mount (HostSprintMount) and the perch (HostBeam).
 bool onGraph(Move m) {
     return m == Move::Swing || m == Move::Jump || m == Move::Fall || m == Move::SwingRelease ||
            m == Move::SwingJump || m == Move::LaunchAir || m == Move::LaunchPull || m == Move::WallRun ||
-           m == Move::WallCrawl || m == Move::SprintMount;
+           m == Move::WallCrawl || m == Move::SprintMount || m == Move::Perch;
 }
 
 }  // namespace

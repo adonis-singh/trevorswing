@@ -49,6 +49,7 @@
 #include "swing/motion.h"
 #include "tminput.h"
 #include "wallcrawl.h"
+#include "beam.h"
 #include "wallrun.h"
 #include "wings.h"
 #include "zip.h"
@@ -246,6 +247,7 @@ public:
            const std::string& trickPath, const std::string& wallRunPath, const std::string& crawlPath,
            const std::string& kickPath, const std::string& overLedgePath, const std::string& shakePath,
            const std::string& freeRunPath, const std::string& ledgeGrabPath, const std::string& heroMoverPath,
+           const std::string& beamPath,
            SwingAnim& anim)
         : inputPath_(inputPath),
           wallRunPath_(wallRunPath),
@@ -269,7 +271,8 @@ public:
           overLedgeTun_(loadOverLedgeTuning(overLedgePath)),
           overLedge_(*overLedgeTun_),
           freeRun_(freeRunPath),
-          ledgeGrabTun_(loadLedgeGrabTuning(ledgeGrabPath)) {
+          ledgeGrabTun_(loadLedgeGrabTuning(ledgeGrabPath)),
+          beam_(beamPath, *ledges_, anim) {
         loadHeroMover(heroMoverPath, heroMover_);
         jumpEnv_.o = this;
         mountHost_.o = this;
@@ -289,6 +292,7 @@ public:
         wallRunHost_.o = this;
         crawlHost_.o = this;
         overLedgeHero_.o = this;
+        beamHost_.o = this;
         std::memcpy(drv_, tun_->drv, sizeof drv_);
         std::memcpy(proc_, tun_->proc, sizeof proc_);
         std::memcpy(counters_, tun_->counters, sizeof counters_);
@@ -419,6 +423,8 @@ public:
         sprintMount_ = std::make_unique<HostSprintMount>(*ledgeGrabTun_, tun_->animVars, *ledges_, moverHeight, anim_,
                                                          freeRun_);
         mountNext_ = MountNext::None;
+        beam_.reset();
+        beamNext_ = BeamNext::None;
         meleeHold_ = -1;
         st::TmSet<float>(tm(), 0xa8c, 1e30f);  // seconds since the last TransitionGroundJump: none
         runMomentum_ = {0.0f, 0.0f, 0.0f};
@@ -477,6 +483,7 @@ public:
         else if (move_ == Move::WallCrawl) crawlFrame();
         else if (move_ == Move::SwingKick) kickFrame();
         else if (move_ == Move::SprintMount) sprintMountFrame();
+        else if (move_ == Move::Perch) perchFrame();
         else airFrame(dt);
         if (move_ != Move::WallCrawl) crawl_->hunterFrame(crawlFrameIn());
         msm2::wallprobe::WallBasis crawlBasis;
@@ -888,6 +895,10 @@ private:
             crawlEntered();
             return;
         }
+        if (r == AirDriver::Result::Perch) {
+            perchEntered();
+            return;
+        }
         if (r == AirDriver::Result::SwingKick) {
             kickEnter();
             return;
@@ -925,6 +936,7 @@ private:
     bool freeRun(const Vec3& fwd, bool apex) override {
         return mount_.transitionFreeRun(false, &fwd, 0.785398f, true, apex);
     }
+    bool perch() override { return beam_.perchEntry(beamFrameIn(), zip_.nearPerchTarget(), false, beamHost_); }
     // The recorded no-target windups start 3 or 4 frames (0.05..0.067 s) after the melee press.
     bool meleeWindup() override { return meleeHold_ >= 0.045f; }
     bool meleeHeld() override { return meleeHold_ >= 0; }
@@ -1062,6 +1074,9 @@ private:
             // The crawl's own bits (testset zip_wall, falls_landings: 0 in Enter/ToJump/ToFall, 0x4000 in Idle/Move/Corner);
             // ToWallRun has the wall run's 4 (swing_jump_chain 17/17 frames).
             case Move::WallCrawl: return crawl_->state() == HostWallCrawl::State::ToWallRun ? 4 : crawl_->macro();
+            // STAND-IN: not recorded. The beam bits 0x80000 / 0x100000 select the camera's Beam mode 6/7 0xf71640,
+            // which the camera host has no config for; the perch gets the air value.
+            case Move::Perch: return 0x20;
             default: return afterZip_ ? 0x2020 : 0x20;
         }
     }
@@ -1094,7 +1109,7 @@ private:
         f.swingState = move_ == Move::Swing;
         f.jumpState = move_ != Move::Swing && move_ != Move::Zip && move_ != Move::LaunchPull &&
                       move_ != Move::LedgeCrest && move_ != Move::WallRun && move_ != Move::WallCrawl &&
-                      move_ != Move::SprintMount;
+                      move_ != Move::SprintMount && move_ != Move::Perch;
         if (f.swingState) {
             f.swingAttach = msm2::Swing_WorldAttachA(d());
             f.swingFloor = d().floor_h;
@@ -1160,7 +1175,8 @@ private:
         ZipFrame f = zipFrameIn();
         f.hero = moved;
         const msm2::ledge::Hunter& h = perch_.hunter();
-        zip_.target(f, *world_, zipPoints_, {h.lists[2], uint32_t(h.count[2]), &zipLedges_});
+        zip_.target(f, *world_, zipPoints_,
+                    {h.lists[2], uint32_t(h.count[2]), &zipLedges_, h.lists[5], uint32_t(h.count[5])});
     }
 
     // ---- ledge crest (HTM vf129 0x111d9d0 over the zip targeting's perch record: HeroStateLedgeCrest, the
@@ -1386,9 +1402,9 @@ private:
         f.frame = frame_;
         f.hero = xf_;
         // The crawl moves the hero with its own mover; the host's is not stepped then.
-        const bool crawling = move_ == Move::WallCrawl;
-        f.moverVel = crawling ? crawl_->velocity() : moverVel(true);
-        f.moverVelPlatform = crawling ? crawl_->velocity() : moverVel(false);
+        const bool crawling = move_ == Move::WallCrawl, perched = move_ == Move::Perch;
+        f.moverVel = crawling ? crawl_->velocity() : perched ? beam_.velocity() : moverVel(true);
+        f.moverVelPlatform = crawling ? crawl_->velocity() : perched ? beam_.velocity() : moverVel(false);
         f.moverSpeed = msm2::mover::AverageSpeed(history_, 1, false);
         std::memcpy(&f.moverHeight, mover_ + 0x6e0, 4);  // the host's probe is both 0x35139b0 and +0x6e0
         std::memcpy(&f.moverF6dc, mover_ + 0x6dc, 4);
@@ -1449,6 +1465,7 @@ private:
                 zip_.stateChanged(ZipState::Fall);
                 break;
             }
+            case LaunchNext::Perch: perchEntered(); return;
             case LaunchNext::None: throw std::runtime_error("point launch left for a state the host does not run");
         }
         airMotion();
@@ -1520,9 +1537,14 @@ private:
         // 0x1108b50 returns 0 without HeroPointerCache +0x208, which the host has no object for.
         bool Tm170(float) override { return false; }
         bool Tm86e0() override { return o->input_->pressed(0x5f911068, 0.2f); }  // 0x11386e0: Pressed(kRoll, 0.2)
-        // HTM +0x478 and +0x6d8 enter PointLaunchTunnel / HeroStateLedgePerch, which the host does not run.
+        // HTM +0x478 enters PointLaunchTunnel, which the host does not run.
         bool ToTarget(uint8_t) override { return false; }
-        bool LedgePerch(uint32_t, float) override { return false; }
+        bool LedgePerch(uint32_t mode, float dist) override {
+            if (!o->beam_.idleEntry(o->beamFrameIn(), o->launch_.driver().TargetId, dist, 0, mode, 0.0f, o->beamHost_))
+                return false;
+            o->launchNext_ = LaunchNext::Perch;
+            return true;
+        }
         void TrackerHint() override {
             o->tun_->trk[0x3ad] = 1;  // 0xf32fd0(tracker, 1)
             o->tun_->trk[0x76e] |= 0x10;
@@ -2077,6 +2099,117 @@ private:
         uint32_t facingCreate(const Vec3&) override { return 0; }
     };
 
+    // ---- perch (HostBeam: TransitionPerch from the air checks, TransitionBeamIdle from the point launch,
+    // HeroStatePerchEnter and HeroStateBeamIdle)
+
+    BeamFrame beamFrameIn() {
+        const bool on = beam_.active();
+        BeamFrame f{};
+        f.now = now_;
+        f.dt = dt_;
+        f.inputDt = dt_;
+        f.hero = on ? beam_.pose() : xf_;
+        f.moverVel = on ? beam_.velocity() : moverVel(true);
+        // STAND-IN: HeroCameraManager vf+0x90 / +0x98 and the AimAngleGenerator angles (the BeamIdle look) are 0.
+        f.tm = &tm();
+        f.input = input_.get();
+        f.world = world_;
+        return f;
+    }
+
+    // The entry ran the perch state's OnEnter and batches this frame (the old state's OnExit is not hosted).
+    void perchEntered() {
+        move_ = Move::Perch;
+        afterZip_ = false;
+        air_.stateChanged(now_);
+        beamState_ = HostBeam::State::None;
+        perchPose();
+    }
+
+    void perchFrame() {
+        beamNext_ = BeamNext::None;
+        if (beam_.frame(beamFrameIn(), beamHost_)) {
+            perchPose();
+            return;
+        }
+        const BeamNext next = beamNext_;
+        beamNext_ = BeamNext::None;
+        switch (next) {
+            case BeamNext::Jump:
+                air_.stateChanged(now_);
+                move_ = Move::Jump;
+                zip_.stateChanged(ZipState::Jump);
+                air_.enterJumpData(beamJump_.type, beamJump_, airFrame());
+                airMotion();
+                return;
+            case BeamNext::Fall: {
+                air_.stateChanged(now_);
+                AirFrame af = airFrame();
+                af.vel = beamFallVel_;
+                air_.enterFall(af, nullptr);
+                move_ = Move::Fall;
+                zip_.stateChanged(ZipState::Fall);
+                airMotion();
+                return;
+            }
+            case BeamNext::Zip: zipMotion(); return;
+            case BeamNext::Ground:
+                air_.stateChanged(now_);
+                grounded_ = true;
+                move_ = Move::Fall;
+                return;
+            case BeamNext::None: break;
+        }
+        throw std::runtime_error("perch left for a state the host does not run");
+    }
+
+    // The perch state's pose is the hero's, as crawlPose.
+    void perchPose() {
+        const HostBeam::State st = beam_.state();
+        if (st != beamState_) {
+            zip_.stateChanged(st == HostBeam::State::PerchEnter ? ZipState::PerchEnter : ZipState::BeamIdle);
+            beamState_ = st;
+        }
+        const Mat4& p = beam_.pose();
+        disp_ = xyz(p.r[3]) - pos_;
+        xf_ = p;
+        xf_.r[3] = {pos_.x, pos_.y, pos_.z, 1};
+        forward_ = pedForward(xf_);
+    }
+
+    struct BeamHostImpl final : BeamHost {
+        Ported* o = nullptr;
+        bool groundJump(uint8_t type, uint32_t flags, const Vec3* dir, const st::SwingJumpData* d,
+                        float window) override {
+            float gap;
+            std::memcpy(&gap, o->mover_ + 0x6dc, 4);
+            const st::GroundJumpWorld w{false, false, gap, o->trkF(0x2fc), o->airTun_->stickMin,
+                                        o->air_.jumpTemplate(kJumpGround).typeId, 0};
+            return st::TransitionGroundJump(o->tm(), type, flags, dir, d, window, w, o->groundEnv_);
+        }
+        // STAND-IN: TM_TransitionJump 0x1105420 is not hosted; it declines as the launch's TmJump does.
+        bool jump(float) override { return false; }
+        bool fall(const Vec3& vel) override {
+            o->beamFallVel_ = vel;
+            o->beamNext_ = BeamNext::Fall;
+            return true;
+        }
+        bool webZip(uint32_t flags) override {
+            if (!o->zipStart(flags, 0)) return false;
+            o->beamNext_ = BeamNext::Zip;
+            return true;
+        }
+        void addLock(uint32_t index, uint32_t set, float time) override { o->addLock(index, set, time); }
+        // HeroStateRun: GTA's locomotion takes Trevor, facing the request's direction.
+        bool run(const st::BeamRunRequest& r) override {
+            o->forward_ = normalized(Vec3{r.dir.x, 0.0f, r.dir.z});
+            o->beamNext_ = BeamNext::Ground;
+            return true;
+        }
+        // An LS path entity's packed id (index 0, serial = path index + 1) is its handle.
+        void skipPerched(uint64_t handle, float time) override { o->zip_.skipTarget(uint32_t(handle), time); }
+    };
+
     // ---- swing kick (HeroStateMeleeTweakSync, HostSwingKick), entered from the AirDriver windup
 
     KickFrame kickFrameIn() {
@@ -2445,6 +2578,7 @@ private:
             case Move::WallCrawl: return "wall_crawl";
             case Move::SwingKick: return "swing_kick";
             case Move::SprintMount: return "sprint_mount";
+            case Move::Perch: return beam_.state() == HostBeam::State::PerchEnter ? "perch_enter" : "beam_idle";
             default: return "?";
         }
     }
@@ -2775,12 +2909,17 @@ private:
         st::JumpMotionConfig MotionConfig(uint32_t type) override {
             const uint8_t* tb = reinterpret_cast<const uint8_t*>(&o->tm());
             if (((tb[0x7ff] >> 2) & 1) || ((tb[0x801] >> 6) & 1)) unhosted("0xf3c0d0 override data");
-            if (type == kJumpGround || type == kJumpStand) return o->airTun_->standMotion;
+            // 0xf3c0d0's default case covers PerchEnter's type 0x1e.
+            if (type == kJumpGround || type == kJumpStand || type == 0x1e) return o->airTun_->standMotion;
             if (type == kJumpSprint) return o->airTun_->sprintMotion;
             if (type == kJumpParkourLaunch) return o->airTun_->parkourMotion;
+            if (type == kJumpPerch) return o->beam_.tuning().jumpMotion;
             unhosted("0xf3c0d0 jump type");
         }
-        float StickInput() override { unhosted("0x144da50 (type 0x1c)"); }
+        float StickInput() override {
+            float angle;
+            return o->input_->stickPolar(&angle);
+        }
         uint32_t TraversalAnim(uint32_t) override { unhosted("0x107db10 traversal anim"); }
         bool OverrideAnim(uint32_t*) override { unhosted("component 0xb1f3fb0 (type 0x2a)"); }
         float HeroGravity() override { return o->tun_->heroGravity; }
@@ -2801,9 +2940,10 @@ private:
         int32_t TrackerMode() override { unhosted("0xf30360 tracker mode"); }
         bool RequestTrackerJump(const st::TrackerJumpRequest&) override { unhosted("tracker jump request"); }
         st::GroundJumpSpeed SpeedConfig(uint32_t type) override {
-            if (type == kJumpGround || type == kJumpStand) return o->airTun_->standSpeed;
+            if (type == kJumpGround || type == kJumpStand || type == 0x1e) return o->airTun_->standSpeed;
             if (type == kJumpSprint) return o->airTun_->sprintSpeed;
             if (type == kJumpParkourLaunch) return o->airTun_->parkourSpeed;
+            if (type == kJumpPerch) return o->beam_.tuning().jumpSpeed;
             unhosted("0xf3c610 jump type");
         }
         Vec3 PlanarVelocity() override { return st::MoverPlanarVelocity(o->smover()); }
@@ -2812,6 +2952,11 @@ private:
         bool ChargeLaunch(st::SwingJumpData&, float) override { unhosted("0x1135770 charge launch"); }
         void Event(uint32_t) override {}  // audio and effect events: nothing in the host listens
         bool RequestJump(const st::FallData& d) override {
+            if (o->move_ == Move::Perch) {
+                o->beamJump_ = d;
+                o->beamNext_ = BeamNext::Jump;
+                return true;
+            }
             o->groundJump_ = d;
             // STAND-IN for the ground states' layer-0 classes: in MSM2 Idle and Run hold layer 0, so the jump class
             // starts at phase 0. The host's ground is GTA's and layer 0 may still hold the last jump's class: the
@@ -3014,7 +3159,7 @@ private:
     LaunchFrame launchIn_{};                   // this frame's launch inputs (start, check, motion, then batch B)
     alignas(8) uint8_t prompt_[0x320] = {};    // input object +0xba80: the button prompt slots
     bool launchReq_ = false;                   // the swing's CheckTransitions requested the launch
-    enum class LaunchNext { None, Jump, Fall };  // the exit the launch's CheckTransitions took
+    enum class LaunchNext { None, Jump, Fall, Perch };  // the exit the launch's CheckTransitions took
     LaunchNext launchNext_ = LaunchNext::None;
     st::FallData launchJump_{};
     Vec3 launchFallVel_{};
@@ -3050,6 +3195,13 @@ private:
     enum class MountNext { None, Ground, Fall, Jump, Mount, PointLaunch };  // the exit SprintMount's CheckTransitions took
     MountNext mountNext_ = MountNext::None;
     Vec3 mountFallVel_{};
+    HostBeam beam_;
+    BeamHostImpl beamHost_;
+    HostBeam::State beamState_ = HostBeam::State::None;  // the perch state the zip manager last saw
+    enum class BeamNext { None, Jump, Fall, Zip, Ground };  // the exit the perch state took
+    BeamNext beamNext_ = BeamNext::None;
+    st::FallData beamJump_{};  // the perch jump's HeroStateJump request
+    Vec3 beamFallVel_{};
 };
 
 }  // namespace
@@ -3063,7 +3215,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
                                     dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
                                     dir + "wallrun.tswr6", dir + "wallcrawl.twc", dir + "swing_kick.tssk",
                                     dir + "overledge.tsol", dir + "camerashake.tcs", dir + "freerun.tsfr",
-                                    dir + "ledgegrab.tslg", dir + "hero_mover.tmv", anim);
+                                    dir + "ledgegrab.tslg", dir + "hero_mover.tmv", dir + "beam.tsbm", anim);
 }
 
 }  // namespace msm2host

@@ -147,7 +147,11 @@ public:
     bool WallVault(bool) override { return false; }
     bool Tm2b0(uint32_t, uint32_t) override { return false; }
     bool Jump(const SwingJumpData&) override { return false; }
-    bool Tm6d0() override { return false; }
+    bool Tm6d0() override {
+        if (!h_.perch()) return false;
+        result = AirDriver::Result::Perch;
+        return true;
+    }
     bool Tm1c0() override { return false; }
     bool TmF8() override { return false; }
     bool Tm1f8() override { return false; }

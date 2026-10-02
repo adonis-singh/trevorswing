@@ -131,7 +131,7 @@ struct RecPoints final : msm2host::ZipPoints {
 };
 
 // The perch gather runs over an empty list: the recordings hold MSM2's LedgePaths, not the host's.
-struct NoLedges final : msm2::zip::PerchWorld {
+struct NoLedges final : msm2::zip::NearLedgeWorld {
   const msm2::zip::PerchEntity* Standing() override { return nullptr; }
   const msm2::zip::PerchEntity* Entity(uint64_t, const msm2::launch::LedgePathComponent**) override {
     __builtin_trap();
@@ -141,6 +141,7 @@ struct NoLedges final : msm2::zip::PerchWorld {
   const msm2::ledge::CurveXform* Path(uint64_t, const msm2::launch::LedgePathComponent**) override {
     __builtin_trap();
   }
+  uint64_t Handle(const msm2::zip::PerchEntity&) override { __builtin_trap(); }
 };
 
 struct RecHost final : msm2host::ZipHost {
@@ -781,7 +782,7 @@ int main(int argc, char** argv) {
           pts.frame = c.frame;
           um.zip_points += pts.call && al(pts.call);
           NoLedges noLedges;
-          z.target(f, w, pts, {nullptr, 0, &noLedges});
+          z.target(f, w, pts, {nullptr, 0, &noLedges, nullptr, 0});
           tg.eq_u32((uint32_t)w.expect.size(), 0, "fan queries the host did not issue", c.frame);
           const TargetingCtx& t = z.targeting();
           const uint8_t* raw = (const uint8_t*)&t;

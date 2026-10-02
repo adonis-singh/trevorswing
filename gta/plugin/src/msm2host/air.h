@@ -158,6 +158,8 @@ public:
     // HTM +0x308 TransitionFreeRun 0x1112f90(0, &fwd, 0.785398, 1, apex); true when HeroStateSprintMount was
     // requested.
     virtual bool freeRun(const Vec3& fwd, bool apex) = 0;
+    // HTM +0x6d0 TransitionPerch(0); true when HeroStatePerchEnter or HeroStateBeamIdle was entered.
+    virtual bool perch() = 0;
     // STAND-IN for the WAM attack picker ([[tm+0x658]+0x208] 0xfc7740) in HTM +0x170 0x1108b50: true when it would
     // pick the swing kick's windup HeroStateMeleeAir (HTM +0x168 0x1108c30).
     virtual bool meleeWindup() = 0;
@@ -262,7 +264,7 @@ protected:
 
 class AirDriver {
 public:
-    enum class Result { None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest, WallRun, WallCrawl, SwingKick, SprintMount };
+    enum class Result { None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest, WallRun, WallCrawl, Perch, SwingKick, SprintMount };
     struct Motion {
         Vec3 disp;    // displacement this frame
         Vec3 facing;  // horizontal, unit

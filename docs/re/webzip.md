@@ -477,8 +477,8 @@ Consumers. Slots: sweeps 0x1457670 + 0x14578a0 in the issue (debug bytes .data 0
 0x11486a0 by HTM vf213-215 (0x112d700/740/910), which the ground states call (Run, Idle, JumpLand, SlopeSlide,
 AimMode, ...). Type 0xc: 0x114a550 sweeps, HTM vf216 0x112db90 (wall crawl Fire/Move/Perch). Type 3: sweeps in
 the issue, HTM vf217/218 0x112e020/0x112e110 via 0x11486e0; vf218 is the air states' "beam / perch enter"
-(JumpLocal_CheckTransitions order 10, `Tm6d0` in port/state/air_exit.cpp, false on the GTA host). None of the
-target states (BeamIdle and the perches) is hosted, so the gather has no consumer on the GTA host yet.
+(JumpLocal_CheckTransitions order 10, `Tm6d0` in port/state/air_exit.cpp). The GTA host runs the gather, the type-3
+sweeps and the selection in HostZip::target / nearPerchTarget, and the air's Tm6d0 enters HostBeam on the record.
 
 Type-3 sweeps and selection: the issue sets `+0x14388` = 0 and, when `+0x133b0` > 0, `+0x15034` = 1 and per
 record SweepCount = 0, IssueOverTest 0x1457670(rec, FanOrigin(-1) 0x1457040, 1, flags 0) and IssueSandTest

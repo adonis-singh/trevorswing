@@ -80,7 +80,7 @@ struct Host final : msm2host::BeamHost {
   float skipTime = 0.0f;
   uint8_t jumpType = 0;
   uint32_t jumpFlags = 0;
-  bool groundJump(uint8_t type, uint32_t flags, const Vec3*, const st::SwingJumpData&, float) override {
+  bool groundJump(uint8_t type, uint32_t flags, const Vec3*, const st::SwingJumpData*, float) override {
     if (!takeJump) return false;
     jumps++;
     jumpType = type;

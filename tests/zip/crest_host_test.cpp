@@ -221,7 +221,7 @@ struct Run {
     const msm2host::PerchFrame pf{view, b.pos, b.vel, {1, 1, 1}, 0.22f, kDt, frame};
     perch.update(pf, world);
     const msm2::ledge::Hunter& h = perch.hunter();
-    zip.target(f, world, points, {h.lists[2], uint32_t(h.count[2]), &ledges});
+    zip.target(f, world, points, {h.lists[2], uint32_t(h.count[2]), &ledges, h.lists[5], uint32_t(h.count[5])});
     perch.issue(pf, world);
   }
 

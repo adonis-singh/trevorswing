@@ -197,6 +197,8 @@ const z::PerchEntity* ZipLedgeWorld::Entity(uint64_t h, const msm2::launch::Ledg
 
 const msm2::ledge::CurveXform* ZipLedgeWorld::resolve(uint64_t h, Vec3* joint) { return paths_.resolve(h, joint); }
 
+uint64_t ZipLedgeWorld::Handle(const z::PerchEntity& e) { return e.serial; }
+
 uint64_t ZipLedgeWorld::PathHandle(const msm2::ledge::CurveXform& x) { return x.entity; }
 
 const msm2::ledge::CurveXform* ZipLedgeWorld::Path(uint64_t h, const msm2::launch::LedgePathComponent** comp) {
@@ -223,6 +225,9 @@ struct HostZip::Impl final : z::FanWorld,
     z::TargetingFlags fl{};
     alignas(16) z::PerchPool pool;
     z::PerchPick pick{};
+    z::NearLedges near{};
+    z::LedgeSlot slots[2]{};
+    z::PerchPick nearPick{};
     PerchLines perchLines;
     z::WebZipManager mgr{};
     ZipCameraHost* cam;
@@ -252,6 +257,9 @@ struct HostZip::Impl final : z::FanWorld,
         fl = {};
         std::memset(&pool, 0, sizeof pool);
         pick = {};
+        near = {};
+        std::memset(slots, 0, sizeof slots);
+        nearPick = {};
         perchLines.next();
         mgr = {};
         mgr.reset = mgr.reset_b = -1.0f;
@@ -496,6 +504,8 @@ void HostZip::stateChanged(ZipState s) {
         case ZipState::JumpOverLedge: m.rva = 0xb2475b0, m.base = z::kCiHeroStateJump; break;  // HeroStateJumpOverLedge
         case ZipState::TopCrest: m.rva = 0xb25f8c0, m.base = z::kCiHeroStateJump; break;  // HeroStateWallRunTopCrest
         case ZipState::SprintMount: m.rva = 0xb24a1f0, m.base = 0; break;  // HeroStateSprintMount
+        case ZipState::PerchEnter: m.rva = 0xb24d180, m.base = 0; break;  // HeroStatePerchEnter
+        case ZipState::BeamIdle: m.rva = 0xb237840, m.base = 0; break;    // HeroStateBeamIdle
     }
     z::ManagerStateChange(m.mgr, m);
 }
@@ -525,14 +535,18 @@ void HostZip::target(const ZipFrame& f, World& w, ZipPoints& points, const ZipLe
     m.ctx.aim = z::Aim(m.ctx, f.camera, f.hero, f.stick, m.fl.f1503f != 0);
     z::ContextFlagsPostAim(m.ctx, in);
     z::ContextTail(m.ctx, num);
-    std::memset(&m.pool, 0, sizeof m.pool);  // 0x114d500
+    std::memset(&m.pool, 0, sizeof m.pool);  // 0x114d500, with the near-ledge counts and slots
+    m.near.nPerch = m.near.nCrawl = 0;
+    for (auto& slot : m.slots) std::memset(&slot.rec, 0, sizeof slot.rec);
 
     const Vec3 o = z::FanOrigin(m.ctx, -1.0f);
     z::PerchCtx pc;
     std::memcpy(&pc, &m.ctx, sizeof pc);
-    z::GatherPerches(pc, m.pool, ledges.list, ledges.count, *ledges.world);
     m.perchLines.world = &w;
     m.perchLines.next();
+    z::GatherNearLedges(pc, m.pool, m.near, m.slots, ledges.nearList, ledges.nearCount, *ledges.world);
+    z::IssueNearPerchSweeps(m.near, m.nearPick, o, m.perchLines);
+    z::GatherPerches(pc, m.pool, ledges.list, ledges.count, *ledges.world);
     z::IssueAltSweeps(m.pool, m.pick, o, m.perchLines);
     m.perchLines.world = nullptr;
     z::Fan(m.ctx, m.entry, m.fl, o, m);
@@ -541,6 +555,11 @@ void HostZip::target(const ZipFrame& f, World& w, ZipPoints& points, const ZipLe
 const msm2::launch::PerchRecord* HostZip::perchTarget() {
     Impl& m = *m_;
     return z::SelectPerch(m.pool, m.pick, m.perchLines);
+}
+
+const msm2::launch::PerchRecord* HostZip::nearPerchTarget() {
+    Impl& m = *m_;
+    return z::SelectNearPerch(m.near, m.nearPick, m.perchLines);
 }
 
 void HostZip::skipTarget(uint32_t id, float time) { z::SkipTarget(m_->ctx, id, time); }
