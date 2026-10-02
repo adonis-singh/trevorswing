@@ -1,16 +1,17 @@
 # IK (hands and feet on perches, walls and landings)
 
-Status: solver ported (abilities, 10-02): `port/ik/solve.cpp`, `msm2/ik.h` (0x28ea350 and its four leaves),
-ik_solve_oracle 1M random chains, 0 mismatches. The actor pass 0x28eada0, the service store, IKManager and the rig
+Status: solver ported (abilities, 10-02): `port/ik/solve.cpp`, `msm2/ik.h` (0x28eada0, 0x28ea350 and its leaves),
+ik_solve_oracle 1M random chains and 250k random skeletons, 0 mismatches. The service store, IKManager and the rig
 loader are not; the host poses without IK, so hands and feet keep the clip's placement on perches, walls and uneven
 landings.
 
 ## Who turns chains on
 
-States enable chains on the hero's IKManager at [HeroPointerCache+0x318] (vtable 0x5419640; the hero's
-Hero::HeroIKManager 0x54196b0) with 0x325e780(mgr, chain, on, 0, 0, blendIn, blendOut, 0) and turn them off with
-0x325e720; [cache+0x310] 0x3260310(mgr, chain, x) is a second manager the same callers clear. 53 call sites in 21
-functions, among them:
+States enable chains on the hero's chain-target component at [HeroPointerCache+0x318] (0xd0-byte records at +0x50,
+count +0x58, keyed by chain hash at +0x80; +0x10 target matrix, +0x84/+0x85 enabled, +0x86/+0x88/+0x89 the call's
+flags, +0x68/+0x6c/+0x70 blend times, +0x8a target set) with 0x325e780(c, chain, a, b, c, blendIn, blendOut, x) and
+turn them off with 0x325e720(c, chain, b) (+0x85 = 0); [cache+0x310] 0x3260310(mgr, chain, x) is a second component
+the same callers clear. 53 call sites in 21 functions, among them:
 
 | caller | state |
 |---|---|
@@ -26,19 +27,27 @@ WallCrawlCustomIKTargets 0x5427428 (+ perch variants), MeleeParkourCustomIKChain
 
 ## Per frame
 
-1. IKManager vf12 0x325dc70(mgr, actor, .., targets, i) per chain: weight `entry+8` (< 1e-4: skip) times a global
-   scale; a target component's matching chain (0xd0-byte records keyed by hash at +0x80) wins when its +0x8a is set,
-   else the chain's own target by kind (0 world point, 1 world matrix, 2 point in an entity's frame, 3 matrix in an
-   entity's frame, 4 point at an entity joint, 5 matrix at an entity joint). It hands the target to the IK service
-   (global image 0x9efc550): 0x28e92d0 (point) or 0x28e90f0 (matrix).
-2. The service (0x28e92d0) finds the actor's per-actor block (0x28e8f40) and stores the target in the chain's
-   0x48-byte slot (+0 weight, +4 flags: bit 0 active, bit 1 the caller's flag, +8 3x4 target), in the chain's root
-   frame (the root joint's posed matrix inverse times the target).
-3. After the animation update (0x28b1080 / 0x28b1c00 call 0x28ea110), each actor with IK runs 0x28eada0 (jobs when
-   3 or more): copy the posed world matrices of the rig's IK joints, and for every active chain 0x28ea350, then
-   re-normalise the joints' scale. 0x28ea350: 0x28e9c60 (setup), 0x28e9500 (solve; a second pass on failure;
-   special cases for the arm chains 0x6c8e2082 / 0x96811de1), 0x28eb360 (write back). All four are leaves (only the
-   frame allocator 0x2af35f0 / 0x2af4490 / 0x2af3660 and memcpy): about 1,500 decompiled lines.
+1. The IKManager (vtable 0x5419640, the hero's Hero::HeroIKManager 0x54196b0; 0x60-byte entries at +0x50, count
+   +0x58: +0 kind, +4 chain hash, +8 weight, +0xc target weight, +0x10 rate, +0x14 entity handle, +0x18 matrix
+   (point = its +0x48 row), +0x58 joint hash, +0x5c driven, +0x5e caller flag) updates weights in vf11
+   0x325da60(mgr, dt): an undriven entry moves toward its target weight (MoveTowards, or snaps when mgr +0x5d); a
+   driven one reads the animation graph float named by the chain hash (0x28cbff0, two fallback hashes) clamped to
+   0..1, and stops being driven once the float is gone or below 1e-4 with target weight 0.
+2. vf12 0x325dc70(mgr, actor, .., targets, i) per entry: weight (< 1e-4: skip) times a global scale (0x4a03e8ac); the
+   chain-target component's record for the chain wins when its +0x8a is set (matrix target), else the entry's own
+   target by kind (0 world point, 1 world matrix, 2 point in an entity's frame, 3 matrix in an entity's frame, 4
+   point at an entity joint, 5 matrix at an entity joint). It hands the target to the IK service (global image
+   0x9efc550): 0x28e92d0 (point) or 0x28e90f0 (matrix).
+3. The service finds or creates the actor's block (0x28e8f40: chain index by hash in the rig, mask bit set) and
+   stores the chain's 0x48-byte slot (`msm2::ik::Slot`: weight, flags = caller flag * 2 | 1, result 0) with the
+   target in world space: end joint * inverse(joint named by the chain hash) * target, where a point target takes
+   that joint's orientation.
+4. After the animation update (0x28b1080 / 0x28b1c00 call 0x28ea110), each actor with IK runs 0x28eada0 (jobs when
+   3 or more): copy the posed model-space matrices of the rig's IK joints (pose object +0xd8; its world matrix at
+   +0), for every chain in the mask 0x28ea350 on the target brought into model space, then rescale the solved rows
+   to the posed lengths and multiply each IK joint and its subtree by inverse(posed) * solved (0x2b12ab0).
+   0x28ea350: 0x28e9c60 (setup), 0x28e9500 (relax with end weights; the arm chains 0x6c8e2082 / 0x96811de1 retry
+   after a pole push), 0x28eb360 (write back). All ported (`msm2::ik::SolveActor`, `SolveChain`).
 
 ## Rig data (model section 0x9a434b29)
 
