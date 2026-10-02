@@ -61,3 +61,17 @@ C++ loader for the materials and textures; engine draw; GTA DRAW_POLY overlay.
 - Forward-lit PS 14 inputs in docs/re/webline-render.md. PS 15 (DXIL) translates to 7017 lines of GLSL; it reads
   world CB vec4 0-27 and 52-73 plus dynamically indexed cascades, viewport CB vec4 0-3, 27-35, and a b15 CB (6
   vec4) absent from the SM5 twin.
+
+## 10-02 22:20 Peter's G-buffer pixel shader
+
+- engine/shaders/msm2_suit_aniso_gbuffer.frag ports the suit_aniso material graph's G-buffer PS (SM5 container
+  4, DXIL 5); engine/shaders/msm2_globals.glsl declares MSM2's global cbuffers / SRVs / samplers at (set 0/1/3,
+  binding = register), material textures at set 2 and samplers at set 4 by graph unit.
+- tests/render/msm2_gbuffer_test (VkOracle draw path, msm2_gbuffer_test.vert feeding PS 04's interface from
+  Peter's bind-pose body LOD0): every suit_aniso material (head web, legs, gloves, shoes, body) plus body back,
+  rain 1.0 and rain under a blocker volume; MSM2's DXIL (dxil-spirv) and the port, 0 words differ in all 5
+  targets. Rain and the blocker change MSM2's targets (hash check). Both programs are decorated NoContraction
+  in the test: without it NVIDIA fuses different multiply-adds and velocity differs by up to 18 ulp.
+- SM6.6 reads every sampler through the heap at its SM5 register (g_LinearWrapSampler = heap 3), not only the
+  material's. G-buffer T2.y is specular colour (F0, 0.04 where torn), T3.x albedo + sheen; the earlier notes had
+  them swapped (fixed in docs/re/webline-render.md).
