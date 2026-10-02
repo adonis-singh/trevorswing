@@ -35,7 +35,8 @@ struct BeamMoveLocal {
   float event1f0;
   float startTime;       // +0x1f4 0x372bbe14 (start phase)
   float event1f8;
-  uint8_t f1fc[0x1c];    // +0x1fc (0x120dd90)
+  uint8_t f1fc[0x18];    // +0x1fc (0x120dd90)
+  float rootScale;       // +0x214 scale on the clip's root-motion speed in the stop phase (0x120e520)
   ledge::Entry next;     // +0x218 the ref the walk blends onto (0xf93d70 / NextBeam 0x1203f70)
   float nextBlend;       // +0x25c 0..1 toward next
   Vec3 offset;           // +0x260 hero position minus the ref point
@@ -126,5 +127,25 @@ struct BeamMoveSpeeds {
 // phase's timers (+0x2ac bits 2 / 3) and the lock (+0x2ac bit 7), and the speed for it, negative when walking against
 // the tangent. reset sets the gait at once.
 float BeamMoveSpeed(BeamMoveLocal& L, float dt, bool reset, const BeamMoveSpeeds& c, BeamMovePhaseEnv& env);
+
+// ---- motion 0x120e520 ------------------------------------------------------------------------------------------------
+
+struct BeamMoveMotionEnv : BeamMovePhaseEnv {
+  virtual Vec3 MoverVelocity() = 0;  // [cache+0xf8] vf+0x80(&v, 1)
+  virtual Vec3 RootMotion() = 0;     // 0x425ee0([cache+0x50], &m): the clip's root translation this frame (m +0x14)
+  virtual float ClipTime() = 0;      // 0x28cc750([cache+0x50], 0)
+  // 0x3535670(EntityHandle_Resolve(handle), &p), as BeamIdleMotionEnv; 0x1203770 takes it off the point.
+  virtual Vec3 PlatformMotion(uint64_t handle, const Vec3& p) = 0;
+  // 0xfa54e0(ref, &0x80, dist, 1, &dir, 1.58824956 = 91 degrees), launch::MoveRef.
+  virtual void MoveRef(ledge::Entry& ref, float dist, const Vec3& dir) = 0;
+};
+
+// The offset to the beam decays (XZ at 2 m/s, a height above the beam falls under 30 m/s^2); the speed is the gait
+// speed (0x120ee00), in the start phase the clip's root speed until event1ec and then accelerating toward the gait
+// speed from the mover's, in the stop phase the root speed times rootScale up to the mover's. The ref moves by that
+// (kept 0.25 short of the finder's ends) along the path, or, while blending (+0x2ac bit 4), the point moves toward the
+// next ref by the distance walked and the ref becomes next at a blend of 0.999. Returns the hero's displacement
+// (point + offset - position); disp is the point's move.
+Vec3 BeamMoveMotion(BeamMoveLocal& L, float dt, const BeamMoveSpeeds& c, BeamMoveMotionEnv& env, Vec3* disp);
 
 }  // namespace msm2::state

@@ -40,6 +40,7 @@ struct Rng {
       case 0: return 0.0f;
       case 1: return -0.0f;
       case 2: return std::nanf("");
+      case 3: return -std::nanf("");
       default: return uni(-range, range);
     }
   }
@@ -65,7 +66,10 @@ Vec3 dir(Rng& r) {
   }
 }
 
-enum Id { kStick = 1, kMag, kMover, kSprint, kSame, kAhead, kEnd, kYaw, kPhaseT, kEnv, kPhaseSince, kStop, kEvent };
+enum Id {
+  kStick = 1, kMag, kMover, kSprint, kSame, kAhead, kEnd, kYaw, kPhaseT, kEnv, kPhaseSince, kStop, kEvent,
+  kMoverVel, kRoot, kClipT, kPlatform, kMoveRef
+};
 struct Call {
   int id;
   uint32_t a, b;
@@ -85,14 +89,18 @@ struct Answers {
   float yaw, phaseT, since;
   bool comp, asset;
   float range, events[4];
+  Vec3 moverVel, root, shift;
+  float clipT;
 } g_a;
 const uint32_t kEvents[4] = {0x3889fb34, 0x54638a5f, 0x372bbe14, 0xdaec0b0d};
 
-alignas(16) uint8_t g_loc[0x2b0], g_tm[0x800], g_actor[0x100], g_comp[0x10], g_clipId[4], g_asset[0x10], g_block[0x40], g_cache[0x200], g_owner[0x10];
+alignas(16) uint8_t g_loc[0x2b0], g_tm[0x800], g_actor[0x100], g_comp[0x10], g_asset[0x10], g_block[0x40], g_cache[0x200], g_owner[0x10];
 alignas(16) uint8_t g_speedCfg[0x60], g_cfg[0x200], g_finder[0x10], g_ref[0x44], g_ahead[0x44], g_cam[0x10], g_ptrs[0x60],
-    g_input[0x10];
+    g_input[0x10], g_mover[0x10], g_graph[0x10];
+uint64_t g_resolved;
 void* g_locVt[0x20];
 void* g_camVt[0x20];
+void* g_moverVt[0x20];
 
 void need(bool ok) {
   if (!ok) std::abort();
@@ -199,6 +207,80 @@ MSABI float s_event(const void* actor, uint32_t hash, uint32_t z) {
     if (hash == kEvents[i]) return g_a.events[i];
   std::abort();
 }
+
+MSABI float* s_moverVel(const void* self, float* out, uint8_t one) {
+  need(self == g_mover && one == 1);
+  log(kMoverVel);
+  std::memcpy(out, &g_a.moverVel, 12);
+  return out;
+}
+MSABI void* s_root(const void* graph, uint8_t* buf) {
+  need(graph == g_graph);
+  log(kRoot);
+  std::memcpy(buf + 0x14, &g_a.root, 12);
+  return buf;
+}
+MSABI float s_clipT(const void* graph, uint32_t z) {
+  need(graph == g_graph && z == 0);
+  log(kClipT);
+  return g_a.clipT;
+}
+MSABI const void* s_resolve(const uint64_t* h) {
+  g_resolved = *h;
+  return &g_resolved;
+}
+// Handles with low bits 0 have no platform; the others move by shift times those bits.
+Vec3 platformShift(uint64_t h, const Vec3& p) {
+  log(kPlatform, uint32_t(h), 0, p.x);
+  const float k = float(h & 3);
+  return {g_a.shift.x * k, g_a.shift.y * k, g_a.shift.z * k};
+}
+MSABI float* s_platform(float* out, const uint64_t* ent, const float* p) {
+  need(ent == &g_resolved);
+  const Vec3 v = platformShift(*ent, {p[0], p[1], p[2]});
+  std::memcpy(out, &v, 12);
+  return out;
+}
+// Moves the entry along its tangent by dist.
+void walk(ledge::Entry& e, float dist) {
+  log(kMoveRef, uint32_t(e.handle), 0, dist);
+  e.point = {e.point.x + e.tangent.x * dist, e.point.y + e.tangent.y * dist, e.point.z + e.tangent.z * dist};
+  e.t = e.t + dist * 0.1f;
+}
+MSABI float s_moveRef(ledge::Entry* e, const uint64_t* q, float dist, uint8_t dyn, const Vec3* dir, float maxAngle) {
+  need(e == reinterpret_cast<ledge::Entry*>(g_ref) && *q == 0x80 && dyn == 1 &&
+       dir == reinterpret_cast<const Vec3*>(g_loc + 0x18c) && maxAngle == 1.58824956f);
+  walk(*e, dist);
+  return dist;
+}
+
+struct PortMotion final : BeamMoveMotionEnv {
+  float TimeInPhase() override {
+    log(kPhaseT);
+    return g_a.phaseT;
+  }
+  float PhaseTime() override {
+    log(kPhaseSince);
+    return g_a.since;
+  }
+  Vec3 MoverVelocity() override {
+    log(kMoverVel);
+    return g_a.moverVel;
+  }
+  Vec3 RootMotion() override {
+    log(kRoot);
+    return g_a.root;
+  }
+  float ClipTime() override {
+    log(kClipT);
+    return g_a.clipT;
+  }
+  Vec3 PlatformMotion(uint64_t h, const Vec3& p) override { return platformShift(h, p); }
+  void MoveRef(ledge::Entry& e, float dist, const Vec3& dir) override {
+    need(&dir == &reinterpret_cast<BeamMoveLocal*>(g_loc)->b.stickDir);
+    walk(e, dist);
+  }
+};
 
 struct PortEvents final : BeamMoveEventEnv {
   bool StopRange(int32_t clip, float* out) override {
@@ -316,18 +398,28 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x3673d20, (const void*)&s_timeInPhase);
   o.exe.patch_jump(0x144ec00, (const void*)&s_env);
   o.exe.patch_jump(0x3676890, (const void*)&s_since);
+  o.exe.patch_jump(0x425ee0, (const void*)&s_root);
+  o.exe.patch_jump(0x28cc750, (const void*)&s_clipT);
+  o.exe.patch_jump(0x34d2d20, (const void*)&s_resolve);
+  o.exe.patch_jump(0x3535670, (const void*)&s_platform);
+  o.exe.patch_jump(0xfa54e0, (const void*)&s_moveRef);
   const auto inputs = o.fn<MSABI void (*)(void*, float)>(0x1210620);
   const auto speedFn = o.fn<MSABI float (*)(void*, float, uint8_t)>(0x120ee00);
   const auto eventsFn = o.fn<MSABI void (*)(void*)>(0x120f500);
+  const auto motionFn = o.fn<MSABI float* (*)(void*, float*, float, float*)>(0x120e520);
   g_locVt[0xb0 / 8] = (void*)&s_stick;
   g_camVt[0x90 / 8] = (void*)&s_yaw;
+  g_moverVt[0x80 / 8] = (void*)&s_moverVel;
   put(g_cam, g_camVt);
+  put(g_mover, g_moverVt);
+  put(g_cache + 0x50, g_graph);
+  put(g_cache + 0xf8, g_mover);
   put(g_cache + 0x80, g_owner);
   put(g_cache + 0x108, g_cam);
   put(g_tm + 0x10, g_actor);
   BeamMoveLocal& L = *reinterpret_cast<BeamMoveLocal*>(g_loc);
   Rng r(1);
-  long failed = 0, stops = 0, turned = 0, aheadTurns = 0, gaits[3] = {}, locked = 0, eventReads = 0;
+  long failed = 0, stops = 0, turned = 0, aheadTurns = 0, gaits[3] = {}, locked = 0, eventReads = 0, blendsDone = 0;
   for (long n = 0; n < cases; n++) {
     const long before = failed;
     for (uint8_t& x : g_loc) x = uint8_t(r.next());
@@ -481,10 +573,93 @@ int main(int argc, char** argv) {
     }
     if (L.gait >= 0x17 && L.gait <= 0x19) gaits[L.gait - 0x17]++;
     locked += (L.f2ad >> 1) & 1;
+    // ---- motion
+    for (uint8_t& x : g_loc) x = uint8_t(r.next());
+    put(g_loc, g_locVt);
+    put(g_loc + 0x128, g_cache);
+    put(g_loc + 0x140, g_ref);
+    {
+      const Vec3 mat{r.uni(-500, 500), r.uni(0, 200), r.uni(-500, 500)};
+      std::memcpy(L.b.actorBlock + 0x30, &mat, 12);
+      randomEntry(r, g_ref, mat);
+      randomEntry(r, reinterpret_cast<uint8_t*>(&L.next), mat);
+      if (r.chance(30)) {
+        ledge::Entry& n = L.next;
+        const ledge::Entry& e = *reinterpret_cast<ledge::Entry*>(g_ref);
+        n.point = {e.point.x + r.uni(-0.05f, 0.05f), e.point.y + r.uni(-0.05f, 0.05f), e.point.z + r.uni(-0.05f, 0.05f)};
+        if (r.chance(10)) n.point = e.point;
+        if (r.chance(20)) n.point.x = e.point.x;
+        n.handle = e.handle;
+      }
+      if (r.chance(3)) L.next.point.y = r.chance(50) ? std::nanf("") : -std::nanf("");
+      if (r.chance(3)) L.next.point.z = r.chance(50) ? std::nanf("") : -std::nanf("");
+    }
+    L.b.stickDir = dir(r);
+    L.b.stickMag = r.chance(5) ? r.any(1) : r.uni(0.0f, 1.0f);
+    L.b.finderAhead = r.chance(5) ? r.any(5) : r.chance(30) ? r.uni(0.2f, 0.3f) : r.uni(0.0f, 5.0f);
+    L.b.finderBehind = r.chance(5) ? r.any(5) : r.chance(30) ? r.uni(0.2f, 0.3f) : r.uni(0.0f, 5.0f);
+    L.moverMode = int32_t(r.next() % 6);
+    L.turnTime = r.chance(60) ? 0.0f : r.uni(0.0f, 0.2f);
+    L.phase.value = int8_t(r.chance(40) ? 1 : r.chance(50) ? 3 : int(r.next() % 5));
+    L.event1f8 = r.uni(0.0f, 1.0f);
+    L.event1ec = r.chance(5) ? r.any(1) : r.uni(0.0f, 1.0f);
+    L.gait = gaitPick[r.next() % 4];
+    L.gaitTime = r.uni(0.0f, 0.4f);
+    L.slowTime = r.uni(0.0f, 0.4f);
+    L.offset = {r.chance(5) ? r.any(2) : r.uni(-2, 2),
+                r.chance(5) ? r.any(2) : r.chance(10) ? 1e-4f : r.chance(30) ? r.uni(-1, 0) : r.uni(0, 2),
+                r.chance(5) ? r.any(2) : r.uni(-2, 2)};
+    L.offsetVy = r.chance(5) ? r.any(10) : r.uni(-10, 1);
+    L.accel = r.chance(5) ? r.any(10) : r.uni(0, 12);
+    L.rootScale = r.chance(5) ? r.any(2) : r.uni(0, 2);
+    L.nextBlend = r.chance(5) ? r.any(1) : r.chance(5) ? 0.999f : r.chance(30) ? r.uni(0.99f, 1.0f) : r.uni(0, 1);
+    L.f294 = r.chance(5) ? r.any(1) : r.chance(10) ? 0.05f : r.uni(0, 0.1f);
+    L.lastDir = dir(r);
+    for (int i = 0; i < 9; i++) sc[i] = r.chance(3) ? r.any(10) : r.uni(0.5f, 10.0f);
+    sc[0] = r.uni(0.2f, 0.9f);
+    std::memcpy(g_speedCfg + 0x20, sc, sizeof sc);
+    std::memcpy(&speeds, sc, sizeof speeds);
+    g_a.phaseT = r.uni(0.0f, 1.0f);
+    g_a.since = r.uni(0.0f, 0.3f);
+    g_a.moverVel = r.chance(5) ? dir(r) : Vec3{r.uni(-10, 10), r.uni(-3, 3), r.uni(-10, 10)};
+    g_a.root = r.chance(5) ? dir(r) : r.chance(10) ? Vec3{0, 0, 0} : Vec3{r.uni(-0.3f, 0.3f), r.uni(-0.1f, 0.1f), r.uni(-0.3f, 0.3f)};
+    g_a.clipT = r.chance(5) ? r.any(1) : r.uni(0.0f, 1.0f);
+    g_a.shift = r.chance(50) ? Vec3{0, 0, 0} : Vec3{r.uni(-0.1f, 0.1f), r.uni(-0.1f, 0.1f), r.uni(-0.1f, 0.1f)};
+    const float mdt = r.chance(5) ? r.any(0.05f) : r.chance(5) ? 1e-4f : r.chance(5) ? 0.0f : r.uni(0.0f, 0.05f);
+    uint8_t startRef[0x44], exeRef[0x44];
+    std::memcpy(start, g_loc, sizeof start);
+    std::memcpy(startRef, g_ref, sizeof startRef);
+    g_log.clear();
+    Vec3 eOut, eDisp;
+    motionFn(g_loc, &eOut.x, mdt, &eDisp.x);
+    const std::vector<Call> exeMotionLog = g_log;
+    std::memcpy(exeLoc, g_loc, sizeof exeLoc);
+    std::memcpy(exeRef, g_ref, sizeof exeRef);
+    std::memcpy(g_loc, start, sizeof start);
+    std::memcpy(g_ref, startRef, sizeof startRef);
+    g_log.clear();
+    PortMotion pm;
+    Vec3 pDisp;
+    const Vec3 pOut = BeamMoveMotion(L, mdt, speeds, pm, &pDisp);
+    if (std::memcmp(&eOut, &pOut, 12) || std::memcmp(&eDisp, &pDisp, 12) || g_log != exeMotionLog ||
+        std::memcmp(exeLoc, g_loc, sizeof exeLoc) || std::memcmp(exeRef, g_ref, sizeof exeRef)) {
+      if (failed++ < 5) {
+        std::fprintf(stderr, "case %ld: motion phase %d out %g %g %g vs %g %g %g, disp %g %g %g vs %g %g %g, %zu vs %zu calls;",
+                     n, L.phase.value, eOut.x, eOut.y, eOut.z, pOut.x, pOut.y, pOut.z, eDisp.x, eDisp.y, eDisp.z,
+                     pDisp.x, pDisp.y, pDisp.z, exeMotionLog.size(), g_log.size());
+        for (size_t i = 0; i < sizeof exeLoc; i++)
+          if (exeLoc[i] != g_loc[i]) std::fprintf(stderr, " +0x%zx %02x/%02x", i, exeLoc[i], g_loc[i]);
+        for (size_t i = 0; i < sizeof exeRef; i++)
+          if (exeRef[i] != g_ref[i]) std::fprintf(stderr, " ref+0x%zx", i);
+        std::fprintf(stderr, "\n");
+      }
+    }
+    if (std::memcmp(start + 0x2ac, g_loc + 0x2ac, 1) && !(L.f2ac & 0x10)) blendsDone++;
     if (failed != before && failed > 50) break;
   }
   std::printf("state_beam_move_local_oracle: %ld cases; inputs: %ld stops, %ld turning, %ld turned toward a path "
-              "point; events: %ld reads; speed: gaits walk %ld run %ld sprint %ld, %ld locked; %ld mismatches\n",
-              cases, stops, turned, aheadTurns, eventReads, gaits[0], gaits[1], gaits[2], locked, failed);
+              "point; events: %ld reads; speed: gaits walk %ld run %ld sprint %ld, %ld locked; motion: %ld blends "
+              "finished; %ld mismatches\n",
+              cases, stops, turned, aheadTurns, eventReads, gaits[0], gaits[1], gaits[2], locked, blendsDone, failed);
   return failed ? 1 : 0;
 }

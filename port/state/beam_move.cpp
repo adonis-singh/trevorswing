@@ -16,6 +16,17 @@ bool Small(const Vec3& v) {
 uint8_t Bit(uint8_t v, int n) { return (v >> n) & 1; }
 void SetBit(uint8_t& v, int n, bool on) { v = uint8_t((v & ~(1u << n)) | (unsigned(on) << n)); }
 
+// The inlined scaled length: m the largest |component| (the caller's vmaxss order), 0 unless 0 < m.
+float ScaledLen(float m, float x, float y, float z) {
+  const sf s = sf(1.0f) / m;
+  const sf xs = s * x, ys = s * y, zs = s * z;
+  const float l = float(sqrt_ss((ys * ys + xs * xs) + zs * zs) * m);
+  return 0.0f < m ? l : 0.0f;
+}
+float LenZYX(const Vec3& v) {
+  return ScaledLen(fmax_sse(fmax_sse(std::fabs(v.z), std::fabs(v.y)), std::fabs(v.x)), v.x, v.y, v.z);
+}
+
 }  // namespace
 
 void BeamMoveInputs(BeamMoveLocal& L, float dt, float inputMotionAngle, float tmStickMag, BeamMoveInputEnv& env) {
@@ -195,20 +206,98 @@ float BeamMoveSpeed(BeamMoveLocal& L, float dt, bool reset, const BeamMoveSpeeds
   float speed;
   if (L.gait == kWalk) {
     float k = 0.0f;
-    if (std::fabs(c.runStick) > 1e-4f) k = fmin_sse(fmax_sse(mag / c.runStick, 0.0f), 1.0f);
+    if (std::fabs(c.runStick) > 1e-4f) k = fmin_sse(fmax_sse(float(sf(mag) / c.runStick), 0.0f), 1.0f);
     else if (mag >= 0.0f) k = 0.0f < mag ? 1.0f : 0.5f;
-    speed = (c.walkMax - c.walkMin) * k + c.walkMin;
+    speed = float((sf(c.walkMax) - c.walkMin) * k + c.walkMin);
   } else if (L.gait == kRun) {
-    const float w = 1.0f - c.runStick;
+    const float w = float(sf(1.0f) - c.runStick);
     float k = 0.0f;
-    if (std::fabs(w) > 1e-4f) k = fmin_sse(fmax_sse((mag - c.runStick) / w, 0.0f), 1.0f);
+    if (std::fabs(w) > 1e-4f) k = fmin_sse(fmax_sse(float((sf(mag) - c.runStick) / w), 0.0f), 1.0f);
     else if (mag >= c.runStick) k = c.runStick < mag ? 1.0f : 0.5f;
-    speed = (c.runMax - c.runMin) * k + c.runMin;
+    speed = float((sf(c.runMax) - c.runMin) * k + c.runMin);
   } else {
     const float k = fmin_sse(fmax_sse((mag - 0.3f) * 1.53846157f, 0.0f), 1.0f);
-    speed = (c.sprintMax - c.sprintMin) * k + c.sprintMin;
+    speed = float((sf(c.sprintMax) - c.sprintMin) * k + c.sprintMin);
   }
   return (L.f2ad & 0x20) ? speed : -speed;
+}
+
+Vec3 BeamMoveMotion(BeamMoveLocal& L, float dt, const BeamMoveSpeeds& c, BeamMoveMotionEnv& env, Vec3* disp) {
+  const Vec3 zero{0.0f, 0.0f, 0.0f};
+  if (!(1e-4f >= L.offset.y)) {
+    const Vec3 a = MoveTowardsV({L.offset.x, 0.0f, L.offset.z}, zero, 2.0f, dt);
+    L.offsetVy = float(sf(L.offsetVy) - sf(dt) * 30.0f);
+    const float s = float(sf(L.offsetVy) * dt);
+    const float m = fmin_sse(std::fabs(s), L.offset.y);
+    L.offset = {a.x, float((sf(0.0f <= s ? m : -m) + L.offset.y) + a.y), a.z};
+  } else {
+    L.offset = MoveTowardsV(L.offset, zero, 2.0f, dt);
+  }
+  const float moverSpeed = LenZYX(env.MoverVelocity());
+  const float sp = BeamMoveSpeed(L, dt, false, c, env);
+  const float asp = std::fabs(sp);
+  L.speed = asp;
+  const Vec3 root = env.RootMotion();
+  float back = -0.0f, fwd = 0.0f;
+  if (dt >= 1e-4f) {
+    const float rl = LenZYX(root);
+    back = float((sf(-1.0f) / dt) * rl);
+    fwd = float(sf(rl) / dt);
+  }
+  if (L.phase.value == 1) {
+    L.accel = fmin_sse(float(sf(fmax_sse(L.accel, 2.0f)) + sf(dt) * 20.0f), 10.0f);
+    if (!(env.ClipTime() >= L.event1ec)) L.speed = 0.0f <= L.speed ? fwd : back;
+    else if (moverSpeed > asp) L.speed = asp;
+    else L.speed = MoveTowards(moverSpeed, asp, L.accel, dt);
+  } else if (L.phase.value == 3) {
+    const Vec3 stopRoot = env.RootMotion();
+    const float v = dt >= 1e-4f ? float(sf(LenZYX(stopRoot)) / dt) : 0.0f;
+    L.speed = fmin_sse(float(sf(v) * L.rootScale), moverSpeed);
+  }
+  const float speed = 0.0f <= sp ? L.speed : -L.speed;
+  L.speed = speed;
+  const float lim = fmax_sse((speed > 0.0f ? L.b.finderAhead : L.b.finderBehind) - 0.25f, 0.0f);  // .data 0x99c18fc
+  const float m = fmin_sse(std::fabs(float(sf(speed) * dt)), lim);
+  float step = 0.0f <= speed ? m : -m;
+
+  ledge::Entry& ref = *reinterpret_cast<ledge::Entry*>(L.b.ref);
+  Vec3 at;
+  std::memcpy(&at, L.b.actorBlock + 0x30, sizeof at);
+  const auto pathPoint = [&](const ledge::Entry& e) {
+    const Vec3 d = env.PlatformMotion(e.handle, e.point);
+    return Vec3{float(sf(e.point.x) - d.x), float(sf(e.point.y) - d.y), float(sf(e.point.z) - d.z)};
+  };
+  Vec3 base = pathPoint(ref);
+  Vec3 X = base;
+  if (L.f2ac & 0x10) {
+    const Vec3 P = base, Q = pathPoint(L.next);
+    const float dy = float(sf(P.y) - Q.y), dz = float(sf(P.z) - Q.z), dx = float(sf(P.x) - Q.x);
+    const float mv = std::fabs(float(sf(speed) * dt));
+    const float len = ScaledLen(fmax_sse(fmax_sse(std::fabs(dy), std::fabs(dz)), std::fabs(dx)), dx, dy, dz);
+    const float k = fmin_sse(fmax_sse(1e-10f < std::fabs(len) ? float(sf(mv) / len) : 0.0f, 0.0f), 1.0f);
+    const float blend = fmin_sse(float(sf(k) + L.nextBlend), 1.0f);
+    const float rest = fmax_sse(float(sf(mv) - sf(k) * len), 0.0f);
+    step = 0.0f <= speed ? rest : -rest;
+    const auto lerp = [blend](float p, float q) { return float((sf(q) - p) * blend + p); };
+    X = {lerp(P.x, Q.x), lerp(P.y, Q.y), lerp(P.z, Q.z)};
+    base = at;
+    L.nextBlend = blend;
+    if (blend > 0.999f) {
+      L.f2ac &= ~0x10;
+      ref = L.next;
+      if (!(0.05f >= L.f294)) {
+        const Vec3& T = ref.tangent;
+        SetBit(L.f2ad, 5, (T.y * L.lastDir.y + T.x * L.lastDir.x) + T.z * L.lastDir.z > 0.0f);
+      }
+    }
+  }
+  if (!(L.f2ac & 0x10)) {
+    env.MoveRef(ref, step, L.b.stickDir);
+    X = pathPoint(ref);
+  }
+  *disp = {float(sf(X.x) - base.x), float(sf(X.y) - base.y), float(sf(X.z) - base.z)};
+  const auto out = [](float x, float o, float a) { return float((sf(x) + o) - a); };
+  return {out(X.x, L.offset.x, at.x), out(X.y, L.offset.y, at.y), out(X.z, L.offset.z, at.z)};
 }
 
 }  // namespace msm2::state
