@@ -22,14 +22,15 @@ public:
     HostSurfaces(const HostSurfaces&) = delete;  // the rider points at hero_
     // Mode entry: no vehicles, the rider reset (vf0 0x35339c0).
     void reset();
-    // Once per frame before the rider step: the vehicle volumes World::gather finds within kRange of `hero`, at
-    // World::entityTransform. A vehicle not seen the frame before has not moved.
+    // Once per frame before the rider step: the vehicle volumes World::gather finds within kRange of `hero` move
+    // to World::entityTransform (Move 0x352f7a0). A vehicle not seen the frame before is placed there first.
     void frame(World& w, const Vec3& hero, float dt);
     // The rider step of MoverStandard vf25 0x350fb60, its +0x744: Update 0x3534930 with the contact point +0x110,
     // the ground entity +0x1b0 when +0x24d, grounded +0x5e4 < +0x6dc, near +0x460 && +0x444 < 0, part +0x248.
     // Without +0x24d and without an attach there is no update and the rider keeps its surface.
     bool step(const msm2::mover::MoverStandard& m);
     void release(bool keep) { msm2::surface::Release(rider_, keep, *this); }  // 0x3533ce0
+    void drop() { msm2::surface::Drop(rider_, *this); }                         // 0x3533c80 + 0x3533cd0
 
     Vec3 point(const Vec3& p) { return msm2::surface::RiderPoint(rider_, p, *this); }
     Vec3 dir(const Vec3& d) { return msm2::surface::RiderDir(rider_, d, *this); }
@@ -64,6 +65,7 @@ private:
     Vehicle hero_{};  // the rider's owner
     msm2::surface::Rider rider_{};
     float dt_ = 0;
+    uint32_t frame_ = 0;  // Move's frame counter (.data 0xc10e6f4)
 };
 
 }  // namespace msm2host

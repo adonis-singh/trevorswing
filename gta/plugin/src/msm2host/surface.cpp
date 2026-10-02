@@ -1,5 +1,7 @@
 #include "surface.h"
 
+#include <algorithm>
+
 namespace msm2host {
 
 namespace sfc = msm2::surface;
@@ -10,6 +12,7 @@ HostSurfaces::HostSurfaces() { reset(); }
 void HostSurfaces::reset() {
     vehicles_.clear();
     last_.clear();
+    frame_ = 0;
     rider_ = {};
     rider_.owner = &hero_;
     sfc::Reset(rider_, *this);
@@ -23,6 +26,7 @@ HostSurfaces::Vehicle* HostSurfaces::find(uint32_t id) {
 
 void HostSurfaces::frame(World& w, const Vec3& hero, float dt) {
     dt_ = dt;
+    ++frame_;
     last_.swap(vehicles_);
     vehicles_.clear();
     w.gather(hero, kRange, volumes_);
@@ -33,19 +37,25 @@ void HostSurfaces::frame(World& w, const Vec3& hero, float dt) {
 void HostSurfaces::vehicle(int handle, const Mat4& m) {
     const Vec3 r0{m.r[0].x, m.r[0].y, m.r[0].z}, r1{m.r[1].x, m.r[1].y, m.r[1].z}, r2{m.r[2].x, m.r[2].y, m.r[2].z},
         t{m.r[3].x, m.r[3].y, m.r[3].z};
+    const Quat q = msm2::MatToQuat(r0, r1, r2);
+    const uint32_t id = uint32_t(handle);
+    auto seen = std::find_if(last_.begin(), last_.end(), [&](const Vehicle& l) { return l.id == id; });
     Vehicle v{};
-    v.id = uint32_t(handle);
+    if (seen != last_.end()) {
+        v = *seen;
+    } else {
+        v.id = id;
+        v.ms.handle = id;
+        v.ms.flags = kVehicleFlags;
+        sfc::Place(v.ms, t, q, dt_);
+    }
     v.up = r1;
-    v.ms.handle = v.id;
-    v.ms.flags = kVehicleFlags;
-    v.ms.centre = t;
-    v.ms.rot = msm2::MatToQuat(r0, r1, r2);
-    v.ms.followRot = {0, 0, 0, 1};
-    v.ms.prevCentre = t;
-    Quat prev = v.ms.rot;
-    for (const auto& l : last_)
-        if (l.id == v.id) prev = l.ms.rot, v.ms.prevCentre = l.ms.centre;
-    v.ms.prevInv = {-prev.x, -prev.y, -prev.z, prev.w};
+    // Batch 0x352eb00 for one surface: +0x1c0 = dt * +0x18 (1 on the recorded traffic), the riders cleared, Move,
+    // the moved bit cleared.
+    v.ms.dt = dt_;
+    v.ms.nRiders = 0;
+    sfc::Move(v.ms, t, q, frame_);
+    v.ms.flags &= 0xfe;
     vehicles_.push_back(v);
 }
 
@@ -65,7 +75,7 @@ bool HostSurfaces::step(const msm2::mover::MoverStandard& m) {
 const void* HostSurfaces::Entity(uint32_t handle) { return find(handle); }
 
 sfc::MovingSurface* HostSurfaces::Surface(const void* entity) {
-    return &static_cast<Vehicle*>(const_cast<void*>(entity))->ms;
+    return entity ? &static_cast<Vehicle*>(const_cast<void*>(entity))->ms : nullptr;
 }
 
 uint32_t HostSurfaces::Id(const void* entity) { return static_cast<const Vehicle*>(entity)->id; }
