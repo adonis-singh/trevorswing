@@ -589,7 +589,7 @@ public:
         o.grounded = grounded_;
         o.cancelled = (pad.buttons & Pad::B) != 0;
         o.pos = pos_ + kUp * kPedOrigin + disp_;
-        o.vel = (o.pos - obs.pos) * (1.0f / dt);
+        o.vel = (carry_ + disp_) * (1.0f / dt);
         o.forward = forward_;
         const bool posed = move_ == Move::WallCrawl || move_ == Move::Perch || move_ == Move::LaunchPull;
         o.up = posed ? xyz(xf_.r[1]) : kUp;
@@ -831,6 +831,7 @@ private:
         hostMover_.world = world_;
         hostMover_.mover = &moverFull();
         surfaces_.reset();
+        carry_ = {};
         hostMover_.surfaces = &surfaces_;
         hostMover_.proc = {};
         hostMover_.place(pos_);
@@ -846,10 +847,13 @@ private:
     void moverFrame() {
         msm2::mover::MoverStandard& m = moverFull();
         hostMover_.posed = move_ == Move::Perch || onGround_;
-        if (move_ != Move::WallCrawl) {
+        if (move_ == Move::WallCrawl) {
+            carry_ = {};
+        } else {
             surfaces_.frame(*world_, m.position, moverDt_);
             hostMover_.actor = xf_;
             hostMover_.step(moverDt_);
+            carry_ = m.groundOffset + m.groundLift;
             std::memcpy(mover_ + 0x680, &forward_, 12);
         }
         // HeroMoverManager's frame update 0x350abc0 pushes the history after the mover job; HostMover queues a move
@@ -3702,6 +3706,10 @@ private:
     uint32_t frame_ = 0;
     float dt_ = 1.0f / 30.0f;
     Vec3 pos_{}, prevPos_{}, vel_{}, forward_{0, 0, 1}, disp_{};
+    // The last mover frame's move of the hero by the surface it rides (vf27's ground offset and lift). With the state's
+    // move it is the output velocity, which GTA gets at the hand-back; the placement's push out of the world is not
+    // motion (a landing's lift onto the ground would be +13 m/s up).
+    Vec3 carry_{};
     float moverDt_ = 0.0f;  // dt of the step that moved the hero to pos_
     Vec3 stickDir_{}, camForward_{0, 0, 1};
     float stickMag_ = 0, groundAbove_ = 100.0f;
