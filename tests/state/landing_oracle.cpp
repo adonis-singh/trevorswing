@@ -213,7 +213,7 @@ struct Port final : LandingEnv {
     const uint8_t* l = get<const uint8_t*>(c.cache + 0x128);
     return l ? reinterpret_cast<const int32_t*>(l + 0x68) : nullptr;
   }
-  bool RequestRollLand(const RollLandData& d) override { return logRequest(0, 0xb248310, &d), c.reqOk; }
+  bool RequestRollLand(const AnimMotionData& d) override { return logRequest(0, 0xb248310, &d), c.reqOk; }
   bool RequestJumpLand(const JumpLandData& d) override { return logRequest(0, 0xb246af0, &d), c.reqOk; }
   bool RequestJumpLandIdle(const JumpLandIdleData& d) override { return logRequest(0, 0xb250bc0, &d), c.reqOk; }
   void SetTransform(const Mat4& m) override { call(0, kSetXf), put_bytes(0, &m, 64); }

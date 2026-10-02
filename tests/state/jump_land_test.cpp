@@ -103,7 +103,7 @@ struct Replay final : JumpLandCheckEnv {
   bool Tm700() override { return tm("ld_tm700"); }
   bool TmB0(const Vec3&) override { return tm("ld_tmb0"); }
   bool Tm7c0() override { return tm("ld_tm7c0"); }
-  bool Tm68(bool a, bool, uint32_t) override {
+  bool Tm68(uint8_t a, uint8_t, uint32_t) override {
     const st::Node* k = kid("ld_tm68");
     if (k) arg(uint8_t(k->pre_regs().rdx), a, "tm68 a");
     return al(k);

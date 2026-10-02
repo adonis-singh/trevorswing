@@ -47,18 +47,26 @@ struct ActorTransformBounds {
 };
 static_assert(offsetof(ActorTransformBounds, centre) == 0x40 && offsetof(ActorTransformBounds, scale) == 0x70);
 
-// HeroStateRollLand data (0x84): 0x12c4920 on TransitionData_InitBase 0x3674cd0.
-struct RollLandData {
+// HeroStateAnimMotion data (0x84, HeroStateRollLand's): 0x12c4920 on TransitionData_InitBase 0x3674cd0.
+struct AnimMotionData {
   uint32_t typeId;       // +0x00
   uint8_t size;          // +0x04 0x84
   uint8_t base05[0x1f];  // +0x05 zero; +0x1d..+0x20 and +0x23 not written
-  uint32_t anim;         // +0x24
-  uint8_t f28[0x58];     // +0x28 zero, except +0x70 = 1.0f
-  uint16_t flags;        // +0x80
+  uint32_t anim;         // +0x24 requested at the processor's enter; 0: the graph's current clip
+  uint32_t varName[4];   // +0x28 graph variables, up to the first 0 name
+  uint32_t varValue[4];  // +0x38
+  float floatValue[4];   // +0x48 graph float variables, up to the first 0 name
+  uint32_t floatName[4]; // +0x58
+  Vec3 f68;              // +0x68 (0, 0, 1) from the constructor; driver +0x14c
+  Vec3 f74;              // +0x74 driver +0x140
+  // +0x80: bit 0 wait for the clip's end, 1 mover flags and camera mode 1, 2 Run mode 6, 3 Run mode 2, 4 no Fall,
+  // 5 graph rate 1 without an anim, 6 camera mode 2, 7 JumpLand, 8 JumpLand +0x5a.
+  uint16_t flags;
   uint8_t pad82[2];      // +0x82 not written
 };
-static_assert(sizeof(RollLandData) == 0x84 && offsetof(RollLandData, anim) == 0x24 && offsetof(RollLandData, flags) == 0x80);
-RollLandData MakeRollLandData(uint32_t typeId);
+static_assert(sizeof(AnimMotionData) == 0x84 && offsetof(AnimMotionData, anim) == 0x24 &&
+              offsetof(AnimMotionData, floatName) == 0x58 && offsetof(AnimMotionData, flags) == 0x80);
+AnimMotionData MakeAnimMotionData(uint32_t typeId);
 
 // HeroStateJumpLand data (0x5c): 0x12e5f60 on the HeroStateRun data 0x1301d00 on TransitionData_InitBase.
 struct JumpLandData {
@@ -114,7 +122,7 @@ struct LandingEnv {
   virtual uint8_t TmF800() = 0;           // 0x1138820(tm): +0x800 & 1
   virtual bool Tm1138750() = 0;           // 0x1138750(tm): [cache+0xd8]+0x8e0 in the state 0xb263990
   virtual const int32_t* Lock128F68() = 0;  // [cache+0x128] +0x68, null without the object
-  virtual bool RequestRollLand(const RollLandData& d) = 0;          // 0x119fac0(drv, 0xb248310, &d)
+  virtual bool RequestRollLand(const AnimMotionData& d) = 0;          // 0x119fac0(drv, 0xb248310, &d)
   virtual bool RequestJumpLand(const JumpLandData& d) = 0;          // 0x119fac0 / [drv+0x48] vf+0x50 (0xb246af0)
   virtual bool RequestJumpLandIdle(const JumpLandIdleData& d) = 0;  // 0x119fac0 / [drv+0x48] vf+0x50 (0xb250bc0)
   virtual void SetTransform(const Mat4& m) = 0;  // 0x2cf66b0([actor], &m, [actor]+0x70)

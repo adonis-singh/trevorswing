@@ -139,7 +139,7 @@ struct Replay final : JumpLandIdleEnv {
     }
     return al(k);
   }
-  bool Tm68(bool a, bool, uint32_t) override {
+  bool Tm68(uint8_t a, uint8_t, uint32_t) override {
     const st::Node* k = kid("ld_tm68");
     if (k) arg(uint8_t(k->pre_regs().rdx), a, "tm68 a"), arg(k->pre_regs().r8, 0, "tm68 b"), arg(k->pre_regs().r9, 0, "tm68 c");
     return al(k);

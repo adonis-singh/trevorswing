@@ -298,7 +298,7 @@ struct Port final : JumpLandIdleEnv {
     val(0, uint8_t(3)), val(0, 0x22u), val(0, false), val(0, false), val(0, 0.2f);
     return tm(0, 0x2a8);
   }
-  bool Tm68(bool a, bool b, uint32_t anim) override {
+  bool Tm68(uint8_t a, uint8_t b, uint32_t anim) override {
     val(0, uint8_t(a)), val(0, 0u), val(0, 0u), val(0, uint8_t(b)), val(0, anim), val(0, uint64_t(0)), val(0, 1.0f);
     for (int i = 0; i < 4; ++i) val(0, uint8_t(0));
     val(0, 0.0f), val(0, uint8_t(0));

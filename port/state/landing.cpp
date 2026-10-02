@@ -62,13 +62,12 @@ bool PastRunLandFall(float fall, LandingEnv& env) { return env.HasCache1c0() && 
 
 }  // namespace
 
-RollLandData MakeRollLandData(uint32_t typeId) {
-  RollLandData d{};
+AnimMotionData MakeAnimMotionData(uint32_t typeId) {
+  AnimMotionData d{};
   InitBase(reinterpret_cast<uint8_t*>(&d));
   d.typeId = typeId;
   d.size = 0x84;
-  const float one = 1.0f;
-  std::memcpy(d.f28 + (0x70 - 0x28), &one, 4);
+  d.f68.z = 1.0f;
   return d;
 }
 
@@ -125,8 +124,8 @@ bool FallLanding(JumpLocal& d, FallLocalTail& t, const FallProc& p, const LandGl
   const bool pastFall = PastRunLandFall(fall, env);
 
   if (anim == 0xa261b622) {
-    RollLandData r = MakeRollLandData(g.rollLand);
-    std::memset(r.f28 + (0x68 - 0x28), 0, 12);
+    AnimMotionData r = MakeAnimMotionData(g.rollLand);
+    r.f68 = {0.0f, 0.0f, 0.0f};
     r.anim = vf27 ? 0u : t.landAnim ? t.landAnim : 0x629b87a0u;
     r.flags |= 0x20;
     if (!env.RequestRollLand(r)) return false;

@@ -75,8 +75,9 @@ static_assert(offsetof(JumpLandDriver, type) == 0x358 && offsetof(JumpLandDriver
 
 // 0x1134ec0 data (0x16 bytes) for TM +0x6f0 (HeroStateStrafeStand); +2..3 and +0xa..0xb are left unwritten.
 struct StrafeStandData {
-  uint8_t on;         // +0 1
-  uint8_t pad1[3];
+  uint8_t on;         // +0
+  uint8_t f01;        // +1
+  uint8_t pad2[2];
   uint32_t anim;      // +4
   uint16_t f8;
   uint8_t pada[2];
@@ -95,7 +96,7 @@ struct LandTmEnv {
   virtual bool TmB0(const Vec3& vel) = 0;      // 0x1103dc0 Fall (&vel, 0, 0)
   virtual bool Tm7c0() = 0;                    // 0x1132840 SlopeSlide
   // 0x1103080 Idle (a, 0, 0, b, anim, 0, 1.0, 0, 0, 0, 0, 0.0, 0)
-  virtual bool Tm68(bool a, bool b, uint32_t anim) = 0;
+  virtual bool Tm68(uint8_t a, uint8_t b, uint32_t anim) = 0;
   // 0x1103340 Run (mode, 0, 0, 0, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0, 0, 0, 0.0)
   virtual bool Tm70(uint32_t mode) = 0;
 };
