@@ -66,9 +66,10 @@ def main() -> None:
 
     # 3. mode switch: GTA -> MSM2 Jump -> (ported air CheckTransitions + TransitionSwing) -> Swing, release and
     # landing; then from the air swing, swing jump, zips and landing, each with its clip. The stick is camera-relative:
-    # gamecam 0 0 keeps every swing heading 200, off the hole in GTA's collision west of x 137 at y -851
+    # gamecam 0 0 keeps each swing on the ped's heading. From the plaza 220 attaches on the jump (offline tse_game:
+    # 160 and 180 do not, 200 late) and lands east of the hole in GTA's collision west of x 137 at y -851
     # (rayhole2-20261002-023401).
-    send("tp 170 -835 30.5 200", 60)
+    send("tp 170 -835 30.5 220", 60)
     send("gamecam 0 0")
     frames(30)
     send("swing 1")
@@ -157,7 +158,7 @@ def main() -> None:
         assert c in clips, (c, clips)
 
     # side view of the clip on the line
-    send("tp 170 -835 30.5 200", 60)
+    send("tp 170 -835 30.5 220", 60)
     send("gamecam 0 0")
     frames(30)
     send("pad ly=0.6 buttons=A")
