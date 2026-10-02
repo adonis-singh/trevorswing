@@ -29,14 +29,14 @@ ln -sfn "$REPO/data" "$WT/data"
 "$TOOLS/configure.sh" "$WT" > "$LOG" 2>&1
 cfg=$?
 if [ $cfg -eq 0 ]; then
-  cmake --build "$WT/build" -- -k 0 >> "$LOG" 2>&1
+  cmake --build "$WT/build" -- -j 12 -k 0 >> "$LOG" 2>&1
   bld=$?
 else
   bld=1
 fi
 # Windows plugin (mingw), which links msm2port into TrevorSwingCore.dll.
 "$TOOLS/configure.sh" "$WT" mingw >> "$LOG" 2>&1 &&
-  cmake --build "$WT/build-mingw" --target TrevorSwing TrevorSwingCore -- -k 0 >> "$LOG" 2>&1 || bld=1
+  cmake --build "$WT/build-mingw" --target TrevorSwing TrevorSwingCore -- -j 12 -k 0 >> "$LOG" 2>&1 || bld=1
 
 short=$(git -C "$REPO" log -1 --format='%h %s' "$REV")
 if [ $cfg -eq 0 ] && [ $bld -eq 0 ]; then
