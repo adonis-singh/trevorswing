@@ -9,6 +9,7 @@
 #include "tree.h"
 
 #include <cstring>
+#include <initializer_list>
 
 using namespace msm2;
 using namespace msm2::state;
@@ -24,6 +25,7 @@ struct Objects {
   CameraEnterBytes cb{};
   AirCombatMotionBytes acm{};
   bool hasAcm = false;
+  const char* acmLabel = "comp";  // its body's dump: home slot (comp) or probe slot 1 (comp1)
   uint8_t shaker[0x80] = {};
 };
 
@@ -151,12 +153,12 @@ struct RecordedEnv final : FallEnterEnv {
   }
 
   AirCombatMotionBytes* AirCombatMotion() override {
-    bool has = Component(0xb215ce0, "cslot", 0x1ce0);
+    bool has = Component(0xb215ce0, "cslot", 0x1ce0, {"comp", "comp1"});
     seen[has ? "branch: AirCombatMotion present" : "branch: no AirCombatMotion"]++;
     return has ? &o.acm : nullptr;
   }
   uint8_t& CameraShakerF7c() override {
-    if (!Component(0xb1f6f00, "dslot", 0x2f00)) fail("no HeroTraversalCameraShaker component");
+    if (!Component(0xb1f6f00, "dslot", 0x2f00, {"dcomp"})) fail("no HeroTraversalCameraShaker component");
     seen["branch: dive"]++;
     return o.shaker[0x7c];
   }
@@ -169,8 +171,9 @@ struct RecordedEnv final : FallEnterEnv {
   }
 
   // Actor_FindComponent 0x29bd860 on [actor+0x80] (u16 table size at +0x88): linear probe from the home slot,
-  // stopping at an empty key. The spec dumps the home slot and the next three, and the home slot's value.
-  bool Component(uint32_t cls, const char* slotLabel, uint32_t homeOff) {
+  // stopping at an empty key. The spec dumps the home slot and the next three, and the bodies of the first
+  // slots (`bodies`, by slot).
+  bool Component(uint32_t cls, const char* slotLabel, uint32_t homeOff, std::initializer_list<const char*> bodies) {
     auto a = fn->pre_dump("actor");
     uint16_t n = st::load<uint16_t>(a, 0x88);
     uint64_t key = img + cls;
@@ -184,7 +187,7 @@ struct RecordedEnv final : FallEnterEnv {
     for (uint32_t i = 0; i < 4; i++) {
       uint64_t k = st::load<uint64_t>(slots, i * 16);
       if (k == key) {
-        if (i != 0) {
+        if (i >= bodies.size() || !fn->dump(0, bodies.begin()[i])) {
           std::fprintf(stderr, "component 0x%x in probe slot %u, value not dumped at frame %llu\n", cls, i,
                        (unsigned long long)frame());
           std::abort();
@@ -198,7 +201,7 @@ struct RecordedEnv final : FallEnterEnv {
   }
 };
 
-void LoadObjects(Objects& o, const st::Node& jn, const st::Node* fn) {
+void LoadObjects(Objects& o, const st::Node& jn, const st::Node* fn, uint64_t img) {
   o.g = st::load<JumpEnterGlobals>(jn.pre_dump("g7100"));
   o.wm744 = st::load<uint32_t>(jn.pre_dump("wm744"));
   if (auto d = jn.dump(0, "d8878")) {
@@ -208,7 +211,8 @@ void LoadObjects(Objects& o, const st::Node& jn, const st::Node* fn) {
   std::memcpy(o.cam, jn.pre_dump("cam").data(), 8);
   o.cb = st::load<CameraEnterBytes>(jn.pre_dump("cam1258"));
   if (fn) {
-    if (auto d = fn->dump(0, "comp")) {
+    if (st::load<uint64_t>(fn->pre_dump("cslot"), 0x10) == img + 0xb215ce0) o.acmLabel = "comp1";
+    if (auto d = fn->dump(0, o.acmLabel)) {
       o.acm = st::load<AirCombatMotionBytes>(*d);
       o.hasAcm = true;
     }
@@ -225,7 +229,7 @@ void CheckObjects(ts::Checker& chk, const Objects& o, const st::Node& jn, const 
   chk.eq_bytes({(const uint8_t*)o.cam, 8}, jn.post_dump("cam"), "camera manager +0x80", f);
   chk.eq_bytes({(const uint8_t*)&o.cb, sizeof o.cb}, jn.post_dump("cam1258"), "camera manager +0x1258", f);
   if (!fn) return;
-  if (acmUsed) chk.eq_bytes({(const uint8_t*)&o.acm, sizeof o.acm}, fn->post_dump("comp"), "AirCombatMotion", f);
+  if (acmUsed) chk.eq_bytes({(const uint8_t*)&o.acm, sizeof o.acm}, fn->post_dump(o.acmLabel), "AirCombatMotion", f);
   if (shakerUsed)
     chk.eq_bytes({(const uint8_t*)o.shaker, sizeof o.shaker}, fn->post_dump("dcomp"), "HeroTraversalCameraShaker", f);
 }
@@ -257,7 +261,7 @@ int main(int argc, char** argv) {
       vtables[st::load<uint64_t>(jn->pre_dump("drv")) - rec.image_base]++;
       jumpTypes[d.type]++;
       Objects o;
-      LoadObjects(o, *jn, nullptr);
+      LoadObjects(o, *jn, nullptr, rec.image_base);
       RecordedEnv env(*jn, nullptr, chk, s, o, rec.image_base, seen);
       JumpOnEnter(s, d, env);
       if (env.desync) {
@@ -283,7 +287,7 @@ int main(int argc, char** argv) {
       FallData d = st::load<FallData>(fn->pre_dump("data"));
       fallTypes[d.type]++;
       Objects o;
-      LoadObjects(o, *jn, fn);
+      LoadObjects(o, *jn, fn, rec.image_base);
       RecordedEnv env(*jn, fn, chk, s, o, rec.image_base, seen);
       FallOnEnter(s, d, env);
       if (env.desync) {

@@ -431,12 +431,13 @@ struct RecordedEnv final : FallProcEnv {
       if (k == 0) return 0;
     }
   }
+  // The spec dumps +0x1c of the components in the home slot +0x1ce0 (comp1c) and in probe slot 1 (comp1c1).
   uint32_t ComponentHandle(uint64_t comp) override {
-    if (comp != st::load<uint64_t>(x.top->pre_dump("ctab"), 0x1ce8)) {
-      std::fprintf(stderr, "component 0xb215ce0 is not in its home slot at frame %llu\n", (unsigned long long)c.frame);
-      std::abort();
-    }
-    return st::load<uint32_t>(x.top->pre_dump("comp1c"));
+    auto t = x.top->pre_dump("ctab");
+    if (comp == st::load<uint64_t>(t, 0x1ce8)) return st::load<uint32_t>(x.top->pre_dump("comp1c"));
+    if (comp == st::load<uint64_t>(t, 0x1cf8)) return st::load<uint32_t>(x.top->pre_dump("comp1c1"));
+    std::fprintf(stderr, "component 0xb215ce0 is beyond probe slot 1 at frame %llu\n", (unsigned long long)c.frame);
+    std::abort();
   }
   uint64_t ClassInfo(uint32_t rva) override { return img + rva; }
   uint32_t TrackerHandle(uint64_t trk) override {
