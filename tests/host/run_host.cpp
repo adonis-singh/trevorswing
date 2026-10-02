@@ -10,16 +10,17 @@
 //   sprint:  forward with RT (kSprint, TM +0x802 bit 6) held.
 //   turn:    forward for 60 frames, then the stick right for 90.
 //   stop:    forward for 60 frames, then released.
+//   reverse: forward for 60 frames, then the stick back (Run's turn-around 0x13084c0).
 // The host takes Fall (unforced only after 0.07 s off the ground, as TransitionFall), Idle and the blocked stop (only
 // with the stick released, as TM vf17); the other TM requests decline, as the TM's own checks do on a flat floor
 // without buttons.
 // Frames at 30 Hz: the pad (HostTmInput::frame), the TM fields HTM vf12 writes (actor, camera forward, velocity), the
 // HTM input update, HostRun (enter on frame 0, then frame()), the hero mover's step; the hero is the mover's actor.
-// Checked: no host query throws; the hero stays on the floor (|y| < 0.01) and upright; forward, sprint and turn take
-// no exit; forward ends at least 3 m along +z facing within 10 deg of +z; sprint is past forward's distance by the
-// end; turn ends facing within 15 deg of the TM's world stick (+0x760, across +z); stop requests Idle (TransitionIdle) within 1 s of the release and no
-// other exit; two runs give the same hero matrices. Printed: distance and end speed per scenario, the frame of the
-// stop's Idle request.
+// Checked: no host query throws; the hero stays on the floor (|y| < 0.01) and upright; forward, sprint, turn and
+// reverse take no exit; forward ends at least 3 m along +z facing within 10 deg of +z; sprint is past forward's
+// distance by the end; turn and reverse end facing within 15 deg of the TM's world stick (+0x760; turn's across +z);
+// stop requests Idle (TransitionIdle) within 1 s of the release and no other exit; two runs give the same hero
+// matrices. Printed: distance and end speed per scenario, the end facings, the frame of the stop's Idle request.
 // Usage: run_host <run.tsrn> <buttons.tbc> <data/anim/graph> <hero_mover.tmv>
 #include <cmath>
 #include <cstdio>
@@ -132,9 +133,9 @@ struct Host final : RunHost {
   void animAdvance() override { anim->frameStart(dt); }
 };
 
-enum class Kind { Forward, Sprint, Turn, Stop };
+enum class Kind { Forward, Sprint, Turn, Stop, Reverse };
 const char* name(Kind k) {
-  static const char* const n[] = {"forward", "sprint", "turn", "stop"};
+  static const char* const n[] = {"forward", "sprint", "turn", "stop", "reverse"};
   return n[int(k)];
 }
 
@@ -177,8 +178,9 @@ Result scenario(Kind kind, HostRun& run, HostMover& mover, const msm2::mover::Mo
     now += dt, inputNow += dt;
     const bool turned = kind == Kind::Turn && i >= 60;
     const bool released = kind == Kind::Stop && i >= 60;
+    const bool back = kind == Kind::Reverse && i >= 60;
     const RawPad pad{0, 0, uint8_t(kind == Kind::Sprint ? 255 : 0), int16_t(turned ? 32767 : 0),
-                     int16_t(turned || released ? 0 : 32767), 0, 0};
+                     int16_t(turned || released ? 0 : back ? -32767 : 32767), 0, 0};
     input.frame(pad, inputNow, dt);
     st::TmSet<Mat4>(tm, 0x6e0, mover.actor);
     st::TmSet<Vec3>(tm, 0x740, Vec3{0, 0, 1});
@@ -237,7 +239,7 @@ int main(int argc, char** argv) {
     HostRun run(argv[1], anim, mover, rng);
     HostTmInput input(argv[2]);
     double inputNow = input.startTime();
-    for (const Kind k : {Kind::Forward, Kind::Sprint, Kind::Turn, Kind::Stop})
+    for (const Kind k : {Kind::Forward, Kind::Sprint, Kind::Turn, Kind::Stop, Kind::Reverse})
       out.push_back(scenario(k, run, mover, heroMover, surfaces, floor, input, inputNow, anim, data));
   }
   for (size_t i = 0; i < runs[0].size(); i++)
@@ -248,12 +250,13 @@ int main(int argc, char** argv) {
   const Result& sp = runs[0][1];
   const Result& tu = runs[0][2];
   const Result& so = runs[0][3];
+  const Result& re = runs[0][4];
   std::printf("run_host: forward %.2f m (%.2f m/s), sprint %.2f m (%.2f m/s), turn ends facing (%.3f %.3f) for the stick (%.3f %.3f), stop "
-              "requests Idle on frame %d (release at 60); hero matrices equal over two runs\n",
+              "requests Idle on frame %d (release at 60), reverse ends facing (%.3f %.3f); hero matrices equal over two runs\n",
               fw.hero.r[3].z, fw.speed, sp.hero.r[3].z, sp.speed, tu.hero.r[2].x, tu.hero.r[2].z, tu.stick.x,
-              tu.stick.z, so.exitFrame);
+              tu.stick.z, so.exitFrame, re.hero.r[2].x, re.hero.r[2].z);
   std::fflush(stdout);
-  for (const Result* r : {&fw, &sp, &tu})
+  for (const Result* r : {&fw, &sp, &tu, &re})
     if (r->exit != Exit::None) fail(Kind(r - &runs[0][0]), r->exitFrame, name(r->exit));
   if (!(fw.hero.r[3].z >= 3.0f)) fail(Kind::Forward, 149, "under 3 m along +z");
   if (!(fw.hero.r[2].z > std::cos(10.0f * 3.14159265f / 180.0f))) fail(Kind::Forward, 149, "not facing +z");
@@ -261,6 +264,8 @@ int main(int argc, char** argv) {
   if (!(std::fabs(tu.stick.z) < 0.01f)) fail(Kind::Turn, 149, "the TM's world stick is not across +z");
   if (!(tu.hero.r[2].x * tu.stick.x + tu.hero.r[2].z * tu.stick.z > std::cos(15.0f * 3.14159265f / 180.0f)))
     fail(Kind::Turn, 149, "not facing the stick");
+  if (!(re.hero.r[2].x * re.stick.x + re.hero.r[2].z * re.stick.z > std::cos(15.0f * 3.14159265f / 180.0f)))
+    fail(Kind::Reverse, 149, "not facing the stick");
   if (so.exit != Exit::Idle) fail(Kind::Stop, so.exitFrame, so.exit == Exit::None ? "no Idle request" : name(so.exit));
   if (so.exitFrame > 60 + 30) fail(Kind::Stop, so.exitFrame, "Idle later than 1 s after the release");
   return 0;
