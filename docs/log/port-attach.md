@@ -396,3 +396,13 @@ Peter (142 -> 191); tse_game at 274.5,-49.5 h212.5: line length 48.20, simulatio
 MSM2's pivot is 4.46 m below its line end (hunter lift, RefineSide: the volume had no room above), tse_game's is level
 (lift 0 on the GTA volume). Lowering the host pivot by 4.46 m moves Trevor 0.4 m at 310, so the attach is not the 8 m.
 Scripts: data/scratch/attach-port/rt140/{msm2len.py, rope.py}.
+
+## 10-02 09:45 mover flags in the ledge hosts (f07d3e4a)
+
+0x119e8f0(state, a, b, c) on [[state+0xf0]+0xf8] (MoverStandard): +0x154 bit 0 = a, +0x77c bit 7 = b, bit 5 = c
+(disassembly). ScaledAnimToLedge's base OnEnter 0x121bc90 calls it with (1, 1, 1) after SetProcFlags(1), 0x121d150
+with (0, 0, 0); ScaledLedge OnExit clears +0x154 bit 0 and +0x77c 0xa0; LedgeVault's update clears +0x77c 0xa0.
+The hosts write them through ScaledLedgeFrame/SprintMountFrame::moverImage and HostLedgeVault::motion(.., mover).
+sprint_mount_host: 5,904 runs, flags set after every OnEnter and clear after every exit, PASS. scaledledge_host: flags
+set by every OnEnter and clear after all 2,952 exits; its one failure is the served-clip bone check (8753d1dc sync bone
+0.021 m from the recording, limit 1e-3), the anim bake, unchanged by this.
