@@ -27,9 +27,13 @@ struct FormatSize {
 FormatSize SizeOf(VkFormat f) {
   switch (f) {
     case VK_FORMAT_BC1_RGBA_UNORM_BLOCK: case VK_FORMAT_BC1_RGBA_SRGB_BLOCK: case VK_FORMAT_BC4_UNORM_BLOCK: return {8, true};
-    case VK_FORMAT_BC5_UNORM_BLOCK: case VK_FORMAT_BC7_UNORM_BLOCK: case VK_FORMAT_BC7_SRGB_BLOCK: return {16, true};
+    case VK_FORMAT_BC5_UNORM_BLOCK: case VK_FORMAT_BC6H_UFLOAT_BLOCK: case VK_FORMAT_BC7_UNORM_BLOCK: case VK_FORMAT_BC7_SRGB_BLOCK:
+      return {16, true};
+    case VK_FORMAT_R8_UNORM: return {1, false};
+    case VK_FORMAT_R8G8_UNORM: case VK_FORMAT_R16_SFLOAT: case VK_FORMAT_D16_UNORM: return {2, false};
     case VK_FORMAT_R8G8B8A8_UNORM: case VK_FORMAT_R8G8B8A8_SRGB: case VK_FORMAT_R32_UINT: case VK_FORMAT_R32_SFLOAT:
-    case VK_FORMAT_R16G16_SFLOAT: case VK_FORMAT_A2B10G10R10_UNORM_PACK32: case VK_FORMAT_D32_SFLOAT: return {4, false};
+    case VK_FORMAT_R16G16_SFLOAT: case VK_FORMAT_A2B10G10R10_UNORM_PACK32: case VK_FORMAT_B10G11R11_UFLOAT_PACK32:
+    case VK_FORMAT_D32_SFLOAT: return {4, false};
     case VK_FORMAT_R32G32_UINT: case VK_FORMAT_R32G32_SFLOAT: case VK_FORMAT_R16G16B16A16_SFLOAT: case VK_FORMAT_R16G16B16A16_SINT:
       return {8, false};
     case VK_FORMAT_R32G32B32A32_UINT: case VK_FORMAT_R32G32B32A32_SFLOAT: return {16, false};
@@ -42,7 +46,9 @@ size_t MipBytes(VkFormat f, uint32_t w, uint32_t h, uint32_t d) {
   return s.blocks ? size_t((w + 3) / 4) * ((h + 3) / 4) * d * s.bytes : size_t(w) * h * d * s.bytes;
 }
 
-VkImageAspectFlags AspectOf(VkFormat f) { return f == VK_FORMAT_D32_SFLOAT ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT; }
+VkImageAspectFlags AspectOf(VkFormat f) {
+  return f == VK_FORMAT_D32_SFLOAT || f == VK_FORMAT_D16_UNORM ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+}
 
 VkDescriptorType TypeOf(VkOracle::BufferKind k) {
   switch (k) {
@@ -375,9 +381,17 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     const VkImage im = bound.DeviceImage(ici);
     storageImages.push_back(im);
     Barrier(cb, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
-    const VkClearColorValue zero{};
     const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vkCmdClearColorImage(cb, im, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
+    if (s.initial) {
+      const size_t bytes = MipBytes(s.format, s.width, s.height, 1);
+      if (s.initial->size() * 4 != bytes) Fail("storage image initial data size");
+      const VkBuffer staging = bound.HostBuffer(s.initial->data(), bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+      const VkBufferImageCopy region{0, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {s.width, s.height, 1}};
+      vkCmdCopyBufferToImage(cb, staging, im, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
+    } else {
+      const VkClearColorValue zero{};
+      vkCmdClearColorImage(cb, im, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
+    }
     Barrier(cb, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL);
     VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     vci.image = im;

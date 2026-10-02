@@ -35,11 +35,12 @@ class VkOracle {
     VkCompareOp compare;  // VK_COMPARE_OP_NEVER: no comparison
     float anisotropy;     // 1: off
   };
-  struct StorageImage {  // 2D, cleared to 0, read back tightly packed
+  struct StorageImage {  // 2D, cleared to 0 or filled from initial (tightly packed), read back tightly packed
     At at;
     VkFormat format;
     uint32_t width, height;
     std::vector<uint32_t>* data;
+    const std::vector<uint32_t>* initial = nullptr;
   };
   struct Resources {
     std::vector<Buffer> buffers;

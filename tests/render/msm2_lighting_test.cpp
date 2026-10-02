@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <random>
 #include <string>
 #include <vector>
@@ -347,9 +348,9 @@ Scene Build(const Case& c, uint32_t kind) {
   s.aoSsr = Random8(rng, kW * kH * 4);
   s.ssr = Halves(rng, kW * kH * 4, 0, 2);
   s.ssgi = Halves(rng, kW * kH * 4, 0, 1);
-  s.noise = Random8(rng, 128 * 128 * 64 * 4);
+  s.noise = Random8(rng, 128 * 128 * 128);  // the programs read layers 64-127
   std::vector<float> atlas(kShadow * kShadow);
-  for (float& d : atlas) d = u01(rng) < c.keyShadow ? 1.0f : 0.3f * u01(rng);
+  for (float& d : atlas) d = u01(rng) < c.keyShadow ? 0.0f : 1.0f - 0.3f * u01(rng);  // conventional Z, LESS_OR_EQUAL
   s.atlas = Bytes(atlas);
   s.cloud = Halves(rng, 64 * 64 * 4, 0, 1);
   s.gobo = Random8(rng, 64 * 64 * 4);
@@ -386,6 +387,14 @@ Scene Build(const Case& c, uint32_t kind) {
   return s;
 }
 
+// The programs' static samplers: s0 point clamp, s2 linear clamp, s4 the shadow comparison.
+std::vector<VkOracle::Sampler> Samplers() {
+  return {{{3, 0}, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_COMPARE_OP_NEVER, 1},
+          {{3, 2}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_COMPARE_OP_NEVER, 1},
+          {{3, 4}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+           VK_COMPARE_OP_LESS_OR_EQUAL, 1}};
+}
+
 VkOracle::Resources Bind(Scene& s, std::vector<uint32_t> (&out)[kOutputs], std::vector<uint32_t>* coverage) {
   using K = VkOracle::BufferKind;
   VkOracle::Resources r;
@@ -411,7 +420,7 @@ VkOracle::Resources Bind(Scene& s, std::vector<uint32_t> (&out)[kOutputs], std::
               im(66, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.aoSsr),
               im(115, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.ssr),
               im(86, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.ssgi),
-              im(107, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 128, 128, 64, 1, &s.noise),
+              im(107, VK_FORMAT_R8_UNORM, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 128, 128, 128, 1, &s.noise),
               im(64, VK_FORMAT_D32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kShadow, kShadow, 1, 1, &s.atlas),
               im(65, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, 64, 64, 1, 1, &s.cloud),
               im(69, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_VIEW_TYPE_2D, 64, 64, 1, 1, &s.gobo),
@@ -431,19 +440,180 @@ VkOracle::Resources Bind(Scene& s, std::vector<uint32_t> (&out)[kOutputs], std::
               im(3, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.sssScale),
               im(4, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.sssSpecular),
               im(52, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW / 8, kH / 8, 1, 1, &s.sssEighth)};
-  r.samplers = {{{3, 0}, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_COMPARE_OP_NEVER, 1},
-                {{3, 2}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_COMPARE_OP_NEVER, 1},
-                {{3, 4}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-                 VK_COMPARE_OP_GREATER_OR_EQUAL, 1}};
+  r.samplers = Samplers();
   for (uint32_t k = 0; k < kOutputs; ++k) r.storageImages.push_back({{5, k}, VK_FORMAT_R32G32B32A32_SFLOAT, kW, kH, &out[k]});
   return r;
 }
 
+template <typename T>
+std::vector<T> ReadFile(const std::string& path) {
+  FILE* f = std::fopen(path.c_str(), "rb");
+  if (!f) Fail(("open " + path).c_str());
+  std::fseek(f, 0, SEEK_END);
+  const long n = std::ftell(f);
+  std::fseek(f, 0, SEEK_SET);
+  std::vector<T> v(size_t(n) / sizeof(T));
+  if (std::fread(v.data(), sizeof(T), v.size(), f) != v.size()) Fail(("read " + path).c_str());
+  std::fclose(f);
+  return v;
+}
+
+VkFormat FormatNamed(const std::string& n) {
+  static const std::pair<const char*, VkFormat> kNames[] = {
+      {"R32G32_UINT", VK_FORMAT_R32G32_UINT}, {"R32_UINT", VK_FORMAT_R32_UINT}, {"R8_UNORM", VK_FORMAT_R8_UNORM},
+      {"R8G8_UNORM", VK_FORMAT_R8G8_UNORM}, {"B10G11R11_UFLOAT_PACK32", VK_FORMAT_B10G11R11_UFLOAT_PACK32},
+      {"R32_SFLOAT", VK_FORMAT_R32_SFLOAT}, {"R16_SFLOAT", VK_FORMAT_R16_SFLOAT}, {"R16G16_SFLOAT", VK_FORMAT_R16G16_SFLOAT},
+      {"R16G16B16A16_SFLOAT", VK_FORMAT_R16G16B16A16_SFLOAT}, {"D16_UNORM", VK_FORMAT_D16_UNORM},
+      {"D32_SFLOAT", VK_FORMAT_D32_SFLOAT}, {"BC6H_UFLOAT_BLOCK", VK_FORMAT_BC6H_UFLOAT_BLOCK},
+      {"R8G8B8A8_SRGB", VK_FORMAT_R8G8B8A8_SRGB}, {"R8G8B8A8_UNORM", VK_FORMAT_R8G8B8A8_UNORM},
+      {"R32G32B32A32_UINT", VK_FORMAT_R32G32B32A32_UINT}};
+  for (const auto& [name, f] : kNames)
+    if (n == name) return f;
+  Fail(("format " + n).c_str());
+}
+
+VkImageViewType ViewNamed(const std::string& n) {
+  if (n == "1D" || n == "texture1D") return VK_IMAGE_VIEW_TYPE_1D;
+  if (n == "2D" || n == "texture2D" || n == "utexture2D") return VK_IMAGE_VIEW_TYPE_2D;
+  if (n == "2D_ARRAY" || n == "texture2DArray" || n == "utexture2DArray") return VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+  if (n == "CUBE" || n == "textureCube") return VK_IMAGE_VIEW_TYPE_CUBE;
+  if (n == "CUBE_ARRAY" || n == "textureCubeArray") return VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
+  Fail(("view " + n).c_str());
+}
+
+// One dispatch of an MSM2 frame capture (tests/render/capture: dump_dispatch.py, capture_bindings.py): its inputs as
+// the game bound them, its read-write images as they were before it. The game's images after it are the expectation.
+struct CaptureDispatch {
+  std::string program;
+  uint32_t groups = 0;
+  std::deque<std::vector<uint32_t>> words;
+  std::deque<std::vector<uint8_t>> bytes;
+  VkOracle::Resources resources;
+  std::vector<std::string> outputNames;
+  std::vector<std::vector<uint32_t>*> expected;
+};
+
+void LoadCapture(const std::string& dir, CaptureDispatch& c) {
+  using K = VkOracle::BufferKind;
+  FILE* f = std::fopen((dir + "/bindings.txt").c_str(), "r");
+  if (!f) Fail(("open " + dir + "/bindings.txt").c_str());
+  char line[512];
+  while (std::fgets(line, sizeof line, f)) {
+    char a[64] = {}, b[64] = {}, kind[32] = {}, s1[64] = {}, s2[160] = {}, s3[160] = {};
+    uint32_t set, binding, w, h, d, layers, mips, gy, gz;
+    if (std::sscanf(line, "program %63s", a) == 1) {
+      c.program = a;
+    } else if (std::sscanf(line, "groups %u %u %u", &c.groups, &gy, &gz) == 3) {
+      if (gy != 1 || gz != 1) Fail("capture groups are one-dimensional");
+    } else if (std::sscanf(line, "%u %u %31s", &set, &binding, kind) == 3) {
+      const VkOracle::At at{set, binding};
+      const std::string k = kind;
+      if (k == "uniform" && std::sscanf(line, "%*u %*u %*s %159s", s2) == 1) {
+        c.resources.buffers.push_back({at, K::Uniform, &c.words.emplace_back(ReadFile<uint32_t>(dir + "/" + s2))});
+      } else if (k == "texel" && std::sscanf(line, "%*u %*u %*s %63s %159s", s1, s2) == 2) {
+        c.resources.buffers.push_back({at, K::UniformTexel, &c.words.emplace_back(ReadFile<uint32_t>(dir + "/" + s2)), FormatNamed(s1)});
+      } else if (k == "image" && std::sscanf(line, "%*u %*u %*s %63s %63s %u %u %u %u %u %159s", a, b, &w, &h, &d, &layers, &mips, s2) == 8) {
+        c.resources.images.push_back({at, FormatNamed(b), ViewNamed(a), w, h, d, layers, mips, &c.bytes.emplace_back(ReadFile<uint8_t>(dir + "/" + s2))});
+      } else if (k == "storage" && std::sscanf(line, "%*u %*u %*s %63s %u %u %159s %159s", a, &w, &h, s2, s3) == 5) {
+        const std::vector<uint32_t>& before = c.words.emplace_back(ReadFile<uint32_t>(dir + "/" + s2));
+        c.expected.push_back(&c.words.emplace_back(ReadFile<uint32_t>(dir + "/" + s3)));
+        c.resources.storageImages.push_back({at, FormatNamed(a), w, h, nullptr, &before});
+        c.outputNames.push_back("u" + std::to_string(binding));
+      } else if (k == "zero" && std::sscanf(line, "%*u %*u %*s %63s", a) == 1) {
+        const std::string glsl = a;
+        if (set == 0) {
+          c.resources.buffers.push_back({at, K::Uniform, &c.words.emplace_back(16384)});
+        } else if (glsl == "usamplerBuffer") {
+          c.resources.buffers.push_back({at, K::UniformTexel, &c.words.emplace_back(4)});
+        } else if (glsl == "image2D") {
+          c.resources.storageImages.push_back({at, VK_FORMAT_R32G32B32A32_SFLOAT, 1, 1, &c.words.emplace_back()});
+        } else {
+          const VkImageViewType v = ViewNamed(glsl);
+          const uint32_t n = v == VK_IMAGE_VIEW_TYPE_CUBE || v == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY ? 6 : 1;
+          const VkFormat zf = glsl[0] == 'u' ? VK_FORMAT_R32_UINT : VK_FORMAT_R32_SFLOAT;
+          c.resources.images.push_back({at, zf, v, 1, 1, 1, n, 1, &c.bytes.emplace_back(4 * n)});
+        }
+      } else {
+        Fail(("bindings line: " + std::string(line)).c_str());
+      }
+    }
+  }
+  std::fclose(f);
+}
+
+// Runs MSM2's DXIL and the lifted program on each captured dispatch: both must give the game's own output.
+int CaptureMode(VkOracle& gpu, const std::string& install, int n, char** dirs) {
+  int failures = 0;
+  for (int i = 0; i < n; ++i) {
+    CaptureDispatch c;
+    LoadCapture(dirs[i], c);
+    const Program* p = nullptr;
+    for (const Program& q : kPrograms)
+      if (c.program == q.name) p = &q;
+    if (!p) Fail(("capture program " + c.program).c_str());
+    const std::vector<uint32_t> ref = msm2test::Precise(msm2test::Translate(msm2test::ExeProgram(install, p->name)));
+    const std::vector<uint32_t> lifted = msm2test::Precise(p->lifted);
+    c.resources.samplers = Samplers();
+    // The work list holds each 8x8 tile twice, a 32-thread group per half (bit 11); both halves store the tile's
+    // texel in the lower-resolution outputs, so there the game keeps whichever group ran last. Runs 2 and 3 give each
+    // half's value alone.
+    VkOracle::Buffer* work = nullptr;
+    for (VkOracle::Buffer& b : c.resources.buffers)
+      if (b.at.set == 1 && b.at.binding == 56) work = &b;
+    if (!work) Fail("capture without a work list");
+    const std::vector<uint32_t> fullWork(work->data->begin(), work->data->begin() + c.groups);
+    std::vector<uint32_t> halfWork[2];
+    for (uint32_t x : fullWork) halfWork[x >> 11 & 1].push_back(x);
+    std::vector<std::vector<uint32_t>> out[4];
+    for (int run = 0; run < 4; ++run) {
+      out[run].resize(c.resources.storageImages.size());
+      for (size_t k = 0; k < out[run].size(); ++k) c.resources.storageImages[k].data = &out[run][k];
+      work->data = run < 2 ? &c.words.emplace_back(fullWork) : &halfWork[run - 2];
+      gpu.compute(run ? lifted : ref, uint32_t(work->data->size()), c.resources);
+    }
+    for (size_t k = 0, e = 0; k < c.resources.storageImages.size(); ++k) {
+      const std::vector<uint32_t>* before = c.resources.storageImages[k].initial;
+      if (!before) continue;
+      const std::vector<uint32_t>& game = *c.expected[e];
+      const bool packed = c.resources.storageImages[k].format == VK_FORMAT_B10G11R11_UFLOAT_PACK32;
+      const std::vector<uint32_t> fields = packed ? std::vector<uint32_t>{0, 11, 11, 11, 22, 10} : std::vector<uint32_t>{0, 8, 8, 8, 16, 8, 24, 8};
+      size_t changed = 0, refGame = 0, liftedGame = 0, raced = 0, refLifted = 0, steps[4] = {};  // lifted vs game: 1, 2, 3-15, 16+ steps
+      for (size_t w = 0; w < game.size(); ++w) {
+        const uint32_t g = game[w], l = out[1][k][w], a = out[2][k][w], b = out[3][k][w];
+        changed += g != (*before)[w];
+        refGame += out[0][k][w] != g;
+        refLifted += out[0][k][w] != l;
+        if (l == g) continue;
+        if (a != (*before)[w] && b != (*before)[w] && (g == a || g == b)) {
+          ++raced;
+          continue;
+        }
+        ++liftedGame;
+        uint32_t most = 0;
+        for (size_t f = 0; f < fields.size(); f += 2) {
+          const uint32_t mask = (1u << fields[f + 1]) - 1, x = l >> fields[f] & mask, y = g >> fields[f] & mask;
+          most = std::max(most, x > y ? x - y : y - x);
+        }
+        ++steps[most <= 1 ? 0 : most == 2 ? 1 : most < 16 ? 2 : 3];
+      }
+      std::printf("%-33s %-24s %s: %zu words, %zu written by the game; DXIL differs from the game in %zu, from the lifted in %zu; "
+                  "lifted differs in %zu (channel steps 1: %zu, 2: %zu, 3-15: %zu, 16+: %zu), %zu more are the other half-tile's value\n",
+                  p->name, dirs[i], c.outputNames[e].c_str(), game.size(), changed, refGame, refLifted, liftedGame, steps[0], steps[1],
+                  steps[2], steps[3], raced);
+      failures += liftedGame != 0 || changed == 0;
+      ++e;
+    }
+  }
+  std::printf(failures ? "FAIL\n" : "PASS\n");
+  return failures;
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
   VkOracle gpu;
+  if (argc > 1) return CaptureMode(gpu, install, argc - 1, argv + 1);
   const Case cases[] = {
       {"base", 1, 0.3f, 0, 0, 0, false},
       {"far", 2, 0.3f, 0, 0, 0, true},
