@@ -2,13 +2,60 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <stdexcept>
+
+#define BCDEC_IMPLEMENTATION
+#include "bcdec.h"
 
 namespace tse {
 
 using msm2host::Pad;
 
+namespace {
+
+// Mip 0 of a texture as RGBA8 rows of 4 * width bytes padded to whole 4x4 blocks; the icons are BC7, BC1 or RGBA8.
+std::vector<uint8_t> DecodeRgba(const msm2::assets::Texture& t, const std::string& path) {
+    const uint32_t bw = (t.width + 3) / 4, bh = (t.height + 3) / 4, pitch = bw * 16;
+    std::vector<uint8_t> out(size_t(pitch) * bh * 4);
+    const uint8_t* block = t.data.data();
+    switch (t.dxgiFormat) {
+        case 28: case 29:
+            for (uint32_t y = 0; y < t.height; y++)
+                std::copy_n(block + size_t(y) * t.width * 4, t.width * 4, out.data() + size_t(y) * pitch);
+            return out;
+        case 71: case 72:
+            for (uint32_t y = 0; y < bh; y++)
+                for (uint32_t x = 0; x < bw; x++, block += BCDEC_BC1_BLOCK_SIZE)
+                    bcdec_bc1(block, out.data() + size_t(y) * 4 * pitch + x * 16, int(pitch));
+            return out;
+        case 98: case 99:
+            for (uint32_t y = 0; y < bh; y++)
+                for (uint32_t x = 0; x < bw; x++, block += BCDEC_BC7_BLOCK_SIZE)
+                    bcdec_bc7(block, out.data() + size_t(y) * 4 * pitch + x * 16, int(pitch));
+            return out;
+    }
+    throw std::runtime_error("suit icon format " + std::to_string(t.dxgiFormat) + " not handled: " + path);
+}
+
+}  // namespace
+
 SuitMenu::SuitMenu(const msm2::assets::Archives& a, std::string choicePath)
-    : suits_(msm2::LoadSuitCatalogue(a)), text_(a), path_(std::move(choicePath)), choice_(msm2::LoadSuitChoice(path_, suits_)) {}
+    : archives_(a), suits_(msm2::LoadSuitCatalogue(a)), text_(a), path_(std::move(choicePath)),
+      choice_(msm2::LoadSuitChoice(path_, suits_)) {}
+
+SuitMenu::~SuitMenu() { SDL_DestroyTexture(icon_); }
+
+void SuitMenu::showIcon(SDL_Renderer* r, const std::string& path) {
+    if (path == iconPath_) return;
+    const msm2::assets::Texture t = msm2::assets::LoadTexture(archives_, path);
+    const std::vector<uint8_t> rgba = DecodeRgba(t, path);
+    SDL_DestroyTexture(icon_);
+    icon_ = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, int(t.width), int(t.height));
+    if (!icon_ || !SDL_UpdateTexture(icon_, nullptr, rgba.data(), int((t.width + 3) / 4 * 16)))
+        throw std::runtime_error(std::string("suit icon texture: ") + SDL_GetError());
+    SDL_SetTextureBlendMode(icon_, SDL_BLENDMODE_BLEND);
+    iconPath_ = path;
+}
 
 std::vector<const msm2::Suit*> SuitMenu::heroSuits() const {
     std::vector<const msm2::Suit*> out;
@@ -52,7 +99,7 @@ void SuitMenu::input(const Pad& pad) {
     if (pressed & Pad::B) open_ = false;
 }
 
-void SuitMenu::draw(SDL_Renderer* r) const {
+void SuitMenu::draw(SDL_Renderer* r) {
     if (!open_) return;
     constexpr float kScale = 2, kLine = SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE + 4;
     constexpr size_t kRows = 18;
@@ -79,6 +126,13 @@ void SuitMenu::draw(SDL_Renderer* r) const {
         SDL_RenderDebugText(r, 16, 16 + kLine * float(k - first + 2), line.c_str());
         SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
     }
+    const msm2::Suit* s = list[row_];
+    showIcon(r, colour_ ? s->variants[colour_ - 1].icon : s->icon);
+    float iw, ih;
+    SDL_GetTextureSize(icon_, &iw, &ih);
+    const float fit = 172 / std::max(iw, ih);
+    const SDL_FRect at{420, 32, iw * fit, ih * fit};
+    SDL_RenderTexture(r, icon_, nullptr, &at);
     SDL_SetRenderScale(r, 1, 1);
 }
 

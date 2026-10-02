@@ -13,13 +13,14 @@ namespace msm2 {
 
 enum class Hero : uint8_t { Peter, Miles };
 
+// icon: the menu picture's .texture asset.
 struct SuitVariant {
   std::string name, item, icon;
 };
 
 struct Suit {
   Hero hero;
-  std::string name, displayName, icon;  // displayName: localization key
+  std::string name, displayName, icon;  // displayName: localization key, icon: .texture
   std::string item;                     // configs/inventory/inv_reward_loadout_*.config
   std::string loadout;                  // its DefaultLoadoutConfig
   std::vector<SuitVariant> variants;

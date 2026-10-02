@@ -197,8 +197,10 @@ target_link_libraries(tse_live_pad_test tse_live_pad)
 add_test(NAME live_pad COMMAND tse_live_pad_test)
 add_executable(tse_play src/game/play.cpp src/game/game.cpp src/game/ped.cpp src/game/suit_menu.cpp)
 target_link_libraries(tse_play tse_live_pad tse_render tse_ambient tse_ambient_audio)
+target_include_directories(tse_play SYSTEM PRIVATE third_party)
 add_executable(tse_suit_menu_test tests/suit_menu_test.cpp src/game/suit_menu.cpp)
 target_link_libraries(tse_suit_menu_test tse_live_pad)
+target_include_directories(tse_suit_menu_test SYSTEM PRIVATE third_party)
 add_test(NAME suit_menu COMMAND tse_suit_menu_test)
 
 # GTA on-foot ped physics (src/physics/ped, lift.py translations) replayed on gta-re pedphys.spec recordings with

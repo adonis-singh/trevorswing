@@ -76,7 +76,28 @@ int main(int argc, char** argv) {
         for (int x = 0; x < 1280; x++) lit += px[y * surface->pitch + x * 4] > 128;
     std::printf("menu drawn: %zu bright pixels\n", lit);
     check(lit > 2000, "menu text drawn");
+    size_t iconLit = 0;
+    for (int y = 64; y < 408; y++)
+        for (int x = 840; x < 1184; x++) {
+            const uint8_t* p = px + y * surface->pitch + x * 4;
+            iconLit += p[0] > 40 || p[1] > 40 || p[2] > 40;
+        }
+    std::printf("icon drawn: %zu lit pixels\n", iconLit);
+    check(iconLit > 2000, "suit icon drawn");
     if (argc > 1) SDL_SaveBMP(surface, argv[1]);
+
+    size_t icons = 0;
+    for (const std::vector<const msm2::Suit*>* list : {&peter, &miles}) {
+        for (const msm2::Suit* s : *list) {
+            for (size_t k = 0; k <= s->variants.size(); k++, icons++) {
+                m.draw(r);
+                press(m, Pad::Right);
+            }
+            press(m, Pad::Down);
+        }
+        press(m, Pad::RB);
+    }
+    std::printf("icons decoded: %zu\n", icons);
     SDL_DestroyRenderer(r);
     SDL_DestroySurface(surface);
 

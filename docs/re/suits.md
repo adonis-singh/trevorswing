@@ -22,7 +22,9 @@ Engine side: `msm2::LoadSuitCatalogue` (port/include/msm2/suits.h) reads `SuitLi
 traversal flags: `ForceBlackWebs` (3 suits, e.g. SUIT_BLACK), `ForceTentacleTraversal`, `WingsuitLook`.
 `msm2::Localization` (msm2/localization.h) gives a `DisplayName`'s English text from
 `localization/localization_all.localization` (first span; SUIT_ADVANCED_2_TITLE = "ADVANCED SUIT 2.0"); variants
-have no name text, the menu shows their `Icon`. `msm2::SuitChoice` is the active hero and each hero's suit and variant;
+have no name text, the menu shows their `Icon`. Icons are named as the source `.png` or as the `.texture`; the
+built asset is always the `.texture` (`Suit::icon` holds that); tse::SuitMenu decodes mip 0 (BC7, BC1 or RGBA8) with
+bcdec.h for SDL. All 264 decode in suit_menu_test. `msm2::SuitChoice` is the active hero and each hero's suit and variant;
 `LoadSuitChoice`/`SaveSuitChoice` keep it in a text file between runs.
 tests/assets/msm2_suits_test checks the counts above, resolves all 264 suit/variant looks, finds every suit's name
 text and round-trips a choice.

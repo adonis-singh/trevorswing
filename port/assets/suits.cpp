@@ -33,6 +33,14 @@ void Override(std::vector<MaterialOverride>& out, const assets::ConfigNode& vari
   }
 }
 
+// The configs name the icon's .texture or its source .png, whose built asset is the same path with .texture.
+std::string IconTexture(const assets::ConfigNode& icon) {
+  std::string p = icon.at("AssetPath").text;
+  if (p.ends_with(".texture")) return p;
+  if (!p.ends_with(".png")) throw std::runtime_error("suit icon neither .png nor .texture: " + p);
+  return p.replace(p.size() - 4, 4, ".texture");
+}
+
 }  // namespace
 
 SuitLook ResolveSuit(const assets::Archives& a, const Suit& s, const SuitVariant* variant) {
@@ -65,14 +73,14 @@ std::vector<Suit> LoadSuitCatalogue(const assets::Archives& a) {
     Suit s;
     s.name = e.at("Name").text;
     s.displayName = e.at("DisplayName").text;
-    s.icon = e.at("Icon").at("AssetPath").text;
+    s.icon = IconTexture(e.at("Icon"));
     s.item = e.at("Item").text;
     const assets::Config item = assets::LoadConfig(a, s.item);
     s.hero = HeroOf(item.content);
     s.loadout = item.content.at("DefaultLoadoutConfig").at("AssetPath").text;
     if (const assets::ConfigNode* g = e.find("VariantGroup"))
       for (const assets::ConfigNode& v : g->at("Variants").items)
-        s.variants.push_back({v.at("Name").text, v.at("Item").text, v.at("Icon").at("AssetPath").text});
+        s.variants.push_back({v.at("Name").text, v.at("Item").text, IconTexture(v.at("Icon"))});
     out.push_back(std::move(s));
   }
   return out;
