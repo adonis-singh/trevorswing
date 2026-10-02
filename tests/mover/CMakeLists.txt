@@ -5,3 +5,8 @@
 add_executable(mover_oracle mover_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(mover_oracle PRIVATE msm2port)
 add_test(NAME mover_oracle COMMAND mover_oracle)
+
+# Oracle: HeroMoverManager's history push 0x350e240 and speed query vf26 0x350bac0 vs port/mover/history.cpp.
+add_executable(history_oracle history_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(history_oracle PRIVATE msm2port)
+add_test(NAME history_oracle COMMAND history_oracle)

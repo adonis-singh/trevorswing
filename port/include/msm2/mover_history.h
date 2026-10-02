@@ -1,0 +1,37 @@
+// HeroMoverManager's position history: a ring of 60 frames at +0xd00 (inline storage +0xd0, constructor
+// 0x350a950), pushed by 0x350e240 from the manager update 0x350abc0, read by the average-velocity queries
+// vf29 0x350bb20 / vf23 0x350b700 / vf27 0x350b910 / vf26 0x350bac0. RE notes: docs/re/mover.md.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#include "msm2/math.h"
+
+namespace msm2::mover {
+
+struct HistoryEntry {  // 0x34
+  Vec3 Position;       // 0x00 Driver_ActorPosition
+  Vec3 Direction;      // 0x0c Normalize(Delta)
+  Vec3 Delta;          // 0x18 MoverStandard +0x2d4 - +0x3c4 (0 when +0x2b8 is clear)
+  Vec3 DeltaOffPlatform;  // 0x24 Delta - MoverStandard +0x304
+  float Dt;            // 0x30
+};
+static_assert(sizeof(HistoryEntry) == 0x34);
+
+struct History {
+  static constexpr int kCapacity = 60;  // +0xd08
+  HistoryEntry Entries[kCapacity];
+  int32_t Head = -1;  // +0xd0c, the newest entry
+  int32_t Last = -1;  // +0xd10, the highest index written
+};
+
+// 0x350e240 without its +0xd14 update (max of vf27(10 s, horizontal)). moving: MoverStandard +0x2b8 (a move was
+// queued); displacement, contact, platform: MoverStandard actorDelta +0x2d4, pub178 +0x3c4, velocity +0x304.
+void Push(History& h, const Vec3& actor, bool moving, const Vec3& displacement, const Vec3& contact,
+          const Vec3& platform, float dt);
+// vf26 0x350bac0(this, unused float, window, offPlatform): the length of vf29's average velocity over the newest
+// entries up to and including the one that brings their summed dt above `window` seconds (vf26 converts its
+// u8 argument to the float window; its float argument is not read).
+float AverageSpeed(const History& h, uint8_t window, bool offPlatform);
+
+}  // namespace msm2::mover

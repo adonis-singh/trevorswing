@@ -52,7 +52,7 @@ struct LaunchFrame {
     Mat4 hero;                   // hero world matrix (feet origin)
     Vec3 moverVel;               // MoverStandard GetVelocity, excludePlatform 1
     Vec3 moverVelPlatform;       // excludePlatform 0 (ZipSpeedSetupAlt)
-    float moverSpeed;            // HeroMoverManager vf26 0x350bac0(0.2, 1, 0): speed over the last 0.2 s
+    float moverSpeed;            // HeroMoverManager vf26 0x350bac0(0.2, 1, 0): average speed over the last 1 s
     float moverHeight;           // fmin(0x35139b0(mover), mover +0x6e0)
     float moverF6dc;             // mover +0x6dc
     Vec3 stickDir;               // StickWorldDirection 0x144e060 (dead zone 0.02)

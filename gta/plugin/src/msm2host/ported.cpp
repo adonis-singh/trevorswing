@@ -25,6 +25,7 @@
 #include "msm2/launch_gate.h"
 #include "msm2/launch_gather.h"
 #include "msm2/launch_tracker.h"
+#include "msm2/mover_history.h"
 #include "msm2/state.h"
 #include "msm2/state_enter.h"
 #include "msm2/state_swing_proc.h"
@@ -684,6 +685,7 @@ private:
         hostMover_.surfaces = &surfaces_;
         hostMover_.proc = {};
         hostMover_.place(pos_);
+        history_ = {};
     }
 
     // MSM2's mover frame (msm2host/mover.h) from the mover position to the hero's, then the last facing (+0x680).
@@ -694,6 +696,9 @@ private:
         surfaces_.frame(*world_, m.position, moverDt_);
         hostMover_.actor = xf_;
         hostMover_.step(pos_ - m.position, moverDt_);
+        // HeroMoverManager's frame update 0x350abc0 pushes the history after the mover job; HostMover queues a move
+        // every frame (+0x2b8).
+        msm2::mover::Push(history_, m.position, true, m.actorDelta, m.pub178, m.velocity, moverDt_);
         std::memcpy(mover_ + 0x680, &forward_, 12);
         groundAbove_ = m.heightGround;
         groundValid_ = m.ground.found;
@@ -1274,7 +1279,7 @@ private:
         const bool crawling = move_ == Move::WallCrawl;
         f.moverVel = crawling ? crawl_->velocity() : moverVel(true);
         f.moverVelPlatform = crawling ? crawl_->velocity() : moverVel(false);
-        f.moverSpeed = length(f.moverVel);  // STAND-IN for 0x350bac0's speed over the last 0.2 s: the last step's
+        f.moverSpeed = msm2::mover::AverageSpeed(history_, 1, false);
         std::memcpy(&f.moverHeight, mover_ + 0x6e0, 4);  // the host's probe is both 0x35139b0 and +0x6e0
         std::memcpy(&f.moverF6dc, mover_ + 0x6dc, 4);
         f.stickDir = stickDir_;
@@ -2534,6 +2539,7 @@ private:
     alignas(16) uint8_t mover_[0x780] = {};
     HostSurfaces surfaces_;
     HostMover hostMover_;
+    msm2::mover::History history_;
     alignas(16) uint8_t camMgr_[0x160] = {};
     uint8_t obj248_[8] = {};
     uint32_t cacheD0_ = 0;

@@ -190,3 +190,20 @@ Ported: port/mover/standard.cpp Publish; tests/mover/mover_oracle.cpp.
 - The steepness test reads +0x6f0 before the cosine update, so a +0x5e0 change applies from the next call.
 
 Ported: port/mover/standard.cpp MovementMode; tests/mover/mover_oracle.cpp.
+
+## HeroMoverManager history: push 0x350e240, speed vf26 0x350bac0
+
+- HeroMoverManager (vtable 0x542c658, the hero cache +0xf0) keeps a ring of the last 60 mover frames: pointer
+  +0xd00 (inline storage +0xd0, constructor 0x350a950), capacity +0xd08 = 60, newest index +0xd0c and highest
+  index written +0xd10, both -1 when empty.
+- Entry (0x34 bytes): actor position, Normalize(delta), delta = MoverStandard +0x2d4 - +0x3c4 (0 when +0x2b8, a
+  move was queued, is clear), delta - +0x304, dt.
+- Push 0x350e240 runs from the manager's frame update 0x350abc0 (vf10, shared with BotMoverManager). It also
+  sets +0xd14 = max(+0xd14, vf27(10 s, horizontal)); no reader of +0xd14 is hosted, so it is not ported.
+- vf26 0x350bac0(this, float, u8 window, bool offPlatform) -> vf27 0x350b910 -> vf23 0x350b700 -> vf29
+  0x350bb20: sum the newest entries' delta (or delta - +0x304) and dt, including the entry whose dt takes the sum
+  past the window, divide by the time when it is above 1e-4, return the length. vf26 converts its u8 argument
+  to the window (vcvtsi2ss of r8b) and does not read its float argument, so the point launch's (0.2, 1, 0) and
+  HeroTraversalCameraShaker's (3.0, 1, 0) both average the last 1.0 s.
+
+Ported: port/mover/history.cpp; tests/mover/history_oracle.cpp (1M speed and 250k push cases against the exe).
