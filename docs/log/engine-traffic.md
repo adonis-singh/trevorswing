@@ -326,3 +326,14 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   traces: veh_population 36/0, 3/0, 3/0, engine 12/0 x3; ped_population 21/0, 3/0, 3/0, engine 7/0 x3; ped_ai
   6/0, 3/0, 3/0, engine 2/0 x3 (23,741 instructions); veh_controls 9/0, 3/0, 3/0, engine 3/0 x3; veh_create
   --twice 3/0, --lifted 3/0; veh_ai --lifted 385/0. traffic_17 stays for the population with creation.
+- 20:45 traffic_20 (an ownerless pistol shot into the air before each held pass) reached 1,478 new instructions
+  in 31 functions and one new instruction, cvttsd2si (lift.py through simd::cvttsd_si32/64). Re-lifted with the
+  traffic_20 traces, all passing on traffic_20, 19 and 17: veh_population 36/0, 3/0, 3/0, engine 12/0 x3;
+  ped_population 21/0, 3/0, 3/0, engine 7/0 x3; ped_ai 6/0, 3/0, 3/0, engine 2/0 x3; veh_controls 9/0, 3/0, 3/0,
+  engine 3/0 x3; veh_create --lifted 3/0; veh_ai --lifted 394/385/392. Task trees of the held peds
+  (data/scratch/engine-traffic/ped_tasks.py, type at task +0x34, subtask +0x20): intel+0x370 -> +0x40 is the
+  main tree, e.g. 0x78 > 0xdd wander > 0x23 > 0x26 ambient clips, or 0x78 > 0x76 scenario; +0x388 -> +0x20 the
+  motion tree (0x108/0x109 > 0x10c/0x10d). No flee or cower: the shot caused no reaction. One held ped of three was
+  the player (CTaskPlayerOnFoot 0x6 > 0xa; [ped+0x10a8] player info, 0 for ambient peds). The hook got a u64
+  index term (n*q[expr]); ped_ai records `when dl+1*q[rcx+0x10a8] == 1` (full updates of ambient peds); the
+  traffic session's shot is owned by the player ped (traffic_21).
