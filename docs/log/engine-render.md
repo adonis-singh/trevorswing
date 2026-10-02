@@ -318,3 +318,10 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
 - 36 shots (overview, traffic, car; both runs on a reflink copy of the 13:58 cache, foliage_ab.sh): mae .0336 ->
   .0329, ssim .9095 -> .9123, bias +.0155 -> +.0130; overview 1300 RAIN .0445 -> .0396, 1930 OVERCAST .0401 -> .0359.
   Sheet data/scratch/engine-render/foliage_sheet.jpg.
+- Legion Square excess, located: the ratio map (ls_ratio2.jpg) is grey on sunlit floor (sharp shadow edge) and +6 %
+  on everything in shade (floor and walls; 1930 is all shade). So the ambient-only term is high, not the sun.
+- Not the per-draw ambient scales: live hook (amb_peek, car 1300 OVERCAST, 3 frames) on fn_b2fed0 (xmm1 natural ->
+  fn_c03c80 globalScalars.z at .data 0x28b1798, xmm2 artificial -> fn_c03eb0 .y) has no calls; fn_c03c80 is called
+  12 times, all 1.0 from fn_b6a2d0. Not the floor's G-buffer program: 04715 PS_DeferredTextured (normal_spec_tnt)
+  writes what gbuffer.frag writes (spec, fresnel, gb3 = sqrt((ArtIntAmb0.w + gs.z COLOR.r) / 2), sqrt(COLOR.g / 2),
+  0, 1.00188). Left: GTA's SSAO value on open shaded ground (engine ~1 there) or an unported pass; needs a capture.
