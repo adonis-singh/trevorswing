@@ -29,7 +29,7 @@ in the dry run, Trevor jumped 39 deg off): the plugin also sets that yaw CAMERA_
 row (padscript_camera), with MSM2's camera pitch there (the traversal's camera starts from GTA's), and the run fails
 if the camera yaw or pitch is more than 1 deg off at the hand-over. Until the traversal
 takes over (the host's ground jump or RT), GTA moves Trevor, a different distance than the MSM2 hero moves; so the
-rows before the first RT row are played once from the spot, and Trevor then starts the difference at the hand-over
+rows before the first RT row are played once from the spot (with the takeoff seed armed, as in the run), and Trevor then starts the difference at the hand-over
 frame (the first frame the host state is not "gta", else the RT row) further along the heading (on GTA's collision
 there, from a downward ray). Differences after the hand-over are the port's and stay in the video. Then the
 script's rows up to the window end play through the plugin's `padscript` command (msm2host/padscript.h: one row per
@@ -272,6 +272,8 @@ def run(cfg_path: Path) -> None:
     lead_pad = sdir / f"lead_{name}.pad"
     write_pad(rows[:rt], dts, lead_pad)
     pos = gtactl.out_size()
+    if seed:
+        send(f"swing_enter_jump {seed[0]} {seed[1]}")
     send(f"padscript_camera {cam_row} {cam_yaw_want} {cam_pitch_want}")
     send(f"log sbs_{name}_lead")
     send(f"padscript {lead_pad}", rt / 30 + 60)
