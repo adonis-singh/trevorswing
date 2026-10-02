@@ -156,4 +156,7 @@ board 22:14).
   shift per block), and the pointers among the rest differ by the same shifts. So the original builds the same
   objects and the game's allocator placed them higher: other game threads allocated between the pre.bin read (which
   takes seconds on 14,394 pages) and the call. Needs the other threads stopped from the final pre.bin read to the
-  post.bin read (gta-re hook).
+  post.bin read (gta-re hook). Full split of the 11,516 heap words: 10,253 shifted copies, 590 pointers to shifted
+  objects (game - original = the block's shift), 215 partly written words in shifted objects (byte/short stores;
+  the other bytes are whatever was at each address), 458 w lanes: the original leaves 0xffc00000 (the default NaN
+  of an invalid op) where the game has 0x7fffffff or other stack bytes. No x/y/z lane or scalar differs otherwise.
