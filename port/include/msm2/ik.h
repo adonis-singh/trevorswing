@@ -26,14 +26,17 @@ struct IkChain {
   uint8_t flags;        // +0x0d bit 1: no pole pass
   uint8_t jointCount;   // +0x0e
   uint8_t boneCount;    // +0x0f
-  uint8_t pad10[0x44];
+  uint8_t pad10[0x34];
+  Vec3 endDir;          // +0x44 end joint's axis the point target turns toward the target
+  float f50;
   Vec3 axis;            // +0x54 bend plane normal (cone limit)
   Vec3 pole;            // +0x60 pole push direction
 };
 static_assert(sizeof(IkChain) == 0x6c);
 
 struct IkJoint {
-  uint8_t pad0[0x1c];
+  uint8_t pad0[0x10];
+  Vec3 restDir;         // +0x10 direction from the parent joint in the parent's frame
   Vec3 bendDir;         // +0x1c in-plane direction the cone limit keeps the joint on
   uint8_t matrix;       // +0x28 index into the chain's posed matrices
   uint8_t f29;
@@ -63,6 +66,13 @@ struct Globals {
 // Returns the scale.
 float Setup(const Mat4& target, uint32_t flags, const IkChain& chain, const IkJoint* joints, const Mat4* mats,
             Vec3* pos);
+
+// 0x28eb360(orient, target, chain, joints, mats, pos, weight): turns each bone of mats from its posed direction toward
+// the solved positions pos (root frame), by QuatSlerp(identity, turn, weight), re-chaining the translations from the
+// root along the joints' restDir. The end joint then turns toward the target: with orient its whole rotation
+// (target's rows in its frame), else its endDir toward the target's position.
+void WriteBack(bool orient, const Mat4& target, const IkChain& chain, const IkJoint* joints, Mat4* mats,
+               const Vec3* pos, float weight);
 
 // 0x28e9ac0(p, joint, chain): p loses its part along chain.axis; a remainder longer than sqrt(9.3e-6) is turned onto
 // joint.bendDir with its length.

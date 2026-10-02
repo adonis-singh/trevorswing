@@ -1,7 +1,7 @@
-// Oracle test of port/ik/solve.cpp: the original cone limit 0x28e9ac0, relax 0x28e9500 and setup 0x28e9c60 from
-// Spider-Man2.exe (mapped at 0x140000000, CRT imports bound to Wine's ucrtbase.dll) and the port on the same random
-// chains (2-6 joints, Peter's rig has 3), bones, weights, posed matrices and targets. Compared bit for bit: the
-// positions, the return values. Needs the game files.
+// Oracle test of port/ik/solve.cpp: the original cone limit 0x28e9ac0, relax 0x28e9500, setup 0x28e9c60 and
+// write-back 0x28eb360 from Spider-Man2.exe (mapped at 0x140000000, CRT imports bound to Wine's ucrtbase.dll) and the
+// port on the same random chains (2-6 joints, Peter's rig has 3), bones, weights, posed matrices and targets.
+// Compared bit for bit: the positions, the matrices, the return values. Needs the game files.
 //
 //   ik_solve_oracle [cases]
 #include <asm/prctl.h>
@@ -62,6 +62,26 @@ void load_images() {
     }
     return 0;
   });
+}
+
+// The frame allocator the write-back takes its scratch from: scope open 0x2af35f0, alloc 0x2af4500(size, align,
+// flags), scope close 0x2af3660.
+alignas(64) uint8_t g_arena[1 << 16];
+size_t g_arenaUsed;
+MSABI void o_scope(void*) { g_arenaUsed = 0; }
+MSABI void* o_alloc(size_t n, size_t align, int) {
+  g_arenaUsed = (g_arenaUsed + align - 1) & ~(align - 1);
+  void* p = g_arena + g_arenaUsed;
+  g_arenaUsed += n;
+  if (g_arenaUsed > sizeof g_arena) std::abort();
+  return p;
+}
+
+void patch_entry(uint64_t rva, void* target) {
+  uint8_t* s = (uint8_t*)RVA(rva);
+  s[0] = 0x48, s[1] = 0xb8;
+  std::memcpy(s + 2, &target, 8);
+  s[10] = 0xff, s[11] = 0xe0;
 }
 
 alignas(16) uint8_t g_teb[0x2000];
@@ -130,6 +150,7 @@ void MakeCase(Rng& r, Case& c) {
   c.chain.flags = (uint8_t)r.next();
   c.chain.axis = r.chance(10) ? r.v(1.0f) : r.unit();
   c.chain.pole = r.unit();
+  c.chain.endDir = r.unit();
   Vec3 p = r.v(50.0f);
   Vec3 dir = r.unit();
   const float scale = r.chance(80) ? 1.0f : r.uni(0.5f, 2.0f);
@@ -137,6 +158,7 @@ void MakeCase(Rng& r, Case& c) {
     c.joints[i].matrix = (uint8_t)i;
     c.joints[i].flags = (uint8_t)(r.chance(50) ? 1 : 0);
     c.joints[i].bendDir = r.chance(10) ? r.v(1.0f) : r.unit();
+    c.joints[i].restDir = r.unit();
     c.mats[i] = Pose(r, p, scale);
     const float len = r.chance(5) ? 0.0f : r.uni(0.05f, 0.5f);
     Vec3 bend = r.v(0.3f);
@@ -174,8 +196,13 @@ int main(int argc, char** argv) {
   const auto cone = (ConeFn)RVA(0x28e9ac0);
   const auto relax = (RelaxFn)RVA(0x28e9500);
   const auto setup = (SetupFn)RVA(0x28e9c60);
+  using WriteBackFn = MSABI void (*)(uint8_t, const Mat4*, const IkChain*, const IkJoint*, Mat4*, const Vec3*, float);
+  const auto writeBack = (WriteBackFn)RVA(0x28eb360);
+  patch_entry(0x2af35f0, (void*)&o_scope);
+  patch_entry(0x2af4500, (void*)&o_alloc);
+  patch_entry(0x2af3660, (void*)&stub_void);
 
-  uint64_t bad[3] = {}, converged = 0, limited = 0;
+  uint64_t bad[4] = {}, converged = 0, limited = 0, oriented = 0;
   Rng r(1);
   for (uint64_t i = 0; i < N; ++i) {
     Case c;
@@ -215,10 +242,23 @@ int main(int argc, char** argv) {
       if ((!Same(&so, &sp, 4) || !Same(a, b, sizeof(Vec3) * n)) && bad[2]++ < 5)
         std::printf("setup %llu differs: %g %g\n", (unsigned long long)i, so, sp);
     }
+    {
+      const bool orient = r.chance(50);
+      const float weight = r.chance(30) ? 1.0f : r.chance(10) ? 0.0f : r.uni(0.0f, 1.0f);
+      oriented += orient;
+      Mat4 a[8], b[8];
+      std::memcpy(a, c.mats, sizeof a);
+      std::memcpy(b, c.mats, sizeof b);
+      writeBack(orient, &c.target, &c.chain, c.joints, a, c.pos, weight);
+      WriteBack(orient, c.target, c.chain, c.joints, b, c.pos, weight);
+      if (!Same(a, b, sizeof(Mat4) * n) && bad[3]++ < 5)
+        std::printf("writeback %llu differs (orient %d, n %d)\n", (unsigned long long)i, orient, n);
+    }
   }
-  std::printf("ik_solve_oracle: %llu cases (relax converged %llu, limits on %llu); mismatches cone %llu, relax %llu, "
-              "setup %llu\n",
+  std::printf("ik_solve_oracle: %llu cases (relax converged %llu, limits on %llu, orient %llu); mismatches cone %llu, "
+              "relax %llu, setup %llu, writeback %llu\n",
               (unsigned long long)N, (unsigned long long)converged, (unsigned long long)limited,
-              (unsigned long long)bad[0], (unsigned long long)bad[1], (unsigned long long)bad[2]);
-  return bad[0] || bad[1] || bad[2] ? 1 : 0;
+              (unsigned long long)oriented, (unsigned long long)bad[0], (unsigned long long)bad[1],
+              (unsigned long long)bad[2], (unsigned long long)bad[3]);
+  return bad[0] || bad[1] || bad[2] || bad[3] ? 1 : 0;
 }

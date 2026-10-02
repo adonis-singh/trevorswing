@@ -12,6 +12,24 @@ sf ScaledLen(sf x, sf y, sf z, sf m) {
   return sf(0.0f) < m ? sqrt_ss((ys * ys + xs * xs) + zs * zs) * m : sf(0.0f);
 }
 
+sf MaxAbs(sf x, sf y, sf z) { return fmax_sse(fmax_sse(fabs_bits(z), fabs_bits(y)), fabs_bits(x)); }
+
+// rm's rows 0-2 times a's 3x4 part; translation t.
+Mat4 Rotate(const Mat4& rm, const Mat4& a, sf tx, sf ty, sf tz) {
+  Mat4 n;
+  for (int r = 0; r < 3; ++r) {
+    const Vec4& k = rm.r[r];
+    n.r[r] = {float((sf(k.x) * a.r[0].x + sf(k.y) * a.r[1].x) + sf(k.z) * a.r[2].x),
+              float((sf(k.x) * a.r[0].y + sf(k.y) * a.r[1].y) + sf(k.z) * a.r[2].y),
+              float((sf(k.x) * a.r[0].z + sf(k.y) * a.r[1].z) + sf(k.z) * a.r[2].z),
+              float((sf(k.x) * a.r[0].w + sf(k.y) * a.r[1].w) + (sf(k.z) * a.r[2].w + k.w))};
+  }
+  n.r[3] = {float(tx), float(ty), float(tz), 1.0f};
+  return n;
+}
+
+constexpr Quat kIdentity{0.0f, 0.0f, 0.0f, 1.0f};
+
 }  // namespace
 
 float Setup(const Mat4& target, uint32_t flags, const IkChain& chain, const IkJoint* joints, const Mat4* mats,
@@ -21,13 +39,13 @@ float Setup(const Mat4& target, uint32_t flags, const IkChain& chain, const IkJo
   const sf lx = (sf(t.w) * inv.r[3].x + sf(t.z) * inv.r[2].x) + (sf(t.x) * inv.r[0].x + sf(t.y) * inv.r[1].x);
   const sf ly = (sf(t.w) * inv.r[3].y + sf(t.z) * inv.r[2].y) + (sf(t.x) * inv.r[0].y + sf(t.y) * inv.r[1].y);
   const sf lz = (sf(t.w) * inv.r[3].z + sf(t.z) * inv.r[2].z) + (sf(t.x) * inv.r[0].z + sf(t.y) * inv.r[1].z);
-  const sf targetLen = ScaledLen(lx, ly, lz, fmax_sse(fmax_sse(fabs_bits(lz), fabs_bits(ly)), fabs_bits(lx)));
+  const sf targetLen = ScaledLen(lx, ly, lz, MaxAbs(lx, ly, lz));
   const sf kt = sf(1.0f) / targetLen;
   const Vec3 to{float(lx * kt), float(ly * kt), float(lz * kt)};
 
   const Vec4 e = Mul(mats[joints[chain.jointCount - 1].matrix], inv).r[3];
   const sf ex = e.x, ey = e.y, ez = e.z;
-  const sf endLen = ScaledLen(ex, ey, ez, fmax_sse(fmax_sse(fabs_bits(ez), fabs_bits(ey)), fabs_bits(ex)));
+  const sf endLen = ScaledLen(ex, ey, ez, MaxAbs(ex, ey, ez));
   const sf ke = sf(1.0f) / endLen;
   const Vec3 from{float(ex * ke), float(ke * ey), float(ez * ke)};
   const Mat3 r = QuatToMat(QuatFromTo(from, to));
@@ -43,6 +61,61 @@ float Setup(const Mat4& target, uint32_t flags, const IkChain& chain, const IkJo
   }
   if (flags & 1) pos[chain.jointCount - 1] = {float(lx), float(ly), float(lz)};
   return float(scale);
+}
+
+void WriteBack(bool orient, const Mat4& target, const IkChain& chain, const IkJoint* joints, Mat4* mats,
+               const Vec3* pos, float weight) {
+  const int jc = chain.jointCount;
+  const IkJoint& last = joints[jc - 1];
+  Mat4 m[256];
+  Quat q[256];
+  sf len[256];
+  const Mat4 root = mats[joints[0].matrix];
+  m[0] = root;
+  for (int i = 1; i < jc; ++i) {
+    m[i] = mats[joints[i].matrix];
+    const sf px = pos[i].x, py = pos[i].y, pz = pos[i].z;
+    m[i].r[3] = {float(((px * root.r[0].x + py * root.r[1].x) + pz * root.r[2].x) + root.r[3].x),
+                 float(((px * root.r[0].y + py * root.r[1].y) + pz * root.r[2].y) + root.r[3].y),
+                 float(((px * root.r[0].z + py * root.r[1].z) + pz * root.r[2].z) + root.r[3].z), 1.0f};
+  }
+  for (int i = 0; i < jc - 1; ++i) {
+    const Vec4 c = Mul(m[i + 1], InverseAffine(m[i])).r[3];
+    const sf cx = c.x, cy = c.y, cz = c.z;
+    len[i] = ScaledLen(cx, cy, cz, MaxAbs(cx, cy, cz));
+    const sf k = sf(1.0f) / len[i];
+    q[i] = QuatFromTo(joints[i + 1].restDir, {float(cx * k), float(cy * k), float(cz * k)});
+  }
+
+  sf tx = root.r[3].x, ty = root.r[3].y, tz = root.r[3].z;
+  for (int i = 0; i < jc - 1; ++i) {
+    Mat4& out = mats[joints[i].matrix];
+    const Mat4 n = Rotate(QuatToMat4(QuatSlerp(kIdentity, q[i], weight)), out, tx, ty, tz);
+    out = n;
+    const Vec3& d = joints[i + 1].restDir;
+    const sf dx = len[i] * d.x, dy = len[i] * d.y, dz = len[i] * d.z;
+    tx = (dx * n.r[0].x + dy * n.r[1].x) + (dz * n.r[2].x + tx);
+    ty = (dx * n.r[0].y + dy * n.r[1].y) + (dz * n.r[2].y + ty);
+    tz = (dx * n.r[0].z + dy * n.r[1].z) + (dz * n.r[2].z + tz);
+  }
+
+  Mat4& end = mats[last.matrix];
+  Quat turn;
+  if (orient) {
+    const Mat4 k = Mul(target, InverseAffine(end));
+    turn = MatToQuat({k.r[0].x, k.r[0].y, k.r[0].z}, {k.r[1].x, k.r[1].y, k.r[1].z}, {k.r[2].x, k.r[2].y, k.r[2].z});
+  } else {
+    const Mat4& b = m[jc - 1];
+    end = b;
+    const Mat4 inv = InverseAffine(b);
+    const Vec4& t = target.r[3];
+    const sf lx = (sf(t.w) * inv.r[3].x + sf(t.z) * inv.r[2].x) + (sf(t.x) * inv.r[0].x + sf(t.y) * inv.r[1].x);
+    const sf ly = (sf(t.w) * inv.r[3].y + sf(t.z) * inv.r[2].y) + (sf(t.x) * inv.r[0].y + sf(t.y) * inv.r[1].y);
+    const sf lz = (sf(t.w) * inv.r[3].z + sf(t.z) * inv.r[2].z) + (sf(t.x) * inv.r[0].z + sf(t.y) * inv.r[1].z);
+    const sf k = sf(1.0f) / ScaledLen(lx, ly, lz, MaxAbs(lx, ly, lz));
+    turn = QuatFromTo(chain.endDir, {float(k * lx), float(k * ly), float(k * lz)});
+  }
+  end = Rotate(QuatToMat4(QuatSlerp(kIdentity, turn, weight)), end, tx, ty, tz);
 }
 
 void ConeLimit(Vec3& p, const IkJoint& joint, const IkChain& chain) {
