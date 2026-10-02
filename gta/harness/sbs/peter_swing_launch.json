@@ -3,12 +3,12 @@
   "pad": "harness/pads/testset/peter_swing_launch.pad",
   "hero": "peter",
   "spot": {
-    "x": -865.5,
-    "y": -217.5,
-    "z": 60.0,
-    "heading": 32.5
+    "x": 486.5,
+    "y": -919.5,
+    "z": 37.78,
+    "heading": 307.5
   },
-  "spot_source": "sbs_spot.py --top 40 --refine 8 with the perch check (GTA ledge at MSM2's launch target): 45 turned -12.5 deg; tse_game height 0.33 m mean, path 0.42 m (max 2.32) over 0-230, anchor 11.8 m; jump 93, fall 117, swing 122, point_launch 180, beam_idle 226 (Peter 93, 118, 123, 181, 230). GTA collision not probed yet",
+  "spot_source": "sbs_spot.py --top 60 --refine 8 (main f9109c69, rejects class/wall/perch/bearing): 315 turned -7.5 deg, 1 of 3 passing headings; tse_game height 1.29 m mean, path 1.98 m (max 6.27) over 0-230, anchor 41.6 m; jump 93, fall 118, swing 123, point_launch 180, beam_idle 225 (Peter 93, 118, 123, 180, 230); perch on a kind-2 LedgePath (Peter's kind) 2.65 m from its end, launch bearing 0.0 deg (Peter 0.1)",
   "clock": [
     14,
     0
@@ -18,9 +18,5 @@
     0,
     230
   ],
-  "seed_takeoff": true,
-  "split": {
-    "row": 122,
-    "why": "swing attach: the line end is picked from GTA's buildings (host attaches at 122, Peter 123; rope 43.8 vs 43.6 m, sbs-20261002-164322)"
-  }
+  "seed_takeoff": true
 }
