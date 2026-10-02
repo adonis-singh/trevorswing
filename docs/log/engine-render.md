@@ -245,3 +245,11 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   had light_artificial_int_* = 0.918/0.792/0.416 x1.0, 0.961/0.875/0.769 x0.3 that the csm peek at the same camera
   does not have: session state, so it is not in tc_live.
 - So the night street lift (GTA top of frame 0.147 grey vs engine 0.106 blue) is not the timecycle frame.
+- Live EV (ExposureParams2.y = CPU readback; Filmic1 blend agrees): street 1300 -2.24 (engine -2.26), mazebank 0800
+  -2.53 (-2.37), street 0800 -1.27 (-1.22), overview 1300 -2.50 (-2.48), mazebank 2300 0.96 (1.00), street 2300
+  EXTRASUNNY 1.55 (1.99), OVERCAST 1.53 (2.01). Only night street-level is off: GTA's scene luminance 0.0159 vs 0.008.
+- Night street sky: same dome cloud shapes, GTA warm olive-grey (0.17 at 20 deg elevation) vs engine blue (0.05-0.09).
+  Mazebank/milehigh (250 m, same heading, same elevations) match; 1930 street matches. Night fog colours are ~0.001 HDR
+  (fog_hdr 0.055, haze_hdr 0), so not the timecycle fog. Candidates: bloom from street lights (BloomParams 0.075 / 0.75
+  / 6.68 live), something unported. Needs a GTA render-target capture to split.
+- Towers lit in GTA but dark in the engine (crop night/street_top_crop.jpg): recheck on the story-mode cache.
