@@ -1,0 +1,22 @@
+{
+  "msm2": "data/recordings/dev/peter_swing_launch",
+  "pad": "harness/pads/testset/peter_swing_launch.pad",
+  "hero": "peter",
+  "spot": {
+    "x": -865.5,
+    "y": -217.5,
+    "z": 60.0,
+    "heading": 32.5
+  },
+  "spot_source": "sbs_spot.py --top 40 --refine 8 with the perch check (GTA ledge at MSM2's launch target): 45 turned -12.5 deg; tse_game height 0.33 m mean, path 0.42 m (max 2.32) over 0-230, anchor 11.8 m; jump 93, fall 117, swing 122, point_launch 180, beam_idle 226 (Peter 93, 118, 123, 181, 230). GTA collision not probed yet",
+  "clock": [
+    14,
+    0
+  ],
+  "weather": "EXTRASUNNY",
+  "window": [
+    0,
+    230
+  ],
+  "seed_takeoff": true
+}
