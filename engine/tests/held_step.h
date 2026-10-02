@@ -410,9 +410,9 @@ heldBack:
 static_assert(offsetof(ts::Regs, rax) == 256 && offsetof(ts::Regs, rsp) == 288 && offsetof(ts::Regs, r15) == 376);
 
 // Words of a that differ from b, printed up to `show`; returns the count. With only: the words where a also differs
-// from only; with except: not the words where a differs from except.
+// from only; with except: not the words where a differs from except; with skip: not the words it accepts.
 inline size_t diff(const char* what, const Memory& a, const Memory& b, const Memory* only, size_t show,
-                   const Memory* except = nullptr) {
+                   const Memory* except = nullptr, const std::function<bool(uint64_t)>* skip = nullptr) {
     size_t n = 0;
     for (auto& [p, wa] : a) {
         auto ib = b.find(p);
@@ -433,6 +433,7 @@ inline size_t diff(const char* what, const Memory& a, const Memory& b, const Mem
             if (std::memcmp(wa.data() + o, ib->second.data() + o, 4) == 0) continue;
             if (wo && std::memcmp(wo->data() + o, wa.data() + o, 4) == 0) continue;
             if (we && std::memcmp(we->data() + o, wa.data() + o, 4) != 0) continue;
+            if (skip && (*skip)(p + o)) continue;
             if (n++ < show) {
                 uint32_t x, y;
                 std::memcpy(&x, wa.data() + o, 4), std::memcpy(&y, ib->second.data() + o, 4);
@@ -463,6 +464,9 @@ struct Call {
     // translation's diff; --poison shows that nothing reads them
     std::vector<std::pair<uint64_t, const char*>> residue = {};
     uint64_t residueRcx = 0;  // the capture those words are of: its held call's rcx
+    // optional: the words (mapped addresses) the game's other threads write between the call's return and post.bin
+    // because the call handed them work (a job's commands): left out of the original vs game comparison
+    std::function<bool(uint64_t)> handedOff = {};
 };
 
 inline int heldStepMain(int argc, char** argv, const Call& call) {
@@ -718,7 +722,8 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     size_t residue = 0;
     for (auto [a, what] : call.residue) residue += keepResidue(lifted, a, what);
     size_t liftDiff = diff("translation vs original", lifted, orig, nullptr, 20);
-    size_t gameDiff = diff("original vs game, written", orig, post, &before, 20, &otherStack);
+    size_t gameDiff = diff("original vs game, written", orig, post, &before, 20, &otherStack,
+                           call.handedOff ? &call.handedOff : nullptr);
     size_t elsewhere = 0;
     for (auto& [p, wb] : before) {
         auto io = orig.find(p);

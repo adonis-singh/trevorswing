@@ -72,11 +72,6 @@ target_compile_definitions(tse_compose_expr_replay PRIVATE TSE_LIFT_REPLAY
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_link_libraries(tse_compose_expr_replay tsrec tse_winemath)
 target_include_directories(tse_compose_expr_replay PRIVATE include)
-add_executable(tse_compose_job_replay tests/compose_job_replay.cpp tests/lift_replay.cpp)
-target_compile_definitions(tse_compose_job_replay PRIVATE TSE_LIFT_REPLAY
-                           TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
-target_link_libraries(tse_compose_job_replay tsrec tse_winemath)
-target_include_directories(tse_compose_job_replay PRIVATE include)
 
 add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/physics.cpp src/vehicle/model.cpp)
 target_link_libraries(tse_vehicle PUBLIC tse_core tse_winemath tse_traffic tse_simulator msm2port)
