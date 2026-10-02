@@ -53,6 +53,29 @@
   a session riding a moving car; a side-by-side candidate for the crest. Uncovered tracker branches: the +0x76c fall-mode lock, FallMomentum's long branch
   (+0xc04/+0xc0c).
 
+## 2026-10-02 10:10 — Web zip class request on the hero graph
+
+- RE (processor OnEnter 0x1390520): vf20 0x13913b0 runs after the attach points. It restarts layer 0 (0x28cb150),
+  sets tag 0x3b8958d4 = td+0x9f when set (0xfbb0a0 -> [cache+0x50] graph), sets the web-line side (0x1160dc0),
+  computes the line target (0x1393a70, not the graph) and, unless +0x1b5, requests the class at the graph's default
+  blend (0x28c7080, r9 0, blend -1, return 0x139153b). Class: td+0x87 if set, else td+0x83 bit 7 WallPerch_Sling_2H,
+  bit 4 WebFire_Perch, bit 3 0xc4e9885e, else by kind td+0x93 and the attach sides (Air_Sling[_LH|_2H],
+  JumpReleaseHigh_Sling_*, WebZip_Sling_Wingsuit_*, kind 5 0x3bea90e8). After it the instance transform
+  0x28ccad0 sets anim_align +0x1bc when not identity. After vf23 OnEnter sets the layer-0 rate
+  max(min(duration, 0.35) / T, 1) when HeroSlingData +0x6c and tag 0xb7f0930d (td+0x83 bit 11 ? 0x5d36fbe1 :
+  0xfac72791).
+- Port: msm2::zip::AnimClass, RequestAnim, AnimRate (webzip_enter.cpp). anim_align is not ported: 0 in every
+  recorded enter.
+- Host: HostZip takes SwingAnim and calls them on heroGraph() in both entries (zip, AutoLaunchSling). The clip the
+  plugin plays for the zip is still anim.cpp's entryClip (swing-host's), not the graph's class.
+- Tests: zip_enter matches each enter's anim_request by frame (seq is per hook). Test set 1002-0256: 140 enters,
+  zip_anim 560 checks 0 mismatches (requested, class, r9, blend), zip_p_enter 3643/0, anim_align 0 everywhere.
+  zip_host checks the host's request too: web_zip zip_host_start 4285 checks (head 4249), 0 mismatches.
+  crest_host unchanged (1350 slings). zip.spec gains zip_anim_restart/rezip/ldur/rate/tag (dev recording queued).
+- tse_game air_zip.pad (head f30bbdea vs branch): identical to frame 382; after the second zip the swing jump now
+  lasts 44 frames like after the first (head: 3, then fall), because the jump's AnimDuration/AnimTime read layer 0,
+  which head left on the previous jump's instance.
+
 ## 2026-10-02 08:57 — demo25 truck: the hero was never carried
 
 - demo25 (gta-host): Trevor landed on the road 17.6 m behind the flatbed. Reproduced offline by
