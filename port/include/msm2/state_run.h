@@ -246,7 +246,7 @@ struct RunUpdate {
 
 // [driver+0x110] (HeroTransitionManager) requests return true when the transition is taken.
 struct RunTransitionEnv : virtual RunStateEnv {
-  virtual bool Tm330() = 0;                          // vf+0x330 0x1114d00(0)
+  virtual bool FreeRunLaunch() = 0;                  // vf+0x330 0x1114d00(0): the free-run launch off the ground
   virtual bool TmTimePassed() = 0;                   // 0x1135fd0(tm): clock 0xc10e6e0 >= [tm+0xa80] (doubles)
   virtual bool WallRun() = 0;                        // vf+0x5c8 TransitionWallRun 0x1127070(8, 0, 0, 0.0)
   virtual bool Strafe() = 0;                         // vf+0x6e8 0x112e790(1, 0xc4a88e8a, 0, 0, 0): HeroStateStrafe

@@ -441,7 +441,7 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
   }
 
   // RunTransitionEnv
-  bool Tm330() override { return call("rn_tm330"); }
+  bool FreeRunLaunch() override { return call("rn_tm330"); }
   bool TmTimePassed() override { return call("rn_timepassed"); }
   bool WallRun() override { return call("rn_wallrun"); }
   bool Strafe() override { return call("rn_strafe"); }

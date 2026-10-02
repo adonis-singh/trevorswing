@@ -1109,7 +1109,7 @@ bool RunTransitions(RunDriver& d, RunTransitionsEnv& env) {
 }
 
 bool RunCheckTransitions(RunDriver& d, RunTransitionEnv& env) {
-  if (env.Tm330()) return true;
+  if (env.FreeRunLaunch()) return true;
   if (d.runHeld && env.TmTimePassed() && env.WallRun()) return true;
   if (Unset(d.timer28c)) {
     if (d.gait != kGaitSprint && env.Strafe()) return true;

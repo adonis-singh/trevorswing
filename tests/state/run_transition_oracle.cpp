@@ -304,7 +304,7 @@ struct Env : RunPhaseBEnv, RunTransitionsEnv {
   float TimeInPhase() override { return c.add(eTip), c.tip; }
   Mat4 ActorXform() override { return c.add(eXf), c.xf; }
   float PhaseTimerAge() override { std::abort(); }
-  bool Tm330() override { return c.add(eTm330), c.tm330; }
+  bool FreeRunLaunch() override { return c.add(eTm330), c.tm330; }
   bool TmTimePassed() override {
     double t;
     std::memcpy(&t, g_tm + 0xa80, 8);
