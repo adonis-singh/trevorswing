@@ -1,9 +1,9 @@
 """Held-call capture for the held_step.h replays (engine/tests/held_step.h), inside a GTA session with the
 TrevorSwingRE hook and the hooks' spec loaded: holds the game's thread at the entry of `hook` and reads the pages the
 original code needs on it (the pages of the last capture in <rec>, then rounds of `<replay> <rec> --missing`, each
-with two levels of the heap pages the new pages point to; once no page is missing, all the pages are read again into
-pre.bin, since other threads write while the call is held, and the rounds go on until a round on the re-read pages
-misses none), then holds the same call at its return and reads the same pages again (post.bin), recording <rec>/run
+with two levels of the heap pages the new pages point to; once a round misses no page, all the pages are read again
+into pre.bin, since other threads write while the call is held, and the rounds go on until a round on the re-read
+pages misses none and the original returns), then holds the same call at its return and reads the same pages again (post.bin), recording <rec>/run
 from the release at the entry to the hold at the return. The replay's serial job flags (`<replay> --serial`,
 held_step.h Call.serial) are set in the game before the rounds, as the replay sets them, and stay set. <rec> also
 gets the recording of the held call. `trigger` (optional) runs on another thread once the hold is
@@ -67,15 +67,17 @@ def capture(rec, hook, replay, trigger=None):
             raise RuntimeError(f"{replay.name} failed ({p.returncode}): {p.stdout[-2000:]} {p.stderr[-2000:]}")
         print(f"round {r} at {time.monotonic() - held:.1f} s: {' / '.join(p.stdout.strip().splitlines()[-2:])}", flush=True)
         want = {int(x, 16) for x in miss.read_text().split()} - have
-        if not want and p.returncode:
-            raise RuntimeError(f"{hook}: the original stops with no pages missing: {p.stdout.strip().splitlines()[-2]}")
         if want:
             have |= peek_pages(want, have, pre, DEPTH)
             reread = False
         elif reread:
+            if p.returncode:
+                raise RuntimeError(f"{hook}: the original stops with no pages missing: "
+                                   f"{p.stdout.strip().splitlines()[-2]}")
             break
         else:
-            # other threads write while the call is held: all the pages again, and one more round on them
+            # other threads write while the call is held (pages read in different rounds disagree): all the pages
+            # again, and one more round on them
             pre.write_bytes(b"")
             peek_pages(have, set(), pre, 0)
             reread = True
