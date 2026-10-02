@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """A whole NM agent life as consecutive held calls for tse_nm_replay (docs/re-gta/euphoria.md): under the gta5 lock,
-boots GTA with the TrevorSwingRE hook, loads the frame and euphoria specs, drops Trevor (invincible) 25.5 m over Legion
-Square (the drop that starts an NM agent, nm_fall_25.5m) with the activation 0x2114060 held, then holds every call of
-the message post 0x2112c50, the pre-step 0x2116e00 and the step 0x2116fd0 after it, back to back (the game stays held
-and frozen between them), until the engine has no active character. Each call is captured
-(engine/tools/gta_held_step.py) into data/recordings/gta/nm_life/<nnn>, the activation as 000. Then it stops the game.
+boots GTA with the TrevorSwingRE hook, loads the frame and euphoria specs, sets up a scenario at Legion Square, holds
+the activation 0x2114060 its trigger starts, then holds every call of the message post 0x2112c50, the pre-step
+0x2116e00 and the step 0x2116fd0 after it, back to back (the game stays held and frozen between them), until the
+engine has no active character. Each call is captured (engine/tools/gta_held_step.py) into
+data/recordings/gta/nm_life_<scenario>/<nnn>, the activation as 000. Then it stops the game.
 
-  python3 engine/tools/gta_nm_session.py <tse_nm_replay binary>
+Scenarios (Trevor invincible, wanted level off):
+  fall   Trevor dropped 25.5 m (smartFall, catchFall, bodyFoetal, bodyWrithe, bodyRollUp)
+  relax  a pedestrian 3 m in front of Trevor, SET_PED_TO_RAGDOLL type 0 for 1 s
+  car    the pedestrian hit by a driverless car pushed at 12 m/s from 7 m to its side
+  shot   the pedestrian shot in the thigh with a pistol (5 damage) from 2 m
+
+  python3 engine/tools/gta_nm_session.py <scenario> <tse_nm_replay binary>
 
 Exit code 3 if another agent holds the lock.
 """
+import math
 import os
 import shutil
 import subprocess
@@ -27,34 +34,70 @@ import gtactl  # noqa: E402
 import session  # noqa: E402
 
 OWNER = "euphoria"
-LIFE = REPO / "data/recordings/gta/nm_life"
 CALLS = "nm_post,nm_prestep,nm_step"
-MAX_CALLS = 300  # in nm_drop the agent is active for 13 frames: about 60 calls
-DROP = 25.5
+MAX_CALLS = 900  # in the fall the agent is active for 13 frames: 67 calls
 ACTIVE = "[img+0x4f45dd8]+0x1b8"  # engine: active character count (u32)
+PED_MODEL = "a_m_y_business_01"
+CAR_MODEL = "blista"
+PISTOL = 0x1B06D571
 
 
 def active_count():
     return int.from_bytes(bytes.fromhex(ctl.send("peek", ACTIVE, "4").split()[2]), "little")
 
 
-def main(replay):
+def send(command):
+    reply = gtactl.send(command, 60)
+    print(command, "->", reply[:100], flush=True)
+    return reply
+
+
+def spawn(what, model, p, heading):
+    return int(send(f"spawn_{what} {model} {p[0]} {p[1]} {p[2]} {heading}").split("=")[1])
+
+
+def scenario(name):
+    """Sets the scenario up; returns its trigger."""
+    x, y, z, h = boot.LOCATIONS["legion"]
+    fwd = (-math.sin(math.radians(h)), math.cos(math.radians(h)))
+    right = (fwd[1], -fwd[0])
+    if name == "fall":
+        send("ragdoll 1")
+        return lambda: send(f"tp {x} {y} {z + 25.5} {h}")
+    ped_at = (x + 3 * fwd[0], y + 3 * fwd[1], z)
+    ped = spawn("ped", PED_MODEL, ped_at, h + 180)
+    ctl.send("wait_frames", "60")
+    if name == "relax":
+        return lambda: send(f"native SET_PED_TO_RAGDOLL b i:{ped} i:1000 i:1000 i:0 b:0 b:0 b:0")
+    if name == "car":
+        car = spawn("vehicle", CAR_MODEL, (ped_at[0] + 7 * right[0], ped_at[1] + 7 * right[1], z + 0.5), h + 90)
+        ctl.send("wait_frames", "60")
+        return lambda: send(f"native SET_VEHICLE_FORWARD_SPEED v i:{car} f:12")
+    if name == "shot":
+        hit = (ped_at[0], ped_at[1], z - 0.4)
+        src = (hit[0] + 2 * right[0], hit[1] + 2 * right[1], hit[2])
+        return lambda: send(f"native SHOOT_SINGLE_BULLET_BETWEEN_COORDS v f:{src[0]} f:{src[1]} f:{src[2]} "
+                            f"f:{hit[0]} f:{hit[1]} f:{hit[2]} i:5 b:1 u:{PISTOL} i:0 b:1 b:0 f:-1")
+    raise SystemExit(f"unknown scenario {name}")
+
+
+def main(name, replay):
     session.OWNER = OWNER
     session.ENV = dict(os.environ, GTA_OWNER=OWNER)
+    life = REPO / f"data/recordings/gta/nm_life_{name}"
     try:
         session.start(False)
         for s in ("frame", "euphoria"):
             ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec"))
         session.reset()
-        gtactl.send("god 1")
-        gtactl.send("ragdoll 1")
+        send("god 1")
+        send("maxwanted 0")
         ctl.send("wait_frames", "60")
-        x, y, z, h = boot.LOCATIONS["legion"]
-        shutil.rmtree(LIFE, ignore_errors=True)
-        gta_held_step.capture(LIFE / "000", "nm_activate", replay,
-                              lambda: print(gtactl.send(f"tp {x} {y} {z + DROP} {h}", 60)[:80], flush=True), keep=True)
+        trigger = scenario(name)
+        shutil.rmtree(life, ignore_errors=True)
+        gta_held_step.capture(life / "000", "nm_activate", replay, trigger, keep=True)
         for k in range(1, MAX_CALLS):
-            gta_held_step.capture(LIFE / f"{k:03d}", CALLS, replay, keep=True)
+            gta_held_step.capture(life / f"{k:03d}", CALLS, replay, keep=True)
             if not active_count():
                 break
         else:
@@ -66,8 +109,8 @@ def main(replay):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) != 3:
         sys.exit(__doc__)
     if subprocess.run([sys.executable, str(REPO / "gta/harness/gtalock.py"), "lock", OWNER]).returncode != 0:
         sys.exit(3)
-    main(Path(sys.argv[1]).resolve())
+    main(sys.argv[1], Path(sys.argv[2]).resolve())

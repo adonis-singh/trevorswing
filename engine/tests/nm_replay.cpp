@@ -6,7 +6,7 @@
 // timeGetTime (the agent's random seed on its first activation, 0x2120eeb) reads the game's values (euphoria.spec
 // nm_time).
 //   tse_nm_replay <dir> [--missing out] [--trace out] [--poison seed]
-#include "held_step.h"
+#include "body_residue.h"
 #include "../src/core/lifted/teb.h"
 #include "../src/euphoria/nm.h"
 
@@ -30,18 +30,9 @@ void setup(const ts::Regs& r) {
                 (unsigned long)r.r8, (unsigned long)r.r9, dtOf(r));
 }
 
-// The activation's joint 18 of the ragdoll's articulated body ([[inst +0x68] +0x190] +0xc8 + 8*18, ragdoll.md): the w
-// lanes of its rows +0x150, +0x160 that 0x1ca5850 copies from its stack array, and of +0x250..+0x270, +0x3f0, +0x400
-// that 0x1cb46f0 computes from those. In the game they hold other stack bytes (7fffffff, 00006fff).
+// The activation's ragdoll body ([[inst +0x68] +0x190], ragdoll.md): the w lanes of its links' and joints' rows.
 held::Residue activationResidue(const std::function<uint64_t(uint64_t)>& q, const ts::Regs& r) {
-    const uint64_t joint = q(q(q(r.rcx + 0x68) + 0x190) + 0xc8 + 8 * 18);
-    return {{joint + 0x15c, "joint 18 +0x15c, 0x1ca5850 stack array"},
-            {joint + 0x16c, "joint 18 +0x16c, 0x1ca5850 stack array"},
-            {joint + 0x25c, "joint 18 +0x25c, 0x1cb46f0 from +0x150"},
-            {joint + 0x26c, "joint 18 +0x26c, 0x1cb46f0 from +0x150"},
-            {joint + 0x27c, "joint 18 +0x27c, 0x1cb46f0 from +0x150"},
-            {joint + 0x3fc, "joint 18 +0x3fc, 0x1cb46f0 +0x150 copy"},
-            {joint + 0x40c, "joint 18 +0x40c, 0x1cb46f0 +0x160 copy"}};
+    return bodyResidue(q, q(q(r.rcx + 0x68) + 0x190));
 }
 
 // The step's entries in the pool [img+0x4f46398] (0x5a of 0x60 bytes from +0x10, allocated by 0x1083640 from
