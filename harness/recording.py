@@ -101,19 +101,41 @@ def _map(path):
 
 
 def load(path, hooks=None):
-    """hooks: optional set of hook names; CALL records of other hooks are skipped."""
+    """The whole recording in memory, dump data as bytes. hooks: optional set of hook names; CALL records of other
+    hooks are skipped."""
+    it = stream(path, hooks)
+    rec = next(it)
+    for r in it:
+        if isinstance(r, Frame):
+            rec.frames.append(r)
+        elif isinstance(r, Call):
+            for d in r.dumps:
+                d.data = bytes(d.data)
+            rec.calls.append(r)
+        else:
+            rec.pads.append(r)
+    return rec
+
+
+def stream(path, hooks=None):
+    """The records in file order without keeping them: first the Recording (its hooks fill in as their definitions
+    pass, frames / calls / pads stay empty), then each Frame, Call and Pad. Call dump data are views of the mapped
+    file. hooks: optional set of hook names; CALL records of other hooks are skipped."""
     b = _map(path)
     assert b[:8] == b"TSREC001", b[:8]
     rec = Recording(*struct.unpack_from("<QQQ", b, 8))
+    yield rec
+    m = memoryview(b)
     o = 32
     while o + 8 <= len(b):
         typ, ln = struct.unpack_from("<II", b, o)
         o += 8
         if o + ln > len(b):
             break  # truncated tail of a recording still being written
-        p = b[o:o + ln]
+        p = m[o:o + ln]
         o += ln
         if typ == HOOKDEF:
+            p = bytes(p)
             hid, rva, frame = struct.unpack_from("<IQB", p, 0)
             q = 13
             name, q = _str(p, q)
@@ -129,7 +151,7 @@ def load(path, hooks=None):
             rec.hooks[hid] = HookDef(hid, rva, bool(frame), name, dumps)
         elif typ == FRAME:
             idx, qpc, dtl = struct.unpack_from("<QQI", p, 0)
-            rec.frames.append(Frame(idx, qpc, p[20:20 + dtl]))
+            yield Frame(idx, qpc, bytes(p[20:20 + dtl]))
         elif typ == CALL:
             hid, phase, _, _, tid, seq, frame, qpc, nd = struct.unpack_from("<IBBHIQQQH", p, 0)
             if hooks is not None and rec.hooks[hid].name not in hooks:
@@ -141,12 +163,11 @@ def load(path, hooks=None):
                 q += 16
                 dumps.append(DumpData(did, bool(ok), kind, addr, p[q:q + ln2]))
                 q += ln2
-            rec.calls.append(Call(hid, phase, tid, seq, frame, qpc, dumps))
+            yield Call(hid, phase, tid, seq, frame, qpc, dumps)
         elif typ == PAD:
-            rec.pads.append(Pad(*struct.unpack_from("<QIHBBhhhhI", p, 0)))
+            yield Pad(*struct.unpack_from("<QIHBBhhhhI", p, 0))
         else:
             raise ValueError(f"unknown record type {typ} at {o - 8 - ln}")
-    return rec
 
 
 def scan(path):
