@@ -54,3 +54,44 @@ hook AirDodge_vf38 12be850
   pre  regs
   pre  proc   rcx 0x608
   post proc   @rcx 0x608
+
+# The engine calls the AirDodge driver and processor overrides make (port/include/msm2/state_air_dodge.h Calls
+# structs), from the AirDodge code 0x12bde20-0x12bfdb5 only.
+hook ad_ltime 28cc750
+  callers 12bde20-12bfdb5
+  pre  regs
+  post regs
+hook ad_ldur 28cc330
+  callers 12bde20-12bfdb5
+  pre  regs
+  post regs
+hook ad_rate 28ce590
+  callers 12bde20-12bfdb5
+  pre  regs
+hook ad_tis 3673d70
+  callers 12bde20-12bfdb5
+  pre  regs
+  post regs
+hook ad_tip 3673d20
+  callers 12bde20-12bfdb5
+  pre  regs
+  post regs
+hook ad_actval 3256ed0
+  callers 12bde20-12bfdb5
+  pre  regs
+  post regs
+hook ad_lroot 28ccad0
+  callers 12bde20-12bfdb5
+  pre  regs
+  post out    @rdx 0x20
+hook ad_facing 28c8f30
+  callers 12bde20-12bfdb5
+  pre  regs
+  pre  facing rdx 12
+  pre  req    r8 0x1c
+  post facing @rdx 12
+hook ad_floorclamp 145a970
+  callers 12bde20-12bfdb5
+  pre  regs
+  pre  r      r8 12
+  post out    @rcx 12
