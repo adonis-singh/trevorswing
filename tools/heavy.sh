@@ -6,7 +6,8 @@
 # oldest waits for a free slot data/locks/heavy.<n>.lock, then until swarm.slice has HEAVY_MIN_GB (default 12) of
 # headroom (memory.high minus the slice's anonymous memory; page cache is reclaimable), then leaves the queue and
 # runs the command while holding the slot. The slice is capped (MemoryHigh 40G); the kernel OOM-kills inside it.
-# While data/locks/quiet exists (a quiet window for a measured game take) no waiter takes a slot; running jobs finish.
+# While data/locks/quiet exists (a quiet window for a measured game take) no waiter takes a slot, and running jobs
+# hold still (tools/quiet.sh stops the job's process group until the lock is gone).
 # Builds do not belong here: ccache and ninja already bound them.
 set -euo pipefail
 MAIN="$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")"
@@ -63,4 +64,4 @@ leave
 exec 7>&-
 echo "$$ $(date +%H:%M:%S) $*" > "$ROOT/data/locks/heavy.$i.owner"
 trap 'rm -f "$ROOT/data/locks/heavy.$i.owner"' EXIT
-"$@"
+"$ROOT/tools/quiet.sh" "$@"
