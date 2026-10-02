@@ -137,3 +137,17 @@ its oracle (1M searches, 0 mismatches) are removed; the notes below are what the
 | +0xc28 | vehicle type (0xd boat; 8, 9 and 1 take another path in CTaskCarDrive) |
 | +0xb60..0xb6c | 16 bytes passed to the route search |
 | +0x13d4..+0x13e0 | a pending node and lane (consumed by cruise OnEnter state 0) |
+
+## Population (0xf03890 vehicles, 0xd6a9d0 peds)
+
+- 0xf03890, the vehicle population process, runs once per frame from the update-list runner 0x15c260. When the
+  population job's status word (.data 0x43df970) is 0, it calls 0xf07670 (at 0xf0391e and 0xf03f2a). 0xf07670
+  fills the job's input at .data 0x43df780 (frame counter 0x2e9722c to +0x58, positions and radii from the camera
+  and player), sets the job record 0x43df830 {+0 input 0x43df780, +8 0x439d940, +0x10 status 0x43df970, +0x60
+  function 0xf02a30} and the status to 1, then tail-jumps to the job enqueue 0x141f70.
+- The job worker 0x1427f0 pops a record and calls [job+0x60](job). +0x50/+0x58 are dependencies (counter at
+  +0x68), +0x6e bit 0 gives the job a stack buffer at [job]. +0x92 is the queue (0x6008-byte queues at 0x2e70f00).
+- The world control pass 0xc50bf0 calls 0xf03510, which yields (0x1387e0) until the status is 0 and then uses the
+  results (0xf03640). The main thread waits for the job within the frame, so the engine runs it inline at the
+  enqueue (tse::traffic runJob).
+- 0x2e9722c is a global frame counter (code tests its low bits: `& 3` to `& 0x7f`).

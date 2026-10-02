@@ -248,3 +248,17 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   each round. Rounds 0-3: 2,269, 3,466, 4,979, 6,343 pages.
 - lift_ai.sh takes several traces (TRACES) and lifts 0xf03890 and 0xd6a9d0; icall_sites.py takes the union of
   several .icalls files.
+- 07:20 the replay runs on memory.bin directly (heap pages on first access, .data from the dump); snap.bin, the
+  offline fetch and --missing are gone. ped_population's held call runs to the end and --twice passes. veh_population
+  reached the job enqueue 0x141f70 from 0xf07670, which the replay now runs inline (tail jump to [job+0x60]).
+- 07:40 lift_ai.sh lifts 0xf03890, 0xd6a9d0 and the job 0xf02a30 from traffic_9's traces. Both population
+  translations match the original on the held call. veh_ai showed two translation differences:
+  1. Two .rdata vtables were embedded as host copies, so their addresses differed when stored in objects. Fixed
+     with lift.py --vtables-global.
+  2. The w lane of a stack vector at 0x1050be2 holds what earlier code left on the stack. In the original, the
+     host vc_memcpy had pushed rsi/rdi there.
+  Host functions now run on their own stack (tr_host_call thunks). invoke zeroes every register other than the
+  arguments, as a translation's Cpu{} does. The arena is 0xcd from creation: the first block of a run was zero
+  and the reruns 0xcd. traffic_9 veh_ai --last 400 --twice --lifted: 384/0, with --paths 384/0.
+- veh_population vs the recording: 9 words of the job's input differ, among them 0x2e9722c (0x1c52 at the call,
+  0x1c5b in the dump). Other threads ran during the hold, so dump_memory now suspends every other thread.
