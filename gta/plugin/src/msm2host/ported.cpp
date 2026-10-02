@@ -791,7 +791,7 @@ private:
         in.moverVel = moverVel(false);
         in.moverVelNoPlatform = moverVel(true);
         in.mover716 = moverMode716();
-        in.moverHeight = groundAbove_;
+        in.moverHeight = moverFull().heightC;  // 0xf37100 tests mover +0x448 < 8, not the ground height +0x440
         const st::TransitionManager& t = tm();
         const uint8_t* tb = reinterpret_cast<const uint8_t*>(&t);
         in.tmFixedSetup = (tb[0x7ff] >> 2) & 1;
