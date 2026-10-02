@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """engine-world's GTA recording session with the TrevorSwingRE hook DLL (gta-re/session.py's start/reset/stop under
 the gta5 lock owner engine-world): loads frame, loco, phys, mover, clipeval and pedphys specs, records the locomotion
-pads of gta-re/pads/testset as data/recordings/gta/ew_<pad> with the wanted level held at 0, fetches the page
-snapshot, stops the game; with --watch only the write watchpoints on the ped physics inputs (WATCH, into
-data/engine/re/pedwatch.txt).
+pads of gta-re/pads/testset as data/recordings/gta/ew_<pad> with the wanted level held at 0, dumps the game's memory
+(data/recordings/gta/ew_memory.bin), stops the game and fetches the page snapshot from the dump; with --watch only
+the write watchpoints on the ped physics inputs (WATCH, into data/engine/re/pedwatch.txt).
 
   python3 engine/tools/gta_ew_session.py [pad ...] [rayset.json ...]
-      pads default to walk_stop run_stop sprint_stop turns terrain; each rayset is fired after the snapshot
+      pads default to walk_stop run_stop sprint_stop turns terrain; each rayset is fired after the recordings
       (gta_rays.py run) into data/engine/rays/<rayset>_session/rays_gta.tsv
+  python3 engine/tools/gta_ew_session.py --fetch [pad ...]
+      only the snapshot fetch from the last session's memory dump (no game)
   python3 engine/tools/gta_ew_session.py --watch
       only the watchpoints (no pads, no snapshot)
 """
@@ -24,6 +26,7 @@ sys.path.insert(0, str(REPO / "gta/harness"))
 sys.path.insert(0, str(REPO / "gta-re"))
 sys.path.append(str(REPO / "harness"))
 import ctl  # noqa: E402
+from gta_memory import GtaMemory  # noqa: E402
 import gtactl  # noqa: E402
 import gta_rays  # noqa: E402
 import session  # noqa: E402
@@ -34,6 +37,7 @@ PADS = REPO / "gta-re/pads/testset"
 
 
 SNAP = REPO / "data/recordings/gta/ew_snapshot.bin"
+MEMORY = REPO / "data/recordings/gta/ew_memory.bin"
 TRACER = REPO / "build/engine/tse_ped_dump_trace"
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
 # pedphys.spec hooks the snapshot fetch also runs per call on the exe (states the --loop run does not reach)
@@ -43,12 +47,12 @@ PER_CALL = ["pp_process", "pp_impacts", "nf_pair"]
 def fetch_snapshot(names, settled=16):
     """Pages the ped physics step needs beyond the recordings: run each recording's whole step (tse_ped_dump_trace
     --loop, the run ped_image.py captures from) and the PER_CALL hooks on the exe one call at a time, read
-    every page they report missing from the live game with peek (a round's tracer runs 8 at a time; a run that
+    every page they report missing from the session's memory dump (a round's tracer runs 8 at a time; a run that
     fails is reported and left out of later rounds), repeat until a round asks for fewer than settled new pages (from round 4 on, each round adds a few pages of zero-page walks,
     03:02 board). Missing pages are zero-filled while they are missing, so a round can ask for pages a later round no
     longer needs (the free-list walk at 0x105c341 runs through zero pages). Heap addresses are this game process's,
-    so this runs in the session that recorded them."""
-    base = int(ctl.send("base").split()[1], 16)
+    so the dump is the recording session's."""
+    mem = GtaMemory(MEMORY)
     have = set()
     if SNAP.exists():
         SNAP.unlink()
@@ -82,14 +86,8 @@ def fetch_snapshot(names, settled=16):
             break
         with SNAP.open("ab") as f:
             for p in sorted(want):
-                d = p - base
-                try:
-                    data = bytes.fromhex(ctl.send("peek", f"img+{d:#x}" if d >= 0 else f"img-{-d:#x}", "4096").split()[2])
-                    f.write(struct.pack("<QQ", p, 0) + data)
-                except RuntimeError as e:
-                    if "unreadable" not in str(e):
-                        raise
-                    f.write(struct.pack("<QQ", p, 1) + bytes(4096))
+                data = mem.page(p)
+                f.write(struct.pack("<QQ", p, data is None) + (data or bytes(4096)))
         have |= want
         print(f"round {r}: fetched {len(want)} pages, {len(have)} in the snapshot", flush=True)
 
@@ -143,8 +141,11 @@ def main():
     args = sys.argv[1:]
     rays = [Path(a) for a in args if a.endswith(".json")]
     watch_only = "--watch" in args
-    pads = [] if watch_only else [a for a in args if not a.endswith(".json")] or \
+    pads = [] if watch_only else [a for a in args if not a.endswith(".json") and a != "--fetch"] or \
         ["walk_stop", "run_stop", "sprint_stop", "turns", "terrain"]
+    if "--fetch" in args:
+        fetch_snapshot(pads)
+        return
     session.OWNER = OWNER
     session.ENV = dict(os.environ, GTA_OWNER=OWNER)
     try:
@@ -169,7 +170,7 @@ def main():
             ctl.send("wait_script", timeout=600)
             print(n, ctl.send("rec_stop"), flush=True)
         if pads:
-            fetch_snapshot(pads)
+            print("dump_memory", ctl.send("dump_memory", str(MEMORY), timeout=600), flush=True)
         for r in rays:
             out = REPO / "data/engine/rays" / f"{r.stem}_session"
             out.mkdir(parents=True, exist_ok=True)
@@ -179,8 +180,11 @@ def main():
             watch()
     finally:
         session.stop()
+    if pads:
+        fetch_snapshot(pads)
 
 
 if __name__ == "__main__":
-    subprocess.run([sys.executable, str(REPO / "gta/harness/gtalock.py"), "lock", OWNER], check=True)
+    if "--fetch" not in sys.argv:
+        subprocess.run([sys.executable, str(REPO / "gta/harness/gtalock.py"), "lock", OWNER], check=True)
     main()
