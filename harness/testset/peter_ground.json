@@ -8,5 +8,5 @@
     "HeroStateRun": 1
   },
   "covers": "Peter on a Midtown street: drop from a fence-pole perch, walk, run, sprint, stops, 180 and 90 degree turns, standing and running jumps: MSM2's ground locomotion for the Phase 2 Peter port.",
-  "pad_ms": [1000, 250, 3000, 3000, 2000, 3000, 2000, 2500, 2000, 2500, 2000, 2000, 2000, 150, 2500, 1500, 150, 1000, 3000]
+  "pad_ms": [1000, 250, 3000, 3000, 2000, 3000, 2000, 2000, 2000, 2500, 2000, 800, 2000, 150, 2500, 1500, 150, 1000, 3000]
 }

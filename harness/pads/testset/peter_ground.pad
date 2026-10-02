@@ -1,7 +1,7 @@
 # Peter (save peter_street: perched on a construction-fence pole over a Midtown street): a short RT + forward jumps
-# off the perch to the street (the stick alone keeps him perched, a longer RT swings), then ground locomotion for
-# the Phase 2 Peter port: walk, stop, run, stop, 180 and 90 deg turns, sprint and stop, a standing jump, a running
-# jump, idle. Frames at 60 fps; pad_ms is the game time.
+# off the perch to the sidewalk (the stick alone keeps him perched, a longer RT swings), then ground locomotion for
+# the Phase 2 Peter port: walk, stop, run, stop, sprint, stop, 180 and 90 deg turns, a standing jump, a running
+# jump, idle. Buildings are to the camera's right: right turns climb them. Frames at 60 fps; pad_ms is game time.
 # frames buttons lt rt lx ly rx ry
 60 - 0 0 0 0 0 0
 15 - 0 255 0 32767 0 0
@@ -10,11 +10,11 @@
 120 - 0 0 0 0 0 0
 180 - 0 0 0 32767 0 0
 120 - 0 0 0 0 0 0
+120 - 0 255 0 32767 0 0
+120 - 0 0 0 0 0 0
 150 - 0 0 0 -32767 0 0
 120 - 0 0 0 0 0 0
-150 - 0 0 32767 0 0 0
-120 - 0 0 0 0 0 0
-120 - 0 255 0 32767 0 0
+48 - 0 0 -32767 0 0 0
 120 - 0 0 0 0 0 0
 9 A 0 0 0 0 0 0
 150 - 0 0 0 0 0 0
