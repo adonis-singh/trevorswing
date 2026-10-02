@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "answers.h"
 #include "ledgeworld.h"
 #include "msm2/animgraph.h"
 #include "msm2/zip.h"
@@ -176,6 +177,14 @@ private:
     uint32_t gen_ = 1;
     msm2::launch::CollHitInfo noEntity_{};
 };
+
+void putEnter(const uint8_t* td, const ZipFrame& f) {
+    answers::ZipEnter a;
+    std::memcpy(a.td, td, sizeof a.td);
+    a.hero = f.hero;
+    a.moverVel = f.moverVel;
+    answers::put(answers::Kind::ZipEnter, &a, sizeof a);
+}
 
 }  // namespace
 
@@ -606,6 +615,7 @@ bool HostZip::start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& h
     z::DriverEnter(m.d, data, hp, f.moverVel, static_cast<uint8_t>(m.tun->m744));
     z::EntryEffects(m.d, m);
     z::ProcInit(m.p, false);
+    putEnter(data, f);
     z::ProcEnter(m.p, data, f.hero, Vec3{0, 1, 0}, f.moverVel);
     z::RequestAnim(m.p, data, m.anim->heroGraph());
     z::SetDuration(m.p, m.tun->sling);
@@ -632,6 +642,7 @@ void HostZip::Impl::enterSlingTD(const uint8_t (&td)[0xb4]) {
     z::DriverEnter(d, data, hp, f->moverVel, static_cast<uint8_t>(tun->m744));
     z::EntryEffects(d, *this);
     z::ProcInit(p, true);
+    putEnter(data, *f);
     z::ProcEnter(p, data, f->hero, Vec3{0, 1, 0}, f->moverVel);
     z::RequestAnim(p, data, anim->heroGraph());
     z::SetDurationAutoLaunchSling(p);

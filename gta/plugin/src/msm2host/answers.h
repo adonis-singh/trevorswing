@@ -11,7 +11,7 @@
 
 namespace msm2host::answers {
 
-enum class Kind : uint32_t { TrackerUpdate = 1, InitAnim = 2, LaunchStart = 3, HunterInput = 4 };
+enum class Kind : uint32_t { TrackerUpdate = 1, InitAnim = 2, LaunchStart = 3, HunterInput = 4, ZipEnter = 5 };
 
 constexpr uint32_t kSwingConfigSize = 0x10a0;  // HeroSwingConfig, tracker_update.spec swcfg0/1
 constexpr uint32_t kSetupSize = 0x3c0;         // SwingSetupConfig as dumped (psec8)
@@ -49,6 +49,14 @@ struct LaunchStart {
     float trackerSpeed;         // tracker +0x328
     uint32_t frame;             // 0xc10e708
     uint8_t input[0x320];       // input +0xba80
+};
+
+// HeroStateWebZip processor OnEnter 0x1390520's inputs (zip.spec zip_p_enter: td, xform; the mover velocity it
+// stores as proc +0x15c vin).
+struct ZipEnter {
+    uint8_t td[0xac];
+    msm2::Mat4 hero;
+    msm2::Vec3 moverVel;
 };
 
 void open(const std::string& path);

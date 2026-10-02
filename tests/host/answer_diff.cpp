@@ -4,7 +4,8 @@
 // script frame s + 1 against the recorded trk_update call of frame s (the host runs the mover job and the tracker
 // update at the start of the next step, MSM2 late in the same frame). InitAnim 0x132b040: the n-th host call against the n-th recorded call from script
 // frame 0 (the swing may start a frame apart); chase, indoor and axis only where MSM2 asked. TM_TransitionPointLaunch
-// 0x111cb10: the recorded tm_pointlaunch call of the same script frame. tse_game's world is
+// 0x111cb10: the recorded tm_pointlaunch call of the same script frame. WebZip OnEnter 0x1390520: the n-th host
+// zip against the n-th recorded zip_p_enter call. tse_game's world is
 // GTA's, turned onto the MSM2 hero path, so vectors compare as (horizontal length, y). Prints per answer the first
 // script frame it differs on, both values and how many compared frames differ; the first line names the first
 // wiring difference.
@@ -22,6 +23,7 @@
 #include "../state/tree.h"
 #include "../tracker/update_in.h"
 #include "answers.h"
+#include "msm2/zip.h"
 
 namespace an = msm2host::answers;
 
@@ -336,6 +338,65 @@ void launchStart(const ts::Recording& rec, uint64_t s0, const std::vector<an::Re
   for (const Run& r : only) std::printf("  called by %s only: script frames %u-%u, flags 0x%x\n", r.side, r.from, r.to, r.flags);
 }
 
+// HeroStateWebZip processor OnEnter 0x1390520: the n-th host zip against the n-th recorded zip_p_enter call from
+// script frame 0. The target point compares relative to the hero; the handles by whether they are set.
+void zipEnter(const ts::Recording& rec, uint64_t s0, const std::vector<an::Record>& log) {
+  std::vector<std::pair<uint32_t, const an::ZipEnter*>> host;
+  for (auto& r : log)
+    if (r.kind == an::Kind::ZipEnter) {
+      if (r.data.size() != sizeof(an::ZipEnter)) tracker_rec::fail("zip enter answer size", r.frame);
+      host.push_back({r.frame, reinterpret_cast<const an::ZipEnter*>(r.data.data())});
+    }
+  std::vector<ts::Call> calls;
+  for (auto& c : rec.calls("zip_p_enter"))
+    if (c.frame >= s0) calls.push_back(c);
+  std::printf("WebZip OnEnter 0x1390520: %zu host enters, %zu recorded from script frame 0\n", host.size(),
+              calls.size());
+  auto u32 = [](const uint8_t* p, uint32_t off) {
+    uint32_t v;
+    std::memcpy(&v, p + off, 4);
+    return v;
+  };
+  auto u64 = [](const uint8_t* p, uint32_t off) {
+    uint64_t v;
+    std::memcpy(&v, p + off, 8);
+    return v;
+  };
+  auto vec = [](const uint8_t* p, uint32_t off) {
+    msm2::Vec3 v;
+    std::memcpy(&v, p + off, 12);
+    return v;
+  };
+  auto row = [](const msm2::Mat4& m, int r) { return msm2::Vec3{m.r[r].x, m.r[r].y, m.r[r].z}; };
+  Report rp;
+  for (size_t i = 0; i < std::min(host.size(), calls.size()); i++) {
+    const auto& [hf, h] = host[i];
+    const ts::Call& c = calls[i];
+    const uint32_t s = uint32_t(c.frame - s0);
+    std::printf("  zip %zu: host script frame %u, msm2 %u\n", i, hf, s);
+    const uint8_t* m = c.pre_dump("td").data();
+    msm2::Mat4 mx;
+    std::memcpy(&mx, c.pre_dump("xform").data(), sizeof mx);
+    msm2::zip::WebZipProc post;
+    std::memcpy(&post, c.post_dump("proc").data(), sizeof post);
+    rp.u("td +0x00 type", s, u32(h->td, 0), u32(m, 0));
+    rp.u("td +0x23 zip point set", s, u64(h->td, 0x23) != 0, u64(m, 0x23) != 0);
+    rp.u("td +0x33 left attached", s, u64(h->td, 0x33) != 0, u64(m, 0x33) != 0);
+    rp.u("td +0x47 right attached", s, u64(h->td, 0x47) != 0, u64(m, 0x47) != 0);
+    rp.v("td +0x5b target - hero", s, vec(h->td, 0x5b) - row(h->hero, 3), vec(m, 0x5b) - row(mx, 3));
+    rp.v("td +0x67 normal", s, vec(h->td, 0x67), vec(m, 0x67));
+    rp.f("td +0x7f point parameter", s, msm2::FloatFromBits(u32(h->td, 0x7f)), msm2::FloatFromBits(u32(m, 0x7f)));
+    rp.u("td +0x83 flags", s, u32(h->td, 0x83), u32(m, 0x83));
+    rp.u("td +0x87 anim", s, u32(h->td, 0x87), u32(m, 0x87));
+    rp.u("td +0x8b anim", s, u32(h->td, 0x8b), u32(m, 0x8b));
+    rp.u("td +0x93 kind", s, u32(h->td, 0x93), u32(m, 0x93));
+    rp.u("td +0x9b rezip count", s, u32(h->td, 0x9b), u32(m, 0x9b));
+    rp.v("hero forward", s, row(h->hero, 2), row(mx, 2));
+    rp.v("mover velocity", s, h->moverVel, post.vin);
+  }
+  rp.print();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -347,12 +408,14 @@ int main(int argc, char** argv) {
   const uint64_t s0 = scriptStart(dir);
   const std::vector<an::Record> log = an::read(argv[2]);
   const ts::Recording rec = ts::Recording::load(
-      dir, {"trk_update", "fn_132b040", "anim_ia_chase", "anim_ia_indoor", "anim_ia_axis", "tm_pointlaunch", "sph_input"});
+      dir, {"trk_update", "fn_132b040", "anim_ia_chase", "anim_ia_indoor", "anim_ia_axis", "tm_pointlaunch", "sph_input",
+            "zip_p_enter"});
   std::printf("answer_diff %s (script frame 0 = recording frame %llu), %zu answers\n", dir.c_str(),
               (unsigned long long)s0, log.size());
   tracker(rec, s0, log);
   initAnim(rec, s0, log);
   launchStart(rec, s0, log);
   hunterInput(rec, s0, log);
+  zipEnter(rec, s0, log);
   return 0;
 }
