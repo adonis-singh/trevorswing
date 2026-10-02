@@ -188,7 +188,7 @@ def jump_table(im, seen, jmp, dispatch):
     mm = mov.operands[1].mem
     # between ja (which consumed the flags) and movsxd: the table base's lea, register moves, loads and leas into
     # registers other than the base and index (0xf7add2, 0x10541c2, movzx 0x1c57bde), register adds that leave the index
-    # alone, immediate adds to other registers (0x1054464) and xmm loads; without a lea there, the base is the
+    # alone, immediate adds to other registers (0x1054464) and anything writing an xmm register (0x2219e6a); without a lea there, the base is the
     # function's one lea of it
     # or, instead of cmp / ja, the index capped by 'mov I, N; cmovCC I, R' (0x183e5d): cases 0..N, others abort
     # or, instead of a bound, the index fetched as a byte (an interpreter's opcode, 'movzx I, byte ptr [P]; inc P'):
@@ -227,8 +227,7 @@ def jump_table(im, seen, jmp, dispatch):
                   or (ja.mnemonic == "add" and ops[0].type == x86.X86_OP_REG and ops[1].type == x86.X86_OP_IMM
                       and GPR[ja.reg_name(ops[0].reg)][0] not in (GPR[ja.reg_name(mm.base)][0],
                                                                  GPR[ja.reg_name(mm.index)][0]))
-                  or (ja.mnemonic in ("movss", "movsd", "movaps", "movups", "shufps") and ops[0].type == x86.X86_OP_REG
-                      and ja.reg_name(ops[0].reg).startswith("xmm"))):
+                  or (ops and ops[0].type == x86.X86_OP_REG and ja.reg_name(ops[0].reg).startswith("xmm"))):
             raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
         ja = before(ja)
     base = mm.base
