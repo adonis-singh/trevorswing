@@ -107,6 +107,7 @@ counter (.data 0xc10e6f4) at the last Move; +0x218 flags (bit 0 moved this frame
 - vf0 0x352df80 places the surface at its entity's matrix: previous and current fields equal, turns identity, moves
   zero, +0x214 = 0, +0x1c0 = 1 / the rate 0x2c82a80; it then sets the flags from the config and registers it.
 - Velocity 0x352f6f0: Rotate(+0x1b4, +0x114) * (1 / +0x1c0).
+- CentreDisplacement 0x352f760: Rotate(+0x1b4, +0x114), the same motion unscaled (the wall run idle's platform velocity reads it).
 
 - vf12 0x352e610(p): Rotate(Rotate(p - +0x134, +0x188), +0x1a4) + +0x160 - p (where p is now, minus p).
 - vf10 0x352e790(p) = p + vf12(p); vf14 0x352e760 = 0xf4c690(+0x188, +0x1a4); vf11 0x352e7f0(d) = Rotate(d, vf14).

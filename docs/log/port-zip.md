@@ -49,10 +49,24 @@
   into ported.cpp / air.cpp (3a97736). Offline crest starts: `data/scratch/port-zip/crest-pad/search.py` (tse_game
   from 0.6 m outside each LS roof edge near peter_tower, facing out) and `recheck.py` (the 10 crest runs twice).
 - Next: every zip test, zip_platform, zip_stick_lock, tracker and surface on the next test set (the first with the
-  platform and stick-lock hooks); the remaining platform stand-ins (swing PlatformVelocity/Displacement and
-  Attach/Detach, air.h Platform*, wall run / crawl platform calls); a session riding a moving car; a side-by-side
-  candidate for the crest. Uncovered tracker branches: the +0x76c fall-mode lock, FallMomentum's long branch
+  platform and stick-lock hooks); vf27 0x3510e30 in HostMover (asked perch-issue, 03:00); the crawl platform calls;
+  a session riding a moving car; a side-by-side candidate for the crest. Uncovered tracker branches: the +0x76c fall-mode lock, FallMomentum's long branch
   (+0xc04/+0xc0c).
+
+## 2026-10-02 03:30 — MovingSurface Move, swing and air platform calls
+
+- Swing: 0x145d7f0 / 0x145e2e0 query MSM2's platform volumes (.data 0xb261c20 / 0xb261d10), not MovingSurfaces;
+  with none around p0: velocity 0, displacement unchanged. Test set: 10,150 recorded calls each, all so
+  (swing_motion instrumented, 4,649,840 checks, 0 mismatches). cache+0x2f8 is set on every swing frame, so the host
+  runs with platforms on. Processor enter without an attach component = Drop (0x3533c80 + 0x3533cd0).
+- MovingSurface: Move 0x352f7a0 (called by the batch 0x352eb00 with dt * +0x18), vf0's placement, velocity
+  0x352f6f0. The old field names were wrong (+0x188 is the last local turn, +0x1a4 the update's turn, +0x114 /
+  +0x1b4 the previous orientation and the centre motion). surface_oracle: place / move / velocity_surface / drop
+  200,000 cases each, 0 mismatches; 9/10 mutations. surface_rec on dev/surface-street-2: 6,130 checks, 0.
+- HostSurfaces keeps each vehicle's surface and runs Move; the air motion's platform calls read it (0x3512df0 is the
+  same rider step as vf25). vf27 0x3510e30 (riding: queued += rider disp) is not in HostMover.
+- Checks: surface_host 310/0, mover_host 20,819 pairs 645,389/0, crest_host as before, tse_game frames.csv
+  identical to head 8773d9a0, plugin DLL builds.
 
 ## 2026-10-02 02:15 — Zip exit shake, the mover's rider step
 

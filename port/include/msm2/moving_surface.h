@@ -54,6 +54,8 @@ void Place(MovingSurface& s, const Vec3& pos, const Quat& rot, float dt);
 void Move(MovingSurface& s, const Vec3& pos, const Quat& rot, uint32_t time);
 // 0x352f6f0: the centre's velocity over the last Move.
 Vec3 Velocity(const MovingSurface& s);
+// 0x352f760: the centre's motion over the last Move, in world space.
+Vec3 CentreDisplacement(const MovingSurface& s);
 // vf12 0x352e610: where p is now, minus p.
 Vec3 Displacement(const MovingSurface& s, const Vec3& p);
 // vf10 0x352e790: p carried to this frame.

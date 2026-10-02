@@ -106,8 +106,10 @@ void Move(MovingSurface& s, const Vec3& pos, const Quat& rot, uint32_t time) {
   s.time = time;
 }
 
+Vec3 CentreDisplacement(const MovingSurface& s) { return Rotate(s.move, s.prevOrient); }
+
 Vec3 Velocity(const MovingSurface& s) {
-  const Vec3 v = Rotate(s.move, s.prevOrient);
+  const Vec3 v = CentreDisplacement(s);
   const sf k = sf(1.0f) / s.dt;
   return {float(k * v.x), float(k * v.y), float(k * v.z)};
 }

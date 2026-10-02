@@ -544,7 +544,7 @@ int main(int argc, char** argv) {
     for (int k = 0; k < 9; ++k) fails += report((std::string("surface_oracle_") + names[k]).c_str(), N, bad[k]);
   }
 
-  // ---- Place (vf0 0x352df80), Move 0x352f7a0, Velocity 0x352f6f0 ----
+  // ---- Place (vf0 0x352df80), Move 0x352f7a0, Velocity 0x352f6f0, CentreDisplacement 0x352f760 ----
   {
     patch_call(0x352dfb0, (void*)&o_matrix);
     patch_call(0x352e160, (void*)&o_rate);
@@ -563,10 +563,11 @@ int main(int argc, char** argv) {
     const InitFn init = (InitFn)RVA(0x352df80);
     const MoveFn move = (MoveFn)RVA(0x352f7a0);
     const VelFn vel = (VelFn)RVA(0x352f6f0);
+    const VelFn disp = (VelFn)RVA(0x352f760);
     constexpr size_t kPlaced = offsetof(MovingSurface, riders) - offsetof(MovingSurface, prevOrient);
     Rng g;
     g.r.seed(4);
-    uint64_t bad[3] = {}, flagged = 0, noTurn = 0;
+    uint64_t bad[4] = {}, flagged = 0, noTurn = 0;
     alignas(16) MovingSurface se, sp;
     alignas(16) uint8_t owner[0x100], cfg[0x60];
     for (uint64_t i = 0; i < N; ++i) {
@@ -607,11 +608,14 @@ int main(int argc, char** argv) {
       vel(&se, &e);
       const Vec3 v = Velocity(se);
       bad[2] += !same(&e, &v, 12);
+      disp(&se, &e);
+      const Vec3 d = CentreDisplacement(se);
+      bad[3] += !same(&e, &d, 12);
     }
     std::printf("(%llu with the owner call, %llu without a turn)\n", (unsigned long long)flagged,
                 (unsigned long long)noTurn);
-    const char* names[3] = {"place", "move", "velocity_surface"};
-    for (int k = 0; k < 3; ++k) fails += report((std::string("surface_oracle_") + names[k]).c_str(), N, bad[k]);
+    const char* names[4] = {"place", "move", "velocity_surface", "centre_displacement"};
+    for (int k = 0; k < 4; ++k) fails += report((std::string("surface_oracle_") + names[k]).c_str(), N, bad[k]);
   }
   return fails;
 }
