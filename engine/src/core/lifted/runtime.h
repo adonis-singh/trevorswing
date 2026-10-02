@@ -7,6 +7,7 @@
 #include "tse/simd.h"
 #include "crt.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -102,6 +103,15 @@ inline uint64_t liftStricmp(uint64_t a, uint64_t b) {
         if (c2 >= 'A' && c2 <= 'Z') c2 += 'a' - 'A';
     } while (c1 && c1 == c2);
     return static_cast<uint32_t>(c1 - c2);
+}
+// Wine ucrtbase modff (musl's): the integer part truncated toward zero to *ip, the fraction x - trunc(x), which is
+// exact; a signed zero for integers and infinities, NaN in both for NaN.
+inline float liftModff(float x, uint64_t ip) {
+    const float i = std::trunc(x);
+    wr<float>(ip, i);
+    if (std::isinf(x)) return std::copysign(0.0f, x);
+    const float f = x - i;
+    return f == 0.0f ? std::copysign(0.0f, x) : f;
 }
 // ucrtbase __stdio_common_vsprintf(options, buf, count, fmt, locale, va) with count -1 (sprintf), on a Windows va_list
 // (8-byte slots): %c %s %d %i %u %x %X %o with flags, width and precision and the h, l, ll, I64 sizes, each formatted

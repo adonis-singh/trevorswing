@@ -90,6 +90,7 @@ STYPE = {8: "int8_t", 16: "int16_t", 32: "int32_t", 64: "int64_t"}
 CRT = {n: f"x[0] = simd::set_ss(crt{n[0].upper()}{n[1:]}(lane0(x[0])));"
        for n in ("sinf", "cosf", "tanf", "tanhf", "sinhf", "coshf", "logf", "atanf", "acosf", "asinf", "expf")}
 CRT.update({n: f"x[0] = simd::set_ss(crt{n[0].upper()}{n[1:]}(lane0(x[0]), lane0(x[1])));" for n in ("atan2f", "powf")})
+CRT["modff"] = "x[0] = simd::set_ss(liftModff(lane0(x[0]), g[2]));"
 CRT["fmodf"] = "x[0] = simd::set_ss(std::fmod(lane0(x[0]), lane0(x[1])));"
 CRT["sqrtf"] = "x[0] = simd::sqrt_ss(x[0]);"
 CRT["memmove"] = CRT["memcpy"] = "g[0] = liftMemmove(g[1], g[2], g[8]);"
