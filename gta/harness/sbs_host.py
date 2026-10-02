@@ -444,7 +444,7 @@ def camera_shift(a: list[np.ndarray], b: list[np.ndarray]) -> float:
     return max((shift_x(x, y) for x, y in zip(a, b)), key=lambda t: t[1])[0]
 
 
-def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, dict, float]:
+def gta_side(sdir: Path, name: str, meta: dict, turn_row: int, dts: list[float]) -> tuple[dict, dict, float]:
     rows = {int(r["frame"]): r for r in csv.DictReader(open(sdir / f"sbs_{name}.csv"))}
     f0 = meta["padscript_start"]["frame"]
     (m0, r0), (m1, r1) = meta["clocks_mono_raw_ns"][0], meta["clocks_mono_raw_ns"][-1]
@@ -483,9 +483,10 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, di
         if nxt is None:
             continue
         # the log's vx/vy/vz is the host's command, which GTA can brake (swing-host 23:38): speed from the motion,
-        # forward difference over this frame's dt as in the MSM2 export
+        # forward difference as in the MSM2 export, over the time the row was stepped with: the pad's MSM2 frame
+        # time in traversal, GTA's own while GTA drives
         p, q = ([float(x[k]) for k in ("x", "y", "z")] for x in (r, nxt))
-        speed = math.dist(p, q) / float(r["dt"])
+        speed = math.dist(p, q) / (dts[s] if r["host"] != "gta" else float(r["dt"]))
         graph = graph_trace.gta(r)
         anim = f"graph {graph_trace.label(graph)}" if graph else f"clip {r['anim_clip']}"
         # the host's feet are kPedOrigin (1 m) below the ped origin; MSM2's pitch_pivot sits ~0.02 m above the feet
@@ -553,7 +554,7 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
         lsrc = gdir / f"engine_{name}"
         mv, mt = engine_side(lsrc)
         ltitle, lshort = "Engine (tse_game): Trevor stand-in", "engine"
-    gv, gt, latency_ms = gta_side(gdir, name, meta, turn_row)
+    gv, gt, latency_ms = gta_side(gdir, name, meta, turn_row, msm2_dts(cfg))
     s_from = cfg["window"][0] if s_from is None else s_from
     s_to = cfg["window"][1] if s_to is None else s_to
     ss = [s for s in range(s_from, s_to) if s in mv and s in gv]
