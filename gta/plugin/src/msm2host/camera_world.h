@@ -155,8 +155,9 @@ public:
     virtual bool ray(const msm2::Vec3& from, const msm2::Vec3& to, msm2::Vec3& hit) = 0;
 };
 
-// The camera's queries over the host world: the nearest hit, as solid geometry (the host's shape tests report no soft
-// geometry).
+// The camera's queries over the host world, as solid geometry (the host's shape tests report no soft geometry). A
+// sweep's hits are the sphere's first contact with the map (0x2c00950 reports points on the obstacles, up to the
+// radius off the line) and World::sweep's hit (its map part is a ray; it has the vehicles).
 class WorldSweeps final : public CameraQueries {
 public:
     World* world = nullptr;
@@ -165,9 +166,9 @@ public:
         if (set != cam::SweepSet::All) throw std::runtime_error("camera sweeps: the host World has no platform filter");
         hits.clear();
         RayHit h;
-        if (!world->sweep(from, to, radius, h)) return false;
-        hits.push_back({h.pos, 0});
-        return true;
+        if (world->capsuleCast(from, from, radius, to - from, h)) hits.push_back({h.pos, 0});
+        if (world->sweep(from, to, radius, h)) hits.push_back({h.pos, 0});
+        return !hits.empty();
     }
     bool ray(const msm2::Vec3& from, const msm2::Vec3& to, msm2::Vec3& hit) override {
         RayHit h;
