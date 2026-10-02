@@ -1,0 +1,524 @@
+// Oracle test of HeroStateRunLocal phase A 0x1308910, one Run frame (port/state/run.cpp RunFrame), from
+// Spider-Man2.exe. The driver gets a vtable whose vf22 / vf23 are the exe's 0x13030c0 / 0x1303ab0 and whose other
+// slots are stubs; every other callee that reads game objects is patched to a stub (component tick, actor matrix,
+// LiftFeet, input, time in state / phase, Mary Jane check, 0x1309840, goto, stick gate, 0x1306c60, 0x1306610, vf24,
+// obstacle push, message members and send, traversal config, timer callbacks, sprinting, effect, and vf22/vf23's
+// own callees). RunSpeed, the math and vf22/vf23 run as exe code. Compares the driver, the mover, the sent message
+// and an ordered log of every stub call with its arguments.
+// Needs the game files. Usage: state_run_frame_oracle <recordings> <test set> [cases]
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+#include "msm2/state_run.h"
+#include "oracle.h"
+
+using namespace msm2;
+using namespace msm2::state;
+
+#define MSABI __attribute__((ms_abi))
+
+namespace {
+
+struct Rng {
+  uint64_t s;
+  explicit Rng(uint64_t seed) : s(seed * 0x9e3779b97f4a7c15ull + 0x632be59bd9b4e019ull) {}
+  uint64_t next() {
+    uint64_t z = (s += 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+  }
+  float uni(float a, float b) { return a + (b - a) * (float)((next() >> 40) * 0x1p-24); }
+  bool chance(int pct) { return int(next() % 100) < pct; }
+};
+
+float val(Rng& r, float a, float b) {
+  static const float k[] = {0.0f, -0.0f, 1.0f, -1.0f, 1e-4f, 0.001f, 0.01f, 0.2f, 1e30f, INFINITY, NAN};
+  return r.chance(4) ? k[r.next() % 11] : r.uni(a, b);
+}
+
+Vec3 vec(Rng& r, float l) {
+  if (r.chance(4)) return {val(r, -1, 1), val(r, -1, 1), val(r, -1, 1)};
+  if (r.chance(4)) return {0, 0, 0};
+  return {r.uni(-l, l), r.uni(-l, l), r.uni(-l, l)};
+}
+
+Vec3 unit(Rng& r) {
+  Vec3 v{r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)};
+  const float l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+  return l > 1e-3f ? Vec3{v.x / l, v.y / l, v.z / l} : Vec3{0, 0, 1};
+}
+
+enum Ev : uint8_t {
+  eTick = 1, eLift, e140, e148, eInput, eTis, eMj, eTip, eAge, e9840, e110, eGoto, eGate, eEntity, eAngles, e198,
+  e6c60, e6610, eVf24, ePush, eSend, eTrav, eForced, eTimers, eSprint, eWant, eEffect, eCam, eGraph, eReq, eVel
+};
+
+struct Log {
+  std::vector<uint8_t> b;
+  void add(Ev e, const void* p = nullptr, size_t n = 0) {
+    b.push_back(e);
+    const auto* q = static_cast<const uint8_t*>(p);
+    b.insert(b.end(), q, q + n);
+  }
+  template <class T>
+  void add(Ev e, const T& v) { add(e, &v, sizeof v); }
+};
+
+constexpr uint32_t kKeys[13] = {0xcb86ef8f, 0xb37847ee, 0x71e819a6, 0xc9a08f92, 0xc6d5613e, 0xbcb74ebf, 0x8011f4c8,
+                                0x7a248ff0, 0x5263ab89, 0xf877c628, 0x955047ae, 0x31b78a49, 0xcb342342};
+constexpr uint32_t kSizes[13] = {12, 12, 4, 4, 1, 4, 4, 1, 1, 1, 1, 4, 1};
+
+struct Ctx {
+  uint8_t* drv = nullptr;
+  Log log;
+  Mat4 m{};
+  RunSpeeds speeds{};
+  float tis = 0, tip = 0, age = 0, gtime = 0, lo = 0, hi = 0, stickMin = 0;
+  uint32_t mjId = 0;
+  bool gotoActive = false, gate = false, entity = false, push = false, want = false, camOk = false, reqOk = false;
+  Vec3 dir{}, cam{}, reqOut{}, vel{}, f6c{}, m6c{}, m6610{}, mVf24{}, pushFacing{}, pushTarget{}, pushOffset{};
+  float stick = 0;
+  int32_t f190 = 0;
+  uint8_t mod6c = 0, mod6610 = 0, modVf24 = 0;
+  alignas(16) uint8_t speedCfg[3][0x40]{}, steerCfg[3][0x40]{};
+  RunMomentumCfg mom{};
+  uint8_t msg[13][12]{};
+  bool msgSet[13]{};
+} c;
+
+void sendLog(Log& l, const uint8_t (&slots)[13][12]) {
+  uint8_t out[13 * 12];
+  std::memcpy(out, slots, sizeof out);
+  l.add(eSend, out, sizeof out);
+}
+
+// ---- exe-side stubs -------------------------------------------------------------------------------
+MSABI void s_tick(void*, const void*, uint32_t z, float dt) {
+  if (z != 0) std::abort();
+  c.log.add(eTick, dt);
+}
+MSABI Mat4* s_xform(const void*, Mat4* out) { return *out = c.m, out; }
+MSABI void s_lift(void*, const Vec3* v, uint64_t z, float two, uint8_t one, uint8_t zero) {
+  if (z != 0 || two != 2.0f || one != 1 || zero != 0) std::abort();
+  c.log.add(eLift, *v);
+}
+MSABI void vt140(void*) { c.log.add(e140); }
+MSABI void vt148(uint8_t* d) {
+  c.log.add(e148);
+  std::memcpy(d + 0x190, &c.f190, 4);
+}
+MSABI void vtInput(void*, RunSpeeds* in, float dt) {
+  c.log.add(eInput, dt);
+  *in = c.speeds;
+}
+MSABI float s_tis(const void*) { return c.log.add(eTis), c.tis; }
+MSABI uint32_t s_mj(const void*, uint32_t) { return c.log.add(eMj), c.mjId; }
+MSABI float s_tip(const void*, uint32_t idx) {
+  if (idx != 0) std::abort();
+  return c.log.add(eTip), c.tip;
+}
+MSABI float s_age(const void*) { return c.log.add(eAge), c.age; }
+MSABI void s_9840(uint8_t* d, float dt, RunSpeeds*) {
+  c.log.add(e9840, dt);
+  std::memcpy(d + 0x158, &c.dir, 12);
+  std::memcpy(d + 0x170, &c.stick, 4);
+}
+MSABI void vt110(void*, float dt) { c.log.add(e110, dt); }
+MSABI bool s_goto(const void*) { return c.log.add(eGoto), c.gotoActive; }
+MSABI bool s_gate(const void*, const Vec3* dir) { return c.log.add(eGate, *dir), c.gate; }
+MSABI uint32_t* s_gotoHandle(const void*, uint32_t* h) { return *h = 0x55, h; }
+alignas(16) float g_entXf[0x20];
+void* g_entObj[1];
+MSABI void* s_entity(const uint32_t* h) {
+  if (*h != 0x55) std::abort();
+  c.log.add(eEntity);
+  return c.entity ? (void*)g_entObj : nullptr;
+}
+MSABI float s_amin(const void*) { return c.log.add(eAngles), c.lo; }
+MSABI float s_amax(const void*) { return c.log.add(eAngles), c.hi; }
+MSABI void vt198(void*) { c.log.add(e198); }
+void mod6c60(Vec3* f, Vec3* m) {
+  if (c.mod6c & 1) *f = c.f6c;
+  if (c.mod6c & 2) *m = c.m6c;
+}
+MSABI void s_6c60(void*, float dt, Vec3* f, Vec3* m, float target) {
+  const float a[8] = {dt, f->x, f->y, f->z, m->x, m->y, m->z, target};
+  c.log.add(e6c60, a);
+  mod6c60(f, m);
+}
+MSABI void s_6610(void*, Vec3* m, float stick) {
+  const float a[4] = {m->x, m->y, m->z, stick};
+  c.log.add(e6610, a);
+  if (c.mod6610) *m = c.m6610;
+}
+MSABI void vtVf24(void*, Vec3* m, float a, float b, float dt) {
+  if (a != 0x1.333334p-3f || b != 6.0f) std::abort();
+  const float l[4] = {m->x, m->y, m->z, dt};
+  c.log.add(eVf24, l);
+  if (c.modVf24) *m = c.mVf24;
+}
+void pushLog(Log& l, const Vec3* m, const Vec3* f) {
+  const float a[6] = {m->x, m->y, m->z, f->x, f->y, f->z};
+  l.add(ePush, a);
+}
+MSABI bool s_push(const void*, Vec3* m, Vec3* f, uint64_t z, Vec3* t, Vec3* o, uint8_t one, float k, uint64_t z2) {
+  if (z != 0 || one != 1 || k != 0.7f || z2 != 0) std::abort();
+  for (const Vec3* v : {t, o})
+    if (v->x != 0 || v->y != 0 || v->z != 0) std::abort();
+  pushLog(c.log, m, f);
+  if (c.push) *f = c.pushFacing, *t = c.pushTarget, *o = c.pushOffset;
+  return c.push;
+}
+uint8_t g_keyIdx[13];
+MSABI const uint8_t* s_member(const void*, uint32_t key) {
+  for (int i = 0; i < 13; ++i)
+    if (kKeys[i] == key) return &g_keyIdx[i];
+  std::abort();
+}
+MSABI void s_write(void*, uint64_t idx, const void* src, uint32_t size) {
+  if (idx >= 13 || size != kSizes[idx] || c.msgSet[idx]) std::abort();
+  std::memcpy(c.msg[idx], src, size);
+  c.msgSet[idx] = true;
+}
+MSABI void s_send(void*, void*) {
+  for (bool b : c.msgSet)
+    if (!b) std::abort();
+  sendLog(c.log, c.msg);
+}
+alignas(16) uint8_t g_trav[0x1d00];
+MSABI const void* s_trav(const void*) { return c.log.add(eTrav), g_trav; }
+MSABI void s_forced(void*, uint32_t flag) {
+  if (flag != 0x2000000) std::abort();
+  c.log.add(eForced);
+}
+MSABI void s_timers(void*) { c.log.add(eTimers); }
+MSABI void s_sprint(void*, uint8_t on) { c.log.add(eSprint, on); }
+MSABI bool s_want(void*) { return c.log.add(eWant), c.want; }
+MSABI void s_effOn(void*, uint32_t one) {
+  if (one != 1) std::abort();
+  c.log.add(eEffect, uint8_t(1));
+}
+MSABI void s_effOff(void*, uint32_t one) {
+  if (one != 1) std::abort();
+  c.log.add(eEffect, uint8_t(0));
+}
+MSABI void s_noop(void*) {}
+// vf22 / vf23 callees
+MSABI bool s_camera(const void*, Vec3* out) { return c.log.add(eCam), *out = c.cam, c.camOk; }
+MSABI float s_gtime(const void*, uint32_t idx) {
+  if (idx != 0) std::abort();
+  return c.log.add(eGraph), c.gtime;
+}
+Vec3 facingOut(const wallrun::FacingRequest& q) {
+  return c.reqOk ? Vec3{q.dir.x + 0.0005f, q.dir.y, q.dir.z} : c.reqOut;
+}
+MSABI bool s_request(const void*, Vec3* facing, const wallrun::FacingRequest* q) {
+  c.log.add(eReq, q, 0x1b);
+  *facing = facingOut(*q);
+  return c.reqOk;
+}
+MSABI uint32_t* s_handle(const void*, uint32_t* out, uint64_t) { return *out = 0x1234, out; }
+MSABI void* s_lookup(const void*, uint32_t) { return nullptr; }
+MSABI const void* s_root(const void*) { return nullptr; }
+template <int K>
+MSABI const void* s_speedCfg(const void*) { return c.speedCfg[K]; }
+template <int K>
+MSABI const void* s_steerCfg(const void*) { return c.steerCfg[K]; }
+MSABI Vec3* s_vel(const void*, Vec3* out, uint8_t) { return c.log.add(eVel), *out = c.vel, out; }
+
+// ---- port-side env --------------------------------------------------------------------------------
+struct Env : RunFrameEnv {
+  RunDriver& d;
+  Log log;
+  uint8_t msg[13][12]{};
+  explicit Env(RunDriver& drv) : d(drv) {}
+  float TimeInPhase() override { return log.add(eTip), c.tip; }
+  float PhaseTimerAge() override { return log.add(eAge), c.age; }
+  bool CameraFacing(Vec3* dir) override { return log.add(eCam), *dir = c.cam, c.camOk; }
+  float GraphTime() override { return log.add(eGraph), c.gtime; }
+  bool RequestFacing(Vec3* facing, const wallrun::FacingRequest& q) override {
+    log.add(eReq, &q, 0x1b);
+    *facing = facingOut(q);
+    return c.reqOk;
+  }
+  Vec3 MoverVelocity() override { return log.add(eVel), c.vel; }
+  float TimeInState() override { return log.add(eTis), c.tis; }
+  const RunSpeedCfg& SpeedCfg(int32_t gait) override {
+    const int k = gait == kGaitWalk ? 1 : gait == kGaitSprint ? 2 : 0;
+    return *reinterpret_cast<const RunSpeedCfg*>(c.speedCfg[k]);
+  }
+  const RunSteerCfg& SteerCfg(int32_t gait, bool sprint) override {
+    const int k = sprint ? 2 : gait == kGaitWalk ? 1 : 0;
+    return *reinterpret_cast<const RunSteerCfg*>(c.steerCfg[k]);
+  }
+  Mat4 ActorXform() override { return c.m; }
+  void ComponentTick(float dt) override { log.add(eTick, dt); }
+  void LiftFeet(const Vec3& lift) override { log.add(eLift, lift); }
+  void Vf140() override { log.add(e140); }
+  void Vf148() override { log.add(e148), d.f190 = c.f190; }
+  void Input(RunSpeeds* in, float dt) override { log.add(eInput, dt), *in = c.speeds; }
+  bool IsMaryJane() override {
+    log.add(eMj);
+    return c.mjId == 0x77;
+  }
+  void Step1309840(float dt, RunSpeeds*) override { log.add(e9840, dt), d.dir = c.dir, d.stick = c.stick; }
+  void Vf110(float dt) override { log.add(e110, dt); }
+  bool GotoActive() override { return log.add(eGoto), c.gotoActive; }
+  bool StickGate(const Vec3& dir) override { return log.add(eGate, dir), c.gate; }
+  bool GotoEntity(const float** xf) override {
+    log.add(eEntity);
+    *xf = static_cast<const float*>(g_entObj[0]);
+    return c.entity;
+  }
+  float GotoAngleMin() override { return log.add(eAngles), c.lo; }
+  float GotoAngleMax() override { return log.add(eAngles), c.hi; }
+  void Vf198() override { log.add(e198); }
+  void Step1306c60(float dt, Vec3* f, Vec3* m, float target) override {
+    const float a[8] = {dt, f->x, f->y, f->z, m->x, m->y, m->z, target};
+    log.add(e6c60, a);
+    mod6c60(f, m);
+  }
+  void Step1306610(Vec3* m, float stick) override {
+    const float a[4] = {m->x, m->y, m->z, stick};
+    log.add(e6610, a);
+    if (c.mod6610) *m = c.m6610;
+  }
+  void Vf24(Vec3* m, float dt) override {
+    const float l[4] = {m->x, m->y, m->z, dt};
+    log.add(eVf24, l);
+    if (c.modVf24) *m = c.mVf24;
+  }
+  bool ObstaclePush(Vec3* m, Vec3* f, Vec3* t, Vec3* o) override {
+    pushLog(log, m, f);
+    if (c.push) *f = c.pushFacing, *t = c.pushTarget, *o = c.pushOffset;
+    return c.push;
+  }
+  void SendAction(const RunAction& a) override {
+    const void* src[13] = {&a.motion, &a.facing, &a.stick, &a.f1e8, &a.animRateScale, &a.direction, &a.gait,
+                           &a.snapFacing, &a.f154, &a.sprinting, &a.f34fBit2, &a.twist, &a.cb342342};
+    for (int i = 0; i < 13; ++i) std::memcpy(msg[i], src[i], kSizes[i]);
+    sendLog(log, msg);
+  }
+  const RunMomentumCfg& MomentumCfg() override { return log.add(eTrav), c.mom; }
+  void ForcedGaitEnded() override { log.add(eForced); }
+  void TimersEnded() override { log.add(eTimers); }
+  void SetSprinting(uint8_t on) override { log.add(eSprint, on); }
+  bool HasEffect() override { return effect; }
+  bool EffectWanted() override { return log.add(eWant), c.want; }
+  void Effect(bool on) override { log.add(eEffect, uint8_t(on)); }
+  bool effect = false;
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  ts::set_game_mxcsr();
+  ts::Oracle& o = ts::Oracle::get();
+  const int n = argc > 3 ? std::atoi(argv[3]) : 1000000;
+  ts::Checker k{"state_run_frame_oracle"};
+  Rng r(1);
+  for (int i = 0; i < 13; ++i) g_keyIdx[i] = uint8_t(i);
+
+  o.exe.patch_jump(0x29ba030, (const void*)&s_tick);
+  o.exe.patch_jump(0x3967b0, (const void*)&s_xform);
+  o.exe.patch_jump(0x350d190, (const void*)&s_lift);
+  o.exe.patch_jump(0x3673d70, (const void*)&s_tis);
+  o.exe.patch_jump(0x1069310, (const void*)&s_mj);
+  o.exe.patch_jump(0x3673d20, (const void*)&s_tip);
+  o.exe.patch_jump(0x3676890, (const void*)&s_age);
+  o.exe.patch_jump(0x1309840, (const void*)&s_9840);
+  o.exe.patch_jump(0x10981d0, (const void*)&s_goto);
+  o.exe.patch_jump(0x144ec00, (const void*)&s_gate);
+  o.exe.patch_jump(0x1097fe0, (const void*)&s_gotoHandle);
+  o.exe.patch_jump(0x28a8970, (const void*)&s_entity);
+  o.exe.patch_jump(0x1097fd0, (const void*)&s_amin);
+  o.exe.patch_jump(0x1097fc0, (const void*)&s_amax);
+  o.exe.patch_jump(0x1306c60, (const void*)&s_6c60);
+  o.exe.patch_jump(0x1306610, (const void*)&s_6610);
+  o.exe.patch_jump(0xf31e30, (const void*)&s_push);
+  o.exe.patch_jump(0x3093b20, (const void*)&s_member);
+  o.exe.patch_jump(0x3505730, (const void*)&s_write);
+  o.exe.patch_jump(0x3678bf0, (const void*)&s_send);
+  o.exe.patch_jump(0x107e070, (const void*)&s_trav);
+  o.exe.patch_jump(0x11a12d0, (const void*)&s_timers);
+  o.exe.patch_jump(0x11a12a0, (const void*)&s_noop);
+  o.exe.patch_jump(0x1060780, (const void*)&s_sprint);
+  o.exe.patch_jump(0x10f8140, (const void*)&s_effOn);
+  o.exe.patch_jump(0x10f7600, (const void*)&s_effOff);
+  o.exe.patch_jump(0x144d8a0, (const void*)&s_camera);
+  o.exe.patch_jump(0x28cc750, (const void*)&s_gtime);
+  o.exe.patch_jump(0x28c8f30, (const void*)&s_request);
+  o.exe.patch_jump(0x28d2480, (const void*)&s_handle);
+  o.exe.patch_jump(0x28b6720, (const void*)&s_lookup);
+  o.exe.patch_jump(0x107ddd0, (const void*)&s_root);
+  o.exe.patch_jump(0x107c810, (const void*)&s_speedCfg<0>);
+  o.exe.patch_jump(0x107cfb0, (const void*)&s_speedCfg<1>);
+  o.exe.patch_jump(0x107ccb0, (const void*)&s_speedCfg<2>);
+  o.exe.patch_jump(0x107c820, (const void*)&s_steerCfg<0>);
+  o.exe.patch_jump(0x107cfe0, (const void*)&s_steerCfg<1>);
+  o.exe.patch_jump(0x107ccc0, (const void*)&s_steerCfg<2>);
+  auto o_frame = o.fn<MSABI void (*)(void*, float)>(0x1308910);
+  float& stickMinGlobal = o.exe.ref<float>(0x99c1820);
+
+  static void* drvVt[0x60];
+  for (auto& p : drvVt) p = (void*)&std::abort;
+  drvVt[0xa0 / 8] = (void*)&vtInput;
+  drvVt[0xa8 / 8] = (void*)&s_noop;
+  drvVt[0xb0 / 8] = (void*)(o.exe.base + 0x13030c0);
+  drvVt[0xb8 / 8] = (void*)(o.exe.base + 0x1303ab0);
+  drvVt[0xc0 / 8] = (void*)&vtVf24;
+  drvVt[0x100 / 8] = (void*)&s_noop;
+  drvVt[0x110 / 8] = (void*)&vt110;
+  drvVt[0x140 / 8] = (void*)&vt140;
+  drvVt[0x148 / 8] = (void*)&vt148;
+  drvVt[0x198 / 8] = (void*)&vt198;
+  static void* moverVt[0x20];
+  moverVt[0x80 / 8] = (void*)&s_vel;
+  static void* forcedVt[0x10];
+  forcedVt[0x58 / 8] = (void*)&s_forced;
+  static void* wantVt[0x100];
+  wantVt[0x6a8 / 8] = (void*)&s_want;
+
+  alignas(16) static uint8_t graph[0x700], actorComp[0x10], cache[0x300], moverE[0x780], moverP[0x780], misc[0x100];
+  alignas(16) static float xf[0x20];
+  void* forcedObj[1] = {forcedVt};
+  void* wantObj[1] = {wantVt};
+  void* moverVtp = moverVt;
+  static const uint8_t phases[] = {0, 1, 2, 3, 5, 6, 9};
+  static const int32_t gaits[] = {kGaitWalk, kGaitRun, kGaitSprint, -1};
+  auto put = [](uint8_t* b, size_t off, const void* p) { std::memcpy(b + off, &p, 8); };
+  int sent = 0, gotos = 0, pushes = 0, moms = 0;
+  for (int i = 0; i < n; ++i) {
+    alignas(16) RunDriver d;
+    for (size_t j = 0; j < sizeof d; ++j) reinterpret_cast<uint8_t*>(&d)[j] = uint8_t(r.next());
+    for (auto& b : graph) b = uint8_t(r.next());
+    for (auto& b : moverE) b = uint8_t(r.next());
+    for (auto* cf : {c.speedCfg, c.steerCfg})
+      for (int g = 0; g < 3; ++g)
+        for (int j = 0; j < 0x40; j += 4) {
+          const float f = j == 0x30 ? val(r, 0, 3) : j == 0x28 ? val(r, -0.2f, 0.5f) : val(r, 0, 12);
+          std::memcpy(cf[g] + j, &f, 4);
+        }
+    for (float& f : xf) f = val(r, -2, 2);
+    xf[0x1e] = r.chance(85) ? 1.0f : val(r, -1, 3);
+    for (float& f : g_entXf) f = val(r, -2, 2);
+    g_entXf[0x1e] = 1.0f;
+    g_entObj[0] = r.chance(90) ? (void*)g_entXf : nullptr;
+    const bool hasXf = r.chance(95);
+    put(actorComp, 0, hasXf ? (void*)xf : nullptr);
+
+    // mover
+    std::memcpy(moverE, &moverVtp, 8);
+    auto& me = *reinterpret_cast<mover::MoverStandard*>(moverE);
+    me.actorDelta = vec(r, 1), me.pub178 = vec(r, 0.2f), me.velocity = vec(r, 0.2f);
+    me.pubMoveTime = r.chance(85) ? 1.0f / 60 : val(r, -0.01f, 0.1f);
+    me.moveNormal = r.chance(80) ? Vec3{0, 1, 0} : unit(r);
+    me.slopeScale = r.chance(70) ? 1.0f : val(r, 0, 1.5f);
+    me.pubSurfaceNormal = r.chance(80) ? Vec3{0, 1, 0} : unit(r);
+    me.facing = unit(r);
+    me.pubMode = r.chance(80) ? 0 : int8_t(r.next() % 3);
+
+    // driver
+    d.phase = r.chance(95) ? phases[r.next() % 7] : uint8_t(r.next());
+    d.flags150 = r.chance(70) ? uint32_t(r.next() & 0x3f) : uint32_t(r.next());
+    d.f34c = r.chance(70) ? uint8_t(r.next() & 9) : uint8_t(r.next());
+    d.f34d = r.chance(80) ? uint8_t(r.next() & 2) : uint8_t(r.next());
+    d.f34f = uint8_t(r.next());
+    d.sprint = r.chance(50) ? 0 : uint8_t(r.next());
+    d.gait = r.chance(95) ? gaits[r.next() % 4] : int32_t(r.next());
+    d.inputMode = int32_t(r.next() % 6);
+    d.liftFeet = val(r, 0, 0.2f);
+    d.startDone = r.chance(50) ? 0 : uint8_t(r.next());
+    d.f204 = val(r, -0.2f, 1);
+    d.startRootEnd = val(r, -0.5f, 1.5f);
+    d.startTurnEnd = val(r, -0.5f, 1.5f);
+    d.startDir = unit(r), d.stopDir = unit(r), d.startStick = unit(r);
+    d.f21a = r.chance(70) ? 0 : 1;
+    d.f26c = r.chance(70) ? 0.0f : val(r, 0, 1);
+    d.turnMode = int32_t(r.next() % 4);
+    d.turnTime = val(r, 0, 0.002f);
+    d.momentum = r.chance(30) ? Vec3{0, 0, 0} : vec(r, 1);
+    d.timer28c = r.chance(50) ? 0.0f : val(r, -0.05f, 0.1f);
+    d.forcedTime = r.chance(50) ? 0.0f : val(r, -0.05f, 0.1f);
+    d.gaitHoldTime = r.chance(70) ? 0.0f : val(r, 0, 0.5f);
+    d.f1e8 = r.chance(50) ? 0 : int32_t(r.next());
+    std::memcpy(d.rootRec + 0x14, graph + 0x5c4, 12);
+
+    const bool hasEffect = r.chance(50);
+    put(cache, 0x50, graph);
+    put(cache, 0x78, misc);
+    put(cache, 0x80, misc);
+    put(cache, 0xa8, forcedObj);
+    put(cache, 0xf0, misc);
+    put(cache, 0xf8, moverE);
+    put(cache, 0x108, misc);
+    put(cache, 0x1a0, hasEffect ? (void*)misc : nullptr);
+    const bool c1c0 = r.chance(50);
+    put(cache, 0x1c0, c1c0 ? (void*)misc : nullptr);
+    put(cache, 0x2c8, misc);
+    auto* db = reinterpret_cast<uint8_t*>(&d);
+    put(db, 0, drvVt);
+    put(db, 0x10, actorComp);
+    put(db, 0xf8, misc);
+    put(db, 0x110, wantObj);
+    put(db, 0x128, cache);
+
+    // case data
+    for (int j = 0; j < 4; ++j) c.m.r[j] = {val(r, -1, 1), val(r, -1, 1), val(r, -1, 1), val(r, -1, 1)};
+    c.m.r[2] = r.chance(50) ? Vec4{0, 0, 1, 0} : c.m.r[2];
+    c.speeds = {val(r, 0, 2), val(r, 1, 3), val(r, 2, 4), val(r, 3, 6), val(r, 5, 7), val(r, 6, 9), val(r, 0, 1)};
+    c.tis = val(r, -0.2f, 2), c.tip = val(r, -0.2f, 2), c.age = val(r, -0.1f, 0.5f), c.gtime = val(r, -0.5f, 1.5f);
+    c.stickMin = r.chance(90) ? 0.02f : val(r, 0, 0.5f);
+    c.mjId = r.chance(20) ? 0x77 : 0x78;
+    std::memcpy(misc + 0x98, &(const uint32_t&)uint32_t(0x77), 4);
+    c.gotoActive = r.chance(30), c.gate = r.chance(70), c.entity = r.chance(70);
+    c.lo = val(r, 0, 1), c.hi = val(r, 0.5f, 3.2f);
+    c.push = r.chance(30), c.want = r.chance(50), c.camOk = r.chance(20), c.reqOk = r.chance(50);
+    c.dir = r.chance(80) ? unit(r) : vec(r, 1);
+    c.stick = r.chance(20) ? 0.0f : val(r, 0, 1);
+    c.cam = unit(r), c.reqOut = unit(r), c.vel = vec(r, 6);
+    c.mod6c = uint8_t(r.next() % 4), c.mod6610 = r.chance(20), c.modVf24 = r.chance(20);
+    c.f6c = unit(r), c.m6c = vec(r, 0.2f), c.m6610 = vec(r, 0.2f), c.mVf24 = vec(r, 0.2f);
+    c.pushFacing = unit(r), c.pushTarget = vec(r, 2), c.pushOffset = vec(r, 0.5f);
+    c.f190 = int32_t(r.next() % 4);
+    c.mom = {val(r, 0, 3), val(r, 0, 3), val(r, 0, 200), val(r, 100, 800)};
+    std::memcpy(g_trav + 0x1cc0, &c.mom, sizeof c.mom);
+    if (r.chance(5)) c.tip = d.f204;
+    if (r.chance(30)) c.dir.y = 0.0f;
+    if (r.chance(10)) c.m.r[0] = {0, 1, 0, 0};
+    if (r.chance(10) && g_entObj[0]) c.hi = AngleBetweenUnnorm(c.dir, ActorForward(g_entXf));
+    if (r.chance(20)) {
+      c.modVf24 = 1, c.push = false;
+      d.momentum = {c.mVf24.x * 3, c.mVf24.y * 3, c.mVf24.z * 3};
+      c.mom.turnLo = r.uni(-0.002f, 0.0f), c.mom.turnHi = r.uni(0.5f, 2.0f);
+      std::memcpy(g_trav + 0x1cc0, &c.mom, sizeof c.mom);
+    }
+    const float dt = r.chance(85) ? 1.0f / 60 : val(r, -0.01f, 0.1f);
+    std::memset(c.msg, 0, sizeof c.msg);
+    std::memset(c.msgSet, 0, sizeof c.msgSet);
+    c.log.b.clear();
+    std::memcpy(moverP, moverE, sizeof moverP);
+
+    alignas(16) RunDriver e = d;
+    c.drv = reinterpret_cast<uint8_t*>(&e);
+    stickMinGlobal = c.stickMin;
+    o_frame(&e, dt);
+
+    Env env(d);
+    env.effect = hasEffect;
+    const RunFrameIn in{hasXf ? xf : nullptr, c1c0, graph + 0x5b0, *reinterpret_cast<const float*>(graph + 0x54c),
+                        c.stickMin};
+    RunFrame(d, dt, *reinterpret_cast<mover::MoverStandard*>(moverP), in, env);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&d), sizeof d}, {reinterpret_cast<const uint8_t*>(&e), sizeof e},
+               "driver", i);
+    k.eq_bytes({moverP, sizeof moverP}, {moverE, sizeof moverE}, "mover", i);
+    k.eq_bytes({env.log.b.data(), env.log.b.size()}, {c.log.b.data(), c.log.b.size()}, "call log", i);
+    sent += c.msgSet[0], gotos += c.gotoActive, pushes += c.push, moms += d.sprint && d.phase != 3;
+  }
+  std::fprintf(stderr, "sent %d, goto %d, push %d, momentum frames %d\n", sent, gotos, pushes, moms);
+  return k.report();
+}

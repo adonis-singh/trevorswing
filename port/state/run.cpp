@@ -175,6 +175,144 @@ Vec3 RunFacing(RunDriver& d, const Vec3& dir, float mag, mover::MoverStandard& m
   return out;
 }
 
+// 0x3129560(out, v, angle): v turned about +Y.
+static Vec3 RotateY(const Vec3& v, float angle) {
+  float s, c;
+  SinCos(&s, &c, angle);
+  return {float(sf(v.x) * sf(c) + sf(v.z) * sf(s)), v.y, float(sf(v.z) * sf(c) - sf(v.x) * sf(s))};
+}
+
+static Vec3 Row(const Mat4& x, int i) { return {x.r[i].x, x.r[i].y, x.r[i].z}; }
+
+void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn& in, RunFrameEnv& env) {
+  env.ComponentTick(dt);
+  const Mat4 xf = env.ActorXform();
+  d.liftFeet = MoveTowards(d.liftFeet, d.sprint ? 0x1.333334p-3f : 0.0f, 2.0f, dt);
+  env.LiftFeet({0.0f, 0.0f, d.liftFeet});
+  env.Vf140();
+  env.Vf148();
+  RunSpeeds sp;
+  env.Input(&sp, dt);
+  const sf ramp = (d.f34c & 1) ? sf(1.0f)
+                               : fmin_sse(fmax_sse((sf(env.TimeInState()) - sf(0.1f)) * sf(0x1.1c71c8p+0f), sf(0.0f)),
+                                          sf(1.0f));
+  d.f220 = float(ramp * sf(0.75f));
+  if (!d.startDone && env.IsMaryJane()) d.f220 = 0.0f;
+  d.startDone = uint8_t(d.phase - 2) <= 1 ? env.TimeInPhase() >= d.f204 : true;
+  env.Step1309840(dt, &sp);
+
+  const sf inv = sf(0.0f) < sf(m.pubMoveTime) ? sf(1.0f) / sf(m.pubMoveTime) : sf(0.0f);
+  const sf vx = ((sf(m.actorDelta.x) - sf(m.pub178.x)) - sf(m.velocity.x)) * inv;
+  const sf vy = ((sf(m.actorDelta.y) - sf(m.pub178.y)) - sf(m.velocity.y)) * inv;
+  const sf vz = ((sf(m.actorDelta.z) - sf(m.pub178.z)) - sf(m.velocity.z)) * inv;
+  const Vec3& n = m.moveNormal;
+  const sf along = (vx * sf(n.x) + vy * sf(n.y)) + vz * sf(n.z);
+  sf speed = Len({float(vx - along * sf(n.x)), float(vy - along * sf(n.y)), float(vz - along * sf(n.z))});
+  if (m.slopeScale >= 0.0001f) speed = speed / sf(m.slopeScale);
+  const float target = RunSpeed(d, dt, sp, in.stickMin, env);
+  const float cur = float(fmin_sse(speed, sf(sp.sprintMax)));
+  env.Vf110(dt);
+
+  const Vec3& sd = d.dir;
+  const sf q = (sf(sd.x) * sf(sd.x) + sf(sd.y) * sf(sd.y)) + sf(sd.z) * sf(sd.z);
+  Vec3 dir = fabs_bits(sf(1.0f) - q) > 0.2f ? Row(xf, 2) : d.dir;
+  const RunFacingIn fin{in.actorXf, in.cache1c0};
+  const RunMotionIn min{in.actorXf, in.graphRoot, in.graphSide};
+  Vec3 facing = RunFacing(d, dir, d.stick, m, fin, env);
+  Vec3 motion = RunMotion(d, dir, cur, target, dt, m, min, env);
+  if (env.GotoActive()) {
+    const float* exf;
+    if (!env.StickGate(d.dir)) {
+      dir = facing = Row(xf, 2);
+      motion = {0.0f, 0.0f, 0.0f};
+    } else if (env.GotoEntity(&exf)) {
+      const float lo = env.GotoAngleMin();
+      const float hi = env.GotoAngleMax();
+      const Vec3 ef = ActorForward(exf);
+      const float a = AngleBetweenUnnorm(d.dir, ef);
+      if (a > lo && !(a > hi)) {
+        const Vec3 side = Row(env.ActorXform(), 0);
+        const sf s = (sf(side.y) * sf(d.dir.y) + sf(side.x) * sf(d.dir.x)) + sf(side.z) * sf(d.dir.z);
+        dir = RotateY(ef, float(sf(sf(0.0f) <= s ? 1.0f : -1.0f) * sf(lo)));
+      }
+      facing = RunFacing(d, dir, d.stick, m, fin, env);
+      motion = RunMotion(d, dir, cur, target, dt, m, min, env);
+    }
+  }
+  env.Vf198();
+  env.Step1306c60(dt, &facing, &motion, target);
+  env.Step1306610(&motion, d.stick);
+  env.Vf24(&motion, dt);
+  Vec3 pushMotion = motion, pushFacing = facing, pushTarget{0.0f, 0.0f, 0.0f}, pushOffset{0.0f, 0.0f, 0.0f};
+  if (env.ObstaclePush(&pushMotion, &pushFacing, &pushTarget, &pushOffset)) {
+    const Vec3 pos = Row(xf, 3);
+    const Vec3 p = MoveTowardsV({float(sf(pos.x) + sf(pushOffset.x)), float(sf(pos.y) + sf(pushOffset.y)),
+                                 float(sf(pos.z) + sf(pushOffset.z))},
+                                pushTarget, 0.25f, dt);
+    motion = {float(sf(p.x) - sf(pos.x)), float(sf(p.y) - sf(pos.y)), float(sf(p.z) - sf(pos.z))};
+    if (uint8_t(d.phase - 2) > 1) facing = pushFacing;
+  }
+
+  RunAction a;
+  a.snapFacing = (d.flags150 >> 3) & 1;
+  d.f154 = (d.flags150 >> 4) & 1;
+  a.cb342342 = (d.sprint && d.phase == 3) || d.f17c;
+  a.motion = motion;
+  a.facing = facing;
+  a.stick = d.stick;
+  a.f1e8 = d.f1e8;
+  a.animRateScale = d.f1f4;
+  a.direction = d.direction;
+  a.gait = d.gait;
+  a.f154 = d.f154;
+  a.sprinting = d.sprint;
+  a.f34fBit2 = (d.f34f >> 2) & 1;
+  a.twist = d.twist;
+  env.SendAction(a);
+
+  const sf invDt = sf(1.0f) / fmax_sse(sf(dt), sf(0.001f));
+  if (!d.sprint || d.phase == 3 || !(sf(Len(motion)) * invDt >= 0.01f)) {
+    d.momentum = {0.0f, 0.0f, 0.0f};
+  } else {
+    const RunMomentumCfg& c = env.MomentumCfg();
+    const Mat4 x3 = env.ActorXform();
+    const Vec3 dn = Norm(motion);
+    const sf L = Len(d.momentum);
+    const Vec3 prev = !(L >= 0.001f) ? Row(x3, 2) : Norm(d.momentum);
+    const float t = Ramp(float(sf(AngleBetween(prev, dn)) * sf(0x1.ca5dcp+5f) * invDt), c.turnLo, c.turnHi);
+    const sf len = !(t >= 0.0001f) ? fmin_sse(sf(dt) * sf(c.grow) + L, sf(1.0f))
+                                   : fmax_sse(L - sf(t) * sf(c.shrink) * sf(dt), sf(0.0f));
+    d.momentum = {float(len * sf(dn.x)), float(len * sf(dn.y)), float(len * sf(dn.z))};
+  }
+  d.flags150 &= 0xffffffee;
+
+  bool was[2], runs[2];
+  float* timers[2] = {&d.timer28c, &d.forcedTime};
+  for (int i = 0; i < 2; ++i) {
+    const float v = *timers[i];
+    was[i] = v > 0.0f;
+    runs[i] = v > dt || !(dt >= 0.0f);
+    *timers[i] = runs[i] ? float(sf(v) - sf(dt)) : 0.0f;
+  }
+  if (was[1] && !runs[1]) env.ForcedGaitEnded();
+  if ((was[0] || was[1]) && !(runs[0] || runs[1])) env.TimersEnded();
+  d.prevGait = d.gait;
+  d.prevF190 = d.f190;
+  env.SetSprinting(d.sprint);
+  if (env.HasEffect()) {
+    const bool on = d.f34f & 1;
+    if (env.EffectWanted()) {
+      if (!on) {
+        env.Effect(true);
+        d.f34f |= 1;
+      }
+    } else if (on) {
+      env.Effect(false);
+      d.f34f &= 0xfe;
+    }
+  }
+}
+
 static Vec3 SetLenYX(const Vec3& v, sf L) {
   const sf x = v.x, y = v.y, z = v.z;
   const sf q = (y * y + x * x) + z * z;

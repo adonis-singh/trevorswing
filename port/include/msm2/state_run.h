@@ -24,11 +24,16 @@ struct RunDriver {
   uint8_t pad164[0xc];
   float stick;            // +0x170 stick magnitude
   float startFade;        // +0x174 the start's speed fades out from 0.03 to 0.10
-  uint8_t pad178[8];
+  uint8_t pad178[4];
+  uint8_t f17c;           // +0x17c message member cb342342 (with sprinting in the stop)
+  uint8_t pad17d[3];
   float walkTime;         // +0x180 time at walk after a faster gait (0.25 before walk is taken)
   float slowTime;         // +0x184 time a slower gait was asked for in a start or stop
   int32_t gait;           // +0x188 RunGait, -1 before the first frame
-  uint8_t pad18c[0x10];
+  int32_t prevGait;       // +0x18c gait at the end of the last frame
+  int32_t f190;           // +0x190 vf 0x148: graph enum 0x6341694 as a gait index
+  int32_t prevF190;       // +0x194
+  uint8_t pad198[4];
   int32_t direction;      // +0x19c message member Direction (bcb74ebf); 0xd and 0xe keep the start's side
   float accel;           // +0x1a0 vf22's acceleration over the speed ramp
   uint8_t pad1a4[4];
@@ -40,7 +45,9 @@ struct RunDriver {
   Vec3 startDir;          // +0x1dc the start's facing request direction
   int32_t f1e8;           // +0x1e8 message member c9a08f92
   int32_t f1ec;           // +0x1ec f1e8 as last sent in the Update message
-  uint8_t pad1f0[0xc];
+  uint8_t pad1f0[4];
+  uint8_t f1f4;           // +0x1f4 message member AnimRateScale (c6d5613e)
+  uint8_t pad1f5[7];
   float startRootEnd;     // +0x1fc the start moves by root motion until this graph time
   float startTurnEnd;     // +0x200 the start turns toward the stick until this graph time
   float f204;             // +0x204
@@ -49,21 +56,30 @@ struct RunDriver {
   uint8_t slowStop;       // +0x218
   uint8_t quickStart;     // +0x219 a faster gait came within 0.15 s of the phase start
   uint8_t f21a;           // +0x21a
-  uint8_t pad21b[0xd];
+  uint8_t pad21b[5];
+  float f220;             // +0x220 0.75 x Sat((time in state - 0.1) / 0.9); 0 for Mary Jane
+  uint8_t startDone;      // +0x224 the start's phase time passed +0x204
+  uint8_t pad225[3];
   float gaitHoldTime;     // +0x228 the gait holds while above 0.0001
   uint8_t pad22c[0x10];
   int32_t inputMode;      // +0x23c 1, 4, 5 analog stick; 3 with +0x240 run; 2
   uint8_t runHeld;        // +0x240
   uint8_t sprint;         // +0x241
-  uint8_t pad242[0x2a];
+  uint8_t pad242[0xa];
+  Vec3 momentum;          // +0x24c sprint momentum along the motion, length 0..1
+  uint8_t pad258[0x14];
   float f26c;             // +0x26c above 0.0001 the acceleration is 300 x the ramp (at least 0.05)
   uint8_t pad270[4];
   float cameraAngle;      // +0x274 stick angle in the camera-facing basis
-  uint8_t pad278[0x18];
-  float forcedTime;       // +0x290 OnEnter data +0x33: the forced gait holds while above 0
+  uint8_t pad278[4];
+  float twist;            // +0x27c message member Twist (31b78a49)
+  uint8_t pad280[0xc];
+  float timer28c;         // +0x28c counts down by dt
+  float forcedTime;       // +0x290 OnEnter data +0x33: the forced gait holds while above 0, counts down by dt
   int32_t forcedGait;     // +0x294 data +0x37
   float forcedSprint;     // +0x298 data +0x3b: the sprint speed fraction while forced
-  uint8_t pad29c[0x10];
+  float liftFeet;         // +0x29c moves toward 0.15 while sprinting, else 0, at 2 per second
+  uint8_t pad2a0[0xc];
   uint8_t rootRec[0x78];  // +0x2ac last copy of the graph's root motion record (+0x5b0); +0x14 the root position
   int32_t turnMode;       // +0x324 0 the stick, 1 turn to the actor's forward, 2 the same scaled by the steering config
   float turnTime;         // +0x328
@@ -71,7 +87,9 @@ struct RunDriver {
   float platformTime;     // +0x348 time with the mover's pubMode at 1
   uint8_t f34c;           // +0x34c 1 the speed jumps to the target, 8 the start/stop drives the motion
   uint8_t f34d;           // +0x34d 2 the stop's direction, 8 no motion while the mover's pubMode is 1
-  uint8_t pad34e[0xa];
+  uint8_t f34e;           // +0x34e
+  uint8_t f34f;           // +0x34f 1 the [cache+0x1a0] effect is on, 4 message member 955047ae
+  uint8_t pad350[8];
 };
 static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stick) == 0x170 &&
               offsetof(RunDriver, gait) == 0x188 && offsetof(RunDriver, direction) == 0x19c &&
@@ -85,6 +103,11 @@ static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stic
               offsetof(RunDriver, f21a) == 0x21a && offsetof(RunDriver, f26c) == 0x26c &&
               offsetof(RunDriver, rootRec) == 0x2ac && offsetof(RunDriver, turnMode) == 0x324 &&
               offsetof(RunDriver, platformTime) == 0x348 && offsetof(RunDriver, f34d) == 0x34d &&
+              offsetof(RunDriver, f17c) == 0x17c && offsetof(RunDriver, prevF190) == 0x194 &&
+              offsetof(RunDriver, f1f4) == 0x1f4 && offsetof(RunDriver, startDone) == 0x224 &&
+              offsetof(RunDriver, momentum) == 0x24c && offsetof(RunDriver, twist) == 0x27c &&
+              offsetof(RunDriver, timer28c) == 0x28c && offsetof(RunDriver, liftFeet) == 0x29c &&
+              offsetof(RunDriver, f34f) == 0x34f &&
               sizeof(RunDriver) == 0x358);
 
 // The frame's speed table (phase A input block, filled by vf40 / vf41 / vf20).
@@ -150,6 +173,72 @@ struct RunMotionEnv {
   virtual const RunSteerCfg& SteerCfg(int32_t gait, bool sprint) = 0;  // walk's, then sprint's when sprinting
   virtual Mat4 ActorXform() = 0;                     // 0x3967b0([driver+0x10])
 };
+
+// The Action message phase A sends (StateDriver_SendMessageA 0x3678bf0), members by crc32 key.
+struct RunAction {
+  Vec3 motion;            // cb86ef8f Motion
+  Vec3 facing;            // b37847ee Facing
+  float stick;            // 71e819a6 (+0x170)
+  int32_t f1e8;           // c9a08f92
+  uint8_t animRateScale;  // c6d5613e (+0x1f4)
+  int32_t direction;      // bcb74ebf Direction
+  int32_t gait;           // 8011f4c8 SpeedIndex
+  uint8_t snapFacing;     // 7a248ff0 SnapFacing: flags150 bit 3
+  uint8_t f154;           // 5263ab89: flags150 bit 4
+  uint8_t sprinting;      // f877c628 Sprinting
+  uint8_t f34fBit2;       // 955047ae
+  float twist;            // 31b78a49 Twist
+  uint8_t cb342342;       // cb342342
+};
+
+// GetHeroTraversalConfig 0x107e070([cache+0x80]) +0x1cc0: the sprint momentum.
+struct RunMomentumCfg {
+  float grow;              // +0x1cc0 per second while the turn rate is under the range
+  float shrink;            // +0x1cc4 per second at the top of the range
+  float turnLo, turnHi;    // +0x1cc8 turn rate range (degrees per second)
+};
+
+struct RunFrameIn {
+  const float* actorXf;    // [actor], null without one
+  bool cache1c0;           // HeroPointerCache +0x1c0 non-null
+  const uint8_t* graphRoot;  // [cache+0x50] +0x5b0
+  float graphSide;         // [cache+0x50] +0x54c
+  float stickMin;          // global 0x99c1820
+};
+
+struct RunFrameEnv : RunSpeedEnv, RunFacingEnv, RunMotionEnv {
+  virtual void ComponentTick(float dt) = 0;           // 0x29ba030(driver, 0xb2488c0, 0, dt)
+  virtual void LiftFeet(const Vec3& lift) = 0;        // HeroMoverManager_LiftFeet([cache+0xf0], &lift, 0, 2, 1, 0)
+  virtual void Vf140() = 0;                           // 0x13055c0
+  virtual void Vf148() = 0;                           // 0x13057d0
+  virtual void Input(RunSpeeds* in, float dt) = 0;    // vf20 0x1302df0
+  virtual bool IsMaryJane() = 0;                      // [cache+0x78] +0x98 == 0x1069310(it, crc32 "MaryJane")
+  virtual void Step1309840(float dt, RunSpeeds* in) = 0;
+  virtual void Vf110(float dt) = 0;                   // 0x1304ca0
+  virtual bool GotoActive() = 0;                      // 0x10981d0([cache+0x2c8]): +0x2d4 != 0
+  virtual bool StickGate(const Vec3& dir) = 0;        // 0x144ec00([driver+0x10], &dir)
+  // 0x1097fe0 + 0x28a8970: the goto entity, false without one; *xf its [entity] (null without a transform).
+  virtual bool GotoEntity(const float** xf) = 0;
+  virtual float GotoAngleMin() = 0;                   // 0x1097fd0([cache+0x2c8])
+  virtual float GotoAngleMax() = 0;                   // 0x1097fc0([cache+0x2c8])
+  virtual void Vf198() = 0;                           // 0x13063d0
+  virtual void Step1306c60(float dt, Vec3* facing, Vec3* motion, float target) = 0;
+  virtual void Step1306610(Vec3* motion, float stick) = 0;
+  virtual void Vf24(Vec3* motion, float dt) = 0;      // 0x1304050(driver, &motion, 0.15, 6, dt)
+  // 0xf31e30([driver+0x10], &motion, &facing, 0, &target, &offset, 1, 0.7, 0)
+  virtual bool ObstaclePush(Vec3* motion, Vec3* facing, Vec3* target, Vec3* offset) = 0;
+  virtual void SendAction(const RunAction& a) = 0;
+  virtual const RunMomentumCfg& MomentumCfg() = 0;
+  virtual void ForcedGaitEnded() = 0;                 // [cache+0xa8] vf+0x58(0x2000000)
+  virtual void TimersEnded() = 0;                     // 0x11a12d0(driver), 0x11a12a0(driver)
+  virtual void SetSprinting(uint8_t on) = 0;          // 0x1060780([cache+0x108], on)
+  virtual bool HasEffect() = 0;                       // [cache+0x1a0] non-null
+  virtual bool EffectWanted() = 0;                    // [driver+0x110] vf+0x6a8
+  virtual void Effect(bool on) = 0;                   // 0x10f8140 / 0x10f7600([cache+0x1a0], 1)
+};
+
+// RunLocal phase A 0x1308910(driver, dt): one Run frame up to the Action message, the momentum and the timers.
+void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn& in, RunFrameEnv& env);
 
 // RunLocal vf22 0x13030c0(driver, &out, &dir, -, -, speed, target, dt): this frame's motion (Action member Motion).
 Vec3 RunMotion(RunDriver& d, const Vec3& dir, float speed, float target, float dt, const mover::MoverStandard& m,
