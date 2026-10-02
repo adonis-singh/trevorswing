@@ -89,7 +89,6 @@ struct BeamMoveInputEnv : BeamMovePhaseEnv {
   // [cache+0x130]+0x50 input, its 0x29e1050 binding of kSprint 0x83646ce7 and Input_AnalogAbove 0x29df9b0; false
   // without either.
   virtual bool Sprint() = 0;
-  virtual bool SameEntity(uint64_t a, uint64_t b) = 0;  // 0x34d2b70(&a, &b)
   // 0xf93d70(finder 0x29bd7b0(+0x148), 3, 1): the path entry 3 m ahead, or null.
   virtual const ledge::Entry* FinderAhead() = 0;
   virtual bool FinderEnd() = 0;        // 0xf93c60(finder, &0xfa5480 entry, 2)

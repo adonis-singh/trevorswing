@@ -1,7 +1,7 @@
 // Oracle test of the HeroStateBeamMove Local (port/state/beam_move.cpp): the inputs 0x1210620 with 0x1204470,
 // 0x1138380 and Normalize 0x38a3d0 native in the exe, the clip events 0x120f500 and the gait and speed 0x120ee00. The exe runs on a fake Local, TM, actor, cache and finder; its
 // engine calls (the Local's vf+0xb0 stick, InputQueryByHash, the config, 0x10bac40, the sprint binding and
-// Input_AnalogAbove, 0x34d2b70, the finder 0x29bd7b0 / 0xf93d70 / 0xf93c60, the camera yaw, State_TimeInPhase,
+// Input_AnalogAbove, the finder 0x29bd7b0 / 0xf93d70 / 0xf93c60, the camera yaw, State_TimeInPhase,
 // 0x144ec00, 0x3676890) go to stubs that answer and append to a call log, and the port's env appends the same
 // records. Per case: a random Local and answers; the Local bytes and the logs must match. Needs the game files.
 //
@@ -68,7 +68,7 @@ Vec3 dir(Rng& r) {
 }
 
 enum Id {
-  kStick = 1, kMag, kMover, kSprint, kSame, kAhead, kEnd, kYaw, kPhaseT, kEnv, kPhaseSince, kStop, kEvent,
+  kStick = 1, kMag, kMover, kSprint, kAhead, kEnd, kYaw, kPhaseT, kEnv, kPhaseSince, kStop, kEvent,
   kMoverVel, kRoot, kClipT, kPlatform, kMoveRef, kTurn, kSetMatrix, kFacing, kCombat, kMode12, kPhaseClock, kNearEnd,
   kStopClip, kStance, kVariant, kStart, kGraphMsg
 };
@@ -88,7 +88,7 @@ struct Answers {
   Vec3 stick, raw;
   float mag;
   int32_t moverMode;
-  bool input, binding, analog, same, ahead, end, env;
+  bool input, binding, analog, ahead, end, env;
   float yaw, phaseT, since;
   bool comp, asset;
   float range, events[4];
@@ -152,10 +152,6 @@ MSABI const void* s_binding(const void* input, const uint64_t* slot) {
 MSABI bool s_analog(const void* input, const void* entry, uint32_t) {
   need(input == g_input && entry == g_input + 8);
   return g_a.analog;
-}
-MSABI bool s_same(const uint64_t* a, const uint64_t* b) {
-  log(kSame, uint32_t(*a), uint32_t(*b));
-  return g_a.same;
 }
 MSABI const void* s_ahead(const void* finder, float d, uint8_t f) {
   need(finder == g_finder && d == 3.0f && f == 1);
@@ -503,10 +499,6 @@ struct PortInputs final : BeamMoveInputEnv {
     log(kSprint);
     return g_a.binding && g_a.analog;
   }
-  bool SameEntity(uint64_t a, uint64_t b) override {
-    log(kSame, uint32_t(a), uint32_t(b));
-    return g_a.same;
-  }
   const ledge::Entry* FinderAhead() override {
     log(kAhead);
     return g_a.ahead ? reinterpret_cast<const ledge::Entry*>(g_ahead) : nullptr;
@@ -567,7 +559,6 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x3256ed0, (const void*)&s_event);
   o.exe.patch_jump(0x29e1050, (const void*)&s_binding);
   o.exe.patch_jump(0x29df9b0, (const void*)&s_analog);
-  o.exe.patch_jump(0x34d2b70, (const void*)&s_same);
   o.exe.patch_jump(0xf93d70, (const void*)&s_ahead);
   o.exe.patch_jump(0xfa5480, (const void*)&s_entryCtor);
   o.exe.patch_jump(0xf93c60, (const void*)&s_end);
@@ -634,6 +625,7 @@ int main(int argc, char** argv) {
     randomEntry(r, g_ref, at);
     randomEntry(r, reinterpret_cast<uint8_t*>(&L.next), at);
     randomEntry(r, g_ahead, at);
+    if (r.chance(30)) L.next.handle = reinterpret_cast<ledge::Entry*>(g_ref)->handle;
     L.phase.value = int8_t(r.chance(40) ? 3 : r.chance(50) ? 1 : int(r.next() % 6));
     L.stopTime = r.chance(10) ? r.any(1) : r.chance(30) ? -1.0f : r.uni(0.0f, 1.0f);
     L.lastDir = r.chance(50) ? Vec3{0, 0, 0} : dir(r);
@@ -653,7 +645,6 @@ int main(int argc, char** argv) {
     g_a.input = r.chance(80);
     g_a.binding = r.chance(80);
     g_a.analog = r.chance(50);
-    g_a.same = r.chance(70);
     g_a.ahead = r.chance(70);
     g_a.end = r.chance(50);
     g_a.env = r.chance(80);

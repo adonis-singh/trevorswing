@@ -57,7 +57,7 @@ void BeamMoveInputs(BeamMoveLocal& L, float dt, float inputMotionAngle, float tm
   L.idleTime = !pos && !neg ? dt + L.idleTime : 0.0f;
   L.f2ac &= ~0x20;
   if (L.f2ac & 0x10) {
-    if (env.SameEntity(L.next.handle, ref.handle)) {
+    if (L.next.handle != ref.handle) {  // 0x34d2b70
       const float t = L.next.t;
       bool skip = false;
       if (!(t >= 0.5f)) {
