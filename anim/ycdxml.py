@@ -3,8 +3,8 @@
 read(path) -> {anim_hash: {"frames": N, "duration": s, "tracks": {(bone_id, track): (N, C) float array}}}
   Rotation tracks (track 1, 6) come back as xyzw quaternions (C = 4), vectors (tracks 0, 5, 7) as C = 3.
 write(path, clips) with clips = [(name, {"fps": f, "rot": {bone_id: (N, 4) xyzw}, "pos": {bone_id: (N, 3)}})]
-  One animation per clip, named "<name>_anim"; RawFloat channels; rotations stored as x, y, z plus
-  CachedQuaternion1 rebuilding w (QuatIndex 3), each frame's quaternion flipped to w >= 0.
+  One animation per clip, named "<name>_anim"; RawFloat channels; rotations made hemisphere-continuous, then per
+  sequence three components plus CachedQuaternion1 rebuilding the fourth (QuatIndex), one that keeps its sign.
 Sequences hold SEQ_LIMIT + 1 frames and overlap by one frame, and BoneIds are sorted by (track, bone id), as in
 Rockstar's clips.
 """
@@ -101,16 +101,32 @@ def _raw(values):
             + "</Values></Item>")
 
 
+def _continuous(q):
+    q = q.copy()
+    for i in range(1, len(q)):
+        if np.dot(q[i], q[i - 1]) < 0:
+            q[i] = -q[i]
+    return q
+
+
 def _quat_channels(q):
-    q = np.where(q[:, 3:4] < 0, -q, q)
-    return "".join(_raw(q[:, i]) for i in range(3)) + '<Item><Type value="CachedQuaternion1" /><QuatIndex value="3" /></Item>'
+    # The game rebuilds component QuatIndex as +sqrt(1 - others^2) and interpolates the stored channels, so the
+    # rebuilt one must keep its sign over the sequence: with w a yaw through 180 flips x, y, z between two keys.
+    kept = [i for i in range(4) if (q[:, i] >= 0).all() or (q[:, i] <= 0).all()]
+    if not kept:
+        raise ValueError("no quaternion component keeps its sign over the sequence")
+    k = max(kept, key=lambda i: np.abs(q[:, i]).min())
+    q = -q if (q[:, k] < 0).any() else q
+    return ("".join(_raw(q[:, i]) for i in range(4) if i != k)
+            + f'<Item><Type value="CachedQuaternion1" /><QuatIndex value="{k}" /></Item>')
 
 
 def write(path, clips):
     clip_items, anim_items = [], []
     for name, data in clips:
         # the game only finds tracks when BoneIds are sorted by (track, bone id), as in Rockstar's clips
-        tracks = sorted([(b, 1, q) for b, q in data["rot"].items()] + [(b, 0, p) for b, p in data["pos"].items()],
+        tracks = sorted([(b, 1, _continuous(q)) for b, q in data["rot"].items()]
+                        + [(b, 0, p) for b, p in data["pos"].items()],
                         key=lambda x: (x[1], x[0]))
         n = len(tracks[0][2])
         dur = (n - 1) / data["fps"]
