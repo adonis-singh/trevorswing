@@ -384,3 +384,19 @@ perpendicular wall's top, at z 48.23 over no support. Peter's target is kind 2 (
   processor) and jumpProcEnter does only mover flags + predictor, not HeroStateJump OnEnter 0x12db620 (port
   st::JumpOnEnter, which HostFallProc runs for Fall only). 0.566658 is the 0x4ca735f3 time of Web_Swing_Jump_Low
   (0x34910153), the clip of the snapshot's take. loadCfg39 likewise copies the driver's entity config.
+
+## 10-02 19:35 swing jump processor OnEnter hosted (b1a9e06a)
+
+- AirDriver::jumpProcEnter now runs st::JumpOnEnter (HeroStateJump_OnEnter 0x12db620, which every Jump state's vf11
+  calls first) through HostFallProc::jumpEnter, with the state class's virtuals as st::JumpClass: vf40 entry anim,
+  vf45 (+0x474 bit 6), vf46 (playing instance counts). HeroStateJump (also SwingJump, JumpOverLedge, JumpDismount):
+  JumpVf40 0x12de130 ported, 1, 1. Fall: FallVf40, 0, 1. AirTrick2: 0, 0, 0 (0x12c2780/90/a0). MeleeAir: [proc+0x4dc]
+  0x1243bd0, 1, 1. Deleted: the hand-copied mover flags / predictor reset and SwingAnim::airEnter (Fall's vf40 used
+  for jumps).
+- tse_game (debug print, reverted) f3c0 per clip: Web_Swing_Jump_Low 0.567, Web_Swing_Jump_Mid_Long 0.900 (rate 0.85),
+  Web_Swing_Jump 0.833 on the air_zip pad (rate 0.87, was 0.61 on the snapshot's 0.567), point launch 0.833, perch
+  0.433. f3b8 now from the request (26.86 instead of the snapshot's 28.59).
+- air_host, airtrick_host, state_swing_jump, state_fall_proc pass; state_jump_dismount_oracle 200000 cases 3000000
+  checks 0 mismatches. Its ctest entry (difftest) passes the recordings path as the case count, so ctest runs 0 cases
+  and reports FAIL.
+- Still a stand-in: loadCfg39 copies the driver's vf39 entity config (+0x268 apex key etc.) from the snapshot.
