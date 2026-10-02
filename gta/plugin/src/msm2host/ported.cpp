@@ -1303,6 +1303,7 @@ private:
                                  o->macro());
             o->camera_.targetAt(0, p, flags, o->camWorld_);
         }
+        Vec3 position() override { return xyz(o->camera_.target().mat.r[3]); }
         Vec3 last() override { return o->camera_.targetLastPos(); }
     };
 

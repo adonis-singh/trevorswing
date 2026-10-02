@@ -318,7 +318,7 @@ public:
     WeaponD8Bytes& WeaponD8() override { return g_.d8; }
     uint32_t FrameValue() override { return __builtin_bit_cast(uint32_t, static_cast<float>(f_.now)); }
     float TrackerF154() override { return f_.terminal; }
-    Vec3 CameraVf36() override { return f_.camForward; }
+    Vec3 CameraVf36() override { return f_.camTarget->position(); }
     uint32_t* CameraModes() override { return reinterpret_cast<uint32_t*>(&f_.camTarget->state().src.mode); }
     void Camera1061090(const Vec3& v) override { f_.camTarget->at(v, 0); }
     CameraEnterBytes& CameraBytes() override { return g_.camBytes; }
