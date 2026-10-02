@@ -28,6 +28,7 @@
 #include "fallproc.h"
 #include "overledge.h"
 #include "predict.h"
+#include "surface.h"
 #include "tminput.h"
 #include "traversal.h"
 
@@ -127,6 +128,7 @@ struct AirFrame {
     const uint8_t* swingCfg;              // HeroSwingConfig, 0x10a0 bytes
     const uint8_t* heroA0;                // [cache+0x50] +0xa0..+0xaf (character bytes; vf27 reads +0xa0, +0xa8)
     const HostStickLock* stickLock;       // the hero's HeroInputWorldLockToAngle (HostZip::stickLock)
+    HostSurfaces* platform;               // the mover's rider (0x35139d0: MoverStandard +0x740)
 };
 
 // What the swing side provides to the checks.

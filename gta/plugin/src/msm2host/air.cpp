@@ -618,8 +618,8 @@ public:
     UpdateEnv(msm2::state::AirDriver& d, const AirFrame& f) : d_(d), f_(f) {}
 
     void Vf42(float) override {}  // 0x12ec610: HeroStateJumpAimAction (combat aim)
-    Quat PlatformYaw() override { return {0, 0, 0, 1}; }
-    Vec3 PlatformPoint(const Vec3& p) override { return p; }
+    Quat PlatformYaw() override { return f_.platform->yaw(); }
+    Vec3 PlatformPoint(const Vec3& p) override { return f_.platform->point(p); }
     float TimeInState() override { return static_cast<float>(f_.now - d_.enterTime); }
     const Mat4& Transform() override { return f_.xf; }
     float AimYaw() override { return 0.0f; }

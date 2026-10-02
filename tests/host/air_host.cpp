@@ -365,6 +365,8 @@ int main(int argc, char** argv) {
       msm2host::AirFrame f{};
       const msm2host::HostStickLock noStickLock;  // sessions where MSM2 holds one are unhosted below
       f.stickLock = &noStickLock;
+      msm2host::HostSurfaces noPlatform;  // the recordings' air frames ride nothing
+      f.platform = &noPlatform;
       f.xf = st::load<Mat4>(c->pre_dump("xform"));
       f.mover = mover;
       if (auto prev = terminal.find(c->frame - 1); prev != terminal.end()) {
