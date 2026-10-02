@@ -92,10 +92,10 @@ struct Task {
 };
 std::vector<Task> g_tasks;
 
-// swing_enter_jump: the request the next padscript starts on the frame that reads `row` (-1: none).
+// swing_enter_jump: the start the next padscript enters on the frame that reads `row` (-1: none).
 struct ArmedJump {
     int row = -1;
-    uint8_t req[0xb0];
+    msm2host::JumpSeed seed;
 } g_armedJump;
 
 // swing_enter_perch: the row of the next padscript on which the traversal starts perched (-1: none).
@@ -781,7 +781,7 @@ void handle(long id, const std::vector<std::string>& a) {
                                                        msm2host::g_padScript.startFrame, frames, qpcMicros()));
                                if (g_armedJump.row >= 0 && frame == msm2host::g_padScript.startFrame + g_armedJump.row) {
                                    g_host.groundEntry = true;
-                                   g_host.forceEnter(nullptr, g_armedJump.req);
+                                   g_host.forceEnter(nullptr, &g_armedJump.seed);
                                    reply(0, "evt", fmt("enter_jump frame=%d row=%d", frame, g_armedJump.row));
                                    g_armedJump.row = -1;
                                }
@@ -827,14 +827,16 @@ void handle(long id, const std::vector<std::string>& a) {
         if (was) g_host.forceExit();
         reply(id, "ok", fmt("was_active=%d ", was) + g_host.status());
     } else if (c == "swing_enter_jump") {
-        // swing_enter_jump ROW HEX: for the next padscript, enter traversal mode in HeroStateJump with this request
-        // on the frame that reads row ROW, before the host's step of that frame; until then the host takes no ground
-        // jump of its own (the script's earlier A presses are Peter's perch). HEX: the 0xb0 bytes of a recorded
-        // HeroStateJumpLocal_OnEnter 'data' (FallData) with its world vectors turned into the host's frame.
+        // swing_enter_jump ROW HEX FX FZ: for the next padscript, enter traversal mode in HeroStateJump with this
+        // request on the frame that reads row ROW, before the host's step of that frame, the hero facing (FX, 0, FZ);
+        // until then the host takes no ground jump of its own (the script's earlier A presses are Peter's perch).
+        // HEX: the 0xb0 bytes of a recorded HeroStateJumpLocal_OnEnter 'data' (FallData), FX FZ the hero's forward
+        // there (pre 'xform' row 2), both turned into the host's frame (MSM2 space).
         const std::string& h = a.at(2);
-        if (h.size() != 2 * sizeof g_armedJump.req) throw std::runtime_error("swing_enter_jump: want 0xb0 bytes of hex");
-        for (size_t i = 0; i < sizeof g_armedJump.req; ++i)
-            g_armedJump.req[i] = uint8_t(std::stoul(h.substr(2 * i, 2), nullptr, 16));
+        if (h.size() != 2 * sizeof g_armedJump.seed.req) throw std::runtime_error("swing_enter_jump: want 0xb0 bytes of hex");
+        for (size_t i = 0; i < sizeof g_armedJump.seed.req; ++i)
+            g_armedJump.seed.req[i] = uint8_t(std::stoul(h.substr(2 * i, 2), nullptr, 16));
+        g_armedJump.seed.forward = {std::stof(a.at(3)), 0.0f, std::stof(a.at(4))};
         g_armedJump.row = n(a, 1);
         g_host.groundEntry = false;
         reply(id, "ok", fmt("armed row=%d", g_armedJump.row));

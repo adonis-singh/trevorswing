@@ -1,12 +1,13 @@
 // tse_game: the standalone engine's game loop, headless and scripted for now.
 //   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --tuning <.tst>
 //            --anim-graph <data/anim/graph> [--frames-every N] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
-//            [--enter-jump ROW HEX] [--enter-perch ROW] [--zip-hands HANDS] [--camera RX RZ] [--answers <file>]
+//            [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] [--zip-hands HANDS] [--camera RX RZ] [--answers <file>]
 // --gta is the player's GTA V Enhanced directory: its exe's data sections are mapped at boot (tse::mapGtaImage) for
 // the translated GTA systems, whose timers there (tse::timer) advance once per frame.
 // Replays a harness pad script (harness/pads/*.pad: frames buttons lt rt lx ly rx ry [dt]) at 60 Hz; the traversal
 // steps with the row's MSM2 dt when the script has one. --enter-jump is the plugin's swing_enter_jump: HeroStateJump
-// with this 0xb0-byte request (FallData, MSM2 space) on row ROW, and no ground jump of the ped's own before it.
+// with this 0xb0-byte request (FallData, MSM2 space) on row ROW, the hero facing (FX, 0, FZ), and no ground jump of
+// the ped's own before it.
 // --enter-perch starts HeroStateBeamIdle on row ROW on the LS point perch closest to the ped (the perched openings).
 // --zip-hands is the plugin's zip_hands: MSM2's hand per zip, which the zip's two-sided hand pick keeps.
 // --camera points the follow camera stand-in along GTA's camera rotation (order 2) until the traversal's camera takes over. The player ped starts
@@ -110,11 +111,12 @@ int main(int argc, char** argv) {
     simd::setcsr(kGtaMxcsr);
     if (argc < 16)
         fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <dir> --tuning <.tst> "
-              "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX] [--enter-perch ROW] "
+              "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] "
               "[--zip-hands HANDS] [--camera RX RZ] [--answers <file>]");
     std::string outDir = argv[5], gtaDir, tuning, animGraph, audioDir, zipHands;
     int every = 0, jumpRow = -1, perchRow = -1;
     uint8_t jumpReq[0xb0];
+    mh::Vec3 jumpForward{};
     CameraAim aim;
     Conditions cond;
     cond.hour = 13, cond.minute = 0, cond.weather = "EXTRASUNNY";
@@ -130,12 +132,13 @@ int main(int argc, char** argv) {
         else if (k == "--zip-hands") zipHands = v;
         else if (k == "--cond") cond.hour = std::stoi(v.substr(0, 2)), cond.minute = std::stoi(v.substr(2, 2)), cond.weather = v.substr(5);
         else if (k == "--enter-jump") {
-            if (i + 2 >= argc) fatal("--enter-jump ROW HEX");
+            if (i + 4 >= argc) fatal("--enter-jump ROW HEX FX FZ");
             const std::string h = argv[i + 2];
             if (h.size() != 2 * sizeof jumpReq) fatal("--enter-jump: want 0xb0 bytes of hex");
             for (size_t b = 0; b < sizeof jumpReq; b++) jumpReq[b] = uint8_t(std::stoul(h.substr(2 * b, 2), nullptr, 16));
             jumpRow = std::stoi(v);
-            i++;
+            jumpForward = {std::stof(argv[i + 3]), 0.0f, std::stof(argv[i + 4])};
+            i += 3;
         } else if (k == "--camera") {
             if (i + 2 >= argc) fatal("--camera RX RZ");
             aim = {true, std::stof(v), std::stof(argv[i + 2])};
@@ -229,7 +232,7 @@ int main(int argc, char** argv) {
             // An armed jump (the plugin's swing_enter_jump) or perch enters on its row; until then no ground jump of its
             // own.
             bool enter;
-            if (static_cast<int>(f) == jumpRow) s.jump = jumpReq, enter = true;
+            if (static_cast<int>(f) == jumpRow) s.jump = jumpReq, s.forward = jumpForward, enter = true;
             else if (static_cast<int>(f) == perchRow) s.perch = true, enter = true;
             else enter = ped.grounded ? jumpRow < 0 && perchRow < 0 && trav->ground(!groundPrev, dt, pad, s, world) : press;
             groundPrev = ped.grounded && !enter;

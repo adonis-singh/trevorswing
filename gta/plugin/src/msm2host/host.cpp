@@ -74,7 +74,7 @@ void Host::init(const std::string& volumesPath, const std::string& tuningPath, c
     anim_.load();
 }
 
-void Host::forceEnter(const float* velGta, const uint8_t* jump, bool perch) {
+void Host::forceEnter(const float* velGta, const JumpSeed* jump, bool perch) {
     if (active_) throw std::runtime_error("traversal already active");
     enter(velGta, jump, perch);
 }
@@ -97,10 +97,10 @@ Seed Host::seed(const float* velGta) const {
     return s;
 }
 
-void Host::enter(const float* velGta, const uint8_t* jump, bool perch) {
+void Host::enter(const float* velGta, const JumpSeed* jump, bool perch) {
     Ped p = player();
     Seed s = seed(velGta);
-    s.jump = jump;
+    if (jump) s.jump = jump->req, s.forward = jump->forward;
     s.perch = perch;
     fallHold_ = false;
     setRagdoll(p, false);

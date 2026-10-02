@@ -32,6 +32,12 @@ struct Frame {  // last frame, for status and CSV logging
     GVec drift{};  // where GTA's physics step left the ped minus the position commanded for it (after the draw)
 };
 
+// swing_enter_jump's start: a HeroStateJump request (Seed::jump) and the hero's forward at it (MSM2 space).
+struct JumpSeed {
+    uint8_t req[0xb0];
+    Vec3 forward;
+};
+
 class Host {
 public:
     void init(const std::string& volumesPath, const std::string& tuningPath, const std::string& animGraphDir,
@@ -39,8 +45,9 @@ public:
     void tick();
     void shutdown();
     // Enter traversal mode now (scripted start, as MSM2's 0x113f010), optionally seeding this velocity (GTA space),
-    // in HeroStateJump with `jump` (Seed::jump) when given, perched (Seed::perch) with `perch`, else in Fall.
-    void forceEnter(const float* velGta, const uint8_t* jump = nullptr, bool perch = false);
+    // in HeroStateJump with `jump` (Seed::jump, facing its forward) when given, perched (Seed::perch) with `perch`,
+    // else in Fall.
+    void forceEnter(const float* velGta, const JumpSeed* jump = nullptr, bool perch = false);
     // End traversal mode now and hand the ped back to GTA with the traversal's last velocity.
     void forceExit();
 
@@ -60,7 +67,7 @@ public:
 
 private:
     Seed seed(const float* velGta) const;
-    void enter(const float* velGta, const uint8_t* jump = nullptr, bool perch = false);
+    void enter(const float* velGta, const JumpSeed* jump = nullptr, bool perch = false);
     void exit(const char* why);
     void endEase();  // destroys the camera the hand-back eases out of
 

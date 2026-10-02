@@ -14,8 +14,8 @@ the left side is the standalone engine (tse_game) on the same pad (GOAL.md Phase
 Config (sbs/<cfg>.json): `msm2` session dir (recorded with video), `pad` (the session's pad script), `spot` (GTA
 x, y, roof z, heading: where the hero path starts and the direction it leaves in, from sbs_spot.py), `clock`,
 `weather`, `window` (default script frame range of the render), `seed_takeoff` (true: the host enters
-HeroStateJump at the MSM2 hero's takeoff row with his recorded request, plugin `swing_enter_jump <row> <hex>`; lead
-ruling 10-01 21:37, for the perch jump the host does not have), or `start_perch` (true: the host starts in
+HeroStateJump at the MSM2 hero's takeoff row with his recorded request and facing, plugin
+`swing_enter_jump <row> <hex> <fx> <fz>`; lead ruling 10-01 21:37, for the perch jump the host does not have), or `start_perch` (true: the host starts in
 HeroStateBeamIdle on the GTA point perch at the spot from script frame 0, plugin `swing_enter_perch 0`; the spot is a
 perch from sbs_spot.py, and GTA's camera starts at MSM2's row-0 yaw and pitch: there is no turn calibration and no
 lead pass, the host plays the whole script). Every run also gives the host MSM2's hand per web zip (plugin
@@ -357,7 +357,7 @@ def run(cfg_path: Path) -> None:
         write_pad(rows[:entry + 1], dts, lead_pad)
         pos = gtactl.out_size()
         if seed:
-            send(f"swing_enter_jump {seed[0]} {seed[1]}")
+            send("swing_enter_jump " + " ".join(map(str, seed)))
         send(f"padscript_camera {cam_row} {cam_yaw_want} {cam_pitch_want}")
         send(f"log sbs_{name}_lead")
         send(f"padscript {lead_pad}", entry / 30 + 60)
@@ -387,7 +387,7 @@ def run(cfg_path: Path) -> None:
         send("swing_enter_perch 0")
     else:
         if seed:
-            send(f"swing_enter_jump {seed[0]} {seed[1]}")
+            send("swing_enter_jump " + " ".join(map(str, seed)))
         send(f"padscript_camera {cam_row} {cam_yaw_want} {cam_pitch_want}")
     if hands:
         send(f"zip_hands {hands}")
@@ -510,7 +510,8 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path) -> N
     FollowCameraMover) to the pitch_pivot joint the camera follows (fc_pivot_m pre 'm' row 3), camera.spec, and the
     camera's yaw (degrees, atan2 in (x, z) of the same matrix's row 2, its forward) and pitch (degrees up).
     takeoff: script frame and hex of the first HeroStateJumpLocal_OnEnter request (pre 'data', the FallData the
-    Jump enters with, state-machine.spec) at or after script frame 0.
+    Jump enters with, state-machine.spec) at or after script frame 0, and the hero's forward x z there (pre 'xform'
+    row 2; MSM2 often jumps off at an angle to it).
     dtf, per script frame from 0: the game's frame time (the recording's per-frame dt, seconds) and, while the pad
     script plays, the pad state the game got (buttons '-' or hex, triggers, sticks; empty after the script).
     handsf: per web zip entry from script frame 0 (zip_p_enter pre 'td', zip.spec), the hand it attached with: L
@@ -531,7 +532,10 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path) -> N
             piv[c.frame] = m4(dumps[(0, "m")].data)[3, :3]
         elif hook == "HeroStateJumpLocal_OnEnter":
             if jump is None and c.phase == 0 and c.frame >= s0:
-                jump = (c.frame - s0, dumps[(0, "data")].data)
+                fwd = m4(dumps[(0, "xform")].data)[2, :3]
+                if abs(fwd[1]) > 0.01:
+                    raise RuntimeError(f"{sdir}: hero not upright at the takeoff (forward {fwd})")
+                jump = (c.frame - s0, dumps[(0, "data")].data, fwd[[0, 2]] / np.linalg.norm(fwd[[0, 2]]))
         elif hook == "zip_p_enter":
             if c.phase == 0 and c.frame >= s0:
                 hand = struct.unpack_from("<I", dumps[(0, "td")].data, 0x83)[0] & 0x3000
@@ -549,7 +553,7 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path) -> N
                     f"{math.degrees(math.asin(m[2, 1] / np.linalg.norm(m[2, :3]))):.3f}\n")
     if jump is None:
         raise RuntimeError(f"{sdir}: no HeroStateJumpLocal_OnEnter after script frame 0")
-    takeoff.write_text(f"{jump[0]}\n{jump[1].hex()}\n")
+    takeoff.write_text(f"{jump[0]}\n{jump[1].hex()}\n{jump[2][0]:.6f} {jump[2][1]:.6f}\n")
     handsf.write_text(hands + "\n")
     pads = {p.frame: p for p in rec.pads if p.source}
     with open(dtf, "w") as f:
@@ -592,11 +596,12 @@ def zip_hands(cfg: dict) -> str:
     return msm2_rec(ROOT / cfg["msm2"])[3].read_text().strip()
 
 
-def takeoff_seed(cfg: dict) -> tuple[int, str]:
-    """(script frame, request hex) of the MSM2 hero's takeoff with its direction turned about the up axis the way
-    sbs_spot.py turns the path: its first 2 m of horizontal travel onto the spot heading."""
+def takeoff_seed(cfg: dict) -> tuple[int, str, float, float]:
+    """(script frame, request hex, forward x, forward z) of the MSM2 hero's takeoff with its direction and the hero's
+    forward turned about the up axis the way sbs_spot.py turns the path: its first 2 m of horizontal travel onto the
+    spot heading."""
     sdir = ROOT / cfg["msm2"]
-    row, hexdata = msm2_rec(sdir)[1].read_text().split()
+    row, hexdata, fx, fz = msm2_rec(sdir)[1].read_text().split()
     h = math.radians(cfg["spot"]["heading"])
     a = math.atan2(-math.cos(h), -math.sin(h)) - msm2_path_dir(sdir)  # GTA forward (-sin h, cos h) in MSM2 (x, z)
     b = bytearray.fromhex(hexdata)[:FALL_DATA_SIZE]
@@ -605,7 +610,8 @@ def takeoff_seed(cfg: dict) -> tuple[int, str]:
             raise RuntimeError(f"{sdir}: takeoff request +{o:#x} is set; its frame is not known")
     x, y, z = struct.unpack_from("<3f", b, FALL_DATA_DIR)
     struct.pack_into("<3f", b, FALL_DATA_DIR, x * math.cos(a) - z * math.sin(a), y, x * math.sin(a) + z * math.cos(a))
-    return int(row), b.hex()
+    fx, fz = float(fx), float(fz)
+    return int(row), b.hex(), round(fx * math.cos(a) - fz * math.sin(a), 6), round(fx * math.sin(a) + fz * math.cos(a), 6)
 
 
 def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
