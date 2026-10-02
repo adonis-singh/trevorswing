@@ -5,8 +5,9 @@
 # the locks as no-ops (one thread), the thread-sync and thread-static paths as traps; braceForImpact's qsort compares
 # with 0x2190230. The Euphoria functions the simulator step's translation (engine/src/physics/simulator) calls are
 # exported here (nm_exports.txt; their sites from its traces rag_*.icalls). timeGetTime (the inst's NM seed +0xd8 on
-# its first activation) is the program's liftTimeGetTime; the other imports the activation reaches (worker thread
-# start 0x138500, the name compares) trap.
+# its first activation) is the program's liftTimeGetTime; strcmp is the C library's (ucrt's returns -1, 0 or 1); the
+# other imports the activation reaches (worker thread start 0x138500, the name compares) trap. The entries run on the
+# caller's stack (--rsp-arg): the step copies stack bytes it never wrote into the heap.
 set -eu
 cd "$(dirname "$0")/../../.."
 TICKS=$(python3 gta-re/nm_tables.py behaviours | awk '$3 != 0 {print $6}' | paste -sd,)
@@ -26,9 +27,11 @@ done
 python3 engine/tools/lift.py 2116fd0 liftedNmStep 'rcx:ptr,xmm1:f32->void' --follow --open-sites --gs gTeb \
   --entry '2116e00=liftedNmPreStep=rcx:ptr,xmm1:f32->void' --entry '2112c50=liftedNmPost=rcx:ptr,rdx:ptr,r8:ptr->void' \
   --entry '2114060=liftedNmActivate=rcx:ptr,rdx:ptr,r8:ptr,r9:ptr->rax' --vtables-global \
-  "${exports[@]}" --stack 0x10000 --site "217f5ec=@$TICKS" "${sites[@]}" --qsort 2190230 \
+  "${exports[@]}" --rsp-arg --site "217f5ec=@$TICKS" "${sites[@]}" --qsort 2190230 \
   --call '141e70=__builtin_trap();' --call '142280=__builtin_trap();' --call '142360=__builtin_trap();' \
   --call '241a5bc=__builtin_trap();' --call '241a624=__builtin_trap();' --call '241a7bc=__builtin_trap();' \
   --call '1388f0=(void)0;' --call '138920=(void)0;' --call '138150=(void)0;' --call '1381b0=(void)0;' \
-  --icall '5121374=(void)0;' --icall '51215ac=(void)0;' --icall '5121f0c=g[0] = liftTimeGetTime();' "${traps[@]}" \
+  --icall '5121374=(void)0;' --icall '51215ac=(void)0;' --icall '5121f0c=g[0] = liftTimeGetTime();' \
+  --icall '512285c=int r = std::strcmp((const char*)g[1], (const char*)g[2]); g[0] = (uint32_t)((r > 0) - (r < 0));' \
+  "${traps[@]}" \
   > engine/src/euphoria/2116fd0.inc

@@ -108,3 +108,18 @@ board 22:14).
   WaitForSingleObject 0x5121784, _Xbad_function_call 0x5121c34). The 56 RAGE functions stay copies here until the
   simulator tree exports them; the traces for its --executed come from the recapture (data/recordings/gta/
   nm_{activate,prestep,step,post}/trace.txt).
+- 03:20 recapture on gta5 (f10631f5 binary): nm_activate 10,157 pages, nm_prestep 3,188, nm_step 4,535, nm_post 2,190;
+  traces in data/recordings/gta/nm_*/trace.txt (+ .icalls, copied to traces/*_0320.icalls). nm_prestep 413 words, 0
+  diffs. nm_post holds setCharacterHealth (name 0x27eb172), which writes nothing here (same health). nm_activate
+  converged at round 11 but the final pre.bin re-read takes a path that needs page 0x13edc000 (the same in 4 runs):
+  gta_held_step.py does not replay after that re-read (handed to engine-ambient).
+- nm_step (1250 words) reached 0x220b780 at 0x2209744 (new site) and strcmp (slot 0x512285c, --icall: ucrt's
+  -1/0/1); 920 functions. Then 5 diffs: 4 are stack bytes the original never wrote, copied to the heap (struct
+  padding at 0x13ed65dc..6b9c). The tree now runs at the caller's rsp (--rsp-arg, nm.h calls take rsp first): 0 of
+  those. The last one, 0xb154e5c (w of a vector, 0x40f25c6c = 7.57 in original and game, 0 in the translation):
+  0x2171fb0 copies [r8] = stack vector 0x48018ba0 whose w lane its builder never writes; 0x48018bac was last written
+  by Wine's ucrtbase sinf (0x6ee00; |x| bits > 0x40e231d5 path saves x at [rbp-0x14] = entry rsp - 0x34 before
+  _fdclass 0x268c0). lift.py's CRT sinf runs crtSinf on the host stack, so the emulated stack keeps 0. The stack Wine's
+  sinf leaves depends on the path (prologue push rbp/rbx, [rbp-8] on the tiny path, the reduction 0x20080 and the
+  kernels 0x1c2e0/0x20340 with their own frames). Exact fix: lift Wine's ucrtbase math with lift.py (a second PE) so
+  it runs on the emulated stack; the simulator tree's CRT calls have the same property.

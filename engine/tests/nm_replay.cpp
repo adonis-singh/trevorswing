@@ -35,10 +35,12 @@ void setup(const ts::Regs& r) {
 int main(int argc, char** argv) {
     const held::Call calls[] = {
         {"nm_activate", {}, setup, 0x2114060,
-         [](const ts::Regs& r) { tse::euphoria::nmActivate(r.rcx, r.rdx, r.r8, r.r9); }},
-        {"nm_prestep", {}, setup, 0x2116e00, [](const ts::Regs& r) { tse::euphoria::nmPreStep(r.rcx, dtOf(r)); }},
-        {"nm_step", {}, setup, 0x2116fd0, [](const ts::Regs& r) { tse::euphoria::nmStep(r.rcx, dtOf(r)); }},
-        {"nm_post", {}, setup, 0x2112c50, [](const ts::Regs& r) { tse::euphoria::nmPost(r.rcx, r.rdx, r.r8); }},
+         [](const ts::Regs& r) { tse::euphoria::nmActivate(r.rsp, r.rcx, r.rdx, r.r8, r.r9); }},
+        {"nm_prestep", {}, setup, 0x2116e00,
+         [](const ts::Regs& r) { tse::euphoria::nmPreStep(r.rsp, r.rcx, dtOf(r)); }},
+        {"nm_step", {}, setup, 0x2116fd0, [](const ts::Regs& r) { tse::euphoria::nmStep(r.rsp, r.rcx, dtOf(r)); }},
+        {"nm_post", {}, setup, 0x2112c50,
+         [](const ts::Regs& r) { tse::euphoria::nmPost(r.rsp, r.rcx, r.rdx, r.r8); }},
     };
     const std::string dir = argc > 1 ? std::filesystem::path(argv[1]).filename().string() : "";
     for (const held::Call& c : calls)

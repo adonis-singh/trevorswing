@@ -89,13 +89,17 @@ dump (all pages reachable from a root) from the character and the instance at th
 ## Lift scope
 
 `engine/tools/euphoria/lift.sh` translates the step 0x2116fd0, the pre-step 0x2116e00, the message post 0x2112c50
-and the incoming transforms 0x2112cc0 into `engine/src/euphoria/2116fd0.inc` (one tree, four `--entry` points).
+and the activation 0x2114060 into `engine/src/euphoria/2116fd0.inc` (one tree, four entry points, each run at the
+caller's rsp with `--rsp-arg`: the step copies stack bytes it never wrote into the heap). The 11 Euphoria functions
+the simulator tree calls (`nm_exports.txt`) are exported. timeGetTime (the NM seed on a first activation) is the
+program's `liftTimeGetTime`, and strcmp is ucrt's (-1, 0 or 1).
 The scheduler's tick call 0x217f5ec dispatches to the 32 behaviour ticks (vf5 from `nm_tables.py behaviours`); the
 other virtual calls go to the targets the held calls' traces saw (`engine/tools/euphoria/traces/*.icalls`, one per
 capture), and every other indirect target aborts (`--open-sites`). The thread-static allocator paths trap, the
 profiler calls are no-ops, and a .rdata constant whose first qword is a function (a vtable the tree stores into
 objects) is the game's address (`lift.py --vtables-global`). `tse_nm_replay <capture>` runs the held call the
-capture's name starts with (nm_prestep, nm_step, nm_post, nm_incoming) against the original;
-`engine/tools/gta_nm_session.py` captures them in one drop. The calls out of
-Euphoria into RAGE (shape tests, the level, the articulated body) are inside the tree until lift.py's `--entry`
-splits them at the boundary with `ragdoll.md`.
+capture's name starts with (nm_activate, nm_prestep, nm_step, nm_post) against the original;
+`engine/tools/gta_nm_session.py` captures them in one drop. The calls out of Euphoria into RAGE (shape tests, the
+level, the articulated body) are inside the tree until the simulator tree exports them (56 functions, `--extern`).
+Wine's ucrt math leaves stack bytes the step reads (sinf saves x at entry rsp - 0x34 for |x| > 7.07); the
+translation's CRT copies run on the host stack and do not.
