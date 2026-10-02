@@ -108,7 +108,8 @@ struct RunDriver {
   int32_t turnMode;       // +0x324 0 the stick, 1 turn to the actor's forward, 2 the same scaled by the steering config
   float turnTime;         // +0x328
   Vec3 avoidPush;         // +0x32c velocity pushing the hero around avoid points, blended at 4 per second
-  uint8_t pad338[0x10];
+  Vec3 idleDir;           // +0x338 with +0x34f bit 1 the idle transition's facing direction
+  uint8_t pad344[4];
   float platformTime;     // +0x348 time with the mover's pubMode at 1
   uint8_t f34c;           // +0x34c 1 the speed jumps to the target, 8 the start/stop drives the motion
   uint8_t f34d;           // +0x34d 2 the stop's direction, 8 no motion while the mover's pubMode is 1
@@ -225,6 +226,43 @@ void RunStart(RunDriver& d, RunPhaseEnv& env);
 // Driver vf 0x110 0x1304ca0: the phase machine. 0 idle, 1 run, 2 start, 3 turn-around, 4 sprint stop, 5 / 6 gait
 // switch, 7 stop, 8 / 9 crowd clips (CrowdMode 1 / 2 after 3 s of phase 1).
 void RunPhaseStep(RunDriver& d, RunPhaseEnv& env);
+
+// The Update message 0x1307c20 sends (StateDriver 0x3678e20), members by crc32 key.
+struct RunUpdate {
+  const Vec3* startDir;  // 0x3536d00's direction: +0x1dc while +0x1e8 is set, else null
+  float yaw;             // 3cb31d7d the actor's heading plus the look yaw, wrapped to [-pi, pi)
+  float pitch;           // 3ecc7218 the actor's pitch plus the look pitch, wrapped
+  uint8_t gait;          // 8011f4c8
+  bool hasF1e8;          // c9a08f92 is sent only when +0x1e8 changed since the last Update or with +0x154
+  int32_t f1e8;
+  int32_t direction;     // bcb74ebf
+};
+
+// [driver+0x110] (HeroTransitionManager) requests return true when the transition is taken.
+struct RunTransitionEnv : virtual RunStateEnv {
+  virtual bool Tm330() = 0;                          // vf+0x330 0x1114d00(0)
+  virtual bool TmTimePassed() = 0;                   // 0x1135fd0(tm): clock 0xc10e6e0 >= [tm+0xa80] (doubles)
+  virtual bool WallRun() = 0;                        // vf+0x5c8 TransitionWallRun 0x1127070(8, 0, 0, 0.0)
+  virtual bool Strafe() = 0;                         // vf+0x6e8 0x112e790(1, 0xc4a88e8a, 0, 0, 0): HeroStateStrafe
+  // vf+0x6f0 0x112e950(data from 0x1134ec0 with +0 1, +4 0xc4a88e8a, +0x10 alerted): HeroStateStrafeStand
+  virtual bool StrafeStand(bool alerted) = 0;
+  virtual bool AimPreFire(uint32_t anim) = 0;        // vf+0x2a0 0x110f4e0(anim): HeroStateAimModePreFire
+  virtual bool Tm113b4e0() = 0;                      // 0x113b4e0(tm, 1)
+  virtual bool Tm88() = 0;                           // vf+0x88 0x1103a90(1, 0)
+  // vf+0x68 TransitionIdle 0x1103080(0, 0, 0, flag, anim, dir, blend, 0, 0, 0, 0, 0.0, 0)
+  virtual bool TransitionIdle(uint8_t flag, uint32_t anim, const Vec3* dir, float blend) = 0;
+  virtual bool Alerted() = 0;                        // [cache+0x128] non-null with +0x68 != 0
+  virtual bool CombatStance() = 0;                   // [cache+0x2a8] non-null with +0x50 == 2
+  virtual Vec3 MoverFacing() = 0;                    // [cache+0xf8] +0x680
+  // Driver vf 0xf0 0x1304ae0(&yaw, &pitch, 0, 0): [cache+0x118] vf+0x58 and vf+0x50.
+  virtual void LookOffsets(float* yaw, float* pitch) = 0;
+  virtual void SendUpdate(const RunUpdate& u) = 0;
+};
+
+// 0x1307c20: the Update message sent when Run hands over.
+void RunSendUpdate(RunDriver& d, RunTransitionEnv& env);
+// Driver vf 0xe0 0x1304730 (CheckTransitions): Run's exits (strafe, aim, idle, wall run); true when one is taken.
+bool RunCheckTransitions(RunDriver& d, RunTransitionEnv& env);
 
 // Driver vf 0x140 0x13055c0 with its tail 0x1307f40: the start / stop event times, read once per phase.
 void RunPhaseEvents(RunDriver& d, RunPhaseEventsEnv& env);

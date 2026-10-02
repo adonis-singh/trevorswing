@@ -1047,4 +1047,62 @@ Vec3 RunMotion(RunDriver& d, const Vec3& dir, float speed, float target, float d
   return out;
 }
 
+void RunSendUpdate(RunDriver& d, RunTransitionEnv& env) {
+  RunUpdate u{};
+  u.startDir = d.f1e8 ? &d.startDir : nullptr;
+  float yawOff, pitchOff;
+  env.LookOffsets(&yawOff, &pitchOff);
+  const Vec3 f = Row(env.ActorXform(), 2);
+  u.yaw = WrapPi(float(sf(Atan2(f.x, f.z)) + sf(yawOff)));
+  u.pitch = WrapPi(float(sf(-Atan2(f.y, Len2(f))) + sf(pitchOff)));
+  u.gait = uint8_t(d.gait);
+  u.hasF1e8 = d.f1ec != d.f1e8 || d.f154;
+  u.f1e8 = d.f1e8;
+  if (u.hasF1e8) d.f1ec = d.f1e8;
+  u.direction = d.direction;
+  env.SendUpdate(u);
+}
+
+bool RunCheckTransitions(RunDriver& d, RunTransitionEnv& env) {
+  if (env.Tm330()) return true;
+  if (d.runHeld && env.TmTimePassed() && env.WallRun()) return true;
+  if (Unset(d.timer28c)) {
+    if (d.gait != kGaitSprint && env.Strafe()) return true;
+    if (env.StrafeStand(env.Alerted())) return true;
+  }
+  const bool stance = env.CombatStance();
+  const bool ready = d.phase == 2 || d.phase == 3 ? env.TimeInPhase() >= d.f204 : true;
+  const bool blocked = !(0.0f >= d.forcedTime);
+  const uint32_t anim = d.allowIdleValue ? uint32_t(d.allowIdleValue) : stance ? 0x372c3dd7u : 0xc4a88e8au;
+  const Vec3 fwd = env.MoverFacing();
+  Vec3 dir{0.0f, 0.0f, 0.0f};
+  bool hasDir = false;
+  if (ready) {
+    const Vec3& p = d.prevDir;
+    const sf dot = (sf(fwd.y) * sf(p.y) + sf(fwd.x) * sf(p.x)) + sf(fwd.z) * sf(p.z);
+    if (dot > 0.5f && d.gait != kGaitWalk) {
+      dir = p;
+      hasDir = true;
+    }
+  }
+  if (!blocked) {
+    if (env.AimPreFire(anim)) return true;
+    if (ready && env.Tm113b4e0()) {
+      RunSendUpdate(d, env);
+      return true;
+    }
+  }
+  if (!(d.f34c & 4) && !(env.TimeInState() >= 0.25f) && !blocked && env.Tm88()) return true;
+  if (ready && (d.f34f & 2)) {
+    dir = d.idleDir;
+    hasDir = true;
+  }
+  if (!(0.04f >= d.startFade) && !blocked && ready &&
+      env.TransitionIdle((d.f34f >> 3) & 1, anim, hasDir ? &dir : nullptr, d.f220)) {
+    RunSendUpdate(d, env);
+    return true;
+  }
+  return false;
+}
+
 }  // namespace msm2::state

@@ -33,11 +33,14 @@ Phase A, `HeroStateRunLocal` motion 0x1308910:
    sprint flag and the walk/run threshold, and returns the target speed: the gait's min..max (input block [0..1]
    walk, [2..3] run, [4..5] sprint, [6] walk/run stick threshold) by stick magnitude; in a start (`+0x144` 2) it
    fades out over `+0x174` 0.03..0.10.
-7. vf34 0x1304ca0 (crowd step-around: 'Crowd_Strafe', 'StepAround_Rht').
+7. vf34 0x1304ca0: the phase machine (RunPhaseStep below; phases 8 / 9 are the crowd clips 'Crowd_Strafe',
+   'StepAround_Rht').
 8. vf23 0x1303ab0 (+0xb8): the facing. vf22 0x13030c0 (+0xb0): the Motion vector, see below.
 9. A goto driver (HeroInputDriverGoto, [cache+0x2c8]) can bend facing and Motion inside its angle window.
 10. vf51, 0x1306c60, 0x1306610, vf24 (+0xc0, 0.15, 6.0): final Motion / facing adjustments.
-11. 0x0f31e30 (traversal tracker, 0.7): pushes Motion around obstacles.
+11. 0x0f31e30 (traversal tracker 0xb1f3990, 0.7): the path constraint 0xf31740. Only when the tracker's entity
+   handle +0xfc resolves to a kind-4 entity (+0x5f) it projects Motion and Facing onto that entity's spline
+   (0x29e7250, 0x429df0, 0x3108c00, 0x310f440); else false. Free roam has no such path.
 12. Action message: Motion cb86ef8f (vec3), Facing b37847ee (vec3), 71e819a6 (`+0x170`, stick magnitude), c9a08f92
     (`+0x1e8`), AnimRateScale c6d5613e (`+0x1f4`), Direction bcb74ebf (`+0x19c`), SpeedIndex 8011f4c8 (`+0x188`),
     SnapFacing 7a248ff0 (`+0x150` bit 3), 5263ab89 (`+0x150` bit 4), Sprinting f877c628 (`+0x241`), 955047ae
@@ -49,9 +52,20 @@ forward), 5becae87 to `+0x13c` (default -101), stick magnitude, then calls vf22 
 `MoverStandard_Move(mover, Motion, Facing, SnapFacing, 1)`. So Run's position comes from Motion, not from root
 motion, except in the phases where vf22 takes the graph's root motion.
 
-Phase B, `HeroStateRunLocal` update 0x1307c20: Update message with Yaw 3cb31d7d and Pitch 3ecc7218 (head aim:
-vf30 angles plus the actor's own, wrapped to +-pi), SpeedIndex, c9a08f92 (only when changed or `+0x154`),
-Direction; vf31 (+0xf8) adds to it.
+Phase B 0x130a1d0: vf 0x108 0x1304ba0 (a look message with vf30's yaw / pitch, then 0x28ce350 on the graph),
+vf 0x118 0x13053c0 (power jump), then the Update message 0x1307c20 when the last message is older than global
+0x99e8170 (0.1 s), `+0x1e8` changed since the last Update (`+0x1ec`) or `+0x154`. 0x1307c20: Yaw 3cb31d7d and
+Pitch 3ecc7218 (vf30's look offsets plus the actor's heading and pitch from its row 2, wrapped to +-pi),
+SpeedIndex, c9a08f92 (only when changed or `+0x154`), Direction; vf31 (+0xf8) adds nothing for Run. Run's exits
+send it too.
+
+CheckTransitions vf28 0x1304730, in order: transition manager vf 0x330; with `+0x240`, 0x1135fd0 (clock past tm
++0xa80) and TransitionWallRun(8); while `+0x28c` is 0: Strafe (+0x6e8, not when sprinting) and StrafeStand
+(+0x6f0, alerted = [cache+0x128] +0x68); then, unless `+0x290` > 0: AimModePreFire (+0x2a0) with the idle anim
+(`+0x210`, else 0x372c3dd7 in combat stance [cache+0x2a8] +0x50 == 2, else 0xc4a88e8a) and 0x113b4e0 (needs the
+start / stop past `+0x204`); +0x88 in the first 0.25 s (not with `+0x34c` bit 2); TransitionIdle (+0x68) once
+the start's fade `+0x174` is past 0.04, facing `+0x164` when it is within 60 deg of mover +0x680 (not at walk)
+or `+0x338` with `+0x34f` bit 1, flag `+0x34f` bit 3, blend `+0x220`. 0x113b4e0 and Idle send the Update.
 
 Processor vf20 0x12ffdb0: the lean. Turn rate from the angle between the actor forward and the facing (signed
 by the up axis, times 57.3), sprung into `+0x130` with the Steering config (walk 0x107c820 / sprint 0x107ccc0 /
@@ -107,9 +121,11 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   3 turn-around: ends on the graph's 0.05 s end, +0x218 hold, +0x20c with HasCombat, or the +0x1f8 event, and
   re-turns past max(+0x200, +0x1fc); 4 / 5 / 6 / 7 stops and switches end into 1 / 7 by graph time against +0x1f8
   while graph +0xa0 bit 0 runs; 8 / 9 hold +0x1f4 for 3 / 2 s. Ending a clip zeroes the mover's +0x69c.
+- CheckTransitions vf28 0x1304730 (RunCheckTransitions) and the Update message 0x1307c20 (RunSendUpdate):
+  state_run_transition_oracle. The transition manager's requests stay env (RunTransitionEnv).
 
 ## Next
 
 ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. Port the RunFrameEnv callees above,
-then phase B 0x1307c20, the processor side (vf22 0x13002b0 turn params, vf23 0x1300360 graph variables, lean
+then phase B 0x130a1d0 (vf 0x108 look message, vf 0x118 power jump), the processor side (vf22 0x13002b0 turn params, vf23 0x1300360 graph variables, lean
 0x12ffdb0) and Idle; each with an exe oracle and a difftest on the test set.
