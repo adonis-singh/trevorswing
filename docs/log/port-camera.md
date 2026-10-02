@@ -311,3 +311,15 @@ It compares the whole mover (0x3d8 bytes) after the call.
 - falls_landings gta_ctrl 4b8 at 6637 / 6780 (mode 2 pitch spring velocity): the host camera matrix the mode 2
   module copies (vf 0x78 0x1058fd0 = vf16 rows) differs from MSM2's by 1-3 ulps in 6-9 words on those frames (and
   at 5835, where the spring does not show it). Open; the source of MSM2's last-ulp difference is not found.
+
+## 10-02 14:35 air dive camera (user 13:05 item 11, "falls off screen, the camera catches up at the web fire")
+
+- demo30 5102-5139: the camera stopped at z 78.04 while the hero dived 17 m (pitch frozen, 21.8 m, hero 55 deg
+  off the view axis), then cut 16.8 -> 5.2 m at the swing. FallOnEnter sets target mode 3 / release 2 and the jump
+  callback moves its point; HeroStateAirDiveLocal (vf10 0x119f2a0, HeroSimpleMotion) registers no callback, and the
+  host's dive entry skipped the HTM state change 0x11396f0 that turns release 2 into mode 0 (follow the mover).
+  10f31dad calls it at both dive entries. AirTrick2 (vf10 0x12c3b60 -> 0x12e7c20) and MeleeAir (0x12e7c20) share
+  the jump callback (vf43/vf44 0x12ec730/0x12ec760), so the host now runs it for them too.
+- tse_game from demo30's spot (data/scratch/camera-port/dive/run_air.py: rt140 takeoff request at row 5, RT held):
+  head airdive 41-69 camera z 83.1 fixed, 18.4 m, 48 deg off axis, 16.4 -> 4.5 m at the swing (89); 10f31dad 5.2 m,
+  6-7 deg throughout. No-dive rt140 run: same camera as head within 3 cm.
