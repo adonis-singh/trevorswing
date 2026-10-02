@@ -391,11 +391,13 @@ D insideNormal(const CollisionWorld::Prim& p, D at, D toward) {
 }
 
 constexpr double kTouch = 1e-5;  // the cast stops this close to the primitive
+// A start this deep inside a primitive still touches it: float positions round by up to 1.2e-4 m inside 4 km.
+constexpr double kOverlap = 1e-3;
 
 // First t in [0, tMax] at which the capsule s0-s1 of radius r moved by t * move touches the primitive, by
 // conservative advancement along the separating direction (van den Bergen's GJK ray cast; exact for convex shapes
-// under translation). A capsule touching at t = 0 and moving away does not hit; one that starts overlapping the
-// primitive does not either (the overlap query finds it): MSM2's body cast 0x2c00830 leaves a standing capsule
+// under translation). A capsule touching at t = 0 and moving away does not hit; one that starts more than kOverlap
+// inside the primitive does not either (the overlap query finds it): MSM2's body cast 0x2c00830 leaves a standing capsule
 // half inside the crawled face through WallCrawlToWallRun (testset, 14 turns, steps <= 0.143 m) and ToJump.
 bool castPrim(const CollisionWorld::Prim& p, D s0, D s1, double r, D move, double tMax, double& t, D& pos, D& normal) {
     const double kr = coreRadius(p), rr = r + kr;
@@ -406,7 +408,7 @@ bool castPrim(const CollisionWorld::Prim& p, D s0, D s1, double r, D move, doubl
         if (dist == 0) return false;
         const D n = (a - k) * (1 / dist);
         const double gap = dist - rr, closing = -dot(move, n);
-        if (it == 0 && gap < -kTouch) return false;
+        if (it == 0 && gap < -kOverlap) return false;
         if (closing <= 0) return false;
         if (gap <= kTouch) return pos = k + n * kr, normal = n, true;
         t += gap / closing;
