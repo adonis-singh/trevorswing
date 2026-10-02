@@ -8,6 +8,8 @@
 #include <vector>
 
 #include "msm2/mover.h"
+#include "msm2/wallcorner.h"
+#include "msm2/wallcrawl_surface.h"
 #include "surface.h"
 #include "traversal.h"
 
@@ -15,6 +17,13 @@ namespace msm2host {
 
 // The hero's whole MoverStandard from tools/movertuning.py ("TSMV0001" + 0x780 bytes).
 void loadHeroMover(const std::string& path, msm2::mover::MoverStandard& out);
+
+// The WallCornerHunter the crawl body's corner pull and the surface probes read ([[cache] +0x298]).
+struct CrawlCorners {
+    virtual ~CrawlCorners() = default;
+    virtual const msm2::wallcorner::Record& record(int i) = 0;  // 0xf58b20 in the frame of the crawl states
+    virtual float maxAngleDeg() = 0;                           // 0xf58ba0
+};
 
 // The hero's MoveProcessorBodyStandard (port/mover/body.cpp) over World::capsuleCast, overlap, ray and sweep. Casts are
 // answered at issue time (nearest contact only), overlaps with every contact. A handle is a slot; a result is slot + 1.
@@ -24,7 +33,11 @@ public:
     msm2::mover::MoverStandard* mover = nullptr;
     const Mat4* actor = nullptr;
     msm2::mover::BodyProc proc{};
+    // MoveProcessorBodyWallCrawl, the body while HeroMoverManager is in crawl mode (HostMover::crawlStart).
+    msm2::mover::BodyCrawl crawl{};
+    CrawlCorners* corners = nullptr;
     msm2::mover::BodyHistory history{};
+    float dt = 0.0f;
 
     Mat4 ActorXform() override { return *actor; }
     msm2::mover::MoverStandard* Mover() override { return mover; }
@@ -33,15 +46,18 @@ public:
     // The request filters pick MSM2 collision layers; World's queries have GtaWorld's one probe.
     void BodyRequest(uint32_t, uint32_t) override {}
     void BodyRequestEnd() override {}
-    // The wall crawl's body (BodyCrawl) is not hosted.
-    void CrawlMask() override { std::abort(); }
-    void CrawlRequest(uint32_t) override { std::abort(); }
-    uint64_t CrawlCast(const Vec3&, const Vec3&, float, const Vec3&) override { std::abort(); }
-    uint32_t IssueCrawlCast(const Vec3&, const Vec3&, float, const Vec3&) override { std::abort(); }
-    bool ActorQuery() override { std::abort(); }
-    const msm2::wallcorner::Record& CornerRecord(int) override { std::abort(); }
-    float CornerMaxAngle() override { std::abort(); }
-    float FrameDt() override { std::abort(); }
+    void CrawlMask() override {}
+    void CrawlRequest(uint32_t) override {}
+    uint64_t CrawlCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) override {
+        return CapsuleCast(a, b, radius, move);
+    }
+    uint32_t IssueCrawlCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) override {
+        return IssueCapsuleCast(a, b, radius, move);
+    }
+    bool ActorQuery() override { return false; }  // as HostWallCorner answers 0x14541f0
+    const msm2::wallcorner::Record& CornerRecord(int i) override { return corners->record(i); }
+    float CornerMaxAngle() override { return corners->maxAngleDeg(); }
+    float FrameDt() override { return dt; }
     uint64_t Overlap(const Vec3& p, float radius) override;
     uint64_t CapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) override;
     int HitCount(uint64_t r) override { return r ? int(result(r).size()) : 0; }
@@ -100,10 +116,22 @@ public:
     Mat4 actor{};
 
     HostBody body;
-    // The state poses the hero, so the body is seated at the actor instead of collided: the wall crawl (HeroMoverManager's
-    // crawl mode 0x10bb120 runs MoveProcessorBodyWallCrawl, whose frame HostWallCrawl's crawlMove stands in for) and
-    // the perch states (HostBeam moves the hero itself; MSM2's BeamIdle mover collides). STAND-IN for both.
+    // The perch states pose the hero, so the body is seated at the actor instead of collided (HostBeam moves the hero
+    // itself; MSM2's BeamIdle mover collides). STAND-IN.
     bool posed = false;
+    // HeroMoverManager's crawl mode (0x10bb120): body MoveProcessorBodyWallCrawl, ground MoveProcessorGroundWallCrawl
+    // (the standard ground probes plus the surface probes, whose mean normal is +0x600, toward which vf24 turns refUp
+    // with the crawl activation's +0x624 = 1).
+    bool crawling = false;
+    msm2::wallcrawl::SurfaceProc surface{};
+    // HeroMoverManager +0xea0 (0x10bb390), the forward the surface probes fan around.
+    Vec3 crawlForward{0, 0, 1};
+    // Crawl mode on: the processors swapped, the crawl body as vf0 0x1530980 builds it, the surface probes reset, and
+    // the mover settings every crawl frame of falls_landings has (wc_move_m, 254 frames) where they differ from the
+    // standing hero's.
+    void crawlStart(CrawlCorners& corners);
+    // Crawl mode off (0x10baf90): the standing settings and processors back.
+    void crawlEnd();
     // One frame for the hero moving from the mover position toward the actor position over dt, in MoveSubmit
     // 0x3515f60's order (after the states, before the mover job; dev/vf25-order-1): the move is queued, MoveSubmit
     // vf25 0x350fb60 (the rider step on last frame's ground, up = refUp, move = queued - position, the standing move
@@ -114,18 +142,21 @@ public:
     // placement (the actor's new position), orientation (vf24: the reference up and the actor's up axis), move end,
     // publish, snapshot. The recorded ground point lies under the frame's own target (868 of 868 grounded
     // falls_landings frames), so the probes are read in the frame they are issued in.
-    // The mover ends at the placed actor position. The states' motion holds all of the move, so the queued
-    // position +0x11c (MSM2 adds the states' moves, vf22's gravity and vf27's rider motion to it) is the actor
-    // position less the ground offset and lift before vf25.
+    // The mover ends at the placed actor position. A state that queued its move through the mover (Move, MovePose:
+    // +0x150 set) keeps it; for the others the motion holds all of the move, so the queued position +0x11c (MSM2
+    // adds the states' moves, vf22's gravity and vf27's rider motion to it) is the actor position less the ground
+    // offset and lift before vf25.
     void step(float dt);  // queue(), collide() (seat() at the actor while posed), job()
     void queue(float dt);
     void collide();
     void job();
+    // The frame's dt for the states' mover calls before step() (0x29ba820).
+    void frameDt(float dt) { dt_ = dt; }
     // The body as a collected frame at `pos` leaves it: the target there, the capsule's ends (+0x190..+0x1a4,
     // 0x3526510) and the body's history, so the next frame's body processor sees no change of shape.
     void seat(const Vec3& pos);
     // Puts the mover at `pos` as the teleport 0x35130e0 does (position, queued position, target and eased target),
-    // with the body seated there.
+    // nothing queued, with the body seated there.
     void place(const Vec3& pos);
 
     Mat4 ActorXform() override { return actor; }
@@ -185,6 +216,35 @@ private:
     };
     Hit& hit(uint64_t r) { return hits_[r - 1]; }
     uint32_t cast(const Vec3& from, const Vec3& to, float radius);
+
+    // The surface probes over World::ray; a result is read in the frame after its issue.
+    struct SurfaceRays final : msm2::wallcrawl::SurfaceWorld {
+        HostMover& m;
+        explicit SurfaceRays(HostMover& h) : m(h) {}
+        std::vector<msm2::wallcrawl::RayHit> hits;  // one per ray of the last issue
+        std::vector<bool> any;
+        bool MoverActive() override { return m.mover->active; }
+        uint32_t MoverFlags() override { return m.mover->flags; }
+        Vec3 MoverPos() override { return m.mover->target; }
+        Vec3 MoverUp() override { return m.mover->refUp; }
+        Vec3 MoverNormal() override { return m.mover->surfaceNormal; }
+        void SetMoverNormal(const Vec3& n) override { m.mover->surfaceNormal = n; }
+        void RayBegin() override {}
+        uint32_t Ray(const Vec3& from, const Vec3& to) override;
+        void RayEnd() override {}
+        const msm2::wallcrawl::RayHit* Result(uint32_t handle) override;
+        Vec3 MoverForward() override { return m.crawlForward; }
+        Vec3 ActorPosition() override { return m.ActorPosition(); }
+        float MaxAngleDeg() override { return m.body.corners->maxAngleDeg(); }
+        const void* Cylinder(uint32_t) override { return nullptr; }  // no crawl cylinders in GTA
+        Vec3 CurveClosest(const void*, const Vec3&, float*) override { std::abort(); }
+        float CurveAdvance(const void*, float, float) override { std::abort(); }
+        Vec3 CurvePoint(const void*, float) override { std::abort(); }
+        Mat4 CurveMatrix(const void*) override { std::abort(); }
+    };
+    SurfaceRays rays_{*this};
+    // The standing hero's values of the words crawlStart sets.
+    uint32_t standing_[12] = {};
 
     Hit hits_[kSlots] = {};
     uint32_t next_ = 0, frame_ = 0;

@@ -5,32 +5,32 @@
 // 0x140b630.., driver 0x140dc10..; the wall run side through WallCrawlHost) and WallRunToWallCrawl (shared
 // 0x1405d50.., driver 0x14077d0..; requested by the wall run through requestFromWallRun), Corner (shared 0x13dd150..,
 // driver 0x13df780..; over a roof edge it hands over to the host's ground), the HTM transitions between them
-// (0x1123360, 0x1123510, 0x1125ff0, 0x1126250, 0x11266f0, 0x1123280, 0x1124820), MoveProcessorGroundWallCrawl's surface probes
-// (0x152db90 / 0x152e1b0), the hero's WallCornerHunter (HostWallCorner) over World::ray and its
-// WallCrawlSurfaceProbe (0xf5bdf0, the bend over an edge into graph variable 0xa1eeb2b6). RE notes:
+// (0x1123360, 0x1123510, 0x1125ff0, 0x1126250, 0x11266f0, 0x1123280, 0x1124820), the hero's WallCornerHunter
+// (HostWallCorner) over World::ray and its WallCrawlSurfaceProbe (0xf5bdf0, the bend over an edge into graph variable
+// 0xa1eeb2b6). The states move the hero through the hero's MoverStandard (HostMover: Move 0x35145b0, the pose move
+// 0x3514690, the teleport 0x35130e0, the up 0x3509be0, modes and flags) and switch HeroMoverManager's crawl mode
+// (HostMover::crawlStart: MoveProcessorBodyWallCrawl and MoveProcessorGroundWallCrawl's surface probes). RE notes:
 // docs/re/abilities/wall-crawl.md, docs/re/abilities/wall-corner.md.
 //
 // Frame order: CheckTransitions of the current driver; a transition taken runs the old state's OnExit pair (driver,
 // then shared; assumed) and the new state's activation and OnEnter, driver then shared (recorded for Move in
 // dev/wallcrawl-5: 0x13e9ff0 returns before 0x13e8d60 starts; assumed for the others); then driver batch A, the
-// driver's message into the shared state, shared batch A, WallCornerHunter phases 0 and 1, the mover (surface
-// collect, MoveProcessorGroundStandard STAND-IN, surface issue), hunter phase 2 and its ray batches, driver batch B,
+// driver's message into the shared state, shared batch A, WallCornerHunter phases 0 and 1, the mover job
+// (HostMover::step), hunter phase 2 and its ray batches, driver batch B,
 // shared batch B, hunter phase 3 (the hunter's place recorded in dev/wallcorner-2; the rest assumed), the surface
 // probe (not recorded; it reads the hunter's records of this frame). Frames without the crawl run the hunter, then
 // the probe.
 //
 // The hero graph is SwingAnim::heroGraph() (advanced by the host before the states); its data must carry the crawl
 // classes and the event payload types the states query (anim/graph_data.py EVENT_TYPES). Root motion over a time range
-// is SwingAnim::rootMotion. Not MSM2 here (each marked STAND-IN in wallcrawl.cpp): MoveProcessorGroundStandard (the
-// hero moves by the state's displacement, its up turns toward the surface normal at the crawl config's turn rate, and a
-// ray along -up puts the feet on the surface), the clip records at instance +0x3d0 and the instance parameters
-// 0x28d8c00 (absent), the camera, IK, sounds, LOD and z bias calls (no-ops), WallCrawlTracker (+0x50 0, +0x58 kept),
-// the body processor's +0x160 (0), mover +0x6dc (a signed contact time from a ray along up: seconds on the surface,
-// negative seconds off it; -1 at the air entry) and the HeroCameraManager (driver +0x118: the host camera's matrix;
+// is SwingAnim::rootMotion. Not MSM2 here (each marked STAND-IN in wallcrawl.cpp): the clip records at instance +0x3d0
+// and the instance parameters 0x28d8c00 (absent), the camera, IK, sounds, LOD and z bias calls (no-ops),
+// WallCrawlTracker (+0x50 0, +0x58 kept), the body processor's +0x160 (0), HeroMoverManager's feet and velocity
+// (+0xd24: the mover's velocity), the HeroCameraManager (driver +0x118: the host camera's matrix;
 // mode and target requests dropped), the graph's +0x48 root hold flag of the facing request 0x28c8f30 (clear),
-// the Enter state's capsule shape, WallRunToWallCrawl's capsule, entry velocity (HeroMoverManager) and its anim
-// component end test 0x3673dc0 (false: the state ends at its clip's 0x3bff28c9 event), ToWallRun's HeroState_Move (the hero moves by the displacement and takes the
-// facing at once, without capsule collision), and Corner's ground processor landed bit (a ray along world up at the
+// the Enter state's capsule shape, WallRunToWallCrawl's capsule and its anim component end test 0x3673dc0 (false:
+// the state ends at its clip's 0x3bff28c9 event), ToWallRun's HeroState_Move (MoverStandard_Move turning at once),
+// and Corner's ground processor landed bit (a ray along world up at the
 // feet). Recorded answers: TrackerReady 0xf310a0 false, TrackerQuery 0xf31e30 false,
 // TrackerSteer 0xf31670 unchanged (dev/wallcrawl-4), camera hold 0x1059910 0 (47/47 calls). GTA walls have no entity
 // transform (entity space is world space) and no crawl cylinders. The transitions to states the host does not run
@@ -49,6 +49,7 @@
 #include "msm2/wallcrawl_shared.h"
 #include "msm2/wallcrawl_tostand.h"
 #include "msm2/wallcrawl_towallrun.h"
+#include "mover.h"
 #include "tminput.h"
 #include "wallcorner.h"
 #include "wallprobe.h"
@@ -76,7 +77,7 @@ struct WallCrawlFrame {
     float dt;
     uint32_t frame;           // frame counter 0xc10e708
     Mat4 hero;                // hero world matrix (feet origin); while the crawl is active, its pose()
-    Vec3 moverVel;            // MoverStandard vf+0x80(m, &v, 1); while the crawl is active, its velocity()
+    Vec3 moverVel;            // MoverStandard vf+0x80(m, &v, 1)
     Mat4 camera;              // 0x2985240 camera matrix
     msm2::state::TransitionManager* tm;  // after the HTM input update 0x113d250 of this frame
     HostTmInput* input;       // after HostTmInput::frame of this frame
@@ -124,11 +125,12 @@ class HostWallCrawl {
 public:
     enum class State { None, Enter, Idle, Move, ToJump, ToFall, ToStand, ToWallRun, FromWallRun, Corner };
 
-    // hunter and probeWorld are the hero's (HostWallRun's): the crawl never resets or frames the hunter.
+    // hunter and probeWorld are the hero's (HostWallRun's): the crawl never resets or frames the hunter. mover is the
+    // hero's: while the crawl is active its actor is the hero's pose and the crawl runs its frames.
     HostWallCrawl(const std::string& tuningPath, World& world, SwingAnim& anim, HostWallHunter& hunter,
-                  WallProbeWorld& probeWorld);
+                  WallProbeWorld& probeWorld, HostMover& mover);
     ~HostWallCrawl();
-    // Mode entry: no crawl.
+    // Mode entry: no crawl, the mover out of crawl mode.
     void reset();
     // Air CheckTransitions step 19 (0x112bed0 with the mover velocity). true: HeroStateWallCrawlEnter was requested
     // and entered, and its batches ran this frame; frame() runs the crawl from the next frame on.
@@ -158,8 +160,7 @@ public:
 
     bool active() const;
     State state() const;
-    const Mat4& pose() const;       // hero world matrix while active
-    Vec3 velocity() const;          // hero velocity of the last frame while active
+    const Mat4& pose() const;       // hero world matrix while active (the mover's actor)
     const msm2::wallcrawl::MoveLocal& move() const;
     uint32_t macro() const;         // HeroMacroState +0x4c bits the crawl states set (vf+0x50) and LeaveCrawl clears
 

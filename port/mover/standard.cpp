@@ -3,6 +3,7 @@
 #include "msm2/moving_surface.h"
 #include "msm2/stick.h"
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -577,6 +578,122 @@ void Publish(MoverStandard& m, MoverWorld& w) {
     m.pubSteep = !(steep >= sf(m.slopeCos));
   }
   m.frameId = w.FrameId();
+}
+
+namespace {
+
+// The 0x7f800000 lane test of 0x3509a00 / 0x3514d60.
+bool Finite(const Vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+
+Vec3 ActorPos(MoverWorld& w) {
+  const Mat4 a = w.ActorXform();
+  return {a.r[3].x, a.r[3].y, a.r[3].z};
+}
+
+// 0x4dfa40
+Vec4 Normalize4(const Vec4& v) {
+  const float mm = std::fmax(std::fmax(std::fabs(v.w), std::fabs(v.z)), std::fmax(std::fabs(v.y), std::fabs(v.x)));
+  if (!(0.0f < mm)) return v;
+  const float s = 1.0f / mm;
+  const float w = v.w * s, y = v.y * s, x = v.x * s, z = v.z * s;
+  const float k = 1.0f / std::sqrt(w * w + z * z + y * y + x * x);
+  return {x * k, y * k, z * k, w * k};
+}
+
+}  // namespace
+
+void SetUp(MoverStandard& m, const Vec3& up) {
+  m.surfaceNormal = m.refUp = up;
+  m.down = {-up.x, -up.y, -up.z};
+}
+
+void SetFacing(MoverStandard& m, const Vec3& f) {
+  if (!Finite(f)) return;
+  if (std::fabs(f.x) <= 0.001f && std::fabs(f.y) <= 0.001f && std::fabs(f.z) <= 0.001f) return;
+  m.facing = Normalize(f.x, f.y, f.z);
+}
+
+void QueueMove(MoverStandard& m, const Vec3& p) {
+  const bool finite = Finite(p);
+  m.queued = finite ? p : m.position;
+  m.active = finite;
+}
+
+void FacingTurn(MoverStandard& m, bool force, MoverWorld& w) {
+  if ((m.flags2 & 2) || ((m.flags2 >> 11 & 1) && !force)) return;
+  const Mat4 a = w.ActorXform();
+  Vec3 up{a.r[1].x, a.r[1].y, a.r[1].z};
+  if (0.999f < up.y * m.refUp.y + up.x * m.refUp.x + up.z * m.refUp.z) up = m.refUp;
+  if (m.riding && !(m.flags2 & 0x200)) std::abort();
+  const Vec3& f = m.facing;
+  const float k = up.x * f.x + up.y * f.y + up.z * f.z;
+  float dx = f.x - up.x * k, dy = f.y - up.y * k;
+  const float dz = f.z - up.z * k;
+  if (dx == 0.0f && dy == 0.0f && dz == 0.0f) dy = 1.0f;
+  const Vec3 d = Normalize(dx, dy, dz);
+  const Vec3 r2{a.r[2].x, a.r[2].y, a.r[2].z};
+  const float j = r2.x * up.x + r2.y * up.y + r2.z * up.z;
+  const Vec3 c = Normalize(r2.x - up.x * j, r2.y - up.y * j, r2.z - up.z * j);
+  const float ang = AngleBetween(c, d);
+  if (!(m.flags2 & 1) && ang > 0.005f) std::abort();
+  const Mat4 b = BasisFromDirPos({a.r[3].x, a.r[3].y, a.r[3].z}, d, up);
+  w.SetActorRotation({{{b.r[0].x, b.r[0].y, b.r[0].z}, {b.r[1].x, b.r[1].y, b.r[1].z}, {b.r[2].x, b.r[2].y, b.r[2].z}}});
+  m.facingSpeed = 0.0f;
+  m.facingTurned = 0.0f;
+}
+
+void Move(MoverStandard& m, const Vec3& disp, const Vec3& facing, bool turn, bool snap, MoverWorld& w) {
+  if (m.flags2 >> 31) return;
+  if (turn) m.flags2 |= 1;
+  SetFacing(m, facing);
+  const Vec3 p = ActorPos(w);
+  m.position = p;
+  if (snap) {
+    m.snapDelta = disp;
+    m.flags |= 0x20000000;
+  }
+  FacingTurn(m, false, w);
+  QueueMove(m, {disp.x + p.x, disp.y + p.y, disp.z + p.z});
+}
+
+void MovePose(MoverStandard& m, const Vec3& disp, const Mat3& rot, MoverWorld& w) {
+  if (m.flags2 >> 31) return;
+  const Mat3 r{{Normalize(rot.r[0].x, rot.r[0].y, rot.r[0].z), Normalize(rot.r[1].x, rot.r[1].y, rot.r[1].z),
+                Normalize(rot.r[2].x, rot.r[2].y, rot.r[2].z)}};
+  if (m.riding && !(m.flags2 & 0x200)) std::abort();
+  w.SetActorRotation(r);
+  m.flags2 |= 2;
+  const float ang = AngleBetween(Normalize(m.facing.x, m.facing.y, m.facing.z),
+                                 Normalize(rot.r[2].x, rot.r[2].y, rot.r[2].z));
+  const float dt = w.Dt();
+  m.facingTurned = ang;
+  m.facingSpeed = dt <= 0.0001f ? 0.0f : ang / dt;
+  SetFacing(m, rot.r[2]);
+  const Vec3 p = ActorPos(w);
+  m.position = p;
+  FacingTurn(m, false, w);
+  QueueMove(m, {disp.x + p.x, disp.y + p.y, disp.z + p.z});
+}
+
+Mat4 Teleport(MoverStandard& m, const Mat4& to, const Mat4& actor, float t, float dt) {
+  const Vec3 p{to.r[3].x, to.r[3].y, to.r[3].z};
+  const Vec3 d = 0.0001f <= t ? Vec3{p.x - actor.r[3].x, p.y - actor.r[3].y, p.z - actor.r[3].z} : Vec3{0, 0, 0};
+  m.active = 0;
+  m.position = m.queued = m.target = m.smoothTarget = p;
+  m.targetDelta = m.pub178 = {0, 0, 0};
+  m.actorDelta = m.frameMove = d;
+  m.pubMoveTime = t < 0.0001f ? dt : t;
+  if (!(m.pubKeep & 1)) m.pubFound = 0;
+  if (!(m.pubKeep & 2)) m.pubValidB = 0;
+  if (!(m.pubKeep & 4)) m.pub1a8 = 0;
+  if (!(m.pubKeep & 8)) m.pubValidC = 0;
+  m.riding = 0;
+  const Mat4 a{{Normalize4(to.r[0]), Normalize4(to.r[1]), Normalize4(to.r[2]), to.r[3]}};
+  m.smoothPrev = p;
+  m.smoothDelta = {0, 0, 0};
+  SetFacing(m, {to.r[2].x, to.r[2].y, to.r[2].z});
+  m.f745 = 1;
+  return a;
 }
 
 }  // namespace msm2::mover

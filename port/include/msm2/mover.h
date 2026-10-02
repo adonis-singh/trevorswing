@@ -171,7 +171,7 @@ struct MoverStandard {
   uint32_t pubValue[4];     // +0x410
   uint32_t pubMaterial[4];  // +0x420
   uint64_t pubPart;     // +0x430
-  uint8_t pad438[4];
+  float facingTurned;   // +0x438 the actor's turn toward the facing this frame (0x3511d80, 0x3514690)
   float pubVyLimit;     // +0x43c
   float heightGround;   // +0x440 actor above the ground point along up, 9999999 without ground
   float heightB;        // +0x444 actor y above recordB's point, 9999999 without it
@@ -189,7 +189,7 @@ struct MoverStandard {
   uint8_t pubSteep;     // +0x462 ground normal . refUp below slopeCos
   uint8_t pad463;
   uint8_t saved[0x164];  // +0x464 copy of +0x158..+0x2bc from the previous frame
-  uint8_t pad5c8[0xc];
+  Vec3 facingRates;     // +0x5c8 spring constants c1, c2 and max rate of the facing turn (0x3511d80; 0x3514e50)
   float stepA;          // +0x5d4 highest ground counted as standing
   float leaveHeight;    // +0x5d8
   float stepB;          // +0x5dc lowest ground counted as standing
@@ -198,7 +198,7 @@ struct MoverStandard {
   float turnC1;         // +0x5e8 spring constants of the reference up's turn (vf24)
   float turnC2;         // +0x5ec
   float turnMaxRate;    // +0x5f0
-  uint8_t pad5f4[0xc];
+  Vec3 down;            // +0x5f4 -up of the last 0x3509be0
   Vec3 surfaceNormal;   // +0x600
   Vec3 refUp;           // +0x60c reference up
   float turnVel;        // +0x618 angular speed of the reference up's turn
@@ -213,7 +213,11 @@ struct MoverStandard {
   uint32_t constraint;  // +0x634 handle of a component that adjusts the placed actor position (vf10), 0 for the hero
   uint8_t pad638[0x44];
   uint8_t bodyOff;      // +0x67c with +0x77c bit 29: no capsule morph (0x3513c10)
-  uint8_t pad67d[0x23];
+  uint8_t pad67d[3];
+  Vec3 facing;          // +0x680 wanted actor forward (0x3514d60)
+  Vec3 facingAxis;      // +0x68c and +0x698: the facing turn's side choice (0x3511d80)
+  float facingAxisMin;
+  float facingSpeed;    // +0x69c angular speed of the facing turn
   Vec3 smoothTarget;    // +0x6a0 target with its height above the ground eased out
   Vec3 smoothPrev;      // +0x6ac
   Vec3 smoothDelta;     // +0x6b8
@@ -242,7 +246,9 @@ struct MoverStandard {
   uint32_t rider;       // +0x740 MovingSurfaceRider handle
   uint8_t riding;       // +0x744 the rider's Update result (vf25)
   uint8_t f745;
-  uint8_t pad746[0x2e];
+  uint8_t pad746;
+  uint8_t pubKeep;      // +0x747 bits 0..3: the teleport keeps +0x45f, +0x460, +0x45d, +0x461
+  uint8_t pad748[0x2c];
   uint32_t follower;    // +0x774 handle of a component told the placed position (vf11), 0 for the hero
   uint8_t pad778[4];
   // +0x77c: 0xc0 no rollback and no easing, 0x2000 vertical speed check, 0x20000 ease only down to the ground,
@@ -262,7 +268,10 @@ static_assert(sizeof(MoverStandard) == 0x780 && offsetof(MoverStandard, ground) 
               offsetof(MoverStandard, turnVel) == 0x618 && offsetof(MoverStandard, actorMode) == 0x628 &&
               offsetof(MoverStandard, constraint) == 0x634 && offsetof(MoverStandard, turn) == 0x71c &&
               offsetof(MoverStandard, yawTurn) == 0x72c && offsetof(MoverStandard, capsule) == 0x4c &&
-              offsetof(MoverStandard, offset) == 0x8c && offsetof(MoverStandard, bodyOff) == 0x67c);
+              offsetof(MoverStandard, offset) == 0x8c && offsetof(MoverStandard, bodyOff) == 0x67c &&
+              offsetof(MoverStandard, facingTurned) == 0x438 && offsetof(MoverStandard, facingRates) == 0x5c8 &&
+              offsetof(MoverStandard, down) == 0x5f4 && offsetof(MoverStandard, facing) == 0x680 &&
+              offsetof(MoverStandard, facingSpeed) == 0x69c && offsetof(MoverStandard, pubKeep) == 0x747);
 
 struct MoverWorld {
   virtual Mat4 ActorXform() = 0;         // 0x3967b0(proc +0x10)
@@ -559,5 +568,31 @@ void RiderMotion(MoverStandard& m, MoverWorld& w);
 void EndMove(MoverStandard& m);
 // 0x3513d10: the frame record the states, hunters and camera read.
 void Publish(MoverStandard& m, MoverWorld& w);
+
+// The states' calls into the mover.
+// 0x3509be0(mover + 0x5f4, &up): +0x5f4 = -up, surface normal and refUp = up.
+void SetUp(MoverStandard& m, const Vec3& up);
+// 0x3514d60: facing +0x680 = Normalize(f), unless f is not finite or within 0.001 of zero in every component.
+void SetFacing(MoverStandard& m, const Vec3& f);
+// 0x3509a00: queued position = p (the position when p is not finite), +0x150 = p is finite.
+void QueueMove(MoverStandard& m, const Vec3& p);
+// 0x3511d80(m, force), unless +0x77c bit 1, or bit 11 without force: the actor's forward turned to the facing within
+// the plane of its up axis (refUp when the two are within 0.999), at once with +0x77c bit 0 or within 0.005 rad
+// (+0x69c and +0x438 = 0). The spring turn with +0x5c8 and the rider's turn (+0x744) abort: no hosted state reaches
+// them.
+void FacingTurn(MoverStandard& m, bool force, MoverWorld& w);
+// MoverStandard_Move 0x35145b0(m, &disp, &facing, turn, snap), unless +0x77c bit 31: turn sets +0x77c bit 0, the
+// facing, position = actor position, snap: +0x140 = disp with +0x154 0x20000000, the facing turn, and the queued
+// position actor + disp.
+void Move(MoverStandard& m, const Vec3& disp, const Vec3& facing, bool turn, bool snap, MoverWorld& w);
+// 0x3514690(m, &disp, &rot), unless +0x77c bit 31: the actor's rotation = rot's rows normalized, +0x77c bit 1, +0x438
+// the angle from the old facing to rot's forward and +0x69c that over dt (0 within 1e-4 s), facing = rot's forward,
+// position = actor position, queued position actor + disp. The rider's turn (+0x744) aborts.
+void MovePose(MoverStandard& m, const Vec3& disp, const Mat3& rot, MoverWorld& w);
+// 0x35130e0(m, &to, &actor, t): nothing queued, position, queued position, target and eased target at to's position,
+// the target delta and +0x3c4 cleared, frame move and actor delta to - actor positions (0 when t < 1e-4), +0x44c t (dt
+// when t < 1e-4), the published found bytes cleared unless +0x747 keeps them, not riding, +0x6ac to's position and
+// +0x6b8 0, facing to's forward, +0x745 = 1. Returns the new actor matrix: to with its rows normalized (0x4dfa40).
+Mat4 Teleport(MoverStandard& m, const Mat4& to, const Mat4& actor, float t, float dt);
 
 }  // namespace msm2::mover

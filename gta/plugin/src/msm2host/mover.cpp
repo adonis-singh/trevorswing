@@ -4,6 +4,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iterator>
+#include <limits>
 
 #include "coords.h"
 #include "wallprobe.h"
@@ -27,6 +29,24 @@ namespace {
 
 // MSM2 entity id ((generation & 0x7ff) << 20) | index: GTA handle, generation 1.
 uint32_t entityId(int entity) { return entity ? (1u << 20 | (uint32_t(entity) & 0xfffff)) : 0; }
+
+uint32_t bits(float f) {
+    uint32_t u;
+    std::memcpy(&u, &f, 4);
+    return u;
+}
+
+// The crawl mover settings, the bits of each word in `mask`: capsule heights and radius, 5 rounds with the body offset
+// in world space (+0x89), probe radius, second offset and the world-space probe offset, the probe box, +0x100, and
+// +0x154 bits 0x10 and 0x1000000 clear (0x2060000 in every frame against the standing 0x3060010).
+struct Setting {
+    uint32_t offset, crawl, mask;
+};
+const Setting kCrawlSettings[] = {
+    {0x70, bits(0.3f), ~0u},    {0x74, bits(0.775f), ~0u},  {0x78, bits(0.025f), ~0u}, {0x88, 0x105, 0xffff},
+    {0xa4, bits(0.0125f), ~0u}, {0xa8, bits(0.3f), ~0u},    {0xb8, 1, 0xff},           {0xc8, bits(0.0125f), ~0u},
+    {0xec, bits(0.0125f), ~0u}, {0xf4, bits(-0.775f), ~0u}, {0x100, 1, ~0u},           {0x154, 0, 0x1000010},
+};
 
 }  // namespace
 
@@ -147,7 +167,7 @@ bool HostMover::RiderTurn(bool any, msm2::Quat* q) {
     return true;
 }
 
-// The perch states' fixed ground (+0x154 flag 4) takes the actor's up; the hero actor is not scaled.
+// The crawl's and the perch states' fixed ground (+0x154 flag 4) takes the actor's up; the hero actor is not scaled.
 bool HostMover::ActorBody(Vec3* row1, float* scale) {
     *row1 = {actor.r[1].x, actor.r[1].y, actor.r[1].z};
     *scale = 1.0f;
@@ -161,6 +181,7 @@ void HostMover::SetActorRotation(const msm2::Mat3& r) {
 void HostMover::place(const Vec3& pos) {
     mv::MoverStandard& m = *mover;
     m.position = m.queued = m.smoothTarget = pos;
+    m.active = 0;
     body.world = world;
     body.mover = mover;
     body.actor = &actor;
@@ -170,11 +191,70 @@ void HostMover::place(const Vec3& pos) {
 void HostMover::seat(const Vec3& pos) {
     mv::MoverStandard& m = *mover;
     m.target = pos;
-    body.proc = {};
-    body.proc.offset = m.capsule.offset;
-    body.proc.worldOffset = m.capsule.worldOffset;
-    mv::BodyTargetEnds(body.proc, body);
-    mv::BodySave(body.proc, body);
+    mv::BodyProc& p = crawling ? body.crawl : body.proc;
+    p = mv::BodyProc{};
+    p.offset = m.capsule.offset;
+    p.worldOffset = m.capsule.worldOffset;
+    mv::BodyTargetEnds(p, body);
+    mv::BodySave(p, body);
+}
+
+void HostMover::crawlStart(CrawlCorners& corners) {
+    static_assert(std::size(kCrawlSettings) <= sizeof standing_ / sizeof standing_[0]);
+    uint8_t* m = reinterpret_cast<uint8_t*>(mover);
+    for (size_t i = 0; i < std::size(kCrawlSettings); ++i) {
+        const Setting& s = kCrawlSettings[i];
+        uint32_t w;
+        std::memcpy(&w, m + s.offset, 4);
+        standing_[i] = w;
+        w = (w & ~s.mask) | (s.crawl & s.mask);
+        std::memcpy(m + s.offset, &w, 4);
+    }
+    mv::BodyCrawl& b = body.crawl;
+    b = {};
+    static_cast<mv::BodyProc&>(b) = body.proc;
+    // vf0 0x1530980 with the hero config record 0x107c610(_, 6): r8 = 0.3 (wall-probe.md); r12 only reaches shapes 0, 3
+    // and 4, which need 0x14541f0(actor) or the script setters of +0x170 bit 2.
+    const float r8 = 0.3f, nan = std::numeric_limits<float>::quiet_NaN();
+    const float shapes[5][4] = {{r8, nan, 0.75f, 0}, {r8, 0.8f, 0.75f, 0}, {r8, 1.8f, 0.75f, 0},
+                                {r8, nan, 0.75f, 0}, {r8, nan, 0.75f, 0}};
+    std::memcpy(b.shapes, shapes, sizeof shapes);
+    const float from[4] = {r8, r8 + 0.2f, 0.1f, 0};
+    std::memcpy(b.from, from, sizeof from);
+    std::memcpy(b.blend, from, sizeof from);
+    b.timer = 0.5f;
+    b.crawlFlags = 1;
+    b.crawlHandle[0] = b.crawlHandle[1] = 0xffff;
+    body.corners = &corners;
+    msm2::wallcrawl::SurfaceReset(surface);
+    rays_.hits.clear();
+    rays_.any.clear();
+    crawling = true;
+}
+
+void HostMover::crawlEnd() {
+    uint8_t* m = reinterpret_cast<uint8_t*>(mover);
+    for (size_t i = 0; i < std::size(kCrawlSettings); ++i) {
+        const Setting& s = kCrawlSettings[i];
+        uint32_t w;
+        std::memcpy(&w, m + s.offset, 4);
+        w = (w & ~s.mask) | (standing_[i] & s.mask);
+        std::memcpy(m + s.offset, &w, 4);
+    }
+    body.proc = body.crawl;
+    crawling = false;
+}
+
+uint32_t HostMover::SurfaceRays::Ray(const Vec3& from, const Vec3& to) {
+    RayHit h{};
+    const bool hit = m.world->ray(from, to, h);
+    hits.push_back({h.pos, h.normal, h.vehicle ? kVehicleHitFlags : kMapHitFlags});
+    any.push_back(hit);
+    return uint32_t(hits.size());
+}
+
+const msm2::wallcrawl::RayHit* HostMover::SurfaceRays::Result(uint32_t handle) {
+    return handle && handle <= hits.size() && any[handle - 1] ? &hits[handle - 1] : nullptr;
 }
 
 void HostMover::step(float dt) {
@@ -190,24 +270,40 @@ void HostMover::queue(float dt) {
     mv::MoverStandard& m = *mover;
     dt_ = dt;
     ++frame_;
-    const Vec3 a = ActorPosition();
-    m.queued = {a.x - m.groundOffset.x - m.groundLift.x, a.y - m.groundOffset.y - m.groundLift.y,
-                a.z - m.groundOffset.z - m.groundLift.z};
-    m.active = 1;
+    if (!m.active) {
+        const Vec3 a = ActorPosition();
+        m.queued = {a.x - m.groundOffset.x - m.groundLift.x, a.y - m.groundOffset.y - m.groundLift.y,
+                    a.z - m.groundOffset.z - m.groundLift.z};
+        m.active = 1;
+    }
     mv::Submit(m, *this);
     mv::RiderMotion(m, *this);
     mv::ClearRecords(m);
 }
 
 void HostMover::collide() {
-    mv::BodyBegin(body.proc, true, body);
-    mv::BodyCollect(body.proc, dt_, body);
+    body.dt = dt_;
+    if (crawling) {
+        mv::BodyBegin(body.crawl, true, body);
+        mv::BodyCollect(body.crawl, dt_, body);
+    } else {
+        mv::BodyBegin(body.proc, true, body);
+        mv::BodyCollect(body.proc, dt_, body);
+    }
 }
 
 void HostMover::job() {
     mv::MoverStandard& m = *mover;
     mv::GroundAim(proc, *this);
     mv::GroundCollect(proc, *this);
+    if (crawling) {
+        // vf13 0x152d750 issues the surface probes after the standard ones, from the probe base; vf11 0x152d770
+        // collects the ones issued a frame earlier after the standard collect.
+        msm2::wallcrawl::SurfaceCollect(surface, rays_);
+        rays_.hits.clear();
+        rays_.any.clear();
+        msm2::wallcrawl::SurfaceIssue(surface, proc.base, rays_);
+    }
     m.flags &= ~0x80u;
     m.moveQueued = m.active;
     m.active = 0;

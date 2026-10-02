@@ -14,7 +14,7 @@
 // the roof through Corner. A sixth climbs 3 m below a camera pitched up the face, then holds the stick sideways; the
 // crawl must turn toward it within 1 s, crawl level to the face's side edge and turn round it through Corner onto the
 // side face.
-// Usage: wallcrawl_host <tuning .twc> <buttons .tbc> <graph dir>   (WC_DEBUG=1 prints the crawl state per frame)
+// Usage: wallcrawl_host <tuning .twc> <buttons .tbc> <graph dir> <hero_mover.tmv>   (WC_DEBUG=1 prints the crawl state per frame)
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -23,6 +23,8 @@
 #include <vector>
 
 #include "recording.h"
+#include "msm2/state.h"
+#include "surface.h"
 #include "swing_anim_graph.h"
 #include "wallcrawl.h"
 
@@ -40,20 +42,72 @@ class BoxWorld final : public World {
 public:
   std::vector<Box> boxes;
   void gather(Vec3, float, std::vector<Volume>&) override { std::abort(); }
-  bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return cast(a, b, 0.0f, hit); }
-  bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override { return cast(a, b, r, hit); }
-  bool capsuleCast(msm2host::Vec3, msm2host::Vec3, float, msm2host::Vec3, msm2host::RayHit&) override { std::abort(); }
-  void overlap(msm2host::Vec3, float, std::vector<msm2host::RayHit>&) override { std::abort(); }
+  bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return cast(all(), all() + boxes.size(), a, b, 0.0f, hit); }
+  bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override {
+    return cast(all(), all() + boxes.size(), a, b, r, hit);
+  }
+  // The capsule as 5 spheres along its axis, each swept along `move`; the earliest contact. A box the capsule already
+  // overlaps does not hit (the crawl shapes, radius 0.75 from 0.3 m off the surface, always overlap the crawled face).
+  bool capsuleCast(Vec3 a, Vec3 b, float r, Vec3 move, RayHit& hit) override {
+    bool found = false;
+    for (const Box& x : boxes) {
+      bool inside = false;
+      RayHit best{};
+      bool any = false;
+      for (int i = 0; i <= 4 && !inside; i++) {
+        const float t = i * 0.25f;
+        const Vec3 p = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+        inside = p.x > x.lo.x - r && p.x < x.hi.x + r && p.y > x.lo.y - r && p.y < x.hi.y + r && p.z > x.lo.z - r &&
+                 p.z < x.hi.z + r;
+        RayHit h{};
+        if (cast(&x, &x + 1, p, {p.x + move.x, p.y + move.y, p.z + move.z}, r, h) && (!any || h.dist < best.dist))
+          best = h, any = true;
+      }
+      if (inside || !any || (found && !(best.dist < hit.dist))) continue;
+      hit = best, found = true;
+    }
+    return found;
+  }
+  // Each box closer than r: its closest point; from inside, the nearest face's point with the normal out of it.
+  void overlap(Vec3 c, float r, std::vector<RayHit>& out) override {
+    out.clear();
+    for (const Box& x : boxes) {
+      const Vec3 q = {std::fmin(std::fmax(c.x, x.lo.x), x.hi.x), std::fmin(std::fmax(c.y, x.lo.y), x.hi.y),
+                      std::fmin(std::fmax(c.z, x.lo.z), x.hi.z)};
+      const Vec3 d = {c.x - q.x, c.y - q.y, c.z - q.z};
+      const float l = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+      if (!(l < r)) continue;
+      RayHit h{};
+      if (l > 0.0f) {
+        h.pos = q, h.normal = {d.x / l, d.y / l, d.z / l}, h.dist = l;
+      } else {
+        const float lo[3] = {c.x - x.lo.x, c.y - x.lo.y, c.z - x.lo.z}, hi[3] = {x.hi.x - c.x, x.hi.y - c.y, x.hi.z - c.z};
+        int k = 0;
+        float best = lo[0], sign = -1.0f;
+        for (int i = 0; i < 3; i++) {
+          if (lo[i] < best) best = lo[i], k = i, sign = -1.0f;
+          if (hi[i] < best) best = hi[i], k = i, sign = 1.0f;
+        }
+        float n[3] = {}, p[3] = {c.x, c.y, c.z};
+        n[k] = sign;
+        p[k] += sign * best;
+        h.pos = {p[0], p[1], p[2]}, h.normal = {n[0], n[1], n[2]}, h.dist = 0.0f;
+      }
+      out.push_back(h);
+    }
+  }
   Mat4 entityTransform(int) override { std::abort(); }
   void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override { std::abort(); }
 
 private:
-  bool cast(const Vec3& a, const Vec3& b, float r, RayHit& hit) const {
+  const Box* all() const { return boxes.data(); }
+  static bool cast(const Box* first, const Box* last, const Vec3& a, const Vec3& b, float r, RayHit& hit) {
     const float d[3] = {b.x - a.x, b.y - a.y, b.z - a.z}, o[3] = {a.x, a.y, a.z};
     const float len = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     bool found = false;
     float best = 2.0f;
-    for (const Box& x : boxes) {
+    for (const Box* bx = first; bx != last; ++bx) {
+      const Box& x = *bx;
       const float lo[3] = {x.lo.x - r, x.lo.y - r, x.lo.z - r}, hi[3] = {x.hi.x + r, x.hi.y + r, x.hi.z + r};
       float t0 = 0.0f, t1 = 1.0f;
       int axis = -1;
@@ -205,9 +259,10 @@ struct Run {
 // host's wall run side take Move's TransitionWallRun that many frames after Move starts. fromWallRun starts in the
 // host's wall run up the face instead of the jump: its TransitionWallCrawl hands over in the first frame. inputNow is
 // the input clock, which keeps running across runs (the button cache keeps its times).
-Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInput& input, double& inputNow,
-        SwingAnim& anim, Host& h, int pressJumpAfter, int downAfter, int wallRunAfter, bool fromWallRun,
-        float startX = 0.0f, int sideAfter = 0, const Mat4& cam = kCamera) {
+Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& heroMover, HostWallHunter& hunter,
+        WallProbeWorld& pw, HostTmInput& input, double& inputNow, SwingAnim& anim, Host& h, int pressJumpAfter,
+        int downAfter, int wallRunAfter, bool fromWallRun, float startX = 0.0f, int sideAfter = 0,
+        const Mat4& cam = kCamera) {
   InputHost ih;
   ih.cam = &cam;
   st::TransitionManager tm{};
@@ -216,6 +271,9 @@ Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInp
   Vec3 pos = fromWallRun ? Vec3{startX, 5.0f, -0.4f} : Vec3{startX, 2.0f, -3.0f};
   Vec3 vel = fromWallRun ? Vec3{0.0f, 6.0f, 0.0f} : Vec3{0.0f, 6.0f, 5.0f}, fwd = {0, 0, 1};
   Mat4 hero = heroMatrix(pos, fwd);
+  *mover.mover = heroMover;
+  mover.actor = hero;
+  mover.place(pos);
   const float dt = 1.0f / 30.0f;
   double now = 100.0;
   float a8c = 10.0f, af0 = 0.0f;
@@ -316,7 +374,7 @@ Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInp
       r.exitState = wc.state();
       hero = wc.pose();
       pos = {hero.r[3].x, hero.r[3].y, hero.r[3].z};
-      vel = wc.velocity();
+      vel = st::MoverVelocity(*reinterpret_cast<const st::MoverStandard*>(mover.mover), true);
       r.crawlFrames++;
       const float bend = anim.heroGraph().Var(0xa1eeb2b6);
       if (bend > r.bendHi) r.bendHi = bend, r.bendY = pos.y;
@@ -353,6 +411,9 @@ Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInp
       if (pos.z > -0.55f) pos.z = -0.55f, vel.z = 0.0f;
       if (pos.y < 0.0f) pos.y = 0.0f, vel.y = 0.0f;
       hero = heroMatrix(pos, fwd);
+      // The host's air states move the hero; the mover follows.
+      mover.actor = hero;
+      mover.place(pos);
     }
   }
   return r;
@@ -364,8 +425,8 @@ Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInp
 int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Checker k{"wallcrawl host"};
-  if (argc != 4) {
-    std::fprintf(stderr, "usage: wallcrawl_host wallcrawl.twc buttons.tbc data/anim/graph\n");
+  if (argc != 5) {
+    std::fprintf(stderr, "usage: wallcrawl_host wallcrawl.twc buttons.tbc data/anim/graph hero_mover.tmv\n");
     return 2;
   }
   BoxWorld boxes;
@@ -375,11 +436,18 @@ int main(int argc, char** argv) {
   HostWallHunter hunter;
   WallProbeWorld pw;
   pw.world = &boxes;
-  HostWallCrawl wc(argv[1], boxes, anim, hunter, pw);
+  msm2::mover::MoverStandard heroMover, moverState;
+  loadHeroMover(argv[4], heroMover);
+  HostSurfaces surfaces;
+  HostMover mover;
+  mover.world = &boxes;
+  mover.mover = &moverState;
+  mover.surfaces = &surfaces;
+  HostWallCrawl wc(argv[1], boxes, anim, hunter, pw, mover);
   double inputNow = input.startTime();
 
   Host h;
-  const Run a = run(wc, hunter, pw, input, inputNow, anim, h, 0, 0, 0, false);
+  const Run a = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, h, 0, 0, 0, false);
   std::printf("climb: entry frame %d at y %.2f, Move from frame %d, %d crawl frames, top y %.2f, z %.3f..%.3f, %d "
               "frames off the face, min up . -z %.3f, exit frame %d (%s), locks %d, jumps %d, falls %d, grounds %d; "
               "corner hunter on %d frames, roof edge records %d (%d off the edge, %d with room to stand); bend %.3f..%.3f "
@@ -408,7 +476,7 @@ int main(int argc, char** argv) {
            "upright on the roof", 0);
 
   Host j;
-  const Run b = run(wc, hunter, pw, input, inputNow, anim, j, 10, 0, 0, false);
+  const Run b = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, j, 10, 0, 0, false);
   std::printf("jump: Move from frame %d, exit frame %d (%s), jumps %d, up (%.2f, %.2f, %.2f), vel (%.2f, %.2f, %.2f), "
               "locks %d\n",
               b.moveFrame, b.exitFrame, name(b.exitState), j.jumps, j.jumpUp.x, j.jumpUp.y, j.jumpUp.z, j.jumpVel.x,
@@ -420,7 +488,7 @@ int main(int argc, char** argv) {
 
 
   Host d;
-  const Run c = run(wc, hunter, pw, input, inputNow, anim, d, 0, 30, 0, false);
+  const Run c = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, d, 0, 30, 0, false);
   std::printf("down: Move from frame %d, top y %.2f, exit frame %d (%s), grounds %d, falls %d, exit pos (%.3f %.3f "
               "%.3f) up (%.2f %.2f %.2f), bend %.3f..%.3f\n",
               c.moveFrame, c.topY, c.exitFrame, name(c.exitState), d.grounds, d.falls, c.exitPose.r[3].x,
@@ -431,7 +499,7 @@ int main(int argc, char** argv) {
   k.eq_u32(std::fabs(c.exitPose.r[3].y) < 0.05f && c.exitPose.r[1].y > 0.95f, 1, "standing on the floor", 0);
 
   Host w;
-  const Run e = run(wc, hunter, pw, input, inputNow, anim, w, 0, 0, 20, false);
+  const Run e = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, w, 0, 0, 20, false);
   const msm2::wallrun::WallRunReentry& q = w.reentry;
   std::printf("wall run: Move from frame %d, exit frame %d (%s), %d ToWallRun frames (%d off the face, %d basis off), "
               "wall runs %d, re-entries %d, falls %d, locks %d, probe walls %d, wall infos %d, exit pos (%.3f %.3f "
@@ -453,7 +521,7 @@ int main(int argc, char** argv) {
   k.eq_u32(w.locks, 0, "ability lock released", 0);
 
   Host v;
-  const Run g = run(wc, hunter, pw, input, inputNow, anim, v, 0, 0, 0, true);
+  const Run g = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, v, 0, 0, 0, true);
   const Mat4& hp = g.fromPose;
   std::printf("from wall run: requested %d, %d WallRunToWallCrawl frames (%d off the face), then %s, Move from frame "
               "%d, top y %.2f, z %.3f..%.3f, %d frames off the face, min up . -z %.3f, exit frame %d, hand-over pos "
@@ -473,7 +541,7 @@ int main(int argc, char** argv) {
   k.eq_u32(v.falls == 0 && v.locks == 0, 1, "no fall; ability lock released at the hand-over", 0);
 
   Host s;
-  const Run o = run(wc, hunter, pw, input, inputNow, anim, s, 0, 0, 0, false, 17.0f, 20, kCameraUp);
+  const Run o = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, s, 0, 0, 0, false, 17.0f, 20, kCameraUp);
   const Mat4& cp = o.cornerPose;
   std::printf("side: Move from frame %d, stick sideways at %d, facing -x at %d, y %.3f..%.3f along the face, %d Corner "
               "frames, then %s at (%.3f %.3f %.3f) up (%.2f %.2f %.2f), falls %d\n",

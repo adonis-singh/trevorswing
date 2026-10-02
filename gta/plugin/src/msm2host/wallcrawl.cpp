@@ -59,10 +59,6 @@ void tmSet(msm2::state::TransitionManager& tm, uint32_t off, const T& v) {
 }
 
 Vec3 row(const Mat4& m, int i) { return {m.r[i].x, m.r[i].y, m.r[i].z}; }
-float dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-Vec3 cross(const Vec3& a, const Vec3& b) {
-    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-}
 
 const Mat4 kI4 = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 
@@ -135,22 +131,9 @@ struct Core {
     HostWallHunter& hunter;
     WallProbeWorld& pw;
 
-    // STAND-IN for MSM2's MoverStandard and MoveProcessorGroundStandard: position, up and facing of the hero.
-    struct Mover {
-        Vec3 pos{}, prev{};
-        Vec3 up{0, 1, 0};
-        Vec3 normal{0, 1, 0};  // +0x600, MoveProcessorGroundWallCrawl's surface normal
-        Vec3 fwd{0, 0, 1};
-        Vec3 facing{0, 0, 1};  // wanted facing (HeroMoverManager facing, the frame message's dir)
-        Mat3 rot{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
-        Vec3 disp{}, vel{};
-        Vec3 rates{};  // +0x5c8, +0x5cc, +0x5d0: RotateToward c1, c2, max rate
-        float angVel = 0.0f;
-        float f6dc = 0.0f;
-        float dt = 0.0f;
-        uint32_t f154 = 0, f77c = 0;
-    } mover;
-    Mat4 pose = kI4;
+    // The hero's MoverStandard and actor: the states move the hero through the mover, and the mover job runs in the
+    // crawl's frame.
+    HostMover& hm;
     Vec3 exitVel{};  // velocity the crawl last handed the hero mover
 
     State st = State::None;
@@ -176,12 +159,16 @@ struct Core {
     wc::BaseLocal fromD{};
     wc::CornerShared cornerS{};
     wc::CornerLocal cornerD{};
-    wc::SurfaceProc surf{};
-    bool surfaceOn = false;
     HostWallCorner corner;
+    // The crawl body's and surface probes' view of the hunter: its records in the frame of the crawl states.
+    struct Corners final : CrawlCorners {
+        Core& m;
+        explicit Corners(Core& c) : m(c) {}
+        const msm2::wallcorner::Record& record(int i) override { return m.corner.record(i, m.f->frame); }
+        float maxAngleDeg() override { return m.corner.maxAngleDeg(); }
+    } corners{*this};
     wc::SurfaceProbe probe = newProbe();
-    uint32_t macro = 0;     // HeroMacroState bits: vf+0x50 sets, vf+0x58 clears
-    bool hmmCrawl = false;  // HeroMoverManager crawl mode (0x10bb120 on, 0x10baf90 off)
+    uint32_t macro = 0;  // HeroMacroState bits: vf+0x50 sets, vf+0x58 clears
 
     // The transition a request of this frame asked for.
     struct Pending {
@@ -208,39 +195,30 @@ struct Core {
     bool clipProbe = false;
     std::unordered_map<uint32_t, const ag::Instance*> probes;  // AnimHandle
 
-    // Surface rays of the last issue (handle = index + 1).
-    struct Ray {
-        bool hit;
-        wc::RayHit r;
-    };
-    std::vector<Ray> rays;
-    uint32_t frameNo = 0, issueFrame = 0;
     uint32_t rng = 0x2545f491;
 
     const WallCrawlFrame* f = nullptr;
     WallCrawlHost* h = nullptr;
 
-    Core(const std::string& path, World& w, SwingAnim& a, HostWallHunter& hu, WallProbeWorld& p)
-        : t(loadWallCrawlTuning(path)), world(w), anim(a), graph(a.heroGraph()), hunter(hu), pw(p) {
-        mover.rates = {t->crawl.f08, t->crawl.f0c, t->crawl.f10 * 0.0174532924f};
-        wc::SurfaceReset(surf);
-    }
+    Core(const std::string& path, World& w, SwingAnim& a, HostWallHunter& hu, WallProbeWorld& p, HostMover& m)
+        : t(loadWallCrawlTuning(path)), world(w), anim(a), graph(a.heroGraph()), hunter(hu), pw(p), hm(m) {}
 
     msm2::state::TransitionManager& tm() { return *f->tm; }
     float timeInState() const { return float(f->now - enterTime); }
 
-    // MoverStandard +0x70 / +0x74, the heights of the hero capsule's sphere centres (dev/wallcorner-1: 0.86 / 1.3,
-    // 0.3 / 0.775 while HeroMoverManager is in crawl mode). STAND-IN in the Enter state: MSM2 has one sphere there
-    // (+0x74 = +0x70 + 0.001) at a height that rises from -0.04 to 0.885 as the hero turns onto the face.
-    struct MoverShape {
-        float f70, f74;
-    };
-    MoverShape moverShape() const { return hmmCrawl ? MoverShape{0.3f, 0.775f} : MoverShape{0.86f, 1.3f}; }
+    msm2::mover::MoverStandard& mv() { return *hm.mover; }
+    Vec3 actorPos() const { return row(hm.actor, 3); }
+    Vec3 moverVelocity(bool excludePlatform) const {
+        return msm2::state::MoverVelocity(*reinterpret_cast<const msm2::state::MoverStandard*>(hm.mover),
+                                          excludePlatform);
+    }
 
-    // WallCornerHunter's inputs; actor is the hero matrix as phase 0 copies it.
-    WallCornerFrame cornerFrame(const Mat4& actor) const {
-        const MoverShape m = moverShape();
-        return {(macro & 0x4000) != 0, f->frame, actor, m.f70, m.f74, surfaceOn ? &surf : nullptr};
+    // WallCornerHunter's inputs; actor is the hero matrix as phase 0 copies it. STAND-IN in the Enter state: MSM2's
+    // capsule there is one sphere (+0x74 = +0x70 + 0.001) at a height that rises from -0.04 to 0.885 as the hero
+    // turns onto the face (dev/wallcorner-1); the host keeps the mover's standing or crawl shape.
+    WallCornerFrame cornerFrame(const Mat4& actor) {
+        const auto& c = mv().capsule;
+        return {(macro & 0x4000) != 0, f->frame, actor, c.lowHeight, c.highHeight, hm.crawling ? &hm.surface : nullptr};
     }
 
     // ---- graph -------------------------------------------------------------------------------------------
@@ -322,18 +300,19 @@ struct Core {
     wc::MoveEnv env() {
         const auto& m = tm();
         wc::MoveEnv e{};
-        e.moverUp = mover.up;
-        e.mover2f8 = mover.up;
-        e.moverRates = mover.rates;
-        e.moverPos = mover.pos;
-        e.moverNormal = mover.normal;
-        e.moverStep = {0, 0, 0};
-        e.moverPrev = mover.prev;
-        e.moverDt = mover.dt;
+        const msm2::mover::MoverStandard& v = mv();
+        e.moverUp = v.refUp;
+        e.mover2f8 = v.pubSurfaceNormal;
+        e.moverRates = v.facingRates;
+        e.moverPos = v.actorDelta;
+        e.moverNormal = v.moveNormal;
+        e.moverStep = v.velocity;
+        e.moverPrev = v.pub178;
+        e.moverDt = v.pubMoveTime;
         e.cfg = t->speed;
         e.tm7c0 = uint32_t(m.f7c0);
         e.altClip = t->altClip != 0;
-        e.xform = pose;
+        e.xform = hm.actor;
         e.gameTimeScale = 1.0;  // the host has no MSM2 slow motion
         e.mode = t->steerMode;
         e.hasObj = true;
@@ -343,8 +322,8 @@ struct Core {
         e.tracker50 = 0.0f;
         e.tm7c8 = tmGet<uint32_t>(m, 0x7c8);
         e.tm7ff = m.f7ff;
-        e.mover460 = false;
-        e.mover394 = {0, 0, 0};
+        e.mover460 = v.pubValidB != 0;
+        e.mover394 = v.pubPointB;
         e.actorId = 0;
         e.hasXform = true;
         e.idleGate = false;
@@ -360,25 +339,29 @@ struct Core {
     bool pressed(uint32_t hash, float window) const { return f->input->pressed(hash, window); }
     void consume(uint32_t hash) { f->input->consume(hash, 0.0f, 0, false); }
 
-    // ---- mover STAND-IN ----------------------------------------------------------------------------------
-    void setRot(const Vec3& up, const Vec3& fwd) {
-        const Vec3 s = msm2::Norm(cross(up, fwd));
-        mover.rot = {{s, up, cross(s, up)}};
-        mover.fwd = mover.rot.r[2];
+    // ---- mover -------------------------------------------------------------------------------------------
+    // +0x77c |= 4 (the submit keeps up +0x104) when keepUp, then 0x3514690.
+    void movePose(const Vec3& disp, const Mat3& rot, bool keepUp) {
+        if (keepUp) mv().flags2 |= 4;
+        msm2::mover::MovePose(mv(), disp, rot, hm);
     }
-    void updatePose() {
-        const Mat3& r = mover.rot;
-        pose = {{{r.r[0].x, r.r[0].y, r.r[0].z, 0},
-                 {r.r[1].x, r.r[1].y, r.r[1].z, 0},
-                 {r.r[2].x, r.r[2].y, r.r[2].z, 0},
-                 {mover.pos.x, mover.pos.y, mover.pos.z, 1}}};
+    // 0x3513310(mover, &to, 0.0): the teleport 0x35130e0 from the actor's matrix.
+    void teleport(const Mat4& to) { hm.actor = msm2::mover::Teleport(mv(), to, hm.actor, 0.0f, f->dt); }
+    // 0x2cf6a30(actor, &p).
+    void setActorPos(const Vec3& p) { hm.actor.r[3] = {p.x, p.y, p.z, 1}; }
+    // The exits' and Enter's +0x77c 0xa0 with +0x154 `bits`.
+    void moverFlags(bool set, uint32_t bits) {
+        if (set) {
+            mv().flags2 |= 0xa0;
+            mv().flags |= bits;
+        } else {
+            mv().flags2 &= ~0xa0u;
+            mv().flags &= ~bits;
+        }
     }
-    void moverPose(const Vec3& disp, const Mat3& rot) {
-        mover.pos = mover.pos + disp;
-        mover.rot = rot;
-        mover.fwd = rot.r[2];
-        updatePose();
-    }
+    // The mover job in the crawl's frame (between hunter phases 1 and 2): HostMover::step, the queued move of the
+    // states (or the actor as it stands) through the body, ground and surface processors and vf24.
+    void moverJob() { hm.step(f->dt); }
 
     // ---- messages ----------------------------------------------------------------------------------------
     void field(uint32_t hash, const void* v, uint32_t size) {
@@ -413,7 +396,7 @@ struct TransW final : wc::TransCalls {
     Core& m;
     explicit TransW(Core& c) : m(c) {}
     bool ActorXform(Mat4* mm, Vec3* scale) override {
-        *mm = m.pose;
+        *mm = m.hm.actor;
         *scale = {1, 1, 1};
         return true;
     }
@@ -429,8 +412,8 @@ struct TransW final : wc::TransCalls {
         return true;
     }
     Vec3 PlatformUp() override { return {0, 1, 0}; }
-    Vec3 MoverUp() override { return m.mover.up; }
-    Vec3 Mover2f8() override { return m.mover.up; }
+    Vec3 MoverUp() override { return m.mv().refUp; }
+    Vec3 Mover2f8() override { return m.mv().pubSurfaceNormal; }
     bool CameraRow2(Vec3* r2) override {
         *r2 = row(m.f->camera, 2);
         return true;
@@ -444,7 +427,7 @@ struct TransW final : wc::TransCalls {
     }
     bool TrackerReady() override { return false; }  // 0xf310a0 false 20/20 (dev/wallcrawl-4)
     bool TrackerSteer(const Vec3&, Vec3*, float*, const Vec3&, float*) override { unreachable("TrackerSteer 0xf31190"); }
-    Mat4 ActorMatrix() override { return m.pose; }
+    Mat4 ActorMatrix() override { return m.hm.actor; }
     bool Pressed(uint32_t hash, float window) override { return m.pressed(hash, window); }
     void Consume(uint32_t hash) override { m.consume(hash); }
     bool SsmE38() override { return false; }
@@ -453,8 +436,8 @@ struct TransW final : wc::TransCalls {
         return true;
     }
     bool GroundProc() override { return true; }
-    float MoverF6dc() override { return m.mover.f6dc; }
-    Vec3 MoverNormal() override { return m.mover.normal; }
+    float MoverF6dc() override { return m.mv().contactTime; }
+    Vec3 MoverNormal() override { return m.mv().surfaceNormal; }
     bool NoCrawlVolume(const Vec3&, const Vec3&) override { return false; }  // no MSM2 volumes in Los Santos
     float HeroGravity() override { return m.h->heroGravity(); }
     bool SwingJump(float gravity) override { return m.hostExit(m.h->swingJump(gravity)); }
@@ -508,7 +491,7 @@ struct EntryW final : wc::CrawlEntryCalls {
     const wc::CrawlAirConfig& AirConfig() override { return m.t->air; }
     bool HunterSurface(Vec3* point, Vec3* normal, uint32_t* entity) override {
         msm2::wallprobe::AttachHit hit{};
-        if (!m.hunter.crawlSurface(row(m.pose, 1), uint8_t(m.f->inputHost->moverMode()), true, 2.0f, &hit, m.pw))
+        if (!m.hunter.crawlSurface(row(m.hm.actor, 1), uint8_t(m.f->inputHost->moverMode()), true, 2.0f, &hit, m.pw))
             return false;
         if (hit.entity) return false;  // STAND-IN: no crawling on vehicles (their transforms are not followed)
         *point = hit.point;
@@ -517,7 +500,7 @@ struct EntryW final : wc::CrawlEntryCalls {
         return true;
     }
     void SetAf4() override { tmSet<uint8_t>(m.tm(), 0xaf4, 1); }
-    Vec3 Mover88() override { return row(m.pose, 1); }  // STAND-IN: mover vf+0x88 as the hero's up
+    Vec3 Mover88() override { return row(m.hm.actor, 1); }  // STAND-IN: mover vf+0x88 as the hero's up
     bool NoCrawlVolume(const Vec3&, const Vec3&) override { return false; }
     bool HasState() override { return true; }
     bool StateIsA(uint32_t) override { return false; }  // the host's air states are none of the special ones
@@ -528,7 +511,7 @@ struct EntryW final : wc::CrawlEntryCalls {
     float PerchObjSpeed() override { unreachable("the perch entry"); }
     bool Pressed(uint32_t hash) override { return m.pressed(hash, 0.2f); }
     void Consume(uint32_t hash) override { m.consume(hash); }
-    float MoverF6dc() override { return m.mover.f6dc; }
+    float MoverF6dc() override { return m.mv().contactTime; }
     Vec3 EntityPoint(uint32_t, const Vec3& p) override { return p; }
     Vec3 EntityDir(uint32_t, const Vec3& d) override { return d; }
     bool Cylinder(const Vec3&, Vec3*, Vec3*) override { return false; }  // no crawl cylinders in Los Santos
@@ -548,23 +531,15 @@ struct EnterW final : wc::EnterWorld {
     void SharedBaseOnEnter() override {}
     void SharedBaseOnExit() override {}
     uint32_t HandleCopy(uint32_t h) override { return h; }
-    Mat4 ActorTransform() override { return m.pose; }
-    Vec3 ActorPosition() override { return m.mover.pos; }
+    Mat4 ActorTransform() override { return m.hm.actor; }
+    Vec3 ActorPosition() override { return m.actorPos(); }
     Mat4 EntityMatrix(uint32_t) override { return kI4; }
     Mat4 EntityLocal(uint32_t, const Mat4& mm) override { return mm; }
     Vec3 EntityPoint(uint32_t, const Vec3& p) override { return p; }
     Vec3 EntityDir(uint32_t, const Vec3& d) override { return d; }
     Vec3 WorldPoint(uint32_t, const Vec3& p) override { return p; }
     Vec3 WorldDir(uint32_t, const Vec3& d) override { return d; }
-    void MoverFlags(bool set) override {
-        if (set) {
-            m.mover.f77c |= 0xa0;
-            m.mover.f154 |= 5;
-        } else {
-            m.mover.f77c &= ~0xa0u;
-            m.mover.f154 &= ~5u;
-        }
-    }
+    void MoverFlags(bool set) override { m.moverFlags(set, 5); }
     const wc::ClipPhase* CurrentClipPhase() override { return nullptr; }  // STAND-IN: instance +0x3d0
     bool SelectCurrentClip() override {
         m.clip = m.graph.Current(0);
@@ -592,16 +567,19 @@ struct EnterW final : wc::EnterWorld {
     void InputMode(bool on) override { m.h->lock(on); }
     void PostEnter() override {}
     void Hero1a0(bool) override {}
-    void HeroFacing(const Vec3& r2) override { m.mover.facing = r2; }
+    void HeroFacing(const Vec3& r2) override { m.hm.crawlForward = r2; }
     void SetPlatform(uint32_t) override {}
     void PerchVelocity(const Vec3&) override {}
     void PerchRelease() override {}
-    void MoverUp(const Vec3& up) override { m.mover.up = up; }
-    void MoverModes(int32_t, int32_t) override {}
-    void MoverF104(const Vec3&) override {}
+    void MoverUp(const Vec3& up) override { msm2::mover::SetUp(m.mv(), up); }
+    void MoverModes(int32_t m628, int32_t m624) override {
+        m.mv().actorMode = uint32_t(m628);
+        m.mv().upMode = uint32_t(m624);
+    }
+    void MoverF104(const Vec3& v) override { m.mv().up = v; }
     void HeroMove(const Vec3&) override {}  // STAND-IN: HeroMoverManager
-    void MoverPose(const Vec3& disp, const Mat3& rot) override { m.moverPose(disp, rot); }
-    void MoverFacing(const Vec3& r2) override { m.mover.facing = r2; }
+    void MoverPose(const Vec3& disp, const Mat3& rot) override { m.movePose(disp, rot, true); }
+    void MoverFacing(const Vec3& r2) override { msm2::mover::SetFacing(m.mv(), r2); }
     bool HasMover() override { return true; }
     void Hunter2e8() override {}
     void State119e140() override {}
@@ -657,8 +635,15 @@ struct SharedW final : wc::SharedWorld {
     bool ZBiasDisabled() override { return false; }
     void ZBias(int16_t) override {}
     void MacroFlag(uint32_t f) override { m.macro |= f; }
-    void HmmMode(bool crawl) override { m.hmmCrawl = crawl; }
-    void HmmMover624(int32_t) override {}
+    // Both switch only when HMM +0xe9d (standing mode) says the other mode is on.
+    void HmmMode(bool crawl) override {
+        if (crawl == m.hm.crawling) return;
+        if (crawl)
+            m.hm.crawlStart(m.corners);
+        else
+            m.hm.crawlEnd();
+    }
+    void HmmMover624(int32_t v) override { m.mv().upMode = uint32_t(v); }
     void LodLimit(bool) override {}
     void StateOnEnter() override {}
     void StateOnExit() override {}
@@ -670,11 +655,11 @@ struct SharedW final : wc::SharedWorld {
     void PointerCacheClear4000() override { m.macro &= ~0x4000u; }
     bool HasHmm() override { return true; }
     bool PrevWasPerch() override { return false; }
-    Mat4 ActorTransform() override { return m.pose; }
+    Mat4 ActorTransform() override { return m.hm.actor; }
     void HmmVelocity(const Vec3& v) override { m.exitVel = v; }
     void HmmF38(float) override {}
     void ExitEvent() override {}
-    void HmmMoverUp(const Vec3& up) override { m.mover.up = up; }
+    void HmmMoverUp(const Vec3& up) override { msm2::mover::SetUp(m.mv(), up); }
     void CameraBlend() override {}
     void MoverReset() override {}
     bool IkGlobal() override { return false; }
@@ -685,7 +670,7 @@ struct SharedW final : wc::SharedWorld {
     void CustomIkOff() override {}
     void CustomIkSnap() override {}
     wc::CrawlConfig Config() override { return m.t->crawl; }
-    void MoverF5c8(float a, float b, float c) override { m.mover.rates = {a, b, c}; }
+    void MoverF5c8(float a, float b, float c) override { m.mv().facingRates = {a, b, c}; }
     void CrawlTags() override {}
     bool Layer0(uint32_t* a, bool* flag4) override {
         const ag::Instance* c = m.graph.Current(0);
@@ -697,10 +682,7 @@ struct SharedW final : wc::SharedWorld {
     uint32_t Layer0Var(uint32_t hash) override { return uint32_t(m.graph.VarInt(hash)); }
     bool AltIdle() override { return m.t->altClip != 0; }
     bool GraphHasAnim(uint32_t a) override { return m.findAnim(a) != nullptr; }
-    void SurfaceProbe(bool on) override {
-        m.surfaceOn = on;
-        m.probe.on = on;
-    }
+    void SurfaceProbe(bool on) override { m.probe.on = on; }
     bool TuneMoverCheck() override { return false; }  // STAND-IN: the mover tuning constants are not modelled
     void TuneMover() override { unreachable("the mover tuning"); }
     void UntuneMover() override { unreachable("the mover tuning"); }
@@ -728,8 +710,8 @@ struct SharedW final : wc::SharedWorld {
     void GraphVarHash(uint32_t hash, uint32_t v) override { m.graph.SetVarInt(hash, int32_t(v)); }
     void GraphVar(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
     void RequestRestart(uint32_t a, uint32_t) override { m.graph.Request(a, -1.0f); }  // tag pin: as Layer0Restart
-    Vec3 MoverVelocity() override { return m.mover.vel; }
-    Vec3 MoverFwd() override { return m.mover.fwd; }
+    Vec3 MoverVelocity() override { return m.moverVelocity(true); }
+    Vec3 MoverFwd() override { return m.mv().facing; }
     float Dt() override { return m.f->dt; }
     void AnimRate(float r) override { m.graph.SetRate(r, 0); }
     float LayerRootSpeed() override { return m.layerRootSpeed(); }
@@ -759,28 +741,20 @@ struct SharedW final : wc::SharedWorld {
     }
     bool GraphA0Bit() override { return true; }
     bool GraphA8Bit() override { return m.graphA8(); }
-    void MoverPose(const Mat4& mm) override {
-        m.mover.pos = row(mm, 3);
-        m.mover.rot = {{row(mm, 0), row(mm, 1), row(mm, 2)}};
-        m.mover.fwd = row(mm, 2);
-        m.updatePose();
-    }
-    Vec3 MoverUp() override { return m.mover.up; }
-    void SetMoverUp(const Vec3& v) override { m.mover.up = v; }
-    void HmmFacing(const Vec3& fw) override { m.mover.facing = fw; }
-    void MoverMove(const Vec3& v, const Vec3& fw) override {
-        m.mover.disp = v;
-        m.mover.facing = fw;
-    }
+    void MoverPose(const Mat4& mm) override { m.teleport(mm); }
+    Vec3 MoverUp() override { return m.mv().refUp; }
+    void SetMoverUp(const Vec3& v) override { m.mv().refUp = v; }
+    void HmmFacing(const Vec3& fw) override { m.hm.crawlForward = fw; }
+    void MoverMove(const Vec3& v, const Vec3& fw) override { msm2::mover::Move(m.mv(), v, fw, true, false, m.hm); }
     Vec3 GraphRoot() override { return m.frameRoot().t; }
     bool ActorScaled(Mat4* mm, Vec3* scale) override {
-        *mm = m.pose;
+        *mm = m.hm.actor;
         *scale = {1, 1, 1};
         return true;
     }
-    Vec3 Mover2f8() override { return m.mover.up; }
+    Vec3 Mover2f8() override { return m.mv().pubSurfaceNormal; }
     bool TrackerQuery(Vec3*, Vec3*, Vec3*, Vec3*, const Vec3&) override { return false; }  // 0xf31e30 false 79/79
-    Vec3 ActorPosition() override { return m.mover.pos; }
+    Vec3 ActorPosition() override { return m.actorPos(); }
 };
 
 void EnterW::ActorReset() { wc::LeaveCrawl({false, 0, 0}, *sw); }
@@ -790,8 +764,8 @@ struct FacingW final : msm2::anim::FacingWorld {
     Core& m;
     msm2::anim::ClipClock clock{};
     explicit FacingW(Core& c) : m(c) {}
-    Mat4 ActorMatrix() override { return m.pose; }
-    Mat4 ActorTransform() override { return m.pose; }
+    Mat4 ActorMatrix() override { return m.hm.actor; }
+    Mat4 ActorTransform() override { return m.hm.actor; }
     float Dt() override { return m.f->dt; }
     const msm2::anim::ClipClock* Clip() override {
         const ag::Instance* c = m.graph.Current(0);
@@ -826,12 +800,12 @@ struct MoveW final : wc::MoveWorld {
     }
     void SetLook(const Vec3&) override {}
     Mat4 ViewXform() override { return m.f->camera; }
-    Mat4 Bone(uint32_t) override { return m.pose; }  // STAND-IN: no skeleton, every bone at the hero origin
+    Mat4 Bone(uint32_t) override { return m.hm.actor; }  // STAND-IN: no skeleton, every bone at the hero origin
     int16_t Fade() override { return m.fade; }
     void SetFade(int16_t v) override { m.fade = v; }
-    void SetFacing(const Vec3& v) override { m.mover.facing = v; }
-    Vec3 MoverUp() override { return m.mover.up; }
-    Vec3 Facing() override { return m.mover.fwd; }
+    void SetFacing(const Vec3& v) override { m.hm.crawlForward = v; }
+    Vec3 MoverUp() override { return m.mv().refUp; }
+    Vec3 Facing() override { return m.hm.crawlForward; }
     bool StickPolar(float* mag, float* ang) override {
         m.stickPolar(0.02f, mag, ang);
         return true;
@@ -902,7 +876,7 @@ struct MoveW final : wc::MoveWorld {
     uint32_t FaceMode() override { return uint32_t(m.f->inputHost->moverMode()); }
     bool TmBit802_6() override { return (m.tm().f802 >> 6) & 1; }
     Vec3 RootMotion() override { return m.frameRoot().t; }
-    Vec3 ActorPosition() override { return m.mover.pos; }
+    Vec3 ActorPosition() override { return m.actorPos(); }
     bool TrackerQuery(Vec3*, Vec3*, Vec3*, Vec3*, const Vec3&) override { return false; }  // 0xf31e30 false 79/79
     void SendMessage() override {
         m.inbox = std::move(m.outbox);
@@ -984,47 +958,13 @@ struct MoveW final : wc::MoveWorld {
     bool Tm660() override { return false; }
 };
 
-// MoveProcessorGroundWallCrawl's surface probes over World::ray.
-struct SurfaceW final : wc::SurfaceWorld {
-    Core& m;
-    explicit SurfaceW(Core& c) : m(c) {}
-    bool MoverActive() override { return m.surfaceOn; }
-    uint32_t MoverFlags() override { return m.mover.f154; }
-    Vec3 MoverPos() override { return m.mover.pos; }
-    Vec3 MoverUp() override { return m.mover.up; }
-    Vec3 MoverNormal() override { return m.mover.normal; }
-    void SetMoverNormal(const Vec3& n) override { m.mover.normal = n; }
-    void RayBegin() override {}
-    uint32_t Ray(const Vec3& from, const Vec3& to) override {
-        RayHit hit{};
-        Core::Ray r{m.world.ray(from, to, hit), {}};
-        if (r.hit) r.r = {hit.pos, hit.normal, hit.vehicle ? kVehicleHitFlags : kMapHitFlags};
-        m.rays.push_back(r);
-        return uint32_t(m.rays.size());
-    }
-    void RayEnd() override {}
-    const wc::RayHit* Result(uint32_t handle) override {
-        if (m.issueFrame + 1 != m.frameNo || handle == 0 || handle > m.rays.size()) return nullptr;
-        const Core::Ray& r = m.rays[handle - 1];
-        return r.hit ? &r.r : nullptr;
-    }
-    Vec3 MoverForward() override { return m.mover.fwd; }
-    Vec3 ActorPosition() override { return m.mover.pos; }
-    float MaxAngleDeg() override { return m.corner.maxAngleDeg(); }
-    const void* Cylinder(uint32_t) override { return nullptr; }
-    Vec3 CurveClosest(const void*, const Vec3&, float*) override { unreachable("a crawl cylinder"); }
-    float CurveAdvance(const void*, float, float) override { unreachable("a crawl cylinder"); }
-    Vec3 CurvePoint(const void*, float) override { unreachable("a crawl cylinder"); }
-    Mat4 CurveMatrix(const void*) override { unreachable("a crawl cylinder"); }
-};
-
 // WallCrawlSurfaceProbe's engine side: the hunter's records, the hero pose and the hero graph.
 struct SurfaceProbeW final : wc::SurfaceProbeWorld {
     Core& m;
     explicit SurfaceProbeW(Core& c) : m(c) {}
     const msm2::wallcorner::Record& Record(int i) override { return m.corner.record(i, m.f->frame); }
     Vec3 HunterUp() override { return m.corner.state().prevUp; }
-    const Mat4* ActorTransform() override { return &m.pose; }
+    const Mat4* ActorTransform() override { return &m.hm.actor; }
     void SetBend(float v) override { m.graph.SetVar(0xa1eeb2b6, v); }
 };
 
@@ -1036,11 +976,11 @@ struct ExitW : Base {
     void SharedBaseOnEnter() override {}
     void SharedBaseOnExit() override {}
     uint32_t HandleCopy(uint32_t h) override { return h; }
-    Mat4 ActorTransform() override { return m.pose; }
-    Vec3 ActorPosition() override { return m.mover.pos; }
+    Mat4 ActorTransform() override { return m.hm.actor; }
+    Vec3 ActorPosition() override { return m.actorPos(); }
     bool PrevIsPerch() override { return false; }
     Mat4 EntityMatrix(uint32_t) override { return kI4; }
-    void MoverJumpFlags() override { m.mover.f77c |= 0xa0; }
+    void MoverJumpFlags() override { m.mv().flags2 |= 0xa0; }
     void SetPlatform(uint32_t) override {}
     bool SelectClip(uint32_t hash) override { return m.selectClip(hash); }
     void ClipVar(float v) override { m.clipVar(v); }
@@ -1058,13 +998,18 @@ struct ExitW : Base {
     void HeroVelocity(const Vec3& v) override { m.exitVel = v; }
     void HeroSpeed(float) override {}
     bool HasHero() override { return true; }
-    void MoverUp(const Vec3& up) override { m.mover.up = up; }
-    void MoverModes(int32_t, int32_t) override {}
-    void MoverPose(const Vec3& disp, const Mat3& rot) override { m.moverPose(disp, rot); }
+    void MoverUp(const Vec3& up) override { msm2::mover::SetUp(m.mv(), up); }
+    void MoverModes(int32_t m628, int32_t m624) override {
+        m.mv().actorMode = uint32_t(m628);
+        m.mv().upMode = uint32_t(m624);
+    }
+    void MoverPose(const Vec3& disp, const Mat3& rot) override { m.movePose(disp, rot, false); }
+    // 0x3533ce0(0x35139d0(mover), 1) is not hosted, as SharedWorld::MoverReset.
     void MoverRelease() override {
-        m.mover.f77c &= ~0xa0u;
-        m.mover.f154 &= ~1u;
-        m.mover.up = {0, 1, 0};
+        m.moverFlags(false, 1);
+        m.mv().up = {0, 1, 0};
+        msm2::mover::SetUp(m.mv(), {0, 1, 0});
+        MoverModes(2, 0);
     }
     void DriverOnEnter() override {}
     void DriverOnExit() override {}
@@ -1083,7 +1028,7 @@ struct ToStandW final : ExitW<wc::ToStandWorld> {
     using ExitW::ExitW;
     uint32_t GraphId() override { return 1; }
     uint32_t MoverId() override { return 2; }
-    void MoverHold() override { m.mover.f154 |= 1; }
+    void MoverHold() override { m.mv().flags |= 1; }
     void MoverPlatform(uint32_t) override {}  // the wall has no transform to follow
     bool RequestClip(uint32_t anim) override {
         m.clip = m.graph.ByHandle(m.graph.Request(anim, -1.0f));
@@ -1105,7 +1050,7 @@ struct ToFallW final : ExitW<wc::ToFallWorld> {
         *y = hit.pos.y;
         return true;
     }
-    Vec3 HeroVfB0(float) override { return m.mover.vel; }  // STAND-IN: hero vf+0xb0 as the last frame's velocity
+    Vec3 HeroVfB0(float) override { return m.moverVelocity(true); }  // STAND-IN: hero vf+0xb0 as the mover's velocity
     bool TransitionFall(const Vec3& vel, const msm2::state::FallRequest& r) override {
         return m.hostExit(m.h->fall(vel, &r));
     }
@@ -1144,15 +1089,12 @@ struct ToWallRunW final : wc::ToWallRunCalls {
     void Cache2d8Exit() override {}
     // ---- shared state
     bool ActorTransform(Mat4* a, Vec3* scale) override {
-        *a = m.pose;
+        *a = m.hm.actor;
         *scale = {1, 1, 1};
         return true;
     }
-    Vec3 ActorPosition() override { return m.mover.pos; }
-    void SetActorPosition(const Vec3& p) override {
-        m.mover.pos = p;
-        m.updatePose();
-    }
+    Vec3 ActorPosition() override { return m.actorPos(); }
+    void SetActorPosition(const Vec3& p) override { m.setActorPos(p); }
     void WallInfo(const Vec3& normal, const Vec3& dir) override { m.h->trackerWallInfo(normal, dir); }
     void GraphRestart() override { m.graph.Restart(0); }
     void AnimRequest(uint32_t anim) override { m.graph.Request(anim, -1.0f); }
@@ -1179,17 +1121,15 @@ struct ToWallRunW final : wc::ToWallRunCalls {
     }
     Vec3 GraphVelocity() override { return m.frameRoot().t; }
     Quat GraphRotation() override { return m.clipSoFar().q; }
-    // STAND-IN for HeroState_Move: the hero moves by disp and faces `facing` about its up at once.
+    // STAND-IN for HeroState_Move 0x119e880: MoverStandard_Move(disp, facing) turning at once.
     void HeroMove(const Vec3& disp, const Vec3& facing) override {
-        m.mover.pos = m.mover.pos + disp;
-        m.setRot(m.mover.up, facing);
-        m.updatePose();
+        msm2::mover::Move(m.mv(), disp, facing, true, false, m.hm);
     }
     bool HasMover() override { return true; }
-    void MoverF104(const Vec3&) override {}
-    void MoverUp(const Vec3& up) override { m.mover.up = up; }
-    void MoverMode(int32_t) override {}
-    void MoverPose(const Vec3& disp, const Mat3& rot) override { m.moverPose(disp, rot); }
+    void MoverF104(const Vec3& v) override { m.mv().up = v; }
+    void MoverUp(const Vec3& up) override { msm2::mover::SetUp(m.mv(), up); }
+    void MoverMode(int32_t m628) override { m.mv().actorMode = uint32_t(m628); }
+    void MoverPose(const Vec3& disp, const Mat3& rot) override { m.movePose(disp, rot, true); }
     bool HasHmm() override { return true; }
     void HmmSpeed(float) override {}
     void Feet(const Vec3&) override {}  // STAND-IN: HeroMoverManager feet
@@ -1225,14 +1165,11 @@ struct FromWallRunW final : wc::FromWallRunWorld {
     void BaseOnEnter() override { wc::SharedOnEnter(m.fromS.base, m.entity, sw); }
     void BaseOnExit() override { wc::SharedOnExit({true, 0, 0}, sw); }
     void BaseRefresh() override { wc::SharedRefresh(m.fromS.base, sw); }
-    Mat4 ActorTransform() override { return m.pose; }
-    Vec3 ActorPosition() override { return m.mover.pos; }
-    Vec3 HmmVelocity() override { return m.mover.vel; }
-    void MoverCrawlFlags() override { m.mover.f77c |= 0xa0; }
-    void MoverClearFlags() override {
-        m.mover.f77c &= ~0xa0u;
-        m.mover.f154 &= ~0x4000u;
-    }
+    Mat4 ActorTransform() override { return m.hm.actor; }
+    Vec3 ActorPosition() override { return m.actorPos(); }
+    Vec3 HmmVelocity() override { return m.moverVelocity(true); }  // STAND-IN: HMM +0xd24 as the mover's velocity
+    void MoverCrawlFlags() override { m.mv().flags2 |= 0xa0; }
+    void MoverClearFlags() override { m.moverFlags(false, 0x4000); }
     bool HasMover() override { return true; }
     void InputMode(bool on) override { m.h->lock(on); }
     void GraphRestart() override { m.graph.Restart(0); }
@@ -1259,12 +1196,12 @@ struct FromWallRunW final : wc::FromWallRunWorld {
     void HeroMove(const Vec3&) override {}  // STAND-IN: HeroMoverManager
     float AnimTime() override { return m.graph.LayerTime(0); }
     wc::RootMotion GraphRootMotion(float t0, float t1) override { return toRoot(m.anim.rootMotion(current(), t0, t1)); }
-    void MoverF104(const Vec3&) override {}
-    void MoverUp(const Vec3& up) override { m.mover.up = up; }
-    void MoverMode(int32_t) override {}
-    void MoverPose(const Vec3& disp, const Mat3& rot) override { m.moverPose(disp, rot); }
-    void MoverFacing(const Vec3& f) override { m.mover.facing = f; }
-    void HmmFacing(const Vec3& f) override { m.mover.facing = f; }
+    void MoverF104(const Vec3& v) override { m.mv().up = v; }
+    void MoverUp(const Vec3& up) override { msm2::mover::SetUp(m.mv(), up); }
+    void MoverMode(int32_t m628) override { m.mv().actorMode = uint32_t(m628); }
+    void MoverPose(const Vec3& disp, const Mat3& rot) override { m.movePose(disp, rot, true); }
+    void MoverFacing(const Vec3& f) override { msm2::mover::SetFacing(m.mv(), f); }
+    void HmmFacing(const Vec3& f) override { m.hm.crawlForward = f; }
     bool NextIsCrawl() override { return isA(m.nextShared, kCrawlBase); }
     void GroundProcClear() override {}
     void HmmExit() override {}
@@ -1292,8 +1229,8 @@ struct CornerW final : wc::CornerWorld {
     void BaseOnEnter() override { wc::SharedOnEnter(m.cornerS.base, m.entity, sw); }
     void BaseOnExit() override { wc::SharedOnExit({true, 0, 0}, sw); }
     void BaseRefresh() override { wc::SharedRefresh(m.cornerS.base, sw); }
-    Mat4 ActorTransform() override { return m.pose; }
-    Vec3 ActorPosition() override { return m.mover.pos; }
+    Mat4 ActorTransform() override { return m.hm.actor; }
+    Vec3 ActorPosition() override { return m.actorPos(); }
     float GraphGet(uint32_t hash, uint8_t) override { return m.graph.Var(hash); }
     void GraphVar(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
     bool AttitudeAlert() override { return false; }  // the host has no MSM2 combat, so Hero::Attitude stays relaxed
@@ -1315,17 +1252,9 @@ struct CornerW final : wc::CornerWorld {
         return b;
     }
     void ClipRelease() override { m.clip = nullptr; }
-    void MoverFlags(bool set) override {
-        if (set) {
-            m.mover.f77c |= 0xa0;
-            m.mover.f154 |= 1;
-        } else {
-            m.mover.f77c &= ~0xa0u;
-            m.mover.f154 &= ~1u;
-        }
-    }
-    void GroundProcOn() override { m.surf.off = 1; }
-    void GroundProcOff() override { m.surf.off = 0; }
+    void MoverFlags(bool set) override { m.moverFlags(set, 1); }
+    void GroundProcOn() override { m.hm.surface.off = 1; }
+    void GroundProcOff() override { m.hm.surface.off = 0; }
     void GraphMode(bool) override {}
     bool GraphRequest(uint32_t anim) override {
         m.clip = m.graph.ByHandle(m.graph.Request(anim, -1.0f));
@@ -1339,12 +1268,15 @@ struct CornerW final : wc::CornerWorld {
     void BodyProcExit() override {}
     void AudioOff() override {}
     void MoverRelease() override {}
-    void MoverUp(const Vec3& up) override { m.mover.up = up; }
-    void MoverModes(int32_t, int32_t) override {}
-    void MoverF104(const Vec3&) override {}
-    void MoverFacing(const Vec3& f) override { m.mover.facing = f; }
-    void MoverMove(const Vec3& d, const Mat3& rot) override { m.moverPose(d, rot); }
-    void HmmFacing(const Vec3& f) override { m.mover.facing = f; }
+    void MoverUp(const Vec3& up) override { msm2::mover::SetUp(m.mv(), up); }
+    void MoverModes(int32_t m628, int32_t m624) override {
+        m.mv().actorMode = uint32_t(m628);
+        m.mv().upMode = uint32_t(m624);
+    }
+    void MoverF104(const Vec3& v) override { m.mv().up = v; }
+    void MoverFacing(const Vec3& f) override { msm2::mover::SetFacing(m.mv(), f); }
+    void MoverMove(const Vec3& d, const Mat3& rot) override { m.movePose(d, rot, false); }
+    void HmmFacing(const Vec3& f) override { m.hm.crawlForward = f; }
     bool HasMover() override { return true; }
     bool ClipEnded() override {
         const ag::Instance* c = m.findAnim(m.cornerS.anim);
@@ -1397,7 +1329,6 @@ struct HostWallCrawl::Impl : Core {
     EnterW enterW{*this, trans};
     SharedW sharedW{*this};
     MoveW moveW{*this, trans};
-    SurfaceW surfaceW{*this};
     SurfaceProbeW probeW{*this};
     ToJumpW jumpW{*this};
     ToFallW fallW{*this};
@@ -1405,54 +1336,16 @@ struct HostWallCrawl::Impl : Core {
     ToWallRunW towW{*this};
     FromWallRunW fromW{*this, trans, moveW, sharedW};
     CornerW cornerW{*this, trans, moveW, sharedW};
-    Vec3 framePrev{};
-
     using Core::Core;
 
     void begin(const WallCrawlFrame& fr, WallCrawlHost& host) {
         f = &fr;
         h = &host;
-        frameNo++;
         pend = Pending{};
-        framePrev = mover.pos;
-        pw.actor = mover.pos;
+        pw.actor = actorPos();
         probes.clear();
         clip = nullptr;
-    }
-    void finish() {
-        mover.prev = framePrev;
-        mover.dt = f->dt;
-        if (f->dt > 0.0f) mover.vel = (mover.pos - framePrev) * (1.0f / f->dt);
-        updatePose();
-    }
-
-    // Crawl states: the frame's displacement, the up turned toward the surface normal (MSM2's RotateToward with
-    // the crawl config's constants), the feet put on the surface by a ray along -up, the facing projected on the
-    // surface plane, then the surface probes of the next frame.
-    // STAND-IN: mover +0x6dc as a signed contact time (seconds on the surface, negative seconds off it), from a ray
-    // 0.5 m either side of the surface along up.
-    bool contact(const Vec3& p, const Vec3& up, RayHit* hit) {
-        const bool on = world.ray(p + up * 0.5f, p - up * 0.5f, *hit);
-        mover.f6dc = on ? std::fmax(mover.f6dc, 0.0f) + f->dt : std::fmin(mover.f6dc, 0.0f) - f->dt;
-        return on;
-    }
-
-    void crawlMove() {
-        wc::SurfaceCollect(surf, surfaceW);
-        mover.pos = mover.pos + mover.disp;
-        mover.disp = {0, 0, 0};
-        mover.up = msm2::RotToward(mover.up, mover.normal, &mover.angVel, mover.rates.x, mover.rates.y,
-                                   mover.rates.z, f->dt);
-        RayHit hit{};
-        const bool on = contact(mover.pos, mover.up, &hit);
-        if (on) mover.pos = hit.pos;
-        Vec3 fw = mover.facing - mover.up * dot(mover.facing, mover.up);
-        if (msm2::Len(fw) < 1e-4f) fw = mover.fwd - mover.up * dot(mover.fwd, mover.up);
-        setRot(mover.up, msm2::Norm(fw));
-        updatePose();
-        rays.clear();
-        issueFrame = frameNo;
-        wc::SurfaceIssue(surf, mover.pos, surfaceW);
+        hm.frameDt(fr.dt);
     }
 
     bool check() {
@@ -1607,30 +1500,30 @@ struct HostWallCrawl::Impl : Core {
         }
     }
 
-    // Driver batch A, the message into the shared state, shared batch A, WallCornerHunter phases 0 and 1, the mover,
-    // hunter phase 2 and its batches, driver batch B, shared batch B, hunter phase 3.
+    // WallCornerHunter phases 0 and 1, the mover job, hunter phase 2 and its batches.
+    void moverPhase() {
+        corner.begin(cornerFrame(hm.actor), pw);
+        moverJob();
+        corner.issue(pw);
+    }
+
+    // Driver batch A, the message into the shared state, shared batch A, moverPhase(), driver batch B, shared batch
+    // B, hunter phase 3.
     void batches() {
         switch (st) {
             case State::Enter:
                 wc::LocalFrame(enterD, enterS, enterW);
                 wc::SharedMotion(enterS, enterW);
-                corner.begin(cornerFrame(pose), pw);
-                corner.issue(pw);
+                moverPhase();
                 wc::LocalFrameB(enterS, enterW);
                 wc::SharedRefresh(enterS, enterW);
-                {
-                    RayHit hit{};
-                    contact(row(pose, 3), row(pose, 1), &hit);
-                }
                 break;
             case State::Idle:
                 wc::BaseMotion(idleD.b, moveW);
                 wc::IdleSharedPending(idleS, sharedW);
                 wc::IdleSharedMotion(idleS, f->dt, sharedW);
-                corner.begin(cornerFrame(pose), pw);
-                crawlMove();
-                corner.issue(pw);
-                wc::IdleFrame(idleD, pose, moveW);
+                moverPhase();
+                wc::IdleFrame(idleD, hm.actor, moveW);
                 if (!inbox.empty()) wc::IdleSharedMessage(idleS, sharedW);
                 inbox.clear();
                 wc::SharedRefresh(idleS.b, sharedW);
@@ -1639,62 +1532,46 @@ struct HostWallCrawl::Impl : Core {
                 wc::Frame(moveD, f->dt, env(), moveW);
                 wc::MoveSharedMessage(moveS, sharedW);
                 inbox.clear();
-                mover.disp = moveD.disp;
-                mover.facing = moveD.dir;
-                corner.begin(cornerFrame(pose), pw);
-                crawlMove();
-                corner.issue(pw);
-                wc::PhaseB(moveD.b, f->dt, pose, moveW);
+                // The frame message's handler (assumed): MoverStandard_Move(disp, dir, 1, 0), as Idle's vf29.
+                sharedW.MoverMove(moveD.disp, moveD.dir);
+                moverPhase();
+                wc::PhaseB(moveD.b, f->dt, hm.actor, moveW);
                 wc::MoveSharedBatch(moveS, sharedW);
                 break;
             case State::ToJump:
                 wc::ToJumpMotion(jumpS, jumpW);
-                corner.begin(cornerFrame(pose), pw);
-                corner.issue(pw);
+                moverPhase();
                 wc::ToJumpRefresh(jumpS, jumpW);
                 break;
             case State::ToFall:
                 wc::ToFallMotion(fallS, fallW);
-                corner.begin(cornerFrame(pose), pw);
-                corner.issue(pw);
+                moverPhase();
                 wc::ToFallRefresh(fallS, fallW);
                 break;
             case State::ToStand:
                 wc::ToStandMotion(standS, standW);
-                corner.begin(cornerFrame(pose), pw);
-                corner.issue(pw);
+                moverPhase();
                 wc::ToStandRefresh(standS, standW);
                 break;
             case State::ToWallRun:
                 wc::ToWallRunLocalFrame(towD, towW);
                 wc::ToWallRunFrame(towS, towW);
-                corner.begin(cornerFrame(pose), pw);
-                corner.issue(pw);
+                moverPhase();
                 wc::ToWallRunLocalFrameB(towD, towW);
                 wc::ToWallRunFrameB(towS, towW);
                 break;
             case State::FromWallRun:  // ClassInfo 0xb25c9a0: no driver batch A, batch B 0x1407910 = PhaseB
                 wc::FromWallRunFrame(fromS, fromW);
-                corner.begin(cornerFrame(pose), pw);
-                corner.issue(pw);
-                wc::PhaseB(fromD, f->dt, pose, moveW);
+                moverPhase();
+                wc::PhaseB(fromD, f->dt, hm.actor, moveW);
                 wc::FromWallRunFrameB(fromS, fromW);
-                {
-                    RayHit hit{};
-                    contact(row(pose, 3), row(pose, 1), &hit);
-                }
                 break;
             case State::Corner:  // ClassInfo 0xb25a2d0: batch B 0x13dfd10 = PhaseB
                 wc::CornerLocalFrame(cornerD, cornerS, cornerW);
                 wc::CornerFrame(cornerS, f->dt, cornerW);
-                corner.begin(cornerFrame(pose), pw);
-                corner.issue(pw);
-                wc::PhaseB(cornerD.b, f->dt, pose, moveW);
+                moverPhase();
+                wc::PhaseB(cornerD.b, f->dt, hm.actor, moveW);
                 wc::CornerFrameB(cornerS, cornerW);
-                {
-                    RayHit hit{};
-                    contact(row(pose, 3), row(pose, 1), &hit);
-                }
                 break;
             case State::None: unreachable("a frame without a crawl state");
         }
@@ -1702,23 +1579,9 @@ struct HostWallCrawl::Impl : Core {
         wc::SurfaceProbeFrame(probe, f->dt, probeW);
     }
 
-    // The mover STAND-IN takes over the hero as it is.
-    void takeHero(const WallCrawlFrame& fr) {
-        mover.pos = row(fr.hero, 3);
-        mover.up = row(fr.hero, 1);
-        mover.normal = mover.up;
-        mover.facing = row(fr.hero, 2);
-        mover.rot = {{row(fr.hero, 0), row(fr.hero, 1), row(fr.hero, 2)}};
-        mover.fwd = mover.facing;
-        mover.vel = fr.moverVel;
-        mover.angVel = 0.0f;
-        pose = fr.hero;
-    }
-
     bool airEntry(const WallCrawlFrame& fr, WallCrawlHost& host) {
         if (st != State::None) unreachable("the air entry while crawling");
-        takeHero(fr);
-        mover.f6dc = -1.0f;  // STAND-IN: off a surface for a second
+        hm.actor = fr.hero;
         begin(fr, host);
         const auto& m = tm();
         const wc::CrawlEntryInput in{uint32_t(m.f7c0),
@@ -1736,12 +1599,8 @@ struct HostWallCrawl::Impl : Core {
                                      fr.input->now()};
         if (!wc::AirEntry(in, fr.moverVel, entry)) return false;
         if (pend.to != State::Enter) unreachable("an air entry without the enter request");
-        mover.normal = pend.enter.normal;
-        wc::SurfaceReset(surf);
-        surfaceOn = false;
         enter();
         batches();
-        finish();
         return true;
     }
 
@@ -1759,16 +1618,11 @@ struct HostWallCrawl::Impl : Core {
     void enterFromWallRun(const WallCrawlFrame& fr, WallCrawlHost& host) {
         if (pend.to != State::FromWallRun || st != State::None) unreachable("a wall run entry without its request");
         const Pending p = pend;
-        takeHero(fr);
-        mover.normal = p.fromWallRun.normal;
-        mover.f6dc = 0.0f;  // STAND-IN: on the wall
+        hm.actor = fr.hero;
         begin(fr, host);
         pend = p;
-        wc::SurfaceReset(surf);
-        surfaceOn = false;
         enter();
         batches();
-        finish();
     }
 
     bool frame(const WallCrawlFrame& fr, WallCrawlHost& host) {
@@ -1779,35 +1633,30 @@ struct HostWallCrawl::Impl : Core {
             leave();
             if (pend.host) {
                 st = State::None;
-                surfaceOn = false;
-                finish();
                 return false;
             }
             enter();
         }
         batches();
-        finish();
         return true;
     }
 };
 
 HostWallCrawl::HostWallCrawl(const std::string& tuningPath, World& world, SwingAnim& anim, HostWallHunter& hunter,
-                             WallProbeWorld& probeWorld)
-    : m_(std::make_unique<Impl>(tuningPath, world, anim, hunter, probeWorld)) {
+                             WallProbeWorld& probeWorld, HostMover& mover)
+    : m_(std::make_unique<Impl>(tuningPath, world, anim, hunter, probeWorld, mover)) {
     m_->enterW.sw = &m_->sharedW;
 }
 HostWallCrawl::~HostWallCrawl() = default;
 
 void HostWallCrawl::reset() {
+    if (m_->hm.crawling) m_->hm.crawlEnd();
     m_->st = State::None;
-    m_->surfaceOn = false;
-    wc::SurfaceReset(m_->surf);
     m_->inbox.clear();
     m_->outbox.clear();
     m_->corner.reset();
     m_->probe = newProbe();
     m_->macro = 0;
-    m_->hmmCrawl = false;
 }
 void HostWallCrawl::hunterFrame(const WallCrawlFrame& f) {
     m_->f = &f;
@@ -1838,8 +1687,7 @@ void HostWallCrawl::enterFromWallRun(const WallCrawlFrame& f, WallCrawlHost& h) 
 bool HostWallCrawl::frame(const WallCrawlFrame& f, WallCrawlHost& h) { return m_->frame(f, h); }
 bool HostWallCrawl::active() const { return m_->st != State::None; }
 HostWallCrawl::State HostWallCrawl::state() const { return m_->st; }
-const Mat4& HostWallCrawl::pose() const { return m_->pose; }
-Vec3 HostWallCrawl::velocity() const { return m_->mover.vel; }
+const Mat4& HostWallCrawl::pose() const { return m_->hm.actor; }
 uint32_t HostWallCrawl::macro() const { return m_->macro; }
 const msm2::wallcrawl::MoveLocal& HostWallCrawl::move() const { return m_->moveD; }
 

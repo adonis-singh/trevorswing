@@ -462,7 +462,8 @@ public:
         wallRun_->reset();
         wallNext_ = WallNext::None;
         if (!crawl_)
-            crawl_ = std::make_unique<HostWallCrawl>(crawlPath_, world, anim_, wallRun_->hunter(), wallRun_->probeWorld());
+            crawl_ = std::make_unique<HostWallCrawl>(crawlPath_, world, anim_, wallRun_->hunter(), wallRun_->probeWorld(),
+                                                     hostMover_);
         crawl_->reset();
         crawlNext_ = CrawlNext::None;
         freeRun_.reset();
@@ -710,7 +711,7 @@ private:
         in.Glide = (h.macro & 0x10000000u) != 0;
         in.Traversal = (tun_->trk[0x76f] & 0x20) != 0;
         in.HeroCamera = true;
-        in.Velocity = move_ == Move::WallCrawl ? crawl_->velocity() : moverVel(false);
+        in.Velocity = moverVel(false);
         in.Speed = msm2::mover::AverageSpeed(history_, 1, false);  // +0xf0 vf 0xd0(3.0, 1, 0)
         std::memcpy(&in.Dive, &camTun_->swing_cfg.DiveData.ShakeTimeMin, sizeof in.Dive);
         in.HasSwing = true;
@@ -820,21 +821,26 @@ private:
     }
 
     // MSM2's mover frame (msm2host/mover.h) from the mover position to the hero's, then the last facing (+0x680).
-    // groundAbove_ is the hero's height above the ground point (+0x440, 9999999 without ground within the 50 m
-    // probe), groundValid_ the ground record's found byte (+0x24c).
+    // The crawl runs the mover job in its own frame, with its actor and facing (HostWallCrawl). groundAbove_ is the
+    // hero's height above the ground point (+0x440, 9999999 without ground within the 50 m probe), groundValid_ the
+    // ground record's found byte (+0x24c).
     void moverFrame() {
         msm2::mover::MoverStandard& m = moverFull();
-        surfaces_.frame(*world_, m.position, moverDt_);
-        const Vec3 unlinked = actorPos();
-        setActorPos(surfaces_.carry(unlinked));
-        carry_ = actorPos() - unlinked;
-        hostMover_.actor = xf_;
-        hostMover_.posed = move_ == Move::WallCrawl || move_ == Move::Perch;
-        hostMover_.step(moverDt_);
+        if (move_ == Move::WallCrawl) {
+            carry_ = {};
+        } else {
+            surfaces_.frame(*world_, m.position, moverDt_);
+            const Vec3 unlinked = actorPos();
+            setActorPos(surfaces_.carry(unlinked));
+            carry_ = actorPos() - unlinked;
+            hostMover_.actor = xf_;
+            hostMover_.posed = move_ == Move::Perch;
+            hostMover_.step(moverDt_);
+            std::memcpy(mover_ + 0x680, &forward_, 12);
+        }
         // HeroMoverManager's frame update 0x350abc0 pushes the history after the mover job; HostMover queues a move
         // every frame (+0x2b8).
         msm2::mover::Push(history_, m.position, true, m.actorDelta, m.pub178, m.velocity, moverDt_);
-        std::memcpy(mover_ + 0x680, &forward_, 12);
         groundAbove_ = m.heightGround;
         groundValid_ = m.ground.found;
     }
@@ -1504,10 +1510,9 @@ private:
         f.dt = dt_;
         f.frame = frame_;
         f.hero = xf_;
-        // The crawl moves the hero with its own mover; the host's is not stepped then.
-        const bool crawling = move_ == Move::WallCrawl, perched = move_ == Move::Perch;
-        f.moverVel = crawling ? crawl_->velocity() : perched ? beam_.velocity() : moverVel(true);
-        f.moverVelPlatform = crawling ? crawl_->velocity() : perched ? beam_.velocity() : moverVel(false);
+        const bool perched = move_ == Move::Perch;
+        f.moverVel = perched ? beam_.velocity() : moverVel(true);
+        f.moverVelPlatform = perched ? beam_.velocity() : moverVel(false);
         f.moverSpeed = msm2::mover::AverageSpeed(history_, 1, false);
         std::memcpy(&f.moverHeight, mover_ + 0x6e0, 4);  // the host's probe is both 0x35139b0 and +0x6e0
         std::memcpy(&f.moverF6dc, mover_ + 0x6dc, 4);
@@ -1938,8 +1943,7 @@ private:
 
     WallCrawlFrame crawlFrameIn() {
         const bool on = crawl_->active();
-        return {now_, dt_,   frame_,       on ? crawl_->pose() : xf_, on ? crawl_->velocity() : moverVel(true),
-                cam_, &tm(), input_.get(), this};
+        return {now_, dt_, frame_, on ? crawl_->pose() : xf_, moverVel(true), cam_, &tm(), input_.get(), this};
     }
 
     // The air entry ran Enter's OnEnter and batches this frame (the air OnExit is not hosted).
