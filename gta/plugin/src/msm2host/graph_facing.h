@@ -20,6 +20,16 @@ inline msm2::animgraph::Graph::RootPose Layer0FrameRoot(const SwingAnim& anim, c
     return {b.q, a.t + b.t};
 }
 
+// 0x28ccbe0(graph, out, 1): layer 0's root motion from now to its clip's end plus this frame's step, from graph
+// +0x628 (rootMotion over [0, 1e6]), +0x5b0 (rootMotion from the clip's start to now) and +0x538 (frameRoot).
+inline msm2::launch::RootDelta Layer0RootToEnd(const SwingAnim& anim, const msm2::animgraph::Graph& graph) {
+    const msm2::animgraph::Instance* c = graph.Current(0);
+    if (!c) throw std::logic_error("0x28ccbe0 with layer 0 empty");
+    const auto d = [](const msm2::animgraph::Graph::RootPose& p) { return msm2::launch::RootDelta{p.q, p.t}; };
+    const msm2::launch::RootDelta step = d(anim.frameRoot(*c));
+    return msm2::anim::RootToEnd(d(anim.rootMotion(*c, 0.0f, 1e6f)), d(anim.rootMotion(*c, 0.0f, c->Time())), &step);
+}
+
 struct GraphFacing final : msm2::anim::FacingWorld {
     const SwingAnim& anim;
     const msm2::animgraph::Graph& graph;
@@ -42,7 +52,7 @@ struct GraphFacing final : msm2::anim::FacingWorld {
         const msm2::animgraph::Instance* c = graph.Current(0);
         return c ? anim.rootMotion(*c, t0, t1).q : msm2::Quat{0, 0, 0, 1};
     }
-    msm2::Quat RootToEnd() override { throw std::logic_error("0x28ccbe0 without the graph +0x48 hold"); }
+    msm2::Quat RootToEnd() override { return Layer0RootToEnd(anim, graph).q; }
     msm2::Quat FrameRoot() override { return Layer0FrameRoot(anim, graph).q; }
 };
 

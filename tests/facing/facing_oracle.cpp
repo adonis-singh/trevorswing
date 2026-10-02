@@ -4,7 +4,8 @@
 // State_Dt, Handle_Get, EntityRegistry_Lookup, 0x28ccbe0, 0x28cbe50) to stubs answering from random cases; the
 // port answers from the same cases. Compared: the facing bits, the return value and the root-motion calls with
 // their times. Cases where the engine reads unwritten stack (anim_facing.h) compare only what does not depend on
-// it. Needs the game files.
+// it. Then 0x28ccbe0 itself against anim::RootToEnd, its math real and its graph calls stubbed. Needs the game
+// files.
 #include <asm/prctl.h>
 #include <immintrin.h>
 #include <sys/mman.h>
@@ -212,6 +213,17 @@ MSABI void* s_clipRoot(void*, uint32_t h, uint8_t* out, float t0, float t1) {
   return out;
 }
 
+// 0x28ccbe0's cache fill 0x28cbe50(graph, layer 0, graph+0x628, 0, 1e6).
+launch::RootDelta g_clipRec;
+int g_cacheFills;
+MSABI void* s_clipCache(uint8_t* g, uint32_t h, uint8_t* out, float t0, float t1) {
+  if (h != kHandle || out != g + 0x628 || bits(t0) != 0 || bits(t1) != 0x49742400) std::abort();
+  ++g_cacheFills;
+  std::memcpy(out + 4, &g_clipRec.q, 16);
+  std::memcpy(out + 0x14, &g_clipRec.t, 12);
+  return out;
+}
+
 struct World final : anim::FacingWorld {
   std::vector<Call> calls;
   int root = 0;
@@ -249,6 +261,63 @@ void install() {
       std::abort();
     }
   }
+  const int toEnd[] = {patch_calls(0x28ccbe0, 0x28ccfe3, 0x28d2480, (void*)&s_handle),
+                       patch_calls(0x28ccbe0, 0x28ccfe3, 0x28b6720, (void*)&s_lookup),
+                       patch_calls(0x28ccbe0, 0x28ccfe3, 0x28cbe50, (void*)&s_clipCache)};
+  if (toEnd[0] != 2 || toEnd[1] != 1 || toEnd[2] != 1) {
+    std::fprintf(stderr, "0x28ccbe0: %d/%d/%d sites, expected 2/1/1\n", toEnd[0], toEnd[1], toEnd[2]);
+    std::abort();
+  }
+}
+
+// 0x28ccbe0(graph, out, frame) against anim::RootToEnd: layer 0's clip record (cached at +0x628 under the
+// instance id +0x6a0, or refilled), the pose record +0x5b0 and the frame step +0x53c/+0x54c random.
+long CheckRootToEnd(Rng& r, long n, long* fills) {
+  using Fn = MSABI void (*)(void*, uint8_t*, char);
+  Fn exe = (Fn)RVA(0x28ccbe0);
+  const launch::RootDelta identity{{0, 0, 0, 1}, {0, 0, 0}};
+  auto delta = [&](float range) {
+    return launch::RootDelta{r.quat(), {r.uni(-range, range), r.uni(-range, range), r.uni(-range, range)}};
+  };
+  long bad = 0;
+  for (long i = 0; i < n && bad < 10; ++i) {
+    g_c.hasClip = r.chance(90);
+    g_clipRec = delta(8.0f);
+    const launch::RootDelta pose = delta(8.0f), step = delta(0.5f);
+    const bool frame = r.chance(70);
+    const uint32_t id = r.chance(10) ? 0 : uint32_t(r.next());
+    const bool cached = r.chance(60);
+    std::memset(g_graph, 0, sizeof g_graph);
+    std::memcpy(g_inst + 0x3c8, &id, 4);
+    const uint32_t stored = cached ? (id ? id : 0xffffffffu) : id + 1;
+    std::memcpy(g_graph + 0x6a0, &stored, 4);
+    if (cached) {
+      std::memcpy(g_graph + 0x62c, &g_clipRec.q, 16);
+      std::memcpy(g_graph + 0x63c, &g_clipRec.t, 12);
+    }
+    std::memcpy(g_graph + 0x5b4, &pose.q, 16);
+    std::memcpy(g_graph + 0x5c4, &pose.t, 12);
+    std::memcpy(g_graph + 0x53c, &step.q, 16);
+    std::memcpy(g_graph + 0x54c, &step.t, 12);
+    alignas(16) uint8_t out[0x80];
+    std::memset(out, 0xcd, sizeof out);
+    const int before = g_cacheFills;
+    exe(g_graph, out, char(frame));
+    *fills += g_cacheFills - before;
+    const launch::RootDelta p = anim::RootToEnd(g_c.hasClip ? g_clipRec : identity, pose, frame ? &step : nullptr);
+    uint32_t e[7], q[7];
+    std::memcpy(e, out + 4, 28);
+    std::memcpy(q, &p.q, 16);
+    std::memcpy(q + 4, &p.t, 12);
+    if (std::memcmp(e, q, sizeof e) == 0) continue;
+    ++bad;
+    std::printf("root to end %ld: clip %d cached %d frame %d\n  exe ", i, g_c.hasClip, cached, frame);
+    for (uint32_t v : e) std::printf(" %08x", v);
+    std::printf("\n  port");
+    for (uint32_t v : q) std::printf(" %08x", v);
+    std::printf("\n");
+  }
+  return bad;
 }
 
 void make(Rng& r) {
@@ -345,6 +414,10 @@ int main(int argc, char** argv) {
   std::printf("%ld cases (%ld in the time window, %ld root to end, %ld with unwritten stack, %ld turned, %ld true), "
               "%ld mismatches\n",
               n, inWindow, held, unwritten, turned, trueRet, bad);
+  long fills = 0;
+  const long badEnd = CheckRootToEnd(r, n, &fills);
+  std::printf("%ld root-to-end cases (%ld cache fills), %ld mismatches\n", n, fills, badEnd);
+  bad += badEnd;
   std::printf(bad ? "FAIL\n" : "PASS\n");
   return bad ? 1 : 0;
 }

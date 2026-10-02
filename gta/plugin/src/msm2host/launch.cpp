@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "camera_shake.h"
+#include "graph_facing.h"
 #include "ledgeworld.h"
 #include "msm2/anim_facing.h"
 #include "msm2/animgraph.h"
@@ -239,7 +240,7 @@ struct HostLaunch::Impl {
             const ag::Instance* c = m.graph.Current(0);
             return c ? m.anim.rootMotion(*c, t0, t1).q : Quat{0, 0, 0, 1};
         }
-        Quat RootToEnd() override { unreachable("0x28ccbe0 without the graph +0x48 hold"); }
+        Quat RootToEnd() override { return Layer0RootToEnd(m.anim, m.graph).q; }
         Quat FrameRoot() override { return m.frameRoot().q; }
     };
 
