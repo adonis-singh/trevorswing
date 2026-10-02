@@ -426,3 +426,11 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
 - MSM2 sideways runs (wr_move displacement): corners_turns 10379-10446 (43.7 m along, 13.5 m up), 10795-10812,
   12101-12121; peter_swing_jump_chain 7480-7509. Sheet data/scratch/swing-port/demo30/msm2_ct_sideways.jpg:
   Peter runs across the facade, feet striding on the wall.
+- Rebake (ad26e4e7): Wall_Run, Wall_Run_Intro_L/R, Wall_Run_Evade, Wall_Run_Out_2m, Crawl_ToWallRun_R, the corner
+  classes and WallRun_L_ToCrawl_R now have the WallRun_Angle grid. wallrun_host: the up run binds 0.5, the sideways
+  run 1.0. GTA wallrun-20261002-141703 (street): the facade run plays wall_run_intro_l_x75; sheets in
+  data/scratch/swing-port/wallrun_gta/.
+- Its root step 66 deg at 3873 -> 3874 is mostly tilt (rx 31 -> -23, ry -5 -> 30): a 1-frame wall run (no intro,
+  frame 3872 66 ms) from the swing kick (root pitched 55 deg) into WallRun_JumpOff_Horz, whose class blend is 0.1 s
+  (about 3 GTA frames at 30 fps). Heading 142 -> 178 is the mover's facing turn at once (0x3511d80); MSM2 steps its
+  wall run facing by up to 37 deg in a frame too (corners_turns 9823, wr_move).
