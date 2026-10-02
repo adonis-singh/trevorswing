@@ -28,7 +28,7 @@ struct Frame {  // last frame, for status and CSV logging
     Pad pad;
     Output out;
     float dt = 0;
-    GVec drift{};  // where GTA's physics step left the ped minus the position commanded for it (the rendered offset)
+    GVec drift{};  // where GTA's physics step left the ped minus the position commanded for it (after the draw)
 };
 
 class Host {
