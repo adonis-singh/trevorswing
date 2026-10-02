@@ -21,7 +21,10 @@ struct DodgeEntry {
   uint8_t noInputGoesBackward;  // +0x18 the default direction is -facing
   uint8_t pad19[0x44 - 0x19];
   float timeToPeak, timeToFall;  // +0x44 JumpConfig (HeroJumpMotionData +0x20) +0x24, +0x28
-  uint8_t pad4c[0x98 - 0x4c];
+  uint8_t pad4c[0x58 - 0x4c];
+  float velocityAccelAccelMin, velocityAccelAccelMax;  // +0x58 JumpConfig +0x38, +0x3c
+  float velocityAccelTimeMin, velocityAccelTimeMax;    // +0x60 JumpConfig +0x40, +0x44
+  uint8_t pad68[0x98 - 0x68];
   float maxFallGravity;      // +0x98 >= 0: the request's jump gravity is at most |this|
   float forceEarlyTransitionStateTime;  // +0x9c
   uint8_t faceDodgeDirection;  // +0xa0
@@ -32,14 +35,27 @@ static_assert(offsetof(DodgeEntry, invulnerableTime) == 0x10 && offsetof(DodgeEn
               offsetof(DodgeEntry, maxFallGravity) == 0x98 && offsetof(DodgeEntry, faceDodgeDirection) == 0xa0 &&
               sizeof(DodgeEntry) == 0xb0);
 
-// HeroDodgeJump (class hash 0xc5043bf2).
+// HeroDodgeJump (class hash 0xc5043bf2, 0x100 bytes).
 struct DodgeJumpEntry : DodgeEntry {
   uint8_t allowSpeedModificationUsingStick;  // +0xb0
   uint8_t padb1[3];
   float translationTime;          // +0xb4 > 0: the duration
   float baseTranslationDistance;  // +0xb8 max(this, caller's minimum) / duration is the request's +0x5c
+  float neutralStickSpeedPct;     // +0xbc
+  float forwardStickSpeedPct;     // +0xc0
+  float backwardStickSpeedPct;    // +0xc4
+  float minForwardStickSpeed;     // +0xc8
+  float timeForMaxStickInput;     // +0xcc
+  float maxStickInputAtMinTime;   // +0xd0 (reflected "MaxStickInpuAtMinTime")
+  float minAnimRate, maxAnimRate;  // +0xd4, +0xd8
+  uint8_t restoreFacingOnLand;    // +0xdc
+  uint8_t requireJumpAnimToFinish;  // +0xdd
+  uint8_t useNorthSouthAnimFilterOnly;  // +0xde
+  uint8_t paddf;
+  uint8_t jumpAnimName[0x10];     // +0xe0
+  uint8_t landAnimName[0x10];     // +0xf0
 };
-static_assert(sizeof(DodgeJumpEntry) == 0xc0);
+static_assert(sizeof(DodgeJumpEntry) == 0x100);
 
 // HeroDodgeAir (class hash 0xd92af381, 0xd8 bytes).
 struct DodgeAirEntry : DodgeEntry {

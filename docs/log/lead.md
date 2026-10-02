@@ -55,3 +55,25 @@
 - Host: seed swing_enter_jump at row 93 -> Ported::enter(s.jump) with a fresh input, no consume -> press at 93 within 0.35 s at 104 -> zip.
 - Fix 0d5c76ed: seeded jump sets seedConsume_, step() consumes kActJump after the frame's input.
 - Scripts: data/scratch/lead/{vf36_answers,crest_answers,press_consume,window_calls}.py
+
+## 10-02 04:00 HeroStateJumpDodge (in progress)
+- Classes: processor HeroStateJumpDodge 0xb2464b0 (0x4b8, base HeroStateJump 0xb245e90), driver HeroStateJumpDodgeLocal
+  0xb2467b0 (0x3e0). Also HeroStateJumpDodgeLand 0xb2465b0 / Local 0xb2466b0 (vf28 transitions to it); not in row 123 yet.
+- Driver overrides: 11 12 13 22 23 25 26 27 28 33 39 41 46 52 56 57 59 60 61 63 64 67 68 70 (new slot, +0x230).
+  Processor: 11 13 15 22 23 24 25 28 30 38 39.
+- OnEnter 0x12e1ff0: entry 0x1086810(mgr, type) +0x3b8; JumpLocal OnEnter; +0x3b0 1.0, +0x3b4 1, +0x3a4..+0x3af 0;
+  +0x3c0..2 = request +0xa4 bits 0..2, +0x3df bit 6; +0x150 = +0x198 = request dir; +0x3d4 = 0x7149f2ca (u64), +0x3dc u16 1,
+  +0x3de 0; 0xafa480(actor); +0x3c4 = request +0x9c, +0x3c8..+0x3d0 = 0x1086c10(mgr) +0x128..; forward to +0x144 unless
+  FaceDodgeDirection; 0xfb7150(c1e8), 0xfc6630(c208, 1, 0, 0), [cache+0x138] +0x1000c |= 1, +0x274 = -1.
+- vf12: AnimTime >= +0x3a0 (vf39: actor value 0xf7b9026f) && vf70 && TM vf26 -> true; else CheckTransitions.
+- vf25: entry +0xdd -> true; c178 0x10b7f30 -> +0x3c0 = 0, false; +0x3c0 && time in state < 0.35 -> true (the component
+  lookup 0xb245e90 there is unused). vf27: graph +0xa0 bit 0 && !(+0xa8 bit 0) -> false, else base vf27.
+- vf28: TM vf+0x6d0(1) -> true; else JumpDodgeLand request (0x12e15a0) with type, Norm(+0x15c), +0x3a4..+0x3b3, the
+  clip's HeroParkourTransitionEvent (as sprint mount), [this+0x48] vf+0x50(0xb2465b0, &req).
+- vf33: !+0x36a && [cache+0xb8] vf+0x678. vf39 (once, +0x360 clear): LoadEntityConfig, +0x3a0 = actor value 0xf7b9026f.
+- 04:15 driver outside the motion ported (jump_dodge.cpp, state_jump_dodge.h; DodgeJumpEntry now the full 0x100
+  layout). vf22 sits with the motion (Speeds is air_motion.cpp's). vf63 = base no-op; vf23 const; vf70 true.
+  vf27's AnimTime result is unused (oracle logs it for the port side). state_jump_dodge_oracle 1M x 12 fns, 60M
+  checks, 0 mismatches; mutations 32/32 (data/scratch/lead/mut_jumpdodge.txt). Next: motion branch `jd` in
+  air_motion.cpp (vf22, vf41 align + root message, vf52 speed (needs dir; exe passes the stick dir in rdx), vf56,
+  vf57 target, vf59, vf60 lift, vf61), then vf28, processor, JumpDodgeLand.

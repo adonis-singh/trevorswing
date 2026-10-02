@@ -68,14 +68,17 @@ entries, mover and tracker fields and answers; vf29 runs real inside 0x1105420 a
 1M cases each, 5M checks (result, call log with the request bytes, the TM after), 0 mismatches. Mutations: 0x1105420
 49 of 50, vf29 5 of 6. Both survivors are equivalent: +0x92 is written also when `data` +0x0c is 0x3e, the
 request's default; and the type 0x2b anim is never 0. Not hosted: the GTA plugin's air states do not call it yet,
-and HeroStateJumpDodge and HeroStateSplineDodge are not ported.
+and HeroStateJumpDodge (partly) and HeroStateSplineDodge are not ported.
 
 ## Dodge entries
 
 0x10862e0 returns a HeroDodgeJumpBase (reflection, 0xb0 bytes): IsEnabled +0x08, NoInputGoesBackward +0x18,
 JumpConfig +0x20 (HeroJumpMotionData: TimeToPeak +0x44, TimeToFall +0x48), MaxFallGravity +0x98,
 ForceEarlyTransitionStateTime +0x9c, FaceDodgeDirection +0xa0, AlignMotionJointWithTravelDirection +0xa1.
-HeroDodgeJump adds TranslationTime +0xb4 and BaseTranslationDistance +0xb8; HeroDodgeAir (0xd8) adds AnimName
+HeroDodgeJump (0x100) adds AllowSpeedModificationUsingStick +0xb0, TranslationTime +0xb4, BaseTranslationDistance
++0xb8, Neutral/Forward/BackwardStickSpeedPct +0xbc..+0xc4, MinForwardStickSpeed +0xc8, TimeForMaxStickInput +0xcc,
+MaxStickInputAtMinTime +0xd0, Min/MaxAnimRate +0xd4, +0xd8, RestoreFacingOnLand +0xdc, RequireJumpAnimToFinish
++0xdd, UseNorthSouthAnimFilterOnly +0xde, JumpAnimName +0xe0, LandAnimName +0xf0; HeroDodgeAir (0xd8) adds AnimName
 +0xb0, IntroDuration +0xc0, InitialSpeed +0xc4, DragStartTime +0xc8, StartingDrag +0xcc, EndingDrag +0xd0. Port:
 `DodgeEntry`, `DodgeJumpEntry`, `DodgeAirEntry` (state_transition_jump.h). 0x10862b0 is 0x10862e0 returning null
 unless the class is HeroDodgeAir.
@@ -144,6 +147,38 @@ state_air_dodge_proc_oracle runs vf30, OnEnter, OnExit, vf15, vf37, vf38 and 0x1
 vf30 and vf39 real inside) with about 50 logging stubs, and 0xf3c9d0 on 0..0x1ff: 1M cases, 14,001,512 checks, 0
 mismatches. Mutations 66 of 67; the survivor raises the 0x3f34fdf4 limit by one ulp, which random directions do not
 hit (the traversal dodge has the same survivor).
+
+## HeroStateJumpDodgeLocal (driver, vtable 0x5456460, ClassInfo 0xb2467b0, 0x3e0 bytes)
+
+The JumpLocal record, then +0x3a0 the clip time the dodge ends (actor value 0xf7b9026f), +0x3a4 a quaternion (the
+rotation from the clip's root motion to the stick direction), +0x3b4 align pending, +0x3b8 the HeroDodgeJump
+entry, +0x3c0..+0x3c2 request +0xa4 bits 0..2, +0x3c4 the target handle (request +0x9c), +0x3c8 0x1086c10(mgr)
++0x128, +0x3d4 lift (1e30 at entry), +0x3d8 signed stick time, +0x3dc root motion on, +0x3df request bit 6.
+Overrides 11 12 13 22 23 25 26 27 28 33 39 41 46 52 56 57 59 60 61 63 64 67 68 and a new slot 70 (+0x230, true).
+
+- OnEnter vf11 0x12e1ff0: the entry of request +0x91 (0x1086810), JumpLocal OnEnter, +0x3a4 = identity, +0x150 and
+  +0x198 = the request direction, the CeilingCushioner component (0xafa480), without FaceDodgeDirection +0x144 =
+  forward; 0xfb7150, 0xfc6630(1, 0, 0), [cache+0x138] +0x1000c |= 1, +0x274 = -1.
+- OnExit vf13 0x12e21e0: 0xfb6360; unless the next state is HeroStateJumpDodgeLandLocal (0xb2466b0), 0xfc5da0 and
+  the +0x1000c bit cleared; 0xf26f10([cache+0x1a8], 1); the target's WAMTarget component (0xb2173d0) +0x108 bit 8
+  cleared; timescale request 9 ended (0x2daf240 on 0x9f97420); 0x10b6c30; cushion removed; JumpLocal OnExit.
+- vf12: clip time >= +0x3a0 and TM vf26 (+0xd0), then CheckTransitions. vf25: true with RequireJumpAnimToFinish;
+  else true while +0x3c0 and time in state < 0.35 and not 0x10b7f30([cache+0x178]) (+0x3c0 cleared otherwise).
+  vf26: with RequireJumpAnimToFinish false while the graph's layer 0 plays, else JumpLocal vf26. vf27: false while
+  the layer plays, else JumpLocal vf27. vf33: !+0x36a and [cache+0xb8] vf+0x678. vf39 (once): +0x3a0. vf46: air
+  control only with AllowSpeedModificationUsingStick. vf64: 0x10b7f30 or time in state >= 0.4. vf67 = vf68: true
+  unless 0xf3c940(type) and time in state <= max(0x99e7ab4 (0.4) + 0.1, 0.5). vf23: 0xd69724b0. vf63: empty.
+- vf22 0x12e2960: with AllowSpeedModificationUsingStick (backward, neutral, max(MinForwardStickSpeed, forward)) x
+  +0x308 percentages, else neutral x3; and 0.7. vf52 0x12e2a40: the stick's alignment with vf49's displacement
+  picks a speed between backward and forward, and +0x3d8 counts the time on either side.
+- vf28 0x12e34a0: TM vf+0x6d0(1), else HeroStateJumpDodgeLand (0xb2465b0) with the type, Norm(+0x15c), +0x3a4 and
+  the clip's HeroParkourTransitionEvent.
+
+Port: the overrides outside the motion in port/state/jump_dodge.cpp (msm2/state_jump_dodge.h). state_jump_dodge_oracle
+runs OnEnter, OnExit, vf12, vf25, vf26, vf27, vf33, vf39, vf46, vf64, vf67 and vf68 from the exe (vf70 real) with
+logging stubs on random drivers, entries, requests and answers, and compares result, call log, driver bytes, the
++0x1000c mark and the WAMTarget flag: 1M cases each, 60M checks, 0 mismatches. Not ported yet: the motion
+(vf22, vf41, vf52, vf56, vf57, vf59, vf60, vf61), vf28, the processor, HeroStateJumpDodgeLand.
 
 ## Facing toward a target: 0x12fb650
 
