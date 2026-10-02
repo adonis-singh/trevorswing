@@ -730,5 +730,64 @@ int main(int argc, char** argv) {
                 (unsigned long long)nUnscaled, (unsigned long long)nNear, (unsigned long long)nFwd,
                 (unsigned long long)bad, bad ? "FAIL" : "PASS");
   }
+
+  // Fly motion before FlyMinT 0x13a29a0
+  patch_call(0x13a2ce8, (void*)&o_move);
+  auto flyTarget = (FM)RVA(0x13a29a0);
+  {
+    Rng r(14);
+    uint64_t bad = 0, nOn = 0, nNear = 0, nStill = 0, nFwd = 0;
+    for (uint64_t i = 0; i < N; i++) {
+      ZipToPointLaunch p;
+      randomProc(r, p);
+      p.RootLift = r.chance(20) ? 0.0f : r.f(3.0f);
+      p.FaceTargetForward = r.chance(25);
+      randomWorld(r, p);
+      World& w = g_w;
+      const int near = r.chance(10) ? 2 : r.chance(15) ? 1 : 0;
+      if (near == 2) {
+        p.RootLift = 0.0f;
+        w.hero.r[3] = {p.Target[3][0], p.Target[3][1], p.Target[3][2], 1.0f};
+      } else if (near == 1) {
+        const Vec3 o = r.v(0.3f);
+        w.hero.r[3] = {p.Target[3][0] + o.x, p.Target[3][1] + p.RootLift + o.y, p.Target[3][2] + o.z, 1.0f};
+      }
+      const Vec3 vel = r.chance(10) ? Vec3{0, 0, 0} : r.v(15.0f);
+      std::memcpy(g_graph + 0x54c, &vel, sizeof vel);
+
+      std::memcpy(g_proc, &p, sizeof p);
+      setPtr(g_proc, 0, g_procVt);
+      g_heroSlot = w.heroLive ? (void*)&w.hero : nullptr;
+      setPtr(g_proc, 0x10, &g_heroSlot);
+      setPtr(g_proc, 0xf0, g_cache);
+      g_moves = 0;
+      flyTarget(g_proc, r.uni(0.001f, 0.05f));
+
+      ZipToPointLaunch pp = p;
+      PortEngine e(w);
+      const FlightStep got = FlyToTarget(pp, e.HeroMatrix(), vel);
+      uint64_t f = 0;
+      if (g_moves != 1) {
+        if (bad++ < 8) std::printf("0x13a29a0 case %llu: %d moves\n", (unsigned long long)i, g_moves);
+        f = 1;
+      }
+      f |= report_first(bad, "0x13a29a0 Disp", i, &got.Disp, &g_moved.Disp, sizeof got.Disp);
+      f |= report_first(bad, "0x13a29a0 Facing", i, &got.Facing, &g_moved.Facing, sizeof got.Facing);
+      f |= report_first(bad, "0x13a29a0 processor", i, reinterpret_cast<uint8_t*>(&pp) + 0x100, g_proc + 0x100,
+                        sizeof pp - 0x100);
+      fails += f;
+      const Mat4 H = e.HeroMatrix();
+      const float ddx = p.Target[3][0] - H.r[3].x, ddy = p.Target[3][1] - (H.r[3].y - p.RootLift),
+                  ddz = p.Target[3][2] - H.r[3].z, dd = ddx * ddx + ddy * ddy + ddz * ddz;
+      nOn += dd < 1e-15f;
+      nNear += std::sqrt(dd) < 0.5f;
+      nStill += vel.x == 0.0f && vel.z == 0.0f;
+      nFwd += p.FaceTargetForward;
+    }
+    std::printf("query_oracle fly motion 0x13a29a0: %llu cases (%llu on the target, %llu within 0.5 m, %llu with no "
+                "XZ velocity, %llu target forward), %llu mismatches -> %s\n",
+                (unsigned long long)N, (unsigned long long)nOn, (unsigned long long)nNear, (unsigned long long)nStill,
+                (unsigned long long)nFwd, (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  }
   return fails ? 1 : 0;
 }

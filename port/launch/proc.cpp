@@ -456,6 +456,31 @@ FlightStep FlyRootPaced(ZipToPointLaunch& p, const Mat4& hero, const Vec3& vel, 
   return st;
 }
 
+FlightStep FlyToTarget(ZipToPointLaunch& p, const Mat4& hero, const Vec3& vel) {
+  const float hx = hero.r[3].x, hy = hero.r[3].y, hz = hero.r[3].z;
+  const float a = hy - p.RootLift;
+  const float dx = p.Target[3][0] - hx, dy = p.Target[3][1] - a, dz = p.Target[3][2] - hz;
+  const float m = fmax_sse(fmax_sse(fabs_bits(dy), fabs_bits(dz)), fabs_bits(dx));
+  const float k = kOne / m, xs = k * dx, ys = k * dy, zs = k * dz;
+  const float speed = LenXZ(vel.x, vel.z, fmax_sse(fabs_bits(vel.x), fabs_bits(vel.z)));
+  const float d2 = (dy * dy + dx * dx) + dz * dz;
+  const float r = speed / std::sqrt(d2);
+  const bool tiny = d2 < FloatFromBits(0x26901d7d);
+  const float lift = p.RootLift + vel.y;
+  FlightStep s;
+  s.Disp = {((tiny ? speed : r * dx) + hx) - hx, (((tiny ? 0.0f : r * dy) + a) + lift) - hy,
+            ((tiny ? 0.0f : r * dz) + hz) - hz};
+  p.RootLift = lift;
+  const float dist = 0.0f < m ? std::sqrt((ys * ys + xs * xs) + zs * zs) * m : 0.0f;
+  if (p.FaceTargetForward)
+    s.Facing = {p.Target[2][0], p.Target[2][1], p.Target[2][2]};
+  else if (dist >= 0.5f)
+    s.Facing = DirXZ(dx, dz);
+  else
+    s.Facing = {hero.r[2].x, hero.r[2].y, hero.r[2].z};
+  return s;
+}
+
 // vf+0xc0 0x139b230: PlantedWorld * (snapshot +4, the copy of +0x104).
 Mat4 PlantedTarget(const ZipToPointLaunch& p) {
   Mat4 a, b;
@@ -503,8 +528,8 @@ void PhaseMotion(ZipToPointLaunch& p, const Mat4& hero, float dt, anim::AnimGrap
         return;
       }
       if (!(tip >= p.FlyMinT)) {
-        std::fprintf(stderr, "PhaseMotion: fly motion 0x13a29a0 not ported\n");
-        std::abort();
+        e.HeroMove(FlyToTarget(p, hero, e.GraphRootVelocity()));
+        return;
       }
       if (!(0.0f >= p.F4b0) || p.Substate == 2) {
         e.HeroMove(FlyRootPaced(p, hero, e.GraphRootVelocity(), e.ClipRootMotion(), g.LayerTime(0)));

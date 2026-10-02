@@ -499,6 +499,11 @@ RootStep FollowRoot(const ZipToPointLaunch& p, const Mat4& hero, bool flag, Proc
 // (1 when the divisor < 0.001) down to 0, and is added back to the new height. Facing: the target forward with
 // FaceTargetForward, else the target XZ direction, the hero forward within 0.5 of the target.
 FlightStep FlyRootPaced(ZipToPointLaunch& p, const Mat4& hero, const Vec3& vel, const Vec3& root, float layerTime);
+// 0x13a29a0(p, dt; dt unused): fly straight at the target at the graph root's XZ speed. From the hero lowered by
+// RootLift, the step is the direction to the target times |vel.xz| (along +x when the distance^2 < 1e-15); RootLift
+// gains vel.y and is added to the new height. Facing as FlyRootPaced (the 0.5 test on the distance from the
+// lowered hero).
+FlightStep FlyToTarget(ZipToPointLaunch& p, const Mat4& hero, const Vec3& vel);
 
 // vf32 0x139c090(p, dt): per-phase motion. IntroMoved = 0; F460 counts down to MoverTimeScales. Intro: F4ff ?
 // Align(vf+0xc0, basis of its row 1 XZ) : Hold. Approach, Intro2: F504 ? Hold : F505 ? FollowRoot(0) : IntroFly.
@@ -506,7 +511,7 @@ FlightStep FlyRootPaced(ZipToPointLaunch& p, const Mat4& hero, const Vec3& vel, 
 // direction). Fly: FlightUpdate with Substate 0 (the caller supplies TargetSlow); else with TimeInPhase in
 // [FlyMinT, FlyMaxT]: FlyRootPaced with F4b0 > 0 or Substate 2, else the motion warp curve (SetFrame
 // 0x32d1dc0 to the hero position facing the target forward, WarpUpdate toward the target with t = FlyMaxT, Move
-// by the difference); past FlyMaxT LateRoot(p.Target). The fly motion 0x13a29a0 (before FlyMinT) aborts.
+// by the difference); past FlyMaxT LateRoot(p.Target); before FlyMinT FlyToTarget.
 // Other phases: FlightUpdate.
 void PhaseMotion(ZipToPointLaunch& p, const Mat4& hero, float dt, anim::AnimGraph& g, ProcEngine& e);
 
