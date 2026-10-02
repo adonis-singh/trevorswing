@@ -50,7 +50,6 @@ int main(int argc, char** argv) {
                     {},
                     "step_counter",
                     {},
-                    0,
                     {},
                     "step_timer"};
     return held::heldStepMain(argc, argv, step);

@@ -160,3 +160,16 @@ board 22:14).
   objects (game - original = the block's shift), 215 partly written words in shifted objects (byte/short stores;
   the other bytes are whatever was at each address), 458 w lanes: the original leaves 0xffc00000 (the default NaN
   of an invalid op) where the game has 0x7fffffff or other stack bytes. No x/y/z lane or scalar differs otherwise.
+- 07:10 recapture on gta5b with the hook freeze (148 threads suspended from the last pre.bin read to the release) and
+  --fetch: activation 134 pages, 20,634 words; prestep 415 and step 698 words, 0 diffs, and the game changed 0 words
+  the original did not write (4,375 and 9,210 before the freeze). The activation's original vs game falls from 11,520
+  to 424, all w lanes (the original's 0xffc00000 vs the game's ffffffff or stack bytes): the allocation shift is gone.
+- The activation's 7 translation diffs are again the w lanes +0x15c, +0x16c, +0x25c, +0x26c, +0x27c, +0x3fc, +0x40c of
+  one joint: joint 18 of the ragdoll's articulated body ([[inst+0x68]+0x190]+0xc8+8*18) in both captures (04:14:
+  0x13e9a0d0, the game's copy at +0x6c0). Call.residue is now a function of the held call's registers and the
+  original's memory, so the list holds for any capture: 0 diffs on both. --poison 1/2/3 on 07:10: 138/0/132 other
+  words, all w lanes.
+- Chain (held_step --chain): nm_step, nm_step_1..4 are consecutive step calls (agent active in the first three: 698,
+  1,136 and 654 words; gone from nm_step_3 on). Each translation starts from the previous one's memory; the words the
+  original took from unwritten stack take post.bin's value (in the game they hold its stack bytes, here the fill).
+  0 words carried, 0 diffs at every step. The session failed at nm_post (no post within 120 s after the agent ended).

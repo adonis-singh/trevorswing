@@ -30,16 +30,19 @@ void setup(const ts::Regs& r) {
                 (unsigned long)r.r8, (unsigned long)r.r9, dtOf(r));
 }
 
-// The 04:14 activation capture (agent instance 0x78d12c00): the w lanes of the articulated link at 0x13e9a0d0 that
-// 0x1ca5850 copies from its stack array (+0x150, +0x160) and 0x1cb46f0 computes from those (+0x250..+0x270, +0x3f0,
-// +0x400). In the game they hold other stack bytes (post.bin: 7fffffff, 00006fff).
-constexpr uint64_t kActivationInst = 0x78d12c00;
-const std::vector<std::pair<uint64_t, const char*>> kActivationResidue = {
-    {0x13e9a22c, "link +0x15c, 0x1ca5850 stack array"},  {0x13e9a23c, "link +0x16c, 0x1ca5850 stack array"},
-    {0x13e9a32c, "link +0x25c, 0x1cb46f0 from +0x150"},  {0x13e9a33c, "link +0x26c, 0x1cb46f0 from +0x150"},
-    {0x13e9a34c, "link +0x27c, 0x1cb46f0 from +0x150"},  {0x13e9a4cc, "link +0x3fc, 0x1cb46f0 +0x150 copy"},
-    {0x13e9a4dc, "link +0x40c, 0x1cb46f0 +0x160 copy"},
-};
+// The activation's joint 18 of the ragdoll's articulated body ([[inst +0x68] +0x190] +0xc8 + 8*18, ragdoll.md): the w
+// lanes of its rows +0x150, +0x160 that 0x1ca5850 copies from its stack array, and of +0x250..+0x270, +0x3f0, +0x400
+// that 0x1cb46f0 computes from those. In the game they hold other stack bytes (7fffffff, 00006fff).
+held::Residue activationResidue(const std::function<uint64_t(uint64_t)>& q, const ts::Regs& r) {
+    const uint64_t joint = q(q(q(r.rcx + 0x68) + 0x190) + 0xc8 + 8 * 18);
+    return {{joint + 0x15c, "joint 18 +0x15c, 0x1ca5850 stack array"},
+            {joint + 0x16c, "joint 18 +0x16c, 0x1ca5850 stack array"},
+            {joint + 0x25c, "joint 18 +0x25c, 0x1cb46f0 from +0x150"},
+            {joint + 0x26c, "joint 18 +0x26c, 0x1cb46f0 from +0x150"},
+            {joint + 0x27c, "joint 18 +0x27c, 0x1cb46f0 from +0x150"},
+            {joint + 0x3fc, "joint 18 +0x3fc, 0x1cb46f0 +0x150 copy"},
+            {joint + 0x40c, "joint 18 +0x40c, 0x1cb46f0 +0x160 copy"}};
+}
 
 }  // namespace
 
@@ -47,7 +50,7 @@ int main(int argc, char** argv) {
     const held::Call calls[] = {
         {"nm_activate", {}, setup, 0x2114060,
          [](const ts::Regs& r) { tse::euphoria::nmActivate(r.rsp, r.rcx, r.rdx, r.r8, r.r9); }, {}, nullptr,
-         kActivationResidue, kActivationInst},
+         activationResidue},
         {"nm_prestep", {}, setup, 0x2116e00,
          [](const ts::Regs& r) { tse::euphoria::nmPreStep(r.rsp, r.rcx, dtOf(r)); }},
         {"nm_step", {}, setup, 0x2116fd0, [](const ts::Regs& r) { tse::euphoria::nmStep(r.rsp, r.rcx, dtOf(r)); }},

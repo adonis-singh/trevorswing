@@ -28,13 +28,14 @@ import session  # noqa: E402
 OWNER = "euphoria"
 # held calls: recording, hook, frames after the first active character (smartFall's start; catchFall, rollDownStairs
 # and bodyRollUp start within 25 frames). The step follows the pre-step in the same frame; GTA posts applyImpulse and
-# setCharacterHealth every frame for about 12 frames after the activation (nm_drop), then nothing.
+# setCharacterHealth every frame for about 12 frames after the activation (nm_drop), then nothing; on the 07:10
+# capture the agent was gone three step calls after frame 10.
 ACTIVATE = "nm_activate"
 # nm_step_1.. are the step calls right after nm_step's, for the chained replay (each seeded with the one before);
 # nm_post_2 is the post after nm_post's (the frame's other message)
-STEPS = (("nm_prestep", "nm_prestep", 10), ("nm_step", "nm_step", 10), ("nm_step_1", "nm_step", 10),
-         ("nm_step_2", "nm_step", 10), ("nm_step_3", "nm_step", 10), ("nm_step_4", "nm_step", 10),
-         ("nm_post", "nm_post", 11), ("nm_post_2", "nm_post", 11))
+STEPS = (("nm_prestep", "nm_prestep", 2), ("nm_step", "nm_step", 2), ("nm_step_1", "nm_step", 2),
+         ("nm_step_2", "nm_step", 2), ("nm_step_3", "nm_step", 2), ("nm_step_4", "nm_step", 2),
+         ("nm_post", "nm_post", 3), ("nm_post_2", "nm_post", 3))
 DROP = 25.5
 ACTIVE = "[img+0x4f45dd8]+0x1b8"  # engine: active character count (u32)
 

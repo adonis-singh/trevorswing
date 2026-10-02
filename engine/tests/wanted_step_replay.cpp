@@ -32,7 +32,6 @@ held::Call entryCall(const char* hook, uint64_t rva, Entry entry) {
             {},
             nullptr,
             {},
-            0,
             audioHandedOff};
 }
 

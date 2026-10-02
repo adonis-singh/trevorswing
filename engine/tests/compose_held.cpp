@@ -160,7 +160,6 @@ held::Call job(bool chain) {
             },
             nullptr,
             {},
-            0,
             {},
             nullptr,
             false,

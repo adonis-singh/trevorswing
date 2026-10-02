@@ -37,7 +37,6 @@ int main(int argc, char** argv) {
                          [] { *(uint64_t*)(gd::g_exe.base + kWakeAllConditionVariable) = (uint64_t)&wakeNobody; },
                          nullptr,
                          {},
-                         0,
                          {},
                          nullptr,
                          true};
