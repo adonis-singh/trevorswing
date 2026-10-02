@@ -510,3 +510,9 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   the set rotation keeps old sets an sbs config names. recording.py summary uses scan(): 120 s -> 3 s on 1 GB.
 - 23:05 Deleted 65 dev recordings (31.8 GB) older than 24 h that no file in main or a branch named (dev/anim* kept:
   the anim tests glob it).
+- 23:50 Row 14 cloth take for engine-world: dev/cloth-arachknight1 (high_swings pad, 3395 frames, cl_fill 2 per
+  frame, 0 unreadable). Suits: BACK opens the map, RB the Suits tab; the suit grid follows only the mouse
+  (xdotool on the instance's display, 1920x1080), space equips (style picker, space again), Escape leaves. After
+  keyboard/mouse input the pause menu took neither START nor Escape, but the game autosaved 1 s after the equip, so
+  data/saves/peter_tower_arachknight is that slot1-autosave.save + prefs (peter_tower's spot, Arachknight). The
+  record spec loads after the save is in gameplay, so cloth creation is never in a take that boots a cloth suit.
