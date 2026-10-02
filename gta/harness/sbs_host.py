@@ -336,12 +336,12 @@ def run(cfg_path: Path) -> None:
         for _ in range(21):  # the camera follows a long teleport over a few seconds
             rendering = send("native IS_GAMEPLAY_CAM_RENDERING b")
             cam = [float(v) for v in send("native GET_GAMEPLAY_CAM_COORD v3").split(",")]
-            dist = math.dist(cam, (s["x"], s["y"], s["z"] + 1))
-            if rendering == "1" and dist <= 15:
+            away = math.dist(cam, (s["x"], s["y"], s["z"] + 1))
+            if rendering == "1" and away <= 15:
                 break
             frames(10)
         else:
-            raise RuntimeError(f"gameplay camera not on Trevor: rendering={rendering}, {dist:.1f} m away")
+            raise RuntimeError(f"gameplay camera not on Trevor: rendering={rendering}, {away:.1f} m away")
         want = s["heading"] + cam_rel
         arg = (want - face + 540) % 360 - 180
         for _ in range(4):
