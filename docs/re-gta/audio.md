@@ -256,7 +256,7 @@ game's rules name 12 of them:
 | 0x85e73305 | 4 | listener z 0x3fa07c8 (x 0xe67cf42f, y 0xa3c06eb7) |
 | 0xd38cc888 | 4 | 0x2e4210: float table 0x2fa8b5c indexed through 0x2fa6d90 / 0x2fa8b7e / TLS +0x590 (written only by the camera state update 0x35ac40 at 0x35ae56; both 0 in the dump) |
 | 0x2930166a | 3 | the 0x93c9a4a0 value smoothed by 0xa85280 (weather audio +0x588), 0xa32ad0; 0xb6749cc4 next to it is CWeather +0x1b00 |
-| 0x8be286cd | 3 | 0x1db6430(0x3f4afe0, 0, &out): the float 0x3f508d8 when the byte 0x3f508d5 is set (0 in the dump) |
+| 0x8be286cd | 3 | 0x1db6430(0x3f4afe0, 0, &out): the float 0x3f508d8 when the byte 0x3f508d5 is set (0 in the dump); written by 0x1e203e3 (< 0x1e17db3 < 0x1e169ce < 0x9621ae < 0x957f03, game thread; 91 writes in `audio_clock`, value 0) |
 | 0x7ee44d8b | 2 | player z (x 0xa39016e6, y 0x91297215; 0xd3cc30, ped +0x90) |
 | 0x34596512 | 1 | special case at 0xa88263 |
 | 0xa72e8703 | 56 | not a variable: a built-in sound parameter (0x1fac280) |
@@ -278,8 +278,10 @@ pass. Categories: manager 0x3f9fee0 (lookup 0xa821c0), +0x84 count - 1, +0x88 a 
 16 bytes each; the result goes only into CreateSound's init parameters. A sound's fields the entity reads: +0x28
 reference, +0x62 bucket, +0x80 settings index, +0x89 flags (bit 4 prepared).
 
-The audio clock 0x3fa02a0 has no direct writer in the image and no reference within 0x200 bytes below it (written
-through a pointer; the nearest referenced addresses are 0x3fa00a0, 0x3fa0028 and 0x3f9fee0; `gta_wanted_session.py
-audio_clock` puts a write watchpoint on it). Its readers pick it or the game timer with a cmov (0x1dc6f91). In the dump
-it is 70736, against the game timer 0x2e97268's 69386 and the real timer's 75250; the engine advances it with the
-game timer.
+The audio clock 0x3fa02a0 is the first of seven clocks at 0x3fa02a0 (12 bytes each: u32 ms, f32 rate, u8 paused)
+that the audio thread's clock update 0xa88aa0(0x3fa00a0, now) advances by rate * (now - [+0x430]) unless paused, with
+the rates from 0xa82220 (write watchpoint, `gta_wanted_session.py audio_clock`: 156 writes at 0xa88dfa, call chain
+0xa88957 < 0xa887f0 < 0x13871e, the audio thread). `now` is the audio engine 0x3f9fee0's +0x634, which 0xa88810
+sets each audio frame from the mixer's frame count: [[0x3f89650]+0x213a0] * 16 / 3 (256-sample frames at 48 kHz in
+ms). Its readers pick it or the game timer with a cmov (0x1dc6f91). In the dump it is 70736, against the game timer
+0x2e97268's 69386 and the real timer's 75250. The engine has no mixer yet and advances it with the game timer.
