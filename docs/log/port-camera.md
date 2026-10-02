@@ -280,3 +280,8 @@ It compares the whole mover (0x3d8 bytes) after the call.
   131-132 (4.94 -> 2.58 m) is the take-off roof's edge crossing mid-line while he falls 0.4 m per frame (sphere
   and ray hit within 5 cm, frame 39 of the host); Peter's roof edge enters from the camera end (5.23 -> 1.94 over
   135-141). Geometry, not the camera.
+- 12:55: attach-port's SprintMount abort (jump camera View, driver +0x368 clear): the exit was MountNext::Ground
+  (JumpLand into GTA's ground states), which sets move_ Fall without entering the air driver, and the camera
+  block ran the jump callback on the driver image. MSM2's state is JumpLand by the camera update, so no jump
+  callback runs on a landing frame; the callback now skips grounded_ frames, as batchFrame does. tse_game
+  102.058,-839.029 and 158.174,-768.629 (attach-port run.pad): mount, GTA, jump, fall, no abort (were frame 73/94).
