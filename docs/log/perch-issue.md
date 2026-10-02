@@ -891,3 +891,18 @@ HeroTraversalConfigSunsetOverdrive; only hero_uniqueheroconfig_maryjane override
   read it (0xd3491188 is on neither skeleton, so the origin is the head). tse_game crawl frames.csv equal to head.
 - 01:05 dev/perch-crawl6 replaced by dev/peter_wallcrawl in wallcrawl_tuning.py (wallcrawl.twc5 regenerates
   byte-identical from testset/zip_wall dev/ground_jump dev/peter_wallcrawl) and the docs.
+- 01:50 Crawl stand-in audit (tse_game instrumented on dev/peter_wallcrawl's crawl segment): the ones that run are
+  Enter HeroMove (LiftFeet 0x350d190, 32 calls), TuneMoverCheck (1), Layer0Restart (1), Contacts (119). RootHold
+  never runs; ClipParam/ControllerParam only for clip 0x428afc8e (MSM2's wc_param hook: 0 calls). Random draws from
+  the shared Xorshift128 state (.data 0xc149df8); Layer0PinTag / RequestPinTag pin the tag on the host graph
+  (Graph::PinTag 0x28daca0); TuneMoverCheck (the hero's VolumeHunter 0xc20f1e0 level volumes) and Contacts
+  (CVCResolver 0xc22b880, MSM2 characters) are GTA-world differences, not stand-ins. wallcrawl_host,
+  wallcrawl_shared_oracle, wallcrawl_move_replay pass.
+- MoverManager lifts (port/mover/lift.cpp, msm2/mover_lift.h): MoverLifts = manager +0xd18..+0xdb3 (capsule channel
+  d18 target / d24 current / d30 rate / d34 world / d36 ceiling -> capsule.offset +0x4c, +0x89; probe d38.. ->
+  +0x8c/+0xb8; d58.. -> +0xbc/+0xdc; d78.. -> +0xe0/+0x100; radius blend d98..dac -> capsule.radius, +0xec, +0xf4;
+  db0 -> pushSpeed). Setters 0x350d190 / 0x350d2f0 / 0x350d4b0 / 0x350d030 (zero-target forms 0x350c8e0 / 0x350cab0
+  / 0x350cbb0 / 0x350c7e0); update 0x350daf0 steps with StepTowardV 0x3114020 (shared now, rope.cpp uses it) and
+  clamps the capsule lift under recordC's ceiling in the actor frame (identity .data 0xa019980 without actor).
+  tests/mover/lift_oracle: 300000 chains, 0 mismatches (manager lifts and whole MoverStandard). The oracle writes
+  the identity at 0xa019980 itself: the file has only its first 1.0, a static initializer fills the rest.
