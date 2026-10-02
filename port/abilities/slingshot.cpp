@@ -421,4 +421,18 @@ void SlingshotProcOnExit(SlingshotProc& p, SlingshotProcEnv& env) {
   env.MoverFlags(false, false, false);
 }
 
+void SlingshotLinesFire(SlingshotProc& p, float timeInPhase, webline::StateLineCalls& c) {
+  if (!(timeInPhase >= p.lineTime) || p.linesFired) return;
+  const uint64_t cfg = int32_t(p.lineAsset >> 32) < 0 ? c.RopeAsset(p.lineAsset) : 0;
+  if (c.Acquire(&p.lineLeft, 3, 0, cfg, 0x100, 0)) {
+    if (p.leftBone) c.FarJoint(p.lineLeft, p.leftId, p.leftBone);
+    else c.FarPoint(p.lineLeft, p.left);
+  }
+  if (c.Acquire(&p.lineRight, 3, 1, cfg, 0x100, 0)) {
+    if (p.rightBone) c.FarJoint(p.lineRight, p.rightId, p.rightBone);
+    else c.FarPoint(p.lineRight, p.right);
+  }
+  p.linesFired = 1;
+}
+
 }  // namespace msm2::abilities

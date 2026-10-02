@@ -7,6 +7,7 @@
 
 #include "msm2/math.h"
 #include "msm2/state.h"
+#include "msm2/webline.h"
 
 namespace msm2::mover {
 struct MoverStandard;
@@ -175,26 +176,14 @@ Vec3 Motion(WebZipProc& p, float dt, const GroundClamp* ground, const Vec3& root
 // by clamp(TimeInState * 4, 0, 1).
 Vec3 BatchUp(const WebZipProc& p, float time_in_state);
 
-// The web line calls of vf27 (HeroRopeManager [cache+0x2e8], msm2/webline.h) and the engine lookups it makes.
-struct ZipLineCalls {
-  virtual float TimeInPhase() = 0;                    // State_TimeInPhase 0x3673d20(p, 0)
-  virtual bool Entity(uint32_t handle) = 0;           // 0x28a8970(&handle) != 0
-  // 0x3093c20(0x9f0c528, ref): the loaded asset's entry; its +0x30 when the entry is of kind 4 and +0x30 is a
-  // HeroRopeConfig (its vf+8 type id is [0x9c3fef8]'s +8, else its vf+0x40), else 0.
-  virtual uint64_t RopeAsset(uint64_t ref) = 0;
-  virtual bool Acquire(uint32_t* handle, int32_t kind, int32_t slot, uint64_t cfg, uint32_t user,
-                       uint32_t f984) = 0;                                             // 0xaac7a0
-  virtual void FarJoint(uint32_t handle, uint32_t entity, uint32_t joint) = 0;       // 0xab5230
-  virtual void FarEntity(uint32_t handle, uint32_t entity, const Vec3& p, bool local) = 0;  // 0xab5290
-  virtual void FarPoint(uint32_t handle, const Vec3& p) = 0;                         // 0xab51d0
-};
-// vf27 0x1392010, batch A's last call: while +0x1bb (lines on) and once the clip passes the StartWebLineEvent
-// (+0x180), the zip shoots its lines once (+0x1ba): a kind-3 line per attach side (left +0x1b8, slot 0, handle
-// +0x128, point +0x168, entity +0x114; right +0x1b9, slot 1, +0x12c, +0x174, +0x110), the side the HandType
-// (+0x184) asks for taking the other side's point when only that one is set. The far end is the target entity's
-// joint (+0x118) or its point when the target entity (+0x10c) resolves, else the attach entity's local point or the
-// world point; the config is the event's RopeConfig asset when +0x100 is an asset ref.
-void ZipLines(WebZipProc& p, ZipLineCalls& c);
+// vf27 0x1392010, batch A's last call: while +0x1bb (lines on) and once the time in phase (State_TimeInPhase
+// 0x3673d20(p, 0)) passes the StartWebLineEvent (+0x180), the zip shoots its lines once (+0x1ba): a kind-3 line per
+// attach side (left +0x1b8, slot 0, handle +0x128, point +0x168, entity +0x114; right +0x1b9, slot 1, +0x12c,
+// +0x174, +0x110), the side the HandType (+0x184) asks for taking the other side's point when only that one is set.
+// The far end is the target entity's joint (+0x118) or its point when the target entity (+0x10c) resolves, else the
+// attach entity's local point or the world point; the config is the event's RopeConfig asset when +0x100 is an
+// asset ref.
+void ZipLines(WebZipProc& p, float timeInPhase, webline::StateLineCalls& c);
 // The web line events of the clip RequestAnim put on layer 0 (0x28d2480, 0x28b6720): its first StartWebLineEvent
 // 0xc2b52c3b (0x3256dd0) and whether it has a StopWebLineEvent 0x430d2232.
 struct ZipLineEvent {
@@ -208,15 +197,10 @@ struct ZipLineEvent {
 // +0x100 already holds an asset ref (the zip target's component 0xb261850 +0x48, read with td +0x83 bit 2), +0x100;
 // without one a StopWebLineEvent turns the lines off (+0x1bb = 0). +0x180 is then at least 0 (-1 without either).
 void LineEvent(WebZipProc& p, const ZipLineEvent& e);
-// The line releases of OnExit 0x1391040 ([cache+0x2e8]).
-struct ZipExitCalls {
-  virtual void Release(uint32_t* handle) = 0;                       // 0xab25e0(m, &handle, 0, 0)
-  virtual void DropTogether(uint32_t h0, uint32_t h1, float t) = 0;  // Hero 0x10ebbc0
-};
-// OnExit's web part: both lines are released, unless the next state's clip (HeroStateJump 0xb245e90 td +0x2c,
-// ScaledAnimToLedge 0xb238de0 td +0x54, probed with 0x28ce180) has a StopWebLineEvent after 0 (0x3257000): then
-// both drop together 0.25 s later.
-void ExitLines(WebZipProc& p, bool stopLater, ZipExitCalls& c);
+// OnExit 0x1391040's web part ([cache+0x2e8]): both lines are released, unless the next state's clip (HeroStateJump
+// 0xb245e90 td +0x2c, ScaledAnimToLedge 0xb238de0 td +0x54, probed with 0x28ce180) has a StopWebLineEvent after 0
+// (0x3257000): then both drop together 0.25 s later.
+void ExitLines(WebZipProc& p, bool stopLater, webline::StateLineCalls& c);
 
 // The mover's platform (0x35139d0(mover)) in the per-frame batch callbacks.
 struct ZipPlatform {

@@ -356,6 +356,22 @@ void HandCurve(RopeManager& m, Rope& r, float dt, int* first, RopeCalls& c);
 // Hero vf+0x90 0x10ea3f0(m, r, first, &up, &side): the width, the noise and the three strands.
 void Strands(RopeManager& m, Rope& r, int first, const Vec3& up, const Vec3& side, RopeCalls& c);
 
+// A hero state's calls on the hero's rope manager [cache+0x2e8] and the two lookups they make (the zip vf27, the
+// slingshot 0x1310fa0).
+struct StateLineCalls {
+  virtual bool Entity(uint32_t handle) = 0;  // 0x28a8970(&handle) != 0
+  // 0x3093c20(0x9f0c528, ref): the loaded asset's entry; its +0x30 when the entry is of kind 4 and +0x30 is a
+  // HeroRopeConfig (its vf+8 type id is [0x9c3fef8]'s +8, else its vf+0x40), else 0.
+  virtual uint64_t RopeAsset(uint64_t ref) = 0;
+  virtual bool Acquire(uint32_t* handle, int32_t kind, int32_t slot, uint64_t cfg, uint32_t user,
+                       uint32_t f984) = 0;                                             // 0xaac7a0
+  virtual void FarJoint(uint32_t handle, uint32_t entity, uint32_t joint) = 0;       // 0xab5230
+  virtual void FarEntity(uint32_t handle, uint32_t entity, const Vec3& p, bool local) = 0;  // 0xab5290
+  virtual void FarPoint(uint32_t handle, const Vec3& p) = 0;                         // 0xab51d0
+  virtual void Release(uint32_t* handle) = 0;                       // 0xab25e0(m, &handle, 0, 0)
+  virtual void DropTogether(uint32_t h0, uint32_t h1, float t) = 0;  // Hero 0x10ebbc0
+};
+
 static_assert(offsetof(RopeConfig, points) == 0x30);
 static_assert(offsetof(RopeConfig, wave1_amp) == 0x48);
 static_assert(offsetof(RopeConfig, wave2_amp) == 0x68);

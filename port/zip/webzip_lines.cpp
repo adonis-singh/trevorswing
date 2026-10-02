@@ -6,7 +6,7 @@
 namespace msm2::zip {
 namespace {
 
-void Line(WebZipProc& p, int side, uint64_t cfg, bool onTarget, ZipLineCalls& c) {
+void Line(WebZipProc& p, int side, uint64_t cfg, bool onTarget, webline::StateLineCalls& c) {
   const uint32_t user = onTarget ? 1 : 3;
   if (!c.Acquire(&p.lines[side], 3, side, cfg, user, onTarget)) return;
   const Vec3& at = side == 0 ? p.p168 : p.p174;
@@ -22,9 +22,9 @@ void Line(WebZipProc& p, int side, uint64_t cfg, bool onTarget, ZipLineCalls& c)
 
 }  // namespace
 
-void ZipLines(WebZipProc& p, ZipLineCalls& c) {
+void ZipLines(WebZipProc& p, float timeInPhase, webline::StateLineCalls& c) {
   if (!p.b1bb) return;
-  if (!(c.TimeInPhase() >= p.anim_time)) return;
+  if (!(timeInPhase >= p.anim_time)) return;
   if (p.b1ba) return;
   p.b1ba = 1;
   const bool onTarget = c.Entity(p.target_entity);
@@ -56,7 +56,7 @@ void LineEvent(WebZipProc& p, const ZipLineEvent& e) {
   p.anim_time = fmax_sse(p.anim_time, 0.0f);
 }
 
-void ExitLines(WebZipProc& p, bool stopLater, ZipExitCalls& c) {
+void ExitLines(WebZipProc& p, bool stopLater, webline::StateLineCalls& c) {
   if (stopLater) {
     c.DropTogether(p.lines[0], p.lines[1], 0.25f);
     return;

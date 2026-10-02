@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "msm2/abilities_slingshot.h"
 #include "msm2/webline.h"
 #include "msm2/zip.h"
 #include "oracle.h"
@@ -297,11 +298,12 @@ struct Calls final : RopeCalls {
   void Effects(Rope&) override { g_n.effects++; }
 } g_calls;
 
-// The zip's lines (vf27 0x1392010): the processor's cache +0x2e8 is the manager. The asset table 0x9f0c528 resolves
+// The zip's lines (vf27 0x1392010) and the slingshot's (0x1310fa0): the state's cache +0x2e8 is the manager. The asset table 0x9f0c528 resolves
 // g_assetRef to index g_assetIndex, whose entry (g_assetEntry) has its kind byte at +0 and at +0x30 the asset config
 // g_assetCfg (vtable g_assetVt: +8 its type id, +0x40 IsA); [0x9c3fef8] is g_ropeType (its id at +8).
 constexpr uint32_t kRopeTypeId = 0x0de76c9f;
 alignas(16) zip::WebZipProc g_zip;
+alignas(16) abilities::SlingshotProc g_sling;
 alignas(16) uint8_t g_zipCache[0x300];
 alignas(16) RopeConfig g_assetCfg;
 alignas(16) uint8_t g_assetEntry[0x40];
@@ -310,11 +312,12 @@ void* g_assetVt[16];
 uint64_t g_assetRef;
 uint32_t g_assetIndex, g_assetTypeId;
 bool g_assetIsA;
-float g_zipTime;
+float g_phaseTime;
+const void* g_phaseOwner;
 
 MSABI float s_timeInPhase(const void* p, uint32_t phase) {
-  if (p != &g_zip || phase != 0) std::abort();
-  return g_zipTime;
+  if (p != g_phaseOwner || phase != 0) std::abort();
+  return g_phaseTime;
 }
 MSABI const uint32_t* s_assetLookup(const void* table, uint64_t ref) {
   if (table != ts::Oracle::get().exe.at(0x9f0c528)) std::abort();
@@ -329,8 +332,7 @@ MSABI bool s_assetIsA(const void* self, uint32_t type) {
   return g_assetIsA;
 }
 
-struct ZipCalls final : zip::ZipLineCalls {
-  float TimeInPhase() override { return g_zipTime; }
+struct StateCalls final : StateLineCalls {
   bool Entity(uint32_t handle) override { return handle - 0x101 < 3; }
   uint64_t RopeAsset(uint64_t ref) override {
     if (ref != g_assetRef || g_assetEntry[0] != 4) return 0;
@@ -344,7 +346,9 @@ struct ZipCalls final : zip::ZipLineCalls {
     SetFarEntity(g_m, h, entity, p, local, g_calls);
   }
   void FarPoint(uint32_t h, const Vec3& p) override { SetFarPoint(g_m, h, p); }
-} g_zipCalls;
+  void Release(uint32_t* h) override { ReleaseHandle(g_m, h, false, false, g_calls); }
+  void DropTogether(uint32_t h0, uint32_t h1, float t) override { DelayRelease(g_m, h0, h1, t, g_calls); }
+} g_stateCalls;
 
 float wild(Rng& r, float a, float b) {
   if (r.chance(1)) return r.chance(50) ? NAN : (r.chance(50) ? INFINITY : -INFINITY);
@@ -695,11 +699,12 @@ int main(int argc, char** argv) {
   const auto delayRelease = o.fn<void(MSABI*)(RopeManager*, uint32_t, uint32_t, float)>(0x10ebbc0);
   const auto releaseAfter = o.fn<void(MSABI*)(RopeManager*, const uint32_t*, float)>(0xab2710);
   const auto zipLines = o.fn<void(MSABI*)(zip::WebZipProc*)>(0x1392010);
+  const auto slingLines = o.fn<void(MSABI*)(abilities::SlingshotProc*)>(0x1310fa0);
 
   long failed = 0, killed = 0, hand = 0, strandUpd = 0, swayed = 0, arrived = 0, fixed = 0, released = 0;
   long created = 0, reused = 0, acquiredNew = 0, fades = 0, dissolves = 0, callbacks = 0, delayed = 0;
-  long zipShots = 0, zipLinesShot = 0, zipAsset = 0;
-  long unitFailed[11] = {};
+  long zipShots = 0, zipLinesShot = 0, zipAsset = 0, slingShots = 0, slingJoints = 0;
+  long unitFailed[12] = {};
   static Rope r0, rExe, pool0[kPool], poolExe[kPool];
   static RopeManager m0, mExe;
   static HeroRope rec0[kRecords], recExe[kRecords];
@@ -919,7 +924,8 @@ int main(int argc, char** argv) {
     z.p168 = rng.vec(20);
     z.p174 = rng.vec(20);
     z.anim_time = rng.uni(0, 1);
-    g_zipTime = rng.chance(5) ? NAN : rng.uni(0, 1.2f);
+    g_phaseTime = rng.chance(5) ? NAN : rng.uni(0, 1.2f);
+    g_phaseOwner = &g_zip;
     z.b1bb = uint8_t(rng.chance(85));
     z.b1ba = uint8_t(rng.chance(15));
     z.has168 = uint8_t(rng.chance(60));
@@ -938,14 +944,44 @@ int main(int argc, char** argv) {
     static zip::WebZipProc zExe;
     if (unitFailed[10] < 4 &&
         (!check("zip lines", n, true, [&] { g_zip = zStart, zipLines(&g_zip), zExe = g_zip; },
-                [&] { g_zip = zStart, ZipLines(g_zip, g_zipCalls); }) ||
+                [&] { g_zip = zStart, ZipLines(g_zip, g_phaseTime, g_stateCalls); }) ||
          std::memcmp(&zExe, &g_zip, sizeof g_zip) != 0)) {
       diff("zip", &zExe, &g_zip, sizeof g_zip, 8);
       unitFailed[10]++;
     }
     zipShots += zExe.b1ba && !zStart.b1ba;
     zipLinesShot += (zExe.lines[0] != zStart.lines[0]) + (zExe.lines[1] != zStart.lines[1]);
-    zipAsset += g_zipCalls.RopeAsset(zStart.rope_ref) != 0 && zExe.b1ba && !zStart.b1ba;
+    zipAsset += g_stateCalls.RopeAsset(zStart.rope_ref) != 0 && zExe.b1ba && !zStart.b1ba;
+    resetPool();
+
+    std::memset(&g_sling, 0, sizeof g_sling);
+    abilities::SlingshotProc& s = g_sling;
+    std::memcpy(s.base + 0xf0, &cache, 8);
+    s.lineAsset = rng.chance(50) ? (rng.chance(80) ? g_assetRef : assetRef())
+                                 : (rng.chance(50) ? 0 : rng.next() & 0x7fffffffffffffffull);
+    s.leftId = kHandles[rng.next() % 5];
+    s.rightId = kHandles[rng.next() % 5];
+    s.leftBone = rng.chance(40) ? uint32_t(rng.next()) | 1 : 0;
+    s.rightBone = rng.chance(40) ? uint32_t(rng.next()) | 1 : 0;
+    s.left = rng.vec(20);
+    s.right = rng.vec(20);
+    for (uint32_t* h : {&s.lineLeft, &s.lineRight})
+      *h = rng.chance(50) ? pool_handle(rng) : rng.chance(50) ? 0 : uint32_t(rng.next());
+    s.lineTime = rng.chance(10) ? 0.0f : rng.uni(0, 1);
+    s.linesFired = uint8_t(rng.chance(15));
+    g_phaseTime = rng.chance(5) ? NAN : rng.uni(0, 1.2f);
+    g_phaseOwner = &g_sling;
+    const abilities::SlingshotProc sStart = s;
+    static abilities::SlingshotProc sExe;
+    if (unitFailed[11] < 4 &&
+        (!check("sling lines", n, true, [&] { g_sling = sStart, slingLines(&g_sling), sExe = g_sling; },
+                [&] { g_sling = sStart, SlingshotLinesFire(g_sling, g_phaseTime, g_stateCalls); }) ||
+         std::memcmp(&sExe, &g_sling, sizeof g_sling) != 0)) {
+      diff("sling", &sExe, &g_sling, sizeof g_sling, 8);
+      unitFailed[11]++;
+    }
+    slingShots += sExe.linesFired && !sStart.linesFired;
+    slingJoints += sExe.linesFired && !sStart.linesFired && (sStart.leftBone || sStart.rightBone);
     resetPool();
 
     if (unitFailed[7] < 4 && !check("manager update", n, true, [&] { updateManager(&g_m, dt); },
@@ -963,5 +999,6 @@ int main(int argc, char** argv) {
               created, reused, acquiredNew, fades, dissolves, callbacks, delayed);
   std::printf("zip lines: %ld shots, %ld new line handles, %ld shots on an asset config\n", zipShots, zipLinesShot,
               zipAsset);
+  std::printf("sling lines: %ld shots, %ld with a joint far end\n", slingShots, slingJoints);
   return failed ? 1 : 0;
 }

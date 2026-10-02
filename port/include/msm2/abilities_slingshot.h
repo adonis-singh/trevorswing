@@ -272,6 +272,11 @@ void SlingshotProcOnEnter(SlingshotProc& p, const SlingshotTD& td, SlingshotProc
 void SlingshotProcUpdate(SlingshotProc& p, float dt, SlingshotProcEnv& env);
 // 0x130ff80.
 void SlingshotProcOnExit(SlingshotProc& p, SlingshotProcEnv& env);
+// 0x1310fa0 (the env's WebLinesFire): once the time in phase (0x3673d20(p, 0)) reaches +0x178 and the lines have
+// not fired (+0x17c), a kind-3 line per side on [cache+0x2e8] (user 0x100): slot 0 to the left (+0x170; far end the
+// bone +0x13c of +0x11c, else the point +0x12c), slot 1 to the right (+0x174; +0x138 of +0x118, else +0x120). The
+// config is the line event's RopeConfig asset when +0x168 is an asset ref.
+void SlingshotLinesFire(SlingshotProc& p, float timeInPhase, webline::StateLineCalls& c);
 // 0x1310850, the driver's CheckTransitions gate: the charge clip has ended.
 inline bool SlingshotReady(const SlingshotProc& p) { return p.anim != p.animSling; }
 

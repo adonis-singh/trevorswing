@@ -793,9 +793,11 @@ Vec3 HostZip::motion(const ZipFrame& f, World& w) {
 
 Vec3 HostZip::moverUp(const ZipFrame& f) const { return z::BatchUp(m_->p, static_cast<float>(f.now - m_->enter)); }
 
-void HostZip::lines(z::ZipLineCalls& c) { z::ZipLines(m_->p, c); }
+void HostZip::lines(double now, msm2::webline::StateLineCalls& c) {
+    z::ZipLines(m_->p, static_cast<float>(now - m_->enter), c);
+}
 
-void HostZip::exitLines(uint32_t nextAnim, z::ZipExitCalls& c) {
+void HostZip::exitLines(uint32_t nextAnim, msm2::webline::StateLineCalls& c) {
     msm2::animgraph::Graph& g = m_->anim->heroGraph();
     bool stopLater = false;
     if (nextAnim != 0) {
@@ -804,8 +806,6 @@ void HostZip::exitLines(uint32_t nextAnim, z::ZipExitCalls& c) {
     }
     z::ExitLines(m_->p, stopLater, c);
 }
-
-float HostZip::timeInState(double now) const { return static_cast<float>(now - m_->enter); }
 
 const z::TargetingCtx& HostZip::targeting() const { return m_->ctx; }
 const z::TargetingFlags& HostZip::targetingFlags() const { return m_->fl; }

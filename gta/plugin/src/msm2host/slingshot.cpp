@@ -9,6 +9,7 @@
 #include "perks.h"
 #include "ported.h"
 #include "scaledledge_base.h"
+#include "swing_anim_graph.h"
 
 namespace msm2host {
 
@@ -31,6 +32,7 @@ struct HostSlingshot::Impl {
     ab::SlingshotProc p{};
     ab::SlingshotTD td{};
     bool active = false;
+    float time = 0;  // State_TimeInPhase 0x3673d20(p, 0)
     Mat4 pose{};
 
     Impl(const ab::SlingshotConfig& c, SwingAnim& a) : cfg(c), anim(a), graph(a.heroGraph()) {}
@@ -162,7 +164,7 @@ struct HostSlingshot::Impl {
             const auto e = m.graph.FirstEvent(*m.graph.ByHandle(uint32_t(clip)), 0xc2b52c3b);
             if (!e) return false;
             *t = e->time;
-            *asset = 0;
+            *asset = WebLineRopeOf(*e->ev);
             return true;
         }
         bool NearEnd(float thr) override { return m.graph.NearEnd(thr, 0); }
@@ -196,12 +198,9 @@ struct HostSlingshot::Impl {
             return false;
         }
         void WebLines(bool) override {}
-        // 0x1310fa0: both lines fire once layer 0 reaches lineTime.
-        void WebLinesFire(float) override {
-            if (m.graph.LayerTime(0) >= m.p.lineTime && !m.p.linesFired) m.p.linesFired = 1;
-        }
-        bool HasLineSystem() override { return false; }
-        void LineRelease(uint32_t*) override {}
+        void WebLinesFire(float) override { ab::SlingshotLinesFire(m.p, m.time, *m.f->lines); }
+        bool HasLineSystem() override { return true; }
+        void LineRelease(uint32_t* h) override { m.f->lines->Release(h); }
     } procEnv{*this};
 
     void leave(bool next) {
@@ -234,6 +233,7 @@ void HostSlingshot::enter(const SlingshotFrame& f) {
     m.pose = f.hero;
     m.d = {};
     m.p = {};
+    m.time = 0;
     ab::SlingshotProcOnEnter(m.p, m.td, m.procEnv);
     ab::SlingshotOnEnter(m.d, m.td, m.cfg, m.enterEnv);
     m.active = true;
@@ -247,6 +247,7 @@ bool HostSlingshot::frame(const SlingshotFrame& f, bool entry, SlingshotHost& h)
         m.leave(true);
         return false;
     }
+    if (!entry) m.time += f.dt;
     h.animAdvance();
     ab::SlingshotStep(m.d, m.cfg, f.dt, m.stepEnv);
     ab::SlingshotProcUpdate(m.p, f.dt, m.procEnv);

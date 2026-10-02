@@ -286,7 +286,7 @@ public:
         loadHeroMover(heroMoverPath, heroMover_);
         jumpEnv_.o = this;
         swingEngine_.o = this;
-        zipWebs_.o = this;
+        stateLines_.o = this;
         mountHost_.o = this;
         sprintMountHost_.o = this;
         sprintMountCam_.o = this;
@@ -643,12 +643,6 @@ public:
             const msm2::launch::ZipToPointLaunch& lp = launch_.processor();
             o.line = lp.Lines[0] != 0 || lp.Lines[1] != 0;
             o.lineAnchor = lp.WorldPoint;
-        }
-        // The slingshot's two lines run to its ground anchors (processor +0x12c left, +0x120 right) once fired.
-        if (move_ == Move::Slingshot) {
-            const msm2::abilities::SlingshotProc& sp = sling_.processor();
-            o.hands[0] = {sp.linesFired != 0, sp.left};
-            o.hands[1] = {sp.linesFired != 0, sp.right};
         }
         webs_.lines(o.hands);
         webs_.hero(pos_, carry_ + disp_);
@@ -1409,7 +1403,7 @@ private:
         zip_.platformMoved(platform);
         if (zip_.check(zipFrameIn(), zipHost_)) {
             msm2::zip::ProcExitMover(moverFull());
-            zip_.exitLines(!crestReq_ && jumpReq_ ? jumpReq_->anim : 0, zipWebs_);
+            zip_.exitLines(!crestReq_ && jumpReq_ ? jumpReq_->anim : 0, stateLines_);
             if (crestReq_) {
                 ledgeCrestEnter();
                 return;
@@ -1436,7 +1430,7 @@ private:
         disp_ = zip_.motion(f, *world_);
         msm2::mover::SetUp(moverFull(), zip_.moverUp(f));
         moverFacing(zip_.processor().dir, false);
-        zip_.lines(zipWebs_);
+        zip_.lines(now_, stateLines_);
     }
 
     // MoverStandard_Move 0x35145b0's facing part: `turn` sets +0x77c bit 0 (the facing at once), the facing, then its
@@ -3742,6 +3736,7 @@ private:
         f.perks = &Perks();
         f.zipComp = zip_.targetingFlags().zip_comp;
         f.moverImage = mover_;
+        f.lines = &stateLines_;
         return f;
     }
 
@@ -4277,10 +4272,9 @@ private:
         void WebGrip(uint32_t line, float t) override { o->webs_.grabTime(line, t); }
     };
     SwingEngine swingEngine_;
-    // The zip's web lines on webs_.
-    struct ZipWebs final : msm2::zip::ZipLineCalls, msm2::zip::ZipExitCalls {
+    // The zip's and the slingshot's web lines on webs_.
+    struct StateLines final : msm2::webline::StateLineCalls {
         Ported* o = nullptr;
-        float TimeInPhase() override { return o->zip_.timeInState(o->now_); }
         bool Entity(uint32_t handle) override { return o->webs_.entity(handle); }
         uint64_t RopeAsset(uint64_t ref) override { return o->webs_.asset(ref); }
         bool Acquire(uint32_t* handle, int32_t kind, int32_t slot, uint64_t cfg, uint32_t user, uint32_t f984) override {
@@ -4296,7 +4290,7 @@ private:
         void Release(uint32_t* handle) override { o->webs_.release(handle, false, false); }
         void DropTogether(uint32_t h0, uint32_t h1, float t) override { o->webs_.delayRelease(h0, h1, t); }
     };
-    ZipWebs zipWebs_;
+    StateLines stateLines_;
     BeamHostImpl beamHost_;
     HostBeam::State beamState_ = HostBeam::State::None;  // the perch state the zip manager last saw
     enum class BeamNext { None, Jump, Fall, Zip, PointLaunch, Ground };  // the exit the perch state took
