@@ -426,3 +426,23 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   (parser enum table img+0x28f9c58, 130 {name hash, tag}); no code adds them as immediates (fn_1b840f0 reads 7/8
   0xdb82 and the 0x35 floats from a frame: a consumer). The builder is not located; the bridge takes the 34 + Spine1
   translation as a table with this source.
+
+## Frame layout: sources, offsets and signature (10-02 09:40)
+
+- Built by the initializer 0x1d360e0 (rcx = initializer with virtuals +8 count, +0x10 fill; rdx = frame data):
+  DOFs sorted by (track, id); offsets: vectors from 0, then quaternions from 16 * round4(vectors), then floats
+  (4 bytes) from 16 * (round4(vectors) + round4(quaternions)); frame bytes = round16(end of floats) + 0x20, the last
+  16 bytes the slot unmapped animation tracks write to (0x28c0 on Trevor). Signature +0xc: Fletcher-32 over the
+  16-bit words (track << 8 | kind | 0x80, id) per DOF, the sums folded every 180 DOFs (0x1d361b0 loop). Checked on the
+  7 layouts in compose_memory (offsets, header counts, sizes, signatures: all equal).
+- Sources, from the game files (scratch layout_sources over compose_memory): main = skeleton (rotation every bone,
+  translation flags & 0x70, scale flags & 0x700) + extra + SKEL_Spine1 translation (no source found: no expression
+  in the exported .yed files has it). Extra (197) = the non-skeleton DOFs of the expressions of the worn drawables in
+  the ped's dictionary p_m_two.yed (161) + of default.yed firstpersoncam, independent_mover (the mover DOFs),
+  independent_mover_shadow, rootheight_fixup, upperbody_fixup, upperbody_shadow (no other default.yed expression
+  fits) + the 7 DOFs fn_c0b020 adds to a static frame data (0x42e40b0) with the DOF list initializer 0x1d367a0:
+  tracks 0x8a/0x8b/0x8c id 0 floats, bones 0x844d and 0x101e translation and rotation. The ped's builder is fn_1b3de70
+  (called from 0x1b40ad6, initializer vt 0x270ca90 via 0x1d36530): it walks expression dictionaries from a store
+  (fn_c34f80 on [ped+0x20]), no DOF immediates.
+- Scratch fdinit_session.py / fdinit.spec (gta5, outfit changes with the hook on 0x1d360e0, 46 calls) gave the
+  builder's call chain.
