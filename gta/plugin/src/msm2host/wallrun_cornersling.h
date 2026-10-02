@@ -34,7 +34,7 @@ public:
                  WallRunCornerHost& h);
     bool requested() const;
     void enter(WallRunCornerHost& h);
-    // The driver's CheckTransitions. true: an exit was taken through `h` (CornerWallRun or WallRunHost::jump) and
+    // The driver's CheckTransitions. true: an exit was taken through `h` (WallRunFrom or WallRunHost::jump) and
     // both OnExits ran.
     bool check(WallRunCornerHost& h);
     void motion(WallRunCornerHost& h);

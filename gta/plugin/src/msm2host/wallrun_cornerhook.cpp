@@ -68,7 +68,7 @@ struct HostWallRunCornerHook::Impl final : wr::WallRunCornerHookCalls, wr::WallR
     void LineRelease(uint32_t*) override { unreachable("web line release"); }
 
     // WallRunCornerHookLocalCalls
-    bool TryWallRun() override { return h->CornerWallRun(); }
+    bool TryWallRun() override { return h->WallRunFrom(0); }
     wr::WallRunCornerData CornerJump() override { return t.cornerSling; }
     float HeroGravity() override { return h->Host().heroGravity(); }
     bool RequestJump(const msm2::state::FallData& jd) override { return h->Host().jump(jd); }

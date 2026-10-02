@@ -30,8 +30,8 @@ public:
     virtual WallRunHost& Host() = 0;
     virtual float TimeInState() = 0;
     virtual void MoverMove(const Vec3& disp, const Vec3& facing) = 0;
-    // TM +0x5c8 TransitionWallRun(0, 0, 0, 0.0f): true when the wall run was requested.
-    virtual bool CornerWallRun() = 0;
+    // TM +0x5c8 TransitionWallRun(flags, 0, 0, 0.0f): true when the wall run was requested.
+    virtual bool WallRunFrom(uint32_t flags) = 0;
 };
 
 class HostWallRunCornerHook {
@@ -44,7 +44,7 @@ public:
     void request(const msm2::wallrun::WallRunCornerHookRequest& q);
     bool requested() const;
     void enter(WallRunCornerHost& h);
-    // The driver's CheckTransitions. true: an exit was taken through `h` (CornerWallRun or WallRunHost::jump) and
+    // The driver's CheckTransitions. true: an exit was taken through `h` (WallRunFrom or WallRunHost::jump) and
     // both OnExits ran.
     bool check(WallRunCornerHost& h);
     void motion(WallRunCornerHost& h);

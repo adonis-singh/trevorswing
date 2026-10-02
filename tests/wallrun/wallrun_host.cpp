@@ -430,6 +430,86 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
   return r;
 }
 
+// A ledge grab's hunter entry `e` handed to TransitionWallRunLedge with the hero at `pos`, then the state it asked
+// for played with the stick forward and RT held until 10 frames after it ends.
+struct RangedRun {
+  bool requested = false, reentry = false;  // a request was taken; it was the WallRunMove one (in the wall run)
+  int frames = 0, exitFrame = -1;           // frames in HeroStateWallRunRangedEntry, the frame it ended
+  bool wallRun = false;                     // the exit went into the wall run
+  std::vector<uint32_t> clips;              // layer 0 classes in RangedEntry, in order
+  Vec3 exitPos{};
+  float minZ = 1e30f;  // furthest out from the face in RangedEntry
+};
+
+RangedRun ranged(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, Host& h, Vec3 pos,
+                 const msm2::ledge::Entry& e, tslp::LedgeWorld& lw, msm2::ledge::Hunter& lh) {
+  InputHost ih;
+  st::TransitionManager tm{};
+  wr.reset();
+  Vec3 vel{}, fwd = {0, 0, 1};
+  const float dt = 1.0f / 30.0f;
+  double now = 100.0;
+  RangedRun r;
+  for (int i = 0; i < 300 && (r.exitFrame < 0 || i < r.exitFrame + 10); i++) {
+    now += dt, inputNow += dt;
+    anim.frameStart(dt);
+    input.frame(RawPad{0, 0, 255, 0, 32767, 0, 0}, inputNow, dt);
+    const Mat4 hero = heroMatrix(pos, fwd);
+    std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x6e0, &hero, sizeof hero);
+    const Vec3 camFwd = {0, 0, 1};
+    std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x740, &camFwd, 12);
+    tm.heroVel = vel;
+    tm.pos = pos;
+    st::FrameClock clk{};
+    clk.now = now, clk.frameDt = dt, clk.inputDt = dt, clk.frameValue = float(i);
+    input.update(tm, clk, ih);
+    msm2::wallprobe::HunterInput hin{};
+    hin.actor = hero;
+    hin.stick = {0, 0, 1};
+    hin.stickMag = 1.0f;
+    hin.vel = hin.vel1 = vel;
+    hin.moveMode = 2;
+    hin.groundValid = 1;
+    hin.tracker76f = 0x20;
+    hin.tracker104 = h.info104, hin.tracker110 = h.info110;
+    wr.hunterFrame(hin, {});
+    msm2::ledge::HunterFrame(lh, pos, fwd, lw, lw);
+
+    WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), kCamera, &tm, &input, &ih, &lh};
+    bool moving = false;
+    if (i == 0) {
+      r.requested = wr.requestLedge(e, 0.35f, 1.0f, false, f, h);
+      if (!r.requested) return r;
+      wr.enterLedge(f, h);
+      r.reentry = !wr.rangedEntry() && wr.active();
+      moving = true;
+    } else if (wr.active()) {
+      const bool was = wr.rangedEntry();
+      const bool out = wr.check(f, h);
+      if (was && !wr.rangedEntry()) r.exitFrame = i, r.exitPos = pos, r.wallRun = !out;
+      moving = !out;
+    }
+    if (wr.rangedEntry()) {
+      r.frames++;
+      r.minZ = std::fmin(r.minZ, pos.z);
+      const uint32_t c = anim.heroGraph().Current(0)->cls->hash();
+      if (r.clips.empty() || r.clips.back() != c) r.clips.push_back(c);
+    }
+    if (moving) {
+      const HostWallRun::Motion m = wr.motion(f, h);
+      wr.batch(f, h);
+      pos = pos + m.disp;
+      vel = m.disp * (1.0f / dt);
+      fwd = m.facing;
+    } else if (!wr.active()) {
+      if (r.exitFrame < 0) r.exitFrame = i, r.exitPos = pos;
+      break;
+    }
+    wr.probeFrame(f);
+  }
+  return r;
+}
+
 struct CrawlRun {
   int requestFrame = -1;  // first frame requestFromCrawl answered
   HostWallRun::CrawlToWallRun q{};
@@ -819,5 +899,29 @@ int main(int argc, char** argv) {
            "the jump goes the sling's way at the CornerSlingData speed", 0);
   k.eq_u32(so.falls, 0, "no fall (corner sling)", 0);
   k.eq_u32(so.locks, 0, "ability lock released (corner sling)", 0);
+
+  // A ledge on the face 4 m up, the hero on the ground 1.5 m out: the low pair from below (not above the ledge).
+  msm2::ledge::Entry sill{};
+  sill.point = {0.0f, 4.0f, 0.0f};
+  sill.side = {0.0f, 0.0f, -1.0f};
+  Host re;
+  const RangedRun rr = ranged(wr, anim, input, inputNow, re, {0.0f, 0.0f, -1.5f}, sill, ledges, lh);
+  std::printf("ranged entry: requested %d (WallRunMove %d), RangedEntry frames %d, classes", int(rr.requested),
+              int(rr.reentry), rr.frames);
+  for (uint32_t c : rr.clips) std::printf(" %08x", c);
+  std::printf(", out to z %.2f, ended frame %d at (%.2f, %.2f, %.2f) into the wall run %d, falls %d, locks %d\n",
+              rr.minZ, rr.exitFrame, rr.exitPos.x, rr.exitPos.y, rr.exitPos.z, int(rr.wallRun), re.falls, re.locks);
+  k.eq_u32(rr.requested && !rr.reentry, 1, "TransitionWallRunLedge's sweeps pass and it asks for RangedEntry", 0);
+  k.eq_u32(rr.clips.size() == 2 && rr.clips[0] == 0x93b546a1 && rr.clips[1] == 0xc97297d5, 1,
+           "the low pair from below the ledge: clip 1, then clip 2", 0);
+  k.eq_u32(Len(rr.exitPos - Vec3{0.0f, 5.0f, -0.5f}) < 0.15f, 1,
+           "RangedEntry ends at its target, 1 m over the ledge and 0.5 m out", 0);
+  k.eq_u32(rr.wallRun && re.falls == 0, 1, "clip 2's AllowEarlyTransition goes into the wall run (flags 0x13)", 0);
+  // A ledge 2 m above the hero and in reach: the WallRunMove request instead.
+  Host rm;
+  const RangedRun rw = ranged(wr, anim, input, inputNow, rm, {0.0f, 2.0f, -0.6f}, sill, ledges, lh);
+  std::printf("ranged entry close: requested %d (WallRunMove %d), RangedEntry frames %d\n", int(rw.requested),
+              int(rw.reentry), rw.frames);
+  k.eq_u32(rw.requested && rw.reentry && rw.frames == 0, 1, "a ledge in reach asks for the WallRunMove request", 0);
   return k.report();
 }

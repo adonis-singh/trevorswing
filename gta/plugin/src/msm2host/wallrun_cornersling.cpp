@@ -144,7 +144,7 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
 
     // WallRunCornerSlingLocalCalls
     void CameraCorner(bool) override {}  // STAND-IN: no camera manager +0xe64 or hint on the host
-    bool TryWallRun() override { return h->CornerWallRun(); }
+    bool TryWallRun() override { return h->WallRunFrom(0); }
     wr::WallRunCornerData CornerJump() override { return t.cornerSling; }
     float HeroGravity() override { return h->Host().heroGravity(); }
     bool PlatformVelocity(Vec3*) override { return false; }
