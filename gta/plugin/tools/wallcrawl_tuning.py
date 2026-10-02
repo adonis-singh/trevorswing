@@ -3,7 +3,7 @@
 harness/hook/specs/testset/wallcrawl.spec. Each item is the first one found over the sessions in the order given.
 
   wallcrawl_tuning.py <out> <session> [<session> ...]      e.g. data/gta/tuning/wallcrawl.twc5 testset/zip_wall
-                                                           dev/ground_jump dev/perch-crawl5
+                                                           dev/ground_jump dev/perch-crawl6
 
 File (little endian): "TSWC0005", the air entry config (WallRunConfig +0x1c0, 0x18: CrawlAirConfig, getter 0x107dd60
 from 0x112bed0), the crawl config (HeroTraversalConfig.WallClimbConfig +0x08..+0x2c, 0x24: CrawlConfig, getter
