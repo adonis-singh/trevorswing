@@ -13,8 +13,8 @@
 #   the Euphoria functions the step calls are engine/src/euphoria's (engine/tools/euphoria/nm_exports.txt);
 #   the RAGE functions Euphoria calls are exported here (engine/tools/euphoria/rage_externs.txt), along its nm_* traces;
 #   so are the vehicle physics jobs and what engine/src/vehicle calls (VEHICLE), along its exec_* traces, the wheel
-#   contact's (exec_ea58a0.txt) and the held steps with the car driving (exec_sim_1080ae0.txt: veh-drive-18-sim and
-#   veh-drive-19-sim).
+#   contact's (exec_ea58a0.txt) and the held steps with the car driving (exec_sim_1080ae0.txt: veh-drive-18-sim,
+#   veh-drive-19-sim and veh-traffic-1-sim).
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 R=data/recordings/gta

@@ -212,6 +212,15 @@ Done:
   sides (0x1000 below the entry rsp); a recorded word must equal its value after the jobs or, while the recording's
   count shows a job pending, before them. Translation vs original, now with the jobs: drive-19 5,193/0, drive-18
   4,977/0. The integrator touches .data 0x6ffff9d3a000 (drive-19) the snapshot lacks: fetch_snapshot.py once merged.
+  drive-18's 5 left (frames 324, 503, 658): wheel words the dump caught at a value between the job's writes (frame
+  658 w0 +0xa0..+0xa8 = 0, which the integrator zeroes before filling), so no single before/after value matches.
+- veh-traffic-1 (22:40, gta5b; record_drive.py --traffic: drive1.pad, vehicle.spec hooks on every 7th call of any
+  vehicle): 830 frames, 4.35 GB memory.bin. Sheet: the Sultan drives down the street among a few cars, onto the
+  sidewalk at a storefront in a burnout, across the road and against a yellow sculpture wall. Vehicles per hook:
+  ProcessPhysics 3,622 calls / 80 vehicles, ProcessControl 1,812 / 50, integrator 1,189 / 32, probes 5,119 / 18,
+  contact 1,618 / 13, vf+0x370 1,817 / 37, vf+0x378 2,883 / 36. Traffic cars rarely submit the integrator job
+  (123 jobs in 3,621 ProcessPhysics calls). Its held simulator step stopped at unreached 0x1f1c9c1; its trace (940 new
+  instructions) is in exec_sim_1080ae0.txt. Two earlier boots on the pre-rebase plugin (bf76a084) died loading STORY.
 
 Next:
 - veh-drive-17: why the game stops (hook log); then all hooks vs recording, --port, --loop on it.
