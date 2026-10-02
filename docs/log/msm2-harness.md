@@ -456,3 +456,12 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   30 sessions, adding peter_swing_launch, peter_slingshot, peter_charge_jump (no camera turn, abilities' 15:47/15:55
   pads). Specs and jsons come from main at 00:05. After publish: copy tests/testset.txt to the worktree, merge.
 - testset.1002-0256 deleted 16:56 except swing_jump_chain (airtuning.py source).
+
+## 10-02 17:50 air_dodge spec, dev/air_dodge, airtuning sources
+
+- testset/air_dodge.spec (lead's handoffs 17:12, 17:28): AirDodge driver overrides, processor vf13/30/37/38 and the
+  9 engine calls from 0x12bde20-0x12bfdb5; union 2,366 hooks. Spec-only take: 13 of 14 override hooks fire
+  (vf57 never). Caution: `--dev NAME` clears data/recordings/dev/NAME first; it wiped the 00:37 dev/air_dodge, which
+  I re-recorded with the full union (1,503 frames, 3.3 GB; TraversalDodge 6, AirDodge 4, DodgeToWall 2).
+- publish() keeps the 3 newest testset.* dirs. airtuning.py's kind 0xa / 9 sources moved to
+  data/recordings/airtuning/swing_jump_chain_{0256,1015}. sbs configs that must keep a take pin testset.<MMDD-HHMM>.
