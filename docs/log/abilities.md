@@ -1,6 +1,6 @@
 # abilities: perch landing chain (MSM2 side)
 
-## Handoff (10-02 22:20)
+## Handoff (10-02 22:55)
 
 Row 10 ground locomotion (Run/Idle). Merged or queued: ground_move.spec, RunSpeed/RunFacing/RunMotion, RunFrame
 (phase A), RunStick 0x1309840, RunAvoid 0x1306c60, RunWall 0x1306610, RunInput (speed table vf98 0x1302e50, called
@@ -17,7 +17,11 @@ Then turn-around start 0x13084c0 and start vf170 0x1305c20 (+ 0x1301da0), oracle
 mutants (equivalent: exactly 45 deg is unreachable, Atan2 never returns float pi/4; |1-q| never equals 0.2f; NaN
 order in the dot products only feeds comparisons). Then vf110 itself (RunPhaseStep): oracle 1M/0, 49/49
 non-equivalent mutants. RunFrame now calls it (frame oracle with the exe vf110: 1M/0, call removal / move /
-mover clear mutants caught); PhaseTimerAge is one RunStateEnv call. Next: obstacle push 0xf31e30, phase B 0x1307c20, processor vf22/vf23/lean, Idle; then a Run difftest on the test set.
+mover clear mutants caught); PhaseTimerAge is one RunStateEnv call. Then CheckTransitions vf28 0x1304730 and the
+Update message 0x1307c20 (state_run_transition_oracle 1M/0, 43/43 non-equivalent mutants; TM requests are
+RunTransitionEnv). The obstacle push 0xf31e30 is the path constraint 0xf31740, false in free roam: stays env.
+Next: phase B 0x130a1d0 (vf108 0x1304ba0 look message, vf118 0x13053c0 power jump, Update every 0.1 s),
+processor vf22 0x13002b0 / vf23 0x1300360 / lean 0x12ffdb0, Idle; then a Run difftest on the test set.
 
 ## State (10-02 00:30)
 
