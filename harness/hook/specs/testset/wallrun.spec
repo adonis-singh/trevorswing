@@ -1365,6 +1365,7 @@ hook chl_exit 14167f0
 hook chl_batch 1416860
   pre  regs
   pre  drv    [rcx] 0x158
+  post regs
 hook chx_time 3673d70
   post regs
   callers 14158e0-1416b40

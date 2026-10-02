@@ -141,8 +141,9 @@ struct HostWallRunAnimTo::Impl final : wr::WallRunAnimToTransitionCalls,
             if (!read.count(handles[i])) return false;
         return true;
     }
-    const void* RayResult(const uint32_t* handle) override {
+    const void* RayResult(uint32_t* handle) override {
         const Line& l = read.at(*handle);
+        *handle = 0xffff;
         return l.hit ? &l : nullptr;
     }
     Vec3 RayHit(const void* r) override { return static_cast<const Line*>(r)->h.pos; }

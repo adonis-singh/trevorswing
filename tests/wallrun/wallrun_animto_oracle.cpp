@@ -347,9 +347,11 @@ struct Port final : WallRunAnimToCalls {
     call(0, kRaysDone), val(0, field(h)), val(0, h[0]), val(0, h[1]), val(0, h[2]);
     return c.rays_ready;
   }
-  const void* RayResult(const uint32_t* h) override {
+  const void* RayResult(uint32_t* h) override {
     call(0, kCollResult), val(0, field(h)), val(0, *h);
-    return result_of(*h);
+    const void* r = result_of(*h);
+    *h = 0xffff;
+    return r;
   }
   Vec3 RayHit(const void* res) override {
     call(0, kCollPos), val(0, uint32_t(static_cast<const ::RayResult*>(res) - c.res));
@@ -575,9 +577,11 @@ MSABI bool s_rays_done(const uint32_t* h) {
   call(1, kRaysDone), val(1, field(h)), val(1, h[0]), val(1, h[1]), val(1, h[2]);
   return c.rays_ready;
 }
-MSABI const void* s_coll_result(const uint32_t* h) {
+MSABI const void* s_coll_result(uint32_t* h) {
   call(1, kCollResult), val(1, field(h)), val(1, *h);
-  return result_of(*h);
+  const void* r = result_of(*h);
+  *h = 0xffff;
+  return r;
 }
 MSABI const Vec3* s_coll_pos(const RayResult* res, uint32_t z) {
   need(z == 0);

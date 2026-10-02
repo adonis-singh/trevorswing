@@ -219,7 +219,7 @@ struct WallRunAnimToCalls {
   // Mat4_Mul(Anim_JointMatrix 0x2b15fe0(skel, joint), skel) translation y.
   virtual float JointHeight(uint32_t joint) = 0;
   virtual bool RaysDone(const uint32_t* h) = 0;  // 0x2beead0(h): all three finished
-  virtual const void* RayResult(const uint32_t* h) = 0;  // Coll_GetResult 0x2beea10(h); null without a hit
+  virtual const void* RayResult(uint32_t* h) = 0;  // Coll_GetResult 0x2beea10(h); null without a hit; *h = 0xffff
   virtual Vec3 RayHit(const void* result) = 0;  // CollResult_HitPosition 0x2bf1a40(result, 0)
   // Query 0x2bcdee0(&q, 3), 0x2bd6cd0(&q, 0x2be4170(actor)), 0x2bd6bc0(&q, actor), q+0x14 bit 0 cleared; each
   // Coll_IssueRay 0x2c006d0([0x9f57530], &h, &q, &from, &to, 0, 2, "UpdateRopeProbe"); then 0x2bd6b90(&q).

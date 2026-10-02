@@ -4,6 +4,8 @@ difftest(wallrun_replay wallrun_replay.cpp)
 difftest(wallrun_jump_replay wallrun_jump_replay.cpp)
 difftest(wallrun_toledge_replay wallrun_toledge_replay.cpp)
 difftest(wallrun_leap_replay wallrun_leap_replay.cpp)
+difftest(wallrun_animto_replay wallrun_animto_replay.cpp)
+difftest(wallrun_cornerhook_replay wallrun_cornerhook_replay.cpp)
 
 # Oracle: the original helpers from Spider-Man2.exe against the port on random inputs (needs the game files).
 difftest(wallrun_oracle wallrun_oracle.cpp)
