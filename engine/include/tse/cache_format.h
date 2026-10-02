@@ -215,7 +215,9 @@ static_assert(sizeof(Texture) == 64);
 enum BoundKind : uint32_t { BoundStatic = 0 /* ybn, world space */, BoundArchetype = 1 /* prop, local space */ };
 enum BoundFlags : uint32_t {
     BoundInterior = 1 /* an MLO instance's interior ybn, placed at the instance */, BoundMapGroup = 2,
-    BoundHiDetail = 4 /* hi@ */, BoundMa = 8 /* ma@ */
+    BoundHiDetail = 4 /* hi@ */, BoundMa = 8 /* ma@ */,
+    BoundComposite = 16 /* archetype bound whose root is a composite */,
+    BoundChildFlags = 32 /* that composite carries per-child type/include flags */
 };
 
 struct Bound {

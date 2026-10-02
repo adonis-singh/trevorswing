@@ -88,7 +88,8 @@ translation). World space is GTA's: metres, Z up, right-handed.
 
 - `Bound`: hash, name, source, kind (0 static ybn in world space, 1 archetype bound in archetype space),
   layer, flags (1 interior: an MLO instance's interior ybn, one bound per instance, placed at the instance; 2 map
-  group, 4 `hi@` weapon-detail layer, 8 `ma@`), group, part range, box.
+  group, 4 `hi@` weapon-detail layer, 8 `ma@`, 16 an archetype bound with a composite root, 32 that composite has
+  per-child type/include arrays), group, part range, box.
   Static bounds, like every other file, come from the RPFs story mode mounts (`engine/importer/StoryMode.cs`:
   setup2.xml change set groups without `GROUP_MAP`, the MP map).
 - `BoundPart`: a leaf of the flattened composite: part-to-bound transform, type (geometry, box, sphere,

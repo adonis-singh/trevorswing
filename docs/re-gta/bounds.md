@@ -109,8 +109,15 @@ flags (`+0x28`/`+0x2c`): dynamic archetypes (`+0x50` bit 4) `0x2000` / `0x7f33ec
 otherwise model types 1 and 2 (`+0x9d` & 0x1f) with a non-composite bound `0x3e` / `0x7f3be40`; then when
 `(+0x50 >> 26) & 0x1f` is 11 or 13 `0x80000` / `0x5f33ec4`. For a dynamic archetype with a composite bound the
 per-child flags (`+0x90`, 8 bytes each) follow: all set to the archetype's when `+0x50` bit 19, else each child's
-type ORed with the archetype's and its include replaced (bits 0x210000 cleared for children of type 0x10). Not read
-in full yet; the engine's untyped-prop rule (physics.h `untypedProp`) approximates it.
+type ORed with the archetype's and its include replaced (bits 0x210000 cleared for children of type 0x10, whose
+type masked with ~0x2000 is 0x10), children of type 0x40000000 keeping their type; the archetype's type becomes its
+own ORed with the children's original types. A non-dynamic composite keeps the per-child flags of its file. The
+engine (`CollisionWorld::buildBound`) gives every archetype bound part these flags; the importer marks composite
+roots and those with per-child arrays (bound flags 16, 32).
+
+Checked against the four `ewd_*` dumps: every loaded untyped archetype bound was a single sphere or box with the
+flags above; the non-dynamic composites' children held their file flags; the two time archetypes with collision
+(model type 3, outside the 0x3e rule) are dynamic.
 
 ## Verification
 

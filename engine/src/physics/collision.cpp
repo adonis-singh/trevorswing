@@ -452,9 +452,9 @@ Probe losProbe(int f, int options) {
 CollisionWorld::CollisionWorld(const Cache& c, const WorldView& w, const std::unordered_set<std::string>& groups) : c_(c) {
     auto bounds = c.collision.get<fmt::Bound>("bounds");
     trees_.resize(bounds.size());
-    untyped_.assign(bounds.size(), ~0u);
-    auto add = [&](uint32_t b, int32_t entity, const Mat34& m, uint32_t untypedType) {
-        buildBound(b, untypedType);
+    typing_.assign(bounds.size(), ~0u);
+    auto add = [&](uint32_t b, int32_t entity, const Mat34& m, const fmt::Archetype* a) {
+        buildBound(b, a);
         uint32_t root = trees_[b].node;
         if (root == fmt::kNone) return;
         Instance in{b, entity, m, rigidInverse(m), {INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
@@ -470,7 +470,7 @@ CollisionWorld::CollisionWorld(const Cache& c, const WorldView& w, const std::un
         const fmt::Bound& bd = bounds[b];
         if (bd.kind != fmt::BoundStatic) continue;
         if ((bd.flags & fmt::BoundMapGroup) && !groups.count(lower(c.collision.str(bd.group)))) continue;
-        add(b, -1, Mat34::identity(), typeflag::UntypedMa);
+        add(b, -1, Mat34::identity(), nullptr);
     }
     for (uint32_t i = 0; i < w.entities.size(); i++) {
         const fmt::Entity& e = w.entities[i];
@@ -481,7 +481,7 @@ CollisionWorld::CollisionWorld(const Cache& c, const WorldView& w, const std::un
         // Dynamic props of priority PRI_OPTIONAL_LOW get no object in GTA at the reference settings (rays3: 10 of 11
         // absent; static ones of that priority 22 of 22 present).
         if ((a.flags & typeflag::kArchDynamic) && e.priority == kPriOptionalLow) continue;
-        add(a.collision, static_cast<int32_t>(i), entityMatrix(e, false), typeflag::untypedProp(a.flags));
+        add(a.collision, static_cast<int32_t>(i), entityMatrix(e, false), &a);
     }
     std::vector<float> boxes(inst_.size() * 6);
     for (size_t i = 0; i < inst_.size(); i++)
@@ -491,24 +491,45 @@ CollisionWorld::CollisionWorld(const Cache& c, const WorldView& w, const std::un
     if (!inst_.empty()) buildNodes(top_, topOrder_, boxes, 0, static_cast<uint32_t>(inst_.size()));
 }
 
-void CollisionWorld::buildBound(uint32_t bi, uint32_t untypedType) {
-    if (untyped_[bi] != ~0u) {
-        if (untyped_[bi] != untypedType) fatal("collision: bound shared by archetypes of different untyped types");
+void CollisionWorld::buildBound(uint32_t bi, const fmt::Archetype* a) {
+    using namespace typeflag;
+    auto bounds = c_.collision.get<fmt::Bound>("bounds");
+    const fmt::Bound& bd = bounds[bi];
+    bool dynamic = a && (a->flags & kArchDynamic), all = a && (a->flags & kArchDynamicChildrenAll);
+    bool foliage = a && (a->specialAttribute == 11 || a->specialAttribute == 13);
+    uint32_t key = a ? 8u | dynamic | all << 1 | foliage << 2 : 16u;
+    if (typing_[bi] != ~0u) {
+        if (typing_[bi] != key) fatal("collision: bound shared by archetypes typed differently");
         return;
     }
-    untyped_[bi] = untypedType;
-    auto bounds = c_.collision.get<fmt::Bound>("bounds");
+    typing_[bi] = key;
+    uint32_t at = 0, ai = 0;
+    if (dynamic) at = DynamicPropType, ai = all ? DynamicPropIncludeAll : DynamicPropInclude;
+    else if (a && a->kind == fmt::ArchBase && !(bd.flags & fmt::BoundComposite)) at = MapPropType, ai = MapPropInclude;
+    if (foliage) at = FoliagePropType, ai = FoliagePropInclude;
+    if (a && !at && !(bd.flags & fmt::BoundChildFlags))
+        fatal("collision: archetype bound without flags from fn_132e3e0 or its file: " + std::string(c_.collision.str(bd.name)));
     auto parts = c_.collision.get<fmt::BoundPart>("parts");
     auto polys = c_.collision.get<fmt::BoundPoly>("polys");
     auto verts = c_.collision.get<Vec3>("verts");
-    const fmt::Bound& bd = bounds[bi];
     uint32_t p0 = static_cast<uint32_t>(prims_.size());
     for (uint32_t pi = bd.partStart; pi < bd.partStart + bd.partCount; pi++) {
         const fmt::BoundPart& part = parts[pi];
         const float* x = part.xform;
-        bool typed = part.typeFlags || part.includeFlags;
-        if (!typed && bd.kind == fmt::BoundStatic && !(bd.flags & fmt::BoundMa)) fatal("collision: untyped static bound outside ma@");
-        uint32_t tf = typed ? part.typeFlags : untypedType, inc = typed ? part.includeFlags : typeflag::UntypedInclude;
+        uint32_t tf, inc;
+        if (!a) {
+            bool typed = part.typeFlags || part.includeFlags;
+            if (!typed && !(bd.flags & fmt::BoundMa)) fatal("collision: untyped static bound outside ma@");
+            tf = typed ? part.typeFlags : UntypedMa, inc = typed ? part.includeFlags : UntypedMaInclude;
+        } else if (!(bd.flags & fmt::BoundChildFlags) || (dynamic && all)) {
+            tf = at, inc = ai;
+        } else if (!dynamic) {
+            tf = part.typeFlags, inc = part.includeFlags;
+        } else if (part.typeFlags == 0x40000000) {
+            tf = part.typeFlags, inc = ai;
+        } else {
+            tf = part.typeFlags | at, inc = (part.typeFlags & ~Object) == MapCover ? ai & ~0x210000u : ai;
+        }
         auto emit = [&](uint32_t type, V a, V b, V cc, V d, float r, uint32_t poly, uint32_t mat) {
             Prim p{};
             put(p.a, a), put(p.b, b), put(p.c, cc), put(p.d, d);

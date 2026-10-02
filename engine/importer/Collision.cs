@@ -139,7 +139,8 @@ sealed class CollisionImport
     public uint AddArchetype(Archetype a, Bounds b, string src)
     {
         uint i = (uint)bnd.Count;
-        Bound(a.Hash, a.Name, src, 1, 0, 0, null, b);
+        uint flags = b is BoundComposite c ? 16u | (c.ChildrenFlags1 != null ? 32u : 0u) : 0u;
+        Bound(a.Hash, a.Name, src, 1, 0, flags, null, b);
         Program.Rep.Count("collision", "archetype_bounds");
         return i;
     }
