@@ -117,8 +117,9 @@ inline void thread_setup() {
 // Host services for the original code (patched in at their RVAs) and the translations: pool allocation
 // 0x1392b0(pool, size) from an arena that reset_arena starts again before each call, so a translation run from the
 // same memory gets the same addresses; pool free 0x139650(pool, p) a no-op; regd references 0x33e90 / 0x8ba40 /
-// 0x33580 plain pointers. The pools' free lists and the regd node chains change every frame, so the snapshot's
-// copies (later than the call) are not the call's.
+// 0x33580 plain pointers, and the known-reference add 0x33f90(entity, holder), which callers also call directly, a
+// no-op (it takes 16-byte nodes from a fixed pool that only the unregister gives back). The pools' free lists and the
+// regd node chains change every frame, so the snapshot's copies (later than the call) are not the call's.
 constexpr uint64_t kArenaSize = 16 << 20;
 inline uint64_t g_arena = 0, g_arena_top = 0;
 inline uint64_t arena_alloc(uint64_t size) {
@@ -148,6 +149,7 @@ inline MSABI uint64_t exe_ref_copy(uint64_t d, uint64_t s) {
   return d;
 }
 inline MSABI void exe_ref_unregister(uint64_t, uint64_t) {}
+inline MSABI void exe_ref_add(uint64_t, uint64_t) {}
 struct HostService {
   uint64_t rva;
   const void* fn;
@@ -156,7 +158,8 @@ inline const HostService kHostServices[] = {{0x1392b0, (const void*)&exe_pool_al
                                             {0x139650, (const void*)&exe_pool_free},
                                             {0x33e90, (const void*)&exe_ref_set},
                                             {0x8ba40, (const void*)&exe_ref_copy},
-                                            {0x33580, (const void*)&exe_ref_unregister}};
+                                            {0x33580, (const void*)&exe_ref_unregister},
+                                            {0x33f90, (const void*)&exe_ref_add}};
 
 inline bool in_live(uint64_t v) { return v >= g_live && v < g_live + g_exe.size; }
 

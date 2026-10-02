@@ -31,11 +31,11 @@ args=(db8a00 liftedProcessPhysics 'rcx:ptr,xmm1:f32,r8:u64,r9:u64->void' --follo
   --extern 1077ec0 --extern 10768f0 --extern 10767e0
   # Enter/LeaveCriticalSection (kernel32 import slots): the vehicle step runs on one thread
   --icall '5121374=(void)0;' --icall '51215ac=(void)0;'
-  # regd references as plain pointers (set 0x33e90, copy u16 + pointer 0x8ba40, unregister 0x33580), the host
-  # services of gta_dump.h and engine/tools/traffic/lift_ai.sh
+  # regd references as plain pointers (set 0x33e90, copy u16 + pointer 0x8ba40, unregister 0x33580, known-reference
+  # add 0x33f90), the host services of gta_dump.h and engine/tools/traffic/lift_ai.sh
   --call '33e90=wr<uint64_t>(g[1],g[2]);'
   --call '8ba40=wr<uint16_t>(g[1],rd<uint16_t>(g[2]));wr<uint64_t>(g[1]+8,rd<uint64_t>(g[2]+8));g[0]=g[1];'
-  --call '33580=(void)0;'
+  --call '33580=(void)0;' --call '33f90=(void)0;'
   --icall '512292c=g[0] = static_cast<uint32_t>(crtRand());' --icall '512291c=g[0] = bsearchHash(g[1], g[2], g[8], g[9]);'
   --icall '5121564=g[0] = initOnceBegin(g[1], g[2], g[8], g[9]);' --icall '512156c=g[0] = initOnceComplete(g[1], g[8]);'
   --call '141f70=g[0] = enqueueJob(g[1]);' --call '701cb0=g[0] = 0;'

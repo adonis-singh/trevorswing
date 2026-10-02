@@ -33,13 +33,14 @@ EXECUTED=()
 for t in "${TRACES[@]}"; do EXECUTED+=(--executed "$t"); done
 LOCKS=(--icall '5121374=(void)0;' --icall '51215ac=(void)0;' --call '138250=g[0]=g[1]!=0;' --call '1382a0=g[0]=g[1]!=0;')
 # host services (tse_traffic_replay binds the exe's functions to the same): pool allocation 0x1392b0(pool, size) and
-# free 0x139650(pool, p); regd references as plain pointers: set 0x33e90, copy u16 + pointer 0x8ba40, unregister 0x33580;
+# free 0x139650(pool, p); regd references as plain pointers: set 0x33e90, copy u16 + pointer 0x8ba40, unregister 0x33580,
+# known-reference add 0x33f90;
 # rand (import slot 0x512292c) on the host's seed; QueryPerformanceCounter (0x512162c, the timer start 0x12d3c0) 0; 0x701cb0 (asks an object in another module, vtable outside the
 # image) is false, as the replay's original runs have it
 HOST=(--call '701cb0=g[0]=0;' --call '1392b0=g[0]=gAlloc(g[2]);' --call '139650=(void)0;' --icall '512292c=g[0]=crtRand();' --icall '512162c=wr<uint64_t>(g[1],0);g[0]=1;'
   --call '33e90=wr<uint64_t>(g[1],g[2]);'
   --call '8ba40=wr<uint16_t>(g[1],rd<uint16_t>(g[2]));wr<uint64_t>(g[1]+8,rd<uint64_t>(g[2]+8));g[0]=g[1];'
-  --call '33580=(void)0;' --call '141f70=g[0]=runJob(g[4],g[1]);'
+  --call '33580=(void)0;' --call '33f90=(void)0;' --call '141f70=g[0]=runJob(g[4],g[1]);'
   --site '941604=wr<uint64_t>(g[4]-8,G(0x941609ull));g[0]=runJob(g[4]-8,g[1]);')
 SITES=($(python3 engine/tools/traffic/icall_sites.py "${TRACES[@]/%/.icalls}"))
 lift() {  # rva name signature [lift.py args]

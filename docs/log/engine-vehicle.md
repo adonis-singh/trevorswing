@@ -179,6 +179,23 @@ Done:
 - veh-drive-19 (14:31, spec engine-vehicle-spec 889032cf: veh_control +56 .data pages, 137 dumps) hung right after
   rec_start: frame counter frozen at 6994, ctl no reply, hook.log ends at wait_frames 92. The spec commit stays off
   the branch until a drive with the drive-18 spec tells whether the spec or a hook change since 07:04 does it.
+- veh-drive-19 again (16:14, main's drive-18 spec): 867 frames, no hang, so the hang came with the 56 pages (all of
+  them are readable in memory.bin; the highest, 0x5122000, is the last .idata page). Fetch: 1,078 pages in 2 rounds.
+- The loop's pool drain: the known-reference add 0x33f90(entity, holder) is called directly by ProcessControl
+  (0xdd4d12) and the AI (0xf68853, 0xf96dcb, 0xfabaed, 0xfb1117, 0x15fc070); its 16-byte nodes come from a fixed
+  pool (pointer encrypted at .data 0x2e97460) and only go back through the unregister 0x33580, which the replays and
+  translations host as a no-op. 0x33f90 is now a no-op host service too (gta_dump.h, lift_physics.sh, lift_ai.sh).
+  drive-18 exe loop: ProcessControl 294 -> 786 of 831 calls run. The translation's loop then reached what the exe
+  ran there and no per-call trace had; loop traces (--loop --hook X --trace) of veh_control, veh_physics, veh_post
+  and the drive-19 per-call traces went into exec/: db8a00.inc 381 -> 389 functions, dd2140.inc 654 -> 656.
+  Translated loop: ProcessControl 785 calls; physics and post run all. The rest stop on objects the loop's memory
+  does not hold (from frame 171: [r14+8+i*8] at 0x1b02ae4 with vtable slot +0x48 = 0, garbage at 0x187b), where the
+  exe faults and the translation leaves its trace, so the two loops differ from there. r14 is the object at .data
+  0x4811c58 (allocated on first use in 0x1b028f0: 32 entity slots at +8, head +0x10c, count +0x110), which no
+  veh_control dump covers; the loop reads the snapshot's copy, whose entities are gone by then.
+- drive-19 --port (not lifted from before this round, then with its traces): ProcessPhysics 5,193/0, ProcessControl
+  2,487/0, contact 16,632/0, probes 16,632/0; drive-18 ProcessControl 2,367/0. ProcessControl original vs recording
+  929/6,632 (31 calls fault at 0xcd5110 on a non-canonical task-list link, the AI's [rax+0x20] chain).
 
 Next:
 - veh-drive-17: why the game stops (hook log); then all hooks vs recording, --port, --loop on it.
