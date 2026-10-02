@@ -19,6 +19,31 @@
   world bounds in GTA layout (the .ybn resources are memory images of phBound) for the narrow phase.
 - **Engine-only build:** `cmake --build build --target <t>` in the worktree.
 
+## 2026-10-02 08:30 — Narrow phase translated, translations on a caller-owned stack, held ped calls
+
+- Session 06:20 (gta5b): ew_* re-recorded with hook `nf_pair`, then `dump_memory` (ew_memory.bin); the snapshot is
+  fetched offline from the dump (`gta_ew_session.py --fetch`). Copied to `ewb_*` for the regression while the next
+  session rewrites ew_*. The tracer maps only .data of the live image from the snapshot: the live code pages carry
+  the hook DLL's patches.
+- The narrow-phase pair 0x106f530 translated (`nflift.sh`, 59 functions, `tse::pedphys::narrowPair`). Its
+  contacts keep an address on the stack and a vtable in .rdata, so the translation runs on a stack the caller gives
+  (`--rsp-arg`) and takes .rdata vtables from the image (`--vtables-global`). ProcessPhysics stores the same two
+  kinds of word on run_stop (8 calls differed), so all five ped translations now do it: every `pedphys` entry takes
+  `rsp` first; `ped_dump_trace` runs original and translation on one zeroed fixed stack (`freshStack`).
+- Regression on ewb (`HOOKS=... P=ewb regress.sh`), equal / differ of the calls both return from: pp_process
+  6,467 / 0 (the original faults on snapshot gaps in 1,428 more), pp_post 6,338 / 0, pp_ground 6,338 / 0,
+  pp_impacts 3,829 / 0 (76), nf_pair 6,653 / 0 (4,304); collider job (`tse_ped_replay`) 5,470 checks, 0 mismatches.
+- The narrow phase's convex path 0x1c52250 -> 0x1c52380 finds or inserts (lock cmpxchg) a node keyed by three ints
+  of the pair in a tree shared by the worker threads ([[.data 0x4469f18]+0x960], key +0x28, children +0x30/+0x38,
+  node byte +0x41 read on a hit). Its contents at a call depend on the other threads, so neither a recording's
+  dumps nor the end-of-session memory dump give them; nor the worker arena (pair +0x130, bump allocator at +0x4000,
+  reset between frames). Held calls do: `tse_ped_held_replay` (held_step.h: hold at entry, other threads frozen,
+  pages fetched until the original returns, post.bin at the return) for pp_process, pp_post, pp_ground, pp_impacts
+  and nf_pair; `gta_ew_session.py` captures nf_pair x3 (consecutive), pp_process, pp_impacts, pp_post, pp_ground
+  during run_stop into `ewh_*`. pedphys.spec has the `tls_block` and `crt` dumps it needs.
+- The 08:02 session reached free roam but the plugin never sent `started`: the branch was behind main (the plugin is
+  built from the branch HEAD). Rebased.
+
 ## 2026-10-02 06:10 — ProcessPhysics re-lifted, rand
 
 - Per-call retrace on the 00:14 recordings (renamed `ewa_*` so the next session can write `ew_*`): pp_process
