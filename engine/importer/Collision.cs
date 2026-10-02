@@ -149,7 +149,7 @@ sealed class CollisionImport
         var rep = Program.Rep;
         foreach (var it in world.BoundsItems.Values.OrderBy(i => (uint)i.Name))
         {
-            if (!region.Overlaps(it.Min, it.Max)) continue;
+            if (!region.OverlapsWithMargin(it.Min, it.Max)) continue;
             if (world.InteriorBounds.Contains(it.Name)) continue;
             uint flags = 0;
             if (!Program.Gfc.YbnDict.TryGetValue(it.Name, out var entry)) { rep.Fail("collision_cache_item_without_ybn", Program.Name(it.Name)); continue; }

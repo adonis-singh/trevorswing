@@ -349,3 +349,22 @@ Fixes made while comparing:
 - **Store slots:** title update images.meta's RPF_FILE_PRE_INSTALL items, its other items, then the DLC-mounted
   RPFs in reverse mount order, each RPF's .ybn entries in TOC order, first occurrence of a name: 8,711 of 8,711 slots
   in both dumps. The 821 run-time slots (bit 13) are not derived yet; 29 hold one shared non-bound object.
+
+## 2026-10-02 13:20 — interiors, entity matrices (fn_fec600), static bounds margin
+
+- **Interior collision (ecc21c17, cache swap 12:55):** the interior ybns of the 222 MLO instances in the region
+  (384) at their instances. rays1 2 hit/miss disagreements (pillbox#137, vespucci#129), 796/810 within 1 mm, max
+  1.4 cm (was 9.52 m: vespucci#207); rays2 1 (a parked vehicle), 1,564/1,601, p99 4.1 mm (hawick#122 fixed); rays3
+  unchanged. Misses located with `gta_ew_session.py --dumps` and `level_at.py`.
+- **canals#258:** GTA hits the trunk of `prop_palm_fan_03_c` 0.7 m nearer than the engine; GTA's instance matrix is
+  upright (z axis 0, 0, 1). `fn_fec600` builds entity matrices: upright with heading `acosf(w) * (z < 0 ? 2 : -2)`
+  unless the archetype is animated (`+0x50` bit 1 = ytyp flag 0x200, with a clip dictionary), |x| or |y| > 0.05, or
+  CEntityDef flag 1 with x or y nonzero; otherwise the conjugate's rotation. Checked on 1,763 instances of the four
+  12:11 dumps (1,427 upright). The cache now stores the raw CEntityDef rotation and flags2 bit 2.
+- **u-13_-4 (rays3, 4 GTA-only hits):** the ground there is `bh1_rd_5.ybn`, whose box ends at x -1112.7, outside the
+  region (x >= -1100). Entities had the 60 m margin, static bounds none; static bounds now use the margin, as the
+  Phase 1 extraction did.
+- **Archetype bound flags:** `fn_132e3e0` (CBaseModelInfo vf 20) assigns the phArchetype type/include flags
+  (bounds.md); the engine's untyped-prop rule is not yet replaced by it.
+- **gta-host's "hole" (x 105-140, y -845..-825):** inside the closed shell of dt1_12_0 (walls on four sides, roof
+  72.6 m); no floor inside, as in GTA.

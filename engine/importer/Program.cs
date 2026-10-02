@@ -305,6 +305,8 @@ sealed class Region
     public Region(float x0, float x1, float y0, float y1) { X0 = x0; X1 = x1; Y0 = y0; Y1 = y1; }
     public bool ContainsWithMargin(Vector3 p) => p.X >= X0 - Margin && p.X <= X1 + Margin && p.Y >= Y0 - Margin && p.Y <= Y1 + Margin;
     public bool Overlaps(Vector3 mn, Vector3 mx) => mx.X >= X0 && mn.X <= X1 && mx.Y >= Y0 && mn.Y <= Y1;
+    public bool OverlapsWithMargin(Vector3 mn, Vector3 mx) =>
+        mx.X >= X0 - Margin && mn.X <= X1 + Margin && mx.Y >= Y0 - Margin && mn.Y <= Y1 + Margin;
 }
 
 // Import report: counts per stage and every failure with its reason. Failures are expected to be 0 or explained.

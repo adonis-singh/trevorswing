@@ -23,13 +23,35 @@ Mat34 operator*(const Mat34& a, const Mat34& b) {
     return r;
 }
 
+// fn_fec600 (entity matrix from its CEntityDef): an entity of a non-animated archetype whose rotation has |x|, |y| <=
+// 0.05 stands upright, turned about z by acosf(w) * (z < 0 ? 2 : -2), unless CEntityDef flag 1 is set and x or y is
+// nonzero. Every other entity takes the rotation of the conjugate (-x, -y, -z, w), in GTA's operation order.
 Mat34 entityMatrix(const fmt::Entity& e, bool withScale) {
     float x = e.rot[0], y = e.rot[1], z = e.rot[2], w = e.rot[3];
     float sx = withScale ? e.scaleXY : 1.0f, sz = withScale ? e.scaleZ : 1.0f;
+    bool upright = !(e.flags2 & fmt::EntAnimatedArchetype) && std::fabs(x) <= 0.05f && std::fabs(y) <= 0.05f &&
+                   (!(e.flags & 1) || (x == 0.0f && y == 0.0f));
+    // GTA's rows (axes) a, b, c; the engine's columns
+    float a[3], b[3], c[3];
+    if (upright) {
+        float cs = 1.0f, sn = 0.0f;
+        if (w != 1.0f) {
+            float h = std::acos(w) * (z < 0.0f ? 2.0f : -2.0f);
+            cs = std::cos(h), sn = std::sin(h);
+        }
+        a[0] = cs, a[1] = sn, a[2] = 0.0f;
+        b[0] = -sn, b[1] = cs, b[2] = 0.0f;
+        c[0] = 0.0f, c[1] = 0.0f, c[2] = 1.0f;
+    } else {
+        x = -x, y = -y, z = -z;
+        float x2 = x + x, y2 = y + y, z2 = z + z, w2x = w * x2, w2y = w * y2, w2z = w * z2;
+        a[0] = (1.0f - y2 * y) - z * z2, a[1] = y2 * x + w2z, a[2] = x * z2 - w2y;
+        b[0] = y * x2 - w2z, b[1] = (1.0f - z2 * z) - x * x2, b[2] = z2 * y + w2x;
+        c[0] = x2 * z + w2y, c[1] = z * y2 - w2x, c[2] = (1.0f - x2 * x) - y * y2;
+    }
     Mat34 r;
-    r.m = {(1 - 2 * (y * y + z * z)) * sx, (2 * (x * y - z * w)) * sx, (2 * (x * z + y * w)) * sz, e.pos[0],
-           (2 * (x * y + z * w)) * sx, (1 - 2 * (x * x + z * z)) * sx, (2 * (y * z - x * w)) * sz, e.pos[1],
-           (2 * (x * z - y * w)) * sx, (2 * (y * z + x * w)) * sx, (1 - 2 * (x * x + y * y)) * sz, e.pos[2]};
+    r.m = {a[0] * sx, b[0] * sx, c[0] * sz, e.pos[0], a[1] * sx, b[1] * sx, c[1] * sz, e.pos[1],
+           a[2] * sx, b[2] * sx, c[2] * sz, e.pos[2]};
     return r;
 }
 

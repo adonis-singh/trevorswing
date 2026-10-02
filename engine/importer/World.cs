@@ -265,13 +265,14 @@ sealed class WorldImport
         var es = f.Add("entities", 92);
         foreach (var e in Entities)
         {
-            var cd = e.Def._CEntityDef; var o = e.Def.Orientation;
+            var cd = e.Def._CEntityDef; var r = cd.rotation;
+            var bd = Archetypes[e.Archetype].Arch._BaseArchetypeDef;
             es.U((uint)e.Archetype); es.U((uint)e.Ymap.Index); es.I(e.Parent); es.U(cd.numChildren);
-            es.F3(e.Def.Position); es.F(o.X); es.F(o.Y); es.F(o.Z); es.F(o.W);
+            es.F3(e.Def.Position); es.F(r.X); es.F(r.Y); es.F(r.Z); es.F(r.W);
             es.F(cd.scaleXY); es.F(cd.scaleZ); es.F(cd.lodDist); es.F(cd.childLodDist);
             es.U(cd.flags); es.U((uint)cd.lodLevel); es.U((uint)cd.priorityLevel);
             es.I(cd.ambientOcclusionMultiplier); es.I(cd.artificialAmbientOcclusion); es.U(cd.tintValue); es.U(cd.guid);
-            es.U(e.InRegion ? 1u : 0u);
+            es.U((e.InRegion ? 1u : 0u) | ((bd.flags & 0x200) != 0 && bd.clipDictionary != 0 ? 2u : 0u));
             es.End();
         }
         var el = f.Add("entitylights", 216);

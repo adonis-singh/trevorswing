@@ -43,13 +43,14 @@ static_assert(sizeof(Archetype) == 96);
 
 enum EntityFlags2 : uint32_t {
     EntInRegion = 1,       // position inside the import region (+margin); otherwise imported as a LOD ancestor
+    EntAnimatedArchetype = 2,  // archetype flag 0x200 with a clip dictionary (CBaseModelInfo +0x50 bit 1, +0x58 clip)
 };
 
 struct Entity {
     uint32_t archetype, ymap;
     int32_t parent;        // entity index of the LOD parent, -1 if none or not imported
     uint32_t numChildren;
-    float pos[3], rot[4];  // rot: object-to-world quaternion xyzw (CodeWalker YmapEntityDef.Orientation)
+    float pos[3], rot[4];  // rot: CEntityDef.rotation xyzw as stored (world-to-object); entityMatrix builds GTA's matrix
     float scaleXY, scaleZ, lodDist, childLodDist;
     uint32_t flags /* CEntityDef.flags */, lodLevel /* rage::eLodType */, priority;
     int32_t ao, artificialAo;

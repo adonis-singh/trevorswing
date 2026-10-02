@@ -45,10 +45,10 @@ translation). World space is GTA's: metres, Z up, right-handed.
   asset type, time flags, special attribute, collision bound in `collision.tsc`, lodDist, hdTextureDist,
   bounding box and sphere.
 - `Entity`: archetype, ymap, LOD parent (entity index, -1 when none or not imported), numChildren,
-  position, orientation quaternion xyzw (object to world, CodeWalker's `YmapEntityDef.Orientation`), scaleXY
-  (local x and y), scaleZ, lodDist (0 = use the archetype's), childLodDist, `CEntityDef` flags, lodLevel
+  position, `CEntityDef.rotation` xyzw as stored (world to object; `entityMatrix` builds GTA's matrix from it),
+  scaleXY (local x and y), scaleZ, lodDist (0 = use the archetype's), childLodDist, `CEntityDef` flags, lodLevel
   (`rage::eLodType`), priority level, ambient occlusion multipliers, tint, guid, flags2 (1 = inside the
-  region plus margin; otherwise imported as a LOD ancestor).
+  region plus margin, otherwise imported as a LOD ancestor; 2 = archetype flag 0x200 with a clip dictionary).
 - `TcModBox`: timecycle modifier boxes placed in ymaps (name, box, percentage, range, hours).
 
 ## Drawables
