@@ -61,3 +61,6 @@ nothing it downloads can leak outside the VPN.
 `cursor-agent` is the Cursor CLI (note: `agent` on this machine is a different tool, the Grok CLI). Lead and
 subagents use Claude Opus 5.5 (`claude-opus-5-5-high`). The supervisor is `tools/supervise.sh` running in
 tmux session `trevorswing`.
+
+The agents' tool shells are zsh with the user's rc, where `rm` is a function that moves files to
+`~/.local/share/Trash` (freeing no space). Delete with `command rm`; scripts run by bash or sh get the real `rm`.
