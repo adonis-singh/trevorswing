@@ -42,7 +42,7 @@ float val(Rng& r, float a, float b) {
   return r.chance(6) ? k[r.next() % std::size(k)] : r.uni(a, b);
 }
 
-enum Ev : uint8_t { eTm330 = 1, eWallRun, eStrafe, eStrafeStand, eAim, eTm113, eTm88, eIdle, eTip, eTis, eXf, eLookYaw,
+enum Ev : uint8_t { eTm330 = 1, eWallRun, eStrafe, eStrafeStand, eAim, eTm113, eBlockedStop, eIdle, eTip, eTis, eXf, eLookYaw,
                     eLookPitch, eSend, eNull, eRefresh, eLook, eGraph, eEvent, eTsm };
 
 constexpr uint32_t kKeys[5] = {0x3cb31d7d, 0x3ecc7218, 0x8011f4c8, 0xc9a08f92, 0xbcb74ebf};
@@ -50,7 +50,7 @@ constexpr uint32_t kSizes[5] = {4, 4, 1, 4, 4};
 
 struct Ctx {
   std::vector<uint8_t> log;
-  bool tm330 = false, wallRun = false, strafe = false, strafeStand = false, aim = false, tm113 = false, tm88 = false,
+  bool tm330 = false, wallRun = false, strafe = false, strafeStand = false, aim = false, tm113 = false, blockedStop = false,
        idle = false;
   float tip = 0, tis = 0, lookYaw = 0, lookPitch = 0, event = 0, tsm = 0;
   Mat4 xf{};
@@ -113,9 +113,9 @@ MSABI bool s_tm113(void* tm, uint8_t one) {
   if (tm != g_tm || one != 1) std::abort();
   return c.add(eTm113), c.tm113;
 }
-MSABI bool s_tm88(void* tm, uint8_t one, uint64_t z) {
+MSABI bool s_blockedStop(void* tm, uint8_t one, uint64_t z) {
   if (tm != g_tm || one != 1 || z != 0) std::abort();
-  return c.add(eTm88), c.tm88;
+  return c.add(eBlockedStop), c.blockedStop;
 }
 void idleLog(uint8_t flag, uint32_t anim, const Vec3* dir, float blend) {
   c.add(eIdle, flag), c.add(eIdle, anim), c.addDir(eIdle, dir), c.addf(eIdle, blend);
@@ -226,7 +226,7 @@ struct Env : RunPhaseBEnv {
   bool StrafeStand(bool alerted) override { return c.add(eStrafeStand, alerted), c.strafeStand; }
   bool AimPreFire(uint32_t anim) override { return c.add(eAim, anim), c.aim; }
   bool Tm113b4e0() override { return c.add(eTm113), c.tm113; }
-  bool Tm88() override { return c.add(eTm88), c.tm88; }
+  bool PathBlockedStop() override { return c.add(eBlockedStop), c.blockedStop; }
   bool TransitionIdle(uint8_t flag, uint32_t anim, const Vec3* dir, float blend) override {
     idleLog(flag, anim, dir, blend);
     return c.idle;
@@ -309,7 +309,7 @@ int main(int argc, char** argv) {
   tmVt[0x6e8 / 8] = (void*)&s_strafe;
   tmVt[0x6f0 / 8] = (void*)&s_strafeStand;
   tmVt[0x2a0 / 8] = (void*)&s_aim;
-  tmVt[0x88 / 8] = (void*)&s_tm88;
+  tmVt[0x88 / 8] = (void*)&s_blockedStop;
   tmVt[0x68 / 8] = (void*)&s_idle;
   static void* lookVt[0x10];
   for (auto& p : lookVt) p = (void*)&std::abort;
@@ -347,7 +347,7 @@ int main(int argc, char** argv) {
     d.f154 = r.chance(50) ? 0 : uint8_t(r.next());
 
     c.tm330 = r.chance(10), c.wallRun = r.chance(40), c.strafe = r.chance(30), c.strafeStand = r.chance(30);
-    c.aim = r.chance(20), c.tm113 = r.chance(30), c.tm88 = r.chance(30), c.idle = r.chance(50);
+    c.aim = r.chance(20), c.tm113 = r.chance(30), c.blockedStop = r.chance(30), c.idle = r.chance(50);
     c.tip = r.chance(15) ? d.f204 : val(r, -0.2f, 1.5f);
     c.tis = r.chance(15) ? 0.25f : val(r, 0, 0.5f);
     c.lookYaw = val(r, -4, 4), c.lookPitch = val(r, -2, 2);

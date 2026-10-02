@@ -250,7 +250,7 @@ struct RunTransitionEnv : virtual RunStateEnv {
   virtual bool StrafeStand(bool alerted) = 0;
   virtual bool AimPreFire(uint32_t anim) = 0;        // vf+0x2a0 0x110f4e0(anim): HeroStateAimModePreFire
   virtual bool Tm113b4e0() = 0;                      // 0x113b4e0(tm, 1)
-  virtual bool Tm88() = 0;                           // vf+0x88 0x1103a90(1, 0)
+  virtual bool PathBlockedStop() = 0;                // vf+0x88 0x1103a90(1, 0): Idle with anim 0xcfaf971b
   // vf+0x68 TransitionIdle 0x1103080(0, 0, 0, flag, anim, dir, blend, 0, 0, 0, 0, 0.0, 0)
   virtual bool TransitionIdle(uint8_t flag, uint32_t anim, const Vec3* dir, float blend) = 0;
   virtual bool Alerted() = 0;                        // [cache+0x128] non-null with +0x68 != 0
@@ -320,7 +320,9 @@ struct RunSpeedCfg {
 };
 // Steering config on [cache+0x80]: 0x107c820 run, 0x107cfe0 walk, 0x107ccc0 sprint.
 struct RunSteerCfg {
-  uint8_t pad[0x2c];
+  uint8_t pad[0x20];
+  float facingC1, facingC2;    // +0x20 the mover's facing spring (processor vf22)
+  float facingMaxDeg;          // +0x28 its max turn rate, degrees per second
   float turnBlend;             // +0x2c turn mode 2's slerp fraction
 };
 
@@ -485,6 +487,81 @@ struct RunFrameEnv : RunFacingEnv, RunMotionEnv, RunStickEnv, RunAvoidEnv, RunWa
   virtual bool EffectWanted() = 0;                    // [driver+0x110] vf+0x6a8
   virtual void Effect(bool on) = 0;                   // 0x10f8140 / 0x10f7600([cache+0x1a0], 1)
 };
+
+// HeroStateRun processor 0xb248790 (vtable 0x544a238, 0x188); [n] is the value vf10 0x12ff520 sets.
+struct RunProc {
+  uint8_t base[0x100];        // StateProcessor: +0x10 actor handle, +0xf0 HeroPointerCache
+  int32_t clip;               // +0x100 Action c9a08f92 [0]
+  int32_t prevClip;           // +0x104 +0x100 as vf23 last saw it [0]
+  uint32_t idleAnim;          // +0x108 OnEnter data +0x2f; vf21 falls back to the avoid list's anim
+  uint8_t animRateScale;      // +0x10c Action c6d5613e [0]
+  uint8_t prevAnimRateScale;  // +0x10d [0]
+  uint8_t pad10e[2];
+  int32_t direction;          // +0x110 Action bcb74ebf [-1]
+  Vec3 motion;                // +0x114 Action Motion [0]
+  float pitchRange;           // +0x120 [pi/2] the look pitch maps from +-this to graph 0x9de5bef1
+  float yawRange;             // +0x124 [pi] the look yaw to 0xb9381d66
+  float headPitchMax;         // +0x128 [global 0x99c191c, 30 deg]
+  float headYawMax;           // +0x12c [global 0x99c1918, 65 deg]
+  float f130, f134;           // +0x130 [0]
+  float f138;                 // +0x138 [speed table +0x34]
+  float f13c;                 // +0x13c Action 5becae87 [-101, also without the member]
+  float f140;                 // +0x140 [0]
+  float f144;                 // +0x144 [0.5]
+  float f148, f14c, f150, f154;  // +0x148 [0]
+  uint8_t pad158[4];
+  float f15c;                 // +0x15c [1]
+  float twist;                // +0x160 Action 31b78a49 [0.5]
+  int32_t f164;               // +0x164 [0]
+  int8_t f168;                // +0x168 OnEnter data +0x45 [-1]
+  uint8_t pad169[3];
+  int32_t gait;               // +0x16c Action 8011f4c8 [-1]
+  int32_t f170, f174;         // +0x170 [-1]
+  uint8_t f178, f179;         // +0x178 [0]
+  uint8_t f17a;               // +0x17a [1]
+  uint8_t f17b;               // +0x17b [0]
+  uint8_t footFxAllowed;      // +0x17c [1] the foot effect runs with this above walk
+  uint8_t footFx;             // +0x17d the foot effect is on [0]
+  uint8_t sprinting;          // +0x17e Action f877c628 [0]
+  uint8_t f17f;               // +0x17f Action 955047ae [0]
+  uint8_t prevSprinting;      // +0x180 [0]
+  uint8_t f181;               // +0x181 Action cb342342 [0]
+  uint8_t pad182[6];
+};
+static_assert(offsetof(RunProc, clip) == 0x100 && offsetof(RunProc, motion) == 0x114 &&
+              offsetof(RunProc, f13c) == 0x13c && offsetof(RunProc, f15c) == 0x15c &&
+              offsetof(RunProc, f168) == 0x168 && offsetof(RunProc, gait) == 0x16c &&
+              offsetof(RunProc, footFxAllowed) == 0x17c && offsetof(RunProc, f181) == 0x181 &&
+              sizeof(RunProc) == 0x188);
+
+// Callees of the processor; [cache] is its +0xf0.
+struct RunProcEnv {
+  // 0x3093b20 + 0x35051c0 on the message being handled: false without the member or when the read fails.
+  virtual bool MessageField(uint32_t key, void* dst, uint32_t size) = 0;
+  virtual void MoverMove(const Vec3& disp, const Vec3& facing, bool turn) = 0;  // MoverStandard_Move 0x35145b0(.., 1)
+  virtual bool LocalActor() = 0;                     // 0x28a5b60([proc+0x10])
+  // [cache+0x80] steering config: 0x107ccc0 sprint, 0x107cfe0 walk, else 0x107c820.
+  virtual const RunSteerCfg& SteerCfg(int32_t gait) = 0;
+  virtual void GraphVars(bool f154) = 0;             // vf23 0x1300360
+  virtual void GraphFloat(uint32_t var, float v) = 0;  // 0x28cebc0([cache+0x50], var, v)
+  // 0x1459690([proc+0x10], yaw, pitch, yawMax, pitchMax, &yawOut, &pitchOut), both outputs 0 before.
+  virtual void HeadLook(float yaw, float pitch, float yawMax, float pitchMax, float* yawOut, float* pitchOut) = 0;
+  virtual bool HasFootFx() = 0;                      // [cache+0x318] non-null
+  virtual void FootFxParam(uint32_t param, uint32_t value) = 0;  // 0x325e780(fx, param, 1, 0, 0, 0.45, 0.45, value)
+  virtual void FootFxParamOff(uint32_t param) = 0;   // 0x325e720(fx, param, 0)
+  virtual void FootFxBegin() = 0;                    // fx +0x78 = 0.5, 0x32607e0(fx, 6)
+  virtual void FootFxEnd() = 0;                      // 0x32607f0(fx)
+  virtual bool FootFxKeep() = 0;                     // global byte 0xb1f1a20: the start skips 0x32607f0
+  // 0x2a3eea0(0xbb51c20, event, actor id 0x29ba730(proc), 0, 0, 0, 0, 0, 1, a, b, 0, 0)
+  virtual void Sound(uint32_t event, float a, float b) = 0;
+};
+
+// Processor vf15 0x12ff8e0: a driver message. The Action (with Motion) sets the processor's copies, the mover's
+// facing rates (vf22 0x13002b0), moves the mover and updates the graph (vf23); every message then sets the look
+// graph variables (vf28 0x1301570), the foot effect (vf24 0x1300e70) and the sprint sounds. m: [cache+0xf8].
+void RunProcMessage(RunProc& p, mover::MoverStandard& m, RunProcEnv& env);
+// Processor vf21 0x1300280: the idle anim, +0x108 or by the avoid list's +0x174 bit 1.
+uint32_t RunProcIdleAnim(const RunProc& p, uint32_t avoidFlags);
 
 // RunLocal phase A 0x1308910(driver, dt): one Run frame up to the Action message, the momentum and the timers.
 void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn& in, RunFrameEnv& env);

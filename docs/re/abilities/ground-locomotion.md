@@ -127,9 +127,14 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   state_run_transition_oracle. The transition manager's requests stay env (RunTransitionEnv).
 - Phase B 0x130a1d0 (RunPhaseB) with vf 0x108, vf 0x118 / 0x130 / 0x138 and the look offsets vf 0xf0 0x1304ae0
   (refresh while the clock is before `+0x350`, +0x1b4 bit 7 = not sprinting): same oracle.
+- Run processor 0xb248790 (vtable 0x544a238, 0x188 bytes, RunProc) message handler vf15 0x12ff8e0 (RunProcMessage)
+  with the facing rates vf22 0x13002b0, look variables vf28 0x1301570, foot effect vf24 0x1300e70, sprint sounds
+  0x685bab4e / 0xe5c69711 and the idle anim vf21 0x1300280: state_run_proc_oracle. The Action fills the processor,
+  moves the mover (MoverStandard_Move, turn = snap) and, unless beda8e97 / 5263ab89 say otherwise, runs vf23.
 
 ## Next
 
-ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. Port the RunFrameEnv callees above,
-then the processor side (vf22 0x13002b0 turn params, vf23 0x1300360 graph variables, lean
-0x12ffdb0) and Idle; each with an exe oracle and a difftest on the test set.
+ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. Processor: vf23 0x1300360 graph
+variables (gait 0xe2e03384 every 0.15 s, clip variant pick by weight with Xorshift128 from shared config +0xd98,
+clip request vf31, the rate from the mover's speed over the layer's root speed, Move_Twist), lean vf20 0x12ffdb0,
+vf25 / 26 / 29 / 30, then init / OnEnter / OnExit (vf10 / 11 / 13); then Idle; difftest on the test set.

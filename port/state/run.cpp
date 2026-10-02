@@ -1100,7 +1100,7 @@ bool RunCheckTransitions(RunDriver& d, RunTransitionEnv& env) {
       return true;
     }
   }
-  if (!(d.f34c & 4) && !(env.TimeInState() >= 0.25f) && !blocked && env.Tm88()) return true;
+  if (!(d.f34c & 4) && !(env.TimeInState() >= 0.25f) && !blocked && env.PathBlockedStop()) return true;
   if (ready && (d.f34f & 2)) {
     dir = d.idleDir;
     hasDir = true;
