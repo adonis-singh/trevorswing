@@ -228,3 +228,11 @@
   stand jump has no max speed (TSAIR standSpeed 8/0/-1), so the 150 is GTA's velocity clamp on a host |PlanarVelocity|
   of ~220-280 m/s. Offline (stand-in walking at 1.86 m/s, also with a 34 m teleport before the walk) the jump leaves
   at walk speed. The plugin's `log NAME` now writes NAME_answers.bin (c7897b16) to read the mover in GTA.
+  Cause: MSM2 clears the mover's contact record each frame in MoverBase vf14 0x3509060 (MoveSubmit 0x3515f60, after
+  vf27, before the body's vf10: 0x350a820 on +0x158..+0x1a8, 0x350a890 on the ground record, 0x350a860 on recordC,
+  +0x2b8). The port had no vf14, so the contact's summed push +0x178 (published as pub178, subtracted in
+  MoverVelocity) kept growing on GTA ground (gjump-20261002-114852: -0.004 per frame, vel 172 m/s at the jump); in
+  MSM2's trk_update dumps +0x178 is nonzero only on frames with a contact (0 of 9751 frames without one).
+  0c29a885 ports it (mover::ClearRecords, mover_oracle 4866 clears / 0 mismatches; mover_host 3 ulp = head).
+  GTA gjump-20261002-122443 (exit2.pad): pub178 0 every frame, the jump leaves at 1.8 m/s (walk), then swing,
+  swing_jump, two swings, lands at 3783. Sheet data/scratch/swing-host/gjump/sheet3.jpg.
