@@ -745,7 +745,7 @@ struct HostLaunch::Impl {
         void HeroSignal() override {}
         void MoverFlags() override { moverBits(m.f->mover, 0x77c, ~0u, 0xa0); }
         bool TakeMoverBit18() override { return moverBits(m.f->mover, 0x154, ~0x40000u, 0) & 0x40000; }
-        void TrackerFlag() override {}  // STAND-IN: tracker +0x76f bit 7
+        void TrackerFlag() override {}  // STAND-IN: both writes are read only by HeroMoverManager 0x10bb420, not on the host
         bool CustomActor(const L::Entity*, uint32_t*) override { return false; }
         void Effect230() override {}
         void EnterMessages(const L::Entity*) override {}  // STAND-IN: no listener

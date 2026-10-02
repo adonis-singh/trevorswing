@@ -52,7 +52,7 @@ struct EnterEngine {
   virtual void HeroSignal() = 0;                          // [[p+0xf0]+0x60] vf+0x50(0x27, 2, 0.0)
   virtual void MoverFlags() = 0;                          // 0x119e1c0(hero): mover +0x77c |= 0xa0
   virtual bool TakeMoverBit18() = 0;                      // [[p+0xf0]+0xf8] +0x154 bit 18, cleared when set
-  virtual void TrackerFlag() = 0;                         // 0xf32d80(hero): tracker +0x76f |= 0x80
+  virtual void TrackerFlag() = 0;                         // 0xf32d80(hero): tracker +0x76f |= 0x80, HeroMoverManager +0xf12 = 1 (0x10baf20)
   // Component 0xb1f88f0 actor 0xf981d0 (non-null): attached with 0x2bd6bc0(hero component 0xbe27550
   // +0x3bc, actor); *id = (word +8 & 0x7ff) << 20 | dword +0xc & 0xfffff.
   virtual bool CustomActor(const Entity* ent, uint32_t* id) = 0;
