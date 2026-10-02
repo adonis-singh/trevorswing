@@ -3,14 +3,14 @@
 On traversal frames a clip plays (anim_playing, read on frame + 1: it reports one tick late, anim-blend 14:59) on at
 least 90% and the root bone turns at most 60 deg per frame, the hand-over step included; a fall line (voice *FALL*
 while speech_any or pain) starts only in a fall (host_fall: the host's fall-task flag the voice uses, bc9d8faa; or
-GTA's own) and is not playing once Trevor is on the ground. From the user's 13:05 rule: for LANDING_S after a hand-back GTA's ped neither falls nor
-ragdolls and its root bone stays upright; and the camera's offset from Trevor and its view direction change per frame
-no more than MSM2's camera in that state on the test set (camlimits.py), on traversal frames and for LANDING_S after
-a hand-back (held to the handing-back state), and on a frame where the state changes or hands back, no more than the
-larger limit of the two states (GTA's side of a hand-back is a landing). No cut at a hand-over or hand-back: there the
-camera's position changes its motion (cut_excess) no more than MSM2's 99th percentile in the states on either side
-(MSM2 has no camera hand-over, and its maxima include its own snaps: 2.5 m into JumpLand off a wingsuit, demo30's
-hand-back cuts 1.3-2.0 m).
+GTA's own) and is not playing once Trevor is on the ground. From the user's 13:05 rule: for LANDING_S after a
+hand-back GTA's ped neither falls nor ragdolls and its root bone stays upright; and the camera's offset from Trevor
+and its view direction change per frame no more than MSM2's camera in that state on the test set (camlimits.py), on
+traversal frames and for LANDING_S after a hand-back (held to the handing-back state), and on a frame where the
+state changes or hands back, no more than the larger limit of the two states (GTA's side of a hand-back is a
+landing). No cut at a hand-over or hand-back: there the camera's position changes its motion (cut_excess) no more
+than MSM2's 99th percentile in the states on either side (MSM2 has no camera hand-over, and its maxima include its
+own snaps: 2.5 m into JumpLand off a wingsuit, demo30's hand-back cuts 1.3-2.0 m).
 """
 import csv
 import json
