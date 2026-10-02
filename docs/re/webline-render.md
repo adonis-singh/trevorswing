@@ -1,0 +1,81 @@
+# Web line render (rope points to pixels)
+
+All addresses are RVAs in Spider-Man2.exe (base 0x140000000). The rope simulation side (points at
+rope +0x2c, count +0x83c) is in docs/re/webline.md.
+
+## Per rope handles (rope struct, 0xa18 B)
+
+Created in RopeManager create 0xaabd20:
+
+| field | object | resource (manager field <- RopeManagerData field) |
+| --- | --- | --- |
+| +0x00 | spline tube instance (2ce63b0, model 0x14bd55d40) | material via 2b12630: +0x4e0 InnerMaterial, or +0x4e8 InnerMaterialBlack when the manager has the 0x504 bit and +0x4ec is valid |
+| +0x04 | type-5 knot strip (aabaf0 descriptor, 2ce7ab0, object 0x14c10fdc0); only if +0x4f4 < 0 | +0x4f0 CamFacingMaterial at obj +0x130; obj +0x1e8 = -(rope +0x864) - 0.03 |
+| +0x8dc | end cone model instance (2ce6290) | +0x4c8 WebConeEndModel (+0x4d0 black), material override +0x4d8 WebConeMaterialBlack |
+| +0x8e0 | impact sound actor (28a7760) | +0x4f8 ImpactSFXActor |
+
+The manager copies these in its init 0xaaa5a0 from the config (asset refs at config field + 0xc).
+Hero values (configs/core/swing): InnerMaterial `gbl_webline_spline_core`, CamFacingMaterial empty,
+WebConeEndModel `prop_web_cone_spread_reduced.model`. SwingLineMaterialInner (`hero_Web_Traversal_HelixBase`)
+and SwingLineMaterialCamFacing (`hero_web_cylinder_knots`) are the hero swing config's materials for the
+child ropes.
+
+## Tube descriptor (aaca50 -> 2b1c760)
+
+aaca50 fills a descriptor and calls 2b1c760:
+
+| off | field |
+| --- | --- |
+| +0x00 | points (vec3 stride 16) |
+| +0x08 | count |
+| +0x0c | radius |
+| +0x10 | four scales (become f16 halves per vertex) |
+| +0x20 | tile (u tiling) |
+| +0x24 | tile2 (-1 for ropes) |
+| +0x28 | sides (6) |
+| +0x2c | mode (2 linear, 3 Catmull-Rom) |
+| +0x2d | flag |
+
+## Tube builder 2b1c760
+
+1. Bounds 2b1fdd0: pad = max(radius, 0.75); center = ((min-pad)+(max+pad))*0.5; ey = k*e per axis,
+   scale = |extent|*3.051851e-05 from ey*ey terms.
+2. Spline fit 310be30 -> 31111b0 (16 samples per segment) -> 310bf90; mode 3 is Catmull-Rom 3108f30 with
+   spacings 1.
+3. Ring count 2b1f340: L = inner len[last] + start; f = clamp((L-10)/6); dens = f*(8-24)+24;
+   segs = floor(dens*L); dens *= 0.9 while (sides+1)(segs+1) > 0xffff; built only if segs+1 > 1.
+4. GPU buffer (V*14+I)*2 bytes: vertices at 0 (16 B each), halves at V*16 (8 B), uv1 at V*24 (4 B),
+   indices at V*28.
+5. Job 2b17040 -> 3133b60 (halves fill), 310b590 (8 entries per segment, n=16) -> 2b1f420.
+
+2b1f420 parameter block: +0 previous-position stream, +8 vertex out, +0x10 uv1 out, +0x18 index out,
++0x20 radius, +0x24 tile, +0x28 tile2, +0x2c segs (float), +0x30 scale, +0x34 center, +0x40 rec
+(rec +0x88 spline), +0x48 u16 sides. rec: +0x28 center, +0x34 scale, +0xb0 index count, +0xb4 V,
+rec[0] subset descriptor.
+
+Per ring: up = tile2 > 0 ? (0,1,0) : (1,1,1); ring vertex i uses AxisAngleToMat((0,0,1), i*(2pi/W)).r[1];
+n = r1*cy + r0*cx + r2*cz; p = n*radius + r3; packed by 2b5b350. uv quantization 2b5af00/2b5aed0,
+scale = 2^bits * 6.1035156e-05. Indices per quad: q, q+1, W+1+q, q+1, W+2+q, W+1+q, plus r*(W+1).
+The motion-vector stream is only written with a cache slot.
+
+Vertex: i16 x,y,z; word 3 = tangent y (10 bits) | 0x4000; u32 nx | ny<<10 | tx<<20 | signs<<30/31; i16 u, v.
+
+Port: port/webmesh/spline_tube.cpp (`BuildSplineTube`), checked by tests/webmesh/spline_tube_oracle
+(byte-exact against the exe).
+
+Ghidra prints products and sums without their real grouping (k*e*k*e is (k*e)*(k*e); the position
+evaluation 310f440 is (f*c3*f + f*c2)*f + (f*c1 + p)). Check the disassembly when the oracle disagrees.
+
+## Hero child ropes (10eaf60, vf 0xa0)
+
+Three children per rope in the 0x1228 struct at [hero+0x618] + idx(rope +0x8c8)*0x1228, enabled at
++0x1224. Child k: instance +0xc+k*4, count +0x18+k*4, points +0x24+k*0x600. Alpha byte +0xad =
+clamp(param*255). Descriptor: radius = rope +0x864 * [rope+0x18] +0x1b0, scales 1, tile 1.0, tile2 -1,
+sides 6, mode 3, flag 1; built only when the first and last points are finite. Same builder as the core.
+
+## Type-5 knot strip (2ddb1a0, job 2ddc4a0)
+
+2ddb1a0(inst, points, count, 0.04, 1.0, 5.0): bounds, crc cache key, spline 310bcf0 (0x20 samples),
+n = floor(L*5)+1 samples, n*0x28 bytes. Job 2ddc4a0 writes per sample: position (vec3, 1), direction
+from 310f410 (vec3, 1), (arc/width or t, t). The camera-facing material expands it on the GPU.
+0.04 and 1.0 match SwingRopeConfig KnotRadius and KnotTiling.
