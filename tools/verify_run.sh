@@ -14,7 +14,7 @@ REV=$(git -C "$REPO" rev-parse "${1:-$(basename "$(readlink -f "$HEADS/latest")"
 J=${2:-1}
 FILTER=(${3:+-R "$3"})
 OUT="$REPO/data/scratch/testset-verify/${REV:0:7}"
-PINNED="gta/tuning gta/ledgepaths anim/graph"
+PINNED="gta/tuning gta/ledgepaths anim/graph engine/cache"
 mkdir -p "$OUT"
 
 pin() {  # <path under data/>: copy it into the head's data/, each parent level a directory of links to the live tree
