@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE assets.cpp web_look.cpp)
+target_sources(msm2port PRIVATE assets.cpp gdeflate.cpp web_look.cpp)

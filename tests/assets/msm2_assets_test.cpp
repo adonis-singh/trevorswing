@@ -70,6 +70,15 @@ int main() {
   Check(t.width == 1024 && t.height == 512 && t.mips == 7 && t.dxgiFormat == 80 && t.data.size() == 349504, "height texture");
   Texture n = LoadTexture(a, m.slots[2].texture);
   Check(n.width == 1024 && n.height == 512 && n.mips == 7 && n.dxgiFormat == 83 && n.data.size() == 699008, "detail normal texture");
+  Texture leg = LoadTexture(a, "characters/hero/hero_spiderman/textures/hero_spiderman_i20r_leg_c.texture");
+  Check(leg.width == 2048 && leg.height == 2048 && leg.mips == 9 && leg.dxgiFormat == 99 && leg.data.size() == 5505024 + 87360,
+        "Peter leg albedo (HD + SD mips)");
+
+  Model body = LoadModel(a, "characters/hero/hero_spiderman/hero_spiderman_body.model");
+  size_t bodyTris = 0;
+  for (const auto& me : body.meshes) bodyTris += me.idx.size() / 3;
+  Check(body.meshes.size() == 12 && bodyTris == 135759 && body.materials.size() == 12, "Peter body LOD0");
+  for (const std::string& mp : body.materials) LoadMaterial(a, mp);
 
   Model knot = LoadModel(a, "visualeffects/hero/web_line/web_line_rings/web_line_components/web_line_rings_01/"
                             "webline_knots_ring/webline_knot1_ring/webline_knot1_ring.model");

@@ -4,6 +4,7 @@
 #include <cstring>
 #include <fstream>
 
+#include "gdeflate.h"
 #include "msm2/assets.h"
 
 namespace msm2::assets {
@@ -86,7 +87,7 @@ uint64_t AssetId(std::string_view path) {
 }
 
 // A DSAR archive: 32-byte header (block count +8, header end +12), then 32-byte blocks {u64 real offset, u64 file
-// offset, u32 real size, u32 stored size, u8 type (3 = LZ4)}. Archives without the DSAR magic are stored raw.
+// offset, u32 real size, u32 stored size, u8 type (3 = LZ4, 2 = GDeflate)}. Archives without the DSAR magic are stored raw.
 struct Archives::Archive {
   struct Block {
     uint64_t realOff, compOff;
@@ -116,11 +117,15 @@ struct Archives::Archive {
   const std::vector<uint8_t>& BlockData(size_t i) {
     if (cached == i) return cache;
     const Block& b = blocks[i];
-    if (b.type != 3) Fail("DSAR block type is not LZ4 in", path);
     std::vector<uint8_t> comp(b.compSize);
     ReadRaw(b.compOff, comp.data(), comp.size());
     cache.resize(b.realSize);
-    Lz4Block(comp.data(), comp.size(), cache.data(), cache.size());
+    if (b.type == 3)
+      Lz4Block(comp.data(), comp.size(), cache.data(), cache.size());
+    else if (b.type == 2)
+      GDeflate(comp.data(), comp.size(), cache.data(), cache.size());
+    else
+      Fail("DSAR block type is neither LZ4 nor GDeflate in", path);
     cached = i;
     return cache;
   }
@@ -165,12 +170,13 @@ Archives::Archives(const std::string& gameDir) : dir_(gameDir) {
 
 Archives::~Archives() = default;
 
-std::vector<uint8_t> Archives::Extract(std::string_view path) const {
+std::vector<uint8_t> Archives::Extract(std::string_view path, uint32_t nth) const {
   const uint64_t id = AssetId(path);
   for (const auto& [start, count] : spans_) {
     auto seg = ids_.subspan(start, count);
     auto it = std::lower_bound(seg.begin(), seg.end(), id);
     if (it == seg.end() || *it != id) continue;
+    if (nth-- != 0) continue;
     const Entry& e = entries_[start + size_t(it - seg.begin())];
     std::vector<uint8_t> out;
     if (e.header != -1) {
@@ -208,18 +214,20 @@ std::span<const uint8_t> Dat1::Section(uint32_t tag) const {
   Fail("no DAT1 section", t);
 }
 
-// Texture header 0x4EDE3593: u32 sd_len, u32 hd_len, u16 hd w, h, u16 sd w, h, u16 array, u8, u8, u32, u16 DXGI
-// format (+24), u16 sd mips (+26). The SD mips follow the DAT1.
+// Texture layout: assets.h. Full-size mip chain: the HD entry's mips, then the SD mips.
 Texture LoadTexture(const Archives& a, std::string_view path) {
   std::vector<uint8_t> b = a.Extract(path);
   Dat1 d(b);
   const uint8_t* h = d.Section(0x4EDE3593).data();
-  if (Get<uint32_t>(h + 4) != 0) Fail("texture has an HD part:", path);
-  Texture t{Get<uint16_t>(h + 12), Get<uint16_t>(h + 14), Get<uint16_t>(h + 26), Get<uint16_t>(h + 24), {}};
-  const uint8_t* data = d.base + d.size;
-  const uint32_t len = Get<uint32_t>(h);
-  if (data + len != b.data() + b.size()) Fail("texture size mismatch:", path);
-  t.data.assign(data, data + len);
+  const uint32_t sdLen = Get<uint32_t>(h), hdLen = Get<uint32_t>(h + 4);
+  Texture t{Get<uint16_t>(h + 8), Get<uint16_t>(h + 10), uint32_t(h[26]) + h[27], h[24], {}};
+  const uint8_t* sd = d.base + d.size;
+  if (sd + sdLen != b.data() + b.size()) Fail("texture size mismatch:", path);
+  if (hdLen != 0) {
+    t.data = a.Extract(path, 1);
+    if (t.data.size() != hdLen) Fail("texture HD size mismatch:", path);
+  }
+  t.data.insert(t.data.end(), sd, sd + sdLen);
   return t;
 }
 

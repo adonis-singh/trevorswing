@@ -14,12 +14,13 @@ namespace msm2::assets {
 // Asset id of a path: CRC-64 (poly 0xC96C5795D7870F42) of the lower-cased, '/'-separated path, >> 2 | 1 << 63.
 uint64_t AssetId(std::string_view path);
 
-// The install's toc and archives. Extract returns the toc header followed by the asset body, as stored.
+// The install's toc and archives. Extract returns the toc header followed by the asset body, as stored, from the
+// nth span holding the asset (a texture's HD mips are its entry in the second).
 class Archives {
  public:
   explicit Archives(const std::string& gameDir);
   ~Archives();
-  std::vector<uint8_t> Extract(std::string_view path) const;
+  std::vector<uint8_t> Extract(std::string_view path, uint32_t nth = 0) const;
 
  private:
   struct Archive;
@@ -47,7 +48,9 @@ struct Dat1 {
   std::span<const uint8_t> asset;
 };
 
-// A .texture asset whose mips are all in the SD part (header section 0x4EDE3593, hd_len 0).
+// A .texture asset, all mips: header section 0x4EDE3593 {u32 SD bytes, u32 HD bytes, u16 width, height, SD width,
+// SD height, array size, u16, u32, u8 DXGI format, u8 flags, u8 SD mips, u8 HD mips}; the SD mips follow the DAT1, the
+// HD mips (the larger ones) are the asset's second toc entry.
 struct Texture {
   uint32_t width, height, mips, dxgiFormat;
   std::vector<uint8_t> data;  // mip 0 first, tightly packed blocks
