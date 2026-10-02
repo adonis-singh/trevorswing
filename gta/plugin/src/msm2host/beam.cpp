@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <fstream>
+#include <optional>
 #include <stdexcept>
 
 #include "ledgesnap.h"
@@ -21,6 +22,7 @@ namespace {
 // ClassInfos of the requested processors (TM [tm+0x50] vf+0x50).
 constexpr uint32_t kPerchEnter = 0xb24d180, kBeamIdle = 0xb237840, kBeamMove = 0xb237d90;
 constexpr uint32_t kGraphSync = 0x67421fec;  // TransitionBeamIdle's graph float
+constexpr uint32_t kJump = 0xd69724b0;
 
 Vec3 pos(const Mat4& m) { return {m.r[3].x, m.r[3].y, m.r[3].z}; }
 Vec3 row(const Mat4& m, int i) { return {m.r[i].x, m.r[i].y, m.r[i].z}; }
@@ -62,6 +64,9 @@ struct HostBeam::Impl {
     const ag::Instance* probe = nullptr;  // PerchEnter's ProbeClip instance (lives until the next Advance)
     uint32_t reqClass = 0;                // the processor the transition in progress requested, 0 none
     uint8_t req[sizeof(st::PerchEnterRequest)] = {};
+    // The jump history PerchEnter's 0x29deee0 reads. Its window (TimeInState - 0.05, at most 0.75) never reaches
+    // back before the entry, so it starts with the state. STAND-IN: the source state word is 0 (bit 0 not located).
+    std::optional<msm2::input::Track> jump;
 
     Impl(std::unique_ptr<BeamTuning> t, tslp::LedgeWorld& lw, SwingAnim& a)
         : tun(std::move(t)), ledges(lw), snap(lw), anim(a), graph(a.heroGraph()), path(*this), perchEnv(*this),
@@ -174,7 +179,10 @@ struct HostBeam::Impl {
         bool Tm2f0() override { return false; }
         float TimeInState() override { return m.timeInState(); }
         Vec3 StickDir() override { return m.f->tm->stick; }
-        bool JumpGate(float) override { return false; }  // STAND-IN: 0x29deee0 is not in the input port yet
+        bool JumpGate(float hold) override {
+            const float p[3] = {0.0f, hold, 0.0f};
+            return m.jump->pressedIn(p);
+        }
         bool GroundJump(uint8_t type, uint32_t flags, const st::SwingJumpData* d, float window) override {
             const st::SwingJumpData none{};
             return m.h->groundJump(type, flags, nullptr, d ? *d : none, window);
@@ -414,6 +422,7 @@ struct HostBeam::Impl {
             state = State::PerchEnter;
             pp = {};
             pl = {};
+            jump.emplace();
             local = &pl.b;
             st::PerchEnterOnEnter(pp, q, perchEnv);
             st::PerchEnterLocalOnEnter(pl, q, ref, localEnv);
@@ -492,6 +501,7 @@ bool HostBeam::idleEntry(const BeamFrame& f, uint64_t entity, float t, uint32_t 
 bool HostBeam::frame(const BeamFrame& f, BeamHost& h) {
     Impl& m = *m_;
     m.begin(f, h);
+    if (m.state == State::PerchEnter) m.jump->frame(f.input->analogAbove(kJump, 0.0f) ? 1.0f : 0.0f, f.inputDt);
     const bool left = m.state == State::PerchEnter ? st::PerchEnterCheckTransitions(m.pl, m.ref, m.perchCheck)
                                                    : st::BeamIdleCheckTransitions(m.il, m.ref, m.idleCheck);
     if (left) {

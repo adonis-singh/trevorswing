@@ -217,7 +217,11 @@ data/gta/tuning/beam.tsbm (`beam_tuning.py`): BeamWalkConfig 1.25, 60, 1.5, 35, 
 `beam_host` (tests/host): 1,417 air entries onto LS point perches (hero 0.4 m above, 0.3 m beside, falling at 5 m/s)
 all hand over to BeamIdle within 3 s; 2,942 direct BeamIdle entries; the hero stays on the perch point (0.0000 m)
 until the ground jump (4,357, type 3 or 0x1c on point perches, flags 0x106 / 0x104); 2 short-ledge drops to fall;
-byte-identical over two runs. A hero starting below the point is snapped up to it by PerchEnterUpdate's height floor
+byte-identical over two runs. PerchEnter's own jump (0x134e780): 1,417 shallow entries (0.2 m above, 0.45 m back, the
+stick along the path) leave PerchEnter when it is ready (frame 34) with type 0x1e flags 5 when A was pressed on frames
+20-21, and with the charge jump 0x1c / 0x104 without a press. The gate 0x29deee0 reads a jump history that starts at
+PerchEnter's entry (its window TimeInState - 0.05, at most 0.75 s, never reaches further back); a press on frames 2-3
+is out of the window and also gives the charge jump. A hero starting below the point is snapped up to it by PerchEnterUpdate's height floor
 and the flight, aimed at a climb, overshoots: TransitionPerch's entries come from above.
 
 ## Not ported

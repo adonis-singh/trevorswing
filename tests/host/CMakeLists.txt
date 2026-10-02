@@ -41,4 +41,5 @@ add_executable(beam_host beam_host.cpp ${MSM2HOST}/beam.cpp ${MSM2HOST}/swing_an
 target_include_directories(beam_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(beam_host PRIVATE msm2port tsrec)
 add_test(NAME beam_host COMMAND beam_host ${CMAKE_SOURCE_DIR}/data/gta/ledgepaths/gta_ledgepaths.tslp
-                                          ${CMAKE_SOURCE_DIR}/data/gta/tuning/beam.tsbm ${CMAKE_SOURCE_DIR}/data/anim/graph)
+                                          ${CMAKE_SOURCE_DIR}/data/gta/tuning/beam.tsbm
+                                          ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc ${CMAKE_SOURCE_DIR}/data/anim/graph)

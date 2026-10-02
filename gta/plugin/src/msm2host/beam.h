@@ -13,8 +13,7 @@
 // classes and the event payload types the states query (0x3bff28c9, 0xfaac5e2, 0x372bbe14). Not MSM2 here (each
 // marked STAND-IN in beam.cpp): the hero moves by the states' displacement and takes their orientation at once (no
 // mover or capsule), the camera's look-at layer floats, impact effect and jump blend, the hand IK, sounds, the
-// processor OnExits and vfa0 (hand pose), the jump gate of PerchEnter's own jump (0x29deee0, until the input port
-// has it), and the BeamIdle perch mode of [cache+0x278] (-1). The transitions to states the host does not run
+// processor OnExits and vfa0 (hand pose), the source state bit 0x29deee0 tests (0 here), and the BeamIdle perch mode of [cache+0x278] (-1). The transitions to states the host does not run
 // decline: BeamMove (TransitionPerch kind 2 with the stick held, the BeamIdle moves 0x1204860), the walk-off
 // 0x1204a40, the side exits, the next beam 0x1203f70, the perch-to-perch launch and the other TM slots. LS ledges
 // have no platform and no 0xae9d900 component.
@@ -49,6 +48,7 @@ std::unique_ptr<BeamTuning> loadBeamTuning(const std::string& path);
 struct BeamFrame {
     double now;       // game clock 0xc10e6e0
     float dt;
+    double inputDt;   // the frame dt HostTmInput::frame took
     Mat4 hero;        // hero world matrix (feet origin); while a perch state is active, its pose()
     Vec3 moverVel;    // MoverStandard vf+0x80(m, &v, 0); while a perch state is active, its velocity()
     float camTurnX, camTurnY;   // HeroCameraManager vf+0x90 / vf+0x98
