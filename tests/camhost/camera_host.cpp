@@ -610,8 +610,9 @@ int main(int argc, char** argv) {
       for (auto& c : *v)
         if (!in_upd.of(rec, c)) seq.push_back({camtest::pre_index(rec, c), &c});
     std::sort(seq.begin(), seq.end());
-    std::vector<size_t> upd_idx, step_idx;
+    std::vector<size_t> upd_idx, step_idx, fa_order;
     for (auto& c : upd) upd_idx.push_back(camtest::pre_index(rec, c));
+    for (auto& c : fa) fa_order.push_back(camtest::pre_index(rec, c));
     for (auto& c : w.step.calls) step_idx.push_back(camtest::pre_index(rec, c));
     // The next mover step after record index i.
     auto next_step = [&](size_t i) { return &w.step.calls[std::upper_bound(step_idx.begin(), step_idx.end(), i) - step_idx.begin()]; };
@@ -646,6 +647,10 @@ int main(int argc, char** argv) {
     // The effect components start from their first recorded apply.
     bool roll_synced = false, pitch_synced = false;
     uint64_t fx_moved = 0;  // effect calls whose transform was changed outside the camera (not hooked) first
+    // The camera cut queues a camera-system activation; the mover's vf12 0x3344360 (not ported) then sets the camera
+    // matrix before the next FollowController update. That update gets the matrix of the next mover pass.
+    bool cut_pending = false;
+    uint64_t cut_moved = 0;
     w.host = &host;
 
     // GTA pass: the GTA host's world answers the calls made while the hero is in a state the host runs, from the
@@ -915,6 +920,13 @@ int main(int argc, char** argv) {
         const ts::Call* en = in_ent.of(rec, c);
         const bool cut = !en && has_cut && ts::at<uint64_t>(c.pre_dump("ret"), 0) - rec.image_base == 0x105c0ba;
         const bool inactive = !en && inactive_ret(c);
+        if (cut_pending && !cut) {
+          cut_pending = false;
+          const Mat4 m = camtest::load<CamObj>(
+              fa[std::upper_bound(fa_order.begin(), fa_order.end(), idx) - fa_order.begin()].pre_dump("cam")).m;
+          if (std::memcmp(&m, &host.matrix(), sizeof(Mat4))) host.matrixState() = m, cut_moved++;
+        }
+        cut_pending |= cut;
         const ts::Call* outer = en ? en : cut || inactive ? &c : in_cu.of(rec, c);
         if (!outer) {
           unported["fc_update outside HeroCameraManager::Update, CameraEnter, the camera cut and the reset"]++;
@@ -1145,6 +1157,9 @@ int main(int argc, char** argv) {
     if (roll_synced || pitch_synced)
       std::printf("  camera matrix changed outside the camera before %llu effect calls (synced to the recording)\n",
                   (unsigned long long)fx_moved);
+    if (cut_moved)
+      std::printf("  camera matrix set by the cut's activation (mover vf12, not ported) before %llu updates (synced)\n",
+                  (unsigned long long)cut_moved);
     if (gta && (g_free || free_done))
       std::printf("  gap: max %.3f m, %.2f deg; over 1 cm or 0.1 deg until frame %llu; recorded sweeps with hits %llu\n",
                   gap_max_d, gap_max_a, (unsigned long long)gap_frame, (unsigned long long)free_hit_sweeps);
