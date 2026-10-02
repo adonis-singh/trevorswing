@@ -12,11 +12,17 @@
 //   charge: as jump without the press: PerchEnter's charge jump.
 //   idle:   every perch type: idleEntry (TransitionBeamIdle flags 0) with the hero on the point; the ground jump
 //           from 2 s in BeamIdle on.
+//   walk:   every perch type, idleEntry on the point with ground (a half plane at the point's height) on the path's
+//           +side and the stick pushed fully that way: HeroBeamCollision finds the +side clear and BeamIdle walks off
+//           into HeroStateRun (type 0x18, speed 0.4, toward the stick) after sideWalkoffInputTime, unless the path
+//           has no side exit (flags bit 8), where the hero stays perched for the 200 frames.
 // Frames at 30 Hz: pad, graph Advance, then perchEntry / idleEntry or frame(); the hero takes pose().
+// The world has no geometry except the walk scenario's ground.
 // Checked: no host query throws; every air entry hands over to BeamIdle within 3 s with the hero within 0.5 m of
 // the perch point, and every air and idle scenario holds the hero within 0.01 m of it from 0.5 s in BeamIdle until
 // the jump; the BeamIdle jump is type 3 (0x1c on point perches) with flags 0x104 (| 2 for type 3); jump leaves
-// PerchEnter with type 0x1e flags 5, charge with type 0x1c flags 0x104; the poses are finite and two runs give the
+// PerchEnter with type 0x1e flags 5, charge with type 0x1c flags 0x104; walk leaves through run() with the request
+// above and skips the perched path for 1.25 s, not before sideWalkoffInputTime in BeamIdle; the poses are finite and two runs give the
 // same pose bytes. Printed: scenarios per kind, hand-offs, drops to fall, jumps, the largest hold distance.
 // Usage: beam_host <file.tslp> <beam.tsbm> <buttons.tbc> <data/anim/graph>
 #include <cmath>
@@ -45,9 +51,33 @@ namespace {
 Vec3 pos(const Mat4& m) { return {m.r[3].x, m.r[3].y, m.r[3].z}; }
 float dist(Vec3 a, Vec3 b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
 
+// Ground on one side of a ledge: the half plane y = height where (p - point) . side > 0.
+struct SideGround final : msm2host::World {
+  bool on = false;
+  Vec3 point{}, side{};
+  void gather(Vec3, float, std::vector<msm2host::Volume>&) override {}
+  bool ray(Vec3, Vec3, msm2host::RayHit&) override { return false; }
+  bool sweep(Vec3 a, Vec3 b, float radius, msm2host::RayHit& hit) override {
+    if (!on || !(a.y - radius >= point.y) || !(b.y - radius <= point.y) || a.y == b.y) return false;
+    const float t = (a.y - radius - point.y) / (a.y - b.y);
+    const Vec3 c{a.x + t * (b.x - a.x), point.y, a.z + t * (b.z - a.z)};
+    if (!((c.x - point.x) * side.x + (c.z - point.z) * side.z > 0.0f)) return false;
+    hit = {};
+    hit.pos = c;
+    hit.normal = {0.0f, 1.0f, 0.0f};
+    hit.dist = t * dist(a, b);
+    return true;
+  }
+  Mat4 entityTransform(int) override { return msm2::BasisFromDirPos({}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f}); }
+  void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override {}
+};
+
 struct Host final : msm2host::BeamHost {
   bool takeJump = false;
-  int jumps = 0, falls = 0;
+  int jumps = 0, falls = 0, runs = 0, skips = 0;
+  st::BeamRunRequest runReq{};
+  uint64_t skipHandle = 0;
+  float skipTime = 0.0f;
   uint8_t jumpType = 0;
   uint32_t jumpFlags = 0;
   bool groundJump(uint8_t type, uint32_t flags, const Vec3*, const st::SwingJumpData&, float) override {
@@ -64,12 +94,22 @@ struct Host final : msm2host::BeamHost {
   }
   bool webZip(uint32_t) override { return false; }
   void addLock(uint32_t, uint32_t, float) override {}
+  bool run(const st::BeamRunRequest& r) override {
+    runs++;
+    runReq = r;
+    return true;
+  }
+  void skipPerched(uint64_t handle, float time) override {
+    skips++;
+    skipHandle = handle;
+    skipTime = time;
+  }
 };
 
-enum class Kind { Air, Jump, Charge, Idle };
+enum class Kind { Air, Jump, Charge, Idle, Walk };
 
 struct Stats {
-  uint64_t runs[4] = {}, handoffs = 0, falls = 0, jumps = 0;
+  uint64_t runs[5] = {}, handoffs = 0, falls = 0, jumps = 0, walkoffs = 0, noSideExit = 0;
   uint64_t kinds[8] = {};
   float worstHold = 0.0f;
 };
@@ -84,6 +124,7 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
   const tslp::View& v = world.view();
   msm2host::GraphSwingAnim anim(graphDir);
   msm2host::HostBeam beam(tuning, world, anim);
+  const st::BeamWalkConfig tuningWalk = msm2host::loadBeamTuning(tuning)->walk;
   Stats s;
   const float dt = 1.0f / 30.0f;
   double now = 100.0;
@@ -102,9 +143,9 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
     const Vec3 point = e.point;
     const float tl = std::hypot(e.tangent.x, e.tangent.z);
     const Vec3 along{e.tangent.x / tl, 0.0f, e.tangent.z / tl};
-    for (const Kind kind : {Kind::Air, Kind::Jump, Kind::Charge, Kind::Idle}) {
-      if (kind != Kind::Idle && path.perch_type != 4) continue;
-      static const char* const names[] = {"air", "jump", "charge", "idle"};
+    for (const Kind kind : {Kind::Air, Kind::Jump, Kind::Charge, Kind::Idle, Kind::Walk}) {
+      if (kind != Kind::Idle && kind != Kind::Walk && path.perch_type != 4) continue;
+      static const char* const names[] = {"air", "jump", "charge", "idle", "walk"};
       const char* what = names[int(kind)];
       const bool shallow = kind == Kind::Jump || kind == Kind::Charge;
       s.runs[int(kind)]++;
@@ -114,6 +155,15 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
       msm2host::HostTmInput input(buttons);
       double inputNow = input.startTime();
       st::TransitionManager tm{};
+      SideGround ground;
+      ground.on = kind == Kind::Walk;
+      ground.point = point;
+      ground.side = e.side;
+      if (kind == Kind::Walk) {
+        const float sl = std::hypot(e.side.x, e.side.z);
+        tm.stick = {e.side.x / sl, 0.0f, e.side.z / sl};
+        tm.f7d4 = 1.0f;
+      }
       Vec3 hero = point, vel{0.0f, 0.0f, 0.0f};
       if (kind == Kind::Air) {
         hero = {point.x + 0.3f * e.side.x, point.y + 0.4f, point.z + 0.3f * e.side.z};
@@ -140,10 +190,11 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
         bf.moverVel = vel;
         bf.tm = &tm;
         bf.input = &input;
+        bf.world = &ground;
         h.takeJump = shallow || (idleSince >= 0.0 && now - idleSince >= 2.0);
         if (f == 0) {
           bool entered;
-          if (kind != Kind::Idle) {
+          if (kind != Kind::Idle && kind != Kind::Walk) {
             msm2::launch::PerchRecord rec{};
             rec.Type = 3;
             rec.Kind = path.perch_type;
@@ -181,6 +232,21 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
           fail(i, what, "no hand-off to BeamIdle or jump within 3 s");
         }
       }
+      if (kind == Kind::Walk) {
+        const bool noSide = (path.flags >> 8) & 1;
+        if (noSide) {
+          if (left || h.runs) fail(i, what, "walked off a path without side exit");
+          s.noSideExit++;
+          continue;
+        }
+        if (!left || h.runs != 1) fail(i, what, "no walk-off");
+        if (h.runReq.type != 0x18 || h.runReq.speed != 0.4f || dist(h.runReq.dir, tm.stick) != 0.0f)
+          fail(i, what, "walk-off request");
+        if (h.skips != 1 || h.skipHandle != i + 1 || h.skipTime != 1.25f) fail(i, what, "walk-off skip");
+        if (now - idleSince < tuningWalk.sideWalkoffInputTime) fail(i, what, "walked off before sideWalkoffInputTime");
+        s.walkoffs++;
+        continue;
+      }
       s.falls += h.falls;
       if (h.falls) continue;
       if (!left || h.jumps != 1) fail(i, what, "no ground jump");
@@ -210,12 +276,14 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "two runs differ\n");
     std::abort();
   }
-  std::printf("beam_host: %llu air, %llu jump, %llu charge and %llu idle scenarios (kinds 1/3/4: %llu/%llu/%llu), "
-              "%llu hand-offs to BeamIdle, %llu drops to fall, %llu jumps, hero at most %.4f m from the perch point "
-              "in BeamIdle, pose bytes equal over two runs\n",
+  std::printf("beam_host: %llu air, %llu jump, %llu charge, %llu idle and %llu walk scenarios (kinds 1/3/4: "
+              "%llu/%llu/%llu), %llu hand-offs to BeamIdle, %llu drops to fall, %llu jumps, %llu walk-offs (%llu paths "
+              "without side exit stay), hero at most %.4f m from the perch point in BeamIdle, pose bytes equal over "
+              "two runs\n",
               (unsigned long long)s.runs[0], (unsigned long long)s.runs[1], (unsigned long long)s.runs[2],
-              (unsigned long long)s.runs[3], (unsigned long long)s.kinds[1], (unsigned long long)s.kinds[3],
-              (unsigned long long)s.kinds[4], (unsigned long long)s.handoffs, (unsigned long long)s.falls,
-              (unsigned long long)s.jumps, s.worstHold);
+              (unsigned long long)s.runs[3], (unsigned long long)s.runs[4], (unsigned long long)s.kinds[1],
+              (unsigned long long)s.kinds[3], (unsigned long long)s.kinds[4], (unsigned long long)s.handoffs,
+              (unsigned long long)s.falls, (unsigned long long)s.jumps, (unsigned long long)s.walkoffs,
+              (unsigned long long)s.noSideExit, s.worstHold);
   return 0;
 }

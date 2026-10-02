@@ -5,18 +5,22 @@
 // 0x1208350 and the motion 0x12099b0 of its update 0x1209580, Local OnEnter / batches 0x1204d00 and 0x120b370 /
 // OnExit and CheckTransitions 0x120a530). RE notes: docs/re/abilities/perch.md.
 //
-// Frame order (assumed, as HostWallCrawl): CheckTransitions of the current state; a transition taken runs the old
-// state's Local OnExit (the processor OnExits are not ported) and the new state's processor, then Local, OnEnter;
-// then the processor update and the Local batches (PerchEnter: update, batch; BeamIdle: batch A, motion, batch B).
+// Frame order (assumed, as HostWallCrawl): HeroBeamCollision's results 0xf11e00 (its batch A); CheckTransitions of
+// the current state; a transition taken runs the old state's Local OnExit (the processor OnExits are not ported) and
+// the new state's processor, then Local, OnEnter; then the processor update and the Local batches (PerchEnter:
+// update, batch; BeamIdle: batch A, motion, batch B); then HeroBeamCollision's side sweeps 0xf11820 from the ref
+// (its batch B). The sweeps run at once on World and their hits answer the next frame's results.
 //
 // The hero graph is SwingAnim::heroGraph() (advanced by the host before the states); its data must carry the perch
 // classes and the event payload types the states query (0x3bff28c9, 0xfaac5e2, 0x372bbe14). Not MSM2 here (each
 // marked STAND-IN in beam.cpp): the hero moves by the states' displacement and takes their orientation at once (no
 // mover or capsule), the camera's look-at layer floats, impact effect and jump blend, the hand IK, sounds, the
-// processor OnExits and vfa0 (hand pose), the source state bit 0x29deee0 tests (0 here), and the BeamIdle perch mode of [cache+0x278] (-1). The transitions to states the host does not run
-// decline: BeamMove (TransitionPerch kind 2 with the stick held, the BeamIdle moves 0x1204860), the walk-off
-// 0x1204a40, the side exits, the next beam 0x1203f70, the perch-to-perch launch and the other TM slots. LS ledges
-// have no platform and no 0xae9d900 component.
+// processor OnExits and vfa0 (hand pose), the source state bit 0x29deee0 tests (0 here), HeroBeamCollision's
+// charge-jump arc tests 0xf11bc0 / 0xf120d0, and the BeamIdle perch mode of [cache+0x278] (-1). The transitions to
+// states the host does not run decline: BeamMove (TransitionPerch kind 2 with the stick held, the BeamIdle moves
+// 0x1204860), the side exits to free run and jump-down (0x1204be0, TM +0x340 / +0x318), the beam hop 0x12045f0, the
+// next beam 0x1203f70, the perch-to-perch launch and the other TM slots. LS ledges have no platform and no 0xae9d900
+// component.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
@@ -55,6 +59,7 @@ struct BeamFrame {
     float aimYaw, aimPitch;     // AimAngleGeneratorLocal vf+0x58 / vf+0x50
     msm2::state::TransitionManager* tm;  // after the HTM input update 0x113d250 of this frame
     HostTmInput* input;                  // after HostTmInput::frame of this frame
+    World* world;                        // HeroBeamCollision's side sweeps
 };
 
 // The host side: the transitions out of the perch states (true when the host took the transition and has left the
@@ -73,6 +78,10 @@ public:
     virtual bool webZip(uint32_t flags) = 0;
     // HeroAbilityLock [cache+0x60] vf+0x50(index, set, time).
     virtual void addLock(uint32_t index, uint32_t set, float time) = 0;
+    // The walk-off 0x1204a40's HeroStateRun request: the hero leaves the perch on foot.
+    virtual bool run(const msm2::state::BeamRunRequest& r) = 0;
+    // 0x114f520 on the zip targeting [cache+0x258]: the perch gather skips the entity of handle for time seconds.
+    virtual void skipPerched(uint64_t handle, float time) = 0;
 };
 
 class HostBeam {

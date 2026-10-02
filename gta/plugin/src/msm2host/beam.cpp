@@ -10,6 +10,7 @@
 #include "msm2/animgraph.h"
 #include "msm2/ledge.h"
 #include "ported.h"
+#include "wallprobe.h"
 
 namespace msm2host {
 
@@ -70,8 +71,8 @@ struct HostBeam::Impl {
 
     Impl(std::unique_ptr<BeamTuning> t, tslp::LedgeWorld& lw, SwingAnim& a)
         : tun(std::move(t)), ledges(lw), snap(lw), anim(a), graph(a.heroGraph()), path(*this), perchEnv(*this),
-          perchCheck(*this), idleEnter(*this), idleMotion(*this), idleCheck(*this), localEnv(*this),
-          transPerch(*this), transIdle(*this) {}
+          perchCheck(*this), idleEnter(*this), idleMotion(*this), idleCheck(*this), collEnv(*this), walkoff(*this),
+          localEnv(*this), transPerch(*this), transIdle(*this) {}
 
     float timeInState() const { return float(f->now - enterTime); }
     const tslp::Path* pathOf(uint64_t handle) const {
@@ -311,18 +312,53 @@ struct HostBeam::Impl {
         st::BeamWalkConfig Config() override { return m.tun->walk; }
         bool F93d70() override { return false; }  // BeamPathFinder query 0xf93d70 not ported
         bool HasActorPerch() override { return true; }  // HeroBeamCollision, created at OnEnter
-        bool SideInput(const Vec3&, float) override { return false; }  // 0xf116a0 not ported
+        bool SideInput(const Vec3& stick, float angle) override { return st::BeamSideInput(m.coll, stick, angle); }
         bool Move(float, uint32_t, const lg::Entry*, uint32_t) override { return false; }  // BeamMove not hosted
         bool OtherResolves() override { return m.snap.valid(m.ip.other.handle); }
         double Dt() override { return m.f->dt; }
         bool NoSideExit() override { return (m.pathOf(m.ref.handle)->flags >> 8) & 1; }
-        bool Walkoff(const Vec3&, uint32_t) override { return false; }  // 0x1204a40 not ported
+        bool Walkoff(const Vec3& stick, uint32_t type) override { return st::BeamWalkoff(stick, type, m.walkoff); }
         bool Q12045f0() override { return false; }
         bool Tm340() override { return false; }
         bool Tm318() override { return false; }
         bool Q1204be0() override { return false; }
         bool LocalVfa0() override { return false; }
     } idleCheck;
+
+    // ---- HeroBeamCollision and the walk-off ---------------------------------------------------------------------
+    st::BeamCollision coll{};
+    struct CollQ final : st::BeamCollisionEnv {
+        Impl& m;
+        bool hit[4] = {};
+        st::BeamSideHit hits[4] = {};
+        explicit CollQ(Impl& i) : m(i) {}
+        void Sweep(int slot, const Vec3& from, const Vec3& to, float radius) override {
+            RayHit h{};
+            hit[slot] = m.f->world->sweep(from, to, radius, h);
+            hits[slot] = {h.pos.y, h.vehicle ? kVehicleHitFlags : kMapHitFlags};
+        }
+        bool Result(int slot, st::BeamSideHit* out) override {
+            *out = hits[slot];
+            return hit[slot];
+        }
+    } collEnv;
+    struct WalkoffQ final : st::BeamWalkoffEnv {
+        Impl& m;
+        explicit WalkoffQ(Impl& i) : m(i) {}
+        uint32_t TmF7c0() override { return uint32_t(m.f->tm->f7c0); }
+        bool PlatformRotation(msm2::Mat3*) override { return false; }
+        bool RequestRun(const st::BeamRunRequest& r) override { return m.h->run(r); }
+        void SkipPerched(float time) override { m.h->skipPerched(m.ref.handle, time); }
+        void AddLock(uint32_t index, uint32_t set, float time) override { m.h->addLock(index, set, time); }
+    } walkoff;
+
+    // 0xf11350 while a perch Local is active (HeroMacroState vf+0x60(0x100000) assumed to hold in every perch state).
+    void issueSides() {
+        coll.point = ref.point;
+        coll.side = ref.side;
+        coll.charge = state == State::BeamIdle ? (ip.flags >> 3) & 1 : 0;
+        st::BeamCollisionIssue(coll, tun->walk, collEnv);
+    }
 
     // ---- Locals -------------------------------------------------------------------------------------------------
     struct LocalQ final : st::BeamLocalEnv {
@@ -470,6 +506,7 @@ HostBeam::~HostBeam() = default;
 
 void HostBeam::reset() {
     m_->state = State::None;
+    m_->coll = {};
     m_->local = nullptr;
     m_->reqClass = 0;
 }
@@ -484,6 +521,7 @@ bool HostBeam::perchEntry(const BeamFrame& f, const msm2::launch::PerchRecord* r
     m.pose = f.hero;
     m.enterRequested();
     m.batches();
+    m.issueSides();
     return true;
 }
 
@@ -495,6 +533,7 @@ bool HostBeam::idleEntry(const BeamFrame& f, uint64_t entity, float t, uint32_t 
     m.pose = f.hero;
     m.enterRequested();
     m.batches();
+    m.issueSides();
     return true;
 }
 
@@ -502,14 +541,19 @@ bool HostBeam::frame(const BeamFrame& f, BeamHost& h) {
     Impl& m = *m_;
     m.begin(f, h);
     if (m.state == State::PerchEnter) m.jump->frame(f.input->analogAbove(kJump, 0.0f) ? 1.0f : 0.0f, f.inputDt);
+    st::BeamCollisionResults(m.coll, m.tun->walk, m.collEnv);
     const bool left = m.state == State::PerchEnter ? st::PerchEnterCheckTransitions(m.pl, m.ref, m.perchCheck)
                                                    : st::BeamIdleCheckTransitions(m.il, m.ref, m.idleCheck);
     if (left) {
         m.exitState();
-        if (!m.reqClass) return false;
+        if (!m.reqClass) {
+            m.coll.pending = m.coll.valid = 0;  // the next batch A consumes the sweeps, batch B clears valid
+            return false;
+        }
         m.enterRequested();
     }
     m.batches();
+    m.issueSides();
     return true;
 }
 

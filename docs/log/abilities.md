@@ -66,3 +66,14 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
   (ledge_world: 13,628 queries, 1.93M paths, 0 mismatches; half-radius insert mutation 36,544 mismatches). beam_host
   118 s -> 6.8 s; perch_host and launch_host unchanged (bb0f69fa).
 
+
+## 10-02 03:10 Perch jump gate and walk-off
+- PerchEnter's jump gate: PressedIn (0x29deee0) on a jump Track started at entry (window TimeInState - 0.05, at most
+  0.75 s, never reaches before entry). beam_host: 1,417 shallow entries jump type 0x1e / 5 with A on frames 20-21, 1,417
+  charge 0x1c without; a press on frames 2-3 is out of the window (ready at frame 34).
+- Walk-off: HeroBeamCollision side sweeps 0xf11820, results 0xf11e00, SideInput 0xf116a0 and 0x1204a40 (HeroStateRun
+  type 0x17 / 0x18, speed 0.5 / 0.4, zip skip 1.25 s, lock 0x21 for speed s). state_beam_walk_oracle 1M cases, 0
+  mismatches, 31/31 mutations. Two NaN cases found by the oracle: `jbe` / `jae` / `setbe` pass unordered.
+- HostBeam: results before CheckTransitions, sweeps after the batches; BeamHost::run / skipPerched; BeamFrame::world.
+  beam_host walk scenario 2,942 / 2,942.
+- BeamMove tree located (vtables, batches; ~2,650 decompiled lines): docs/re/abilities/perch.md "Not ported".

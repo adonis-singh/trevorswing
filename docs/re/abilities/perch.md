@@ -224,8 +224,39 @@ PerchEnter's entry (its window TimeInState - 0.05, at most 0.75 s, never reaches
 is out of the window and also gives the charge jump. A hero starting below the point is snapped up to it by PerchEnterUpdate's height floor
 and the flight, aimed at a climb, overshoots: TransitionPerch's entries come from above.
 
+## Walk-off (HeroBeamCollision 0xb1f12f0 and 0x1204a40)
+
+BeamIdle's CheckTransitions walks off a perch when the stick has pointed within sideWalkoffInputAngle (BeamWalkConfig
++0x164) of a clear side for longer than sideWalkoffInputTime (+0x170): 0x1204a40 requests HeroStateRun (0xb248790)
+with type 0x17 (speed 0.5, stick magnitude at most 0.9) or 0x18 (0.4), toward the stick (rotated by the mover's
+platform), unless TM +0x7c0 bit 4; taken, the zip targeting skips the perched entity for 1.25 s (0x114f520) and ability
+lock 0x21 is set 2 for the speed in seconds (xmm3 = the speed at 0x1204bb1).
+
+Which side is clear is HeroBeamCollision's (0x418 bytes, created at the perch Locals' OnEnter). Batch B 0xf11350,
+while HeroMacroState vf+0x60(0x100000) holds and the actor has a BeamBaseLocal, copies the ref's point and side into
++0x3f8 / +0x404, charge +0x414 = BeamIdle flags bit 3, and issues 0xf11820: per side (+side, -side) with r =
+sideWalkoffTestRadius (+0x16c) and L = max(sideWalkoffTestLeft (+0x168) - 2r, 0.05), a sweep of radius r from the point
+raised r + 0.35 and moved r along the side, out by L more (on +side from the point by L + r), then from there down by
+sideWalkoffDropDistance (+0x160) + 4. Without a beam state it clears valid +0x413. Batch A 0xf11e00 (results, with
+pending +0x412): both sides cleared, valid set; a side is clear (+0x410 / +0x411) when the outward sweep has no hit and
+the down sweep's hit 0 lies between 0.275 above and sideWalkoffDropDistance below the point (NaN distance passes the
+second test: `jae`) with hit flags bit 2 (every host hit: map 0x6bf, vehicle 0x43f). 0xf116a0 SideInput: valid, the
+side the stick points at clear (side . stick > 0: +side; NaN: -side) and acos|side . stick| in degrees not above the
+angle (NaN passes: `setbe`). With charge, 0xf11bc0 / 0xf120d0 test a jump arc (+0x3e5); not ported.
+
+`state_beam_walk_oracle` (tests/state, exe vs port): 1,000,000 cases, 500,524 sweep issues, 233,530 clear sides,
+152,911 side inputs, 640,866 walk-offs (255,723 rotated by a platform), 0 mismatches; mutations 31/31
+(data/scratch/abilities/beam_walk_mut.py). HostBeam runs the results before CheckTransitions and the sweeps after the
+batches (World::sweep at once, answered the next frame); `beam_host` walk scenario: 2,942 perches with ground on the
++side and the stick pushed there all walk off (type 0x18, speed 0.4, skip 1.25 s) after sideWalkoffInputTime; pushed
+to the -side (no ground) none does.
+
 ## Not ported
 
 NextBeam 0x1203f70 (Los Santos has no beam links, component 0xb1f8a50: the host answers false), the rest of the BeamIdle
-processor (OnExit 0x12088c0, vfa0 0x12089a0, the hand-pose ray in 0x1209580, vfb8 0x1208ab0: animation graph and IK), BeamMove,
-BeamIdleChargeJump vf12.
+processor (OnExit 0x12088c0, vfa0 0x12089a0, the hand-pose ray in 0x1209580, vfb8 0x1208ab0: animation graph and IK), BeamMove
+(processor 0xb237d90: OnEnter 0x120b7f0, update 0x120ccd0, OnExit 0x120b820; Local 0xb237e90: OnEnter 0x120cf90,
+CheckTransitions 0x120d250, OnExit 0x120d920, batches 0x12101d0 / 0x120f370; entered by 0x1204860, which asks for
+HeroStateDynamicSplineMove 0xb2380e0 on perch type 6), HeroStateBeamHop (0xb237640, from 0x12045f0), the side exits
+0x1204be0 (TM vf102 TransitionGroundFreeRun) / TM vf104 0x1114df0 (vf105 free-run launch search) / vf99 0x1113e10 (vf100
+TransitionJumpDownFromLedge), BeamIdleChargeJump vf12.
