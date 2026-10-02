@@ -31,6 +31,8 @@ void SetF3d4(uint8_t* trk, TimersHost& h, float x);
 void SetF3d8(uint8_t* trk, TimersHost& h, float x);
 // HTT_SetJumpBlend 0xf33280(trk, a, b): +0x3e0 = a, +0x3e4 = b; with a > 0 lock 0x16 taken once (+0x76f bit 0).
 void SetJumpBlend(uint8_t* trk, TimersHost& h, float a, float b);
+// 0xf32d20(trk, x): +0x3f0 = x.
+void SetF3f0(uint8_t* trk, float x);
 
 // 0xf308e0(trk): the time left on the tracker's lock 0x1c (+0x3d0) when only the tracker holds it, -1 when nobody
 // does, 1e30 when another holder does.

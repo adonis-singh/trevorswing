@@ -3773,7 +3773,7 @@ private:
         }
         void SetF3d0(float x) override { msm2::tracker::SetF3d0(o->tun_->trk, o->timersHost_, x); }
         void SetF3d8(float x) override { msm2::tracker::SetF3d8(o->tun_->trk, o->timersHost_, x); }
-        void SetF3f0(float) override { unhosted("0xf32d20"); }
+        void SetF3f0(float x) override { msm2::tracker::SetF3f0(o->tun_->trk, x); }
         bool InputHeld() override { return false; }  // [tm+0x50] +0xe38, as JumpEnv::HeroE38
         void Consume() override { o->input_->consume(kActJump, 0.0f, 0, false); }
         bool Blocked() override { return msm2::abilitylock::Locked(o->lock_, 6, o->now_); }
