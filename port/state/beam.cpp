@@ -182,6 +182,65 @@ bool BeamIdleCheckTransitions(BeamIdleLocal& L, const ledge::Entry& ref, BeamIdl
   return animDone && env.LocalVfa0();
 }
 
+void BeamCollisionIssue(BeamCollision& c, const BeamWalkConfig& cfg, BeamCollisionEnv& env) {
+  const float r = cfg.sideWalkoffTestRadius, down = cfg.sideWalkoffDropDistance + 4.0f;
+  const float lift = r + 0.35f;
+  const float left = fmax_sse(cfg.sideWalkoffTestLeft - (r + r), 0.05f);
+  const Vec3 P = c.point, S = c.side;
+  const float y = lift + P.y;
+  Vec3 a{S.x * r + P.x, S.y * r + y, P.z + S.z * r};
+  const float out = left + r;
+  Vec3 b{S.x * out + P.x, S.y * out + y, S.z * out + P.z};
+  env.Sweep(0, a, b, r);
+  env.Sweep(1, b, {b.x, b.y - down, b.z}, r);
+  a = {P.x - S.x * r, y - S.y * r, P.z - S.z * r};
+  b = {a.x - S.x * left, a.y - S.y * left, a.z - S.z * left};
+  env.Sweep(2, a, b, r);
+  env.Sweep(3, b, {b.x, b.y - down, b.z}, r);
+  c.pending = 1;
+}
+
+void BeamCollisionResults(BeamCollision& c, const BeamWalkConfig& cfg, BeamCollisionEnv& env) {
+  if (!c.pending) return;
+  c.clear[0] = c.clear[1] = 0;
+  c.pending = 0;
+  c.valid = 1;
+  const float drop = cfg.sideWalkoffDropDistance;
+  for (int s = 0; s < 2; s++) {
+    BeamSideHit outHit, downHit;
+    const bool blocked = env.Result(2 * s, &outHit);
+    const bool ground = env.Result(2 * s + 1, &downHit);
+    if (blocked || !ground) continue;
+    const float d = c.point.y - downHit.y;
+    if (-0.275f < d && !(d >= drop) && ((downHit.flags >> 2) & 1)) c.clear[s] = 1;
+  }
+}
+
+bool BeamSideInput(const BeamCollision& c, const Vec3& stick, float angle) {
+  if (!c.valid) return false;
+  const float d = (c.side.y * stick.y + stick.x * c.side.x) + c.side.z * stick.z;
+  if (!(!(d > 0.0f) ? c.clear[1] : c.clear[0])) return false;
+  return !(crt_acosf(std::fabs(d)) * 57.2957764f > angle);
+}
+
+bool BeamWalkoff(const Vec3& stick, uint32_t type, BeamWalkoffEnv& env) {
+  if ((env.TmF7c0() >> 4) & 1) return false;
+  BeamRunRequest q;
+  q.type = type == 0x17 ? 0x17 : 0x18;
+  q.speed = q.type == 0x17 ? 0.5f : 0.4f;
+  q.dir = stick;
+  Mat3 m;
+  if (env.PlatformRotation(&m)) {
+    const float x = stick.x, y = stick.y, z = stick.z;
+    q.dir = {(y * m.r[0].y + x * m.r[0].x) + z * m.r[0].z, (y * m.r[1].y + x * m.r[1].x) + z * m.r[1].z,
+             (y * m.r[2].y + x * m.r[2].x) + z * m.r[2].z};
+  }
+  if (!env.RequestRun(q)) return false;
+  env.SkipPerched(1.25f);
+  env.AddLock(0x21, 2, q.speed);
+  return true;
+}
+
 namespace {
 
 LedgeRequestHead RefHead(uint32_t typeId, uint8_t size, const ledge::Entry& ref, float t) {

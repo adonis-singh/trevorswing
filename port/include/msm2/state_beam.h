@@ -191,6 +191,69 @@ bool BeamJumpDir(const BeamBaseLocal& L, const ledge::Entry& ref, Vec3* out);
 // SwingJumpData +0x28 = Sat(0xba4780). Writes walkoffTime and jumped.
 bool BeamIdleCheckTransitions(BeamIdleLocal& L, const ledge::Entry& ref, BeamIdleCheckEnv& env);
 
+// ---- Walk-off: HeroBeamCollision (ClassInfo 0xb1f12f0, 0x418 bytes) and 0x1204a40 --------------------------------
+
+// HeroBeamCollision fields. Its batch B 0xf11350, while HeroMacroState vf+0x60(0x100000) holds and the actor has a
+// BeamBaseLocal, copies point and side from that Local's ref, sets charge from the BeamIdle processor's flags bit 3
+// and issues the side sweeps 0xf11820 (and with charge the jump-arc tests 0xf11bc0); otherwise it clears valid.
+// Batch A 0xf112d0 reads the results 0xf11e00 (and 0xf120d0).
+struct BeamCollision {
+  Vec3 point;        // +0x3f8 the perched ref's point
+  Vec3 side;         // +0x404 the ref's side
+  uint8_t clear[2];  // +0x410 / +0x411 the hero can walk off toward +side / -side
+  uint8_t pending;   // +0x412 the side sweeps are out
+  uint8_t valid;     // +0x413 clear holds results
+  uint8_t charge;    // +0x414
+};
+
+// The down sweep's hit 0: 0x2bf1a40(result, 0) +4 and 0x2bf1880(result, 0).
+struct BeamSideHit {
+  float y;
+  uint32_t flags;
+};
+
+struct BeamCollisionEnv {
+  // Coll_IssueSweep 0x2c00900 (mode 2, the hero excluded) into slot 0..3 (handles +0x3e6, +0x3ea, +0x3ee, +0x3f2).
+  virtual void Sweep(int slot, const Vec3& from, const Vec3& to, float radius) = 0;
+  // Coll_GetResult 0x2beea10 on the slot's handle: false without a hit, else hit 0.
+  virtual bool Result(int slot, BeamSideHit* hit) = 0;
+};
+
+// 0xf11820: per side (+side into slots 0 / 1, -side into 2 / 3) a sweep of radius r = sideWalkoffTestRadius from
+// the point raised r + 0.35 and moved r along the side out to max(sideWalkoffTestLeft - 2r, 0.05) further, then
+// from there down by sideWalkoffDropDistance + 4. Sets pending.
+void BeamCollisionIssue(BeamCollision& c, const BeamWalkConfig& cfg, BeamCollisionEnv& env);
+// 0xf11e00: with sweeps pending, clears both sides, pending and sets valid; a side is clear when its outward sweep
+// has no hit and its down sweep hits between 0.275 above and sideWalkoffDropDistance below the point on a surface
+// with flags bit 2.
+void BeamCollisionResults(BeamCollision& c, const BeamWalkConfig& cfg, BeamCollisionEnv& env);
+// 0xf116a0(c, &stick, angle): valid, the side the stick points to (side . stick > 0: +side) clear and the stick
+// within angle degrees of the side line.
+bool BeamSideInput(const BeamCollision& c, const Vec3& stick, float angle);
+
+// HeroStateRun (0xb248790) data of the walk-off (ctor 0x1301d00): +0x33 and +0x3f speed, +0x37 type, +0x43
+// 0x36fd9c0(dir).
+struct BeamRunRequest {
+  float speed;
+  uint32_t type;
+  Vec3 dir;
+};
+
+struct BeamWalkoffEnv {
+  virtual uint32_t TmF7c0() = 0;  // [L+0x110] +0x7c0
+  // The mover [cache+0xf8] and its platform 0x35135e0: 0x3967b0's rotation rows; false without either.
+  virtual bool PlatformRotation(Mat3* m) = 0;
+  virtual bool RequestRun(const BeamRunRequest& r) = 0;  // HeroState_RequestTransition 0x119fac0
+  // [cache+0x258] present and the perched entity resolves: 0x114f520(hunter, its packed id, time).
+  virtual void SkipPerched(float time) = 0;
+  virtual void AddLock(uint32_t index, uint32_t set, float time) = 0;  // [cache+0x60] present: vf+0x50
+};
+
+// 0x1204a40(L, &stick, type): unless TM +0x7c0 bit 4, HeroStateRun with type 0x17 (speed 0.5) for type 0x17, else
+// 0x18 (0.4), toward the stick (rotated by the platform); taken: the perched entity skipped for 1.25 s and ability
+// lock 0x21 set 2 for speed seconds.
+bool BeamWalkoff(const Vec3& stick, uint32_t type, BeamWalkoffEnv& env);
+
 // ---- HTM vf218 0x112e110 (+0x6d0): the air states' perch enter ----------------------------------------------
 
 #pragma pack(push, 1)
