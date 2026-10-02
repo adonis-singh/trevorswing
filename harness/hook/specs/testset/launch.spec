@@ -280,6 +280,7 @@ hook pb_build 10c3490
   pre  sctx   [rdx] 0x80
   post ttail  @rcx+0xf28 0x98
   post ctx    @rdx 0x90
+  post comp   [@rdx+0x58] 0x90
 hook pb_comp 29bd860
   callers 10bfd84-10bfd85 10bff61-10bff62 10c3560-10c3561 10c3b3e-10c3b3f 10c2d85-10c2d86 10c2e86-10c2e87 10c3206-10c3207 13a135a-13a135b 139b320-139b321 139dac8-139dac9 139dc87-139dc88 139a0d1-139a0d2
   pre  ret    rsp 8
@@ -321,6 +322,7 @@ hook pa_build 10c2ca0
   pre  sctx   [rdx] 0x80
   post ttail  @rcx+0xf28 0x98
   post ctx    @rdx 0x90
+  post comp   [@rdx+0x58] 0x90
 hook pa_score 1456b40
   callers 10c33a6-10c33a7
   pre  regs
@@ -451,6 +453,7 @@ hook pf_post 10c1fe0
   pre  stand  [[rcx+0x48]+0x250]+0x54 0x44
   pre  hero   [[rcx+0x10]] 0x80
   post rec    @rcx+0x68 0xd64
+  post hero   [[@rcx+0x10]] 0x80
 hook pf_snap 1457b40
   callers 10c2081-10c2082
   max_calls_per_frame 16

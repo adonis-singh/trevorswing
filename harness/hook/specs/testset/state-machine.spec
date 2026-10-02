@@ -20,6 +20,7 @@ hook HeroStateSwingLocal_CheckTransitions 1330070
   pre  ab     [rcx+0x3b8] 0x28
   post regs
   post drv    @rcx 0x730
+  post rng    img+0xc149df8 16
 hook Swing_ComputeRelease 1338830
   pre  regs
   pre  drv    rcx 0x730
