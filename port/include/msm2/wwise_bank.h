@@ -173,6 +173,35 @@ struct Modulator {
   std::vector<RtpcCurve> rtpcs;
 };
 
+// Bus and aux bus (CAkBus::SetInitialValues).
+struct Bus {
+  struct Duck {
+    uint32_t bus;
+    float volume;
+    int32_t fadeOut, fadeIn;  // ms
+    uint8_t curve, prop;      // AkCurveInterpolation, AkPropID
+  };
+  Hirc type;
+  uint32_t id;
+  uint32_t parent, device;  // the parent bus; an audio device shareset for a top-level bus
+  Props props;              // values only
+  uint8_t positioning, positioning3d, auxBits;
+  std::array<uint32_t, 4> aux;
+  uint32_t reflectionsAux;
+  uint8_t bits;  // 0 kill newest, 1 use virtual behavior, 2 max instances ignore parent, 3 background music
+  uint16_t maxInstances;
+  uint32_t channelConfig;  // bits 0-7 channels, 8-11 AkChannelConfigType, 12-31 mask
+  uint8_t hdrBits;         // 0 HDR bus, 1 exponential release
+  int32_t recoveryTime;
+  float maxDuckVolume;
+  std::vector<Duck> ducks;
+  std::vector<uint32_t> fx, metadata;
+  uint32_t mixer;  // fxID_0, the mixer plugin
+  std::vector<std::pair<uint32_t, uint8_t>> stateProps;
+  std::vector<StateGroup> stateGroups;
+  std::vector<RtpcCurve> rtpcs;
+};
+
 struct Bank {
   uint32_t id;
   std::unordered_map<uint32_t, std::span<const uint8_t>> media;  // DIDX: id -> bytes in DATA (of the caller's buffer)
@@ -182,7 +211,8 @@ struct Bank {
   std::unordered_map<uint32_t, State> states;
   std::unordered_map<uint32_t, Attenuation> attenuations;
   std::unordered_map<uint32_t, Modulator> modulators;
-  std::unordered_map<uint8_t, uint32_t> skipped;  // HIRC type -> objects not read (buses, effects, music)
+  std::unordered_map<uint32_t, Bus> buses;
+  std::unordered_map<uint8_t, uint32_t> skipped;  // HIRC type -> objects not read (effects, music, devices)
 };
 
 // Reads a bank from its BKHD chunk on; fatal on another version or an object that does not end at its size.

@@ -61,11 +61,12 @@ MSM2 runs Wwise 2022.1: soundbank BKHD version 145. Formats follow vgmstream (`s
 
 `msm2::wwise::ReadBank` (`port/wwise/bank.cpp`) reads BKHD, DIDX/DATA and the HIRC objects: State, Sound (source:
 plugin 0x00040001 Vorbis or 0x00140001 Opus, stream type, media id), Action (every version 145 type in wwiser's
-`CAkAction__Create` table), Event, RanSeq, Switch, ActorMixer, Layer, Attenuation and the LFO, Envelope and Time
-modulators. The node base follows `CAkParameterNodeBase__SetNodeBaseParams`: FX and metadata slots, bus, parent,
+`CAkAction__Create` table), Event, RanSeq, Switch, ActorMixer, Layer, Attenuation, the LFO, Envelope and Time
+modulators, and Bus and AuxBus (parent, props, positioning, aux, HDR bits, ducks, effect slots and mixer, metadata,
+RTPC curves, states; 481 buses and 355 aux buses in `init`). The node base follows `CAkParameterNodeBase__SetNodeBaseParams`: FX and metadata slots, bus, parent,
 props and ranges, positioning (an automation path unless the 3D position type is Emitter), aux, advanced settings,
-state chunk, RTPC curves. It does not read buses (8, 18, in Init and the master banks), effects (16, 17), music
-(10-13) or audio devices (21). The 94 hero events of dev/abilities_ground (Miles) are in 14 banks: the
+state chunk, RTPC curves. It does not read effects (16, 17; a source plugin's sound names its CAkFxCustom
+parameter object, 17, as its media id), music (10-13) or audio devices (21). The 94 hero events of dev/abilities_ground (Miles) are in 14 banks: the
 `chr_playable_` traversal (shared, spidermiles), foley, vanity (cloth_spih_tactical, foot_spim_classic, foot_spih,
 hand_default), design and finishers banks, `wpn_gdgt_webshooter`, `nv_switch_master_heroes`, `haptics_global`
 (controller), `amb_i20_city_global` and `phys_wood_tree`.
@@ -126,21 +127,27 @@ random/sequence container per post (state per game object or global); Stop_E/Sto
 (all objects / the action's); SetState and SetSwitch set gamesyncs; Seek_E/Seek_E_O move the target's voices to the
 drawn position (a fraction of the sound when relative); Set/ResetPitch and Set/ResetVolume keep a modifier per node
 and object (absolute or offset values, reset to 0) that ramps over the transition time and adds to every voice
-under the node; a play action's transition time is a fade-in. Media come from the bank or, streamed, from the
+under the node; a play action's transition time is a fade-in. Each audio frame a voice's gain adds OutputBusVolume
+(prop 0x18, state param 0x2b) over its nodes and Volume + BusVolume (0x00, 0x05) with their states up the bus
+chain from the nearest node's output bus. Media come from the bank or, streamed, from the
 asset `0xE000000000000000 | media id`. The mix resamples linearly by pitch and puts mono on both channels at -3 dB.
 
 Not ported, counted by `Player::skipped`: source plugins (SoundSeed Woosh 0x00780002, Sine 0x00640002, company
 64's 0x00830402 and 0x00840402), media with more than 2 channels (downmix), continuous containers (CAkContinuousPBI;
 20 in the hero banks, all random, transition modes none, crossfade amp/power and trigger rate), game parameter
-actions and RTPC curves, buses (volumes and set/reset actions on them), fade curves other than linear (applied at
-once), attenuation and positioning, effects. Node props with a range still use the mean of the range.
+actions and RTPC curves, set/reset actions on buses, HDR (every hero sound reaches the speakers through HDR bus
+3587590657: threshold 0, ratio 2, release 0.05 s), ducking, fade curves other than linear (applied at once),
+attenuation and positioning, effects. Node props with a range still use the mean of the range. The 0x00830402
+sounds name a CAkFxCustom with a 774-byte block of synthesis parameters (frequencies, gains, envelopes) and no
+media: the plugin's DSP is in the exe.
 
 ## Tests
 
 `wwise_bank_test` reads all 3,018 soundbanks in the install (`data/msm2/asset_list.txt`): every object it reads ends
-at its section size (383,000 objects; 87,526 events, the same count as a Python HIRC scan). `tests/wwise/wwiser_refs.py`
-writes 13 hero banks with one line of fields per object from wwiser's XML dump (prop values as the raw u32 at wwiser's
-offsets) to `data/audio/wwiser`. The test prints the same fields from its structs: 28,005 objects, 0 lines differ.
+at its section size (383,000 objects with 1,353 buses; 87,526 events, the same count as a Python HIRC scan).
+`tests/wwise/wwiser_refs.py` writes 13 hero banks and `init` with one line of fields per object from wwiser's XML dump
+(prop values as the raw u32 at wwiser's offsets) to `data/audio/wwiser`. The test prints the same fields from its
+structs: 29,677 objects, 0 lines differ.
 
 `tests/wwise/vgmstream_refs.py` writes every Vorbis and Opus medium of the hero traversal (shared, spiderpete,
 spidermiles), foley and footstep (spih, spim_classic) banks, whole, with vgmstream-cli's `-i` decode (loops ignored)
@@ -165,6 +172,6 @@ after each equal. Planted changes (shuffle's minimum avoid list, the walk's star
 
 `tests/wwise/take_calls.py` writes a take's hero Wwise calls (the hook's posts, switches, states and RTPCs, on the
 take's audio.wav clock) to `data/audio/takes/<session>.tsv`; `wwise_take_render` plays them through the Player
-from the 14 banks into a wav. dev/abilities_ground (925 posts, 185 s): the hero sounds' bursts fall where the
-take's do; the take also has the city bed and the skipped loops, and ours is 16 dB louder on average (mean -17.2
-dB against -33.5, clipping) with no bus volumes, attenuation or RTPCs.
+from `init` and the 14 banks into a wav. dev/abilities_ground (925 posts, 185 s): the hero sounds' bursts fall
+where the take's do; the take also has the city bed and the skipped loops, and ours is 15 dB louder on average
+(mean -18.8 dB against -33.5, clipping; -17.2 before bus volumes) with no HDR, attenuation or RTPCs.

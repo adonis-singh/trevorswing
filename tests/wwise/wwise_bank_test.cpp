@@ -82,6 +82,10 @@ std::vector<std::string> Lines(const Bank& b) {
     out.push_back(Fmt("14 %x curves=%zu ", id, a.curves.size()) + RtpcsLine(a.rtpcs));
   for (const auto& [id, m] : b.modulators)
     out.push_back(Fmt("%d %x ", int(m.type), id) + PropsLine(m.props) + " " + RtpcsLine(m.rtpcs));
+  for (const auto& [id, u] : b.buses)
+    out.push_back(Fmt("%d %x parent=%x ", int(u.type), id, u.parent) + PropsLine(u.props) + " " + RtpcsLine(u.rtpcs) +
+                  " states=" + Join(u.stateGroups, ",", [](auto& g) { return Fmt("%x:%zu", g.group, g.states.size()); }) +
+                  Fmt(" ducks=%zu fx=%zu mixer=%x", u.ducks.size(), u.fx.size(), u.mixer));
   std::sort(out.begin(), out.end());
   return out;
 }
@@ -107,7 +111,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "cannot open %s\n", argv[1]);
     return 1;
   }
-  size_t banks = 0, media = 0, nodes = 0, actions = 0, events = 0, states = 0, atten = 0, mods = 0;
+  size_t banks = 0, media = 0, nodes = 0, actions = 0, events = 0, states = 0, atten = 0, mods = 0, buses = 0;
   std::map<int, size_t> types, skipped;
   for (std::string line; std::getline(list, line);) {
     std::istringstream f(line);
@@ -130,13 +134,14 @@ int main(int argc, char** argv) {
     states += b.states.size();
     atten += b.attenuations.size();
     mods += b.modulators.size();
+    buses += b.buses.size();
     for (const auto& [id, n] : b.nodes) types[int(n.type)]++;
     for (const auto& [t, n] : b.skipped) skipped[t] += n;
   }
   std::printf("wwise_bank_test: %zu banks, %zu media, %zu nodes (", banks, media, nodes);
   for (const auto& [t, n] : types) std::printf(" type %d: %zu", t, n);
-  std::printf(" ), %zu actions, %zu events, %zu states, %zu attenuations, %zu modulators; not read:", actions, events,
-              states, atten, mods);
+  std::printf(" ), %zu actions, %zu events, %zu states, %zu attenuations, %zu modulators, %zu buses; not read:",
+              actions, events, states, atten, mods, buses);
   for (const auto& [t, n] : skipped) std::printf(" type %d: %zu", t, n);
   std::printf("\n");
 

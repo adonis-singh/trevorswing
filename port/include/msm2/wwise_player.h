@@ -21,19 +21,23 @@ namespace msm2::wwise {
 enum class Prop : uint8_t {
   Volume = 0x00,
   Pitch = 0x02,
+  BusVolume = 0x05,
   MakeUpGain = 0x06,
-  DelayTime = 0x0f,       // actions, ms
-  TransitionTime = 0x10,  // actions, ms
-  Probability = 0x11,     // play actions, %
-  Loop = 0x3a,       // 0 forever, else the play count
-  InitialDelay = 0x3b,  // s
+  DelayTime = 0x0f,        // actions, ms
+  TransitionTime = 0x10,   // actions, ms
+  Probability = 0x11,      // play actions, %
+  OutputBusVolume = 0x18,  // nodes, dB
+  Loop = 0x3a,             // 0 forever, else the play count
+  InitialDelay = 0x3b,     // s
 };
 
 // AkRTPC_ParameterID, Wwise 2022.1 (wwiser AkRTPC_ParameterID_135): the parameters of states and RTPC curves.
 enum class Param : uint16_t {
   Volume = 0x0,
   Pitch = 0x2,
+  BusVolume = 0x5,
   MakeUpGain = 0x7,
+  OutputBusVolume = 0x2b,
 };
 
 // The loaded banks' objects by id; the banks stay owned by the caller.
@@ -44,12 +48,14 @@ class Hierarchy {
   const Event& EventAt(uint32_t id) const;    // fatal when not loaded
   const Action& ActionAt(uint32_t id) const;  // fatal when not loaded
   const State& StateAt(uint32_t id) const;    // fatal when not loaded
+  const Bus& BusAt(uint32_t id) const;        // fatal when not loaded
 
  private:
   std::unordered_map<uint32_t, const Node*> nodes_;
   std::unordered_map<uint32_t, const Event*> events_;
   std::unordered_map<uint32_t, const Action*> actions_;
   std::unordered_map<uint32_t, const State*> states_;
+  std::unordered_map<uint32_t, const Bus*> buses_;
 };
 
 struct Gamesyncs {

@@ -18,6 +18,8 @@ BANKS = ["chr_playable_traversal_shared", "chr_playable_traversal_spiderpete", "
          "chr_playable_vanity_foot_spip_advanced", "chr_playable_vanity_foot_spih", "chr_playable_vanity_hand_default",
          "chr_playable_design_shared", "chr_playable_finishers_shared", "wpn_gdgt_webshooter",
          "nv_switch_master_heroes"]
+# The bus hierarchy; object lines only, no TXTPs.
+BUS_BANKS = ["init"]
 WWISER = Path.home() / "Games/tools/wwiser/wwiser.py"
 OUT = ROOT / "data/audio/wwiser"
 
@@ -98,11 +100,23 @@ def line(obj, raw):
     if t in (19, 20, 22):
         mv = next(o for o in obj.iter("object") if o.get("name") == "ModulatorInitialValues")
         return f"{head} {props(mv, raw)} {rtpcs(mv)}"
+    if t in (8, 18):
+        bv = next(o for o in obj.iter("object") if o.get("name") == "BusInitialValues")
+        ip = child(bv, "BusInitialParams")
+        b = next(c for c in ip if c.tag == "object" and c.get("name").startswith("AkPropBundle"))
+        ids = [int(f.get("value")) for f in fields(b, "pID")]
+        vals = [struct.unpack_from("<I", raw, int(f.get("offset")))[0] for f in fields(b, "pValue")]
+        groups = [g for g in obj.iter("object") if g.get("name") == "AkStateGroupChunk"]
+        fx = child(bv, "BusInitialFxParams")
+        return (f"{head} parent={val(bv, 'OverrideBusId'):x} props=" + ",".join(f"{i}:{v:x}" for i, v in zip(ids, vals)) +
+                f" ranges= {rtpcs(obj)} states=" +
+                ",".join(f"{val(g, 'ulStateGroupID'):x}:{val(g, 'ulNumStates')}" for g in groups) +
+                f" ducks={val(bv, 'ulDucks')} fx={len(fields(fx, 'fxID'))} mixer={val(fx, 'fxID_0'):x}")
     return None
 
 
 OUT.mkdir(parents=True, exist_ok=True)
-for bank in BANKS:
+for bank in BANKS + BUS_BANKS:
     raw = extract_by_name(f"sound\\banks\\{bank}.soundbank")
     raw = raw[raw.find(b"BKHD"):]
     bnk = OUT / f"{bank}.bnk"

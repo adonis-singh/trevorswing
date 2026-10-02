@@ -58,12 +58,18 @@ Curve ReadCurve(Reader& r, uint8_t scaling, uint32_t n) {
   return c;
 }
 
-// AkPropBundle_AkPropValue_unsigned_char___SetInitialParams, AkPropBundle_RANGED_MODIFIERS_..._SetInitialParams
-Props ReadProps(Reader& r) {
+// AkPropBundle_AkPropValue_unsigned_char___SetInitialParams
+Props ReadPropValues(Reader& r) {
   Props p;
   const uint8_t n = r.U8();
   for (uint8_t i = 0; i < n; i++) p.values.push_back({r.U8(), 0});
   for (auto& v : p.values) v.second = r.U32();
+  return p;
+}
+
+// ... then AkPropBundle_RANGED_MODIFIERS_..._SetInitialParams
+Props ReadProps(Reader& r) {
+  Props p = ReadPropValues(r);
   const uint8_t nr = r.U8();
   for (uint8_t i = 0; i < nr; i++) p.ranges.push_back({r.U8(), 0, 0});
   for (auto& v : p.ranges) {
@@ -103,6 +109,51 @@ std::vector<std::pair<uint32_t, uint8_t>> ReadExcept(Reader& r) {
   return v;
 }
 
+// CAkParameterNodeBase__SetPositioningParams: 3D settings when overriding the parent and 3D; an automation path
+// unless e3DPositionType (bits 5-6) is Emitter
+void ReadPositioning(Reader& r, uint8_t& bits, uint8_t& bits3d) {
+  bits = r.U8();
+  if ((bits & 3) != 3) return;
+  bits3d = r.U8();
+  if (bits >> 5 & 3) {
+    r.U8();
+    r.S32();
+    const uint32_t nvert = r.U32();
+    for (uint32_t i = 0; i < nvert; i++) r.Bytes(16);
+    const uint32_t nitems = r.U32();
+    for (uint32_t i = 0; i < nitems; i++) r.Bytes(8);
+    for (uint32_t i = 0; i < nitems; i++) r.Bytes(12);
+  }
+}
+
+// CAkParameterNodeBase__SetAuxParams
+void ReadAux(Reader& r, uint8_t& bits, std::array<uint32_t, 4>& aux, uint32_t& reflections) {
+  bits = r.U8();
+  if (bits >> 3 & 1)
+    for (auto& a : aux) a = r.U32();
+  reflections = r.U32();
+}
+
+// CAkStateAware__ReadStateChunk
+void ReadStateChunk(Reader& r, std::vector<std::pair<uint32_t, uint8_t>>& props, std::vector<StateGroup>& groups) {
+  const uint32_t nprops = r.Var();
+  for (uint32_t i = 0; i < nprops; i++) {
+    const uint32_t param = r.Var();
+    props.push_back({param, r.U8()});
+    r.U8();
+  }
+  groups.resize(r.Var());
+  for (auto& g : groups) {
+    g.group = r.U32();
+    g.sync = r.U8();
+    g.states.resize(r.Var());
+    for (auto& s : g.states) {
+      s.first = r.U32();
+      s.second = r.U32();
+    }
+  }
+}
+
 // CAkParameterNodeBase__SetNodeBaseParams with the CAkParameterNode callbacks
 NodeBase ReadNodeBase(Reader& r) {
   NodeBase b{};
@@ -127,28 +178,8 @@ NodeBase ReadNodeBase(Reader& r) {
   b.parent = r.U32();
   b.priorityBits = r.U8();
   b.props = ReadProps(r);
-
-  // CAkParameterNodeBase__SetPositioningParams: 3D settings when overriding the parent and 3D; an automation path
-  // unless e3DPositionType (bits 5-6) is Emitter
-  b.positioning = r.U8();
-  if ((b.positioning & 3) == 3) {
-    b.positioning3d = r.U8();
-    if (b.positioning >> 5 & 3) {
-      r.U8();
-      r.S32();
-      const uint32_t nvert = r.U32();
-      for (uint32_t i = 0; i < nvert; i++) r.Bytes(16);
-      const uint32_t nitems = r.U32();
-      for (uint32_t i = 0; i < nitems; i++) r.Bytes(8);
-      for (uint32_t i = 0; i < nitems; i++) r.Bytes(12);
-    }
-  }
-
-  // CAkParameterNodeBase__SetAuxParams
-  b.auxBits = r.U8();
-  if (b.auxBits >> 3 & 1)
-    for (auto& a : b.aux) a = r.U32();
-  b.reflectionsAux = r.U32();
+  ReadPositioning(r, b.positioning, b.positioning3d);
+  ReadAux(r, b.auxBits, b.aux, b.reflectionsAux);
 
   // CAkParameterNode__SetAdvSettingsParams
   b.advBits = r.U8();
@@ -156,25 +187,57 @@ NodeBase ReadNodeBase(Reader& r) {
   b.maxInstances = r.U16();
   b.belowThreshold = r.U8();
   b.hdrBits = r.U8();
+  ReadStateChunk(r, b.stateProps, b.stateGroups);
+  b.rtpcs = ReadRtpcs(r);
+  return b;
+}
 
-  // CAkStateAware__ReadStateChunk
-  const uint32_t nprops = r.Var();
-  for (uint32_t i = 0; i < nprops; i++) {
-    const uint32_t param = r.Var();
-    b.stateProps.push_back({param, r.U8()});
+// CAkBankMgr__ReadBus: CAkBus__SetInitialValues with CAkBus__SetInitialParams, CAkBus__SetInitialFxParams (no FX
+// count of its own since 136: CAkEffectSlots__SetInitialValues, then the mixer fxID_0) and
+// CAkBus__SetInitialMetadataParams.
+Bus ReadBus(Reader& r, Hirc type, uint32_t id) {
+  Bus b{};
+  b.type = type;
+  b.id = id;
+  b.parent = r.U32();
+  if (!b.parent) b.device = r.U32();
+  b.props = ReadPropValues(r);
+  ReadPositioning(r, b.positioning, b.positioning3d);
+  ReadAux(r, b.auxBits, b.aux, b.reflectionsAux);
+  b.bits = r.U8();
+  b.maxInstances = r.U16();
+  b.channelConfig = r.U32();
+  b.hdrBits = r.U8();
+  b.recoveryTime = r.S32();
+  b.maxDuckVolume = r.F32();
+  b.ducks.resize(r.U32());
+  for (auto& d : b.ducks) {
+    d.bus = r.U32();
+    d.volume = r.F32();
+    d.fadeOut = r.S32();
+    d.fadeIn = r.S32();
+    d.curve = r.U8();
+    d.prop = r.U8();
+  }
+  const uint8_t nfx = r.U8();
+  if (nfx) r.U8();
+  for (uint8_t i = 0; i < nfx; i++) {
+    r.U8();
+    b.fx.push_back(r.U32());
+    r.U8();
     r.U8();
   }
-  b.stateGroups.resize(r.Var());
-  for (auto& g : b.stateGroups) {
-    g.group = r.U32();
-    g.sync = r.U8();
-    g.states.resize(r.Var());
-    for (auto& s : g.states) {
-      s.first = r.U32();
-      s.second = r.U32();
-    }
+  b.mixer = r.U32();
+  r.U8();
+  r.U8();  // bOverrideAttachmentParams
+  const uint8_t nmeta = r.U8();
+  for (uint8_t i = 0; i < nmeta; i++) {
+    r.U8();
+    b.metadata.push_back(r.U32());
+    r.U8();
   }
   b.rtpcs = ReadRtpcs(r);
+  ReadStateChunk(r, b.stateProps, b.stateGroups);
   return b;
 }
 
@@ -445,6 +508,10 @@ Bank ReadBank(std::span<const uint8_t> bnk) {
       }
       case Hirc::Attenuation:
         b.attenuations[id] = ReadAttenuation(r, id);
+        break;
+      case Hirc::Bus:
+      case Hirc::AuxBus:
+        b.buses[id] = ReadBus(r, Hirc(type), id);
         break;
       case Hirc::Lfo:
       case Hirc::Envelope:

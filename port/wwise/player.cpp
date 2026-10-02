@@ -60,6 +60,22 @@ const Props::Range* RangeOf(const Props& p, Prop id) {
   return nullptr;
 }
 
+// The sum of `params` in the current state of each of `groups`.
+float StateSum(const Hierarchy& h, const std::vector<StateGroup>& groups,
+               const std::unordered_map<uint32_t, uint32_t>& states, std::initializer_list<Param> params) {
+  float sum = 0;
+  for (const StateGroup& g : groups) {
+    const auto cur = states.find(g.group);
+    if (cur == states.end()) continue;
+    for (const auto& [state, object] : g.states) {
+      if (state != cur->second) continue;
+      for (const auto& [param, value] : h.StateAt(object).props)
+        if (std::find(params.begin(), params.end(), Param(param)) != params.end()) sum += value;
+    }
+  }
+  return sum;
+}
+
 // The children a random/sequence container plays; empty means every playlist child.
 using Pick = std::function<void(const Node&, std::vector<uint32_t>&)>;
 
@@ -73,19 +89,9 @@ struct Walk {
   void Inherited(const Node& sound, float& volume, float& pitch) const {
     volume = pitch = 0;
     for (const Node* n = &sound; n; n = h.FindNode(n->base.parent)) {
-      volume += PropF(n->base.props, Prop::Volume) + PropF(n->base.props, Prop::MakeUpGain);
-      pitch += PropF(n->base.props, Prop::Pitch);
-      for (const StateGroup& g : n->base.stateGroups) {
-        const auto cur = gs.states.find(g.group);
-        if (cur == gs.states.end()) continue;
-        for (const auto& [state, object] : g.states) {
-          if (state != cur->second) continue;
-          for (const auto& [param, value] : h.StateAt(object).props) {
-            if (param == uint16_t(Param::Volume) || param == uint16_t(Param::MakeUpGain)) volume += value;
-            if (param == uint16_t(Param::Pitch)) pitch += value;
-          }
-        }
-      }
+      volume += PropF(n->base.props, Prop::Volume) + PropF(n->base.props, Prop::MakeUpGain) +
+                StateSum(h, n->base.stateGroups, gs.states, {Param::Volume, Param::MakeUpGain});
+      pitch += PropF(n->base.props, Prop::Pitch) + StateSum(h, n->base.stateGroups, gs.states, {Param::Pitch});
     }
   }
 
@@ -147,6 +153,13 @@ void Hierarchy::Add(const Bank& bank) {
   for (const auto& [id, e] : bank.events) events_[id] = &e;
   for (const auto& [id, a] : bank.actions) actions_[id] = &a;
   for (const auto& [id, s] : bank.states) states_[id] = &s;
+  for (const auto& [id, b] : bank.buses) buses_[id] = &b;
+}
+
+const Bus& Hierarchy::BusAt(uint32_t id) const {
+  const auto it = buses_.find(id);
+  if (it == buses_.end()) Fail("bus not loaded", id);
+  return *it->second;
 }
 
 const Node* Hierarchy::FindNode(uint32_t id) const {
@@ -339,6 +352,23 @@ struct Player::Impl {
     m = {m.At(now), to, now, uint64_t(std::lround(ms * (kRate / 1000.0)))};
   }
 
+  // OutputBusVolume over the sound and its parents, then Volume + BusVolume up the bus chain from the nearest
+  // node's output bus to the top, each with its current states.
+  float BusVolume(const Node& sound) const {
+    float db = 0;
+    uint32_t bus = 0;
+    for (const Node* n = &sound; n; n = h.FindNode(n->base.parent)) {
+      db += PropF(n->base.props, Prop::OutputBusVolume) +
+            StateSum(h, n->base.stateGroups, states, {Param::OutputBusVolume});
+      if (!bus) bus = n->base.bus;
+    }
+    for (const Bus* b = &h.BusAt(bus);; b = &h.BusAt(b->parent)) {
+      db += PropF(b->props, Prop::Volume) + PropF(b->props, Prop::BusVolume) +
+            StateSum(h, b->stateGroups, states, {Param::Volume, Param::BusVolume});
+      if (!b->parent) return db;
+    }
+  }
+
   // The modifiers' sum for a voice at `now`.
   float Modified(const Playing& v, Prop prop, uint64_t now) const {
     float sum = 0;
@@ -430,7 +460,7 @@ void Player::RenderFrame(std::span<float, 2 * kFrame> out) {
   }
   for (auto& v : m.playing) {
     const size_t frames = v.pcm->samples.size() / v.pcm->channels;
-    const float base = std::pow(10.f, (v.volume + m.Modified(v, Prop::Volume, now_)) / 20);
+    const float base = std::pow(10.f, (v.volume + m.Modified(v, Prop::Volume, now_) + m.BusVolume(*v.sound)) / 20);
     const double step = v.rate * std::exp2((v.pitch + m.Modified(v, Prop::Pitch, now_)) / 1200);
     for (uint64_t f = std::max(v.start, now_); f < end && v.pcm; ++f) {
       const size_t i = size_t(v.pos);
