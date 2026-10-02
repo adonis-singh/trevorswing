@@ -639,3 +639,19 @@ frames, no zip), `port-zip-5` (483 MB, 2983 frames, 2 zips, 3 slingshot launches
   +0x5b, Idle +0x3e..3f +0x52..53.
 - One finding from the oracle: Jump's run landing takes the parkour event's +0x144, its idle landing +0x154.
 - Not hosted yet: air.cpp Landing() still hands the landing to GTA.
+
+## 2026-10-02 22:30 JumpLand and JumpLandIdle states (row 10)
+
+- Ported every JumpLand / JumpLandIdle override except JumpLand vf40 (Run's): processors (enter, reset, exit, anim,
+  vf25, JumpLandIdle's root-motion move and vf28) and drivers (reset, enter, transitions, exit, vf23, jump vf45,
+  vf51, vf52, event handler). JumpLandIdle's TM calls share LandTmEnv with JumpLand.
+- state_jump_land_oracle 10.8M checks, state_jump_land_idle_oracle 12M checks, 0 mismatches. Mutants caught: 6/6
+  on JumpLandIdle once the transform and root motion got 15 % special values (the add-order mutant needs two NaN
+  products in one sum).
+- land_states.spec (cfee6e74) adds the callees the replays answer from: TM +0x68, time in state, 0x115e000,
+  tracker mode, 0x3471260, anim transition request, driver vf37 / vf20, mover velocity, clip lookups, window reset.
+  JumpLandIdle's check had been left out of the callers of TM 6f8/b0/70/2a8. Replays state_jump_land and
+  state_jump_land_idle wait for a recording with it.
+- GTA sbs-20261002-214403 peter_jump_zips (diagnostic): checks pass, sbs_diff fails: the host lands at 290 on the
+  GTA street, Peter falls to 333; zip 2 takes the other attach point (td +0x83 0x2000 vs 0x1000).
+

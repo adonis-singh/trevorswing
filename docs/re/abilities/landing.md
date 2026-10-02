@@ -44,20 +44,30 @@ key 0x91a6e23c) gives the anim: its +0x144 for JumpLand, +0x154 for JumpLandIdle
 
 JumpLand is Run with overrides: processor enter 0x12e5cf0 (type +0x18c, fall +0x190, anim +0x188, graph variable
 0x7e41973b = 0x3b482ae0 when the fall or the speed is above the run-landing limits 0x144c000, else 0xbe49abbe),
-exit 0x12e5e80, anim vf21 0x12e5ef0; driver enter 0x12e6080 (type +0x358, vertical speed +0x360, sprint +0x375,
-clip ranges +0x364 / +0x36c read at the first check, 1e30 until then), transitions vf12
-0x12e61d0 (TM chain, then Run +0x70 or Idle +0x6e8 at the clip's end), input vf40 0x12e68f0 (Run's plus the clip's
-0x372bbe14 range), jump vf45 0x12e6910.
+reset 0x12e5cb0, exit 0x12e5e80, anim vf21 0x12e5ef0, vf25 0x12e5ec0; driver reset vf10 0x12e6010, enter 0x12e6080
+(type +0x358, vertical speed +0x360, sprint +0x375, clip ranges +0x364 / +0x36c read at the first check, 1e30 until
+then), transitions vf12 0x12e61d0 (TM chain, then Run +0x70 or Idle +0x6e8 at the clip's end), input vf40 0x12e68f0
+(Run's vf40 0x13055c0, then 0x1307f40 on the clip's 0x372bbe14 range: abilities' RunPhaseEvents), jump vf45
+0x12e6910, vf51 0x12e6a70 (+0x34f |= 4), vf52 0x12e69f0 (TM Idle), event handler 0x12e6e70.
 
-JumpLandIdle is Idle with overrides: processor enter 0x1365b40, exit 0x1365cc0, move vf20 0x1365f20 (graph root
-motion through MoverStandard_Move when +0x184), anim 0x1365d10, update 0x1365dd0 (head yaw / pitch); driver enter
-0x1366250, transitions vf12 0x1366330, exit 0x13667d0, vf23 0x1366840.
+JumpLandIdle is Idle with overrides: processor enter 0x1365b40 (soft landing as JumpLand's, graph rate 0.001 until
+the first vf28), reset 0x1365b20, exit 0x1365cc0, move vf20 0x1365d00 -> 0x1365f20 (with +0x184 the graph root
+motion +0x538 through the actor matrix into MoverStandard_Move, none while the stick 0xf0c660 is below 0.4; else
+the mover stops 0x3514aa0), anim vf25 0x1365d10, vf28 0x1365dd0 (graph rate back to 1, then Idle's on the message);
+driver enter 0x1366250, transitions vf12 0x1366330 (the clip's run 0x4e54fa8f / jump 0x1f2f2bea ranges gate Run and
+GroundJump; hard landings hold the [cache+0x60] lock for 0.1 s and may go to TM +0x398), exit 0x13667d0, vf23
+0x1366840.
+
+All of these are ported (port/state/jump_land.cpp, jump_land_idle.cpp) and checked against the exe by
+state_jump_land_oracle and state_jump_land_idle_oracle (random objects and callee answers, 0 mismatches), except
+vf40, which is Run's.
 
 RollLand: processor enter 0x12c4760, exit 0x12fc340, reset 0x12fc160; driver enter 0x12fc560, transitions vf12
 0x12c4ee0 (requests JumpLand at the roll's end), exit 0x12fc6b0, vf19..vf23 0x12fc6c0..0x12fc810.
 
 ## Next
 
-Port the three states' overrides with exe oracles (JumpLand after abilities' Run frame, JumpLandIdle after Idle),
-difftests on the test set once land_states.spec is recorded, then host FallLanding / JumpLanding in place of
-Result::Land.
+RollLand runs on HeroStateAnimMotion (processor 0x12c4760 / driver 0x12c4bc0, transitions 0x12c4ee0), which is not
+ported and has no test-set entries. The replays state_jump_land / state_jump_land_idle run on recordings with the
+22:30 land_states.spec. Hosting: FallLanding / JumpLanding in place of air.cpp's Result::Land once Idle/Run are
+hosted.
