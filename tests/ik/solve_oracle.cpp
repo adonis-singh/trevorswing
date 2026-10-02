@@ -287,6 +287,22 @@ Mat4 g_locModel;
 MSABI const Mat4* o_locator(void*, Mat4*, uint32_t) { return &g_locModel; }
 const int16_t g_blockIndex = 0;
 MSABI const int16_t* o_blockIndex(void*, uint32_t) { return &g_blockIndex; }
+// The ground probe 0x325eba0: the query filter's type (0x2bcdee0; its other setters stubbed) and the queries
+// 0x2c006d0(world, &handle, &filter, &from, &to, 0, 2, -) captured.
+GroundRay g_rays[4];
+int g_rayCount;
+MSABI void* o_filterInit(uint32_t* q, uint32_t type) {
+  *q = type;
+  return q;
+}
+MSABI uint32_t* o_query(void*, uint32_t* handle, const uint32_t* q, const Vec3* from, const Vec3* to, uint8_t,
+                        uint8_t, void*) {
+  g_rays[g_rayCount & 3] = {*from, *to, *q};
+  *handle = uint32_t(0x100 + g_rayCount++);
+  return handle;
+}
+
+using GroundProbeFn = MSABI void (*)(void*, void*, const Mat4*, const Mat4*);
 using StoreMatrixFn = MSABI uint8_t (*)(void*, uint32_t, uint32_t, const Mat4*, float, uint8_t);
 using StorePointFn = MSABI uint8_t (*)(void*, uint32_t, uint32_t, const Vec3*, float, uint8_t);
 
@@ -371,6 +387,43 @@ void ManagerCase(Rng& r, uint64_t i, uint64_t* bad) {
     std::printf("weights %llu differ\n", (unsigned long long)i);
 }
 
+void GroundCase(Rng& r, uint64_t i, uint64_t* bad) {
+  alignas(16) static uint8_t comp[sizeof(TargetComponent)], owner[16];
+  static Mat4 actor;
+  static TargetRecord rec;
+  auto& c = *reinterpret_cast<TargetComponent*>(comp);
+  std::memset(comp, 0, sizeof comp);
+  actor = Pose(r, r.v(100.0f), 1.0f);
+  const bool noPose = r.chance(5);
+  const void* p = noPose ? nullptr : &actor;
+  std::memcpy(owner, &p, 8);
+  c.owner = owner;
+  c.up = r.chance(80) ? Vec3{0.0f, 0.0f, 1.0f} : r.unit();
+  if (r.chance(2)) c.up.x = __builtin_nanf("");
+  c.mode = r.chance(50) ? 1 : int(r.next() % 3);
+  c.state = int(r.next() % 7);
+  c.filter = (uint32_t)r.next() % 8;
+  std::memset(&rec, 0, sizeof rec);
+  rec.probeUp = r.chance(70) ? 0.5f : PickFloat(r);
+  rec.probeDown = r.chance(70) ? 1.0f : PickFloat(r);
+  rec.below = uint8_t(r.chance(50));
+  Mat4 target = Pose(r, {actor.r[3].x + r.f(1.5f), actor.r[3].y + r.f(1.5f), actor.r[3].z + r.f(1.5f)},
+                     r.chance(80) ? 1.0f : r.uni(0.5f, 2.0f));
+  if (r.chance(2)) target.r[3].y = __builtin_nanf("");
+  const Mat4 reference =
+      Pose(r, {actor.r[3].x + r.f(1.5f), actor.r[3].y + r.f(1.5f), actor.r[3].z + r.f(1.5f)}, 1.0f);
+  TargetRecord exeRec = rec;
+  g_rayCount = 0;
+  ((GroundProbeFn)RVA(0x325eba0))(comp, &exeRec, &target, &reference);
+  GroundRay rays[4];
+  GroundProbe(c, rec, target, reference, noPose ? *(const Mat4*)RVA(0xa019980) : actor, rays);
+  bool same = g_rayCount == 4 && exeRec.below == rec.below;
+  for (int k = 0; k < 4; ++k) same = same && Same(&g_rays[k], &rays[k], sizeof(GroundRay));
+  for (int k = 0; k < 4; ++k) same = same && exeRec.probe[k] == uint32_t(0x100 + k);
+  if (!same && bad[0]++ < 5)
+    std::printf("ground probe %llu differs (mode %d state %d)\n", (unsigned long long)i, c.mode, c.state);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -404,15 +457,19 @@ int main(int argc, char** argv) {
   patch_entry(0x2c049b0, (void*)&stub_zero);
   patch_entry(0x3093b20, (void*)&o_blockIndex);
   patch_entry(0x312b110, (void*)&stub_void);
+  patch_entry(0x2bcdee0, (void*)&o_filterInit);
+  for (uint64_t f : {0x2be4170, 0x2bd6cd0, 0x2bd6bc0, 0x2bce250, 0x2bd6b90}) patch_entry(f, (void*)&stub_zero);
+  patch_entry(0x2c006d0, (void*)&o_query);
   *(uint32_t*)RVA(0xc1e2284) = 0xbb15a07f;
   *(uint32_t*)RVA(0xc1e2288) = 0x1cd17317;
   *(uint32_t*)RVA(0xc1e228c) = 0xa8a6e397;
   *(uint32_t*)RVA(0xc1e2560) = 0x2b230901;
 
-  uint64_t bad[10] = {}, converged = 0, limited = 0, oriented = 0, results[4] = {}, actorChains = 0;
+  uint64_t bad[11] = {}, converged = 0, limited = 0, oriented = 0, results[4] = {}, actorChains = 0;
   Rng r(1);
   for (uint64_t i = 0; i < N; ++i) {
     ManagerCase(r, i, bad + 6);
+    GroundCase(r, i, bad + 10);
     Case c;
     MakeCase(r, c);
     const int n = c.chain.jointCount;
@@ -562,14 +619,14 @@ int main(int argc, char** argv) {
   }
   std::printf("ik_solve_oracle: %llu cases (relax converged %llu, limits on %llu, orient %llu, chain results 1/2/3 "
               "%llu/%llu/%llu, %llu actors with %llu chains); mismatches cone %llu, relax %llu, setup %llu, writeback "
-              "%llu, chain %llu, actor %llu, output %llu, setters %llu, weights %llu, store %llu\n",
+              "%llu, chain %llu, actor %llu, output %llu, setters %llu, weights %llu, store %llu, ground probe %llu\n",
               (unsigned long long)N, (unsigned long long)converged, (unsigned long long)limited,
               (unsigned long long)oriented, (unsigned long long)results[1], (unsigned long long)results[2],
               (unsigned long long)results[3], (unsigned long long)((N + 3) / 4), (unsigned long long)actorChains,
               (unsigned long long)bad[0], (unsigned long long)bad[1], (unsigned long long)bad[2],
               (unsigned long long)bad[3], (unsigned long long)bad[4], (unsigned long long)bad[5],
               (unsigned long long)bad[6], (unsigned long long)bad[7], (unsigned long long)bad[8],
-              (unsigned long long)bad[9]);
+              (unsigned long long)bad[9], (unsigned long long)bad[10]);
   bool fail = false;
   for (uint64_t b : bad) fail = fail || b;
   return fail ? 1 : 0;

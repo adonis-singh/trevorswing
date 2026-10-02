@@ -119,6 +119,78 @@ void BlendOff(Entry* entries, uint32_t count, uint32_t hash, float time);
 // (MoveTowards at rate), or jump to it when snap (manager +0x5d) is set. snap is cleared.
 void UpdateWeights(Entry* entries, uint32_t count, bool& snap, float dt, const AnimOutputs& out);
 
+// Chain-target component record (0xd0 bytes at component +0x50), one per leg chain.
+struct TargetRecord {
+  uint32_t probe[4];    // +0x00 ground query handles (GroundProbe's rays)
+  Mat4 target;          // +0x10 world
+  Vec3 normal;          // +0x50 smoothed ground normal
+  float offset;         // +0x5c smoothed ground offset along up
+  float rawOffset;      // +0x60
+  float f64;
+  float probeUp;        // +0x68 query start above the foot
+  float probeDown;      // +0x6c query end below the foot
+  uint32_t locator;     // +0x70 target locator when useLocator
+  float lostTimer;      // +0x74
+  float clamp[2];       // +0x78
+  uint32_t hash;        // +0x80 chain
+  uint8_t enabled;      // +0x84
+  uint8_t active;       // +0x85
+  uint8_t useLocator;   // +0x86
+  uint8_t fit;          // +0x87 set by the provider: fit the target to the ground
+  uint8_t align;        // +0x88
+  uint8_t driven;       // +0x89
+  uint8_t provided;     // +0x8a
+  uint8_t below;        // +0x8b foot below the actor's z plane
+  Mat4 latched;         // +0x8c
+  uint8_t latch;        // +0xcc
+  uint8_t hasLatched;   // +0xcd
+  uint8_t padce[2];
+};
+static_assert(sizeof(TargetRecord) == 0xd0);
+
+// Chain-target component (hero [cache+0x318]).
+struct TargetComponent {
+  uint8_t pad0[0x10];
+  void* owner;          // +0x10
+  uint8_t pad18[0x38];
+  TargetRecord* records;  // +0x50
+  uint32_t count;       // +0x58
+  Vec3 up;              // +0x5c
+  int mode;             // +0x68 1: probe under the reference matrix
+  uint32_t filter;      // +0x6c query filter of the three foot probes
+  float pelvis;         // +0x70 pelvis offset along up
+  float offsetRate;     // +0x74 per second
+  float pelvisRate;     // +0x78 per second
+  uint32_t surfaceMask; // +0x7c hits with these flags are skipped
+  float maxHeight;      // +0x80
+  float minUpDot;       // +0x84
+  float normalRate;     // +0x88 per second
+  float f8c;
+  float pelvisTimer;    // +0x90
+  float stateTimer;     // +0x94
+  int state;            // +0x98 0-6
+  uint8_t snap;         // +0x9c
+  uint8_t f9d;
+  uint8_t rootMoved;    // +0x9e
+  uint8_t f9f;
+  Vec3 pelvisOffset;    // +0xa0 added to the pose root
+  uint8_t padac[4];
+};
+static_assert(sizeof(TargetComponent) == 0xb0);
+
+// One ground query of 0x325eba0 (0x2c006d0 on the collision world, result handle into record.probe).
+struct GroundRay {
+  Vec3 from, to;
+  uint32_t filter;
+};
+
+// 0x325eba0(comp, record, &target, &reference): queries from probeUp above to probeDown below the foot (target's
+// translation, reference's in mode 1) along comp.up: rays[0] at the foot, [1] / [2] offset by +-0.05 * (row0 + row2)
+// of that matrix (filter comp.filter), [3] at the foot with filter 6 (in mode 1 state 3 the length below clamps to
+// 0..the actor's height above the foot). Sets record.below when the foot is behind the actor's row-2 plane (or NaN).
+void GroundProbe(const TargetComponent& c, TargetRecord& rec, const Mat4& target, const Mat4& reference,
+                 const Mat4& actor, GroundRay rays[4]);
+
 // The IK service's globals (image 0x9efc550 block).
 struct Globals {
   int iterations;       // +0x88 (0x9efc5d8) relax iterations per pass
