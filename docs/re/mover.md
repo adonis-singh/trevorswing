@@ -206,6 +206,12 @@ MoveProcessorBodyStandard vf10 0x35235b0: body +0x6c = position, +0x78 = queued,
 0x3526940 (3.8 KB, collision requests 0x2bcdee0 / 0x2c006c0, helpers 0x3522bb0..0x3526400); +0x154 bit 26 cleared;
 vf16 (+0x80)(mover +0x4c, mover +0x4c, arg). The hero's +0x154 is 0x03060010, so 0x3526940 runs. Not ported.
 MoveProcessorBodyWallCrawl vf10 0x1530b40: 0x15317d0 (1.6 KB), then 0x35235b0.
+0x3526940 is a capsule depenetration: the capsule's two end points (0x3526300 / 0x3526400 from mover +0x4c, plus
+body +0x6c, each mapped by 0x3522bb0) are compared with last frame's ([body+0xb8] +0x6c.., +0x90 radius); when they
+moved (0.001 / 1e-4), up to mover +0x88 rounds of the overlap query 0x2c006c0(world, request, segment, radius
+mover +0x78) per end; each contact's closest point (0x2bf1a40(contact, 0)) pushes the end out along (closest point
+on the segment 0x30d4560 -> contact) by radius - distance + 0.001 (0x3525b30), and the pushes are summed. Hosting it
+needs a World query the host lacks: capsule overlap with the closest point on the obstacle.
 
 ## Move submit: vf25 0x350fb60 (after the states, before the job)
 
