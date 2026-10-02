@@ -461,3 +461,24 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   bit-exact over 1,679 held calls (euphoria 2ce50697); vehicle step re-lifted, 0 mismatches on drive-18 (engine-
   vehicle 7e01939f); population steps on engine memory (engine-traffic c3a373fe); gta_mv_network 23 recordings
   run (engine-world 8b609a22); fog rays, cascades, wetness, foliage ambient (engine-render).
+
+## 2026-10-02 16:45 (lead) Truck no longer hangs; demo is street, air_zip, launch; no side-by-side ready
+- Feel: no READY post since 08:00. demo32-20261002-155415 (a2726c64): launch passes every check; street fails one
+  frame (wall_crawl 3623, ped 2.42 m low; perch-issue), air_zip a root step (82.7 deg at 4727; anim-blend). The
+  truck segment is out of the demo (16:39): MSM2 traffic differs per boot, so no MSM2 reference of a drop onto a
+  moving vehicle can be recorded (rule (c)); truck2-20261002-161534 rides the flatbed and passes feelcheck as a
+  diagnostic.
+- Truck hang fixed: the hero mover's riding branches of FacingTurn 0x3511d80 and MovePose 0x3514690 with the
+  rider's turn 0x35137d0 (lead 0c5f80da, 13be4df3); mover_oracle 1M cases, 28,505 ridden facing turns and 19,198
+  ridden pose moves, 0 mismatches; mutants caught.
+- Swing entry: the swing processor activation vf10 0x1328370 runs before every swing (swing-host 9e4f3d49;
+  oracle 100k cases, 0 mismatches), so a seeded swing after an earlier run requests its intro. Seeded takeoffs
+  face MSM2's forward (zip-port 3bbf637f). Clip event tables with two groups read right (anim-blend eb548759;
+  peter.tsag 3,186 -> 3,257 events; install 16:50); launch-port measured beam_idle 229 vs Peter 230 on it.
+- Camera: host camera gets MSM2's Follower at start (camera-port 37ee15d3; jump/fall yaw -23.9 vs MSM2 -19.3,
+  was 0). Wall run camera calls hosted (766511c8).
+- Ported since 15:25: WallGrasp (perch-issue, 2x1M oracle cases), VaultDismount (attach-port, 824,846 checks),
+  ledge jump-down into a SprintMount, tracker setter 0xf32d20 for the ground charge jump (abilities).
+- Tests: testset.1002-1507 input_stick 2.79M and input_pad 5.12M checks, 0 mismatches (msm2-harness); mover_host
+  1.11M checks, 0 mismatches (testset-verify 9481c549); gta_mv_network 148,388 checks, 13 -> 2 mismatches
+  (engine-world).
