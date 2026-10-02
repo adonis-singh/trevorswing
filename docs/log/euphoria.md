@@ -243,3 +243,7 @@ board 22:14).
   from a stack entry it fills partly: +0x14 and the last two bytes of +0x24 are never written) as residue, and the
   task ring itself (0x2e6f6f0, 0x1808 bytes; the game's other threads take and free tasks while the call runs
   thawed) as handedOff.
+- low (SET_ENTITY_HEALTH 110, then shot; 173 calls) and blast (ADD_EXPLOSION grenade, damage scale 1, 5 m beyond the
+  pedestrian; 195 calls; at scale 0.2 no NM agent starts) add no behaviour (no injuredOnGround, no upperBodyFlinch)
+  but new paths: relift 636 functions. All ten lives chained: 1,679 calls, 1,387,914 written words, translation =
+  original = game, 0 carried.
