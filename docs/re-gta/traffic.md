@@ -138,6 +138,17 @@ its oracle (1M searches, 0 mismatches) are removed; the notes below are what the
 | +0xb60..0xb6c | 16 bytes passed to the route search |
 | +0x13d4..+0x13e0 | a pending node and lane (consumed by cruise OnEnter state 0) |
 
+## Ped AI (0xd67610)
+
+- The ped's 0x1b80e70(ped, dl) calls 0xd67610(intelligence = ped +0x10a0, dl); intelligence +0x358 is the ped. With
+  dl = 1, or when 0xd67680(ped) says so, it runs the task update 0xd66030(intelligence, dl, xmm2 = the time accumulated
+  at intelligence +0x360, which it then clears). 0xd66030 runs the task tree 0xcd46e0 (the vehicle AI's too) on the
+  task manager at intelligence +0x368.
+- 0xd67680 time-slices peds: it refuses when ped +0x1128 bit 6 is clear or one of +0x14c0 bit 5, +0x14b1 bit 2,
+  +0x14a6 bit 1 is set, and otherwise needs the ped's address inside this frame's range [0x4353a90, 0x4353a98] (the
+  range may wrap; byte 0x4353aa0) and ped +0x1098 << 18 >= 0x20000000.
+- 0x1b80e70 is called from 0x1b8138a, 0x1cdc159 and a jump at 0x1797c.
+
 ## Population (0xf03890 vehicles, 0xd6a9d0 peds)
 
 - 0xf03890, the vehicle population process, runs once per frame from the update-list runner 0x15c260. When the
@@ -164,7 +175,8 @@ its oracle (1M searches, 0 mismatches) are removed; the notes below are what the
 - The job's results, which 0xf03640 reads (count 0x439d940, 0x3c-byte entries from 0x439d980), are dumped by the hook
   `veh_population_results` when the main thread consumes them. traffic_14: equal to the inline job's on all 3 held
   calls.
-- Creation and deletion run in the population call. The ped factory's create (0xd4f6c8 in 0xd4f030) frees through
+- Creation and deletion run in the population call. Vehicles: 0xf040cf -> 0xf06c10 -> 0xf09550 and 0xf04080 ->
+  0xe121a0 -> 0xe12410 call the factory 0xed0680 (traffic_15: 228 and 69 of 298). The ped factory's create (0xd4f6c8 in 0xd4f030) frees through
   the thread's current allocator, the vtable at TLS +0x5c0 (0x18d0; TLS block `[teb+0x58]+8*w[img+0x2e97518]`, flag
   +0x638), so the population hooks dump `tls_block` and the replays point every TLS slot at the game thread's block.
   A vehicle's destructor (0xdc9750, vtable 0x2641f60) takes the mutex [0x2fbc258] (0x388070) and the physics
