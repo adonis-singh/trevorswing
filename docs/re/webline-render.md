@@ -168,6 +168,29 @@ skinning).
   bits 0-9, w bits 10-14 a per-vertex displacement, sign of w the bitangent sign. uv = i16 * 2^k / 16384, k = model
   subset word 12 bits 0-3 (second uv: bits 8-11). Skinned meshes read positions/normals that a compute pass wrote
   (SkinVBPosView / SkinVBNrmTanView, same quantization).
+- Forward-lit PS 14 inputs (RDEF; t/s/b = HLSL register, space 0). Constant buffers: b0 GlobalViewportCBuffer
+  (608 B: ViewToWorld 0, CamWorldToClip 64, ViewToScreen 464, ScreenToViewA/B 496/512, LinearDepthConsts 520,
+  Dimensions 528), b1 MatDrawCB (32 B: RenderFlags, SceneObjectGpu = index into t103, SubsetMaterialGpu,
+  AlphaOverrides), b6 GlobalWorldCBuffer (1184 B: ScreenToLightLookup 32, LightLookupZBinScale 40, WordCount 44,
+  fog 48-239, Ssao factors 240-255, AdaptedLuminance 268, KeyLightColorLinear 272, PenumbraRadius 284, KeyLightVec
+  288, LodConsts 304, FarLodConsts 320, LodPlanesX-W 336-399, WorldToLight0-2 400-447, LodScale/Bias/Clamp float4[8]
+  448/576/704, CloudShadowConsts 848, LightGrid center/occl bias/colour mod/bleed 864-895, EnvProbeColorModulation
+  944, EnvProbeZBinScale 968, EnvProbeLookupWordCount 972, ToneMapHdrScale 1068, KeyLightDiscTan 1148, TapScale
+  1152), b7 GlobalVolumeFlagBuffer, b13 MultiCustomMaterialCB (2064 B, the material's constants).
+  Local lights are clustered: t71 LightLookupView (per screen tile, a bit per light) and t72 LightZBinView (per
+  depth bin, first/last light) select from t73 Lights (128 B: WorldAxisX/Y/Z 0/16/32 with BulbRadius 12,
+  BulbLength 28, BulbPushForward 44; WorldPos 48, InvAttenRadius 60, LinearColor 64, SpecIntensity 76, ConeParams
+  80, CutOn/OffDepth 88/92, ZBinMinMax 96, BitFlagsVFog 100, ModIdAndGoboId 104, ClipVolumeInfo 108,
+  ShadowMapInfo 112, ShadowVolumeInfo 116, RcpConeSinAngle 120) and t74 LightVolumes (128 B: TransformMat 0,
+  AtlasCoords 64, Extents 80, Fade 92, FalloffNeg 96, ShadowTexelScale 108, FilterRadiusOrFalloffPos 112, RampIn
+  124). Env probes the same way: t59 EnvProbeLookupView, t62 EnvProbeZBinView, t61 EnvProbeEnvs (128 B: WorldToObj
+  rows 0/16 + ZFlip 28, Trans 32, FadeAtten 12, Flags 44, RcpExtents 48, CubeArrayIndex 60, RcpFalloffPos/Neg
+  64/80, ProxyDist 76/92/96/108, Offset 112, ZBinMinMax 124), cubes in t60 EnvProbeArray, t58 EnvProbeDefault.
+  Shadows: t64 ShadowAtlas (key-light cascades and local lights) with s4 g_ShadowCompSampler, t65 CloudShadowMap,
+  t99 RayTracedShadows. Indirect: t75/t76 LightGridLookup/LightGridData (16 B: Radiance, OcclAndScale), t80/t105
+  proxy lights, t86 Ssgi, t66 AoSsrBuffer, t115 SSRFinalTex. Also t69 GoboAtlas, t70 FogColorCubeMap, t81
+  VolumeFlagBitset, t102 MaterialView, t103 SceneObjectView, t107 NoiseMap, t121/122 volumetric
+  scattering/absorption; material textures t0-t25 with samplers s0-s15.
 - Global programs in Spider-Man2.exe (index = order of SM5 containers by file offset; scratch shaders/exeindex.py):
   #770 CS skinning (g_SkinMatsView, g_MainVBSkinClusterView, g_ModelSkinning -> g_ModelStdVertexOutput, 185 KB);
   #54/58/60/66 vertex morph / deform / smooth, #92-96 vertex tension (drives the wrinkle masks), #106 Ziva
