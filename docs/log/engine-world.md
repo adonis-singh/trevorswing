@@ -392,3 +392,20 @@ Fixes made while comparing:
 - **Tools:** `mrftool clipsets` prints the flags; `gta_mv_network trace` prints every frame line; `mvsync_cmp.py`
   pairs by clip duration (mvsync_rec names clips by duration) and skips GTA's second pass. Other armed peds' syncs
   (d5d4a88/d5d3f88/d5d4988: stand_intro_turn0r, wstart_l_-90, unholster) stay in mvsync_rec's output.
+
+## 2026-10-02: MoVE transition modifiers, sync count, tag gate (gta_mv_network 13 -> 2 mismatches)
+
+- **Modifiers (dd50e3cd):** 0x1fcda90 passes `(flags>>24)&7` to 0x1fce350, which makes an easing object (vtable
+  0x27237b0, evaluate 0x1d3dab0): SlowInSlowOut (1-cos pi t)/2, SlowOut sin(pi t/2), SlowIn 1-cos(pi t/2), None
+  linear. The blend weight itself advances linearly at 1/duration (0x22df990); the curve is used in the pose only.
+  13 -> 13 sync, curve in tag weights gives 10 more.
+- **Transition-sync count (f531956b):** a side counts 1 + the inlined machines from its state's root down the
+  fallbacks (2 for a9696a25/279eb820/2ff5e9c0, 3 for pedmotion 09a5b381). 13 -> 9.
+- **Leaving into sub-networks (f531956b):** onfootaiming inside 09a5b381 starts no e292ccf1 -> 9b3c998d at
+  sync_strafe_armed 5332 while its state is being left. 9 -> 3.
+- **Tag gate (c893885c):** a timed layer's tag weight is (1 + inlined chain) * tPrev, 0 s layers 1; replaces the
+  first-update silent rule. sync_run_stop 1315 and gate_terrain 3395 now match. Tried and worse: no state-machine
+  restart (163), restart except under Blend/BlendN (136), plain tPrev with 0 s layers at 0 (29). 3 -> 2.
+- **Open:** sync_terrain 6627 (1c2b5199 want 1 got 0). Our candidates at update 6626 are walk_turn_l4 at phase
+  0.41 in the a9696a25 layer entered at 6624 (w 0.004); GTA's player syncs show walk_turn_l4 at phase 0.068 and
+  weight 0, walk_turn_l3 0.136. Not found yet which clip GTA reports from.
