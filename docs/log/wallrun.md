@@ -350,3 +350,8 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   in AnimEntry. wallrun_basis_oracle (0xf56fe0 itself, its lookups stubbed): 500,000 cases, 1,000,000 checks, 0
   mismatches; mutations 4/10, 6 equivalent. wallrun_host 96/96 unchanged (the AnimEntry run's frames and re-entry
   the same).
+- SwingAnim::frameRoot (ported.h): the graph +0x538 record with the translation in the root's frame at the step's
+  start, one helper for launch (its copy deleted), ToLedge's mover step, AnimTo's FrameDelta, AnimEntry's FrameRoot,
+  TopMount's RootStep (0x425ee0 copies the record) and CornerSling. wallrun_host 96/96 (the AnimEntry run's top
+  46.66 -> 46.67 m), launch_host passes. Still clip space: wallcrawl.cpp, swingkick.cpp, graph_facing.h,
+  scaledledge_base.h.
