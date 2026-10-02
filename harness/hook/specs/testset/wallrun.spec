@@ -1652,3 +1652,206 @@ hook a2wx_move 35145b0
   pre  d      rdx 12
   pre  f      r8 12
   callers 142aa10-142ce30
+
+# HeroStateWallRunIdle (docs/re/wallrun.md): the driver (0x248 bytes) and processor (0x190 bytes) with each
+# function's state before and after, and the engine calls' arguments and results, for wallrun_idle_replay. The
+# base functions (0x1414180, 0x1414280, 0x1414470, 0x14142d0, 0x1413870, 0x1413920) answer from the wrtlx_ hooks,
+# the re-entry 0x1414610 from wrjx_rw_*. Ranges: driver OnEnter 1417f90-14182c3, CheckTransitions 14182d0-1418699,
+# vf21 1414570-1414610, OnExit 14186a0-1418747, refresh batch 1418800-141896b, frame 1418f80-1419214, motion
+# 1419350-14197bf, hover 1413e00-1414020; processor OnEnter 1417a10-1417be0, anim batch 1417c30-1417cff.
+hook wri_enter 1417f90
+  pre  regs
+  pre  this   rcx 0x248
+  pre  req    rdx 0x50
+  pre  cptrs  [rcx+0x128]+0x50 0x2a0
+  pre  inobj  [[rcx+0x128]+0xa0]+0x50 8
+  pre  cam    [[rcx+0x128]+0x108]+0x80 0x60
+  post this   @rcx 0x248
+  post cam    [[@rcx+0x128]+0x108]+0x80 0x60
+hook wrix_mgr 10ba910
+  pre  regs
+  post feet   @rcx+0xd24 12
+  callers 1417f90-14182c3
+hook wrix_desc 3505f00
+  pre  name   rcx 32
+  post regs
+  callers 1417f90-14182c3
+hook wrix_winfo f331d0
+  pre  regs
+  pre  n      rdx 12
+  pre  v      r8 12
+  callers 1418f80-1419214
+
+hook wri_ct 14182d0
+  pre  regs
+  pre  this   rcx 0x248
+  pre  tm7d0  [rcx+0x110]+0x7d0 4
+  pre  tmdir  [rcx+0x110]+0xb04 16
+  pre  wall   [[rcx+0x128]+0x290]+0x11b0 0x94
+  post regs
+  post this   @rcx 0x248
+hook wrix_assist 1138980
+  post regs
+  callers 14182d0-1418699
+hook wrix_jbtn 1138710
+  post regs
+  callers 14182d0-1418699
+hook wrix_fallreact 112b5c0
+  pre  regs
+  pre  p      rdx 12
+  pre  n      r8 12
+  post regs
+  callers 14182d0-1418699
+hook wrix_jump 1111680
+  pre  regs
+  pre  v      rdx 12
+  pre  n      r8 12
+  pre  stk    rsp+0x28 1
+  post regs
+  callers 14182d0-1418699
+hook wrix_7a0 11319b0
+  pre  regs
+  pre  v      r8 12
+  post regs
+  callers 14182d0-1418699
+hook wrix_ledgept f509c0
+  post regs
+  post p      @rdx 12
+  callers 1414570-1414610
+hook wrix_crawl 1123280
+  pre  regs
+  pre  p      rdx 12
+  pre  n      r8 12
+  pre  v      [rsp+0x28] 12
+  post regs
+  callers 1414570-1414610
+hook wrix_fall 1103dc0
+  pre  regs
+  pre  v      rdx 12
+  post regs
+  callers 14182d0-1418699
+hook wrix_jconsume 11396c0
+  pre  regs
+  callers 14182d0-1418699
+hook wrix_launch 111cb10
+  pre  regs
+  post regs
+  callers 14182d0-1418699
+hook wrix_yank 110c770
+  post regs
+  callers 14182d0-1418699
+hook wrix_jpress 11389d0
+  pre  regs
+  post regs
+  callers 14182d0-1418699
+
+hook wri_exit 14186a0
+  pre  regs
+  pre  this   rcx 0x248
+  pre  lock   [rcx+0x128]+0x60 8
+  post regs
+hook wrix_tlock 33cf040
+  pre  regs
+  callers 14186a0-1418747
+hook wrix_sound 2a3eea0
+  pre  regs
+  callers 14186a0-1418747
+
+# The motion (batch 0x1418790 calls it per driver) with the pull 0x14189e0 and the hover.
+hook wri_motion 1419350
+  pre  regs
+  pre  this   rcx 0x248
+  pre  am     [[rcx+0x10]] 0x40
+  pre  cptrs  [rcx+0x128]+0x50 0x2a0
+  pre  inobj  [[rcx+0x128]+0xa0]+0x50 8
+  pre  mover  [[rcx+0x128]+0xf8]+0x400 0x60
+  pre  wall   [[rcx+0x128]+0x290]+0x11b0 0x94
+  post this   @rcx 0x248
+hook wrix_tis 3673d70
+  post regs
+  callers 1419350-14197bf 1418800-141896b
+hook wrix_comp 29bd860
+  pre  regs
+  post regs
+  callers 1419350-14197bf 1413e00-1414020
+hook wrix_comp2 29bea20
+  pre  regs
+  post regs
+  callers 1419350-14197bf 1413e00-1414020
+hook wrix_contacts 351f060
+  post regs
+  post n      @rdx 4
+  callers 1419350-14197bf
+hook wrix_pent 28a8970
+  pre  h      rcx 4
+  post regs
+  callers 1419350-14197bf
+hook wrix_pvel 352f760
+  post v      @rdx 12
+  callers 1419350-14197bf
+hook wrix_clear 1414020
+  post regs
+  callers 1419350-14197bf
+hook wrix_feet_a 350d190
+  pre  regs
+  pre  v      rdx 12
+  callers 1419350-14197bf
+hook wrix_feet_b 350d2f0
+  pre  regs
+  pre  v      rdx 12
+  callers 1419350-14197bf
+hook wrix_feet_c 350d030
+  pre  regs
+  pre  v      rdx 12
+  callers 1419350-14197bf
+hook wrix_cfg 107dd60
+  post regs
+  post b0     rax+0xb0 4
+  callers 1413e00-1414020
+hook wrix_mset 3505730
+  pre  regs
+  pre  v      r8 12
+  callers 1419350-14197bf
+hook wrix_send 3678bf0
+  pre  regs
+  callers 1419350-14197bf
+
+hook wri_refresh 1418800
+  pre  regs
+  pre  drv    [rcx] 0x248
+  pre  now    img+0xc10e6e0 8
+  post regs
+  post drv    [@rcx] 0x248
+hook wrix_since 3678de0
+  post regs
+  callers 1418800-141896b
+hook wrix_upd 3678d40
+  pre  regs
+  callers 1418800-141896b
+hook wrix_usend 3678e20
+  pre  regs
+  callers 1418800-141896b
+
+# Processor: OnEnter, the anim batch and the frame batch (vf20 0x1413920 through 0x1414140).
+hook wrip_enter 1417a10
+  pre  regs
+  pre  this   rcx 0x190
+  pre  req    rdx 0x50
+  post this   @rcx 0x190
+hook wrix_panim 3673ad0
+  pre  regs
+  callers 1417a10-1417be0 1417c30-1417cff
+hook wrip_anim 1417c30
+  pre  regs
+  pre  proc   [rcx] 0x190
+  post regs
+  post proc   [@rcx] 0x190
+hook wrix_nearend 3673e50
+  pre  regs
+  post regs
+  callers 1417c30-1417cff
+hook wrip_frame 1417d00
+  pre  regs
+  pre  proc   [rcx] 0x190
+  post regs
+  post proc   [@rcx] 0x190
