@@ -153,7 +153,7 @@ def main() -> None:
             break
     ranked = sorted(engine_paths(cfg, spots), key=lambda r: r["height_err_m"])
     variants = [{**r, "spot": {**r["spot"], "heading": round((r["spot"]["heading"] + d) % 360, 1)}, "turned_deg": d}
-              for r in ranked[:a.refine] for d in TURNS_DEG]
+                for r in ranked[:a.refine] for d in TURNS_DEG]
     for r in sorted(ranked + engine_paths(cfg, variants), key=lambda r: r["height_err_m"]):
         print(json.dumps(r), flush=True)
 
