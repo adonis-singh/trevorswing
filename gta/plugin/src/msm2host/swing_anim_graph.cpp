@@ -207,7 +207,7 @@ std::optional<msm2::Mat4> GraphSwingAnim::posedJoint(uint32_t hash) const {
 
 void GraphSwingAnim::frameStart(float dt) {
     for (auto& [joint, p] : entityPose_) p = graph_.LayerJointPosition(0, jointSample(joint));
-    graph_.Advance(dt);
+    graph_.Advance(dt, nullptr);
     events_ = graph_.Events();
 }
 

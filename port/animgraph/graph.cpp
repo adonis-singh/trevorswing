@@ -1212,7 +1212,14 @@ std::optional<Vec3> Graph::LayerJointPosition(int layer, const JointSample& samp
 
 // ---- clock ------------------------------------------------------------------------------------------------
 
-void Graph::Clock(Instance& in, float dt, const SyncRecord* src, bool sync) {
+void Graph::Clock(Instance& in, float dt, const SyncRecord* src, bool sync, const Emit* emit) {
+  if (in.cls->nodes() == 0) {
+    if (emit) {
+      emit->cmds.Empty(1, uint8_t(in.layer));
+      in.flags |= kPushed;
+    }
+    return;
+  }
   in.step = dt * in.rate;
   in.synced = false;
   BindTags(in);
@@ -1235,7 +1242,10 @@ void Graph::Clock(Instance& in, float dt, const SyncRecord* src, bool sync) {
     in.phase = p;
     in.stepPhase = d;
   }
-  Evaluate(in, in.cls->root(), nullptr);
+  in.flags &= ~kPushed;
+  const uint16_t before = emit ? emit->cmds.Nodes() : 0;
+  Evaluate(in, in.cls->root(), emit);
+  if (emit && emit->cmds.Nodes() != before) in.flags |= kPushed;
   in.window = Rec(in.blob, in.cls->root());
   ++in.updates;
 }
@@ -1412,7 +1422,7 @@ void Graph::UpdateBlends(float dt, bool setCurrent) {
   }
 }
 
-void Graph::Advance(float dt) {
+void Graph::Advance(float dt, const Emit* emit) {
   probes_.clear();
   UpdateBlends(dt, true);
   std::vector<int> order;
@@ -1424,6 +1434,29 @@ void Graph::Advance(float dt) {
     const SyncRecord& first = slotRecord_.at(order.front());
     if (!(first.phase < 0.0f)) src = &first;
   }
+  // 0x28d5050's entries: weight, non-additive ones over the layer's running sum, the slot's min(sum, 1).
+  struct Entry {
+    Instance* in;
+    float w;
+  };
+  std::vector<Entry> entries;
+  std::unordered_map<int, float> slotWeight;
+  for (const int layer : order) {
+    float sum = 0.0f;
+    for (Instance* in : layers_.at(layer)) {
+      float w = in->flags & (kBlendIn | kBlendOut) ? in->weight : in->flags & kWeightHeld ? in->weight : 1.0f;
+      if (!(in->flags & kAdditive)) {
+        sum += w;
+        w = w / MaxSS(sum, FLT_MIN);
+      }
+      entries.push_back({in, w});
+    }
+    slotWeight[layer] = MinSS(sum, 1.0f);
+  }
+  const bool single = entries.size() == 1 && (entries[0].in->flags & kAdditive);
+  if (emit && single) emit->cmds.Empty(0x80, 0x7f);
+  int prevLayer = entries.empty() ? 0 : entries[0].in->layer;
+  size_t e = 0;
   for (size_t k = 0; k < order.size(); ++k) {
     const int layer = order[k];
     for (Instance* in : layers_.at(layer)) {
@@ -1438,10 +1471,22 @@ void Graph::Advance(float dt) {
         }
       }
       Bind(*in);
-      Clock(*in, dt, src, sync);
+      Clock(*in, dt, src, sync, emit);
       slotRecord_.at(layer) = in->window;
       src = &in->window;
       prev = in;
+      if (emit) {
+        const bool additive = in->flags & kAdditive;
+        if (layer == 0 && in == CurrentMut(0)) emit->cmds.MarkTop();
+        if ((e > 0 && (in->flags & kPushed)) || single) {
+          const bool changed = layer != prevLayer;
+          const uint8_t d = changed && layer == 0x17 ? 1 : 5;
+          emit->cmds.Blend(changed && !additive ? slotWeight.at(layer) : entries[e].w,
+                           additive ? 2 : uint8_t(((in->flags >> 12) & 4) | 1), 0x7f, 1, d, d, in->flags & kAllEvents);
+        }
+      }
+      prevLayer = layer;
+      ++e;
     }
   }
 }
@@ -1531,7 +1576,7 @@ const Instance& Graph::Probe(uint32_t cls) {
   Instance& in = *probes_.back();
   in.tags = tags_;
   Bind(in);
-  Clock(in, 0.0f, nullptr, false);
+  Clock(in, 0.0f, nullptr, false, nullptr);
   return in;
 }
 
@@ -1600,7 +1645,7 @@ uint32_t Graph::Request(uint32_t anim, float blend) {
   current_[layer] = in.handle;
   inst_.push_back(std::move(own));
   Bind(in);
-  Clock(in, 0.0f, src, sync);
+  Clock(in, 0.0f, src, sync, nullptr);
   return in.handle;
 }
 

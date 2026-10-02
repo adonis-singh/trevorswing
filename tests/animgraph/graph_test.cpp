@@ -176,6 +176,9 @@ struct Stats {
   float rootMaxT = 0, rootMaxQ = 0;
   JointError chestY, locator, locatorAnim;  // the swing's joint reads (a, b, anim), reported (not a pass criterion)
   Count jointAnim;  // 0x28da620's 64-byte locator matrix against InstancePose, bit-exact
+  // 0x2b15dc0 / 0x2b15fe0 (entity joint, locator) against the pose of the graph's commands (0x28d4b80) of the
+  // latest advance and of the one before, bit-exact
+  Count jointLatest, jointPrev;
   uint64_t jointUnposed = 0;   // reads while layer 0 has no clip to pose
 };
 
@@ -326,6 +329,7 @@ int main(int, char** argv) {
     std::set<uint64_t> trickFrames;            // frames the trick processor checks (receives events)
     // The entity's posed joints (anim_joint_a / _b) are the layer-0 pose of the graph before its latest advance.
     std::map<uint32_t, std::optional<Vec3>> entityPose = {{kChest, std::nullopt}, {kLocator, std::nullopt}};
+    std::optional<pose::Pose> latestPose, prevPose;
     // The newest 0x28ce180 instance and, once 0x28d7b40 re-evaluated it after a tag write, its engine address.
     const Instance* probe = nullptr;
     uint64_t probeAddr = 0;
@@ -341,7 +345,14 @@ int main(int, char** argv) {
       }
       for (auto& [joint, p] : entityPose)
         p = g.LayerJointPosition(0, [&](uint32_t key, float time) { return jt.At(d, key, joint, time); });
-      g.Advance(it->second);
+      pose::Commands cmds(0x4000, 0x32, 0);
+      const Graph::Emit emit{cmds, heroClips};
+      g.Advance(it->second, &emit);
+      cmds.Finish();
+      pose::Matrix identity{};
+      for (int i = 0; i < 4; ++i) identity.m[i][i] = 1.0f;
+      prevPose = std::move(latestPose);
+      latestPose = pose::Run(cmds, rig, identity);
       for (const Graph::Event& e : g.Events()) {
         if (e.ev->type == kFallModeEvent) ++portFme[f];
         for (auto& [h, type] : kTrickHandlers)
@@ -636,6 +647,33 @@ int main(int, char** argv) {
         }
         const Vec3 p = *port;
         const Vec3 m = ts::at<Vec3>(std::span<const uint8_t>(dump(rec, r, "m")->data), 0x30);
+        if (!anim) {
+          auto entity = [&](const pose::Pose& pz) {
+            Mat4 joint;
+            if (name == "anim_joint_a") {
+              const auto j = std::find(pz.hashes.begin(), pz.hashes.end(), hash);
+              if (j == pz.hashes.end()) {
+                std::fprintf(stderr, "%s: anim_joint_a of joint %08x, not in the rig\n", dir.c_str(), hash);
+                std::abort();
+              }
+              std::memcpy(&joint, &pz.model[size_t(j - pz.hashes.begin())], 64);
+              return joint;
+            }
+            const pose::Rig::Locator loc = rig.FindLocator(hash);
+            Mat4 offset{};
+            for (int i = 0; i < 4; ++i) offset.r[i] = {loc.offset[i][0], loc.offset[i][1], loc.offset[i][2], 0.0f};
+            offset.r[3].w = 1.0f;
+            std::memcpy(&joint, &pz.model[loc.joint], 64);
+            return Mul(offset, joint);
+          };
+          const uint8_t* want = dump(rec, r, "m")->data.data();
+          for (auto [pz, c] : {std::pair{&latestPose, &s.jointLatest}, std::pair{&prevPose, &s.jointPrev}}) {
+            if (!*pz) continue;
+            const Mat4 got = entity(**pz);
+            ++c->checked;
+            if (std::memcmp(&got, want, 64)) ++c->failed;
+          }
+        }
         if (anim) {
           const pose::Pose pz = g.InstancePose(*g.Current(0), P->xmm_f(3), heroClips, rig);
           const pose::Rig::Locator loc = rig.FindLocator(hash);
@@ -772,6 +810,8 @@ int main(int, char** argv) {
     total.locatorAnim.add(s.locatorAnim);
     total.jointUnposed += s.jointUnposed;
     total.jointAnim.add(s.jointAnim);
+    total.jointLatest.add(s.jointLatest);
+    total.jointPrev.add(s.jointPrev);
     if (s.chestY.n || s.locator.n)
       std::printf("%s: joints chest y %s; locator %s; instance locator %s; %llu unposed\n", dir.c_str(),
                   s.chestY.str().c_str(), s.locator.str().c_str(), s.locatorAnim.str().c_str(),
@@ -798,6 +838,9 @@ int main(int, char** argv) {
               (unsigned long long)total.jointUnposed);
   std::printf("animgraph: 0x28da620 locator matrices from InstancePose %s bit-exact (%llu failed)\n",
               total.jointAnim.str().c_str(), (unsigned long long)total.jointAnim.failed);
+  std::printf("animgraph: entity joints (0x2b15dc0, 0x2b15fe0) from the graph's commands: latest advance %s, "
+              "the one before %s bit-exact\n",
+              total.jointLatest.str().c_str(), total.jointPrev.str().c_str());
   std::printf("animgraph: current of class (0x28cc1a0) %s match (%llu failed, %llu on unknown layers); retagged "
               "instance (0x28f3b50 + 0x28d7b40) %s (%llu failed)\n",
               total.findLayer.str().c_str(), (unsigned long long)total.findLayer.failed,

@@ -213,6 +213,11 @@ uint8_t* Commands::Empty(uint16_t kind, uint8_t tag) {
   return reinterpret_cast<uint8_t*>(cmdEmpty(buffer_.data(), kind, tag));
 }
 void Commands::Finish() { cmdFinish(buffer_.data()); }
+void Commands::MarkTop() {
+  uint8_t* h = buffer_.data();
+  const uint8_t* stack = reinterpret_cast<const uint8_t*>(Get<uint64_t>(h + 8));
+  Put<uint16_t>(h + 0x20, uint16_t(Get<uint16_t>(stack + 8 * Get<int16_t>(h + 0x1c)) - Get<uint16_t>(h + 0x10)));
+}
 
 Pose Run(const Commands& commands, const Rig& rig, const Matrix& parent) {
   if (Get<uint32_t>(commands.Data()) & 0xf0000) Fail("command buffer with errors");

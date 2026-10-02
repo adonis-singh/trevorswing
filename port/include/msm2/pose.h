@@ -64,6 +64,8 @@ class Commands {
   uint8_t* Empty(uint16_t kind, uint8_t tag);
   // 0x2920b00: fixes the root.
   void Finish();
+  // 0x2920cb0: header +0x20 = the top node's offset relative to header +0x10 (the graph's root motion node).
+  void MarkTop();
   const uint8_t* Data() const { return buffer_.data(); }
   // Header +0x18: the nodes pushed so far (0x28db880 compares it around a child's evaluation).
   uint16_t Nodes() const;

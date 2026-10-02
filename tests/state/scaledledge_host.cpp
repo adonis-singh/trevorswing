@@ -266,7 +266,7 @@ int main(int argc, char** argv) {
       else
         clipReads(*n, anim, served, other);
     }
-    anim.heroGraph().Advance(0.0f);
+    anim.heroGraph().Advance(0.0f, nullptr);
   }
   served.print("TransitionLedgeGrab clips");
   other.print("other clips (free-run mount, SprintMount)");

@@ -710,3 +710,22 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   one override write dropped 6,660; loop wrap f1 = (f0 + 1) % n 17 on the full set (0 on 40 per set); B frame's
   denominator in place of A's and mask records ignored 0 on the full set: no hero clip animates the denominator or
   has mask records, so these two paths are unchecked by the data.
+
+## 10-03 Pose VM and graph pose emission (row 9 steps 2-3)
+
+- Samplers: AnimCmd_SampleClip 0x2933f30 always takes 0x28c4450 (SIMD, base pose 0x28c5c40: shifts >= 32 give 0,
+  byte 15 and override values sign-extended). `AnimClip::SampleSimd`; `animclip_oracle` checks both samplers:
+  3560 clips, 2,276,352 checks, 0 mismatches (was 3611 mismatches on Peter's joints 43/221 scale before the fix).
+- Pose VM (3b325324): AnimOps_Run 0x2921c50 and the emitters lifted by re/pose/lift.sh; `pose_oracle` 2000 random
+  trees, 10,000 checks, 0 mismatches.
+- Start sync (f1ce4fe0): swing queries 24545/24545 as before on the full set; other callers (not a criterion)
+  127356 -> 127349 exact, 135153 -> 134065 approx of 190362.
+- Emission (9040e8bf): `Graph::Evaluate` is 0x28d75c0's dispatch with the emitters (docs/re/anim.md, Pose emission);
+  `InstancePose` is 0x28da330 / 0x28db610; `Clips` resolves lookup keys in the hero's animset stack. animgraph
+  compares the swing's 0x28da620 calls (anim_joint_anim) 64 bytes exact: air_tricks + corners_turns 399/417, all 18
+  failures Miles (joint 226, a pure x rotation, 2-4 ulp in rows 1-2); Peter 303/303.
+- Entity pose (for anim_joint_a/b, entity +0xd8): AnimTreeEvaluateJob 0x2922830 kind 0 runs AnimOps_Run(job +0xa0
+  matrices, +0xa8 local, &job +0x80 (zeroed), +0x10 commands, &job +0x20 rig copy, +0x70, +0x78, u16 +0xc, +0xb0
+  skeleton, arena); the job is filled by 0x28b3fc0 from 0x28cb1f0: matrices *0x3098620(skel +0xd8), local null, rig
+  model +0x138, +0x70 = rig +0x28 (section 0x0AD3A708) + 0x10, +0x78 = 0x2b15b80(skel), +0xc = 0x2b15b30(skel),
+  kind 3 when the buffer header has 0x40000000.

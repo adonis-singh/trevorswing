@@ -102,9 +102,11 @@ struct Data {
 
 // Instance flag bits (+0x04).
 enum : uint32_t {
+  kAdditive = 0x2,  // an additive layer entry (0x28d5050 entry +8 bit 0)
   kLoop = 0x4,
   kAllEvents = 0x100,  // its layer crossfade keeps both sides' events (0x28d4f3b, AnimCmd_EmitBlend +4 bit 3)
   kNoSync = 0x200,
+  kPushed = 0x20000,  // its last clock pushed a pose node (0x28db140)
   kActive = 0x80000,
   kBlendIn = 0x100000,
   kBlendOut = 0x200000,
@@ -172,7 +174,15 @@ class Graph final : public anim::AnimGraph {
   // slot's +0x1c when that has a phase); an instance phase-syncs to it when it follows an instance of its own
   // layer that synced, or (flags 0x400 / 0x800) when the previous layer's / the first layer's current synced;
   // never with class flag 0x200 or a source without a phase. Each returned record goes to its layer slot +0x1c.
-  void Advance(float dt);
+  // With emit (0x28d4560 flags 8), the clocks emit the graph's pose commands (0x28d4b80): per instance its nodes,
+  // each after the first blended onto the ones before at its entry weight (0x28d5050: 1, the crossfade weight, or
+  // +0x410 with kWeightHeld; non-additive ones divided by the layer's running sum), a new layer at its slot's
+  // min(sum, 1); a single additive instance onto an empty pose.
+  struct Emit {
+    pose::Commands& cmds;
+    const Clips& clips;
+  };
+  void Advance(float dt, const Emit* emit);
   // Actor tags (kFallMode etc.) read by tag bindings and clip groups; value 0 removes the tag (0x28f3b50).
   void SetTag(uint32_t key, uint32_t value);
   std::vector<std::pair<uint32_t, uint32_t>> Tags() const { return {tags_.begin(), tags_.end()}; }
@@ -346,17 +356,13 @@ class Graph final : public anim::AnimGraph {
   void StopInstance(Instance& in);  // 0x28d1a20(sub, in, 1.0, 0) and its 0x28d5610 on every layer
   // 0x28db140: mode 0 (sync) phase-syncs the starting clips to src, mode 1 only runs the graph's own syncs (a clip
   // node's new clip, a blend's new child). The result is in.window.
-  void Clock(Instance& in, float dt, const SyncRecord* src, bool sync);
+  void Clock(Instance& in, float dt, const SyncRecord* src, bool sync, const Emit* emit);
   void Bind(Instance& in) const;                  // 0x28d4ac0
   void BindTags(Instance& in) const;              // 0x28d9da0 first loop
   // Durations and sync records, 0x28da200. sync bit 0: phase-sync a clip that starts to the record src (none: the
   // sync fails, the clip starts at 0); bit 1: a second blend child, whose synced start is not stepped back.
   void Node(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src);
   void ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src);  // 0x28dc900
-  struct Emit {
-    pose::Commands& cmds;
-    const Clips& clips;
-  };
   // 0x28d75c0's evaluation at the clocked phase: the nodes' sync records and, with emit, their pose commands.
   void Evaluate(Instance& in, uint32_t off, const Emit* emit);
   const ClipDef* Resolve(const ClipDef& c, Instance& in) const;  // 0x28f87c0 / 0x28f70b0
