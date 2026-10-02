@@ -1618,13 +1618,14 @@ private:
         // have 8 on some (landing allowed), SwingJump and Swing never, 0x10 no state.
         // STAND-IN: bit 8 from the host's landing test, as the camera's.
         bool StateFlag(uint32_t mask) override {
+            if (o->onGround_) return false;  // ground() frames are Run/Idle, not the Jump/Fall move_ still holds
             const Move m = o->move_;
             if (mask == 0x20) return m == Move::Fall;
             const bool jump = m == Move::Jump || m == Move::Fall || m == Move::SwingRelease || m == Move::LaunchAir;
             return mask == 8 && jump && o->grounded();
         }
         bool FallLocal(float* diveTime, bool* dive) override {
-            if (o->move_ != Move::Fall) return false;
+            if (o->onGround_ || o->move_ != Move::Fall) return false;
             std::memcpy(diveTime, o->air_.image() + 0x3a0, 4);
             *dive = o->air_.image()[0x3a8] != 0;
             return true;

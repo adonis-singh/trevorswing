@@ -302,3 +302,8 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
 - Cause: macro() fell through to 0x20 (Jump/Fall) on ground() frames. The tracker's air mask 0x10001020 and its
   sticky exertion mask 0x10183024 both take 0x20, so a standing ped stayed in exertion. MSM2's Run/Idle macro is 0
   (dropoff-hunter.md, dev/dropoff-1). Fix: macro() is 0 on ground() frames.
+- The macro fix alone (9a0ad29c) was not enough: sbslaunch2-20261002-193455 still had +0x76f 0x30 on the standing
+  ped and the same 1.7 m lead. The tracker frame host's StateFlag(8) (landing) is true for a Jump/Fall move_ that is
+  grounded(), and on ground() frames move_ still holds Fall. StateFlag and FallLocal now answer false on ground()
+  frames. tse_game without the takeoff seed (ground() from row 0): 9a0ad29c +0x76f 0x30 from row 1, exertion 2.1 s by
+  row 90; the fix 0x0 and 0.
