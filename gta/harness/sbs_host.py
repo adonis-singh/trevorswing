@@ -17,8 +17,7 @@ x, y, roof z, heading: where the hero path starts and the direction it leaves in
 HeroStateJump at the MSM2 hero's takeoff row with his recorded request and facing, plugin
 `swing_enter_jump <row> <hex> <fx> <fz>`; lead ruling 10-01 21:37, for the perch jump the host does not have), or `start_perch` (true: the host starts in
 HeroStateBeamIdle on the GTA point perch at the spot from script frame 0, plugin `swing_enter_perch 0`; the spot is a
-perch from sbs_spot.py, and GTA's camera starts at MSM2's row-0 yaw and pitch: there is no turn calibration and no
-lead pass, the host plays the whole script). Every run also gives the host MSM2's hand per web zip (plugin
+perch from sbs_spot.py, and GTA's camera starts at MSM2's row-0 yaw and pitch: there is no turn calibration, the host plays the whole script). Every run also gives the host MSM2's hand per web zip (plugin
 `zip_hands`, from the recording's zip_p_enter): where both hands can attach, MSM2 drops one by a random draw from the
 game's RNG, which the host's RNG does not reproduce.
 
@@ -32,11 +31,10 @@ path at that row (msm2_cam_off; a standing jump's direction is the snapped stick
 camera by rate x frame time, so the turn differs with the frame rate (sbs-20261002-091544: 121 deg in the run, 160
 in the dry run, Trevor jumped 39 deg off): the plugin also sets that yaw CAMERA_SET_ROWS rows before the first stick
 row (padscript_camera), with MSM2's camera pitch there (the traversal's camera starts from GTA's), and the run fails
-if the camera yaw or pitch is more than 1 deg off at the hand-over. Until the traversal
-takes over (the host's ground jump or RT), GTA moves Trevor, a different distance than the MSM2 hero moves; so the
-rows before the first RT row are played once from the spot (with the takeoff seed armed, as in the run), and Trevor then starts the difference at the hand-over
-frame (the first frame the host state is not "gta", else the RT row) further along the heading (on GTA's collision
-there, from a downward ray). Differences after the hand-over are the port's and stay in the video. Then the
+if the camera yaw or pitch is more than 1 deg off at the hand-over. The MSM2 hero stands on the spot until his
+takeoff (the hand-over row), and the plugin holds Trevor there until it (swing_enter_jump; GTA's own run start moved
+him 0.13 m in the 3 stick rows before it, sbs-20261002-175741); the run fails if either moves more than TRAVEL_MAX_M
+before the hand-over. Differences after the hand-over are the port's and stay in the video. Then the
 script's rows up to the window end play through the plugin's `padscript` command (msm2host/padscript.h: one row per
 frame; on the ground A is the host's jump, RT is the mode switch) while the plugin logs sbs_<cfg>.csv and capture.py
 records GTA's gamescope (sbs_<cfg>.mkv). sbs_<cfg>.json: config, padscript_start (GTA frame of script frame 0), clock
@@ -112,6 +110,7 @@ RAY_FLAGS = 19  # map, vehicles, objects: what the host's own queries test (msm2
 BODY_HEIGHTS = (0.5, 1.5)  # metres above the feet the path rays run at
 FOLIAGE_FLAGS = 256  # GTA shape test flag for foliage
 CAMERA_SET_ROWS = 3  # the plugin sets GTA's camera yaw this many rows before the first stick row (padscript_camera)
+TRAVEL_MAX_M = 0.01  # hero travel before the hand-over: both stand on the spot until it
 
 
 def gta_point(r: dict, k: str) -> np.ndarray:
@@ -344,7 +343,7 @@ def run(cfg_path: Path) -> None:
         cam_rel = cam_off
         cam_yaw_want = (s["heading"] + cam_off + 540) % 360 - 180
         cam_pitch_want = msm2_cam_pitch(cfg, 0)
-        hand, gta_m, msm2_m = 0, 0.0, 0.0
+        hand, msm2_m = 0, 0.0
         place(cam_rel, cam_pitch_want)
     else:
         place(0)
@@ -360,28 +359,13 @@ def run(cfg_path: Path) -> None:
             raise RuntimeError(f"right stick in rows {cam_row}-{first - 1}, where the camera is set")
         cam_yaw_want = (s["heading"] + cam_off + 540) % 360 - 180
         cam_pitch_want = msm2_cam_pitch(cfg, cam_row)
-        lead_pad = sdir / f"lead_{name}.pad"
-        write_pad(rows[:entry + 1], dts, lead_pad)
-        pos = gtactl.out_size()
-        if seed:
-            send("swing_enter_jump " + " ".join(map(str, seed)))
-        send(f"padscript_camera {cam_row} {cam_yaw_want} {cam_pitch_want}")
-        send(f"log sbs_{name}_lead")
-        send(f"padscript {lead_pad}", entry / 30 + 60)
-        frames(5)
-        send("log off")
-        f0 = int(parse(gtactl.wait_event("padscript_start", pos, 5))["frame"])
-        lead_log = {int(r["frame"]): r for r in csv.DictReader(open(gtactl.CTL / f"sbs_{name}_lead.csv"))}
-        hand = next((k for k in range(entry + 1) if lead_log[f0 + k]["host"] != "gta"), entry)
-        gta_m = math.dist(*[(float(lead_log[f]["x"]), float(lead_log[f]["y"])) for f in (f0, f0 + hand)])
+        hand = entry
         export, s0 = msm2_export(ROOT / cfg["msm2"])
         ex = {int(r["frame"]) - s0: r for r in csv.DictReader(open(export))}
         msm2_m = math.dist(*[(float(ex[f]["px"]), float(ex[f]["pz"])) for f in (0, hand)])
-        idle()
-        s = ahead(msm2_m - gta_m)
-        print(f"hand-over at script frame {hand}: MSM2 hero {msm2_m:.2f} m, Trevor {gta_m:.2f} m from the spot; start {s}",
-              flush=True)
-        place(cam_rel)
+        if msm2_m > TRAVEL_MAX_M:
+            raise RuntimeError(f"MSM2's hero moves {msm2_m:.3f} m before the takeoff at {hand}; swing_enter_jump holds "
+                               f"Trevor on the spot until then")
 
     gs = subprocess.run([str(ROOT / "gta/harness/gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
     cap = subprocess.Popen([sys.executable, str(ROOT / "harness/capture.py"), gs, str(sdir / f"sbs_{name}.mkv"),
@@ -413,7 +397,9 @@ def run(cfg_path: Path) -> None:
     log = gtactl.CTL / f"sbs_{name}.csv"
     for f in (log, gtactl.CTL / f"sbs_{name}_bones.csv", gtactl.CTL / f"sbs_{name}_world.csv"):
         shutil.copy2(f, sdir / f.name)
-    before_hand = next(r for r in csv.DictReader(open(sdir / log.name)) if int(r["frame"]) == int(start["frame"]) + hand - 1)
+    logged = {int(r["frame"]): r for r in csv.DictReader(open(sdir / log.name))}
+    before_hand = logged[int(start["frame"]) + hand - 1]
+    gta_m = math.dist(*[(float(r["x"]), float(r["y"])) for r in (logged[int(start["frame"])], before_hand)])
     cam_err = (float(before_hand["cam_rz"]) - cam_yaw_want + 540) % 360 - 180
     pitch_err = float(before_hand["cam_rx"]) - cam_pitch_want
     core = ROOT / "gta/plugin/build/TrevorSwingCore.dll"
@@ -433,6 +419,8 @@ def run(cfg_path: Path) -> None:
              "host": parse(send("swing"))}
     (sdir / f"sbs_{name}.json").write_text(json.dumps(meta, indent=1))
     print(json.dumps(meta, indent=1))
+    if gta_m > TRAVEL_MAX_M:
+        raise RuntimeError(f"Trevor moved {gta_m:.3f} m before the hand-over at {hand}")
     if abs(cam_err) > 1 or abs(pitch_err) > 1:
         raise RuntimeError(f"camera yaw {cam_err:.2f}, pitch {pitch_err:.2f} deg off at the hand-over (padscript_camera "
                            f"row {cam_row})")

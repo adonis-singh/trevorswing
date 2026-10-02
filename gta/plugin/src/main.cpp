@@ -783,6 +783,9 @@ void handle(long id, const std::vector<std::string>& a) {
                                if (first)
                                    reply(0, "evt", fmt("padscript_start frame=%d frames=%d qpc_us=%lld",
                                                        msm2host::g_padScript.startFrame, frames, qpcMicros()));
+                               if (g_armedJump.row >= 0)
+                                   ENTITY::FREEZE_ENTITY_POSITION(PLAYER::PLAYER_PED_ID(),
+                                                                  frame < msm2host::g_padScript.startFrame + g_armedJump.row);
                                if (g_armedJump.row >= 0 && frame == msm2host::g_padScript.startFrame + g_armedJump.row) {
                                    g_host.groundEntry = true;
                                    g_host.forceEnter(nullptr, &g_armedJump.seed);
@@ -833,7 +836,9 @@ void handle(long id, const std::vector<std::string>& a) {
     } else if (c == "swing_enter_jump") {
         // swing_enter_jump ROW HEX FX FZ: for the next padscript, enter traversal mode in HeroStateJump with this
         // request on the frame that reads row ROW, before the host's step of that frame, the hero facing (FX, 0, FZ);
-        // until then the host takes no ground jump of its own (the script's earlier A presses are Peter's perch).
+        // until then the host takes no ground jump of its own (the script's earlier A presses are Peter's perch) and
+        // the ped is held in place (MSM2's hero does not move before the takeoff; GTA's run start moved Trevor 0.13 m,
+        // sbs-20261002-175741).
         // HEX: the 0xb0 bytes of a recorded HeroStateJumpLocal_OnEnter 'data' (FallData), FX FZ the hero's forward
         // there (pre 'xform' row 2), both turned into the host's frame (MSM2 space).
         const std::string& h = a.at(2);
