@@ -187,3 +187,11 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
 - feelcheck on all frames: anim_playing 541/557, root step max 24.2 (3532), no fall line issues: pass.
 - Pass 2 (exit2.pad) tests still / half / full stick after the get-up, then Y into a tailgater at
   21.7,-761.2 h150 (driver door toward the walk line), RT, RT + steer, LT.
+
+## 10-02 10:05 demo26 truck, exit2 fall-through
+- demo26-20261002-094357 (head 28c08f27+): truck landing local -0.04,0.32,1.44, rides 400 frames. feelcheck failed
+  only on 3070-3071 (74 + 104 deg): swing_drop teleports from the streaming spot and the root bone lags one frame.
+  From 3072: anim 27/29, step 3.4: pass. demo_video marks the truck segment 3 frames after the drop (7f9d744a).
+- exit2-20261002-094805: the boot camera was at ~240 deg, so the same pad went the other way (exit1: 61.8).
+  exit_gta.py now arms padscript_camera 0 61.8. Fall at 208.4,-855.1 at -30 m/s passed the ground (29.45) between
+  3412 and 3414 and never landed; EngineWorld ray there hits 29.452 (data/scratch/gta-host/fallthru/ray.cpp).
