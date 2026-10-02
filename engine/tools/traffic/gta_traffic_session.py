@@ -2,10 +2,11 @@
 """engine-traffic's GTA recording session (gta-re/session.py start/reset/stop under the gta5 lock owner engine-traffic):
 loads frame.spec, traffic_ai.spec and population.spec, teleports Trevor to Legion Square with the wanted level held at 0,
 waits for the ambient population, records SECONDS of traffic with the pad neutral as data/recordings/gta/<name>, then
-holds the main thread in the next recorded vehicle population call, which first writes the game's memory at its entry
-(the hook's hold with a path: dump_memory with every other thread suspended, <name>/memory.bin, which
-tse_traffic_replay runs the calls on; the call's seq in <name>/memory.seq, for tse_traffic_replay --held), releases it,
-stops the recording once the call has returned (its post dumps) and stops the game.
+HELD times holds the main thread in the next recorded vehicle population call and then in the next ped population
+call, each of which first writes the game's memory at its entry (the hook's hold with a path: dump_memory with every
+other thread suspended) to <name>/held/<hook>.<seq>.bin, which tse_traffic_replay runs the calls on, and lets the game
+run 5 s after each (GTA stops answering 40-70 s after its main thread stops; a dump holds it ~31 s). The recording
+stops after the last held call has returned (its post dumps).
 
   python3 engine/tools/traffic/gta_traffic_session.py <name> [seconds (90)]
 """
@@ -22,6 +23,7 @@ import ctl  # noqa: E402
 import gtactl  # noqa: E402
 
 OWNER = "engine-traffic"
+HELD = 3
 
 
 def main(name, seconds):
@@ -39,12 +41,15 @@ def main(name, seconds):
         ctl.send("wait_frames", "600", timeout=120)
         print("rec_start", ctl.send("rec_start", name), flush=True)
         ctl.send("wait_frames", str(30 * seconds), timeout=30 + 4 * seconds)
-        rec = REPO / f"data/recordings/gta/{name}"
-        held = ctl.send("hold", "veh_population", str(rec / "memory.bin"), timeout=600)
-        print("hold", held, flush=True)
-        (rec / "memory.seq").write_text(held.split()[1] + "\n")
-        ctl.send("release")
-        ctl.send("wait_frames", "2", timeout=30)
+        held = REPO / f"data/recordings/gta/{name}/held"
+        held.mkdir()
+        for _ in range(HELD):
+            for hook in ("veh_population", "ped_population"):
+                r = ctl.send("hold", hook, str(held / f"{hook}.bin"), timeout=600)
+                print("hold", hook, r, flush=True)
+                (held / f"{hook}.bin").rename(held / f"{hook}.{r.split()[1]}.bin")
+                ctl.send("release")
+                ctl.send("wait_frames", "300", timeout=120)
         print("rec_stop", ctl.send("rec_stop", timeout=300), flush=True)
         print("stats", ctl.send("stats"), flush=True)
     finally:

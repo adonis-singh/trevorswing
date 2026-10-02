@@ -1,8 +1,9 @@
 // A hook's recorded calls of GTA's traffic and population code run on recorded state, as tse_vehphys_replay does
 // for ProcessPhysics. Hooks (kEntries): veh_ai, the vehicle AI update 0xdd2140 (traffic_ai.spec: intelligence
 // update 0xf68200 through vf 0x38); veh_population, the vehicle population process 0xf03890; ped_population, the ped
-// population process 0xd6a9d0 (population.spec). Each call's memory is the game's memory at the held last call of the
-// recording (<recording>/memory.bin, the hook's dump_memory; gta_traffic_session.py) with the call's pre dumps over it:
+// population process 0xd6a9d0 (population.spec). Each call's memory is a memory dump of the game at the entry of a
+// held population call (<recording>/held/<hook>.<seq>.bin, the hook's hold with a path; gta_traffic_session.py): with
+// --held each held call's own, else the newest; the call's pre dumps go over it:
 // the image's writable sections start from the dump's values, restored before every call, and a heap page is read
 // from the dump on the first access (a page the game had nothing readable at faults the call). Outputs (post dumps) are compared with the recording right after the entry returns;
 // words only the recording changed or only the replay wrote are counted apart (other threads write the vehicle).
@@ -26,12 +27,12 @@
 // player's ynds): each CPathFind map region slot (0x4426e10 +0x1640, 1024) whose region and nodes are in memory points
 // at the engine's region, its nodes' route-search distances (+0x18) copied from the game's; after the run the
 // slots are restored and the distances copied back before the comparison.
-// --touched out: per call (index in the recording, faulted or not), the heap pages it read from memory.bin (no pre
-// dump of the call covers them; later than the call): "call page first-instruction-RVA faulted" lines, for
+// --touched out: per call (index in the recording, faulted or not), the heap pages it read from the memory dump (no
+// pre dump of the call covers them): "call page first-instruction-RVA faulted" lines, for
 // snap_paths.py.
 // --last N: only the hook's last N calls.
-// --held: only the held call memory.bin is the memory of (its seq in <recording>/memory.seq): the one call whose
-// memory is the game's at its entry, so the only one the original vs recording check is exact for.
+// --held: only the held calls, each on its own dump: the calls whose memory is the game's at their entry, so the
+// ones the original vs recording check is exact for.
 //   tse_traffic_replay <recording dir> <GTA5_Enhanced.dump.exe> <hook> [--calls N] [--last N] [--held]
 //                      [--trace out] [--twice] [--lifted] [--paths paths.tsc] [--touched out]
 #include <fcntl.h>
@@ -42,6 +43,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <filesystem>
 
 #include <set>
 
@@ -132,13 +134,15 @@ constexpr uint64_t kDrain = 0xf7a350, kJobCreate = 0x141e70, kJobEnqueue = 0x141
 constexpr uint64_t kQueues[] = {0x443beb8, 0x4440828, 0x4437478, 0x4445198};
 constexpr uint64_t kQueueCount = 0x3008, kQueueWorkers = 0x4968;
 
-// <recording>/memory.bin: "TSMEM001", u64 image base, u64 image size, then {u64 address, u64 size, bytes} chunks,
+// A memory dump: "TSMEM001", u64 image base, u64 image size, then {u64 address, u64 size, bytes} chunks,
 // page-aligned, in address order (the hook's dump_memory).
 struct GameMemory {
   int fd = -1;
   uint64_t image_base = 0;
   std::vector<uint64_t> starts, ends, offsets;
   void open(const std::string& path) {
+    if (fd >= 0) ::close(fd);
+    starts.clear(), ends.clear(), offsets.clear();
     fd = ::open(path.c_str(), O_RDONLY);
     char magic[8];
     uint64_t hdr[2];
@@ -171,7 +175,7 @@ struct Writable {
   std::vector<uint8_t> pristine;
 };
 
-std::vector<uint64_t> g_loaded;               // heap pages read from memory.bin in this call (reserved, kMaxLoaded)
+std::vector<uint64_t> g_loaded;               // heap pages read from the memory dump in this call (reserved, kMaxLoaded)
 constexpr size_t kMaxLoaded = 1 << 16;
 std::map<uint64_t, uint64_t> g_touched_call;  // --touched: such page -> RVA of the first image instruction to access it
 bool g_touch = false;
@@ -338,7 +342,7 @@ void patch_jump(uint64_t rva, const void* to) {
   p[11] = 0xe0;
 }
 
-// The heap pages of a call's pre dumps, mapped once per call: memory.bin's bytes (0xcd where the game had nothing),
+// The heap pages of a call's pre dumps, mapped once per call: the memory dump's bytes (0xcd where the game had nothing),
 // the dumps over them.
 struct Memory {
   std::vector<std::pair<uint64_t, uint64_t>> runs;
@@ -472,10 +476,16 @@ int main(int argc, char** argv) {
   if (paths_tsc) paths = std::make_unique<tse::paths::PathFind>(paths_tsc);
   uint64_t paths_swapped = 0, paths_runs = 0;
   g_live = rec.image_base;
-  g_mem.open(std::string(argv[1]) + "/memory.bin");
-  if (g_mem.image_base != g_live) {
-    std::fprintf(stderr, "memory.bin's image base %#lx, the recording's %#lx\n", (unsigned long)g_mem.image_base,
-                 (unsigned long)g_live);
+  std::map<std::pair<std::string, uint64_t>, std::filesystem::path> held_dumps;  // (hook, seq) -> dump
+  std::filesystem::path newest;
+  for (auto& f : std::filesystem::directory_iterator(std::string(argv[1]) + "/held")) {
+    const std::string stem = f.path().stem();
+    const size_t dot = stem.rfind('.');
+    held_dumps[{stem.substr(0, dot), std::stoull(stem.substr(dot + 1))}] = f.path();
+    if (newest.empty() || f.last_write_time() > std::filesystem::last_write_time(newest)) newest = f.path();
+  }
+  if (newest.empty()) {
+    std::fprintf(stderr, "%s/held has no memory dumps\n", argv[1]);
     return 2;
   }
   g_loaded.reserve(kMaxLoaded);
@@ -502,14 +512,27 @@ int main(int argc, char** argv) {
   auto [iat, iat_bound] = bound_iat(argv[2]);
 
   auto writable = writable_sections(argv[2]);
-  for (auto& w : writable) {
-    for (uint64_t p = w.lo; p < w.hi; p += 0x1000) {
-      uint8_t page[0x1000];
-      g_mem.read(p - g_exe.base + g_live, page);
-      std::memcpy((void*)p, page, std::min<uint64_t>(0x1000, w.hi - p));
+  std::filesystem::path memory;
+  // The dump's image sections become the calls' starting .data.
+  auto use_memory = [&](const std::filesystem::path& path) {
+    if (path == memory) return;
+    memory = path;
+    g_mem.open(path);
+    if (g_mem.image_base != g_live) {
+      std::fprintf(stderr, "%s: image base %#lx, the recording's %#lx\n", path.c_str(), (unsigned long)g_mem.image_base,
+                   (unsigned long)g_live);
+      std::exit(2);
     }
-    w.pristine.assign((const uint8_t*)w.lo, (const uint8_t*)w.hi);
-  }
+    for (auto& w : writable) {
+      for (uint64_t p = w.lo; p < w.hi; p += 0x1000) {
+        uint8_t page[0x1000];
+        g_mem.read(p - g_exe.base + g_live, page);
+        std::memcpy((void*)p, page, std::min<uint64_t>(0x1000, w.hi - p));
+      }
+      w.pristine.assign((const uint8_t*)w.lo, (const uint8_t*)w.hi);
+    }
+  };
+  use_memory(newest);
 
   static char altstack[1 << 16];
   stack_t ss = {altstack, 0, sizeof altstack};
@@ -547,30 +570,27 @@ int main(int argc, char** argv) {
   auto calls = rec.calls(hook);
   std::map<uint64_t, uint64_t> by_rdx;  // veh_ai: 0xdd2140's edx, full intelligence update (0xf68200 bl) or not
   size_t n = 0, skip = last_calls && last_calls < calls.size() ? calls.size() - last_calls : 0;
-  uint64_t held_seq = 0;
-  if (held) {
-    FILE* f = std::fopen((std::string(argv[1]) + "/memory.seq").c_str(), "r");
-    if (!f || std::fscanf(f, "%lu", &held_seq) != 1) {
-      std::fprintf(stderr, "--held: no seq in %s/memory.seq\n", argv[1]);
-      std::exit(2);
-    }
-    std::fclose(f);
-    if (std::none_of(calls.begin(), calls.end(), [&](auto& c) { return c.seq == held_seq; })) {
-      std::fprintf(stderr, "--held: the recording has no complete %s call %lu\n", hook.c_str(), held_seq);
-      std::exit(2);
-    }
-  }
+  if (held)
+    for (auto& [k, path] : held_dumps)
+      if (k.first == hook && std::none_of(calls.begin(), calls.end(), [&](auto& c) { return c.seq == k.second; })) {
+        std::fprintf(stderr, "--held: the recording has no complete %s call %lu\n", hook.c_str(), k.second);
+        std::exit(2);
+      }
   for (auto& c : calls) {
     if (skip) {
       skip--;
       continue;
     }
-    if (held && c.seq != held_seq) continue;
+    if (held) {
+      auto d = held_dumps.find({hook, c.seq});
+      if (d == held_dumps.end()) continue;
+      use_memory(d->second);
+    }
     if (n == max_calls) break;
     n++;
     Memory m;
     // The call's starting memory: a fresh TEB and TLS block, .data restored, the pre dumps, the bound IAT, empty
-    // serial queues, the pre dumps' heap pages, and the pages read from memory.bin so far reread.
+    // serial queues, the pre dumps' heap pages, and the pages read from the memory dump so far reread.
     auto prepare = [&] {
       thread_setup();
       reset_arena();
@@ -749,7 +769,7 @@ int main(int argc, char** argv) {
     m.unmap();
   }
   std::printf("%zu calls, %lu ran to the end (step and drain), %lu faulted in the drain, %zu heap pages read from "
-              "memory.bin\n",
+              "the memory dumps\n",
               n, (unsigned long)complete, (unsigned long)drain_faults, loaded.size());
   std::printf("  calls by rdx:");
   for (auto [v, k] : by_rdx) std::printf(" %#lx:%lu", (unsigned long)v, (unsigned long)k);
