@@ -73,7 +73,7 @@ struct WebRopes::Impl final : wl::RopeCalls {
         for (Sway& s : sways) {
             take(&s.offset, 4);
             take(&s.type, 4);
-            take(&s.block, sizeof s.block);
+            take(s.block.f, 8);  // type 0xc5c00b23: the rope update reads only these two
         }
         if (o != b.size()) throw std::runtime_error("trailing bytes in web rope tuning " + path);
 
@@ -96,7 +96,7 @@ struct WebRopes::Impl final : wl::RopeCalls {
         for (const Sway& s : sways)
             if (s.offset == off) return s;
         char buf[96];
-        snprintf(buf, sizeof buf, "webline.tswl has no sway for HeroSwingConfig +0x%x (record it)", off);
+        snprintf(buf, sizeof buf, "HeroSwingConfig +0x%x is not a rope config in webline.tswl", off);
         throw std::runtime_error(buf);
     }
 

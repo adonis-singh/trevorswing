@@ -1,6 +1,7 @@
 // The GTA host's web lines (gta/plugin/src/msm2host/webropes.cpp) on the host's tuning: a swing line (kind 2,
 // HeroSwingConfig +0x280) and a zip line (kind 3, +0x448) shot from a moving hand at a fixed point reach it, stay
-// finite and leave the hand; released, they die; a config without a recorded sway block fails.
+// finite and leave the hand; released, they die; the corner line (kind 1, +0x7d8) reaches its point; a config that
+// is not one of webline.tswl's fails.
 //   webropes_host <high_swings.tst> <webline.tswl>
 #include <cmath>
 #include <cstdio>
@@ -89,17 +90,33 @@ int main(int argc, char** argv) {
     line(w, true, 1, {4, 30, 12}, 60);
     line(w, false, 0, {-6, 3, 25}, 40);
 
-    uint32_t h = 0;
+    // The wall run corner's line: kind 1 with WallRunCornerRopeConfig +0x7d8, from the right hand.
     const WebRopes::Hand hands[2] = {handAt({0, 1, 0}), handAt({0.6f, 1, 0})};
-    w.acquire(&h, 1, 1, w.config(0x7d8), 0, 0);
-    w.farPoint(h, {0, 5, 5});
+    const Vec3 corner{3, 4, 6};
+    uint32_t h = 0;
+    int arrived = -1;
+    for (int f = 0; f < 30; f++) {
+        check(w.acquire(&h, 1, 1, w.config(0x7d8), 0, 0), "corner line acquired", f);
+        w.farPoint(h, corner);
+        w.update(hands, 1.0f / 30.0f);
+        const Live l = live(w);
+        check(l.finite && l.ropes == 1, "one finite corner line", f);
+        if (arrived < 0 && length(l.last - corner) < 0.01f) arrived = f;
+    }
+    check(arrived >= 0, "corner line reaches its point", arrived);
+    std::printf("corner line: far end at the point from frame %d\n", arrived);
+    w.release(&h, true, false);
+
+    uint32_t bad = 0;
+    w.acquire(&bad, 1, 1, w.config(0x0), 0, 0);
+    w.farPoint(bad, corner);
     bool threw = false;
     try {
         w.update(hands, 1.0f / 30.0f);
     } catch (const std::runtime_error& e) {
-        threw = std::strstr(e.what(), "+0x7d8") != nullptr;
+        threw = std::strstr(e.what(), "+0x0 ") != nullptr;
     }
-    check(threw, "an unrecorded config (+0x7d8) fails", 0);
+    check(threw, "a config outside webline.tswl fails", 0);
 
     std::printf(g_fail ? "FAIL %d checks\n" : "PASS\n", g_fail);
     return g_fail ? 1 : 0;
