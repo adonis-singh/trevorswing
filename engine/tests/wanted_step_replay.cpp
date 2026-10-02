@@ -12,6 +12,14 @@ namespace {
 
 using Entry = void (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
 
+// Audio state a report hands to the audio thread, which writes it while the call runs: the lines it queues in the
+// police scanner (object 0x3f59810, 0x9999f0), their time stamps 0x3f5fb88 and 0x3f79bf0, and the audio RNG 0x3fa337c.
+bool audioHandedOff(uint64_t a) {
+    const uint64_t rva = a - gd::g_exe.base;
+    return (rva >= 0x3f5989c && rva < 0x3f59c28) || rva == 0x3f5fb88 || rva == 0x3f79bf0 || rva == 0x3fa337c ||
+           rva == 0x3fa3380;
+}
+
 held::Call entryCall(const char* hook, uint64_t rva, Entry entry) {
     return {hook, {},
             [hook](const ts::Regs& r) {
@@ -19,7 +27,13 @@ held::Call entryCall(const char* hook, uint64_t rva, Entry entry) {
                 std::printf("%s: rcx %#lx rdx %#lx r8 %#lx r9 %#lx\n", hook, (unsigned long)r.rcx, (unsigned long)r.rdx,
                             (unsigned long)r.r8, (unsigned long)r.r9);
             },
-            rva, [entry](const ts::Regs& r) { entry(r.rsp, r.rcx, r.rdx, r.r8, r.r9); }, {}};
+            rva,
+            [entry](const ts::Regs& r) { entry(r.rsp, r.rcx, r.rdx, r.r8, r.r9); },
+            {},
+            nullptr,
+            {},
+            0,
+            audioHandedOff};
 }
 
 }  // namespace
