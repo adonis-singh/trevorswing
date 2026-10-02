@@ -20,7 +20,7 @@ import recording as R
 
 REPO = Path(__file__).resolve().parent.parent
 HOOKS = {"hero_update", "ak_post_event", "ak_set_switch", "ak_set_state", "ak_set_rtpc", "ak_register_obj"}
-HERO_M, MIN_CALLS = 2.5, 3
+HERO_M, MIN_CALLS = 3.0, 3
 
 
 def names():
