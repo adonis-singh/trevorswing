@@ -82,4 +82,22 @@ struct Model {
 };
 Model LoadModel(const Archives& a, std::string_view path);
 
+// A .config's content (section 0xE501186F) as a tree; scalars as double, strings and asset paths as text. at() fails
+// fast on a missing field, find() returns null.
+struct ConfigNode {
+  enum class Kind : uint8_t { Number, String, Object, Array, Null } kind = Kind::Null;
+  double number = 0;
+  std::string text;
+  std::vector<ConfigNode> items;   // object fields or array elements
+  std::vector<std::string> names;  // object: the field names, parallel to items
+  const ConfigNode* find(std::string_view name) const;
+  const ConfigNode& at(std::string_view name) const;
+  float f32() const { return float(number); }
+};
+struct Config {
+  std::string type;
+  ConfigNode content;
+};
+Config LoadConfig(const Archives& a, std::string_view path);
+
 }  // namespace msm2::assets

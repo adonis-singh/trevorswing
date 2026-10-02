@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "msm2/assets.h"
+#include "msm2/web_look.h"
 
 namespace {
 
@@ -29,6 +30,7 @@ uint64_t Fnv(const std::vector<uint8_t>& b) {
 
 int main() {
   using namespace msm2::assets;
+  using msm2::LoadWebLook, msm2::RopeKnots, msm2::WebLook;
   Archives a(std::string(std::getenv("HOME")) + "/Games/MSM2");
 
   struct {
@@ -86,6 +88,23 @@ int main() {
               cone.meshes[i].material == coneMat[i] &&
               *std::max_element(cone.meshes[i].idx.begin(), cone.meshes[i].idx.end()) == coneVerts[i] - 1,
           "cone mesh");
+
+  // The rope dump of recording dev/webline-3 (rope +0x864 radius, +0x870 tile, +0x878 knot block).
+  const WebLook look = LoadWebLook(a);
+  Check(look.innerRadius == 0.0075f && look.tileDistance == 1.0f, "web look radius, tile");
+  const RopeKnots k = look.knots();
+  const float wantKnot[9] = {0.1f, 0.35f, 0.95f, 1.2f, 1.2f, 2.8f, 25.0f, 0.5f, 0.0f};
+  const float gotKnot[9] = {k.minInterval, k.maxInterval, k.minScaleXY, k.maxScaleXY, k.minScaleZ,
+                            k.maxScaleZ,   k.fadeDistance, k.startOffset, k.endOffset};
+  Check(k.flags == 3 && std::memcmp(wantKnot, gotKnot, sizeof wantKnot) == 0 && k.models == 7, "web look knot block");
+  const float wantWeights[7] = {1, 2, 3, 6, 9, 12, 15};
+  const float wantScales[14] = {0.9f, 1.7f, 0.9f, 1.7f, 0.9f, 1.7f, 1, 1, 1, 1, 1, 1, 1, 1};
+  Check(k.models == 7 && std::memcmp(k.weights, wantWeights, sizeof wantWeights) == 0 &&
+            std::memcmp(k.scales, wantScales, sizeof wantScales) == 0,
+        "web look knot list");
+  Check(look.innerMaterial == "material/visualeffects/global/equipment/gbl_webline_spline_core/gbl_webline_spline_core.material" &&
+            look.cone.meshes.size() == 3,
+        "web look material, cone");
 
   std::printf("%s\n", failures ? "FAIL" : "PASS");
   return failures ? 1 : 0;

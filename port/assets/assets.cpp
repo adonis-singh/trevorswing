@@ -291,4 +291,101 @@ Model LoadModel(const Archives& a, std::string_view path) {
   return m;
 }
 
+const ConfigNode* ConfigNode::find(std::string_view name) const {
+  for (size_t i = 0; i < names.size(); ++i)
+    if (names[i] == name) return &items[i];
+  return nullptr;
+}
+
+const ConfigNode& ConfigNode::at(std::string_view name) const {
+  const ConfigNode* v = find(name);
+  if (!v) Fail("config field missing:", name);
+  return *v;
+}
+
+namespace {
+
+// Serialized object (Overstrike SerializedSection_I30, as assets/msm2lib/config.py): u32 0, u32 0x03150044,
+// u32 child count, u32 data length; {u32 name crc32, u16 flags (bit 0 array, count = flags >> 4), u8, u8 type} per
+// child; u32 name string offset per child; align 4 from the section start; the values in order.
+struct ConfigReader {
+  const Dat1& d;
+  const uint8_t* section;
+
+  const uint8_t* Object(const uint8_t* p, ConfigNode& out) const {
+    if (Get<uint32_t>(p) != 0 || Get<uint32_t>(p + 4) != 0x03150044) Fail("bad config object", "");
+    const uint32_t n = Get<uint32_t>(p + 8);
+    const uint8_t* start = p + 16;
+    const uint8_t* heads = start;
+    const uint8_t* names = heads + 8 * n;
+    p = names + 4 * n;
+    if (n) p += (4 - (p - section) % 4) % 4;
+    out.kind = ConfigNode::Kind::Object;
+    for (uint32_t i = 0; i < n; ++i) {
+      const uint16_t flags = Get<uint16_t>(heads + 8 * i + 4);
+      const uint8_t type = heads[8 * i + 7];
+      ConfigNode v;
+      if (flags & 1) {
+        v.kind = ConfigNode::Kind::Array;
+        const uint32_t count = flags >> 4;
+        if (count == 0) ++p;
+        for (uint32_t k = 0; k < count; ++k) p = Value(p, type, v.items.emplace_back());
+      } else {
+        p = Value(p, type, v);
+      }
+      out.names.emplace_back(d.String(Get<uint32_t>(names + 4 * i)));
+      out.items.push_back(std::move(v));
+    }
+    return start + Get<uint32_t>(start - 4);
+  }
+
+  const uint8_t* Value(const uint8_t* p, uint8_t type, ConfigNode& v) const {
+    auto number = [&](double x, size_t size) {
+      v.kind = ConfigNode::Kind::Number;
+      v.number = x;
+      return p + size;
+    };
+    switch (type) {
+      case 0x00: return number(*p, 1);
+      case 0x01: return number(Get<uint16_t>(p), 2);
+      case 0x02: return number(Get<uint32_t>(p), 4);
+      case 0x03: case 0x11: return number(double(Get<uint64_t>(p)), 8);
+      case 0x04: return number(int8_t(*p), 1);
+      case 0x05: return number(Get<int16_t>(p), 2);
+      case 0x06: return number(Get<int32_t>(p), 4);
+      case 0x07: return number(double(Get<int64_t>(p)), 8);
+      case 0x08: return number(Get<float>(p), 4);
+      case 0x09: return number(Get<double>(p), 8);
+      case 0x0f: return number(*p != 0, 1);
+      case 0x0a: {
+        const uint32_t len = Get<uint32_t>(p);
+        v.kind = ConfigNode::Kind::String;
+        v.text.assign(reinterpret_cast<const char*>(p + 16), len);
+        return p + 16 + len + 1 + (4 - (len + 1) % 4) % 4;
+      }
+      case 0x0d: return Object(p, v);
+      case 0x13: return p + 1;
+    }
+    char t[8];
+    std::snprintf(t, sizeof t, "%02X", type);
+    Fail("unknown config node type", t);
+  }
+};
+
+}  // namespace
+
+// Config: type name in section 0x4A128222 (field "Type"), content in 0xE501186F.
+Config LoadConfig(const Archives& a, std::string_view path) {
+  std::vector<uint8_t> b = a.Extract(path);
+  Dat1 d(b);
+  Config c;
+  ConfigNode type;
+  auto ts = d.Section(0x4A128222);
+  ConfigReader{d, ts.data()}.Object(ts.data(), type);
+  c.type = type.at("Type").text;
+  auto cs = d.Section(0xE501186F);
+  ConfigReader{d, cs.data()}.Object(cs.data(), c.content);
+  return c;
+}
+
 }  // namespace msm2::assets
