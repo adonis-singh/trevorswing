@@ -623,3 +623,14 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
 - MSM2 blend-ins (testset.1002-1015/web_zip, anim_blendin 0x28dab40 xmm1, scratch blendins.py): Air_Sling 10521
   0.17 s, WebZip_Jump_AirPose 10530 0.05 s. The host's 4-frame airpose blend and the 5035 snap (6 frames = weight
   ~0.6 of 0.17 s, nlerp over a 140 deg pose gap) follow them.
+
+## 10-02 16:25 demo32 air_zip root 82.7 at 4726 (gta-host 16:00)
+
+- air_sling_fc2b934e1 (phase 0.65) -> webzip_jump_airpose: a_body 48 deg from the airpose's frame 0, 93 deg from its
+  frames 2-3 (the clip turns the root 46 deg in its first 2 frames at 30 fps; scratch class_gap.py bakes both classes
+  as bake_classes does). MSM2's blend-in is 0.05 s (10:15 entry). Simulated per-joint nlerp, linear weight over
+  0.05 s: steps 21/33/33 deg at 16.7 ms frames, 62/32 at 37.5 ms. demo32 4726-4727 dt 38/37 ms: 2, 83, 12.
+- Frame time: street 16.7 ms mean, 0 of 1533 frames over 30 ms; air_zip 20.7 ms, 86/500 over 30 ms; launch 65/600.
+  Airpose entries at 16 ms frames step 38-42 (demo32 4794, 4868), land4 (before 2a40486f's forced anim update)
+  26-37 at 12-20 ms: about the same degrees per ms, so the forced update does not double the first step.
+- Sheet data/scratch/anim-blend/demo32_4726.jpg: crouched upright in air_sling at 4726, tipped head first at 4727.
