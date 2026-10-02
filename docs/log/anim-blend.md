@@ -682,3 +682,20 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
 - testset.1002-1507/swing_launch has 1 InitAnim from script frame 0 (state dfdf91a6...). tse_game on
   peter_wallrun_up's pad (sbs-20261002-183812 start), frame 101: seeded web_swing_kick_lh_inverted_b (0x9477aa32,
   MSM2's pick at 5331), unseeded web_swing_kick_lh_inverted_a (0x0d7efb88).
+
+## 10-02 21:10 GTA blend start (gta5b blendprobe-20261002-203735)
+
+- Probe: Trevor standing, `anim_blend` holds clip A (air_sling_fc2b934e1) at phase 0.5 and switches to B
+  (webzip_jump_airpose, 84 deg apart on SKEL_ROOT + pelvis), bones read at the start and end of each script tick
+  (start = end within a tick: GTA poses outside the script). Weight = projection onto A -> B.
+- With FORCE_PED_AI_AND_ANIMATION_UPDATE: linear at 1/T, but the first frame already has 2 frames of weight.
+  0.25 s: 0.142, 0.202, 0.271, 0.338, ... 0.997 (+0.066 per 16.5 ms frame); 0.1 s: 0.344, 0.506, 0.667, 0.848, 1;
+  0.05 s: 0.703, 1; cut: 1 at once. Without it: 0.865 off the A -> B line on the first frame (GTA's own pose), then
+  a slow creep, so the forced start stays.
+- The graph advances after CheckTransitions/OnEnter and before the motion, so an OnEnter request has weight dt/T on
+  its frame and a motion request (the swing's kicks, regrids) weight 0 until the next frame. AnimDriver played
+  list.back() at once with T, so GTA ran 1 (OnEnter) or 2 (motion) frames of weight ahead; demo38's zip exits
+  (0, -39..-66, -34, ... deg) and 6380's 66 deg root step came from that.
+- Fix: GraphSwingAnim::current() is the newest layer-0 instance with weight > 0, whose blend has always run one
+  frame (dt/T); tse_game's ClipPlayer then matches the graph with T, and GtaClipSink blends over T + dt (first frame
+  2dt/(T+dt), 1 on the graph's last blend frame).
