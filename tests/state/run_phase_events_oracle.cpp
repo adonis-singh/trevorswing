@@ -136,6 +136,7 @@ struct Env : RunPhaseEventsEnv {
   float TimeInState() override { std::abort(); }
   Mat4 ActorXform() override { std::abort(); }
   float TimeInPhase() override { return c.add(eTip), c.tip; }
+  float PhaseTimerAge() override { std::abort(); }
   uint32_t EventTimes(uint32_t hash, float* out, uint32_t max) override {
     if (hash != 0x3bff28c9 || max != 4) std::abort();
     c.add(eTimes);

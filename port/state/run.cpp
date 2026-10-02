@@ -4,7 +4,7 @@
 
 namespace msm2::state {
 
-float RunSpeed(RunDriver& d, float dt, const RunSpeeds& s, float stickMin, RunSpeedEnv& env) {
+float RunSpeed(RunDriver& d, float dt, const RunSpeeds& s, float stickMin, RunStateEnv& env) {
   int32_t want = kGaitWalk;
   if (!(0.0f >= d.forcedTime) && d.forcedGait > 0) {
     want = d.forcedGait;
@@ -288,11 +288,6 @@ bool RunTurnStart(RunDriver& d, RunPhaseEnv& env) {
   return ready;
 }
 
-// 0x3676890(driver +0x144)
-static float PhaseAge(const RunDriver& d, RunPhaseEnv& env) {
-  return fmax_sse(float(sf(env.PhaseClock()) - sf(d.phaseStart)), 0.0f);
-}
-
 static uint8_t StopPhase(const RunDriver& d) { return d.sprint && d.f243 ? 7 : 1; }
 
 static bool Reversed(const RunDriver& d) { return !(0.1f >= d.reverseTime); }
@@ -339,7 +334,7 @@ void RunPhaseStep(RunDriver& d, RunPhaseEnv& env) {
       if (d.sprint && d.f243) return RunStopClip(d, env);
       if (RunGaitSwitch(d, env) || RunWalkRunSwitch(d, env)) return;
       const int32_t mode = env.CrowdMode();
-      if ((mode == 1 || mode == 2) && PhaseAge(d, env) > 3.0f) {
+      if ((mode == 1 || mode == 2) && env.PhaseTimerAge() > 3.0f) {
         TimedClip(d, mode == 1 ? 0x74dfc17b : 0x61938555, mode == 1 ? 8 : 9, env);  // crc 'Crowd_Strafe' / 'StepAround_Rht'
         d.f1f4 = 1;
       }
@@ -402,7 +397,7 @@ void RunPhaseStep(RunDriver& d, RunPhaseEnv& env) {
       d.f1f4 = 0;
       if (d.sprint && d.f243) return RunStopClip(d, env);
       if (RunGaitSwitch(d, env) || RunWalkRunSwitch(d, env)) return;
-      if (PhaseAge(d, env) > (phase == 8 ? 3.0f : 2.0f)) return ToRun(d, env);
+      if (env.PhaseTimerAge() > (phase == 8 ? 3.0f : 2.0f)) return ToRun(d, env);
       d.f1f4 = 1;
       return;
     default:
@@ -881,7 +876,7 @@ void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn&
   if (m.slopeScale >= 0.0001f) speed = speed / sf(m.slopeScale);
   const float target = RunSpeed(d, dt, sp, in.stickMin, env);
   const float cur = float(fmin_sse(speed, sf(sp.sprintMax)));
-  env.Vf110(dt);
+  RunPhaseStep(d, env);
 
   const Vec3& sd = d.dir;
   const sf q = (sf(sd.x) * sf(sd.x) + sf(sd.y) * sf(sd.y)) + sf(sd.z) * sf(sd.z);

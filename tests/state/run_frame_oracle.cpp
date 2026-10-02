@@ -3,7 +3,8 @@
 // slots are stubs; every other callee that reads game objects is patched to a stub (component tick, actor matrix,
 // LiftFeet, input, time in state / phase, Mary Jane check, goto, stick gate, avoid bump, wall component, wall contact end, vf24,
 // obstacle push, message members and send, traversal config, timer callbacks, sprinting, effect, and vf22/vf23's
-// own callees, 0x1309840's callees). RunSpeed, 0x1309840, 0x1306c60, 0x1306610, the math and vf22/vf23 run as exe code; a
+// own callees, 0x1309840's callees, the phase machine vf110's clip lookup / graph queries / HasCombat). RunSpeed,
+// 0x1309840, 0x1306c60, 0x1306610, the math, vf22/vf23 and vf110 with vf160/vf170/vf190 run as exe code; a
 // fake TEB marks the guarded statics as initialised. Compares the driver, the mover, the sent message
 // and an ordered log of every stub call with its arguments.
 // Needs the game files. Usage: state_run_frame_oracle <recordings> <test set> [cases]
@@ -59,9 +60,10 @@ Vec3 unit(Rng& r) {
 }
 
 enum Ev : uint8_t {
-  eTick = 1, eLift, eTimes, eEvTime, eGaitVar, eGaitIdx, eInput, eTis, eMj, eTip, eAge, e110, eGoto, eGate, eEntity, eAngles, eFxBlocked,
+  eTick = 1, eLift, eTimes, eEvTime, eGaitVar, eGaitIdx, eInput, eTis, eMj, eTip, eAge, eGoto, eGate, eEntity, eAngles, eFxBlocked,
   eBump, eWallComp, eWallOk, eWallPoint, eWallEnded, eDrift, ePush, eSend, eTrav, eForced, eTimers, eSprint, eWant, eEffect, eCam, eGraph, eReq, eVel,
-  eComp, eStick, eMag, eHalf, eMod, eMode, e150, eBtn, eTracker, eTblOverride, eTblMgr, eFull, eCut
+  eComp, eStick, eMag, eHalf, eMod, eMode, e150, eBtn, eTracker, eTblOverride, eTblMgr, eFull, eCut, eEnd1, eEnd2,
+  eAvail, eResolve, eReady, eRelease, eVar, eEnum, eCombat
 };
 
 struct Log {
@@ -108,6 +110,10 @@ struct Ctx {
   int stickCalls = 0;
   uint32_t nTimes = 0;
   float times[4]{}, evTime[4]{};
+  const uint8_t* avoid = nullptr;
+  bool end1 = false, end2 = false, avail = false, inst = false, combat = false;
+  int32_t ready = 0, crowdMode = 0;
+  double clock = 0;
 } c;
 
 uint64_t g_base = 0;
@@ -116,6 +122,8 @@ alignas(16) uint8_t g_tm[0x800];  // [driver+0x110]: the effect vtable, TM flags
 alignas(16) uint8_t g_rawComp[0x80], g_halfComp[0x80], g_tracker[0x400];
 uint8_t g_halfRes[8];
 alignas(16) uint8_t g_driftObj[0x40], g_tmB8[0x900];
+alignas(16) uint8_t g_inst[0x400], g_instVars[0x40], g_enumMgr[0x40];
+uint32_t g_enumTbl[32];
 
 void modify(Log& l, Vec3* dir, float* stick) {
   const float a[4] = {dir->x, dir->y, dir->z, *stick};
@@ -198,7 +206,6 @@ MSABI void s_tracker(uint8_t* t) {
   c.log.add(eTracker);
   std::memcpy(t + 0x2fc, &c.tracker, 4);
 }
-MSABI void vt110(void*, float dt) { c.log.add(e110, dt); }
 MSABI bool s_goto(const void*) { return c.log.add(eGoto), c.gotoActive; }
 MSABI bool s_gate(const void*, const Vec3* dir) { return c.log.add(eGate, *dir), c.gate; }
 MSABI uint32_t* s_gotoHandle(const void*, uint32_t* h) { return *h = 0x55, h; }
@@ -306,7 +313,46 @@ MSABI bool s_request(const void*, Vec3* facing, const wallrun::FacingRequest* q)
   return c.reqOk;
 }
 MSABI uint32_t* s_handle(const void*, uint32_t* out, uint64_t) { return *out = 0x1234, out; }
-MSABI void* s_lookup(const void*, uint32_t) { return nullptr; }
+MSABI void* s_lookup(const void*, uint32_t h) { return h == 0x77 && c.inst ? (void*)g_inst : nullptr; }
+// vf110's callees
+MSABI bool s_end1(const void* g, float t, uint32_t z) {
+  if (g != c.graph || t != 0.05f || z != 0) std::abort();
+  return c.log.add(eEnd1), c.end1;
+}
+MSABI bool s_end2(const void* g, uint32_t z) {
+  if (g != c.graph || z != 0) std::abort();
+  return c.log.add(eEnd2), c.end2;
+}
+MSABI bool s_avail(const void*, uint32_t hash, uint8_t one) {
+  if (one != 1) std::abort();
+  return c.log.add(eAvail, hash), c.avail;
+}
+MSABI uint32_t* s_clipResolve(const void* g, uint32_t* out, uint32_t hash, uint32_t z) {
+  if (g != c.graph || z != 0) std::abort();
+  c.log.add(eResolve, hash);
+  return *out = 0x77, out;
+}
+MSABI int32_t s_ready(void* inst, uint32_t z) {
+  if (inst != g_inst || z != 0) std::abort();
+  return c.log.add(eReady), c.ready;
+}
+MSABI void s_release(const void* g, uint32_t h) {
+  if (g != c.graph || h != 0x77) std::abort();
+  c.log.add(eRelease);
+}
+MSABI void s_var(void* b, uint32_t var, uint32_t v) {
+  void* p;
+  std::memcpy(&p, g_inst + 0x50, 8);
+  if (b != (!(g_inst[7] & 2) && !g_inst[0x36c] ? p : (void*)(g_inst + 0x58))) std::abort();
+  const uint32_t a[2] = {var, v};
+  c.log.add(eVar, a);
+}
+MSABI void s_enum(void* inst, int32_t v, uint32_t var) {
+  if (inst != g_inst) std::abort();
+  const uint32_t a[2] = {var, uint32_t(v)};
+  c.log.add(eEnum, a);
+}
+MSABI bool s_combat(const void*) { return c.log.add(eCombat), c.combat; }
 MSABI const void* s_root(const void*) { return nullptr; }
 template <int K>
 MSABI const void* s_speedCfg(const void*) { return c.speedCfg[K]; }
@@ -319,7 +365,8 @@ struct Env : RunFrameEnv {
   RunDriver& d;
   Log log;
   uint8_t msg[13][12]{};
-  explicit Env(RunDriver& drv) : d(drv) {}
+  mover::MoverStandard& pm;
+  Env(RunDriver& drv, mover::MoverStandard& m) : d(drv), pm(m) {}
   float TimeInPhase() override { return log.add(eTip), c.tip; }
   float PhaseTimerAge() override { return log.add(eAge), c.age; }
   bool CameraFacing(Vec3* dir) override { return log.add(eCam), *dir = c.cam, c.camOk; }
@@ -380,7 +427,30 @@ struct Env : RunFrameEnv {
   bool RunButton() override { return log.add(eBtn), c.btn; }
   float TrackerStep() override { return log.add(eTracker), c.tracker; }
   int stickCalls = 0;
-  void Vf110(float dt) override { log.add(e110, dt); }
+  float PhaseClock() override { return float(c.clock); }
+  bool GraphNearEnd() override { return log.add(eEnd1), c.end1; }
+  bool GraphEvent() override { return log.add(eEnd2), c.end2; }
+  bool GraphRunning() override {
+    const auto* g = static_cast<const uint8_t*>(c.graph);
+    return (g[0xa0] & 1) && !(g[0xa8] & 1);
+  }
+  bool AvoidHoldsGait() override { return c.avoid[0x174] & 2; }
+  bool HasCombat() override { return log.add(eCombat), c.combat; }
+  int32_t CrowdMode() override { return c.crowdMode; }
+  void ClearMoverFacingSpeed() override { pm.facingSpeed = 0.0f; }
+  bool ClipAvailable(uint32_t hash) override { return log.add(eAvail, hash), c.avail; }
+  int32_t CurrentClipId() override { std::abort(); }
+  bool ClipAcquire(uint32_t hash) override { return log.add(eResolve, hash), c.inst; }
+  void ClipVar(uint32_t var, int32_t index) override {
+    const uint32_t a[2] = {var, g_enumTbl[index]};
+    log.add(eVar, a);
+  }
+  void ClipEnum(uint32_t var, int32_t value) override {
+    const uint32_t a[2] = {var, uint32_t(value)};
+    log.add(eEnum, a);
+  }
+  bool ClipReady() override { return log.add(eReady), c.ready != 0; }
+  void ClipRelease() override { log.add(eRelease); }
   bool GotoActive() override { return log.add(eGoto), c.gotoActive; }
   bool StickGate(const Vec3& dir) override { return log.add(eGate, dir), c.gate; }
   bool GotoEntity(const float** xf) override {
@@ -504,6 +574,23 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x10bac20, (const void*)&s_tblMgr);
   o.exe.patch_jump(0x10badb0, (const void*)&s_full);
   o.exe.patch_jump(0x10a7a00, (const void*)&s_cut);
+  o.exe.patch_jump(0x28cb900, (const void*)&s_end1);
+  o.exe.patch_jump(0x28cb8c0, (const void*)&s_end2);
+  o.exe.patch_jump(0x32580f0, (const void*)&s_avail);
+  o.exe.patch_jump(0x28ce180, (const void*)&s_clipResolve);
+  o.exe.patch_jump(0x28d7b40, (const void*)&s_ready);
+  o.exe.patch_jump(0x28cc150, (const void*)&s_release);
+  o.exe.patch_jump(0x28f3b50, (const void*)&s_var);
+  o.exe.patch_jump(0x28dafe0, (const void*)&s_enum);
+  o.exe.patch_jump(0x115c720, (const void*)&s_combat);
+  o.exe.ref<void*>(0x9e9ba70) = g_enumMgr;
+  std::memcpy(g_enumMgr + 0x20, &(void* const&)(void*)g_enumTbl, 8);
+  {
+    void* vars = g_instVars;
+    std::memcpy(g_inst + 0x50, &vars, 8);
+  }
+  int32_t& crowdModeGlobal = o.exe.ref<int32_t>(0xb2488a4);
+  double& clockGlobal = o.exe.ref<double>(0xc10e6e0);
   o.exe.patch_jump(0x107c810, (const void*)&s_speedCfg<0>);
   o.exe.patch_jump(0x107cfb0, (const void*)&s_speedCfg<1>);
   o.exe.patch_jump(0x107ccb0, (const void*)&s_speedCfg<2>);
@@ -527,7 +614,11 @@ int main(int argc, char** argv) {
   drvVt[0xb8 / 8] = (void*)(o.exe.base + 0x1303ab0);
   drvVt[0xc0 / 8] = (void*)(o.exe.base + 0x1304050);
   drvVt[0x100 / 8] = (void*)&s_noop;
-  drvVt[0x110 / 8] = (void*)&vt110;
+  drvVt[0x110 / 8] = (void*)(o.exe.base + 0x1304ca0);
+  drvVt[0x158 / 8] = (void*)(o.exe.base + 0x12502a0);
+  drvVt[0x160 / 8] = (void*)(o.exe.base + 0x1305850);
+  drvVt[0x170 / 8] = (void*)(o.exe.base + 0x1305c20);
+  drvVt[0x190 / 8] = (void*)(o.exe.base + 0x13062d0);
   drvVt[0x140 / 8] = (void*)(o.exe.base + 0x13055c0);
   drvVt[0x148 / 8] = (void*)(o.exe.base + 0x13057d0);
   drvVt[0x198 / 8] = (void*)(o.exe.base + 0x13063d0);
@@ -634,6 +725,7 @@ int main(int argc, char** argv) {
     put(cache, 0x2c8, misc);
     put(cache, 0x250, g_tracker);
     put(cache, 0x2c0, avoidList);
+    put(cache, 0xd8, misc);
     put(cache, 0x2b0, g_bumpObj);
     put(cache, 0x2b8, g_wallEndObj);
     auto* db = reinterpret_cast<uint8_t*>(&d);
@@ -726,12 +818,29 @@ int main(int argc, char** argv) {
     }
     if (r.chance(10) && g_entObj[0]) {
       alignas(16) RunDriver t = d;
-      Env te(t);
+      Env te(t, me);
       RunSpeeds sp;
       RunInput(t, sp, dt, me, te);
       RunStick(t, dt, sp, {hasXf ? xf : nullptr, c.stickMin, walkBand, frameDt}, te);
       c.hi = AngleBetweenUnnorm(t.dir, ActorForward(g_entXf));
     }
+    d.phaseFlags &= ~0xe;
+    if (d.phase == 0 && (d.f34c & 2)) d.f34d &= ~4;  // vf170 then reads the graph's current clip, not stubbed here
+    d.f243 = r.chance(50) ? 0 : 1;
+    d.f20c = r.chance(30) ? -1.0f : val(r, -0.2f, 1.5f);
+    d.slowStop = r.chance(50) ? 0 : 1;
+    d.startGaitIndex = int32_t(r.next() % 3);
+    d.f190 = int32_t(r.next() % 3), d.prevF190 = int32_t(r.next() % 3);
+    for (auto& v : g_enumTbl) v = uint32_t(r.next());
+    g_inst[7] = uint8_t(r.next()), g_inst[0x36c] = r.chance(70) ? 0 : uint8_t(r.next());
+    std::memcpy(avoidList + 0x174, &(const uint32_t&)uint32_t(r.chance(70) ? r.next() & ~2u : r.next()), 4);
+    c.avoid = avoidList;
+    c.end1 = r.chance(40), c.end2 = r.chance(40), c.avail = r.chance(60), c.combat = r.chance(50);
+    c.inst = r.chance(70) && uint32_t(d.gait) < std::size(g_enumTbl);
+    c.ready = r.chance(40) ? 0 : int32_t(r.next());
+    c.crowdMode = int32_t(r.next() % 3), crowdModeGlobal = c.crowdMode;
+    c.clock = double(val(r, 0, 100)) + 1e-9 * double(r.next() % 1000), clockGlobal = c.clock;
+    if (r.chance(30)) c.age = r.chance(50) ? 3.0f : val(r, 0, 6);
     std::memset(c.msg, 0, sizeof c.msg);
     std::memset(c.msgSet, 0, sizeof c.msgSet);
     c.log.b.clear();
@@ -744,7 +853,7 @@ int main(int argc, char** argv) {
     stickMinGlobal = c.stickMin;
     o_frame(&e, dt);
 
-    Env env(d);
+    Env env(d, *reinterpret_cast<mover::MoverStandard*>(moverP));
     env.effect = hasEffect;
     const RunFrameIn in{hasXf ? xf : nullptr, c1c0, graph + 0x5b0, *reinterpret_cast<const float*>(graph + 0x54c),
                         c.stickMin, walkBand, frameDt, {points, avoidCount, tuning, {slow[0], slow[1]}},

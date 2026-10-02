@@ -159,10 +159,7 @@ struct RunStateEnv {
   virtual float TimeInState() = 0;                   // State_TimeInState 0x3673d70(driver)
   virtual float TimeInPhase() = 0;                   // State_TimeInPhase 0x3673d20(driver, 0)
   virtual Mat4 ActorXform() = 0;                     // 0x3967b0([driver+0x10])
-};
-
-struct RunSpeedEnv : virtual RunStateEnv {
-  virtual float PhaseTimerAge() = 0;   // 0x3676890(driver +0x144)
+  virtual float PhaseTimerAge() = 0;                 // 0x3676890(driver +0x144)
 };
 
 // AllowIdleTransitionEvent (ctor 0x20dd3e0, reset vf 0x50 0x20f3ba0): +0x144 0 and +0x148 1 unless the payload
@@ -233,7 +230,7 @@ void RunPhaseStep(RunDriver& d, RunPhaseEnv& env);
 void RunPhaseEvents(RunDriver& d, RunPhaseEventsEnv& env);
 
 // 0x1307780(driver, dt, speeds): picks the gait (+0x188) and returns the target speed. stickMin: global 0x99c1820.
-float RunSpeed(RunDriver& d, float dt, const RunSpeeds& s, float stickMin, RunSpeedEnv& env);
+float RunSpeed(RunDriver& d, float dt, const RunSpeeds& s, float stickMin, RunStateEnv& env);
 
 // The actor's forward: [actor] row 2 (+0x20) over +0x78 (0 when not > 0), (0, 0, 1) without a transform.
 Vec3 ActorForward(const float* xf);
@@ -405,13 +402,11 @@ struct RunFrameIn {
   const uint8_t* tm800;    // [cache+0xb8] +0x800, null without [cache+0xb8] or [cache+0x2c8]
 };
 
-struct RunFrameEnv : RunSpeedEnv, RunFacingEnv, RunMotionEnv, RunStickEnv, RunAvoidEnv, RunWallEnv, RunInputEnv,
-                     RunPhaseEventsEnv {
+struct RunFrameEnv : RunFacingEnv, RunMotionEnv, RunStickEnv, RunAvoidEnv, RunWallEnv, RunInputEnv, RunPhaseEventsEnv,
+                     RunPhaseEnv {
   virtual void ComponentTick(float dt) = 0;           // 0x29ba030(driver, 0xb2488c0, 0, dt)
   virtual void LiftFeet(const Vec3& lift) = 0;        // HeroMoverManager_LiftFeet([cache+0xf0], &lift, 0, 2, 1, 0)
-  virtual int32_t GaitIndex() = 0;                    // 0x30bcfd0([0x9e9ba70], 0x28cc260([cache+0x50], 0x6341694))
   virtual bool IsMaryJane() = 0;                      // [cache+0x78] +0x98 == 0x1069310(it, crc32 "MaryJane")
-  virtual void Vf110(float dt) = 0;                   // 0x1304ca0
   virtual bool GotoActive() = 0;                      // 0x10981d0([cache+0x2c8]): +0x2d4 != 0
   virtual bool StickGate(const Vec3& dir) = 0;        // 0x144ec00([driver+0x10], &dir)
   // 0x1097fe0 + 0x28a8970: the goto entity, false without one; *xf its [entity] (null without a transform).

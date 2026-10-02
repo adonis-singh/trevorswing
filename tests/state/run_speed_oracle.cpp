@@ -56,7 +56,7 @@ MSABI float s_age(const void* timer) {
   return c.age;
 }
 
-struct Env : RunSpeedEnv {
+struct Env : RunStateEnv {
   int tip = 0, ages = 0;
   float TimeInPhase() override { return tip++, c.timeInPhase; }
   Vec3 MoverVelocity() override { std::abort(); }

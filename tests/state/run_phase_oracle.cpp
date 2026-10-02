@@ -1,7 +1,7 @@
 // Oracle test of the Run phase helpers (port/state/run.cpp): SetPhase 0x3676910, RunStopEnded vf 0x190 0x13062d0,
 // RunGaitSwitch 0x1308390, RunWalkRunSwitch vf 0x160 0x1305850, RunStopClip 0x1308250, RunTurnStart 0x13084c0,
 // RunStart vf 0x170 0x1305c20, RunPhaseStep vf 0x110 0x1304ca0, from Spider-Man2.exe. The clocks (0x34588b0, globals 0xc10e6f8 / 0xc10e6e0, 0x28a8970 +
-// 0x28a5340), graph queries (0x28cb900, 0x28cb8c0, 0x28cc750, 0x28cc260 + 0x30bcfd0, Handle_Get), State_TimeInState, HasCombat 0x115c720,
+// 0x28a5340), graph queries (0x28cb900, 0x28cb8c0, 0x28cc750, 0x28cc260 + 0x30bcfd0, Handle_Get), State_TimeInState, HasCombat 0x115c720, the phase timer age 0x3676890,
 // the actor transform 0x3967b0, 0x32580f0, the clip lookup (0x28ce180, 0x28b6720, 0x28d7b40, 0x28cc150) and clip
 // variables (0x28f3b50, 0x28dafe0) are stubs; the enum table [0x9e9ba70] +0x20 and the
 // crowd mode 0xb2488a4 are generated.
@@ -43,11 +43,11 @@ float val(Rng& r, float a, float b) {
 }
 
 enum Ev : uint8_t { eClock = 1, eEnd1, eEnd2, eGtime, eTis, eAvail, eResolve, eReady, eRelease, eXf, eGait,
-                    eHandle, eVar, eVarValue, eEnum, eCombat };
+                    eHandle, eVar, eVarValue, eEnum, eCombat, eAge };
 
 struct Ctx {
   std::vector<uint8_t> log;
-  float clockA = 0, gtime = 0, tis = 0;
+  float clockA = 0, gtime = 0, tis = 0, age = 0;
   double clockB = 0, clockC = 0, clockD = 0;
   bool entity = false, end1 = false, end2 = false, avail = false, inst = false;
   int32_t ready = 0, gaitIdx = 0, mode = 0;
@@ -65,6 +65,7 @@ alignas(16) uint8_t g_actor[0x40], g_cache[0x300], g_graph[0x100], g_avoid[0x200
     g_instVars[0x40], g_enumMgr[0x40], g_mover[0x700], g_combat[0x40];
 uint32_t g_enumTbl[32];
 uint64_t g_base = 0;
+uint8_t* g_driver = nullptr;
 
 MSABI float s_clockA(void*) { return c.add(eClock), c.clockA; }
 MSABI void* s_entity(void*) { return c.add(eClock), c.entity ? (void*)g_entity : nullptr; }
@@ -112,6 +113,10 @@ MSABI int32_t s_ready(void* inst, uint32_t z) {
 MSABI void s_release(void* g, uint32_t h) {
   if (g != g_graph || h != 0x77) std::abort();
   c.add(eRelease);
+}
+MSABI float s_age(void* timer) {
+  if (timer != g_driver + 0x144) std::abort();
+  return c.add(eAge), c.age;
 }
 MSABI bool s_combat(void* o) {
   if (o != g_combat) std::abort();
@@ -166,6 +171,7 @@ struct Env : RunPhaseEnv {
   bool GraphRunning() override { return (g_graph[0xa0] & 1) && !(g_graph[0xa8] & 1); }
   bool AvoidHoldsGait() override { return g_avoid[0x174] & 2; }
   bool HasCombat() override { return c.add(eCombat), c.combat; }
+  float PhaseTimerAge() override { return c.add(eAge), c.age; }
   int32_t CrowdMode() override { return c.mode; }
   void ClearMoverFacingSpeed() override { std::memset(g_mover + 0x69c, 0, 4); }
   bool ClipAvailable(uint32_t hash) override { return c.add(eAvail, hash), c.avail; }
@@ -207,6 +213,7 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x28f3b50, (const void*)&s_var);
   o.exe.patch_jump(0x28dafe0, (const void*)&s_enum);
   o.exe.patch_jump(0x115c720, (const void*)&s_combat);
+  o.exe.patch_jump(0x3676890, (const void*)&s_age);
   o.exe.ref<void*>(0x9e9ba70) = g_enumMgr;
   int32_t& crowdMode = o.exe.ref<int32_t>(0xb2488a4);
   double& clockB = o.exe.ref<double>(0xc10e6f8);
@@ -304,10 +311,7 @@ int main(int argc, char** argv) {
     g_graph[0xa0] = uint8_t(r.next()), g_graph[0xa8] = uint8_t(r.next());
     c.combat = r.chance(50), c.mode = r.chance(70) ? int32_t(r.next() % 4) : int32_t(r.next());
     crowdMode = c.mode;
-    if (r.chance(60)) {
-      const double now[] = {c.clockA, c.clockB, c.clockC, c.clockD};
-      d.phaseStart = float(now[r.next() % 4]) - (r.chance(10) ? 3.0f : r.chance(10) ? 2.0f : r.uni(-1, 6));
-    }
+    c.age = r.chance(10) ? 3.0f : r.chance(10) ? 2.0f : val(r, 0, 6);
     const float times[] = {d.phaseEventTime, d.phase5Hold, d.startRootEnd, d.startTurnEnd, d.f20c};
     if (r.chance(30)) c.gtime = times[r.next() % std::size(times)];
     for (float* f : {&d.phaseEventTime, &d.phase5Hold, &d.startRootEnd, &d.startTurnEnd, &d.f20c})
@@ -316,6 +320,7 @@ int main(int argc, char** argv) {
     const int fn = int(r.next() % 8);
     const uint8_t phase = r.chance(50) ? d.phase : uint8_t(r.next() % 10);
     alignas(16) RunDriver e = d;
+    g_driver = reinterpret_cast<uint8_t*>(&e);
     std::memset(g_mover + 0x69c, 0x5a, 4);
     bool exeRes = false, portRes = false;
     c.log.clear();
