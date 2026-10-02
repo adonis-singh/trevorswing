@@ -1,0 +1,11 @@
+{
+  "save": "peter_tower",
+  "pad": "harness/pads/testset/peter_slingshot.pad",
+  "hero": "peter",
+  "expect_states": {
+    "HeroStateSlingshotPlant": 1,
+    "HeroStateSwingJump": 1
+  },
+  "covers": "Peter: peter_fall_rt140's opening without RT onto the lower roof, stands, then a ground slingshot (LT, add A, release A) and its launch: the Peter slingshot side-by-side.",
+  "pad_ms": [435, 1619, 243, 168, 1017, 1951, 732, 2195, 244, 5854]
+}

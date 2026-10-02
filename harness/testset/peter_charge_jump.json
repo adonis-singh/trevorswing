@@ -1,0 +1,10 @@
+{
+  "save": "peter_tower",
+  "pad": "harness/pads/testset/peter_charge_jump.pad",
+  "hero": "peter",
+  "expect_states": {
+    "HeroStateIdleChargeJump": 1
+  },
+  "covers": "Peter: peter_fall_rt140's opening without RT onto the lower roof, stands, then a standing charge jump (RT, add A, release A) and its landing: the Peter charged-jump side-by-side.",
+  "pad_ms": [435, 1619, 243, 168, 1017, 1951, 488, 2195, 98, 5854]
+}
