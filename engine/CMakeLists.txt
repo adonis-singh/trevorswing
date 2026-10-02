@@ -185,6 +185,15 @@ target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)
 add_executable(tse_game src/game/main.cpp src/game/ped.cpp)
 target_link_libraries(tse_game tse_traversal tse_render tse_ambient tse_ambient_audio)
 
+# The player's gamepad (SDL3) as the traversal's pad.
+find_package(SDL3 REQUIRED CONFIG)
+add_library(tse_live_pad STATIC src/game/live_pad.cpp)
+target_include_directories(tse_live_pad PUBLIC src/game)
+target_link_libraries(tse_live_pad PUBLIC tse_traversal SDL3::SDL3)
+add_executable(tse_live_pad_test tests/live_pad_test.cpp)
+target_link_libraries(tse_live_pad_test tse_live_pad)
+add_test(NAME live_pad COMMAND tse_live_pad_test)
+
 # GTA on-foot ped physics (src/physics/ped, lift.py translations) replayed on gta-re pedphys.spec recordings with
 # the translations' memory mapped to the recorded dumps (TSE_LIFT_REPLAY).
 # Wine ucrtbase math of the lifted code (the msm2port sources, without the rest of msm2port).
