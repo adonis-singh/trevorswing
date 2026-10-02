@@ -234,3 +234,8 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
 
 - feelcheck landing check (user rule b) merged 647f758f: for 2 s after a hand-back no GTA falling/ragdoll flag and root bone z axis . up >= 0.5; a window that ends sooner fails. demo30 flags 4120, 5004, 5677; land2 launch passes.
 - land4-20261002-143108 (main 075ff7fb): street/air_zip/launch hand-backs at 4571, 5278, 6077, root up 0.84-1.0, flags 0, Trevor stands. Landing z = engine ground + 1 (inst 230 z 30.498, inst 634 z 28.23, fallthru/ray), so the fall-through tops were not on these paths. Street root step 91.8 at 4028 (wall_run -> jumpoff).
+
+## 15:20 camera check, exit12-13
+
+- feelcheck camera check (45f5dbb8, 9008f50a): offset-from-ped and view rates per frame within MSM2's per-state max (camlimits.py -> data/gta/cam_limits.json, 62 states, testset.1002-1015; family prefixes for wall_run/wall_crawl/point_launch/air_trick); state-change and hand-back frames within the larger of both states (GTA after a hand-back = HeroStateJumpLand*). Per-pair MSM2 limits were tried and dropped: 1-11 frames per pair, view often exactly 0. MSM2's maxima include real one-frame collision pull-ins (swing_dive 1649, 3 m). Ped row n pairs with cam row n+1 (rendered camera, camera-port 15:03). land4 after that: launch beam_idle 8/7 deg/s is the launch shake (MSM2 reference has none; asked camera-port for unshaken hcam_* columns), street 4549 a 66 ms hitch.
+- exit12 (1b8b1e43): the arc now lands at -147,-791, 150 m past the old car. exit_gta.py parks the car at the given x y z with the nearest road node's heading. exit13: tailgater at -153.4,-791.0 h340; Y at 3987 enters, drives to -140,-784.
