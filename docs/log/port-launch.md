@@ -440,3 +440,14 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   every launch frame and after the exit. tse_game swing_launch spot (sl.pad, seeded): same state timeline as head
   (point_launch 250, launch_jump 331), z up to 0.19 m off head in the flight (318), 0.03 m after; psl.pad (no
   launch) byte-identical.
+
+10-02 13:10 answer_diff PerchGather (c41be8a3): HostPerch::issue logs the gather's view (0x200), targeting tail
+  (+0xf28, 0x98) and target between Gather and IssueSweeps; answer_diff compares them with gt_gather (pre cfg,
+  ttail; post tgt) per script frame. The view is the zip context +0x14: Facing = camera forward row, OverrideAngle
+  = context fov_deg, Eye = hero position. dev/peter_swing_launch at rt140's spot (tse_game head + branch): from
+  the swing on, pitch and FOV follow MSM2 (168: facing y -0.27 vs -0.32, FOV 80.4 vs 80.7; 193: 86.9 vs 87.6);
+  frames 93-118 differ because the host still has tse_game's flat ground camera (FOV 79.3). MSM2 holds a kind 2
+  perch target from 76 to 198 (33 m ahead, 10 m down at 93; 12 m ahead, 4 m down at 180) and enters
+  ZipToPointLaunch at 181; the host has no target until 264 (a ledge at 331,76,117). So no host launch there: GTA
+  has no ledge where MSM2's is. sbs_spot.py gets a 'perch' check (GTA LedgePath point at MSM2's launch target)
+  to place the launch side-by-side.
