@@ -476,11 +476,13 @@ struct TransW final : wc::TransCalls {
     bool Pressed(uint32_t hash, float window) override { return m.pressed(hash, window); }
     void Consume(uint32_t hash) override { m.consume(hash); }
     bool SsmE38() override { return false; }
+    // Both processors exist while HeroMoverManager is in crawl mode (HostMover::crawlStart .. crawlEnd).
     bool BodyProc(float* f160) override {
-        *f160 = 0.0f;  // STAND-IN: MoveProcessorBodyWallCrawl +0x160
+        if (!m.hm.crawling) return false;
+        *f160 = m.hm.body.crawl.timer;
         return true;
     }
-    bool GroundProc() override { return true; }
+    bool GroundProc() override { return m.hm.crawling; }
     float MoverF6dc() override { return m.mv().contactTime; }
     Vec3 MoverNormal() override { return m.mv().surfaceNormal; }
     bool NoCrawlVolume(const Vec3&, const Vec3&) override { return false; }  // no MSM2 volumes in Los Santos
@@ -1329,7 +1331,9 @@ struct FromWallRunW final : wc::FromWallRunWorld {
     void MoverFacing(const Vec3& f) override { msm2::mover::SetFacing(m.mv(), f); }
     void HmmFacing(const Vec3& f) override { m.hm.crawlForward = f; }
     bool NextIsCrawl() override { return isA(m.nextShared, kCrawlBase); }
-    void GroundProcClear() override {}
+    void GroundProcClear() override {
+        if (m.hm.crawling) m.hm.surface.off = 0;
+    }
     void HmmExit() override {}
     // ---- driver
     void DriverOnEnter() override { wc::BaseOnEnter(m.fromD, mw); }
@@ -1394,7 +1398,9 @@ struct CornerW final : wc::CornerWorld {
     bool HasGraph() override { return true; }
     void GraphRestart() override { m.graph.Restart(0); }
     bool NextIsCrawl() override { return isA(m.nextShared, kCrawlBase); }
-    void BodyProcExit() override {}
+    void BodyProcExit() override {
+        if (m.hm.crawling) m.hm.body.crawl.timer = 0.5f;  // 0x1531660
+    }
     void AudioOff() override {}
     void MoverRelease() override {}
     void MoverUp(const Vec3& up) override { msm2::mover::SetUp(m.mv(), up); }

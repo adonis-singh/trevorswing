@@ -17,6 +17,7 @@
 // mover's body contact (HeroStateWallGrasp), hold the hero 0.4 m off the face turned square to it, and after 0.65 s
 // with the stick toward the face enter the crawl (HTM vf161) and climb.
 // Usage: wallcrawl_host <tuning .twc> <buttons .tbc> <graph dir> <hero_mover.tmv>   (WC_DEBUG=1 prints the crawl state per frame)
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -351,6 +352,11 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
     h.heroPos = pos;
     h.grantWallRun = wallRunAfter > 0 && r.moveFrame >= 0 && i >= r.moveFrame + wallRunAfter;
     heroCamera->hero = hero;
+    static const std::array<uint8_t, 0x800> kTracker{};  // HeroTraversalTracker image: no air or landing state
+    CameraHero ch{};
+    ch.time = now, ch.dt = dt, ch.stateDt = dt, ch.frame = uint32_t(i);
+    ch.actor = hero, ch.mover = mover.mover, ch.vel = vel, ch.tracker = kTracker.data();
+    heroCamera->world.frame(ch, heroCamera->cam);
     WallCrawlFrame f{now, dt, uint32_t(i), hero, vel, cam, &tm, &input, &ih, &heroCamera->cam, &heroCamera->world,
                      heroCamera};
     bool crawling = false;

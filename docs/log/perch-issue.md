@@ -803,3 +803,14 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   (graph: grasp 253-291, Enter 292-323, Move 324-371, Idle 372), jump 450. Height/range from the start (path_cmp.py):
   mean 0.68 m, max 1.51 m (the ped origin sits 1 m along the wall normal on the wall); feet about 0.4-0.6 m above
   Peter's at the top, 0.25 m of it a rise after Idle starts (Peter 0.03 m).
+
+## 10-02 21:50 Crawl processors from HostMover
+
+- TransW::BodyProc answered MoveProcessorBodyWallCrawl +0x160 with 0 (STAND-IN) and GroundProc with true. Both
+  processors exist while HeroMoverManager is in crawl mode, so they now answer from HostMover: crawling, and +0x160
+  is the ported mover::BodyCrawl::timer (vf0 0x1530980 sets 0.5; vf11 0x1530b70 clears it on a frame with no crawl
+  cast). FromWallRun GroundProcClear zeroes MoveProcessorGroundWallCrawl +0x778 (hm.surface.off); Corner
+  BodyProcExit sets the timer back to 0.5 (0x1531660).
+- wallcrawl_host crashed after 461b235c (CameraEnter now cuts): GtaCameraWorld::controller reads the hero's
+  HeroTraversalTracker image, which the test never set. The test now calls world.frame with a CameraHero per frame
+  (zeroed tracker image, as camera_host). 46/46, output identical to before.
