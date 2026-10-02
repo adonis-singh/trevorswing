@@ -82,7 +82,7 @@ plus:
 |---|---|
 | `base` | `ok <image base> <image size>` |
 | `dump <path>` | writes the mapped image (`TSDUMP01` header: magic, u64 base, u64 size, then the image); `gta-re/dump2pe.py` turns it into a PE for static analysis |
-| `dump_memory <path>` | writes every committed readable private region and the game image (`TSMEM001`, u64 image base, u64 image size, then {u64 address, u64 size, bytes} per chunk of at most 1 MB); replies `ok <chunks> <bytes> <skipped bytes> <ms>`; `engine/tools/gta_memory.py` reads pages from it |
+| `dump_memory <path>` | writes every committed readable private region and the game image (`TSMEM001`, u64 image base, u64 image size, then {u64 address, u64 size, bytes} per chunk of at most 1 MB), with every other thread suspended for the dump (one moment of the whole process); replies `ok <chunks> <bytes> <skipped bytes> <ms> <threads suspended>`; `engine/tools/gta_memory.py` reads pages from it |
 | `natives <rva> <hash file> <out file>` | calls `InitNativeTables` at `<rva>` with a fake `rage::scrProgram` holding the hashes (one hex per line); writes `hash handler_rva in_image` lines |
 | `crc <rva> <size>` | FNV-1a 64 of the mapped bytes (detects code that changes after startup) |
 | `peek <expr> <size>` | `ok <address> <hex>`; expression syntax as in specs, without spaces |

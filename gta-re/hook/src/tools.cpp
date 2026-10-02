@@ -46,9 +46,30 @@ std::string dump_image(const std::string& path) {
     return buf + holes;
 }
 
+// Every other thread of the process, suspended (GetThreadContext returns once a suspension has taken effect). Handles
+// are collected before the first suspension: a suspended thread may hold the heap lock.
+static std::vector<HANDLE> suspend_other_threads() {
+    std::vector<HANDLE> threads;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    THREADENTRY32 te = {sizeof te};
+    const DWORD pid = GetCurrentProcessId(), self = GetCurrentThreadId();
+    for (BOOL more = Thread32First(snap, &te); more; more = Thread32Next(snap, &te))
+        if (te.th32OwnerProcessID == pid && te.th32ThreadID != self)
+            if (HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, te.th32ThreadID))
+                threads.push_back(h);
+    CloseHandle(snap);
+    for (HANDLE h : threads) SuspendThread(h);
+    CONTEXT ctx;
+    ctx.ContextFlags = CONTEXT_CONTROL;
+    for (HANDLE h : threads) GetThreadContext(h, &ctx);
+    return threads;
+}
+
 // File layout: "TSMEM001", u64 image base, u64 image size, then per chunk {u64 address, u64 size, size bytes}: every committed readable private
 // region and the game image (no other DLLs, no file mappings, no write-combined GPU memory), read with
-// ReadProcessMemory in 1 MB chunks so a region freed by another thread during the dump is left out, not a fault.
+// ReadProcessMemory in 1 MB chunks so a region freed during the dump is left out, not a fault. Every other thread
+// is suspended from the start to the end of the dump, so the memory is one moment of the whole process; between
+// the first suspension and the resume nothing here touches the heap.
 std::string dump_memory(const std::string& path) {
     HANDLE f = CreateFileA(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return "err cannot create " + path;
@@ -63,6 +84,7 @@ std::string dump_memory(const std::string& path) {
     std::vector<uint8_t> buf(kChunk);
     uint64_t regions = 0, bytes = 0, skipped = 0;
     const DWORD t0 = GetTickCount();
+    const std::vector<HANDLE> threads = suspend_other_threads();
     for (uint64_t a = 0x10000; a < 0x800000000000ull;) {
         MEMORY_BASIC_INFORMATION mbi;
         if (!VirtualQuery((void*)a, &mbi, sizeof mbi)) break;
@@ -86,11 +108,15 @@ std::string dump_memory(const std::string& path) {
         }
         a = hi;
     }
+    for (HANDLE h : threads) {
+        ResumeThread(h);
+        CloseHandle(h);
+    }
     CloseHandle(f);
     char r[128];
-    snprintf(r, sizeof r, "ok %llu %llu %llu %lu", (unsigned long long)regions, (unsigned long long)bytes,
-             (unsigned long long)skipped, (unsigned long)(GetTickCount() - t0));
-    log("dumped memory to %s: chunks bytes skipped ms = %s", path.c_str(), r + 3);
+    snprintf(r, sizeof r, "ok %llu %llu %llu %lu %zu", (unsigned long long)regions, (unsigned long long)bytes,
+             (unsigned long long)skipped, (unsigned long)(GetTickCount() - t0), threads.size());
+    log("dumped memory to %s: chunks bytes skipped ms suspended-threads = %s", path.c_str(), r + 3);
     return r;
 }
 

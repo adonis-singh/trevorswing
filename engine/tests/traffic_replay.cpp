@@ -1,39 +1,45 @@
 // A hook's recorded calls of GTA's traffic and population code run on recorded state, as tse_vehphys_replay does
 // for ProcessPhysics. Hooks (kEntries): veh_ai, the vehicle AI update 0xdd2140 (traffic_ai.spec: intelligence
 // update 0xf68200 through vf 0x38); veh_population, the vehicle population process 0xf03890; ped_population, the ped
-// population process 0xd6a9d0 (population.spec). Each call's memory is the snapshot the session fetched after the
-// recording (snap.bin), the call's pre dumps over it, and the image's writable sections restored to the dump's
-// values before every call. Outputs (post dumps) are compared with the recording right after the entry returns;
+// population process 0xd6a9d0 (population.spec). Each call's memory is the game's memory at the held last call of the
+// recording (<recording>/memory.bin, the hook's dump_memory; gta_traffic_session.py) with the call's pre dumps over it:
+// the image's writable sections start from the dump's values, restored before every call, and a heap page is read
+// from the dump on the first access (a page the game had nothing readable at faults the call). Outputs (post dumps) are compared with the recording right after the entry returns;
 // words only the recording changed or only the replay wrote are counted apart (other threads write the vehicle).
 // Then the deferred-work drain 0xf7a350 runs on the work that call queued, as 0xe12fa0 does for a new vehicle (the
 // game drains once per frame, in the world control pass 0xc50bf0). The
 // queues' counts are 0 before the call and their worker counts (+0x4968 of 0x443beb8, 0x4440828, 0x4437478,
-// 0x4445198) are 0, so every queued callback runs on the calling thread in queue order; the job functions
-// 0x141e70 / 0x141f70 are then never reached (a call that reaches one stops and is counted as a fault at rva 0).
+// 0x4445198) are 0, so every queued callback runs on the calling thread in queue order. The job enqueue 0x141f70
+// runs the job on the calling thread, as the job worker 0x1427f0 does ([job+0x60](job)): the population job
+// 0xf02a30, which the world control pass waits for later in the frame (0xf03510). The job create 0x141e70 is never
+// reached (a call that reaches it stops and is counted as a fault at its return address, address 0).
 // The bound import table is restored after each call's dumps. A call still running after 5 s (120 s with --trace)
-// is stopped and counted as a fault at address ~0 (loops over stale snapshot data).
-// --missing out: heap pages no dump or snapshot page covers and image .data pages no dump or snapshot page covers,
-// as live addresses, for gta_traffic_session.py's snapshot fetch.
+// is stopped and counted as a fault at address ~0 (loops over memory later than the call).
 // --trace out: every call is single-stepped; the image instructions (RVAs, lift.py --executed) and the targets of
 // indirect calls and jumps (site RVA, target) of the calls whose step ran to the end are written to out and
 // out.icalls (engine/tools/traffic/icall_sites.py turns them into lift.py --site arguments).
-// --twice: every call that ran to the end on covered memory runs a second time from the same memory, and the whole
-// writable state (heap runs and image sections) must be equal after both.
+// --twice: every call that ran to the end runs a second time from the same memory, and the whole
+// writable state (heap pages and image sections) must be equal after both.
 // --lifted: the same for the hook's translation (veh_ai: tse::traffic::VehicleAIStep, engine/tools/traffic/
 // lift_ai.sh) and DeferredDrain from the same memory: its whole writable state must equal the original's.
 // --paths paths.tsc (with --lifted): the translation runs on the engine's path regions (tse::paths::PathFind, the
-// player's ynds): each CPathFind map region slot (0x4426e10 +0x1640, 1024) on a covered page whose region and nodes are mapped
-// points at the engine's region, its nodes' route-search distances (+0x18) copied from the game's; after the run the
+// player's ynds): each CPathFind map region slot (0x4426e10 +0x1640, 1024) whose region and nodes are in memory points
+// at the engine's region, its nodes' route-search distances (+0x18) copied from the game's; after the run the
 // slots are restored and the distances copied back before the comparison.
-// --touched out: per call (index in the recording, faulted or not), the heap pages it accessed that only the
-// snapshot holds (later than the call): "call page first-instruction-RVA faulted" lines, for snap_paths.py.
-// --last N: only the hook's last N calls (the population hooks: the snapshot is fetched with the last call held).
-//   tse_traffic_replay <recording dir> <GTA5_Enhanced.dump.exe> <hook> [--calls N] [--last N] [--missing out] [--trace out]
+// --touched out: per call (index in the recording, faulted or not), the heap pages it read from memory.bin (no pre
+// dump of the call covers them; later than the call): "call page first-instruction-RVA faulted" lines, for
+// snap_paths.py.
+// --last N: only the hook's last N calls (the population hooks: memory.bin is the memory of the last one).
+//   tse_traffic_replay <recording dir> <GTA5_Enhanced.dump.exe> <hook> [--calls N] [--last N] [--trace out]
 //                      [--twice] [--lifted] [--paths paths.tsc] [--touched out]
+#include <fcntl.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <sys/time.h>
 #include <ucontext.h>
+#include <unistd.h>
+
+#include <algorithm>
 
 #include <set>
 
@@ -87,61 +93,62 @@ constexpr uint64_t kDrain = 0xf7a350, kJobCreate = 0x141e70, kJobEnqueue = 0x141
 constexpr uint64_t kQueues[] = {0x443beb8, 0x4440828, 0x4437478, 0x4445198};
 constexpr uint64_t kQueueCount = 0x3008, kQueueWorkers = 0x4968;
 
-struct SnapPage {
-  uint64_t addr;
-  std::vector<uint8_t> data;
-};
-
-std::vector<SnapPage> load_snap(const std::string& path) {
-  std::vector<SnapPage> v;
-  FILE* f = std::fopen(path.c_str(), "rb");
-  if (!f) return v;
-  uint64_t hdr[2];
-  while (std::fread(hdr, 8, 2, f) == 2) {
-    SnapPage p{hdr[0], std::vector<uint8_t>(0x1000)};
-    if (std::fread(p.data.data(), 1, 0x1000, f) != 0x1000) std::exit(2);
-    if (!hdr[1]) v.push_back(std::move(p));
+// <recording>/memory.bin: "TSMEM001", u64 image base, u64 image size, then {u64 address, u64 size, bytes} chunks,
+// page-aligned, in address order (the hook's dump_memory).
+struct GameMemory {
+  int fd = -1;
+  uint64_t image_base = 0;
+  std::vector<uint64_t> starts, ends, offsets;
+  void open(const std::string& path) {
+    fd = ::open(path.c_str(), O_RDONLY);
+    char magic[8];
+    uint64_t hdr[2];
+    if (fd < 0 || pread(fd, magic, 8, 0) != 8 || std::memcmp(magic, "TSMEM001", 8) || pread(fd, hdr, 16, 8) != 16) {
+      std::fprintf(stderr, "%s: not a TSMEM001 memory dump\n", path.c_str());
+      std::exit(2);
+    }
+    image_base = hdr[0];
+    for (uint64_t o = 24; pread(fd, hdr, 16, o) == 16; o += 16 + hdr[1]) {
+      starts.push_back(hdr[0]);
+      ends.push_back(hdr[0] + hdr[1]);
+      offsets.push_back(o + 16);
+    }
   }
-  std::fclose(f);
-  return v;
-}
+  bool has(uint64_t page) const {
+    auto i = std::upper_bound(starts.begin(), starts.end(), page) - starts.begin() - 1;
+    return i >= 0 && page + 0x1000 <= ends[i];
+  }
+  // The page at live address page, rebased, into dst (async-signal-safe).
+  void read(uint64_t page, uint8_t* dst) const {
+    auto i = std::upper_bound(starts.begin(), starts.end(), page) - starts.begin() - 1;
+    if (pread(fd, dst, 0x1000, offsets[i] + page - starts[i]) != 0x1000) _exit(2);
+    rebase(dst, 0x1000, page);
+  }
+};
+GameMemory g_mem;
 
 struct Writable {
   uint64_t lo, hi;
   std::vector<uint8_t> pristine;
 };
-std::vector<Writable> g_writable;
-bool in_writable(uint64_t a) {
-  for (auto& w : g_writable)
-    if (a >= w.lo && a < w.hi) return true;
-  return false;
-}
 
-std::vector<std::pair<uint64_t, uint64_t>> g_extra;
-std::set<uint64_t> g_missing_call, g_data_call;  // heap pages (live = mapped address), .data pages (mapped address)
-std::set<uint64_t> g_snap_only;                  // --touched: heap pages only the snapshot holds, protected
-std::map<uint64_t, uint64_t> g_touched_call;     // such page -> RVA of the first image instruction to access it
+std::vector<uint64_t> g_loaded;               // heap pages read from memory.bin in this call (reserved, kMaxLoaded)
+constexpr size_t kMaxLoaded = 1 << 16;
+std::map<uint64_t, uint64_t> g_touched_call;  // --touched: such page -> RVA of the first image instruction to access it
+bool g_touch = false;
 sigjmp_buf g_call_jmp;
 bool g_in_call = false;
 uint64_t g_fault_rip = 0, g_fault_addr = 0;
 void on_segv(int, siginfo_t* si, void* ctx) {
   uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
   uint64_t a = (uint64_t)si->si_addr, page = a & ~0xfffull;
-  if (si->si_code == SEGV_ACCERR && in_writable(a)) {
-    mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
-    g_data_call.insert(page);
-    return;
-  }
-  if (si->si_code == SEGV_ACCERR && g_snap_only.erase(page)) {
-    mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
-    if (rip >= g_exe.base && rip < g_exe.base + g_exe.size) g_touched_call.emplace(page, rip - g_exe.base);
-    return;
-  }
-  if (si->si_code == SEGV_MAPERR && a >= 0x10000 && a < 0x800000000000ull && g_extra.size() < 65536 &&
+  if (si->si_code == SEGV_MAPERR && a >= 0x10000 && a < 0x800000000000ull && g_loaded.size() < kMaxLoaded &&
+      g_mem.has(page) &&
       mmap((void*)page, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) ==
           (void*)page) {
-    g_extra.push_back({page, page + 0x1000});
-    g_missing_call.insert(page);
+    g_mem.read(page, (uint8_t*)page);
+    g_loaded.push_back(page);
+    if (g_touch && rip >= g_exe.base && rip < g_exe.base + g_exe.size) g_touched_call.emplace(page, rip - g_exe.base);
     return;
   }
   if (g_in_call) {
@@ -159,7 +166,7 @@ void on_segv(int, siginfo_t* si, void* ctx) {
   (void)!write(2, buf, n);
   _exit(2);
 }
-// A division fault or an invalid instruction (stale snapshot data as divisor or jump target) stops the call, counted
+// A division fault or an invalid instruction (memory later than the call as divisor or jump target) stops the call, counted
 // at its instruction with address ~signal (~8 SIGFPE, ~4 SIGILL).
 void on_insn_fault(int sig, siginfo_t*, void* ctx) {
   uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
@@ -241,11 +248,17 @@ __attribute__((noinline)) void invoke(Args* a) {
         "xmm15", "memory", "cc");
 }
 
-// A job function reached although the worker counts are 0: the call stops and is counted as a fault at rva 0.
+// 0x141e70 reached: the call stops and is counted as a fault at its return address, address 0.
 MSABI void stub_job() {
-  g_fault_rip = g_exe.base;
+  g_fault_rip = (uint64_t)__builtin_return_address(0);
   g_fault_addr = 0;
   siglongjmp(g_call_jmp, 1);
+}
+
+MSABI uint64_t exe_enqueue(uint64_t job) {
+  using JobFn = MSABI uint8_t (*)(uint64_t);
+  (*(JobFn*)(job + 0x60))(job);
+  return 0;
 }
 
 // 0x701cb0 asks vf +0x10 of the object at .data 0x3e0c630, which lives in another module of the game process (its
@@ -271,13 +284,12 @@ void patch_jump(uint64_t rva, const void* to) {
   p[11] = 0xe0;
 }
 
-// Heap pages of the snapshot and of the dumps, mapped once per call: snapshot bytes first, the dumps over them.
+// The heap pages of a call's pre dumps, mapped once per call: memory.bin's bytes (0xcd where the game had nothing),
+// the dumps over them.
 struct Memory {
   std::vector<std::pair<uint64_t, uint64_t>> runs;
-  void map(const std::vector<SnapPage>& snap, const std::vector<const ts::Dump*>& dumps) {
+  void map(const std::vector<const ts::Dump*>& dumps) {
     std::set<uint64_t> pages;
-    for (auto& s : snap)
-      if (!in_live(s.addr)) pages.insert(s.addr);
     for (auto* d : dumps)
       for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000) pages.insert(p);
     for (auto it = pages.begin(); it != pages.end();) {
@@ -288,14 +300,11 @@ struct Memory {
         std::fprintf(stderr, "cannot map recorded heap %#lx-%#lx\n", (unsigned long)lo, (unsigned long)hi);
         std::exit(2);
       }
-      std::memset(m, 0xcd, hi - lo);
+      for (uint64_t p = lo; p < hi; p += 0x1000)
+        if (g_mem.has(p)) g_mem.read(p, (uint8_t*)p);
+        else std::memset((void*)p, 0xcd, 0x1000);
       runs.push_back({lo, hi});
     }
-    for (auto& s : snap)
-      if (!in_live(s.addr)) {
-        std::memcpy((void*)s.addr, s.data.data(), 0x1000);
-        rebase((uint8_t*)s.addr, 0x1000, s.addr);
-      }
     for (auto* d : dumps) {
       std::memcpy((void*)d->addr, d->data.data(), d->data.size());
       rebase((uint8_t*)d->addr, d->data.size(), d->addr);
@@ -315,7 +324,7 @@ std::vector<uint8_t> pe_header(const std::string& exe) {
   return h;
 }
 
-// The import address table (data directory 12) as bound by load_images; the live game's values (dumps, snapshot
+// The import address table (data directory 12) as bound by load_images; the live game's values (dumps, memory.bin
 // pages of .data) point into the game process's DLLs.
 std::pair<uint64_t, std::vector<uint8_t>> bound_iat(const std::string& exe) {
   auto h = pe_header(exe);
@@ -351,8 +360,8 @@ std::vector<Writable> writable_sections(const std::string& exe) {
 int main(int argc, char** argv) {
   if (argc < 4) {
     std::fprintf(stderr,
-                 "usage: %s <recording dir> <GTA5_Enhanced.dump.exe> <hook> [--calls N] [--missing out] [--trace out] "
-                 "[--last N] [--twice] [--lifted] [--paths paths.tsc] [--touched out]\n",
+                 "usage: %s <recording dir> <GTA5_Enhanced.dump.exe> <hook> [--calls N] [--last N] [--trace out] "
+                 " [--twice] [--lifted] [--paths paths.tsc] [--touched out]\n",
                  argv[0]);
     return 2;
   }
@@ -365,7 +374,6 @@ int main(int argc, char** argv) {
     return 2;
   }
   size_t max_calls = SIZE_MAX, last_calls = 0;
-  const char* missing_out = nullptr;
   const char* trace_out = nullptr;
   const char* touched_out = nullptr;
   const char* paths_tsc = nullptr;
@@ -382,7 +390,6 @@ int main(int argc, char** argv) {
     }
     if (!std::strcmp(argv[i], "--calls")) max_calls = std::strtoull(argv[i + 1], nullptr, 0);
     else if (!std::strcmp(argv[i], "--last")) last_calls = std::strtoull(argv[i + 1], nullptr, 0);
-    else if (!std::strcmp(argv[i], "--missing")) missing_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--trace")) trace_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--touched")) touched_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--paths")) paths_tsc = argv[i + 1];
@@ -411,9 +418,16 @@ int main(int argc, char** argv) {
   if (paths_tsc) paths = std::make_unique<tse::paths::PathFind>(paths_tsc);
   uint64_t paths_swapped = 0, paths_runs = 0;
   g_live = rec.image_base;
-  auto snap = load_snap(std::string(argv[1]) + "/snap.bin");
+  g_mem.open(std::string(argv[1]) + "/memory.bin");
+  if (g_mem.image_base != g_live) {
+    std::fprintf(stderr, "memory.bin's image base %#lx, the recording's %#lx\n", (unsigned long)g_mem.image_base,
+                 (unsigned long)g_live);
+    return 2;
+  }
+  g_loaded.reserve(kMaxLoaded);
+  g_touch = touched_out != nullptr;
   patch_jump(kJobCreate, (const void*)&stub_job);
-  patch_jump(kJobEnqueue, (const void*)&stub_job);
+  patch_jump(kJobEnqueue, (const void*)&exe_enqueue);
   for (auto& h : kHostServices) patch_jump(h.rva, h.fn);
   patch_jump(0x701cb0, (const void*)&exe_external_query);
   reset_arena();
@@ -423,21 +437,15 @@ int main(int argc, char** argv) {
   std::memcpy((void*)g_exe.va(kRandSlot), &rand_fn, 8);
   auto [iat, iat_bound] = bound_iat(argv[2]);
 
-  g_writable = writable_sections(argv[2]);
-  auto& writable = g_writable;
-  std::set<uint64_t> snap_data;  // .data pages the snapshot holds (mapped addresses)
-  for (auto& w : writable) w.pristine.assign((const uint8_t*)w.lo, (const uint8_t*)w.hi);
-  for (auto& s : snap)
-    if (in_live(s.addr)) {
-      uint8_t* dst = (uint8_t*)(g_exe.base + (s.addr - g_live));
-      for (auto& w : writable)
-        if ((uint64_t)dst >= w.lo && (uint64_t)dst < w.hi) {
-          std::memcpy(dst, s.data.data(), 0x1000);
-          rebase(dst, 0x1000, s.addr);
-          std::memcpy(w.pristine.data() + ((uint64_t)dst - w.lo), dst, std::min<uint64_t>(0x1000, w.hi - (uint64_t)dst));
-          snap_data.insert((uint64_t)dst);
-        }
+  auto writable = writable_sections(argv[2]);
+  for (auto& w : writable) {
+    for (uint64_t p = w.lo; p < w.hi; p += 0x1000) {
+      uint8_t page[0x1000];
+      g_mem.read(p - g_exe.base + g_live, page);
+      std::memcpy((void*)p, page, std::min<uint64_t>(0x1000, w.hi - p));
     }
+    w.pristine.assign((const uint8_t*)w.lo, (const uint8_t*)w.hi);
+  }
 
   static char altstack[1 << 16];
   stack_t ss = {altstack, 0, sizeof altstack};
@@ -469,9 +477,8 @@ int main(int argc, char** argv) {
   ts::Checker vs_rec{hook + " original vs recording"}, vs_self{hook + " original vs original (--twice)"},
       vs_lifted{hook + " translation vs original (--lifted)"};
   std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, one_sided;
-  std::map<uint64_t, uint64_t> missing_pages;
-  std::set<uint64_t> missing_data;
-  uint64_t calls_missing = 0, complete = 0, drain_faults = 0;
+  std::set<uint64_t> loaded;
+  uint64_t complete = 0, drain_faults = 0;
   std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
   auto calls = rec.calls(hook);
   std::map<uint64_t, uint64_t> by_rdx;  // veh_ai: 0xdd2140's edx, full intelligence update (0xf68200 bl) or not
@@ -484,9 +491,8 @@ int main(int argc, char** argv) {
     if (n == max_calls) break;
     n++;
     Memory m;
-    std::set<uint64_t> covered;
-    // The call's starting memory: a fresh TEB and TLS block, .data restored, the pre dumps, the bound IAT, empty serial queues, the heap of
-    // the snapshot and dumps; .data pages nothing covers are inaccessible (a read is a missing page).
+    // The call's starting memory: a fresh TEB and TLS block, .data restored, the pre dumps, the bound IAT, empty
+    // serial queues, the pre dumps' heap pages, and the pages read from memory.bin so far reread.
     auto prepare = [&] {
       thread_setup();
       reset_arena();
@@ -499,38 +505,24 @@ int main(int argc, char** argv) {
         std::memset((void*)(g_exe.base + q + kQueueCount), 0, 4);
         std::memset((void*)(g_exe.base + q + kQueueWorkers), 0, 4);
       }
-      m.map(snap, heap);
-      g_missing_call.clear();
-      g_data_call.clear();
-      // A .data page is covered by the snapshot or by a dump spanning all of it; the rest of a partly dumped page
-      // holds the dump exe's values (other process, other keys), so reading it is a missing page.
-      covered = snap_data;
-      for (auto* d : memory_dumps(*c.pre))
-        if (in_live(d->addr))
-          for (uint64_t p = (d->addr + 0xfff) & ~0xfffull; p + 0x1000 <= d->addr + d->data.size(); p += 0x1000)
-            covered.insert(p - g_live + g_exe.base);
-      for (uint64_t q : kQueues) {
-        covered.insert((g_exe.base + q + kQueueCount) & ~0xfffull);
-        covered.insert((g_exe.base + q + kQueueWorkers) & ~0xfffull);
-      }
-      for (auto& w : writable)
-        for (uint64_t p = w.lo & ~0xfffull; p < w.hi; p += 0x1000)
-          if (!covered.count(p)) mprotect((void*)p, 0x1000, PROT_NONE);
+      m.map(heap);
+      for (uint64_t p : g_loaded) g_mem.read(p, (uint8_t*)p);
     };
     prepare();
     std::vector<std::pair<uint64_t*, const tse::paths::Region*>> swapped;  // (slot, the game's region)
-    auto mapped = [&](uint64_t lo, uint64_t hi) {
-      for (auto [a, b] : m.runs)
-        if (lo >= a && hi <= b) return true;
-      return false;
+    auto in_memory = [&](uint64_t lo, uint64_t hi) {
+      for (uint64_t p = lo & ~0xfffull; p < hi; p += 0x1000)
+        if (!g_mem.has(p) && std::none_of(m.runs.begin(), m.runs.end(), [&](auto r) { return p >= r.first && p < r.second; }))
+          return false;
+      return true;
     };
     auto paths_in = [&] {
       auto* slots = (uint64_t*)(g_exe.base + kPathRegions);
       for (uint32_t i = 0; i < 1024; i++) {  // the map half; the island slots hold unreadable values in story mode
-        if (!covered.count((uint64_t)&slots[i] & ~0xfffull) || !slots[i]) continue;
+        if (!slots[i]) continue;
         const auto* game = (const tse::paths::Region*)slots[i];
-        if (!mapped(slots[i], slots[i] + sizeof(tse::paths::Region)) ||
-            !mapped((uint64_t)game->nodes, (uint64_t)game->nodes + game->nodeCount * 0x28ull))
+        if (!in_memory(slots[i], slots[i] + sizeof(tse::paths::Region)) ||
+            !in_memory((uint64_t)game->nodes, (uint64_t)game->nodes + game->nodeCount * 0x28ull))
           continue;
         const tse::paths::Region* own = paths->regions[i];
         if (!own || own->nodeCount != game->nodeCount) {
@@ -553,20 +545,7 @@ int main(int argc, char** argv) {
       }
       swapped.clear();
     };
-    // --touched: the heap pages no dump of this call overlaps start inaccessible; the first access records the page.
     g_touched_call.clear();
-    if (touched_out) {
-      std::set<uint64_t> dumped;
-      for (auto* d : memory_dumps(*c.pre))
-        if (!in_live(d->addr))
-          for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000) dumped.insert(p);
-      for (auto [lo, hi] : m.runs)
-        for (uint64_t p = lo; p < hi; p += 0x1000)
-          if (!dumped.count(p)) {
-            g_snap_only.insert(p);
-            mprotect((void*)p, 0x1000, PROT_NONE);
-          }
-    }
     auto& r = c.pre_regs();
     by_rdx[r.rdx]++;
     auto posts = c.post ? memory_dumps(*c.post) : std::vector<const ts::Dump*>{};  // the population hooks have none
@@ -589,21 +568,16 @@ int main(int argc, char** argv) {
     }
     setitimer(ITIMER_REAL, &off, nullptr);
     g_in_call = false;
-    for (auto& w : writable) mprotect((void*)(w.lo & ~0xfffull), w.hi - (w.lo & ~0xfffull), PROT_READ | PROT_WRITE);
-    for (uint64_t p : g_snap_only) mprotect((void*)p, 0x1000, PROT_READ | PROT_WRITE);
-    g_snap_only.clear();
     for (auto [page, rip] : g_touched_call)
       std::fprintf(touched_file, "%zu %lx %lx %d\n", n - 1, (unsigned long)page, (unsigned long)rip, (int)faulted);
-    for (uint64_t p : g_missing_call) missing_pages[p]++;
-    for (uint64_t p : g_data_call) missing_data.insert(p - g_exe.base + g_live);
-    calls_missing += !g_missing_call.empty();
+    loaded.insert(g_loaded.begin(), g_loaded.end());
     if (faulted) {
       faults[{g_fault_rip - g_exe.base, g_fault_addr}]++;
       thread_setup();
     }
     if (faulted && !stepped) {
-      for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
-      g_extra.clear();
+      for (uint64_t p : g_loaded) munmap((void*)p, 0x1000);
+      g_loaded.clear();
       m.unmap();
       continue;
     }
@@ -636,12 +610,12 @@ int main(int argc, char** argv) {
                         (unsigned long)c.frame, label.c_str(), o, *(uint32_t*)&in[o], *(uint32_t*)&want[o],
                         *(uint32_t*)&got[o]);
     }
-    // A call that ran to the end without unrecorded heap pages (they stay mapped across the runs) runs again from
-    // the same memory, the original (--twice) or the translation (--lifted); every byte of the heap runs and of the
-    // writable sections must come out the same. Uncovered .data pages hold the dump's values on both sides.
-    if ((twice || lifted) && !faulted && g_missing_call.empty()) {
+    // A call that ran to the end runs again from the same memory, the original (--twice) or the translation
+    // (--lifted); every byte of the heap pages and of the writable sections must come out the same.
+    if ((twice || lifted) && !faulted) {
       std::vector<std::pair<uint64_t, std::vector<uint8_t>>> first;
       for (auto [lo, hi] : m.runs) first.push_back({lo, {(const uint8_t*)lo, (const uint8_t*)hi}});
+      for (uint64_t p : g_loaded) first.push_back({p, {(const uint8_t*)p, (const uint8_t*)p + 0x1000}});
       for (auto& w : writable) first.push_back({w.lo, {(const uint8_t*)w.lo, (const uint8_t*)w.hi}});
       first.push_back({g_arena, {(const uint8_t*)g_arena, (const uint8_t*)g_arena_top}});
       const uint64_t first_top = g_arena_top;
@@ -667,8 +641,6 @@ int main(int argc, char** argv) {
         }
         setitimer(ITIMER_REAL, &off, nullptr);
         g_in_call = false;
-        for (auto& w : writable)
-          mprotect((void*)(w.lo & ~0xfffull), w.hi - (w.lo & ~0xfffull), PROT_READ | PROT_WRITE);
         paths_out();
         if (faulted2) {
           std::printf("    frame %lu %s: fault at %#lx address %#lx\n", (unsigned long)c.frame,
@@ -687,26 +659,19 @@ int main(int argc, char** argv) {
                           translation ? "translation" : "twice", (unsigned long)(lo + o), bytes[o],
                           translation ? "translation" : "second", ((const uint8_t*)lo)[o]);
         (translation ? vs_lifted : vs_self)
-            .eq_u32(!faulted2 && g_missing_call.empty() && diff == 0, 1, "whole state", c.frame);
+            .eq_u32(!faulted2 && diff == 0, 1, "whole state", c.frame);
       }
     }
-    for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
-    g_extra.clear();
+    for (uint64_t p : g_loaded) munmap((void*)p, 0x1000);
+    g_loaded.clear();
     m.unmap();
   }
-  std::printf("%zu calls, %lu ran to the end (step and drain), %lu faulted in the drain, %lu touched %zu unrecorded "
-              "heap pages, %zu .data pages not covered, %zu snapshot pages\n",
-              n, (unsigned long)complete, (unsigned long)drain_faults,
-              (unsigned long)calls_missing, missing_pages.size(), missing_data.size(), snap.size());
+  std::printf("%zu calls, %lu ran to the end (step and drain), %lu faulted in the drain, %zu heap pages read from "
+              "memory.bin\n",
+              n, (unsigned long)complete, (unsigned long)drain_faults, loaded.size());
   std::printf("  calls by rdx:");
   for (auto [v, k] : by_rdx) std::printf(" %#lx:%lu", (unsigned long)v, (unsigned long)k);
   std::printf("\n");
-  if (missing_out) {
-    FILE* f = std::fopen(missing_out, "w");
-    for (auto& [p, k] : missing_pages) std::fprintf(f, "%lx\n", (unsigned long)p);
-    for (uint64_t p : missing_data) std::fprintf(f, "%lx\n", (unsigned long)p);
-    std::fclose(f);
-  }
   if (trace_out) {
     FILE* f = std::fopen(trace_out, "w");
     for (uint64_t r : executed) std::fprintf(f, "%lx\n", (unsigned long)r);
