@@ -17,6 +17,7 @@
 #include "msm2/ledge.h"
 #include "msm2/math.h"
 #include "msm2/state_ground_jump.h"
+#include "msm2/state_ledge_vault.h"
 #include "ported.h"
 #include "scaledledge.h"
 
@@ -26,6 +27,17 @@ namespace st = msm2::state;
 namespace lg = msm2::ledge;
 namespace ag = msm2::animgraph;
 namespace L = msm2::launch;
+
+// Graph +0x538 record: layer 0's root motion over this frame's step. STAND-IN past a loop wrap: the two pieces'
+// translations are summed and the rotation is the second piece's.
+inline ag::Graph::RootPose Layer0FrameRoot(const SwingAnim& anim, const ag::Graph& graph) {
+    const ag::Instance* c = graph.Current(0);
+    if (!c) throw std::logic_error("frame root: no clip on layer 0");
+    const float t0 = c->prevPhase * c->duration, t1 = c->Time();
+    if (t1 >= t0) return anim.rootMotion(*c, t0, t1);
+    const ag::Graph::RootPose a = anim.rootMotion(*c, t0, c->duration), b = anim.rootMotion(*c, 0.0f, t1);
+    return {b.q, a.t + b.t};
+}
 
 struct ScaledLedgeBase {
     static constexpr uint32_t kSyncBone = 0xbc899af4;
@@ -74,6 +86,7 @@ struct ScaledLedgeBase {
     st::OverLedgeData overLedge{};
     ScaledLedgeTrackerBlend blend{};
     st::ScaledLedgeJumpData req{};
+    st::LedgeVaultData vault{};
     lg::CurveObject camCurve;  // vf19's camera curve, 0x29e86d0
     uint32_t camCurveHandle = 0, camCurveSerial = 0;
 
@@ -156,15 +169,7 @@ struct ScaledLedgeBase {
         const ag::Graph::RootPose r = anim.rootMotion(in, t0, t1);
         return {r.q, r.t};
     }
-    // Graph +0x538 record: layer 0's root motion over this frame's step. STAND-IN past a loop wrap: the two pieces'
-    // translations are summed and the rotation is the second piece's.
-    ag::Graph::RootPose frameRoot() const {
-        const ag::Instance& c = layer0();
-        const float t0 = c.prevPhase * c.duration, t1 = c.Time();
-        if (t1 >= t0) return anim.rootMotion(c, t0, t1);
-        const ag::Graph::RootPose a = anim.rootMotion(c, t0, c.duration), b = anim.rootMotion(c, 0.0f, t1);
-        return {b.q, a.t + b.t};
-    }
+    ag::Graph::RootPose frameRoot() const { return Layer0FrameRoot(anim, graph); }
     // 0x28cc1a0: the newest instance of class `cls` on its layer.
     const ag::Instance* findAnim(uint32_t cls) const {
         const auto it = graph.data().classes.find(cls);
@@ -446,7 +451,16 @@ struct ScaledLedgeBase {
             m.exit = ScaledLedgeExit::ScaledLedge;
             return true;
         }
-        bool RequestLedgeVault(const Vec3&) override {
+        // Data 0x1219c50 and 0x12189b0 on the driver's ledge. The type id (global 0xb23895c) is not read on the host.
+        bool RequestLedgeVault(const Vec3& vault) override {
+            st::LedgeVaultData& q = m.vault;
+            q = {};
+            q.head.size = sizeof q;
+            std::memcpy(&q.head.handle, m.ref.handle, 8);
+            q.head.extra = m.ref.offset;
+            q.head.t = m.ref.t;
+            q.head.flag = m.ref.flag;
+            q.vault = vault;
             m.exit = ScaledLedgeExit::LedgeVault;
             return true;
         }

@@ -58,7 +58,7 @@ HostScaledLedge::Motion HostScaledLedge::motion(const ScaledLedgeFrame& f, Scale
 
 uint32_t HostScaledLedge::beamAnim() const { return m_->b.beamAnim; }
 bool HostScaledLedge::beamTimed() const { return m_->b.beamTimed; }
-Vec3 HostScaledLedge::vault() const { return m_->b.d.vault; }
+const st::LedgeVaultData& HostScaledLedge::ledgeVault() const { return m_->b.vault; }
 const st::OverLedgeData& HostScaledLedge::overLedge() const { return m_->b.overLedge; }
 const ScaledLedgeTrackerBlend& HostScaledLedge::trackerBlend() const { return m_->b.blend; }
 const st::ScaledLedgeJumpData& HostScaledLedge::request() const { return m_->b.req; }

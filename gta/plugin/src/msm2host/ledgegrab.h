@@ -54,14 +54,13 @@ public:
 class HostLedgeGrab {
 public:
     // moverHeight: MoverStandard +0x70 for the contour world (TransitionLedgeGrab reads the frame's mover).
-    HostLedgeGrab(const std::string& tuningPath, tslp::LedgeWorld& ledges, float moverHeight);
+    HostLedgeGrab(const LedgeGrabTuning& tuning, tslp::LedgeWorld& ledges, float moverHeight);
     ~HostLedgeGrab();
     // TransitionLedgeGrab(tm, flags, actor); true when it requested the scaled ledge state (request()) or mounted.
     bool transition(uint32_t flags, const LedgeGrabFrame& f, LedgeMount& mount);
     // The last request: the Jump variant's 0x70 bytes, or the Local data's 0x6c.
     const msm2::state::ScaledLedgeJumpData& request() const;
     bool jump() const;
-    const LedgeGrabTuning& tuning() const;
 
 private:
     struct Impl;

@@ -50,13 +50,13 @@ std::unique_ptr<LedgeGrabTuning> loadLedgeGrabTuning(const std::string& path) {
 }
 
 struct HostLedgeGrab::Impl {
-    std::unique_ptr<LedgeGrabTuning> t;
+    const LedgeGrabTuning* t;
     HostContourWorld contour;
     st::ScaledLedgeJumpData req{};
     bool jump = false;
 
-    Impl(const std::string& path, tslp::LedgeWorld& ledges, float moverHeight)
-        : t(loadLedgeGrabTuning(path)), contour(ledges, moverHeight) {}
+    Impl(const LedgeGrabTuning& tuning, tslp::LedgeWorld& ledges, float moverHeight)
+        : t(&tuning), contour(ledges, moverHeight) {}
     struct Calls;
 };
 
@@ -105,8 +105,8 @@ struct HostLedgeGrab::Impl::Calls final : st::LedgeGrabWorld {
     void ConsumeGrab() override { f.input->consume(kActJump, 0.0f, 0, false); }
 };
 
-HostLedgeGrab::HostLedgeGrab(const std::string& tuningPath, tslp::LedgeWorld& ledges, float moverHeight)
-    : m_(std::make_unique<Impl>(tuningPath, ledges, moverHeight)) {}
+HostLedgeGrab::HostLedgeGrab(const LedgeGrabTuning& tuning, tslp::LedgeWorld& ledges, float moverHeight)
+    : m_(std::make_unique<Impl>(tuning, ledges, moverHeight)) {}
 
 HostLedgeGrab::~HostLedgeGrab() = default;
 
@@ -127,6 +127,5 @@ bool HostLedgeGrab::transition(uint32_t flags, const LedgeGrabFrame& f, LedgeMou
 
 const st::ScaledLedgeJumpData& HostLedgeGrab::request() const { return m_->req; }
 bool HostLedgeGrab::jump() const { return m_->jump; }
-const LedgeGrabTuning& HostLedgeGrab::tuning() const { return *m_->t; }
 
 }  // namespace msm2host

@@ -22,6 +22,7 @@
 #include <memory>
 
 #include "msm2/state_air_crest.h"
+#include "msm2/state_ledge_vault.h"
 #include "msm2/state_scaled_ledge.h"
 #include "traversal.h"
 
@@ -61,7 +62,7 @@ public:
 enum class ScaledLedgeExit {
     None,
     BeamIdle,     // HeroStateBeamIdle 0xb237840 on the ledge: beamAnim(), beamTimed()
-    LedgeVault,   // HeroStateLedgeVault 0xb2388e0 to vault()
+    LedgeVault,   // HeroStateLedgeVault 0xb2388e0 with ledgeVault()
     OverLedge,    // HeroStateJumpOverLedge 0xb2475b0 with overLedge()
     ScaledLedge,  // HeroStateScaledAnimToLedge again with request()
     Fall,         // TM +0xb0 TransitionFall(&(0, 0, 0), 1, null)
@@ -95,7 +96,7 @@ public:
 
     uint32_t beamAnim() const;
     bool beamTimed() const;
-    Vec3 vault() const;
+    const msm2::state::LedgeVaultData& ledgeVault() const;
     const msm2::state::OverLedgeData& overLedge() const;
     const ScaledLedgeTrackerBlend& trackerBlend() const;
     const msm2::state::ScaledLedgeJumpData& request() const;
