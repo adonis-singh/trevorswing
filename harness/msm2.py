@@ -150,6 +150,17 @@ def testset_run_instance():
     return instance if Path(f"/proc/{pid}").exists() else None
 
 
+QUIET = REPO / "data/locks/quiet"  # quiet window for a measured take (tools/heavy.sh); first line: its owner
+
+
+def quiet_owner():
+    """Owner named in data/locks/quiet, '' if it names none, None if there is no quiet window."""
+    try:
+        return QUIET.read_text().split("\n")[0].strip()
+    except FileNotFoundError:
+        return None
+
+
 def second_in_line():
     """Ticket time that sorts right after the current head of the queue (now if the queue is empty)."""
     times = [float(t.read_text()) for t in QUEUE.iterdir() if not t.name.startswith(".")
@@ -181,7 +192,8 @@ def queue_ahead(owner, second=False):
 
 
 def try_lock(owner, second=False):
-    """Take the lock; False (with a message) if another owner holds a fresh one or waited longer (FIFO:
+    """Take the lock; False (with a message) if another owner holds a fresh one or waited longer, or holds
+    data/locks/quiet (FIFO:
     every attempt keeps the owner's place in data/locks/<instance>.queue; retry at least every 3 minutes).
     second: see queue_ahead."""
     LOCK.parent.mkdir(parents=True, exist_ok=True)
@@ -192,6 +204,10 @@ def try_lock(owner, second=False):
     run = testset_run_instance()
     if run not in (None, INSTANCE):
         print(f"{INSTANCE} lock: waiting, the test set records on {run}")
+        return False
+    quiet = quiet_owner()
+    if quiet not in (None, owner):
+        print(f"{INSTANCE} lock: waiting, data/locks/quiet is held by {quiet or 'an unnamed owner'}")
         return False
     try:
         LOCK.mkdir()
