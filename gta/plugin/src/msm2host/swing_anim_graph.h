@@ -12,6 +12,7 @@
 #include "airtrick.h"
 #include "msm2/animgraph.h"
 #include "msm2/tracker.h"
+#include "msm2/tracker_timers.h"
 #include "ported.h"
 
 namespace msm2host {
@@ -34,6 +35,8 @@ msm2::abilities::TrickEvent TrickEventOf(const msm2::animgraph::ClipEvent& e);
 // HeroSetFallModeEvent 0xd7b720c7: FallMode (+0x138, enum table 0xaa49cc8), FallIndex (+0x13c: kIndexOne 0,
 // kIndexTwo 1), Mirrored (+0x140), Deferred (+0x141). Throws on a value outside the enums.
 msm2::tracker::SetFallModeEvent FallModeEventOf(const msm2::animgraph::ClipEvent& e);
+// EnableSwingEvent 0xc9305508: EnableType (+0x138), kAll when the payload does not set it. Throws on another value.
+msm2::tracker::EnableType EnableTypeOf(const msm2::animgraph::ClipEvent& e);
 
 class GraphSwingAnim final : public SwingAnim, public TrickAnim {
 public:

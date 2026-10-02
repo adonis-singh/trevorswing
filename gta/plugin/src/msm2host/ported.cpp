@@ -48,6 +48,7 @@
 #include "pivot_dismount.h"
 #include "slingshot.h"
 #include "sprintmount.h"
+#include "swing_anim_graph.h"
 #include "swingkick.h"
 #include "swing/arc.h"
 #include "swing/common.h"
@@ -354,6 +355,7 @@ public:
         hunterFrame(dt);
         wallHunterFrame();
         promptFrame();
+        deliverEvents();
         groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = false;
         downNext_ = DownNext::None;
         if (!(groundLaunchReq_ = groundLaunchCheck()) && !groundSlingReq_) groundJumpCheck();
@@ -449,6 +451,7 @@ public:
         now_ = s.airTime;
         frame_ = 0;
         animAdvanced_ = true;  // a seeded enter() runs before the first frame
+        eventsPending_ = false;
         pos_ = prevPos_ = s.pos - kUp * kPedOrigin;
         drawnUp_ = kUp;
         vel_ = s.vel;
@@ -555,6 +558,7 @@ public:
             hunterFrame(dt);
             wallHunterFrame();
             promptFrame();
+            deliverEvents();
         }
 
         const bool wasSwing = move_ == Move::Swing;
@@ -650,12 +654,22 @@ private:
     // CheckTransitions and the OnExit/OnEnter they lead to, before the motion (dev/peter_jump_zips 9185: Jump vf27,
     // TransitionFall, Fall OnEnter with its clip request, the advances, Fall batch A, Jump Motion), so checks read
     // the clip clock before this frame's step. Runs before the frame's first motion, or after the checks when no
-    // motion runs. STAND-IN: the crawl, sprint mount, pivot, perch and slingshot run checks and motion in one call
-    // and advance before it.
+    // motion runs.
     void animAdvance() {
         if (animAdvanced_) return;
         anim_.frameStart(dt_);
         animAdvanced_ = true;
+        eventsPending_ = true;
+    }
+
+    // The clip events of the last advance, delivered at the start of the next frame (before the hero state's
+    // checks) to the handlers ported so far.
+    void deliverEvents() {
+        if (!eventsPending_) return;
+        eventsPending_ = false;
+        for (const msm2::animgraph::Graph::Event& e : anim_.events())
+            if (e.ev->type == 0xc9305508)  // EnableSwingEvent, the tracker's handler
+                msm2::tracker::OnEnableSwingEvent(tun_->trk, timersHost_, int32_t(EnableTypeOf(*e.ev)));
     }
 
     // MSM2 runs the HTM batch update 0x113cf10, the stick lock's 0x145c210 and the tracker frame update 0xf348e0
@@ -3970,6 +3984,7 @@ private:
     bool grounded_ = false, steep_ = false, landReq_ = false;
     bool onGround_ = false;  // ground() runs this frame: GTA's locomotion holds the hero
     bool animAdvanced_ = false;  // animAdvance ran this frame (ground() or step() starts it)
+    bool eventsPending_ = false;  // the last advance's events are not delivered yet
     msm2::SwingAction action_{};
     int actions_ = 0;
     st::SwingJumpRequest jumpStore_{};

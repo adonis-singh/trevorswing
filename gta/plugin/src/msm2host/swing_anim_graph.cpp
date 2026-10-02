@@ -49,6 +49,7 @@ constexpr uint32_t kFallModeField = 0x912eee90, kFallIndex = 0xe37c8501, kMirror
 // FallMode's values (0xaa49cc8): kAirPose kSkydive kFastFall kFall kReverseFall kReverseSkydive.
 constexpr uint32_t kFallModeValues[] = {0x140d130f, 0xd8e7e9f3, 0x01c20c0d, 0x8a74fdaa, 0x28b1bb3e, 0x6fd027c1};
 constexpr uint32_t kIndexTwo = 0x6f92d090;
+constexpr uint32_t kEnableType = 0xb8f74eb3, kEnableAll = 0xa1d52ebf, kEnableRePressOnly = 0xf974541b;
 
 uint32_t field(const ag::ClipEvent& e, uint32_t name) {
     const uint32_t* v = e.Field(name);
@@ -125,6 +126,13 @@ void GraphSwingAnim::reset() {
     // Actor tags: the tracker's SetFallMode sets kFallMode through tag(); AirPose is its mode 0.
     graph_.SetTag(kFallMode, kFallModeAirPose);
     graph_.SetTag(kIndex, kIndexOne);
+}
+
+msm2::tracker::EnableType EnableTypeOf(const ag::ClipEvent& e) {
+    const uint32_t* v = e.Field(kEnableType);
+    if (!v || *v == kEnableAll) return msm2::tracker::EnableType::kAll;
+    if (*v == kEnableRePressOnly) return msm2::tracker::EnableType::kRePressOnly;
+    throw std::runtime_error("swing anim: enable swing event with an unknown EnableType");
 }
 
 ag::Graph::RootPose GraphSwingAnim::rootMotion(const ag::Instance& in, float t0, float t1) const {

@@ -34,6 +34,15 @@ void SetJumpBlend(uint8_t* trk, TimersHost& h, float a, float b);
 // 0xf32d20(trk, x): +0x3f0 = x.
 void SetF3f0(uint8_t* trk, float x);
 
+// EnableSwingEvent's EnableType (message +0x138, clip event field 0xb8f74eb3; table .data 0x9d74b28).
+enum class EnableType : int32_t { kAll = 0, kRePressOnly = 1 };
+
+// The tracker's EnableSwingEvent handler 0xf30aa0 (subscribed by its constructor 0xf2c980). kRePressOnly sets each of
+// +0x3c8, +0x3d0, +0x3d4, +0x3d8 that is not negative to 0.001, so they expire on the next Timers. Anything else
+// ends the release blend (+0x3bc = 100), sets +0x3c8..+0x3d8, +0x3e0, +0x3e4 to -1 and releases the locks of
+// +0x76e bits 6, 7 and +0x76f bits 0, 2, 3, then clears those bits (+0x3dc and its lock 0x3e stay).
+void OnEnableSwingEvent(uint8_t* trk, TimersHost& h, int32_t enableType);
+
 // 0xf308e0(trk): the time left on the tracker's lock 0x1c (+0x3d0) when only the tracker holds it, -1 when nobody
 // does, 1e30 when another holder does.
 float ZipLockTime(const uint8_t* trk, const abilitylock::Lock& lock);

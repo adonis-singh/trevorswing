@@ -100,6 +100,25 @@ void SetJumpBlend(uint8_t* trk, TimersHost& h, float a, float b) {
 
 void SetF3f0(uint8_t* trk, float x) { S(trk, 0x3f0, x); }
 
+void OnEnableSwingEvent(uint8_t* trk, TimersHost& h, int32_t enableType) {
+  if (enableType == int32_t(EnableType::kRePressOnly)) {
+    for (uint32_t off : {0x3c8u, 0x3d0u, 0x3d4u, 0x3d8u}) {
+      const float t = G(trk, off);
+      if (!(t < 0.0f)) S(trk, off, 0.001f);
+    }
+    return;
+  }
+  S(trk, 0x3bc, 100.0f);
+  for (uint32_t off : {0x3c8u, 0x3ccu, 0x3d0u, 0x3d4u, 0x3d8u, 0x3e0u, 0x3e4u}) S(trk, off, -1.0f);
+  if (trk[0x76e] & 0x40) h.LockRelease(0x1f);
+  if (trk[0x76e] & 0x80) h.LockRelease(0x1c);
+  if (trk[0x76f] & 1) h.LockRelease(0x16);
+  if (trk[0x76f] & 4) h.LockRelease(0xe);
+  if (trk[0x76f] & 8) h.LockRelease(0x2b);
+  trk[0x76e] &= 0x3f;
+  trk[0x76f] &= 0xf2;
+}
+
 float ZipLockTime(const uint8_t* trk, const abilitylock::Lock& lock) {
   const bool own = int8_t(trk[0x76e]) < 0;
   bool free = true;

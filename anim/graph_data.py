@@ -97,6 +97,7 @@ EVENT_TYPES = {
     0x52CC806A,  # AirTrickTransitionOffEvent
     0xF5731F11,  # AirTrickSetToFallDriverEvent
     0xD7B720C7,  # HeroSetFallModeEvent (tracker::OnSetFallModeEvent)
+    0xC9305508,  # EnableSwingEvent (tracker::OnEnableSwingEvent; HostFall's entity range)
     # Wall crawl (HostWallCrawl).
     0x02AE5C33,
     0x372BBE14,

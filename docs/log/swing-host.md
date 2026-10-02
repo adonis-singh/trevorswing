@@ -299,3 +299,17 @@
   drops 25 -> 26 and moves back 495 -> 494, other counts equal. pivot_host, sprint_mount_host, wallcrawl_host pass.
   tse_game vs head 2e01cb30: rt140_perch and charge_jump frames.csv bit-identical, slingshot state runs identical
   (max 3 mm after frame 354), answer_diff 4 count lines.
+- demo35/demo36 'fall with RT held, no swing' (gta-host 17:5x, lead 18:21). HeroAbilityLock 0x1f (TM +0x7c0 bit 31,
+  TransitionSwing refuses f7c0 < 0) stayed set after a zip exit moving down: the zip's SetReleaseBlend gets
+  ExitAirTime < 0, and the timer 0xf35280 releases only when the end time is > 0. MSM2 releases it through the
+  EnableSwingEvent clip event (0xc9305508, 169 events in Peter's clips; EnableType 0xb8f74eb3: kAll 0 when unset,
+  kRePressOnly 1, table .data 0x9d74b28) and the tracker's handler 0xf30aa0 (subscribed in 0xf2c980). Test set:
+  0x1f taken 583 times (0xf33166), released 520 by Timers, 63 by 0xf30ba8 (handler, kAll), all 10-21 frames into a
+  SwingJump after a WebZip. The host baked no such event and had no handler, and Ported is not reset between
+  segments, so every later RT fall refused the swing (demo36: air_zip and both launch segments).
+  Ported as tracker::OnEnableSwingEvent; tracker_enable_swing_oracle: 100000 random trackers/types, 339583 checks,
+  0 mismatches (tracker 0x780 bytes and the lock releases). Ported delivers the last advance's EnableSwingEvent
+  events at the start of the next frame (after the tracker update and hunters, before the state's checks), once per
+  advance. anim/graph_data.py bakes 0xC9305508 (peter 3257 -> 3426 events). tse_game on demo35's pad
+  (rows 3474-4170): before, f7c0 0x80000000 on all 226 ground frames after the landing; after, the lock is released
+  14 frames into the last swing_jump and f7c0 is 0 on all 227 ground frames.
