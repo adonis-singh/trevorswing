@@ -507,3 +507,13 @@ WallGrasp OnEnter 0x1340f70's camera request is cm vf+0xc0 0x1059ff0 with HeroCa
 HostShakes* in WallCrawlFrame / BeamFrame. wallcrawl_host 48/48: the grasp run's camera shakes from its entry frame
 (7), the six other runs never. beam_host passes; no PerchEnter scenario shakes because TransitionPerch leaves the
 request's impact byte 0 (the shake waits for a hosted caller that sets it).
+
+## 2026-10-03 00:30 Wall crawl exit camera point (7d1ae7e1)
+
+ExitLocalOnEnter 0x1401e30's camera point is CamMatrix x CamOffset: CamOffset = 0xf7c1c0(cam+0x3a8), the
+FollowController pivot of the target matrix; CamMatrix = cam vf+0x120 0x1059a40, the CameraTargetManual matrix. ExitW
+returned {0,0,0} and the frame camera, so ToJump's pivotPoint/freeze put the camera at the hero. tse_game sbs
+peter_wallcrawl: head 2.607 m offset step at 442 (crawl -> jump); branch none above 0.5 m, the camera holds 442-449
+(MSM2 also 442-449) and then follows at ~0.12 m/frame (MSM2 0.153). Same state sequence. Still in both: a 2.26 m
+pull-in at 151 (fall, 3 frames before the zip). camera_host free on dev/perch-crawl6 has no gap there (0.000 m), so it
+comes from the GTA world, most likely camera collision. Sheet data/scratch/camera-port/tj_sheet2.jpg.
