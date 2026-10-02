@@ -49,9 +49,14 @@ phases 0 / 0.5 / 1), `DOES_ANIM_DICT_EXIST` 1, `HAS_ANIM_DICT_LOADED` 1, `IS_ENT
 - Tracks: 0 = bone translation, 1 = bone rotation, 5/6 = mover (root motion) translation/rotation on bone id 0.
   `Unk0` in BoneIds is the value type (0 vector, 1 quaternion). Only `SKEL_ROOT` and IK/PH helpers carry
   translation tracks; `SKEL_Pelvis` and `SKEL_Spine_Root` stay at bind.
-- Sequences split the frames every `SequenceFrameLimit` frames and overlap by one frame. Rotations: three float
-  channels plus `CachedQuaternion1`/`2` with `QuatIndex` = the component rebuilt as +sqrt(1 - others^2). We
-  write x, y, z as RawFloat channels and rebuild w (`QuatIndex` 3, quaternion flipped so w >= 0).
+- Sequences split the frames every `SequenceFrameLimit` frames and overlap by one frame. Rotations: either three
+  float channels plus `CachedQuaternion1` with `QuatIndex` = the component rebuilt as +sqrt(1 - others^2) (the
+  others stored in x, y, z, w order), or four channels x, y, z, w plus `CachedQuaternion2` (`QuatIndex` 0 in every
+  stock clip; in `move_p_m_two_idles@generic` its 34 such tracks match the same bones' `CachedQuaternion1` frames
+  within 1 deg read as x, y, z, w, 104-175 deg off in any other order). The game interpolates the stored channels,
+  so with `CachedQuaternion1` a rebuilt component changing sign inside a sequence flips the others between two keys
+  (a near-identity frame at a 180 deg yaw). We write hemisphere-continuous x, y, z, w RawFloat channels plus
+  `CachedQuaternion2`.
 - **BoneIds must be sorted by (track, bone id)**, as in every stock clip. With bones in skeleton order the game
   loads and plays the clip but silently drops some tracks (the web arm stayed down and `SKEL_ROOT` translation
   was ignored); CodeWalker accepts either order. `anim/ycdxml.py` sorts them.
