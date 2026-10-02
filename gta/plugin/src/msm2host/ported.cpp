@@ -1329,13 +1329,15 @@ private:
         moverFacing(zip_.processor().dir, false);
     }
 
-    // MoverStandard_Move's facing part: the facing, then its turn (at once with `turn`, else the spring +0x5c8).
+    // MoverStandard_Move 0x35145b0's facing part: `turn` sets +0x77c bit 0 (the facing at once), the facing, then its
+    // turn (else by the spring +0x5c8).
     void moverFacing(const Vec3& facing, bool turn) {
         msm2::mover::MoverStandard& m = moverFull();
         hostMover_.actor = xf_;
         hostMover_.frameDt(dt_);
+        if (turn) m.flags2 |= 1;
         msm2::mover::SetFacing(m, facing);
-        msm2::mover::FacingTurn(m, turn, hostMover_);
+        msm2::mover::FacingTurn(m, false, hostMover_);
         for (int i = 0; i < 3; ++i) xf_.r[i] = hostMover_.actor.r[i];
         forward_ = pedForward(xf_);
     }
