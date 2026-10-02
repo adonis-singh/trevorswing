@@ -671,3 +671,14 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   (was 97706/118016), events 1250/1250, root deltas 3777/3779. Host tests on TSAG0003: sprint_mount_host,
   scaledledge_host, wallcrawl_host (46/46) PASS. anim_initanim_graph: the 3 high_swings +0x234 mismatches of the
   audit (port 3e90d34c, MSM2 3e911111), unchanged.
+
+## 10-02 19:00 InitAnim RNG seed for side-by-sides (54ced0b5)
+
+- SwingInitAnim's weighted pick draws from the game-wide xorshift128 0xc149df8, which other threads also draw
+  from, so the host cannot reproduce it. sbs_host's msm2rec writes `_initanim.txt`: fn_132b040 pre 'rng' per call
+  from script frame 0. The plugin's `initanim_rng` and tse_game's `--initanim-rng` hand these states to
+  GraphSwingAnim::initAnimRng. The host's n-th InitAnim then starts from MSM2's n-th state; a host InitAnim past
+  MSM2's count throws.
+- testset.1002-1507/swing_launch has 1 InitAnim from script frame 0 (state dfdf91a6...). tse_game on
+  peter_wallrun_up's pad (sbs-20261002-183812 start), frame 101: seeded web_swing_kick_lh_inverted_b (0x9477aa32,
+  MSM2's pick at 5331), unseeded web_swing_kick_lh_inverted_a (0x0d7efb88).
