@@ -806,3 +806,15 @@ hook pe_gvar 28cebc0
 hook pe_vhash 307b620
   callers 13a12a7-13a12a8
   post regs
+# Launch web lines vf36 0x139cf50 (port/launch/proc.cpp WebLines): its two acquires 0xaac7a0 with the rope config
+# from the RopeConfig asset id at processor (rbx) +0x534, for the host's asset configs (the rope's 0x1c8 config and
+# its sway block and type, as webline.spec's wl_rope_update).
+hook lw_acquire aac7a0
+  callers 139d124-139d125 139d15a-139d15b
+  pre  regs
+  pre  ref    rbx+0x534 8
+  pre  args   rsp+0x28 0x18
+  pre  cfg    [rsp+0x28] 0x1c8
+  pre  swayp  [[rsp+0x28]+0x158] 0x40
+  pre  swayt  [[rsp+0x28]+0x160]+8 4
+  post handle @rdx 4
