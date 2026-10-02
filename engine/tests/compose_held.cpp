@@ -6,10 +6,12 @@
 //   block of the job's allocator and submits the ready ones to 0x142c40(records, count)) and every command of the
 //   block after it, in one thread: the original's submit runs GTA's handlers (record +0x60), the translation's the
 //   lifted ones (compose.cpp's), both in compose.cpp's order. The job's own successor [job+0x50], outside the block,
-//   only has its pending count lowered, as GTA's workers do when the block is done.
+//   only has its pending count lowered, as GTA's workers do when the block is done. The game, frozen while the call
+//   is held, has run none of the commands in post.bin: only the translation is compared. With --job the submit is a
+//   ret in both runs, and the original is also compared with the game.
 // - compose_expr_*: the expression command 0x22d4f60(record) (22d4f60.inc, the crExpressions interpreter 0x1c6c680).
 // - compose_solver_*: the solver command 0x22d5a10(record) (22d5a10.inc).
-//   tse_compose_held <dir> [--missing out] [--trace out]
+//   tse_compose_held <dir> [--job] [--missing out] [--trace out]
 #include <sys/mman.h>
 
 #include <filesystem>
@@ -54,6 +56,7 @@ void composeSubmit(uint64_t list, uint32_t count);
 namespace {
 constexpr uint64_t kSubmit = 0x142c40;
 uint64_t g_job;
+bool g_chain;  // the submit runs the block (else it is a ret)
 
 uint64_t q(uint64_t a) { return *reinterpret_cast<const uint64_t*>(a); }
 
@@ -122,7 +125,9 @@ uint8_t runLifted(uint64_t rec) {
 }
 }  // namespace
 
-void cj::composeSubmit(uint64_t list, uint32_t count) { runBlock(list, count, runLifted); }
+void cj::composeSubmit(uint64_t list, uint32_t count) {
+    if (g_chain) runBlock(list, count, runLifted);
+}
 
 namespace {
 void printRecord(const ts::Regs& r) { std::printf("record %#lx\n", (unsigned long)r.rcx); }
@@ -132,7 +137,7 @@ held::Call command(const char* hook, uint64_t rva, uint8_t (*translation)(const 
             [translation](const ts::Regs& r) { translation(reinterpret_cast<const void*>(r.rcx)); }, {}};
 }
 
-held::Call job() {
+held::Call job(bool chain) {
     return {"ab_job",
             {},
             [](const ts::Regs& r) {
@@ -144,11 +149,22 @@ held::Call job() {
             [] {
                 uint8_t* code = (uint8_t*)(gd::g_exe.base + kSubmit);
                 mprotect((void*)((uint64_t)code & ~0xfffull), 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC);
+                if (!g_chain) {
+                    *code = 0xc3;
+                    return;
+                }
                 const uint64_t target = reinterpret_cast<uint64_t>(&submitOriginal);
                 const uint8_t jump[] = {0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0};  // mov rax, target; jmp rax
                 std::memcpy(code, jump, sizeof jump);
                 std::memcpy(code + 2, &target, 8);
-            }};
+            },
+            nullptr,
+            {},
+            0,
+            {},
+            nullptr,
+            false,
+            !chain};
 }
 }  // namespace
 
@@ -160,7 +176,13 @@ int main(int argc, char** argv) {
     tse::simd::setcsr(tse::kGtaMxcsr);
     const std::string name = std::filesystem::path(argv[1]).filename();
     auto is = [&](const char* prefix) { return name.rfind(prefix, 0) == 0; };
-    if (is("compose_job_")) return held::heldStepMain(argc, argv, job());
+    if (is("compose_job_")) {
+        std::vector<char*> args(argv, argv + argc);
+        const bool chain = argc < 3 || std::strcmp(argv[2], "--job") != 0;
+        if (!chain) args.erase(args.begin() + 2);
+        g_chain = chain;
+        return held::heldStepMain(static_cast<int>(args.size()), args.data(), job(chain));
+    }
     if (is("compose_expr_"))
         return held::heldStepMain(argc, argv, command("ab_expr", 0x22d4f60, cj::f22d4f60::liftedFrameExpressions));
     if (is("compose_solver_"))

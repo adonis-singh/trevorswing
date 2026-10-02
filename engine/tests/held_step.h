@@ -477,6 +477,9 @@ struct Call {
     // the hook records 'crt' (Wine ucrtbase's thread data, recorder term crt) at entry and return: the call's path
     // calls rand, which both runs then draw from the game thread's seed, and the seeds after it are compared
     bool crt = false;
+    // false: the runs do more than the held call had done when post.bin was read (work the call hands to other
+    // threads, which the frozen game has not run), so their writes are not compared with post.bin
+    bool compareGame = true;
 };
 
 inline int heldStepMain(int argc, char** argv, const Call& call) {
@@ -763,8 +766,9 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     size_t residue = 0;
     for (auto [a, what] : call.residue) residue += keepResidue(lifted, a, what);
     size_t liftDiff = diff("translation vs original", lifted, orig, nullptr, 20);
-    size_t gameDiff = diff("original vs game, written", orig, post, &before, 20, &otherStack,
-                           call.handedOff ? &call.handedOff : nullptr);
+    size_t gameDiff = !call.compareGame ? 0
+                                        : diff("original vs game, written", orig, post, &before, 20, &otherStack,
+                                               call.handedOff ? &call.handedOff : nullptr);
     if (g_hasCrt) {
         const ts::Call* game = nullptr;
         const auto run = ts::Recording::load(dir + "/run");
@@ -798,8 +802,9 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     if (chainIn) std::printf("%s: the translation started from %zu words of %s\n", call.hook, chained.size(), chainIn);
     std::printf("%s: original wrote %zu words, %zu of them from stack memory it had not written; translation differs "
                 "from the original in %zu (and in %zu of the %zu residue words left out), the original from the "
-                "game in %zu of its other writes; the game changed %zu words the original did not write\n",
-                call.hook, written, fromStack, liftDiff, residue, call.residue.size(), gameDiff, elsewhere);
+                "game in %zu of its other writes%s; the game changed %zu words the original did not write\n",
+                call.hook, written, fromStack, liftDiff, residue, call.residue.size(), gameDiff,
+                call.compareGame ? "" : " (not compared)", elsewhere);
     return liftDiff || gameDiff ? 1 : 0;
 }
 
