@@ -586,3 +586,17 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
 - The host's lookup: 0x28ce180 -> 0x28d3aa0 makes a probe bound to the graph's current variables (Graph::Probe).
   SprintMountOnEnter runs it inside BaseOnEnter, before its Vault_Distance SetVar (port/state/sprint_mount.cpp:222):
   attach-port is checking which distance MSM2's recorded lengths belong to.
+
+## 10-02 15:20 demo28 4722 snap: the sling clip's start pose, not the hero frame
+
+- perch-issue (14:46): MSM2's hero up is (0,1,0) through peter_swing_launch's launch, so the hero-frame cause above
+  is wrong. MSM2 source clips (scratch facing.py, a_body in MSM2 space): web_swing_sling_high_2h starts pitched over
+  (tilt 155 deg, facing turned 178), sling_mid_2h at 121 / -169; both are upright by frame 8. That is the pose at the
+  end of a swing (web_swing_rh_a's last frame: tilt 162, yaw 176). The flop is upright (tilt 13-43, yaw 0-6): a_body
+  156-179 deg from the sling's first frame at every flop frame (root_gap.py, equal in MSM2 and GTA SKEL_ROOT, so not
+  the retarget).
+- MSM2 dev/peter_swing_launch (anim_request 0x28c7080, launch_requests.py): Web_Swing_Kick_LH_A at 5312 (swing
+  processor), Web_Swing_Sling_Mid_2H at 5313 (launch processor 0x13a1b65), blend -1 (graph+0x68). demo28 4722
+  started Sling_High (swing_exit.cpp:182, arc < 35) over the swing intro's flop. MSM2 crossfades with the same
+  per-joint nlerp (AnimOp_Lerp 0x2930ce0), so it would snap too if it launched from the flop; whether it does
+  (arc at the host's launch vs MSM2's) is the launch port's to check.
