@@ -1,7 +1,8 @@
 // answer_diff <recording dir> <answers file>: the answers tse_game --answers logged (msm2host/answers.h) against the
 // inputs of the same calls in an MSM2 recording of the same pad script (script frame = recording frame -
-// session.json script_start_frame, as gta/harness/sbs_host.py). Tracker update 0xf2f120: the recorded trk_update
-// call of the same script frame. InitAnim 0x132b040: the n-th host call against the n-th recorded call from script
+// session.json script_start_frame, as gta/harness/sbs_host.py). Tracker update 0xf2f120: the host's answer of
+// script frame s + 1 against the recorded trk_update call of frame s (the host runs the mover job and the tracker
+// update at the start of the next step, MSM2 late in the same frame). InitAnim 0x132b040: the n-th host call against the n-th recorded call from script
 // frame 0 (the swing may start a frame apart); chase, indoor and axis only where MSM2 asked. TM_TransitionPointLaunch
 // 0x111cb10: the recorded tm_pointlaunch call of the same script frame. tse_game's world is
 // GTA's, turned onto the MSM2 hero path, so vectors compare as (horizontal length, y). Prints per answer the first
@@ -104,7 +105,7 @@ void tracker(const ts::Recording& rec, uint64_t s0, const std::vector<an::Record
   for (auto& c : rec.calls("trk_update")) {
     if (c.frame < s0) continue;
     const uint32_t s = uint32_t(c.frame - s0);
-    auto it = host.find(s);
+    auto it = host.find(s + 1);
     if (it == host.end()) continue;
     lo = std::min(lo, s), hi = std::max(hi, s);
     const an::TrackerUpdate& h = *it->second;
