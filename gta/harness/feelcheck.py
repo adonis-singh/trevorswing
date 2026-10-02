@@ -4,9 +4,13 @@ On traversal frames a clip plays (anim_playing, read on frame + 1: it reports on
 least 90% and the root bone turns at most 60 deg per frame; a fall line (voice *FALL* while speech_any or pain) starts
 only in a fall (host_fall: the host's fall-task flag the voice uses, bc9d8faa; or GTA's own) and is not playing once
 Trevor is on the ground. From the user's 13:05 rule: for LANDING_S after a hand-back GTA's ped neither falls nor
-ragdolls and its root bone stays upright.
+ragdolls and its root bone stays upright; and the camera's offset from Trevor and its view direction change per second
+no faster than MSM2's camera in that state on the test set (camlimits.py), on traversal frames and for LANDING_S after
+a hand-back (held to the handing-back state); on a frame where the state changes or hands back, no faster than the
+larger limit of the two states (no cut; GTA's side of a hand-back is a landing).
 """
 import csv
+import json
 import math
 import subprocess
 from pathlib import Path
@@ -15,6 +19,11 @@ ANIM_PLAYING_MIN = 0.9
 ROOT_STEP_MAX = 60.0
 LANDING_S = 2.0
 UPRIGHT_MIN = 0.5  # root bone z axis . world up; crouch landing >= 0.85, lying after it <= 0.1 (demo30 4124: -0.13)
+CAM_LIMITS = Path(__file__).resolve().parents[2] / "data/gta/cam_limits.json"
+# host states that are a family of MSM2 states, held to the family's largest camera rates
+MSM2_FAMILY = {"wall_run": ("HeroStateWallRun", "HeroStateWallCrawlToWallRun"),
+               "wall_crawl": ("HeroStateWallCrawl", "HeroStateWallRunToWallCrawl"),
+               "point_launch": ("HeroStateZipToPointLaunch",), "air_trick": ("HeroStateAirTrick",)}
 
 Mat = tuple[tuple[float, float, float], ...]
 
@@ -42,6 +51,32 @@ def load(log: Path, f0: int = 0) -> tuple[dict[int, dict], dict[int, Mat]]:
     return rows, root
 
 
+def camera_limits() -> dict[str, tuple[float, float]]:
+    """Host state -> (offset m/s, view deg/s), the largest of its MSM2 states in cam_limits.json; "gta" after a
+    hand-back is a landing (HeroStateJumpLand*)."""
+    from sbs_diff import HOST_STATE  # sbs_diff imports sbs_host, which imports this module
+    msm2 = json.loads(CAM_LIMITS.read_text())["states"]
+    out = {}
+    for host in set(HOST_STATE) | set(MSM2_FAMILY) | {"gta"}:
+        family = MSM2_FAMILY.get(host, ("HeroStateJumpLand",) if host == "gta" else ())
+        hits = [v for s, v in msm2.items() if s == HOST_STATE.get(host) or s.startswith(family or ("\0",))]
+        if hits:
+            out[host] = (max(v["offset_mps"][0] for v in hits), max(v["view_dps"][0] for v in hits))
+    return out
+
+
+def camera_rates(a: dict, b: dict) -> tuple[float, float]:
+    """From row a to the next row b: the change of the camera's offset from the ped (m/s) and of its view (deg/s)."""
+    off = [float(b[f"cam_{k}"]) - float(b[k]) - float(a[f"cam_{k}"]) + float(a[k]) for k in "xyz"]
+    fwd = []
+    for r in (a, b):
+        rx, rz = math.radians(float(r["cam_rx"])), math.radians(float(r["cam_rz"]))
+        fwd.append((-math.sin(rz) * math.cos(rx), math.cos(rz) * math.cos(rx), math.sin(rx)))
+    ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(*fwd))))))
+    dt = float(b["dt"])
+    return math.hypot(*off) / dt, ang / dt
+
+
 def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int]) -> dict:
     trav = [s for s in frames if rows[s]["host"] != "gta" and s + 1 in rows]
     playing = sum(rows[s + 1]["anim_playing"] == "1" for s in trav)
@@ -55,21 +90,37 @@ def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int]) -> di
     worst = max(steps, default=(0.0, None))
     ms = lambda s: int(rows[s]["game_ms"])  # noqa: E731
     backs = [s for s in frames if s - 1 in rows and rows[s]["host"] == "gta" and rows[s - 1]["host"] != "gta"]
+    held = {s: {rows[s]["host"]} for s in frames if s - 1 in rows and rows[s]["host"] != "gta"}
     landing, short = [], []
     for b in backs:
         after = [s for s in frames if s >= b]
         win = [s for s in after if ms(s) - ms(b) <= LANDING_S * 1000]
+        for s in win:
+            held.setdefault(s, {rows[b - 1]["host"]})
         if ms(after[-1]) - ms(b) < LANDING_S * 1000:
             short.append(b)
         # the hand-back frame still has GTA's falling flag from the hosted fall (demo30 4078, 5896: 1, then 0)
         fell = [s for s in win[1:] if "1" in (rows[s]["ragdoll"], rows[s]["falling"]) or root[s][2][2] < UPRIGHT_MIN]
         if fell:
             landing.append([b, fell[0]])
+    for s in frames:
+        if s - 1 in rows and rows[s]["host"] != rows[s - 1]["host"] != "gta":
+            held[s] = {rows[s - 1]["host"], rows[s]["host"]}
+    limits = camera_limits()
+    over = []
+    for s, hs in held.items():
+        if hs <= limits.keys():
+            pos, ang = camera_rates(rows[s - 1], rows[s])
+            lim = max(limits[h][0] for h in hs), max(limits[h][1] for h in hs)
+            if pos > lim[0] or ang > lim[1]:
+                over.append([s, "/".join(sorted(hs)), round(pos, 1), round(ang), round(lim[0], 1), round(lim[1])])
     c = {"anim_playing": f"{playing}/{len(trav)}", "root_step_max": [round(worst[0], 1), worst[1]],
          "fall_line_starts_outside_fall": bad_start, "fall_line_on_ground": landed[:1] + landed[-1:],
-         "landing_falls": landing, "landing_window_short": short}
+         "landing_falls": landing, "landing_window_short": short,
+         "camera_over_msm2": [len(over), over[0] if over else None],
+         "camera_no_msm2_state": sorted({h for hs in held.values() for h in hs} - limits.keys())}
     c["pass"] = (playing >= ANIM_PLAYING_MIN * len(trav) and worst[0] <= ROOT_STEP_MAX and not bad_start
-                 and not landed and not landing and not short)
+                 and not landed and not landing and not short and not over and not c["camera_no_msm2_state"])
     return c
 
 
