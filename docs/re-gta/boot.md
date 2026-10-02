@@ -60,6 +60,18 @@ timeBeginPeriod, Winsock (0x104080: WSACleanup, then WSAStartup(2)), and the arg
   handler thread, dbghelp's MiniDumpWriteDump, rpcrt4's UuidCreate for the next dump name, the exception filters).
 - The administrator check 0x113dc0 (OpenProcessToken, CreateWellKnownSid(BUILTIN\Administrators),
   CheckTokenMembership): under Wine the user is a member.
+- The L1 data cache line size (0x1c477f0, cpuid 0x80000005).
+- Last, the hook at 0x2b03e80, 0x1f00: GetConsoleWindow (0 for a GUI exe under Wine, so no ShowWindow), the flags
+  0x2e1bff4/0x2e1bff1 (0x1263f0), the error code texts 0x100b00 and the hardware info thread 0x132b30.
+  0x100b00 picks the language with 0x12f440 from `-rglLanguage` (the locale only without it) and reads
+  `update/x64/data/errorcodes/american.txt` (else `x64/...`) as UTF-8 text with fgetws, `[key]` lines split by
+  wcstok_s, into the maps 0x2bc3f20/0x2bc3f30. The thread 0x1300a0 (GetNativeSystemInfo, GlobalMemoryStatusEx, WMI)
+  fills 0x2e1ea90/0x2e1ea98, which only the telemetry writers 0xedc10/0xee020 read; the engine does not run it.
+
+GTA's command line, from argc/argv at 0x29a8300/0x29a8308 in two sessions' memory dumps (the hook's `dump_memory`):
+`-nobattleye -noBE -nobattleye -scOfflineOnly -rglLanguage=en-US` (5 arguments; under Wine argv[0] is the
+launcher's first argument, not the exe). The same dumps hold the affinity mask 0xffffffff at 0x286b7c0 and the file
+version 0x486000d/0x10000 at 0x286b720.
 
 The Wine answers are from `engine/tools/boot/wine_probe.c`, built with mingw and run under GE-Proton 11-3 in a
 prefix with the reference's drive letters (X: is the home directory): the registry values (HARDWARE is built by wineboot from the
