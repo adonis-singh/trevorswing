@@ -1,0 +1,22 @@
+{
+  "msm2": "data/recordings/testset.1002-1507/swing_launch",
+  "pad": "harness/pads/testset/swing_launch.pad",
+  "hero": "peter",
+  "spot": {
+    "x": 338.5,
+    "y": -877.5,
+    "z": 39.42,
+    "heading": 347.5
+  },
+  "spot_source": "sbs_spot.py --top 40 --refine 16, rank 1 (turned -12.5 deg): matched to 147, path 1.2 m mean (max 5.46), height 0.75 m; tse_game head: jump 65, fall 81, swing 98, wall_run 121 (Peter 65, 81, 98, 122; Peter crests at 141, the host is still on the wall at 160). GTA collision not probed yet",
+  "clock": [
+    14,
+    0
+  ],
+  "weather": "EXTRASUNNY",
+  "window": [
+    0,
+    160
+  ],
+  "seed_takeoff": true
+}
