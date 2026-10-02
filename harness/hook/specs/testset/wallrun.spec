@@ -886,10 +886,10 @@ hook wrtlx_f_ent 28a8970
   pre  h      rcx 4
   post regs
   post R      [rax] 0xc0
-  post pts    [[rax]+0x80] 0x180
+  post pts    [[rax]+0x80] 0x600
   post spl    [[rax]+0x90] 0x30
-  post coef   [[[rax]+0x90]] 0x600
-  post seg    [[[rax]+0x90]+0x10] 0x100
+  post coef   [[[rax]+0x90]] 0x1800
+  post seg    [[[rax]+0x90]+0x10] 0x400
   callers 1431c60-1431fcf
 hook wrtl_pose 1431b00
   pre  regs
