@@ -211,6 +211,10 @@ void Host::tick() {
 
     PAD::DISABLE_ALL_CONTROL_ACTIONS(0);
     const Observed obs = state_;
+    {
+        GVec now = g(ENTITY::GET_ENTITY_COORDS(p, true)), want = toGta(obs.pos);
+        last_.drift = {now.x - want.x, now.y - want.y, now.z - want.z};
+    }
     world_.beginFrame(obs.pos, 150.0f, p);
     cross_.tick(p, cmdPrev_, g(ENTITY::GET_ENTITY_VELOCITY(p)), world_.vehicles());
     Output o;
