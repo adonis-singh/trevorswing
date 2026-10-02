@@ -608,10 +608,6 @@ void handle(long id, const std::vector<std::string>& a) {
                                reply(id, "ok", "playing");
                                return true;
                            }});
-    } else if (c == "anim_force") {
-        // anim_force 0|1: whether the anim_blend probe forces the ped's AI and animation update after a new task
-        g_blendProbe.forceStart = n(a, 1);
-        reply(id, "ok", "");
     } else if (c == "bone_trace") {
         // bone_trace FRAMES NAME: <NAME>_trace.csv, traceBones for the next FRAMES script ticks
         if (g_trace) fclose(g_trace);
