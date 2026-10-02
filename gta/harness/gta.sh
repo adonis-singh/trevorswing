@@ -31,6 +31,9 @@ case "${1:-}" in
   start)
     python3 "$ROOT/gta/harness/gtalock.py" require
     tmux has-session -t "=$SESSION" 2>/dev/null && { echo "session $SESSION already exists" >&2; exit 1; }
+    # data/locks/quiet is a quiet window for a measured game take (tools/heavy.sh): no game starts while it exists.
+    [ -e "$ROOT/data/locks/quiet" ] && echo "gta.sh: data/locks/quiet exists, waiting" >&2
+    while [ -e "$ROOT/data/locks/quiet" ]; do sleep 10; done
     mkdir -p "$GTA_CTL"
     : > "$GTA_CTL/in.txt"
     : > "$GTA_CTL/out.txt"
