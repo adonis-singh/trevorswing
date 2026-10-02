@@ -490,3 +490,12 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   with Web_Swing_Sling_Mid_2H on the same frame. So MSM2 also starts the sling over the intro. Video sheet
   (data/scratch/launch-port/sheet/sheet.jpg, frames 7600-7690): arms-spread fall at 7614/7616, upright arms-up
   sling pose at 7618, knees tucked 7622-7625, flight from 7640. The take ran at ~21 fps (48 ms frames at 7616-7618), so the pose change takes ~0.1 s.
+10-02 17:05 answer_diff of sbs-20261002-163023 peter_swing_launch (main 78e2c4b3, old tsag: beam_idle 217), launch
+  items: (1) tracker update at the launch frame 180 reads TM +0x7d0 bit 12 (tmNoSpeedMomentum) 1 on the host, 0
+  in MSM2: the host's tracker update still sees the swing macro 0x1000, MSM2's already the launch's; speed
+  momentum +0x738 grows one frame late (a running max, equal from 181; bit 12 agrees 181-229). Frame order, not
+  the launch port. (2) 'frames since tm +0xa28' differs on 4 frames: it only feeds tm.cpp's once-per-frame guard
+  (LastFrame == Frame), so any value but 0 acts the same. (3) TM_TransitionPointLaunch called by the host only
+  at 218-229: it is in beam_idle there (the old tsag's early exit).
+  TrackerFlag (0xf32d80) also sets HeroMoverManager +0xf12 = 1 (0x10baf20); the only reader of it and of tracker
+  +0x76f bit 7 is HeroMoverManager 0x10bb420 (from 0x10bbd60), not on the host, so the stand-in has no effect.
