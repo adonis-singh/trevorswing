@@ -20,6 +20,8 @@ Scenarios (Trevor invincible, wanted level off):
   armed  the pedestrian given a pistol, then shot in the thigh like shot
   low    the pedestrian at 110 health, then shot in the thigh like shot
   blast  a grenade explosion 5 m beyond the pedestrian
+  msg_<message>  the pedestrian ragdolled under script control (SET_PED_TO_RAGDOLL type 1), then sent the NM message
+         (CREATE_NM_MESSAGE with its id, gta-re/nm_tables.py messages; GIVE_PED_NM_MESSAGE), e.g. msg_injuredOnGround
 
   python3 engine/tools/gta_nm_session.py <scenario> <tse_nm_replay binary>
 
@@ -40,6 +42,7 @@ import boot  # noqa: E402
 import ctl  # noqa: E402
 import gta_held_step  # noqa: E402
 import gtactl  # noqa: E402
+import nm_tables  # noqa: E402
 import session  # noqa: E402
 
 OWNER = "euphoria"
@@ -94,6 +97,10 @@ def scenario(name):
         return lambda: post(f"native START_ENTITY_FIRE i i:{ped}")
     if name == "high":
         return lambda: post(f"native SET_ENTITY_COORDS v i:{ped} f:{ped_at[0]} f:{ped_at[1]} f:{z + 40} b:0 b:0 b:0 b:1")
+    if name.startswith("msg_"):
+        message = next(m[0] for m in nm_tables.messages() if m[1] == name[4:])
+        return lambda: (post(f"native SET_PED_TO_RAGDOLL b i:{ped} i:4000 i:5000 i:1 b:1 b:1 b:0"),
+                        post(f"native CREATE_NM_MESSAGE v b:1 i:{message}"), post(f"native GIVE_PED_NM_MESSAGE v i:{ped}"))
     if name == "blast":
         at = (ped_at[0] + 5 * fwd[0], ped_at[1] + 5 * fwd[1], z)
         return lambda: post(f"native ADD_EXPLOSION v f:{at[0]} f:{at[1]} f:{at[2]} i:0 f:1 b:1 b:0 f:0 b:0")

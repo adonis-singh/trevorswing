@@ -1,12 +1,13 @@
 """Euphoria's behaviour list and message set from the runtime dump (docs/re-gta/euphoria.md).
 
   python3 gta-re/nm_tables.py behaviours   # id, name, vtable, activate / deactivate / tick / parameter-update slots
-  python3 gta-re/nm_tables.py messages     # message name and its parameter names, one message per line
+  python3 gta-re/nm_tables.py messages     # script message id, message name and its parameter names, one per line
 
 Behaviour names: the 34 pointers at .data 0x29490c0 (indexed by behaviour id). Vtables: the per-agent behaviour
 constructor 0x217de40 stores each object's vtable, then the object into slot <id> of the agent's array (+8 + 8 id).
 Messages: the name pointers from .data 0x29261f0 to nmstring_end (0x2928b40); a message name is followed by an
-empty-string entry, then its parameter names.
+empty-string entry, then its parameter names. A message's script id (CREATE_NM_MESSAGE) is the index of its name in
+that list: 0 stopAllBehaviours, 372 armsWindmill, 1151 staggerFall.
 """
 import os
 import re
@@ -71,7 +72,7 @@ def messages():
         if s == "":
             continue
         if i + 1 < len(ents) and ents[i + 1] == "":
-            msgs.append([s])
+            msgs.append([i, s])
         else:
             msgs[-1].append(s)
     return msgs
@@ -87,8 +88,8 @@ def main():
             slots = " ".join(f"{im.ptr_rva(v + 8 * k):x}" for k in (2, 3, 5, 6)) if v else "-"
             print(f"{i:2d} {n:28s} {v or 0:x} {slots}")
     elif what == "messages":
-        for m in messages():
-            print(" ".join(m))
+        for i, *names in messages():
+            print(i, " ".join(names))
     else:
         sys.exit(f"unknown table {what}")
 
