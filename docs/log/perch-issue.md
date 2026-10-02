@@ -576,3 +576,14 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - The crawl Move's displacement reaches the mover through the processor's message handler: vf15 0x13e8ff0 first
   calls 0x3674ba0, which reads 0xcb86ef8f (disp) and 0xb37847ee (facing) and calls MoverStandard_Move(mover, disp,
   facing, 1, 0) (0x35144f0 with facing only, 0x3514aa0 with neither). 0x13e9680 only declares the message fields.
+
+## 10-02 11:00 answer_diff rt140: mover +0x2d4 and TM +0x740
+
+- Lead's finding "host mover +0x2d4 is 0 every frame": it is 0 only on the seeded first jump frame. Host script frame
+  s+1 holds MSM2 frame s (the host runs the mover job and the tracker update at the start of the next frame, MSM2
+  late in the same one; the step of s+1 reads the same tracker). Lead's answers.bin with the tracker answers moved to
+  frame-1: dt and +0x44c same on 326 of 327 frames, moverVel same to 107 and +0x2d4 to 115 (physics drift), the
+  tmNoSpeedMomentum split moves from 141 to 312. Copy: data/scratch/perch-issue/ad/shift.bin.
+- TM +0x720..+0x75f is the camera matrix: HTM vf12 0x1102720 copies 64 bytes from vf16 of [tm+0x658]+0x108 (store at
+  0x11027c2). +0x740 is its forward with pitch (MSM2 rt140: xz 0.985, y -0.175), not a horizontal forward. Ported
+  tmInput now writes cam_ there; host tm740.y -0.052 (the start pitch the run takes from GTA's hand-over row).
