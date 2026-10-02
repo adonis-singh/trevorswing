@@ -376,3 +376,17 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
 - TopMount's LedgePathOnEnter 0x12182b0 calls 0xf32d30 after its SetRef: WallRunHost::trackerLedge.
 - data/gta/tuning/wallrun.tswr7 built with dev/swing_walls (recorded 10:22): CornerSling OutBoost 3, cap 32, floor 20.
   wallrun_host 102/0 on it (sill box: RangedEntry 46 frames into the wall run; close wall: WallRunMove re-entry).
+
+## 10-02 12:00 Replays on testset.1002-1015; replay hooks for Idle, TopMount, AnimEntry
+- testset.1002-1015 (head build): wallrun_replay 3,456,444 checks, wallrun_jump_replay 99,520, wallrun_leap_replay
+  120,787, wallrun_animto_replay 81,818 (all 5 entries), 0 mismatches. wallrun_toledge_replay: 0 mismatches on
+  every session except peter_swing_jump_chain and the one after point_launch, which stop at "ledge curve longer
+  than its dumps" (33-point curves; the set's wallrun.spec predates the pts dump of 23fce8e0).
+- AnimTo: Coll_GetResult 0x2beea10 writes 0xffff to the handle (it consumes it); RayResult does the same now.
+- wallrun.spec: wri_/wrip_/wrix_ (Idle), wrtm_/wrtml_/wrtmx_ (TopMount), wrae_/wrael_/wraex_ (AnimEntry). The base
+  functions answer from the wrtlx_ hooks, the re-entry from wrjx_rw_*. Replays: wallrun_idle_replay,
+  wallrun_topmount_replay, wallrun_animentry_replay. The LedgePath base OnEnters are answered with their post state.
+- Idle's frame 0x1418f80 and AnimEntry's vf20 0x140eac0 tail-jump to WallInfo 0xf331d0, so their callers'
+  ranges go on the hook; AnimEntry's driver OnExit tail-jumps to ManagerExit 0x14156a0.
+- dev/swing_hang (1st, 11:42): 4 Idle entries, 1,335 motions; rec.bin 14.7 GB, almost all from math.spec (m_norm
+  53 M calls). wrix_winfo had 0 calls (the tail jump); re-recorded 11:54 with it fixed and the TopMount hooks.
