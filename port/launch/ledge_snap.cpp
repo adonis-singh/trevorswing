@@ -134,6 +134,146 @@ bool BestLedgePath(const Vec3& P, float along, float perp, float dyMin, float dy
   return found;
 }
 
+// 0xf9de30's inline length: m = vmaxss(|x|, vmaxss(|z|, |y|)); sqrt((x^2 + y^2) + z^2 scaled by 1/m) * m.
+sf LenMaxXZY(sf x, sf y, sf z) {
+  const sf m = fmax_sse(fabs_bits(x), fmax_sse(fabs_bits(z), fabs_bits(y)));
+  const sf s = sf(1.0f) / m;
+  const sf xs = s * x, ys = s * y, zs = s * z;
+  const sf r = sqrt_ss((xs * xs + ys * ys) + zs * zs) * m;
+  return sf(0.0f) < m ? r : sf(0.0f);
+}
+
+}  // namespace
+
+int LedgePathsNear(const Vec3& P, float along, float perp, float dyMin, float dyMax, uint64_t q, bool anyFacing,
+                   bool byT, const Mat4& basis, uint64_t* handles, float* ts, uint8_t* flags, int cap, uint64_t own,
+                   SnapWorld& w) {
+  const float top = P.y + dyMax;
+  const float cy = ((P.y + dyMin) + top) * 0.5f;
+  const float hh = top - cy;
+  const ledge::Sphere s{{P.x, cy, P.z},
+                        float(sqrt_ss(fmax_sse(((hh * hh) + along * along) + perp * perp, 0.0f)))};
+  const CurveXform* cands[kCandidates];
+  const int n = w.Candidates(s, cands, kCandidates);
+  const Vec3 F{basis.r[2].x, basis.r[2].y, basis.r[2].z};
+  int count = 0;
+  for (int i = 0; i < n && count < cap; i++) {
+    const CurveXform& X = *cands[i];
+    if (X.f5c & 0x1000) continue;
+    const uint64_t h = w.Entity(X);
+    if (!h) continue;
+    const LedgeWalkComp* comp = w.Component(h);
+    if (!comp) continue;
+    if (h == own) continue;
+    if (q != 0 && (comp->Flags & q & kQueryMask) != (q & kQueryMask)) continue;
+    float t, dist;
+    const Vec3 pt = ledge::ClosestSplineWorld(X, P, &t, &dist, 4);
+    const Vec3 W = TangentWorld(X, t);
+    const sf dx = sf(pt.x) - P.x, dy = sf(pt.y) - P.y, dz = sf(pt.z) - P.z;
+    const sf qq = (sf(W.y) * W.y + sf(W.x) * W.x) + sf(W.z) * W.z;
+    const sf div = ((sf(W.x) * dx + sf(W.y) * dy) + sf(W.z) * dz) / qq;
+    const sf k = sf(1e-15f) < fabs_bits(qq) ? div : sf(0.0f);
+    const sf ax = k * W.x, ay = k * W.y, az = k * W.z;
+    const XZ dn = NormXZ_MaxZ0X(dx, dz);
+    if (LenMaxXZY(ax, ay, az) >= sf(along)) continue;
+    if (LenMaxXZY(dx - ax, -ay, dz - az) >= sf(perp)) continue;
+    if (!(dy > sf(dyMin)) || dy >= sf(dyMax)) continue;
+    Entry R{};
+    ledge::SetRef(R, h, t, 0, nullptr, w);
+    const Vec3& S = R.side;
+    const sf dotFwd = (sf(S.y) * F.y + sf(F.x) * S.x) + sf(F.z) * S.z;
+    const sf dotF = dn.z * F.z + dn.x * F.x;
+    const sf dotS = dn.z * S.z + dn.x * S.x;
+    const bool bit2 = (comp->Flags >> 2) & 1;
+    const bool any = q == 0 || anyFacing;
+    if (!(!(dotFwd >= sf(kFacing)) || bit2 || any)) continue;
+    if (!(dotF > sf(kFacing) || any)) continue;
+    if (!(!(dotS >= sf(-kFacing)) || bit2 || any)) continue;
+    uint8_t flag = (bit2 || q == 0) ? dotFwd >= sf(0.0f) : 0;
+    if (byT) flag = t >= 0.5f;
+    handles[count] = h;
+    ts[count] = t;
+    flags[count] = flag;
+    count++;
+  }
+  return count;
+}
+
+namespace {
+
+// 0xfa6410(ref, dir, &q, out, dirs, &count, cap): every ledge 0xf9de30 finds around ref's end (dir 0) or start
+// (dir 1), each at its closest point with the direction that walks away from ref (by the end it is near, or
+// along ref's walk). Writes the extra, handle, t and flag of out[i] and refreshes it. Returns the count.
+int NextLedgesDynamic(const Entry& ref, int dir, uint64_t q, Entry* out, int32_t* dirs, int cap, SnapWorld& w) {
+  const uint64_t own = ref.handle;
+  const CurveXform& x = Path(Resolve(w, own));
+  const float tEnd = dir == 0 ? (ref.flag == 0 ? 1.0f : 0.0f) : (ref.flag == 0 ? 0.0f : 1.0f);
+  const Vec3 P = ledge::PointWorld(x, tEnd);
+  const Vec3 W = Norm(TangentWorld(x, tEnd));
+  const Vec3 D = tEnd == 0.0f ? -W : W;
+  Entry E{};
+  E.handle = own;
+  E.t = tEnd;
+  E.flag = ref.flag;
+  ledge::UpdateRef(E, w);
+  const Vec3 C{0.1f * E.side.x + P.x, 0.1f * E.side.y + P.y, 0.1f * E.side.z + P.z};
+  const Mat4 B = BasisFromDirPos(C, -E.side, {0.0f, 1.0f, 0.0f});
+  uint64_t hs[4];
+  float ts[4];
+  uint8_t fl[4];
+  const int n = LedgePathsNear(C, kNextReach, kNextReach, -kNextReach, kNextReach, q, false, true, B, hs, ts, fl, 4,
+                               own, w);
+  int count = 0;
+  for (int i = 0; i < n && i < cap; i++) {
+    if (hs[i] == own) continue;
+    const CurveXform& X = Path(Resolve(w, hs[i]));
+    float t;
+    const Vec3 Q = ledge::ClosestSplineWorld(X, C, &t, nullptr, 8);
+    const Vec3 N = Norm(TangentWorld(X, t));
+    const Vec3 Pe = ledge::PointWorld(X, 0.5f > t ? 0.0f : 1.0f);
+    const sf ex = sf(Q.x) - Pe.x, ey = sf(Q.y) - Pe.y, ez = sf(Q.z) - Pe.z;
+    const uint8_t f = fl[i];
+    if (!((ey * ey + ex * ex) + ez * ez >= sf(kNear)))
+      dirs[count] = t >= 0.5f ? f == 0 : f != 0;
+    else
+      dirs[count] = (sf(D.y) * N.y + sf(D.x) * N.x) + sf(D.z) * N.z > sf(0.0f) ? f != 0 : f == 0;
+    Entry& o = out[count];
+    o.extra = P - Q;
+    o.handle = hs[i];
+    o.t = t;
+    o.flag = f;
+    ledge::UpdateRef(o, w);
+    count++;
+  }
+  return count;
+}
+
+// 0xfa9900(ref, dir, &q, handle, radius, dynamic, &dist): one direction of 0xfa9840.
+bool ReachedWalking(const Entry& ref, int dir, uint64_t q, uint64_t handle, float radius, bool dynamic,
+                    float* dist, SnapWorld& w) {
+  const CurveXform* target = Resolve(w, handle);
+  const CurveXform* own = Resolve(w, ref.handle);
+  if (!target || !own) return false;
+  if (target == own) return true;
+  const ledge::Curve& c = Path(own).curve;
+  if (c.flags & 1) return false;
+  const float seg = (dir == 0) == (ref.flag == 0) ? Remaining(c, ref.t) : ArcAt(c, ref.t);
+  const float acc = float(sf(seg) + Len_MaxYZX(ref.extra));
+  if (acc > radius) return false;
+  Entry next[4]{};
+  int32_t dirs[4];
+  const int n = ConnectedLedges(ref, dir, q, next, dirs, 4, dynamic, w);
+  const float left = radius - acc;
+  for (int i = 0; i < n; i++) {
+    float sub = 0.0f;
+    if (ReachedWalking(next[i], dirs[i], q, handle, left, dynamic, &sub, w)) {
+      if (dist) *dist = acc + sub;
+      return true;
+    }
+  }
+  return false;
+}
+
 }  // namespace
 
 bool LinearRemaining(const CurveXform& x, float t, bool reverse, float maxAngle, float* len) {
@@ -459,6 +599,23 @@ bool LedgeSnap(Entry& ref, float d, SnapWorld& w) {
   if (!((top - loA) - g >= d)) g = hiA - ((hiA - loA) * 0.5f + loA);
   MoveRef(ref, 0, (top - g) - cur, true, nullptr, kPi, w);
   return moved;
+}
+
+int ConnectedLedges(const Entry& ref, int dir, uint64_t q, Entry* out, int32_t* dirs, int cap, bool dynamic,
+                    SnapWorld& w) {
+  const uint8_t b = Comp(w, ref.handle).Flags2;
+  if (b & 0x40) return 0;
+  const bool atEnd = (dir == 0) == (ref.flag == 0);
+  const bool closed = b & (atEnd ? 8 : 4);
+  if (!closed && (b & 0x20)) throw std::logic_error("ledge walk: static LedgePath connections are not hosted");
+  if (!dynamic) return 0;
+  return NextLedgesDynamic(ref, dir, q, out, dirs, cap, w);
+}
+
+bool ReachesWalking(const Entry& ref, uint64_t q, uint64_t handle, float radius, bool dynamic, float* dist,
+                    SnapWorld& w) {
+  return ReachedWalking(ref, 0, q, handle, radius, dynamic, dist, w) ||
+         ReachedWalking(ref, 1, q, handle, radius, dynamic, dist, w);
 }
 
 }  // namespace msm2::launch

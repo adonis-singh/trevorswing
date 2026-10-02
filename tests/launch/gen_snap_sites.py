@@ -10,6 +10,8 @@ import xref  # noqa: E402
 from msm2 import BASE, img  # noqa: E402
 
 ROOTS = [0x1457b40, 0xfa9000, 0xfa90f0, 0xfa91e0, 0xfa8700, 0xfa54e0, 0xfa74d0, 0xfa7fc0, 0xf9e500,
+         # connected ledges and the walking reach test
+         0xfa5f60, 0xfa6410, 0xf9de30, 0xfa9840, 0xfa9900,
          # LedgeRef refresh, update, set, assignment, build; joint offset; side; static connection list
          0xfa9d80, 0xfaa060, 0xfaa0a0, 0xfa5260, 0xfa5300, 0xf9bf20, 0xfa5e20, 0xf9c080]
 

@@ -25,8 +25,7 @@
 // mover or capsule; BeamMove's MoverStandard_Move turn flag is ignored), the camera's look-at layer floats, impact
 // effect and jump blend, the hand IK, sounds, the processor OnExits of PerchEnter / BeamIdle and vfa0 (hand pose),
 // the source state bit 0x29deee0 tests (0 here), HeroBeamCollision's charge-jump arc tests 0xf11bc0 / 0xf120d0, the
-// BeamIdle perch mode of [cache+0x278] (-1), the finder's reach test 0xfa9840 (false: hop candidates are not
-// checked against the paths walkable from the perch), the [cache+0xe8] points (none near), its camera alignment (no camera
+// BeamIdle perch mode of [cache+0x278] (-1), the [cache+0xe8] points (none near), its camera alignment (no camera
 // manager), mover mode / camera flag writes, the actor events 0xf2f3e0 / 0xf328e0 and mover 0x3514aa0, the clip
 // variant variable of its clip start (not set), its driver batch 0x29ba030 and update message (stamped only), the
 // entity clock (0: the phase clock is the game clock) and the traversal tracker's charge (none: no charge jump from

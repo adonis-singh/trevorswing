@@ -174,3 +174,15 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
   off the end (side ahead < 0.3 m), 389 short. Byte-identical over two runs, ~110 s.
 - state_beam_idle / state_perch_transition abort on the current test set ("pc_b0d0: no regs regs at frame 8484"),
   same on head d67b1f35: the 02:56 set predates perch.spec's dumps (testset-verify, board 10-02 run 9).
+
+## 10-02 09:25 Walking reach test 0xfa9840 ported
+
+- `launch::ReachesWalking` (0xfa9840 / 0xfa9900), `ConnectedLedges` (0xfa5f60 with the dynamic search 0xfa6410) and
+  `LedgePathsNear` (0xf9de30) in port/launch/ledge_snap.cpp (launch-port's file; additions only).
+- launch_snap_oracle extended (roots in gen_snap_sites.py, stubs for 0xf9de30's scope allocator 0x2af35d0 /
+  0x3132ba0 / 0x2af3660): 100k cases per set (MSM2 i22, LS) for 0xfa9840, 0xfa5f60, 0xf9de30, 0 mismatches.
+  Component +0x86 bit 6 (no connections) is set on 80 % of i22 and 76 % of LS paths; the oracle clears it on 60 %.
+- Mutations 31/33 (2 equivalent). Two mutants (target never matched, radius never shrinking) explore every
+  connection and run for minutes; mut.py now has a 300 s timeout.
+- HostBeam's Reaches = ReachesWalking(ref, 0, handle, 8, dynamic): beam_host 495 moves (92 turns), 633 end
+  walk-offs, 15 drops, byte-identical.

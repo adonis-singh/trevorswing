@@ -189,7 +189,9 @@ struct HostBeam::Impl {
         bool NextLedge(const lg::Entry& ref, int dir, lg::Entry* out, int32_t* outDir, const Vec3* dirOverride) override {
             return msm2::launch::NextLedge(ref, dir, 0x80, out, outDir, dirOverride, true, kPi, m.snap);
         }
-        bool Reaches(const lg::Entry&, uint64_t) override { return false; }  // STAND-IN: 0xfa9840 not ported
+        bool Reaches(const lg::Entry& ref, uint64_t handle) override {
+            return msm2::launch::ReachesWalking(ref, 0, handle, 8.0f, true, nullptr, m.snap);
+        }
         const lg::CurveXform* Path(uint64_t handle) override { return m.curve(handle); }
         uint64_t EntityHandle(uint64_t handle) override { return handle; }
         bool SameEntity(uint64_t a, uint64_t b) override { return a == b; }

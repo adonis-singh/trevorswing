@@ -1,5 +1,6 @@
 // Oracle test of port/launch/ledge_snap.cpp: runs the original ledge snap 0x1457b40, the mover 0xfa54e0, the
-// available-length walkers 0xfa9000 / 0xfa90f0 and the next connected ledge 0xfa74d0 from Spider-Man2.exe (mapped
+// available-length walkers 0xfa9000 / 0xfa90f0, the next connected ledge 0xfa74d0, the connected ledges 0xfa5f60
+// with their path search 0xf9de30 and the walking reach test 0xfa9840 from Spider-Man2.exe (mapped
 // at 0x140000000, CRT imports bound to Wine's ucrtbase.dll) and the port on the same LedgeRefs over real ledge
 // paths: the MSM2 tile data/msm2/raw/tile_i22_ledgepaths.dat1 and the Los Santos paths of
 // data/gta/ledgepaths/gta_ledgepaths.tslp. Both sides read the same curve objects (port/ledge InitFromBaked,
@@ -7,7 +8,7 @@
 // +0x48 and the walk counter .data 0xb215cd4 shared). Calls leaving the snap code (tests/launch/snap_sites.inc)
 // go to stubs: the handle resolve 0x34d2d20 (entity i + 1, a few dead), the component lookups, the candidate
 // entity 0x28a8970, the entity handle 0x34d2b10, the spatial query 0x30f01e0 / 0x2cf93b0 (path bounding spheres,
-// in path order) and its result buffer; curve math runs natively; any other target aborts. Compared: return
+// in path order) and its result buffer (0x2a6e520, or 0x3132ba0 inside the scope 0x2af35d0 / 0x2af3660); curve math runs natively; any other target aborts. Compared: return
 // values, the LedgeRef bytes, outputs, every component's walk mark and the counter. Needs the game files.
 #include <asm/prctl.h>
 #include <immintrin.h>
@@ -166,7 +167,8 @@ void load_paths(const uint8_t* body, Rng& r) {
     std::memcpy(p.entity, &xp, 8);
     LedgeWalkComp& c = *reinterpret_cast<LedgeWalkComp*>(p.comp);
     c.Flags = flags;
-    c.Flags2 = e[0x5a] | 0x80;
+    // Bit 6 (no connected ledges for 0xfa5f60) is set on most baked paths; cleared on 60 % for coverage.
+    c.Flags2 = (e[0x5a] | 0x80) & (r.chance(60) ? ~0x40 : 0xff);
     c.Kind = e[0x5b];
     const Mat4& m = x.m;
     float sc = std::max(std::max(x.scale.x, x.scale.y), x.scale.z);
@@ -228,6 +230,7 @@ MSABI void* s_alloc(uint64_t size, uint64_t) {
   if (size != 0x400) std::abort();
   return g_results;
 }
+MSABI void* s_scope_alloc(void*, uint64_t size, uint64_t, uint64_t) { return s_alloc(size, 0); }
 MSABI int s_query(void*, void*, uint32_t type, const uint8_t*, uint64_t, const CurveXform** buf, int cap,
                   uint64_t, uint64_t) {
   if ((type & 0xff) != 4 || buf != g_results || cap != 0x80) std::abort();
@@ -254,6 +257,8 @@ void patch_sites() {
       {0x28a8970, (void*)&s_xform_entity},  {0x34d2b10, (void*)&s_entity_handle}, {0x34d2c40, (void*)&s_handle_live},
       {0x30f01e0, (void*)&s_shape},         {0x30838d0, (void*)&stub_zero},     {0x2a6e590, (void*)&stub_zero},
       {0x2a6e520, (void*)&s_alloc},         {0x2a6e5e0, (void*)&stub_void},     {0x2cf93b0, (void*)&s_query},
+      {0x2af4760, (void*)&stub_zero},       {0x2a6c730, (void*)&stub_zero},     {0x2af35d0, (void*)&stub_void},
+      {0x2af3660, (void*)&stub_void},       {0x3132ba0, (void*)&s_scope_alloc},
   };
   const uint64_t native[] = {0x38a3d0,  0x394bc0,  0x429df0,  0x795640,  0xf9b220,  0x29e7250,
                              0x3108c00, 0x3109860, 0x310dc40, 0x310ea70, 0x310eab0, 0x310ec80,
@@ -304,6 +309,10 @@ using SnapFn = MSABI bool (*)(Entry*, float);
 using MoveFn = MSABI float (*)(Entry*, const uint64_t*, float, bool, const Vec3*, float);
 using AvailFn = MSABI bool (*)(Entry*, const uint64_t*, float, bool, float*, const Vec3*, float, float*, bool);
 using NextFn = MSABI bool (*)(Entry*, int, const uint64_t*, Entry*, int32_t*, const Vec3*, bool, float);
+using ConnFn = MSABI bool (*)(Entry*, int, const uint64_t*, Entry*, int32_t*, uint32_t*, uint32_t, bool);
+using ReachFn = MSABI bool (*)(Entry*, const uint64_t*, uint64_t, float, bool, float*);
+using NearFn = MSABI bool (*)(const Vec3*, float, float, float, float, const uint64_t*, bool, bool, const Mat4*, void**,
+                              float*, uint8_t*, uint32_t*, uint32_t, void*);
 
 // Walk marks and counter, saved before the original runs and restored before the port does.
 struct Marks {
@@ -360,6 +369,28 @@ Entry random_ref(Rng& r, PortWorld& pw) {
     ledge::SetRef(e, i + 1, t, r.chance(50), &ex, pw);
     return e;
   }
+}
+
+// A handle to reach from e: its own, one found by walking up to three connected ledges with the port (a random
+// path when none connects), a random path, a dead one or 0.
+uint64_t random_target(Rng& r, const Entry& e, PortWorld& pw) {
+  const int pick = int(r.next() % 10);
+  if (pick == 0) return e.handle;
+  if (pick == 1) return r.chance(50) ? 0 : r.next() % (g_w.paths.size() + 2);
+  if (pick == 2) return 1 + r.next() % g_w.paths.size();
+  Entry cur = e;
+  int dir = int(r.next() & 1);
+  const int hops = 1 + int(r.next() % 3);
+  for (int k = 0; k < hops; k++) {
+    Entry next[4]{};
+    int32_t dirs[4];
+    const int n = ConnectedLedges(cur, dir, 0, next, dirs, 4, true, pw);
+    if (!n) break;
+    const int i = int(r.next() % n);
+    cur = next[i];
+    dir = dirs[i];
+  }
+  return cur.handle == e.handle ? 1 + r.next() % g_w.paths.size() : cur.handle;
 }
 
 uint64_t random_q(Rng& r) {
@@ -423,6 +454,9 @@ int main(int argc, char** argv) {
   auto move = (MoveFn)RVA(0xfa54e0);
   auto avail0 = (AvailFn)RVA(0xfa9000), avail1 = (AvailFn)RVA(0xfa90f0);
   auto next = (NextFn)RVA(0xfa74d0);
+  auto conn = (ConnFn)RVA(0xfa5f60);
+  auto reach = (ReachFn)RVA(0xfa9840);
+  auto near = (NearFn)RVA(0xf9de30);
 
   int fails = 0;
   const struct {
@@ -443,7 +477,7 @@ int main(int argc, char** argv) {
     size_t linear = 0, loops = 0;
     for (const Path& p : g_w.paths) linear += p.obj->x.curve.ctype == 2, loops += p.obj->x.curve.flags & 1;
 
-    Stats sSnap, sMove, sAvail, sNext;
+    Stats sSnap, sMove, sAvail, sNext, sConn, sReach, sNear;
     for (uint64_t i = 0; i < N; i++) {
       {
         const Entry e0 = random_ref(r, pw);
@@ -519,6 +553,85 @@ int main(int argc, char** argv) {
         report(sNext, "0xfa74d0", i, "outDir", &db, &da, 4);
         sNext.moved += ra;
       }
+      {
+        const Entry e0 = random_ref(r, pw);
+        const uint64_t q = random_q(r);
+        const int dir = int(r.next() & 1);
+        const bool dyn = r.chance(85);
+        const uint32_t cap = r.chance(80) ? 4 : 1 + uint32_t(r.next() % 4);
+        Entry ia = e0, oa[4]{}, ob[4]{};
+        int32_t da[4] = {-5, -5, -5, -5}, db[4] = {-5, -5, -5, -5};
+        uint32_t na = 99;
+        int nb = 0;
+        bool ra = false;
+        sConn.cases++;
+        run_case(sConn, "0xfa5f60", i, 0, [&] { ra = conn(&ia, dir, &q, oa, da, &na, cap, dyn); },
+                 [&] { nb = ConnectedLedges(e0, dir, q, ob, db, int(cap), dyn, pw); });
+        const bool rb = nb > 0;
+        const uint32_t nbu = uint32_t(nb);
+        report(sConn, "0xfa5f60", i, "result", &rb, &ra, 1);
+        report(sConn, "0xfa5f60", i, "count", &nbu, &na, 4);
+        report(sConn, "0xfa5f60", i, "out", ob, oa, sizeof oa);
+        report(sConn, "0xfa5f60", i, "dirs", db, da, sizeof da);
+        report(sConn, "0xfa5f60", i, "ref", &ia, &e0, sizeof(Entry));
+        sConn.moved += ra;
+        sConn.crossed += na > 1;
+      }
+      {
+        const Entry e0 = random_ref(r, pw);
+        const uint64_t q = random_q(r);
+        const uint64_t h = random_target(r, e0, pw);
+        const float radius = r.chance(50) ? 8.0f : r.chance(80) ? r.uni(0.0f, 30.0f) : r.uni(-1.0f, 1.0f);
+        const bool dyn = r.chance(85), wantDist = r.chance(70);
+        Entry ia = e0;
+        float distA = -7.0f, distB = -7.0f;
+        bool ra = false, rb = false;
+        sReach.cases++;
+        run_case(sReach, "0xfa9840", i, 0, [&] { ra = reach(&ia, &q, h, radius, dyn, wantDist ? &distA : nullptr); },
+                 [&] { rb = ReachesWalking(e0, q, h, radius, dyn, wantDist ? &distB : nullptr, pw); });
+        report(sReach, "0xfa9840", i, "result", &rb, &ra, 1);
+        report(sReach, "0xfa9840", i, "dist", &distB, &distA, 4);
+        report(sReach, "0xfa9840", i, "ref", &ia, &e0, sizeof(Entry));
+        sReach.moved += ra;
+        sReach.crossed += ra && h != e0.handle;
+      }
+      {
+        const Entry e0 = random_ref(r, pw);
+        const Vec3 P = e0.point + Vec3{r.uni(-1.5f, 1.5f), r.uni(-1.5f, 1.5f), r.uni(-1.5f, 1.5f)};
+        const float along = r.uni(0.1f, 3.0f), perp = r.uni(0.1f, 3.0f);
+        const float dyMin = r.uni(-2.0f, 0.2f), dyMax = r.uni(-0.2f, 2.0f);
+        const uint64_t q = random_q(r);
+        const bool anyFacing = r.chance(30), byT = r.chance(50);
+        const Vec3 fwd = r.unit();
+        const Mat4 basis = BasisFromDirPos(P, {fwd.x, 0.0f, fwd.z}, {0.0f, 1.0f, 0.0f});
+        const uint32_t cap = 1 + uint32_t(r.next() % 4);
+        const uint64_t own = r.chance(30) ? e0.handle : 0;
+        void* ea[4] = {};
+        float ta[4] = {-7, -7, -7, -7}, tb[4] = {-7, -7, -7, -7};
+        uint8_t fa[4] = {7, 7, 7, 7}, fb[4] = {7, 7, 7, 7};
+        uint64_t hb[4] = {}, ha[4] = {};
+        uint32_t na = 99;
+        int nb = 0;
+        bool ra = false;
+        sNear.cases++;
+        run_case(sNear, "0xf9de30", i, 0,
+                 [&] {
+                   ra = near(&P, along, perp, dyMin, dyMax, &q, anyFacing, byT, &basis, ea, ta, fa, &na, cap,
+                             own ? g_w.paths[own - 1].entity : nullptr);
+                 },
+                 [&] { nb = LedgePathsNear(P, along, perp, dyMin, dyMax, q, anyFacing, byT, basis, hb, tb, fb, int(cap),
+                                           own, pw); });
+        for (uint32_t k = 0; k < 4; k++) ha[k] = ea[k] ? entity_index((const uint8_t*)ea[k]) + 1 : 0;
+        const bool rb = nb > 0;
+        const uint32_t nbu = uint32_t(nb);
+        report(sNear, "0xf9de30", i, "result", &rb, &ra, 1);
+        report(sNear, "0xf9de30", i, "count", &nbu, &na, 4);
+        report(sNear, "0xf9de30", i, "handles", hb, ha, sizeof ha);
+        report(sNear, "0xf9de30", i, "ts", tb, ta, sizeof ta);
+        report(sNear, "0xf9de30", i, "flags", fb, fa, sizeof fa);
+        sNear.moved += ra;
+        sNear.crossed += na == cap;
+      }
     }
     std::printf("snap_oracle %s: %zu paths (%zu linear, %zu looping); %llu snaps on paths of 4+ points with doubled "
                 "points\n",
@@ -530,7 +643,10 @@ int main(int argc, char** argv) {
     } rows[] = {{"ledge snap 0x1457b40", "moved", sSnap},
                 {"mover 0xfa54e0", "changed path", sMove},
                 {"available length 0xfa9000/0xfa90f0", "short", sAvail},
-                {"next ledge 0xfa74d0", "found", sNext}};
+                {"next ledge 0xfa74d0", "found", sNext},
+                {"connected ledges 0xfa5f60 (crossed: 2+ found)", "found", sConn},
+                {"walking reach 0xfa9840 (crossed: another path)", "reached", sReach},
+                {"path search 0xf9de30 (crossed: cap reached)", "found", sNear}};
     for (const auto& row : rows) {
       std::printf("  %s: %llu cases, %llu %s, %llu crossed paths, %llu threw, %llu mismatches -> %s\n", row.name,
                   (unsigned long long)row.s.cases, (unsigned long long)row.s.moved, row.moved,

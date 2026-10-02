@@ -217,8 +217,8 @@ host does not run decline (BeamIdleChargeJump, DynamicSplineMove, side exits, be
 HostBeam owns the BeamPathFinder (activated by BeamBase OnEnter's 0xf952b0; results pass after the collision
 results, update pass after the side sweeps) over the ledge world, hunter list 6 of HostPerch's LedgePathHunter, the
 mover radius (MoverStandard +0x78) and World::capsuleCast / sweep answered the next frame; its queries replace the
-BeamIdle / BeamMove stand-ins (0xf93d70 1.25 / 3 / 0.66, the hop target, past the end, the walk direction). STAND-IN:
-the reach test 0xfa9840 answers false (no hop target is reachable by walking). The snapshot data/gta/tuning/beam.tsbm2 (`beam_tuning.py`,
+BeamIdle / BeamMove stand-ins (0xf93d70 1.25 / 3 / 0.66, the hop target, past the end, the walk direction); the hop
+filter's reach test is `launch::ReachesWalking` (0xfa9840, q 0, 8 m, dynamic). The snapshot data/gta/tuning/beam.tsbm2 (`beam_tuning.py`,
 TSBM0002): BeamWalkConfig 1.25, 60, 1.5, 35, 1.35, 0.4, 0.3, the type ids 0xb7c20bd6 / 0x84d889bb / 0x33388a76
 (BeamMove / BeamIdle / PerchEnter), equal in every call of dev/abilities-perch1/3, and the kBeam HeroSpeedConfig
 0.9, 0.8, 1.5, 2, 3, 3, 6, 6, 6 (Peter has none of his own: the shared Motion.SpeedItemList of
@@ -252,9 +252,9 @@ PerchEnter's entry (its window TimeInState - 0.05, at most 0.75 s, never reaches
 is out of the window and also gives the charge jump. A hero starting below the point is snapped up to it by PerchEnterUpdate's height floor
 and the flight, aimed at a climb, overshoots: TransitionPerch's entries come from above.
 Move scenario: 1,525 line perches entered at curve parameter 0.5 with the stick along the path for 100 frames, then
-released. 494 walk (BeamIdle -> BeamMove: start clip, walk 0xc3cac8ca, stop clip 0xb693a96 after the release) 0.30
+released. 495 walk (BeamIdle -> BeamMove: start clip, walk 0xc3cac8ca, stop clip 0xb693a96 after the release) 0.30
 to 5.33 m with the hero on the path point (or, while BeamMove blends onto the finder's next entry, on the line to it;
-91 turn onto it) and back to BeamIdle by frame 200; 634 walk off the end while the stick is held (0xf97850, with the
+92 turn onto it) and back to BeamIdle by frame 200; 633 walk off the end while the stick is held (0xf97850, with the
 finder's side in the walking direction under 0.3 m); 389 paths with at most 0.255 m of ledge on both sides stay in
 BeamIdle (0x1204860's rule); 8 drop (the short-ledge fall).
 
@@ -435,6 +435,22 @@ twelve functions (55,723 entries found, 26,210 on another path, 16,572 hops, 8,3
 0 mismatches; mutations 59/61 (survivors equivalent: the capsule top's 1 + y vs y + 1, a sample's height on a path
 that the NaN check replaces anyway). Every caller passes strict 1 to 0xf93d70: BeamIdle 1.25 (0x120ac2a), BeamMove
 batch A 0.66 (0x1210151), BeamMove inputs 3 (0x1210b42).
+
+Reach test 0xfa9840 (ported, `port/launch/ledge_snap.cpp` `ReachesWalking`; also called by the launch post filter
+with q 0x81 / 4 m and the ledge grab's standing-ledge test): 0xfa9900 forward, then backward. Each step: the target
+and the ref's entities resolve (else false), the same entity is true (distance untouched), a looping curve is false;
+the length to the curve's end in the walk direction (0x310ea70 / 0x310eab0, curved formula even on linear paths) plus
+|ref.extra| over the radius is false; else 0xfa5f60 gives up to 4 connected ledges and the step recurses on each with
+the radius left, adding the distances. 0xfa5f60 (`ConnectedLedges`): component +0x86 bit 6 gives none (set on 400 of
+501 MSM2 tile i22 paths and 18,117 of 23,843 LS paths); static connections (bit 5, not closed by bit 2 / 3) throw as in
+NextLedge (none in either set); without dynamic none; else 0xfa6410: the paths 0xf9de30 finds 0.5 m around the end
+point pushed 0.1 m sideways (GetBestLedgePathFromAllPaths' filters without ranking or direction override, up to 4,
+flag by t), each at its closest point (8 iterations) with extra = end point - that point and the direction away from
+ref (within 0.25 m of its own end by t, else by its tangent along ref's walk).
+`launch_snap_oracle` (exe vs port over MSM2 tile i22 and LS LedgePaths, bit 6 cleared on 60 % of paths for
+coverage): 100,000 cases per set each for 0xfa9840 (targets: own path, up to three connected hops, random, dead),
+0xfa5f60 and 0xf9de30 (random points, reaches, caps), 0 mismatches; mutations 31/33 (survivors equivalent: the
+length's scale factor without |y|, 0xfa6410's own-path skip that 0xf9de30 already does).
 
 ## Not ported
 

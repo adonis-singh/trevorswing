@@ -1,6 +1,7 @@
 // Ledge snap of alternate-builder perch records 0x1457b40 and the LedgeRef walkers under it: the length
 // available along connected ledges 0xfa9000 / 0xfa90f0 (0xfa91e0, linear curves 0xfa8700), the mover
-// 0xfa54e0, the next connected ledge 0xfa74d0 with its dynamic search 0xfa7fc0 and
+// 0xfa54e0, the next connected ledge 0xfa74d0 with its dynamic search 0xfa7fc0, the connected ledges 0xfa5f60
+// (0xfa6410, 0xf9de30), the walking reach test 0xfa9840 and
 // LedgePathHunter::GetBestLedgePathFromAllPaths 0xf9e500. docs/re/pointlaunch.md (ledge snap).
 #pragma once
 #include <cstddef>
@@ -62,6 +63,23 @@ bool AvailableLength(const ledge::Entry& ref, int dir, uint64_t q, float d, bool
 // connected ones; returns the distance moved (signed like dist).
 float MoveRef(ledge::Entry& ref, uint64_t q, float dist, bool dynamic, const Vec3* dirOverride, float maxAngle,
               SnapWorld& w);
+
+// 0xf9de30 LedgePathHunter (&P, along, perp, dyMin, dyMax, &q, anyFacing, byT, &basis, entities, ts, flags, &count,
+// cap, own entity): every path GetBestLedgePathFromAllPaths' filters pass, in candidate order, up to cap, as
+// handles; no ranking and no direction override. Returns the count.
+int LedgePathsNear(const Vec3& P, float along, float perp, float dyMin, float dyMax, uint64_t q, bool anyFacing,
+                   bool byT, const Mat4& basis, uint64_t* handles, float* ts, uint8_t* flags, int cap, uint64_t own,
+                   SnapWorld& w);
+// 0xfa5f60(ref, dir, &q, out, dirs, &count, cap, dynamic): up to cap ledges connected to ref past its end (dir 0)
+// or start (dir 1) with the direction that walks each away from ref; 0 when the component has +0x86 bit 6.
+// Static connections throw; the dynamic search 0xfa6410 takes the paths 0xf9de30 finds around the end point.
+int ConnectedLedges(const ledge::Entry& ref, int dir, uint64_t q, ledge::Entry* out, int32_t* dirs, int cap,
+                    bool dynamic, SnapWorld& w);
+// 0xfa9840(ref, &q, handle, radius, dynamic, &dist): handle's entity is reached walking at most radius from ref
+// across connected ledges (forward first, 0xfa9900 each way; a looping path ends the walk). *dist (may be null)
+// gets the length walked, untouched when ref is on that entity.
+bool ReachesWalking(const ledge::Entry& ref, uint64_t q, uint64_t handle, float radius, bool dynamic, float* dist,
+                    SnapWorld& w);
 
 // 0x1457b40(ref, d): keeps d of ledge on both sides of ref (moving it inwards when a side is short) and, on
 // paths of more than 3 points, inside the run of control points around it that are not doubled. true when
