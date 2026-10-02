@@ -280,7 +280,7 @@ struct AirMotionEnv {
   virtual bool JumpButton() = 0;                      // 0x29e1050 + 0x29df9b0 on [drv+0x130]+0x50 (false unbound)
   // vf53 0x12ed550
   virtual const AirCfg3& Cfg3(const AirCfg& c) = 0;   // 0xf3c540(actor, &c)
-  virtual float TrackerSpeedScale() = 0;              // 0xf2f5e0(tracker)
+  virtual float TrackerSpeedScale() = 0;              // 0xf2f5e0(tracker): the aero meter +0x398
   virtual bool TmAssist() = 0;                        // 0x1138620(tm)
   virtual uint32_t SpeedStacks() = 0;                 // 0x1161fd0([cache+0x260])
   // vf56 0x12ed990

@@ -242,7 +242,7 @@ public:
     msm2::Quat PlatformRot() override { return f_.platform->yaw(); }
     bool JumpButton() override { return f_.jumpHeld; }
     const msm2::state::AirCfg3& Cfg3(const msm2::state::AirCfg&) override { return k_.cfg3; }
-    float TrackerSpeedScale() override { return 0.0f; }  // STAND-IN: traversal tracker not ported (0 on most calls)
+    float TrackerSpeedScale() override { return f_.tracker->aero; }  // 0xf2f5e0: +0x398
     bool TmAssist() override;
     uint32_t SpeedStacks() override { return f_.speedStacks; }
     void Touch107ddd0() override {}
