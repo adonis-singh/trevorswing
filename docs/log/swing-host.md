@@ -244,3 +244,14 @@
   surface_host riding check with jittered dt: 369 checks, max planar velocity error 0.0000 m/s (old code 11.8).
   GTA trucktest-20261002-132624: fall at heading 71-72, max step 0.36 deg, no flips; lands on the bed (local
   z 1.43, attached 0), checks pass (anim 26/28, root step 3.1). Sheet: lands on the flatbed and rides standing.
+- exit11 (gta-host 12:46: stand jump sinks, swing_release at 150 m/s, fall through dt1_12_0): exit11's answers log
+  (data/gta/ctl/exit_answers.bin) has the hero mover 1.7 m under the street from the first frame (y 28.48, ground
+  not found within 50 m): placed while the session's teleport left the ped low, then every ground frame collided it
+  toward the ped from below the road. The jump's mover rose 0, the swings' mover was blocked underground (actorDelta
+  0 while the hero moved 0.15 m a frame) and each release caught up in one frame (2.7 m = 150 m/s), and the host
+  output (last output + the state's move) ignored the mover, so the hero went through walls. Offline the same pad
+  at GTA's spot showed it too: a wall_run entry at 133 m/s (4.4 m in a frame) on head.
+  6cfcee77: on ground() frames the body is seated at the ped (GTA moves it); the output is the mover's placement
+  plus the state's move (MSM2's actor ends at the placement). 0b423dc5: the output velocity stays the state's move
+  plus vf27's carry (exit12 handed GTA the landing's lift onto the ground as +13.5 m/s up).
+  GTA exit13-20261002-141209: mover on the street, jump +2 m, swings/release/airdive, landing vz 0, top 54 m/s.
