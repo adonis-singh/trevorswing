@@ -5,6 +5,6 @@
   "expect_states": {
     "HeroStateAirTrick2": 1
   },
-  "covers": "Peter: an air trick (X held) in the drop off the tower roof edge, chain then chain trick, for Peter's HeroTrickConfig (air_tricks.tstrick for the hosted Peter).",
-  "pad_ms": [500, 1500, 250, 200, 250, 500, 300, 6000]
+  "covers": "Peter: an air trick (X held after the third swing jump of peter_swing_jump_chain's route, away from the tower roof's enemies), chain then chain trick, for Peter's HeroTrickConfig (air_tricks.tstrick for the hosted Peter).",
+  "pad_ms": [469, 2000, 355, 243, 885, 1634, 263, 142, 396, 2999, 234, 134, 786, 3933, 280, 119, 260, 800, 800, 6000]
 }

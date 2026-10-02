@@ -1,13 +1,26 @@
-# Peter (save peter_tower): peter_fall_rt140's opening (A + stick at script frame 90 off the roof edge), then X
-# (trick mode) held from frame 108 in the drop to the lower roof, stick forward (Up chain), then left (chain trick),
-# released at 140; he lands on the lower roof. For Peter's HeroTrickConfig (hero_trickconfig_peter: no reverse-fall
-# chain, no fast-fall into-pose clip), which the host's air_tricks.tstrick has to hold for the hosted Peter.
+# Peter (save peter_tower): peter_swing_jump_chain's first three swings (swing_jump_chain.pad, circling left away
+# from the tower, whose roof has enemies that turn X into MeleeAir), then after the third swing jump X held with
+# the stick forward (Up chain), then left (chain trick), released; he falls and lands. For Peter's
+# HeroTrickConfig (hero_trickconfig_peter: no reverse-fall chain, no fast-fall into-pose clip), which the host's
+# air_tricks.tstrick has to hold for the hosted Peter.
 # frames buttons lt rt lx ly rx ry
 20 - 0 0 0 0 0 0
 60 - 0 0 0 0 32767 0
 10 - 0 0 0 0 0 0
-8 A 0 0 14000 32767 0 0
-10 - 0 0 14000 32767 0 0
-20 X 0 0 0 32767 0 0
-12 X 0 0 -32767 0 0 0
+8 A 0 0 -14000 32767 0 0
+30 - 0 0 -14000 32767 0 0
+60 - 0 255 -14000 32767 0 0
+8 A 0 255 -14000 32767 0 0
+4 - 0 0 -14000 32767 0 0
+12 - 0 0 -14000 32767 0 0
+75 - 0 255 -14000 32767 0 0
+8 A 0 255 -14000 32767 0 0
+4 - 0 0 -14000 32767 0 0
+20 - 0 0 -14000 32767 0 0
+90 - 0 255 -14000 32767 0 0
+8 A 0 255 -14000 32767 0 0
+4 - 0 0 -14000 32767 0 0
+8 - 0 0 0 32767 0 0
+25 X 0 0 0 32767 0 0
+25 X 0 0 -32767 0 0 0
 240 - 0 0 0 0 0 0
