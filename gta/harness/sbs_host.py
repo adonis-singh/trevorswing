@@ -32,8 +32,10 @@ heading after which that turn leaves the camera as far from the spot heading as 
 path at that row (msm2_cam_off; a standing jump's direction is the snapped stick, not the stick). GTA turns its
 camera by rate x frame time, so the turn differs with the frame rate (sbs-20261002-091544: 121 deg in the run, 160
 in the dry run, Trevor jumped 39 deg off): the plugin also sets that yaw CAMERA_SET_ROWS rows before the first stick
-row (padscript_camera), with MSM2's camera pitch there (the traversal's camera starts from GTA's), and the run fails
-if the camera yaw or pitch is more than 1 deg off at the hand-over. The MSM2 hero stands on the spot until his
+row (padscript_camera), with MSM2's camera pitch there (the traversal's camera starts from GTA's), and GTA's orbit
+distance is held where its camera is as far from the pivot as MSM2's at the hand-over (cam_orbit; standing still
+GTA's was 0.55 m farther, sbs-20261002-202927). The run fails if the camera yaw or pitch is more than 1 deg or its
+distance more than 0.1 m off at the hand-over. The MSM2 hero stands on the spot until his
 takeoff (the hand-over row), and the plugin holds Trevor there until it (swing_enter_jump; GTA's own run start moved
 him 0.13 m in the 3 stick rows before it, sbs-20261002-175741); the run fails if either moves more than TRAVEL_MAX_M
 before the hand-over. Differences after the hand-over are the port's and stay in the video. Then the
@@ -112,6 +114,7 @@ RAY_FLAGS = 19  # map, vehicles, objects: what the host's own queries test (msm2
 BODY_HEIGHTS = (0.5, 1.5)  # metres above the feet the path rays run at
 FOLIAGE_FLAGS = 256  # GTA shape test flag for foliage
 CAMERA_SET_ROWS = 3  # the plugin sets GTA's camera yaw this many rows before the first stick row (padscript_camera)
+PIVOT_Z = -0.98  # the host's feet are kPedOrigin (1 m) below the ped origin; MSM2's pitch_pivot ~0.02 m above the feet
 TRAVEL_MAX_M = 0.01  # hero travel before the hand-over: both stand on the spot until it
 
 
@@ -303,9 +306,30 @@ def run(cfg_path: Path) -> None:
         raise RuntimeError(f"GTA collision on the hero path at script frame {block[0]} ({block[1]}); pick another spot "
                            f"(sbs_host.py probe)")
 
-    def place(cam_rel: float, pitch: float | None = None) -> float:
+    def cam_dist(r: dict | None = None) -> float:
+        """GTA's camera eye to the host's pitch pivot (sbs_diff cam_dist), now or on log row r."""
+        if r is None:
+            cam = [float(v) for v in send("native GET_GAMEPLAY_CAM_COORD v3").split(",")]
+            x, y, z = (float(v) for v in parse(send("state"))["pos"].split(","))
+        else:
+            cam = [float(r[k]) for k in ("cam_x", "cam_y", "cam_z")]
+            x, y, z = (float(r[k]) for k in ("x", "y", "z"))
+        return math.dist(cam, (x, y, z + PIVOT_Z))
+
+    def settled_dist() -> float:
+        d = cam_dist()
+        for _ in range(30):
+            frames(10)
+            d, last = cam_dist(), d
+            if abs(d - last) < 0.005:
+                return d
+        raise RuntimeError(f"camera distance still moving at {d:.3f} m")
+
+    def place(cam_rel: float, pitch: float | None = None, dist: float | None = None, keep_pitch: bool = True) -> float:
         """Trevor on the start, camera yaw at spot heading + cam_rel (read back and corrected), and the camera pitch
-        if given (relative pitch is added to GTA's rest pitch). Returns the yaw error."""
+        if given (relative pitch is added to GTA's rest pitch). dist: at that pitch, GTA's orbit distance is held
+        (cam_orbit, until the traversal takes over) where the camera is dist from the pivot; keep_pitch False then
+        returns the camera to its rest pitch for padscript_camera to set. Returns the yaw error."""
         face = start_facing(cfg)
         send(f"tp {s['x']} {s['y']} {s['z'] + 1} {face}", 60)
         frames(90)
@@ -337,6 +361,20 @@ def run(cfg_path: Path) -> None:
             got = float(send("native GET_GAMEPLAY_CAM_ROT v3 i:2").split(",")[0])
             if abs(got - pitch) > 1:
                 raise RuntimeError(f"camera pitch {got:.2f} deg, want {pitch:.2f} (rest {rest:.2f})")
+        if dist is not None:
+            orbit = dist
+            for _ in range(6):
+                send(f"cam_orbit {orbit}")
+                got = settled_dist()
+                print(f"camera {got:.3f} m from the pivot at orbit distance {orbit:.3f}, want {dist:.3f}", flush=True)
+                if abs(got - dist) < 0.03:
+                    break
+                orbit += dist - got
+            else:
+                raise RuntimeError(f"camera stays {got:.3f} m from the pivot, want {dist:.3f}")
+        if not keep_pitch:
+            send("native SET_GAMEPLAY_CAM_RELATIVE_PITCH v f:0 f:1")
+            frames(30)
         return err
 
     for c in ("swing 1", "god 1", "wanted 0", "maxwanted 0", "hud 0", f"time {cfg['clock'][0]} {cfg['clock'][1]} 0 1",
@@ -346,9 +384,10 @@ def run(cfg_path: Path) -> None:
         cam_row, cam_off, turn = 0, msm2_cam_off(cfg, 0), 0.0
         cam_rel = cam_off
         cam_yaw_want = (s["heading"] + cam_off + 540) % 360 - 180
-        cam_pitch_want = msm2_cam_pitch(cfg, 0)
+        cam_pitch_want = msm2_cam(cfg, 0, "pitch")
         hand, msm2_m = 0, 0.0
-        place(cam_rel, cam_pitch_want)
+        cam_dist_want = msm2_cam(cfg, hand, "dist")
+        place(cam_rel, cam_pitch_want, cam_dist_want)
     else:
         place(0)
         y0 = cam_yaw()
@@ -357,13 +396,14 @@ def run(cfg_path: Path) -> None:
         cam_rel = (cam_off - turn + 540) % 360 - 180
         print(f"camera turn over {first} rows: {turn:.2f} deg, MSM2 camera {cam_off:.2f} deg left of the path, camera "
               f"relative heading {cam_rel:.2f}", flush=True)
-        place(cam_rel)
         cam_row = first - CAMERA_SET_ROWS
         if any(int(r[5]) or int(r[6]) for r in rows[cam_row:first]):
             raise RuntimeError(f"right stick in rows {cam_row}-{first - 1}, where the camera is set")
         cam_yaw_want = (s["heading"] + cam_off + 540) % 360 - 180
-        cam_pitch_want = msm2_cam_pitch(cfg, cam_row)
+        cam_pitch_want = msm2_cam(cfg, cam_row, "pitch")
         hand = entry
+        cam_dist_want = msm2_cam(cfg, hand, "dist")
+        place(cam_rel, cam_pitch_want, cam_dist_want, keep_pitch=False)
         export, s0 = msm2_export(ROOT / cfg["msm2"])
         ex = {int(r["frame"]) - s0: r for r in csv.DictReader(open(export))}
         msm2_m = math.dist(*[(float(ex[f]["px"]), float(ex[f]["pz"])) for f in (0, hand)])
@@ -409,12 +449,13 @@ def run(cfg_path: Path) -> None:
     gta_m = math.dist(*[(float(r["x"]), float(r["y"])) for r in (logged[int(start["frame"])], before_hand)])
     cam_err = (float(before_hand["cam_rz"]) - cam_yaw_want + 540) % 360 - 180
     pitch_err = float(before_hand["cam_rx"]) - cam_pitch_want
+    dist_err = cam_dist(before_hand) - cam_dist_want
     core = ROOT / "gta/plugin/build/TrevorSwingCore.dll"
     plugin = {"core_sha1": hashlib.sha1(core.read_bytes()).hexdigest()[:12],
               "core_built": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(core.stat().st_mtime))}
     meta = {"config": str(cfg_path), **cfg, "plugin": plugin, "start": s, "handover_row": hand, "takeoff_seed_row": seed and seed[0], "msm2_travel_m": msm2_m,
             "gta_travel_m": gta_m, "turn_rows": first, "camera_turn_deg": turn, "msm2_camera_off_deg": cam_off,
-            "camera_relative_heading": cam_rel, "camera_set_row": cam_row, "camera_yaw_error": cam_err, "camera_pitch_error": pitch_err, "padscript_start": {k: int(v) for k, v in start.items()},
+            "camera_relative_heading": cam_rel, "camera_set_row": cam_row, "camera_yaw_error": cam_err, "camera_pitch_error": pitch_err, "camera_dist_error": dist_err, "padscript_start": {k: int(v) for k, v in start.items()},
             "clocks_mono_raw_ns": clocks}
     if crash:
         # the game died during the script: the rows logged up to then still render
@@ -428,9 +469,9 @@ def run(cfg_path: Path) -> None:
     print(json.dumps(meta, indent=1))
     if gta_m > TRAVEL_MAX_M:
         raise RuntimeError(f"Trevor moved {gta_m:.3f} m before the hand-over at {hand}")
-    if abs(cam_err) > 1 or abs(pitch_err) > 1:
-        raise RuntimeError(f"camera yaw {cam_err:.2f}, pitch {pitch_err:.2f} deg off at the hand-over (padscript_camera "
-                           f"row {cam_row})")
+    if abs(cam_err) > 1 or abs(pitch_err) > 1 or abs(dist_err) > 0.1:
+        raise RuntimeError(f"camera yaw {cam_err:.2f}, pitch {pitch_err:.2f} deg, distance {dist_err:.3f} m off at the "
+                           f"hand-over (padscript_camera row {cam_row}, cam_orbit)")
 
 
 # ---------------------------------------------------------------- render
@@ -594,11 +635,11 @@ def msm2_cam_off(cfg: dict, s: int) -> float:
     return (math.degrees(msm2_path_dir(sdir)) - yaw[s0 + s] + 540) % 360 - 180
 
 
-def msm2_cam_pitch(cfg: dict, s: int) -> float:
-    """MSM2's camera pitch at script frame s, degrees up."""
+def msm2_cam(cfg: dict, s: int, col: str) -> float:
+    """MSM2's camera column at script frame s: pitch (degrees up) or dist (eye to pitch_pivot, m)."""
     sdir = ROOT / cfg["msm2"]
     s0 = msm2_export(sdir)[1]
-    return next(float(r["pitch"]) for r in csv.DictReader(open(msm2_rec(sdir)[0])) if int(r["frame"]) == s0 + s)
+    return next(float(r[col]) for r in csv.DictReader(open(msm2_rec(sdir)[0])) if int(r["frame"]) == s0 + s)
 
 
 def zip_hands(cfg: dict) -> str:
@@ -772,8 +813,7 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int, dts: list[float])
         speed = math.dist(p, q) / (dts[s] if r["host"] != "gta" else float(r["dt"]))
         graph = graph_trace.gta(r)
         anim = f"graph {graph_trace.label(graph)}" if graph else f"clip {r['anim_clip']}"
-        # the host's feet are kPedOrigin (1 m) below the ped origin; MSM2's pitch_pivot sits ~0.02 m above the feet
-        pivot = [float(r["x"]), float(r["y"]), float(r["z"]) - 0.98]
+        pivot = [float(r["x"]), float(r["y"]), float(r["z"]) + PIVOT_Z]
         eye = [float(r[k]) for k in ("cam_x", "cam_y", "cam_z")]
         track[s] = (r["host"], speed, math.dist(eye, pivot), anim, pivot, eye, r["anim_playing"] == "1")
     return vmap, track, latency_us / 1000

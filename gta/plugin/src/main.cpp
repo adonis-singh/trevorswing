@@ -133,6 +133,15 @@ void freezeTick() {
 bool g_reload = false;
 msm2host::Host g_host;
 
+// cam_orbit: GTA's third-person orbit distance, held every frame until the traversal takes over (< 0: GTA's own);
+// the traversal's camera starts from GTA's, at 4.6-4.7 m from Trevor standing still (sbs-20261002-202927)
+float g_camOrbit = -1.0f;
+
+void camOrbitTick() {
+    if (g_camOrbit >= 0.0f && g_host.active()) g_camOrbit = -1.0f;
+    if (g_camOrbit >= 0.0f) CAMERA::SET_THIRD_PERSON_CAM_ORBIT_DISTANCE_LIMITS_THIS_UPDATE(g_camOrbit, g_camOrbit);
+}
+
 Ped player() { return PLAYER::PLAYER_PED_ID(); }
 
 void setRagdoll(bool on) {
@@ -532,6 +541,10 @@ void handle(long id, const std::vector<std::string>& a) {
     } else if (c == "maxwanted") {
         PLAYER::SET_MAX_WANTED_LEVEL(n(a, 1));
         reply(id, "ok", "");
+    } else if (c == "cam_orbit") {
+        // cam_orbit D: hold GTA's orbit distance at D until the traversal takes over (D < 0: release)
+        g_camOrbit = f(a, 1);
+        reply(id, "ok", fmt("orbit=%.3f", g_camOrbit));
     } else if (c == "hud") {
         g_hud = n(a, 1);
         HUD::DISPLAY_HUD(g_hud);
@@ -1230,6 +1243,7 @@ extern "C" __declspec(dllexport) int core_tick() {
             HUD::HIDE_HELP_TEXT_THIS_FRAME();
         }
         freezeTick();
+        camOrbitTick();
         logTick();
         traceBones("end");
     } catch (const std::exception& e) {
