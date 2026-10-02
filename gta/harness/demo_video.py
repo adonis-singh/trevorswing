@@ -106,9 +106,10 @@ def until_grounded(seg: str, cmd: str) -> dict:
 
 
 def street() -> None:
-    # heading 146: the first jump finds an anchor (offline tse_game: jump 63, swing 82, release 286, swing 316, wall
-    # run 392, jump 411, swing 474, swing 528, landed 810); at 200 it lands without one
-    send(f"tp {LX} {LY} {LZ - 0.5} 146", 60)
+    # heading 64, the middle of 60-66 where offline tse_game (2bcf805c) plays jump 6, swing 32, release 199, swing 234,
+    # release 247, swing 273, swing jump 439, landed 645 with no wall run; at 146 the route ends on a bent wall whose
+    # AnimToWallRun entry turns the hero 63 deg in one frame (MSM2's logic there, swing-port 23:29)
+    send(f"tp {LX} {LY} {LZ - 0.5} 64", 60)
     send("gamecam 0 0")
     frames(60)
     seqs["street"] = []
