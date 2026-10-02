@@ -1,7 +1,7 @@
 // The GTA host's swing kick (gta/plugin/src/msm2host/swingkick.cpp) closed loop over every recorded no-target kick.
 // HeroStateMeleeTweakSync also plays other motion-warped attacks (testset/air_tricks: Miles'
-// aggro_wall_attack_5m_torpedo); a move is the kick when its vf27 entry state holds the snapshot template's fresh
-// bytes, and the others are counted, not hosted.
+// aggro_wall_attack_5m_torpedo); a move is the kick when the move vf27 resolves (0xfbe2c0, +0xd0) is the snapshot's,
+// and the others are counted, not hosted.
 // one HostSwingKick carries its state from kick to kick (the first from the snapshot's template) and answers the
 // anim from the snapshot's clip tracks, the hero, mover and clock from each call's recorded dumps, and the sweeps
 // from the recorded sweep results (the k-th sweep of a call gets the result MSM2 read for its k-th sweep). The
@@ -30,7 +30,8 @@ using namespace msm2::swingkick;
 
 namespace {
 
-const char* kKeep[] = {"tws_update", "tws_motion", "tws_exit", "sk_sweep", "sk_sweephit", "sk_hitpos", "sk_movervel"};
+const char* kKeep[] = {"tws_update", "tws_motion", "tws_exit", "sk_sweep", "sk_sweephit", "sk_hitpos", "sk_movervel",
+                        "sk_move"};
 
 struct Err {
   double max = 0;
@@ -161,6 +162,7 @@ int main(int argc, char** argv) {
       continue;
     }
     msm2host::HostSwingKick host(argv[3]);
+    const auto moveCalls = rec.calls("sk_move");
     const auto sweepCalls = rec.calls("sk_sweep"), hitCalls = rec.calls("sk_sweephit"), posCalls = rec.calls("sk_hitpos");
     const auto velCalls = rec.calls("sk_movervel");
     // Each sweep's result: the first sweephit on its handle after it (and the hit position read right after).
@@ -209,11 +211,13 @@ int main(int argc, char** argv) {
     for (const Outer& o : outers) {
       const ts::Call& c = *o.c;
       if (o.kind == 0) {
-        const auto entry = c.pre_dump("this");
-        hosted = true;
-        for (size_t i = 0; i < sizeof tun.state; ++i)
-          if (tun.fresh[i] && entry[i] != tun.state[i]) hosted = false;
-        if (!hosted) others++;
+        const auto moves = zt::inner_all(rec, moveCalls, c);
+        const uint32_t move = moves.empty() ? 0 : ts::at<uint32_t>(moves[0]->post_dump("m"), 0);
+        hosted = move == tun.move;
+        if (!hosted) {
+          std::printf("  frame %llu: move %08x, not the kick's %08x\n", (unsigned long long)c.frame, move, tun.move);
+          others++;
+        }
       }
       if (!hosted) continue;
       if (o.kind != 0 && !prevPost.empty()) {
