@@ -33,6 +33,7 @@
 #include "msm2/mover_history.h"
 #include "msm2/state.h"
 #include "msm2/state_enter.h"
+#include "msm2/state_jump_down.h"
 #include "msm2/state_swing_proc.h"
 #include "msm2/traversal_shaker.h"
 #include "msm2/swing.h"
@@ -283,6 +284,7 @@ public:
         ledgeVaultCam_.o = this;
         scaledLedgeExits_.o = this;
         groundEnv_.o = this;
+        freeRunLaunchEnv_.o = this;
         launchHost_.o = this;
         zipHost_.o = this;
         zipCamera_.o = this;
@@ -336,14 +338,22 @@ public:
         mount_.frame(mountFrameIn(), dt);
         moverFrame();
         trackerFrame();
+        dropoff_.collect(xf_);
+        hunterFrame(dt);
+        wallHunterFrame();
         promptFrame();
-        groundJumpReq_ = false;
-        groundLaunchReq_ = groundLaunchCheck();
-        if (!groundLaunchReq_) groundJumpCheck();
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = false;
+        if (!(groundLaunchReq_ = groundLaunchCheck())) groundJumpCheck();
+        // STAND-IN for MSM2's choice of ground state, as in groundJumpCheck: Run with the stick out of the dead zone.
+        // Run's vf27 jump goes first; its vf28 0x1304730 calls TM vf102 before its other exits, and a launch there is
+        // a mount or a ground jump.
+        if (!groundLaunchReq_ && !groundJumpReq_ && tm().f7d4 > airTun_->stickMin && groundFreeRunCheck())
+            groundMountReq_ = !groundJumpReq_;
         // MSM2 enters the requested state and runs it in the same frame: enter() and step() finish this one.
-        groundEntry_ = groundJumpReq_ || groundLaunchReq_;
+        groundEntry_ = groundJumpReq_ || groundLaunchReq_ || groundMountReq_;
         if (groundEntry_) return true;
         batchFrame(false);
+        dropoff_.issue({xf_, (macro() & 0x14004) != 0, (macro() & 0x10001000) != 0, vel_}, *world_);
         const PerchFrame pf = perchFrameIn(xf_);
         perch_.update(pf, *world_);
         freeRun_.frame(freeRunFrameIn(xf_), freeRunPaths_, *world_);
@@ -359,6 +369,15 @@ public:
             placeCamera(s.camera, s.cameraFov);
             launchStateEnter();
             launchEntry_ = true;
+            return;
+        }
+        if (groundMountReq_) {
+            groundMountReq_ = false;
+            placeCamera(s.camera);
+            // STAND-IN for HeroStateRun's layer 0: the ground is GTA's. Run plays Move (0xdfaef7c8), the class the
+            // mount's clip pick reads (SprintMountPick::prev).
+            anim_.heroGraph().Request(0xdfaef7c8, 0.0f);
+            sprintMountEnter();
             return;
         }
         if (groundJumpReq_) {
@@ -483,10 +502,12 @@ public:
             setActorPos(pos_);
             trackerFrame();
         }
-        dropoff_.collect(xf_);
-        hunterFrame(dt);
-        wallHunterFrame();
-        if (!entry) promptFrame();
+        if (!entry) {
+            dropoff_.collect(xf_);
+            hunterFrame(dt);
+            wallHunterFrame();
+            promptFrame();
+        }
 
         const bool wasSwing = move_ == Move::Swing;
         if (move_ == Move::Swing) swingFrame(dt);
@@ -3117,6 +3138,59 @@ private:
         }
     }
 
+    // ---- free-run launch off the ground: TM vf102 0x1114d00 (vf98 0x1113b30, vf100 0x1113f00)
+
+    bool groundFreeRunCheck() {
+        // STAND-IN: no combat component (cache +0x78), clearance probe (cache +0x288) or [cache+0x128] +0x68 lock in
+        // the host. The request type ids are unread: both requests decline below.
+        const st::JumpDownWorld w{false, false, true, 0, dropoff_.state().aheadDist, airTun_->stickMin, now_, 0, 0};
+        return st::TransitionGroundFreeRun(tm(), false, w, freeRunLaunchEnv_);
+    }
+
+    struct FreeRunLaunchEnvImpl final : st::FreeRunLaunchEnv {
+        Ported* o = nullptr;
+        st::JumpMotionConfig MotionConfig(uint32_t type) override { return o->groundEnv_.MotionConfig(type); }
+        float StickInput() override { return o->groundEnv_.StickInput(); }
+        uint32_t TraversalAnim(uint32_t offset) override { return o->groundEnv_.TraversalAnim(offset); }
+        bool OverrideAnim(uint32_t* anim) override { return o->groundEnv_.OverrideAnim(anim); }
+        float HeroGravity() override { return o->groundEnv_.HeroGravity(); }
+        int32_t CombatMode() override { throw std::logic_error("free-run launch: combat mode without cache +0x78"); }
+        float Clearance(const Vec3&) override { throw std::logic_error("free-run launch: clearance without +0x288"); }
+        bool DownSweep(const Vec3& from, const Vec3& to, float* hitY) override {
+            RayHit h;
+            if (!o->world_->sweep(from, to, 0.2f, h)) return false;
+            *hitY = h.pos.y;
+            return true;
+        }
+        bool NearDropoff() override {
+            return msm2::abilities::WingsDropoffNear(o->dropoff_.state(), o->actorPos(), 5.0f, 5.0f);
+        }
+        bool ActionPressed() override {
+            return msm2::input::ButtonHeld(o->input_->cache(), 0x83646ce7, 0.2f, -1.0f, false, false, o->input_->now());
+        }
+        bool Setting59() override { return o->input_->setting(0x59) == 1; }
+        uint32_t LocomotionState() override { return 0; }  // STAND-IN: GTA's locomotion holds the ground, no graph state
+        uint32_t Random() override { return st::Xorshift128(o->rng_); }
+        bool Mount(bool b, bool c) override { return o->mount_.freeRunLaunch(false, false, false, b, c); }
+        bool WallRunEntry(const Vec3&, uint32_t) override { return false; }  // STAND-IN: TM +0x328 0x1114ba0
+        Vec3 DropoffHighest() override { return o->dropoff_.highest(o->actorPos(), 20.0f, 8.0f); }
+        bool GroundJump(const st::SwingJumpData& d) override {
+            float gap;
+            std::memcpy(&gap, o->mover_ + 0x6dc, 4);
+            const st::GroundJumpWorld w{false, false, gap, o->trkF(0x2fc), o->airTun_->stickMin,
+                                        o->air_.jumpTemplate(kJumpGround).typeId, 0};
+            return st::TransitionGroundJump(o->tm(), 2, 1, nullptr, &d, 0.2f, w, o->groundEnv_);
+        }
+        Vec3 MoverVelocity() override { return o->moverVel(false); }
+        // STAND-IN: HeroStateParkourPivotToDismountJump and HeroStateJumpDismount are not hosted.
+        bool RequestPivot(const st::PivotDismountRequest&) override { return false; }
+        bool RequestDismount(const st::FallData&) override { return false; }
+        bool InputHeld() override { return false; }  // [tm+0x50] +0xe38, as GroundEnvImpl
+        const msm2::freerun::FitTarget* LaunchTarget() override { return o->freeRun_.runLaunchTarget(); }
+        float TargetReach() override { throw std::logic_error("free-run launch: 0x10a1130, vf102 passes no reach"); }
+        bool FreeRun(bool a) override { return o->mount_.transitionFreeRun(a, nullptr, 6.2831855f, false, false); }
+    };
+
     struct GroundEnvImpl final : st::GroundJumpEnv, st::RunJumpEnv {
         Ported* o = nullptr;
         [[noreturn]] static void unhosted(const char* what) {
@@ -3130,6 +3204,8 @@ private:
             if (type == kJumpSprint) return o->airTun_->sprintMotion;
             if (type == kJumpParkourLaunch) return o->airTun_->parkourMotion;
             if (type == kJumpPerch) return o->airTun_->perchMotion;
+            if (type >= kJumpLedgeDown && type <= kJumpLedgeHandPlant)
+                return o->airTun_->ledgeDownMotion[type - kJumpLedgeDown];
             unhosted("0xf3c0d0 jump type");
         }
         float StickInput() override {
@@ -3334,6 +3410,8 @@ private:
     NoZipPoints zipPoints_;
     float fov_ = 0.0f;  // MSM2 lens FOV, degrees
     GroundEnvImpl groundEnv_;
+    FreeRunLaunchEnvImpl freeRunLaunchEnv_;
+    bool groundMountReq_ = false;  // ground()'s free-run launch requested HeroStateSprintMount this frame
     st::FallData groundJump_{};   // TransitionGroundJump's HeroStateJump request
     bool groundJumpReq_ = false;  // ground() requested it this frame
     bool groundLaunchReq_ = false;  // ground() started a point launch this frame
@@ -3437,7 +3515,7 @@ private:
 
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim) {
     if (!tuningPath.ends_with(".tst")) throw std::runtime_error("tuning path does not end in .tst: " + tuningPath);
-    std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair11";
+    std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair12";
     std::string dir = tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1);
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
                                     dir + "camera.tct3", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
