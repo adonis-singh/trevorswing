@@ -742,3 +742,12 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   before the crawl.
 - ToWallRun host: MoverFlagsSet/Clear now set/clear mover flags2 0xa0 (0x119e1c0/0x119e210, gravity off), like
   WallGrasp; wallcrawl_host 46/46, the box turn exits 0.56 m higher.
+- dev/perch-crawl3 (crawl_dev3.pad: straight spire jump, air zip 0.9 s after it, a second air zip 0.65 s later, stick
+  x 7000 through both): Jump 61, Fall 75, WebZip 86, SwingJump 94, WebZip 112, SwingJump 119, WallGrasp 130,
+  WallCrawlEnter 150, Move 167, Idle 193, ToJump 240, Jump 246. One zip reached the wall at |vy| 13.4-14.9 > the
+  grasp's 12 m/s (TransitionWallGrasp maxV), sliding down it; the second zip near the apex plants at |vy| ~0.
+  Sheet data/scratch/perch-issue/crawl3_sheet.jpg (looked: spire crouch, jump, zips, plant, crawl up, jump off).
+- sbs/peter_wallcrawl.json, window 0-270: sbs_spot rank 1 (-903.5,-325.5) h173.1, path 0.73 m mean (max 1.59),
+  height 0.44. tse_game: the same state frames as Peter (61/75/86/94/112/119/130/246), grasp +5.43 m above the start
+  (Peter +5.27), crawl end +8.98 (+8.88). Sheet data/scratch/perch-issue/wc_tse_sheet.jpg (looked: roof, jump to a
+  glass tower, zips, plant, crawl up; at 200 the camera shows the facade without Trevor).

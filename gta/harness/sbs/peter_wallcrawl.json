@@ -1,0 +1,22 @@
+{
+  "msm2": "data/recordings/dev/perch-crawl3",
+  "pad": "data/recordings/dev/perch-crawl3/script.pad",
+  "hero": "peter",
+  "spot": {
+    "x": -903.5,
+    "y": -325.5,
+    "z": 51.62,
+    "heading": 173.1
+  },
+  "spot_source": "sbs_spot.py --top 40 --refine 16, rank 1 (turned -12.5 deg): matched to 246, path 0.73 m mean (max 1.59), height 0.44 m; tse_game head: jump 61, fall 75, zip 86, swing_jump 94, zip 112, swing_jump 119, wall_crawl 130, jump 246 (Peter: Jump 61, Fall 75, WebZip 86, SwingJump 94, WebZip 112, SwingJump 119, WallGrasp 130, WallCrawlEnter 150, ToJump 240, Jump 246). GTA collision not probed yet",
+  "clock": [
+    14,
+    0
+  ],
+  "weather": "EXTRASUNNY",
+  "window": [
+    0,
+    270
+  ],
+  "seed_takeoff": true
+}
