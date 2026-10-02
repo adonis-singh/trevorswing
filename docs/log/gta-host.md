@@ -81,3 +81,16 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
   170,-835: headings 160/180 never attach, 200 attaches late (host25 in GTA did not), 120/140/220 attach at frame 47.
   Ground step and side view face 220, air step 200.
 - host26-20261002-025809: demo_host passes end to end (ground, air with three zips, clips, traffic rays).
+
+## 10-02 03:10-03:55 feelcheck, demo21
+
+- User rule 01:55: every render/session RESULT shows a contact sheet the poster looked at; demo_video and sbs_host
+  fail a session on: anim_playing (frame + 1) < 90% of traversal frames, a root-bone yaw step > 60 deg, a fall line
+  starting outside a fall or playing on the ground. gta/harness/feelcheck.py holds the checks (from sbs_host's
+  gta_checks) and the 3x3 contact sheet; demo_video runs them per segment from demo.csv / demo_bones.csv, writes
+  demo_sheet.png and exits 1 on a fail.
+- Re-render of demo20 with it: all four segments fail (anim 0/692, 0/579, 0/247, 0/34; root yaw steps ~180 deg);
+  the sheet shows the bind pose in every traversal frame. demo18 is the same: my 01:30 "looks right" was wrong.
+- demo21-20261002-034536 (main 2aac05fc, after the T-pose fix): street ran, air_zip died at frame 4943 on
+  'air: not hosted: air dodge button' (Fall's driver asks the dodge button every frame after a dive or jump,
+  air.cpp ButtonPressed stub; lead 02:37). demo22 waits for the stub to leave main.
