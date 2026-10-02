@@ -2689,6 +2689,7 @@ private:
             if (((tb[0x7ff] >> 2) & 1) || ((tb[0x801] >> 6) & 1)) unhosted("0xf3c0d0 override data");
             if (type == kJumpGround || type == kJumpStand) return o->airTun_->standMotion;
             if (type == kJumpSprint) return o->airTun_->sprintMotion;
+            if (type == kJumpParkourLaunch) return o->airTun_->parkourMotion;
             unhosted("0xf3c0d0 jump type");
         }
         float StickInput() override { unhosted("0x144da50 (type 0x1c)"); }
@@ -2714,6 +2715,7 @@ private:
         st::GroundJumpSpeed SpeedConfig(uint32_t type) override {
             if (type == kJumpGround || type == kJumpStand) return o->airTun_->standSpeed;
             if (type == kJumpSprint) return o->airTun_->sprintSpeed;
+            if (type == kJumpParkourLaunch) return o->airTun_->parkourSpeed;
             unhosted("0xf3c610 jump type");
         }
         Vec3 PlanarVelocity() override { return st::MoverPlanarVelocity(o->smover()); }
@@ -2966,7 +2968,7 @@ private:
 
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim) {
     if (!tuningPath.ends_with(".tst")) throw std::runtime_error("tuning path does not end in .tst: " + tuningPath);
-    std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair";
+    std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair11";
     std::string dir = tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1);
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
                                     dir + "camera.tct", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",

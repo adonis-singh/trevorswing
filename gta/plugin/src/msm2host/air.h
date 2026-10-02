@@ -42,10 +42,11 @@ class SwingAnim;
 // HeroStateJumpOverLedgeLocal and HeroStateWallRunTopCrestLocal; kJumpWallAttach is the jump off a wall crawl (TM vf90
 // 0x1112330); kJumpMeleeAir is HeroStateMeleeAirLocal, the swing kick's windup. kJumpGround, kJumpSprint and kJumpStand are
 // TransitionGroundJump's from Run (vf45 0x1305920) and Idle (vf20 0x1363bf0), kJumpPerch from HeroStateBeamIdle (vf12
-// 0x120a530).
+// 0x120a530), kJumpParkourLaunch from HeroStateSprintMount (CheckTransitions 0x131b6a0).
 enum : uint32_t {
     kJumpGround = 0,
     kJumpSprint = 1,
+    kJumpParkourLaunch = 2,
     kJumpStand = 3,
     kJumpOverLedge = 7,
     kJumpFall = 0xb,
@@ -72,7 +73,7 @@ struct AirTuning {
         alignas(16) uint8_t proc[0x4e8];
     };
     Kind swingJump, jump, fall, launchJump, pointLaunchJump, airTrick, wallJump, overLedge, wallAttach, meleeAir,
-        sprintJump, standJump, perchJump;
+        sprintJump, standJump, perchJump, parkourLaunch;
     float stickMin, stickDeadzone, ceilMargin, cfg1fe0;
     msm2::state::FallDiveConfig dive;
     float divePad;
@@ -81,12 +82,13 @@ struct AirTuning {
     msm2::tracker::FallSpeedConfig fallSpeed;  // HeroTraversalConfig +0x68..+0x77
     msm2::state::JumpMotionConfig wallAttachMotion;  // 0xf3c0d0(actor, 0x18)
     msm2::state::JumpSpeedConfig wallAttachSpeed;    // 0xf3c610(actor, 0x18)
-    msm2::state::JumpMotionConfig standMotion, sprintMotion;  // 0xf3c0d0(actor, 0 and 3 / 1)
-    msm2::state::GroundJumpSpeed standSpeed, sprintSpeed;     // 0xf3c610(actor, 0 and 3 / 1)
+    // 0xf3c0d0 / 0xf3c610(actor, 0 and 3 / 1 / 2 / 0x1c)
+    msm2::state::JumpMotionConfig standMotion, sprintMotion, parkourMotion, perchMotion;
+    msm2::state::GroundJumpSpeed standSpeed, sprintSpeed, parkourSpeed, perchSpeed;
     msm2::state::SprintMomentumConfig sprintMomentum;  // HeroTraversalConfig +0x1cc0 (SprintJumpMomentum)
     float sprintAngleMax, sprintMoveStart;              // +0x1cd0, +0x1cd4
     alignas(16) uint8_t mover[0x690];
-    // tools/airdive_tuning.py snapshot (.tad next to the .tsair).
+    // tools/airdive_tuning.py snapshot (.tad next to the .tsair11).
     struct Dive {
         msm2::abilities::SwingFailDiveData cfg;  // HeroTraversalConfig +0x7b0
         uint32_t requestType;  // .data 0xb24286c

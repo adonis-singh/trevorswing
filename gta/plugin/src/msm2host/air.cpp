@@ -669,6 +669,7 @@ const AirTuning::Kind& AirTuning::kind(uint32_t type) const {
         case kJumpSprint: return sprintJump;
         case kJumpStand: return standJump;
         case kJumpPerch: return perchJump;
+        case kJumpParkourLaunch: return parkourLaunch;
         default: throw std::runtime_error("air: no snapshot for jump type " + std::to_string(type));
     }
 }
@@ -700,11 +701,12 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSAIR010", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
+    if (std::memcmp(magic, "TSAIR011", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
     auto t = std::make_unique<AirTuning>();
     for (AirTuning::Kind* k :
          {&t->swingJump, &t->jump, &t->fall, &t->launchJump, &t->pointLaunchJump, &t->airTrick, &t->wallJump,
-          &t->overLedge, &t->wallAttach, &t->meleeAir, &t->sprintJump, &t->standJump, &t->perchJump}) {
+          &t->overLedge, &t->wallAttach, &t->meleeAir, &t->sprintJump, &t->standJump, &t->perchJump,
+          &t->parkourLaunch}) {
         take(k->drv, sizeof k->drv);
         take(k->data, sizeof k->data);
         take(k->cfg39, sizeof k->cfg39);
@@ -727,14 +729,18 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     take(&t->wallAttachSpeed, sizeof t->wallAttachSpeed);
     take(&t->standMotion, sizeof t->standMotion);
     take(&t->sprintMotion, sizeof t->sprintMotion);
+    take(&t->parkourMotion, sizeof t->parkourMotion);
+    take(&t->perchMotion, sizeof t->perchMotion);
     take(&t->standSpeed, sizeof t->standSpeed);
     take(&t->sprintSpeed, sizeof t->sprintSpeed);
+    take(&t->parkourSpeed, sizeof t->parkourSpeed);
+    take(&t->perchSpeed, sizeof t->perchSpeed);
     take(&t->sprintMomentum, sizeof t->sprintMomentum);
     take(&t->sprintAngleMax, 4);
     take(&t->sprintMoveStart, 4);
     take(t->mover, sizeof t->mover);
     if (o != b.size()) throw std::runtime_error("trailing bytes in air tuning file " + path);
-    loadAirDive(path.substr(0, path.size() - 6) + ".tad", t->airDive);
+    loadAirDive(path.substr(0, path.rfind('.')) + ".tad", t->airDive);
     return t;
 }
 

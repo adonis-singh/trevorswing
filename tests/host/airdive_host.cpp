@@ -5,7 +5,7 @@
 // unwritten: +0x55..+0x57, +0x9a..+0x9f, bits 4..7 of +0x99). Printed, not checked: the host's stand-in for the
 // Air_ToDive anim time (the time in state) against the recorded one at each CheckTransitions.
 //
-//   airdive_host <recordings> <testset> <.tsair>
+//   airdive_host <recordings> <testset> <.tsair11>
 #include <cmath>
 
 #include "../zip/zip_common.h"

@@ -1,5 +1,5 @@
 // Differential test of the host's air motion answers (gta/plugin/src/msm2host/air.cpp HostAirMotionEnv): every
-// recorded vf41 0x12eb300 of the states the host runs (Jump types 0, 1, 3, 0x14, 0x18 and 0x2c, SwingJump 0x11 and 0x12,
+// recorded vf41 0x12eb300 of the states the host runs (Jump types 0, 1, 2, 3, 0x14, 0x18 and 0x2c, SwingJump 0x11 and 0x12,
 // AirTrick 0x38, Fall 0xb) is replayed from its
 // driver pre-state with the host's answers to MSM2's engine calls. Only what the host gets from outside is taken
 // from the recording: stick (InputQueryByHash, StickWorldDirection, jump button), camera matrix, MoverStandard,
@@ -8,12 +8,12 @@
 // assist component 0xf14c70). The driver post-state, the facing blend
 // global and the displacement and facing of the update message must match MSM2. Calls in situations the host does
 // not enter (moving platform, air combat handle, MSM2's deflector and input-lock volumes) are counted, not compared. Separately counted: whether the
-// host's snapshot (data/gta/tuning/<x>.tsair) matches the configs and globals MSM2 used on each call. The
+// host's snapshot (data/gta/tuning/<x>.tsair11) matches the configs and globals MSM2 used on each call. The
 // terminal speed is the host's tracker update (port/tracker) run from the value MSM2 read the frame before. Every
-// HeroStateJump entry from Idle or Run without the charge launch must have the anim, vy and gravities of SwingJumpFill over the
-// snapshot's jump configs.
+// HeroStateJump entry from Idle, Run or SprintMount's parkour launch without the charge launch must have the anim, vy and
+// gravities of SwingJumpFill over the snapshot's jump configs.
 //
-//   air_host <recordings> <testset> <.tsair>
+//   air_host <recordings> <testset> <.tsair11>
 #include <cmath>
 #include <cstring>
 #include <deque>
@@ -41,8 +41,8 @@ const std::map<std::pair<uint32_t, uint32_t>, std::pair<const char*, size_t>> kH
     {{0x5462ca8, 0x12}, {"SwingJump 0x12", 0x3a0}}, {{0x5446e00, 0x2c}, {"Jump 0x2c", 0x3a0}},
     {{0x54531e0, kJumpAirTrick}, {"AirTrick 0x38", 0x3c0}}, {{0x5446e00, 0x14}, {"Jump 0x14", 0x3a0}},
     {{0x5446e00, 0x18}, {"Jump 0x18", 0x3a0}}, {{0x5446e00, 1}, {"Jump 1", 0x3a0}}, {{0x5446e00, 3}, {"Jump 3", 0x3a0}},
-    {{0x5446e00, 0x1c}, {"Jump 0x1c", 0x3a0}}};
-const std::set<uint32_t> kSnapshotTypes = {0, 1, 3, 7, 0xb, 0x11, 0x12, 0x14, 0x18, 0x1c, 0x2c, kJumpAirTrick, 0x39};
+    {{0x5446e00, 0x1c}, {"Jump 0x1c", 0x3a0}}, {{0x5446e00, 2}, {"Jump 2", 0x3a0}}};
+const std::set<uint32_t> kSnapshotTypes = {0, 1, 2, 3, 7, 0xb, 0x11, 0x12, 0x14, 0x18, 0x1c, 0x2c, kJumpAirTrick, 0x39};
 
 const std::set<std::string> kDriverFns = {
     "JumpLocal_vf49", "FallLocal_vf49", "JumpLocal_vf40", "JumpLocal_vf24", "JumpLocal_vf22", "JumpLocal_vf46",
@@ -316,12 +316,14 @@ struct GroundFillEnv final : SwingJumpFillEnv {
   const msm2host::AirTuning& t;
   explicit GroundFillEnv(const msm2host::AirTuning& tun) : t(tun) {}
   JumpMotionConfig MotionConfig(uint32_t type) override {
-    return type == msm2host::kJumpSprint ? t.sprintMotion : t.standMotion;
+    if (type == msm2host::kJumpSprint) return t.sprintMotion;
+    if (type == msm2host::kJumpParkourLaunch) return t.parkourMotion;
+    return t.standMotion;
   }
   float StickInput() override { throw std::logic_error("ground jump: 0x144da50"); }
   uint32_t TraversalAnim(uint32_t) override { throw std::logic_error("ground jump: 0x107db10"); }
   bool OverrideAnim(uint32_t*) override { throw std::logic_error("ground jump: override anim"); }
-  // TimeToFall > 0 in both configs: JumpSwingData does not read the hero gravity.
+  // TimeToFall > 0 in the stand, sprint and parkour launch configs: JumpSwingData does not read the hero gravity.
   float HeroGravity() override { return std::nanf(""); }
 };
 
@@ -450,12 +452,14 @@ int main(int argc, char** argv) {
     GroundFillEnv fill(*tun);
     for (const st::Node* c : tree.calls("HeroStateJumpLocal_OnEnter")) {
       const FallData d = st::load<FallData>(c->pre_dump("data"));
-      if (d.type != msm2host::kJumpGround && d.type != msm2host::kJumpSprint && d.type != msm2host::kJumpStand) continue;
+      if (d.type != msm2host::kJumpGround && d.type != msm2host::kJumpSprint && d.type != msm2host::kJumpStand &&
+          d.type != msm2host::kJumpParkourLaunch)
+        continue;
       auto g = groundJumps.find(c->frame);
       if (g == groundJumps.end()) g = groundJumps.find(c->frame - 1);
       if (g == groundJumps.end()) continue;
       const uint64_t from = st::load<uint64_t>(g->second->pre_dump("stk")) - rec.image_base;
-      if (from != 0x1363e54 && from != 0x1305c03) continue;
+      if (from != 0x1363e54 && from != 0x1305c03 && from != 0x131c3ad) continue;
       if (charged.count(g->second->frame)) {
         unanswered["ground jump: charged (not hosted)"]++;
         continue;
@@ -465,7 +469,7 @@ int main(int argc, char** argv) {
       chk.eq_u32(U(d.vy), U(s.f14), "ground jump vy", c->frame);
       chk.eq_u32(U(d.gravity), U(s.gravity), "ground jump gravity", c->frame);
       chk.eq_u32(U(d.jumpGravity), U(s.jumpGravity), "ground jump fall gravity", c->frame);
-      perClass[d.type == msm2host::kJumpSprint ? "ground jump 1" : d.type == msm2host::kJumpStand ? "ground jump 3" : "ground jump 0"]++;
+      perClass["ground jump " + std::to_string(d.type)]++;
     }
     std::printf("%s:", st::session_name(dir).c_str());
     for (auto& [n, k] : perClass) std::printf(" %s %d,", n.c_str(), k);
