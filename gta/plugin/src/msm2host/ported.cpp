@@ -644,7 +644,6 @@ public:
             o.line = lp.Lines[0] != 0 || lp.Lines[1] != 0;
             o.lineAnchor = lp.WorldPoint;
         }
-        webs_.lines(o.hands);
         webs_.hero(pos_, carry_ + disp_);
         o.webs = &webs_;
         o.camera = cam_;

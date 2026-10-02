@@ -57,25 +57,24 @@ Live live(const WebRopes& w) {
 }
 
 // One hand's line to `anchor` for `on` frames, then released for 3 s: the swing's (kind 2) through the swing
-// engine's calls (0x132ee00: acquire, far end; the processor OnExit's single hand and release), the others through
-// the Output::hands bridge.
+// engine's calls (0x132ee00: acquire, far end; the processor OnExit's single hand and release), the zip's (kind 3)
+// through vf27 0x1392010's acquire and far point and the OnExit release.
 void line(WebRopes& w, bool swing, int hand, Vec3 anchor, int on) {
     const float dt = 1.0f / 30.0f;
     const Vec3 move{0, 0, 0.3f};
     Vec3 p{0.3f, 1.5f, 0};
     int arrived = -1;
-    uint32_t swingLine = 0;
+    uint32_t h = 0;
     for (int f = 0; f < on + 90; f++) {
-        if (!swing) {
-            WebLine lines[2]{};
-            lines[hand] = {f < on, anchor};
-            w.lines(lines);
+        if (f == 0 && swing) {
+            check(w.acquire(&h, 2, hand, 0, 0, 0), "swing line acquired", f);
+            w.farEntity(h, 0, anchor, false);
         } else if (f == 0) {
-            check(w.acquire(&swingLine, 2, hand, 0, 0, 0), "swing line acquired", f);
-            w.farEntity(swingLine, 0, anchor, false);
+            check(w.acquire(&h, 3, hand, 0, 0x100, 0), "zip line acquired", f);
+            w.farPoint(h, anchor);
         } else if (f == on) {
-            w.singleHand(swingLine);
-            w.release(&swingLine, false, false);
+            if (swing) w.singleHand(h);
+            w.release(&h, false, false);
         }
         p = p + move;
         w.hero(p, move);

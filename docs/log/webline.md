@@ -68,8 +68,8 @@ polyline, waves, sway, hand curve and strands. RE notes: `docs/re/webline.md`; s
   entities' pull 0x1311150 (+0x160 Pull_Time), not lines. msm2::webline::StateLineCalls serves zip and slingshot.
   Oracle 20000 cases 0 failed (2521 sling shots, 1574 joint far ends); mutants (right user 0x100 -> 0x10, right
   far end tested on leftBone) each fail 4 of 3000.
-- STAND-IN WebRopes::lines (kind 3 from Output::hands) is left for the point launch until launch-port's patch
-  lands; then Output::hands and lines() go.
+- WebRopes::lines, Output::hands and WebLine deleted once the point launch called WebRopes itself (96f89ffd);
+  webropes_host's zip line now uses acquire / farPoint / release.
 - Jump web line (port/state/fall_proc.cpp JumpVf35: kind 1 slot 1 at the clip's StartWebLineEvent, far end
   vf36 0x12ddf90 = hero pos + 20 up + 5 forward, entity 0, then 0x10ebbc0(0, line, 0.5)): the host's FallProcEnv
   answers WebLine false; no test-set jump reached it. Next after the asset configs.

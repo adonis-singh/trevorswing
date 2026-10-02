@@ -47,10 +47,6 @@ public:
     void delayRelease(uint32_t h0, uint32_t h1, float t);             // Hero 0x10ebbc0
     void releaseDelayed();                                            // Hero 0x10ebec0
 
-    // STAND-IN until the zip, wall run, slingshot and point launch states make the calls above (the swing does): one
-    // kind-3 line per hand from Output::hands, shot again when its anchor moves more than 1 m.
-    void lines(const WebLine (&hands)[2]);
-
     // The hero this frame (MSM2 world): the actor position and the frame's displacement (the sway's vel_source,
     // 0x3534250: the component's +0x48 + +0x64).
     void hero(const Vec3& actor, const Vec3& move);
