@@ -402,3 +402,27 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   normal's negation dropped: 12,570 mismatches), hosted (WallInfo to the tracker; HunterNormal a STAND-IN).
 - Hosts: AnimTo's facing goes through anim::RequestFacing on GraphFacing (was declined); CornerSling uses GraphFacing.
 - dev/low_swings (12:27): 12 wall runs, 3 ToLedge, no RangedEntry or AnimEntry (the take varies).
+- dev/abilities_ground (12:27): wallrun_cornersling_replay 868 checks, 0 mismatches (the camera batch's
+  0x29ba130 sets the driver's batch slot +0x28 to -1 and clears +0x40 bit 0; the replay takes both from the
+  recording), wallrun_idle_replay 2,102. dev/swing_hang (12:27): wrix_panim 4 calls now; wallrun_idle_replay 58,149,
+  wallrun_topmount_replay 301, 0 mismatches. All three dev recordings deleted after.
+- 0xf640c0 / 0xf5dfe0 are stores to WallHunter +0x24d4 (wantedOverride); HostWallHunter::setWanted (attach-port's
+  OK) replaces RangedEntry's two hunter stand-ins. Other callers (rawcalls): 0x12d1290, 0x133f5b0, 0x1340f70 /
+  0x12d0e20, 0x133f760, 0x1341740, 0x13c6c10, 0x13d6990, 0x14080b0, none in a ported state.
+- SyncRelativeAnim's entry: TM +0x618 0x112a780 (the port's TryAnimToVaultable; request ctor 0x142f120, the only
+  user of type [0xb25f43c]). False with tm +0x7c0 bit 26. Reads [cache+0x258] HeroTraversalTargeting: 0x11488f0
+  (the query +0x14458, consumed once by Coll_GetResult) and 0x1148940 (target +0x14474, valid +0x14489, written by
+  0x1144410 / 0x11449e0 / 0x1144b00; 0x1144410 runs in the issue 0x11512e0, the port's issue skips it).
+
+## 10-02 13:40 Hosted wall run pose (user 13:05 items 2-4)
+- testset.new abilities_ground / air_dodge: wallrun 95,940 / 52,066, jump 2,329 / 1,271, leap 910 / 1,937, toledge
+  570 / 1,060, animto 2,517 / 1,498, cornerhook 162, cornersling 906, topmount 600; 0 mismatches.
+- demo30's two runs go sideways because the camera was ~64 deg off the wall normal. wallrun_host checks it: camera
+  on the normal runs up (top y 30.5), 90 deg off runs along the wall at constant height (x 22).
+- Wall_Run 0x3397cc6a is a type-5 blend on WallRun_Angle 0x4c4ff823: wall_run_spiderman 0-0.25, wall_run_45 0-0.5,
+  wall_run_up 0.25-0.75, mirrored wall_run_45 0.5-1, mirrored wall_run 0.75-1. Wall_Run_Intro_L/R blend
+  l045 / r090 / r045 / u000 on it too. anim/bake_classes.py has no X for it, so the classes are baked at 0.5: the
+  up pose for every direction.
+- MSM2 sideways runs (wr_move displacement): corners_turns 10379-10446 (43.7 m along, 13.5 m up), 10795-10812,
+  12101-12121; peter_swing_jump_chain 7480-7509. Sheet data/scratch/swing-port/demo30/msm2_ct_sideways.jpg:
+  Peter runs across the facade, feet striding on the wall.
