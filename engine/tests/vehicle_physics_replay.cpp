@@ -116,13 +116,19 @@ const std::map<uint64_t, Port> kPorts = {
 
 // The stack both the original and the translation run on: the call's recorded stack ('stk' pre dump, below and
 // just above the recorded rsp) at the recorded rsp, else g_stack, zeroed before each run, entry rsp 0x1000 below
-// its top.
-alignas(16) uint8_t g_stack[0x20000];
+// its top. A PROT_NONE page below g_stack makes a call that overflows it fault instead of writing over the host's
+// .bss.
+constexpr size_t kStackSize = 0x20000;
+uint8_t* const g_stack = [] {
+  auto* p = (uint8_t*)mmap(nullptr, kStackSize + 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (p == MAP_FAILED || mprotect(p, 0x1000, PROT_NONE)) std::exit(2);
+  return p + 0x1000;
+}();
 uint64_t call_stack(const ts::Call& c) {
   for (auto* d : memory_dumps(*c.pre))
     if (label_of(c, d->id) == "stk") return c.pre_regs().rsp;
-  std::memset(g_stack, 0, sizeof g_stack);
-  return (uint64_t)g_stack + sizeof g_stack - 0x1000 + 8;
+  std::memset(g_stack, 0, kStackSize);
+  return (uint64_t)g_stack + kStackSize - 0x1000 + 8;
 }
 
 // The fifth argument the call trampoline stores at [rsp+0x28]: the 'arg5' pre dump, else the slot as placed (the
