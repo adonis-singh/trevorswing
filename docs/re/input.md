@@ -114,3 +114,12 @@ compares after 60 frames).
 - Host helpers: MoveStick (move stick), CameraStick (camera stick, radial switch as argument), Trigger
   (pressed = raw > 30), Track (history).
 - Not ported: shaper mode 4 0x2a25b30 (never seen).
+
+## History state words
+
+Bit 0 of a source's state word (history +0, and each ring entry's second half) marks a source another input map
+has masked: the maps' per-frame update (PadMap vf6 0x29e4140, PadMotionMap vf6 0x29e5020, TouchPadMap vf6
+0x29e5af0) clears it on every source, then sets it when a bound input fails the availability check 0x29e3fa0 (or the
+source's bit is in the mask argument); vf7 (PadMap 0x29e40d0) sets it on all sources for a pad device event
+(id class 0x3). PressedIn / ReleasedIn skip such entries. In play it stays 0: testset abilities_ground, air_dodge,
+air_tricks, 155,022 Input_Axis walks (in_hist), no ring entry or header with a state bit set.

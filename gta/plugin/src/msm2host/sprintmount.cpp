@@ -40,8 +40,9 @@ struct HostSprintMount::Impl {
     const SprintMountFrame* f = nullptr;
     ScaledLedgeFrame lf{};
     // The jump and B histories 0x29deee0 reads. Its window (TimeInState - 0.03, at most 0.1) never reaches back
-    // before the entry, so they start with the state. STAND-IN: every entry's state word is 0; what sets bit 0
-    // on a button source is not located.
+    // before the entry, so they start with the state. Every entry's state word is 0: the maps' update (PadMap vf6
+    // 0x29e4140) clears bit 0 each frame and sets it only for a source masked by another input map (recorded
+    // Input_Axis histories: 155,022 walks, no state bit set).
     std::optional<msm2::input::Track> jumpHist, bHist;
 
     HostClips clips;
