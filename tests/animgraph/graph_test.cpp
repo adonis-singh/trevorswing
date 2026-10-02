@@ -177,6 +177,7 @@ constexpr float kRootTolQ = 1e-6f;  // per component, q or -q (the rotations are
 // The graph's tags replaced by an instance's tag set (instance +0x58: u16 flags, u16 count, at +0xc count x
 // {u32 key, u32 value} sorted by key).
 constexpr size_t kInstanceTags = 0x58;
+constexpr size_t kInstanceGraph = 0x48;  // graph + 0xf8 (AnimInstance_Init 0x28d8ef0's 4th argument)
 void ApplyTags(Graph& g, std::span<const uint8_t> set) {
   uint16_t n = ts::at<uint16_t>(set, 2);
   std::map<uint32_t, uint32_t> want;
@@ -352,8 +353,9 @@ int main(int, char** argv) {
       }
       if (name == "anim_root") {
         // The instance is probed from its dump (class +0, tag set +0x58) for its clips, then takes the recorded
-        // node blob (bound variables, blend state) and duration (+0x400). Warps of pedestrians use classes outside
-        // the hero's data; recordings without the blob dump are not compared.
+        // node blob (bound variables, blend state) and duration (+0x400). Warps of pedestrians and enemies run on
+        // their own graphs, some with classes of the hero's names (Move); recordings without the blob dump are not
+        // compared.
         if (r.phase == 0) {
           const ts::Dump* e = dump(rec, r, "ent");
           if (!e) {
@@ -362,6 +364,7 @@ int main(int, char** argv) {
           }
           std::span<const uint8_t> ent(e->data);
           const uint32_t cls = ts::at<uint32_t>(ent, 0);
+          if (ts::at<uint64_t>(ent, kInstanceGraph) != graph + 0xf8) continue;
           if (!d.classes.count(cls) || !d.classes.at(cls).nodes()) continue;
           const ts::Dump* bl = dump(rec, r, "blob");
           if (!bl) {
