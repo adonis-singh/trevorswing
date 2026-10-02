@@ -87,7 +87,20 @@ struct StrafeStandData {
 };
 static_assert(offsetof(StrafeStandData, lock) == 0x10 && offsetof(StrafeStandData, f14) == 0x14);
 
-struct JumpLandCheckEnv {
+// HeroTransitionManager ([driver+0x110], vtable 0x542ebe0) slots both landing states call, each true when it took
+// the hero.
+struct LandTmEnv {
+  virtual bool Tm6f8() = 0;                    // 0x112eb90 Death (0x85a6f299, 0)
+  virtual bool Tm700() = 0;                    // 0x112ede0 Swim (0, 0, 0)
+  virtual bool TmB0(const Vec3& vel) = 0;      // 0x1103dc0 Fall (&vel, 0, 0)
+  virtual bool Tm7c0() = 0;                    // 0x1132840 SlopeSlide
+  // 0x1103080 Idle (a, 0, 0, b, anim, 0, 1.0, 0, 0, 0, 0, 0.0, 0)
+  virtual bool Tm68(bool a, bool b, uint32_t anim) = 0;
+  // 0x1103340 Run (mode, 0, 0, 0, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0, 0, 0, 0.0)
+  virtual bool Tm70(uint32_t mode) = 0;
+};
+
+struct JumpLandCheckEnv : LandTmEnv {
   virtual uint32_t ProcAnim() = 0;  // vf21 0x12e5ef0 of the actor's HeroStateJumpLand component (0x29bd860 / 0x29bea20)
   // The anim's clip (0x28ce180 handle, 0x28b6720 instance, released by 0x28cc150): its ranges 0x3bff28c9 and
   // 0x4b4fc056 (EntityConfig_Range 0x3257000) and its length +0x400; false without the clip.
@@ -104,32 +117,23 @@ struct JumpLandCheckEnv {
   virtual bool DriverVf37() = 0;       // driver +0x128
   virtual bool Jump() = 0;             // driver vf45 +0x168 0x12e6910
 
-  // HeroTransitionManager ([driver+0x110], vtable 0x542ebe0), each true when it took the hero.
   virtual bool Tm1c0() = 0;                    // 0x110aa60
   virtual bool TmF8() = 0;                     // 0x11064e0 Parry (0)
   virtual bool Tm1f8() = 0;                    // 0x110af30
   virtual bool Tm170() = 0;                    // 0x1108b50 (0.2)
   virtual bool TmC8() = 0;                     // 0x11048d0 Roll (0.2, 0, 0)
   virtual bool Tm330() = 0;                    // 0x1114d00 (0)
-  virtual bool Tm6f8() = 0;                    // 0x112eb90 Death (0x85a6f299, 0)
-  virtual bool Tm700() = 0;                    // 0x112ede0 Swim (0, 0, 0)
-  virtual bool TmB0(const Vec3& vel) = 0;      // 0x1103dc0 Fall (&vel, 0, 0)
   virtual bool Tm78() = 0;                     // 0x11035c0 Run
   virtual bool Tm260() = 0;                    // 0x110c8a0 (0, 1)
   virtual bool Tm270() = 0;                    // 0x110dd50 WebYank
   virtual bool Tm3e0() = 0;                    // 0x111b670 WebZip (2, 0, 0)
   virtual bool Tm490() = 0;                    // 0x11210b0 Drag (1, 0, 0, 1, 0, 0)
   virtual bool Tm688() = 0;                    // 0x112d0b0 (0, 0, 0)
-  virtual bool Tm7c0() = 0;                    // 0x1132840 SlopeSlide
   virtual bool Tm640() = 0;                    // 0x112b6c0
   virtual bool Tm6b8() = 0;                    // 0x112d910 BeamMove / PerchEnter (1)
   virtual bool Tm6f0(const StrafeStandData& s) = 0;  // 0x112e950 StrafeStand
   virtual bool Tm6e8() = 0;                    // 0x112e790 Strafe (1, 0, 0, 0, 0)
   virtual bool Tm250() = 0;                    // 0x110c770 WebYankCollectible
-  // 0x1103080 Idle (a, 0, 0, b, anim, 0, 1.0, 0, 0, 0, 0, 0.0, 0)
-  virtual bool Tm68(bool a, bool b, uint32_t anim) = 0;
-  // 0x1103340 Run (mode, 0, 0, 0, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0, 0, 0, 0.0)
-  virtual bool Tm70(uint32_t mode) = 0;
 };
 
 struct JumpLandEnterEnv {
