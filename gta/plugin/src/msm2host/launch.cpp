@@ -466,9 +466,7 @@ struct HostLaunch::Impl {
             if (handle != 0) unreachable("ManualSpaceReservation 0xb262970");
         }
         bool Ropes() override { return true; }
-        // STAND-IN until the RopeConfig assets are in the tuning (launch.spec lw_acquire records them): 0, kind 3's
-        // HeroSwingConfig +0x448, as MSM2 takes when 0x3093c20 finds no loaded asset.
-        uint64_t RopeAsset(uint64_t) override { return 0; }
+        uint64_t RopeAsset(uint64_t ref) override { return m.f->webs->asset(ref); }
         void Acquire(uint32_t* h, int32_t kind, int32_t slot, uint64_t cfg) override {
             m.f->webs->acquire(h, kind, slot, cfg, 0, 0);
         }
