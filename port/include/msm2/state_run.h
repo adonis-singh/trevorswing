@@ -360,23 +360,25 @@ struct RunFacingEnv {
 Vec3 RunFacing(RunDriver& d, const Vec3& dir, float mag, mover::MoverStandard& m, const RunFacingIn& in,
                RunFacingEnv& env);
 
-// Speed config of a gait on [cache+0x80]: 0x107c810 run, 0x107cfb0 walk, 0x107ccb0 sprint.
+// Speed config of a gait on [cache+0x80]: 0x107c810 run, 0x107cfb0 walk, 0x107ccb0 sprint = SharedHeroConfig
+// Motion.AccelItemList[1] / [0] / [2] (AccelData; +0x38 the TurnType).
 struct RunSpeedCfg {
   uint8_t pad[0x20];
-  float accelStart, accelEnd;  // +0x20 acceleration across the ramp
-  float rampStart, rampEnd;    // +0x28 TimeInState range of the ramp
-  float minSpeed;              // +0x30
+  float accelMin, accelMax;    // +0x20 acceleration across the ramp
+  float rampStart, rampEnd;    // +0x28 TimeInState range of the ramp (C++ defaults 0.1, 0.7; not in the asset)
+  float absoluteSpeedMin;      // +0x30
   float decel;                 // +0x34
 };
-// Steering config on [cache+0x80]: 0x107c820 run, 0x107cfe0 walk, 0x107ccc0 sprint.
+// Steering config on [cache+0x80]: 0x107c820 run, 0x107cfe0 walk, 0x107ccc0 sprint = SharedHeroConfig
+// Motion.TurnItemList[1] / [0] / [2] (TurnData; Peter's UniqueMotion lists are not used in the suit).
 struct RunSteerCfg {
   uint8_t pad[0x20];
-  float facingC1, facingC2;    // +0x20 the mover's facing spring (processor vf22)
-  float facingMaxDeg;          // +0x28 its max turn rate, degrees per second
-  float turnBlend;             // +0x2c turn mode 2's slerp fraction
-  float leanOutC1, leanOutC2;  // +0x30 the lean angle's spring while it shrinks (processor vf20)
-  float leanInC1, leanInC2;    // +0x38 while it grows
-  float leanMinDeg, leanMaxDeg;  // +0x40 the lean angle mapped to 0..1
+  float turnGain, turnDamp;    // +0x20 the mover's facing spring (processor vf22)
+  float turnSpeedMax;          // +0x28 its max turn rate, degrees per second
+  float inputFaceBlend;        // +0x2c turn mode 2's slerp fraction
+  float leanInGain, leanInDamp;    // +0x30 the lean angle's spring while it shrinks (processor vf20)
+  float leanOutGain, leanOutDamp;  // +0x38 while it grows
+  float leanAngleMin, leanAngleMax;  // +0x40 the lean angle mapped to 0..1
 };
 
 struct RunMotionIn {

@@ -1016,9 +1016,9 @@ Vec3 RunMotion(RunDriver& d, const Vec3& dir, float speed, float target, float d
     }
   }
   const RunSpeedCfg& c = env.SpeedCfg(d.gait);
-  const sf cur = fmax_sse(sf(c.minSpeed), sf(speed));
+  const sf cur = fmax_sse(sf(c.absoluteSpeedMin), sf(speed));
   const sf t = (d.f34c & 1) ? sf(1.0f) : sf(Ramp(env.TimeInState(), c.rampStart, c.rampEnd));
-  d.accel = float((sf(c.accelEnd) - sf(c.accelStart)) * t + sf(c.accelStart));
+  d.accel = float((sf(c.accelMax) - sf(c.accelMin)) * t + sf(c.accelMin));
   sf acc = d.accel;
   if (!(0.0001f >= d.wallTime)) acc = fmax_sse(t, sf(0.05f)) * sf(300.0f);
   sf s = Approach(float(cur), target, float(acc), c.decel, dt);
@@ -1032,7 +1032,7 @@ Vec3 RunMotion(RunDriver& d, const Vec3& dir, float speed, float target, float d
   if (((mode == 0 || (d.flags150 & 4)) && !d.sprint) || fromStart) {
     out = SetLen(v, float(step));
   } else if (mode == 1 || mode == 2) {
-    const float blend = mode == 2 ? env.SteerCfg(d.gait, d.sprint).turnBlend : 0.0f;
+    const float blend = mode == 2 ? env.SteerCfg(d.gait, d.sprint).inputFaceBlend : 0.0f;
     d.turnTime = float(sf(dt) + sf(d.turnTime));
     sf w = Ramp(d.turnTime, 0.0f, 0.001f);
     if (mode == 2) w = w * sf(blend);

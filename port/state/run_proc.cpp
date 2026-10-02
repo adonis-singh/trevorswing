@@ -11,7 +11,7 @@ static void FacingRates(const RunProc& p, mover::MoverStandard& m, RunProcEnv& e
     return;
   }
   const RunSteerCfg& c = env.SteerCfg(p.sprinting ? kGaitSprint : p.gait == kGaitWalk ? kGaitWalk : kGaitRun);
-  m.facingRates = {c.facingC1, c.facingC2, float(sf(c.facingMaxDeg) * sf(0x1.1df46ap-6f))};
+  m.facingRates = {c.turnGain, c.turnDamp, float(sf(c.turnSpeedMax) * sf(0x1.1df46ap-6f))};
 }
 
 // vf28 0x1301570.
@@ -150,10 +150,10 @@ float Lean(RunProc& p, const mover::MoverStandard& m, RunProcGraphEnv& env) {
   const sf side = cy * up.y + cx * up.x + cz * up.z;
   const sf target = (sf(0.0f) < side ? sf(57.295776f) : sf(-57.295776f)) * angle;
   const bool grows = fabs_bits(target) >= fabs_bits(sf(p.leanAngle));
-  const float c1 = grows ? c.leanInC1 : c.leanOutC1, c2 = grows ? c.leanInC2 : c.leanOutC2;
+  const float c1 = grows ? c.leanOutGain : c.leanInGain, c2 = grows ? c.leanOutDamp : c.leanInDamp;
   const float dt = env.Dt();
   p.leanAngle = SpringStep(p.leanAngle, float(target), &p.leanAngleVel, c1, c2, 2040.0f, dt);
-  const sf lo = c.leanMinDeg, range = sf(c.leanMaxDeg) - lo, a = fabs_bits(sf(p.leanAngle));
+  const sf lo = c.leanAngleMin, range = sf(c.leanAngleMax) - lo, a = fabs_bits(sf(p.leanAngle));
   sf t;
   if (fabs_bits(range) > sf(0.0001f)) t = fmin_sse(fmax_sse((a - lo) / range, sf(0.0f)), sf(1.0f));
   else if (a >= lo) t = lo < a ? sf(1.0f) : sf(0.5f);
