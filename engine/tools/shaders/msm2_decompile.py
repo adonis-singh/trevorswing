@@ -10,7 +10,8 @@ docs/re/webline-render.md. The exe names its programs in a .data table (exe_name
 
 Lifting (as engine/tools/lift.py does CPU code): `lift <exe program name> <out.comp>` writes the program's DXIL as
 compilable GLSL for the engine: dxil-spirv --force-precise (every float op NoContraction, as MSM2's DXIL leaves
-no contraction to the driver), resources renamed to their RDEF names and bound at set LIFT_SETS[kind], binding =
+no contraction to the driver) with the PreciseFMA quirk (a DXIL mad stays one fused fma, as dxil-spirv translates
+it for the game; force-precise alone splits it into a rounded mul and add), resources renamed to their RDEF names and bound at set LIFT_SETS[kind], binding =
 HLSL register. Constant buffers stay vec4 _m0[N] arrays (HLSL packing puts vectors where std140 cannot); the
 header lists their members by byte offset.
 
@@ -159,8 +160,8 @@ def lift(name, out):
         names[(kind, bind)] = cstr(rdef, rn)
     path = out.with_suffix(".dxil")
     path.write_bytes(dxil)
-    glsl = subprocess.run([str(DXIL_SPIRV), str(path), "--glsl", "--force-precise", "--output", "/dev/stdout"],
-                          capture_output=True, text=True, check=True).stdout
+    glsl = subprocess.run([str(DXIL_SPIRV), str(path), "--glsl", "--force-precise", "--shader-quirk", "13", "--output",
+                           "/dev/stdout"], capture_output=True, text=True, check=True).stdout
     path.unlink()
 
     def kind(decl):

@@ -19,7 +19,8 @@ foreach(s gbuffer.vert gbuffer.frag fullscreen.vert lighting.frag sky.frag fog.f
     cloudhat.frag skydisc.vert skydisc.frag corona.vert corona.frag billboard.vert billboard_shadow.vert ssdo_downscale.comp ssdo.comp
     ssdo_upscale.comp taa.comp taa_resolve.frag reflection_parab.frag reflection_blur.frag
     reflection_gbuffer.frag reflection_light.frag msm2_skin.comp msm2_suit_aniso_gbuffer.vert msm2_suit_aniso_gbuffer.frag
-    msm2_CS_ApplyGBufferLighting_DualAniso.comp)
+    msm2_CS_ApplyGBufferLighting_DualAniso.comp msm2_CS_ApplyGBufferLighting_Skin.comp msm2_CS_ApplyGBufferLighting_Hair.comp
+    msm2_CS_ApplyGBufferLighting_Std.comp)
   add_custom_command(
     OUTPUT ${TSE_SHADER_DIR}/${s}.inc
     COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num -I ${CMAKE_CURRENT_SOURCE_DIR}/shaders -o ${TSE_SHADER_DIR}/${s}.inc ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${s}

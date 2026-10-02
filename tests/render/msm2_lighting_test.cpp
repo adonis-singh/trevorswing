@@ -2,9 +2,10 @@
 // DXIL on the GPU (msm2_programs.h). A case lights a 128 x 64 G-buffer of random pixels in MSM2's encoding (normal,
 // roughness, specular, albedo, flags, material, the model's T4 word) under a camera, a key light with shadow
 // cascades into a depth atlas, cloud shadow and gobo, local lights and light volumes in the tiled light lookup, env
-// probes, the sparse light grid, proxy lights, SSR, SSGI, AO and ray-traced shadow inputs, filled by their RDEF
-// names. Every output word must be equal. A coverage copy of the lifted program (msm2_coverage.py) records which of
-// its blocks the cases reach.
+// probes, the sparse light grid, proxy lights, SSR, SSGI (and its history), AO, BRDF lookup, skin profile, shadow
+// prepass and ray-traced shadow inputs, filled by their RDEF names; the scene binds the union of the programs'
+// resources. Every word of every output must be equal. A coverage copy of each lifted program (msm2_coverage.py)
+// records which of its blocks the cases reach.
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -22,6 +23,7 @@ namespace {
 
 using msm2test::Fail;
 
+namespace dualaniso {
 const std::vector<uint32_t> kLifted = {
 #include "msm2_CS_ApplyGBufferLighting_DualAniso.comp.inc"
 };
@@ -29,8 +31,56 @@ const std::vector<uint32_t> kCoverage = {
 #include "msm2_CS_ApplyGBufferLighting_DualAniso.coverage.comp.inc"
 };
 #include "msm2_CS_ApplyGBufferLighting_DualAniso.coverage.h"
+}  // namespace dualaniso
+namespace skin {
+const std::vector<uint32_t> kLifted = {
+#include "msm2_CS_ApplyGBufferLighting_Skin.comp.inc"
+};
+const std::vector<uint32_t> kCoverage = {
+#include "msm2_CS_ApplyGBufferLighting_Skin.coverage.comp.inc"
+};
+#include "msm2_CS_ApplyGBufferLighting_Skin.coverage.h"
+}  // namespace skin
+namespace hair {
+const std::vector<uint32_t> kLifted = {
+#include "msm2_CS_ApplyGBufferLighting_Hair.comp.inc"
+};
+const std::vector<uint32_t> kCoverage = {
+#include "msm2_CS_ApplyGBufferLighting_Hair.coverage.comp.inc"
+};
+#include "msm2_CS_ApplyGBufferLighting_Hair.coverage.h"
+}  // namespace hair
+namespace std_model {
+const std::vector<uint32_t> kLifted = {
+#include "msm2_CS_ApplyGBufferLighting_Std.comp.inc"
+};
+const std::vector<uint32_t> kCoverage = {
+#include "msm2_CS_ApplyGBufferLighting_Std.coverage.comp.inc"
+};
+#include "msm2_CS_ApplyGBufferLighting_Std.coverage.h"
+}  // namespace std_model
+
+struct Program {
+  const char* name;
+  const std::vector<uint32_t>& lifted;
+  const std::vector<uint32_t>& coverage;
+  uint32_t blocks;
+  const uint32_t* blockLines;
+  uint32_t kind;  // GBuffer0.y >> 29 of the pixels it lights
+  // Largest output difference allowed, over the pixel's largest channel (0: every bit equal). Hair: the GPU compiles
+  // the same SPIR-V ops for one clamped dot product (_554) differently in the lifted module: its inputs are equal,
+  // and storing it to memory makes the outputs equal. Measured up to 1.5e-6; 2^-18 is 1/128 of a half-float step.
+  float tolerance;
+};
+const Program kPrograms[] = {
+    {"DualAniso", dualaniso::kLifted, dualaniso::kCoverage, dualaniso::kBlocks, dualaniso::kBlockLines, 4, 0},
+    {"Skin", skin::kLifted, skin::kCoverage, skin::kBlocks, skin::kBlockLines, 1, 0},
+    {"Hair", hair::kLifted, hair::kCoverage, hair::kBlocks, hair::kBlockLines, 3, 0x1p-18f},
+    {"Std", std_model::kLifted, std_model::kCoverage, std_model::kBlocks, std_model::kBlockLines, 0, 0},
+};
 
 constexpr uint32_t kW = 128, kH = 64, kTilesX = kW / 8, kTilesY = kH / 8;
+constexpr uint32_t kOutputs = 6;  // u0-u5: Skin writes all, Hair u0 and u2, the others u0
 constexpr uint32_t kLights = 40, kProbes = 12, kVolumes = 8, kWords = 2, kShadow = 256, kCube = 16, kCubeMips = 5;
 
 uint32_t Bits(float f) {
@@ -72,7 +122,7 @@ struct Scene {
   std::vector<uint32_t> work, depth, gb0, gb1, gb2, materials, lights, volumes, probes, gridLookup, gridData, proxyLookup,
       proxyArrays, lightLookup, probeLookup, rtShadows;
   std::vector<uint8_t> depthTex, gb0Tex, gb1Tex, gb2Tex, aoSsr, ssr, ssgi, noise, atlas, cloud, gobo, probeDefault, probeArray,
-      lightLookupTex, probeLookupTex, rtShadowsTex;
+      lightLookupTex, probeLookupTex, rtShadowsTex, brdf, skinProfiles, historyDepth, history, velocity, shadowPrepass;
 };
 
 template <typename T>
@@ -95,7 +145,8 @@ std::vector<uint8_t> Random8(std::mt19937& rng, size_t n) {
   return b;
 }
 
-Scene Build(const Case& c) {
+// kind: the material kind (GBuffer0.y >> 29) of 13/16 of the pixels, the one the program lights.
+Scene Build(const Case& c, uint32_t kind) {
   std::mt19937 rng(c.seed);
   std::uniform_real_distribution<float> u01(0, 1), u11(-1, 1);
   Scene s;
@@ -168,8 +219,8 @@ Scene Build(const Case& c) {
     const bool far = c.farPixels && (rng() & 1);
     s.depth[p] = Bits(far ? 300 + 4000 * u01(rng) : 0.5f + 30 * u01(rng));
     s.gb0[2 * p] = rng();
-    const uint32_t kind = rng() % 16;
-    s.gb0[2 * p + 1] = (rng() & 0x1fffffffu) | (kind < 13 ? 0x80000000u : rng() & 0xe0000000u);
+    const uint32_t pick = rng() % 16;
+    s.gb0[2 * p + 1] = (rng() & 0x1fffffffu) | (pick < 13 ? kind << 29 : rng() & 0xe0000000u);
     s.gb1[2 * p] = rng();
     const uint32_t m = rng() % 6;
     s.gb1[2 * p + 1] = (m < 4 ? m : 0xffffu) << 16 | (rng() & 0xffff);
@@ -280,10 +331,20 @@ Scene Build(const Case& c) {
   s.rtShadows.resize(kW * kH);
   for (uint32_t& x : s.rtShadows) x = rng();
   s.rtShadowsTex = Bytes(s.rtShadows);
+  s.brdf = Halves(rng, 32 * 32 * 4, 0, 1);
+  s.skinProfiles = Halves(rng, 256 * 4, 0, 1);
+  std::vector<float> historyDepth(kW / 2 * kH / 2);
+  for (float& d : historyDepth) d = 0.5f + 30 * u01(rng);
+  s.historyDepth = Bytes(historyDepth);
+  s.history = Halves(rng, kW / 2 * kH / 2 * 4, 0, 1);
+  s.velocity = Halves(rng, kW / 2 * kH / 2 * 2, -0.02f, 0.02f);
+  std::vector<float> prepass(kW * kH);
+  for (float& d : prepass) d = u01(rng);
+  s.shadowPrepass = Bytes(prepass);
   return s;
 }
 
-VkOracle::Resources Bind(Scene& s, std::vector<uint32_t>* out, std::vector<uint32_t>* coverage) {
+VkOracle::Resources Bind(Scene& s, std::vector<uint32_t> (&out)[kOutputs], std::vector<uint32_t>* coverage) {
   using K = VkOracle::BufferKind;
   VkOracle::Resources r;
   r.buffers = {{{0, 0}, K::Uniform, &s.viewport.w},
@@ -315,12 +376,18 @@ VkOracle::Resources Bind(Scene& s, std::vector<uint32_t>* out, std::vector<uint3
               im(60, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_CUBE_ARRAY, kCube, kCube, 24, kCubeMips, &s.probeArray),
               im(71, VK_FORMAT_R32_UINT, VK_IMAGE_VIEW_TYPE_2D_ARRAY, kTilesX, kTilesY, kWords, 1, &s.lightLookupTex),
               im(59, VK_FORMAT_R32_UINT, VK_IMAGE_VIEW_TYPE_2D_ARRAY, kTilesX, kTilesY, kWords, 1, &s.probeLookupTex),
-              im(99, VK_FORMAT_R32_UINT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.rtShadowsTex)};
+              im(99, VK_FORMAT_R32_UINT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.rtShadowsTex),
+              im(63, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 32, 32, 1, 1, &s.brdf),
+              im(88, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_1D, 256, 1, 1, 1, &s.skinProfiles),
+              im(49, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW / 2, kH / 2, 1, 1, &s.historyDepth),
+              im(50, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW / 2, kH / 2, 1, 1, &s.history),
+              im(51, VK_FORMAT_R16G16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW / 2, kH / 2, 1, 1, &s.velocity),
+              im(87, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.shadowPrepass)};
   r.samplers = {{{3, 0}, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_COMPARE_OP_NEVER, 1},
                 {{3, 2}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_COMPARE_OP_NEVER, 1},
                 {{3, 4}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
                  VK_COMPARE_OP_GREATER_OR_EQUAL, 1}};
-  r.storageImages = {{{5, 0}, VK_FORMAT_R32G32B32A32_SFLOAT, kW, kH, out}};
+  for (uint32_t k = 0; k < kOutputs; ++k) r.storageImages.push_back({{5, k}, VK_FORMAT_R32G32B32A32_SFLOAT, kW, kH, &out[k]});
   return r;
 }
 
@@ -328,8 +395,6 @@ VkOracle::Resources Bind(Scene& s, std::vector<uint32_t>* out, std::vector<uint3
 
 int main() {
   const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
-  const std::vector<uint32_t> ref = msm2test::Precise(msm2test::Translate(msm2test::ExeProgram(install, "CS_ApplyGBufferLighting_DualAniso")));
-  const std::vector<uint32_t> lifted = msm2test::Precise(kLifted), coverage = msm2test::Precise(kCoverage);
   VkOracle gpu;
   const Case cases[] = {
       {"base", 1, 0.3f, 0, 0, 0, false},
@@ -348,37 +413,51 @@ int main() {
       {"few taps", 14, 0.0f, 0, 64, 0, false, 0.5f, 0.5f, kWords, kWords, 0, false},
   };
   int failures = 0;
-  std::vector<uint32_t> reached(kBlocks);
-  std::vector<uint64_t> hashes;
-  for (const Case& c : cases) {
-    Scene s = Build(c);
-    const uint32_t groups = uint32_t(s.work.size());
-    std::vector<uint32_t> out[2], cov(kBlocks), covOut;
-    gpu.compute(ref, groups, Bind(s, &out[0], nullptr));
-    gpu.compute(lifted, groups, Bind(s, &out[1], nullptr));
-    gpu.compute(coverage, groups, Bind(s, &covOut, &cov));
-    size_t differ = 0, written = 0, finite = 0;
-    uint64_t hash = 1469598103934665603ull;
-    for (size_t i = 0; i < out[0].size(); ++i) {
-      differ += out[0][i] != out[1][i] || out[0][i] != covOut[i];
-      written += out[0][i] != 0;
-      finite += std::isfinite(std::bit_cast<float>(out[0][i]));
-      hash = (hash ^ out[0][i]) * 1099511628211ull;
+  for (const Program& p : kPrograms) {
+    const std::vector<uint32_t> ref =
+        msm2test::Precise(msm2test::Translate(msm2test::ExeProgram(install, (std::string("CS_ApplyGBufferLighting_") + p.name).c_str())));
+    const std::vector<uint32_t> lifted = msm2test::Precise(p.lifted), coverage = msm2test::Precise(p.coverage);
+    std::vector<uint32_t> reached(p.blocks);
+    std::vector<uint64_t> hashes;
+    for (const Case& c : cases) {
+      Scene s = Build(c, p.kind);
+      const uint32_t groups = uint32_t(s.work.size());
+      std::vector<uint32_t> out[kOutputs], liftedOut[kOutputs], covOut[kOutputs], cov(p.blocks);
+      gpu.compute(ref, groups, Bind(s, out, nullptr));
+      gpu.compute(lifted, groups, Bind(s, liftedOut, nullptr));
+      gpu.compute(coverage, groups, Bind(s, covOut, &cov));
+      size_t differ = 0, written = 0, finite = 0, words = 0;
+      float maxError = 0;  // largest difference over the pixel's largest channel; infinite for a bit difference
+      uint64_t hash = 1469598103934665603ull;
+      for (uint32_t k = 0; k < kOutputs; ++k)
+        for (size_t i = 0; i < out[k].size(); ++i) {
+          const float a = std::bit_cast<float>(out[k][i]);
+          float scale = 0;
+          for (size_t c = i & ~size_t(3); c < (i | 3) + 1; ++c) scale = std::max(scale, std::fabs(std::bit_cast<float>(out[k][c])));
+          for (const uint32_t other : {liftedOut[k][i], covOut[k][i]}) {
+            if (out[k][i] == other) continue;
+            const float d = std::fabs(a - std::bit_cast<float>(other)) / scale;
+            maxError = std::max(maxError, std::isfinite(d) ? d : INFINITY);
+          }
+          differ += out[k][i] != liftedOut[k][i] || out[k][i] != covOut[k][i];
+          hash = (hash ^ out[k][i]) * 1099511628211ull;
+        }
+      for (uint32_t x : out[0]) written += x != 0, finite += std::isfinite(std::bit_cast<float>(x)), ++words;
+      size_t blocks = 0;
+      for (uint32_t k = 0; k < p.blocks; ++k) blocks += cov[k] != 0, reached[k] |= cov[k];
+      std::printf("%-9s %-10s %zu words, %zu non-zero, %zu finite, %zu differ (max %.2g of the pixel), %zu of %u blocks\n", p.name,
+                  c.name, words, written, finite, differ, maxError, blocks, p.blocks);
+      failures += maxError > p.tolerance || written < words / 2;
+      if (std::find(hashes.begin(), hashes.end(), hash) != hashes.end()) std::printf("%s gives an earlier case's output\n", c.name), ++failures;
+      hashes.push_back(hash);
     }
-    size_t blocks = 0;
-    for (uint32_t k = 0; k < kBlocks; ++k) blocks += cov[k] != 0, reached[k] |= cov[k];
-    std::printf("%-10s %zu words, %zu non-zero, %zu finite, %zu differ, %zu of %u blocks\n", c.name, out[0].size(), written, finite,
-                differ, blocks, kBlocks);
-    failures += differ != 0 || written < out[0].size() / 2;
-    if (std::find(hashes.begin(), hashes.end(), hash) != hashes.end()) std::printf("%s gives an earlier case's output\n", c.name), ++failures;
-    hashes.push_back(hash);
+    size_t total = 0;
+    for (uint32_t k = 0; k < p.blocks; ++k) total += reached[k] != 0;
+    std::printf("%s: blocks reached by all cases: %zu of %u; not reached at lifted lines:", p.name, total, p.blocks);
+    for (uint32_t k = 0; k < p.blocks; ++k)
+      if (!reached[k]) std::printf(" %u", p.blockLines[k]);
+    std::printf("\n");
   }
-  size_t total = 0;
-  for (uint32_t k = 0; k < kBlocks; ++k) total += reached[k] != 0;
-  std::printf("blocks reached by all cases: %zu of %u; not reached at lifted lines:", total, kBlocks);
-  for (uint32_t k = 0; k < kBlocks; ++k)
-    if (!reached[k]) std::printf(" %u", kBlockLines[k]);
-  std::printf("\n");
   std::printf(failures ? "FAIL\n" : "PASS\n");
   return failures;
 }

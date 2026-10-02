@@ -310,7 +310,9 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     const bool cube = i.view == VK_IMAGE_VIEW_TYPE_CUBE || i.view == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
     ici.flags = cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
-    ici.imageType = i.view == VK_IMAGE_VIEW_TYPE_3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
+    ici.imageType = i.view == VK_IMAGE_VIEW_TYPE_3D ? VK_IMAGE_TYPE_3D
+                    : i.view == VK_IMAGE_VIEW_TYPE_1D || i.view == VK_IMAGE_VIEW_TYPE_1D_ARRAY ? VK_IMAGE_TYPE_1D
+                                                                                                : VK_IMAGE_TYPE_2D;
     ici.format = i.format;
     ici.extent = {i.width, i.height, i.depth};
     ici.mipLevels = i.mips;
