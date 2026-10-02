@@ -34,4 +34,6 @@ C++ loader for the materials and textures; engine draw; GTA DRAW_POLY overlay.
   ~145k tris, 12 materials). Skinned mesh blob: 16 B vertices, 4 B/vertex stream at entry +0x44, second
   4 B stream at +0x48 when flags (+0x14) bit 4, indices at entry +0xc, skin weights +0x4c, skin batches +0x50:
   one u32 per 32 vertices {u16 offset / 4, u8 bits 5-7 influences - 1, u8 vertex count}, then per vertex
-  influences x {u8 bone, u8 weight} (weights sum to 256). Suit -> body + mask models come from the suit item configs (Overstrike SuitsMenuInstaller_MSM2).
+  influences x {u8 bone delta, u8 weight}: joint = running sum of the deltas (skeleton order, 233 joints),
+  weights sum to 256. Check: weighted bind joint position vs vertex, median 0.10 m (raw indices: 0.38 m); vertex 0
+  (left shoulder) = spine_B_helper2 .05, chest .41, LF_clavicle .27, LF_uparm_bind_1 .10, _2 .18. Suit -> body + mask models come from the suit item configs (Overstrike SuitsMenuInstaller_MSM2).
